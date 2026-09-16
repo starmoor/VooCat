@@ -297,6 +297,10 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         monitor,
     };
     app.usage_log = usage_log;
+    // 感知器没开起来时告诉内核，行为层就知道别指望鼠标。
+    app.feed(vec![Event::InputAvailable(
+        sensors.map(|report| report.input).unwrap_or(false),
+    )])?;
     app.relayout()?;
 
     // None 表示还没节拍过。
