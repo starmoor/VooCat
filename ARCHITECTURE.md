@@ -62,6 +62,13 @@
 - 点击穿透靠切 `WS_EX_TRANSPARENT`。`WM_NCHITTEST` 返回 `HTTRANSPARENT` 依据 Win32 文档只对同线程窗口生效，未实测。
 - windows crate 0.101：`PrintWindow` 与 `PRINT_WINDOW_FLAGS` 在 `Win32::Storage::Xps`，`BOOL`、`HRESULT`、`PCWSTR` 在 `windows::core`，`CreateNamedPipeW` 直接返回句柄不返回 Result。
 - 正在运行的 exe 不能被覆盖。`dev.sh push` 会先停默认 id 的实例。
+- 帧与轮询是两回事。`ms_until_wake` 取“到下一帧”与“轮询间隔”里更早的，`tick_due` 才决定要不要推进节拍；窗口消息与轮询会把主循环提前叫醒，那时只更新状态，不多画帧。
+- 猫朝左时整只镜像，头在窗口的另一侧。`World::head_center` 跟着翻，画脸时的视线偏移也要翻。
+- 窗口带 `WS_EX_NOACTIVATE`，永远是后台窗口，抓不到窗口外的松开事件。拖动期间轮询左键状态，发现松手就补 `DragEnd`。真实拖动未实测，交互会话是断开状态。
+- 菜单会把窗口提到前台，关掉后要把前台还给之前的窗口，否则键盘落到猫身上。
+- 控制管道显式设安全描述符，只放行本用户、SYSTEM 与管理员。默认描述符放行所有账户。
+- 退出前等 200 毫秒，让管道线程把最后一句回复写完。
+- `scripts/dev.sh run` 在远端命令末尾加 `exit $LASTEXITCODE`，pwsh 自己的退出码不跟原生命令走，不加的话 2、3、4 都到不了 Mac。
 
 ## 6. 文件索引
 
