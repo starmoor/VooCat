@@ -11,11 +11,11 @@
 开发回路只有两个入口，不要手拼 ssh 或 scp：
 
 ```sh
-scripts/dev.sh check     # 格式、clippy、测试、索引一致性，只动 Mac
-scripts/dev.sh verify    # 交叉编译、推送、在 Windows 上跑 selftest
-scripts/dev.sh build     # 只交叉编译到 dist/voocat.exe
-scripts/dev.sh run <args>      # 在 Windows 上执行 voocat.exe <args>
-scripts/dev.sh ps <file.ps1>   # 校验后把 PowerShell 脚本送到 Windows 执行
+scripts/dev.sh check                  # 格式、clippy、测试、索引一致性，只动 Mac
+scripts/dev.sh verify                 # 交叉编译、推送、在 Windows 上跑 selftest
+scripts/dev.sh build                  # 只交叉编译到 dist/voocat.exe
+scripts/dev.sh run <args>             # 在 Windows 上执行 voocat.exe <args>
+scripts/dev.sh ps <file.ps1>          # 校验后把 PowerShell 脚本送到 Windows 执行
 scripts/dev.sh pull <remote> <local>
 ```
 
@@ -23,9 +23,9 @@ scripts/dev.sh pull <remote> <local>
 
 ## 每轮流程
 
-1. 读状态表，认领一轮。状态只能是未开始、进行中、完成、已复审。
+1. 读状态表和要改的模块，认领一轮。状态只能是未开始、进行中、完成、已复审。
 2. 开发。一个逻辑改动一次 commit。
-3. 改了文件结构就重建索引，`scripts/dev.sh check` 必须绿。
+3. 改了文件结构就更新 `ARCHITECTURE.md` 的模块表并重建索引，`scripts/dev.sh check` 必须绿。
 4. 起子代理做代码审查，协议见下节。修完再 commit。
 5. 在 `docs/ROADMAP.md` 写状态与验收记录。验收记录只写实测到的，没实测的写未实测。
 
