@@ -1,0 +1,118 @@
+//! Frame：一块预乘 alpha 的 RGBA 像素，内核与平台层之间搬运画面的唯一格式。
+
+/// 点击命中测试的 alpha 门槛。描边抗锯齿产生的半透明边缘低于它，算透明。
+pub const HIT_ALPHA_THRESHOLD: u8 = 24;
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Frame {
+    pub width: u32,
+    pub height: u32,
+    /// 预乘 alpha 的 RGBA，tiny-skia 的内存布局，行优先。
+    pub rgba: Vec<u8>,
+}
+
+impl Frame {
+    pub fn empty(width: u32, height: u32) -> Frame {
+        let len = (width as usize) * (height as usize) * 4;
+        Frame {
+            width,
+            height,
+            rgba: vec![0; len],
+        }
+    }
+
+    pub fn from_pixmap(pixmap: tiny_skia::Pixmap) -> Frame {
+        Frame {
+            width: pixmap.width(),
+            height: pixmap.height(),
+            rgba: pixmap.take(),
+        }
+    }
+
+    pub fn pixel(&self, x: i32, y: i32) -> Option<[u8; 4]> {
+        if x < 0 || y < 0 || x as u32 >= self.width || y as u32 >= self.height {
+            return None;
+        }
+        let i = ((y as usize) * (self.width as usize) + (x as usize)) * 4;
+        Some([
+            self.rgba[i],
+            self.rgba[i + 1],
+            self.rgba[i + 2],
+            self.rgba[i + 3],
+        ])
+    }
+
+    /// 这个点是否算落在猫身上。
+    pub fn is_opaque_at(&self, x: i32, y: i32) -> bool {
+        self.pixel(x, y)
+            .is_some_and(|p| p[3] >= HIT_ALPHA_THRESHOLD)
+    }
+
+    /// 拷成 Windows 分层窗口要的预乘 BGRA。`dst` 必须正好是 `width * height * 4` 字节。
+    pub fn copy_as_bgra(&self, dst: &mut [u8]) -> usize {
+        let n = dst.len().min(self.rgba.len());
+        let (src, dst) = (&self.rgba[..n], &mut dst[..n]);
+        for (s, d) in src.chunks_exact(4).zip(dst.chunks_exact_mut(4)) {
+            d[0] = s[2];
+            d[1] = s[1];
+            d[2] = s[0];
+            d[3] = s[3];
+        }
+        n
+    }
+
+    /// 不透明像素的外接框，左上角与右下角都含在内。全透明时返回 None。
+    pub fn opaque_bounds(&self) -> Option<(i32, i32, i32, i32)> {
+        let mut bounds: Option<(i32, i32, i32, i32)> = None;
+        for y in 0..self.height as i32 {
+            let row = (y as usize) * (self.width as usize) * 4;
+            for x in 0..self.width as i32 {
+                if self.rgba[row + (x as usize) * 4 + 3] >= HIT_ALPHA_THRESHOLD {
+                    bounds = Some(match bounds {
+                        None => (x, y, x, y),
+                        Some((l, t, r, b)) => (l.min(x), t.min(y), r.max(x), b.max(y)),
+                    });
+                }
+            }
+        }
+        bounds
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bgra_swaps_red_and_blue() {
+        let f = Frame {
+            width: 1,
+            height: 1,
+            rgba: vec![1, 2, 3, 4],
+        };
+        let mut dst = [0u8; 4];
+        assert_eq!(f.copy_as_bgra(&mut dst), 4);
+        assert_eq!(dst, [3, 2, 1, 4]);
+    }
+
+    #[test]
+    fn hit_test_respects_bounds_and_alpha() {
+        let mut f = Frame::empty(2, 1);
+        f.rgba[3] = 200;
+        f.rgba[7] = 10;
+        assert!(f.is_opaque_at(0, 0));
+        assert!(!f.is_opaque_at(1, 0));
+        assert!(!f.is_opaque_at(2, 0));
+        assert!(!f.is_opaque_at(-1, 0));
+    }
+
+    #[test]
+    fn opaque_bounds_skips_faint_pixels() {
+        let mut f = Frame::empty(4, 3);
+        f.rgba[(1 * 4 + 2) * 4 + 3] = 255;
+        f.rgba[(2 * 4 + 3) * 4 + 3] = 255;
+        f.rgba[3] = 20;
+        assert_eq!(f.opaque_bounds(), Some((2, 1, 3, 2)));
+        assert_eq!(Frame::empty(3, 3).opaque_bounds(), None);
+    }
+}

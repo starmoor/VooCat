@@ -1,0 +1,302 @@
+//! Canvas：tiny-skia 的薄封装。统一线型、路径构造与裁剪，画法代码只管形状与颜色。
+//!
+//! 变换的执行顺序是：画法给的局部变换、view、缩放到像素。tiny-skia 的 `post_*` 表示后执行，
+//! 所以链式调用从左往右读就是执行顺序，和 Skia 同名方法含义相反，拼变换时别凭记忆写。
+
+use tiny_skia::{
+    Color, FillRule, LineCap, LineJoin, Mask, Paint, Pixmap, PixmapPaint, Stroke, Transform,
+};
+
+use crate::frame::Frame;
+
+pub struct Canvas {
+    pixmap: Pixmap,
+    /// 逻辑坐标到像素的缩放。线宽与坐标都按它放大。
+    scale: f32,
+    /// 当前坐标系相对外层的变换。裁剪图层靠它让内容跟着裁剪形状走。
+    view: Transform,
+    /// 裁剪用的暂存层，按需分配后复用，不每帧分配。
+    scratch: Option<Pixmap>,
+}
+
+impl Canvas {
+    /// 建一张逻辑尺寸 `width × height` 的画布。缩放不是正的有限数时按 1 处理。
+    pub fn new(width: u32, height: u32, scale: f32) -> Option<Canvas> {
+        let scale = if scale.is_finite() && scale > 0.0 {
+            scale
+        } else {
+            1.0
+        };
+        let pw = (width as f32 * scale).round().max(1.0) as u32;
+        let ph = (height as f32 * scale).round().max(1.0) as u32;
+        Some(Canvas {
+            pixmap: Pixmap::new(pw, ph)?,
+            scale,
+            view: Transform::identity(),
+            scratch: None,
+        })
+    }
+
+    /// 像素尺寸。
+    pub fn pixel_size(&self) -> (u32, u32) {
+        (self.pixmap.width(), self.pixmap.height())
+    }
+
+    fn paint(color: Color) -> Paint<'static> {
+        let mut paint = Paint::default();
+        paint.set_color(color);
+        paint.anti_alias = true;
+        paint
+    }
+
+    fn stroke_style(width: f32) -> Stroke {
+        let mut stroke = Stroke::default();
+        stroke.width = width;
+        stroke.line_join = LineJoin::Round;
+        stroke.line_cap = LineCap::Round;
+        stroke
+    }
+
+    fn device(&self, t: Transform) -> Transform {
+        t.post_concat(self.view)
+            .post_concat(Transform::from_scale(self.scale, self.scale))
+    }
+
+    pub fn fill(&mut self, path: &tiny_skia::Path, color: Color, t: Transform) {
+        let t = self.device(t);
+        self.pixmap
+            .fill_path(path, &Self::paint(color), FillRule::Winding, t, None);
+    }
+
+    pub fn stroke(&mut self, path: &tiny_skia::Path, color: Color, width: f32, t: Transform) {
+        let t = self.device(t);
+        self.pixmap.stroke_path(
+            path,
+            &Self::paint(color),
+            &Self::stroke_style(width),
+            t,
+            None,
+        );
+    }
+
+    /// 填充并描边。描边居中压在轮廓上，一半在外一半在内。
+    pub fn outlined(
+        &mut self,
+        path: &tiny_skia::Path,
+        fill_color: Color,
+        outline_color: Color,
+        width: f32,
+        t: Transform,
+    ) {
+        self.fill(path, fill_color, t);
+        self.stroke(path, outline_color, width, t);
+    }
+
+    /// 先用两倍线宽把一组形状的并集描一圈，再逐个填色。形状之间不会出现互相切割的内线，
+    /// 腿和身体这种连成一体的部位用它。
+    pub fn outlined_union(
+        &mut self,
+        paths: &[&tiny_skia::Path],
+        fill_color: Color,
+        outline_color: Color,
+        width: f32,
+        t: Transform,
+    ) {
+        for path in paths {
+            self.stroke(path, outline_color, width * 2.0, t);
+        }
+        for path in paths {
+            self.fill(path, fill_color, t);
+        }
+    }
+
+    /// 只在 `clip` 内部画东西。`draw` 里的坐标和 `clip` 在同一个局部空间里，
+    /// `clip_t` 同时作用于裁剪形状与内容，所以内容会跟着形状一起动。
+    pub fn clipped(
+        &mut self,
+        clip: &tiny_skia::Path,
+        clip_t: Transform,
+        draw: impl for<'a> FnOnce(&'a mut Canvas),
+    ) {
+        let (w, h) = self.pixel_size();
+        let scratch = self
+            .scratch
+            .take()
+            .filter(|p| p.width() == w && p.height() == h)
+            .or_else(|| Pixmap::new(w, h));
+        let Some(scratch) = scratch else {
+            return;
+        };
+        let mut layer = Canvas {
+            pixmap: scratch,
+            scale: self.scale,
+            view: self.view.post_concat(clip_t),
+            scratch: None,
+        };
+        layer.pixmap.fill(Color::TRANSPARENT);
+        draw(&mut layer);
+        // 暂存层无论走哪条出口都要还回去，下次裁剪才不用重新分配。
+        let Some(mut mask) = Mask::new(w, h) else {
+            self.scratch = Some(layer.pixmap);
+            return;
+        };
+        mask.fill_path(clip, FillRule::Winding, true, self.device(clip_t));
+        let pixmap = layer.pixmap;
+        self.pixmap.draw_pixmap(
+            0,
+            0,
+            pixmap.as_ref(),
+            &PixmapPaint::default(),
+            Transform::identity(),
+            Some(&mask),
+        );
+        self.scratch = Some(pixmap);
+    }
+
+    pub fn into_frame(self) -> Frame {
+        Frame::from_pixmap(self.pixmap)
+    }
+}
+
+/// 椭圆，用左右上下四条边界定。
+pub fn oval(l: f32, t: f32, r: f32, b: f32) -> Option<tiny_skia::Path> {
+    tiny_skia::PathBuilder::from_oval(tiny_skia::Rect::from_ltrb(l, t, r, b)?)
+}
+
+/// 圆角矩形。
+pub fn rounded_rect(l: f32, t: f32, r: f32, b: f32, radius: f32) -> Option<tiny_skia::Path> {
+    let rad = radius.clamp(0.0, (r - l) / 2.0).min((b - t) / 2.0);
+    let mut pb = tiny_skia::PathBuilder::new();
+    pb.move_to(l + rad, t);
+    pb.line_to(r - rad, t);
+    pb.quad_to(r, t, r, t + rad);
+    pb.line_to(r, b - rad);
+    pb.quad_to(r, b, r - rad, b);
+    pb.line_to(l + rad, b);
+    pb.quad_to(l, b, l, b - rad);
+    pb.line_to(l, t + rad);
+    pb.quad_to(l, t, l + rad, t);
+    pb.close();
+    pb.finish()
+}
+
+/// 尖角磨圆的三角形：底边两端 `a`、`b`，顶点 `tip`。
+pub fn rounded_tri(
+    a: (f32, f32),
+    b: (f32, f32),
+    tip: (f32, f32),
+    round: f32,
+) -> Option<tiny_skia::Path> {
+    // 在离顶点还剩 round 的位置停下，用二次曲线绕过尖角。
+    let shorten = |from: (f32, f32), to: (f32, f32)| -> (f32, f32) {
+        let (dx, dy) = (to.0 - from.0, to.1 - from.1);
+        let len = (dx * dx + dy * dy).sqrt();
+        if len <= f32::EPSILON {
+            return to;
+        }
+        let cut = round.min(len / 2.0);
+        (to.0 - dx / len * cut, to.1 - dy / len * cut)
+    };
+    let n1 = shorten(a, tip);
+    let n2 = shorten(b, tip);
+    let mut pb = tiny_skia::PathBuilder::new();
+    pb.move_to(a.0, a.1);
+    pb.line_to(n1.0, n1.1);
+    pb.quad_to(tip.0, tip.1, n2.0, n2.1);
+    pb.line_to(b.0, b.1);
+    pb.close();
+    pb.finish()
+}
+
+/// 绕支点旋转的变换，角度单位是度。
+pub fn rotate_about(pivot: (f32, f32), degrees: f32) -> Transform {
+    Transform::from_translate(-pivot.0, -pivot.1)
+        .post_rotate(degrees)
+        .post_translate(pivot.0, pivot.1)
+}
+
+/// 绕支点纵向缩放的变换。
+pub fn squash_about(pivot: (f32, f32), sy: f32) -> Transform {
+    Transform::from_translate(-pivot.0, -pivot.1)
+        .post_scale(1.0, sy)
+        .post_translate(pivot.0, pivot.1)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn opaque_bounds(f: &Frame) -> Option<(i32, i32, i32, i32)> {
+        f.opaque_bounds()
+    }
+
+    #[test]
+    fn canvas_scales_to_pixels() {
+        let cv = Canvas::new(10, 20, 1.5).unwrap();
+        assert_eq!(cv.pixel_size(), (15, 30));
+        let cv = Canvas::new(10, 20, f32::NAN).unwrap();
+        assert_eq!(cv.pixel_size(), (10, 20));
+    }
+
+    #[test]
+    fn local_transform_runs_before_scale() {
+        // 平移 10 个逻辑单位，缩放 3 倍后应落在像素 30 而不是 10 加 30。
+        let mut cv = Canvas::new(20, 4, 3.0).unwrap();
+        let dot = oval(0.0, 0.0, 1.0, 1.0).unwrap();
+        cv.fill(
+            &dot,
+            Color::from_rgba8(255, 0, 0, 255),
+            Transform::from_translate(10.0, 1.0),
+        );
+        let (l, _, r, _) = opaque_bounds(&cv.into_frame()).unwrap();
+        assert!((30..=34).contains(&l) && r <= 34, "bounds {l}..{r}");
+    }
+
+    #[test]
+    fn mirror_puts_shape_on_the_other_side() {
+        let mut cv = Canvas::new(100, 10, 1.0).unwrap();
+        let dot = oval(10.0, 2.0, 20.0, 8.0).unwrap();
+        cv.fill(
+            &dot,
+            Color::from_rgba8(255, 0, 0, 255),
+            Transform::from_scale(-1.0, 1.0).post_translate(100.0, 0.0),
+        );
+        let (l, _, r, _) = opaque_bounds(&cv.into_frame()).unwrap();
+        assert!(l >= 79 && r <= 90, "bounds {l}..{r}");
+    }
+
+    #[test]
+    fn clipped_content_follows_clip_transform() {
+        // 裁剪形状与内容都平移 50 后，内容要出现在平移后的形状里。
+        let mut cv = Canvas::new(100, 10, 1.0).unwrap();
+        let clip = oval(0.0, 0.0, 10.0, 10.0).unwrap();
+        let t = Transform::from_translate(50.0, 0.0);
+        cv.clipped(&clip, t, |layer| {
+            let dot = oval(2.0, 2.0, 8.0, 8.0).unwrap();
+            layer.fill(
+                &dot,
+                Color::from_rgba8(255, 0, 0, 255),
+                Transform::identity(),
+            );
+        });
+        let f = cv.into_frame();
+        let (l, _, r, _) = opaque_bounds(&f).unwrap();
+        assert!(l >= 52 && r <= 58, "bounds {l}..{r}");
+    }
+
+    #[test]
+    fn paths_build_and_pivots_hold() {
+        assert!(rounded_rect(0.0, 0.0, 10.0, 10.0, 3.0).is_some());
+        assert!(rounded_tri((0.0, 10.0), (10.0, 10.0), (5.0, 0.0), 2.0).is_some());
+        let mut pts = [
+            tiny_skia::Point::from_xy(88.0, 120.0),
+            tiny_skia::Point::from_xy(88.0, 150.0),
+            tiny_skia::Point::from_xy(110.0, 100.0),
+        ];
+        squash_about((88.0, 150.0), 0.5).map_points(&mut pts[..2]);
+        assert_eq!((pts[0].x, pts[0].y), (88.0, 135.0));
+        assert_eq!((pts[1].x, pts[1].y), (88.0, 150.0));
+        rotate_about((100.0, 100.0), 90.0).map_points(&mut pts[2..]);
+        assert!((pts[2].x - 100.0).abs() < 0.01 && (pts[2].y - 110.0).abs() < 0.01);
+    }
+}
