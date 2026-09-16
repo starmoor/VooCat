@@ -83,26 +83,52 @@ impl World {
 
     /// 头部中心在屏幕上的位置。
     pub fn head_center(&self) -> Point {
-        Point::new(
-            self.pos.x + self.head_offset.x,
-            self.pos.y + self.head_offset.y,
-        )
+        // 朝左时整只猫左右镜像，头的横坐标也跟着翻，否则视线与转身都拿错基准。
+        let head_x = if self.anim.facing_left() {
+            self.size.x - self.head_offset.x
+        } else {
+            self.head_offset.x
+        };
+        Point::new(self.pos.x + head_x, self.pos.y + self.head_offset.y)
     }
 
-    /// 距离下一次需要醒来的毫秒数。动画帧与光标轮询取更早的那个。
-    pub fn ms_until_wake(&self, last_tick: MonoMs, now: MonoMs) -> u64 {
-        let frame = if self.anim.is_blinking() {
+    /// 动画帧的间隔，眨眼时更短。
+    fn frame_interval(&self) -> u64 {
+        if self.anim.is_blinking() {
             BLINK_FRAME_MS
         } else {
             IDLE_FRAME_MS
-        };
-        let poll = if self.cursor_near() {
+        }
+    }
+
+    /// 光标轮询的间隔。光标贴着窗口时查得勤，让它及时变得可点或可穿透。
+    fn poll_interval(&self) -> u64 {
+        if self.cursor_near() {
             NEAR_POLL_MS
         } else {
             FAR_POLL_MS
-        };
-        let next = MonoMs(last_tick.0 + frame.min(poll));
-        next.0.saturating_sub(now.0).max(1)
+        }
+    }
+
+    /// 距下一帧的毫秒数，到点是 0。
+    pub fn ms_until_frame(&self, last_tick: MonoMs, now: MonoMs) -> u64 {
+        MonoMs(last_tick.0.saturating_add(self.frame_interval()))
+            .0
+            .saturating_sub(now.0)
+    }
+
+    /// 距离下一次需要醒来的毫秒数：最晚睡到下一帧，中间每隔一个光标轮询间隔醒一次。
+    /// 醒得比帧早是常态，那时只轮询光标；要不要推进节拍由 `tick_due` 说了算。
+    pub fn ms_until_wake(&self, last_tick: MonoMs, now: MonoMs) -> u64 {
+        self.ms_until_frame(last_tick, now)
+            .min(self.poll_interval())
+            .max(1)
+    }
+
+    /// 现在要不要推进节拍。帧间隔没走完就不推进：光标轮询和窗口消息都会把主循环提前叫醒，
+    /// 它们只改状态，不该多画一帧。`last_tick` 为 None 表示还没节拍过。
+    pub fn tick_due(&self, last_tick: Option<MonoMs>, now: MonoMs) -> bool {
+        last_tick.is_none_or(|last_tick| self.ms_until_frame(last_tick, now) == 0)
     }
 
     pub fn pose(&self, now: MonoMs) -> crate::pose::Pose {
@@ -120,6 +146,8 @@ impl World {
             }
             Event::DragStart { .. } => {
                 self.dragging = true;
+                // 状态与发出去的效果一起改，之后的光标事件与节拍才不会重复发同一条效果。
+                self.click_through = false;
                 vec![
                     Effect::CaptureMouse { on: true },
                     Effect::SetClickThrough { on: false },
@@ -129,10 +157,19 @@ impl World {
                 if !self.dragging {
                     return vec![];
                 }
-                self.pos = self.clamped(Point::new(self.pos.x + dx, self.pos.y + dy));
+                // 先饱和再加，越界的增量交给 clamped 夹，不在加法上溢出。
+                self.pos = self.clamped(Point::new(
+                    self.pos.x.saturating_add(dx),
+                    self.pos.y.saturating_add(dy),
+                ));
                 vec![Effect::MoveWindow { pos: self.pos }]
             }
             Event::DragEnd => {
+                // 没在拖动就什么都不发，与 DragDelta 一致。运行时逢左键松开必发 DragEnd，
+                // 不保证之前有 DragStart。
+                if !self.dragging {
+                    return vec![];
+                }
                 // 不同步穿透：此刻手里的光标信息可能是拖动途中的旧值，
                 // 下一次轮询带着新位置来时会重新同步，最多晚一个轮询间隔。
                 self.dragging = false;
@@ -289,6 +326,85 @@ mod tests {
         let mut w = world();
         assert!(w.handle(Event::DragDelta { dx: 50, dy: 50 }).is_empty());
         assert_eq!(w.pos, Point::new(100, 100));
+        assert!(w.handle(Event::DragEnd).is_empty());
+    }
+
+    #[test]
+    fn drag_start_keeps_click_through_state_in_step() {
+        let mut w = world();
+        w.handle(Event::Cursor {
+            pos: Point::new(5, 5),
+            on_body: false,
+        });
+        assert!(w.click_through());
+        w.handle(Event::DragStart {
+            pos: Point::new(5, 5),
+        });
+        // 拖动中光标报在透明处，不该再发一次穿透效果。
+        assert!(
+            w.handle(Event::Cursor {
+                pos: Point::new(5, 5),
+                on_body: false
+            })
+            .is_empty()
+        );
+        assert_eq!(
+            w.handle(Event::Tick { now: MonoMs(1) }),
+            vec![Effect::Present]
+        );
+        assert!(!w.click_through());
+    }
+
+    #[test]
+    fn drag_delta_does_not_overflow() {
+        let mut w = world();
+        w.handle(Event::DragStart {
+            pos: Point::new(200, 160),
+        });
+        w.handle(Event::DragDelta {
+            dx: i32::MAX,
+            dy: i32::MIN,
+        });
+        assert_eq!(w.pos, Point::new(1920 - 192, 0));
+    }
+
+    #[test]
+    fn tick_waits_for_the_frame_interval() {
+        let mut w = world();
+        assert!(w.tick_due(None, MonoMs(0)));
+        assert!(!w.tick_due(Some(MonoMs(10)), MonoMs(92)));
+        assert!(w.tick_due(Some(MonoMs(10)), MonoMs(93)));
+        // 眨眼期间帧间隔缩到 33。
+        let mut now = 0;
+        while !w.anim.is_blinking() {
+            w.handle(Event::Tick { now: MonoMs(now) });
+            now += 100;
+        }
+        assert!(!w.tick_due(Some(MonoMs(now)), MonoMs(now + 32)));
+        assert!(w.tick_due(Some(MonoMs(now)), MonoMs(now + 33)));
+    }
+
+    #[test]
+    fn head_center_follows_facing() {
+        let mut w = world();
+        w.handle(Event::Layout {
+            size: Point::new(192, 192),
+            work: Rect::new(0, 0, 1920, 1040),
+            head_offset: Point::new(129, 69),
+        });
+        assert_eq!(w.head_center(), Point::new(229, 169));
+        // 光标远在左边，猫转身朝左，头镜像到窗口的另一侧。
+        w.handle(Event::Cursor {
+            pos: Point::new(-500, 132),
+            on_body: false,
+        });
+        assert_eq!(w.head_center(), Point::new(163, 169));
+        // 光标落在画出来的头右边 60 像素：以画出来的头为基准，该转回朝右。
+        w.handle(Event::Cursor {
+            pos: Point::new(163 + 60, 169),
+            on_body: false,
+        });
+        assert_eq!(w.head_center(), Point::new(229, 169));
     }
 
     #[test]
@@ -303,7 +419,10 @@ mod tests {
             on_body: false,
         });
         assert_eq!(w.ms_until_wake(MonoMs(0), MonoMs(0)), 16);
-        assert_eq!(w.ms_until_wake(MonoMs(0), MonoMs(20)), 1);
+        // 快到帧点了就只睡到帧点，过了帧点立刻醒，不会退化成每毫秒醒一次。
+        assert_eq!(w.ms_until_wake(MonoMs(0), MonoMs(70)), 13);
+        assert_eq!(w.ms_until_wake(MonoMs(0), MonoMs(83)), 1);
+        assert_eq!(w.ms_until_wake(MonoMs(0), MonoMs(90)), 1);
     }
 
     #[test]

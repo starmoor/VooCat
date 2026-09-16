@@ -48,17 +48,18 @@ impl Frame {
             .is_some_and(|p| p[3] >= HIT_ALPHA_THRESHOLD)
     }
 
-    /// 拷成 Windows 分层窗口要的预乘 BGRA。`dst` 必须正好是 `width * height * 4` 字节。
+    /// 拷成 Windows 分层窗口要的预乘 BGRA，返回实际写了多少字节。
+    /// `dst` 正常应该正好是 `width * height * 4`；放不下整帧时只拷放得下的整像素，调用方拿返回值对账。
     pub fn copy_as_bgra(&self, dst: &mut [u8]) -> usize {
-        let n = dst.len().min(self.rgba.len());
-        let (src, dst) = (&self.rgba[..n], &mut dst[..n]);
+        let pixels = dst.len().min(self.rgba.len()) / 4;
+        let (src, dst) = (&self.rgba[..pixels * 4], &mut dst[..pixels * 4]);
         for (s, d) in src.chunks_exact(4).zip(dst.chunks_exact_mut(4)) {
             d[0] = s[2];
             d[1] = s[1];
             d[2] = s[0];
             d[3] = s[3];
         }
-        n
+        pixels * 4
     }
 
     /// 不透明像素的外接框，左上角与右下角都含在内。全透明时返回 None。
@@ -93,6 +94,23 @@ mod tests {
         let mut dst = [0u8; 4];
         assert_eq!(f.copy_as_bgra(&mut dst), 4);
         assert_eq!(dst, [3, 2, 1, 4]);
+    }
+
+    #[test]
+    fn short_dst_copies_whole_pixels_and_reports_it() {
+        let f = Frame {
+            width: 2,
+            height: 1,
+            rgba: vec![1, 2, 3, 4, 5, 6, 7, 8],
+        };
+        // 放不下一个半像素：只写第一个，返回值是真正写了的字节数。
+        let mut dst = [0u8; 6];
+        assert_eq!(f.copy_as_bgra(&mut dst), 4);
+        assert_eq!(dst, [3, 2, 1, 4, 0, 0]);
+        // 比帧长时多出来的不动。
+        let mut long = [9u8; 12];
+        assert_eq!(f.copy_as_bgra(&mut long), 8);
+        assert_eq!(long, [3, 2, 1, 4, 7, 6, 5, 8, 9, 9, 9, 9]);
     }
 
     #[test]

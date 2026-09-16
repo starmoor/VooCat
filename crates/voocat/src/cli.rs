@@ -46,34 +46,66 @@ pub struct Opts {
     flags: Vec<String>,
 }
 
+/// 缩放上限。逻辑画布 192，16 倍是 3072 像素，再大单帧就上百 MB。
+pub const MAX_SCALE: f32 = 16.0;
+/// `--duration` 上限，秒。再大 `from_secs_f64` 会溢出。
+const MAX_DURATION_SECS: f64 = 1.0e9;
+
+/// 把选项解析一类的用法错误包成 io::Error，命令实现的退出码才会是 2 而不是 1。
+pub fn usage(message: String) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, message)
+}
+
+/// 运行失败的出口：`--json` 时 stdout 给一行 JSON，否则写 stderr。退出码是 1。
+pub fn runtime_failure(error: &io::Error, json: bool) -> i32 {
+    if json {
+        println!(
+            "{}",
+            serde_json::json!({ "ok": false, "error": error.to_string() })
+        );
+    } else {
+        eprintln!("voocat: {error}");
+    }
+    1
+}
+
 impl Opts {
-    pub fn parse(args: &[&str], allowed: &[&str]) -> Result<Opts, String> {
+    /// `options` 是带值的选项名，`flags` 是开关。带值选项后面必须紧跟一个不以 `--` 开头的值。
+    pub fn parse(args: &[&str], options: &[&str], flags: &[&str]) -> Result<Opts, String> {
         let mut values = Vec::new();
-        let mut flags = Vec::new();
+        let mut switches = Vec::new();
         let mut i = 0;
         while i < args.len() {
             let arg = args[i];
             let Some(name) = arg.strip_prefix("--") else {
                 return Err(format!("多余的位置参数 {arg}"));
             };
-            if !allowed.contains(&name) {
-                let list: Vec<String> = allowed.iter().map(|a| format!("--{a}")).collect();
+            if flags.contains(&name) {
+                switches.push(name.to_string());
+                i += 1;
+                continue;
+            }
+            if !options.contains(&name) {
+                let list: Vec<String> = options
+                    .iter()
+                    .chain(flags)
+                    .map(|a| format!("--{a}"))
+                    .collect();
                 return Err(format!("未知选项 {arg}，可用：{}", list.join(" ")));
             }
-            // 紧跟的下一个参数只要不是另一个选项，就当成它的值。负数不算选项。
-            let next = args.get(i + 1).copied().filter(|n| !n.starts_with("--"));
-            match next {
-                Some(value) => {
-                    values.push((name.to_string(), value.to_string()));
-                    i += 2;
-                }
-                None => {
-                    flags.push(name.to_string());
-                    i += 1;
-                }
-            }
+            // 负数不算选项，可以是值。缺值就报错，不悄悄退回默认值。
+            let value = args
+                .get(i + 1)
+                .copied()
+                .filter(|n| !n.starts_with("--"))
+                .ok_or_else(|| format!("--{name} 后面缺值"))?;
+            values.push((name.to_string(), value.to_string()));
+            i += 2;
         }
-        Ok(Opts { values, flags })
+        Ok(Opts {
+            values,
+            flags: switches,
+        })
     }
 
     pub fn get(&self, name: &str) -> Option<&str> {
@@ -97,28 +129,68 @@ impl Opts {
                 .map_err(|_| format!("--{name} 的值不对：{raw}")),
         }
     }
+
+    /// `--scale`：必须是正的有限数，且不超过 `MAX_SCALE`。NaN 或 0 会让头部位置算成 0。
+    pub fn scale(&self) -> Result<Option<f32>, String> {
+        match self.number::<f32>("scale")? {
+            Some(s) if s.is_finite() && s > 0.0 && s <= MAX_SCALE => Ok(Some(s)),
+            Some(_) => Err(format!(
+                "--scale 要大于 0 且不超过 {MAX_SCALE}：{}",
+                self.get("scale").unwrap_or("?")
+            )),
+            None => Ok(None),
+        }
+    }
 }
 
 fn run_options(opts: &Opts) -> Result<RunOptions, String> {
     let x: Option<i32> = opts.number("x")?;
     let y: Option<i32> = opts.number("y")?;
+    // 位置的两个坐标要一起给。只给一个多半是漏了，不拿默认位置悄悄补另一个。
+    let pos = match (x, y) {
+        (Some(x), Some(y)) => Some((x, y)),
+        (None, None) => None,
+        _ => return Err("--x 与 --y 要一起给".into()),
+    };
+    let duration = match opts.number::<f64>("duration")? {
+        None => None,
+        // 负数当零。非有限或大到溢出的值报用法错误，from_secs_f64 遇到它们会 panic。
+        Some(s) if !s.is_finite() || s > MAX_DURATION_SECS => {
+            return Err(format!(
+                "--duration 的值不对：{}",
+                opts.get("duration").unwrap_or("?")
+            ));
+        }
+        Some(s) => Some(Duration::from_secs_f64(s.max(0.0))),
+    };
     Ok(RunOptions {
         id: opts.get("id").unwrap_or("cat-1").to_string(),
-        scale: opts.number("scale")?,
-        pos: x.zip(y),
-        duration: opts
-            .number::<f64>("duration")?
-            .map(|s| Duration::from_secs_f64(s.max(0.0))),
+        scale: opts.scale()?,
+        pos,
+        duration,
         headless: opts.has("headless"),
     })
+}
+
+/// 各命令的 io::Error 统一转成退出码。用法错误上抛，main 记 2；其余是运行失败，记 1。
+fn settle(result: io::Result<i32>, json: bool) -> Result<i32, String> {
+    match result {
+        Ok(code) => Ok(code),
+        Err(e) if e.kind() == io::ErrorKind::InvalidInput => Err(e.to_string()),
+        Err(e) => Ok(runtime_failure(&e, json)),
+    }
 }
 
 /// 各命令的 io::Error 统一转成给命令行看的一句话。
 type Command = fn(&Opts, bool) -> io::Result<i32>;
 
 fn run_command(command: Command, opts: &Opts, json: bool) -> Result<i32, String> {
-    command(opts, json).map_err(|e| e.to_string())
+    settle(command(opts, json), json)
 }
+
+/// `run` 的选项：id、缩放、位置、时长、headless。
+const RUN_VALUES: &[&str] = &["id", "scale", "x", "y", "duration"];
+const RUN_FLAGS: &[&str] = &["headless"];
 
 pub fn dispatch(args: &[String]) -> Result<i32, String> {
     let mut json = false;
@@ -148,48 +220,114 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
             }
             Ok(0)
         }
-        Some("selftest") => commands::selftest::run(json).map_err(|e| format!("selftest: {e}")),
+        Some("selftest") => settle(commands::selftest::run(json), json),
         Some("render") => run_command(
             commands::render::run,
-            &Opts::parse(&tail, &["out", "scale", "pose"])?,
+            &Opts::parse(&tail, &["out", "scale", "pose"], &[])?,
             json,
         ),
-        Some("run") => runtime::run(run_options(&Opts::parse(
-            &tail,
-            &["id", "scale", "x", "y", "duration", "headless"],
-        )?)?)
-        .map_err(|e| format!("run: {e}")),
+        Some("run") => settle(
+            runtime::run(run_options(&Opts::parse(&tail, RUN_VALUES, RUN_FLAGS)?)?),
+            json,
+        ),
         Some("status") => run_command(
             commands::control::status,
-            &Opts::parse(&tail, &["id"])?,
+            &Opts::parse(&tail, &["id"], &[])?,
             json,
         ),
-        Some("stop") => run_command(commands::control::stop, &Opts::parse(&tail, &["id"])?, json),
+        Some("stop") => run_command(
+            commands::control::stop,
+            &Opts::parse(&tail, &["id"], &[])?,
+            json,
+        ),
         Some("sim-cursor") => run_command(
             commands::control::sim_cursor,
-            &Opts::parse(&tail, &["id", "x", "y", "secs"])?,
+            &Opts::parse(&tail, &["id", "x", "y", "secs"], &[])?,
             json,
         ),
         Some("sim-drag") => run_command(
             commands::control::sim_drag,
-            &Opts::parse(&tail, &["id", "dx", "dy"])?,
+            &Opts::parse(&tail, &["id", "dx", "dy"], &[])?,
             json,
         ),
         Some("sim-release") => run_command(
             commands::control::sim_release,
-            &Opts::parse(&tail, &["id"])?,
+            &Opts::parse(&tail, &["id"], &[])?,
             json,
         ),
         Some("frame") => run_command(
             commands::control::frame,
-            &Opts::parse(&tail, &["id", "out"])?,
+            &Opts::parse(&tail, &["id", "out"], &[])?,
             json,
         ),
         Some("shot") => run_command(
             commands::control::shot,
-            &Opts::parse(&tail, &["id", "out", "padding"])?,
+            &Opts::parse(&tail, &["id", "out", "padding"], &[])?,
             json,
         ),
         Some(other) => Err(format!("未知命令 {other}，见 voocat help")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn values_flags_and_errors() {
+        let parse = |args: &[&str]| Opts::parse(args, &["id", "x", "y", "out"], &["headless"]);
+        // 负数是值，不是选项。
+        let o = parse(&["--x", "-5", "--y", "3"]).unwrap();
+        assert_eq!(o.number::<i32>("x").unwrap(), Some(-5));
+        assert!(parse(&["--headless"]).unwrap().has("headless"));
+        // 带值选项缺值、撞上另一个选项，都报错，不悄悄退回默认值。
+        assert!(parse(&["--out"]).is_err());
+        assert!(parse(&["--out", "--id"]).is_err());
+        assert!(parse(&["--nope"]).is_err());
+        assert!(parse(&["extra"]).is_err());
+        // 重复给时以第一次为准。
+        assert_eq!(
+            parse(&["--id", "a", "--id", "b"]).unwrap().get("id"),
+            Some("a")
+        );
+    }
+
+    #[test]
+    fn run_options_edges() {
+        let parse = |args: &[&str]| Opts::parse(args, RUN_VALUES, RUN_FLAGS).unwrap();
+        assert!(run_options(&parse(&["--x", "1"])).is_err());
+        assert_eq!(
+            run_options(&parse(&["--x", "1", "--y", "2"])).unwrap().pos,
+            Some((1, 2))
+        );
+        assert_eq!(run_options(&parse(&[])).unwrap().pos, None);
+        assert!(run_options(&parse(&["--duration", "inf"])).is_err());
+        assert_eq!(
+            run_options(&parse(&["--duration", "-3"])).unwrap().duration,
+            Some(Duration::ZERO)
+        );
+        for bad in ["nan", "0", "-1", "17", "abc"] {
+            assert!(run_options(&parse(&["--scale", bad])).is_err(), "{bad}");
+        }
+        assert_eq!(
+            run_options(&parse(&["--scale", "1.5"])).unwrap().scale,
+            Some(1.5)
+        );
+    }
+
+    #[test]
+    fn exit_codes_follow_the_contract() {
+        // 用法错误上抛，main 记 2。
+        assert!(dispatch(&["status".into(), "--nope".into()]).is_err());
+        assert!(dispatch(&["status".into(), "--out".into()]).is_err());
+        assert!(dispatch(&["run".into(), "--x".into(), "1".into()]).is_err());
+        // 没有实例可问是运行失败，记 1。headless 平台没有管道，所以不算“找不到实例”的 4。
+        #[cfg(not(windows))]
+        {
+            assert_eq!(dispatch(&["status".into()]).unwrap(), 1);
+            assert_eq!(dispatch(&["--json".into(), "status".into()]).unwrap(), 1);
+        }
+        // --json 放在子命令前后都认。
+        assert_eq!(dispatch(&["version".into(), "--json".into()]).unwrap(), 0);
     }
 }

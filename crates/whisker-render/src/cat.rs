@@ -138,7 +138,7 @@ pub fn draw(cv: &mut Canvas, pose: &Pose, look: &Look) -> Option<()> {
         }
     });
 
-    draw_head(cv, &pose, look, head_t)
+    draw_head(cv, &pose, look, head_t, (gx, gy))
 }
 
 fn draw_tail(cv: &mut Canvas, pose: &Pose, look: &Look, body_t: Transform) -> Option<()> {
@@ -164,7 +164,14 @@ fn draw_far_legs(cv: &mut Canvas, pose: &Pose, look: &Look) -> Option<()> {
     Some(())
 }
 
-fn draw_head(cv: &mut Canvas, pose: &Pose, look: &Look, head_t: Transform) -> Option<()> {
+/// `gaze` 是换算到画法坐标系里的视线，镜像时横坐标已经取反。
+fn draw_head(
+    cv: &mut Canvas,
+    pose: &Pose,
+    look: &Look,
+    head_t: Transform,
+    gaze: (f32, f32),
+) -> Option<()> {
     // 耳朵在头后面画，头盖住耳根。
     let ears = [
         ((96.0, 56.0), (122.0, 37.0), (96.0, 18.0), pose.ear_l),
@@ -202,11 +209,17 @@ fn draw_head(cv: &mut Canvas, pose: &Pose, look: &Look, head_t: Transform) -> Op
         }
     });
 
-    draw_face(cv, pose, look, head_t)?;
+    draw_face(cv, pose, look, head_t, gaze)?;
     Some(())
 }
 
-fn draw_face(cv: &mut Canvas, pose: &Pose, look: &Look, head_t: Transform) -> Option<()> {
+fn draw_face(
+    cv: &mut Canvas,
+    pose: &Pose,
+    look: &Look,
+    head_t: Transform,
+    gaze: (f32, f32),
+) -> Option<()> {
     let sides = [(118.0, pose.eye_l), (150.0, pose.eye_r)];
     for (ex, side) in sides {
         let ey = 66.0;
@@ -229,8 +242,8 @@ fn draw_face(cv: &mut Canvas, pose: &Pose, look: &Look, head_t: Transform) -> Op
             2.2,
             head_t,
         );
-        // 瞳孔随视线移动，裁在眼白里。
-        let (px, py) = (ex + pose.gaze_x * 3.0, ey + pose.gaze_y * 2.5);
+        // 瞳孔随视线移动，裁在眼白里。偏移在镜像后的坐标系里生效，所以要用换算过的视线。
+        let (px, py) = (ex + gaze.0 * 3.0, ey + gaze.1 * 2.5);
         let pupil = canvas::oval(px - 7.0, py - 10.5 * open, px + 7.0, py + 10.5 * open)?;
         let gloss_big = canvas::oval(px - 5.0, py - 9.5 * open, px - 0.5, py - 4.5 * open)?;
         let gloss_small = canvas::oval(px + 2.0, py + 3.0, px + 4.5, py + 5.5)?;
@@ -331,6 +344,44 @@ mod tests {
         assert_eq!((f.width, f.height), (CANVAS * 2, CANVAS * 2));
         // 朝左时镜子在 192-134-1=57 那一侧，眼白仍是实心的。
         assert!(f.is_opaque_at(57 * 2 + 1, 66 * 2));
+    }
+
+    /// 某种颜色的像素在整帧里的重心横坐标，找不到返回 None。
+    fn centroid_x(f: &Frame, rgba: [u8; 4]) -> Option<f32> {
+        let pixels = f.width as u64 * f.height as u64;
+        let mut sum = 0u64;
+        let mut n = 0u64;
+        for i in 0..pixels {
+            if f.rgba[i as usize * 4..i as usize * 4 + 4] == rgba {
+                sum += i % f.width as u64;
+                n += 1;
+            }
+        }
+        (n > 0).then(|| sum as f32 / n as f32)
+    }
+
+    #[test]
+    fn pupils_look_toward_the_cursor_even_when_flipped() {
+        for flip in [false, true] {
+            // 瞳孔重心相对眼白重心偏右，才算看向屏幕右方。
+            let offset = |gaze: f32| {
+                let f = render(
+                    &Pose {
+                        gaze_x: gaze,
+                        flip,
+                        ..Pose::default()
+                    },
+                    &Look::orange(),
+                    1.0,
+                )
+                .unwrap();
+                let pupil = centroid_x(&f, [0x3B, 0x2A, 0x1E, 255]).unwrap();
+                let white = centroid_x(&f, [255, 255, 255, 255]).unwrap();
+                pupil - white
+            };
+            let (right, left) = (offset(1.0), offset(-1.0));
+            assert!(right > left + 4.0, "flip={flip}: 看右 {right}，看左 {left}");
+        }
     }
 
     #[test]

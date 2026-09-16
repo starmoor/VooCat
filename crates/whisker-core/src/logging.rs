@@ -36,6 +36,11 @@ impl LogLevel {
     }
 }
 
+/// 日志器，同时写 stderr 与日志文件。
+///
+/// 写方法都要 `&mut self`，靠独占保证一行一行写完整，设计上只在一个线程里用。
+/// 类型上是 `Send + Sync`（`File` 就是），编译器不会拦跨线程共享；真要共享就由调用方加锁，
+/// 日志器自己不做任何同步。
 pub struct Logger {
     level: LogLevel,
     file: Option<File>,
@@ -134,5 +139,12 @@ mod tests {
     fn level_parse() {
         assert_eq!(LogLevel::parse("WARN"), Some(LogLevel::Warn));
         assert_eq!(LogLevel::parse("nope"), None);
+    }
+
+    #[test]
+    fn logger_is_send_sync_so_sharing_is_not_a_compile_error() {
+        // 把事实钉在测试里：线程安全靠独占借用，不靠类型系统拦。
+        fn assert_send_sync<T: Send + Sync>() {}
+        assert_send_sync::<Logger>();
     }
 }

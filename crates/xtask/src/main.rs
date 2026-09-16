@@ -60,7 +60,14 @@ fn index_command(args: &[String]) -> i32 {
                 .unwrap_or(&file)
                 .to_string_lossy()
                 .replace('\\', "/");
-            let text = fs::read_to_string(&file).unwrap_or_default();
+            let text = match fs::read_to_string(&file) {
+                Ok(text) => text,
+                // 读不了或不是 UTF-8 时别伪装成“首行不对”，把真正的原因报出来。
+                Err(e) => {
+                    problems.push(format!("{rel}: 读不了：{e}"));
+                    continue;
+                }
+            };
             let lines = text.lines().count();
             let first = text.lines().next().unwrap_or("");
             if let Some(doc) = first.strip_prefix("//!") {

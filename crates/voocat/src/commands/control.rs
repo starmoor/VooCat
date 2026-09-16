@@ -17,7 +17,8 @@ fn call(opts: &Opts, request: Value) -> io::Result<Value> {
     let platform = crate::commands::default_platform();
     let id = opts.get("id").unwrap_or(DEFAULT_ID).to_string();
     let line = request.to_string();
-    // 通道那头可能不回话，读取放到线程里，主线程掐时间。
+    // 通道那头可能不回话，读取放到线程里，主线程掐时间。超时后那个线程留在读取里不管：
+    // 进程随后就退出，不等的代价只是那条线程被直接结束。
     let (tx, rx) = mpsc::channel();
     let id_clone = id.clone();
     thread::spawn(move || {
@@ -70,49 +71,40 @@ fn finish(
             }
             Ok(EXIT_NOT_RUNNING)
         }
-        Err(e) => {
-            if json {
-                println!("{}", json!({"ok": false, "error": e.to_string()}));
-                Ok(1)
-            } else {
-                Err(e)
-            }
-        }
+        // 其余都是运行失败，记 1，不是用法错误的 2。
+        Err(e) => Ok(crate::cli::runtime_failure(&e, json)),
     }
 }
 
 pub fn status(opts: &Opts, json: bool) -> io::Result<i32> {
     let result = call(opts, json!({"cmd": "status"}));
-    finish(result, json, |v| {
-        let pos = &v["pos"];
-        let size = &v["size"];
-        let memory = &v["memory"];
-        let session = &v["session"];
-        format!(
-            "实例 {} pid {} 运行 {} 秒 {} 帧\n位置 {} {} 尺寸 {} {} 缩放 {} 穿透 {}\n内存 工作集 {} KB 私有 {} KB\n会话 {} 交互 {}\n日志 {}",
-            v["id"],
-            v["pid"],
-            v["uptime_ms"].as_u64().map(|ms| ms / 1000).unwrap_or(0),
-            v["frames"],
-            pos["x"],
-            pos["y"],
-            size["x"],
-            size["y"],
-            v["scale"],
-            v["click_through"],
-            memory["working_set_bytes"]
-                .as_u64()
-                .map(|b| b / 1024)
-                .unwrap_or(0),
-            memory["private_bytes"]
-                .as_u64()
-                .map(|b| b / 1024)
-                .unwrap_or(0),
-            session["id"],
-            session["interactive"],
-            v["log"].as_str().unwrap_or("?"),
-        )
-    })
+    finish(result, json, status_text)
+}
+
+/// 人读的一行状态。位置与尺寸取自实例报的 `rect`，单位物理像素。
+fn status_text(v: &Value) -> String {
+    let rect = &v["rect"];
+    let memory = &v["memory"];
+    let session = &v["session"];
+    let kb = |bytes: &Value| bytes.as_u64().map(|b| b / 1024).unwrap_or(0);
+    format!(
+        "实例 {} pid {} 运行 {} 秒 {} 帧\n位置 {} {} 尺寸 {} {} 缩放 {} 穿透 {}\n内存 工作集 {} KB 私有 {} KB\n会话 {} 交互 {}\n日志 {}",
+        v["id"],
+        v["pid"],
+        v["uptime_ms"].as_u64().map(|ms| ms / 1000).unwrap_or(0),
+        v["frames"],
+        rect["x"],
+        rect["y"],
+        rect["w"],
+        rect["h"],
+        v["scale"],
+        v["click_through"],
+        kb(&memory["working_set_bytes"]),
+        kb(&memory["private_bytes"]),
+        session["id"],
+        session["interactive"],
+        v["log"].as_str().unwrap_or("?"),
+    )
 }
 
 pub fn frame(opts: &Opts, json: bool) -> io::Result<i32> {
@@ -134,13 +126,13 @@ pub fn frame(opts: &Opts, json: bool) -> io::Result<i32> {
 pub fn sim_cursor(opts: &Opts, json: bool) -> io::Result<i32> {
     let x: i64 = opts
         .number("x")
-        .map_err(io::Error::other)?
+        .map_err(crate::cli::usage)?
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "sim-cursor 需要 --x"))?;
     let y: i64 = opts
         .number("y")
-        .map_err(io::Error::other)?
+        .map_err(crate::cli::usage)?
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "sim-cursor 需要 --y"))?;
-    let secs: Option<u64> = opts.number("secs").map_err(io::Error::other)?;
+    let secs: Option<u64> = opts.number("secs").map_err(crate::cli::usage)?;
     let mut request = json!({"cmd": "sim-cursor", "x": x, "y": y});
     if let Some(secs) = secs {
         request["secs"] = json!(secs);
@@ -152,11 +144,11 @@ pub fn sim_cursor(opts: &Opts, json: bool) -> io::Result<i32> {
 pub fn sim_drag(opts: &Opts, json: bool) -> io::Result<i32> {
     let dx: i64 = opts
         .number("dx")
-        .map_err(io::Error::other)?
+        .map_err(crate::cli::usage)?
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "sim-drag 需要 --dx"))?;
     let dy: i64 = opts
         .number("dy")
-        .map_err(io::Error::other)?
+        .map_err(crate::cli::usage)?
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "sim-drag 需要 --dy"))?;
     finish(
         call(opts, json!({"cmd": "sim-drag", "dx": dx, "dy": dy})),
@@ -182,7 +174,7 @@ pub fn shot(opts: &Opts, json: bool) -> io::Result<i32> {
     if let Some(out) = opts.get("out") {
         request["path"] = json!(out);
     }
-    let padding: Option<i64> = opts.number("padding").map_err(io::Error::other)?;
+    let padding: Option<i64> = opts.number("padding").map_err(crate::cli::usage)?;
     if let Some(padding) = padding {
         request["padding"] = json!(padding);
     }
@@ -194,4 +186,30 @@ pub fn shot(opts: &Opts, json: bool) -> io::Result<i32> {
             v["height"]
         )
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn status_text_reads_the_rect_the_instance_reports() {
+        let v = json!({
+            "ok": true, "id": "cat-1", "pid": 7, "uptime_ms": 4000, "frames": 50,
+            "scale": 1.5, "click_through": true,
+            "rect": {"x": 100, "y": 200, "w": 288, "h": 288},
+            "memory": {"working_set_bytes": 4096, "private_bytes": 2048},
+            "session": {"id": 1, "interactive": true},
+            "log": "C:/x.log"
+        });
+        let text = status_text(&v);
+        assert!(text.contains("位置 100 200 尺寸 288 288"), "{text}");
+        assert!(text.contains("运行 4 秒 50 帧"), "{text}");
+        assert!(text.contains("工作集 4 KB 私有 2 KB"), "{text}");
+        // 内存查不到时也不该出现 null。
+        let mut broken = v.clone();
+        broken["memory"] = json!({ "error": "nope" });
+        assert!(status_text(&broken).contains("工作集 0 KB"));
+        assert!(!status_text(&broken).contains("null"));
+    }
 }

@@ -38,23 +38,32 @@ impl Rect {
     }
 
     pub fn center(&self) -> Point {
-        Point::new(self.x + self.w / 2, self.y + self.h / 2)
+        Point::new(
+            self.x.saturating_add(self.w / 2),
+            self.y.saturating_add(self.h / 2),
+        )
     }
 
     /// 点到矩形的距离平方。点在矩形里是 0。
     pub fn edge_distance_sq(&self, p: Point) -> i64 {
-        let dx = (self.x - p.x).max(p.x - self.right()).max(0) as i64;
-        let dy = (self.y - p.y).max(p.y - self.bottom()).max(0) as i64;
-        dx * dx + dy * dy
+        // 相减先放宽到 i64，平方用 i128 算完再夹回 i64，坐标取到极值也不溢出。
+        let dx = (i64::from(self.x) - i64::from(p.x))
+            .max(i64::from(p.x) - i64::from(self.right()))
+            .max(0);
+        let dy = (i64::from(self.y) - i64::from(p.y))
+            .max(i64::from(p.y) - i64::from(self.bottom()))
+            .max(0);
+        let d2 = i128::from(dx) * i128::from(dx) + i128::from(dy) * i128::from(dy);
+        d2.min(i128::from(i64::MAX)) as i64
     }
 
     /// 四周各外扩 `margin`。负数是内缩。
     pub fn inflated(&self, margin: i32) -> Rect {
         Rect {
-            x: self.x - margin,
-            y: self.y - margin,
-            w: self.w.saturating_add(2 * margin),
-            h: self.h.saturating_add(2 * margin),
+            x: self.x.saturating_sub(margin),
+            y: self.y.saturating_sub(margin),
+            w: self.w.saturating_add(margin.saturating_mul(2)),
+            h: self.h.saturating_add(margin.saturating_mul(2)),
         }
     }
 }
@@ -77,5 +86,16 @@ mod tests {
         assert_eq!(r.edge_distance_sq(Point::new(50, 50)), 0);
         assert_eq!(r.edge_distance_sq(Point::new(0, 20)), 100);
         assert_eq!(r.edge_distance_sq(Point::new(130, 90)), 800);
+        // 坐标取到极值时只放宽不溢出。
+        let edge = Rect::new(i32::MAX, i32::MIN, 1, 1);
+        assert_eq!(
+            edge.edge_distance_sq(Point::new(i32::MIN, i32::MAX)),
+            i64::MAX
+        );
+        assert_eq!(
+            edge.inflated(i32::MAX),
+            Rect::new(0, i32::MIN, i32::MAX, i32::MAX)
+        );
+        assert_eq!(edge.center(), Point::new(i32::MAX, i32::MIN));
     }
 }

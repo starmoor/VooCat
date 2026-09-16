@@ -38,7 +38,8 @@ pub trait Platform: Send + Sync {
     /// 建宠物窗口并显示。位置与尺寸是物理像素。
     fn open_surface(&self, pos: Point, size: Point) -> io::Result<Box<dyn Surface>>;
 
-    /// 占住 id 对应的控制通道。同名通道已存在时报错，等于同 id 的实例已在跑。
+    /// 占住 id 对应的控制通道。占不住就报错，最常见的原因是同名通道已存在，等于同 id 的实例已在跑。
+    /// 运时不区分原因，一律按“已在跑”处理，退出码 3。
     fn open_control(&self, id: &str) -> io::Result<Box<dyn ControlListener>>;
 
     /// 当控制通道的客户端问一句。会阻塞到对端回话或断开，超时由调用方兜。

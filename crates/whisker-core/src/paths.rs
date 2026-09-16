@@ -1,7 +1,9 @@
 //! 目录约定。环境变量 `VOOCAT_HOME` 可整体改道，测试与便携模式靠它。
 
 use std::{
-    env, io,
+    env,
+    ffi::OsString,
+    io,
     path::{Path, PathBuf},
 };
 
@@ -13,22 +15,12 @@ pub struct AppDirs {
 impl AppDirs {
     /// 探测根目录，优先级：`VOOCAT_HOME`、系统的应用数据目录、家目录下的 `.voocat`。
     pub fn detect() -> io::Result<AppDirs> {
-        if let Some(p) = env::var_os("VOOCAT_HOME") {
-            return Ok(AppDirs {
-                home: PathBuf::from(p),
-            });
-        }
-        if let Some(p) = env::var_os("APPDATA") {
-            return Ok(AppDirs {
-                home: PathBuf::from(p).join("VooCat"),
-            });
-        }
-        let home = env::var_os("HOME")
-            .or_else(|| env::var_os("USERPROFILE"))
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no home directory"))?;
-        Ok(AppDirs {
-            home: PathBuf::from(home).join(".voocat"),
-        })
+        let home = pick_home(
+            env::var_os("VOOCAT_HOME"),
+            env::var_os("APPDATA"),
+            env::var_os("HOME").or_else(|| env::var_os("USERPROFILE")),
+        )?;
+        Ok(AppDirs { home })
     }
 
     /// 根目录及全部子目录建好。
@@ -74,6 +66,25 @@ impl AppDirs {
     }
 }
 
+/// 按优先级挑根目录。设了却是空字符串的环境变量当没设，否则数据会悄悄落到当前目录。
+fn pick_home(
+    voocat_home: Option<OsString>,
+    appdata: Option<OsString>,
+    home: Option<OsString>,
+) -> io::Result<PathBuf> {
+    let non_empty = |v: OsString| (!v.is_empty()).then_some(v);
+    if let Some(p) = voocat_home.and_then(non_empty) {
+        return Ok(PathBuf::from(p));
+    }
+    if let Some(p) = appdata.and_then(non_empty) {
+        return Ok(PathBuf::from(p).join("VooCat"));
+    }
+    let home = home
+        .and_then(non_empty)
+        .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no home directory"))?;
+    Ok(PathBuf::from(home).join(".voocat"))
+}
+
 /// 实例 id 只允许小写字母、数字与连字符，它会被拼进路径。
 pub fn is_safe_id(s: &str) -> bool {
     !s.is_empty()
@@ -115,5 +126,28 @@ mod tests {
         assert!(!is_safe_id("../x"));
         assert!(!is_safe_id("Cat"));
         assert!(!is_safe_id("a b"));
+    }
+
+    #[test]
+    fn home_priority_and_empty_vars() {
+        let some = |s: &str| Some(OsString::from(s));
+        assert_eq!(
+            pick_home(some("/tmp/v"), some("C:/AppData"), some("C:/Users/u")).unwrap(),
+            PathBuf::from("/tmp/v")
+        );
+        assert_eq!(
+            pick_home(None, some("C:/AppData"), some("C:/Users/u")).unwrap(),
+            PathBuf::from("C:/AppData/VooCat")
+        );
+        assert_eq!(
+            pick_home(None, None, some("C:/Users/u")).unwrap(),
+            PathBuf::from("C:/Users/u/.voocat")
+        );
+        // 空字符串当没设，往下找。
+        assert_eq!(
+            pick_home(some(""), some(""), some("C:/Users/u")).unwrap(),
+            PathBuf::from("C:/Users/u/.voocat")
+        );
+        assert!(pick_home(some(""), None, None).is_err());
     }
 }

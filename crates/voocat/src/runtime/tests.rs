@@ -1,0 +1,240 @@
+//! 运行时主循环的测试：假窗口配 headless 平台，搭出不碰 OS 的实例。
+
+use std::{
+    cell::{Cell, RefCell},
+    collections::VecDeque,
+    rc::Rc,
+};
+
+use whisker_platform::headless::HeadlessPlatform;
+use whisker_platform::surface::UiEvent;
+
+use super::*;
+
+/// 假窗口背后的脚本：测试往里塞事件，窗口倒出来；弹过几次菜单也记在这里。
+#[derive(Default)]
+struct Script {
+    inbox: RefCell<VecDeque<UiEvent>>,
+    menus: Cell<usize>,
+}
+
+struct FakeSurface(Rc<Script>);
+
+impl Surface for FakeSurface {
+    fn pump(&mut self, _timeout_ms: u32) -> bool {
+        true
+    }
+
+    fn drain(&mut self) -> Vec<UiEvent> {
+        self.0.inbox.borrow_mut().drain(..).collect()
+    }
+
+    fn rect(&self) -> io::Result<Rect> {
+        Ok(Rect::new(0, 0, 192, 192))
+    }
+
+    fn present(&mut self, _frame: &Frame) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn move_to(&mut self, _pos: Point) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn set_click_through(&mut self, _on: bool) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn capture_mouse(&mut self, _on: bool) {}
+
+    fn popup_menu(&mut self, _items: &[&str]) -> io::Result<Option<usize>> {
+        self.0.menus.set(self.0.menus.get() + 1);
+        Ok(None)
+    }
+
+    fn dpi_scale(&self) -> f32 {
+        1.0
+    }
+
+    fn snapshot(&self) -> io::Result<Frame> {
+        Err(io::Error::other("fake"))
+    }
+}
+
+pub(super) fn monitors() -> Vec<Monitor> {
+    vec![Monitor {
+        bounds: Rect::new(0, 0, 1920, 1080),
+        work: Rect::new(0, 0, 1920, 1040),
+        primary: true,
+    }]
+}
+
+/// 一个不碰 OS 的实例：平台是 headless，真实光标停在原点，窗口开在 `pos`。
+pub(super) fn app(
+    monitors: Vec<Monitor>,
+    pos: Point,
+    surface: Option<Box<dyn Surface>>,
+) -> (App, Receiver<ControlRequest>) {
+    let (control_tx, control_rx) = mpsc::channel();
+    drop(control_tx);
+    let clock = Clock::new();
+    let look = Look::orange();
+    let frame = render(&look, 1.0, &Pose::default()).unwrap();
+    let size = Point::new(frame.width as i32, frame.height as i32);
+    let work = Monitor::primary(&monitors)
+        .map(|m| m.work)
+        .unwrap_or_default();
+    let app = App {
+        id: "test".into(),
+        platform: Arc::new(HeadlessPlatform),
+        surface,
+        world: World::new(pos, size, work, 7),
+        look,
+        scale: 1.0,
+        scale_pinned: true,
+        frame,
+        logger: Logger::stderr(LogLevel::Error),
+        clock,
+        monitors,
+        monitor: 0,
+        drag_anchor: None,
+        cursor_warned: false,
+        cursor_override: None,
+        frames: 0,
+        started: MonoMs(0),
+        exit_code: None,
+        dirs: AppDirs {
+            home: std::path::PathBuf::from("/tmp/voocat-test"),
+        },
+        log_path: String::new(),
+    };
+    (app, control_rx)
+}
+
+/// 带 fake 窗口的实例，脚本一并交回给测试接着用。
+fn app_with_window(inbox: Vec<UiEvent>) -> (App, Receiver<ControlRequest>, Rc<Script>) {
+    let script = Rc::new(Script {
+        inbox: RefCell::new(inbox.into()),
+        menus: Cell::new(0),
+    });
+    let (app, rx) = app(
+        monitors(),
+        Point::new(0, 0),
+        Some(Box::new(FakeSurface(script.clone()))),
+    );
+    (app, rx, script)
+}
+
+#[test]
+fn drag_counts_only_moves_after_the_press_and_keeps_the_last() {
+    let (mut app, rx, _script) = app_with_window(vec![
+        // 按下之前的移动不算拖动。
+        UiEvent::Cursor { x: 10, y: 10 },
+        UiEvent::LeftDown { x: 100, y: 100 },
+        UiEvent::Cursor { x: 130, y: 140 },
+        // 一个批次里攒了几条，只取最后一条。
+        UiEvent::Cursor { x: 160, y: 180 },
+    ]);
+    let mut last_tick = None;
+    app.step(&rx, &mut last_tick).unwrap();
+    assert_eq!(app.world.pos, Point::new(60, 80));
+}
+
+#[test]
+fn left_up_without_press_does_nothing() {
+    let (mut app, rx, script) = app_with_window(vec![
+        UiEvent::Cursor { x: 50, y: 50 },
+        UiEvent::LeftUp { x: 50, y: 50 },
+    ]);
+    let mut last_tick = None;
+    app.step(&rx, &mut last_tick).unwrap();
+    assert_eq!(app.world.pos, Point::new(0, 0));
+    // 松开之后的移动也不会拖着窗口走。
+    script
+        .inbox
+        .borrow_mut()
+        .push_back(UiEvent::Cursor { x: 90, y: 90 });
+    app.step(&rx, &mut last_tick).unwrap();
+    assert_eq!(app.world.pos, Point::new(0, 0));
+}
+
+#[test]
+fn right_click_during_drag_never_opens_the_menu() {
+    let (mut app, rx, script) = app_with_window(vec![
+        UiEvent::LeftDown { x: 10, y: 10 },
+        UiEvent::RightUp { x: 10, y: 10 },
+        UiEvent::Cursor { x: 40, y: 30 },
+        UiEvent::LeftUp { x: 40, y: 30 },
+        UiEvent::RightUp { x: 40, y: 30 },
+    ]);
+    let mut last_tick = None;
+    app.step(&rx, &mut last_tick).unwrap();
+    // 拖动途中那次被吞掉，松手之后那次照常弹。
+    assert_eq!(script.menus.get(), 1);
+    // 拖动没有被打断，窗口跟到了最后的位置。
+    assert_eq!(app.world.pos, Point::new(30, 20));
+}
+
+#[test]
+fn hit_test_uses_the_position_after_the_drag() {
+    // 头在帧里的 (134, 66) 是实心的。
+    let (mut app, rx, _script) = app_with_window(vec![
+        UiEvent::LeftDown { x: 34, y: 66 },
+        UiEvent::Cursor { x: 134, y: 166 },
+        UiEvent::LeftUp { x: 134, y: 166 },
+    ]);
+    app.cursor_override = Some((Point::new(234, 166), MonoMs(u64::MAX)));
+    let mut last_tick = None;
+    app.step(&rx, &mut last_tick).unwrap();
+    assert_eq!(app.world.pos, Point::new(100, 100));
+    // 光标压在挪动之后的头上，不该穿透。
+    assert!(!app.world.click_through());
+}
+
+#[test]
+fn tick_only_when_the_frame_is_due() {
+    let (mut app, rx) = app(monitors(), Point::new(0, 0), None);
+    let mut last_tick = None;
+    app.step(&rx, &mut last_tick).unwrap();
+    assert_eq!(app.frames, 1);
+    // 紧接着再跑一轮，比如被一条窗口消息叫醒：只轮询，不多画。
+    app.step(&rx, &mut last_tick).unwrap();
+    assert_eq!(app.frames, 1);
+}
+
+#[test]
+fn quit_stops_the_round_before_drawing_again() {
+    let (mut app, rx, _script) = app_with_window(vec![UiEvent::Close]);
+    let mut last_tick = None;
+    app.step(&rx, &mut last_tick).unwrap();
+    assert_eq!(app.exit_code, Some(0));
+    assert_eq!(app.frames, 0);
+}
+
+#[test]
+fn starting_monitor_follows_the_window_not_the_list_order() {
+    // 副屏排在主屏前面。
+    let monitors = vec![
+        Monitor {
+            bounds: Rect::new(1920, 0, 2560, 1440),
+            work: Rect::new(1920, 0, 2560, 1400),
+            primary: false,
+        },
+        Monitor {
+            bounds: Rect::new(0, 0, 1920, 1080),
+            work: Rect::new(0, 0, 1920, 1040),
+            primary: true,
+        },
+    ];
+    let size = Point::new(192, 192);
+    assert_eq!(monitor_of(&monitors, Point::new(1704, 824), size), 1);
+    assert_eq!(monitor_of(&monitors, Point::new(3000, 100), size), 0);
+    // 下标对了，布局之后窗口留在原地；写死 0 会被夹到副屏左缘。
+    let (mut app, _rx) = app(monitors, Point::new(1704, 824), None);
+    app.monitor = 1;
+    app.relayout().unwrap();
+    assert_eq!(app.world.pos, Point::new(1704, 824));
+    app.monitor = 0;
+    app.relayout().unwrap();
+    assert_eq!(app.world.pos.x, 1920);
+}

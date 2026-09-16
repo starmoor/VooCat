@@ -40,7 +40,7 @@ pub trait Surface {
     /// 窗口在虚拟屏幕上的矩形。
     fn rect(&self) -> io::Result<Rect>;
 
-    /// 把一帧画上屏。
+    /// 把一帧画上屏。帧的尺寸与窗口不同时先改窗口尺寸，运行时靠这一点跟随 DPI 变化。
     fn present(&mut self, frame: &Frame) -> io::Result<()>;
 
     fn move_to(&mut self, pos: Point) -> io::Result<()>;
@@ -49,6 +49,8 @@ pub trait Surface {
     fn set_click_through(&mut self, on: bool) -> io::Result<()>;
 
     /// 拖动期间抓住鼠标，光标滑出窗口也收得到松开事件。
+    /// Win32 只让前台窗口抓到窗口以外的鼠标：不抢焦点的窗口光标一出去就收不到消息，
+    /// 松开落在窗外时运行时等不到 LeftUp，这条路径未实测。
     fn capture_mouse(&mut self, on: bool);
 
     /// 在光标处弹出菜单，返回选中项的下标。调用期间自己跑模态循环。

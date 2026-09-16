@@ -17,6 +17,8 @@ pub struct Canvas {
     view: Transform,
     /// 裁剪用的暂存层，按需分配后复用，不每帧分配。
     scratch: Option<Pixmap>,
+    /// 裁剪蒙版，同样按需分配后清空复用。
+    mask: Option<Mask>,
 }
 
 impl Canvas {
@@ -34,6 +36,7 @@ impl Canvas {
             scale,
             view: Transform::identity(),
             scratch: None,
+            mask: None,
         })
     }
 
@@ -135,15 +138,19 @@ impl Canvas {
             scale: self.scale,
             view: self.view.post_concat(clip_t),
             scratch: None,
+            mask: None,
         };
         layer.pixmap.fill(Color::TRANSPARENT);
         draw(&mut layer);
+        let clip_device = self.device(clip_t);
         // 暂存层无论走哪条出口都要还回去，下次裁剪才不用重新分配。
-        let Some(mut mask) = Mask::new(w, h) else {
+        let Some(mask) = sized_mask(&mut self.mask, w, h) else {
             self.scratch = Some(layer.pixmap);
             return;
         };
-        mask.fill_path(clip, FillRule::Winding, true, self.device(clip_t));
+        // fill_path 是往蒙版上叠画，复用的蒙版要先清空。
+        mask.clear();
+        mask.fill_path(clip, FillRule::Winding, true, clip_device);
         let pixmap = layer.pixmap;
         self.pixmap.draw_pixmap(
             0,
@@ -151,7 +158,7 @@ impl Canvas {
             pixmap.as_ref(),
             &PixmapPaint::default(),
             Transform::identity(),
-            Some(&mask),
+            Some(&*mask),
         );
         self.scratch = Some(pixmap);
     }
@@ -161,14 +168,29 @@ impl Canvas {
     }
 }
 
+/// 尺寸对得上的蒙版，对不上或还没有就重新分配。分配失败返回 None。
+fn sized_mask(slot: &mut Option<Mask>, width: u32, height: u32) -> Option<&mut Mask> {
+    if slot
+        .as_ref()
+        .is_none_or(|m| m.width() != width || m.height() != height)
+    {
+        *slot = Some(Mask::new(width, height)?);
+    }
+    slot.as_mut()
+}
+
 /// 椭圆，用左右上下四条边界定。
 pub fn oval(l: f32, t: f32, r: f32, b: f32) -> Option<tiny_skia::Path> {
     tiny_skia::PathBuilder::from_oval(tiny_skia::Rect::from_ltrb(l, t, r, b)?)
 }
 
-/// 圆角矩形。
+/// 圆角矩形。宽或高不是正数时返回 None。
 pub fn rounded_rect(l: f32, t: f32, r: f32, b: f32, radius: f32) -> Option<tiny_skia::Path> {
-    let rad = radius.clamp(0.0, (r - l) / 2.0).min((b - t) / 2.0);
+    if r <= l || b <= t {
+        return None;
+    }
+    // clamp 的下界不能大于上界，否则会 panic，所以先各自取最值再合。
+    let rad = radius.max(0.0).min((r - l) / 2.0).min((b - t) / 2.0);
     let mut pb = tiny_skia::PathBuilder::new();
     pb.move_to(l + rad, t);
     pb.line_to(r - rad, t);
@@ -290,6 +312,9 @@ mod tests {
     #[test]
     fn paths_build_and_pivots_hold() {
         assert!(rounded_rect(0.0, 0.0, 10.0, 10.0, 3.0).is_some());
+        // 右在左、下半径超边，都不该 panic。
+        assert!(rounded_rect(10.0, 0.0, 0.0, 10.0, 3.0).is_none());
+        assert!(rounded_rect(0.0, 0.0, 10.0, 10.0, 99.0).is_some());
         assert!(rounded_tri((0.0, 10.0), (10.0, 10.0), (5.0, 0.0), 2.0).is_some());
         let mut pts = [
             tiny_skia::Point::from_xy(88.0, 120.0),

@@ -11,10 +11,7 @@ use crate::{cli::Opts, pngutil::write_png};
 
 pub fn run(opts: &Opts, json: bool) -> io::Result<i32> {
     let out = PathBuf::from(opts.get("out").unwrap_or("voocat-render.png"));
-    let scale: f32 = opts
-        .number("scale")
-        .map_err(io::Error::other)?
-        .unwrap_or(2.0);
+    let scale = opts.scale().map_err(crate::cli::usage)?.unwrap_or(2.0);
     let pose = named_pose(opts.get("pose").unwrap_or("idle"))?;
     let frame =
         cat::render(&pose, &Look::orange(), scale).ok_or_else(|| io::Error::other("渲染失败"))?;

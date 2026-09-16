@@ -200,6 +200,8 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
     let mut seed_hasher = DefaultHasher::new();
     opts.id.hash(&mut seed_hasher);
     let started = clock.mono();
+    // 显示器列表里主屏不一定排第一，下标按窗口落点找。
+    let monitor = monitor_of(&monitors, pos, size);
     let mut app = App {
         id: opts.id,
         platform,
@@ -212,7 +214,6 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         logger,
         clock,
         monitors,
-        monitor: 0,
         drag_anchor: None,
         cursor_warned: false,
         cursor_override: None,
@@ -221,10 +222,12 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         exit_code: None,
         dirs,
         log_path: display_path(&log_path),
+        monitor,
     };
     app.relayout()?;
 
-    let mut last_tick = MonoMs(0);
+    // None 表示还没节拍过。
+    let mut last_tick: Option<MonoMs> = None;
     let mut errors_in_row = 0u32;
     let mut result = Ok(0);
     loop {
@@ -234,7 +237,10 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         {
             break;
         }
-        let timeout = app.world.ms_until_wake(last_tick, now).min(u32::MAX as u64) as u32;
+        let timeout = app
+            .world
+            .ms_until_wake(last_tick.unwrap_or_default(), now)
+            .min(u32::MAX as u64) as u32;
         let alive = match app.surface.as_mut() {
             Some(surface) => surface.pump(timeout),
             None => {
@@ -287,6 +293,12 @@ fn default_pos(size: Point, primary: &Monitor) -> Point {
     )
 }
 
+/// 窗口落在这块屏幕上就用哪块显示器的下标。写死 0 会在副屏排前面时把窗口夹到别的屏。
+fn monitor_of(monitors: &[Monitor], pos: Point, size: Point) -> usize {
+    let center = Rect::new(pos.x, pos.y, size.x, size.y).center();
+    Monitor::index_containing(monitors, center).unwrap_or(0)
+}
+
 fn local_day(
     platform: &dyn Platform,
     unix: whisker_core::time::UnixMs,
@@ -311,35 +323,47 @@ fn answer(control_tx: &Sender<ControlRequest>, line: &str) -> String {
 }
 
 impl App {
-    /// 处理一轮：控制请求、窗口事件、节拍。
+    /// 处理一轮：控制请求、窗口事件、光标轮询、节拍。
     fn step(
         &mut self,
         control_rx: &Receiver<ControlRequest>,
-        last_tick: &mut MonoMs,
+        last_tick: &mut Option<MonoMs>,
     ) -> io::Result<()> {
         let now = self.clock.mono();
         self.answer_control(control_rx);
-        let mut events = self.collect_ui();
-        if now >= *last_tick {
-            // 光标查不到就沿用上一次的位置，比如没有交互桌面时。只报一次，别刷屏。
-            match self.polled_cursor() {
-                Ok(Some(cursor)) => events.push(Event::Cursor {
-                    pos: cursor,
-                    on_body: self.on_body(cursor),
-                }),
-                Ok(None) => {}
-                Err(e) => {
-                    // 光标查不到就沿用上一次的位置，比如锁屏或 RDP 断开时。只报一次，别刷屏。
-                    if !self.cursor_warned {
-                        self.cursor_warned = true;
-                        self.logger
-                            .warn("run", &format!("查不到光标位置，猫不再跟随鼠标：{e}"));
-                    }
+        let ui_events = self.collect_ui();
+        self.feed(ui_events)?;
+        // 控制请求或窗口消息已经要退出了，不再多轮询、多画一帧。
+        if self.exit_code.is_some() {
+            return Ok(());
+        }
+        // 光标放在窗口事件之后查：拖动刚挪过窗口，命中测试要拿挪完的位置算。
+        // 查不到就沿用上一次的位置，比如没有交互桌面时。只报一次，别刷屏。
+        let mut events = Vec::new();
+        match self.polled_cursor() {
+            Ok(Some(cursor)) => events.push(Event::Cursor {
+                pos: cursor,
+                on_body: self.on_body(cursor),
+            }),
+            Ok(None) => {}
+            Err(e) => {
+                if !self.cursor_warned {
+                    self.cursor_warned = true;
+                    self.logger
+                        .warn("run", &format!("查不到光标位置，猫不再跟随鼠标：{e}"));
                 }
             }
-            events.push(Event::Tick { now });
-            *last_tick = now;
         }
+        // 节拍按帧间隔来。光标轮询与窗口消息都会把主循环提前叫醒，那时只更新状态，不多画一帧。
+        if self.world.tick_due(*last_tick, now) {
+            events.push(Event::Tick { now });
+            *last_tick = Some(now);
+        }
+        self.feed(events)
+    }
+
+    /// 把一批事件依次喂给内核，逐个执行效果。
+    fn feed(&mut self, events: Vec<Event>) -> io::Result<()> {
         for event in events {
             for effect in self.world.handle(event) {
                 self.execute(effect)?;
@@ -387,7 +411,13 @@ impl App {
                     self.drag_anchor = None;
                     events.push(Event::DragEnd);
                 }
-                UiEvent::RightUp { .. } => events.push(Event::MenuRequest),
+                UiEvent::RightUp { .. } => {
+                    // 拖动中右键会弹出菜单，菜单的模态循环会抢走鼠标捕获，之后收不到左键松开，
+                    // 内核就一直停在拖动态。拖动中不弹菜单。
+                    if self.drag_anchor.is_none() {
+                        events.push(Event::MenuRequest);
+                    }
+                }
                 UiEvent::Close => events.push(Event::Quit {
                     reason: "窗口被关闭".into(),
                 }),
@@ -497,13 +527,13 @@ impl App {
             (cat::HEAD_CENTER.0 * self.scale).round() as i32,
             (cat::HEAD_CENTER.1 * self.scale).round() as i32,
         );
-        for effect in self.world.handle(Event::Layout {
+        self.feed(vec![Event::Layout {
             size,
             work,
             head_offset,
-        }) {
-            self.execute(effect)?;
-        }
-        Ok(())
+        }])
     }
 }
+
+#[cfg(test)]
+mod tests;

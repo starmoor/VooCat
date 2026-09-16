@@ -15,6 +15,7 @@ use whisker_core::{
 
 use super::App;
 
+#[derive(Debug)]
 pub(super) enum Control {
     Status,
     Stop {
@@ -46,21 +47,34 @@ pub(super) fn error(message: &str) -> Value {
     json!({ "ok": false, "error": message })
 }
 
+/// 取一个 32 位整数分量。缺了或超出范围的值都报错，不悄悄截断成别的坐标。
+fn coordinate(value: &Value, cmd: &str, field: &str) -> Result<i32, String> {
+    let raw = value
+        .get(field)
+        .and_then(Value::as_i64)
+        .ok_or_else(|| format!("{cmd} 需要 {field}"))?;
+    i32::try_from(raw).map_err(|_| format!("{cmd} 的 {field} 超出范围：{raw}"))
+}
+
 pub(super) fn parse(line: &str) -> Result<Control, String> {
     let value: Value = serde_json::from_str(line).map_err(|e| format!("请求不是 JSON：{e}"))?;
-    match value.get("cmd").and_then(Value::as_str) {
-        Some("status") => Ok(Control::Status),
-        Some("stop") => Ok(Control::Stop {
+    let cmd = value
+        .get("cmd")
+        .and_then(Value::as_str)
+        .ok_or("请求里没有 cmd")?;
+    match cmd {
+        "status" => Ok(Control::Status),
+        "stop" => Ok(Control::Stop {
             reason: value
                 .get("reason")
                 .and_then(Value::as_str)
                 .unwrap_or("stop 命令")
                 .to_string(),
         }),
-        Some("frame") => Ok(Control::Frame {
+        "frame" => Ok(Control::Frame {
             path: value.get("path").and_then(Value::as_str).map(PathBuf::from),
         }),
-        Some("shot") => Ok(Control::Shot {
+        "shot" => Ok(Control::Shot {
             path: value.get("path").and_then(Value::as_str).map(PathBuf::from),
             padding: value
                 .get("padding")
@@ -68,27 +82,28 @@ pub(super) fn parse(line: &str) -> Result<Control, String> {
                 .unwrap_or(120)
                 .clamp(0, 2000) as i32,
         }),
-        Some("sim-cursor") => {
-            let (Some(x), Some(y)) = (
-                value.get("x").and_then(Value::as_i64),
-                value.get("y").and_then(Value::as_i64),
-            ) else {
-                return Err("sim-cursor 需要 x 与 y".into());
+        "sim-cursor" => Ok(Control::SimCursor {
+            pos: Point::new(coordinate(&value, cmd, "x")?, coordinate(&value, cmd, "y")?),
+            secs: value
+                .get("secs")
+                .and_then(Value::as_u64)
+                .unwrap_or(5)
+                .min(600),
+        }),
+        "sim-drag" => {
+            // 不给就当 0。
+            let step = |field: &str| match value.get(field).and_then(Value::as_i64) {
+                None => Ok(0),
+                Some(raw) => {
+                    i32::try_from(raw).map_err(|_| format!("sim-drag 的 {field} 超出范围：{raw}"))
+                }
             };
-            Ok(Control::SimCursor {
-                pos: Point::new(x as i32, y as i32),
-                secs: value
-                    .get("secs")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(5)
-                    .min(600),
+            Ok(Control::SimDrag {
+                dx: step("dx")?,
+                dy: step("dy")?,
             })
         }
-        Some("sim-drag") => Ok(Control::SimDrag {
-            dx: value.get("dx").and_then(Value::as_i64).unwrap_or(0) as i32,
-            dy: value.get("dy").and_then(Value::as_i64).unwrap_or(0) as i32,
-        }),
-        Some("sim-release") => Ok(Control::SimRelease),
+        "sim-release" => Ok(Control::SimRelease),
         other => Err(format!("未知命令 {other:?}")),
     }
 }
@@ -117,11 +132,13 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
             };
             let outcome = feed(Event::DragStart { pos: start })
                 .and_then(|()| {
-                    // 分十步走，模拟真实的拖动过程。
+                    // 分十步走，模拟真实的拖动过程。每步是前后两个累计量的差，十步加起来正好是
+                    // 要求的位移，负数也成立。中间量用 i64 算，乘十不会溢出。
+                    let (dx, dy) = (i64::from(dx), i64::from(dy));
                     for i in 1..=10 {
                         feed(Event::DragDelta {
-                            dx: dx * i / 10 - dx * (i - 1) / 10,
-                            dy: dy * i / 10 - dy * (i - 1) / 10,
+                            dx: (dx * i / 10 - dx * (i - 1) / 10) as i32,
+                            dy: (dy * i / 10 - dy * (i - 1) / 10) as i32,
                         })?;
                     }
                     Ok(())
@@ -270,4 +287,68 @@ fn rect_json(r: Rect) -> Value {
 
 fn pose_json(p: &Pose) -> Value {
     json!({"flip": p.flip, "eye_open": p.eye_open, "gaze_x": p.gaze_x, "gaze_y": p.gaze_y})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::runtime::tests::{app, monitors};
+
+    #[test]
+    fn malformed_requests_carry_a_reason() {
+        assert!(parse("not json").unwrap_err().contains("JSON"));
+        assert!(parse("42").unwrap_err().contains("cmd"));
+        assert!(parse(r#"{"cmd":"nope"}"#).unwrap_err().contains("未知命令"));
+        assert!(
+            parse(r#"{"cmd":"sim-cursor","x":1}"#)
+                .unwrap_err()
+                .contains("需要 y")
+        );
+        assert!(
+            parse(r#"{"cmd":"sim-cursor","x":4294967296,"y":0}"#)
+                .unwrap_err()
+                .contains("超出范围")
+        );
+        assert!(
+            parse(r#"{"cmd":"sim-drag","dx":3000000000}"#)
+                .unwrap_err()
+                .contains("超出范围")
+        );
+        assert!(matches!(
+            parse(r#"{"cmd":"shot","padding":-9}"#),
+            Ok(Control::Shot { padding: 0, .. })
+        ));
+    }
+
+    #[test]
+    fn sim_drag_steps_add_up_for_negative_and_huge_deltas() {
+        // 缩放成 1 倍、主屏 1920×1040，窗口夹在 (0..1728, 0..848)。
+        for (dx, dy, want) in [
+            (-7, -13, (493, 487)),
+            (25, -100, (525, 400)),
+            (i32::MIN, i32::MAX, (0, 848)),
+            (214_000_000, -214_000_000, (1728, 0)),
+        ] {
+            let (mut app, _rx) = app(monitors(), Point::new(500, 500), None);
+            let reply = handle(&mut app, Control::SimDrag { dx, dy });
+            assert_eq!(reply["ok"], true, "{dx},{dy}: {reply}");
+            assert_eq!(
+                (reply["x"].as_i64(), reply["y"].as_i64()),
+                (Some(i64::from(want.0)), Some(i64::from(want.1))),
+                "{dx},{dy}"
+            );
+        }
+    }
+
+    #[test]
+    fn clip_intersects_and_drops_the_empty_rest() {
+        assert_eq!(
+            clip(Rect::new(0, 0, 10, 10), Rect::new(5, 5, 10, 10)),
+            Some(Rect::new(5, 5, 5, 5))
+        );
+        assert_eq!(
+            clip(Rect::new(0, 0, 10, 10), Rect::new(10, 0, 10, 10)),
+            None
+        );
+    }
 }

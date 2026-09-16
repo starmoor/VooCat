@@ -45,6 +45,11 @@ impl Anim {
         self.blink_started.is_some()
     }
 
+    /// 是否朝左。朝左时猫整体镜像，头部在窗口里的位置也跟着翻。
+    pub fn facing_left(&self) -> bool {
+        self.facing_left
+    }
+
     /// 推进到 `now`。呼吸由时间直接算，这里只管眨眼的时间表。
     pub fn advance(&mut self, now: MonoMs) {
         match self.blink_started {
