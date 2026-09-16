@@ -12,12 +12,16 @@ use crate::to_io;
 
 pub struct NamedLock {
     /// 句柄按整数存，好让锁能跨线程移动。
+    /// 但 ReleaseMutex 只认持有它的线程：换线程丢的话释放会失败，锁要等原线程退出才放开。
     raw: isize,
 }
 
 impl whisker_platform::platform::NamedLock for NamedLock {}
 
-/// 试着独占一个名字。已经有别人拿着时返回 None，不等待。
+/// 试着独占一个名字。互斥量已经在就返回 None，不等待。
+/// bInitialOwner 只在真正建出互斥量的那一次生效，名字已存在时拿不到所有权。
+/// 没抢到的人立刻关句柄，所以“名字还在”就等于“建它的那个进程还活着、还拿着”。
+/// 遗弃的那份要等所有句柄关掉才消失，这里不捡。
 pub fn try_acquire(name: &str) -> io::Result<Option<NamedLock>> {
     let wide = crate::to_wide(name);
     // SAFETY: 名字在本函数期间活着，句柄要么交还给调用方要么在这里关闭。

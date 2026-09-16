@@ -76,13 +76,15 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         WM_POWERBROADCAST => {
             let what = match wparam.0 as u32 {
                 PBT_APMSUSPEND => Some(SessionEvent::Suspend),
-                PBT_APMRESUMEAUTOMATIC | PBT_APMRESUMESUSPEND => Some(SessionEvent::Resume),
+                // 每次唤醒都先来一条 RESUMEAUTOMATIC，是人把电脑叫醒时还会再跟一条 RESUMESUSPEND。
+                // 只认前一条，一次唤醒只报一次，否则内核会连发两次 Resume。
+                PBT_APMRESUMEAUTOMATIC => Some(SessionEvent::Resume),
                 _ => None,
             };
             if let Some(what) = what {
                 push(UiEvent::Lifecycle(what));
             }
-            // 返回 TRUE 才允许系统睡下去。
+            // 文档要求处理过这条消息就回 TRUE。允许睡眠的询问消息 Vista 起不再发，回 TRUE 不拦也不放。
             return LRESULT(1);
         }
         WM_DISPLAYCHANGE | WM_DPICHANGED => push(UiEvent::DisplayChanged),
@@ -121,7 +123,7 @@ pub fn pump(timeout_ms: u32) -> bool {
 thread_local! {
     /// 宠物窗口自己的句柄，按整数存。枚举桌面窗口时靠它把自己排除。
     static PET_HWND: Cell<isize> = const { Cell::new(0) };
-    /// 钩子要活到线程结束，卸载也必须在装它的线程上，所以放在线程本地。
+    /// 卸载必须在装钩子的线程上，而窗口只在一个线程上用，所以放在线程本地，窗口销毁时取走。
     static SENSORS: RefCell<Option<Sensors>> = const { RefCell::new(None) };
 }
 
@@ -177,6 +179,13 @@ impl Drop for LayeredWindow {
             let _ = DestroyWindow(self.hwnd);
             self.destroy_dib();
         }
+        // 窗口没了，主线程就不再派发消息，可低级钩子要等这条线程回话。
+        // 多留一刻，全系统的键鼠输入就跟着卡一刻，所以当场卸掉，不等线程结束。
+        let _ = SENSORS.try_with(|slot| slot.borrow_mut().take());
+        if is_pet_window(self.hwnd) {
+            // 句柄值会被系统回收再用，留着旧值会把别人的窗口当成自己。
+            PET_HWND.with(|slot| slot.set(0));
+        }
     }
 }
 
@@ -231,7 +240,7 @@ impl LayeredWindow {
     }
 
     /// 开始感知外界：全局鼠标键盘、前台窗口切换、会话与电源通知。
-    /// 钩子装在本线程上，卸载也必须在同一线程，所以由窗口对象持有。
+    /// 钩子装在本线程上，卸载也必须在同一线程，所以跟着窗口走，窗口销毁时卸掉。
     /// 鼠标钩子装不上就返回错误；键盘、前台、会话哪一项装不上只少那一项，在报告里说明。
     pub fn start_sensors(&mut self) -> io::Result<SensorReport> {
         let input = crate::hooks::InputHooks::install()?;

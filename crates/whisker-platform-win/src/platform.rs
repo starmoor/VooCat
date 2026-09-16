@@ -75,7 +75,7 @@ impl Platform for WinPlatform {
     }
 
     fn visible_windows(&self) -> io::Result<Vec<whisker_platform::info::RawWindow>> {
-        Ok(crate::desktop::visible())
+        crate::desktop::visible()
     }
 
     fn last_input_ms(&self) -> io::Result<u64> {

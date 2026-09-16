@@ -47,7 +47,7 @@ impl PipeServer {
         let name = to_wide(&pipe_name(id));
         // SAFETY: name 在本函数期间活着；其余参数都是立即数。
         // 只放行本用户、SYSTEM 与管理员。查不到自己的 SID 时退回系统默认。
-        let security = crate::security::PipeSecurity::for_current_user().unwrap_or_default();
+        let security = crate::security::PipeSecurity::for_current_user_or_owner()?;
         let handle = unsafe {
             CreateNamedPipeW(
                 PCWSTR(name.as_ptr()),

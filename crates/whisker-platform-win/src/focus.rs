@@ -69,12 +69,13 @@ unsafe extern "system" fn foreground_proc(
     window::push(UiEvent::ForegroundChanged);
 }
 
-/// 当前前台窗口。没有前台窗口，或者读不到它属于哪个进程时返回 None。
+/// 当前前台窗口。没有前台窗口，前台是宠物窗口自己，或者读不到它属于哪个进程时返回 None。
 pub fn foreground() -> Option<ForegroundInfo> {
     // SAFETY: 取前台窗口句柄并查它所属进程，都是只读查询。
     unsafe {
         let hwnd = GetForegroundWindow();
-        if hwnd.is_invalid() {
+        // 弹菜单时会把宠物窗口临时提到前台，那不是主人换了事，按没有前台处理。
+        if hwnd.is_invalid() || window::is_pet_window(hwnd) {
             return None;
         }
         let mut pid = 0u32;

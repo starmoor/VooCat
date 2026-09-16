@@ -24,11 +24,25 @@ pub struct PipeSecurity {
 }
 
 impl PipeSecurity {
-    /// 只放行当前用户。查不到自己的 SID 时返回 Err，由调用方决定是否退回系统默认。
-    pub fn for_current_user() -> io::Result<PipeSecurity> {
-        let sid = current_user_sid()?;
-        let sddl = format!("D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;{sid})");
-        let wide = to_wide(&sddl);
+    /// 只放行当前用户。查不到自己的 SID 时退回“只许对象所有者”，仍然比系统默认严。
+    pub fn for_current_user_or_owner() -> io::Result<PipeSecurity> {
+        match current_user_sid() {
+            Ok(sid) => {
+                PipeSecurity::from_sddl(&format!("D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;{sid})"))
+            }
+            Err(e) => PipeSecurity::from_sddl(Self::OWNER_ONLY_SDDL).map_err(|fallback| {
+                io::Error::other(format!(
+                    "查不到自己的 SID（{e}），退回只许所有者也失败：{fallback}"
+                ))
+            }),
+        }
+    }
+
+    /// OW 是“对象所有者”的通用 SID，管道由谁建成就归谁，不用事先知道用户 SID。
+    const OWNER_ONLY_SDDL: &str = "D:P(A;;GA;;;OW)(A;;GA;;;SY)(A;;GA;;;BA)";
+
+    fn from_sddl(sddl: &str) -> io::Result<PipeSecurity> {
+        let wide = to_wide(sddl);
         let mut descriptor = PSECURITY_DESCRIPTOR::default();
         // SAFETY: 字符串在本函数期间活着；描述符由系统分配，失败时不写入。
         unsafe {
@@ -70,10 +84,12 @@ fn current_user_sid() -> io::Result<String> {
     unsafe {
         let mut token = HANDLE::default();
         OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).map_err(to_io)?;
-        let mut buffer = Vec::<u8>::new();
+        // TOKEN_USER 里是一个指针，缓冲区得按指针宽度对齐。u8 的 Vec 只保证一字节对齐，
+        // 现在的分配器碰巧给得多，但那是碰巧。
+        let mut buffer = Vec::<usize>::new();
         let mut capacity = 128usize;
         let info = loop {
-            buffer.resize(capacity, 0);
+            buffer.resize(capacity / size_of::<usize>(), 0);
             let mut returned = 0u32;
             let result = GetTokenInformation(
                 token,
@@ -95,10 +111,10 @@ fn current_user_sid() -> io::Result<String> {
         let converted = ConvertSidToStringSidW((*info).User.Sid, &mut text);
         let _ = CloseHandle(token);
         converted.map_err(to_io)?;
-        let sid = text
-            .to_string()
-            .map_err(|e| io::Error::other(format!("SID 转字符串失败：{e}")))?;
+        // 先还掉系统分配的字符串再判转换结果，失败的那条路才不会漏掉它。
+        let sid = text.to_string();
         LocalFree(Some(HLOCAL(text.0 as *mut core::ffi::c_void)));
+        let sid = sid.map_err(|e| io::Error::other(format!("SID 转字符串失败：{e}")))?;
         Ok(sid)
     }
 }
