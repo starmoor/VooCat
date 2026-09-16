@@ -28,7 +28,7 @@ use whisker_core::{
 };
 use whisker_platform::{
     info::{Monitor, SensorReport, SessionEvent},
-    platform::Platform,
+    platform::{NamedLock, Platform},
     surface::{Surface, UiEvent},
 };
 use whisker_render::{
@@ -43,9 +43,9 @@ const MAX_CONSECUTIVE_ERRORS: u32 = 100;
 /// 等主循环回话的上限，超时说明主循环卡住了。
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(5);
 /// 传感器中枢的命名锁。抢到它的实例负责把使用记录落盘。
+const USAGE_HUB_LOCK: &str = "Local\\VooCat-UsageWriter";
 /// 使用记录保留的天数。
 const RETENTION_DAYS: u64 = 90;
-const USAGE_HUB_LOCK: &str = "Local\\VooCat-UsageWriter";
 /// 初始位置离工作区右下角的边距。
 const EDGE_MARGIN: i32 = 24;
 /// 一轮出错后的退避，避免错误把主循环变成空转。
@@ -97,6 +97,10 @@ struct App {
     drag_anchor: Option<(i32, i32)>,
     /// 光标查询失败已经报过一次。
     cursor_warned: bool,
+    /// 空闲时长查询失败已经报过一次。
+    idle_warned: bool,
+    /// 窗口快照枚举失败已经报过一次。
+    snapshot_warned: bool,
     /// 测试注入的光标位置与失效时刻。
     cursor_override: Option<(Point, MonoMs)>,
     /// 钩子报过“前台窗口换了”，下一拍要去查。
@@ -104,6 +108,8 @@ struct App {
     last_snapshot: MonoMs,
     /// 抢到传感器中枢角色时才有，负责把焦点时段落盘。
     usage_log: Option<crate::usage_log::UsageLog>,
+    /// 中枢的命名锁。要跟着实例活到退出，一放手别的实例就能抢走角色。
+    usage_lock: Option<Box<dyn NamedLock>>,
     /// 显示器分辨率或缩放变了，下一拍重新布局。
     relayout_requested: bool,
     /// 测试注入的空闲时长与失效时刻。
@@ -218,33 +224,37 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         }
     }
     // 抢到命名锁的实例负责把使用记录落盘，别的实例只算不写，免得同一段被记几遍。
-    let usage_log = match platform.try_lock(USAGE_HUB_LOCK) {
-        Ok(Some(_lock)) => {
-            match crate::usage_log::UsageLog::open(dirs.shared_dir().join("usage")) {
-                Ok(log) => {
-                    // 只留最近 90 天的记录，更早的删掉。
-                    let cutoff = local_day(
-                        platform.as_ref(),
-                        whisker_core::time::UnixMs(
-                            clock.unix().0.saturating_sub(RETENTION_DAYS * 86_400_000),
-                        ),
-                    );
-                    if let Err(e) = log.prune_before(cutoff) {
-                        logger.warn("run", &format!("清理旧使用记录失败：{e}"));
-                    }
-                    logger.info("run", "本实例负责记录使用时间");
-                    Some(log)
+    // 锁要一直攥在 App 里直到退出：match 分支里绑一下就丢，等于刚拿到角色就放手，
+    // 后起的实例照样抢得到，同一段会被写两遍。记录打不开时把锁也放掉，让别的实例有机会接手。
+    let (usage_lock, usage_log) = match platform.try_lock(USAGE_HUB_LOCK) {
+        Ok(Some(lock)) => match crate::usage_log::UsageLog::open(dirs.shared_dir().join("usage")) {
+            Ok(log) => {
+                // 只留最近 90 天的记录，更早的删掉。
+                let cutoff = local_day(
+                    platform.as_ref(),
+                    whisker_core::time::UnixMs(
+                        clock.unix().0.saturating_sub(RETENTION_DAYS * 86_400_000),
+                    ),
+                );
+                if let Err(e) = log.prune_before(cutoff) {
+                    logger.warn("run", &format!("清理旧使用记录失败：{e}"));
                 }
-                Err(e) => {
-                    logger.warn("run", &format!("使用记录目录打不开：{e}"));
-                    None
-                }
+                logger.info("run", "本实例负责记录使用时间");
+                (Some(lock), Some(log))
             }
+            Err(e) => {
+                logger.warn("run", &format!("使用记录目录打不开：{e}"));
+                (None, None)
+            }
+        },
+        // 名字已被别的实例拿着。不记一句的话，“使用记录怎么没写”在日志里查不出原因。
+        Ok(None) => {
+            logger.info("run", "使用记录由别的实例负责写，本实例只算不写");
+            (None, None)
         }
-        Ok(None) => None,
         Err(e) => {
             logger.warn("run", &format!("抢不到记录使用时间的锁：{e}"));
-            None
+            (None, None)
         }
     };
     if opts.scale.is_none()
@@ -282,10 +292,13 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         monitors,
         drag_anchor: None,
         cursor_warned: false,
+        idle_warned: false,
+        snapshot_warned: false,
         cursor_override: None,
         focus_dirty: true,
         last_snapshot: MonoMs(0),
-        usage_log: None,
+        usage_log,
+        usage_lock,
         relayout_requested: false,
         idle_override: None,
         sensors,
@@ -296,7 +309,6 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         log_path: display_path(&log_path),
         monitor,
     };
-    app.usage_log = usage_log;
     // 感知器没开起来时告诉内核，行为层就知道别指望鼠标。
     app.feed(vec![Event::InputAvailable(
         sensors.map(|report| report.input).unwrap_or(false),
@@ -416,7 +428,7 @@ impl App {
         self.feed(ui_events)?;
         if self.relayout_requested {
             self.relayout_requested = false;
-            self.follow_monitor()?;
+            self.monitors_changed()?;
         }
         // 抓不到窗口外的松开事件时，靠左键状态发现已经松手，否则内核会一直停在拖动态。
         if self.drag_anchor.is_some() && !matches!(self.platform.left_button_down(), Ok(true)) {
@@ -450,7 +462,10 @@ impl App {
             events.push(Event::Tick { now });
             *last_tick = Some(now);
         }
-        self.feed(events)
+        self.feed(events)?;
+        // 行为层要到 R3 才接上。在那之前每拍把信号取走丢掉，不然它们在内核里无限攒着。
+        self.world.take_signals();
+        Ok(())
     }
 
     /// 把一批事件依次喂给内核，逐个执行效果。
@@ -570,7 +585,7 @@ impl App {
                 if let Some(surface) = self.surface.as_mut() {
                     surface.move_to(pos)?;
                 }
-                self.follow_monitor()?;
+                self.follow_monitor(false)?;
             }
             Effect::SetClickThrough { on } => {
                 if let Some(surface) = self.surface.as_mut() {
@@ -613,8 +628,22 @@ impl App {
         Ok(())
     }
 
+    /// 显示器分辨率或缩放变了。手里的显示器列表是启动时抄的，先重新枚举再布局，
+    /// 否则窗口还按旧的工作区被夹着，分辨率变小后可能整只留在屏幕外。
+    fn monitors_changed(&mut self) -> io::Result<()> {
+        match self.platform.monitors() {
+            Ok(list) if !list.is_empty() => self.monitors = list,
+            Ok(_) => self.logger.warn("run", "显示器一枚都没有，沿用原来的列表"),
+            Err(e) => self
+                .logger
+                .warn("run", &format!("重新枚举显示器失败，沿用原来的列表：{e}")),
+        }
+        self.follow_monitor(true)
+    }
+
     /// 窗口挪了之后看它是否换了显示器，或者所在显示器的 DPI 变了。
-    fn follow_monitor(&mut self) -> io::Result<()> {
+    /// `force` 为真时即使都没变也重新布局，显示器本身变了的时候用。
+    fn follow_monitor(&mut self, force: bool) -> io::Result<()> {
         let center = self.world.rect().center();
         let index = Monitor::index_containing(&self.monitors, center).unwrap_or(self.monitor);
         let dpi = match self.surface.as_ref() {
@@ -622,7 +651,7 @@ impl App {
             None => self.scale,
         };
         let dpi_changed = !self.scale_pinned && (dpi - self.scale).abs() > 0.01;
-        if index == self.monitor && !dpi_changed {
+        if index == self.monitor && !dpi_changed && !force {
             return Ok(());
         }
         self.monitor = index;

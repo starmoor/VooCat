@@ -108,10 +108,13 @@ pub(super) fn app(
         monitor: 0,
         drag_anchor: None,
         cursor_warned: false,
+        idle_warned: false,
+        snapshot_warned: false,
         cursor_override: None,
         focus_dirty: false,
         last_snapshot: MonoMs(0),
         usage_log: None,
+        usage_lock: None,
         relayout_requested: false,
         idle_override: None,
         sensors: None,
@@ -253,4 +256,21 @@ fn starting_monitor_follows_the_window_not_the_list_order() {
     app.monitor = 0;
     app.relayout().unwrap();
     assert_eq!(app.world.pos, Point::new(1704, 824));
+}
+
+#[test]
+fn display_change_relayouts_with_a_fresh_monitor_list() {
+    // 启动时只有一块小屏，窗口贴在它的右下角。
+    let small = vec![Monitor {
+        bounds: Rect::new(0, 0, 800, 600),
+        work: Rect::new(0, 0, 800, 560),
+        primary: true,
+    }];
+    let (mut app, rx) = app(small, Point::new(608, 368), None);
+    assert_eq!(app.world.work(), Rect::new(0, 0, 800, 560));
+    // headless 平台报的是 1920×1080。既没换屏也没换 DPI，但显示器确实变了，得按新列表重新布局。
+    app.relayout_requested = true;
+    let mut last_tick = None;
+    app.step(&rx, &mut last_tick).unwrap();
+    assert_eq!(app.world.work(), Rect::new(0, 0, 1920, 1040));
 }

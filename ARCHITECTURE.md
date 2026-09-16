@@ -118,9 +118,9 @@
 | crates/voocat/src/main.rs | 产品入口：解析子命令、初始化目录与日志，然后把活交给各 whisker crate。业务不写在这里。 | 19 |
 | crates/voocat/src/pngutil.rs | PNG 输出。tiny-skia 的像素是预乘 alpha，写文件前要还原成普通 alpha，否则抗锯齿边缘发暗。 | 23 |
 | crates/voocat/src/runtime/control.rs | 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。 | 477 |
-| crates/voocat/src/runtime/mod.rs | 实例运行时：主循环。窗口消息、控制通道、节拍翻成 Event 喂给内核，Effect 交给平台执行。 | 683 |
-| crates/voocat/src/runtime/sensors.rs | 感知接线：把平台的查询结果翻成内核事件。前台窗口、空闲时长、可见窗口快照都在这里。 | 131 |
-| crates/voocat/src/runtime/tests.rs | 运行时主循环的测试：假窗口配 headless 平台，搭出不碰 OS 的实例。 | 275 |
+| crates/voocat/src/runtime/mod.rs | 实例运行时：主循环。窗口消息、控制通道、节拍翻成 Event 喂给内核，Effect 交给平台执行。 | 690 |
+| crates/voocat/src/runtime/sensors.rs | 感知接线：把平台的查询结果翻成内核事件。前台窗口、空闲时长、可见窗口快照都在这里。 | 142 |
+| crates/voocat/src/runtime/tests.rs | 运行时主循环的测试：假窗口配 headless 平台，搭出不碰 OS 的实例。 | 276 |
 | crates/voocat/src/usage_log.rs | 使用记录的落盘与读回：按天一个 JSONL 文件，每行一个焦点时段。只有传感器中枢往里写。 | 298 |
 | **whisker-core** | | |
 | crates/whisker-core/src/anim.rs | 动画状态：呼吸、眨眼时间表、视线与朝向。R3 会扩成完整的行为动画库。 | 162 |
@@ -161,7 +161,7 @@
 | crates/whisker-platform-win/src/monitors.rs | 显示器：边界、工作区、哪块是主屏。坐标是物理像素，前提是进程已声明按显示器 DPI 感知。 | 51 |
 | crates/whisker-platform-win/src/pipe.rs | 实例控制管道：`\\.\pipe\voocat-<id>`，一行请求换一行回复，都以 `\n` 结尾。 | 170 |
 | crates/whisker-platform-win/src/platform.rs | WinPlatform：把会话、内存、时区、显示器、光标拼起来交给 Platform trait。 | 102 |
-| crates/whisker-platform-win/src/security.rs | 管道的安全描述符：只许本用户、SYSTEM 与管理员连上来。 | 106 |
+| crates/whisker-platform-win/src/security.rs | 管道的安全描述符：只许本用户、SYSTEM 与管理员连上来。 | 120 |
 | crates/whisker-platform-win/src/session.rs | 会话与权限：进程在哪个会话、是否在交互桌面、是否提权。SSH 会话里 interactive 为 false。 | 75 |
 | crates/whisker-platform-win/src/timezone.rs | 本地时区：按给定墙钟时刻算偏移，夏令时交给系统，不自己维护时区表。 | 44 |
 | crates/whisker-platform-win/src/window.rs | 宠物窗口：分层、置顶、不进任务栏、不抢焦点的无边框窗口，逐像素 alpha 经 UpdateLayeredWindow 上屏。 | 615 |

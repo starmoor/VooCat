@@ -368,6 +368,9 @@ fn frame(app: &mut App, path: Option<PathBuf>) -> Value {
 fn perception_json(app: &App) -> Value {
     let p = app.world.perception();
     let now = app.clock.unix();
+    // 标题带隐私，默认只留本机，这里照实带出来是有意为之：控制管道按安全描述符只放行本用户、
+    // SYSTEM 与管理员，又只能在同机上连，换来的是一条 status 就能核对焦点认得对不对。
+    // 以后接大模型这类会出网的出口时，不能原样复用这段 JSON。
     let focus = p.focus.as_ref().map(|f| {
         json!({
             "app": f.app,
@@ -386,7 +389,8 @@ fn perception_json(app: &App) -> Value {
         "work_minutes": app.world.work_ms() / 60_000,
         "windows": p.windows.len(),
         "input_available": p.input_available,
-        "usage_hub": app.usage_log.is_some(),
+        // 中枢身份看的是锁：锁攥在手里，别的实例就写不了使用记录。
+        "usage_hub": app.usage_lock.is_some(),
         "sensors": app.sensors.as_ref().map(|s| json!({"keyboard": s.keyboard, "foreground": s.foreground, "session": s.session})),
     })
 }

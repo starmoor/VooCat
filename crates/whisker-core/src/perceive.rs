@@ -44,7 +44,7 @@ pub enum MouseKind {
     Wheel,
 }
 
-/// 一次离开的记录：什么时候走的，什么时候回来的。
+/// 一次离开的记录：什么时候走的，什么时候回来的。走的时间取走开前最后一次输入的时刻。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Away {
     pub left: UnixMs,
@@ -82,7 +82,7 @@ pub struct WindowInfo {
     pub fullscreen: bool,
 }
 
-/// 行为层与认知层关心的“刚刚发生了什么”。每拍由 `World` 取走。
+/// 行为层与认知层关心的“刚刚发生了什么”。攒在 `World` 里，行为层每拍用 `World::take_signals` 取走。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Signal {
     PresenceChanged {
@@ -125,6 +125,7 @@ const MIN_SPAN_MS: u64 = 2000;
 /// 活跃度减半的时间。十秒没输入就忘掉一半。
 const ACTIVITY_HALF_LIFE_MS: f64 = 10_000.0;
 /// 单拍最多计入的时长。睡眠或卡顿造成的空档不算成工作时间。
+/// 节拍约 83 毫秒一次，这个上限只在主循环被卡住时才碰到，宁可少算。
 const MAX_DT_MS: u64 = 5_000;
 /// 光标速度平滑系数。
 const SPEED_SMOOTH: f32 = 0.2;
@@ -147,10 +148,13 @@ pub struct Perception {
     /// 已确认的时段，等持久化。每拍由 `World` 取走。
     closed: VecDeque<FocusSpan>,
     pub windows: Vec<WindowInfo>,
-    /// 连续工作的累计毫秒，离开工作类目超过五分钟就清零。
+    /// 连续工作的累计毫秒。只数主人在场且焦点在工作类目上的时间，
+    /// 发呆、离开或不碰工作窗口超过五分钟就清零。
     work_ms: u64,
     work_streak_announced: u32,
     last_work_at: Option<UnixMs>,
+    /// 这一次离开前最后一次输入的时刻，回来时随 `Returned` 交出去。
+    left_at: Option<UnixMs>,
     /// 输入设备能不能读到。锁屏或远程桌面断开时读不到。
     pub input_available: bool,
     last_cursor: Option<(Point, MonoMs)>,
@@ -179,6 +183,7 @@ impl Perception {
             work_ms: 0,
             work_streak_announced: 0,
             last_work_at: None,
+            left_at: None,
             input_available: true,
             last_cursor: None,
             last_tick_at: None,
@@ -218,6 +223,7 @@ impl Perception {
         self.activity = (self.activity + weight).min(1.0);
     }
 
+    /// 前台窗口换了，当前时段到此为止，新的一段从 `now` 起。
     pub fn focus_changed(
         &mut self,
         info: &AppInfo,
@@ -225,6 +231,11 @@ impl Perception {
         now: UnixMs,
         out: &mut Vec<Signal>,
     ) {
+        // 锁屏、远程断开、离开期间前台怎么变都不是主人在用，不起段；
+        // 回来之后靠下一拍的前台事件重新起段，否则不锁屏走开几小时会全记在最后那个窗口上。
+        if self.user_gone() {
+            return;
+        }
         let same_window = self
             .focus
             .as_ref()
@@ -286,7 +297,8 @@ impl Perception {
         }
     }
 
-    /// 用户走开了：焦点段落定，工作累计封盘。
+    /// 用户走开了：进行中的焦点段落定，待确认的那段一并交出去。
+    /// 工作累计不在这里清，由 tick 里的休息判定按时间差处理。
     pub fn interrupt(&mut self, now: UnixMs) {
         if let Some(mut current) = self.focus.take() {
             current.end = now;
@@ -304,12 +316,16 @@ impl Perception {
             .map(|t| now_mono.0.saturating_sub(t.0))
             .unwrap_or(0)
             .min(MAX_DT_MS);
-        self.last_tick_at = Some(now_mono);
+        // 单调时刻倒退时这一拍记零，基准也不往前挪，否则补回来的那一拍会把同一段时间再算一遍。
+        if self.last_tick_at.is_none_or(|t| now_mono >= t) {
+            self.last_tick_at = Some(now_mono);
+        }
         self.idle_ms = idle_ms;
         self.activity *= 0.5_f64.powf(dt as f64 / ACTIVITY_HALF_LIFE_MS);
         self.cursor_speed *= 0.5_f32.powf(dt as f32 / 500.0);
         self.settle(now);
 
+        // 锁屏与远程断开只听会话事件的，空闲时长再怎么变都不改在场状态。
         let away_like = matches!(self.presence, Presence::Locked | Presence::Disconnected);
         if !away_like {
             let wanted = if idle_ms >= AWAY_AFTER_MS {
@@ -322,24 +338,26 @@ impl Perception {
             self.set_presence(wanted, now, out);
         }
 
-        if let Some(focus) = &self.focus {
-            if focus.category.is_work() {
-                self.work_ms = self.work_ms.saturating_add(dt);
-                self.last_work_at = Some(now);
-                let minutes = (self.work_ms / 60_000) as u32;
-                if minutes >= (self.work_streak_announced + 1) * WORK_STREAK_STEP_MIN {
-                    self.work_streak_announced += 1;
-                    out.push(Signal::WorkStreak(
-                        self.work_streak_announced * WORK_STREAK_STEP_MIN,
-                    ));
-                }
-            } else if let Some(last) = self.last_work_at
-                && now.0.saturating_sub(last.0) >= WORK_BREAK_MS
-            {
-                self.work_ms = 0;
-                self.work_streak_announced = 0;
-                self.last_work_at = None;
+        // 主人在场、焦点又在工作类目上才算连续工作。发呆与离开都不计，
+        // 清零的判定不看焦点在不在：走开超过五分钟同样是休息。
+        let working = self.presence == Presence::Active
+            && self.focus.as_ref().is_some_and(|f| f.category.is_work());
+        if working {
+            self.work_ms = self.work_ms.saturating_add(dt);
+            self.last_work_at = Some(now);
+            let minutes = (self.work_ms / 60_000) as u32;
+            if minutes >= (self.work_streak_announced + 1) * WORK_STREAK_STEP_MIN {
+                self.work_streak_announced += 1;
+                out.push(Signal::WorkStreak(
+                    self.work_streak_announced * WORK_STREAK_STEP_MIN,
+                ));
             }
+        } else if let Some(last) = self.last_work_at
+            && now.0.saturating_sub(last.0) >= WORK_BREAK_MS
+        {
+            self.work_ms = 0;
+            self.work_streak_announced = 0;
+            self.last_work_at = None;
         }
     }
 
@@ -351,10 +369,32 @@ impl Perception {
         self.presence = wanted;
         self.presence_since = now;
         out.push(Signal::PresenceChanged { from, to: wanted });
-        if wanted == Presence::Active && from != Presence::Active {
-            let left = UnixMs(now.0.saturating_sub(self.idle_ms));
-            out.push(Signal::Returned(Box::new(Away { left, back: now })));
+        match wanted {
+            Presence::Idle | Presence::Away => {
+                // 此刻的空闲时长就是距最后一次输入的时间，倒推出来的才是走的时刻。
+                self.left_at = Some(UnixMs(now.0.saturating_sub(self.idle_ms)));
+                // 判定人已离开，焦点段落定。判定之前那段空闲仍算在使用里，
+                // 读长文、看视频不碰键鼠不至于整段不算。
+                if wanted == Presence::Away {
+                    self.interrupt(now);
+                }
+            }
+            // 回来时空闲时长已经缩成“距回来那一下输入”，拿它倒推只会得到刚刚，所以走的时间要提前记下。
+            Presence::Active => {
+                if let Some(left) = self.left_at.take() {
+                    out.push(Signal::Returned(Box::new(Away { left, back: now })));
+                }
+            }
+            Presence::Locked | Presence::Disconnected => {}
         }
+    }
+
+    /// 人不在：锁屏、远程断开，或空闲久到判定离开。
+    fn user_gone(&self) -> bool {
+        matches!(
+            self.presence,
+            Presence::Locked | Presence::Disconnected | Presence::Away
+        )
     }
 
     /// 锁屏、断开、睡眠这类硬边界。
@@ -365,6 +405,8 @@ impl Perception {
             Lifecycle::Suspend => self.hard_away(Presence::Away, now, out),
             Lifecycle::Unlock | Lifecycle::RemoteConnect | Lifecycle::Resume => {
                 let from = self.presence;
+                // 会话事件直接把人请回来，之前记的“什么时候走的”不再对得上这一次。
+                self.left_at = None;
                 if from != Presence::Active {
                     self.presence = Presence::Active;
                     self.presence_since = now;
@@ -390,13 +432,13 @@ impl Perception {
         self.windows = windows;
     }
 
-    /// 主屏上有没有全屏窗口盖着。
+    /// 有没有窗口把某一块显示器整个盖住，不限主屏。
     pub fn has_fullscreen(&self) -> bool {
         self.windows.iter().any(|w| w.fullscreen && !w.minimized)
     }
 }
 
-/// 离开工作类目这么久就认为休息了，工作累计清零。
+/// 没在工作上这么久就认为休息了：切去了别的类目，或者人发呆、离开。工作累计清零。
 const WORK_BREAK_MS: u64 = 5 * 60 * 1000;
 
 #[cfg(test)]
@@ -434,14 +476,82 @@ mod tests {
                 to: Presence::Active
             }
         );
-        // 离开时刻按“现在减去已空闲时长”倒推。
+        // 走的时间是走开前最后一次输入：两拍倒推出来都是 100_000，不是回来那一下。
         assert_eq!(
             out[1],
             Signal::Returned(Box::new(Away {
-                left: UnixMs(1_099_900),
+                left: UnixMs(100_000),
                 back: UnixMs(1_100_000)
             }))
         );
+    }
+
+    #[test]
+    fn away_ends_the_span_and_ignores_focus_until_back() {
+        let mut p = Perception::new();
+        let mut out = Vec::new();
+        p.focus_changed(&app("VS Code", Category::Work), "a.rs", UnixMs(0), &mut out);
+        // 判定离开，当前段在那一刻落定。
+        p.tick(MonoMs(0), UnixMs(1_000_000), AWAY_AFTER_MS, &mut out);
+        assert!(p.focus.is_none());
+        let closed = p.take_closed_spans();
+        assert_eq!(closed.len(), 1);
+        assert_eq!(closed[0].end, UnixMs(1_000_000));
+        // 人不在时前台再怎么变也不起段，不然不锁屏走开几小时会全记在最后那个窗口上。
+        p.focus_changed(
+            &app("Chrome", Category::Media),
+            "视频",
+            UnixMs(1_000_500),
+            &mut out,
+        );
+        assert!(p.focus.is_none());
+        // 锁屏同理。
+        p.lifecycle(Lifecycle::Lock, UnixMs(1_000_600), &mut out);
+        p.focus_changed(
+            &app("Chrome", Category::Media),
+            "视频",
+            UnixMs(1_000_700),
+            &mut out,
+        );
+        assert!(p.focus.is_none());
+        // 回来之后下一拍的前台事件才重新起段。
+        p.lifecycle(Lifecycle::Unlock, UnixMs(1_100_000), &mut out);
+        p.focus_changed(
+            &app("Chrome", Category::Media),
+            "视频",
+            UnixMs(1_100_000),
+            &mut out,
+        );
+        assert_eq!(p.focus.as_ref().map(|f| f.start), Some(UnixMs(1_100_000)));
+    }
+
+    #[test]
+    fn work_does_not_accumulate_while_idle_or_away() {
+        let mut p = Perception::new();
+        let mut out = Vec::new();
+        p.focus_changed(&app("VS Code", Category::Work), "a.rs", UnixMs(0), &mut out);
+        p.tick(MonoMs(0), UnixMs(0), 0, &mut out);
+        p.tick(MonoMs(1000), UnixMs(1000), 0, &mut out);
+        assert_eq!(p.work_ms, 1000);
+        // 人发呆或离开了，焦点还在工作窗口上也不算连续工作。
+        p.tick(MonoMs(2000), UnixMs(2000), AWAY_AFTER_MS, &mut out);
+        p.tick(MonoMs(3000), UnixMs(3000), AWAY_AFTER_MS, &mut out);
+        assert_eq!(p.work_ms, 1000);
+        // 走开够久照样清零，哪怕这段时间根本没有焦点。
+        p.tick(MonoMs(303_000), UnixMs(303_000), AWAY_AFTER_MS, &mut out);
+        assert_eq!(p.work_ms, 0);
+    }
+
+    #[test]
+    fn backwards_mono_does_not_count_twice() {
+        let mut p = Perception::new();
+        let mut out = Vec::new();
+        p.focus_changed(&app("VS Code", Category::Work), "a.rs", UnixMs(0), &mut out);
+        p.tick(MonoMs(1000), UnixMs(1000), 0, &mut out);
+        p.tick(MonoMs(500), UnixMs(1001), 0, &mut out);
+        p.tick(MonoMs(1100), UnixMs(1100), 0, &mut out);
+        // 真实只过了 100 毫秒；基准要是跟着倒退，这一拍会算成 600。
+        assert_eq!(p.work_ms, 100);
     }
 
     #[test]

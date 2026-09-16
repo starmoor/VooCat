@@ -1,6 +1,8 @@
 //! 感知接线：把平台的查询结果翻成内核事件。前台窗口、空闲时长、可见窗口快照都在这里。
 //! 钩子回调里只记一个“前台变了”的标记，真正去查放在主循环里做，免得拖慢系统输入。
 
+use std::io;
+
 use whisker_core::{
     apps::{self, Category},
     event::Event,
@@ -42,7 +44,18 @@ impl App {
             .idle_override
             .filter(|(_, until)| mono <= *until)
             .map(|(ms, _)| ms)
-            .unwrap_or_else(|| self.platform.last_input_ms().unwrap_or(0));
+            .unwrap_or_else(|| match self.platform.last_input_ms() {
+                Ok(ms) => ms,
+                Err(e) => {
+                    // 查不到就沿用上一拍的值。当成零等于说“刚有过输入”，人不在也会算成在场。只报一次。
+                    if !self.idle_warned {
+                        self.idle_warned = true;
+                        self.logger
+                            .warn("run", &format!("查不到空闲时长，沿用上一拍的值：{e}"));
+                    }
+                    self.world.perception().idle_ms
+                }
+            });
         events.push(Event::Observe {
             now: self.clock.unix(),
             mono,
@@ -63,15 +76,24 @@ impl App {
                 now: self.clock.unix(),
             });
         }
-        events.push(Event::Windows(self.snapshot()));
+        match self.snapshot() {
+            Ok(windows) => events.push(Event::Windows(windows)),
+            Err(e) => {
+                // 枚举失败就留着上一张快照。交一张空表会把上一张好的冲掉，全屏判断跟着失灵。只报一次。
+                if !self.snapshot_warned {
+                    self.snapshot_warned = true;
+                    self.logger
+                        .warn("run", &format!("枚举可见窗口失败，沿用上一张快照：{e}"));
+                }
+            }
+        }
     }
 
-    /// 可见窗口快照，顺带分好类、标出全屏的。
-    fn snapshot(&self) -> Vec<WindowInfo> {
-        let Ok(raw) = self.platform.visible_windows() else {
-            return Vec::new();
-        };
-        raw.iter()
+    /// 可见窗口快照，顺带分好类、标出全屏的。枚举失败时把平台的错误原样交出去。
+    fn snapshot(&self) -> io::Result<Vec<WindowInfo>> {
+        let raw = self.platform.visible_windows()?;
+        Ok(raw
+            .iter()
             .map(|w| {
                 let classified = apps::classify(&w.exe_path, &w.title);
                 WindowInfo {
@@ -84,7 +106,7 @@ impl App {
                     fullscreen: self.is_fullscreen(w),
                 }
             })
-            .collect()
+            .collect())
     }
 
     /// 把某块显示器整个盖住就是全屏，游戏与视频常见。
@@ -112,5 +134,9 @@ mod tests {
         let screen = Rect::new(0, 0, 1920, 1080);
         assert!(covers(Rect::new(-10, -10, 1940, 1100), screen));
         assert!(!covers(Rect::new(0, 0, 1920, 1040), screen));
+        // 副屏摆在主屏左边时坐标是负的，右缘照样要超出显示器的右缘才算盖住。
+        let left = Rect::new(-1920, 0, 1920, 1080);
+        assert!(covers(Rect::new(-1920, 0, 1920, 1080), left));
+        assert!(!covers(Rect::new(-1920, 0, 1900, 1080), left));
     }
 }

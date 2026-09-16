@@ -10,7 +10,7 @@ use crate::{
     geom::{Point, Rect},
     logging::LogLevel,
     perceive::{MouseKind, Perception, Signal},
-    time::MonoMs,
+    time::{MonoMs, UnixMs},
 };
 
 /// 右键菜单的选项，顺序就是 `Event::Menu` 回传的下标。
@@ -49,6 +49,8 @@ pub struct World {
     perception: Perception,
     /// 这一拍里产生、还没被取走的信号。
     signals: Vec<Signal>,
+    /// 最近一次现状事件带来的墙钟。内核自己不会看时间，退出封盘时要靠它。
+    last_now: Option<UnixMs>,
 }
 
 impl World {
@@ -68,6 +70,7 @@ impl World {
             quit: false,
             perception: Perception::new(),
             signals: Vec::new(),
+            last_now: None,
         };
         world.pos = world.clamped(pos);
         world
@@ -245,6 +248,7 @@ impl World {
                 vec![]
             }
             Event::Observe { now, mono, idle_ms } => {
+                self.last_now = Some(now);
                 self.perception.tick(mono, now, idle_ms, &mut self.signals);
                 self.usage_effects()
             }
@@ -282,14 +286,21 @@ impl World {
 
     fn quit(&mut self, reason: &str) -> Vec<Effect> {
         self.quit = true;
-        vec![
+        // 还在进行的那一段也落定，否则最后一次切换窗口之后的时间整段丢失。
+        let mut effects = Vec::new();
+        if let Some(now) = self.last_now {
+            self.perception.interrupt(now);
+            effects.extend(self.usage_effects());
+        }
+        effects.extend([
             Effect::Log {
                 level: LogLevel::Info,
                 target: "world".into(),
                 message: format!("quit: {reason}"),
             },
             Effect::Quit { code: 0 },
-        ]
+        ]);
+        effects
     }
 
     fn tick(&mut self, now: MonoMs) -> Vec<Effect> {
@@ -630,6 +641,23 @@ mod perceive_tests {
         });
         assert!(w.perception().cursor_speed > 100.0);
         assert_eq!(w.perception().cursor, Some(Point::new(100, 0)));
+    }
+
+    #[test]
+    fn quit_flushes_the_span_in_progress() {
+        let mut w = Fixture::world();
+        Fixture::focus(&mut w, "VS Code", Category::Work, 0);
+        Fixture::observe(&mut w, 600_000, 0);
+        let effects = w.handle(Event::Quit {
+            reason: "test".into(),
+        });
+        assert!(
+            effects.iter().any(|e| matches!(e,
+                Effect::RecordUsage(span) if span.app == "VS Code" && span.duration_ms() == 600_000
+            )),
+            "{effects:?}"
+        );
+        assert!(matches!(effects.last(), Some(Effect::Quit { code: 0 })));
     }
 
     impl World {

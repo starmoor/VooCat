@@ -42,7 +42,7 @@ pub trait Platform: Send + Sync {
     fn open_surface(&self, pos: Point, size: Point) -> io::Result<Box<dyn Surface>>;
 
     /// 占住 id 对应的控制通道。占不住就报错，最常见的原因是同名通道已存在，等于同 id 的实例已在跑。
-    /// 运时不区分原因，一律按“已在跑”处理，退出码 3。
+    /// 运行时不区分原因，一律按“已在跑”处理，退出码 3。
     fn open_control(&self, id: &str) -> io::Result<Box<dyn ControlListener>>;
 
     /// 当控制通道的客户端问一句。会阻塞到对端回话或断开，超时由调用方兜。
@@ -58,7 +58,8 @@ pub trait Platform: Send + Sync {
     /// 当前前台窗口。没有前台窗口，或者读不到它属于哪个进程时是 None。
     fn foreground(&self) -> io::Result<Option<ForegroundInfo>>;
 
-    /// 可见顶层窗口的快照，按层叠顺序从上到下。猫自己的窗口不在里面。
+    /// 可见顶层窗口的快照。猫自己的窗口、桌面本身、没标题的、工具窗口、被合成器隐藏的都不在里面，
+    /// 调用方不必再筛一遍。顺序事实上多是从上到下，但平台没承诺，别当硬保证。
     fn visible_windows(&self) -> io::Result<Vec<RawWindow>>;
 
     /// 距上一次键鼠输入过了多久，毫秒。

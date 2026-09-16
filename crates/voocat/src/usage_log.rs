@@ -112,7 +112,8 @@ impl UsageLog {
         Ok((spans, bad))
     }
 
-    /// 删掉 `keep_days` 天之前的记录，返回删掉的文件数。文件名不合规的一律不动。
+    /// 删掉 `first_kept` 这一天之前的记录，返回删掉的文件数。文件名不合规的一律不动，
+    /// 删不掉的跳过不计，清理旧文件不值得让启动失败。
     pub fn prune_before(&self, first_kept: LocalDay) -> io::Result<u32> {
         let mut removed = 0u32;
         let entries = match std::fs::read_dir(&self.dir) {
@@ -131,10 +132,14 @@ impl UsageLog {
     }
 }
 
-/// 从 `usage-2026-12-15.jsonl` 这样的文件名里取日期。
+/// 从 `usage-2026-12-15.jsonl` 这样的文件名里取日期。去掉连字符后必须正好是八位数字，
+/// 位数不对的不是自己写的文件，清旧文件时不碰。
 fn parse_day(name: &str) -> Option<LocalDay> {
     let stem = name.strip_prefix("usage-")?.strip_suffix(".jsonl")?;
     let ymd = stem.replace('-', "");
+    if ymd.len() != 8 {
+        return None;
+    }
     ymd.parse::<u32>().ok().map(LocalDay)
 }
 
@@ -142,11 +147,20 @@ fn parse_day(name: &str) -> Option<LocalDay> {
 mod tests {
     use super::*;
 
-    fn temp_dir(tag: &str) -> PathBuf {
+    /// 测试用的临时目录，离开作用域就删，断言失败也不留垃圾。
+    struct TempDir(PathBuf);
+
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn temp_dir(tag: &str) -> TempDir {
         let dir =
             std::env::temp_dir().join(format!("voocat-usage-test-{tag}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
-        dir
+        TempDir(dir)
     }
 
     fn span(app: &str, category: Category, start: u64, ms: u64, title: &str) -> FocusSpan {
@@ -165,7 +179,7 @@ mod tests {
     #[test]
     fn append_and_read_round_trip() {
         let dir = temp_dir("roundtrip");
-        let mut log = UsageLog::open(&dir).unwrap();
+        let mut log = UsageLog::open(&dir.0).unwrap();
         log.append(
             &span(
                 "VS Code",
@@ -207,13 +221,12 @@ mod tests {
         assert_eq!(summary.focused_ms, 90_000);
         // 同一段在 UTC 那天找不到。
         assert!(log.read(LocalDay(20_261_214)).unwrap().0.is_empty());
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn midnight_rollover_opens_new_file() {
         let dir = temp_dir("rollover");
-        let mut log = UsageLog::open(&dir).unwrap();
+        let mut log = UsageLog::open(&dir.0).unwrap();
         // 北京时间 12-15 23:59 与 12-16 00:01。
         let late = BEIJING_MIDNIGHT + 23 * 3_600_000 + 29 * 60_000;
         log.append(&span("a", Category::Work, late, 1000, ""), 8 * 3600)
@@ -225,13 +238,12 @@ mod tests {
         .unwrap();
         assert_eq!(log.read(LocalDay(20_261_215)).unwrap().0.len(), 1);
         assert_eq!(log.read(LocalDay(20_261_216)).unwrap().0.len(), 1);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn bad_lines_are_skipped() {
         let dir = temp_dir("badlines");
-        let mut log = UsageLog::open(&dir).unwrap();
+        let mut log = UsageLog::open(&dir.0).unwrap();
         log.append(
             &span("a", Category::Work, BEIJING_MIDNIGHT, 1000, ""),
             8 * 3600,
@@ -248,28 +260,28 @@ mod tests {
         let (spans, bad) = log.read(LocalDay(20_261_215)).unwrap();
         assert_eq!(spans.len(), 1);
         assert_eq!(bad, 2);
-        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
     fn prune_only_old_well_named_files() {
         let dir = temp_dir("prune");
-        let log = UsageLog::open(&dir).unwrap();
+        let log = UsageLog::open(&dir.0).unwrap();
         for name in [
             "usage-2026-12-01.jsonl",
             "usage-2026-12-10.jsonl",
             "usage-2026-12-15.jsonl",
             "notes.txt",
             "usage-x.jsonl",
+            "usage-1.jsonl",
         ] {
-            std::fs::write(dir.join(name), b"").unwrap();
+            std::fs::write(dir.0.join(name), b"").unwrap();
         }
         assert_eq!(log.prune_before(LocalDay(20_261_210)).unwrap(), 1);
-        assert!(dir.join("usage-2026-12-10.jsonl").exists());
-        assert!(dir.join("notes.txt").exists());
-        assert!(dir.join("usage-x.jsonl").exists());
-        assert!(!dir.join("usage-2026-12-01.jsonl").exists());
-        let _ = std::fs::remove_dir_all(&dir);
+        assert!(dir.0.join("usage-2026-12-10.jsonl").exists());
+        assert!(dir.0.join("notes.txt").exists());
+        assert!(dir.0.join("usage-x.jsonl").exists());
+        assert!(dir.0.join("usage-1.jsonl").exists());
+        assert!(!dir.0.join("usage-2026-12-01.jsonl").exists());
     }
 
     #[test]
@@ -281,5 +293,6 @@ mod tests {
         assert_eq!(parse_day("usage-2026-12-15.json"), None);
         assert_eq!(parse_day("xusage-2026-12-15.jsonl"), None);
         assert_eq!(parse_day("usage-nope.jsonl"), None);
+        assert_eq!(parse_day("usage-1.jsonl"), None);
     }
 }

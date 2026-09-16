@@ -225,7 +225,7 @@ static RULES: &[Rule] = &[
     Rule {
         exe: "outlook.exe",
         name: "Outlook",
-        category: Category::Work,
+        category: Category::Comms,
     },
     Rule {
         exe: "wps.exe",
@@ -563,6 +563,7 @@ pub fn classify(process_path: &str, title: &str) -> AppInfo {
 }
 
 /// 标题里出现这些关键词就归到对应类目。先匹配到的先算。
+/// 站点名是强信号，排在泛泛的词前面：视频站上的游戏解说归看视频，不归玩游戏。
 fn refine_by_title(title: &str) -> Option<Category> {
     let lower = title.to_lowercase();
     const VIDEO: &[&str] = &[
@@ -628,7 +629,7 @@ fn refine_by_title(title: &str) -> Option<Category> {
         "yuque",
         "jira",
         "confluence",
-        "Linear",
+        "linear",
         "trello",
         "codex",
         "chatgpt",
@@ -642,11 +643,11 @@ fn refine_by_title(title: &str) -> Option<Category> {
         "力扣",
     ];
     const GAME: &[&str] = &["游戏", "game", "4399", "7k7k", "小游戏"];
-    if GAME.iter().any(|k| lower.contains(k)) {
-        return Some(Category::Game);
-    }
     if VIDEO.iter().any(|k| lower.contains(k)) {
         return Some(Category::Media);
+    }
+    if GAME.iter().any(|k| lower.contains(k)) {
+        return Some(Category::Game);
     }
     if COMMS.iter().any(|k| lower.contains(k)) {
         return Some(Category::Comms);
@@ -676,6 +677,8 @@ mod tests {
             }
         );
         assert_eq!(classify("WeChat.exe", "微信").category, Category::Comms);
+        // Outlook 是邮件客户端，与标题规则里的 outlook 同归聊天，网页版桌面版才一致。
+        assert_eq!(classify("outlook.exe", "收件箱").category, Category::Comms);
     }
 
     #[test]
@@ -699,6 +702,15 @@ mod tests {
         assert_eq!(
             classify("chrome.exe", "某个普通网页").category,
             Category::Browser
+        );
+        // 视频站上的游戏解说是看视频；关键词按小写标题匹配，写成 Linear 永远匹配不上。
+        assert_eq!(
+            classify("chrome.exe", "GTA 6 gameplay - YouTube").category,
+            Category::Media
+        );
+        assert_eq!(
+            classify("chrome.exe", "Linear - Issues").category,
+            Category::Work
         );
     }
 

@@ -171,12 +171,14 @@ pub fn sim_focus(opts: &Opts, json: bool) -> io::Result<i32> {
 
 /// 测试用：注入空闲时长。
 pub fn sim_idle(opts: &Opts, json: bool) -> io::Result<i32> {
+    // 值写错了是用法错误，退出码该是 2，与 sim-cursor 一致。
     let ms: u64 = opts
         .number("ms")
-        .map_err(io::Error::other)?
+        .map_err(crate::cli::usage)?
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "sim-idle 需要 --ms"))?;
     let mut request = json!({"cmd": "sim-idle", "ms": ms});
-    if let Some(secs) = opts.number::<u64>("secs").map_err(io::Error::other)? {
+    let secs: Option<u64> = opts.number("secs").map_err(crate::cli::usage)?;
+    if let Some(secs) = secs {
         request["secs"] = json!(secs);
     }
     finish(call(opts, request), json, |_| "已注入空闲时长".to_string())

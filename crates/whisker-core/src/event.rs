@@ -40,7 +40,7 @@ pub enum Event {
     Menu {
         item: usize,
     },
-    /// 用户从菜单或命令行要求退出。
+    /// 用户从菜单或命令行要求退出。内核会先把进行中的焦点段落定，随 `RecordUsage` 交出来。
     Quit {
         reason: String,
     },
@@ -53,6 +53,7 @@ pub enum Event {
     /// 一次按键。只报有，不带键码。
     Key,
     /// 前台窗口换了。`exe` 是给人看的程序名，`category` 由调用方分好。
+    /// 锁屏、远程断开、离开期间内核不起段，这时发进来等于没发。
     Focus {
         exe: String,
         title: String,

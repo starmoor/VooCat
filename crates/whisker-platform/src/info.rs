@@ -1,4 +1,5 @@
-//! 平台查到的静态事实：会话、内存、显示器。全是纯数据，不含任何 OS 类型，方便落日志与断言。
+//! 平台查到的事实：会话、内存、显示器、前台窗口、可见窗口快照、会话事件、感知器报告。
+//! 全是纯数据，不含任何 OS 类型，方便落日志与断言。
 
 use whisker_core::geom::{Point, Rect};
 
@@ -127,6 +128,7 @@ pub struct RawWindow {
     pub id: u64,
     pub rect: Rect,
     pub title: String,
+    /// 所属程序的可执行文件路径。读不到时是空串，比如系统进程没有权限，调用方要能分类空路径。
     pub exe_path: String,
     pub pid: u32,
     pub minimized: bool,
