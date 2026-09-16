@@ -69,7 +69,7 @@
 | 文件 | 职责 | 行数 |
 |---|---|---|
 | **voocat** | | |
-| crates/voocat/src/cli.rs | 子命令解析与分发。手写而不用 clap：命令很少，省依赖，AI 也能一眼看完。 | 333 |
+| crates/voocat/src/cli.rs | 子命令解析与分发。手写而不用 clap：命令很少，省依赖，AI 也能一眼看完。 | 337 |
 | crates/voocat/src/commands/control.rs | status、stop、shot、frame 与 sim-*：命令行通过控制通道和运行中的实例对话。sim-* 是测试用的注入。协议见 `runtime::control`。 | 215 |
 | crates/voocat/src/commands/mod.rs | 子命令实现。每个命令一个文件，对外只有 `run`。 | 17 |
 | crates/voocat/src/commands/render.rs | render：headless 把猫画成 PNG。不建窗口，SSH 会话里也能验渲染结果。 | 69 |

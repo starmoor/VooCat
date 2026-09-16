@@ -65,7 +65,8 @@ cmd_run() {
   local quoted=()
   local a
   for a in "$@"; do quoted+=("$(pw_quote "$a")"); done
-  ssh "$HOST" "& $(pw_quote "$WIN_DIR_PS\\voocat.exe") ${quoted[*]:-}"
+  # pwsh 自己的退出码不跟原生命令走，必须显式 exit $LASTEXITCODE，否则 3、4 到不了 Mac。
+  ssh "$HOST" "& $(pw_quote "$WIN_DIR_PS\\voocat.exe") ${quoted[*]:-}; exit \$LASTEXITCODE"
 }
 
 cmd_verify() {

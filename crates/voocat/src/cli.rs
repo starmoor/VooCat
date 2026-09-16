@@ -220,7 +220,11 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
             }
             Ok(0)
         }
-        Some("selftest") => settle(commands::selftest::run(json), json),
+        Some("selftest") => {
+            // selftest 不收选项，多出来的参数是用法错误，不能悄悄跑成功。
+            Opts::parse(&tail, &[], &[])?;
+            settle(commands::selftest::run(json), json)
+        }
         Some("render") => run_command(
             commands::render::run,
             &Opts::parse(&tail, &["out", "scale", "pose"], &[])?,
