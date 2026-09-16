@@ -60,8 +60,10 @@ pub(crate) fn with_bitmap(
         }
         let bitmap = CreateCompatibleBitmap(screen, width, height);
         if bitmap.is_invalid() {
+            // 先取错误码再删 DC，免得 DeleteDC 把它冲掉。
+            let err = io::Error::last_os_error();
             let _ = DeleteDC(mem);
-            return Err(io::Error::last_os_error());
+            return Err(err);
         }
         let old = SelectObject(mem, HGDIOBJ(bitmap.0));
         let drawn = draw(mem, bitmap);

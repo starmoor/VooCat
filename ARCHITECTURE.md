@@ -69,48 +69,49 @@
 | 文件 | 职责 | 行数 |
 |---|---|---|
 | **voocat** | | |
-| crates/voocat/src/cli.rs | 子命令解析与分发。手写而不用 clap：命令很少，省依赖，AI 也能一眼看完。 | 195 |
-| crates/voocat/src/commands/control.rs | status、stop、shot、frame 与 sim-*：命令行通过控制通道和运行中的实例对话。sim-* 是测试用的注入。协议见 `runtime::control`。 | 197 |
+| crates/voocat/src/cli.rs | 子命令解析与分发。手写而不用 clap：命令很少，省依赖，AI 也能一眼看完。 | 333 |
+| crates/voocat/src/commands/control.rs | status、stop、shot、frame 与 sim-*：命令行通过控制通道和运行中的实例对话。sim-* 是测试用的注入。协议见 `runtime::control`。 | 215 |
 | crates/voocat/src/commands/mod.rs | 子命令实现。每个命令一个文件，对外只有 `run`。 | 17 |
-| crates/voocat/src/commands/render.rs | render：headless 把猫画成 PNG。不建窗口，SSH 会话里也能验渲染结果。 | 72 |
+| crates/voocat/src/commands/render.rs | render：headless 把猫画成 PNG。不建窗口，SSH 会话里也能验渲染结果。 | 69 |
 | crates/voocat/src/commands/selftest.rs | selftest：headless 自检，不建窗口。每项检查有名字、结果与细节，`--json` 给 AI 读。 | 146 |
 | crates/voocat/src/main.rs | 产品入口：解析子命令、初始化目录与日志，然后把活交给各 whisker crate。业务不写在这里。 | 18 |
 | crates/voocat/src/pngutil.rs | PNG 输出。tiny-skia 的像素是预乘 alpha，写文件前要还原成普通 alpha，否则抗锯齿边缘发暗。 | 23 |
-| crates/voocat/src/runtime/control.rs | 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。 | 273 |
-| crates/voocat/src/runtime/mod.rs | 实例运行时：主循环。窗口消息、控制通道、节拍翻成 Event 喂给内核，Effect 交给平台执行。 | 509 |
+| crates/voocat/src/runtime/control.rs | 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。 | 354 |
+| crates/voocat/src/runtime/mod.rs | 实例运行时：主循环。窗口消息、控制通道、节拍翻成 Event 喂给内核，Effect 交给平台执行。 | 539 |
+| crates/voocat/src/runtime/tests.rs | 运行时主循环的测试：假窗口配 headless 平台，搭出不碰 OS 的实例。 | 240 |
 | **whisker-core** | | |
-| crates/whisker-core/src/anim.rs | 动画状态：呼吸、眨眼时间表、视线与朝向。R3 会扩成完整的行为动画库。 | 157 |
+| crates/whisker-core/src/anim.rs | 动画状态：呼吸、眨眼时间表、视线与朝向。R3 会扩成完整的行为动画库。 | 162 |
 | crates/whisker-core/src/effect.rs | 内核输出效果。内核不碰 OS，想做什么都通过 Effect 交给平台层执行，headless 测试里只断言效果。 | 31 |
 | crates/whisker-core/src/event.rs | 内核输入事件。平台层、IO 线程、mod、大模型的一切输入都归一成 Event，内核只吃这一种。 | 42 |
-| crates/whisker-core/src/geom.rs | 几何：整数像素的点与矩形。内核与平台层共用的纯数据，坐标都是屏幕物理像素。 | 81 |
+| crates/whisker-core/src/geom.rs | 几何：整数像素的点与矩形。内核与平台层共用的纯数据，坐标都是屏幕物理像素。 | 101 |
 | crates/whisker-core/src/lib.rs | 引擎内核：事件与效果模型、几何、姿态、动画、世界状态机、时间、日志、目录约定。 | 12 |
-| crates/whisker-core/src/logging.rs | 日志：JSON 行，同时写 stderr 与日志文件。带 target 字段，AI 用一条命令就能按模块过滤。 | 138 |
-| crates/whisker-core/src/paths.rs | 目录约定。环境变量 `VOOCAT_HOME` 可整体改道，测试与便携模式靠它。 | 119 |
+| crates/whisker-core/src/logging.rs | 日志：JSON 行，同时写 stderr 与日志文件。带 target 字段，AI 用一条命令就能按模块过滤。 | 150 |
+| crates/whisker-core/src/paths.rs | 目录约定。环境变量 `VOOCAT_HOME` 可整体改道，测试与便携模式靠它。 | 153 |
 | crates/whisker-core/src/pose.rs | Pose：猫的全部可动参数。动画就是随时间改这些数，画法只读它们。 | 101 |
 | crates/whisker-core/src/time.rs | 时间约定：内核只认两种毫秒数，进程内单调时钟和墙钟。间隔与超时用前者，落盘和时间语义用后者。 | 142 |
-| crates/whisker-core/src/world.rs | World：内核状态机。收 Event 出 Effect，单线程，不碰 OS。 | 325 |
+| crates/whisker-core/src/world.rs | World：内核状态机。收 Event 出 Effect，单线程，不碰 OS。 | 444 |
 | **whisker-platform** | | |
 | crates/whisker-platform/src/headless.rs | Headless 平台：不碰 OS 的占位实现，给测试与非 Windows 目标用。 | 79 |
 | crates/whisker-platform/src/info.rs | 平台查到的静态事实：会话、内存、显示器。全是纯数据，不含任何 OS 类型，方便落日志与断言。 | 112 |
 | crates/whisker-platform/src/lib.rs | 平台抽象：内核、运行时与 OS 之间的契约。只放 trait 和纯数据类型，任何平台都能 headless 实现。 | 6 |
-| crates/whisker-platform/src/platform.rs | Platform trait。内核与运行时只通过它拿事实、下命令，拿到的都是纯数据，失败走 io::Error。 | 49 |
-| crates/whisker-platform/src/surface.rs | Surface：宠物窗口的抽象。运行时只认这个 trait，Windows 与 macOS 各自实现。 | 62 |
+| crates/whisker-platform/src/platform.rs | Platform trait。内核与运行时只通过它拿事实、下命令，拿到的都是纯数据，失败走 io::Error。 | 50 |
+| crates/whisker-platform/src/surface.rs | Surface：宠物窗口的抽象。运行时只认这个 trait，Windows 与 macOS 各自实现。 | 64 |
 | **whisker-platform-win** | | |
-| crates/whisker-platform-win/src/capture.rs | 屏幕截取：把屏幕上一块矩形抓成 Frame。会话没有连着显示设备时整屏抓取会失败， | 123 |
+| crates/whisker-platform-win/src/capture.rs | 屏幕截取：把屏幕上一块矩形抓成 Frame。会话没有连着显示设备时整屏抓取会失败， | 125 |
 | crates/whisker-platform-win/src/input.rs | 鼠标与键盘的原始输入查询。R1 只有光标位置，全局钩子与空闲时间在 R2 加。 | 15 |
-| crates/whisker-platform-win/src/lib.rs | Windows 平台实现：窗口与消息泵、显示器、光标、控制管道、截屏、会话、内存、时区。 | 28 |
+| crates/whisker-platform-win/src/lib.rs | Windows 平台实现：窗口与消息泵、显示器、光标、控制管道、截屏、会话、内存、时区。 | 29 |
 | crates/whisker-platform-win/src/memory.rs | 进程内存占用。给 status 与 selftest 报数，判断“内存占用低”靠它。 | 31 |
 | crates/whisker-platform-win/src/monitors.rs | 显示器：边界、工作区、哪块是主屏。坐标是物理像素，前提是进程已声明按显示器 DPI 感知。 | 51 |
 | crates/whisker-platform-win/src/pipe.rs | 实例控制管道：`\\.\pipe\voocat-<id>`，一行请求换一行回复，都以 `\n` 结尾。 | 165 |
 | crates/whisker-platform-win/src/platform.rs | WinPlatform：把会话、内存、时区、显示器、光标拼起来交给 Platform trait。 | 68 |
 | crates/whisker-platform-win/src/session.rs | 会话与权限：进程在哪个会话、是否在交互桌面、是否提权。SSH 会话里 interactive 为 false。 | 75 |
-| crates/whisker-platform-win/src/timezone.rs | 本地时区：按给定墙钟时刻算偏移，夏令时交给系统，不自己维护时区表。 | 41 |
-| crates/whisker-platform-win/src/window.rs | 宠物窗口：分层、置顶、不进任务栏、不抢焦点的无边框窗口，逐像素 alpha 经 UpdateLayeredWindow 上屏。 | 486 |
+| crates/whisker-platform-win/src/timezone.rs | 本地时区：按给定墙钟时刻算偏移，夏令时交给系统，不自己维护时区表。 | 44 |
+| crates/whisker-platform-win/src/window.rs | 宠物窗口：分层、置顶、不进任务栏、不抢焦点的无边框窗口，逐像素 alpha 经 UpdateLayeredWindow 上屏。 | 505 |
 | **whisker-render** | | |
-| crates/whisker-render/src/canvas.rs | Canvas：tiny-skia 的薄封装。统一线型、路径构造与裁剪，画法代码只管形状与颜色。 | 305 |
-| crates/whisker-render/src/cat.rs | 默认猫的程序化画法。坐标是 192×192 的逻辑画布，猫朝右站着，朝左时整体镜像。 | 340 |
-| crates/whisker-render/src/frame.rs | Frame：一块预乘 alpha 的 RGBA 像素，内核与平台层之间搬运画面的唯一格式。 | 118 |
+| crates/whisker-render/src/canvas.rs | Canvas：tiny-skia 的薄封装。统一线型、路径构造与裁剪，画法代码只管形状与颜色。 | 330 |
+| crates/whisker-render/src/cat.rs | 默认猫的程序化画法。坐标是 192×192 的逻辑画布，猫朝右站着，朝左时整体镜像。 | 391 |
+| crates/whisker-render/src/frame.rs | Frame：一块预乘 alpha 的 RGBA 像素，内核与平台层之间搬运画面的唯一格式。 | 136 |
 | crates/whisker-render/src/lib.rs | 渲染：把姿态画成预乘 RGBA 像素。纯计算，不碰 OS，headless 与各平台共用。 | 5 |
 | **xtask** | | |
-| crates/xtask/src/main.rs | 仓库工具：生成并校验 ARCHITECTURE.md 的文件索引。`cargo run -p xtask -- index [--check]`。 | 146 |
+| crates/xtask/src/main.rs | 仓库工具：生成并校验 ARCHITECTURE.md 的文件索引。`cargo run -p xtask -- index [--check]`。 | 153 |
 <!-- index:end -->

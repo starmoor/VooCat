@@ -12,8 +12,8 @@ use whisker_core::geom::{Point, Rect};
 use whisker_platform::surface::{Surface, UiEvent};
 use whisker_render::frame::Frame;
 use windows::Win32::Foundation::{
-    COLORREF, ERROR_CLASS_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, POINT, RECT, SIZE,
-    WPARAM,
+    COLORREF, ERROR_ACCESS_DENIED, ERROR_CLASS_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT,
+    POINT, RECT, SIZE, WIN32_ERROR, WPARAM,
 };
 use windows::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
@@ -50,7 +50,8 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
     let y = (lparam.0 >> 16) as u16 as i16 as i32;
     match msg {
         WM_MOUSEMOVE => push(UiEvent::Cursor { x, y }),
-        WM_LBUTTONDOWN => push(UiEvent::LeftDown { x, y }),
+        // 类带 CS_DBLCLKS，双击的第二下按下来的是 DBLCLK 不是 DOWN。不接住它，这一下就拖不动。
+        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => push(UiEvent::LeftDown { x, y }),
         WM_LBUTTONUP => push(UiEvent::LeftUp { x, y }),
         WM_RBUTTONUP => push(UiEvent::RightUp { x, y }),
         WM_CLOSE => push(UiEvent::Close),
@@ -63,10 +64,13 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
     LRESULT(0)
 }
 
-/// 进程级 DPI 感知。必须在建任何窗口之前调一次；已经由清单设过时会被拒，那不算错。
+/// 进程级 DPI 感知。必须在建任何窗口之前调一次；已经设过时会被拒，那不算错，沿用现值。
 pub fn init_dpi() -> io::Result<()> {
-    unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) }
-        .map_err(to_io)
+    match unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) } {
+        Ok(()) => Ok(()),
+        Err(e) if WIN32_ERROR::from_error(&e) == Some(ERROR_ACCESS_DENIED) => Ok(()),
+        Err(e) => Err(to_io(e)),
+    }
 }
 
 /// 等消息或超时，把积压的消息全部派发掉。返回 false 表示窗口已销毁，主循环该退出。
@@ -256,13 +260,21 @@ impl LayeredWindow {
         }
         // SAFETY: hwnd 有效。改了扩展样式要带 SWP_FRAMECHANGED 再调一次 SetWindowPos 才生效。
         unsafe {
-            let style = WINDOW_EX_STYLE(GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE) as u32);
+            let current = GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE);
+            // 扩展样式至少带着分层与置顶，读到 0 只可能是失败。不挡的话会把其余样式一并抹掉。
+            if current == 0 {
+                return Err(io::Error::last_os_error());
+            }
+            let style = WINDOW_EX_STYLE(current as u32);
             let style = if on {
                 style | WS_EX_TRANSPARENT
             } else {
                 style & !WS_EX_TRANSPARENT
             };
-            SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, style.0 as isize);
+            // 返回值是改动前的样式，同样不会是 0。失败时不更新缓存，内核下次还会再发。
+            if SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, style.0 as isize) == 0 {
+                return Err(io::Error::last_os_error());
+            }
             SetWindowPos(
                 self.hwnd,
                 None,
@@ -308,11 +320,11 @@ impl LayeredWindow {
                     break;
                 }
             }
-            let mut cursor = POINT::default();
-            let _ = GetCursorPos(&mut cursor);
-            // 窗口平时不抢焦点，菜单因此不会在点别处时自动关掉。先把自己提到前台，关掉后补一条空消息归还。
-            let _ = SetForegroundWindow(self.hwnd);
             let picked = if built.is_ok() {
+                let mut cursor = POINT::default();
+                let _ = GetCursorPos(&mut cursor);
+                // 窗口平时不抢焦点，菜单因此不会在点别处时自动关掉。先把自己提到前台，关掉后补一条空消息归还。
+                let _ = SetForegroundWindow(self.hwnd);
                 TrackPopupMenuEx(
                     menu,
                     (TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_LEFTALIGN).0,
@@ -327,7 +339,11 @@ impl LayeredWindow {
             let _ = PostMessageW(Some(self.hwnd), WM_NULL, WPARAM(0), LPARAM(0));
             let _ = DestroyMenu(menu);
             built?;
-            // TPM_RETURNCMD 让返回值是菜单项 id，我们用下标加一当 id，0 表示取消。
+            // TPM_RETURNCMD 让返回值是菜单项 id，我们用下标加一当 id，0 表示取消或出错。
+            // 负数不可能是 id，不挡的话 as usize 会回绕成一个假下标。
+            if picked.0 < 0 {
+                return Err(io::Error::other("弹出菜单失败"));
+            }
             Ok((picked.0 as usize).checked_sub(1))
         }
     }
@@ -412,10 +428,13 @@ fn create_dib(
             return Err(io::Error::last_os_error());
         }
         let mem_dc = CreateCompatibleDC(Some(screen));
-        ReleaseDC(None, screen);
         if mem_dc.is_invalid() {
-            return Err(io::Error::last_os_error());
+            // 先取错误码再还 DC，免得 ReleaseDC 把它冲掉。
+            let err = io::Error::last_os_error();
+            ReleaseDC(None, screen);
+            return Err(err);
         }
+        ReleaseDC(None, screen);
         let mut bmi = BITMAPINFO::default();
         bmi.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
         bmi.bmiHeader.biWidth = width;

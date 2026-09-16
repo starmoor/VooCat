@@ -43,11 +43,12 @@ pw_quote() {
 }
 
 cmd_build() {
-  local profile="release"
-  if [ "${1:-}" = "--debug" ]; then profile="dev"; fi
+  local profile="release" out="release"
+  # 内置 dev profile 的产物目录叫 debug，不叫 dev。
+  if [ "${1:-}" = "--debug" ]; then profile="dev"; out="debug"; fi
   cargo build -q --profile "$profile" --target "$TARGET" -p voocat
   mkdir -p dist
-  cp "target/$TARGET/$profile/voocat.exe" "$EXE"
+  cp "target/$TARGET/$out/voocat.exe" "$EXE"
   echo "dev: built $EXE $(stat -f '%z' "$EXE") bytes"
 }
 
@@ -64,7 +65,6 @@ cmd_run() {
   local quoted=()
   local a
   for a in "$@"; do quoted+=("$(pw_quote "$a")"); done
-  # shellcheck disable=SC2086
   ssh "$HOST" "& $(pw_quote "$WIN_DIR_PS\\voocat.exe") ${quoted[*]:-}"
 }
 
@@ -90,14 +90,18 @@ ps_lint() {
     echo "dev: 首行应是 [Console]::OutputEncoding = [Text.Encoding]::UTF8，否则中文输出乱码" >&2
     bad=1
   fi
-  if rg -n 'Remove-Item.*-Recurse|Stop-Computer|Restart-Computer|Format-Volume|Set-ExecutionPolicy|Clear-Disk|Remove-Partition' "$f" >/dev/null 2>&1; then
+  # PowerShell 不分大小写，-Recurse 可以只写前几个字母，Remove-Item 还有 rm、ri、del、erase、rd、rmdir 这些别名。
+  local danger='remove-item.*\s-(r|re|rec|recu|recur|recurse)\b|(^|[\s|;({}])(rm|ri|del|erase|rmdir|rd)\s[^|\r\n]*\s-(r|re|rec|recu|recur|recurse)\b|stop-computer|restart-computer|format-volume|set-executionpolicy|clear-disk|remove-partition'
+  if rg -n -i "$danger" "$f" >/dev/null 2>&1; then
     echo "dev: 含高风险命令：" >&2
-    rg -n 'Remove-Item.*-Recurse|Stop-Computer|Restart-Computer|Format-Volume|Set-ExecutionPolicy|Clear-Disk|Remove-Partition' "$f" >&2
+    rg -n -i "$danger" "$f" >&2
     bad=1
   fi
-  # 粗配平：去掉注释与单引号字符串后，花括号与圆括号数量要相等。
+  # 粗配平：去掉 here-string、字符串字面量与注释后，花括号与圆括号数量要相等。
+  # 字符串从左往右配对，碰到哪种引号就按哪种收尾，双引号串里的撇号才不会拆坏后面的单引号串。
+  local strip="s/'[^']*'|\"[^\"]*\"//g"
   local stripped
-  stripped="$(sed -e "s/'[^']*'//g" -e 's/#.*$//' "$f")"
+  stripped="$(sed -E -e "/[^A-Za-z0-9_']@'[[:space:]]*\$/,/^'@/d" -e '/[^A-Za-z0-9_"]@"[[:space:]]*$/,/^"@/d' -e "$strip" -e 's/#.*$//' "$f")"
   local o c
   for pair in '{ }' '( )'; do
     set -- $pair
@@ -170,6 +174,9 @@ cmd_launch() {
   [ "${1:-}" = "--" ] && shift
   local script
   script="$(mktemp -t voocat-launch).ps1"
+  # mktemp 的空壳与正本在退出时一起删，否则每跑一次留两个文件。路径要现在就展开：
+  # trap 到脚本退出才跑，那时函数里的 local 已经没了。
+  trap "rm -f '$script' '${script%.ps1}'" EXIT
   launch_script "$id" "$*" > "$script"
   send_script "$script"
 }
@@ -179,6 +186,7 @@ cmd_kill() {
   [ -n "$id" ] || die "用法: dev.sh kill <id>"
   local script
   script="$(mktemp -t voocat-kill).ps1"
+  trap "rm -f '$script' '${script%.ps1}'" EXIT
   kill_script "$id" > "$script"
   send_script "$script"
 }
@@ -209,6 +217,7 @@ cmd_probe() {
   scp -q scripts/win/probe-input.ps1 "$HOST:$WIN_DIR_SCP/probe-input.ps1"
   local script
   script="$(mktemp -t voocat-probe).ps1"
+  trap "rm -f '$script' '${script%.ps1}'" EXIT
   printf '%s\n' \
     '[Console]::OutputEncoding = [Text.Encoding]::UTF8' \
     "\$ErrorActionPreference = 'Stop'" \
@@ -252,5 +261,7 @@ case "${1:-}" in
   ps) cmd_ps "$@" ;;
   pull) [ $# -eq 3 ] || die "用法: dev.sh pull <remote> <local>"; scp -q "$HOST:$2" "$3" ;;
   ssh) shift; ssh "$HOST" "$@" ;;
-  *) sed -n '2,/^# 环境变量/p' "$0" | sed -e 's/^# \{0,1\}//' -e '/^环境变量/d' -e '/^$/N;/^\n$/D' ;;
+  # 先去 # 再并空行：并进来的那一行还没去过 #，要再补一刀。
+  *) sed -n '2,/^# 环境变量/p' "$0" \
+       | sed -e 's/^# \{0,1\}//' -e '/^环境变量/d' -e '/^$/N;/^\n$/D' -e 's/\n# \{0,1\}//' ;;
 esac

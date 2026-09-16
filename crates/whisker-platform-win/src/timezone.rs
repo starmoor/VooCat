@@ -16,7 +16,10 @@ pub fn local_offset_secs(unix: UnixMs) -> i32 {
 }
 
 fn try_offset(unix: UnixMs) -> Option<i32> {
-    let ticks = unix.0.checked_mul(10_000)? + UNIX_TO_FILETIME_100NS;
+    let ticks = unix
+        .0
+        .checked_mul(10_000)?
+        .checked_add(UNIX_TO_FILETIME_100NS)?;
     let utc_ft = FILETIME {
         dwLowDateTime: ticks as u32,
         dwHighDateTime: (ticks >> 32) as u32,

@@ -20,17 +20,21 @@ switch ($Mode) {
   'drag' {
     [Native.Input]::SetCursorPos($X, $Y) | Out-Null
     Start-Sleep -Milliseconds 400
-    [Native.Input]::mouse_event($LEFTDOWN, 0, 0, 0, [UIntPtr]::Zero)
-    Start-Sleep -Milliseconds 250
-    $steps = 20
-    for ($i = 1; $i -le $steps; $i++) {
-      $nx = $X + [int]($Dx * $i / $steps)
-      $ny = $Y + [int]($Dy * $i / $steps)
-      [Native.Input]::SetCursorPos($nx, $ny) | Out-Null
-      Start-Sleep -Milliseconds 30
+    # Release the button even if a step throws, or the system is left thinking it is held down.
+    try {
+      [Native.Input]::mouse_event($LEFTDOWN, 0, 0, 0, [UIntPtr]::Zero)
+      Start-Sleep -Milliseconds 250
+      $steps = 20
+      for ($i = 1; $i -le $steps; $i++) {
+        $nx = $X + [int]($Dx * $i / $steps)
+        $ny = $Y + [int]($Dy * $i / $steps)
+        [Native.Input]::SetCursorPos($nx, $ny) | Out-Null
+        Start-Sleep -Milliseconds 30
+      }
+      Start-Sleep -Milliseconds 250
+    } finally {
+      [Native.Input]::mouse_event($LEFTUP, 0, 0, 0, [UIntPtr]::Zero)
     }
-    Start-Sleep -Milliseconds 250
-    [Native.Input]::mouse_event($LEFTUP, 0, 0, 0, [UIntPtr]::Zero)
   }
   default { throw "unknown mode $Mode" }
 }
