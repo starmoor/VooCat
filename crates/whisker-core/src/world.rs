@@ -33,7 +33,7 @@ pub struct World {
     pub pos: Point,
     /// 窗口尺寸，物理像素。
     pub size: Point,
-    /// 可活动范围，通常是所在显示器的工作区。
+    /// 可活动范围，是所有显示器工作区的并集，猫可以跨屏被拖动。
     pub work: Rect,
     anim: Anim,
     head_offset: Point,

@@ -65,4 +65,8 @@ impl Platform for WinPlatform {
     ) -> io::Result<whisker_render::frame::Frame> {
         crate::capture::capture_region(region)
     }
+
+    fn left_button_down(&self) -> io::Result<bool> {
+        input::left_button_down()
+    }
 }

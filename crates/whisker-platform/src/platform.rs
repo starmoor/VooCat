@@ -47,4 +47,8 @@ pub trait Platform: Send + Sync {
 
     /// 把屏幕上一块矩形抓成画面。没有桌面的会话里抓不到东西。
     fn capture_region(&self, region: Rect) -> io::Result<Frame>;
+
+    /// 左键此刻是否按着。拖动时兜底用：抓不到窗口外的松开事件，就靠它发现已经松手。
+    /// 没有输入桌面时恒为 false。
+    fn left_button_down(&self) -> io::Result<bool>;
 }

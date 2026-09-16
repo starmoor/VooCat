@@ -44,6 +44,8 @@ const CONTROL_TIMEOUT: Duration = Duration::from_secs(5);
 const EDGE_MARGIN: i32 = 24;
 /// 一轮出错后的退避，避免错误把主循环变成空转。
 const ERROR_BACKOFF: Duration = Duration::from_millis(20);
+/// 退出前留给控制通道把最后一句话写完的时间。
+const CONTROL_FLUSH_WAIT: Duration = Duration::from_millis(200);
 
 /// 找不到显示器时的虚拟主屏。SSH 会话里就是这样。
 fn virtual_monitor() -> Vec<Monitor> {
@@ -272,6 +274,10 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
     app.logger
         .info("run", &format!("退出，共上屏 {} 帧", app.frames));
     drop(app.surface);
+    // 控制通道的回复由管道线程写，进程一退它可能还没写完，命令行会误以为实例没回应。稍等一下。
+    if !opts.headless {
+        thread::sleep(CONTROL_FLUSH_WAIT);
+    }
     result
 }
 
@@ -333,6 +339,11 @@ impl App {
         self.answer_control(control_rx);
         let ui_events = self.collect_ui();
         self.feed(ui_events)?;
+        // 抓不到窗口外的松开事件时，靠左键状态发现已经松手，否则内核会一直停在拖动态。
+        if self.drag_anchor.is_some() && !matches!(self.platform.left_button_down(), Ok(true)) {
+            self.drag_anchor = None;
+            self.feed(vec![Event::DragEnd])?;
+        }
         // 控制请求或窗口消息已经要退出了，不再多轮询、多画一帧。
         if self.exit_code.is_some() {
             return Ok(());
@@ -518,10 +529,13 @@ impl App {
     fn relayout(&mut self) -> io::Result<()> {
         let probe = render(&self.look, self.scale, &self.world.pose(self.clock.mono()))?;
         let size = Point::new(probe.width as i32, probe.height as i32);
+        // 可活动范围是所有显示器工作区的并集，猫才能被拖到副屏去。
         let work = self
             .monitors
-            .get(self.monitor)
+            .iter()
+            .filter(|m| m.work.w > 0 && m.work.h > 0)
             .map(|m| m.work)
+            .reduce(Rect::union)
             .unwrap_or_default();
         let head_offset = Point::new(
             (cat::HEAD_CENTER.0 * self.scale).round() as i32,

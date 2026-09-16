@@ -321,11 +321,11 @@ mod tests {
         assert!(dispatch(&["status".into(), "--nope".into()]).is_err());
         assert!(dispatch(&["status".into(), "--out".into()]).is_err());
         assert!(dispatch(&["run".into(), "--x".into(), "1".into()]).is_err());
-        // 没有实例可问是运行失败，记 1。headless 平台没有管道，所以不算“找不到实例”的 4。
+        // 没有实例可问记 4。headless 平台与 Windows 一样报 NotFound。
         #[cfg(not(windows))]
         {
-            assert_eq!(dispatch(&["status".into()]).unwrap(), 1);
-            assert_eq!(dispatch(&["--json".into(), "status".into()]).unwrap(), 1);
+            assert_eq!(dispatch(&["status".into()]).unwrap(), 4);
+            assert_eq!(dispatch(&["--json".into(), "status".into()]).unwrap(), 4);
         }
         // --json 放在子命令前后都认。
         assert_eq!(dispatch(&["version".into(), "--json".into()]).unwrap(), 0);

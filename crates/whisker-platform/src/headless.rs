@@ -57,11 +57,19 @@ impl Platform for HeadlessPlatform {
     }
 
     fn control_request(&self, _id: &str, _line: &str) -> io::Result<String> {
-        Err(io::Error::other("headless 平台没有控制通道"))
+        // 与 Windows 上一致：实例没在跑是 NotFound，命令行据此给退出码 4。
+        Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "headless 平台没有控制通道",
+        ))
     }
 
     fn capture_region(&self, _region: Rect) -> io::Result<whisker_render::frame::Frame> {
         Err(io::Error::other("headless 平台不能截屏"))
+    }
+
+    fn left_button_down(&self) -> io::Result<bool> {
+        Ok(false)
     }
 }
 

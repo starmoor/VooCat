@@ -8,6 +8,7 @@ mod memory;
 mod monitors;
 mod pipe;
 mod platform;
+mod security;
 mod session;
 mod timezone;
 pub mod window;

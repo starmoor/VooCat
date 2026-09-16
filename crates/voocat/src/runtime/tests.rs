@@ -234,7 +234,8 @@ fn starting_monitor_follows_the_window_not_the_list_order() {
     app.monitor = 1;
     app.relayout().unwrap();
     assert_eq!(app.world.pos, Point::new(1704, 824));
+    // 可活动范围是所有屏幕工作区的并集，窗口跨在两块屏之间也不会被夹走。
     app.monitor = 0;
     app.relayout().unwrap();
-    assert_eq!(app.world.pos.x, 1920);
+    assert_eq!(app.world.pos, Point::new(1704, 824));
 }

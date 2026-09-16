@@ -320,6 +320,7 @@ impl LayeredWindow {
                     break;
                 }
             }
+            let previous = GetForegroundWindow();
             let picked = if built.is_ok() {
                 let mut cursor = POINT::default();
                 let _ = GetCursorPos(&mut cursor);
@@ -337,6 +338,11 @@ impl LayeredWindow {
                 windows::core::BOOL(0)
             };
             let _ = PostMessageW(Some(self.hwnd), WM_NULL, WPARAM(0), LPARAM(0));
+            // 窗口平时不抢焦点。菜单把它提到了前台，关掉后键盘会落到猫身上，所以把前台还给之前那个窗口。
+            if !previous.is_invalid() && previous != self.hwnd && GetForegroundWindow() == self.hwnd
+            {
+                let _ = SetForegroundWindow(previous);
+            }
             let _ = DestroyMenu(menu);
             built?;
             // TPM_RETURNCMD 让返回值是菜单项 id，我们用下标加一当 id，0 表示取消或出错。

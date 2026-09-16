@@ -57,6 +57,18 @@ impl Rect {
         d2.min(i128::from(i64::MAX)) as i64
     }
 
+    /// 两个矩形的外接矩形。
+    pub fn union(self, other: Rect) -> Rect {
+        let x = self.x.min(other.x);
+        let y = self.y.min(other.y);
+        Rect::new(
+            x,
+            y,
+            self.right().max(other.right()).saturating_sub(x),
+            self.bottom().max(other.bottom()).saturating_sub(y),
+        )
+    }
+
     /// 四周各外扩 `margin`。负数是内缩。
     pub fn inflated(&self, margin: i32) -> Rect {
         Rect {

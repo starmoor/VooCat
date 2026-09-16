@@ -6,9 +6,9 @@ use std::{io, mem::size_of};
 use whisker_core::geom::Rect;
 use whisker_render::frame::Frame;
 use windows::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC,
-    DIB_RGB_COLORS, DeleteDC, DeleteObject, GdiFlush, GetDC, GetDIBits, HBITMAP, HDC, HGDIOBJ,
-    ReleaseDC, SRCCOPY, SelectObject,
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CreateCompatibleBitmap,
+    CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GdiFlush, GetDC, GetDIBits,
+    HBITMAP, HDC, HGDIOBJ, ReleaseDC, SRCCOPY, SelectObject,
 };
 
 use crate::to_io;
@@ -32,7 +32,7 @@ pub fn capture_region(region: Rect) -> io::Result<Frame> {
                 Some(screen),
                 region.x,
                 region.y,
-                SRCCOPY,
+                SRCCOPY | CAPTUREBLT,
             )
         }
         .map_err(to_io)

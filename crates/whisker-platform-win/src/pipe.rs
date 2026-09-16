@@ -46,6 +46,8 @@ impl PipeServer {
     pub fn create(id: &str) -> io::Result<PipeServer> {
         let name = to_wide(&pipe_name(id));
         // SAFETY: name 在本函数期间活着；其余参数都是立即数。
+        // 只放行本用户、SYSTEM 与管理员。查不到自己的 SID 时退回系统默认。
+        let security = crate::security::PipeSecurity::for_current_user().unwrap_or_default();
         let handle = unsafe {
             CreateNamedPipeW(
                 PCWSTR(name.as_ptr()),
@@ -55,7 +57,10 @@ impl PipeServer {
                 4096,
                 4096,
                 0,
-                None,
+                security
+                    .attributes()
+                    .as_ref()
+                    .map(|a| a as *const windows::Win32::Security::SECURITY_ATTRIBUTES),
             )
         };
         if handle.is_invalid() {
