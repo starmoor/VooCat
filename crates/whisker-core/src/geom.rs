@@ -41,6 +41,13 @@ impl Rect {
         Point::new(self.x + self.w / 2, self.y + self.h / 2)
     }
 
+    /// 点到矩形的距离平方。点在矩形里是 0。
+    pub fn edge_distance_sq(&self, p: Point) -> i64 {
+        let dx = (self.x - p.x).max(p.x - self.right()).max(0) as i64;
+        let dy = (self.y - p.y).max(p.y - self.bottom()).max(0) as i64;
+        dx * dx + dy * dy
+    }
+
     /// 四周各外扩 `margin`。负数是内缩。
     pub fn inflated(&self, margin: i32) -> Rect {
         Rect {
@@ -67,5 +74,8 @@ mod tests {
         assert_eq!((big.x, big.y, big.w, big.h), (0, 10, 120, 70));
         let small = r.inflated(-10);
         assert_eq!((small.x, small.y, small.w, small.h), (20, 30, 80, 30));
+        assert_eq!(r.edge_distance_sq(Point::new(50, 50)), 0);
+        assert_eq!(r.edge_distance_sq(Point::new(0, 20)), 100);
+        assert_eq!(r.edge_distance_sq(Point::new(130, 90)), 800);
     }
 }

@@ -28,21 +28,17 @@ pub struct Monitor {
 }
 
 impl Monitor {
-    /// 含着这个点的显示器下标。落在缝隙里时取离它最近的。
+    /// 含着这个点的显示器下标。落在缝隙里时取边缘离它最近的。
     pub fn index_containing(monitors: &[Monitor], p: Point) -> Option<usize> {
-        let nearest = |m: &Monitor| {
-            let c = m.bounds.center();
-            (c.x as i64 - p.x as i64).pow(2) + (c.y as i64 - p.y as i64).pow(2)
-        };
         monitors
             .iter()
             .position(|m| m.bounds.contains(p))
             .or_else(|| {
-                let (best, _) = monitors
+                monitors
                     .iter()
                     .enumerate()
-                    .min_by_key(|(_, m)| nearest(m))?;
-                Some(best)
+                    .min_by_key(|(_, m)| m.bounds.edge_distance_sq(p))
+                    .map(|(i, _)| i)
             })
     }
 
