@@ -12,10 +12,12 @@ whisker-core = { path = "crates/whisker-core" }
 whisker-platform = { path = "crates/whisker-platform" }
 whisker-platform-win = { path = "crates/whisker-platform-win" }
 whisker-render = { path = "crates/whisker-render" }
+whisker-llm = { path = "crates/whisker-llm" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 toml = "1"
 tiny-skia = "0.12"
+ureq = { version = "3", features = ["rustls", "json"] }
 windows = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
