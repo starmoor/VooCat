@@ -71,6 +71,26 @@ impl Platform for HeadlessPlatform {
     fn left_button_down(&self) -> io::Result<bool> {
         Ok(false)
     }
+
+    fn foreground(&self) -> io::Result<Option<crate::info::ForegroundInfo>> {
+        Ok(None)
+    }
+
+    fn visible_windows(&self) -> io::Result<Vec<crate::info::RawWindow>> {
+        Ok(Vec::new())
+    }
+
+    fn last_input_ms(&self) -> io::Result<u64> {
+        Ok(0)
+    }
+
+    fn boot_time(&self) -> io::Result<UnixMs> {
+        Ok(UnixMs(0))
+    }
+
+    fn try_lock(&self, _name: &str) -> io::Result<Option<Box<dyn crate::platform::NamedLock>>> {
+        Ok(None)
+    }
 }
 
 #[cfg(test)]

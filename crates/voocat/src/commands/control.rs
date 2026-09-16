@@ -157,6 +157,43 @@ pub fn sim_drag(opts: &Opts, json: bool) -> io::Result<i32> {
     )
 }
 
+/// 测试用：注入一次前台窗口切换。
+pub fn sim_focus(opts: &Opts, json: bool) -> io::Result<i32> {
+    let exe = opts
+        .get("exe")
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "sim-focus 需要 --exe"))?;
+    let mut request = json!({"cmd": "sim-focus", "exe": exe});
+    if let Some(title) = opts.get("title") {
+        request["title"] = json!(title);
+    }
+    finish(call(opts, request), json, |_| "已注入前台窗口".to_string())
+}
+
+/// 测试用：注入空闲时长。
+pub fn sim_idle(opts: &Opts, json: bool) -> io::Result<i32> {
+    let ms: u64 = opts
+        .number("ms")
+        .map_err(io::Error::other)?
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "sim-idle 需要 --ms"))?;
+    let mut request = json!({"cmd": "sim-idle", "ms": ms});
+    if let Some(secs) = opts.number::<u64>("secs").map_err(io::Error::other)? {
+        request["secs"] = json!(secs);
+    }
+    finish(call(opts, request), json, |_| "已注入空闲时长".to_string())
+}
+
+/// 测试用：注入锁屏等会话事件。
+pub fn sim_session(opts: &Opts, json: bool) -> io::Result<i32> {
+    let what = opts
+        .get("what")
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "sim-session 需要 --what"))?;
+    finish(
+        call(opts, json!({"cmd": "sim-session", "what": what})),
+        json,
+        |_| "已注入会话事件".to_string(),
+    )
+}
+
 /// 测试用：撤销光标注入。
 pub fn sim_release(opts: &Opts, json: bool) -> io::Result<i32> {
     finish(call(opts, json!({"cmd": "sim-release"})), json, |_| {

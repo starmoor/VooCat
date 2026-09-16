@@ -23,6 +23,19 @@ pub enum Presence {
     Disconnected,
 }
 
+impl Presence {
+    /// 中文名，给日志与命令行用。
+    pub fn label(self) -> &'static str {
+        match self {
+            Presence::Active => "活跃",
+            Presence::Idle => "发呆",
+            Presence::Away => "离开",
+            Presence::Locked => "锁屏",
+            Presence::Disconnected => "远程断开",
+        }
+    }
+}
+
 /// 一次鼠标活动的种类。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MouseKind {
@@ -101,6 +114,7 @@ pub enum Lifecycle {
     RemoteConnect,
     RemoteDisconnect,
     Suspend,
+    Resume,
 }
 
 /// 进入 Idle 与 Away 的无输入阈值。
@@ -174,6 +188,11 @@ impl Perception {
     #[cfg(test)]
     pub(crate) fn closed_is_empty(&self) -> bool {
         self.closed.is_empty()
+    }
+
+    /// 连续工作的累计毫秒。
+    pub fn work_ms(&self) -> u64 {
+        self.work_ms
     }
 
     pub fn take_closed_spans(&mut self) -> Vec<FocusSpan> {
@@ -344,7 +363,7 @@ impl Perception {
             Lifecycle::Lock => self.hard_away(Presence::Locked, now, out),
             Lifecycle::RemoteDisconnect => self.hard_away(Presence::Disconnected, now, out),
             Lifecycle::Suspend => self.hard_away(Presence::Away, now, out),
-            Lifecycle::Unlock | Lifecycle::RemoteConnect => {
+            Lifecycle::Unlock | Lifecycle::RemoteConnect | Lifecycle::Resume => {
                 let from = self.presence;
                 if from != Presence::Active {
                     self.presence = Presence::Active;

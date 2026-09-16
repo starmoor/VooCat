@@ -58,7 +58,6 @@ scripts/dev.sh pull <remote> <local>
 
 - 只碰已知端口，不扫端口。
 - PowerShell 脚本只能写 ASCII，首行设 UTF-8 输出编码，走 `scripts/dev.sh ps`。
-- SSH 落在 session 0，建窗口、查光标、整屏截屏都被拒绝。带窗口的实例用 `dev.sh launch` 投到交互会话，再用 `run status`、`run frame`、`run sim-*` 从 SSH 这边验证。
-- 交互会话可能是断开连接的 RDP 会话，真实鼠标输入验不了。看到光标查询报拒绝访问就是这个原因，不是 bug。
+- SSH 落在 session 0，带窗口的实例用 `scripts/dev.sh launch` 投到交互会话，再用 `run status`、`run frame`、`run sim-*` 从 SSH 这边验证。交互会话可能是断开连接的 RDP 会话，真实鼠标输入验不了，看到光标查询报拒绝访问就是这个原因，不是 bug。细节见 `ARCHITECTURE.md` 第 5 节。
 - Mac 上取回的输出含中文时，管道里的 `sed` 要加 `LC_ALL=C`，否则报非法字节序列。
 - 用户限定尝试次数时严格照做，不自行重试。

@@ -3,7 +3,12 @@
 #![cfg(windows)]
 
 mod capture;
+mod desktop;
+mod focus;
+mod hooks;
+mod idle;
 mod input;
+mod locks;
 mod memory;
 mod monitors;
 mod pipe;

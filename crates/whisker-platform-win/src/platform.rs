@@ -69,4 +69,34 @@ impl Platform for WinPlatform {
     fn left_button_down(&self) -> io::Result<bool> {
         input::left_button_down()
     }
+
+    fn foreground(&self) -> io::Result<Option<whisker_platform::info::ForegroundInfo>> {
+        Ok(crate::focus::foreground())
+    }
+
+    fn visible_windows(&self) -> io::Result<Vec<whisker_platform::info::RawWindow>> {
+        Ok(crate::desktop::visible())
+    }
+
+    fn last_input_ms(&self) -> io::Result<u64> {
+        crate::idle::idle_ms()
+    }
+
+    fn boot_time(&self) -> io::Result<whisker_core::time::UnixMs> {
+        // SAFETY: 只读系统滴答数。
+        let ticks = unsafe { windows::Win32::System::SystemInformation::GetTickCount64() };
+        let now_ms = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_millis() as u64)
+            .unwrap_or(0);
+        Ok(whisker_core::time::UnixMs(now_ms.saturating_sub(ticks)))
+    }
+
+    fn try_lock(
+        &self,
+        name: &str,
+    ) -> io::Result<Option<Box<dyn whisker_platform::platform::NamedLock>>> {
+        Ok(crate::locks::try_acquire(name)?
+            .map(|lock| Box::new(lock) as Box<dyn whisker_platform::platform::NamedLock>))
+    }
 }

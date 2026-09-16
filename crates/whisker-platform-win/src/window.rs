@@ -9,7 +9,10 @@ use std::{
 };
 
 use whisker_core::geom::{Point, Rect};
-use whisker_platform::surface::{Surface, UiEvent};
+use whisker_platform::{
+    info::{SensorReport, SessionEvent},
+    surface::{Surface, UiEvent},
+};
 use whisker_render::frame::Frame;
 use windows::Win32::Foundation::{
     COLORREF, ERROR_ACCESS_DENIED, ERROR_CLASS_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT,
@@ -22,6 +25,9 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::RemoteDesktop::{
+    NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification,
+};
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetProcessDpiAwarenessContext,
 };
@@ -40,7 +46,7 @@ thread_local! {
     static QUIT: Cell<bool> = const { Cell::new(false) };
 }
 
-fn push(event: UiEvent) {
+pub(crate) fn push(event: UiEvent) {
     // 主循环只在不派发消息时取事件，这里的借用不会撞上。真撞上了就丢事件，不让 panic 穿过 FFI。
     let _ = INBOX.try_with(|inbox| inbox.try_borrow_mut().map(|mut inbox| inbox.push(event)));
 }
@@ -55,6 +61,31 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         WM_LBUTTONUP => push(UiEvent::LeftUp { x, y }),
         WM_RBUTTONUP => push(UiEvent::RightUp { x, y }),
         WM_CLOSE => push(UiEvent::Close),
+        WM_WTSSESSION_CHANGE => {
+            let what = match wparam.0 as u32 {
+                WTS_SESSION_LOCK => Some(SessionEvent::Lock),
+                WTS_SESSION_UNLOCK => Some(SessionEvent::Unlock),
+                WTS_REMOTE_CONNECT => Some(SessionEvent::RemoteConnect),
+                WTS_REMOTE_DISCONNECT => Some(SessionEvent::RemoteDisconnect),
+                _ => None,
+            };
+            if let Some(what) = what {
+                push(UiEvent::Lifecycle(what));
+            }
+        }
+        WM_POWERBROADCAST => {
+            let what = match wparam.0 as u32 {
+                PBT_APMSUSPEND => Some(SessionEvent::Suspend),
+                PBT_APMRESUMEAUTOMATIC | PBT_APMRESUMESUSPEND => Some(SessionEvent::Resume),
+                _ => None,
+            };
+            if let Some(what) = what {
+                push(UiEvent::Lifecycle(what));
+            }
+            // 返回 TRUE 才允许系统睡下去。
+            return LRESULT(1);
+        }
+        WM_DISPLAYCHANGE | WM_DPICHANGED => push(UiEvent::DisplayChanged),
         WM_DESTROY => QUIT.with(|q| q.set(true)),
         WM_ERASEBKGND => return LRESULT(1),
         _ => {
@@ -87,9 +118,43 @@ pub fn pump(timeout_ms: u32) -> bool {
     !QUIT.with(Cell::get)
 }
 
+thread_local! {
+    /// 宠物窗口自己的句柄，按整数存。枚举桌面窗口时靠它把自己排除。
+    static PET_HWND: Cell<isize> = const { Cell::new(0) };
+    /// 钩子要活到线程结束，卸载也必须在装它的线程上，所以放在线程本地。
+    static SENSORS: RefCell<Option<Sensors>> = const { RefCell::new(None) };
+}
+
+struct Sensors {
+    _input: crate::hooks::InputHooks,
+    _foreground: Option<crate::focus::ForegroundHook>,
+}
+
+pub(crate) fn is_pet_window(hwnd: HWND) -> bool {
+    PET_HWND.with(|slot| slot.get() != 0 && slot.get() == hwnd.0 as isize)
+}
+
 /// 取走积压的窗口事件并清空收件箱。只能在主循环里、不派发消息时调。
+/// 鼠标移动在钩子里只留了最新位置，这里换成真实坐标。
 pub fn drain_inbox() -> Vec<UiEvent> {
-    INBOX.with(|inbox| std::mem::take(&mut *inbox.borrow_mut()))
+    INBOX
+        .with(|inbox| std::mem::take(&mut *inbox.borrow_mut()))
+        .into_iter()
+        .map(|event| match event {
+            UiEvent::Mouse {
+                kind: whisker_core::perceive::MouseKind::Move,
+                ..
+            } => {
+                let (x, y) = crate::hooks::take_move().unwrap_or((0, 0));
+                UiEvent::Mouse {
+                    kind: whisker_core::perceive::MouseKind::Move,
+                    x,
+                    y,
+                }
+            }
+            other => other,
+        })
+        .collect()
 }
 
 pub struct LayeredWindow {
@@ -147,6 +212,7 @@ impl LayeredWindow {
                 }
             };
             let _ = ShowWindow(hwnd, SW_SHOWNA);
+            PET_HWND.with(|slot| slot.set(hwnd.0 as isize));
             Ok(LayeredWindow {
                 hwnd,
                 mem_dc: dib.0,
@@ -162,6 +228,31 @@ impl LayeredWindow {
 
     pub fn hwnd(&self) -> HWND {
         self.hwnd
+    }
+
+    /// 开始感知外界：全局鼠标键盘、前台窗口切换、会话与电源通知。
+    /// 钩子装在本线程上，卸载也必须在同一线程，所以由窗口对象持有。
+    /// 鼠标钩子装不上就返回错误；键盘、前台、会话哪一项装不上只少那一项，在报告里说明。
+    pub fn start_sensors(&mut self) -> io::Result<SensorReport> {
+        let input = crate::hooks::InputHooks::install()?;
+        let has_keyboard = input.has_keyboard();
+        let foreground = crate::focus::ForegroundHook::install().ok();
+        // SAFETY: hwnd 有效；登记后锁屏、解锁、远程连接与断开都会以消息送来。
+        let session =
+            unsafe { WTSRegisterSessionNotification(self.hwnd, NOTIFY_FOR_THIS_SESSION) }.is_ok();
+        let report = SensorReport {
+            input: true,
+            keyboard: has_keyboard,
+            foreground: foreground.is_some(),
+            session,
+        };
+        SENSORS.with(|slot| {
+            *slot.borrow_mut() = Some(Sensors {
+                _input: input,
+                _foreground: foreground,
+            });
+        });
+        Ok(report)
     }
 
     /// 抓窗口在屏幕上合成后的样子，用来验证上屏结果。不依赖显示设备，RDP 断开的会话里也能用。
@@ -507,5 +598,9 @@ impl Surface for LayeredWindow {
 
     fn snapshot(&self) -> io::Result<Frame> {
         LayeredWindow::snapshot(self)
+    }
+
+    fn start_sensors(&mut self) -> io::Result<SensorReport> {
+        LayeredWindow::start_sensors(self)
     }
 }

@@ -25,6 +25,15 @@ impl Surface for FakeSurface {
         true
     }
 
+    fn start_sensors(&mut self) -> io::Result<SensorReport> {
+        Ok(SensorReport {
+            input: true,
+            keyboard: true,
+            foreground: true,
+            session: true,
+        })
+    }
+
     fn drain(&mut self) -> Vec<UiEvent> {
         self.0.inbox.borrow_mut().drain(..).collect()
     }
@@ -100,6 +109,12 @@ pub(super) fn app(
         drag_anchor: None,
         cursor_warned: false,
         cursor_override: None,
+        focus_dirty: false,
+        last_snapshot: MonoMs(0),
+        usage_log: None,
+        relayout_requested: false,
+        idle_override: None,
+        sensors: None,
         frames: 0,
         started: MonoMs(0),
         exit_code: None,

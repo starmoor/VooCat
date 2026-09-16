@@ -87,6 +87,11 @@ impl World {
         self.quit
     }
 
+    /// 连续工作的累计毫秒。
+    pub fn work_ms(&self) -> u64 {
+        self.perception.work_ms()
+    }
+
     /// 窗口此刻是否让鼠标事件穿透。
     pub fn click_through(&self) -> bool {
         self.click_through

@@ -3,6 +3,7 @@
 pub mod control;
 pub mod render;
 pub mod selftest;
+pub mod usage;
 
 /// 当前目标默认的平台实现。Windows 用真实现，其余目标退回 headless，保证命令行工具到处能编。
 pub fn default_platform() -> Box<dyn whisker_platform::platform::Platform> {

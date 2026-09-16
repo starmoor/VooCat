@@ -10,6 +10,7 @@ use whisker_core::{
     event::Event,
     geom::{Point, Rect},
     paths::display_path,
+    perceive::Lifecycle,
     time::MonoMs,
 };
 
@@ -41,6 +42,20 @@ pub(super) enum Control {
     },
     /// 测试用：撤销光标覆盖。
     SimRelease,
+    /// 测试用：注入一次前台窗口切换。
+    SimFocus {
+        exe: String,
+        title: String,
+    },
+    /// 测试用：把空闲时长替换成给定值，持续 `secs` 秒。
+    SimIdle {
+        ms: u64,
+        secs: u64,
+    },
+    /// 测试用：注入锁屏、解锁、远程连接或断开、睡眠、唤醒。
+    SimSession {
+        what: Lifecycle,
+    },
 }
 
 pub(super) fn error(message: &str) -> Value {
@@ -104,6 +119,43 @@ pub(super) fn parse(line: &str) -> Result<Control, String> {
             })
         }
         "sim-release" => Ok(Control::SimRelease),
+        "sim-focus" => {
+            let exe = value
+                .get("exe")
+                .and_then(Value::as_str)
+                .ok_or("sim-focus 需要 exe")?;
+            Ok(Control::SimFocus {
+                exe: exe.to_string(),
+                title: value
+                    .get("title")
+                    .and_then(Value::as_str)
+                    .unwrap_or_default()
+                    .to_string(),
+            })
+        }
+        "sim-idle" => Ok(Control::SimIdle {
+            ms: value
+                .get("ms")
+                .and_then(Value::as_u64)
+                .ok_or("sim-idle 需要 ms")?,
+            secs: value
+                .get("secs")
+                .and_then(Value::as_u64)
+                .unwrap_or(30)
+                .min(3600),
+        }),
+        "sim-session" => {
+            let what = match value.get("what").and_then(Value::as_str) {
+                Some("lock") => Lifecycle::Lock,
+                Some("unlock") => Lifecycle::Unlock,
+                Some("connect") => Lifecycle::RemoteConnect,
+                Some("disconnect") => Lifecycle::RemoteDisconnect,
+                Some("suspend") => Lifecycle::Suspend,
+                Some("resume") => Lifecycle::Resume,
+                other => return Err(format!("sim-session 的 what 不认识：{other:?}")),
+            };
+            Ok(Control::SimSession { what })
+        }
         other => Err(format!("未知命令 {other:?}")),
     }
 }
@@ -153,6 +205,45 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
             app.cursor_override = None;
             json!({"ok": true})
         }
+        Control::SimFocus { exe, title } => {
+            let info = whisker_core::apps::classify(&exe, &title);
+            let now = app.clock.unix();
+            let mut failed = None;
+            for effect in app.world.handle(Event::Focus {
+                exe: info.name,
+                title,
+                category: info.category,
+                pid: 0,
+                now,
+            }) {
+                if let Err(e) = app.execute(effect) {
+                    failed = Some(e.to_string());
+                }
+            }
+            match failed {
+                Some(e) => error(&format!("注入焦点出错：{e}")),
+                None => json!({"ok": true}),
+            }
+        }
+        Control::SimIdle { ms, secs } => {
+            app.idle_override = Some((ms, MonoMs(app.clock.mono().0 + secs * 1000)));
+            json!({"ok": true})
+        }
+        Control::SimSession { what } => {
+            let mut failed = None;
+            for effect in app.world.handle(Event::Lifecycle {
+                what,
+                now: app.clock.unix(),
+            }) {
+                if let Err(e) = app.execute(effect) {
+                    failed = Some(e.to_string());
+                }
+            }
+            match failed {
+                Some(e) => error(&format!("注入会话事件出错：{e}")),
+                None => json!({"ok": true}),
+            }
+        }
     }
 }
 
@@ -188,6 +279,7 @@ fn status(app: &App) -> Value {
         "click_through": app.world.click_through(),
         "monitor": app.monitor,
         "pose": pose_json(&pose),
+        "perception": perception_json(app),
         "memory": memory,
         "session": session,
         "monitors": monitors,
@@ -269,6 +361,33 @@ fn frame(app: &mut App, path: Option<PathBuf>) -> Value {
         "path": display_path(&path),
         "width": captured.width,
         "height": captured.height,
+    })
+}
+
+/// 感知现状：在场、空闲、活跃度、焦点、工作累计。
+fn perception_json(app: &App) -> Value {
+    let p = app.world.perception();
+    let now = app.clock.unix();
+    let focus = p.focus.as_ref().map(|f| {
+        json!({
+            "app": f.app,
+            "category": f.category.label(),
+            "title": f.title,
+            "since_ms": f.start.0,
+            "for_ms": now.0.saturating_sub(f.start.0),
+        })
+    });
+    json!({
+        "presence": p.presence.label(),
+        "idle_ms": p.idle_ms,
+        "activity": (p.activity * 1000.0).round() / 1000.0,
+        "cursor_speed": (p.cursor_speed * 10.0).round() / 10.0,
+        "focus": focus,
+        "work_minutes": app.world.work_ms() / 60_000,
+        "windows": p.windows.len(),
+        "input_available": p.input_available,
+        "usage_hub": app.usage_log.is_some(),
+        "sensors": app.sensors.as_ref().map(|s| json!({"keyboard": s.keyboard, "foreground": s.foreground, "session": s.session})),
     })
 }
 

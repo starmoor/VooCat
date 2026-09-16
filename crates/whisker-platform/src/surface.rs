@@ -4,7 +4,10 @@
 use std::io;
 
 use whisker_core::geom::{Point, Rect};
+use whisker_core::perceive::MouseKind;
 use whisker_render::frame::Frame;
+
+use crate::info::{SensorReport, SessionEvent};
 
 /// 运行时从窗口层收到的事。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -27,6 +30,20 @@ pub enum UiEvent {
         y: i32,
     },
     Close,
+    /// 全局鼠标活动。Move 事件在一批里至多一条，坐标是最新位置。
+    Mouse {
+        kind: MouseKind,
+        x: i32,
+        y: i32,
+    },
+    /// 一次按键。只报有，不带键码。
+    Key,
+    /// 前台窗口换了，具体是谁由运行时问 Platform。
+    ForegroundChanged,
+    /// 锁屏、解锁、远程连接或断开、睡眠与唤醒。
+    Lifecycle(SessionEvent),
+    /// 显示器分辨率或缩放变了。
+    DisplayChanged,
 }
 
 /// 窗口只在创建它的线程上用，所以不要求 Send。
@@ -61,4 +78,8 @@ pub trait Surface {
 
     /// 抓窗口在屏幕上合成后的样子。给验证用，截不到真实桌面时至少能看到自己画了什么。
     fn snapshot(&self) -> io::Result<Frame>;
+
+    /// 开始接收全局输入、前台窗口切换、会话与电源事件。必须在窗口线程上调。
+    /// 没有交互桌面时可能失败，失败后窗口照常工作，只是不再感知外界。
+    fn start_sensors(&mut self) -> io::Result<SensorReport>;
 }

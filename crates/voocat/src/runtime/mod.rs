@@ -2,6 +2,7 @@
 //! 与平台无关：窗口和控制通道都经 Platform trait 拿到，`--headless` 时连窗口都不要。
 
 mod control;
+mod sensors;
 
 use std::{
     hash::{DefaultHasher, Hash, Hasher},
@@ -21,11 +22,12 @@ use whisker_core::{
     geom::{Point, Rect},
     logging::{LogLevel, Logger},
     paths::{AppDirs, display_path, is_safe_id},
+    perceive::Lifecycle,
     time::{Clock, MonoMs, local_parts},
     world::{MENU_ITEMS, World},
 };
 use whisker_platform::{
-    info::Monitor,
+    info::{Monitor, SensorReport, SessionEvent},
     platform::Platform,
     surface::{Surface, UiEvent},
 };
@@ -40,6 +42,10 @@ pub const EXIT_ALREADY_RUNNING: i32 = 3;
 const MAX_CONSECUTIVE_ERRORS: u32 = 100;
 /// 等主循环回话的上限，超时说明主循环卡住了。
 const CONTROL_TIMEOUT: Duration = Duration::from_secs(5);
+/// 传感器中枢的命名锁。抢到它的实例负责把使用记录落盘。
+/// 使用记录保留的天数。
+const RETENTION_DAYS: u64 = 90;
+const USAGE_HUB_LOCK: &str = "Local\\VooCat-UsageWriter";
 /// 初始位置离工作区右下角的边距。
 const EDGE_MARGIN: i32 = 24;
 /// 一轮出错后的退避，避免错误把主循环变成空转。
@@ -93,6 +99,17 @@ struct App {
     cursor_warned: bool,
     /// 测试注入的光标位置与失效时刻。
     cursor_override: Option<(Point, MonoMs)>,
+    /// 钩子报过“前台窗口换了”，下一拍要去查。
+    focus_dirty: bool,
+    last_snapshot: MonoMs,
+    /// 抢到传感器中枢角色时才有，负责把焦点时段落盘。
+    usage_log: Option<crate::usage_log::UsageLog>,
+    /// 显示器分辨率或缩放变了，下一拍重新布局。
+    relayout_requested: bool,
+    /// 测试注入的空闲时长与失效时刻。
+    idle_override: Option<(u64, MonoMs)>,
+    /// 开到了哪几项感知器。
+    sensors: Option<SensorReport>,
     frames: u64,
     started: MonoMs,
     exit_code: Option<i32>,
@@ -178,10 +195,57 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         .map(|(x, y)| Point::new(x, y))
         .unwrap_or_else(|| default_pos(size, &primary));
 
-    let surface = if opts.headless {
+    let mut surface = if opts.headless {
         None
     } else {
         Some(platform.open_surface(pos, size)?)
+    };
+    // 感知器开不全不影响窗口工作，只把开到哪几项记下来。
+    let mut sensors = None;
+    if let Some(surface) = surface.as_mut() {
+        match surface.start_sensors() {
+            Ok(report) => {
+                logger.info(
+                    "run",
+                    &format!(
+                        "感知器：鼠标 {} 键盘 {} 前台 {} 会话 {}",
+                        report.input, report.keyboard, report.foreground, report.session
+                    ),
+                );
+                sensors = Some(report);
+            }
+            Err(e) => logger.warn("run", &format!("感知器没开起来，猫不再感知外界：{e}")),
+        }
+    }
+    // 抢到命名锁的实例负责把使用记录落盘，别的实例只算不写，免得同一段被记几遍。
+    let usage_log = match platform.try_lock(USAGE_HUB_LOCK) {
+        Ok(Some(_lock)) => {
+            match crate::usage_log::UsageLog::open(dirs.shared_dir().join("usage")) {
+                Ok(log) => {
+                    // 只留最近 90 天的记录，更早的删掉。
+                    let cutoff = local_day(
+                        platform.as_ref(),
+                        whisker_core::time::UnixMs(
+                            clock.unix().0.saturating_sub(RETENTION_DAYS * 86_400_000),
+                        ),
+                    );
+                    if let Err(e) = log.prune_before(cutoff) {
+                        logger.warn("run", &format!("清理旧使用记录失败：{e}"));
+                    }
+                    logger.info("run", "本实例负责记录使用时间");
+                    Some(log)
+                }
+                Err(e) => {
+                    logger.warn("run", &format!("使用记录目录打不开：{e}"));
+                    None
+                }
+            }
+        }
+        Ok(None) => None,
+        Err(e) => {
+            logger.warn("run", &format!("抢不到记录使用时间的锁：{e}"));
+            None
+        }
     };
     if opts.scale.is_none()
         && let Some(surface) = surface.as_ref()
@@ -219,6 +283,12 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         drag_anchor: None,
         cursor_warned: false,
         cursor_override: None,
+        focus_dirty: true,
+        last_snapshot: MonoMs(0),
+        usage_log: None,
+        relayout_requested: false,
+        idle_override: None,
+        sensors,
         frames: 0,
         started,
         exit_code: None,
@@ -226,6 +296,7 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         log_path: display_path(&log_path),
         monitor,
     };
+    app.usage_log = usage_log;
     app.relayout()?;
 
     // None 表示还没节拍过。
@@ -339,6 +410,10 @@ impl App {
         self.answer_control(control_rx);
         let ui_events = self.collect_ui();
         self.feed(ui_events)?;
+        if self.relayout_requested {
+            self.relayout_requested = false;
+            self.follow_monitor()?;
+        }
         // 抓不到窗口外的松开事件时，靠左键状态发现已经松手，否则内核会一直停在拖动态。
         if self.drag_anchor.is_some() && !matches!(self.platform.left_button_down(), Ok(true)) {
             self.drag_anchor = None;
@@ -367,6 +442,7 @@ impl App {
         }
         // 节拍按帧间隔来。光标轮询与窗口消息都会把主循环提前叫醒，那时只更新状态，不多画一帧。
         if self.world.tick_due(*last_tick, now) {
+            self.observe(&mut events, now);
             events.push(Event::Tick { now });
             *last_tick = Some(now);
         }
@@ -432,6 +508,26 @@ impl App {
                 UiEvent::Close => events.push(Event::Quit {
                     reason: "窗口被关闭".into(),
                 }),
+                UiEvent::Mouse { kind, x, y } => events.push(Event::Mouse {
+                    pos: Point::new(x, y),
+                    kind,
+                    now: self.clock.mono(),
+                }),
+                UiEvent::Key => events.push(Event::Key),
+                // 钩子回调要立刻返回，查询留到下一拍。
+                UiEvent::ForegroundChanged => self.focus_dirty = true,
+                UiEvent::Lifecycle(what) => events.push(Event::Lifecycle {
+                    what: match what {
+                        SessionEvent::Lock => Lifecycle::Lock,
+                        SessionEvent::Unlock => Lifecycle::Unlock,
+                        SessionEvent::RemoteConnect => Lifecycle::RemoteConnect,
+                        SessionEvent::RemoteDisconnect => Lifecycle::RemoteDisconnect,
+                        SessionEvent::Suspend => Lifecycle::Suspend,
+                        SessionEvent::Resume => Lifecycle::Resume,
+                    },
+                    now: self.clock.unix(),
+                }),
+                UiEvent::DisplayChanged => self.relayout_requested = true,
             }
         }
         self.push_drag_delta(&mut events, delta);
@@ -488,6 +584,14 @@ impl App {
                 self.frames += 1;
                 if let Some(surface) = self.surface.as_mut() {
                     surface.present(&self.frame)?;
+                }
+            }
+            Effect::RecordUsage(span) => {
+                if let Some(log) = self.usage_log.as_mut() {
+                    // 单条写失败只记日志，不影响主循环。
+                    if let Err(e) = log.append(&span, self.platform.local_offset_secs(span.start)) {
+                        self.logger.warn("usage", &format!("焦点时段没写进盘：{e}"));
+                    }
                 }
             }
             Effect::ShowMenu => {

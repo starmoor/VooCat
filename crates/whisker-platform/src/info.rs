@@ -110,3 +110,48 @@ mod tests {
         assert_eq!(Monitor::primary(&m).unwrap().bounds.x, 0);
     }
 }
+
+/// 当前前台窗口的事实，还没分类。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ForegroundInfo {
+    /// 进程的可执行文件完整路径。
+    pub exe_path: String,
+    pub title: String,
+    pub pid: u32,
+}
+
+/// 枚举出来的一个可见顶层窗口，还没分类。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RawWindow {
+    /// 平台给的标识，拿它当句柄用。
+    pub id: u64,
+    pub rect: Rect,
+    pub title: String,
+    pub exe_path: String,
+    pub pid: u32,
+    pub minimized: bool,
+}
+
+/// 会话与电源的硬边界。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SessionEvent {
+    Lock,
+    Unlock,
+    RemoteConnect,
+    RemoteDisconnect,
+    Suspend,
+    Resume,
+}
+
+/// 感知器开到了哪几项。没开到的不影响窗口工作，只是猫不再感知那一方面。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SensorReport {
+    /// 全局鼠标活动。
+    pub input: bool,
+    /// 键盘活动量。没有它就只按鼠标判断活跃度。
+    pub keyboard: bool,
+    /// 前台窗口切换。
+    pub foreground: bool,
+    /// 锁屏、解锁、远程连接与断开的通知。
+    pub session: bool,
+}

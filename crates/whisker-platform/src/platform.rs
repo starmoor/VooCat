@@ -3,7 +3,7 @@
 
 use std::io;
 
-use crate::info::{MemoryInfo, Monitor, SessionInfo};
+use crate::info::{ForegroundInfo, MemoryInfo, Monitor, RawWindow, SessionInfo};
 use crate::surface::Surface;
 use whisker_core::geom::{Point, Rect};
 use whisker_core::time::UnixMs;
@@ -11,6 +11,9 @@ use whisker_render::frame::Frame;
 
 /// 控制通道收到一行请求后调它，拿到一行回复。可以阻塞等主循环。
 pub type ControlHandler = Box<dyn Fn(&str) -> String + Send>;
+
+/// 独占着的跨进程命名锁。丢掉它就释放。
+pub trait NamedLock: Send {}
 
 /// 已经占住名字的控制通道，等 `serve` 开始接客。
 pub trait ControlListener: Send {
@@ -51,4 +54,19 @@ pub trait Platform: Send + Sync {
     /// 左键此刻是否按着。拖动时兜底用：抓不到窗口外的松开事件，就靠它发现已经松手。
     /// 没有输入桌面时恒为 false。
     fn left_button_down(&self) -> io::Result<bool>;
+
+    /// 当前前台窗口。没有前台窗口，或者读不到它属于哪个进程时是 None。
+    fn foreground(&self) -> io::Result<Option<ForegroundInfo>>;
+
+    /// 可见顶层窗口的快照，按层叠顺序从上到下。猫自己的窗口不在里面。
+    fn visible_windows(&self) -> io::Result<Vec<RawWindow>>;
+
+    /// 距上一次键鼠输入过了多久，毫秒。
+    fn last_input_ms(&self) -> io::Result<u64>;
+
+    /// 系统启动时刻的墙钟毫秒，用来发现“电脑重启过”。
+    fn boot_time(&self) -> io::Result<UnixMs>;
+
+    /// 试着独占一个跨进程的名字。已经有别人拿着时返回 None，不等待。
+    fn try_lock(&self, name: &str) -> io::Result<Option<Box<dyn NamedLock>>>;
 }
