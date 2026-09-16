@@ -7,40 +7,63 @@
 内核是单线程确定性状态机，数据单向流动：
 
 ```
-OS 与 IO 线程 ──Event──▶ whisker-core ──Effect──▶ 平台层执行
-                             ▲    │
-                     mod 与大模型也走同一对 Event / Effect
+窗口消息 / 节拍 / 控制通道 ──Event──▶ whisker-core 的 World ──Effect──▶ 运行时执行
+                                              ▲     │
+                                    mod 与大模型也走同一对 Event / Effect
 ```
 
 | 层 | crate | 能依赖 | 不能做 |
 |---|---|---|---|
-| 内核 | whisker-core | 无 OS 依赖 | 碰文件、网络、窗口 |
-| 契约 | whisker-platform | whisker-core | 出现任何 OS 类型 |
-| 平台 | whisker-platform-win | platform、core、windows crate | 写业务判断，只翻译事实与执行效果 |
-| 产品 | voocat | 以上全部 | 把业务写进命令文件 |
+| 内核 | whisker-core | 无依赖 | 碰文件、网络、窗口。`Pose` 放这里，它是内核算出来的状态 |
+| 渲染 | whisker-render | core | 碰 OS，决定什么时候画 |
+| 契约 | whisker-platform | core、render | 出现任何 OS 类型。`Surface` 与 `ControlListener` 是运行时认得的全部平台能力 |
+| 平台 | whisker-platform-win | platform、render、core、windows crate | 写业务判断，只翻译事实与执行效果 |
+| 产品 | voocat | 以上全部 | 把业务写进命令文件。主循环在 `runtime` |
+
+运行时主循环在 `voocat/src/runtime`，每一轮做三件事：
+
+1. `surface.pump` 等窗口消息，超时值取自内核的 `ms_until_wake`。
+2. 把控制请求、窗口事件、节拍依次翻成 Event 喂给 `World`。
+3. 逐个执行 Effect：挪窗、切穿透、抓鼠标、渲染上屏、弹菜单、退出。
 
 数据所有权：
-- 数值、行为状态、记忆归内核，只有主线程能改。
+
+- 位置、穿透状态、动画状态归 `World`，只有主线程能改。
+- 最近一帧的像素归运行时，命中测试用它。
+- 控制通道的线程只做转发。回复由主循环生成，管道线程最多等 5 秒。
 - 跨实例的数据归共享目录，传感器中枢是唯一写者。
 - 大模型 key 只存全局配置，实例档案里不存。
 
-## 2. 时间约定
+## 2. 时间与帧率
 
 - `MonoMs`：进程内单调毫秒，只用于间隔与超时。
-- `UnixMs`：墙钟毫秒，用于落盘与时间语义。
-- 内核的墙钟由启动时刻加单调流逝推算，系统时间被回拨也不会倒流。
+- `UnixMs`：墙钟毫秒，用于落盘与时间语义。内核的墙钟由启动时刻加单调流逝推算，系统时间被回拨也不会倒流。
 - 本地日与本地时刻由 `local_parts(unix, offset)` 算，偏移由平台层按时刻给出，内核不算时区。
+- 帧率不固定。`World::ms_until_wake` 给出下一次醒来的时间：静止约 12 帧，眨眼约 30 帧，光标贴着猫时每 16 毫秒轮询一次。
 
-## 3. 构建与部署命令
+## 3. 控制协议
 
-全部走 `scripts/dev.sh`，见 `AGENTS.md`。
+- 命名管道 `\\.\pipe\voocat-<id>`，一行 JSON 请求换一行 JSON 回复。第一个建出管道的实例独占这个 id，所以同 id 只能起一个实例。
+- 命令有 status、stop、shot、frame，以及测试用的 sim-cursor、sim-drag、sim-release。定义在 `runtime/control.rs`。
+- 从 SSH 的 session 0 可以直接连交互会话里实例的管道。
+- `sim-*` 是往运行时注入事件的入口，事件回放测试也从这里进。
 
-## 4. 硬红线与暗坑
+## 4. 构建与部署
 
-- SSH 落在 session 0，没有可见桌面。窗口、钩子的验证必须把实例投到交互会话里做。
-- `selftest` 不能依赖桌面可见。
+全部走 `scripts/dev.sh`，命令清单见 `AGENTS.md`。
 
-## 5. 文件索引
+## 5. 硬红线与暗坑
+
+- SSH 在 session 0。`CreateWindowExW`、`GetCursorPos`、整屏 BitBlt 一律被拒绝，带窗口的实例只能经 `dev.sh launch` 投到交互会话。
+- 交互会话若是断开连接的 RDP 会话，同样没有输入桌面：光标查询报拒绝访问，整屏截取报句柄无效。实例会降级成不跟随鼠标。验证上屏用 `voocat frame`，验证交互用 `sim-*`。真实鼠标消息这条路径要在会话连着时验。
+- 计划任务的用户要写成 `COMPUTERNAME\USERNAME`，SSH 会话里 `USERDOMAIN` 不可用。用 `LogonType Interactive` 加 `RunLevel Limited`，`ExecutionTimeLimit` 设为零。
+- tiny-skia 的 `post_*` 表示后执行：`a.post_concat(b)` 先 a 后 b，与 Skia 的同名方法含义相反。拼变换时从左往右读就是执行顺序。
+- `Canvas::clipped` 里的内容与裁剪形状共用同一个局部坐标系，靠 view 变换跟随。闭包里画的东西必须用裁剪形状的坐标，不能用画布坐标。
+- 点击穿透靠切 `WS_EX_TRANSPARENT`。`WM_NCHITTEST` 返回 `HTTRANSPARENT` 依据 Win32 文档只对同线程窗口生效，未实测。
+- windows crate 0.101：`PrintWindow` 与 `PRINT_WINDOW_FLAGS` 在 `Win32::Storage::Xps`，`BOOL`、`HRESULT`、`PCWSTR` 在 `windows::core`，`CreateNamedPipeW` 直接返回句柄不返回 Result。
+- 正在运行的 exe 不能被覆盖。`dev.sh push` 会先停默认 id 的实例。
+
+## 6. 文件索引
 
 <!-- index:start -->
 | 文件 | 职责 | 行数 |
