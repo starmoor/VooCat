@@ -87,9 +87,15 @@ mod tests {
                 .unwrap()
                 .primary
         );
-        // 1080 到 1440 之间的缝隙离副屏更近。
+        // 缝隙里的点按到边缘的距离算：刚出主屏右缘、正对副屏的点归副屏。
         assert!(
-            !Monitor::containing(&m, Point::new(500, 1300))
+            !Monitor::containing(&m, Point::new(1910, 1150))
+                .unwrap()
+                .primary
+        );
+        // 主屏正下方的点还是离主屏近。
+        assert!(
+            Monitor::containing(&m, Point::new(500, 1300))
                 .unwrap()
                 .primary
         );
