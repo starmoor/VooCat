@@ -1,12 +1,15 @@
 //! World：内核状态机。收 Event 出 Effect，单线程，不碰 OS。
-//! R1 管四件事：窗口不跑出工作区、透明处点击穿透、拖动、呼吸眨眼与看向光标。
+//! 管窗口不跑出工作区、透明处点击穿透、拖动、呼吸眨眼与看向光标；
+//! R2 起还养着一个感知状态机，把传感器事件攒成“现在是什么情况”。
 
 use crate::{
     anim::Anim,
+    apps::AppInfo,
     effect::Effect,
     event::Event,
     geom::{Point, Rect},
     logging::LogLevel,
+    perceive::{MouseKind, Perception, Signal},
     time::MonoMs,
 };
 
@@ -42,6 +45,10 @@ pub struct World {
     click_through: bool,
     dragging: bool,
     quit: bool,
+    /// 感知状态机。鼠标、焦点、在场、电源都在这里。
+    perception: Perception,
+    /// 这一拍里产生、还没被取走的信号。
+    signals: Vec<Signal>,
 }
 
 impl World {
@@ -59,9 +66,21 @@ impl World {
             click_through: false,
             dragging: false,
             quit: false,
+            perception: Perception::new(),
+            signals: Vec::new(),
         };
         world.pos = world.clamped(pos);
         world
+    }
+
+    /// 感知状态，只读。行为层与认知层从这里拿“现在是什么情况”。
+    pub fn perception(&self) -> &Perception {
+        &self.perception
+    }
+
+    /// 取走积压的信号：在场变化、回来、连续工作满刻度、睡眠唤醒这些值得反应的事。
+    pub fn take_signals(&mut self) -> Vec<Signal> {
+        std::mem::take(&mut self.signals)
     }
 
     pub fn is_done(&self) -> bool {
@@ -187,6 +206,55 @@ impl World {
                 vec![Effect::MoveWindow { pos: self.pos }]
             }
             Event::MenuRequest => vec![Effect::ShowMenu],
+            Event::Mouse { pos, kind, now } => {
+                match kind {
+                    MouseKind::Move => {
+                        self.perception.cursor_moved(pos, now);
+                        self.perception.input_pulse(0.012);
+                    }
+                    MouseKind::Click => self.perception.input_pulse(0.3),
+                    MouseKind::Wheel => self.perception.input_pulse(0.05),
+                }
+                vec![]
+            }
+            Event::Key => {
+                self.perception.input_pulse(0.08);
+                vec![]
+            }
+            Event::Focus {
+                exe,
+                title,
+                category,
+                now,
+                ..
+            } => {
+                self.perception.focus_changed(
+                    &AppInfo {
+                        name: exe,
+                        category,
+                    },
+                    &title,
+                    now,
+                    &mut self.signals,
+                );
+                vec![]
+            }
+            Event::Observe { now, mono, idle_ms } => {
+                self.perception.tick(mono, now, idle_ms, &mut self.signals);
+                self.usage_effects()
+            }
+            Event::Lifecycle { what, now } => {
+                self.perception.lifecycle(what, now, &mut self.signals);
+                self.usage_effects()
+            }
+            Event::Windows(list) => {
+                self.perception.snapshot_windows(list);
+                vec![]
+            }
+            Event::InputAvailable(available) => {
+                self.perception.input_available = available;
+                vec![]
+            }
             Event::Menu { item } => {
                 if item == MENU_QUIT {
                     self.quit("menu")
@@ -196,6 +264,15 @@ impl World {
             }
             Event::Quit { reason } => self.quit(&reason),
         }
+    }
+
+    /// 定稿的焦点时段变成持久化效果。写不写盘由运行时决定。
+    fn usage_effects(&mut self) -> Vec<Effect> {
+        self.perception
+            .take_closed_spans()
+            .into_iter()
+            .map(Effect::RecordUsage)
+            .collect()
     }
 
     fn quit(&mut self, reason: &str) -> Vec<Effect> {
@@ -440,5 +517,119 @@ mod tests {
         // 工作区比窗口小，贴左上角。
         assert_eq!(w.pos, Point::new(0, 0));
         assert_eq!(w.head_center(), Point::new(192, 96));
+    }
+}
+
+#[cfg(test)]
+mod perceive_tests {
+    use super::*;
+    use crate::{apps::Category, perceive::Lifecycle, time::UnixMs};
+
+    struct Fixture;
+
+    impl Fixture {
+        fn world() -> World {
+            World::new(
+                Point::new(100, 100),
+                Point::new(192, 192),
+                Rect::new(0, 0, 1920, 1040),
+                1,
+            )
+        }
+
+        fn focus(w: &mut World, exe: &str, category: Category, ms: u64) -> Vec<Effect> {
+            w.handle(Event::Focus {
+                exe: exe.into(),
+                title: String::new(),
+                category,
+                pid: 1,
+                now: UnixMs(ms),
+            })
+        }
+
+        fn observe(w: &mut World, ms: u64, idle_ms: u64) -> Vec<Effect> {
+            w.handle(Event::Observe {
+                now: UnixMs(ms),
+                mono: MonoMs(ms),
+                idle_ms,
+            })
+        }
+    }
+
+    #[test]
+    fn focus_spans_become_usage_effects() {
+        let mut w = Fixture::world();
+        Fixture::focus(&mut w, "VS Code", Category::Work, 0);
+        Fixture::observe(&mut w, 603_000, 0);
+        assert!(w.take_usage_nothing());
+        Fixture::focus(&mut w, "Chrome", Category::Media, 600_000);
+        let effects = Fixture::observe(&mut w, 606_000, 0);
+        let spans: Vec<_> = effects
+            .iter()
+            .filter_map(|e| match e {
+                Effect::RecordUsage(span) => Some(span.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(spans.len(), 1);
+        assert_eq!(spans[0].app, "VS Code");
+        assert_eq!(spans[0].duration_ms(), 600_000);
+        assert_eq!(w.perception().focus.as_ref().unwrap().app, "Chrome");
+    }
+
+    #[test]
+    fn lock_and_unlock_produce_signals() {
+        let mut w = Fixture::world();
+        w.handle(Event::Lifecycle {
+            what: Lifecycle::Lock,
+            now: UnixMs(1_000),
+        });
+        assert_eq!(w.perception().presence, crate::perceive::Presence::Locked);
+        let signals = w.take_signals();
+        assert!(
+            signals
+                .iter()
+                .any(|s| matches!(s, Signal::Session(Lifecycle::Lock)))
+        );
+        assert!(w.take_signals().is_empty(), "信号取走就不重复");
+    }
+
+    #[test]
+    fn input_pulse_fades_over_time() {
+        let mut w = Fixture::world();
+        w.handle(Event::Key);
+        assert!(w.perception().activity > 0.0);
+        // 真实节拍约 83 毫秒一次，走满三分钟后活跃度基本忘光。
+        for i in 1..=2200u64 {
+            Fixture::observe(&mut w, i * 83, 0);
+        }
+        assert!(
+            w.perception().activity < 1e-6,
+            "{:?}",
+            w.perception().activity
+        );
+    }
+
+    #[test]
+    fn mouse_move_updates_cursor_speed() {
+        let mut w = Fixture::world();
+        w.handle(Event::Mouse {
+            pos: Point::new(0, 0),
+            kind: MouseKind::Move,
+            now: MonoMs(0),
+        });
+        w.handle(Event::Mouse {
+            pos: Point::new(100, 0),
+            kind: MouseKind::Move,
+            now: MonoMs(100),
+        });
+        assert!(w.perception().cursor_speed > 100.0);
+        assert_eq!(w.perception().cursor, Some(Point::new(100, 0)));
+    }
+
+    impl World {
+        fn take_usage_nothing(&self) -> bool {
+            self.perception().closed_is_empty()
+        }
     }
 }

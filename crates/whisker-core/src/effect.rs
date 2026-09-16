@@ -1,6 +1,6 @@
 //! 内核输出效果。内核不碰 OS，想做什么都通过 Effect 交给平台层执行，headless 测试里只断言效果。
 
-use crate::{geom::Point, logging::LogLevel};
+use crate::{geom::Point, logging::LogLevel, perceive::FocusSpan};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Effect {
@@ -28,4 +28,6 @@ pub enum Effect {
     Present,
     /// 在光标处弹出菜单。
     ShowMenu,
+    /// 一个焦点时段定稿了，交给持久化。只有传感器中枢会真的写盘。
+    RecordUsage(FocusSpan),
 }

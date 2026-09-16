@@ -1,6 +1,11 @@
 //! 内核输入事件。平台层、IO 线程、mod、大模型的一切输入都归一成 Event，内核只吃这一种。
 
-use crate::{geom::Point, time::MonoMs};
+use crate::{
+    apps::Category,
+    geom::Point,
+    perceive::{Lifecycle, MouseKind, WindowInfo},
+    time::{MonoMs, UnixMs},
+};
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
@@ -39,4 +44,35 @@ pub enum Event {
     Quit {
         reason: String,
     },
+    /// 全局鼠标活动。`now` 是事件到达的单调时刻，算光标速度用。
+    Mouse {
+        pos: Point,
+        kind: MouseKind,
+        now: MonoMs,
+    },
+    /// 一次按键。只报有，不带键码。
+    Key,
+    /// 前台窗口换了。`exe` 是给人看的程序名，`category` 由调用方分好。
+    Focus {
+        exe: String,
+        title: String,
+        category: Category,
+        pid: u32,
+        now: UnixMs,
+    },
+    /// 每拍一次的现状：墙钟、单调时刻与系统报告的无输入时长，感知状态机按它推进。
+    Observe {
+        now: UnixMs,
+        mono: MonoMs,
+        idle_ms: u64,
+    },
+    /// 锁屏、解锁、远程连接或断开、睡眠。
+    Lifecycle {
+        what: Lifecycle,
+        now: UnixMs,
+    },
+    /// 可见顶层窗口的快照。
+    Windows(Vec<WindowInfo>),
+    /// 输入设备此刻能不能读到。锁屏或远程桌面断开时读不到。
+    InputAvailable(bool),
 }
