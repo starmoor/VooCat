@@ -1,0 +1,59 @@
+//! Surface：宠物窗口的抽象。运行时只认这个 trait，Windows 与 macOS 各自实现。
+//! UiEvent 是窗口消息翻成的纯数据，同样不含任何 OS 类型。
+
+use std::io;
+
+use whisker_core::geom::{Point, Rect};
+use whisker_render::frame::Frame;
+
+/// 运行时从窗口层收到的事。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum UiEvent {
+    /// 光标相对窗口左上角的位置，物理像素。
+    Cursor {
+        x: i32,
+        y: i32,
+    },
+    LeftDown {
+        x: i32,
+        y: i32,
+    },
+    LeftUp {
+        x: i32,
+        y: i32,
+    },
+    RightUp {
+        x: i32,
+        y: i32,
+    },
+    Close,
+}
+
+/// 窗口只在创建它的线程上用，所以不要求 Send。
+pub trait Surface {
+    /// 等消息或超时，把积压的消息全部派发掉。返回 false 表示窗口已销毁，主循环该退出。
+    fn pump(&mut self, timeout_ms: u32) -> bool;
+
+    /// 取走积压的窗口事件。只能在主线程调。
+    fn drain(&mut self) -> Vec<UiEvent>;
+
+    /// 窗口在虚拟屏幕上的矩形。
+    fn rect(&self) -> io::Result<Rect>;
+
+    /// 把一帧画上屏。
+    fn present(&mut self, frame: &Frame) -> io::Result<()>;
+
+    fn move_to(&mut self, pos: Point) -> io::Result<()>;
+
+    /// 打开后鼠标事件直接落到下层窗口。
+    fn set_click_through(&mut self, on: bool) -> io::Result<()>;
+
+    /// 拖动期间抓住鼠标，光标滑出窗口也收得到松开事件。
+    fn capture_mouse(&mut self, on: bool);
+
+    /// 在光标处弹出菜单，返回选中项的下标。调用期间自己跑模态循环。
+    fn popup_menu(&mut self, items: &[&str]) -> io::Result<Option<usize>>;
+
+    /// 所在显示器的缩放，96 DPI 为 1.0。
+    fn dpi_scale(&self) -> f32;
+}

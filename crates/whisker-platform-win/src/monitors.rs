@@ -1,0 +1,53 @@
+//! 显示器：边界、工作区、哪块是主屏。坐标是物理像素，前提是进程已声明按显示器 DPI 感知。
+
+use std::{io, mem::size_of};
+
+use whisker_core::geom::Rect;
+use whisker_platform::info::Monitor;
+use windows::Win32::Foundation::{LPARAM, RECT};
+use windows::Win32::Graphics::Gdi::{
+    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO,
+};
+use windows::Win32::UI::WindowsAndMessaging::MONITORINFOF_PRIMARY;
+use windows::core::BOOL;
+
+pub fn monitors() -> io::Result<Vec<Monitor>> {
+    let mut out: Vec<Monitor> = Vec::new();
+    let data = LPARAM(&mut out as *mut Vec<Monitor> as isize);
+    // SAFETY: data 指向栈上活着的 out，回调里只往它 push。
+    let ok = unsafe { EnumDisplayMonitors(None, None, Some(enum_proc), data) };
+    if !ok.as_bool() {
+        return Err(io::Error::last_os_error());
+    }
+    if out.is_empty() {
+        return Err(io::Error::other("EnumDisplayMonitors 找不到显示器"));
+    }
+    Ok(out)
+}
+
+unsafe extern "system" fn enum_proc(
+    hmonitor: HMONITOR,
+    _hdc: HDC,
+    _rect: *mut RECT,
+    data: LPARAM,
+) -> BOOL {
+    // SAFETY: data 由 monitors() 构造，枚举期间 out 一直活着。
+    let out = unsafe { &mut *(data.0 as *mut Vec<Monitor>) };
+    let mut mi = MONITORINFO {
+        cbSize: size_of::<MONITORINFO>() as u32,
+        ..Default::default()
+    };
+    if unsafe { GetMonitorInfoW(hmonitor, &mut mi) }.as_bool() {
+        out.push(Monitor {
+            bounds: to_rect(mi.rcMonitor),
+            work: to_rect(mi.rcWork),
+            primary: mi.dwFlags & MONITORINFOF_PRIMARY != 0,
+        });
+    }
+    // 返回TRUE 继续枚举。
+    BOOL(1)
+}
+
+fn to_rect(r: RECT) -> Rect {
+    Rect::new(r.left, r.top, r.right - r.left, r.bottom - r.top)
+}

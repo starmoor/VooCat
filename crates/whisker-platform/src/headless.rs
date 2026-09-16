@@ -1,7 +1,10 @@
 //! Headless 平台：不碰 OS 的占位实现，给测试与非 Windows 目标用。
 
-use crate::info::{MemoryInfo, SessionInfo};
+use std::io;
+
+use crate::info::{MemoryInfo, Monitor, SessionInfo};
 use crate::platform::Platform;
+use whisker_core::geom::{Point, Rect};
 use whisker_core::time::UnixMs;
 
 #[derive(Debug, Clone, Copy, Default)]
@@ -12,7 +15,7 @@ impl Platform for HeadlessPlatform {
         "headless"
     }
 
-    fn session(&self) -> std::io::Result<SessionInfo> {
+    fn session(&self) -> io::Result<SessionInfo> {
         Ok(SessionInfo {
             id: 0,
             interactive: false,
@@ -20,12 +23,45 @@ impl Platform for HeadlessPlatform {
         })
     }
 
-    fn memory(&self) -> std::io::Result<MemoryInfo> {
+    fn memory(&self) -> io::Result<MemoryInfo> {
         Ok(MemoryInfo::default())
     }
 
     fn local_offset_secs(&self, _unix: UnixMs) -> i32 {
         0
+    }
+
+    fn monitors(&self) -> io::Result<Vec<Monitor>> {
+        Ok(vec![Monitor {
+            bounds: Rect::new(0, 0, 1920, 1080),
+            work: Rect::new(0, 0, 1920, 1040),
+            primary: true,
+        }])
+    }
+
+    fn cursor_pos(&self) -> io::Result<Point> {
+        Ok(Point::new(0, 0))
+    }
+
+    /// 没有窗口可开。运行时在 headless 模式下不会调它。
+    fn open_surface(
+        &self,
+        _pos: Point,
+        _size: Point,
+    ) -> io::Result<Box<dyn crate::surface::Surface>> {
+        Err(io::Error::other("headless 平台没有窗口"))
+    }
+
+    fn open_control(&self, _id: &str) -> io::Result<Box<dyn crate::platform::ControlListener>> {
+        Err(io::Error::other("headless 平台没有控制通道"))
+    }
+
+    fn control_request(&self, _id: &str, _line: &str) -> io::Result<String> {
+        Err(io::Error::other("headless 平台没有控制通道"))
+    }
+
+    fn capture_region(&self, _region: Rect) -> io::Result<whisker_render::frame::Frame> {
+        Err(io::Error::other("headless 平台不能截屏"))
     }
 }
 
@@ -38,5 +74,6 @@ mod tests {
         let p = HeadlessPlatform;
         assert!(!p.session().unwrap().interactive);
         assert_eq!(p.local_offset_secs(UnixMs(0)), 0);
+        assert_eq!(p.monitors().unwrap().len(), 1);
     }
 }

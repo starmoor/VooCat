@@ -1,0 +1,458 @@
+//! 宠物窗口：分层、置顶、不进任务栏、不抢焦点的无边框窗口，逐像素 alpha 经 UpdateLayeredWindow 上屏。
+//! 消息泵也在这里：窗口消息翻成 UiEvent 放进线程本地收件箱，主循环按需取走。
+
+use std::{
+    cell::{Cell, RefCell},
+    io,
+    mem::size_of,
+    ptr::null_mut,
+};
+
+use whisker_core::geom::{Point, Rect};
+use whisker_platform::surface::{Surface, UiEvent};
+use whisker_render::frame::Frame;
+use windows::Win32::Foundation::{
+    COLORREF, ERROR_CLASS_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT, POINT, RECT, SIZE,
+    WPARAM,
+};
+use windows::Win32::Graphics::Gdi::{
+    AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
+    CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, HBITMAP,
+    HDC, HGDIOBJ, ReleaseDC, SelectObject,
+};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::UI::HiDpi::{
+    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetProcessDpiAwarenessContext,
+};
+use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
+use windows::Win32::UI::WindowsAndMessaging::*;
+use windows::core::PCWSTR;
+
+use crate::{to_io, to_wide};
+
+const CLASS_NAME: &str = "VooCatPetWindow";
+
+thread_local! {
+    static INBOX: RefCell<Vec<UiEvent>> = const { RefCell::new(Vec::new()) };
+    static QUIT: Cell<bool> = const { Cell::new(false) };
+}
+
+fn push(event: UiEvent) {
+    // 主循环只在不派发消息时取事件，这里的借用不会撞上。真撞上了就丢事件，不让 panic 穿过 FFI。
+    let _ = INBOX.try_with(|inbox| inbox.try_borrow_mut().map(|mut inbox| inbox.push(event)));
+}
+
+unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    let x = lparam.0 as u16 as i16 as i32;
+    let y = (lparam.0 >> 16) as u16 as i16 as i32;
+    match msg {
+        WM_MOUSEMOVE => push(UiEvent::Cursor { x, y }),
+        WM_LBUTTONDOWN => push(UiEvent::LeftDown { x, y }),
+        WM_LBUTTONUP => push(UiEvent::LeftUp { x, y }),
+        WM_RBUTTONUP => push(UiEvent::RightUp { x, y }),
+        WM_CLOSE => push(UiEvent::Close),
+        WM_DESTROY => QUIT.with(|q| q.set(true)),
+        WM_ERASEBKGND => return LRESULT(1),
+        _ => {
+            return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
+        }
+    }
+    LRESULT(0)
+}
+
+/// 进程级 DPI 感知。必须在建任何窗口之前调一次；已经由清单设过时会被拒，那不算错。
+pub fn init_dpi() -> io::Result<()> {
+    unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) }
+        .map_err(to_io)
+}
+
+/// 等消息或超时，把积压的消息全部派发掉。返回 false 表示窗口已销毁，主循环该退出。
+pub fn pump(timeout_ms: u32) -> bool {
+    // SAFETY: 没有等待对象，只是睡到有消息或超时。
+    unsafe {
+        MsgWaitForMultipleObjectsEx(None, timeout_ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+        let mut msg = MSG::default();
+        while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+    }
+    !QUIT.with(Cell::get)
+}
+
+/// 取走积压的窗口事件并清空收件箱。只能在主循环里、不派发消息时调。
+pub fn drain_inbox() -> Vec<UiEvent> {
+    INBOX.with(|inbox| std::mem::take(&mut *inbox.borrow_mut()))
+}
+
+pub struct LayeredWindow {
+    hwnd: HWND,
+    mem_dc: HDC,
+    bitmap: HBITMAP,
+    old_bitmap: HGDIOBJ,
+    /// DIB 像素区起点，布局是自上而下的预乘 BGRA。
+    bits: *mut core::ffi::c_void,
+    width: i32,
+    height: i32,
+    click_through: bool,
+}
+
+impl Drop for LayeredWindow {
+    fn drop(&mut self) {
+        // SAFETY: 这些句柄都由本对象创建并独占持有。
+        unsafe {
+            let _ = ShowWindow(self.hwnd, SW_HIDE);
+            let _ = DestroyWindow(self.hwnd);
+            self.destroy_dib();
+        }
+    }
+}
+
+impl LayeredWindow {
+    /// 建窗并显示。位置与尺寸都是物理像素。
+    pub fn create(x: i32, y: i32, width: i32, height: i32) -> io::Result<LayeredWindow> {
+        QUIT.with(|q| q.set(false));
+        let class = to_wide(CLASS_NAME);
+        // SAFETY: 类名在本函数期间活着，窗口与 GDI 资源出错的分支里都已释放。
+        unsafe {
+            let instance = GetModuleHandleW(None).map_err(to_io)?;
+            register_class(&class, instance)?;
+            let hwnd = CreateWindowExW(
+                WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST | WS_EX_NOACTIVATE,
+                PCWSTR(class.as_ptr()),
+                PCWSTR::null(),
+                WS_POPUP,
+                x,
+                y,
+                width.max(1),
+                height.max(1),
+                None,
+                None,
+                Some(windows::Win32::Foundation::HINSTANCE(instance.0)),
+                None,
+            )
+            .map_err(to_io)?;
+            let dib = match create_dib(width.max(1), height.max(1)) {
+                Ok(dib) => dib,
+                Err(e) => {
+                    let _ = DestroyWindow(hwnd);
+                    return Err(e);
+                }
+            };
+            let _ = ShowWindow(hwnd, SW_SHOWNA);
+            Ok(LayeredWindow {
+                hwnd,
+                mem_dc: dib.0,
+                bitmap: dib.1,
+                old_bitmap: dib.2,
+                bits: dib.3,
+                width: width.max(1),
+                height: height.max(1),
+                click_through: false,
+            })
+        }
+    }
+
+    pub fn hwnd(&self) -> HWND {
+        self.hwnd
+    }
+
+    /// 窗口在虚拟屏幕上的矩形。
+    pub fn rect(&self) -> io::Result<Rect> {
+        let mut r = RECT::default();
+        // SAFETY: r 是本栈帧上的可写内存。
+        unsafe { GetWindowRect(self.hwnd, &mut r) }.map_err(to_io)?;
+        Ok(Rect::new(r.left, r.top, r.right - r.left, r.bottom - r.top))
+    }
+
+    /// 所在显示器的缩放，96 DPI 为 1.0。
+    pub fn dpi_scale(&self) -> f32 {
+        // SAFETY: hwnd 有效。
+        (unsafe { GetDpiForWindow(self.hwnd) }.max(96)) as f32 / 96.0
+    }
+
+    /// 把一帧画上屏。帧的尺寸与窗口不同时会先改窗口尺寸。
+    pub fn present(&mut self, frame: &Frame) -> io::Result<()> {
+        let (w, h) = (frame.width as i32, frame.height as i32);
+        if w != self.width || h != self.height {
+            self.resize(w, h)?;
+        }
+        let len = self.width as usize * self.height as usize * 4;
+        // SAFETY: bits 指向 DIB 像素区，create_dib 按同样的尺寸分配。
+        let dst = unsafe { std::slice::from_raw_parts_mut(self.bits as *mut u8, len) };
+        frame.copy_as_bgra(dst);
+        // SAFETY: mem_dc 里选中的正是 bits 所属的 DIB。
+        unsafe {
+            let size = SIZE {
+                cx: self.width,
+                cy: self.height,
+            };
+            let src = POINT { x: 0, y: 0 };
+            let blend = BLENDFUNCTION {
+                BlendOp: AC_SRC_OVER as u8,
+                BlendFlags: 0,
+                SourceConstantAlpha: 255,
+                AlphaFormat: AC_SRC_ALPHA as u8,
+            };
+            UpdateLayeredWindow(
+                self.hwnd,
+                None,
+                None,
+                Some(&size),
+                Some(self.mem_dc),
+                Some(&src),
+                COLORREF(0),
+                Some(&blend),
+                ULW_ALPHA,
+            )
+            .map_err(to_io)
+        }
+    }
+
+    pub fn move_to(&mut self, x: i32, y: i32) -> io::Result<()> {
+        // SAFETY: hwnd 有效。
+        unsafe {
+            SetWindowPos(
+                self.hwnd,
+                None,
+                x,
+                y,
+                0,
+                0,
+                SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+            )
+            .map_err(to_io)
+        }
+    }
+
+    /// 打开后鼠标事件直接落到下层窗口；猫身上不透明的像素处由内核决定关掉它。
+    pub fn set_click_through(&mut self, on: bool) -> io::Result<()> {
+        if on == self.click_through {
+            return Ok(());
+        }
+        // SAFETY: hwnd 有效。改了扩展样式要带 SWP_FRAMECHANGED 再调一次 SetWindowPos 才生效。
+        unsafe {
+            let style = WINDOW_EX_STYLE(GetWindowLongPtrW(self.hwnd, GWL_EXSTYLE) as u32);
+            let style = if on {
+                style | WS_EX_TRANSPARENT
+            } else {
+                style & !WS_EX_TRANSPARENT
+            };
+            SetWindowLongPtrW(self.hwnd, GWL_EXSTYLE, style.0 as isize);
+            SetWindowPos(
+                self.hwnd,
+                None,
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE
+                    | SWP_NOSIZE
+                    | SWP_NOZORDER
+                    | SWP_NOACTIVATE
+                    | SWP_FRAMECHANGED
+                    | SWP_NOOWNERZORDER,
+            )
+            .map_err(to_io)?;
+        }
+        self.click_through = on;
+        Ok(())
+    }
+
+    /// 拖动期间抓住鼠标，光标滑出窗口也收得到松开事件。
+    pub fn capture_mouse(&self, on: bool) {
+        // SAFETY: hwnd 有效。
+        unsafe {
+            if on {
+                SetCapture(self.hwnd);
+            } else {
+                let _ = ReleaseCapture();
+            }
+        }
+    }
+
+    /// 在光标处弹出菜单，返回选中项的下标，没选返回 None。调用期间自己跑模态循环。
+    pub fn popup_menu(&self, items: &[&str]) -> io::Result<Option<usize>> {
+        // SAFETY: 菜单句柄在本函数内创建并销毁。
+        unsafe {
+            let menu = CreatePopupMenu().map_err(to_io)?;
+            let mut built = Ok(());
+            for (i, item) in items.iter().enumerate() {
+                let text = to_wide(item);
+                if let Err(e) = AppendMenuW(menu, MF_STRING, i + 1, PCWSTR(text.as_ptr())) {
+                    built = Err(to_io(e));
+                    break;
+                }
+            }
+            let mut cursor = POINT::default();
+            let _ = GetCursorPos(&mut cursor);
+            // 窗口平时不抢焦点，菜单因此不会在点别处时自动关掉。先把自己提到前台，关掉后补一条空消息归还。
+            let _ = SetForegroundWindow(self.hwnd);
+            let picked = if built.is_ok() {
+                TrackPopupMenuEx(
+                    menu,
+                    (TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_LEFTALIGN).0,
+                    cursor.x,
+                    cursor.y,
+                    self.hwnd,
+                    None,
+                )
+            } else {
+                windows::core::BOOL(0)
+            };
+            let _ = PostMessageW(Some(self.hwnd), WM_NULL, WPARAM(0), LPARAM(0));
+            let _ = DestroyMenu(menu);
+            built?;
+            // TPM_RETURNCMD 让返回值是菜单项 id，我们用下标加一当 id，0 表示取消。
+            Ok((picked.0 as usize).checked_sub(1))
+        }
+    }
+
+    fn resize(&mut self, width: i32, height: i32) -> io::Result<()> {
+        let dib = create_dib(width, height)?;
+        // SAFETY: 旧 DIB 由本对象独占持有。
+        self.destroy_dib();
+        self.mem_dc = dib.0;
+        self.bitmap = dib.1;
+        self.old_bitmap = dib.2;
+        self.bits = dib.3;
+        self.width = width;
+        self.height = height;
+        // SAFETY: hwnd 有效。
+        unsafe {
+            SetWindowPos(
+                self.hwnd,
+                None,
+                0,
+                0,
+                width,
+                height,
+                SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOOWNERZORDER,
+            )
+            .map_err(to_io)
+        }
+    }
+
+    /// 调用方保证此刻没有窗口消息在本线程派发。
+    fn destroy_dib(&mut self) {
+        // SAFETY: 这些 GDI 句柄由本对象独占持有，且只在本线程使用。
+        unsafe {
+            if !self.mem_dc.is_invalid() {
+                SelectObject(self.mem_dc, self.old_bitmap);
+                if !self.bitmap.is_invalid() {
+                    let _ = DeleteObject(HGDIOBJ(self.bitmap.0));
+                }
+                let _ = DeleteDC(self.mem_dc);
+            }
+            self.mem_dc = HDC::default();
+            self.bitmap = HBITMAP::default();
+            self.old_bitmap = HGDIOBJ::default();
+            self.bits = null_mut();
+        }
+    }
+}
+
+/// 类只需要注册一次。重复注册返回的错误是“类已存在”，那不算失败。
+fn register_class(class: &[u16], instance: windows::Win32::Foundation::HMODULE) -> io::Result<()> {
+    // SAFETY: class 与 instance 在调用期间有效。
+    unsafe {
+        let wc = WNDCLASSEXW {
+            cbSize: size_of::<WNDCLASSEXW>() as u32,
+            style: CS_DBLCLKS,
+            lpfnWndProc: Some(wndproc),
+            hInstance: windows::Win32::Foundation::HINSTANCE(instance.0),
+            hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
+            lpszClassName: PCWSTR(class.as_ptr()),
+            ..Default::default()
+        };
+        if RegisterClassExW(&wc) != 0 {
+            return Ok(());
+        }
+        let err = GetLastError();
+        if err == ERROR_CLASS_ALREADY_EXISTS {
+            Ok(())
+        } else {
+            Err(to_io(windows::core::Error::from(err)))
+        }
+    }
+}
+
+fn create_dib(
+    width: i32,
+    height: i32,
+) -> io::Result<(HDC, HBITMAP, HGDIOBJ, *mut core::ffi::c_void)> {
+    // SAFETY: 每个 GDI 资源在出错分支里都成对释放。
+    unsafe {
+        let screen = GetDC(None);
+        if screen.is_invalid() {
+            return Err(io::Error::last_os_error());
+        }
+        let mem_dc = CreateCompatibleDC(Some(screen));
+        ReleaseDC(None, screen);
+        if mem_dc.is_invalid() {
+            return Err(io::Error::last_os_error());
+        }
+        let mut bmi = BITMAPINFO::default();
+        bmi.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+        bmi.bmiHeader.biWidth = width;
+        // 负高度表示像素自上而下存放，和 Frame 一致。
+        bmi.bmiHeader.biHeight = -height;
+        bmi.bmiHeader.biPlanes = 1;
+        bmi.bmiHeader.biBitCount = 32;
+        bmi.bmiHeader.biCompression = BI_RGB.0 as u32;
+        let mut bits: *mut core::ffi::c_void = null_mut();
+        let bitmap = match CreateDIBSection(Some(mem_dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0)
+        {
+            Ok(bitmap) => bitmap,
+            Err(e) => {
+                let _ = DeleteDC(mem_dc);
+                return Err(to_io(e));
+            }
+        };
+        if bits.is_null() {
+            let _ = DeleteObject(HGDIOBJ(bitmap.0));
+            let _ = DeleteDC(mem_dc);
+            return Err(io::Error::other("CreateDIBSection 没给出像素地址"));
+        }
+        let old = SelectObject(mem_dc, HGDIOBJ(bitmap.0));
+        Ok((mem_dc, bitmap, old, bits))
+    }
+}
+
+impl Surface for LayeredWindow {
+    fn pump(&mut self, timeout_ms: u32) -> bool {
+        pump(timeout_ms)
+    }
+
+    fn drain(&mut self) -> Vec<UiEvent> {
+        drain_inbox()
+    }
+
+    fn rect(&self) -> io::Result<Rect> {
+        LayeredWindow::rect(self)
+    }
+
+    fn present(&mut self, frame: &Frame) -> io::Result<()> {
+        LayeredWindow::present(self, frame)
+    }
+
+    fn move_to(&mut self, pos: Point) -> io::Result<()> {
+        LayeredWindow::move_to(self, pos.x, pos.y)
+    }
+
+    fn set_click_through(&mut self, on: bool) -> io::Result<()> {
+        LayeredWindow::set_click_through(self, on)
+    }
+
+    fn capture_mouse(&mut self, on: bool) {
+        LayeredWindow::capture_mouse(self, on)
+    }
+
+    fn popup_menu(&mut self, items: &[&str]) -> io::Result<Option<usize>> {
+        LayeredWindow::popup_menu(self, items)
+    }
+
+    fn dpi_scale(&self) -> f32 {
+        LayeredWindow::dpi_scale(self)
+    }
+}

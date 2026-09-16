@@ -263,6 +263,7 @@ name = "whisker-platform"
 version = "0.1.0"
 dependencies = [
  "whisker-core",
+ "whisker-render",
 ]
 
 [[package]]
@@ -271,6 +272,7 @@ version = "0.1.0"
 dependencies = [
  "whisker-core",
  "whisker-platform",
+ "whisker-render",
  "windows",
 ]
 

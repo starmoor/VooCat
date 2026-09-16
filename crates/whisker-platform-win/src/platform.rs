@@ -1,12 +1,13 @@
-//! WinPlatform：把会话、内存、时区拼起来交给 Platform trait。后续的窗口、钩子、电源也挂在这里。
+//! WinPlatform：把会话、内存、时区、显示器、光标拼起来交给 Platform trait。
 
 use std::io;
 
+use whisker_core::geom::Point;
 use whisker_core::time::UnixMs;
-use whisker_platform::info::{MemoryInfo, SessionInfo};
+use whisker_platform::info::{MemoryInfo, Monitor, SessionInfo};
 use whisker_platform::platform::Platform;
 
-use crate::{memory, session, timezone};
+use crate::{input, memory, monitors, session, timezone};
 
 #[derive(Debug, Clone, Copy, Default)]
 pub struct WinPlatform;
@@ -26,5 +27,42 @@ impl Platform for WinPlatform {
 
     fn local_offset_secs(&self, unix: UnixMs) -> i32 {
         timezone::local_offset_secs(unix)
+    }
+
+    fn monitors(&self) -> io::Result<Vec<Monitor>> {
+        monitors::monitors()
+    }
+
+    fn cursor_pos(&self) -> io::Result<Point> {
+        input::cursor_pos()
+    }
+
+    fn open_surface(
+        &self,
+        pos: Point,
+        size: Point,
+    ) -> io::Result<Box<dyn whisker_platform::surface::Surface>> {
+        crate::window::init_dpi()?;
+        let window = crate::window::LayeredWindow::create(pos.x, pos.y, size.x, size.y)?;
+        Ok(Box::new(window))
+    }
+
+    fn open_control(
+        &self,
+        id: &str,
+    ) -> io::Result<Box<dyn whisker_platform::platform::ControlListener>> {
+        crate::pipe::PipeServer::create(id)
+            .map(|server| Box::new(server) as Box<dyn whisker_platform::platform::ControlListener>)
+    }
+
+    fn control_request(&self, id: &str, line: &str) -> io::Result<String> {
+        crate::pipe::request(id, line)
+    }
+
+    fn capture_region(
+        &self,
+        region: whisker_core::geom::Rect,
+    ) -> io::Result<whisker_render::frame::Frame> {
+        crate::capture::capture_region(region)
     }
 }

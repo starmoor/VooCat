@@ -50,7 +50,8 @@ impl Anim {
         match self.blink_started {
             Some(start) if now.0.saturating_sub(start.0) >= BLINK_MS => {
                 self.blink_started = None;
-                self.next_blink = MonoMs(now.0 + BLINK_GAP_MIN_MS + self.next_rand() % BLINK_GAP_EXTRA_MS);
+                self.next_blink =
+                    MonoMs(now.0 + BLINK_GAP_MIN_MS + self.next_rand() % BLINK_GAP_EXTRA_MS);
             }
             None if now >= self.next_blink => self.blink_started = Some(now),
             _ => {}

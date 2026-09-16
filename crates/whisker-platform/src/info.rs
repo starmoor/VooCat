@@ -1,4 +1,6 @@
-//! 平台查到的静态事实：会话、内存。全是纯数据，不含任何 OS 类型，方便落日志与断言。
+//! 平台查到的静态事实：会话、内存、显示器。全是纯数据，不含任何 OS 类型，方便落日志与断言。
+
+use whisker_core::geom::{Point, Rect};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SessionInfo {
@@ -14,4 +16,83 @@ pub struct SessionInfo {
 pub struct MemoryInfo {
     pub working_set_bytes: u64,
     pub private_bytes: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Monitor {
+    /// 整块屏幕。
+    pub bounds: Rect,
+    /// 去掉任务栏之后的可用区域。
+    pub work: Rect,
+    pub primary: bool,
+}
+
+impl Monitor {
+    /// 含着这个点的显示器。落在缝隙里时取离它最近的。
+    pub fn containing<'a>(monitors: &'a [Monitor], p: Point) -> Option<&'a Monitor> {
+        let hit = monitors.iter().find(|m| m.bounds.contains(p));
+        hit.or_else(|| {
+            monitors.iter().min_by_key(|m| {
+                let c = m.bounds.center();
+                (c.x as i64 - p.x as i64).pow(2) + (c.y as i64 - p.y as i64).pow(2)
+            })
+        })
+    }
+
+    pub fn primary(monitors: &[Monitor]) -> Option<&Monitor> {
+        monitors
+            .iter()
+            .find(|m| m.primary)
+            .or_else(|| monitors.first())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn monitors() -> Vec<Monitor> {
+        vec![
+            Monitor {
+                bounds: Rect::new(0, 0, 1920, 1080),
+                work: Rect::new(0, 0, 1920, 1040),
+                primary: true,
+            },
+            Monitor {
+                bounds: Rect::new(1920, 0, 2560, 1440),
+                work: Rect::new(1920, 0, 2560, 1400),
+                primary: false,
+            },
+        ]
+    }
+
+    #[test]
+    fn containing_picks_hit_then_nearest() {
+        let m = monitors();
+        assert!(
+            Monitor::containing(&m, Point::new(100, 100))
+                .unwrap()
+                .primary
+        );
+        assert!(
+            !Monitor::containing(&m, Point::new(3000, 100))
+                .unwrap()
+                .primary
+        );
+        // 1080 到 1440 之间的缝隙离副屏更近。
+        assert!(
+            !Monitor::containing(&m, Point::new(500, 1300))
+                .unwrap()
+                .primary
+        );
+        assert!(Monitor::containing(&[], Point::new(0, 0)).is_none());
+    }
+
+    #[test]
+    fn primary_falls_back_to_first() {
+        let mut m = monitors();
+        assert!(Monitor::primary(&m).unwrap().primary);
+        m[0].primary = false;
+        assert_eq!(Monitor::primary(&m).unwrap().bounds.x, 0);
+    }
 }

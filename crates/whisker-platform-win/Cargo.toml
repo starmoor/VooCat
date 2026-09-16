@@ -7,6 +7,7 @@ rust-version.workspace = true
 [dependencies]
 whisker-core.workspace = true
 whisker-platform.workspace = true
+whisker-render.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 windows.workspace = true

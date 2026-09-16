@@ -29,6 +29,8 @@ pub enum Event {
         work: crate::geom::Rect,
         head_offset: Point,
     },
+    /// 用户要求弹出菜单。
+    MenuRequest,
     /// 用户在菜单里选了第几项。
     Menu {
         item: usize,

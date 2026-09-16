@@ -17,6 +17,8 @@ const BODY_PIVOT: (f32, f32) = (88.0, 150.0);
 const GROUND: f32 = 150.0;
 /// 描边线宽，逻辑像素。
 const LINE: f32 = 3.0;
+/// 头部中心在逻辑画布里的位置，视线与朝向以它为基准。
+pub const HEAD_CENTER: (f32, f32) = (129.0, 69.0);
 /// 四条腿的根部横坐标，顺序与 `Pose::leg_dx` 一致：前左、前右、后左、后右。
 const LEG_X: [f32; 4] = [104.0, 99.0, 58.0, 72.0];
 const LEG_W: f32 = 15.0;

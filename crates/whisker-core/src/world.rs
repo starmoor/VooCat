@@ -68,13 +68,25 @@ impl World {
         self.quit
     }
 
+    /// 窗口此刻是否让鼠标事件穿透。
+    pub fn click_through(&self) -> bool {
+        self.click_through
+    }
+
+    pub fn work(&self) -> Rect {
+        self.work
+    }
+
     pub fn rect(&self) -> Rect {
         Rect::new(self.pos.x, self.pos.y, self.size.x, self.size.y)
     }
 
     /// 头部中心在屏幕上的位置。
     pub fn head_center(&self) -> Point {
-        Point::new(self.pos.x + self.head_offset.x, self.pos.y + self.head_offset.y)
+        Point::new(
+            self.pos.x + self.head_offset.x,
+            self.pos.y + self.head_offset.y,
+        )
     }
 
     /// 距离下一次需要醒来的毫秒数。动画帧与光标轮询取更早的那个。
@@ -126,13 +138,18 @@ impl World {
                 self.dragging = false;
                 vec![Effect::CaptureMouse { on: false }]
             }
-            Event::Layout { size, work, head_offset } => {
+            Event::Layout {
+                size,
+                work,
+                head_offset,
+            } => {
                 self.size = Point::new(size.x.max(1), size.y.max(1));
                 self.work = work;
                 self.head_offset = head_offset;
                 self.pos = self.clamped(self.pos);
                 vec![Effect::MoveWindow { pos: self.pos }]
             }
+            Event::MenuRequest => vec![Effect::ShowMenu],
             Event::Menu { item } => {
                 if item == MENU_QUIT {
                     self.quit("menu")
@@ -176,7 +193,8 @@ impl World {
     }
 
     fn cursor_near(&self) -> bool {
-        self.cursor.is_some_and(|c| self.rect().inflated(NEAR_MARGIN).contains(c))
+        self.cursor
+            .is_some_and(|c| self.rect().inflated(NEAR_MARGIN).contains(c))
     }
 
     /// 窗口整个留在工作区里。工作区比窗口还小时贴左上角。
@@ -195,7 +213,12 @@ mod tests {
     use super::*;
 
     fn world() -> World {
-        World::new(Point::new(100, 100), Point::new(192, 192), Rect::new(0, 0, 1920, 1040), 1)
+        World::new(
+            Point::new(100, 100),
+            Point::new(192, 192),
+            Rect::new(0, 0, 1920, 1040),
+            1,
+        )
     }
 
     #[test]
@@ -211,24 +234,41 @@ mod tests {
     fn click_through_follows_cursor() {
         let mut w = world();
         // 光标在透明处，穿透打开。
-        let fx = w.handle(Event::Cursor { pos: Point::new(110, 110), on_body: false });
+        let fx = w.handle(Event::Cursor {
+            pos: Point::new(110, 110),
+            on_body: false,
+        });
         assert_eq!(fx, vec![Effect::SetClickThrough { on: true }]);
         // 光标压在身上，穿透关闭。
-        let fx = w.handle(Event::Cursor { pos: Point::new(200, 160), on_body: true });
+        let fx = w.handle(Event::Cursor {
+            pos: Point::new(200, 160),
+            on_body: true,
+        });
         assert_eq!(fx, vec![Effect::SetClickThrough { on: false }]);
         // 状态没变就不重复发。
-        let fx = w.handle(Event::Cursor { pos: Point::new(201, 160), on_body: true });
+        let fx = w.handle(Event::Cursor {
+            pos: Point::new(201, 160),
+            on_body: true,
+        });
         assert!(fx.is_empty());
     }
 
     #[test]
     fn drag_moves_window_and_clamps_to_work() {
         let mut w = world();
-        w.handle(Event::Cursor { pos: Point::new(200, 160), on_body: true });
-        let fx = w.handle(Event::DragStart { pos: Point::new(200, 160) });
+        w.handle(Event::Cursor {
+            pos: Point::new(200, 160),
+            on_body: true,
+        });
+        let fx = w.handle(Event::DragStart {
+            pos: Point::new(200, 160),
+        });
         assert_eq!(fx[0], Effect::CaptureMouse { on: true });
         // 拖动期间就算光标报在透明处也保持可点。
-        let fx = w.handle(Event::Cursor { pos: Point::new(90, 90), on_body: false });
+        let fx = w.handle(Event::Cursor {
+            pos: Point::new(90, 90),
+            on_body: false,
+        });
         assert!(fx.is_empty());
         w.handle(Event::DragDelta { dx: 100, dy: -500 });
         assert_eq!(w.pos, Point::new(200, 0));
@@ -237,7 +277,10 @@ mod tests {
         let fx = w.handle(Event::DragEnd);
         assert_eq!(fx, vec![Effect::CaptureMouse { on: false }]);
         // 松手后带着新位置轮询，光标在透明处，穿透恢复。
-        let fx = w.handle(Event::Cursor { pos: Point::new(5, 5), on_body: false });
+        let fx = w.handle(Event::Cursor {
+            pos: Point::new(5, 5),
+            on_body: false,
+        });
         assert_eq!(fx, vec![Effect::SetClickThrough { on: true }]);
     }
 
@@ -255,7 +298,10 @@ mod tests {
         assert_eq!(fx, vec![Effect::Present]);
         // 光标不在附近时，帧间隔 83 与轮询 80 取更早的 80。
         assert_eq!(w.ms_until_wake(MonoMs(0), MonoMs(0)), 80);
-        w.handle(Event::Cursor { pos: Point::new(150, 150), on_body: false });
+        w.handle(Event::Cursor {
+            pos: Point::new(150, 150),
+            on_body: false,
+        });
         assert_eq!(w.ms_until_wake(MonoMs(0), MonoMs(0)), 16);
         assert_eq!(w.ms_until_wake(MonoMs(0), MonoMs(20)), 1);
     }
