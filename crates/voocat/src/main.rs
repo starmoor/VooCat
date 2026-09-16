@@ -1,0 +1,16 @@
+//! 产品入口：解析子命令、初始化目录与日志，然后把活交给各 whisker crate。业务不写在这里。
+
+mod cli;
+mod commands;
+
+fn main() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let code = match cli::dispatch(&args) {
+        Ok(code) => code,
+        Err(message) => {
+            eprintln!("voocat: {message}");
+            2
+        }
+    };
+    std::process::exit(code);
+}

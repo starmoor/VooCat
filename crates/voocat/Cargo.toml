@@ -1,0 +1,17 @@
+[package]
+name = "voocat"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[[bin]]
+name = "voocat"
+path = "src/main.rs"
+
+[dependencies]
+whisker-core.workspace = true
+whisker-platform.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+whisker-platform-win.workspace = true

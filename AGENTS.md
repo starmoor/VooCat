@@ -1,0 +1,58 @@
+# VooCat 项目入口，给 AI 读
+
+> 动手前按顺序读：本文件、`docs/ROADMAP.md` 的状态表、`ARCHITECTURE.md`。要操作 Windows 目标机，先读 `~/MyProjects/WINDOWS.md`。
+
+## 项目目的
+
+常驻桌面的宠物引擎，第一个形象是猫。感知电脑、记得主人、有自己的数值与行为，大模型让它超出脚本，mod 让用户扩展。完整定义在 `docs/PRODUCT.md`，技术选型的理由在 `docs/DECISIONS.md`。
+
+## 命令
+
+开发回路只有两个入口，不要手拼 ssh 或 scp：
+
+```sh
+scripts/dev.sh check     # 格式、clippy、测试、索引一致性，只动 Mac
+scripts/dev.sh verify    # 交叉编译、推送、在 Windows 上跑 selftest
+scripts/dev.sh build     # 只交叉编译到 dist/voocat.exe
+scripts/dev.sh run <args>      # 在 Windows 上执行 voocat.exe <args>
+scripts/dev.sh ps <file.ps1>   # 校验后把 PowerShell 脚本送到 Windows 执行
+scripts/dev.sh pull <remote> <local>
+```
+
+`cargo run -p xtask -- index` 重新生成 `ARCHITECTURE.md` 的文件索引。新增源文件或改首行职责后必须跑。
+
+## 每轮流程
+
+1. 读状态表，认领一轮。状态只能是未开始、进行中、完成、已复审。
+2. 开发。一个逻辑改动一次 commit。
+3. 改了文件结构就重建索引，`scripts/dev.sh check` 必须绿。
+4. 起子代理做代码审查，协议见下节。修完再 commit。
+5. 在 `docs/ROADMAP.md` 写状态与验收记录。验收记录只写实测到的，没实测的写未实测。
+
+累计三到四轮后追加一次全量复审，把已完成代码当陌生代码重读。
+
+## 审查协议
+
+把这一节原样交给审查子代理。
+
+- 从事件入口顺着数据流走一遍。不信注释，信代码；发现注释与代码不符就改注释。
+- 重点找：被吞掉的错误、线程间共享状态没同步、缺超时、可能死循环或无界增长、`MonoMs` 与 `UnixMs` 混用、路径拼接没校验、Windows API 返回值没检查、资源没释放。
+- 发现问题直接修。修完跑 `scripts/dev.sh check`，必须绿。
+- 不改行为语义，不删未实测标注，不做范围外的重构。
+- 回报三部分：按严重度列发现与修法；没修的留观项及原因；改过的文件列表。
+
+## 编码规范
+
+- 每个源文件首行是 `//! 一句话职责`。文件 300 到 700 行，超了按职责拆。
+- 注释写为什么和不显然的约束，不写代码自己说得出的事。
+- 错误不吞。要么向上传，要么记日志后明确降级。
+- 退出码：0 成功，1 运行失败，2 用法错误。机器可读输出用 `--json`，此时 stdout 只有一行 JSON。
+- 内核不碰 OS。新增能力先想它属于 Event 还是 Effect，再想放哪个 crate。
+- crate 前缀 `whisker-`，产品名 `voocat` 只出现在可执行文件、展示名和数据目录。
+
+## 远程操作红线
+
+- 只碰已知端口，不扫端口。
+- PowerShell 脚本只能写 ASCII，首行设 UTF-8 输出编码，走 `scripts/dev.sh ps`。
+- SSH 落在 session 0，看不见桌面。窗口与钩子的验证要把实例投到交互会话，做法见 `ARCHITECTURE.md`。
+- 用户限定尝试次数时严格照做，不自行重试。

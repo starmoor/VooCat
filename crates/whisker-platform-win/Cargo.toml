@@ -1,0 +1,12 @@
+[package]
+name = "whisker-platform-win"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+whisker-core.workspace = true
+whisker-platform.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows.workspace = true

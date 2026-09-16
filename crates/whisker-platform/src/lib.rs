@@ -1,0 +1,5 @@
+//! 平台抽象：内核与 OS 之间的契约。只放 trait 和纯数据类型，任何平台都能 headless 实现。
+
+pub mod headless;
+pub mod info;
+pub mod platform;
