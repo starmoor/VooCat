@@ -2,6 +2,8 @@
 
 mod cli;
 mod commands;
+mod pngutil;
+mod runtime;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();

@@ -109,7 +109,7 @@ mod tests {
     #[test]
     fn opaque_bounds_skips_faint_pixels() {
         let mut f = Frame::empty(4, 3);
-        f.rgba[(1 * 4 + 2) * 4 + 3] = 255;
+        f.rgba[(4 + 2) * 4 + 3] = 255;
         f.rgba[(2 * 4 + 3) * 4 + 3] = 255;
         f.rgba[3] = 20;
         assert_eq!(f.opaque_bounds(), Some((2, 1, 3, 2)));

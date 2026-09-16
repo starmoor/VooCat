@@ -20,6 +20,7 @@ use windows::Win32::Graphics::Gdi::{
     CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, HBITMAP,
     HDC, HGDIOBJ, ReleaseDC, SelectObject,
 };
+use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetProcessDpiAwarenessContext,
@@ -31,6 +32,8 @@ use windows::core::PCWSTR;
 use crate::{to_io, to_wide};
 
 const CLASS_NAME: &str = "VooCatPetWindow";
+/// 让 PrintWindow 连 DWM 合成后的内容一起交出来。
+const PW_RENDERFULLCONTENT: PRINT_WINDOW_FLAGS = PRINT_WINDOW_FLAGS(2);
 
 thread_local! {
     static INBOX: RefCell<Vec<UiEvent>> = const { RefCell::new(Vec::new()) };
@@ -155,6 +158,27 @@ impl LayeredWindow {
 
     pub fn hwnd(&self) -> HWND {
         self.hwnd
+    }
+
+    /// 抓窗口在屏幕上合成后的样子，用来验证上屏结果。不依赖显示设备，RDP 断开的会话里也能用。
+    pub fn snapshot(&self) -> io::Result<whisker_render::frame::Frame> {
+        let rect = self.rect()?;
+        // SAFETY: 取整屏 DC 只为拿色深，用完立刻归还。
+        unsafe {
+            let screen = GetDC(None);
+            if screen.is_invalid() {
+                return Err(io::Error::last_os_error());
+            }
+            let frame = crate::capture::with_bitmap(screen, rect.w, rect.h, |mem, _bitmap| {
+                // SAFETY: hwnd 与 mem 都有效。
+                if !PrintWindow(self.hwnd, mem, PW_RENDERFULLCONTENT).as_bool() {
+                    return Err(io::Error::last_os_error());
+                }
+                Ok(())
+            });
+            ReleaseDC(None, screen);
+            frame
+        }
     }
 
     /// 窗口在虚拟屏幕上的矩形。
@@ -399,7 +423,7 @@ fn create_dib(
         bmi.bmiHeader.biHeight = -height;
         bmi.bmiHeader.biPlanes = 1;
         bmi.bmiHeader.biBitCount = 32;
-        bmi.bmiHeader.biCompression = BI_RGB.0 as u32;
+        bmi.bmiHeader.biCompression = BI_RGB.0;
         let mut bits: *mut core::ffi::c_void = null_mut();
         let bitmap = match CreateDIBSection(Some(mem_dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0)
         {
@@ -454,5 +478,9 @@ impl Surface for LayeredWindow {
 
     fn dpi_scale(&self) -> f32 {
         LayeredWindow::dpi_scale(self)
+    }
+
+    fn snapshot(&self) -> io::Result<Frame> {
+        LayeredWindow::snapshot(self)
     }
 }

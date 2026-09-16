@@ -7,6 +7,14 @@
 #   push               停掉远端实例并推送 dist/voocat.exe
 #   run <args...>      在 Windows 上执行 voocat.exe <args>
 #   verify             build + push + selftest --json
+#   launch <id> [-- run 参数...]
+#                      经计划任务把实例投到交互会话。SSH 在 session 0，看不见桌面
+#   kill <id>          让实例退出并注销计划任务
+#   out <id>           取回实例的标准输出，是 JSON 行日志
+#   shot <id> <本地路径> [边距]
+#                      让交互会话里的实例截一张自己周围的屏幕并取回
+#   probe move <x> <y> | probe drag <x> <y> <dx> <dy>
+#                      往交互会话注入光标移动或一次左键拖动，配合 run status 验证交互
 #   ps <file.ps1>      校验本地 PowerShell 脚本后经 stdin 送到 Windows 执行
 #   pull <remote> <local>   取回文件
 #   ssh <cmd...>       在 Windows 的 pwsh 里直接执行一行命令，不经校验，应急用
@@ -23,6 +31,7 @@ HOST="win"
 WIN_DIR_PS='C:\dev\VooCat'
 WIN_DIR_SCP="C:/dev/VooCat"
 EXE="dist/voocat.exe"
+SHOT_DIR="$ROOT/dist/shots"
 
 die() { echo "dev: $*" >&2; exit 1; }
 
@@ -44,8 +53,8 @@ cmd_build() {
 
 cmd_push() {
   [ -f "$EXE" ] || cmd_build
-  # 正在运行的 exe 不能被覆盖，先停实例；没有实例在跑时 stop 报错是正常的。
-  cmd_run stop --all >/dev/null 2>&1 || true
+  # 正在运行的 exe 不能被覆盖，先停默认 id 的实例；没在跑时 stop 返回 4 是正常的。
+  cmd_run stop --id cat-1 >/dev/null 2>&1 || true
   ssh "$HOST" "New-Item -ItemType Directory -Force $(pw_quote "$WIN_DIR_PS") | Out-Null" >/dev/null
   scp -q "$EXE" "$HOST:$WIN_DIR_SCP/voocat.exe"
   echo "dev: pushed to $WIN_DIR_PS"
@@ -106,18 +115,124 @@ ps_lint() {
   return "$bad"
 }
 
-cmd_ps() {
-  local f="${1:-}"
-  [ -n "$f" ] && [ -f "$f" ] || die "用法: dev.sh ps <file.ps1>"
+# 把本地脚本校验后送去执行。
+send_script() {
+  local f="$1"
   if ! ps_lint "$f"; then
     die "脚本未通过校验，修好再发；确认无害用 FORCE=1"
   fi
   ssh "$HOST" 'pwsh -NoProfile -Command -' < "$f"
 }
 
+# 计划任务脚本只能写 ASCII，所以里面没有中文。
+# RunLevel Limited 是普通桌面程序的权限。ExecutionTimeLimit 为零表示不限时。
+# USERDOMAIN 在 SSH 会话里不可用，用户要写成 COMPUTERNAME\USERNAME。
+launch_script() {
+  local id="$1"
+  local run_args="$2"
+  printf '%s\n' \
+    '[Console]::OutputEncoding = [Text.Encoding]::UTF8' \
+    "\$ErrorActionPreference = 'Stop'" \
+    "\$id = '$id'" \
+    "\$exe = '$WIN_DIR_PS\\voocat.exe'" \
+    "\$log = \"$WIN_DIR_PS\\logs\\\$id.out\"" \
+    "New-Item -ItemType Directory -Force '$WIN_DIR_PS\\logs' | Out-Null" \
+    "\$cmdArgs = \"run --id \$id $run_args\".Trim()" \
+    "\$argument = '/c \"\"{0}\" {1} > \"{2}\" 2>&1\"' -f \$exe, \$cmdArgs, \$log" \
+    "\$action = New-ScheduledTaskAction -Execute 'cmd.exe' -Argument \$argument" \
+    "\$principal = New-ScheduledTaskPrincipal -UserId \"\$env:COMPUTERNAME\\\$env:USERNAME\" -LogonType Interactive -RunLevel Limited" \
+    "\$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew" \
+    "Register-ScheduledTask -TaskName \"VooCat-\$id\" -Action \$action -Principal \$principal -Settings \$settings -Force | Out-Null" \
+    "Start-ScheduledTask -TaskName \"VooCat-\$id\"" \
+    'Start-Sleep -Seconds 2' \
+    "\"task: \" + (Get-ScheduledTask -TaskName \"VooCat-\$id\").State" \
+    '& $exe status --id $id --json'
+}
+
+kill_script() {
+  local id="$1"
+  printf '%s\n' \
+    '[Console]::OutputEncoding = [Text.Encoding]::UTF8' \
+    "\$ErrorActionPreference = 'Continue'" \
+    "\$exe = '$WIN_DIR_PS\\voocat.exe'" \
+    "\$id = '$id'" \
+    '& $exe stop --id $id --json' \
+    'Start-Sleep -Seconds 1' \
+    'Stop-ScheduledTask -TaskName "VooCat-$id" -ErrorAction SilentlyContinue' \
+    'Unregister-ScheduledTask -TaskName "VooCat-$id" -Confirm:$false -ErrorAction SilentlyContinue' \
+    '"task removed"'
+}
+
+cmd_launch() {
+  local id="${2:-}"
+  [ -n "$id" ] || die "用法: dev.sh launch <id> [-- run 参数...]"
+  shift 2
+  [ "${1:-}" = "--" ] && shift
+  local script
+  script="$(mktemp -t voocat-launch).ps1"
+  launch_script "$id" "$*" > "$script"
+  send_script "$script"
+}
+
+cmd_kill() {
+  local id="${2:-}"
+  [ -n "$id" ] || die "用法: dev.sh kill <id>"
+  local script
+  script="$(mktemp -t voocat-kill).ps1"
+  kill_script "$id" > "$script"
+  send_script "$script"
+}
+
+cmd_out() {
+  local id="${2:-}"
+  [ -n "$id" ] || die "用法: dev.sh out <id>"
+  ssh "$HOST" "Get-Content -Tail 300 '$WIN_DIR_PS\\logs\\$id.out' -ErrorAction SilentlyContinue"
+}
+
+cmd_shot() {
+  local id="${2:-}" dest="${3:-}" padding="${4:-120}"
+  [ -n "$id" ] && [ -n "$dest" ] || die "用法: dev.sh shot <id> <本地路径> [边距]"
+  mkdir -p "$SHOT_DIR"
+  local remote="$WIN_DIR_SCP/shots/$id.png"
+  cmd_run shot --id "$id" --out "$remote" --padding "$padding" --json
+  scp -q "$HOST:$remote" "$dest"
+  echo "dev: shot saved to $dest"
+}
+
+# 把输入探针投到交互会话执行。探针脚本随命令一并推过去。
+cmd_probe() {
+  local mode="${2:-}" x="${3:-0}" y="${4:-0}" dx="${5:-0}" dy="${6:-0}"
+  case "$mode" in
+    move|drag) ;;
+    *) die "用法: dev.sh probe move <x> <y>，或 probe drag <x> <y> <dx> <dy>" ;;
+  esac
+  scp -q scripts/win/probe-input.ps1 "$HOST:$WIN_DIR_SCP/probe-input.ps1"
+  local script
+  script="$(mktemp -t voocat-probe).ps1"
+  printf '%s\n' \
+    '[Console]::OutputEncoding = [Text.Encoding]::UTF8' \
+    "\$ErrorActionPreference = 'Stop'" \
+    "\$action = New-ScheduledTaskAction -Execute 'C:\Program Files\PowerShell\7\pwsh.exe' -Argument '-NoProfile -ExecutionPolicy Bypass -File $WIN_DIR_PS\probe-input.ps1 -Mode $mode -X $x -Y $y -Dx $dx -Dy $dy'" \
+    "\$principal = New-ScheduledTaskPrincipal -UserId \"\$env:COMPUTERNAME\\\$env:USERNAME\" -LogonType Interactive -RunLevel Limited" \
+    "Register-ScheduledTask -TaskName 'VooCatProbe' -Action \$action -Principal \$principal -Force | Out-Null" \
+    "Start-ScheduledTask -TaskName 'VooCatProbe'" \
+    'Start-Sleep -Milliseconds 2500' \
+    "'probe task: ' + (Get-ScheduledTask -TaskName 'VooCatProbe').State" \
+    "Unregister-ScheduledTask -TaskName 'VooCatProbe' -Confirm:\$false" > "$script"
+  send_script "$script"
+}
+
+cmd_ps() {
+  local f="${2:-}"
+  [ -n "$f" ] && [ -f "$f" ] || die "用法: dev.sh ps <file.ps1>"
+  send_script "$f"
+}
+
 cmd_check() {
   cargo fmt --all -- --check
   cargo clippy -q --workspace --all-targets -- -D warnings
+  # Windows 平台 crate 在 Mac 上是空的，必须对 Windows 目标再查一遍。
+  cargo clippy -q --target "$TARGET" --workspace -- -D warnings
   cargo test -q --workspace
   cargo run -q -p xtask -- index --check
   echo "dev: check 通过"
@@ -129,8 +244,13 @@ case "${1:-}" in
   push) cmd_push ;;
   run) shift; cmd_run "$@" ;;
   verify) cmd_verify ;;
-  ps) cmd_ps "${2:-}" ;;
+  launch) cmd_launch "$@" ;;
+  kill) cmd_kill "$@" ;;
+  out) cmd_out "$@" ;;
+  shot) cmd_shot "$@" ;;
+  probe) cmd_probe "$@" ;;
+  ps) cmd_ps "$@" ;;
   pull) [ $# -eq 3 ] || die "用法: dev.sh pull <remote> <local>"; scp -q "$HOST:$2" "$3" ;;
   ssh) shift; ssh "$HOST" "$@" ;;
-  *) sed -n '2,16p' "$0" | sed 's/^# \{0,1\}//' ;;
+  *) sed -n '2,/^# 环境变量/p' "$0" | sed -e 's/^# \{0,1\}//' -e '/^环境变量/d' -e '/^$/N;/^\n$/D' ;;
 esac

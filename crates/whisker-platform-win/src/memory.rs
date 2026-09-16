@@ -11,8 +11,10 @@ use windows::Win32::System::Threading::GetCurrentProcess;
 use crate::to_io;
 
 pub fn memory_info() -> io::Result<MemoryInfo> {
-    let mut c = PROCESS_MEMORY_COUNTERS_EX::default();
-    c.cb = std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32;
+    let mut c = PROCESS_MEMORY_COUNTERS_EX {
+        cb: std::mem::size_of::<PROCESS_MEMORY_COUNTERS_EX>() as u32,
+        ..Default::default()
+    };
     unsafe {
         // EX 结构是基本结构的超集，cb 传 EX 的大小系统就会填满 PrivateUsage。
         GetProcessMemoryInfo(

@@ -56,4 +56,7 @@ pub trait Surface {
 
     /// 所在显示器的缩放，96 DPI 为 1.0。
     fn dpi_scale(&self) -> f32;
+
+    /// 抓窗口在屏幕上合成后的样子。给验证用，截不到真实桌面时至少能看到自己画了什么。
+    fn snapshot(&self) -> io::Result<Frame>;
 }

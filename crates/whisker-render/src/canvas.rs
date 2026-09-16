@@ -43,18 +43,21 @@ impl Canvas {
     }
 
     fn paint(color: Color) -> Paint<'static> {
-        let mut paint = Paint::default();
+        let mut paint = Paint {
+            anti_alias: true,
+            ..Paint::default()
+        };
         paint.set_color(color);
-        paint.anti_alias = true;
         paint
     }
 
     fn stroke_style(width: f32) -> Stroke {
-        let mut stroke = Stroke::default();
-        stroke.width = width;
-        stroke.line_join = LineJoin::Round;
-        stroke.line_cap = LineCap::Round;
-        stroke
+        Stroke {
+            width,
+            line_join: LineJoin::Round,
+            line_cap: LineCap::Round,
+            ..Stroke::default()
+        }
     }
 
     fn device(&self, t: Transform) -> Transform {

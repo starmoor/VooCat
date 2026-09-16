@@ -1,5 +1,7 @@
 //! 子命令实现。每个命令一个文件，对外只有 `run`。
 
+pub mod control;
+pub mod render;
 pub mod selftest;
 
 /// 当前目标默认的平台实现。Windows 用真实现，其余目标退回 headless，保证命令行工具到处能编。

@@ -249,9 +249,11 @@ name = "voocat"
 version = "0.1.0"
 dependencies = [
  "serde_json",
+ "tiny-skia",
  "whisker-core",
  "whisker-platform",
  "whisker-platform-win",
+ "whisker-render",
 ]
 
 [[package]]

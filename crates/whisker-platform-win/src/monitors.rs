@@ -1,4 +1,5 @@
 //! 显示器：边界、工作区、哪块是主屏。坐标是物理像素，前提是进程已声明按显示器 DPI 感知。
+//! 没有桌面的会话里可能一枚都枚举不到，返回空表，由调用方决定怎么办。
 
 use std::{io, mem::size_of};
 
@@ -18,9 +19,6 @@ pub fn monitors() -> io::Result<Vec<Monitor>> {
     let ok = unsafe { EnumDisplayMonitors(None, None, Some(enum_proc), data) };
     if !ok.as_bool() {
         return Err(io::Error::last_os_error());
-    }
-    if out.is_empty() {
-        return Err(io::Error::other("EnumDisplayMonitors 找不到显示器"));
     }
     Ok(out)
 }
