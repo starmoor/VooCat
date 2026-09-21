@@ -299,7 +299,7 @@ impl World {
         self.stats.mood()
     }
 
-    /// 让猫说一句话，`ms` 毫秒后收起。
+    /// 让猫说一句话，`ms` 毫秒后收起。睡着时先坐起来：闭着眼说话不像话。
     pub fn say(&mut self, text: impl Into<String>, now: MonoMs, ms: u64) {
         // 气泡只有头顶那块地方，话太长会盖住猫。超出的截掉，留个省略号。
         const MAX_CHARS: usize = 48;
@@ -313,6 +313,14 @@ impl World {
         } else {
             short
         };
+        let ctx = BehaviorContext {
+            perception: &self.perception,
+            needs: self.stats.needs(),
+            window: self.rect(),
+            work: self.work,
+            scale: self.scale,
+        };
+        self.behavior.wake(now, &ctx);
         self.behavior.say(cut, now, ms);
     }
 
@@ -482,7 +490,7 @@ impl World {
                                 .perform(crate::behavior::Behavior::Stretch, mono, &ctx);
                         }
                     }
-                    // 规则版的话先照说，运行时拿到大模型更好的说法再用 `say` 换掉。
+                    // 规则版的话先照说；运行时把它作为说话意图交出去，配了大模型时由大模型接话。
                     self.say(say.text.clone(), mono, say.ms);
                     effects.push(Effect::Speak {
                         text: say.text,

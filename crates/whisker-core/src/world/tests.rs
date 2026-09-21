@@ -602,6 +602,25 @@ mod mind_tests {
     }
 
     #[test]
+    fn speaking_wakes_a_sleeping_cat() {
+        // 大模型隔了几秒才接话，那时猫可能已经回窝睡着。闭着眼说话不像话，说话先坐起来。
+        let mut w = world();
+        observe(&mut w, NOON, 0, 0);
+        observe(&mut w, NOON + 100, 100, 0);
+        for _ in 0..8 {
+            let _ = w.handle(Event::Action(crate::stats::Action::Play));
+        }
+        let _ = w.handle(Event::Action(crate::stats::Action::Eat));
+        let _ = w.handle(Event::Action(crate::stats::Action::Drink));
+        observe(&mut w, NOON + 200, 200, 0);
+        observe(&mut w, NOON + 300, 300, 0);
+        assert_eq!(w.behavior(), Behavior::Sleep, "{:?}", w.needs());
+        w.say("主人回来啦", MonoMs(300), 5000);
+        assert_ne!(w.behavior(), Behavior::Sleep);
+        assert_eq!(w.speech(MonoMs(300)), Some("主人回来啦"));
+    }
+
+    #[test]
     fn petting_from_the_menu_makes_the_cat_happy_and_speak() {
         let mut w = world();
         observe(&mut w, NOON, 0, 0);
