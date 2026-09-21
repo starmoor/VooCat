@@ -121,13 +121,25 @@ ps_lint() {
   return "$bad"
 }
 
+# stdin 模式下多行块后面要空一行，否则从那里起整段被静默丢弃且退出码为 0。自动补上再发。
+ps_stdin_fix() {
+  local fixed
+  fixed="$(mktemp -t voocat-ps)"
+  awk -f "$(dirname "$0")/ps_stdin_fix.awk" "$1" "$1" > "$fixed"
+  printf '%s\n' "$fixed"
+}
+
 # 把本地脚本校验后送去执行。
 send_script() {
   local f="$1"
   if ! ps_lint "$f"; then
     die "脚本未通过校验，修好再发；确认无害用 FORCE=1"
   fi
+  f="$(ps_stdin_fix "$f")"
   ssh "$HOST" 'pwsh -NoProfile -Command -' < "$f"
+  local code=$?
+  rm -f "$f"
+  return "$code"
 }
 
 # 计划任务脚本只能写 ASCII，所以里面没有中文。

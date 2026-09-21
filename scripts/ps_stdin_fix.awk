@@ -1,0 +1,39 @@
+# pwsh -NoProfile -Command - 按交互输入读脚本：跨行的块结束后要跟一个空行才算说完，
+# 否则从那个块起整段被静默丢弃，退出码还是 0。
+# 读两遍同一文件：第一遍按行数花括号深度，记下多行块收尾的行；第二遍原样输出，
+# 在这些行后面缺空行的地方补一个。修正了几处在 stderr 上报一句。
+FNR == NR {
+    s = $0
+    gsub(/'[^']*'/, "", s)
+    gsub(/"[^"]*"/, "", s)
+    gsub(/#.*$/, "", s)
+    o = s
+    no = gsub(/\{/, "", o)
+    c = s
+    nc = gsub(/\}/, "", c)
+    before = depth
+    depth += no - nc
+    if (before > 0 && depth <= 0)
+        closed[FNR] = 1
+    if (depth < 0)
+        depth = 0
+    total = FNR
+    next
+}
+{
+    print
+    if (closed[FNR] && FNR < total) {
+        getline nxt
+        if (nxt ~ /^[[:space:]]*$/) {
+            print nxt
+        } else {
+            print ""
+            print nxt
+            fixed++
+        }
+    }
+}
+END {
+    if (fixed)
+        printf "dev: 补了 %d 处空行。stdin 模式下多行块后面要空一行，否则从那里起整段被丢弃\n", fixed > "/dev/stderr"
+}
