@@ -1,4 +1,4 @@
-//! 动画状态：呼吸、眨眼时间表、视线与朝向。R3 会扩成完整的行为动画库。
+//! 动画状态：呼吸、眨眼时间表、视线与朝向。走动、追逐这类动作在 behavior.rs，这里只管与行为无关的那一层。
 
 use std::f32::consts::TAU;
 
@@ -48,6 +48,12 @@ impl Anim {
     /// 是否朝左。朝左时猫整体镜像，头部在窗口里的位置也跟着翻。
     pub fn facing_left(&self) -> bool {
         self.facing_left
+    }
+
+    /// 行为层带着方向走动或追鼠标时由它定朝向。停下之后转身迟滞从这个方向接着算，
+    /// 不会因为光标在另一侧就一拍翻回去。
+    pub fn face(&mut self, left: bool) {
+        self.facing_left = left;
     }
 
     /// 推进到 `now`。呼吸由时间直接算，这里只管眨眼的时间表。

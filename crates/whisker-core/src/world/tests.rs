@@ -4,6 +4,7 @@ use super::*;
 #[cfg(test)]
 mod cases {
     use super::*;
+    use crate::stats::{Delta, Stat};
 
     fn world() -> World {
         World::new(
@@ -180,6 +181,96 @@ mod cases {
         assert_eq!(w.ms_until_wake(MonoMs(0), MonoMs(70)), 13);
         assert_eq!(w.ms_until_wake(MonoMs(0), MonoMs(83)), 1);
         assert_eq!(w.ms_until_wake(MonoMs(0), MonoMs(90)), 1);
+    }
+
+    #[test]
+    fn idle_cat_turns_to_the_cursor_and_a_walking_cat_keeps_its_heading() {
+        let mut w = world();
+        w.handle(Event::Layout {
+            size: Point::new(192, 192),
+            work: Rect::new(0, 0, 1920, 1040),
+            head_offset: Point::new(129, 69),
+            scale: 1.0,
+        });
+        // 光标远在左边：发呆的猫跟着转身，画出来的朝向与 head_center 是同一个。
+        w.handle(Event::Cursor {
+            pos: Point::new(-500, 132),
+            on_body: false,
+        });
+        assert!(w.pose(MonoMs(0)).flip, "发呆时该跟着光标转身");
+        assert_eq!(w.head_center(), Point::new(100 + 192 - 129, 100 + 69));
+        // 犯困回窝，窝在左边。走动的朝向归行为层，光标跑到右边也不转身。
+        w.behavior.nest = Point::new(0, 0);
+        w.stats.apply_deltas(&[Delta {
+            stat: Stat::Fatigue,
+            amount: 80.0,
+        }]);
+        w.handle(Event::Observe {
+            now: UnixMs(1000),
+            mono: MonoMs(1000),
+            idle_ms: 0,
+        });
+        assert_eq!(w.behavior(), Behavior::Walk);
+        w.handle(Event::Cursor {
+            pos: Point::new(5000, 132),
+            on_body: false,
+        });
+        assert!(w.pose(MonoMs(1000)).flip, "走动时不跟光标转身");
+        assert!(w.anim.facing_left());
+        assert_eq!(w.head_center().x, w.pos.x + 192 - 129);
+        // 走进窝里睡下，保持着走进来的方向，光标在右边也不翻身。
+        let mut mono = 1000;
+        for _ in 0..60 {
+            mono += 83;
+            w.handle(Event::Observe {
+                now: UnixMs(mono),
+                mono: MonoMs(mono),
+                idle_ms: 0,
+            });
+        }
+        assert_eq!(w.behavior(), Behavior::Sleep);
+        assert!(w.pose(MonoMs(mono)).flip, "睡着了不跟光标翻身");
+        assert!(w.anim.facing_left());
+    }
+
+    #[test]
+    fn a_dragged_cat_does_not_walk_out_of_your_hand() {
+        let mut w = world();
+        w.behavior.nest = Point::new(1500, 0);
+        w.stats.apply_deltas(&[Delta {
+            stat: Stat::Fatigue,
+            amount: 80.0,
+        }]);
+        // 第一拍起意回窝，还没有位移。
+        w.handle(Event::Observe {
+            now: UnixMs(0),
+            mono: MonoMs(0),
+            idle_ms: 0,
+        });
+        assert_eq!(w.behavior(), Behavior::Walk);
+        w.handle(Event::DragStart {
+            pos: Point::new(200, 160),
+        });
+        w.handle(Event::DragDelta { dx: -50, dy: 200 });
+        let held = w.pos;
+        let fx = w.handle(Event::Observe {
+            now: UnixMs(100),
+            mono: MonoMs(100),
+            idle_ms: 0,
+        });
+        assert_eq!(w.pos, held, "被拖着时行为层不该挪窗口");
+        assert!(!fx.iter().any(|e| matches!(e, Effect::MoveWindow { .. })));
+        // 松手后从新的位置接着走。
+        w.handle(Event::DragEnd);
+        let fx = w.handle(Event::Observe {
+            now: UnixMs(200),
+            mono: MonoMs(200),
+            idle_ms: 0,
+        });
+        assert!(
+            fx.iter().any(|e| matches!(e, Effect::MoveWindow { .. })),
+            "{fx:?}"
+        );
     }
 
     #[test]

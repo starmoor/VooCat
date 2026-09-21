@@ -113,6 +113,8 @@ pub struct BehaviorState {
     sleep_budget_ms: u64,
     /// 走完这一趟是不是去睡觉。
     walking_to_nest: bool,
+    /// 朝向。走动、追、扑按前进方向；其余行为在 World 里从动画层同步过来，进了睡、敲键盘、
+    /// 伸懒腰就停在那个方向。
     pub facing_left: bool,
     /// 走路与敲键盘的相位，弧度。
     phase: f32,
@@ -177,10 +179,20 @@ impl BehaviorState {
         )
     }
 
+    /// 行为自带朝向，不跟光标翻身：走动、追、扑按前进方向，睡、敲键盘、伸懒腰保持着进去时的方向。
+    /// 只有发呆与盯着鼠标跟着光标转身，那两种的朝向归动画层。
+    pub fn has_heading(&self) -> bool {
+        !matches!(self.current, Behavior::Idle | Behavior::Watch)
+    }
+
     /// 每拍调一次。返回窗口该挪到的左上角，None 表示不用动。
     pub fn tick(&mut self, now: MonoMs, dt_ms: u64, ctx: &Context) -> Option<Point> {
         let dt = dt_ms.min(250) as f32 / 1000.0;
         let p = ctx.perception;
+        // 走到一半显示器布局可能变了，旧目标落在活动范围外就永远走不到。每拍按当前范围重新夹一遍。
+        if let Some(to) = self.walk_to {
+            self.walk_to = Some(clamp_point(to, &ctx.work, &ctx.window));
+        }
         // 主人敲键盘点鼠标的密度。
         if p.activity > 0.3 {
             self.active_ms = self.active_ms.saturating_add(dt_ms);
@@ -232,6 +244,10 @@ impl BehaviorState {
             }
             Behavior::Stretch | Behavior::Pounce | Behavior::Type | Behavior::Chase => {
                 if expired {
+                    // 耐心用完就是没兴趣了。不清的话兴趣还满着，发呆一拍又追上去，等于从不放弃。
+                    if self.current == Behavior::Chase {
+                        self.interest = 0.0;
+                    }
                     Behavior::Idle
                 } else {
                     self.current
@@ -251,7 +267,7 @@ impl BehaviorState {
                 let here = Point::new(ctx.window.x, ctx.window.y);
                 let arrived = self
                     .walk_to
-                    .is_some_and(|to| (to.x - here.x).abs() <= 6 && (to.y - here.y).abs() <= 6);
+                    .is_none_or(|to| (to.x - here.x).abs() <= 6 && (to.y - here.y).abs() <= 6);
                 if arrived {
                     if self.walking_to_nest {
                         Behavior::Sleep
@@ -317,7 +333,11 @@ impl BehaviorState {
                 self.until = MonoMs(now.0 + CHASE_PATIENCE_MS);
                 self.phase = 0.0;
             }
-            Behavior::Pounce => self.until = MonoMs(now.0 + POUNCE_MS),
+            Behavior::Pounce => {
+                self.until = MonoMs(now.0 + POUNCE_MS);
+                // 扑过了这一轮就结束，想再追得重新看上它。不然扑完发呆一拍又追，停不下来。
+                self.interest = 0.0;
+            }
             Behavior::Watch => self.until = MonoMs(now.0 + WATCH_MAX_MS),
             Behavior::Type => {
                 self.until = MonoMs(now.0 + TYPE_MS);
@@ -376,7 +396,10 @@ impl BehaviorState {
     pub fn pose(&self, now: MonoMs, base: &Pose) -> Pose {
         let t = now.0.saturating_sub(self.started.0) as f32 / 1000.0;
         let mut pose = *base;
-        pose.flip = self.facing_left;
+        // 只有发呆与盯着鼠标跟着光标转身，其余行为用行为层的朝向。
+        if self.has_heading() {
+            pose.flip = self.facing_left;
+        }
         pose.paw_lift = [0.0; 2];
         pose.prop = Prop::None;
         match self.current {

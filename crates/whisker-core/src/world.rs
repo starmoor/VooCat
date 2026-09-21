@@ -1,6 +1,7 @@
 //! World：内核状态机。收 Event 出 Effect，单线程，不碰 OS。
 //! 管窗口不跑出工作区、透明处点击穿透、拖动、呼吸眨眼与看向光标；
-//! R2 起还养着一个感知状态机，把传感器事件攒成“现在是什么情况”。
+//! R2 起还养着一个感知状态机，把传感器事件攒成“现在是什么情况”；
+//! R3 起每拍现状事件还推进数值与行为层，行为层要挪窗口时出 `MoveWindow`。
 
 use crate::{
     anim::Anim,
@@ -217,6 +218,7 @@ impl World {
                 self.cursor = Some(pos);
                 self.on_body = on_body;
                 self.anim.watch(pos, self.head_center());
+                self.sync_facing();
                 self.sync_click_through()
             }
             Event::DragStart { .. } => {
@@ -326,13 +328,17 @@ impl World {
                     work: self.work,
                     scale: self.scale,
                 };
-                if let Some(pos) = self.behavior.tick(mono, dt, &ctx) {
+                // 被拖着的时候行为层不挪窗口，不然走动中的猫会从手里走掉。松手后它从新的位置接着走。
+                if !self.dragging
+                    && let Some(pos) = self.behavior.tick(mono, dt, &ctx)
+                {
                     let pos = clamp_point(pos, &self.work, &rect);
                     if pos != self.pos {
                         self.pos = pos;
                         effects.push(Effect::MoveWindow { pos });
                     }
                 }
+                self.sync_facing();
                 effects
             }
             Event::Lifecycle { what, now } => {
@@ -388,6 +394,16 @@ impl World {
             Effect::Quit { code: 0 },
         ]);
         effects
+    }
+
+    /// 朝向只有一个事实源：发呆与盯着鼠标时是动画层跟着光标转出来的方向，行为层拿它算头的位置；
+    /// 其余行为是行为层自己的方向，动画层跟着对齐，猫才不会睡着或敲着键盘翻身。
+    fn sync_facing(&mut self) {
+        if self.behavior.has_heading() {
+            self.anim.face(self.behavior.facing_left);
+        } else {
+            self.behavior.facing_left = self.anim.facing_left();
+        }
     }
 
     fn tick(&mut self, now: MonoMs) -> Vec<Effect> {

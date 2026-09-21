@@ -10,7 +10,7 @@ use crate::{
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
-    /// 节拍。数值演化、动画、定时器都靠它推进。
+    /// 节拍。动画与点击穿透的同步靠它推进；数值与行为在现状事件里推进，不跟帧率走。
     Tick {
         now: MonoMs,
     },
@@ -64,7 +64,8 @@ pub enum Event {
         pid: u32,
         now: UnixMs,
     },
-    /// 每拍一次的现状：墙钟、单调时刻与系统报告的无输入时长，感知状态机按它推进。
+    /// 每拍一次的现状：墙钟、单调时刻与系统报告的无输入时长。
+    /// 感知状态机、数值与行为层都按它推进，行为层要挪窗口时回 `MoveWindow`。
     Observe {
         now: UnixMs,
         mono: MonoMs,

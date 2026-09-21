@@ -120,6 +120,135 @@ mod cases {
         }
     }
 
+    /// 像 World 那样跑一遍：行为层给的位置先夹进工作区，再写回窗口。
+    fn run(b: &mut BehaviorState, c: &mut Context, now: MonoMs, dt_ms: u64) {
+        if let Some(p) = b.tick(now, dt_ms, c) {
+            let p = clamp_point(p, &c.work, &c.window);
+            c.window = Rect::new(p.x, p.y, c.window.w, c.window.h);
+        }
+    }
+
+    #[test]
+    fn chase_gives_up_when_patience_runs_out() {
+        // 光标贴着屏幕左缘：头的偏移把目标顶出工作区，窗口夹在边上永远差一点，扑不到。
+        let mut perception = Perception::new();
+        perception.input_available = true;
+        perception.cursor = Some(Point::new(60, 752 + 96 + 69));
+        perception.cursor_speed = 141.0;
+        let mut b = BehaviorState::new(Point::new(0, 0), 17);
+        let mut c = ctx(&perception, Rect::new(0, 752, 192, 288));
+        let mut states = Vec::new();
+        for i in 1..=200u64 {
+            run(&mut b, &mut c, MonoMs(i * 83), 83);
+            states.push(b.current);
+        }
+        let start = states
+            .iter()
+            .position(|s| *s == Behavior::Chase)
+            .expect("兴趣涨满该去追");
+        let len = states[start..]
+            .iter()
+            .position(|s| *s != Behavior::Chase)
+            .unwrap();
+        // 耐心 7 秒，一拍 83 毫秒。
+        assert!((80..=90).contains(&len), "追了 {len} 拍");
+        // 放弃之后先盯着看一会儿。兴趣不清零的话，发呆一拍又追上去，等于从不放弃。
+        let after = &states[start + len..(start + len + 20).min(states.len())];
+        assert!(
+            !after.contains(&Behavior::Chase),
+            "放弃后马上又追：{:?}",
+            &states[start + len..]
+        );
+        assert!(after.contains(&Behavior::Watch), "{after:?}");
+    }
+
+    #[test]
+    fn pounce_ends_the_hunt() {
+        let mut perception = Perception::new();
+        perception.input_available = true;
+        perception.cursor = Some(Point::new(1000 + 129 + 30, 752 + 96 + 69));
+        perception.cursor_speed = 141.0;
+        let mut b = BehaviorState::new(Point::new(0, 0), 19);
+        let mut c = ctx(&perception, Rect::new(1000, 752, 192, 288));
+        b.interest = 1.0;
+        // 光标就在扑的范围内，一追上就扑。
+        b.tick(MonoMs(100), 83, &c);
+        assert_eq!(b.current, Behavior::Pounce);
+        // 扑过了这一轮就结束，想再追得重新看上它。
+        assert_eq!(b.interest, 0.0);
+        let mut states = Vec::new();
+        for i in 2..=20u64 {
+            run(&mut b, &mut c, MonoMs(i * 100), 100);
+            states.push(b.current);
+        }
+        assert!(states.contains(&Behavior::Watch), "{states:?}");
+        assert!(
+            !states.contains(&Behavior::Chase),
+            "扑完立刻又追：{states:?}"
+        );
+    }
+
+    #[test]
+    fn nest_walk_survives_a_smaller_work_area() {
+        let mut perception = Perception::new();
+        perception.presence = Presence::Active;
+        let mut b = BehaviorState::new(Point::new(1700, 752), 23);
+        let mut c = ctx(&perception, Rect::new(1000, 752, 192, 288));
+        c.needs.fatigue = 85.0;
+        b.tick(MonoMs(0), 0, &c);
+        assert!(b.walking_to_nest);
+        // 走到一半右边的显示器被拔了，窝落在活动范围外。回窝没有超时，目标不重新夹就永远走着。
+        c.work = Rect::new(0, 0, 1200, 1040);
+        let mut slept = false;
+        for i in 1..=100u64 {
+            run(&mut b, &mut c, MonoMs(i * 83), 83);
+            slept |= b.current == Behavior::Sleep;
+        }
+        assert!(
+            slept,
+            "目标被夹到够得着的地方，走到了就该睡，现在 {:?}",
+            b.current
+        );
+    }
+
+    #[test]
+    fn only_idle_and_watch_follow_the_cursor() {
+        let mut perception = Perception::new();
+        perception.presence = Presence::Active;
+        let mut b = BehaviorState::new(Point::new(0, 752), 1);
+        let mut c = ctx(&perception, window());
+        // 发呆时朝向来自动画层，行为层不碰。
+        assert!(
+            b.pose(
+                MonoMs(0),
+                &Pose {
+                    flip: true,
+                    ..Pose::default()
+                }
+            )
+            .flip
+        );
+        // 朝左走回窝，朝向归行为层。
+        c.needs.fatigue = 85.0;
+        b.tick(MonoMs(0), 0, &c);
+        assert_eq!(b.current, Behavior::Walk);
+        assert!(b.pose(MonoMs(0), &Pose::default()).flip);
+        // 到窝里睡下，保持着走进来的方向，不跟动画层翻身。
+        c.window = Rect::new(0, 752, 192, 288);
+        b.tick(MonoMs(83), 83, &c);
+        assert_eq!(b.current, Behavior::Sleep);
+        assert!(
+            b.pose(
+                MonoMs(83),
+                &Pose {
+                    flip: false,
+                    ..Pose::default()
+                }
+            )
+            .flip
+        );
+    }
+
     #[test]
     fn bubble_expires() {
         let mut b = BehaviorState::new(Point::new(0, 0), 1);
