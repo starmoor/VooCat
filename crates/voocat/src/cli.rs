@@ -308,7 +308,7 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
         ),
         Some("sim-session") => run_command(
             commands::control::sim_session,
-            &Opts::parse(&tail, &["id", "what"], &[])?,
+            &Opts::parse(&tail, &["id", "what", "ago-ms"], &[])?,
             json,
         ),
         Some("sim-say") => run_command(

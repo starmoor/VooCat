@@ -195,7 +195,8 @@ cmd_kill() {
 cmd_out() {
   local id="${2:-}"
   [ -n "$id" ] || die "用法: dev.sh out <id>"
-  ssh "$HOST" "Get-Content -Tail 300 '$WIN_DIR_PS\\logs\\$id.out' -ErrorAction SilentlyContinue"
+  # 明确用 UTF-8 读再原样输出，默认按系统代码页读会把中文搅乱。
+  ssh "$HOST" "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-Content -Encoding utf8 -Tail 300 '$WIN_DIR_PS\\logs\\$id.out' -ErrorAction SilentlyContinue"
 }
 
 cmd_shot() {

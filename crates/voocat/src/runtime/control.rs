@@ -70,9 +70,11 @@ pub(super) enum Control {
         offset_secs: i32,
         secs: u64,
     },
-    /// 测试用：注入锁屏、解锁、远程连接或断开、睡眠、唤醒。
+    /// 测试用：注入锁屏、解锁、远程连接或断开、睡眠、唤醒、开机。
+    /// `ago_ms` 把事件的发生时刻往回拨，用来伪造离开了很久。
     SimSession {
         what: Lifecycle,
+        ago_ms: u64,
     },
 }
 
@@ -214,7 +216,14 @@ pub(super) fn parse(line: &str) -> Result<Control, String> {
                 Some("resume") => Lifecycle::Resume,
                 other => return Err(format!("sim-session 的 what 不认识：{other:?}")),
             };
-            Ok(Control::SimSession { what })
+            Ok(Control::SimSession {
+                what,
+                ago_ms: value
+                    .get("ago_ms")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(0)
+                    .min(7 * 86_400_000),
+            })
         }
         other => Err(format!("未知命令 {other:?}")),
     }
@@ -319,11 +328,11 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
             app.idle_override = Some((ms, MonoMs(app.clock.mono().0 + secs * 1000)));
             json!({"ok": true})
         }
-        Control::SimSession { what } => {
+        Control::SimSession { what, ago_ms } => {
             let mut failed = None;
             for effect in app.world.handle(Event::Lifecycle {
                 what,
-                now: app.clock.unix(),
+                now: whisker_core::time::UnixMs(app.clock.unix().0.saturating_sub(ago_ms)),
             }) {
                 if let Err(e) = app.execute(effect) {
                     failed = Some(e.to_string());

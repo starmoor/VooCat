@@ -213,11 +213,11 @@ pub fn sim_session(opts: &Opts, json: bool) -> io::Result<i32> {
     let what = opts
         .get("what")
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "sim-session 需要 --what"))?;
-    finish(
-        call(opts, json!({"cmd": "sim-session", "what": what})),
-        json,
-        |_| "已注入会话事件".to_string(),
-    )
+    let mut request = json!({"cmd": "sim-session", "what": what});
+    if let Some(ago) = opts.number::<u64>("ago-ms").map_err(io::Error::other)? {
+        request["ago_ms"] = json!(ago);
+    }
+    finish(call(opts, request), json, |_| "已注入会话事件".to_string())
 }
 
 /// 测试用：让猫说一句话。
