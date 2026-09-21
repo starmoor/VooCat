@@ -11,6 +11,7 @@ use whisker_core::{
     geom::{Point, Rect},
     paths::display_path,
     perceive::Lifecycle,
+    stats::Action,
     time::MonoMs,
 };
 
@@ -42,6 +43,15 @@ pub(super) enum Control {
     },
     /// 测试用：撤销光标覆盖。
     SimRelease,
+    /// 测试用：让猫说一句话。
+    SimSay {
+        text: String,
+        ms: u64,
+    },
+    /// 测试用：对猫做一件事，喂食、喝水、玩耍、摸头。
+    SimAction {
+        action: Action,
+    },
     /// 测试用：注入一次前台窗口切换。
     SimFocus {
         exe: String,
@@ -119,6 +129,31 @@ pub(super) fn parse(line: &str) -> Result<Control, String> {
             })
         }
         "sim-release" => Ok(Control::SimRelease),
+        "sim-say" => {
+            let text = value
+                .get("text")
+                .and_then(Value::as_str)
+                .ok_or("sim-say 需要 text")?;
+            Ok(Control::SimSay {
+                text: text.to_string(),
+                ms: value
+                    .get("ms")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(4000)
+                    .min(600_000),
+            })
+        }
+        "sim-action" => {
+            let action = match value.get("what").and_then(Value::as_str) {
+                Some("eat") => Action::Eat,
+                Some("drink") => Action::Drink,
+                Some("play") => Action::Play,
+                Some("snack") => Action::Snack,
+                Some("pet") => Action::Pet,
+                other => return Err(format!("sim-action 的 what 不认识：{other:?}")),
+            };
+            Ok(Control::SimAction { action })
+        }
         "sim-focus" => {
             let exe = value
                 .get("exe")
@@ -205,6 +240,23 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
             app.cursor_override = None;
             json!({"ok": true})
         }
+        Control::SimSay { text, ms } => {
+            app.world.say(text, app.clock.mono(), ms);
+            json!({"ok": true})
+        }
+        Control::SimAction { action } => {
+            let effects = app.world.handle(Event::Action(action));
+            let mut failed = None;
+            for effect in effects {
+                if let Err(e) = app.execute(effect) {
+                    failed = Some(e.to_string());
+                }
+            }
+            match failed {
+                Some(e) => error(&format!("动作出错：{e}")),
+                None => json!({"ok": true, "needs": needs_json(app)}),
+            }
+        }
         Control::SimFocus { exe, title } => {
             let info = whisker_core::apps::classify(&exe, &title);
             let now = app.clock.unix();
@@ -280,6 +332,9 @@ fn status(app: &App) -> Value {
         "monitor": app.monitor,
         "pose": pose_json(&pose),
         "perception": perception_json(app),
+        "behavior": app.world.behavior().label(),
+        "needs": needs_json(app),
+        "speech": app.world.speech(app.clock.mono()).map(str::to_string),
         "memory": memory,
         "session": session,
         "monitors": monitors,
@@ -361,6 +416,19 @@ fn frame(app: &mut App, path: Option<PathBuf>) -> Value {
         "path": display_path(&path),
         "width": captured.width,
         "height": captured.height,
+    })
+}
+
+/// 数值现状。
+fn needs_json(app: &App) -> Value {
+    let n = app.world.needs();
+    json!({
+        "hunger": (n.hunger * 10.0).round() / 10.0,
+        "thirst": (n.thirst * 10.0).round() / 10.0,
+        "fatigue": (n.fatigue * 10.0).round() / 10.0,
+        "weight": (n.weight * 10.0).round() / 10.0,
+        "happiness": (n.happiness * 10.0).round() / 10.0,
+        "mood": (app.world.mood() * 100.0).round() / 100.0,
     })
 }
 

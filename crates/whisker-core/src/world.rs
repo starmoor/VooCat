@@ -5,11 +5,13 @@
 use crate::{
     anim::Anim,
     apps::AppInfo,
+    behavior::{Behavior, BehaviorState, Context as BehaviorContext, clamp_point},
     effect::Effect,
     event::Event,
     geom::{Point, Rect},
     logging::LogLevel,
     perceive::{MouseKind, Perception, Signal},
+    stats::{BodyState, Stats},
     time::{MonoMs, UnixMs},
 };
 
@@ -22,6 +24,8 @@ const IDLE_FRAME_MS: u64 = 83;
 const BLINK_FRAME_MS: u64 = 33;
 /// 光标贴着猫时提高轮询频率，让它及时变得可点或者可穿透。
 const NEAR_POLL_MS: u64 = 16;
+/// 走动、追逐、敲键盘这些动作要密一些的帧才顺。
+const ANIM_FRAME_MS: u64 = 33;
 /// 光标远离时少查几次。
 const FAR_POLL_MS: u64 = 80;
 /// “靠近”的范围：窗口四周外扩这么多像素。
@@ -51,6 +55,14 @@ pub struct World {
     signals: Vec<Signal>,
     /// 最近一次现状事件带来的墙钟。内核自己不会看时间，退出封盘时要靠它。
     last_now: Option<UnixMs>,
+    /// 行为层：现在做什么、往哪走、说什么。
+    behavior: BehaviorState,
+    /// 数值：饥饿、口渴、疲劳、肥胖、开心。
+    stats: Stats,
+    /// 上一次上报现状的单调时刻，数值按它推进。
+    last_observe: Option<MonoMs>,
+    /// 物理像素比逻辑像素。
+    scale: f32,
 }
 
 impl World {
@@ -71,6 +83,10 @@ impl World {
             perception: Perception::new(),
             signals: Vec::new(),
             last_now: None,
+            behavior: BehaviorState::new(pos, seed ^ 0x9E37_79B9_7F4A_7C15),
+            stats: Stats::default(),
+            last_observe: None,
+            scale: 1.0,
         };
         world.pos = world.clamped(pos);
         world
@@ -121,7 +137,9 @@ impl World {
 
     /// 动画帧的间隔，眨眼时更短。
     fn frame_interval(&self) -> u64 {
-        if self.anim.is_blinking() {
+        if self.behavior.is_animated() {
+            ANIM_FRAME_MS
+        } else if self.anim.is_blinking() {
             BLINK_FRAME_MS
         } else {
             IDLE_FRAME_MS
@@ -158,8 +176,38 @@ impl World {
         last_tick.is_none_or(|last_tick| self.ms_until_frame(last_tick, now) == 0)
     }
 
+    /// 这一刻的姿态：呼吸、眨眼、视线来自动画层，动作来自行为层。
     pub fn pose(&self, now: MonoMs) -> crate::pose::Pose {
-        self.anim.pose(now)
+        self.behavior.pose(now, &self.anim.pose(now))
+    }
+
+    /// 猫此刻在做什么。
+    pub fn behavior(&self) -> Behavior {
+        self.behavior.current
+    }
+
+    /// 数值现状。
+    pub fn needs(&self) -> crate::stats::Needs {
+        self.stats.needs()
+    }
+
+    /// 情绪值，-1 到 1。负的蔫，正的欢。
+    pub fn mood(&self) -> f32 {
+        self.stats.mood()
+    }
+
+    /// 让猫说一句话，`ms` 毫秒后收起。
+    pub fn say(&mut self, text: impl Into<String>, now: MonoMs, ms: u64) {
+        self.behavior.say(text, now, ms);
+    }
+
+    /// 此刻该显示的话。
+    pub fn speech(&self, now: MonoMs) -> Option<&str> {
+        self.behavior
+            .bubble
+            .as_ref()
+            .filter(|b| now <= b.until)
+            .map(|b| b.text.as_str())
     }
 
     pub fn handle(&mut self, event: Event) -> Vec<Effect> {
@@ -206,7 +254,13 @@ impl World {
                 size,
                 work,
                 head_offset,
+                scale,
             } => {
+                self.scale = if scale.is_finite() && scale > 0.0 {
+                    scale
+                } else {
+                    1.0
+                };
                 self.size = Point::new(size.x.max(1), size.y.max(1));
                 self.work = work;
                 self.head_offset = head_offset;
@@ -249,8 +303,37 @@ impl World {
             }
             Event::Observe { now, mono, idle_ms } => {
                 self.last_now = Some(now);
+                let dt = self
+                    .last_observe
+                    .map(|last| mono.0.saturating_sub(last.0))
+                    .unwrap_or(0)
+                    .min(5000);
+                self.last_observe = Some(mono);
                 self.perception.tick(mono, now, idle_ms, &mut self.signals);
-                self.usage_effects()
+                // 睡觉时按睡觉的速率演化数值。
+                let body = if self.behavior.current == Behavior::Sleep {
+                    BodyState::Sleeping
+                } else {
+                    BodyState::Awake
+                };
+                self.stats.advance(body, dt);
+                let mut effects = self.usage_effects();
+                let rect = self.rect();
+                let ctx = BehaviorContext {
+                    perception: &self.perception,
+                    needs: self.stats.needs(),
+                    window: rect,
+                    work: self.work,
+                    scale: self.scale,
+                };
+                if let Some(pos) = self.behavior.tick(mono, dt, &ctx) {
+                    let pos = clamp_point(pos, &self.work, &rect);
+                    if pos != self.pos {
+                        self.pos = pos;
+                        effects.push(Effect::MoveWindow { pos });
+                    }
+                }
+                effects
             }
             Event::Lifecycle { what, now } => {
                 self.perception.lifecycle(what, now, &mut self.signals);
@@ -258,6 +341,10 @@ impl World {
             }
             Event::Windows(list) => {
                 self.perception.snapshot_windows(list);
+                vec![]
+            }
+            Event::Action(action) => {
+                self.stats.apply(action);
                 vec![]
             }
             Event::InputAvailable(available) => {
@@ -484,6 +571,7 @@ mod tests {
             size: Point::new(192, 192),
             work: Rect::new(0, 0, 1920, 1040),
             head_offset: Point::new(129, 69),
+            scale: 1.0,
         });
         assert_eq!(w.head_center(), Point::new(229, 169));
         // 光标远在左边，猫转身朝左，头镜像到窗口的另一侧。
@@ -529,6 +617,7 @@ mod tests {
             size: Point::new(384, 384),
             work: Rect::new(0, 0, 300, 300),
             head_offset: Point::new(192, 96),
+            scale: 1.0,
         });
         // 工作区比窗口小，贴左上角。
         assert_eq!(w.pos, Point::new(0, 0));

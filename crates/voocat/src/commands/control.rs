@@ -196,6 +196,30 @@ pub fn sim_session(opts: &Opts, json: bool) -> io::Result<i32> {
     )
 }
 
+/// 测试用：让猫说一句话。
+pub fn sim_say(opts: &Opts, json: bool) -> io::Result<i32> {
+    let text = opts
+        .get("text")
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "sim-say 需要 --text"))?;
+    let mut request = json!({"cmd": "sim-say", "text": text});
+    if let Some(ms) = opts.number::<u64>("ms").map_err(io::Error::other)? {
+        request["ms"] = json!(ms);
+    }
+    finish(call(opts, request), json, |_| "已让它说话".to_string())
+}
+
+/// 测试用：对猫做一件事。
+pub fn sim_action(opts: &Opts, json: bool) -> io::Result<i32> {
+    let what = opts
+        .get("what")
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "sim-action 需要 --what"))?;
+    finish(
+        call(opts, json!({"cmd": "sim-action", "what": what})),
+        json,
+        |_| "已做这个动作".to_string(),
+    )
+}
+
 /// 测试用：撤销光标注入。
 pub fn sim_release(opts: &Opts, json: bool) -> io::Result<i32> {
     finish(call(opts, json!({"cmd": "sim-release"})), json, |_| {

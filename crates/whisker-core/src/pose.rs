@@ -1,8 +1,26 @@
 //! Pose：猫的全部可动参数。动画就是随时间改这些数，画法只读它们。
 
 /// 眼睛睁开程度，0 到 1。闭眼时画成一道弧线。
+/// 整个窗口的逻辑画布：上面 96 给气泡，下面 192 是猫。
+pub const SCENE_SIZE: (f32, f32) = (192.0, 288.0);
+/// 猫那块 192×192 区域的上沿在窗口里的纵向偏移。
+pub const CAT_TOP: f32 = 96.0;
+/// 站姿下头部中心在猫的那块区域里的位置。
+pub const HEAD_CENTER: (f32, f32) = (129.0, 69.0);
+
+/// 身体的大形态。站着、坐着、趴着三种，腿和身体的画法不同。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum BodyMode {
+    #[default]
+    Stand,
+    Sit,
+    /// 趴着，睡觉或趴窝时用。
+    Lie,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Pose {
+    pub mode: BodyMode,
     /// 身体整体的偏移，逻辑像素。
     pub body_dx: f32,
     pub body_dy: f32,
@@ -33,11 +51,25 @@ pub struct Pose {
     pub tail_wag: f32,
     /// 朝左。默认朝右。
     pub flip: bool,
+    /// 两只前爪各抬起多少，逻辑像素。坐着敲键盘时用。
+    pub paw_lift: [f32; 2],
+    /// 身边的小道具。
+    pub prop: Prop,
+}
+
+/// 猫身边的小道具。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Prop {
+    #[default]
+    None,
+    Keyboard,
+    Nest,
 }
 
 impl Default for Pose {
     fn default() -> Self {
         Pose {
+            mode: BodyMode::Stand,
             body_dx: 0.0,
             body_dy: 0.0,
             body_squash: 1.0,
@@ -57,6 +89,8 @@ impl Default for Pose {
             tail_lift: 0.0,
             tail_wag: 0.0,
             flip: false,
+            paw_lift: [0.0; 2],
+            prop: Prop::None,
         }
     }
 }

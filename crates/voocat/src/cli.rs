@@ -24,11 +24,13 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   sim-cursor          测试用：注入光标位置，--x --y [--secs]
   sim-drag            测试用：模拟一次左键拖动，--dx --dy
   sim-release         测试用：撤销光标注入
+  sim-say             测试用：让猫说一句话，--text [--ms]
+  sim-action          测试用：喂食喝水玩耍摸头，--what eat|drink|play|snack|pet
   sim-focus           测试用：注入一次前台窗口切换，--exe --title
   sim-idle            测试用：注入空闲时长，--ms [--secs]
   sim-session         测试用：注入锁屏等事件，--what lock|unlock|connect|disconnect|suspend|resume
   usage               读某一天的使用记录汇总，--day 2026-12-15，默认今天
-  render              headless 把猫画成 PNG，用来验渲染
+  render              headless 把猫画成 PNG，用来验渲染；--say 文字 画带气泡的整窗
   selftest            headless 自检，不建窗口
   version             打印版本
   help                显示本帮助
@@ -236,7 +238,7 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
         }
         Some("render") => run_command(
             commands::render::run,
-            &Opts::parse(&tail, &["out", "scale", "pose"], &[])?,
+            &Opts::parse(&tail, &["out", "scale", "pose", "say"], &[])?,
             json,
         ),
         Some("run") => settle(
@@ -275,6 +277,16 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
         ),
         Some("sim-session") => run_command(
             commands::control::sim_session,
+            &Opts::parse(&tail, &["id", "what"], &[])?,
+            json,
+        ),
+        Some("sim-say") => run_command(
+            commands::control::sim_say,
+            &Opts::parse(&tail, &["id", "text", "ms"], &[])?,
+            json,
+        ),
+        Some("sim-action") => run_command(
+            commands::control::sim_action,
             &Opts::parse(&tail, &["id", "what"], &[])?,
             json,
         ),

@@ -4,6 +4,7 @@ use crate::{
     apps::Category,
     geom::Point,
     perceive::{Lifecycle, MouseKind, WindowInfo},
+    stats::Action,
     time::{MonoMs, UnixMs},
 };
 
@@ -33,6 +34,8 @@ pub enum Event {
         size: Point,
         work: crate::geom::Rect,
         head_offset: Point,
+        /// 物理像素比逻辑像素，行为层的速度按它换算。
+        scale: f32,
     },
     /// 用户要求弹出菜单。
     MenuRequest,
@@ -76,4 +79,6 @@ pub enum Event {
     Windows(Vec<WindowInfo>),
     /// 输入设备此刻能不能读到。锁屏或远程桌面断开时读不到。
     InputAvailable(bool),
+    /// 有人对猫做了一件事：喂食、喝水、玩耍、摸头。
+    Action(Action),
 }

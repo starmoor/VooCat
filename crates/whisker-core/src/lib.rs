@@ -3,6 +3,7 @@
 
 pub mod anim;
 pub mod apps;
+pub mod behavior;
 pub mod effect;
 pub mod event;
 pub mod geom;
@@ -10,6 +11,7 @@ pub mod logging;
 pub mod paths;
 pub mod perceive;
 pub mod pose;
+pub mod stats;
 pub mod time;
 pub mod usage;
 pub mod world;

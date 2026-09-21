@@ -1,0 +1,269 @@
+//! 文字：用系统字体把一段话排成行再栅格化。逐字符排版，中文够用，不做连写与复杂断词。
+//! 栅格化按画布的像素缩放来做，所以放大后边缘依然清晰。
+
+use std::io;
+
+use ab_glyph::{Font as _, FontArc, FontVec, PxScale, ScaleFont};
+use tiny_skia::Color;
+
+use crate::canvas::Canvas;
+
+pub struct Font {
+    font: FontArc,
+}
+
+impl Font {
+    /// 从字体文件的字节加载。`index` 是 ttc 合集里第几个字面，普通字体填 0。
+    pub fn from_bytes(bytes: Vec<u8>, index: u32) -> Option<Font> {
+        FontVec::try_from_vec_and_index(bytes, index)
+            .ok()
+            .map(FontArc::new)
+            .map(|font| Font { font })
+    }
+
+    /// 按候选表找第一个能加载的中文字体。Windows 是微软雅黑，macOS 是冬青黑体或苹方。
+    pub fn load_system() -> io::Result<Font> {
+        const CANDIDATES: &[(&str, u32)] = &[
+            (r"C:\Windows\Fonts\msyh.ttc", 0),
+            (r"C:\Windows\Fonts\msyhbd.ttc", 0),
+            (r"C:\Windows\Fonts\simhei.ttf", 0),
+            (r"C:\Windows\Fonts\Deng.ttf", 0),
+            ("/System/Library/Fonts/Hiragino Sans GB.ttc", 0),
+            ("/System/Library/Fonts/STHeiti Medium.ttc", 0),
+            ("/System/Library/Fonts/PingFang.ttc", 0),
+            ("/System/Library/Fonts/Supplemental/Arial Unicode.ttf", 0),
+        ];
+        let mut last: Option<io::Error> = None;
+        for (path, index) in CANDIDATES {
+            match std::fs::read(path) {
+                Ok(bytes) => {
+                    if let Some(font) = Font::from_bytes(bytes, *index) {
+                        return Ok(font);
+                    }
+                    last = Some(io::Error::other(format!("{path} 解析不出字面")));
+                }
+                Err(e) => last = Some(e),
+            }
+        }
+        Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!(
+                "找不到可用的中文字体：{}",
+                last.map(|e| e.to_string()).unwrap_or_default()
+            ),
+        ))
+    }
+}
+
+/// 排好版的一段话。尺寸单位是逻辑像素。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Layout {
+    pub lines: Vec<String>,
+    /// 最宽一行的宽度。
+    pub width: f32,
+    pub height: f32,
+    /// 字号。
+    pub size: f32,
+    pub line_height: f32,
+    /// 第一行基线离顶部的距离。
+    pub ascent: f32,
+}
+
+/// 把 `text` 排进宽度不超过 `max_width` 的版面。`\n` 强制换行，其余按宽度折行。
+pub fn layout(font: &Font, size: f32, text: &str, max_width: f32) -> Layout {
+    let scaled = font.font.as_scaled(PxScale { x: size, y: size });
+    let line_height = (scaled.ascent() - scaled.descent()) * 1.3;
+    let advance = |ch: char| scaled.h_advance(scaled.font.glyph_id(ch));
+    let mut lines = Vec::new();
+    for paragraph in text.split('\n') {
+        wrap_paragraph(paragraph, max_width, advance, &mut lines);
+    }
+    let width = lines
+        .iter()
+        .map(|line| line.chars().map(advance).sum::<f32>())
+        .fold(0.0, f32::max)
+        .min(max_width.max(0.0));
+    Layout {
+        height: line_height * lines.len() as f32,
+        lines,
+        width,
+        size,
+        line_height,
+        ascent: scaled.ascent(),
+    }
+}
+
+fn wrap_paragraph(
+    paragraph: &str,
+    max_width: f32,
+    advance: impl Fn(char) -> f32,
+    lines: &mut Vec<String>,
+) {
+    let chars: Vec<char> = paragraph.chars().collect();
+    if chars.is_empty() {
+        lines.push(String::new());
+        return;
+    }
+    let mut start = 0usize;
+    while start < chars.len() {
+        // 行首不留空格。
+        while start < chars.len() && chars[start] == ' ' {
+            start += 1;
+        }
+        if start >= chars.len() {
+            break;
+        }
+        let mut end = start;
+        let mut width = 0.0;
+        let mut last_break = None;
+        while end < chars.len() {
+            let w = advance(chars[end]);
+            if end > start && width + w > max_width {
+                break;
+            }
+            width += w;
+            end += 1;
+            // 下一个字符前可以换行：CJK 随处可断，西文只在空格之后断；收尾标点不能打头。
+            let next = chars.get(end).copied();
+            let after_space = chars[end - 1] == ' ';
+            if next.is_some_and(|c| is_break_before(c) || (after_space && !is_closing(c))) {
+                last_break = Some(end);
+            }
+        }
+        let cut = if end >= chars.len() {
+            end
+        } else if chars[end] == ' ' {
+            // 放不下的是个空格：把它留在行尾，下一行从下一个字开始。
+            end + 1
+        } else {
+            last_break.filter(|b| *b > start).unwrap_or(end)
+        };
+        lines.push(chars[start..cut].iter().collect());
+        start = cut;
+    }
+}
+
+/// 收尾的标点，不能出现在一行的开头。
+fn is_closing(c: char) -> bool {
+    matches!(
+        c,
+        '，' | '。'
+            | '！'
+            | '？'
+            | '、'
+            | '：'
+            | '；'
+            | '）'
+            | '」'
+            | '』'
+            | '…'
+            | ','
+            | '.'
+            | '!'
+            | '?'
+            | ')'
+            | ']'
+    )
+}
+
+/// 这个字前面能不能换行。CJK 随处可断，收尾标点除外。
+fn is_break_before(c: char) -> bool {
+    !is_closing(c)
+        && matches!(c as u32, 0x2E80..=0x9FFF | 0xF900..=0xFAFF | 0xFE30..=0xFE4F | 0xFF00..=0xFFEF)
+}
+
+/// 把排好的字画到画布上。`origin` 是版面左上角的逻辑坐标。
+pub fn draw(cv: &mut Canvas, font: &Font, layout: &Layout, origin: (f32, f32), color: Color) {
+    let s = cv.scale();
+    // 字形按像素尺寸栅格化，位置也换算到像素，缩小放大都清晰。
+    let scale = PxScale {
+        x: layout.size * s,
+        y: layout.size * s,
+    };
+    let scaled = font.font.as_scaled(scale);
+    let mut baseline = (origin.1 + layout.ascent) * s;
+    for line in &layout.lines {
+        let mut x = origin.0 * s;
+        for ch in line.chars() {
+            let id = scaled.font.glyph_id(ch);
+            if let Some(glyph) = scaled.font.outline_glyph(ab_glyph::Glyph {
+                id,
+                scale,
+                position: ab_glyph::point(x, baseline),
+            }) {
+                let bounds = glyph.px_bounds();
+                let width = bounds.width().ceil().max(0.0) as u32;
+                let height = bounds.height().ceil().max(0.0) as u32;
+                let mut coverage = vec![0.0; (width * height) as usize];
+                glyph.draw(|gx, gy, c| {
+                    if let Some(slot) = coverage.get_mut(gy as usize * width as usize + gx as usize)
+                    {
+                        *slot = c;
+                    }
+                });
+                cv.paint_coverage(
+                    bounds.min.x.floor() as i32,
+                    bounds.min.y.floor() as i32,
+                    width,
+                    height,
+                    &coverage,
+                    color,
+                );
+            }
+            x += scaled.h_advance(id);
+        }
+        baseline += layout.line_height * s;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 测试环境不一定有中文字体，排版逻辑用假字宽验证。
+    fn fake_layout(text: &str, max_width: f32) -> Vec<String> {
+        let mut lines = Vec::new();
+        for paragraph in text.split('\n') {
+            wrap_paragraph(
+                paragraph,
+                max_width,
+                |c| if c == ' ' { 3.0 } else { 10.0 },
+                &mut lines,
+            );
+        }
+        lines
+    }
+
+    #[test]
+    fn cjk_breaks_anywhere_except_before_punctuation() {
+        assert_eq!(
+            fake_layout("今天天气不错我们去公园吧", 60.0),
+            vec!["今天天气不错", "我们去公园吧"]
+        );
+        // 句号不能打头，所以“吧”被一起带到下一行。
+        assert_eq!(
+            fake_layout("今天天气不错我们去公园吧。", 60.0),
+            vec!["今天天气不错", "我们去公园", "吧。"]
+        );
+    }
+
+    #[test]
+    fn latin_breaks_at_spaces() {
+        assert_eq!(
+            fake_layout("hello world foo", 95.0),
+            vec!["hello ", "world foo"]
+        );
+        // 放不下一个词时才硬切。
+        assert_eq!(fake_layout("hello world", 50.0), vec!["hello ", "world"]);
+        // 没有空格的长词硬切。
+        assert_eq!(
+            fake_layout("abcdefghij", 30.0),
+            vec!["abc", "def", "ghi", "j"]
+        );
+    }
+
+    #[test]
+    fn explicit_newlines_and_empty() {
+        assert_eq!(fake_layout("a\n\nb", 100.0), vec!["a", "", "b"]);
+    }
+}

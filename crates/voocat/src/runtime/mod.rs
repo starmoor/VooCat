@@ -15,7 +15,7 @@ use std::{
     time::Duration,
 };
 
-use whisker_core::pose::Pose;
+use whisker_core::pose::{CAT_TOP, HEAD_CENTER, Pose};
 use whisker_core::{
     effect::Effect,
     event::Event,
@@ -34,6 +34,8 @@ use whisker_platform::{
 use whisker_render::{
     cat::{self, Look},
     frame::Frame,
+    scene,
+    text::Font,
 };
 
 /// 同 id 的实例已经在跑。
@@ -83,6 +85,8 @@ struct App {
     surface: Option<Box<dyn Surface>>,
     world: World,
     look: Look,
+    /// 中文字体，画气泡用。加载不到就没有气泡。
+    font: Option<Font>,
     /// 逻辑像素到物理像素的缩放。
     scale: f32,
     /// 用户用 --scale 钉死了缩放，之后不再跟显示器的 DPI。
@@ -191,7 +195,8 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
     };
     let mut scale = opts.scale.unwrap_or(1.0);
     let look = Look::orange();
-    let frame = render(&look, scale, &Pose::default())?;
+    let frame =
+        cat::render(&Pose::default(), &look, scale).ok_or_else(|| io::Error::other("渲染失败"))?;
     let size = Point::new(frame.width as i32, frame.height as i32);
     let primary = Monitor::primary(&monitors)
         .copied()
@@ -284,6 +289,7 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         surface,
         world: World::new(pos, size, primary.work, seed_hasher.finish()),
         look,
+        font: Font::load_system().ok(),
         scale,
         scale_pinned: opts.scale.is_some(),
         frame,
@@ -368,8 +374,17 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
     result
 }
 
-fn render(look: &Look, scale: f32, pose: &Pose) -> io::Result<Frame> {
-    cat::render(pose, look, scale).ok_or_else(|| io::Error::other("渲染失败"))
+/// 画一整窗：猫加上它此刻的话。没有字体就只画猫。
+fn render(app: &App, pose: &Pose) -> io::Result<Frame> {
+    let speech = app.font.as_ref().and_then(|font| {
+        app.world
+            .speech(app.clock.mono())
+            .and_then(|text| scene::render(pose, &app.look, Some(text), font, app.scale).ok())
+    });
+    if let Some(scene) = speech {
+        return Ok(scene.frame);
+    }
+    cat::render(pose, &app.look, app.scale).ok_or_else(|| io::Error::other("渲染失败"))
 }
 
 fn default_pos(size: Point, primary: &Monitor) -> Point {
@@ -599,7 +614,7 @@ impl App {
             }
             Effect::Present => {
                 let pose = self.world.pose(self.clock.mono());
-                self.frame = render(&self.look, self.scale, &pose)?;
+                self.frame = render(self, &pose)?;
                 self.frames += 1;
                 if let Some(surface) = self.surface.as_mut() {
                     surface.present(&self.frame)?;
@@ -664,7 +679,7 @@ impl App {
 
     /// 把当前的窗口尺寸、可活动范围、头部位置告诉内核。
     fn relayout(&mut self) -> io::Result<()> {
-        let probe = render(&self.look, self.scale, &self.world.pose(self.clock.mono()))?;
+        let probe = render(self, &self.world.pose(self.clock.mono()))?;
         let size = Point::new(probe.width as i32, probe.height as i32);
         // 可活动范围是所有显示器工作区的并集，猫才能被拖到副屏去。
         let work = self
@@ -674,14 +689,16 @@ impl App {
             .map(|m| m.work)
             .reduce(Rect::union)
             .unwrap_or_default();
+        // 头在窗口里的位置：猫那块区域上方还留着放气泡的 96。
         let head_offset = Point::new(
-            (cat::HEAD_CENTER.0 * self.scale).round() as i32,
-            (cat::HEAD_CENTER.1 * self.scale).round() as i32,
+            (HEAD_CENTER.0 * self.scale).round() as i32,
+            ((CAT_TOP + HEAD_CENTER.1) * self.scale).round() as i32,
         );
         self.feed(vec![Event::Layout {
             size,
             work,
             head_offset,
+            scale: self.scale,
         }])
     }
 }

@@ -163,6 +163,77 @@ impl Canvas {
         self.scratch = Some(pixmap);
     }
 
+    /// 在像素坐标处盖一层覆盖率遮罩，按 `color` 上色。覆盖率按行优先排列，取值 0 到 1。
+    /// 文字与非矢量贴图用得上。越界的部分自动裁掉。
+    pub fn paint_coverage(
+        &mut self,
+        x: i32,
+        y: i32,
+        width: u32,
+        height: u32,
+        coverage: &[f32],
+        color: Color,
+    ) {
+        let (cw, ch) = self.pixel_size();
+        // tiny-skia 的颜色分量都是 0 到 1 的浮点，不是 u8。先预乘再换算到 0 到 255。
+        let a = color.alpha();
+        let (red, green, blue) = (
+            color.red() * a * 255.0,
+            color.green() * a * 255.0,
+            color.blue() * a * 255.0,
+        );
+        let alpha255 = a * 255.0;
+        for row in 0..height {
+            let py = y + row as i32;
+            if py < 0 || py >= ch as i32 {
+                continue;
+            }
+            for col in 0..width {
+                let px = x + col as i32;
+                if px < 0 || px >= cw as i32 {
+                    continue;
+                }
+                let Some(c) = coverage.get((row * width + col) as usize) else {
+                    return;
+                };
+                let c = c.clamp(0.0, 1.0);
+                if c <= 0.0 {
+                    continue;
+                }
+                let i = (py as usize * cw as usize + px as usize) * 4;
+                let keep = 1.0 - a * c;
+                let px8 = &mut self.pixmap.data_mut()[i..i + 4];
+                for (channel, src) in px8.iter_mut().zip([red, green, blue]) {
+                    *channel = (src * c + f32::from(*channel) * keep)
+                        .round()
+                        .clamp(0.0, 255.0) as u8;
+                }
+                px8[3] = (alpha255 * c + f32::from(px8[3]) * keep)
+                    .round()
+                    .clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+
+    /// 把一张预乘像素图贴到画布上，左上角在逻辑坐标 `(x, y)`。两者按像素一比一对应。
+    pub fn paste(&mut self, pixmap: &Pixmap, x: f32, y: f32) {
+        let px = (x * self.scale).round() as i32;
+        let py = (y * self.scale).round() as i32;
+        self.pixmap.draw_pixmap(
+            px,
+            py,
+            pixmap.as_ref(),
+            &PixmapPaint::default(),
+            Transform::identity(),
+            None,
+        );
+    }
+
+    /// 逻辑坐标到像素的缩放。文字要按它栅格化才清晰。
+    pub fn scale(&self) -> f32 {
+        self.scale
+    }
+
     pub fn into_frame(self) -> Frame {
         Frame::from_pixmap(self.pixmap)
     }

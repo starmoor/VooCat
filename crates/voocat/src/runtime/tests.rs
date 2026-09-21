@@ -88,7 +88,7 @@ pub(super) fn app(
     drop(control_tx);
     let clock = Clock::new();
     let look = Look::orange();
-    let frame = render(&look, 1.0, &Pose::default()).unwrap();
+    let frame = cat::render(&Pose::default(), &look, 1.0).unwrap();
     let size = Point::new(frame.width as i32, frame.height as i32);
     let work = Monitor::primary(&monitors)
         .map(|m| m.work)
@@ -99,6 +99,7 @@ pub(super) fn app(
         surface,
         world: World::new(pos, size, work, 7),
         look,
+        font: None,
         scale: 1.0,
         scale_pinned: true,
         frame,
