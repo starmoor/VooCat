@@ -22,7 +22,7 @@ impl Default for Persona {
     }
 }
 
-/// 从 `config/persona.toml` 读人设。文件不存在或读不出来都用默认，只记一条警告。
+/// 从 `config/persona.toml` 读人设。文件不存在就用默认；读不出来、写错了也用默认，但带一条警告。
 #[derive(serde::Deserialize, Default)]
 #[serde(default, deny_unknown_fields)]
 struct PersonaFile {
@@ -31,8 +31,15 @@ struct PersonaFile {
 }
 
 pub fn load_persona(path: &std::path::Path) -> (Persona, Option<String>) {
-    let Ok(text) = std::fs::read_to_string(path) else {
-        return (Persona::default(), None);
+    let text = match std::fs::read_to_string(path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return (Persona::default(), None),
+        Err(e) => {
+            return (
+                Persona::default(),
+                Some(format!("{} 读不出来，人设用默认：{e}", path.display())),
+            );
+        }
     };
     match toml::from_str::<PersonaFile>(&text) {
         Ok(file) => {
@@ -193,6 +200,39 @@ pub fn situation(reason: &Reason, fallback: &str) -> String {
 #[cfg(test)]
 mod cases {
     use super::*;
+
+    #[test]
+    fn persona_file_is_read_or_reported() {
+        let dir = std::env::temp_dir().join(format!("voocat-persona-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("persona.toml");
+        // 没有文件：默认人设，不报警。
+        let (persona, warning) = load_persona(&path);
+        assert_eq!(persona.name, "团子");
+        assert!(warning.is_none());
+        std::fs::write(&path, "name = \"咪咪\"\ntraits = \"高冷\"\n").unwrap();
+        let (persona, warning) = load_persona(&path);
+        assert_eq!(persona.name, "咪咪");
+        assert_eq!(persona.traits, "高冷");
+        assert!(warning.is_none());
+        // 字段写错：默认人设，带一条指名道姓的警告。
+        std::fs::write(&path, "nam = \"咪咪\"\n").unwrap();
+        let (persona, warning) = load_persona(&path);
+        assert_eq!(persona.name, "团子");
+        assert!(
+            warning
+                .as_deref()
+                .unwrap_or_default()
+                .contains("persona.toml")
+        );
+        // 目录放在文件的位置上算读不出来，不是不存在。
+        std::fs::remove_file(&path).unwrap();
+        std::fs::create_dir(&path).unwrap();
+        let (_, warning) = load_persona(&path);
+        assert!(warning.is_some(), "读失败要报出来，不能当成没写");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn clock_and_day_part() {

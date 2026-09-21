@@ -112,6 +112,7 @@
 - 配置在 `<数据根>/config/llm.toml`：`provider`、`model`、`api_key`、`base_url`、`enabled`，写错字段名直接报错。没有配置文件时看环境变量 `ZHIPU_API_KEY`、`DEEPSEEK_API_KEY`，GLM 优先。key 不进日志，`Provider` 的 Debug 是手写的。
 - 人设在 `<数据根>/config/persona.toml`：`name`、`traits`。不写用默认的“团子”。
 - 关于主人的记忆是实例档案里的 `memory`，最多 60 条，每次思考都整份带进提示词。没配大模型时记忆也存在，配上就能用。聊天历史只留在内存里，最近 12 条，退出即忘。
+- 发出去的只有软件名与类目，窗口标题不进提示词。主人说的话最多 500 字，超了管道上就报错。
 - 模型的话经 `clean_speech` 整理成一句：去掉成对包住整句的引号，换行并成空格，再交给 `World::say` 截到 48 字。
 - `voocat llm ping` 探活，读配置、发一句最短的话、报耗时。`voocat chat --text 话` 把话转给运行中的实例，回答出现在气泡与日志的 `say` 行；没配大模型时报错。
 - 测试里的脑子用 `Brain::fake`，应答函数由测试给，不开网络。`Brain::start` 会真的发请求，测试里不要碰。
@@ -176,10 +177,10 @@
 | crates/voocat/src/profile.rs | 实例档案：每个实例自己的数值、位置与心思进度，存成 JSON。启动时读，运行中定期写。 | 175 |
 | crates/voocat/src/reminders.rs | 手动定时提醒：用户在命令行里加的提醒，存成 JSON，运行中的实例启动时读入。 | 205 |
 | crates/voocat/src/runtime/brain.rs | 脑子：把现状交给大模型，决定说什么、做什么。工具就是猫的能力清单， | 518 |
-| crates/voocat/src/runtime/context.rs | 提示词：把猫的身份、现状与刚发生的事整理成给大模型的话。只做文字，不发请求。 | 235 |
-| crates/voocat/src/runtime/control.rs | 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。 | 680 |
+| crates/voocat/src/runtime/context.rs | 提示词：把猫的身份、现状与刚发生的事整理成给大模型的话。只做文字，不发请求。 | 275 |
+| crates/voocat/src/runtime/control.rs | 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。 | 706 |
 | crates/voocat/src/runtime/driver.rs | 驱动：窗口事件翻成内核事件，内核效果交给平台执行。运行时的“手脚”。 | 489 |
-| crates/voocat/src/runtime/mod.rs | 实例运行时：主循环。窗口消息、控制通道、节拍翻成 Event 喂给内核，Effect 交给平台执行。 | 613 |
+| crates/voocat/src/runtime/mod.rs | 实例运行时：主循环。窗口消息、控制通道、节拍翻成 Event 喂给内核，Effect 交给平台执行。 | 619 |
 | crates/voocat/src/runtime/sensors.rs | 感知接线：把平台的查询结果翻成内核事件。前台窗口、空闲时长、可见窗口快照都在这里。 | 164 |
 | crates/voocat/src/runtime/tests.rs | 运行时主循环的测试：假窗口配 headless 平台，搭出不碰 OS 的实例。 | 614 |
 | crates/voocat/src/usage_log.rs | 使用记录的落盘与读回：按天一个 JSONL 文件，每行一个焦点时段。只有传感器中枢往里写。 | 298 |

@@ -32,7 +32,7 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   sim-clock           测试用：把时区偏移整个换成 --offset-secs 秒，28800 是北京时间 [--secs 600]
   usage               读某一天的使用记录汇总，--day 2026-12-15，默认今天
   llm ping            探活：读大模型配置，发一句最短的话
-  chat --text 话      跟猫说一句话，回答出现在猫的气泡与日志里
+  chat                跟猫说一句话，--text 话；回答出现在猫的气泡与日志里
   reminder list       列出手动定时提醒
   reminder add        加一条：--text 话 --every 45m [--from 9:00 --to 18:00]
   reminder remove     删一条：--id 提醒编号，形如 r123

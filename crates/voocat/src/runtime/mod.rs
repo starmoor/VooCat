@@ -384,15 +384,21 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         notes: saved.as_ref().map(|p| p.memory.clone()).unwrap_or_default(),
     };
     match crate::llm_config::load(&app.dirs) {
-        Ok(Some(llm)) => {
-            let client = whisker_llm::Client::new(BRAIN_READ_TIMEOUT)
-                .map_err(|e| io::Error::other(e.to_string()))?;
-            app.logger.info(
-                "run",
-                &format!("大模型 {}，配置来自 {}", llm.describe(), llm.source),
-            );
-            app.brain = Some(brain::Brain::start(client, llm.provider, memory, persona));
-        }
+        Ok(Some(llm)) => match whisker_llm::Client::new(BRAIN_READ_TIMEOUT) {
+            Ok(client) => {
+                app.logger.info(
+                    "run",
+                    &format!("大模型 {}，配置来自 {}", llm.describe(), llm.source),
+                );
+                app.brain = Some(brain::Brain::start(client, llm.provider, memory, persona));
+            }
+            // 大模型是锦上添花，它的客户端起不来不该拦住一只猫。
+            Err(e) => {
+                app.logger
+                    .warn("run", &format!("大模型客户端起不来，先用规则版：{e}"));
+                app.memory_without_brain = memory;
+            }
+        },
         Ok(None) => {
             app.logger.info("run", "没配大模型，用规则版的心思");
             app.memory_without_brain = memory;

@@ -17,6 +17,9 @@ use whisker_core::{
 
 use super::App;
 
+/// 主人一句话的上限。它会整句进提示词与聊天历史，太长会把后面每一轮都撑大。
+const MAX_CHAT_CHARS: usize = 500;
+
 #[derive(Debug)]
 pub(super) enum Control {
     Status,
@@ -148,10 +151,14 @@ pub(super) fn parse(line: &str) -> Result<Control, String> {
             let text = value
                 .get("text")
                 .and_then(Value::as_str)
-                .ok_or("chat 需要 text")?;
-            Ok(Control::Chat {
-                text: text.trim().to_string(),
-            })
+                .ok_or("chat 需要 text")?
+                .trim()
+                .to_string();
+            // 这段话会整句进提示词与聊天历史。不设上限，一条超长输入能把后面每一轮都撑大。
+            if text.chars().count() > MAX_CHAT_CHARS {
+                return Err(format!("话太长了，最多 {MAX_CHAT_CHARS} 个字"));
+            }
+            Ok(Control::Chat { text })
         }
         "sim-say" => {
             let text = value
@@ -305,7 +312,7 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
             let local = app.local_now();
             let Some(brain) = app.brain.as_mut() else {
                 return error(
-                    "没配大模型，猫只会按模板说话。写 config/llm.toml 或设 ZHIPU_API_KEY",
+                    "没配大模型，猫只会按模板说话。写 config/llm.toml，或设 ZHIPU_API_KEY、DEEPSEEK_API_KEY",
                 );
             };
             let queued = brain.ask(&app.world, local, super::brain::Ask::Chat { text });
@@ -676,5 +683,24 @@ mod tests {
             clip(Rect::new(0, 0, 10, 10), Rect::new(10, 0, 10, 10)),
             None
         );
+    }
+
+    #[test]
+    fn chat_is_trimmed_capped_and_needs_a_brain() {
+        let (mut app, _rx) = app(monitors(), Point::new(0, 0), None);
+        let parsed = parse(r#"{"cmd":"chat","text":"  你好呀  "}"#).unwrap();
+        assert!(matches!(parsed, Control::Chat { ref text } if text == "你好呀"));
+        let long = "喵".repeat(MAX_CHAT_CHARS + 1);
+        let err = parse(&format!(r#"{{"cmd":"chat","text":"{long}"}}"#)).unwrap_err();
+        assert!(err.contains("话太长了"), "{err}");
+        // 没配大模型时明确说原因，不是悄悄没反应。
+        let reply = handle(
+            &mut app,
+            Control::Chat {
+                text: "你好呀".into(),
+            },
+        );
+        assert_eq!(reply["ok"], false);
+        assert!(reply["error"].as_str().unwrap().contains("没配大模型"));
     }
 }
