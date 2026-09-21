@@ -128,6 +128,8 @@ pub(super) fn app(
         profile_path: std::path::PathBuf::from("/tmp/voocat-test/profile.json"),
         reminders_path: std::path::PathBuf::from("/tmp/voocat-test/reminders.json"),
         last_save: MonoMs(0),
+        last_speech: None,
+        last_behavior: None,
         dirs: AppDirs {
             home: std::path::PathBuf::from("/tmp/voocat-test"),
         },

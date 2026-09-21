@@ -129,6 +129,9 @@ struct App {
     reminders_path: std::path::PathBuf,
     /// 上次写档案的单调时刻。
     last_save: MonoMs,
+    /// 上次记进日志的话与行为，变了才再记。
+    last_speech: Option<String>,
+    last_behavior: Option<whisker_core::behavior::Behavior>,
     log_path: String,
 }
 
@@ -346,6 +349,8 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         profile_path,
         reminders_path,
         last_save: MonoMs(0),
+        last_speech: None,
+        last_behavior: None,
         log_path: display_path(&log_path),
         monitor,
     };

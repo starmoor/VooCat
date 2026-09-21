@@ -121,7 +121,21 @@ impl App {
                 }
             }
             Effect::Present => {
-                let pose = self.world.pose(self.clock.mono());
+                let now = self.clock.mono();
+                // 说了什么、换了什么行为都记一笔，事后从日志就能复盘猫做过什么。
+                let speech = self.world.speech(now).map(str::to_string);
+                if speech != self.last_speech {
+                    if let Some(text) = &speech {
+                        self.logger.info("say", text);
+                    }
+                    self.last_speech = speech;
+                }
+                let behavior = self.world.behavior();
+                if Some(behavior) != self.last_behavior {
+                    self.logger.info("behavior", behavior.label());
+                    self.last_behavior = Some(behavior);
+                }
+                let pose = self.world.pose(now);
                 self.frame = render(self, &pose)?;
                 self.frames += 1;
                 if let Some(surface) = self.surface.as_mut() {
