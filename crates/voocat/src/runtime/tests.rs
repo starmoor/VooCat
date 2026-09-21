@@ -118,6 +118,7 @@ pub(super) fn app(
         usage_lock: None,
         relayout_requested: false,
         idle_override: None,
+        focus_override: None,
         sensors: None,
         frames: 0,
         started: MonoMs(0),

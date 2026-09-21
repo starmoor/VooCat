@@ -52,10 +52,11 @@ pub(super) enum Control {
     SimAction {
         action: Action,
     },
-    /// 测试用：注入一次前台窗口切换。
+    /// 测试用：注入前台窗口，`secs` 秒内真实前台不会把它冲掉。
     SimFocus {
         exe: String,
         title: String,
+        secs: u64,
     },
     /// 测试用：把空闲时长替换成给定值，持续 `secs` 秒。
     SimIdle {
@@ -166,6 +167,11 @@ pub(super) fn parse(line: &str) -> Result<Control, String> {
                     .and_then(Value::as_str)
                     .unwrap_or_default()
                     .to_string(),
+                secs: value
+                    .get("secs")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(600)
+                    .min(3600),
             })
         }
         "sim-idle" => Ok(Control::SimIdle {
@@ -257,7 +263,12 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
                 None => json!({"ok": true, "needs": needs_json(app)}),
             }
         }
-        Control::SimFocus { exe, title } => {
+        Control::SimFocus { exe, title, secs } => {
+            app.focus_override = Some((
+                exe.clone(),
+                title.clone(),
+                MonoMs(app.clock.mono().0 + secs * 1000),
+            ));
             let info = whisker_core::apps::classify(&exe, &title);
             let now = app.clock.unix();
             let mut failed = None;

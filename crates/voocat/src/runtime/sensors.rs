@@ -67,7 +67,20 @@ impl App {
         }
         self.focus_dirty = false;
         self.last_snapshot = mono;
-        if let Some((exe, title, category, pid)) = foreground_now(self) {
+        // 测试注入优先，其次才是真实前台。注入有效期内不被真实前台冲掉。
+        let injected = self
+            .focus_override
+            .as_ref()
+            .filter(|(_, _, until)| self.clock.mono() <= *until)
+            .map(|(exe, title, _)| (exe.clone(), title.clone(), 0));
+        let focus = match injected {
+            Some((exe, title, pid)) => {
+                let info = apps::classify(&exe, &title);
+                Some((info.name, title, info.category, pid))
+            }
+            None => foreground_now(self),
+        };
+        if let Some((exe, title, category, pid)) = focus {
             events.push(Event::Focus {
                 exe,
                 title,

@@ -19,6 +19,7 @@
 | 契约 | whisker-platform | core、render | 出现任何 OS 类型。`Surface` 与 `ControlListener` 是运行时认得的全部平台能力 |
 | 平台 | whisker-platform-win | platform、render、core、windows crate | 写业务判断，只翻译事实与执行效果 |
 | 产品 | voocat | 以上全部 | 把业务写进命令文件。主循环在 `runtime` |
+| 模型 | whisker-llm | 无 | 碰 OS。OpenAI 兼容的流式对话与工具调用，预设 DeepSeek 与 GLM，目前还没有调用方 |
 
 运行时主循环在 `voocat/src/runtime`，每一轮做三件事：
 
@@ -64,14 +65,27 @@
 - `Perception` 给出在场状态、活跃度、光标速度、当前焦点、连续工作分钟数。在场状态有活跃、发呆、离开、锁屏、远程断开五种，5 分钟没输入算发呆，15 分钟算离开，锁屏与远程断开优先于空闲时长。
 - 值得反应的事以 `Signal` 交出去：在场变化、离开后回来、前台类目变化、连续工作满 25 分钟。行为层用 `World::take_signals` 取。
 - 焦点时段短于 2 秒的来回切换并进前一段，不单独成段。定稿的时段变成 `Effect::RecordUsage`。
+- 主人离开、锁屏或远程断开后焦点时段结束，这段时间不记到任何窗口上，也不计连续工作。所以断开的会话里要先 `sim-idle --ms 0` 再 `sim-focus`。
 - 使用记录由抢到命名锁 `Local\VooCat-UsageWriter` 的实例写进 `shared/usage/usage-日期.jsonl`，保留 90 天。窗口标题会落盘，只留在本机。
 - 软件分类是规则表，在 `whisker-core/src/apps.rs`。进程名定大类，浏览器再看标题细分到视频、阅读、聊天。
 
-## 5. 构建与部署
+## 5. 行为与数值
+
+行为层在内核里，`whisker-core/src/behavior.rs`。输入是感知现状、数值与时间，输出是行为、窗口该挪到哪、这一帧的姿态和要说的话。
+
+- 行为有睡、发呆、走动、盯着鼠标、追、扑、敲键盘、伸懒腰。累了或醒够随机预算就回窝，猫没耐心。一觉最多睡 6 到 12 分钟。
+- 光标离头不到 300 逻辑像素且每秒超过 140 像素，兴趣开始涨；过四分之一先盯着看，涨满就追，追到了扑一下。追 7 秒没追上就算了。
+- 主人连续活跃 6 秒以上，猫掏出小键盘跟着敲 14 秒，然后歇 90 秒。
+- 发呆 9 到 16 秒后起身到附近走一趟。
+- 数值在 `stats.rs`：饥饿、口渴、疲劳、肥胖、开心按小时速率积分，变量之间线性牵制，睡觉用另一组速率。积分内部切成不超过 5 分钟的小步，补算几小时与逐帧推进结果一致。基因系数让每只猫节奏不同。
+- 姿态在 `pose.rs`：站、坐、趴三种形态，腿、尾、耳、视线、前爪、道具都是参数。动画层给呼吸、眨眼、视线，行为层改动作部分。
+- 说话用 `World::say`，`ms` 毫秒后自己收起。渲染时上方 96 逻辑像素放气泡，下方 192 是猫，气泡过高会缩字号。
+
+## 6. 构建与部署
 
 全部走 `scripts/dev.sh`，命令清单见 `AGENTS.md`。
 
-## 6. 硬红线与暗坑
+## 7. 硬红线与暗坑
 
 ### 远程操作
 
@@ -103,41 +117,47 @@
 - 控制管道显式设安全描述符，只放行本用户、SYSTEM 与管理员。默认描述符放行所有账户。
 - 退出前等 200 毫秒，让管道线程把最后一句回复写完。
 
-## 7. 文件索引
+## 8. 文件索引
 
 <!-- index:start -->
 | 文件 | 职责 | 行数 |
 |---|---|---|
 | **voocat** | | |
 | crates/voocat/src/cli.rs | 子命令解析与分发。手写而不用 clap：命令很少，省依赖，AI 也能一眼看完。 | 373 |
-| crates/voocat/src/commands/control.rs | status、stop、shot、frame 与 sim-*：命令行通过控制通道和运行中的实例对话。sim-* 是测试用的注入。协议见 `runtime::control`。 | 278 |
+| crates/voocat/src/commands/control.rs | status、stop、shot、frame 与 sim-*：命令行通过控制通道和运行中的实例对话。sim-* 是测试用的注入。协议见 `runtime::control`。 | 281 |
 | crates/voocat/src/commands/mod.rs | 子命令实现。每个命令一个文件，对外只有 `run`。 | 18 |
 | crates/voocat/src/commands/render.rs | render：headless 把猫画成 PNG。不建窗口，SSH 会话里也能验渲染结果。 | 78 |
 | crates/voocat/src/commands/selftest.rs | selftest：headless 自检，不建窗口。每项检查有名字、结果与细节，`--json` 给 AI 读。 | 146 |
 | crates/voocat/src/commands/usage.rs | usage：读某一天的使用记录并汇总。默认今天。没有记录的日子按零算，不报错。 | 160 |
 | crates/voocat/src/main.rs | 产品入口：解析子命令、初始化目录与日志，然后把活交给各 whisker crate。业务不写在这里。 | 19 |
 | crates/voocat/src/pngutil.rs | PNG 输出。tiny-skia 的像素是预乘 alpha，写文件前要还原成普通 alpha，否则抗锯齿边缘发暗。 | 23 |
-| crates/voocat/src/runtime/control.rs | 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。 | 545 |
-| crates/voocat/src/runtime/mod.rs | 实例运行时：主循环。窗口消息、控制通道、节拍翻成 Event 喂给内核，Effect 交给平台执行。 | 707 |
-| crates/voocat/src/runtime/sensors.rs | 感知接线：把平台的查询结果翻成内核事件。前台窗口、空闲时长、可见窗口快照都在这里。 | 142 |
-| crates/voocat/src/runtime/tests.rs | 运行时主循环的测试：假窗口配 headless 平台，搭出不碰 OS 的实例。 | 277 |
+| crates/voocat/src/runtime/control.rs | 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。 | 556 |
+| crates/voocat/src/runtime/driver.rs | 驱动：窗口事件翻成内核事件，内核效果交给平台执行。运行时的“手脚”。 | 212 |
+| crates/voocat/src/runtime/mod.rs | 实例运行时：主循环。窗口消息、控制通道、节拍翻成 Event 喂给内核，Effect 交给平台执行。 | 517 |
+| crates/voocat/src/runtime/sensors.rs | 感知接线：把平台的查询结果翻成内核事件。前台窗口、空闲时长、可见窗口快照都在这里。 | 155 |
+| crates/voocat/src/runtime/tests.rs | 运行时主循环的测试：假窗口配 headless 平台，搭出不碰 OS 的实例。 | 278 |
 | crates/voocat/src/usage_log.rs | 使用记录的落盘与读回：按天一个 JSONL 文件，每行一个焦点时段。只有传感器中枢往里写。 | 298 |
 | **whisker-core** | | |
 | crates/whisker-core/src/anim.rs | 动画状态：呼吸、眨眼时间表、视线与朝向。R3 会扩成完整的行为动画库。 | 162 |
-| crates/whisker-core/src/apps.rs | 软件分类：可执行文件名与窗口标题到类目的规则表。只认进程名和标题关键词，不做猜测。 | 732 |
-| crates/whisker-core/src/behavior.rs | 行为层：决定猫此刻在做什么、往哪走、摆什么姿势。输入是感知现状、数值与时间， | 655 |
+| crates/whisker-core/src/apps/table.rs | 进程名到软件名与类目的规则表。只认路径最后一段，不分大小写。 | 472 |
+| crates/whisker-core/src/apps.rs | 软件分类：可执行文件名与窗口标题到类目的规则表。只认进程名和标题关键词，不做猜测。 | 267 |
+| crates/whisker-core/src/behavior/tests.rs | 行为层：决定猫此刻在做什么、往哪走、摆什么姿势的单元测试。 | 138 |
+| crates/whisker-core/src/behavior.rs | 行为层：决定猫此刻在做什么、往哪走、摆什么姿势。输入是感知现状、数值与时间， | 531 |
 | crates/whisker-core/src/effect.rs | 内核输出效果。内核不碰 OS，想做什么都通过 Effect 交给平台层执行，headless 测试里只断言效果。 | 33 |
 | crates/whisker-core/src/event.rs | 内核输入事件。平台层、IO 线程、mod、大模型的一切输入都归一成 Event，内核只吃这一种。 | 84 |
 | crates/whisker-core/src/geom.rs | 几何：整数像素的点与矩形。内核与平台层共用的纯数据，坐标都是屏幕物理像素。 | 113 |
 | crates/whisker-core/src/lib.rs | 引擎内核：事件与效果模型、几何、姿态、动画、感知状态机、软件分类、世界状态机、时间、日志、目录约定。 | 17 |
 | crates/whisker-core/src/logging.rs | 日志：JSON 行，同时写 stderr 与日志文件。带 target 字段，AI 用一条命令就能按模块过滤。 | 150 |
 | crates/whisker-core/src/paths.rs | 目录约定。环境变量 `VOOCAT_HOME` 可整体改道，测试与便携模式靠它。 | 153 |
-| crates/whisker-core/src/perceive.rs | 感知状态机：把传感器事件攒成“现在是什么情况”。光标、输入活跃度、焦点时段、在场状态、电源。 | 695 |
+| crates/whisker-core/src/perceive/tests.rs | 感知状态机：把传感器事件攒成“现在是什么情况”的单元测试。 | 255 |
+| crates/whisker-core/src/perceive.rs | 感知状态机：把传感器事件攒成“现在是什么情况”。光标、输入活跃度、焦点时段、在场状态、电源。 | 445 |
 | crates/whisker-core/src/pose.rs | Pose：猫的全部可动参数。动画就是随时间改这些数，画法只读它们。 | 135 |
-| crates/whisker-core/src/stats.rs | 数值模型：饥饿、口渴、疲劳、肥胖、开心五个变量，按小时速率积分，变量之间互相牵制。 | 455 |
+| crates/whisker-core/src/stats/tests.rs | 数值模型：饥饿、口渴、疲劳、肥胖、开心五个变量，按小时速率积分，变量之间互相牵制的单元测试。 | 101 |
+| crates/whisker-core/src/stats.rs | 数值模型：饥饿、口渴、疲劳、肥胖、开心五个变量，按小时速率积分，变量之间互相牵制。 | 359 |
 | crates/whisker-core/src/time.rs | 时间约定：内核只认两种毫秒数，进程内单调时钟和墙钟。间隔与超时用前者，落盘和时间语义用后者。 | 142 |
 | crates/whisker-core/src/usage.rs | 使用记录的汇总：把一天的焦点时段按类目与软件加总，给 status、提醒与认知识别用。 | 102 |
-| crates/whisker-core/src/world.rs | World：内核状态机。收 Event 出 Effect，单线程，不碰 OS。 | 757 |
+| crates/whisker-core/src/world/tests.rs | World：内核状态机的单元测试。 | 333 |
+| crates/whisker-core/src/world.rs | World：内核状态机。收 Event 出 Effect，单线程，不碰 OS。 | 429 |
 | **whisker-llm** | | |
 | crates/whisker-llm/src/client.rs | HTTP 客户端：发请求、读流、把增量交给回调。阻塞式，放在工作线程上跑。 | 386 |
 | crates/whisker-llm/src/lib.rs | 大模型接入：OpenAI 兼容的 chat/completions，流式，带工具调用。预设 DeepSeek 与 GLM 两家。 | 11 |

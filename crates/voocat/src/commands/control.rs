@@ -166,6 +166,9 @@ pub fn sim_focus(opts: &Opts, json: bool) -> io::Result<i32> {
     if let Some(title) = opts.get("title") {
         request["title"] = json!(title);
     }
+    if let Some(secs) = opts.number::<u64>("secs").map_err(io::Error::other)? {
+        request["secs"] = json!(secs);
+    }
     finish(call(opts, request), json, |_| "已注入前台窗口".to_string())
 }
 
