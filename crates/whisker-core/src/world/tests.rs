@@ -461,3 +461,20 @@ mod head_tests {
         assert_eq!(lying.y - standing.y, 88 - 69);
     }
 }
+
+#[cfg(test)]
+mod say_tests {
+    use super::*;
+
+    #[test]
+    fn long_speech_is_cut_with_an_ellipsis() {
+        let work = Rect::new(0, 0, 1920, 1040);
+        let mut w = World::new(Point::new(0, 752), Point::new(192, 288), work, 1);
+        w.say("喵".repeat(80), MonoMs(0), 1000);
+        let speech = w.speech(MonoMs(1)).unwrap().to_string();
+        assert_eq!(speech.chars().count(), 48);
+        assert!(speech.ends_with('…'));
+        w.say("短话".to_string(), MonoMs(0), 1000);
+        assert_eq!(w.speech(MonoMs(1)), Some("短话"));
+    }
+}

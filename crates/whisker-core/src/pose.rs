@@ -112,6 +112,31 @@ impl Default for Pose {
 impl Pose {
     /// 把越界参数收回合法范围，动画与 mod 给的数都先过这一关。
     pub fn sanitized(mut self) -> Pose {
+        // 非有限数会把整条路径变成画不出来，先逐个字段换回默认值，再做范围收拢。
+        let fallback = Pose::default();
+        let fix = |v: f32, d: f32| if v.is_finite() { v } else { d };
+        let fix4 = |a: [f32; 4], d: [f32; 4]| std::array::from_fn(|i| fix(a[i], d[i]));
+        let fix2 = |a: [f32; 2], d: [f32; 2]| std::array::from_fn(|i| fix(a[i], d[i]));
+        self.body_dx = fix(self.body_dx, fallback.body_dx);
+        self.body_dy = fix(self.body_dy, fallback.body_dy);
+        self.body_squash = fix(self.body_squash, fallback.body_squash);
+        self.head_dx = fix(self.head_dx, fallback.head_dx);
+        self.head_dy = fix(self.head_dy, fallback.head_dy);
+        self.head_tilt = fix(self.head_tilt, fallback.head_tilt);
+        self.ear_l = fix(self.ear_l, fallback.ear_l);
+        self.ear_r = fix(self.ear_r, fallback.ear_r);
+        self.eye_open = fix(self.eye_open, fallback.eye_open);
+        self.eye_l = fix(self.eye_l, fallback.eye_l);
+        self.eye_r = fix(self.eye_r, fallback.eye_r);
+        self.gaze_x = fix(self.gaze_x, fallback.gaze_x);
+        self.gaze_y = fix(self.gaze_y, fallback.gaze_y);
+        self.blush = fix(self.blush, fallback.blush);
+        self.leg_dx = fix4(self.leg_dx, fallback.leg_dx);
+        self.leg_lift = fix4(self.leg_lift, fallback.leg_lift);
+        self.tail_lift = fix(self.tail_lift, fallback.tail_lift);
+        self.tail_wag = fix(self.tail_wag, fallback.tail_wag);
+        self.paw_lift = fix2(self.paw_lift, fallback.paw_lift);
+
         let clamp = |v: f32, lo: f32, hi: f32| v.clamp(lo, hi);
         self.body_squash = clamp(self.body_squash, 0.5, 1.5);
         self.eye_open = clamp(self.eye_open, 0.0, 1.0);
@@ -127,6 +152,24 @@ impl Pose {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sanitize_replaces_non_finite_with_defaults() {
+        let p = Pose {
+            body_dx: f32::NAN,
+            gaze_y: f32::INFINITY,
+            leg_dx: [1.0, f32::NAN, 2.0, f32::NEG_INFINITY],
+            paw_lift: [f32::NAN, 3.0],
+            head_tilt: 12.0,
+            ..Pose::default()
+        }
+        .sanitized();
+        assert_eq!(p.body_dx, 0.0);
+        assert_eq!(p.gaze_y, 0.0);
+        assert_eq!(p.leg_dx, [1.0, 0.0, 2.0, 0.0]);
+        assert_eq!(p.paw_lift, [0.0, 3.0]);
+        assert_eq!(p.head_tilt, 12.0, "正常的值不动");
+    }
 
     #[test]
     fn sanitize_clamps() {

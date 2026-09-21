@@ -45,7 +45,8 @@
 ## 3. 控制协议
 
 - 命名管道 `\\.\pipe\voocat-<id>`，一行 JSON 请求换一行 JSON 回复。第一个建出管道的实例独占这个 id，所以同 id 只能起一个实例。
-- 命令有 status、stop、shot、frame，以及测试用的 sim-cursor、sim-drag、sim-release。定义在 `runtime/control.rs`。
+- 正式命令有 status、stop、shot、frame。定义在 `runtime/control.rs`。
+- 测试命令都以 `sim-` 开头，往运行时注入事件：sim-cursor、sim-drag、sim-release、sim-focus、sim-idle、sim-session、sim-say、sim-action。命令行帮助里有每个的参数。事件回放测试也从这里进。
 - 从 SSH 的 session 0 可以直接连交互会话里实例的管道。
 - `sim-*` 是往运行时注入事件的入口，事件回放测试也从这里进。
 
@@ -79,7 +80,9 @@
 - 发呆 9 到 16 秒后起身到附近走一趟。
 - 数值在 `stats.rs`：饥饿、口渴、疲劳、肥胖、开心按小时速率积分，变量之间线性牵制，睡觉用另一组速率。积分内部切成不超过 5 分钟的小步，补算几小时与逐帧推进结果一致。基因系数让每只猫节奏不同。
 - 姿态在 `pose.rs`：站、坐、趴三种形态，腿、尾、耳、视线、前爪、道具都是参数。动画层给呼吸、眨眼、视线，行为层改动作部分。
-- 说话用 `World::say`，`ms` 毫秒后自己收起。渲染时上方 96 逻辑像素放气泡，下方 192 是猫，气泡过高会缩字号。
+- 说话用 `World::say`，`ms` 毫秒后自己收起，超过 48 字截掉加省略号。渲染时上方 96 逻辑像素放气泡，下方 192 是猫，气泡过高会缩字号，最矮字号还放不下就顶着窗口上沿，宁可盖住猫。
+- 只有发呆与盯着看时猫跟着光标转身。其余行为保持进入时的朝向，内核让动画层与行为层的朝向一致。
+- 追超时或扑过一下之后兴趣清零，一次捕猎到此为止。
 
 ## 6. 构建与部署
 
@@ -109,7 +112,10 @@
 
 - tiny-skia 的 `post_*` 表示后执行：`a.post_concat(b)` 先 a 后 b，与 Skia 的同名方法含义相反。拼变换时从左往右读就是执行顺序。
 - `Canvas::clipped` 里的内容与裁剪形状共用同一个局部坐标系，靠 view 变换跟随。闭包里画的东西必须用裁剪形状的坐标，不能用画布坐标。
-- 猫朝左时整只镜像，头在窗口的另一侧。`World::head_center` 跟着翻，画脸时的视线偏移也要翻。
+- 猫朝左时整只镜像，头在窗口的另一侧。`World::head_center` 跟着翻，画脸时的视线偏移也要翻。头的位置按身体形态取自 `BodyMode::head_center`，渲染与内核共用这一个出处。
+- 绕支点的变换，比如压扁、歪头、甩尾，必须先在猫自己的 192×192 坐标系里算完，再整体平移到窗口里的落点。先平移再变换，支点会跑到猫头顶上方 96 像素处。
+- 窗口永远是 192×288 的整窗，没有话也按整窗画。只画猫会让窗口高度在 192 与 288 之间跳，内核认的头也跟着错位。
+- 姿态里出现非有限数会让整条路径画不出来。内核的 `Pose::sanitized` 先把这类值换回默认值，渲染侧也挡了一道。
 
 ### 主循环与控制通道
 
@@ -151,13 +157,13 @@
 | crates/whisker-core/src/paths.rs | 目录约定。环境变量 `VOOCAT_HOME` 可整体改道，测试与便携模式靠它。 | 153 |
 | crates/whisker-core/src/perceive/tests.rs | 感知状态机：把传感器事件攒成“现在是什么情况”的单元测试。 | 255 |
 | crates/whisker-core/src/perceive.rs | 感知状态机：把传感器事件攒成“现在是什么情况”。光标、输入活跃度、焦点时段、在场状态、电源。 | 445 |
-| crates/whisker-core/src/pose.rs | Pose：猫的全部可动参数。动画就是随时间改这些数，画法只读它们。 | 149 |
+| crates/whisker-core/src/pose.rs | Pose：猫的全部可动参数。动画就是随时间改这些数，画法只读它们。 | 192 |
 | crates/whisker-core/src/stats/tests.rs | 数值模型：饥饿、口渴、疲劳、肥胖、开心五个变量，按小时速率积分，变量之间互相牵制的单元测试。 | 101 |
 | crates/whisker-core/src/stats.rs | 数值模型：饥饿、口渴、疲劳、肥胖、开心五个变量，按小时速率积分，变量之间互相牵制。 | 360 |
 | crates/whisker-core/src/time.rs | 时间约定：内核只认两种毫秒数，进程内单调时钟和墙钟。间隔与超时用前者，落盘和时间语义用后者。 | 142 |
 | crates/whisker-core/src/usage.rs | 使用记录的汇总：把一天的焦点时段按类目与软件加总，给 status、提醒与认知识别用。 | 102 |
-| crates/whisker-core/src/world/tests.rs | World：内核状态机的单元测试。 | 463 |
-| crates/whisker-core/src/world.rs | World：内核状态机。收 Event 出 Effect，单线程，不碰 OS。 | 459 |
+| crates/whisker-core/src/world/tests.rs | World：内核状态机的单元测试。 | 480 |
+| crates/whisker-core/src/world.rs | World：内核状态机。收 Event 出 Effect，单线程，不碰 OS。 | 471 |
 | **whisker-llm** | | |
 | crates/whisker-llm/src/client.rs | HTTP 客户端：发请求、读流、把增量交给回调。阻塞式，放在工作线程上跑。 | 449 |
 | crates/whisker-llm/src/lib.rs | 大模型接入：OpenAI 兼容的 chat/completions，流式，带工具调用。预设 DeepSeek 与 GLM 两家。 | 11 |

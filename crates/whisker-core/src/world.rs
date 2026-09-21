@@ -213,7 +213,19 @@ impl World {
 
     /// 让猫说一句话，`ms` 毫秒后收起。
     pub fn say(&mut self, text: impl Into<String>, now: MonoMs, ms: u64) {
-        self.behavior.say(text, now, ms);
+        // 气泡只有头顶那块地方，话太长会盖住猫。超出的截掉，留个省略号。
+        const MAX_CHARS: usize = 48;
+        let text: String = text.into();
+        let mut chars = text.chars();
+        let short: String = chars.by_ref().take(MAX_CHARS + 1).collect();
+        let cut = if chars.next().is_some() || short.chars().count() > MAX_CHARS {
+            let mut kept: String = short.chars().take(MAX_CHARS - 1).collect();
+            kept.push('…');
+            kept
+        } else {
+            short
+        };
+        self.behavior.say(cut, now, ms);
     }
 
     /// 此刻该显示的话。
