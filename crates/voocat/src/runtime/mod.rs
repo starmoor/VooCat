@@ -30,12 +30,7 @@ use whisker_platform::{
     platform::{NamedLock, Platform},
     surface::Surface,
 };
-use whisker_render::{
-    cat::{self, Look},
-    frame::Frame,
-    scene,
-    text::Font,
-};
+use whisker_render::{cat::Look, frame::Frame, scene, text::Font};
 
 /// 同 id 的实例已经在跑。
 pub const EXIT_ALREADY_RUNNING: i32 = 3;
@@ -196,8 +191,7 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
     };
     let mut scale = opts.scale.unwrap_or(1.0);
     let look = Look::orange();
-    let frame =
-        cat::render(&Pose::default(), &look, scale).ok_or_else(|| io::Error::other("渲染失败"))?;
+    let frame = first_frame(&look, scale)?;
     let size = Point::new(frame.width as i32, frame.height as i32);
     let primary = Monitor::primary(&monitors)
         .copied()
@@ -284,13 +278,21 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
     let started = clock.mono();
     // 显示器列表里主屏不一定排第一，下标按窗口落点找。
     let monitor = monitor_of(&monitors, pos, size);
+    // 字体加载不到就没有气泡。降级可以，但要留一句日志，不然“猫怎么不说话”查不出原因。
+    let font = match Font::load_system() {
+        Ok(font) => Some(font),
+        Err(e) => {
+            logger.warn("run", &format!("找不到中文字体，猫不显示气泡：{e}"));
+            None
+        }
+    };
     let mut app = App {
         id: opts.id,
         platform,
         surface,
         world: World::new(pos, size, primary.work, seed_hasher.finish()),
         look,
-        font: Font::load_system().ok(),
+        font,
         scale,
         scale_pinned: opts.scale.is_some(),
         frame,
@@ -376,17 +378,20 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
     result
 }
 
-/// 画一整窗：猫加上它此刻的话。没有字体就只画猫。
+/// 画一整窗：猫加上它此刻的话。没有字体就只画猫，窗口大小不变。
+/// 每一帧都是整窗，所以说话与收话时窗口不改尺寸，猫也不会上下跳；`relayout` 报给内核的
+/// 头部位置里带着气泡区的 96，只有整窗才对得上。
 fn render(app: &App, pose: &Pose) -> io::Result<Frame> {
-    let speech = app.font.as_ref().and_then(|font| {
-        app.world
-            .speech(app.clock.mono())
-            .and_then(|text| scene::render(pose, &app.look, Some(text), font, app.scale).ok())
-    });
-    if let Some(scene) = speech {
-        return Ok(scene.frame);
-    }
-    cat::render(pose, &app.look, app.scale).ok_or_else(|| io::Error::other("渲染失败"))
+    let speech = app.font.as_ref().and(app.world.speech(app.clock.mono()));
+    scene::render(pose, &app.look, speech, app.font.as_ref(), app.scale).map(|scene| scene.frame)
+}
+
+/// 开窗前的第一帧：默认姿态的猫站在整窗里，没有话，所以用不着字体。
+/// 窗口按它的尺寸开，首帧上屏才不用改窗口大小。
+fn first_frame(look: &Look, scale: f32) -> io::Result<Frame> {
+    scene::render(&Pose::default(), look, None, None, scale)
+        .map(|scene| scene.frame)
+        .map_err(|e| io::Error::other(format!("渲染失败：{e}")))
 }
 
 fn default_pos(size: Point, primary: &Monitor) -> Point {
@@ -480,7 +485,7 @@ impl App {
             *last_tick = Some(now);
         }
         self.feed(events)?;
-        // 行为层要到 R3 才接上。在那之前每拍把信号取走丢掉，不然它们在内核里无限攒着。
+        // 信号现在还没有消费者，大模型接上之后才用得上。每拍取走丢掉，不然它们在内核里无限攒着。
         self.world.take_signals();
         Ok(())
     }

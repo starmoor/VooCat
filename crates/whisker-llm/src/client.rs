@@ -44,7 +44,7 @@ pub struct Client {
 }
 
 /// 调用失败的分类，调用方据此决定重试还是放弃。
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub enum LlmError {
     /// 网络层：连不上、超时、断流。
     Transport(String),
@@ -52,6 +52,8 @@ pub enum LlmError {
     Status(u16, String),
     /// 请求本身写错了，比如地址缺协议。
     Invalid(String),
+    /// 状态码是 200，但流里没有可用内容：服务端把错误包在流里，或者一句回复都没有。
+    Stream(String),
 }
 
 impl std::fmt::Display for LlmError {
@@ -60,6 +62,7 @@ impl std::fmt::Display for LlmError {
             LlmError::Transport(message) => write!(f, "网络问题：{message}"),
             LlmError::Status(code, body) => write!(f, "服务端返回 {code}：{body}"),
             LlmError::Invalid(message) => write!(f, "请求无效：{message}"),
+            LlmError::Stream(message) => write!(f, "流里没有可用内容：{message}"),
         }
     }
 }
@@ -75,6 +78,8 @@ impl From<ureq::Error> for LlmError {
 
 impl Client {
     /// 建一个客户端。默认遵循环境变量里的代理，Windows 那台机器靠它出网。
+    /// `read_timeout` 是每一次网络读的上限，不是整条流的上限：等第一个字与等下一段都受它管，
+    /// 思考模型开口前可能要好几秒，别设得太短。
     pub fn new(read_timeout: Duration) -> Result<Client, LlmError> {
         let proxy = Proxy::try_from_env();
         let stream_agent: Agent = base_config(proxy.clone())
@@ -148,14 +153,16 @@ impl Client {
                 usage = Some(found.clone());
             }
             for piece in parser.feed(&line) {
-                if !keep_going {
-                    continue;
-                }
                 let event = match piece {
+                    // 状态码是 200，读到流里才知道出错，已收到的半截话不值得当成功交出去。
+                    Piece::Error(message) => return Err(LlmError::Stream(message)),
                     Piece::Text(text) => StreamEvent::Text(text),
                     Piece::Reasoning(text) => StreamEvent::Reasoning(text),
                     Piece::Tool(call) => StreamEvent::Tool(call),
                 };
+                if !keep_going {
+                    continue;
+                }
                 keep_going = on_event(event);
             }
             if !keep_going {
@@ -207,14 +214,29 @@ impl Client {
     }
 
     /// 最小的一句话测试：能不能连上、key 对不对、模型在不在。
+    /// 收到第一片就停，不多花 token。所以 `content` 可能是空的，比如思考模型先吐的是推理。
     pub fn ping(&self, provider: &Provider) -> Result<ChatOutcome, LlmError> {
-        self.chat(provider, &[Message::user("回复一个字：好")], &[], |_| false)
+        let outcome = self.chat(provider, &[Message::user("回复一个字：好")], &[], |_| false)?;
+        ping_ok(outcome, &provider.model)
     }
+}
+
+/// ping 的判定：一片内容都没有就不算通。空着回来的流和通了没法分，调用方会误以为 key 没问题。
+fn ping_ok(outcome: ChatOutcome, model: &str) -> Result<ChatOutcome, LlmError> {
+    if outcome.content.is_empty() && outcome.reasoning.is_empty() && outcome.tool_calls.is_empty() {
+        return Err(LlmError::Stream(format!(
+            "模型 {model} 没有回话，finish_reason={:?}",
+            outcome.finish_reason
+        )));
+    }
+    Ok(outcome)
 }
 
 /// 两个 agent 共用的底子：非 2xx 不当错误抛，好把服务端的说明读出来；代理遵循环境变量。
 fn base_config(proxy: Option<Proxy>) -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
     let config = Agent::config_builder()
+        // ureq 3.6 的超时默认全是 None。域名解析不设上限的话，解析器一卡住就只剩系统自己那套重试。
+        .timeout_resolve(Some(Duration::from_secs(10)))
         .timeout_connect(Some(Duration::from_secs(20)))
         .http_status_as_error(false);
     match proxy {
@@ -298,6 +320,47 @@ mod tests {
         );
         assert_eq!(extract_error("{\"msg\":\"余额不足\"}"), "余额不足");
         assert_eq!(extract_error("plain text"), "plain text");
+    }
+
+    #[test]
+    fn long_error_body_truncates_on_a_char_boundary() {
+        // 超过 600 字节的正文按前 200 个字截断。每个字 3 字节时切点必须落在字边上，不能 panic，
+        // 也不能切出半个字。
+        let body = "余额不足".repeat(100);
+        let text = extract_error(&body);
+        assert!(text.ends_with('…'));
+        let kept = text.trim_end_matches('…').chars().count();
+        assert_eq!(kept, 200);
+        // 不到 200 个字但超过 600 字节的，比如全是 4 字节的表情，也不能 panic。
+        let emoji = "\u{1F600}".repeat(160);
+        assert_eq!(extract_error(&emoji), format!("{emoji}…"));
+    }
+
+    #[test]
+    fn error_inside_the_stream_fails_the_chat() {
+        let stream = concat!(
+            "data: {\"choices\":[{\"delta\":{\"content\":\"你\"},\"finish_reason\":null}]}\n",
+            "data: {\"error\":{\"code\":\"1301\",\"message\":\"内容不安全\"}}\n",
+        );
+        let err = client()
+            .read_stream(BufReader::new(stream.as_bytes()), &mut |_| true)
+            .unwrap_err();
+        assert_eq!(err, LlmError::Stream("内容不安全".into()));
+    }
+
+    #[test]
+    fn ping_needs_at_least_one_piece() {
+        let empty = ChatOutcome::default();
+        assert!(matches!(
+            ping_ok(empty, "m"),
+            Err(LlmError::Stream(message)) if message.contains("模型 m")
+        ));
+        // 思考模型先吐推理、回调就喊停时正文是空的，照样算通。
+        let reasoning = ChatOutcome {
+            reasoning: "想".into(),
+            ..ChatOutcome::default()
+        };
+        assert_eq!(ping_ok(reasoning, "m").unwrap().reasoning, "想");
     }
 
     #[test]

@@ -8,7 +8,7 @@ use crate::{
     bubble::{self, BubbleStyle},
     canvas::Canvas,
     cat::{self, Look},
-    text::Font,
+    text::{self, Font},
 };
 
 /// 气泡留白与最大宽度，逻辑像素。宽度留出两侧，气泡才不会顶到窗口边。
@@ -24,18 +24,19 @@ pub struct Scene {
     pub bubble_tail: Option<(f32, f32)>,
 }
 
-/// 画一整窗：猫加上它此刻说的话。没有话就只有猫。
+/// 画一整窗：猫加上它此刻说的话。没有话或没有字体就只有猫，窗口的大小不变。
+/// 运行时的每一帧都从这里出，所以窗口始终是整窗那么大，说话时猫不会上下跳。
 pub fn render(
     pose: &Pose,
     look: &Look,
     speech: Option<&str>,
-    font: &Font,
+    font: Option<&Font>,
     scale: f32,
 ) -> io::Result<Scene> {
     let (w, h) = (SCENE_SIZE.0 as u32, SCENE_SIZE.1 as u32);
     let mut cv = Canvas::new(w, h, scale).ok_or_else(|| io::Error::other("窗口尺寸非法"))?;
-    let bubble_tail = match speech.filter(|s| !s.trim().is_empty()) {
-        Some(text) => {
+    let bubble_tail = match speech.filter(|s| !s.trim().is_empty()).zip(font) {
+        Some((text, font)) => {
             let bubble = fit_bubble(text, font, scale)?;
             // 尾巴对着头：朝左时头在窗口的另一半。
             let head_x = if pose.flip {
@@ -46,7 +47,7 @@ pub fn render(
             // 气泡不会比窗口宽，但 clamp 的上下界仍要防着颠倒。
             let max_x = (SCENE_SIZE.0 - bubble.width - BUBBLE_MARGIN).max(BUBBLE_MARGIN);
             let x = (head_x - bubble.width / 2.0).clamp(BUBBLE_MARGIN, max_x);
-            let y = CAT_TOP - BUBBLE_GAP - bubble.height;
+            let y = bubble_top(bubble.height);
             cv.paste(&bubble.pixmap, x, y);
             Some((x + bubble.tail.0, y + bubble.tail.1))
         }
@@ -58,6 +59,12 @@ pub fn render(
         frame: cv.into_frame(),
         bubble_tail,
     })
+}
+
+/// 气泡顶边的纵坐标。排得下就与猫耳朵之间留一道缝；最矮字号还排不下就贴着窗口顶，
+/// 宁可盖住猫，也不能让开头几行被窗口上边裁掉。
+fn bubble_top(height: f32) -> f32 {
+    (CAT_TOP - BUBBLE_GAP - height).max(0.0)
 }
 
 /// 画好的气泡，带着能直接贴上画布的像素。
@@ -74,20 +81,129 @@ fn fit_bubble(text: &str, font: &Font, scale: f32) -> io::Result<FittedBubble> {
     let style = BubbleStyle::default();
     let max_width = SCENE_SIZE.0 - BUBBLE_MARGIN * 2.0 - style.padding * 2.0;
     let budget = CAT_TOP - BUBBLE_GAP - BUBBLE_MARGIN;
+    // 找字号只排版不栅格化。每试一号都要把整段话画一遍的话，长话一帧要画五回。
     let mut size = 15.0;
     loop {
-        let b = bubble::render(text, font, size, max_width, scale, &style)?;
-        if b.height <= budget || size <= 11.0 {
-            let mut pixmap = tiny_skia::Pixmap::new(b.frame.width, b.frame.height)
-                .ok_or_else(|| io::Error::other("气泡尺寸非法"))?;
-            pixmap.data_mut().copy_from_slice(&b.frame.rgba);
-            return Ok(FittedBubble {
-                pixmap,
-                width: b.width,
-                height: b.height,
-                tail: b.tail,
-            });
+        let layout = text::layout(font, size, text, max_width);
+        let height = (layout.height + style.padding * 2.0).ceil() + style.tail_len;
+        if height <= budget || size <= 11.0 {
+            break;
         }
         size -= 1.0;
+    }
+    let b = bubble::render(text, font, size, max_width, scale, &style)?;
+    let mut pixmap = tiny_skia::Pixmap::new(b.frame.width, b.frame.height)
+        .ok_or_else(|| io::Error::other("气泡尺寸非法"))?;
+    pixmap.data_mut().copy_from_slice(&b.frame.rgba);
+    Ok(FittedBubble {
+        pixmap,
+        width: b.width,
+        height: b.height,
+        tail: b.tail,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::canvas::Canvas;
+
+    fn bottom_of(pose: &Pose) -> i32 {
+        let mut cv = Canvas::new(192, 288, 1.0).unwrap();
+        cat::draw_at(&mut cv, pose, &Look::orange(), (0.0, CAT_TOP)).unwrap();
+        cv.into_frame().opaque_bounds().unwrap().3
+    }
+
+    #[test]
+    fn pivots_follow_the_cat_into_the_scene() {
+        let plain = bottom_of(&Pose::default());
+        // 压扁绕脚底算：猫画在窗口下半截时脚也要钉在原地，不能绕 150 那条线缩。
+        // 脚底是抗锯齿的描边，压扁后落在半像素上会差一行。
+        let squashed = bottom_of(&Pose {
+            body_squash: 0.7,
+            ..Pose::default()
+        });
+        assert!((plain - squashed).abs() <= 1, "脚底 {plain} 对 {squashed}");
+        // 歪头绕脖子算：头只该在脖子上转一转，不该整颗横着甩出去。
+        let centroid = |tilt: f32| -> f32 {
+            let mut cv = Canvas::new(192, 288, 1.0).unwrap();
+            cat::draw_at(
+                &mut cv,
+                &Pose {
+                    head_tilt: tilt,
+                    ..Pose::default()
+                },
+                &Look::orange(),
+                (0.0, CAT_TOP),
+            )
+            .unwrap();
+            let f = cv.into_frame();
+            let mut sum = 0u64;
+            let mut n = 0u64;
+            for i in 0..f.rgba.len() / 4 {
+                // 头顶的纹只在头上有，拿它当头的位置。
+                if f.rgba[i * 4..i * 4 + 4] == [0xDD, 0x8A, 0x3A, 255] {
+                    sum += (i % f.width as usize) as u64;
+                    n += 1;
+                }
+            }
+            assert!(n > 0);
+            sum as f32 / n as f32
+        };
+        let shift = (centroid(10.0) - centroid(0.0)).abs();
+        assert!(shift < 6.0, "歪头把纹挪了 {shift}");
+    }
+
+    #[test]
+    fn bubble_stays_inside_the_scene() {
+        // 测试环境不一定有中文字体，没有就只验证不 panic 的路径。
+        let Ok(font) = Font::load_system() else {
+            return;
+        };
+        let cases: [(&str, bool); 5] = [
+            ("", false),
+            ("   \n  ", false),
+            ("喵", true),
+            (&"很长".repeat(80), true),
+            (&"word ".repeat(60), true),
+        ];
+        for (text, visible) in cases {
+            for flip in [false, true] {
+                let scene = super::render(
+                    &Pose {
+                        flip,
+                        ..Pose::default()
+                    },
+                    &Look::orange(),
+                    Some(text),
+                    Some(&font),
+                    1.0,
+                )
+                .unwrap();
+                assert_eq!((scene.frame.width, scene.frame.height), (192, 288));
+                // 气泡区是上面 96 行，猫在下面。空话不出气泡，有话一定有像素。
+                let bubble_pixels = (0..96 * 192)
+                    .filter(|i| scene.frame.rgba[i * 4 + 3] != 0)
+                    .count();
+                assert_eq!(bubble_pixels > 0, visible, "{text:?} flip={flip}");
+                let head_x = if flip { 191 - 134 } else { 134 };
+                assert!(scene.frame.is_opaque_at(head_x, 96 + 66));
+                if visible {
+                    let tail = scene.bubble_tail.unwrap();
+                    assert!((0.0..=192.0).contains(&tail.0));
+                    // 一两行的话尾巴指着猫耳朵上方；话太长时气泡贴着窗口顶往下长，尾巴会压到猫身上。
+                    let short = text.chars().count() <= 28;
+                    assert_eq!(tail.1 <= CAT_TOP, short, "{text:?} flip={flip}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn tall_bubble_keeps_its_top_inside_the_window() {
+        // 排得下就与猫耳朵留缝，排不下就贴着窗口顶，不能让第一行被窗口边裁掉。
+        assert_eq!(bubble_top(52.0), 40.0);
+        assert_eq!(bubble_top(86.0), BUBBLE_MARGIN);
+        assert_eq!(bubble_top(120.0), 0.0);
     }
 }

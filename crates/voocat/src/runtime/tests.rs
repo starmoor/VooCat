@@ -39,7 +39,7 @@ impl Surface for FakeSurface {
     }
 
     fn rect(&self) -> io::Result<Rect> {
-        Ok(Rect::new(0, 0, 192, 192))
+        Ok(Rect::new(0, 0, 192, 288))
     }
 
     fn present(&mut self, _frame: &Frame) -> io::Result<()> {
@@ -88,7 +88,8 @@ pub(super) fn app(
     drop(control_tx);
     let clock = Clock::new();
     let look = Look::orange();
-    let frame = cat::render(&Pose::default(), &look, 1.0).unwrap();
+    // 与 run 一样：窗口按整窗开，上面 96 留给气泡。
+    let frame = first_frame(&look, 1.0).unwrap();
     let size = Point::new(frame.width as i32, frame.height as i32);
     let work = Monitor::primary(&monitors)
         .map(|m| m.work)
@@ -197,13 +198,13 @@ fn right_click_during_drag_never_opens_the_menu() {
 
 #[test]
 fn hit_test_uses_the_position_after_the_drag() {
-    // 头在帧里的 (134, 66) 是实心的。
+    // 头在整窗里的 (134, 96 + 66) 是实心的。
     let (mut app, rx, _script) = app_with_window(vec![
-        UiEvent::LeftDown { x: 34, y: 66 },
-        UiEvent::Cursor { x: 134, y: 166 },
-        UiEvent::LeftUp { x: 134, y: 166 },
+        UiEvent::LeftDown { x: 34, y: 162 },
+        UiEvent::Cursor { x: 134, y: 262 },
+        UiEvent::LeftUp { x: 134, y: 262 },
     ]);
-    app.cursor_override = Some((Point::new(234, 166), MonoMs(u64::MAX)));
+    app.cursor_override = Some((Point::new(234, 262), MonoMs(u64::MAX)));
     let mut last_tick = None;
     app.step(&rx, &mut last_tick).unwrap();
     assert_eq!(app.world.pos, Point::new(100, 100));
@@ -246,18 +247,18 @@ fn starting_monitor_follows_the_window_not_the_list_order() {
             primary: true,
         },
     ];
-    let size = Point::new(192, 192);
-    assert_eq!(monitor_of(&monitors, Point::new(1704, 824), size), 1);
+    let size = Point::new(192, 288);
+    assert_eq!(monitor_of(&monitors, Point::new(1704, 724), size), 1);
     assert_eq!(monitor_of(&monitors, Point::new(3000, 100), size), 0);
     // 下标对了，布局之后窗口留在原地；写死 0 会被夹到副屏左缘。
-    let (mut app, _rx) = app(monitors, Point::new(1704, 824), None);
+    let (mut app, _rx) = app(monitors, Point::new(1704, 724), None);
     app.monitor = 1;
     app.relayout().unwrap();
-    assert_eq!(app.world.pos, Point::new(1704, 824));
+    assert_eq!(app.world.pos, Point::new(1704, 724));
     // 可活动范围是所有屏幕工作区的并集，窗口跨在两块屏之间也不会被夹走。
     app.monitor = 0;
     app.relayout().unwrap();
-    assert_eq!(app.world.pos, Point::new(1704, 824));
+    assert_eq!(app.world.pos, Point::new(1704, 724));
 }
 
 #[test]
@@ -268,11 +269,39 @@ fn display_change_relayouts_with_a_fresh_monitor_list() {
         work: Rect::new(0, 0, 800, 560),
         primary: true,
     }];
-    let (mut app, rx) = app(small, Point::new(608, 368), None);
+    let (mut app, rx) = app(small, Point::new(608, 272), None);
     assert_eq!(app.world.work(), Rect::new(0, 0, 800, 560));
     // headless 平台报的是 1920×1080。既没换屏也没换 DPI，但显示器确实变了，得按新列表重新布局。
     app.relayout_requested = true;
     let mut last_tick = None;
     app.step(&rx, &mut last_tick).unwrap();
     assert_eq!(app.world.work(), Rect::new(0, 0, 1920, 1040));
+}
+
+#[test]
+fn window_is_always_the_full_scene() {
+    // 窗口一开就是整窗，说话不改尺寸，猫不会在开口时上下跳。
+    let first = first_frame(&Look::orange(), 1.0).unwrap();
+    assert_eq!((first.width, first.height), (192, 288));
+    let (mut app, _rx) = app(monitors(), Point::new(10, 20), None);
+    let pose = app.world.pose(app.clock.mono());
+    let frame = render(&app, &pose).unwrap();
+    assert_eq!((frame.width, frame.height), (192, 288));
+    app.relayout().unwrap();
+    assert_eq!(app.world.size, Point::new(192, 288));
+    // 内核报的头部中心带着气泡区的 96，要正好落在画出来的头上，否则视线追的是错的点。
+    let head = app.world.head_center();
+    let local = Point::new(head.x - app.world.pos.x, head.y - app.world.pos.y);
+    assert_eq!(local, Point::new(129, 96 + 69));
+    assert!(frame.is_opaque_at(local.x, local.y));
+    // 测试环境不一定有中文字体，有就再验说话这条路。
+    let Ok(font) = Font::load_system() else {
+        return;
+    };
+    app.font = Some(font);
+    app.world.say("喵喵", app.clock.mono(), 60_000);
+    app.frame = render(&app, &pose).unwrap();
+    assert_eq!((app.frame.width, app.frame.height), (192, 288));
+    // 气泡区有像素，命中测试认它，点着气泡也算点在猫身上。
+    assert!(app.on_body(Point::new(10 + 129, 20 + 60)));
 }

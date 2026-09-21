@@ -24,6 +24,8 @@ pub enum Piece {
     Reasoning(String),
     /// 一个工具调用凑齐了。
     Tool(ToolCall),
+    /// 服务端把错误包在流里发来，比如内容安全拦截。HTTP 状态是 200，它不是内容。
+    Error(String),
 }
 
 /// 流结束后的汇总。
@@ -64,9 +66,13 @@ impl SseParser {
         let Ok(value) = serde_json::from_str::<Value>(data) else {
             return Vec::new();
         };
-        // 错误有时也包在流里。
-        if let Some(message) = value.pointer("/error/message").and_then(Value::as_str) {
-            return vec![Piece::Reasoning(format!("[error] {message}"))];
+        // 错误有时也包在流里。单独交出去，混进推理内容就成了假成功。
+        let error = value
+            .pointer("/error/message")
+            .and_then(Value::as_str)
+            .or_else(|| value.get("error").and_then(Value::as_str));
+        if let Some(message) = error {
+            return vec![Piece::Error(message.to_string())];
         }
         let mut pieces = Vec::new();
         let Some(choice) = value.pointer("/choices/0") else {
@@ -203,6 +209,21 @@ mod tests {
             p.feed(r#"data: {"choices":[{"delta":{"content":"late"}}]}"#)
                 .is_empty()
         );
+    }
+
+    #[test]
+    fn error_inside_the_stream_is_not_content() {
+        let mut p = SseParser::default();
+        assert_eq!(
+            p.feed(r#"data: {"error":{"code":"1301","message":"内容不安全"}}"#),
+            vec![Piece::Error("内容不安全".into())]
+        );
+        assert_eq!(
+            p.feed(r#"data: {"error":"overloaded"}"#),
+            vec![Piece::Error("overloaded".into())]
+        );
+        // 没有文案的 error 对象不当错误，免得把正常数据块误判。
+        assert!(p.feed(r#"data: {"error":null,"choices":[]}"#).is_empty());
     }
 
     #[test]

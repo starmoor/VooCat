@@ -12,7 +12,7 @@ pub const DEEPSEEK_DEFAULT_MODEL: &str = "deepseek-flash";
 /// GLM 默认用旗舰，能力最全；想省额度可以换成免费的 `glm-4.7-flash`。
 pub const GLM_DEFAULT_MODEL: &str = "glm-5.4";
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Serialize, Deserialize)]
 pub struct Provider {
     /// `deepseek`、`glm`，或用户自定义的名字。
     pub name: String,
@@ -23,6 +23,19 @@ pub struct Provider {
     /// 附加到请求体最外层的字段，比如 DeepSeek 的 `thinking`、GLM 的 `tool_stream`。
     #[serde(default, skip_serializing_if = "serde_json::Map::is_empty")]
     pub extra: serde_json::Map<String, serde_json::Value>,
+}
+
+impl std::fmt::Debug for Provider {
+    /// 手写 Debug 把 key 打码。配置对象顺手 `{:?}` 进日志，key 就跟着出去了。
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Provider")
+            .field("name", &self.name)
+            .field("base_url", &self.base_url)
+            .field("api_key", &"<隐去>")
+            .field("model", &self.model)
+            .field("extra", &self.extra)
+            .finish()
+    }
 }
 
 impl Provider {
@@ -87,6 +100,15 @@ mod tests {
         p.base_url = "https://example.com/v1/".into();
         assert_eq!(p.chat_url(), "https://example.com/v1/chat/completions");
         assert_eq!(p.models_url(), "https://example.com/v1/models");
+    }
+
+    #[test]
+    fn debug_never_shows_the_key() {
+        let p = Provider::glm("sk-secret-123");
+        let text = format!("{p:?} {p:#?}");
+        assert!(!text.contains("sk-secret"), "{text}");
+        // 序列化是给配置落盘用的，key 要在。
+        assert!(serde_json::to_string(&p).unwrap().contains("sk-secret-123"));
     }
 
     #[test]

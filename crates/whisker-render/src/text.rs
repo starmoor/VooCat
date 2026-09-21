@@ -99,8 +99,11 @@ fn wrap_paragraph(
     advance: impl Fn(char) -> f32,
     lines: &mut Vec<String>,
 ) {
+    // Windows 风格的换行把 `\r` 留在上一行末尾，它有字宽，不去掉气泡会凭空宽出一截。
+    let paragraph = paragraph.strip_suffix('\r').unwrap_or(paragraph);
     let chars: Vec<char> = paragraph.chars().collect();
-    if chars.is_empty() {
+    // 整段只有空格也算一行空行，与空段落一样，不然 `a\n  \nb` 会少一行。
+    if chars.is_empty() || chars.iter().all(|c| *c == ' ') {
         lines.push(String::new());
         return;
     }
@@ -133,12 +136,19 @@ fn wrap_paragraph(
         let cut = if end >= chars.len() {
             end
         } else if chars[end] == ' ' {
-            // 放不下的是个空格：把它留在行尾，下一行从下一个字开始。
+            // 放不下的是个空格：断在它后面，下一行从再往后一个字开始。
             end + 1
         } else {
             last_break.filter(|b| *b > start).unwrap_or(end)
         };
-        lines.push(chars[start..cut].iter().collect());
+        // 行尾的空格看不见却占宽度，不进版面，气泡才不会被撑宽。
+        lines.push(
+            chars[start..cut]
+                .iter()
+                .collect::<String>()
+                .trim_end_matches(' ')
+                .to_string(),
+        );
         start = cut;
     }
 }
@@ -251,19 +261,24 @@ mod tests {
     fn latin_breaks_at_spaces() {
         assert_eq!(
             fake_layout("hello world foo", 95.0),
-            vec!["hello ", "world foo"]
+            vec!["hello", "world foo"]
         );
         // 放不下一个词时才硬切。
-        assert_eq!(fake_layout("hello world", 50.0), vec!["hello ", "world"]);
+        assert_eq!(fake_layout("hello world", 50.0), vec!["hello", "world"]);
         // 没有空格的长词硬切。
         assert_eq!(
             fake_layout("abcdefghij", 30.0),
             vec!["abc", "def", "ghi", "j"]
         );
+        // 连着几个空格时断在最后一个后面，行尾一个都不留。
+        assert_eq!(fake_layout("ab   cd", 20.0), vec!["ab", "cd"]);
     }
 
     #[test]
     fn explicit_newlines_and_empty() {
         assert_eq!(fake_layout("a\n\nb", 100.0), vec!["a", "", "b"]);
+        // 只有空格的段落与空段落一样算空行；`\r\n` 不留痕。
+        assert_eq!(fake_layout("a\n   \nb", 100.0), vec!["a", "", "b"]);
+        assert_eq!(fake_layout("a\r\nb", 100.0), vec!["a", "b"]);
     }
 }

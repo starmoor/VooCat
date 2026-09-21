@@ -19,7 +19,8 @@ pub fn run(opts: &Opts, json: bool) -> io::Result<i32> {
     let frame = match opts.get("say") {
         Some(text) => {
             let font = Font::load_system()?;
-            whisker_render::scene::render(&pose, &Look::orange(), Some(text), &font, scale)?.frame
+            whisker_render::scene::render(&pose, &Look::orange(), Some(text), Some(&font), scale)?
+                .frame
         }
         None => cat::render(&pose, &Look::orange(), scale)
             .ok_or_else(|| io::Error::other("渲染失败"))?,

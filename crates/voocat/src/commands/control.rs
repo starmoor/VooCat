@@ -166,7 +166,8 @@ pub fn sim_focus(opts: &Opts, json: bool) -> io::Result<i32> {
     if let Some(title) = opts.get("title") {
         request["title"] = json!(title);
     }
-    if let Some(secs) = opts.number::<u64>("secs").map_err(io::Error::other)? {
+    // 时长写错了是用法错误，退出码该是 2，与 sim-cursor 一致。
+    if let Some(secs) = opts.number::<u64>("secs").map_err(crate::cli::usage)? {
         request["secs"] = json!(secs);
     }
     finish(call(opts, request), json, |_| "已注入前台窗口".to_string())
@@ -205,7 +206,8 @@ pub fn sim_say(opts: &Opts, json: bool) -> io::Result<i32> {
         .get("text")
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "sim-say 需要 --text"))?;
     let mut request = json!({"cmd": "sim-say", "text": text});
-    if let Some(ms) = opts.number::<u64>("ms").map_err(io::Error::other)? {
+    // 毫秒数写错了是用法错误，退出码该是 2，与 sim-cursor 一致。
+    if let Some(ms) = opts.number::<u64>("ms").map_err(crate::cli::usage)? {
         request["ms"] = json!(ms);
     }
     finish(call(opts, request), json, |_| "已让它说话".to_string())

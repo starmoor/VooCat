@@ -2,7 +2,6 @@
 
 use std::io;
 
-use ab_glyph::PxScale;
 use tiny_skia::{Color, PathBuilder, Transform};
 
 use crate::{
@@ -77,6 +76,7 @@ pub fn render(
     .ok_or_else(|| io::Error::other("气泡形状非法"))?;
     let cx = width / 2.0;
     // 尾巴与对话框一起描边，接缝处才没有横线：先描一遍粗的并集轮廓，再填色盖住内线。
+    // 尾巴拼不出来就只画对话框，话还是要让人看见。
     let tail = tail_path(
         cx,
         body_height - style.line,
@@ -84,8 +84,12 @@ pub fn render(
         style.tail_half,
         style.line,
     );
+    let mut shape = vec![&body];
+    if let Some(tail) = &tail {
+        shape.push(tail);
+    }
     cv.outlined_union(
-        &[&body, &tail],
+        &shape,
         style.fill,
         style.outline,
         style.line,
@@ -107,7 +111,8 @@ pub fn render(
     })
 }
 
-fn tail_path(cx: f32, base_y: f32, len: f32, half: f32, line: f32) -> tiny_skia::Path {
+/// 尾巴的三角形。顶点不是有限数时拼不出来，返回 None。
+fn tail_path(cx: f32, base_y: f32, len: f32, half: f32, line: f32) -> Option<tiny_skia::Path> {
     let mut pb = PathBuilder::new();
     // 略微上移起点，让尾巴根埋进对话框里，填色后看不出接缝。
     pb.move_to(cx - half, base_y - line * 1.5);
@@ -115,9 +120,4 @@ fn tail_path(cx: f32, base_y: f32, len: f32, half: f32, line: f32) -> tiny_skia:
     pb.line_to(cx + half, base_y - line * 1.5);
     pb.close();
     pb.finish()
-        .unwrap_or_else(|| PathBuilder::from_circle(0.0, 0.0, 0.0).unwrap())
 }
-
-/// 让 `PxScale` 在这个文件里保持被引用。
-#[allow(dead_code)]
-fn _keep(_: PxScale) {}

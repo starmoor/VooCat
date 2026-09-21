@@ -398,4 +398,49 @@ mod tests {
         rotate_about((100.0, 100.0), 90.0).map_points(&mut pts[2..]);
         assert!((pts[2].x - 100.0).abs() < 0.01 && (pts[2].y - 110.0).abs() < 0.01);
     }
+
+    #[test]
+    fn paint_coverage_blends_source_over() {
+        let mut cv = Canvas::new(3, 1, 1.0).unwrap();
+        // 底色是预乘的半透明红。
+        for px in cv.pixmap.data_mut().chunks_exact_mut(4) {
+            px.copy_from_slice(&[128, 0, 0, 128]);
+        }
+        cv.paint_coverage(
+            0,
+            0,
+            3,
+            1,
+            &[1.0, 0.5, 0.0],
+            Color::from_rgba8(0, 0, 255, 128),
+        );
+        let px: Vec<[u8; 4]> = cv
+            .pixmap
+            .data()
+            .chunks_exact(4)
+            .map(|p| [p[0], p[1], p[2], p[3]])
+            .collect();
+        // 源是预乘后的 (0, 0, 128, 128)。全覆盖：源 + 底 × (1 − a)；
+        // 半覆盖：源 × 0.5 + 底 × (1 − a × 0.5)；零覆盖不动。
+        assert_eq!(
+            px,
+            vec![[64, 0, 128, 192], [96, 0, 64, 160], [128, 0, 0, 128]]
+        );
+    }
+
+    #[test]
+    fn paint_coverage_clips_at_the_edges() {
+        let mut cv = Canvas::new(4, 2, 1.0).unwrap();
+        let white = Color::from_rgba8(255, 255, 255, 255);
+        // 一块 3×3 的左上角伸到画布外，右下角那块 4×4 伸出右边和下边，都只画落在画布里的像素。
+        // 覆盖率表比标称的短也不 panic，画到表尾就停。
+        cv.paint_coverage(-2, -1, 3, 3, &[1.0; 9], white);
+        cv.paint_coverage(3, 1, 4, 4, &[1.0; 16], white);
+        cv.paint_coverage(1, 0, 2, 2, &[1.0], white);
+        let lit: Vec<(i32, i32)> = (0..8)
+            .filter(|i| cv.pixmap.data()[i * 4 + 3] == 255)
+            .map(|i| ((i % 4) as i32, (i / 4) as i32))
+            .collect();
+        assert_eq!(lit, vec![(0, 0), (1, 0), (0, 1), (3, 1)]);
+    }
 }

@@ -10,8 +10,6 @@ use crate::frame::Frame;
 /// 逻辑画布边长。
 pub const CANVAS: u32 = 192;
 
-/// 三种形态各自的头部中心。脸的部件都相对站姿的头部中心定义，其他形态整体平移过去。
-const HEAD_AT: [(f32, f32); 3] = [(129.0, 69.0), (126.0, 58.0), (142.0, 88.0)];
 /// 脖子支点，头的偏移与倾斜绕它转。
 const NECK: (f32, f32) = (118.0, 92.0);
 /// 站姿身体的中心与脚底线，压扁拉长绕它们算。
@@ -73,50 +71,119 @@ pub fn render(pose: &Pose, look: &Look, scale: f32) -> Option<Frame> {
     Some(cv.into_frame())
 }
 
+/// 身体或头的两套变换。绕支点的旋转必须接在猫自己坐标系里的 `local` 后面，
+/// 所以它留着；画形状用的是已经平移到落点的 `at()`。
+#[derive(Clone, Copy)]
+struct Part {
+    local: Transform,
+    origin: (f32, f32),
+}
+
+impl Part {
+    /// 已经平移到落点，直接拿去画形状。
+    fn at(&self) -> Transform {
+        self.local.post_translate(self.origin.0, self.origin.1)
+    }
+
+    /// 再绕 `pivot` 转一下才落到画布上。尾巴、耳朵用。
+    fn rotated(&self, pivot: (f32, f32), degrees: f32) -> Transform {
+        self.local
+            .post_concat(canvas::rotate_about(pivot, degrees))
+            .post_translate(self.origin.0, self.origin.1)
+    }
+}
+
+/// 不是有限数的参数换回默认值。`sanitized` 里的 clamp 管不了 NaN，而路径只要沾上一个
+/// 就拼不出来，整只猫那一帧是空的，主循环还会把它当成渲染失败一路报到退出。
+fn finite_pose(mut pose: Pose) -> Pose {
+    let d = Pose::default();
+    let scalars = [
+        (&mut pose.body_dx, d.body_dx),
+        (&mut pose.body_dy, d.body_dy),
+        (&mut pose.body_squash, d.body_squash),
+        (&mut pose.head_dx, d.head_dx),
+        (&mut pose.head_dy, d.head_dy),
+        (&mut pose.head_tilt, d.head_tilt),
+        (&mut pose.ear_l, d.ear_l),
+        (&mut pose.ear_r, d.ear_r),
+        (&mut pose.eye_open, d.eye_open),
+        (&mut pose.eye_l, d.eye_l),
+        (&mut pose.eye_r, d.eye_r),
+        (&mut pose.gaze_x, d.gaze_x),
+        (&mut pose.gaze_y, d.gaze_y),
+        (&mut pose.blush, d.blush),
+        (&mut pose.tail_lift, d.tail_lift),
+        (&mut pose.tail_wag, d.tail_wag),
+    ];
+    for (value, default) in scalars {
+        if !value.is_finite() {
+            *value = default;
+        }
+    }
+    for (value, default) in pose
+        .leg_dx
+        .iter_mut()
+        .zip(d.leg_dx)
+        .chain(pose.leg_lift.iter_mut().zip(d.leg_lift))
+        .chain(pose.paw_lift.iter_mut().zip(d.paw_lift))
+    {
+        if !value.is_finite() {
+            *value = default;
+        }
+    }
+    pose
+}
+
 /// 把猫画到画布的 `(origin_x, origin_y)` 处，占 192×192 的逻辑区域。
 /// 几何常量若拼不出合法路径就返回 None，这一帧留空。
 pub fn draw_at(cv: &mut Canvas, pose: &Pose, look: &Look, origin: (f32, f32)) -> Option<()> {
-    let pose = pose.sanitized();
-    // 先在猫自己的 192×192 里镜像，再整体平移到落点。
+    let pose = finite_pose(pose.sanitized());
+    // 压扁、歪头、甩尾都绕猫自己坐标系里的支点转，所以镜像之后的变换先在 192×192 里算完，
+    // 最后才平移到落点。支点要是落在平移之后，猫画到窗口下半截时就会绕着头顶上方的点转。
     let base = if pose.flip {
-        Transform::from_scale(-1.0, 1.0)
-            .post_translate(CANVAS as f32, 0.0)
-            .post_translate(origin.0, origin.1)
+        Transform::from_scale(-1.0, 1.0).post_translate(CANVAS as f32, 0.0)
     } else {
-        Transform::from_translate(origin.0, origin.1)
+        Transform::identity()
     };
     let breathe = pose.body_dy;
-    let body_t = base
-        .post_translate(pose.body_dx, breathe)
-        .post_concat(canvas::squash_about(BODY_PIVOT, pose.body_squash));
+    let body = Part {
+        local: base
+            .post_translate(pose.body_dx, breathe)
+            .post_concat(canvas::squash_about(BODY_PIVOT, pose.body_squash)),
+        origin,
+    };
 
-    let (hx, hy) = HEAD_AT[mode_index(pose.mode)];
+    // 脸的部件都相对站姿的头部中心定义，其他形态整体平移过去。头在哪以内核的表为准，视线才对得上。
+    let (hx, hy) = pose.mode.head_center();
     // 视线让头有微小的跟随。镜像时左右要反过来，否则看向鼠标的反方向。
     let (gx, gy) = if pose.flip {
         (-pose.gaze_x, pose.gaze_y)
     } else {
         (pose.gaze_x, pose.gaze_y)
     };
-    let head_t = base
-        .post_translate(pose.body_dx, breathe * 0.6)
-        .post_translate(
-            pose.head_dx + (hx - HEAD_CENTER.0) + gx * 1.5,
-            pose.head_dy + (hy - HEAD_CENTER.1) + gy * 1.2,
-        )
-        .post_concat(canvas::rotate_about(
-            (NECK.0 + hx - HEAD_CENTER.0, NECK.1 + hy - HEAD_CENTER.1),
-            pose.head_tilt + gx * 5.0,
-        ));
+    let head = Part {
+        local: base
+            .post_translate(pose.body_dx, breathe * 0.6)
+            .post_translate(
+                pose.head_dx + (hx - HEAD_CENTER.0) + gx * 1.5,
+                pose.head_dy + (hy - HEAD_CENTER.1) + gy * 1.2,
+            )
+            .post_concat(canvas::rotate_about(
+                (NECK.0 + hx - HEAD_CENTER.0, NECK.1 + hy - HEAD_CENTER.1),
+                pose.head_tilt + gx * 5.0,
+            )),
+        origin,
+    };
 
     if pose.prop == Prop::Nest {
-        draw_nest(cv, look, body_t)?;
+        draw_nest(cv, look, body.at())?;
     }
     match pose.mode {
-        BodyMode::Stand => draw_stand(cv, &pose, look, body_t)?,
-        BodyMode::Sit => draw_sit(cv, &pose, look, body_t)?,
-        BodyMode::Lie => draw_lie(cv, &pose, look, body_t)?,
+        BodyMode::Stand => draw_stand(cv, &pose, look, body)?,
+        BodyMode::Sit => draw_sit(cv, &pose, look, body)?,
+        BodyMode::Lie => draw_lie(cv, &pose, look, body)?,
     }
-    draw_head(cv, &pose, look, head_t, (gx, gy))
+    draw_head(cv, &pose, look, head, (gx, gy))
 }
 
 /// 把猫画到画布左上角。
@@ -155,20 +222,13 @@ fn front_paw(cv: &mut Canvas, x: f32, lift: f32, look: &Look, body_t: Transform)
     Some(())
 }
 
-fn mode_index(mode: BodyMode) -> usize {
-    match mode {
-        BodyMode::Stand => 0,
-        BodyMode::Sit => 1,
-        BodyMode::Lie => 2,
-    }
-}
-
-fn draw_stand(cv: &mut Canvas, pose: &Pose, look: &Look, body_t: Transform) -> Option<()> {
-    draw_tail(cv, pose, look, body_t, (54.0, 112.0), |wag| {
+fn draw_stand(cv: &mut Canvas, pose: &Pose, look: &Look, body: Part) -> Option<()> {
+    draw_tail(cv, pose, look, body, (54.0, 112.0), |wag| {
         // 站着时尾巴向左上翘。
         (30.0, 112.0, 14.0, 92.0 - wag * 4.0, 26.0, 66.0 - wag * 7.0)
     })?;
-    draw_far_legs(cv, pose, look, body_t)?;
+    draw_far_legs(cv, pose, look, body.at())?;
+    let body_t = body.at();
 
     let legs = [
         canvas::rounded_rect(
@@ -211,9 +271,9 @@ fn draw_stand(cv: &mut Canvas, pose: &Pose, look: &Look, body_t: Transform) -> O
     Some(())
 }
 
-fn draw_sit(cv: &mut Canvas, pose: &Pose, look: &Look, body_t: Transform) -> Option<()> {
+fn draw_sit(cv: &mut Canvas, pose: &Pose, look: &Look, body: Part) -> Option<()> {
     // 坐着时尾巴绕到身前，贴着地面向右甩。
-    draw_tail(cv, pose, look, body_t, (80.0, 136.0), |wag| {
+    draw_tail(cv, pose, look, body, (80.0, 136.0), |wag| {
         (
             44.0,
             144.0 + wag,
@@ -223,6 +283,7 @@ fn draw_sit(cv: &mut Canvas, pose: &Pose, look: &Look, body_t: Transform) -> Opt
             138.0,
         )
     })?;
+    let body_t = body.at();
     // 后腿摊在地上成一圈底座。
     let base = canvas::oval(72.0, 122.0, 156.0, 152.0)?;
     let torso = canvas::oval(82.0, 76.0, 150.0, 146.0)?;
@@ -279,9 +340,9 @@ fn draw_sit(cv: &mut Canvas, pose: &Pose, look: &Look, body_t: Transform) -> Opt
     Some(())
 }
 
-fn draw_lie(cv: &mut Canvas, pose: &Pose, look: &Look, body_t: Transform) -> Option<()> {
+fn draw_lie(cv: &mut Canvas, pose: &Pose, look: &Look, body: Part) -> Option<()> {
     // 趴着时尾巴从身后绕到身前贴地。
-    draw_tail(cv, pose, look, body_t, (52.0, 130.0), |wag| {
+    draw_tail(cv, pose, look, body, (52.0, 130.0), |wag| {
         (
             22.0,
             138.0,
@@ -291,6 +352,7 @@ fn draw_lie(cv: &mut Canvas, pose: &Pose, look: &Look, body_t: Transform) -> Opt
             145.0 + wag * 2.0,
         )
     })?;
+    let body_t = body.at();
     // 腿都收在身体底下，只剩一只前爪露在前面。
     let paw = canvas::rounded_rect(118.0, 134.0, 138.0, 150.0, 7.0)?;
     let body = canvas::oval(44.0, 102.0, 156.0, 152.0)?;
@@ -317,13 +379,13 @@ fn draw_tail(
     cv: &mut Canvas,
     pose: &Pose,
     look: &Look,
-    body_t: Transform,
+    body: Part,
     root: (f32, f32),
     curve: impl Fn(f32) -> (f32, f32, f32, f32, f32, f32),
 ) -> Option<()> {
     let wag = pose.tail_wag.to_radians().sin();
     let (c1x, c1y, c2x, c2y, tx, ty) = curve(wag);
-    let tail_t = body_t.post_concat(canvas::rotate_about(root, pose.tail_lift));
+    let tail_t = body.rotated(root, pose.tail_lift);
     let mut tb = PathBuilder::new();
     tb.move_to(root.0, root.1);
     tb.cubic_to(c1x, c1y, c2x, c2y, tx, ty);
@@ -356,9 +418,10 @@ fn draw_head(
     cv: &mut Canvas,
     pose: &Pose,
     look: &Look,
-    head_t: Transform,
+    head: Part,
     gaze: (f32, f32),
 ) -> Option<()> {
+    let head_t = head.at();
     // 耳朵在头后面画，头盖住耳根。
     let ears = [
         ((96.0, 56.0), (122.0, 37.0), (96.0, 18.0), pose.ear_l),
@@ -366,7 +429,7 @@ fn draw_head(
     ];
     for (a, b, tip, tilt) in ears {
         let pivot = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
-        let ear_t = head_t.post_concat(canvas::rotate_about(pivot, tilt));
+        let ear_t = head.rotated(pivot, tilt);
         let outer = canvas::rounded_tri(a, b, tip, 5.0)?;
         cv.outlined(&outer, look.fur, look.outline, LINE, ear_t);
     }
@@ -376,7 +439,7 @@ fn draw_head(
     ];
     for (a, b, tip, tilt) in inners {
         let pivot = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
-        let ear_t = head_t.post_concat(canvas::rotate_about(pivot, tilt));
+        let ear_t = head.rotated(pivot, tilt);
         let inner = canvas::rounded_tri(a, b, tip, 3.0)?;
         cv.fill(&inner, look.pink, ear_t);
     }
@@ -405,7 +468,6 @@ fn draw_head(
 
 /// 趴着睡着时头上飘三串 z。
 fn draw_zzz(cv: &mut Canvas, head_t: Transform) -> Option<()> {
-    use std::f32::consts::TAU;
     let t = head_t;
     for (i, (x, y, size)) in [(176.0, 30.0, 6.0), (186.0, 16.0, 4.5), (192.0, 5.0, 3.2)]
         .iter()
@@ -422,7 +484,6 @@ fn draw_zzz(cv: &mut Canvas, head_t: Transform) -> Option<()> {
             cv.stroke(&z, rgba(0x4A_33_24, 150), 1.8, t);
         }
     }
-    let _ = TAU;
     Some(())
 }
 
@@ -507,116 +568,4 @@ fn draw_face(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn neutral_pose_has_pixels_in_expected_places() {
-        let f = render(&Pose::default(), &Look::orange(), 1.0).unwrap();
-        assert_eq!((f.width, f.height), (CANVAS, CANVAS));
-        for (x, y) in [(134, 66), (80, 110), (65, 148)] {
-            assert!(f.is_opaque_at(x, y), "{x},{y} should be opaque");
-        }
-        for (x, y) in [(0, 0), (191, 0), (0, 191), (191, 191)] {
-            assert!(!f.is_opaque_at(x, y), "{x},{y} should be clear");
-        }
-    }
-
-    #[test]
-    fn flip_mirrors_horizontally() {
-        let normal = render(&Pose::default(), &Look::orange(), 1.0).unwrap();
-        let flipped = render(
-            &Pose {
-                flip: true,
-                ..Pose::default()
-            },
-            &Look::orange(),
-            1.0,
-        )
-        .unwrap();
-        let (l, t, r, b) = normal.opaque_bounds().unwrap();
-        let (fl, ft, fr, fb) = flipped.opaque_bounds().unwrap();
-        assert_eq!((b, r - l), (fb, fr - fl));
-        assert_eq!(l, CANVAS as i32 - 1 - fr);
-        assert_eq!(t, ft);
-    }
-
-    #[test]
-    fn closed_eyes_and_gaze_still_render() {
-        let p = Pose {
-            eye_open: 0.0,
-            gaze_x: 1.0,
-            gaze_y: -1.0,
-            flip: true,
-            ..Pose::default()
-        };
-        let f = render(&p, &Look::orange(), 2.0).unwrap();
-        assert_eq!((f.width, f.height), (CANVAS * 2, CANVAS * 2));
-        // 朝左时镜子在 192-134-1=57 那一侧，眼白位置换成闭眼的弧线，头仍然在那里。
-        assert!(f.is_opaque_at(57 * 2 + 1, 60 * 2));
-    }
-
-    #[test]
-    fn sit_and_lie_keep_feet_on_ground() {
-        for mode in [BodyMode::Sit, BodyMode::Lie] {
-            let f = render(
-                &Pose {
-                    mode,
-                    ..Pose::default()
-                },
-                &Look::orange(),
-                1.0,
-            )
-            .unwrap();
-            let (_, _, _, bottom) = f.opaque_bounds().unwrap();
-            // 描边压在 150 的脚底线上，各向外伸一半线宽。
-            assert!((150..=155).contains(&bottom), "{mode:?} bottom {bottom}");
-            // 头部中心附近有毛。
-            let (hx, hy) = HEAD_AT[mode_index(mode)];
-            assert!(f.is_opaque_at(hx as i32, hy as i32));
-        }
-    }
-
-    /// 某种颜色的像素在整帧里的重心横坐标，找不到返回 None。
-    fn centroid_x(f: &Frame, rgba: [u8; 4]) -> Option<f32> {
-        let pixels = f.width as u64 * f.height as u64;
-        let mut sum = 0u64;
-        let mut n = 0u64;
-        for i in 0..pixels {
-            if f.rgba[i as usize * 4..i as usize * 4 + 4] == rgba {
-                sum += i % f.width as u64;
-                n += 1;
-            }
-        }
-        (n > 0).then(|| sum as f32 / n as f32)
-    }
-
-    #[test]
-    fn pupils_look_toward_the_cursor_even_when_flipped() {
-        for flip in [false, true] {
-            // 瞳孔重心相对眼白重心偏右，才算看向屏幕右方。
-            let offset = |gaze: f32| {
-                let f = render(
-                    &Pose {
-                        gaze_x: gaze,
-                        flip,
-                        ..Pose::default()
-                    },
-                    &Look::orange(),
-                    1.0,
-                )
-                .unwrap();
-                let pupil = centroid_x(&f, [0x3B, 0x2A, 0x1E, 255]).unwrap();
-                let white = centroid_x(&f, [255, 255, 255, 255]).unwrap();
-                pupil - white
-            };
-            let (right, left) = (offset(1.0), offset(-1.0));
-            assert!(right > left + 4.0, "flip={flip}: 看右 {right}，看左 {left}");
-        }
-    }
-
-    #[test]
-    fn bad_scale_falls_back_to_one() {
-        assert!(render(&Pose::default(), &Look::orange(), 0.0).is_some());
-    }
-}
+mod tests;
