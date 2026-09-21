@@ -7,6 +7,8 @@ use std::{
     thread,
 };
 
+// 记忆条数的上限在档案那边定，写入与读回共用一套。
+use crate::profile::MAX_MEMORY_NOTES;
 use whisker_core::{mind::Reason, time::LocalTime, world::World};
 use whisker_llm::{ChatOutcome, Client, Message, Provider, ToolDef, client::LlmError};
 
@@ -19,18 +21,25 @@ pub struct Memory {
     pub notes: Vec<String>,
 }
 
-/// 记忆条数的上限，超了丢最早的。
-const MAX_NOTES: usize = 60;
 /// 聊天历史最多留这么多条，主人一句、猫一句各算一条。
 const HISTORY_CAP: usize = 12;
 
-/// 大模型的话整理成放得进气泡的一句：去掉成对包着整句的引号，换行与多余空白并成一个空格。
+/// 大模型的话整理成放得进气泡的一句：去掉成对包着整句的引号，换行与多余空白并成一个空格，控制字符去掉。
 /// 气泡只有两三行，模型爱加的引号与分段放进去既挤又不像猫在说话。
 pub fn clean_speech(raw: &str) -> String {
     let mut text = raw.trim();
-    while text.chars().count() >= 2 {
-        let first = text.chars().next().unwrap();
-        let last = text.chars().next_back().unwrap();
+    loop {
+        let Some(first) = text.chars().next() else {
+            break;
+        };
+        let Some(last) = text.chars().next_back() else {
+            break;
+        };
+        // 只剩一个字就没得剥了。按字节数判断，不每轮数一遍字数：
+        // 满篇都是引号的回复要是每轮都数，花的功夫是字数的平方。
+        if first.len_utf8() + last.len_utf8() > text.len() {
+            break;
+        }
         let paired = matches!(
             (first, last),
             ('"', '"')
@@ -41,21 +50,24 @@ pub fn clean_speech(raw: &str) -> String {
         if !paired {
             break;
         }
+        // 首尾各是完整的一个字，切点都落在字边上。
         text = text[first.len_utf8()..text.len() - last.len_utf8()].trim();
     }
-    text.split_whitespace().collect::<Vec<_>>().join(" ")
+    crate::reminders::clean_text(text)
 }
 
 impl Memory {
     pub fn remember(&mut self, note: &str) {
-        let note = note.trim();
-        if note.is_empty() || note.chars().count() > 200 || self.notes.iter().any(|n| n == note) {
+        let Some(note) = crate::profile::clean_memory_note(note) else {
+            return;
+        };
+        if self.notes.contains(&note) {
             return;
         }
-        if self.notes.len() >= MAX_NOTES {
+        if self.notes.len() >= MAX_MEMORY_NOTES {
             self.notes.remove(0);
         }
-        self.notes.push(note.to_string());
+        self.notes.push(note);
     }
 
     /// 删掉所有含这个词组的记忆。返回删没删到。
@@ -199,15 +211,30 @@ impl Brain {
     /// 取走已经回来的结果。主循环每拍调一次。
     pub fn poll(&mut self) -> Vec<Outcome> {
         let mut out = Vec::new();
-        while let Ok(done) = self.rx.try_recv() {
-            let Some(index) = self.pending.iter().position(|(id, _)| *id == done.id) else {
-                continue;
-            };
-            let (_, ask) = self.pending.swap_remove(index);
-            out.push(Outcome {
-                ask,
-                result: done.result,
-            });
+        loop {
+            match self.rx.try_recv() {
+                Ok(done) => {
+                    let Some(index) = self.pending.iter().position(|(id, _)| *id == done.id) else {
+                        continue;
+                    };
+                    let (_, ask) = self.pending.swap_remove(index);
+                    out.push(Outcome {
+                        ask,
+                        result: done.result,
+                    });
+                }
+                Err(mpsc::TryRecvError::Empty) => break,
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    // 回话的通道断了，说明工作线程没了，比如请求里崩了。排着的问题永远等不到回话，
+                    // 交一回失败出去：主循环记日志，位子也腾出来，不然猫从此不再问大模型，还查不出原因。
+                    let dead = || LlmError::Transport("大模型工作线程没了".into());
+                    out.extend(self.pending.drain(..).map(|(_, ask)| Outcome {
+                        ask,
+                        result: Err(dead()),
+                    }));
+                    break;
+                }
+            }
         }
         out
     }
@@ -315,14 +342,55 @@ mod cases {
         for i in 0..70 {
             m.remember(&format!("记忆 {i}"));
         }
-        assert_eq!(m.notes.len(), MAX_NOTES);
+        assert_eq!(m.notes.len(), MAX_MEMORY_NOTES);
         assert_eq!(m.notes[0], "记忆 10");
         m.remember("记忆 69");
-        assert_eq!(m.notes.len(), MAX_NOTES);
+        assert_eq!(m.notes.len(), MAX_MEMORY_NOTES);
         m.remember("   ");
         assert_remember_fails_on_long(&mut m);
         assert!(m.forget("记忆 1"));
         assert!(!m.forget("不存在"));
+    }
+
+    #[test]
+    fn memory_notes_are_one_clean_line() {
+        // 大模型给的 note 带着换行与控制字符时并成一行，不然每次提问的提示词都被它撑乱。
+        let mut m = Memory::default();
+        m.remember("  主人\n爱喝咖啡\u{1} ");
+        assert_eq!(m.notes, ["主人 爱喝咖啡"]);
+        // 整理完一样的算重复。
+        m.remember("主人 爱喝咖啡");
+        assert_eq!(m.notes.len(), 1);
+        // 只剩控制字符的等于没给。
+        m.remember("\u{1}\n");
+        assert_eq!(m.notes.len(), 1);
+    }
+
+    #[test]
+    fn a_dead_worker_hands_back_a_failure_and_frees_the_slot() {
+        // 请求里崩了，工作线程没了。resume_unwind 不触发 panic hook，测试输出里不会多出一段恐慌。
+        let mut brain = Brain::fake(Memory::default(), |_job| {
+            std::panic::resume_unwind(Box::new("工作线程死了"))
+        });
+        let world = world();
+        let chat = Ask::Chat {
+            text: "在吗".into(),
+        };
+        assert!(brain.ask(&world, LocalTime(0), chat.clone()));
+        // 排着的问题要带着失败交回来，不能一直占着位子。
+        let outcomes = wait_outcomes(&mut brain);
+        assert_eq!(outcomes.len(), 1);
+        assert_eq!(outcomes[0].ask, chat);
+        assert!(
+            matches!(&outcomes[0].result, Err(LlmError::Transport(m)) if m.contains("线程")),
+            "{:?}",
+            outcomes[0].result
+        );
+        assert_eq!(brain.pending_count(), 0);
+        // 线程没了，新问题排不进去，照实说没排进去。
+        assert!(!brain.ask(&world, LocalTime(0), chat));
+        assert!(brain.poll().is_empty());
+        assert_eq!(brain.pending_count(), 0);
     }
 
     fn assert_remember_fails_on_long(m: &mut Memory) {
@@ -484,6 +552,30 @@ mod cases {
         // 句中的引号是语气，只有成对包住整句的才去掉。
         assert_eq!(clean_speech("他说“好”"), "他说“好”");
         assert_eq!(clean_speech("“好"), "“好");
+        // 控制字符去掉，换行并成空格。先断词再去控制字符，两头的字不会粘在一起。
+        assert_eq!(clean_speech("起来\r\n走\u{1b}[31m走"), "起来 走[31m走");
+        assert_eq!(clean_speech("\u{0}\u{7f}"), "");
+    }
+
+    #[test]
+    fn speech_that_is_all_quotes_terminates_on_char_boundaries() {
+        // 直引号两头一样，整篇都是它也一层层剥到空；奇数个剩一个，单个字不动。
+        assert_eq!(clean_speech(&"\"".repeat(10_000)), "");
+        assert_eq!(clean_speech(&"\"".repeat(7)), "\"");
+        assert_eq!(clean_speech("「"), "「");
+        assert_eq!(clean_speech("「」"), "");
+        // 开引号连着开引号、闭引号连着闭引号，才是层层包着的，几层一起剥。
+        assert_eq!(
+            clean_speech(&format!("{}{}", "“".repeat(3_000), "”".repeat(3_000))),
+            ""
+        );
+        assert_eq!(clean_speech("「『喵』」"), "喵");
+        // 一开一闭交替排开的只剥最外层，剩下的是反向的，不算成对。朝同一个方向的也不算。
+        assert_eq!(clean_speech(&"“”".repeat(3)), "”“”“");
+        assert_eq!(clean_speech(&"“".repeat(9999)), "“".repeat(9999));
+        assert_eq!(clean_speech("”好“"), "”好“");
+        // 引号里夹着空白也算包着整句。
+        assert_eq!(clean_speech("“ \n ”"), "");
     }
 
     #[test]

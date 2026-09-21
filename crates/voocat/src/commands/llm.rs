@@ -55,6 +55,13 @@ pub fn chat(opts: &Opts, json: bool) -> io::Result<i32> {
     let text = opts
         .get("text")
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "chat 需要 --text"))?;
+    // 空话是用法错误，在连实例之前就报出来，退出码才是 2，实例没在跑时也不会误报成 4。
+    if text.trim().is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "chat 的 --text 不能是空的",
+        ));
+    }
     crate::commands::control::finish(
         crate::commands::control::call(opts, json!({"cmd": "chat", "text": text})),
         json,

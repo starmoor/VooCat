@@ -34,6 +34,8 @@ pub enum Effect {
     /// 拿到更好的说法再用 `World::say` 换掉；没拿到就什么都不用做。说话时顺手做的动作内核已经做了。
     Speak {
         text: String,
+        /// 规则版这句原本要显示多久，毫秒。大模型换的说法隔了几秒才到，一般也更长，
+        /// 运行时拿它当下限，不照搬。
         ms: u64,
         reason: crate::mind::Reason,
     },

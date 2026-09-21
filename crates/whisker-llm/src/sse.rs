@@ -138,6 +138,11 @@ impl SseParser {
         self.flush_calls();
         self.result
     }
+
+    /// 对端是否已经说过 `[DONE]`。说过就不用再等它关连接。
+    pub fn is_done(&self) -> bool {
+        self.done
+    }
 }
 
 #[cfg(test)]

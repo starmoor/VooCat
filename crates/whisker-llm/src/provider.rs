@@ -89,6 +89,54 @@ impl Provider {
     }
 }
 
+/// 校验并规范化基址：去掉首尾空白与末尾斜杠。写得不对在这里就说清楚是哪里不对，
+/// 留到请求时才报，日志里只有一句看不出原因的网络错误。
+/// 明文的 `http://` 是允许的：自建的本地兼容服务多半是它。
+pub fn parse_base_url(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    let bad = |what: &str| format!("base_url {what}：{trimmed}");
+    let lower = trimmed.get(..8).unwrap_or_default();
+    let (scheme, rest) = if lower.eq_ignore_ascii_case("https://") {
+        ("https", &trimmed[8..])
+    } else if trimmed
+        .get(..7)
+        .is_some_and(|p| p.eq_ignore_ascii_case("http://"))
+    {
+        ("http", &trimmed[7..])
+    } else {
+        return Err(bad("要以 http:// 或 https:// 开头"));
+    };
+    if rest.is_empty() || rest.starts_with('/') {
+        return Err(bad("缺主机名"));
+    }
+    // 主机到第一个斜杠为止。`user:pass@host` 里的凭据不是主机的一部分。
+    let host = rest
+        .split('/')
+        .next()
+        .unwrap_or("")
+        .rsplit('@')
+        .next()
+        .unwrap_or("");
+    if host.is_empty() {
+        return Err(bad("缺主机名"));
+    }
+    if rest.chars().any(|c| c.is_whitespace() || c.is_control()) {
+        return Err(bad("里有空白或控制字符"));
+    }
+    // 基址后面还要接 chat/completions 与 models，带了查询串或锚点接上去就不成地址了。
+    if rest.contains(['?', '#']) {
+        return Err(bad("不能带 ? 或 #，路径由程序接在后面"));
+    }
+    // 非 ASCII 的主机名要先转成 punycode 才请求得了。这里不替用户转，直接指出来。
+    if !host
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':' | '[' | ']' | '_'))
+    {
+        return Err(bad("的主机名里有不该有的字符"));
+    }
+    Ok(format!("{scheme}://{}", rest.trim_end_matches('/')))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -120,5 +168,49 @@ mod tests {
             Some(&serde_json::Value::Bool(true))
         );
         assert!(Provider::preset("nope", "k").is_none());
+    }
+
+    #[test]
+    fn base_urls_are_validated_and_normalized() {
+        // 结尾斜杠与首尾空白都无所谓，规范成不带斜杠的。
+        assert_eq!(
+            parse_base_url(" https://example.com/v1/ ").unwrap(),
+            "https://example.com/v1"
+        );
+        assert_eq!(
+            parse_base_url("https://example.com/v1///").unwrap(),
+            "https://example.com/v1"
+        );
+        // 本地自建的明文服务，含 IPv6 与端口。
+        assert_eq!(
+            parse_base_url("http://127.0.0.1:8000/v1").unwrap(),
+            "http://127.0.0.1:8000/v1"
+        );
+        assert_eq!(
+            parse_base_url("HTTP://[::1]:8000").unwrap(),
+            "http://[::1]:8000"
+        );
+        assert_eq!(
+            parse_base_url("https://user:pass@example.com/v1").unwrap(),
+            "https://user:pass@example.com/v1"
+        );
+        // 写错的每一种都指名道姓地说出来。
+        let cases = [
+            ("example.com", "开头"),
+            ("ftp://example.com", "开头"),
+            ("https://", "主机名"),
+            ("https:///v1", "主机名"),
+            ("https://user@", "主机名"),
+            ("https://exa mple.com", "空白"),
+            ("https://example.com/a\u{1}b", "控制字符"),
+            ("https://example.com/v1?key=sk-1", "?"),
+            ("https://example.com/v1#frag", "?"),
+            ("https://例.com/v1", "主机名里有"),
+        ];
+        for (raw, expected) in cases {
+            let err = parse_base_url(raw).unwrap_err();
+            assert!(err.contains(expected), "{raw:?} -> {err}");
+            assert!(err.starts_with("base_url "), "{raw:?} -> {err}");
+        }
     }
 }

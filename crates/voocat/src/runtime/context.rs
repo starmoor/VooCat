@@ -272,4 +272,41 @@ mod cases {
         assert!(text.contains("主人爱喝咖啡"));
         assert!(text.contains("48"));
     }
+
+    #[test]
+    fn the_prompt_names_the_app_but_never_the_window_title() {
+        // 隐私边界：发出去的只有软件名与类目。标题常带着文件名、人名、邮件主题，只留在本机。
+        let mut w = World::new(
+            whisker_core::geom::Point::new(0, 752),
+            whisker_core::geom::Point::new(192, 288),
+            whisker_core::geom::Rect::new(0, 0, 1920, 1040),
+            1,
+        );
+        let title = "张三-体检报告-2026.pdf 与 李四 的邮件";
+        w.handle(whisker_core::event::Event::Focus {
+            exe: "浏览器".into(),
+            title: title.into(),
+            category: whisker_core::apps::Category::Browser,
+            pid: 1,
+            now: whisker_core::time::UnixMs(0),
+        });
+        let text = system_prompt(
+            &w,
+            &Memory::default(),
+            &Persona::default(),
+            LocalTime(13 * 3600),
+        );
+        // 软件名与类目在，测试才有意义。
+        assert!(text.contains("正在用 浏览器"), "{text}");
+        assert!(text.contains("浏览网页"), "{text}");
+        for secret in ["体检报告", "张三", "李四", ".pdf", "邮件"] {
+            assert!(
+                !text.contains(secret),
+                "标题里的 {secret} 进了提示词：{text}"
+            );
+        }
+        // 说话意图的情境里也只有原因与规则版的话，没有标题。
+        let said = situation(&Reason::Returned { minutes: 5 }, "回来啦");
+        assert!(said.contains("回来啦") && !said.contains("体检报告"));
+    }
 }

@@ -1,6 +1,6 @@
 //! reminder：手动定时提醒的增删查。改完提醒正在跑的实例重读一遍，没在跑也不报错。
 
-use std::{io, time::SystemTime};
+use std::io;
 
 use serde_json::json;
 use whisker_core::paths::AppDirs;
@@ -126,9 +126,23 @@ pub fn list(_opts: &Opts, json: bool) -> io::Result<i32> {
 }
 
 pub fn add(opts: &Opts, json: bool) -> io::Result<i32> {
-    let text = opts
+    let raw = opts
         .get("text")
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "reminder add 需要 --text"))?;
+    // 换行、控制字符并成一行再落盘，别把终端和提醒表搅乱。空话与超长的话是用法错误，不动文件。
+    let text = reminders::clean_text(raw);
+    if text.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "--text 不能是空的",
+        ));
+    }
+    if text.chars().count() > reminders::MAX_TEXT_CHARS {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("--text 太长了，最多 {} 个字", reminders::MAX_TEXT_CHARS),
+        ));
+    }
     let every = opts.get("every").ok_or_else(|| {
         io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -162,32 +176,45 @@ pub fn add(opts: &Opts, json: bool) -> io::Result<i32> {
         ));
     }
     let path = reminders_path()?;
-    let mut entries = reminders::load(&path)?;
-    // id 用时间戳的低几位，同一秒内连加两条就再加个序号。
-    let stamp = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map(|d| d.as_secs() % 100_000)
-        .unwrap_or(0);
-    let mut id = format!("r{stamp}");
-    let mut n = 1u32;
-    while entries.iter().any(|e| e.id == id) {
-        id = format!("r{stamp}-{n}");
-        n += 1;
-    }
-    let entry = ReminderEntry {
-        id: id.clone(),
-        text: text.to_string(),
-        every_ms,
-        from,
-        to,
-    };
-    entries.push(entry.clone());
-    reminders::save(&path, &entries)?;
+    let entry = add_entry(&path, &text, every_ms, from, to)?;
+    let id = entry.id.clone();
     let notified = notify_running(opts);
     let value = serde_json::to_value(&entry).map_err(|e| io::Error::other(e.to_string()))?;
     let (value, hint) = note_notify(json!({"ok": true, "added": value}), &notified);
     finish(Ok(value), json, |_| {
         format!("已加提醒 {id}：{text}，每 {} 分钟{hint}", every_ms / 60_000)
+    })
+}
+
+/// 加一条并落盘，返回落盘的那条。读表、起编号、写回都在锁里：
+/// 实例里的大模型可能正在同时加提醒，各改各的不互相盖。
+fn add_entry(
+    path: &std::path::Path,
+    text: &str,
+    every_ms: u64,
+    from: Option<String>,
+    to: Option<String>,
+) -> io::Result<ReminderEntry> {
+    reminders::update(path, |entries| {
+        let entry = ReminderEntry {
+            id: reminders::fresh_id(entries),
+            text: text.to_string(),
+            every_ms,
+            from,
+            to,
+        };
+        entries.push(entry.clone());
+        Ok(entry)
+    })
+}
+
+/// 按编号删一条。返回删没删到。
+fn remove_entry(path: &std::path::Path, id: &str) -> io::Result<bool> {
+    // 同 add：在锁里对着此刻盘上的表删，不把别人刚加的条目盖掉。
+    reminders::update(path, |entries| {
+        let before = entries.len();
+        entries.retain(|e| e.id != id);
+        Ok(entries.len() != before)
     })
 }
 
@@ -205,17 +232,12 @@ pub fn remove(opts: &Opts, json: bool) -> io::Result<i32> {
             format!("--id 是提醒编号，形如 r123，不是实例：{id}；要选实例用 --instance"),
         ));
     }
-    let path = reminders_path()?;
-    let mut entries = reminders::load(&path)?;
-    let before = entries.len();
-    entries.retain(|e| e.id != id);
-    if entries.len() == before {
+    if !remove_entry(&reminders_path()?, id)? {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
             format!("没有编号为 {id} 的提醒"),
         ));
     }
-    reminders::save(&path, &entries)?;
     let notified = notify_running(opts);
     let (value, hint) = note_notify(json!({"ok": true, "removed": id}), &notified);
     finish(Ok(value), json, |_| format!("已删提醒 {id}{hint}"))
@@ -239,5 +261,54 @@ mod tests {
         assert!(hint.contains("超时") && hint.contains("重启实例"), "{hint}");
         let (_, hint) = note_notify(json!({}), &Notified::Reloaded);
         assert!(hint.contains("已重读"), "{hint}");
+    }
+
+    #[test]
+    fn add_rejects_empty_and_overlong_text_before_touching_the_file() {
+        // 用法错误要在动文件、连实例之前报出来，所以这里碰不到真实的提醒表。
+        let options = ["text", "every", "from", "to", "instance"];
+        let add = |text: &str| {
+            add(
+                &Opts::parse(&["--text", text, "--every", "45m"], &options, &[]).unwrap(),
+                false,
+            )
+        };
+        assert_eq!(add("").unwrap_err().kind(), io::ErrorKind::InvalidInput);
+        // 全是空白与控制字符的话等于空的。
+        let err = add(" \n\u{1} ").unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+        assert!(err.to_string().contains("空的"), "{err}");
+        let long = "长".repeat(reminders::MAX_TEXT_CHARS + 1);
+        let err = add(&long).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+        assert!(err.to_string().contains("太长"), "{err}");
+    }
+
+    #[test]
+    fn add_and_remove_really_change_the_file() {
+        // 这两个函数是命令行真正落盘的那条路：加完读得回来，删完没了。只测参数校验会漏掉“报了成功却没写”。
+        let dir = std::env::temp_dir().join(format!("voocat-reminder-cmd-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("reminders.json");
+        let first = add_entry(
+            &path,
+            "看看远处",
+            45 * 60_000,
+            Some("9:00".into()),
+            Some("18:00".into()),
+        )
+        .unwrap();
+        assert_eq!(
+            reminders::load(&path).unwrap().as_slice(),
+            std::slice::from_ref(&first)
+        );
+        // 同一秒内连加，编号不撞。
+        let second = add_entry(&path, "喝水", 45 * 60_000, None, None).unwrap();
+        assert_ne!(first.id, second.id);
+        assert!(remove_entry(&path, &first.id).unwrap());
+        // 再删一次就说没删到，另一条还在。
+        assert!(!remove_entry(&path, &first.id).unwrap());
+        assert_eq!(reminders::load(&path).unwrap(), [second]);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

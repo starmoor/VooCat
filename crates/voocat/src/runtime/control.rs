@@ -319,7 +319,7 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
             if queued {
                 json!({"ok": true, "queued": true})
             } else {
-                error("上一句还没想完怎么回，稍后再说")
+                error("上一句还没想完，稍后再问")
             }
         }
         Control::ReloadReminders => match app.reload_reminders() {
@@ -424,9 +424,10 @@ fn status(app: &App) -> Value {
         "pose": pose_json(&pose),
         "perception": perception_json(app),
         "behavior": app.world.behavior().label(),
+        // 叫 notes 不叫 memory：同一份 JSON 顶上那个 memory 是进程的内存占用。
         "llm": app.brain
             .as_ref()
-            .map(|b| json!({"pending": b.pending_count(), "memory": b.memory.notes.len()})),
+            .map(|b| json!({"pending": b.pending_count(), "notes": b.memory.notes.len()})),
         "needs": needs_json(app),
         "speech": app.world.speech(app.clock.mono()).map(str::to_string),
         "memory": memory,
@@ -702,5 +703,25 @@ mod tests {
         );
         assert_eq!(reply["ok"], false);
         assert!(reply["error"].as_str().unwrap().contains("没配大模型"));
+    }
+
+    #[test]
+    fn status_keeps_llm_notes_apart_from_process_memory() {
+        use crate::runtime::brain::{Brain, Memory};
+        let (mut app, _rx) = app(monitors(), Point::new(0, 0), None);
+        app.brain = Some(Brain::fake(
+            Memory {
+                notes: vec!["主人爱喝咖啡".into()],
+            },
+            |_| unreachable!(),
+        ));
+        let reply = status(&app);
+        assert_eq!(reply["llm"]["notes"], 1);
+        assert_eq!(reply["llm"]["pending"], 0);
+        // 同一份 JSON 里顶上的 memory 是进程的内存占用，大模型的记忆条数不能也叫 memory。
+        assert!(reply["llm"].get("memory").is_none(), "{reply}");
+        assert!(
+            reply["memory"]["working_set_bytes"].is_u64() || reply["memory"]["error"].is_string()
+        );
     }
 }

@@ -17,9 +17,9 @@
 | 内核 | whisker-core | 无依赖 | 碰文件、网络、窗口。`Pose` 放这里，它是内核算出来的状态 |
 | 渲染 | whisker-render | core | 碰 OS，决定什么时候画 |
 | 契约 | whisker-platform | core、render | 出现任何 OS 类型。`Surface` 与 `ControlListener` 是运行时认得的全部平台能力 |
-| 平台 | whisker-platform-win | platform、render、core、windows crate | 写业务判断，只翻译事实与执行效果 |
+| 平台层 | whisker-platform-win | platform、render、core、windows crate | 写业务判断，只翻译事实与执行效果 |
 | 产品 | voocat | 以上全部 | 把业务写进命令文件。主循环在 `runtime` |
-| 模型 | whisker-llm | 无 | 碰 OS、碰内核。OpenAI 兼容的流式对话与工具调用，预设 DeepSeek 与 GLM；唯一的调用方是 `voocat/src/runtime/brain.rs` |
+| 大模型 | whisker-llm | 无 | 碰 OS、碰内核。唯一调用方是 `voocat/src/runtime/brain.rs`，见第 7 节 |
 
 运行时主循环在 `voocat/src/runtime`，每一轮做三件事：
 
@@ -27,7 +27,7 @@
 2. 把控制请求、窗口事件、节拍依次翻成 Event 喂给 `World`。
 3. 逐个执行 Effect：挪窗、切穿透、抓鼠标、渲染上屏、弹菜单、把说话意图转给大模型、退出。
 
-每轮开头先 `poll_brain` 取回大模型已经到了的回复。回复只经 channel 回主循环，工作线程不碰内核，主循环从不为网络等待。
+每轮开头先 `poll_brain` 取回大模型已经到了的回复，主循环从不为网络等待。回复怎么回来见第 7 节。
 
 数据所有权：
 
@@ -49,9 +49,8 @@
 - 命名管道 `\\.\pipe\voocat-<id>`，一行 JSON 请求换一行 JSON 回复。第一个建出管道的实例独占这个 id，所以同 id 只能起一个实例。
 - 正式命令有 status、stop、shot、frame、chat、reload-reminders。命令行还有 reminder list|add|remove 与 llm ping。管道上的命令定义在 `runtime/control.rs`，不起实例也能跑的在 `commands/` 下。
 - 测试命令都以 `sim-` 开头，往运行时注入事件：sim-cursor、sim-drag、sim-release、sim-focus、sim-idle、sim-session、sim-clock、sim-say、sim-action。命令行帮助里有每个的参数。事件回放测试也从这里进。
-- 猫说了什么、换了什么行为都记进实例日志，target 是 `say` 与 `behavior`。气泡只停几秒，轮询状态看不到，复盘要看日志。
+- 猫说了什么、换了什么行为、调了什么工具都记进实例日志，target 依次是 `say`、`behavior`、`tool`；大模型没回话的原因 target 是 `llm`。气泡只停几秒，轮询状态看不到，复盘要看日志。
 - 从 SSH 的 session 0 可以直接连交互会话里实例的管道。
-- 猫调了什么工具记进日志，target 是 `tool`；大模型没回话的原因 target 是 `llm`。
 
 ## 4. 感知
 
@@ -79,17 +78,18 @@
 
 - 行为有睡、发呆、走动、盯着鼠标、追、扑、敲键盘、伸懒腰。累了或醒够随机预算就回窝，猫没耐心。一觉最多睡 6 到 12 分钟。
 - 光标离头不到 300 逻辑像素且每秒超过 140 像素，兴趣开始涨；过四分之一先盯着看，涨满就追，追到了扑一下。追 7 秒没追上就算了。
+- 追超时或扑过一下之后兴趣清零，一次捕猎到此为止。
 - 主人连续活跃 6 秒以上，猫掏出小键盘跟着敲 14 秒，然后歇 90 秒。
 - 发呆 9 到 16 秒后起身到附近走一趟。
+- 只有发呆与盯着看时猫跟着光标转身。其余行为保持进入时的朝向，内核让动画层与行为层的朝向一致。
 - 数值在 `stats.rs`：饥饿、口渴、疲劳、肥胖、开心按小时速率积分，变量之间线性牵制，睡觉用另一组速率。积分内部切成不超过 5 分钟的小步，补算几小时与逐帧推进结果一致。基因系数让每只猫节奏不同。
 - 姿态在 `pose.rs`：站、坐、趴三种形态，腿、尾、耳、视线、前爪、道具都是参数。动画层给呼吸、眨眼、视线，行为层改动作部分。
-- 说话用 `World::say`，`ms` 毫秒后自己收起，超过 48 字截掉加省略号。睡着时先坐起来再说，大模型隔几秒才接话，那时猫可能已经回窝。渲染时上方 96 逻辑像素放气泡，下方 192 是猫，气泡过高会缩字号，最矮字号还放不下就顶着窗口上沿，宁可盖住猫。
-- 只有发呆与盯着看时猫跟着光标转身。其余行为保持进入时的朝向，内核让动画层与行为层的朝向一致。
-- 追超时或扑过一下之后兴趣清零，一次捕猎到此为止。
+- 说话用 `World::say`，`ms` 毫秒后自己收起，超过 48 字截掉加省略号。睡着时先坐起来再说；大模型隔几秒才接话，那时猫可能已经回窝。
+- 渲染时窗口上方 96 逻辑像素放气泡，下方 192 是猫。气泡过高会缩字号，最矮字号还放不下就顶着窗口上沿，宁可盖住猫。
 
 ## 6. 心思、提醒与档案
 
-规则版的“心思”在内核 `whisker-core/src/mind.rs`。它先按规则把话说出口，同时把“为什么想说”作为说话意图交出去；配了大模型时由它接着发挥，见第 7 节。没配大模型时这一节就是全部。
+规则版的心思在内核 `whisker-core/src/mind.rs`：先按规则把话说出口，同时把“为什么想说”作为说话意图交出去。配了大模型时由它接着发挥，见第 7 节；没配大模型时这一节就是全部。
 
 - 看的是信号、本地时间与数值。最多一拍说一句，两句没人问的话之间至少隔 45 秒。猫自己饿了渴了找人不受这个间隔限制，但自己每 10 分钟才喊一次。
 - 喝水每 55 分钟一次，说话时猫自己也喝一口。连续工作满 50 分钟提醒起来走走，猫同时伸懒腰。手动提醒按各自的间隔与时间窗。
@@ -102,18 +102,18 @@
 
 ## 7. 大模型
 
-接入点在运行时，内核不知道有没有大模型。
+接入点在运行时，内核不知道有没有大模型。`whisker-llm` 是 OpenAI 兼容的流式对话与工具调用，预设 DeepSeek 与 GLM。
 
 - 内核只产出说话意图 `Effect::Speak { text, ms, reason }`：`text` 是规则版的话，已经说了；`reason` 说明为什么想说。运行时决定要不要让大模型接着说。
-- 配了大模型：`runtime/brain.rs` 把身份、此刻的现状、对主人的了解、刚发生的事与能力清单发出去。模型回了不同的话就换掉气泡，回了和规则版一样的话不重复说；回了空就只当它做过事。失败只记日志，规则版的话已经说了，不用补。
+- 配了大模型：`runtime/brain.rs` 把身份、此刻的现状、对主人的了解、刚发生的事与能力清单发出去。大模型回了不同的话就换掉气泡，回了和规则版一样的话不重复说；回了空就只当它做过事。失败只记日志，规则版的话已经说了，不用补。
 - 没配：`brain` 根本不创建，`Effect::Speak` 什么都不做。
-- 请求在工作线程里发，结果经 channel 回主循环。反应与聊天各只许一件在等：大模型慢的时候连来几件事，排成一串会让几分钟前的话这时候才冒出来。
+- 请求在工作线程里发，结果经 channel 回主循环，工作线程不碰内核。反应与聊天各只许一件在等：大模型慢的时候连来几件事，排成一串会让几分钟前的话这时候才冒出来。
 - 能力清单就是工具表 `brain::tool_defs`：伸懒腰、扑、喝、吃、记事、忘事、加提醒。描述里写清楚什么时候用，大模型靠它决定调不调。工具经 `run_tool` 执行，动作走内核的 `Event::Perform` 与 `Event::Action`，不绕过内核。mod 以后往这张表加工具，大模型自动会用。
 - 配置在 `<数据根>/config/llm.toml`：`provider`、`model`、`api_key`、`base_url`、`enabled`，写错字段名直接报错。没有配置文件时看环境变量 `ZHIPU_API_KEY`、`DEEPSEEK_API_KEY`，GLM 优先。key 不进日志，`Provider` 的 Debug 是手写的。
 - 人设在 `<数据根>/config/persona.toml`：`name`、`traits`。不写用默认的“团子”。
 - 关于主人的记忆是实例档案里的 `memory`，最多 60 条，每次思考都整份带进提示词。没配大模型时记忆也存在，配上就能用。聊天历史只留在内存里，最近 12 条，退出即忘。
 - 发出去的只有软件名与类目，窗口标题不进提示词。主人说的话最多 500 字，超了管道上就报错。
-- 模型的话经 `clean_speech` 整理成一句：去掉成对包住整句的引号，换行并成空格，再交给 `World::say` 截到 48 字。
+- 大模型的话经 `clean_speech` 整理成一句：去掉成对包住整句的引号，换行并成空格，再交给 `World::say` 截到 48 字。
 - `voocat llm ping` 探活，读配置、发一句最短的话、报耗时。`voocat chat --text 话` 把话转给运行中的实例，回答出现在气泡与日志的 `say` 行；没配大模型时报错。
 - 测试里的脑子用 `Brain::fake`，应答函数由测试给，不开网络。`Brain::start` 会真的发请求，测试里不要碰。
 
@@ -136,7 +136,6 @@
 - 窗口带 `WS_EX_NOACTIVATE`，永远是后台窗口，抓不到窗口外的松开事件。拖动期间轮询左键状态，发现松手就补 `DragEnd`。真实拖动未实测，交互会话是断开状态。
 - 菜单会把窗口提到前台，关掉后要把前台还给之前的窗口，否则键盘落到猫身上。
 - windows crate 0.101：`PrintWindow` 与 `PRINT_WINDOW_FLAGS` 在 `Win32::Storage::Xps`，`BOOL`、`HRESULT`、`PCWSTR` 在 `windows::core`，`CreateNamedPipeW` 直接返回句柄不返回 Result。
-
 - 钩子回调跑在主线程上，必须立刻返回，否则拖住整个系统的输入。回调里只记一个标记，查询留给主循环。
 - 断开的 RDP 会话里感知器照样装得上，`GetLastInputInfo` 也读得到，只是没有输入可收；`GetCursorPos` 读不到。验证感知逻辑用 `sim-focus`、`sim-idle`、`sim-session` 注入。
 - 枚举桌面窗口要排除被 DWM 隐藏的与工具窗口，否则名册里全是看不见的东西。
@@ -149,6 +148,7 @@
 - 绕支点的变换，比如压扁、歪头、甩尾，必须先在猫自己的 192×192 坐标系里算完，再整体平移到窗口里的落点。先平移再变换，支点会跑到猫头顶上方 96 像素处。
 - 窗口永远是 192×288 的整窗，没有话也按整窗画。只画猫会让窗口高度在 192 与 288 之间跳，内核认的头也跟着错位。
 - 姿态里出现非有限数会让整条路径画不出来。内核的 `Pose::sanitized` 先把这类值换回默认值，渲染侧也挡了一道。
+- 字体文件用内存映射，不整个读进堆。微软雅黑 18.8 MB，读进来一只猫的私有内存 22 MB，映射后 2.1 MB，工作集从 29.4 MB 降到 9.2 MB，2026-12-15 在 Windows 上实测。
 
 ### 主循环与控制通道
 
@@ -163,40 +163,40 @@
 | 文件 | 职责 | 行数 |
 |---|---|---|
 | **voocat** | | |
-| crates/voocat/src/cli.rs | 子命令解析与分发。手写而不用 clap：命令很少，省依赖，AI 也能一眼看完。 | 446 |
+| crates/voocat/src/cli.rs | 子命令解析与分发。手写而不用 clap：命令很少，省依赖，AI 也能一眼看完。 | 452 |
 | crates/voocat/src/commands/control.rs | status、stop、shot、frame 与 sim-*：命令行通过控制通道和运行中的实例对话。sim-* 是测试用的注入。协议见 `runtime::control`。 | 304 |
-| crates/voocat/src/commands/llm.rs | llm：探活与看配置。chat：跟猫说一句话，回答出现在猫的气泡与日志里。 | 69 |
+| crates/voocat/src/commands/llm.rs | llm：探活与看配置。chat：跟猫说一句话，回答出现在猫的气泡与日志里。 | 76 |
 | crates/voocat/src/commands/mod.rs | 子命令实现。每个命令一个文件，对外只有 `run`。 | 20 |
-| crates/voocat/src/commands/reminder.rs | reminder：手动定时提醒的增删查。改完提醒正在跑的实例重读一遍，没在跑也不报错。 | 243 |
+| crates/voocat/src/commands/reminder.rs | reminder：手动定时提醒的增删查。改完提醒正在跑的实例重读一遍，没在跑也不报错。 | 314 |
 | crates/voocat/src/commands/render.rs | render：headless 把猫画成 PNG。不建窗口，SSH 会话里也能验渲染结果。 | 79 |
 | crates/voocat/src/commands/selftest.rs | selftest：headless 自检，不建窗口。每项检查有名字、结果与细节，`--json` 给 AI 读。 | 146 |
 | crates/voocat/src/commands/usage.rs | usage：读某一天的使用记录并汇总。默认今天。没有记录的日子按零算，不报错。 | 160 |
-| crates/voocat/src/llm_config.rs | 大模型配置：`<数据根>/config/llm.toml`。没写配置但环境里有 key 时按预设自动启用。 | 231 |
+| crates/voocat/src/llm_config.rs | 大模型配置：`<数据根>/config/llm.toml`。没写配置但环境里有 key 时按预设自动启用。 | 290 |
 | crates/voocat/src/main.rs | 产品入口：解析子命令、初始化目录与日志，然后把活交给各 whisker crate。业务不写在这里。 | 22 |
 | crates/voocat/src/pngutil.rs | PNG 输出。tiny-skia 的像素是预乘 alpha，写文件前要还原成普通 alpha，否则抗锯齿边缘发暗。 | 23 |
-| crates/voocat/src/profile.rs | 实例档案：每个实例自己的数值、位置与心思进度，存成 JSON。启动时读，运行中定期写。 | 175 |
-| crates/voocat/src/reminders.rs | 手动定时提醒：用户在命令行里加的提醒，存成 JSON，运行中的实例启动时读入。 | 205 |
-| crates/voocat/src/runtime/brain.rs | 脑子：把现状交给大模型，决定说什么、做什么。工具就是猫的能力清单， | 518 |
-| crates/voocat/src/runtime/context.rs | 提示词：把猫的身份、现状与刚发生的事整理成给大模型的话。只做文字，不发请求。 | 275 |
-| crates/voocat/src/runtime/control.rs | 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。 | 706 |
-| crates/voocat/src/runtime/driver.rs | 驱动：窗口事件翻成内核事件，内核效果交给平台执行。运行时的“手脚”。 | 489 |
+| crates/voocat/src/profile.rs | 实例档案：每个实例自己的数值、位置与心思进度，存成 JSON。启动时读，运行中定期写。 | 257 |
+| crates/voocat/src/reminders.rs | 手动定时提醒：存成 JSON。命令行与实例里的大模型都会改它，改动一律在跨进程锁里读、改、写，不互相盖。 | 517 |
+| crates/voocat/src/runtime/brain.rs | 脑子：把现状交给大模型，决定说什么、做什么。工具就是猫的能力清单， | 610 |
+| crates/voocat/src/runtime/context.rs | 提示词：把猫的身份、现状与刚发生的事整理成给大模型的话。只做文字，不发请求。 | 312 |
+| crates/voocat/src/runtime/control.rs | 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。 | 727 |
+| crates/voocat/src/runtime/driver.rs | 驱动：窗口事件翻成内核事件，内核效果交给平台执行。运行时的“手脚”。 | 520 |
 | crates/voocat/src/runtime/mod.rs | 实例运行时：主循环。窗口消息、控制通道、节拍翻成 Event 喂给内核，Effect 交给平台执行。 | 619 |
 | crates/voocat/src/runtime/sensors.rs | 感知接线：把平台的查询结果翻成内核事件。前台窗口、空闲时长、可见窗口快照都在这里。 | 164 |
-| crates/voocat/src/runtime/tests.rs | 运行时主循环的测试：假窗口配 headless 平台，搭出不碰 OS 的实例。 | 614 |
+| crates/voocat/src/runtime/tests.rs | 运行时主循环的测试：假窗口配 headless 平台，搭出不碰 OS 的实例。 | 723 |
 | crates/voocat/src/usage_log.rs | 使用记录的落盘与读回：按天一个 JSONL 文件，每行一个焦点时段。只有传感器中枢往里写。 | 298 |
 | **whisker-core** | | |
 | crates/whisker-core/src/anim.rs | 动画状态：呼吸、眨眼时间表、视线与朝向。走动、追逐这类动作在 behavior.rs，这里只管与行为无关的那一层。 | 168 |
 | crates/whisker-core/src/apps/table.rs | 进程名到软件名与类目的规则表。只认路径最后一段，不分大小写。 | 472 |
 | crates/whisker-core/src/apps.rs | 软件分类：可执行文件名与窗口标题到类目的规则表。只认进程名和标题关键词，不做猜测。 | 267 |
 | crates/whisker-core/src/behavior/tests.rs | 行为层：决定猫此刻在做什么、往哪走、摆什么姿势的单元测试。 | 267 |
-| crates/whisker-core/src/behavior.rs | 行为层：决定猫此刻在做什么、往哪走、摆什么姿势。输入是感知现状、数值与时间， | 589 |
-| crates/whisker-core/src/effect.rs | 内核输出效果。内核不碰 OS，想做什么都通过 Effect 交给平台层执行，headless 测试里只断言效果。 | 40 |
+| crates/whisker-core/src/behavior.rs | 行为层：决定猫此刻在做什么、往哪走、摆什么姿势。输入是感知现状、数值与时间， | 594 |
+| crates/whisker-core/src/effect.rs | 内核输出效果。内核不碰 OS，想做什么都通过 Effect 交给平台层执行，headless 测试里只断言效果。 | 42 |
 | crates/whisker-core/src/event.rs | 内核输入事件。平台层、IO 线程、mod、大模型的一切输入都归一成 Event，内核只吃这一种。 | 95 |
 | crates/whisker-core/src/geom.rs | 几何：整数像素的点与矩形。内核与平台层共用的纯数据，坐标都是屏幕物理像素。 | 113 |
 | crates/whisker-core/src/lib.rs | 引擎内核：事件与效果模型、几何、姿态、动画、感知状态机、软件分类、世界状态机、时间、日志、目录约定。 | 18 |
 | crates/whisker-core/src/logging.rs | 日志：JSON 行，同时写 stderr 与日志文件。带 target 字段，AI 用一条命令就能按模块过滤。 | 150 |
-| crates/whisker-core/src/mind/tests.rs | 心思的单元测试：每条规则什么时候说、什么时候不说。 | 293 |
-| crates/whisker-core/src/mind.rs | 心思：规则版的提醒与问候。看信号、时间与数值，决定要不要叫醒猫说一句话。 | 376 |
+| crates/whisker-core/src/mind/tests.rs | 心思的单元测试：每条规则什么时候说、什么时候不说。 | 320 |
+| crates/whisker-core/src/mind.rs | 心思：规则版的提醒与问候。看信号、时间与数值，决定要不要叫醒猫说一句话。 | 379 |
 | crates/whisker-core/src/paths.rs | 目录约定。环境变量 `VOOCAT_HOME` 可整体改道，测试与便携模式靠它。 | 153 |
 | crates/whisker-core/src/perceive/tests.rs | 感知状态机：把传感器事件攒成“现在是什么情况”的单元测试。 | 383 |
 | crates/whisker-core/src/perceive.rs | 感知状态机：把传感器事件攒成“现在是什么情况”。光标、输入活跃度、焦点时段、在场状态、电源。 | 473 |
@@ -205,14 +205,15 @@
 | crates/whisker-core/src/stats.rs | 数值模型：饥饿、口渴、疲劳、肥胖、开心五个变量，按小时速率积分，变量之间互相牵制。 | 407 |
 | crates/whisker-core/src/time.rs | 时间约定：内核只认两种毫秒数，进程内单调时钟和墙钟。间隔与超时用前者，落盘和时间语义用后者。 | 142 |
 | crates/whisker-core/src/usage.rs | 使用记录的汇总：把一天的焦点时段按类目与软件加总，给 status、提醒与认知识别用。 | 102 |
-| crates/whisker-core/src/world/tests.rs | World：内核状态机的单元测试。 | 772 |
-| crates/whisker-core/src/world.rs | World：内核状态机。收 Event 出 Effect，单线程，不碰 OS。 | 642 |
+| crates/whisker-core/src/world/tests.rs | World：内核状态机的单元测试。 | 831 |
+| crates/whisker-core/src/world.rs | World：内核状态机。收 Event 出 Effect，单线程，不碰 OS。 | 648 |
 | **whisker-llm** | | |
-| crates/whisker-llm/src/client.rs | HTTP 客户端：发请求、读流、把增量交给回调。阻塞式，放在工作线程上跑。 | 449 |
+| crates/whisker-llm/src/client/tests.rs | HTTP 客户端的测试：一段段假流，加上本机回环上的假服务。都不碰外网。 | 426 |
+| crates/whisker-llm/src/client.rs | HTTP 客户端：发请求，读流，把增量交给回调。阻塞式，放在工作线程上跑。 | 348 |
 | crates/whisker-llm/src/lib.rs | 大模型接入：OpenAI 兼容的 chat/completions，流式，带工具调用。预设 DeepSeek 与 GLM 两家。 | 11 |
 | crates/whisker-llm/src/message.rs | 对话消息与工具定义。字段名与 OpenAI 的格式一致，序列化后直接进请求体。 | 167 |
-| crates/whisker-llm/src/provider.rs | 服务商预设与配置。统一按 OpenAI 兼容格式说话，差别只在地址、模型与几个开关。 | 124 |
-| crates/whisker-llm/src/sse.rs | SSE 流的解析：把一行行 `data:` 攒成文字、推理与工具调用。只认 chat/completions 的增量格式， | 236 |
+| crates/whisker-llm/src/provider.rs | 服务商预设与配置。统一按 OpenAI 兼容格式说话，差别只在地址、模型与几个开关。 | 216 |
+| crates/whisker-llm/src/sse.rs | SSE 流的解析：把一行行 `data:` 攒成文字、推理与工具调用。只认 chat/completions 的增量格式， | 241 |
 | **whisker-platform** | | |
 | crates/whisker-platform/src/headless.rs | Headless 平台：不碰 OS 的占位实现，给测试与非 Windows 目标用。 | 107 |
 | crates/whisker-platform/src/info.rs | 平台查到的事实：会话、内存、显示器、前台窗口、可见窗口快照、会话事件、感知器报告。 | 159 |
@@ -244,7 +245,7 @@
 | crates/whisker-render/src/frame.rs | Frame：一块预乘 alpha 的 RGBA 像素，内核与平台层之间搬运画面的唯一格式。 | 136 |
 | crates/whisker-render/src/lib.rs | 渲染：把姿态与文字画成预乘 RGBA 像素。纯计算，不碰 OS，headless 与各平台共用。 | 8 |
 | crates/whisker-render/src/scene.rs | 整窗合成：上面 96 给气泡，下面 192 是猫。窗口的像素就是这里画出来的。 | 209 |
-| crates/whisker-render/src/text.rs | 文字：用系统字体把一段话排成行再栅格化。逐字符排版，中文够用，不做连写与复杂断词。 | 284 |
+| crates/whisker-render/src/text.rs | 文字：用系统字体把一段话排成行再栅格化。逐字符排版，中文够用，不做连写与复杂断词。 | 294 |
 | **xtask** | | |
 | crates/xtask/src/main.rs | 仓库工具：生成并校验 ARCHITECTURE.md 的文件索引。`cargo run -p xtask -- index [--check]`。 | 153 |
 <!-- index:end -->

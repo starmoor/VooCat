@@ -8,7 +8,7 @@ use whisker_core::{
     geom::{Point, Rect},
     perceive::Lifecycle,
     pose::{CAT_TOP, HEAD_CENTER},
-    world::MENU_ITEMS,
+    world::{MENU_ITEMS, fit_speech},
 };
 use whisker_platform::{
     info::{Monitor, SessionEvent},
@@ -16,6 +16,9 @@ use whisker_platform::{
 };
 
 use super::{App, ControlRequest, brain, control, render};
+
+/// 动作类工具：改的是数值或行为。一轮回复里同一种只做一次，见 `use_brain_reply`。
+const BODY_TOOLS: &[&str] = &["stretch", "pounce", "drink", "eat"];
 
 impl App {
     /// 把窗口事件翻成内核事件。拖动中窗口跟上之前会攒下好几条光标消息，只取最后一条。
@@ -152,6 +155,7 @@ impl App {
             }
             Effect::Speak { reason, text, ms } => {
                 // 规则版的话已经生效。配了大模型就把这件事交给它，它可能想换个说法或顺手做点什么。
+                // 本地时间要先取出来：它借的是整个 self，与借脑子的那一下冲突。
                 let local = self.local_now();
                 if let Some(brain) = self.brain.as_mut() {
                     let asked = brain.ask(
@@ -339,16 +343,35 @@ impl App {
         for outcome in outcomes {
             match outcome.result {
                 Ok(result) => self.use_brain_reply(outcome.ask, result),
-                Err(e) => self
-                    .logger
-                    .warn("llm", &format!("大模型没回话，保留规则版的话：{e}")),
+                Err(e) => {
+                    // 两类问题的后果不一样：反应失败时规则版的话还在，聊天失败时主人什么都没等到。
+                    let left = match outcome.ask {
+                        brain::Ask::React { .. } => "规则版的话已经说了",
+                        brain::Ask::Chat { .. } => "主人这句话没答上",
+                    };
+                    self.logger
+                        .warn("llm", &format!("大模型没回话，{left}：{e}"));
+                }
             }
         }
     }
 
     pub(super) fn use_brain_reply(&mut self, ask: brain::Ask, result: whisker_llm::ChatOutcome) {
+        let mut done: Vec<&str> = Vec::new();
         for call in &result.tool_calls {
-            let note = self.run_tool(&call.function.name, call.arguments_json());
+            let name = call.function.name.as_str();
+            // 同一种动作一轮只做一次：模型一轮里连叫十次 eat，数值夹住了，体重却一口涨五点。
+            // 模型看不到工具的结果，拦下的只记进日志。记事与加提醒每一份参数都不一样，不限。
+            let body = BODY_TOOLS.contains(&name);
+            let repeated = body && done.contains(&name);
+            if body && !repeated {
+                done.push(name);
+            }
+            let note = if repeated {
+                "这一轮已经做过，不重复".to_string()
+            } else {
+                self.run_tool(name, call.arguments_json())
+            };
             self.logger.info(
                 "tool",
                 &format!(
@@ -361,10 +384,12 @@ impl App {
         let now = self.clock.mono();
         match ask {
             brain::Ask::React { fallback, ms, .. } => {
-                // 没话，或者只是把规则版的原话再说一遍：规则版的已经说了，不重复。
-                if text.is_empty() || text == fallback.trim() {
+                // 没话，或者与规则版那句在屏幕上一模一样：规则版的已经说了，不重复。比截断后的，
+                // 手动提醒可以很长，模型照着字数上限截出同一句时不该再冒一次气泡。
+                if text.is_empty() || fit_speech(&text) == fit_speech(fallback.trim()) {
                     return;
                 }
+                // 规则版的短话只有三秒，模型换的说法更长，又隔了几秒才到，至少给人五秒读完。
                 self.world.say(text, now, ms.max(5000));
             }
             brain::Ask::Chat { text: user } => {
@@ -386,6 +411,7 @@ impl App {
         use whisker_core::{behavior::Behavior, event::Event, stats::Action};
         let args = args.unwrap_or(serde_json::Value::Null);
         match name {
+            // 名单要与 `BODY_TOOLS` 一致。
             "stretch" | "pounce" | "drink" | "eat" => {
                 let (event, done) = match name {
                     "stretch" => (Event::Perform(Behavior::Stretch), "伸了个懒腰"),
@@ -429,11 +455,18 @@ impl App {
         let Some(text) = args
             .get("text")
             .and_then(serde_json::Value::as_str)
-            .map(str::trim)
+            .map(crate::reminders::clean_text)
             .filter(|t| !t.is_empty())
         else {
             return "没给 text".into();
         };
+        // 写盘时超长的话会被截掉。这里先拦下，日志里才查得出这条提醒为什么短了一截。
+        if text.chars().count() > crate::reminders::MAX_TEXT_CHARS {
+            return format!(
+                "text 太长了，最多 {} 个字",
+                crate::reminders::MAX_TEXT_CHARS
+            );
+        }
         let Some(minutes) = args
             .get("every_minutes")
             .and_then(serde_json::Value::as_u64)
@@ -461,26 +494,24 @@ impl App {
         if from.is_some() != to.is_some() {
             return "from 与 to 要一起给，形如 9:00".into();
         }
-        let stamp = self.clock.unix().0 % 100_000;
-        let id = format!("r{stamp}");
-        let entry = crate::reminders::ReminderEntry {
-            id: id.clone(),
-            text: text.to_string(),
-            every_ms: minutes * 60_000,
-            from: from.map(crate::reminders::format_clock),
-            to: to.map(crate::reminders::format_clock),
+        // 读、改、写都在锁里，与命令行 reminder add 排队，谁也不盖掉谁。编号由 fresh_id 在锁里
+        // 看着盘上的表来定：模型看不到工具的结果，“撞上了稍后再试”等于这条提醒悄悄丢了，
+        // 一轮里连加两条时第二条就没影了。
+        let added = crate::reminders::update(&self.reminders_path, |entries| {
+            let id = crate::reminders::fresh_id(entries);
+            entries.push(crate::reminders::ReminderEntry {
+                id: id.clone(),
+                text: text.clone(),
+                every_ms: minutes * 60_000,
+                from: from.map(crate::reminders::format_clock),
+                to: to.map(crate::reminders::format_clock),
+            });
+            Ok::<_, std::io::Error>(id)
+        });
+        let id = match added {
+            Ok(id) => id,
+            Err(e) => return format!("提醒没写进去：{e}"),
         };
-        let mut entries = match crate::reminders::load(&self.reminders_path) {
-            Ok(entries) => entries,
-            Err(e) => return format!("提醒表读不出来：{e}"),
-        };
-        if entries.iter().any(|e| e.id == id) {
-            return "编号撞上了，稍后再试".into();
-        }
-        entries.push(entry);
-        if let Err(e) = crate::reminders::save(&self.reminders_path, &entries) {
-            return format!("提醒表写不进去：{e}");
-        }
         match self.reload_reminders() {
             Ok(()) => format!("加了一条提醒 {id}"),
             Err(e) => format!("提醒存下了但重读失败：{e}"),

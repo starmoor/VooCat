@@ -107,7 +107,7 @@ pub struct BehaviorState {
     /// 醒着积累了多久。
     awake_ms: u64,
     awake_budget_ms: u64,
-    /// 累了或者醒太久了。
+    /// 累了或者醒太久了。话还挂着的时候不算。
     wants_sleep: bool,
     /// 这一觉打算睡多久。
     sleep_budget_ms: u64,
@@ -219,7 +219,11 @@ impl BehaviorState {
         if self.current != Behavior::Sleep {
             self.awake_ms = self.awake_ms.saturating_add(dt_ms);
         }
-        self.wants_sleep = ctx.needs.fatigue >= 70.0 || self.awake_ms >= self.awake_budget_ms;
+        // 话还挂在头上的时候不起回窝的念头。`wake` 只把猫切到发呆，累坏的猫疲劳还在，
+        // 下一拍就又回窝，大模型隔几秒才接的那句话就对着闭眼的猫挂到截止。
+        let speaking = self.bubble.as_ref().is_some_and(|b| now <= b.until);
+        self.wants_sleep =
+            !speaking && (ctx.needs.fatigue >= 70.0 || self.awake_ms >= self.awake_budget_ms);
 
         // 光标引起注意。只有闲着的时候才会被打动。
         let head = self.body_mode(now).head_center();
@@ -287,7 +291,8 @@ impl BehaviorState {
                     .walk_to
                     .is_none_or(|to| (to.x - here.x).abs() <= 6 && (to.y - here.y).abs() <= 6);
                 if arrived {
-                    if self.walking_to_nest {
+                    // 回窝路上来了句话，走到窝门口话还没说完就先坐着，说完在发呆里再起意回窝。
+                    if self.walking_to_nest && self.wants_sleep {
                         Behavior::Sleep
                     } else {
                         Behavior::Idle

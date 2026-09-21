@@ -15,6 +15,11 @@ use whisker_core::{
 /// 往档案加字段时要带上 `#[serde(default)]`，旧文件才读得回来，否则缺字段会被当成坏档案改名掉。
 pub const VERSION: u32 = 1;
 
+/// 关于主人的记忆最多留这么多条，超了丢最早的。
+pub const MAX_MEMORY_NOTES: usize = 60;
+/// 一条记忆最多这么多字。每次提问都整份带进提示词。
+pub const MAX_NOTE_CHARS: usize = 200;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Profile {
     pub version: u32,
@@ -72,9 +77,34 @@ pub fn load(path: &Path) -> io::Result<Option<Profile>> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e),
     };
-    let profile: Profile = serde_json::from_str(&text)
+    let mut profile: Profile = serde_json::from_str(&text)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("档案读不出来：{e}")))?;
+    // 记忆从盘上回来要收回上限内。写进去的条条都过了上限，但档案是手改得了的。
+    profile.memory = sanitize_memory(profile.memory);
     Ok(Some(profile))
+}
+
+/// 把一条记忆整理成一行。空的、只剩控制字符的、太长的不要，返回 None。
+/// 大模型调 `remember` 给的与档案里读到的都从这儿过。
+pub fn clean_memory_note(raw: &str) -> Option<String> {
+    let note = crate::reminders::clean_text(raw);
+    (1..=MAX_NOTE_CHARS)
+        .contains(&note.chars().count())
+        .then_some(note)
+}
+
+/// 记忆收敛到上限内：空的与太长的丢掉，重复的只留一条，超了条数丢最早的。
+pub fn sanitize_memory(notes: Vec<String>) -> Vec<String> {
+    let mut out: Vec<String> = notes
+        .iter()
+        .filter_map(|note| clean_memory_note(note))
+        .collect();
+    let mut seen = std::collections::HashSet::new();
+    out.retain(|note| seen.insert(note.clone()));
+    if out.len() > MAX_MEMORY_NOTES {
+        out.drain(..out.len() - MAX_MEMORY_NOTES);
+    }
+    out
 }
 
 /// 写档案。先写临时文件再改名，写一半断电也不会留下半截 JSON。
@@ -170,6 +200,58 @@ mod cases {
         let back = load(&path).unwrap().unwrap();
         assert_eq!(back, profile);
         assert_eq!(back.to_snapshot(), snap);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// 一份其余字段都正常的档案，`memory` 由调用方给。
+    fn with_memory(memory: &str) -> String {
+        format!(
+            r#"{{"version":1,"saved_at":5,"pos":[1,2],"nest":[3,4],"needs":[1.5,2.5,3.5,4.5,5.5],"water_mark":null,"morning_done":null,"memory":{memory}}}"#
+        )
+    }
+
+    #[test]
+    fn memory_comes_back_within_the_caps() {
+        let path = temp_path("memory");
+        // 写进去的条条都过了上限，正好卡在上限上的也留着，所以正常往返不变。
+        let notes = vec!["主人爱喝咖啡".to_string(), "长".repeat(MAX_NOTE_CHARS)];
+        assert_eq!(notes[1].chars().count(), MAX_NOTE_CHARS);
+        assert_eq!(sanitize_memory(notes.clone()), notes);
+        std::fs::write(&path, with_memory(&serde_json::to_string(&notes).unwrap())).unwrap();
+        assert_eq!(load(&path).unwrap().unwrap().memory, notes);
+
+        // 旧档案没有 memory 字段：读回是空的，不算坏档案。
+        std::fs::write(
+            &path,
+            r#"{"version":1,"saved_at":5,"pos":[1,2],"nest":[3,4],"needs":[1.5,2.5,3.5,4.5,5.5],"water_mark":null,"morning_done":null}"#,
+        )
+        .unwrap();
+        assert!(load(&path).unwrap().unwrap().memory.is_empty());
+
+        // 手改进档案的一万条记忆：每次提问都整份带进提示词，读回时只留最近的那些。
+        let many: Vec<String> = (0..10_000).map(|i| format!("记忆 {i}")).collect();
+        std::fs::write(&path, with_memory(&serde_json::to_string(&many).unwrap())).unwrap();
+        let memory = load(&path).unwrap().unwrap().memory;
+        assert_eq!(memory.len(), MAX_MEMORY_NOTES);
+        assert_eq!(memory[0], format!("记忆 {}", 10_000 - MAX_MEMORY_NOTES));
+        assert_eq!(memory.last().unwrap(), "记忆 9999");
+
+        // 空的、只剩控制字符的、超长的不算数；重复的只留一条；带换行的并成一行。
+        let messy = [
+            "   ".to_string(),
+            "\u{1}\n".to_string(),
+            "长".repeat(MAX_NOTE_CHARS + 1),
+            "主人\n爱喝咖啡".to_string(),
+            "主人 爱喝咖啡".to_string(),
+        ];
+        assert_eq!(
+            sanitize_memory(messy.to_vec()),
+            ["主人 爱喝咖啡"],
+            "换行要并成空格，不是把两头的字粘在一起"
+        );
+        // 类型不对的记忆字段还是坏档案，照旧报出来，不悄悄丢掉。
+        std::fs::write(&path, with_memory(r#"{"note":"x"}"#)).unwrap();
+        assert_eq!(load(&path).unwrap_err().kind(), io::ErrorKind::InvalidData);
         let _ = std::fs::remove_file(&path);
     }
 }

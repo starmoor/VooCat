@@ -425,6 +425,12 @@ mod tests {
             &["reminder", "add", "--text", "hi"],
             &["reminder", "remove", "--id", "cat-1"],
             &["reminder", "remove"],
+            // chat 缺话、空话，llm 只认 ping 且不收选项。
+            &["chat"],
+            &["chat", "--text", " \n "],
+            &["chat", "--nope"],
+            &["llm"],
+            &["llm", "ping", "--nope"],
         ];
         for args in usage_errors {
             let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();

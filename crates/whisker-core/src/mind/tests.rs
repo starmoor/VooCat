@@ -266,6 +266,33 @@ mod cases {
     }
 
     #[test]
+    fn removed_reminders_lose_their_fired_mark() {
+        let mut mind = Mind::new(17);
+        let reminder = |id: &str| Reminder {
+            id: id.into(),
+            text: "看看远处".into(),
+            every_ms: 3_600_000,
+            from_secs: 0,
+            to_secs: 0,
+        };
+        mind.set_reminders(vec![reminder("r1"), reminder("r2")]);
+        mind.mark("r1", UnixMs(1_000));
+        mind.mark("r2", UnixMs(2_000));
+        // 重读同一张表，在册的时刻要留着，不然每重读一次间隔就清零。
+        mind.set_reminders(vec![reminder("r1"), reminder("r2")]);
+        assert_eq!(
+            mind.last_fired,
+            [
+                ("r1".to_string(), UnixMs(1_000)),
+                ("r2".to_string(), UnixMs(2_000))
+            ]
+        );
+        // 删掉的提醒不再占着这张表。
+        mind.set_reminders(vec![reminder("r2")]);
+        assert_eq!(mind.last_fired, [("r2".to_string(), UnixMs(2_000))]);
+    }
+
+    #[test]
     fn window_helpers() {
         assert!(in_window(3600, (3600, 7200)));
         assert!(!in_window(7200, (3600, 7200)));

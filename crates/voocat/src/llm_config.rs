@@ -5,10 +5,10 @@ use std::io;
 
 use serde::Deserialize;
 use whisker_core::paths::AppDirs;
-use whisker_llm::Provider;
+use whisker_llm::{Provider, provider::parse_base_url};
 
 /// `llm.toml` 的内容。字段不全时按预设补。
-#[derive(Debug, Clone, Default, Deserialize)]
+#[derive(Clone, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct LlmConfig {
     /// 写 false 就完全不调大模型，规则版兜底。不写当作 true。
@@ -19,6 +19,19 @@ pub struct LlmConfig {
     pub api_key: Option<String>,
     /// 换接口地址时写，比如自建的兼容服务。
     pub base_url: Option<String>,
+}
+
+impl std::fmt::Debug for LlmConfig {
+    /// 手写 Debug 把 key 打码。配置对象顺手 `{:?}` 进日志，key 就跟着出去了。
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("LlmConfig")
+            .field("enabled", &self.enabled)
+            .field("provider", &self.provider)
+            .field("model", &self.model)
+            .field("api_key", &self.api_key.as_deref().map(|_| "<隐去>"))
+            .field("base_url", &self.base_url)
+            .finish()
+    }
 }
 
 /// 配置好的大模型。
@@ -63,11 +76,20 @@ fn resolve(
     }
     let provider = config.provider.trim().to_ascii_lowercase();
     // 先认服务商再找 key。反过来会报“环境变量 API_KEY 也没有”，把人引去改环境变量。
-    if !matches!(provider.as_str(), "glm" | "zhipu" | "bigmodel" | "deepseek") {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("不认识的服务商 {provider}，可用 glm、deepseek"),
-        ));
+    match provider.as_str() {
+        "glm" | "zhipu" | "bigmodel" | "deepseek" => {}
+        "" => {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "llm.toml 没写 provider，可用 glm、deepseek",
+            ));
+        }
+        other => {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("不认识的服务商 {other}，可用 glm、deepseek"),
+            ));
+        }
     }
     let key = non_empty(config.api_key)
         .or_else(|| key_of(&provider))
@@ -85,14 +107,10 @@ fn resolve(
         resolved.model = model;
     }
     if let Some(base) = non_empty(config.base_url) {
-        // 地址不合规要在这里说清楚。留到请求时才报，日志里只有一句看不出原因的网络错误。
-        if !base.starts_with("https://") && !base.starts_with("http://") {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                format!("base_url 要以 http:// 或 https:// 开头：{base}"),
-            ));
-        }
-        resolved.base_url = base;
+        // 地址哪里不对在这里就说清楚。留到请求时才报，日志里只有一句看不出原因的网络错误。
+        // 明文的 http:// 是允许的，自建的本地兼容服务常是它。
+        resolved.base_url = parse_base_url(&base)
+            .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
     }
     Ok(Some(Llm {
         provider: resolved,
@@ -208,14 +226,55 @@ mod cases {
         .unwrap();
         let llm = resolve(config, no_key, "llm.toml").unwrap().unwrap();
         assert_eq!(llm.provider.model, "deepseek-chat");
-        assert_eq!(llm.provider.base_url, "https://example.com/v1/");
-        // 没有 https 的地址在这里就拦下，不留到请求时才报一句看不懂的网络错误。
+        assert_eq!(llm.provider.base_url, "https://example.com/v1");
+        // 地址写错的每一种都在这里拦下，并说清是哪里不对，不留到请求时才报一句看不懂的网络错误。
+        for (base, expected) in [
+            ("example.com", "开头"),
+            ("https://exa mple.com", "空白"),
+            ("https:///v1", "主机名"),
+            ("https://example.com/v1?key=1", "?"),
+            ("https://例.com", "主机名里有"),
+        ] {
+            let config: LlmConfig = toml::from_str(&format!(
+                "provider = \"deepseek\"\napi_key = \"k\"\nbase_url = \"{base}\"\n"
+            ))
+            .unwrap();
+            let err = resolve(config, no_key, "llm.toml").unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+            assert!(err.to_string().contains(expected), "{base} -> {err}");
+        }
+        // 自建的本地明文服务可以，大小写与末尾斜杠都规范掉。
         let config: LlmConfig = toml::from_str(
-            "provider = \"deepseek\"\napi_key = \"k\"\nbase_url = \"example.com\"\n",
+            "provider = \"deepseek\"\napi_key = \"k\"\nbase_url = \" HTTP://127.0.0.1:8000/v1/ \"\n",
         )
         .unwrap();
+        let llm = resolve(config, no_key, "llm.toml").unwrap().unwrap();
+        assert_eq!(llm.provider.base_url, "http://127.0.0.1:8000/v1");
+    }
+
+    #[test]
+    fn the_file_wins_over_the_environment() {
+        // 文件里明写了 enabled = false，环境里就算有 key 也不用。
+        let config: LlmConfig = toml::from_str("enabled = false\n").unwrap();
+        assert_eq!(
+            resolve(config, |_| panic!("关掉了就不该去看环境变量"), "llm.toml").unwrap(),
+            None
+        );
+        // 没写 provider 就直说没写，不是“不认识的服务商”后面空着。
+        let config: LlmConfig = toml::from_str("api_key = \"k\"\n").unwrap();
         let err = resolve(config, no_key, "llm.toml").unwrap_err();
-        assert!(err.to_string().contains("base_url"), "{err}");
+        assert!(err.to_string().contains("没写 provider"), "{err}");
+    }
+
+    #[test]
+    fn debug_output_never_shows_the_key() {
+        let config: LlmConfig =
+            toml::from_str("provider = \"glm\"\napi_key = \"sk-secret-123456\"\n").unwrap();
+        let text = format!("{config:?}");
+        assert!(text.contains("glm"), "{text}");
+        assert!(!text.contains("sk-secret"), "{text}");
+        let plain: LlmConfig = toml::from_str("provider = \"glm\"\n").unwrap();
+        assert!(format!("{plain:?}").contains("api_key: None"));
     }
 
     #[test]

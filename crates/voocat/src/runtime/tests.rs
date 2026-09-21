@@ -439,6 +439,13 @@ mod brain_tests {
             .say("回来啦！午饭吃了什么好吃的？", app.clock.mono(), 5000);
     }
 
+    /// 临时目录，开头先把残留清掉：上次跑到一半被打断留下的文件会让条数对不上。
+    fn scratch_dir(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("voocat-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        dir
+    }
+
     #[test]
     fn brain_reply_follows_the_rule_line() {
         let (mut app, _rx, _script) = app_with_window(vec![]);
@@ -524,7 +531,90 @@ mod brain_tests {
         );
         let text = std::fs::read_to_string(&log).unwrap_or_default();
         assert!(text.contains("402"), "{text}");
+        // 反应失败要说清楚后果：规则版的话已经说了，不是主人没等到回话。
+        assert!(text.contains("规则版的话已经说了"), "{text}");
         let _ = std::fs::remove_file(&log);
+    }
+
+    #[test]
+    fn body_tools_run_once_per_reply() {
+        let (mut app, _rx, _script) = app_with_window(vec![]);
+        app.brain = Some(Brain::fake(Memory::default(), |_| unreachable!()));
+        let log = std::env::temp_dir().join(format!("voocat-body-{}.log", std::process::id()));
+        let _ = std::fs::remove_file(&log);
+        app.logger = Logger::to_file(LogLevel::Info, &log).unwrap();
+        let before = app.world.needs();
+        // 不饿还连吃十口：数值夹住了，体重却一口涨五点，一轮能从 30 吃到 76.5。
+        let eats: Vec<_> = (0..10)
+            .map(|i| whisker_llm::ToolCall::new(format!("c{i}"), "eat", "{}"))
+            .collect();
+        app.use_brain_reply(react(), outcome("", eats));
+        let after = app.world.needs();
+        assert_eq!(after.weight, before.weight + 1.5, "{before:?} -> {after:?}");
+        assert_eq!(after.hunger, 0.0);
+        // 拦下的九次每一条都留了痕。
+        let text = std::fs::read_to_string(&log).unwrap_or_default();
+        assert_eq!(text.matches("这一轮已经做过").count(), 9, "{text}");
+        // 不同的动作互不占位，一轮里各做一次。
+        let tools = vec![
+            whisker_llm::ToolCall::new("d", "drink", "{}"),
+            whisker_llm::ToolCall::new("s", "stretch", "{}"),
+        ];
+        app.use_brain_reply(react(), outcome("", tools));
+        assert_eq!(app.world.needs().thirst, 0.0);
+        assert_eq!(
+            app.world.behavior(),
+            whisker_core::behavior::Behavior::Stretch
+        );
+        let _ = std::fs::remove_file(&log);
+    }
+
+    #[test]
+    fn two_reminders_in_one_reply_both_land() {
+        let (mut app, _rx, _script) = app_with_window(vec![]);
+        app.brain = Some(Brain::fake(Memory::default(), |_| unreachable!()));
+        let dir = scratch_dir("tool-twice");
+        app.reminders_path = dir.join("reminders.json");
+        let add = |app: &mut App, text: &str| {
+            app.run_tool(
+                "set_reminder",
+                Some(json!({"text": text, "every_minutes": 30})),
+            )
+        };
+        // 一轮里连加两条，落盘只隔几毫秒。模型看不到工具的结果，撞号不能丢第二条。
+        let first = add(&mut app, "看看远处");
+        let second = add(&mut app, "站起来走走");
+        assert!(first.starts_with("加了一条提醒"), "{first}");
+        assert!(second.starts_with("加了一条提醒"), "{second}");
+        let entries = crate::reminders::load(&app.reminders_path).unwrap();
+        assert_eq!(entries.len(), 2);
+        assert_ne!(entries[0].id, entries[1].id);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn echoing_the_cut_rule_line_is_not_said_again() {
+        let (mut app, _rx, _script) = app_with_window(vec![]);
+        app.brain = Some(Brain::fake(Memory::default(), |_| unreachable!()));
+        // 手动提醒可以很长，屏幕上只显示截断的那句。规则版的早说完了。
+        let long = "喵".repeat(60);
+        let ask = Ask::React {
+            reason: Reason::Reminder { id: "r1".into() },
+            fallback: long.clone(),
+            ms: 6000,
+        };
+        app.use_brain_reply(
+            ask.clone(),
+            outcome(&whisker_core::world::fit_speech(&long), vec![]),
+        );
+        assert_eq!(
+            app.world.speech(app.clock.mono()),
+            None,
+            "截断版在屏幕上就是同一句话"
+        );
+        // 换了说法才值得说。
+        app.use_brain_reply(ask, outcome("该看看远处啦", vec![]));
+        assert_eq!(app.world.speech(app.clock.mono()), Some("该看看远处啦"));
     }
 
     #[test]
@@ -548,7 +638,7 @@ mod brain_tests {
     fn set_reminder_tool_writes_the_file_and_reloads() {
         let (mut app, _rx, _script) = app_with_window(vec![]);
         app.brain = Some(Brain::fake(Memory::default(), |_| unreachable!()));
-        let dir = std::env::temp_dir().join(format!("voocat-tool-{}", std::process::id()));
+        let dir = scratch_dir("tool");
         app.reminders_path = dir.join("reminders.json");
         let note = app.run_tool(
             "set_reminder",
@@ -577,6 +667,25 @@ mod brain_tests {
             )
             .contains("不是 9:00")
         );
+        // 话先清洗再判空，只剩空白的等于没给。太长的在调用侧就拦下并说出上限，不靠写盘时悄悄截。
+        assert_eq!(
+            app.run_tool(
+                "set_reminder",
+                Some(json!({"text": " \n\t ", "every_minutes": 30}))
+            ),
+            "没给 text"
+        );
+        let long = "长".repeat(crate::reminders::MAX_TEXT_CHARS + 1);
+        let note = app.run_tool(
+            "set_reminder",
+            Some(json!({"text": long, "every_minutes": 30})),
+        );
+        assert!(note.contains("太长了"), "{note}");
+        assert_eq!(
+            crate::reminders::load(&app.reminders_path).unwrap().len(),
+            1,
+            "被拦下的都不落盘"
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -601,7 +710,7 @@ mod brain_tests {
     fn memory_survives_the_profile_round_trip() {
         let (mut app, _rx, _script) = app_with_window(vec![]);
         app.brain = Some(Brain::fake(Memory::default(), |_| unreachable!()));
-        let dir = std::env::temp_dir().join(format!("voocat-profile-{}", std::process::id()));
+        let dir = scratch_dir("profile");
         app.profile_path = dir.join("profile.json");
         app.run_tool("remember", Some(json!({"note": "主人爱喝咖啡"})));
         app.save_profile();

@@ -65,6 +65,8 @@ const NEAR_MARGIN: i32 = 96;
 
 /// 右键菜单里“退出”的下标。
 pub const MENU_QUIT: usize = MENU_ACTIONS.len();
+/// 气泡里一句话最多这么多字，再长会盖住猫。
+pub const MAX_SPEECH_CHARS: usize = 48;
 
 /// 实例存档里内核关心的部分。
 #[derive(Debug, Clone, PartialEq)]
@@ -301,18 +303,8 @@ impl World {
 
     /// 让猫说一句话，`ms` 毫秒后收起。睡着时先坐起来：闭着眼说话不像话。
     pub fn say(&mut self, text: impl Into<String>, now: MonoMs, ms: u64) {
-        // 气泡只有头顶那块地方，话太长会盖住猫。超出的截掉，留个省略号。
-        const MAX_CHARS: usize = 48;
         let text: String = text.into();
-        let mut chars = text.chars();
-        let short: String = chars.by_ref().take(MAX_CHARS + 1).collect();
-        let cut = if chars.next().is_some() || short.chars().count() > MAX_CHARS {
-            let mut kept: String = short.chars().take(MAX_CHARS - 1).collect();
-            kept.push('…');
-            kept
-        } else {
-            short
-        };
+        let cut = fit_speech(&text);
         let ctx = BehaviorContext {
             perception: &self.perception,
             needs: self.stats.needs(),
@@ -635,6 +627,20 @@ impl World {
             pos.x.clamp(self.work.x, max_x.max(self.work.x)),
             pos.y.clamp(self.work.y, max_y.max(self.work.y)),
         )
+    }
+}
+
+/// 把一句话修进气泡：超过 [`MAX_SPEECH_CHARS`] 的截掉，留个省略号。按字数算，不按字节。
+/// 运行时比较大模型的话与规则版的那句是不是同一句时也用它，比的是屏幕上看得到的那一句。
+pub fn fit_speech(text: &str) -> String {
+    let mut chars = text.chars();
+    let short: String = chars.by_ref().take(MAX_SPEECH_CHARS + 1).collect();
+    if chars.next().is_some() || short.chars().count() > MAX_SPEECH_CHARS {
+        let mut kept: String = short.chars().take(MAX_SPEECH_CHARS - 1).collect();
+        kept.push('…');
+        kept
+    } else {
+        short
     }
 }
 

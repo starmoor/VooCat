@@ -1,8 +1,8 @@
-//! HTTP 客户端：发请求、读流、把增量交给回调。阻塞式，放在工作线程上跑。
+//! HTTP 客户端：发请求，读流，把增量交给回调。阻塞式，放在工作线程上跑。
 //! 回调返回 false 可以中途取消，长回复不至于把人钉在原地。
 
 use std::{
-    io::{BufRead, BufReader},
+    io::{BufRead, BufReader, Read},
     time::Duration,
 };
 
@@ -14,6 +14,16 @@ use crate::{
     provider::Provider,
     sse::{Piece, SseParser, StreamResult},
 };
+
+/// 一条流从头到尾最长读多久。每次读各有超时，可对端每隔几十秒滴一个字节就能把工作线程永远钉住，
+/// 排着的问题永远等不到回话。一句回复几秒到一两分钟，十分钟封顶，只拦赖着不结束的流。
+const MAX_STREAM_TIME: Duration = Duration::from_secs(600);
+/// 一条流最多读多少字节。连推理带工具参数的回复也就几十 KB，再多的只会是发疯的服务端。
+const MAX_STREAM_BYTES: u64 = 4 * 1024 * 1024;
+/// 单行最多多少字节。对端不换行一直发的话，不设上限这一行会一直长下去。
+const MAX_LINE_BYTES: u64 = 1024 * 1024;
+/// 短于这个长度的 key 不打码：换了会把消息里碰巧相同的字也吃掉。真 key 都远比它长。
+const MIN_KEY_TO_REDACT: usize = 4;
 
 /// 回调收到的事。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,7 +47,7 @@ pub struct ChatOutcome {
 
 #[derive(Debug, Clone)]
 pub struct Client {
-    /// 聊天用的：总时长不设限，靠每次读的超时发现对端不吭声。
+    /// 聊天用的：每次读各有超时，另外给整条流一个宽松的总上限兜底。
     stream_agent: Agent,
     /// 查模型、探活这类短请求用的：整体限时。
     quick_agent: Agent,
@@ -67,6 +77,22 @@ impl std::fmt::Display for LlmError {
     }
 }
 
+impl LlmError {
+    /// 把消息里出现的 key 换掉。服务端的错误正文是它收到什么就回什么，有的服务会把 key 原样回显，
+    /// 而这些消息要进日志与终端。
+    fn redacted(self, key: &str) -> LlmError {
+        if key.len() < MIN_KEY_TO_REDACT {
+            return self;
+        }
+        match self {
+            LlmError::Transport(message) => LlmError::Transport(message.replace(key, "<key>")),
+            LlmError::Status(code, body) => LlmError::Status(code, body.replace(key, "<key>")),
+            LlmError::Invalid(message) => LlmError::Invalid(message.replace(key, "<key>")),
+            LlmError::Stream(message) => LlmError::Stream(message.replace(key, "<key>")),
+        }
+    }
+}
+
 impl From<ureq::Error> for LlmError {
     fn from(e: ureq::Error) -> Self {
         match e {
@@ -81,10 +107,19 @@ impl Client {
     /// `read_timeout` 是每一次网络读的上限，不是整条流的上限：等第一个字与等下一段都受它管，
     /// 思考模型开口前可能要好几秒，别设得太短。
     pub fn new(read_timeout: Duration) -> Result<Client, LlmError> {
-        let proxy = Proxy::try_from_env();
+        Ok(Client::build(
+            read_timeout,
+            MAX_STREAM_TIME,
+            Proxy::try_from_env(),
+        ))
+    }
+
+    /// `stream_time` 是整条流的总上限，测试传短的；`proxy` 传 None 是真的不用代理，测试连本机时要这样。
+    fn build(read_timeout: Duration, stream_time: Duration, proxy: Option<Proxy>) -> Client {
         let stream_agent: Agent = base_config(proxy.clone())
             .timeout_global(None)
-            .timeout_recv_body(None)
+            // 总时长平时碰不到，靠它兜住每次读都等得到、却永远不结束的流。
+            .timeout_recv_body(Some(stream_time))
             .timeout_per_read(Some(read_timeout))
             .build()
             .into();
@@ -92,10 +127,10 @@ impl Client {
             .timeout_global(Some(Duration::from_secs(30)))
             .build()
             .into();
-        Ok(Client {
+        Client {
             stream_agent,
             quick_agent,
-        })
+        }
     }
 
     /// 问一句，流式收回来。`on_event` 返回 false 时立刻停手，已收到的部分照常返回。
@@ -118,32 +153,36 @@ impl Client {
         for (key, value) in &provider.extra {
             body[key] = value.clone();
         }
+        let key = provider.api_key.as_str();
         let mut response = self
             .stream_agent
             .post(provider.chat_url())
-            .header("Authorization", format!("Bearer {}", provider.api_key))
+            .header("Authorization", format!("Bearer {key}"))
             .header("Accept", "text/event-stream")
-            .send_json(&body)?;
+            .send_json(&body)
+            .map_err(|e| LlmError::from(e).redacted(key))?;
         let status = response.status().as_u16();
         if !(200..300).contains(&status) {
             let text = response.body_mut().read_to_string().unwrap_or_default();
-            return Err(LlmError::Status(status, extract_error(&text)));
+            return Err(LlmError::Status(status, extract_error(&text)).redacted(key));
         }
         let reader = BufReader::new(response.body_mut().as_reader());
         self.read_stream(reader, &mut on_event)
+            .map_err(|e| e.redacted(key))
     }
 
     /// 读 SSE 流直到结束。拆出来是为了能用一段假流测试。
     pub(crate) fn read_stream(
         &self,
-        reader: impl BufRead,
+        mut reader: impl BufRead,
         on_event: &mut dyn FnMut(StreamEvent) -> bool,
     ) -> Result<ChatOutcome, LlmError> {
         let mut parser = SseParser::default();
         let mut keep_going = true;
         let mut usage = None;
-        for line in reader.lines() {
-            let line = line.map_err(|e| LlmError::Transport(format!("读流失败：{e}")))?;
+        let mut budget = MAX_STREAM_BYTES;
+        let mut line = String::new();
+        while read_line(&mut reader, &mut line, &mut budget)? > 0 {
             // 用量跟在最后一个数据块里，解析器不关心它。
             if let Some(value) = line
                 .strip_prefix("data:")
@@ -165,7 +204,8 @@ impl Client {
                 }
                 keep_going = on_event(event);
             }
-            if !keep_going {
+            // 回调喊停，或者对端已经说了 [DONE]，就不再等它关连接：有的服务说完并不关。
+            if !keep_going || parser.is_done() {
                 break;
             }
         }
@@ -184,17 +224,19 @@ impl Client {
         })
     }
 
-    /// 列出服务商的模型。查不通也不代表不能用，只是没法给用户挑。
+    /// 列出服务商的模型。查不通也不代表能用，只是没法给用户挑。
     pub fn list_models(&self, provider: &Provider) -> Result<Vec<String>, LlmError> {
+        let key = provider.api_key.as_str();
         let mut response = self
             .quick_agent
             .get(provider.models_url())
-            .header("Authorization", format!("Bearer {}", provider.api_key))
-            .call()?;
+            .header("Authorization", format!("Bearer {key}"))
+            .call()
+            .map_err(|e| LlmError::from(e).redacted(key))?;
         let status = response.status().as_u16();
         let text = response.body_mut().read_to_string().unwrap_or_default();
         if !(200..300).contains(&status) {
-            return Err(LlmError::Status(status, extract_error(&text)));
+            return Err(LlmError::Status(status, extract_error(&text)).redacted(key));
         }
         let value: Value = serde_json::from_str(&text)
             .map_err(|e| LlmError::Invalid(format!("回复不是 JSON：{e}")))?;
@@ -232,17 +274,48 @@ fn ping_ok(outcome: ChatOutcome, model: &str) -> Result<ChatOutcome, LlmError> {
     Ok(outcome)
 }
 
-/// 两个 agent 共用的底子：非 2xx 不当错误抛，好把服务端的说明读出来；代理遵循环境变量。
+/// 两个 agent 共用的底子：非 2xx 不当错误抛，好把服务端的说明读出来。
+/// 代理显式传进来：不传的话 ureq 会自己去读环境变量，测试连本机时就被绕去了代理。
 fn base_config(proxy: Option<Proxy>) -> ureq::config::ConfigBuilder<ureq::typestate::AgentScope> {
-    let config = Agent::config_builder()
+    Agent::config_builder()
         // ureq 3.6 的超时默认全是 None。域名解析不设上限的话，解析器一卡住就只剩系统自己那套重试。
         .timeout_resolve(Some(Duration::from_secs(10)))
         .timeout_connect(Some(Duration::from_secs(20)))
-        .http_status_as_error(false);
-    match proxy {
-        Some(proxy) => config.proxy(Some(proxy)),
-        None => config,
+        .http_status_as_error(false)
+        .proxy(proxy)
+}
+
+/// 读一行到 `line`，去掉行尾的换行，返回读到的字节数，0 表示流结束了。
+/// 一条流总共只能读 `MAX_STREAM_BYTES`，单行另有上限：超了就报错，不让一行或一条流无限长下去。
+fn read_line(
+    reader: &mut impl BufRead,
+    line: &mut String,
+    budget: &mut u64,
+) -> Result<usize, LlmError> {
+    line.clear();
+    // 多读一个字节，才分得清“正好到上限”与“超了”。
+    let allowed = (*budget).min(MAX_LINE_BYTES) + 1;
+    let read = (&mut *reader)
+        .take(allowed)
+        .read_line(line)
+        .map_err(|e| LlmError::Transport(format!("读流失败：{e}")))?;
+    *budget = budget.saturating_sub(read as u64);
+    if read as u64 == allowed && !(allowed == MAX_LINE_BYTES + 1 && line.ends_with('\n')) {
+        // 额度是总上限卡住的，就是整条流太长；是单行上限卡住的，就是这一行一直没换行。
+        let message = if allowed == MAX_LINE_BYTES + 1 {
+            format!("有一行超过 {MAX_LINE_BYTES} 字节还没有换行")
+        } else {
+            format!("这条流超过了 {MAX_STREAM_BYTES} 字节")
+        };
+        return Err(LlmError::Stream(message));
     }
+    if line.ends_with('\n') {
+        line.pop();
+        if line.ends_with('\r') {
+            line.pop();
+        }
+    }
+    Ok(read)
 }
 
 /// 从错误正文里挖出人能看懂的那句。OpenAI 风格是 `error.message`，GLM 有时是顶层 `msg`。
@@ -272,178 +345,4 @@ fn extract_error(body: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn client() -> Client {
-        Client::new(Duration::from_secs(5)).unwrap()
-    }
-
-    #[test]
-    fn reads_a_fake_stream() {
-        let stream = concat!(
-            "data: {\"choices\":[{\"delta\":{\"content\":\"喵\"},\"finish_reason\":null}]}\n",
-            "data: {\"choices\":[{\"delta\":{\"content\":\"呜\"},\"finish_reason\":null}]}\n",
-            "data: {\"choices\":[{\"delta\":{},\"finish_reason\":\"stop\"}],\"usage\":{\"total_tokens\":9}}\n",
-            "data: [DONE]\n",
-        );
-        let mut events = Vec::new();
-        let outcome = client()
-            .read_stream(BufReader::new(stream.as_bytes()), &mut |e| {
-                events.push(e);
-                true
-            })
-            .unwrap();
-        assert_eq!(outcome.content, "喵呜");
-        assert_eq!(outcome.finish_reason, "stop");
-        assert_eq!(outcome.usage, Some(json!({"total_tokens": 9})));
-        assert_eq!(events.len(), 2);
-    }
-
-    #[test]
-    fn callback_can_cancel() {
-        let stream = concat!(
-            "data: {\"choices\":[{\"delta\":{\"content\":\"一\"},\"finish_reason\":null}]}\n",
-            "data: {\"choices\":[{\"delta\":{\"content\":\"二\"},\"finish_reason\":null}]}\n",
-        );
-        let outcome = client()
-            .read_stream(BufReader::new(stream.as_bytes()), &mut |_| false)
-            .unwrap();
-        assert_eq!(outcome.content, "一");
-    }
-
-    #[test]
-    fn error_body_is_humanized() {
-        assert_eq!(
-            extract_error("{\"error\":{\"message\":\"key 无效\"}}"),
-            "key 无效"
-        );
-        assert_eq!(extract_error("{\"msg\":\"余额不足\"}"), "余额不足");
-        assert_eq!(extract_error("plain text"), "plain text");
-    }
-
-    #[test]
-    fn long_error_body_truncates_on_a_char_boundary() {
-        // 超过 600 字节的正文按前 200 个字截断。每个字 3 字节时切点必须落在字边上，不能 panic，
-        // 也不能切出半个字。
-        let body = "余额不足".repeat(100);
-        let text = extract_error(&body);
-        assert!(text.ends_with('…'));
-        let kept = text.trim_end_matches('…').chars().count();
-        assert_eq!(kept, 200);
-        // 不到 200 个字但超过 600 字节的，比如全是 4 字节的表情，也不能 panic。
-        let emoji = "\u{1F600}".repeat(160);
-        assert_eq!(extract_error(&emoji), format!("{emoji}…"));
-    }
-
-    #[test]
-    fn error_inside_the_stream_fails_the_chat() {
-        let stream = concat!(
-            "data: {\"choices\":[{\"delta\":{\"content\":\"你\"},\"finish_reason\":null}]}\n",
-            "data: {\"error\":{\"code\":\"1301\",\"message\":\"内容不安全\"}}\n",
-        );
-        let err = client()
-            .read_stream(BufReader::new(stream.as_bytes()), &mut |_| true)
-            .unwrap_err();
-        assert_eq!(err, LlmError::Stream("内容不安全".into()));
-    }
-
-    #[test]
-    fn ping_needs_at_least_one_piece() {
-        let empty = ChatOutcome::default();
-        assert!(matches!(
-            ping_ok(empty, "m"),
-            Err(LlmError::Stream(message)) if message.contains("模型 m")
-        ));
-        // 思考模型先吐推理、回调就喊停时正文是空的，照样算通。
-        let reasoning = ChatOutcome {
-            reasoning: "想".into(),
-            ..ChatOutcome::default()
-        };
-        assert_eq!(ping_ok(reasoning, "m").unwrap().reasoning, "想");
-    }
-
-    #[test]
-    fn invalid_host_is_invalid() {
-        let mut provider = Provider::deepseek("k");
-        provider.base_url = "no-scheme".into();
-        let err = client().ping(&provider).unwrap_err();
-        assert!(
-            matches!(err, LlmError::Transport(_) | LlmError::Invalid(_)),
-            "{err:?}"
-        );
-    }
-
-    /// 真连一次 DeepSeek。需要环境变量 DEEPSEEK_API_KEY，默认不跑。
-    #[test]
-    #[ignore]
-    fn live_deepseek_tool_call() {
-        let key = std::env::var("DEEPSEEK_API_KEY").expect("DEEPSEEK_API_KEY");
-        let mut provider = Provider::deepseek(key);
-        if let Ok(model) = std::env::var("DEEPSEEK_MODEL") {
-            provider.model = model;
-        }
-        let tools = [ToolDef::function(
-            "drink_water",
-            "提醒主人喝水",
-            json!({"type":"object","properties":{"sips":{"type":"integer","description":"喝几口"}},"required":["sips"]}),
-        )];
-        let mut events = Vec::new();
-        let outcome = client()
-            .chat(
-                &provider,
-                &[
-                    Message::system("你是一只猫。需要主人做事时调用工具。"),
-                    Message::user("我该喝水了吗？"),
-                ],
-                &tools,
-                |e| {
-                    events.push(e);
-                    true
-                },
-            )
-            .unwrap();
-        eprintln!(
-            "deepseek finish={} content={:?} reasoning={} chars tools={:?}",
-            outcome.finish_reason,
-            outcome.content,
-            outcome.reasoning.chars().count(),
-            outcome.tool_calls
-        );
-        assert!(!outcome.tool_calls.is_empty() || !outcome.content.is_empty());
-    }
-
-    /// 真连一次 GLM。需要环境变量 ZHIPU_API_KEY，默认不跑。
-    #[test]
-    #[ignore]
-    fn live_glm_tool_call() {
-        let key = std::env::var("ZHIPU_API_KEY").expect("ZHIPU_API_KEY");
-        let mut provider = Provider::glm(key);
-        if let Ok(model) = std::env::var("ZHIPU_MODEL") {
-            provider.model = model;
-        }
-        let tools = [ToolDef::function(
-            "drink_water",
-            "提醒主人喝水",
-            json!({"type":"object","properties":{"sips":{"type":"integer","description":"喝几口"}},"required":["sips"]}),
-        )];
-        let outcome = client().ping(&provider).unwrap();
-        eprintln!("glm ping content={:?}", outcome.content);
-        let outcome = client()
-            .chat(
-                &provider,
-                &[
-                    Message::system("你是一只猫。需要主人做事时调用工具。"),
-                    Message::user("我该喝水了吗？"),
-                ],
-                &tools,
-                |_| true,
-            )
-            .unwrap();
-        eprintln!(
-            "glm finish={} content={:?} tools={:?}",
-            outcome.finish_reason, outcome.content, outcome.tool_calls
-        );
-        assert!(!outcome.tool_calls.is_empty() || !outcome.content.is_empty());
-    }
-}
+mod tests;

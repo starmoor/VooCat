@@ -146,8 +146,11 @@ impl Mind {
         }
     }
 
-    /// 换掉手动设的定时提醒。
+    /// 换掉手动设的定时提醒。已经不在表里的，上次触发的时刻跟着丢掉：大模型会隔三差五
+    /// 加一条，删掉的那些要是还留着，这张表只增不减。
     pub fn set_reminders(&mut self, reminders: Vec<Reminder>) {
+        self.last_fired
+            .retain(|(fired, _)| reminders.iter().any(|r| r.id == *fired));
         self.reminders = reminders;
     }
 
