@@ -58,3 +58,19 @@ NDJSON 帧。最老的实例充当传感器中枢，负责焦点、空闲、电�
 主路径：Mac 交叉编译到 `x86_64-pc-windows-gnu`，mingw-w64 已由 brew 装好。备选：在 Windows 上用 MSVC 原生构建，MSVC 14.50 与 SDK 10.0.26100 都在。
 
 Mac 的 rustc 比 Windows 旧，2026-12-15 实测是 1.94.1 对 1.100.1。遇到依赖的最低版本要求时，用 `rust-toolchain.toml` 给本项目单独钉版本，不动全局默认工具链。
+
+## ADR-010 mod 站在 Event 与 Effect 之外，只经宿主接口说话
+
+ADR-003 定了脚本语言，这里定边界。备选：把 Lua VM 塞进内核，让 mod 直接读写 `World`。
+
+- mod 不进内核。内核仍是单线程确定性状态机，mod 与大模型一样从外面接进去：读现状、交意图，意图再翻成 Event 喂回内核。mod 写坏了，内核的状态不会坏。
+- 一个 mod 一个 Lua 实例。全局表互相看不见，指令预算与内存上限按实例算，权限也按实例查。多花的那点内存换来实现简单。
+- 标准库只放 table、string、utf8、math、coroutine。`io`、`os`、`require`、`dofile`、`load` 一概不给，2026-12-15 实测 mlua 的 `ALL_SAFE` 仍带着它们，所以按白名单装。
+- 防失控三道闸：指令预算靠 `set_hook` 每一万条指令查一次，超了抛错；内存上限靠 `set_memory_limit`；一次回调超时或出错只作废这一次，实例照常跑。指令预算与标准库白名单 2026-12-15 在 Windows 上实测过；内存上限只确认了接口调得通，撑爆它的用例未实测，R6 的单元测试里补。
+- mod 只认一个入口表 `voocat`。登记类在加载时调：`voocat.tool`、`voocat.on`、`voocat.every`、`voocat.look`、`voocat.persona`。动作类在回调里调：`voocat.say`、`voocat.act`、`voocat.set_reminder`、`voocat.remember`、`voocat.state`、`voocat.read`。没有登记的能力调不到，动作类逐个查权限。
+- 权限在 `mod.toml` 里声明：`speak`、`act`、`reminders`、`memory`、`state`、`assets`、`appearance`。登记工具不需要权限，工具体里能做什么由这几项决定。
+- mod 的工具直接进大模型的工具表。大模型不需要知道哪个工具是谁提供的，mod 加一项本事，猫就多一项本事。
+- R6 不给 mod 网络。联网的 mod 等有了明确的用途和审核方式再说，现在放行等于给任意脚本开一个往外发数据的口子。
+- 形象先做成配色包：`voocat.look` 覆盖 `Look` 的八个颜色，加上 `voocat.read` 读自己目录里的素材。整套换角色要换绘制代码，留到形象包格式定了再做。
+
+分发用一个目录：`mod.toml` 加 `init.lua` 加素材，放进 `<数据根>/mods/<id>/`。导入导出打成单个 zip 文件，读写用纯 Rust 的 miniz_oxide，不引整条 zip 依赖链。
