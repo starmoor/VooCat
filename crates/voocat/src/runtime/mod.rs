@@ -530,7 +530,7 @@ impl App {
             *last_tick = Some(now);
         }
         self.feed(events)?;
-        // 信号现在还没有消费者，大模型接上之后才用得上。每拍取走丢掉，不然它们在内核里无限攒着。
+        // 心思在内核里已经读过信号。这里取走是为了不越攒越多，取走的只有心思看过的那一段。
         self.world.take_signals();
         Ok(())
     }

@@ -15,6 +15,37 @@ pub struct Say {
     pub ms: u64,
     /// 说话时猫自己的动作，比如提醒主人喝水时它也去喝。
     pub with: Option<Action>,
+    /// 为什么说这句。大模型接手时要知道刚发生了什么。
+    pub reason: Reason,
+}
+
+/// 猫想说话的原因。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Reason {
+    /// 主人回来了，离开了多少分钟。
+    Returned {
+        minutes: u64,
+    },
+    /// 连续工作满多少分钟。
+    WorkStreak {
+        minutes: u32,
+    },
+    /// 电脑睡了多少分钟后醒来。
+    Resumed {
+        minutes: u64,
+    },
+    Water,
+    /// 一天的第一次照面，电脑重启后也算。
+    Morning,
+    /// 手动设的定时提醒。
+    Reminder {
+        id: String,
+    },
+    /// 猫自己饿了或渴了。
+    Hungry,
+    Thirsty,
+    /// 主人摸了它或喂了它。
+    Petted,
 }
 
 /// 用户手动设的定时提醒。
@@ -157,7 +188,10 @@ impl Mind {
             match signal {
                 Signal::Resumed { slept_ms } if *slept_ms >= RESUME_MIN_MS => {
                     let text = self.pick(RESUMED_LINES);
-                    return Some(self.plain(text, 5000, now));
+                    let reason = Reason::Resumed {
+                        minutes: slept_ms / 60_000,
+                    };
+                    return Some(self.plain(text, 5000, now, reason));
                 }
                 Signal::Returned(away) => {
                     let gone = away.back.0.saturating_sub(away.left.0);
@@ -174,7 +208,10 @@ impl Mind {
                     } else {
                         self.pick(BACK_SHORT_LINES)
                     };
-                    return Some(self.plain(text, 5000, now));
+                    let reason = Reason::Returned {
+                        minutes: gone / 60_000,
+                    };
+                    return Some(self.plain(text, 5000, now, reason));
                 }
                 Signal::WorkStreak(minutes)
                     if *minutes >= STRETCH_AT_MINUTES && *minutes % STRETCH_AT_MINUTES == 0 =>
@@ -185,6 +222,7 @@ impl Mind {
                         text: text.to_string(),
                         ms: 5000,
                         with: Some(Action::Stretch),
+                        reason: Reason::WorkStreak { minutes: *minutes },
                     });
                 }
                 _ => {}
@@ -216,7 +254,10 @@ impl Mind {
             if due {
                 self.mark(&reminder.id, now);
                 self.last_said = Some(now);
-                return Some(self.plain(&reminder.text, 6000, now));
+                let reason = Reason::Reminder {
+                    id: reminder.id.clone(),
+                };
+                return Some(self.plain(&reminder.text, 6000, now, reason));
             }
         }
         if self.water_due(now) {
@@ -228,18 +269,20 @@ impl Mind {
                 ms: 5000,
                 // 提醒主人喝水时，猫自己也去喝一口。
                 with: Some(Action::Drink),
+                reason: Reason::Water,
             });
         }
         None
     }
 
     /// 说一句不带动作的话，并记下说话的时刻。
-    fn plain(&mut self, text: &str, ms: u64, now: UnixMs) -> Say {
+    fn plain(&mut self, text: &str, ms: u64, now: UnixMs, reason: Reason) -> Say {
         self.last_said = Some(now);
         Say {
             text: text.to_string(),
             ms,
             with: None,
+            reason,
         }
     }
 
@@ -258,16 +301,17 @@ impl Mind {
             text: text.to_string(),
             ms: 5000,
             with: None,
+            reason: Reason::Morning,
         })
     }
 
     /// 猫自己的需要：饿了渴了找人。比冷静期优先，但自己也有间隔。
     fn begging(&mut self, ctx: &MindContext) -> Option<Say> {
         let needs = ctx.needs;
-        let lines = if needs.hunger >= 70.0 {
-            HUNGRY_LINES
+        let (lines, reason) = if needs.hunger >= 70.0 {
+            (HUNGRY_LINES, Reason::Hungry)
         } else if needs.thirst >= 75.0 {
-            THIRSTY_LINES
+            (THIRSTY_LINES, Reason::Thirsty)
         } else {
             return None;
         };
@@ -285,6 +329,7 @@ impl Mind {
             text: text.to_string(),
             ms: 5000,
             with: None,
+            reason,
         })
     }
 

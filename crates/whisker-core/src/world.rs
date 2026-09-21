@@ -252,8 +252,8 @@ impl World {
         self.behavior.current
     }
 
-    /// 主人做了动作之后猫说一句开心话。
-    fn react(&mut self, action: Action, now: MonoMs) {
+    /// 主人做了动作之后猫说一句开心话。话作为效果交出去，由运行时决定谁来说。
+    fn react(&mut self, action: Action, now: MonoMs) -> Effect {
         self.stats.apply(action);
         let lines = REACTION_LINES
             .iter()
@@ -261,7 +261,13 @@ impl World {
             .map(|(_, lines)| *lines)
             .unwrap_or(&["喵～"]);
         let index = (now.0 as usize) % lines.len();
-        self.say(lines[index], now, 3000);
+        let text = lines[index];
+        self.say(text, now, 3000);
+        Effect::Speak {
+            text: text.to_string(),
+            ms: 3000,
+            reason: crate::mind::Reason::Petted,
+        }
     }
 
     /// 存档要带走的几样：数值、位置、窝、心思的进度。
@@ -277,7 +283,8 @@ impl World {
     /// 载入存档。越界的值由各自的模块收进范围。
     pub fn restore(&mut self, snapshot: Snapshot) {
         self.stats.restore_needs(snapshot.needs);
-        self.behavior.nest = snapshot.nest;
+        // 窝也要留在活动范围里，显示器拔掉之后猫才不会睡到屏幕外面。
+        self.behavior.nest = self.clamped(snapshot.nest);
         self.pos = self.clamped(snapshot.pos);
         self.mind.restore(snapshot.marks.0, snapshot.marks.1);
     }
@@ -475,7 +482,13 @@ impl World {
                                 .perform(crate::behavior::Behavior::Stretch, mono, &ctx);
                         }
                     }
-                    self.say(say.text, mono, say.ms);
+                    // 规则版的话先照说，运行时拿到大模型更好的说法再用 `say` 换掉。
+                    self.say(say.text.clone(), mono, say.ms);
+                    effects.push(Effect::Speak {
+                        text: say.text,
+                        ms: say.ms,
+                        reason: say.reason,
+                    });
                 }
                 self.seen = self.signals.len();
                 effects
@@ -511,8 +524,22 @@ impl World {
                         scale: self.scale,
                     };
                     self.behavior.wake(mono, &ctx);
-                    self.react(action, mono);
+                    let effect = self.react(action, mono);
+                    return vec![effect];
                 }
+                vec![]
+            }
+            Event::Perform(behavior) => {
+                // 只放行短动作，不许从外面把猫塞进睡觉或追逐。
+                let mono = self.last_observe.unwrap_or_default();
+                let ctx = BehaviorContext {
+                    perception: &self.perception,
+                    needs: self.stats.needs(),
+                    window: self.rect(),
+                    work: self.work,
+                    scale: self.scale,
+                };
+                self.behavior.perform(behavior, mono, &ctx);
                 vec![]
             }
             Event::Reminders(list) => {

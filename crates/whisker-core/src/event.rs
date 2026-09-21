@@ -79,7 +79,7 @@ pub enum Event {
     CatchUp {
         elapsed_ms: u64,
     },
-    /// 锁屏、解锁、远程连接或断开、睡眠。
+    /// 锁屏、解锁、远程连接或断开、睡眠、唤醒、开机。
     Lifecycle {
         what: Lifecycle,
         now: UnixMs,
@@ -90,4 +90,6 @@ pub enum Event {
     InputAvailable(bool),
     /// 有人对猫做了一件事：喂食、喝水、玩耍、摸头。
     Action(Action),
+    /// 让猫立刻做一个短动作。大模型与 mod 调它。
+    Perform(crate::behavior::Behavior),
 }

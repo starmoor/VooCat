@@ -30,4 +30,11 @@ pub enum Effect {
     ShowMenu,
     /// 一个焦点时段定稿了，交给持久化。只有传感器中枢会真的写盘。
     RecordUsage(FocusSpan),
+    /// 猫说了一句话，规则版的措辞已经生效。运行时若配了大模型，可以把 `reason` 与现状交给它，
+    /// 拿到更好的说法再用 `World::say` 换掉；没拿到就什么都不用做。说话时顺手做的动作内核已经做了。
+    Speak {
+        text: String,
+        ms: u64,
+        reason: crate::mind::Reason,
+    },
 }

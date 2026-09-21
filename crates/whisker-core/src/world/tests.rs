@@ -673,6 +673,27 @@ mod mind_tests {
     }
 
     #[test]
+    fn speech_intent_is_exposed_with_a_reason() {
+        let mut w = world();
+        observe(&mut w, NOON - 3_600_000, 0, 0);
+        lock_and_unlock_at_lunch(&mut w);
+        let effects = w.handle(Event::Observe {
+            now: UnixMs(NOON + 5 * 60_000),
+            mono: MonoMs(200),
+            idle_ms: 0,
+            offset_secs: 8 * 3600,
+        });
+        let intent = effects.iter().find_map(|e| match e {
+            Effect::Speak { text, reason, .. } => Some((text.clone(), reason.clone())),
+            _ => None,
+        });
+        let (text, reason) = intent.expect("说话意图要作为效果交出去");
+        assert_eq!(reason, crate::mind::Reason::Returned { minutes: 95 });
+        // 规则版的话已经生效，运行时可以拿更好的说法换掉它。
+        assert_eq!(w.speech(MonoMs(200)), Some(text.as_str()));
+    }
+
+    #[test]
     fn menu_indexes_outside_the_actions_do_nothing() {
         let mut w = world();
         observe(&mut w, NOON, 0, 0);
