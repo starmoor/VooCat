@@ -28,12 +28,13 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   sim-action          测试用：喂食喝水玩耍摸头，--what eat|drink|play|snack|pet
   sim-focus           测试用：注入前台窗口，--exe --title [--secs 600]
   sim-idle            测试用：注入空闲时长，--ms [--secs]
-  sim-session         测试用：注入锁屏等事件，--what lock|unlock|connect|disconnect|suspend|resume|boot
-  sim-clock           测试用：挪动本地时间，--offset-secs 秒数 [--secs 600]
+  sim-session         测试用：注入锁屏等事件，--what lock|unlock|connect|disconnect|suspend|resume|boot [--ago-ms 毫秒]
+  sim-clock           测试用：把时区偏移整个换成 --offset-secs 秒，28800 是北京时间 [--secs 600]
   usage               读某一天的使用记录汇总，--day 2026-12-15，默认今天
   reminder list       列出手动定时提醒
   reminder add        加一条：--text 话 --every 45m [--from 9:00 --to 18:00]
-  reminder remove     删一条：--id 编号
+  reminder remove     删一条：--id 提醒编号，形如 r123
+                      加完删完通知实例重读提醒，实例用 --instance 选，默认 cat-1
   render              headless 把猫画成 PNG，用来验渲染；--say 文字 画带气泡的整窗
   selftest            headless 自检，不建窗口
   version             打印版本
@@ -231,6 +232,7 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
             Ok(0)
         }
         Some("reminder") => match tail.first().copied() {
+            // --id 在这里是提醒编号，实例另用 --instance，别和 status、stop 那套混了。
             Some("list") => run_command(
                 commands::reminder::list,
                 &Opts::parse(&tail[1..], &[], &[])?,
@@ -400,5 +402,32 @@ mod tests {
         }
         // --json 放在子命令前后都认。
         assert_eq!(dispatch(&["version".into(), "--json".into()]).unwrap(), 0);
+        // 数值选项写错、提醒的子命令与选项不对，都是用法错误，在连实例、动文件之前就报出来。
+        let usage_errors: &[&[&str]] = &[
+            &["sim-clock", "--offset-secs", "abc"],
+            &["sim-clock", "--offset-secs", "1", "--secs", "x"],
+            &["sim-session", "--what", "lock", "--ago-ms", "-1"],
+            &["reminder", "nope"],
+            &["reminder", "list", "--instance", "cat-1"],
+            &["reminder", "add", "--text", "hi"],
+            &["reminder", "remove", "--id", "cat-1"],
+            &["reminder", "remove"],
+        ];
+        for args in usage_errors {
+            let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+            assert!(dispatch(&args).is_err(), "{args:?}");
+        }
+        // --instance 是实例，--id 是提醒编号，两边各认各的选项。
+        let parse = |args: &[&str], options: &[&str]| Opts::parse(args, options, &[]).is_ok();
+        assert!(parse(&["--instance", "cat-2"], &["id", "instance"]));
+        assert!(parse(
+            &["--instance", "cat-2"],
+            &["text", "every", "from", "to", "instance"]
+        ));
+        assert!(!parse(
+            &["--id", "r1"],
+            &["text", "every", "from", "to", "instance"]
+        ));
+        assert!(!parse(&["--instance", "cat-2"], &["id"]));
     }
 }

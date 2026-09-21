@@ -363,6 +363,9 @@ mod perceive_tests {
             now: UnixMs(1_000),
         });
         assert_eq!(w.perception().presence, crate::perceive::Presence::Locked);
+        // 信号先留给心思，下一拍现状事件它看过之后运行时才取得到。
+        assert!(w.take_signals().is_empty(), "心思还没看过，不交给运行时");
+        Fixture::observe(&mut w, 1_083, 0);
         let signals = w.take_signals();
         assert!(
             signals
@@ -485,6 +488,22 @@ mod say_tests {
         w.say("短话".to_string(), MonoMs(0), 1000);
         assert_eq!(w.speech(MonoMs(1)), Some("短话"));
     }
+
+    #[test]
+    fn cutting_counts_characters_not_bytes() {
+        let work = Rect::new(0, 0, 1920, 1040);
+        let mut w = World::new(Point::new(0, 752), Point::new(192, 288), work, 1);
+        // 正好 48 个字一个不多，原样保留。
+        let exact: String = "喵".repeat(48);
+        w.say(exact.clone(), MonoMs(0), 1000);
+        assert_eq!(w.speech(MonoMs(1)), Some(exact.as_str()));
+        // 第 49 个字才截：留 47 个字加省略号。按字数算，三个字节的中文也只算一个。
+        let cut = format!("{}…", "喵".repeat(47));
+        w.say("喵".repeat(49), MonoMs(0), 1000);
+        assert_eq!(w.speech(MonoMs(1)), Some(cut.as_str()));
+        w.say("喵".repeat(50), MonoMs(0), 1000);
+        assert_eq!(w.speech(MonoMs(1)), Some(cut.as_str()));
+    }
 }
 
 #[cfg(test)]
@@ -598,6 +617,77 @@ mod mind_tests {
         assert!(w.speech(MonoMs(100)).is_some());
     }
 
+    /// 冷却期略长一点，排除是冷却期挡住了第二句。
+    const AFTER_GAP_MS: u64 = 46_000;
+
+    /// 12:05 解锁，10:35 锁的屏。
+    fn lock_and_unlock_at_lunch(w: &mut World) {
+        let _ = w.handle(Event::Lifecycle {
+            what: Lifecycle::Lock,
+            now: UnixMs(NOON - 90 * 60_000),
+        });
+        let _ = w.handle(Event::Lifecycle {
+            what: Lifecycle::Unlock,
+            now: UnixMs(NOON + 5 * 60_000),
+        });
+    }
+
+    #[test]
+    fn a_signal_is_answered_once_even_if_nobody_drains() {
+        let mut w = world();
+        observe(&mut w, NOON - 3_600_000, 0, 0);
+        lock_and_unlock_at_lunch(&mut w);
+        observe(&mut w, NOON + 5 * 60_000, 10_000, 0);
+        let first = w.speech(MonoMs(10_000)).unwrap().to_string();
+        assert!(first.contains("午饭"), "{first}");
+        // 运行时没来取信号，下一拍同一个 Returned 还在积压里。墙钟拨过冷却期，
+        // 喝水提醒也先记成刚说过，这一拍再开口就只能是同一个信号被回答了两次。
+        w.mind.restore(Some(UnixMs(NOON + 5 * 60_000)), None);
+        let later = NOON + 5 * 60_000 + AFTER_GAP_MS;
+        observe(&mut w, later, 20_000, 0);
+        assert!(
+            w.speech(MonoMs(20_000)).is_none(),
+            "同一个信号不该回答两次，却说了 {:?}",
+            w.speech(MonoMs(20_000))
+        );
+    }
+
+    #[test]
+    fn signals_wait_for_the_mind_when_a_step_has_no_observe() {
+        let mut w = world();
+        observe(&mut w, NOON - 3_600_000, 0, 0);
+        lock_and_unlock_at_lunch(&mut w);
+        // 真实的解锁来自窗口消息，那一轮多半还没到帧点，没有现状事件。运行时这时来取信号，
+        // 不能把心思还没看过的拿走，否则解锁的招呼永远说不出来。
+        assert!(w.take_signals().is_empty());
+        observe(&mut w, NOON + 5 * 60_000, 10_000, 0);
+        let speech = w.speech(MonoMs(10_000)).unwrap().to_string();
+        assert!(speech.contains("午饭"), "{speech}");
+        // 心思看过之后才轮到运行时取，取走就不重复。
+        let signals = w.take_signals();
+        assert!(
+            signals.iter().any(|s| matches!(s, Signal::Returned(_))),
+            "{signals:?}"
+        );
+        assert!(w.take_signals().is_empty());
+    }
+
+    #[test]
+    fn menu_indexes_outside_the_actions_do_nothing() {
+        let mut w = world();
+        observe(&mut w, NOON, 0, 0);
+        observe(&mut w, NOON + 100, 100, 0);
+        // 退出的下标排在全部动作之后，动作的下标永远碰不到它。
+        assert_eq!(MENU_QUIT, MENU_ACTIONS.len());
+        assert_eq!(MENU_ITEMS.len(), MENU_ACTIONS.len() + 1);
+        let before = w.snapshot();
+        for item in [MENU_ITEMS.len(), MENU_ITEMS.len() + 1, usize::MAX] {
+            assert!(w.handle(Event::Menu { item }).is_empty());
+        }
+        assert_eq!(w.snapshot(), before);
+        assert!(w.speech(MonoMs(100)).is_none());
+    }
+
     #[test]
     fn snapshot_round_trips() {
         let mut w = world();
@@ -607,6 +697,26 @@ mod mind_tests {
         assert_ne!(fresh.snapshot(), snap);
         fresh.restore(snap.clone());
         assert_eq!(fresh.snapshot(), snap);
+    }
+
+    #[test]
+    fn long_catch_up_does_not_nag_about_water_on_startup() {
+        let mut w = world();
+        // 昨天下午提醒过喝水，存档把这一笔带了回来。
+        w.mind.restore(Some(UnixMs(NOON - 20 * 3_600_000)), None);
+        let _ = w.handle(Event::CatchUp {
+            elapsed_ms: 3_600_000,
+        });
+        observe(&mut w, NOON, 0, 0);
+        assert!(
+            w.speech(MonoMs(0)).is_none(),
+            "睡了一觉醒来不该拿昨天的旧账催喝水，却说了 {:?}",
+            w.speech(MonoMs(0))
+        );
+        // 从主人回来的这一刻重新起算，一个间隔后照常提醒。
+        observe(&mut w, NOON + 55 * 60_000, 1000, 0);
+        let speech = w.speech(MonoMs(1000)).unwrap().to_string();
+        assert!(speech.contains('喝'), "{speech}");
     }
 
     #[test]

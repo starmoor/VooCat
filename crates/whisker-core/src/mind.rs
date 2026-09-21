@@ -120,7 +120,8 @@ impl Mind {
         self.reminders = reminders;
     }
 
-    /// 上次说喝水提醒的时刻与今天说没说过早上好。存档时带走，重启后不会一上来就催。
+    /// 上次说喝水提醒的时刻与今天说没说过早上好。存档时带走，换版本重启这类短暂的离开
+    /// 不会一上来就催；离线久了由 `back_from_sleep` 把它清掉。
     pub fn marks(&self) -> (Option<UnixMs>, Option<LocalDay>) {
         (self.water_mark, self.morning_done)
     }
@@ -128,6 +129,14 @@ impl Mind {
     pub fn restore(&mut self, water_mark: Option<UnixMs>, morning_done: Option<LocalDay>) {
         self.water_mark = water_mark;
         self.morning_done = morning_done;
+    }
+
+    /// 猫睡了一觉醒来，比如实例重启后补算离线时间。睡够一个喝水间隔就忘掉上次的提醒，
+    /// 从主人回来的那一刻重新起算，存档里前天的旧账不该一开机就拿出来催。
+    pub fn back_from_sleep(&mut self, slept_ms: u64) {
+        if slept_ms >= WATER_EVERY_MS {
+            self.water_mark = None;
+        }
     }
 
     /// 看一拍。最多说一句；返回 None 表示这一拍没什么要说的。
@@ -142,14 +151,10 @@ impl Mind {
             return None;
         }
         let now = ctx.now;
-        // 信号优先：这些是对刚发生的事的反应，过时不候。
+        // 信号优先：这些是对刚发生的事的反应，过时不候。开机信号除外：早上好交给下面
+        // “第一次照面”那条规则说，同一句话只留一个出处，才管得住一天一次、主人不在不说。
         for signal in signals {
             match signal {
-                Signal::Booted => {
-                    if in_window(ctx.local.0, MORNING) {
-                        return self.greet_morning(ctx);
-                    }
-                }
                 Signal::Resumed { slept_ms } if *slept_ms >= RESUME_MIN_MS => {
                     let text = self.pick(RESUMED_LINES);
                     return Some(self.plain(text, 5000, now));
@@ -193,7 +198,8 @@ impl Mind {
         if self.water_mark.is_none() {
             self.water_mark = Some(now);
         }
-        // 一天的第一次照面说早上好。半夜不说。它排在喝水提醒前面，因为那句本来就带着喝水。
+        // 一天的第一次照面说早上好，电脑重启后主人露面的第一拍也从这里说。半夜不说。
+        // 它排在喝水提醒前面，因为那句本来就带着喝水。
         if self.morning_done != Some(ctx.day) && in_window(ctx.local.0, MORNING) {
             return self.greet_morning(ctx);
         }

@@ -157,6 +157,44 @@ mod cases {
     }
 
     #[test]
+    fn boot_does_not_repeat_todays_greeting() {
+        let mut mind = Mind::new(14);
+        let c = ctx(8 * 3_600_000, 8 * 3600, Presence::Active);
+        assert!(mind.observe(&c, &[]).is_some(), "开机后第一次照面说早上好");
+        // 说完之后电脑重启，存档带着今天的记录回来，开机信号再来一次也不该重复。
+        let reboot = ctx(8 * 3_600_000 + 600_000, 8 * 3600 + 600, Presence::Active);
+        assert!(
+            mind.observe(&reboot, &[Signal::Booted]).is_none(),
+            "一天只说一次"
+        );
+    }
+
+    #[test]
+    fn boot_is_not_greeted_while_the_owner_is_away() {
+        let mut mind = Mind::new(15);
+        // 开机时主人不在。对着空房间说早上好会把今天这一次用掉，人回来反而听不到。
+        let alone = ctx(9 * 3_600_000, 9 * 3600, Presence::Away);
+        assert!(mind.observe(&alone, &[Signal::Booted]).is_none());
+        assert_eq!(mind.morning_done, None);
+        let back = ctx(10 * 3_600_000, 10 * 3600, Presence::Active);
+        let say = mind.observe(&back, &[]).unwrap();
+        assert!(MORNING_LINES.contains(&say.text.as_str()), "{}", say.text);
+    }
+
+    #[test]
+    fn a_long_sleep_restarts_the_water_clock() {
+        let mut mind = Mind::new(16);
+        let stale = UnixMs(1_000_000);
+        mind.restore(Some(stale), None);
+        // 只离开一小会儿，比如换新版本重启：接着算，不重复催。
+        mind.back_from_sleep(10 * 60_000);
+        assert_eq!(mind.marks().0, Some(stale));
+        // 睡够一个喝水间隔：旧账作废，从回来那一刻重新起算。
+        mind.back_from_sleep(WATER_EVERY_MS);
+        assert_eq!(mind.marks().0, None);
+    }
+
+    #[test]
     fn resume_after_a_long_sleep_is_mentioned_once() {
         let mut mind = settled(13);
         let c = ctx(9 * 3_600_000, 16 * 3600, Presence::Active);

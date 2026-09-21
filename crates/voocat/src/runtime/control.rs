@@ -195,17 +195,23 @@ pub(super) fn parse(line: &str) -> Result<Control, String> {
                 .unwrap_or(30)
                 .min(3600),
         }),
-        "sim-clock" => Ok(Control::SimClock {
-            offset_secs: value
+        "sim-clock" => {
+            // 与坐标一致：超出 i32 的值报错，不悄悄截断成另一个偏移。
+            let raw = value
                 .get("offset_secs")
                 .and_then(Value::as_i64)
-                .ok_or("sim-clock 需要 offset_secs")? as i32,
-            secs: value
-                .get("secs")
-                .and_then(Value::as_u64)
-                .unwrap_or(600)
-                .min(3600),
-        }),
+                .ok_or("sim-clock 需要 offset_secs")?;
+            let offset_secs = i32::try_from(raw)
+                .map_err(|_| format!("sim-clock 的 offset_secs 超出范围：{raw}"))?;
+            Ok(Control::SimClock {
+                offset_secs,
+                secs: value
+                    .get("secs")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(600)
+                    .min(3600),
+            })
+        }
         "sim-session" => {
             let what = match value.get("what").and_then(Value::as_str) {
                 Some("lock") => Lifecycle::Lock,
@@ -214,6 +220,7 @@ pub(super) fn parse(line: &str) -> Result<Control, String> {
                 Some("disconnect") => Lifecycle::RemoteDisconnect,
                 Some("suspend") => Lifecycle::Suspend,
                 Some("resume") => Lifecycle::Resume,
+                Some("boot") => Lifecycle::Boot,
                 other => return Err(format!("sim-session 的 what 不认识：{other:?}")),
             };
             Ok(Control::SimSession {
@@ -531,6 +538,8 @@ fn pose_json(p: &Pose) -> Value {
 mod tests {
     use super::*;
     use crate::runtime::tests::{app, monitors};
+    use whisker_core::perceive::Presence;
+    use whisker_core::time::UnixMs;
 
     #[test]
     fn malformed_requests_carry_a_reason() {
@@ -556,6 +565,52 @@ mod tests {
             parse(r#"{"cmd":"shot","padding":-9}"#),
             Ok(Control::Shot { padding: 0, .. })
         ));
+        // 时区偏移超出 i32 报错，不截断。
+        assert!(
+            parse(r#"{"cmd":"sim-clock","offset_secs":4294967296}"#)
+                .unwrap_err()
+                .contains("超出范围")
+        );
+        assert!(matches!(
+            parse(r#"{"cmd":"sim-clock","offset_secs":-3600}"#),
+            Ok(Control::SimClock {
+                offset_secs: -3600,
+                secs: 600
+            })
+        ));
+        // 帮助里写着 boot，这里就得认；回拨最多七天，再大也不会把墙钟减到溢出。
+        const WEEK_MS: u64 = 7 * 86_400_000;
+        assert!(matches!(
+            parse(r#"{"cmd":"sim-session","what":"boot"}"#),
+            Ok(Control::SimSession {
+                what: Lifecycle::Boot,
+                ago_ms: 0
+            })
+        ));
+        assert!(matches!(
+            parse(r#"{"cmd":"sim-session","what":"lock","ago_ms":18446744073709551615}"#),
+            Ok(Control::SimSession {
+                what: Lifecycle::Lock,
+                ago_ms: WEEK_MS
+            })
+        ));
+    }
+
+    #[test]
+    fn sim_session_backdates_without_underflow() {
+        let (mut app, _rx) = app(monitors(), Point::new(0, 0), None);
+        // 回拨得比墙钟本身还久，事件时刻停在零点，不回绕成一个遥远的未来。
+        let reply = handle(
+            &mut app,
+            Control::SimSession {
+                what: Lifecycle::Suspend,
+                ago_ms: u64::MAX,
+            },
+        );
+        assert_eq!(reply["ok"], true, "{reply}");
+        let perception = app.world.perception();
+        assert_eq!(perception.presence, Presence::Away);
+        assert_eq!(perception.presence_since, UnixMs(0));
     }
 
     #[test]

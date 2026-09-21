@@ -82,7 +82,8 @@ pub struct WindowInfo {
     pub fullscreen: bool,
 }
 
-/// 行为层与认知层关心的“刚刚发生了什么”。攒在 `World` 里，行为层每拍用 `World::take_signals` 取走。
+/// 行为层与认知层关心的“刚刚发生了什么”。攒在 `World` 里，每拍现状事件时心思先看一遍，
+/// 之后运行时用 `World::take_signals` 取走。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Signal {
     PresenceChanged {
@@ -101,7 +102,7 @@ pub enum Signal {
     Resumed {
         slept_ms: u64,
     },
-    /// 电脑重启后第一次见到主人。
+    /// 电脑重启后实例第一次启动。
     Booted,
     Session(Lifecycle),
 }
@@ -443,8 +444,15 @@ impl Perception {
     fn hard_away(&mut self, to: Presence, now: UnixMs, out: &mut Vec<Signal>) {
         self.interrupt(now);
         let from = self.presence;
+        // 人已经不在了，走的时刻沿用最早那一次。锁着屏电脑又睡下去、醒来时系统先锁屏再解锁，
+        // 这些后来的边界中间人没有回来过，改写走的时间会把两个小时的晚饭算成十几秒。
+        // 取更早的而不是原样保留：往回拨过的注入事件可以比上一次判定还早。
+        self.presence_since = if self.user_gone() {
+            self.presence_since.min(now)
+        } else {
+            now
+        };
         self.presence = to;
-        self.presence_since = now;
         out.push(Signal::PresenceChanged { from, to });
     }
 

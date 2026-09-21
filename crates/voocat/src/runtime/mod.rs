@@ -213,13 +213,16 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
     let saved = match crate::profile::load(&profile_path) {
         Ok(saved) => saved,
         Err(e) => {
-            // 坏档案改名留证，不让一只猫因为存档坏了起不来。
+            // 坏档案改名留证，不让一只猫因为存档坏了起不来。改不成也要照实说，比如文件被别的进程占着，
+            // 否则日志写着“已改名”，实际上三十秒后它就被新档案盖掉了。
             let broken = profile_path.with_extension("json.broken");
-            let _ = std::fs::rename(&profile_path, &broken);
-            logger.warn(
-                "run",
-                &format!("档案读不出来，已改名成 {}：{e}", display_path(&broken)),
-            );
+            let kept = match std::fs::rename(&profile_path, &broken) {
+                Ok(()) => format!("已改名成 {}", display_path(&broken)),
+                Err(rename_err) => {
+                    format!("想改名成 {} 但没改成：{rename_err}", display_path(&broken))
+                }
+            };
+            logger.warn("run", &format!("档案读不出来，{kept}：{e}"));
             None
         }
     };
@@ -359,7 +362,7 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         sensors.map(|report| report.input).unwrap_or(false),
     )])?;
     app.relayout()?;
-    app.load_saved(saved.as_ref())?;
+    app.load_saved(saved.as_ref(), opts.pos)?;
     app.reload_reminders()?;
 
     // None 表示还没节拍过。

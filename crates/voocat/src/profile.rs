@@ -11,8 +11,9 @@ use whisker_core::{
     world::Snapshot,
 };
 
-/// 档案格式版本。改结构时加一，旧版本按缺省值补。
-const VERSION: u32 = 1;
+/// 档案格式版本，只做记录，读的时候不拦：新文件里多出来的字段忽略，版本对不上时由运行时记一句日志。
+/// 往档案加字段时要带上 `#[serde(default)]`，旧文件才读得回来，否则缺字段会被当成坏档案改名掉。
+pub const VERSION: u32 = 1;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Profile {
@@ -127,6 +128,44 @@ mod cases {
         assert_eq!(err.kind(), io::ErrorKind::InvalidData);
         // 坏文件原样留着，方便人工查看。
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ not json");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn newer_file_keeps_the_known_fields() {
+        // 新版本写的文件：多出来的字段忽略，版本号对不上也不拦，缺字段才是坏档案。
+        let path = temp_path("newer");
+        std::fs::write(
+            &path,
+            r#"{"version":99,"saved_at":5,"pos":[1,2],"nest":[3,4],"needs":[1.5,2.5,3.5,4.5,5.5],"water_mark":null,"morning_done":null,"mood":"ok"}"#,
+        )
+        .unwrap();
+        let profile = load(&path).unwrap().unwrap();
+        assert_eq!(profile.version, 99);
+        assert_eq!(profile.pos, (1, 2));
+        assert_eq!(profile.needs, [1.5, 2.5, 3.5, 4.5, 5.5]);
+        std::fs::write(&path, r#"{"version":99,"saved_at":5}"#).unwrap();
+        assert_eq!(load(&path).unwrap_err().kind(), io::ErrorKind::InvalidData);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn odd_floats_survive_the_file() {
+        // 数值是 f32，经 JSON 走一遭要一字不差地回来，档案相等与快照相等的判断才靠得住。
+        let path = temp_path("floats");
+        let mut snap = snapshot();
+        snap.needs = Needs {
+            hunger: 0.1,
+            thirst: 33.333_33,
+            fatigue: 99.609_375,
+            weight: 12.5,
+            happiness: 70.7,
+        };
+        let profile = Profile::from_snapshot(&snap, UnixMs(9_999));
+        save(&path, &profile).unwrap();
+        let back = load(&path).unwrap().unwrap();
+        assert_eq!(back, profile);
+        assert_eq!(back.to_snapshot(), snap);
         let _ = std::fs::remove_file(&path);
     }
 }

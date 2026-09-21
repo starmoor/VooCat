@@ -145,6 +145,96 @@ mod cases {
     }
 
     #[test]
+    fn away_time_keeps_the_first_moment_across_sleep() {
+        let mut p = Perception::new();
+        let mut out = Vec::new();
+        // 12:00 锁屏，12:30 电脑睡下去，13:00 醒来，13:05 解锁。
+        p.lifecycle(Lifecycle::Lock, UnixMs(0), &mut out);
+        p.lifecycle(Lifecycle::Suspend, UnixMs(30 * 60_000), &mut out);
+        p.lifecycle(Lifecycle::Resume, UnixMs(60 * 60_000), &mut out);
+        out.clear();
+        p.lifecycle(Lifecycle::Unlock, UnixMs(65 * 60_000), &mut out);
+        // 睡眠不该把走的时刻改写成 12:30，回来记录仍从锁屏那一刻算。
+        assert!(
+            out.contains(&Signal::Returned(Box::new(Away {
+                left: UnixMs(0),
+                back: UnixMs(65 * 60_000)
+            }))),
+            "{out:?}"
+        );
+    }
+
+    #[test]
+    fn lock_on_wake_does_not_erase_the_absence() {
+        let mut p = Perception::new();
+        let mut out = Vec::new();
+        // 18:00 主人合上盖子走开，20:00 回来唤醒，系统先锁屏，15 秒后才解锁。
+        p.lifecycle(Lifecycle::Suspend, UnixMs(0), &mut out);
+        p.lifecycle(Lifecycle::Resume, UnixMs(2 * 3_600_000), &mut out);
+        out.clear();
+        p.lifecycle(Lifecycle::Lock, UnixMs(2 * 3_600_000), &mut out);
+        p.lifecycle(Lifecycle::Unlock, UnixMs(2 * 3_600_000 + 15_000), &mut out);
+        // 醒来时那次锁屏只隔了 15 秒，不能把两个小时的离开算成 15 秒。
+        assert!(
+            out.contains(&Signal::Returned(Box::new(Away {
+                left: UnixMs(0),
+                back: UnixMs(2 * 3_600_000 + 15_000)
+            }))),
+            "{out:?}"
+        );
+    }
+
+    #[test]
+    fn lock_from_idle_takes_the_lock_time_and_from_away_the_earlier_one() {
+        let mut p = Perception::new();
+        let mut out = Vec::new();
+        // 发呆几分钟还不算走开，之后的锁屏才算走的时刻。
+        p.tick(MonoMs(0), UnixMs(3_000), IDLE_AFTER_MS, &mut out);
+        assert_eq!(p.presence, Presence::Idle);
+        p.lifecycle(Lifecycle::Lock, UnixMs(5_000), &mut out);
+        out.clear();
+        p.lifecycle(Lifecycle::Unlock, UnixMs(7_000), &mut out);
+        assert!(
+            out.contains(&Signal::Returned(Box::new(Away {
+                left: UnixMs(5_000),
+                back: UnixMs(7_000)
+            }))),
+            "{out:?}"
+        );
+        // 已经判定离开的，走的时刻取更早的那一次。
+        let mut p = Perception::new();
+        p.tick(MonoMs(0), UnixMs(1_000_000), AWAY_AFTER_MS, &mut out);
+        p.lifecycle(Lifecycle::Lock, UnixMs(1_000_600), &mut out);
+        out.clear();
+        p.lifecycle(Lifecycle::Unlock, UnixMs(1_100_000), &mut out);
+        assert!(
+            out.contains(&Signal::Returned(Box::new(Away {
+                left: UnixMs(1_000_000),
+                back: UnixMs(1_100_000)
+            }))),
+            "{out:?}"
+        );
+    }
+
+    #[test]
+    fn a_backdated_lock_after_idle_away_takes_the_earlier_time() {
+        let mut p = Perception::new();
+        let mut out = Vec::new();
+        // 断开的会话里空闲时长一直涨，先被判成离开，之后才注入“90 分钟前锁的屏”。
+        p.tick(MonoMs(0), UnixMs(10_000_000), AWAY_AFTER_MS, &mut out);
+        p.lifecycle(Lifecycle::Lock, UnixMs(10_000_000 - 90 * 60_000), &mut out);
+        out.clear();
+        p.lifecycle(Lifecycle::Unlock, UnixMs(10_100_000), &mut out);
+        assert!(
+            out.contains(&Signal::Returned(Box::new(Away {
+                left: UnixMs(10_000_000 - 90 * 60_000),
+                back: UnixMs(10_100_000)
+            }))),
+            "{out:?}"
+        );
+    }
+
+    #[test]
     fn suspend_then_resume_reports_how_long_it_slept() {
         let mut p = Perception::new();
         let mut out = Vec::new();

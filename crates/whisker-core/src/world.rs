@@ -19,7 +19,6 @@ use crate::{
 };
 
 /// 右键菜单的选项，顺序就是 `Event::Menu` 回传的下标。
-/// 右键菜单的选项，顺序就是 `Event::Menu` 回传的下标。
 pub const MENU_ITEMS: &[&str] = &[
     "摸摸头",
     "喂食",
@@ -94,8 +93,11 @@ pub struct World {
     quit: bool,
     /// 感知状态机。鼠标、焦点、在场、电源都在这里。
     perception: Perception,
-    /// 这一拍里产生、还没被取走的信号。
+    /// 这一拍里产生、还没被取走的信号。前 `seen` 个心思已经看过，等运行时来取；
+    /// 后面的还没给心思看过，`take_signals` 不碰它们，下一拍现状事件时心思才看。
     signals: Vec<Signal>,
+    /// `signals` 里心思已经看过的个数。
+    seen: usize,
     /// 最近一次现状事件带来的墙钟。内核自己不会看时间，退出封盘时要靠它。
     last_now: Option<UnixMs>,
     /// 行为层：现在做什么、往哪走、说什么。
@@ -127,6 +129,7 @@ impl World {
             quit: false,
             perception: Perception::new(),
             signals: Vec::new(),
+            seen: 0,
             last_now: None,
             behavior: BehaviorState::new(pos, seed ^ 0x9E37_79B9_7F4A_7C15),
             stats: Stats::default(),
@@ -143,9 +146,12 @@ impl World {
         &self.perception
     }
 
-    /// 取走积压的信号：在场变化、回来、连续工作满刻度、睡眠唤醒这些值得反应的事。
+    /// 取走心思已经反应过的信号：在场变化、回来、连续工作满刻度、睡眠唤醒这些值得反应的事。
+    /// 没给心思看过的留着。解锁这类事来自窗口消息，那一轮多半还没到帧点、没有现状事件，
+    /// 这时取走就等于把招呼弄丢了。
     pub fn take_signals(&mut self) -> Vec<Signal> {
-        std::mem::take(&mut self.signals)
+        let seen = std::mem::take(&mut self.seen);
+        self.signals.drain(..seen).collect()
     }
 
     pub fn is_done(&self) -> bool {
@@ -450,7 +456,8 @@ impl World {
                 } else {
                     self.behavior.facing_left = self.anim.facing_left();
                 }
-                // 心思看一遍这一拍攒下的信号与时间，要说话就把猫叫醒。
+                // 心思看一遍这一拍攒下的信号与时间，要说话就把猫叫醒。只给它没看过的那一段：
+                // 没人取信号时连来两拍现状事件，同一个信号不会被回答两遍。
                 let (day, local) = local_parts(now, offset_secs);
                 let mind_ctx = MindContext {
                     now,
@@ -459,7 +466,7 @@ impl World {
                     presence: self.perception.presence,
                     needs: self.stats.needs(),
                 };
-                if let Some(say) = self.mind.observe(&mind_ctx, &self.signals) {
+                if let Some(say) = self.mind.observe(&mind_ctx, &self.signals[self.seen..]) {
                     self.behavior.wake(mono, &ctx);
                     if let Some(action) = say.with {
                         self.stats.apply(action);
@@ -470,6 +477,7 @@ impl World {
                     }
                     self.say(say.text, mono, say.ms);
                 }
+                self.seen = self.signals.len();
                 effects
             }
             Event::Lifecycle { what, now } => {
@@ -513,8 +521,9 @@ impl World {
             }
             Event::CatchUp { elapsed_ms } => {
                 // 不在的这段时间猫在睡觉，最多补八小时。
-                self.stats
-                    .advance(BodyState::Sleeping, elapsed_ms.min(8 * 3_600_000));
+                let slept_ms = elapsed_ms.min(8 * 3_600_000);
+                self.stats.advance(BodyState::Sleeping, slept_ms);
+                self.mind.back_from_sleep(slept_ms);
                 vec![]
             }
             Event::Quit { reason } => self.quit(&reason),

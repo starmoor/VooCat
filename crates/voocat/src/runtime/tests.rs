@@ -11,11 +11,12 @@ use whisker_platform::surface::UiEvent;
 
 use super::*;
 
-/// 假窗口背后的脚本：测试往里塞事件，窗口倒出来；弹过几次菜单也记在这里。
+/// 假窗口背后的脚本：测试往里塞事件，窗口倒出来；弹过几次菜单、被挪到过哪里也记在这里。
 #[derive(Default)]
 struct Script {
     inbox: RefCell<VecDeque<UiEvent>>,
     menus: Cell<usize>,
+    moves: RefCell<Vec<Point>>,
 }
 
 struct FakeSurface(Rc<Script>);
@@ -46,7 +47,8 @@ impl Surface for FakeSurface {
         Ok(())
     }
 
-    fn move_to(&mut self, _pos: Point) -> io::Result<()> {
+    fn move_to(&mut self, pos: Point) -> io::Result<()> {
+        self.0.moves.borrow_mut().push(pos);
         Ok(())
     }
 
@@ -143,6 +145,7 @@ fn app_with_window(inbox: Vec<UiEvent>) -> (App, Receiver<ControlRequest>, Rc<Sc
     let script = Rc::new(Script {
         inbox: RefCell::new(inbox.into()),
         menus: Cell::new(0),
+        ..Script::default()
     });
     let (app, rx) = app(
         monitors(),
@@ -282,6 +285,98 @@ fn display_change_relayouts_with_a_fresh_monitor_list() {
     let mut last_tick = None;
     app.step(&rx, &mut last_tick).unwrap();
     assert_eq!(app.world.work(), Rect::new(0, 0, 1920, 1040));
+}
+
+#[test]
+fn restored_position_reaches_the_window_and_cli_pos_wins() {
+    // 副屏排在主屏前面，存档位置落在副屏上。
+    let monitors = vec![
+        Monitor {
+            bounds: Rect::new(1920, 0, 2560, 1440),
+            work: Rect::new(1920, 0, 2560, 1400),
+            primary: false,
+        },
+        Monitor {
+            bounds: Rect::new(0, 0, 1920, 1080),
+            work: Rect::new(0, 0, 1920, 1040),
+            primary: true,
+        },
+    ];
+    let script = Rc::new(Script::default());
+    let (mut app, _rx) = app(
+        monitors.clone(),
+        Point::new(3000, 100),
+        Some(Box::new(FakeSurface(script.clone()))),
+    );
+    app.relayout().unwrap();
+    // 建内核时只拿到主屏的工作区，副屏上的位置先被夹到主屏右缘。
+    assert_eq!(app.world.pos, Point::new(1728, 100));
+    assert_eq!(
+        *script.moves.borrow().last().unwrap(),
+        Point::new(1728, 100)
+    );
+    let saved = crate::profile::Profile {
+        version: crate::profile::VERSION,
+        saved_at: 0,
+        pos: (3000, 100),
+        nest: (3000, 100),
+        needs: [50.0; 5],
+        water_mark: None,
+        morning_done: None,
+    };
+    app.load_saved(Some(&saved), None).unwrap();
+    assert_eq!(app.world.pos, Point::new(3000, 100));
+    // 窗口要跟上内核。只改内核不改窗口，命中测试与穿透都按一个看不见的矩形算。
+    assert_eq!(
+        *script.moves.borrow().last().unwrap(),
+        Point::new(3000, 100)
+    );
+    // 命令行给了位置就压过存档，与开窗时的优先级一致。
+    app.load_saved(Some(&saved), Some((100, 200))).unwrap();
+    assert_eq!(app.world.pos, Point::new(100, 200));
+    assert_eq!(*script.moves.borrow().last().unwrap(), Point::new(100, 200));
+    // 显示器拔了，存档位置落在所有屏幕之外：夹回工作区，窗口跟着挪到夹过的位置。
+    app.monitors = monitors[1..].to_vec();
+    app.load_saved(Some(&saved), None).unwrap();
+    assert_eq!(app.world.pos, Point::new(1728, 100));
+    assert_eq!(
+        *script.moves.borrow().last().unwrap(),
+        Point::new(1728, 100)
+    );
+}
+
+#[test]
+fn speech_is_logged_once_per_change_and_again_when_repeated() {
+    let log = std::env::temp_dir().join(format!("voocat-say-{}.log", std::process::id()));
+    let _ = std::fs::remove_file(&log);
+    let (mut app, _rx) = app(monitors(), Point::new(10, 20), None);
+    app.logger = Logger::to_file(LogLevel::Info, &log).unwrap();
+    let said = |log: &std::path::Path| {
+        std::fs::read_to_string(log)
+            .unwrap_or_default()
+            .matches("\"target\":\"say\"")
+            .count()
+    };
+    app.world.say("喵", app.clock.mono(), 60_000);
+    app.execute(whisker_core::effect::Effect::Present).unwrap();
+    assert_eq!(said(&log), 1);
+    // 气泡还在的这几帧不重复记。
+    app.execute(whisker_core::effect::Effect::Present).unwrap();
+    assert_eq!(said(&log), 1);
+    // 过期后再说同一句，要再记一次。截止时刻设成零，下一帧就已经过期。
+    app.world.say("喵", MonoMs(0), 0);
+    app.execute(whisker_core::effect::Effect::Present).unwrap();
+    assert_eq!(said(&log), 1);
+    app.world.say("喵", app.clock.mono(), 60_000);
+    app.execute(whisker_core::effect::Effect::Present).unwrap();
+    assert_eq!(said(&log), 2);
+    // 行为没变就不重复记。
+    let behaviors = std::fs::read_to_string(&log)
+        .unwrap()
+        .matches("\"target\":\"behavior\"")
+        .count();
+    assert_eq!(behaviors, 1);
+    let _ = std::fs::remove_file(&log);
 }
 
 #[test]

@@ -226,17 +226,34 @@ impl App {
 
     /// 载入上次的存档。数值与心思进度还原，不在的这段时间猫当成睡了一觉补上；
     /// 电脑重启过的话再补一个开机信号，心思会说早上好。
-    pub(super) fn load_saved(&mut self, saved: Option<&crate::profile::Profile>) -> io::Result<()> {
+    /// `pos` 是命令行给的位置，给了就压过存档里的，与开窗时的优先级一致。
+    pub(super) fn load_saved(
+        &mut self,
+        saved: Option<&crate::profile::Profile>,
+        pos: Option<(i32, i32)>,
+    ) -> io::Result<()> {
         let Some(saved) = saved else {
             return Ok(());
         };
-        let snapshot = saved.to_snapshot();
+        let mut snapshot = saved.to_snapshot();
+        if let Some((x, y)) = pos {
+            snapshot.pos = Point::new(x, y);
+        }
+        let before = self.world.pos;
         self.world.restore(snapshot);
+        // restore 只改内核里的位置，窗口还停在 relayout 放下的地方，比如存档位置在副屏时被夹到主屏边缘。
+        // 位置真变了就再布局一次，让 MoveWindow 跟上；否则命中测试与穿透都按一个看不见的矩形算，
+        // 猫第一次走动时窗口会突然跳走。
+        if self.world.pos != before {
+            self.relayout()?;
+        }
         let now = self.clock.unix();
         let elapsed = now.0.saturating_sub(saved.saved_at);
         self.feed(vec![Event::CatchUp {
             elapsed_ms: elapsed,
         }])?;
+        // 平台给的开机时刻是 now 减开机以来的滴答数，Windows 的滴答数连睡眠时间一起算，
+        // 所以睡醒不会误判成重启。两次启动之间系统时间被往前调了才会误判，代价只是多一句早上好。
         let rebooted = self
             .platform
             .boot_time()
@@ -248,10 +265,20 @@ impl App {
                 now,
             }])?;
         }
+        // 版本对不上不拦，多半是换了新旧版本：旧程序读新文件会少认几个字段，留一句日志方便查“猫怎么忘了”。
+        let version_note = if saved.version != crate::profile::VERSION {
+            format!(
+                "，档案版本 {}，当前 {}",
+                saved.version,
+                crate::profile::VERSION
+            )
+        } else {
+            String::new()
+        };
         self.logger.info(
             "run",
             &format!(
-                "载入档案：离线 {} 分钟{}",
+                "载入档案：离线 {} 分钟{}{version_note}",
                 elapsed / 60_000,
                 if rebooted { "，电脑重启过" } else { "" }
             ),

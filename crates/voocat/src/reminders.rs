@@ -36,8 +36,22 @@ pub fn load(path: &Path) -> io::Result<Vec<ReminderEntry>> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(e),
     };
-    serde_json::from_str(&text)
-        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("提醒表读不出来：{e}")))
+    let entries: Vec<ReminderEntry> = serde_json::from_str(&text)
+        .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("提醒表读不出来：{e}")))?;
+    // 命令行加提醒时已经验过时刻，手改文件可能写坏。坏了就报出来，不悄悄当零点，否则提醒会在另一个时间段响。
+    for entry in &entries {
+        for (name, clock) in [("from", &entry.from), ("to", &entry.to)] {
+            if let Some(clock) = clock
+                && parse_clock(clock).is_none()
+            {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    format!("提醒表读不出来：{} 的 {name} 不是时刻：{clock}", entry.id),
+                ));
+            }
+        }
+    }
+    Ok(entries)
 }
 
 /// 写提醒表，先写临时文件再改名。
@@ -110,17 +124,56 @@ mod cases {
         assert_eq!(parse_duration("2h"), Some(120 * 60_000));
         assert_eq!(parse_duration("90"), Some(90 * 60_000));
         assert_eq!(parse_duration("1h30m"), Some(90 * 60_000));
+        assert_eq!(parse_duration(" 1H30M "), Some(90 * 60_000));
         assert_eq!(parse_duration("0"), None);
-        assert_eq!((parse_duration("abc"), parse_duration("1x")), (None, None));
+        // 缺数字、小数、带正负号、中间夹空格都不认，不猜用户的意思。
+        assert_eq!(
+            (
+                parse_duration("abc"),
+                parse_duration("1x"),
+                parse_duration("m"),
+                parse_duration("h30"),
+                parse_duration("1.5h"),
+                parse_duration("+45m"),
+                parse_duration("1h 30m"),
+                parse_duration("1h30"),
+                parse_duration("45mm"),
+            ),
+            (None, None, None, None, None, None, None, None, None)
+        );
     }
 
     #[test]
     fn clocks() {
         assert_eq!(parse_clock("9:00"), Some(9 * 3600));
         assert_eq!(parse_clock("09:30"), Some(9 * 3600 + 1800));
+        assert_eq!(parse_clock(" 9:0 "), Some(9 * 3600));
         assert_eq!(parse_clock("24:00"), None);
         assert_eq!(parse_clock("9:60"), None);
         assert_eq!(parse_clock("nine"), None);
+        // 缺小时、缺分钟、多一段都不认。
+        assert_eq!(
+            (parse_clock("9"), parse_clock(":30"), parse_clock("9:00:00")),
+            (None, None, None)
+        );
+    }
+
+    #[test]
+    fn bad_clock_in_the_file_is_reported_not_zeroed() {
+        let path =
+            std::env::temp_dir().join(format!("voocat-reminders-bad-{}.json", std::process::id()));
+        std::fs::write(
+            &path,
+            r#"[{"id":"r7","text":"站起来","every_ms":3600000,"from":"9h00","to":null}]"#,
+        )
+        .unwrap();
+        let err = load(&path).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+        assert!(
+            err.to_string().contains("r7") && err.to_string().contains("9h00"),
+            "{err}"
+        );
+        let _ = std::fs::remove_file(&path);
     }
 
     #[test]

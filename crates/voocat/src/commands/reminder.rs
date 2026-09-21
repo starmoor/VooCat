@@ -40,10 +40,53 @@ fn finish(
     }
 }
 
-/// 改动落盘后叫实例重读。实例没在跑、或者是不支持控制通道的平台，都只当没通知到。
-fn notify_running(opts: &Opts) {
+/// 改动落盘后叫实例重读的结果。通知成不成都不影响退出码：改动已经落盘了。
+enum Notified {
+    /// 实例重读完了，新提醒马上生效。
+    Reloaded,
+    /// 实例没在跑，下次启动时才读。常态，不算错。
+    NotRunning,
+    /// 实例在跑却没通知到，它还按旧提醒表说话。要带回给调用方，否则命令行报成功，事后查不出原因。
+    Failed(String),
+}
+
+impl Notified {
+    /// JSON 里 `notified` 的值。
+    fn as_str(&self) -> &'static str {
+        match self {
+            Notified::Reloaded => "reloaded",
+            Notified::NotRunning => "not_running",
+            Notified::Failed(_) => "failed",
+        }
+    }
+
+    /// 文本输出后面跟的那半句。
+    fn hint(&self) -> String {
+        match self {
+            Notified::Reloaded => "，实例已重读".to_string(),
+            Notified::NotRunning => "，实例没在跑，下次启动时读入".to_string(),
+            Notified::Failed(e) => format!("，但没通知到实例：{e}，重启实例后生效"),
+        }
+    }
+}
+
+/// 改动落盘后叫实例重读。找不到控制通道就是没在跑，别的失败都带回去。
+fn notify_running(opts: &Opts) -> Notified {
     let instance = opts.get("instance").unwrap_or("cat-1");
-    let _ = call_id(instance, json!({"cmd": "reload-reminders"}));
+    match call_id(instance, json!({"cmd": "reload-reminders"})) {
+        Ok(_) => Notified::Reloaded,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Notified::NotRunning,
+        Err(e) => Notified::Failed(e.to_string()),
+    }
+}
+
+/// 把通知结果并进回复：JSON 里是 `notified`，出错时再带 `notify_error`；文本里在后面补一句。
+fn note_notify(mut value: serde_json::Value, notified: &Notified) -> (serde_json::Value, String) {
+    value["notified"] = json!(notified.as_str());
+    if let Notified::Failed(e) = notified {
+        value["notify_error"] = json!(e);
+    }
+    (value, notified.hint())
 }
 
 pub fn list(_opts: &Opts, json: bool) -> io::Result<i32> {
@@ -140,18 +183,28 @@ pub fn add(opts: &Opts, json: bool) -> io::Result<i32> {
     };
     entries.push(entry.clone());
     reminders::save(&path, &entries)?;
-    notify_running(opts);
+    let notified = notify_running(opts);
     let value = serde_json::to_value(&entry).map_err(|e| io::Error::other(e.to_string()))?;
-    finish(Ok(json!({"ok": true, "added": value})), json, |_| {
-        format!("已加提醒 {id}：{text}，每 {} 分钟", every_ms / 60_000)
+    let (value, hint) = note_notify(json!({"ok": true, "added": value}), &notified);
+    finish(Ok(value), json, |_| {
+        format!("已加提醒 {id}：{text}，每 {} 分钟{hint}", every_ms / 60_000)
     })
 }
 
 pub fn remove(opts: &Opts, json: bool) -> io::Result<i32> {
-    let id = opts
-        .get("id")
-        .filter(|id| id.starts_with('r'))
-        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "reminder remove 需要 --id"))?;
+    let id = opts.get("id").ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "reminder remove 需要 --id，是提醒编号，形如 r123",
+        )
+    })?;
+    // 别的命令里 --id 是实例，这里极易混。提醒编号一律以 r 开头，不是就指路，不报“没有这条提醒”。
+    if !id.starts_with('r') {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("--id 是提醒编号，形如 r123，不是实例：{id}；要选实例用 --instance"),
+        ));
+    }
     let path = reminders_path()?;
     let mut entries = reminders::load(&path)?;
     let before = entries.len();
@@ -163,8 +216,28 @@ pub fn remove(opts: &Opts, json: bool) -> io::Result<i32> {
         ));
     }
     reminders::save(&path, &entries)?;
-    notify_running(opts);
-    finish(Ok(json!({"ok": true, "removed": id})), json, |_| {
-        format!("已删提醒 {id}")
-    })
+    let notified = notify_running(opts);
+    let (value, hint) = note_notify(json!({"ok": true, "removed": id}), &notified);
+    finish(Ok(value), json, |_| format!("已删提醒 {id}{hint}"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn notify_result_is_spelled_out() {
+        // 没在跑不算错，但要说清楚提醒要等下次启动才读。
+        let (value, hint) = note_notify(json!({"ok": true}), &Notified::NotRunning);
+        assert_eq!(value["notified"], "not_running");
+        assert!(value.get("notify_error").is_none());
+        assert!(hint.contains("没在跑"), "{hint}");
+        // 没通知到要带原因，不然命令行报了成功，猫却一直按旧提醒表说话。
+        let (value, hint) = note_notify(json!({"ok": true}), &Notified::Failed("超时".into()));
+        assert_eq!(value["notified"], "failed");
+        assert_eq!(value["notify_error"], "超时");
+        assert!(hint.contains("超时") && hint.contains("重启实例"), "{hint}");
+        let (_, hint) = note_notify(json!({}), &Notified::Reloaded);
+        assert!(hint.contains("已重读"), "{hint}");
+    }
 }
