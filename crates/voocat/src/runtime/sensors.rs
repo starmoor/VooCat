@@ -56,17 +56,11 @@ impl App {
                     self.world.perception().idle_ms
                 }
             });
-        let now = self.clock.unix();
         events.push(Event::Observe {
-            now,
+            now: self.clock.unix(),
             mono,
             idle_ms,
-            // 测试注入优先：把本地时间挪到别的时间段。
-            offset_secs: self
-                .clock_override
-                .filter(|(_, until)| mono <= *until)
-                .map(|(offset, _)| offset)
-                .unwrap_or_else(|| self.platform.local_offset_secs(now)),
+            offset_secs: self.local_offset(mono),
         });
         let snapshot_due = mono.0.saturating_sub(self.last_snapshot.0) >= SNAPSHOT_EVERY_MS;
         if !self.focus_dirty && !snapshot_due {
@@ -107,6 +101,14 @@ impl App {
                 }
             }
         }
+    }
+
+    /// 本地时区偏移。测试注入优先：把本地时间挪到别的时间段。
+    pub(super) fn local_offset(&self, mono: MonoMs) -> i32 {
+        self.clock_override
+            .filter(|(_, until)| mono <= *until)
+            .map(|(offset, _)| offset)
+            .unwrap_or_else(|| self.platform.local_offset_secs(self.clock.unix()))
     }
 
     /// 可见窗口快照，顺带分好类、标出全屏的。枚举失败时把平台的错误原样交出去。

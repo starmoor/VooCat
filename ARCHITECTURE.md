@@ -143,22 +143,26 @@
 | 文件 | 职责 | 行数 |
 |---|---|---|
 | **voocat** | | |
-| crates/voocat/src/cli.rs | 子命令解析与分发。手写而不用 clap：命令很少，省依赖，AI 也能一眼看完。 | 433 |
+| crates/voocat/src/cli.rs | 子命令解析与分发。手写而不用 clap：命令很少，省依赖，AI 也能一眼看完。 | 446 |
 | crates/voocat/src/commands/control.rs | status、stop、shot、frame 与 sim-*：命令行通过控制通道和运行中的实例对话。sim-* 是测试用的注入。协议见 `runtime::control`。 | 304 |
-| crates/voocat/src/commands/mod.rs | 子命令实现。每个命令一个文件，对外只有 `run`。 | 19 |
+| crates/voocat/src/commands/llm.rs | llm：探活与看配置。chat：跟猫说一句话，回答出现在猫的气泡与日志里。 | 69 |
+| crates/voocat/src/commands/mod.rs | 子命令实现。每个命令一个文件，对外只有 `run`。 | 20 |
 | crates/voocat/src/commands/reminder.rs | reminder：手动定时提醒的增删查。改完提醒正在跑的实例重读一遍，没在跑也不报错。 | 243 |
 | crates/voocat/src/commands/render.rs | render：headless 把猫画成 PNG。不建窗口，SSH 会话里也能验渲染结果。 | 79 |
 | crates/voocat/src/commands/selftest.rs | selftest：headless 自检，不建窗口。每项检查有名字、结果与细节，`--json` 给 AI 读。 | 146 |
 | crates/voocat/src/commands/usage.rs | usage：读某一天的使用记录并汇总。默认今天。没有记录的日子按零算，不报错。 | 160 |
-| crates/voocat/src/main.rs | 产品入口：解析子命令、初始化目录与日志，然后把活交给各 whisker crate。业务不写在这里。 | 21 |
+| crates/voocat/src/llm_config.rs | 大模型配置：`<数据根>/config/llm.toml`。没写配置但环境里有 key 时按预设自动启用。 | 231 |
+| crates/voocat/src/main.rs | 产品入口：解析子命令、初始化目录与日志，然后把活交给各 whisker crate。业务不写在这里。 | 22 |
 | crates/voocat/src/pngutil.rs | PNG 输出。tiny-skia 的像素是预乘 alpha，写文件前要还原成普通 alpha，否则抗锯齿边缘发暗。 | 23 |
-| crates/voocat/src/profile.rs | 实例档案：每个实例自己的数值、位置与心思进度，存成 JSON。启动时读，运行中定期写。 | 171 |
-| crates/voocat/src/reminders.rs | 手动定时提醒：用户在命令行里加的提醒，存成 JSON，运行中的实例启动时读入。 | 200 |
-| crates/voocat/src/runtime/control.rs | 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。 | 647 |
-| crates/voocat/src/runtime/driver.rs | 驱动：窗口事件翻成内核事件，内核效果交给平台执行。运行时的“手脚”。 | 307 |
-| crates/voocat/src/runtime/mod.rs | 实例运行时：主循环。窗口消息、控制通道、节拍翻成 Event 喂给内核，Effect 交给平台执行。 | 567 |
-| crates/voocat/src/runtime/sensors.rs | 感知接线：把平台的查询结果翻成内核事件。前台窗口、空闲时长、可见窗口快照都在这里。 | 162 |
-| crates/voocat/src/runtime/tests.rs | 运行时主循环的测试：假窗口配 headless 平台，搭出不碰 OS 的实例。 | 408 |
+| crates/voocat/src/profile.rs | 实例档案：每个实例自己的数值、位置与心思进度，存成 JSON。启动时读，运行中定期写。 | 175 |
+| crates/voocat/src/reminders.rs | 手动定时提醒：用户在命令行里加的提醒，存成 JSON，运行中的实例启动时读入。 | 205 |
+| crates/voocat/src/runtime/brain.rs | 脑子：把现状交给大模型，决定说什么、做什么。工具就是猫的能力清单， | 518 |
+| crates/voocat/src/runtime/context.rs | 提示词：把猫的身份、现状与刚发生的事整理成给大模型的话。只做文字，不发请求。 | 235 |
+| crates/voocat/src/runtime/control.rs | 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。 | 680 |
+| crates/voocat/src/runtime/driver.rs | 驱动：窗口事件翻成内核事件，内核效果交给平台执行。运行时的“手脚”。 | 489 |
+| crates/voocat/src/runtime/mod.rs | 实例运行时：主循环。窗口消息、控制通道、节拍翻成 Event 喂给内核，Effect 交给平台执行。 | 613 |
+| crates/voocat/src/runtime/sensors.rs | 感知接线：把平台的查询结果翻成内核事件。前台窗口、空闲时长、可见窗口快照都在这里。 | 164 |
+| crates/voocat/src/runtime/tests.rs | 运行时主循环的测试：假窗口配 headless 平台，搭出不碰 OS 的实例。 | 614 |
 | crates/voocat/src/usage_log.rs | 使用记录的落盘与读回：按天一个 JSONL 文件，每行一个焦点时段。只有传感器中枢往里写。 | 298 |
 | **whisker-core** | | |
 | crates/whisker-core/src/anim.rs | 动画状态：呼吸、眨眼时间表、视线与朝向。走动、追逐这类动作在 behavior.rs，这里只管与行为无关的那一层。 | 168 |
@@ -181,8 +185,8 @@
 | crates/whisker-core/src/stats.rs | 数值模型：饥饿、口渴、疲劳、肥胖、开心五个变量，按小时速率积分，变量之间互相牵制。 | 407 |
 | crates/whisker-core/src/time.rs | 时间约定：内核只认两种毫秒数，进程内单调时钟和墙钟。间隔与超时用前者，落盘和时间语义用后者。 | 142 |
 | crates/whisker-core/src/usage.rs | 使用记录的汇总：把一天的焦点时段按类目与软件加总，给 status、提醒与认知识别用。 | 102 |
-| crates/whisker-core/src/world/tests.rs | World：内核状态机的单元测试。 | 753 |
-| crates/whisker-core/src/world.rs | World：内核状态机。收 Event 出 Effect，单线程，不碰 OS。 | 634 |
+| crates/whisker-core/src/world/tests.rs | World：内核状态机的单元测试。 | 772 |
+| crates/whisker-core/src/world.rs | World：内核状态机。收 Event 出 Effect，单线程，不碰 OS。 | 642 |
 | **whisker-llm** | | |
 | crates/whisker-llm/src/client.rs | HTTP 客户端：发请求、读流、把增量交给回调。阻塞式，放在工作线程上跑。 | 449 |
 | crates/whisker-llm/src/lib.rs | 大模型接入：OpenAI 兼容的 chat/completions，流式，带工具调用。预设 DeepSeek 与 GLM 两家。 | 11 |

@@ -13,7 +13,7 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 /// 找不到运行中的实例。
 pub const EXIT_NOT_RUNNING: i32 = 4;
 
-fn call(opts: &Opts, request: Value) -> io::Result<Value> {
+pub(crate) fn call(opts: &Opts, request: Value) -> io::Result<Value> {
     call_id(opts.get("id").unwrap_or(DEFAULT_ID), request)
 }
 
@@ -53,7 +53,7 @@ pub(crate) fn call_id(id: &str, request: Value) -> io::Result<Value> {
     }
 }
 
-fn finish(
+pub(crate) fn finish(
     result: io::Result<Value>,
     json: bool,
     summary: impl Fn(&Value) -> String,

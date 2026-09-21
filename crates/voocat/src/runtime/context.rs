@@ -1,0 +1,235 @@
+//! 提示词：把猫的身份、现状与刚发生的事整理成给大模型的话。只做文字，不发请求。
+
+use whisker_core::{
+    behavior::Behavior, mind::Reason, perceive::Presence, time::LocalTime, world::World,
+};
+
+use super::brain::Memory;
+
+/// 猫的人设。名字与性格写在 `config/persona.toml`，不写就用默认。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Persona {
+    pub name: String,
+    pub traits: String,
+}
+
+impl Default for Persona {
+    fn default() -> Self {
+        Persona {
+            name: "团子".into(),
+            traits: "黏人、好奇、贪吃，爱撒娇但有自己的小脾气".into(),
+        }
+    }
+}
+
+/// 从 `config/persona.toml` 读人设。文件不存在或读不出来都用默认，只记一条警告。
+#[derive(serde::Deserialize, Default)]
+#[serde(default, deny_unknown_fields)]
+struct PersonaFile {
+    name: Option<String>,
+    traits: Option<String>,
+}
+
+pub fn load_persona(path: &std::path::Path) -> (Persona, Option<String>) {
+    let Ok(text) = std::fs::read_to_string(path) else {
+        return (Persona::default(), None);
+    };
+    match toml::from_str::<PersonaFile>(&text) {
+        Ok(file) => {
+            let fallback = Persona::default();
+            let persona = Persona {
+                name: file
+                    .name
+                    .filter(|n: &String| !n.trim().is_empty())
+                    .unwrap_or(fallback.name),
+                traits: file
+                    .traits
+                    .filter(|t: &String| !t.trim().is_empty())
+                    .unwrap_or(fallback.traits),
+            };
+            (persona, None)
+        }
+        Err(e) => (
+            Persona::default(),
+            Some(format!("{} 读不出来，人设用默认：{e}", path.display())),
+        ),
+    }
+}
+
+/// 一句话的上限，与气泡的截断一致。
+pub const MAX_SPEECH_CHARS: usize = 48;
+
+fn clock(local: LocalTime) -> String {
+    format!("{:02}:{:02}", local.0 / 3600, local.0 % 3600 / 60)
+}
+
+fn day_part(local: LocalTime) -> &'static str {
+    match local.0 / 3600 {
+        5..=8 => "清晨",
+        9..=11 => "上午",
+        12..=13 => "中午",
+        14..=17 => "下午",
+        18..=20 => "傍晚",
+        21..=23 => "晚上",
+        _ => "深夜",
+    }
+}
+
+fn presence_text(presence: Presence) -> &'static str {
+    match presence {
+        Presence::Active => "在电脑前",
+        Presence::Idle => "在电脑前但有一会儿没动了",
+        Presence::Away => "离开了",
+        Presence::Locked => "锁屏了",
+        Presence::Disconnected => "断开了远程桌面",
+    }
+}
+
+fn mood_text(mood: f32) -> &'static str {
+    if mood > 0.5 {
+        "很开心"
+    } else if mood > 0.0 {
+        "心情不错"
+    } else if mood > -0.5 {
+        "有点蔫"
+    } else {
+        "很难受"
+    }
+}
+
+fn need_text(value: f32) -> &'static str {
+    match value as u32 {
+        0..=20 => "很好",
+        21..=45 => "还行",
+        46..=70 => "有点难受",
+        _ => "很难受",
+    }
+}
+
+/// 系统提示词：身份、此刻的情况、对主人的了解、能做的事。
+pub fn system_prompt(
+    world: &World,
+    memory: &Memory,
+    persona: &Persona,
+    local: LocalTime,
+) -> String {
+    let p = world.perception();
+    let n = world.needs();
+    let focus = p
+        .focus
+        .as_ref()
+        .map(|f| format!("正在用 {}（{}）", f.app, f.category.label()))
+        .unwrap_or_else(|| "没在用什么东西".into());
+    let notes = if memory.notes.is_empty() {
+        "还不了解主人，留心观察。".to_string()
+    } else {
+        memory
+            .notes
+            .iter()
+            .map(|note| format!("- {note}"))
+            .collect::<Vec<_>>()
+            .join("\n")
+    };
+    format!(
+        "你是一只橘猫，名字叫{name}，住在主人的电脑桌面上。{traits}。\n\
+你是一只猫，不是助手：想到什么说什么，话短，口语，用猫的口气；一次不超过 {max} 个字；不列清单，不解释自己是程序或设定。\n\
+你说话的同时可以调用工具做事：伸懒腰、扑一下、自己去喝水吃东西、记下主人的事、给主人加定时提醒。该做就做，不必事事先问。\n\
+想说的话直接作为回复正文输出，不要加动作描写和引号。\n\
+## 你现在的情况\n\
+- 本地时间 {clock}，{day}。\n\
+- 主人{presence}；{focus}。\n\
+- 你的状态：饥饿{hunger}，口渴{thirst}，疲劳{fatigue}，开心{happy}，整体{mood}。\n\
+- 你正在{behavior}。\n\
+## 你对主人的了解\n\
+{notes}",
+        name = persona.name,
+        traits = persona.traits,
+        max = MAX_SPEECH_CHARS,
+        clock = clock(local),
+        day = day_part(local),
+        presence = presence_text(p.presence),
+        focus = focus,
+        hunger = need_text(n.hunger),
+        thirst = need_text(n.thirst),
+        fatigue = need_text(n.fatigue),
+        happy = need_text(100.0 - n.happiness),
+        mood = mood_text(world.mood()),
+        behavior = behavior_text(world.behavior()),
+        notes = notes,
+    )
+}
+
+fn behavior_text(behavior: Behavior) -> &'static str {
+    match behavior {
+        Behavior::Sleep => "趴在窝里打盹",
+        Behavior::Idle => "坐着发呆",
+        Behavior::Walk => "在桌面上走动",
+        Behavior::Watch => "盯着鼠标看",
+        Behavior::Chase => "追着鼠标跑",
+        Behavior::Pounce => "扑向鼠标",
+        Behavior::Type => "敲小键盘",
+        Behavior::Stretch => "伸懒腰",
+    }
+}
+
+/// 刚发生了什么。`fallback` 是规则版原本要说的话。
+pub fn situation(reason: &Reason, fallback: &str) -> String {
+    let happened = match reason {
+        Reason::Returned { minutes } => format!("主人回来了，离开了 {minutes} 分钟。"),
+        Reason::WorkStreak { minutes } => format!("主人已经连续工作 {minutes} 分钟没起来。"),
+        Reason::Resumed { minutes } => format!("电脑刚从睡眠里醒来，睡了 {minutes} 分钟。"),
+        Reason::Water => "到时间提醒主人喝水了。".to_string(),
+        Reason::Morning => "今天第一次见到主人。".to_string(),
+        Reason::Reminder { .. } => format!("到点要提醒主人这件事：{fallback}。"),
+        Reason::Hungry => "你自己饿得受不了，想找主人要吃的。".to_string(),
+        Reason::Thirsty => "你自己渴得受不了，想找主人要水。".to_string(),
+        Reason::Petted => "主人刚才逗了逗你。".to_string(),
+    };
+    format!(
+        "{happened}\n按这个情境说一句话或做点什么。规则版原本会说「{fallback}」，你可以沿用、改口，或者说得更好。没什么好说的就只做事。",
+    )
+}
+
+#[cfg(test)]
+mod cases {
+    use super::*;
+
+    #[test]
+    fn clock_and_day_part() {
+        assert_eq!(clock(LocalTime(9 * 3600 + 5 * 60)), "09:05");
+        assert_eq!(day_part(LocalTime(3 * 3600)), "深夜");
+        assert_eq!(day_part(LocalTime(12 * 3600)), "中午");
+    }
+
+    #[test]
+    fn situation_mentions_reason_and_fallback() {
+        let text = situation(&Reason::Returned { minutes: 95 }, "回来啦");
+        assert!(text.contains("95"));
+        assert!(text.contains("回来啦"));
+    }
+
+    #[test]
+    fn situation_tells_the_model_what_a_reminder_is_about() {
+        let text = situation(&Reason::Reminder { id: "r123".into() }, "该看看远处了");
+        assert!(text.contains("该看看远处了"));
+    }
+
+    #[test]
+    fn system_prompt_contains_identity_and_needs() {
+        let work = whisker_core::geom::Rect::new(0, 0, 1920, 1040);
+        let w = World::new(
+            whisker_core::geom::Point::new(0, 752),
+            whisker_core::geom::Point::new(192, 288),
+            work,
+            1,
+        );
+        let memory = Memory {
+            notes: vec!["主人爱喝咖啡".into()],
+        };
+        let text = system_prompt(&w, &memory, &Persona::default(), LocalTime(13 * 3600));
+        assert!(text.contains("团子"));
+        assert!(text.contains("13:00"));
+        assert!(text.contains("主人爱喝咖啡"));
+        assert!(text.contains("48"));
+    }
+}

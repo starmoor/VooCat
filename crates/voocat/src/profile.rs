@@ -27,6 +27,9 @@ pub struct Profile {
     pub water_mark: Option<u64>,
     /// 说过早上好的那一天。
     pub morning_done: Option<u32>,
+    /// 关于主人的长期记忆。
+    #[serde(default)]
+    pub memory: Vec<String>,
 }
 
 impl Profile {
@@ -40,6 +43,7 @@ impl Profile {
             needs: [n.hunger, n.thirst, n.fatigue, n.weight, n.happiness],
             water_mark: snapshot.marks.0.map(|t| t.0),
             morning_done: snapshot.marks.1.map(|d| d.0),
+            memory: Vec::new(),
         }
     }
 

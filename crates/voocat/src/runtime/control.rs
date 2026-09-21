@@ -43,6 +43,10 @@ pub(super) enum Control {
     },
     /// 测试用：撤销光标覆盖。
     SimRelease,
+    /// 主人跟猫说一句话，由大模型回答。
+    Chat {
+        text: String,
+    },
     /// 重新读提醒表。命令行改完提醒后调它。
     ReloadReminders,
     /// 测试用：让猫说一句话。
@@ -140,6 +144,15 @@ pub(super) fn parse(line: &str) -> Result<Control, String> {
         }
         "sim-release" => Ok(Control::SimRelease),
         "reload-reminders" => Ok(Control::ReloadReminders),
+        "chat" => {
+            let text = value
+                .get("text")
+                .and_then(Value::as_str)
+                .ok_or("chat 需要 text")?;
+            Ok(Control::Chat {
+                text: text.trim().to_string(),
+            })
+        }
         "sim-say" => {
             let text = value
                 .get("text")
@@ -285,6 +298,23 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
             app.clock_override = Some((offset_secs, MonoMs(app.clock.mono().0 + secs * 1000)));
             json!({"ok": true})
         }
+        Control::Chat { text } => {
+            if text.is_empty() {
+                return error("话是空的");
+            }
+            let local = app.local_now();
+            let Some(brain) = app.brain.as_mut() else {
+                return error(
+                    "没配大模型，猫只会按模板说话。写 config/llm.toml 或设 ZHIPU_API_KEY",
+                );
+            };
+            let queued = brain.ask(&app.world, local, super::brain::Ask::Chat { text });
+            if queued {
+                json!({"ok": true, "queued": true})
+            } else {
+                error("上一句还没想完怎么回，稍后再说")
+            }
+        }
         Control::ReloadReminders => match app.reload_reminders() {
             Ok(()) => json!({"ok": true}),
             Err(e) => error(&format!("提醒表读不出来：{e}")),
@@ -387,6 +417,9 @@ fn status(app: &App) -> Value {
         "pose": pose_json(&pose),
         "perception": perception_json(app),
         "behavior": app.world.behavior().label(),
+        "llm": app.brain
+            .as_ref()
+            .map(|b| json!({"pending": b.pending_count(), "memory": b.memory.notes.len()})),
         "needs": needs_json(app),
         "speech": app.world.speech(app.clock.mono()).map(str::to_string),
         "memory": memory,

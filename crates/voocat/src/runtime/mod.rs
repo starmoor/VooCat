@@ -1,6 +1,8 @@
 //! 实例运行时：主循环。窗口消息、控制通道、节拍翻成 Event 喂给内核，Effect 交给平台执行。
 //! 与平台无关：窗口和控制通道都经 Platform trait 拿到，`--headless` 时连窗口都不要。
 
+mod brain;
+mod context;
 mod control;
 mod driver;
 mod sensors;
@@ -22,7 +24,7 @@ use whisker_core::{
     geom::{Point, Rect},
     logging::{LogLevel, Logger},
     paths::{AppDirs, display_path, is_safe_id},
-    time::{Clock, MonoMs, local_parts},
+    time::{Clock, LocalTime, MonoMs, local_parts},
     world::World,
 };
 use whisker_platform::{
@@ -46,6 +48,8 @@ const RETENTION_DAYS: u64 = 90;
 const EDGE_MARGIN: i32 = 24;
 /// 一轮出错后的退避，避免错误把主循环变成空转。
 const ERROR_BACKOFF: Duration = Duration::from_millis(20);
+/// 等大模型回一行数据的上限。首字与后续每一行都受它管，超了就不再等它。
+const BRAIN_READ_TIMEOUT: Duration = Duration::from_secs(45);
 /// 档案的写入间隔。
 const SAVE_EVERY_MS: u64 = 30_000;
 /// 退出前留给控制通道把最后一句话写完的时间。
@@ -129,6 +133,10 @@ struct App {
     reminders_path: std::path::PathBuf,
     /// 上次写档案的单调时刻。
     last_save: MonoMs,
+    /// 大模型，没配就是 None，规则版兜底。
+    brain: Option<brain::Brain>,
+    /// 没配大模型时记忆放在这里，配上以后搬进脑子。
+    memory_without_brain: brain::Memory,
     /// 上次记进日志的话与行为，变了才再记。
     last_speech: Option<String>,
     last_behavior: Option<whisker_core::behavior::Behavior>,
@@ -352,6 +360,8 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         profile_path,
         reminders_path,
         last_save: MonoMs(0),
+        brain: None,
+        memory_without_brain: brain::Memory::default(),
         last_speech: None,
         last_behavior: None,
         log_path: display_path(&log_path),
@@ -364,6 +374,35 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
     app.relayout()?;
     app.load_saved(saved.as_ref(), opts.pos)?;
     app.reload_reminders()?;
+    // 大模型与记忆都从档案和配置里来。没配大模型时记忆留着，配上就用。
+    let persona_path = app.dirs.config_dir().join("persona.toml");
+    let (persona, persona_warning) = context::load_persona(&persona_path);
+    if let Some(warning) = persona_warning {
+        app.logger.warn("run", &warning);
+    }
+    let memory = brain::Memory {
+        notes: saved.as_ref().map(|p| p.memory.clone()).unwrap_or_default(),
+    };
+    match crate::llm_config::load(&app.dirs) {
+        Ok(Some(llm)) => {
+            let client = whisker_llm::Client::new(BRAIN_READ_TIMEOUT)
+                .map_err(|e| io::Error::other(e.to_string()))?;
+            app.logger.info(
+                "run",
+                &format!("大模型 {}，配置来自 {}", llm.describe(), llm.source),
+            );
+            app.brain = Some(brain::Brain::start(client, llm.provider, memory, persona));
+        }
+        Ok(None) => {
+            app.logger.info("run", "没配大模型，用规则版的心思");
+            app.memory_without_brain = memory;
+        }
+        Err(e) => {
+            app.logger
+                .warn("run", &format!("大模型配置有问题，先用规则版：{e}"));
+            app.memory_without_brain = memory;
+        }
+    }
 
     // None 表示还没节拍过。
     let mut last_tick: Option<MonoMs> = None;
@@ -491,6 +530,7 @@ impl App {
     ) -> io::Result<()> {
         let now = self.clock.mono();
         self.answer_control(control_rx);
+        self.poll_brain();
         let ui_events = self.collect_ui();
         self.feed(ui_events)?;
         if self.relayout_requested {
@@ -554,6 +594,12 @@ impl App {
             return Ok(Some(pos));
         }
         self.platform.cursor_pos().map(Some)
+    }
+
+    /// 此刻的本地时间，给大模型拼提示词用。与节拍用同一个时区，测试注入的时段两边一致。
+    pub(super) fn local_now(&self) -> LocalTime {
+        let now = self.clock.unix();
+        local_parts(now, self.local_offset(self.clock.mono())).1
     }
 
     /// 光标是否压在猫身上不透明的像素上。

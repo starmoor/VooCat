@@ -114,6 +114,11 @@ pub fn parse_clock(text: &str) -> Option<u32> {
     (hours < 24 && minutes < 60).then_some(hours * 3600 + minutes * 60)
 }
 
+/// 自零点起的秒数换成 `9:00` 这样的写法。
+pub fn format_clock(secs: u32) -> String {
+    format!("{:02}:{:02}", secs / 3600, secs % 3600 / 60)
+}
+
 #[cfg(test)]
 mod cases {
     use super::*;

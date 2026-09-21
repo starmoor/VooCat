@@ -2,6 +2,7 @@
 
 mod cli;
 mod commands;
+mod llm_config;
 mod pngutil;
 mod profile;
 mod reminders;

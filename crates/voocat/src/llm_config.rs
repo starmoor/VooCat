@@ -1,0 +1,231 @@
+//! 大模型配置：`<数据根>/config/llm.toml`。没写配置但环境里有 key 时按预设自动启用。
+//! key 只留在内存与配置文件里，日志里永不出现。
+
+use std::io;
+
+use serde::Deserialize;
+use whisker_core::paths::AppDirs;
+use whisker_llm::Provider;
+
+/// `llm.toml` 的内容。字段不全时按预设补。
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LlmConfig {
+    /// 写 false 就完全不调大模型，规则版兜底。不写当作 true。
+    pub enabled: Option<bool>,
+    /// `glm` 或 `deepseek`。
+    pub provider: String,
+    pub model: Option<String>,
+    pub api_key: Option<String>,
+    /// 换接口地址时写，比如自建的兼容服务。
+    pub base_url: Option<String>,
+}
+
+/// 配置好的大模型。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Llm {
+    pub provider: Provider,
+    /// 配置来自哪里，进日志用。
+    pub source: String,
+}
+
+impl Llm {
+    pub fn describe(&self) -> String {
+        format!("{}/{}", self.provider.name, self.provider.model)
+    }
+}
+
+/// 读配置。返回 None 表示不启用。
+pub fn load(dirs: &AppDirs) -> io::Result<Option<Llm>> {
+    let path = dirs.config_dir().join("llm.toml");
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(from_env(env_key)),
+        Err(e) => return Err(e),
+    };
+    let config: LlmConfig = toml::from_str(&text).map_err(|e| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("{} 读不出来：{e}", path.display()),
+        )
+    })?;
+    resolve(config, env_key, &path.display().to_string())
+}
+
+/// 按配置文件定用哪家。`key_of` 查环境里的 key，测试传自己的。
+fn resolve(
+    config: LlmConfig,
+    key_of: impl Fn(&str) -> Option<String>,
+    source: &str,
+) -> io::Result<Option<Llm>> {
+    if config.enabled == Some(false) {
+        return Ok(None);
+    }
+    let provider = config.provider.trim().to_ascii_lowercase();
+    // 先认服务商再找 key。反过来会报“环境变量 API_KEY 也没有”，把人引去改环境变量。
+    if !matches!(provider.as_str(), "glm" | "zhipu" | "bigmodel" | "deepseek") {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("不认识的服务商 {provider}，可用 glm、deepseek"),
+        ));
+    }
+    let key = non_empty(config.api_key)
+        .or_else(|| key_of(&provider))
+        .ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::NotFound,
+                format!(
+                    "llm.toml 没给 api_key，环境变量 {} 也没有",
+                    env_key_name(&provider)
+                ),
+            )
+        })?;
+    let mut resolved = Provider::preset(&provider, &key).expect("上面认过服务商");
+    if let Some(model) = non_empty(config.model) {
+        resolved.model = model;
+    }
+    if let Some(base) = non_empty(config.base_url) {
+        // 地址不合规要在这里说清楚。留到请求时才报，日志里只有一句看不出原因的网络错误。
+        if !base.starts_with("https://") && !base.starts_with("http://") {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("base_url 要以 http:// 或 https:// 开头：{base}"),
+            ));
+        }
+        resolved.base_url = base;
+    }
+    Ok(Some(Llm {
+        provider: resolved,
+        source: source.to_string(),
+    }))
+}
+
+/// 没有配置文件时：环境里有哪家的 key 就用哪家，GLM 优先。
+fn from_env(key_of: impl Fn(&str) -> Option<String>) -> Option<Llm> {
+    ["glm", "deepseek"].into_iter().find_map(|name| {
+        let key = key_of(name)?;
+        Some(Llm {
+            provider: Provider::preset(name, &key).expect("预设一定存在"),
+            source: format!("环境变量 {}", env_key_name(name)),
+        })
+    })
+}
+
+fn non_empty(text: Option<String>) -> Option<String> {
+    text.map(|t| t.trim().to_string()).filter(|t| !t.is_empty())
+}
+
+fn env_key_name(provider: &str) -> &'static str {
+    match provider {
+        "glm" | "zhipu" | "bigmodel" => "ZHIPU_API_KEY",
+        "deepseek" => "DEEPSEEK_API_KEY",
+        _ => "API_KEY",
+    }
+}
+
+fn env_key(provider: &str) -> Option<String> {
+    non_empty(std::env::var(env_key_name(provider)).ok())
+}
+
+#[cfg(test)]
+mod cases {
+    use super::*;
+
+    fn no_key(_: &str) -> Option<String> {
+        None
+    }
+
+    #[test]
+    fn config_parses_with_defaults() {
+        let config: LlmConfig = toml::from_str("provider = \"deepseek\"\n").unwrap();
+        assert_eq!(config.provider, "deepseek");
+        assert_eq!(config.enabled, None);
+        assert!(config.model.is_none());
+    }
+
+    #[test]
+    fn unknown_field_is_an_error_so_typos_do_not_hide() {
+        assert!(toml::from_str::<LlmConfig>("provider = \"glm\"\nmodle = \"x\"").is_err());
+    }
+
+    #[test]
+    fn disabled_wins_even_without_a_key() {
+        let config: LlmConfig = toml::from_str("enabled = false\n").unwrap();
+        assert_eq!(resolve(config, no_key, "llm.toml").unwrap(), None);
+    }
+
+    #[test]
+    fn unknown_provider_is_reported_before_the_missing_key() {
+        let config: LlmConfig = toml::from_str("provider = \"openai\"\n").unwrap();
+        let err = resolve(config, no_key, "llm.toml").unwrap_err();
+        assert!(err.to_string().contains("不认识的服务商 openai"));
+    }
+
+    #[test]
+    fn missing_key_names_the_environment_variable() {
+        let config: LlmConfig = toml::from_str("provider = \"deepseek\"\n").unwrap();
+        let err = resolve(config, no_key, "llm.toml").unwrap_err();
+        assert!(err.to_string().contains("DEEPSEEK_API_KEY"), "{err}");
+    }
+
+    #[test]
+    fn key_comes_from_the_file_first_then_the_environment() {
+        let config: LlmConfig =
+            toml::from_str("provider = \"GLM\"\napi_key = \" file-key \"\n").unwrap();
+        let llm = resolve(
+            config,
+            |_| panic!("文件里有 key 就不该去找环境变量"),
+            "llm.toml",
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(llm.provider.api_key, "file-key");
+        assert_eq!(llm.provider.model, whisker_llm::provider::GLM_DEFAULT_MODEL);
+        assert_eq!(llm.source, "llm.toml");
+
+        let config: LlmConfig = toml::from_str("provider = \"glm\"\n").unwrap();
+        let llm = resolve(
+            config,
+            |name| (name == "glm").then(|| "env-key".to_string()),
+            "llm.toml",
+        )
+        .unwrap()
+        .unwrap();
+        assert_eq!(llm.provider.api_key, "env-key");
+        // 文件里写空 key 等于没写。
+        let config: LlmConfig = toml::from_str("provider = \"glm\"\napi_key = \"  \"\n").unwrap();
+        let llm = resolve(config, |_| Some("env-key".to_string()), "llm.toml")
+            .unwrap()
+            .unwrap();
+        assert_eq!(llm.provider.api_key, "env-key");
+    }
+
+    #[test]
+    fn model_and_base_url_override_the_preset() {
+        let config: LlmConfig = toml::from_str(
+            "provider = \"deepseek\"\napi_key = \"k\"\nmodel = \"deepseek-chat\"\nbase_url = \"https://example.com/v1/\"\n",
+        )
+        .unwrap();
+        let llm = resolve(config, no_key, "llm.toml").unwrap().unwrap();
+        assert_eq!(llm.provider.model, "deepseek-chat");
+        assert_eq!(llm.provider.base_url, "https://example.com/v1/");
+        // 没有 https 的地址在这里就拦下，不留到请求时才报一句看不懂的网络错误。
+        let config: LlmConfig = toml::from_str(
+            "provider = \"deepseek\"\napi_key = \"k\"\nbase_url = \"example.com\"\n",
+        )
+        .unwrap();
+        let err = resolve(config, no_key, "llm.toml").unwrap_err();
+        assert!(err.to_string().contains("base_url"), "{err}");
+    }
+
+    #[test]
+    fn environment_alone_enables_glm_first() {
+        let llm = from_env(|name| (name == "deepseek").then(|| "k".to_string())).unwrap();
+        assert_eq!(llm.provider.name, "deepseek");
+        assert!(llm.source.contains("DEEPSEEK_API_KEY"));
+        assert!(from_env(no_key).is_none());
+        // 两家都有 key 时用 GLM。
+        let llm = from_env(|_| Some("k".to_string())).unwrap();
+        assert_eq!(llm.provider.name, "glm");
+    }
+}
