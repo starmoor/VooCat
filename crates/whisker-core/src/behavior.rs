@@ -205,12 +205,13 @@ impl BehaviorState {
         self.wants_sleep = ctx.needs.fatigue >= 70.0 || self.awake_ms >= self.awake_budget_ms;
 
         // 光标引起注意。只有闲着的时候才会被打动。
+        let head = self.body_mode(now).head_center();
         let attentive = matches!(self.current, Behavior::Idle | Behavior::Watch);
         let exciting = attentive
             && p.input_available
             && p.cursor.zip(p.cursor).is_some()
-            && (p.cursor.unwrap().x as f32 - head_x(ctx, self.facing_left) as f32)
-                .hypot(p.cursor.unwrap().y as f32 - head_y(ctx) as f32)
+            && (p.cursor.unwrap().x as f32 - head_x(ctx, self.facing_left, head) as f32)
+                .hypot(p.cursor.unwrap().y as f32 - head_y(ctx, head) as f32)
                 < INTEREST_RANGE * ctx.scale
             && p.cursor_speed > INTEREST_SPEED;
         if exciting {
@@ -393,6 +394,23 @@ impl BehaviorState {
     }
 
     /// 这一刻的姿态。`base` 带着呼吸、眨眼与视线，行为层只改与动作有关的部分。
+    /// 此此刻的身体形态。发呆超过 5 秒就坐下，与 `pose` 里的画法一致。
+    pub fn body_mode(&self, now: MonoMs) -> BodyMode {
+        let t = now.0.saturating_sub(self.started.0) as f32 / 1000.0;
+        match self.current {
+            Behavior::Sleep => BodyMode::Lie,
+            Behavior::Watch | Behavior::Type => BodyMode::Sit,
+            Behavior::Idle if t > 5.0 => BodyMode::Sit,
+            _ => BodyMode::Stand,
+        }
+    }
+
+    /// 此刻头在屏幕上的位置，物理像素。
+    pub fn head_center(&self, now: MonoMs, ctx: &Context) -> Point {
+        let head = self.body_mode(now).head_center();
+        Point::new(head_x(ctx, self.facing_left, head), head_y(ctx, head))
+    }
+
     pub fn pose(&self, now: MonoMs, base: &Pose) -> Pose {
         let t = now.0.saturating_sub(self.started.0) as f32 / 1000.0;
         let mut pose = *base;
@@ -505,17 +523,17 @@ fn walk_cycle(pose: &mut Pose, phase: f32, amp: f32, lift: f32) {
 }
 
 /// 头在屏幕上的横坐标。朝左时整只猫镜像，头在窗口的另一侧。
-fn head_x(ctx: &Context, facing_left: bool) -> i32 {
+fn head_x(ctx: &Context, facing_left: bool, head: (f32, f32)) -> i32 {
     let offset = if facing_left {
-        SCENE_WIDTH - HEAD_CENTER.0
+        SCENE_WIDTH - head.0
     } else {
-        HEAD_CENTER.0
+        head.0
     };
     ctx.window.x + (offset * ctx.scale) as i32
 }
 
-fn head_y(ctx: &Context) -> i32 {
-    ctx.window.y + ((CAT_TOP + HEAD_CENTER.1) * ctx.scale) as i32
+fn head_y(ctx: &Context, head: (f32, f32)) -> i32 {
+    ctx.window.y + ((CAT_TOP + head.1) * ctx.scale) as i32
 }
 
 /// 窗口逻辑画布的宽。

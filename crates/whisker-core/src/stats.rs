@@ -236,7 +236,8 @@ impl Stats {
     /// 修正项取自各变量的当前值，一步跨太久就不准了，所以内部切成不超过五分钟的小步，
     /// 补算主人离开的那几个小时时结果与逐帧推进一致。
     pub fn advance(&mut self, state: BodyState, dt_ms: u64) {
-        let mut remaining = dt_ms;
+        // 一次最多补一年。再长的空档补出来也没有意义，还要循环很多次。
+        let mut remaining = dt_ms.min(366 * 86_400_000);
         while remaining > 0 {
             let step = remaining.min(MAX_STEP_MS);
             remaining -= step;

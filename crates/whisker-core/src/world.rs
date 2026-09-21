@@ -133,7 +133,21 @@ impl World {
         } else {
             self.head_offset.x
         };
-        Point::new(self.pos.x + head_x, self.pos.y + self.head_offset.y)
+        // head_offset 是站姿的头；坐着与趴着头在别处，按形态补上差值。
+        let stand = crate::pose::HEAD_CENTER;
+        let head = self
+            .behavior
+            .body_mode(self.last_observe.unwrap_or_default())
+            .head_center();
+        let (dx, dy) = (
+            (head.0 - stand.0) * self.scale,
+            (head.1 - stand.1) * self.scale,
+        );
+        let dx = if self.anim.facing_left() { -dx } else { dx };
+        Point::new(
+            self.pos.x + head_x + dx as i32,
+            self.pos.y + self.head_offset.y + dy as i32,
+        )
     }
 
     /// 动画帧的间隔，眨眼时更短。

@@ -6,6 +6,10 @@ pub const SCENE_SIZE: (f32, f32) = (192.0, 288.0);
 pub const CAT_TOP: f32 = 96.0;
 /// 站姿下头部中心在猫的那块区域里的位置。
 pub const HEAD_CENTER: (f32, f32) = (129.0, 69.0);
+/// 坐姿下头部中心在猫的那块区域里的位置。
+pub const HEAD_CENTER_SIT: (f32, f32) = (126.0, 58.0);
+/// 趴着时头部中心在猫的那块区域里的位置。
+pub const HEAD_CENTER_LIE: (f32, f32) = (142.0, 88.0);
 
 /// 身体的大形态。站着、坐着、趴着三种，腿和身体的画法不同。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -15,6 +19,17 @@ pub enum BodyMode {
     Sit,
     /// 趴着，睡觉或趴窝时用。
     Lie,
+}
+
+impl BodyMode {
+    /// 这个形态下头部中心在猫的那块 192×192 区域里的位置。渲染与内核共用，视线才对得上画出来的头。
+    pub fn head_center(self) -> (f32, f32) {
+        match self {
+            BodyMode::Stand => HEAD_CENTER,
+            BodyMode::Sit => HEAD_CENTER_SIT,
+            BodyMode::Lie => HEAD_CENTER_LIE,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

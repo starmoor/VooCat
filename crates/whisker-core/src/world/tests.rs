@@ -422,3 +422,42 @@ mod perceive_tests {
         }
     }
 }
+
+#[cfg(test)]
+mod head_tests {
+    use super::*;
+
+    #[test]
+    fn head_center_follows_body_mode() {
+        let work = Rect::new(0, 0, 1920, 1040);
+        let mut w = World::new(Point::new(900, 752), Point::new(192, 288), work, 1);
+        w.handle(Event::Layout {
+            size: Point::new(192, 288),
+            work,
+            head_offset: Point::new(129, 165),
+            scale: 1.0,
+        });
+        w.handle(Event::Observe {
+            now: UnixMs(0),
+            mono: MonoMs(0),
+            idle_ms: 0,
+        });
+        let standing = w.head_center();
+        assert_eq!(standing, Point::new(900 + 129, 752 + 165));
+        // 趴下之后头往右下挪，与画出来的头一致。
+        for i in 1..=40u64 {
+            for _ in 0..3 {
+                let _ = w.handle(Event::Action(crate::stats::Action::Play));
+            }
+            let _ = w.handle(Event::Observe {
+                now: UnixMs(i * 1000),
+                mono: MonoMs(i * 1000),
+                idle_ms: 0,
+            });
+        }
+        assert_eq!(w.behavior(), Behavior::Sleep, "{:?}", w.needs());
+        let lying = w.head_center();
+        assert_eq!(lying.x - standing.x, 142 - 129);
+        assert_eq!(lying.y - standing.y, 88 - 69);
+    }
+}
