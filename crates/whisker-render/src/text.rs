@@ -3,22 +3,35 @@
 
 use std::io;
 
-use ab_glyph::{Font as _, FontArc, FontVec, PxScale, ScaleFont};
+use ab_glyph::{Font as _, FontRef, PxScale, ScaleFont};
+use memmap2::{Mmap, MmapOptions};
 use tiny_skia::Color;
 
 use crate::canvas::Canvas;
 
 pub struct Font {
-    font: FontArc,
+    /// 字体文件的内存映射。微软雅黑有 18.8 MB，整份读进堆里一只猫白占 20 MB；
+    /// 映射之后只有真正读到的页占内存，而且是与别的进程共享的文件页。
+    data: Mmap,
+    /// ttc 合集里第几个字面，普通字体是 0。
+    index: u32,
 }
 
 impl Font {
-    /// 从字体文件的字节加载。`index` 是 ttc 合集里第几个字面，普通字体填 0。
-    pub fn from_bytes(bytes: Vec<u8>, index: u32) -> Option<Font> {
-        FontVec::try_from_vec_and_index(bytes, index)
-            .ok()
-            .map(FontArc::new)
-            .map(|font| Font { font })
+    /// 打开字体文件。`index` 是 ttc 合集里第几个字面，普通字体填 0。
+    pub fn open(path: &str, index: u32) -> io::Result<Font> {
+        let file = std::fs::File::open(path)?;
+        // SAFETY: 映射期间文件不能被改写。候选表里只有系统字体目录，普通用户写不了；
+        // 系统更新字体是换文件而不是原地改，旧映射看到的还是旧内容。
+        let data = unsafe { MmapOptions::new().map(&file)? };
+        FontRef::try_from_slice_and_index(&data, index)
+            .map_err(|e| io::Error::other(format!("{path} 解析不出字面：{e}")))?;
+        Ok(Font { data, index })
+    }
+
+    /// 此刻的字面。打开时验过，重建只读一遍表目录。
+    fn font(&self) -> FontRef<'_> {
+        FontRef::try_from_slice_and_index(&self.data, self.index).expect("打开时验证过字面")
     }
 
     /// 按候选表找第一个能加载的中文字体。Windows 是微软雅黑，macOS 是冬青黑体或苹方。
@@ -35,13 +48,8 @@ impl Font {
         ];
         let mut last: Option<io::Error> = None;
         for (path, index) in CANDIDATES {
-            match std::fs::read(path) {
-                Ok(bytes) => {
-                    if let Some(font) = Font::from_bytes(bytes, *index) {
-                        return Ok(font);
-                    }
-                    last = Some(io::Error::other(format!("{path} 解析不出字面")));
-                }
+            match Font::open(path, *index) {
+                Ok(font) => return Ok(font),
                 Err(e) => last = Some(e),
             }
         }
@@ -71,7 +79,8 @@ pub struct Layout {
 
 /// 把 `text` 排进宽度不超过 `max_width` 的版面。`\n` 强制换行，其余按宽度折行。
 pub fn layout(font: &Font, size: f32, text: &str, max_width: f32) -> Layout {
-    let scaled = font.font.as_scaled(PxScale { x: size, y: size });
+    let face = font.font();
+    let scaled = face.as_scaled(PxScale { x: size, y: size });
     let line_height = (scaled.ascent() - scaled.descent()) * 1.3;
     let advance = |ch: char| scaled.h_advance(scaled.font.glyph_id(ch));
     let mut lines = Vec::new();
@@ -190,7 +199,8 @@ pub fn draw(cv: &mut Canvas, font: &Font, layout: &Layout, origin: (f32, f32), c
         x: layout.size * s,
         y: layout.size * s,
     };
-    let scaled = font.font.as_scaled(scale);
+    let face = font.font();
+    let scaled = face.as_scaled(scale);
     let mut baseline = (origin.1 + layout.ascent) * s;
     for line in &layout.lines {
         let mut x = origin.0 * s;
