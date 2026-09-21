@@ -11,13 +11,45 @@ use crate::{
     event::Event,
     geom::{Point, Rect},
     logging::LogLevel,
+    mind::{Mind, MindContext},
     perceive::{MouseKind, Perception, Signal},
-    stats::{BodyState, Stats},
+    stats::{Action, BodyState, Stats},
+    time::local_parts,
     time::{MonoMs, UnixMs},
 };
 
 /// 右键菜单的选项，顺序就是 `Event::Menu` 回传的下标。
-pub const MENU_ITEMS: &[&str] = &["退出 VooCat"];
+/// 右键菜单的选项，顺序就是 `Event::Menu` 回传的下标。
+pub const MENU_ITEMS: &[&str] = &[
+    "摸摸头",
+    "喂食",
+    "喂水",
+    "玩一会儿",
+    "给零食",
+    "退出 VooCat",
+];
+/// 菜单前几项对应的动作，最后一项是退出。
+pub const MENU_ACTIONS: &[Action] = &[
+    Action::Pet,
+    Action::Eat,
+    Action::Drink,
+    Action::Play,
+    Action::Snack,
+];
+/// 对每个动作，猫开心时说的话。
+const REACTION_LINES: &[(Action, &[&str])] = &[
+    (
+        Action::Pet,
+        &["呼噜呼噜～", "再摸一会儿嘛。", "最喜欢主人了。"],
+    ),
+    (
+        Action::Eat,
+        &["好吃！", "谢谢主人，我吃饱啦。", "喵呜，还想再吃一点。"],
+    ),
+    (Action::Drink, &["咕嘟咕嘟……", "解渴！"]),
+    (Action::Play, &["再来一次！", "好好玩，下次还玩。"]),
+    (Action::Snack, &["还有吗？", "零食最好吃了。"]),
+];
 
 /// 呼吸动画的帧间隔，约 12 帧。静止时不必满帧。
 const IDLE_FRAME_MS: u64 = 83;
@@ -33,7 +65,17 @@ const FAR_POLL_MS: u64 = 80;
 const NEAR_MARGIN: i32 = 96;
 
 /// 右键菜单里“退出”的下标。
-pub const MENU_QUIT: usize = 0;
+pub const MENU_QUIT: usize = MENU_ACTIONS.len();
+
+/// 实例存档里内核关心的部分。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Snapshot {
+    pub pos: Point,
+    pub nest: Point,
+    pub needs: crate::stats::Needs,
+    /// 上次说喝水提醒的时刻，与今天说没说过早上好。
+    pub marks: (Option<crate::time::UnixMs>, Option<crate::time::LocalDay>),
+}
 
 #[derive(Debug, Clone)]
 pub struct World {
@@ -62,6 +104,8 @@ pub struct World {
     stats: Stats,
     /// 上一次上报现状的单调时刻，数值按它推进。
     last_observe: Option<MonoMs>,
+    /// 心思：规则版的提醒与问候。
+    mind: Mind,
     /// 物理像素比逻辑像素。
     scale: f32,
 }
@@ -87,6 +131,7 @@ impl World {
             behavior: BehaviorState::new(pos, seed ^ 0x9E37_79B9_7F4A_7C15),
             stats: Stats::default(),
             last_observe: None,
+            mind: Mind::new(seed ^ 0x5DEE_CE66_D1CE_B00C),
             scale: 1.0,
         };
         world.pos = world.clamped(pos);
@@ -199,6 +244,36 @@ impl World {
     /// 猫此刻在做什么。
     pub fn behavior(&self) -> Behavior {
         self.behavior.current
+    }
+
+    /// 主人做了动作之后猫说一句开心话。
+    fn react(&mut self, action: Action, now: MonoMs) {
+        self.stats.apply(action);
+        let lines = REACTION_LINES
+            .iter()
+            .find(|(a, _)| *a == action)
+            .map(|(_, lines)| *lines)
+            .unwrap_or(&["喵～"]);
+        let index = (now.0 as usize) % lines.len();
+        self.say(lines[index], now, 3000);
+    }
+
+    /// 存档要带走的几样：数值、位置、窝、心思的进度。
+    pub fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            pos: self.pos,
+            nest: self.behavior.nest,
+            needs: self.stats.needs(),
+            marks: self.mind.marks(),
+        }
+    }
+
+    /// 载入存档。越界的值由各自的模块收进范围。
+    pub fn restore(&mut self, snapshot: Snapshot) {
+        self.stats.restore_needs(snapshot.needs);
+        self.behavior.nest = snapshot.nest;
+        self.pos = self.clamped(snapshot.pos);
+        self.mind.restore(snapshot.marks.0, snapshot.marks.1);
     }
 
     /// 数值现状。
@@ -329,7 +404,12 @@ impl World {
                 );
                 vec![]
             }
-            Event::Observe { now, mono, idle_ms } => {
+            Event::Observe {
+                now,
+                mono,
+                idle_ms,
+                offset_secs,
+            } => {
                 self.last_now = Some(now);
                 let dt = self
                     .last_observe
@@ -347,6 +427,7 @@ impl World {
                 self.stats.advance(body, dt);
                 let mut effects = self.usage_effects();
                 let rect = self.rect();
+                // 这里逐字段借用：上下文借着感知与工作区的同时，还要改行为层与心思。
                 let ctx = BehaviorContext {
                     perception: &self.perception,
                     needs: self.stats.needs(),
@@ -364,7 +445,31 @@ impl World {
                         effects.push(Effect::MoveWindow { pos });
                     }
                 }
-                self.sync_facing();
+                if self.behavior.has_heading() {
+                    self.anim.face(self.behavior.facing_left);
+                } else {
+                    self.behavior.facing_left = self.anim.facing_left();
+                }
+                // 心思看一遍这一拍攒下的信号与时间，要说话就把猫叫醒。
+                let (day, local) = local_parts(now, offset_secs);
+                let mind_ctx = MindContext {
+                    now,
+                    day,
+                    local,
+                    presence: self.perception.presence,
+                    needs: self.stats.needs(),
+                };
+                if let Some(say) = self.mind.observe(&mind_ctx, &self.signals) {
+                    self.behavior.wake(mono, &ctx);
+                    if let Some(action) = say.with {
+                        self.stats.apply(action);
+                        if action == Action::Stretch {
+                            self.behavior
+                                .perform(crate::behavior::Behavior::Stretch, mono, &ctx);
+                        }
+                    }
+                    self.say(say.text, mono, say.ms);
+                }
                 effects
             }
             Event::Lifecycle { what, now } => {
@@ -385,10 +490,32 @@ impl World {
             }
             Event::Menu { item } => {
                 if item == MENU_QUIT {
-                    self.quit("menu")
-                } else {
-                    vec![]
+                    return self.quit("menu");
                 }
+                // 被摸被喂的时候猫可能在睡，先叫醒再说。
+                if let Some(action) = MENU_ACTIONS.get(item).copied() {
+                    let mono = self.last_observe.unwrap_or_default();
+                    let ctx = BehaviorContext {
+                        perception: &self.perception,
+                        needs: self.stats.needs(),
+                        window: self.rect(),
+                        work: self.work,
+                        scale: self.scale,
+                    };
+                    self.behavior.wake(mono, &ctx);
+                    self.react(action, mono);
+                }
+                vec![]
+            }
+            Event::Reminders(list) => {
+                self.mind.set_reminders(list);
+                vec![]
+            }
+            Event::CatchUp { elapsed_ms } => {
+                // 不在的这段时间猫在睡觉，最多补八小时。
+                self.stats
+                    .advance(BodyState::Sleeping, elapsed_ms.min(8 * 3_600_000));
+                vec![]
             }
             Event::Quit { reason } => self.quit(&reason),
         }

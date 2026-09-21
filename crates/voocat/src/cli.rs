@@ -28,8 +28,12 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   sim-action          测试用：喂食喝水玩耍摸头，--what eat|drink|play|snack|pet
   sim-focus           测试用：注入前台窗口，--exe --title [--secs 600]
   sim-idle            测试用：注入空闲时长，--ms [--secs]
-  sim-session         测试用：注入锁屏等事件，--what lock|unlock|connect|disconnect|suspend|resume
+  sim-session         测试用：注入锁屏等事件，--what lock|unlock|connect|disconnect|suspend|resume|boot
+  sim-clock           测试用：挪动本地时间，--offset-secs 秒数 [--secs 600]
   usage               读某一天的使用记录汇总，--day 2026-12-15，默认今天
+  reminder list       列出手动定时提醒
+  reminder add        加一条：--text 话 --every 45m [--from 9:00 --to 18:00]
+  reminder remove     删一条：--id 编号
   render              headless 把猫画成 PNG，用来验渲染；--say 文字 画带气泡的整窗
   selftest            headless 自检，不建窗口
   version             打印版本
@@ -226,6 +230,28 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
             }
             Ok(0)
         }
+        Some("reminder") => match tail.first().copied() {
+            Some("list") => run_command(
+                commands::reminder::list,
+                &Opts::parse(&tail[1..], &[], &[])?,
+                json,
+            ),
+            Some("add") => run_command(
+                commands::reminder::add,
+                &Opts::parse(
+                    &tail[1..],
+                    &["text", "every", "from", "to", "instance"],
+                    &[],
+                )?,
+                json,
+            ),
+            Some("remove") => run_command(
+                commands::reminder::remove,
+                &Opts::parse(&tail[1..], &["id", "instance"], &[])?,
+                json,
+            ),
+            _ => Err("用法：voocat reminder list | add --text 话 --every 45m [--from 9:00 --to 18:00] | remove --id 编号".into()),
+        },
         Some("usage") => run_command(
             commands::usage::run,
             &Opts::parse(&tail, &["day"], &[])?,
@@ -273,6 +299,11 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
         Some("sim-idle") => run_command(
             commands::control::sim_idle,
             &Opts::parse(&tail, &["id", "ms", "secs"], &[])?,
+            json,
+        ),
+        Some("sim-clock") => run_command(
+            commands::control::sim_clock,
+            &Opts::parse(&tail, &["id", "offset-secs", "secs"], &[])?,
             json,
         ),
         Some("sim-session") => run_command(

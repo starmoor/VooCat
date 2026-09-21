@@ -1,0 +1,255 @@
+//! 心思的单元测试：每条规则什么时候说、什么时候不说。
+
+use super::*;
+
+fn ctx(now: u64, secs: u32, presence: Presence) -> MindContext {
+    MindContext {
+        now: UnixMs(now),
+        day: LocalDay(20_261_215),
+        local: LocalTime(secs),
+        presence,
+        needs: Needs {
+            hunger: 30.0,
+            thirst: 25.0,
+            fatigue: 20.0,
+            weight: 30.0,
+            happiness: 70.0,
+        },
+    }
+}
+
+fn away(left_min: u64, back_min: u64) -> Signal {
+    Signal::Returned(Box::new(crate::perceive::Away {
+        left: UnixMs(left_min * 60_000),
+        back: UnixMs(back_min * 60_000),
+    }))
+}
+
+/// 下午两点十分，已经起过算，之后只看被测的那条规则。
+fn settled(seed: u64) -> Mind {
+    let mut mind = Mind::new(seed);
+    let c = ctx(3_600_000, 14 * 3600 + 600, Presence::Active);
+    assert!(mind.observe(&c, &[]).is_none(), "起算那一拍不说话");
+    mind
+}
+
+#[cfg(test)]
+mod cases {
+    use super::*;
+
+    #[test]
+    fn lunch_return_asks_about_the_meal() {
+        let mut mind = settled(1);
+        let c = ctx(720 * 60_000, 12 * 3600, Presence::Active);
+        mind.water_mark = Some(c.now);
+        let say = mind.observe(&c, &[away(660, 720)]).unwrap();
+        assert!(LUNCH_LINES.contains(&say.text.as_str()), "{}", say.text);
+    }
+
+    #[test]
+    fn dinner_and_long_away_pick_other_lines() {
+        let mut mind = settled(2);
+        let c = ctx(19 * 3_600_000, 19 * 3600, Presence::Active);
+        mind.water_mark = Some(c.now);
+        let say = mind.observe(&c, &[away(18 * 60, 19 * 60)]).unwrap();
+        assert!(DINNER_LINES.contains(&say.text.as_str()), "{}", say.text);
+        let mut mind = settled(3);
+        let c = ctx(16 * 3_600_000, 16 * 3600, Presence::Active);
+        mind.water_mark = Some(c.now);
+        let say = mind.observe(&c, &[away(8 * 60, 16 * 60)]).unwrap();
+        assert!(BACK_LONG_LINES.contains(&say.text.as_str()), "{}", say.text);
+    }
+
+    #[test]
+    fn short_away_is_not_mentioned() {
+        let mut mind = settled(4);
+        let c = ctx(10 * 60_000, 14 * 3600, Presence::Active);
+        // 离开 30 秒就回来，不值得打招呼。
+        let brief = Signal::Returned(Box::new(crate::perceive::Away {
+            left: UnixMs(570_000),
+            back: UnixMs(600_000),
+        }));
+        let got = mind.observe(&c, &[brief]);
+        assert!(got.is_none(), "离开半分钟不该打招呼，却说了 {got:?}");
+        // 离开一分钟以上才打招呼。
+        let got = mind.observe(&c, &[away(9, 10)]).unwrap();
+        assert!(
+            BACK_SHORT_LINES.contains(&got.text.as_str()),
+            "{}",
+            got.text
+        );
+    }
+
+    #[test]
+    fn water_reminder_comes_with_a_drink_and_then_waits() {
+        let mut mind = settled(5);
+        let start = 3_600_000u64;
+        let due = ctx(start + WATER_EVERY_MS, 15 * 3600 - 60, Presence::Active);
+        let say = mind.observe(&due, &[]).unwrap();
+        assert_eq!(say.with, Some(Action::Drink));
+        assert!(WATER_LINES.contains(&say.text.as_str()));
+        // 冷却期内不唠叨。
+        let c2 = ctx(due.now.0 + 10_000, 15 * 3600 - 60, Presence::Active);
+        assert!(mind.observe(&c2, &[]).is_none());
+        // 过了冷却期但没到喝水的间隔，也不说。
+        let c3 = ctx(due.now.0 + MIN_GAP_MS + 1, 15 * 3600 - 60, Presence::Active);
+        assert!(mind.observe(&c3, &[]).is_none());
+        let c4 = ctx(due.now.0 + WATER_EVERY_MS + 1, 16 * 3600, Presence::Active);
+        assert!(mind.observe(&c4, &[]).is_some());
+    }
+
+    #[test]
+    fn no_reminders_while_away() {
+        let mut mind = Mind::new(6);
+        let c = ctx(3_600_000, 10 * 3600, Presence::Away);
+        assert!(mind.observe(&c, &[]).is_none());
+        // 人不在久了，回来那一刻才说。
+        let back = ctx(4 * 3_600_000, 10 * 3600, Presence::Active);
+        let say = mind
+            .observe(
+                &back,
+                &[Signal::PresenceChanged {
+                    from: Presence::Away,
+                    to: Presence::Active,
+                }],
+            )
+            .unwrap();
+        assert!(MORNING_LINES.contains(&say.text.as_str()), "{}", say.text);
+    }
+
+    #[test]
+    fn work_streak_nags_at_fifty_minutes() {
+        let mut mind = settled(7);
+        let c = ctx(60_000, 14 * 3600, Presence::Active);
+        assert!(
+            mind.observe(&c, &[Signal::WorkStreak(25)]).is_none(),
+            "25 分钟还不提醒"
+        );
+        let c3 = ctx(60_000 + 50 * 60_000, 14 * 3600 + 50 * 60, Presence::Active);
+        mind.water_mark = Some(c3.now);
+        let say = mind.observe(&c3, &[Signal::WorkStreak(50)]).unwrap();
+        assert_eq!(say.with, Some(Action::Stretch));
+        assert!(STRETCH_LINES.contains(&say.text.as_str()));
+    }
+
+    #[test]
+    fn morning_once_a_day_only_in_the_morning() {
+        let mut mind = Mind::new(8);
+        let c = ctx(2 * 3_600_000, 2 * 3600, Presence::Active);
+        assert!(mind.observe(&c, &[]).is_none(), "凌晨不说话");
+        assert_eq!(mind.morning_done, None);
+        let c2 = ctx(8 * 3_600_000, 8 * 3600, Presence::Active);
+        let say = mind.observe(&c2, &[]).unwrap();
+        assert!(MORNING_LINES.contains(&say.text.as_str()), "{}", say.text);
+        let c3 = ctx(9 * 3_600_000, 9 * 3600, Presence::Active);
+        mind.water_mark = Some(c3.now);
+        assert!(mind.observe(&c3, &[]).is_none(), "一天只说一次");
+    }
+
+    #[test]
+    fn boot_in_the_morning_greets() {
+        let mut mind = settled(12);
+        let c = ctx(9 * 3_600_000, 9 * 3600 + 300, Presence::Active);
+        mind.water_mark = Some(c.now);
+        let say = mind.observe(&c, &[Signal::Booted]).unwrap();
+        assert!(MORNING_LINES.contains(&say.text.as_str()), "{}", say.text);
+        assert_eq!(mind.morning_done, Some(c.day));
+    }
+
+    #[test]
+    fn resume_after_a_long_sleep_is_mentioned_once() {
+        let mut mind = settled(13);
+        let c = ctx(9 * 3_600_000, 16 * 3600, Presence::Active);
+        mind.water_mark = Some(c.now);
+        assert!(
+            mind.observe(&c, &[Signal::Resumed { slept_ms: 60_000 }])
+                .is_none(),
+            "打了个盹不算"
+        );
+        let say = mind
+            .observe(
+                &c,
+                &[Signal::Resumed {
+                    slept_ms: 2 * 3_600_000,
+                }],
+            )
+            .unwrap();
+        assert!(RESUMED_LINES.contains(&say.text.as_str()), "{}", say.text);
+    }
+
+    #[test]
+    fn manual_reminder_respects_window_and_interval() {
+        let mut mind = settled(9);
+        mind.set_reminders(vec![Reminder {
+            id: "r1".into(),
+            text: "看看远处".into(),
+            every_ms: 3_600_000,
+            from_secs: 9 * 3600,
+            to_secs: 18 * 3600,
+        }]);
+        let evening = ctx(20 * 3_600_000, 20 * 3600, Presence::Active);
+        mind.water_mark = Some(evening.now);
+        assert!(mind.observe(&evening, &[]).is_none(), "窗外不提醒");
+        // 这个测试只看手动提醒，先把早上好记成说过了。
+        mind.morning_done = Some(evening.day);
+        let morning = ctx(10 * 3_600_000, 10 * 3600, Presence::Active);
+        mind.water_mark = Some(morning.now);
+        let say = mind.observe(&morning, &[]).unwrap();
+        assert_eq!(say.text, "看看远处");
+        let soon = ctx(morning.now.0 + MIN_GAP_MS + 1, 10 * 3600, Presence::Active);
+        assert!(mind.observe(&soon, &[]).is_none(), "间隔没到不重复");
+        let later = ctx(morning.now.0 + 3_600_000, 11 * 3600, Presence::Active);
+        let say = mind.observe(&later, &[]).unwrap();
+        assert_eq!(say.text, "看看远处");
+    }
+
+    #[test]
+    fn hungry_cat_begs_but_not_too_often() {
+        let mut mind = settled(10);
+        let mut c = ctx(60_000, 14 * 3600, Presence::Active);
+        c.needs.hunger = 80.0;
+        let say = mind.observe(&c, &[]).unwrap();
+        assert!(HUNGRY_LINES.contains(&say.text.as_str()));
+        c.now = UnixMs(60_000 + 1000);
+        assert!(mind.observe(&c, &[]).is_none());
+        c.now = UnixMs(60_000 + BEG_EVERY_MS + 1);
+        assert!(mind.observe(&c, &[]).is_some());
+    }
+
+    #[test]
+    fn marks_survive_save_and_restore() {
+        let mut mind = settled(11);
+        let c = ctx(9 * 3_600_000, 9 * 3600, Presence::Active);
+        let _ = mind.observe(&c, &[]);
+        let marks = mind.marks();
+        let mut fresh = Mind::new(99);
+        fresh.restore(marks.0, marks.1);
+        assert_eq!(fresh.marks(), marks);
+    }
+
+    #[test]
+    fn window_helpers() {
+        assert!(in_window(3600, (3600, 7200)));
+        assert!(!in_window(7200, (3600, 7200)));
+        assert!(in_window(3600, (22 * 3600, 6 * 3600)));
+        assert!(in_window(3, (0, 0)));
+    }
+
+    #[test]
+    fn action_labels_round_trip() {
+        for a in [
+            Action::Eat,
+            Action::Drink,
+            Action::Play,
+            Action::Snack,
+            Action::Pet,
+        ] {
+            assert_eq!(Action::from_label(a.label()), Some(a));
+        }
+        assert_eq!(
+            Action::from_label("伸懒腰"),
+            None,
+            "猫自己的动作不出现在菜单里"
+        );
+    }
+}

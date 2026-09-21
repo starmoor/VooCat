@@ -167,6 +167,23 @@ impl BehaviorState {
         self.bubble.as_ref().map(|b| b.text.as_str())
     }
 
+    /// 叫醒。睡着时坐起来发一会儿呆，别的行为不动。
+    pub fn wake(&mut self, now: MonoMs, ctx: &Context) {
+        if self.current == Behavior::Sleep {
+            self.enter(Behavior::Idle, now, ctx);
+        }
+    }
+
+    /// 让猫立刻做一件短事，比如伸个懒腰。做完自己回到发呆。
+    pub fn perform(&mut self, behavior: Behavior, now: MonoMs, ctx: &Context) {
+        if matches!(
+            behavior,
+            Behavior::Stretch | Behavior::Pounce | Behavior::Type | Behavior::Watch
+        ) {
+            self.enter(behavior, now, ctx);
+        }
+    }
+
     /// 这个行为要不要满帧。动着的要，趴着不动的不要。
     pub fn is_animated(&self) -> bool {
         matches!(

@@ -8,6 +8,7 @@ pub mod effect;
 pub mod event;
 pub mod geom;
 pub mod logging;
+pub mod mind;
 pub mod paths;
 pub mod perceive;
 pub mod pose;

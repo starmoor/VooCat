@@ -14,8 +14,13 @@ const TIMEOUT: Duration = Duration::from_secs(5);
 pub const EXIT_NOT_RUNNING: i32 = 4;
 
 fn call(opts: &Opts, request: Value) -> io::Result<Value> {
+    call_id(opts.get("id").unwrap_or(DEFAULT_ID), request)
+}
+
+/// 按实例 id 发一条控制请求，等一句回复。
+pub(crate) fn call_id(id: &str, request: Value) -> io::Result<Value> {
     let platform = crate::commands::default_platform();
-    let id = opts.get("id").unwrap_or(DEFAULT_ID).to_string();
+    let id = id.to_string();
     let line = request.to_string();
     // 通道那头可能不回话，读取放到线程里，主线程掐时间。超时后那个线程留在读取里不管：
     // 进程随后就退出，不等的代价只是那条线程被直接结束。
@@ -186,6 +191,21 @@ pub fn sim_idle(opts: &Opts, json: bool) -> io::Result<i32> {
         request["secs"] = json!(secs);
     }
     finish(call(opts, request), json, |_| "已注入空闲时长".to_string())
+}
+
+/// 测试用：把本地时间挪到别的时间段。
+pub fn sim_clock(opts: &Opts, json: bool) -> io::Result<i32> {
+    let offset: i64 = opts
+        .number("offset-secs")
+        .map_err(io::Error::other)?
+        .ok_or_else(|| {
+            io::Error::new(io::ErrorKind::InvalidInput, "sim-clock 需要 --offset-secs")
+        })?;
+    let mut request = json!({"cmd": "sim-clock", "offset_secs": offset});
+    if let Some(secs) = opts.number::<u64>("secs").map_err(io::Error::other)? {
+        request["secs"] = json!(secs);
+    }
+    finish(call(opts, request), json, |_| "已挪动本地时间".to_string())
 }
 
 /// 测试用：注入锁屏等会话事件。

@@ -115,6 +115,8 @@ pub enum Lifecycle {
     RemoteDisconnect,
     Suspend,
     Resume,
+    /// 电脑重启后实例第一次启动，由运行时在载入存档时判断。
+    Boot,
 }
 
 /// 进入 Idle 与 Away 的无输入阈值。
@@ -155,6 +157,8 @@ pub struct Perception {
     last_work_at: Option<UnixMs>,
     /// 这一次离开前最后一次输入的时刻，回来时随 `Returned` 交出去。
     left_at: Option<UnixMs>,
+    /// 电脑睡下去的时刻，用来算睡了多久。
+    suspended_at: Option<UnixMs>,
     /// 输入设备能不能读到。锁屏或远程桌面断开时读不到。
     pub input_available: bool,
     last_cursor: Option<(Point, MonoMs)>,
@@ -184,6 +188,7 @@ impl Perception {
             work_streak_announced: 0,
             last_work_at: None,
             left_at: None,
+            suspended_at: None,
             input_available: true,
             last_cursor: None,
             last_tick_at: None,
@@ -400,20 +405,35 @@ impl Perception {
     /// 锁屏、断开、睡眠这类硬边界。
     pub fn lifecycle(&mut self, event: Lifecycle, now: UnixMs, out: &mut Vec<Signal>) {
         match event {
+            Lifecycle::Boot => out.push(Signal::Booted),
             Lifecycle::Lock => self.hard_away(Presence::Locked, now, out),
             Lifecycle::RemoteDisconnect => self.hard_away(Presence::Disconnected, now, out),
-            Lifecycle::Suspend => self.hard_away(Presence::Away, now, out),
-            Lifecycle::Unlock | Lifecycle::RemoteConnect | Lifecycle::Resume => {
+            Lifecycle::Suspend => {
+                self.suspended_at = Some(now);
+                self.hard_away(Presence::Away, now, out);
+            }
+            Lifecycle::Resume => {
+                // 醒来之后人在不在，交给下一拍按空闲时长判断；这里只报睡了多久。
+                if let Some(at) = self.suspended_at.take() {
+                    out.push(Signal::Resumed {
+                        slept_ms: now.0.saturating_sub(at.0),
+                    });
+                }
+            }
+            Lifecycle::Unlock | Lifecycle::RemoteConnect => {
                 let from = self.presence;
                 // 会话事件直接把人请回来，之前记的“什么时候走的”不再对得上这一次。
                 self.left_at = None;
                 if from != Presence::Active {
+                    // 走的时刻是进入锁屏或断开的那一刻，当时记在 presence_since 里。
+                    let left = self.presence_since;
                     self.presence = Presence::Active;
                     self.presence_since = now;
                     out.push(Signal::PresenceChanged {
                         from,
                         to: Presence::Active,
                     });
+                    out.push(Signal::Returned(Box::new(Away { left, back: now })));
                 }
             }
         }

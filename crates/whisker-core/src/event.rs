@@ -70,6 +70,14 @@ pub enum Event {
         now: UnixMs,
         mono: MonoMs,
         idle_ms: u64,
+        /// 本地时区偏移，秒。心思按本地时间判断早饭午饭。
+        offset_secs: i32,
+    },
+    /// 换掉手动设的定时提醒。
+    Reminders(Vec<crate::mind::Reminder>),
+    /// 实例上次关掉到现在过了多久。猫把这段时间当成睡了一觉。
+    CatchUp {
+        elapsed_ms: u64,
     },
     /// 锁屏、解锁、远程连接或断开、睡眠。
     Lifecycle {

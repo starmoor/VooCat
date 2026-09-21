@@ -3,6 +3,8 @@
 mod cli;
 mod commands;
 mod pngutil;
+mod profile;
+mod reminders;
 mod runtime;
 mod usage_log;
 

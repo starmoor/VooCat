@@ -209,4 +209,58 @@ impl App {
             scale: self.scale,
         }])
     }
+
+    /// 载入上次的存档。数值与心思进度还原，不在的这段时间猫当成睡了一觉补上；
+    /// 电脑重启过的话再补一个开机信号，心思会说早上好。
+    pub(super) fn load_saved(&mut self, saved: Option<&crate::profile::Profile>) -> io::Result<()> {
+        let Some(saved) = saved else {
+            return Ok(());
+        };
+        let snapshot = saved.to_snapshot();
+        self.world.restore(snapshot);
+        let now = self.clock.unix();
+        let elapsed = now.0.saturating_sub(saved.saved_at);
+        self.feed(vec![Event::CatchUp {
+            elapsed_ms: elapsed,
+        }])?;
+        let rebooted = self
+            .platform
+            .boot_time()
+            .map(|boot| boot.0 > saved.saved_at)
+            .unwrap_or(false);
+        if rebooted {
+            self.feed(vec![Event::Lifecycle {
+                what: Lifecycle::Boot,
+                now,
+            }])?;
+        }
+        self.logger.info(
+            "run",
+            &format!(
+                "载入档案：离线 {} 分钟{}",
+                elapsed / 60_000,
+                if rebooted { "，电脑重启过" } else { "" }
+            ),
+        );
+        Ok(())
+    }
+
+    /// 把数值、位置与心思进度写进档案。
+    pub(super) fn save_profile(&mut self) {
+        self.last_save = self.clock.mono();
+        let profile =
+            crate::profile::Profile::from_snapshot(&self.world.snapshot(), self.clock.unix());
+        if let Err(e) = crate::profile::save(&self.profile_path, &profile) {
+            self.logger.warn("run", &format!("档案没写进去：{e}"));
+        }
+    }
+
+    /// 重新读提醒表。命令行改完提醒后通过控制通道叫实例调它。
+    pub(super) fn reload_reminders(&mut self) -> io::Result<()> {
+        let entries = crate::reminders::load(&self.reminders_path)?;
+        let list: Vec<_> = entries.iter().map(|e| e.to_reminder()).collect();
+        self.logger
+            .info("run", &format!("载入 {} 条手动提醒", list.len()));
+        self.feed(vec![Event::Reminders(list)])
+    }
 }

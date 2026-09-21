@@ -46,6 +46,8 @@ const RETENTION_DAYS: u64 = 90;
 const EDGE_MARGIN: i32 = 24;
 /// 一轮出错后的退避，避免错误把主循环变成空转。
 const ERROR_BACKOFF: Duration = Duration::from_millis(20);
+/// 档案的写入间隔。
+const SAVE_EVERY_MS: u64 = 30_000;
 /// 退出前留给控制通道把最后一句话写完的时间。
 const CONTROL_FLUSH_WAIT: Duration = Duration::from_millis(200);
 
@@ -114,12 +116,19 @@ struct App {
     idle_override: Option<(u64, MonoMs)>,
     /// 测试注入的前台窗口与失效时刻：进程路径、标题、截止。
     focus_override: Option<(String, String, MonoMs)>,
+    /// 测试注入的时区偏移与失效时刻。把本地时间挪到别的时间段，验早饭午饭的问候。
+    clock_override: Option<(i32, MonoMs)>,
     /// 开到了哪几项感知器。
     sensors: Option<SensorReport>,
     frames: u64,
     started: MonoMs,
     exit_code: Option<i32>,
     dirs: AppDirs,
+    /// 实例档案与提醒表的路径。
+    profile_path: std::path::PathBuf,
+    reminders_path: std::path::PathBuf,
+    /// 上次写档案的单调时刻。
+    last_save: MonoMs,
     log_path: String,
 }
 
@@ -196,9 +205,26 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
     let primary = Monitor::primary(&monitors)
         .copied()
         .ok_or_else(|| io::Error::other("找不到显示器"))?;
+    // 位置优先级：命令行给的、上次存档里的、默认的右下角。
+    let profile_path = dirs.instance_dir(&opts.id).join("profile.json");
+    let saved = match crate::profile::load(&profile_path) {
+        Ok(saved) => saved,
+        Err(e) => {
+            // 坏档案改名留证，不让一只猫因为存档坏了起不来。
+            let broken = profile_path.with_extension("json.broken");
+            let _ = std::fs::rename(&profile_path, &broken);
+            logger.warn(
+                "run",
+                &format!("档案读不出来，已改名成 {}：{e}", display_path(&broken)),
+            );
+            None
+        }
+    };
+    let reminders_path = dirs.config_dir().join("reminders.json");
     let pos = opts
         .pos
         .map(|(x, y)| Point::new(x, y))
+        .or_else(|| saved.as_ref().map(|p| Point::new(p.pos.0, p.pos.1)))
         .unwrap_or_else(|| default_pos(size, &primary));
 
     let mut surface = if opts.headless {
@@ -311,11 +337,15 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         relayout_requested: false,
         idle_override: None,
         focus_override: None,
+        clock_override: None,
         sensors,
         frames: 0,
         started,
         exit_code: None,
         dirs,
+        profile_path,
+        reminders_path,
+        last_save: MonoMs(0),
         log_path: display_path(&log_path),
         monitor,
     };
@@ -324,6 +354,8 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         sensors.map(|report| report.input).unwrap_or(false),
     )])?;
     app.relayout()?;
+    app.load_saved(saved.as_ref())?;
+    app.reload_reminders()?;
 
     // None 表示还没节拍过。
     let mut last_tick: Option<MonoMs> = None;
@@ -363,11 +395,16 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
                 thread::sleep(ERROR_BACKOFF);
             }
         }
+        // 每 30 秒写一次档案。写失败只记日志，不影响主循环。
+        if now.0.saturating_sub(app.last_save.0) >= SAVE_EVERY_MS {
+            app.save_profile();
+        }
         if let Some(code) = app.exit_code {
             result = Ok(code);
             break;
         }
     }
+    app.save_profile();
     app.logger
         .info("run", &format!("退出，共上屏 {} 帧", app.frames));
     drop(app.surface);

@@ -209,6 +209,7 @@ mod cases {
             now: UnixMs(1000),
             mono: MonoMs(1000),
             idle_ms: 0,
+            offset_secs: 8 * 3600,
         });
         assert_eq!(w.behavior(), Behavior::Walk);
         w.handle(Event::Cursor {
@@ -226,6 +227,7 @@ mod cases {
                 now: UnixMs(mono),
                 mono: MonoMs(mono),
                 idle_ms: 0,
+                offset_secs: 8 * 3600,
             });
         }
         assert_eq!(w.behavior(), Behavior::Sleep);
@@ -246,6 +248,7 @@ mod cases {
             now: UnixMs(0),
             mono: MonoMs(0),
             idle_ms: 0,
+            offset_secs: 8 * 3600,
         });
         assert_eq!(w.behavior(), Behavior::Walk);
         w.handle(Event::DragStart {
@@ -257,6 +260,7 @@ mod cases {
             now: UnixMs(100),
             mono: MonoMs(100),
             idle_ms: 0,
+            offset_secs: 8 * 3600,
         });
         assert_eq!(w.pos, held, "被拖着时行为层不该挪窗口");
         assert!(!fx.iter().any(|e| matches!(e, Effect::MoveWindow { .. })));
@@ -266,6 +270,7 @@ mod cases {
             now: UnixMs(200),
             mono: MonoMs(200),
             idle_ms: 0,
+            offset_secs: 8 * 3600,
         });
         assert!(
             fx.iter().any(|e| matches!(e, Effect::MoveWindow { .. })),
@@ -324,6 +329,7 @@ mod perceive_tests {
                 now: UnixMs(ms),
                 mono: MonoMs(ms),
                 idle_ms,
+                offset_secs: 8 * 3600,
             })
         }
     }
@@ -441,6 +447,7 @@ mod head_tests {
             now: UnixMs(0),
             mono: MonoMs(0),
             idle_ms: 0,
+            offset_secs: 8 * 3600,
         });
         let standing = w.head_center();
         assert_eq!(standing, Point::new(900 + 129, 752 + 165));
@@ -453,6 +460,7 @@ mod head_tests {
                 now: UnixMs(i * 1000),
                 mono: MonoMs(i * 1000),
                 idle_ms: 0,
+                offset_secs: 8 * 3600,
             });
         }
         assert_eq!(w.behavior(), Behavior::Sleep, "{:?}", w.needs());
@@ -476,5 +484,139 @@ mod say_tests {
         assert!(speech.ends_with('…'));
         w.say("短话".to_string(), MonoMs(0), 1000);
         assert_eq!(w.speech(MonoMs(1)), Some("短话"));
+    }
+}
+
+#[cfg(test)]
+mod mind_tests {
+    use super::*;
+    use crate::perceive::Lifecycle;
+
+    fn world() -> World {
+        let work = Rect::new(0, 0, 1920, 1040);
+        let mut w = World::new(Point::new(900, 752), Point::new(192, 288), work, 3);
+        w.handle(Event::Layout {
+            size: Point::new(192, 288),
+            work,
+            head_offset: Point::new(129, 165),
+            scale: 1.0,
+        });
+        w
+    }
+
+    /// 北京时间 12:00 对应的墙钟毫秒。2026-12-15 04:00:00 UTC。
+    const NOON: u64 = 1_797_307_200_000;
+
+    fn observe(w: &mut World, now: u64, mono: u64, idle_ms: u64) {
+        let _ = w.handle(Event::Observe {
+            now: UnixMs(now),
+            mono: MonoMs(mono),
+            idle_ms,
+            offset_secs: 8 * 3600,
+        });
+    }
+
+    #[test]
+    fn coming_back_at_lunch_makes_the_cat_ask_about_the_meal() {
+        let mut w = world();
+        // 先起算，别让首次的早上好抢话。
+        observe(&mut w, NOON - 3_600_000, 0, 0);
+        observe(&mut w, NOON - 3_600_000 + 100, 100, 0);
+        assert!(w.speech(MonoMs(100)).is_none());
+        // 12:05 解锁，10:35 锁的屏。
+        let _ = w.handle(Event::Lifecycle {
+            what: Lifecycle::Lock,
+            now: UnixMs(NOON - 90 * 60_000),
+        });
+        let _ = w.handle(Event::Lifecycle {
+            what: Lifecycle::Unlock,
+            now: UnixMs(NOON + 5 * 60_000),
+        });
+        observe(&mut w, NOON + 5 * 60_000, 200, 0);
+        let speech = w.speech(MonoMs(200)).unwrap().to_string();
+        assert!(
+            speech.contains("吃饭") || speech.contains("午饭"),
+            "午饭时间回来该问吃了什么，却说了 {speech}"
+        );
+    }
+
+    #[test]
+    fn stretch_reminder_wakes_a_sleeping_cat() {
+        let mut w = world();
+        observe(&mut w, NOON, 0, 0);
+        observe(&mut w, NOON + 100, 100, 0);
+        // 玩到很累，吃饱了回窝睡着。不喂的话它会先喊饿。
+        for _ in 0..8 {
+            let _ = w.handle(Event::Action(crate::stats::Action::Play));
+        }
+        let _ = w.handle(Event::Action(crate::stats::Action::Eat));
+        let _ = w.handle(Event::Action(crate::stats::Action::Drink));
+        observe(&mut w, NOON + 200, 200, 0);
+        observe(&mut w, NOON + 300, 300, 0);
+        assert_eq!(
+            w.behavior(),
+            crate::behavior::Behavior::Sleep,
+            "{:?}",
+            w.needs()
+        );
+        // 主人一直在工作，每秒一拍走一小时。感知层的时长每拍最多记五秒，所以要老老实实走。
+        let mut woken_at = None;
+        for i in 1..=3600u64 {
+            let mono = 300 + i * 1000;
+            let now = NOON + mono;
+            let _ = w.handle(Event::Focus {
+                exe: "VS Code".into(),
+                title: "a.rs".into(),
+                category: crate::apps::Category::Work,
+                pid: 1,
+                now: UnixMs(now),
+            });
+            observe(&mut w, now, mono, 0);
+            if w.speech(MonoMs(mono)).is_some() {
+                woken_at = Some((i, w.behavior()));
+                break;
+            }
+        }
+        let (second, behavior) = woken_at.expect("满 50 分钟该提醒起来走走");
+        assert_eq!(second, 3000, "第 50 分钟那一拍");
+        assert_ne!(behavior, crate::behavior::Behavior::Sleep, "提醒时猫该醒着");
+    }
+
+    #[test]
+    fn petting_from_the_menu_makes_the_cat_happy_and_speak() {
+        let mut w = world();
+        observe(&mut w, NOON, 0, 0);
+        observe(&mut w, NOON + 100, 100, 0);
+        let before = w.needs().happiness;
+        assert_eq!(MENU_ITEMS[MENU_QUIT], "退出 VooCat");
+        let item = MENU_ACTIONS
+            .iter()
+            .position(|a| *a == crate::stats::Action::Pet)
+            .unwrap();
+        let _ = w.handle(Event::Menu { item });
+        assert!(w.needs().happiness > before);
+        assert!(w.speech(MonoMs(100)).is_some());
+    }
+
+    #[test]
+    fn snapshot_round_trips() {
+        let mut w = world();
+        let _ = w.handle(Event::Action(crate::stats::Action::Snack));
+        let snap = w.snapshot();
+        let mut fresh = world();
+        assert_ne!(fresh.snapshot(), snap);
+        fresh.restore(snap.clone());
+        assert_eq!(fresh.snapshot(), snap);
+    }
+
+    #[test]
+    fn catch_up_advances_stats_as_sleep() {
+        let mut w = world();
+        let before = w.needs().hunger;
+        let _ = w.handle(Event::CatchUp {
+            elapsed_ms: 4 * 3_600_000,
+        });
+        assert!(w.needs().hunger > before, "睡四小时也会饿");
+        assert_eq!(w.needs().fatigue, 0.0);
     }
 }

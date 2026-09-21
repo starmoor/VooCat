@@ -43,6 +43,8 @@ pub(super) enum Control {
     },
     /// 测试用：撤销光标覆盖。
     SimRelease,
+    /// 重新读提醒表。命令行改完提醒后调它。
+    ReloadReminders,
     /// 测试用：让猫说一句话。
     SimSay {
         text: String,
@@ -61,6 +63,11 @@ pub(super) enum Control {
     /// 测试用：把空闲时长替换成给定值，持续 `secs` 秒。
     SimIdle {
         ms: u64,
+        secs: u64,
+    },
+    /// 测试用：替换时区偏移，把本地时间挪到别的时间段，`secs` 秒内有效。
+    SimClock {
+        offset_secs: i32,
         secs: u64,
     },
     /// 测试用：注入锁屏、解锁、远程连接或断开、睡眠、唤醒。
@@ -130,6 +137,7 @@ pub(super) fn parse(line: &str) -> Result<Control, String> {
             })
         }
         "sim-release" => Ok(Control::SimRelease),
+        "reload-reminders" => Ok(Control::ReloadReminders),
         "sim-say" => {
             let text = value
                 .get("text")
@@ -183,6 +191,17 @@ pub(super) fn parse(line: &str) -> Result<Control, String> {
                 .get("secs")
                 .and_then(Value::as_u64)
                 .unwrap_or(30)
+                .min(3600),
+        }),
+        "sim-clock" => Ok(Control::SimClock {
+            offset_secs: value
+                .get("offset_secs")
+                .and_then(Value::as_i64)
+                .ok_or("sim-clock 需要 offset_secs")? as i32,
+            secs: value
+                .get("secs")
+                .and_then(Value::as_u64)
+                .unwrap_or(600)
                 .min(3600),
         }),
         "sim-session" => {
@@ -246,6 +265,14 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
             app.cursor_override = None;
             json!({"ok": true})
         }
+        Control::SimClock { offset_secs, secs } => {
+            app.clock_override = Some((offset_secs, MonoMs(app.clock.mono().0 + secs * 1000)));
+            json!({"ok": true})
+        }
+        Control::ReloadReminders => match app.reload_reminders() {
+            Ok(()) => json!({"ok": true}),
+            Err(e) => error(&format!("提醒表读不出来：{e}")),
+        },
         Control::SimSay { text, ms } => {
             app.world.say(text, app.clock.mono(), ms);
             json!({"ok": true})

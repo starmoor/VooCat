@@ -133,7 +133,45 @@ mod cases {
                 to: Presence::Active
             }
         );
-        assert_eq!(out[1], Signal::Session(Lifecycle::Unlock));
+        // 解锁等于回来：带着走开的那一段，从锁屏那一刻算起。
+        assert_eq!(
+            out[1],
+            Signal::Returned(Box::new(Away {
+                left: UnixMs(5_000),
+                back: UnixMs(7_000)
+            }))
+        );
+        assert_eq!(out[2], Signal::Session(Lifecycle::Unlock));
+    }
+
+    #[test]
+    fn suspend_then_resume_reports_how_long_it_slept() {
+        let mut p = Perception::new();
+        let mut out = Vec::new();
+        p.lifecycle(Lifecycle::Suspend, UnixMs(10_000), &mut out);
+        assert_eq!(p.presence, Presence::Away);
+        out.clear();
+        p.lifecycle(Lifecycle::Resume, UnixMs(10_000 + 7_200_000), &mut out);
+        assert_eq!(
+            out[0],
+            Signal::Resumed {
+                slept_ms: 7_200_000
+            }
+        );
+        // 没睡过就醒，不报时长。
+        out.clear();
+        p.lifecycle(Lifecycle::Resume, UnixMs(20_000_000), &mut out);
+        assert!(out.iter().all(|s| matches!(s, Signal::Session(_))));
+    }
+
+    #[test]
+    fn boot_is_just_a_signal() {
+        let mut p = Perception::new();
+        let mut out = Vec::new();
+        let before = p.presence;
+        p.lifecycle(Lifecycle::Boot, UnixMs(1_000), &mut out);
+        assert_eq!(p.presence, before);
+        assert_eq!(out[0], Signal::Booted);
     }
 
     #[test]

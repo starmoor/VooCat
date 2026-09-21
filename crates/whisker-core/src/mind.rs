@@ -1,0 +1,325 @@
+//! 心思：规则版的提醒与问候。看信号、时间与数值，决定要不要叫醒猫说一句话。
+//! 大模型接入后排在它后面：有 key 时先让大模型说，大模型没话说才轮到这里的模板。
+
+use crate::{
+    perceive::{Presence, Signal},
+    stats::{Action, Needs},
+    time::{LocalDay, LocalTime, UnixMs},
+};
+
+/// 一句要说的话，以及说话时猫顺手做的事。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Say {
+    pub text: String,
+    /// 显示多久，毫秒。
+    pub ms: u64,
+    /// 说话时猫自己的动作，比如提醒主人喝水时它也去喝。
+    pub with: Option<Action>,
+}
+
+/// 用户手动设的定时提醒。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reminder {
+    pub id: String,
+    pub text: String,
+    /// 每隔多久提醒一次，毫秒。
+    pub every_ms: u64,
+    /// 只在这个本地时间段内提醒，自零点起的秒数。首尾相等表示不限。
+    pub from_secs: u32,
+    pub to_secs: u32,
+}
+
+/// 两句没人问的话之间的最短间隔，免得猫唠叨。
+const MIN_GAP_MS: u64 = 45_000;
+/// 喝水提醒的间隔。
+const WATER_EVERY_MS: u64 = 55 * 60_000;
+/// 连续工作满这么多分钟提醒起来走走。信号每 25 分钟一个刻度。
+const STRETCH_AT_MINUTES: u32 = 50;
+/// 离开不到这么久不专门打招呼。
+const AWAY_MIN_MS: u64 = 60_000;
+/// 一顿饭的时间上限，超过就不问吃了什么。
+const MEAL_MAX_MS: u64 = 3 * 3_600_000;
+/// 离开这么久以上算“好久不见”。
+const LONG_AWAY_MS: u64 = 3 * 3_600_000;
+/// 午饭与晚饭的时间窗，自零点起的秒数。
+const LUNCH: (u32, u32) = (11 * 3600, 14 * 3600);
+const DINNER: (u32, u32) = (17 * 3600 + 1800, 20 * 3600 + 1800);
+/// 早上问候只在这个时间窗内说。
+const MORNING: (u32, u32) = (5 * 3600, 11 * 3600);
+/// 睡眠醒来超过这么久才值得说一声。
+const RESUME_MIN_MS: u64 = 30 * 60_000;
+/// 猫喊饿之后，主人不理它就隔这么久再喊一次。
+const BEG_EVERY_MS: u64 = 10 * 60_000;
+
+const WATER_LINES: &[&str] = &[
+    "主人，喝口水吧～",
+    "该喝水啦，我去把碗也添上。",
+    "喝口水，顺便让眼睛休息一下。",
+];
+const STRETCH_LINES: &[&str] = &[
+    "起来走走吧，我陪你伸个懒腰。",
+    "坐太久啦，去活动活动～",
+    "该站起来走走喽，肩颈也要放松。",
+];
+const LUNCH_LINES: &[&str] = &[
+    "刚刚是吃饭去了吗？中午吃了什么呀？",
+    "回来啦！午饭吃了什么好吃的？",
+];
+const DINNER_LINES: &[&str] = &["晚上好呀，是去吃晚饭了吗？", "回来啦，晚饭吃了什么？"];
+const BACK_SHORT_LINES: &[&str] = &["你回来啦～", "咦，刚才去哪了？", "我守着电脑呢，你去哪了？"];
+const BACK_LONG_LINES: &[&str] = &["可算回来了，我都睡了好几觉。", "好久不见！你出去了好久呢。"];
+const MORNING_LINES: &[&str] = &[
+    "早上好！起床喝水了吗？",
+    "早安～昨晚睡得好吗？",
+    "早上好，先喝杯水吧。",
+];
+const RESUMED_LINES: &[&str] = &["电脑醒啦，我也跟着醒了。", "刚跟着电脑睡了一觉，精神多了。"];
+const HUNGRY_LINES: &[&str] = &["我肚子饿了，给我点吃的吧。", "喵……好饿，右键点我可以喂我。"];
+const THIRSTY_LINES: &[&str] = &["我渴了，给我添点水吧。"];
+
+/// 心思的状态。
+#[derive(Debug, Clone)]
+pub struct Mind {
+    reminders: Vec<Reminder>,
+    last_fired: Vec<(String, UnixMs)>,
+    last_said: Option<UnixMs>,
+    last_beg: Option<UnixMs>,
+    water_mark: Option<UnixMs>,
+    /// 今天说过早上好了。
+    morning_done: Option<LocalDay>,
+    rng: u64,
+}
+
+/// 一拍里心思需要知道的现状。
+#[derive(Debug, Clone)]
+pub struct MindContext {
+    pub now: UnixMs,
+    pub day: LocalDay,
+    /// 自本地零点起的秒数。
+    pub local: LocalTime,
+    /// 主人此刻在不在。
+    pub presence: Presence,
+    pub needs: Needs,
+}
+
+impl Mind {
+    pub fn new(seed: u64) -> Mind {
+        Mind {
+            reminders: Vec::new(),
+            last_fired: Vec::new(),
+            last_said: None,
+            last_beg: None,
+            water_mark: None,
+            morning_done: None,
+            rng: seed | 1,
+        }
+    }
+
+    /// 换掉手动设的定时提醒。
+    pub fn set_reminders(&mut self, reminders: Vec<Reminder>) {
+        self.reminders = reminders;
+    }
+
+    /// 上次说喝水提醒的时刻与今天说没说过早上好。存档时带走，重启后不会一上来就催。
+    pub fn marks(&self) -> (Option<UnixMs>, Option<LocalDay>) {
+        (self.water_mark, self.morning_done)
+    }
+
+    pub fn restore(&mut self, water_mark: Option<UnixMs>, morning_done: Option<LocalDay>) {
+        self.water_mark = water_mark;
+        self.morning_done = morning_done;
+    }
+
+    /// 看一拍。最多说一句；返回 None 表示这一拍没什么要说的。
+    pub fn observe(&mut self, ctx: &MindContext, signals: &[Signal]) -> Option<Say> {
+        // 猫自己憋不住的事不等冷静期。
+        if ctx.presence == Presence::Active
+            && let Some(say) = self.begging(ctx)
+        {
+            return Some(say);
+        }
+        if self.on_cooldown(ctx.now) {
+            return None;
+        }
+        let now = ctx.now;
+        // 信号优先：这些是对刚发生的事的反应，过时不候。
+        for signal in signals {
+            match signal {
+                Signal::Booted => {
+                    if in_window(ctx.local.0, MORNING) {
+                        return self.greet_morning(ctx);
+                    }
+                }
+                Signal::Resumed { slept_ms } if *slept_ms >= RESUME_MIN_MS => {
+                    let text = self.pick(RESUMED_LINES);
+                    return Some(self.plain(text, 5000, now));
+                }
+                Signal::Returned(away) => {
+                    let gone = away.back.0.saturating_sub(away.left.0);
+                    if gone < AWAY_MIN_MS {
+                        continue;
+                    }
+                    let secs = ctx.local.0;
+                    let text = if in_window(secs, LUNCH) && gone <= MEAL_MAX_MS {
+                        self.pick(LUNCH_LINES)
+                    } else if in_window(secs, DINNER) && gone <= MEAL_MAX_MS {
+                        self.pick(DINNER_LINES)
+                    } else if gone >= LONG_AWAY_MS {
+                        self.pick(BACK_LONG_LINES)
+                    } else {
+                        self.pick(BACK_SHORT_LINES)
+                    };
+                    return Some(self.plain(text, 5000, now));
+                }
+                Signal::WorkStreak(minutes)
+                    if *minutes >= STRETCH_AT_MINUTES && *minutes % STRETCH_AT_MINUTES == 0 =>
+                {
+                    let text = self.pick(STRETCH_LINES);
+                    self.last_said = Some(now);
+                    return Some(Say {
+                        text: text.to_string(),
+                        ms: 5000,
+                        with: Some(Action::Stretch),
+                    });
+                }
+                _ => {}
+            }
+        }
+        // 没有信号时按时间提醒，而且只在主人在的时候说。
+        if ctx.presence != Presence::Active {
+            return None;
+        }
+        // 刚开始计时的时候不催，从现在起算一个间隔。
+        if self.water_mark.is_none() {
+            self.water_mark = Some(now);
+        }
+        // 一天的第一次照面说早上好。半夜不说。它排在喝水提醒前面，因为那句本来就带着喝水。
+        if self.morning_done != Some(ctx.day) && in_window(ctx.local.0, MORNING) {
+            return self.greet_morning(ctx);
+        }
+        for reminder in self.reminders.clone() {
+            if !in_window(ctx.local.0, (reminder.from_secs, reminder.to_secs)) {
+                continue;
+            }
+            let due = self
+                .last_fired
+                .iter()
+                .find(|(id, _)| *id == reminder.id)
+                .map(|(_, at)| now.0.saturating_sub(at.0) >= reminder.every_ms)
+                .unwrap_or(true);
+            if due {
+                self.mark(&reminder.id, now);
+                self.last_said = Some(now);
+                return Some(self.plain(&reminder.text, 6000, now));
+            }
+        }
+        if self.water_due(now) {
+            self.water_mark = Some(now);
+            self.last_said = Some(now);
+            let text = self.pick(WATER_LINES);
+            return Some(Say {
+                text: text.to_string(),
+                ms: 5000,
+                // 提醒主人喝水时，猫自己也去喝一口。
+                with: Some(Action::Drink),
+            });
+        }
+        None
+    }
+
+    /// 说一句不带动作的话，并记下说话的时刻。
+    fn plain(&mut self, text: &str, ms: u64, now: UnixMs) -> Say {
+        self.last_said = Some(now);
+        Say {
+            text: text.to_string(),
+            ms,
+            with: None,
+        }
+    }
+
+    fn water_due(&self, now: UnixMs) -> bool {
+        match self.water_mark {
+            None => true,
+            Some(mark) => now.0.saturating_sub(mark.0) >= WATER_EVERY_MS,
+        }
+    }
+
+    fn greet_morning(&mut self, ctx: &MindContext) -> Option<Say> {
+        self.morning_done = Some(ctx.day);
+        self.last_said = Some(ctx.now);
+        let text = self.pick(MORNING_LINES);
+        Some(Say {
+            text: text.to_string(),
+            ms: 5000,
+            with: None,
+        })
+    }
+
+    /// 猫自己的需要：饿了渴了找人。比冷静期优先，但自己也有间隔。
+    fn begging(&mut self, ctx: &MindContext) -> Option<Say> {
+        let needs = ctx.needs;
+        let lines = if needs.hunger >= 70.0 {
+            HUNGRY_LINES
+        } else if needs.thirst >= 75.0 {
+            THIRSTY_LINES
+        } else {
+            return None;
+        };
+        let due = self
+            .last_beg
+            .map(|at| ctx.now.0.saturating_sub(at.0) >= BEG_EVERY_MS)
+            .unwrap_or(true);
+        if !due {
+            return None;
+        }
+        self.last_beg = Some(ctx.now);
+        self.last_said = Some(ctx.now);
+        let text = self.pick(lines);
+        Some(Say {
+            text: text.to_string(),
+            ms: 5000,
+            with: None,
+        })
+    }
+
+    fn on_cooldown(&self, now: UnixMs) -> bool {
+        self.last_said
+            .is_some_and(|at| now.0.saturating_sub(at.0) < MIN_GAP_MS)
+    }
+
+    fn mark(&mut self, id: &str, now: UnixMs) {
+        if let Some(slot) = self.last_fired.iter_mut().find(|(fired, _)| fired == id) {
+            slot.1 = now;
+        } else {
+            self.last_fired.push((id.to_string(), now));
+        }
+    }
+
+    fn pick(&mut self, lines: &[&'static str]) -> &'static str {
+        let index = (self.next_rand() % lines.len() as u64) as usize;
+        lines[index]
+    }
+
+    fn next_rand(&mut self) -> u64 {
+        let mut x = self.rng;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.rng = x;
+        x
+    }
+}
+
+fn in_window(secs: u32, window: (u32, u32)) -> bool {
+    if window.0 == window.1 {
+        return true;
+    }
+    if window.0 < window.1 {
+        (window.0..window.1).contains(&secs)
+    } else {
+        secs >= window.0 || secs < window.1
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -293,6 +293,24 @@ impl Stats {
             Action::Pet => {
                 self.set(Stat::Happiness, self.get(Stat::Happiness) + 5.0);
             }
+            // 伸懒腰解一点乏，也开心一点。
+            Action::Stretch => {
+                self.set(Stat::Happiness, self.get(Stat::Happiness) + 4.0);
+                self.set(Stat::Fatigue, self.get(Stat::Fatigue) - 5.0);
+            }
+        }
+    }
+
+    /// 直接把五个数值设成给定的样子，载入存档用。越界的会被收进范围。
+    pub fn restore_needs(&mut self, needs: Needs) {
+        for (stat, value) in [
+            (Stat::Hunger, needs.hunger),
+            (Stat::Thirst, needs.thirst),
+            (Stat::Fatigue, needs.fatigue),
+            (Stat::Weight, needs.weight),
+            (Stat::Happiness, needs.happiness),
+        ] {
+            self.set(stat, value);
         }
     }
 
@@ -337,6 +355,8 @@ pub enum Action {
     Play,
     Snack,
     Pet,
+    /// 猫自己伸个懒腰，提醒主人起来走走时用。
+    Stretch,
 }
 
 /// 多套一组通用增量，留给 mod 定义的动作。
@@ -358,3 +378,30 @@ fn clamp(v: f32) -> f32 {
 
 #[cfg(test)]
 mod tests;
+
+impl Action {
+    /// 右键菜单里显示的名字。
+    pub fn label(self) -> &'static str {
+        match self {
+            Action::Eat => "喂食",
+            Action::Drink => "喂水",
+            Action::Play => "玩一会儿",
+            Action::Snack => "给零食",
+            Action::Pet => "摸摸头",
+            Action::Stretch => "伸懒腰",
+        }
+    }
+
+    /// 从菜单下标换回动作。顺序与 `label` 的列举顺序无关，调用方自己维护表。
+    pub fn from_label(label: &str) -> Option<Action> {
+        [
+            Action::Eat,
+            Action::Drink,
+            Action::Play,
+            Action::Snack,
+            Action::Pet,
+        ]
+        .into_iter()
+        .find(|a| a.label() == label)
+    }
+}
