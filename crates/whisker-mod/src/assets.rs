@@ -14,8 +14,16 @@ pub fn read(dir: &Path, name: &str) -> io::Result<Vec<u8>> {
         ));
     }
     let path = dir.join(name);
-    let meta = std::fs::metadata(&path)
+    // 不跟链接：名字再干净，目录里的条目若是个符号链接，指到哪就读到哪。
+    // macOS 上解压 zip 会保留链接，分发的 mod 包里就能藏一个指向主人文档的链接。
+    let meta = std::fs::symlink_metadata(&path)
         .map_err(|e| io::Error::new(e.kind(), format!("素材 {name} 读不到：{e}")))?;
+    if meta.file_type().is_symlink() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("素材 {name} 是个链接，不读"),
+        ));
+    }
     if !meta.is_file() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -97,5 +105,22 @@ mod cases {
             io::ErrorKind::InvalidData
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_symlink_inside_the_mod_dir_is_not_followed() {
+        let outside =
+            std::env::temp_dir().join(format!("voocat-mod-outside-{}", std::process::id()));
+        let _ = std::fs::remove_file(&outside);
+        std::fs::write(&outside, "secret").unwrap();
+        let dir = std::env::temp_dir().join(format!("voocat-mod-link-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::os::unix::fs::symlink(&outside, dir.join("link.txt")).unwrap();
+        let err = read(&dir, "link.txt").unwrap_err();
+        assert!(err.to_string().contains("是个链接"), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_file(&outside);
     }
 }

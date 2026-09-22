@@ -122,7 +122,7 @@ impl Manifest {
     }
 }
 
-/// 与实例 id 同一条规矩，另外 mod 的工具会以 `<id>.<工具名>` 出现在大模型面前。
+/// 与实例 id 同一条规矩，另外 mod 的工具会以 `<id>__<工具名>` 出现在大模型面前，id 里不能有下划线才拆得回去。
 pub fn is_safe_id(id: &str) -> bool {
     let bytes = id.as_bytes();
     (2..=32).contains(&bytes.len())

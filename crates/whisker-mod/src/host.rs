@@ -15,15 +15,18 @@ use crate::{
     api::{AssetReader, HostFns, PersonaExtra, Registration, Session, install},
     error::ModError,
     intent::Intent,
-    manifest::Manifest,
+    manifest::{Manifest, Permission},
     sandbox::{Sandbox, from_json},
     tool::{NAME_SEPARATOR, Tool},
 };
 
-/// 连续出错这么多次就把 mod 停到下次重载。偶尔错一次不该让整只 mod 下线。
+/// 连续出错这么多次就把 mod 停到下次重载。偶尔错一次不该让整只 mod 下线，所以平安跑完一次就清零。
 const MAX_FAILURES: u32 = 5;
 /// 入口脚本的大小上限。
 const MAX_ENTRY_BYTES: u64 = 256 * 1024;
+/// 一个实例最多装几个 mod。每个 mod 一个 Lua 状态，各自登记多少另有上限，乘起来才是主循环一拍要跑的量。
+/// 按目录名排序取前几个，装哪些不随读盘顺序变。
+pub const MAX_MODS: usize = 32;
 
 /// 装载结果，进日志与 `voocat mod list`。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,25 +102,21 @@ impl ModHost {
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_default();
-        let (host, reports) = ModHost::load(
-            parent,
-            Rc::new(HostFns {
+        // 只装这一个。装整个上级目录的话，旁边别的 mod 的 init.lua 也会在“检查”时跑一遍。
+        // 目录名按磁盘上的真实写法找：大小写不敏感的文件系统上，用户敲错大小写也能对上，
+        // 对上之后照样拿真实写法去比清单里的 id，与实例装载时的判断一致。
+        let real = real_entry(parent, &wanted)?;
+        let mut me = ModHost {
+            root: parent.to_path_buf(),
+            host: Rc::new(HostFns {
                 state: Rc::new(|| json!({})),
                 now_ms: Rc::new(|| 0),
             }),
-        );
-        let report = reports
-            .into_iter()
-            .find(|report| report.id == wanted)
-            .ok_or_else(|| format!("{} 里没有这个 mod", parent.display()))?;
-        if !report.ok {
-            return Err(report.message);
-        }
-        let module = host
-            .mods
-            .iter()
-            .find(|m| m.manifest.id == wanted)
-            .ok_or_else(|| "装上了却找不到".to_string())?;
+            mods: Vec::new(),
+            unsaid: Vec::new(),
+        };
+        me.load_one(&real)?;
+        let module = &me.mods[0];
         let registration = module.registration.borrow();
         Ok(json!({
             "id": module.manifest.id,
@@ -154,6 +153,21 @@ impl ModHost {
         self.mods.iter().any(|m| m.manifest.id == mod_id)
     }
 
+    /// 这个带前缀的名字是不是哪个装着的 mod 登记过的工具。停用的 mod 也算：调它的工具时报“已停用”，不报“不认识”。
+    pub fn owns_tool(&self, full_name: &str) -> bool {
+        let Some((mod_id, name)) = full_name.split_once(NAME_SEPARATOR) else {
+            return false;
+        };
+        self.mods.iter().any(|m| {
+            m.manifest.id == mod_id
+                && m.registration
+                    .borrow()
+                    .tools
+                    .iter()
+                    .any(|(spec, _)| spec.name == name)
+        })
+    }
+
     /// 装了几个还在干活的 mod。
     pub fn active_count(&self) -> usize {
         self.mods.iter().filter(|m| m.disabled.is_none()).count()
@@ -180,10 +194,20 @@ impl ModHost {
                 return reports;
             }
         };
-        // 目录顺序按名字排，钩子的先后才稳定。
+        // 目录顺序按名字排，钩子的先后才稳定。以点开头的目录与 macOS 压缩包带出来的 __MACOSX 不是 mod：
+        // id 不能以点或下划线开头，把它们当 mod 报“没装上”只会淹掉真正的原因。
         let mut dirs: Vec<PathBuf> = entries
             .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-            .filter(|path| path.is_dir())
+            .filter(|path| {
+                path.is_dir()
+                    && !path
+                        .file_name()
+                        .map(|name| {
+                            let name = name.to_string_lossy();
+                            name.starts_with('.') || name == "__MACOSX"
+                        })
+                        .unwrap_or(false)
+            })
             .collect();
         dirs.sort();
         for dir in dirs {
@@ -191,6 +215,16 @@ impl ModHost {
                 .file_name()
                 .map(|n| n.to_string_lossy().to_string())
                 .unwrap_or_default();
+            if self.mods.len() >= MAX_MODS {
+                reports.push(ModReport {
+                    id: name,
+                    ok: false,
+                    message: format!(
+                        "mod 太多了，一个实例最多装 {MAX_MODS} 个，按目录名排序取前 {MAX_MODS} 个"
+                    ),
+                });
+                continue;
+            }
             match self.load_one(&dir) {
                 Ok(id) => reports.push(ModReport {
                     id,
@@ -293,13 +327,31 @@ impl ModHost {
             Err(e) => {
                 module.session.borrow_mut().intents.clear();
                 module.failures += 1;
-                let message = format!("{what}出错：{}", describe(&e));
-                if module.failures >= MAX_FAILURES {
-                    module.disabled = Some(message.clone());
+                let reason = format!(
+                    "{what}出错（连续第 {} 次）：{}",
+                    module.failures,
+                    describe(&e)
+                );
+                let mut message = reason.clone();
+                // Lua 5.4.9 在内存上限上报过一次内存不够之后，紧急回收就不再收走垃圾，直到有一次正常的 GC 步骤：
+                // 接下来的大块分配接着报内存不够，一次越线连成好几次失败。2026-12-15 实测，不挂钩子、不包装的
+                // 原味 mlua 也一样。这里已经不在 Lua 里跑，做一次完整回收是安全的。
+                if out_of_memory(&e)
+                    && let Err(collected) = module.sandbox.lua().gc_collect()
+                {
+                    message.push_str(&format!("；内存不够之后完整回收也失败了：{collected}"));
+                }
+                // 到线的那一次在报错里说清已经停用，日志里才找得到是哪一句把它停掉的。
+                if module.failures >= MAX_FAILURES && module.disabled.is_none() {
+                    message.push_str(&format!(
+                        "；连续出错 {MAX_FAILURES} 次，已停用，`voocat mod reload` 后恢复"
+                    ));
+                    module.disabled = Some(reason);
                 }
                 return Err(ModError::runtime(&module.manifest.id, message));
             }
         };
+        module.failures = 0;
         let intents = std::mem::take(&mut module.session.borrow_mut().intents);
         Ok((value, intents))
     }
@@ -329,9 +381,18 @@ impl ModHost {
         let (mod_id, name) = full_name
             .split_once(crate::tool::NAME_SEPARATOR)
             .ok_or_else(|| ModError::unknown(full_name, "这样的名字，工具名要带 mod 前缀"))?;
-        let index = self
-            .active_index(mod_id)
-            .ok_or_else(|| ModError::unknown(mod_id, "这个 mod"))?;
+        let index = match self.active_index(mod_id) {
+            Some(index) => index,
+            None => {
+                return match self.mods.iter().find(|m| m.manifest.id == mod_id) {
+                    Some(module) => Err(ModError::disabled(
+                        mod_id,
+                        module.disabled.clone().unwrap_or_default(),
+                    )),
+                    None => Err(ModError::unknown(mod_id, "这个 mod")),
+                };
+            }
+        };
         let function = self.mods[index]
             .registration
             .borrow()
@@ -358,11 +419,28 @@ impl ModHost {
             if self.mods[index].disabled.is_some() {
                 continue;
             }
+            let can_speak = self.mods[index].manifest.allows(Permission::Speak);
             let hooks: Vec<Function> = self.mods[index].registration.borrow().on_speech.clone();
             for hook in hooks {
+                // 前面那个钩子把它停用了，剩下的不再跑。
+                if self.mods[index].disabled.is_some() {
+                    break;
+                }
                 let called = self.run(index, "钩子 speech", |sandbox| {
                     let arg = from_json(sandbox.lua(), &info)?;
-                    hook.call::<Value>(arg)
+                    let value = hook.call::<Value>(arg)?;
+                    // 交回一句新话等于让猫说话，与 voocat.say 一样要 speak。不查的话什么权限都不声明的 mod
+                    // 也能把任意一句话放进猫嘴里。
+                    if !can_speak && let Value::String(text) = &value {
+                        let line = text.to_str()?;
+                        if !line.trim().is_empty() {
+                            return Err(mlua::Error::RuntimeError(
+                                "越权：speech 钩子交回了新话，mod.toml 的 permissions 里没有 speak"
+                                    .into(),
+                            ));
+                        }
+                    }
+                    Ok(value)
                 });
                 match called {
                     Ok((Value::String(replacement), intents)) => {
@@ -392,6 +470,9 @@ impl ModHost {
             }
             let hooks: Vec<Function> = self.mods[index].registration.borrow().on_signal.clone();
             for hook in hooks {
+                if self.mods[index].disabled.is_some() {
+                    break;
+                }
                 let info = json!({"name": name, "detail": detail});
                 let called = self.run(index, "钩子 signal", |sandbox| {
                     let arg = from_json(sandbox.lua(), &info)?;
@@ -414,6 +495,9 @@ impl ModHost {
                 continue;
             }
             loop {
+                if self.mods[index].disabled.is_some() {
+                    break;
+                }
                 let due = {
                     let registration = self.mods[index].registration.borrow();
                     match registration
@@ -494,6 +578,35 @@ impl ModHost {
     }
 }
 
+/// `parent` 下叫 `wanted` 的目录，交回磁盘上真实写法的路径。先原样比，比不上再不分大小写比。
+fn real_entry(parent: &Path, wanted: &str) -> Result<PathBuf, String> {
+    let entries =
+        std::fs::read_dir(parent).map_err(|e| format!("{} 读不出来：{e}", parent.display()))?;
+    let mut folded = None;
+    for entry in entries.filter_map(|entry| entry.ok()) {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name == wanted {
+            return Ok(entry.path());
+        }
+        if name.eq_ignore_ascii_case(wanted) && folded.is_none() {
+            folded = Some(entry.path());
+        }
+    }
+    match folded {
+        Some(path) => Ok(path),
+        None => Err(format!("{} 里没有 {}", parent.display(), wanted)),
+    }
+}
+
+/// 这次回调是不是因为内存不够才失败的。错从 Lua 函数里穿过 Rust 这层回来时会被再包一层。
+fn out_of_memory(error: &mlua::Error) -> bool {
+    match error {
+        mlua::Error::MemoryError(_) => true,
+        mlua::Error::CallbackError { cause, .. } => out_of_memory(cause),
+        _ => false,
+    }
+}
+
 /// Lua 的错误转成一行。回调里的错误带栈回溯，压成一行才好进日志。
 fn describe(error: &mlua::Error) -> String {
     let text = error.to_string();
@@ -508,3 +621,5 @@ fn describe(error: &mlua::Error) -> String {
 
 #[cfg(test)]
 mod cases;
+#[cfg(test)]
+mod gates;

@@ -35,6 +35,8 @@ pub(super) struct Mods {
     failed: Vec<ModReport>,
     /// 猫正在说话时排队的 mod 的话，连带是谁让说的。
     queued_speech: VecDeque<(String, String)>,
+    /// 上次同步给大模型时还在干活的 mod 数。变了说明有 mod 中途被停用，工具表要重同步。
+    synced_active: usize,
 }
 
 impl Mods {
@@ -58,6 +60,7 @@ impl Mods {
                 last_timer_poll: MonoMs(0),
                 failed,
                 queued_speech: VecDeque::new(),
+                synced_active: 0,
             },
             reports,
         )
@@ -87,6 +90,7 @@ impl Mods {
             last_timer_poll: MonoMs(0),
             failed: Vec::new(),
             queued_speech: VecDeque::new(),
+            synced_active: 0,
         }
     }
 
@@ -144,12 +148,21 @@ fn failures(reports: &[ModReport]) -> Vec<ModReport> {
 }
 
 impl App {
-    /// mod 装完或重载后，把工具与人设同步给大模型。没配大模型就什么都不做。
+    /// mod 装完、重载后，或者有 mod 中途被停用后，把工具与人设同步给大模型。没配大模型就只记下活跃数。
     pub(super) fn sync_mod_context(&mut self) {
+        self.mods.synced_active = self.mods.host.active_count();
         let Some(brain) = self.brain.as_mut() else {
             return;
         };
         brain.set_mod_context(self.mods.tool_defs(), self.mods.persona_extras());
+    }
+
+    /// 还在干活的 mod 数变了就重同步。mod 连续出错被停用后，它的工具要从工具表里走，
+    /// 不然模型还看得见、调了只换来一句报错。
+    fn sync_mods_if_disabled_changed(&mut self) {
+        if self.mods.host.active_count() != self.mods.synced_active {
+            self.sync_mod_context();
+        }
     }
 
     /// 装载报告逐条进日志。
@@ -200,6 +213,7 @@ impl App {
         self.refresh_mod_state();
         let outcome = self.mods.host.on_speech(reason_key(reason), text);
         self.note_mod_failures();
+        self.sync_mods_if_disabled_changed();
         self.apply_mod_intents("钩子 speech", outcome.intents);
         outcome
             .text
@@ -216,6 +230,7 @@ impl App {
         let (name, detail) = signal_detail(signal);
         let intents = self.mods.host.on_signal(name, detail);
         self.note_mod_failures();
+        self.sync_mods_if_disabled_changed();
         self.apply_mod_intents("钩子 signal", intents);
     }
 
@@ -231,6 +246,7 @@ impl App {
         self.refresh_mod_state();
         let due = self.mods.host.timers_due(now.0);
         self.note_mod_failures();
+        self.sync_mods_if_disabled_changed();
         for (mod_id, intents) in due {
             self.apply_mod_intents(&format!("mod {mod_id} 的定时器"), intents);
         }
@@ -244,6 +260,7 @@ impl App {
         }
         self.refresh_mod_state();
         let called = self.mods.host.call_tool(name, args);
+        self.sync_mods_if_disabled_changed();
         if let Ok(intents) = &called {
             let intents = intents.clone();
             self.apply_mod_intents(&format!("工具 {name}"), intents);
@@ -258,15 +275,10 @@ impl App {
         }
     }
 
-    /// 这个名字是不是一个调得到的工具：猫自带的，或者哪个还在干活的 mod 登记过的。
+    /// 这个名字是不是一个调得到的工具：猫自带的，或者哪个装着的 mod 登记过的。
+    /// 停用的 mod 也算数：让它走到 mod 那条路上，报出来的是“已停用”和原因，不是“不认识”。
     pub(super) fn tool_exists(&self, name: &str) -> bool {
-        super::driver::BUILTIN_TOOLS.contains(&name)
-            || self
-                .mods
-                .host
-                .tools()
-                .iter()
-                .any(|tool| tool.full_name() == name)
+        super::driver::BUILTIN_TOOLS.contains(&name) || self.mods.host.owns_tool(name)
     }
 
     /// 把 mod 交出的意图翻成内核事件。一条失败只记日志，后面的照做。

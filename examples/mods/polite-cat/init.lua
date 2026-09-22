@@ -1,4 +1,4 @@
--- 客气猫：两个常见用法。speech 钩子改写规则版的话，voocat.tool 给大模型加一项本事。
+-- 客气猫：三个常见用法。speech 钩子改写规则版的话，voocat.tool 给大模型加一项本事，voocat.persona 往人设里加一句。
 
 voocat.on("speech", function(info)
     if info.reason == "water" then

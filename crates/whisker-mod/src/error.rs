@@ -10,6 +10,8 @@ pub enum ModError {
     Runtime { mod_id: String, message: String },
     /// 要调的工具或钩子没有这个 mod登记过。
     Unknown { mod_id: String, what: String },
+    /// mod 连续出错被停用了，它的工具调不到，要等重载。
+    Disabled { mod_id: String, reason: String },
 }
 
 impl ModError {
@@ -30,6 +32,13 @@ impl ModError {
             what: what.into(),
         }
     }
+
+    pub fn disabled(mod_id: &str, reason: impl Into<String>) -> ModError {
+        ModError::Disabled {
+            mod_id: mod_id.to_string(),
+            reason: reason.into(),
+        }
+    }
 }
 
 impl fmt::Display for ModError {
@@ -40,6 +49,10 @@ impl fmt::Display for ModError {
             ModError::Unknown { mod_id, what } => {
                 write!(f, "mod {mod_id} 没有登记 {what}")
             }
+            ModError::Disabled { mod_id, reason } => write!(
+                f,
+                "mod {mod_id} 连续出错已停用，`voocat mod reload` 后恢复。停用前最后一次出错：{reason}"
+            ),
         }
     }
 }

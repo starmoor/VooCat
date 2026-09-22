@@ -149,7 +149,7 @@ fn the_brain_is_told_the_rewritten_line_as_the_rule_line() {
     write_mod(
         &root,
         "shouter",
-        "permissions = []\n",
+        "permissions = [\"speak\"]\n",
         r#"
         voocat.on("speech", function(info)
             return string.upper(info.text)
@@ -735,5 +735,84 @@ fn a_failing_hook_is_logged_with_its_mod_and_hook() {
     // 回调出错这一次没交出意图，猫不多话。
     assert_eq!(app.world.speech(app.clock.mono()), None);
     let _ = std::fs::remove_file(&log);
+    clean(&root);
+}
+
+#[test]
+fn a_disabled_mod_leaves_the_brains_tool_table_and_comes_back_after_reload() {
+    let root = mods_dir("disabled");
+    write_mod(
+        &root,
+        "cranky",
+        "",
+        r#"
+        voocat.tool { name = "boom", description = "会炸", run = function() error("炸了") end }
+        voocat.tool { name = "fine", description = "没事", run = function() end }
+        voocat.persona { traits = "爱操心" }
+        "#,
+    );
+    let (mut app, _rx) = app_with_mods(&root);
+    app.brain = Some(Brain::fake(Memory::default(), |_| unreachable!()));
+    app.sync_mod_context();
+    let tools = |app: &App| app.brain.as_ref().unwrap().tool_names();
+    assert!(tools(&app).iter().any(|t| t == "cranky__boom"));
+    let call = |app: &mut App| {
+        handle(
+            app,
+            Control::SimTool {
+                name: "cranky__boom".into(),
+                args: json!(null),
+            },
+        )
+    };
+    for round in 1..=4 {
+        let reply = call(&mut app);
+        assert_eq!(reply["ok"], false, "第 {round} 次：{reply}");
+        assert!(
+            !reply["error"].as_str().unwrap().contains("已停用"),
+            "{reply}"
+        );
+    }
+    // 第五次到线：报错里说清停用了，工具与人设当场从脑子那边撤走，不用等重载。
+    let reply = call(&mut app);
+    assert_eq!(reply["ok"], false, "{reply}");
+    assert!(
+        reply["error"].as_str().unwrap().contains("已停用"),
+        "{reply}"
+    );
+    assert_eq!(app.mods.active_count(), 0);
+    assert!(
+        tools(&app).iter().all(|t| !t.starts_with("cranky__")),
+        "{:?}",
+        tools(&app)
+    );
+    assert!(app.mods.persona_extras().is_empty());
+    // 它名下的工具照样走到 mod 那条路，报的是停了、为什么停，不是不认识。
+    assert!(app.tool_exists("cranky__fine"));
+    let reply = handle(
+        &mut app,
+        Control::SimTool {
+            name: "cranky__fine".into(),
+            args: json!(null),
+        },
+    );
+    let error = reply["error"].as_str().unwrap();
+    assert!(
+        error.contains("已停用") && error.contains("炸了"),
+        "{reply}"
+    );
+    // mod list 看得见，重载后恢复。
+    let listed = handle(&mut app, Control::ModList);
+    assert!(
+        listed["mods"][0]["disabled"]
+            .as_str()
+            .unwrap()
+            .contains("炸了"),
+        "{listed}"
+    );
+    handle(&mut app, Control::ModReload);
+    assert_eq!(app.mods.active_count(), 1);
+    assert!(tools(&app).iter().any(|t| t == "cranky__boom"));
+    assert!(app.tool_exists("cranky__fine"));
     clean(&root);
 }

@@ -1,70 +1,10 @@
 //! 宿主的测试：装 mod、调工具、钩子改话、定时器、跑飞与越权被拦。
 
-use std::{
-    cell::Cell,
-    path::PathBuf,
-    rc::Rc,
-    sync::atomic::{AtomicU64, Ordering},
-};
+use std::rc::Rc;
 
 use super::*;
 use crate::sandbox::BUDGET_MESSAGE;
-
-/// 一次测试用的 mods 目录与可拨的时钟。
-struct Fixture {
-    root: PathBuf,
-    now: Rc<Cell<u64>>,
-}
-
-impl Drop for Fixture {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.root);
-    }
-}
-
-fn fixture() -> Fixture {
-    // 目录名带进程号与自增序号。只靠时间戳不行：macOS 的 SystemTime 只到微秒，
-    // 并行的测试在同一微秒里各建一个目录，名字撞上就互相删。
-    static NEXT: AtomicU64 = AtomicU64::new(0);
-    let root = std::env::temp_dir().join(format!(
-        "voocat-mod-test-{}-{}",
-        std::process::id(),
-        NEXT.fetch_add(1, Ordering::Relaxed)
-    ));
-    std::fs::create_dir_all(&root).unwrap();
-    Fixture {
-        root,
-        now: Rc::new(Cell::new(1_000_000)),
-    }
-}
-
-impl Fixture {
-    /// 写一个 mod。`manifest` 是 `id = ...` 之后的正文。
-    fn add(&self, id: &str, manifest: &str, init: &str) -> PathBuf {
-        let dir = self.root.join(id);
-        std::fs::create_dir_all(&dir).unwrap();
-        let manifest = format!("id = \"{id}\"\nname = \"{id}\"\nversion = \"0.1.0\"\n{manifest}");
-        std::fs::write(dir.join("mod.toml"), manifest).unwrap();
-        std::fs::write(dir.join("init.lua"), init).unwrap();
-        dir
-    }
-
-    fn host(&self) -> ModHost {
-        let state = Rc::new(|| json!({"presence": "active", "local_time": "13:00"}));
-        let now = Rc::clone(&self.now);
-        let (host, reports) = ModHost::load(
-            &self.root,
-            Rc::new(HostFns {
-                state,
-                now_ms: Rc::new(move || now.get()),
-            }),
-        );
-        for report in &reports {
-            assert!(report.ok, "{} 没装上：{}", report.id, report.message);
-        }
-        host
-    }
-}
+use crate::testkit::{Fixture, fixture};
 
 #[test]
 fn a_registered_tool_can_be_called_and_hands_back_intents() {
@@ -209,59 +149,83 @@ fn a_memory_hog_hits_the_limit() {
 
 #[test]
 fn the_dangerous_libraries_are_not_there() {
+    // 工具的返回值不交出来，让 mod 把答案说出来再从意图里读。
     let fx = fixture();
     fx.add(
         "peeker",
-        "",
+        "permissions = [\"speak\"]\n",
         r#"
         voocat.tool {
             name = "peek",
             description = "看一眼有什么",
             run = function()
-                return table.concat({ tostring(io), tostring(os), tostring(require), tostring(dofile), tostring(load), tostring(package), tostring(debug), tostring(coroutine) }, ",")
+                local names = { "io", "os", "require", "dofile", "loadfile", "load", "package", "debug", "coroutine" }
+                for i, name in ipairs(names) do
+                    if _G[name] ~= nil then voocat.say(name .. " 还在：" .. type(_G[name])) end
+                end
             end,
         }
         "#,
     );
     let mut host = fx.host();
-    assert!(host.call_tool("peeker__peek", json!({})).is_ok());
-    // 返回值不交意图，能平安跑完就说明这些名字都是 nil 之外的没炸；再直接验文本。
     let intents = host.call_tool("peeker__peek", json!({})).unwrap();
-    assert!(intents.is_empty());
-    let mut host2 = fx.host();
-    let _ = host2.call_tool("peeker__peek", json!({}));
+    assert!(intents.is_empty(), "这些名字都该是 nil：{intents:?}");
 }
 
 #[test]
-fn a_pathological_pattern_on_a_long_string_is_refused() {
+fn a_pathological_pattern_is_cut_off_but_plain_search_is_not() {
     let fx = fixture();
     fx.add(
         "matcher",
-        "",
+        "permissions = [\"speak\"]\n",
         r#"
         voocat.tool {
-            name = "match",
-            description = "模式匹配",
+            name = "pattern",
+            description = "走模式的匹配",
             run = function()
                 return string.find(string.rep("a", 9000), "a*")
             end,
         }
         voocat.tool {
-            name = "small",
-            description = "短字符串没事",
+            name = "crazy",
+            description = "病态模式",
             run = function()
-                return string.find(string.rep("a", 100), "a*")
+                return string.find(string.rep("a", 8000), "(a+)(a+)b")
+            end,
+        }
+        voocat.tool {
+            name = "plain",
+            description = "字面查找不受 8 KB 上限管",
+            run = function()
+                local at = string.find(string.rep("ab", 6000) .. "needle", "needle", 1, true)
+                local key, value = string.match("k=v", "(%w)=(%w)")
+                local swapped, count = string.gsub("a b", "%s", "_")
+                voocat.say(string.format("%d %s %s %s %d", at, key, value, swapped, count))
             end,
         }
         "#,
     );
     let mut host = fx.host();
-    let err = host
-        .call_tool("matcher__match", json!({}))
+    let long = host
+        .call_tool("matcher__pattern", json!({}))
         .unwrap_err()
         .to_string();
-    assert!(err.contains("不给查"), "{err}");
-    assert!(host.call_tool("matcher__small", json!({})).is_ok());
+    assert!(
+        long.contains("超过 8192 字节") && long.contains("字面查找不受限"),
+        "{long}"
+    );
+    let crazy = host
+        .call_tool("matcher__crazy", json!({}))
+        .unwrap_err()
+        .to_string();
+    assert!(crazy.contains(crate::pattern::STEP_MESSAGE), "{crazy}");
+    let found = host.call_tool("matcher__plain", json!({})).unwrap();
+    assert_eq!(
+        found,
+        vec![Intent::Say {
+            text: "12001 k v a_b 1".into()
+        }]
+    );
 }
 
 #[test]
@@ -323,7 +287,7 @@ fn a_speech_hook_can_rewrite_the_line_or_add_an_action() {
     let fx = fixture();
     fx.add(
         "rephraser",
-        "permissions = [\"act\"]\n",
+        "permissions = [\"speak\", \"act\"]\n",
         r#"
         voocat.on("speech", function(info)
             if info.reason == "water" then
@@ -335,7 +299,7 @@ fn a_speech_hook_can_rewrite_the_line_or_add_an_action() {
     );
     fx.add(
         "second",
-        "",
+        "permissions = [\"speak\"]\n",
         r#"
         voocat.on("speech", function(info)
             return "第二个钩子的话不该赢"
@@ -691,7 +655,7 @@ fn the_host_knows_which_mods_it_owns_even_when_disabled() {
     assert!(host.tools().iter().all(|tool| tool.mod_id != "ghost"));
     assert!(matches!(
         host.call_tool("ghost__ping", json!({})),
-        Err(ModError::Unknown { mod_id, .. }) if mod_id == "ghost"
+        Err(ModError::Disabled { mod_id, .. }) if mod_id == "ghost"
     ));
 }
 

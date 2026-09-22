@@ -30,7 +30,7 @@ end)
 
 把这个文件夹放进数据目录的 `mods` 里，Windows 上是 `%APPDATA%\VooCat\mods\`。运行中的实例执行 `voocat mod reload` 就装上，或者重启实例。
 
-先检查再装：`voocat mod check <文件夹>` 不起实例，把它装一遍，报出登记了什么，装不上就说出原因。装上以后 `voocat mod list` 看实例里的样子，没装上的也在这里，带着原因。
+先检查再装：`voocat mod check <文件夹>` 不起实例，把它装一遍，报出登记了什么，装不上就说出原因。只装这一个文件夹，旁边的 mod 不跑。装上以后 `voocat mod list` 看实例里的样子，没装上的也在这里，带着原因。一个实例最多装 32 个 mod，多了的按目录名排序靠后不装，同样在这里带着原因。
 
 仓库的 `examples/mods/` 里有两个完整的例子，`night-owl` 与 `polite-cat`。
 
@@ -72,15 +72,15 @@ mod 碰不到猫的内部状态，也碰不到系统。它能做的是三件事�
 
 | 权限 | 解锁 |
 |---|---|
-| `speak` | `voocat.say` |
+| `speak` | `voocat.say`；speech 钩子交回一句新话也是说话 |
 | `act` | `voocat.act` |
 | `reminders` | `voocat.set_reminder` |
 | `memory` | `voocat.remember` |
 | `state` | `voocat.state` |
 | `assets` | `voocat.read` |
-| `appearance` | `voocat.look`，形象包还没开放 |
+| `appearance` | `voocat.look`。形象包还没开放，现在登记了不生效 |
 
-登记工具、钩子、定时器不需要权限。工具体里能做什么，由这几项决定。
+登记工具、钩子、定时器、人设不需要权限。钩子与工具体里能做什么，由这几项决定。
 
 ## 入口脚本 `init.lua`
 
@@ -88,8 +88,8 @@ mod 碰不到猫的内部状态，也碰不到系统。它能做的是三件事�
 
 ```lua
 voocat.tool {
-    name = "compliment",                         -- 小写字母、数字与下划线，最多 29 个字符
-    description = "夸主人一句。主人看起来累了的时候用。",  -- 大模型靠它决定调不调
+    name = "compliment",                         -- 小写字母、数字与下划线，开头是字母，最多 29 个字符
+    description = "夸主人一句。主人看起来累了的时候用。",  -- 必填，最多 300 个字，大模型靠它决定调不调
     parameters = {                               -- JSON Schema，可以省略
         type = "object",
         properties = { topic = { type = "string", description = "夸哪方面" } },
@@ -100,7 +100,9 @@ voocat.tool {
 }
 ```
 
-工具在大模型那边的名字带 mod 前缀：`polite-cat__compliment`。前缀与工具名之间是两个下划线，不用点，OpenAI 兼容接口的函数名不许带点。没给参数时 `args` 是一张空表。
+工具在大模型那边的名字带 mod 前缀：`polite-cat__compliment`。前缀与工具名之间是两个下划线，不用点，OpenAI 兼容接口的函数名不许带点。没给参数时 `args` 是一张空表。一个 mod 最多登记 16 个工具，`parameters` 写成 JSON 最多 8 KB。
+
+`voocat.persona{...}` 的 `traits` 与 `style` 各最多 200 个字，至少给一个。一个 mod 最多调 4 次。
 
 想自己试一个工具：`voocat sim-tool --name polite-cat__compliment --args '{"topic":"代码"}'`，走的是大模型调它的同一条路。
 
@@ -109,13 +111,13 @@ voocat.tool {
 ```lua
 voocat.say(话)                         -- 最多 200 个字，气泡里只放得下 48 个字
 voocat.act("stretch" | "pounce" | "drink" | "eat")
-voocat.set_reminder { text = "...", every_minutes = 45, from = "9:00", to = "18:00" }
+voocat.set_reminder { text = "看看远处", every_minutes = 45, from = "9:00", to = "18:00" }
 voocat.remember("主人中午常吃外卖")     -- 最多 200 个字
 voocat.state()                        -- 现状，见下
-voocat.read("icon.png")               -- 读本 mod 目录里的文件，返回字节串
+voocat.read("icon.png")               -- 读本 mod 目录里的文件，返回字节串，单个文件最大 4 MB
 ```
 
-`from` 与 `to` 要么都给要么都不给。`every_minutes` 在 5 到 1440 之间。
+`from` 与 `to` 要么都给要么都不给。`every_minutes` 在 5 到 1440 之间，`text` 最多 80 个字。
 
 `voocat.state()` 返回：
 
@@ -131,7 +133,7 @@ voocat.read("icon.png")               -- 读本 mod 目录里的文件，返回�
 
 现状是进回调之前刷的一份快照。回调里读到的是那一刻，改不了。
 
-`voocat.on("speech", 函数)` 的函数收到 `{ reason = "water", text = "该喝水啦" }`。返回一个字符串就把这句换掉，返回 `nil` 就不动。几个 mod 都返回了，装在前面的说了算。`reason` 有：`returned`、`work_streak`、`resumed`、`water`、`morning`、`reminder`、`hungry`、`thirsty`、`petted`。
+`voocat.on("speech", 函数)` 的函数收到 `{ reason = "water", text = "该喝水啦" }`。返回一个字符串就把这句换掉，返回 `nil` 就不动。几个 mod 都返回了，装在前面的说了算。一个 mod 每种事件最多挂 8 个钩子。`reason` 有：`returned`、`work_streak`、`resumed`、`water`、`morning`、`reminder`、`hungry`、`thirsty`、`petted`。
 
 `voocat.on("signal", 函数)` 的函数收到 `{ name = "returned", detail = { minutes = 95 } }`。`name` 有：
 
@@ -145,22 +147,31 @@ voocat.read("icon.png")               -- 读本 mod 目录里的文件，返回�
 | `booted` | |
 | `session` | `event`：`lock`、`unlock`、`connect`、`disconnect`、`suspend`、`resume`、`boot` |
 
-`voocat.every(分钟, 函数)` 从装上的那一刻起算，范围 1 到 1440 分钟。重载 mod 后从头计时。电脑睡醒后到点的定时器只跑一次，不会把睡着的这段时间补着跑完。
+`voocat.every(分钟, 函数)` 从装上的那一刻起算，范围 1 到 1440 分钟，一个 mod 最多登记 8 个。重载 mod 后从头计时。电脑睡醒后到点的定时器只跑一次，不会把睡着的这段时间补着跑完。
+
+## 给宿主的表
+
+`voocat.tool` 的 `parameters`、`voocat.persona`、`voocat.set_reminder` 的参数都要转成 JSON 交给宿主。表里的键只能是字符串，或者从 1 连着排的整数；数组与具名项不能混在一张表里。空表当成空对象，表不能引用自己。
 
 ## 沙箱
 
-mod 跑在自己的 Lua 5.4 里，一个 mod 一个实例，全局表互相看不见。标准库只有 `table`、`string`、`utf8`、`math`。没有 `io`、`os`、`require`、`dofile`、`load`、`coroutine`，没有网络。要读文件只能用 `voocat.read` 读自己目录里的。
+mod 跑在自己的 Lua 5.4 里，一个 mod 一个实例，全局表互相看不见。标准库只有 `table`、`string`、`utf8`、`math`，加上 `pairs`、`pcall`、`getmetatable`、`setmetatable` 这些基础函数。没有 `io`、`os`、`require`、`dofile`、`load`、`coroutine`，没有网络。要读文件只能用 `voocat.read` 读自己目录里的，符号链接不读。
 
-跑飞了有四道闸：
+跑飞了有这几道闸。任何一道拦下来都是这次回调作废，它已经交出的意图全部丢掉，不会做一半：
 
-- 指令预算用完，这次回调作废，报错“指令预算用完”。
+- 指令预算用完，报错“指令预算用完”。
+- 一次回调跑超过 100 毫秒。排一张大表、复制一条长串这类活在 C 里做，只算几条指令，光数指令拦不住。
 - 内存超过上限，Lua 自己报内存不够。
-- `string.find` 这类模式匹配，被查的字符串超过 8 KB 直接拒掉。模式匹配跑在 C 里，病态模式配长文本能把猫卡住。
-- 一次回调出错只作废这一次。连续错五次，这个 mod 停到下次 `voocat mod reload`。
+- 模式匹配的步数用完，报错“模式匹配走的步数太多”。`string.find`、`match`、`gmatch`、`gsub` 走模式的匹配不在 C 里跑，病态模式配长文本走不了几步就被截住。被查的字符串超过 8 KB 不给走模式；字面查找不受限，`string.find` 的模式里没有特殊字符，或者第四个参数给了 `true`，就是字面查找。
+- 一次回调出错只作废这一次。连续错五次，这个 mod 停到下次 `voocat mod reload`，它登记的工具同时从大模型的工具表里撤走。
 
-一次回调里最多交出 8 个意图。回调中途出错，它已经交出的意图全部丢掉，不会做一半。
+闸抛出的错 `pcall` 接不住，会一路抛到回调外面，所以 `while true do pcall(f) end` 这种写法在预算用完之后也停得下来。`pcall` 接得住的其他错是一句话的字符串。
 
-出错的回调与停用的 mod 都记在实例日志的 `mod` 行里，`voocat mod list` 也标出已停用的与原因。
+`__gc` 不能用。Lua 跑析构函数的时候这些闸都不管用，析构函数里一个死循环就能把整只猫卡住。要清理用 `<close>`。
+
+一次回调里最多交出 8 个意图。
+
+钩子与定时器出过的错记在实例日志的 `mod` 行里，工具的错记在 `tool` 行里。`voocat mod list` 标出已停用的 mod 与原因。
 
 ## 分发
 

@@ -16,6 +16,12 @@ pub const HOOKS: &[&str] = &["speech", "signal"];
 /// 定时器间隔的范围，分钟。
 const TIMER_MIN_MINUTES: u64 = 1;
 const TIMER_MAX_MINUTES: u64 = 24 * 60;
+/// 一个 mod 最多登记多少。登记类的都在 init.lua 里跑，不花回调的预算，每一项却都是之后主循环一拍要跑的量：
+/// 登记十万个定时器，到点时一拍里就是十万次回调。人设那项进的是每次提问的提示词。
+pub const MAX_TOOLS: usize = 16;
+pub const MAX_HOOKS_PER_EVENT: usize = 8;
+pub const MAX_TIMERS: usize = 8;
+pub const MAX_PERSONA: usize = 4;
 
 pub struct Timer {
     pub minutes: u64,
@@ -114,6 +120,16 @@ impl Shared {
         Ok(())
     }
 
+    /// 登记到上限了就拒，报错里说清是哪一项、上限多少。
+    fn room(&self, what: &str, have: usize, limit: usize) -> Result<(), LuaError> {
+        if have >= limit {
+            return Err(LuaError::RuntimeError(format!(
+                "{what} 最多登记 {limit} 个"
+            )));
+        }
+        Ok(())
+    }
+
     fn during_init(&self, what: &str) -> Result<(), LuaError> {
         if self.session.borrow().registering {
             return Ok(());
@@ -162,6 +178,11 @@ pub fn install(
             let shared = Rc::clone(&shared);
             move |lua, table: Table| {
                 shared.during_init("voocat.tool")?;
+                shared.room(
+                    "voocat.tool",
+                    shared.registration.borrow().tools.len(),
+                    MAX_TOOLS,
+                )?;
                 let run: Function = table
                     .get("run")
                     .map_err(|_| LuaError::RuntimeError("voocat.tool 要给 run 函数".into()))?;
@@ -194,16 +215,27 @@ pub fn install(
             let shared = Rc::clone(&shared);
             move |_, (event, function): (String, Function)| {
                 shared.during_init("voocat.on")?;
+                if !HOOKS.contains(&event.as_str()) {
+                    return Err(LuaError::RuntimeError(format!(
+                        "voocat.on 不认识事件 {event:?}，可用：{}",
+                        HOOKS.join("、")
+                    )));
+                }
                 let mut reg = shared.registration.borrow_mut();
-                match event.as_str() {
-                    "speech" => reg.on_speech.push(function),
-                    "signal" => reg.on_signal.push(function),
-                    other => {
-                        return Err(LuaError::RuntimeError(format!(
-                            "voocat.on 不认识事件 {other:?}，可用：{}",
-                            HOOKS.join("、")
-                        )));
-                    }
+                if event == "speech" {
+                    shared.room(
+                        "voocat.on(\"speech\")",
+                        reg.on_speech.len(),
+                        MAX_HOOKS_PER_EVENT,
+                    )?;
+                    reg.on_speech.push(function);
+                } else {
+                    shared.room(
+                        "voocat.on(\"signal\")",
+                        reg.on_signal.len(),
+                        MAX_HOOKS_PER_EVENT,
+                    )?;
+                    reg.on_signal.push(function);
                 }
                 Ok(())
             }
@@ -222,7 +254,9 @@ pub fn install(
                 }
                 let now = (shared.host.now_ms)();
                 let period = minutes * 60_000;
-                shared.registration.borrow_mut().timers.push(Timer {
+                let mut timers = shared.registration.borrow_mut();
+                shared.room("voocat.every", timers.timers.len(), MAX_TIMERS)?;
+                timers.timers.push(Timer {
                     minutes,
                     next_at_ms: now + period,
                     function,
@@ -261,6 +295,11 @@ pub fn install(
                         "voocat.persona 至少给 traits 或 style".into(),
                     ));
                 }
+                shared.room(
+                    "voocat.persona",
+                    shared.registration.borrow().persona.len(),
+                    MAX_PERSONA,
+                )?;
                 shared.registration.borrow_mut().persona.push(extra);
                 Ok(())
             }
@@ -271,8 +310,9 @@ pub fn install(
         lua.create_function({
             let shared = Rc::clone(&shared);
             move |lua, table: Table| {
+                // 与 tool、on、every 一样是登记类的：只在 init.lua 里调，查权限不查登记期。
                 shared.during_init("voocat.look")?;
-                shared.begin(Permission::Appearance)?;
+                shared.permit(Permission::Appearance)?;
                 let json = to_json(lua, Value::Table(table))?;
                 shared.registration.borrow_mut().look = Some(json);
                 Ok(())

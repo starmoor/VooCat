@@ -31,6 +31,9 @@ impl Tool {
 /// 工具名在整份工具表里的分隔符，见 [`Tool::full_name`]。
 pub const NAME_SEPARATOR: &str = "__";
 
+/// 工具的 `parameters` 写成 JSON 最多这么多字节。它整份进每次提问的工具表，十六个工具各带一份大的就能把请求撑爆。
+pub const MAX_PARAMETERS_BYTES: usize = 8 * 1024;
+
 /// 工具名最多这么长。加上最长的 mod id 32 与分隔符 2，整份名字不超过 64，是接口给函数名的上限。
 pub const MAX_TOOL_NAME_LEN: usize = 29;
 
@@ -72,6 +75,11 @@ pub fn spec_from_value(value: &serde_json::Value) -> Result<ToolSpec, String> {
     };
     if !parameters.is_object() {
         return Err("工具的 parameters 要是一个对象，JSON Schema 的写法".into());
+    }
+    if serde_json::to_string(&parameters).map_or(true, |text| text.len() > MAX_PARAMETERS_BYTES) {
+        return Err(format!(
+            "工具的 parameters 太大，写成 JSON 最多 {MAX_PARAMETERS_BYTES} 字节"
+        ));
     }
     Ok(ToolSpec {
         name: name.to_string(),

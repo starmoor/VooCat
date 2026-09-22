@@ -8,8 +8,13 @@ pub mod error;
 pub mod host;
 pub mod intent;
 pub mod manifest;
+pub mod pattern;
+pub mod pattern_fns;
 pub mod sandbox;
 pub mod tool;
+
+#[cfg(test)]
+mod testkit;
 
 pub use api::{HostFns, PersonaExtra};
 pub use error::ModError;
