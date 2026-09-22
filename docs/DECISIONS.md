@@ -27,7 +27,7 @@
 
 - Lua 是游戏 mod 的事实标准，VM 约 200 KB，启动快，用户和大模型都写得动。
 - mlua 成熟，沙箱手段齐全：指令预算 hook 防死循环、内存上限、标准库裁剪、环境隔离。
-- mod 另有一层权限清单：`render`、`behavior` 默认放行，`net`、`llm`、`fs`、`system` 需声明并在导入时确认。
+- mod 另有一层权限清单，不在这条里定，见 ADR-010。这里最初设想的 `render`、`behavior`、`net`、`llm`、`fs`、`system` 已被它取代。
 
 代价：Lua 是 C 代码，交叉编译依赖 mingw。
 
@@ -64,14 +64,14 @@ Mac 的 rustc 比 Windows 旧，2026-12-15 实测是 1.94.1 对 1.100.1。遇到
 ADR-003 定了脚本语言，这里定边界。备选：把 Lua VM 塞进内核，让 mod 直接读写 `World`。
 
 - mod 不进内核。内核仍是单线程确定性状态机，mod 与大模型一样从外面接进去：读现状、交意图，意图再翻成 Event 喂回内核。mod 写坏了，内核的状态不会坏。
-- 一个 mod 一个 Lua 实例。全局表互相看不见，指令预算与内存上限按实例算，权限也按实例查。多花的那点内存换来实现简单。
-- 标准库只放 table、string、utf8、math。`io`、`os`、`require`、`dofile`、`load` 一概不给，2026-12-15 实测 mlua 的 `ALL_SAFE` 仍带着它们，所以按白名单装。coroutine 也不给：指令预算的 hook 按线程挂，mod 自己开协程就绕过去了。
-- 防失控四道闸：指令预算靠 `set_hook` 每一万条指令查一次，超了抛错；内存上限靠 `set_memory_limit`；`string.find` 这类模式匹配是 C 里跑的，hook 不响，所以被查的字符串超过 8 KB 直接拒掉；一次回调出错只作废这一次，连续五次才把这个 mod 停到下次重载。四道闸都是 `whisker-mod` 的单元测试，2026-12-15 测试可执行文件在 Windows 上跑过，20 个全过。
-- 内存花得起：一个 mod 一个 Lua 实例，2026-12-15 在 Windows 上实测每个约 70 KB，装 20 个 mod 工作集从 3.7 MB 涨到 5.0 MB。
+- 一个 mod 一个 Lua VM。全局表互相看不见，指令预算与内存上限按 VM 算，权限也按 VM 查。
+- 标准库按白名单装，只放 `table`、`string`、`utf8`、`math`。`io`、`os`、`require`、`dofile`、`load` 一概不给：2026-12-15 实测 mlua 的 `ALL_SAFE` 仍带着它们。`coroutine` 也不给：指令预算的 hook 按线程挂，mod 自己开协程就绕过去了。
 - mod 只认一个入口表 `voocat`。登记类在加载时调：`voocat.tool`、`voocat.on`、`voocat.every`、`voocat.look`、`voocat.persona`。动作类在回调里调：`voocat.say`、`voocat.act`、`voocat.set_reminder`、`voocat.remember`、`voocat.state`、`voocat.read`。没有登记的能力调不到，动作类逐个查权限。
 - 权限在 `mod.toml` 里声明：`speak`、`act`、`reminders`、`memory`、`state`、`assets`、`appearance`。登记工具不需要权限，工具体里能做什么由这几项决定。
 - mod 的工具直接进大模型的工具表。大模型不需要知道哪个工具是谁提供的，mod 加一项本事，猫就多一项本事。
-- R6 不给 mod 网络。联网的 mod 等有了明确的用途和审核方式再说，现在放行等于给任意脚本开一个往外发数据的口子。
-- 形象先做成配色包：`voocat.look` 覆盖 `Look` 的八个颜色，加上 `voocat.read` 读自己目录里的素材。整套换角色要换绘制代码，留到形象包格式定了再做。
-
-分发用一个目录：`mod.toml` 加 `init.lua` 加素材，放进 `<数据根>/mods/<id>/`。导入导出打成单个 zip 文件，读写用纯 Rust 的 miniz_oxide，不引整条 zip 依赖链。
+- 形象先做成配色包：`voocat.look` 覆盖 `Look` 的八个颜色，加上 `voocat.read` 读自己目录里的素材。
+- 分发用一个目录：`mod.toml` 加 `init.lua` 加素材，放进 `<数据根>/mods/<id>/`。导入导出打成单个 zip 文件，读写用纯 Rust 的 miniz_oxide，不引整条 zip 依赖链。
+- 防失控四道闸：指令预算靠 `set_hook` 每一万条指令查一次，超了抛错；内存上限靠 `set_memory_limit`；`string.find` 这类模式匹配是 C 里跑的，hook 不响，所以被查的字符串超过 8 KB 直接拒掉；一次回调出错只作废这一次，连续五次才把这个 mod 停到下次重载。四道闸都有 `whisker-mod` 的单元测试。2026-12-15 在暂存区里把测试可执行文件放到 Windows 上跑过，20 个全过，crate 随 R6a 并入仓库。
+- 内存花得起：2026-12-15 在 Windows 上实测，每个 VM 约 70 KB，装 20 个 mod 工作集从 3.7 MB 涨到 5.0 MB。多花的这点内存换来了实现简单。
+- R6a、R6b 都不给 mod 网络。联网的 mod 等有了明确的用途和审核方式再说，现在放行等于给任意脚本开一个往外发数据的口子。
+- 整套换角色要换绘制代码，留到形象包格式定了再做。
