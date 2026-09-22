@@ -268,8 +268,10 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 | crates/whisker-mod/src/host/cases.rs | 宿主的测试：装 mod、调工具、钩子改话、定时器、跑飞与越权被拦。 | 742 |
 | crates/whisker-mod/src/host.rs | 宿主：从 mods 目录装 mod，管它们的沙箱与登记结果，把工具调用、钩子、定时器派进去， | 510 |
 | crates/whisker-mod/src/intent.rs | 意图：mod 想让猫做的事。运行时把它们翻成内核的 Event，mod 自己碰不到内核。 | 44 |
-| crates/whisker-mod/src/lib.rs | mod 宿主：读 `mod.toml`，在每个 mod 自己的 Lua 沙箱里跑 `init.lua`， | 19 |
+| crates/whisker-mod/src/lib.rs | mod 宿主：读 `mod.toml`，在每个 mod 自己的 Lua 沙箱里跑 `init.lua`， | 21 |
 | crates/whisker-mod/src/manifest.rs | `mod.toml`：一个 mod 的身份、权限与预算。字段写错、id 不合规都在这里拦下。 | 257 |
+| crates/whisker-mod/src/pack/tests.rs | mod 包的测试：打包与解包来回、别处做的 zip 也认、危险的路径与超限都被拦下，而且拦下时盘上不留东西。 | 555 |
+| crates/whisker-mod/src/pack.rs | mod 包：一个 mod 目录打成 zip，或者把 zip 解开成文件。 | 620 |
 | crates/whisker-mod/src/sandbox.rs | Lua 沙箱：白名单标准库、指令预算、内存上限。一个 mod 一个实例，全局表互相看不见。 | 132 |
 | crates/whisker-mod/src/tool.rs | 工具：mod 登记给大模型用的能力。清单进大模型的工具表，调用回到 mod 的回调。 | 81 |
 | **whisker-platform** | | |

@@ -1138,6 +1138,7 @@ dependencies = [
 name = "whisker-mod"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "mlua",
  "serde",
  "serde_json",

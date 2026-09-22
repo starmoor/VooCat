@@ -8,6 +8,7 @@ pub mod error;
 pub mod host;
 pub mod intent;
 pub mod manifest;
+pub mod pack;
 pub mod sandbox;
 pub mod tool;
 
@@ -16,4 +17,5 @@ pub use error::ModError;
 pub use host::{ModHost, ModReport};
 pub use intent::{Action, Intent};
 pub use manifest::{Manifest, Permission};
+pub use pack::{PackError, PackLimits};
 pub use tool::{NAME_SEPARATOR, Tool};
