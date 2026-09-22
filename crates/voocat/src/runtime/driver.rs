@@ -75,17 +75,29 @@ impl App {
                 UiEvent::Key => events.push(Event::Key),
                 // 钩子回调要立刻返回，查询留到下一拍。
                 UiEvent::ForegroundChanged => self.focus_dirty = true,
-                UiEvent::Lifecycle(what) => events.push(Event::Lifecycle {
-                    what: match what {
-                        SessionEvent::Lock => Lifecycle::Lock,
-                        SessionEvent::Unlock => Lifecycle::Unlock,
-                        SessionEvent::RemoteConnect => Lifecycle::RemoteConnect,
-                        SessionEvent::RemoteDisconnect => Lifecycle::RemoteDisconnect,
-                        SessionEvent::Suspend => Lifecycle::Suspend,
-                        SessionEvent::Resume => Lifecycle::Resume,
-                    },
-                    now: self.clock.unix(),
-                }),
+                UiEvent::Lifecycle(what) => {
+                    if what == SessionEvent::Suspend {
+                        self.suspended_since = Some(self.clock.mono());
+                    } else if matches!(what, SessionEvent::Resume)
+                        && let Some(since) = self.suspended_since.take()
+                    {
+                        // 睡着的这段时间猫也在长饿长累。一拍的 dt 最多算五秒，不补的话睡一夜数值不动。
+                        events.push(Event::CatchUp {
+                            elapsed_ms: self.clock.mono().0.saturating_sub(since.0),
+                        });
+                    }
+                    events.push(Event::Lifecycle {
+                        what: match what {
+                            SessionEvent::Lock => Lifecycle::Lock,
+                            SessionEvent::Unlock => Lifecycle::Unlock,
+                            SessionEvent::RemoteConnect => Lifecycle::RemoteConnect,
+                            SessionEvent::RemoteDisconnect => Lifecycle::RemoteDisconnect,
+                            SessionEvent::Suspend => Lifecycle::Suspend,
+                            SessionEvent::Resume => Lifecycle::Resume,
+                        },
+                        now: self.clock.unix(),
+                    });
+                }
                 UiEvent::DisplayChanged => self.relayout_requested = true,
             }
         }
@@ -203,10 +215,12 @@ impl App {
                 }
             }
             Effect::ShowMenu => {
+                let opened = std::time::Instant::now();
                 let picked = match self.surface.as_mut() {
                     Some(surface) => surface.popup_menu(MENU_ITEMS)?,
                     None => None,
                 };
+                self.modal_time += opened.elapsed();
                 if let Some(item) = picked {
                     for effect in self.world.handle(Event::Menu {
                         item,
@@ -572,26 +586,61 @@ impl App {
             return "from 与 to 要一起给，形如 9:00".into();
         }
         // 读、改、写都在锁里，与命令行 reminder add 排队，谁也不盖掉谁。编号由 fresh_id 在锁里
-        // 看着盘上的表来定：模型看不到工具的结果，“撞上了稍后再试”等于这条提醒悄悄丢了，
-        // 一轮里连加两条时第二条就没影了。
-        let added = crate::reminders::update(&self.reminders_path, |entries| {
-            let id = crate::reminders::fresh_id(entries);
-            entries.push(crate::reminders::ReminderEntry {
-                id: id.clone(),
-                text: text.clone(),
-                every_ms: minutes * 60_000,
-                from: from.map(crate::reminders::format_clock),
-                to: to.map(crate::reminders::format_clock),
-            });
-            Ok::<_, std::io::Error>(id)
-        });
-        let id = match added {
-            Ok(id) => id,
-            Err(e) => return format!("提醒没写进去：{e}"),
+        // 看着盘上的表来定：模型看不到工具的结果，“撞上了稍后再试”等于这条提醒悄悄丢了。
+        // 等锁最多 3 秒，所以放到后台线程去，写好了 `poll_worker` 收尾。
+        let draft = super::worker::ReminderDraft {
+            text,
+            every_minutes: minutes,
+            from,
+            to,
         };
-        match self.reload_reminders() {
-            Ok(()) => format!("加了一条提醒 {id}"),
-            Err(e) => format!("提醒存下了但重读失败：{e}"),
+        match self.worker.as_ref() {
+            Some(worker) if worker.add_reminder(self.reminders_path.clone(), draft) => {
+                "提醒在后台写，写好了会重读提醒表".into()
+            }
+            _ => "后台线程不在，提醒没写".into(),
+        }
+    }
+
+    /// 后台线程做完的活收尾。主循环每拍调一次。
+    pub(super) fn poll_worker(&mut self) {
+        let Some(worker) = self.worker.as_mut() else {
+            return;
+        };
+        for done in worker.poll() {
+            match done {
+                super::worker::SideDone::ReminderAdded(Ok(id)) => {
+                    let note = match self.reload_reminders() {
+                        Ok(()) => format!("加了一条提醒 {id}"),
+                        Err(e) => format!("提醒 {id} 存下了但重读失败：{e}"),
+                    };
+                    self.logger.info("tool", &format!("set_reminder {note}"));
+                }
+                super::worker::SideDone::ReminderAdded(Err(e)) => {
+                    self.logger
+                        .warn("tool", &format!("set_reminder 没写进去：{e}"));
+                }
+            }
+        }
+    }
+
+    /// 这一轮主循环用得太久就把钩子重装一遍。低级键鼠钩子的回调跑在这个线程上，
+    /// 线程停顿超过系统的超时，Windows 会悄悄把钩子摘掉，不报错，猫从此收不到键鼠。
+    /// 菜单开着的时间不算：模态循环里消息照常派发，钩子照常被调。
+    pub(super) fn rearm_after_stall(&mut self, turn: std::time::Duration) {
+        let busy = turn.saturating_sub(self.modal_time);
+        if busy < super::STALL_WARN {
+            return;
+        }
+        self.logger.warn(
+            "run",
+            &format!("主循环这一轮卡了 {} 毫秒", busy.as_millis()),
+        );
+        if let Some(surface) = self.surface.as_mut()
+            && let Err(e) = surface.rearm_sensors()
+        {
+            self.logger
+                .warn("run", &format!("钩子重装失败，猫可能收不到键鼠：{e}"));
         }
     }
 }

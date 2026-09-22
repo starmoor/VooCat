@@ -82,4 +82,11 @@ pub trait Surface {
     /// 开始接收全局输入、前台窗口切换、会话与电源事件。必须在窗口线程上调。
     /// 没有交互桌面时可能失败，失败后窗口照常工作，只是不再感知外界。
     fn start_sensors(&mut self) -> io::Result<SensorReport>;
+
+    /// 把全局钩子重新装一遍。主循环卡过一次之后调：低级钩子的回调跑在窗口线程上，
+    /// 线程停顿超过系统的超时，Windows 会悄悄把钩子摘掉，之后猫再也收不到键鼠。
+    /// 没有传感器的平台什么都不做。
+    fn rearm_sensors(&mut self) -> io::Result<()> {
+        Ok(())
+    }
 }

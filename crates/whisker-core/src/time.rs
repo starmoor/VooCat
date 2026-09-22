@@ -92,6 +92,15 @@ impl Clock {
         }
     }
 
+    /// 把起点往回拨，像是进程已经跑了这么久。单调时刻与墙钟一起挪。
+    /// 给别的 crate 的测试与事件回放用，正式运行不调。别拨得比开机时间还久，Instant 减不过去。
+    pub fn aged(self, elapsed: MonoMs) -> Clock {
+        Clock {
+            start: self.start - std::time::Duration::from_millis(elapsed.0),
+            unix_at_start: UnixMs(self.unix_at_start.0.saturating_sub(elapsed.0)),
+        }
+    }
+
     pub fn mono(&self) -> MonoMs {
         MonoMs(self.start.elapsed().as_millis() as u64)
     }

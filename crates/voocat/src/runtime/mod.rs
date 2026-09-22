@@ -8,6 +8,7 @@ pub(crate) use control::MAX_CHAT_CHARS;
 mod driver;
 mod sensors;
 mod status;
+mod worker;
 
 use std::{
     hash::{DefaultHasher, Hash, Hasher},
@@ -48,6 +49,8 @@ const USAGE_HUB_LOCK: &str = "Local\\VooCat-UsageWriter";
 const RETENTION_DAYS: u64 = 90;
 /// 一轮出错后的退避，避免错误把主循环变成空转。
 const ERROR_BACKOFF: Duration = Duration::from_millis(20);
+/// 主循环一轮用这么久就算卡过。低级钩子回调的超时系统默认是 300 毫秒，卡过就把钩子重装一遍。
+const STALL_WARN: Duration = Duration::from_millis(250);
 /// 等大模型回一行数据的上限。首字与后续每一行都受它管，超了就不再等它。
 const BRAIN_READ_TIMEOUT: Duration = Duration::from_secs(45);
 /// 档案的写入间隔。
@@ -137,6 +140,12 @@ struct App {
     brain: Option<brain::Brain>,
     /// 没配大模型时记忆放在这里，配上以后搬进脑子。
     memory_without_brain: brain::Memory,
+    /// 会等锁的小事在它上面做。起不来就是 None，加提醒的工具会报没写。
+    worker: Option<worker::Worker>,
+    /// 这一轮里花在模态菜单上的时间。算主循环卡了多久时扣掉它：菜单开着时消息照常派发。
+    modal_time: Duration,
+    /// 电脑睡下去的单调时刻，唤醒时按它补算数值。
+    suspended_since: Option<MonoMs>,
     /// 上次记进日志的话与行为，变了才再记。
     last_speech: Option<String>,
     last_behavior: Option<whisker_core::behavior::Behavior>,
@@ -336,6 +345,13 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
             None
         }
     };
+    let worker = match worker::Worker::spawn() {
+        Ok(worker) => Some(worker),
+        Err(e) => {
+            logger.warn("run", &format!("后台线程起不来，加提醒的工具用不了：{e}"));
+            None
+        }
+    };
     let mut app = App {
         id: opts.id,
         platform,
@@ -372,6 +388,9 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         last_save: MonoMs(0),
         brain: None,
         memory_without_brain: brain::Memory::default(),
+        worker,
+        modal_time: Duration::ZERO,
+        suspended_since: None,
         last_speech: None,
         last_behavior: None,
         log_path: display_path(&log_path),
@@ -453,6 +472,8 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
             .world
             .ms_until_wake(last_tick.unwrap_or_default(), now)
             .min(u32::MAX as u64) as u32;
+        let turn = std::time::Instant::now();
+        app.modal_time = Duration::ZERO;
         let alive = match app.surface.as_mut() {
             Some(surface) => surface.pump(timeout),
             None => {
@@ -476,6 +497,7 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
                 thread::sleep(ERROR_BACKOFF);
             }
         }
+        app.rearm_after_stall(turn.elapsed());
         // 每 30 秒写一次档案。写失败只记日志，不影响主循环。
         if now.0.saturating_sub(app.last_save.0) >= SAVE_EVERY_MS {
             app.save_profile();
@@ -569,6 +591,7 @@ impl App {
         self.report_pipe_death();
         self.answer_control(control_rx);
         self.poll_brain();
+        self.poll_worker();
         let ui_events = self.collect_ui();
         self.feed(ui_events)?;
         if self.relayout_requested {

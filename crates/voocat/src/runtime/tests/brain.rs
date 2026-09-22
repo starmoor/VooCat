@@ -6,6 +6,38 @@ use serde_json::json;
 use whisker_core::mind::Reason;
 use whisker_llm::ChatOutcome;
 
+/// 等后台线程把提醒表写到 `count` 条，最多五秒。
+fn wait_for_entries(path: &std::path::Path, count: usize) {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        let have = crate::reminders::load(path)
+            .map(|entries| entries.len())
+            .unwrap_or(0);
+        if have >= count {
+            return;
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "后台线程没把提醒写进去"
+        );
+        thread::sleep(std::time::Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn without_the_worker_a_reminder_is_reported_as_not_written() {
+    let (mut app, _rx, _script) = app_with_window(vec![]);
+    app.brain = Some(Brain::fake(Memory::default(), |_| unreachable!()));
+    app.worker = None;
+    assert_eq!(
+        app.run_tool(
+            "set_reminder",
+            Some(json!({"text": "看看远处", "every_minutes": 45}))
+        ),
+        "后台线程不在，提醒没写"
+    );
+}
+
 fn outcome(content: &str, tools: Vec<whisker_llm::ToolCall>) -> ChatOutcome {
     ChatOutcome {
         content: content.into(),
@@ -173,8 +205,10 @@ fn two_reminders_in_one_reply_both_land() {
     // 一轮里连加两条，落盘只隔几毫秒。模型看不到工具的结果，撞号不能丢第二条。
     let first = add(&mut app, "看看远处");
     let second = add(&mut app, "站起来走走");
-    assert!(first.starts_with("加了一条提醒"), "{first}");
-    assert!(second.starts_with("加了一条提醒"), "{second}");
+    assert_eq!(first, "提醒在后台写，写好了会重读提醒表");
+    assert_eq!(second, "提醒在后台写，写好了会重读提醒表");
+    wait_for_entries(&app.reminders_path, 2);
+    app.poll_worker();
     let entries = crate::reminders::load(&app.reminders_path).unwrap();
     assert_eq!(entries.len(), 2);
     assert_ne!(entries[0].id, entries[1].id);
@@ -233,7 +267,10 @@ fn set_reminder_tool_writes_the_file_and_reloads() {
         "set_reminder",
         Some(json!({"text": "看看远处", "every_minutes": 45, "from": "9:00", "to": "18:00"})),
     );
-    assert!(note.starts_with("加了一条提醒"), "{note}");
+    // 写盘在后台线程上，主循环拿到的是“交出去了”，落盘后由 poll_worker 重读提醒表。
+    assert_eq!(note, "提醒在后台写，写好了会重读提醒表");
+    wait_for_entries(&app.reminders_path, 1);
+    app.poll_worker();
     let entries = crate::reminders::load(&app.reminders_path).unwrap();
     assert_eq!(entries.len(), 1);
     assert_eq!(entries[0].text, "看看远处");
@@ -300,6 +337,8 @@ fn a_flood_of_tool_calls_is_cut_off_after_the_cap() {
         })
         .collect();
     app.use_brain_reply(react(), outcome("", tools));
+    wait_for_entries(&app.reminders_path, MAX_TOOL_CALLS_PER_REPLY);
+    app.poll_worker();
     let entries = crate::reminders::load(&app.reminders_path).unwrap();
     assert_eq!(entries.len(), MAX_TOOL_CALLS_PER_REPLY);
     let text = std::fs::read_to_string(&log).unwrap_or_default();

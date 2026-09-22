@@ -264,6 +264,20 @@ impl LayeredWindow {
         Ok(report)
     }
 
+    /// 重新装全局钩子。主循环卡过之后调，原因见 `Surface::rearm_sensors`。
+    /// 先装新的再丢旧的，中间不留没有钩子的空档。
+    pub fn rearm_sensors(&mut self) -> io::Result<()> {
+        let input = crate::hooks::InputHooks::install()?;
+        let foreground = crate::focus::ForegroundHook::install().ok();
+        SENSORS.with(|slot| {
+            *slot.borrow_mut() = Some(Sensors {
+                _input: input,
+                _foreground: foreground,
+            });
+        });
+        Ok(())
+    }
+
     /// 抓窗口在屏幕上合成后的样子，用来验证上屏结果。不依赖显示设备，RDP 断开的会话里也能用。
     pub fn snapshot(&self) -> io::Result<whisker_render::frame::Frame> {
         let rect = self.rect()?;
@@ -611,5 +625,9 @@ impl Surface for LayeredWindow {
 
     fn start_sensors(&mut self) -> io::Result<SensorReport> {
         LayeredWindow::start_sensors(self)
+    }
+
+    fn rearm_sensors(&mut self) -> io::Result<()> {
+        LayeredWindow::rearm_sensors(self)
     }
 }

@@ -7,7 +7,7 @@ use std::{
 };
 
 use whisker_platform::headless::HeadlessPlatform;
-use whisker_platform::surface::UiEvent;
+use whisker_platform::{info::SessionEvent, surface::UiEvent};
 
 use super::*;
 
@@ -19,6 +19,8 @@ struct Script {
     inbox: RefCell<VecDeque<UiEvent>>,
     menus: Cell<usize>,
     moves: RefCell<Vec<Point>>,
+    /// 钩子被重装了几次。
+    rearms: Cell<usize>,
 }
 
 struct FakeSurface(Rc<Script>);
@@ -71,6 +73,11 @@ impl Surface for FakeSurface {
 
     fn snapshot(&self) -> io::Result<Frame> {
         Err(io::Error::other("fake"))
+    }
+
+    fn rearm_sensors(&mut self) -> io::Result<()> {
+        self.0.rearms.set(self.0.rearms.get() + 1);
+        Ok(())
     }
 }
 
@@ -134,6 +141,9 @@ pub(super) fn app(
         last_save: MonoMs(0),
         brain: None,
         memory_without_brain: super::brain::Memory::default(),
+        worker: Some(super::worker::Worker::spawn().unwrap()),
+        modal_time: Duration::ZERO,
+        suspended_since: None,
         last_speech: None,
         last_behavior: None,
         dirs: AppDirs {
@@ -235,6 +245,62 @@ fn tick_only_when_the_frame_is_due() {
     // 紧接着再跑一轮，比如被一条窗口消息叫醒：只轮询，不多画。
     app.step(&rx, &mut last_tick).unwrap();
     assert_eq!(app.frames, 1);
+}
+
+#[test]
+fn a_stalled_loop_rearms_the_sensors_but_a_menu_does_not_count() {
+    let (mut app, _rx, script) = app_with_window(vec![]);
+    // 平常的一轮不算卡。
+    app.rearm_after_stall(Duration::from_millis(20));
+    assert_eq!(script.rearms.get(), 0);
+    // 卡了 400 毫秒，钩子重装一遍。
+    app.rearm_after_stall(Duration::from_millis(400));
+    assert_eq!(script.rearms.get(), 1);
+    // 菜单开着 500 毫秒不算卡：模态循环里消息照常派发，钩子照常被调。
+    app.modal_time = Duration::from_millis(450);
+    app.rearm_after_stall(Duration::from_millis(500));
+    assert_eq!(script.rearms.get(), 1);
+    // 菜单之外还卡了 300 毫秒，照重装。
+    app.modal_time = Duration::from_millis(200);
+    app.rearm_after_stall(Duration::from_millis(500));
+    assert_eq!(script.rearms.get(), 2);
+    assert_eq!(app.modal_time, Duration::from_millis(200));
+}
+
+#[test]
+fn resuming_from_sleep_catches_the_stats_up() {
+    let (mut app, rx, script) = app_with_window(vec![]);
+    // 进程像是已经跑了半小时，零时刻睡下去，现在醒来。
+    // 一拍的 dt 最多算五秒，不补的话睡着的这段时间猫不会饿。
+    app.clock = Clock::new().aged(MonoMs(30 * 60_000));
+    let before = app.world.needs().hunger;
+    app.suspended_since = Some(MonoMs(0));
+    script
+        .inbox
+        .borrow_mut()
+        .push_back(UiEvent::Lifecycle(SessionEvent::Resume));
+    let mut last_tick = None;
+    app.step(&rx, &mut last_tick).unwrap();
+    // 睡着时饥饿每小时涨 2.5，半小时该涨 1.25 上下。
+    let gained = app.world.needs().hunger - before;
+    assert!(
+        gained > 0.8 && gained < 2.0,
+        "{gained} {:?}",
+        app.world.needs()
+    );
+    assert!(app.suspended_since.is_none());
+    // 没睡过的唤醒不补算。
+    script
+        .inbox
+        .borrow_mut()
+        .push_back(UiEvent::Lifecycle(SessionEvent::Resume));
+    let after = app.world.needs().hunger;
+    app.step(&rx, &mut last_tick).unwrap();
+    assert!(
+        app.world.needs().hunger < after + 1.0,
+        "{:?}",
+        app.world.needs()
+    );
 }
 
 #[test]
