@@ -90,7 +90,16 @@ pub(super) fn monitors() -> Vec<Monitor> {
     }]
 }
 
-/// 一个不碰 OS 的实例：平台是 headless，真实光标停在原点，窗口开在 `pos`。
+/// 把本地时刻钉到下午三点半一带，离早上好、午饭、晚饭三个时段都远。
+/// headless 平台的时区是 UTC，测试要是跟着真实钟点走，UTC 的 5 点到 11 点里每一拍的第一句都是“早上好”，
+/// 断言猫说了什么的测试在那六个小时里天天红。
+fn neutral_offset() -> i32 {
+    let (_, now) = local_parts(Clock::new().unix(), 0);
+    let want = 15 * 3600 + 1800;
+    ((want as i64 - i64::from(now.0)).rem_euclid(86_400)) as i32
+}
+
+/// 一个不碰 OS 的实例：平台是 headless，真实光标停在原点，窗口开在 `pos`，本地时刻钉在下午三点半。
 pub(super) fn app(
     monitors: Vec<Monitor>,
     pos: Point,
@@ -132,7 +141,8 @@ pub(super) fn app(
         relayout_requested: false,
         idle_override: None,
         focus_override: None,
-        clock_override: None,
+        // 永不过期的时区覆盖：测试不看真实钟点。
+        clock_override: Some((neutral_offset(), MonoMs(u64::MAX))),
         sensors: None,
         frames: 0,
         started: MonoMs(0),
