@@ -20,7 +20,7 @@ permissions = ["speak", "act", "state"]
 
 ```lua
 voocat.every(30, function()
-    local hour = tonumber(string.sub(voocat.state().local, 1, 2))
+    local hour = tonumber(string.sub(voocat.state().local_time, 1, 2))
     if hour >= 23 or hour < 5 then
         voocat.say("主人，都 " .. hour .. " 点多了，去睡吧。")
         voocat.act("stretch")
@@ -123,7 +123,7 @@ voocat.read("icon.png")               -- 读本 mod 目录里的文件，返回�
 |---|---|
 | `presence` | `active`、`idle`、`away`、`locked`、`disconnected` |
 | `behavior` | 猫此刻在做什么的中文名，比如“发呆”、“追着鼠标跑” |
-| `local` | 本地时间，形如 `13:05` |
+| `local_time` | 本地时间，形如 `13:05`。不叫 `local`，那是 Lua 的关键字 |
 | `needs` | `hunger`、`thirst`、`fatigue`、`weight`、`happiness`，0 到 100 |
 | `mood` | -1 到 1 |
 | `focus` | 主人在用的软件与类目，没有就是 `nil`。只有软件名，没有窗口标题 |

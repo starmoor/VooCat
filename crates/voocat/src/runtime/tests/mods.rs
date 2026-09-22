@@ -643,6 +643,71 @@ fn an_instance_without_mods_is_a_no_op() {
 }
 
 #[test]
+fn a_mod_reads_a_snapshot_of_the_cats_state() {
+    let root = mods_dir("state");
+    write_mod(
+        &root,
+        "reader",
+        "permissions = [\"speak\", \"state\"]\n",
+        r#"
+        voocat.tool {
+            name = "report",
+            description = "报一下现状",
+            run = function()
+                local s = voocat.state()
+                voocat.say(s.presence .. " " .. s.local_time .. " " .. s.behavior .. " " .. tostring(s.mood ~= nil) .. " " .. tostring(s.needs.hunger ~= nil) .. " " .. tostring(s.focus == nil) .. " " .. tostring(s.work_minutes ~= nil))
+            end,
+        }
+        "#,
+    );
+    let (mut app, _rx) = app_with_mods(&root);
+    let reply = handle(
+        &mut app,
+        Control::SimTool {
+            name: "reader__report".into(),
+            args: json!(null),
+        },
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    let said = app.world.speech(app.clock.mono()).unwrap().to_string();
+    // 字段名不能是 Lua 的关键字：local 是保留字，state.local 在 mod 里写不出来。
+    let local = app.local_now().0;
+    assert!(
+        said.starts_with(&format!(
+            "active {:02}:{:02} ",
+            local / 3600,
+            local % 3600 / 60
+        )),
+        "{said}"
+    );
+    assert!(said.ends_with("true true true true"), "{said}");
+    // 没有 state 权限的 mod 读不到。
+    write_mod(
+        &root,
+        "blind",
+        "permissions = [\"speak\"]\n",
+        "voocat.tool { name = \"peek\", description = \"偷看\", run = function() return voocat.state() end }",
+    );
+    let (mut app, _rx) = app_with_mods(&root);
+    let reply = handle(
+        &mut app,
+        Control::SimTool {
+            name: "blind__peek".into(),
+            args: json!(null),
+        },
+    );
+    assert_eq!(reply["ok"], false, "{reply}");
+    assert!(
+        reply["error"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("state"),
+        "{reply}"
+    );
+    clean(&root);
+}
+
+#[test]
 fn a_failing_hook_is_logged_with_its_mod_and_hook() {
     let root = mods_dir("fail-log");
     write_mod(

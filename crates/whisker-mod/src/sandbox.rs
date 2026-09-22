@@ -98,7 +98,35 @@ pub fn to_json(lua: &Lua, value: Value) -> Result<serde_json::Value, LuaError> {
     })
 }
 
+/// JSON 转 Lua 值，给 mod 递参数与现状。不用 mlua 自带的 serde 转换：它把 `null` 变成一个空指针 userdata，
+/// 不是 `nil`。主人没在用软件时 `state.focus == nil` 会是 false，mod 一写 `if s.focus then s.focus.app` 就炸。
+/// 这里 `null` 一律是 `nil`，对象里的空字段干脆不设。深度不用防：模型给的参数经 serde_json 解析，最深 128 层。
 pub fn from_json(lua: &Lua, json: &serde_json::Value) -> Result<Value, LuaError> {
-    use mlua::LuaSerdeExt;
-    lua.to_value(json)
+    Ok(match json {
+        serde_json::Value::Null => Value::Nil,
+        serde_json::Value::Bool(b) => Value::Boolean(*b),
+        serde_json::Value::Number(n) => match n.as_i64() {
+            Some(i) => Value::Integer(i),
+            None => Value::Number(n.as_f64().unwrap_or(0.0)),
+        },
+        serde_json::Value::String(text) => Value::String(lua.create_string(text)?),
+        serde_json::Value::Array(items) => {
+            let table = lua.create_table_with_capacity(items.len(), 0)?;
+            for (index, item) in items.iter().enumerate() {
+                if !item.is_null() {
+                    table.raw_set(index + 1, from_json(lua, item)?)?;
+                }
+            }
+            Value::Table(table)
+        }
+        serde_json::Value::Object(map) => {
+            let table = lua.create_table_with_capacity(0, map.len())?;
+            for (key, item) in map {
+                if !item.is_null() {
+                    table.raw_set(key.as_str(), from_json(lua, item)?)?;
+                }
+            }
+            Value::Table(table)
+        }
+    })
 }

@@ -50,7 +50,7 @@ impl Fixture {
     }
 
     fn host(&self) -> ModHost {
-        let state = Rc::new(|| json!({"presence": "active", "local": "13:00"}));
+        let state = Rc::new(|| json!({"presence": "active", "local_time": "13:00"}));
         let now = Rc::clone(&self.now);
         let (host, reports) = ModHost::load(
             &self.root,
@@ -693,4 +693,50 @@ fn the_host_knows_which_mods_it_owns_even_when_disabled() {
         host.call_tool("ghost__ping", json!({})),
         Err(ModError::Unknown { mod_id, .. }) if mod_id == "ghost"
     ));
+}
+
+#[test]
+fn null_in_json_is_nil_in_lua_not_a_userdata() {
+    let fx = fixture();
+    fx.add(
+        "prober",
+        "permissions = [\"state\", \"speak\"]\n",
+        r#"
+        voocat.tool {
+            name = "probe",
+            description = "看一眼",
+            run = function(args)
+                local s = voocat.state()
+                local parts = {}
+                for _, key in ipairs({ "focus", "note", "missing", "zero", "neg", "frac", "flag", "name" }) do
+                    local v = args[key]
+                    parts[#parts + 1] = key .. "=" .. (v == nil and "nil" or tostring(v))
+                end
+                parts[#parts + 1] = "state=" .. tostring(s.nowhere == nil)
+                parts[#parts + 1] = "empty=" .. tostring(args.empty ~= nil and next(args.empty) == nil)
+                voocat.say(table.concat(parts, " "))
+            end,
+        }
+        "#,
+    );
+    let mut host = fx.host();
+    // 模型给的参数里有 null。mlua 自带的 serde 转换会把它变成空指针 userdata，`== nil` 是 false。
+    let intents = host
+        .call_tool(
+            "prober__probe",
+            json!({
+                "focus": null, "note": null, "zero": 0, "neg": -3, "frac": 1.5,
+                "flag": false, "name": "喵", "empty": {}
+            }),
+        )
+        .unwrap();
+    assert_eq!(
+        intents,
+        vec![Intent::Say {
+            text: "focus=nil note=nil missing=nil zero=0 neg=-3 frac=1.5 flag=false name=喵 state=true empty=true"
+                .into()
+        }]
+    );
+    // 不给参数也一样，整份是 nil 时连 args 本身都不该是 userdata。
+    assert!(host.call_tool("prober__probe", json!(null)).is_ok());
 }

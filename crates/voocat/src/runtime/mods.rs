@@ -176,7 +176,8 @@ impl App {
         *self.mods.state.borrow_mut() = json!({
             "presence": presence_key(p.presence),
             "behavior": self.world.behavior().label(),
-            "local": format!("{:02}:{:02}", local / 3600, local % 3600 / 60),
+            // 不叫 local：那是 Lua 的关键字，mod 里写不出 state.local。
+            "local_time": format!("{:02}:{:02}", local / 3600, local % 3600 / 60),
             "needs": {
                 "hunger": n.hunger,
                 "thirst": n.thirst,

@@ -1,9 +1,9 @@
 -- 夜猫子：过了 23 点，每半小时催一次主人去睡。
--- 状态里的 local 是 "HH:MM"，取小时数判断。
+-- 状态里的 local_time 是 "HH:MM"，取小时数判断。
 
 local function hour_now()
     local state = voocat.state()
-    return tonumber(string.sub(state.local, 1, 2))
+    return tonumber(string.sub(state.local_time, 1, 2))
 end
 
 voocat.every(30, function()

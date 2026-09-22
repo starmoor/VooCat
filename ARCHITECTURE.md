@@ -192,6 +192,7 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 
 - 沙箱的指令预算靠 Lua 的 hook，每万条指令查一次。hook 按线程挂，所以不给 mod `coroutine`：自己开协程就绕过去了。模式匹配跑在 C 里 hook 不响，被查的字符串超过 8 KB 直接拒掉。
 - 主循环卡过一轮会重装钩子，mod 回调也在主循环上跑。预算上限 500 万条指令，卡住主循环的代价是低级钩子被系统摘掉，实测耗时未测。
+- JSON 递进 Lua 不用 mlua 自带的 serde 转换，走 `sandbox::from_json`：自带的那条把 `null` 变成空指针 userdata，`== nil` 是 false，`state.focus` 这类可空的字段一判就错。现状里给 mod 看的字段名也不能撞 Lua 的关键字，`local` 改成了 `local_time`。
 - `ModHost::check` 装的是目标目录的整个上级目录，再从报告里挑出要的那个：旁边的 mod 也会被跑一遍 `init.lua`。
 - 重载 mod 会把定时器从头计时、连续出错计数清零。重载在主循环上做，`init.lua` 跑多久主循环就停多久。
 
@@ -220,11 +221,11 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 | crates/voocat/src/runtime/control.rs | 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。 | 676 |
 | crates/voocat/src/runtime/driver.rs | 驱动：窗口事件翻成内核事件，内核效果交给平台执行。运行时的“手脚”。 | 686 |
 | crates/voocat/src/runtime/mod.rs | 实例运行时：主循环。窗口消息、控制通道、节拍翻成 Event 喂给内核，Effect 交给平台执行。 | 705 |
-| crates/voocat/src/runtime/mods.rs | mod 接线：把猫的现状递给 mod，把 mod 交出的意图翻成内核的 Event。 | 473 |
+| crates/voocat/src/runtime/mods.rs | mod 接线：把猫的现状递给 mod，把 mod 交出的意图翻成内核的 Event。 | 474 |
 | crates/voocat/src/runtime/sensors.rs | 感知接线：把平台的查询结果翻成内核事件。前台窗口、空闲时长、可见窗口快照都在这里。 | 164 |
 | crates/voocat/src/runtime/status.rs | 状态查询：把实例此刻的样子拼成一份 JSON，`voocat status` 与排障都看它。 | 130 |
 | crates/voocat/src/runtime/tests/brain.rs | 运行时里大模型这条线的测试：回话接上规则版的话、工具调用、请求失败时的表现。 | 476 |
-| crates/voocat/src/runtime/tests/mods.rs | 运行时里 mod 这条线的测试：speech 钩子改话、signal 钩子、定时器、工具进大模型的工具表、 | 674 |
+| crates/voocat/src/runtime/tests/mods.rs | 运行时里 mod 这条线的测试：speech 钩子改话、signal 钩子、定时器、工具进大模型的工具表、 | 739 |
 | crates/voocat/src/runtime/tests.rs | 运行时主循环的测试：假窗口配 headless 平台，搭出不碰 OS 的实例。 | 508 |
 | crates/voocat/src/runtime/worker.rs | 后台线程：会等锁的小事放到这里做，主循环不等。结果经 channel 回主循环，由它决定怎么收尾。 | 122 |
 | crates/voocat/src/usage_log.rs | 使用记录的落盘与读回：按天一个 JSONL 文件，每行一个焦点时段。只有传感器中枢往里写。 | 298 |
@@ -264,12 +265,12 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 | crates/whisker-mod/src/api.rs | 宿主接口：mod 眼里的 `voocat` 表。登记类只在 init.lua 里有效，动作类逐个查权限， | 428 |
 | crates/whisker-mod/src/assets.rs | 素材：mod 读自己目录里的文件。名字只能是文件名，不许带路径，大小有上限。 | 101 |
 | crates/whisker-mod/src/error.rs | mod 侧的错误：哪个 mod、出了什么事。装不上与跑出错分开，前者整个 mod 不加载。 | 47 |
-| crates/whisker-mod/src/host/cases.rs | 宿主的测试：装 mod、调工具、钩子改话、定时器、跑飞与越权被拦。 | 696 |
+| crates/whisker-mod/src/host/cases.rs | 宿主的测试：装 mod、调工具、钩子改话、定时器、跑飞与越权被拦。 | 742 |
 | crates/whisker-mod/src/host.rs | 宿主：从 mods 目录装 mod，管它们的沙箱与登记结果，把工具调用、钩子、定时器派进去， | 510 |
 | crates/whisker-mod/src/intent.rs | 意图：mod 想让猫做的事。运行时把它们翻成内核的 Event，mod 自己碰不到内核。 | 44 |
 | crates/whisker-mod/src/lib.rs | mod 宿主：读 `mod.toml`，在每个 mod 自己的 Lua 沙箱里跑 `init.lua`， | 19 |
 | crates/whisker-mod/src/manifest.rs | `mod.toml`：一个 mod 的身份、权限与预算。字段写错、id 不合规都在这里拦下。 | 257 |
-| crates/whisker-mod/src/sandbox.rs | Lua 沙箱：白名单标准库、指令预算、内存上限。一个 mod 一个实例，全局表互相看不见。 | 104 |
+| crates/whisker-mod/src/sandbox.rs | Lua 沙箱：白名单标准库、指令预算、内存上限。一个 mod 一个实例，全局表互相看不见。 | 132 |
 | crates/whisker-mod/src/tool.rs | 工具：mod 登记给大模型用的能力。清单进大模型的工具表，调用回到 mod 的回调。 | 81 |
 | **whisker-platform** | | |
 | crates/whisker-platform/src/headless.rs | Headless 平台：不碰 OS 的占位实现，给测试与非 Windows 目标用。 | 107 |
