@@ -1,6 +1,6 @@
 //! 实例控制管道：`\\.\pipe\voocat-<id>`，一行请求换一行回复，都以 `\n` 结尾。
 //! 第一个建出管道的实例才持有这个 id，所以同一个 id 天生只能起一个实例。
-//! 命令行的 status、stop、screenshot 靠它跨会话与实例对话。
+//! 命令行的 status、stop、shot 靠它跨会话与实例对话，命令全表在运行时的 `control` 里。
 
 use std::io;
 
@@ -74,6 +74,8 @@ impl PipeServer {
 
 impl whisker_platform::platform::ControlListener for PipeServer {
     /// 阻塞循环，每条请求交给 handler。只有出错才返回。
+    /// 等连接、读请求都没有超时，而且只有一个管道实例：客户端连上却不发话，循环就一直卡在它身上，
+    /// 这期间别的命令全都连不上。
     fn serve(
         self: Box<Self>,
         handler: whisker_platform::platform::ControlHandler,

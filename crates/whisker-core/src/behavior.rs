@@ -389,7 +389,10 @@ impl BehaviorState {
         match self.current {
             Behavior::Walk => {
                 let to = self.walk_to?;
-                self.facing_left = to.x < here.x;
+                // 纯竖直的一步没有左右可言，保持原来的朝向。横坐标相同还硬比大小，会把它翻成朝右。
+                if to.x != here.x {
+                    self.facing_left = to.x < here.x;
+                }
                 self.phase += dt * 9.0;
                 let (new, _) = step_toward(here, to, WALK_SPEED * ctx.scale * dt);
                 Some(new)
@@ -401,7 +404,9 @@ impl BehaviorState {
                     cursor.x - (HEAD_CENTER.0 * ctx.scale) as i32,
                     floor_y(&ctx.work, &ctx.window),
                 );
-                self.facing_left = target.x < here.x;
+                if target.x != here.x {
+                    self.facing_left = target.x < here.x;
+                }
                 self.phase += dt * 18.0;
                 let (new, _) = step_toward(here, target, CHASE_SPEED * ctx.scale * dt);
                 if (target.x - here.x).abs() as f32 <= POUNCE_RANGE * ctx.scale {
@@ -415,8 +420,7 @@ impl BehaviorState {
         }
     }
 
-    /// 这一刻的姿态。`base` 带着呼吸、眨眼与视线，行为层只改与动作有关的部分。
-    /// 此此刻的身体形态。发呆超过 5 秒就坐下，与 `pose` 里的画法一致。
+    /// 此刻的身体形态。发呆超过 5 秒就坐下，与 `pose` 里的画法一致。
     pub fn body_mode(&self, now: MonoMs) -> BodyMode {
         let t = now.0.saturating_sub(self.started.0) as f32 / 1000.0;
         match self.current {

@@ -97,6 +97,29 @@ fn ping_needs_at_least_one_piece() {
 }
 
 #[test]
+fn read_bounded_cuts_and_keeps_the_rest_readable() {
+    let mut reader = io::Cursor::new(vec![b'a'; 100]);
+    assert_eq!(read_bounded(&mut reader, 10).unwrap(), "a".repeat(10));
+    // 上限之内原样读完。
+    let mut reader = io::Cursor::new(b"abc".to_vec());
+    assert_eq!(read_bounded(&mut reader, 10).unwrap(), "abc");
+    // 坏字节换成替换符，不因为一个坏字节整段丢掉。
+    let mut reader = io::Cursor::new(vec![b'a', 0xFF, b'b']);
+    assert_eq!(read_bounded(&mut reader, 10).unwrap(), "a\u{FFFD}b");
+    // 读到一半出错，原因交出去，不当成空正文。
+    struct Broken;
+    impl Read for Broken {
+        fn read(&mut self, _buf: &mut [u8]) -> io::Result<usize> {
+            Err(io::Error::other("断流"))
+        }
+    }
+    assert_eq!(
+        read_bounded(&mut Broken, 10).unwrap_err().to_string(),
+        "断流"
+    );
+}
+
+#[test]
 fn invalid_host_is_invalid() {
     let mut provider = Provider::deepseek("k");
     provider.base_url = "no-scheme".into();
@@ -350,6 +373,31 @@ fn an_error_body_never_carries_the_key() {
     let text = err.to_string();
     assert!(!text.contains(key), "{text}");
     assert!(text.contains("<key>"), "{text}");
+}
+
+#[test]
+fn a_huge_error_body_is_not_read_to_the_end() {
+    // 非 2xx 的正文只读前 64 KiB。服务端没完没了地回错误页时，不设上限就要读到整条流的总时长才停。
+    let base = serve(|stream, _request| {
+        let _ = stream.write_all(
+            b"HTTP/1.1 500 Internal Server Error\r\nContent-Type: text/plain\r\nConnection: close\r\n\r\n",
+        );
+        // 一直写到对端断开。
+        while stream.write_all(&[b'x'; 16 * 1024]).is_ok() {}
+    });
+    let client = local(Duration::from_secs(5), Duration::from_secs(30));
+    let started = Instant::now();
+    let err = client.ping(&local_provider(&base, "k")).unwrap_err();
+    let LlmError::Status(code, body) = err else {
+        panic!("该是 500：{err:?}");
+    };
+    assert_eq!(code, 500);
+    assert!(body.chars().count() <= 201, "{body}");
+    assert!(
+        started.elapsed() < Duration::from_secs(5),
+        "错误正文没限长，读了 {:?}",
+        started.elapsed()
+    );
 }
 
 /// 真连一次 DeepSeek。需要环境变量 DEEPSEEK_API_KEY，默认不跑。

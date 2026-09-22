@@ -13,7 +13,7 @@ use std::{
     hash::{DefaultHasher, Hash, Hasher},
     io,
     sync::{
-        Arc,
+        Arc, OnceLock,
         mpsc::{self, Receiver, Sender},
     },
     thread,
@@ -143,6 +143,9 @@ struct App {
     last_speech: Option<String>,
     last_behavior: Option<whisker_core::behavior::Behavior>,
     log_path: String,
+    /// 控制通道的线程只在出错时退出，退出前把原因写在这里。还没写就是还在服务，写过了记一句就置回 None。
+    /// headless 与测试没有控制通道。
+    pipe_death: Option<Arc<OnceLock<String>>>,
 }
 
 pub fn run(opts: RunOptions) -> io::Result<i32> {
@@ -181,6 +184,7 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
     }
 
     let (control_tx, control_rx) = mpsc::channel::<ControlRequest>();
+    let mut pipe_death = None;
     if !opts.headless {
         // 先占住控制通道。占不住就是同 id 的实例已经在跑。
         let listener = match platform.open_control(&opts.id) {
@@ -193,9 +197,15 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
                 return Ok(EXIT_ALREADY_RUNNING);
             }
         };
+        // 线程出错退出后实例照常跑，status、stop 却从此连不上。stderr 那句经计划任务投出去的实例没人看，
+        // 原因另记一份，主循环每轮看一眼再写进实例日志。
+        let death = Arc::new(OnceLock::new());
+        let slot = Arc::clone(&death);
+        pipe_death = Some(death);
         thread::spawn(move || {
             if let Err(e) = listener.serve(Box::new(move |line| answer(&control_tx, line))) {
                 eprintln!("voocat: 控制通道出错：{e}");
+                let _ = slot.set(e.to_string());
             }
         });
     }
@@ -368,6 +378,7 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         last_behavior: None,
         log_path: display_path(&log_path),
         monitor,
+        pipe_death,
     };
     // 感知器没开起来时告诉内核，行为层就知道别指望鼠标。
     app.feed(vec![Event::InputAvailable(
@@ -489,6 +500,9 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
     app.logger
         .info("run", &format!("退出，共上屏 {} 帧", app.frames));
     drop(app.surface);
+    // 先放开请求通道。退出前这 200 毫秒里再来的请求，管道线程立刻回“实例正在退出”；
+    // 不放的话它排进一条再没人读的队列，命令行干等到断连，报出来的是“没有回应”。
+    drop(control_rx);
     // 控制通道的回复由管道线程写，进程一退它可能还没写完，命令行会误以为实例没回应。稍等一下。
     if !opts.headless {
         thread::sleep(CONTROL_FLUSH_WAIT);
@@ -563,6 +577,7 @@ impl App {
         last_tick: &mut Option<MonoMs>,
     ) -> io::Result<()> {
         let now = self.clock.mono();
+        self.report_pipe_death();
         self.answer_control(control_rx);
         self.poll_brain();
         let ui_events = self.collect_ui();
@@ -617,6 +632,20 @@ impl App {
             }
         }
         Ok(())
+    }
+
+    /// 控制通道的线程只会因为出错才退出。它退了以后实例看着一切正常，status、stop 却连不上，
+    /// 所以每轮看一眼，死了就把原因记进实例日志，只记一次。
+    fn report_pipe_death(&mut self) {
+        if let Some(death) = &self.pipe_death
+            && let Some(reason) = death.get()
+        {
+            self.logger.error(
+                "run",
+                &format!("控制通道停了，status、stop 从此连不上这个实例：{reason}"),
+            );
+            self.pipe_death = None;
+        }
     }
 
     /// 这一拍该用的光标位置：测试注入优先，其次是真实光标。真实光标查不到时把错误带出去。

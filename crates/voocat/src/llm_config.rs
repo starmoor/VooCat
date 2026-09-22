@@ -1,10 +1,10 @@
 //! 大模型配置：`<数据根>/config/llm.toml`。没写配置但环境里有 key 时按预设自动启用。
 //! key 只留在内存与配置文件里，日志里永不出现。
 
-use std::io;
+use std::{io, ops::Range};
 
 use serde::Deserialize;
-use whisker_core::paths::AppDirs;
+use whisker_core::paths::{AppDirs, display_path};
 use whisker_llm::{Provider, provider::parse_base_url};
 
 /// `llm.toml` 的内容。字段不全时按预设补。
@@ -59,10 +59,68 @@ pub fn load(dirs: &AppDirs) -> io::Result<Option<Llm>> {
     let config: LlmConfig = toml::from_str(&text).map_err(|e| {
         io::Error::new(
             io::ErrorKind::InvalidData,
-            format!("{} 读不出来：{e}", path.display()),
+            format!(
+                "{} 读不出来：{}",
+                display_path(&path),
+                toml_brief(&e, &text)
+            ),
         )
     })?;
-    resolve(config, env_key, &path.display().to_string())
+    resolve(config, env_key, &display_path(&path))
+}
+
+/// 解析错误的一句话：行列加原因，不带出错那一行的原文。
+/// 这条消息会进实例日志。toml 的 Display 会把出错的整行抄进消息，api_key 那一行写了重复键或漏了引号时，
+/// key 就跟着进了日志。
+fn toml_brief(error: &toml::de::Error, text: &str) -> String {
+    // 解析器自己的描述是写死的字符串。类型不对时原因由 serde 拼，会带上值本身，
+    // 比如 api_key = 12345 报的是 integer `12345`，所以 api_key 那一行的值还要按值再抹一遍。
+    let message = scrub_key(error.message(), text);
+    let at = error.span().as_ref().and_then(|span| {
+        let before = text.get(..span.start)?;
+        Some((
+            before.matches('\n').count() + 1,
+            before
+                .rsplit('\n')
+                .next()
+                .map_or(0, |last| last.chars().count())
+                + 1,
+            key_at(text, span),
+        ))
+    });
+    match at {
+        Some((line, column, Some(key))) if !message.contains(key) => {
+            format!("第 {line} 行第 {column} 列，{key} 这一项：{message}")
+        }
+        Some((line, column, _)) => format!("第 {line} 行第 {column} 列，{message}"),
+        None => message,
+    }
+}
+
+/// 出错位置所在那一行的键名，只取等号前面的部分。值不取：那一行可能就是 api_key。
+/// 重复键的错误只说 duplicate key，键名在 Display 里才有，所以这里自己从原文里认。
+fn key_at<'a>(text: &'a str, span: &Range<usize>) -> Option<&'a str> {
+    let line_start = text.get(..span.start)?.rfind('\n').map_or(0, |i| i + 1);
+    let line = text.get(line_start..)?.split('\n').next()?.trim_start();
+    let name = line.split(['=', ' ', '\t']).next()?;
+    (name.len() <= 64
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-')))
+    .then_some(name)
+}
+
+/// 把文件里 `api_key = ...` 的值从消息里抹掉。短于四个字符的不抹：换成占位符会吃掉碰巧相同的字。
+fn scrub_key(message: &str, text: &str) -> String {
+    text.lines()
+        .filter_map(|line| line.trim().strip_prefix("api_key"))
+        .map(|rest| rest.trim_start())
+        .filter_map(|rest| rest.strip_prefix('='))
+        .map(|value| value.trim().trim_matches(['"', '\'']))
+        .filter(|value| value.len() >= 4)
+        .fold(message.to_string(), |message, value| {
+            message.replace(value, "<key>")
+        })
 }
 
 /// 按配置文件定用哪家。`key_of` 查环境里的 key，测试传自己的。
@@ -191,6 +249,48 @@ mod cases {
     #[test]
     fn unknown_field_is_an_error_so_typos_do_not_hide() {
         assert!(toml::from_str::<LlmConfig>("provider = \"glm\"\nmodle = \"x\"").is_err());
+    }
+
+    #[test]
+    fn parse_errors_do_not_echo_the_offending_line() {
+        // 这条消息会进实例日志。toml 自己的 Display 带着出错整行的原文，那一行是 api_key 时 key 就跟着出去。
+        let dup = "provider = \"glm\"\napi_key = \"sk-secret-0123456789\"\napi_key = \"sk-secret-0123456789\"\n";
+        let error = toml::from_str::<LlmConfig>(dup).unwrap_err();
+        assert!(
+            error.to_string().contains("sk-secret"),
+            "前提不成立：toml 的 Display 已经不带原文，这项防护可以撤"
+        );
+        let brief = toml_brief(&error, dup);
+        assert!(!brief.contains("sk-secret"), "{brief}");
+        assert!(brief.contains("api_key"), "要说清是哪个键出了问题：{brief}");
+        // 漏了引号的 key 也一样，只报行列与原因。
+        let bare = "provider = \"glm\"\napi_key = sk-secret-0123456789\n";
+        let error = toml::from_str::<LlmConfig>(bare).unwrap_err();
+        let brief = toml_brief(&error, bare);
+        assert!(!brief.contains("sk-secret"), "{brief}");
+        // 类型写错的 key：serde 的原因带着值，照样要抹掉。
+        let numeric = "provider = \"glm\"\napi_key = 123456789012345\n";
+        let error = toml::from_str::<LlmConfig>(numeric).unwrap_err();
+        let brief = toml_brief(&error, numeric);
+        assert!(!brief.contains("123456789012345"), "{brief}");
+        // 字段写错时指出行号与字段名，改起来不用猜。
+        let typo = "provider = \"glm\"\nmodle = \"x\"\n";
+        let error = toml::from_str::<LlmConfig>(typo).unwrap_err();
+        let brief = toml_brief(&error, typo);
+        assert!(
+            brief.contains("modle") && brief.contains("第 2 行"),
+            "{brief}"
+        );
+        // 走一遍 load：实例日志里记的就是它交出来的这句。
+        let dir = std::env::temp_dir().join(format!("voocat-llm-leak-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let dirs = AppDirs { home: dir.clone() };
+        std::fs::create_dir_all(dirs.config_dir()).unwrap();
+        std::fs::write(dirs.config_dir().join("llm.toml"), dup).unwrap();
+        let err = load(&dirs).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+        assert!(!err.to_string().contains("sk-secret"), "{err}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

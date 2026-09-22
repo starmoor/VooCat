@@ -140,6 +140,7 @@ pub(super) fn app(
             home: std::path::PathBuf::from("/tmp/voocat-test"),
         },
         log_path: String::new(),
+        pipe_death: None,
     };
     (app, control_rx)
 }

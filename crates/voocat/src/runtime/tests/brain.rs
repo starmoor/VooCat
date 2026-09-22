@@ -279,6 +279,132 @@ fn set_reminder_tool_writes_the_file_and_reloads() {
 }
 
 #[test]
+fn a_flood_of_tool_calls_is_cut_off_after_the_cap() {
+    use super::super::driver::MAX_TOOL_CALLS_PER_REPLY;
+    let (mut app, _rx, _script) = app_with_window(vec![]);
+    app.brain = Some(Brain::fake(Memory::default(), |_| unreachable!()));
+    let dir = scratch_dir("tool-flood");
+    app.reminders_path = dir.join("reminders.json");
+    let log = std::env::temp_dir().join(format!("voocat-flood-{}.log", std::process::id()));
+    let _ = std::fs::remove_file(&log);
+    app.logger = Logger::to_file(LogLevel::Info, &log).unwrap();
+    // 条数由模型给。每个 set_reminder 都要抢一次提醒表的锁再写盘，全做的话主循环要卡很久，表也被灌满。
+    let flood = 50;
+    let tools: Vec<_> = (0..flood)
+        .map(|i| {
+            whisker_llm::ToolCall::new(
+                format!("r{i}"),
+                "set_reminder",
+                r#"{"text":"喝水","every_minutes":30}"#,
+            )
+        })
+        .collect();
+    app.use_brain_reply(react(), outcome("", tools));
+    let entries = crate::reminders::load(&app.reminders_path).unwrap();
+    assert_eq!(entries.len(), MAX_TOOL_CALLS_PER_REPLY);
+    let text = std::fs::read_to_string(&log).unwrap_or_default();
+    assert!(
+        text.contains(&format!(
+            "只做前 {MAX_TOOL_CALLS_PER_REPLY} 个，其余 {} 个不做",
+            flood - MAX_TOOL_CALLS_PER_REPLY
+        )),
+        "{text}"
+    );
+    // 话照常说，拦的只是工具。
+    let _ = std::fs::remove_file(&log);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn a_reply_nobody_waits_for_is_logged() {
+    let log = std::env::temp_dir().join(format!("voocat-dropped-{}.log", std::process::id()));
+    let _ = std::fs::remove_file(&log);
+    let (mut app, _rx) = app(monitors(), Point::new(0, 0), None);
+    app.logger = Logger::to_file(LogLevel::Info, &log).unwrap();
+    // 管道线程等满 5 秒先回过超时，收回复的那头已经没了。主循环后来把这条办完，回复送不出去。
+    let (tx, rx) = mpsc::channel();
+    let (reply_tx, reply_rx) = mpsc::channel();
+    drop(reply_rx);
+    let long = format!(r#"{{"cmd":"sim-say","text":"{}"}}"#, "喵".repeat(500));
+    tx.send(ControlRequest {
+        line: long.clone(),
+        reply: reply_tx,
+    })
+    .unwrap();
+    app.answer_control(&rx);
+    let text = std::fs::read_to_string(&log).unwrap_or_default();
+    assert!(
+        text.contains("控制请求办完了但没人收回复") && text.contains("\"target\":\"control\""),
+        "{text}"
+    );
+    // 进日志的只是开头一段，64 KiB 的一行不整句抄。整行是 JSON，省略号在 msg 的引号里。
+    let line = text.lines().next().unwrap();
+    assert!(line.contains("喵…\"}"), "{line}");
+    let prefix = r#"{"cmd":"sim-say","text":""#;
+    assert_eq!(
+        line.matches("喵").count(),
+        120 - prefix.chars().count(),
+        "{line}"
+    );
+    // 有人收的时候不记。
+    let (reply_tx, reply_rx) = mpsc::channel();
+    tx.send(ControlRequest {
+        line: r#"{"cmd":"status"}"#.into(),
+        reply: reply_tx,
+    })
+    .unwrap();
+    app.answer_control(&rx);
+    assert!(
+        reply_rx
+            .recv_timeout(std::time::Duration::from_secs(1))
+            .is_ok()
+    );
+    assert_eq!(
+        std::fs::read_to_string(&log)
+            .unwrap()
+            .matches("没人收回复")
+            .count(),
+        1
+    );
+    let _ = std::fs::remove_file(&log);
+}
+
+#[test]
+fn a_dead_pipe_thread_is_reported_once() {
+    let log = std::env::temp_dir().join(format!("voocat-pipe-{}.log", std::process::id()));
+    let _ = std::fs::remove_file(&log);
+    let (mut app, _rx) = app(monitors(), Point::new(0, 0), None);
+    app.logger = Logger::to_file(LogLevel::Info, &log).unwrap();
+    // 还在服务：什么都不记。
+    app.pipe_death = Some(Arc::new(OnceLock::new()));
+    app.report_pipe_death();
+    assert!(
+        !std::fs::read_to_string(&log)
+            .unwrap_or_default()
+            .contains("控制通道停了")
+    );
+    // 线程把原因写下了：记一句带原因的，之后不再重复。
+    app.pipe_death = Some(Arc::new(OnceLock::new()));
+    app.pipe_death
+        .as_ref()
+        .unwrap()
+        .set("管道被关了".into())
+        .unwrap();
+    app.report_pipe_death();
+    app.report_pipe_death();
+    let text = std::fs::read_to_string(&log).unwrap_or_default();
+    assert_eq!(text.matches("控制通道停了").count(), 1, "{text}");
+    assert!(
+        text.contains("管道被关了") && text.contains("\"level\":\"error\""),
+        "{text}"
+    );
+    assert!(app.pipe_death.is_none());
+    // 没有控制通道的实例，比如 headless，不记。
+    app.report_pipe_death();
+    let _ = std::fs::remove_file(&log);
+}
+
+#[test]
 fn chat_reply_is_remembered_for_next_time() {
     let (mut app, _rx, _script) = app_with_window(vec![]);
     app.brain = Some(Brain::fake(Memory::default(), |_| unreachable!()));

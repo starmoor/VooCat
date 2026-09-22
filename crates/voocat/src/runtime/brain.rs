@@ -25,6 +25,14 @@ pub struct Memory {
 /// 聊天历史最多留这么多条，主人一句、猫一句各算一条。
 const HISTORY_CAP: usize = 12;
 
+/// 按字数截到 `cap`，切点落在字边上。
+fn truncate_chars(text: String, cap: usize) -> String {
+    if text.chars().count() <= cap {
+        return text;
+    }
+    text.chars().take(cap).collect()
+}
+
 /// 大模型的话整理成放得进气泡的一句：去掉成对包着整句的引号，换行与多余空白并成一个空格，控制字符去掉。
 /// 气泡只有两三行，模型爱加的引号与分段放进去既挤又不像猫在说话。
 pub fn clean_speech(raw: &str) -> String {
@@ -256,10 +264,13 @@ impl Brain {
         out
     }
 
-    /// 记下一轮对话，下次聊天时带上。
+    /// 记下一轮对话，下次聊天时带上。两边都按主人那句话的上限截：条数有上限而字数没有的话，
+    /// 模型哪次回了长篇，后面每一轮都要把它整段带出去。主人的那句进管道前已经拦在同一处，这里只是对称。
     pub fn remember_turn(&mut self, user: String, assistant: String) {
-        self.history.push(Message::user(user));
-        self.history.push(Message::assistant(assistant));
+        let cap = super::control::MAX_CHAT_CHARS;
+        self.history.push(Message::user(truncate_chars(user, cap)));
+        self.history
+            .push(Message::assistant(truncate_chars(assistant, cap)));
         while self.history.len() > HISTORY_CAP {
             self.history.remove(0);
         }
@@ -572,6 +583,24 @@ mod cases {
         // 控制字符去掉，换行并成空格。先断词再去控制字符，两头的字不会粘在一起。
         assert_eq!(clean_speech("起来\r\n走\u{1b}[31m走"), "起来 走[31m走");
         assert_eq!(clean_speech("\u{0}\u{7f}"), "");
+    }
+
+    #[test]
+    fn history_is_capped_in_length_as_well_as_count() {
+        use crate::runtime::MAX_CHAT_CHARS;
+        let mut brain = Brain::fake(Memory::default(), |_| unreachable!());
+        // 模型回了一篇长的：气泡里只放得下几十个字，历史里也不能整段带着走。
+        let long = "喵".repeat(MAX_CHAT_CHARS * 20 + 7);
+        brain.remember_turn(long.clone(), long.clone());
+        let history = brain.history();
+        assert_eq!(history.len(), 2);
+        for message in history {
+            assert_eq!(message.content.chars().count(), MAX_CHAT_CHARS);
+        }
+        // 短的原样保留，多的字节数都不多。
+        brain.remember_turn("在吗".into(), "在".into());
+        assert_eq!(brain.history()[2].content, "在吗");
+        assert_eq!(brain.history()[3].content, "在");
     }
 
     #[test]

@@ -130,8 +130,8 @@ fn index_command(args: &[String]) -> i32 {
         eprintln!("index: ARCHITECTURE.md 的文件索引过期，跑 `cargo run -p xtask -- index` 更新");
         return 1;
     }
-    if fs::write(&arch_path, rendered).is_err() {
-        eprintln!("index: 写入 ARCHITECTURE.md 失败");
+    if let Err(e) = fs::write(&arch_path, rendered) {
+        eprintln!("index: 写入 ARCHITECTURE.md 失败：{e}");
         return 1;
     }
     println!("index: 已更新，{} 个文件", entries.len());

@@ -1,5 +1,6 @@
 //! 心思：规则版的提醒与问候。看信号、时间与数值，决定要不要叫醒猫说一句话。
-//! 大模型接入后排在它后面：有 key 时先让大模型说，大模型没话说才轮到这里的模板。
+//! 规则版的话先说出口，同时把“为什么想说”作为 `Effect::Speak` 交出去；配了大模型时由它接着换说法，
+//! 内核不知道有没有大模型。
 
 use crate::{
     perceive::{Presence, Signal},
@@ -236,6 +237,11 @@ impl Mind {
             return None;
         }
         // 刚开始计时的时候不催，从现在起算一个间隔。
+        // 存档里的时刻比现在的墙钟还晚：两次启动之间系统时间被回拨过，那一刻不会再到了。
+        // 不清掉的话提醒要等墙钟重新走回那个时刻才响，回拨几天就哑几天。
+        if self.water_mark.is_some_and(|mark| mark > now) {
+            self.water_mark = None;
+        }
         if self.water_mark.is_none() {
             self.water_mark = Some(now);
         }

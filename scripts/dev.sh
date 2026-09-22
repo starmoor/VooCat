@@ -20,7 +20,7 @@
 #   put <local> <remote>   把单个文件送到 Windows，比如配置与 mod 包
 #   ssh <cmd...>       在 Windows 的 pwsh 里直接执行一行命令，不经校验，应急用
 #
-# 环境变量: FORCE=1 忽略 ps 脚本校验失败。SSH_TIMEOUT=秒 单次远程调用的上限，默认 60。
+# 环境变量: FORCE=1 忽略 ps 脚本校验失败。SSH_TIMEOUT=秒 单次远程调用的上限，默认 60，只收正整数。
 
 set -euo pipefail
 
@@ -37,9 +37,17 @@ SHOT_DIR="$ROOT/dist/shots"
 
 die() { echo "dev: $*" >&2; exit 1; }
 
+# 秒数写错时 perl 的 alarm 静默失效，限时等于没设：实测 abc、0、空串都让命令跑满才退，负数被当成 perl 的开关。
+case "$SSH_TIMEOUT" in
+  *[!0-9]*|'') die "SSH_TIMEOUT 要是正整数秒，现在是 '$SSH_TIMEOUT'" ;;
+esac
+[ "$SSH_TIMEOUT" -gt 0 ] || die "SSH_TIMEOUT 要是正整数秒，现在是 '$SSH_TIMEOUT'"
+
 # 限时跑一条命令，超时把它杀掉并返回 124，否则原样返回它的退出码。
 # Windows 的 sshd 偶发在远端命令跑完后不收尾：那边的进程都没了，Mac 这边的 ssh 还在等。
 # 2026-12-15 一天遇到两次，根因没查，所以每条远程调用都限时。
+# 子进程继承 stdin，send_script 靠重定向喂脚本；被信号杀死的按 shell 的惯例报 128 加信号编号。
+# 超时在 stderr 上说一声：124 本身分不清是 ssh 没收尾还是别的，而根因还没查。
 bounded() {
   local secs="$1"; shift
   perl -e '
@@ -47,7 +55,12 @@ bounded() {
     my $pid = fork;
     exit 127 unless defined $pid;
     if ($pid == 0) { exec @cmd or exit 127 }
-    $SIG{ALRM} = sub { kill "KILL", $pid; exit 124 };
+    my $what = $cmd[0] . ($cmd[0] eq "ssh" && @cmd > 1 ? " $cmd[1]" : "");
+    $SIG{ALRM} = sub {
+      print STDERR "dev: $what 超过 $secs 秒没结束，已掐掉\n";
+      kill "KILL", $pid;
+      exit 124;
+    };
     alarm $secs;
     waitpid $pid, 0;
     exit(($? & 127) ? 128 + ($? & 127) : $? >> 8);
@@ -62,6 +75,32 @@ pw_quote() {
   local s="$1"
   s="${s//\'/\'\'}"
   printf "'%s'" "$s"
+}
+
+# 与 voocat 的 is_safe_id 同一套规矩：实例 id 会被拼进计划任务名、日志路径与脚本里的字面量，
+# 不在脚本这边先拦下的话，任务已经注册、脚本已经送出去，实例才报 id 不合法。
+# 字符要逐个列出来，不能写 [a-z]：范围按 locale 的排序规则匹配，UTF-8 locale 下 Cat 也算小写。
+safe_id() {
+  case "$1" in
+    *[!abcdefghijklmnopqrstuvwxyz0123456789-]*) return 1 ;;
+  esac
+  [ "${#1}" -ge 1 ] && [ "${#1}" -le 40 ]
+}
+
+# 把反引号续行接成一行：行尾是反引号，后面只许跟空白，就算这条命令没写完。
+join_continuations() {
+  awk '{
+    line = $0
+    sub(/\r$/, "", line)
+    while (line ~ /`[ \t]*$/) {
+      sub(/`[ \t]*$/, "", line)
+      if ((getline nxt) <= 0) break
+      sub(/\r$/, "", nxt)
+      sub(/^[ \t]+/, "", nxt)
+      line = line " " nxt
+    }
+    print line
+  }' "$1"
 }
 
 cmd_build() {
@@ -90,9 +129,12 @@ cmd_run() {
   # pwsh 自己的退出码不跟原生命令走，必须显式 exit $LASTEXITCODE，否则 3、4 都到不了 Mac。
   local line="& $(pw_quote "$WIN_DIR_PS\\voocat.exe") ${quoted[*]:-}; exit \$LASTEXITCODE"
   # 只读命令在 ssh 没收尾时重试一次，无害。会改状态的命令不重试，免得做两遍。
+  # 只认 124：实例没在跑是 4，连不上是 255，这些重试一遍还是同一个结果，白等一轮还报一句不实的“没收尾”。
   case "${1:-}" in
     status|selftest|usage|version|help|list|frame|shot)
-      remote "$line" && return 0
+      local code=0
+      remote "$line" || code=$?
+      [ "$code" = 124 ] || return "$code"
       echo "dev: ssh 没在 ${SSH_TIMEOUT} 秒内收尾，重试一次只读命令 ${1:-}" >&2
       ;;
   esac
@@ -122,10 +164,15 @@ ps_lint() {
     bad=1
   fi
   # PowerShell 不分大小写，-Recurse 可以只写前几个字母，Remove-Item 还有 rm、ri、del、erase、rd、rmdir 这些别名。
-  local danger='remove-item.*\s-(r|re|rec|recu|recur|recurse)\b|(^|[\s|;({}])(rm|ri|del|erase|rmdir|rd)\s[^|\r\n]*\s-(r|re|rec|recu|recur|recurse)\b|stop-computer|restart-computer|format-volume|set-executionpolicy|clear-disk|remove-partition'
-  if rg -n -i "$danger" "$f" >/dev/null 2>&1; then
-    echo "dev: 含高风险命令：" >&2
-    rg -n -i "$danger" "$f" >&2
+  # 长命令常写成反引号续行，命令与 -Recurse 分在两行，按行匹配会漏：实测 Remove-Item $x 反引号换行再写
+  # -Recurse -Force，直接查是放行的。所以先接回去再查，报出来的行号按接完之后的算。
+  # cmd 里的 rd /s、del /s 与 .NET 的递归删除不经 Remove-Item，一并拦。
+  local danger='remove-item.*\s-(r|re|rec|recu|recur|recurse)\b|(^|[\s|;({}])(rm|ri|del|erase|rmdir|rd)\s[^|\r\n]*\s-(r|re|rec|recu|recur|recurse)\b|cmd(\.exe)?["\x27]?\s+/(c|k)\b[^|\r\n]*\b(rd|rmdir|del|erase)\b[^|\r\n]*/s\b|\[([a-z]+\.)*io\.directory\]::delete\([^)\r\n]*,\s*\$true|stop-computer|restart-computer|format-volume|set-executionpolicy|clear-disk|remove-partition'
+  local joined
+  joined="$(join_continuations "$f")"
+  if printf '%s\n' "$joined" | rg -n -i "$danger" >/dev/null 2>&1; then
+    echo "dev: 含高风险命令（行号按续行接回去之后算）：" >&2
+    printf '%s\n' "$joined" | rg -n -i "$danger" >&2
     bad=1
   fi
   # 粗配平：去掉 here-string、字符串字面量与注释后，花括号与圆括号数量要相等。
@@ -165,8 +212,10 @@ send_script() {
     die "脚本未通过校验，修好再发；确认无害用 FORCE=1"
   fi
   f="$(ps_stdin_fix "$f")"
-  remote 'pwsh -NoProfile -Command -' < "$f"
-  local code=$?
+  # 远端失败或超时也要删掉这份副本。直接写 remote 再 rm 的话，set -e 在 remote 那一行就退出，
+  # 每失败一次在临时目录里留一份完整的脚本。
+  local code=0
+  remote 'pwsh -NoProfile -Command -' < "$f" || code=$?
   rm -f "$f"
   return "$code"
 }
@@ -213,6 +262,7 @@ kill_script() {
 cmd_launch() {
   local id="${2:-}"
   [ -n "$id" ] || die "用法: dev.sh launch <id> [-- run 参数...]"
+  safe_id "$id" || die "实例 id 只能含小写字母、数字与连字符，最多 40 个：$id"
   shift 2
   [ "${1:-}" = "--" ] && shift
   local script
@@ -227,6 +277,7 @@ cmd_launch() {
 cmd_kill() {
   local id="${2:-}"
   [ -n "$id" ] || die "用法: dev.sh kill <id>"
+  safe_id "$id" || die "实例 id 只能含小写字母、数字与连字符，最多 40 个：$id"
   local script
   script="$(mktemp -t voocat-kill).ps1"
   trap "rm -f '$script' '${script%.ps1}'" EXIT
@@ -237,6 +288,7 @@ cmd_kill() {
 cmd_out() {
   local id="${2:-}"
   [ -n "$id" ] || die "用法: dev.sh out <id>"
+  safe_id "$id" || die "实例 id 只能含小写字母、数字与连字符，最多 40 个：$id"
   # 明确用 UTF-8 读再原样输出，默认按系统代码页读会把中文搅乱。
   remote "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-Content -Encoding utf8 -Tail 300 '$WIN_DIR_PS\\logs\\$id.out' -ErrorAction SilentlyContinue"
 }
@@ -244,6 +296,7 @@ cmd_out() {
 cmd_shot() {
   local id="${2:-}" dest="${3:-}" padding="${4:-120}"
   [ -n "$id" ] && [ -n "$dest" ] || die "用法: dev.sh shot <id> <本地路径> [边距]"
+  safe_id "$id" || die "实例 id 只能含小写字母、数字与连字符，最多 40 个：$id"
   mkdir -p "$SHOT_DIR"
   local remote="$WIN_DIR_SCP/shots/$id.png"
   cmd_run shot --id "$id" --out "$remote" --padding "$padding" --json
@@ -307,6 +360,9 @@ case "${1:-}" in
   put) [ $# -eq 3 ] || die "用法: dev.sh put <local> <remote>"; remote_copy "$2" "$HOST:$3" ;;
   ssh) shift; remote "$@" ;;
   # 先去 # 再并空行：并进来的那一行还没去过 #，要再补一刀。
-  *) sed -n '2,/^# 环境变量/p' "$0" \
-       | sed -e 's/^# \{0,1\}//' -e '/^环境变量/d' -e '/^$/N;/^\n$/D' -e 's/\n# \{0,1\}//' ;;
+  # 不带参数是在问用法；带了参数却不认识是用法错误，退出码 2，调用方才分得清。
+  *)
+    sed -n '2,/^# 环境变量/p' "$0" \
+      | sed -e 's/^# \{0,1\}//' -e '/^环境变量/d' -e '/^$/N;/^\n$/D' -e 's/\n# \{0,1\}//'
+    [ $# -eq 0 ] || exit 2 ;;
 esac

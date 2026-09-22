@@ -255,6 +255,22 @@ mod cases {
     }
 
     #[test]
+    fn a_water_mark_in_the_future_starts_over() {
+        let mut mind = settled(18);
+        // 存档里的喝水时刻在“未来”：两次启动之间系统时间被回拨过，那一刻不会再到了。
+        mind.water_mark = Some(UnixMs(3_600_000 + 3_600_000));
+        let c = ctx(3_600_000, 14 * 3600, Presence::Active);
+        assert!(mind.observe(&c, &[]).is_none());
+        assert_eq!(
+            mind.water_mark,
+            Some(c.now),
+            "从现在重新起算，不等墙钟走回那个时刻"
+        );
+        let due = ctx(c.now.0 + WATER_EVERY_MS, 15 * 3600, Presence::Active);
+        assert!(mind.observe(&due, &[]).is_some(), "一个间隔之后照常提醒");
+    }
+
+    #[test]
     fn marks_survive_save_and_restore() {
         let mut mind = settled(11);
         let c = ctx(9 * 3_600_000, 9 * 3600, Presence::Active);

@@ -53,6 +53,14 @@ pub fn load(path: &Path) -> io::Result<Vec<ReminderEntry>> {
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("提醒表读不出来：{e}")))?;
     // 命令行加提醒时已经验过时刻，手改文件可能写坏。坏了就报出来，不悄悄当零点，否则提醒会在另一个时间段响。
     for entry in &entries {
+        // 间隔为零等于每拍都到点：内核按表的顺序取第一条到点的，它会独占猫的说话，喝水提醒再也轮不上。
+        // 命令行与工具都不收零，只有手改才会出现。
+        if entry.every_ms == 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!("提醒表读不出来：{} 的 every_ms 是零", entry.id),
+            ));
+        }
         for (name, clock) in [("from", &entry.from), ("to", &entry.to)] {
             if let Some(clock) = clock
                 && parse_clock(clock).is_none()
@@ -359,6 +367,32 @@ mod cases {
             err.to_string().contains("r7") && err.to_string().contains("9h00"),
             "{err}"
         );
+        let _ = std::fs::remove_file(&path);
+    }
+
+    #[test]
+    fn zero_interval_in_the_file_is_reported() {
+        let path = temp_dir("zero").with_extension("json");
+        let _ = std::fs::remove_file(&path);
+        // 手改成零间隔：不拦的话这条提醒每个冷静期一到就响，后面的喝水提醒永远排不上。
+        std::fs::write(
+            &path,
+            r#"[{"id":"r7","text":"站起来","every_ms":0,"from":null,"to":null}]"#,
+        )
+        .unwrap();
+        let err = load(&path).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+        assert!(
+            err.to_string().contains("r7") && err.to_string().contains("every_ms"),
+            "{err}"
+        );
+        // 正常间隔的不受影响。
+        std::fs::write(
+            &path,
+            r#"[{"id":"r7","text":"站起来","every_ms":60000,"from":null,"to":null}]"#,
+        )
+        .unwrap();
+        assert_eq!(load(&path).unwrap().len(), 1);
         let _ = std::fs::remove_file(&path);
     }
 

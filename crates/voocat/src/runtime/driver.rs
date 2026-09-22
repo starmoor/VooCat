@@ -19,6 +19,20 @@ use super::{App, ControlRequest, brain, control, render};
 
 /// 动作类工具：改的是数值或行为。一轮回复里同一种只做一次，见 `use_brain_reply`。
 const BODY_TOOLS: &[&str] = &["stretch", "pounce", "drink", "eat"];
+/// 一轮回复里最多执行这么多个工具。条数由模型给，一条流的上限是 4 MiB，不封顶的话发疯的服务端
+/// 能让主循环抢几万次提醒表的锁，猫在这期间一动不动。正常的回复只有零到三个。
+pub(super) const MAX_TOOL_CALLS_PER_REPLY: usize = 16;
+/// 控制请求进日志时最多抄这么多字。管道上的一行最长 64 KiB。
+const REQUEST_BRIEF_CHARS: usize = 120;
+
+/// 请求的开头一段，进日志用。
+fn brief(line: &str) -> String {
+    let mut out: String = line.chars().take(REQUEST_BRIEF_CHARS).collect();
+    if line.chars().nth(REQUEST_BRIEF_CHARS).is_some() {
+        out.push('…');
+    }
+    out
+}
 
 impl App {
     /// 把窗口事件翻成内核事件。拖动中窗口跟上之前会攒下好几条光标消息，只取最后一条。
@@ -94,7 +108,17 @@ impl App {
                 Ok(control) => control::handle(self, control),
                 Err(message) => control::error(&message),
             };
-            let _ = request.reply.send(reply.to_string());
+            if request.reply.send(reply.to_string()).is_err() {
+                // 管道线程等满 5 秒已经回过“主循环超时未回应”，这句没人收了。请求照样办过了，
+                // 留一句才对得上账：主循环被菜单或等锁卡住的那几秒里命令行看到的是失败，stop 其实已经生效。
+                self.logger.warn(
+                    "control",
+                    &format!(
+                        "控制请求办完了但没人收回复，命令行那边已经按超时回去：{}",
+                        brief(&request.line)
+                    ),
+                );
+            }
         }
     }
 
@@ -371,10 +395,15 @@ impl App {
 
     pub(super) fn use_brain_reply(&mut self, ask: brain::Ask, result: whisker_llm::ChatOutcome) {
         let mut done: Vec<&str> = Vec::new();
-        for call in &result.tool_calls {
+        let skipped = result
+            .tool_calls
+            .len()
+            .saturating_sub(MAX_TOOL_CALLS_PER_REPLY);
+        for call in result.tool_calls.iter().take(MAX_TOOL_CALLS_PER_REPLY) {
             let name = call.function.name.as_str();
             // 同一种动作一轮只做一次：模型一轮里连叫十次 eat，数值夹住了，体重却一口涨五点。
-            // 模型看不到工具的结果，拦下的只记进日志。记事与加提醒每一份参数都不一样，不限。
+            // 模型看不到工具的结果，拦下的只记进日志。记事与加提醒每一份参数都不一样，不受这条管，
+            // 只受下面那个一轮总数的上限管。
             let body = BODY_TOOLS.contains(&name);
             let repeated = body && done.contains(&name);
             if body && !repeated {
@@ -390,6 +419,15 @@ impl App {
                 &format!(
                     "{} {} {}",
                     call.function.name, call.function.arguments, note
+                ),
+            );
+        }
+        if skipped > 0 {
+            self.logger.warn(
+                "tool",
+                &format!(
+                    "这一轮回了 {} 个工具调用，只做前 {MAX_TOOL_CALLS_PER_REPLY} 个，其余 {skipped} 个不做",
+                    result.tool_calls.len()
                 ),
             );
         }

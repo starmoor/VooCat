@@ -132,6 +132,14 @@ const ACTIVITY_HALF_LIFE_MS: f64 = 10_000.0;
 const MAX_DT_MS: u64 = 5_000;
 /// 光标速度平滑系数。
 const SPEED_SMOOTH: f32 = 0.2;
+/// 相邻两个采样至少隔这么久才拿来量速度。轮询率高的鼠标一两毫秒就报一次位置，逐拍量出来全是舍入噪声，
+/// 所以挨得近的采样先攒着，基准不动，凑够这么久再一起算。
+const MIN_SPEED_SAMPLE_MS: u64 = 8;
+/// 隔了这么久以上的一次移动不算连续移动，只换基准不记速度。
+const MAX_SPEED_SAMPLE_MS: u64 = 1000;
+/// 一毫秒挪过这么多像素不是手在动，比如程序改了光标位置。同样只换基准，不然下一次量速度会量出一次瞬移。
+/// 按人手急甩的速度估算离这条线还很远，未实测。
+const WARP_PX_PER_MS: f32 = 200.0;
 /// 工作刻度的粒度，分钟。
 pub const WORK_STREAK_STEP_MIN: u32 = 25;
 
@@ -212,15 +220,22 @@ impl Perception {
 
     /// 光标动了。速度只在时间与位移都合理时更新，免得瞬移算成高速。
     pub fn cursor_moved(&mut self, pos: Point, now: MonoMs) {
+        let mut anchor = Some((pos, now));
         if let Some((last, at)) = self.last_cursor {
             let dt_ms = now.0.saturating_sub(at.0);
-            if (8..=1000).contains(&dt_ms) {
-                let dist = (((pos.x - last.x).pow(2) + (pos.y - last.y).pow(2)) as f32).sqrt();
-                let speed = dist * 1000.0 / dt_ms as f32;
+            if dt_ms > MAX_SPEED_SAMPLE_MS {
+                // 隔得太久：只换基准。
+            } else if dt_ms >= MIN_SPEED_SAMPLE_MS {
+                let speed = distance_px(last, pos) * 1000.0 / dt_ms as f32;
                 self.cursor_speed += (speed - self.cursor_speed) * SPEED_SMOOTH;
+            } else if dt_ms > 0 && distance_px(last, pos) > WARP_PX_PER_MS * dt_ms as f32 {
+                // 瞬移：只换基准。
+            } else {
+                // 同一毫秒里或者挨得太近：基准不动，下一段连着这一段一起量。
+                anchor = self.last_cursor;
             }
         }
-        self.last_cursor = Some((pos, now));
+        self.last_cursor = anchor;
         self.cursor = Some(pos);
     }
 
@@ -252,7 +267,8 @@ impl Perception {
         let from = self.focus.as_ref().map(|f| f.category);
         let mut closed_now = self.focus.take();
         if let Some(current) = closed_now.as_mut() {
-            current.end = now;
+            // 终点不早于起点：往回拨过的注入事件可以比起点的时刻还早，那样的时段落盘是一条负长度。
+            current.end = now.max(current.start);
             // 刚才那段太短：新窗口又回到之前那段同一件事，就把它并回去，否则留着等确认。
             let absorb = current.duration_ms() < MIN_SPAN_MS
                 && self
@@ -261,7 +277,7 @@ impl Perception {
                     .is_some_and(|p| p.app == info.name && p.category == info.category);
             if absorb {
                 if let Some(pending) = self.pending.as_mut() {
-                    pending.end = now;
+                    pending.end = now.max(pending.end);
                 }
                 closed_now = None;
             }
@@ -307,7 +323,7 @@ impl Perception {
     /// 工作累计不在这里清，由 tick 里的休息判定按时间差处理。
     pub fn interrupt(&mut self, now: UnixMs) {
         if let Some(mut current) = self.focus.take() {
-            current.end = now;
+            current.end = now.max(current.start);
             self.confirm(current);
         }
         if let Some(pending) = self.pending.take() {
@@ -468,6 +484,13 @@ impl Perception {
 
 /// 没在工作上这么久就认为休息了：切去了别的类目，或者人发呆、离开。工作累计清零。
 const WORK_BREAK_MS: u64 = 5 * 60 * 1000;
+
+/// 两点间的距离，像素。先放宽到 64 位再平方，多屏布局里坐标的正负差再大也不溢出。
+fn distance_px(a: Point, b: Point) -> f32 {
+    let dx = i64::from(b.x) - i64::from(a.x);
+    let dy = i64::from(b.y) - i64::from(a.y);
+    ((dx * dx + dy * dy) as f32).sqrt()
+}
 
 #[cfg(test)]
 mod tests;

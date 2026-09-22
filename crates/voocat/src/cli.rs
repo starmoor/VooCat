@@ -282,10 +282,21 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
             &Opts::parse(&tail, &["out", "scale", "pose", "say"], &[])?,
             json,
         ),
-        Some("run") => settle(
-            runtime::run(run_options(&Opts::parse(&tail, RUN_VALUES, RUN_FLAGS)?)?),
-            json,
-        ),
+        Some("run") => {
+            let code = settle(
+                runtime::run(run_options(&Opts::parse(&tail, RUN_VALUES, RUN_FLAGS)?)?),
+                json,
+            )?;
+            // --json 时 stdout 只有一行 JSON。同 id 的实例已在跑是 run 唯一没经 runtime_failure 的失败出口，
+            // 退出码照给，再补这一行，调用方不用靠退出码猜原因。
+            if json && code == runtime::EXIT_ALREADY_RUNNING {
+                println!(
+                    "{}",
+                    serde_json::json!({"ok": false, "error": "同 id 的实例已在跑", "code": code})
+                );
+            }
+            Ok(code)
+        }
         Some("status") => run_command(
             commands::control::status,
             &Opts::parse(&tail, &["id"], &[])?,

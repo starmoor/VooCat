@@ -2,7 +2,7 @@
 //! 回调返回 false 可以中途取消，长回复不至于把人钉在原地。
 
 use std::{
-    io::{BufRead, BufReader, Read},
+    io::{self, BufRead, BufReader, Read},
     time::Duration,
 };
 
@@ -22,6 +22,12 @@ const MAX_STREAM_TIME: Duration = Duration::from_secs(600);
 const MAX_STREAM_BYTES: u64 = 4 * 1024 * 1024;
 /// 单行最多多少字节。对端不换行一直发的话，不设上限这一行会一直长下去。
 const MAX_LINE_BYTES: u64 = 1024 * 1024;
+/// 非 2xx 的正文最多读多少字节。`extract_error` 只看前 600 个字节；不设上限的话，
+/// 服务端没完没了地回错误页，工作线程就一路读进内存。回环上实测无上限的读法读了 64 秒才返回，
+/// 那套配置里整条流的总时长是 30 秒，并没有止住它，原因没查。
+const MAX_ERROR_BODY_BYTES: usize = 64 * 1024;
+/// 模型列表的正文最多读多少字节。大服务商的列表带元数据能到上百 KB，给 1 MiB。
+const MAX_MODELS_BODY_BYTES: usize = 1024 * 1024;
 /// 短于这个长度的 key 不打码：换了会把消息里碰巧相同的字也吃掉。真 key 都远比它长。
 const MIN_KEY_TO_REDACT: usize = 4;
 
@@ -163,7 +169,9 @@ impl Client {
             .map_err(|e| LlmError::from(e).redacted(key))?;
         let status = response.status().as_u16();
         if !(200..300).contains(&status) {
-            let text = response.body_mut().read_to_string().unwrap_or_default();
+            let mut body = response.body_mut().as_reader();
+            let text = read_bounded(&mut body, MAX_ERROR_BODY_BYTES)
+                .unwrap_or_else(|e| format!("（错误正文读不出来：{e}）"));
             return Err(LlmError::Status(status, extract_error(&text)).redacted(key));
         }
         let reader = BufReader::new(response.body_mut().as_reader());
@@ -234,7 +242,9 @@ impl Client {
             .call()
             .map_err(|e| LlmError::from(e).redacted(key))?;
         let status = response.status().as_u16();
-        let text = response.body_mut().read_to_string().unwrap_or_default();
+        let mut body = response.body_mut().as_reader();
+        let text = read_bounded(&mut body, MAX_MODELS_BODY_BYTES)
+            .map_err(|e| LlmError::Transport(format!("模型列表读不回来：{e}")))?;
         if !(200..300).contains(&status) {
             return Err(LlmError::Status(status, extract_error(&text)).redacted(key));
         }
@@ -316,6 +326,17 @@ fn read_line(
         }
     }
     Ok(read)
+}
+
+/// 读一段定不了长度的正文，最多 `max` 字节，多的丢掉。不是 UTF-8 的字节换成替换符，不因为一个坏字节整段丢掉。
+/// 读到一半出错就把原因交出去，由调用方决定是带进错误消息还是报错：以前一律当空串，
+/// 超时与断流都被后面那句“不是 JSON”盖住。
+fn read_bounded(body: &mut impl Read, max: usize) -> io::Result<String> {
+    // 多读一个字节，才分得清“正好到上限”与“超了”。
+    let mut bytes = Vec::new();
+    (&mut *body).take(max as u64 + 1).read_to_end(&mut bytes)?;
+    bytes.truncate(max);
+    Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
 /// 从错误正文里挖出人能看懂的那句。OpenAI 风格是 `error.message`，GLM 有时是顶层 `msg`。

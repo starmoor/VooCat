@@ -250,6 +250,29 @@ mod cases {
     }
 
     #[test]
+    fn a_vertical_step_keeps_the_heading() {
+        let mut perception = Perception::new();
+        perception.presence = Presence::Active;
+        // 窝在正下方，累坏的猫直直往下走。
+        let mut b = BehaviorState::new(Point::new(500, 752), 3);
+        b.facing_left = true;
+        let mut c = ctx(&perception, Rect::new(500, 200, 192, 288));
+        c.needs.fatigue = 90.0;
+        b.tick(MonoMs(0), 0, &c);
+        assert_eq!(b.current, Behavior::Walk);
+        b.tick(MonoMs(83), 83, &c);
+        assert!(b.facing_left, "竖直走不该把朝左的猫翻成朝右");
+        // 横向的一步照旧按前进方向定朝向：窝在右边，朝左的猫转身朝右。
+        let mut b = BehaviorState::new(Point::new(900, 752), 3);
+        b.facing_left = true;
+        let mut c = ctx(&perception, Rect::new(500, 752, 192, 288));
+        c.needs.fatigue = 90.0;
+        b.tick(MonoMs(0), 0, &c);
+        b.tick(MonoMs(83), 83, &c);
+        assert!(!b.facing_left, "往右走该朝右");
+    }
+
+    #[test]
     fn bubble_expires() {
         let mut b = BehaviorState::new(Point::new(0, 0), 1);
         b.say("喵", MonoMs(10), 1000);

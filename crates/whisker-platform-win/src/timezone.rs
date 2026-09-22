@@ -4,7 +4,7 @@ use whisker_core::time::UnixMs;
 use windows::Win32::Foundation::{FILETIME, SYSTEMTIME};
 use windows::Win32::System::Time::{
     DYNAMIC_TIME_ZONE_INFORMATION, FileTimeToSystemTime, GetDynamicTimeZoneInformation,
-    SystemTimeToFileTime, SystemTimeToTzSpecificLocalTimeEx,
+    SystemTimeToFileTime, SystemTimeToTzSpecificLocalTimeEx, TIME_ZONE_ID_INVALID,
 };
 
 /// FILETIME 是自 1601-01-01 起的 100 纳秒计数，与 Unix epoch 相差这么多。
@@ -29,7 +29,11 @@ fn try_offset(unix: UnixMs) -> Option<i32> {
         let mut utc = SYSTEMTIME::default();
         FileTimeToSystemTime(&utc_ft, &mut utc).ok()?;
         let mut tz = DYNAMIC_TIME_ZONE_INFORMATION::default();
-        GetDynamicTimeZoneInformation(&mut tz);
+        // 拿不到时区时结构体还是零，接着算出来的偏移恰好也是零。结果一样，但那是指针没填上，
+        // 不是真的在零时区，按失败走，别让它冒充成功。
+        if GetDynamicTimeZoneInformation(&mut tz) == TIME_ZONE_ID_INVALID {
+            return None;
+        }
         let mut local = SYSTEMTIME::default();
         SystemTimeToTzSpecificLocalTimeEx(Some(&tz), &utc, &mut local).ok()?;
         let mut local_ft = FILETIME::default();

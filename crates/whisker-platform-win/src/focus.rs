@@ -5,6 +5,7 @@ use std::{cell::RefCell, collections::HashMap, io};
 use whisker_platform::info::ForegroundInfo;
 use whisker_platform::surface::UiEvent;
 use windows::Win32::Foundation::{CloseHandle, HWND};
+use windows::Win32::System::SystemInformation::GetTickCount64;
 use windows::Win32::System::Threading::{
     OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
@@ -18,12 +19,15 @@ use windows::core::PWSTR;
 use crate::window;
 
 thread_local! {
-    /// 进程 id 到可执行文件路径。同一个进程的窗口会反复切换，别每次都开进程句柄。
-    static PATHS: RefCell<HashMap<u32, String>> = RefCell::new(HashMap::new());
+    /// 进程 id 到可执行文件路径，连同记下它的滴答数。同一个进程的窗口会反复切换，别每次都开进程句柄。
+    static PATHS: RefCell<HashMap<u32, (String, u64)>> = RefCell::new(HashMap::new());
 }
 
 /// 路径缓存的上限，超过就整表清空。
 const PATH_CACHE_MAX: usize = 256;
+/// 一条路径最多信这么久，毫秒。进程退出后系统会把它的 pid 发给新来的进程，
+/// 一直信下去，那个新程序的窗口就全记在原来那个程序名下。过期重查，记错的时间有上限。
+const PATH_CACHE_TTL_MS: u64 = 60_000;
 
 pub struct ForegroundHook(HWINEVENTHOOK);
 
@@ -93,7 +97,16 @@ pub fn foreground() -> Option<ForegroundInfo> {
 
 /// 某个进程的可执行文件路径。查不到返回 None，比如系统进程没有权限。
 pub(crate) fn process_path(pid: u32) -> Option<String> {
-    if let Some(path) = PATHS.with(|cache| cache.borrow().get(&pid).cloned()) {
+    // SAFETY: 只读系统滴答数。
+    let now = unsafe { GetTickCount64() };
+    let cached = PATHS.with(|cache| {
+        cache
+            .borrow()
+            .get(&pid)
+            .filter(|(_, at)| now.saturating_sub(*at) < PATH_CACHE_TTL_MS)
+            .map(|(path, _)| path.clone())
+    });
+    if let Some(path) = cached {
         return Some(path);
     }
     // SAFETY: 进程句柄在本块内打开并关闭，缓冲区是本栈帧的。
@@ -116,7 +129,7 @@ pub(crate) fn process_path(pid: u32) -> Option<String> {
         if cache.len() >= PATH_CACHE_MAX {
             cache.clear();
         }
-        cache.insert(pid, path.clone());
+        cache.insert(pid, (path.clone(), now));
     });
     Some(path)
 }
