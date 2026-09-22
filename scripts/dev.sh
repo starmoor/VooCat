@@ -48,19 +48,31 @@ esac
 # 2026-12-15 一天遇到两次，根因没查，所以每条远程调用都限时。
 # 子进程继承 stdin，send_script 靠重定向喂脚本；被信号杀死的按 shell 的惯例报 128 加信号编号。
 # 超时在 stderr 上说一声：124 本身分不清是 ssh 没收尾还是别的，而根因还没查。
+# 杀的是整个进程组，不只直接子进程：scp 会再拉一个 ssh 跑 sftp，只杀 scp 的话那个 ssh 成了孤儿继续挂着，
+# 手里还攥着管道的写端，外面接在后面的 tail 就永远等不到结束。
 bounded() {
   local secs="$1"; shift
   perl -e '
+    use POSIX qw(setpgid);
     my ($secs, @cmd) = @ARGV;
     my $pid = fork;
     exit 127 unless defined $pid;
-    if ($pid == 0) { exec @cmd or exit 127 }
+    if ($pid == 0) {
+      setpgid(0, 0) or exit 127;
+      exec @cmd or exit 127;
+    }
     my $what = $cmd[0] . ($cmd[0] eq "ssh" && @cmd > 1 ? " $cmd[1]" : "");
-    $SIG{ALRM} = sub {
-      print STDERR "dev: $what 超过 $secs 秒没结束，已掐掉\n";
-      kill "KILL", $pid;
-      exit 124;
+    # 子进程自成一组后收不到终端的 Ctrl-C，由这里代为转达。
+    my $stop = sub {
+      my ($note, $code) = @_;
+      print STDERR $note if $note;
+      kill "KILL", -$pid;
+      waitpid $pid, 0;
+      exit $code;
     };
+    $SIG{ALRM} = sub { $stop->("dev: $what 超过 $secs 秒没结束，已掐掉\n", 124) };
+    $SIG{INT}  = sub { $stop->("", 130) };
+    $SIG{TERM} = sub { $stop->("", 143) };
     alarm $secs;
     waitpid $pid, 0;
     exit(($? & 127) ? 128 + ($? & 127) : $? >> 8);
