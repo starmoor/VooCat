@@ -180,10 +180,16 @@ impl ModHost {
                 return reports;
             }
         };
-        // 目录顺序按名字排，钩子的先后才稳定。
+        // 目录顺序按名字排，钩子的先后才稳定。点开头的目录是导入到一半的暂存与换下来的旧版，不算 mod。
         let mut dirs: Vec<PathBuf> = entries
             .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-            .filter(|path| path.is_dir())
+            .filter(|path| {
+                path.is_dir()
+                    && path
+                        .file_name()
+                        .and_then(|name| name.to_str())
+                        .is_none_or(|name| !name.starts_with('.'))
+            })
             .collect();
         dirs.sort();
         for dir in dirs {

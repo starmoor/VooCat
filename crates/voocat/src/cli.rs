@@ -34,6 +34,8 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   mod list            列出实例装了的 mod，没装上的附原因，--id 选实例
   mod reload          让实例重读 mods 目录
   mod check <目录>    不起实例，把一个 mod 目录装一遍，报出它登记的工具、钩子与定时器
+  mod import <zip>    装一个 mod 包，--force 换掉同 id 的旧版，装完让运行中的实例重载
+  mod export <id>     把装着的 mod 打成 zip，--out 给路径，不给是当前目录下的 <id>.zip
   usage               读某一天的使用记录汇总，--day 2026-12-15，默认今天
   llm ping            探活：读大模型配置，发一句最短的话
   chat                跟猫说一句话，--text 话；回答出现在猫的气泡与日志里
@@ -189,6 +191,13 @@ fn run_options(opts: &Opts) -> Result<RunOptions, String> {
     })
 }
 
+/// 子命令后面第 `index` 个位置参数。以 `--` 开头的是选项，不算。
+fn positional<'a>(tail: &'a [&'a str], index: usize) -> Option<&'a str> {
+    tail.get(index)
+        .copied()
+        .filter(|arg| !arg.starts_with("--"))
+}
+
 /// 各命令的 io::Error 统一转成退出码。用法错误上抛，main 记 2；其余是运行失败，记 1。
 fn settle(result: io::Result<i32>, json: bool) -> Result<i32, String> {
     match result {
@@ -275,11 +284,25 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
             ),
             // 目录是位置参数，跟在 check 后面。
             Some("check") => {
-                let dir = tail.get(1).copied().filter(|arg| !arg.starts_with("--"));
+                let dir = positional(&tail, 1);
                 Opts::parse(tail.get(2..).unwrap_or(&[]), &[], &[])?;
                 settle(commands::mods::check(dir, json), json)
             }
-            _ => Err("用法：voocat mod list | reload | check <目录>".into()),
+            // zip 文件与 id 是位置参数，跟在子命令后面。
+            Some("import") => {
+                let zip = positional(&tail, 1);
+                let opts = Opts::parse(tail.get(2..).unwrap_or(&[]), &["instance"], &["force"])?;
+                settle(commands::pack::import(zip, &opts, json), json)
+            }
+            Some("export") => {
+                let id = positional(&tail, 1);
+                let opts = Opts::parse(tail.get(2..).unwrap_or(&[]), &["out"], &["force"])?;
+                settle(commands::pack::export(id, &opts, json), json)
+            }
+            _ => Err(
+                "用法：voocat mod list | reload | check <目录> | import <zip> [--force] | export <id> [--out 路径]"
+                    .into(),
+            ),
         },
         Some("sim-tool") => run_command(
             commands::mods::sim_tool,
@@ -474,6 +497,10 @@ mod tests {
             &["mod", "check"],
             &["mod", "check", "--nope"],
             &["mod", "list", "extra"],
+            &["mod", "import"],
+            &["mod", "export"],
+            &["mod", "export", ".."],
+            &["mod", "import", "x.zip", "--nope"],
             &["sim-tool"],
             &["sim-tool", "--name", "x", "--args", "not json"],
             &["sim-tool", "--name", "x", "--args", "[1]"],

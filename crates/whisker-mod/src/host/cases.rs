@@ -740,3 +740,26 @@ fn null_in_json_is_nil_in_lua_not_a_userdata() {
     // 不给参数也一样，整份是 nil 时连 args 本身都不该是 userdata。
     assert!(host.call_tool("prober__probe", json!(null)).is_ok());
 }
+
+#[test]
+fn directories_starting_with_a_dot_are_not_mods() {
+    let fx = fixture();
+    fx.add(
+        "real",
+        "permissions = [\"speak\"]\n",
+        "voocat.tool { name = \"ping\", description = \"x\", run = function() end }",
+    );
+    // 导入到一半的暂存目录、换下来的旧版，都不是 mod，不该出现在报告里。
+    std::fs::create_dir_all(fx.root.join(".staging-123")).unwrap();
+    std::fs::create_dir_all(fx.root.join(".replaced-old-123")).unwrap();
+    let (host, reports) = ModHost::load(
+        &fx.root,
+        Rc::new(HostFns {
+            state: Rc::new(|| json!({})),
+            now_ms: Rc::new(|| 0),
+        }),
+    );
+    assert_eq!(reports.len(), 1, "{reports:?}");
+    assert!(reports[0].ok);
+    assert_eq!(host.active_count(), 1);
+}
