@@ -378,7 +378,7 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
     // 提醒表坏了不该拦住一只猫。记一笔，先不带提醒跑，主人改好文件后 reminder add 会通知重读。
     if let Err(e) = app.reload_reminders() {
         app.logger
-            .warn("run", &format!("提醒表读不出来，先不带提醒运行：{e}"));
+            .warn("run", &format!("先不带提醒运行，提醒表的问题在这里：{e}"));
     }
     // 大模型与记忆都从档案和配置里来。没配大模型时记忆留着，配上就用。
     let persona_path = app.dirs.config_dir().join("persona.toml");

@@ -20,7 +20,7 @@
 #   put <local> <remote>   把单个文件送到 Windows，比如配置与 mod 包
 #   ssh <cmd...>       在 Windows 的 pwsh 里直接执行一行命令，不经校验，应急用
 #
-# 环境变量: FORCE=1 忽略 ps 脚本校验失败。
+# 环境变量: FORCE=1 忽略 ps 脚本校验失败。SSH_TIMEOUT=秒 单次远程调用的上限，默认 60。
 
 set -euo pipefail
 
@@ -29,12 +29,33 @@ cd "$ROOT"
 
 TARGET="x86_64-pc-windows-gnu"
 HOST="win"
+SSH_TIMEOUT="${SSH_TIMEOUT:-60}"
 WIN_DIR_PS='C:\dev\VooCat'
 WIN_DIR_SCP="C:/dev/VooCat"
 EXE="dist/voocat.exe"
 SHOT_DIR="$ROOT/dist/shots"
 
 die() { echo "dev: $*" >&2; exit 1; }
+
+# 限时跑一条命令，超时把它杀掉并返回 124，否则原样返回它的退出码。
+# Windows 的 sshd 偶发在远端命令跑完后不收尾：那边的进程都没了，Mac 这边的 ssh 还在等。
+# 2026-12-15 一天遇到两次，根因没查，所以每条远程调用都限时。
+bounded() {
+  local secs="$1"; shift
+  perl -e '
+    my ($secs, @cmd) = @ARGV;
+    my $pid = fork;
+    exit 127 unless defined $pid;
+    if ($pid == 0) { exec @cmd or exit 127 }
+    $SIG{ALRM} = sub { kill "KILL", $pid; exit 124 };
+    alarm $secs;
+    waitpid $pid, 0;
+    exit(($? & 127) ? 128 + ($? & 127) : $? >> 8);
+  ' "$secs" "$@"
+}
+
+remote() { bounded "$SSH_TIMEOUT" ssh "$HOST" "$@"; }
+remote_copy() { bounded "$SSH_TIMEOUT" scp -q "$@"; }
 
 # 给 pwsh 的单引号字面量：内部的 ' 写成 ''。
 pw_quote() {
@@ -57,8 +78,8 @@ cmd_push() {
   [ -f "$EXE" ] || cmd_build
   # 正在运行的 exe 不能被覆盖，先停默认 id 的实例；没在跑时 stop 返回 4 是正常的。
   cmd_run stop --id cat-1 >/dev/null 2>&1 || true
-  ssh "$HOST" "New-Item -ItemType Directory -Force $(pw_quote "$WIN_DIR_PS") | Out-Null" >/dev/null
-  scp -q "$EXE" "$HOST:$WIN_DIR_SCP/voocat.exe"
+  remote "New-Item -ItemType Directory -Force $(pw_quote "$WIN_DIR_PS") | Out-Null" >/dev/null
+  remote_copy "$EXE" "$HOST:$WIN_DIR_SCP/voocat.exe"
   echo "dev: pushed to $WIN_DIR_PS"
 }
 
@@ -66,8 +87,16 @@ cmd_run() {
   local quoted=()
   local a
   for a in "$@"; do quoted+=("$(pw_quote "$a")"); done
-  # pwsh 自己的退出码不跟原生命令走，必须显式 exit $LASTEXITCODE，否则 3、4 到不了 Mac。
-  ssh "$HOST" "& $(pw_quote "$WIN_DIR_PS\\voocat.exe") ${quoted[*]:-}; exit \$LASTEXITCODE"
+  # pwsh 自己的退出码不跟原生命令走，必须显式 exit $LASTEXITCODE，否则 3、4 都到不了 Mac。
+  local line="& $(pw_quote "$WIN_DIR_PS\\voocat.exe") ${quoted[*]:-}; exit \$LASTEXITCODE"
+  # 只读命令在 ssh 没收尾时重试一次，无害。会改状态的命令不重试，免得做两遍。
+  case "${1:-}" in
+    status|selftest|usage|version|help|list|frame|shot)
+      remote "$line" && return 0
+      echo "dev: ssh 没在 ${SSH_TIMEOUT} 秒内收尾，重试一次只读命令 ${1:-}" >&2
+      ;;
+  esac
+  remote "$line"
 }
 
 cmd_verify() {
@@ -136,7 +165,7 @@ send_script() {
     die "脚本未通过校验，修好再发；确认无害用 FORCE=1"
   fi
   f="$(ps_stdin_fix "$f")"
-  ssh "$HOST" 'pwsh -NoProfile -Command -' < "$f"
+  remote 'pwsh -NoProfile -Command -' < "$f"
   local code=$?
   rm -f "$f"
   return "$code"
@@ -209,7 +238,7 @@ cmd_out() {
   local id="${2:-}"
   [ -n "$id" ] || die "用法: dev.sh out <id>"
   # 明确用 UTF-8 读再原样输出，默认按系统代码页读会把中文搅乱。
-  ssh "$HOST" "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-Content -Encoding utf8 -Tail 300 '$WIN_DIR_PS\\logs\\$id.out' -ErrorAction SilentlyContinue"
+  remote "[Console]::OutputEncoding = [Text.Encoding]::UTF8; Get-Content -Encoding utf8 -Tail 300 '$WIN_DIR_PS\\logs\\$id.out' -ErrorAction SilentlyContinue"
 }
 
 cmd_shot() {
@@ -218,7 +247,7 @@ cmd_shot() {
   mkdir -p "$SHOT_DIR"
   local remote="$WIN_DIR_SCP/shots/$id.png"
   cmd_run shot --id "$id" --out "$remote" --padding "$padding" --json
-  scp -q "$HOST:$remote" "$dest"
+  remote_copy "$HOST:$remote" "$dest"
   echo "dev: shot saved to $dest"
 }
 
@@ -229,7 +258,7 @@ cmd_probe() {
     move|drag) ;;
     *) die "用法: dev.sh probe move <x> <y>，或 probe drag <x> <y> <dx> <dy>" ;;
   esac
-  scp -q scripts/win/probe-input.ps1 "$HOST:$WIN_DIR_SCP/probe-input.ps1"
+  remote_copy scripts/win/probe-input.ps1 "$HOST:$WIN_DIR_SCP/probe-input.ps1"
   local script
   script="$(mktemp -t voocat-probe).ps1"
   trap "rm -f '$script' '${script%.ps1}'" EXIT
@@ -274,9 +303,9 @@ case "${1:-}" in
   shot) cmd_shot "$@" ;;
   probe) cmd_probe "$@" ;;
   ps) cmd_ps "$@" ;;
-  pull) [ $# -eq 3 ] || die "用法: dev.sh pull <remote> <local>"; scp -q "$HOST:$2" "$3" ;;
-  put) [ $# -eq 3 ] || die "用法: dev.sh put <local> <remote>"; scp -q "$2" "$HOST:$3" ;;
-  ssh) shift; ssh "$HOST" "$@" ;;
+  pull) [ $# -eq 3 ] || die "用法: dev.sh pull <remote> <local>"; remote_copy "$HOST:$2" "$3" ;;
+  put) [ $# -eq 3 ] || die "用法: dev.sh put <local> <remote>"; remote_copy "$2" "$HOST:$3" ;;
+  ssh) shift; remote "$@" ;;
   # 先去 # 再并空行：并进来的那一行还没去过 #，要再补一刀。
   *) sed -n '2,/^# 环境变量/p' "$0" \
        | sed -e 's/^# \{0,1\}//' -e '/^环境变量/d' -e '/^$/N;/^\n$/D' -e 's/\n# \{0,1\}//' ;;
