@@ -29,7 +29,7 @@ scripts/dev.sh pull <remote> <local>
 
 1. 读状态表和要改的模块，认领一轮。状态只能是未开始、进行中、完成、已复审。
 2. 开发。一个逻辑改动一次 commit。
-3. 改了文件结构就跑 `cargo run -p xtask -- index`，`scripts/dev.sh check` 必须绿。check 没绿不要 commit。
+3. 改了文件结构就跑 `cargo run -p xtask -- index`，`scripts/dev.sh check` 必须绿，没绿不要 commit。
 4. 起子代理做代码审查，协议见下节。修完再 commit。
 5. 在 `docs/ROADMAP.md` 写状态与验收记录。验收记录只写实测到的，没实测的写未实测。
 
@@ -58,6 +58,6 @@ scripts/dev.sh pull <remote> <local>
 
 - 只碰已知端口，不扫端口。
 - PowerShell 脚本只能写 ASCII，首行设 UTF-8 输出编码，走 `scripts/dev.sh ps`。
-- SSH 落在 session 0，带窗口的实例用 `scripts/dev.sh launch` 投到交互会话，再用 `run status`、`run frame`、`run sim-*` 从 SSH 这边验证。交互会话可能是断开连接的 RDP 会话，真实鼠标输入验不了，看到光标查询报拒绝访问就是这个原因，不是 bug。细节见 `ARCHITECTURE.md` 第 9 节。
+- SSH 落在 session 0，带窗口的实例用 `scripts/dev.sh launch` 投到交互会话，再用 `run status`、`run frame`、`run sim-*` 从 SSH 这边验证。交互会话可能是断开连接的 RDP 会话：真实鼠标输入验不了，光标查询报拒绝访问是这个原因，不是 bug。细节见 `ARCHITECTURE.md` 第 9 节。
 - Mac 上取回的输出含中文时，管道里的 `sed` 要加 `LC_ALL=C`，否则报非法字节序列。
 - 用户限定尝试次数时严格照做，不自行重试。

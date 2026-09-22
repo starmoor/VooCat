@@ -65,8 +65,8 @@ ADR-003 定了脚本语言，这里定边界。备选：把 Lua VM 塞进内核�
 
 - mod 不进内核。内核仍是单线程确定性状态机，mod 与大模型一样从外面接进去：读现状、交意图，意图再翻成 Event 喂回内核。mod 写坏了，内核的状态不会坏。
 - 一个 mod 一个 Lua 实例。全局表互相看不见，指令预算与内存上限按实例算，权限也按实例查。多花的那点内存换来实现简单。
-- 标准库只放 table、string、utf8、math、coroutine。`io`、`os`、`require`、`dofile`、`load` 一概不给，2026-12-15 实测 mlua 的 `ALL_SAFE` 仍带着它们，所以按白名单装。
-- 防失控三道闸：指令预算靠 `set_hook` 每一万条指令查一次，超了抛错；内存上限靠 `set_memory_limit`；一次回调超时或出错只作废这一次，实例照常跑。指令预算与标准库白名单 2026-12-15 在 Windows 上实测过；内存上限只确认了接口调得通，撑爆它的用例未实测，R6 的单元测试里补。
+- 标准库只放 table、string、utf8、math。`io`、`os`、`require`、`dofile`、`load` 一概不给，2026-12-15 实测 mlua 的 `ALL_SAFE` 仍带着它们，所以按白名单装。coroutine 也不给：指令预算的 hook 按线程挂，mod 自己开协程就绕过去了。
+- 防失控四道闸，都是 `whisker-mod` 的单元测试，2026-12-15 在 Mac 上跑过：指令预算靠 `set_hook` 每一万条指令查一次，超了抛错；内存上限靠 `set_memory_limit`；`string.find` 这类模式匹配是 C 里跑的，hook 不响，所以被查的字符串超过 8 KB 直接拒掉；一次回调出错只作废这一次，连续五次才把这个 mod 停到下次重载。Windows 上只实测过指令预算与白名单，其余几项的真机验证在 R6a 做。
 - mod 只认一个入口表 `voocat`。登记类在加载时调：`voocat.tool`、`voocat.on`、`voocat.every`、`voocat.look`、`voocat.persona`。动作类在回调里调：`voocat.say`、`voocat.act`、`voocat.set_reminder`、`voocat.remember`、`voocat.state`、`voocat.read`。没有登记的能力调不到，动作类逐个查权限。
 - 权限在 `mod.toml` 里声明：`speak`、`act`、`reminders`、`memory`、`state`、`assets`、`appearance`。登记工具不需要权限，工具体里能做什么由这几项决定。
 - mod 的工具直接进大模型的工具表。大模型不需要知道哪个工具是谁提供的，mod 加一项本事，猫就多一项本事。
