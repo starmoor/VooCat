@@ -230,6 +230,17 @@
 | crates/whisker-llm/src/message.rs | 对话消息与工具定义。字段名与 OpenAI 的格式一致，序列化后直接进请求体。 | 167 |
 | crates/whisker-llm/src/provider.rs | 服务商预设与配置。统一按 OpenAI 兼容格式说话，差别只在地址、模型与几个开关。 | 216 |
 | crates/whisker-llm/src/sse.rs | SSE 流的解析：把一行行 `data:` 攒成文字、推理与工具调用。 | 241 |
+| **whisker-mod** | | |
+| crates/whisker-mod/src/api.rs | 宿主接口：mod 眼里的 `voocat` 表。登记类只在 init.lua 里有效，动作类逐个查权限， | 427 |
+| crates/whisker-mod/src/assets.rs | 素材：mod 读自己目录里的文件。名字只能是文件名，不许带路径，大小有上限。 | 101 |
+| crates/whisker-mod/src/error.rs | mod 侧的错误：哪个 mod、出了什么事。装不上与跑出错分开，前者整个 mod 不加载。 | 47 |
+| crates/whisker-mod/src/host/cases.rs | 宿主的测试：装 mod、调工具、钩子改话、定时器、跑飞与越权被拦。 | 533 |
+| crates/whisker-mod/src/host.rs | 宿主：从 mods 目录装 mod，管它们的沙箱与登记结果，把工具调用、钩子、定时器派进去， | 489 |
+| crates/whisker-mod/src/intent.rs | 意图：mod 想让猫做的事。运行时把它们翻成内核的 Event，mod 自己碰不到内核。 | 44 |
+| crates/whisker-mod/src/lib.rs | mod 宿主：读 `mod.toml`，在每个 mod 自己的 Lua 沙箱里跑 `init.lua`， | 18 |
+| crates/whisker-mod/src/manifest.rs | `mod.toml`：一个 mod 的身份、权限与预算。字段写错、id 不合规都在这里拦下。 | 257 |
+| crates/whisker-mod/src/sandbox.rs | Lua 沙箱：白名单标准库、指令预算、内存上限。一个 mod 一个实例，全局表互相看不见。 | 104 |
+| crates/whisker-mod/src/tool.rs | 工具：mod 登记给大模型用的能力。清单进大模型的工具表，调用回到 mod 的回调。 | 73 |
 | **whisker-platform** | | |
 | crates/whisker-platform/src/headless.rs | Headless 平台：不碰 OS 的占位实现，给测试与非 Windows 目标用。 | 107 |
 | crates/whisker-platform/src/info.rs | 平台查到的事实：会话、内存、显示器、前台窗口、可见窗口快照、会话事件、感知器报告。 | 159 |
