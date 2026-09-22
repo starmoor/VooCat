@@ -63,8 +63,8 @@ pub fn load_persona(path: &std::path::Path) -> (Persona, Option<String>) {
     }
 }
 
-/// 一句话的上限，与气泡的截断一致。
-pub const MAX_SPEECH_CHARS: usize = 48;
+/// 一句话的上限。气泡按内核的截断来，提示词里说的字数得是同一个数。
+pub const MAX_SPEECH_CHARS: usize = whisker_core::world::MAX_SPEECH_CHARS;
 
 fn clock(local: LocalTime) -> String {
     format!("{:02}:{:02}", local.0 / 3600, local.0 % 3600 / 60)

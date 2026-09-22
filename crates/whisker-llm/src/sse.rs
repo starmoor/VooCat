@@ -1,5 +1,5 @@
-//! SSE 流的解析：把一行行 `data:` 攒成文字、推理与工具调用。只认 chat/completions 的增量格式，
-//! 两家服务商在这一点上是一样的。
+//! SSE 流的解析：把一行行 `data:` 攒成文字、推理与工具调用。
+//! 只认 chat/completions 的增量格式，两家服务商在这一点上是一样的。
 
 use std::collections::BTreeMap;
 

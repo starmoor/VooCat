@@ -11,12 +11,18 @@ use crate::cli::Opts;
 pub fn ping(json: bool) -> io::Result<i32> {
     let dirs = AppDirs::detect()?;
     let outcome = (|| -> Result<(String, String), String> {
-        let llm = crate::llm_config::load(&dirs)
-            .map_err(|e| e.to_string())?
-            .ok_or_else(|| {
-                "没配大模型：写 config/llm.toml，或设环境变量 ZHIPU_API_KEY、DEEPSEEK_API_KEY"
-                    .to_string()
-            })?;
+        let llm = match crate::llm_config::choose(&dirs).map_err(|e| e.to_string())? {
+            crate::llm_config::Choice::Ready(llm) => llm,
+            crate::llm_config::Choice::Disabled => {
+                return Err("llm.toml 里 enabled = false，大模型是关着的".to_string());
+            }
+            crate::llm_config::Choice::Missing => {
+                return Err(
+                    "没配大模型：写 config/llm.toml，或设环境变量 ZHIPU_API_KEY、DEEPSEEK_API_KEY"
+                        .to_string(),
+                );
+            }
+        };
         let client = whisker_llm::Client::new(std::time::Duration::from_secs(30))
             .map_err(|e| e.to_string())?;
         let started = Instant::now();
@@ -60,6 +66,16 @@ pub fn chat(opts: &Opts, json: bool) -> io::Result<i32> {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "chat 的 --text 不能是空的",
+        ));
+    }
+    // 超长同样在连实例之前拦下，退出码才是 2。上限与实例那边是同一个常量。
+    if text.chars().count() > crate::runtime::MAX_CHAT_CHARS {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!(
+                "chat 的 --text 最多 {} 个字",
+                crate::runtime::MAX_CHAT_CHARS
+            ),
         ));
     }
     crate::commands::control::finish(

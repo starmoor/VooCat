@@ -4,8 +4,10 @@
 mod brain;
 mod context;
 mod control;
+pub(crate) use control::MAX_CHAT_CHARS;
 mod driver;
 mod sensors;
+mod status;
 
 use std::{
     hash::{DefaultHasher, Hash, Hasher},
@@ -373,7 +375,11 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
     )])?;
     app.relayout()?;
     app.load_saved(saved.as_ref(), opts.pos)?;
-    app.reload_reminders()?;
+    // 提醒表坏了不该拦住一只猫。记一笔，先不带提醒跑，主人改好文件后 reminder add 会通知重读。
+    if let Err(e) = app.reload_reminders() {
+        app.logger
+            .warn("run", &format!("提醒表读不出来，先不带提醒运行：{e}"));
+    }
     // 大模型与记忆都从档案和配置里来。没配大模型时记忆留着，配上就用。
     let persona_path = app.dirs.config_dir().join("persona.toml");
     let (persona, persona_warning) = context::load_persona(&persona_path);
@@ -383,23 +389,36 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
     let memory = brain::Memory {
         notes: saved.as_ref().map(|p| p.memory.clone()).unwrap_or_default(),
     };
-    match crate::llm_config::load(&app.dirs) {
-        Ok(Some(llm)) => match whisker_llm::Client::new(BRAIN_READ_TIMEOUT) {
-            Ok(client) => {
-                app.logger.info(
-                    "run",
-                    &format!("大模型 {}，配置来自 {}", llm.describe(), llm.source),
-                );
-                app.brain = Some(brain::Brain::start(client, llm.provider, memory, persona));
+    match crate::llm_config::choose(&app.dirs) {
+        Ok(crate::llm_config::Choice::Ready(llm)) => {
+            let described = llm.describe();
+            let source = llm.source.clone();
+            // 大模型是锦上添花：客户端起不来、线程起不来都不该拦住一只猫。
+            let started = whisker_llm::Client::new(BRAIN_READ_TIMEOUT)
+                .map_err(|e| e.to_string())
+                .and_then(|client| {
+                    brain::Brain::start(client, llm.provider, memory.clone(), persona.clone())
+                        .map_err(|e| e.to_string())
+                });
+            match started {
+                Ok(brain) => {
+                    app.logger
+                        .info("run", &format!("大模型 {described}，配置来自 {source}"));
+                    app.brain = Some(brain);
+                }
+                Err(e) => {
+                    app.logger
+                        .warn("run", &format!("大模型起不来，先用规则版：{e}"));
+                    app.memory_without_brain = memory;
+                }
             }
-            // 大模型是锦上添花，它的客户端起不来不该拦住一只猫。
-            Err(e) => {
-                app.logger
-                    .warn("run", &format!("大模型客户端起不来，先用规则版：{e}"));
-                app.memory_without_brain = memory;
-            }
-        },
-        Ok(None) => {
+        }
+        // 关掉与没配都是正常的，起不来才要人看。
+        Ok(crate::llm_config::Choice::Disabled) => {
+            app.logger.info("run", "配置里关了大模型，用规则版的心思");
+            app.memory_without_brain = memory;
+        }
+        Ok(crate::llm_config::Choice::Missing) => {
             app.logger.info("run", "没配大模型，用规则版的心思");
             app.memory_without_brain = memory;
         }
@@ -458,6 +477,15 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         }
     }
     app.save_profile();
+    // 在途的回复救不回来，留一句，事后查“那句怎么没说”有着落。
+    if let Some(brain) = app.brain.as_ref()
+        && brain.pending_count() > 0
+    {
+        app.logger.info(
+            "run",
+            &format!("退出时还有 {} 件没回话，丢下", brain.pending_count()),
+        );
+    }
     app.logger
         .info("run", &format!("退出，共上屏 {} 帧", app.frames));
     drop(app.surface);

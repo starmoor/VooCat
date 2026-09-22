@@ -168,8 +168,13 @@ impl App {
                         },
                     );
                     if !asked {
-                        self.logger
-                            .debug("llm", "上一件同类的事还没想完，这件不问了");
+                        if brain.is_dead() {
+                            self.logger.warn("llm", "大模型工作线程没了，这件事不问了");
+                        } else {
+                            // Info 不是 Debug：查“猫怎么没接话”时要看得见。
+                            self.logger
+                                .info("llm", "上一件同类的事还没想完，这件不问了");
+                        }
                     }
                 }
             }
@@ -343,15 +348,23 @@ impl App {
         for outcome in outcomes {
             match outcome.result {
                 Ok(result) => self.use_brain_reply(outcome.ask, result),
-                Err(e) => {
-                    // 两类问题的后果不一样：反应失败时规则版的话还在，聊天失败时主人什么都没等到。
-                    let left = match outcome.ask {
-                        brain::Ask::React { .. } => "规则版的话已经说了",
-                        brain::Ask::Chat { .. } => "主人这句话没答上",
-                    };
-                    self.logger
-                        .warn("llm", &format!("大模型没回话，{left}：{e}"));
-                }
+                Err(e) => match outcome.ask {
+                    // 反应失败时规则版的话还在，什么都不用补。
+                    brain::Ask::React { .. } => {
+                        self.logger
+                            .warn("llm", &format!("大模型没回话，规则版的话已经说了：{e}"));
+                    }
+                    // 聊天失败时主人什么都没等到，命令行却已经回了“已转告”。猫得吭一声，
+                    // 不然看起来像没听见。原因只进日志，气泡里不报错。
+                    brain::Ask::Chat { .. } => {
+                        self.logger
+                            .warn("llm", &format!("大模型没回话，主人这句没答上：{e}"));
+                        let now = self.clock.mono();
+                        if self.world.speech(now).is_none() {
+                            self.world.say("喵……我刚走神了，等会儿再说？", now, 4000);
+                        }
+                    }
+                },
             }
         }
     }
@@ -413,13 +426,20 @@ impl App {
         match name {
             // 名单要与 `BODY_TOOLS` 一致。
             "stretch" | "pounce" | "drink" | "eat" => {
-                let (event, done) = match name {
-                    "stretch" => (Event::Perform(Behavior::Stretch), "伸了个懒腰"),
-                    "pounce" => (Event::Perform(Behavior::Pounce), "扑了一下"),
-                    "drink" => (Event::Action(Action::Drink), "喝了口"),
-                    _ => (Event::Action(Action::Eat), "吃了口"),
+                // 伸懒腰与规则版的久坐提醒一致：动画加数值，不只是摆个样子。
+                let (events, done): (Vec<Event>, &str) = match name {
+                    "stretch" => (
+                        vec![
+                            Event::Action(Action::Stretch),
+                            Event::Perform(Behavior::Stretch),
+                        ],
+                        "伸了个懒腰",
+                    ),
+                    "pounce" => (vec![Event::Perform(Behavior::Pounce)], "扑了一下"),
+                    "drink" => (vec![Event::Action(Action::Drink)], "喝了口"),
+                    _ => (vec![Event::Action(Action::Eat)], "吃了口"),
                 };
-                match self.feed(vec![event]) {
+                match self.feed(events) {
                     Ok(()) => done.to_string(),
                     Err(e) => format!("没做成：{e}"),
                 }

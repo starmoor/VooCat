@@ -5,7 +5,6 @@
 use std::{io, path::PathBuf};
 
 use serde_json::{Value, json};
-use whisker_core::pose::Pose;
 use whisker_core::{
     event::Event,
     geom::{Point, Rect},
@@ -18,7 +17,7 @@ use whisker_core::{
 use super::App;
 
 /// 主人一句话的上限。它会整句进提示词与聊天历史，太长会把后面每一轮都撑大。
-const MAX_CHAT_CHARS: usize = 500;
+pub(crate) const MAX_CHAT_CHARS: usize = 500;
 
 #[derive(Debug)]
 pub(super) enum Control {
@@ -258,7 +257,7 @@ pub(super) fn parse(line: &str) -> Result<Control, String> {
 
 pub(super) fn handle(app: &mut App, control: Control) -> Value {
     match control {
-        Control::Status => status(app),
+        Control::Status => super::status::status(app),
         Control::Stop { reason } => stop(app, &reason),
         Control::Shot { path, padding } => shot(app, path, padding),
         Control::Frame { path } => frame(app, path),
@@ -340,7 +339,7 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
             }
             match failed {
                 Some(e) => error(&format!("动作出错：{e}")),
-                None => json!({"ok": true, "needs": needs_json(app)}),
+                None => json!({"ok": true, "needs": super::status::needs_json(app)}),
             }
         }
         Control::SimFocus { exe, title, secs } => {
@@ -388,53 +387,6 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
             }
         }
     }
-}
-
-fn status(app: &App) -> Value {
-    let pose = app.world.pose(app.clock.mono());
-    let rect = app.world.rect();
-    let memory = match app.platform.memory() {
-        Ok(m) => {
-            json!({"working_set_bytes": m.working_set_bytes, "private_bytes": m.private_bytes})
-        }
-        Err(e) => json!({ "error": e.to_string() }),
-    };
-    let session = match app.platform.session() {
-        Ok(s) => json!({"id": s.id, "interactive": s.interactive, "elevated": s.elevated}),
-        Err(e) => json!({ "error": e.to_string() }),
-    };
-    let monitors: Vec<Value> = app
-        .monitors
-        .iter()
-        .map(|m| json!({"bounds": rect_json(m.bounds), "work": rect_json(m.work), "primary": m.primary}))
-        .collect();
-    json!({
-        "ok": true,
-        "id": app.id,
-        "pid": std::process::id(),
-        "version": crate::cli::VERSION,
-        "platform": app.platform.name(),
-        "uptime_ms": app.clock.mono().0.saturating_sub(app.started.0),
-        "frames": app.frames,
-        "scale": app.scale,
-        "rect": rect_json(rect),
-        "work": rect_json(app.world.work()),
-        "click_through": app.world.click_through(),
-        "monitor": app.monitor,
-        "pose": pose_json(&pose),
-        "perception": perception_json(app),
-        "behavior": app.world.behavior().label(),
-        // 叫 notes 不叫 memory：同一份 JSON 顶上那个 memory 是进程的内存占用。
-        "llm": app.brain
-            .as_ref()
-            .map(|b| json!({"pending": b.pending_count(), "notes": b.memory.notes.len()})),
-        "needs": needs_json(app),
-        "speech": app.world.speech(app.clock.mono()).map(str::to_string),
-        "memory": memory,
-        "session": session,
-        "monitors": monitors,
-        "log": app.log_path,
-    })
 }
 
 fn stop(app: &mut App, reason: &str) -> Value {
@@ -514,50 +466,6 @@ fn frame(app: &mut App, path: Option<PathBuf>) -> Value {
     })
 }
 
-/// 数值现状。
-fn needs_json(app: &App) -> Value {
-    let n = app.world.needs();
-    json!({
-        "hunger": (n.hunger * 10.0).round() / 10.0,
-        "thirst": (n.thirst * 10.0).round() / 10.0,
-        "fatigue": (n.fatigue * 10.0).round() / 10.0,
-        "weight": (n.weight * 10.0).round() / 10.0,
-        "happiness": (n.happiness * 10.0).round() / 10.0,
-        "mood": (app.world.mood() * 100.0).round() / 100.0,
-    })
-}
-
-/// 感知现状：在场、空闲、活跃度、焦点、工作累计。
-fn perception_json(app: &App) -> Value {
-    let p = app.world.perception();
-    let now = app.clock.unix();
-    // 标题带隐私，默认只留本机，这里照实带出来是有意为之：控制管道按安全描述符只放行本用户、
-    // SYSTEM 与管理员，又只能在同机上连，换来的是一条 status 就能核对焦点认得对不对。
-    // 以后接大模型这类会出网的出口时，不能原样复用这段 JSON。
-    let focus = p.focus.as_ref().map(|f| {
-        json!({
-            "app": f.app,
-            "category": f.category.label(),
-            "title": f.title,
-            "since_ms": f.start.0,
-            "for_ms": now.0.saturating_sub(f.start.0),
-        })
-    });
-    json!({
-        "presence": p.presence.label(),
-        "idle_ms": p.idle_ms,
-        "activity": (p.activity * 1000.0).round() / 1000.0,
-        "cursor_speed": (p.cursor_speed * 10.0).round() / 10.0,
-        "focus": focus,
-        "work_minutes": app.world.work_ms() / 60_000,
-        "windows": p.windows.len(),
-        "input_available": p.input_available,
-        // 中枢身份看的是锁：锁攥在手里，别的实例就写不了使用记录。
-        "usage_hub": app.usage_lock.is_some(),
-        "sensors": app.sensors.as_ref().map(|s| json!({"keyboard": s.keyboard, "foreground": s.foreground, "session": s.session})),
-    })
-}
-
 /// 两个矩形的交集，不相交时返回 None。
 fn clip(a: Rect, b: Rect) -> Option<Rect> {
     let l = a.x.max(b.x);
@@ -567,12 +475,8 @@ fn clip(a: Rect, b: Rect) -> Option<Rect> {
     (r > l && bottom > t).then(|| Rect::new(l, t, r - l, bottom - t))
 }
 
-fn rect_json(r: Rect) -> Value {
+pub(super) fn rect_json(r: Rect) -> Value {
     json!({"x": r.x, "y": r.y, "w": r.w, "h": r.h})
-}
-
-fn pose_json(p: &Pose) -> Value {
-    json!({"flip": p.flip, "eye_open": p.eye_open, "gaze_x": p.gaze_x, "gaze_y": p.gaze_y})
 }
 
 #[cfg(test)]
@@ -703,25 +607,5 @@ mod tests {
         );
         assert_eq!(reply["ok"], false);
         assert!(reply["error"].as_str().unwrap().contains("没配大模型"));
-    }
-
-    #[test]
-    fn status_keeps_llm_notes_apart_from_process_memory() {
-        use crate::runtime::brain::{Brain, Memory};
-        let (mut app, _rx) = app(monitors(), Point::new(0, 0), None);
-        app.brain = Some(Brain::fake(
-            Memory {
-                notes: vec!["主人爱喝咖啡".into()],
-            },
-            |_| unreachable!(),
-        ));
-        let reply = status(&app);
-        assert_eq!(reply["llm"]["notes"], 1);
-        assert_eq!(reply["llm"]["pending"], 0);
-        // 同一份 JSON 里顶上的 memory 是进程的内存占用，大模型的记忆条数不能也叫 memory。
-        assert!(reply["llm"].get("memory").is_none(), "{reply}");
-        assert!(
-            reply["memory"]["working_set_bytes"].is_u64() || reply["memory"]["error"].is_string()
-        );
     }
 }

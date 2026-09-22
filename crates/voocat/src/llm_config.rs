@@ -118,6 +118,33 @@ fn resolve(
     }))
 }
 
+/// 大模型启不启用，没启用是哪一种。没配与配置里关掉对用户是两回事，`llm ping` 得说准。
+#[derive(Debug, Clone, PartialEq)]
+pub enum Choice {
+    Ready(Llm),
+    /// `llm.toml` 里写了 `enabled = false`。
+    Disabled,
+    /// 没写配置，环境里也没有 key。
+    Missing,
+}
+
+/// 读配置并分清没启用的原因。
+pub fn choose(dirs: &AppDirs) -> io::Result<Choice> {
+    if let Some(llm) = load(dirs)? {
+        return Ok(Choice::Ready(llm));
+    }
+    // 能走到这里说明没启用。再看一眼是不是配置文件里明说关掉的。
+    let off = std::fs::read_to_string(dirs.config_dir().join("llm.toml"))
+        .ok()
+        .and_then(|text| toml::from_str::<LlmConfig>(&text).ok())
+        .is_some_and(|config| config.enabled == Some(false));
+    Ok(if off {
+        Choice::Disabled
+    } else {
+        Choice::Missing
+    })
+}
+
 /// 没有配置文件时：环境里有哪家的 key 就用哪家，GLM 优先。
 fn from_env(key_of: impl Fn(&str) -> Option<String>) -> Option<Llm> {
     ["glm", "deepseek"].into_iter().find_map(|name| {
@@ -275,6 +302,20 @@ mod cases {
         assert!(!text.contains("sk-secret"), "{text}");
         let plain: LlmConfig = toml::from_str("provider = \"glm\"\n").unwrap();
         assert!(format!("{plain:?}").contains("api_key: None"));
+    }
+
+    #[test]
+    fn choose_tells_disabled_apart_from_missing() {
+        let dir = std::env::temp_dir().join(format!("voocat-llm-choose-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let dirs = AppDirs { home: dir.clone() };
+        std::fs::create_dir_all(dirs.config_dir()).unwrap();
+        // 什么都没写。环境里有没有 key 不归测试管，所以这里只验不报错。
+        assert!(choose(&dirs).is_ok());
+        // 配置文件明说关掉，就算环境里有 key 也不启用。
+        std::fs::write(dirs.config_dir().join("llm.toml"), "enabled = false\n").unwrap();
+        assert_eq!(choose(&dirs).unwrap(), Choice::Disabled);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]

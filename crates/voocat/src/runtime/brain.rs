@@ -1,8 +1,9 @@
-//! 脑子：把现状交给大模型，决定说什么、做什么。工具就是猫的能力清单，
-//! mod 以后往这里加工具，大模型自动就会用。没配大模型时运行时不会创建它。
-//! 请求在工作线程里发，结果经 channel 回主循环，主循环从不为网络等待。
+//! 脑子：把现状交给大模型，决定说什么、做什么，并把结果经 channel 交回主循环。
+//! 工具就是猫的能力清单，mod 以后往这里加工具，大模型自动就会用。没配大模型时运行时不会创建它。
+//! 请求在工作线程里发，主循环从不为网络等待。
 
 use std::{
+    io,
     sync::mpsc::{self, Receiver, Sender},
     thread,
 };
@@ -116,6 +117,8 @@ pub struct Brain {
     next_id: u64,
     /// 发出去还没回来的问题。
     pending: Vec<(u64, Ask)>,
+    /// 工作线程没了。之后排不进任何问题，调用方据此换一句日志。
+    dead: bool,
     pub memory: Memory,
     pub persona: Persona,
     history: Vec<Message>,
@@ -125,8 +128,13 @@ pub struct Brain {
 type Responder = Box<dyn FnMut(&Job) -> Result<ChatOutcome, LlmError> + Send>;
 
 impl Brain {
-    /// 起工作线程。线程只做网络，不碰内核。
-    pub fn start(client: Client, provider: Provider, memory: Memory, persona: Persona) -> Brain {
+    /// 起工作线程。线程只做网络，不碰内核。起不来把错误交出去，大模型是锦上添花，不该拦住猫。
+    pub fn start(
+        client: Client,
+        provider: Provider,
+        memory: Memory,
+        persona: Persona,
+    ) -> io::Result<Brain> {
         Brain::start_with(
             memory,
             persona,
@@ -137,7 +145,7 @@ impl Brain {
         )
     }
 
-    fn start_with(memory: Memory, persona: Persona, mut respond: Responder) -> Brain {
+    fn start_with(memory: Memory, persona: Persona, mut respond: Responder) -> io::Result<Brain> {
         let (tx, work_rx) = mpsc::channel::<Job>();
         let (done_tx, rx) = mpsc::channel::<Done>();
         thread::Builder::new()
@@ -151,16 +159,17 @@ impl Brain {
                     }
                 }
             })
-            .expect("起大模型工作线程");
-        Brain {
+            .map_err(|e| io::Error::other(format!("起大模型工作线程失败：{e}")))?;
+        Ok(Brain {
             tx,
             rx,
             next_id: 1,
             pending: Vec::new(),
+            dead: false,
             memory,
             persona,
             history: Vec::new(),
-        }
+        })
     }
 
     /// 排一次提问。反应与聊天各只许一件在等：大模型慢的时候连来三件事，
@@ -204,8 +213,15 @@ impl Brain {
             .is_ok();
         if sent {
             self.pending.push((id, ask));
+        } else {
+            self.dead = true;
         }
         sent
+    }
+
+    /// 工作线程还在不在。没了之后 `ask` 一律排不进去。
+    pub fn is_dead(&self) -> bool {
+        self.dead
     }
 
     /// 取走已经回来的结果。主循环每拍调一次。
@@ -225,6 +241,7 @@ impl Brain {
                 }
                 Err(mpsc::TryRecvError::Empty) => break,
                 Err(mpsc::TryRecvError::Disconnected) => {
+                    self.dead = true;
                     // 回话的通道断了，说明工作线程没了，比如请求里崩了。排着的问题永远等不到回话，
                     // 交一回失败出去：主循环记日志，位子也腾出来，不然猫从此不再问大模型，还查不出原因。
                     let dead = || LlmError::Transport("大模型工作线程没了".into());
@@ -264,7 +281,7 @@ impl Brain {
         memory: Memory,
         respond: impl FnMut(&Job) -> Result<ChatOutcome, LlmError> + Send + 'static,
     ) -> Brain {
-        Brain::start_with(memory, Persona::default(), Box::new(respond))
+        Brain::start_with(memory, Persona::default(), Box::new(respond)).expect("测试里起线程")
     }
 }
 
