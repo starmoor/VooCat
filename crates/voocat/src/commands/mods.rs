@@ -141,14 +141,16 @@ fn describe_mods(mods: &Value) -> String {
                         .join(" ")
                 })
                 .unwrap_or_default();
+            // 计数缺了按零打。直接打印 Value 的话缺字段会冒出 null，看着像实例出了问题。
+            let count = |key: &str| m[key].as_u64().unwrap_or(0);
             format!(
                 "{} {} {}：工具 {} 钩子 {} 定时器 {} 权限 [{}]{}",
                 m["id"].as_str().unwrap_or_default(),
                 m["name"].as_str().unwrap_or_default(),
                 m["version"].as_str().unwrap_or_default(),
-                m["tools"],
-                m["hooks"],
-                m["timers"],
+                count("tools"),
+                count("hooks"),
+                count("timers"),
                 permissions,
                 stopped
             )
@@ -187,9 +189,11 @@ fn describe_check(report: &Value) -> String {
             tool["description"].as_str().unwrap_or_default()
         ));
     }
+    let hooks = |key: &str| report["hooks"][key].as_u64().unwrap_or(0);
     lines.push(format!(
         "钩子 speech {} 个，signal {} 个",
-        report["hooks"]["speech"], report["hooks"]["signal"]
+        hooks("speech"),
+        hooks("signal")
     ));
     let timers: Vec<String> = report["timers"]
         .as_array()
@@ -229,9 +233,18 @@ mod tests {
         let mut stopped = value.clone();
         stopped["mods"][0]["disabled"] = json!("定时器出错：预算用完");
         assert!(describe_mods(&stopped["mods"]).contains("已停用：定时器出错"),);
-        // 没装上任何东西时不该冒出 null。
+        // 没装上任何东西时不该冒出 null。条目缺字段、整份是 null 或空数组也一样。
         assert_eq!(describe_mods(&json!(null)), "");
+        assert_eq!(describe_mods(&json!([])), "");
         assert_eq!(describe_failed(&json!([])), "");
+        let bare = describe_mods(&json!([{}]));
+        assert!(!bare.contains("null"), "{bare}");
+        assert!(bare.contains("工具 0 钩子 0 定时器 0 权限 []"), "{bare}");
+        let checked = describe_check(&json!({"id": "x", "tools": null, "timers": null}));
+        assert!(
+            checked.contains("钩子 speech 0 个，signal 0 个") && !checked.contains("null"),
+            "{checked}"
+        );
     }
 
     #[test]

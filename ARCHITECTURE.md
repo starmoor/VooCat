@@ -52,8 +52,8 @@
 ## 3. 控制协议
 
 - 命名管道 `\\.\pipe\voocat-<id>`，一行 JSON 请求换一行 JSON 回复。第一个建出管道的实例独占这个 id，所以同 id 只能起一个实例。
-- 正式命令有 status、stop、shot、frame、chat、reload-reminders。命令行还有 reminder list|add|remove 与 llm ping。管道上的命令定义在 `runtime/control.rs`，不起实例也能跑的在 `commands/` 下。
-- 测试命令都以 `sim-` 开头，往运行时注入事件：sim-cursor、sim-drag、sim-release、sim-focus、sim-idle、sim-session、sim-clock、sim-say、sim-action。命令行帮助里有每个的参数。事件回放测试也从这里进。
+- 正式命令有 status、stop、shot、frame、chat、reload-reminders、mod-list、mod-reload。命令行还有 reminder list|add|remove、llm ping 与 mod check。管道上的命令定义在 `runtime/control.rs`，不起实例也能跑的在 `commands/` 下。
+- 测试命令都以 `sim-` 开头，往运行时注入事件：sim-cursor、sim-drag、sim-release、sim-focus、sim-idle、sim-session、sim-clock、sim-say、sim-action。sim-tool 调一个工具，走大模型调工具的同一条路。命令行帮助里有每个的参数。事件回放测试也从这里进。
 - 猫说了什么、换了什么行为、调了什么工具都记进实例日志，target 依次是 `say`、`behavior`、`tool`；大模型没回话的原因 target 是 `llm`。气泡只停几秒，轮询状态看不到，复盘要看日志。
 - 从 SSH 的 session 0 可以直接连交互会话里实例的管道。
 
@@ -114,10 +114,10 @@
 
 - 内核只产出说话意图 `Effect::Speak { text, ms, reason }`：`text` 是规则版的话，已经说了；`reason` 说明为什么想说。运行时决定要不要让大模型接着说。
 - 配了大模型：`runtime/brain.rs` 把身份、此刻的现状、对主人的了解、刚发生的事与能力清单发出去。大模型回了不同的话就换掉气泡，回了和规则版一样的话不重复说；回了空就只当它做过事。反应失败只记日志，规则版的话已经说了。聊天失败时猫说一句走神了的话，命令行那边早已回了“已转告”，不吭声像没听见。
-- 没配：`brain` 根本不创建，`Effect::Speak` 什么都不做。
+- 没配：`brain` 根本不创建，`Effect::Speak` 只问 mod 的 speech 钩子，不转给谁。
 - 请求在工作线程里发，结果经 channel 回主循环，工作线程不碰内核。反应与聊天各只许一件在等：大模型慢的时候连来几件事，排成一串会让几分钟前的话这时候才冒出来。
 - 能力清单就是工具表 `brain::tool_defs`：伸懒腰、扑、喝、吃、记事、忘事、加提醒。描述里写清楚什么时候用，大模型靠它决定调不调。工具经 `run_tool` 执行，动作走内核的 `Event::Perform` 与 `Event::Action`，不绕过内核。伸懒腰、扑、喝、吃一轮回复里同一种只做一次，一轮回复最多做 16 个工具调用，模型看不到工具结果，拦下的只记日志。猫自带的工具名单在 `driver::BUILTIN_TOOLS`，mod 登记的工具由运行时同步进脑子，见第 8 节。
-- 规则版的话进大模型之前先问过 mod 的 speech 钩子。mod 改写了，大模型被告知的规则版的话就是改写后的那句。大模型的换说法晚到时，气泡里正说着别的就不换，宁可不说；气泡里还是规则版那句，或者已经收了，才换。
+- 规则版的话进大模型之前先问过 mod 的 speech 钩子。mod 改写了，大模型被告知的规则版的话就是改写后的那句。大模型的换说法晚到时，气泡里正说着别的就不换，宁可不说；气泡里还是规则版那句，或者已经收了，才换。被拦下的那句主人看不到，只记进实例日志的 `llm` 行，不另找机会补说。
 - 配置在 `<数据根>/config/llm.toml`：`provider`、`model`、`api_key`、`base_url`、`enabled`，写错字段名直接报错。没有配置文件时看环境变量 `ZHIPU_API_KEY`、`DEEPSEEK_API_KEY`，GLM 优先。`enabled = false` 压过环境变量。key 不进日志：`Provider` 的 Debug 是手写的，错误消息里的 key 也换成占位符。
 - 人设在 `<数据根>/config/persona.toml`：`name`、`traits`。不写用默认的“团子”。
 - 关于主人的记忆是实例档案里的 `memory`，最多 60 条、单条 200 字，读回时也按这个收，每次思考都整份带进提示词。`status` 里叫 `llm.notes`，同一份 JSON 顶上的 `memory` 是进程的内存占用。没配大模型时记忆也存在，配上就能用。聊天历史只留在内存里，最近 12 条，每条最多 500 字，退出即忘。
@@ -133,7 +133,9 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 - 一个 mod 是 `<数据根>/mods/<id>/` 下的一个目录，`mod.toml` 加 `init.lua`。装不上的只在报告里，不拦实例：报告进实例日志的 `mod` 行，`voocat mod list` 也一直看得到。
 - `whisker-mod` 的 `ModHost` 管 Lua 沙箱与登记结果，不认识内核与 OS。运行时这一侧的接线全在 `runtime/mods.rs`：进回调前把现状刷成一份 JSON 快照递进去，回调交出的 `Intent` 由 `apply_mod_intents` 翻成 Event。这是 mod 影响猫的唯一通道。
 - 四个入口：speech 钩子挂在 `Effect::Speak` 上，signal 钩子吃 `World::take_signals` 取出的信号，定时器每秒看一次，工具挂在 `run_tool` 上、与大模型调工具同一条路。
-- 工具名是 `<mod id>__<工具名>`。带点的名字过不了 OpenAI 兼容接口对函数名的校验，装了 mod 会让所有请求被拒。id 最多 32、工具名最多 29，整份名字不超过 64。
+- 规则版的话由内核先说出口。运行时在 `Effect::Speak` 里问 speech 钩子，有改写就在下一帧上屏前换掉，规则版那句不上屏。改写的话至少挂五秒，规则版的反应话只有三秒，改长了读不完。
+- 装载放在开窗之前，钩子也就还没装：`init.lua` 跑在主线程上，钩子装好之后主线程卡过系统的超时，低级钩子会被悄悄摘掉，而启动路径上没有重装那一步。
+- 工具名是 `<mod id>__<工具名>`，不用点：OpenAI 兼容接口对函数名的通行校验是 `^[a-zA-Z0-9_-]{1,64}$`，带点可能让整条请求被拒，一装 mod 所有聊天都失败。两家是否真会拒未实测，见 ADR-010。id 最多 32、工具名最多 29，整份名字不超过 64。
 - 猫一次只说一句。猫正在说话时 mod 让它说的话排进队列，气泡空出来按先后说，最多四句，多了的丢掉并记日志。
 - 定时器按单调时钟算间隔。`Clock::aged` 只把起点往回拨，墙钟不动，按墙钟算的定时器在测试里永远到不了点。
 - 工具与人设补充在装完、重载后经 `Brain::set_mod_context` 整份换掉。没配大模型时这步什么都不做，mod 的钩子与定时器照常工作。
@@ -194,7 +196,7 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 - 主循环卡过一轮会重装钩子，mod 回调也在主循环上跑。预算上限 500 万条指令，卡住主循环的代价是低级钩子被系统摘掉，实测耗时未测。
 - JSON 递进 Lua 不用 mlua 自带的 serde 转换，走 `sandbox::from_json`：自带的那条把 `null` 变成空指针 userdata，`== nil` 是 false，`state.focus` 这类可空的字段一判就错。现状里给 mod 看的字段名也不能撞 Lua 的关键字，`local` 改成了 `local_time`。
 - `ModHost::check` 装的是目标目录的整个上级目录，再从报告里挑出要的那个：旁边的 mod 也会被跑一遍 `init.lua`。
-- 重载 mod 会把定时器从头计时、连续出错计数清零。重载在主循环上做，`init.lua` 跑多久主循环就停多久。
+- 重载 mod 会把定时器从头计时、连续出错计数清零。重载在主循环上做，`init.lua` 跑多久主循环就停多久；停过一轮钩子会重装。命令行等满 5 秒就按超时回去，重载照样做完，结果用 `voocat mod list` 看。
 
 ## 11. 文件索引
 
@@ -206,7 +208,7 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 | crates/voocat/src/commands/control.rs | status、stop、shot、frame 与 sim-*：命令行通过控制通道和运行中的实例对话。sim-* 是测试用的注入。协议见 `runtime::control`。 | 304 |
 | crates/voocat/src/commands/llm.rs | llm：探活与看配置。chat：跟猫说一句话，回答出现在猫的气泡与日志里。 | 92 |
 | crates/voocat/src/commands/mod.rs | 子命令实现。每个命令一个文件，对外只有 `run`。 | 21 |
-| crates/voocat/src/commands/mods.rs | mod 命令：列出与重载运行中实例的 mod；不起实例也能检查一个 mod 目录，给 mod 作者用。 | 272 |
+| crates/voocat/src/commands/mods.rs | mod 命令：列出与重载运行中实例的 mod；不起实例也能检查一个 mod 目录，给 mod 作者用。 | 285 |
 | crates/voocat/src/commands/reminder.rs | reminder：手动定时提醒的增删查。改完提醒正在跑的实例重读一遍，没在跑也不报错。 | 314 |
 | crates/voocat/src/commands/render.rs | render：headless 把猫画成 PNG。不建窗口，SSH 会话里也能验渲染结果。 | 79 |
 | crates/voocat/src/commands/selftest.rs | selftest：headless 自检，不建窗口。每项检查有名字、结果与细节，`--json` 给 AI 读。 | 146 |
@@ -218,15 +220,15 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 | crates/voocat/src/reminders.rs | 手动定时提醒：存成 JSON。命令行与实例里的大模型都会改它，改动一律在跨进程锁里读、改、写，不互相盖。 | 551 |
 | crates/voocat/src/runtime/brain.rs | 脑子：把现状交给大模型，决定说什么、做什么，并把结果经 channel 交回主循环。 | 739 |
 | crates/voocat/src/runtime/context.rs | 提示词：把猫的身份、现状与刚发生的事整理成给大模型的话。只做文字，不发请求。 | 391 |
-| crates/voocat/src/runtime/control.rs | 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。 | 676 |
-| crates/voocat/src/runtime/driver.rs | 驱动：窗口事件翻成内核事件，内核效果交给平台执行。运行时的“手脚”。 | 686 |
-| crates/voocat/src/runtime/mod.rs | 实例运行时：主循环。窗口消息、控制通道、节拍翻成 Event 喂给内核，Effect 交给平台执行。 | 705 |
-| crates/voocat/src/runtime/mods.rs | mod 接线：把猫的现状递给 mod，把 mod 交出的意图翻成内核的 Event。 | 474 |
+| crates/voocat/src/runtime/control.rs | 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。 | 686 |
+| crates/voocat/src/runtime/driver.rs | 驱动：窗口事件翻成内核事件，内核效果交给平台执行。运行时的“手脚”。 | 694 |
+| crates/voocat/src/runtime/mod.rs | 实例运行时：主循环。窗口消息、控制通道、节拍翻成 Event 喂给内核，Effect 交给平台执行。 | 707 |
+| crates/voocat/src/runtime/mods.rs | mod 接线：把猫的现状递给 mod，把 mod 交出的意图翻成内核的 Event。 | 486 |
 | crates/voocat/src/runtime/sensors.rs | 感知接线：把平台的查询结果翻成内核事件。前台窗口、空闲时长、可见窗口快照都在这里。 | 164 |
 | crates/voocat/src/runtime/status.rs | 状态查询：把实例此刻的样子拼成一份 JSON，`voocat status` 与排障都看它。 | 130 |
-| crates/voocat/src/runtime/tests/brain.rs | 运行时里大模型这条线的测试：回话接上规则版的话、工具调用、请求失败时的表现。 | 476 |
-| crates/voocat/src/runtime/tests/mods.rs | 运行时里 mod 这条线的测试：speech 钩子改话、signal 钩子、定时器、工具进大模型的工具表、 | 739 |
-| crates/voocat/src/runtime/tests.rs | 运行时主循环的测试：假窗口配 headless 平台，搭出不碰 OS 的实例。 | 508 |
+| crates/voocat/src/runtime/tests/brain.rs | 运行时里大模型这条线的测试：回话接上规则版的话、工具名单、请求失败时的表现、mod 改写的话怎么接上来。 | 621 |
+| crates/voocat/src/runtime/tests/mods.rs | 运行时里 mod 这条线的测试：speech 钩子改话、signal 钩子、定时器、工具进大模型的工具表、 | 818 |
+| crates/voocat/src/runtime/tests.rs | 运行时主循环的测试：假窗口配 headless 平台，搭出不碰 OS 的实例。 | 615 |
 | crates/voocat/src/runtime/worker.rs | 后台线程：会等锁的小事放到这里做，主循环不等。结果经 channel 回主循环，由它决定怎么收尾。 | 122 |
 | crates/voocat/src/usage_log.rs | 使用记录的落盘与读回：按天一个 JSONL 文件，每行一个焦点时段。只有传感器中枢往里写。 | 298 |
 | **whisker-core** | | |
@@ -262,16 +264,22 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 | crates/whisker-llm/src/provider.rs | 服务商预设与配置。统一按 OpenAI 兼容格式说话，差别只在地址、模型与几个开关。 | 216 |
 | crates/whisker-llm/src/sse.rs | SSE 流的解析：把一行行 `data:` 攒成文字、推理与工具调用。 | 241 |
 | **whisker-mod** | | |
-| crates/whisker-mod/src/api.rs | 宿主接口：mod 眼里的 `voocat` 表。登记类只在 init.lua 里有效，动作类逐个查权限， | 428 |
-| crates/whisker-mod/src/assets.rs | 素材：mod 读自己目录里的文件。名字只能是文件名，不许带路径，大小有上限。 | 101 |
-| crates/whisker-mod/src/error.rs | mod 侧的错误：哪个 mod、出了什么事。装不上与跑出错分开，前者整个 mod 不加载。 | 47 |
-| crates/whisker-mod/src/host/cases.rs | 宿主的测试：装 mod、调工具、钩子改话、定时器、跑飞与越权被拦。 | 742 |
-| crates/whisker-mod/src/host.rs | 宿主：从 mods 目录装 mod，管它们的沙箱与登记结果，把工具调用、钩子、定时器派进去， | 510 |
+| crates/whisker-mod/src/api.rs | 宿主接口：mod 眼里的 `voocat` 表。登记类只在 init.lua 里有效，动作类逐个查权限， | 468 |
+| crates/whisker-mod/src/assets.rs | 素材：mod 读自己目录里的文件。名字只能是文件名，不许带路径，大小有上限。 | 126 |
+| crates/whisker-mod/src/error.rs | mod 侧的错误：哪个 mod、出了什么事。装不上与跑出错分开，前者整个 mod 不加载。 | 60 |
+| crates/whisker-mod/src/host/cases.rs | 宿主的测试：装 mod、调工具、钩子改话、定时器、跑飞与越权被拦。 | 706 |
+| crates/whisker-mod/src/host/gates.rs | 宿主的测试：登记数到上限就拒、mod 停用后说清楚、`mod check` 只装目标、隐藏目录不算 mod、`voocat.look` 是登记类的。 | 420 |
+| crates/whisker-mod/src/host.rs | 宿主：从 mods 目录装 mod，管它们的沙箱与登记结果，把工具调用、钩子、定时器派进去， | 625 |
 | crates/whisker-mod/src/intent.rs | 意图：mod 想让猫做的事。运行时把它们翻成内核的 Event，mod 自己碰不到内核。 | 44 |
-| crates/whisker-mod/src/lib.rs | mod 宿主：读 `mod.toml`，在每个 mod 自己的 Lua 沙箱里跑 `init.lua`， | 19 |
+| crates/whisker-mod/src/lib.rs | mod 宿主：读 `mod.toml`，在每个 mod 自己的 Lua 沙箱里跑 `init.lua`， | 24 |
 | crates/whisker-mod/src/manifest.rs | `mod.toml`：一个 mod 的身份、权限与预算。字段写错、id 不合规都在这里拦下。 | 257 |
-| crates/whisker-mod/src/sandbox.rs | Lua 沙箱：白名单标准库、指令预算、内存上限。一个 mod 一个实例，全局表互相看不见。 | 132 |
-| crates/whisker-mod/src/tool.rs | 工具：mod 登记给大模型用的能力。清单进大模型的工具表，调用回到 mod 的回调。 | 81 |
+| crates/whisker-mod/src/pattern/cases.rs | 模式匹配的测试：与 Lua 自带的 C 实现逐例对照返回值与报错，另验步数上限把病态模式截住。 | 350 |
+| crates/whisker-mod/src/pattern.rs | Lua 模式匹配的 Rust 实现，带步数上限。Lua 自带的跑在 C 里，病态模式一回溯就能把主循环卡住几秒到几小时： | 536 |
+| crates/whisker-mod/src/pattern_fns.rs | 模式函数：`string.find`、`match`、`gmatch`、`gsub` 的参数与返回值，与 Lua 自带的一模一样， | 462 |
+| crates/whisker-mod/src/sandbox/cases.rs | 沙箱的测试：读盘的函数不在、`__gc` 挂不上、`pcall` 循环绕不过预算、墙钟拦得住 C 函数循环、表转 JSON 的边界。 | 316 |
+| crates/whisker-mod/src/sandbox.rs | Lua 沙箱：白名单标准库、指令预算、墙钟上限。一个 mod 一个实例，全局表互相看不见。 | 388 |
+| crates/whisker-mod/src/testkit.rs | 测试公用的东西：带进程号与自增序号的临时 mods 目录、往里写 mod 与起宿主的助手、模式匹配的原味对照。 | 132 |
+| crates/whisker-mod/src/tool.rs | 工具：mod 登记给大模型用的能力。清单进大模型的工具表，调用回到 mod 的回调。 | 89 |
 | **whisker-platform** | | |
 | crates/whisker-platform/src/headless.rs | Headless 平台：不碰 OS 的占位实现，给测试与非 Windows 目标用。 | 107 |
 | crates/whisker-platform/src/info.rs | 平台查到的事实：会话、内存、显示器、前台窗口、可见窗口快照、会话事件、感知器报告。 | 159 |

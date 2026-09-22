@@ -419,11 +419,21 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
             if !app.tool_exists(&name) {
                 return error(&format!("不认识工具 {name}"));
             }
-            match app.mod_tool(&name, args.clone()) {
-                Some(Ok(count)) => json!({"ok": true, "intents": count}),
-                Some(Err(e)) => error(&format!("工具出错：{e}")),
-                None => json!({"ok": true, "note": app.run_tool(&name, Some(args))}),
-            }
+            // 与大模型调用同一条路，日志也记在同一处：猫说了这句、做了这个动作，事后要查得到是谁调的。
+            let (reply, note) = match app.mod_tool(&name, args.clone()) {
+                Some(Ok(count)) => (
+                    json!({"ok": true, "intents": count}),
+                    format!("交出 {count} 件事"),
+                ),
+                Some(Err(e)) => (error(&format!("工具出错：{e}")), format!("没做成：{e}")),
+                None => {
+                    let note = app.run_tool(&name, Some(args.clone()));
+                    (json!({"ok": true, "note": note.clone()}), note)
+                }
+            };
+            app.logger
+                .info("tool", &format!("sim-tool {name} {args} {note}"));
+            reply
         }
         Control::SimSession { what, ago_ms } => {
             let mut failed = None;

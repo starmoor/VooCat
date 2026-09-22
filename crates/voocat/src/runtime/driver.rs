@@ -18,9 +18,11 @@ use whisker_platform::{
 use super::{App, ControlRequest, brain, control, render};
 
 /// 动作类工具：改的是数值或行为。一轮回复里同一种只做一次，见 `use_brain_reply`。
-const BODY_TOOLS: &[&str] = &["stretch", "pounce", "drink", "eat"];
+pub(super) const BODY_TOOLS: &[&str] = &["stretch", "pounce", "drink", "eat"];
+/// mod 改写的那句话至少挂这么久。规则版的反应话只有三秒，改长了的句子读不完。
+const MOD_REWRITE_MIN_MS: u64 = 5000;
 /// 猫自带的全部工具。名单要与 `run_tool` 的分支、`brain::tool_defs` 一致，有测试盯着。
-/// mod 登记的工具不在这里，名字带 `mod__` 前缀的交给 mod。
+/// mod 登记的工具不在这里，名字带 `<mod id>__` 前缀的交给 mod。
 pub(super) const BUILTIN_TOOLS: &[&str] = &[
     "stretch",
     "pounce",
@@ -201,11 +203,17 @@ impl App {
                 }
             }
             Effect::Speak { reason, text, ms } => {
-                // 规则版的话已经生效。先问一圈 mod，有改写就换掉屏幕上那句；
+                // 规则版的话已经生效。先问一圈 mod，有改写就换掉屏幕上那句，下一帧上屏前就换完；
                 // 再把这件事交给大模型，它可能想再换个说法或顺手做点什么。它被告知的规则版的话是改写后的。
                 let text = match self.mod_speech(&reason, &text) {
                     Some(rewritten) => {
-                        self.world.say(rewritten.clone(), self.clock.mono(), ms);
+                        // 改写的话可能比规则版长得多，规则版那句只有三秒时读不完。至少给五秒，
+                        // 与大模型换说法时同一个下限。
+                        self.world.say(
+                            rewritten.clone(),
+                            self.clock.mono(),
+                            ms.max(MOD_REWRITE_MIN_MS),
+                        );
                         rewritten
                     }
                     None => text,

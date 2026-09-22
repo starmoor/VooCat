@@ -47,27 +47,42 @@ esac
 # Windows 的 sshd 偶发在远端命令跑完后不收尾：那边的进程都没了，Mac 这边的 ssh 还在等。
 # 2026-12-15 一天遇到两次，根因没查，所以每条远程调用都限时。
 # 子进程继承 stdin，send_script 靠重定向喂脚本；被信号杀死的按 shell 的惯例报 128 加信号编号。
+# stdin 是终端时换成 /dev/null，原因见下面子进程那一段。
 # 超时在 stderr 上说一声：124 本身分不清是 ssh 没收尾还是别的，而根因还没查。
 # 杀的是整个进程组，不只直接子进程：scp 会再拉一个 ssh 跑 sftp，只杀 scp 的话那个 ssh 成了孤儿继续挂着，
 # 手里还攥着管道的写端，外面接在后面的 tail 就永远等不到结束。
 bounded() {
   local secs="$1"; shift
   perl -e '
-    use POSIX qw(setpgid);
+    use POSIX qw(setpgid WNOHANG);
     my ($secs, @cmd) = @ARGV;
     my $pid = fork;
     exit 127 unless defined $pid;
     if ($pid == 0) {
       setpgid(0, 0) or exit 127;
+      # 自成一组后是终端的后台组，一读终端就被 SIGTTIN 停住，要到超时才被掐掉，2026-12-15 在 Mac 上实测。
+      # stdin 是终端时就换成 /dev/null：远端命令不读它，重定向进来的脚本与管道不是终端，照常透传。
+      open(STDIN, "<", "/dev/null") or exit 127 if -t STDIN;
       exec @cmd or exit 127;
     }
+    # 子进程还没跑到 setpgid 就被掐的话 -$pid 这一组还不存在，掐的是空气。父进程这边也设一次，失败不要紧。
+    setpgid($pid, $pid);
     my $what = $cmd[0] . ($cmd[0] eq "ssh" && @cmd > 1 ? " $cmd[1]" : "");
+    my $finish = sub { exit(($? & 127) ? 128 + ($? & 127) : $? >> 8) };
     # 子进程自成一组后收不到终端的 Ctrl-C，由这里代为转达。
     my $stop = sub {
       my ($note, $code) = @_;
-      print STDERR $note if $note;
+      # 先看子进程自己退了没。中途 Ctrl-Z 停过这里，闹钟会在它早就退了之后才响，再按超时报就是假话，
+      # 退出码也不对：只读命令会被白重试一遍，改状态的命令其实做成了却报失败。退了就按它的退出状态走。
+      my $before = $?;
+      my $reaped = waitpid($pid, WNOHANG);
+      $? = $before if $reaped != $pid;
+      my $exited = $reaped == $pid || $reaped == -1;
+      print STDERR $note if $note && !$exited;
+      # 组还在就整组掐掉，孙子进程攥着管道。组没了时 kill 安静地返回 0。
       kill "KILL", -$pid;
-      waitpid $pid, 0;
+      waitpid($pid, 0) if $reaped == 0;
+      $finish->() if $exited;
       exit $code;
     };
     $SIG{ALRM} = sub { $stop->("dev: $what 超过 $secs 秒没结束，已掐掉\n", 124) };
@@ -75,7 +90,7 @@ bounded() {
     $SIG{TERM} = sub { $stop->("", 143) };
     alarm $secs;
     waitpid $pid, 0;
-    exit(($? & 127) ? 128 + ($? & 127) : $? >> 8);
+    $finish->();
   ' "$secs" "$@"
 }
 

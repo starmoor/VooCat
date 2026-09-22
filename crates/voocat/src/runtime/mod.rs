@@ -263,6 +263,10 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         .or_else(|| saved.as_ref().map(|p| Point::new(p.pos.0, p.pos.1)))
         .unwrap_or_else(|| default_pos(size, &primary));
 
+    // mod 的 init.lua 跑在主线程上，一个 mod 最多五百万条指令。装不上的几个都不算失败：报告记进日志，
+    // `voocat mod list` 也看得到。放在开窗之前，钩子也就还没装：装好之后主线程卡过系统的超时，
+    // 低级钩子会被悄悄摘掉，主循环里有重装那一步，启动路径上没有。
+    let (mods, mod_reports) = mods::Mods::load(dirs.mods_dir(), &clock);
     let mut surface = if opts.headless {
         None
     } else {
@@ -355,8 +359,6 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
             None
         }
     };
-    // mod 装不上几个都不算失败：报告记进日志，`voocat mod list` 也看得到。
-    let (mods, mod_reports) = mods::Mods::load(dirs.mods_dir(), &clock);
     let mut app = App {
         id: opts.id,
         platform,

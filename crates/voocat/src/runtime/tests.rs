@@ -22,6 +22,8 @@ struct Script {
     moves: RefCell<Vec<Point>>,
     /// 钩子被重装了几次。
     rearms: Cell<usize>,
+    /// 置位后上屏失败，用来造主循环中途出错。
+    fail_present: Cell<bool>,
 }
 
 struct FakeSurface(Rc<Script>);
@@ -49,6 +51,9 @@ impl Surface for FakeSurface {
     }
 
     fn present(&mut self, _frame: &Frame) -> io::Result<()> {
+        if self.0.fail_present.get() {
+            return Err(io::Error::other("测试：上屏失败"));
+        }
         Ok(())
     }
 
@@ -90,7 +95,17 @@ pub(super) fn monitors() -> Vec<Monitor> {
     }]
 }
 
+/// 把本地时刻钉到下午三点半，离早上好、午饭、晚饭三个时段都远，返回该用的时区偏移。
+/// headless 平台的时区是 UTC，测试要是跟着真实钟点走，UTC 5 点到 11 点里每个新建的实例第一拍都说“早上好”，
+/// 断言猫说了什么的测试在那六个小时里天天红。
+fn neutral_offset(clock: &Clock) -> i32 {
+    let (_, now) = local_parts(clock.unix(), 0);
+    let want = 15 * 3600 + 1800;
+    ((want as i64 - i64::from(now.0)).rem_euclid(86_400)) as i32
+}
+
 /// 一个不碰 OS 的实例：平台是 headless，真实光标停在原点，窗口开在 `pos`。
+/// 本地时刻钉在下午三点半，不跟真实钟点走；要用别的时段的测试自己再设 `clock_override`。
 pub(super) fn app(
     monitors: Vec<Monitor>,
     pos: Point,
@@ -99,6 +114,7 @@ pub(super) fn app(
     let (control_tx, control_rx) = mpsc::channel();
     drop(control_tx);
     let clock = Clock::new();
+    let clock_override = Some((neutral_offset(&clock), MonoMs(u64::MAX)));
     let look = Look::orange();
     // 与 run 一样：窗口按整窗开，上面 96 留给气泡。
     let frame = first_frame(&look, 1.0).unwrap();
@@ -132,7 +148,7 @@ pub(super) fn app(
         relayout_requested: false,
         idle_override: None,
         focus_override: None,
-        clock_override: None,
+        clock_override,
         sensors: None,
         frames: 0,
         started: MonoMs(0),
@@ -170,6 +186,27 @@ fn app_with_window(inbox: Vec<UiEvent>) -> (App, Receiver<ControlRequest>, Rc<Sc
         Some(Box::new(FakeSurface(script.clone()))),
     );
     (app, rx, script)
+}
+
+#[test]
+fn the_fixture_keeps_local_time_out_of_the_minds_time_windows() {
+    // 断言猫说了什么的测试都靠这一条：第一拍心思不按时间说话。它自己不跟真实钟点走，夹具改坏了在任何钟点都红。
+    let (mut app, rx) = app(monitors(), Point::new(0, 0), None);
+    let secs = i64::from(app.local_now().0);
+    let want = 15 * 3600 + 1800;
+    assert!(
+        (secs - want).abs() < 60,
+        "本地时刻是 {}:{:02}，该在 15:30 附近",
+        secs / 3600,
+        secs % 3600 / 60
+    );
+    let mut last_tick = None;
+    app.step(&rx, &mut last_tick).unwrap();
+    assert_eq!(
+        app.world.speech(app.clock.mono()),
+        None,
+        "第一拍心思说了话，别的测试断言的气泡就被顶掉了"
+    );
 }
 
 #[test]
@@ -312,6 +349,76 @@ fn quit_stops_the_round_before_drawing_again() {
     app.step(&rx, &mut last_tick).unwrap();
     assert_eq!(app.exit_code, Some(0));
     assert_eq!(app.frames, 0);
+}
+
+#[test]
+fn a_round_takes_the_signals_the_mind_has_seen() {
+    // 锁屏先进内核，心思要到同一拍的现状事件里才看到它。主循环在一拍喂完之后取走的只有这一段。
+    let (mut app, rx, _script) = app_with_window(vec![UiEvent::Lifecycle(SessionEvent::Lock)]);
+    let mut last_tick = None;
+    app.step(&rx, &mut last_tick).unwrap();
+    assert!(
+        app.world.take_signals().is_empty(),
+        "走完一拍，心思看过的信号已经取走，不越攒越多"
+    );
+    app.step(&rx, &mut last_tick).unwrap();
+    assert!(app.world.take_signals().is_empty());
+}
+
+#[test]
+fn a_failed_round_leaves_the_seen_signals_for_the_next_one() {
+    let (mut app, rx, script) = app_with_window(vec![UiEvent::Lifecycle(SessionEvent::Lock)]);
+    script.fail_present.set(true);
+    let mut last_tick = None;
+    assert!(app.step(&rx, &mut last_tick).is_err());
+    // 出错那一拍在上屏时断掉，没走到取信号那一步。信号还在内核里：心思看过，等下一拍来取，没有丢。
+    let left = app.world.take_signals();
+    assert!(
+        matches!(
+            left.as_slice(),
+            [
+                whisker_core::perceive::Signal::PresenceChanged { .. },
+                whisker_core::perceive::Signal::Session(_)
+            ]
+        ),
+        "{left:?}"
+    );
+    // 恢复后的下一拍照常：解锁的信号被心思看到，由这一拍取走。
+    script.fail_present.set(false);
+    script
+        .inbox
+        .borrow_mut()
+        .push_back(UiEvent::Lifecycle(SessionEvent::Unlock));
+    app.step(&rx, &mut last_tick).unwrap();
+    assert!(app.world.take_signals().is_empty());
+}
+
+#[test]
+fn sim_tool_is_logged_like_any_other_tool_call() {
+    use crate::runtime::control::{Control, handle};
+    let (mut app, _rx) = app(monitors(), Point::new(0, 0), None);
+    let log = std::env::temp_dir().join(format!("voocat-sim-tool-{}.log", std::process::id()));
+    let _ = std::fs::remove_file(&log);
+    app.logger = Logger::to_file(LogLevel::Info, &log).unwrap();
+    let mut call = |name: &str| {
+        handle(
+            &mut app,
+            Control::SimTool {
+                name: name.into(),
+                args: serde_json::Value::Null,
+            },
+        )
+    };
+    assert_eq!(call("stretch")["ok"], true);
+    assert_eq!(call("nope")["ok"], false);
+    // 调过的那一次与大模型调用记在同一个 target 下；不认识的那次什么都没调，不留。
+    let text = std::fs::read_to_string(&log).unwrap_or_default();
+    assert!(
+        text.contains("\"target\":\"tool\"") && text.contains("sim-tool stretch"),
+        "{text}"
+    );
+    assert_eq!(text.matches("sim-tool").count(), 1, "{text}");
+    let _ = std::fs::remove_file(&log);
 }
 
 #[test]

@@ -32,7 +32,7 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   sim-clock           测试用：把时区偏移整个换成 --offset-secs 秒，28800 是北京时间 [--secs 600]
   sim-tool            测试用：调一个工具，走大模型调用的同一条路，--name 名 [--args JSON]，--id 选实例
   mod list            列出实例装了的 mod，没装上的附原因，--id 选实例
-  mod reload          让实例重读 mods 目录
+  mod reload          让实例重读 mods 目录，--id 选实例
   mod check <目录>    不起实例，把一个 mod 目录装一遍，报出它登记的工具、钩子与定时器
   usage               读某一天的使用记录汇总，--day 2026-12-15，默认今天
   llm ping            探活：读大模型配置，发一句最短的话
