@@ -19,6 +19,17 @@ use super::{App, ControlRequest, brain, control, render};
 
 /// 动作类工具：改的是数值或行为。一轮回复里同一种只做一次，见 `use_brain_reply`。
 const BODY_TOOLS: &[&str] = &["stretch", "pounce", "drink", "eat"];
+/// 猫自带的全部工具。名单要与 `run_tool` 的分支、`brain::tool_defs` 一致，有测试盯着。
+/// mod 登记的工具不在这里，名字带 `mod__` 前缀的交给 mod。
+pub(super) const BUILTIN_TOOLS: &[&str] = &[
+    "stretch",
+    "pounce",
+    "drink",
+    "eat",
+    "remember",
+    "forget",
+    "set_reminder",
+];
 /// 一轮回复里最多执行这么多个工具。条数由模型给，一条流的上限是 4 MiB，不封顶的话发疯的服务端
 /// 能让主循环抢几万次提醒表的锁，猫在这期间一动不动。正常的回复只有零到三个。
 pub(super) const MAX_TOOL_CALLS_PER_REPLY: usize = 16;
@@ -190,7 +201,15 @@ impl App {
                 }
             }
             Effect::Speak { reason, text, ms } => {
-                // 规则版的话已经生效。配了大模型就把这件事交给它，它可能想换个说法或顺手做点什么。
+                // 规则版的话已经生效。先问一圈 mod，有改写就换掉屏幕上那句；
+                // 再把这件事交给大模型，它可能想再换个说法或顺手做点什么。它被告知的规则版的话是改写后的。
+                let text = match self.mod_speech(&reason, &text) {
+                    Some(rewritten) => {
+                        self.world.say(rewritten.clone(), self.clock.mono(), ms);
+                        rewritten
+                    }
+                    None => text,
+                };
                 // 本地时间要先取出来：它借的是整个 self，与借脑子的那一下冲突。
                 let local = self.local_now();
                 if let Some(brain) = self.brain.as_mut() {
@@ -463,6 +482,20 @@ impl App {
                 if text.is_empty() || fit_speech(&text) == fit_speech(fallback.trim()) {
                     return;
                 }
+                // 气泡里正说着别的：mod 的话、对主人的回答，或者另一次回复。这句改写晚到了，
+                // 顶掉它就等于把那句吞了，宁可不说。气泡已经收了的话照样说，规则版那句早过去了。
+                let rule_line = fit_speech(fallback.trim());
+                if self
+                    .world
+                    .speech(now)
+                    .is_some_and(|showing| showing != rule_line)
+                {
+                    self.logger.info(
+                        "llm",
+                        &format!("气泡里正说着别的，这句换说法就不说了：{text}"),
+                    );
+                    return;
+                }
                 // 规则版的短话只有三秒，模型换的说法更长，又隔了几秒才到，至少给人五秒读完。
                 self.world.say(text, now, ms.max(5000));
             }
@@ -538,11 +571,18 @@ impl App {
                 }
             }
             "set_reminder" => self.tool_set_reminder(&args),
-            other => format!("不认识工具 {other}"),
+            // 带 mod 前缀的交给 mod，验参数、执行都是它的事。
+            other => match self.mod_tool(other, args) {
+                Some(Ok(count)) => format!("{other} 交出 {count} 件事"),
+                Some(Err(e)) => format!("没做成：{e}"),
+                None => format!("不认识工具 {other}"),
+            },
         }
     }
 
-    fn tool_set_reminder(&mut self, args: &serde_json::Value) -> String {
+    /// 加一条定时提醒，写字盘在后台线程。参数逐个验，哪个不对说哪个。
+    /// mod 的 `voocat.set_reminder` 也走这里：沙箱那边验过一遍，边界上再验一遍不亏。
+    pub(super) fn tool_set_reminder(&mut self, args: &serde_json::Value) -> String {
         let Some(text) = args
             .get("text")
             .and_then(serde_json::Value::as_str)

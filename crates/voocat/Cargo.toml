@@ -13,6 +13,7 @@ whisker-core.workspace = true
 whisker-platform.workspace = true
 whisker-render.workspace = true
 whisker-llm.workspace = true
+whisker-mod.workspace = true
 toml.workspace = true
 serde_json.workspace = true
 tiny-skia.workspace = true

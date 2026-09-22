@@ -12,6 +12,7 @@ use whisker_platform::{info::SessionEvent, surface::UiEvent};
 use super::*;
 
 mod brain;
+mod mods;
 
 /// 假窗口背后的脚本：测试往里塞事件，窗口倒出来；弹过几次菜单、被挪到过哪里也记在这里。
 #[derive(Default)]
@@ -139,6 +140,7 @@ pub(super) fn app(
         profile_path: std::path::PathBuf::from("/tmp/voocat-test/profile.json"),
         reminders_path: std::path::PathBuf::from("/tmp/voocat-test/reminders.json"),
         last_save: MonoMs(0),
+        mods: super::mods::Mods::empty(),
         brain: None,
         memory_without_brain: super::brain::Memory::default(),
         worker: Some(super::worker::Worker::spawn().unwrap()),

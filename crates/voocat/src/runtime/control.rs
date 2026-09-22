@@ -82,6 +82,15 @@ pub(super) enum Control {
         what: Lifecycle,
         ago_ms: u64,
     },
+    /// 运行中的实例装了哪些 mod，没装上的附原因。
+    ModList,
+    /// 重新读 mods 目录。命令行改完 mod 后调它。
+    ModReload,
+    /// 测试用：调一个工具，走的是大模型调用工具的同一条路。猫自带的与 mod 登记的都能调。
+    SimTool {
+        name: String,
+        args: Value,
+    },
 }
 
 pub(super) fn error(message: &str) -> Value {
@@ -251,6 +260,22 @@ pub(super) fn parse(line: &str) -> Result<Control, String> {
                     .min(7 * 86_400_000),
             })
         }
+        "mod-list" => Ok(Control::ModList),
+        "mod-reload" => Ok(Control::ModReload),
+        "sim-tool" => {
+            let name = value
+                .get("name")
+                .and_then(Value::as_str)
+                .filter(|name| !name.trim().is_empty())
+                .ok_or("sim-tool 需要 name")?
+                .to_string();
+            // 不给参数当空表。给了就得是对象：工具的参数都是具名字段。
+            let args = value.get("args").cloned().unwrap_or(Value::Null);
+            if !args.is_null() && !args.is_object() {
+                return Err("sim-tool 的 args 要是一个 JSON 对象".into());
+            }
+            Ok(Control::SimTool { name, args })
+        }
         other => Err(format!("未知命令 {other:?}")),
     }
 }
@@ -370,6 +395,35 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
         Control::SimIdle { ms, secs } => {
             app.idle_override = Some((ms, MonoMs(app.clock.mono().0 + secs * 1000)));
             json!({"ok": true})
+        }
+        Control::ModList => {
+            let summary = app.mods.summary();
+            json!({
+                "ok": true,
+                "root": summary["root"],
+                "mods": summary["mods"],
+                "failed": summary["failed"],
+            })
+        }
+        Control::ModReload => {
+            let reports = app.mods.reload();
+            app.note_mod_reports(&reports);
+            app.sync_mod_context();
+            let reports: Vec<Value> = reports
+                .iter()
+                .map(|report| json!({"id": report.id, "ok": report.ok, "message": report.message}))
+                .collect();
+            json!({"ok": true, "reports": reports})
+        }
+        Control::SimTool { name, args } => {
+            if !app.tool_exists(&name) {
+                return error(&format!("不认识工具 {name}"));
+            }
+            match app.mod_tool(&name, args.clone()) {
+                Some(Ok(count)) => json!({"ok": true, "intents": count}),
+                Some(Err(e)) => error(&format!("工具出错：{e}")),
+                None => json!({"ok": true, "note": app.run_tool(&name, Some(args))}),
+            }
         }
         Control::SimSession { what, ago_ms } => {
             let mut failed = None;
@@ -523,6 +577,17 @@ mod tests {
                 secs: 600
             })
         ));
+        // sim-tool 不给参数当空表，给了就得是对象。
+        assert!(matches!(
+            parse(r#"{"cmd":"sim-tool","name":"stretch"}"#),
+            Ok(Control::SimTool { ref name, .. }) if name == "stretch"
+        ));
+        assert!(
+            parse(r#"{"cmd":"sim-tool","name":"x","args":[1]}"#)
+                .unwrap_err()
+                .contains("JSON 对象")
+        );
+        assert!(parse(r#"{"cmd":"sim-tool"}"#).unwrap_err().contains("name"));
         // 帮助里写着 boot，这里就得认；回拨最多七天，再大也不会把墙钟减到溢出。
         const WEEK_MS: u64 = 7 * 86_400_000;
         assert!(matches!(

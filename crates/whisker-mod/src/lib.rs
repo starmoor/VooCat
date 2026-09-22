@@ -11,8 +11,9 @@ pub mod manifest;
 pub mod sandbox;
 pub mod tool;
 
+pub use api::{HostFns, PersonaExtra};
 pub use error::ModError;
 pub use host::{ModHost, ModReport};
 pub use intent::{Action, Intent};
 pub use manifest::{Manifest, Permission};
-pub use tool::Tool;
+pub use tool::{NAME_SEPARATOR, Tool};

@@ -17,7 +17,7 @@ use crate::{
     intent::Intent,
     manifest::Manifest,
     sandbox::{Sandbox, from_json},
-    tool::Tool,
+    tool::{NAME_SEPARATOR, Tool},
 };
 
 /// 连续出错这么多次就把 mod 停到下次重载。偶尔错一次不该让整只 mod 下线。
@@ -54,6 +54,8 @@ pub struct ModHost {
     root: PathBuf,
     host: Rc<HostFns>,
     mods: Vec<Mod>,
+    /// 钩子与定时器的回调出过的错，攒着等运行时取走去记日志。工具调用的错直接交给调用方，不进这里。
+    unsaid: Vec<ModError>,
 }
 
 impl ModHost {
@@ -64,6 +66,7 @@ impl ModHost {
             root: root.into(),
             host,
             mods: Vec::new(),
+            unsaid: Vec::new(),
         };
         let reports = me.load_all();
         (me, reports)
@@ -78,6 +81,7 @@ impl ModHost {
                 now_ms: Rc::new(|| 0),
             }),
             mods: Vec::new(),
+            unsaid: Vec::new(),
         }
     }
 
@@ -125,7 +129,7 @@ impl ModHost {
                 .tools
                 .iter()
                 .map(|(spec, _)| json!({
-                    "name": format!("{}.{}", module.manifest.id, spec.name),
+                    "name": format!("{}{NAME_SEPARATOR}{}", module.manifest.id, spec.name),
                     "description": spec.description,
                     "parameters": spec.parameters,
                 }))
@@ -137,6 +141,17 @@ impl ModHost {
             "timers": registration.timers.iter().map(|t| t.minutes).collect::<Vec<u64>>(),
             "persona": registration.persona,
         }))
+    }
+
+    /// 取走钩子与定时器回调出过的错。运行时每进完一次 mod 调一回，取走去记日志，
+    /// 不然钩子出错只在宿主里数着，到停用为止作者什么都看不到。
+    pub fn take_failures(&mut self) -> Vec<ModError> {
+        std::mem::take(&mut self.unsaid)
+    }
+
+    /// 有没有装着这个 id 的 mod。停用的也算：它的工具调不到，报错要说是它停了，不是不认识。
+    pub fn owns(&self, mod_id: &str) -> bool {
+        self.mods.iter().any(|m| m.manifest.id == mod_id)
     }
 
     /// 装了几个还在干活的 mod。
@@ -308,10 +323,11 @@ impl ModHost {
             .collect()
     }
 
-    /// 大模型调了一个 mod 的工具。`full_name` 是 `<mod id>.<工具名>`。
+    /// 大模型调了一个 mod 的工具。`full_name` 是 `<mod id>__<工具名>`。
+    /// 没给参数时传进去一张空表：模型省掉 `arguments` 是常事，工具体里 `args.x` 不该因此报错。
     pub fn call_tool(&mut self, full_name: &str, args: Json) -> Result<Vec<Intent>, ModError> {
         let (mod_id, name) = full_name
-            .split_once('.')
+            .split_once(crate::tool::NAME_SEPARATOR)
             .ok_or_else(|| ModError::unknown(full_name, "这样的名字，工具名要带 mod 前缀"))?;
         let index = self
             .active_index(mod_id)
@@ -325,8 +341,10 @@ impl ModHost {
             .map(|(_, function)| function.clone())
             .ok_or_else(|| ModError::unknown(mod_id, format!("工具 {name}")))?;
         let what = format!("工具 {full_name}");
+        let empty = json!({});
+        let args = if args.is_null() { &empty } else { &args };
         self.run(index, &what, |sandbox| {
-            let arg = from_json(sandbox.lua(), &args)?;
+            let arg = from_json(sandbox.lua(), args)?;
             function.call::<Value>(arg)
         })
         .map(|(_, intents)| intents)
@@ -358,7 +376,7 @@ impl ModHost {
                         outcome.intents.extend(intents);
                     }
                     Ok((_, intents)) => outcome.intents.extend(intents),
-                    Err(_) => {}
+                    Err(error) => self.unsaid.push(error),
                 }
             }
         }
@@ -379,8 +397,9 @@ impl ModHost {
                     let arg = from_json(sandbox.lua(), &info)?;
                     hook.call::<Value>(arg)
                 });
-                if let Ok((_, found)) = called {
-                    intents.extend(found);
+                match called {
+                    Ok((_, found)) => intents.extend(found),
+                    Err(error) => self.unsaid.push(error),
                 }
             }
         }
@@ -418,10 +437,12 @@ impl ModHost {
                     now_ms + period;
                 let what = format!("定时器 {} 分钟", period / 60_000);
                 let called = self.run(index, &what, |_| function.call::<Value>(()));
-                if let Ok((_, intents)) = called
-                    && !intents.is_empty()
-                {
-                    out.push((self.mods[index].manifest.id.clone(), intents));
+                match called {
+                    Ok((_, intents)) if !intents.is_empty() => {
+                        out.push((self.mods[index].manifest.id.clone(), intents));
+                    }
+                    Err(error) => self.unsaid.push(error),
+                    Ok(_) => {}
                 }
             }
         }

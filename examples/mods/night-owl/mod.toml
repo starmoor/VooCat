@@ -1,0 +1,10 @@
+id = "night-owl"
+name = "夜猫子"
+version = "0.1.0"
+description = "深夜每半小时催主人去睡，顺便自己伸个懒腰"
+author = "VooCat"
+permissions = ["speak", "act", "state"]
+
+[budget]
+instructions = 300000
+memory_mb = 4

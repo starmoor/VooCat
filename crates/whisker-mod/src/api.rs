@@ -19,7 +19,7 @@ const TIMER_MAX_MINUTES: u64 = 24 * 60;
 
 pub struct Timer {
     pub minutes: u64,
-    /// 下次该跑的墙钟毫秒。
+    /// 下次该跑的单调毫秒。定时器量的是间隔，不看墙钟：系统时间被调过、跨时区都不该让它提前或迟到。
     pub next_at_ms: u64,
     pub function: Function,
 }
@@ -62,6 +62,7 @@ pub type AssetReader = Rc<dyn Fn(&str) -> io::Result<Vec<u8>>>;
 /// 运行时提供给沙箱的函数。沙箱不知道它们从哪来，测试给假的。
 pub struct HostFns {
     pub state: Rc<dyn Fn() -> serde_json::Value>,
+    /// 进程内的单调毫秒，`voocat.every` 登记时拿它算下次到点的时刻。
     pub now_ms: Rc<dyn Fn() -> u64>,
 }
 

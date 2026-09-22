@@ -21,15 +21,23 @@ pub struct Tool {
 
 impl Tool {
     /// 大模型看到的名字，带上 mod 前缀，不同 mod 的同名工具不打架。
+    /// 前缀与工具名之间用两个下划线：OpenAI 兼容接口对函数名的通行校验是 `^[a-zA-Z0-9_-]{1,64}$`，
+    /// 带点的名字可能让整条请求被拒。mod id 里没有下划线，工具名也不许以下划线开头，所以拆得回去。
     pub fn full_name(&self) -> String {
-        format!("{}.{}", self.mod_id, self.spec.name)
+        format!("{}__{}", self.mod_id, self.spec.name)
     }
 }
+
+/// 工具名在整份工具表里的分隔符，见 [`Tool::full_name`]。
+pub const NAME_SEPARATOR: &str = "__";
+
+/// 工具名最多这么长。加上最长的 mod id 32 与分隔符 2，整份名字不超过 64，是接口给函数名的上限。
+pub const MAX_TOOL_NAME_LEN: usize = 29;
 
 pub fn is_safe_tool_name(name: &str) -> bool {
     let bytes = name.as_bytes();
     !bytes.is_empty()
-        && bytes.len() <= 40
+        && bytes.len() <= MAX_TOOL_NAME_LEN
         && bytes[0].is_ascii_lowercase()
         && bytes
             .iter()
@@ -44,7 +52,7 @@ pub fn spec_from_value(value: &serde_json::Value) -> Result<ToolSpec, String> {
         .unwrap_or_default();
     if !is_safe_tool_name(name) {
         return Err(format!(
-            "工具名只能是小写字母、数字与下划线，开头是字母：{name}"
+            "工具名只能是小写字母、数字与下划线，开头是字母，最多 {MAX_TOOL_NAME_LEN} 个字符：{name}"
         ));
     }
     let description = value

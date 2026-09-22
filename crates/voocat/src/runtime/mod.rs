@@ -6,6 +6,7 @@ mod context;
 mod control;
 pub(crate) use control::MAX_CHAT_CHARS;
 mod driver;
+mod mods;
 mod sensors;
 mod status;
 mod worker;
@@ -136,6 +137,8 @@ struct App {
     reminders_path: std::path::PathBuf,
     /// 上次写档案的单调时刻。
     last_save: MonoMs,
+    /// 装着的 mod 与它们的现状快照。一个都没装时所有入口都是空操作。
+    mods: mods::Mods,
     /// 大模型，没配就是 None，规则版兜底。
     brain: Option<brain::Brain>,
     /// 没配大模型时记忆放在这里，配上以后搬进脑子。
@@ -352,6 +355,8 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
             None
         }
     };
+    // mod 装不上几个都不算失败：报告记进日志，`voocat mod list` 也看得到。
+    let (mods, mod_reports) = mods::Mods::load(dirs.mods_dir(), &clock);
     let mut app = App {
         id: opts.id,
         platform,
@@ -386,6 +391,7 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         profile_path,
         reminders_path,
         last_save: MonoMs(0),
+        mods,
         brain: None,
         memory_without_brain: brain::Memory::default(),
         worker,
@@ -397,6 +403,7 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         monitor,
         pipe_death,
     };
+    app.note_mod_reports(&mod_reports);
     // 感知器没开起来时告诉内核，行为层就知道别指望鼠标。
     app.feed(vec![Event::InputAvailable(
         sensors.map(|report| report.input).unwrap_or(false),
@@ -456,6 +463,8 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
             app.memory_without_brain = memory;
         }
     }
+    // mod 的工具与人设进脑子。没配大模型时这步什么都不做。
+    app.sync_mod_context();
 
     // None 表示还没节拍过。
     let mut last_tick: Option<MonoMs> = None;
@@ -625,14 +634,22 @@ impl App {
             }
         }
         // 节拍按帧间隔来。光标轮询与窗口消息都会把主循环提前叫醒，那时只更新状态，不多画一帧。
-        if self.world.tick_due(*last_tick, now) {
+        let ticked = self.world.tick_due(*last_tick, now);
+        if ticked {
             self.observe(&mut events, now);
             events.push(Event::Tick { now });
             *last_tick = Some(now);
         }
         self.feed(events)?;
-        // 心思在内核里已经读过信号。这里取走是为了不越攒越多，取走的只有心思看过的那一段。
-        self.world.take_signals();
+        // 心思在内核里已经读过信号。取出来转给订阅了 signal 的 mod；取走的只有心思看过的那一段，
+        // 不取会越攒越多。
+        for signal in self.world.take_signals() {
+            self.mod_signal(&signal);
+        }
+        if ticked {
+            self.mod_timers(now);
+            self.flush_mod_speech();
+        }
         Ok(())
     }
 

@@ -68,7 +68,8 @@ ADR-003 定了脚本语言，这里定边界。备选：把 Lua VM 塞进内核�
 - 标准库按白名单装，只放 `table`、`string`、`utf8`、`math`。`io`、`os`、`require`、`dofile`、`load` 一概不给：2026-12-15 实测 mlua 的 `ALL_SAFE` 仍带着它们。`coroutine` 也不给：指令预算的 hook 按线程挂，mod 自己开协程就绕过去了。
 - mod 只认一个入口表 `voocat`。登记类在加载时调：`voocat.tool`、`voocat.on`、`voocat.every`、`voocat.look`、`voocat.persona`。动作类在回调里调：`voocat.say`、`voocat.act`、`voocat.set_reminder`、`voocat.remember`、`voocat.state`、`voocat.read`。没有登记的能力调不到，动作类逐个查权限。
 - 权限在 `mod.toml` 里声明：`speak`、`act`、`reminders`、`memory`、`state`、`assets`、`appearance`。登记工具不需要权限，工具体里能做什么由这几项决定。
-- mod 的工具直接进大模型的工具表。大模型不需要知道哪个工具是谁提供的，mod 加一项本事，猫就多一项本事。
+- mod 的工具直接进大模型的工具表。大模型不需要知道哪个工具是谁提供的，mod 加一项本事，猫就多一项本事。工具名是 `<mod id>__<工具名>`，不用点：OpenAI 兼容接口对函数名的通行校验是 `^[a-zA-Z0-9_-]{1,64}$`，带点可能让整条请求被拒，一装 mod 所有聊天都失败。两家是否真会拒未实测，改名的代价很小，按最严的来。id 最多 32、工具名最多 29，整份名字不超过 64。
+- 定时器按单调时钟算间隔，不看墙钟。系统时间被调过、跨时区都不该让定时器提前或迟到。
 - 形象先做成配色包：`voocat.look` 覆盖 `Look` 的八个颜色，加上 `voocat.read` 读自己目录里的素材。
 - 分发用一个目录：`mod.toml` 加 `init.lua` 加素材，放进 `<数据根>/mods/<id>/`。导入导出打成单个 zip 文件，读写用纯 Rust 的 miniz_oxide，不引整条 zip 依赖链。
 - 防失控四道闸：指令预算靠 `set_hook` 每一万条指令查一次，超了抛错；内存上限靠 `set_memory_limit`；`string.find` 这类模式匹配是 C 里跑的，hook 不响，所以被查的字符串超过 8 KB 直接拒掉；一次回调出错只作废这一次，连续五次才把这个 mod 停到下次重载。四道闸都有 `whisker-mod` 的单元测试。2026-12-15 在暂存区里把测试可执行文件放到 Windows 上跑过，20 个全过，crate 随 R6a 并入仓库。

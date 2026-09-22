@@ -1091,6 +1091,7 @@ dependencies = [
  "toml",
  "whisker-core",
  "whisker-llm",
+ "whisker-mod",
  "whisker-platform",
  "whisker-platform-win",
  "whisker-render",

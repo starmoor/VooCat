@@ -86,13 +86,13 @@ fn a_registered_tool_can_be_called_and_hands_back_intents() {
     let mut host = fx.host();
     let tools = host.tools();
     assert_eq!(tools.len(), 1);
-    assert_eq!(tools[0].full_name(), "greeter.greet");
+    assert_eq!(tools[0].full_name(), "greeter__greet");
     assert_eq!(
         tools[0].spec.parameters["properties"]["tone"]["type"],
         "string"
     );
     let intents = host
-        .call_tool("greeter.greet", json!({"tone": "温柔"}))
+        .call_tool("greeter__greet", json!({"tone": "温柔"}))
         .unwrap();
     assert_eq!(
         intents,
@@ -120,13 +120,13 @@ fn a_tool_without_permission_names_the_missing_one() {
     );
     let mut host = fx.host();
     let err = host
-        .call_tool("quiet.shout", json!({}))
+        .call_tool("quiet__shout", json!({}))
         .unwrap_err()
         .to_string();
     assert!(err.contains("speak"), "{err}");
     // 没登记的工具与不存在的 mod 都说清楚。
-    assert!(host.call_tool("quiet.nope", json!({})).is_err());
-    assert!(host.call_tool("ghost.shout", json!({})).is_err());
+    assert!(host.call_tool("quiet__nope", json!({})).is_err());
+    assert!(host.call_tool("ghost__shout", json!({})).is_err());
     assert!(host.call_tool("noprefix", json!({})).is_err());
 }
 
@@ -162,15 +162,15 @@ fn an_infinite_loop_is_cut_off_and_the_host_keeps_working() {
     let mut host = fx.host();
     let started = std::time::Instant::now();
     let err = host
-        .call_tool("looper.spin", json!({}))
+        .call_tool("looper__spin", json!({}))
         .unwrap_err()
         .to_string();
     assert!(err.contains(BUDGET_MESSAGE), "{err}");
     assert!(started.elapsed() < std::time::Duration::from_secs(2));
-    assert!(host.call_tool("sane.ping", json!({})).is_ok());
+    assert!(host.call_tool("sane__ping", json!({})).is_ok());
     // 连续出错到上限就停用，之后工具也从清单里消失。
     for _ in 0..4 {
-        let _ = host.call_tool("looper.spin", json!({}));
+        let _ = host.call_tool("looper__spin", json!({}));
     }
     let summary = host.summary();
     assert!(
@@ -178,7 +178,7 @@ fn an_infinite_loop_is_cut_off_and_the_host_keeps_working() {
         "{summary}"
     );
     let names: Vec<String> = host.tools().iter().map(|t| t.full_name()).collect();
-    assert_eq!(names, vec!["sane.ping".to_string()]);
+    assert_eq!(names, vec!["sane__ping".to_string()]);
 }
 
 #[test]
@@ -201,7 +201,7 @@ fn a_memory_hog_hits_the_limit() {
     );
     let mut host = fx.host();
     let err = host
-        .call_tool("hog.grow", json!({}))
+        .call_tool("hog__grow", json!({}))
         .unwrap_err()
         .to_string();
     assert!(err.contains("memory"), "{err}");
@@ -224,12 +224,12 @@ fn the_dangerous_libraries_are_not_there() {
         "#,
     );
     let mut host = fx.host();
-    assert!(host.call_tool("peeker.peek", json!({})).is_ok());
+    assert!(host.call_tool("peeker__peek", json!({})).is_ok());
     // 返回值不交意图，能平安跑完就说明这些名字都是 nil 之外的没炸；再直接验文本。
-    let intents = host.call_tool("peeker.peek", json!({})).unwrap();
+    let intents = host.call_tool("peeker__peek", json!({})).unwrap();
     assert!(intents.is_empty());
     let mut host2 = fx.host();
-    let _ = host2.call_tool("peeker.peek", json!({}));
+    let _ = host2.call_tool("peeker__peek", json!({}));
 }
 
 #[test]
@@ -257,11 +257,11 @@ fn a_pathological_pattern_on_a_long_string_is_refused() {
     );
     let mut host = fx.host();
     let err = host
-        .call_tool("matcher.match", json!({}))
+        .call_tool("matcher__match", json!({}))
         .unwrap_err()
         .to_string();
     assert!(err.contains("不给查"), "{err}");
-    assert!(host.call_tool("matcher.small", json!({})).is_ok());
+    assert!(host.call_tool("matcher__small", json!({})).is_ok());
 }
 
 #[test]
@@ -409,10 +409,10 @@ fn state_and_assets_go_through_the_host_and_need_permission() {
     );
     std::fs::write(dir.join("icon.png"), [1u8, 2, 3]).unwrap();
     let mut host = fx.host();
-    assert!(host.call_tool("reader.look", json!({})).is_ok());
+    assert!(host.call_tool("reader__look", json!({})).is_ok());
     // 带路径的名字在拼路径之前就被拦下，mod 目录外的东西读不到。
     let err = host
-        .call_tool("reader.outside", json!({}))
+        .call_tool("reader__outside", json!({}))
         .unwrap_err()
         .to_string();
     assert!(err.contains("不能带路径"), "{err}");
@@ -467,7 +467,7 @@ fn reminders_from_a_mod_are_validated() {
     let mut host = fx.host();
     let intents = host
         .call_tool(
-            "nudger.nudge",
+            "nudger__nudge",
             json!({"text": "看看远处", "every": 45, "from": "9:00", "to": "18:00"}),
         )
         .unwrap();
@@ -490,7 +490,7 @@ fn reminders_from_a_mod_are_validated() {
         (json!({"every": 30}), "text"),
     ] {
         let err = host
-            .call_tool("nudger.nudge", args)
+            .call_tool("nudger__nudge", args)
             .unwrap_err()
             .to_string();
         assert!(err.contains(needle), "{needle}: {err}");
@@ -523,11 +523,174 @@ fn check_describes_one_mod_or_says_why_it_does_not_load() {
     );
     let found = ModHost::check(&dir).unwrap();
     assert_eq!(found["id"], "polite");
-    assert_eq!(found["tools"][0]["name"], "polite.thank");
+    assert_eq!(found["tools"][0]["name"], "polite__thank");
     assert_eq!(found["hooks"]["speech"], 1);
     assert_eq!(found["timers"], json!([15]));
     assert_eq!(found["permissions"], json!(["speak"]));
     let broken = fx.add("broken", "", "voocat.nope()");
     let err = ModHost::check(&broken).unwrap_err();
     assert!(err.contains("跑不起来"), "{err}");
+}
+
+#[test]
+fn a_signal_hook_gets_the_name_and_its_fields() {
+    let fx = fixture();
+    fx.add(
+        "greeter",
+        "permissions = [\"speak\"]\n",
+        r#"
+        voocat.on("signal", function(sig)
+            if sig.name == "returned" and sig.detail.minutes >= 60 then
+                voocat.say("你走了 " .. sig.detail.minutes .. " 分钟")
+            elseif sig.name == "session" then
+                voocat.say("会话 " .. sig.detail.event)
+            end
+        end)
+        "#,
+    );
+    let mut host = fx.host();
+    let intents = host.on_signal("returned", json!({"minutes": 95}));
+    assert_eq!(
+        intents,
+        vec![Intent::Say {
+            text: "你走了 95 分钟".into()
+        }]
+    );
+    assert!(host.on_signal("returned", json!({"minutes": 5})).is_empty());
+    assert_eq!(
+        host.on_signal("session", json!({"event": "lock"})),
+        vec![Intent::Say {
+            text: "会话 lock".into()
+        }]
+    );
+    // 钩子出错只作废这一次，别的钩子照跑。
+    fx.add(
+        "clumsy",
+        "permissions = [\"speak\"]\n",
+        r#"
+        voocat.on("signal", function(sig) error("手滑") end)
+        voocat.on("signal", function(sig) voocat.say("还行") end)
+        "#,
+    );
+    let mut host = fx.host();
+    let intents = host.on_signal("booted", json!({}));
+    assert_eq!(
+        intents,
+        vec![Intent::Say {
+            text: "还行".into()
+        }]
+    );
+    // 出过的错交得出去，带是哪个 mod、哪个钩子。取走就不再有。
+    let failures = host.take_failures();
+    assert_eq!(failures.len(), 1, "{failures:?}");
+    assert!(
+        matches!(&failures[0], ModError::Runtime { mod_id, message }
+            if mod_id == "clumsy" && message.contains("钩子 signal") && message.contains("手滑")),
+        "{failures:?}"
+    );
+    assert!(host.take_failures().is_empty());
+    // 工具调用的错直接交给调用方，不进这里。
+    assert!(host.call_tool("greeter__nope", json!({})).is_err());
+    assert!(host.take_failures().is_empty());
+}
+
+#[test]
+fn a_tool_called_without_arguments_gets_an_empty_table() {
+    let fx = fixture();
+    fx.add(
+        "taker",
+        "permissions = [\"speak\"]\n",
+        r#"
+        voocat.tool {
+            name = "shout",
+            description = "喊一声",
+            run = function(args)
+                voocat.say("拿到 " .. tostring(args.who))
+            end,
+        }
+        "#,
+    );
+    let mut host = fx.host();
+    // 模型省掉 arguments 是常事，args 不该是 nil。
+    for args in [json!(null), json!({})] {
+        let intents = host.call_tool("taker__shout", args).unwrap();
+        assert_eq!(
+            intents,
+            vec![Intent::Say {
+                text: "拿到 nil".into()
+            }]
+        );
+    }
+    assert_eq!(host.active_count(), 1);
+}
+
+#[test]
+fn a_tool_name_too_long_for_the_api_is_refused_when_loading() {
+    let fx = fixture();
+    let too_long = format!("t{}", "a".repeat(29));
+    fx.add(
+        "long",
+        "",
+        &format!(
+            "voocat.tool {{ name = \"{too_long}\", description = \"太长\", run = function() end }}"
+        ),
+    );
+    let (_, reports) = ModHost::load(
+        &fx.root,
+        Rc::new(HostFns {
+            state: Rc::new(|| json!({})),
+            now_ms: Rc::new(|| 0),
+        }),
+    );
+    assert!(!reports[0].ok);
+    assert!(
+        reports[0].message.contains("最多 29"),
+        "{}",
+        reports[0].message
+    );
+    // 带点或大写的名字也进不了工具表。
+    fx.add(
+        "dotted",
+        "",
+        "voocat.tool { name = \"a.b\", description = \"x\", run = function() end }",
+    );
+    let (_, reports) = ModHost::load(
+        &fx.root,
+        Rc::new(HostFns {
+            state: Rc::new(|| json!({})),
+            now_ms: Rc::new(|| 0),
+        }),
+    );
+    let dotted = reports.iter().find(|r| r.id == "dotted").unwrap();
+    assert!(!dotted.ok);
+}
+
+#[test]
+fn the_host_knows_which_mods_it_owns_even_when_disabled() {
+    let fx = fixture();
+    fx.add(
+        "sleeper",
+        "",
+        "voocat.tool { name = \"ping\", description = \"x\", run = function() end }",
+    );
+    fx.add(
+        "ghost",
+        "",
+        "voocat.tool { name = \"ping\", description = \"x\", run = function() error(\"炸\") end }",
+    );
+    let mut host = fx.host();
+    assert!(host.owns("sleeper") && host.owns("ghost"));
+    assert!(!host.owns("nobody"));
+    for _ in 0..5 {
+        assert!(host.call_tool("ghost__ping", json!({})).is_err());
+    }
+    // 工具回调出错五次也算到停用，只是错交给调用方，不从 take_failures 走。
+    assert!(host.take_failures().is_empty());
+    // 停用的 mod 还在宿主里，只是工具从清单里走了。
+    assert!(host.owns("ghost"));
+    assert!(host.tools().iter().all(|tool| tool.mod_id != "ghost"));
+    assert!(matches!(
+        host.call_tool("ghost__ping", json!({})),
+        Err(ModError::Unknown { mod_id, .. }) if mod_id == "ghost"
+    ));
 }

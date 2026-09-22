@@ -30,6 +30,10 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   sim-idle            测试用：注入空闲时长，--ms [--secs]
   sim-session         测试用：注入锁屏等事件，--what lock|unlock|connect|disconnect|suspend|resume|boot [--ago-ms 毫秒]
   sim-clock           测试用：把时区偏移整个换成 --offset-secs 秒，28800 是北京时间 [--secs 600]
+  sim-tool            测试用：调一个工具，走大模型调用的同一条路，--name 名 [--args JSON]，--id 选实例
+  mod list            列出实例装了的 mod，没装上的附原因，--id 选实例
+  mod reload          让实例重读 mods 目录
+  mod check <目录>    不起实例，把一个 mod 目录装一遍，报出它登记的工具、钩子与定时器
   usage               读某一天的使用记录汇总，--day 2026-12-15，默认今天
   llm ping            探活：读大模型配置，发一句最短的话
   chat                跟猫说一句话，--text 话；回答出现在猫的气泡与日志里
@@ -262,6 +266,26 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
             settle(commands::llm::ping(json), json)
         }
         Some("llm") => Err("用法：voocat llm ping".into()),
+        Some("mod") => match tail.first().copied() {
+            Some("list") => run_command(commands::mods::list, &Opts::parse(&tail[1..], &["id"], &[])?, json),
+            Some("reload") => run_command(
+                commands::mods::reload,
+                &Opts::parse(&tail[1..], &["id"], &[])?,
+                json,
+            ),
+            // 目录是位置参数，跟在 check 后面。
+            Some("check") => {
+                let dir = tail.get(1).copied().filter(|arg| !arg.starts_with("--"));
+                Opts::parse(tail.get(2..).unwrap_or(&[]), &[], &[])?;
+                settle(commands::mods::check(dir, json), json)
+            }
+            _ => Err("用法：voocat mod list | reload | check <目录>".into()),
+        },
+        Some("sim-tool") => run_command(
+            commands::mods::sim_tool,
+            &Opts::parse(&tail, &["id", "name", "args"], &[])?,
+            json,
+        ),
         Some("chat") => run_command(
             commands::llm::chat,
             &Opts::parse(&tail, &["id", "text"], &[])?,
@@ -443,7 +467,18 @@ mod tests {
             &["llm"],
             &["llm", "ping", "--nope"],
         ];
-        for args in usage_errors {
+        // mod 的三个子命令：check 要给目录，list 与 reload 不收位置参数；sim-tool 要给名字。
+        let mod_usage_errors: &[&[&str]] = &[
+            &["mod"],
+            &["mod", "nope"],
+            &["mod", "check"],
+            &["mod", "check", "--nope"],
+            &["mod", "list", "extra"],
+            &["sim-tool"],
+            &["sim-tool", "--name", "x", "--args", "not json"],
+            &["sim-tool", "--name", "x", "--args", "[1]"],
+        ];
+        for args in usage_errors.iter().chain(mod_usage_errors) {
             let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
             assert!(dispatch(&args).is_err(), "{args:?}");
         }

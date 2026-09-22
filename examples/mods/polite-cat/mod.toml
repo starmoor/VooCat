@@ -1,0 +1,10 @@
+id = "polite-cat"
+name = "客气猫"
+version = "0.1.0"
+description = "把喝水提醒换成客客气气的说法，另给猫一个夸主人的本事"
+author = "VooCat"
+permissions = ["speak"]
+
+[budget]
+instructions = 200000
+memory_mb = 4

@@ -1,6 +1,6 @@
 //! 脑子：把现状交给大模型，决定说什么、做什么，并把结果经 channel 交回主循环。
-//! 工具就是猫的能力清单，mod 以后往这里加工具，大模型自动就会用。没配大模型时运行时不会创建它。
-//! 请求在工作线程里发，主循环从不为网络等待。
+//! 工具就是猫的能力清单：猫自带一份，mod 登记的由运行时同步进来，大模型自动就会用。
+//! 没配大模型时运行时不会创建它。请求在工作线程里发，主循环从不为网络等待。
 
 use std::{
     io,
@@ -14,6 +14,7 @@ use whisker_core::{mind::Reason, time::LocalTime, world::World};
 use whisker_llm::{ChatOutcome, Client, Message, Provider, ToolDef, client::LlmError};
 
 use super::context::{self, Persona};
+use whisker_mod::PersonaExtra;
 
 /// 关于主人的长期记忆，存进实例档案。
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -129,6 +130,9 @@ pub struct Brain {
     dead: bool,
     pub memory: Memory,
     pub persona: Persona,
+    /// mod 登记的工具与人设补充。装完与重载后由运行时同步，见 `set_mod_context`。
+    mod_tools: Vec<ToolDef>,
+    persona_extras: Vec<PersonaExtra>,
     history: Vec<Message>,
 }
 
@@ -176,8 +180,16 @@ impl Brain {
             dead: false,
             memory,
             persona,
+            mod_tools: Vec::new(),
+            persona_extras: Vec::new(),
             history: Vec::new(),
         })
+    }
+
+    /// 把 mod 的工具与人设补充换掉。整份替换，不合并：mod 卸载后它的工具也要跟着从表里走。
+    pub fn set_mod_context(&mut self, tools: Vec<ToolDef>, extras: Vec<PersonaExtra>) {
+        self.mod_tools = tools;
+        self.persona_extras = extras;
     }
 
     /// 排一次提问。反应与聊天各只许一件在等：大模型慢的时候连来三件事，
@@ -198,6 +210,7 @@ impl Brain {
             &self.memory,
             &self.persona,
             local,
+            &self.persona_extras,
         ))];
         match &ask {
             Ask::React {
@@ -211,12 +224,17 @@ impl Brain {
                 messages.push(Message::user(format!("主人对你说：{text}")));
             }
         }
+        // 猫自带的在前，mod 的在后，顺序稳定，模型看到的表不随提问变。
+        let tools = tool_defs()
+            .into_iter()
+            .chain(self.mod_tools.iter().cloned())
+            .collect();
         let sent = self
             .tx
             .send(Job {
                 id,
                 messages,
-                tools: tool_defs(),
+                tools,
             })
             .is_ok();
         if sent {
@@ -282,6 +300,16 @@ impl Brain {
         &self.history
     }
 
+    /// 下一次提问会带上的工具名，测试用。
+    #[cfg(test)]
+    pub fn tool_names(&self) -> Vec<String> {
+        tool_defs()
+            .iter()
+            .chain(self.mod_tools.iter())
+            .map(|tool| tool.function.name.clone())
+            .collect()
+    }
+
     pub fn pending_count(&self) -> usize {
         self.pending.len()
     }
@@ -296,8 +324,8 @@ impl Brain {
     }
 }
 
-/// 猫的能力清单。描述写清楚什么时候用，大模型靠它决定调不调。
-/// 这份清单同时是给 mod 看的范例：往这里加一项，大模型就会多一种本事。
+/// 猫自带的能力清单。描述写清楚什么时候用，大模型靠它决定调不调。
+/// 名单要与运行时的 `BUILTIN_TOOLS` 一致，有测试盯着。mod 登记的工具由运行时另行同步进脑子。
 pub fn tool_defs() -> Vec<ToolDef> {
     vec![
         ToolDef::function(
@@ -652,5 +680,60 @@ mod cases {
         }
         // 整份清单能序列化成请求体。
         serde_json::to_string(&tools).unwrap();
+    }
+
+    #[test]
+    fn builtin_tool_names_match_the_runtime_list() {
+        // 运行时靠这份名单判断一个工具名调不调得到，两处不一致时 sim-tool 会把自带的工具当成不认识。
+        let builtin = tool_defs();
+        let names: Vec<_> = builtin.iter().map(|t| t.function.name.as_str()).collect();
+        assert_eq!(names, super::super::driver::BUILTIN_TOOLS);
+    }
+
+    #[test]
+    fn mod_tools_join_the_table_and_replace_as_a_whole() {
+        let (seen_tx, seen_rx) = mpsc::channel::<Job>();
+        let mut brain = Brain::fake(Memory::default(), move |job| {
+            let _ = seen_tx.send(Job {
+                id: job.id,
+                messages: job.messages.clone(),
+                tools: job.tools.clone(),
+            });
+            Err(LlmError::Stream("测试不开网络".into()))
+        });
+        let extra = ToolDef::function(
+            "night-owl__nudge",
+            "催主人去睡",
+            serde_json::json!({"type": "object"}),
+        );
+        let persona = PersonaExtra {
+            traits: "夜深了会犯困".into(),
+            style: "说话客气".into(),
+        };
+        brain.set_mod_context(vec![extra.clone()], vec![persona]);
+        assert!(brain.ask(
+            &world(),
+            LocalTime(13 * 3600),
+            Ask::Chat {
+                text: "在吗".into()
+            }
+        ));
+        wait_outcomes(&mut brain);
+        let job = seen_rx
+            .recv_timeout(std::time::Duration::from_secs(5))
+            .unwrap();
+        let names: Vec<_> = job.tools.iter().map(|t| t.function.name.as_str()).collect();
+        // 自带的在前，mod 的在后。
+        assert_eq!(
+            &names[..tool_defs().len()],
+            super::super::driver::BUILTIN_TOOLS
+        );
+        assert_eq!(&names[tool_defs().len()..], ["night-owl__nudge"]);
+        let system = job.messages[0].content.as_str();
+        assert!(system.contains("夜深了会犯困"), "{system}");
+        assert!(system.contains("说话客气"), "{system}");
+        // 重载后 mod 没了：工具与人设整份换掉，不残留。
+        brain.set_mod_context(Vec::new(), Vec::new());
+        assert_eq!(brain.tool_names(), super::super::driver::BUILTIN_TOOLS);
     }
 }

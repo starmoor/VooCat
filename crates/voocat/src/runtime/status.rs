@@ -44,6 +44,7 @@ pub(super) fn status(app: &App) -> Value {
         "llm": app.brain
             .as_ref()
             .map(|b| json!({"pending": b.pending_count(), "notes": b.memory.notes.len()})),
+        "mods": app.mods.active_count(),
         "needs": needs_json(app),
         "speech": app.world.speech(app.clock.mono()).map(str::to_string),
         "memory": memory,

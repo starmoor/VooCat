@@ -2,6 +2,7 @@
 
 pub mod control;
 pub mod llm;
+pub mod mods;
 pub mod reminder;
 pub mod render;
 pub mod selftest;

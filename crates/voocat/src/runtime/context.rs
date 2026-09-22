@@ -5,6 +5,7 @@ use whisker_core::{
 };
 
 use super::brain::Memory;
+use whisker_mod::PersonaExtra;
 
 /// 猫的人设。名字与性格写在 `config/persona.toml`，不写就用默认。
 #[derive(Debug, Clone, PartialEq)]
@@ -113,12 +114,36 @@ fn need_text(value: f32) -> &'static str {
     }
 }
 
+/// mod 往人设里加的性格与说话风格，并进提示词。每项在沙箱里已经限过长度。
+fn extra_traits(persona: &Persona, extras: &[PersonaExtra]) -> String {
+    let mut traits = vec![persona.traits.clone()];
+    traits.extend(
+        extras
+            .iter()
+            .map(|extra| extra.traits.trim())
+            .filter(|traits| !traits.is_empty())
+            .map(str::to_string),
+    );
+    traits.join("，")
+}
+
+fn extra_styles(extras: &[PersonaExtra]) -> String {
+    extras
+        .iter()
+        .map(|extra| extra.style.trim())
+        .filter(|style| !style.is_empty())
+        .map(|style| format!("- {style}"))
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 /// 系统提示词：身份、此刻的情况、对主人的了解、能做的事。
 pub fn system_prompt(
     world: &World,
     memory: &Memory,
     persona: &Persona,
     local: LocalTime,
+    extras: &[PersonaExtra],
 ) -> String {
     let p = world.perception();
     let n = world.needs();
@@ -137,12 +162,18 @@ pub fn system_prompt(
             .collect::<Vec<_>>()
             .join("\n")
     };
+    let styles = extra_styles(extras);
+    let style_section = if styles.is_empty() {
+        String::new()
+    } else {
+        format!("## 说话风格\n{styles}\n")
+    };
     format!(
         "你是一只橘猫，名字叫{name}，住在主人的电脑桌面上。{traits}。\n\
 你是一只猫，不是助手：想到什么说什么，话短，口语，用猫的口气；一次不超过 {max} 个字；不列清单，不解释自己是程序或设定。\n\
-你说话的同时可以调用工具做事：伸懒腰、扑一下、自己去喝水吃东西、记下主人的事、给主人加定时提醒。该做就做，不必事事先问。\n\
+你说话的同时可以调用工具做事：伸懒腰、扑一下、自己去喝水吃东西、记下主人的事、给主人加定时提醒，工具表里还有别的就照着说明用。该做就做，不必事事先问。\n\
 想说的话直接作为回复正文输出，不要加动作描写和引号。\n\
-## 你现在的情况\n\
+{style_section}## 你现在的情况\n\
 - 本地时间 {clock}，{day}。\n\
 - 主人{presence}；{focus}。\n\
 - 你的状态：饥饿{hunger}，口渴{thirst}，疲劳{fatigue}，开心{happy}，整体{mood}。\n\
@@ -150,8 +181,9 @@ pub fn system_prompt(
 ## 你对主人的了解\n\
 {notes}",
         name = persona.name,
-        traits = persona.traits,
+        traits = extra_traits(persona, extras),
         max = MAX_SPEECH_CHARS,
+        style_section = style_section,
         clock = clock(local),
         day = day_part(local),
         presence = presence_text(p.presence),
@@ -266,7 +298,7 @@ mod cases {
         let memory = Memory {
             notes: vec!["主人爱喝咖啡".into()],
         };
-        let text = system_prompt(&w, &memory, &Persona::default(), LocalTime(13 * 3600));
+        let text = system_prompt(&w, &memory, &Persona::default(), LocalTime(13 * 3600), &[]);
         assert!(text.contains("团子"));
         assert!(text.contains("13:00"));
         assert!(text.contains("主人爱喝咖啡"));
@@ -295,6 +327,7 @@ mod cases {
             &Memory::default(),
             &Persona::default(),
             LocalTime(13 * 3600),
+            &[],
         );
         // 软件名与类目在，测试才有意义。
         assert!(text.contains("正在用 浏览器"), "{text}");
@@ -308,5 +341,51 @@ mod cases {
         // 说话意图的情境里也只有原因与规则版的话，没有标题。
         let said = situation(&Reason::Returned { minutes: 5 }, "回来啦");
         assert!(said.contains("回来啦") && !said.contains("体检报告"));
+    }
+
+    #[test]
+    fn mod_persona_extras_are_folded_into_the_prompt() {
+        let w = World::new(
+            whisker_core::geom::Point::new(0, 752),
+            whisker_core::geom::Point::new(192, 288),
+            whisker_core::geom::Rect::new(0, 0, 1920, 1040),
+            1,
+        );
+        let extras = [
+            PersonaExtra {
+                traits: "夜深了会犯困".into(),
+                style: String::new(),
+            },
+            PersonaExtra {
+                traits: String::new(),
+                style: "说话客气，多用请和谢谢".into(),
+            },
+        ];
+        let text = system_prompt(
+            &w,
+            &Memory::default(),
+            &Persona::default(),
+            LocalTime(13 * 3600),
+            &extras,
+        );
+        // 性格并进原来那一句，风格单起一节。空的不留痕迹。
+        assert!(
+            text.contains("黏人、好奇、贪吃，爱撒娇但有自己的小脾气，夜深了会犯困。"),
+            "{text}"
+        );
+        assert!(
+            text.contains("## 说话风格\n- 说话客气，多用请和谢谢\n"),
+            "{text}"
+        );
+        assert!(!text.contains("，，"));
+        let plain = system_prompt(
+            &w,
+            &Memory::default(),
+            &Persona::default(),
+            LocalTime(13 * 3600),
+            &[],
+        );
+        assert!(!plain.contains("## 说话风格"));
+        assert!(!plain.contains("## \n"));
     }
 }

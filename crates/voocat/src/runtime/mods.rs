@@ -1,0 +1,473 @@
+//! mod 接线：把猫的现状递给 mod，把 mod 交出的意图翻成内核的 Event。
+//! mod 自己碰不到内核，这条路是它影响猫的唯一通道。
+
+use std::{cell::RefCell, collections::VecDeque, path::PathBuf, rc::Rc};
+
+use serde_json::{Value as Json, json};
+use whisker_core::{
+    behavior::Behavior,
+    event::Event,
+    mind::Reason,
+    perceive::{Lifecycle, Presence, Signal},
+    stats::Action,
+    time::{Clock, MonoMs},
+};
+use whisker_llm::ToolDef;
+use whisker_mod::{HostFns, Intent, ModError, ModHost, ModReport, NAME_SEPARATOR, PersonaExtra};
+
+use super::App;
+
+/// 定时器隔这么久看一次。
+const TIMER_POLL_MS: u64 = 1000;
+/// mod 让猫说的一句话挂多久。
+const MOD_SPEECH_MS: u64 = 6000;
+/// 猫正在说话时，mod 的话最多排这么多句，再来的丢掉并记日志。
+const SPEECH_QUEUE_CAP: usize = 4;
+
+/// 一只猫装着的 mod，以及它们共用的现状快照。
+pub(super) struct Mods {
+    host: ModHost,
+    /// 进 mod 之前刷一遍。沙箱里读现状的函数只能读到它：那个函数在 mod 的回调里被调，
+    /// 那时整个 App 正被借走，没法再去问内核。
+    state: Rc<RefCell<Json>>,
+    last_timer_poll: MonoMs,
+    /// 最近一次装载里没装上的。装载报告只在那一下有，`mod list` 要一直看得到。
+    failed: Vec<ModReport>,
+    /// 猫正在说话时排队的 mod 的话，连带是谁让说的。
+    queued_speech: VecDeque<(String, String)>,
+}
+
+impl Mods {
+    /// 从 `root` 下的子目录装 mod。装不上的只在报告里，不拦实例。
+    pub(super) fn load(root: PathBuf, clock: &Clock) -> (Mods, Vec<ModReport>) {
+        let state = Rc::new(RefCell::new(Json::Null));
+        let reader = Rc::clone(&state);
+        let clock = clock.clone();
+        let (host, reports) = ModHost::load(
+            root,
+            Rc::new(HostFns {
+                state: Rc::new(move || reader.borrow().clone()),
+                now_ms: Rc::new(move || clock.mono().0),
+            }),
+        );
+        let failed = failures(&reports);
+        (
+            Mods {
+                host,
+                state,
+                last_timer_poll: MonoMs(0),
+                failed,
+                queued_speech: VecDeque::new(),
+            },
+            reports,
+        )
+    }
+
+    /// 排着队的 mod 的话，先排的在前，测试用。
+    #[cfg(test)]
+    pub(super) fn queued(&self) -> Vec<String> {
+        self.queued_speech
+            .iter()
+            .map(|(text, _)| text.clone())
+            .collect()
+    }
+
+    /// 测试用：把上次看定时器的时刻钉在 `now`。
+    #[cfg(test)]
+    pub(super) fn set_last_timer_poll(&mut self, now: MonoMs) {
+        self.last_timer_poll = now;
+    }
+
+    /// 一个 mod 都没有的空宿主。测试用。
+    #[cfg(test)]
+    pub(super) fn empty() -> Mods {
+        Mods {
+            host: ModHost::empty(),
+            state: Rc::new(RefCell::new(Json::Null)),
+            last_timer_poll: MonoMs(0),
+            failed: Vec::new(),
+            queued_speech: VecDeque::new(),
+        }
+    }
+
+    pub(super) fn reload(&mut self) -> Vec<ModReport> {
+        let reports = self.host.reload();
+        self.failed = failures(&reports);
+        reports
+    }
+
+    /// mod 的工具翻成大模型的工具表。
+    pub(super) fn tool_defs(&self) -> Vec<ToolDef> {
+        self.host
+            .tools()
+            .into_iter()
+            .map(|tool| {
+                ToolDef::function(
+                    tool.full_name(),
+                    tool.spec.description,
+                    tool.spec.parameters,
+                )
+            })
+            .collect()
+    }
+
+    pub(super) fn persona_extras(&self) -> Vec<PersonaExtra> {
+        self.host.persona_extras()
+    }
+
+    /// 给 `voocat mod list` 看的清单：装上的、各自登记了多少，加没装上的与原因。
+    pub(super) fn summary(&self) -> Json {
+        let summary = self.host.summary();
+        json!({
+            "root": summary["root"],
+            "mods": summary["mods"],
+            "failed": self.failed.iter().map(|r| json!({"id": r.id, "message": r.message})).collect::<Vec<_>>(),
+        })
+    }
+
+    fn has_active(&self) -> bool {
+        self.active_count() > 0
+    }
+
+    /// 还在干活的 mod 有几个，停用的不算。
+    pub(super) fn active_count(&self) -> usize {
+        self.host.active_count()
+    }
+}
+
+fn failures(reports: &[ModReport]) -> Vec<ModReport> {
+    reports
+        .iter()
+        .filter(|report| !report.ok)
+        .cloned()
+        .collect()
+}
+
+impl App {
+    /// mod 装完或重载后，把工具与人设同步给大模型。没配大模型就什么都不做。
+    pub(super) fn sync_mod_context(&mut self) {
+        let Some(brain) = self.brain.as_mut() else {
+            return;
+        };
+        brain.set_mod_context(self.mods.tool_defs(), self.mods.persona_extras());
+    }
+
+    /// 装载报告逐条进日志。
+    pub(super) fn note_mod_reports(&mut self, reports: &[ModReport]) {
+        for report in reports {
+            if report.ok {
+                self.logger.info("mod", &format!("{} 装上了", report.id));
+            } else {
+                self.logger
+                    .warn("mod", &format!("{} 没装上：{}", report.id, report.message));
+            }
+        }
+    }
+
+    /// 刷一份给 mod 看的现状。每次进 mod 之前调，mod 读到的是进之前那一刻。
+    fn refresh_mod_state(&mut self) {
+        let p = self.world.perception();
+        let n = self.world.needs();
+        let focus = p
+            .focus
+            .as_ref()
+            .map(|f| json!({"app": f.app, "category": f.category.label()}));
+        let local = self.local_now().0;
+        *self.mods.state.borrow_mut() = json!({
+            "presence": presence_key(p.presence),
+            "behavior": self.world.behavior().label(),
+            "local": format!("{:02}:{:02}", local / 3600, local % 3600 / 60),
+            "needs": {
+                "hunger": n.hunger,
+                "thirst": n.thirst,
+                "fatigue": n.fatigue,
+                "weight": n.weight,
+                "happiness": n.happiness,
+            },
+            "mood": self.world.mood(),
+            "focus": focus,
+            "work_minutes": self.world.work_ms() / 60_000,
+        });
+    }
+
+    /// 猫要说话之前问一圈 mod。有 mod 交回一句新话就交出去，由调用方换掉屏幕上那句；
+    /// 钩子里顺手交出的事在这里就做了。清洗完只剩空白的当作没改。
+    pub(super) fn mod_speech(&mut self, reason: &Reason, text: &str) -> Option<String> {
+        if !self.mods.has_active() {
+            return None;
+        }
+        self.refresh_mod_state();
+        let outcome = self.mods.host.on_speech(reason_key(reason), text);
+        self.note_mod_failures();
+        self.apply_mod_intents("钩子 speech", outcome.intents);
+        outcome
+            .text
+            .map(|text| super::brain::clean_speech(&text))
+            .filter(|text| !text.is_empty())
+    }
+
+    /// 内核交出一条信号，转给订阅了 signal 的 mod。
+    pub(super) fn mod_signal(&mut self, signal: &Signal) {
+        if !self.mods.has_active() {
+            return;
+        }
+        self.refresh_mod_state();
+        let (name, detail) = signal_detail(signal);
+        let intents = self.mods.host.on_signal(name, detail);
+        self.note_mod_failures();
+        self.apply_mod_intents("钩子 signal", intents);
+    }
+
+    /// 到点的定时器。隔一秒看一次。
+    pub(super) fn mod_timers(&mut self, now: MonoMs) {
+        if !self.mods.has_active() {
+            return;
+        }
+        if now.0.saturating_sub(self.mods.last_timer_poll.0) < TIMER_POLL_MS {
+            return;
+        }
+        self.mods.last_timer_poll = now;
+        self.refresh_mod_state();
+        let due = self.mods.host.timers_due(now.0);
+        self.note_mod_failures();
+        for (mod_id, intents) in due {
+            self.apply_mod_intents(&format!("mod {mod_id} 的定时器"), intents);
+        }
+    }
+
+    /// 工具名带 mod 前缀就交给 mod。None 表示不是哪个装着的 mod 的工具。
+    pub(super) fn mod_tool(&mut self, name: &str, args: Json) -> Option<Result<usize, ModError>> {
+        let mod_id = name.split_once(NAME_SEPARATOR)?.0;
+        if !self.mods.host.owns(mod_id) {
+            return None;
+        }
+        self.refresh_mod_state();
+        let called = self.mods.host.call_tool(name, args);
+        if let Ok(intents) = &called {
+            let intents = intents.clone();
+            self.apply_mod_intents(&format!("工具 {name}"), intents);
+        }
+        Some(called.map(|intents| intents.len()))
+    }
+
+    /// 把宿主攒下的回调错误记进日志。进完一次 mod 调一回，钩子出错才不会悄悄没了。
+    fn note_mod_failures(&mut self) {
+        for error in self.mods.host.take_failures() {
+            self.logger.warn("mod", &error.to_string());
+        }
+    }
+
+    /// 这个名字是不是一个调得到的工具：猫自带的，或者哪个还在干活的 mod 登记过的。
+    pub(super) fn tool_exists(&self, name: &str) -> bool {
+        super::driver::BUILTIN_TOOLS.contains(&name)
+            || self
+                .mods
+                .host
+                .tools()
+                .iter()
+                .any(|tool| tool.full_name() == name)
+    }
+
+    /// 把 mod 交出的意图翻成内核事件。一条失败只记日志，后面的照做。
+    pub(super) fn apply_mod_intents(&mut self, source: &str, intents: Vec<Intent>) {
+        for intent in intents {
+            match intent {
+                Intent::Say { text } => self.say_from_mod(text, source),
+                Intent::Act { action } => {
+                    let now = self.clock.mono();
+                    let events = match action {
+                        whisker_mod::Action::Stretch => vec![
+                            Event::Action(Action::Stretch),
+                            Event::Perform {
+                                behavior: Behavior::Stretch,
+                                now,
+                            },
+                        ],
+                        whisker_mod::Action::Pounce => vec![Event::Perform {
+                            behavior: Behavior::Pounce,
+                            now,
+                        }],
+                        whisker_mod::Action::Drink => vec![Event::Action(Action::Drink)],
+                        whisker_mod::Action::Eat => vec![Event::Action(Action::Eat)],
+                    };
+                    if let Err(e) = self.feed(events) {
+                        self.logger
+                            .warn("mod", &format!("{source} 的动作没做成：{e}"));
+                    }
+                }
+                Intent::SetReminder {
+                    text,
+                    every_minutes,
+                    from,
+                    to,
+                } => {
+                    let args = json!({
+                        "text": text,
+                        "every_minutes": every_minutes,
+                        "from": from.map(crate::reminders::format_clock),
+                        "to": to.map(crate::reminders::format_clock),
+                    });
+                    let note = self.tool_set_reminder(&args);
+                    self.logger.info("mod", &format!("{source} 加提醒：{note}"));
+                }
+                Intent::Remember { note } => {
+                    match self.brain.as_mut() {
+                        Some(brain) => brain.memory.remember(&note),
+                        None => self.memory_without_brain.remember(&note),
+                    }
+                    self.logger.info("mod", &format!("{source} 记下：{note}"));
+                }
+            }
+        }
+    }
+
+    /// mod 让猫说一句话。猫正在说话就排到它说完：定时器到点时气泡里多半是别的提醒，
+    /// 顶掉它等于那句提醒只闪了一下。
+    fn say_from_mod(&mut self, text: String, source: &str) {
+        let text = super::brain::clean_speech(&text);
+        if text.is_empty() {
+            return;
+        }
+        let now = self.clock.mono();
+        if self.world.speech(now).is_none() {
+            self.world.say(text, now, MOD_SPEECH_MS);
+            return;
+        }
+        if self.mods.queued_speech.len() >= SPEECH_QUEUE_CAP {
+            self.logger
+                .warn("mod", &format!("{source}：猫的话排满了，丢掉一句 {text}"));
+            return;
+        }
+        self.mods
+            .queued_speech
+            .push_back((text, source.to_string()));
+    }
+
+    /// 气泡空出来就把排队的 mod 的话按先后说出去。每拍调一次。
+    pub(super) fn flush_mod_speech(&mut self) {
+        while self.world.speech(self.clock.mono()).is_none()
+            && let Some((text, _)) = self.mods.queued_speech.pop_front()
+        {
+            self.world.say(text, self.clock.mono(), MOD_SPEECH_MS);
+        }
+    }
+}
+
+/// 心思的原因给 mod 看的名字：`Returned { .. }` 是 `returned`。
+fn reason_key(reason: &Reason) -> &'static str {
+    match reason {
+        Reason::Returned { .. } => "returned",
+        Reason::WorkStreak { .. } => "work_streak",
+        Reason::Resumed { .. } => "resumed",
+        Reason::Water => "water",
+        Reason::Morning => "morning",
+        Reason::Reminder { .. } => "reminder",
+        Reason::Hungry => "hungry",
+        Reason::Thirsty => "thirsty",
+        Reason::Petted => "petted",
+    }
+}
+
+fn presence_key(presence: Presence) -> &'static str {
+    match presence {
+        Presence::Active => "active",
+        Presence::Idle => "idle",
+        Presence::Away => "away",
+        Presence::Locked => "locked",
+        Presence::Disconnected => "disconnected",
+    }
+}
+
+/// 信号给 mod 看的名字与字段。
+fn signal_detail(signal: &Signal) -> (&'static str, Json) {
+    match signal {
+        Signal::PresenceChanged { from, to } => (
+            "presence",
+            json!({"from": presence_key(*from), "to": presence_key(*to)}),
+        ),
+        Signal::Returned(away) => (
+            "returned",
+            json!({"minutes": away.back.0.saturating_sub(away.left.0) / 60_000}),
+        ),
+        Signal::FocusCategoryChanged { from, to } => (
+            "focus",
+            json!({
+                "from": from.map(|c| c.label()),
+                "to": to.label(),
+            }),
+        ),
+        Signal::WorkStreak(minutes) => ("work_streak", json!({"minutes": minutes})),
+        Signal::Resumed { slept_ms } => ("resumed", json!({"minutes": slept_ms / 60_000})),
+        Signal::Booted => ("booted", json!({})),
+        Signal::Session(event) => (
+            "session",
+            json!({"event": match event {
+                Lifecycle::Lock => "lock",
+                Lifecycle::Unlock => "unlock",
+                Lifecycle::RemoteConnect => "connect",
+                Lifecycle::RemoteDisconnect => "disconnect",
+                Lifecycle::Suspend => "suspend",
+                Lifecycle::Resume => "resume",
+                Lifecycle::Boot => "boot",
+            }}),
+        ),
+    }
+}
+
+#[cfg(test)]
+mod cases {
+    use super::*;
+
+    #[test]
+    fn every_reason_and_signal_has_a_key_a_mod_can_match() {
+        let reasons = [
+            Reason::Returned { minutes: 1 },
+            Reason::WorkStreak { minutes: 15 },
+            Reason::Resumed { minutes: 60 },
+            Reason::Water,
+            Reason::Morning,
+            Reason::Reminder { id: "r1".into() },
+            Reason::Hungry,
+            Reason::Thirsty,
+            Reason::Petted,
+        ];
+        let keys: Vec<_> = reasons.iter().map(reason_key).collect();
+        assert_eq!(
+            keys,
+            [
+                "returned",
+                "work_streak",
+                "resumed",
+                "water",
+                "morning",
+                "reminder",
+                "hungry",
+                "thirsty",
+                "petted"
+            ]
+        );
+        assert_eq!(presence_key(Presence::Active), "active");
+        assert_eq!(presence_key(Presence::Disconnected), "disconnected");
+    }
+
+    #[test]
+    fn signal_details_carry_the_minutes_mods_need() {
+        let (_, returned) =
+            signal_detail(&Signal::Returned(Box::new(whisker_core::perceive::Away {
+                left: whisker_core::time::UnixMs(1_000),
+                back: whisker_core::time::UnixMs(95 * 60_000 + 1_000),
+            })));
+        assert_eq!(returned, json!({"minutes": 95}));
+        let (name, resumed) = signal_detail(&Signal::Resumed {
+            slept_ms: 3 * 3_600_000 + 59_999,
+        });
+        assert_eq!(name, "resumed");
+        assert_eq!(resumed, json!({"minutes": 180}));
+        let (name, session) = signal_detail(&Signal::Session(Lifecycle::RemoteDisconnect));
+        assert_eq!(name, "session");
+        assert_eq!(session, json!({"event": "disconnect"}));
+        let (name, booted) = signal_detail(&Signal::Booted);
+        assert_eq!(name, "booted");
+        assert_eq!(booted, json!({}));
+    }
+}
