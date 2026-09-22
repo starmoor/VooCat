@@ -346,6 +346,8 @@ impl BehaviorState {
                 self.until = MonoMs(now.0 + SLEEP_MIN_MS);
                 self.sleep_budget_ms = SLEEP_MAX_MS / 2 + self.next_rand() % (SLEEP_MAX_MS / 2);
                 self.awake_ms = 0;
+                // 睡在哪，哪就是窝。换了屏之后窝被夹到这块屏上，下次回的还是这里。
+                self.nest = Point::new(ctx.window.x, ctx.window.y);
                 // 下一次醒多久又回去，重新掷一次。
                 self.awake_budget_ms =
                     AWAKE_BUDGET_MS / 2 + self.next_rand() % (AWAKE_BUDGET_MS / 2);
@@ -568,6 +570,22 @@ const SCENE_WIDTH: f32 = 192.0;
 /// 猫的脚踩的那条线，对应窗口左上角的纵坐标。
 pub fn floor_y(work: &Rect, window: &Rect) -> i32 {
     work.bottom().saturating_sub(window.h).max(work.y)
+}
+
+/// 一块屏上默认的窝：右下角往里留一点边，窗口整个在屏内。换屏时窝搬到这里。
+pub fn home_nest(area: &Rect, window: &Rect) -> Point {
+    const MARGIN: i32 = 24;
+    let x = area
+        .right()
+        .saturating_sub(window.w)
+        .saturating_sub(MARGIN)
+        .max(area.x);
+    let y = area
+        .bottom()
+        .saturating_sub(window.h)
+        .saturating_sub(MARGIN)
+        .max(area.y);
+    Point::new(x, y)
 }
 
 /// 把窗口左上角夹进可活动范围。

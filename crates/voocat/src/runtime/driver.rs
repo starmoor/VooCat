@@ -208,7 +208,10 @@ impl App {
                     None => None,
                 };
                 if let Some(item) = picked {
-                    for effect in self.world.handle(Event::Menu { item }) {
+                    for effect in self.world.handle(Event::Menu {
+                        item,
+                        now: self.clock.mono(),
+                    }) {
                         self.execute(effect)?;
                     }
                 }
@@ -255,12 +258,17 @@ impl App {
     pub(super) fn relayout(&mut self) -> io::Result<()> {
         let probe = render(self, &self.world.pose(self.clock.mono()))?;
         let size = Point::new(probe.width as i32, probe.height as i32);
-        // 可活动范围是所有显示器工作区的并集，猫才能被拖到副屏去。
-        let work = self
+        // 每块屏的工作区都交给内核。可活动范围是它们的并集，猫才能被拖到副屏去；
+        // 地面线按窗口所在的那块屏算，否则拖到矮屏上会走到屏幕下面。
+        let areas: Vec<Rect> = self
             .monitors
             .iter()
-            .filter(|m| m.work.w > 0 && m.work.h > 0)
             .map(|m| m.work)
+            .filter(|work| work.w > 0 && work.h > 0)
+            .collect();
+        let work = areas
+            .iter()
+            .copied()
             .reduce(Rect::union)
             .unwrap_or_default();
         // 头在窗口里的位置：猫那块区域上方还留着放气泡的 96。
@@ -271,6 +279,7 @@ impl App {
         self.feed(vec![Event::Layout {
             size,
             work,
+            areas,
             head_offset,
             scale: self.scale,
         }])
@@ -465,15 +474,25 @@ impl App {
             // 名单要与 `BODY_TOOLS` 一致。
             "stretch" | "pounce" | "drink" | "eat" => {
                 // 伸懒腰与规则版的久坐提醒一致：动画加数值，不只是摆个样子。
+                let now = self.clock.mono();
                 let (events, done): (Vec<Event>, &str) = match name {
                     "stretch" => (
                         vec![
                             Event::Action(Action::Stretch),
-                            Event::Perform(Behavior::Stretch),
+                            Event::Perform {
+                                behavior: Behavior::Stretch,
+                                now,
+                            },
                         ],
                         "伸了个懒腰",
                     ),
-                    "pounce" => (vec![Event::Perform(Behavior::Pounce)], "扑了一下"),
+                    "pounce" => (
+                        vec![Event::Perform {
+                            behavior: Behavior::Pounce,
+                            now,
+                        }],
+                        "扑了一下",
+                    ),
                     "drink" => (vec![Event::Action(Action::Drink)], "喝了口"),
                     _ => (vec![Event::Action(Action::Eat)], "吃了口"),
                 };

@@ -6,7 +6,7 @@
 use crate::{
     anim::Anim,
     apps::AppInfo,
-    behavior::{Behavior, BehaviorState, Context as BehaviorContext, clamp_point},
+    behavior::{Behavior, BehaviorState, Context as BehaviorContext, clamp_point, home_nest},
     effect::Effect,
     event::Event,
     geom::{Point, Rect},
@@ -86,6 +86,10 @@ pub struct World {
     pub size: Point,
     /// 可活动范围，是所有显示器工作区的并集，猫可以跨屏被拖动。
     pub work: Rect,
+    /// 每块显示器的工作区。地面线与夹取按窗口所在的那块算，见 `area`。
+    areas: Vec<Rect>,
+    /// 窗口上一次所在的屏。换了屏就把窝搬过去。
+    home_area: Rect,
     anim: Anim,
     head_offset: Point,
     cursor: Option<Point>,
@@ -122,6 +126,8 @@ impl World {
             pos,
             size,
             work,
+            areas: vec![work],
+            home_area: work,
             anim: Anim::new(seed),
             head_offset: Point::new(size.x / 2, size.y / 3),
             cursor: None,
@@ -140,6 +146,7 @@ impl World {
             scale: 1.0,
         };
         world.pos = world.clamped(pos);
+        world.home_area = world.area();
         world
     }
 
@@ -172,6 +179,16 @@ impl World {
 
     pub fn work(&self) -> Rect {
         self.work
+    }
+
+    /// 窗口所在的那块屏的工作区。窗口中心落在哪块就用哪块，落在屏与屏的缝里取重叠最多的。
+    /// 行为层的地面线与夹取都用它，不用并集：并集只是拖动时的活动范围。
+    pub fn area(&self) -> Rect {
+        pick_area(&self.areas, self.rect()).unwrap_or(self.work)
+    }
+
+    pub fn areas(&self) -> &[Rect] {
+        &self.areas
     }
 
     pub fn rect(&self) -> Rect {
@@ -309,7 +326,7 @@ impl World {
             perception: &self.perception,
             needs: self.stats.needs(),
             window: self.rect(),
-            work: self.work,
+            work: self.area(),
             scale: self.scale,
         };
         self.behavior.wake(now, &ctx);
@@ -369,6 +386,7 @@ impl World {
             Event::Layout {
                 size,
                 work,
+                areas,
                 head_offset,
                 scale,
             } => {
@@ -379,8 +397,10 @@ impl World {
                 };
                 self.size = Point::new(size.x.max(1), size.y.max(1));
                 self.work = work;
+                self.areas = if areas.is_empty() { vec![work] } else { areas };
                 self.head_offset = head_offset;
                 self.pos = self.clamped(self.pos);
+                self.move_nest_with_the_window();
                 vec![Effect::MoveWindow { pos: self.pos }]
             }
             Event::MenuRequest => vec![Effect::ShowMenu],
@@ -440,19 +460,20 @@ impl World {
                 self.stats.advance(body, dt);
                 let mut effects = self.usage_effects();
                 let rect = self.rect();
+                self.move_nest_with_the_window();
                 // 这里逐字段借用：上下文借着感知与工作区的同时，还要改行为层与心思。
                 let ctx = BehaviorContext {
                     perception: &self.perception,
                     needs: self.stats.needs(),
                     window: rect,
-                    work: self.work,
+                    work: self.area(),
                     scale: self.scale,
                 };
                 // 被拖着的时候行为层不挪窗口，不然走动中的猫会从手里走掉。松手后它从新的位置接着走。
                 if !self.dragging
                     && let Some(pos) = self.behavior.tick(mono, dt, &ctx)
                 {
-                    let pos = clamp_point(pos, &self.work, &rect);
+                    let pos = clamp_point(pos, &self.area(), &rect);
                     if pos != self.pos {
                         self.pos = pos;
                         effects.push(Effect::MoveWindow { pos });
@@ -509,18 +530,20 @@ impl World {
                 self.perception.input_available = available;
                 vec![]
             }
-            Event::Menu { item } => {
+            Event::Menu { item, now } => {
                 if item == MENU_QUIT {
                     return self.quit("menu");
                 }
                 // 被摸被喂的时候猫可能在睡，先叫醒再说。
                 if let Some(action) = MENU_ACTIONS.get(item).copied() {
-                    let mono = self.last_observe.unwrap_or_default();
+                    // 用事件带来的时刻。菜单可能开了好一会儿，拿上一拍的时刻当现在，
+                    // 气泡的截止时刻会落在菜单打开之前，那句话一帧都显示不出来。
+                    let mono = now;
                     let ctx = BehaviorContext {
                         perception: &self.perception,
                         needs: self.stats.needs(),
                         window: self.rect(),
-                        work: self.work,
+                        work: self.area(),
                         scale: self.scale,
                     };
                     self.behavior.wake(mono, &ctx);
@@ -529,14 +552,16 @@ impl World {
                 }
                 vec![]
             }
-            Event::Perform(behavior) => {
+            Event::Perform {
+                behavior,
+                now: mono,
+            } => {
                 // 只放行短动作，不许从外面把猫塞进睡觉或追逐。
-                let mono = self.last_observe.unwrap_or_default();
                 let ctx = BehaviorContext {
                     perception: &self.perception,
                     needs: self.stats.needs(),
                     window: self.rect(),
-                    work: self.work,
+                    work: self.area(),
                     scale: self.scale,
                 };
                 self.behavior.perform(behavior, mono, &ctx);
@@ -619,15 +644,62 @@ impl World {
             .is_some_and(|c| self.rect().inflated(NEAR_MARGIN).contains(c))
     }
 
-    /// 窗口整个留在工作区里。工作区比窗口还小时贴左上角。
+    /// 窗口整个留在它所在的那块屏里。屏比窗口还小时贴左上角。
+    /// 按并集夹的话，从高屏拖到矮屏时窗口可以停在矮屏下沿外面，整只猫不见了。
     fn clamped(&self, pos: Point) -> Point {
-        let max_x = self.work.right().saturating_sub(self.size.x);
-        let max_y = self.work.bottom().saturating_sub(self.size.y);
-        Point::new(
-            pos.x.clamp(self.work.x, max_x.max(self.work.x)),
-            pos.y.clamp(self.work.y, max_y.max(self.work.y)),
-        )
+        let rect = Rect::new(pos.x, pos.y, self.size.x, self.size.y);
+        let area = pick_area(&self.areas, rect).unwrap_or(self.work);
+        clamp_point(pos, &area, &rect)
     }
+
+    /// 窗口换了屏就把窝搬过去。窝留在别的屏上，回窝只是走到这块屏的边上，睡在屏缝里。
+    fn move_nest_with_the_window(&mut self) {
+        let area = self.area();
+        if area == self.home_area {
+            return;
+        }
+        self.home_area = area;
+        if !area.contains(self.behavior.nest) {
+            self.behavior.nest = home_nest(&area, &self.rect());
+        }
+    }
+}
+
+/// 挑窗口该算在哪块屏上：中心落在哪块就用哪块。
+/// 落在屏与屏之间的缝里时，先看横坐标落在哪块屏的范围内，再看纵坐标。各屏高度不同时，
+/// 从高屏往矮屏拖，窗口会先停在矮屏下沿以外，按横坐标认屏，猫才会被夹上矮屏而不是贴在高屏边上不动。
+/// 都不落时取与窗口重叠面积最大的那块。
+fn pick_area(areas: &[Rect], window: Rect) -> Option<Rect> {
+    let center = window.center();
+    areas
+        .iter()
+        .copied()
+        .find(|area| area.contains(center))
+        .or_else(|| {
+            areas
+                .iter()
+                .copied()
+                .find(|area| center.x >= area.x && center.x < area.right())
+        })
+        .or_else(|| {
+            areas
+                .iter()
+                .copied()
+                .find(|area| center.y >= area.y && center.y < area.bottom())
+        })
+        .or_else(|| {
+            areas
+                .iter()
+                .copied()
+                .max_by_key(|area| overlap(*area, window))
+        })
+}
+
+/// 两个矩形的重叠面积，不相交是 0。
+fn overlap(a: Rect, b: Rect) -> i64 {
+    let w = i64::from(a.right().min(b.right()) - a.x.max(b.x));
+    let h = i64::from(a.bottom().min(b.bottom()) - a.y.max(b.y));
+    if w > 0 && h > 0 { w * h } else { 0 }
 }
 
 /// 把一句话修进气泡：超过 [`MAX_SPEECH_CHARS`] 的截掉，留个省略号。按字数算，不按字节。

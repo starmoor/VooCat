@@ -276,6 +276,32 @@ fn starting_monitor_follows_the_window_not_the_list_order() {
 }
 
 #[test]
+fn relayout_hands_every_monitor_to_the_kernel() {
+    // 主屏 1920×1040 在左，副屏 2560×1400 在右。两块屏都要交给内核，
+    // 地面线按窗口所在的那块算，否则猫在矮屏上游走会走到屏幕下面。
+    let monitors = vec![
+        Monitor {
+            bounds: Rect::new(0, 0, 1920, 1080),
+            work: Rect::new(0, 0, 1920, 1040),
+            primary: true,
+        },
+        Monitor {
+            bounds: Rect::new(1920, 0, 2560, 1440),
+            work: Rect::new(1920, 0, 2560, 1400),
+            primary: false,
+        },
+    ];
+    let (mut app, _rx) = app(monitors, Point::new(100, 100), None);
+    app.relayout().unwrap();
+    assert_eq!(
+        app.world.areas(),
+        [Rect::new(0, 0, 1920, 1040), Rect::new(1920, 0, 2560, 1400)]
+    );
+    assert_eq!(app.world.area(), Rect::new(0, 0, 1920, 1040));
+    assert_eq!(app.world.work(), Rect::new(0, 0, 4480, 1400));
+}
+
+#[test]
 fn display_change_relayouts_with_a_fresh_monitor_list() {
     // 启动时只有一块小屏，窗口贴在它的右下角。
     let small = vec![Monitor {

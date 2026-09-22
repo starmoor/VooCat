@@ -46,8 +46,6 @@ const CONTROL_TIMEOUT: Duration = Duration::from_secs(5);
 const USAGE_HUB_LOCK: &str = "Local\\VooCat-UsageWriter";
 /// 使用记录保留的天数。
 const RETENTION_DAYS: u64 = 90;
-/// 初始位置离工作区右下角的边距。
-const EDGE_MARGIN: i32 = 24;
 /// 一轮出错后的退避，避免错误把主循环变成空转。
 const ERROR_BACKOFF: Duration = Duration::from_millis(20);
 /// 等大模型回一行数据的上限。首字与后续每一行都受它管，超了就不再等它。
@@ -526,18 +524,9 @@ fn first_frame(look: &Look, scale: f32) -> io::Result<Frame> {
         .map_err(|e| io::Error::other(format!("渲染失败：{e}")))
 }
 
+/// 开窗的位置是主屏上的窝：右下角往里留一点边。与换屏时搬窝用的是内核里同一个算法。
 fn default_pos(size: Point, primary: &Monitor) -> Point {
-    let work = primary.work;
-    Point::new(
-        work.right()
-            .saturating_sub(size.x)
-            .saturating_sub(EDGE_MARGIN)
-            .max(work.x),
-        work.bottom()
-            .saturating_sub(size.y)
-            .saturating_sub(EDGE_MARGIN)
-            .max(work.y),
-    )
+    whisker_core::behavior::home_nest(&primary.work, &Rect::new(0, 0, size.x, size.y))
 }
 
 /// 窗口落在这块屏幕上就用哪块显示器的下标。写死 0 会在副屏排前面时把窗口夹到别的屏。

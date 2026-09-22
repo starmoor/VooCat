@@ -11,6 +11,62 @@ mod cases {
     use super::*;
     use crate::stats::{Delta, Stat};
 
+    #[test]
+    fn a_short_screen_keeps_the_cat_on_it() {
+        // 主屏 1920×1040 在左，副屏 2560×1400 在右。按并集算地面线的话，猫在主屏上游走会走到主屏下面。
+        let main = Rect::new(0, 0, 1920, 1040);
+        let side = Rect::new(1920, 0, 2560, 1400);
+        let mut w = World::new(Point::new(1704, 724), Point::new(192, 288), main, 1);
+        w.handle(Event::Layout {
+            size: Point::new(192, 288),
+            work: main.union(side),
+            areas: vec![main, side],
+            head_offset: Point::new(129, 165),
+            scale: 1.0,
+        });
+        assert_eq!(w.area(), main);
+        assert_eq!(w.work(), main.union(side));
+        // 在主屏上游走一分钟，窗口的底边不出主屏的工作区。
+        let mut mono = 0;
+        for _ in 0..600 {
+            mono += 100;
+            let _ = w.handle(Event::Observe {
+                now: UnixMs(mono),
+                mono: MonoMs(mono),
+                idle_ms: 0,
+                offset_secs: 8 * 3600,
+            });
+            assert!(w.pos.y + 288 <= 1040, "{:?}", w.pos);
+            assert!(w.pos.x >= 0, "{:?}", w.pos);
+        }
+        // 拖到副屏。副屏更高，窗口可以比主屏的下沿还低，但不出副屏的工作区。
+        let _ = w.handle(Event::DragStart {
+            pos: Point::new(1800, 800),
+        });
+        let _ = w.handle(Event::DragDelta { dx: 900, dy: 500 });
+        let _ = w.handle(Event::DragEnd);
+        assert_eq!(w.area(), side);
+        assert!(w.pos.y + 288 <= 1400, "{:?}", w.pos);
+        assert!(w.pos.y + 288 > 1040, "{:?}", w.pos);
+        // 窝跟着搬到副屏上：留在主屏的话，回窝就是走到两块屏的缝里。搬家的判断在节拍里做。
+        mono += 100;
+        let _ = w.handle(Event::Observe {
+            now: UnixMs(mono),
+            mono: MonoMs(mono),
+            idle_ms: 0,
+            offset_secs: 8 * 3600,
+        });
+        assert!(side.contains(w.snapshot().nest), "{:?}", w.snapshot().nest);
+        // 再拖回主屏下面，窗口被夹回主屏的工作区里，不会停在看不见的地方。
+        let _ = w.handle(Event::DragStart {
+            pos: Point::new(2700, 1300),
+        });
+        let _ = w.handle(Event::DragDelta { dx: -900, dy: 0 });
+        let _ = w.handle(Event::DragEnd);
+        assert_eq!(w.area(), main);
+        assert!(w.pos.y + 288 <= 1040, "{:?}", w.pos);
+    }
+
     fn world() -> World {
         World::new(
             Point::new(100, 100),
@@ -152,6 +208,7 @@ mod cases {
         w.handle(Event::Layout {
             size: Point::new(192, 192),
             work: Rect::new(0, 0, 1920, 1040),
+            areas: vec![Rect::new(0, 0, 1920, 1040)],
             head_offset: Point::new(129, 69),
             scale: 1.0,
         });
@@ -194,6 +251,7 @@ mod cases {
         w.handle(Event::Layout {
             size: Point::new(192, 192),
             work: Rect::new(0, 0, 1920, 1040),
+            areas: vec![Rect::new(0, 0, 1920, 1040)],
             head_offset: Point::new(129, 69),
             scale: 1.0,
         });
@@ -287,13 +345,17 @@ mod cases {
     #[test]
     fn menu_quit_and_layout() {
         let mut w = world();
-        let fx = w.handle(Event::Menu { item: MENU_QUIT });
+        let fx = w.handle(Event::Menu {
+            item: MENU_QUIT,
+            now: MonoMs(0),
+        });
         assert!(matches!(fx[1], Effect::Quit { code: 0 }));
         assert!(w.is_done());
         let mut w = world();
         w.handle(Event::Layout {
             size: Point::new(384, 384),
             work: Rect::new(0, 0, 300, 300),
+            areas: vec![Rect::new(0, 0, 300, 300)],
             head_offset: Point::new(192, 96),
             scale: 1.0,
         });
@@ -314,6 +376,7 @@ mod head_tests {
         w.handle(Event::Layout {
             size: Point::new(192, 288),
             work,
+            areas: vec![work],
             head_offset: Point::new(129, 165),
             scale: 1.0,
         });

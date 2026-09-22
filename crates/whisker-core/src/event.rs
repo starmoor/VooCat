@@ -32,16 +32,22 @@ pub enum Event {
     /// 布局变了：窗口尺寸、可活动范围、头部中心在窗口内的位置。
     Layout {
         size: Point,
+        /// 所有显示器工作区的并集，猫可以在这范围里被拖来拖去。
         work: crate::geom::Rect,
+        /// 每块显示器的工作区。地面线与夹取按窗口所在的那块算：各屏高度不同时按并集算，
+        /// 猫在矮屏上会走到屏幕下沿外面。空表当作只有 `work` 这一块。
+        areas: Vec<crate::geom::Rect>,
         head_offset: Point,
         /// 物理像素比逻辑像素，行为层的速度按它换算。
         scale: f32,
     },
     /// 用户要求弹出菜单。
     MenuRequest,
-    /// 用户在菜单里选了第几项。
+    /// 用户在菜单里选了第几项。`now` 是选中的那一刻：菜单开着的时候不走节拍，
+    /// 内核手里最近的时刻可能是好几秒前。
     Menu {
         item: usize,
+        now: MonoMs,
     },
     /// 用户从菜单或命令行要求退出。内核会先把进行中的焦点段落定，随 `RecordUsage` 交出来。
     Quit {
@@ -90,6 +96,9 @@ pub enum Event {
     InputAvailable(bool),
     /// 有人对猫做了一件事：喂食、喝水、玩耍、摸头。
     Action(Action),
-    /// 让猫立刻做一个短动作。大模型与 mod 调它。
-    Perform(crate::behavior::Behavior),
+    /// 让猫立刻做一个短动作。大模型与 mod 调它。`now` 与 `Menu` 同理，由发起的那一方给。
+    Perform {
+        behavior: crate::behavior::Behavior,
+        now: MonoMs,
+    },
 }

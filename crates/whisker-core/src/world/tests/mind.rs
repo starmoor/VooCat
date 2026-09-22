@@ -9,6 +9,7 @@ fn world() -> World {
     w.handle(Event::Layout {
         size: Point::new(192, 288),
         work,
+        areas: vec![work],
         head_offset: Point::new(129, 165),
         scale: 1.0,
     });
@@ -92,6 +93,24 @@ fn stretch_reminder_wakes_a_sleeping_cat() {
     let (second, behavior) = woken_at.expect("满 50 分钟该提醒起来走走");
     assert_eq!(second, 3000, "第 50 分钟那一拍");
     assert_ne!(behavior, crate::behavior::Behavior::Sleep, "提醒时猫该醒着");
+}
+
+#[test]
+fn a_line_chosen_from_a_menu_that_stayed_open_still_shows() {
+    // 菜单开着的时候不走节拍。上一拍是 100 毫秒，主人想了五秒才选摸摸头：
+    // 气泡要从选中的那一刻算起，不然截止时刻落在菜单打开之前，一帧都显示不出来。
+    let mut w = world();
+    observe(&mut w, NOON, 100, 0);
+    let pet = MENU_ACTIONS
+        .iter()
+        .position(|a| *a == crate::stats::Action::Pet)
+        .unwrap();
+    let _ = w.handle(Event::Menu {
+        item: pet,
+        now: MonoMs(5100),
+    });
+    assert!(w.speech(MonoMs(5101)).is_some());
+    assert!(w.speech(MonoMs(8101)).is_none());
 }
 
 #[test]
@@ -181,7 +200,10 @@ fn petting_from_the_menu_makes_the_cat_happy_and_speak() {
         .iter()
         .position(|a| *a == crate::stats::Action::Pet)
         .unwrap();
-    let _ = w.handle(Event::Menu { item });
+    let _ = w.handle(Event::Menu {
+        item,
+        now: MonoMs(100),
+    });
     assert!(w.needs().happiness > before);
     assert!(w.speech(MonoMs(100)).is_some());
 }
@@ -272,7 +294,13 @@ fn menu_indexes_outside_the_actions_do_nothing() {
     assert_eq!(MENU_ITEMS.len(), MENU_ACTIONS.len() + 1);
     let before = w.snapshot();
     for item in [MENU_ITEMS.len(), MENU_ITEMS.len() + 1, usize::MAX] {
-        assert!(w.handle(Event::Menu { item }).is_empty());
+        assert!(
+            w.handle(Event::Menu {
+                item,
+                now: MonoMs(100)
+            })
+            .is_empty()
+        );
     }
     assert_eq!(w.snapshot(), before);
     assert!(w.speech(MonoMs(100)).is_none());
