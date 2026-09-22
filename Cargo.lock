@@ -1169,6 +1169,7 @@ version = "0.1.0"
 dependencies = [
  "ab_glyph",
  "memmap2",
+ "serde_json",
  "tiny-skia",
  "whisker-core",
 ]
