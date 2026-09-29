@@ -52,7 +52,7 @@
 ## 3. 控制协议
 
 - 命名管道 `\\.\pipe\voocat-<id>`，一行 JSON 请求换一行 JSON 回复。第一个建出管道的实例独占这个 id，所以同 id 只能起一个实例。
-- 正式命令有 status、stop、shot、frame、chat、reload-reminders、mod-list、mod-reload。命令行还有 reminder list|add|remove、llm ping 与 mod check。管道上的命令定义在 `runtime/control.rs`，不起实例也能跑的在 `commands/` 下。
+- 正式命令有 status、stop、shot、frame、chat、reload-reminders、mod-list、mod-reload。命令行还有 reminder list|add|remove、llm ping 与 mod check|import|export|disable|enable，后面几个不连实例也能跑。管道上的命令定义在 `runtime/control.rs`，不起实例也能跑的在 `commands/` 下。
 - 测试命令都以 `sim-` 开头，往运行时注入事件：sim-cursor、sim-drag、sim-release、sim-focus、sim-idle、sim-session、sim-clock、sim-say、sim-action。sim-tool 调一个工具，走大模型调工具的同一条路。命令行帮助里有每个的参数。事件回放测试也从这里进。
 - 猫说了什么、换了什么行为、调了什么工具都记进实例日志，target 依次是 `say`、`behavior`、`tool`；大模型没回话的原因 target 是 `llm`。气泡只停几秒，轮询状态看不到，复盘要看日志。
 - 从 SSH 的 session 0 可以直接连交互会话里实例的管道。
@@ -97,7 +97,7 @@
 
 ## 6. 心思、提醒与档案
 
-规则版的心思在内核 `whisker-core/src/mind.rs`：先按规则把话说出口，同时把“为什么想说”作为说话意图交出去。配了大模型时由它接着发挥，见第 7 节；没配大模型时这一节就是全部。
+规则版的心思在内核 `whisker-core/src/mind.rs`：按规则决定什么时候想说话、想说的是哪一类，把说话意图交出去。话不在内核里，由 mod 的 speech 钩子给，默认台词是内置 mod，见第 8 节。配了大模型时由它接着发挥，见第 7 节。
 
 - 看的是信号、本地时间与数值。最多一拍说一句，两句没人问的话之间至少隔 45 秒。猫自己饿了渴了找人不受这个间隔限制，但自己每 10 分钟才喊一次。
 - 喝水每 55 分钟一次，说话时猫自己也喝一口。连续工作满 50 分钟提醒起来走走，猫同时伸懒腰。手动提醒按各自的间隔与时间窗。
@@ -112,12 +112,12 @@
 
 接入点在运行时，内核不知道有没有大模型。`whisker-llm` 是 OpenAI 兼容的流式对话与工具调用，预设 DeepSeek 与 GLM。
 
-- 内核只产出说话意图 `Effect::Speak { text, ms, reason }`：`text` 是规则版的话，已经说了；`reason` 说明为什么想说。运行时决定要不要让大模型接着说。
-- 配了大模型：`runtime/brain.rs` 把身份、此刻的现状、对主人的了解、刚发生的事与能力清单发出去。大模型回了不同的话就换掉气泡，回了和规则版一样的话不重复说；回了空就只当它做过事。反应失败只记日志，规则版的话已经说了。聊天失败时猫说一句走神了的话，命令行那边早已回了“已转告”，不吭声像没听见。
+- 内核只产出说话意图 `Effect::Speak { text, ms, reason }`：`reason` 说明想说的是哪一类；`text` 只有手动提醒才有内容，而且已经说了。运行时先问 mod 的 speech 钩子要话，再决定要不要让大模型接着说。
+- 配了大模型：`runtime/brain.rs` 把身份、此刻的现状、对主人的了解、刚发生的事与能力清单发出去。大模型回了不同的话就换掉气泡，回了和钩子给的一样的话不重复说；回了空就只当它做过事。反应失败只记日志，钩子给的话已经说了。聊天失败时猫说一句走神了的话，命令行那边早已回了“已转告”，不吭声像没听见。
 - 没配：`brain` 根本不创建，`Effect::Speak` 只问 mod 的 speech 钩子，不转给谁。
 - 请求在工作线程里发，结果经 channel 回主循环，工作线程不碰内核。反应与聊天各只许一件在等：大模型慢的时候连来几件事，排成一串会让几分钟前的话这时候才冒出来。
 - 能力清单就是工具表 `brain::tool_defs`：伸懒腰、扑、喝、吃、记事、忘事、加提醒。描述里写清楚什么时候用，大模型靠它决定调不调。工具经 `run_tool` 执行，动作走内核的 `Event::Perform` 与 `Event::Action`，不绕过内核。伸懒腰、扑、喝、吃一轮回复里同一种只做一次，一轮回复最多做 16 个工具调用，模型看不到工具结果，拦下的只记日志。猫自带的工具名单在 `driver::BUILTIN_TOOLS`，mod 登记的工具由运行时同步进脑子，见第 8 节。
-- 规则版的话进大模型之前先问过 mod 的 speech 钩子。mod 改写了，大模型被告知的规则版的话就是改写后的那句。大模型的换说法晚到时，气泡里正说着别的就不换，宁可不说；气泡里还是规则版那句，或者已经收了，才换。被拦下的那句主人看不到，只记进实例日志的 `llm` 行，不另找机会补说。
+- speech 钩子给的话就是大模型被告知的那句。大模型的换说法晚到时，气泡里正说着别的就不换，宁可不说；气泡里还是钩子给的那句，或者已经收了，才换。被拦下的那句主人看不到，只记进实例日志的 `llm` 行，不另找机会补说。
 - 配置在 `<数据根>/config/llm.toml`：`provider`、`model`、`api_key`、`base_url`、`enabled`，写错字段名直接报错。没有配置文件时看环境变量 `ZHIPU_API_KEY`、`DEEPSEEK_API_KEY`，GLM 优先。`enabled = false` 压过环境变量。key 不进日志：`Provider` 的 Debug 是手写的，错误消息里的 key 也换成占位符。
 - 人设在 `<数据根>/config/persona.toml`：`name`、`traits`。不写用默认的“团子”。
 - 关于主人的记忆是实例档案里的 `memory`，最多 60 条、单条 200 字，读回时也按这个收，每次思考都整份带进提示词。`status` 里叫 `llm.notes`，同一份 JSON 顶上的 `memory` 是进程的内存占用。没配大模型时记忆也存在，配上就能用。聊天历史只留在内存里，最近 12 条，每条最多 500 字，退出即忘。
@@ -130,18 +130,20 @@
 
 mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/DECISIONS.md` 的 ADR-010，写法见 `docs/MODS.md`，样例在 `examples/mods/`。
 
-- 一个 mod 是 `<数据根>/mods/<id>/` 下的一个目录，`mod.toml` 加 `init.lua`。装不上的只在报告里，不拦实例：报告进实例日志的 `mod` 行，`voocat mod list` 也一直看得到。
+- 一个 mod 是 `<数据根>/mods/<id>/` 下的一个目录，`mod.toml` 加 `init.lua`。装不上的只在报告里，不拦实例：报告进实例日志的 `mod` 行，`voocat mod list` 也一直看得到。一个实例最多装 32 个。
 - `whisker-mod` 的 `ModHost` 管 Lua 沙箱与登记结果，不认识内核与 OS。运行时这一侧的接线全在 `runtime/mods.rs`：进回调前把现状刷成一份 JSON 快照递进去，回调交出的 `Intent` 由 `apply_mod_intents` 翻成 Event。这是 mod 影响猫的唯一通道。
 - 四个入口：speech 钩子挂在 `Effect::Speak` 上，signal 钩子吃 `World::take_signals` 取出的信号，定时器每秒看一次，工具挂在 `run_tool` 上、与大模型调工具同一条路。
-- 规则版的话由内核先说出口。运行时在 `Effect::Speak` 里问 speech 钩子，有改写就在下一帧上屏前换掉，规则版那句不上屏。改写的话至少挂五秒，规则版的反应话只有三秒，改长了读不完。
-- 装载放在开窗之前，钩子也就还没装：`init.lua` 跑在主线程上，钩子装好之后主线程卡过系统的超时，低级钩子会被悄悄摘掉，而启动路径上没有重装那一步。
-- 工具名是 `<mod id>__<工具名>`，不用点：OpenAI 兼容接口对函数名的通行校验是 `^[a-zA-Z0-9_-]{1,64}$`，带点可能让整条请求被拒，一装 mod 所有聊天都失败。两家是否真会拒未实测，见 ADR-010。id 最多 32、工具名最多 29，整份名字不超过 64。
-- 猫一次只说一句。猫正在说话时 mod 让它说的话排进队列，气泡空出来按先后说，最多四句，多了的丢掉并记日志。
+- 内核不带话。心思只交出说话意图 `Effect::Speak`，`reason` 说明是哪一类，`Reason::key` 是给钩子挑话用的名字。话由 speech 钩子给，默认台词是编进程序的内置 mod `default-lines`，源文件在 `crates/voocat/builtin/`。停掉它，猫就只剩动作。只有手动提醒的文字是内核带的，那是主人写的。
+- 内置 mod 与盘上的 mod 走同一条装载路、同一个沙箱。盘上有同 id 的目录就用盘上的。装载顺序是盘上的在前、内置的在后：speech 钩子装在前面的说了算，用户放的 mod 该压过随程序发的那份。个数上限里先给内置的留位子。
+- 停用是 mods 目录里一个 `<id>.disabled` 空文件，`voocat mod disable|enable` 放或拿走它。做成文件不做配置表，就不用管两个进程同时改一张表。
+- speech 钩子交回一句新话要 `speak` 权限，与 `voocat.say` 一个门槛；没声明的按越权作废。钩子还收到 `detail`，比如离开了多久、主人做了什么动作。
+- 猫一次只说一句。猫正在说话时 mod 让它说的话排进队列，气泡空出来按先后说，最多四句，多了的丢掉并记日志。重载 mod 时队列清空。
 - 定时器按单调时钟算间隔。`Clock::aged` 只把起点往回拨，墙钟不动，按墙钟算的定时器在测试里永远到不了点。
-- 工具与人设补充在装完、重载后经 `Brain::set_mod_context` 整份换掉。没配大模型时这步什么都不做，mod 的钩子与定时器照常工作。
+- 工具与人设补充在装完、重载后经 `Brain::set_mod_context` 整份换掉；有 mod 出错太多被停用、活跃数一变也重同步。没配大模型时这步什么都不做。
+- 配色包：`voocat.look` 交一张表，`whisker-render` 的 `Look::with_overrides` 合进猫的配色，只认八个颜色名与 `#RRGGBB`。装完与重载后 `apply_mod_look` 换上去，写错的只记日志。键名只有渲染这份，mod 那边不校验，`voocat mod check` 借它验。
+- 分发：`whisker-mod` 的 `pack.rs` 用 flate2 压缩与算校验和，zip 容器自己读写，只认不加密、不分卷、不用 zip64 的包。解包时每条路径都过检查，先全部解开核对校验和再落盘。`voocat mod import|export` 在 `commands/pack.rs`，装完当场验一遍，验不过撤回并放回旧版。
 - 钩子与定时器回调出过的错由宿主攒着，运行时每进完一次 mod 取走记进日志。工具调用的错直接交给调用方。
-- `voocat mod check <目录>` 不起实例，把一个 mod 目录装一遍。`voocat mod list` 与 `voocat mod reload` 经控制通道。`voocat sim-tool` 调一个工具，猫自带的与 mod 登记的都行。
-- 形象包与 zip 导入导出在 R6b。
+- `voocat mod check <目录>` 只装目标那一个目录。`voocat mod list` 与 `voocat mod reload` 经控制通道。`voocat sim-tool` 调一个工具，猫自带的与 mod 登记的都行，进实例日志的 `sim-tool` 行。
 
 ## 9. 构建与部署
 
@@ -192,11 +194,18 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 
 ### mod
 
-- 沙箱的指令预算靠 Lua 的 hook，每万条指令查一次。hook 按线程挂，所以不给 mod `coroutine`：自己开协程就绕过去了。模式匹配跑在 C 里 hook 不响，被查的字符串超过 8 KB 直接拒掉。
-- 主循环卡过一轮会重装钩子，mod 回调也在主循环上跑。预算上限 500 万条指令，卡住主循环的代价是低级钩子被系统摘掉，实测耗时未测。
+- 沙箱的闸：指令预算靠 Lua 的 hook，每一千条指令查一次，另挂调用钩子，每次进函数看一眼墙钟，一次回调超过 100 毫秒作废。只数指令拦不住 C 函数，排一张大表只算几条指令。hook 按线程挂，所以不给 mod `coroutine`：自己开协程就绕过去了。
+- `__gc` 不能用。Lua 跑析构函数时 hook 不响，析构函数里一个死循环能把整只猫卡住。拦的办法是包 `setmetatable`，拒绝带 `__gc` 的元表。
+- `pcall` 与 `xpcall` 是包过的。闸抛出的错 `pcall` 接不住，不然 `while true do pcall(f) end` 在预算用完之后停不下来。
+- 模式匹配是自己照 `lstrlib.c` 移植的，走模式的匹配数步数，上限 100 万步。病态模式配 8 KB 的串在 C 实现上跑五秒以上，任何长度上限都不够。被查的字符串超过 8 KB 不给走模式；字面查找走线性那条路，自带 6400 万字节的上限。`gmatch` 的状态放在 Lua 表里、`gsub` 的输出上限跟着内存上限，不然这部分内存不受 Lua 的上限管，实测能把进程顶到几百 MB。
+- Lua 5.4.9 在内存上限上报过一次错之后，紧急回收不再收走垃圾，直到有一次正常的 GC 步骤，一次越线会连成好几次失败。原味 mlua 也一样，根因未查。宿主在回调因内存不够失败后做一次完整回收。
+- 2026-12-15 在 Apple Silicon 上实测，release 下烧完 500 万条指令 22 毫秒、50 万条 2.2 毫秒。调试构建里钩子慢四倍，全是函数调用的 mod 可能被墙钟闸误伤。只要挂了 hook，Lua 整体慢六成。
 - JSON 递进 Lua 不用 mlua 自带的 serde 转换，走 `sandbox::from_json`：自带的那条把 `null` 变成空指针 userdata，`== nil` 是 false，`state.focus` 这类可空的字段一判就错。现状里给 mod 看的字段名也不能撞 Lua 的关键字，`local` 改成了 `local_time`。
-- `ModHost::check` 装的是目标目录的整个上级目录，再从报告里挑出要的那个：旁边的 mod 也会被跑一遍 `init.lua`。
-- 重载 mod 会把定时器从头计时、连续出错计数清零。重载在主循环上做，`init.lua` 跑多久主循环就停多久；停过一轮钩子会重装。命令行等满 5 秒就按超时回去，重载照样做完，结果用 `voocat mod list` 看。
+- `ModHost::check` 只装目标那一个目录，旁边的 mod 不会在检查时被跑一遍。目录名按磁盘上的真实写法找，大小写敲错也对得上，对上之后照样拿真实写法去比清单里的 id。
+- `voocat.look` 是登记期调的，只能查权限，不能走 `begin`，`begin` 会拒掉登记期。
+- 重载 mod 会把定时器从头计时、连续出错计数清零、排着的话清空。重载在主循环上做，`init.lua` 跑多久主循环就停多久；停过一轮钩子会重装。命令行等满 5 秒就按超时回去，重载照样做完，结果用 `voocat mod list` 看。
+- `mod.rs` 把整个压缩包读进内存，上限 64 MB；解开后的上限在 `PackLimits`。这些是 Rust 这边的缓冲，不受 Lua 的上限管。
+- 运行时的测试夹具把本地时刻钉在下午三点半。headless 平台的时区是 UTC，测试跟着真实钟点走的话，UTC 5 点到 11 点里第一拍的早上好会让断言气泡的测试天天红。
 
 ## 11. 文件索引
 
@@ -220,7 +229,7 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 | crates/voocat/src/main.rs | 产品入口：解析子命令、初始化目录与日志，然后把活交给各 whisker crate。业务不写在这里。 | 23 |
 | crates/voocat/src/pngutil.rs | PNG 输出。tiny-skia 的像素是预乘 alpha，写文件前要还原成普通 alpha，否则抗锯齿边缘发暗。 | 23 |
 | crates/voocat/src/profile.rs | 实例档案：每个实例自己的数值、位置与心思进度，存成 JSON。启动时读，运行中定期写。 | 257 |
-| crates/voocat/src/reminders.rs | 手动定时提醒：存成 JSON。命令行与实例里的大模型都会改它，改动一律在跨进程锁里读、改、写，不互相盖。 | 551 |
+| crates/voocat/src/reminders.rs | 手动定时提醒：存成 JSON。命令行与实例里的大模型都会改它，改动一律在跨进程锁里读、改、写，不互相盖。 | 593 |
 | crates/voocat/src/runtime/brain/tests.rs | 脑子的单元测试：记忆、同类只排一件、死了的工作线程、请求里带着什么、换下来的工具表、话的整理、聊天历史。 | 353 |
 | crates/voocat/src/runtime/brain.rs | 脑子：把现状交给大模型，决定说什么、做什么，并把结果经 channel 交回主循环。 | 391 |
 | crates/voocat/src/runtime/context.rs | 提示词：把猫的身份、现状与刚发生的事整理成给大模型的话。只做文字，不发请求。 | 459 |

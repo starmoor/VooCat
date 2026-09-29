@@ -1,0 +1,6 @@
+id = "shadow-cat"
+name = "影子猫"
+version = "0.1.0"
+description = "把橘猫换成一只蓝灰色的猫"
+author = "VooCat"
+permissions = ["appearance"]

@@ -32,7 +32,7 @@ end)
 
 先检查再装：`voocat mod check <文件夹>` 不起实例，把它装一遍，报出登记了什么，装不上就说出原因。只装这一个文件夹，旁边的 mod 不跑。装上以后 `voocat mod list` 看实例里的样子，没装上的也在这里，带着原因。一个实例最多装 32 个 mod，多了的按目录名排序靠后不装，同样在这里带着原因。
 
-仓库的 `examples/mods/` 里有两个完整的例子，`night-owl` 与 `polite-cat`。
+仓库的 `examples/mods/` 里有三个完整的例子：`night-owl` 定时催主人去睡，`polite-cat` 改喝水提醒的话、给大模型加一项本事，`shadow-cat` 换一身配色。
 
 ## mod 能做什么
 
@@ -45,6 +45,7 @@ mod 碰不到猫的内部状态，也碰不到系统。它能做的是三件事�
 | 猫察觉到一件事时做反应：主人回来、换了在用的软件、连续工作满一刻钟、睡眠唤醒 | `voocat.on("signal", 函数)` |
 | 给大模型加一项本事，主人聊天时它会自己调 | `voocat.tool{...}` |
 | 往猫的人设里加几句 | `voocat.persona{...}` |
+| 换猫的配色 | `voocat.look{...}` |
 
 交出去的意图有四种：`voocat.say` 说话，`voocat.act` 做动作，`voocat.set_reminder` 加定时提醒，`voocat.remember` 记下关于主人的一件事。
 
@@ -78,7 +79,7 @@ mod 碰不到猫的内部状态，也碰不到系统。它能做的是三件事�
 | `memory` | `voocat.remember` |
 | `state` | `voocat.state` |
 | `assets` | `voocat.read` |
-| `appearance` | `voocat.look`。形象包还没开放，现在登记了不生效 |
+| `appearance` | `voocat.look` |
 
 登记工具、钩子、定时器、人设不需要权限。钩子与工具体里能做什么，由这几项决定。
 
@@ -133,7 +134,27 @@ voocat.read("icon.png")               -- 读本 mod 目录里的文件，返回�
 
 现状是进回调之前刷的一份快照。回调里读到的是那一刻，改不了。
 
-`voocat.on("speech", 函数)` 的函数收到 `{ reason = "water", text = "该喝水啦" }`。返回一个字符串就把这句换掉，返回 `nil` 就不动。几个 mod 都返回了，装在前面的说了算。一个 mod 每种事件最多挂 8 个钩子。`reason` 有：`returned`、`work_streak`、`resumed`、`water`、`morning`、`reminder`、`hungry`、`thirsty`、`petted`。
+### 说话：话不由内核定
+
+内核只决定猫什么时候想说话、想说的是哪一类，话本身是内置 mod `default-lines` 的 speech 钩子给的。想改猫的说话风格，不用动内核：在 speech 钩子里交回一句新话，或者写一个 id 也是 `default-lines` 的 mod 把默认台词整个换掉。
+
+`voocat.on("speech", 函数)` 的函数收到 `{ reason, text, detail }`。`reason` 是想说的那一类，`text` 是内核自带的话，只有手动提醒才有内容，`detail` 是这一类附带的字段：
+
+| reason | `detail` 里的字段 | 什么时候 |
+|---|---|---|
+| `returned_lunch`、`returned_dinner` | `minutes` | 午饭、晚饭时段回来 |
+| `returned_long`、`returned` | `minutes` | 出去久了、一般出门回来 |
+| `work_streak` | `minutes` | 连续工作满刻度 |
+| `resumed` | `minutes` | 睡眠唤醒 |
+| `water` | | 到点提醒喝水 |
+| `morning` | | 一天的第一次照面 |
+| `reminder` | `id` | 手动设的定时提醒，`text` 是主人写的那句 |
+| `hungry`、`thirsty` | | 猫自己饿了渴了 |
+| `petted` | `action`：`pet`、`eat`、`drink`、`play`、`snack` | 主人摸了它、喂了它 |
+
+返回一个字符串就把这句换掉，返回 `nil` 就让后面的 mod 接着挑，默认台词排在你后面。几个 mod 都返回了，装在前面的说了算。交回新话要 `speak` 权限。一个 mod 每种事件最多挂 8 个钩子。
+
+停掉默认台词猫就只剩动作：`voocat mod disable default-lines`，`voocat mod enable default-lines` 恢复。
 
 `voocat.on("signal", 函数)` 的函数收到 `{ name = "returned", detail = { minutes = 95 } }`。`name` 有：
 
@@ -148,6 +169,30 @@ voocat.read("icon.png")               -- 读本 mod 目录里的文件，返回�
 | `session` | `event`：`lock`、`unlock`、`connect`、`disconnect`、`suspend`、`resume`、`boot` |
 
 `voocat.every(分钟, 函数)` 从装上的那一刻起算，范围 1 到 1440 分钟，一个 mod 最多登记 8 个。重载 mod 后从头计时。电脑睡醒后到点的定时器只跑一次，不会把睡着的这段时间补着跑完。
+
+## 改配色
+
+```lua
+voocat.look {
+    fur = "#5b5f7a",      -- 主体
+    stripe = "#474a63",   -- 花纹
+    far = "#50536d",      -- 远侧的两条腿
+    cream = "#c9cbdb",    -- 肚子与脸
+    outline = "#1e2030",  -- 描边
+    pink = "#c98a9a",     -- 耳朵里面
+    eye = "#f4d35e",      -- 眼睛
+    blush = "#a9738a",    -- 腮红
+}
+```
+
+只能改这八个颜色，形状还是那只猫。颜色写成 `#RRGGBB` 或三位的 `#RGB`，至少给一个。不认识的名字、不是颜色的值，`voocat mod check` 会指名道姓地报出来；装进实例时写错的配色不用，猫还是橘的，实例日志的 `mod` 行里有一句警告。几个 mod 都改配色时，装在前面的说了算。要 `appearance` 权限，只能在 `init.lua` 里调。
+
+## 内置的 mod 与停用
+
+猫的默认台词是编在程序里的内置 mod，`voocat mod list` 里标着“内置”。它和装在盘上的 mod 是一回事，只是盘上没有它的目录：
+
+- 在 `mods` 里放一个 id 相同的目录，就用你那份。
+- `voocat mod disable <id>` 停用它，`voocat mod enable <id>` 恢复。盘上的 mod 一样能停，停用不删文件，记号是 `mods` 目录里一个叫 `<id>.disabled` 的空文件。实例在跑的话，命令会顺手让它重载。
 
 ## 给宿主的表
 
@@ -175,6 +220,16 @@ mod 跑在自己的 Lua 5.4 里，一个 mod 一个实例，全局表互相看�
 
 ## 分发
 
-把整个文件夹打成 zip 发给别人，对方解压进 `mods` 目录。`voocat mod list` 能看到就是装上了。
+`voocat mod export <id> --out 夜猫子.zip` 把装着的一个 mod 打成 zip。不给 `--out` 就是当前目录下的 `<id>.zip`，已经有了就不盖，要盖加 `--force`。
+
+`voocat mod import 夜猫子.zip` 把包装进 `mods` 目录。包里可以是 mod 文件夹本身，也可以像从 GitHub 下载下来那样外面套一层文件夹，旁边跟着 `__MACOSX`、说明文件都不碍事，认的是带 `mod.toml` 的那一层。装进去的目录名按清单里的 `id` 起，不按文件夹的名字。
+
+- 同一个 id 已经装着时不盖，加 `--force` 才换。
+- 装完当场验一遍。装不上的会撤回：新装到哪就删到哪，换掉的那个旧版原样放回。
+- 上次导入到一半进程没了，旧版留在 `.replaced-` 开头的目录里。下次装同一个 id 时它先被放回去。
+- 包最多 64 MB，里面最多 200 个文件，单个解开最大 4 MB，全部加起来最大 16 MB。压缩包里往外爬的路径、绝对路径、符号链接、反斜杠、Windows 的设备名，一律拒收，盘上不留东西。
+- 实例在跑的话，装完顺手重载。
+
+也可以手动把文件夹打成 zip 发给别人，对方解压进 `mods` 目录。`voocat mod list` 能看到就是装上了。
 
 装别人的 mod 之前看一眼 `mod.toml` 的 `permissions`：要 `memory` 的能改猫对主人的记忆，要 `reminders` 的能加提醒。没有声明的权限它用不了。
