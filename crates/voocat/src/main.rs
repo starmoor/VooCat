@@ -1,5 +1,6 @@
 //! 产品入口：解析子命令、初始化目录与日志，然后把活交给各 whisker crate。业务不写在这里。
 
+mod builtin;
 mod cli;
 mod commands;
 mod llm_config;

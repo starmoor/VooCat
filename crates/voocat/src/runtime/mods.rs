@@ -14,6 +14,7 @@ use whisker_core::{
 };
 use whisker_llm::ToolDef;
 use whisker_mod::{HostFns, Intent, ModError, ModHost, ModReport, NAME_SEPARATOR, PersonaExtra};
+use whisker_render::cat::Look;
 
 use super::App;
 
@@ -38,17 +39,34 @@ pub(super) struct Mods {
 }
 
 impl Mods {
-    /// 从 `root` 下的子目录装 mod。装不上的只在报告里，不拦实例。
+    /// 从 `root` 下的子目录装 mod，再装上编进程序的内置 mod。装不上的只在报告里，不拦实例。
     pub(super) fn load(root: PathBuf, clock: &Clock) -> (Mods, Vec<ModReport>) {
+        Mods::load_from(root, clock, crate::builtin::all())
+    }
+
+    /// 一个盘上目录都没有、只装着内置 mod 的实例。测试用。
+    #[cfg(test)]
+    pub(super) fn bundled_only(clock: &Clock) -> Mods {
+        let (mods, reports) = Mods::load_from(PathBuf::new(), clock, crate::builtin::all());
+        assert!(reports.iter().all(|report| report.ok), "{reports:?}");
+        mods
+    }
+
+    fn load_from(
+        root: PathBuf,
+        clock: &Clock,
+        bundled: &[whisker_mod::BundledMod],
+    ) -> (Mods, Vec<ModReport>) {
         let state = Rc::new(RefCell::new(Json::Null));
         let reader = Rc::clone(&state);
         let clock = clock.clone();
-        let (host, reports) = ModHost::load(
+        let (host, reports) = ModHost::load_with(
             root,
             Rc::new(HostFns {
                 state: Rc::new(move || reader.borrow().clone()),
                 now_ms: Rc::new(move || clock.mono().0),
             }),
+            bundled,
         );
         let failed = failures(&reports);
         (
@@ -93,7 +111,20 @@ impl Mods {
     pub(super) fn reload(&mut self) -> Vec<ModReport> {
         let reports = self.host.reload();
         self.failed = failures(&reports);
+        // 排着的话是旧的那批 mod 让说的，mod 换过了就不该再说出来。
+        self.queued_speech.clear();
         reports
+    }
+
+    /// 第一个交了配色且用得上的 mod 说了算。用不上的记一句，mod 照常用。
+    pub(super) fn look(&self) -> Result<Option<(String, Look)>, String> {
+        let Some((mod_id, table)) = self.host.look_overrides().into_iter().next() else {
+            return Ok(None);
+        };
+        match Look::orange().with_overrides(&table) {
+            Ok(look) => Ok(Some((mod_id, look))),
+            Err(error) => Err(format!("mod {mod_id} 的配色没用上：{error}")),
+        }
     }
 
     /// mod 的工具翻成大模型的工具表。
@@ -115,13 +146,15 @@ impl Mods {
         self.host.persona_extras()
     }
 
-    /// 给 `voocat mod list` 看的清单：装上的、各自登记了多少，加没装上的与原因。
+    /// 给 `voocat mod list` 看的清单：装上的、各自登记了多少，加没装上的与原因，加被停用的。
     pub(super) fn summary(&self) -> Json {
         let summary = self.host.summary();
         json!({
             "root": summary["root"],
             "mods": summary["mods"],
             "failed": self.failed.iter().map(|r| json!({"id": r.id, "message": r.message})).collect::<Vec<_>>(),
+            "paused": summary["paused"],
+            "bundled": summary["bundled"],
         })
     }
 
@@ -150,6 +183,21 @@ impl App {
             return;
         };
         brain.set_mod_context(self.mods.tool_defs(), self.mods.persona_extras());
+    }
+
+    /// 把 mod 交的配色换到猫身上。装完与重载后调，下一帧就按新配色画。
+    pub(super) fn apply_mod_look(&mut self) {
+        self.look = match self.mods.look() {
+            Ok(Some((mod_id, look))) => {
+                self.logger.info("mod", &format!("配色用 mod {mod_id} 的"));
+                look
+            }
+            Ok(None) => Look::orange(),
+            Err(note) => {
+                self.logger.warn("mod", &note);
+                Look::orange()
+            }
+        };
     }
 
     /// 装载报告逐条进日志。
@@ -198,7 +246,10 @@ impl App {
             return None;
         }
         self.refresh_mod_state();
-        let outcome = self.mods.host.on_speech(reason.key(), text);
+        let outcome = self
+            .mods
+            .host
+            .on_speech(reason.key(), text, reason_detail(reason));
         self.note_mod_failures();
         self.apply_mod_intents("钩子 speech", outcome.intents);
         outcome
@@ -351,6 +402,30 @@ impl App {
         {
             self.world.say(text, self.clock.mono(), MOD_SPEECH_MS);
         }
+    }
+}
+
+/// 这一类话附带的字段，给钩子挑话用：离开了多久、哪一条提醒、主人做了什么。
+fn reason_detail(reason: &Reason) -> Json {
+    match reason {
+        Reason::Returned { minutes, .. } | Reason::Resumed { minutes, .. } => {
+            json!({"minutes": minutes})
+        }
+        Reason::WorkStreak { minutes } => json!({"minutes": minutes}),
+        Reason::Reminder { id } => json!({"id": id}),
+        Reason::Petted { action } => json!({"action": action_key(*action)}),
+        _ => json!({}),
+    }
+}
+
+fn action_key(action: Action) -> &'static str {
+    match action {
+        Action::Eat => "eat",
+        Action::Drink => "drink",
+        Action::Play => "play",
+        Action::Snack => "snack",
+        Action::Pet => "pet",
+        Action::Stretch => "stretch",
     }
 }
 

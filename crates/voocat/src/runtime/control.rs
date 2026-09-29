@@ -396,19 +396,12 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
             app.idle_override = Some((ms, MonoMs(app.clock.mono().0 + secs * 1000)));
             json!({"ok": true})
         }
-        Control::ModList => {
-            let summary = app.mods.summary();
-            json!({
-                "ok": true,
-                "root": summary["root"],
-                "mods": summary["mods"],
-                "failed": summary["failed"],
-            })
-        }
+        Control::ModList => app.mods.summary(),
         Control::ModReload => {
             let reports = app.mods.reload();
             app.note_mod_reports(&reports);
             app.sync_mod_context();
+            app.apply_mod_look();
             let reports: Vec<Value> = reports
                 .iter()
                 .map(|report| json!({"id": report.id, "ok": report.ok, "message": report.message}))

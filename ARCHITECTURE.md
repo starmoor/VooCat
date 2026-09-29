@@ -202,32 +202,35 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 | 文件 | 职责 | 行数 |
 |---|---|---|
 | **voocat** | | |
-| crates/voocat/src/cli.rs | 子命令解析与分发。手写而不用 clap：命令很少，省依赖，AI 也能一眼看完。 | 525 |
+| crates/voocat/src/builtin.rs | 内置 mod：跟着 exe 一起发的默认内容。用户可以用同 id 的 mod 盖掉，也可以用 `voocat mod disable` 停掉。 | 31 |
+| crates/voocat/src/cli.rs | 子命令解析与分发。手写而不用 clap：命令很少，省依赖，AI 也能一眼看完。 | 539 |
 | crates/voocat/src/commands/control.rs | status、stop、shot、frame 与 sim-*：命令行通过控制通道和运行中的实例对话。sim-* 是测试用的注入。协议见 `runtime::control`。 | 304 |
 | crates/voocat/src/commands/llm.rs | llm：探活与看配置。chat：跟猫说一句话，回答出现在猫的气泡与日志里。 | 92 |
-| crates/voocat/src/commands/mod.rs | 子命令实现。每个命令一个文件，对外只有 `run`。 | 22 |
-| crates/voocat/src/commands/mods.rs | mod 命令：列出与重载运行中实例的 mod；不起实例也能检查一个 mod 目录，给 mod 作者用。 | 272 |
+| crates/voocat/src/commands/mod.rs | 子命令实现。每个命令一个文件，对外只有 `run`。 | 23 |
+| crates/voocat/src/commands/mod_switch.rs | mod 的停用与启用：在 mods 目录里放或拿走一个记号文件，再让运行中的实例重载。 | 64 |
+| crates/voocat/src/commands/mods.rs | mod 命令：列出与重载运行中实例的 mod；不起实例也能检查一个 mod 目录，给 mod 作者用。 | 337 |
 | crates/voocat/src/commands/pack.rs | mod 包的导入与导出：把别人发来的 zip 装进 mods 目录，把装着的 mod 打成 zip 发给别人。 | 455 |
 | crates/voocat/src/commands/reminder.rs | reminder：手动定时提醒的增删查。改完提醒正在跑的实例重读一遍，没在跑也不报错。 | 314 |
 | crates/voocat/src/commands/render.rs | render：headless 把猫画成 PNG。不建窗口，SSH 会话里也能验渲染结果。 | 79 |
 | crates/voocat/src/commands/selftest.rs | selftest：headless 自检，不建窗口。每项检查有名字、结果与细节，`--json` 给 AI 读。 | 146 |
 | crates/voocat/src/commands/usage.rs | usage：读某一天的使用记录并汇总。默认今天。没有记录的日子按零算，不报错。 | 160 |
 | crates/voocat/src/llm_config.rs | 大模型配置：`<数据根>/config/llm.toml`。没写配置但环境里有 key 时按预设自动启用。 | 431 |
-| crates/voocat/src/main.rs | 产品入口：解析子命令、初始化目录与日志，然后把活交给各 whisker crate。业务不写在这里。 | 22 |
+| crates/voocat/src/main.rs | 产品入口：解析子命令、初始化目录与日志，然后把活交给各 whisker crate。业务不写在这里。 | 23 |
 | crates/voocat/src/pngutil.rs | PNG 输出。tiny-skia 的像素是预乘 alpha，写文件前要还原成普通 alpha，否则抗锯齿边缘发暗。 | 23 |
 | crates/voocat/src/profile.rs | 实例档案：每个实例自己的数值、位置与心思进度，存成 JSON。启动时读，运行中定期写。 | 257 |
 | crates/voocat/src/reminders.rs | 手动定时提醒：存成 JSON。命令行与实例里的大模型都会改它，改动一律在跨进程锁里读、改、写，不互相盖。 | 551 |
-| crates/voocat/src/runtime/brain.rs | 脑子：把现状交给大模型，决定说什么、做什么，并把结果经 channel 交回主循环。 | 742 |
+| crates/voocat/src/runtime/brain.rs | 脑子：把现状交给大模型，决定说什么、做什么，并把结果经 channel 交回主循环。 | 743 |
 | crates/voocat/src/runtime/context.rs | 提示词：把猫的身份、现状与刚发生的事整理成给大模型的话。只做文字，不发请求。 | 459 |
-| crates/voocat/src/runtime/control.rs | 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。 | 676 |
+| crates/voocat/src/runtime/control.rs | 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。 | 669 |
 | crates/voocat/src/runtime/driver.rs | 驱动：窗口事件翻成内核事件，内核效果交给平台执行。运行时的“手脚”。 | 686 |
-| crates/voocat/src/runtime/mod.rs | 实例运行时：主循环。窗口消息、控制通道、节拍翻成 Event 喂给内核，Effect 交给平台执行。 | 705 |
-| crates/voocat/src/runtime/mods.rs | mod 接线：把猫的现状递给 mod，把 mod 交出的意图翻成内核的 Event。 | 484 |
+| crates/voocat/src/runtime/mod.rs | 实例运行时：主循环。窗口消息、控制通道、节拍翻成 Event 喂给内核，Effect 交给平台执行。 | 706 |
+| crates/voocat/src/runtime/mods.rs | mod 接线：把猫的现状递给 mod，把 mod 交出的意图翻成内核的 Event。 | 559 |
 | crates/voocat/src/runtime/sensors.rs | 感知接线：把平台的查询结果翻成内核事件。前台窗口、空闲时长、可见窗口快照都在这里。 | 164 |
 | crates/voocat/src/runtime/status.rs | 状态查询：把实例此刻的样子拼成一份 JSON，`voocat status` 与排障都看它。 | 130 |
 | crates/voocat/src/runtime/tests/brain.rs | 运行时里大模型这条线的测试：回话接上规则版的话、工具调用、请求失败时的表现。 | 479 |
+| crates/voocat/src/runtime/tests/builtin.rs | 默认台词这部分的测试：内置 mod 接上后猫按原因说话，停掉它猫就只剩动作，用户能用自己的版本盖掉它。 | 497 |
 | crates/voocat/src/runtime/tests/mods.rs | 运行时里 mod 这条线的测试：speech 钩子改话、signal 钩子、定时器、工具进大模型的工具表、 | 745 |
-| crates/voocat/src/runtime/tests.rs | 运行时主循环的测试：假窗口配 headless 平台，搭出不碰 OS 的实例。 | 518 |
+| crates/voocat/src/runtime/tests.rs | 运行时主循环的测试：假窗口配 headless 平台，搭出不碰 OS 的实例。 | 519 |
 | crates/voocat/src/runtime/worker.rs | 后台线程：会等锁的小事放到这里做，主循环不等。结果经 channel 回主循环，由它决定怎么收尾。 | 122 |
 | crates/voocat/src/usage_log.rs | 使用记录的落盘与读回：按天一个 JSONL 文件，每行一个焦点时段。只有传感器中枢往里写。 | 298 |
 | **whisker-core** | | |
@@ -263,11 +266,11 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 | crates/whisker-llm/src/provider.rs | 服务商预设与配置。统一按 OpenAI 兼容格式说话，差别只在地址、模型与几个开关。 | 216 |
 | crates/whisker-llm/src/sse.rs | SSE 流的解析：把一行行 `data:` 攒成文字、推理与工具调用。 | 241 |
 | **whisker-mod** | | |
-| crates/whisker-mod/src/api.rs | 宿主接口：mod 眼里的 `voocat` 表。登记类只在 init.lua 里有效，动作类逐个查权限， | 428 |
+| crates/whisker-mod/src/api.rs | 宿主接口：mod 眼里的 `voocat` 表。登记类只在 init.lua 里有效，动作类逐个查权限， | 429 |
 | crates/whisker-mod/src/assets.rs | 素材：mod 读自己目录里的文件。名字只能是文件名，不许带路径，大小有上限。 | 101 |
 | crates/whisker-mod/src/error.rs | mod 侧的错误：哪个 mod、出了什么事。装不上与跑出错分开，前者整个 mod 不加载。 | 47 |
-| crates/whisker-mod/src/host/cases.rs | 宿主的测试：装 mod、调工具、钩子改话、定时器、跑飞与越权被拦。 | 765 |
-| crates/whisker-mod/src/host.rs | 宿主：从 mods 目录装 mod，管它们的沙箱与登记结果，把工具调用、钩子、定时器派进去， | 516 |
+| crates/whisker-mod/src/host/cases.rs | 宿主的测试：装 mod、调工具、钩子改话、定时器、跑飞与越权被拦。 | 943 |
+| crates/whisker-mod/src/host.rs | 宿主：从 mods 目录与编进程序的内置清单装 mod，管它们的沙箱与登记结果，把工具调用、钩子、定时器派进去， | 701 |
 | crates/whisker-mod/src/intent.rs | 意图：mod 想让猫做的事。运行时把它们翻成内核的 Event，mod 自己碰不到内核。 | 44 |
 | crates/whisker-mod/src/lib.rs | mod 宿主：读 `mod.toml`，在每个 mod 自己的 Lua 沙箱里跑 `init.lua`， | 21 |
 | crates/whisker-mod/src/manifest.rs | `mod.toml`：一个 mod 的身份、权限与预算。字段写错、id 不合规都在这里拦下。 | 257 |

@@ -14,7 +14,7 @@ pub mod tool;
 
 pub use api::{HostFns, PersonaExtra};
 pub use error::ModError;
-pub use host::{ModHost, ModReport};
+pub use host::{BundledMod, DISABLED_SUFFIX, MAX_MODS, ModHost, ModReport};
 pub use intent::{Action, Intent};
 pub use manifest::{Manifest, Permission};
 pub use pack::{PackError, PackLimits};

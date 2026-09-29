@@ -272,7 +272,8 @@ pub fn install(
             let shared = Rc::clone(&shared);
             move |lua, table: Table| {
                 shared.during_init("voocat.look")?;
-                shared.begin(Permission::Appearance)?;
+                // 登记期调的，不能用 begin：它会拒掉登记期。只查权限。
+                shared.permit(Permission::Appearance)?;
                 let json = to_json(lua, Value::Table(table))?;
                 shared.registration.borrow_mut().look = Some(json);
                 Ok(())

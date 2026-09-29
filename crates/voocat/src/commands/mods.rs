@@ -13,12 +13,19 @@ pub fn list(opts: &Opts, json: bool) -> io::Result<i32> {
         crate::commands::control::call(opts, json!({"cmd": "mod-list"})),
         json,
         |value| {
+            let bundled: Vec<&str> = value["bundled"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|id| id.as_str())
+                .collect();
             let loaded = describe_mods(&value["mods"]);
             let failed = describe_failed(&value["failed"]);
-            if loaded.is_empty() && failed.is_empty() {
-                "mods 目录里没有 mod".to_string()
+            let paused = describe_paused(&value["paused"], &bundled);
+            if loaded.is_empty() && failed.is_empty() && paused.is_empty() {
+                "一个 mod 都没有".to_string()
             } else {
-                [loaded, failed]
+                [loaded, failed, paused]
                     .iter()
                     .filter(|part| !part.is_empty())
                     .cloned()
@@ -69,7 +76,14 @@ pub fn check(dir: Option<&str>, json: bool) -> io::Result<i32> {
     let found = (|| -> Result<Value, String> {
         let dir =
             std::fs::canonicalize(&dir).map_err(|e| format!("{} 找不到：{e}", dir.display()))?;
-        whisker_mod::ModHost::check(&dir)
+        let report = whisker_mod::ModHost::check(&dir)?;
+        // 配色包在这里就验：键不认识、颜色写错，作者不用起实例就知道。
+        if let Some(look) = report.get("look").filter(|look| !look.is_null()) {
+            whisker_render::cat::Look::orange()
+                .with_overrides(look)
+                .map_err(|error| error.to_string())?;
+        }
+        Ok(report)
     })();
     match found {
         Ok(report) => {
@@ -128,30 +142,64 @@ fn describe_mods(mods: &Value) -> String {
     };
     list.iter()
         .map(|m| {
-            let stopped = m["disabled"]
-                .as_str()
-                .map(|why| format!("，已停用：{why}"))
-                .unwrap_or_default();
-            let permissions = m["permissions"]
-                .as_array()
-                .map(|p| {
-                    p.iter()
-                        .map(|v| v.as_str().unwrap_or_default())
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                })
-                .unwrap_or_default();
-            format!(
-                "{} {} {}：工具 {} 钩子 {} 定时器 {} 权限 [{}]{}",
+            let head = format!(
+                "{} {} {}：",
                 m["id"].as_str().unwrap_or_default(),
                 m["name"].as_str().unwrap_or_default(),
-                m["version"].as_str().unwrap_or_default(),
+                m["version"].as_str().unwrap_or_default()
+            );
+            let body = format!(
+                "工具 {} 钩子 {} 定时器 {} 权限 [{}]{}",
                 m["tools"],
                 m["hooks"],
                 m["timers"],
-                permissions,
-                stopped
-            )
+                permissions_of(m),
+                stopped_of(m)
+            );
+            // 随程序发的那份，盘上没有它的目录。
+            if m["bundled"] == json!(true) {
+                format!("{head}内置，{body}")
+            } else {
+                format!("{head}{body}")
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+fn permissions_of(m: &Value) -> String {
+    m["permissions"]
+        .as_array()
+        .map(|p| {
+            p.iter()
+                .map(|v| v.as_str().unwrap_or_default())
+                .collect::<Vec<_>>()
+                .join(" ")
+        })
+        .unwrap_or_default()
+}
+
+/// 出错太多被宿主停用的，带着原因。被用户用记号停用的不在这张表里，在 `paused` 里。
+fn stopped_of(m: &Value) -> String {
+    m["disabled"]
+        .as_str()
+        .map(|why| format!("，已停用：{why}"))
+        .unwrap_or_default()
+}
+
+/// 被记号文件停掉的。内置的注明是内置，不然盘上找不到目录，会让人以为凭空多出来一个。
+fn describe_paused(paused: &Value, bundled: &[&str]) -> String {
+    paused
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|id| id.as_str())
+        .map(|id| {
+            if bundled.contains(&id) {
+                format!("{id}：已停用，内置")
+            } else {
+                format!("{id}：已停用")
+            }
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -191,6 +239,9 @@ fn describe_check(report: &Value) -> String {
         "钩子 speech {} 个，signal {} 个",
         report["hooks"]["speech"], report["hooks"]["signal"]
     ));
+    if let Some(look) = report["look"].as_object() {
+        lines.push(format!("配色 {} 项", look.len()));
+    }
     let timers: Vec<String> = report["timers"]
         .as_array()
         .into_iter()
@@ -229,6 +280,20 @@ mod tests {
         let mut stopped = value.clone();
         stopped["mods"][0]["disabled"] = json!("定时器出错：预算用完");
         assert!(describe_mods(&stopped["mods"]).contains("已停用：定时器出错"),);
+        // 内置的与被记号停用的都标得出来。
+        let mut full = value.clone();
+        full["mods"][0]["bundled"] = json!(true);
+        full["paused"] = json!(["default-lines", "night-owl"]);
+        assert!(
+            describe_mods(&full["mods"]).contains("night-owl 夜猫子 0.1.0：内置，工具 0"),
+            "{}",
+            describe_mods(&full["mods"])
+        );
+        assert_eq!(
+            describe_paused(&full["paused"], &["default-lines"]),
+            "default-lines：已停用，内置\nnight-owl：已停用"
+        );
+        assert_eq!(describe_paused(&json!(null), &[]), "");
         // 没装上任何东西时不该冒出 null。
         assert_eq!(describe_mods(&json!(null)), "");
         assert_eq!(describe_failed(&json!([])), "");

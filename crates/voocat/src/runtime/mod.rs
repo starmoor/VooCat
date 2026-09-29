@@ -404,6 +404,7 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         pipe_death,
     };
     app.note_mod_reports(&mod_reports);
+    app.apply_mod_look();
     // 感知器没开起来时告诉内核，行为层就知道别指望鼠标。
     app.feed(vec![Event::InputAvailable(
         sensors.map(|report| report.input).unwrap_or(false),

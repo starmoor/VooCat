@@ -36,6 +36,8 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   mod check <目录>    不起实例，把一个 mod 目录装一遍，报出它登记的工具、钩子与定时器
   mod import <zip>    装一个 mod 包，--force 换掉同 id 的旧版，装完让运行中的实例重载
   mod export <id>     把装着的 mod 打成 zip，--out 给路径，不给是当前目录下的 <id>.zip
+  mod disable <id>    停用一个 mod，内置的也行；实例在跑的话顺手重载
+  mod enable <id>     恢复一个停用着的 mod
   usage               读某一天的使用记录汇总，--day 2026-12-15，默认今天
   llm ping            探活：读大模型配置，发一句最短的话
   chat                跟猫说一句话，--text 话；回答出现在猫的气泡与日志里
@@ -299,8 +301,18 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
                 let opts = Opts::parse(tail.get(2..).unwrap_or(&[]), &["out"], &["force"])?;
                 settle(commands::pack::export(id, &opts, json), json)
             }
+            Some("disable") => {
+                let id = positional(&tail, 1);
+                let opts = Opts::parse(tail.get(2..).unwrap_or(&[]), &["instance"], &[])?;
+                settle(commands::mod_switch::disable(id, &opts, json), json)
+            }
+            Some("enable") => {
+                let id = positional(&tail, 1);
+                let opts = Opts::parse(tail.get(2..).unwrap_or(&[]), &["instance"], &[])?;
+                settle(commands::mod_switch::enable(id, &opts, json), json)
+            }
             _ => Err(
-                "用法：voocat mod list | reload | check <目录> | import <zip> [--force] | export <id> [--out 路径]"
+                "用法：voocat mod list | reload | check <目录> | import <zip> [--force] | export <id> [--out 路径] | disable <id> | enable <id>"
                     .into(),
             ),
         },
@@ -501,6 +513,8 @@ mod tests {
             &["mod", "export"],
             &["mod", "export", ".."],
             &["mod", "import", "x.zip", "--nope"],
+            &["mod", "disable"],
+            &["mod", "enable", ".."],
             &["sim-tool"],
             &["sim-tool", "--name", "x", "--args", "not json"],
             &["sim-tool", "--name", "x", "--args", "[1]"],

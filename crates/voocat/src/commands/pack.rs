@@ -144,13 +144,13 @@ pub fn export_to(dir: &Path, out: &Path, overwrite: bool) -> Result<u64, String>
 
 /// 通知运行中的实例的结果。没在跑不算错，但要说清楚 mod 要等下次启动才装。
 #[derive(Debug, PartialEq, Eq)]
-enum Notified {
+pub(crate) enum Notified {
     Reloaded,
     NotRunning,
     Failed(String),
 }
 
-fn notify_running(opts: &Opts) -> Notified {
+pub(crate) fn notify_running(opts: &Opts) -> Notified {
     let instance = opts.get("instance").unwrap_or("cat-1");
     match crate::commands::control::call_id(instance, json!({"cmd": "mod-reload"})) {
         Ok(_) => Notified::Reloaded,
@@ -159,7 +159,7 @@ fn notify_running(opts: &Opts) -> Notified {
     }
 }
 
-fn note_notify(mut value: Value, notified: &Notified) -> (Value, String) {
+pub(crate) fn note_notify(mut value: Value, notified: &Notified) -> (Value, String) {
     match notified {
         Notified::Reloaded => {
             value["notified"] = json!("reloaded");
