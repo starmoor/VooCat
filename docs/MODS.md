@@ -28,9 +28,11 @@ voocat.every(30, function()
 end)
 ```
 
-把这个文件夹放进数据目录的 `mods` 里，Windows 上是 `%APPDATA%\VooCat\mods\`。运行中的实例执行 `voocat mod reload` 就装上，或者重启实例。
+先检查再装：`voocat mod check <文件夹>` 不起实例，把它装一遍，报出登记了什么，装不上就说出原因。只装这一个文件夹，旁边的 mod 不跑。
 
-先检查再装：`voocat mod check <文件夹>` 不起实例，把它装一遍，报出登记了什么，装不上就说出原因。只装这一个文件夹，旁边的 mod 不跑。装上以后 `voocat mod list` 看实例里的样子，没装上的也在这里，带着原因。一个实例最多装 32 个 mod，多了的按目录名排序靠后不装，同样在这里带着原因。
+然后把文件夹放进数据目录的 `mods` 里，Windows 上是 `%APPDATA%\VooCat\mods\`。对运行中的实例执行 `voocat mod reload` 就装上，或者重启实例。
+
+装上以后 `voocat mod list` 看实例里的样子，没装上的也在这里，带着原因。一个实例最多装 32 个 mod，多了的按目录名排序靠后不装，同样在这里带着原因。
 
 仓库的 `examples/mods/` 里有三个完整的例子：`night-owl` 定时催主人去睡，`polite-cat` 改喝水提醒的话、给大模型加一项本事，`shadow-cat` 换一身配色。
 
@@ -60,7 +62,7 @@ mod 碰不到猫的内部状态，也碰不到系统。它能做的是三件事�
 | `version` | 是 | 形如 `1.0.0` |
 | `description` | | 一句话说它做什么 |
 | `author` | | |
-| `permissions` | | 这个 mod 要用的权限，见下表 |
+| `permissions` | | 这个 mod 要用的权限，见「权限」一节 |
 | `entry` | | 入口脚本，默认 `init.lua`，只能是本目录下的文件名 |
 | `budget.instructions` | | 一次回调最多执行的指令数，默认 50 万，范围 1 万到 500 万 |
 | `budget.memory_mb` | | Lua 堆的上限，默认 8，范围 1 到 32 |
@@ -85,7 +87,7 @@ mod 碰不到猫的内部状态，也碰不到系统。它能做的是三件事�
 
 ## 入口脚本 `init.lua`
 
-入口脚本只在装 mod 的时候跑一次，用来登记。这时候不能做事：`voocat.say` 这些要在登记的函数里调。
+入口脚本只在装 mod 的时候跑一次，用来登记。这时候不能做事：`voocat.say` 这些要在回调里调。
 
 ```lua
 voocat.tool {
@@ -103,9 +105,9 @@ voocat.tool {
 
 工具在大模型那边的名字带 mod 前缀：`polite-cat__compliment`。前缀与工具名之间是两个下划线，不用点，OpenAI 兼容接口的函数名不许带点。没给参数时 `args` 是一张空表。一个 mod 最多登记 16 个工具，`parameters` 写成 JSON 最多 8 KB。
 
-`voocat.persona{...}` 的 `traits` 与 `style` 各最多 200 个字，至少给一个。一个 mod 最多调 4 次。
-
 想自己试一个工具：`voocat sim-tool --name polite-cat__compliment --args '{"topic":"代码"}'`，走的是大模型调它的同一条路。
+
+`voocat.persona{...}` 的 `traits` 与 `style` 各最多 200 个字，至少给一个。一个 mod 最多调 4 次。
 
 ## 回调里能用的
 
@@ -119,6 +121,8 @@ voocat.read("icon.png")               -- 读本 mod 目录里的文件，返回�
 ```
 
 `from` 与 `to` 要么都给要么都不给。`every_minutes` 在 5 到 1440 之间，`text` 最多 80 个字。
+
+一次回调里最多交出 8 个意图。
 
 `voocat.state()` 返回：
 
@@ -134,9 +138,9 @@ voocat.read("icon.png")               -- 读本 mod 目录里的文件，返回�
 
 现状是进回调之前刷的一份快照。回调里读到的是那一刻，改不了。
 
-### 说话：话不由内核定
+### speech 钩子：话不由内核定
 
-内核只决定猫什么时候想说话、想说的是哪一类，话本身是内置 mod `default-lines` 的 speech 钩子给的。想改猫的说话风格，不用动内核：在 speech 钩子里交回一句新话，或者写一个 id 也是 `default-lines` 的 mod 把默认台词整个换掉。
+内核只决定猫什么时候想说话、想说的是哪一类，话本身是内置 mod `default-lines` 的 speech 钩子给的。想改猫的说话风格，不用动内核：在 speech 钩子里交回一句新话，或者整个换掉默认台词。后者见下一节。
 
 `voocat.on("speech", 函数)` 的函数收到 `{ reason, text, detail }`。`reason` 是想说的那一类，`text` 是内核自带的话，只有手动提醒才有内容，`detail` 是这一类附带的字段：
 
@@ -154,7 +158,7 @@ voocat.read("icon.png")               -- 读本 mod 目录里的文件，返回�
 
 返回一个字符串就把这句换掉，返回 `nil` 就让后面的 mod 接着挑，默认台词排在你后面。几个 mod 都返回了，装在前面的说了算。交回新话要 `speak` 权限。一个 mod 每种事件最多挂 8 个钩子。
 
-停掉默认台词猫就只剩动作：`voocat mod disable default-lines`，`voocat mod enable default-lines` 恢复。
+### signal 钩子
 
 `voocat.on("signal", 函数)` 的函数收到 `{ name = "returned", detail = { minutes = 95 } }`。`name` 有：
 
@@ -168,7 +172,16 @@ voocat.read("icon.png")               -- 读本 mod 目录里的文件，返回�
 | `booted` | |
 | `session` | `event`：`lock`、`unlock`、`connect`、`disconnect`、`suspend`、`resume`、`boot` |
 
+### 定时器
+
 `voocat.every(分钟, 函数)` 从装上的那一刻起算，范围 1 到 1440 分钟，一个 mod 最多登记 8 个。重载 mod 后从头计时。电脑睡醒后到点的定时器只跑一次，不会把睡着的这段时间补着跑完。
+
+## 内置的 mod 与停用
+
+猫的默认台词是编在程序里的内置 mod `default-lines`，`voocat mod list` 里标着“内置”。它和装在盘上的 mod 是一回事，只是盘上没有它的目录：
+
+- 在 `mods` 里放一个 id 相同的目录，就用你那份，默认台词整个换成你写的。
+- `voocat mod disable <id>` 停用它，`voocat mod enable <id>` 恢复。盘上的 mod 一样能停，停用不删文件，记号是 `mods` 目录里一个叫 `<id>.disabled` 的空文件。实例在跑的话，命令会顺手让它重载。停用 `default-lines`，猫就只剩动作。
 
 ## 改配色
 
@@ -187,20 +200,13 @@ voocat.look {
 
 只能改这八个颜色，形状还是那只猫。颜色写成 `#RRGGBB` 或三位的 `#RGB`，至少给一个。不认识的名字、不是颜色的值，`voocat mod check` 会指名道姓地报出来；装进实例时写错的配色不用，猫还是橘的，实例日志的 `mod` 行里有一句警告。几个 mod 都改配色时，装在前面的说了算。要 `appearance` 权限，只能在 `init.lua` 里调。
 
-## 内置的 mod 与停用
-
-猫的默认台词是编在程序里的内置 mod，`voocat mod list` 里标着“内置”。它和装在盘上的 mod 是一回事，只是盘上没有它的目录：
-
-- 在 `mods` 里放一个 id 相同的目录，就用你那份。
-- `voocat mod disable <id>` 停用它，`voocat mod enable <id>` 恢复。盘上的 mod 一样能停，停用不删文件，记号是 `mods` 目录里一个叫 `<id>.disabled` 的空文件。实例在跑的话，命令会顺手让它重载。
-
 ## 给宿主的表
 
 `voocat.tool` 的 `parameters`、`voocat.persona`、`voocat.set_reminder` 的参数都要转成 JSON 交给宿主。表里的键只能是字符串，或者从 1 连着排的整数；数组与具名项不能混在一张表里。空表当成空对象，表不能引用自己。
 
 ## 沙箱
 
-mod 跑在自己的 Lua 5.4 里，一个 mod 一个实例，全局表互相看不见。标准库只有 `table`、`string`、`utf8`、`math`，加上 `pairs`、`pcall`、`getmetatable`、`setmetatable` 这些基础函数。没有 `io`、`os`、`require`、`dofile`、`load`、`coroutine`，没有网络。要读文件只能用 `voocat.read` 读自己目录里的，符号链接不读。
+mod 跑在自己的 Lua 5.4 里，一个 mod 一个 Lua VM，全局表互相看不见。标准库只有 `table`、`string`、`utf8`、`math`，加上 `pairs`、`pcall`、`getmetatable`、`setmetatable` 这些基础函数。没有 `io`、`os`、`require`、`dofile`、`load`、`coroutine`，没有网络。要读文件只能用 `voocat.read` 读自己目录里的，符号链接不读。
 
 跑飞了有这几道闸。任何一道拦下来都是这次回调作废，它已经交出的意图全部丢掉，不会做一半：
 
@@ -208,15 +214,12 @@ mod 跑在自己的 Lua 5.4 里，一个 mod 一个实例，全局表互相看�
 - 一次回调跑超过 100 毫秒。排一张大表、复制一条长串这类活在 C 里做，只算几条指令，光数指令拦不住。
 - 内存超过上限，Lua 自己报内存不够。
 - 模式匹配的步数用完，报错“模式匹配走的步数太多”。`string.find`、`match`、`gmatch`、`gsub` 走模式的匹配不在 C 里跑，病态模式配长文本走不了几步就被截住。被查的字符串超过 8 KB 不给走模式；字面查找不受限，`string.find` 的模式里没有特殊字符，或者第四个参数给了 `true`，就是字面查找。
-- 一次回调出错只作废这一次。连续错五次，这个 mod 停到下次 `voocat mod reload`，它登记的工具同时从大模型的工具表里撤走。
 
 闸抛出的错 `pcall` 接不住，会一路抛到回调外面，所以 `while true do pcall(f) end` 这种写法在预算用完之后也停得下来。`pcall` 接得住的其他错是一句话的字符串。
 
 `__gc` 不能用。Lua 跑析构函数的时候这些闸都不管用，析构函数里一个死循环就能把整只猫卡住。要清理用 `<close>`。
 
-一次回调里最多交出 8 个意图。
-
-钩子与定时器出过的错记在实例日志的 `mod` 行里，工具的错记在 `tool` 行里。`voocat mod list` 标出已停用的 mod 与原因。
+回调出错只作废那一次。连续错五次，这个 mod 停用到下次 `voocat mod reload`，它登记的工具同时从大模型的工具表里撤走。钩子与定时器出过的错记在实例日志的 `mod` 行里，工具的错记在 `tool` 行里。`voocat mod list` 标出已停用的 mod 与原因。
 
 ## 分发
 
@@ -226,7 +229,7 @@ mod 跑在自己的 Lua 5.4 里，一个 mod 一个实例，全局表互相看�
 
 - 同一个 id 已经装着时不盖，加 `--force` 才换。
 - 装完当场验一遍。装不上的会撤回：新装到哪就删到哪，换掉的那个旧版原样放回。
-- 上次导入到一半进程没了，旧版留在 `.replaced-` 开头的目录里。下次装同一个 id 时它先被放回去。
+- 上次装到一半进程没了，旧版留在 `.replaced-` 开头的目录里。下次装同一个 id 时它先被放回去。
 - 包最多 64 MB，里面最多 200 个文件，单个解开最大 4 MB，全部加起来最大 16 MB。压缩包里往外爬的路径、绝对路径、符号链接、Windows 的设备名，一律拒收，盘上不留东西。路径里的反斜杠当成目录分隔符，Windows PowerShell 5.1 的 `Compress-Archive` 打出来的包就是这么写的。
 - 实例在跑的话，装完顺手重载。实例用 `--id` 选，不给是 `cat-1`，`disable`、`enable` 一样。
 
