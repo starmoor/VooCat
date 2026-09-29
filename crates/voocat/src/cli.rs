@@ -340,7 +340,7 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
         }
         Some("render") => run_command(
             commands::render::run,
-            &Opts::parse(&tail, &["out", "scale", "pose", "say"], &[])?,
+            &Opts::parse(&tail, &["out", "scale", "pose", "say", "prop", "frames", "t", "name"], &[])?,
             json,
         ),
         Some("run") => {

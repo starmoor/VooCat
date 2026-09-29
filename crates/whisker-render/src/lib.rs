@@ -5,5 +5,6 @@ pub mod canvas;
 pub mod cat;
 pub mod frame;
 pub mod look;
+pub mod props;
 pub mod scene;
 pub mod text;

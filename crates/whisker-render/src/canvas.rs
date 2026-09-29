@@ -4,7 +4,8 @@
 //! 所以链式调用从左往右读就是执行顺序，和 Skia 同名方法含义相反，拼变换时别凭记忆写。
 
 use tiny_skia::{
-    Color, FillRule, LineCap, LineJoin, Mask, Paint, Pixmap, PixmapPaint, Stroke, Transform,
+    Color, FillRule, FilterQuality, LineCap, LineJoin, Mask, Paint, Pixmap, PixmapPaint, Stroke,
+    Transform,
 };
 
 use crate::frame::Frame;
@@ -232,6 +233,20 @@ impl Canvas {
     /// 逻辑坐标到像素的缩放。文字要按它栅格化才清晰。
     pub fn scale(&self) -> f32 {
         self.scale
+    }
+
+    /// 把一张预乘像素图贴到画布上，左上角在像素坐标 `(px, py)`，再经过 `t`。
+    /// `t` 作用在像素坐标上。文字是按像素栅格化的，要跟着道具转、压扁时只有这条路。
+    pub fn paste_px_with(&mut self, pixmap: &Pixmap, px: i32, py: i32, t: Transform) {
+        // 默认是就近取样，字一转或者一缩放边缘就是锯齿。
+        let paint = PixmapPaint {
+            quality: FilterQuality::Bilinear,
+            ..PixmapPaint::default()
+        };
+        if t.is_finite() {
+            self.pixmap
+                .draw_pixmap(px, py, pixmap.as_ref(), &paint, t, None);
+        }
     }
 
     pub fn into_frame(self) -> Frame {

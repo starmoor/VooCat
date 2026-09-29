@@ -179,6 +179,8 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 - 窗口永远是 192×288 的整窗，没有话也按整窗画。只画猫会让窗口高度在 192 与 288 之间跳，内核认的头也跟着错位。
 - 姿态里出现非有限数会让整条路径画不出来。内核的 `Pose::sanitized` 先把这类值换回默认值，渲染侧也挡了一道。
 - 字体文件用内存映射，不整个读进堆。微软雅黑 18.8 MB，读进来一只猫的私有内存 22 MB，映射后 2.1 MB，工作集从 29.4 MB 降到 9.2 MB，2026-12-15 在 Windows 上实测。
+- 文字默认按像素直接写进画布，不经任何变换。要跟着道具转、压扁、挪动就用 `text::draw_t`，它把每个字形栅格成一小张预乘像素再带变换贴上去。变换给的是逻辑坐标，`draw_t` 自己换成像素上的等价变换，先折回逻辑、过变换、再放大回像素，顺序反了字就不跟着道具走。
+- 开箱的道具画法在 `props.rs`：包裹、铭牌、罐头电话、信号波纹。只管画，什么时候动由开箱的状态机给；参数越界就地收拢，不是有限数回默认值。`voocat render --prop` 把一个道具的一段动作并排画出来，在 Mac 上看效果。
 
 ### 主循环与控制通道
 
@@ -222,7 +224,7 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 | crates/voocat/src/commands/mods.rs | mod 命令：列出与重载运行中实例的 mod；不起实例也能检查一个 mod 目录，给 mod 作者用。 | 326 |
 | crates/voocat/src/commands/pack.rs | mod 包的导入与导出：把别人发来的 zip 装进 mods 目录，把装着的 mod 打成 zip 发给别人。 | 529 |
 | crates/voocat/src/commands/reminder.rs | reminder：手动定时提醒的增删查。改完提醒正在跑的实例重读一遍，没在跑也不报错。 | 314 |
-| crates/voocat/src/commands/render.rs | render：headless 把猫画成 PNG。不建窗口，SSH 会话里也能验渲染结果。 | 79 |
+| crates/voocat/src/commands/render.rs | render：headless 把猫画成 PNG。不建窗口，SSH 会话里也能验渲染结果。 | 209 |
 | crates/voocat/src/commands/selftest.rs | selftest：headless 自检，不建窗口。每项检查有名字、结果与细节，`--json` 给 AI 读。 | 146 |
 | crates/voocat/src/commands/usage.rs | usage：读某一天的使用记录并汇总。默认今天。没有记录的日子按零算，不报错。 | 160 |
 | crates/voocat/src/llm_config.rs | 大模型配置：`<数据根>/config/llm.toml`。没写配置但环境里有 key 时按预设自动启用。 | 431 |
@@ -325,14 +327,15 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 | crates/whisker-platform-win/src/window.rs | 宠物窗口：分层、置顶、不进任务栏、不抢焦点的无边框窗口，逐像素 alpha 经 UpdateLayeredWindow 上屏。 | 633 |
 | **whisker-render** | | |
 | crates/whisker-render/src/bubble.rs | 气泡：圆角对话框加一条指向猫的尾巴，里面排好文字。整块透明背景，画在猫的窗口里。 | 123 |
-| crates/whisker-render/src/canvas.rs | Canvas：tiny-skia 的薄封装。统一线型、路径构造与裁剪，画法代码只管形状与颜色。 | 446 |
+| crates/whisker-render/src/canvas.rs | Canvas：tiny-skia 的薄封装。统一线型、路径构造与裁剪，画法代码只管形状与颜色。 | 461 |
 | crates/whisker-render/src/cat/tests.rs | 默认猫画法的单元测试。 | 145 |
 | crates/whisker-render/src/cat.rs | 默认猫的程序化画法。坐标是 192×192 的逻辑画布，猫朝右，朝左时整体镜像。 | 571 |
 | crates/whisker-render/src/frame.rs | Frame：一块预乘 alpha 的 RGBA 像素，内核与平台层之间搬运画面的唯一格式。 | 136 |
-| crates/whisker-render/src/lib.rs | 渲染：把姿态与文字画成预乘 RGBA 像素。纯计算，不碰 OS，headless 与各平台共用。 | 9 |
+| crates/whisker-render/src/lib.rs | 渲染：把姿态与文字画成预乘 RGBA 像素。纯计算，不碰 OS，headless 与各平台共用。 | 10 |
 | crates/whisker-render/src/look.rs | 配色包：把 mod 用 `voocat.look` 交来的一张表合进猫的配色。 | 198 |
+| crates/whisker-render/src/props.rs | 开箱道具的画法：包裹、铭牌、罐头电话、信号波纹。坐标是猫那块 192×192 的逻辑画布， | 648 |
 | crates/whisker-render/src/scene.rs | 整窗合成：上面 96 给气泡，下面 192 是猫。窗口的像素就是这里画出来的。 | 209 |
-| crates/whisker-render/src/text.rs | 文字：用系统字体把一段话排成行再栅格化。逐字符排版，中文够用，不做连写与复杂断词。 | 294 |
+| crates/whisker-render/src/text.rs | 文字：用系统字体把一段话排成行再栅格化。逐字符排版，中文够用，不做连写与复杂断词。 | 408 |
 | **xtask** | | |
 | crates/xtask/src/main.rs | 仓库工具：生成并校验 ARCHITECTURE.md 的文件索引。`cargo run -p xtask -- index [--check]`。 | 153 |
 <!-- index:end -->

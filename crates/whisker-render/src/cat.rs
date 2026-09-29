@@ -16,7 +16,7 @@ const NECK: (f32, f32) = (118.0, 92.0);
 const BODY_PIVOT: (f32, f32) = (88.0, 150.0);
 const GROUND: f32 = 150.0;
 /// 描边线宽，逻辑像素。
-const LINE: f32 = 3.0;
+pub(crate) const LINE: f32 = 3.0;
 /// 站姿四条腿的根部横坐标，顺序与 `Pose::leg_dx` 一致：前左、前右、后左、后右。
 const LEG_X: [f32; 4] = [104.0, 99.0, 58.0, 72.0];
 const LEG_W: f32 = 15.0;
@@ -56,11 +56,11 @@ impl Look {
     }
 }
 
-fn rgb(hex: u32) -> Color {
+pub(crate) fn rgb(hex: u32) -> Color {
     Color::from_rgba8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8, 255)
 }
 
-fn rgba(hex: u32, alpha: u8) -> Color {
+pub(crate) fn rgba(hex: u32, alpha: u8) -> Color {
     Color::from_rgba8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8, alpha)
 }
 

@@ -5,7 +5,7 @@ use std::io;
 
 use ab_glyph::{Font as _, FontRef, PxScale, ScaleFont};
 use memmap2::{Mmap, MmapOptions};
-use tiny_skia::Color;
+use tiny_skia::{Color, Pixmap, Transform};
 
 use crate::canvas::Canvas;
 
@@ -193,22 +193,90 @@ fn is_break_before(c: char) -> bool {
 
 /// 把排好的字画到画布上。`origin` 是版面左上角的逻辑坐标。
 pub fn draw(cv: &mut Canvas, font: &Font, layout: &Layout, origin: (f32, f32), color: Color) {
-    let s = cv.scale();
+    let scale = cv.scale();
+    for_each_glyph(
+        font,
+        layout,
+        origin,
+        scale,
+        |px, py, width, height, coverage| {
+            cv.paint_coverage(px, py, width, height, coverage, color);
+        },
+    );
+}
+
+/// 与 `draw` 一样，但字再经过逻辑坐标系的变换 `t`，跟着道具转、压扁、挪动。
+/// `t` 作用在字已经按 `origin` 落位之后。
+pub fn draw_t(
+    cv: &mut Canvas,
+    font: &Font,
+    layout: &Layout,
+    origin: (f32, f32),
+    color: Color,
+    t: Transform,
+) {
+    let scale = cv.scale();
+    // 字形是按像素栅格化的。同一个几何变换，换成直接作用在这份像素上，效果才与形状一致。
+    // 从左往右读是执行顺序：先把像素折回逻辑坐标，过一遍变换，再放大回像素。
+    let t_px = Transform::from_scale(1.0 / scale, 1.0 / scale)
+        .post_concat(t)
+        .post_concat(Transform::from_scale(scale, scale));
+    for_each_glyph(
+        font,
+        layout,
+        origin,
+        scale,
+        |px, py, width, height, coverage| {
+            let Some(mut stamp) = Pixmap::new(width, height) else {
+                return;
+            };
+            // 覆盖率就是这一个像素格的不透明度，颜色乘上它，直接写进预乘像素。
+            let alpha = color.alpha();
+            for (slot, value) in stamp
+                .data_mut()
+                .chunks_exact_mut(4)
+                .zip(coverage)
+                .filter(|(_, c)| **c > 0.0)
+            {
+                let a = alpha * *value;
+                for (channel, part) in
+                    slot.iter_mut()
+                        .zip([color.red(), color.green(), color.blue()])
+                {
+                    *channel = (part * a * 255.0).round().clamp(0.0, 255.0) as u8;
+                }
+                slot[3] = (a * 255.0).round().clamp(0.0, 255.0) as u8;
+            }
+            cv.paste_px_with(&stamp, px, py, t_px);
+        },
+    );
+}
+
+/// 逐个字形栅格化，交出它在像素坐标里的左上角、尺寸与覆盖率。
+/// 空白或者根本画不出来的字不交。
+fn for_each_glyph(
+    font: &Font,
+    layout: &Layout,
+    origin: (f32, f32),
+    scale: f32,
+    mut emit: impl FnMut(i32, i32, u32, u32, &[f32]),
+) {
     // 字形按像素尺寸栅格化，位置也换算到像素，缩小放大都清晰。
-    let scale = PxScale {
-        x: layout.size * s,
-        y: layout.size * s,
+    let glyph_scale = PxScale {
+        x: layout.size * scale,
+        y: layout.size * scale,
     };
     let face = font.font();
-    let scaled = face.as_scaled(scale);
-    let mut baseline = (origin.1 + layout.ascent) * s;
+    let scaled = face.as_scaled(glyph_scale);
+    // 落位只乘画布的缩放。字形的缩放管的是字有多大，不能再乘到位置上。
+    let mut baseline = (origin.1 + layout.ascent) * scale;
     for line in &layout.lines {
-        let mut x = origin.0 * s;
+        let mut x = origin.0 * scale;
         for ch in line.chars() {
             let id = scaled.font.glyph_id(ch);
             if let Some(glyph) = scaled.font.outline_glyph(ab_glyph::Glyph {
                 id,
-                scale,
+                scale: glyph_scale,
                 position: ab_glyph::point(x, baseline),
             }) {
                 let bounds = glyph.px_bounds();
@@ -221,24 +289,70 @@ pub fn draw(cv: &mut Canvas, font: &Font, layout: &Layout, origin: (f32, f32), c
                         *slot = c;
                     }
                 });
-                cv.paint_coverage(
+                emit(
                     bounds.min.x.floor() as i32,
                     bounds.min.y.floor() as i32,
                     width,
                     height,
                     &coverage,
-                    color,
                 );
             }
             x += scaled.h_advance(id);
         }
-        baseline += layout.line_height * s;
+        baseline += layout.line_height * scale;
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn where_text_lands_does_not_depend_on_its_size() {
+        // 回归：落位曾经多乘了一次字号，所有气泡里的字都飞出了气泡。
+        let Ok(font) = Font::load_system() else {
+            return;
+        };
+        let small = layout(&font, 6.0, "喵", 200.0);
+        let big = layout(&font, 24.0, "喵", 200.0);
+        let left = |laid: &Layout| {
+            let mut cv = Canvas::new(192, 192, 1.0).unwrap();
+            draw(&mut cv, &font, laid, (40.0, 100.0), Color::BLACK);
+            let (l, _, r, _) = cv.into_frame().opaque_bounds().unwrap();
+            (l, r)
+        };
+        // 同一个落位，字号只管字有多大。小字离左边近一点，大字的身位宽一点，左边界都在 40 附近。
+        let (sl, sr) = left(&small);
+        let (bl, br) = left(&big);
+        assert!((sl - 40).abs() <= 3 && (bl - 40).abs() <= 3, "{sl} {bl}");
+        assert!(br - bl > (sr - sl) * 2, "小 {sl}..{sr} 大 {bl}..{br}");
+    }
+
+    #[test]
+    fn transformed_text_follows_its_transform() {
+        let Ok(font) = Font::load_system() else {
+            return;
+        };
+        let laid = layout(&font, 14.0, "喵星寄", 200.0);
+        let bounds = |t: Transform| {
+            let mut cv = Canvas::new(192, 192, 2.0).unwrap();
+            draw_t(&mut cv, &font, &laid, (40.0, 60.0), Color::BLACK, t);
+            cv.into_frame().opaque_bounds().unwrap()
+        };
+        let plain = bounds(Transform::identity());
+        let moved = bounds(Transform::from_translate(9.0, 5.0));
+        // 平移的是逻辑坐标，画布放大两倍，像素上就是 18 和 10。
+        assert!(
+            (moved.0 - plain.0 - 18).abs() <= 1 && (moved.1 - plain.1 - 10).abs() <= 1,
+            "{plain:?} {moved:?}"
+        );
+        let zoomed = bounds(Transform::from_scale(2.0, 2.0));
+        // 绕原点放大两倍，离原点越远挪得越多，所以每个边界都是原来的两倍。
+        assert!(
+            (zoomed.0 - plain.0 * 2).abs() <= 2 && (zoomed.1 - plain.1 * 2).abs() <= 2,
+            "{plain:?} {zoomed:?}"
+        );
+    }
 
     /// 测试环境不一定有中文字体，排版逻辑用假字宽验证。
     fn fake_layout(text: &str, max_width: f32) -> Vec<String> {
