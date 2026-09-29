@@ -390,6 +390,7 @@ pub fn tool_defs() -> Vec<ToolDef> {
 #[cfg(test)]
 mod cases {
     use super::*;
+    use whisker_core::mind::Back;
     use whisker_llm::Role;
 
     #[test]
@@ -520,7 +521,10 @@ mod cases {
             Err(LlmError::Stream("测试不开网络".into()))
         });
         let react = Ask::React {
-            reason: Reason::Returned { minutes: 95 },
+            reason: Reason::Returned {
+                minutes: 95,
+                back: Back::Long,
+            },
             fallback: "回来啦".into(),
             ms: 5000,
         };

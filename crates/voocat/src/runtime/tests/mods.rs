@@ -8,7 +8,7 @@ use whisker_core::{
     behavior::Behavior,
     effect::Effect,
     event::Event,
-    mind::Reason,
+    mind::{Back, Reason},
     perceive::{Away, Lifecycle, Signal},
     time::{Clock, MonoMs, UnixMs},
 };
@@ -80,7 +80,10 @@ fn wait_for_entries(path: &std::path::Path, count: usize) {
 
 fn react() -> Ask {
     Ask::React {
-        reason: Reason::Returned { minutes: 95 },
+        reason: Reason::Returned {
+            minutes: 95,
+            back: Back::Long,
+        },
         fallback: "回来啦！午饭吃了什么好吃的？".into(),
         ms: 5000,
     }
@@ -134,7 +137,10 @@ fn a_speech_hook_rewrites_the_rule_line_and_runs_its_intents() {
     // 别的原因它不接话，原话不动。
     app.world.say("回来啦", app.clock.mono(), 3000);
     app.execute(Effect::Speak {
-        reason: Reason::Returned { minutes: 5 },
+        reason: Reason::Returned {
+            minutes: 5,
+            back: Back::Short,
+        },
         text: "回来啦".into(),
         ms: 3000,
     })

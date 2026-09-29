@@ -198,7 +198,7 @@ impl App {
             return None;
         }
         self.refresh_mod_state();
-        let outcome = self.mods.host.on_speech(reason_key(reason), text);
+        let outcome = self.mods.host.on_speech(reason.key(), text);
         self.note_mod_failures();
         self.apply_mod_intents("钩子 speech", outcome.intents);
         outcome
@@ -354,21 +354,6 @@ impl App {
     }
 }
 
-/// 心思的原因给 mod 看的名字：`Returned { .. }` 是 `returned`。
-fn reason_key(reason: &Reason) -> &'static str {
-    match reason {
-        Reason::Returned { .. } => "returned",
-        Reason::WorkStreak { .. } => "work_streak",
-        Reason::Resumed { .. } => "resumed",
-        Reason::Water => "water",
-        Reason::Morning => "morning",
-        Reason::Reminder { .. } => "reminder",
-        Reason::Hungry => "hungry",
-        Reason::Thirsty => "thirsty",
-        Reason::Petted => "petted",
-    }
-}
-
 fn presence_key(presence: Presence) -> &'static str {
     match presence {
         Presence::Active => "active",
@@ -418,11 +403,27 @@ fn signal_detail(signal: &Signal) -> (&'static str, Json) {
 #[cfg(test)]
 mod cases {
     use super::*;
+    use whisker_core::mind::Back;
 
     #[test]
-    fn every_reason_and_signal_has_a_key_a_mod_can_match() {
+    fn every_reason_has_its_own_key_a_mod_can_match() {
         let reasons = [
-            Reason::Returned { minutes: 1 },
+            Reason::Returned {
+                minutes: 1,
+                back: Back::Lunch,
+            },
+            Reason::Returned {
+                minutes: 1,
+                back: Back::Dinner,
+            },
+            Reason::Returned {
+                minutes: 300,
+                back: Back::Long,
+            },
+            Reason::Returned {
+                minutes: 1,
+                back: Back::Short,
+            },
             Reason::WorkStreak { minutes: 15 },
             Reason::Resumed { minutes: 60 },
             Reason::Water,
@@ -430,12 +431,17 @@ mod cases {
             Reason::Reminder { id: "r1".into() },
             Reason::Hungry,
             Reason::Thirsty,
-            Reason::Petted,
+            Reason::Petted {
+                action: Action::Pet,
+            },
         ];
-        let keys: Vec<_> = reasons.iter().map(reason_key).collect();
+        let keys: Vec<_> = reasons.iter().map(Reason::key).collect();
         assert_eq!(
             keys,
             [
+                "returned_lunch",
+                "returned_dinner",
+                "returned_long",
                 "returned",
                 "work_streak",
                 "resumed",
@@ -447,6 +453,10 @@ mod cases {
                 "petted"
             ]
         );
+        // 两类原因不能撞名，否则默认台词的 mod 会把话配错。
+        for (index, key) in keys.iter().enumerate() {
+            assert!(!keys[..index].contains(key), "{key}");
+        }
         assert_eq!(presence_key(Presence::Active), "active");
         assert_eq!(presence_key(Presence::Disconnected), "disconnected");
     }

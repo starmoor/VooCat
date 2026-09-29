@@ -3,7 +3,7 @@
 use super::*;
 use crate::runtime::brain::{Ask, Brain, Memory};
 use serde_json::json;
-use whisker_core::mind::Reason;
+use whisker_core::mind::{Back, Reason};
 use whisker_llm::ChatOutcome;
 
 /// 等后台线程把提醒表写到 `count` 条，最多五秒。
@@ -48,7 +48,10 @@ fn outcome(content: &str, tools: Vec<whisker_llm::ToolCall>) -> ChatOutcome {
 
 fn react() -> Ask {
     Ask::React {
-        reason: Reason::Returned { minutes: 95 },
+        reason: Reason::Returned {
+            minutes: 95,
+            back: Back::Long,
+        },
         fallback: "回来啦！午饭吃了什么好吃的？".into(),
         ms: 5000,
     }
