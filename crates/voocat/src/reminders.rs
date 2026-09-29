@@ -12,6 +12,9 @@ use whisker_core::mind::Reminder;
 
 /// 提醒话的上限，字数。气泡只放得下几十个字，再长在列表里也读不完。
 pub const MAX_TEXT_CHARS: usize = 100;
+/// 提醒表的条数上限。实例里的大模型与 mod 都能往里加，不封顶的话一个 mod 每分钟能加几十条，表只增不减，
+/// 每一拍心思都要把整张表过一遍。
+pub const MAX_REMINDERS: usize = 200;
 /// 等锁的上限。持锁的一圈只是读写一个小文件，正常几毫秒。
 const LOCK_WAIT: Duration = Duration::from_secs(3);
 /// 锁文件放了这么久还在，算拿着它的进程死掉了。
@@ -89,6 +92,12 @@ pub fn update<T>(
     let mut entries = load(path)?;
     let before = entries.clone();
     let value = change(&mut entries)?;
+    // 满了就不写盘，表原样留着。命令行加与大模型加都从这里报出来。
+    if entries.len() > MAX_REMINDERS {
+        return Err(io::Error::other(format!(
+            "提醒表最多 {MAX_REMINDERS} 条，先删几条再加"
+        )));
+    }
     if entries != before {
         write(path, &entries)?;
     }
@@ -547,5 +556,38 @@ mod cases {
         // 表里没有撞的就直接用时间戳，不带序号。
         let plain = fresh_id(&[]);
         assert!(plain.starts_with('r') && !plain.contains('-'), "{plain}");
+    }
+
+    #[test]
+    fn the_table_refuses_to_grow_past_the_cap() {
+        let dir = std::env::temp_dir().join(format!("voocat-rem-cap-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("reminders.json");
+        let filled: Vec<ReminderEntry> = (0..MAX_REMINDERS)
+            .map(|index| entry(&format!("r{index}"), "a"))
+            .collect();
+        write(&path, &filled).unwrap();
+        // 满了再加就报错，盘上的表原样留着。命令行加大模型加都走这一条路。
+        let err = update(&path, |entries| {
+            entries.push(entry("r-new", "b"));
+            Ok(())
+        })
+        .unwrap_err();
+        assert!(err.to_string().contains("最多"), "{err}");
+        assert_eq!(load(&path).unwrap().len(), MAX_REMINDERS, "满了就不写盘");
+        // 删一条再加就行。
+        update(&path, |entries| {
+            entries.pop();
+            Ok(())
+        })
+        .unwrap();
+        update(&path, |entries| {
+            entries.push(entry("r-new", "b"));
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(load(&path).unwrap().len(), MAX_REMINDERS);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
