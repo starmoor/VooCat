@@ -140,7 +140,7 @@ fn reply_with_only_a_tool_does_the_tool_and_keeps_the_rule_line() {
 }
 
 #[test]
-fn failed_request_only_logs() {
+fn failed_request_speaks_first_then_only_logs_within_an_hour() {
     let (mut app, rx, _script) = app_with_window(vec![]);
     let log = std::env::temp_dir().join(format!("voocat-llm-fail-{}.log", std::process::id()));
     let _ = std::fs::remove_file(&log);
@@ -151,25 +151,29 @@ fn failed_request_only_logs() {
             "余额不足".into(),
         ))
     }));
-    say_rule_line(&mut app);
-    let local = app.local_now();
-    assert!(app.brain.as_mut().unwrap().ask(&app.world, local, react()));
-    // 等应答线程把失败还回来，中间主循环照常走。
-    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-    let mut last_tick = None;
-    while app.brain.as_ref().unwrap().pending_count() > 0 {
-        assert!(std::time::Instant::now() < deadline, "应答线程没回话");
-        thread::sleep(std::time::Duration::from_millis(5));
-        app.step(&rx, &mut last_tick).unwrap();
-    }
-    // 规则版的话还在，没有多说也没有少说；失败记了一笔带原因的日志。
+    let ask_and_wait = |app: &mut App| {
+        say_rule_line(app);
+        let local = app.local_now();
+        assert!(app.brain.as_mut().unwrap().ask(&app.world, local, react()));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        let mut last_tick = None;
+        while app.brain.as_ref().unwrap().pending_count() > 0 {
+            assert!(std::time::Instant::now() < deadline, "应答线程没回话");
+            thread::sleep(std::time::Duration::from_millis(5));
+            app.step(&rx, &mut last_tick).unwrap();
+        }
+    };
+    // 第一次 402：按与开箱第四幕共用的结果表说欠费，同时记日志。
+    ask_and_wait(&mut app);
+    assert_eq!(app.world.speech(app.clock.mono()), Some("喵星电话卡欠费了"));
+    // 一小时内再次 402：只记日志，不顶掉规则版的话。
+    ask_and_wait(&mut app);
     assert_eq!(
         app.world.speech(app.clock.mono()),
         Some("回来啦！午饭吃了什么好吃的？")
     );
     let text = std::fs::read_to_string(&log).unwrap_or_default();
     assert!(text.contains("402"), "{text}");
-    // 反应失败要说清楚后果：规则版的话已经说了，不是主人没等到回话。
     assert!(text.contains("规则版的话已经说了"), "{text}");
     let _ = std::fs::remove_file(&log);
 }

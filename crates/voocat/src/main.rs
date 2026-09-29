@@ -4,6 +4,7 @@ mod builtin;
 mod cli;
 mod commands;
 mod llm_config;
+mod llm_fail;
 mod pngutil;
 mod profile;
 mod reminders;
