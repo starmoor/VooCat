@@ -45,8 +45,22 @@ pub(super) fn foreground_now(app: &App) -> Option<(String, String, Category, u32
 }
 
 impl App {
-    /// 每拍一次：报现状，必要时查前台窗口、密码框焦点并拍一张桌面快照。
+    /// 每拍一次：报现状，必要时接任传感器中枢、查前台窗口、密码框焦点并拍一张桌面快照。
     pub(super) fn observe(&mut self, events: &mut Vec<Event>, mono: MonoMs) {
+        if self.usage_lock.is_none()
+            && mono.0.saturating_sub(self.last_hub_check.0) >= self.hub_retry_ms
+        {
+            self.last_hub_check = mono;
+            self.try_become_hub(true);
+        }
+        if self
+            .last_peer_sync
+            .is_none_or(|last| mono.0.saturating_sub(last.0) >= super::peers::PEER_SYNC_MS)
+        {
+            self.last_peer_sync = Some(mono);
+            let peers = self.sync_peers(mono);
+            events.push(Event::Peers(peers));
+        }
         // 测试注入优先，其次是系统报告的空闲时长。
         let idle_ms = self
             .idle_override
@@ -123,6 +137,37 @@ impl App {
                 }
             }
         }
+    }
+
+    /// 写入本实例在场心跳并读取合并后的同伴列表。
+    pub(super) fn sync_peers(&mut self, mono: MonoMs) -> Vec<whisker_core::event::PeerCat> {
+        let dir = self.dirs.shared_dir().join("peers");
+        let pose = self.world.pose(mono);
+        let _ = super::peers::write_presence(
+            &dir,
+            &self.id,
+            self.world.pos,
+            self.world.head_center(),
+            pose.flip,
+            self.clock.unix(),
+        );
+        self.merged_peers(mono)
+    }
+
+    /// 合并共享目录里的在场同伴与尚未过期的管道通知，按 id 去重排序。
+    pub(super) fn merged_peers(&mut self, mono: MonoMs) -> Vec<whisker_core::event::PeerCat> {
+        let dir = self.dirs.shared_dir().join("peers");
+        let mut peers = super::peers::read_peers(&dir, &self.id, self.clock.unix());
+        self.peer_pings.retain(|(_, until)| mono <= *until);
+        for (ping, _) in &self.peer_pings {
+            if let Some(existing) = peers.iter_mut().find(|p| p.id == ping.id) {
+                *existing = ping.clone();
+            } else {
+                peers.push(ping.clone());
+            }
+        }
+        peers.sort_by(|a, b| a.id.cmp(&b.id));
+        peers
     }
 
     /// 本地时区偏移。测试注入优先：把本地时间挪到别的时间段。

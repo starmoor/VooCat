@@ -389,6 +389,7 @@ fn a_reply_nobody_waits_for_is_logged() {
     tx.send(ControlRequest {
         line: long.clone(),
         reply: reply_tx,
+        state: Arc::new(AtomicU8::new(REQ_PENDING)),
     })
     .unwrap();
     app.answer_control(&rx);
@@ -411,6 +412,7 @@ fn a_reply_nobody_waits_for_is_logged() {
     tx.send(ControlRequest {
         line: r#"{"cmd":"status"}"#.into(),
         reply: reply_tx,
+        state: Arc::new(AtomicU8::new(REQ_PENDING)),
     })
     .unwrap();
     app.answer_control(&rx);
@@ -427,6 +429,31 @@ fn a_reply_nobody_waits_for_is_logged() {
         1
     );
     let _ = std::fs::remove_file(&log);
+}
+
+#[test]
+fn an_abandoned_control_request_is_skipped_and_logged() {
+    let dir = scratch("abandoned");
+    let log = dir.join("voocat.log");
+    let (mut app, _rx) = app(monitors(), Point::new(0, 0), None);
+    app.logger = Logger::to_file(LogLevel::Info, &log).unwrap();
+    let (tx, rx) = mpsc::channel();
+    let (reply_tx, _reply_rx) = mpsc::channel();
+    let state = Arc::new(AtomicU8::new(REQ_ABANDONED));
+    tx.send(ControlRequest {
+        line: r#"{"cmd":"sim-say","text":"不该说出口"}"#.into(),
+        reply: reply_tx,
+        state,
+    })
+    .unwrap();
+    app.answer_control(&rx);
+    assert_eq!(app.world.speech(app.clock.mono()), None);
+    let text = std::fs::read_to_string(&log).unwrap_or_default();
+    assert!(
+        text.contains("超时放弃") && text.contains("\"target\":\"control\""),
+        "{text}"
+    );
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 #[test]

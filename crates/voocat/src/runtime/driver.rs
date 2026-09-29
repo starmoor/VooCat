@@ -129,12 +129,28 @@ impl App {
 
     pub(super) fn answer_control(&mut self, control_rx: &Receiver<ControlRequest>) {
         while let Ok(request) = control_rx.try_recv() {
+            if request
+                .state
+                .compare_exchange(
+                    super::REQ_PENDING,
+                    super::REQ_CLAIMED,
+                    std::sync::atomic::Ordering::AcqRel,
+                    std::sync::atomic::Ordering::Acquire,
+                )
+                .is_err()
+            {
+                self.logger.warn(
+                    "control",
+                    &format!("控制请求已超时放弃，跳过执行：{}", brief(&request.line)),
+                );
+                continue;
+            }
             let reply = match control::parse(&request.line) {
                 Ok(control) => control::handle(self, control),
                 Err(message) => control::error(&message),
             };
             if request.reply.send(reply.to_string()).is_err() {
-                // 管道线程等满 5 秒已经回过“主循环超时未回应”，这句没人收了。请求照样办过了，
+                // 管道线程等满超时已经回过“主循环超时未回应”，这句没人收了。请求照样办过了，
                 // 留一句才对得上账：主循环被菜单或等锁卡住的那几秒里命令行看到的是失败，stop 其实已经生效。
                 self.logger.warn(
                     "control",

@@ -107,4 +107,17 @@ pub enum Event {
         behavior: crate::behavior::Behavior,
         now: MonoMs,
     },
+    /// 同一桌面上其他活着实例的快照。
+    Peers(Vec<PeerCat>),
+}
+
+/// 同一桌面上的另一只猫，由运行时在场广播或管道通知送进内核。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PeerCat {
+    pub id: String,
+    /// 窗口左上角，物理像素。
+    pub pos: Point,
+    /// 头部中心在屏幕上的位置，物理像素。
+    pub head: Point,
+    pub facing_left: bool,
 }

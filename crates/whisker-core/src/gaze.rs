@@ -137,7 +137,15 @@ impl Gaze {
             return self.current;
         }
 
-        // 2. 追鼠标与扑：视线锁死光标。
+        // 2. 外部目标（铭牌、另一只猫等）：优先注视，包括朝同伴跑过去与对看时。
+        if let Some(point) = self.external {
+            self.target = GazeTarget::External(point);
+            let want = look_vector(point, input.anchor);
+            self.current = lerp_pair(self.current, want, GAZE_SMOOTH);
+            return self.current;
+        }
+
+        // 3. 追鼠标与扑：视线锁死光标。
         if matches!(input.behavior, Behavior::Chase | Behavior::Pounce) {
             if let Some(cursor) = input.cursor {
                 self.target = GazeTarget::Cursor;
@@ -147,14 +155,6 @@ impl Gaze {
             }
             self.target = GazeTarget::Rest;
             self.current = lerp_pair(self.current, (0.0, 0.0), GAZE_SMOOTH);
-            return self.current;
-        }
-
-        // 3. 外部目标（铭牌、另一只猫等）：优先注视。
-        if let Some(point) = self.external {
-            self.target = GazeTarget::External(point);
-            let want = look_vector(point, input.anchor);
-            self.current = lerp_pair(self.current, want, GAZE_SMOOTH);
             return self.current;
         }
 

@@ -19,6 +19,7 @@ mod cases {
             window,
             work: Rect::new(0, 0, 1920, 1040),
             scale: 1.0,
+            peers: &[],
         }
     }
 
@@ -286,5 +287,77 @@ mod cases {
         assert_eq!((p, done), (Point::new(4, 0), false));
         let (p, done) = step_toward(Point::new(8, 0), Point::new(10, 0), 4.0);
         assert_eq!((p, done), (Point::new(10, 0), true));
+    }
+
+    #[test]
+    fn peer_cat_triggers_greet_chase_nuzzle_and_cooldown() {
+        use crate::event::PeerCat;
+        use crate::gaze::GazeTarget;
+        use crate::time::UnixMs;
+        use crate::world::World;
+
+        let work = Rect::new(0, 0, 1920, 1040);
+        let mut world = World::new(Point::new(200, 752), Point::new(192, 288), work, 42);
+        let before_happy = world.needs().happiness;
+        let peer = PeerCat {
+            id: "peer-b".into(),
+            pos: Point::new(720, 752),
+            head: Point::new(785, 917),
+            facing_left: true,
+        };
+        world.handle(crate::event::Event::Peers(vec![peer.clone()]));
+
+        let mut saw_greet = false;
+        let mut saw_external_gaze = false;
+        let mut saw_chase = false;
+        let mut saw_nuzzle = false;
+        let mut saw_idle_after_nuzzle = false;
+
+        // 模拟 12 秒，每拍 100ms：先对看 1.6s -> 追过去 -> 蹭蹭 2.2s -> 冷却回发呆。
+        for i in 1..=120u64 {
+            let now = MonoMs(i * 100);
+            world.handle(crate::event::Event::Observe {
+                now: UnixMs(1_700_000_000_000 + i * 100),
+                mono: now,
+                idle_ms: 0,
+                offset_secs: 0,
+            });
+            world.handle(crate::event::Event::Tick { now });
+            match world.behavior() {
+                Behavior::Greet => {
+                    saw_greet = true;
+                    if world.gaze_target() == GazeTarget::External(peer.head) {
+                        saw_external_gaze = true;
+                    }
+                }
+                Behavior::Chase => saw_chase = true,
+                Behavior::Nuzzle => {
+                    saw_nuzzle = true;
+                    let pose = world.pose(now);
+                    assert_eq!(pose.blush, 1.0, "蹭蹭时应该脸红");
+                }
+                Behavior::Idle if saw_nuzzle => {
+                    saw_idle_after_nuzzle = true;
+                    break;
+                }
+                _ => {}
+            }
+        }
+        assert!(saw_greet, "看到同伴后应先停下来对看");
+        assert!(saw_external_gaze, "对看时视线应盯向同伴头部");
+        assert!(saw_chase, "对看结束后应追向同伴");
+        assert!(saw_nuzzle, "追到同伴身边后应进入蹭蹭");
+        assert!(saw_idle_after_nuzzle, "蹭蹭结束后应进入冷却回到发呆");
+        assert!(
+            world.needs().happiness > before_happy,
+            "蹭蹭应提升开心值：{before_happy} -> {}",
+            world.needs().happiness
+        );
+        assert!(
+            (world.pos.x - peer.pos.x).abs() <= 200,
+            "猫应已跑到同伴附近：pos={} peer={}",
+            world.pos.x,
+            peer.pos.x
+        );
     }
 }

@@ -8,7 +8,7 @@ use crate::{
     apps::AppInfo,
     behavior::{Behavior, BehaviorState, Context as BehaviorContext, clamp_point, home_nest},
     effect::Effect,
-    event::Event,
+    event::{Event, PeerCat},
     gaze::{CoverPhase, EyeCover, Gaze, GazeInput, GazeTarget},
     geom::{Point, Rect},
     logging::LogLevel,
@@ -106,6 +106,10 @@ pub struct World {
     mind: Mind,
     /// 物理像素比逻辑像素。
     scale: f32,
+    /// 同机其他活着的猫。
+    peers: Vec<PeerCat>,
+    /// 外部显式指定的注视目标（优先于同伴对看）。
+    explicit_look: Option<Point>,
 }
 
 impl World {
@@ -137,6 +141,8 @@ impl World {
             last_observe: None,
             mind: Mind::new(),
             scale: 1.0,
+            peers: Vec::new(),
+            explicit_look: None,
         };
         world.pos = world.clamped(pos);
         world.home_area = world.area();
@@ -284,9 +290,15 @@ impl World {
         pose
     }
 
-    /// 设定或清除外部注视目标（如开箱铭牌或 R7 的另一只猫）。
+    /// 设定或清除外部注视目标（如开箱铭牌或指定点）。
     pub fn look_at(&mut self, target: Option<Point>) {
-        self.gaze.set_external(target);
+        self.explicit_look = target;
+        self.sync_external_gaze();
+    }
+
+    /// 当前感知到的同机同伴猫列表。
+    pub fn peers(&self) -> &[PeerCat] {
+        &self.peers
     }
 
     /// 此刻的注视目标种类。
@@ -353,6 +365,7 @@ impl World {
             window: self.rect(),
             work: self.area(),
             scale: self.scale,
+            peers: &self.peers,
         };
         self.behavior.wake(now, &ctx);
         self.behavior.say(cut, now, ms);
@@ -499,7 +512,9 @@ impl World {
                     window: rect,
                     work: self.area(),
                     scale: self.scale,
+                    peers: &self.peers,
                 };
+                let prev_behavior = self.behavior.current;
                 // 被拖着或输密码捂眼时行为层不推进：不挪窗口、不掏键盘、不打扰。
                 if !self.dragging
                     && !self.cover.is_active()
@@ -510,6 +525,9 @@ impl World {
                         self.pos = pos;
                         effects.push(Effect::MoveWindow { pos });
                     }
+                }
+                if self.behavior.current == Behavior::Nuzzle && prev_behavior != Behavior::Nuzzle {
+                    self.stats.apply(Action::Pet);
                 }
                 if self.behavior.has_heading() {
                     self.anim.face(self.behavior.facing_left);
@@ -552,6 +570,7 @@ impl World {
                         });
                     }
                 }
+                self.sync_external_gaze();
                 self.seen = self.signals.len();
                 effects
             }
@@ -576,6 +595,7 @@ impl World {
                 let sleeping = self.behavior.current == Behavior::Sleep;
                 if self.cover.set_password_focus(focused, sleeping, now) {
                     self.behavior.stop_for_privacy(now);
+                    self.sync_external_gaze();
                 }
                 vec![]
             }
@@ -594,6 +614,7 @@ impl World {
                         window: self.rect(),
                         work: self.area(),
                         scale: self.scale,
+                        peers: &self.peers,
                     };
                     self.behavior.wake(mono, &ctx);
                     let effect = self.react(action);
@@ -615,8 +636,13 @@ impl World {
                     window: self.rect(),
                     work: self.area(),
                     scale: self.scale,
+                    peers: &self.peers,
                 };
                 self.behavior.perform(behavior, mono, &ctx);
+                vec![]
+            }
+            Event::Peers(list) => {
+                self.peers = list;
                 vec![]
             }
             Event::Reminders(list) => {
@@ -683,10 +709,20 @@ impl World {
         }
     }
 
+    fn sync_external_gaze(&mut self) {
+        let target = self
+            .explicit_look
+            .or_else(|| self.behavior.peer_gaze_target());
+        if self.gaze.external() != target {
+            self.gaze.set_external(target);
+        }
+    }
+
     fn tick(&mut self, now: MonoMs) -> Vec<Effect> {
         self.last_tick = now;
         self.cover.tick(now);
         self.sync_password_cover(now);
+        self.sync_external_gaze();
         self.anim.advance(now);
         let gaze = self.gaze.tick(GazeInput {
             now,

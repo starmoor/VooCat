@@ -95,6 +95,14 @@ pub(super) enum Control {
     SimPassword {
         on: bool,
     },
+    /// 同伴猫通过控制管道发来的位置通知（也可用于本地测试与联调）。
+    PeerPing {
+        id: String,
+        pos: Point,
+        head: Point,
+        facing_left: bool,
+        secs: u64,
+    },
 }
 
 pub(super) fn error(message: &str) -> Value {
@@ -287,6 +295,38 @@ pub(super) fn parse(line: &str) -> Result<Control, String> {
                 .ok_or("sim-password 需要布尔值 on")?;
             Ok(Control::SimPassword { on })
         }
+        "peer-ping" => {
+            let id = value
+                .get("id")
+                .and_then(Value::as_str)
+                .filter(|id| whisker_core::paths::is_safe_id(id))
+                .ok_or("peer-ping 需要合法的 id")?
+                .to_string();
+            let pos = Point::new(coordinate(&value, cmd, "x")?, coordinate(&value, cmd, "y")?);
+            let head = match (value.get("head_x"), value.get("head_y")) {
+                (Some(_), Some(_)) => Point::new(
+                    coordinate(&value, cmd, "head_x")?,
+                    coordinate(&value, cmd, "head_y")?,
+                ),
+                _ => Point::new(pos.x + 129, pos.y + 165),
+            };
+            let facing_left = value
+                .get("facing_left")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let secs = value
+                .get("secs")
+                .and_then(Value::as_u64)
+                .unwrap_or(5)
+                .clamp(1, 60);
+            Ok(Control::PeerPing {
+                id,
+                pos,
+                head,
+                facing_left,
+                secs,
+            })
+        }
         other => Err(format!("未知命令 {other:?}")),
     }
 }
@@ -461,6 +501,32 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
                     "cover_phase": app.world.cover_phase().label(),
                 }),
             }
+        }
+        Control::PeerPing {
+            id,
+            pos,
+            head,
+            facing_left,
+            secs,
+        } => {
+            let now = app.clock.mono();
+            let until = MonoMs(now.0.saturating_add(secs * 1000));
+            if id != app.id {
+                app.peer_pings.retain(|(p, _)| p.id != id);
+                app.peer_pings.push((
+                    whisker_core::event::PeerCat {
+                        id,
+                        pos,
+                        head,
+                        facing_left,
+                    },
+                    until,
+                ));
+            }
+            let peers = app.merged_peers(now);
+            let count = peers.len();
+            let _ = app.feed(vec![Event::Peers(peers)]);
+            json!({"ok": true, "peers": count})
         }
         Control::SimSession { what, ago_ms } => {
             let mut failed = None;

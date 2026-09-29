@@ -45,6 +45,7 @@ pub(super) fn status(app: &App) -> Value {
             .as_ref()
             .map(|b| json!({"pending": b.pending_count(), "notes": b.memory.notes.len()})),
         "mods": app.mods.active_count(),
+        "peers": peers_json(app),
         "needs": needs_json(app),
         "speech": app.world.speech(app.clock.mono()).map(str::to_string),
         "memory": memory,
@@ -52,6 +53,24 @@ pub(super) fn status(app: &App) -> Value {
         "monitors": monitors,
         "log": app.log_path,
     })
+}
+
+/// 同伴猫现状。
+fn peers_json(app: &App) -> Vec<Value> {
+    app.world
+        .peers()
+        .iter()
+        .map(|p| {
+            json!({
+                "id": p.id,
+                "x": p.pos.x,
+                "y": p.pos.y,
+                "head_x": p.head.x,
+                "head_y": p.head.y,
+                "facing_left": p.facing_left,
+            })
+        })
+        .collect()
 }
 
 /// 数值现状。
