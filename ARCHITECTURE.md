@@ -214,13 +214,13 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 |---|---|---|
 | **voocat** | | |
 | crates/voocat/src/builtin.rs | 内置 mod：跟着 exe 一起发的默认内容。用户可以用同 id 的 mod 盖掉，也可以用 `voocat mod disable` 停掉。 | 31 |
-| crates/voocat/src/cli.rs | 子命令解析与分发。手写而不用 clap：命令很少，省依赖，AI 也能一眼看完。 | 539 |
+| crates/voocat/src/cli.rs | 子命令解析与分发。手写而不用 clap：命令很少，省依赖，AI 也能一眼看完。 | 545 |
 | crates/voocat/src/commands/control.rs | status、stop、shot、frame 与 sim-*：命令行通过控制通道和运行中的实例对话。sim-* 是测试用的注入。协议见 `runtime::control`。 | 304 |
 | crates/voocat/src/commands/llm.rs | llm：探活与看配置。chat：跟猫说一句话，回答出现在猫的气泡与日志里。 | 92 |
 | crates/voocat/src/commands/mod.rs | 子命令实现。每个命令一个文件，对外只有 `run`。 | 23 |
 | crates/voocat/src/commands/mod_switch.rs | mod 的停用与启用：在 mods 目录里放或拿走一个记号文件，再让运行中的实例重载。 | 64 |
 | crates/voocat/src/commands/mods.rs | mod 命令：列出与重载运行中实例的 mod；不起实例也能检查一个 mod 目录，给 mod 作者用。 | 326 |
-| crates/voocat/src/commands/pack.rs | mod 包的导入与导出：把别人发来的 zip 装进 mods 目录，把装着的 mod 打成 zip 发给别人。 | 455 |
+| crates/voocat/src/commands/pack.rs | mod 包的导入与导出：把别人发来的 zip 装进 mods 目录，把装着的 mod 打成 zip 发给别人。 | 529 |
 | crates/voocat/src/commands/reminder.rs | reminder：手动定时提醒的增删查。改完提醒正在跑的实例重读一遍，没在跑也不报错。 | 314 |
 | crates/voocat/src/commands/render.rs | render：headless 把猫画成 PNG。不建窗口，SSH 会话里也能验渲染结果。 | 79 |
 | crates/voocat/src/commands/selftest.rs | selftest：headless 自检，不建窗口。每项检查有名字、结果与细节，`--json` 给 AI 读。 | 146 |
@@ -291,8 +291,8 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 | crates/whisker-mod/src/intent.rs | 意图：mod 想让猫做的事。运行时把它们翻成内核的 Event，mod 自己碰不到内核。 | 44 |
 | crates/whisker-mod/src/lib.rs | mod 宿主：读 `mod.toml`，在每个 mod 自己的 Lua 沙箱里跑 `init.lua`， | 26 |
 | crates/whisker-mod/src/manifest.rs | `mod.toml`：一个 mod 的身份、权限与预算。字段写错、id 不合规都在这里拦下。 | 257 |
-| crates/whisker-mod/src/pack/tests.rs | mod 包的测试：打包与解包来回、别处做的 zip 也认、危险的路径与超限都被拦下，而且拦下时盘上不留东西。 | 555 |
-| crates/whisker-mod/src/pack.rs | mod 包：一个 mod 目录打成 zip，或者把 zip 解开成文件。 | 620 |
+| crates/whisker-mod/src/pack/tests.rs | mod 包的测试：打包与解包来回、别处做的 zip 也认、危险的路径与超限都被拦下，而且拦下时盘上不留东西。 | 615 |
+| crates/whisker-mod/src/pack.rs | mod 包：一个 mod 目录打成 zip，或者把 zip 解开成文件。 | 632 |
 | crates/whisker-mod/src/pattern/cases.rs | 模式匹配的测试：与 Lua 自带的 C 实现逐例对照返回值与报错，另验步数上限把病态模式截住。 | 350 |
 | crates/whisker-mod/src/pattern.rs | Lua 模式匹配的 Rust 实现，带步数上限。Lua 自带的跑在 C 里，病态模式一回溯就能把主循环卡住几秒到几小时： | 536 |
 | crates/whisker-mod/src/pattern_fns.rs | 模式函数：`string.find`、`match`、`gmatch`、`gsub` 的参数与返回值，与 Lua 自带的一模一样， | 462 |

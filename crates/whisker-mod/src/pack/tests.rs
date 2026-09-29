@@ -280,7 +280,14 @@ fn unsafe_paths_are_refused_and_nothing_is_written() {
         "/abs/x.lua",
         "C:/x.lua",
         "C:\\x.lua",
-        "a\\b.lua",
+        // 反斜杠当成目录分隔符之后，往上爬、绝对路径、设备名、冒号一个都过不去。
+        "..\\x.lua",
+        "a\\..\\..\\x.lua",
+        "\\abs\\x.lua",
+        "a\\file.txt:hidden",
+        "NUL\\x.lua",
+        "a\\nul.txt",
+        "a\\trailing.\\x",
         "file.txt:hidden",
         "NUL",
         "nul.txt",
@@ -305,6 +312,59 @@ fn unsafe_paths_are_refused_and_nothing_is_written() {
         assert!(matches!(error, PackError::Unsafe(_)), "{name:?}: {error:?}");
         assert!(listed(&dest).is_empty(), "{name:?} 拦下了却写了文件");
     }
+}
+
+#[test]
+fn backslash_separators_from_windows_powershell_are_read() {
+    let fx = scratch("backslash");
+    let dest = dest_under(&fx.0);
+    // Windows PowerShell 5.1 的 Compress-Archive 打出来的样子，真机上抓下来的条目名：
+    // 外面套一层文件夹，路径用反斜杠，文件夹自己也占一条。
+    let zip = build(
+        &[
+            Spec::new("download-main\\", []),
+            Spec::new("download-main\\mod.toml", "id = \"zipcat\"\n"),
+            Spec::new("download-main\\init.lua", "voocat.say(\"hi\")\n"),
+            Spec::new("__MACOSX\\download-main\\junk", "x"),
+        ],
+        &[],
+        |_| {},
+    );
+    let written = unpack(&zip, &dest, PackLimits::default()).unwrap();
+    assert_eq!(
+        listed(&dest),
+        [
+            "__MACOSX/download-main/junk",
+            "download-main/init.lua",
+            "download-main/mod.toml"
+        ]
+    );
+    assert_eq!(written.len(), 3, "{written:?}");
+    assert_eq!(find_mod_dir(&dest).unwrap(), dest.join("download-main"));
+    // 归一之后撞成同一条路径的，按重复拒收，不留东西。
+    let twice = build(
+        &[Spec::new("a\\b.lua", "1"), Spec::new("a/b.lua", "2")],
+        &[],
+        |_| {},
+    );
+    let fresh = fx.0.join("twice");
+    fs::create_dir_all(&fresh).unwrap();
+    let error = unpack(&twice, &fresh, PackLimits::default()).unwrap_err();
+    assert!(error.to_string().contains("两遍"), "{error}");
+    assert!(listed(&fresh).is_empty());
+}
+
+#[test]
+#[cfg(unix)]
+fn packing_refuses_a_backslash_in_a_file_name() {
+    // 这种文件名只有 Unix 上建得出来。照原样放进包里，对方解开后它成了一个目录，所以打包时拒。
+    let fx = scratch("pack-backslash");
+    let dir = fx.0.join("mod");
+    write(&dir.join("mod.toml"), "id = \"a\"\n");
+    write(&dir.join("weird\\name.lua"), "x");
+    let error = pack_dir(&dir, PackLimits::default()).unwrap_err();
+    assert!(error.to_string().contains("反斜杠"), "{error}");
+    assert!(check_name("a\\b.lua").is_err());
 }
 
 #[test]

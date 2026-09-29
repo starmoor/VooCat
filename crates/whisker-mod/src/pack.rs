@@ -172,6 +172,8 @@ fn relative_name(root: &Path, path: &Path) -> Result<String> {
 ///
 /// 拦下的有：反斜杠、绝对路径、`..`、盘符与 NTFS 的备用数据流写法 `名:流`、Windows 的设备名、
 /// 控制字符、结尾的点或空格。Windows 会悄悄改写或者吞掉后几种，解出来的就不是包里写的那份。
+///
+/// 反斜杠在这里是不放行的。解包先经 [`separators`] 把它归成斜杠再来，打包那边照拒。
 fn check_name(name: &str) -> Result<Option<PathBuf>> {
     if name.is_empty() {
         return Err(PackError::Unsafe("压缩包里有一条空路径".into()));
@@ -544,6 +546,16 @@ fn unpack_entry(bytes: &[u8], entry: &Entry, limits: PackLimits) -> Result<Vec<u
     Ok(content)
 }
 
+/// 条目名里的反斜杠当成目录分隔符。
+///
+/// Windows PowerShell 5.1 的 `Compress-Archive` 在条目名里写的就是反斜杠，pwsh 7 与别的工具写斜杠。
+/// Windows 上每台机器默认的 `powershell.exe` 都是 5.1，这种包不认的话，最常见的打包办法打出来的包装不进。
+/// 归成斜杠之后再过 [`check_name`]，往上爬、盘符、设备名照样拦得住。
+/// 打包那一侧不放宽：盘上名字里真带反斜杠的文件，照原样放进包里，对方解开来就变成了一个目录。
+fn separators(name: &str) -> String {
+    name.replace('\\', "/")
+}
+
 /// 把 zip 解开到 `dest`，返回写出来的文件，路径相对 `dest`。
 /// `dest` 要已经存在。已有的文件不覆盖，遇到就报错，所以调用方给一个空目录最稳。
 pub fn unpack(bytes: &[u8], dest: &Path, limits: PackLimits) -> Result<Vec<PathBuf>> {
@@ -552,7 +564,7 @@ pub fn unpack(bytes: &[u8], dest: &Path, limits: PackLimits) -> Result<Vec<PathB
     let mut files = Vec::new();
     let mut total = 0u64;
     for entry in &entries {
-        let Some(path) = check_name(&entry.name)? else {
+        let Some(path) = check_name(&separators(&entry.name))? else {
             continue;
         };
         let content = unpack_entry(bytes, entry, limits)?;

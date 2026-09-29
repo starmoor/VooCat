@@ -35,9 +35,10 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   mod reload          让实例重读 mods 目录，--id 选实例
   mod check <目录>    不起实例，把一个 mod 目录装一遍，报出它登记的工具、钩子与定时器
   mod import <zip>    装一个 mod 包，--force 换掉同 id 的旧版，装完让运行中的实例重载
-  mod export <id>     把装着的 mod 打成 zip，--out 给路径，不给是当前目录下的 <id>.zip
+  mod export <id>     把装着的 mod 打成 zip，--out 给路径，不给是当前目录下的 <id>.zip；已经有了要 --force 才盖
   mod disable <id>    停用一个 mod，内置的也行；实例在跑的话顺手重载
   mod enable <id>     恢复一个停用着的 mod
+                      import、disable、enable 跟 list、reload 一样，实例用 --id 选，默认 cat-1
   usage               读某一天的使用记录汇总，--day 2026-12-15，默认今天
   llm ping            探活：读大模型配置，发一句最短的话
   chat                跟猫说一句话，--text 话；回答出现在猫的气泡与日志里
@@ -45,7 +46,8 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   reminder add        加一条：--text 话 --every 45m [--from 9:00 --to 18:00]
   reminder remove     删一条：--id 提醒编号，形如 r123
                       加完删完通知实例重读提醒，实例用 --instance 选，默认 cat-1
-  render              headless 把猫画成 PNG，用来验渲染；--say 文字 画带气泡的整窗
+  render              headless 把猫画成 PNG，用来验渲染；--say 文字 画带气泡的整窗；
+                      --prop package|tag|can|waves 画开箱道具，--frames 格数，--t 只画某一刻，--name 铭牌上刻的字
   selftest            headless 自检，不建窗口
   version             打印版本
   help                显示本帮助
@@ -290,10 +292,10 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
                 Opts::parse(tail.get(2..).unwrap_or(&[]), &[], &[])?;
                 settle(commands::mods::check(dir, json), json)
             }
-            // zip 文件与 id 是位置参数，跟在子命令后面。
+            // zip 文件与 id 是位置参数，跟在子命令后面。实例用 --id 选，与 list、reload 一致。
             Some("import") => {
                 let zip = positional(&tail, 1);
-                let opts = Opts::parse(tail.get(2..).unwrap_or(&[]), &["instance"], &["force"])?;
+                let opts = Opts::parse(tail.get(2..).unwrap_or(&[]), &["id"], &["force"])?;
                 settle(commands::pack::import(zip, &opts, json), json)
             }
             Some("export") => {
@@ -303,16 +305,16 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
             }
             Some("disable") => {
                 let id = positional(&tail, 1);
-                let opts = Opts::parse(tail.get(2..).unwrap_or(&[]), &["instance"], &[])?;
+                let opts = Opts::parse(tail.get(2..).unwrap_or(&[]), &["id"], &[])?;
                 settle(commands::mod_switch::disable(id, &opts, json), json)
             }
             Some("enable") => {
                 let id = positional(&tail, 1);
-                let opts = Opts::parse(tail.get(2..).unwrap_or(&[]), &["instance"], &[])?;
+                let opts = Opts::parse(tail.get(2..).unwrap_or(&[]), &["id"], &[])?;
                 settle(commands::mod_switch::enable(id, &opts, json), json)
             }
             _ => Err(
-                "用法：voocat mod list | reload | check <目录> | import <zip> [--force] | export <id> [--out 路径] | disable <id> | enable <id>"
+                "用法：voocat mod list | reload | check <目录> | import <zip> [--force] | export <id> [--out 路径] [--force] | disable <id> | enable <id>"
                     .into(),
             ),
         },
@@ -515,6 +517,10 @@ mod tests {
             &["mod", "import", "x.zip", "--nope"],
             &["mod", "disable"],
             &["mod", "enable", ".."],
+            // mod 的子命令选实例只用 --id，与 status、mod list 一致。--instance 是提醒那边的叫法。
+            &["mod", "import", "x.zip", "--instance", "cat-2"],
+            &["mod", "disable", "x", "--instance", "cat-2"],
+            &["mod", "enable", "x", "--instance", "cat-2"],
             &["sim-tool"],
             &["sim-tool", "--name", "x", "--args", "not json"],
             &["sim-tool", "--name", "x", "--args", "[1]"],

@@ -135,7 +135,7 @@ fn put_back_interrupted(mods_dir: &Path, id: &str, target: &Path) -> Result<(), 
 /// `out` 已经有了时要 `overwrite` 为真才盖，免得一次手滑盖掉别的东西。
 pub fn export_to(dir: &Path, out: &Path, overwrite: bool) -> Result<u64, String> {
     if out.exists() && !overwrite {
-        return Err(format!("{} 已经有了，换个 --out", out.display()));
+        return Err(format!("{} 已经有了，要盖加 --force", out.display()));
     }
     let bytes = pack::pack_dir(dir, PackLimits::default()).map_err(|e| e.to_string())?;
     fs::write(out, &bytes).map_err(|e| io_message(out.display(), e))?;
@@ -151,7 +151,8 @@ pub(crate) enum Notified {
 }
 
 pub(crate) fn notify_running(opts: &Opts) -> Notified {
-    let instance = opts.get("instance").unwrap_or("cat-1");
+    // 实例用 `--id` 选，与 status、stop、mod list 那一套同名。提醒的子命令里 `--id` 另有所指，才叫 `--instance`。
+    let instance = opts.get("id").unwrap_or("cat-1");
     match crate::commands::control::call_id(instance, json!({"cmd": "mod-reload"})) {
         Ok(_) => Notified::Reloaded,
         Err(e) if e.kind() == io::ErrorKind::NotFound => Notified::NotRunning,
@@ -184,7 +185,7 @@ fn mods_dir() -> io::Result<PathBuf> {
     Ok(dir)
 }
 
-/// `voocat mod import <zip>`：装一个 mod 包。装完让运行中的实例重载，`--instance` 选实例。
+/// `voocat mod import <zip>`：装一个 mod 包。装完让运行中的实例重载，`--id` 选实例。
 pub fn import(zip: Option<&str>, opts: &Opts, json: bool) -> io::Result<i32> {
     let Some(zip) = zip else {
         return Err(crate::cli::usage("mod import 要给一个 zip 文件".into()));
@@ -201,7 +202,17 @@ pub fn import(zip: Option<&str>, opts: &Opts, json: bool) -> io::Result<i32> {
     }
     let bytes = fs::read(&path)
         .map_err(|e| io::Error::other(format!("{} 读不出来：{e}", path.display())))?;
-    let installed = install(&mods_dir()?, &bytes, opts.has("force")).map_err(io::Error::other)?;
+    import_into(&mods_dir()?, &bytes, opts, json)
+}
+
+/// `import` 读完文件之后的部分：装进 `mods_dir`，通知实例，回报。拆开来是为了能对着临时目录测。
+pub(crate) fn import_into(
+    mods_dir: &Path,
+    bytes: &[u8],
+    opts: &Opts,
+    json: bool,
+) -> io::Result<i32> {
+    let installed = install(mods_dir, bytes, opts.has("force")).map_err(io::Error::other)?;
     let value = json!({
         "ok": true,
         "id": installed.id,
@@ -225,6 +236,7 @@ pub fn import(zip: Option<&str>, opts: &Opts, json: bool) -> io::Result<i32> {
 }
 
 /// `voocat mod export <id>`：把装着的 mod 打成 zip，`--out` 给路径，不给就是当前目录下的 `<id>.zip`。
+/// 目标已经有了要 `--force` 才盖，`--out` 是自己指定的也一样：指定了放哪，不等于要盖掉它。
 pub fn export(id: Option<&str>, opts: &Opts, json: bool) -> io::Result<i32> {
     let Some(id) = id else {
         return Err(crate::cli::usage("mod export 要给一个 mod 的 id".into()));
@@ -233,7 +245,13 @@ pub fn export(id: Option<&str>, opts: &Opts, json: bool) -> io::Result<i32> {
     if !is_safe_id(id) {
         return Err(crate::cli::usage(format!("mod export 的 id 不合规：{id}")));
     }
-    let dir = whisker_core::paths::AppDirs::detect()?.mods_dir().join(id);
+    let dir = whisker_core::paths::AppDirs::detect()?.mods_dir();
+    export_from(&dir, id, opts, json)
+}
+
+/// `export` 认过 id 之后的部分，对着 `mods_dir` 干活。拆开来是为了能对着临时目录测。
+pub(crate) fn export_from(mods_dir: &Path, id: &str, opts: &Opts, json: bool) -> io::Result<i32> {
+    let dir = mods_dir.join(id);
     if !dir.is_dir() {
         return Err(io::Error::other(format!(
             "{} 不是一个 mod 目录",
@@ -242,8 +260,7 @@ pub fn export(id: Option<&str>, opts: &Opts, json: bool) -> io::Result<i32> {
     }
     let given = opts.get("out");
     let out = PathBuf::from(given.unwrap_or(&format!("{id}.zip")));
-    let bytes =
-        export_to(&dir, &out, given.is_some() || opts.has("force")).map_err(io::Error::other)?;
+    let bytes = export_to(&dir, &out, opts.has("force")).map_err(io::Error::other)?;
     let shown = whisker_core::paths::display_path(&out);
     if json {
         println!(
@@ -407,7 +424,7 @@ mod tests {
         assert!(
             export_to(&installed.dir, &out, false)
                 .unwrap_err()
-                .contains("--out")
+                .contains("--force")
         );
         // 导出的包能原样装进另一个 mods 目录，内容一样。
         let other = root.join("other");
@@ -417,6 +434,63 @@ mod tests {
             fs::read_to_string(back.dir.join("init.lua")).unwrap(),
             fs::read_to_string(installed.dir.join("init.lua")).unwrap()
         );
+    }
+
+    #[test]
+    fn export_needs_force_to_overwrite_even_with_out() {
+        let root = scratch("cli-export");
+        let mods = root.join("mods");
+        let zip = wrapped_zip(&root, "voocat.on(\"signal\", function() end)", "v1");
+        install(&mods, &zip, false).unwrap();
+        let opts = |args: &[&str]| crate::cli::Opts::parse(args, &["out"], &["force"]).unwrap();
+        let out = root.join("send.zip");
+        let shown = out.to_string_lossy().into_owned();
+        // --out 说的是放哪，不是同意盖掉。导到同一个地方第二次要 --force。
+        export_from(&mods, "night-owl", &opts(&["--out", &shown]), false).unwrap();
+        let error = export_from(&mods, "night-owl", &opts(&["--out", &shown]), false)
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains("--force"), "{error}");
+        export_from(
+            &mods,
+            "night-owl",
+            &opts(&["--out", &shown, "--force"]),
+            false,
+        )
+        .unwrap();
+        // 盘上没有的 id 是运行失败，不是用法错误。
+        assert_eq!(
+            export_from(&mods, "nope", &opts(&[]), false)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::Other
+        );
+    }
+
+    #[test]
+    fn import_takes_the_instance_from_id() {
+        let root = scratch("cli-import");
+        let zip = wrapped_zip(&root, "voocat.on(\"signal\", function() end)", "v1");
+        let opts = |flags: &[&str]| {
+            let mut args = vec!["--id", "cat-no-such-instance"];
+            args.extend(flags);
+            crate::cli::Opts::parse(&args, &["id"], &["force"]).unwrap()
+        };
+        // 实例用 --id 选，跟 mod list、status 一个名字。指向没在跑的实例不算错。
+        assert_eq!(notify_running(&opts(&[])), Notified::NotRunning);
+        let other = root.join("other");
+        fs::create_dir_all(&other).unwrap();
+        import_into(&other, &zip, &opts(&[]), false).unwrap();
+        assert!(other.join("night-owl/init.lua").is_file());
+        // 已经装着时不加 --force 报错，加 --force 才换。
+        assert_eq!(
+            import_into(&other, &zip, &opts(&[]), false)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::Other
+        );
+        import_into(&other, &zip, &opts(&["--force"]), false).unwrap();
+        assert_eq!(names(&other), ["night-owl"]);
     }
 
     #[test]

@@ -157,14 +157,18 @@ cmd_run() {
   local line="& $(pw_quote "$WIN_DIR_PS\\voocat.exe") ${quoted[*]:-}; exit \$LASTEXITCODE"
   # 只读命令在 ssh 没收尾时重试一次，无害。会改状态的命令不重试，免得做两遍。
   # 只认 124：实例没在跑是 4，连不上是 255，这些重试一遍还是同一个结果，白等一轮还报一句不实的“没收尾”。
+  # mod list 只发一条查询；reload、disable 这些会改状态，不在此列。
+  local readonly=0
   case "${1:-}" in
-    status|selftest|usage|version|help|list|frame|shot)
-      local code=0
-      remote "$line" || code=$?
-      [ "$code" = 124 ] || return "$code"
-      echo "dev: ssh 没在 ${SSH_TIMEOUT} 秒内收尾，重试一次只读命令 ${1:-}" >&2
-      ;;
+    status|selftest|usage|version|help|list|frame|shot) readonly=1 ;;
+    mod) if [ "${2:-}" = list ]; then readonly=1; fi ;;
   esac
+  if [ "$readonly" = 1 ]; then
+    local code=0
+    remote "$line" || code=$?
+    [ "$code" = 124 ] || return "$code"
+    echo "dev: ssh 没在 ${SSH_TIMEOUT} 秒内收尾，重试一次只读命令 ${1:-} ${2:-}" >&2
+  fi
   remote "$line"
 }
 
