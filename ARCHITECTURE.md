@@ -113,7 +113,7 @@
 接入点在运行时，内核不知道有没有大模型。`whisker-llm` 是 OpenAI 兼容的流式对话与工具调用，预设 DeepSeek 与 GLM。
 
 - 内核只产出说话意图 `Effect::Speak { text, ms, reason }`：`reason` 说明想说的是哪一类；`text` 只有手动提醒才有内容，而且已经说了。运行时先问 mod 的 speech 钩子要话，再决定要不要让大模型接着说。
-- 配了大模型：`runtime/brain.rs` 把身份、此刻的现状、对主人的了解、刚发生的事与能力清单发出去。大模型回了不同的话就换掉气泡，回了和钩子给的一样的话不重复说；回了空就只当它做过事。反应失败只记日志，钩子给的话已经说了。聊天失败时猫说一句走神了的话，命令行那边早已回了“已转告”，不吭声像没听见。
+- 配了大模型：`runtime/brain.rs` 把身份、此刻的现状、对主人的了解、刚发生的事与能力清单发出去。大模型回了不同的话就换掉气泡，回了和钩子给的一样的话不重复说；回了空就只当它做过事。请求失败时按 `llm_fail.rs` 里与开箱第四幕共用的结果表说话：配置类错误每次启动说一次，临时类错误每小时最多说一次，其余只记日志，聊天失败一律按同表回答；说过失败后第一次成功补一句接通了。
 - 没配：`brain` 根本不创建，`Effect::Speak` 只问 mod 的 speech 钩子，不转给谁。
 - 请求在工作线程里发，结果经 channel 回主循环，工作线程不碰内核。反应与聊天各只许一件在等：大模型慢的时候连来几件事，排成一串会让几分钟前的话这时候才冒出来。
 - 能力清单就是工具表 `brain::tool_defs`：伸懒腰、扑、喝、吃、记事、忘事、加提醒。描述里写清楚什么时候用，大模型靠它决定调不调。工具经 `run_tool` 执行，动作走内核的 `Event::Perform` 与 `Event::Action`，不绕过内核。伸懒腰、扑、喝、吃一轮回复里同一种只做一次，一轮回复最多做 16 个工具调用，模型看不到工具结果，拦下的只记日志。猫自带的工具名单在 `driver::BUILTIN_TOOLS`，mod 登记的工具由运行时同步进脑子，见第 8 节。
@@ -228,7 +228,8 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 | crates/voocat/src/commands/selftest.rs | selftest：headless 自检，不建窗口。每项检查有名字、结果与细节，`--json` 给 AI 读。 | 146 |
 | crates/voocat/src/commands/usage.rs | usage：读某一天的使用记录并汇总。默认今天。没有记录的日子按零算，不报错。 | 160 |
 | crates/voocat/src/llm_config.rs | 大模型配置：`<数据根>/config/llm.toml`。没写配置但环境里有 key 时按预设自动启用。 | 431 |
-| crates/voocat/src/main.rs | 产品入口：解析子命令、初始化目录与日志，然后把活交给各 whisker crate。业务不写在这里。 | 23 |
+| crates/voocat/src/llm_fail.rs | 大模型失败时的基础回应：把错误归类成与开箱第四幕共用的猫的话，并控制播报频率与恢复提示。 | 388 |
+| crates/voocat/src/main.rs | 产品入口：解析子命令、初始化目录与日志，然后把活交给各 whisker crate。业务不写在这里。 | 24 |
 | crates/voocat/src/pngutil.rs | PNG 输出。tiny-skia 的像素是预乘 alpha，写文件前要还原成普通 alpha，否则抗锯齿边缘发暗。 | 23 |
 | crates/voocat/src/profile.rs | 实例档案：每个实例自己的数值、位置与心思进度，存成 JSON。启动时读，运行中定期写。 | 257 |
 | crates/voocat/src/reminders.rs | 手动定时提醒：存成 JSON。命令行与实例里的大模型都会改它，改动一律在跨进程锁里读、改、写，不互相盖。 | 593 |
@@ -236,16 +237,17 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 | crates/voocat/src/runtime/brain.rs | 脑子：把现状交给大模型，决定说什么、做什么，并把结果经 channel 交回主循环。 | 391 |
 | crates/voocat/src/runtime/context.rs | 提示词：把猫的身份、现状与刚发生的事整理成给大模型的话。只做文字，不发请求。 | 459 |
 | crates/voocat/src/runtime/control.rs | 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。 | 679 |
-| crates/voocat/src/runtime/driver.rs | 驱动：窗口事件翻成内核事件，内核效果交给平台执行。运行时的“手脚”。 | 694 |
-| crates/voocat/src/runtime/mod.rs | 实例运行时：主循环。窗口消息、控制通道、节拍翻成 Event 喂给内核，Effect 交给平台执行。 | 708 |
+| crates/voocat/src/runtime/driver.rs | 驱动：窗口事件翻成内核事件，内核效果交给平台执行。运行时的“手脚”。 | 734 |
+| crates/voocat/src/runtime/mod.rs | 实例运行时：主循环。窗口消息、控制通道、节拍翻成 Event 喂给内核，Effect 交给平台执行。 | 717 |
 | crates/voocat/src/runtime/mods.rs | mod 接线：把猫的现状递给 mod，把 mod 交出的意图翻成内核的 Event。 | 579 |
 | crates/voocat/src/runtime/sensors.rs | 感知接线：把平台的查询结果翻成内核事件。前台窗口、空闲时长、可见窗口快照都在这里。 | 164 |
 | crates/voocat/src/runtime/status.rs | 状态查询：把实例此刻的样子拼成一份 JSON，`voocat status` 与排障都看它。 | 130 |
-| crates/voocat/src/runtime/tests/brain.rs | 运行时里大模型这条线的测试：回话接上规则版的话、工具名单、请求失败时的表现、mod 改写的话怎么接上来。 | 626 |
+| crates/voocat/src/runtime/tests/brain.rs | 运行时里大模型这条线的测试：回话接上规则版的话、工具名单、请求失败时的表现、mod 改写的话怎么接上来。 | 630 |
 | crates/voocat/src/runtime/tests/builtin.rs | 默认台词这部分的测试：内置 mod 接上后猫按原因说话，停掉它猫就只剩动作，用户能用自己的版本盖掉它。 | 497 |
+| crates/voocat/src/runtime/tests/llm_fail.rs | 大模型失败时的基础回应集成测试：按原因说话、配置错一次、临时错一小时一次、恢复报接通、聊天按同表说。 | 295 |
 | crates/voocat/src/runtime/tests/mod_tools.rs | 运行时里 mod 这条线的测试里工具这部分：`sim-tool`、工具名、意图翻成内核事件、mod 读到的现状快照。助手在 `mods.rs`。 | 278 |
 | crates/voocat/src/runtime/tests/mods.rs | 运行时里 mod 这条线的测试里钩子、装载、说话排队、`mod list` 与 `reload` 这部分。 | 561 |
-| crates/voocat/src/runtime/tests.rs | 运行时主循环的测试：假窗口配 headless 平台，搭出不碰 OS 的实例。 | 617 |
+| crates/voocat/src/runtime/tests.rs | 运行时主循环的测试：假窗口配 headless 平台，搭出不碰 OS 的实例。 | 619 |
 | crates/voocat/src/runtime/worker.rs | 后台线程：会等锁的小事放到这里做，主循环不等。结果经 channel 回主循环，由它决定怎么收尾。 | 122 |
 | crates/voocat/src/usage_log.rs | 使用记录的落盘与读回：按天一个 JSONL 文件，每行一个焦点时段。只有传感器中枢往里写。 | 298 |
 | **whisker-core** | | |
