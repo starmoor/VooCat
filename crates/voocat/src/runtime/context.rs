@@ -1,7 +1,12 @@
 //! 提示词：把猫的身份、现状与刚发生的事整理成给大模型的话。只做文字，不发请求。
 
 use whisker_core::{
-    behavior::Behavior, mind::Reason, perceive::Presence, time::LocalTime, world::World,
+    behavior::Behavior,
+    mind::{Back, Reason},
+    perceive::Presence,
+    stats::Action,
+    time::LocalTime,
+    world::World,
 };
 
 use super::brain::Memory;
@@ -211,10 +216,20 @@ fn behavior_text(behavior: Behavior) -> &'static str {
     }
 }
 
-/// 刚发生了什么。`fallback` 是规则版原本要说的话。
+/// 刚发生了什么。`fallback` 是规则版原本要说的话，可以是空的。
 pub fn situation(reason: &Reason, fallback: &str) -> String {
     let happened = match reason {
-        Reason::Returned { minutes } => format!("主人回来了，离开了 {minutes} 分钟。"),
+        Reason::Returned {
+            minutes,
+            back: Back::Lunch,
+        } => format!("主人回来了，离开了 {minutes} 分钟。现在是午饭时段。"),
+        Reason::Returned {
+            minutes,
+            back: Back::Dinner,
+        } => format!("主人回来了，离开了 {minutes} 分钟。现在是晚饭时段。"),
+        Reason::Returned { minutes, .. } => {
+            format!("主人回来了，离开了 {minutes} 分钟。")
+        }
         Reason::WorkStreak { minutes } => format!("主人已经连续工作 {minutes} 分钟没起来。"),
         Reason::Resumed { minutes } => format!("电脑刚从睡眠里醒来，睡了 {minutes} 分钟。"),
         Reason::Water => "到时间提醒主人喝水了。".to_string(),
@@ -222,11 +237,28 @@ pub fn situation(reason: &Reason, fallback: &str) -> String {
         Reason::Reminder { .. } => format!("到点要提醒主人这件事：{fallback}。"),
         Reason::Hungry => "你自己饿得受不了，想找主人要吃的。".to_string(),
         Reason::Thirsty => "你自己渴得受不了，想找主人要水。".to_string(),
-        Reason::Petted => "主人刚才逗了逗你。".to_string(),
+        Reason::Petted { action } => format!("主人刚才{}。", pet_text(*action)),
     };
-    format!(
-        "{happened}\n按这个情境说一句话或做点什么。规则版原本会说「{fallback}」，你可以沿用、改口，或者说得更好。没什么好说的就只做事。",
-    )
+    // 规则版的话可能是空的：没装默认台词的 mod 时内核不带话，这时不提它原本会说什么。
+    let rule_line = if fallback.is_empty() {
+        "按这个情境说一句话或做点什么。没什么好说的就只做事。".to_string()
+    } else {
+        format!(
+            "按这个情境说一句话或做点什么。规则版原本会说「{fallback}」，你可以沿用、改口，或者说得更好。没什么好说的就只做事。"
+        )
+    };
+    format!("{happened}\n{rule_line}")
+}
+
+fn pet_text(action: Action) -> &'static str {
+    match action {
+        Action::Pet => "摸了摸你",
+        Action::Eat => "喂了你吃的",
+        Action::Drink => "喂了你水",
+        Action::Play => "陪你要了一会儿",
+        Action::Snack => "给了你零食",
+        Action::Stretch => "看着你伸了个懒腰",
+    }
 }
 
 #[cfg(test)]
@@ -275,9 +307,39 @@ mod cases {
 
     #[test]
     fn situation_mentions_reason_and_fallback() {
-        let text = situation(&Reason::Returned { minutes: 95 }, "回来啦");
+        let text = situation(
+            &Reason::Returned {
+                minutes: 95,
+                back: Back::Long,
+            },
+            "回来啦",
+        );
         assert!(text.contains("95"));
         assert!(text.contains("回来啦"));
+    }
+
+    #[test]
+    fn situation_names_the_meal_and_survives_an_empty_rule_line() {
+        let lunch = situation(
+            &Reason::Returned {
+                minutes: 60,
+                back: Back::Lunch,
+            },
+            "",
+        );
+        assert!(lunch.contains("午饭时段"), "{lunch}");
+        // 规则版没有话时不提它原本会说什么，免得模型对着一个空引号发挥。
+        assert!(!lunch.contains("规则版"), "{lunch}");
+        let petted = situation(
+            &Reason::Petted {
+                action: Action::Pet,
+            },
+            "呼噜呼噜",
+        );
+        assert!(
+            petted.contains("摸了摸你") && petted.contains("规则版原本会说「呼噜呼噜」"),
+            "{petted}"
+        );
     }
 
     #[test]
@@ -339,7 +401,13 @@ mod cases {
             );
         }
         // 说话意图的情境里也只有原因与规则版的话，没有标题。
-        let said = situation(&Reason::Returned { minutes: 5 }, "回来啦");
+        let said = situation(
+            &Reason::Returned {
+                minutes: 5,
+                back: Back::Short,
+            },
+            "回来啦",
+        );
         assert!(said.contains("回来啦") && !said.contains("体检报告"));
     }
 

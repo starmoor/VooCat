@@ -227,7 +227,13 @@ fn hidden_directories_are_not_mods() {
         "",
         "voocat.tool { name = \"ok\", description = \"没事\", run = function() end }",
     );
-    for (name, text) in [(".git", "id = \"x\"\n"), ("__MACOSX", "not lua")] {
+    // 导入到一半的暂存目录与换下来的旧版也是点开头。
+    for (name, text) in [
+        (".git", "id = \"x\"\n"),
+        ("__MACOSX", "not lua"),
+        (".staging-123", "not lua"),
+        (".replaced-old-123", "id = \"x\"\n"),
+    ] {
         let dir = fx.root.join(name);
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("mod.toml"), text).unwrap();
@@ -374,7 +380,7 @@ fn rewriting_a_line_through_the_speech_hook_needs_the_speak_permission() {
     fx.add("mute", "permissions = [\"act\"]\n", hooks);
     fx.add("loud", "permissions = [\"speak\", \"act\"]\n", hooks);
     let mut host = fx.host();
-    let outcome = host.on_speech("water", "该喝水啦");
+    let outcome = host.on_speech("water", "该喝水啦", json!({}));
     assert_eq!(outcome.text.as_deref(), Some("改写的话"));
     // 没声明 speak 的那个：第一个钩子越权作废，交回空白的不算说话，动作照做。声明了的两个钩子都算。
     assert_eq!(

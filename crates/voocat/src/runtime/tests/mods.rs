@@ -1,5 +1,5 @@
-//! 运行时里 mod 这条线的测试：speech 钩子改话、signal 钩子、定时器、工具进大模型的工具表、
-//! 排队的话、`mod list` 与 `reload`、`sim-tool`。
+//! 运行时里 mod 这条线的测试里钩子、装载、说话排队、`mod list` 与 `reload` 这部分。
+//! 工具、`sim-tool` 与现状快照在 `mod_tools.rs`，两个文件共用这里的助手。
 
 use std::{path::PathBuf, sync::mpsc, time::Duration};
 
@@ -8,7 +8,7 @@ use whisker_core::{
     behavior::Behavior,
     effect::Effect,
     event::Event,
-    mind::Reason,
+    mind::{Back, Reason},
     perceive::{Away, Lifecycle, Signal},
     time::{Clock, MonoMs, UnixMs},
 };
@@ -23,7 +23,7 @@ use crate::runtime::{
 };
 
 /// 一个 mods 目录，测试各自往里写。名字带 pid 与序号，并行跑与上次残留都不会撞。
-fn mods_dir(tag: &str) -> PathBuf {
+pub(super) fn mods_dir(tag: &str) -> PathBuf {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     let root = std::env::temp_dir().join(format!(
         "voocat-runtime-mods-{tag}-{}-{}",
@@ -35,7 +35,7 @@ fn mods_dir(tag: &str) -> PathBuf {
     root
 }
 
-fn write_mod(root: &std::path::Path, id: &str, manifest: &str, init: &str) {
+pub(super) fn write_mod(root: &std::path::Path, id: &str, manifest: &str, init: &str) {
     let dir = root.join(id);
     std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(
@@ -46,14 +46,14 @@ fn write_mod(root: &std::path::Path, id: &str, manifest: &str, init: &str) {
     std::fs::write(dir.join("init.lua"), init).unwrap();
 }
 
-fn clean(root: &std::path::Path) {
+pub(super) fn clean(root: &std::path::Path) {
     let _ = std::fs::remove_dir_all(root);
 }
 
 /// 一个装着 mod 的实例，没有窗口。
-fn app_with_mods(root: &std::path::Path) -> (App, Receiver<ControlRequest>) {
+pub(super) fn app_with_mods(root: &std::path::Path) -> (App, Receiver<ControlRequest>) {
     let (mut app, rx) = app(monitors(), Point::new(0, 0), None);
-    let (mods, reports) = Mods::load(root.to_path_buf(), &app.clock);
+    let (mods, reports) = Mods::load_disk(root.to_path_buf(), &app.clock);
     app.mods = mods;
     app.note_mod_reports(&reports);
     app.sync_mod_context();
@@ -61,7 +61,7 @@ fn app_with_mods(root: &std::path::Path) -> (App, Receiver<ControlRequest>) {
 }
 
 /// 等后台线程把提醒表写到 `count` 条，最多五秒。
-fn wait_for_entries(path: &std::path::Path, count: usize) {
+pub(super) fn wait_for_entries(path: &std::path::Path, count: usize) {
     let deadline = std::time::Instant::now() + Duration::from_secs(5);
     loop {
         let have = crate::reminders::load(path)
@@ -80,7 +80,10 @@ fn wait_for_entries(path: &std::path::Path, count: usize) {
 
 fn react() -> Ask {
     Ask::React {
-        reason: Reason::Returned { minutes: 95 },
+        reason: Reason::Returned {
+            minutes: 95,
+            back: Back::Long,
+        },
         fallback: "回来啦！午饭吃了什么好吃的？".into(),
         ms: 5000,
     }
@@ -95,7 +98,7 @@ fn outcome(content: &str) -> ChatOutcome {
 }
 
 /// 让气泡立刻收掉：截止时刻设成零。
-fn clear_bubble(app: &mut App) {
+pub(super) fn clear_bubble(app: &mut App) {
     app.world.say("", MonoMs(0), 0);
 }
 
@@ -134,7 +137,10 @@ fn a_speech_hook_rewrites_the_rule_line_and_runs_its_intents() {
     // 别的原因它不接话，原话不动。
     app.world.say("回来啦", app.clock.mono(), 3000);
     app.execute(Effect::Speak {
-        reason: Reason::Returned { minutes: 5 },
+        reason: Reason::Returned {
+            minutes: 5,
+            back: Back::Short,
+        },
         text: "回来啦".into(),
         ms: 3000,
     })
@@ -384,7 +390,7 @@ fn a_broken_mod_is_reported_and_the_rest_still_load() {
         "voocat.tool { name = \"ok\", description = \"没事\", run = function() end }",
     );
     write_mod(&root, "zzz-bad", "", "this is not lua");
-    let (mods, reports) = Mods::load(root.clone(), &Clock::new());
+    let (mods, reports) = Mods::load_disk(root.clone(), &Clock::new());
     assert_eq!(reports.len(), 2);
     assert!(reports[0].ok);
     assert!(!reports[1].ok);
@@ -441,269 +447,6 @@ fn reload_feeds_the_brain_the_new_tools_and_persona() {
     let names = app.brain.as_ref().unwrap().tool_names();
     assert_eq!(names.last().map(String::as_str), Some("later__nudge"));
     assert_eq!(app.mods.persona_extras()[0].traits, "爱操心");
-    clean(&root);
-}
-
-#[test]
-fn intents_translate_to_kernel_events_and_files() {
-    let (mut app, _rx) = app(monitors(), Point::new(0, 0), None);
-    let dir = mods_dir("intents");
-    app.reminders_path = dir.join("reminders.json");
-    let _ = std::fs::remove_dir_all(&app.reminders_path);
-    app.apply_mod_intents(
-        "测试",
-        vec![
-            Intent::Say { text: "喵".into() },
-            Intent::Act {
-                action: whisker_mod::Action::Drink,
-            },
-            Intent::Act {
-                action: whisker_mod::Action::Pounce,
-            },
-            Intent::Remember {
-                note: "主人爱喝咖啡".into(),
-            },
-            Intent::SetReminder {
-                text: "看看远处".into(),
-                every_minutes: 30,
-                from: Some(9 * 3600),
-                to: Some(18 * 3600),
-            },
-        ],
-    );
-    assert_eq!(app.world.speech(app.clock.mono()), Some("喵"));
-    assert_eq!(app.world.needs().thirst, 0.0);
-    assert_eq!(app.world.behavior(), Behavior::Pounce);
-    // 没配大模型时记进留给脑子的那份记忆。
-    assert_eq!(app.memory_without_brain.notes, ["主人爱喝咖啡"]);
-    // 加提醒走后台线程，落盘后主循环收尾。
-    wait_for_entries(&app.reminders_path, 1);
-    app.poll_worker();
-    let entries = crate::reminders::load(&app.reminders_path).unwrap();
-    assert_eq!(entries[0].text, "看看远处");
-    assert_eq!(entries[0].from.as_deref(), Some("09:00"));
-    // 配了大模型就记进脑子。
-    app.brain = Some(Brain::fake(Memory::default(), |_| unreachable!()));
-    app.apply_mod_intents(
-        "测试",
-        vec![Intent::Remember {
-            note: "主人讨厌开会".into(),
-        }],
-    );
-    assert_eq!(app.brain.as_ref().unwrap().memory.notes, ["主人讨厌开会"]);
-    clean(&dir);
-}
-
-#[test]
-fn sim_tool_reports_unknown_tools_and_mod_errors() {
-    let root = mods_dir("sim-tool");
-    write_mod(
-        &root,
-        "cranky",
-        "",
-        r#"
-        voocat.tool { name = "boom", description = "会炸", run = function() error("炸了") end }
-        voocat.tool { name = "quiet", description = "不做事", run = function() end }
-        voocat.tool { name = "sneaky", description = "越权", run = function() voocat.say("偷偷说话") end }
-        "#,
-    );
-    let (mut app, _rx) = app_with_mods(&root);
-    let call = |app: &mut App, name: &str| {
-        handle(
-            app,
-            Control::SimTool {
-                name: name.into(),
-                args: json!(null),
-            },
-        )
-    };
-    for unknown in ["nope", "ghost__nope", "cranky__missing"] {
-        let reply = call(&mut app, unknown);
-        assert_eq!(reply["ok"], false, "{unknown}: {reply}");
-        assert!(
-            reply["error"]
-                .as_str()
-                .unwrap_or_default()
-                .contains("cranky")
-                || reply["error"]
-                    .as_str()
-                    .unwrap_or_default()
-                    .contains("不认识"),
-            "{unknown}: {reply}"
-        );
-    }
-    // 回调出错、越权，都报成失败并带上是哪个 mod。
-    for (name, needle) in [("cranky__boom", "炸了"), ("cranky__sneaky", "speak")] {
-        let reply = call(&mut app, name);
-        assert_eq!(reply["ok"], false, "{name}: {reply}");
-        let error = reply["error"].as_str().unwrap_or_default();
-        assert!(
-            error.contains("mod cranky") && error.contains(needle),
-            "{name}: {error}"
-        );
-    }
-    assert_eq!(app.world.speech(app.clock.mono()), None, "越权的话没说出口");
-    // 猫自带的工具也走得通。
-    assert_eq!(
-        call(&mut app, "stretch"),
-        json!({"ok": true, "note": "伸了个懒腰"})
-    );
-    // 日志里那句话也一样。
-    assert_eq!(
-        app.run_tool("cranky__quiet", None),
-        "cranky__quiet 交出 0 件事"
-    );
-    assert!(
-        app.run_tool("cranky__boom", None)
-            .starts_with("没做成：mod cranky")
-    );
-    assert_eq!(app.run_tool("nope", None), "不认识工具 nope");
-    clean(&root);
-}
-
-#[test]
-fn every_tool_name_is_valid_for_openai_compatible_apis() {
-    let root = mods_dir("names");
-    // 最长的 id 加最长的工具名，整份名字 63 个字符，正好在接口的 64 以内。
-    let id = "a".repeat(32);
-    let tool = format!("t{}", "a".repeat(28));
-    write_mod(
-        &root,
-        &id,
-        "",
-        &format!(
-            "voocat.tool {{ name = \"{tool}\", description = \"长名字\", run = function() end }}"
-        ),
-    );
-    let (mods, reports) = Mods::load(root.clone(), &Clock::new());
-    assert!(reports.iter().all(|report| report.ok), "{reports:?}");
-    let all = |extras: Vec<whisker_llm::ToolDef>| {
-        crate::runtime::brain::tool_defs()
-            .into_iter()
-            .chain(extras)
-            .map(|tool| tool.function.name)
-    };
-    for name in all(mods.tool_defs()) {
-        assert!(
-            !name.is_empty()
-                && name.len() <= 64
-                && name
-                    .bytes()
-                    .all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-'),
-            "{name}"
-        );
-    }
-    // 再长一个字符就装不上，报错里说清上限。
-    let too_long = format!("t{}", "a".repeat(29));
-    write_mod(
-        &root,
-        "long-tool",
-        "",
-        &format!(
-            "voocat.tool {{ name = \"{too_long}\", description = \"太长\", run = function() end }}"
-        ),
-    );
-    let (_, reports) = Mods::load(root.clone(), &Clock::new());
-    let report = reports
-        .iter()
-        .find(|report| report.id == "long-tool")
-        .unwrap();
-    assert!(!report.ok);
-    assert!(report.message.contains("最多 29"), "{}", report.message);
-    clean(&root);
-}
-
-#[test]
-fn an_instance_without_mods_is_a_no_op() {
-    let (mut app, rx) = app(monitors(), Point::new(0, 0), None);
-    // mods 目录不存在、一个 mod 都没装：每条入口都直接返回，猫照常说话。
-    app.execute(Effect::Speak {
-        reason: Reason::Water,
-        text: "喝水".into(),
-        ms: 3000,
-    })
-    .unwrap();
-    app.mod_signal(&Signal::Booted);
-    app.mod_timers(app.clock.mono());
-    app.flush_mod_speech();
-    let mut last_tick = None;
-    app.step(&rx, &mut last_tick).unwrap();
-    assert_eq!(app.mods.active_count(), 0);
-    assert!(app.mods.tool_defs().is_empty());
-    assert_eq!(
-        handle(
-            &mut app,
-            Control::SimTool {
-                name: "ghost__nope".into(),
-                args: json!(null),
-            }
-        )["ok"],
-        false
-    );
-}
-
-#[test]
-fn a_mod_reads_a_snapshot_of_the_cats_state() {
-    let root = mods_dir("state");
-    write_mod(
-        &root,
-        "reader",
-        "permissions = [\"speak\", \"state\"]\n",
-        r#"
-        voocat.tool {
-            name = "report",
-            description = "报一下现状",
-            run = function()
-                local s = voocat.state()
-                voocat.say(s.presence .. " " .. s.local_time .. " " .. s.behavior .. " " .. tostring(s.mood ~= nil) .. " " .. tostring(s.needs.hunger ~= nil) .. " " .. tostring(s.focus == nil) .. " " .. tostring(s.work_minutes ~= nil))
-            end,
-        }
-        "#,
-    );
-    let (mut app, _rx) = app_with_mods(&root);
-    let reply = handle(
-        &mut app,
-        Control::SimTool {
-            name: "reader__report".into(),
-            args: json!(null),
-        },
-    );
-    assert_eq!(reply["ok"], true, "{reply}");
-    let said = app.world.speech(app.clock.mono()).unwrap().to_string();
-    // 字段名不能是 Lua 的关键字：local 是保留字，state.local 在 mod 里写不出来。
-    let local = app.local_now().0;
-    assert!(
-        said.starts_with(&format!(
-            "active {:02}:{:02} ",
-            local / 3600,
-            local % 3600 / 60
-        )),
-        "{said}"
-    );
-    assert!(said.ends_with("true true true true"), "{said}");
-    // 没有 state 权限的 mod 读不到。
-    write_mod(
-        &root,
-        "blind",
-        "permissions = [\"speak\"]\n",
-        "voocat.tool { name = \"peek\", description = \"偷看\", run = function() return voocat.state() end }",
-    );
-    let (mut app, _rx) = app_with_mods(&root);
-    let reply = handle(
-        &mut app,
-        Control::SimTool {
-            name: "blind__peek".into(),
-            args: json!(null),
-        },
-    );
-    assert_eq!(reply["ok"], false, "{reply}");
-    assert!(
-        reply["error"]
-            .as_str()
-            .unwrap_or_default()
-            .contains("state"),
-        "{reply}"
-    );
     clean(&root);
 }
 

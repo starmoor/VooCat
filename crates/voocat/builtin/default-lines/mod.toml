@@ -1,0 +1,6 @@
+id = "default-lines"
+name = "默认台词"
+version = "0.1.0"
+description = "猫的默认台词。内核决定什么时候想说话、想说的是哪一类，这里决定具体说哪一句"
+author = "VooCat"
+permissions = ["speak"]

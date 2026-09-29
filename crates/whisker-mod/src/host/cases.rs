@@ -306,19 +306,37 @@ fn a_speech_hook_can_rewrite_the_line_or_add_an_action() {
         end)
         "#,
     );
+    // 换掉猫说的话等于替它说话，要 speak 权限。没声明的钩子按越权作废。
+    fx.add(
+        "third-muted",
+        "permissions = [\"act\"]\n",
+        r#"
+        voocat.on("speech", function(info)
+            voocat.act("stretch")
+            return "没有 speak 还硬要改话"
+        end)
+        "#,
+    );
     let mut host = fx.host();
-    let outcome = host.on_speech("water", "该喝水啦");
+    let outcome = host.on_speech("water", "该喝水啦", json!({}));
     assert_eq!(
         outcome.text.as_deref(),
         Some("去倒杯水吧，我也顺便伸个懒腰。")
     );
-    assert_eq!(
-        outcome.intents,
-        vec![Intent::Act {
-            action: crate::Action::Stretch
-        }]
+    // 越权的那个钩子整个作废，它顺手交出的动作也不做。
+    assert_eq!(outcome.intents.len(), 1, "{:?}", outcome.intents);
+    let failures = host
+        .take_failures()
+        .iter()
+        .map(|error| error.to_string())
+        .collect::<Vec<_>>();
+    assert!(
+        failures
+            .iter()
+            .any(|error| error.contains("third-muted") && error.contains("speak")),
+        "{failures:?}"
     );
-    let outcome = host.on_speech("returned", "回来啦");
+    let outcome = host.on_speech("returned", "回来啦", json!({}));
     assert_eq!(outcome.text.as_deref(), Some("第二个钩子的话不该赢"));
 }
 
@@ -494,213 +512,4 @@ fn check_describes_one_mod_or_says_why_it_does_not_load() {
     let broken = fx.add("broken", "", "voocat.nope()");
     let err = ModHost::check(&broken).unwrap_err();
     assert!(err.contains("跑不起来"), "{err}");
-}
-
-#[test]
-fn a_signal_hook_gets_the_name_and_its_fields() {
-    let fx = fixture();
-    fx.add(
-        "greeter",
-        "permissions = [\"speak\"]\n",
-        r#"
-        voocat.on("signal", function(sig)
-            if sig.name == "returned" and sig.detail.minutes >= 60 then
-                voocat.say("你走了 " .. sig.detail.minutes .. " 分钟")
-            elseif sig.name == "session" then
-                voocat.say("会话 " .. sig.detail.event)
-            end
-        end)
-        "#,
-    );
-    let mut host = fx.host();
-    let intents = host.on_signal("returned", json!({"minutes": 95}));
-    assert_eq!(
-        intents,
-        vec![Intent::Say {
-            text: "你走了 95 分钟".into()
-        }]
-    );
-    assert!(host.on_signal("returned", json!({"minutes": 5})).is_empty());
-    assert_eq!(
-        host.on_signal("session", json!({"event": "lock"})),
-        vec![Intent::Say {
-            text: "会话 lock".into()
-        }]
-    );
-    // 钩子出错只作废这一次，别的钩子照跑。
-    fx.add(
-        "clumsy",
-        "permissions = [\"speak\"]\n",
-        r#"
-        voocat.on("signal", function(sig) error("手滑") end)
-        voocat.on("signal", function(sig) voocat.say("还行") end)
-        "#,
-    );
-    let mut host = fx.host();
-    let intents = host.on_signal("booted", json!({}));
-    assert_eq!(
-        intents,
-        vec![Intent::Say {
-            text: "还行".into()
-        }]
-    );
-    // 出过的错交得出去，带是哪个 mod、哪个钩子。取走就不再有。
-    let failures = host.take_failures();
-    assert_eq!(failures.len(), 1, "{failures:?}");
-    assert!(
-        matches!(&failures[0], ModError::Runtime { mod_id, message }
-            if mod_id == "clumsy" && message.contains("钩子 signal") && message.contains("手滑")),
-        "{failures:?}"
-    );
-    assert!(host.take_failures().is_empty());
-    // 工具调用的错直接交给调用方，不进这里。
-    assert!(host.call_tool("greeter__nope", json!({})).is_err());
-    assert!(host.take_failures().is_empty());
-}
-
-#[test]
-fn a_tool_called_without_arguments_gets_an_empty_table() {
-    let fx = fixture();
-    fx.add(
-        "taker",
-        "permissions = [\"speak\"]\n",
-        r#"
-        voocat.tool {
-            name = "shout",
-            description = "喊一声",
-            run = function(args)
-                voocat.say("拿到 " .. tostring(args.who))
-            end,
-        }
-        "#,
-    );
-    let mut host = fx.host();
-    // 模型省掉 arguments 是常事，args 不该是 nil。
-    for args in [json!(null), json!({})] {
-        let intents = host.call_tool("taker__shout", args).unwrap();
-        assert_eq!(
-            intents,
-            vec![Intent::Say {
-                text: "拿到 nil".into()
-            }]
-        );
-    }
-    assert_eq!(host.active_count(), 1);
-}
-
-#[test]
-fn a_tool_name_too_long_for_the_api_is_refused_when_loading() {
-    let fx = fixture();
-    let too_long = format!("t{}", "a".repeat(29));
-    fx.add(
-        "long",
-        "",
-        &format!(
-            "voocat.tool {{ name = \"{too_long}\", description = \"太长\", run = function() end }}"
-        ),
-    );
-    let (_, reports) = ModHost::load(
-        &fx.root,
-        Rc::new(HostFns {
-            state: Rc::new(|| json!({})),
-            now_ms: Rc::new(|| 0),
-        }),
-    );
-    assert!(!reports[0].ok);
-    assert!(
-        reports[0].message.contains("最多 29"),
-        "{}",
-        reports[0].message
-    );
-    // 带点或大写的名字也进不了工具表。
-    fx.add(
-        "dotted",
-        "",
-        "voocat.tool { name = \"a.b\", description = \"x\", run = function() end }",
-    );
-    let (_, reports) = ModHost::load(
-        &fx.root,
-        Rc::new(HostFns {
-            state: Rc::new(|| json!({})),
-            now_ms: Rc::new(|| 0),
-        }),
-    );
-    let dotted = reports.iter().find(|r| r.id == "dotted").unwrap();
-    assert!(!dotted.ok);
-}
-
-#[test]
-fn the_host_knows_which_mods_it_owns_even_when_disabled() {
-    let fx = fixture();
-    fx.add(
-        "sleeper",
-        "",
-        "voocat.tool { name = \"ping\", description = \"x\", run = function() end }",
-    );
-    fx.add(
-        "ghost",
-        "",
-        "voocat.tool { name = \"ping\", description = \"x\", run = function() error(\"炸\") end }",
-    );
-    let mut host = fx.host();
-    assert!(host.owns("sleeper") && host.owns("ghost"));
-    assert!(!host.owns("nobody"));
-    for _ in 0..5 {
-        assert!(host.call_tool("ghost__ping", json!({})).is_err());
-    }
-    // 工具回调出错五次也算到停用，只是错交给调用方，不从 take_failures 走。
-    assert!(host.take_failures().is_empty());
-    // 停用的 mod 还在宿主里，只是工具从清单里走了。
-    assert!(host.owns("ghost"));
-    assert!(host.tools().iter().all(|tool| tool.mod_id != "ghost"));
-    assert!(matches!(
-        host.call_tool("ghost__ping", json!({})),
-        Err(ModError::Disabled { mod_id, .. }) if mod_id == "ghost"
-    ));
-}
-
-#[test]
-fn null_in_json_is_nil_in_lua_not_a_userdata() {
-    let fx = fixture();
-    fx.add(
-        "prober",
-        "permissions = [\"state\", \"speak\"]\n",
-        r#"
-        voocat.tool {
-            name = "probe",
-            description = "看一眼",
-            run = function(args)
-                local s = voocat.state()
-                local parts = {}
-                for _, key in ipairs({ "focus", "note", "missing", "zero", "neg", "frac", "flag", "name" }) do
-                    local v = args[key]
-                    parts[#parts + 1] = key .. "=" .. (v == nil and "nil" or tostring(v))
-                end
-                parts[#parts + 1] = "state=" .. tostring(s.nowhere == nil)
-                parts[#parts + 1] = "empty=" .. tostring(args.empty ~= nil and next(args.empty) == nil)
-                voocat.say(table.concat(parts, " "))
-            end,
-        }
-        "#,
-    );
-    let mut host = fx.host();
-    // 模型给的参数里有 null。mlua 自带的 serde 转换会把它变成空指针 userdata，`== nil` 是 false。
-    let intents = host
-        .call_tool(
-            "prober__probe",
-            json!({
-                "focus": null, "note": null, "zero": 0, "neg": -3, "frac": 1.5,
-                "flag": false, "name": "喵", "empty": {}
-            }),
-        )
-        .unwrap();
-    assert_eq!(
-        intents,
-        vec![Intent::Say {
-            text: "focus=nil note=nil missing=nil zero=0 neg=-3 frac=1.5 flag=false name=喵 state=true empty=true"
-                .into()
-        }]
-    );
-    // 不给参数也一样，整份是 nil 时连 args 本身都不该是 userdata。
-    assert!(host.call_tool("prober__probe", json!(null)).is_ok());
 }

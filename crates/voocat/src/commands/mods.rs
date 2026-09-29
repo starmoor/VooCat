@@ -13,12 +13,19 @@ pub fn list(opts: &Opts, json: bool) -> io::Result<i32> {
         crate::commands::control::call(opts, json!({"cmd": "mod-list"})),
         json,
         |value| {
+            let bundled: Vec<&str> = value["bundled"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|id| id.as_str())
+                .collect();
             let loaded = describe_mods(&value["mods"]);
             let failed = describe_failed(&value["failed"]);
-            if loaded.is_empty() && failed.is_empty() {
-                "mods 目录里没有 mod".to_string()
+            let paused = describe_paused(&value["paused"], &bundled);
+            if loaded.is_empty() && failed.is_empty() && paused.is_empty() {
+                "一个 mod 都没有".to_string()
             } else {
-                [loaded, failed]
+                [loaded, failed, paused]
                     .iter()
                     .filter(|part| !part.is_empty())
                     .cloned()
@@ -69,7 +76,14 @@ pub fn check(dir: Option<&str>, json: bool) -> io::Result<i32> {
     let found = (|| -> Result<Value, String> {
         let dir =
             std::fs::canonicalize(&dir).map_err(|e| format!("{} 找不到：{e}", dir.display()))?;
-        whisker_mod::ModHost::check(&dir)
+        let report = whisker_mod::ModHost::check(&dir)?;
+        // 配色包在这里就验：键不认识、颜色写错，作者不用起实例就知道。
+        if let Some(look) = report.get("look").filter(|look| !look.is_null()) {
+            whisker_render::cat::Look::orange()
+                .with_overrides(look)
+                .map_err(|error| error.to_string())?;
+        }
+        Ok(report)
     })();
     match found {
         Ok(report) => {
@@ -143,8 +157,14 @@ fn describe_mods(mods: &Value) -> String {
                 .unwrap_or_default();
             // 计数缺了按零打。直接打印 Value 的话缺字段会冒出 null，看着像实例出了问题。
             let count = |key: &str| m[key].as_u64().unwrap_or(0);
+            // 随程序发的那份，盘上没有它的目录。
+            let origin = if m["bundled"] == json!(true) {
+                "内置，"
+            } else {
+                ""
+            };
             format!(
-                "{} {} {}：工具 {} 钩子 {} 定时器 {} 权限 [{}]{}",
+                "{} {} {}：{origin}工具 {} 钩子 {} 定时器 {} 权限 [{}]{}",
                 m["id"].as_str().unwrap_or_default(),
                 m["name"].as_str().unwrap_or_default(),
                 m["version"].as_str().unwrap_or_default(),
@@ -154,6 +174,24 @@ fn describe_mods(mods: &Value) -> String {
                 permissions,
                 stopped
             )
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// 被记号文件停掉的。内置的注明是内置，不然盘上找不到目录，会让人以为凭空多出来一个。
+fn describe_paused(paused: &Value, bundled: &[&str]) -> String {
+    paused
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|id| id.as_str())
+        .map(|id| {
+            if bundled.contains(&id) {
+                format!("{id}：已停用，内置")
+            } else {
+                format!("{id}：已停用")
+            }
         })
         .collect::<Vec<_>>()
         .join("\n")
@@ -195,6 +233,9 @@ fn describe_check(report: &Value) -> String {
         hooks("speech"),
         hooks("signal")
     ));
+    if let Some(look) = report["look"].as_object() {
+        lines.push(format!("配色 {} 项", look.len()));
+    }
     let timers: Vec<String> = report["timers"]
         .as_array()
         .into_iter()

@@ -8,6 +8,7 @@ pub mod error;
 pub mod host;
 pub mod intent;
 pub mod manifest;
+pub mod pack;
 pub mod pattern;
 pub mod pattern_fns;
 pub mod sandbox;
@@ -18,7 +19,8 @@ mod testkit;
 
 pub use api::{HostFns, PersonaExtra};
 pub use error::ModError;
-pub use host::{ModHost, ModReport};
+pub use host::{BundledMod, DISABLED_SUFFIX, MAX_MODS, ModHost, ModReport};
 pub use intent::{Action, Intent};
 pub use manifest::{Manifest, Permission};
+pub use pack::{PackError, PackLimits};
 pub use tool::{NAME_SEPARATOR, Tool};

@@ -36,20 +36,6 @@ pub const MENU_ACTIONS: &[Action] = &[
     Action::Snack,
 ];
 /// 对每个动作，猫开心时说的话。
-const REACTION_LINES: &[(Action, &[&str])] = &[
-    (
-        Action::Pet,
-        &["呼噜呼噜～", "再摸一会儿嘛。", "最喜欢主人了。"],
-    ),
-    (
-        Action::Eat,
-        &["好吃！", "谢谢主人，我吃饱啦。", "喵呜，还想再吃一点。"],
-    ),
-    (Action::Drink, &["咕嘟咕嘟……", "解渴！"]),
-    (Action::Play, &["再来一次！", "好好玩，下次还玩。"]),
-    (Action::Snack, &["还有吗？", "零食最好吃了。"]),
-];
-
 /// 呼吸动画的帧间隔，约 12 帧。静止时不必满帧。
 const IDLE_FRAME_MS: u64 = 83;
 /// 眨眼很快，期间提到约 30 帧。
@@ -142,7 +128,7 @@ impl World {
             behavior: BehaviorState::new(pos, seed ^ 0x9E37_79B9_7F4A_7C15),
             stats: Stats::default(),
             last_observe: None,
-            mind: Mind::new(seed ^ 0x5DEE_CE66_D1CE_B00C),
+            mind: Mind::new(),
             scale: 1.0,
         };
         world.pos = world.clamped(pos);
@@ -271,21 +257,13 @@ impl World {
         self.behavior.current
     }
 
-    /// 主人做了动作之后猫说一句开心话。话作为效果交出去，由运行时决定谁来说。
-    fn react(&mut self, action: Action, now: MonoMs) -> Effect {
+    /// 主人做了动作之后猫说一句开心话。话由 speech 钩子给，这里只改数值、把说话意图交出去。
+    fn react(&mut self, action: Action) -> Effect {
         self.stats.apply(action);
-        let lines = REACTION_LINES
-            .iter()
-            .find(|(a, _)| *a == action)
-            .map(|(_, lines)| *lines)
-            .unwrap_or(&["喵～"]);
-        let index = (now.0 as usize) % lines.len();
-        let text = lines[index];
-        self.say(text, now, 3000);
         Effect::Speak {
-            text: text.to_string(),
+            text: String::new(),
             ms: 3000,
-            reason: crate::mind::Reason::Petted,
+            reason: crate::mind::Reason::Petted { action },
         }
     }
 
@@ -503,8 +481,11 @@ impl World {
                                 .perform(crate::behavior::Behavior::Stretch, mono, &ctx);
                         }
                     }
-                    // 规则版的话先照说；运行时把它作为说话意图交出去，配了大模型时由大模型接话。
-                    self.say(say.text.clone(), mono, say.ms);
+                    // 手动提醒的文字是主人写的，先照说。别的话内核不带，运行时拿着意图去问 mod 的 speech 钩子，
+                    // 配了大模型时再由大模型接话。
+                    if !say.text.is_empty() {
+                        self.say(say.text.clone(), mono, say.ms);
+                    }
                     effects.push(Effect::Speak {
                         text: say.text,
                         ms: say.ms,
@@ -547,7 +528,7 @@ impl World {
                         scale: self.scale,
                     };
                     self.behavior.wake(mono, &ctx);
-                    let effect = self.react(action, mono);
+                    let effect = self.react(action);
                     return vec![effect];
                 }
                 vec![]

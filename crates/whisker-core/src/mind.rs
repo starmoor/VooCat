@@ -1,6 +1,7 @@
-//! 心思：规则版的提醒与问候。看信号、时间与数值，决定要不要叫醒猫说一句话。
-//! 规则版的话先说出口，同时把“为什么想说”作为 `Effect::Speak` 交出去；配了大模型时由它接着换说法，
-//! 内核不知道有没有大模型。
+//! 心思：规则版的提醒与问候。看信号、时间与数值，决定要不要叫醒猫、想说哪一类话。
+//! 话本身不在这里。内核只交出说话意图 `Effect::Speak`，带着原因，话由运行时去问 mod 的 speech 钩子，
+//! 默认台词在随程序一起发的内置 mod 里。停掉那个 mod，猫就只剩动作。手动提醒的文字是主人写的，随意图一起交出去。
+//! 配了大模型时由它接着换说法，内核不知道有没有大模型。
 
 use crate::{
     perceive::{Presence, Signal},
@@ -8,7 +9,7 @@ use crate::{
     time::{LocalDay, LocalTime, UnixMs},
 };
 
-/// 一句要说的话，以及说话时猫顺手做的事。
+/// 一次想说话，以及说话时猫顺手做的事。`text` 只有手动提醒才有内容，别的原因它是空的，话由 mod 给。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Say {
     pub text: String,
@@ -23,9 +24,10 @@ pub struct Say {
 /// 猫想说话的原因。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Reason {
-    /// 主人回来了，离开了多少分钟。
+    /// 主人回来了，离开了多少分钟，是哪一种回来。
     Returned {
         minutes: u64,
+        back: Back,
     },
     /// 连续工作满多少分钟。
     WorkStreak {
@@ -45,8 +47,51 @@ pub enum Reason {
     /// 猫自己饿了或渴了。
     Hungry,
     Thirsty,
-    /// 主人摸了它或喂了它。
-    Petted,
+    /// 主人摸了它、喂了它或者陪它玩。
+    Petted {
+        action: Action,
+    },
+}
+
+/// 回来的哪一种，按时段与离开的时长定。内核只定到这一步，说什么话由 mod 按它挑。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Back {
+    /// 午饭时段回来，走的时间不超过一顿饭。
+    Lunch,
+    /// 晚饭时段回来，走的时间不超过一顿饭。
+    Dinner,
+    /// 出去久了，好久不见。
+    Long,
+    /// 其余的回来，打个招呼。
+    Short,
+}
+
+impl Reason {
+    /// 这一类话的名字。默认台词的 mod 按它挑话，日志与 `voocat status` 也用它。
+    pub fn key(&self) -> &'static str {
+        match self {
+            Reason::Returned {
+                back: Back::Lunch, ..
+            } => "returned_lunch",
+            Reason::Returned {
+                back: Back::Dinner, ..
+            } => "returned_dinner",
+            Reason::Returned {
+                back: Back::Long, ..
+            } => "returned_long",
+            Reason::Returned {
+                back: Back::Short, ..
+            } => "returned",
+            Reason::WorkStreak { .. } => "work_streak",
+            Reason::Resumed { .. } => "resumed",
+            Reason::Water => "water",
+            Reason::Morning => "morning",
+            Reason::Reminder { .. } => "reminder",
+            Reason::Hungry => "hungry",
+            Reason::Thirsty => "thirsty",
+            Reason::Petted { .. } => "petted",
+        }
+    }
 }
 
 /// 用户手动设的定时提醒。
@@ -83,32 +128,6 @@ const RESUME_MIN_MS: u64 = 30 * 60_000;
 /// 猫喊饿之后，主人不理它就隔这么久再喊一次。
 const BEG_EVERY_MS: u64 = 10 * 60_000;
 
-const WATER_LINES: &[&str] = &[
-    "主人，喝口水吧～",
-    "该喝水啦，我去把碗也添上。",
-    "喝口水，顺便让眼睛休息一下。",
-];
-const STRETCH_LINES: &[&str] = &[
-    "起来走走吧，我陪你伸个懒腰。",
-    "坐太久啦，去活动活动～",
-    "该站起来走走喽，肩颈也要放松。",
-];
-const LUNCH_LINES: &[&str] = &[
-    "刚刚是吃饭去了吗？中午吃了什么呀？",
-    "回来啦！午饭吃了什么好吃的？",
-];
-const DINNER_LINES: &[&str] = &["晚上好呀，是去吃晚饭了吗？", "回来啦，晚饭吃了什么？"];
-const BACK_SHORT_LINES: &[&str] = &["你回来啦～", "咦，刚才去哪了？", "我守着电脑呢，你去哪了？"];
-const BACK_LONG_LINES: &[&str] = &["可算回来了，我都睡了好几觉。", "好久不见！你出去了好久呢。"];
-const MORNING_LINES: &[&str] = &[
-    "早上好！起床喝水了吗？",
-    "早安～昨晚睡得好吗？",
-    "早上好，先喝杯水吧。",
-];
-const RESUMED_LINES: &[&str] = &["电脑醒啦，我也跟着醒了。", "刚跟着电脑睡了一觉，精神多了。"];
-const HUNGRY_LINES: &[&str] = &["我肚子饿了，给我点吃的吧。", "喵……好饿，右键点我可以喂我。"];
-const THIRSTY_LINES: &[&str] = &["我渴了，给我添点水吧。"];
-
 /// 心思的状态。
 #[derive(Debug, Clone)]
 pub struct Mind {
@@ -119,7 +138,6 @@ pub struct Mind {
     water_mark: Option<UnixMs>,
     /// 今天说过早上好了。
     morning_done: Option<LocalDay>,
-    rng: u64,
 }
 
 /// 一拍里心思需要知道的现状。
@@ -134,8 +152,14 @@ pub struct MindContext {
     pub needs: Needs,
 }
 
+impl Default for Mind {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl Mind {
-    pub fn new(seed: u64) -> Mind {
+    pub fn new() -> Mind {
         Mind {
             reminders: Vec::new(),
             last_fired: Vec::new(),
@@ -143,7 +167,6 @@ impl Mind {
             last_beg: None,
             water_mark: None,
             morning_done: None,
-            rng: seed | 1,
         }
     }
 
@@ -191,11 +214,10 @@ impl Mind {
         for signal in signals {
             match signal {
                 Signal::Resumed { slept_ms } if *slept_ms >= RESUME_MIN_MS => {
-                    let text = self.pick(RESUMED_LINES);
                     let reason = Reason::Resumed {
                         minutes: slept_ms / 60_000,
                     };
-                    return Some(self.plain(text, 5000, now, reason));
+                    return Some(self.plain("", 5000, now, reason));
                 }
                 Signal::Returned(away) => {
                     let gone = away.back.0.saturating_sub(away.left.0);
@@ -203,27 +225,27 @@ impl Mind {
                         continue;
                     }
                     let secs = ctx.local.0;
-                    let text = if in_window(secs, LUNCH) && gone <= MEAL_MAX_MS {
-                        self.pick(LUNCH_LINES)
+                    let back = if in_window(secs, LUNCH) && gone <= MEAL_MAX_MS {
+                        Back::Lunch
                     } else if in_window(secs, DINNER) && gone <= MEAL_MAX_MS {
-                        self.pick(DINNER_LINES)
+                        Back::Dinner
                     } else if gone >= LONG_AWAY_MS {
-                        self.pick(BACK_LONG_LINES)
+                        Back::Long
                     } else {
-                        self.pick(BACK_SHORT_LINES)
+                        Back::Short
                     };
                     let reason = Reason::Returned {
                         minutes: gone / 60_000,
+                        back,
                     };
-                    return Some(self.plain(text, 5000, now, reason));
+                    return Some(self.plain("", 5000, now, reason));
                 }
                 Signal::WorkStreak(minutes)
                     if *minutes >= STRETCH_AT_MINUTES && *minutes % STRETCH_AT_MINUTES == 0 =>
                 {
-                    let text = self.pick(STRETCH_LINES);
                     self.last_said = Some(now);
                     return Some(Say {
-                        text: text.to_string(),
+                        text: String::new(),
                         ms: 5000,
                         with: Some(Action::Stretch),
                         reason: Reason::WorkStreak { minutes: *minutes },
@@ -272,9 +294,8 @@ impl Mind {
         if self.water_due(now) {
             self.water_mark = Some(now);
             self.last_said = Some(now);
-            let text = self.pick(WATER_LINES);
             return Some(Say {
-                text: text.to_string(),
+                text: String::new(),
                 ms: 5000,
                 // 提醒主人喝水时，猫自己也去喝一口。
                 with: Some(Action::Drink),
@@ -305,9 +326,8 @@ impl Mind {
     fn greet_morning(&mut self, ctx: &MindContext) -> Option<Say> {
         self.morning_done = Some(ctx.day);
         self.last_said = Some(ctx.now);
-        let text = self.pick(MORNING_LINES);
         Some(Say {
-            text: text.to_string(),
+            text: String::new(),
             ms: 5000,
             with: None,
             reason: Reason::Morning,
@@ -317,10 +337,10 @@ impl Mind {
     /// 猫自己的需要：饿了渴了找人。比冷静期优先，但自己也有间隔。
     fn begging(&mut self, ctx: &MindContext) -> Option<Say> {
         let needs = ctx.needs;
-        let (lines, reason) = if needs.hunger >= 70.0 {
-            (HUNGRY_LINES, Reason::Hungry)
+        let reason = if needs.hunger >= 70.0 {
+            Reason::Hungry
         } else if needs.thirst >= 75.0 {
-            (THIRSTY_LINES, Reason::Thirsty)
+            Reason::Thirsty
         } else {
             return None;
         };
@@ -333,9 +353,8 @@ impl Mind {
         }
         self.last_beg = Some(ctx.now);
         self.last_said = Some(ctx.now);
-        let text = self.pick(lines);
         Some(Say {
-            text: text.to_string(),
+            text: String::new(),
             ms: 5000,
             with: None,
             reason,
@@ -353,20 +372,6 @@ impl Mind {
         } else {
             self.last_fired.push((id.to_string(), now));
         }
-    }
-
-    fn pick(&mut self, lines: &[&'static str]) -> &'static str {
-        let index = (self.next_rand() % lines.len() as u64) as usize;
-        lines[index]
-    }
-
-    fn next_rand(&mut self) -> u64 {
-        let mut x = self.rng;
-        x ^= x << 13;
-        x ^= x >> 7;
-        x ^= x << 17;
-        self.rng = x;
-        x
     }
 }
 

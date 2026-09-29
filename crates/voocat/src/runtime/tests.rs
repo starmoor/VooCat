@@ -12,6 +12,8 @@ use whisker_platform::{info::SessionEvent, surface::UiEvent};
 use super::*;
 
 mod brain;
+mod builtin;
+mod mod_tools;
 mod mods;
 
 /// 假窗口背后的脚本：测试往里塞事件，窗口倒出来；弹过几次菜单、被挪到过哪里也记在这里。

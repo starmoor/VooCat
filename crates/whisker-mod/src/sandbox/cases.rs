@@ -6,8 +6,8 @@ use std::time::{Duration, Instant};
 use serde_json::json;
 
 use super::{BUDGET_MESSAGE, TIME_MESSAGE, from_json, to_json};
-use crate::manifest::Budget;
-use crate::testkit::{eval, sandbox as new_sandbox};
+use crate::testkit::{eval, fixture, sandbox as new_sandbox};
+use crate::{Intent, manifest::Budget};
 
 #[test]
 fn nothing_that_touches_the_disk_is_left_in_the_globals() {
@@ -313,4 +313,50 @@ fn a_hook_costs_a_fixed_share_of_lua_time_not_a_fee_per_tick() {
     let ours = time(new_sandbox(5_000_000, 8).lua());
     eprintln!("没有钩子 {plain:?}，挂了计数与调用钩子 {ours:?}");
     assert!(ours < plain * 4, "钩子太贵：{plain:?} 对 {ours:?}");
+}
+
+#[test]
+fn null_in_json_is_nil_in_lua_not_a_userdata() {
+    let fx = fixture();
+    fx.add(
+        "prober",
+        "permissions = [\"state\", \"speak\"]\n",
+        r#"
+        voocat.tool {
+            name = "probe",
+            description = "看一眼",
+            run = function(args)
+                local s = voocat.state()
+                local parts = {}
+                for _, key in ipairs({ "focus", "note", "missing", "zero", "neg", "frac", "flag", "name" }) do
+                    local v = args[key]
+                    parts[#parts + 1] = key .. "=" .. (v == nil and "nil" or tostring(v))
+                end
+                parts[#parts + 1] = "state=" .. tostring(s.nowhere == nil)
+                parts[#parts + 1] = "empty=" .. tostring(args.empty ~= nil and next(args.empty) == nil)
+                voocat.say(table.concat(parts, " "))
+            end,
+        }
+        "#,
+    );
+    let mut host = fx.host();
+    // 模型给的参数里有 null。mlua 自带的 serde 转换会把它变成空指针 userdata，`== nil` 是 false。
+    let intents = host
+        .call_tool(
+            "prober__probe",
+            json!({
+                "focus": null, "note": null, "zero": 0, "neg": -3, "frac": 1.5,
+                "flag": false, "name": "喵", "empty": {}
+            }),
+        )
+        .unwrap();
+    assert_eq!(
+        intents,
+        vec![Intent::Say {
+            text: "focus=nil note=nil missing=nil zero=0 neg=-3 frac=1.5 flag=false name=喵 state=true empty=true"
+                .into()
+        }]
+    );
+    // 不给参数也一样，整份是 nil 时连 args 本身都不该是 userdata。
+    assert!(host.call_tool("prober__probe", json!(null)).is_ok());
 }

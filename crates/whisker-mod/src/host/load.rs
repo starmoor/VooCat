@@ -1,0 +1,374 @@
+//! 装 mod：从 mods 目录与编进程序的内置清单读清单与入口脚本，管停用记号与个数上限。`voocat mod check` 也在这里。
+//! 装进来的 mod 与盘上的、内置的走同一条路，沙箱一样严。
+
+use super::*;
+
+/// 入口脚本的大小上限。
+const MAX_ENTRY_BYTES: u64 = 256 * 1024;
+/// 一个实例最多装几个 mod。每个 mod 一个 Lua 状态，各自登记多少另有上限，乘起来才是主循环一拍要跑的量。
+/// 按目录名排序取前几个，装哪些不随读盘顺序变。
+pub const MAX_MODS: usize = 32;
+
+/// 编进可执行文件里的 mod，跟着程序一起发，比如猫的默认台词。
+/// 用户可以用同 id 的目录盖掉它，也可以用 `<id>.disabled` 记号停掉它。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct BundledMod {
+    pub id: &'static str,
+    /// `mod.toml` 的内容。
+    pub manifest: &'static str,
+    /// 入口脚本的内容。
+    pub entry: &'static str,
+}
+
+/// 停用一个 mod 的记号：mods 目录里一个叫 `<id>.disabled` 的文件，内容无所谓。
+/// 装在盘上的与内置的都认它。做成文件而不是一张配置表，是为了不用再管两个进程同时改那张表。
+pub const DISABLED_SUFFIX: &str = ".disabled";
+
+impl ModHost {
+    /// 从 `root` 下的每个子目录装一个 mod，不装内置的。目录名必须等于清单里的 id。
+    /// 返回宿主与每个 mod 的装载报告，报告只用来记日志，装不上几个都不算失败。
+    pub fn load(root: impl Into<PathBuf>, host: Rc<HostFns>) -> (ModHost, Vec<ModReport>) {
+        ModHost::load_with(root, host, &[])
+    }
+
+    /// 从 `root` 下的每个子目录装一个 mod，再装上 `bundled` 里编进程序的那几份。
+    /// 盘上有与内置同 id 的目录时，用盘上的那份，用户改过的压过随程序发的。
+    pub fn load_with(
+        root: impl Into<PathBuf>,
+        host: Rc<HostFns>,
+        bundled: &[BundledMod],
+    ) -> (ModHost, Vec<ModReport>) {
+        let mut me = ModHost {
+            root: root.into(),
+            host,
+            bundled: bundled.to_vec(),
+            paused: Vec::new(),
+            mods: Vec::new(),
+            unsaid: Vec::new(),
+        };
+        let reports = me.load_all();
+        (me, reports)
+    }
+
+    /// 停用或恢复一个 mod。停用就是放一个记号文件，恢复是把它拿走。运行中的实例要重载才生效。
+    /// id 会拼进文件名，不合规的报用法错误，不让它爬出 mods 目录。
+    pub fn set_disabled(mods_root: &Path, id: &str, disabled: bool) -> io::Result<()> {
+        if !crate::manifest::is_safe_id(id) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("mod 的 id 不合规：{id}"),
+            ));
+        }
+        let marker = mods_root.join(format!("{id}{DISABLED_SUFFIX}"));
+        if disabled {
+            std::fs::create_dir_all(mods_root)?;
+            std::fs::File::create(&marker)?;
+        } else {
+            match std::fs::remove_file(&marker) {
+                Ok(()) => {}
+                // 本来就没停用，不用报错。
+                Err(e) if e.kind() == io::ErrorKind::NotFound => {}
+                Err(e) => return Err(e),
+            }
+        }
+        Ok(())
+    }
+
+    /// 只装 `dir` 这一个 mod，看它登记了什么。给 `voocat mod check` 用：作者写完一个 mod，
+    /// 不用起实例就能知道装不装得上、工具与钩子的描述对不对。
+    pub fn check(dir: &Path) -> Result<Json, String> {
+        let Some(parent) = dir.parent() else {
+            return Err(format!("{} 没有上级目录", dir.display()));
+        };
+        let wanted = dir
+            .file_name()
+            .map(|n| n.to_string_lossy().to_string())
+            .unwrap_or_default();
+        // 只装这一个。装整个上级目录的话，旁边别的 mod 的 init.lua 也会在“检查”时跑一遍。
+        // 目录名按磁盘上的真实写法找：大小写不敏感的文件系统上，用户敲错大小写也能对上，
+        // 对上之后照样拿真实写法去比清单里的 id，与实例装载时的判断一致。
+        let real = real_entry(parent, &wanted)?;
+        let mut me = ModHost {
+            root: parent.to_path_buf(),
+            host: Rc::new(HostFns {
+                state: Rc::new(|| json!({})),
+                now_ms: Rc::new(|| 0),
+            }),
+            bundled: Vec::new(),
+            paused: Vec::new(),
+            mods: Vec::new(),
+            unsaid: Vec::new(),
+        };
+        me.load_one(&real)?;
+        let module = &me.mods[0];
+        let registration = module.registration.borrow();
+        Ok(json!({
+            "id": module.manifest.id,
+            "name": module.manifest.name,
+            "version": module.manifest.version,
+            "permissions": module.manifest.permissions,
+            "budget": module.manifest.budget.clamped(),
+            "tools": registration
+                .tools
+                .iter()
+                .map(|(spec, _)| json!({
+                    "name": format!("{}{NAME_SEPARATOR}{}", module.manifest.id, spec.name),
+                    "description": spec.description,
+                    "parameters": spec.parameters,
+                }))
+                .collect::<Vec<Json>>(),
+            "hooks": {
+                "speech": registration.on_speech.len(),
+                "signal": registration.on_signal.len(),
+            },
+            "timers": registration.timers.iter().map(|t| t.minutes).collect::<Vec<u64>>(),
+            "persona": registration.persona,
+        }))
+    }
+
+    /// 重新读盘。重载后各 mod 的定时器从头计时，连续出错计数清零。
+    pub fn reload(&mut self) -> Vec<ModReport> {
+        self.load_all()
+    }
+
+    fn load_all(&mut self) -> Vec<ModReport> {
+        self.mods.clear();
+        self.paused.clear();
+        let mut reports = Vec::new();
+        let entries = match std::fs::read_dir(&self.root) {
+            Ok(entries) => Some(entries),
+            // 没有 mods 目录是常态：盘上一个都没有，内置的照装。
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            Err(e) => {
+                reports.push(ModReport {
+                    id: self.root.display().to_string(),
+                    ok: false,
+                    message: format!("mods 目录读不出来：{e}"),
+                });
+                return reports;
+            }
+        };
+        let mut dirs: Vec<PathBuf> = Vec::new();
+        for path in entries
+            .into_iter()
+            .flatten()
+            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+        {
+            // 以点开头的目录与 macOS 压缩包带出来的 __MACOSX 不是 mod：id 不能以点或下划线开头，
+            // 把它们当 mod 报“没装上”只会淹掉真正的原因。导入到一半的暂存与换下来的旧版也是点开头。
+            let name = file_name(&path);
+            if name.starts_with('.') || name == "__MACOSX" {
+                continue;
+            }
+            if path.is_dir() {
+                dirs.push(path);
+            } else if let Some(id) = name.strip_suffix(DISABLED_SUFFIX) {
+                self.paused.push(id.to_string());
+            }
+        }
+        // 目录顺序按名字排，钩子的先后才稳定。装哪些不随读盘顺序变。
+        dirs.sort();
+        self.paused.sort();
+        let paused = |id: &str| self.paused.iter().any(|paused| paused == id);
+        // 盘上的在前，内置的在后：speech 钩子是装在前面的说了算，用户自己放的 mod 该压过随程序发的那份。
+        // 内置的先留好位子：盘上的 mod 装满了也不该把默认台词挤掉，那会让猫突然不说话。
+        let disk_cap = MAX_MODS.saturating_sub(self.bundled.len());
+        let mut sources: Vec<Source> = Vec::new();
+        for dir in dirs {
+            let name = file_name(&dir);
+            if paused(&name) {
+                continue;
+            }
+            if sources.len() >= disk_cap {
+                reports.push(ModReport {
+                    id: name,
+                    ok: false,
+                    message: format!(
+                        "mod 太多了，一个实例最多装 {MAX_MODS} 个，按目录名排序取前 {disk_cap} 个"
+                    ),
+                });
+                continue;
+            }
+            sources.push(Source::Disk(dir));
+        }
+        for bundled in &self.bundled {
+            // 盘上有同 id 的目录，用盘上的那份。
+            if sources
+                .iter()
+                .any(|source| matches!(source, Source::Disk(dir) if file_name(dir) == bundled.id))
+            {
+                continue;
+            }
+            if paused(bundled.id) {
+                continue;
+            }
+            sources.push(Source::Bundled(*bundled));
+        }
+        for source in &sources {
+            let name = match source {
+                Source::Disk(dir) => file_name(dir),
+                Source::Bundled(bundled) => bundled.id.to_string(),
+            };
+            match self.load_source(source) {
+                Ok(id) => reports.push(ModReport {
+                    id,
+                    ok: true,
+                    message: String::new(),
+                }),
+                Err(message) => reports.push(ModReport {
+                    id: name,
+                    ok: false,
+                    message,
+                }),
+            }
+        }
+        reports
+    }
+
+    /// 装盘上的一个 mod。`voocat mod check` 与装载都走它。
+    fn load_one(&mut self, dir: &Path) -> Result<String, String> {
+        self.load_source(&Source::Disk(dir.to_path_buf()))
+    }
+
+    /// 装一个 mod。盘上的从目录里读清单与入口脚本；内置的从编进程序的文本里读，没有素材目录。
+    /// 两类走同一条路，沙箱一样严。
+    fn load_source(&mut self, source: &Source) -> Result<String, String> {
+        let (manifest, entry, entry_name, asset_dir) = match source {
+            Source::Bundled(bundled) => {
+                let manifest =
+                    crate::Manifest::parse(bundled.manifest).map_err(|e| e.to_string())?;
+                if manifest.id != bundled.id {
+                    return Err(format!(
+                        "内置 mod 的 id 对不上：{} 写的是 {}",
+                        bundled.id, manifest.id
+                    ));
+                }
+                if manifest.entry != "init.lua" {
+                    return Err("内置 mod 的入口只能是 init.lua".to_string());
+                }
+                (
+                    manifest.clone(),
+                    bundled.entry.to_string(),
+                    manifest.entry,
+                    None,
+                )
+            }
+            Source::Disk(dir) => {
+                let manifest = crate::manifest::load(dir).map_err(|e| e.to_string())?;
+                let dir_name = file_name(dir);
+                if dir_name != manifest.id {
+                    return Err(format!(
+                        "目录名 {dir_name} 与清单里的 id {} 不一致",
+                        manifest.id
+                    ));
+                }
+                let entry_path = dir.join(&manifest.entry);
+                let meta = std::fs::metadata(&entry_path)
+                    .map_err(|e| format!("{} 读不出来：{e}", manifest.entry))?;
+                if meta.len() > MAX_ENTRY_BYTES {
+                    return Err(format!(
+                        "{} 有 {} 字节，超过 {}",
+                        manifest.entry,
+                        meta.len(),
+                        MAX_ENTRY_BYTES
+                    ));
+                }
+                let entry = std::fs::read_to_string(&entry_path)
+                    .map_err(|e| format!("{} 读不出来：{e}", manifest.entry))?;
+                let entry_name = manifest.entry.clone();
+                (manifest, entry, entry_name, Some(dir.clone()))
+            }
+        };
+        if self.mods.iter().any(|m| m.manifest.id == manifest.id) {
+            return Err("同一个 id 装了两遍".into());
+        }
+        let sandbox =
+            Sandbox::new(manifest.budget.clamped()).map_err(|e| format!("Lua 沙箱起不来：{e}"))?;
+        let read_asset: AssetReader = match &asset_dir {
+            Some(dir) => {
+                let asset_dir = dir.clone();
+                Rc::new(move |name| crate::assets::read(&asset_dir, name))
+            }
+            // 内置 mod 没有目录可读。要素材就把它做成装在盘上的 mod。
+            None => Rc::new(|_| {
+                Err(io::Error::new(
+                    io::ErrorKind::NotFound,
+                    "内置 mod 没有素材目录",
+                ))
+            }),
+        };
+        let state = install(
+            sandbox.lua(),
+            manifest.permissions.clone(),
+            Rc::clone(&self.host),
+            read_asset,
+        )
+        .map_err(|e| format!("宿主接口装不上：{e}"))?;
+        sandbox.arm();
+        sandbox
+            .lua()
+            .load(&entry)
+            .set_name(entry_name.clone())
+            .exec()
+            .map_err(|e| format!("{entry_name} 跑不起来：{}", describe(&e)))?;
+        // 登记期到此为止。之后回调里交出的意图才会被收。
+        *state.session.borrow_mut() = Session {
+            registering: false,
+            intents: Vec::new(),
+        };
+        let id = manifest.id.clone();
+        self.mods.push(Mod {
+            manifest,
+            bundled: matches!(source, Source::Bundled(_)),
+            sandbox,
+            session: state.session,
+            registration: state.registration,
+            failures: 0,
+            disabled: None,
+        });
+        Ok(id)
+    }
+
+    /// 被记号文件停掉的 id，排过序。
+    pub fn paused(&self) -> &[String] {
+        &self.paused
+    }
+
+    /// 编进程序的 mod 有哪几个 id。
+    pub fn bundled_ids(&self) -> Vec<&'static str> {
+        self.bundled.iter().map(|bundled| bundled.id).collect()
+    }
+}
+
+/// 一个 mod 的来处：盘上的目录，或者编进程序的文本。
+#[derive(Debug, Clone)]
+enum Source {
+    Disk(PathBuf),
+    Bundled(BundledMod),
+}
+
+fn file_name(path: &Path) -> String {
+    path.file_name()
+        .map(|name| name.to_string_lossy().to_string())
+        .unwrap_or_default()
+}
+
+/// `parent` 下叫 `wanted` 的目录，交回磁盘上真实写法的路径。先原样比，比不上再不分大小写比。
+fn real_entry(parent: &Path, wanted: &str) -> Result<PathBuf, String> {
+    let entries =
+        std::fs::read_dir(parent).map_err(|e| format!("{} 读不出来：{e}", parent.display()))?;
+    let mut folded = None;
+    for entry in entries.filter_map(|entry| entry.ok()) {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if name == wanted {
+            return Ok(entry.path());
+        }
+        if name.eq_ignore_ascii_case(wanted) && folded.is_none() {
+            folded = Some(entry.path());
+        }
+    }
+    match folded {
+        Some(path) => Ok(path),
+        None => Err(format!("{} 里没有 {}", parent.display(), wanted)),
+    }
+}

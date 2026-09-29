@@ -4,7 +4,7 @@ use super::*;
 use crate::runtime::brain::{Ask, Brain, Memory};
 use serde_json::json;
 use whisker_core::effect::Effect;
-use whisker_core::mind::Reason;
+use whisker_core::mind::{Back, Reason};
 use whisker_llm::ChatOutcome;
 
 /// 临时目录，名字带进程号与序号：并行跑与上次残留都不会撞。
@@ -62,7 +62,10 @@ fn outcome(content: &str, tools: Vec<whisker_llm::ToolCall>) -> ChatOutcome {
 
 fn react() -> Ask {
     Ask::React {
-        reason: Reason::Returned { minutes: 95 },
+        reason: Reason::Returned {
+            minutes: 95,
+            back: Back::Long,
+        },
         fallback: "回来啦！午饭吃了什么好吃的？".into(),
         ms: 5000,
     }
@@ -563,7 +566,9 @@ fn a_mod_rewrite_stays_up_for_at_least_five_seconds() {
     let (mut app, _rx, dir) = app_with_rewriting_mod("rewrite", "劳驾，喝口水再忙，好吗？");
     // 规则版的反应话只有三秒。改写后的话比它长，不该跟着只挂三秒。
     app.execute(Effect::Speak {
-        reason: Reason::Petted,
+        reason: Reason::Petted {
+            action: whisker_core::stats::Action::Pet,
+        },
         text: "喵～".into(),
         ms: 3000,
     })
