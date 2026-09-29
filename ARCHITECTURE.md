@@ -333,9 +333,9 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 | crates/whisker-render/src/frame.rs | Frame：一块预乘 alpha 的 RGBA 像素，内核与平台层之间搬运画面的唯一格式。 | 136 |
 | crates/whisker-render/src/lib.rs | 渲染：把姿态与文字画成预乘 RGBA 像素。纯计算，不碰 OS，headless 与各平台共用。 | 10 |
 | crates/whisker-render/src/look.rs | 配色包：把 mod 用 `voocat.look` 交来的一张表合进猫的配色。 | 198 |
-| crates/whisker-render/src/props.rs | 开箱道具的画法：包裹、铭牌、罐头电话、信号波纹。坐标是猫那块 192×192 的逻辑画布， | 648 |
+| crates/whisker-render/src/props.rs | 开箱道具的画法：包裹、铭牌、罐头电话、信号波纹。坐标是猫那块 192×192 的逻辑画布， | 677 |
 | crates/whisker-render/src/scene.rs | 整窗合成：上面 96 给气泡，下面 192 是猫。窗口的像素就是这里画出来的。 | 209 |
-| crates/whisker-render/src/text.rs | 文字：用系统字体把一段话排成行再栅格化。逐字符排版，中文够用，不做连写与复杂断词。 | 408 |
+| crates/whisker-render/src/text.rs | 文字：用系统字体把一段话排成行再栅格化。逐字符排版，中文够用，不做连写与复杂断词。 | 513 |
 | **xtask** | | |
 | crates/xtask/src/main.rs | 仓库工具：生成并校验 ARCHITECTURE.md 的文件索引。`cargo run -p xtask -- index [--check]`。 | 153 |
 <!-- index:end -->

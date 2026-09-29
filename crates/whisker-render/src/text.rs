@@ -217,10 +217,7 @@ pub fn draw_t(
 ) {
     let scale = cv.scale();
     // 字形是按像素栅格化的。同一个几何变换，换成直接作用在这份像素上，效果才与形状一致。
-    // 从左往右读是执行顺序：先把像素折回逻辑坐标，过一遍变换，再放大回像素。
-    let t_px = Transform::from_scale(1.0 / scale, 1.0 / scale)
-        .post_concat(t)
-        .post_concat(Transform::from_scale(scale, scale));
+    let t_px = to_pixel(t, scale);
     for_each_glyph(
         font,
         layout,
@@ -250,6 +247,14 @@ pub fn draw_t(
             cv.paste_px_with(&stamp, px, py, t_px);
         },
     );
+}
+
+/// 把像素坐标上的 `t` 换算成作用在同一份像素上的等价变换：像素先折回逻辑坐标，
+/// 过一遍 `t`，再放大回像素。执行顺序就是书写的从左到右。
+fn to_pixel(t: Transform, scale: f32) -> Transform {
+    Transform::from_scale(1.0 / scale, 1.0 / scale)
+        .post_concat(t)
+        .post_concat(Transform::from_scale(scale, scale))
 }
 
 /// 逐个字形栅格化，交出它在像素坐标里的左上角、尺寸与覆盖率。
@@ -352,6 +357,106 @@ mod tests {
             (zoomed.0 - plain.0 * 2).abs() <= 2 && (zoomed.1 - plain.1 * 2).abs() <= 2,
             "{plain:?} {zoomed:?}"
         );
+    }
+
+    /// 改成逐字形之前的 `draw`，原样留着当对照。
+    fn draw_before_the_split(
+        cv: &mut Canvas,
+        font: &Font,
+        layout: &Layout,
+        origin: (f32, f32),
+        color: Color,
+    ) {
+        let s = cv.scale();
+        let scale = PxScale {
+            x: layout.size * s,
+            y: layout.size * s,
+        };
+        let face = font.font();
+        let scaled = face.as_scaled(scale);
+        let mut baseline = (origin.1 + layout.ascent) * s;
+        for line in &layout.lines {
+            let mut x = origin.0 * s;
+            for ch in line.chars() {
+                let id = scaled.font.glyph_id(ch);
+                if let Some(glyph) = scaled.font.outline_glyph(ab_glyph::Glyph {
+                    id,
+                    scale,
+                    position: ab_glyph::point(x, baseline),
+                }) {
+                    let bounds = glyph.px_bounds();
+                    let width = bounds.width().ceil().max(0.0) as u32;
+                    let height = bounds.height().ceil().max(0.0) as u32;
+                    let mut coverage = vec![0.0; (width * height) as usize];
+                    glyph.draw(|gx, gy, c| {
+                        if let Some(slot) =
+                            coverage.get_mut(gy as usize * width as usize + gx as usize)
+                        {
+                            *slot = c;
+                        }
+                    });
+                    cv.paint_coverage(
+                        bounds.min.x.floor() as i32,
+                        bounds.min.y.floor() as i32,
+                        width,
+                        height,
+                        &coverage,
+                        color,
+                    );
+                }
+                x += scaled.h_advance(id);
+            }
+            baseline += layout.line_height * s;
+        }
+    }
+
+    #[test]
+    fn draw_is_pixel_identical_to_before_the_split() {
+        let Ok(font) = Font::load_system() else {
+            return;
+        };
+        for (size, text, max_width) in [
+            (14.0, "喵星寄", 200.0),
+            (11.0, "今天天气不错，我们去公园吧。", 64.0),
+            (11.0, "hello  world\n second line ", 50.0),
+            (9.0, " ", 50.0),
+        ] {
+            let laid = layout(&font, size, text, max_width);
+            for (canvas_scale, origin, color) in [
+                (1.0, (40.0, 100.0), Color::BLACK),
+                (2.0, (12.3, 7.8), Color::from_rgba8(255, 240, 210, 200)),
+                (1.5, (-6.0, 60.0), Color::from_rgba8(122, 78, 18, 255)),
+            ] {
+                let render = |f: fn(&mut Canvas, &Font, &Layout, (f32, f32), Color)| {
+                    let mut cv = Canvas::new(192, 192, canvas_scale).unwrap();
+                    f(&mut cv, &font, &laid, origin, color);
+                    cv.into_frame().rgba
+                };
+                assert_eq!(
+                    render(draw),
+                    render(draw_before_the_split),
+                    "{text} {canvas_scale}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_transform_that_is_not_finite_draws_nothing_and_does_not_panic() {
+        let Ok(font) = Font::load_system() else {
+            return;
+        };
+        let laid = layout(&font, 14.0, "喵", 200.0);
+        let mut cv = Canvas::new(64, 64, 2.0).unwrap();
+        draw_t(
+            &mut cv,
+            &font,
+            &laid,
+            (10.0, 10.0),
+            Color::BLACK,
+            Transform::from_translate(f32::NAN, f32::INFINITY),
+        );
+        assert!(cv.into_frame().opaque_bounds().is_none());
     }
 
     /// 测试环境不一定有中文字体，排版逻辑用假字宽验证。

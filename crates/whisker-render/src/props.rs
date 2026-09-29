@@ -1,5 +1,6 @@
 //! 开箱道具的画法：包裹、铭牌、罐头电话、信号波纹。坐标是猫那块 192×192 的逻辑画布，
-//! 地面线与猫的脚底齐平。参数全由开箱的状态机给，这里只管画，越界的参数就地收拢。
+//! 地面线与猫的脚底齐平。参数全由开箱的状态机给，这里只管画，越界的参数就地收拢，
+//! 落点也一样：不是有限数的落位回到原点，否则整帧悄悄画空。
 
 use std::f32::consts::TAU;
 
@@ -124,6 +125,7 @@ pub fn draw_package(
     origin: (f32, f32),
 ) -> Option<()> {
     let p = package.tidied();
+    let origin = (finite(origin.0, 0.0), finite(origin.1, 0.0));
     // 与猫同理：绕支点的动作先在箱子自己的坐标系里算完，最后才平移到落点。
     // 压扁绕箱底的中心，抬起之后再晃，晃的支点跟着箱底走。
     let place = |local: Transform| {
@@ -315,7 +317,8 @@ pub fn draw_tag(
 ) -> Option<()> {
     let engrave = unit01(tag.engrave);
     let tilt = finite(tag.tilt, 0.0).clamp(-15.0, 15.0);
-    let t = canvas::rotate_about((0.0, 0.0), tilt).post_translate(center.0, center.1);
+    let t = canvas::rotate_about((0.0, 0.0), tilt)
+        .post_translate(finite(center.0, 0.0), finite(center.1, 0.0));
     let gold = rgb(0xF0_C2_4F);
 
     // 项圈、环、鱼身：后面的压住前面的，鱼身把环的左半边遮住，才像穿在一起。
@@ -343,10 +346,12 @@ pub fn draw_tag(
     // 字多了就按格子的宽度缩字号，八个字刚好铺满刻字区。
     let size = TAG_TEXT_SIZE.min(TAG_TEXT_WIDTH / chars.len() as f32);
     let advance = |ch: char| text::layout(font, size, &ch.to_string(), f32::MAX).width;
-    let mut x = -chars.iter().map(|c| advance(*c)).sum::<f32>() / 2.0;
+    // 每个字的宽度只量一次，刻字的动画每帧都要走这里。
+    let widths: Vec<f32> = chars.iter().map(|c| advance(*c)).collect();
+    let mut x = -widths.iter().sum::<f32>() / 2.0;
     let ink = rgb(0x7A_4E_12);
     for (i, ch) in chars.iter().enumerate() {
-        let width = advance(*ch);
+        let width = widths[i];
         let last = i + 1 == chars.len();
         // 最后一字从大缩小砸进来，字心不动。
         let zoom = if last {
@@ -389,7 +394,7 @@ pub fn draw_tag(
 
 /// 罐头电话立在地上的那一只，罐底中心落在 `foot`。
 pub fn draw_can(cv: &mut Canvas, look: &Look, foot: (f32, f32)) -> Option<()> {
-    let t = Transform::identity().post_translate(foot.0, foot.1);
+    let t = Transform::identity().post_translate(finite(foot.0, 0.0), finite(foot.1, 0.0));
     let tin = rgb(0xCB_D1_D8);
     let body = canvas::rounded_rect(-19.0, -46.0, 19.0, 0.0, 5.0)?;
     cv.outlined(&body, tin, look.outline, LINE, t);
@@ -410,6 +415,8 @@ pub fn draw_string(
     to: (f32, f32),
     sag: f32,
 ) -> Option<()> {
+    let from = (finite(from.0, 0.0), finite(from.1, 0.0));
+    let to = (finite(to.0, 0.0), finite(to.1, 0.0));
     let mid = (
         (from.0 + to.0) / 2.0,
         (from.1 + to.1) / 2.0 + finite(sag, 0.0).max(0.0),
@@ -446,6 +453,7 @@ fn jagged_ring(radius: f32) -> Option<Path> {
 pub fn draw_waves(cv: &mut Canvas, top: (f32, f32), phase: f32, signal: f32) -> Option<()> {
     let phase = finite(phase, 0.0).rem_euclid(1.0);
     let signal = unit01(signal);
+    let top = (finite(top.0, 0.0), finite(top.1, 0.0));
     let color = mix(rgb(0xB9_BE_C6), rgb(0xFF_CC_4D), signal);
     for i in 0..3 {
         let p = (phase + i as f32 / 3.0).rem_euclid(1.0);
@@ -643,6 +651,27 @@ mod tests {
                 draw_string(cv, &look, (108.0, 106.0), (186.0, 34.0), sag).unwrap()
             });
             assert!(frame.opaque_bounds().is_some(), "垂度 {sag}");
+        }
+    }
+    /// 每个道具的落点沾上 NaN 或无穷时，回到原点照画，画布里总有东西。
+    #[test]
+    fn an_unfinite_position_falls_back_to_the_origin() {
+        let look = Look::orange();
+        let (nan, inf) = (f32::NAN, f32::INFINITY);
+        for frame in [
+            frame_at(1.0, |cv| {
+                draw_package(cv, &look, Package::default(), None, (nan, inf)).unwrap()
+            }),
+            frame_at(1.0, |cv| {
+                draw_tag(cv, &look, Tag::default(), "", None, (nan, 96.0)).unwrap()
+            }),
+            frame_at(1.0, |cv| draw_can(cv, &look, (96.0, inf)).unwrap()),
+            frame_at(1.0, |cv| {
+                draw_string(cv, &look, (96.0, nan), (inf, 150.0), 26.0).unwrap()
+            }),
+            frame_at(1.0, |cv| draw_waves(cv, (nan, 150.0), 0.0, 1.0).unwrap()),
+        ] {
+            assert!(frame.opaque_bounds().is_some());
         }
     }
 }
