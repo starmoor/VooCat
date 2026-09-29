@@ -74,6 +74,10 @@ impl Platform for WinPlatform {
         Ok(crate::focus::foreground())
     }
 
+    fn focused_is_password(&self) -> io::Result<bool> {
+        Ok(crate::focus::focused_is_password())
+    }
+
     fn visible_windows(&self) -> io::Result<Vec<whisker_platform::info::RawWindow>> {
         crate::desktop::visible()
     }

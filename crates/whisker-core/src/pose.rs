@@ -67,6 +67,10 @@ pub struct Pose {
     pub flip: bool,
     /// 两只前爪各抬起多少，逻辑像素。坐着敲键盘时用。
     pub paw_lift: [f32; 2],
+    /// 双前爪抬起捂眼的程度，0 是正常，1 是完全捂住眼睛。
+    pub cover_eyes: f32,
+    /// 捂眼后从爪缝里偷瞄的程度，0 是严严实实捂住，1 是挪开一条缝偷看。
+    pub cover_peek: f32,
     /// 身边的小道具。
     pub prop: Prop,
 }
@@ -104,6 +108,8 @@ impl Default for Pose {
             tail_wag: 0.0,
             flip: false,
             paw_lift: [0.0; 2],
+            cover_eyes: 0.0,
+            cover_peek: 0.0,
             prop: Prop::None,
         }
     }
@@ -136,6 +142,8 @@ impl Pose {
         self.tail_lift = fix(self.tail_lift, fallback.tail_lift);
         self.tail_wag = fix(self.tail_wag, fallback.tail_wag);
         self.paw_lift = fix2(self.paw_lift, fallback.paw_lift);
+        self.cover_eyes = fix(self.cover_eyes, fallback.cover_eyes);
+        self.cover_peek = fix(self.cover_peek, fallback.cover_peek);
 
         let clamp = |v: f32, lo: f32, hi: f32| v.clamp(lo, hi);
         self.body_squash = clamp(self.body_squash, 0.5, 1.5);
@@ -145,6 +153,8 @@ impl Pose {
         self.gaze_x = clamp(self.gaze_x, -1.0, 1.0);
         self.gaze_y = clamp(self.gaze_y, -1.0, 1.0);
         self.blush = clamp(self.blush, 0.0, 1.0);
+        self.cover_eyes = clamp(self.cover_eyes, 0.0, 1.0);
+        self.cover_peek = clamp(self.cover_peek, 0.0, 1.0);
         self
     }
 }

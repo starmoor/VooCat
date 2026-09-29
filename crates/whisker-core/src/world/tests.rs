@@ -2,6 +2,8 @@
 use super::*;
 
 #[cfg(test)]
+mod gaze;
+#[cfg(test)]
 mod mind;
 #[cfg(test)]
 mod perception;

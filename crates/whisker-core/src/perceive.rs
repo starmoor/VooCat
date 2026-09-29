@@ -154,6 +154,10 @@ pub struct Perception {
     pub presence: Presence,
     pub presence_since: UnixMs,
     pub focus: Option<FocusSpan>,
+    /// 当前前台窗口的屏幕矩形，注视活动窗口用。
+    pub focus_rect: Option<Rect>,
+    /// 前台焦点是否落在密码框里。
+    pub password_focus: bool,
     /// 正在累积但还没确认的时段。确认后交给 `closed`。
     pending: Option<FocusSpan>,
     /// 已确认的时段，等持久化。每拍由 `World` 取走。
@@ -190,6 +194,8 @@ impl Perception {
             presence: Presence::Active,
             presence_since: UnixMs(0),
             focus: None,
+            focus_rect: None,
+            password_focus: false,
             pending: None,
             closed: VecDeque::new(),
             windows: Vec::new(),
@@ -474,6 +480,35 @@ impl Perception {
 
     pub fn snapshot_windows(&mut self, windows: Vec<WindowInfo>) {
         self.windows = windows;
+        if let Some(focus) = self.focus.as_ref()
+            && let Some(found) = self
+                .windows
+                .iter()
+                .find(|w| !w.minimized && w.app == focus.app && w.title == focus.title)
+                .or_else(|| {
+                    self.windows
+                        .iter()
+                        .find(|w| !w.minimized && w.app == focus.app)
+                })
+        {
+            self.focus_rect = Some(found.rect);
+        }
+    }
+
+    /// 更新前台窗口的屏幕矩形。没带矩形时试着从可见窗口快照里找对应的。
+    pub fn set_focus_rect(&mut self, rect: Option<Rect>) {
+        self.focus_rect = rect.or_else(|| {
+            let focus = self.focus.as_ref()?;
+            self.windows
+                .iter()
+                .find(|w| !w.minimized && w.app == focus.app && w.title == focus.title)
+                .or_else(|| {
+                    self.windows
+                        .iter()
+                        .find(|w| !w.minimized && w.app == focus.app)
+                })
+                .map(|w| w.rect)
+        });
     }
 
     /// 有没有窗口把某一块显示器整个盖住，不限主屏。

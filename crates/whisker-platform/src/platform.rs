@@ -58,6 +58,9 @@ pub trait Platform: Send + Sync {
     /// 当前前台窗口。没有前台窗口，或者读不到它属于哪个进程时是 None。
     fn foreground(&self) -> io::Result<Option<ForegroundInfo>>;
 
+    /// 当前获得焦点的控件是不是密码框。只读控件属性，不读任何内容；查不到时返回 false。
+    fn focused_is_password(&self) -> io::Result<bool>;
+
     /// 可见顶层窗口的快照。猫自己的窗口、桌面本身、没标题的、工具窗口、被合成器隐藏的都不在里面，
     /// 调用方不必再筛一遍。顺序事实上多是从上到下，但平台没承诺，别当硬保证。
     fn visible_windows(&self) -> io::Result<Vec<RawWindow>>;

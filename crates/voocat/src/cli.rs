@@ -30,6 +30,7 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   sim-idle            测试用：注入空闲时长，--ms [--secs]
   sim-session         测试用：注入锁屏等事件，--what lock|unlock|connect|disconnect|suspend|resume|boot [--ago-ms 毫秒]
   sim-clock           测试用：把时区偏移整个换成 --offset-secs 秒，28800 是北京时间 [--secs 600]
+  sim-password        测试用：注入密码框焦点信号，on|off [--id 实例]
   sim-tool            测试用：调一个工具，走大模型调用的同一条路，--name 名 [--args JSON]，--id 选实例
   mod list            列出实例装了的 mod，没装上的附原因，--id 选实例
   mod reload          让实例重读 mods 目录，--id 选实例
@@ -393,6 +394,16 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
             &Opts::parse(&tail, &["id", "offset-secs", "secs"], &[])?,
             json,
         ),
+        Some("sim-password") => {
+            let state = positional(&tail, 0);
+            let rest = if state.is_some() {
+                tail.get(1..).unwrap_or(&[])
+            } else {
+                &tail[..]
+            };
+            let opts = Opts::parse(rest, &["id"], &[])?;
+            settle(commands::control::sim_password(state, &opts, json), json)
+        }
         Some("sim-session") => run_command(
             commands::control::sim_session,
             &Opts::parse(&tail, &["id", "what", "ago-ms"], &[])?,
@@ -491,6 +502,9 @@ mod tests {
         let usage_errors: &[&[&str]] = &[
             &["sim-clock", "--offset-secs", "abc"],
             &["sim-clock", "--offset-secs", "1", "--secs", "x"],
+            &["sim-password"],
+            &["sim-password", "maybe"],
+            &["sim-password", "--id", "cat-1"],
             &["sim-session", "--what", "lock", "--ago-ms", "-1"],
             &["reminder", "nope"],
             &["reminder", "list", "--instance", "cat-1"],

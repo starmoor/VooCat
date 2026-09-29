@@ -92,6 +92,8 @@ pub(super) fn perception_json(app: &App) -> Value {
         "work_minutes": app.world.work_ms() / 60_000,
         "windows": p.windows.len(),
         "input_available": p.input_available,
+        "password_focus": p.password_focus,
+        "cover_phase": app.world.cover_phase().label(),
         // 中枢身份看的是锁：锁攥在手里，别的实例就写不了使用记录。
         "usage_hub": app.usage_lock.is_some(),
         "sensors": app.sensors.as_ref().map(|s| json!({"keyboard": s.keyboard, "foreground": s.foreground, "session": s.session})),
@@ -99,7 +101,14 @@ pub(super) fn perception_json(app: &App) -> Value {
 }
 
 fn pose_json(p: &Pose) -> Value {
-    json!({"flip": p.flip, "eye_open": p.eye_open, "gaze_x": p.gaze_x, "gaze_y": p.gaze_y})
+    json!({
+        "flip": p.flip,
+        "eye_open": p.eye_open,
+        "gaze_x": p.gaze_x,
+        "gaze_y": p.gaze_y,
+        "cover_eyes": p.cover_eyes,
+        "cover_peek": p.cover_peek,
+    })
 }
 
 #[cfg(test)]

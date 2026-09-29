@@ -9,6 +9,7 @@ use crate::{
     behavior::{Behavior, BehaviorState, Context as BehaviorContext, clamp_point, home_nest},
     effect::Effect,
     event::Event,
+    gaze::{CoverPhase, EyeCover, Gaze, GazeInput, GazeTarget},
     geom::{Point, Rect},
     logging::LogLevel,
     mind::{Mind, MindContext},
@@ -77,6 +78,9 @@ pub struct World {
     /// 窗口上一次所在的屏。换了屏就把窝搬过去。
     home_area: Rect,
     anim: Anim,
+    gaze: Gaze,
+    cover: EyeCover,
+    last_tick: MonoMs,
     head_offset: Point,
     cursor: Option<Point>,
     on_body: bool,
@@ -115,6 +119,9 @@ impl World {
             areas: vec![work],
             home_area: work,
             anim: Anim::new(seed),
+            gaze: Gaze::new(seed),
+            cover: EyeCover::new(),
+            last_tick: MonoMs(0),
             head_offset: Point::new(size.x / 2, size.y / 3),
             cursor: None,
             on_body: false,
@@ -191,10 +198,13 @@ impl World {
         };
         // head_offset 是站姿的头；坐着与趴着头在别处，按形态补上差值。
         let stand = crate::pose::HEAD_CENTER;
-        let head = self
-            .behavior
-            .body_mode(self.last_observe.unwrap_or_default())
-            .head_center();
+        let mode = if self.cover.is_active() {
+            crate::pose::BodyMode::Sit
+        } else {
+            self.behavior
+                .body_mode(self.last_observe.unwrap_or_default())
+        };
+        let head = mode.head_center();
         let (dx, dy) = (
             (head.0 - stand.0) * self.scale,
             (head.1 - stand.1) * self.scale,
@@ -206,9 +216,9 @@ impl World {
         )
     }
 
-    /// 动画帧的间隔，眨眼时更短。
+    /// 动画帧的间隔，眨眼与捂眼过渡时更短。
     fn frame_interval(&self) -> u64 {
-        if self.behavior.is_animated() {
+        if self.behavior.is_animated() || self.cover.is_animating(self.last_tick) {
             ANIM_FRAME_MS
         } else if self.anim.is_blinking() {
             BLINK_FRAME_MS
@@ -247,9 +257,46 @@ impl World {
         last_tick.is_none_or(|last_tick| self.ms_until_frame(last_tick, now) == 0)
     }
 
-    /// 这一刻的姿态：呼吸、眨眼、视线来自动画层，动作来自行为层。
+    /// 这一刻的姿态：呼吸、眨眼、视线来自动画层，动作来自行为层，捂眼叠加在最上层。
     pub fn pose(&self, now: MonoMs) -> crate::pose::Pose {
-        self.behavior.pose(now, &self.anim.pose(now))
+        let mut pose = self.behavior.pose(now, &self.anim.pose(now));
+        if self.cover.is_active() {
+            let (cover_eyes, cover_peek) = self.cover.pose_values(now);
+            pose.mode = crate::pose::BodyMode::Sit;
+            pose.prop = crate::pose::Prop::None;
+            pose.paw_lift = [0.0; 2];
+            pose.leg_dx = [0.0; 4];
+            pose.leg_lift = [0.0; 4];
+            pose.cover_eyes = cover_eyes;
+            pose.cover_peek = cover_peek;
+            match self.cover.phase() {
+                CoverPhase::Covering => {
+                    pose.eye_open = 0.0;
+                    pose.gaze_x = 0.0;
+                    pose.gaze_y = 0.0;
+                }
+                CoverPhase::Peeking => {
+                    pose.eye_open = 1.0;
+                }
+                CoverPhase::Lowering | CoverPhase::Off => {}
+            }
+        }
+        pose
+    }
+
+    /// 设定或清除外部注视目标（如开箱铭牌或 R7 的另一只猫）。
+    pub fn look_at(&mut self, target: Option<Point>) {
+        self.gaze.set_external(target);
+    }
+
+    /// 此刻的注视目标种类。
+    pub fn gaze_target(&self) -> GazeTarget {
+        self.gaze.target()
+    }
+
+    /// 此刻的输密码捂眼阶段。
+    pub fn cover_phase(&self) -> CoverPhase {
+        self.cover.phase()
     }
 
     /// 猫此刻在做什么。
@@ -326,7 +373,9 @@ impl World {
             Event::Cursor { pos, on_body } => {
                 self.cursor = Some(pos);
                 self.on_body = on_body;
-                self.anim.watch(pos, self.head_center());
+                if !self.cover.is_active() {
+                    self.anim.face_cursor(pos, self.head_center());
+                }
                 self.sync_facing();
                 self.sync_click_through()
             }
@@ -401,6 +450,7 @@ impl World {
                 exe,
                 title,
                 category,
+                rect,
                 now,
                 ..
             } => {
@@ -413,6 +463,7 @@ impl World {
                     now,
                     &mut self.signals,
                 );
+                self.perception.set_focus_rect(rect);
                 vec![]
             }
             Event::Observe {
@@ -428,6 +479,8 @@ impl World {
                     .unwrap_or(0)
                     .min(5000);
                 self.last_observe = Some(mono);
+                self.cover.tick(mono);
+                self.sync_password_cover(mono);
                 self.perception.tick(mono, now, idle_ms, &mut self.signals);
                 // 睡觉时按睡觉的速率演化数值。
                 let body = if self.behavior.current == Behavior::Sleep {
@@ -447,8 +500,9 @@ impl World {
                     work: self.area(),
                     scale: self.scale,
                 };
-                // 被拖着的时候行为层不挪窗口，不然走动中的猫会从手里走掉。松手后它从新的位置接着走。
+                // 被拖着或输密码捂眼时行为层不推进：不挪窗口、不掏键盘、不打扰。
                 if !self.dragging
+                    && !self.cover.is_active()
                     && let Some(pos) = self.behavior.tick(mono, dt, &ctx)
                 {
                     let pos = clamp_point(pos, &self.area(), &rect);
@@ -462,35 +516,41 @@ impl World {
                 } else {
                     self.behavior.facing_left = self.anim.facing_left();
                 }
-                // 心思看一遍这一拍攒下的信号与时间，要说话就把猫叫醒。只给它没看过的那一段：
-                // 没人取信号时连来两拍现状事件，同一个信号不会被回答两遍。
-                let (day, local) = local_parts(now, offset_secs);
-                let mind_ctx = MindContext {
-                    now,
-                    day,
-                    local,
-                    presence: self.perception.presence,
-                    needs: self.stats.needs(),
-                };
-                if let Some(say) = self.mind.observe(&mind_ctx, &self.signals[self.seen..]) {
-                    self.behavior.wake(mono, &ctx);
-                    if let Some(action) = say.with {
-                        self.stats.apply(action);
-                        if action == Action::Stretch {
-                            self.behavior
-                                .perform(crate::behavior::Behavior::Stretch, mono, &ctx);
+                // 捂眼期间保持安静，不发提醒也不打断。
+                if !self.cover.is_active() {
+                    // 心思看一遍这一拍攒下的信号与时间，要说话就把猫叫醒。只给它没看过的那一段：
+                    // 没人取信号时连来两拍现状事件，同一个信号不会被回答两遍。
+                    let (day, local) = local_parts(now, offset_secs);
+                    let mind_ctx = MindContext {
+                        now,
+                        day,
+                        local,
+                        presence: self.perception.presence,
+                        needs: self.stats.needs(),
+                    };
+                    if let Some(say) = self.mind.observe(&mind_ctx, &self.signals[self.seen..]) {
+                        self.behavior.wake(mono, &ctx);
+                        if let Some(action) = say.with {
+                            self.stats.apply(action);
+                            if action == Action::Stretch {
+                                self.behavior.perform(
+                                    crate::behavior::Behavior::Stretch,
+                                    mono,
+                                    &ctx,
+                                );
+                            }
                         }
+                        // 手动提醒的文字是主人写的，先照说。别的话内核不带，运行时拿着意图去问 mod 的 speech 钩子，
+                        // 配了大模型时再由大模型接话。
+                        if !say.text.is_empty() {
+                            self.say(say.text.clone(), mono, say.ms);
+                        }
+                        effects.push(Effect::Speak {
+                            text: say.text,
+                            ms: say.ms,
+                            reason: say.reason,
+                        });
                     }
-                    // 手动提醒的文字是主人写的，先照说。别的话内核不带，运行时拿着意图去问 mod 的 speech 钩子，
-                    // 配了大模型时再由大模型接话。
-                    if !say.text.is_empty() {
-                        self.say(say.text.clone(), mono, say.ms);
-                    }
-                    effects.push(Effect::Speak {
-                        text: say.text,
-                        ms: say.ms,
-                        reason: say.reason,
-                    });
                 }
                 self.seen = self.signals.len();
                 effects
@@ -509,6 +569,14 @@ impl World {
             }
             Event::InputAvailable(available) => {
                 self.perception.input_available = available;
+                vec![]
+            }
+            Event::PasswordFocus { focused, now } => {
+                self.perception.password_focus = focused;
+                let sleeping = self.behavior.current == Behavior::Sleep;
+                if self.cover.set_password_focus(focused, sleeping, now) {
+                    self.behavior.stop_for_privacy(now);
+                }
                 vec![]
             }
             Event::Menu { item, now } => {
@@ -537,6 +605,9 @@ impl World {
                 behavior,
                 now: mono,
             } => {
+                if self.cover.is_active() {
+                    return vec![];
+                }
                 // 只放行短动作，不许从外面把猫塞进睡觉或追逐。
                 let ctx = BehaviorContext {
                     perception: &self.perception,
@@ -601,8 +672,34 @@ impl World {
         }
     }
 
+    /// 睡着时密码框聚焦不叫醒猫；若密码框一直没失焦而猫后来醒了，立刻补上捂眼。
+    fn sync_password_cover(&mut self, now: MonoMs) {
+        if self.perception.password_focus
+            && self.behavior.current != Behavior::Sleep
+            && !self.cover.is_covering()
+            && self.cover.set_password_focus(true, false, now)
+        {
+            self.behavior.stop_for_privacy(now);
+        }
+    }
+
     fn tick(&mut self, now: MonoMs) -> Vec<Effect> {
+        self.last_tick = now;
+        self.cover.tick(now);
+        self.sync_password_cover(now);
         self.anim.advance(now);
+        let gaze = self.gaze.tick(GazeInput {
+            now,
+            anchor: self.head_center(),
+            cursor: self.cursor.or(self.perception.cursor),
+            cursor_speed: self.perception.cursor_speed,
+            active_window: self.perception.focus_rect,
+            presence: self.perception.presence,
+            behavior: self.behavior.current,
+            input_available: self.perception.input_available,
+            covering_eyes: self.cover.is_covering(),
+        });
+        self.anim.set_gaze(gaze);
         let mut effects = self.sync_click_through();
         effects.push(Effect::Present);
         effects

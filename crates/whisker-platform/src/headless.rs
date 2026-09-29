@@ -76,6 +76,10 @@ impl Platform for HeadlessPlatform {
         Ok(None)
     }
 
+    fn focused_is_password(&self) -> io::Result<bool> {
+        Ok(false)
+    }
+
     fn visible_windows(&self) -> io::Result<Vec<crate::info::RawWindow>> {
         Ok(Vec::new())
     }

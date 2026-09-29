@@ -16,12 +16,14 @@ use super::App;
 
 /// 窗口快照的最短间隔，毫秒。枚举一次要一两毫秒，不必每拍都做。
 const SNAPSHOT_EVERY_MS: u64 = 3000;
+/// 密码框焦点轮询间隔，毫秒。兼顾反应及时与低开销。
+const PASSWORD_POLL_MS: u64 = 250;
 
 /// 这些进程的窗口一闪而过，不算换了事：输入法候选窗、输入法宿主。
 const IGNORED_PROCESSES: &[&str] = &["ctfmon.exe", "textinputhost.exe"];
 
 /// 当前前台窗口，已分类。没有前台、或是该忽略的窗口时返回 None。
-pub(super) fn foreground_now(app: &App) -> Option<(String, String, Category, u32)> {
+pub(super) fn foreground_now(app: &App) -> Option<(String, String, Category, u32, Option<Rect>)> {
     let info = app.platform.foreground().ok()??;
     let file = info
         .exe_path
@@ -33,11 +35,17 @@ pub(super) fn foreground_now(app: &App) -> Option<(String, String, Category, u32
         return None;
     }
     let classified = apps::classify(&info.exe_path, &info.title);
-    Some((classified.name, info.title, classified.category, info.pid))
+    Some((
+        classified.name,
+        info.title,
+        classified.category,
+        info.pid,
+        info.rect,
+    ))
 }
 
 impl App {
-    /// 每拍一次：报现状，必要时查前台窗口并拍一张桌面快照。
+    /// 每拍一次：报现状，必要时查前台窗口、密码框焦点并拍一张桌面快照。
     pub(super) fn observe(&mut self, events: &mut Vec<Event>, mono: MonoMs) {
         // 测试注入优先，其次是系统报告的空闲时长。
         let idle_ms = self
@@ -62,6 +70,19 @@ impl App {
             idle_ms,
             offset_secs: self.local_offset(mono),
         });
+        let password_due = self.focus_dirty
+            || mono.0.saturating_sub(self.last_password_check.0) >= PASSWORD_POLL_MS;
+        if password_due {
+            self.last_password_check = mono;
+            let focused = match self.password_override {
+                Some(v) => v,
+                None => self.platform.focused_is_password().unwrap_or(false),
+            };
+            if focused != self.last_password_focus {
+                self.last_password_focus = focused;
+                events.push(Event::PasswordFocus { focused, now: mono });
+            }
+        }
         let snapshot_due = mono.0.saturating_sub(self.last_snapshot.0) >= SNAPSHOT_EVERY_MS;
         if !self.focus_dirty && !snapshot_due {
             return;
@@ -77,16 +98,17 @@ impl App {
         let focus = match injected {
             Some((exe, title, pid)) => {
                 let info = apps::classify(&exe, &title);
-                Some((info.name, title, info.category, pid))
+                Some((info.name, title, info.category, pid, None))
             }
             None => foreground_now(self),
         };
-        if let Some((exe, title, category, pid)) = focus {
+        if let Some((exe, title, category, pid, rect)) = focus {
             events.push(Event::Focus {
                 exe,
                 title,
                 category,
                 pid,
+                rect,
                 now: self.clock.unix(),
             });
         }

@@ -91,6 +91,7 @@ fn stretch_reminder_wakes_a_sleeping_cat() {
             title: "a.rs".into(),
             category: crate::apps::Category::Work,
             pid: 1,
+            rect: None,
             now: UnixMs(now),
         });
         let effects = observe(&mut w, now, mono, 0);

@@ -184,6 +184,21 @@ impl BehaviorState {
         }
     }
 
+    /// 输密码捂眼时立刻停下当前活动并保持安静，不叫醒睡着的猫。
+    pub fn stop_for_privacy(&mut self, now: MonoMs) {
+        if self.current == Behavior::Sleep {
+            return;
+        }
+        self.current = Behavior::Idle;
+        self.started = now;
+        self.until = MonoMs(now.0.saturating_add(IDLE_MIN_MS));
+        self.walk_to = None;
+        self.walking_to_nest = false;
+        self.interest = 0.0;
+        self.active_ms = 0;
+        self.bubble = None;
+    }
+
     /// 这个行为要不要满帧。动着的要，趴着不动的不要。
     pub fn is_animated(&self) -> bool {
         matches!(

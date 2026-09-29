@@ -68,6 +68,7 @@ pub enum Event {
         title: String,
         category: Category,
         pid: u32,
+        rect: Option<crate::geom::Rect>,
         now: UnixMs,
     },
     /// 每拍一次的现状：墙钟、单调时刻与系统报告的无输入时长。
@@ -94,6 +95,11 @@ pub enum Event {
     Windows(Vec<WindowInfo>),
     /// 输入设备此刻能不能读到。锁屏或远程桌面断开时读不到。
     InputAvailable(bool),
+    /// 前台焦点是否落在密码框里。Windows 由 UI Automation 查控件属性，读不到时为 false。
+    PasswordFocus {
+        focused: bool,
+        now: MonoMs,
+    },
     /// 有人对猫做了一件事：喂食、喝水、玩耍、摸头。
     Action(Action),
     /// 让猫立刻做一个短动作。大模型与 mod 调它。`now` 与 `Menu` 同理，由发起的那一方给。

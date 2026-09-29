@@ -126,6 +126,11 @@ struct App {
     focus_override: Option<(String, String, MonoMs)>,
     /// 测试注入的时区偏移与失效时刻。把本地时间挪到别的时间段，验早饭午饭的问候。
     clock_override: Option<(i32, MonoMs)>,
+    /// 测试注入的密码框焦点开关，优先于 UI Automation 查询。
+    password_override: Option<bool>,
+    /// 上次查密码框焦点的单调时刻与结果，变了才发事件。
+    last_password_check: MonoMs,
+    last_password_focus: bool,
     /// 开到了哪几项感知器。
     sensors: Option<SensorReport>,
     frames: u64,
@@ -385,6 +390,9 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         idle_override: None,
         focus_override: None,
         clock_override: None,
+        password_override: None,
+        last_password_check: MonoMs(0),
+        last_password_focus: false,
         sensors,
         frames: 0,
         started,

@@ -199,10 +199,23 @@ fn named_pose(name: &str) -> io::Result<Pose> {
             head_tilt: 8.0,
             ..Pose::default()
         },
+        "cover" => Pose {
+            mode: whisker_core::pose::BodyMode::Sit,
+            eye_open: 0.0,
+            cover_eyes: 1.0,
+            ..Pose::default()
+        },
+        "peek" => Pose {
+            mode: whisker_core::pose::BodyMode::Sit,
+            eye_open: 1.0,
+            cover_eyes: 0.68,
+            cover_peek: 1.0,
+            ..Pose::default()
+        },
         other => {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                format!("未知姿态 {other}，可用：idle blink walk look flip squash"),
+                format!("未知姿态 {other}，可用：idle blink walk look flip squash cover peek"),
             ));
         }
     })

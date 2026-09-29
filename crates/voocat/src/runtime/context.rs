@@ -382,6 +382,7 @@ mod cases {
             title: title.into(),
             category: whisker_core::apps::Category::Browser,
             pid: 1,
+            rect: None,
             now: whisker_core::time::UnixMs(0),
         });
         let text = system_prompt(

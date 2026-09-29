@@ -6,6 +6,7 @@ pub mod apps;
 pub mod behavior;
 pub mod effect;
 pub mod event;
+pub mod gaze;
 pub mod geom;
 pub mod logging;
 pub mod mind;

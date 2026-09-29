@@ -253,6 +253,30 @@ pub fn sim_release(opts: &Opts, json: bool) -> io::Result<i32> {
     })
 }
 
+/// 测试用：注入密码框焦点信号。
+pub fn sim_password(state: Option<&str>, opts: &Opts, json: bool) -> io::Result<i32> {
+    let on = match state {
+        Some("on") => true,
+        Some("off") => false,
+        _ => {
+            return Err(crate::cli::usage(
+                "用法：voocat sim-password on|off [--id 实例]".into(),
+            ));
+        }
+    };
+    finish(
+        call(opts, json!({"cmd": "sim-password", "on": on})),
+        json,
+        |_| {
+            if on {
+                "已注入密码框聚焦".to_string()
+            } else {
+                "已取消密码框聚焦".to_string()
+            }
+        },
+    )
+}
+
 pub fn stop(opts: &Opts, json: bool) -> io::Result<i32> {
     let result = call(opts, json!({"cmd": "stop", "reason": "stop 命令"}));
     finish(result, json, |_| "已通知实例退出".to_string())

@@ -114,6 +114,8 @@ fn finite_pose(mut pose: Pose) -> Pose {
         (&mut pose.blush, d.blush),
         (&mut pose.tail_lift, d.tail_lift),
         (&mut pose.tail_wag, d.tail_wag),
+        (&mut pose.cover_eyes, d.cover_eyes),
+        (&mut pose.cover_peek, d.cover_peek),
     ];
     for (value, default) in scalars {
         if !value.is_finite() {
@@ -288,9 +290,10 @@ fn draw_sit(cv: &mut Canvas, pose: &Pose, look: &Look, body: Part) -> Option<()>
     let base = canvas::oval(72.0, 122.0, 156.0, 152.0)?;
     let torso = canvas::oval(82.0, 76.0, 150.0, 146.0)?;
     let typing = pose.prop == Prop::Keyboard;
+    let covering = pose.cover_eyes > 0.05;
     let paws_moving = pose.paw_lift[0] > 0.5 || pose.paw_lift[1] > 0.5;
-    if typing || paws_moving {
-        // 爪子要单画：要么搭在键盘上，要么正抬着。
+    if typing || paws_moving || covering {
+        // 爪子要单画：搭在键盘上、抬着，或者举到脸上捂眼。
         cv.outlined_union(&[&base, &torso], look.fur, look.outline, LINE, body_t);
     } else {
         // 两条前腿从胸口直落地面，与身体连成一体。
@@ -325,7 +328,9 @@ fn draw_sit(cv: &mut Canvas, pose: &Pose, look: &Look, body: Part) -> Option<()>
     if typing {
         draw_keyboard(cv, look, body_t)?;
     }
-    if typing || paws_moving {
+    if covering {
+        // 捂眼时前爪画在头前面，这里不画落地的腿。
+    } else if typing || paws_moving {
         front_paw(cv, 112.0, pose.paw_lift[0], look, body_t)?;
         front_paw(cv, 130.0, pose.paw_lift[1], look, body_t)?;
     } else {
@@ -444,8 +449,8 @@ fn draw_head(
         cv.fill(&inner, look.pink, ear_t);
     }
 
-    let head = canvas::oval(90.0, 34.0, 168.0, 104.0)?;
-    cv.outlined(&head, look.fur, look.outline, LINE, head_t);
+    let head_oval = canvas::oval(90.0, 34.0, 168.0, 104.0)?;
+    cv.outlined(&head_oval, look.fur, look.outline, LINE, head_t);
     // 头顶三道短纹，裁在头里免得戳出轮廓。
     let mut hb = PathBuilder::new();
     for x in [118.0, 130.0, 142.0] {
@@ -453,15 +458,47 @@ fn draw_head(
         hb.quad_to(x + 0.5, 41.0, x - 0.5, 47.0);
     }
     let marks = hb.finish();
-    cv.clipped(&head, head_t, |layer| {
+    cv.clipped(&head_oval, head_t, |layer| {
         if let Some(marks) = &marks {
             layer.stroke(marks, look.stripe, 4.5, Transform::identity());
         }
     });
 
     draw_face(cv, pose, look, head_t, gaze)?;
+    if pose.cover_eyes > 0.05 {
+        draw_cover_paws(cv, pose, look, head)?;
+    }
     if pose.mode == BodyMode::Lie && pose.eye_open < 0.2 {
         draw_zzz(cv, head_t)?;
+    }
+    Some(())
+}
+
+/// 输密码时举到眼前的双前爪；`cover_peek` 大于 0 时微微挪开一点，让眼睛从爪缝里偷瞄出来。
+fn draw_cover_paws(cv: &mut Canvas, pose: &Pose, look: &Look, head: Part) -> Option<()> {
+    let base_y = 112.0 - 46.0 * pose.cover_eyes;
+    let peek_dx = 5.0 * pose.cover_peek;
+    let peek_dy = 9.0 * pose.cover_peek;
+    let paws = [
+        (117.0 - peek_dx, base_y + peek_dy, -12.0),
+        (151.0 + peek_dx, base_y + peek_dy, 12.0),
+    ];
+    for (cx, cy, tilt) in paws {
+        let paw_t = head.rotated((cx, cy), tilt);
+        let paw = canvas::rounded_rect(cx - 12.0, cy - 11.0, cx + 12.0, cy + 16.0, 10.0)?;
+        cv.outlined(&paw, look.fur, look.outline, LINE, paw_t);
+        // 爪尖浅色与两道趾缝，让抬起的前爪一眼看得出是猫爪。
+        if let Some(tip) = canvas::oval(cx - 8.5, cy - 8.5, cx + 8.5, cy + 2.5) {
+            cv.fill(&tip, look.cream, paw_t);
+        }
+        let mut toes = PathBuilder::new();
+        for dx in [-3.5, 3.5] {
+            toes.move_to(cx + dx, cy - 9.5);
+            toes.line_to(cx + dx, cy - 3.5);
+        }
+        if let Some(toes) = toes.finish() {
+            cv.stroke(&toes, look.outline, 1.8, paw_t);
+        }
     }
     Some(())
 }
