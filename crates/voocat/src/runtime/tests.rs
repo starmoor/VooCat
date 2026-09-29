@@ -13,6 +13,7 @@ use super::*;
 
 mod brain;
 mod builtin;
+mod llm_fail;
 mod mod_tools;
 mod mods;
 
@@ -163,6 +164,7 @@ pub(super) fn app(
         last_save: MonoMs(0),
         mods: super::mods::Mods::empty(),
         brain: None,
+        llm_fail: crate::llm_fail::FailureReporter::default(),
         memory_without_brain: super::brain::Memory::default(),
         worker: Some(super::worker::Worker::spawn().unwrap()),
         modal_time: Duration::ZERO,

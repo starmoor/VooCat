@@ -412,8 +412,7 @@ impl App {
         self.feed(vec![Event::Reminders(list)])
     }
 
-    /// 大模型的结果回来了：执行它要做的工具，用它的话换掉规则版的话。失败只记日志，
-    /// 规则版的话已经说过，不用补。
+    /// 大模型的结果回来了：执行它要做的工具，用它的话换掉规则版的话；失败按结果表说并控频。
     pub(super) fn poll_brain(&mut self) {
         let outcomes = match self.brain.as_mut() {
             Some(brain) => brain.poll(),
@@ -422,23 +421,42 @@ impl App {
         for outcome in outcomes {
             match outcome.result {
                 Ok(result) => self.use_brain_reply(outcome.ask, result),
-                Err(e) => match outcome.ask {
-                    // 反应失败时规则版的话还在，什么都不用补。
-                    brain::Ask::React { .. } => {
-                        self.logger
-                            .warn("llm", &format!("大模型没回话，规则版的话已经说了：{e}"));
-                    }
-                    // 聊天失败时主人什么都没等到，命令行却已经回了“已转告”。猫得吭一声，
-                    // 不然看起来像没听见。原因只进日志，气泡里不报错。
-                    brain::Ask::Chat { .. } => {
-                        self.logger
-                            .warn("llm", &format!("大模型没回话，主人这句没答上：{e}"));
-                        let now = self.clock.mono();
-                        if self.world.speech(now).is_none() {
-                            self.world.say("喵……我刚走神了，等会儿再说？", now, 4000);
-                        }
-                    }
-                },
+                Err(e) => self.handle_brain_failure(outcome.ask, &e),
+            }
+        }
+    }
+
+    /// 大模型失败时的基础回应：按与开箱第四幕共用的结果表说，反应受频率控制，聊天必答。
+    fn handle_brain_failure(&mut self, ask: brain::Ask, e: &whisker_llm::client::LlmError) {
+        let kind = crate::llm_fail::CallFailure::from_error(e);
+        let now = self.clock.mono();
+        match ask {
+            brain::Ask::React { fallback, .. } => {
+                self.logger
+                    .warn("llm", &format!("大模型没回话，规则版的话已经说了：{e}"));
+                if !self.llm_fail.should_announce_react(kind, now) {
+                    return;
+                }
+                let rule_line = fit_speech(fallback.trim());
+                if self
+                    .world
+                    .speech(now)
+                    .is_some_and(|showing| showing != rule_line)
+                {
+                    self.logger
+                        .info("llm", "气泡里正说着别的，这次大模型失败先不插嘴");
+                    return;
+                }
+                self.llm_fail.mark_announced(kind, now);
+                self.world
+                    .say(kind.line(), now, crate::llm_fail::FAILURE_SPEECH_MS);
+            }
+            brain::Ask::Chat { .. } => {
+                self.logger
+                    .warn("llm", &format!("大模型没回话，主人这句没答上：{e}"));
+                let line = self.llm_fail.on_chat_failure(kind, now);
+                self.world
+                    .say(line, now, crate::llm_fail::FAILURE_SPEECH_MS);
             }
         }
     }
@@ -485,37 +503,59 @@ impl App {
         let now = self.clock.mono();
         match ask {
             brain::Ask::React { fallback, ms, .. } => {
-                // 没话，或者与规则版那句在屏幕上一模一样：规则版的已经说了，不重复。比截断后的，
-                // 手动提醒可以很长，模型照着字数上限截出同一句时不该再冒一次气泡。
-                if text.is_empty() || fit_speech(&text) == fit_speech(fallback.trim()) {
+                let rule_line = fit_speech(fallback.trim());
+                let same_or_empty = text.is_empty() || fit_speech(&text) == rule_line;
+                if same_or_empty && !self.llm_fail.needs_recovery() {
                     return;
                 }
                 // 气泡里正说着别的：mod 的话、对主人的回答，或者另一次回复。这句改写晚到了，
-                // 顶掉它就等于把那句吞了，宁可不说。气泡已经收了的话照样说，规则版那句早过去了。
-                let rule_line = fit_speech(fallback.trim());
+                // 顶掉它就等于把那句吞了，宁可不说。待恢复标记此时不消费，留到下次真正开口再报。
                 if self
                     .world
                     .speech(now)
                     .is_some_and(|showing| showing != rule_line)
                 {
-                    self.logger.info(
-                        "llm",
-                        &format!("气泡里正说着别的，这句换说法就不说了：{text}"),
-                    );
+                    if !same_or_empty {
+                        self.logger.info(
+                            "llm",
+                            &format!("气泡里正说着别的，这句换说法就不说了：{text}"),
+                        );
+                    }
                     return;
                 }
+                let recovered = self.llm_fail.on_success();
+                let spoken = match (recovered, same_or_empty) {
+                    (Some(prefix), true) => prefix.to_string(),
+                    (Some(prefix), false) => format!("{prefix}{text}"),
+                    (None, false) => text,
+                    (None, true) => return,
+                };
                 // 规则版的短话只有三秒，模型换的说法更长，又隔了几秒才到，至少给人五秒读完。
-                self.world.say(text, now, ms.max(5000));
+                self.world.say(spoken, now, ms.max(5000));
             }
             brain::Ask::Chat { text: user } => {
-                let reply = if text.is_empty() {
-                    "喵……我刚刚走神了。".to_string()
-                } else {
-                    text
+                // 空文本且没调任何工具时不算有效恢复，不把“接通了”与“走神了”拼在一起。
+                if text.is_empty() {
+                    let reply = if !result.tool_calls.is_empty()
+                        && let Some(recovered) = self.llm_fail.on_success()
+                    {
+                        recovered.to_string()
+                    } else {
+                        "喵……我刚刚走神了。".to_string()
+                    };
+                    self.world.say(reply.clone(), now, 6000);
+                    if let Some(brain) = self.brain.as_mut() {
+                        brain.remember_turn(user, reply);
+                    }
+                    return;
+                }
+                let spoken = match self.llm_fail.on_success() {
+                    Some(prefix) => format!("{prefix}{text}"),
+                    None => text.clone(),
                 };
-                self.world.say(reply.clone(), now, 6000);
+                self.world.say(spoken, now, 6000);
                 if let Some(brain) = self.brain.as_mut() {
-                    brain.remember_turn(user, reply);
+                    brain.remember_turn(user, text);
                 }
             }
         }

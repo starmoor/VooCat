@@ -146,6 +146,8 @@ struct App {
     mods: mods::Mods,
     /// 大模型，没配就是 None，规则版兜底。
     brain: Option<brain::Brain>,
+    /// 大模型失败时的播报频率与恢复提示。
+    llm_fail: crate::llm_fail::FailureReporter,
     /// 没配大模型时记忆放在这里，配上以后搬进脑子。
     memory_without_brain: brain::Memory,
     /// 会等锁的小事在它上面做。起不来就是 None，加提醒的工具会报没写。
@@ -403,6 +405,7 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         last_save: MonoMs(0),
         mods,
         brain: None,
+        llm_fail: crate::llm_fail::FailureReporter::default(),
         memory_without_brain: brain::Memory::default(),
         worker,
         modal_time: Duration::ZERO,
@@ -471,6 +474,12 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         Err(e) => {
             app.logger
                 .warn("run", &format!("大模型配置有问题，先用规则版：{e}"));
+            if let Some(kind) = crate::llm_fail::CallFailure::from_config_error(&e) {
+                let now = app.clock.mono();
+                if let Some(line) = app.llm_fail.on_react_failure(kind, now) {
+                    app.world.say(line, now, crate::llm_fail::FAILURE_SPEECH_MS);
+                }
+            }
             app.memory_without_brain = memory;
         }
     }
