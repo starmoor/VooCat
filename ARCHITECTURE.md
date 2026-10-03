@@ -1,6 +1,8 @@
 # 架构
 
-> 给 AI 和新读者的地图：先看分层与数据边界，再按文件索引定位。索引由 `cargo run -p xtask -- index` 生成，别手改表格。
+> 给 AI 和新读者的地图：先用 `AGENTS.md` 任务路由定位，再按需跳读下方章节。索引由 `cargo run -p xtask -- index` 生成，别手改表格。
+>
+> **章节速查**：§1 分层与所有权 · §2 时间与帧率 · §3 控制协议 · §4 感知 · §5 行为/骨骼/数值 · §6 心思与档案 · §7 大模型 · §8 mod · §9 构建部署 · §10 硬红线与暗坑 · §11 文件索引
 
 ## 1. 分层与数据边界
 
@@ -14,13 +16,13 @@
 
 | 层 | crate | 能依赖 | 不能做 |
 |---|---|---|---|
-| 内核 | whisker-core | 无依赖 | 碰文件、网络、窗口。`Pose` 放这里，它是内核算出来的状态 |
+| 内核 | whisker-core | 无（零外部依赖） | 碰文件、网络、窗口。`Pose` 与 `RigPose` 放这里，是内核算出来的状态 |
 | 渲染 | whisker-render | core | 碰 OS，决定什么时候画 |
 | 契约 | whisker-platform | core、render | 出现任何 OS 类型。`Surface` 与 `ControlListener` 是运行时认得的全部平台能力 |
 | 平台层 | whisker-platform-win | platform、render、core、windows crate | 写业务判断，只翻译事实与执行效果 |
 | 产品 | voocat | 以上全部 | 把业务写进命令文件。主循环在 `runtime` |
-| 大模型 | whisker-llm | 无 | 碰 OS、碰内核。唯一调用方是 `voocat/src/runtime/brain.rs`，见第 7 节 |
-| mod | whisker-mod | 无，带 mlua | 碰 OS、碰内核。mod 只能交意图，唯一调用方是 `voocat/src/runtime/mods.rs`，见第 8 节 |
+| 大模型 | whisker-llm | 无内部 crate（`ureq`、`serde`、`serde_json`） | 碰 OS、碰内核。唯一调用方是 `voocat/src/runtime/brain.rs`，见第 7 节 |
+| mod | whisker-mod | 无内部 crate（`mlua`、`serde`、`serde_json`、`toml`、`flate2`） | 碰 OS、碰内核。mod 只能交意图，唯一调用方是 `voocat/src/runtime/mods.rs`，见第 8 节 |
 
 运行时主循环在 `voocat/src/runtime`，每一轮做三件事：
 
@@ -37,7 +39,7 @@
 - 位置、穿透状态、动画状态归 `World`，只有主线程能改。
 - 最近一帧的像素归运行时，命中测试用它。
 - 控制通道的线程只做转发。回复由主循环生成，管道线程最多等 5 秒。
-- 会等锁的事交后台线程做，现在只有加提醒。结果经 channel 回主循环收尾，主循环上没有会等上一秒以上的调用。
+- 会等锁或耗时的事交后台线程做（`runtime/worker.rs`），目前包含加提醒与开箱第四幕大模型探活。结果经 channel 回主循环收尾，主循环上没有会等上一秒以上的调用。
 - 跨实例的数据归共享目录，传感器中枢是唯一写者。
 - 大模型 key 只存全局配置，实例档案里不存。
 - mod 的 Lua 状态归 `ModHost`，只有主线程进得去。mod 读到的现状是进回调之前刷的一份快照，回调里拿不到内核，只能交意图。
@@ -47,13 +49,13 @@
 - `MonoMs`：进程内单调毫秒，只用于间隔与超时。
 - `UnixMs`：墙钟毫秒，用于落盘与时间语义。内核的墙钟由启动时刻加单调流逝推算，系统时间被回拨也不会倒流。
 - 本地日与本地时刻由 `local_parts(unix, offset)` 算，偏移由平台层按时刻给出，内核不算时区。
-- 帧率不固定。`World::ms_until_wake` 给出下一次醒来的时间：静止约 12 帧，眨眼约 30 帧，光标贴着猫时每 16 毫秒轮询一次。
+- 帧率不固定。`World::ms_until_wake` 给出下一次醒来的时间：动作、拖拽、坠落、落地特效、骨架回弹、开箱与眨眼约 60 帧（16 ms），醒着待机约 30 帧（33 ms），深睡约 12 帧（83 ms）；光标距窗口 96 像素内每 16 毫秒轮询一次，远离时每 80 毫秒。
 
 ## 3. 控制协议
 
 - 命名管道 `\\.\pipe\voocat-<id>`，一行 JSON 请求换一行 JSON 回复。第一个建出管道的实例独占这个 id，所以同 id 只能起一个实例。
-- 正式命令有 status、stop、shot、frame、chat、reload-reminders、mod-list、mod-reload。命令行还有 reminder list|add|remove、llm ping 与 mod check|import|export|disable|enable，后面几个不连实例也能跑。管道上的命令定义在 `runtime/control.rs`，不起实例也能跑的在 `commands/` 下。
-- 测试命令都以 `sim-` 开头，往运行时注入事件：sim-cursor、sim-drag、sim-release、sim-focus、sim-idle、sim-session、sim-clock、sim-password、sim-say、sim-action。sim-tool 调一个工具，走大模型调工具的同一条路。命令行帮助里有每个的参数。事件回放测试也从这里进。
+- 正式命令有 status、stop、shot、frame、chat、reload-reminders、reload-settings、mod-list、mod-reload、peer-ping。命令行还有 reminder list|add|remove、settings show|set、instance list|start|stop、llm ping、mod check|import|export|disable|enable、render、bench 与 selftest。管道上的命令定义在 `runtime/control.rs`，独立命令在 `commands/` 下。
+- 测试命令都以 `sim-` 开头，往运行时注入事件：sim-cursor、sim-drag、sim-release、sim-focus、sim-idle、sim-session、sim-clock、sim-password、sim-say、sim-action、sim-onboard、sim-text、sim-call。sim-tool 调一个工具，走大模型调工具的同一条路。命令行帮助里有每个的参数。事件回放测试也从这里进。
 - 猫说了什么、换了什么行为、调了什么工具都记进实例日志，target 依次是 `say`、`behavior`、`tool`；大模型没回话的原因 target 是 `llm`。气泡只停几秒，轮询状态看不到，复盘要看日志。
 - 从 SSH 的 session 0 可以直接连交互会话里实例的管道。
 
@@ -83,7 +85,7 @@
 
 行为层在内核里，`whisker-core/src/behavior.rs`。输入是感知现状、数值与时间，输出是行为、窗口该挪到哪、这一帧的姿态和要说的话。
 
-- 行为有睡、发呆、走动、盯着鼠标、追、扑、敲键盘、伸懒腰。累了或醒够随机预算就回窝，猫没耐心。一觉最多睡 6 到 12 分钟。话还挂在头上的时候不起回窝的念头，累坏的猫被叫醒后不会第二拍又睡着。
+- 行为有睡（`Sleep`）、发呆（`Idle`）、走动（`Walk`）、盯着鼠标（`Watch`）、追（`Chase`）、扑（`Pounce`）、敲键盘（`Type`）、伸懒腰（`Stretch`）、打招呼（`Greet`）、蹭蹭（`Nuzzle`），共 10 种。累了或醒够随机预算就回窝，猫没耐心。一觉最多睡 6 到 12 分钟。话还挂在头上的时候不起回窝的念头，累坏的猫被叫醒后不会第二拍又睡着。
 - 地面线与夹取按窗口所在的那块屏算，`World::area` 给出它；所有屏工作区的并集只是拖动时的活动范围。各屏高度不同时按并集算，猫在矮屏上游走会走到屏幕下沿外面。窗口换了屏，窝搬到新屏的右下角。
 - 菜单与外部动作带着发生的时刻进内核。菜单开着的时候不走节拍，拿上一拍的时刻当现在，气泡的截止时刻会落在菜单打开之前。
 - 光标离头不到 300 逻辑像素且每秒超过 140 像素，兴趣开始涨；过四分之一先盯着看，涨满就追，追到了扑一下。追 7 秒没追上就算了。
@@ -92,8 +94,10 @@
 - 发呆 9 到 16 秒后起身到附近走一趟。
 - 只有发呆与盯着看时猫跟着光标转身。其余行为保持进入时的朝向，内核让动画层与行为层的朝向一致。
 - 视线与输密码捂眼在 `whisker-core/src/gaze.rs`：分段注视按活跃与发呆控制占空比，按权重在光标、活动窗口与周围之间切换，光标快动时立刻捕捉，同时提供 `World::look_at` 给开箱铭牌与多猫互动；密码框聚焦时停活动、捂眼、安静、暂停注视与敲键盘，失焦后先从爪缝偷瞄再放爪，不叫醒睡着的猫。
-- 数值在 `stats.rs`：饥饿、口渴、疲劳、肥胖、开心按小时速率积分，变量之间线性牵制，睡觉用另一组速率。积分内部切成不超过 5 分钟的小步，补算几小时与逐帧推进结果一致。基因系数让每只猫节奏不同。
-- 姿态在 `pose.rs`：站、坐、趴三种形态，腿、尾、耳、视线、前爪、道具都是参数。动画层给呼吸、眨眼、视线，行为层改动作部分。
+- 数值在 `stats.rs`：饥饿、口渴、疲劳、肥胖、开心、健康、肌肉量七个变量按小时速率积分，变量之间线性牵制，睡觉用另一组速率。积分内部切成不超过 5 分钟的小步，补算几小时与逐帧推进结果一致。基因系数让每只猫节奏不同。
+- 姿态在 `pose.rs`：站、坐、趴三种形态，腿、尾、耳、视线、前爪、道具、情绪、项圈与特效强度都是参数。动画层给呼吸、眨眼、视线，行为层改动作部分。
+- 骨骼在 `rig.rs`：`RigPose` 与 `RigBlender` 把 `Pose` 映射为 2D 主动布娃娃骨骼（2-Bone 解析 IK 四肢、四节点尾巴与弹簧惯性混合），渲染管线按 `Pose -> RigPose -> cat::draw_rig_at` 绘制。
+- 拖拽松手后（`world.rs`）不直接掉到屏幕底边，而是在松手位置下方坠落一小段（`DROP_OFFSET_Y = 44.0` 逻辑像素，乘缩放并夹在 `floor_y` 以内），到达后触发压扁缓冲、临时地面与扬尘渐隐；`behavior.rs` 后续触发自主移动时目标纵坐标仍取 `floor_y`。
 - 说话用 `World::say`，`ms` 毫秒后自己收起，超过 48 字截掉加省略号。睡着时先坐起来再说；大模型隔几秒才接话，那时猫可能已经回窝。
 - 渲染时窗口上方 96 逻辑像素放气泡，下方 192 是猫。气泡过高会缩字号，最矮字号还放不下就顶着窗口上沿，宁可盖住猫。
 
@@ -106,7 +110,7 @@
 - 只有主人在时才按时间提醒。提醒到了会把睡着的猫叫醒。
 - 解锁与远程连接等于回来。走的时刻是最后一次输入、锁屏或远程断开里最早的那个边界：人已经不在时又锁屏或断开，沿用更早的时刻，中间人没有回来过。离开不到一分钟不打招呼。午饭与晚饭时段回来问吃了什么，出去三小时以上说好久不见。
 - 早上好一天一次，只在 5 点到 11 点说，排在喝水提醒前面。电脑重启与睡眠唤醒都有信号，睡眠唤醒超过半小时才提一句。
-- 右键菜单有摸头、喂食、喂水、玩一会儿、给零食、退出。前五项改数值并让猫说一句开心话。
+- 右键菜单有摸头、喂食、喂水、玩一会儿、给零食、调试面板、再看一次开箱、设置、退出（共 9 项，定义在 `world.rs` 的 `MENU_ACTIONS` 与 `MENU_*` 常量）。前五项改数值并让猫说一句开心话。
 - 实例档案在 `<数据根>/instances/<id>/profile.json`，存数值、位置、窝、心思进度与关于主人的记忆。每 30 秒与退出时写，先写临时文件再改名。启动时读回，离线时间猫当成睡了一觉补算，最多八小时；电脑重启过就补一个开机信号。运行中睡眠唤醒也补算，一拍的 dt 最多算五秒，不补的话睡一夜数值不动。坏档案改名成 `.broken` 后照常启动。
 - 手动提醒在 `<数据根>/config/reminders.json`，命令行改完会通知运行中的实例重读。
 
@@ -157,7 +161,7 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 
 - SSH 落在 session 0，建窗口、查光标、整屏 BitBlt 一律被拒绝，带窗口的实例只能经 `scripts/dev.sh launch` 投到交互会话。被拒绝的调用与计划任务的写法见 `~/MyProjects/WINDOWS.md` 的「连接」。
 - 交互会话若是断开连接的 RDP 会话，同样没有输入桌面：光标查询报拒绝访问，整屏截取报句柄无效。实例会降级成不跟随鼠标。验证上屏用 `voocat frame`，验证交互用 `sim-*`。真实鼠标消息这条路径要在会话连着时验。
-- 正在运行的 exe 不能被覆盖。`scripts/dev.sh push` 会先停默认 id 的实例。
+- 正在运行的 exe 不能被覆盖。`scripts/dev.sh push` 会先优雅停掉远端所有运行中的 `voocat` 实例，再强杀残留进程与 `VooCat-*` 计划任务，并等待 `voocat.exe` 独占句柄释放后再覆盖；`scripts/dev.sh deploy [--debug] [--launch [id]]` 串联 `build`、`push` 与可选 `launch`。
 - `scripts/dev.sh run` 在远端命令末尾加 `exit $LASTEXITCODE`，pwsh 自己的退出码不跟原生命令走，不加的话 2、3、4 都到不了 Mac。
 
 ### 窗口、输入与 windows crate
@@ -171,10 +175,13 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 - 前台进程的路径按 pid 缓存 60 秒。pid 会被新进程复用，一直记着会把新进程的窗口记在旧程序名下。只过了交叉编译的 clippy，Windows 上未实测。
 - 断开的 RDP 会话里感知器照样装得上，`GetLastInputInfo` 也读得到，只是没有输入可收；`GetCursorPos` 读不到。验证感知逻辑用 `sim-focus`、`sim-idle`、`sim-session` 注入。
 - 枚举桌面窗口要排除被 DWM 隐藏的与工具窗口，否则名册里全是看不见的东西。
+- DPI 与 RDP：`monitors::monitors()` 入口必须先调 `window::init_dpi()` 开启 Per-Monitor V2，否则枚举早于建窗时会拿到虚拟化逻辑坐标。`WM_SETTINGCHANGE`（`SPI_SETWORKAREA`）以及 `SessionEvent::RemoteConnect` / `Unlock` / `Resume` 都会触发重新布局；跨不同 DPI 显示器拖拽时，`driver::follow_monitor` 按新旧倍率等比换算 `drag_anchor`。三个原生 Win32 辅助窗（`settings_dialog.rs`、`debug_window.rs`、`onboard_input.rs`）目前仍使用 96-DPI 硬编码像素尺寸。
 
 ### 渲染
 
 - tiny-skia 的 `post_*` 表示后执行：`a.post_concat(b)` 先 a 后 b，与 Skia 的同名方法含义相反。拼变换时从左往右读就是执行顺序。
+- 镜像必须在最后：`draw_head_rig` 与 `draw_cover_paws_rig` 等子部位必须先在 192×192 朝右局部空间完成绕支点旋转、头部平移与歪头，**最后**再 `.post_concat(base)` 做水平镜像或转身缩放。若先镜像再绕未镜像支点旋转，右耳支点 `x = 147.5` 与镜像后位置 `x = 44.5` 相距 103 逻辑像素，转动时会直接飞离头部。
+- 旋转角度单位统一为**度**：`Pose` / `RigPose` 中 `head_tilt`、`ear_l`、`ear_r`、`tail_lift`、`tail_wag`、`body_tilt` 均按度解释（仅 `lick_phase` 等相位字段为弧度）。注意历史上 `commands/render.rs:233-249`、`behavior.rs:645-646`、`onboard.rs:800-802,837-838` 残留了极小的类弧度赋值，改动作时不要照抄。
 - `Canvas::clipped` 里的内容与裁剪形状共用同一个局部坐标系，靠 view 变换跟随。闭包里画的东西必须用裁剪形状的坐标，不能用画布坐标。
 - 猫朝左时整只镜像，头在窗口的另一侧。`World::head_center` 跟着翻，画脸时的视线偏移也要翻。头的位置按身体形态取自 `BodyMode::head_center`，渲染与内核共用这一个出处。
 - 绕支点的变换，比如压扁、歪头、甩尾，必须先在猫自己的 192×192 坐标系里算完，再整体平移到窗口里的落点。先平移再变换，支点会跑到猫头顶上方 96 像素处。
@@ -188,7 +195,8 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 
 - 帧与轮询是两回事。`ms_until_wake` 取“到下一帧”与“轮询间隔”里更早的，`tick_due` 才决定要不要推进节拍；窗口消息与轮询会把主循环提前叫醒，那时只更新状态，不多画帧。
 - 控制管道显式设安全描述符，只放行本用户、SYSTEM 与管理员。默认描述符放行所有账户。
-- 服务端一次只接一个客户端，等连接与读请求都没有超时：连上不发话的客户端会卡死整条通道。成帧逻辑在 `whisker-platform-win` 里，Mac 上编译成空的，测不到。多实例之前先加固，见路线图 R7。
+- 控制管道成帧逻辑在 `whisker-platform::framing`（可跨平台测试），Windows 侧 `whisker-platform-win::pipe` 在 R7 已改为重叠 IO（`FILE_FLAG_OVERLAPPED`），等连接、读请求、写回复与客户端整轮均带超时（`SERVER_CONNECT_TIMEOUT` / `SERVER_READ_TIMEOUT` / `SERVER_WRITE_TIMEOUT` / `CLIENT_TIMEOUT`），非完成路径会先 `CancelIoEx` 再释放栈上 `OVERLAPPED`。
+- 单元测试中 `voocat` 的 `runtime::tests::onboard::*`（3 项）与 `whisker-llm` 的 `client::tests::*`（7 项）会绑定 `127.0.0.1:0` 本地回环假服务，离线沙箱会报 `PermissionDenied`，需允许本地网络后再验。
 - 退出前等 200 毫秒，让管道线程把最后一句回复写完。退出前先放开请求通道，最后这 200 毫秒里来的请求立刻收到“实例正在退出”。
 - 控制管道的线程只在出错时退出，退出前把原因写进共享的一格，主循环下一拍记一条 error。以前只往 stderr 写一句，经计划任务投出去的实例没人看 stderr，之后 `status`、`stop` 从此连不上却查不出原因。
 - 请求办完了回复却送不出去，记一条 warn。主循环被卡住超过 5 秒时命令行已经按超时回去，请求照样办了，`stop` 是典型。超时的请求没有取消机制，只是留了痕。
