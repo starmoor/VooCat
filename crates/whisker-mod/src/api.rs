@@ -1,4 +1,4 @@
-//! 宿主接口：mod 眼里的 `voocat` 表。登记类只在 init.lua 里有效，动作类逐个查权限，
+//! 宿主接口：mod 眼里的 `voocat` 表，登记类仅在 init.lua 有效，动作类逐个查权限。
 //! 交出的意图先攒着，回调平安跑完才交给运行时，中途出错就全丢。
 
 use std::{cell::RefCell, io, rc::Rc};

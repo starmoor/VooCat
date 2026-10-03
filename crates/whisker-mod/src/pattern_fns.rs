@@ -1,4 +1,5 @@
-//! 模式函数：`string.find`、`match`、`gmatch`、`gsub` 的参数与返回值，与 Lua 自带的一模一样，
+//! 模式函数：为 Lua 暴露 `string.find`、`match`、`gmatch`、`gsub` 兼容封装。
+//! 参数与返回值与 Lua 自带的一模一样，
 //! 匹配交给 `pattern` 里带步数上限的实现。字面查找走线性那条路，不受走模式时的 8 KB 上限管。
 //! 凡是活得比一次调用久的东西都放在 Lua 的堆上，Rust 这边的内存 Lua 的上限看不见。
 

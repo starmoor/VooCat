@@ -912,6 +912,7 @@ fn draw_head_rig(
     base: Transform,
     origin: (f32, f32),
 ) -> Option<()> {
+    // 必须先在朝右局部空间完成平移与歪头，最后再 post_concat(base) 镜像，否则朝左时支点错位（见 ARCHITECTURE.md §10）。
     let head_local =
         Transform::from_translate(rig.head[0] - HEAD_CENTER.0, rig.head[1] - HEAD_CENTER.1)
             .post_concat(canvas::rotate_about(

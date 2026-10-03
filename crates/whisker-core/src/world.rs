@@ -32,7 +32,7 @@ pub const MENU_ITEMS: &[&str] = &[
     "设置…",
     "退出 VooCat",
 ];
-/// 菜单前几项对应的动作，后面依次是调试面板、设置与退出。
+/// 菜单前几项对应的动作，后面依次是调试面板、再看一次开箱、设置与退出。
 pub const MENU_ACTIONS: &[Action] = &[
     Action::Pet,
     Action::Eat,

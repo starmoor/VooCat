@@ -230,7 +230,7 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 | crates/voocat/src/cli.rs | 子命令解析与分发。手写而不用 clap：命令很少，省依赖，AI 也能一眼看完。 | 654 |
 | crates/voocat/src/commands/bench.rs | bench：headless 性能剖析与 24 小时模拟稳定性压测。 | 556 |
 | crates/voocat/src/commands/control.rs | status、stop、shot、frame 与 sim-*：命令行通过控制通道和运行中的实例对话。sim-* 是测试用的注入。协议见 `runtime::control`。 | 392 |
-| crates/voocat/src/commands/instance.rs | `voocat instance list|start|stop`：列出已知与运行中的实例、拉起新猫或停止指定实例。 | 96 |
+| crates/voocat/src/commands/instance.rs | `voocat instance list\|start\|stop`：列出已知与运行中的实例、拉起新猫或停止指定实例。 | 96 |
 | crates/voocat/src/commands/llm.rs | llm：探活与看配置。chat：跟猫说一句话，回答出现在猫的气泡与日志里。 | 92 |
 | crates/voocat/src/commands/mod.rs | 子命令实现。每个命令一个文件，对外只有 `run`。 | 26 |
 | crates/voocat/src/commands/mod_switch.rs | mod 的停用与启用：在 mods 目录里放或拿走一个记号文件，再让运行中的实例重载。 | 64 |
@@ -239,7 +239,7 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 | crates/voocat/src/commands/reminder.rs | reminder：手动定时提醒的增删查。改完提醒正在跑的实例重读一遍，没在跑也不报错。 | 314 |
 | crates/voocat/src/commands/render.rs | render：headless 把猫画成 PNG。不建窗口，SSH 会话里也能验渲染结果。 | 400 |
 | crates/voocat/src/commands/selftest.rs | selftest：headless 自检，不建窗口。每项检查有名字、结果与细节，`--json` 给 AI 读。 | 146 |
-| crates/voocat/src/commands/settings.rs | `voocat settings show|set`：查看或修改音量、静音、开机自启与大模型配置，并通知运行中的实例热重载。 | 175 |
+| crates/voocat/src/commands/settings.rs | `voocat settings show\|set`：查看或修改音量、静音、开机自启与大模型配置，并通知运行中的实例热重载。 | 175 |
 | crates/voocat/src/commands/usage.rs | usage：读某一天的使用记录并汇总。默认今天。没有记录的日子按零算，不报错。 | 160 |
 | crates/voocat/src/crash.rs | 崩溃报告与启动自检清理：捕获未处理 panic 写脱敏报告，启动时清理过期日志、崩溃记录与孤儿临时文件。 | 437 |
 | crates/voocat/src/instances.rs | 多实例管理：列出已知与运行中的猫、分配新编号、拉起新实例与通过控制管道停止实例。 | 215 |
@@ -280,7 +280,7 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 | crates/whisker-core/src/event.rs | 内核输入事件。平台层、IO 线程、mod、大模型的一切输入都归一成 Event，内核只吃这一种。 | 134 |
 | crates/whisker-core/src/gaze.rs | 分段注视与输密码捂眼状态机：控制视线节奏、多目标权重、快速光标捕捉，以及密码框聚焦时的捂眼与偷瞄。 | 623 |
 | crates/whisker-core/src/geom.rs | 几何：整数像素的点与矩形。内核与平台层共用的纯数据，坐标都是屏幕物理像素。 | 113 |
-| crates/whisker-core/src/lib.rs | 引擎内核：事件与效果模型、几何、姿态、动画、感知状态机、软件分类、世界状态机、时间、日志、目录约定。 | 21 |
+| crates/whisker-core/src/lib.rs | 引擎内核：事件/效果、几何、姿态、2D 骨骼、动画、行为、注视、开箱、数值、心思、感知、软件分类、世界状态机与基础约定。 | 21 |
 | crates/whisker-core/src/logging.rs | 日志：JSON 行，同时写 stderr 与日志文件。带 target 字段，AI 用一条命令就能按模块过滤。 | 150 |
 | crates/whisker-core/src/mind/tests.rs | 心思的单元测试：每条规则什么时候想说话、说的是哪一类、什么时候不说。 | 361 |
 | crates/whisker-core/src/mind.rs | 心思：规则版的提醒与问候。看信号、时间与数值，决定要不要叫醒猫、想说哪一类话。 | 390 |
@@ -289,8 +289,8 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 | crates/whisker-core/src/perceive/tests.rs | 感知状态机：把传感器事件攒成“现在是什么情况”的单元测试。 | 477 |
 | crates/whisker-core/src/perceive.rs | 感知状态机：把传感器事件攒成“现在是什么情况”。光标、输入活跃度、焦点时段、在场状态、电源。 | 531 |
 | crates/whisker-core/src/pose.rs | Pose：猫的全部可动参数。动画就是随时间改这些数，画法只读它们。 | 306 |
-| crates/whisker-core/src/rig.rs | 2D 主动布娃娃骨骼系统（Active Ragdoll）与惯性融合混合器： | 1146 |
-| crates/whisker-core/src/stats/tests.rs | 数值模型：饥饿、口渴、疲劳、肥胖、开心五个变量，按小时速率积分，变量之间互相牵制的单元测试。 | 130 |
+| crates/whisker-core/src/rig.rs | 2D 主动布娃娃骨骼系统（Active Ragdoll）与惯性融合混合器，含 2-Bone IK 四肢与弹簧过渡。 | 1146 |
+| crates/whisker-core/src/stats/tests.rs | 数值模型：七个变量按小时速率积分及互相牵制的单元测试。 | 130 |
 | crates/whisker-core/src/stats.rs | 数值模型：饥饿、口渴、疲劳、肥胖、开心、健康、肌肉量七个变量，按小时速率积分，变量之间互相牵制。 | 576 |
 | crates/whisker-core/src/time.rs | 时间约定：内核只认两种毫秒数，进程内单调时钟和墙钟。间隔与超时用前者，落盘和时间语义用后者。 | 151 |
 | crates/whisker-core/src/usage.rs | 使用记录的汇总：把一天的焦点时段按类目与软件加总，给 status、提醒与认知识别用。 | 102 |
@@ -307,7 +307,7 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 | crates/whisker-llm/src/provider.rs | 服务商预设与配置。统一按 OpenAI 兼容格式说话，差别只在地址、模型与几个开关。 | 216 |
 | crates/whisker-llm/src/sse.rs | SSE 流的解析：把一行行 `data:` 攒成文字、推理与工具调用。 | 241 |
 | **whisker-mod** | | |
-| crates/whisker-mod/src/api.rs | 宿主接口：mod 眼里的 `voocat` 表。登记类只在 init.lua 里有效，动作类逐个查权限， | 468 |
+| crates/whisker-mod/src/api.rs | 宿主接口：mod 眼里的 `voocat` 表，登记类仅在 init.lua 有效，动作类逐个查权限。 | 468 |
 | crates/whisker-mod/src/assets.rs | 素材：mod 读自己目录里的文件。名字只能是文件名，不许带路径，大小有上限。 | 126 |
 | crates/whisker-mod/src/error.rs | mod 侧的错误：哪个 mod、出了什么事。装不上与跑出错分开，前者整个 mod 不加载。 | 60 |
 | crates/whisker-mod/src/host/bundled.rs | 内置 mod 的测试：从编进程序的文本里装、盘上的同 id 目录压过它、记号文件停用、个数上限留位子。 | 167 |
@@ -317,13 +317,13 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 | crates/whisker-mod/src/host/tools.rs | 宿主的工具与信号钩子的测试：名字与参数的规矩、停用后的报错、信号钩子收到的字段。 | 169 |
 | crates/whisker-mod/src/host.rs | 宿主：管 mod 的沙箱与登记结果，把工具调用、钩子、定时器派进去，把意图收出来。 | 429 |
 | crates/whisker-mod/src/intent.rs | 意图：mod 想让猫做的事。运行时把它们翻成内核的 Event，mod 自己碰不到内核。 | 44 |
-| crates/whisker-mod/src/lib.rs | mod 宿主：读 `mod.toml`，在每个 mod 自己的 Lua 沙箱里跑 `init.lua`， | 26 |
+| crates/whisker-mod/src/lib.rs | mod 宿主：在隔离的 Lua 沙箱中加载 `mod.toml` 与 `init.lua` 并收集意图。 | 27 |
 | crates/whisker-mod/src/manifest.rs | `mod.toml`：一个 mod 的身份、权限与预算。字段写错、id 不合规都在这里拦下。 | 257 |
 | crates/whisker-mod/src/pack/tests.rs | mod 包的测试：打包与解包来回、别处做的 zip 也认、危险的路径与超限都被拦下，而且拦下时盘上不留东西。 | 615 |
 | crates/whisker-mod/src/pack.rs | mod 包：一个 mod 目录打成 zip，或者把 zip 解开成文件。 | 632 |
 | crates/whisker-mod/src/pattern/cases.rs | 模式匹配的测试：与 Lua 自带的 C 实现逐例对照返回值与报错，另验步数上限把病态模式截住。 | 350 |
-| crates/whisker-mod/src/pattern.rs | Lua 模式匹配的 Rust 实现，带步数上限。Lua 自带的跑在 C 里，病态模式一回溯就能把主循环卡住几秒到几小时： | 536 |
-| crates/whisker-mod/src/pattern_fns.rs | 模式函数：`string.find`、`match`、`gmatch`、`gsub` 的参数与返回值，与 Lua 自带的一模一样， | 462 |
+| crates/whisker-mod/src/pattern.rs | Lua 模式匹配的 Rust 实现，带步数上限以防病态回溯卡死主循环。 | 537 |
+| crates/whisker-mod/src/pattern_fns.rs | 模式函数：为 Lua 暴露 `string.find`、`match`、`gmatch`、`gsub` 兼容封装。 | 463 |
 | crates/whisker-mod/src/sandbox/cases.rs | 沙箱的测试：读盘的函数不在、`__gc` 挂不上、`pcall` 循环绕不过预算、墙钟拦得住 C 函数循环、表转 JSON 的边界。 | 362 |
 | crates/whisker-mod/src/sandbox.rs | Lua 沙箱：白名单标准库、指令预算、墙钟上限。一个 mod 一个实例，全局表互相看不见。 | 388 |
 | crates/whisker-mod/src/testkit.rs | 测试公用的东西：带进程号与自增序号的临时 mods 目录、往里写 mod 与起宿主的助手、模式匹配的原味对照。 | 132 |
@@ -341,7 +341,7 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 | **whisker-platform-win** | | |
 | crates/whisker-platform-win/src/autostart.rs | 开机自启：写入或删除当前用户的 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\VooCat`。 | 132 |
 | crates/whisker-platform-win/src/capture.rs | 屏幕截取：把屏幕上一块矩形抓成 Frame。会话没有连接显示设备时整屏抓取会失败，比如 RDP 断开后的会话。 | 125 |
-| crates/whisker-platform-win/src/debug_window.rs | 原生 Win32 实时数值调试窗口：双缓冲 GDI 绘制，零闪烁展示饥饿、口渴、疲劳、肥胖、 | 606 |
+| crates/whisker-platform-win/src/debug_window.rs | 原生 Win32 实时数值调试窗口：双缓冲 GDI 零闪烁展示猫的七项数值、体重、性格与实时状态。 | 606 |
 | crates/whisker-platform-win/src/desktop.rs | 可见顶层窗口的快照：矩形、标题、所属程序、是否最小化。给“躲到窗口后面探头”“沿窗口边走”这类行为用。 | 90 |
 | crates/whisker-platform-win/src/focus.rs | 前台窗口：谁在前台、属于哪个进程、标题是什么。用 WinEvent 钩子等切换事件，不轮询。 | 257 |
 | crates/whisker-platform-win/src/hooks.rs | 全局输入钩子：低级鼠标与键盘。只统计活动量，不记键码也不记内容。 | 113 |
@@ -364,13 +364,13 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 | crates/whisker-render/src/bubble.rs | 气泡：圆角对话框加一条指向猫的尾巴，里面排好文字。整块透明背景，画在猫的窗口里。 | 123 |
 | crates/whisker-render/src/canvas.rs | Canvas：tiny-skia 的薄封装。统一线型、路径构造与裁剪，画法代码只管形状与颜色。 | 461 |
 | crates/whisker-render/src/cat/tests.rs | 默认猫画法的单元测试。 | 213 |
-| crates/whisker-render/src/cat.rs | 默认猫的程序化骨骼画法。坐标是 192×192 的逻辑画布，猫朝右，朝左时整体镜像。 | 1287 |
+| crates/whisker-render/src/cat.rs | 默认猫的程序化骨骼画法。坐标是 192×192 的逻辑画布，猫朝右，朝左时整体镜像。 | 1288 |
 | crates/whisker-render/src/frame.rs | Frame：一块预乘 alpha 的 RGBA 像素，内核与平台层之间搬运画面的唯一格式。 | 136 |
 | crates/whisker-render/src/lib.rs | 渲染：把姿态与文字画成预乘 RGBA 像素。纯计算，不碰 OS，headless 与各平台共用。 | 10 |
 | crates/whisker-render/src/look.rs | 配色包：把 mod 用 `voocat.look` 交来的一张表合进猫的配色。 | 198 |
-| crates/whisker-render/src/props.rs | 开箱道具的画法：包裹、铭牌、罐头电话、信号波纹。坐标是猫那块 192×192 的逻辑画布， | 786 |
+| crates/whisker-render/src/props.rs | 开箱道具的画法：包裹、铭牌、罐头电话、信号波纹。 | 787 |
 | crates/whisker-render/src/scene.rs | 整窗合成：上面 96 给气泡，下面 192 是猫。窗口的像素就是这里画出来的。 | 392 |
 | crates/whisker-render/src/text.rs | 文字：用系统字体把一段话排成行再栅格化。逐字符排版，中文够用，不做连写与复杂断词。 | 519 |
 | **xtask** | | |
-| crates/xtask/src/main.rs | 仓库工具：生成并校验 ARCHITECTURE.md 的文件索引。`cargo run -p xtask -- index [--check]`。 | 153 |
+| crates/xtask/src/main.rs | 仓库工具：生成并校验 ARCHITECTURE.md 的文件索引，并检查首行职责完整性与超长文件提醒。 | 209 |
 <!-- index:end -->

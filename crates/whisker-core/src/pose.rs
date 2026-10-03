@@ -44,7 +44,7 @@ pub struct Pose {
     pub head_dx: f32,
     pub head_dy: f32,
     pub head_tilt: f32,
-    /// 两只耳朵各自附加的旋转角度。
+    /// 两只耳朵各自附加的旋转角度，单位是度（正值顺时针，勿传弧度）。
     pub ear_l: f32,
     pub ear_r: f32,
     /// 眼睛睁开程度，再分别乘以左右眼的系数，用来眨单眼。
@@ -59,7 +59,7 @@ pub struct Pose {
     /// 四条腿的前后位移与抬脚高度：前近、前远、后近、后远，逻辑像素。
     pub leg_dx: [f32; 4],
     pub leg_lift: [f32; 4],
-    /// 尾根抬起的旋转角度，正值尾巴上扬。
+    /// 尾根抬起的旋转角度，单位是度，正值尾巴上扬。
     pub tail_lift: f32,
     /// 尾尖左右摆动的相位偏移，单位是度。
     pub tail_wag: f32,
