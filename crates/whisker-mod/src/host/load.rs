@@ -123,6 +123,8 @@ impl ModHost {
             },
             "timers": registration.timers.iter().map(|t| t.minutes).collect::<Vec<u64>>(),
             "persona": registration.persona,
+            // 原样交出去：颜色对不对只有 `whisker-render` 认得，`voocat mod check` 拿它去验。
+            "look": registration.look,
         }))
     }
 
@@ -149,22 +151,37 @@ impl ModHost {
             }
         };
         let mut dirs: Vec<PathBuf> = Vec::new();
-        for path in entries
-            .into_iter()
-            .flatten()
-            .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-        {
-            // 以点开头的目录与 macOS 压缩包带出来的 __MACOSX 不是 mod：id 不能以点或下划线开头，
-            // 把它们当 mod 报“没装上”只会淹掉真正的原因。导入到一半的暂存与换下来的旧版也是点开头。
-            let name = file_name(&path);
-            if name.starts_with('.') || name == "__MACOSX" {
-                continue;
+        let mut unreadable: Option<io::Error> = None;
+        if let Some(entries) = entries {
+            for entry in entries {
+                let entry = match entry {
+                    Ok(entry) => entry,
+                    Err(e) => {
+                        // 单独一条读不出来不拦别的 mod，但要留痕。不出声的话 mod 凭空少一个，查不出原因。
+                        unreadable.get_or_insert(e);
+                        continue;
+                    }
+                };
+                let path = entry.path();
+                // 以点开头的目录与 macOS 压缩包带出来的 __MACOSX 不是 mod：id 不能以点或下划线开头，
+                // 把它们当 mod 报“没装上”只会淹掉真正的原因。导入到一半的暂存与换下来的旧版也是点开头。
+                let name = file_name(&path);
+                if name.starts_with('.') || name == "__MACOSX" {
+                    continue;
+                }
+                if path.is_dir() {
+                    dirs.push(path);
+                } else if let Some(id) = name.strip_suffix(DISABLED_SUFFIX) {
+                    self.paused.push(id.to_string());
+                }
             }
-            if path.is_dir() {
-                dirs.push(path);
-            } else if let Some(id) = name.strip_suffix(DISABLED_SUFFIX) {
-                self.paused.push(id.to_string());
-            }
+        }
+        if let Some(e) = unreadable {
+            reports.push(ModReport {
+                id: self.root.display().to_string(),
+                ok: false,
+                message: format!("mods 目录里有条目读不出来：{e}"),
+            });
         }
         // 目录顺序按名字排，钩子的先后才稳定。装哪些不随读盘顺序变。
         dirs.sort();
@@ -263,18 +280,8 @@ impl ModHost {
                     ));
                 }
                 let entry_path = dir.join(&manifest.entry);
-                let meta = std::fs::metadata(&entry_path)
-                    .map_err(|e| format!("{} 读不出来：{e}", manifest.entry))?;
-                if meta.len() > MAX_ENTRY_BYTES {
-                    return Err(format!(
-                        "{} 有 {} 字节，超过 {}",
-                        manifest.entry,
-                        meta.len(),
-                        MAX_ENTRY_BYTES
-                    ));
-                }
-                let entry = std::fs::read_to_string(&entry_path)
-                    .map_err(|e| format!("{} 读不出来：{e}", manifest.entry))?;
+                // 不跟链接、只认普通文件、先看大小，与清单和素材同一条规矩。
+                let entry = crate::manifest::read_small_text(&entry_path, MAX_ENTRY_BYTES, "")?;
                 let entry_name = manifest.entry.clone();
                 (manifest, entry, entry_name, Some(dir.clone()))
             }
@@ -358,7 +365,16 @@ fn real_entry(parent: &Path, wanted: &str) -> Result<PathBuf, String> {
     let entries =
         std::fs::read_dir(parent).map_err(|e| format!("{} 读不出来：{e}", parent.display()))?;
     let mut folded = None;
-    for entry in entries.filter_map(|entry| entry.ok()) {
+    let mut unreadable = None;
+    for entry in entries {
+        let entry = match entry {
+            Ok(entry) => entry,
+            // 跳过的那一条正好是目标的话，下面会报“里没有”，那是假话。
+            Err(e) => {
+                unreadable.get_or_insert(e);
+                continue;
+            }
+        };
         let name = entry.file_name().to_string_lossy().to_string();
         if name == wanted {
             return Ok(entry.path());
@@ -367,8 +383,12 @@ fn real_entry(parent: &Path, wanted: &str) -> Result<PathBuf, String> {
             folded = Some(entry.path());
         }
     }
-    match folded {
-        Some(path) => Ok(path),
-        None => Err(format!("{} 里没有 {}", parent.display(), wanted)),
+    match (folded, unreadable) {
+        (Some(path), _) => Ok(path),
+        (None, Some(e)) => Err(format!(
+            "{} 里有条目读不出来，找不到也可能是这个原因：{e}",
+            parent.display()
+        )),
+        (None, None) => Err(format!("{} 里没有 {}", parent.display(), wanted)),
     }
 }

@@ -18,6 +18,9 @@ use super::App;
 
 /// 主人一句话的上限。它会整句进提示词与聊天历史，太长会把后面每一轮都撑大。
 pub(crate) const MAX_CHAT_CHARS: usize = 500;
+/// 管道线程等不到主循环时替它回的话。主循环只是忙着，请求照样会办。命令行那头靠这句话把“实例忙”
+/// 与“实例没收到”分开报，见 `commands::pack::notify_running`。
+pub(crate) const LOOP_NO_ANSWER: &str = "主循环超时未回应";
 
 #[derive(Debug)]
 pub(super) enum Control {

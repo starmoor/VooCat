@@ -1,5 +1,5 @@
 //! 配色包：把 mod 用 `voocat.look` 交来的一张表合进猫的配色。
-//! 只认八个颜色名与 `#RRGGBB`，别的都报错并指出是哪一项，作者照着改就行。
+//! 只认八个颜色名与 `#RRGGBB`、`#RGB` 两种写法，别的都报错并指出是哪一项，作者照着改就行。
 
 use serde_json::Value;
 use tiny_skia::Color;
@@ -26,23 +26,24 @@ impl Look {
         }
         let mut look = *self;
         for (key, value) in map {
-            let color = parse_hex(value)?;
-            match key.as_str() {
-                "fur" => look.fur = color,
-                "stripe" => look.stripe = color,
-                "far" => look.far = color,
-                "cream" => look.cream = color,
-                "outline" => look.outline = color,
-                "pink" => look.pink = color,
-                "eye" => look.eye = color,
-                "blush" => look.blush = color,
+            // 先认键再看值：键写错的时候，作者要听到的是这个名字不认识，不是它的值不像颜色。
+            let slot = match key.as_str() {
+                "fur" => &mut look.fur,
+                "stripe" => &mut look.stripe,
+                "far" => &mut look.far,
+                "cream" => &mut look.cream,
+                "outline" => &mut look.outline,
+                "pink" => &mut look.pink,
+                "eye" => &mut look.eye,
+                "blush" => &mut look.blush,
                 other => {
                     return Err(format!(
                         "voocat.look 不认识 {other:?}，可改的颜色有：{}",
                         COLOR_KEYS.join("、")
                     ));
                 }
-            }
+            };
+            *slot = parse_hex(key, value)?;
         }
         Ok(look)
     }
@@ -64,37 +65,41 @@ impl Look {
 
 /// `#RRGGBB` 或三位的简写 `#RGB`，不分大小写。别的一律不认：颜色名、带透明度的、CSS 的 `rgb()`，
 /// 认起来没个头，也容易各家工具画得不一样。
-fn parse_hex(value: &Value) -> Result<Color, String> {
+/// 报错里带上键名：八个颜色里错的是哪一个，作者不用挨个对。
+fn parse_hex(key: &str, value: &Value) -> Result<Color, String> {
     let Some(text) = value.as_str() else {
         return Err(format!(
-            "voocat.look 的颜色要写成 \"#RRGGBB\" 这样的字符串，现在给的是 {value}"
+            "voocat.look 的 {key} 要写成 \"#RRGGBB\" 这样的字符串，现在给的是 {value}"
         ));
     };
-    let digits = text
-        .strip_prefix('#')
-        .ok_or_else(|| format!("voocat.look 的颜色要以 # 开头：{text:?}"))?;
-    let expand = |pair: &str| {
-        u8::from_str_radix(pair, 16)
-            .map_err(|_| format!("voocat.look 的颜色里有不认识的字符：{text:?}"))
+    let wrong = |what: &str| format!("voocat.look 的 {key} {what}，现在是 {text:?}");
+    let Some(digits) = text.strip_prefix('#') else {
+        return Err(wrong("要以 # 开头"));
+    };
+    // 十六进制全是 ASCII。`#橙橙` 也是六个字节，按字节位置切成三段会切在字中间，所以先看这一条。
+    if !digits.is_ascii() {
+        return Err(wrong("要像 \"#RRGGBB\" 或 \"#RGB\""));
+    }
+    // 一位一位地认，不走 from_str_radix：它认正负号，`#+f0f0f` 也会被当成颜色。
+    let digit = |at: usize| -> Result<u8, String> {
+        let byte = digits.as_bytes()[at];
+        if !byte.is_ascii_hexdigit() {
+            return Err(wrong("里有不认识的字符，只能用 0-9、a-f"));
+        }
+        Ok(match byte {
+            b'0'..=b'9' => byte - b'0',
+            b'a'..=b'f' => byte - b'a' + 10,
+            _ => byte - b'A' + 10,
+        })
     };
     let (r, g, b) = match digits.len() {
         6 => (
-            expand(&digits[0..2])?,
-            expand(&digits[2..4])?,
-            expand(&digits[4..6])?,
+            digit(0)? * 16 + digit(1)?,
+            digit(2)? * 16 + digit(3)?,
+            digit(4)? * 16 + digit(5)?,
         ),
-        3 => {
-            let doubled = |at: usize| {
-                let digit = digits.as_bytes()[at];
-                expand(std::str::from_utf8(&[digit, digit]).unwrap_or(""))
-            };
-            (doubled(0)?, doubled(1)?, doubled(2)?)
-        }
-        _ => {
-            return Err(format!(
-                "voocat.look 的颜色要像 \"#RRGGBB\" 或 \"#RGB\"，现在是 {text:?}"
-            ));
-        }
+        3 => (digit(0)? * 17, digit(1)? * 17, digit(2)? * 17),
+        _ => return Err(wrong("要像 \"#RRGGBB\" 或 \"#RGB\"")),
     };
     Ok(Color::from_rgba8(r, g, b, 255))
 }
@@ -175,6 +180,62 @@ mod cases {
             base.with_overrides(&json!(["fur"]))
                 .unwrap_err()
                 .contains("一张表")
+        );
+    }
+
+    #[test]
+    fn colors_with_other_scripts_in_them_are_errors_not_crashes() {
+        let base = Look::orange();
+        // 也是六个字节，只是里面是汉字：按字节位置切成三段会切在字中间。
+        for value in [
+            json!("#橙橙"),
+            json!("#aé123"),
+            json!("#é1234"),
+            json!("#abé12"),
+        ] {
+            let error = base.with_overrides(&json!({"fur": value})).unwrap_err();
+            assert!(
+                error.contains("fur") && error.contains("RRGGBB"),
+                "{value}: {error}"
+            );
+        }
+        for value in [json!("#橙"), json!("#橙红"), json!("#aé")] {
+            let error = base.with_overrides(&json!({"eye": value})).unwrap_err();
+            assert!(
+                error.contains("eye") && error.contains("RRGGBB"),
+                "{value}: {error}"
+            );
+        }
+        // 十六进制里没有正负号，`#+f0f0f` 不是颜色。
+        let error = base.with_overrides(&json!({"fur": "#+f0f0f"})).unwrap_err();
+        assert!(
+            error.contains("fur") && error.contains("不认识的字符"),
+            "{error}"
+        );
+        assert_eq!(
+            base.with_overrides(&json!({"fur": "#0f0f0f"})).unwrap().fur,
+            Color::from_rgba8(0x0f, 0x0f, 0x0f, 255)
+        );
+    }
+
+    #[test]
+    fn a_bad_value_names_its_own_key_and_nothing_else() {
+        let base = Look::orange();
+        let error = base
+            .with_overrides(&json!({"fur": "808080", "eye": "#ff0000"}))
+            .unwrap_err();
+        assert!(error.contains("fur") && !error.contains("eye"), "{error}");
+        let error = base
+            .with_overrides(&json!({"fur": "#808080", "blush": "#ff0000", "tail": 7}))
+            .unwrap_err();
+        assert!(error.contains("tail"), "{error}");
+        // 键写错时先说键，不去挑它的值。
+        let error = base
+            .with_overrides(&json!({"body": "不是颜色"}))
+            .unwrap_err();
+        assert!(
+            error.contains("body") && error.contains("可改的颜色") && !error.contains("不是颜色"),
+            "{error}"
         );
     }
 

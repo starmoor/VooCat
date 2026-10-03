@@ -4,6 +4,7 @@
 use std::{
     fs, io,
     path::{Path, PathBuf},
+    time::Duration,
 };
 
 use serde_json::{Value, json};
@@ -16,6 +17,10 @@ const MAX_ARCHIVE_BYTES: u64 = 64 * 1024 * 1024;
 /// 导入时的暂存目录与换下来的旧版，名字都以这个开头，装载 mod 时跳过。
 const STAGING_PREFIX: &str = ".staging-";
 const REPLACED_PREFIX: &str = ".replaced-";
+/// 导入锁。与提醒表的锁同一套，文件是 mods 目录里的 `.import.lock`，点开头，装载时跳过。
+const IMPORT_LOCK: &str = ".import";
+/// 等导入锁的上限。导入本身一两秒就完，等不到就是另一个导入卡住了。
+const IMPORT_LOCK_WAIT: Duration = crate::reminders::LOCK_WAIT;
 
 /// 装进去之后的样子，给命令行回报用。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -24,6 +29,8 @@ pub struct Installed {
     pub name: String,
     pub version: String,
     pub dir: PathBuf,
+    /// 装成了，但有一步收尾没办成，比如换下来的旧版没删掉。不影响用，要说给人听。
+    pub warning: Option<String>,
 }
 
 /// 暂存目录，离开作用域时连同里面的东西一起删掉，导入中途出错也不留半个目录。
@@ -31,8 +38,8 @@ struct Staging(PathBuf);
 
 impl Staging {
     fn new(path: PathBuf) -> io::Result<Staging> {
-        let _ = fs::remove_dir_all(&path);
-        fs::create_dir_all(&path)?;
+        // 进来之前已经清过场。这里已经有了就是没清掉，不能往旧东西上叠着解包。
+        fs::create_dir(&path)?;
         Ok(Staging(path))
     }
 }
@@ -50,6 +57,22 @@ fn io_message(what: impl std::fmt::Display, e: std::io::Error) -> String {
 /// 把 `zip` 里的 mod 装进 `mods_dir`。同 id 的已经在时，`force` 为真才换掉，否则报错。
 /// 装完当场验一遍：验不过就把旧的放回去，mods 目录里不留装不上的东西。
 pub fn install(mods_dir: &Path, zip: &[u8], force: bool) -> Result<Installed, String> {
+    install_waiting(mods_dir, zip, force, IMPORT_LOCK_WAIT)
+}
+
+/// `install` 的正文，等锁的上限由调用方给，测试给短的。
+fn install_waiting(
+    mods_dir: &Path,
+    zip: &[u8],
+    force: bool,
+    lock_wait: Duration,
+) -> Result<Installed, String> {
+    fs::create_dir_all(mods_dir).map_err(|e| io_message("mods 目录建不出来", e))?;
+    // 一次只放一个导入进来。两个同时跑的话各干各的：都把旧版挪开、都往原位放新的，谁赢看时序；
+    // 验不过要撤回的那一边，旧版可能刚被另一边当成“多余的”删掉。
+    let _lock = crate::reminders::acquire_lock(&mods_dir.join(IMPORT_LOCK), lock_wait)
+        .map_err(|e| format!("另一个 voocat mod import 可能正在跑：{e}"))?;
+    sweep_staging(mods_dir);
     let staging = Staging::new(mods_dir.join(format!("{STAGING_PREFIX}{}", std::process::id())))
         .map_err(|e| io_message("建暂存目录失败", e))?;
     pack::unpack(zip, &staging.0, PackLimits::default()).map_err(|e| e.to_string())?;
@@ -69,31 +92,61 @@ pub fn install(mods_dir: &Path, zip: &[u8], force: bool) -> Result<Installed, St
             manifest.id,
             std::process::id()
         ));
+        // 同一个进程号留下的空壳。删不掉不要紧，下面挪进去时会把原因报出来。
         let _ = fs::remove_dir_all(&trash);
-        fs::rename(&target, &trash).map_err(|e| io_message("旧版挪不开", e))?;
+        // Windows 上有程序开着这个目录或里面的文件，比如资源管理器窗口、杀毒软件在扫，改名就被拒。
+        // 错误里带上路径，人才知道去关哪一个。
+        fs::rename(&target, &trash).map_err(|e| {
+            io_message(
+                format!(
+                    "旧版 {} 挪不开，多半有程序开着这个目录，关掉再试",
+                    target.display()
+                ),
+                e,
+            )
+        })?;
         Some(trash)
     } else {
         None
     };
     if let Err(e) = fs::rename(&found, &target) {
-        if let Some(trash) = &old {
-            let _ = fs::rename(trash, &target);
+        let mut message = io_message(format!("新版放不进 {}", target.display()), e);
+        if let Some(trash) = &old
+            && let Err(restore) = fs::rename(trash, &target)
+        {
+            message.push_str(&format!(
+                "；旧版没放回原处，还留在 {}：{restore}，下次导入 {} 时会先放回去",
+                trash.display(),
+                manifest.id
+            ));
         }
-        return Err(io_message("放不进 mods 目录", e));
+        return Err(message);
     }
+    let mut warning = None;
     match whisker_mod::ModHost::check(&target) {
         Ok(_) => {
-            if let Some(trash) = &old {
-                let _ = fs::remove_dir_all(trash);
+            if let Some(trash) = &old
+                && let Err(e) = fs::remove_dir_all(trash)
+            {
+                // 只占地方：装载时跳过点开头的目录，下次导入同一个 id 时会再清。
+                warning = Some(format!(
+                    "换下来的旧版 {} 没删掉：{e}，不碍事，下次导入 {} 时再清",
+                    trash.display(),
+                    manifest.id
+                ));
             }
         }
         Err(message) => {
-            // 撤回：新的挪回暂存目录，随它一起删掉；旧的放回原处。
-            let _ = fs::rename(&target, staging.0.join("rejected"));
-            if let Some(trash) = &old {
-                let _ = fs::rename(trash, &target);
-            }
-            return Err(format!("{} 装不上，已经撤回：{message}", manifest.id));
+            let left = take_back(&target, &staging.0.join("rejected"), old.as_deref());
+            return Err(if left.is_empty() {
+                format!("{} 装不上，已经撤回：{message}", manifest.id)
+            } else {
+                format!(
+                    "{} 装不上，撤回没做全，{}：{message}",
+                    manifest.id,
+                    left.join("；")
+                )
+            });
         }
     }
     Ok(Installed {
@@ -101,31 +154,77 @@ pub fn install(mods_dir: &Path, zip: &[u8], force: bool) -> Result<Installed, St
         name: manifest.name,
         version: manifest.version,
         dir: target,
+        warning,
     })
 }
 
-/// 上次导入同一个 id 时被打断，旧版还留在换下来的目录里。把它放回 `target`。
-/// 旧版已经在了，换下来的那份就是多余的，删掉。
-fn put_back_interrupted(mods_dir: &Path, id: &str, target: &Path) -> Result<(), String> {
-    let prefix = format!("{REPLACED_PREFIX}{id}-");
-    let entries = match fs::read_dir(mods_dir) {
-        Ok(entries) => entries,
-        Err(_) => return Ok(()),
+/// 上次导入到一半进程没了，暂存目录会留在 mods 里。握着导入锁时没有别的导入在跑，剩下的都是死的，顺手清掉。
+/// 清不掉只占地方：装载 mod 时跳过点开头的目录。自己那一份清不掉的话，建暂存目录时会报出来。
+fn sweep_staging(mods_dir: &Path) {
+    let Ok(entries) = fs::read_dir(mods_dir) else {
+        return;
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        let is_leftover = path.is_dir()
-            && path
+        let stale = path.is_dir()
+            && entry
                 .file_name()
-                .and_then(|name| name.to_str())
-                .is_some_and(|name| name.starts_with(&prefix));
+                .to_str()
+                .is_some_and(|name| name.starts_with(STAGING_PREFIX));
+        if stale {
+            let _ = fs::remove_dir_all(&path);
+        }
+    }
+}
+
+/// 装完验不过，撤回到导入前的样子：新的挪回暂存目录随它一起删掉，旧的放回原处。
+/// 返回没办成的步骤，空的就是全办成了。吞掉的话报出去的是“已经撤回”，盘上却是坏的留在原位、旧版不知去向。
+fn take_back(target: &Path, holding: &Path, old: Option<&Path>) -> Vec<String> {
+    let mut left = Vec::new();
+    if let Err(e) = fs::rename(target, holding) {
+        left.push(format!(
+            "装不上的新版还在 {}：{e}，删掉它",
+            target.display()
+        ));
+    }
+    if let Some(trash) = old
+        && let Err(e) = fs::rename(trash, target)
+    {
+        left.push(format!(
+            "旧版还在 {}：{e}，把它改回 {} 就回来了",
+            trash.display(),
+            target.display()
+        ));
+    }
+    left
+}
+
+/// 上次导入 `id` 时被打断，旧版还留在换下来的目录 `.replaced-<id>-<进程号>` 里。把它放回 `target`。
+/// 旧版已经在了，换下来的那份就是多余的，删掉。
+/// 名字的后半段必须是进程号：id 自己也带连字符，`night-owl-2` 换下来的 `.replaced-night-owl-2-999`
+/// 以 `night-owl` 的前缀开头，光比前缀会把它当成别人的旧版放回原位，或者当成多余的删掉。
+fn put_back_interrupted(mods_dir: &Path, id: &str, target: &Path) -> Result<(), String> {
+    let prefix = format!("{REPLACED_PREFIX}{id}-");
+    let entries = fs::read_dir(mods_dir)
+        .and_then(|entries| entries.collect::<io::Result<Vec<_>>>())
+        .map_err(|e| io_message("mods 目录读不出来", e))?;
+    for entry in entries {
+        let path = entry.path();
+        let is_leftover = path.is_dir()
+            && entry.file_name().to_str().is_some_and(|name| {
+                name.strip_prefix(&prefix)
+                    .is_some_and(|pid| !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()))
+            });
         if !is_leftover {
             continue;
         }
         if target.exists() {
             let _ = fs::remove_dir_all(&path);
         } else if let Err(e) = fs::rename(&path, target) {
-            return Err(io_message("换下来的旧版放不回去", e));
+            return Err(io_message(
+                format!("换下来的旧版 {} 放不回去", path.display()),
+                e,
+            ));
         }
     }
     Ok(())
@@ -147,15 +246,34 @@ pub fn export_to(dir: &Path, out: &Path, overwrite: bool) -> Result<u64, String>
 pub(crate) enum Notified {
     Reloaded,
     NotRunning,
+    /// 连上了实例，它却没在等的那几秒里回话：主循环忙着，比如菜单开着、正在重载。
+    /// 请求还在它那边排着，忙完会办，不用重启。
+    NoAnswer(String),
+    /// 实例没收到，或者回了错，比如它正在退出。
     Failed(String),
 }
 
 pub(crate) fn notify_running(opts: &Opts) -> Notified {
     // 实例用 `--id` 选，与 status、stop、mod list 那一套同名。提醒的子命令里 `--id` 另有所指，才叫 `--instance`。
     let instance = opts.get("id").unwrap_or("cat-1");
-    match crate::commands::control::call_id(instance, json!({"cmd": "mod-reload"})) {
+    classify(crate::commands::control::call_id(
+        instance,
+        json!({"cmd": "mod-reload"}),
+    ))
+}
+
+/// 一条重载请求的结局。没回上话有两种来路：命令行这边先等满 5 秒，或者实例的管道线程替主循环回了超时，
+/// 两头的 5 秒前后脚到。哪种都只是主循环忙着，请求还在它那边排着，办是会办的。
+fn classify(result: io::Result<Value>) -> Notified {
+    match result {
         Ok(_) => Notified::Reloaded,
         Err(e) if e.kind() == io::ErrorKind::NotFound => Notified::NotRunning,
+        Err(e)
+            if e.kind() == io::ErrorKind::TimedOut
+                || e.to_string().contains(crate::runtime::LOOP_NO_ANSWER) =>
+        {
+            Notified::NoAnswer(e.to_string())
+        }
         Err(e) => Notified::Failed(e.to_string()),
     }
 }
@@ -169,6 +287,15 @@ pub(crate) fn note_notify(mut value: Value, notified: &Notified) -> (Value, Stri
         Notified::NotRunning => {
             value["notified"] = json!("not_running");
             (value, "实例没在跑，下次启动时才装".to_string())
+        }
+        Notified::NoAnswer(error) => {
+            value["notified"] = json!("failed");
+            value["notify_error"] = json!(error);
+            (
+                value,
+                "实例没及时回应，改动在盘上了，重载还排在它那里；稍后用 voocat mod list 确认"
+                    .to_string(),
+            )
         }
         Notified::Failed(error) => {
             value["notified"] = json!("failed");
@@ -213,13 +340,16 @@ pub(crate) fn import_into(
     json: bool,
 ) -> io::Result<i32> {
     let installed = install(mods_dir, bytes, opts.has("force")).map_err(io::Error::other)?;
-    let value = json!({
+    let mut value = json!({
         "ok": true,
         "id": installed.id,
         "name": installed.name,
         "version": installed.version,
         "dir": whisker_core::paths::display_path(&installed.dir),
     });
+    if let Some(warning) = &installed.warning {
+        value["warning"] = json!(warning);
+    }
     let (value, hint) = note_notify(value, &notify_running(opts));
     if json {
         println!("{value}");
@@ -231,6 +361,9 @@ pub(crate) fn import_into(
             installed.version,
             whisker_core::paths::display_path(&installed.dir)
         );
+        if let Some(warning) = &installed.warning {
+            eprintln!("voocat: {warning}");
+        }
     }
     Ok(0)
 }
@@ -298,15 +431,24 @@ mod tests {
 
     /// 一个套着文件夹的 mod 包，文件夹名故意不等于 id。
     fn wrapped_zip(root: &Path, init: &str, extra: &str) -> Vec<u8> {
+        mod_zip(root, "night-owl", init, extra)
+    }
+
+    /// 一个套着文件夹的 mod 包，id 由清单定。
+    fn mod_zip(root: &Path, id: &str, init: &str, extra: &str) -> Vec<u8> {
         let src = root.join("src");
         write(
             &src.join("download-main/mod.toml"),
-            "id = \"night-owl\"\nname = \"夜猫子\"\nversion = \"0.2.0\"\npermissions = [\"speak\"]\n",
+            &format!(
+                "id = \"{id}\"\nname = \"夜猫子\"\nversion = \"0.2.0\"\npermissions = [\"speak\"]\n"
+            ),
         );
         write(&src.join("download-main/init.lua"), init);
         write(&src.join("readme.txt"), extra);
         pack::pack_dir(&src, PackLimits::default()).unwrap()
     }
+
+    const FINE_INIT: &str = "voocat.on(\"signal\", function() end)";
 
     fn names(dir: &Path) -> Vec<String> {
         let mut names: Vec<String> = fs::read_dir(dir)
@@ -397,11 +539,14 @@ mod tests {
             "id = \"night-owl\"\n",
         );
         write(&mods.join(".staging-777/junk"), "x");
-        let zip = wrapped_zip(&root, "voocat.on(\"signal\", function() end)", "v2");
+        let zip = wrapped_zip(&root, FINE_INIT, "v2");
         install(&mods, &zip, false).unwrap_err();
         // 旧版回到了原位，所以这次不加 --force 装不上；它还在。
         assert!(mods.join("night-owl/mod.toml").is_file());
         assert!(!mods.join(".replaced-night-owl-999").exists());
+        // 别的进程留下的暂存目录清掉了，锁用完也放掉。
+        assert!(!mods.join(".staging-777").exists());
+        assert!(!mods.join(".import.lock").exists());
         // 加上 --force 才换掉。
         install(&mods, &zip, true).unwrap();
         assert!(
@@ -409,6 +554,143 @@ mod tests {
                 .unwrap()
                 .contains("voocat.on")
         );
+    }
+
+    #[test]
+    fn a_replaced_dir_belongs_to_its_own_id_only() {
+        let root = scratch("replaced-ids");
+        let mods = root.join("mods");
+        // 上次换 night-owl-2 到一半进程没了，它的旧版躺在换下来的目录里。
+        // id 里带连字符，这个名字正好以 night-owl 的前缀开头。
+        write(
+            &mods.join(".replaced-night-owl-2-999/mod.toml"),
+            "id = \"night-owl-2\"\n",
+        );
+        write(&mods.join(".replaced-night-owl-2-999/init.lua"), "-- 旧版");
+        let owl = mod_zip(&root, "night-owl", FINE_INIT, "v1");
+        install(&mods, &owl, false).unwrap();
+        // 不是它的旧版：没被放回 night-owl 的原位，也没被当成多余的删掉。
+        assert!(mods.join(".replaced-night-owl-2-999/init.lua").is_file());
+        assert_eq!(names(&mods), [".replaced-night-owl-2-999", "night-owl"]);
+        assert!(
+            fs::read_to_string(mods.join("night-owl/init.lua"))
+                .unwrap()
+                .contains("voocat.on")
+        );
+        // 换掉 night-owl 时照样不动它。
+        install(&mods, &owl, true).unwrap();
+        assert!(mods.join(".replaced-night-owl-2-999/init.lua").is_file());
+        // 轮到 night-owl-2 自己：旧版放回原位，不加 --force 就装不上。
+        let owl2 = mod_zip(&root, "night-owl-2", FINE_INIT, "v1");
+        assert!(
+            install(&mods, &owl2, false)
+                .unwrap_err()
+                .contains("--force")
+        );
+        assert_eq!(
+            fs::read_to_string(mods.join("night-owl-2/init.lua")).unwrap(),
+            "-- 旧版"
+        );
+        assert!(!mods.join(".replaced-night-owl-2-999").exists());
+    }
+
+    #[test]
+    fn two_imports_of_one_id_end_in_one_consistent_version() {
+        let root = scratch("concurrent");
+        let mods = root.join("mods");
+        install(&mods, &wrapped_zip(&root, FINE_INIT, "v1"), false).unwrap();
+        // 一个好包、一个坏包同时换同一个 mod。没有锁的话两边各挪各的：坏的那边验不过要撤回，
+        // 旧版可能刚好被好的那边当成多余的删掉，或者坏的留在原位。
+        let good = mod_zip(&root, "night-owl", FINE_INIT, "v2");
+        let bad = mod_zip(&root, "night-owl", "this is not lua", "坏包");
+        let race = |zip: Vec<u8>| {
+            let mods = mods.clone();
+            std::thread::spawn(move || install(&mods, &zip, true).map(|_| ()))
+        };
+        let good = race(good);
+        let bad = race(bad).join().unwrap();
+        let good = good.join().unwrap();
+        assert!(bad.is_err(), "坏包不该装上");
+        assert!(good.is_ok(), "{good:?}");
+        // 留下的是好的那一版，目录里没有换下来的、暂存的、锁的残留。
+        assert_eq!(names(&mods), ["night-owl"]);
+        assert!(
+            fs::read_to_string(mods.join("night-owl/init.lua"))
+                .unwrap()
+                .contains("voocat.on")
+        );
+    }
+
+    #[test]
+    fn a_lock_left_by_a_dead_import_does_not_block_the_next_one() {
+        let root = scratch("stale-lock");
+        let mods = root.join("mods");
+        fs::create_dir_all(&mods).unwrap();
+        let lock = mods.join(".import.lock");
+        // 拿着锁的进程死在导入途中，锁文件放够久了。
+        fs::write(&lock, "123 0").unwrap();
+        let file = fs::OpenOptions::new().write(true).open(&lock).unwrap();
+        file.set_modified(
+            std::time::SystemTime::now()
+                - crate::reminders::LOCK_STALE_AFTER
+                - Duration::from_secs(1),
+        )
+        .unwrap();
+        drop(file);
+        install(&mods, &wrapped_zip(&root, FINE_INIT, "v1"), false).unwrap();
+        assert!(!lock.exists());
+        assert_eq!(names(&mods), ["night-owl"]);
+    }
+
+    #[test]
+    fn take_back_names_what_it_could_not_undo() {
+        let root = scratch("take-back");
+        // 撤回的两步都没办成：报出去的话要点名哪一份还在哪，不能还是一句“已经撤回”。
+        let left = take_back(
+            &root.join("night-owl"),
+            &root.join("rejected"),
+            Some(&root.join(".replaced-night-owl-9")),
+        );
+        assert_eq!(left.len(), 2, "{left:?}");
+        assert!(left[0].contains("装不上的新版还在"), "{left:?}");
+        assert!(
+            left[1].contains("旧版还在") && left[1].contains("改回"),
+            "{left:?}"
+        );
+        // 两步都办成时什么都不留。
+        let dir = root.join("mods");
+        fs::create_dir_all(dir.join("night-owl")).unwrap();
+        fs::create_dir_all(dir.join(".replaced-night-owl-9")).unwrap();
+        fs::create_dir_all(dir.join("staging")).unwrap();
+        write(
+            &dir.join(".replaced-night-owl-9/mod.toml"),
+            "id = \"night-owl\"\n",
+        );
+        assert!(
+            take_back(
+                &dir.join("night-owl"),
+                &dir.join("staging/rejected"),
+                Some(&dir.join(".replaced-night-owl-9")),
+            )
+            .is_empty()
+        );
+        assert!(dir.join("staging/rejected").is_dir());
+        assert!(dir.join("night-owl/mod.toml").is_file());
+        assert!(!dir.join(".replaced-night-owl-9").exists());
+    }
+
+    #[test]
+    fn an_import_that_cannot_get_the_lock_says_so() {
+        let root = scratch("busy-lock");
+        let mods = root.join("mods");
+        fs::create_dir_all(&mods).unwrap();
+        // 另一个导入正拿着锁：等不到就报出来，不动盘上的东西。
+        fs::write(mods.join(".import.lock"), "123 0").unwrap();
+        let zip = wrapped_zip(&root, FINE_INIT, "v1");
+        let error = install_waiting(&mods, &zip, false, Duration::from_millis(100)).unwrap_err();
+        assert!(error.contains("mod import"), "{error}");
+        assert_eq!(names(&mods), [".import.lock"]);
+        assert!(mods.join(".import.lock").is_file(), "别人的锁不能删");
     }
 
     #[test]
@@ -519,11 +801,40 @@ mod tests {
         let (value, hint) = note_notify(json!({"ok": true}), &Notified::NotRunning);
         assert_eq!(value["notified"], "not_running");
         assert!(hint.contains("下次启动"), "{hint}");
-        let (value, hint) = note_notify(json!({"ok": true}), &Notified::Failed("超时".into()));
+        let (value, hint) = note_notify(
+            json!({"ok": true}),
+            &Notified::Failed("实例报错：实例正在退出".into()),
+        );
         assert_eq!(value["notified"], "failed");
-        assert_eq!(value["notify_error"], "超时");
+        assert_eq!(value["notify_error"], "实例报错：实例正在退出");
         assert!(hint.contains("重启实例"), "{hint}");
+        // 实例连上了却没及时回话：主循环忙着，重载还排在它那里。不该叫人重启，该叫人稍后去看。
+        let (value, hint) = note_notify(
+            json!({"ok": true}),
+            &Notified::NoAnswer("实例 cat-1 在 5s 内没有回应".into()),
+        );
+        assert_eq!(value["notified"], "failed");
+        assert_eq!(value["notify_error"], "实例 cat-1 在 5s 内没有回应");
+        assert!(hint.contains("mod list"), "{hint}");
+        assert!(!hint.contains("重启"), "{hint}");
         let (_, hint) = note_notify(json!({}), &Notified::Reloaded);
         assert!(hint.contains("重载"), "{hint}");
+    }
+
+    /// 管道那头不回话与回错要走不同的提示：前者重载还排在实例那里，后者才要重启。
+    #[test]
+    fn a_busy_loop_is_told_apart_from_a_lost_notification() {
+        // 命令行这边先等满：TimedOut。
+        let err = io::Error::new(io::ErrorKind::TimedOut, "实例 cat-1 在 5s 内没有回应");
+        assert!(matches!(classify(Err(err)), Notified::NoAnswer(_)));
+        // 实例的管道线程替主循环回的超时：是一句普通的错，靠那句话认。
+        let err = io::Error::other(format!("实例报错：{}", crate::runtime::LOOP_NO_ANSWER));
+        assert!(matches!(classify(Err(err)), Notified::NoAnswer(_)));
+        // 别的错是真没通知到，比如实例正在退出。
+        let err = io::Error::other("实例报错：实例正在退出");
+        assert!(matches!(classify(Err(err)), Notified::Failed(_)));
+        // 管道不在是没在跑。
+        let err = io::Error::new(io::ErrorKind::NotFound, "找不到管道");
+        assert_eq!(classify(Err(err)), Notified::NotRunning);
     }
 }

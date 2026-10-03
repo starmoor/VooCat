@@ -550,6 +550,23 @@ fn existing_files_are_not_overwritten_and_duplicates_are_refused() {
 }
 
 #[test]
+fn a_path_that_is_both_a_file_and_a_folder_is_refused_before_anything_is_written() {
+    let fx = scratch("clash");
+    let dest = dest_under(&fx.0);
+    for specs in [
+        vec![Spec::new("a", "1"), Spec::new("a/b", "2")],
+        vec![Spec::new("a/b", "2"), Spec::new("a", "1")],
+        // 不分大小写的盘上 A 与 a 是同一个名字。
+        vec![Spec::new("A", "1"), Spec::new("a/b", "2")],
+    ] {
+        let zip = build(&specs, &[], |_| {});
+        let error = unpack(&zip, &dest, PackLimits::default()).unwrap_err();
+        assert!(error.to_string().contains("既是文件又是文件夹"), "{error}");
+        assert!(listed(&dest).is_empty(), "拦下了却写了文件");
+    }
+}
+
+#[test]
 fn names_are_checked_the_same_way_both_directions() {
     assert_eq!(
         check_name("mod.toml").unwrap(),

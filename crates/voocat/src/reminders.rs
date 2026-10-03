@@ -1,4 +1,5 @@
 //! 手动定时提醒：存成 JSON。命令行与实例里的大模型都会改它，改动一律在跨进程锁里读、改、写，不互相盖。
+//! 这里带的跨进程文件锁是通用的，`voocat mod import` 也拿它排队。
 
 use std::{
     io::{self, Write as _},
@@ -16,9 +17,9 @@ pub const MAX_TEXT_CHARS: usize = 100;
 /// 每一拍心思都要把整张表过一遍。
 pub const MAX_REMINDERS: usize = 200;
 /// 等锁的上限。持锁的一圈只是读写一个小文件，正常几毫秒。
-const LOCK_WAIT: Duration = Duration::from_secs(3);
+pub(crate) const LOCK_WAIT: Duration = Duration::from_secs(3);
 /// 锁文件放了这么久还在，算拿着它的进程死掉了。
-const LOCK_STALE_AFTER: Duration = Duration::from_secs(30);
+pub(crate) const LOCK_STALE_AFTER: Duration = Duration::from_secs(30);
 const LOCK_POLL: Duration = Duration::from_millis(20);
 
 /// 存盘用的一条提醒。
@@ -122,7 +123,7 @@ fn write(path: &Path, entries: &[ReminderEntry]) -> io::Result<()> {
 
 /// 提醒表的跨进程锁：同目录下的 `reminders.lock`，原子地建得出文件就是拿到了。
 #[derive(Debug)]
-struct Lock(PathBuf);
+pub(crate) struct Lock(PathBuf);
 
 impl Drop for Lock {
     fn drop(&mut self) {
@@ -131,7 +132,7 @@ impl Drop for Lock {
 }
 
 /// 拿锁，最多等 `wait`。拿锁的进程死掉会留下文件，所以文件放了太久就当成死的清掉。
-fn acquire_lock(path: &Path, wait: Duration) -> io::Result<Lock> {
+pub(crate) fn acquire_lock(path: &Path, wait: Duration) -> io::Result<Lock> {
     let lock_path = path.with_extension("lock");
     let deadline = Instant::now() + wait;
     loop {

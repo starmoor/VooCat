@@ -280,10 +280,29 @@ fn look_is_a_registration_that_needs_the_appearance_permission() {
 }
 
 #[test]
+fn check_hands_out_the_palette_so_the_command_line_can_vet_it() {
+    // `voocat mod check` 从这份报告里取 look 去验颜色。报告里不带它，写错的配色要到装进实例才发现。
+    let fx = fixture();
+    let painted = fx.add(
+        "painter",
+        "permissions = [\"appearance\"]\n",
+        "voocat.look { fur = \"#5b5f7a\", eye = \"#f4d35e\" }",
+    );
+    let found = ModHost::check(&painted).unwrap();
+    assert_eq!(found["look"], json!({"fur": "#5b5f7a", "eye": "#f4d35e"}));
+    let plain = fx.add(
+        "plain",
+        "",
+        "voocat.tool { name = \"x\", description = \"x\", run = function() end }",
+    );
+    assert!(ModHost::check(&plain).unwrap()["look"].is_null());
+}
+
+#[test]
 fn the_examples_in_the_repository_still_load() {
     // 文档让作者照着 examples/mods 抄，它们自己得装得上。
     let examples = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/mods");
-    for id in ["night-owl", "polite-cat"] {
+    for id in ["night-owl", "polite-cat", "shadow-cat"] {
         let found = ModHost::check(&examples.join(id))
             .unwrap_or_else(|message| panic!("{id} 装不上：{message}"));
         assert_eq!(found["id"], id, "{found}");

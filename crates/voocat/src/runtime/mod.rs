@@ -4,7 +4,7 @@
 mod brain;
 mod context;
 mod control;
-pub(crate) use control::MAX_CHAT_CHARS;
+pub(crate) use control::{LOOP_NO_ANSWER, MAX_CHAT_CHARS};
 mod driver;
 mod mods;
 mod peers;
@@ -701,7 +701,7 @@ fn answer(control_tx: &Sender<ControlRequest>, line: &str) -> String {
             {
                 return reply;
             }
-            control::error("主循环超时未回应").to_string()
+            control::error(control::LOOP_NO_ANSWER).to_string()
         }
     }
 }

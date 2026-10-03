@@ -91,15 +91,20 @@ pub fn pack_dir(dir: &Path, limits: PackLimits) -> Result<Vec<u8>> {
     }
     let mut total = 0u64;
     let mut entries = Vec::new();
-    for path in files {
+    for (path, size) in files {
         let name = relative_name(dir, &path)?;
+        // 先看大小再读。整份读进内存才报超限的话，mod 目录里误放一个几个 GB 的文件就能把命令行撑爆。
+        if size > limits.max_file_bytes {
+            return Err(oversized(&name, size, limits.max_file_bytes));
+        }
         let content = fs::read(&path).map_err(|e| io_error(e, &path.display()))?;
+        // 读的这一会儿文件还可能长大。
         if content.len() as u64 > limits.max_file_bytes {
-            return Err(PackError::Unsafe(format!(
-                "{name} 有 {} 字节，单个文件最多 {}",
-                content.len(),
-                limits.max_file_bytes
-            )));
+            return Err(oversized(
+                &name,
+                content.len() as u64,
+                limits.max_file_bytes,
+            ));
         }
         total += content.len() as u64;
         if total > limits.max_total_bytes {
@@ -113,8 +118,13 @@ pub fn pack_dir(dir: &Path, limits: PackLimits) -> Result<Vec<u8>> {
     Ok(write_archive(&entries))
 }
 
-/// 递归收集 `dir` 下的普通文件，按路径排序。遇到符号链接或者别的非常规文件都报错：跟进去会把目录外面的文件也带出来。
-fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
+fn oversized(name: &str, size: u64, max: u64) -> PackError {
+    PackError::Unsafe(format!("{name} 有 {size} 字节，单个文件最多 {max}"))
+}
+
+/// 递归收集 `dir` 下的普通文件，按路径排序，连大小一起带出来，打包时不用再查一遍。
+/// 遇到符号链接或者别的非常规文件都报错：跟进去会把目录外面的文件也带出来。
+fn collect_files(dir: &Path, out: &mut Vec<(PathBuf, u64)>) -> Result<()> {
     let mut children: Vec<_> = fs::read_dir(dir)
         .map_err(|e| io_error(e, &dir.display()))?
         .collect::<std::result::Result<Vec<_>, _>>()
@@ -133,7 +143,7 @@ fn collect_files(dir: &Path, out: &mut Vec<PathBuf>) -> Result<()> {
         if meta.is_dir() {
             collect_files(&path, out)?;
         } else if meta.is_file() {
-            out.push(path);
+            out.push((path, meta.len()));
         } else {
             return Err(PackError::Unsafe(format!(
                 "{} 不是普通文件，不打包",
@@ -254,14 +264,14 @@ fn write_archive(entries: &[(String, Vec<u8>)]) -> Vec<u8> {
     for (name, content) in entries {
         let name = name.as_bytes();
         let crc = crc32(content);
-        // 小脚本压不小多少，压完反而更大的就原样存。
-        let mut deflate = Vec::new();
+        // 小脚本压不小多少，压完反而更大的就原样存。压缩出错也原样存：只是往内存里写，
+        // 出错没有可恢复的办法，存一份一字节不少的照样是个好包。
         let mut encoder =
-            flate2::write::DeflateEncoder::new(&mut deflate, flate2::Compression::fast());
-        let _ = encoder.write_all(content);
-        if encoder.finish().is_err() {
-            deflate.clear();
-        }
+            flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::fast());
+        let deflate: Vec<u8> = encoder
+            .write_all(content)
+            .and_then(|()| encoder.finish())
+            .unwrap_or_default();
         let (method, stored): (u16, &[u8]) = if deflate.len() < content.len() {
             (METHOD_DEFLATE, &deflate)
         } else {
@@ -562,6 +572,9 @@ pub fn unpack(bytes: &[u8], dest: &Path, limits: PackLimits) -> Result<Vec<PathB
     let entries = read_entries(bytes, limits)?;
     // 先把每一条都解开、核对完再碰盘。写到一半才发现包坏了，会留下半个目录。
     let mut files = Vec::new();
+    // 与 `files` 一一对应：不分大小写的路径、包里原来的条目名，查重与查冲突用。
+    let mut keys: Vec<String> = Vec::new();
+    let mut names: Vec<&str> = Vec::new();
     let mut total = 0u64;
     for entry in &entries {
         let Some(path) = check_name(&separators(&entry.name))? else {
@@ -575,17 +588,28 @@ pub fn unpack(bytes: &[u8], dest: &Path, limits: PackLimits) -> Result<Vec<PathB
                 limits.max_total_bytes
             )));
         }
-        // Windows 的文件名不分大小写，`Mod.toml` 与 `mod.toml` 在那里是同一个文件。按不分大小写来查重。
-        let key = path.to_string_lossy().to_lowercase();
-        if files.iter().any(|(written, _): &(PathBuf, Vec<u8>)| {
-            written.to_string_lossy().to_lowercase() == key
-        }) {
-            return Err(PackError::Archive(format!(
-                "{} 在压缩包里出现了两遍",
-                entry.name
-            )));
+        // Windows 的文件名不分大小写，`Mod.toml` 与 `mod.toml` 在那里是同一个文件。按不分大小写来查。
+        let key = fold(&path);
+        let clash = keys.iter().position(|other| {
+            key == *other
+                || key.starts_with(&format!("{other}/"))
+                || other.starts_with(&format!("{key}/"))
+        });
+        if let Some(at) = clash {
+            return Err(if keys[at] == key {
+                PackError::Archive(format!("{} 在压缩包里出现了两遍", entry.name))
+            } else {
+                // `a` 与 `a/b` 同时在包里。落到盘上才报的话，前一条已经写了，建后一条的目录时才失败，
+                // 留下半个目录，报的还是一句建不出目录。
+                PackError::Archive(format!(
+                    "{} 与 {} 既是文件又是文件夹",
+                    entry.name, names[at]
+                ))
+            });
         }
         files.push((path, content));
+        keys.push(key);
+        names.push(entry.name.as_str());
     }
     let mut written = Vec::new();
     for (path, content) in files {
@@ -603,6 +627,12 @@ pub fn unpack(bytes: &[u8], dest: &Path, limits: PackLimits) -> Result<Vec<PathB
         written.push(path);
     }
     Ok(written)
+}
+
+/// 路径不分大小写的写法，分隔符统一成 `/`。包里的路径已经过 [`check_name`]，一段里不会有分隔符，
+/// 所以前面再加一道 `/` 就能比出谁是谁的下层。
+fn fold(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/").to_lowercase()
 }
 
 /// 解开之后找出 mod 目录。压缩包里可以是一个 mod 目录本身，也可以是外面再套一层文件夹，
