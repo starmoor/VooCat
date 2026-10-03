@@ -642,8 +642,8 @@ impl BehaviorState {
                         pose.gaze_x = -0.92;
                         pose.gaze_y = 0.92;
                     }
-                    pose.ear_l = -0.22 * w;
-                    pose.ear_r = -0.14 * w;
+                    pose.ear_l = -12.5 * w;
+                    pose.ear_r = -8.0 * w;
                     pose.fur_puff = 0.30 * w;
                 } else {
                     let breathe = (t * 1.4).sin();

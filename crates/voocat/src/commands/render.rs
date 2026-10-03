@@ -230,8 +230,8 @@ fn named_pose(name: &str) -> io::Result<Pose> {
             eye_open: 0.68,
             gaze_x: -0.88,
             gaze_y: 0.88,
-            ear_l: -0.25,
-            ear_r: -0.15,
+            ear_l: -14.0,
+            ear_r: -8.5,
             fur_puff: 0.35,
             ..Pose::default()
         },
@@ -245,8 +245,8 @@ fn named_pose(name: &str) -> io::Result<Pose> {
             eye_open: 0.0,
             gaze_x: -0.85,
             gaze_y: 0.85,
-            ear_l: 0.25,
-            ear_r: 0.2,
+            ear_l: 14.0,
+            ear_r: 11.5,
             fur_puff: 0.4,
             ..Pose::default()
         },

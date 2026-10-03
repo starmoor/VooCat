@@ -797,9 +797,9 @@ impl OnboardState {
                     p.eye_open = 0.0;
                     p.gaze_x = -0.92;
                     p.gaze_y = 0.92;
-                    p.ear_l = -0.15 + (sec * 6.0).sin() * 0.12;
-                    p.ear_r = -0.10 - (sec * 6.0).sin() * 0.12;
-                    p.tail_lift = 0.05;
+                    p.ear_l = -8.5 + (sec * 6.0).sin() * 7.0;
+                    p.ear_r = -6.0 - (sec * 6.0).sin() * 7.0;
+                    p.tail_lift = 3.0;
                     p.fur_puff = 0.35;
                 } else if self.signal >= 0.5 {
                     p.emotion = Emotion::Happy;
@@ -834,8 +834,8 @@ impl OnboardState {
                     p.eye_open = eye_open;
                     p.gaze_x = -0.92;
                     p.gaze_y = 0.92;
-                    p.ear_l = -0.22 + (sec * 1.8).sin() * 0.08;
-                    p.ear_r = -0.14 - (sec * 1.8).sin() * 0.08;
+                    p.ear_l = -12.5 + (sec * 1.8).sin() * 4.5;
+                    p.ear_r = -8.0 - (sec * 1.8).sin() * 4.5;
                     p.fur_puff = 0.35;
                 }
             }
