@@ -5,7 +5,9 @@
 #   check              格式、clippy、测试、索引一致性，只动 Mac
 #   build [--debug]    交叉编译 Windows exe 到 dist/voocat.exe
 #   package            打便携发布包 dist/voocat-<版本>-windows-x86_64.zip 与 .sha256
-#   push               停掉远端实例并推送 dist/voocat.exe
+#   push               停掉远端所有 voocat 进程（先礼貌停止再强杀兜底）并推送 dist/voocat.exe
+#   deploy [--debug] [--launch [id]]
+#                      一键交叉编译并推送到 Windows（加 --launch 会顺手拉起实例，默认 cat-1）
 #   run <args...>      在 Windows 上执行 voocat.exe <args>
 #   verify             build + push + selftest --json
 #   launch <id> [-- run 参数...]
@@ -186,11 +188,83 @@ cmd_package() {
   cat "$sha_path"
 }
 
+# 推送前在 Windows 上准备目标目录并解除 voocat.exe 占用（仅 ASCII，供 send_script 校验执行）。
+push_prep_script() {
+  printf '%s\n' \
+    '[Console]::OutputEncoding = [Text.Encoding]::UTF8' \
+    "\$ErrorActionPreference = 'Continue'" \
+    "\$dir = '$WIN_DIR_PS'" \
+    "\$exe = Join-Path \$dir 'voocat.exe'" \
+    'New-Item -ItemType Directory -Force $dir -ErrorAction Stop | Out-Null' \
+    '$procs = @(Get-Process -Name voocat -ErrorAction SilentlyContinue)' \
+    'if ($procs.Count -gt 0) {' \
+    '  if (Test-Path $exe) {' \
+    "    \$ids = @('cat-1')" \
+    '    $raw = (& $exe instance list --json 2>$null) -join ""' \
+    '    if ($LASTEXITCODE -eq 0 -and $raw) {' \
+    '      $parsed = $raw | ConvertFrom-Json -ErrorAction SilentlyContinue' \
+    '      $items = if ($parsed -is [System.Array]) { $parsed } elseif ($parsed.instances) { $parsed.instances } else { @() }' \
+    '      foreach ($it in $items) {' \
+    '        if ($it.running -and $it.id -and ($ids -notcontains $it.id)) {' \
+    '          $ids += $it.id' \
+    '        }' \
+    '      }' \
+    '    }' \
+    '    foreach ($id in $ids) {' \
+    '      & $exe stop --id $id 2>$null | Out-Null' \
+    '    }' \
+    '  }' \
+    '  $deadline = (Get-Date).AddMilliseconds(2000)' \
+    '  while (@(Get-Process -Name voocat -ErrorAction SilentlyContinue).Count -gt 0 -and (Get-Date) -lt $deadline) {' \
+    '    Start-Sleep -Milliseconds 150' \
+    '  }' \
+    '  $left = @(Get-Process -Name voocat -ErrorAction SilentlyContinue)' \
+    '  if ($left.Count -gt 0) {' \
+    '    $pids = ($left | ForEach-Object { $_.Id }) -join ","' \
+    '    $left | Stop-Process -Force -ErrorAction SilentlyContinue' \
+    "    Get-ScheduledTask -TaskName 'VooCat-*' -ErrorAction SilentlyContinue | Stop-ScheduledTask -ErrorAction SilentlyContinue" \
+    '    $deadline2 = (Get-Date).AddMilliseconds(4000)' \
+    '    while (@(Get-Process -Name voocat -ErrorAction SilentlyContinue).Count -gt 0 -and (Get-Date) -lt $deadline2) {' \
+    '      Start-Sleep -Milliseconds 150' \
+    '    }' \
+    '    Write-Output "dev: force-stopped voocat pid=$pids"' \
+    '  } else {' \
+    '    Write-Output "dev: stopped running voocat gracefully"' \
+    '  }' \
+    '}' \
+    '' \
+    'if (Test-Path $exe) {' \
+    '  $deadline3 = (Get-Date).AddMilliseconds(3000)' \
+    '  $unlocked = $false' \
+    '  while (-not $unlocked -and (Get-Date) -lt $deadline3) {' \
+    '    try {' \
+    '      $fs = [System.IO.File]::Open($exe, [System.IO.FileMode]::Open, [System.IO.FileAccess]::ReadWrite, [System.IO.FileShare]::None)' \
+    '      $fs.Close()' \
+    '      $unlocked = $true' \
+    '    } catch {' \
+    '      Start-Sleep -Milliseconds 150' \
+    '    }' \
+    '  }' \
+    '  if (-not $unlocked) {' \
+    '    [Console]::Error.WriteLine("dev: target voocat.exe is still locked; close it before pushing")' \
+    '    exit 1' \
+    '  }' \
+    '}' \
+    '' \
+    'exit 0'
+}
+
 cmd_push() {
   [ -f "$EXE" ] || cmd_build
-  # 正在运行的 exe 不能被覆盖，先停默认 id 的实例；没在跑时 stop 返回 4 是正常的。
-  cmd_run stop --id cat-1 >/dev/null 2>&1 || true
-  remote "New-Item -ItemType Directory -Force $(pw_quote "$WIN_DIR_PS") | Out-Null" >/dev/null
+  # Windows 会独占锁住正在运行的 exe：先礼貌停掉所有已知实例让档案落盘，
+  # 超时未退再强杀残留的 voocat 进程与计划任务，并确认文件锁已释放后再 scp。
+  local base script code=0
+  base="$(mktemp -t voocat-push)"
+  script="${base}.ps1"
+  push_prep_script > "$script"
+  send_script "$script" || code=$?
+  rm -f "$script" "$base"
+  [ "$code" -eq 0 ] || return "$code"
   remote_copy "$EXE" "$HOST:$WIN_DIR_SCP/voocat.exe"
   echo "dev: pushed to $WIN_DIR_PS"
 }
@@ -216,6 +290,30 @@ cmd_run() {
     echo "dev: ssh 没在 ${SSH_TIMEOUT} 秒内收尾，重试一次只读命令 ${1:-} ${2:-}" >&2
   fi
   remote "$line"
+}
+
+cmd_deploy() {
+  local build_flag="" do_launch=0 launch_id="cat-1"
+  shift || true
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      --debug) build_flag="--debug" ;;
+      --launch)
+        do_launch=1
+        if [ $# -ge 2 ] && [[ "$2" != --* ]]; then
+          launch_id="$2"
+          shift
+        fi
+        ;;
+      *) die "用法: dev.sh deploy [--debug] [--launch [id]]" ;;
+    esac
+    shift
+  done
+  cmd_build "$build_flag"
+  cmd_push
+  if [ "$do_launch" = 1 ]; then
+    cmd_launch launch "$launch_id"
+  fi
 }
 
 cmd_verify() {
@@ -426,6 +524,7 @@ case "${1:-}" in
   build) cmd_build "${2:-}" ;;
   package) cmd_package ;;
   push) cmd_push ;;
+  deploy) cmd_deploy "$@" ;;
   run) shift; cmd_run "$@" ;;
   verify) cmd_verify ;;
   launch) cmd_launch "$@" ;;
