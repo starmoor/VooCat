@@ -69,7 +69,7 @@ scripts/dev.sh put <local> <remote>
 
 ## 并行会话、Git 与构建纪律
 
-- 多会话并行时，优先在独立 worktree（如 `/private/tmp/voocat-stage/<name>`）切分支作业，避免污染主工作区 `main`。共享 `target/` 可通过 `CARGO_TARGET_DIR` 避免重复全量编译。
+- 多会话并行时，优先在主仓库同级的持久化 worktree（如 `~/MyProjects/VooCat-wt/<name>`）切分支作业，避免放在 `/tmp`（macOS 重启或清理临时目录可能丢失未提交改动），也不要整份复制仓库。通过 `CARGO_TARGET_DIR` 共享主仓库 `target/` 可省磁盘并免重复编依赖；若两会话需同时高频编译且不想等 Cargo 锁，再给该 worktree 留独立 `target/`。
 - 未确认前不在共享工作区执行 `git add -A`、`git checkout`、`git stash` 或 `git reset`。提交一律按显式文件列表暂存。
 - 每个 commit 必须可独立编译并通过对应校验，切勿只提交改动了一半的跨文件依赖（例如只提交引用了 `rig.rs` 的 `cat.rs`）。
 - 耗时的构建任务（如 `scripts/dev.sh build`）交给后台子进程或子代理执行，主流程不阻塞空等。
