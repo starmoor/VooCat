@@ -202,11 +202,22 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
     let clock = Clock::new();
     let platform: Arc<dyn Platform> = Arc::from(crate::commands::default_platform());
 
+    // 先清理过期日志与孤儿临时文件，再打开当日日志，避免误删或锁冲突。
+    let cleanup = crate::crash::cleanup_stale_files(&dirs, &opts.id, std::time::SystemTime::now());
     let log_path = dirs.instance_dir(&opts.id).join("logs").join(format!(
         "{}.log",
         local_day(platform.as_ref(), clock.unix()).dashed()
     ));
     let mut logger = Logger::to_file(LogLevel::Info, &log_path)?;
+    if cleanup.total() > 0 {
+        logger.info(
+            "run",
+            &format!(
+                "启动清理过期文件：日志 {} 份、崩溃报告 {} 份、孤儿临时文件 {} 份",
+                cleanup.removed_logs, cleanup.removed_crashes, cleanup.removed_temps
+            ),
+        );
+    }
     logger.info(
         "run",
         &format!(
@@ -361,7 +372,12 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
     let settings = match crate::settings::load(&dirs) {
         Ok(s) => s,
         Err(e) => {
-            logger.warn("run", &format!("设置文件读不出来，先用默认值：{e}"));
+            if e.kind() == io::ErrorKind::InvalidData {
+                let kept = crate::crash::quarantine_broken(&crate::settings::path(&dirs));
+                logger.warn("run", &format!("设置文件读不出来，{kept}，先用默认值：{e}"));
+            } else {
+                logger.warn("run", &format!("设置文件读不出来，先用默认值：{e}"));
+            }
             crate::settings::AppSettings::default()
         }
     };

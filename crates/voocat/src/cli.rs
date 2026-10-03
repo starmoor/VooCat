@@ -55,6 +55,7 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   render              headless 把猫画成 PNG，用来验渲染；--say 文字 画带气泡的整窗；
                       --prop package|tag|can|waves 画开箱道具，--frames 格数，--t 只画某一刻，--name 铭牌上刻的字
   selftest            headless 自检，不建窗口
+  bench               headless 24 小时模拟稳定性压测与单帧渲染耗时剖析，--hours --frames --scale
   version             打印版本
   help                显示本帮助
 
@@ -392,6 +393,11 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
             Opts::parse(&tail, &[], &[])?;
             settle(commands::selftest::run(json), json)
         }
+        Some("bench") => run_command(
+            commands::bench::run,
+            &Opts::parse(&tail, &["hours", "frames", "scale"], &[])?,
+            json,
+        ),
         Some("render") => run_command(
             commands::render::run,
             &Opts::parse(&tail, &["out", "scale", "pose", "say", "prop", "frames", "t", "name"], &[])?,
@@ -580,6 +586,10 @@ mod tests {
             &["instance", "nope"],
             &["instance", "stop"],
             &["instance", "start", "--id", ".."],
+            &["bench", "--hours", "0"],
+            &["bench", "--hours", "200"],
+            &["bench", "--frames", "0"],
+            &["bench", "--scale", "5"],
         ];
         // mod 的三个子命令：check 要给目录，list 与 reload 不收位置参数；sim-tool 要给名字。
         let mod_usage_errors: &[&[&str]] = &[

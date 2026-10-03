@@ -4,6 +4,7 @@
 # 用法: scripts/dev.sh <命令>
 #   check              格式、clippy、测试、索引一致性，只动 Mac
 #   build [--debug]    交叉编译 Windows exe 到 dist/voocat.exe
+#   package            打便携发布包 dist/voocat-<版本>-windows-x86_64.zip 与 .sha256
 #   push               停掉远端实例并推送 dist/voocat.exe
 #   run <args...>      在 Windows 上执行 voocat.exe <args>
 #   verify             build + push + selftest --json
@@ -140,6 +141,51 @@ cmd_build() {
   echo "dev: built $EXE $(stat -f '%z' "$EXE") bytes"
 }
 
+cmd_package() {
+  [ -f "$ROOT/README.md" ] || die "缺少 README.md，先补齐再打包"
+  command -v zip >/dev/null 2>&1 || die "找不到 zip 命令"
+  local sha_cmd=""
+  if command -v shasum >/dev/null 2>&1; then
+    sha_cmd="shasum -a 256"
+  elif command -v sha256sum >/dev/null 2>&1; then
+    sha_cmd="sha256sum"
+  else
+    die "找不到 shasum 或 sha256sum"
+  fi
+  local ver
+  ver="$(awk '
+    /^\[workspace\.package\]/ { in_pkg=1; next }
+    /^\[/ { in_pkg=0 }
+    in_pkg && /^[[:space:]]*version[[:space:]]*=/ {
+      if (match($0, /"[^"]+"/)) { print substr($0, RSTART+1, RLENGTH-2); exit }
+    }
+  ' "$ROOT/Cargo.toml")"
+  [ -n "$ver" ] || die "从 Cargo.toml 的 [workspace.package] 读不到版本号"
+  cmd_build
+  [ -f "$ROOT/$EXE" ] || die "构建产物缺失：$ROOT/$EXE"
+  local name="voocat-${ver}-windows-x86_64"
+  local zip_path="$ROOT/dist/${name}.zip"
+  local sha_path="$ROOT/dist/${name}.sha256"
+  mkdir -p "$ROOT/dist"
+  local stage
+  stage="$(mktemp -d "${TMPDIR:-/tmp}/voocat-pkg.XXXXXX")"
+  _pkg_stage="$stage"
+  trap 'rm -rf -- "$_pkg_stage"' EXIT
+  mkdir -p "$stage/$name"
+  cp "$ROOT/$EXE" "$stage/$name/voocat.exe"
+  cp "$ROOT/README.md" "$stage/$name/README.md"
+  rm -f "$zip_path" "$sha_path"
+  (cd "$stage" && zip -q -r "$zip_path" "$name")
+  (cd "$ROOT/dist" && $sha_cmd "${name}.zip" > "${name}.sha256")
+  rm -rf -- "$stage"
+  _pkg_stage=""
+  trap - EXIT
+  local bytes
+  bytes="$(wc -c < "$zip_path" | tr -d ' ')"
+  echo "dev: packaged dist/${name}.zip ${bytes} bytes"
+  cat "$sha_path"
+}
+
 cmd_push() {
   [ -f "$EXE" ] || cmd_build
   # 正在运行的 exe 不能被覆盖，先停默认 id 的实例；没在跑时 stop 返回 4 是正常的。
@@ -160,7 +206,7 @@ cmd_run() {
   # mod list 只发一条查询；reload、disable 这些会改状态，不在此列。
   local readonly=0
   case "${1:-}" in
-    status|selftest|usage|version|help|list|frame|shot) readonly=1 ;;
+    status|selftest|bench|usage|version|help|list|frame|shot) readonly=1 ;;
     mod) if [ "${2:-}" = list ]; then readonly=1; fi ;;
   esac
   if [ "$readonly" = 1 ]; then
@@ -378,6 +424,7 @@ cmd_check() {
 case "${1:-}" in
   check) cmd_check ;;
   build) cmd_build "${2:-}" ;;
+  package) cmd_package ;;
   push) cmd_push ;;
   run) shift; cmd_run "$@" ;;
   verify) cmd_verify ;;

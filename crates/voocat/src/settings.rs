@@ -36,9 +36,14 @@ impl AppSettings {
     }
 }
 
+/// `<数据根>/config/settings.toml` 路径。
+pub fn path(dirs: &AppDirs) -> std::path::PathBuf {
+    dirs.config_dir().join("settings.toml")
+}
+
 /// 读取 `<数据根>/config/settings.toml`，文件不存在返回默认值。
 pub fn load(dirs: &AppDirs) -> io::Result<AppSettings> {
-    let path = dirs.config_dir().join("settings.toml");
+    let path = path(dirs);
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(AppSettings::default()),
@@ -107,7 +112,7 @@ pub fn save(dirs: &AppDirs, settings: &AppSettings) -> io::Result<()> {
         ));
     }
     std::fs::create_dir_all(dirs.config_dir())?;
-    let path = dirs.config_dir().join("settings.toml");
+    let path = path(dirs);
     let body = toml::to_string_pretty(settings)
         .map_err(|e| io::Error::other(format!("序列化 settings.toml 失败：{e}")))?;
     atomic_write(&path, body.as_bytes())

@@ -1,5 +1,6 @@
 //! 子命令实现。每个命令一个文件，对外只有 `run`。
 
+pub mod bench;
 pub mod control;
 pub mod instance;
 pub mod llm;
