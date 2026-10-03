@@ -15,6 +15,7 @@ fn ctx(now: u64, secs: u32, presence: Presence) -> MindContext {
             fatigue: 20.0,
             weight: 30.0,
             happiness: 70.0,
+            ..Needs::default()
         },
     }
 }

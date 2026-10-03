@@ -1,7 +1,7 @@
-//! 数值模型：饥饿、口渴、疲劳、肥胖、开心五个变量，按小时速率积分，变量之间互相牵制。
-//! 规则是数据不是代码，mod 可以改速率与增删变量。每个实例有自己的基因系数，所以各不相同。
+//! 数值模型：饥饿、口渴、疲劳、肥胖、开心、健康、肌肉量七个变量，按小时速率积分，变量之间互相牵制。
+//! 规则是数据不是代码，mod 可以改速率与增删变量。每个实例有自己的基因系数与性格维度，所以各不相同。
 
-/// 五个变量。顺序固定，数组按它排。
+/// 七个生理与状态变量。顺序固定，数组按它排。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Stat {
     /// 0 是吃饱，100 是饿坏。
@@ -13,14 +13,20 @@ pub enum Stat {
     Weight,
     /// 0 到 100。
     Happiness,
+    /// 0 到 100，长期极度饥饿、口渴、过劳或过胖会慢慢拖低健康。
+    Health,
+    /// 0 到 100，玩耍与伸展提升肌肉量，久不动会缓慢回落。
+    Muscle,
 }
 
-pub const STATS: [Stat; 5] = [
+pub const STATS: [Stat; 7] = [
     Stat::Hunger,
     Stat::Thirst,
     Stat::Fatigue,
     Stat::Weight,
     Stat::Happiness,
+    Stat::Health,
+    Stat::Muscle,
 ];
 
 impl Stat {
@@ -31,6 +37,8 @@ impl Stat {
             Stat::Fatigue => "疲劳",
             Stat::Weight => "肥胖",
             Stat::Happiness => "开心",
+            Stat::Health => "健康",
+            Stat::Muscle => "肌肉量",
         }
     }
 
@@ -41,6 +49,8 @@ impl Stat {
             Stat::Fatigue => 20.0,
             Stat::Weight => 30.0,
             Stat::Happiness => 70.0,
+            Stat::Health => 85.0,
+            Stat::Muscle => 35.0,
         }
     }
 }
@@ -101,6 +111,26 @@ const AWAKE: &[RateRule] = &[
             (Stat::Weight, -3.0),
         ],
     },
+    // 饮食作息正常时健康稳定，严重饥渴、过劳或过胖会慢慢拖低健康。
+    RateRule {
+        state: BodyState::Awake,
+        var: Stat::Health,
+        per_hour: 0.2,
+        modifiers: &[
+            (Stat::Hunger, -3.5),
+            (Stat::Thirst, -3.5),
+            (Stat::Fatigue, -2.0),
+            (Stat::Weight, -2.5),
+            (Stat::Muscle, 0.8),
+        ],
+    },
+    // 不活动时肌肉量缓慢回落，饿着肚子掉得更快。
+    RateRule {
+        state: BodyState::Awake,
+        var: Stat::Muscle,
+        per_hour: -0.25,
+        modifiers: &[(Stat::Hunger, -0.4), (Stat::Fatigue, -0.2)],
+    },
 ];
 
 const SLEEPING: &[RateRule] = &[
@@ -134,6 +164,22 @@ const SLEEPING: &[RateRule] = &[
         per_hour: 1.5,
         modifiers: &[(Stat::Hunger, -4.0), (Stat::Thirst, -3.0)],
     },
+    RateRule {
+        state: BodyState::Sleeping,
+        var: Stat::Health,
+        per_hour: 1.0,
+        modifiers: &[
+            (Stat::Hunger, -2.0),
+            (Stat::Thirst, -2.0),
+            (Stat::Weight, -1.0),
+        ],
+    },
+    RateRule {
+        state: BodyState::Sleeping,
+        var: Stat::Muscle,
+        per_hour: 0.1,
+        modifiers: &[(Stat::Hunger, -0.3)],
+    },
 ];
 
 /// 积分的最大步长。
@@ -147,6 +193,8 @@ pub struct Genes {
     pub energy: f32,
     pub metabolism: f32,
     pub cheer: f32,
+    pub vitality: f32,
+    pub physique: f32,
 }
 
 impl Default for Genes {
@@ -157,6 +205,8 @@ impl Default for Genes {
             energy: 1.0,
             metabolism: 1.0,
             cheer: 1.0,
+            vitality: 1.0,
+            physique: 1.0,
         }
     }
 }
@@ -169,6 +219,8 @@ impl Genes {
             Stat::Fatigue => self.energy,
             Stat::Weight => self.metabolism,
             Stat::Happiness => self.cheer,
+            Stat::Health => self.vitality,
+            Stat::Muscle => self.physique,
         }
     }
 }
@@ -180,19 +232,122 @@ pub struct Delta {
     pub amount: f32,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Needs {
     pub hunger: f32,
     pub thirst: f32,
     pub fatigue: f32,
     pub weight: f32,
     pub happiness: f32,
+    pub health: f32,
+    pub muscle: f32,
+}
+
+impl Default for Needs {
+    fn default() -> Self {
+        Needs {
+            hunger: 30.0,
+            thirst: 25.0,
+            fatigue: 20.0,
+            weight: 30.0,
+            happiness: 70.0,
+            health: 85.0,
+            muscle: 35.0,
+        }
+    }
+}
+
+impl Needs {
+    /// 由肥胖值与肌肉量换算出的体重，单位千克。默认状态下约 4.5 kg。
+    pub fn body_weight_kg(&self) -> f32 {
+        let fat = clamp(self.weight);
+        let mus = clamp(self.muscle);
+        2.6 + fat * 0.042 + mus * 0.018
+    }
+}
+
+/// 猫的性格维度，各在 0 到 100 之间，由实例种子稳定生成并随档案持久化。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Personality {
+    /// 活泼度：爱跑跳、爱追光标。
+    pub lively: f32,
+    /// 粘人度：喜欢贴近主人、蹭人。
+    pub affectionate: f32,
+    /// 好奇心：容易被新窗口与同伴吸引。
+    pub curious: f32,
+    /// 慵懒度：偏爱打盹、节奏舒缓。
+    pub chill: f32,
+}
+
+impl Default for Personality {
+    fn default() -> Self {
+        Personality {
+            lively: 55.0,
+            affectionate: 60.0,
+            curious: 55.0,
+            chill: 50.0,
+        }
+    }
+}
+
+impl Personality {
+    /// 从实例种子确定性地生成一套性格，各维度落在 25.0 到 90.0 之间。
+    pub fn from_seed(seed: u64) -> Personality {
+        let mut s = seed ^ 0xA076_1D64_78BD_642F;
+        let mut next = || {
+            s = s.wrapping_add(0x9E37_79B9_7F4A_7C15);
+            let mut z = s;
+            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+            z ^= z >> 31;
+            let raw = 25.0 + ((z & 0xFFFF) as f32 / 65535.0) * 65.0;
+            (raw * 10.0).round() / 10.0
+        };
+        Personality {
+            lively: next(),
+            affectionate: next(),
+            curious: next(),
+            chill: next(),
+        }
+    }
+
+    pub fn sanitized(self) -> Personality {
+        Personality {
+            lively: clamp(self.lively),
+            affectionate: clamp(self.affectionate),
+            curious: clamp(self.curious),
+            chill: clamp(self.chill),
+        }
+    }
+
+    /// 按主导维度给出中文性格标签。
+    pub fn label(&self) -> &'static str {
+        let p = self.sanitized();
+        let traits = [
+            (p.lively, 0),
+            (p.affectionate, 1),
+            (p.curious, 2),
+            (p.chill, 3),
+        ];
+        let dominant = traits
+            .into_iter()
+            .max_by(|a, b| a.0.total_cmp(&b.0))
+            .map(|(_, idx)| idx)
+            .unwrap_or(0);
+        match dominant {
+            0 if p.curious >= 70.0 => "机灵顽皮",
+            0 => "活泼好动",
+            1 => "软萌粘人",
+            2 => "好奇探索",
+            _ => "佛系慵懒",
+        }
+    }
 }
 
 /// 一套数值与它的演化规则。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stats {
-    values: [f32; 5],
+    values: [f32; 7],
     pub genes: Genes,
     awake: &'static [RateRule],
     sleeping: &'static [RateRule],
@@ -206,7 +361,7 @@ impl Default for Stats {
 
 impl Stats {
     pub fn new(genes: Genes) -> Stats {
-        let mut values = [0.0; 5];
+        let mut values = [0.0; 7];
         for (i, stat) in STATS.iter().enumerate() {
             values[i] = stat.initial();
         }
@@ -264,7 +419,7 @@ impl Stats {
         }
     }
 
-    /// 套用一次动作。喂食在很饿时增重少，不饿还喂就长胖。
+    /// 套用一次动作。喂食在很饿时增重少，不饿还喂就长胖；玩耍与伸懒腰锻炼肌肉量。
     pub fn apply(&mut self, action: Action) {
         match action {
             Action::Eat => {
@@ -273,10 +428,13 @@ impl Stats {
                 let gain = if was_hungry < 20.0 { 5.0 } else { 1.5 };
                 self.set(Stat::Weight, self.get(Stat::Weight) + gain);
                 self.set(Stat::Happiness, self.get(Stat::Happiness) + 6.0);
+                let health_delta = if was_hungry < 20.0 { -0.5 } else { 1.5 };
+                self.set(Stat::Health, self.get(Stat::Health) + health_delta);
             }
             Action::Drink => {
                 self.set(Stat::Thirst, self.get(Stat::Thirst) - 55.0);
                 self.set(Stat::Happiness, self.get(Stat::Happiness) + 2.0);
+                self.set(Stat::Health, self.get(Stat::Health) + 1.0);
             }
             Action::Play => {
                 self.set(Stat::Happiness, self.get(Stat::Happiness) + 18.0);
@@ -284,24 +442,30 @@ impl Stats {
                 self.set(Stat::Hunger, self.get(Stat::Hunger) + 6.0);
                 self.set(Stat::Thirst, self.get(Stat::Thirst) + 7.0);
                 self.set(Stat::Weight, self.get(Stat::Weight) - 1.0);
+                self.set(Stat::Muscle, self.get(Stat::Muscle) + 2.5);
+                self.set(Stat::Health, self.get(Stat::Health) + 1.2);
             }
             Action::Snack => {
                 self.set(Stat::Hunger, self.get(Stat::Hunger) - 12.0);
                 self.set(Stat::Weight, self.get(Stat::Weight) + 2.5);
                 self.set(Stat::Happiness, self.get(Stat::Happiness) + 10.0);
+                self.set(Stat::Health, self.get(Stat::Health) - 0.5);
             }
             Action::Pet => {
                 self.set(Stat::Happiness, self.get(Stat::Happiness) + 5.0);
+                self.set(Stat::Health, self.get(Stat::Health) + 0.4);
             }
-            // 伸懒腰解一点乏，也开心一点。
+            // 伸懒腰解一点乏，也开心一点、顺手舒展肌肉。
             Action::Stretch => {
                 self.set(Stat::Happiness, self.get(Stat::Happiness) + 4.0);
                 self.set(Stat::Fatigue, self.get(Stat::Fatigue) - 5.0);
+                self.set(Stat::Muscle, self.get(Stat::Muscle) + 0.8);
+                self.set(Stat::Health, self.get(Stat::Health) + 0.6);
             }
         }
     }
 
-    /// 直接把五个数值设成给定的样子，载入存档用。越界的会被收进范围。
+    /// 直接把全部数值设成给定的样子，载入存档用。越界的会被收进范围。
     pub fn restore_needs(&mut self, needs: Needs) {
         for (stat, value) in [
             (Stat::Hunger, needs.hunger),
@@ -309,6 +473,8 @@ impl Stats {
             (Stat::Fatigue, needs.fatigue),
             (Stat::Weight, needs.weight),
             (Stat::Happiness, needs.happiness),
+            (Stat::Health, needs.health),
+            (Stat::Muscle, needs.muscle),
         ] {
             self.set(stat, value);
         }
@@ -321,6 +487,8 @@ impl Stats {
             fatigue: self.get(Stat::Fatigue),
             weight: self.get(Stat::Weight),
             happiness: self.get(Stat::Happiness),
+            health: self.get(Stat::Health),
+            muscle: self.get(Stat::Muscle),
         }
     }
 
@@ -329,7 +497,8 @@ impl Stats {
         let n = self.needs();
         let discomfort = (n.hunger.max(n.thirst) - 50.0).max(0.0) / 50.0 * 0.6
             + (n.fatigue - 50.0).max(0.0) / 50.0 * 0.4
-            + (n.weight - 70.0).max(0.0) / 30.0 * 0.2;
+            + (n.weight - 70.0).max(0.0) / 30.0 * 0.2
+            + (50.0 - n.health).max(0.0) / 50.0 * 0.3;
         (n.happiness / 50.0 - 1.0 - discomfort).clamp(-1.0, 1.0)
     }
 

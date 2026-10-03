@@ -4,6 +4,7 @@
 
 mod autostart;
 mod capture;
+mod debug_window;
 mod desktop;
 mod focus;
 mod hooks;

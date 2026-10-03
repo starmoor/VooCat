@@ -118,4 +118,16 @@ impl Platform for WinPlatform {
     ) -> io::Result<Option<whisker_platform::settings::SettingsPatch>> {
         crate::settings_dialog::show(view)
     }
+
+    fn toggle_debug_window(&self) -> io::Result<()> {
+        crate::debug_window::toggle()
+    }
+
+    fn is_debug_window_open(&self) -> bool {
+        crate::debug_window::is_open()
+    }
+
+    fn update_debug_window(&self, snap: &whisker_platform::debug::DebugSnapshot) {
+        crate::debug_window::update(snap);
+    }
 }

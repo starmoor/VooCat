@@ -192,16 +192,16 @@ mod cases {
     fn tick_waits_for_the_frame_interval() {
         let mut w = world();
         assert!(w.tick_due(None, MonoMs(0)));
-        assert!(!w.tick_due(Some(MonoMs(10)), MonoMs(92)));
-        assert!(w.tick_due(Some(MonoMs(10)), MonoMs(93)));
-        // 眨眼期间帧间隔缩到 33。
+        assert!(!w.tick_due(Some(MonoMs(10)), MonoMs(42)));
+        assert!(w.tick_due(Some(MonoMs(10)), MonoMs(43)));
+        // 眨眼期间帧间隔缩到 16（60fps）。
         let mut now = 0;
         while !w.anim.is_blinking() {
             w.handle(Event::Tick { now: MonoMs(now) });
             now += 100;
         }
-        assert!(!w.tick_due(Some(MonoMs(now)), MonoMs(now + 32)));
-        assert!(w.tick_due(Some(MonoMs(now)), MonoMs(now + 33)));
+        assert!(!w.tick_due(Some(MonoMs(now)), MonoMs(now + 15)));
+        assert!(w.tick_due(Some(MonoMs(now)), MonoMs(now + 16)));
     }
 
     #[test]
@@ -234,17 +234,17 @@ mod cases {
         let mut w = world();
         let fx = w.handle(Event::Tick { now: MonoMs(0) });
         assert_eq!(fx, vec![Effect::Present]);
-        // 光标不在附近时，帧间隔 83 与轮询 80 取更早的 80。
-        assert_eq!(w.ms_until_wake(MonoMs(0), MonoMs(0)), 80);
+        // 光标不在附近时，醒着待机帧间隔 33 与轮询 80 取更早的 33。
+        assert_eq!(w.ms_until_wake(MonoMs(0), MonoMs(0)), 33);
         w.handle(Event::Cursor {
             pos: Point::new(150, 150),
             on_body: false,
         });
         assert_eq!(w.ms_until_wake(MonoMs(0), MonoMs(0)), 16);
         // 快到帧点了就只睡到帧点，过了帧点立刻醒，不会退化成每毫秒醒一次。
-        assert_eq!(w.ms_until_wake(MonoMs(0), MonoMs(70)), 13);
-        assert_eq!(w.ms_until_wake(MonoMs(0), MonoMs(83)), 1);
-        assert_eq!(w.ms_until_wake(MonoMs(0), MonoMs(90)), 1);
+        assert_eq!(w.ms_until_wake(MonoMs(0), MonoMs(20)), 13);
+        assert_eq!(w.ms_until_wake(MonoMs(0), MonoMs(33)), 1);
+        assert_eq!(w.ms_until_wake(MonoMs(0), MonoMs(40)), 1);
     }
 
     #[test]

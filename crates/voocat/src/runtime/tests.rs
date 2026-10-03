@@ -164,6 +164,10 @@ pub(super) fn app(
         last_password_focus: false,
         sensors: None,
         frames: 0,
+        fps_window_start: MonoMs(0),
+        fps_window_frames: 0,
+        current_fps: 0.0,
+        last_debug_push: MonoMs(0),
         started: MonoMs(0),
         exit_code: None,
         profile_path: std::path::PathBuf::from("/tmp/voocat-test/profile.json"),
@@ -298,6 +302,8 @@ fn tick_only_when_the_frame_is_due() {
     app.step(&rx, &mut last_tick).unwrap();
     assert_eq!(app.frames, 1);
     // 紧接着再跑一轮，比如被一条窗口消息叫醒：只轮询，不多画。
+    // 调试构建渲染一帧可能超过 33ms，把 last_tick 对齐到当前时刻再测“帧间隔未到”。
+    last_tick = Some(app.clock.mono());
     app.step(&rx, &mut last_tick).unwrap();
     assert_eq!(app.frames, 1);
 }
@@ -543,6 +549,9 @@ fn restored_position_reaches_the_window_and_cli_pos_wins() {
         pos: (3000, 100),
         nest: (3000, 100),
         needs: [50.0; 5],
+        health: 85.0,
+        muscle: 35.0,
+        personality: None,
         water_mark: None,
         morning_done: None,
         memory: Vec::new(),
@@ -867,9 +876,9 @@ fn tray_menu_quit_exits_and_settings_dialog_applies_patch() {
     let dirs = AppDirs { home: dir.clone() };
     dirs.ensure().unwrap();
 
-    // 1. 托盘菜单选“退出 VooCat”（下标 2）应干净退出。
+    // 1. 托盘菜单选“退出 VooCat”（下标 3）应干净退出。
     let (mut app_quit, rx_quit, script_quit) = app_with_window(vec![UiEvent::TrayMenu]);
-    script_quit.menu_choice.set(Some(2));
+    script_quit.menu_choice.set(Some(3));
     let mut tick = None;
     app_quit.step(&rx_quit, &mut tick).unwrap();
     assert_eq!(app_quit.exit_code, Some(0));

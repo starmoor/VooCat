@@ -155,6 +155,11 @@ struct App {
     /// 开到了哪几项感知器。
     sensors: Option<SensorReport>,
     frames: u64,
+    /// 实时帧率滑窗计数与最近采样值，供调试面板显示。
+    fps_window_start: MonoMs,
+    fps_window_frames: u64,
+    current_fps: f32,
+    last_debug_push: MonoMs,
     started: MonoMs,
     exit_code: Option<i32>,
     dirs: AppDirs,
@@ -416,6 +421,10 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         last_password_focus: false,
         sensors,
         frames: 0,
+        fps_window_start: started,
+        fps_window_frames: 0,
+        current_fps: 0.0,
+        last_debug_push: MonoMs(0),
         started,
         exit_code: None,
         dirs,
@@ -709,6 +718,7 @@ impl App {
         if ticked {
             self.mod_timers(now);
             self.flush_mod_speech();
+            self.maybe_update_debug_window(now, false);
         }
         Ok(())
     }

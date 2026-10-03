@@ -1,4 +1,4 @@
-//! 实例档案：每个实例自己的数值、位置与心思进度，存成 JSON。启动时读，运行中定期写。
+//! 实例档案：每个实例自己的数值、性格、位置与心思进度，存成 JSON。启动时读，运行中定期写。
 //! 窗口标题这类带隐私的东西不在这里，它只在共享的使用记录里。
 
 use std::{io, path::Path};
@@ -6,7 +6,7 @@ use std::{io, path::Path};
 use serde::{Deserialize, Serialize};
 use whisker_core::{
     geom::Point,
-    stats::Needs,
+    stats::{Needs, Personality},
     time::{LocalDay, UnixMs},
     world::Snapshot,
 };
@@ -20,6 +20,14 @@ pub const MAX_MEMORY_NOTES: usize = 60;
 /// 一条记忆最多这么多字。每次提问都整份带进提示词。
 pub const MAX_NOTE_CHARS: usize = 200;
 
+fn default_health() -> f32 {
+    Needs::default().health
+}
+
+fn default_muscle() -> f32 {
+    Needs::default().muscle
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Profile {
     pub version: u32,
@@ -28,6 +36,15 @@ pub struct Profile {
     pub pos: (i32, i32),
     pub nest: (i32, i32),
     pub needs: [f32; 5],
+    /// 健康值，旧档案缺省时回落到 85.0。
+    #[serde(default = "default_health")]
+    pub health: f32,
+    /// 肌肉量，旧档案缺省时回落到 35.0。
+    #[serde(default = "default_muscle")]
+    pub muscle: f32,
+    /// 性格四维 [活泼, 粘人, 好奇, 慵懒]；旧档案缺省为 None，由运行时沿用种子生成的性格。
+    #[serde(default)]
+    pub personality: Option<[f32; 4]>,
     /// 上次说喝水提醒的墙钟毫秒。
     pub water_mark: Option<u64>,
     /// 说过早上好的那一天。
@@ -40,12 +57,16 @@ pub struct Profile {
 impl Profile {
     pub fn from_snapshot(snapshot: &Snapshot, saved_at: UnixMs) -> Profile {
         let n = snapshot.needs;
+        let p = snapshot.personality;
         Profile {
             version: VERSION,
             saved_at: saved_at.0,
             pos: (snapshot.pos.x, snapshot.pos.y),
             nest: (snapshot.nest.x, snapshot.nest.y),
             needs: [n.hunger, n.thirst, n.fatigue, n.weight, n.happiness],
+            health: n.health,
+            muscle: n.muscle,
+            personality: Some([p.lively, p.affectionate, p.curious, p.chill]),
             water_mark: snapshot.marks.0.map(|t| t.0),
             morning_done: snapshot.marks.1.map(|d| d.0),
             memory: Vec::new(),
@@ -53,8 +74,17 @@ impl Profile {
     }
 
     /// 转回内核的快照。数值里的坏值会被内核收进范围。
-    pub fn to_snapshot(&self) -> Snapshot {
+    pub fn to_snapshot(&self, fallback_personality: Personality) -> Snapshot {
         let [hunger, thirst, fatigue, weight, happiness] = self.needs;
+        let personality = match self.personality {
+            Some([lively, affectionate, curious, chill]) => Personality {
+                lively,
+                affectionate,
+                curious,
+                chill,
+            },
+            None => fallback_personality,
+        };
         Snapshot {
             pos: Point::new(self.pos.0, self.pos.1),
             nest: Point::new(self.nest.0, self.nest.1),
@@ -64,7 +94,10 @@ impl Profile {
                 fatigue,
                 weight,
                 happiness,
+                health: self.health,
+                muscle: self.muscle,
             },
+            personality,
             marks: (self.water_mark.map(UnixMs), self.morning_done.map(LocalDay)),
         }
     }
@@ -137,6 +170,14 @@ mod cases {
                 fatigue: 12.5,
                 weight: 33.0,
                 happiness: 80.0,
+                health: 88.5,
+                muscle: 42.0,
+            },
+            personality: Personality {
+                lively: 72.0,
+                affectionate: 65.5,
+                curious: 54.0,
+                chill: 38.5,
             },
             marks: (Some(UnixMs(123)), Some(LocalDay(20_261_215))),
         }
@@ -150,7 +191,7 @@ mod cases {
         save(&path, &profile).unwrap();
         let back = load(&path).unwrap().unwrap();
         assert_eq!(back, profile);
-        assert_eq!(back.to_snapshot(), snapshot());
+        assert_eq!(back.to_snapshot(Personality::default()), snapshot());
         let _ = std::fs::remove_file(&path);
     }
 
@@ -178,6 +219,12 @@ mod cases {
         assert_eq!(profile.version, 99);
         assert_eq!(profile.pos, (1, 2));
         assert_eq!(profile.needs, [1.5, 2.5, 3.5, 4.5, 5.5]);
+        // 旧档案没有 health / muscle / personality 字段时，平滑补默认值且沿用实例性格。
+        assert_eq!(profile.health, Needs::default().health);
+        assert_eq!(profile.muscle, Needs::default().muscle);
+        assert_eq!(profile.personality, None);
+        let fallback = Personality::from_seed(42);
+        assert_eq!(profile.to_snapshot(fallback).personality, fallback);
         std::fs::write(&path, r#"{"version":99,"saved_at":5}"#).unwrap();
         assert_eq!(load(&path).unwrap_err().kind(), io::ErrorKind::InvalidData);
         let _ = std::fs::remove_file(&path);
@@ -194,12 +241,14 @@ mod cases {
             fatigue: 99.609_375,
             weight: 12.5,
             happiness: 70.7,
+            health: 84.125,
+            muscle: 36.25,
         };
         let profile = Profile::from_snapshot(&snap, UnixMs(9_999));
         save(&path, &profile).unwrap();
         let back = load(&path).unwrap().unwrap();
         assert_eq!(back, profile);
-        assert_eq!(back.to_snapshot(), snap);
+        assert_eq!(back.to_snapshot(Personality::default()), snap);
         let _ = std::fs::remove_file(&path);
     }
 

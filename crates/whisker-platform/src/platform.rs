@@ -97,4 +97,17 @@ pub trait Platform: Send + Sync {
             "当前平台不支持原生设置面板",
         ))
     }
+
+    /// 切换原生实时数值调试窗口的显示状态。
+    fn toggle_debug_window(&self) -> io::Result<()> {
+        Ok(())
+    }
+
+    /// 调试窗口是否正在显示。
+    fn is_debug_window_open(&self) -> bool {
+        false
+    }
+
+    /// 若调试窗口正在显示，刷新其中的实时数值。
+    fn update_debug_window(&self, _snap: &crate::debug::DebugSnapshot) {}
 }

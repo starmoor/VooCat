@@ -141,8 +141,8 @@ mod tests {
             let mut sum = 0u64;
             let mut n = 0u64;
             for i in 0..f.rgba.len() / 4 {
-                // 头顶的纹只在头上有，拿它当头的位置。
-                if f.rgba[i * 4..i * 4 + 4] == [0xDD, 0x8A, 0x3A, 255] {
+                // 纯黑瞳孔只在头上有，拿它当头的位置。
+                if f.rgba[i * 4..i * 4 + 4] == [0x16, 0x12, 0x12, 255] {
                     sum += (i % f.width as usize) as u64;
                     n += 1;
                 }

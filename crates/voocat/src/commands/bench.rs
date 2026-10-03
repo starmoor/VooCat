@@ -392,10 +392,16 @@ fn check_invariants(world: &World, now: MonoMs, work: Rect, size: Point) -> Opti
         ("fatigue", needs.fatigue),
         ("weight", needs.weight),
         ("happiness", needs.happiness),
+        ("health", needs.health),
+        ("muscle", needs.muscle),
     ] {
         if !val.is_finite() || !(0.0..=100.0).contains(&val) {
             return Some(format!("invalid need {name}={val}"));
         }
+    }
+    let bw = needs.body_weight_kg();
+    if !bw.is_finite() || !(2.0..=10.0).contains(&bw) {
+        return Some(format!("invalid body_weight_kg={bw}"));
     }
     let pose = world.pose(now);
     let scalars: [f32; 18] = [

@@ -26,10 +26,11 @@ pub const MENU_ITEMS: &[&str] = &[
     "喂水",
     "玩一会儿",
     "给零食",
+    "调试面板…",
     "设置…",
     "退出 VooCat",
 ];
-/// 菜单前几项对应的动作，最后一项是退出。
+/// 菜单前几项对应的动作，后面依次是调试面板、设置与退出。
 pub const MENU_ACTIONS: &[Action] = &[
     Action::Pet,
     Action::Eat,
@@ -37,22 +38,30 @@ pub const MENU_ACTIONS: &[Action] = &[
     Action::Play,
     Action::Snack,
 ];
-/// 对每个动作，猫开心时说的话。
-/// 呼吸动画的帧间隔，约 12 帧。静止时不必满帧。
-const IDLE_FRAME_MS: u64 = 83;
-/// 眨眼很快，期间提到约 30 帧。
-const BLINK_FRAME_MS: u64 = 33;
+/// 醒着呼吸待机时的帧间隔，约 30 帧。
+const IDLE_FRAME_MS: u64 = 33;
+/// 睡着时节奏极缓，降回约 12 帧省电。
+const SLEEP_FRAME_MS: u64 = 83;
+/// 眨眼很快，期间提到约 60 帧。
+const BLINK_FRAME_MS: u64 = 16;
 /// 光标贴着猫时提高轮询频率，让它及时变得可点或者可穿透。
 const NEAR_POLL_MS: u64 = 16;
-/// 走动、追逐、敲键盘这些动作要密一些的帧才顺。
-const ANIM_FRAME_MS: u64 = 33;
+/// 走动、追逐、敲键盘、捂眼过渡这些动作拉到约 60 帧。
+const ANIM_FRAME_MS: u64 = 16;
 /// 光标远离时少查几次。
 const FAR_POLL_MS: u64 = 80;
 /// “靠近”的范围：窗口四周外扩这么多像素。
 const NEAR_MARGIN: i32 = 96;
+/// 连续姿态平滑的时间常数，毫秒。肢体动作兼顾顺滑与跟手。
+const POSE_SMOOTH_TAU_MS: f32 = 38.0;
+/// 视线平滑的时间常数，毫秒。比肢体更灵敏。
+const GAZE_SMOOTH_TAU_MS: f32 = 28.0;
+/// 超过这个时间间隔（如暂停或跳帧）直接贴合目标姿态，不做拖影。
+const POSE_SNAP_GAP_MS: u64 = 250;
 
-/// 右键菜单里“设置…”与“退出”的下标。
-pub const MENU_SETTINGS: usize = MENU_ACTIONS.len();
+/// 右键菜单里“调试面板…”、“设置…”与“退出”的下标。
+pub const MENU_DEBUG: usize = MENU_ACTIONS.len();
+pub const MENU_SETTINGS: usize = MENU_DEBUG + 1;
 pub const MENU_QUIT: usize = MENU_SETTINGS + 1;
 /// 气泡里一句话最多这么多字，再长会盖住猫。
 pub const MAX_SPEECH_CHARS: usize = 48;
@@ -63,6 +72,7 @@ pub struct Snapshot {
     pub pos: Point,
     pub nest: Point,
     pub needs: crate::stats::Needs,
+    pub personality: crate::stats::Personality,
     /// 上次说喝水提醒的时刻，与今天说没说过早上好。
     pub marks: (Option<crate::time::UnixMs>, Option<crate::time::LocalDay>),
 }
@@ -100,8 +110,12 @@ pub struct World {
     last_now: Option<UnixMs>,
     /// 行为层：现在做什么、往哪走、说什么。
     behavior: BehaviorState,
-    /// 数值：饥饿、口渴、疲劳、肥胖、开心。
+    /// 数值：饥饿、口渴、疲劳、肥胖、开心、健康、肌肉量。
     stats: Stats,
+    /// 性格维度，由实例种子稳定生成，随档案持久化。
+    personality: crate::stats::Personality,
+    /// 上一拍平滑后的姿态及其时刻，用于行为切换和 60fps 帧间过渡。
+    smoothed_pose: Option<(MonoMs, crate::pose::Pose)>,
     /// 上一次上报现状的单调时刻，数值按它推进。
     last_observe: Option<MonoMs>,
     /// 心思：规则版的提醒与问候。
@@ -115,7 +129,7 @@ pub struct World {
 }
 
 impl World {
-    /// `seed` 决定这个实例的动画节奏。
+    /// `seed` 决定这个实例的动画节奏与性格。
     pub fn new(pos: Point, size: Point, work: Rect, seed: u64) -> World {
         let size = Point::new(size.x.max(1), size.y.max(1));
         let mut world = World {
@@ -140,6 +154,8 @@ impl World {
             last_now: None,
             behavior: BehaviorState::new(pos, seed ^ 0x9E37_79B9_7F4A_7C15),
             stats: Stats::default(),
+            personality: crate::stats::Personality::from_seed(seed),
+            smoothed_pose: None,
             last_observe: None,
             mind: Mind::new(),
             scale: 1.0,
@@ -224,12 +240,14 @@ impl World {
         )
     }
 
-    /// 动画帧的间隔，眨眼与捂眼过渡时更短。
+    /// 动画帧的间隔：动作与眨眼 60fps，醒着待机 30fps，深睡 12fps。
     fn frame_interval(&self) -> u64 {
         if self.behavior.is_animated() || self.cover.is_animating(self.last_tick) {
             ANIM_FRAME_MS
         } else if self.anim.is_blinking() {
             BLINK_FRAME_MS
+        } else if self.behavior.current == Behavior::Sleep {
+            SLEEP_FRAME_MS
         } else {
             IDLE_FRAME_MS
         }
@@ -265,8 +283,8 @@ impl World {
         last_tick.is_none_or(|last_tick| self.ms_until_frame(last_tick, now) == 0)
     }
 
-    /// 这一刻的姿态：呼吸、眨眼、视线来自动画层，动作来自行为层，捂眼叠加在最上层。
-    pub fn pose(&self, now: MonoMs) -> crate::pose::Pose {
+    /// 未经平滑的目标姿态：呼吸、眨眼、视线来自动画层，动作来自行为层，捂眼叠加在最上层。
+    fn raw_pose(&self, now: MonoMs) -> crate::pose::Pose {
         let mut pose = self.behavior.pose(now, &self.anim.pose(now));
         if self.cover.is_active() {
             let (cover_eyes, cover_peek) = self.cover.pose_values(now);
@@ -290,6 +308,16 @@ impl World {
             }
         }
         pose
+    }
+
+    /// 这一刻的姿态：若刚经过本拍 `Tick`，返回平滑过渡后的连续姿态，否则返回原始目标姿态。
+    pub fn pose(&self, now: MonoMs) -> crate::pose::Pose {
+        if let Some((at, smoothed)) = self.smoothed_pose
+            && at == now
+        {
+            return smoothed;
+        }
+        self.raw_pose(now)
     }
 
     /// 设定或清除外部注视目标（如开箱铭牌或指定点）。
@@ -328,12 +356,13 @@ impl World {
         }
     }
 
-    /// 存档要带走的几样：数值、位置、窝、心思的进度。
+    /// 存档要带走的几样：数值、性格、位置、窝、心思的进度。
     pub fn snapshot(&self) -> Snapshot {
         Snapshot {
             pos: self.pos,
             nest: self.behavior.nest,
             needs: self.stats.needs(),
+            personality: self.personality,
             marks: self.mind.marks(),
         }
     }
@@ -341,6 +370,7 @@ impl World {
     /// 载入存档。越界的值由各自的模块收进范围。
     pub fn restore(&mut self, snapshot: Snapshot) {
         self.stats.restore_needs(snapshot.needs);
+        self.personality = snapshot.personality.sanitized();
         // 窝也要留在活动范围里，显示器拔掉之后猫才不会睡到屏幕外面。
         self.behavior.nest = self.clamped(snapshot.nest);
         self.pos = self.clamped(snapshot.pos);
@@ -350,6 +380,11 @@ impl World {
     /// 数值现状。
     pub fn needs(&self) -> crate::stats::Needs {
         self.stats.needs()
+    }
+
+    /// 性格维度。
+    pub fn personality(&self) -> crate::stats::Personality {
+        self.personality
     }
 
     /// 情绪值，-1 到 1。负的蔫，正的欢。
@@ -602,6 +637,9 @@ impl World {
                 vec![]
             }
             Event::Menu { item, now } => {
+                if item == MENU_DEBUG {
+                    return vec![Effect::ShowDebug];
+                }
                 if item == MENU_SETTINGS {
                     return vec![Effect::ShowSettings];
                 }
@@ -741,6 +779,24 @@ impl World {
             covering_eyes: self.cover.is_covering(),
         });
         self.anim.set_gaze(gaze);
+        let target = self.raw_pose(now).sanitized();
+        let mut smoothed = match self.smoothed_pose {
+            Some((prev_t, prev))
+                if prev.mode == target.mode
+                    && prev.flip == target.flip
+                    && now.0 >= prev_t.0
+                    && now.0.saturating_sub(prev_t.0) < POSE_SNAP_GAP_MS =>
+            {
+                let dt = (now.0 - prev_t.0) as f32;
+                smooth_pose(prev, target, dt)
+            }
+            _ => target,
+        };
+        if self.cover.is_covering() {
+            smoothed.gaze_x = 0.0;
+            smoothed.gaze_y = 0.0;
+        }
+        self.smoothed_pose = Some((now, smoothed));
         let mut effects = self.sync_click_through();
         effects.push(Effect::Present);
         effects
@@ -819,6 +875,38 @@ fn overlap(a: Rect, b: Rect) -> i64 {
     let w = i64::from(a.right().min(b.right()) - a.x.max(b.x));
     let h = i64::from(a.bottom().min(b.bottom()) - a.y.max(b.y));
     if w > 0 && h > 0 { w * h } else { 0 }
+}
+
+/// 帧率无关的指数平滑：把连续姿态参数向目标拉近，同时保留离散状态、眨眼、腮红与捂眼曲线精确不变。
+fn smooth_pose(
+    prev: crate::pose::Pose,
+    target: crate::pose::Pose,
+    dt_ms: f32,
+) -> crate::pose::Pose {
+    let alpha = 1.0 - (-dt_ms / POSE_SMOOTH_TAU_MS).exp();
+    let gaze_alpha = 1.0 - (-dt_ms / GAZE_SMOOTH_TAU_MS).exp();
+    let lerp = |a: f32, b: f32, k: f32| a + (b - a) * k;
+    let mut out = target;
+    out.body_dx = lerp(prev.body_dx, target.body_dx, alpha);
+    out.body_dy = lerp(prev.body_dy, target.body_dy, alpha);
+    out.body_squash = lerp(prev.body_squash, target.body_squash, alpha);
+    out.head_dx = lerp(prev.head_dx, target.head_dx, alpha);
+    out.head_dy = lerp(prev.head_dy, target.head_dy, alpha);
+    out.head_tilt = lerp(prev.head_tilt, target.head_tilt, alpha);
+    out.ear_l = lerp(prev.ear_l, target.ear_l, alpha);
+    out.ear_r = lerp(prev.ear_r, target.ear_r, alpha);
+    out.gaze_x = lerp(prev.gaze_x, target.gaze_x, gaze_alpha);
+    out.gaze_y = lerp(prev.gaze_y, target.gaze_y, gaze_alpha);
+    out.tail_lift = lerp(prev.tail_lift, target.tail_lift, alpha);
+    out.tail_wag = lerp(prev.tail_wag, target.tail_wag, alpha);
+    for i in 0..4 {
+        out.leg_dx[i] = lerp(prev.leg_dx[i], target.leg_dx[i], alpha);
+        out.leg_lift[i] = lerp(prev.leg_lift[i], target.leg_lift[i], alpha);
+    }
+    for i in 0..2 {
+        out.paw_lift[i] = lerp(prev.paw_lift[i], target.paw_lift[i], alpha);
+    }
+    out.sanitized()
 }
 
 /// 把一句话修进气泡：超过 [`MAX_SPEECH_CHARS`] 的截掉，留个省略号。按字数算，不按字节。

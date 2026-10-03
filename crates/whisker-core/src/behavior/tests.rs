@@ -15,6 +15,7 @@ mod cases {
                 fatigue: 20.0,
                 weight: 30.0,
                 happiness: 70.0,
+                ..Needs::default()
             },
             window,
             work: Rect::new(0, 0, 1920, 1040),

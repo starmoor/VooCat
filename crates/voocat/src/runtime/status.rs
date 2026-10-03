@@ -81,13 +81,24 @@ fn peers_json(app: &App) -> Vec<Value> {
 /// 数值现状。
 pub(super) fn needs_json(app: &App) -> Value {
     let n = app.world.needs();
+    let p = app.world.personality();
     json!({
         "hunger": (n.hunger * 10.0).round() / 10.0,
         "thirst": (n.thirst * 10.0).round() / 10.0,
         "fatigue": (n.fatigue * 10.0).round() / 10.0,
         "weight": (n.weight * 10.0).round() / 10.0,
         "happiness": (n.happiness * 10.0).round() / 10.0,
+        "health": (n.health * 10.0).round() / 10.0,
+        "muscle": (n.muscle * 10.0).round() / 10.0,
+        "body_weight_kg": (n.body_weight_kg() * 100.0).round() / 100.0,
         "mood": (app.world.mood() * 100.0).round() / 100.0,
+        "personality": {
+            "label": p.label(),
+            "lively": (p.lively * 10.0).round() / 10.0,
+            "affectionate": (p.affectionate * 10.0).round() / 10.0,
+            "curious": (p.curious * 10.0).round() / 10.0,
+            "chill": (p.chill * 10.0).round() / 10.0,
+        },
     })
 }
 

@@ -216,6 +216,13 @@ impl App {
                 let pose = self.world.pose(now);
                 self.frame = render(self, &pose)?;
                 self.frames += 1;
+                self.fps_window_frames += 1;
+                let elapsed = now.0.saturating_sub(self.fps_window_start.0);
+                if elapsed >= 500 {
+                    self.current_fps = (self.fps_window_frames as f32) * 1000.0 / (elapsed as f32);
+                    self.fps_window_start = now;
+                    self.fps_window_frames = 0;
+                }
                 if let Some(surface) = self.surface.as_mut() {
                     surface.present(&self.frame)?;
                 }
@@ -283,6 +290,13 @@ impl App {
                     }
                 }
             }
+            Effect::ShowDebug => {
+                if let Err(e) = self.platform.toggle_debug_window() {
+                    self.logger.warn("debug", &format!("切换调试面板失败：{e}"));
+                } else {
+                    self.maybe_update_debug_window(self.clock.mono(), true);
+                }
+            }
             Effect::ShowSettings => {
                 if let Some(ev) = self.open_settings() {
                     for effect in self.world.handle(ev) {
@@ -294,9 +308,68 @@ impl App {
         Ok(())
     }
 
-    /// 托盘右键菜单：设置、新开一只猫、退出。
+    /// 仅在调试窗口显示时按约 4Hz 推送实时快照；刚打开时强制立刻推送一次。
+    pub(super) fn maybe_update_debug_window(
+        &mut self,
+        now: whisker_core::time::MonoMs,
+        force: bool,
+    ) {
+        if !self.platform.is_debug_window_open() {
+            return;
+        }
+        if !force && now.0.saturating_sub(self.last_debug_push.0) < 250 {
+            return;
+        }
+        self.last_debug_push = now;
+        let needs = self.world.needs();
+        let p = self.world.personality();
+        let pose = self.world.pose(now);
+        let mode = match pose.mode {
+            whisker_core::pose::BodyMode::Stand => "站姿",
+            whisker_core::pose::BodyMode::Sit => "坐姿",
+            whisker_core::pose::BodyMode::Lie => "趴姿",
+        };
+        let perc = self.world.perception();
+        let mem = self.platform.memory().ok();
+        let snap = whisker_platform::debug::DebugSnapshot {
+            id: self.id.clone(),
+            behavior: self.world.behavior().label().to_string(),
+            mode: mode.to_string(),
+            fps: self.current_fps,
+            pos: (self.world.pos.x, self.world.pos.y),
+            scale: self.scale,
+            hunger: needs.hunger,
+            thirst: needs.thirst,
+            fatigue: needs.fatigue,
+            fatness: needs.weight,
+            health: needs.health,
+            muscle: needs.muscle,
+            happiness: needs.happiness,
+            mood: self.world.mood(),
+            body_weight_kg: needs.body_weight_kg(),
+            personality_label: p.label().to_string(),
+            lively: p.lively,
+            affectionate: p.affectionate,
+            curious: p.curious,
+            chill: p.chill,
+            presence: perc.presence.label().to_string(),
+            work_minutes: self.world.work_ms() / 60_000,
+            focus_app: perc.focus.as_ref().map(|f| f.app.clone()),
+            cover_phase: self.world.cover_phase().label().to_string(),
+            peers: self.world.peers().len(),
+            working_set_mb: mem
+                .as_ref()
+                .map(|m| m.working_set_bytes as f32 / (1024.0 * 1024.0)),
+            private_mb: mem
+                .as_ref()
+                .map(|m| m.private_bytes as f32 / (1024.0 * 1024.0)),
+        };
+        self.platform.update_debug_window(&snap);
+    }
+
+    /// 托盘右键菜单：调试面板、设置、新开一只猫、退出。
     fn open_tray_menu(&mut self) -> Option<Event> {
-        const TRAY_ITEMS: &[&str] = &["设置…", "新开一只猫", "退出 VooCat"];
+        const TRAY_ITEMS: &[&str] = &["调试面板…", "设置…", "新开一只猫", "退出 VooCat"];
         let opened = std::time::Instant::now();
         let picked = match self.surface.as_mut() {
             Some(surface) => surface.popup_menu(TRAY_ITEMS).ok().flatten(),
@@ -304,12 +377,20 @@ impl App {
         };
         self.modal_time += opened.elapsed();
         match picked {
-            Some(0) => self.open_settings(),
-            Some(1) => {
+            Some(0) => {
+                if let Err(e) = self.platform.toggle_debug_window() {
+                    self.logger.warn("debug", &format!("切换调试面板失败：{e}"));
+                } else {
+                    self.maybe_update_debug_window(self.clock.mono(), true);
+                }
+                None
+            }
+            Some(1) => self.open_settings(),
+            Some(2) => {
                 self.start_new_instance();
                 None
             }
-            Some(2) => Some(Event::Quit {
+            Some(3) => Some(Event::Quit {
                 reason: "托盘菜单退出".into(),
             }),
             _ => None,
@@ -514,7 +595,7 @@ impl App {
         let Some(saved) = saved else {
             return Ok(());
         };
-        let mut snapshot = saved.to_snapshot();
+        let mut snapshot = saved.to_snapshot(self.world.personality());
         if let Some((x, y)) = pos {
             snapshot.pos = Point::new(x, y);
         }
