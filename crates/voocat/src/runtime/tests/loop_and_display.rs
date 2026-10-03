@@ -1,0 +1,457 @@
+//! 运行时主循环、拖拽、显示器重排与整窗合成的单元测试。
+
+use super::*;
+
+#[test]
+fn the_fixture_keeps_local_time_out_of_the_minds_time_windows() {
+    // 断言猫说了什么的测试都靠这一条：第一拍心思不按时间说话。它自己不跟真实钟点走，夹具改坏了在任何钟点都红。
+    let (mut app, rx) = app(monitors(), Point::new(0, 0), None);
+    let secs = i64::from(app.local_now().0);
+    let want = 15 * 3600 + 1800;
+    assert!(
+        (secs - want).abs() < 60,
+        "本地时刻是 {}:{:02}，该在 15:30 附近",
+        secs / 3600,
+        secs % 3600 / 60
+    );
+    let mut last_tick = None;
+    app.step(&rx, &mut last_tick).unwrap();
+    assert_eq!(
+        app.world.speech(app.clock.mono()),
+        None,
+        "第一拍心思说了话，别的测试断言的气泡就被顶掉了"
+    );
+}
+
+#[test]
+fn drag_counts_only_moves_after_the_press_and_keeps_the_last() {
+    let (mut app, rx, _script) = app_with_window(vec![
+        // 按下之前的移动不算拖动。
+        UiEvent::Cursor { x: 10, y: 10 },
+        UiEvent::LeftDown { x: 100, y: 100 },
+        UiEvent::Cursor { x: 130, y: 140 },
+        // 一个批次里攒了几条，只取最后一条。
+        UiEvent::Cursor { x: 160, y: 180 },
+    ]);
+    let mut last_tick = None;
+    app.step(&rx, &mut last_tick).unwrap();
+    assert_eq!(app.world.pos, Point::new(60, 80));
+}
+
+#[test]
+fn left_up_without_press_does_nothing() {
+    let (mut app, rx, script) = app_with_window(vec![
+        UiEvent::Cursor { x: 50, y: 50 },
+        UiEvent::LeftUp { x: 50, y: 50 },
+    ]);
+    let mut last_tick = None;
+    app.step(&rx, &mut last_tick).unwrap();
+    assert_eq!(app.world.pos, Point::new(0, 0));
+    // 松开之后的移动也不会拖着窗口走。
+    script
+        .inbox
+        .borrow_mut()
+        .push_back(UiEvent::Cursor { x: 90, y: 90 });
+    app.step(&rx, &mut last_tick).unwrap();
+    assert_eq!(app.world.pos, Point::new(0, 0));
+}
+
+#[test]
+fn right_click_during_drag_never_opens_the_menu() {
+    let (mut app, rx, script) = app_with_window(vec![
+        UiEvent::LeftDown { x: 10, y: 10 },
+        UiEvent::RightUp { x: 10, y: 10 },
+        UiEvent::Cursor { x: 40, y: 30 },
+        UiEvent::LeftUp { x: 40, y: 30 },
+        UiEvent::RightUp { x: 40, y: 30 },
+    ]);
+    let mut last_tick = None;
+    app.step(&rx, &mut last_tick).unwrap();
+    // 拖动途中那次被吞掉，松手之后那次照常弹。
+    assert_eq!(script.menus.get(), 1);
+    // 拖动没有被打断，窗口跟到了最后的位置。
+    assert_eq!(app.world.pos, Point::new(30, 20));
+}
+
+#[test]
+fn hit_test_uses_the_position_after_the_drag() {
+    // 头在整窗里的 (134, 96 + 66) 是实心的。
+    let (mut app, rx, _script) = app_with_window(vec![
+        UiEvent::LeftDown { x: 34, y: 162 },
+        UiEvent::Cursor { x: 134, y: 262 },
+        UiEvent::LeftUp { x: 134, y: 262 },
+    ]);
+    app.cursor_override = Some((Point::new(234, 262), MonoMs(u64::MAX)));
+    let mut last_tick = None;
+    app.step(&rx, &mut last_tick).unwrap();
+    assert_eq!(app.world.pos, Point::new(100, 100));
+    // 光标压在挪动之后的头上，不该穿透。
+    assert!(!app.world.click_through());
+}
+
+#[test]
+fn tick_only_when_the_frame_is_due() {
+    let (mut app, rx) = app(monitors(), Point::new(0, 0), None);
+    let mut last_tick = None;
+    app.step(&rx, &mut last_tick).unwrap();
+    assert_eq!(app.frames, 1);
+    // 紧接着再跑一轮，比如被一条窗口消息叫醒：只轮询，不多画。
+    // 调试构建渲染一帧可能超过 33ms，把 last_tick 对齐到当前时刻再测“帧间隔未到”。
+    last_tick = Some(app.clock.mono());
+    app.step(&rx, &mut last_tick).unwrap();
+    assert_eq!(app.frames, 1);
+}
+
+#[test]
+fn a_stalled_loop_rearms_the_sensors_but_a_menu_does_not_count() {
+    let (mut app, _rx, script) = app_with_window(vec![]);
+    // 平常的一轮不算卡。
+    app.rearm_after_stall(Duration::from_millis(20));
+    assert_eq!(script.rearms.get(), 0);
+    // 卡了 400 毫秒，钩子重装一遍。
+    app.rearm_after_stall(Duration::from_millis(400));
+    assert_eq!(script.rearms.get(), 1);
+    // 菜单开着 500 毫秒不算卡：模态循环里消息照常派发，钩子照常被调。
+    app.modal_time = Duration::from_millis(450);
+    app.rearm_after_stall(Duration::from_millis(500));
+    assert_eq!(script.rearms.get(), 1);
+    // 菜单之外还卡了 300 毫秒，照重装。
+    app.modal_time = Duration::from_millis(200);
+    app.rearm_after_stall(Duration::from_millis(500));
+    assert_eq!(script.rearms.get(), 2);
+    assert_eq!(app.modal_time, Duration::from_millis(200));
+}
+
+#[test]
+fn resuming_from_sleep_catches_the_stats_up() {
+    let (mut app, rx, script) = app_with_window(vec![]);
+    // 进程像是已经跑了半小时，零时刻睡下去，现在醒来。
+    // 一拍的 dt 最多算五秒，不补的话睡着的这段时间猫不会饿。
+    app.clock = Clock::new().aged(MonoMs(30 * 60_000));
+    let before = app.world.needs().hunger;
+    app.suspended_since = Some(MonoMs(0));
+    script
+        .inbox
+        .borrow_mut()
+        .push_back(UiEvent::Lifecycle(SessionEvent::Resume));
+    let mut last_tick = None;
+    app.step(&rx, &mut last_tick).unwrap();
+    // 睡着时饥饿每小时涨 2.5，半小时该涨 1.25 上下。
+    let gained = app.world.needs().hunger - before;
+    assert!(
+        gained > 0.8 && gained < 2.0,
+        "{gained} {:?}",
+        app.world.needs()
+    );
+    assert!(app.suspended_since.is_none());
+    // 没睡过的唤醒不补算。
+    script
+        .inbox
+        .borrow_mut()
+        .push_back(UiEvent::Lifecycle(SessionEvent::Resume));
+    let after = app.world.needs().hunger;
+    app.step(&rx, &mut last_tick).unwrap();
+    assert!(
+        app.world.needs().hunger < after + 1.0,
+        "{:?}",
+        app.world.needs()
+    );
+}
+
+#[test]
+fn quit_stops_the_round_before_drawing_again() {
+    let (mut app, rx, _script) = app_with_window(vec![UiEvent::Close]);
+    let mut last_tick = None;
+    app.step(&rx, &mut last_tick).unwrap();
+    assert_eq!(app.exit_code, Some(0));
+    assert_eq!(app.frames, 0);
+}
+
+#[test]
+fn a_round_takes_the_signals_the_mind_has_seen() {
+    // 锁屏先进内核，心思要到同一拍的现状事件里才看到它。主循环在一拍喂完之后取走的只有这一段。
+    let (mut app, rx, _script) = app_with_window(vec![UiEvent::Lifecycle(SessionEvent::Lock)]);
+    let mut last_tick = None;
+    app.step(&rx, &mut last_tick).unwrap();
+    assert!(
+        app.world.take_signals().is_empty(),
+        "走完一拍，心思看过的信号已经取走，不越攒越多"
+    );
+    app.step(&rx, &mut last_tick).unwrap();
+    assert!(app.world.take_signals().is_empty());
+}
+
+#[test]
+fn a_failed_round_leaves_the_seen_signals_for_the_next_one() {
+    let (mut app, rx, script) = app_with_window(vec![UiEvent::Lifecycle(SessionEvent::Lock)]);
+    script.fail_present.set(true);
+    let mut last_tick = None;
+    assert!(app.step(&rx, &mut last_tick).is_err());
+    // 出错那一拍在上屏时断掉，没走到取信号那一步。信号还在内核里：心思看过，等下一拍来取，没有丢。
+    let left = app.world.take_signals();
+    assert!(
+        matches!(
+            left.as_slice(),
+            [
+                whisker_core::perceive::Signal::PresenceChanged { .. },
+                whisker_core::perceive::Signal::Session(_)
+            ]
+        ),
+        "{left:?}"
+    );
+    // 恢复后的下一拍照常：解锁的信号被心思看到，由这一拍取走。
+    script.fail_present.set(false);
+    script
+        .inbox
+        .borrow_mut()
+        .push_back(UiEvent::Lifecycle(SessionEvent::Unlock));
+    app.step(&rx, &mut last_tick).unwrap();
+    assert!(app.world.take_signals().is_empty());
+}
+
+#[test]
+fn sim_tool_is_logged_like_any_other_tool_call() {
+    use crate::runtime::control::{Control, handle};
+    let (mut app, _rx) = app(monitors(), Point::new(0, 0), None);
+    let log = std::env::temp_dir().join(format!("voocat-sim-tool-{}.log", std::process::id()));
+    let _ = std::fs::remove_file(&log);
+    app.logger = Logger::to_file(LogLevel::Info, &log).unwrap();
+    let mut call = |name: &str| {
+        handle(
+            &mut app,
+            Control::SimTool {
+                name: name.into(),
+                args: serde_json::Value::Null,
+            },
+        )
+    };
+    assert_eq!(call("stretch")["ok"], true);
+    assert_eq!(call("nope")["ok"], false);
+    // 调过的那一次与大模型调用记在同一个 target 下；不认识的那次什么都没调，不留。
+    let text = std::fs::read_to_string(&log).unwrap_or_default();
+    assert!(
+        text.contains("\"target\":\"tool\"") && text.contains("sim-tool stretch"),
+        "{text}"
+    );
+    assert_eq!(text.matches("sim-tool").count(), 1, "{text}");
+    let _ = std::fs::remove_file(&log);
+}
+
+#[test]
+fn starting_monitor_follows_the_window_not_the_list_order() {
+    // 副屏排在主屏前面。
+    let monitors = vec![
+        Monitor {
+            bounds: Rect::new(1920, 0, 2560, 1440),
+            work: Rect::new(1920, 0, 2560, 1400),
+            primary: false,
+        },
+        Monitor {
+            bounds: Rect::new(0, 0, 1920, 1080),
+            work: Rect::new(0, 0, 1920, 1040),
+            primary: true,
+        },
+    ];
+    let size = Point::new(192, 288);
+    assert_eq!(monitor_of(&monitors, Point::new(1704, 724), size), 1);
+    assert_eq!(monitor_of(&monitors, Point::new(3000, 100), size), 0);
+    // 下标对了，布局之后窗口留在原地；写死 0 会被夹到副屏左缘。
+    let (mut app, _rx) = app(monitors, Point::new(1704, 724), None);
+    app.monitor = 1;
+    app.relayout().unwrap();
+    assert_eq!(app.world.pos, Point::new(1704, 724));
+    // 可活动范围是所有屏幕工作区的并集，窗口跨在两块屏之间也不会被夹走。
+    app.monitor = 0;
+    app.relayout().unwrap();
+    assert_eq!(app.world.pos, Point::new(1704, 724));
+}
+
+#[test]
+fn relayout_hands_every_monitor_to_the_kernel() {
+    // 主屏 1920×1040 在左，副屏 2560×1400 在右。两块屏都要交给内核，
+    // 地面线按窗口所在的那块算，否则猫在矮屏上游走会走到屏幕下面。
+    let monitors = vec![
+        Monitor {
+            bounds: Rect::new(0, 0, 1920, 1080),
+            work: Rect::new(0, 0, 1920, 1040),
+            primary: true,
+        },
+        Monitor {
+            bounds: Rect::new(1920, 0, 2560, 1440),
+            work: Rect::new(1920, 0, 2560, 1400),
+            primary: false,
+        },
+    ];
+    let (mut app, _rx) = app(monitors, Point::new(100, 100), None);
+    app.relayout().unwrap();
+    assert_eq!(
+        app.world.areas(),
+        [Rect::new(0, 0, 1920, 1040), Rect::new(1920, 0, 2560, 1400)]
+    );
+    assert_eq!(app.world.area(), Rect::new(0, 0, 1920, 1040));
+    assert_eq!(app.world.work(), Rect::new(0, 0, 4480, 1400));
+}
+
+#[test]
+fn display_change_relayouts_with_a_fresh_monitor_list() {
+    // 启动时只有一块小屏，窗口贴在它的右下角。
+    let small = vec![Monitor {
+        bounds: Rect::new(0, 0, 800, 600),
+        work: Rect::new(0, 0, 800, 560),
+        primary: true,
+    }];
+    let (mut app, rx) = app(small, Point::new(608, 272), None);
+    assert_eq!(app.world.work(), Rect::new(0, 0, 800, 560));
+    // headless 平台报的是 1920×1080。既没换屏也没换 DPI，但显示器确实变了，得按新列表重新布局。
+    app.relayout_requested = true;
+    let mut last_tick = None;
+    app.step(&rx, &mut last_tick).unwrap();
+    assert_eq!(app.world.work(), Rect::new(0, 0, 1920, 1040));
+}
+
+#[test]
+fn remote_connect_triggers_fresh_monitor_relayout() {
+    // 模拟在低分辨率/未稳定会话里启动后，RDP 远程连入切换为 1920×1080。
+    let small = vec![Monitor {
+        bounds: Rect::new(0, 0, 960, 540),
+        work: Rect::new(0, 0, 960, 520),
+        primary: true,
+    }];
+    let script = Rc::new(Script {
+        inbox: RefCell::new(vec![UiEvent::Lifecycle(SessionEvent::RemoteConnect)].into()),
+        ..Script::default()
+    });
+    let (mut app, rx) = app(
+        small,
+        Point::new(100, 100),
+        Some(Box::new(FakeSurface(script))),
+    );
+    assert_eq!(app.world.work(), Rect::new(0, 0, 960, 520));
+    let mut last_tick = None;
+    app.step(&rx, &mut last_tick).unwrap();
+    assert_eq!(app.world.work(), Rect::new(0, 0, 1920, 1040));
+}
+
+#[test]
+fn restored_position_reaches_the_window_and_cli_pos_wins() {
+    // 副屏排在主屏前面，存档位置落在副屏上。
+    let monitors = vec![
+        Monitor {
+            bounds: Rect::new(1920, 0, 2560, 1440),
+            work: Rect::new(1920, 0, 2560, 1400),
+            primary: false,
+        },
+        Monitor {
+            bounds: Rect::new(0, 0, 1920, 1080),
+            work: Rect::new(0, 0, 1920, 1040),
+            primary: true,
+        },
+    ];
+    let script = Rc::new(Script::default());
+    let (mut app, _rx) = app(
+        monitors.clone(),
+        Point::new(3000, 100),
+        Some(Box::new(FakeSurface(script.clone()))),
+    );
+    app.relayout().unwrap();
+    // 建内核时只拿到主屏的工作区，副屏上的位置先被夹到主屏右缘。
+    assert_eq!(app.world.pos, Point::new(1728, 100));
+    assert_eq!(
+        *script.moves.borrow().last().unwrap(),
+        Point::new(1728, 100)
+    );
+    let saved = crate::profile::Profile {
+        version: crate::profile::VERSION,
+        saved_at: 0,
+        pos: (3000, 100),
+        nest: (3000, 100),
+        needs: [50.0; 5],
+        health: 85.0,
+        muscle: 35.0,
+        personality: None,
+        water_mark: None,
+        morning_done: None,
+        memory: Vec::new(),
+    };
+    app.load_saved(Some(&saved), None).unwrap();
+    assert_eq!(app.world.pos, Point::new(3000, 100));
+    // 窗口要跟上内核。只改内核不改窗口，命中测试与穿透都按一个看不见的矩形算。
+    assert_eq!(
+        *script.moves.borrow().last().unwrap(),
+        Point::new(3000, 100)
+    );
+    // 命令行给了位置就压过存档，与开窗时的优先级一致。
+    app.load_saved(Some(&saved), Some((100, 200))).unwrap();
+    assert_eq!(app.world.pos, Point::new(100, 200));
+    assert_eq!(*script.moves.borrow().last().unwrap(), Point::new(100, 200));
+    // 显示器拔了，存档位置落在所有屏幕之外：夹回工作区，窗口跟着挪到夹过的位置。
+    app.monitors = monitors[1..].to_vec();
+    app.load_saved(Some(&saved), None).unwrap();
+    assert_eq!(app.world.pos, Point::new(1728, 100));
+    assert_eq!(
+        *script.moves.borrow().last().unwrap(),
+        Point::new(1728, 100)
+    );
+}
+
+#[test]
+fn speech_is_logged_once_per_change_and_again_when_repeated() {
+    let log = std::env::temp_dir().join(format!("voocat-say-{}.log", std::process::id()));
+    let _ = std::fs::remove_file(&log);
+    let (mut app, _rx) = app(monitors(), Point::new(10, 20), None);
+    app.logger = Logger::to_file(LogLevel::Info, &log).unwrap();
+    let said = |log: &std::path::Path| {
+        std::fs::read_to_string(log)
+            .unwrap_or_default()
+            .matches("\"target\":\"say\"")
+            .count()
+    };
+    app.world.say("喵", app.clock.mono(), 60_000);
+    app.execute(whisker_core::effect::Effect::Present).unwrap();
+    assert_eq!(said(&log), 1);
+    // 气泡还在的这几帧不重复记。
+    app.execute(whisker_core::effect::Effect::Present).unwrap();
+    assert_eq!(said(&log), 1);
+    // 过期后再说同一句，要再记一次。截止时刻设成零，下一帧就已经过期。
+    app.world.say("喵", MonoMs(0), 0);
+    app.execute(whisker_core::effect::Effect::Present).unwrap();
+    assert_eq!(said(&log), 1);
+    app.world.say("喵", app.clock.mono(), 60_000);
+    app.execute(whisker_core::effect::Effect::Present).unwrap();
+    assert_eq!(said(&log), 2);
+    // 行为没变就不重复记。
+    let behaviors = std::fs::read_to_string(&log)
+        .unwrap()
+        .matches("\"target\":\"behavior\"")
+        .count();
+    assert_eq!(behaviors, 1);
+    let _ = std::fs::remove_file(&log);
+}
+
+#[test]
+fn window_is_always_the_full_scene() {
+    // 窗口一开就是整窗，说话不改尺寸，猫不会在开口时上下跳。
+    let first = first_frame(&Look::orange(), 1.0).unwrap();
+    assert_eq!((first.width, first.height), (192, 288));
+    let (mut app, _rx) = app(monitors(), Point::new(10, 20), None);
+    let pose = app.world.pose(app.clock.mono());
+    let frame = render(&app, &pose).unwrap();
+    assert_eq!((frame.width, frame.height), (192, 288));
+    app.relayout().unwrap();
+    assert_eq!(app.world.size, Point::new(192, 288));
+    // 内核报的头部中心带着气泡区的 96，要正好落在画出来的头上，否则视线追的是错的点。
+    let head = app.world.head_center();
+    let local = Point::new(head.x - app.world.pos.x, head.y - app.world.pos.y);
+    assert_eq!(local, Point::new(129, 96 + 69));
+    assert!(frame.is_opaque_at(local.x, local.y));
+    // 测试环境不一定有中文字体，有就再验说话这条路。
+    let Ok(font) = Font::load_system() else {
+        return;
+    };
+    app.font = Some(font);
+    app.world.say("喵喵", app.clock.mono(), 60_000);
+    app.frame = render(&app, &pose).unwrap();
+    assert_eq!((app.frame.width, app.frame.height), (192, 288));
+    // 气泡区有像素，命中测试认它，点着气泡也算点在猫身上。
+    assert!(app.on_body(Point::new(10 + 129, 20 + 60)));
+}
