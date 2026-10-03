@@ -26,6 +26,7 @@ pub const MENU_ITEMS: &[&str] = &[
     "喂水",
     "玩一会儿",
     "给零食",
+    "设置…",
     "退出 VooCat",
 ];
 /// 菜单前几项对应的动作，最后一项是退出。
@@ -50,8 +51,9 @@ const FAR_POLL_MS: u64 = 80;
 /// “靠近”的范围：窗口四周外扩这么多像素。
 const NEAR_MARGIN: i32 = 96;
 
-/// 右键菜单里“退出”的下标。
-pub const MENU_QUIT: usize = MENU_ACTIONS.len();
+/// 右键菜单里“设置…”与“退出”的下标。
+pub const MENU_SETTINGS: usize = MENU_ACTIONS.len();
+pub const MENU_QUIT: usize = MENU_SETTINGS + 1;
 /// 气泡里一句话最多这么多字，再长会盖住猫。
 pub const MAX_SPEECH_CHARS: usize = 48;
 
@@ -600,6 +602,9 @@ impl World {
                 vec![]
             }
             Event::Menu { item, now } => {
+                if item == MENU_SETTINGS {
+                    return vec![Effect::ShowSettings];
+                }
                 if item == MENU_QUIT {
                     return self.quit("menu");
                 }

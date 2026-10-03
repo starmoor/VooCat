@@ -51,6 +51,8 @@ pub(super) enum Control {
     },
     /// 重新读提醒表。命令行改完提醒后调它。
     ReloadReminders,
+    /// 重新读设置与大模型配置。命令行改完设置后调它。
+    ReloadSettings,
     /// 测试用：让猫说一句话。
     SimSay {
         text: String,
@@ -167,6 +169,7 @@ pub(super) fn parse(line: &str) -> Result<Control, String> {
         }
         "sim-release" => Ok(Control::SimRelease),
         "reload-reminders" => Ok(Control::ReloadReminders),
+        "reload-settings" => Ok(Control::ReloadSettings),
         "chat" => {
             let text = value
                 .get("text")
@@ -400,6 +403,17 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
         Control::ReloadReminders => match app.reload_reminders() {
             Ok(()) => json!({"ok": true}),
             Err(e) => error(&format!("提醒表读不出来：{e}")),
+        },
+        Control::ReloadSettings => match app.reload_settings() {
+            Ok(()) => {
+                app.reload_llm();
+                json!({
+                    "ok": true,
+                    "volume": app.settings.volume,
+                    "muted": app.settings.muted,
+                })
+            }
+            Err(e) => error(&format!("设置读不出来：{e}")),
         },
         Control::SimSay { text, ms } => {
             app.world.say(text, app.clock.mono(), ms);

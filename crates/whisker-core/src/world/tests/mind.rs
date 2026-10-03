@@ -335,9 +335,17 @@ fn menu_indexes_outside_the_actions_do_nothing() {
     let mut w = world();
     observe(&mut w, NOON, 0, 0);
     observe(&mut w, NOON + 100, 100, 0);
-    // 退出的下标排在全部动作之后，动作的下标永远碰不到它。
-    assert_eq!(MENU_QUIT, MENU_ACTIONS.len());
-    assert_eq!(MENU_ITEMS.len(), MENU_ACTIONS.len() + 1);
+    // 设置与退出的下标排在全部动作之后，动作的下标永远碰不到它们。
+    assert_eq!(MENU_SETTINGS, MENU_ACTIONS.len());
+    assert_eq!(MENU_QUIT, MENU_SETTINGS + 1);
+    assert_eq!(MENU_ITEMS.len(), MENU_ACTIONS.len() + 2);
+    assert_eq!(
+        w.handle(Event::Menu {
+            item: MENU_SETTINGS,
+            now: MonoMs(100)
+        }),
+        vec![Effect::ShowSettings]
+    );
     let before = w.snapshot();
     for item in [MENU_ITEMS.len(), MENU_ITEMS.len() + 1, usize::MAX] {
         assert!(

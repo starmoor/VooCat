@@ -47,6 +47,11 @@ pub(super) fn status(app: &App) -> Value {
         "mods": app.mods.active_count(),
         "peers": peers_json(app),
         "needs": needs_json(app),
+        "settings": json!({
+            "volume": app.settings.volume,
+            "muted": app.settings.muted,
+            "effective_volume": app.settings.effective_volume(),
+        }),
         "speech": app.world.speech(app.clock.mono()).map(str::to_string),
         "memory": memory,
         "session": session,

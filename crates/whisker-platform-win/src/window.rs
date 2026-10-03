@@ -41,9 +41,13 @@ const CLASS_NAME: &str = "VooCatPetWindow";
 /// 让 PrintWindow 连 DWM 合成后的内容一起交出来。
 const PW_RENDERFULLCONTENT: PRINT_WINDOW_FLAGS = PRINT_WINDOW_FLAGS(2);
 
+const TRAY_TIP: &str = "VooCat";
+
 thread_local! {
     static INBOX: RefCell<Vec<UiEvent>> = const { RefCell::new(Vec::new()) };
     static QUIT: Cell<bool> = const { Cell::new(false) };
+    static TASKBAR_CREATED_MSG: Cell<u32> = const { Cell::new(0) };
+    static TRAY: RefCell<Option<crate::tray::TrayIcon>> = const { RefCell::new(None) };
 }
 
 pub(crate) fn push(event: UiEvent) {
@@ -54,12 +58,31 @@ pub(crate) fn push(event: UiEvent) {
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     let x = lparam.0 as u16 as i16 as i32;
     let y = (lparam.0 >> 16) as u16 as i16 as i32;
+    let taskbar_msg = TASKBAR_CREATED_MSG.try_with(Cell::get).unwrap_or(0);
+    if taskbar_msg != 0 && msg == taskbar_msg {
+        let _ = TRAY.try_with(|slot| {
+            if let Ok(guard) = slot.try_borrow()
+                && let Some(tray) = guard.as_ref()
+            {
+                tray.readd(TRAY_TIP);
+            }
+        });
+        return LRESULT(0);
+    }
     match msg {
         WM_MOUSEMOVE => push(UiEvent::Cursor { x, y }),
         // 类带 CS_DBLCLKS，双击的第二下按下来的是 DBLCLK 不是 DOWN。不接住它，这一下就拖不动。
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => push(UiEvent::LeftDown { x, y }),
         WM_LBUTTONUP => push(UiEvent::LeftUp { x, y }),
         WM_RBUTTONUP => push(UiEvent::RightUp { x, y }),
+        crate::tray::WM_TRAYICON => {
+            let event = (lparam.0 & 0xFFFF) as u32;
+            match event {
+                WM_RBUTTONUP => push(UiEvent::TrayMenu),
+                WM_LBUTTONDBLCLK => push(UiEvent::OpenSettings),
+                _ => {}
+            }
+        }
         WM_CLOSE => push(UiEvent::Close),
         WM_WTSSESSION_CHANGE => {
             let what = match wparam.0 as u32 {
@@ -173,6 +196,8 @@ pub struct LayeredWindow {
 
 impl Drop for LayeredWindow {
     fn drop(&mut self) {
+        // 先卸掉系统托盘图标，避免窗口销毁后托盘留下幽灵图标。
+        let _ = TRAY.try_with(|slot| slot.borrow_mut().take());
         // SAFETY: 这些句柄都由本对象创建并独占持有。
         unsafe {
             let _ = ShowWindow(self.hwnd, SW_HIDE);
@@ -222,6 +247,12 @@ impl LayeredWindow {
             };
             let _ = ShowWindow(hwnd, SW_SHOWNA);
             PET_HWND.with(|slot| slot.set(hwnd.0 as isize));
+            let taskbar_name = to_wide("TaskbarCreated");
+            let taskbar_id = RegisterWindowMessageW(PCWSTR(taskbar_name.as_ptr()));
+            TASKBAR_CREATED_MSG.with(|slot| slot.set(taskbar_id));
+            if let Ok(tray) = crate::tray::TrayIcon::add(hwnd, TRAY_TIP) {
+                TRAY.with(|slot| *slot.borrow_mut() = Some(tray));
+            }
             Ok(LayeredWindow {
                 hwnd,
                 mem_dc: dib.0,

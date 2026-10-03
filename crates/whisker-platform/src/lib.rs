@@ -4,4 +4,5 @@ pub mod framing;
 pub mod headless;
 pub mod info;
 pub mod platform;
+pub mod settings;
 pub mod surface;

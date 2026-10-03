@@ -165,6 +165,10 @@ struct App {
     last_save: MonoMs,
     /// 装着的 mod 与它们的现状快照。一个都没装时所有入口都是空操作。
     mods: mods::Mods,
+    /// 音量与静音设置。
+    settings: crate::settings::AppSettings,
+    /// 当前人设，设置面板热重载大模型时复用。
+    persona: context::Persona,
     /// 大模型，没配就是 None，规则版兜底。
     brain: Option<brain::Brain>,
     /// 大模型失败时的播报频率与恢复提示。
@@ -354,6 +358,13 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
             None
         }
     };
+    let settings = match crate::settings::load(&dirs) {
+        Ok(s) => s,
+        Err(e) => {
+            logger.warn("run", &format!("设置文件读不出来，先用默认值：{e}"));
+            crate::settings::AppSettings::default()
+        }
+    };
     let mut app = App {
         id: opts.id,
         platform,
@@ -396,6 +407,8 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         reminders_path,
         last_save: MonoMs(0),
         mods,
+        settings,
+        persona: context::Persona::default(),
         brain: None,
         llm_fail: crate::llm_fail::FailureReporter::default(),
         memory_without_brain: brain::Memory::default(),
@@ -428,6 +441,7 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
     if let Some(warning) = persona_warning {
         app.logger.warn("run", &warning);
     }
+    app.persona = persona.clone();
     let memory = brain::Memory {
         notes: saved.as_ref().map(|p| p.memory.clone()).unwrap_or_default(),
     };

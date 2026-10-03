@@ -73,4 +73,28 @@ pub trait Platform: Send + Sync {
 
     /// 试着独占一个跨进程的名字。已经有别人拿着时返回 None，不等待。
     fn try_lock(&self, name: &str) -> io::Result<Option<Box<dyn NamedLock>>>;
+
+    /// 查询当前用户登录时是否已配置开机自启。
+    fn autostart_status(&self) -> io::Result<bool> {
+        Ok(false)
+    }
+
+    /// 写入或删除当前用户的开机自启项。
+    fn set_autostart(&self, _enabled: bool) -> io::Result<()> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "当前平台不支持开机自启",
+        ))
+    }
+
+    /// 打开原生设置面板，用户点保存返回变更集，取消返回 None。
+    fn open_settings_dialog(
+        &self,
+        _view: &crate::settings::SettingsView,
+    ) -> io::Result<Option<crate::settings::SettingsPatch>> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "当前平台不支持原生设置面板",
+        ))
+    }
 }

@@ -112,6 +112,16 @@ impl App {
                     });
                 }
                 UiEvent::DisplayChanged => self.relayout_requested = true,
+                UiEvent::TrayMenu => {
+                    if let Some(ev) = self.open_tray_menu() {
+                        events.push(ev);
+                    }
+                }
+                UiEvent::OpenSettings => {
+                    if let Some(ev) = self.open_settings() {
+                        events.push(ev);
+                    }
+                }
             }
         }
         self.push_drag_delta(&mut events, delta);
@@ -273,8 +283,159 @@ impl App {
                     }
                 }
             }
+            Effect::ShowSettings => {
+                if let Some(ev) = self.open_settings() {
+                    for effect in self.world.handle(ev) {
+                        self.execute(effect)?;
+                    }
+                }
+            }
         }
         Ok(())
+    }
+
+    /// 托盘右键菜单：设置、新开一只猫、退出。
+    fn open_tray_menu(&mut self) -> Option<Event> {
+        const TRAY_ITEMS: &[&str] = &["设置…", "新开一只猫", "退出 VooCat"];
+        let opened = std::time::Instant::now();
+        let picked = match self.surface.as_mut() {
+            Some(surface) => surface.popup_menu(TRAY_ITEMS).ok().flatten(),
+            None => None,
+        };
+        self.modal_time += opened.elapsed();
+        match picked {
+            Some(0) => self.open_settings(),
+            Some(1) => {
+                self.start_new_instance();
+                None
+            }
+            Some(2) => Some(Event::Quit {
+                reason: "托盘菜单退出".into(),
+            }),
+            _ => None,
+        }
+    }
+
+    /// 拉起下一只未占用的宠物实例。
+    fn start_new_instance(&mut self) {
+        let next_id = crate::instances::next_instance_id(&self.dirs, Some(&self.id));
+        match crate::instances::spawn_instance(&next_id) {
+            Ok(()) => self.logger.info("run", &format!("已拉起新实例 {next_id}")),
+            Err(e) => self
+                .logger
+                .warn("run", &format!("拉起新实例 {next_id} 失败：{e}")),
+        }
+    }
+
+    /// 打开原生设置面板，保存后落盘并热重载。
+    fn open_settings(&mut self) -> Option<Event> {
+        let view = crate::settings::build_view(
+            &self.dirs,
+            self.platform.as_ref(),
+            &self.settings,
+            &self.id,
+        );
+        let opened = std::time::Instant::now();
+        let patch = match self.platform.open_settings_dialog(&view) {
+            Ok(patch) => patch,
+            Err(e) => {
+                self.modal_time += opened.elapsed();
+                self.logger
+                    .warn("settings", &format!("打开设置面板失败：{e}"));
+                return None;
+            }
+        };
+        self.modal_time += opened.elapsed();
+        let patch = patch?;
+        let outcome = crate::settings::apply_patch(&self.dirs, self.platform.as_ref(), &patch);
+        self.settings = outcome.settings;
+        for w in outcome.warnings {
+            self.logger.warn("settings", &w);
+        }
+        if outcome.llm_changed {
+            self.reload_llm();
+        }
+        if outcome.reminders_changed
+            && let Err(e) = self.reload_reminders()
+        {
+            self.logger
+                .warn("settings", &format!("重读提醒表失败：{e}"));
+        }
+        if patch.start_new_instance {
+            self.start_new_instance();
+        }
+        let mut quit_self = false;
+        for stop_id in &patch.stop_instance_ids {
+            if stop_id == &self.id {
+                quit_self = true;
+            } else if let Err(e) = crate::instances::stop_instance(self.platform.as_ref(), stop_id)
+            {
+                self.logger
+                    .warn("settings", &format!("停止实例 {stop_id} 失败：{e}"));
+            }
+        }
+        quit_self.then(|| Event::Quit {
+            reason: "设置面板停止实例".into(),
+        })
+    }
+
+    /// 重新读 `settings.toml`。
+    pub(super) fn reload_settings(&mut self) -> io::Result<()> {
+        self.settings = crate::settings::load(&self.dirs)?;
+        self.logger.info(
+            "settings",
+            &format!(
+                "载入设置：音量 {}% 静音 {}",
+                self.settings.volume, self.settings.muted
+            ),
+        );
+        Ok(())
+    }
+
+    /// 重新读 `llm.toml` 并按最新配置切换或关闭大模型工作线程，保留现有记忆。
+    pub(super) fn reload_llm(&mut self) {
+        let memory = match self.brain.take() {
+            Some(brain) => brain.memory,
+            None => std::mem::take(&mut self.memory_without_brain),
+        };
+        match crate::llm_config::choose(&self.dirs) {
+            Ok(crate::llm_config::Choice::Ready(llm)) => {
+                let described = llm.describe();
+                let started = whisker_llm::Client::new(super::BRAIN_READ_TIMEOUT)
+                    .map_err(|e| e.to_string())
+                    .and_then(|client| {
+                        brain::Brain::start(
+                            client,
+                            llm.provider,
+                            memory.clone(),
+                            self.persona.clone(),
+                        )
+                        .map_err(|e| e.to_string())
+                    });
+                match started {
+                    Ok(brain) => {
+                        self.logger
+                            .info("settings", &format!("大模型已热重载：{described}"));
+                        self.brain = Some(brain);
+                        self.sync_mod_context();
+                    }
+                    Err(e) => {
+                        self.logger
+                            .warn("settings", &format!("热重载大模型失败，退回规则版：{e}"));
+                        self.memory_without_brain = memory;
+                    }
+                }
+            }
+            Ok(crate::llm_config::Choice::Disabled | crate::llm_config::Choice::Missing) => {
+                self.logger.info("settings", "大模型已关闭，切回规则版");
+                self.memory_without_brain = memory;
+            }
+            Err(e) => {
+                self.logger
+                    .warn("settings", &format!("重读大模型配置失败，退回规则版：{e}"));
+                self.memory_without_brain = memory;
+            }
+        }
     }
 
     /// 显示器分辨率或缩放变了。手里的显示器列表是启动时抄的，先重新枚举再布局，

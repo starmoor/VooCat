@@ -47,6 +47,11 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   reminder add        加一条：--text 话 --every 45m [--from 9:00 --to 18:00]
   reminder remove     删一条：--id 提醒编号，形如 r123
                       加完删完通知实例重读提醒，实例用 --instance 选，默认 cat-1
+  settings show       查看当前音量、开机自启与大模型配置
+  settings set        修改设置：--volume 0..100 --muted on|off --autostart on|off --llm-enabled on|off --provider glm|deepseek --model 名 --base-url 地址 --api-key 密钥 [--id 实例]
+  instance list       列出已知与运行中的宠物实例
+  instance start      拉起新实例，不给 --id 时自动分配下一个 cat-N
+  instance stop       停止指定实例：--id 实例名
   render              headless 把猫画成 PNG，用来验渲染；--say 文字 画带气泡的整窗；
                       --prop package|tag|can|waves 画开箱道具，--frames 格数，--t 只画某一刻，--name 铭牌上刻的字
   selftest            headless 自检，不建窗口
@@ -273,6 +278,54 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
                 json,
             ),
             _ => Err("用法：voocat reminder list | add --text 话 --every 45m [--from 9:00 --to 18:00] | remove --id 编号".into()),
+        },
+        Some("settings") => match tail.first().copied() {
+            Some("show") => run_command(
+                commands::settings::show,
+                &Opts::parse(&tail[1..], &[], &[])?,
+                json,
+            ),
+            Some("set") => run_command(
+                commands::settings::set,
+                &Opts::parse(
+                    &tail[1..],
+                    &[
+                        "id",
+                        "volume",
+                        "muted",
+                        "autostart",
+                        "llm-enabled",
+                        "provider",
+                        "model",
+                        "base-url",
+                        "api-key",
+                    ],
+                    &[],
+                )?,
+                json,
+            ),
+            _ => Err(
+                "用法：voocat settings show | set [--volume 0..100] [--muted on|off] [--autostart on|off] [--llm-enabled on|off] [--provider glm|deepseek] [--model 名] [--base-url 地址] [--api-key 密钥] [--id 实例]"
+                    .into(),
+            ),
+        },
+        Some("instance") => match tail.first().copied() {
+            Some("list") => run_command(
+                commands::instance::list,
+                &Opts::parse(&tail[1..], &[], &[])?,
+                json,
+            ),
+            Some("start") => run_command(
+                commands::instance::start,
+                &Opts::parse(&tail[1..], &["id"], &[])?,
+                json,
+            ),
+            Some("stop") => run_command(
+                commands::instance::stop,
+                &Opts::parse(&tail[1..], &["id"], &[])?,
+                json,
+            ),
+            _ => Err("用法：voocat instance list | start [--id 实例] | stop --id 实例".into()),
         },
         Some("llm") if tail.first() == Some(&"ping") => {
             // ping 不收选项，多出来的参数是用法错误，不能悄悄跑成功。
@@ -517,6 +570,16 @@ mod tests {
             &["chat", "--nope"],
             &["llm"],
             &["llm", "ping", "--nope"],
+            &["settings"],
+            &["settings", "nope"],
+            &["settings", "show", "--nope"],
+            &["settings", "set"],
+            &["settings", "set", "--volume", "120"],
+            &["settings", "set", "--muted", "maybe"],
+            &["instance"],
+            &["instance", "nope"],
+            &["instance", "stop"],
+            &["instance", "start", "--id", ".."],
         ];
         // mod 的三个子命令：check 要给目录，list 与 reload 不收位置参数；sim-tool 要给名字。
         let mod_usage_errors: &[&[&str]] = &[

@@ -44,6 +44,10 @@ pub enum UiEvent {
     Lifecycle(SessionEvent),
     /// 显示器分辨率或缩放变了。
     DisplayChanged,
+    /// 右键点了系统托盘图标，弹出托盘菜单。
+    TrayMenu,
+    /// 双击了系统托盘图标，直接打开设置面板。
+    OpenSettings,
 }
 
 /// 窗口只在创建它的线程上用，所以不要求 Send。

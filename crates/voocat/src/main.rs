@@ -3,12 +3,14 @@
 mod builtin;
 mod cli;
 mod commands;
+mod instances;
 mod llm_config;
 mod llm_fail;
 mod pngutil;
 mod profile;
 mod reminders;
 mod runtime;
+mod settings;
 mod usage_log;
 
 fn main() {

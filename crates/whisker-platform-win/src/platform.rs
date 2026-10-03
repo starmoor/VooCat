@@ -103,4 +103,19 @@ impl Platform for WinPlatform {
         Ok(crate::locks::try_acquire(name)?
             .map(|lock| Box::new(lock) as Box<dyn whisker_platform::platform::NamedLock>))
     }
+
+    fn autostart_status(&self) -> io::Result<bool> {
+        crate::autostart::is_enabled()
+    }
+
+    fn set_autostart(&self, enabled: bool) -> io::Result<()> {
+        crate::autostart::set_enabled(enabled)
+    }
+
+    fn open_settings_dialog(
+        &self,
+        view: &whisker_platform::settings::SettingsView,
+    ) -> io::Result<Option<whisker_platform::settings::SettingsPatch>> {
+        crate::settings_dialog::show(view)
+    }
 }
