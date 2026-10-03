@@ -213,6 +213,8 @@ fn behavior_text(behavior: Behavior) -> &'static str {
         Behavior::Pounce => "扑向鼠标",
         Behavior::Type => "敲小键盘",
         Behavior::Stretch => "伸懒腰",
+        Behavior::Greet => "跟同伴对看",
+        Behavior::Nuzzle => "跟同伴蹭蹭",
     }
 }
 
@@ -382,6 +384,7 @@ mod cases {
             title: title.into(),
             category: whisker_core::apps::Category::Browser,
             pid: 1,
+            rect: None,
             now: whisker_core::time::UnixMs(0),
         });
         let text = system_prompt(

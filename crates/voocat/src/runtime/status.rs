@@ -45,7 +45,13 @@ pub(super) fn status(app: &App) -> Value {
             .as_ref()
             .map(|b| json!({"pending": b.pending_count(), "notes": b.memory.notes.len()})),
         "mods": app.mods.active_count(),
+        "peers": peers_json(app),
         "needs": needs_json(app),
+        "settings": json!({
+            "volume": app.settings.volume,
+            "muted": app.settings.muted,
+            "effective_volume": app.settings.effective_volume(),
+        }),
         "speech": app.world.speech(app.clock.mono()).map(str::to_string),
         "memory": memory,
         "session": session,
@@ -54,16 +60,45 @@ pub(super) fn status(app: &App) -> Value {
     })
 }
 
+/// 同伴猫现状。
+fn peers_json(app: &App) -> Vec<Value> {
+    app.world
+        .peers()
+        .iter()
+        .map(|p| {
+            json!({
+                "id": p.id,
+                "x": p.pos.x,
+                "y": p.pos.y,
+                "head_x": p.head.x,
+                "head_y": p.head.y,
+                "facing_left": p.facing_left,
+            })
+        })
+        .collect()
+}
+
 /// 数值现状。
 pub(super) fn needs_json(app: &App) -> Value {
     let n = app.world.needs();
+    let p = app.world.personality();
     json!({
         "hunger": (n.hunger * 10.0).round() / 10.0,
         "thirst": (n.thirst * 10.0).round() / 10.0,
         "fatigue": (n.fatigue * 10.0).round() / 10.0,
         "weight": (n.weight * 10.0).round() / 10.0,
         "happiness": (n.happiness * 10.0).round() / 10.0,
+        "health": (n.health * 10.0).round() / 10.0,
+        "muscle": (n.muscle * 10.0).round() / 10.0,
+        "body_weight_kg": (n.body_weight_kg() * 100.0).round() / 100.0,
         "mood": (app.world.mood() * 100.0).round() / 100.0,
+        "personality": {
+            "label": p.label(),
+            "lively": (p.lively * 10.0).round() / 10.0,
+            "affectionate": (p.affectionate * 10.0).round() / 10.0,
+            "curious": (p.curious * 10.0).round() / 10.0,
+            "chill": (p.chill * 10.0).round() / 10.0,
+        },
     })
 }
 
@@ -92,6 +127,8 @@ pub(super) fn perception_json(app: &App) -> Value {
         "work_minutes": app.world.work_ms() / 60_000,
         "windows": p.windows.len(),
         "input_available": p.input_available,
+        "password_focus": p.password_focus,
+        "cover_phase": app.world.cover_phase().label(),
         // 中枢身份看的是锁：锁攥在手里，别的实例就写不了使用记录。
         "usage_hub": app.usage_lock.is_some(),
         "sensors": app.sensors.as_ref().map(|s| json!({"keyboard": s.keyboard, "foreground": s.foreground, "session": s.session})),
@@ -99,7 +136,14 @@ pub(super) fn perception_json(app: &App) -> Value {
 }
 
 fn pose_json(p: &Pose) -> Value {
-    json!({"flip": p.flip, "eye_open": p.eye_open, "gaze_x": p.gaze_x, "gaze_y": p.gaze_y})
+    json!({
+        "flip": p.flip,
+        "eye_open": p.eye_open,
+        "gaze_x": p.gaze_x,
+        "gaze_y": p.gaze_y,
+        "cover_eyes": p.cover_eyes,
+        "cover_peek": p.cover_peek,
+    })
 }
 
 #[cfg(test)]

@@ -4,6 +4,7 @@ use std::{
     cell::{Cell, RefCell},
     collections::VecDeque,
     rc::Rc,
+    sync::atomic::AtomicBool,
 };
 
 use whisker_platform::headless::HeadlessPlatform;
@@ -13,6 +14,7 @@ use super::*;
 
 mod brain;
 mod builtin;
+mod llm_fail;
 mod mod_tools;
 mod mods;
 
@@ -21,6 +23,8 @@ mod mods;
 struct Script {
     inbox: RefCell<VecDeque<UiEvent>>,
     menus: Cell<usize>,
+    /// 弹出菜单默认返回的选择下标，None 表示取消。
+    menu_choice: Cell<Option<usize>>,
     moves: RefCell<Vec<Point>>,
     /// 钩子被重装了几次。
     rearms: Cell<usize>,
@@ -72,7 +76,7 @@ impl Surface for FakeSurface {
 
     fn popup_menu(&mut self, _items: &[&str]) -> io::Result<Option<usize>> {
         self.0.menus.set(self.0.menus.get() + 1);
-        Ok(None)
+        Ok(self.0.menu_choice.get())
     }
 
     fn dpi_scale(&self) -> f32 {
@@ -147,19 +151,33 @@ pub(super) fn app(
         last_snapshot: MonoMs(0),
         usage_log: None,
         usage_lock: None,
+        last_hub_check: MonoMs(0),
+        hub_retry_ms: HUB_ELECT_MS,
+        last_peer_sync: None,
+        peer_pings: Vec::new(),
         relayout_requested: false,
         idle_override: None,
         focus_override: None,
         clock_override,
+        password_override: None,
+        last_password_check: MonoMs(0),
+        last_password_focus: false,
         sensors: None,
         frames: 0,
+        fps_window_start: MonoMs(0),
+        fps_window_frames: 0,
+        current_fps: 0.0,
+        last_debug_push: MonoMs(0),
         started: MonoMs(0),
         exit_code: None,
         profile_path: std::path::PathBuf::from("/tmp/voocat-test/profile.json"),
         reminders_path: std::path::PathBuf::from("/tmp/voocat-test/reminders.json"),
         last_save: MonoMs(0),
         mods: super::mods::Mods::empty(),
+        settings: crate::settings::AppSettings::default(),
+        persona: context::Persona::default(),
         brain: None,
+        llm_fail: crate::llm_fail::FailureReporter::default(),
         memory_without_brain: super::brain::Memory::default(),
         worker: Some(super::worker::Worker::spawn().unwrap()),
         modal_time: Duration::ZERO,
@@ -284,6 +302,8 @@ fn tick_only_when_the_frame_is_due() {
     app.step(&rx, &mut last_tick).unwrap();
     assert_eq!(app.frames, 1);
     // 紧接着再跑一轮，比如被一条窗口消息叫醒：只轮询，不多画。
+    // 调试构建渲染一帧可能超过 33ms，把 last_tick 对齐到当前时刻再测“帧间隔未到”。
+    last_tick = Some(app.clock.mono());
     app.step(&rx, &mut last_tick).unwrap();
     assert_eq!(app.frames, 1);
 }
@@ -529,6 +549,9 @@ fn restored_position_reaches_the_window_and_cli_pos_wins() {
         pos: (3000, 100),
         nest: (3000, 100),
         needs: [50.0; 5],
+        health: 85.0,
+        muscle: 35.0,
+        personality: None,
         water_mark: None,
         morning_done: None,
         memory: Vec::new(),
@@ -614,4 +637,310 @@ fn window_is_always_the_full_scene() {
     assert_eq!((app.frame.width, app.frame.height), (192, 288));
     // 气泡区有像素，命中测试认它，点着气泡也算点在猫身上。
     assert!(app.on_body(Point::new(10 + 129, 20 + 60)));
+}
+
+/// 带共享命名锁的假平台，用来验证传感器中枢退出后的自动选举与接任。
+struct SharedLockPlatform {
+    held: Arc<AtomicBool>,
+}
+
+struct SharedLockGuard(Arc<AtomicBool>);
+
+impl NamedLock for SharedLockGuard {}
+
+impl Drop for SharedLockGuard {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::Release);
+    }
+}
+
+impl Platform for SharedLockPlatform {
+    fn name(&self) -> &'static str {
+        "shared-lock-test"
+    }
+    fn monitors(&self) -> io::Result<Vec<Monitor>> {
+        HeadlessPlatform.monitors()
+    }
+    fn cursor_pos(&self) -> io::Result<Point> {
+        HeadlessPlatform.cursor_pos()
+    }
+    fn left_button_down(&self) -> io::Result<bool> {
+        HeadlessPlatform.left_button_down()
+    }
+    fn session(&self) -> io::Result<whisker_platform::info::SessionInfo> {
+        HeadlessPlatform.session()
+    }
+    fn memory(&self) -> io::Result<whisker_platform::info::MemoryInfo> {
+        HeadlessPlatform.memory()
+    }
+    fn open_surface(&self, pos: Point, size: Point) -> io::Result<Box<dyn Surface>> {
+        HeadlessPlatform.open_surface(pos, size)
+    }
+    fn open_control(
+        &self,
+        id: &str,
+    ) -> io::Result<Box<dyn whisker_platform::platform::ControlListener>> {
+        HeadlessPlatform.open_control(id)
+    }
+    fn control_request(&self, id: &str, line: &str) -> io::Result<String> {
+        HeadlessPlatform.control_request(id, line)
+    }
+    fn local_offset_secs(&self, unix: whisker_core::time::UnixMs) -> i32 {
+        HeadlessPlatform.local_offset_secs(unix)
+    }
+    fn foreground(&self) -> io::Result<Option<whisker_platform::info::ForegroundInfo>> {
+        HeadlessPlatform.foreground()
+    }
+    fn focused_is_password(&self) -> io::Result<bool> {
+        HeadlessPlatform.focused_is_password()
+    }
+    fn visible_windows(&self) -> io::Result<Vec<whisker_platform::info::RawWindow>> {
+        HeadlessPlatform.visible_windows()
+    }
+    fn last_input_ms(&self) -> io::Result<u64> {
+        HeadlessPlatform.last_input_ms()
+    }
+    fn boot_time(&self) -> io::Result<whisker_core::time::UnixMs> {
+        HeadlessPlatform.boot_time()
+    }
+    fn capture_region(&self, region: Rect) -> io::Result<Frame> {
+        HeadlessPlatform.capture_region(region)
+    }
+    fn try_lock(&self, _name: &str) -> io::Result<Option<Box<dyn NamedLock>>> {
+        if self
+            .held
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_ok()
+        {
+            Ok(Some(Box::new(SharedLockGuard(Arc::clone(&self.held)))))
+        } else {
+            Ok(None)
+        }
+    }
+}
+
+#[test]
+fn hub_failover_elects_standby_instance_and_resumes_usage_logging() {
+    let dir = std::env::temp_dir().join(format!("voocat-hub-failover-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let held = Arc::new(AtomicBool::new(false));
+    let platform: Arc<dyn Platform> = Arc::new(SharedLockPlatform {
+        held: Arc::clone(&held),
+    });
+
+    let (mut hub_a, _rx_a) = app(monitors(), Point::new(0, 0), None);
+    hub_a.id = "cat-a".into();
+    hub_a.dirs = AppDirs { home: dir.clone() };
+    hub_a.platform = Arc::clone(&platform);
+    assert!(hub_a.try_become_hub(false));
+    assert!(hub_a.usage_lock.is_some());
+
+    let (mut standby_b, rx_b) = app(monitors(), Point::new(400, 0), None);
+    standby_b.id = "cat-b".into();
+    standby_b.dirs = AppDirs { home: dir.clone() };
+    standby_b.platform = Arc::clone(&platform);
+    assert!(!standby_b.try_become_hub(false));
+    assert!(standby_b.usage_lock.is_none());
+
+    // 主实例退出并放锁，备实例过一个选举周期后自动接任中枢。
+    drop(hub_a);
+    assert!(!held.load(Ordering::Acquire));
+
+    standby_b.clock = standby_b.clock.clone().aged(MonoMs(HUB_ELECT_MS + 100));
+    let mut last_tick = None;
+    standby_b.step(&rx_b, &mut last_tick).unwrap();
+    assert!(standby_b.usage_lock.is_some(), "中枢退出后备实例应自动接任");
+    assert!(standby_b.usage_log.is_some());
+    assert_eq!(status::status(&standby_b)["perception"]["usage_hub"], true);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn two_instances_discover_each_other_and_peer_ping_works() {
+    let dir = std::env::temp_dir().join(format!("voocat-two-cats-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let (mut cat_a, rx_a) = app(monitors(), Point::new(100, 752), None);
+    cat_a.id = "cat-a".into();
+    cat_a.dirs = AppDirs { home: dir.clone() };
+
+    let (mut cat_b, rx_b) = app(monitors(), Point::new(600, 752), None);
+    cat_b.id = "cat-b".into();
+    cat_b.dirs = AppDirs { home: dir.clone() };
+
+    let mut tick_a = None;
+    let mut tick_b = None;
+    // cat-a 先写入心跳，cat-b 随后步进即可看到 cat-a；再推一个同步周期，cat-a 也看到 cat-b。
+    cat_a.step(&rx_a, &mut tick_a).unwrap();
+    cat_b.step(&rx_b, &mut tick_b).unwrap();
+    assert_eq!(cat_b.world.peers().len(), 1);
+    assert_eq!(cat_b.world.peers()[0].id, "cat-a");
+
+    cat_a.clock = cat_a.clock.clone().aged(MonoMs(peers::PEER_SYNC_MS + 50));
+    cat_a.step(&rx_a, &mut tick_a).unwrap();
+    assert_eq!(cat_a.world.peers().len(), 1);
+    assert_eq!(cat_a.world.peers()[0].id, "cat-b");
+    assert_eq!(status::status(&cat_a)["peers"][0]["id"], "cat-b");
+
+    // 通过控制管道的 peer-ping 也能直接通告同伴。
+    let parsed = control::parse(r#"{"cmd":"peer-ping","id":"cat-c","x":900,"y":752}"#).unwrap();
+    let reply = control::handle(&mut cat_a, parsed);
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert_eq!(reply["peers"], 2);
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+struct MockSettingsPlatform {
+    autostart: AtomicBool,
+    patch: std::sync::Mutex<Option<whisker_platform::settings::SettingsPatch>>,
+}
+
+impl Platform for MockSettingsPlatform {
+    fn name(&self) -> &'static str {
+        "mock-settings"
+    }
+    fn monitors(&self) -> io::Result<Vec<Monitor>> {
+        HeadlessPlatform.monitors()
+    }
+    fn cursor_pos(&self) -> io::Result<Point> {
+        HeadlessPlatform.cursor_pos()
+    }
+    fn session(&self) -> io::Result<whisker_platform::info::SessionInfo> {
+        HeadlessPlatform.session()
+    }
+    fn memory(&self) -> io::Result<whisker_platform::info::MemoryInfo> {
+        HeadlessPlatform.memory()
+    }
+    fn open_surface(&self, pos: Point, size: Point) -> io::Result<Box<dyn Surface>> {
+        HeadlessPlatform.open_surface(pos, size)
+    }
+    fn open_control(
+        &self,
+        id: &str,
+    ) -> io::Result<Box<dyn whisker_platform::platform::ControlListener>> {
+        HeadlessPlatform.open_control(id)
+    }
+    fn control_request(&self, id: &str, line: &str) -> io::Result<String> {
+        HeadlessPlatform.control_request(id, line)
+    }
+    fn local_offset_secs(&self, unix: whisker_core::time::UnixMs) -> i32 {
+        HeadlessPlatform.local_offset_secs(unix)
+    }
+    fn capture_region(&self, region: Rect) -> io::Result<Frame> {
+        HeadlessPlatform.capture_region(region)
+    }
+    fn left_button_down(&self) -> io::Result<bool> {
+        HeadlessPlatform.left_button_down()
+    }
+    fn foreground(&self) -> io::Result<Option<whisker_platform::info::ForegroundInfo>> {
+        HeadlessPlatform.foreground()
+    }
+    fn focused_is_password(&self) -> io::Result<bool> {
+        HeadlessPlatform.focused_is_password()
+    }
+    fn visible_windows(&self) -> io::Result<Vec<whisker_platform::info::RawWindow>> {
+        HeadlessPlatform.visible_windows()
+    }
+    fn last_input_ms(&self) -> io::Result<u64> {
+        HeadlessPlatform.last_input_ms()
+    }
+    fn boot_time(&self) -> io::Result<whisker_core::time::UnixMs> {
+        HeadlessPlatform.boot_time()
+    }
+    fn try_lock(&self, name: &str) -> io::Result<Option<Box<dyn NamedLock>>> {
+        HeadlessPlatform.try_lock(name)
+    }
+    fn autostart_status(&self) -> io::Result<bool> {
+        Ok(self.autostart.load(Ordering::Relaxed))
+    }
+    fn set_autostart(&self, enabled: bool) -> io::Result<()> {
+        self.autostart.store(enabled, Ordering::Relaxed);
+        Ok(())
+    }
+    fn open_settings_dialog(
+        &self,
+        _view: &whisker_platform::settings::SettingsView,
+    ) -> io::Result<Option<whisker_platform::settings::SettingsPatch>> {
+        Ok(self.patch.lock().unwrap().take())
+    }
+}
+
+#[test]
+fn tray_menu_quit_exits_and_settings_dialog_applies_patch() {
+    let dir = std::env::temp_dir().join(format!("voocat-r8-runtime-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let dirs = AppDirs { home: dir.clone() };
+    dirs.ensure().unwrap();
+
+    // 1. 托盘菜单选“退出 VooCat”（下标 3）应干净退出。
+    let (mut app_quit, rx_quit, script_quit) = app_with_window(vec![UiEvent::TrayMenu]);
+    script_quit.menu_choice.set(Some(3));
+    let mut tick = None;
+    app_quit.step(&rx_quit, &mut tick).unwrap();
+    assert_eq!(app_quit.exit_code, Some(0));
+    assert_eq!(script_quit.menus.get(), 1);
+
+    // 2. 设置面板保存后应更新音量、静音、开机自启、提醒表与大模型配置。
+    let patch = whisker_platform::settings::SettingsPatch {
+        llm_enabled: false,
+        llm_provider: "glm".into(),
+        llm_model: String::new(),
+        llm_base_url: String::new(),
+        llm_api_key: None,
+        volume: 42,
+        muted: true,
+        autostart: true,
+        add_reminders: vec![whisker_platform::settings::NewReminder {
+            text: "站起来走走".into(),
+            every_minutes: 30,
+            from: None,
+            to: None,
+        }],
+        remove_reminder_ids: vec![],
+        start_new_instance: false,
+        stop_instance_ids: vec![],
+    };
+    let platform = Arc::new(MockSettingsPlatform {
+        autostart: AtomicBool::new(false),
+        patch: std::sync::Mutex::new(Some(patch)),
+    });
+    let (mut app_cfg, rx_cfg, _script_cfg) = app_with_window(vec![UiEvent::OpenSettings]);
+    app_cfg.dirs = dirs.clone();
+    app_cfg.reminders_path = dirs.config_dir().join("reminders.json");
+    app_cfg.platform = platform.clone();
+    let mut tick2 = None;
+    app_cfg.step(&rx_cfg, &mut tick2).unwrap();
+
+    assert_eq!(app_cfg.settings.volume, 42);
+    assert!(app_cfg.settings.muted);
+    assert_eq!(status::status(&app_cfg)["settings"]["volume"], 42);
+    assert_eq!(status::status(&app_cfg)["settings"]["effective_volume"], 0);
+    assert!(platform.autostart_status().unwrap());
+    assert_eq!(
+        crate::reminders::load(&app_cfg.reminders_path)
+            .unwrap()
+            .len(),
+        1
+    );
+
+    // 3. 控制管道 reload-settings 能重读磁盘上的最新音量。
+    crate::settings::save(
+        &dirs,
+        &crate::settings::AppSettings {
+            volume: 65,
+            muted: false,
+        },
+    )
+    .unwrap();
+    let parsed = control::parse(r#"{"cmd":"reload-settings"}"#).unwrap();
+    let reply = control::handle(&mut app_cfg, parsed);
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert_eq!(reply["volume"], 65);
+    assert_eq!(app_cfg.settings.effective_volume(), 65);
+
+    let _ = std::fs::remove_dir_all(&dir);
 }

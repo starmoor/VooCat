@@ -2,7 +2,9 @@
 //! 非 Windows 目标上整个 crate 为空，靠 cfg 隔离。
 #![cfg(windows)]
 
+mod autostart;
 mod capture;
+mod debug_window;
 mod desktop;
 mod focus;
 mod hooks;
@@ -15,7 +17,9 @@ mod pipe;
 mod platform;
 mod security;
 mod session;
+mod settings_dialog;
 mod timezone;
+mod tray;
 pub mod window;
 
 pub use capture::capture_region;

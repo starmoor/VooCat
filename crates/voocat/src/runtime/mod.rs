@@ -7,6 +7,7 @@ mod control;
 pub(crate) use control::MAX_CHAT_CHARS;
 mod driver;
 mod mods;
+mod peers;
 mod sensors;
 mod status;
 mod worker;
@@ -16,6 +17,7 @@ use std::{
     io,
     sync::{
         Arc, OnceLock,
+        atomic::{AtomicU8, Ordering},
         mpsc::{self, Receiver, Sender},
     },
     thread,
@@ -42,10 +44,20 @@ use whisker_render::{cat::Look, frame::Frame, scene, text::Font};
 pub const EXIT_ALREADY_RUNNING: i32 = 3;
 /// 连续这么多轮执行效果失败就放弃，多半是显示子系统出了问题。
 const MAX_CONSECUTIVE_ERRORS: u32 = 100;
-/// 等主循环回话的上限，超时说明主循环卡住了。
-const CONTROL_TIMEOUT: Duration = Duration::from_secs(5);
+/// 等主循环回话的上限，超时说明主循环卡住了。与服务端读写（各 3s）和客户端（12s）错开。
+const CONTROL_TIMEOUT: Duration = Duration::from_secs(4);
+/// 主循环已经认领请求时，管道线程额外宽限等回复的时间，避免刚执行完就误报超时。
+const CONTROL_CLAIMED_GRACE: Duration = Duration::from_millis(500);
+/// 控制请求三态：待处理 / 已被主循环认领 / 已超时作废，消除检查与执行间的 TOCTOU 竞态。
+pub(super) const REQ_PENDING: u8 = 0;
+pub(super) const REQ_CLAIMED: u8 = 1;
+pub(super) const REQ_ABANDONED: u8 = 2;
 /// 传感器中枢的命名锁。抢到它的实例负责把使用记录落盘。
 const USAGE_HUB_LOCK: &str = "Local\\VooCat-UsageWriter";
+/// 非中枢实例隔多久试一次抢锁，中枢退出后按这个节奏接任。
+const HUB_ELECT_MS: u64 = 2_000;
+/// 中枢接任因故障失败时的最大退避间隔，避免每 2 秒刷屏。
+const HUB_ELECT_MAX_MS: u64 = 30_000;
 /// 使用记录保留的天数。
 const RETENTION_DAYS: u64 = 90;
 /// 一轮出错后的退避，避免错误把主循环变成空转。
@@ -77,10 +89,11 @@ pub struct RunOptions {
     pub headless: bool,
 }
 
-/// 管道线程转来的控制请求，带一个回话通道。
+/// 管道线程转来的控制请求，带一个回话通道与三态原子状态。
 struct ControlRequest {
     line: String,
     reply: Sender<String>,
+    state: Arc<AtomicU8>,
 }
 
 struct App {
@@ -118,6 +131,14 @@ struct App {
     usage_log: Option<crate::usage_log::UsageLog>,
     /// 中枢的命名锁。要跟着实例活到退出，一放手别的实例就能抢走角色。
     usage_lock: Option<Box<dyn NamedLock>>,
+    /// 上次尝试抢传感器中枢锁的单调时刻。
+    last_hub_check: MonoMs,
+    /// 下次尝试接任传感器中枢前的等待间隔（故障时指数退避）。
+    hub_retry_ms: u64,
+    /// 上次同步同伴在场心跳的单调时刻。
+    last_peer_sync: Option<MonoMs>,
+    /// 通过控制管道收到的同伴位置通知及失效时刻。
+    peer_pings: Vec<(whisker_core::event::PeerCat, MonoMs)>,
     /// 显示器分辨率或缩放变了，下一拍重新布局。
     relayout_requested: bool,
     /// 测试注入的空闲时长与失效时刻。
@@ -126,9 +147,19 @@ struct App {
     focus_override: Option<(String, String, MonoMs)>,
     /// 测试注入的时区偏移与失效时刻。把本地时间挪到别的时间段，验早饭午饭的问候。
     clock_override: Option<(i32, MonoMs)>,
+    /// 测试注入的密码框焦点开关，优先于 UI Automation 查询。
+    password_override: Option<bool>,
+    /// 上次查密码框焦点的单调时刻与结果，变了才发事件。
+    last_password_check: MonoMs,
+    last_password_focus: bool,
     /// 开到了哪几项感知器。
     sensors: Option<SensorReport>,
     frames: u64,
+    /// 实时帧率滑窗计数与最近采样值，供调试面板显示。
+    fps_window_start: MonoMs,
+    fps_window_frames: u64,
+    current_fps: f32,
+    last_debug_push: MonoMs,
     started: MonoMs,
     exit_code: Option<i32>,
     dirs: AppDirs,
@@ -139,8 +170,14 @@ struct App {
     last_save: MonoMs,
     /// 装着的 mod 与它们的现状快照。一个都没装时所有入口都是空操作。
     mods: mods::Mods,
+    /// 音量与静音设置。
+    settings: crate::settings::AppSettings,
+    /// 当前人设，设置面板热重载大模型时复用。
+    persona: context::Persona,
     /// 大模型，没配就是 None，规则版兜底。
     brain: Option<brain::Brain>,
+    /// 大模型失败时的播报频率与恢复提示。
+    llm_fail: crate::llm_fail::FailureReporter,
     /// 没配大模型时记忆放在这里，配上以后搬进脑子。
     memory_without_brain: brain::Memory,
     /// 会等锁的小事在它上面做。起不来就是 None，加提醒的工具会报没写。
@@ -170,11 +207,22 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
     let clock = Clock::new();
     let platform: Arc<dyn Platform> = Arc::from(crate::commands::default_platform());
 
+    // 先清理过期日志与孤儿临时文件，再打开当日日志，避免误删或锁冲突。
+    let cleanup = crate::crash::cleanup_stale_files(&dirs, &opts.id, std::time::SystemTime::now());
     let log_path = dirs.instance_dir(&opts.id).join("logs").join(format!(
         "{}.log",
         local_day(platform.as_ref(), clock.unix()).dashed()
     ));
     let mut logger = Logger::to_file(LogLevel::Info, &log_path)?;
+    if cleanup.total() > 0 {
+        logger.info(
+            "run",
+            &format!(
+                "启动清理过期文件：日志 {} 份、崩溃报告 {} 份、孤儿临时文件 {} 份",
+                cleanup.removed_logs, cleanup.removed_crashes, cleanup.removed_temps
+            ),
+        );
+    }
     logger.info(
         "run",
         &format!(
@@ -289,40 +337,7 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
             Err(e) => logger.warn("run", &format!("感知器没开起来，猫不再感知外界：{e}")),
         }
     }
-    // 抢到命名锁的实例负责把使用记录落盘，别的实例只算不写，免得同一段被记几遍。
-    // 锁要一直攥在 App 里直到退出：match 分支里绑一下就丢，等于刚拿到角色就放手，
-    // 后起的实例照样抢得到，同一段会被写两遍。记录打不开时把锁也放掉，让别的实例有机会接手。
-    let (usage_lock, usage_log) = match platform.try_lock(USAGE_HUB_LOCK) {
-        Ok(Some(lock)) => match crate::usage_log::UsageLog::open(dirs.shared_dir().join("usage")) {
-            Ok(log) => {
-                // 只留最近 90 天的记录，更早的删掉。
-                let cutoff = local_day(
-                    platform.as_ref(),
-                    whisker_core::time::UnixMs(
-                        clock.unix().0.saturating_sub(RETENTION_DAYS * 86_400_000),
-                    ),
-                );
-                if let Err(e) = log.prune_before(cutoff) {
-                    logger.warn("run", &format!("清理旧使用记录失败：{e}"));
-                }
-                logger.info("run", "本实例负责记录使用时间");
-                (Some(lock), Some(log))
-            }
-            Err(e) => {
-                logger.warn("run", &format!("使用记录目录打不开：{e}"));
-                (None, None)
-            }
-        },
-        // 名字已被别的实例拿着。不记一句的话，“使用记录怎么没写”在日志里查不出原因。
-        Ok(None) => {
-            logger.info("run", "使用记录由别的实例负责写，本实例只算不写");
-            (None, None)
-        }
-        Err(e) => {
-            logger.warn("run", &format!("抢不到记录使用时间的锁：{e}"));
-            (None, None)
-        }
-    };
+    // 传感器中枢的锁在建完 App 后统一通过 try_become_hub 抢，后续中枢退出时也走同一条路接任。
     if opts.scale.is_none()
         && let Some(surface) = surface.as_ref()
     {
@@ -359,6 +374,18 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
             None
         }
     };
+    let settings = match crate::settings::load(&dirs) {
+        Ok(s) => s,
+        Err(e) => {
+            if e.kind() == io::ErrorKind::InvalidData {
+                let kept = crate::crash::quarantine_broken(&crate::settings::path(&dirs));
+                logger.warn("run", &format!("设置文件读不出来，{kept}，先用默认值：{e}"));
+            } else {
+                logger.warn("run", &format!("设置文件读不出来，先用默认值：{e}"));
+            }
+            crate::settings::AppSettings::default()
+        }
+    };
     let mut app = App {
         id: opts.id,
         platform,
@@ -379,14 +406,25 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         cursor_override: None,
         focus_dirty: true,
         last_snapshot: MonoMs(0),
-        usage_log,
-        usage_lock,
+        usage_log: None,
+        usage_lock: None,
+        last_hub_check: started,
+        hub_retry_ms: HUB_ELECT_MS,
+        last_peer_sync: None,
+        peer_pings: Vec::new(),
         relayout_requested: false,
         idle_override: None,
         focus_override: None,
         clock_override: None,
+        password_override: None,
+        last_password_check: MonoMs(0),
+        last_password_focus: false,
         sensors,
         frames: 0,
+        fps_window_start: started,
+        fps_window_frames: 0,
+        current_fps: 0.0,
+        last_debug_push: MonoMs(0),
         started,
         exit_code: None,
         dirs,
@@ -394,7 +432,10 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         reminders_path,
         last_save: MonoMs(0),
         mods,
+        settings,
+        persona: context::Persona::default(),
         brain: None,
+        llm_fail: crate::llm_fail::FailureReporter::default(),
         memory_without_brain: brain::Memory::default(),
         worker,
         modal_time: Duration::ZERO,
@@ -405,6 +446,7 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         monitor,
         pipe_death,
     };
+    app.try_become_hub(false);
     app.note_mod_reports(&mod_reports);
     app.apply_mod_look();
     // 感知器没开起来时告诉内核，行为层就知道别指望鼠标。
@@ -424,6 +466,7 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
     if let Some(warning) = persona_warning {
         app.logger.warn("run", &warning);
     }
+    app.persona = persona.clone();
     let memory = brain::Memory {
         notes: saved.as_ref().map(|p| p.memory.clone()).unwrap_or_default(),
     };
@@ -463,6 +506,12 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         Err(e) => {
             app.logger
                 .warn("run", &format!("大模型配置有问题，先用规则版：{e}"));
+            if let Some(kind) = crate::llm_fail::CallFailure::from_config_error(&e) {
+                let now = app.clock.mono();
+                if let Some(line) = app.llm_fail.on_react_failure(kind, now) {
+                    app.world.say(line, now, crate::llm_fail::FAILURE_SPEECH_MS);
+                }
+            }
             app.memory_without_brain = memory;
         }
     }
@@ -519,6 +568,7 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
             break;
         }
     }
+    peers::remove_presence(&app.dirs.shared_dir().join("peers"), &app.id);
     app.save_profile();
     // 在途的回复救不回来，留一句，事后查“那句怎么没说”有着落。
     if let Some(brain) = app.brain.as_ref()
@@ -576,19 +626,35 @@ fn local_day(
     local_parts(unix, platform.local_offset_secs(unix)).0
 }
 
-/// 管道线程：把一行请求转给主循环，等回话。主循环卡死时按超时回复，不让命令行干等。
+/// 管道线程：把一行请求转给主循环，等回话。主循环卡死时通过原子 CAS 标为作废，彻底避免幽灵执行。
 fn answer(control_tx: &Sender<ControlRequest>, line: &str) -> String {
     let (reply_tx, reply_rx) = mpsc::channel();
+    let state = Arc::new(AtomicU8::new(REQ_PENDING));
     let forwarded = control_tx.send(ControlRequest {
         line: line.trim().to_string(),
         reply: reply_tx,
+        state: Arc::clone(&state),
     });
     if forwarded.is_err() {
         return control::error("实例正在退出").to_string();
     }
     match reply_rx.recv_timeout(CONTROL_TIMEOUT) {
         Ok(reply) => reply,
-        Err(_) => control::error("主循环超时未回应").to_string(),
+        Err(_) => {
+            if state
+                .compare_exchange(
+                    REQ_PENDING,
+                    REQ_ABANDONED,
+                    Ordering::AcqRel,
+                    Ordering::Acquire,
+                )
+                .is_err()
+                && let Ok(reply) = reply_rx.recv_timeout(CONTROL_CLAIMED_GRACE)
+            {
+                return reply;
+            }
+            control::error("主循环超时未回应").to_string()
+        }
     }
 }
 
@@ -652,6 +718,7 @@ impl App {
         if ticked {
             self.mod_timers(now);
             self.flush_mod_speech();
+            self.maybe_update_debug_window(now, false);
         }
         Ok(())
     }
@@ -664,6 +731,66 @@ impl App {
             }
         }
         Ok(())
+    }
+
+    /// 抢传感器中枢命名锁：抢到后打开使用记录并攥住锁直到退出；中枢退出时由别的实例自动接任。
+    /// 记录目录打不开时立刻放锁，让别的实例有机会接手。
+    pub(super) fn try_become_hub(&mut self, takeover: bool) -> bool {
+        if self.usage_lock.is_some() {
+            return true;
+        }
+        match self.platform.try_lock(USAGE_HUB_LOCK) {
+            Ok(Some(lock)) => {
+                match crate::usage_log::UsageLog::open(self.dirs.shared_dir().join("usage")) {
+                    Ok(log) => {
+                        let cutoff = local_day(
+                            self.platform.as_ref(),
+                            whisker_core::time::UnixMs(
+                                self.clock
+                                    .unix()
+                                    .0
+                                    .saturating_sub(RETENTION_DAYS * 86_400_000),
+                            ),
+                        );
+                        if let Err(e) = log.prune_before(cutoff) {
+                            self.logger.warn("run", &format!("清理旧使用记录失败：{e}"));
+                        }
+                        if takeover {
+                            self.logger
+                                .info("run", "接任传感器中枢，开始负责记录使用时间");
+                        } else {
+                            self.logger.info("run", "本实例负责记录使用时间");
+                        }
+                        self.usage_lock = Some(lock);
+                        self.usage_log = Some(log);
+                        self.hub_retry_ms = HUB_ELECT_MS;
+                        true
+                    }
+                    Err(e) => {
+                        self.logger.warn("run", &format!("使用记录目录打不开：{e}"));
+                        drop(lock);
+                        self.hub_retry_ms = (self.hub_retry_ms * 2).min(HUB_ELECT_MAX_MS);
+                        false
+                    }
+                }
+            }
+            Ok(None) => {
+                if !takeover {
+                    self.logger
+                        .info("run", "使用记录由别的实例负责写，本实例只算不写");
+                }
+                self.hub_retry_ms = HUB_ELECT_MS;
+                false
+            }
+            Err(e) => {
+                if !takeover {
+                    self.logger
+                        .warn("run", &format!("抢不到记录使用时间的锁：{e}"));
+                }
+                self.hub_retry_ms = (self.hub_retry_ms * 2).min(HUB_ELECT_MAX_MS);
+                false
+            }
+        }
     }
 
     /// 控制通道的线程只会因为出错才退出。它退了以后实例看着一切正常，status、stop 却连不上，

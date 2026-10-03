@@ -3,14 +3,21 @@
 mod builtin;
 mod cli;
 mod commands;
+mod crash;
+mod instances;
 mod llm_config;
+mod llm_fail;
 mod pngutil;
 mod profile;
 mod reminders;
 mod runtime;
+mod settings;
 mod usage_log;
 
 fn main() {
+    if let Ok(dirs) = whisker_core::paths::AppDirs::detect() {
+        crash::install_panic_hook(dirs.home.join("logs"));
+    }
     let args: Vec<String> = std::env::args().skip(1).collect();
     let code = match cli::dispatch(&args) {
         Ok(code) => code,

@@ -3,12 +3,12 @@
 
 use std::{io, ops::Range};
 
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use whisker_core::paths::{AppDirs, display_path};
 use whisker_llm::{Provider, provider::parse_base_url};
 
 /// `llm.toml` 的内容。字段不全时按预设补。
-#[derive(Clone, Default, Deserialize)]
+#[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct LlmConfig {
     /// 写 false 就完全不调大模型，规则版兜底。不写当作 true。
@@ -201,6 +201,77 @@ pub fn choose(dirs: &AppDirs) -> io::Result<Choice> {
     } else {
         Choice::Missing
     })
+}
+
+/// 读取原始 `llm.toml`（文件不存在时返回空默认值，供设置面板与命令行回显）。
+pub fn load_raw(dirs: &AppDirs) -> io::Result<LlmConfig> {
+    let path = dirs.config_dir().join("llm.toml");
+    let text = match std::fs::read_to_string(&path) {
+        Ok(text) => text,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(LlmConfig::default()),
+        Err(e) => return Err(e),
+    };
+    toml::from_str(&text).map_err(|e| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!(
+                "{} 读不出来：{}",
+                display_path(&path),
+                toml_brief(&e, &text)
+            ),
+        )
+    })
+}
+
+/// 是否已配置过密钥（文件或对应服务商的环境变量中有非空密钥）。
+pub fn has_configured_key(raw: &LlmConfig) -> bool {
+    if non_empty(raw.api_key.clone()).is_some() {
+        return true;
+    }
+    let provider = raw.provider.trim().to_ascii_lowercase();
+    if provider.is_empty() {
+        env_key("glm").is_some() || env_key("deepseek").is_some()
+    } else {
+        env_key(&provider).is_some()
+    }
+}
+
+/// 校验并原子保存 `llm.toml`。
+/// `keep_existing_key` 为真且新配置未给密钥时，自动沿用原文件里的 `api_key`。
+pub fn save(dirs: &AppDirs, input: &LlmConfig, keep_existing_key: bool) -> io::Result<()> {
+    let mut next = input.clone();
+    let provider = next.provider.trim().to_ascii_lowercase();
+    if !provider.is_empty() {
+        match provider.as_str() {
+            "glm" | "zhipu" | "bigmodel" | "deepseek" => next.provider = provider,
+            other => {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    format!("不认识的服务商 {other}，可用 glm、deepseek"),
+                ));
+            }
+        }
+    } else if next.enabled != Some(false) {
+        next.provider = "glm".to_string();
+    }
+    next.model = non_empty(next.model);
+    next.base_url = match non_empty(next.base_url) {
+        Some(base) => Some(
+            parse_base_url(&base)
+                .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?,
+        ),
+        None => None,
+    };
+    next.api_key = non_empty(next.api_key);
+    if next.api_key.is_none() && keep_existing_key {
+        let prev = load_raw(dirs)?;
+        next.api_key = non_empty(prev.api_key);
+    }
+    std::fs::create_dir_all(dirs.config_dir())?;
+    let path = dirs.config_dir().join("llm.toml");
+    let body = toml::to_string_pretty(&next)
+        .map_err(|e| io::Error::other(format!("序列化 llm.toml 失败：{e}")))?;
+    crate::settings::atomic_write(&path, body.as_bytes())
 }
 
 /// 没有配置文件时：环境里有哪家的 key 就用哪家，GLM 优先。

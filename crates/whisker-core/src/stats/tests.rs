@@ -98,4 +98,33 @@ mod cases {
         glutton.advance(BodyState::Awake, HOUR);
         assert!(glutton.get(Stat::Hunger) > plain.get(Stat::Hunger) + 3.0);
     }
+
+    #[test]
+    fn play_builds_muscle_and_body_weight_tracks_fat_and_muscle() {
+        let mut s = Stats::default();
+        let m0 = s.get(Stat::Muscle);
+        let bw0 = s.needs().body_weight_kg();
+        assert!((4.0..=5.0).contains(&bw0), "默认体重约 4.5kg: {bw0}");
+        s.apply(Action::Play);
+        assert!(s.get(Stat::Muscle) > m0, "玩耍应提升肌肉量");
+        // 增肥后体重明显上升。
+        s.apply_deltas(&[Delta {
+            stat: Stat::Weight,
+            amount: 50.0,
+        }]);
+        assert!(s.needs().body_weight_kg() > bw0 + 1.5);
+    }
+
+    #[test]
+    fn personality_is_deterministic_and_labeled() {
+        let a = Personality::from_seed(12345);
+        let b = Personality::from_seed(12345);
+        let c = Personality::from_seed(54321);
+        assert_eq!(a, b);
+        assert_ne!(a, c);
+        assert!(!a.label().is_empty());
+        for v in [a.lively, a.affectionate, a.curious, a.chill] {
+            assert!((0.0..=100.0).contains(&v));
+        }
+    }
 }

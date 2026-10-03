@@ -1,0 +1,175 @@
+//! `voocat settings show|set`：查看或修改音量、静音、开机自启与大模型配置，并通知运行中的实例热重载。
+
+use std::io;
+
+use serde_json::json;
+use whisker_core::paths::{AppDirs, is_safe_id};
+
+use crate::{
+    cli::{Opts, usage},
+    commands::default_platform,
+};
+
+fn parse_bool(flag: &str, raw: &str) -> Result<bool, io::Error> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "true" | "on" | "1" | "yes" => Ok(true),
+        "false" | "off" | "0" | "no" => Ok(false),
+        _ => Err(usage(format!("--{flag} 只认 on|off 或 true|false：{raw}"))),
+    }
+}
+
+pub fn show(_opts: &Opts, json_mode: bool) -> io::Result<i32> {
+    let dirs = AppDirs::detect()?;
+    let platform = default_platform();
+    let app_settings = crate::settings::load(&dirs)?;
+    let raw_llm = crate::llm_config::load_raw(&dirs).unwrap_or_default();
+    let autostart = platform.autostart_status().unwrap_or(false);
+    let has_key = crate::llm_config::has_configured_key(&raw_llm);
+    let llm_enabled = raw_llm.enabled.unwrap_or(has_key);
+
+    if json_mode {
+        println!(
+            "{}",
+            json!({
+                "ok": true,
+                "volume": app_settings.volume,
+                "muted": app_settings.muted,
+                "effective_volume": app_settings.effective_volume(),
+                "autostart": autostart,
+                "llm": {
+                    "enabled": llm_enabled,
+                    "provider": raw_llm.provider,
+                    "model": raw_llm.model,
+                    "base_url": raw_llm.base_url,
+                    "has_key": has_key,
+                }
+            })
+        );
+    } else {
+        println!(
+            "音量：{}%{}  开机自启：{}",
+            app_settings.volume,
+            if app_settings.muted {
+                "（静音）"
+            } else {
+                ""
+            },
+            if autostart { "开" } else { "关" }
+        );
+        println!(
+            "大模型：{}  服务商：{}  模型：{}  密钥：{}",
+            if llm_enabled { "开" } else { "关" },
+            if raw_llm.provider.is_empty() {
+                "-"
+            } else {
+                &raw_llm.provider
+            },
+            raw_llm.model.as_deref().unwrap_or("默认"),
+            if has_key { "已配置" } else { "未配置" }
+        );
+    }
+    Ok(0)
+}
+
+pub fn set(opts: &Opts, json_mode: bool) -> io::Result<i32> {
+    let instance_id = opts.get("id").unwrap_or("cat-1");
+    if !is_safe_id(instance_id) {
+        return Err(usage(format!(
+            "id 只能含小写字母、数字与连字符：{instance_id}"
+        )));
+    }
+    let dirs = AppDirs::detect()?;
+    dirs.ensure()?;
+    let platform = default_platform();
+
+    let mut app_settings = crate::settings::load(&dirs)?;
+    let mut settings_dirty = false;
+    if let Some(raw) = opts.get("volume") {
+        let vol: u8 = raw
+            .parse()
+            .map_err(|_| usage(format!("--volume 必须是 0 到 100 的整数：{raw}")))?;
+        if vol > 100 {
+            return Err(usage(format!("--volume 必须在 0 到 100 之间：{vol}")));
+        }
+        app_settings.volume = vol;
+        settings_dirty = true;
+    }
+    if let Some(raw) = opts.get("muted") {
+        app_settings.muted = parse_bool("muted", raw)?;
+        settings_dirty = true;
+    }
+
+    let mut autostart_changed = None;
+    if let Some(raw) = opts.get("autostart") {
+        autostart_changed = Some(parse_bool("autostart", raw)?);
+    }
+
+    let llm_fields_given = opts.get("llm-enabled").is_some()
+        || opts.get("provider").is_some()
+        || opts.get("model").is_some()
+        || opts.get("base-url").is_some()
+        || opts.get("api-key").is_some();
+
+    if !settings_dirty && autostart_changed.is_none() && !llm_fields_given {
+        return Err(usage(
+            "至少给一个要改的选项：--volume --muted --autostart --llm-enabled --provider --model --base-url --api-key".into(),
+        ));
+    }
+
+    if settings_dirty {
+        crate::settings::save(&dirs, &app_settings)?;
+    }
+    if let Some(on) = autostart_changed {
+        platform.set_autostart(on)?;
+    }
+    if llm_fields_given {
+        let mut llm = crate::llm_config::load_raw(&dirs).unwrap_or_default();
+        if let Some(raw) = opts.get("llm-enabled") {
+            llm.enabled = Some(parse_bool("llm-enabled", raw)?);
+        }
+        if let Some(provider) = opts.get("provider") {
+            llm.provider = provider.to_string();
+        }
+        if let Some(model) = opts.get("model") {
+            llm.model = Some(model.to_string());
+        }
+        if let Some(base_url) = opts.get("base-url") {
+            llm.base_url = Some(base_url.to_string());
+        }
+        if let Some(api_key) = opts.get("api-key") {
+            llm.api_key = Some(api_key.to_string());
+        }
+        crate::llm_config::save(&dirs, &llm, true)?;
+    }
+
+    // 尽力通知运行中的实例热重载；实例没跑不算错。
+    let notified = if settings_dirty || llm_fields_given {
+        let req = json!({ "cmd": "reload-settings" }).to_string();
+        platform.control_request(instance_id, &req).is_ok()
+    } else {
+        false
+    };
+
+    if json_mode {
+        println!(
+            "{}",
+            json!({
+                "ok": true,
+                "volume": app_settings.volume,
+                "muted": app_settings.muted,
+                "autostart": autostart_changed.unwrap_or_else(|| platform.autostart_status().unwrap_or(false)),
+                "notified": notified,
+            })
+        );
+    } else {
+        println!(
+            "设置已保存{}",
+            if notified {
+                format!("，已通知实例 {instance_id} 生效")
+            } else {
+                String::new()
+            }
+        );
+    }
+    Ok(0)
+}

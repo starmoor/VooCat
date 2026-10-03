@@ -1,0 +1,83 @@
+//! 设置面板的数据契约：运行时组装当前视图交给平台层展示，用户确认后把改动交回运行时落盘。
+
+/// 设置面板里展示的一条手动提醒。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReminderView {
+    pub id: String,
+    pub text: String,
+    pub every_minutes: u64,
+    pub window: Option<String>,
+}
+
+/// 设置面板里展示的一只实例。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct InstanceView {
+    pub id: String,
+    pub running: bool,
+    pub is_self: bool,
+}
+
+/// 打开设置面板时传入的当前状态快照。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SettingsView {
+    pub llm_enabled: bool,
+    pub llm_provider: String,
+    pub llm_model: String,
+    pub llm_base_url: String,
+    /// 已配置过密钥时为真，面板里不回显明文密钥。
+    pub llm_has_key: bool,
+    pub volume: u8,
+    pub muted: bool,
+    pub autostart: bool,
+    pub reminders: Vec<ReminderView>,
+    pub instances: Vec<InstanceView>,
+}
+
+/// 面板里请求新增的一条提醒。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewReminder {
+    pub text: String,
+    pub every_minutes: u64,
+    pub from: Option<String>,
+    pub to: Option<String>,
+}
+
+/// 用户在设置面板点击“保存”后交回运行时的变更集。
+#[derive(Clone, PartialEq, Eq)]
+pub struct SettingsPatch {
+    pub llm_enabled: bool,
+    pub llm_provider: String,
+    pub llm_model: String,
+    pub llm_base_url: String,
+    /// `Some` 且非空时更新密钥；`None` 或空串时保留原有密钥。
+    pub llm_api_key: Option<String>,
+    pub volume: u8,
+    pub muted: bool,
+    pub autostart: bool,
+    pub add_reminders: Vec<NewReminder>,
+    pub remove_reminder_ids: Vec<String>,
+    pub start_new_instance: bool,
+    pub stop_instance_ids: Vec<String>,
+}
+
+impl std::fmt::Debug for SettingsPatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("SettingsPatch")
+            .field("llm_enabled", &self.llm_enabled)
+            .field("llm_provider", &self.llm_provider)
+            .field("llm_model", &self.llm_model)
+            .field("llm_base_url", &self.llm_base_url)
+            .field(
+                "llm_api_key",
+                &self.llm_api_key.as_deref().map(|_| "<隐去>"),
+            )
+            .field("volume", &self.volume)
+            .field("muted", &self.muted)
+            .field("autostart", &self.autostart)
+            .field("add_reminders", &self.add_reminders)
+            .field("remove_reminder_ids", &self.remove_reminder_ids)
+            .field("start_new_instance", &self.start_new_instance)
+            .field("stop_instance_ids", &self.stop_instance_ids)
+            .finish()
+    }
+}

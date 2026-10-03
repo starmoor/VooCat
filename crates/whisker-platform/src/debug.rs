@@ -1,0 +1,32 @@
+//! 原生实时数值调试窗口的数据快照。内核与运行时只把纯数据交出去，平台层负责展示。
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DebugSnapshot {
+    pub id: String,
+    pub behavior: String,
+    pub mode: String,
+    pub fps: f32,
+    pub pos: (i32, i32),
+    pub scale: f32,
+    pub hunger: f32,
+    pub thirst: f32,
+    pub fatigue: f32,
+    pub fatness: f32,
+    pub health: f32,
+    pub muscle: f32,
+    pub happiness: f32,
+    pub mood: f32,
+    pub body_weight_kg: f32,
+    pub personality_label: String,
+    pub lively: f32,
+    pub affectionate: f32,
+    pub curious: f32,
+    pub chill: f32,
+    pub presence: String,
+    pub work_minutes: u64,
+    pub focus_app: Option<String>,
+    pub cover_phase: String,
+    pub peers: usize,
+    pub working_set_mb: Option<f32>,
+    pub private_mb: Option<f32>,
+}

@@ -100,11 +100,22 @@ impl Anim {
             (dx / GAZE_RANGE_X).clamp(-1.0, 1.0),
             (dy / GAZE_RANGE_Y).clamp(-1.0, 1.0),
         );
+        self.face_cursor(cursor, anchor);
+    }
+
+    /// 只按光标位置更新身体朝向，保留迟滞带，不动视线。眼睛由 `Gaze` 管，身子少转。
+    pub fn face_cursor(&mut self, cursor: Point, anchor: Point) {
+        let dx = cursor.x as f32 - anchor.x as f32;
         if dx < -TURN_PX {
             self.facing_left = true;
         } else if dx > TURN_PX {
             self.facing_left = false;
         }
+    }
+
+    /// 直接写入这一帧的视线方向，各分量夹在 -1 到 1。
+    pub fn set_gaze(&mut self, gaze: (f32, f32)) {
+        self.gaze = (gaze.0.clamp(-1.0, 1.0), gaze.1.clamp(-1.0, 1.0));
     }
 
     /// xorshift64，够给眨眼间隔打散用。

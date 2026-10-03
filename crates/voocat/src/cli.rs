@@ -30,6 +30,7 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   sim-idle            测试用：注入空闲时长，--ms [--secs]
   sim-session         测试用：注入锁屏等事件，--what lock|unlock|connect|disconnect|suspend|resume|boot [--ago-ms 毫秒]
   sim-clock           测试用：把时区偏移整个换成 --offset-secs 秒，28800 是北京时间 [--secs 600]
+  sim-password        测试用：注入密码框焦点信号，on|off [--id 实例]
   sim-tool            测试用：调一个工具，走大模型调用的同一条路，--name 名 [--args JSON]，--id 选实例
   mod list            列出实例装了的 mod，没装上的附原因，--id 选实例
   mod reload          让实例重读 mods 目录，--id 选实例
@@ -46,9 +47,15 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   reminder add        加一条：--text 话 --every 45m [--from 9:00 --to 18:00]
   reminder remove     删一条：--id 提醒编号，形如 r123
                       加完删完通知实例重读提醒，实例用 --instance 选，默认 cat-1
+  settings show       查看当前音量、开机自启与大模型配置
+  settings set        修改设置：--volume 0..100 --muted on|off --autostart on|off --llm-enabled on|off --provider glm|deepseek --model 名 --base-url 地址 --api-key 密钥 [--id 实例]
+  instance list       列出已知与运行中的宠物实例
+  instance start      拉起新实例，不给 --id 时自动分配下一个 cat-N
+  instance stop       停止指定实例：--id 实例名
   render              headless 把猫画成 PNG，用来验渲染；--say 文字 画带气泡的整窗；
                       --prop package|tag|can|waves 画开箱道具，--frames 格数，--t 只画某一刻，--name 铭牌上刻的字
   selftest            headless 自检，不建窗口
+  bench               headless 24 小时模拟稳定性压测与单帧渲染耗时剖析，--hours --frames --scale
   version             打印版本
   help                显示本帮助
 
@@ -273,6 +280,54 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
             ),
             _ => Err("用法：voocat reminder list | add --text 话 --every 45m [--from 9:00 --to 18:00] | remove --id 编号".into()),
         },
+        Some("settings") => match tail.first().copied() {
+            Some("show") => run_command(
+                commands::settings::show,
+                &Opts::parse(&tail[1..], &[], &[])?,
+                json,
+            ),
+            Some("set") => run_command(
+                commands::settings::set,
+                &Opts::parse(
+                    &tail[1..],
+                    &[
+                        "id",
+                        "volume",
+                        "muted",
+                        "autostart",
+                        "llm-enabled",
+                        "provider",
+                        "model",
+                        "base-url",
+                        "api-key",
+                    ],
+                    &[],
+                )?,
+                json,
+            ),
+            _ => Err(
+                "用法：voocat settings show | set [--volume 0..100] [--muted on|off] [--autostart on|off] [--llm-enabled on|off] [--provider glm|deepseek] [--model 名] [--base-url 地址] [--api-key 密钥] [--id 实例]"
+                    .into(),
+            ),
+        },
+        Some("instance") => match tail.first().copied() {
+            Some("list") => run_command(
+                commands::instance::list,
+                &Opts::parse(&tail[1..], &[], &[])?,
+                json,
+            ),
+            Some("start") => run_command(
+                commands::instance::start,
+                &Opts::parse(&tail[1..], &["id"], &[])?,
+                json,
+            ),
+            Some("stop") => run_command(
+                commands::instance::stop,
+                &Opts::parse(&tail[1..], &["id"], &[])?,
+                json,
+            ),
+            _ => Err("用法：voocat instance list | start [--id 实例] | stop --id 实例".into()),
+        },
         Some("llm") if tail.first() == Some(&"ping") => {
             // ping 不收选项，多出来的参数是用法错误，不能悄悄跑成功。
             Opts::parse(&tail[1..], &[], &[])?;
@@ -338,6 +393,11 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
             Opts::parse(&tail, &[], &[])?;
             settle(commands::selftest::run(json), json)
         }
+        Some("bench") => run_command(
+            commands::bench::run,
+            &Opts::parse(&tail, &["hours", "frames", "scale"], &[])?,
+            json,
+        ),
         Some("render") => run_command(
             commands::render::run,
             &Opts::parse(&tail, &["out", "scale", "pose", "say", "prop", "frames", "t", "name"], &[])?,
@@ -393,6 +453,16 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
             &Opts::parse(&tail, &["id", "offset-secs", "secs"], &[])?,
             json,
         ),
+        Some("sim-password") => {
+            let state = positional(&tail, 0);
+            let rest = if state.is_some() {
+                tail.get(1..).unwrap_or(&[])
+            } else {
+                &tail[..]
+            };
+            let opts = Opts::parse(rest, &["id"], &[])?;
+            settle(commands::control::sim_password(state, &opts, json), json)
+        }
         Some("sim-session") => run_command(
             commands::control::sim_session,
             &Opts::parse(&tail, &["id", "what", "ago-ms"], &[])?,
@@ -491,6 +561,9 @@ mod tests {
         let usage_errors: &[&[&str]] = &[
             &["sim-clock", "--offset-secs", "abc"],
             &["sim-clock", "--offset-secs", "1", "--secs", "x"],
+            &["sim-password"],
+            &["sim-password", "maybe"],
+            &["sim-password", "--id", "cat-1"],
             &["sim-session", "--what", "lock", "--ago-ms", "-1"],
             &["reminder", "nope"],
             &["reminder", "list", "--instance", "cat-1"],
@@ -503,6 +576,20 @@ mod tests {
             &["chat", "--nope"],
             &["llm"],
             &["llm", "ping", "--nope"],
+            &["settings"],
+            &["settings", "nope"],
+            &["settings", "show", "--nope"],
+            &["settings", "set"],
+            &["settings", "set", "--volume", "120"],
+            &["settings", "set", "--muted", "maybe"],
+            &["instance"],
+            &["instance", "nope"],
+            &["instance", "stop"],
+            &["instance", "start", "--id", ".."],
+            &["bench", "--hours", "0"],
+            &["bench", "--hours", "200"],
+            &["bench", "--frames", "0"],
+            &["bench", "--scale", "5"],
         ];
         // mod 的三个子命令：check 要给目录，list 与 reload 不收位置参数；sim-tool 要给名字。
         let mod_usage_errors: &[&[&str]] = &[

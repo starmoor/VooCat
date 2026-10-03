@@ -112,6 +112,16 @@ impl App {
                     });
                 }
                 UiEvent::DisplayChanged => self.relayout_requested = true,
+                UiEvent::TrayMenu => {
+                    if let Some(ev) = self.open_tray_menu() {
+                        events.push(ev);
+                    }
+                }
+                UiEvent::OpenSettings => {
+                    if let Some(ev) = self.open_settings() {
+                        events.push(ev);
+                    }
+                }
             }
         }
         self.push_drag_delta(&mut events, delta);
@@ -129,12 +139,28 @@ impl App {
 
     pub(super) fn answer_control(&mut self, control_rx: &Receiver<ControlRequest>) {
         while let Ok(request) = control_rx.try_recv() {
+            if request
+                .state
+                .compare_exchange(
+                    super::REQ_PENDING,
+                    super::REQ_CLAIMED,
+                    std::sync::atomic::Ordering::AcqRel,
+                    std::sync::atomic::Ordering::Acquire,
+                )
+                .is_err()
+            {
+                self.logger.warn(
+                    "control",
+                    &format!("控制请求已超时放弃，跳过执行：{}", brief(&request.line)),
+                );
+                continue;
+            }
             let reply = match control::parse(&request.line) {
                 Ok(control) => control::handle(self, control),
                 Err(message) => control::error(&message),
             };
             if request.reply.send(reply.to_string()).is_err() {
-                // 管道线程等满 5 秒已经回过“主循环超时未回应”，这句没人收了。请求照样办过了，
+                // 管道线程等满超时已经回过“主循环超时未回应”，这句没人收了。请求照样办过了，
                 // 留一句才对得上账：主循环被菜单或等锁卡住的那几秒里命令行看到的是失败，stop 其实已经生效。
                 self.logger.warn(
                     "control",
@@ -190,6 +216,13 @@ impl App {
                 let pose = self.world.pose(now);
                 self.frame = render(self, &pose)?;
                 self.frames += 1;
+                self.fps_window_frames += 1;
+                let elapsed = now.0.saturating_sub(self.fps_window_start.0);
+                if elapsed >= 500 {
+                    self.current_fps = (self.fps_window_frames as f32) * 1000.0 / (elapsed as f32);
+                    self.fps_window_start = now;
+                    self.fps_window_frames = 0;
+                }
                 if let Some(surface) = self.surface.as_mut() {
                     surface.present(&self.frame)?;
                 }
@@ -257,8 +290,233 @@ impl App {
                     }
                 }
             }
+            Effect::ShowDebug => {
+                if let Err(e) = self.platform.toggle_debug_window() {
+                    self.logger.warn("debug", &format!("切换调试面板失败：{e}"));
+                } else {
+                    self.maybe_update_debug_window(self.clock.mono(), true);
+                }
+            }
+            Effect::ShowSettings => {
+                if let Some(ev) = self.open_settings() {
+                    for effect in self.world.handle(ev) {
+                        self.execute(effect)?;
+                    }
+                }
+            }
         }
         Ok(())
+    }
+
+    /// 仅在调试窗口显示时按约 4Hz 推送实时快照；刚打开时强制立刻推送一次。
+    pub(super) fn maybe_update_debug_window(
+        &mut self,
+        now: whisker_core::time::MonoMs,
+        force: bool,
+    ) {
+        if !self.platform.is_debug_window_open() {
+            return;
+        }
+        if !force && now.0.saturating_sub(self.last_debug_push.0) < 250 {
+            return;
+        }
+        self.last_debug_push = now;
+        let needs = self.world.needs();
+        let p = self.world.personality();
+        let pose = self.world.pose(now);
+        let mode = match pose.mode {
+            whisker_core::pose::BodyMode::Stand => "站姿",
+            whisker_core::pose::BodyMode::Sit => "坐姿",
+            whisker_core::pose::BodyMode::Lie => "趴姿",
+        };
+        let perc = self.world.perception();
+        let mem = self.platform.memory().ok();
+        let snap = whisker_platform::debug::DebugSnapshot {
+            id: self.id.clone(),
+            behavior: self.world.behavior().label().to_string(),
+            mode: mode.to_string(),
+            fps: self.current_fps,
+            pos: (self.world.pos.x, self.world.pos.y),
+            scale: self.scale,
+            hunger: needs.hunger,
+            thirst: needs.thirst,
+            fatigue: needs.fatigue,
+            fatness: needs.weight,
+            health: needs.health,
+            muscle: needs.muscle,
+            happiness: needs.happiness,
+            mood: self.world.mood(),
+            body_weight_kg: needs.body_weight_kg(),
+            personality_label: p.label().to_string(),
+            lively: p.lively,
+            affectionate: p.affectionate,
+            curious: p.curious,
+            chill: p.chill,
+            presence: perc.presence.label().to_string(),
+            work_minutes: self.world.work_ms() / 60_000,
+            focus_app: perc.focus.as_ref().map(|f| f.app.clone()),
+            cover_phase: self.world.cover_phase().label().to_string(),
+            peers: self.world.peers().len(),
+            working_set_mb: mem
+                .as_ref()
+                .map(|m| m.working_set_bytes as f32 / (1024.0 * 1024.0)),
+            private_mb: mem
+                .as_ref()
+                .map(|m| m.private_bytes as f32 / (1024.0 * 1024.0)),
+        };
+        self.platform.update_debug_window(&snap);
+    }
+
+    /// 托盘右键菜单：调试面板、设置、新开一只猫、退出。
+    fn open_tray_menu(&mut self) -> Option<Event> {
+        const TRAY_ITEMS: &[&str] = &["调试面板…", "设置…", "新开一只猫", "退出 VooCat"];
+        let opened = std::time::Instant::now();
+        let picked = match self.surface.as_mut() {
+            Some(surface) => surface.popup_menu(TRAY_ITEMS).ok().flatten(),
+            None => None,
+        };
+        self.modal_time += opened.elapsed();
+        match picked {
+            Some(0) => {
+                if let Err(e) = self.platform.toggle_debug_window() {
+                    self.logger.warn("debug", &format!("切换调试面板失败：{e}"));
+                } else {
+                    self.maybe_update_debug_window(self.clock.mono(), true);
+                }
+                None
+            }
+            Some(1) => self.open_settings(),
+            Some(2) => {
+                self.start_new_instance();
+                None
+            }
+            Some(3) => Some(Event::Quit {
+                reason: "托盘菜单退出".into(),
+            }),
+            _ => None,
+        }
+    }
+
+    /// 拉起下一只未占用的宠物实例。
+    fn start_new_instance(&mut self) {
+        let next_id = crate::instances::next_instance_id(&self.dirs, Some(&self.id));
+        match crate::instances::spawn_instance(&next_id) {
+            Ok(()) => self.logger.info("run", &format!("已拉起新实例 {next_id}")),
+            Err(e) => self
+                .logger
+                .warn("run", &format!("拉起新实例 {next_id} 失败：{e}")),
+        }
+    }
+
+    /// 打开原生设置面板，保存后落盘并热重载。
+    fn open_settings(&mut self) -> Option<Event> {
+        let view = crate::settings::build_view(
+            &self.dirs,
+            self.platform.as_ref(),
+            &self.settings,
+            &self.id,
+        );
+        let opened = std::time::Instant::now();
+        let patch = match self.platform.open_settings_dialog(&view) {
+            Ok(patch) => patch,
+            Err(e) => {
+                self.modal_time += opened.elapsed();
+                self.logger
+                    .warn("settings", &format!("打开设置面板失败：{e}"));
+                return None;
+            }
+        };
+        self.modal_time += opened.elapsed();
+        let patch = patch?;
+        let outcome = crate::settings::apply_patch(&self.dirs, self.platform.as_ref(), &patch);
+        self.settings = outcome.settings;
+        for w in outcome.warnings {
+            self.logger.warn("settings", &w);
+        }
+        if outcome.llm_changed {
+            self.reload_llm();
+        }
+        if outcome.reminders_changed
+            && let Err(e) = self.reload_reminders()
+        {
+            self.logger
+                .warn("settings", &format!("重读提醒表失败：{e}"));
+        }
+        if patch.start_new_instance {
+            self.start_new_instance();
+        }
+        let mut quit_self = false;
+        for stop_id in &patch.stop_instance_ids {
+            if stop_id == &self.id {
+                quit_self = true;
+            } else if let Err(e) = crate::instances::stop_instance(self.platform.as_ref(), stop_id)
+            {
+                self.logger
+                    .warn("settings", &format!("停止实例 {stop_id} 失败：{e}"));
+            }
+        }
+        quit_self.then(|| Event::Quit {
+            reason: "设置面板停止实例".into(),
+        })
+    }
+
+    /// 重新读 `settings.toml`。
+    pub(super) fn reload_settings(&mut self) -> io::Result<()> {
+        self.settings = crate::settings::load(&self.dirs)?;
+        self.logger.info(
+            "settings",
+            &format!(
+                "载入设置：音量 {}% 静音 {}",
+                self.settings.volume, self.settings.muted
+            ),
+        );
+        Ok(())
+    }
+
+    /// 重新读 `llm.toml` 并按最新配置切换或关闭大模型工作线程，保留现有记忆。
+    pub(super) fn reload_llm(&mut self) {
+        let memory = match self.brain.take() {
+            Some(brain) => brain.memory,
+            None => std::mem::take(&mut self.memory_without_brain),
+        };
+        match crate::llm_config::choose(&self.dirs) {
+            Ok(crate::llm_config::Choice::Ready(llm)) => {
+                let described = llm.describe();
+                let started = whisker_llm::Client::new(super::BRAIN_READ_TIMEOUT)
+                    .map_err(|e| e.to_string())
+                    .and_then(|client| {
+                        brain::Brain::start(
+                            client,
+                            llm.provider,
+                            memory.clone(),
+                            self.persona.clone(),
+                        )
+                        .map_err(|e| e.to_string())
+                    });
+                match started {
+                    Ok(brain) => {
+                        self.logger
+                            .info("settings", &format!("大模型已热重载：{described}"));
+                        self.brain = Some(brain);
+                        self.sync_mod_context();
+                    }
+                    Err(e) => {
+                        self.logger
+                            .warn("settings", &format!("热重载大模型失败，退回规则版：{e}"));
+                        self.memory_without_brain = memory;
+                    }
+                }
+            }
+            Ok(crate::llm_config::Choice::Disabled | crate::llm_config::Choice::Missing) => {
+                self.logger.info("settings", "大模型已关闭，切回规则版");
+                self.memory_without_brain = memory;
+            }
+            Err(e) => {
+                self.logger
+                    .warn("settings", &format!("重读大模型配置失败，退回规则版：{e}"));
+                self.memory_without_brain = memory;
+            }
+        }
     }
 
     /// 显示器分辨率或缩放变了。手里的显示器列表是启动时抄的，先重新枚举再布局，
@@ -337,7 +595,7 @@ impl App {
         let Some(saved) = saved else {
             return Ok(());
         };
-        let mut snapshot = saved.to_snapshot();
+        let mut snapshot = saved.to_snapshot(self.world.personality());
         if let Some((x, y)) = pos {
             snapshot.pos = Point::new(x, y);
         }
@@ -412,8 +670,7 @@ impl App {
         self.feed(vec![Event::Reminders(list)])
     }
 
-    /// 大模型的结果回来了：执行它要做的工具，用它的话换掉规则版的话。失败只记日志，
-    /// 规则版的话已经说过，不用补。
+    /// 大模型的结果回来了：执行它要做的工具，用它的话换掉规则版的话；失败按结果表说并控频。
     pub(super) fn poll_brain(&mut self) {
         let outcomes = match self.brain.as_mut() {
             Some(brain) => brain.poll(),
@@ -422,23 +679,42 @@ impl App {
         for outcome in outcomes {
             match outcome.result {
                 Ok(result) => self.use_brain_reply(outcome.ask, result),
-                Err(e) => match outcome.ask {
-                    // 反应失败时规则版的话还在，什么都不用补。
-                    brain::Ask::React { .. } => {
-                        self.logger
-                            .warn("llm", &format!("大模型没回话，规则版的话已经说了：{e}"));
-                    }
-                    // 聊天失败时主人什么都没等到，命令行却已经回了“已转告”。猫得吭一声，
-                    // 不然看起来像没听见。原因只进日志，气泡里不报错。
-                    brain::Ask::Chat { .. } => {
-                        self.logger
-                            .warn("llm", &format!("大模型没回话，主人这句没答上：{e}"));
-                        let now = self.clock.mono();
-                        if self.world.speech(now).is_none() {
-                            self.world.say("喵……我刚走神了，等会儿再说？", now, 4000);
-                        }
-                    }
-                },
+                Err(e) => self.handle_brain_failure(outcome.ask, &e),
+            }
+        }
+    }
+
+    /// 大模型失败时的基础回应：按与开箱第四幕共用的结果表说，反应受频率控制，聊天必答。
+    fn handle_brain_failure(&mut self, ask: brain::Ask, e: &whisker_llm::client::LlmError) {
+        let kind = crate::llm_fail::CallFailure::from_error(e);
+        let now = self.clock.mono();
+        match ask {
+            brain::Ask::React { fallback, .. } => {
+                self.logger
+                    .warn("llm", &format!("大模型没回话，规则版的话已经说了：{e}"));
+                if !self.llm_fail.should_announce_react(kind, now) {
+                    return;
+                }
+                let rule_line = fit_speech(fallback.trim());
+                if self
+                    .world
+                    .speech(now)
+                    .is_some_and(|showing| showing != rule_line)
+                {
+                    self.logger
+                        .info("llm", "气泡里正说着别的，这次大模型失败先不插嘴");
+                    return;
+                }
+                self.llm_fail.mark_announced(kind, now);
+                self.world
+                    .say(kind.line(), now, crate::llm_fail::FAILURE_SPEECH_MS);
+            }
+            brain::Ask::Chat { .. } => {
+                self.logger
+                    .warn("llm", &format!("大模型没回话，主人这句没答上：{e}"));
+                let line = self.llm_fail.on_chat_failure(kind, now);
+                self.world
+                    .say(line, now, crate::llm_fail::FAILURE_SPEECH_MS);
             }
         }
     }
@@ -485,37 +761,59 @@ impl App {
         let now = self.clock.mono();
         match ask {
             brain::Ask::React { fallback, ms, .. } => {
-                // 没话，或者与规则版那句在屏幕上一模一样：规则版的已经说了，不重复。比截断后的，
-                // 手动提醒可以很长，模型照着字数上限截出同一句时不该再冒一次气泡。
-                if text.is_empty() || fit_speech(&text) == fit_speech(fallback.trim()) {
+                let rule_line = fit_speech(fallback.trim());
+                let same_or_empty = text.is_empty() || fit_speech(&text) == rule_line;
+                if same_or_empty && !self.llm_fail.needs_recovery() {
                     return;
                 }
                 // 气泡里正说着别的：mod 的话、对主人的回答，或者另一次回复。这句改写晚到了，
-                // 顶掉它就等于把那句吞了，宁可不说。气泡已经收了的话照样说，规则版那句早过去了。
-                let rule_line = fit_speech(fallback.trim());
+                // 顶掉它就等于把那句吞了，宁可不说。待恢复标记此时不消费，留到下次真正开口再报。
                 if self
                     .world
                     .speech(now)
                     .is_some_and(|showing| showing != rule_line)
                 {
-                    self.logger.info(
-                        "llm",
-                        &format!("气泡里正说着别的，这句换说法就不说了：{text}"),
-                    );
+                    if !same_or_empty {
+                        self.logger.info(
+                            "llm",
+                            &format!("气泡里正说着别的，这句换说法就不说了：{text}"),
+                        );
+                    }
                     return;
                 }
+                let recovered = self.llm_fail.on_success();
+                let spoken = match (recovered, same_or_empty) {
+                    (Some(prefix), true) => prefix.to_string(),
+                    (Some(prefix), false) => format!("{prefix}{text}"),
+                    (None, false) => text,
+                    (None, true) => return,
+                };
                 // 规则版的短话只有三秒，模型换的说法更长，又隔了几秒才到，至少给人五秒读完。
-                self.world.say(text, now, ms.max(5000));
+                self.world.say(spoken, now, ms.max(5000));
             }
             brain::Ask::Chat { text: user } => {
-                let reply = if text.is_empty() {
-                    "喵……我刚刚走神了。".to_string()
-                } else {
-                    text
+                // 空文本且没调任何工具时不算有效恢复，不把“接通了”与“走神了”拼在一起。
+                if text.is_empty() {
+                    let reply = if !result.tool_calls.is_empty()
+                        && let Some(recovered) = self.llm_fail.on_success()
+                    {
+                        recovered.to_string()
+                    } else {
+                        "喵……我刚刚走神了。".to_string()
+                    };
+                    self.world.say(reply.clone(), now, 6000);
+                    if let Some(brain) = self.brain.as_mut() {
+                        brain.remember_turn(user, reply);
+                    }
+                    return;
+                }
+                let spoken = match self.llm_fail.on_success() {
+                    Some(prefix) => format!("{prefix}{text}"),
+                    None => text.clone(),
                 };
-                self.world.say(reply.clone(), now, 6000);
+                self.world.say(spoken, now, 6000);
                 if let Some(brain) = self.brain.as_mut() {
-                    brain.remember_turn(user, reply);
+                    brain.remember_turn(user, text);
                 }
             }
         }

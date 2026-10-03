@@ -91,6 +91,7 @@ fn stretch_reminder_wakes_a_sleeping_cat() {
             title: "a.rs".into(),
             category: crate::apps::Category::Work,
             pid: 1,
+            rect: None,
             now: UnixMs(now),
         });
         let effects = observe(&mut w, now, mono, 0);
@@ -334,9 +335,25 @@ fn menu_indexes_outside_the_actions_do_nothing() {
     let mut w = world();
     observe(&mut w, NOON, 0, 0);
     observe(&mut w, NOON + 100, 100, 0);
-    // 退出的下标排在全部动作之后，动作的下标永远碰不到它。
-    assert_eq!(MENU_QUIT, MENU_ACTIONS.len());
-    assert_eq!(MENU_ITEMS.len(), MENU_ACTIONS.len() + 1);
+    // 调试面板、设置与退出的下标排在全部动作之后，动作的下标永远碰不到它们。
+    assert_eq!(MENU_DEBUG, MENU_ACTIONS.len());
+    assert_eq!(MENU_SETTINGS, MENU_DEBUG + 1);
+    assert_eq!(MENU_QUIT, MENU_SETTINGS + 1);
+    assert_eq!(MENU_ITEMS.len(), MENU_ACTIONS.len() + 3);
+    assert_eq!(
+        w.handle(Event::Menu {
+            item: MENU_DEBUG,
+            now: MonoMs(100)
+        }),
+        vec![Effect::ShowDebug]
+    );
+    assert_eq!(
+        w.handle(Event::Menu {
+            item: MENU_SETTINGS,
+            now: MonoMs(100)
+        }),
+        vec![Effect::ShowSettings]
+    );
     let before = w.snapshot();
     for item in [MENU_ITEMS.len(), MENU_ITEMS.len() + 1, usize::MAX] {
         assert!(

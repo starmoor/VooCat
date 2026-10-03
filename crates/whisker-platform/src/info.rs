@@ -119,6 +119,8 @@ pub struct ForegroundInfo {
     pub exe_path: String,
     pub title: String,
     pub pid: u32,
+    /// 前台窗口的屏幕矩形，物理像素。查不到时为 None。
+    pub rect: Option<Rect>,
 }
 
 /// 枚举出来的一个可见顶层窗口，还没分类。

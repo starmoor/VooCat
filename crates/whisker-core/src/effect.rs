@@ -28,6 +28,10 @@ pub enum Effect {
     Present,
     /// 在光标处弹出菜单。
     ShowMenu,
+    /// 切换原生实时数值调试窗口。
+    ShowDebug,
+    /// 打开原生设置面板。
+    ShowSettings,
     /// 一个焦点时段定稿了，交给持久化。只有传感器中枢会真的写盘。
     RecordUsage(FocusSpan),
     /// 猫想说一句话，说话时顺手做的动作内核已经做了。`text` 只有手动提醒才有内容，而且已经说了；

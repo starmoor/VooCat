@@ -51,6 +51,8 @@ pub(super) enum Control {
     },
     /// 重新读提醒表。命令行改完提醒后调它。
     ReloadReminders,
+    /// 重新读设置与大模型配置。命令行改完设置后调它。
+    ReloadSettings,
     /// 测试用：让猫说一句话。
     SimSay {
         text: String,
@@ -90,6 +92,18 @@ pub(super) enum Control {
     SimTool {
         name: String,
         args: Value,
+    },
+    /// 测试用：注入密码框焦点信号。
+    SimPassword {
+        on: bool,
+    },
+    /// 同伴猫通过控制管道发来的位置通知（也可用于本地测试与联调）。
+    PeerPing {
+        id: String,
+        pos: Point,
+        head: Point,
+        facing_left: bool,
+        secs: u64,
     },
 }
 
@@ -155,6 +169,7 @@ pub(super) fn parse(line: &str) -> Result<Control, String> {
         }
         "sim-release" => Ok(Control::SimRelease),
         "reload-reminders" => Ok(Control::ReloadReminders),
+        "reload-settings" => Ok(Control::ReloadSettings),
         "chat" => {
             let text = value
                 .get("text")
@@ -276,6 +291,45 @@ pub(super) fn parse(line: &str) -> Result<Control, String> {
             }
             Ok(Control::SimTool { name, args })
         }
+        "sim-password" => {
+            let on = value
+                .get("on")
+                .and_then(Value::as_bool)
+                .ok_or("sim-password 需要布尔值 on")?;
+            Ok(Control::SimPassword { on })
+        }
+        "peer-ping" => {
+            let id = value
+                .get("id")
+                .and_then(Value::as_str)
+                .filter(|id| whisker_core::paths::is_safe_id(id))
+                .ok_or("peer-ping 需要合法的 id")?
+                .to_string();
+            let pos = Point::new(coordinate(&value, cmd, "x")?, coordinate(&value, cmd, "y")?);
+            let head = match (value.get("head_x"), value.get("head_y")) {
+                (Some(_), Some(_)) => Point::new(
+                    coordinate(&value, cmd, "head_x")?,
+                    coordinate(&value, cmd, "head_y")?,
+                ),
+                _ => Point::new(pos.x + 129, pos.y + 165),
+            };
+            let facing_left = value
+                .get("facing_left")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let secs = value
+                .get("secs")
+                .and_then(Value::as_u64)
+                .unwrap_or(5)
+                .clamp(1, 60);
+            Ok(Control::PeerPing {
+                id,
+                pos,
+                head,
+                facing_left,
+                secs,
+            })
+        }
         other => Err(format!("未知命令 {other:?}")),
     }
 }
@@ -350,6 +404,17 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
             Ok(()) => json!({"ok": true}),
             Err(e) => error(&format!("提醒表读不出来：{e}")),
         },
+        Control::ReloadSettings => match app.reload_settings() {
+            Ok(()) => {
+                app.reload_llm();
+                json!({
+                    "ok": true,
+                    "volume": app.settings.volume,
+                    "muted": app.settings.muted,
+                })
+            }
+            Err(e) => error(&format!("设置读不出来：{e}")),
+        },
         Control::SimSay { text, ms } => {
             app.world.say(text, app.clock.mono(), ms);
             json!({"ok": true})
@@ -381,6 +446,7 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
                 title,
                 category: info.category,
                 pid: 0,
+                rect: None,
                 now,
             }) {
                 if let Err(e) = app.execute(effect) {
@@ -427,6 +493,54 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
             app.logger
                 .info("tool", &format!("sim-tool {name} {args} {note}"));
             reply
+        }
+        Control::SimPassword { on } => {
+            app.password_override = if on { Some(true) } else { None };
+            app.last_password_focus = on;
+            if !on {
+                app.focus_dirty = true;
+            }
+            let now = app.clock.mono();
+            let mut failed = None;
+            for effect in app.world.handle(Event::PasswordFocus { focused: on, now }) {
+                if let Err(e) = app.execute(effect) {
+                    failed = Some(e.to_string());
+                }
+            }
+            match failed {
+                Some(e) => error(&format!("注入密码框焦点出错：{e}")),
+                None => json!({
+                    "ok": true,
+                    "password_focus": on,
+                    "cover_phase": app.world.cover_phase().label(),
+                }),
+            }
+        }
+        Control::PeerPing {
+            id,
+            pos,
+            head,
+            facing_left,
+            secs,
+        } => {
+            let now = app.clock.mono();
+            let until = MonoMs(now.0.saturating_add(secs * 1000));
+            if id != app.id {
+                app.peer_pings.retain(|(p, _)| p.id != id);
+                app.peer_pings.push((
+                    whisker_core::event::PeerCat {
+                        id,
+                        pos,
+                        head,
+                        facing_left,
+                    },
+                    until,
+                ));
+            }
+            let peers = app.merged_peers(now);
+            let count = peers.len();
+            let _ = app.feed(vec![Event::Peers(peers)]);
+            json!({"ok": true, "peers": count})
         }
         Control::SimSession { what, ago_ms } => {
             let mut failed = None;
@@ -675,5 +789,34 @@ mod tests {
         );
         assert_eq!(reply["ok"], false);
         assert!(reply["error"].as_str().unwrap().contains("没配大模型"));
+    }
+
+    #[test]
+    fn sim_password_parses_and_drives_cover_phase() {
+        assert!(
+            parse(r#"{"cmd":"sim-password"}"#)
+                .unwrap_err()
+                .contains("on")
+        );
+        assert!(
+            parse(r#"{"cmd":"sim-password","on":"yes"}"#)
+                .unwrap_err()
+                .contains("on")
+        );
+        assert!(matches!(
+            parse(r#"{"cmd":"sim-password","on":true}"#),
+            Ok(Control::SimPassword { on: true })
+        ));
+        let (mut app, _rx) = app(monitors(), Point::new(0, 0), None);
+        let on_reply = handle(&mut app, Control::SimPassword { on: true });
+        assert_eq!(on_reply["ok"], true, "{on_reply}");
+        assert_eq!(on_reply["password_focus"], true);
+        assert_eq!(on_reply["cover_phase"], "捂眼");
+        assert!(app.world.perception().password_focus);
+        let off_reply = handle(&mut app, Control::SimPassword { on: false });
+        assert_eq!(off_reply["ok"], true, "{off_reply}");
+        assert_eq!(off_reply["password_focus"], false);
+        assert_eq!(off_reply["cover_phase"], "偷瞄");
+        assert!(!app.world.perception().password_focus);
     }
 }

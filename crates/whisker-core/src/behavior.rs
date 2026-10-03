@@ -5,6 +5,7 @@
 use std::f32::consts::{PI, TAU};
 
 use crate::{
+    event::PeerCat,
     geom::{Point, Rect},
     perceive::Perception,
     pose::{BodyMode, CAT_TOP, HEAD_CENTER, Pose, Prop},
@@ -31,6 +32,10 @@ pub enum Behavior {
     Type,
     /// 睡醒伸懒腰。
     Stretch,
+    /// 看到同伴猫，停下来互相看一眼。
+    Greet,
+    /// 跑到同伴身边蹭一蹭。
+    Nuzzle,
 }
 
 impl Behavior {
@@ -44,6 +49,8 @@ impl Behavior {
             Behavior::Pounce => "扑",
             Behavior::Type => "敲键盘",
             Behavior::Stretch => "伸懒腰",
+            Behavior::Greet => "对看",
+            Behavior::Nuzzle => "蹭蹭",
         }
     }
 }
@@ -81,6 +88,14 @@ const POUNCE_MS: u64 = 800;
 const SLEEP_MIN_MS: u64 = 20_000;
 /// 一觉最多睡这么久，实际在这个值的一半到一倍之间随机。猫打盹，不一睡不起。
 const SLEEP_MAX_MS: u64 = 12 * 60_000;
+/// 同伴猫互动参数：同屏 900 逻辑像素内互相看到 -> 对看 1.6s -> 追过去 -> 蹭蹭 2.2s -> 冷却 25s。
+const PEER_DETECT_RANGE: f32 = 900.0;
+const PEER_NUZZLE_RANGE: f32 = 175.0;
+const PEER_NUZZLE_RANGE_Y: f32 = 120.0;
+const PEER_STOP_OFFSET: f32 = 148.0;
+const PEER_GREET_MS: u64 = 1600;
+const PEER_NUZZLE_MS: u64 = 2200;
+const PEER_COOLDOWN_MS: u64 = 25_000;
 
 /// 一拍里行为层需要知道的现状。
 #[derive(Debug, Clone)]
@@ -92,6 +107,8 @@ pub struct Context<'a> {
     /// 可活动范围。
     pub work: Rect,
     pub scale: f32,
+    /// 同机其他活着的猫。
+    pub peers: &'a [PeerCat],
 }
 
 #[derive(Debug, Clone)]
@@ -122,6 +139,10 @@ pub struct BehaviorState {
     /// 窝：趴在窝里时窗口左上角的位置。
     pub nest: Point,
     walk_to: Option<Point>,
+    /// 正在互动的同伴猫 id 与它最近的头部位置。
+    peer_target: Option<String>,
+    peer_head: Option<Point>,
+    peer_cooldown_until: MonoMs,
     rng: u64,
 }
 
@@ -145,6 +166,9 @@ impl BehaviorState {
             bubble: None,
             nest,
             walk_to: None,
+            peer_target: None,
+            peer_head: None,
+            peer_cooldown_until: MonoMs(0),
             rng: seed | 1,
         };
         state.awake_budget_ms = AWAKE_BUDGET_MS / 2 + state.next_rand() % (AWAKE_BUDGET_MS / 2);
@@ -184,6 +208,41 @@ impl BehaviorState {
         }
     }
 
+    /// 输密码捂眼时立刻停下当前活动并保持安静，不叫醒睡着的猫。
+    pub fn stop_for_privacy(&mut self, now: MonoMs) {
+        if self.current == Behavior::Sleep {
+            return;
+        }
+        self.current = Behavior::Idle;
+        self.started = now;
+        self.until = MonoMs(now.0.saturating_add(IDLE_MIN_MS));
+        self.walk_to = None;
+        self.walking_to_nest = false;
+        self.clear_peer();
+        self.interest = 0.0;
+        self.active_ms = 0;
+        self.bubble = None;
+    }
+
+    fn clear_peer(&mut self) {
+        self.peer_target = None;
+        self.peer_head = None;
+    }
+
+    /// 正在与同伴互动时返回对方的头部位置，供视线状态机盯过去。
+    pub fn peer_gaze_target(&self) -> Option<Point> {
+        if self.peer_target.is_some()
+            && matches!(
+                self.current,
+                Behavior::Greet | Behavior::Chase | Behavior::Nuzzle
+            )
+        {
+            self.peer_head
+        } else {
+            None
+        }
+    }
+
     /// 这个行为要不要满帧。动着的要，趴着不动的不要。
     pub fn is_animated(&self) -> bool {
         matches!(
@@ -193,6 +252,7 @@ impl BehaviorState {
                 | Behavior::Pounce
                 | Behavior::Type
                 | Behavior::Stretch
+                | Behavior::Nuzzle
         )
     }
 
@@ -264,15 +324,59 @@ impl BehaviorState {
                     Behavior::Sleep
                 }
             }
-            Behavior::Stretch | Behavior::Pounce | Behavior::Type | Behavior::Chase => {
+            Behavior::Stretch | Behavior::Pounce | Behavior::Type => {
                 if expired {
-                    // 耐心用完就是没兴趣了。不清的话兴趣还满着，发呆一拍又追上去，等于从不放弃。
-                    if self.current == Behavior::Chase {
-                        self.interest = 0.0;
-                    }
                     Behavior::Idle
                 } else {
                     self.current
+                }
+            }
+            Behavior::Chase => {
+                if self.peer_target.is_some() {
+                    if expired || self.find_peer(ctx).is_none() {
+                        self.clear_peer();
+                        self.peer_cooldown_until = MonoMs(now.0.saturating_add(PEER_COOLDOWN_MS));
+                        Behavior::Idle
+                    } else {
+                        Behavior::Chase
+                    }
+                } else if expired {
+                    // 耐心用完就是没兴趣了。不清的话兴趣还满着，发呆一拍又追上去，等于从不放弃。
+                    self.interest = 0.0;
+                    Behavior::Idle
+                } else {
+                    Behavior::Chase
+                }
+            }
+            Behavior::Greet => {
+                let Some(peer) = self.find_peer(ctx).cloned() else {
+                    self.clear_peer();
+                    return Behavior::Idle;
+                };
+                self.peer_head = Some(peer.head);
+                self.facing_left = peer.head.x < ctx.window.center().x;
+                if expired {
+                    if within_nuzzle_range(Point::new(ctx.window.x, ctx.window.y), &peer, ctx.scale)
+                    {
+                        Behavior::Nuzzle
+                    } else {
+                        Behavior::Chase
+                    }
+                } else {
+                    Behavior::Greet
+                }
+            }
+            Behavior::Nuzzle => {
+                if let Some(peer) = self.find_peer(ctx).cloned() {
+                    self.peer_head = Some(peer.head);
+                    self.facing_left = peer.head.x < ctx.window.center().x;
+                }
+                if expired {
+                    self.clear_peer();
+                    self.peer_cooldown_until = MonoMs(now.0.saturating_add(PEER_COOLDOWN_MS));
+                    Behavior::Idle
+                } else {
+                    Behavior::Nuzzle
                 }
             }
             Behavior::Watch => {
@@ -315,10 +419,20 @@ impl BehaviorState {
             return Behavior::Walk;
         }
         if self.interest >= 1.0 && ctx.perception.input_available {
+            self.peer_target = None;
+            self.peer_head = None;
             return Behavior::Chase;
         }
         if self.interest > 0.25 && ctx.perception.input_available {
             return Behavior::Watch;
+        }
+        if now >= self.peer_cooldown_until
+            && let Some(peer) = nearest_peer(ctx)
+        {
+            self.peer_target = Some(peer.id.clone());
+            self.peer_head = Some(peer.head);
+            self.facing_left = peer.head.x < ctx.window.center().x;
+            return Behavior::Greet;
         }
         if self.active_ms >= TYPE_MIN_ACTIVE_MS && now >= self.type_cooldown_until && expired {
             return Behavior::Type;
@@ -341,6 +455,9 @@ impl BehaviorState {
     fn enter(&mut self, next: Behavior, now: MonoMs, ctx: &Context) {
         self.started = now;
         self.current = next;
+        if !matches!(next, Behavior::Greet | Behavior::Chase | Behavior::Nuzzle) {
+            self.clear_peer();
+        }
         match next {
             Behavior::Sleep => {
                 self.until = MonoMs(now.0 + SLEEP_MIN_MS);
@@ -370,6 +487,14 @@ impl BehaviorState {
                 self.phase = 0.0;
             }
             Behavior::Stretch => self.until = MonoMs(now.0 + STRETCH_MS),
+            Behavior::Greet => {
+                self.until = MonoMs(now.0 + PEER_GREET_MS);
+                self.phase = 0.0;
+            }
+            Behavior::Nuzzle => {
+                self.until = MonoMs(now.0 + PEER_NUZZLE_MS);
+                self.phase = 0.0;
+            }
             Behavior::Idle => {
                 self.until = MonoMs(now.0 + IDLE_MIN_MS + self.next_rand() % IDLE_MAX_EXTRA_MS);
                 self.walk_to = None;
@@ -400,6 +525,41 @@ impl BehaviorState {
                 Some(new)
             }
             Behavior::Chase => {
+                if self.peer_target.is_some() {
+                    let peer = self.find_peer(ctx)?.clone();
+                    self.peer_head = Some(peer.head);
+                    let offset = (PEER_STOP_OFFSET * ctx.scale).round() as i32;
+                    let side_x = if here.x <= peer.pos.x {
+                        peer.pos.x.saturating_sub(offset)
+                    } else {
+                        peer.pos.x.saturating_add(offset)
+                    };
+                    let target = clamp_point(
+                        Point::new(side_x, floor_y(&ctx.work, &ctx.window)),
+                        &ctx.work,
+                        &ctx.window,
+                    );
+                    if target.x != here.x {
+                        self.facing_left = target.x < here.x;
+                    }
+                    self.phase += dt * 16.0;
+                    let (new, arrived) =
+                        step_toward(here, target, CHASE_SPEED * 0.85 * ctx.scale * dt);
+                    if within_nuzzle_range(new, &peer, ctx.scale) {
+                        let new_center_x = new.x.saturating_add(ctx.window.w / 2);
+                        self.facing_left = peer.head.x < new_center_x;
+                        self.enter(Behavior::Nuzzle, now, ctx);
+                        return Some(new);
+                    }
+                    if arrived {
+                        // 已经贴到工作区边缘仍够不到同伴（例如对方在另一块屏或被拖到高处），结束追逐。
+                        self.clear_peer();
+                        self.peer_cooldown_until = MonoMs(now.0.saturating_add(PEER_COOLDOWN_MS));
+                        self.enter(Behavior::Idle, now, ctx);
+                        return Some(new);
+                    }
+                    return Some(new);
+                }
                 let cursor = ctx.perception.cursor?;
                 // 让头落在鼠标上，窗口左上角要往回退头的偏移。
                 let target = Point::new(
@@ -420,6 +580,11 @@ impl BehaviorState {
             }
             _ => None,
         }
+    }
+
+    fn find_peer<'a>(&self, ctx: &Context<'a>) -> Option<&'a PeerCat> {
+        let id = self.peer_target.as_deref()?;
+        ctx.peers.iter().find(|peer| peer.id == id)
     }
 
     /// 此刻的身体形态。发呆超过 5 秒就坐下，与 `pose` 里的画法一致。
@@ -522,6 +687,25 @@ impl BehaviorState {
                 pose.leg_dx = [10.0, 10.0, 0.0, 0.0];
                 pose.tail_wag = 20.0;
             }
+            Behavior::Greet => {
+                pose.mode = BodyMode::Stand;
+                pose.ear_l = -10.0;
+                pose.ear_r = 10.0;
+                pose.head_tilt = (t * 2.5).sin() * 5.0;
+                pose.tail_lift = 12.0;
+                pose.tail_wag = (t * 4.5).sin() * 14.0;
+                pose.eye_open = 1.0;
+            }
+            Behavior::Nuzzle => {
+                pose.mode = BodyMode::Stand;
+                pose.blush = 1.0;
+                pose.head_tilt = (t * 7.0).sin() * 11.0;
+                pose.head_dx = (t * 7.0).sin() * 4.0;
+                pose.body_squash = 0.94 + 0.06 * (t * 7.0).cos();
+                pose.eye_open = 0.25;
+                pose.tail_lift = 18.0;
+                pose.tail_wag = (t * 8.0).sin() * 24.0;
+            }
         }
         pose
     }
@@ -562,6 +746,27 @@ fn head_x(ctx: &Context, facing_left: bool, head: (f32, f32)) -> i32 {
 
 fn head_y(ctx: &Context, head: (f32, f32)) -> i32 {
     ctx.window.y + ((CAT_TOP + head.1) * ctx.scale) as i32
+}
+
+/// 两只猫是否已经贴近到可以蹭蹭的二维距离内。
+fn within_nuzzle_range(pos: Point, peer: &PeerCat, scale: f32) -> bool {
+    (peer.pos.x - pos.x).abs() as f32 <= PEER_NUZZLE_RANGE * scale
+        && (peer.pos.y - pos.y).abs() as f32 <= PEER_NUZZLE_RANGE_Y * scale
+}
+
+/// 挑同一块工作区里最近且在视线范围内的同伴猫。
+fn nearest_peer<'a>(ctx: &Context<'a>) -> Option<&'a PeerCat> {
+    let max_dist = PEER_DETECT_RANGE * ctx.scale;
+    let me = ctx.window.center();
+    ctx.peers
+        .iter()
+        .filter(|peer| ctx.work.contains(peer.head) || ctx.work.contains(peer.pos))
+        .filter_map(|peer| {
+            let dist = (peer.head.x as f32 - me.x as f32).hypot(peer.head.y as f32 - me.y as f32);
+            (dist <= max_dist).then_some((dist, peer))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0))
+        .map(|(_, peer)| peer)
 }
 
 /// 窗口逻辑画布的宽。

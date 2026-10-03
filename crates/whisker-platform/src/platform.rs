@@ -58,6 +58,9 @@ pub trait Platform: Send + Sync {
     /// 当前前台窗口。没有前台窗口，或者读不到它属于哪个进程时是 None。
     fn foreground(&self) -> io::Result<Option<ForegroundInfo>>;
 
+    /// 当前获得焦点的控件是不是密码框。只读控件属性，不读任何内容；查不到时返回 false。
+    fn focused_is_password(&self) -> io::Result<bool>;
+
     /// 可见顶层窗口的快照。猫自己的窗口、桌面本身、没标题的、工具窗口、被合成器隐藏的都不在里面，
     /// 调用方不必再筛一遍。顺序事实上多是从上到下，但平台没承诺，别当硬保证。
     fn visible_windows(&self) -> io::Result<Vec<RawWindow>>;
@@ -70,4 +73,41 @@ pub trait Platform: Send + Sync {
 
     /// 试着独占一个跨进程的名字。已经有别人拿着时返回 None，不等待。
     fn try_lock(&self, name: &str) -> io::Result<Option<Box<dyn NamedLock>>>;
+
+    /// 查询当前用户登录时是否已配置开机自启。
+    fn autostart_status(&self) -> io::Result<bool> {
+        Ok(false)
+    }
+
+    /// 写入或删除当前用户的开机自启项。
+    fn set_autostart(&self, _enabled: bool) -> io::Result<()> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "当前平台不支持开机自启",
+        ))
+    }
+
+    /// 打开原生设置面板，用户点保存返回变更集，取消返回 None。
+    fn open_settings_dialog(
+        &self,
+        _view: &crate::settings::SettingsView,
+    ) -> io::Result<Option<crate::settings::SettingsPatch>> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "当前平台不支持原生设置面板",
+        ))
+    }
+
+    /// 切换原生实时数值调试窗口的显示状态。
+    fn toggle_debug_window(&self) -> io::Result<()> {
+        Ok(())
+    }
+
+    /// 调试窗口是否正在显示。
+    fn is_debug_window_open(&self) -> bool {
+        false
+    }
+
+    /// 若调试窗口正在显示，刷新其中的实时数值。
+    fn update_debug_window(&self, _snap: &crate::debug::DebugSnapshot) {}
 }

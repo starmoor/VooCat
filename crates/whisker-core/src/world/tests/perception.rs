@@ -21,6 +21,7 @@ impl Fixture {
             title: String::new(),
             category,
             pid: 1,
+            rect: None,
             now: UnixMs(ms),
         })
     }

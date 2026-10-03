@@ -8,7 +8,8 @@ use crate::{
     apps::AppInfo,
     behavior::{Behavior, BehaviorState, Context as BehaviorContext, clamp_point, home_nest},
     effect::Effect,
-    event::Event,
+    event::{Event, PeerCat},
+    gaze::{CoverPhase, EyeCover, Gaze, GazeInput, GazeTarget},
     geom::{Point, Rect},
     logging::LogLevel,
     mind::{Mind, MindContext},
@@ -25,9 +26,11 @@ pub const MENU_ITEMS: &[&str] = &[
     "喂水",
     "玩一会儿",
     "给零食",
+    "调试面板…",
+    "设置…",
     "退出 VooCat",
 ];
-/// 菜单前几项对应的动作，最后一项是退出。
+/// 菜单前几项对应的动作，后面依次是调试面板、设置与退出。
 pub const MENU_ACTIONS: &[Action] = &[
     Action::Pet,
     Action::Eat,
@@ -35,22 +38,31 @@ pub const MENU_ACTIONS: &[Action] = &[
     Action::Play,
     Action::Snack,
 ];
-/// 对每个动作，猫开心时说的话。
-/// 呼吸动画的帧间隔，约 12 帧。静止时不必满帧。
-const IDLE_FRAME_MS: u64 = 83;
-/// 眨眼很快，期间提到约 30 帧。
-const BLINK_FRAME_MS: u64 = 33;
+/// 醒着呼吸待机时的帧间隔，约 30 帧。
+const IDLE_FRAME_MS: u64 = 33;
+/// 睡着时节奏极缓，降回约 12 帧省电。
+const SLEEP_FRAME_MS: u64 = 83;
+/// 眨眼很快，期间提到约 60 帧。
+const BLINK_FRAME_MS: u64 = 16;
 /// 光标贴着猫时提高轮询频率，让它及时变得可点或者可穿透。
 const NEAR_POLL_MS: u64 = 16;
-/// 走动、追逐、敲键盘这些动作要密一些的帧才顺。
-const ANIM_FRAME_MS: u64 = 33;
+/// 走动、追逐、敲键盘、捂眼过渡这些动作拉到约 60 帧。
+const ANIM_FRAME_MS: u64 = 16;
 /// 光标远离时少查几次。
 const FAR_POLL_MS: u64 = 80;
 /// “靠近”的范围：窗口四周外扩这么多像素。
 const NEAR_MARGIN: i32 = 96;
+/// 连续姿态平滑的时间常数，毫秒。肢体动作兼顾顺滑与跟手。
+const POSE_SMOOTH_TAU_MS: f32 = 38.0;
+/// 视线平滑的时间常数，毫秒。比肢体更灵敏。
+const GAZE_SMOOTH_TAU_MS: f32 = 28.0;
+/// 超过这个时间间隔（如暂停或跳帧）直接贴合目标姿态，不做拖影。
+const POSE_SNAP_GAP_MS: u64 = 250;
 
-/// 右键菜单里“退出”的下标。
-pub const MENU_QUIT: usize = MENU_ACTIONS.len();
+/// 右键菜单里“调试面板…”、“设置…”与“退出”的下标。
+pub const MENU_DEBUG: usize = MENU_ACTIONS.len();
+pub const MENU_SETTINGS: usize = MENU_DEBUG + 1;
+pub const MENU_QUIT: usize = MENU_SETTINGS + 1;
 /// 气泡里一句话最多这么多字，再长会盖住猫。
 pub const MAX_SPEECH_CHARS: usize = 48;
 
@@ -60,6 +72,7 @@ pub struct Snapshot {
     pub pos: Point,
     pub nest: Point,
     pub needs: crate::stats::Needs,
+    pub personality: crate::stats::Personality,
     /// 上次说喝水提醒的时刻，与今天说没说过早上好。
     pub marks: (Option<crate::time::UnixMs>, Option<crate::time::LocalDay>),
 }
@@ -77,6 +90,9 @@ pub struct World {
     /// 窗口上一次所在的屏。换了屏就把窝搬过去。
     home_area: Rect,
     anim: Anim,
+    gaze: Gaze,
+    cover: EyeCover,
+    last_tick: MonoMs,
     head_offset: Point,
     cursor: Option<Point>,
     on_body: bool,
@@ -94,18 +110,26 @@ pub struct World {
     last_now: Option<UnixMs>,
     /// 行为层：现在做什么、往哪走、说什么。
     behavior: BehaviorState,
-    /// 数值：饥饿、口渴、疲劳、肥胖、开心。
+    /// 数值：饥饿、口渴、疲劳、肥胖、开心、健康、肌肉量。
     stats: Stats,
+    /// 性格维度，由实例种子稳定生成，随档案持久化。
+    personality: crate::stats::Personality,
+    /// 上一拍平滑后的姿态及其时刻，用于行为切换和 60fps 帧间过渡。
+    smoothed_pose: Option<(MonoMs, crate::pose::Pose)>,
     /// 上一次上报现状的单调时刻，数值按它推进。
     last_observe: Option<MonoMs>,
     /// 心思：规则版的提醒与问候。
     mind: Mind,
     /// 物理像素比逻辑像素。
     scale: f32,
+    /// 同机其他活着的猫。
+    peers: Vec<PeerCat>,
+    /// 外部显式指定的注视目标（优先于同伴对看）。
+    explicit_look: Option<Point>,
 }
 
 impl World {
-    /// `seed` 决定这个实例的动画节奏。
+    /// `seed` 决定这个实例的动画节奏与性格。
     pub fn new(pos: Point, size: Point, work: Rect, seed: u64) -> World {
         let size = Point::new(size.x.max(1), size.y.max(1));
         let mut world = World {
@@ -115,6 +139,9 @@ impl World {
             areas: vec![work],
             home_area: work,
             anim: Anim::new(seed),
+            gaze: Gaze::new(seed),
+            cover: EyeCover::new(),
+            last_tick: MonoMs(0),
             head_offset: Point::new(size.x / 2, size.y / 3),
             cursor: None,
             on_body: false,
@@ -127,9 +154,13 @@ impl World {
             last_now: None,
             behavior: BehaviorState::new(pos, seed ^ 0x9E37_79B9_7F4A_7C15),
             stats: Stats::default(),
+            personality: crate::stats::Personality::from_seed(seed),
+            smoothed_pose: None,
             last_observe: None,
             mind: Mind::new(),
             scale: 1.0,
+            peers: Vec::new(),
+            explicit_look: None,
         };
         world.pos = world.clamped(pos);
         world.home_area = world.area();
@@ -191,10 +222,13 @@ impl World {
         };
         // head_offset 是站姿的头；坐着与趴着头在别处，按形态补上差值。
         let stand = crate::pose::HEAD_CENTER;
-        let head = self
-            .behavior
-            .body_mode(self.last_observe.unwrap_or_default())
-            .head_center();
+        let mode = if self.cover.is_active() {
+            crate::pose::BodyMode::Sit
+        } else {
+            self.behavior
+                .body_mode(self.last_observe.unwrap_or_default())
+        };
+        let head = mode.head_center();
         let (dx, dy) = (
             (head.0 - stand.0) * self.scale,
             (head.1 - stand.1) * self.scale,
@@ -206,12 +240,14 @@ impl World {
         )
     }
 
-    /// 动画帧的间隔，眨眼时更短。
+    /// 动画帧的间隔：动作与眨眼 60fps，醒着待机 30fps，深睡 12fps。
     fn frame_interval(&self) -> u64 {
-        if self.behavior.is_animated() {
+        if self.behavior.is_animated() || self.cover.is_animating(self.last_tick) {
             ANIM_FRAME_MS
         } else if self.anim.is_blinking() {
             BLINK_FRAME_MS
+        } else if self.behavior.current == Behavior::Sleep {
+            SLEEP_FRAME_MS
         } else {
             IDLE_FRAME_MS
         }
@@ -247,9 +283,62 @@ impl World {
         last_tick.is_none_or(|last_tick| self.ms_until_frame(last_tick, now) == 0)
     }
 
-    /// 这一刻的姿态：呼吸、眨眼、视线来自动画层，动作来自行为层。
+    /// 未经平滑的目标姿态：呼吸、眨眼、视线来自动画层，动作来自行为层，捂眼叠加在最上层。
+    fn raw_pose(&self, now: MonoMs) -> crate::pose::Pose {
+        let mut pose = self.behavior.pose(now, &self.anim.pose(now));
+        if self.cover.is_active() {
+            let (cover_eyes, cover_peek) = self.cover.pose_values(now);
+            pose.mode = crate::pose::BodyMode::Sit;
+            pose.prop = crate::pose::Prop::None;
+            pose.paw_lift = [0.0; 2];
+            pose.leg_dx = [0.0; 4];
+            pose.leg_lift = [0.0; 4];
+            pose.cover_eyes = cover_eyes;
+            pose.cover_peek = cover_peek;
+            match self.cover.phase() {
+                CoverPhase::Covering => {
+                    pose.eye_open = 0.0;
+                    pose.gaze_x = 0.0;
+                    pose.gaze_y = 0.0;
+                }
+                CoverPhase::Peeking => {
+                    pose.eye_open = 1.0;
+                }
+                CoverPhase::Lowering | CoverPhase::Off => {}
+            }
+        }
+        pose
+    }
+
+    /// 这一刻的姿态：若刚经过本拍 `Tick`，返回平滑过渡后的连续姿态，否则返回原始目标姿态。
     pub fn pose(&self, now: MonoMs) -> crate::pose::Pose {
-        self.behavior.pose(now, &self.anim.pose(now))
+        if let Some((at, smoothed)) = self.smoothed_pose
+            && at == now
+        {
+            return smoothed;
+        }
+        self.raw_pose(now)
+    }
+
+    /// 设定或清除外部注视目标（如开箱铭牌或指定点）。
+    pub fn look_at(&mut self, target: Option<Point>) {
+        self.explicit_look = target;
+        self.sync_external_gaze();
+    }
+
+    /// 当前感知到的同机同伴猫列表。
+    pub fn peers(&self) -> &[PeerCat] {
+        &self.peers
+    }
+
+    /// 此刻的注视目标种类。
+    pub fn gaze_target(&self) -> GazeTarget {
+        self.gaze.target()
+    }
+
+    /// 此刻的输密码捂眼阶段。
+    pub fn cover_phase(&self) -> CoverPhase {
+        self.cover.phase()
     }
 
     /// 猫此刻在做什么。
@@ -267,12 +356,13 @@ impl World {
         }
     }
 
-    /// 存档要带走的几样：数值、位置、窝、心思的进度。
+    /// 存档要带走的几样：数值、性格、位置、窝、心思的进度。
     pub fn snapshot(&self) -> Snapshot {
         Snapshot {
             pos: self.pos,
             nest: self.behavior.nest,
             needs: self.stats.needs(),
+            personality: self.personality,
             marks: self.mind.marks(),
         }
     }
@@ -280,6 +370,7 @@ impl World {
     /// 载入存档。越界的值由各自的模块收进范围。
     pub fn restore(&mut self, snapshot: Snapshot) {
         self.stats.restore_needs(snapshot.needs);
+        self.personality = snapshot.personality.sanitized();
         // 窝也要留在活动范围里，显示器拔掉之后猫才不会睡到屏幕外面。
         self.behavior.nest = self.clamped(snapshot.nest);
         self.pos = self.clamped(snapshot.pos);
@@ -289,6 +380,11 @@ impl World {
     /// 数值现状。
     pub fn needs(&self) -> crate::stats::Needs {
         self.stats.needs()
+    }
+
+    /// 性格维度。
+    pub fn personality(&self) -> crate::stats::Personality {
+        self.personality
     }
 
     /// 情绪值，-1 到 1。负的蔫，正的欢。
@@ -306,6 +402,7 @@ impl World {
             window: self.rect(),
             work: self.area(),
             scale: self.scale,
+            peers: &self.peers,
         };
         self.behavior.wake(now, &ctx);
         self.behavior.say(cut, now, ms);
@@ -326,7 +423,9 @@ impl World {
             Event::Cursor { pos, on_body } => {
                 self.cursor = Some(pos);
                 self.on_body = on_body;
-                self.anim.watch(pos, self.head_center());
+                if !self.cover.is_active() {
+                    self.anim.face_cursor(pos, self.head_center());
+                }
                 self.sync_facing();
                 self.sync_click_through()
             }
@@ -401,6 +500,7 @@ impl World {
                 exe,
                 title,
                 category,
+                rect,
                 now,
                 ..
             } => {
@@ -413,6 +513,7 @@ impl World {
                     now,
                     &mut self.signals,
                 );
+                self.perception.set_focus_rect(rect);
                 vec![]
             }
             Event::Observe {
@@ -428,6 +529,8 @@ impl World {
                     .unwrap_or(0)
                     .min(5000);
                 self.last_observe = Some(mono);
+                self.cover.tick(mono);
+                self.sync_password_cover(mono);
                 self.perception.tick(mono, now, idle_ms, &mut self.signals);
                 // 睡觉时按睡觉的速率演化数值。
                 let body = if self.behavior.current == Behavior::Sleep {
@@ -446,9 +549,12 @@ impl World {
                     window: rect,
                     work: self.area(),
                     scale: self.scale,
+                    peers: &self.peers,
                 };
-                // 被拖着的时候行为层不挪窗口，不然走动中的猫会从手里走掉。松手后它从新的位置接着走。
+                let prev_behavior = self.behavior.current;
+                // 被拖着或输密码捂眼时行为层不推进：不挪窗口、不掏键盘、不打扰。
                 if !self.dragging
+                    && !self.cover.is_active()
                     && let Some(pos) = self.behavior.tick(mono, dt, &ctx)
                 {
                     let pos = clamp_point(pos, &self.area(), &rect);
@@ -457,41 +563,51 @@ impl World {
                         effects.push(Effect::MoveWindow { pos });
                     }
                 }
+                if self.behavior.current == Behavior::Nuzzle && prev_behavior != Behavior::Nuzzle {
+                    self.stats.apply(Action::Pet);
+                }
                 if self.behavior.has_heading() {
                     self.anim.face(self.behavior.facing_left);
                 } else {
                     self.behavior.facing_left = self.anim.facing_left();
                 }
-                // 心思看一遍这一拍攒下的信号与时间，要说话就把猫叫醒。只给它没看过的那一段：
-                // 没人取信号时连来两拍现状事件，同一个信号不会被回答两遍。
-                let (day, local) = local_parts(now, offset_secs);
-                let mind_ctx = MindContext {
-                    now,
-                    day,
-                    local,
-                    presence: self.perception.presence,
-                    needs: self.stats.needs(),
-                };
-                if let Some(say) = self.mind.observe(&mind_ctx, &self.signals[self.seen..]) {
-                    self.behavior.wake(mono, &ctx);
-                    if let Some(action) = say.with {
-                        self.stats.apply(action);
-                        if action == Action::Stretch {
-                            self.behavior
-                                .perform(crate::behavior::Behavior::Stretch, mono, &ctx);
+                // 捂眼期间保持安静，不发提醒也不打断。
+                if !self.cover.is_active() {
+                    // 心思看一遍这一拍攒下的信号与时间，要说话就把猫叫醒。只给它没看过的那一段：
+                    // 没人取信号时连来两拍现状事件，同一个信号不会被回答两遍。
+                    let (day, local) = local_parts(now, offset_secs);
+                    let mind_ctx = MindContext {
+                        now,
+                        day,
+                        local,
+                        presence: self.perception.presence,
+                        needs: self.stats.needs(),
+                    };
+                    if let Some(say) = self.mind.observe(&mind_ctx, &self.signals[self.seen..]) {
+                        self.behavior.wake(mono, &ctx);
+                        if let Some(action) = say.with {
+                            self.stats.apply(action);
+                            if action == Action::Stretch {
+                                self.behavior.perform(
+                                    crate::behavior::Behavior::Stretch,
+                                    mono,
+                                    &ctx,
+                                );
+                            }
                         }
+                        // 手动提醒的文字是主人写的，先照说。别的话内核不带，运行时拿着意图去问 mod 的 speech 钩子，
+                        // 配了大模型时再由大模型接话。
+                        if !say.text.is_empty() {
+                            self.say(say.text.clone(), mono, say.ms);
+                        }
+                        effects.push(Effect::Speak {
+                            text: say.text,
+                            ms: say.ms,
+                            reason: say.reason,
+                        });
                     }
-                    // 手动提醒的文字是主人写的，先照说。别的话内核不带，运行时拿着意图去问 mod 的 speech 钩子，
-                    // 配了大模型时再由大模型接话。
-                    if !say.text.is_empty() {
-                        self.say(say.text.clone(), mono, say.ms);
-                    }
-                    effects.push(Effect::Speak {
-                        text: say.text,
-                        ms: say.ms,
-                        reason: say.reason,
-                    });
                 }
+                self.sync_external_gaze();
                 self.seen = self.signals.len();
                 effects
             }
@@ -511,7 +627,22 @@ impl World {
                 self.perception.input_available = available;
                 vec![]
             }
+            Event::PasswordFocus { focused, now } => {
+                self.perception.password_focus = focused;
+                let sleeping = self.behavior.current == Behavior::Sleep;
+                if self.cover.set_password_focus(focused, sleeping, now) {
+                    self.behavior.stop_for_privacy(now);
+                    self.sync_external_gaze();
+                }
+                vec![]
+            }
             Event::Menu { item, now } => {
+                if item == MENU_DEBUG {
+                    return vec![Effect::ShowDebug];
+                }
+                if item == MENU_SETTINGS {
+                    return vec![Effect::ShowSettings];
+                }
                 if item == MENU_QUIT {
                     return self.quit("menu");
                 }
@@ -526,6 +657,7 @@ impl World {
                         window: self.rect(),
                         work: self.area(),
                         scale: self.scale,
+                        peers: &self.peers,
                     };
                     self.behavior.wake(mono, &ctx);
                     let effect = self.react(action);
@@ -537,6 +669,9 @@ impl World {
                 behavior,
                 now: mono,
             } => {
+                if self.cover.is_active() {
+                    return vec![];
+                }
                 // 只放行短动作，不许从外面把猫塞进睡觉或追逐。
                 let ctx = BehaviorContext {
                     perception: &self.perception,
@@ -544,8 +679,13 @@ impl World {
                     window: self.rect(),
                     work: self.area(),
                     scale: self.scale,
+                    peers: &self.peers,
                 };
                 self.behavior.perform(behavior, mono, &ctx);
+                vec![]
+            }
+            Event::Peers(list) => {
+                self.peers = list;
                 vec![]
             }
             Event::Reminders(list) => {
@@ -601,8 +741,62 @@ impl World {
         }
     }
 
+    /// 睡着时密码框聚焦不叫醒猫；若密码框一直没失焦而猫后来醒了，立刻补上捂眼。
+    fn sync_password_cover(&mut self, now: MonoMs) {
+        if self.perception.password_focus
+            && self.behavior.current != Behavior::Sleep
+            && !self.cover.is_covering()
+            && self.cover.set_password_focus(true, false, now)
+        {
+            self.behavior.stop_for_privacy(now);
+        }
+    }
+
+    fn sync_external_gaze(&mut self) {
+        let target = self
+            .explicit_look
+            .or_else(|| self.behavior.peer_gaze_target());
+        if self.gaze.external() != target {
+            self.gaze.set_external(target);
+        }
+    }
+
     fn tick(&mut self, now: MonoMs) -> Vec<Effect> {
+        self.last_tick = now;
+        self.cover.tick(now);
+        self.sync_password_cover(now);
+        self.sync_external_gaze();
         self.anim.advance(now);
+        let gaze = self.gaze.tick(GazeInput {
+            now,
+            anchor: self.head_center(),
+            cursor: self.cursor.or(self.perception.cursor),
+            cursor_speed: self.perception.cursor_speed,
+            active_window: self.perception.focus_rect,
+            presence: self.perception.presence,
+            behavior: self.behavior.current,
+            input_available: self.perception.input_available,
+            covering_eyes: self.cover.is_covering(),
+        });
+        self.anim.set_gaze(gaze);
+        let target = self.raw_pose(now).sanitized();
+        let mut smoothed = match self.smoothed_pose {
+            Some((prev_t, prev))
+                if prev.mode == target.mode
+                    && prev.flip == target.flip
+                    && now.0 >= prev_t.0
+                    && now.0.saturating_sub(prev_t.0) < POSE_SNAP_GAP_MS =>
+            {
+                let dt = (now.0 - prev_t.0) as f32;
+                smooth_pose(prev, target, dt)
+            }
+            _ => target,
+        };
+        if self.cover.is_covering() {
+            smoothed.gaze_x = 0.0;
+            smoothed.gaze_y = 0.0;
+        }
+        self.smoothed_pose = Some((now, smoothed));
         let mut effects = self.sync_click_through();
         effects.push(Effect::Present);
         effects
@@ -681,6 +875,38 @@ fn overlap(a: Rect, b: Rect) -> i64 {
     let w = i64::from(a.right().min(b.right()) - a.x.max(b.x));
     let h = i64::from(a.bottom().min(b.bottom()) - a.y.max(b.y));
     if w > 0 && h > 0 { w * h } else { 0 }
+}
+
+/// 帧率无关的指数平滑：把连续姿态参数向目标拉近，同时保留离散状态、眨眼、腮红与捂眼曲线精确不变。
+fn smooth_pose(
+    prev: crate::pose::Pose,
+    target: crate::pose::Pose,
+    dt_ms: f32,
+) -> crate::pose::Pose {
+    let alpha = 1.0 - (-dt_ms / POSE_SMOOTH_TAU_MS).exp();
+    let gaze_alpha = 1.0 - (-dt_ms / GAZE_SMOOTH_TAU_MS).exp();
+    let lerp = |a: f32, b: f32, k: f32| a + (b - a) * k;
+    let mut out = target;
+    out.body_dx = lerp(prev.body_dx, target.body_dx, alpha);
+    out.body_dy = lerp(prev.body_dy, target.body_dy, alpha);
+    out.body_squash = lerp(prev.body_squash, target.body_squash, alpha);
+    out.head_dx = lerp(prev.head_dx, target.head_dx, alpha);
+    out.head_dy = lerp(prev.head_dy, target.head_dy, alpha);
+    out.head_tilt = lerp(prev.head_tilt, target.head_tilt, alpha);
+    out.ear_l = lerp(prev.ear_l, target.ear_l, alpha);
+    out.ear_r = lerp(prev.ear_r, target.ear_r, alpha);
+    out.gaze_x = lerp(prev.gaze_x, target.gaze_x, gaze_alpha);
+    out.gaze_y = lerp(prev.gaze_y, target.gaze_y, gaze_alpha);
+    out.tail_lift = lerp(prev.tail_lift, target.tail_lift, alpha);
+    out.tail_wag = lerp(prev.tail_wag, target.tail_wag, alpha);
+    for i in 0..4 {
+        out.leg_dx[i] = lerp(prev.leg_dx[i], target.leg_dx[i], alpha);
+        out.leg_lift[i] = lerp(prev.leg_lift[i], target.leg_lift[i], alpha);
+    }
+    for i in 0..2 {
+        out.paw_lift[i] = lerp(prev.paw_lift[i], target.paw_lift[i], alpha);
+    }
+    out.sanitized()
 }
 
 /// 把一句话修进气泡：超过 [`MAX_SPEECH_CHARS`] 的截掉，留个省略号。按字数算，不按字节。

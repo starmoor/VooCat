@@ -101,13 +101,28 @@ mod cases {
                     1.0,
                 )
                 .unwrap();
-                let pupil = centroid_x(&f, [0x3B, 0x2A, 0x1E, 255]).unwrap();
+                let pupil = centroid_x(&f, PUPIL_RGBA).unwrap();
                 let white = centroid_x(&f, [255, 255, 255, 255]).unwrap();
                 pupil - white
             };
             let (right, left) = (offset(1.0), offset(-1.0));
             assert!(right > left + 4.0, "flip={flip}: 看右 {right}，看左 {left}");
         }
+    }
+
+    #[test]
+    fn pupil_stays_pure_black_even_with_golden_iris() {
+        let mut look = Look::orange();
+        look.eye = rgb(0xF6_C9_3B); // 金黄色虹膜
+        let f = render(&Pose::default(), &look, 1.0).unwrap();
+        assert!(
+            centroid_x(&f, PUPIL_RGBA).is_some(),
+            "金黄色虹膜下瞳孔仍必须是纯黑色"
+        );
+        assert!(
+            centroid_x(&f, [0xF6, 0xC9, 0x3B, 255]).is_some(),
+            "虹膜色环应保留"
+        );
     }
 
     #[test]

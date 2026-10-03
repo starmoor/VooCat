@@ -15,8 +15,8 @@ use whisker_platform::{
 };
 use whisker_render::frame::Frame;
 use windows::Win32::Foundation::{
-    COLORREF, ERROR_ACCESS_DENIED, ERROR_CLASS_ALREADY_EXISTS, GetLastError, HWND, LPARAM, LRESULT,
-    POINT, RECT, SIZE, WIN32_ERROR, WPARAM,
+    COLORREF, CloseHandle, ERROR_ACCESS_DENIED, ERROR_CLASS_ALREADY_EXISTS, GetLastError, HANDLE,
+    HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WIN32_ERROR, WPARAM,
 };
 use windows::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
@@ -27,6 +27,10 @@ use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::RemoteDesktop::{
     NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification,
+};
+use windows::Win32::System::Threading::{
+    CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, CreateWaitableTimerExW, SetWaitableTimer,
+    TIMER_ALL_ACCESS,
 };
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, GetDpiForWindow, SetProcessDpiAwarenessContext,
@@ -41,9 +45,13 @@ const CLASS_NAME: &str = "VooCatPetWindow";
 /// 让 PrintWindow 连 DWM 合成后的内容一起交出来。
 const PW_RENDERFULLCONTENT: PRINT_WINDOW_FLAGS = PRINT_WINDOW_FLAGS(2);
 
+const TRAY_TIP: &str = "VooCat";
+
 thread_local! {
     static INBOX: RefCell<Vec<UiEvent>> = const { RefCell::new(Vec::new()) };
     static QUIT: Cell<bool> = const { Cell::new(false) };
+    static TASKBAR_CREATED_MSG: Cell<u32> = const { Cell::new(0) };
+    static TRAY: RefCell<Option<crate::tray::TrayIcon>> = const { RefCell::new(None) };
 }
 
 pub(crate) fn push(event: UiEvent) {
@@ -54,12 +62,31 @@ pub(crate) fn push(event: UiEvent) {
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     let x = lparam.0 as u16 as i16 as i32;
     let y = (lparam.0 >> 16) as u16 as i16 as i32;
+    let taskbar_msg = TASKBAR_CREATED_MSG.try_with(Cell::get).unwrap_or(0);
+    if taskbar_msg != 0 && msg == taskbar_msg {
+        let _ = TRAY.try_with(|slot| {
+            if let Ok(guard) = slot.try_borrow()
+                && let Some(tray) = guard.as_ref()
+            {
+                tray.readd(TRAY_TIP);
+            }
+        });
+        return LRESULT(0);
+    }
     match msg {
         WM_MOUSEMOVE => push(UiEvent::Cursor { x, y }),
         // 类带 CS_DBLCLKS，双击的第二下按下来的是 DBLCLK 不是 DOWN。不接住它，这一下就拖不动。
         WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => push(UiEvent::LeftDown { x, y }),
         WM_LBUTTONUP => push(UiEvent::LeftUp { x, y }),
         WM_RBUTTONUP => push(UiEvent::RightUp { x, y }),
+        crate::tray::WM_TRAYICON => {
+            let event = (lparam.0 & 0xFFFF) as u32;
+            match event {
+                WM_RBUTTONUP => push(UiEvent::TrayMenu),
+                WM_LBUTTONDBLCLK => push(UiEvent::OpenSettings),
+                _ => {}
+            }
+        }
         WM_CLOSE => push(UiEvent::Close),
         WM_WTSSESSION_CHANGE => {
             let what = match wparam.0 as u32 {
@@ -106,11 +133,77 @@ pub fn init_dpi() -> io::Result<()> {
     }
 }
 
-/// 等消息或超时，把积压的消息全部派发掉。返回 false 表示窗口已销毁，主循环该退出。
-pub fn pump(timeout_ms: u32) -> bool {
-    // SAFETY: 没有等待对象，只是睡到有消息或超时。
+/// 线程本地高精度可等待定时器：突破 Windows 默认 15.6ms 调度量化，让 16ms 帧间隔稳定跑到约 60fps。
+struct HighResTimer(Option<HANDLE>);
+
+impl Drop for HighResTimer {
+    fn drop(&mut self) {
+        if let Some(handle) = self.0.take() {
+            // SAFETY: 句柄由本结构体创建并独占持有。
+            unsafe {
+                let _ = CloseHandle(handle);
+            }
+        }
+    }
+}
+
+thread_local! {
+    static FRAME_TIMER: RefCell<Option<HighResTimer>> = const { RefCell::new(None) };
+}
+
+/// 用高精度定时器挂起，若系统不支持则退回普通超时。
+unsafe fn wait_high_res(timeout_ms: u32) {
+    if timeout_ms == 0 {
+        return;
+    }
+    let handle = FRAME_TIMER
+        .try_with(|slot| {
+            let mut guard = slot.borrow_mut();
+            let timer = guard.get_or_insert_with(|| {
+                let h = unsafe {
+                    CreateWaitableTimerExW(
+                        None,
+                        PCWSTR::null(),
+                        CREATE_WAITABLE_TIMER_HIGH_RESOLUTION,
+                        TIMER_ALL_ACCESS.0,
+                    )
+                }
+                .ok();
+                HighResTimer(h)
+            });
+            timer.0
+        })
+        .ok()
+        .flatten();
+    if let Some(handle) = handle {
+        // 相对时间以 100 纳秒为单位取负；统一封顶 60 秒防止溢出与等待上限不一致。
+        let clamped_ms = timeout_ms.min(60_000);
+        let due_100ns = -i64::from(clamped_ms) * 10_000;
+        // SAFETY: handle 为本线程有效的可等待定时器句柄。
+        if unsafe { SetWaitableTimer(handle, &due_100ns, 0, None, None, false) }.is_ok() {
+            let handles = [handle];
+            unsafe {
+                MsgWaitForMultipleObjectsEx(
+                    Some(&handles),
+                    clamped_ms.saturating_add(50),
+                    QS_ALLINPUT,
+                    MWMO_INPUTAVAILABLE,
+                );
+            }
+            return;
+        }
+    }
+    // SAFETY: 回退路径没有等待对象，只睡到有消息或超时。
     unsafe {
         MsgWaitForMultipleObjectsEx(None, timeout_ms, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
+    }
+}
+
+/// 等消息或超时，把积压的消息全部派发掉。返回 false 表示窗口已销毁，主循环该退出。
+pub fn pump(timeout_ms: u32) -> bool {
+    // SAFETY: 仅在创建窗口的 UI 线程上泵消息。
+    unsafe {
+        wait_high_res(timeout_ms);
         let mut msg = MSG::default();
         while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
             let _ = TranslateMessage(&msg);
@@ -173,6 +266,10 @@ pub struct LayeredWindow {
 
 impl Drop for LayeredWindow {
     fn drop(&mut self) {
+        // 释放实时调试窗口（如果曾打开过）。
+        crate::debug_window::destroy();
+        // 先卸掉系统托盘图标，避免窗口销毁后托盘留下幽灵图标。
+        let _ = TRAY.try_with(|slot| slot.borrow_mut().take());
         // SAFETY: 这些句柄都由本对象创建并独占持有。
         unsafe {
             let _ = ShowWindow(self.hwnd, SW_HIDE);
@@ -222,6 +319,12 @@ impl LayeredWindow {
             };
             let _ = ShowWindow(hwnd, SW_SHOWNA);
             PET_HWND.with(|slot| slot.set(hwnd.0 as isize));
+            let taskbar_name = to_wide("TaskbarCreated");
+            let taskbar_id = RegisterWindowMessageW(PCWSTR(taskbar_name.as_ptr()));
+            TASKBAR_CREATED_MSG.with(|slot| slot.set(taskbar_id));
+            if let Ok(tray) = crate::tray::TrayIcon::add(hwnd, TRAY_TIP) {
+                TRAY.with(|slot| *slot.borrow_mut() = Some(tray));
+            }
             Ok(LayeredWindow {
                 hwnd,
                 mem_dc: dib.0,
