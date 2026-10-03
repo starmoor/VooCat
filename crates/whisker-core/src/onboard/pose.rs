@@ -1,0 +1,338 @@
+//! 首次开箱各幕的猫体姿态合成与道具视觉状态计算。
+
+use super::*;
+
+impl OnboardState {
+    /// 这一刻猫的姿态。
+    pub fn pose(&self, base: &Pose) -> Pose {
+        let mut p = *base;
+        p.flip = self.facing_left;
+        p.collar = if self.named {
+            Collar::FishTag
+        } else {
+            Collar::None
+        };
+        let sec = self.act_ms as f32 / 1000.0;
+        match self.act {
+            OnboardAct::Package => {
+                // 开盖瞬间从箱子里惊恐炸毛蹦出来！
+                let pop = if self.act_ms >= PKG_SHAKE_MS {
+                    ((self.act_ms - PKG_SHAKE_MS) as f32 / (PKG_OPEN_MS - PKG_SHAKE_MS) as f32)
+                        .clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                p.mode = BodyMode::Stand;
+                p.emotion = Emotion::Panic;
+                p.fur_puff = 1.0;
+                p.spine_arch = 0.72 * pop;
+                p.body_squash = 0.85 + 0.35 * (pop * std::f32::consts::PI).sin();
+                p.body_dy = 14.0 * (1.0 - pop) - 22.0 * (pop * std::f32::consts::PI).sin();
+                p.ear_l = -26.0;
+                p.ear_r = -26.0;
+                p.eye_open = 1.0;
+                p.pupil_scale = 0.32;
+                p.paw_spread = 1.0;
+                p.tail_lift = 30.0;
+                p.ground_alpha = if self.act_ms >= PKG_DROP_MS {
+                    0.85
+                } else {
+                    0.0
+                };
+            }
+            OnboardAct::Flee => {
+                p.emotion = Emotion::Panic;
+                if self.act_ms < FLEE_FREEZE_MS {
+                    // 落地瞬间惊恐炸毛弓背定住（汤姆猫式触电弹跳）
+                    let u = self.act_ms as f32 / FLEE_FREEZE_MS as f32;
+                    let hop = (u * std::f32::consts::PI).sin();
+                    p.mode = BodyMode::Stand;
+                    p.fur_puff = 1.0;
+                    p.spine_arch = 0.85;
+                    p.body_dy = -16.0 * hop;
+                    p.body_squash = 1.08 - 0.14 * u;
+                    p.ear_l = -26.0;
+                    p.ear_r = -26.0;
+                    p.eye_open = 1.0;
+                    p.pupil_scale = 0.30;
+                    p.paw_spread = 1.0;
+                    p.tail_lift = 32.0;
+                    p.ground_alpha = 0.75;
+                } else if self.act_ms < FLEE_DASH_MS {
+                    // Tom & Jerry 炸毛狂奔：高频风火轮拨腿、弓背炸毛、瓶刷尾、后方扬尘与速度线
+                    p.mode = BodyMode::Stand;
+                    let stride = (sec * 34.0).sin();
+                    p.leg_dx = [stride * 12.0, -stride * 12.0, -stride * 11.5, stride * 11.5];
+                    p.leg_lift = [
+                        stride.max(0.0) * 9.0,
+                        (-stride).max(0.0) * 9.0,
+                        (-stride).max(0.0) * 8.0,
+                        stride.max(0.0) * 8.0,
+                    ];
+                    p.fur_puff = 1.0;
+                    p.panic_run = 1.0;
+                    p.spine_arch = 0.65;
+                    p.body_tilt = 14.0;
+                    p.body_dy = -5.5 - (sec * 34.0).cos().abs() * 3.0;
+                    p.body_squash = 1.12;
+                    p.ear_l = -28.0;
+                    p.ear_r = -24.0;
+                    p.eye_open = 1.0;
+                    p.pupil_scale = 0.32;
+                    p.paw_spread = 1.0;
+                    p.tail_lift = 24.0;
+                    p.tail_wag = (sec * 24.0).sin() * 20.0;
+                    p.ground_alpha = 0.70;
+                    p.landing_dust = 0.55;
+                } else {
+                    // 逃到角落缩着发抖，毛还炸着
+                    p.mode = BodyMode::Sit;
+                    p.body_dx = (sec * 46.0).sin() * 2.5;
+                    p.body_squash = 0.9;
+                    p.fur_puff = 0.85;
+                    p.ear_l = -22.0;
+                    p.ear_r = -22.0;
+                    p.eye_open = 1.0;
+                    p.pupil_scale = 0.38;
+                    p.tail_lift = -10.0;
+                }
+            }
+            OnboardAct::Calm => {
+                p.emotion = Emotion::Curious;
+                if self.act_ms < CALM_LOOK_MS {
+                    p.mode = BodyMode::Sit;
+                    p.fur_puff = 0.25;
+                    p.ear_l = 4.0;
+                    p.ear_r = 4.0;
+                    p.head_tilt = 7.0;
+                    p.pupil_scale = 1.15;
+                } else {
+                    p.mode = BodyMode::Stand;
+                    let stride = (sec * 10.0).sin();
+                    p.leg_dx = [stride * 5.0, -stride * 5.0, -stride * 5.0, stride * 5.0];
+                    p.leg_lift = [
+                        stride.max(0.0) * 3.5,
+                        (-stride).max(0.0) * 3.5,
+                        (-stride).max(0.0) * 3.0,
+                        stride.max(0.0) * 3.0,
+                    ];
+                    p.head_dy = 4.0;
+                }
+            }
+            OnboardAct::Nameplate => {
+                p.mode = BodyMode::Sit;
+                p.gaze_x = 0.0;
+                p.gaze_y = -0.75;
+                let twitch = if self.engrave_ms < ENGRAVE_ANIM_MS {
+                    let t = self.engrave_ms as f32 / ENGRAVE_ANIM_MS as f32;
+                    (t * std::f32::consts::PI).sin() * 8.0
+                } else {
+                    0.0
+                };
+                p.ear_l = 4.0 + twitch;
+                p.ear_r = 4.0 - twitch * 0.5;
+                if self.outro_ms.is_some() && self.named {
+                    p.emotion = Emotion::Happy;
+                    p.blush = 1.0;
+                    p.head_tilt = 8.0;
+                } else {
+                    p.emotion = Emotion::Curious;
+                }
+            }
+            OnboardAct::Call => {
+                p.mode = BodyMode::Sit;
+                p.eye_l = 1.0;
+                p.eye_r = 1.0;
+                if self.call_busy {
+                    // 呼叫中：加快节奏连贯舔毛（约 0.95 秒一舔），闭眼专心接收信号
+                    let (dip, hdx, hdy, tilt, tongue, lick_p, _leg_push, _) =
+                        groom_lick_cycle(sec, 0.95, 0.28, false);
+                    p.hind_antenna = 1.0;
+                    p.paw_spread = 1.0;
+                    p.head_dip = dip;
+                    p.head_dx = hdx;
+                    p.head_dy = hdy;
+                    p.head_tilt = tilt;
+                    p.tongue_out = tongue;
+                    p.lick_phase = lick_p;
+                    p.eye_open = 0.0;
+                    p.gaze_x = -0.92;
+                    p.gaze_y = 0.92;
+                    p.ear_l = -8.5 + (sec * 6.0).sin() * 7.0;
+                    p.ear_r = -6.0 - (sec * 6.0).sin() * 7.0;
+                    p.tail_lift = 3.0;
+                    p.fur_puff = 0.35;
+                } else if self.signal >= 0.5 {
+                    p.emotion = Emotion::Happy;
+                    p.hind_antenna = 0.0;
+                    p.head_dip = 0.0;
+                    p.tongue_out = 0.0;
+                    p.eye_open = 1.0;
+                    p.ear_l = 8.0;
+                    p.ear_r = 8.0;
+                    p.tail_lift = 16.0;
+                    p.blush = 0.85;
+                    p.pupil_scale = 1.25;
+                } else if self.outro_ms.is_some() {
+                    p.hind_antenna = 0.0;
+                    p.head_dip = 0.0;
+                    p.tongue_out = 0.0;
+                    p.ear_l = -10.0;
+                    p.ear_r = -10.0;
+                } else {
+                    // 等待连线：自然节奏的真实舔毛循环（每 3 下舔毛后短暂停顿再继续），
+                    // 低头凑近 -> 伸舌向上顺毛舔 -> 收舌回位；眼神始终锁定舔毛部位不乱瞟。
+                    let (dip, hdx, hdy, tilt, tongue, lick_p, leg_push, eye_open) =
+                        groom_lick_cycle(sec, 1.45, 0.30, true);
+                    p.hind_antenna = (0.95 + leg_push * 0.04).clamp(0.0, 1.0);
+                    p.paw_spread = 0.85;
+                    p.head_dip = dip;
+                    p.head_dx = hdx;
+                    p.head_dy = hdy;
+                    p.head_tilt = tilt;
+                    p.tongue_out = tongue;
+                    p.lick_phase = lick_p;
+                    p.eye_open = eye_open;
+                    p.gaze_x = -0.92;
+                    p.gaze_y = 0.92;
+                    p.ear_l = -12.5 + (sec * 1.8).sin() * 4.5;
+                    p.ear_r = -8.0 - (sec * 1.8).sin() * 4.5;
+                    p.fur_puff = 0.35;
+                }
+            }
+            OnboardAct::Settle => {
+                p.emotion = Emotion::Happy;
+                if self.act_ms < SETTLE_DRAG_MS {
+                    p.mode = BodyMode::Stand;
+                    let stride = (sec * 9.0).sin();
+                    p.leg_dx = [stride * 4.5, -stride * 4.5, -stride * 4.5, stride * 4.5];
+                } else if self.act_ms < SETTLE_PEEK_MS {
+                    p.mode = BodyMode::Lie;
+                    p.ear_l = 6.0;
+                    p.ear_r = 6.0;
+                    p.blush = 0.6;
+                } else {
+                    p.mode = BodyMode::Stand;
+                    p.body_squash = 1.14;
+                    p.spine_arch = -0.45;
+                    p.tail_lift = 16.0;
+                }
+            }
+        }
+        p.sanitized()
+    }
+
+    /// 这一刻开箱道具的渲染参数。
+    pub fn visual(&self) -> OnboardVisual {
+        let sec = self.act_ms as f32 / 1000.0;
+        match self.act {
+            OnboardAct::Package => {
+                let (lift, squash, tilt, open, dust, show_cat) = if self.act_ms < PKG_DROP_MS {
+                    let t = self.act_ms as f32 / PKG_DROP_MS as f32;
+                    (1.0 - t * t, 1.0 + 0.08 * t, 0.0, 0.0, 0.0, false)
+                } else if self.act_ms < PKG_LAND_MS {
+                    let t = (self.act_ms - PKG_DROP_MS) as f32 / (PKG_LAND_MS - PKG_DROP_MS) as f32;
+                    let s = 1.0 - 0.30 * (t * std::f32::consts::PI).sin();
+                    let d = (t * std::f32::consts::PI).sin();
+                    (0.0, s, 0.0, 0.0, d, false)
+                } else if self.act_ms < PKG_PAUSE_MS {
+                    (0.0, 1.0, 0.0, 0.0, 0.0, false)
+                } else if self.act_ms < PKG_SHAKE_MS {
+                    let t =
+                        (self.act_ms - PKG_PAUSE_MS) as f32 / (PKG_SHAKE_MS - PKG_PAUSE_MS) as f32;
+                    // 越晃越剧烈，且箱子随内部冲撞轻微鼓胀
+                    let amp = 4.5 + 9.5 * t;
+                    let tilt = (t * 5.0 * std::f32::consts::PI).sin() * amp;
+                    let bulge = 1.0 + 0.08 * (t * 10.0 * std::f32::consts::PI).sin().abs() * t;
+                    (0.0, bulge, tilt, 0.0, 0.25 * t, false)
+                } else {
+                    let t =
+                        (self.act_ms - PKG_SHAKE_MS) as f32 / (PKG_OPEN_MS - PKG_SHAKE_MS) as f32;
+                    // 前 40% 盖子猛地弹开，同时猫惊恐炸毛从箱子里蹦出！
+                    let open = (t / 0.42).clamp(0.0, 1.0);
+                    let recoil = 1.0 - 0.14 * ((t * 2.0).min(1.0) * std::f32::consts::PI).sin();
+                    let dust = (1.0 - t).clamp(0.0, 1.0) * 0.9;
+                    (0.0, recoil, 0.0, open, dust, open >= 0.35)
+                };
+                OnboardVisual {
+                    show_cat,
+                    package: Some(PackageVisual {
+                        lift,
+                        squash,
+                        tilt,
+                        open,
+                        dust,
+                        offset_x: 0.0,
+                        show_label: true,
+                        in_front_of_cat: !show_cat,
+                    }),
+                    tag: None,
+                    call: None,
+                }
+            }
+            OnboardAct::Flee | OnboardAct::Calm => OnboardVisual {
+                show_cat: true,
+                package: None,
+                tag: None,
+                call: None,
+            },
+            OnboardAct::Nameplate => {
+                let engrave = (self.engrave_ms as f32 / ENGRAVE_ANIM_MS as f32).clamp(0.0, 1.0);
+                let tilt = if engrave < 1.0 {
+                    (engrave * std::f32::consts::PI * 2.0).sin() * 4.0
+                } else {
+                    0.0
+                };
+                OnboardVisual {
+                    show_cat: true,
+                    package: Some(PackageVisual {
+                        lift: 0.0,
+                        squash: 1.0,
+                        tilt: 0.0,
+                        open: 1.0,
+                        dust: 0.0,
+                        offset_x: -36.0,
+                        show_label: true,
+                        in_front_of_cat: false,
+                    }),
+                    tag: Some(TagVisual {
+                        name: if self.name_draft.is_empty() && !self.name_focused {
+                            "点铭牌开始刻".to_string()
+                        } else {
+                            self.name_draft.clone()
+                        },
+                        engrave,
+                        tilt,
+                        dimmed: !self.name_focused,
+                    }),
+                    call: None,
+                }
+            }
+            OnboardAct::Call => OnboardVisual {
+                show_cat: true,
+                package: None,
+                tag: None,
+                call: Some(CallVisual {
+                    phase: sec * if self.call_busy { 2.4 } else { 1.1 },
+                    signal: self.signal,
+                    calling: self.call_busy,
+                }),
+            },
+            OnboardAct::Settle => OnboardVisual {
+                show_cat: true,
+                package: Some(PackageVisual {
+                    lift: 0.0,
+                    squash: 1.0,
+                    tilt: 0.0,
+                    open: 1.0,
+                    dust: 0.0,
+                    offset_x: 0.0,
+                    show_label: true,
+                    in_front_of_cat: self.act_ms >= SETTLE_DRAG_MS && self.act_ms < SETTLE_PEEK_MS,
+                }),
+                tag: None,
+                call: None,
+            },
+        }
+    }
+}

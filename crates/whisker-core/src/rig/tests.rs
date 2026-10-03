@@ -1,0 +1,119 @@
+//! 2D 骨骼 IK 与 `RigBlender` 弹簧融合的单元测试。
+
+use super::*;
+
+#[test]
+fn blender_smoothly_interpolates_across_body_modes_without_snap() {
+    let mut blender = RigBlender::new();
+    let stand = RigPose::from_pose(&Pose {
+        mode: BodyMode::Stand,
+        ..Pose::default()
+    });
+    let sit = RigPose::from_pose(&Pose {
+        mode: BodyMode::Sit,
+        ..Pose::default()
+    });
+
+    let r0 = blender.step(stand, 16.0);
+    assert_eq!(r0.sit_blend, 0.0);
+
+    // 切到 Sit 后第 1 帧应该在中间过渡，而不是瞬间跳到 1.0。
+    let r1 = blender.step(sit, 16.0);
+    assert!(
+        r1.sit_blend > 0.01 && r1.sit_blend < 0.5,
+        "sit_blend should transition smoothly, got {}",
+        r1.sit_blend
+    );
+    assert!(
+        r1.pelvis[1] > stand.pelvis[1] && r1.pelvis[1] < sit.pelvis[1],
+        "pelvis y should blend between stand and sit"
+    );
+
+    // 持续推进 500ms 后应贴近坐姿目标。
+    let mut r = r1;
+    for _ in 0..30 {
+        r = blender.step(sit, 16.0);
+    }
+    assert!(
+        (r.sit_blend - 1.0).abs() < 0.02,
+        "should settle near sit, got {}",
+        r.sit_blend
+    );
+}
+
+#[test]
+fn facing_scale_turns_smoothly_without_instant_mirror() {
+    let mut blender = RigBlender::new();
+    let right = RigPose::from_pose(&Pose {
+        flip: false,
+        ..Pose::default()
+    });
+    let left = RigPose::from_pose(&Pose {
+        flip: true,
+        ..Pose::default()
+    });
+    let r0 = blender.step(right, 16.0);
+    assert_eq!(r0.facing_scale, 1.0);
+
+    let r1 = blender.step(left, 16.0);
+    assert!(
+        r1.facing_scale < 0.99 && r1.facing_scale > -0.99,
+        "turn should transition smoothly, got {}",
+        r1.facing_scale
+    );
+
+    let mut r = r1;
+    for _ in 0..25 {
+        r = blender.step(left, 16.0);
+    }
+    assert!(
+        (r.facing_scale - (-1.0)).abs() < 0.03,
+        "should settle at -1.0, got {}",
+        r.facing_scale
+    );
+}
+
+#[test]
+fn ragdoll_dangle_swings_limbs_under_drag_acceleration() {
+    let mut blender = RigBlender::new();
+    let dangle = RigPose::from_pose(&Pose {
+        dangle: 1.0,
+        ..Pose::default()
+    });
+    let r0 = blender.step(dangle, 16.0);
+    // 向右猛拖窗口（+X 加速度）时，悬空垂腿与尾巴应向左（-X）反向甩动。
+    let r1 = blender.step_with_forces(dangle, 16.0, [1500.0, 0.0]);
+    let r2 = blender.step_with_forces(dangle, 16.0, [1500.0, 0.0]);
+    assert!(
+        r2.legs[0].paw[0] < r0.legs[0].paw[0] - 0.5,
+        "dangling paw should lag behind drag: before={}, after={}",
+        r0.legs[0].paw[0],
+        r2.legs[0].paw[0]
+    );
+    assert!(
+        r2.tail[3][0] < r0.tail[3][0] - 0.5,
+        "dangling tail should lag behind drag: before={}, after={}",
+        r0.tail[3][0],
+        r2.tail[3][0]
+    );
+    assert!(r1.dangle > 0.9);
+}
+
+#[test]
+fn hind_antenna_raises_near_hind_paw_high_above_pelvis() {
+    let normal = RigPose::from_pose(&Pose {
+        mode: BodyMode::Sit,
+        hind_antenna: 0.0,
+        ..Pose::default()
+    });
+    let antenna = RigPose::from_pose(&Pose {
+        mode: BodyMode::Sit,
+        hind_antenna: 1.0,
+        head_dip: 0.8,
+        tongue_out: 1.0,
+        ..Pose::default()
+    });
+    assert!(antenna.legs[2].paw[1] < normal.legs[2].paw[1] - 80.0);
+    assert!(antenna.legs[2].pad_vis > 0.9);
+    assert!(antenna.legs[2].paw_spread > 0.8);
+}
