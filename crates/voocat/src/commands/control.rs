@@ -277,6 +277,70 @@ pub fn sim_password(state: Option<&str>, opts: &Opts, json: bool) -> io::Result<
     )
 }
 
+/// 测试用：启动或跳转到指定开箱幕次。
+pub fn sim_onboard(opts: &Opts, json: bool) -> io::Result<i32> {
+    let mut request = json!({"cmd": "sim-onboard"});
+    if let Some(act) = opts.get("act") {
+        request["act"] = json!(act);
+    }
+    if opts.has("replay") {
+        request["replay"] = json!(true);
+    }
+    finish(call(opts, request), json, |v| {
+        format!("开箱幕次：{}", v["onboard"].as_str().unwrap_or("无"))
+    })
+}
+
+/// 测试用：向第三幕鱼形铭牌注入聚焦、文字、确认或跳过。
+pub fn sim_text(opts: &Opts, json: bool) -> io::Result<i32> {
+    let mut request = json!({
+        "cmd": "sim-text",
+        "confirm": opts.has("confirm"),
+        "skip": opts.has("skip"),
+        "focus": opts.has("focus"),
+    });
+    if let Some(text) = opts.get("text") {
+        request["text"] = json!(text);
+    } else if !opts.has("skip") && !opts.has("focus") {
+        return Err(crate::cli::usage(
+            "sim-text 需要 --text、--focus 或 --skip".into(),
+        ));
+    }
+    finish(call(opts, request), json, |v| {
+        format!(
+            "已注入铭牌输入，当前幕次：{}",
+            v["onboard"].as_str().unwrap_or("无")
+        )
+    })
+}
+
+/// 测试用：向第四幕呼叫喵星注入提交、先留着或跳过。
+pub fn sim_call(opts: &Opts, json: bool) -> io::Result<i32> {
+    let mut request = json!({
+        "cmd": "sim-call",
+        "keep": opts.has("keep"),
+        "skip": opts.has("skip"),
+    });
+    if let Some(planet) = opts.get("planet") {
+        request["planet"] = json!(planet);
+    }
+    if let Some(key) = opts.get("key") {
+        request["key"] = json!(key);
+    }
+    if let Some(base_url) = opts.get("base-url") {
+        request["base_url"] = json!(base_url);
+    }
+    if let Some(model) = opts.get("model") {
+        request["model"] = json!(model);
+    }
+    finish(call(opts, request), json, |v| {
+        format!(
+            "已注入呼叫喵星，当前幕次：{}",
+            v["onboard"].as_str().unwrap_or("无")
+        )
+    })
+}
+
 pub fn stop(opts: &Opts, json: bool) -> io::Result<i32> {
     let result = call(opts, json!({"cmd": "stop", "reason": "stop 命令"}));
     finish(result, json, |_| "已通知实例退出".to_string())

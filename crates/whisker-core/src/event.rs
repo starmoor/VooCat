@@ -109,6 +109,17 @@ pub enum Event {
     },
     /// 同一桌面上其他活着实例的快照。
     Peers(Vec<PeerCat>),
+    /// 启动或重播首次开箱流程。
+    OnboardStart {
+        act: crate::onboard::OnboardAct,
+        replay: bool,
+        name: String,
+        now: MonoMs,
+    },
+    /// 开箱流程中的交互输入（铭牌敲字、呼叫、跳过、测试跳幕）。
+    OnboardInput {
+        input: crate::onboard::OnboardInput,
+    },
 }
 
 /// 同一桌面上的另一只猫，由运行时在场广播或管道通知送进内核。

@@ -13,6 +13,7 @@ mod input;
 mod locks;
 mod memory;
 mod monitors;
+mod onboard_input;
 mod pipe;
 mod platform;
 mod security;

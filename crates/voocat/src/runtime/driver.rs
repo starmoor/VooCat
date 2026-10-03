@@ -304,6 +304,48 @@ impl App {
                     }
                 }
             }
+            Effect::ReplayOnboard => {
+                let now = self.clock.mono();
+                let name = self.persona.name.clone();
+                self.pending_onboard_call = None;
+                for effect in self.world.handle(Event::OnboardStart {
+                    act: whisker_core::onboard::OnboardAct::Package,
+                    replay: true,
+                    name,
+                    now,
+                }) {
+                    self.execute(effect)?;
+                }
+            }
+            Effect::OnboardProgress(flags) => {
+                let progress = crate::onboard::Progress {
+                    calmed: flags.calmed,
+                    named: flags.named,
+                    called: flags.called,
+                    done: flags.done,
+                };
+                if let Err(e) = progress.save(&self.dirs) {
+                    self.logger
+                        .warn("onboard", &format!("保存开箱进度失败：{e}"));
+                }
+            }
+            Effect::OnboardSaveName { name } => {
+                if let Err(e) = crate::onboard::save_name(&self.dirs, &name) {
+                    self.logger.warn("onboard", &format!("保存猫名失败：{e}"));
+                } else {
+                    self.persona.name = name;
+                }
+            }
+            Effect::OnboardSaveLlm => {
+                if let Some((_, call)) = self.pending_onboard_call.take() {
+                    if let Err(e) = crate::onboard::save_llm(&self.dirs, &call) {
+                        self.logger
+                            .warn("onboard", &format!("保存大模型配置失败：{e}"));
+                    } else {
+                        self.reload_llm();
+                    }
+                }
+            }
         }
         Ok(())
     }
@@ -950,10 +992,11 @@ impl App {
 
     /// 后台线程做完的活收尾。主循环每拍调一次。
     pub(super) fn poll_worker(&mut self) {
-        let Some(worker) = self.worker.as_mut() else {
-            return;
+        let outcomes = match self.worker.as_mut() {
+            Some(worker) => worker.poll(),
+            None => return,
         };
-        for done in worker.poll() {
+        for done in outcomes {
             match done {
                 super::worker::SideDone::ReminderAdded(Ok(id)) => {
                     let note = match self.reload_reminders() {
@@ -966,7 +1009,199 @@ impl App {
                     self.logger
                         .warn("tool", &format!("set_reminder 没写进去：{e}"));
                 }
+                super::worker::SideDone::LlmPinged { req_id, result } => {
+                    let matched = self
+                        .pending_onboard_call
+                        .as_ref()
+                        .is_some_and(|(id, _)| *id == req_id);
+                    if !matched {
+                        continue;
+                    }
+                    let outcome = crate::onboard::evaluate_ping(
+                        result.as_ref().map(|_| ()),
+                        &self.persona.name,
+                    );
+                    let (passed, ask_keep, line) = match outcome {
+                        crate::onboard::CallOutcome::Passed { line } => (true, false, line),
+                        crate::onboard::CallOutcome::AskKeep { line } => {
+                            (false, true, line.to_string())
+                        }
+                        crate::onboard::CallOutcome::Failed { line } => {
+                            (false, false, line.to_string())
+                        }
+                    };
+                    if !passed && !ask_keep {
+                        self.pending_onboard_call = None;
+                    }
+                    if let Err(e) = self.feed(vec![Event::OnboardInput {
+                        input: whisker_core::onboard::OnboardInput::CallPingResult {
+                            passed,
+                            ask_keep,
+                            line,
+                        },
+                    }]) {
+                        self.logger
+                            .warn("onboard", &format!("处理探活结果出错：{e}"));
+                    }
+                }
             }
+        }
+    }
+
+    /// 把平台开箱输入窗的动作转成内核输入。
+    pub(super) fn poll_onboard_ui(&mut self) -> io::Result<()> {
+        use whisker_core::onboard::OnboardInput;
+        use whisker_platform::onboard::OnboardUiAction;
+        let actions = self.platform.drain_onboard_ui_actions();
+        for action in actions {
+            match action {
+                OnboardUiAction::NameFocus => {
+                    self.feed(vec![Event::OnboardInput {
+                        input: OnboardInput::FocusNameplate,
+                    }])?;
+                }
+                OnboardUiAction::NameChanged(raw) => {
+                    self.submit_onboard_name(&raw, false)?;
+                }
+                OnboardUiAction::NameConfirm(raw) => {
+                    self.submit_onboard_name(&raw, true)?;
+                }
+                OnboardUiAction::NameSkip => {
+                    self.feed(vec![Event::OnboardInput {
+                        input: OnboardInput::SkipName,
+                    }])?;
+                }
+                OnboardUiAction::CallSubmit {
+                    planet,
+                    key,
+                    base_url,
+                    model,
+                } => {
+                    let Some(planet) = crate::onboard::Planet::parse(&planet) else {
+                        self.feed(vec![Event::OnboardInput {
+                            input: OnboardInput::CallValidationError {
+                                line: "这颗星球没听过".into(),
+                            },
+                        }])?;
+                        continue;
+                    };
+                    self.submit_onboard_call(crate::onboard::Call {
+                        planet,
+                        key,
+                        base_url,
+                        model,
+                    })?;
+                }
+                OnboardUiAction::CallKeep => {
+                    self.feed(vec![Event::OnboardInput {
+                        input: OnboardInput::CallKeep,
+                    }])?;
+                }
+                OnboardUiAction::CallSkip => {
+                    self.pending_onboard_call = None;
+                    self.feed(vec![Event::OnboardInput {
+                        input: OnboardInput::CallSkip,
+                    }])?;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// 校验第三幕名字输入并喂给状态机（Win32 输入框与 `sim-text` 共用）。
+    pub(super) fn submit_onboard_name(&mut self, raw: &str, confirm: bool) -> io::Result<()> {
+        use whisker_core::onboard::OnboardInput;
+        match crate::onboard::check_name(raw, self.font.as_ref()) {
+            Ok(clean) => {
+                if confirm {
+                    self.feed(vec![Event::OnboardInput {
+                        input: OnboardInput::ConfirmName { name: clean },
+                    }])
+                } else {
+                    self.feed(vec![Event::OnboardInput {
+                        input: OnboardInput::SetNameText {
+                            text: clean,
+                            error_line: None,
+                        },
+                    }])
+                }
+            }
+            Err(problem) => {
+                let error_line = problem.line().map(str::to_string);
+                let text = if matches!(problem, crate::onboard::NameProblem::Empty) {
+                    String::new()
+                } else {
+                    raw.trim().to_string()
+                };
+                self.feed(vec![Event::OnboardInput {
+                    input: OnboardInput::SetNameText { text, error_line },
+                }])
+            }
+        }
+    }
+
+    /// 校验第四幕呼叫表单并投递后台探活（Win32 表单与 `sim-call` 共用）。
+    pub(super) fn submit_onboard_call(&mut self, call: crate::onboard::Call) -> io::Result<()> {
+        use whisker_core::onboard::OnboardInput;
+        if self.world.onboard_ui().is_some_and(|u| u.call_busy) {
+            return Ok(());
+        }
+        let provider = match call.to_provider() {
+            Ok(provider) => provider,
+            Err(line) => {
+                return self.feed(vec![Event::OnboardInput {
+                    input: OnboardInput::CallValidationError {
+                        line: line.to_string(),
+                    },
+                }]);
+            }
+        };
+        let req_id = self.next_onboard_ping_id;
+        self.next_onboard_ping_id = self.next_onboard_ping_id.wrapping_add(1).max(1);
+        self.pending_onboard_call = Some((req_id, call));
+        self.feed(vec![Event::OnboardInput {
+            input: OnboardInput::CallStart,
+        }])?;
+        let queued = self
+            .worker
+            .as_ref()
+            .is_some_and(|w| w.ping_llm(req_id, provider));
+        if !queued {
+            self.pending_onboard_call = None;
+            self.feed(vec![Event::OnboardInput {
+                input: OnboardInput::CallPingResult {
+                    passed: false,
+                    ask_keep: false,
+                    line: "后台线程不在，呼叫发不出去".into(),
+                },
+            }])?;
+        }
+        Ok(())
+    }
+
+    /// 把内核开箱 UI 快照同步到平台层输入窗，状态没变就不重刷。
+    pub(super) fn sync_onboard_ui(&mut self) {
+        use whisker_core::onboard::OnboardAct;
+        use whisker_platform::onboard::OnboardUiMode;
+        if !self.world.is_onboarding() {
+            self.pending_onboard_call = None;
+        }
+        let desired = match self.world.onboard_ui() {
+            Some(snap) if snap.act == OnboardAct::Nameplate => OnboardUiMode::Nameplate {
+                hint: snap.hint,
+                anchor: self.world.pos,
+            },
+            Some(snap) if snap.act == OnboardAct::Call => OnboardUiMode::Call {
+                busy: snap.call_busy,
+                ask_keep: snap.call_ask_keep,
+                hint: snap.hint,
+                anchor: self.world.pos,
+            },
+            _ => OnboardUiMode::Hidden,
+        };
+        if desired != self.last_onboard_ui {
+            self.platform.sync_onboard_ui(&desired);
+            self.last_onboard_ui = desired;
         }
     }
 

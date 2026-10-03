@@ -7,6 +7,7 @@ mod crash;
 mod instances;
 mod llm_config;
 mod llm_fail;
+mod onboard;
 mod pngutil;
 mod profile;
 mod reminders;

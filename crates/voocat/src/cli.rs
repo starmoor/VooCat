@@ -31,6 +31,9 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   sim-session         测试用：注入锁屏等事件，--what lock|unlock|connect|disconnect|suspend|resume|boot [--ago-ms 毫秒]
   sim-clock           测试用：把时区偏移整个换成 --offset-secs 秒，28800 是北京时间 [--secs 600]
   sim-password        测试用：注入密码框焦点信号，on|off [--id 实例]
+  sim-onboard         测试用：启动或跳转开箱幕次，[--act package|flee|calm|nameplate|call|settle] [--replay]
+  sim-text            测试用：向第三幕铭牌注入输入，[--text 字] [--confirm] [--focus] [--skip]
+  sim-call            测试用：向第四幕呼叫喵星注入提交，[--planet glm|deepseek|custom] [--key 密钥] [--base-url 地址] [--model 模型] [--keep] [--skip]
   sim-tool            测试用：调一个工具，走大模型调用的同一条路，--name 名 [--args JSON]，--id 选实例
   mod list            列出实例装了的 mod，没装上的附原因，--id 选实例
   mod reload          让实例重读 mods 目录，--id 选实例
@@ -481,6 +484,25 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
         Some("sim-release") => run_command(
             commands::control::sim_release,
             &Opts::parse(&tail, &["id"], &[])?,
+            json,
+        ),
+        Some("sim-onboard") => run_command(
+            commands::control::sim_onboard,
+            &Opts::parse(&tail, &["id", "act"], &["replay"])?,
+            json,
+        ),
+        Some("sim-text") => run_command(
+            commands::control::sim_text,
+            &Opts::parse(&tail, &["id", "text"], &["confirm", "skip", "focus"])?,
+            json,
+        ),
+        Some("sim-call") => run_command(
+            commands::control::sim_call,
+            &Opts::parse(
+                &tail,
+                &["id", "planet", "key", "base-url", "model"],
+                &["keep", "skip"],
+            )?,
             json,
         ),
         Some("frame") => run_command(

@@ -83,6 +83,11 @@ pub fn atomic_write(path: &std::path::Path, bytes: &[u8]) -> io::Result<()> {
             }
         }
     }
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
+        std::fs::create_dir_all(parent)?;
+    }
     let mut guard = TmpGuard(tmp.clone(), false);
     let mut file = std::fs::File::create(&tmp)?;
     file.write_all(bytes)?;

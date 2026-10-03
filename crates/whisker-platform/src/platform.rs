@@ -110,4 +110,12 @@ pub trait Platform: Send + Sync {
 
     /// 若调试窗口正在显示，刷新其中的实时数值。
     fn update_debug_window(&self, _snap: &crate::debug::DebugSnapshot) {}
+
+    /// 同步开箱交互窗的显示模式与内容（隐藏、第三幕铭牌输入、第四幕呼叫喵星表单）。
+    fn sync_onboard_ui(&self, _mode: &crate::onboard::OnboardUiMode) {}
+
+    /// 取走用户在开箱交互窗里触发的操作。
+    fn drain_onboard_ui_actions(&self) -> Vec<crate::onboard::OnboardUiAction> {
+        Vec::new()
+    }
 }

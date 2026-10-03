@@ -105,6 +105,27 @@ pub(super) enum Control {
         facing_left: bool,
         secs: u64,
     },
+    /// 测试用：启动或跳转到指定开箱幕次。
+    SimOnboard {
+        act: whisker_core::onboard::OnboardAct,
+        replay: Option<bool>,
+    },
+    /// 测试用：向第三幕鱼形铭牌注入聚焦、打字、确认或跳过。
+    SimText {
+        text: Option<String>,
+        confirm: bool,
+        skip: bool,
+        focus: bool,
+    },
+    /// 测试用：向第四幕呼叫喵星注入提交、先留着或跳过。
+    SimCall {
+        planet: Option<String>,
+        key: String,
+        base_url: String,
+        model: String,
+        keep: bool,
+        skip: bool,
+    },
 }
 
 pub(super) fn error(message: &str) -> Value {
@@ -328,6 +349,67 @@ pub(super) fn parse(line: &str) -> Result<Control, String> {
                 head,
                 facing_left,
                 secs,
+            })
+        }
+        "sim-onboard" => {
+            let act = match value.get("act").and_then(Value::as_str) {
+                None => whisker_core::onboard::OnboardAct::Package,
+                Some(raw) => whisker_core::onboard::OnboardAct::parse(raw)
+                    .ok_or_else(|| format!("sim-onboard 的 act 不认识：{raw}"))?,
+            };
+            let replay = value.get("replay").and_then(Value::as_bool);
+            Ok(Control::SimOnboard { act, replay })
+        }
+        "sim-text" => {
+            let text = value
+                .get("text")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let confirm = value
+                .get("confirm")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+            let skip = value.get("skip").and_then(Value::as_bool).unwrap_or(false);
+            let focus = value.get("focus").and_then(Value::as_bool).unwrap_or(false);
+            if text.is_none() && !skip && !focus {
+                return Err("sim-text 需要 text、focus 或 skip".into());
+            }
+            Ok(Control::SimText {
+                text,
+                confirm,
+                skip,
+                focus,
+            })
+        }
+        "sim-call" => {
+            let keep = value.get("keep").and_then(Value::as_bool).unwrap_or(false);
+            let skip = value.get("skip").and_then(Value::as_bool).unwrap_or(false);
+            let planet = value
+                .get("planet")
+                .and_then(Value::as_str)
+                .map(str::to_string);
+            let key = value
+                .get("key")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let base_url = value
+                .get("base_url")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            let model = value
+                .get("model")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .to_string();
+            Ok(Control::SimCall {
+                planet,
+                key,
+                base_url,
+                model,
+                keep,
+                skip,
             })
         }
         other => Err(format!("未知命令 {other:?}")),
@@ -556,6 +638,99 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
                 Some(e) => error(&format!("注入会话事件出错：{e}")),
                 None => json!({"ok": true}),
             }
+        }
+        Control::SimOnboard { act, replay } => {
+            let now = app.clock.mono();
+            let ev = if replay.is_some() || !app.world.is_onboarding() {
+                app.pending_onboard_call = None;
+                Event::OnboardStart {
+                    act,
+                    replay: replay.unwrap_or(false),
+                    name: app.persona.name.clone(),
+                    now,
+                }
+            } else {
+                Event::OnboardInput {
+                    input: whisker_core::onboard::OnboardInput::JumpAct(act),
+                }
+            };
+            if let Err(e) = app.feed(vec![ev]) {
+                return error(&format!("切换开箱幕次出错：{e}"));
+            }
+            app.sync_onboard_ui();
+            json!({
+                "ok": true,
+                "onboard": app.world.onboard_act().map(whisker_core::onboard::OnboardAct::as_str),
+                "speech": app.world.speech(app.clock.mono()),
+            })
+        }
+        Control::SimText {
+            text,
+            confirm,
+            skip,
+            focus,
+        } => {
+            let res = if skip {
+                app.feed(vec![Event::OnboardInput {
+                    input: whisker_core::onboard::OnboardInput::SkipName,
+                }])
+            } else if let Some(text) = text {
+                app.submit_onboard_name(&text, confirm)
+            } else if focus {
+                app.feed(vec![Event::OnboardInput {
+                    input: whisker_core::onboard::OnboardInput::FocusNameplate,
+                }])
+            } else {
+                Ok(())
+            };
+            if let Err(e) = res {
+                return error(&format!("注入铭牌输入出错：{e}"));
+            }
+            app.sync_onboard_ui();
+            json!({
+                "ok": true,
+                "onboard": app.world.onboard_act().map(whisker_core::onboard::OnboardAct::as_str),
+                "speech": app.world.speech(app.clock.mono()),
+            })
+        }
+        Control::SimCall {
+            planet,
+            key,
+            base_url,
+            model,
+            keep,
+            skip,
+        } => {
+            let res = if skip {
+                app.pending_onboard_call = None;
+                app.feed(vec![Event::OnboardInput {
+                    input: whisker_core::onboard::OnboardInput::CallSkip,
+                }])
+            } else if keep {
+                app.feed(vec![Event::OnboardInput {
+                    input: whisker_core::onboard::OnboardInput::CallKeep,
+                }])
+            } else {
+                let raw_planet = planet.as_deref().unwrap_or("glm");
+                let Some(parsed) = crate::onboard::Planet::parse(raw_planet) else {
+                    return error(&format!("sim-call 的 planet 不认识：{raw_planet}"));
+                };
+                app.submit_onboard_call(crate::onboard::Call {
+                    planet: parsed,
+                    key,
+                    base_url,
+                    model,
+                })
+            };
+            if let Err(e) = res {
+                return error(&format!("注入呼叫喵星出错：{e}"));
+            }
+            app.sync_onboard_ui();
+            json!({
+                "ok": true,
+                "onboard": app.world.onboard_act().map(whisker_core::onboard::OnboardAct::as_str),
+                "speech": app.world.speech(app.clock.mono()),
+            })
         }
     }
 }

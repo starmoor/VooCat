@@ -17,6 +17,7 @@ mod builtin;
 mod llm_fail;
 mod mod_tools;
 mod mods;
+mod onboard;
 
 /// 假窗口背后的脚本：测试往里塞事件，窗口倒出来；弹过几次菜单、被挪到过哪里也记在这里。
 #[derive(Default)]
@@ -189,6 +190,9 @@ pub(super) fn app(
         },
         log_path: String::new(),
         pipe_death: None,
+        pending_onboard_call: None,
+        next_onboard_ping_id: 1,
+        last_onboard_ui: whisker_platform::onboard::OnboardUiMode::Hidden,
     };
     (app, control_rx)
 }

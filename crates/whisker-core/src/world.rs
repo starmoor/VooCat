@@ -13,7 +13,8 @@ use crate::{
     geom::{Point, Rect},
     logging::LogLevel,
     mind::{Mind, MindContext},
-    perceive::{MouseKind, Perception, Signal},
+    onboard::{OnboardAct, OnboardState, OnboardStep, OnboardUiSnapshot, OnboardVisual},
+    perceive::{Lifecycle, MouseKind, Perception, Signal},
     stats::{Action, BodyState, Stats},
     time::local_parts,
     time::{MonoMs, UnixMs},
@@ -27,6 +28,7 @@ pub const MENU_ITEMS: &[&str] = &[
     "玩一会儿",
     "给零食",
     "调试面板…",
+    "再看一次开箱",
     "设置…",
     "退出 VooCat",
 ];
@@ -59,9 +61,10 @@ const GAZE_SMOOTH_TAU_MS: f32 = 28.0;
 /// 超过这个时间间隔（如暂停或跳帧）直接贴合目标姿态，不做拖影。
 const POSE_SNAP_GAP_MS: u64 = 250;
 
-/// 右键菜单里“调试面板…”、“设置…”与“退出”的下标。
+/// 右键菜单里“调试面板…”、“再看一次开箱”、“设置…”与“退出”的下标。
 pub const MENU_DEBUG: usize = MENU_ACTIONS.len();
-pub const MENU_SETTINGS: usize = MENU_DEBUG + 1;
+pub const MENU_REPLAY_ONBOARD: usize = MENU_DEBUG + 1;
+pub const MENU_SETTINGS: usize = MENU_REPLAY_ONBOARD + 1;
 pub const MENU_QUIT: usize = MENU_SETTINGS + 1;
 /// 气泡里一句话最多这么多字，再长会盖住猫。
 pub const MAX_SPEECH_CHARS: usize = 48;
@@ -126,6 +129,8 @@ pub struct World {
     peers: Vec<PeerCat>,
     /// 外部显式指定的注视目标（优先于同伴对看）。
     explicit_look: Option<Point>,
+    /// 首次开箱或重播开箱的五幕状态机。存在期间屏蔽日常行为、心思与拖动。
+    onboard: Option<OnboardState>,
 }
 
 impl World {
@@ -161,6 +166,7 @@ impl World {
             scale: 1.0,
             peers: Vec::new(),
             explicit_look: None,
+            onboard: None,
         };
         world.pos = world.clamped(pos);
         world.home_area = world.area();
@@ -240,9 +246,32 @@ impl World {
         )
     }
 
-    /// 动画帧的间隔：动作与眨眼 60fps，醒着待机 30fps，深睡 12fps。
+    /// 是否处于首次开箱或重播开箱流程。
+    pub fn is_onboarding(&self) -> bool {
+        self.onboard.is_some()
+    }
+
+    /// 当前开箱所在的幕。
+    pub fn onboard_act(&self) -> Option<OnboardAct> {
+        self.onboard.as_ref().map(OnboardState::act)
+    }
+
+    /// 当前开箱的道具渲染参数。
+    pub fn onboard_visual(&self) -> Option<OnboardVisual> {
+        self.onboard.as_ref().map(OnboardState::visual)
+    }
+
+    /// 当前开箱交互窗同步快照。
+    pub fn onboard_ui(&self) -> Option<OnboardUiSnapshot> {
+        self.onboard.as_ref().map(OnboardState::ui_snapshot)
+    }
+
+    /// 动画帧的间隔：动作、开箱与眨眼 60fps，醒着待机 30fps，深睡 12fps。
     fn frame_interval(&self) -> u64 {
-        if self.behavior.is_animated() || self.cover.is_animating(self.last_tick) {
+        if self.onboard.is_some()
+            || self.behavior.is_animated()
+            || self.cover.is_animating(self.last_tick)
+        {
             ANIM_FRAME_MS
         } else if self.anim.is_blinking() {
             BLINK_FRAME_MS
@@ -283,8 +312,11 @@ impl World {
         last_tick.is_none_or(|last_tick| self.ms_until_frame(last_tick, now) == 0)
     }
 
-    /// 未经平滑的目标姿态：呼吸、眨眼、视线来自动画层，动作来自行为层，捂眼叠加在最上层。
+    /// 未经平滑的目标姿态：呼吸、眨眼、视线来自动画层，开箱或行为层提供动作，捂眼叠加在最上层。
     fn raw_pose(&self, now: MonoMs) -> crate::pose::Pose {
+        if let Some(ob) = &self.onboard {
+            return ob.pose(&self.anim.pose(now));
+        }
         let mut pose = self.behavior.pose(now, &self.anim.pose(now));
         if self.cover.is_active() {
             let (cover_eyes, cover_peek) = self.cover.pose_values(now);
@@ -410,6 +442,9 @@ impl World {
 
     /// 此刻该显示的话。
     pub fn speech(&self, now: MonoMs) -> Option<&str> {
+        if let Some(ob) = &self.onboard {
+            return ob.speech();
+        }
         self.behavior
             .bubble
             .as_ref()
@@ -430,6 +465,16 @@ impl World {
                 self.sync_click_through()
             }
             Event::DragStart { .. } => {
+                if self.onboard.is_some() {
+                    let area = self.area();
+                    let size = self.size;
+                    let step = self
+                        .onboard
+                        .as_mut()
+                        .map(|ob| ob.on_cat_click(area, size))
+                        .unwrap_or_default();
+                    return self.apply_onboard_step(step);
+                }
                 self.dragging = true;
                 // 状态与发出去的效果一起改，之后的光标事件与节拍才不会重复发同一条效果。
                 self.click_through = false;
@@ -478,6 +523,11 @@ impl World {
                 self.head_offset = head_offset;
                 self.pos = self.clamped(self.pos);
                 self.move_nest_with_the_window();
+                let area = self.area();
+                let size = self.size;
+                if let Some(ob) = &mut self.onboard {
+                    ob.on_layout(area, size);
+                }
                 vec![Effect::MoveWindow { pos: self.pos }]
             }
             Event::MenuRequest => vec![Effect::ShowMenu],
@@ -532,6 +582,10 @@ impl World {
                 self.cover.tick(mono);
                 self.sync_password_cover(mono);
                 self.perception.tick(mono, now, idle_ms, &mut self.signals);
+                if self.onboard.is_some() {
+                    self.seen = self.signals.len();
+                    return self.usage_effects();
+                }
                 // 睡觉时按睡觉的速率演化数值。
                 let body = if self.behavior.current == Behavior::Sleep {
                     BodyState::Sleeping
@@ -613,6 +667,17 @@ impl World {
             }
             Event::Lifecycle { what, now } => {
                 self.perception.lifecycle(what, now, &mut self.signals);
+                if let Some(ob) = &mut self.onboard {
+                    match what {
+                        Lifecycle::Lock | Lifecycle::RemoteDisconnect | Lifecycle::Suspend => {
+                            ob.set_paused(true, self.last_tick);
+                        }
+                        Lifecycle::Unlock | Lifecycle::RemoteConnect | Lifecycle::Resume => {
+                            ob.set_paused(false, self.last_tick);
+                        }
+                        Lifecycle::Boot => {}
+                    }
+                }
                 self.usage_effects()
             }
             Event::Windows(list) => {
@@ -620,7 +685,9 @@ impl World {
                 vec![]
             }
             Event::Action(action) => {
-                self.stats.apply(action);
+                if self.onboard.is_none() {
+                    self.stats.apply(action);
+                }
                 vec![]
             }
             Event::InputAvailable(available) => {
@@ -640,11 +707,20 @@ impl World {
                 if item == MENU_DEBUG {
                     return vec![Effect::ShowDebug];
                 }
+                if item == MENU_REPLAY_ONBOARD {
+                    if self.onboard.as_ref().is_some_and(|ob| !ob.is_replay()) {
+                        return vec![];
+                    }
+                    return vec![Effect::ReplayOnboard];
+                }
                 if item == MENU_SETTINGS {
                     return vec![Effect::ShowSettings];
                 }
                 if item == MENU_QUIT {
                     return self.quit("menu");
+                }
+                if self.onboard.is_some() {
+                    return vec![];
                 }
                 // 被摸被喂的时候猫可能在睡，先叫醒再说。
                 if let Some(action) = MENU_ACTIONS.get(item).copied() {
@@ -669,7 +745,7 @@ impl World {
                 behavior,
                 now: mono,
             } => {
-                if self.cover.is_active() {
+                if self.cover.is_active() || self.onboard.is_some() {
                     return vec![];
                 }
                 // 只放行短动作，不许从外面把猫塞进睡觉或追逐。
@@ -699,8 +775,63 @@ impl World {
                 self.mind.back_from_sleep(slept_ms);
                 vec![]
             }
+            Event::OnboardStart {
+                act,
+                replay,
+                name,
+                now,
+            } => {
+                self.dragging = false;
+                let area = self.area();
+                let size = self.size;
+                let (st, pos) = OnboardState::new(act, replay, name, area, size, now);
+                self.pos = self.clamped(pos);
+                self.onboard = Some(st);
+                self.smoothed_pose = None;
+                vec![Effect::MoveWindow { pos: self.pos }]
+            }
+            Event::OnboardInput { input } => {
+                let cursor = self.cursor.or(self.perception.cursor);
+                let area = self.area();
+                let size = self.size;
+                let step = self
+                    .onboard
+                    .as_mut()
+                    .map(|ob| ob.handle_input(input, cursor, area, size))
+                    .unwrap_or_default();
+                self.apply_onboard_step(step)
+            }
             Event::Quit { reason } => self.quit(&reason),
         }
+    }
+
+    fn apply_onboard_step(&mut self, step: OnboardStep) -> Vec<Effect> {
+        let mut effects = Vec::new();
+        if let Some(pos) = step.move_to {
+            let pos = self.clamped(pos);
+            if pos != self.pos {
+                self.pos = pos;
+                effects.push(Effect::MoveWindow { pos });
+            }
+        }
+        if let Some(name) = step.save_name {
+            effects.push(Effect::OnboardSaveName { name });
+        }
+        if step.save_llm {
+            effects.push(Effect::OnboardSaveLlm);
+        }
+        if let Some(flags) = step.progress {
+            effects.push(Effect::OnboardProgress(flags));
+        }
+        if step.finished
+            && let Some(ob) = self.onboard.take()
+        {
+            if !ob.is_replay() {
+                self.behavior.nest = self.clamped(ob.nest());
+            }
+            self.smoothed_pose = None;
+        }
+        effects
     }
 
     /// 定稿的焦点时段变成持久化效果。写不写盘由运行时决定。
@@ -763,6 +894,19 @@ impl World {
 
     fn tick(&mut self, now: MonoMs) -> Vec<Effect> {
         self.last_tick = now;
+        let mut onboard_effects = Vec::new();
+        if self.onboard.is_some() {
+            let cursor = self.cursor.or(self.perception.cursor);
+            let area = self.area();
+            let size = self.size;
+            let scale = self.scale;
+            let step = self
+                .onboard
+                .as_mut()
+                .map(|ob| ob.tick(now, cursor, area, size, scale))
+                .unwrap_or_default();
+            onboard_effects = self.apply_onboard_step(step);
+        }
         self.cover.tick(now);
         self.sync_password_cover(now);
         self.sync_external_gaze();
@@ -797,7 +941,8 @@ impl World {
             smoothed.gaze_y = 0.0;
         }
         self.smoothed_pose = Some((now, smoothed));
-        let mut effects = self.sync_click_through();
+        let mut effects = onboard_effects;
+        effects.extend(self.sync_click_through());
         effects.push(Effect::Present);
         effects
     }

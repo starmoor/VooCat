@@ -63,6 +63,12 @@ impl Font {
     }
 }
 
+/// 字体里有没有这个字。没有的字画出来是方框，开箱刻名字前要先问一句。
+/// 不少字体里空白没有字形，问之前把空白跳过。
+pub fn has_glyph(font: &Font, ch: char) -> bool {
+    font.font().glyph_id(ch).0 != 0
+}
+
 /// 排好版的一段话。尺寸单位是逻辑像素。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Layout {

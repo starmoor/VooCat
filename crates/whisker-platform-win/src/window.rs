@@ -206,6 +206,9 @@ pub fn pump(timeout_ms: u32) -> bool {
         wait_high_res(timeout_ms);
         let mut msg = MSG::default();
         while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+            if crate::onboard_input::is_dialog_message(&mut msg) {
+                continue;
+            }
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
@@ -268,6 +271,7 @@ impl Drop for LayeredWindow {
     fn drop(&mut self) {
         // 释放实时调试窗口（如果曾打开过）。
         crate::debug_window::destroy();
+        crate::onboard_input::destroy();
         // 先卸掉系统托盘图标，避免窗口销毁后托盘留下幽灵图标。
         let _ = TRAY.try_with(|slot| slot.borrow_mut().take());
         // SAFETY: 这些句柄都由本对象创建并独占持有。

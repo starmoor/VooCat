@@ -10,6 +10,7 @@ pub mod gaze;
 pub mod geom;
 pub mod logging;
 pub mod mind;
+pub mod onboard;
 pub mod paths;
 pub mod perceive;
 pub mod pose;

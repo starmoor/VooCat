@@ -135,17 +135,17 @@ fn resolve(
     let provider = config.provider.trim().to_ascii_lowercase();
     // 先认服务商再找 key。反过来会报“环境变量 API_KEY 也没有”，把人引去改环境变量。
     match provider.as_str() {
-        "glm" | "zhipu" | "bigmodel" | "deepseek" => {}
+        "glm" | "zhipu" | "bigmodel" | "deepseek" | "custom" => {}
         "" => {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "llm.toml 没写 provider，可用 glm、deepseek",
+                "llm.toml 没写 provider，可用 glm、deepseek、custom",
             ));
         }
         other => {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                format!("不认识的服务商 {other}，可用 glm、deepseek"),
+                format!("不认识的服务商 {other}，可用 glm、deepseek、custom"),
             ));
         }
     }
@@ -160,11 +160,30 @@ fn resolve(
                 ),
             )
         })?;
-    let mut resolved = Provider::preset(&provider, &key).expect("上面认过服务商");
-    if let Some(model) = non_empty(config.model) {
+    let model = non_empty(config.model);
+    let base = non_empty(config.base_url);
+    let mut resolved = if provider == "custom" {
+        let missing = |what: &str| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("provider = \"custom\" 时要写 {what}"),
+            )
+        };
+        Provider {
+            name: "custom".into(),
+            base_url: parse_base_url(base.as_deref().ok_or_else(|| missing("base_url"))?)
+                .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?,
+            api_key: key.clone(),
+            model: model.clone().ok_or_else(|| missing("model"))?,
+            extra: serde_json::Map::new(),
+        }
+    } else {
+        Provider::preset(&provider, &key).expect("上面认过服务商")
+    };
+    if let Some(model) = model {
         resolved.model = model;
     }
-    if let Some(base) = non_empty(config.base_url) {
+    if let Some(base) = base {
         // 地址哪里不对在这里就说清楚。留到请求时才报，日志里只有一句看不出原因的网络错误。
         // 明文的 http:// 是允许的，自建的本地兼容服务常是它。
         resolved.base_url = parse_base_url(&base)
@@ -243,11 +262,11 @@ pub fn save(dirs: &AppDirs, input: &LlmConfig, keep_existing_key: bool) -> io::R
     let provider = next.provider.trim().to_ascii_lowercase();
     if !provider.is_empty() {
         match provider.as_str() {
-            "glm" | "zhipu" | "bigmodel" | "deepseek" => next.provider = provider,
+            "glm" | "zhipu" | "bigmodel" | "deepseek" | "custom" => next.provider = provider,
             other => {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
-                    format!("不认识的服务商 {other}，可用 glm、deepseek"),
+                    format!("不认识的服务商 {other}，可用 glm、deepseek、custom"),
                 ));
             }
         }

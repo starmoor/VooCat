@@ -130,4 +130,12 @@ impl Platform for WinPlatform {
     fn update_debug_window(&self, snap: &whisker_platform::debug::DebugSnapshot) {
         crate::debug_window::update(snap);
     }
+
+    fn sync_onboard_ui(&self, mode: &whisker_platform::onboard::OnboardUiMode) {
+        crate::onboard_input::sync(mode);
+    }
+
+    fn drain_onboard_ui_actions(&self) -> Vec<whisker_platform::onboard::OnboardUiAction> {
+        crate::onboard_input::drain_actions()
+    }
 }

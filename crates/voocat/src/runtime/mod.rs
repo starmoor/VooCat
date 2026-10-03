@@ -193,6 +193,12 @@ struct App {
     /// 控制通道的线程只在出错时退出，退出前把原因写在这里。还没写就是还在服务，写过了记一句就置回 None。
     /// headless 与测试没有控制通道。
     pipe_death: Option<Arc<OnceLock<String>>>,
+    /// 首次开箱第四幕正在探活或等待「先留着」确认的呼叫参数及请求序号。
+    pending_onboard_call: Option<(u64, crate::onboard::Call)>,
+    /// 下一个开箱探活请求序号，用于过滤过期异步回包。
+    next_onboard_ping_id: u64,
+    /// 上一次同步给平台层开箱输入窗的模式，避免每帧重复刷 Win32 控件。
+    last_onboard_ui: whisker_platform::onboard::OnboardUiMode,
 }
 
 pub fn run(opts: RunOptions) -> io::Result<i32> {
@@ -445,6 +451,9 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         log_path: display_path(&log_path),
         monitor,
         pipe_death,
+        pending_onboard_call: None,
+        next_onboard_ping_id: 1,
+        last_onboard_ui: whisker_platform::onboard::OnboardUiMode::Hidden,
     };
     app.try_become_hub(false);
     app.note_mod_reports(&mod_reports);
@@ -517,6 +526,28 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
     }
     // mod 的工具与人设进脑子。没配大模型时这步什么都不做。
     app.sync_mod_context();
+    // 首次运行或上次开箱没走完时进入开箱状态机（headless 跳过，测试可通过 sim-onboard 显式进入）。
+    if !opts.headless {
+        let progress = crate::onboard::Progress::load(&app.dirs);
+        if !progress.done {
+            let act = if !progress.calmed {
+                whisker_core::onboard::OnboardAct::Package
+            } else if !progress.named {
+                whisker_core::onboard::OnboardAct::Nameplate
+            } else if !progress.called {
+                whisker_core::onboard::OnboardAct::Call
+            } else {
+                whisker_core::onboard::OnboardAct::Settle
+            };
+            app.feed(vec![Event::OnboardStart {
+                act,
+                replay: false,
+                name: app.persona.name.clone(),
+                now: app.clock.mono(),
+            }])?;
+            app.sync_onboard_ui();
+        }
+    }
 
     // None 表示还没节拍过。
     let mut last_tick: Option<MonoMs> = None;
@@ -581,6 +612,8 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
     }
     app.logger
         .info("run", &format!("退出，共上屏 {} 帧", app.frames));
+    app.platform
+        .sync_onboard_ui(&whisker_platform::onboard::OnboardUiMode::Hidden);
     drop(app.surface);
     // 先放开请求通道。退出前这 200 毫秒里再来的请求，管道线程立刻回“实例正在退出”；
     // 不放的话它排进一条再没人读的队列，命令行干等到断连，报出来的是“没有回应”。
@@ -597,7 +630,16 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
 /// 头部位置里带着气泡区的 96，只有整窗才对得上。
 fn render(app: &App, pose: &Pose) -> io::Result<Frame> {
     let speech = app.font.as_ref().and(app.world.speech(app.clock.mono()));
-    scene::render(pose, &app.look, speech, app.font.as_ref(), app.scale).map(|scene| scene.frame)
+    let onboard = app.world.onboard_visual();
+    scene::render_with_onboard(
+        pose,
+        &app.look,
+        speech,
+        onboard.as_ref(),
+        app.font.as_ref(),
+        app.scale,
+    )
+    .map(|scene| scene.frame)
 }
 
 /// 开窗前的第一帧：默认姿态的猫站在整窗里，没有话，所以用不着字体。
@@ -672,6 +714,7 @@ impl App {
         self.poll_worker();
         let ui_events = self.collect_ui();
         self.feed(ui_events)?;
+        self.poll_onboard_ui()?;
         if self.relayout_requested {
             self.relayout_requested = false;
             self.monitors_changed()?;
@@ -710,14 +753,20 @@ impl App {
             *last_tick = Some(now);
         }
         self.feed(events)?;
+        self.sync_onboard_ui();
         // 心思在内核里已经读过信号。取出来转给订阅了 signal 的 mod；取走的只有心思看过的那一段，
-        // 不取会越攒越多。
+        // 不取会越攒越多。开箱期间不派发给 mod。
+        let onboarding = self.world.is_onboarding();
         for signal in self.world.take_signals() {
-            self.mod_signal(&signal);
+            if !onboarding {
+                self.mod_signal(&signal);
+            }
         }
         if ticked {
-            self.mod_timers(now);
-            self.flush_mod_speech();
+            if !onboarding {
+                self.mod_timers(now);
+                self.flush_mod_speech();
+            }
             self.maybe_update_debug_window(now, false);
         }
         Ok(())

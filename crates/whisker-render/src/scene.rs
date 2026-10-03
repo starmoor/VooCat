@@ -2,12 +2,16 @@
 
 use std::io;
 
-use whisker_core::pose::{CAT_TOP, HEAD_CENTER, Pose, SCENE_SIZE};
+use whisker_core::{
+    onboard::OnboardVisual,
+    pose::{CAT_TOP, HEAD_CENTER, Pose, SCENE_SIZE},
+};
 
 use crate::{
     bubble::{self, BubbleStyle},
     canvas::Canvas,
     cat::{self, Look},
+    props,
     text::{self, Font},
 };
 
@@ -33,28 +37,111 @@ pub fn render(
     font: Option<&Font>,
     scale: f32,
 ) -> io::Result<Scene> {
+    render_with_onboard(pose, look, speech, None, font, scale)
+}
+
+/// 画一整窗，并叠加首次开箱道具（包裹、鱼形铭牌、罐头电话与信号波纹）。
+pub fn render_with_onboard(
+    pose: &Pose,
+    look: &Look,
+    speech: Option<&str>,
+    onboard: Option<&OnboardVisual>,
+    font: Option<&Font>,
+    scale: f32,
+) -> io::Result<Scene> {
     let (w, h) = (SCENE_SIZE.0 as u32, SCENE_SIZE.1 as u32);
     let mut cv = Canvas::new(w, h, scale).ok_or_else(|| io::Error::other("窗口尺寸非法"))?;
-    let bubble_tail = match speech.filter(|s| !s.trim().is_empty()).zip(font) {
-        Some((text, font)) => {
-            let bubble = fit_bubble(text, font, scale)?;
-            // 尾巴对着头：朝左时头在窗口的另一半。
+    let draw_pkg = |cv: &mut Canvas, pkg: &whisker_core::onboard::PackageVisual| {
+        let p = props::Package {
+            lift: pkg.lift * 96.0,
+            squash: pkg.squash,
+            tilt: pkg.tilt,
+            open: pkg.open,
+            dust: pkg.dust,
+        };
+        let label = pkg
+            .show_label
+            .then_some(font)
+            .flatten()
+            .map(|f| (f, "喵星寄"));
+        props::draw_package(cv, look, p, label, (pkg.offset_x, CAT_TOP));
+    };
+
+    if let Some(ob) = onboard
+        && let Some(pkg) = &ob.package
+        && !pkg.in_front_of_cat
+    {
+        draw_pkg(&mut cv, pkg);
+    }
+
+    let show_cat = onboard.is_none_or(|ob| ob.show_cat);
+    if show_cat {
+        cat::draw_at(&mut cv, pose, look, (0.0, CAT_TOP))
+            .ok_or_else(|| io::Error::other("猫没画出来"))?;
+    }
+
+    if let Some(ob) = onboard {
+        if let Some(pkg) = &ob.package
+            && pkg.in_front_of_cat
+        {
+            draw_pkg(&mut cv, pkg);
+        }
+        if let Some(tag) = &ob.tag {
+            let t = props::Tag {
+                engrave: tag.engrave,
+                tilt: tag.tilt,
+            };
+            props::draw_tag(
+                &mut cv,
+                look,
+                t,
+                &tag.name,
+                font,
+                (SCENE_SIZE.0 / 2.0, 52.0),
+            );
+        }
+        if let Some(call) = &ob.call {
+            props::draw_can(&mut cv, look, (38.0, CAT_TOP + 150.0));
+            props::draw_string(
+                &mut cv,
+                look,
+                (48.0, CAT_TOP + 106.0),
+                (136.0, CAT_TOP + 96.0),
+                22.0,
+            );
             let head_x = if pose.flip {
                 SCENE_SIZE.0 - HEAD_CENTER.0
             } else {
                 HEAD_CENTER.0
             };
-            // 气泡不会比窗口宽，但 clamp 的上下界仍要防着颠倒。
-            let max_x = (SCENE_SIZE.0 - bubble.width - BUBBLE_MARGIN).max(BUBBLE_MARGIN);
-            let x = (head_x - bubble.width / 2.0).clamp(BUBBLE_MARGIN, max_x);
-            let y = bubble_top(bubble.height);
-            cv.paste(&bubble.pixmap, x, y);
-            Some((x + bubble.tail.0, y + bubble.tail.1))
+            props::draw_waves(&mut cv, (head_x, CAT_TOP + 18.0), call.phase, call.signal);
         }
-        None => None,
+    }
+
+    // 第三幕鱼形铭牌占着气泡区，只有出错提示或确认话术才叠加气泡，避免把铭牌盖住。
+    let suppress_hint = onboard
+        .and_then(|ob| ob.tag.as_ref())
+        .is_some_and(|tag| tag.dimmed && speech == Some("点铭牌开始刻"));
+    let bubble_tail = if suppress_hint {
+        None
+    } else {
+        match speech.filter(|s| !s.trim().is_empty()).zip(font) {
+            Some((text, font)) => {
+                let bubble = fit_bubble(text, font, scale)?;
+                let head_x = if pose.flip {
+                    SCENE_SIZE.0 - HEAD_CENTER.0
+                } else {
+                    HEAD_CENTER.0
+                };
+                let max_x = (SCENE_SIZE.0 - bubble.width - BUBBLE_MARGIN).max(BUBBLE_MARGIN);
+                let x = (head_x - bubble.width / 2.0).clamp(BUBBLE_MARGIN, max_x);
+                let y = bubble_top(bubble.height);
+                cv.paste(&bubble.pixmap, x, y);
+                Some((x + bubble.tail.0, y + bubble.tail.1))
+            }
+            None => None,
+        }
     };
-    cat::draw_at(&mut cv, pose, look, (0.0, CAT_TOP))
-        .ok_or_else(|| io::Error::other("猫没画出来"))?;
     Ok(Scene {
         frame: cv.into_frame(),
         bubble_tail,
@@ -205,5 +292,79 @@ mod tests {
         assert_eq!(bubble_top(52.0), 40.0);
         assert_eq!(bubble_top(86.0), BUBBLE_MARGIN);
         assert_eq!(bubble_top(120.0), 0.0);
+    }
+
+    #[test]
+    fn onboard_props_render_distinct_frames_for_package_tag_and_call() {
+        use whisker_core::onboard::{CallVisual, PackageVisual, TagVisual};
+        let look = Look::orange();
+        let pose = Pose::default();
+        let plain = render(&pose, &look, None, None, 1.0).unwrap();
+        let pkg = render_with_onboard(
+            &pose,
+            &look,
+            None,
+            Some(&OnboardVisual {
+                show_cat: false,
+                package: Some(PackageVisual {
+                    lift: 0.0,
+                    squash: 1.0,
+                    tilt: 0.0,
+                    open: 0.0,
+                    dust: 0.5,
+                    offset_x: 0.0,
+                    show_label: true,
+                    in_front_of_cat: true,
+                }),
+                tag: None,
+                call: None,
+            }),
+            None,
+            1.0,
+        )
+        .unwrap();
+        assert!(pkg.frame.opaque_bounds().is_some());
+        assert_ne!(pkg.frame.rgba, plain.frame.rgba);
+
+        let tag = render_with_onboard(
+            &pose,
+            &look,
+            None,
+            Some(&OnboardVisual {
+                show_cat: true,
+                package: None,
+                tag: Some(TagVisual {
+                    name: "团子".into(),
+                    engrave: 1.0,
+                    tilt: 0.0,
+                    dimmed: false,
+                }),
+                call: None,
+            }),
+            None,
+            1.0,
+        )
+        .unwrap();
+        assert_ne!(tag.frame.rgba, plain.frame.rgba);
+
+        let call = render_with_onboard(
+            &pose,
+            &look,
+            None,
+            Some(&OnboardVisual {
+                show_cat: true,
+                package: None,
+                tag: None,
+                call: Some(CallVisual {
+                    phase: 0.3,
+                    signal: 1.0,
+                    calling: false,
+                }),
+            }),
+            None,
+            1.0,
+        )
+        .unwrap();
+        assert_ne!(call.frame.rgba, plain.frame.rgba);
     }
 }

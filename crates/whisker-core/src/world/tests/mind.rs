@@ -335,17 +335,25 @@ fn menu_indexes_outside_the_actions_do_nothing() {
     let mut w = world();
     observe(&mut w, NOON, 0, 0);
     observe(&mut w, NOON + 100, 100, 0);
-    // 调试面板、设置与退出的下标排在全部动作之后，动作的下标永远碰不到它们。
+    // 调试面板、再看一次开箱、设置与退出的下标排在全部动作之后，动作的下标永远碰不到它们。
     assert_eq!(MENU_DEBUG, MENU_ACTIONS.len());
-    assert_eq!(MENU_SETTINGS, MENU_DEBUG + 1);
+    assert_eq!(MENU_REPLAY_ONBOARD, MENU_DEBUG + 1);
+    assert_eq!(MENU_SETTINGS, MENU_REPLAY_ONBOARD + 1);
     assert_eq!(MENU_QUIT, MENU_SETTINGS + 1);
-    assert_eq!(MENU_ITEMS.len(), MENU_ACTIONS.len() + 3);
+    assert_eq!(MENU_ITEMS.len(), MENU_ACTIONS.len() + 4);
     assert_eq!(
         w.handle(Event::Menu {
             item: MENU_DEBUG,
             now: MonoMs(100)
         }),
         vec![Effect::ShowDebug]
+    );
+    assert_eq!(
+        w.handle(Event::Menu {
+            item: MENU_REPLAY_ONBOARD,
+            now: MonoMs(100)
+        }),
+        vec![Effect::ReplayOnboard]
     );
     assert_eq!(
         w.handle(Event::Menu {

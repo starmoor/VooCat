@@ -40,6 +40,10 @@ pub(super) fn status(app: &App) -> Value {
         "pose": pose_json(&pose),
         "perception": perception_json(app),
         "behavior": app.world.behavior().label(),
+        "onboard": app
+            .world
+            .onboard_act()
+            .map(whisker_core::onboard::OnboardAct::as_str),
         // 叫 notes 不叫 memory：同一份 JSON 顶上那个 memory 是进程的内存占用。
         "llm": app.brain
             .as_ref()

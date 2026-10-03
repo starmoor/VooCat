@@ -32,6 +32,16 @@ pub enum Effect {
     ShowDebug,
     /// 打开原生设置面板。
     ShowSettings,
+    /// 右键菜单选择了「再看一次开箱」。
+    ReplayOnboard,
+    /// 开箱进度变化，持久化到 `config/onboard.json`（重播模式不发）。
+    OnboardProgress(crate::onboard::OnboardProgressFlags),
+    /// 第三幕确认名字，写入 `config/persona.toml`（重播模式不发）。
+    OnboardSaveName {
+        name: String,
+    },
+    /// 第四幕探活通过或「先留着」，写入 `config/llm.toml` 并重载大模型（重播模式不发）。
+    OnboardSaveLlm,
     /// 一个焦点时段定稿了，交给持久化。只有传感器中枢会真的写盘。
     RecordUsage(FocusSpan),
     /// 猫想说一句话，说话时顺手做的动作内核已经做了。`text` 只有手动提醒才有内容，而且已经说了；

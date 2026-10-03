@@ -4,6 +4,7 @@ pub mod debug;
 pub mod framing;
 pub mod headless;
 pub mod info;
+pub mod onboard;
 pub mod platform;
 pub mod settings;
 pub mod surface;
