@@ -4,6 +4,7 @@ use super::*;
 #[cfg(test)]
 mod cases {
     use super::*;
+    use whisker_core::pose::BodyMode;
 
     #[test]
     fn neutral_pose_has_pixels_in_expected_places() {
@@ -34,6 +35,58 @@ mod cases {
         assert_eq!((b, r - l), (fb, fr - fl));
         assert_eq!(l, CANVAS as i32 - 1 - fr);
         assert_eq!(t, ft);
+    }
+
+    #[test]
+    fn flipped_ears_head_tilt_and_cover_paws_mirror_without_detaching() {
+        let samples = [
+            Pose {
+                mode: BodyMode::Sit,
+                ear_l: -10.0,
+                ear_r: 19.0,
+                head_dx: 2.5,
+                head_dy: 1.5,
+                ..Pose::default()
+            },
+            Pose {
+                dangle: 1.0,
+                ear_l: -18.0,
+                ear_r: -18.0,
+                head_tilt: 8.5,
+                ..Pose::default()
+            },
+            Pose {
+                mode: BodyMode::Lie,
+                ear_l: -26.0,
+                ear_r: -26.0,
+                head_tilt: 2.0,
+                ..Pose::default()
+            },
+            Pose {
+                mode: BodyMode::Sit,
+                cover_eyes: 1.0,
+                head_tilt: -10.0,
+                ear_l: -12.0,
+                ear_r: 12.0,
+                ..Pose::default()
+            },
+        ];
+        for pose in samples {
+            let normal = render(&pose, &Look::orange(), 1.0).unwrap();
+            let flipped = render(&Pose { flip: true, ..pose }, &Look::orange(), 1.0).unwrap();
+            let (l, t, r, b) = normal.opaque_bounds().unwrap();
+            let (fl, ft, fr, fb) = flipped.opaque_bounds().unwrap();
+            assert!((t - ft).abs() <= 1, "pose={pose:?}: t={t}, ft={ft}");
+            assert!((b - fb).abs() <= 1, "pose={pose:?}: b={b}, fb={fb}");
+            assert!(
+                (l - (CANVAS as i32 - 1 - fr)).abs() <= 1,
+                "pose={pose:?}: l={l}, fr={fr}"
+            );
+            assert!(
+                (r - (CANVAS as i32 - 1 - fl)).abs() <= 1,
+                "pose={pose:?}: r={r}, fl={fl}"
+            );
+        }
     }
 
     #[test]

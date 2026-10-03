@@ -14,6 +14,7 @@ pub mod onboard;
 pub mod paths;
 pub mod perceive;
 pub mod pose;
+pub mod rig;
 pub mod stats;
 pub mod time;
 pub mod usage;

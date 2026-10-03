@@ -15,7 +15,7 @@ use whisker_platform::{
     surface::UiEvent,
 };
 
-use super::{App, ControlRequest, brain, control, render};
+use super::{App, ControlRequest, brain, control, render_rig};
 
 /// 动作类工具：改的是数值或行为。一轮回复里同一种只做一次，见 `use_brain_reply`。
 pub(super) const BODY_TOOLS: &[&str] = &["stretch", "pounce", "drink", "eat"];
@@ -98,6 +98,13 @@ impl App {
                         events.push(Event::CatchUp {
                             elapsed_ms: self.clock.mono().0.saturating_sub(since.0),
                         });
+                    }
+                    // 远程连入、解锁或休眠唤醒后，显示器拓扑、分辨率或 DPI 缩放可能已变化，重新枚举并布局。
+                    if matches!(
+                        what,
+                        SessionEvent::RemoteConnect | SessionEvent::Unlock | SessionEvent::Resume
+                    ) {
+                        self.relayout_requested = true;
                     }
                     events.push(Event::Lifecycle {
                         what: match what {
@@ -213,8 +220,8 @@ impl App {
                     self.logger.info("behavior", behavior.label());
                     self.last_behavior = Some(behavior);
                 }
-                let pose = self.world.pose(now);
-                self.frame = render(self, &pose)?;
+                let rig = self.world.rig_pose(now);
+                self.frame = render_rig(self, &rig)?;
                 self.frames += 1;
                 self.fps_window_frames += 1;
                 let elapsed = now.0.saturating_sub(self.fps_window_start.0);
@@ -589,7 +596,18 @@ impl App {
         }
         self.monitor = index;
         if dpi_changed {
+            let prev_scale = self.scale;
             self.scale = dpi;
+            // 跨不同缩放的显示器拖拽时，按新旧倍率等比换算锚点，避免窗口相对光标跳变。
+            if let Some((ax, ay)) = self.drag_anchor
+                && prev_scale > 0.0
+            {
+                let ratio = dpi / prev_scale;
+                self.drag_anchor = Some((
+                    (ax as f32 * ratio).round() as i32,
+                    (ay as f32 * ratio).round() as i32,
+                ));
+            }
             self.logger.info("run", &format!("缩放变为 {:.2}", dpi));
         }
         self.relayout()
@@ -597,7 +615,7 @@ impl App {
 
     /// 把当前的窗口尺寸、可活动范围、头部位置告诉内核。
     pub(super) fn relayout(&mut self) -> io::Result<()> {
-        let probe = render(self, &self.world.pose(self.clock.mono()))?;
+        let probe = render_rig(self, &self.world.rig_pose(self.clock.mono()))?;
         let size = Point::new(probe.width as i32, probe.height as i32);
         // 每块屏的工作区都交给内核。可活动范围是它们的并集，猫才能被拖到副屏去；
         // 地面线按窗口所在的那块屏算，否则拖到矮屏上会走到屏幕下面。

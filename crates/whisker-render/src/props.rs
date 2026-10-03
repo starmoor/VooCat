@@ -137,20 +137,78 @@ pub fn draw_package(
     };
     let whole = place(Transform::identity());
     let kraft = rgb(0xE6_AB_6B);
-    let kraft_light = rgb(0xF3_BE_80);
+    let kraft_shade = rgb(0xD5_95_54);
+    let kraft_light = rgb(0xF4_C5_88);
     let twine = rgb(0xCE_5B_4E);
 
     draw_dust(cv, whole, p.dust)?;
 
+    // 摇晃震动动感弧线（开箱前晃动得越厉害越明显）
+    if p.tilt.abs() > 2.5 {
+        let a = ((p.tilt.abs() / 14.0).clamp(0.25, 1.0) * 185.0) as u8;
+        let mut shakes = PathBuilder::new();
+        for side in [-1.0f32, 1.0] {
+            let x = CX + side * 74.0;
+            shakes.move_to(x, 86.0);
+            shakes.quad_to(x + side * 7.0, 106.0, x, 126.0);
+        }
+        if let Some(shakes) = shakes.finish() {
+            cv.stroke(&shakes, rgba(0x5B_3F_2B, a), 2.2, whole);
+        }
+    }
+
+    // 开盖瞬间从箱口迸发冲出射线
+    if p.open > 0.25 {
+        let burst = ((p.open - 0.25) / 0.75).clamp(0.0, 1.0);
+        let a = ((1.0 - burst * 0.45) * 190.0) as u8;
+        let mut rays = PathBuilder::new();
+        for (dx, dy, len) in [
+            (-24.0, -18.0, 14.0),
+            (0.0, -24.0, 16.0),
+            (24.0, -18.0, 14.0),
+        ] {
+            let sx = CX + dx;
+            let sy = BOX_T + dy * (0.4 + 0.6 * burst);
+            rays.move_to(sx, sy);
+            rays.line_to(sx + dx * 0.35, sy - len * burst);
+        }
+        if let Some(rays) = rays.finish() {
+            cv.stroke(&rays, rgba(0xF5_B8_41, a), 2.4, whole);
+        }
+    }
+
     // 箱口里面是暗的，翻板一开才看得到，所以先画，被正面和翻板盖住。
     let mouth = canvas::rounded_rect(BOX_L + 5.0, BOX_T - 9.0, BOX_R - 5.0, BOX_T + 10.0, 4.0)?;
-    cv.outlined(&mouth, rgb(0x5B_3F_2B), look.outline, LINE, whole);
+    cv.outlined(&mouth, rgb(0x4F_35_23), look.outline, LINE, whole);
     let front = canvas::rounded_rect(BOX_L, BOX_T, BOX_R, GROUND, 5.0)?;
     cv.outlined(&front, kraft, look.outline, LINE, whole);
+    // 底部与右侧瓦楞纸立体阴影条，告别扁平色块
+    if let Some(bottom_shade) =
+        canvas::rounded_rect(BOX_L + 2.0, GROUND - 11.0, BOX_R - 2.0, GROUND - 1.5, 3.0)
+    {
+        cv.fill(&bottom_shade, kraft_shade, whole);
+    }
+    if let Some(right_shade) =
+        canvas::rounded_rect(BOX_R - 14.0, BOX_T + 2.0, BOX_R - 1.5, GROUND - 2.0, 3.0)
+    {
+        cv.fill(&right_shade, rgba(0xC2_81_40, 110), whole);
+    }
 
-    // 封箱胶带压在正面正中。
-    let tape = canvas::rounded_rect(CX - 6.0, BOX_T, CX + 6.0, GROUND, 2.0)?;
+    // 封箱胶带压在正面正中；开盖时顶部胶带撕裂翻卷
+    let tape_top = BOX_T + p.open * 10.0;
+    let tape = canvas::rounded_rect(CX - 6.5, tape_top, CX + 6.5, GROUND - 1.5, 2.0)?;
     cv.fill(&tape, rgb(0xF6_DF_AE), whole);
+    if p.open > 0.08 {
+        let curl = (p.open * 9.0).min(8.0);
+        let mut rip = PathBuilder::new();
+        rip.move_to(CX - 6.5, tape_top);
+        rip.line_to(CX - 2.0, tape_top - curl * 0.5);
+        rip.line_to(CX + 2.0, tape_top + 2.5);
+        rip.line_to(CX + 6.5, tape_top - curl * 0.4);
+        if let Some(rip) = rip.finish() {
+            cv.stroke(&rip, rgb(0xD4_B4_7A), 1.8, whole);
+        }
+    }
 
     draw_paw(cv, (128.0, 132.0), whole)?;
 
@@ -317,20 +375,57 @@ pub fn draw_tag(
 ) -> Option<()> {
     let engrave = unit01(tag.engrave);
     let tilt = finite(tag.tilt, 0.0).clamp(-15.0, 15.0);
-    let t = canvas::rotate_about((0.0, 0.0), tilt)
+    // 敲字瞬间牌身带轻微弹性缩放回弹
+    let bump = if engrave < 1.0 {
+        1.0 + 0.045 * (engrave * std::f32::consts::PI).sin()
+    } else {
+        1.0
+    };
+    let t = Transform::from_scale(bump, bump)
+        .post_concat(canvas::rotate_about((0.0, 0.0), tilt))
         .post_translate(finite(center.0, 0.0), finite(center.1, 0.0));
-    let gold = rgb(0xF0_C2_4F);
+    let gold = rgb(0xF4_C5_4A);
+    let gold_deep = rgb(0xD8_9D_28);
+    let gold_hi = rgb(0xFF_F4_C2);
 
-    // 项圈、环、鱼身：后面的压住前面的，鱼身把环的左半边遮住，才像穿在一起。
-    let collar = canvas::rounded_rect(68.0, -8.0, 92.0, 8.0, 4.0)?;
-    cv.outlined(&collar, rgb(0xD9_48_4F), look.outline, LINE * 0.7, t);
-    let ring = circle((60.0, 0.0), 5.0)?;
-    cv.outlined(&ring, rgb(0xFF_E7_A8), look.outline, 2.2, t);
-    let tail = canvas::rounded_tri((-64.0, -15.0), (-64.0, 15.0), (-92.0, 0.0), 4.0)?;
-    let body = canvas::oval(-68.0, -26.0, 56.0, 26.0)?;
+    // 1. 缝线红皮项圈带 + 金属扣环
+    let collar = canvas::rounded_rect(64.0, -8.5, 92.0, 8.5, 4.5)?;
+    cv.outlined(&collar, rgb(0xD9_48_4F), look.outline, LINE * 0.72, t);
+    if let Some(stitch) = line((70.0, 0.0), (86.0, 0.0)) {
+        cv.stroke(&stitch, rgba(0xFF_E4_C8, 175), 1.4, t);
+    }
+    let ring = circle((58.5, 0.0), 5.6)?;
+    cv.outlined(&ring, gold_hi, look.outline, 2.2, t);
+    if let Some(hole) = circle((58.5, 0.0), 2.3) {
+        cv.fill(&hole, rgb(0x6B_4A_22), t);
+    }
+
+    // 2. 精致分叉小鱼尾 + 饱满圆润金属鱼身（带倒角高光、底部暖金暗面与内嵌刻线边框）
+    let mut tail_pb = PathBuilder::new();
+    tail_pb.move_to(-60.0, -3.0);
+    tail_pb.quad_to(-75.0, -17.0, -89.5, -12.5);
+    tail_pb.quad_to(-80.0, 0.0, -89.5, 12.5);
+    tail_pb.quad_to(-75.0, 17.0, -60.0, 3.0);
+    tail_pb.close();
+    let tail = tail_pb.finish()?;
+    let body = canvas::oval(-66.0, -25.5, 55.0, 25.5)?;
     cv.outlined_union(&[&tail, &body], gold, look.outline, LINE, t);
-    let shine = canvas::oval(-52.0, -20.0, -18.0, -11.0)?;
-    cv.fill(&shine, rgba(0xFF_FA_DC, 130), t);
+
+    // 鱼身立体倒角层次：底部暖金阴影 + 顶部抛光反光 + 优雅内框线 + 右侧小鱼眼浮雕
+    cv.clipped(&body, t, |layer| {
+        if let Some(rim_shade) = canvas::oval(-68.0, 11.0, 56.0, 32.0) {
+            layer.fill(&rim_shade, rgba(0xC9_8A_1D, 120), Transform::identity());
+        }
+        if let Some(gloss) = canvas::oval(-52.0, -22.5, 22.0, -11.5) {
+            layer.fill(&gloss, rgba(0xFF_FB_E0, 155), Transform::identity());
+        }
+        if let Some(inner_ring) = canvas::oval(-58.0, -19.5, 47.0, 19.5) {
+            layer.stroke(&inner_ring, gold_deep, 1.4, Transform::identity());
+        }
+        if let Some(eye) = circle((40.0, -4.5), 2.6) {
+            layer.fill(&eye, rgb(0x9E6816), Transform::identity());
+        }
+    });
 
     let chars: Vec<char> = name
         .chars()
@@ -338,24 +433,23 @@ pub fn draw_tag(
         .take(TAG_MAX_CHARS)
         .collect();
     let Some(font) = font.filter(|_| !chars.is_empty()) else {
-        // 空白时只有一道浅浅的刻槽。
-        let groove = line((-46.0, 0.0), (34.0, 0.0))?;
+        // 空白时画一道柔和的铭刻基线
+        let groove = line((-46.0, 0.0), (30.0, 0.0))?;
         cv.stroke(&groove, rgb(0xB9_83_2B), 1.4, t);
         return Some(());
     };
-    // 字多了就按格子的宽度缩字号，八个字刚好铺满刻字区。
-    let size = TAG_TEXT_SIZE.min(TAG_TEXT_WIDTH / chars.len() as f32);
+    // 字多了就按格子的宽度缩字号，八个字刚好铺满刻字区（避开右侧小鱼眼）
+    let size = TAG_TEXT_SIZE.min((TAG_TEXT_WIDTH - 8.0) / chars.len() as f32);
     let advance = |ch: char| text::layout(font, size, &ch.to_string(), f32::MAX).width;
-    // 每个字的宽度只量一次，刻字的动画每帧都要走这里。
     let widths: Vec<f32> = chars.iter().map(|c| advance(*c)).collect();
-    let mut x = -widths.iter().sum::<f32>() / 2.0;
-    let ink = rgb(0x7A_4E_12);
+    let mut x = -widths.iter().sum::<f32>() / 2.0 - 4.0;
+    let ink = rgb(0x6E_44_0E);
     for (i, ch) in chars.iter().enumerate() {
         let width = widths[i];
         let last = i + 1 == chars.len();
-        // 最后一字从大缩小砸进来，字心不动。
+        // 最后一字以干脆利落的落印弹跳刻入黄铜，并伴随四角星金光火花
         let zoom = if last {
-            1.0 + 0.6 * (1.0 - engrave)
+            1.0 + 0.42 * (1.0 - engrave).powi(2)
         } else {
             1.0
         };
@@ -364,27 +458,42 @@ pub fn draw_tag(
             x + width * (1.0 - zoom) / 2.0,
             GLYPH_CENTER * size * zoom - laid.ascent,
         );
-        // 刻出来的字下沿有一道亮边。
         text::draw_t(
             cv,
             font,
             &laid,
-            (at.0 + 0.5, at.1 + 0.9),
-            rgba(0xFF_F3_C4, 160),
+            (at.0 + 0.6, at.1 + 1.0),
+            rgba(0xFF_F7_CC, 185),
             t,
         );
         text::draw_t(cv, font, &laid, at, ink, t);
         if last && engrave < 1.0 {
             let heart = (x + width / 2.0, 0.0);
             let fade = ((1.0 - engrave) * 255.0) as u8;
-            for n in 0..6 {
-                let angle = (n as f32 + 0.5) * TAU / 6.0;
-                let dist = 4.0 + 16.0 * engrave;
-                let spark = circle(
-                    (heart.0 + angle.cos() * dist, heart.1 + angle.sin() * dist),
-                    2.4 * (1.0 - engrave),
-                )?;
-                cv.fill(&spark, rgba(0xFF_D9_6B, fade), t);
+            // 中心落印闪光光环
+            if let Some(ring) = circle(heart, 3.0 + 13.0 * engrave) {
+                cv.stroke(&ring, rgba(0xFF_F2_A6, (fade as f32 * 0.7) as u8), 1.8, t);
+            }
+            // 四角星金色刻刀火花
+            for n in 0..4 {
+                let angle = (n as f32 + 0.25) * TAU / 4.0;
+                let dist = 5.0 + 15.0 * engrave;
+                let sx = heart.0 + angle.cos() * dist;
+                let sy = heart.1 + angle.sin() * dist;
+                let r = 3.2 * (1.0 - engrave);
+                let mut star = PathBuilder::new();
+                star.move_to(sx, sy - r);
+                star.line_to(sx + r * 0.35, sy - r * 0.35);
+                star.line_to(sx + r, sy);
+                star.line_to(sx + r * 0.35, sy + r * 0.35);
+                star.line_to(sx, sy + r);
+                star.line_to(sx - r * 0.35, sy + r * 0.35);
+                star.line_to(sx - r, sy);
+                star.line_to(sx - r * 0.35, sy - r * 0.35);
+                star.close();
+                if let Some(star) = star.finish() {
+                    cv.fill(&star, rgba(0xFF_F2_A0, fade), t);
+                }
             }
         }
         x += width;

@@ -115,6 +115,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
             return LRESULT(1);
         }
         WM_DISPLAYCHANGE | WM_DPICHANGED => push(UiEvent::DisplayChanged),
+        WM_SETTINGCHANGE if wparam.0 == SPI_SETWORKAREA.0 as usize => {
+            push(UiEvent::DisplayChanged);
+        }
         WM_DESTROY => QUIT.with(|q| q.set(true)),
         WM_ERASEBKGND => return LRESULT(1),
         _ => {

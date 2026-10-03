@@ -60,6 +60,8 @@ const POSE_SMOOTH_TAU_MS: f32 = 38.0;
 const GAZE_SMOOTH_TAU_MS: f32 = 28.0;
 /// 超过这个时间间隔（如暂停或跳帧）直接贴合目标姿态，不做拖影。
 const POSE_SNAP_GAP_MS: u64 = 250;
+/// 拖拽松手后向下轻微坠落的逻辑像素距离（再乘缩放并夹在工作区底边以内）。
+const DROP_OFFSET_Y: f32 = 44.0;
 
 /// 右键菜单里“调试面板…”、“再看一次开箱”、“设置…”与“退出”的下标。
 pub const MENU_DEBUG: usize = MENU_ACTIONS.len();
@@ -119,6 +121,19 @@ pub struct World {
     personality: crate::stats::Personality,
     /// 上一拍平滑后的姿态及其时刻，用于行为切换和 60fps 帧间过渡。
     smoothed_pose: Option<(MonoMs, crate::pose::Pose)>,
+    /// 统一 2D 骨骼混合器：跨站/坐/趴无缝过渡，消除姿态切换时的跳变。
+    rig_blender: crate::rig::RigBlender,
+    current_rig: Option<(MonoMs, crate::rig::RigPose)>,
+    /// 上一帧窗口位置与平滑后的逻辑像素速度，用于向主动布娃娃骨架注入拖拽/移动惯性力。
+    prev_pos: Point,
+    win_vel: [f32; 2],
+    /// 松手后向下轻微坠落的目标纵坐标（物理像素）。到达后触发压扁缓冲与临时地面渐隐特效。
+    fall_target_y: Option<i32>,
+    fall_vy: f32,
+    landing_fx_ms: Option<u64>,
+    landing_impact: f32,
+    /// 猫脖子上佩戴的饰品/名牌（未来可扩展为换装系统）。
+    collar: crate::pose::Collar,
     /// 上一次上报现状的单调时刻，数值按它推进。
     last_observe: Option<MonoMs>,
     /// 心思：规则版的提醒与问候。
@@ -161,6 +176,15 @@ impl World {
             stats: Stats::default(),
             personality: crate::stats::Personality::from_seed(seed),
             smoothed_pose: None,
+            rig_blender: crate::rig::RigBlender::new(),
+            current_rig: None,
+            prev_pos: pos,
+            win_vel: [0.0, 0.0],
+            fall_target_y: None,
+            fall_vy: 0.0,
+            landing_fx_ms: None,
+            landing_impact: 0.0,
+            collar: crate::pose::Collar::FishTag,
             last_observe: None,
             mind: Mind::new(),
             scale: 1.0,
@@ -169,6 +193,7 @@ impl World {
             onboard: None,
         };
         world.pos = world.clamped(pos);
+        world.prev_pos = world.pos;
         world.home_area = world.area();
         world
     }
@@ -266,11 +291,15 @@ impl World {
         self.onboard.as_ref().map(OnboardState::ui_snapshot)
     }
 
-    /// 动画帧的间隔：动作、开箱与眨眼 60fps，醒着待机 30fps，深睡 12fps。
+    /// 动画帧的间隔：动作、拖拽、坠落、落地特效、骨架回弹、开箱与眨眼 60fps，醒着待机 30fps，深睡 12fps。
     fn frame_interval(&self) -> u64 {
         if self.onboard.is_some()
+            || self.dragging
+            || self.fall_target_y.is_some()
+            || self.landing_fx_ms.is_some()
             || self.behavior.is_animated()
             || self.cover.is_animating(self.last_tick)
+            || self.rig_blender.is_settling()
         {
             ANIM_FRAME_MS
         } else if self.anim.is_blinking() {
@@ -312,12 +341,75 @@ impl World {
         last_tick.is_none_or(|last_tick| self.ms_until_frame(last_tick, now) == 0)
     }
 
-    /// 未经平滑的目标姿态：呼吸、眨眼、视线来自动画层，开箱或行为层提供动作，捂眼叠加在最上层。
+    /// 未经平滑的目标姿态：呼吸、眨眼、视线来自动画层，开箱或行为层提供动作，拖拽悬空、坠落、落地地面与捂眼叠加在最上层。
     fn raw_pose(&self, now: MonoMs) -> crate::pose::Pose {
         if let Some(ob) = &self.onboard {
             return ob.pose(&self.anim.pose(now));
         }
         let mut pose = self.behavior.pose(now, &self.anim.pose(now));
+        pose.collar = self.collar;
+        if self.dragging {
+            pose.mode = crate::pose::BodyMode::Stand;
+            pose.prop = crate::pose::Prop::None;
+            pose.dangle = 1.0;
+            pose.spine_arch = -0.18;
+            pose.body_tilt = 0.0;
+            pose.body_squash = 1.06;
+            pose.body_dx = 0.0;
+            pose.body_dy = 0.0;
+            pose.head_dx = 0.0;
+            pose.head_dy = -2.0;
+            pose.head_tilt = 0.0;
+            pose.head_dip = 0.0;
+            pose.hind_antenna = 0.0;
+            pose.tongue_out = 0.0;
+            pose.leg_dx = [0.0; 4];
+            pose.leg_lift = [0.0; 4];
+            pose.paw_lift = [0.0; 2];
+            pose.eye_open = 1.0;
+            pose.ear_l = -14.0;
+            pose.ear_r = -14.0;
+            pose.paw_spread = 0.55;
+            pose.pupil_scale = 1.22;
+            pose.emotion = crate::pose::Emotion::Curious;
+            pose.cover_eyes = 0.0;
+            pose.cover_peek = 0.0;
+            return pose;
+        }
+        if self.fall_target_y.is_some() {
+            pose.mode = crate::pose::BodyMode::Stand;
+            pose.prop = crate::pose::Prop::None;
+            pose.dangle = 0.72;
+            pose.spine_arch = -0.15;
+            pose.body_squash = 1.12;
+            pose.body_dy = -3.0;
+            pose.head_dy = -2.0;
+            pose.head_dip = 0.0;
+            pose.hind_antenna = 0.0;
+            pose.tongue_out = 0.0;
+            pose.eye_open = 1.0;
+            pose.ear_l = -18.0;
+            pose.ear_r = -18.0;
+            pose.tail_lift = 24.0;
+            pose.paw_spread = 0.8;
+            pose.pupil_scale = 1.28;
+            pose.emotion = crate::pose::Emotion::Curious;
+            return pose;
+        }
+        if let Some(ms) = self.landing_fx_ms {
+            let t = ms as f32;
+            // 落地瞬间显现临时地面，短暂停留后柔和渐隐消失；扬尘在前 420ms 散开。
+            let ground_alpha = if t < 80.0 {
+                t / 80.0
+            } else if t < 380.0 {
+                1.0
+            } else {
+                (1.0 - (t - 380.0) / 570.0).clamp(0.0, 1.0)
+            };
+            let dust = (1.0 - t / 420.0).clamp(0.0, 1.0) * self.landing_impact;
+            pose.ground_alpha = ground_alpha;
+            pose.landing_dust = dust;
+        }
         if self.cover.is_active() {
             let (cover_eyes, cover_peek) = self.cover.pose_values(now);
             pose.mode = crate::pose::BodyMode::Sit;
@@ -352,6 +444,16 @@ impl World {
         self.raw_pose(now)
     }
 
+    /// 这一刻的 2D 骨骼姿态：跨站/坐/趴连续弹簧混合后的结果。
+    pub fn rig_pose(&self, now: MonoMs) -> crate::rig::RigPose {
+        if let Some((at, rig)) = self.current_rig
+            && at == now
+        {
+            return rig;
+        }
+        crate::rig::RigPose::from_pose(&self.pose(now))
+    }
+
     /// 设定或清除外部注视目标（如开箱铭牌或指定点）。
     pub fn look_at(&mut self, target: Option<Point>) {
         self.explicit_look = target;
@@ -378,9 +480,20 @@ impl World {
         self.behavior.current
     }
 
-    /// 主人做了动作之后猫说一句开心话。话由 speech 钩子给，这里只改数值、把说话意图交出去。
+    /// 当前脖子上的饰品/名牌。
+    pub fn collar(&self) -> crate::pose::Collar {
+        self.collar
+    }
+
+    /// 更换脖子上的饰品/名牌。
+    pub fn set_collar(&mut self, collar: crate::pose::Collar) {
+        self.collar = collar;
+    }
+
+    /// 主人做了动作之后猫说一句开心话，同时给主动布娃娃骨架一个轻柔的受抚弹动冲量。
     fn react(&mut self, action: Action) -> Effect {
         self.stats.apply(action);
+        self.rig_blender.apply_impulse(0.0, 110.0, 8.0);
         Effect::Speak {
             text: String::new(),
             ms: 3000,
@@ -406,6 +519,10 @@ impl World {
         // 窝也要留在活动范围里，显示器拔掉之后猫才不会睡到屏幕外面。
         self.behavior.nest = self.clamped(snapshot.nest);
         self.pos = self.clamped(snapshot.pos);
+        self.prev_pos = self.pos;
+        self.win_vel = [0.0, 0.0];
+        self.fall_target_y = None;
+        self.fall_vy = 0.0;
         self.mind.restore(snapshot.marks.0, snapshot.marks.1);
     }
 
@@ -476,6 +593,9 @@ impl World {
                     return self.apply_onboard_step(step);
                 }
                 self.dragging = true;
+                self.fall_target_y = None;
+                self.fall_vy = 0.0;
+                self.landing_fx_ms = None;
                 // 状态与发出去的效果一起改，之后的光标事件与节拍才不会重复发同一条效果。
                 self.click_through = false;
                 vec![
@@ -503,6 +623,21 @@ impl World {
                 // 不同步穿透：此刻手里的光标信息可能是拖动途中的旧值，
                 // 下一次轮询带着新位置来时会重新同步，最多晚一个轮询间隔。
                 self.dragging = false;
+                let scale = self.scale.max(0.5);
+                let floor = crate::behavior::floor_y(&self.area(), &self.rect());
+                let drop = (DROP_OFFSET_Y * scale).round() as i32;
+                let target_y = self.pos.y.saturating_add(drop).min(floor);
+                if target_y > self.pos.y + 2 {
+                    // 松手后只在落点下方轻微坠落一小段，触地瞬间压扁缓冲并显现临时地面，不掉到屏幕最底。
+                    self.fall_target_y = Some(target_y);
+                    self.fall_vy = (self.win_vel[1] * scale).clamp(0.0, 650.0 * scale);
+                } else {
+                    self.fall_target_y = None;
+                    self.fall_vy = 0.0;
+                    self.landing_fx_ms = Some(0);
+                    self.landing_impact = 0.45;
+                    self.rig_blender.apply_impulse(0.0, 180.0, 0.0);
+                }
                 vec![Effect::CaptureMouse { on: false }]
             }
             Event::Layout {
@@ -522,6 +657,10 @@ impl World {
                 self.areas = if areas.is_empty() { vec![work] } else { areas };
                 self.head_offset = head_offset;
                 self.pos = self.clamped(self.pos);
+                self.prev_pos = self.pos;
+                self.win_vel = [0.0, 0.0];
+                self.fall_target_y = None;
+                self.fall_vy = 0.0;
                 self.move_nest_with_the_window();
                 let area = self.area();
                 let size = self.size;
@@ -786,8 +925,14 @@ impl World {
                 let size = self.size;
                 let (st, pos) = OnboardState::new(act, replay, name, area, size, now);
                 self.pos = self.clamped(pos);
+                self.prev_pos = self.pos;
+                self.win_vel = [0.0, 0.0];
+                self.fall_target_y = None;
+                self.fall_vy = 0.0;
                 self.onboard = Some(st);
                 self.smoothed_pose = None;
+                self.rig_blender.reset();
+                self.current_rig = None;
                 vec![Effect::MoveWindow { pos: self.pos }]
             }
             Event::OnboardInput { input } => {
@@ -830,6 +975,8 @@ impl World {
                 self.behavior.nest = self.clamped(ob.nest());
             }
             self.smoothed_pose = None;
+            self.rig_blender.reset();
+            self.current_rig = None;
         }
         effects
     }
@@ -923,6 +1070,45 @@ impl World {
             covering_eyes: self.cover.is_covering(),
         });
         self.anim.set_gaze(gaze);
+        let dt_ms = self
+            .smoothed_pose
+            .and_then(|(prev_t, _)| (now.0 >= prev_t.0).then_some((now.0 - prev_t.0) as f32))
+            .unwrap_or(0.0);
+        let mut fall_move: Option<Point> = None;
+        if let Some(target_y) = self.fall_target_y
+            && dt_ms > 0.0
+        {
+            let dt = (dt_ms / 1000.0).min(0.05);
+            let scale = self.scale.max(0.5);
+            let g = 2100.0 * scale;
+            self.fall_vy = (self.fall_vy + g * dt).min(1200.0 * scale);
+            let floor = crate::behavior::floor_y(&self.area(), &self.rect());
+            let land_y = target_y.min(floor);
+            let next_y = (self.pos.y as f32 + self.fall_vy * dt).round() as i32;
+            if next_y >= land_y {
+                self.pos.y = land_y;
+                self.fall_target_y = None;
+                let impact = (self.fall_vy / (580.0 * scale)).clamp(0.45, 1.0);
+                self.fall_vy = 0.0;
+                self.landing_fx_ms = Some(0);
+                self.landing_impact = impact;
+                self.rig_blender
+                    .apply_impulse(0.0, 170.0 + 240.0 * impact, 0.0);
+                fall_move = Some(self.pos);
+            } else if next_y != self.pos.y {
+                self.pos.y = next_y;
+                fall_move = Some(self.pos);
+            }
+        } else if let Some(ms) = self.landing_fx_ms
+            && dt_ms > 0.0
+        {
+            let next = ms.saturating_add(dt_ms.round() as u64);
+            if next >= 950 {
+                self.landing_fx_ms = None;
+            } else {
+                self.landing_fx_ms = Some(next);
+            }
+        }
         let target = self.raw_pose(now).sanitized();
         let mut smoothed = match self.smoothed_pose {
             Some((prev_t, prev))
@@ -931,8 +1117,7 @@ impl World {
                     && now.0 >= prev_t.0
                     && now.0.saturating_sub(prev_t.0) < POSE_SNAP_GAP_MS =>
             {
-                let dt = (now.0 - prev_t.0) as f32;
-                smooth_pose(prev, target, dt)
+                smooth_pose(prev, target, dt_ms)
             }
             _ => target,
         };
@@ -941,7 +1126,37 @@ impl World {
             smoothed.gaze_y = 0.0;
         }
         self.smoothed_pose = Some((now, smoothed));
+        let world_accel = if dt_ms > 0.5 && dt_ms < POSE_SNAP_GAP_MS as f32 {
+            let dt = (dt_ms / 1000.0).max(0.004);
+            let scale = self.scale.max(0.25);
+            let inst_vx = (self.pos.x - self.prev_pos.x) as f32 / scale / dt;
+            let inst_vy = (self.pos.y - self.prev_pos.y) as f32 / scale / dt;
+            let ax = ((inst_vx - self.win_vel[0]) / dt).clamp(-2600.0, 2600.0);
+            let ay = ((inst_vy - self.win_vel[1]) / dt).clamp(-2600.0, 2600.0);
+            let vel_alpha = 1.0 - (-dt * 18.0).exp();
+            self.win_vel[0] += (inst_vx - self.win_vel[0]) * vel_alpha;
+            self.win_vel[1] += (inst_vy - self.win_vel[1]) * vel_alpha;
+            // 拖拽悬空时惯性甩动更明显，平时走动时保持轻柔跟风。
+            let gain = if self.dragging { 0.85 } else { 0.25 };
+            [ax * gain, ay * gain]
+        } else {
+            self.win_vel = [0.0, 0.0];
+            [0.0, 0.0]
+        };
+        self.prev_pos = self.pos;
+        let mut rig_target = crate::rig::RigPose::from_pose(&target);
+        if self.cover.is_covering() {
+            rig_target.gaze_x = 0.0;
+            rig_target.gaze_y = 0.0;
+        }
+        let blended_rig = self
+            .rig_blender
+            .step_with_forces(rig_target, dt_ms, world_accel);
+        self.current_rig = Some((now, blended_rig));
         let mut effects = onboard_effects;
+        if let Some(pos) = fall_move {
+            effects.push(Effect::MoveWindow { pos });
+        }
         effects.extend(self.sync_click_through());
         effects.push(Effect::Present);
         effects

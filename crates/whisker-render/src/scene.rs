@@ -4,7 +4,8 @@ use std::io;
 
 use whisker_core::{
     onboard::OnboardVisual,
-    pose::{CAT_TOP, HEAD_CENTER, Pose, SCENE_SIZE},
+    pose::{CAT_TOP, Pose, SCENE_SIZE},
+    rig::RigPose,
 };
 
 use crate::{
@@ -49,6 +50,30 @@ pub fn render_with_onboard(
     font: Option<&Font>,
     scale: f32,
 ) -> io::Result<Scene> {
+    let rig = RigPose::from_pose(pose);
+    render_rig_with_onboard(&rig, look, speech, onboard, font, scale)
+}
+
+/// 按连续骨骼姿态画一整窗。
+pub fn render_rig(
+    rig: &RigPose,
+    look: &Look,
+    speech: Option<&str>,
+    font: Option<&Font>,
+    scale: f32,
+) -> io::Result<Scene> {
+    render_rig_with_onboard(rig, look, speech, None, font, scale)
+}
+
+/// 按连续骨骼姿态画一整窗，并叠加首次开箱道具（包裹、鱼形铭牌、罐头电话与信号波纹）。
+pub fn render_rig_with_onboard(
+    rig: &RigPose,
+    look: &Look,
+    speech: Option<&str>,
+    onboard: Option<&OnboardVisual>,
+    font: Option<&Font>,
+    scale: f32,
+) -> io::Result<Scene> {
     let (w, h) = (SCENE_SIZE.0 as u32, SCENE_SIZE.1 as u32);
     let mut cv = Canvas::new(w, h, scale).ok_or_else(|| io::Error::other("窗口尺寸非法"))?;
     let draw_pkg = |cv: &mut Canvas, pkg: &whisker_core::onboard::PackageVisual| {
@@ -76,7 +101,7 @@ pub fn render_with_onboard(
 
     let show_cat = onboard.is_none_or(|ob| ob.show_cat);
     if show_cat {
-        cat::draw_at(&mut cv, pose, look, (0.0, CAT_TOP))
+        cat::draw_rig_at(&mut cv, rig, look, (0.0, CAT_TOP))
             .ok_or_else(|| io::Error::other("猫没画出来"))?;
     }
 
@@ -109,12 +134,13 @@ pub fn render_with_onboard(
                 (136.0, CAT_TOP + 96.0),
                 22.0,
             );
-            let head_x = if pose.flip {
-                SCENE_SIZE.0 - HEAD_CENTER.0
+            let wave_origin = if rig.hind_antenna > 0.05 {
+                let tip = rig.antenna_paw_tip((0.0, CAT_TOP));
+                (tip.0, tip.1 - 6.0)
             } else {
-                HEAD_CENTER.0
+                (rig.head_in_canvas().0, CAT_TOP + 18.0)
             };
-            props::draw_waves(&mut cv, (head_x, CAT_TOP + 18.0), call.phase, call.signal);
+            props::draw_waves(&mut cv, wave_origin, call.phase, call.signal);
         }
     }
 
@@ -128,11 +154,7 @@ pub fn render_with_onboard(
         match speech.filter(|s| !s.trim().is_empty()).zip(font) {
             Some((text, font)) => {
                 let bubble = fit_bubble(text, font, scale)?;
-                let head_x = if pose.flip {
-                    SCENE_SIZE.0 - HEAD_CENTER.0
-                } else {
-                    HEAD_CENTER.0
-                };
+                let head_x = rig.head_in_canvas().0;
                 let max_x = (SCENE_SIZE.0 - bubble.width - BUBBLE_MARGIN).max(BUBBLE_MARGIN);
                 let x = (head_x - bubble.width / 2.0).clamp(BUBBLE_MARGIN, max_x);
                 let y = bubble_top(bubble.height);

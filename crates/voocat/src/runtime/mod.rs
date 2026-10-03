@@ -628,11 +628,17 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
 /// 画一整窗：猫加上它此刻的话。没有字体就只画猫，窗口大小不变。
 /// 每一帧都是整窗，所以说话与收话时窗口不改尺寸，猫也不会上下跳；`relayout` 报给内核的
 /// 头部位置里带着气泡区的 96，只有整窗才对得上。
+#[cfg(test)]
 fn render(app: &App, pose: &Pose) -> io::Result<Frame> {
+    render_rig(app, &whisker_core::rig::RigPose::from_pose(pose))
+}
+
+/// 按连续骨骼姿态画一整窗：猫加上它此刻的话。
+fn render_rig(app: &App, rig: &whisker_core::rig::RigPose) -> io::Result<Frame> {
     let speech = app.font.as_ref().and(app.world.speech(app.clock.mono()));
     let onboard = app.world.onboard_visual();
-    scene::render_with_onboard(
-        pose,
+    scene::render_rig_with_onboard(
+        rig,
         &app.look,
         speech,
         onboard.as_ref(),

@@ -56,7 +56,7 @@ pub struct Pose {
     pub gaze_y: f32,
     /// 腮红浓度，0 到 1。
     pub blush: f32,
-    /// 四条腿的前后位移与抬脚高度：前左、前右、后左、后右，逻辑像素。
+    /// 四条腿的前后位移与抬脚高度：前近、前远、后近、后远，逻辑像素。
     pub leg_dx: [f32; 4],
     pub leg_lift: [f32; 4],
     /// 尾根抬起的旋转角度，正值尾巴上扬。
@@ -71,8 +71,63 @@ pub struct Pose {
     pub cover_eyes: f32,
     /// 捂眼后从爪缝里偷瞄的程度，0 是严严实实捂住，1 是挪开一条缝偷看。
     pub cover_peek: f32,
+    /// 近侧后腿高举成“天线”的程度，0 是正常，1 是竖直高举（舔毛连接猫星）。
+    pub hind_antenna: f32,
+    /// 舔毛时低头凑向后腿的程度，0 是正常抬头，1 是低头舔舐。
+    pub head_dip: f32,
+    /// 粉色小舌头伸出的程度，0 是收起，1 是伸出舔毛。
+    pub tongue_out: f32,
+    /// 舔毛舌头往复动作的相位（弧度）。
+    pub lick_phase: f32,
+    /// 脚趾张开露肉垫的程度，0 是收拢，1 是开花张开。
+    pub paw_spread: f32,
+    /// 瞳孔缩放倍率（1.0 正常，0.5 缩成竖线，1.3 兴奋放大）。
+    pub pupil_scale: f32,
+    /// 毛发蓬松程度（0 正常，1 炸毛/蓬松）。
+    pub fur_puff: f32,
+    /// 脊柱弓背/塌腰程度（-1.0 塌腰压低胸口蓄力/伸懒腰，+1.0 弓背耸肩）。
+    pub spine_arch: f32,
+    /// 躯干俯仰角，单位度（正值前倾，负值后仰）。
+    pub body_tilt: f32,
+    /// 被拎起悬空的布娃娃放松程度（0 正常受力，1 完全悬空垂腿）。
+    pub dangle: f32,
+    /// 临时地面显示透明度（0 平时隐藏，1 落地/奔跑瞬间显现并渐隐）。
+    pub ground_alpha: f32,
+    /// 落地扬尘特效强度（0 无，1 最浓）。
+    pub landing_dust: f32,
+    /// 汤姆猫式惊恐狂奔残影与速度线强度（0 无，1 最强）。
+    pub panic_run: f32,
+    /// 情绪与面部表情状态。
+    pub emotion: Emotion,
+    /// 脖子上的装饰品/项圈（可扩展更换）。
+    pub collar: Collar,
     /// 身边的小道具。
     pub prop: Prop,
+}
+
+/// 猫的情绪与表情状态：驱动眉眼、嘴巴形态、炸毛与情绪特效。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Emotion {
+    #[default]
+    Neutral,
+    Happy,
+    Curious,
+    Sleepy,
+    /// 惊恐炸毛：针尖瞳孔、惊呼张嘴、背毛尾巴炸刺与惊吓射线。
+    Panic,
+}
+
+/// 脖子上的装饰品/项圈（未来可在换装系统中自由更换）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Collar {
+    #[default]
+    None,
+    /// 红项圈 + 金色小鱼名牌（纯饰品模型，不渲染文字）。
+    FishTag,
+    /// 红项圈 + 金色小铃铛（预留款式）。
+    Bell,
+    /// 红色蝴蝶结领结（预留款式）。
+    Bowtie,
 }
 
 /// 猫身边的小道具。
@@ -110,6 +165,21 @@ impl Default for Pose {
             paw_lift: [0.0; 2],
             cover_eyes: 0.0,
             cover_peek: 0.0,
+            hind_antenna: 0.0,
+            head_dip: 0.0,
+            tongue_out: 0.0,
+            lick_phase: 0.0,
+            paw_spread: 0.0,
+            pupil_scale: 1.0,
+            fur_puff: 0.0,
+            spine_arch: 0.0,
+            body_tilt: 0.0,
+            dangle: 0.0,
+            ground_alpha: 0.0,
+            landing_dust: 0.0,
+            panic_run: 0.0,
+            emotion: Emotion::Neutral,
+            collar: Collar::None,
             prop: Prop::None,
         }
     }
@@ -144,6 +214,19 @@ impl Pose {
         self.paw_lift = fix2(self.paw_lift, fallback.paw_lift);
         self.cover_eyes = fix(self.cover_eyes, fallback.cover_eyes);
         self.cover_peek = fix(self.cover_peek, fallback.cover_peek);
+        self.hind_antenna = fix(self.hind_antenna, fallback.hind_antenna);
+        self.head_dip = fix(self.head_dip, fallback.head_dip);
+        self.tongue_out = fix(self.tongue_out, fallback.tongue_out);
+        self.lick_phase = fix(self.lick_phase, fallback.lick_phase);
+        self.paw_spread = fix(self.paw_spread, fallback.paw_spread);
+        self.pupil_scale = fix(self.pupil_scale, fallback.pupil_scale);
+        self.fur_puff = fix(self.fur_puff, fallback.fur_puff);
+        self.spine_arch = fix(self.spine_arch, fallback.spine_arch);
+        self.body_tilt = fix(self.body_tilt, fallback.body_tilt);
+        self.dangle = fix(self.dangle, fallback.dangle);
+        self.ground_alpha = fix(self.ground_alpha, fallback.ground_alpha);
+        self.landing_dust = fix(self.landing_dust, fallback.landing_dust);
+        self.panic_run = fix(self.panic_run, fallback.panic_run);
 
         let clamp = |v: f32, lo: f32, hi: f32| v.clamp(lo, hi);
         self.body_squash = clamp(self.body_squash, 0.5, 1.5);
@@ -155,6 +238,18 @@ impl Pose {
         self.blush = clamp(self.blush, 0.0, 1.0);
         self.cover_eyes = clamp(self.cover_eyes, 0.0, 1.0);
         self.cover_peek = clamp(self.cover_peek, 0.0, 1.0);
+        self.hind_antenna = clamp(self.hind_antenna, 0.0, 1.0);
+        self.head_dip = clamp(self.head_dip, 0.0, 1.0);
+        self.tongue_out = clamp(self.tongue_out, 0.0, 1.0);
+        self.paw_spread = clamp(self.paw_spread, 0.0, 1.0);
+        self.pupil_scale = clamp(self.pupil_scale, 0.28, 1.4);
+        self.fur_puff = clamp(self.fur_puff, 0.0, 1.0);
+        self.spine_arch = clamp(self.spine_arch, -1.0, 1.0);
+        self.body_tilt = clamp(self.body_tilt, -35.0, 35.0);
+        self.dangle = clamp(self.dangle, 0.0, 1.0);
+        self.ground_alpha = clamp(self.ground_alpha, 0.0, 1.0);
+        self.landing_dust = clamp(self.landing_dust, 0.0, 1.0);
+        self.panic_run = clamp(self.panic_run, 0.0, 1.0);
         self
     }
 }
@@ -171,6 +266,8 @@ mod tests {
             leg_dx: [1.0, f32::NAN, 2.0, f32::NEG_INFINITY],
             paw_lift: [f32::NAN, 3.0],
             head_tilt: 12.0,
+            hind_antenna: f32::NAN,
+            pupil_scale: f32::INFINITY,
             ..Pose::default()
         }
         .sanitized();
@@ -179,6 +276,8 @@ mod tests {
         assert_eq!(p.leg_dx, [1.0, 0.0, 2.0, 0.0]);
         assert_eq!(p.paw_lift, [0.0, 3.0]);
         assert_eq!(p.head_tilt, 12.0, "正常的值不动");
+        assert_eq!(p.hind_antenna, 0.0);
+        assert_eq!(p.pupil_scale, 1.0);
     }
 
     #[test]
@@ -186,17 +285,22 @@ mod tests {
         let p = Pose {
             eye_open: 7.0,
             gaze_x: -3.0,
+            hind_antenna: 2.0,
+            pupil_scale: 9.0,
             ..Pose::default()
         }
         .sanitized();
         assert_eq!(p.eye_open, 1.0);
         assert_eq!(p.gaze_x, -1.0);
+        assert_eq!(p.hind_antenna, 1.0);
+        assert_eq!(p.pupil_scale, 1.4);
     }
 
     #[test]
     fn default_is_neutral() {
         let p = Pose::default();
         assert_eq!(p.body_squash, 1.0);
+        assert_eq!(p.pupil_scale, 1.0);
         assert!(!p.flip);
     }
 }

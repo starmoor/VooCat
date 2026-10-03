@@ -520,6 +520,29 @@ fn display_change_relayouts_with_a_fresh_monitor_list() {
 }
 
 #[test]
+fn remote_connect_triggers_fresh_monitor_relayout() {
+    // 模拟在低分辨率/未稳定会话里启动后，RDP 远程连入切换为 1920×1080。
+    let small = vec![Monitor {
+        bounds: Rect::new(0, 0, 960, 540),
+        work: Rect::new(0, 0, 960, 520),
+        primary: true,
+    }];
+    let script = Rc::new(Script {
+        inbox: RefCell::new(vec![UiEvent::Lifecycle(SessionEvent::RemoteConnect)].into()),
+        ..Script::default()
+    });
+    let (mut app, rx) = app(
+        small,
+        Point::new(100, 100),
+        Some(Box::new(FakeSurface(script))),
+    );
+    assert_eq!(app.world.work(), Rect::new(0, 0, 960, 520));
+    let mut last_tick = None;
+    app.step(&rx, &mut last_tick).unwrap();
+    assert_eq!(app.world.work(), Rect::new(0, 0, 1920, 1040));
+}
+
+#[test]
 fn restored_position_reaches_the_window_and_cli_pos_wins() {
     // 副屏排在主屏前面，存档位置落在副屏上。
     let monitors = vec![

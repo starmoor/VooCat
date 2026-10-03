@@ -13,6 +13,9 @@ use windows::Win32::UI::WindowsAndMessaging::MONITORINFOF_PRIMARY;
 use windows::core::BOOL;
 
 pub fn monitors() -> io::Result<Vec<Monitor>> {
+    // 必须先开启进程级 Per-Monitor V2 DPI 感知，否则在非 100% 缩放或 RDP 会话下
+    // EnumDisplayMonitors / GetMonitorInfoW 返回的是被虚拟化缩水后的逻辑像素坐标。
+    let _ = crate::window::init_dpi();
     let mut out: Vec<Monitor> = Vec::new();
     let data = LPARAM(&mut out as *mut Vec<Monitor> as isize);
     // SAFETY: data 指向栈上活着的 out，回调里只往它 push。
