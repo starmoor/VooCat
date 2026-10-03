@@ -1,6 +1,6 @@
 # VooCat 项目入口，给 AI 读
 
-> 动手前先读本文件并用下方路由表定位，再按需跳读 `ARCHITECTURE.md` 对应章节（全文约 51 KB，不必每次通读）。认领轮次看 `docs/ROADMAP.md` 状态表；操作 Windows 目标机先读 `~/MyProjects/WINDOWS.md`。
+> 动手前先读本文件并用下方路由表定位，再按需跳读 `ARCHITECTURE.md` 对应章节（全文约 32 KB，不必每次通读；完整源文件索引见 `docs/FILE_INDEX.md`，约 23 KB）。认领轮次看 `docs/ROADMAP.md` 状态表；操作 Windows 目标机先读 `~/MyProjects/WINDOWS.md`。
 
 ## 项目目的
 
@@ -24,7 +24,7 @@
 | 命令行子命令与 headless 出图/压测 | `crates/voocat/src/cli.rs`、`crates/voocat/src/commands/` | `cargo test -p voocat --bin voocat` |
 | Windows 窗口、DPI/多屏、托盘、钩子 | `crates/whisker-platform-win/src/window.rs`、`monitors.rs`、`tray.rs`、`hooks.rs`、`platform.rs` | `cargo check --target x86_64-pc-windows-gnu -p voocat` |
 | Win32 原生辅助窗（暂为 96-DPI） | `crates/whisker-platform-win/src/settings_dialog.rs`、`debug_window.rs`、`onboard_input.rs` | `cargo check --target x86_64-pc-windows-gnu -p voocat` |
-| 文件索引生成器与校验 | `crates/xtask/src/main.rs`、`ARCHITECTURE.md` §11 | `cargo run -p xtask -- index --check` |
+| 文件索引生成器与校验 | `crates/xtask/src/main.rs`、`docs/FILE_INDEX.md` | `cargo run -p xtask -- index --check` |
 
 ## 命令
 
@@ -48,7 +48,7 @@ scripts/dev.sh pull <remote> <local>
 scripts/dev.sh put <local> <remote>
 ```
 
-`cargo run -p xtask -- index` 重新生成 `ARCHITECTURE.md` 的文件索引。**增删源文件、改首行职责或增减行数**后都要跑，否则 `check` 会红。
+`cargo run -p xtask -- index` 重新生成 `docs/FILE_INDEX.md`。**增删源文件、改首行职责或增减行数**后都要跑，否则 `check` 会红。
 
 ### 本地与沙箱速查
 

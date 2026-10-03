@@ -1,4 +1,4 @@
-//! 仓库工具：生成并校验 ARCHITECTURE.md 的文件索引，并检查首行职责完整性与超长文件提醒。
+//! 仓库工具：生成并校验 docs/FILE_INDEX.md 的文件索引，并检查首行职责完整性与超长文件提醒。
 //! 每个源文件首行必须是完整的一句话 `//! 职责描述`，索引从首行汇总生成，避免与代码漂移。用法：`cargo run -p xtask -- index [--check]`。
 
 use std::{
@@ -139,34 +139,39 @@ fn index_command(args: &[String]) -> i32 {
         table.push_str(&format!("| {} | {} | {} |\n", e.path, e.doc, e.lines));
     }
 
-    let arch_path = root.join("ARCHITECTURE.md");
-    let arch = fs::read_to_string(&arch_path).unwrap_or_default();
-    let (before, rest) = match arch.find(START) {
-        Some(i) => (&arch[..i], &arch[i..]),
+    let index_path = root.join("docs/FILE_INDEX.md");
+    let existing = fs::read_to_string(&index_path).unwrap_or_default();
+    let (before, rest) = match existing.find(START) {
+        Some(i) => (&existing[..i], &existing[i..]),
         None => {
-            eprintln!("index: ARCHITECTURE.md 缺少 {START}");
+            eprintln!("index: docs/FILE_INDEX.md 缺少 {START}");
             return 1;
         }
     };
     let after = match rest.find(END) {
         Some(i) => &rest[i + END.len()..],
         None => {
-            eprintln!("index: ARCHITECTURE.md 缺少 {END}");
+            eprintln!("index: docs/FILE_INDEX.md 缺少 {END}");
             return 1;
         }
     };
     let rendered = format!("{before}{START}\n{table}{END}{after}");
-    if rendered == arch {
-        println!("index: ARCHITECTURE.md 已是最新，{} 个文件", entries.len());
+    if rendered == existing {
+        println!(
+            "index: docs/FILE_INDEX.md 已是最新，{} 个文件",
+            entries.len()
+        );
         warn_oversized(&entries);
         return 0;
     }
     if check {
-        eprintln!("index: ARCHITECTURE.md 的文件索引过期，跑 `cargo run -p xtask -- index` 更新");
+        eprintln!(
+            "index: docs/FILE_INDEX.md 的文件索引过期，跑 `cargo run -p xtask -- index` 更新"
+        );
         return 1;
     }
-    if let Err(e) = fs::write(&arch_path, rendered) {
-        eprintln!("index: 写入 ARCHITECTURE.md 失败：{e}");
+    if let Err(e) = fs::write(&index_path, rendered) {
+        eprintln!("index: 写入 docs/FILE_INDEX.md 失败：{e}");
         return 1;
     }
     println!("index: 已更新，{} 个文件", entries.len());
