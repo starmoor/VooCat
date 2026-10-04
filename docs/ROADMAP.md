@@ -2,7 +2,7 @@
 
 > 先 Windows，后 macOS。每轮流程与验收记录的写法见 `AGENTS.md`。
 >
-> **归档说明**：已复审轮次（R0、R1、R2、R3、R3b、R4、R5、R6a、R7、R8、R8b、R9）的完整验收记录、实测数字、全量复审与全部 16 处历史 `未实测` 标注已无损迁至 `docs/ROADMAP_ARCHIVE.md`，下方仅保留活跃与未开始轮次。
+> **归档说明**：已复审轮次（R0、R1、R2、R3、R3b、R4、R5、R6a、R7、R8、R8b、R9）的完整验收记录、实测数字、全量复审与全部 16 处历史 `未实测` 标注已无损迁至 `docs/ROADMAP_ARCHIVE.md`（其余 2 处活跃轮次 `未实测` 保留在下方 R5b/R6b 行），下方仅保留活跃与未开始轮次。
 
 ## 状态表
 
@@ -11,7 +11,7 @@
 | R0–R5、R6a、R7–R9 | 共 12 轮历史里程碑（地基、渲染、感知、行为、注视、记忆提醒、大模型、mod 沙箱、多实例、设置、开箱、加固） | 已复审 | 全部实测数字、复审修复记录与 16 处 `未实测` 标注见 `docs/ROADMAP_ARCHIVE.md`。 |
 | R5b | 大模型失败时的基础回应：按失败的原因说不同的话，欠费与限流、暗号不对、地址不对、连不上 | 完成 | 2026-12-15 实测：Mac 上不开网络单元测试与运行时集成测试覆盖全部条款，共新增 14 项测试。错误归类与猫的话收口到 `voocat/src/llm_fail.rs`，与 `docs/ONBOARDING.md` 第四幕结果表共用唯一出处；配置类错误每次启动说一次，临时类错误一小时最多再说一次，聊天失败一律按同表回答，说过失败后第一次成功说一句接通了。经审查子代理复审并修了三处边界问题：气泡被占时推迟消费恢复标记免得永久吞掉、恢复时不清空冷却免得限流抖动交替刷屏、聊天空回复不拼矛盾的接通文案。`scripts/dev.sh check` 通过。未实测：Windows 真机上带真实接口错误与恢复的实跑，以及开箱第四幕接入。 |
 | R6b | mod 形象与分发：配色包、素材读取、zip 导入导出、默认猫的话搬进内置 mod | 进行中 | 2026-12-15 实测，交互会话仍是断开状态，靠注入，Windows 上没配大模型。内置的 `default-lines` 在 `mod list` 里标着内置。离开 90 分钟后解锁，猫说“咦，刚才去哪了？”。装上配色包 `shadow-cat` 后重载，`frame` 回传是蓝灰毛、黄眼睛的猫，日志记“配色用 mod shadow-cat 的”。`mod disable default-lines` 后 `mod list` 标“已停用，内置”，实例日志里那次重载没有它；等 46 秒再锁屏解锁，气泡是空的，没有新的 `say` 行；`mod enable` 后回来。`mod export` 打出 966 字节的包；`mod import` 同一个 id 不加 `--force` 报“已经装着”，退出码 1，加了就换掉并让实例重载。pwsh 7 的 `Compress-Archive` 打的、外面套一层文件夹并带着 `__MACOSX` 的包装得上。id 写成 `../x` 退出码 2，zip 不存在退出码 1。真机抓到一个坑：Windows PowerShell 5.1 的 `Compress-Archive` 在条目名里写反斜杠，包被拒收。解包改成把反斜杠当目录分隔符后再过同一套路径检查，5.1 打的包装上了，往上爬、盘符、设备名照拦。顺带修了三处：`export --out` 原先不要求 `--force` 就盖旧文件；`import`、`disable`、`enable` 选实例的选项名与别的命令不一致；`dev.sh run mod list` 是只读命令却不在超时重试名单里。装着五个 mod 的实例启动两秒时工作集 10.5 MB。未实测：真机上由大模型调用 mod 登记的工具，等充值后补；文件名不是 UTF-8 的 zip，比如中文 Windows 上某些压缩工具打的包；真实的鼠标交互。 |
-| R9b | 统一动作系统、拎颈拖拽与随机中间动作框架：`BehaviorSpec`/`ActionRunner`/`MicroRunner`、`Held`/`Drop`/`Groom`/`Yawn`、9 个 `MicroAction` 与 `default-lines` 随机台词 | 未开始 | 设计见 `docs/ACTION_SYSTEM.md`（需待 `audit/robustness` 合入后切出实现）。 |
+| R9b | 统一动作系统、拎颈拖拽与随机中间动作框架：`BehaviorSpec`/`ActionRunner`/`MicroRunner`、`Held`/`Drop`/`Groom`/`Yawn`、9 个 `MicroAction` 与 `default-lines` 随机台词 | 未开始 | 设计见 `docs/ACTION_SYSTEM.md`（`audit/robustness` 已合入，可直接从 `main` 切出实现）。 |
 | R9c | 跳跃与窗口地形互动：单向窗口顶边平台、遮挡减法、双速随窗跟踪、精确抛物线 `Jump`、拖放吸附与 `window_terrain` 开关 | 未开始 | 设计见 `docs/TERRAIN_AND_JUMP.md`（需待 R9b 合入后实现）。 |
 | R10 | macOS 移植 | 未开始 | |
 
@@ -40,7 +40,7 @@
 
 - **底座重构**：引入静态零堆分配 `BehaviorSpec`、`ActionRunner`、`ActionPayload`、`ActionPlan`（上限 4 步）与 `CooldownBook`；拆分 `Chase` 为 `ChaseCursor`/`ChasePeer`；统一 `GazeOverride`；收敛 `Observe`/`Tick` 单一 `step_actions`（同 `mono` 不双倍步进）；移除冗余 `World::smoothed_pose`。
 - **物理与生活主动作**：在拆分后 11 种主行为基础上新增 4 种（`Held`、`Drop`、`Groom`、`Yawn`）。`Held` 支持悬空垂腿与加速度惯性摆荡（不渲染人手）；**废弃 `DROP_OFFSET_Y = 44.0`**，`Drop` 自然回落到当前屏 `floor_y` 并带压扁缓冲。
-- **双槽位 `MicroAction` 框架**：`detail_slot` + `expressive_slot` 通道互斥，帧率无关精确泊松竞争采样（`-expm1(-Λ*dt)`），三段包络（进入/维持/退出），接入 `Personality` 与 `Needs` 温和调制（`[0.5, 1.8]`），落地全部 9 个内置微动作（`scruff_struggle`、`held_curl`、`ear_twitch`、`sneeze`、`stumble`、`tail_glance`、`dream_kick`、`keyboard_mash`、`groom_pause`）。
+- **双槽位 `MicroAction` 框架**：`detail_slot` + `expressive_slot` 通道互斥，帧率无关精确泊松竞争采样（`-expm1(-Λ*dt)`），三段包络（进入/维持/退出），接入 `Personality`（`[0.5, 1.8]`）与 `Needs`（`[0.3, 2.0]`）调制（合乘 `[0.25, 3.0]`），落地全部 9 个内置微动作（`scruff_struggle`、`held_curl`、`ear_twitch`、`sneeze`、`stumble`、`tail_glance`、`dream_kick`、`keyboard_mash`、`groom_pause`）。
 - **低打扰与隐私**：全屏进入 `AmbientPolicy::Quiet` 抑制自主散步/追逐/盯鼠标/敲键盘与 `Flavor` 台词；捂眼期间可拖走，`Drop` 落地后若仍在密码框立即补捂眼。
 - **随机台词（ADR-010）**：新增 `Reason::Flavor(FlavorReason)` 与 `SpeechGate`（不顶掉气泡、不唤醒睡猫、不走 LLM、同类 90–180s + 全局 45s 冷却），在 `crates/voocat/builtin/default-lines/init.lua` 补齐 10 组台词池（`held_calm`、`held_struggle`、`dropped`、`sneeze`、`stumble`、`tail_glance`、`type_mash`、`groom_pause`、`groom`、`yawn`）。
 - **验证**：覆盖 `docs/ACTION_SYSTEM.md` §8 全部 `INV-A1..INV-A10`，并用 `voocat render` 出图肉眼确认拎起与挣扎姿态。
@@ -51,7 +51,7 @@
 
 - **坐标与单向平台**：保持 `192×288` 整窗与 `WS_EX_TOPMOST`，仅建模可见窗口顶边（`FOOT_Y = 246` 逻辑 px），严格执行底部剔除带、顶部净空（站立 `246` / 跳跃目标 `262`）与 `clamp_point` 水平交集。
 - **采集与遮挡**：`WindowInfo` 补 `pid`；Windows 侧改用显式 `GetTopWindow`/`GW_HWNDNEXT`（上限 2048）与 `DWMWA_EXTENDED_FRAME_BOUNDS`（回退 `GetWindowRect`），排除本进程窗口与工具窗；自顶向下水平区间减法遮挡（`MAX_WINDOWS = 64`、`MAX_PLATFORMS = 64`）；自主跳跃目标要求稳定 `1200ms`。
-- **双速跟踪与随窗同行**：空闲 3000ms 全量快照；`World::tracked_window()` 非空时每 100ms 单窗轮询 `Platform::window_rect`；校验 `pid` 防 HWND 复用、单次位移 `> 400` 逻辑 px 防瞬移、`120ms` 宽限期后 `SupportLost -> Drop`。
+- **双速跟踪与随窗同行**：空闲 3000ms 全量快照；`World::tracked_window()` 非空时每 100ms 单窗轮询 `Platform::window_rect`；校验 `pid` 防 HWND 复用、单次位移 `> 400` 逻辑 px 防瞬移、快通道不清除 `Occluded`、连续 2 次丢失且 `>= 240ms` 后 `SupportLost -> Drop`。
 - **跳跃与拖放吸附**：新增 `Behavior::Jump`（`JumpUp`/`HopAcross`/`JumpDown` 单跳，精确保顶点钳制时长抛物线，蓄力/飞行/落地三阶段，途中目标消失转 `Drop` 继承速度）；`Drop` 连续扫描防高速隧穿；`home_nest.y` 对齐 `floor_y` 且窗顶入睡不覆写 `nest`。
 - **配置与测试**：`settings.toml` 新增 `window_terrain`（默认 `true`），自主跳跃受 `WanderFrequency != Off` 与全屏 `Quiet` 门控；新增 `sim-windows`、`sim-jump` 与 `status --json` 地形字段；覆盖 `INV-T1..INV-T10`。
 

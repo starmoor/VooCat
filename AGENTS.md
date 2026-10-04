@@ -13,8 +13,8 @@
 | 猫的外观、耳朵、脸、特效、变换 | `crates/whisker-render/src/cat.rs`、`canvas.rs`、`scene.rs`、`look.rs` | `cargo test -p whisker-render` |
 | 2D 骨骼、IK、弹簧惯性、姿态字段 | `crates/whisker-core/src/rig.rs`、`pose.rs` | `cargo test -p whisker-core` |
 | 行为状态机（走/追/扑/睡/打招呼/蹭） | `crates/whisker-core/src/behavior.rs`、`behavior/tests.rs` | `cargo test -p whisker-core behavior` |
-| 动作系统设计（R9b：`Held`/`Drop`/`MicroAction`） | `docs/ACTION_SYSTEM.md` | 文档设计（待 R9b 实现） |
-| 跳跃与窗口地形设计（R9c/R9d） | `docs/TERRAIN_AND_JUMP.md` | 文档设计（待 R9c 实现） |
+| 动作系统设计（R9b：`Held`/`Drop`/`MicroAction`） | `docs/ACTION_SYSTEM.md`（约 46 KB） | 文档设计（待 R9b 实现） |
+| 跳跃与窗口地形设计（R9c/R9d） | `docs/TERRAIN_AND_JUMP.md`（约 31 KB） | 文档设计（待 R9c 实现） |
 | 主状态机、帧率、拖拽与短距坠落 | `crates/whisker-core/src/world.rs`、`event.rs`、`effect.rs` | `cargo test -p whisker-core world` |
 | 分段视线、输密码捂眼与偷瞄 | `crates/whisker-core/src/gaze.rs` | `cargo test -p whisker-core gaze` |
 | 数值、心思、提醒、感知与软件分类 | `crates/whisker-core/src/stats.rs`、`mind.rs`、`perceive.rs`、`apps.rs` | `cargo test -p whisker-core` |
