@@ -16,10 +16,12 @@ use crate::{
 
 mod geom;
 mod poses;
+mod step;
 mod wander;
 pub use geom::{clamp_point, floor_y, home_nest};
 use geom::{
-    head_x, head_y, nearest_peer, smoothstep, step_toward, walk_cycle, within_nuzzle_range,
+    head_x, head_y, nearest_peer, safe_scale, smoothstep, step_toward, walk_cycle,
+    within_nuzzle_range,
 };
 use wander::WANDER_RARE_MIN_MS;
 pub use wander::WanderFrequency;
@@ -339,14 +341,10 @@ impl BehaviorState {
 
         // 光标引起注意：需先在对称互动区内停留满阈值，且未在舔毛、晃动够快，避免路过时突然追上去。
         let head = self.body_mode(now).head_center();
-        let scale = if ctx.scale.is_finite() && ctx.scale > 0.0 {
-            ctx.scale.max(0.25)
-        } else {
-            1.0
-        };
+        let scale = safe_scale(ctx.scale);
         let attentive = matches!(self.current, Behavior::Idle | Behavior::Watch);
         let grooming = self.is_grooming(now);
-        let anchor_x = (ctx.window.x + ctx.window.w / 2) as f32;
+        let anchor_x = ctx.window.x.saturating_add(ctx.window.w / 2) as f32;
         let anchor_y = head_y(ctx, head) as f32;
         let near_cursor = attentive
             && !grooming
@@ -463,9 +461,10 @@ impl BehaviorState {
             }
             Behavior::Walk => {
                 let here = Point::new(ctx.window.x, ctx.window.y);
-                let arrived = self
-                    .walk_to
-                    .is_none_or(|to| (to.x - here.x).abs() <= 6 && (to.y - here.y).abs() <= 6);
+                let arrived = self.walk_to.is_none_or(|to| {
+                    (i64::from(to.x) - i64::from(here.x)).abs() <= 6
+                        && (i64::from(to.y) - i64::from(here.y)).abs() <= 6
+                });
                 if arrived {
                     // 回窝路上来了句话，走到窝门口话还没说完就先坐着，说完在发呆里再起意回窝。
                     if self.walking_to_nest && self.wants_sleep {
@@ -491,8 +490,7 @@ impl BehaviorState {
             return Behavior::Walk;
         }
         if self.interest >= 1.0 && ctx.perception.input_available {
-            self.peer_target = None;
-            self.peer_head = None;
+            self.clear_peer();
             return Behavior::Chase;
         }
         if self.interest > 0.25 && ctx.perception.input_available {
@@ -524,151 +522,6 @@ impl BehaviorState {
             return Behavior::Walk;
         }
         Behavior::Idle
-    }
-
-    fn enter(&mut self, next: Behavior, now: MonoMs, ctx: &Context) {
-        self.started = now;
-        self.current = next;
-        if next != Behavior::Idle {
-            self.wander_idle_ms = 0;
-        }
-        if !matches!(next, Behavior::Greet | Behavior::Chase | Behavior::Nuzzle) {
-            self.clear_peer();
-        }
-        match next {
-            Behavior::Sleep => {
-                self.until = MonoMs(now.0 + SLEEP_MIN_MS);
-                self.sleep_budget_ms = SLEEP_MAX_MS / 2 + self.next_rand() % (SLEEP_MAX_MS / 2);
-                self.awake_ms = 0;
-                // 睡在哪，哪就是窝。换了屏之后窝被夹到这块屏上，下次回的还是这里。
-                self.nest = Point::new(ctx.window.x, ctx.window.y);
-                // 下一次醒多久又回去，重新掷一次。
-                self.awake_budget_ms =
-                    AWAKE_BUDGET_MS / 2 + self.next_rand() % (AWAKE_BUDGET_MS / 2);
-                self.interest = 0.0;
-                self.near_cursor_ms = 0;
-                self.walking_to_nest = false;
-            }
-            Behavior::Chase => {
-                self.until = MonoMs(now.0 + CHASE_PATIENCE_MS);
-                self.phase = 0.0;
-            }
-            Behavior::Pounce => {
-                self.until = MonoMs(now.0 + POUNCE_MS);
-                // 扑过了这一轮就结束，想再追得重新看上它。不然扑完发呆一拍又追，停不下来。
-                self.interest = 0.0;
-                self.near_cursor_ms = 0;
-            }
-            Behavior::Watch => self.until = MonoMs(now.0 + WATCH_MAX_MS),
-            Behavior::Type => {
-                self.until = MonoMs(now.0 + TYPE_MS);
-                self.type_cooldown_until = MonoMs(now.0 + TYPE_COOLDOWN_MS);
-                self.phase = 0.0;
-            }
-            Behavior::Stretch => self.until = MonoMs(now.0 + STRETCH_MS),
-            Behavior::Greet => {
-                self.until = MonoMs(now.0 + PEER_GREET_MS);
-                self.phase = 0.0;
-            }
-            Behavior::Nuzzle => {
-                self.until = MonoMs(now.0 + PEER_NUZZLE_MS);
-                self.phase = 0.0;
-            }
-            Behavior::Idle => {
-                self.until = MonoMs(
-                    now.0
-                        .saturating_add(IDLE_MIN_MS + self.next_rand() % IDLE_MAX_EXTRA_MS),
-                );
-                self.walk_to = None;
-                self.wander_idle_ms = 0;
-                self.wander_target_ms = self.roll_wander_target();
-            }
-            Behavior::Walk => {
-                let here = Point::new(ctx.window.x, ctx.window.y);
-                let to = self.walk_to.unwrap_or(here);
-                let dist = ((to.x - here.x).abs() + (to.y - here.y).abs()) as f32;
-                let ms = (dist / (WALK_SPEED * ctx.scale) * 1000.0) as u64;
-                self.until = MonoMs(now.0 + ms + 3000);
-                self.phase = 0.0;
-            }
-        }
-    }
-
-    /// 推进动作，返回窗口的新位置。
-    fn advance(&mut self, now: MonoMs, dt: f32, ctx: &Context) -> Option<Point> {
-        let here = Point::new(ctx.window.x, ctx.window.y);
-        match self.current {
-            Behavior::Walk => {
-                let to = self.walk_to?;
-                // 纯竖直的一步没有左右可言，保持原来的朝向。横坐标相同还硬比大小，会把它翻成朝右。
-                if to.x != here.x {
-                    self.facing_left = to.x < here.x;
-                }
-                self.phase += dt * 9.0;
-                let (new, _) = step_toward(here, to, WALK_SPEED * ctx.scale * dt);
-                Some(new)
-            }
-            Behavior::Chase => {
-                if self.peer_target.is_some() {
-                    let peer = self.find_peer(ctx)?.clone();
-                    self.peer_head = Some(peer.head);
-                    let offset = (PEER_STOP_OFFSET * ctx.scale).round() as i32;
-                    let side_x = if here.x <= peer.pos.x {
-                        peer.pos.x.saturating_sub(offset)
-                    } else {
-                        peer.pos.x.saturating_add(offset)
-                    };
-                    let target = clamp_point(
-                        Point::new(side_x, floor_y(&ctx.work, &ctx.window)),
-                        &ctx.work,
-                        &ctx.window,
-                    );
-                    if target.x != here.x {
-                        self.facing_left = target.x < here.x;
-                    }
-                    self.phase += dt * 16.0;
-                    let (new, arrived) =
-                        step_toward(here, target, CHASE_SPEED * 0.85 * ctx.scale * dt);
-                    if within_nuzzle_range(new, &peer, ctx.scale) {
-                        let new_center_x = new.x.saturating_add(ctx.window.w / 2);
-                        self.facing_left = peer.head.x < new_center_x;
-                        self.enter(Behavior::Nuzzle, now, ctx);
-                        return Some(new);
-                    }
-                    if arrived {
-                        // 已经贴到工作区边缘仍够不到同伴（例如对方在另一块屏或被拖到高处），结束追逐。
-                        self.clear_peer();
-                        self.peer_cooldown_until = MonoMs(now.0.saturating_add(PEER_COOLDOWN_MS));
-                        self.enter(Behavior::Idle, now, ctx);
-                        return Some(new);
-                    }
-                    return Some(new);
-                }
-                let cursor = ctx.perception.cursor?;
-                // 让头落在鼠标上，窗口左上角要往回退头的偏移。
-                let target = Point::new(
-                    cursor.x - (HEAD_CENTER.0 * ctx.scale) as i32,
-                    floor_y(&ctx.work, &ctx.window),
-                );
-                if target.x != here.x {
-                    self.facing_left = target.x < here.x;
-                }
-                self.phase += dt * 18.0;
-                let (new, _) = step_toward(here, target, CHASE_SPEED * ctx.scale * dt);
-                if (target.x - here.x).abs() as f32 <= POUNCE_RANGE * ctx.scale {
-                    self.enter(Behavior::Pounce, now, ctx);
-                    None
-                } else {
-                    Some(new)
-                }
-            }
-            _ => None,
-        }
-    }
-
-    fn find_peer<'a>(&self, ctx: &Context<'a>) -> Option<&'a PeerCat> {
-        let id = self.peer_target.as_deref()?;
-        ctx.peers.iter().find(|peer| peer.id == id)
     }
 
     /// 此刻的身体形态。发呆超过 5 秒就坐下，与 `pose` 里的画法一致。
@@ -721,12 +574,7 @@ impl BehaviorState {
     }
 
     fn next_rand(&mut self) -> u64 {
-        let mut x = self.rng;
-        x ^= x << 13;
-        x ^= x >> 7;
-        x ^= x << 17;
-        self.rng = x;
-        x
+        crate::xorshift64(&mut self.rng)
     }
 }
 

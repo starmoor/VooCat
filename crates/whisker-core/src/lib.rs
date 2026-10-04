@@ -19,3 +19,13 @@ pub mod stats;
 pub mod time;
 pub mod usage;
 pub mod world;
+
+/// 轻量确定性 xorshift64 伪随机数步进器，供动画、行为与注视状态机共用。
+pub(crate) fn xorshift64(state: &mut u64) -> u64 {
+    let mut x = *state;
+    x ^= x << 13;
+    x ^= x >> 7;
+    x ^= x << 17;
+    *state = x;
+    x
+}

@@ -34,13 +34,18 @@ pub fn summarize<'a>(spans: impl IntoIterator<Item = &'a FocusSpan>) -> Summary 
     let mut apps: HashMap<String, u64> = HashMap::new();
     for span in spans {
         let ms = span.duration_ms();
-        summary.focused_ms += ms;
+        summary.focused_ms = summary.focused_ms.saturating_add(ms);
         if span.category.is_work() {
-            summary.work_ms += ms;
+            summary.work_ms = summary.work_ms.saturating_add(ms);
         }
-        *categories.entry(span.category).or_default() += ms;
-        *apps.entry(span.app.clone()).or_default() += ms;
-        summary.spans += 1;
+        let cat_total = categories.entry(span.category).or_default();
+        *cat_total = cat_total.saturating_add(ms);
+        if let Some(app_total) = apps.get_mut(&span.app) {
+            *app_total = app_total.saturating_add(ms);
+        } else {
+            apps.insert(span.app.clone(), ms);
+        }
+        summary.spans = summary.spans.saturating_add(1);
     }
     summary.by_category = categories
         .into_iter()

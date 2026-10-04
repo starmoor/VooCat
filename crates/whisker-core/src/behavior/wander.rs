@@ -4,7 +4,7 @@ use crate::geom::Point;
 
 use super::{
     Context, IDLE_MAX_EXTRA_MS, IDLE_MIN_MS,
-    geom::{clamp_point, floor_y},
+    geom::{clamp_point, floor_y, safe_scale},
 };
 
 /// `Normal` 模式下的最大单次散步半径（逻辑像素）。
@@ -63,11 +63,7 @@ impl WanderFrequency {
 
     /// 在当前工作区地面上抽样一个按 DPI 缩放后的散步目标点。
     pub(super) fn pick_target(self, ctx: &Context, rand: u64) -> Point {
-        let scale = if ctx.scale.is_finite() && ctx.scale > 0.0 {
-            ctx.scale.max(0.25)
-        } else {
-            1.0
-        };
+        let scale = safe_scale(ctx.scale);
         let base_range = if self == WanderFrequency::Rare {
             WANDER_RARE_RANGE
         } else {
@@ -75,7 +71,7 @@ impl WanderFrequency {
         };
         let range = (base_range as f32 * scale).round().max(1.0) as i32;
         let span = (range as u64) * 2 + 1;
-        let offset = (rand % span) as i32 - range;
+        let offset = ((rand % span) as i64 - i64::from(range)) as i32;
         let floor = floor_y(&ctx.work, &ctx.window);
         clamp_point(
             Point::new(ctx.window.x.saturating_add(offset), floor),

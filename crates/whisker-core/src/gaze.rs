@@ -160,17 +160,19 @@ impl Gaze {
 
         // 4. 光标突然快动：立刻看过去。
         let fast_cursor = input.input_available
-            && input.cursor.is_some()
             && input.cursor_speed >= FAST_CURSOR_SPEED
             && matches!(input.presence, Presence::Active | Presence::Idle);
-        if fast_cursor && self.target != GazeTarget::Cursor && input.now >= self.snap_cooldown_until
+        if fast_cursor
+            && let Some(cursor) = input.cursor
+            && self.target != GazeTarget::Cursor
+            && input.now >= self.snap_cooldown_until
         {
             self.target = GazeTarget::Cursor;
             let dur = self.rand_range(FIXATION_MIN_MS, FIXATION_MAX_MS);
             self.until = MonoMs(input.now.0.saturating_add(dur));
             self.snap_cooldown_until = MonoMs(input.now.0.saturating_add(SNAP_COOLDOWN_MS));
             self.initialized = true;
-            let want = look_vector(input.cursor.unwrap(), input.anchor);
+            let want = look_vector(cursor, input.anchor);
             self.current = lerp_pair(self.current, want, GAZE_SNAP_SMOOTH);
             return self.current;
         }
@@ -256,8 +258,12 @@ impl Gaze {
             GazeTarget::ActiveWindow => input
                 .active_window
                 .map(|r| {
-                    let cx = r.x + r.w / 2 + (r.w as f32 * self.window_bias.0) as i32;
-                    let cy = r.y + r.h / 2 + (r.h as f32 * self.window_bias.1) as i32;
+                    let cx =
+                        r.x.saturating_add(r.w / 2)
+                            .saturating_add((r.w as f32 * self.window_bias.0) as i32);
+                    let cy =
+                        r.y.saturating_add(r.h / 2)
+                            .saturating_add((r.h as f32 * self.window_bias.1) as i32);
                     look_vector(Point::new(cx, cy), input.anchor)
                 })
                 .unwrap_or((0.0, 0.0)),
@@ -272,12 +278,7 @@ impl Gaze {
     }
 
     fn next_rand(&mut self) -> u64 {
-        let mut x = self.rng;
-        x ^= x << 13;
-        x ^= x >> 7;
-        x ^= x << 17;
-        self.rng = x;
-        x
+        crate::xorshift64(&mut self.rng)
     }
 }
 

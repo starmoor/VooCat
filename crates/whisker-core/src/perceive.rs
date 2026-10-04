@@ -247,7 +247,9 @@ impl Perception {
 
     /// 一次按键、点击或滚轮。
     pub fn input_pulse(&mut self, weight: f64) {
-        self.activity = (self.activity + weight).min(1.0);
+        if weight.is_finite() {
+            self.activity = (self.activity + weight).clamp(0.0, 1.0);
+        }
     }
 
     /// 前台窗口换了，当前时段到此为止，新的一段从 `now` 起。
@@ -373,12 +375,12 @@ impl Perception {
         if working {
             self.work_ms = self.work_ms.saturating_add(dt);
             self.last_work_at = Some(now);
-            let minutes = (self.work_ms / 60_000) as u32;
-            if minutes >= (self.work_streak_announced + 1) * WORK_STREAK_STEP_MIN {
-                self.work_streak_announced += 1;
-                out.push(Signal::WorkStreak(
-                    self.work_streak_announced * WORK_STREAK_STEP_MIN,
-                ));
+            let minutes = (self.work_ms / 60_000).min(u64::from(u32::MAX)) as u32;
+            let next_count = self.work_streak_announced.saturating_add(1);
+            let next_mark = next_count.saturating_mul(WORK_STREAK_STEP_MIN);
+            if next_count > self.work_streak_announced && minutes >= next_mark {
+                self.work_streak_announced = next_count;
+                out.push(Signal::WorkStreak(next_mark));
             }
         } else if let Some(last) = self.last_work_at
             && now.0.saturating_sub(last.0) >= WORK_BREAK_MS
@@ -478,37 +480,29 @@ impl Perception {
         out.push(Signal::PresenceChanged { from, to });
     }
 
+    fn find_focus_rect(&self) -> Option<Rect> {
+        let focus = self.focus.as_ref()?;
+        self.windows
+            .iter()
+            .find(|w| !w.minimized && w.app == focus.app && w.title == focus.title)
+            .or_else(|| {
+                self.windows
+                    .iter()
+                    .find(|w| !w.minimized && w.app == focus.app)
+            })
+            .map(|w| w.rect)
+    }
+
     pub fn snapshot_windows(&mut self, windows: Vec<WindowInfo>) {
         self.windows = windows;
-        if let Some(focus) = self.focus.as_ref()
-            && let Some(found) = self
-                .windows
-                .iter()
-                .find(|w| !w.minimized && w.app == focus.app && w.title == focus.title)
-                .or_else(|| {
-                    self.windows
-                        .iter()
-                        .find(|w| !w.minimized && w.app == focus.app)
-                })
-        {
-            self.focus_rect = Some(found.rect);
+        if let Some(rect) = self.find_focus_rect() {
+            self.focus_rect = Some(rect);
         }
     }
 
     /// 更新前台窗口的屏幕矩形。没带矩形时试着从可见窗口快照里找对应的。
     pub fn set_focus_rect(&mut self, rect: Option<Rect>) {
-        self.focus_rect = rect.or_else(|| {
-            let focus = self.focus.as_ref()?;
-            self.windows
-                .iter()
-                .find(|w| !w.minimized && w.app == focus.app && w.title == focus.title)
-                .or_else(|| {
-                    self.windows
-                        .iter()
-                        .find(|w| !w.minimized && w.app == focus.app)
-                })
-                .map(|w| w.rect)
-        });
+        self.focus_rect = rect.or_else(|| self.find_focus_rect());
     }
 
     /// 有没有窗口把某一块显示器整个盖住，不限主屏。
@@ -522,10 +516,24 @@ const WORK_BREAK_MS: u64 = 5 * 60 * 1000;
 
 /// 两点间的距离，像素。先放宽到 64 位再平方，多屏布局里坐标的正负差再大也不溢出。
 fn distance_px(a: Point, b: Point) -> f32 {
-    let dx = i64::from(b.x) - i64::from(a.x);
-    let dy = i64::from(b.y) - i64::from(a.y);
-    ((dx * dx + dy * dy) as f32).sqrt()
+    let dx = f64::from(b.x) - f64::from(a.x);
+    let dy = f64::from(b.y) - f64::from(a.y);
+    dx.hypot(dy) as f32
 }
 
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod distance_tests {
+    use super::*;
+
+    #[test]
+    fn distance_px_handles_i32_extremes_without_overflow() {
+        let d = distance_px(
+            Point::new(i32::MIN, i32::MIN),
+            Point::new(i32::MAX, i32::MAX),
+        );
+        assert!(d.is_finite() && d > 0.0);
+    }
+}

@@ -12,12 +12,18 @@ pub(super) fn solve_2bone_ik(
     l2: f32,
     bend_sign: f32,
 ) -> [f32; 2] {
+    if !l1.is_finite() || !l2.is_finite() || l1 <= 0.0 || l2 <= 0.0 {
+        return hip;
+    }
     let dx = paw[0] - hip[0];
     let dy = paw[1] - hip[1];
-    let dist_sq = dx * dx + dy * dy;
-    let dist = dist_sq.sqrt().max(1e-3);
+    let dist = dx.hypot(dy);
+    if !dist.is_finite() {
+        return hip;
+    }
+    let dist = dist.max(1e-3);
     let max_reach = (l1 + l2) * 0.995;
-    let min_reach = (l1 - l2).abs().max(2.0);
+    let min_reach = (l1 - l2).abs().max(2.0).min(max_reach);
     let clamped = dist.clamp(min_reach, max_reach);
 
     let cos_a = ((l1 * l1 + clamped * clamped - l2 * l2) / (2.0 * l1 * clamped)).clamp(-1.0, 1.0);

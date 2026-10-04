@@ -106,8 +106,8 @@ impl OnboardState {
     ) -> (Self, Point) {
         let box_pos = box_home(area, size);
         let default_nest = Point::new(
-            (area.right() - size.x).max(area.x),
-            (area.bottom() - size.y).max(area.y),
+            area.right().saturating_sub(size.x).max(area.x),
+            area.bottom().saturating_sub(size.y).max(area.y),
         );
         let name = if initial_name.trim().is_empty() {
             "团子".to_string()
@@ -180,8 +180,8 @@ impl OnboardState {
         self.nest = Point::new(
             self.nest
                 .x
-                .clamp(area.x, (area.right() - size.x).max(area.x)),
-            (area.bottom() - size.y).max(area.y),
+                .clamp(area.x, area.right().saturating_sub(size.x).max(area.x)),
+            area.bottom().saturating_sub(size.y).max(area.y),
         );
     }
 
@@ -377,15 +377,7 @@ impl OnboardState {
                     let t = (self.act_ms - FLEE_FREEZE_MS) as f32
                         / (FLEE_DASH_MS - FLEE_FREEZE_MS) as f32;
                     let ease = 1.0 - (1.0 - t).powi(2);
-                    let nx =
-                        self.move_start.x as f32 + (self.nest.x - self.move_start.x) as f32 * ease;
-                    let ny =
-                        self.move_start.y as f32 + (self.nest.y - self.move_start.y) as f32 * ease;
-                    let next = Point::new(nx.round() as i32, ny.round() as i32);
-                    if next != self.cur_pos {
-                        self.cur_pos = next;
-                        step.move_to = Some(next);
-                    }
+                    self.move_lerp(self.nest, ease, &mut step);
                 } else {
                     if self.cur_pos != self.nest {
                         self.cur_pos = self.nest;
@@ -395,12 +387,17 @@ impl OnboardState {
                         self.speech = Some("别、别过来……".to_string());
                     }
                     self.shiver_ms = self.shiver_ms.saturating_add(dt);
+                    let safe_scale = if scale.is_finite() {
+                        scale.max(0.5)
+                    } else {
+                        1.0
+                    };
                     let near = cursor.is_some_and(|c| {
-                        let cx = self.cur_pos.x + size.x / 2;
-                        let cy = self.cur_pos.y + size.y * 2 / 3;
-                        let dx = (c.x - cx) as f32;
-                        let dy = (c.y - cy) as f32;
-                        (dx * dx + dy * dy).sqrt() <= CALM_DISTANCE_LOGICAL * scale.max(0.5)
+                        let cx = i64::from(self.cur_pos.x) + i64::from(size.x) / 2;
+                        let cy = i64::from(self.cur_pos.y) + i64::from(size.y) * 2 / 3;
+                        let dx = (i64::from(c.x) - cx) as f64;
+                        let dy = (i64::from(c.y) - cy) as f64;
+                        dx.hypot(dy) <= f64::from(CALM_DISTANCE_LOGICAL * safe_scale)
                     });
                     if near || self.shiver_ms >= FLEE_AUTO_CALM_MS {
                         self.enter_act(OnboardAct::Calm, cursor, area, size);
@@ -416,15 +413,7 @@ impl OnboardState {
                     self.facing_left = self.box_pos.x < self.move_start.x;
                     let t =
                         (self.act_ms - CALM_LOOK_MS) as f32 / (CALM_WALK_MS - CALM_LOOK_MS) as f32;
-                    let nx =
-                        self.move_start.x as f32 + (self.box_pos.x - self.move_start.x) as f32 * t;
-                    let ny =
-                        self.move_start.y as f32 + (self.box_pos.y - self.move_start.y) as f32 * t;
-                    let next = Point::new(nx.round() as i32, ny.round() as i32);
-                    if next != self.cur_pos {
-                        self.cur_pos = next;
-                        step.move_to = Some(next);
-                    }
+                    self.move_lerp(self.box_pos, t, &mut step);
                 } else {
                     if self.cur_pos != self.box_pos {
                         self.cur_pos = self.box_pos;
@@ -473,15 +462,7 @@ impl OnboardState {
             OnboardAct::Settle => {
                 if self.act_ms < SETTLE_DRAG_MS {
                     let t = self.act_ms as f32 / SETTLE_DRAG_MS as f32;
-                    let nx =
-                        self.move_start.x as f32 + (self.nest.x - self.move_start.x) as f32 * t;
-                    let ny =
-                        self.move_start.y as f32 + (self.nest.y - self.move_start.y) as f32 * t;
-                    let next = Point::new(nx.round() as i32, ny.round() as i32);
-                    if next != self.cur_pos {
-                        self.cur_pos = next;
-                        step.move_to = Some(next);
-                    }
+                    self.move_lerp(self.nest, t, &mut step);
                 } else if self.act_ms < SETTLE_PEEK_MS {
                     if self.cur_pos != self.nest {
                         self.cur_pos = self.nest;
@@ -506,6 +487,19 @@ impl OnboardState {
             }
         }
         step
+    }
+
+    fn move_lerp(&mut self, target: Point, t: f32, step: &mut OnboardStep) {
+        let t = f64::from(t.clamp(0.0, 1.0));
+        let nx =
+            f64::from(self.move_start.x) + (f64::from(target.x) - f64::from(self.move_start.x)) * t;
+        let ny =
+            f64::from(self.move_start.y) + (f64::from(target.y) - f64::from(self.move_start.y)) * t;
+        let next = Point::new(nx.round() as i32, ny.round() as i32);
+        if next != self.cur_pos {
+            self.cur_pos = next;
+            step.move_to = Some(next);
+        }
     }
 
     fn finish_name_skip(&mut self, step: &mut OnboardStep) {

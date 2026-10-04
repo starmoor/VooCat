@@ -81,8 +81,10 @@ impl Anim {
         match self.blink_started {
             Some(start) if now.0.saturating_sub(start.0) >= BLINK_MS => {
                 self.blink_started = None;
-                self.next_blink =
-                    MonoMs(now.0 + BLINK_GAP_MIN_MS + self.next_rand() % BLINK_GAP_EXTRA_MS);
+                self.next_blink = MonoMs(
+                    now.0
+                        .saturating_add(BLINK_GAP_MIN_MS + self.next_rand() % BLINK_GAP_EXTRA_MS),
+                );
             }
             None if now >= self.next_blink => self.blink_started = Some(now),
             _ => {}
@@ -189,17 +191,19 @@ impl Anim {
 
     /// 直接写入这一帧的视线方向，各分量夹在 -1 到 1。
     pub fn set_gaze(&mut self, gaze: (f32, f32)) {
-        self.gaze = (gaze.0.clamp(-1.0, 1.0), gaze.1.clamp(-1.0, 1.0));
+        let clamp = |v: f32| {
+            if v.is_finite() {
+                v.clamp(-1.0, 1.0)
+            } else {
+                0.0
+            }
+        };
+        self.gaze = (clamp(gaze.0), clamp(gaze.1));
     }
 
     /// xorshift64，够给眨眼间隔打散用。
     fn next_rand(&mut self) -> u64 {
-        let mut x = self.rng;
-        x ^= x << 13;
-        x ^= x >> 7;
-        x ^= x << 17;
-        self.rng = x;
-        x
+        crate::xorshift64(&mut self.rng)
     }
 }
 

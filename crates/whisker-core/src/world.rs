@@ -329,10 +329,7 @@ impl World {
         // 窝也要留在活动范围里，显示器拔掉之后猫才不会睡到屏幕外面。
         self.behavior.nest = self.clamped(snapshot.nest);
         self.pos = self.clamped(snapshot.pos);
-        self.prev_pos = self.pos;
-        self.win_vel = [0.0, 0.0];
-        self.fall_target_y = None;
-        self.fall_vy = 0.0;
+        self.reset_motion();
         self.mind.restore(snapshot.marks.0, snapshot.marks.1);
     }
 
@@ -355,15 +352,7 @@ impl World {
     pub fn say(&mut self, text: impl Into<String>, now: MonoMs, ms: u64) {
         let text: String = text.into();
         let cut = fit_speech(&text);
-        let ctx = BehaviorContext {
-            perception: &self.perception,
-            needs: self.stats.needs(),
-            window: self.rect(),
-            work: self.area(),
-            scale: self.scale,
-            peers: &self.peers,
-        };
-        self.behavior.wake(now, &ctx);
+        self.wake_behavior(now);
         self.behavior.say(cut, now, ms);
     }
 
@@ -424,7 +413,10 @@ impl World {
             && !self.behavior.has_heading()
             && !self.behavior.is_grooming(now);
         if can_face_cursor && let Some(cursor) = self.cursor.or(self.perception.cursor) {
-            let anchor = Point::new(self.pos.x + self.size.x / 2, self.head_center().y);
+            let anchor = Point::new(
+                self.pos.x.saturating_add(self.size.x / 2),
+                self.head_center().y,
+            );
             self.anim
                 .update_facing(cursor, anchor, self.scale, facing_dt_ms);
         } else {
@@ -502,8 +494,8 @@ impl World {
         let world_accel = if dt_ms > 0.5 && dt_ms < POSE_SNAP_GAP_MS as f32 {
             let dt = (dt_ms / 1000.0).max(0.004);
             let scale = self.scale.max(0.25);
-            let inst_vx = (self.pos.x - self.prev_pos.x) as f32 / scale / dt;
-            let inst_vy = (self.pos.y - self.prev_pos.y) as f32 / scale / dt;
+            let inst_vx = (i64::from(self.pos.x) - i64::from(self.prev_pos.x)) as f32 / scale / dt;
+            let inst_vy = (i64::from(self.pos.y) - i64::from(self.prev_pos.y)) as f32 / scale / dt;
             let ax = ((inst_vx - self.win_vel[0]) / dt).clamp(-2600.0, 2600.0);
             let ay = ((inst_vy - self.win_vel[1]) / dt).clamp(-2600.0, 2600.0);
             let vel_alpha = 1.0 - (-dt * 18.0).exp();

@@ -62,6 +62,38 @@ impl World {
         effects
     }
 
+    /// 瞬移、布局变更或切换开箱时清零速度与坠落状态，避免产生虚假惯性冲量。
+    pub(super) fn reset_motion(&mut self) {
+        self.prev_pos = self.pos;
+        self.win_vel = [0.0, 0.0];
+        self.fall_target_y = None;
+        self.fall_vy = 0.0;
+    }
+
+    pub(super) fn wake_behavior(&mut self, now: MonoMs) {
+        let ctx = BehaviorContext {
+            perception: &self.perception,
+            needs: self.stats.needs(),
+            window: self.rect(),
+            work: self.area(),
+            scale: self.scale,
+            peers: &self.peers,
+        };
+        self.behavior.wake(now, &ctx);
+    }
+
+    pub(super) fn perform_behavior(&mut self, behavior: Behavior, now: MonoMs) {
+        let ctx = BehaviorContext {
+            perception: &self.perception,
+            needs: self.stats.needs(),
+            window: self.rect(),
+            work: self.area(),
+            scale: self.scale,
+            peers: &self.peers,
+        };
+        self.behavior.perform(behavior, now, &ctx);
+    }
+
     /// 朝向只有一个事实源：发呆与盯着鼠标时是动画层跟着光标转出来的方向，行为层拿它算头的位置；
     /// 其余行为是行为层自己的方向，动画层跟着对齐，猫才不会睡着或敲着键盘翻身。
     pub(super) fn sync_facing(&mut self) {
@@ -162,8 +194,8 @@ pub(super) fn pick_area(areas: &[Rect], window: Rect) -> Option<Rect> {
 
 /// 两个矩形的重叠面积，不相交是 0。
 pub(super) fn overlap(a: Rect, b: Rect) -> i64 {
-    let w = i64::from(a.right().min(b.right()) - a.x.max(b.x));
-    let h = i64::from(a.bottom().min(b.bottom()) - a.y.max(b.y));
+    let w = i64::from(a.right().min(b.right())) - i64::from(a.x.max(b.x));
+    let h = i64::from(a.bottom().min(b.bottom())) - i64::from(a.y.max(b.y));
     if w > 0 && h > 0 { w * h } else { 0 }
 }
 
@@ -202,13 +234,27 @@ pub(super) fn smooth_pose(
 /// 把一句话修进气泡：超过 [`MAX_SPEECH_CHARS`] 的截掉，留个省略号。按字数算，不按字节。
 /// 运行时比较大模型的话与规则版的那句是不是同一句时也用它，比的是屏幕上看得到的那一句。
 pub fn fit_speech(text: &str) -> String {
-    let mut chars = text.chars();
-    let short: String = chars.by_ref().take(MAX_SPEECH_CHARS + 1).collect();
-    if chars.next().is_some() || short.chars().count() > MAX_SPEECH_CHARS {
-        let mut kept: String = short.chars().take(MAX_SPEECH_CHARS - 1).collect();
+    let mut indices = text.char_indices();
+    if let Some((cut, _)) = indices.nth(MAX_SPEECH_CHARS - 1)
+        && indices.next().is_some()
+    {
+        let mut kept = String::with_capacity(cut + '…'.len_utf8());
+        kept.push_str(&text[..cut]);
         kept.push('…');
         kept
     } else {
-        short
+        text.to_string()
+    }
+}
+
+#[cfg(test)]
+mod helper_tests {
+    use super::*;
+
+    #[test]
+    fn overlap_handles_extreme_disjoint_rects() {
+        let a = Rect::new(i32::MIN, i32::MIN, 10, 10);
+        let b = Rect::new(i32::MAX - 10, i32::MAX - 10, 10, 10);
+        assert_eq!(overlap(a, b), 0);
     }
 }

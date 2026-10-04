@@ -59,7 +59,9 @@ impl Logger {
 
     /// 追加写文件，同时写 stderr。
     pub fn to_file(level: LogLevel, path: &Path) -> std::io::Result<Self> {
-        if let Some(parent) = path.parent() {
+        if let Some(parent) = path.parent()
+            && !parent.as_os_str().is_empty()
+        {
             std::fs::create_dir_all(parent)?;
         }
         let file = OpenOptions::new().create(true).append(true).open(path)?;

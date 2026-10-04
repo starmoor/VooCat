@@ -42,13 +42,19 @@ impl LocalDay {
 pub struct LocalTime(pub u32);
 
 /// 把墙钟毫秒按给定偏移拆成本地日与本地时刻。偏移单位秒，由平台层按该时刻的夏令时规则给出。
+/// 公历 `9999-12-31T23:59:59` 对应的 Unix 秒数，避免 `LocalDay` 的 `y * 10_000` 溢出或超过四位年份。
+const MAX_LOCAL_SECS: i64 = 253_402_300_799;
+
 pub fn local_parts(unix: UnixMs, offset_secs: i32) -> (LocalDay, LocalTime) {
-    let local = unix.0 as i64 / 1000 + offset_secs as i64;
+    let base = (unix.0 / 1000).min(MAX_LOCAL_SECS as u64) as i64;
+    let local = base
+        .saturating_add(i64::from(offset_secs))
+        .min(MAX_LOCAL_SECS);
     let days = local.div_euclid(86_400);
     let tod = local.rem_euclid(86_400);
     let (y, m, d) = civil_from_days(days);
     (
-        LocalDay(y as u32 * 10_000 + m * 100 + d),
+        LocalDay(y.clamp(0, 9999) as u32 * 10_000 + m * 100 + d),
         LocalTime(tod as u32),
     )
 }
@@ -102,11 +108,11 @@ impl Clock {
     }
 
     pub fn mono(&self) -> MonoMs {
-        MonoMs(self.start.elapsed().as_millis() as u64)
+        MonoMs(self.start.elapsed().as_millis().min(u128::from(u64::MAX)) as u64)
     }
 
     pub fn unix(&self) -> UnixMs {
-        UnixMs(self.unix_at_start.0 + self.start.elapsed().as_millis() as u64)
+        UnixMs(self.unix_at_start.0.saturating_add(self.mono().0))
     }
 }
 
@@ -147,5 +153,17 @@ mod tests {
         let b = c.unix();
         assert!(b >= a);
         assert!(c.mono() <= c.mono());
+    }
+}
+
+#[cfg(test)]
+mod overflow_tests {
+    use super::*;
+
+    #[test]
+    fn local_parts_clamps_u64_max() {
+        let (day, tod) = local_parts(UnixMs(u64::MAX), 0);
+        assert!(day.0 > 0);
+        assert!(tod.0 < 86_400);
     }
 }

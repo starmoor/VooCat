@@ -2,6 +2,15 @@
 
 use super::*;
 
+/// 把外部传入的缩放系数规范到安全正值区间，避免 `NaN`/零值导致除零或无穷大。
+pub(super) fn safe_scale(scale: f32) -> f32 {
+    if scale.is_finite() && scale > 0.0 {
+        scale.max(0.25)
+    } else {
+        1.0
+    }
+}
+
 pub(super) fn smoothstep(t: f32) -> f32 {
     let x = t.clamp(0.0, 1.0);
     x * x * (3.0 - 2.0 * x)
@@ -30,22 +39,27 @@ pub(super) fn head_x(ctx: &Context, facing_left: bool, head: (f32, f32)) -> i32 
     } else {
         head.0
     };
-    ctx.window.x + (offset * ctx.scale) as i32
+    ctx.window
+        .x
+        .saturating_add((offset * safe_scale(ctx.scale)) as i32)
 }
 
 pub(super) fn head_y(ctx: &Context, head: (f32, f32)) -> i32 {
-    ctx.window.y + ((CAT_TOP + head.1) * ctx.scale) as i32
+    ctx.window
+        .y
+        .saturating_add(((CAT_TOP + head.1) * safe_scale(ctx.scale)) as i32)
 }
 
 /// 两只猫是否已经贴近到可以蹭蹭的二维距离内。
 pub(super) fn within_nuzzle_range(pos: Point, peer: &PeerCat, scale: f32) -> bool {
-    (peer.pos.x - pos.x).abs() as f32 <= PEER_NUZZLE_RANGE * scale
-        && (peer.pos.y - pos.y).abs() as f32 <= PEER_NUZZLE_RANGE_Y * scale
+    let scale = safe_scale(scale);
+    (i64::from(peer.pos.x) - i64::from(pos.x)).abs() as f32 <= PEER_NUZZLE_RANGE * scale
+        && (i64::from(peer.pos.y) - i64::from(pos.y)).abs() as f32 <= PEER_NUZZLE_RANGE_Y * scale
 }
 
 /// 挑同一块工作区里最近且在视线范围内的同伴猫。
 pub(super) fn nearest_peer<'a>(ctx: &Context<'a>) -> Option<&'a PeerCat> {
-    let max_dist = PEER_DETECT_RANGE * ctx.scale;
+    let max_dist = PEER_DETECT_RANGE * safe_scale(ctx.scale);
     let me = ctx.window.center();
     ctx.peers
         .iter()
@@ -91,6 +105,9 @@ pub fn clamp_point(pos: Point, work: &Rect, window: &Rect) -> Point {
 
 /// 朝目标走一步。到了返回真。
 pub(super) fn step_toward(from: Point, to: Point, max_step: f32) -> (Point, bool) {
+    if !max_step.is_finite() || max_step <= 0.0 {
+        return (from, from == to);
+    }
     let dx = to.x as f32 - from.x as f32;
     let dy = to.y as f32 - from.y as f32;
     let dist = dx.hypot(dy);

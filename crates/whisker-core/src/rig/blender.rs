@@ -75,7 +75,7 @@ impl RigBlender {
     /// 注入瞬时物理冲量（例如松手落地缓冲、扑落着地、被摸头弹一下）。
     /// `dx`/`dy` 为逻辑像素/秒的速度增量，`tilt_deg` 为头部角速度增量。
     pub fn apply_impulse(&mut self, dx: f32, dy: f32, tilt_deg: f32) {
-        if self.current.is_none() {
+        if self.current.is_none() || !dx.is_finite() || !dy.is_finite() || !tilt_deg.is_finite() {
             return;
         }
         let sign = self
@@ -138,7 +138,7 @@ impl RigBlender {
         dt_ms: f32,
         world_accel: [f32; 2],
     ) -> RigPose {
-        if dt_ms <= 0.0 || dt_ms >= 250.0 {
+        if !dt_ms.is_finite() || dt_ms <= 0.0 || dt_ms >= 250.0 {
             self.current = Some(target);
             self.vel = RigVel::default();
             return target;
@@ -154,8 +154,16 @@ impl RigBlender {
         let sleeping = target.lie_blend > 0.7 && !dangling;
 
         // 窗口加减速反向惯性注入到局部坐标系（猫拖拽/奔跑/急刹时的布娃娃甩动来源）
-        let ax_screen = world_accel[0].clamp(-2200.0, 2200.0);
-        let ay_screen = world_accel[1].clamp(-2200.0, 2200.0);
+        let ax_screen = if world_accel[0].is_finite() {
+            world_accel[0].clamp(-2200.0, 2200.0)
+        } else {
+            0.0
+        };
+        let ay_screen = if world_accel[1].is_finite() {
+            world_accel[1].clamp(-2200.0, 2200.0)
+        } else {
+            0.0
+        };
         let sign = if cur.facing_scale < 0.0 { -1.0 } else { 1.0 };
         let ax = -ax_screen * sign;
         let ay = -ay_screen;
@@ -501,4 +509,21 @@ pub(super) fn damped_spring2(
 ) {
     damped_spring1(&mut x[0], &mut v[0], target[0], omega, zeta, dt);
     damped_spring1(&mut x[1], &mut v[1], target[1], omega, zeta, dt);
+}
+
+#[cfg(test)]
+mod nan_tests {
+    use super::*;
+
+    #[test]
+    fn blender_ignores_non_finite_impulse_and_dt() {
+        let mut b = RigBlender::new();
+        let target = RigPose::default();
+        let _ = b.step_with_forces(target, 16.0, [0.0, 0.0]);
+        b.apply_impulse(f32::NAN, f32::INFINITY, f32::NEG_INFINITY);
+        let out = b.step_with_forces(target, f32::NAN, [f32::NAN, 100.0]);
+        assert!(out.head[0].is_finite() && out.head[1].is_finite());
+        let out2 = b.step_with_forces(target, 16.0, [f32::NAN, f32::INFINITY]);
+        assert!(out2.head[0].is_finite() && out2.pelvis[0].is_finite());
+    }
 }

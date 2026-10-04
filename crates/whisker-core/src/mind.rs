@@ -272,7 +272,8 @@ impl Mind {
         if self.morning_done != Some(ctx.day) && in_window(ctx.local.0, MORNING) {
             return self.greet_morning(ctx);
         }
-        for reminder in self.reminders.clone() {
+        for i in 0..self.reminders.len() {
+            let reminder = &self.reminders[i];
             if !in_window(ctx.local.0, (reminder.from_secs, reminder.to_secs)) {
                 continue;
             }
@@ -283,12 +284,11 @@ impl Mind {
                 .map(|(_, at)| now.0.saturating_sub(at.0) >= reminder.every_ms)
                 .unwrap_or(true);
             if due {
-                self.mark(&reminder.id, now);
-                self.last_said = Some(now);
-                let reason = Reason::Reminder {
-                    id: reminder.id.clone(),
-                };
-                return Some(self.plain(&reminder.text, 6000, now, reason));
+                let id = reminder.id.clone();
+                let text = reminder.text.clone();
+                self.mark(&id, now);
+                let reason = Reason::Reminder { id };
+                return Some(self.plain(&text, 6000, now, reason));
             }
         }
         if self.water_due(now) {
