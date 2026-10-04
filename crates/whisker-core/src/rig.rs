@@ -60,6 +60,8 @@ pub struct RigPose {
     pub eye_r: f32,
     pub gaze_x: f32,
     pub gaze_y: f32,
+    /// 屏幕坐标系下的水平视线（+1.0 看右，-1.0 看左），跨 `yaw = 0` 转身时不随镜像跳变。
+    pub gaze_screen_x: f32,
     pub blush: f32,
     pub pupil_scale: f32,
     pub tongue_out: f32,
@@ -73,8 +75,10 @@ pub struct RigPose {
     pub landing_dust: f32,
     pub panic_run: f32,
 
-    // 连续朝向缩放（+1.0 朝右，-1.0 朝左；转身时弹性过渡，不变成纸片）
+    // 连续朝向缩放（+1.0 朝右，-1.0 朝左；头 -> 躯干 -> 尾错峰转身）
     pub facing_scale: f32,
+    pub head_yaw: f32,
+    pub tail_yaw: f32,
     // 离散状态
     pub emotion: Emotion,
     pub collar: Collar,
@@ -98,6 +102,12 @@ impl RigPose {
         } else {
             (p.gaze_x, p.gaze_y)
         };
+        let gaze_screen_x = if p.flip && p.hind_antenna > 0.15 {
+            -p.gaze_x
+        } else {
+            p.gaze_x
+        };
+        let facing_scale = if p.flip { -1.0 } else { 1.0 };
 
         let (
             mut pelvis,
@@ -253,6 +263,7 @@ impl RigPose {
             eye_r: p.eye_r,
             gaze_x: gx,
             gaze_y: gy,
+            gaze_screen_x,
             blush: p.blush,
             pupil_scale: p.pupil_scale,
             tongue_out: p.tongue_out,
@@ -264,7 +275,9 @@ impl RigPose {
             ground_alpha: p.ground_alpha,
             landing_dust: p.landing_dust,
             panic_run: p.panic_run,
-            facing_scale: if p.flip { -1.0 } else { 1.0 },
+            facing_scale,
+            head_yaw: facing_scale,
+            tail_yaw: facing_scale,
             emotion: p.emotion,
             collar: p.collar,
             flip: p.flip,
@@ -279,9 +292,19 @@ impl RigPose {
         (origin.0 + x, origin.1 + raw[1])
     }
 
-    /// 头部中心在猫 192×192 局部画布中的坐标（已考虑朝向缩放）。
+    /// 任一朝向通道（头、躯干、尾）正处于左右转身过渡中，或彼此朝向尚未对齐。
+    pub fn is_turning(&self) -> bool {
+        let (body, head, tail) = (self.facing_scale, self.head_yaw, self.tail_yaw);
+        body.abs() < 0.999
+            || head.abs() < 0.999
+            || tail.abs() < 0.999
+            || (body < 0.0) != (head < 0.0)
+            || (body < 0.0) != (tail < 0.0)
+    }
+
+    /// 头部中心在猫 192×192 局部画布中的坐标（已考虑头部转身偏航）。
     pub fn head_in_canvas(&self) -> (f32, f32) {
-        let x = CANVAS * 0.5 + (self.head[0] - CANVAS * 0.5) * self.facing_scale;
+        let x = CANVAS * 0.5 + (self.head[0] - CANVAS * 0.5) * self.head_yaw;
         (x, self.head[1])
     }
 }

@@ -32,11 +32,14 @@ struct RigVel {
     ear_r: f32,
     gaze_x: f32,
     gaze_y: f32,
+    gaze_screen_x: f32,
     pupil_scale: f32,
     tongue_out: f32,
     fur_puff: f32,
     hind_antenna: f32,
     facing_scale: f32,
+    head_yaw: f32,
+    tail_yaw: f32,
 }
 
 /// 连续 Active Ragdoll 骨骼物理混合器：
@@ -115,8 +118,10 @@ impl RigBlender {
             + v.legs[0].paw[0] * v.legs[0].paw[0]
             + v.legs[2].paw[1] * v.legs[2].paw[1];
         speed_sq > 12.0
-            || v.facing_scale.abs() > 0.08
-            || (cur.facing_scale.abs() - 1.0).abs() > 0.02
+            || cur.is_turning()
+            || v.facing_scale.abs() > 0.05
+            || v.head_yaw.abs() > 0.05
+            || v.tail_yaw.abs() > 0.05
             || cur.dangle > 0.02
     }
 
@@ -193,7 +198,9 @@ impl RigBlender {
         let zeta_limb = if dangling { 0.55 } else { 1.0 };
         let zeta_tail = if dangling { 0.52 } else { 0.82 };
         let w_gaze = 26.0;
-        let w_turn = 36.0;
+        let w_head_turn = 17.0;
+        let w_body_turn = 12.5;
+        let w_tail_turn = 8.5;
 
         spring2(
             &mut cur.pelvis,
@@ -358,6 +365,14 @@ impl RigBlender {
             dt,
         );
         spring1(
+            &mut cur.gaze_screen_x,
+            &mut self.vel.gaze_screen_x,
+            target.gaze_screen_x,
+            w_gaze,
+            dt,
+        );
+        cur.gaze_screen_x = cur.gaze_screen_x.clamp(-1.0, 1.0);
+        spring1(
             &mut cur.pupil_scale,
             &mut self.vel.pupil_scale,
             target.pupil_scale,
@@ -385,14 +400,32 @@ impl RigBlender {
             w_body,
             dt,
         );
-        spring1(
+        let step_yaw = |val: &mut f32, vel: &mut f32, tgt: f32, omega: f32| {
+            spring1(val, vel, tgt, omega, dt);
+            *val = val.clamp(-1.0, 1.0);
+            if (*val - tgt).abs() < 0.002 && vel.abs() < 0.05 {
+                *val = tgt;
+                *vel = 0.0;
+            }
+        };
+        step_yaw(
             &mut cur.facing_scale,
             &mut self.vel.facing_scale,
             target.facing_scale,
-            w_turn,
-            dt,
+            w_body_turn,
         );
-        cur.facing_scale = cur.facing_scale.clamp(-1.0, 1.0);
+        step_yaw(
+            &mut cur.head_yaw,
+            &mut self.vel.head_yaw,
+            target.head_yaw,
+            w_head_turn,
+        );
+        step_yaw(
+            &mut cur.tail_yaw,
+            &mut self.vel.tail_yaw,
+            target.tail_yaw,
+            w_tail_turn,
+        );
 
         // 眨眼、腮红、捂眼、舔毛相位与离散属性直接对齐目标，不拖泥带水。
         cur.eye_open = target.eye_open;

@@ -521,6 +521,7 @@ impl World {
         if self.cover.is_covering() {
             rig_target.gaze_x = 0.0;
             rig_target.gaze_y = 0.0;
+            rig_target.gaze_screen_x = 0.0;
         }
         let blended_rig = self
             .rig_blender

@@ -85,10 +85,10 @@
 | crates/whisker-core/src/perceive/tests.rs | 感知状态机：把传感器事件攒成“现在是什么情况”的单元测试。 | 477 |
 | crates/whisker-core/src/perceive.rs | 感知状态机：把传感器事件攒成“现在是什么情况”。光标、输入活跃度、焦点时段、在场状态、电源。 | 531 |
 | crates/whisker-core/src/pose.rs | Pose：猫的全部可动参数。动画就是随时间改这些数，画法只读它们。 | 306 |
-| crates/whisker-core/src/rig/blender.rs | 2D 骨骼惯性融合混合器 `RigBlender` 与弹簧阻尼积分器。 | 471 |
+| crates/whisker-core/src/rig/blender.rs | 2D 骨骼惯性融合混合器 `RigBlender` 与弹簧阻尼积分器。 | 504 |
 | crates/whisker-core/src/rig/ik.rs | 2D 骨骼的 2-Bone 解析逆运动学（IK）、四肢与尾巴构建及几何插值辅助函数。 | 290 |
-| crates/whisker-core/src/rig/tests.rs | 2D 骨骼 IK 与 `RigBlender` 弹簧融合的单元测试。 | 119 |
-| crates/whisker-core/src/rig.rs | 2D 主动布娃娃骨骼系统（Active Ragdoll）与惯性融合混合器，含 2-Bone IK 四肢与弹簧过渡。 | 290 |
+| crates/whisker-core/src/rig/tests.rs | 2D 骨骼 IK 与 `RigBlender` 弹簧融合的单元测试。 | 148 |
+| crates/whisker-core/src/rig.rs | 2D 主动布娃娃骨骼系统（Active Ragdoll）与惯性融合混合器，含 2-Bone IK 四肢与弹簧过渡。 | 313 |
 | crates/whisker-core/src/stats/tests.rs | 数值模型：七个变量按小时速率积分及互相牵制的单元测试。 | 130 |
 | crates/whisker-core/src/stats.rs | 数值模型：饥饿、口渴、疲劳、肥胖、开心、健康、肌肉量七个变量，按小时速率积分，变量之间互相牵制。 | 576 |
 | crates/whisker-core/src/time.rs | 时间约定：内核只认两种毫秒数，进程内单调时钟和墙钟。间隔与超时用前者，落盘和时间语义用后者。 | 151 |
@@ -100,7 +100,7 @@
 | crates/whisker-core/src/world/tests/mind.rs | World 里与心思有关的测试：午饭时段的回来、久坐提醒、睡觉时被叫醒、说话的截断。 | 423 |
 | crates/whisker-core/src/world/tests/perception.rs | World 里与感知有关的测试：在场切换、离开回来、焦点时段、工作累计。 | 134 |
 | crates/whisker-core/src/world/tests.rs | World：内核状态机的单元测试。 | 678 |
-| crates/whisker-core/src/world.rs | World：内核状态机。收 Event 出 Effect，单线程，不碰 OS。 | 540 |
+| crates/whisker-core/src/world.rs | World：内核状态机。收 Event 出 Effect，单线程，不碰 OS。 | 541 |
 | **whisker-llm** | | |
 | crates/whisker-llm/src/client/tests.rs | HTTP 客户端的测试：一段段假流，加上本机回环上的假服务。都不碰外网。 | 474 |
 | crates/whisker-llm/src/client.rs | HTTP 客户端：发请求，读流，把增量交给回调。阻塞式，放在工作线程上跑。 | 369 |
@@ -168,11 +168,12 @@
 | **whisker-render** | | |
 | crates/whisker-render/src/bubble.rs | 气泡：圆角对话框加一条指向猫的尾巴，里面排好文字。整块透明背景，画在猫的窗口里。 | 123 |
 | crates/whisker-render/src/canvas.rs | Canvas：tiny-skia 的薄封装。统一线型、路径构造与裁剪，画法代码只管形状与颜色。 | 461 |
-| crates/whisker-render/src/cat/body.rs | 默认猫的躯干包络、关节四肢、肉垫与四节点尾巴绘制。 | 427 |
+| crates/whisker-render/src/cat/body.rs | 默认猫的躯干包络、关节四肢、肉垫与四节点尾巴绘制。 | 436 |
 | crates/whisker-render/src/cat/fx.rs | 默认猫的地面扬尘、炸毛、奔跑特效、项圈、猫窝与键盘道具绘制。 | 195 |
 | crates/whisker-render/src/cat/head.rs | 默认猫的头部轮廓、双耳、捂眼肉垫、睡着符号与面部表情绘制。 | 424 |
-| crates/whisker-render/src/cat/tests.rs | 默认猫画法的单元测试。 | 213 |
-| crates/whisker-render/src/cat.rs | 默认猫的程序化骨骼画法。坐标是 192×192 的逻辑画布，猫朝右，朝左时整体镜像。 | 283 |
+| crates/whisker-render/src/cat/tests.rs | 默认猫画法的单元测试。 | 335 |
+| crates/whisker-render/src/cat/turn.rs | 连续 2.5D 错峰转身渲染：在头/躯干/尾偏航过渡期间以正面饱满轮廓衔接左右镜像稳态，避免过零瞬切。 | 628 |
+| crates/whisker-render/src/cat.rs | 默认猫的程序化骨骼画法。坐标是 192×192 的逻辑画布，猫朝右，朝左时整体镜像。 | 299 |
 | crates/whisker-render/src/frame.rs | Frame：一块预乘 alpha 的 RGBA 像素，内核与平台层之间搬运画面的唯一格式。 | 136 |
 | crates/whisker-render/src/lib.rs | 渲染：把姿态与文字画成预乘 RGBA 像素。纯计算，不碰 OS，headless 与各平台共用。 | 10 |
 | crates/whisker-render/src/look.rs | 配色包：把 mod 用 `voocat.look` 交来的一张表合进猫的配色。 | 259 |

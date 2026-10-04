@@ -4,7 +4,13 @@ use super::*;
 
 /// 统一脊椎包络躯干：根据 `pelvis`、`chest`、`torso_back_arch`、`torso_belly_drop` 与
 /// `sit_blend`/`lie_blend` 连续生成，站/坐/趴以及任意过渡中间态都有饱满流畅的轮廓。
-pub(super) fn torso_envelope_path(rig: &RigPose) -> Option<Path> {
+/// 躯干包络的 4 段顺时针三次贝塞尔轮廓（与 `turn` 模块共享唯一几何来源）。
+pub(super) struct TorsoCubics {
+    pub(super) start: [f32; 2],
+    pub(super) segs: [([f32; 2], [f32; 2], [f32; 2]); 4],
+}
+
+pub(super) fn torso_envelope_cubics(rig: &RigPose) -> TorsoCubics {
     let p = rig.pelvis;
     let c = rig.chest;
     let back_y = rig.torso_back_arch;
@@ -16,43 +22,46 @@ pub(super) fn torso_envelope_path(rig: &RigPose) -> Option<Path> {
     let chest_x = c[0] + 22.0 + 6.0 * rig.sit_blend + 6.0 * rig.lie_blend;
     let chest_y = c[1] + 10.0 + 10.0 * rig.sit_blend + 10.0 * rig.lie_blend;
 
+    TorsoCubics {
+        start: [rump_x, rump_y],
+        segs: [
+            // 臀部顺滑向上到背脊
+            (
+                [
+                    rump_x - 3.0 * stand_w - 2.0 * rig.sit_blend,
+                    (rump_y + back_y) * 0.5 - 8.0,
+                ],
+                [(rump_x + c[0]) * 0.5 - 6.0 * rig.sit_blend, back_y - 2.0],
+                [(p[0] + c[0]) * 0.5 + 8.0 * rig.sit_blend, back_y],
+            ),
+            // 肩颈与饱满胸口
+            (
+                [c[0] + 10.0, back_y + 2.0],
+                [chest_x + 3.0, c[1] - 6.0 + 10.0 * rig.lie_blend],
+                [chest_x, chest_y],
+            ),
+            // 腹部/底座下沿收弧回后臀
+            (
+                [chest_x + 2.0 * rig.sit_blend, belly_y],
+                [(rump_x + chest_x) * 0.5 + 8.0, belly_y],
+                [(rump_x + chest_x) * 0.5 - 6.0, belly_y],
+            ),
+            (
+                [rump_x + 6.0, belly_y + 1.0],
+                [rump_x, rump_y + (belly_y - rump_y) * 0.65],
+                [rump_x, rump_y],
+            ),
+        ],
+    }
+}
+
+pub(super) fn torso_envelope_path(rig: &RigPose) -> Option<Path> {
+    let cubics = torso_envelope_cubics(rig);
     let mut pb = PathBuilder::new();
-    pb.move_to(rump_x, rump_y);
-    // 臀部顺滑向上到背脊
-    pb.cubic_to(
-        rump_x - 3.0 * stand_w - 2.0 * rig.sit_blend,
-        (rump_y + back_y) * 0.5 - 8.0,
-        (rump_x + c[0]) * 0.5 - 6.0 * rig.sit_blend,
-        back_y - 2.0,
-        (p[0] + c[0]) * 0.5 + 8.0 * rig.sit_blend,
-        back_y,
-    );
-    // 肩颈与饱满胸口
-    pb.cubic_to(
-        c[0] + 10.0,
-        back_y + 2.0,
-        chest_x + 3.0,
-        c[1] - 6.0 + 10.0 * rig.lie_blend,
-        chest_x,
-        chest_y,
-    );
-    // 腹部/底座下沿收弧回后臀
-    pb.cubic_to(
-        chest_x + 2.0 * rig.sit_blend,
-        belly_y,
-        (rump_x + chest_x) * 0.5 + 8.0,
-        belly_y,
-        (rump_x + chest_x) * 0.5 - 6.0,
-        belly_y,
-    );
-    pb.cubic_to(
-        rump_x + 6.0,
-        belly_y + 1.0,
-        rump_x,
-        rump_y + (belly_y - rump_y) * 0.65,
-        rump_x,
-        rump_y,
-    );
+    pb.move_to(cubics.start[0], cubics.start[1]);
+    for (c1, c2, end) in cubics.segs {
+        pb.cubic_to(c1[0], c1[1], c2[0], c2[1], end[0], end[1]);
+    }
     pb.close();
     pb.finish()
 }

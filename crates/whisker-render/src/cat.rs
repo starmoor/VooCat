@@ -12,6 +12,7 @@ use crate::frame::Frame;
 mod body;
 mod fx;
 mod head;
+mod turn;
 use body::{
     draw_articulated_paw, draw_far_legs_rig, draw_raised_thigh_stripes, draw_tail_rig,
     draw_torso_markings, leg_capsule_path, torso_envelope_path,
@@ -103,6 +104,13 @@ pub fn draw_rig_at(cv: &mut Canvas, rig: &RigPose, look: &Look, origin: (f32, f3
         if origin.0.is_finite() { origin.0 } else { 0.0 },
         if origin.1.is_finite() { origin.1 } else { 0.0 },
     );
+    if rig.is_turning()
+        && rig.hind_antenna <= 0.12
+        && rig.prop != Prop::Keyboard
+        && rig.cover_eyes <= 0.05
+    {
+        return turn::draw_turning_cat(cv, &rig, look, origin);
+    }
     let base = if rig.facing_scale >= 0.999 {
         Transform::identity()
     } else if rig.facing_scale <= -0.999 {
@@ -276,6 +284,14 @@ fn finite_rig(mut r: RigPose) -> RigPose {
     } else {
         1.0
     };
+    r.head_yaw = fix(r.head_yaw, r.facing_scale).clamp(-1.0, 1.0);
+    r.tail_yaw = fix(r.tail_yaw, r.facing_scale).clamp(-1.0, 1.0);
+    let default_screen_gaze = if r.facing_scale < 0.0 && r.hind_antenna <= 0.15 {
+        -r.gaze_x
+    } else {
+        r.gaze_x
+    };
+    r.gaze_screen_x = fix(r.gaze_screen_x, default_screen_gaze).clamp(-1.0, 1.0);
     r
 }
 

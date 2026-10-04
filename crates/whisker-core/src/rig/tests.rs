@@ -46,14 +46,17 @@ fn facing_scale_turns_smoothly_without_instant_mirror() {
     let mut blender = RigBlender::new();
     let right = RigPose::from_pose(&Pose {
         flip: false,
+        gaze_x: -0.8,
         ..Pose::default()
     });
     let left = RigPose::from_pose(&Pose {
         flip: true,
+        gaze_x: -0.8,
         ..Pose::default()
     });
     let r0 = blender.step(right, 16.0);
     assert_eq!(r0.facing_scale, 1.0);
+    assert!(!r0.is_turning());
 
     let r1 = blender.step(left, 16.0);
     assert!(
@@ -61,16 +64,42 @@ fn facing_scale_turns_smoothly_without_instant_mirror() {
         "turn should transition smoothly, got {}",
         r1.facing_scale
     );
+    assert!(r1.is_turning());
 
     let mut r = r1;
-    for _ in 0..25 {
+    for tick in 1..50 {
         r = blender.step(left, 16.0);
+        if tick == 8 {
+            assert!(
+                r.head_yaw < r.facing_scale && r.facing_scale < r.tail_yaw,
+                "转身应满足头先动、躯干跟进、尾巴最后甩过来: head={}, body={}, tail={}",
+                r.head_yaw,
+                r.facing_scale,
+                r.tail_yaw
+            );
+            assert!(
+                (r.gaze_screen_x - (-0.8)).abs() < 0.05,
+                "屏幕空间视线跨零不应跳变: {}",
+                r.gaze_screen_x
+            );
+        }
     }
     assert!(
-        (r.facing_scale - (-1.0)).abs() < 0.03,
-        "should settle at -1.0, got {}",
-        r.facing_scale
+        (r.head_yaw - (-1.0)).abs() < 0.01
+            && (r.facing_scale - (-1.0)).abs() < 0.01
+            && (r.tail_yaw - (-1.0)).abs() < 0.03,
+        "三段朝向应全部收敛到 -1.0: head={}, body={}, tail={}",
+        r.head_yaw,
+        r.facing_scale,
+        r.tail_yaw
     );
+
+    for _ in 0..40 {
+        r = blender.step(left, 16.0);
+    }
+    assert!(!r.is_turning());
+    assert!(!blender.is_settling());
+    assert_eq!((r.head_yaw, r.facing_scale, r.tail_yaw), (-1.0, -1.0, -1.0));
 }
 
 #[test]
