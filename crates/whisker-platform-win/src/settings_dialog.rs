@@ -2,6 +2,7 @@
 
 use std::{cell::RefCell, io, mem::size_of};
 
+use whisker_core::behavior::WanderFrequency;
 use whisker_platform::settings::{NewReminder, SettingsPatch, SettingsView};
 use windows::Win32::Foundation::{
     ERROR_CLASS_ALREADY_EXISTS, GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM,
@@ -38,6 +39,7 @@ const ID_LLM_KEY: i32 = 105;
 const ID_VOLUME: i32 = 201;
 const ID_MUTED: i32 = 202;
 const ID_AUTOSTART: i32 = 203;
+const ID_WANDER: i32 = 204;
 const ID_REM_LIST: i32 = 301;
 const ID_REM_TEXT: i32 = 302;
 const ID_REM_EVERY: i32 = 303;
@@ -113,7 +115,7 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
             SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
         );
         let width = 520;
-        let height = 560;
+        let height = 592;
         let x = work.left + ((work.right - work.left) - width).max(0) / 2;
         let y = work.top + ((work.bottom - work.top) - height).max(0) / 2;
 
@@ -363,8 +365,53 @@ unsafe fn populate_controls(hwnd: HWND, inst: HINSTANCE, font: HFONT, view: &Set
         }
     }
 
+    label("自主散步", 16, 169, 64, 20);
+    let wander_combo = unsafe {
+        add_control(
+            hwnd,
+            inst,
+            font,
+            "COMBOBOX",
+            "",
+            WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(CBS_DROPDOWNLIST as u32),
+            84,
+            165,
+            140,
+            120,
+            ID_WANDER,
+        )
+    };
+    for mode in [
+        WanderFrequency::Off,
+        WanderFrequency::Rare,
+        WanderFrequency::Normal,
+    ] {
+        let w = to_wide(mode.label());
+        unsafe {
+            SendMessageW(
+                wander_combo,
+                CB_ADDSTRING_MSG,
+                None,
+                Some(LPARAM(w.as_ptr() as isize)),
+            );
+        }
+    }
+    let wander_idx = match view.wander {
+        WanderFrequency::Off => 0,
+        WanderFrequency::Rare => 1,
+        WanderFrequency::Normal => 2,
+    };
+    unsafe {
+        SendMessageW(
+            wander_combo,
+            CB_SETCURSEL_MSG,
+            Some(WPARAM(wander_idx)),
+            None,
+        );
+    }
+
     // 3. 定时提醒
-    label("定时提醒", 16, 172, 120, 20);
+    label("定时提醒", 16, 204, 120, 20);
     let rem_list = unsafe {
         add_control(
             hwnd,
@@ -374,7 +421,7 @@ unsafe fn populate_controls(hwnd: HWND, inst: HINSTANCE, font: HFONT, view: &Set
             "",
             WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | WS_TABSTOP,
             16,
-            195,
+            227,
             396,
             100,
             ID_REM_LIST,
@@ -398,21 +445,21 @@ unsafe fn populate_controls(hwnd: HWND, inst: HINSTANCE, font: HFONT, view: &Set
     button(
         "删除选中",
         420,
-        195,
+        227,
         72,
         26,
         ID_REM_DEL,
         BS_PUSHBUTTON as u32,
     );
-    label("新提醒", 16, 304, 48, 20);
-    edit("", 66, 301, 175, 22, ID_REM_TEXT, ES_AUTOHSCROLL as u32);
-    label("分钟", 246, 304, 34, 20);
-    edit("45", 282, 301, 44, 22, ID_REM_EVERY, ES_NUMBER as u32);
-    edit("", 332, 301, 80, 22, ID_REM_WINDOW, ES_AUTOHSCROLL as u32);
-    button("添加", 420, 300, 72, 24, ID_REM_ADD, BS_PUSHBUTTON as u32);
+    label("新提醒", 16, 336, 48, 20);
+    edit("", 66, 333, 175, 22, ID_REM_TEXT, ES_AUTOHSCROLL as u32);
+    label("分钟", 246, 336, 34, 20);
+    edit("45", 282, 333, 44, 22, ID_REM_EVERY, ES_NUMBER as u32);
+    edit("", 332, 333, 80, 22, ID_REM_WINDOW, ES_AUTOHSCROLL as u32);
+    button("添加", 420, 332, 72, 24, ID_REM_ADD, BS_PUSHBUTTON as u32);
 
     // 4. 实例管理
-    label("实例管理", 16, 340, 120, 20);
+    label("实例管理", 16, 372, 120, 20);
     let inst_list = unsafe {
         add_control(
             hwnd,
@@ -422,7 +469,7 @@ unsafe fn populate_controls(hwnd: HWND, inst: HINSTANCE, font: HFONT, view: &Set
             "",
             WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | WS_TABSTOP,
             16,
-            363,
+            395,
             396,
             100,
             ID_INST_LIST,
@@ -450,7 +497,7 @@ unsafe fn populate_controls(hwnd: HWND, inst: HINSTANCE, font: HFONT, view: &Set
     button(
         "新开一只猫",
         420,
-        363,
+        395,
         78,
         26,
         ID_INST_NEW,
@@ -459,7 +506,7 @@ unsafe fn populate_controls(hwnd: HWND, inst: HINSTANCE, font: HFONT, view: &Set
     button(
         "停止选中",
         420,
-        397,
+        429,
         78,
         26,
         ID_INST_STOP,
@@ -467,8 +514,8 @@ unsafe fn populate_controls(hwnd: HWND, inst: HINSTANCE, font: HFONT, view: &Set
     );
 
     // 底部确认/取消
-    button("保存", 332, 482, 76, 28, ID_SAVE, BS_DEFPUSHBUTTON as u32);
-    button("取消", 418, 482, 76, 28, ID_CANCEL, BS_PUSHBUTTON as u32);
+    button("保存", 332, 514, 76, 28, ID_SAVE, BS_DEFPUSHBUTTON as u32);
+    button("取消", 418, 514, 76, 28, ID_CANCEL, BS_PUSHBUTTON as u32);
 }
 
 unsafe fn handle_save(hwnd: HWND) {
@@ -491,6 +538,14 @@ unsafe fn handle_save(hwnd: HWND) {
         .min(100) as u8;
     let muted = unsafe { is_checked(hwnd, ID_MUTED) };
     let autostart = unsafe { is_checked(hwnd, ID_AUTOSTART) };
+    let wander_idx = unsafe { GetDlgItem(Some(hwnd), ID_WANDER) }
+        .map(|ctrl| unsafe { SendMessageW(ctrl, CB_GETCURSEL_MSG, None, None).0 })
+        .unwrap_or(1);
+    let wander = match wander_idx {
+        0 => WanderFrequency::Off,
+        2 => WanderFrequency::Normal,
+        _ => WanderFrequency::Rare,
+    };
 
     ACTIVE.with(|slot| {
         if let Some(state) = slot.borrow_mut().as_mut() {
@@ -510,6 +565,7 @@ unsafe fn handle_save(hwnd: HWND) {
                 volume,
                 muted,
                 autostart,
+                wander,
                 add_reminders,
                 remove_reminder_ids: std::mem::take(&mut state.remove_reminder_ids),
                 start_new_instance: state.start_new_instance,

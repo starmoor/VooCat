@@ -483,6 +483,7 @@ impl App {
         let patch = patch?;
         let outcome = crate::settings::apply_patch(&self.dirs, self.platform.as_ref(), &patch);
         self.settings = outcome.settings;
+        self.world.set_wander(self.settings.wander);
         for w in outcome.warnings {
             self.logger.warn("settings", &w);
         }
@@ -516,11 +517,14 @@ impl App {
     /// 重新读 `settings.toml`。
     pub(super) fn reload_settings(&mut self) -> io::Result<()> {
         self.settings = crate::settings::load(&self.dirs)?;
+        self.world.set_wander(self.settings.wander);
         self.logger.info(
             "settings",
             &format!(
-                "载入设置：音量 {}% 静音 {}",
-                self.settings.volume, self.settings.muted
+                "载入设置：音量 {}% 静音 {} 散步 {}",
+                self.settings.volume,
+                self.settings.muted,
+                self.settings.wander.as_str()
             ),
         );
         Ok(())

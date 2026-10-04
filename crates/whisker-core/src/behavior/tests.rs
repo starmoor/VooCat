@@ -112,14 +112,70 @@ mod cases {
     fn walking_moves_the_window_toward_the_target() {
         let perception = Perception::new();
         let mut b = BehaviorState::new(Point::new(0, 0), 13);
+        b.set_wander(WanderFrequency::Normal);
         let c = ctx(&perception, window());
-        // 第一拍先发呆，发呆期满才会走。直接拨到期满。
-        b.until = MonoMs(0);
+        // 直接把散步计时拨到目标值，验证起身走动会挪动窗口并贴着地面线。
+        b.wander_idle_ms = b.wander_target_ms;
         let moved = b.tick(MonoMs(1000), 100, &c);
-        if b.current == Behavior::Walk {
-            let to = moved.expect("走动就该挪窗口");
-            assert!(to.y == floor_y(&c.work, &c.window));
+        assert_eq!(b.current, Behavior::Walk);
+        let to = moved.expect("走动就该挪窗口");
+        assert!(to.y == floor_y(&c.work, &c.window));
+    }
+
+    #[test]
+    fn wander_off_never_wanders_but_still_types_and_sleeps() {
+        let perception = Perception::new();
+        let mut b = BehaviorState::new(Point::new(1700, 752), 31);
+        b.set_wander(WanderFrequency::Off);
+        b.awake_budget_ms = 10 * 60_000;
+        let c = ctx(&perception, window());
+        for s in 1..=300u64 {
+            b.tick(MonoMs(s * 1000), 1000, &c);
+            assert_eq!(b.current, Behavior::Idle, "关闭自主散步后不应随机走动");
         }
+        // 主人敲键盘仍能触发敲键盘。
+        let mut active = Perception::new();
+        active.activity = 0.7;
+        let c_active = ctx(&active, window());
+        let mut typed = false;
+        for s in 301..=340u64 {
+            b.tick(MonoMs(s * 1000), 1000, &c_active);
+            typed |= b.current == Behavior::Type;
+        }
+        assert!(typed, "关闭散步不影响敲键盘陪伴");
+        // 累了仍会回窝睡觉。
+        let mut c_tired = ctx(&perception, window());
+        c_tired.needs.fatigue = 85.0;
+        let mut walked_home = false;
+        for s in 341..=370u64 {
+            b.tick(MonoMs(s * 1000), 1000, &c_tired);
+            walked_home |=
+                b.current == Behavior::Walk && b.walking_to_nest || b.current == Behavior::Sleep;
+        }
+        assert!(walked_home, "关闭散步不影响回窝睡觉");
+    }
+
+    #[test]
+    fn wander_rare_waits_longer_than_normal() {
+        let perception = Perception::new();
+        let c = ctx(&perception, window());
+        let first_walk_sec = |mode: WanderFrequency| -> Option<u64> {
+            let mut b = BehaviorState::new(Point::new(1700, 752), 41);
+            b.set_wander(mode);
+            b.awake_budget_ms = 10 * 60_000;
+            for s in 1..=120u64 {
+                b.tick(MonoMs(s * 1000), 1000, &c);
+                if b.current == Behavior::Walk {
+                    return Some(s);
+                }
+            }
+            None
+        };
+        let normal = first_walk_sec(WanderFrequency::Normal).expect("Normal 应很快散步");
+        let rare = first_walk_sec(WanderFrequency::Rare).expect("Rare 应在 45-90s 内散步");
+        assert!((9..=17).contains(&normal), "normal={normal}");
+        assert!((45..=91).contains(&rare), "rare={rare}");
+        assert!(rare > normal);
     }
 
     /// 像 World 那样跑一遍：行为层给的位置先夹进工作区，再写回窗口。

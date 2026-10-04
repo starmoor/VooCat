@@ -16,10 +16,13 @@ use crate::{
 
 mod geom;
 mod poses;
+mod wander;
 pub use geom::{clamp_point, floor_y, home_nest};
 use geom::{
     head_x, head_y, nearest_peer, smoothstep, step_toward, walk_cycle, within_nuzzle_range,
 };
+use wander::WANDER_RARE_MIN_MS;
+pub use wander::WanderFrequency;
 /// 猫在做的事。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Behavior {
@@ -83,10 +86,9 @@ const WATCH_MAX_MS: u64 = 5000;
 const TYPE_MIN_ACTIVE_MS: u64 = 6000;
 const TYPE_MS: u64 = 14000;
 const TYPE_COOLDOWN_MS: u64 = 90_000;
-/// 发呆多久才起身游走。
-const IDLE_MIN_MS: u64 = 9000;
-const IDLE_MAX_EXTRA_MS: u64 = 7000;
-const WANDER_RANGE: i32 = 260;
+/// 发呆期节奏：同时驱动敲键盘检查与 `Normal` 模式下的散步间隔。
+pub(super) const IDLE_MIN_MS: u64 = 9000;
+pub(super) const IDLE_MAX_EXTRA_MS: u64 = 7000;
 /// 醒着累计这么久就回窝，猫没耐心。实际时长在这个值的一半到一倍之间随机。
 const AWAKE_BUDGET_MS: u64 = 8 * 60_000;
 const STRETCH_MS: u64 = 1300;
@@ -138,6 +140,10 @@ pub struct BehaviorState {
     sleep_budget_ms: u64,
     /// 走完这一趟是不是去睡觉。
     walking_to_nest: bool,
+    /// 自主散步频率设置；与发呆 `until` 分开计时，避免拉长敲键盘触发周期。
+    wander: WanderFrequency,
+    wander_idle_ms: u64,
+    wander_target_ms: u64,
     /// 朝向。走动、追、扑按前进方向；其余行为在 World 里从动画层同步过来，进了睡、敲键盘、
     /// 伸懒腰就停在那个方向。
     pub facing_left: bool,
@@ -170,6 +176,9 @@ impl BehaviorState {
             wants_sleep: false,
             sleep_budget_ms: SLEEP_MAX_MS,
             walking_to_nest: false,
+            wander: WanderFrequency::default(),
+            wander_idle_ms: 0,
+            wander_target_ms: WANDER_RARE_MIN_MS,
             facing_left: false,
             phase: 0.0,
             bubble: None,
@@ -181,7 +190,26 @@ impl BehaviorState {
             rng: seed | 1,
         };
         state.awake_budget_ms = AWAKE_BUDGET_MS / 2 + state.next_rand() % (AWAKE_BUDGET_MS / 2);
+        state.wander_target_ms = state.roll_wander_target();
         state
+    }
+
+    pub fn wander(&self) -> WanderFrequency {
+        self.wander
+    }
+
+    /// 更改自主散步频率并重掷下一次散步等待时长。
+    pub fn set_wander(&mut self, mode: WanderFrequency) {
+        if self.wander != mode {
+            self.wander = mode;
+            self.wander_idle_ms = 0;
+            self.wander_target_ms = self.roll_wander_target();
+        }
+    }
+
+    fn roll_wander_target(&mut self) -> u64 {
+        let r = self.next_rand();
+        self.wander.roll_delay(r)
     }
 
     /// 说一句话，`ms` 毫秒后自己收起。
@@ -227,6 +255,7 @@ impl BehaviorState {
         self.until = MonoMs(now.0.saturating_add(IDLE_MIN_MS));
         self.walk_to = None;
         self.walking_to_nest = false;
+        self.wander_idle_ms = 0;
         self.clear_peer();
         self.interest = 0.0;
         self.near_cursor_ms = 0;
@@ -298,6 +327,9 @@ impl BehaviorState {
         }
         if self.current != Behavior::Sleep {
             self.awake_ms = self.awake_ms.saturating_add(dt_ms);
+        }
+        if self.current == Behavior::Idle {
+            self.wander_idle_ms = self.wander_idle_ms.saturating_add(dt_ms);
         }
         // 话还挂在头上的时候不起回窝的念头。`wake` 只把猫切到发呆，累坏的猫疲劳还在，
         // 下一拍就又回窝，大模型隔几秒才接的那句话就对着闭眼的猫挂到截止。
@@ -478,15 +510,17 @@ impl BehaviorState {
             return Behavior::Type;
         }
         if expired {
+            self.until = MonoMs(
+                now.0
+                    .saturating_add(IDLE_MIN_MS + self.next_rand() % IDLE_MAX_EXTRA_MS),
+            );
+        }
+        if self.wander != WanderFrequency::Off && self.wander_idle_ms >= self.wander_target_ms {
             self.walking_to_nest = false;
-            let span = (WANDER_RANGE * 2) as u64;
-            let offset = (self.next_rand() % span) as i32 - WANDER_RANGE;
-            let floor = floor_y(&ctx.work, &ctx.window);
-            self.walk_to = Some(clamp_point(
-                Point::new(ctx.window.x + offset, floor),
-                &ctx.work,
-                &ctx.window,
-            ));
+            self.wander_idle_ms = 0;
+            self.wander_target_ms = self.roll_wander_target();
+            let r = self.next_rand();
+            self.walk_to = Some(self.wander.pick_target(ctx, r));
             return Behavior::Walk;
         }
         Behavior::Idle
@@ -495,6 +529,9 @@ impl BehaviorState {
     fn enter(&mut self, next: Behavior, now: MonoMs, ctx: &Context) {
         self.started = now;
         self.current = next;
+        if next != Behavior::Idle {
+            self.wander_idle_ms = 0;
+        }
         if !matches!(next, Behavior::Greet | Behavior::Chase | Behavior::Nuzzle) {
             self.clear_peer();
         }
@@ -538,8 +575,13 @@ impl BehaviorState {
                 self.phase = 0.0;
             }
             Behavior::Idle => {
-                self.until = MonoMs(now.0 + IDLE_MIN_MS + self.next_rand() % IDLE_MAX_EXTRA_MS);
+                self.until = MonoMs(
+                    now.0
+                        .saturating_add(IDLE_MIN_MS + self.next_rand() % IDLE_MAX_EXTRA_MS),
+                );
                 self.walk_to = None;
+                self.wander_idle_ms = 0;
+                self.wander_target_ms = self.roll_wander_target();
             }
             Behavior::Walk => {
                 let here = Point::new(ctx.window.x, ctx.window.y);

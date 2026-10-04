@@ -3,7 +3,10 @@
 use std::io;
 
 use serde_json::json;
-use whisker_core::paths::{AppDirs, is_safe_id};
+use whisker_core::{
+    behavior::WanderFrequency,
+    paths::{AppDirs, is_safe_id},
+};
 
 use crate::{
     cli::{Opts, usage},
@@ -35,6 +38,7 @@ pub fn show(_opts: &Opts, json_mode: bool) -> io::Result<i32> {
                 "volume": app_settings.volume,
                 "muted": app_settings.muted,
                 "effective_volume": app_settings.effective_volume(),
+                "wander": app_settings.wander.as_str(),
                 "autostart": autostart,
                 "llm": {
                     "enabled": llm_enabled,
@@ -47,13 +51,14 @@ pub fn show(_opts: &Opts, json_mode: bool) -> io::Result<i32> {
         );
     } else {
         println!(
-            "音量：{}%{}  开机自启：{}",
+            "音量：{}%{}  自主散步：{}  开机自启：{}",
             app_settings.volume,
             if app_settings.muted {
                 "（静音）"
             } else {
                 ""
             },
+            app_settings.wander.label(),
             if autostart { "开" } else { "关" }
         );
         println!(
@@ -98,6 +103,11 @@ pub fn set(opts: &Opts, json_mode: bool) -> io::Result<i32> {
         app_settings.muted = parse_bool("muted", raw)?;
         settings_dirty = true;
     }
+    if let Some(raw) = opts.get("wander") {
+        app_settings.wander = WanderFrequency::parse(raw)
+            .ok_or_else(|| usage(format!("--wander 只认 off|rare|normal：{raw}")))?;
+        settings_dirty = true;
+    }
 
     let mut autostart_changed = None;
     if let Some(raw) = opts.get("autostart") {
@@ -112,7 +122,7 @@ pub fn set(opts: &Opts, json_mode: bool) -> io::Result<i32> {
 
     if !settings_dirty && autostart_changed.is_none() && !llm_fields_given {
         return Err(usage(
-            "至少给一个要改的选项：--volume --muted --autostart --llm-enabled --provider --model --base-url --api-key".into(),
+            "至少给一个要改的选项：--volume --muted --wander --autostart --llm-enabled --provider --model --base-url --api-key".into(),
         ));
     }
 
@@ -157,6 +167,7 @@ pub fn set(opts: &Opts, json_mode: bool) -> io::Result<i32> {
                 "ok": true,
                 "volume": app_settings.volume,
                 "muted": app_settings.muted,
+                "wander": app_settings.wander.as_str(),
                 "autostart": autostart_changed.unwrap_or_else(|| platform.autostart_status().unwrap_or(false)),
                 "notified": notified,
             })

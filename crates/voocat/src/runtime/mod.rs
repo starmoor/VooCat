@@ -459,6 +459,7 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         next_onboard_ping_id: 1,
         last_onboard_ui: whisker_platform::onboard::OnboardUiMode::Hidden,
     };
+    app.world.set_wander(app.settings.wander);
     app.try_become_hub(false);
     app.note_mod_reports(&mod_reports);
     app.apply_mod_look();

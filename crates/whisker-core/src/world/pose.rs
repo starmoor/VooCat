@@ -201,4 +201,14 @@ impl World {
     pub fn set_collar(&mut self, collar: crate::pose::Collar) {
         self.collar = collar;
     }
+
+    /// 当前自主散步频率。
+    pub fn wander(&self) -> crate::behavior::WanderFrequency {
+        self.behavior.wander()
+    }
+
+    /// 更新自主散步频率。
+    pub fn set_wander(&mut self, mode: crate::behavior::WanderFrequency) {
+        self.behavior.set_wander(mode);
+    }
 }

@@ -217,6 +217,7 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
                     "ok": true,
                     "volume": app.settings.volume,
                     "muted": app.settings.muted,
+                    "wander": app.settings.wander.as_str(),
                 })
             }
             Err(e) => error(&format!("设置读不出来：{e}")),

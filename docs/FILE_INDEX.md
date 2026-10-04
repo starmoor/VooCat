@@ -7,7 +7,7 @@
 |---|---|---|
 | **voocat** | | |
 | crates/voocat/src/builtin.rs | 内置 mod：跟着 exe 一起发的默认内容。用户可以用同 id 的 mod 盖掉，也可以用 `voocat mod disable` 停掉。 | 31 |
-| crates/voocat/src/cli.rs | 子命令解析与分发。手写而不用 clap：命令很少，省依赖，AI 也能一眼看完。 | 654 |
+| crates/voocat/src/cli.rs | 子命令解析与分发。手写而不用 clap：命令很少，省依赖，AI 也能一眼看完。 | 656 |
 | crates/voocat/src/commands/bench.rs | bench：headless 性能剖析与 24 小时模拟稳定性压测。 | 556 |
 | crates/voocat/src/commands/control.rs | status、stop、shot、frame 与 sim-*：命令行通过控制通道和运行中的实例对话。sim-* 是测试用的注入。协议见 `runtime::control`。 | 392 |
 | crates/voocat/src/commands/instance.rs | `voocat instance list\|start\|stop`：列出已知与运行中的实例、拉起新猫或停止指定实例。 | 96 |
@@ -20,7 +20,7 @@
 | crates/voocat/src/commands/reminder.rs | reminder：手动定时提醒的增删查。改完提醒正在跑的实例重读一遍，没在跑也不报错。 | 314 |
 | crates/voocat/src/commands/render.rs | render：headless 把猫画成 PNG。不建窗口，SSH 会话里也能验渲染结果。 | 400 |
 | crates/voocat/src/commands/selftest.rs | selftest：headless 自检，不建窗口。每项检查有名字、结果与细节，`--json` 给 AI 读。 | 146 |
-| crates/voocat/src/commands/settings.rs | `voocat settings show\|set`：查看或修改音量、静音、开机自启与大模型配置，并通知运行中的实例热重载。 | 175 |
+| crates/voocat/src/commands/settings.rs | `voocat settings show\|set`：查看或修改音量、静音、开机自启与大模型配置，并通知运行中的实例热重载。 | 186 |
 | crates/voocat/src/commands/usage.rs | usage：读某一天的使用记录并汇总。默认今天。没有记录的日子按零算，不报错。 | 160 |
 | crates/voocat/src/crash.rs | 崩溃报告与启动自检清理：捕获未处理 panic 写脱敏报告，启动时清理过期日志、崩溃记录与孤儿临时文件。 | 437 |
 | crates/voocat/src/instances.rs | 多实例管理：列出已知与运行中的猫、分配新编号、拉起新实例与通过控制管道停止实例。 | 215 |
@@ -36,17 +36,17 @@
 | crates/voocat/src/runtime/context.rs | 提示词：把猫的身份、现状与刚发生的事整理成给大模型的话。只做文字，不发请求。 | 462 |
 | crates/voocat/src/runtime/control/parse.rs | 控制协议 JSON 行命令解析器，将请求文本反序列化为 `Control` 枚举。 | 292 |
 | crates/voocat/src/runtime/control/tests.rs | 控制协议解析与分发的单元测试。 | 169 |
-| crates/voocat/src/runtime/control.rs | 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。 | 550 |
+| crates/voocat/src/runtime/control.rs | 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。 | 551 |
 | crates/voocat/src/runtime/driver/brain_io.rs | 运行时大模型回包处理、工具调用与后台工作线程轮询方法。 | 349 |
 | crates/voocat/src/runtime/driver/layout.rs | 运行时显示器热插拔重排、档案读写与提醒重载驱动方法。 | 167 |
 | crates/voocat/src/runtime/driver/onboard.rs | 运行时首次开箱输入窗轮询、提交与状态同步方法。 | 169 |
-| crates/voocat/src/runtime/driver.rs | 驱动：窗口事件翻成内核事件，内核效果交给平台执行。运行时的“手脚”。 | 594 |
+| crates/voocat/src/runtime/driver.rs | 驱动：窗口事件翻成内核事件，内核效果交给平台执行。运行时的“手脚”。 | 598 |
 | crates/voocat/src/runtime/helpers.rs | 运行时辅助函数与 `App` 单轮步进、渲染和持久化收口方法。 | 264 |
-| crates/voocat/src/runtime/mod.rs | 实例运行时：主循环。窗口消息、控制通道、节拍翻成 Event 喂给内核，Effect 交给平台执行。 | 633 |
+| crates/voocat/src/runtime/mod.rs | 实例运行时：主循环。窗口消息、控制通道、节拍翻成 Event 喂给内核，Effect 交给平台执行。 | 634 |
 | crates/voocat/src/runtime/mods.rs | mod 接线：把猫的现状递给 mod，把 mod 交出的意图翻成内核的 Event。 | 579 |
 | crates/voocat/src/runtime/peers.rs | 同伴在场同步：把本实例的位置与朝向原子写入共享目录，并读取同机其他活着的猫。 | 210 |
 | crates/voocat/src/runtime/sensors.rs | 感知接线：把平台的查询结果翻成内核事件。前台窗口、空闲时长、可见窗口快照都在这里。 | 231 |
-| crates/voocat/src/runtime/status.rs | 状态查询：把实例此刻的样子拼成一份 JSON，`voocat status` 与排障都看它。 | 178 |
+| crates/voocat/src/runtime/status.rs | 状态查询：把实例此刻的样子拼成一份 JSON，`voocat status` 与排障都看它。 | 179 |
 | crates/voocat/src/runtime/tests/brain.rs | 运行时里大模型这条线的测试：回话接上规则版的话、工具名单、请求失败时的表现、mod 改写的话怎么接上来。 | 657 |
 | crates/voocat/src/runtime/tests/builtin.rs | 默认台词这部分的测试：内置 mod 接上后猫按原因说话，停掉它猫就只剩动作，用户能用自己的版本盖掉它。 | 497 |
 | crates/voocat/src/runtime/tests/llm_fail.rs | 大模型失败时的基础回应集成测试：按原因说话、配置错一次、临时错一小时一次、恢复报接通、聊天按同表说。 | 295 |
@@ -55,9 +55,9 @@
 | crates/voocat/src/runtime/tests/mods.rs | 运行时里 mod 这条线的测试里钩子、装载、说话排队、`mod list` 与 `reload` 这部分。 | 561 |
 | crates/voocat/src/runtime/tests/onboard.rs | 首次开箱运行时集成测试：用本地假 HTTP 服务与控制命令跑通五幕、错误表、续跑与重播。 | 304 |
 | crates/voocat/src/runtime/tests/peers.rs | 多实例传感器中枢选举、故障接任与同伴发现的单元测试。 | 161 |
-| crates/voocat/src/runtime/tests.rs | 运行时主循环的测试：假窗口配 headless 平台，搭出不碰 OS 的实例。 | 366 |
+| crates/voocat/src/runtime/tests.rs | 运行时主循环的测试：假窗口配 headless 平台，搭出不碰 OS 的实例。 | 378 |
 | crates/voocat/src/runtime/worker.rs | 后台线程：会等锁的小事与网络探活放到这里做，主循环不等。结果经 channel 回主循环，由它决定怎么收尾。 | 152 |
-| crates/voocat/src/settings.rs | 应用设置持久化与设置面板变更应用：`<数据根>/config/settings.toml`。 | 466 |
+| crates/voocat/src/settings.rs | 应用设置持久化与设置面板变更应用：`<数据根>/config/settings.toml`。 | 503 |
 | crates/voocat/src/usage_log.rs | 使用记录的落盘与读回：按天一个 JSONL 文件，每行一个焦点时段。只有传感器中枢往里写。 | 298 |
 | **whisker-core** | | |
 | crates/whisker-core/src/anim.rs | 动画状态：呼吸、眨眼时间表、视线与朝向。走动、追逐这类动作在 behavior.rs，这里只管与行为无关的那一层。 | 311 |
@@ -65,8 +65,9 @@
 | crates/whisker-core/src/apps.rs | 软件分类：可执行文件名与窗口标题到类目的规则表。只认进程名和标题关键词，不做猜测。 | 267 |
 | crates/whisker-core/src/behavior/geom.rs | 行为层的平滑插值、步态周期、头部坐标、同伴距离与活动范围几何辅助函数。 | 107 |
 | crates/whisker-core/src/behavior/poses.rs | 行为状态机除发呆（`Idle`）外各行为的帧姿态合成。 | 283 |
-| crates/whisker-core/src/behavior/tests.rs | 行为层：决定猫此刻在做什么、往哪走、摆什么姿势的单元测试。 | 380 |
-| crates/whisker-core/src/behavior.rs | 行为层：决定猫此刻在做什么、往哪走、摆什么姿势，是规则版的行为层。 | 692 |
+| crates/whisker-core/src/behavior/tests.rs | 行为层：决定猫此刻在做什么、往哪走、摆什么姿势的单元测试。 | 436 |
+| crates/whisker-core/src/behavior/wander.rs | 自主散步频率配置、等待时长抽样与目标落点计算。 | 86 |
+| crates/whisker-core/src/behavior.rs | 行为层：决定猫此刻在做什么、往哪走、摆什么姿势，是规则版的行为层。 | 734 |
 | crates/whisker-core/src/effect.rs | 内核输出效果。内核不碰 OS，想做什么都通过 Effect 交给平台层执行，headless 测试里只断言效果。 | 56 |
 | crates/whisker-core/src/event.rs | 内核输入事件。平台层、IO 线程、mod、大模型的一切输入都归一成 Event，内核只吃这一种。 | 134 |
 | crates/whisker-core/src/gaze.rs | 分段注视与输密码捂眼状态机：控制视线节奏、多目标权重、快速光标捕捉，以及密码框聚焦时的捂眼与偷瞄。 | 623 |
@@ -94,7 +95,7 @@
 | crates/whisker-core/src/usage.rs | 使用记录的汇总：把一天的焦点时段按类目与软件加总，给 status、提醒与认知识别用。 | 102 |
 | crates/whisker-core/src/world/events.rs | `World::handle` 除节拍与光标外其余输入事件的分发处理。 | 377 |
 | crates/whisker-core/src/world/helpers.rs | `World` 的开箱步骤应用、朝向/注视/穿透同步、工作区选择与气泡文本裁剪辅助函数。 | 214 |
-| crates/whisker-core/src/world/pose.rs | `World` 的帧率节拍调度、原始/平滑姿态与 2D 骨骼输出及只读状态访问器。 | 204 |
+| crates/whisker-core/src/world/pose.rs | `World` 的帧率节拍调度、原始/平滑姿态与 2D 骨骼输出及只读状态访问器。 | 214 |
 | crates/whisker-core/src/world/tests/gaze.rs | World 里的分段注视与输密码捂眼测试：节奏、外部目标接口、转身解耦、捂眼停手偷瞄与不叫醒睡猫。 | 180 |
 | crates/whisker-core/src/world/tests/mind.rs | World 里与心思有关的测试：午饭时段的回来、久坐提醒、睡觉时被叫醒、说话的截断。 | 423 |
 | crates/whisker-core/src/world/tests/perception.rs | World 里与感知有关的测试：在场切换、离开回来、焦点时段、工作累计。 | 134 |
@@ -137,7 +138,7 @@
 | crates/whisker-platform/src/lib.rs | 平台抽象：内核、运行时与 OS 之间的契约。只放 trait 和纯数据类型，任何平台都能 headless 实现。 | 10 |
 | crates/whisker-platform/src/onboard.rs | 首次开箱的平台交互窗抽象：第三幕取名输入框、第四幕呼叫喵星表单，不碰 OS 类型。 | 65 |
 | crates/whisker-platform/src/platform.rs | Platform trait。内核与运行时只通过它拿事实、下命令，拿到的都是纯数据，失败走 io::Error。 | 121 |
-| crates/whisker-platform/src/settings.rs | 设置面板的数据契约：运行时组装当前视图交给平台层展示，用户确认后把改动交回运行时落盘。 | 83 |
+| crates/whisker-platform/src/settings.rs | 设置面板的数据契约：运行时组装当前视图交给平台层展示，用户确认后把改动交回运行时落盘。 | 88 |
 | crates/whisker-platform/src/surface.rs | Surface：宠物窗口的抽象。运行时只认这个 trait，Windows 与 macOS 各自实现。 | 96 |
 | **whisker-platform-win** | | |
 | crates/whisker-platform-win/src/autostart.rs | 开机自启：写入或删除当前用户的 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\VooCat`。 | 132 |
@@ -159,7 +160,7 @@
 | crates/whisker-platform-win/src/security.rs | 管道的安全描述符：只许本用户、SYSTEM 与管理员连上来。 | 120 |
 | crates/whisker-platform-win/src/session.rs | 会话与权限：进程在哪个会话、是否在交互桌面、是否提权。SSH 会话里 interactive 为 false。 | 75 |
 | crates/whisker-platform-win/src/settings_dialog/handlers.rs | 原生 Win32 设置面板的控件创建、消息分发与提醒/实例操作辅助函数。 | 238 |
-| crates/whisker-platform-win/src/settings_dialog.rs | 原生 Win32 设置面板：不嵌 WebView、不开端口，管理大模型、音量、开机自启、定时提醒与多实例。 | 564 |
+| crates/whisker-platform-win/src/settings_dialog.rs | 原生 Win32 设置面板：不嵌 WebView、不开端口，管理大模型、音量、开机自启、定时提醒与多实例。 | 620 |
 | crates/whisker-platform-win/src/timezone.rs | 本地时区：按给定墙钟时刻算偏移，夏令时交给系统，不自己维护时区表。 | 48 |
 | crates/whisker-platform-win/src/tray.rs | 系统托盘图标：挂在宠物窗口句柄上，右键弹托盘菜单、双击开设置，资源管理器重启后自动补挂。 | 149 |
 | crates/whisker-platform-win/src/window/surface.rs | 宠物窗口的 Win32 窗口类注册、DIB 位图创建与 `Surface` trait 实现。 | 126 |

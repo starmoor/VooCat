@@ -55,6 +55,7 @@ pub(super) fn status(app: &App) -> Value {
             "volume": app.settings.volume,
             "muted": app.settings.muted,
             "effective_volume": app.settings.effective_volume(),
+            "wander": app.settings.wander.as_str(),
         }),
         "speech": app.world.speech(app.clock.mono()).map(str::to_string),
         "memory": memory,

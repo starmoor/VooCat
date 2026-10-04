@@ -1,5 +1,7 @@
 //! 设置面板的数据契约：运行时组装当前视图交给平台层展示，用户确认后把改动交回运行时落盘。
 
+use whisker_core::behavior::WanderFrequency;
+
 /// 设置面板里展示的一条手动提醒。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReminderView {
@@ -29,6 +31,7 @@ pub struct SettingsView {
     pub volume: u8,
     pub muted: bool,
     pub autostart: bool,
+    pub wander: WanderFrequency,
     pub reminders: Vec<ReminderView>,
     pub instances: Vec<InstanceView>,
 }
@@ -54,6 +57,7 @@ pub struct SettingsPatch {
     pub volume: u8,
     pub muted: bool,
     pub autostart: bool,
+    pub wander: WanderFrequency,
     pub add_reminders: Vec<NewReminder>,
     pub remove_reminder_ids: Vec<String>,
     pub start_new_instance: bool,
@@ -74,6 +78,7 @@ impl std::fmt::Debug for SettingsPatch {
             .field("volume", &self.volume)
             .field("muted", &self.muted)
             .field("autostart", &self.autostart)
+            .field("wander", &self.wander)
             .field("add_reminders", &self.add_reminders)
             .field("remove_reminder_ids", &self.remove_reminder_ids)
             .field("start_new_instance", &self.start_new_instance)

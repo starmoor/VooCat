@@ -314,6 +314,7 @@ fn tray_menu_quit_exits_and_settings_dialog_applies_patch() {
         volume: 42,
         muted: true,
         autostart: true,
+        wander: whisker_core::behavior::WanderFrequency::Off,
         add_reminders: vec![whisker_platform::settings::NewReminder {
             text: "站起来走走".into(),
             every_minutes: 30,
@@ -337,8 +338,13 @@ fn tray_menu_quit_exits_and_settings_dialog_applies_patch() {
 
     assert_eq!(app_cfg.settings.volume, 42);
     assert!(app_cfg.settings.muted);
+    assert_eq!(
+        app_cfg.world.wander(),
+        whisker_core::behavior::WanderFrequency::Off
+    );
     assert_eq!(status::status(&app_cfg)["settings"]["volume"], 42);
     assert_eq!(status::status(&app_cfg)["settings"]["effective_volume"], 0);
+    assert_eq!(status::status(&app_cfg)["settings"]["wander"], "off");
     assert!(platform.autostart_status().unwrap());
     assert_eq!(
         crate::reminders::load(&app_cfg.reminders_path)
@@ -353,6 +359,7 @@ fn tray_menu_quit_exits_and_settings_dialog_applies_patch() {
         &crate::settings::AppSettings {
             volume: 65,
             muted: false,
+            wander: whisker_core::behavior::WanderFrequency::Normal,
         },
     )
     .unwrap();
@@ -360,7 +367,12 @@ fn tray_menu_quit_exits_and_settings_dialog_applies_patch() {
     let reply = control::handle(&mut app_cfg, parsed);
     assert_eq!(reply["ok"], true, "{reply}");
     assert_eq!(reply["volume"], 65);
+    assert_eq!(reply["wander"], "normal");
     assert_eq!(app_cfg.settings.effective_volume(), 65);
+    assert_eq!(
+        app_cfg.world.wander(),
+        whisker_core::behavior::WanderFrequency::Normal
+    );
 
     let _ = std::fs::remove_dir_all(&dir);
 }

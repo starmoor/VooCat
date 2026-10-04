@@ -51,7 +51,7 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   reminder remove     删一条：--id 提醒编号，形如 r123
                       加完删完通知实例重读提醒，实例用 --instance 选，默认 cat-1
   settings show       查看当前音量、开机自启与大模型配置
-  settings set        修改设置：--volume 0..100 --muted on|off --autostart on|off --llm-enabled on|off --provider glm|deepseek --model 名 --base-url 地址 --api-key 密钥 [--id 实例]
+  settings set        修改设置：--volume 0..100 --muted on|off --wander off|rare|normal --autostart on|off --llm-enabled on|off --provider glm|deepseek --model 名 --base-url 地址 --api-key 密钥 [--id 实例]
   instance list       列出已知与运行中的宠物实例
   instance start      拉起新实例，不给 --id 时自动分配下一个 cat-N
   instance stop       停止指定实例：--id 实例名
@@ -297,6 +297,7 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
                         "id",
                         "volume",
                         "muted",
+                        "wander",
                         "autostart",
                         "llm-enabled",
                         "provider",
@@ -309,7 +310,7 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
                 json,
             ),
             _ => Err(
-                "用法：voocat settings show | set [--volume 0..100] [--muted on|off] [--autostart on|off] [--llm-enabled on|off] [--provider glm|deepseek] [--model 名] [--base-url 地址] [--api-key 密钥] [--id 实例]"
+                "用法：voocat settings show | set [--volume 0..100] [--muted on|off] [--wander off|rare|normal] [--autostart on|off] [--llm-enabled on|off] [--provider glm|deepseek] [--model 名] [--base-url 地址] [--api-key 密钥] [--id 实例]"
                     .into(),
             ),
         },
@@ -604,6 +605,7 @@ mod tests {
             &["settings", "set"],
             &["settings", "set", "--volume", "120"],
             &["settings", "set", "--muted", "maybe"],
+            &["settings", "set", "--wander", "always"],
             &["instance"],
             &["instance", "nope"],
             &["instance", "stop"],

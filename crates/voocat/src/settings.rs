@@ -4,11 +4,29 @@
 use std::io;
 
 use serde::{Deserialize, Serialize};
-use whisker_core::paths::{AppDirs, display_path};
+use whisker_core::{
+    behavior::WanderFrequency,
+    paths::{AppDirs, display_path},
+};
 use whisker_platform::{
     platform::Platform,
     settings::{ReminderView, SettingsPatch, SettingsView},
 };
+
+mod wander_serde {
+    use serde::{Deserialize, Deserializer, Serializer, de::Error as _};
+    use whisker_core::behavior::WanderFrequency;
+
+    pub fn serialize<S: Serializer>(v: &WanderFrequency, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(v.as_str())
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<WanderFrequency, D::Error> {
+        let raw = String::deserialize(d)?;
+        WanderFrequency::parse(&raw)
+            .ok_or_else(|| D::Error::custom(format!("wander 只认 off|rare|normal：{raw}")))
+    }
+}
 
 /// `settings.toml` 的内容。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -18,6 +36,9 @@ pub struct AppSettings {
     pub volume: u8,
     /// 是否静音。
     pub muted: bool,
+    /// 自主散步频率：off | rare | normal。
+    #[serde(with = "wander_serde")]
+    pub wander: WanderFrequency,
 }
 
 impl Default for AppSettings {
@@ -25,6 +46,7 @@ impl Default for AppSettings {
         Self {
             volume: 80,
             muted: false,
+            wander: WanderFrequency::default(),
         }
     }
 }
@@ -166,6 +188,7 @@ pub fn build_view(
         volume: current_settings.volume,
         muted: current_settings.muted,
         autostart,
+        wander: current_settings.wander,
         reminders,
         instances,
     }
@@ -187,6 +210,7 @@ pub fn apply_patch(dirs: &AppDirs, platform: &dyn Platform, patch: &SettingsPatc
         settings: AppSettings {
             volume: patch.volume.min(100),
             muted: patch.muted,
+            wander: patch.wander,
         },
         ..Default::default()
     };
@@ -366,14 +390,24 @@ mod tests {
         let updated = AppSettings {
             volume: 35,
             muted: true,
+            wander: WanderFrequency::Off,
         };
         assert_eq!(updated.effective_volume(), 0);
         save(&dirs, &updated).unwrap();
         assert_eq!(load(&dirs).unwrap(), updated);
 
+        // 旧版 settings.toml 缺少 wander 字段时应兼容默认 Rare。
+        std::fs::write(path(&dirs), "volume = 50\nmuted = false\n").unwrap();
+        assert_eq!(load(&dirs).unwrap().wander, WanderFrequency::Rare);
+
+        // 非法 wander 值应报错。
+        std::fs::write(path(&dirs), "wander = \"fast\"\n").unwrap();
+        assert_eq!(load(&dirs).unwrap_err().kind(), io::ErrorKind::InvalidData);
+
         let bad = AppSettings {
             volume: 101,
             muted: false,
+            wander: WanderFrequency::Normal,
         };
         assert_eq!(
             save(&dirs, &bad).unwrap_err().kind(),
@@ -421,6 +455,7 @@ mod tests {
             volume: 55,
             muted: false,
             autostart: true,
+            wander: WanderFrequency::Off,
             add_reminders: vec![NewReminder {
                 text: "喝口水".into(),
                 every_minutes: 45,
@@ -439,7 +474,8 @@ mod tests {
             load(&dirs).unwrap(),
             AppSettings {
                 volume: 55,
-                muted: false
+                muted: false,
+                wander: WanderFrequency::Off,
             }
         );
         assert!(platform.autostart_status().unwrap());
@@ -459,6 +495,7 @@ mod tests {
         assert!(view.llm_has_key);
         assert!(view.autostart);
         assert_eq!(view.volume, 55);
+        assert_eq!(view.wander, WanderFrequency::Off);
         assert_eq!(view.reminders.len(), 1);
         assert_eq!(view.instances.len(), 1);
         let _ = std::fs::remove_dir_all(&dirs.home);
