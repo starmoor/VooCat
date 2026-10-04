@@ -195,6 +195,9 @@ impl Brain {
     /// 排一次提问。反应与聊天各只许一件在等：大模型慢的时候连来三件事，
     /// 排成一串会让几分钟前的话这时候才冒出来。返回有没有排进去。
     pub fn ask(&mut self, world: &World, local: LocalTime, ask: Ask) -> bool {
+        if self.dead {
+            return false;
+        }
         let is_chat = matches!(ask, Ask::Chat { .. });
         if self
             .pending
@@ -204,7 +207,7 @@ impl Brain {
             return false;
         }
         let id = self.next_id;
-        self.next_id += 1;
+        self.next_id = self.next_id.wrapping_add(1).max(1);
         let mut messages = vec![Message::system(context::system_prompt(
             world,
             &self.memory,

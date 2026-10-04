@@ -134,23 +134,14 @@ pub(in crate::runtime) fn parse(line: &str) -> Result<Control, String> {
                 .unwrap_or(30)
                 .min(3600),
         }),
-        "sim-clock" => {
-            // 与坐标一致：超出 i32 的值报错，不悄悄截断成另一个偏移。
-            let raw = value
-                .get("offset_secs")
-                .and_then(Value::as_i64)
-                .ok_or("sim-clock 需要 offset_secs")?;
-            let offset_secs = i32::try_from(raw)
-                .map_err(|_| format!("sim-clock 的 offset_secs 超出范围：{raw}"))?;
-            Ok(Control::SimClock {
-                offset_secs,
-                secs: value
-                    .get("secs")
-                    .and_then(Value::as_u64)
-                    .unwrap_or(600)
-                    .min(3600),
-            })
-        }
+        "sim-clock" => Ok(Control::SimClock {
+            offset_secs: coordinate(&value, cmd, "offset_secs")?,
+            secs: value
+                .get("secs")
+                .and_then(Value::as_u64)
+                .unwrap_or(600)
+                .min(3600),
+        }),
         "sim-session" => {
             let what = match value.get("what").and_then(Value::as_str) {
                 Some("lock") => Lifecycle::Lock,
@@ -207,7 +198,7 @@ pub(in crate::runtime) fn parse(line: &str) -> Result<Control, String> {
                     coordinate(&value, cmd, "head_x")?,
                     coordinate(&value, cmd, "head_y")?,
                 ),
-                _ => Point::new(pos.x + 129, pos.y + 165),
+                _ => Point::new(pos.x.saturating_add(129), pos.y.saturating_add(165)),
             };
             let facing_left = value
                 .get("facing_left")

@@ -320,11 +320,14 @@ impl App {
         self.refresh_mod_state();
         let called = self.mods.host.call_tool(name, args);
         self.sync_mods_if_disabled_changed();
-        if let Ok(intents) = &called {
-            let intents = intents.clone();
-            self.apply_mod_intents(&format!("工具 {name}"), intents);
+        match called {
+            Ok(intents) => {
+                let count = intents.len();
+                self.apply_mod_intents(&format!("工具 {name}"), intents);
+                Some(Ok(count))
+            }
+            Err(e) => Some(Err(e)),
         }
-        Some(called.map(|intents| intents.len()))
     }
 
     /// 把宿主攒下的回调错误记进日志。进完一次 mod 调一回，钩子出错才不会悄悄没了。

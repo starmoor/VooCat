@@ -1,7 +1,8 @@
 //! 同伴在场同步：把本实例的位置与朝向原子写入共享目录，并读取同机其他活着的猫。
 
 use std::{
-    fs, io,
+    fs,
+    io::{self, Read},
     path::{Path, PathBuf},
     sync::atomic::{AtomicU64, Ordering},
     thread,
@@ -19,6 +20,8 @@ pub(super) const PEER_STALE_MS: u64 = 5_000;
 const PEER_ORPHAN_MS: u64 = 60_000;
 /// Windows 下 `ERROR_SHARING_VIOLATION`，并发读或杀软扫描时短暂出现。
 const WIN_SHARING_VIOLATION: i32 = 32;
+/// 单个在场心跳文件的最大字节数，防止异常大文件拖慢主循环。
+const MAX_PRESENCE_BYTES: u64 = 16 * 1024;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 struct PresenceFile {
@@ -67,7 +70,10 @@ pub(super) fn write_presence(
     let target = presence_path(dir, id);
     let seq = NEXT_TMP.fetch_add(1, Ordering::Relaxed);
     let tmp = dir.join(format!("{id}.{}.{seq}.tmp", std::process::id()));
-    fs::write(&tmp, bytes)?;
+    if let Err(err) = fs::write(&tmp, bytes) {
+        let _ = fs::remove_file(&tmp);
+        return Err(err);
+    }
     for attempt in 0..4 {
         match fs::rename(&tmp, &target) {
             Ok(()) => return Ok(()),
@@ -98,6 +104,24 @@ pub(super) fn remove_presence(dir: &Path, id: &str) {
     }
 }
 
+/// 以不跟随符号链接且限长的方式读取单个在场心跳文件，并校验 `id` 合法性。
+fn read_presence_file(path: &Path) -> Option<PresenceFile> {
+    let meta = fs::symlink_metadata(path).ok()?;
+    if !meta.file_type().is_file() || meta.len() > MAX_PRESENCE_BYTES {
+        return None;
+    }
+    let file = fs::File::open(path).ok()?;
+    let mut raw = Vec::new();
+    file.take(MAX_PRESENCE_BYTES + 1)
+        .read_to_end(&mut raw)
+        .ok()?;
+    if raw.len() as u64 > MAX_PRESENCE_BYTES {
+        return None;
+    }
+    let record: PresenceFile = serde_json::from_slice(&raw).ok()?;
+    is_safe_id(&record.id).then_some(record)
+}
+
 /// 读取共享目录里其他活着的同伴猫，跳过自己与超时心跳，清理久远残留文件，按 id 排序。
 pub(super) fn read_peers(dir: &Path, self_id: &str, now: UnixMs) -> Vec<PeerCat> {
     let Ok(entries) = fs::read_dir(dir) else {
@@ -109,13 +133,10 @@ pub(super) fn read_peers(dir: &Path, self_id: &str, now: UnixMs) -> Vec<PeerCat>
         if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
             continue;
         }
-        let Ok(raw) = fs::read(&path) else {
+        let Some(record) = read_presence_file(&path) else {
             continue;
         };
-        let Ok(record) = serde_json::from_slice::<PresenceFile>(&raw) else {
-            continue;
-        };
-        if record.id == self_id || !is_safe_id(&record.id) {
+        if record.id == self_id {
             continue;
         }
         // 时钟回拨时 updated_ms 可能略大于 now，saturating_sub 视为新鲜。

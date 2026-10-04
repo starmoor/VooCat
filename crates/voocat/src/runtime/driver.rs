@@ -142,8 +142,8 @@ impl App {
     pub(super) fn push_drag_delta(&self, events: &mut Vec<Event>, delta: Option<(i32, i32)>) {
         if let (Some(anchor), Some((x, y))) = (self.drag_anchor, delta) {
             events.push(Event::DragDelta {
-                dx: x - anchor.0,
-                dy: y - anchor.1,
+                dx: x.saturating_sub(anchor.0),
+                dy: y.saturating_sub(anchor.1),
             });
         }
     }
@@ -293,40 +293,26 @@ impl App {
                 };
                 self.modal_time += opened.elapsed();
                 if let Some(item) = picked {
-                    for effect in self.world.handle(Event::Menu {
-                        item,
-                        now: self.clock.mono(),
-                    }) {
-                        self.execute(effect)?;
-                    }
+                    let now = self.clock.mono();
+                    self.feed(vec![Event::Menu { item, now }])?;
                 }
             }
-            Effect::ShowDebug => {
-                if let Err(e) = self.platform.toggle_debug_window() {
-                    self.logger.warn("debug", &format!("切换调试面板失败：{e}"));
-                } else {
-                    self.maybe_update_debug_window(self.clock.mono(), true);
-                }
-            }
+            Effect::ShowDebug => self.toggle_debug(),
             Effect::ShowSettings => {
                 if let Some(ev) = self.open_settings() {
-                    for effect in self.world.handle(ev) {
-                        self.execute(effect)?;
-                    }
+                    self.feed(vec![ev])?;
                 }
             }
             Effect::ReplayOnboard => {
                 let now = self.clock.mono();
                 let name = self.persona.name.clone();
                 self.pending_onboard_call = None;
-                for effect in self.world.handle(Event::OnboardStart {
+                self.feed(vec![Event::OnboardStart {
                     act: whisker_core::onboard::OnboardAct::Package,
                     replay: true,
                     name,
                     now,
-                }) {
-                    self.execute(effect)?;
-                }
+                }])?;
             }
             Effect::OnboardProgress(flags) => {
                 let progress = crate::onboard::Progress {
@@ -420,22 +406,33 @@ impl App {
         self.platform.update_debug_window(&snap);
     }
 
+    /// 切换调试面板并在打开后立即推送一帧快照。
+    fn toggle_debug(&mut self) {
+        if let Err(e) = self.platform.toggle_debug_window() {
+            self.logger.warn("debug", &format!("切换调试面板失败：{e}"));
+        } else {
+            self.maybe_update_debug_window(self.clock.mono(), true);
+        }
+    }
+
     /// 托盘右键菜单：调试面板、设置、新开一只猫、退出。
     fn open_tray_menu(&mut self) -> Option<Event> {
         const TRAY_ITEMS: &[&str] = &["调试面板…", "设置…", "新开一只猫", "退出 VooCat"];
         let opened = std::time::Instant::now();
         let picked = match self.surface.as_mut() {
-            Some(surface) => surface.popup_menu(TRAY_ITEMS).ok().flatten(),
+            Some(surface) => match surface.popup_menu(TRAY_ITEMS) {
+                Ok(picked) => picked,
+                Err(e) => {
+                    self.logger.warn("run", &format!("弹出托盘菜单失败：{e}"));
+                    None
+                }
+            },
             None => None,
         };
         self.modal_time += opened.elapsed();
         match picked {
             Some(0) => {
-                if let Err(e) = self.platform.toggle_debug_window() {
-                    self.logger.warn("debug", &format!("切换调试面板失败：{e}"));
-                } else {
-                    self.maybe_update_debug_window(self.clock.mono(), true);
-                }
+                self.toggle_debug();
                 None
             }
             Some(1) => self.open_settings(),
@@ -539,17 +536,8 @@ impl App {
         match crate::llm_config::choose(&self.dirs) {
             Ok(crate::llm_config::Choice::Ready(llm)) => {
                 let described = llm.describe();
-                let started = whisker_llm::Client::new(super::BRAIN_READ_TIMEOUT)
-                    .map_err(|e| e.to_string())
-                    .and_then(|client| {
-                        brain::Brain::start(
-                            client,
-                            llm.provider,
-                            memory.clone(),
-                            self.persona.clone(),
-                        )
-                        .map_err(|e| e.to_string())
-                    });
+                let started =
+                    super::spawn_brain(llm.provider, memory.clone(), self.persona.clone());
                 match started {
                     Ok(brain) => {
                         self.logger

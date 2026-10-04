@@ -149,6 +149,7 @@ pub(super) fn app(
         cursor_warned: false,
         idle_warned: false,
         snapshot_warned: false,
+        peer_warned: false,
         cursor_override: None,
         focus_dirty: false,
         last_snapshot: MonoMs(0),

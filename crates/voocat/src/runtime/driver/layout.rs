@@ -20,12 +20,14 @@ impl App {
     /// `force` 为真时即使都没变也重新布局，显示器本身变了的时候用。
     pub(in crate::runtime) fn follow_monitor(&mut self, force: bool) -> io::Result<()> {
         let center = self.world.rect().center();
-        let index = Monitor::index_containing(&self.monitors, center).unwrap_or(self.monitor);
+        let index = Monitor::index_containing(&self.monitors, center)
+            .unwrap_or_else(|| self.monitor.min(self.monitors.len().saturating_sub(1)));
         let dpi = match self.surface.as_ref() {
             Some(surface) => surface.dpi_scale(),
             None => self.scale,
         };
-        let dpi_changed = !self.scale_pinned && (dpi - self.scale).abs() > 0.01;
+        let dpi_changed =
+            !self.scale_pinned && dpi.is_finite() && dpi > 0.0 && (dpi - self.scale).abs() > 0.01;
         if index == self.monitor && !dpi_changed && !force {
             return Ok(());
         }

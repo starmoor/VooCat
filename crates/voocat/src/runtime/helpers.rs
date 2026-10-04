@@ -201,7 +201,8 @@ impl App {
                     Err(e) => {
                         self.logger.warn("run", &format!("使用记录目录打不开：{e}"));
                         drop(lock);
-                        self.hub_retry_ms = (self.hub_retry_ms * 2).min(HUB_ELECT_MAX_MS);
+                        self.hub_retry_ms =
+                            self.hub_retry_ms.saturating_mul(2).min(HUB_ELECT_MAX_MS);
                         false
                     }
                 }
@@ -219,7 +220,7 @@ impl App {
                     self.logger
                         .warn("run", &format!("抢不到记录使用时间的锁：{e}"));
                 }
-                self.hub_retry_ms = (self.hub_retry_ms * 2).min(HUB_ELECT_MAX_MS);
+                self.hub_retry_ms = self.hub_retry_ms.saturating_mul(2).min(HUB_ELECT_MAX_MS);
                 false
             }
         }
@@ -258,7 +259,9 @@ impl App {
 
     /// 光标是否压在猫身上不透明的像素上。
     pub(super) fn on_body(&self, cursor: Point) -> bool {
-        self.frame
-            .is_opaque_at(cursor.x - self.world.pos.x, cursor.y - self.world.pos.y)
+        self.frame.is_opaque_at(
+            cursor.x.saturating_sub(self.world.pos.x),
+            cursor.y.saturating_sub(self.world.pos.y),
+        )
     }
 }

@@ -96,7 +96,7 @@ fn add_reminder(path: &Path, draft: &ReminderDraft) -> Result<String, String> {
         entries.push(crate::reminders::ReminderEntry {
             id: id.clone(),
             text: draft.text.clone(),
-            every_ms: draft.every_minutes * 60_000,
+            every_ms: draft.every_minutes.saturating_mul(60_000),
             from: draft.from.map(crate::reminders::format_clock),
             to: draft.to.map(crate::reminders::format_clock),
         });

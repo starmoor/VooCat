@@ -107,7 +107,7 @@ impl App {
         let injected = self
             .focus_override
             .as_ref()
-            .filter(|(_, _, until)| self.clock.mono() <= *until)
+            .filter(|(_, _, until)| mono <= *until)
             .map(|(exe, title, _)| (exe.clone(), title.clone(), 0));
         let focus = match injected {
             Some((exe, title, pid)) => {
@@ -143,14 +143,23 @@ impl App {
     pub(super) fn sync_peers(&mut self, mono: MonoMs) -> Vec<whisker_core::event::PeerCat> {
         let dir = self.dirs.shared_dir().join("peers");
         let pose = self.world.pose(mono);
-        let _ = super::peers::write_presence(
+        match super::peers::write_presence(
             &dir,
             &self.id,
             self.world.pos,
             self.world.head_center(),
             pose.flip,
             self.clock.unix(),
-        );
+        ) {
+            Ok(()) => self.peer_warned = false,
+            Err(e) => {
+                if !self.peer_warned {
+                    self.peer_warned = true;
+                    self.logger
+                        .warn("run", &format!("写入同伴在场心跳失败：{e}"));
+                }
+            }
+        }
         self.merged_peers(mono)
     }
 

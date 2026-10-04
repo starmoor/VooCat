@@ -7,7 +7,8 @@ use whisker_core::pose::Pose;
 use super::{App, control::rect_json};
 
 pub(super) fn status(app: &App) -> Value {
-    let pose = app.world.pose(app.clock.mono());
+    let mono = app.clock.mono();
+    let pose = app.world.pose(mono);
     let rect = app.world.rect();
     let memory = match app.platform.memory() {
         Ok(m) => {
@@ -30,7 +31,7 @@ pub(super) fn status(app: &App) -> Value {
         "pid": std::process::id(),
         "version": crate::cli::VERSION,
         "platform": app.platform.name(),
-        "uptime_ms": app.clock.mono().0.saturating_sub(app.started.0),
+        "uptime_ms": mono.0.saturating_sub(app.started.0),
         "frames": app.frames,
         "scale": app.scale,
         "rect": rect_json(rect),
@@ -57,7 +58,7 @@ pub(super) fn status(app: &App) -> Value {
             "effective_volume": app.settings.effective_volume(),
             "wander": app.settings.wander.as_str(),
         }),
-        "speech": app.world.speech(app.clock.mono()).map(str::to_string),
+        "speech": app.world.speech(mono).map(str::to_string),
         "memory": memory,
         "session": session,
         "monitors": monitors,

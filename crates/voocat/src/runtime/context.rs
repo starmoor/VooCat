@@ -73,7 +73,7 @@ pub fn load_persona(path: &std::path::Path) -> (Persona, Option<String>) {
 pub const MAX_SPEECH_CHARS: usize = whisker_core::world::MAX_SPEECH_CHARS;
 
 fn clock(local: LocalTime) -> String {
-    format!("{:02}:{:02}", local.0 / 3600, local.0 % 3600 / 60)
+    crate::reminders::format_clock(local.0)
 }
 
 fn day_part(local: LocalTime) -> &'static str {

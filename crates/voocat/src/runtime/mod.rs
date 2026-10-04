@@ -75,6 +75,19 @@ const SAVE_EVERY_MS: u64 = 30_000;
 /// 退出前留给控制通道把最后一句话写完的时间。
 const CONTROL_FLUSH_WAIT: Duration = Duration::from_millis(200);
 
+/// 构造 LLM 客户端并启动大脑工作线程，供启动与设置热重载共用。
+pub(super) fn spawn_brain(
+    provider: whisker_llm::Provider,
+    memory: brain::Memory,
+    persona: context::Persona,
+) -> Result<brain::Brain, String> {
+    whisker_llm::Client::new(BRAIN_READ_TIMEOUT)
+        .map_err(|e| e.to_string())
+        .and_then(|client| {
+            brain::Brain::start(client, provider, memory, persona).map_err(|e| e.to_string())
+        })
+}
+
 /// 找不到显示器时的虚拟主屏。SSH 会话里就是这样。
 fn virtual_monitor() -> Vec<Monitor> {
     vec![Monitor {
@@ -126,6 +139,8 @@ struct App {
     idle_warned: bool,
     /// 窗口快照枚举失败已经报过一次。
     snapshot_warned: bool,
+    /// 同伴在场心跳写入失败已经报过一次。
+    peer_warned: bool,
     /// 测试注入的光标位置与失效时刻。
     cursor_override: Option<(Point, MonoMs)>,
     /// 钩子报过“前台窗口换了”，下一拍要去查。
@@ -301,15 +316,8 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
     let saved = match crate::profile::load(&profile_path) {
         Ok(saved) => saved,
         Err(e) => {
-            // 坏档案改名留证，不让一只猫因为存档坏了起不来。改不成也要照实说，比如文件被别的进程占着，
-            // 否则日志写着“已改名”，实际上三十秒后它就被新档案盖掉了。
-            let broken = profile_path.with_extension("json.broken");
-            let kept = match std::fs::rename(&profile_path, &broken) {
-                Ok(()) => format!("已改名成 {}", display_path(&broken)),
-                Err(rename_err) => {
-                    format!("想改名成 {} 但没改成：{rename_err}", display_path(&broken))
-                }
-            };
+            // 坏档案改名留证，不让一只猫因为存档坏了起不来。
+            let kept = crate::crash::quarantine_broken(&profile_path);
             logger.warn("run", &format!("档案读不出来，{kept}：{e}"));
             None
         }
@@ -351,7 +359,10 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
     if opts.scale.is_none()
         && let Some(surface) = surface.as_ref()
     {
-        scale = surface.dpi_scale();
+        let d = surface.dpi_scale();
+        if d.is_finite() && d > 0.0 {
+            scale = d;
+        }
     }
     logger.info(
         "run",
@@ -413,6 +424,7 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         cursor_warned: false,
         idle_warned: false,
         snapshot_warned: false,
+        peer_warned: false,
         cursor_override: None,
         focus_dirty: true,
         last_snapshot: MonoMs(0),
@@ -489,12 +501,7 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
             let described = llm.describe();
             let source = llm.source.clone();
             // 大模型是锦上添花：客户端起不来、线程起不来都不该拦住一只猫。
-            let started = whisker_llm::Client::new(BRAIN_READ_TIMEOUT)
-                .map_err(|e| e.to_string())
-                .and_then(|client| {
-                    brain::Brain::start(client, llm.provider, memory.clone(), persona.clone())
-                        .map_err(|e| e.to_string())
-                });
+            let started = spawn_brain(llm.provider, memory.clone(), persona.clone());
             match started {
                 Ok(brain) => {
                     app.logger

@@ -23,8 +23,8 @@ pub(super) use parse::parse;
 
 /// 主人一句话的上限。它会整句进提示词与聊天历史，太长会把后面每一轮都撑大。
 pub(crate) const MAX_CHAT_CHARS: usize = 500;
-/// 管道线程等不到主循环时替它回的话。主循环只是忙着，请求照样会办。命令行那头靠这句话把“实例忙”
-/// 与“实例没收到”分开报，见 `commands::pack::notify_running`。
+/// 管道线程等不到主循环时替它回的话。未被认领的请求会经原子 CAS 作废跳过，只有已被主循环
+/// 认领的请求才会跑完（见 `helpers::answer`）。命令行靠这句话区分超时与未收到。
 pub(crate) const LOOP_NO_ANSWER: &str = "主循环超时未回应";
 
 #[derive(Debug)]
@@ -136,8 +136,38 @@ pub(super) enum Control {
     },
 }
 
+/// 同伴位置管道注入条目的上限，防止恶意或异常重复 ping 无限增长。
+const MAX_PEER_PINGS: usize = 64;
+
 pub(super) fn error(message: &str) -> Value {
     json!({ "ok": false, "error": message })
+}
+
+fn override_until(app: &App, secs: u64) -> MonoMs {
+    MonoMs(app.clock.mono().0.saturating_add(secs.saturating_mul(1000)))
+}
+
+/// 喂入单个事件并执行全部效果，不因中途失败而短路，返回最后一条错误信息。
+fn feed_all(app: &mut App, event: Event) -> Result<(), String> {
+    let mut failed = None;
+    for effect in app.world.handle(event) {
+        if let Err(e) = app.execute(effect) {
+            failed = Some(e.to_string());
+        }
+    }
+    match failed {
+        Some(e) => Err(e),
+        None => Ok(()),
+    }
+}
+
+fn onboard_reply(app: &mut App) -> Value {
+    app.sync_onboard_ui();
+    json!({
+        "ok": true,
+        "onboard": app.world.onboard_act().map(whisker_core::onboard::OnboardAct::as_str),
+        "speech": app.world.speech(app.clock.mono()),
+    })
 }
 
 pub(super) fn handle(app: &mut App, control: Control) -> Value {
@@ -147,8 +177,9 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
         Control::Shot { path, padding } => shot(app, path, padding),
         Control::Frame { path } => frame(app, path),
         Control::SimCursor { pos, secs } => {
-            app.cursor_override = Some((pos, MonoMs(app.clock.mono().0 + secs * 1000)));
-            json!({"ok": true, "until_ms": secs * 1000})
+            let until_ms = secs.saturating_mul(1000);
+            app.cursor_override = Some((pos, override_until(app, secs)));
+            json!({"ok": true, "until_ms": until_ms})
         }
         Control::SimDrag { dx, dy } => {
             let start = app
@@ -186,7 +217,7 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
             json!({"ok": true})
         }
         Control::SimClock { offset_secs, secs } => {
-            app.clock_override = Some((offset_secs, MonoMs(app.clock.mono().0 + secs * 1000)));
+            app.clock_override = Some((offset_secs, override_until(app, secs)));
             json!({"ok": true})
         }
         Control::Chat { text } => {
@@ -226,47 +257,31 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
             app.world.say(text, app.clock.mono(), ms);
             json!({"ok": true})
         }
-        Control::SimAction { action } => {
-            let effects = app.world.handle(Event::Action(action));
-            let mut failed = None;
-            for effect in effects {
-                if let Err(e) = app.execute(effect) {
-                    failed = Some(e.to_string());
-                }
-            }
-            match failed {
-                Some(e) => error(&format!("动作出错：{e}")),
-                None => json!({"ok": true, "needs": super::status::needs_json(app)}),
-            }
-        }
+        Control::SimAction { action } => match feed_all(app, Event::Action(action)) {
+            Err(e) => error(&format!("动作出错：{e}")),
+            Ok(()) => json!({"ok": true, "needs": super::status::needs_json(app)}),
+        },
         Control::SimFocus { exe, title, secs } => {
-            app.focus_override = Some((
-                exe.clone(),
-                title.clone(),
-                MonoMs(app.clock.mono().0 + secs * 1000),
-            ));
+            app.focus_override = Some((exe.clone(), title.clone(), override_until(app, secs)));
             let info = whisker_core::apps::classify(&exe, &title);
             let now = app.clock.unix();
-            let mut failed = None;
-            for effect in app.world.handle(Event::Focus {
-                exe: info.name,
-                title,
-                category: info.category,
-                pid: 0,
-                rect: None,
-                now,
-            }) {
-                if let Err(e) = app.execute(effect) {
-                    failed = Some(e.to_string());
-                }
-            }
-            match failed {
-                Some(e) => error(&format!("注入焦点出错：{e}")),
-                None => json!({"ok": true}),
+            match feed_all(
+                app,
+                Event::Focus {
+                    exe: info.name,
+                    title,
+                    category: info.category,
+                    pid: 0,
+                    rect: None,
+                    now,
+                },
+            ) {
+                Err(e) => error(&format!("注入焦点出错：{e}")),
+                Ok(()) => json!({"ok": true}),
             }
         }
         Control::SimIdle { ms, secs } => {
-            app.idle_override = Some((ms, MonoMs(app.clock.mono().0 + secs * 1000)));
+            app.idle_override = Some((ms, override_until(app, secs)));
             json!({"ok": true})
         }
         Control::ModList => app.mods.summary(),
@@ -308,15 +323,9 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
                 app.focus_dirty = true;
             }
             let now = app.clock.mono();
-            let mut failed = None;
-            for effect in app.world.handle(Event::PasswordFocus { focused: on, now }) {
-                if let Err(e) = app.execute(effect) {
-                    failed = Some(e.to_string());
-                }
-            }
-            match failed {
-                Some(e) => error(&format!("注入密码框焦点出错：{e}")),
-                None => json!({
+            match feed_all(app, Event::PasswordFocus { focused: on, now }) {
+                Err(e) => error(&format!("注入密码框焦点出错：{e}")),
+                Ok(()) => json!({
                     "ok": true,
                     "password_focus": on,
                     "cover_phase": app.world.cover_phase().label(),
@@ -331,9 +340,12 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
             secs,
         } => {
             let now = app.clock.mono();
-            let until = MonoMs(now.0.saturating_add(secs * 1000));
+            let until = MonoMs(now.0.saturating_add(secs.saturating_mul(1000)));
             if id != app.id {
-                app.peer_pings.retain(|(p, _)| p.id != id);
+                app.peer_pings.retain(|(p, exp)| now <= *exp && p.id != id);
+                if app.peer_pings.len() >= MAX_PEER_PINGS {
+                    app.peer_pings.remove(0);
+                }
                 app.peer_pings.push((
                     whisker_core::event::PeerCat {
                         id,
@@ -346,24 +358,22 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
             }
             let peers = app.merged_peers(now);
             let count = peers.len();
-            let _ = app.feed(vec![Event::Peers(peers)]);
+            if let Err(e) = app.feed(vec![Event::Peers(peers)]) {
+                app.logger
+                    .warn("control", &format!("更新同伴列表失败：{e}"));
+            }
             json!({"ok": true, "peers": count})
         }
-        Control::SimSession { what, ago_ms } => {
-            let mut failed = None;
-            for effect in app.world.handle(Event::Lifecycle {
+        Control::SimSession { what, ago_ms } => match feed_all(
+            app,
+            Event::Lifecycle {
                 what,
                 now: whisker_core::time::UnixMs(app.clock.unix().0.saturating_sub(ago_ms)),
-            }) {
-                if let Err(e) = app.execute(effect) {
-                    failed = Some(e.to_string());
-                }
-            }
-            match failed {
-                Some(e) => error(&format!("注入会话事件出错：{e}")),
-                None => json!({"ok": true}),
-            }
-        }
+            },
+        ) {
+            Err(e) => error(&format!("注入会话事件出错：{e}")),
+            Ok(()) => json!({"ok": true}),
+        },
         Control::SimOnboard { act, replay } => {
             let now = app.clock.mono();
             let ev = if replay.is_some() || !app.world.is_onboarding() {
@@ -382,12 +392,7 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
             if let Err(e) = app.feed(vec![ev]) {
                 return error(&format!("切换开箱幕次出错：{e}"));
             }
-            app.sync_onboard_ui();
-            json!({
-                "ok": true,
-                "onboard": app.world.onboard_act().map(whisker_core::onboard::OnboardAct::as_str),
-                "speech": app.world.speech(app.clock.mono()),
-            })
+            onboard_reply(app)
         }
         Control::SimText {
             text,
@@ -411,12 +416,7 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
             if let Err(e) = res {
                 return error(&format!("注入铭牌输入出错：{e}"));
             }
-            app.sync_onboard_ui();
-            json!({
-                "ok": true,
-                "onboard": app.world.onboard_act().map(whisker_core::onboard::OnboardAct::as_str),
-                "speech": app.world.speech(app.clock.mono()),
-            })
+            onboard_reply(app)
         }
         Control::SimCall {
             planet,
@@ -450,29 +450,20 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
             if let Err(e) = res {
                 return error(&format!("注入呼叫喵星出错：{e}"));
             }
-            app.sync_onboard_ui();
-            json!({
-                "ok": true,
-                "onboard": app.world.onboard_act().map(whisker_core::onboard::OnboardAct::as_str),
-                "speech": app.world.speech(app.clock.mono()),
-            })
+            onboard_reply(app)
         }
     }
 }
 
 fn stop(app: &mut App, reason: &str) -> Value {
-    let effects = app.world.handle(Event::Quit {
-        reason: reason.to_string(),
-    });
-    let mut failed = None;
-    for effect in effects {
-        if let Err(e) = app.execute(effect) {
-            failed = Some(e.to_string());
-        }
-    }
-    match failed {
-        Some(e) => error(&format!("退出途中出错：{e}")),
-        None => json!({"ok": true, "stopping": true}),
+    match feed_all(
+        app,
+        Event::Quit {
+            reason: reason.to_string(),
+        },
+    ) {
+        Err(e) => error(&format!("退出途中出错：{e}")),
+        Ok(()) => json!({"ok": true, "stopping": true}),
     }
 }
 
@@ -543,7 +534,7 @@ fn clip(a: Rect, b: Rect) -> Option<Rect> {
     let t = a.y.max(b.y);
     let r = a.right().min(b.right());
     let bottom = a.bottom().min(b.bottom());
-    (r > l && bottom > t).then(|| Rect::new(l, t, r - l, bottom - t))
+    (r > l && bottom > t).then(|| Rect::new(l, t, r.saturating_sub(l), bottom.saturating_sub(t)))
 }
 
 pub(super) fn rect_json(r: Rect) -> Value {
