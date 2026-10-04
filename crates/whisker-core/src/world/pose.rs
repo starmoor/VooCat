@@ -1,4 +1,4 @@
-//! `World` 的帧率节拍调度、原始/平滑姿态与 2D 骨骼输出及只读状态访问器。
+//! `World` 的帧率节拍调度、原始目标姿态与 2D 骨骼输出及只读状态访问器。
 
 use super::*;
 
@@ -52,7 +52,7 @@ impl World {
         last_tick.is_none_or(|last_tick| self.ms_until_frame(last_tick, now) == 0)
     }
 
-    /// 未经平滑的目标姿态：呼吸、眨眼、视线来自动画层，开箱或行为层提供动作，拖拽悬空、坠落、落地地面与捂眼叠加在最上层。
+    /// 未经平滑的目标姿态：呼吸、眨眼、视线来自动画层，开箱或行为层提供动作（含 `Held`/`Drop` 悬空与下落），落地地面与捂眼叠加在最上层。
     pub(super) fn raw_pose(&self, now: MonoMs) -> crate::pose::Pose {
         if let Some(ob) = &self.onboard {
             return ob.pose(&self.anim.pose(now));
@@ -103,6 +103,7 @@ impl World {
     }
 
     /// 这一刻的 2D 骨骼姿态：跨站/坐/趴连续弹簧混合后的结果。
+    /// 若 `now` 与最近一次 `tick` 不同（如倒退 `Tick` 或尚未步进），回退到未混合的即时目标骨骼。
     pub fn rig_pose(&self, now: MonoMs) -> crate::rig::RigPose {
         if let Some((at, rig)) = self.current_rig
             && at == now

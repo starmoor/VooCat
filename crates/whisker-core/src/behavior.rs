@@ -1,5 +1,5 @@
 //! 行为层：决定猫此刻在做什么、往哪走、摆什么姿势，是规则版的行为层。
-//! 输入是感知现状、数值与时间，输出是行为、窗口该挪到哪、这一帧的姿态和要说的话。
+//! 输入是感知现状、数值与时间，输出是行为、窗口该挪到哪、这一帧的姿态、气泡与待门控 `Flavor` 台词提示。
 //! mod 与大模型在它上面加东西，不是替掉它。
 
 use std::f32::consts::{PI, TAU};
@@ -17,7 +17,9 @@ use crate::{
 mod geom;
 pub mod micro;
 mod micro_poses;
+mod micro_specs;
 mod modulate;
+mod physical;
 mod poses;
 mod select;
 pub mod spec;
@@ -26,7 +28,9 @@ mod step;
 mod wander;
 pub(crate) use geom::safe_scale;
 pub use geom::{clamp_point, floor_y, home_nest};
-use geom::{head_x, head_y, smoothstep, step_toward, walk_cycle, within_nuzzle_range};
+use geom::{
+    head_x, head_y, smoothstep, step_toward, step_toward_accum, walk_cycle, within_nuzzle_range,
+};
 pub use micro::{ActiveMicro, BlendMode, Envelope, MicroGroup, MicroId, MicroRunner, MicroSpec};
 pub use spec::{
     AmbientPolicy, BehaviorMask, BehaviorSpec, ChannelMask, FrameRateTier, GazeOverride,
@@ -137,8 +141,6 @@ pub(super) const YAWN_COOLDOWN_MS: u64 = 40_000;
 /// 下落重力与速度限制（逻辑像素，实际步进乘 `safe_scale`）。
 pub(super) const FALL_G: f32 = 1800.0;
 pub(super) const MAX_FALL_VY: f32 = 1400.0;
-const MAX_RELEASE_VY: f32 = 650.0;
-const DROP_SNAP_PX: f32 = 4.0;
 pub(super) const DROP_LANDING_MS: u64 = 180;
 
 /// 一拍里行为层需要知道的现状。
@@ -183,8 +185,8 @@ pub struct BehaviorState {
     /// 朝向。走动、追、扑按前进方向；其余行为在 World 里从动画层同步过来。
     pub facing_left: bool,
     pub bubble: Option<Bubble>,
-    /// 本拍产生的待门控 `Flavor` 台词提示（每拍由 `World` 取走或清空，不跨拍残留）。
-    pending_flavor: Option<SpeechCue>,
+    /// 待门控 `Flavor` 台词提示及其来源动作（供同 `mono` 下 `Perform` 延后到下一次 `step_actions` 消费，切动作或过期后自动失效）。
+    pending_flavor: Option<(Behavior, SpeechCue)>,
     /// 最近一次被摸头与进食的单调时刻（初始 `None`，避免 `MonoMs(0)` 误判 60s 窗口）。
     last_pet_at: Option<MonoMs>,
     last_eat_at: Option<MonoMs>,
@@ -198,7 +200,7 @@ impl BehaviorState {
     pub fn new(nest: Point, seed: u64) -> BehaviorState {
         let mut state = BehaviorState {
             current: Behavior::Idle,
-            runner: ActionRunner::new(MonoMs(IDLE_MIN_MS)),
+            runner: ActionRunner::new(),
             micros: MicroRunner::new(seed),
             interest: 0.0,
             near_cursor_ms: 0,
@@ -287,123 +289,18 @@ impl BehaviorState {
         self.bubble = None;
     }
 
+    /// 立即清空活跃微动作与挂起风味台词（如物理强制态下密码框刚聚焦时）。
+    pub fn clear_micros(&mut self) {
+        self.micros.clear();
+        self.pending_flavor = None;
+    }
+
     /// 记录一次照顾动作，供 `Groom` / 微动作 60 秒窗口调制。
     pub fn note_action(&mut self, action: Action, now: MonoMs) {
         match action {
             Action::Pet => self.last_pet_at = Some(now),
             Action::Eat | Action::Snack => self.last_eat_at = Some(now),
             _ => {}
-        }
-    }
-
-    /// 左键拎起：清空当前计划并立刻进入 `Held`（`started` 取最近已知 `MonoMs`）。
-    pub fn start_drag(&mut self, now: Option<MonoMs>) {
-        if self.current == Behavior::Held {
-            return;
-        }
-        self.runner.plan.clear();
-        self.runner.active = ActiveAction {
-            behavior: Behavior::Held,
-            started: now,
-            deadline: None,
-            phase: 0.0,
-            on_fail: StepFail::Abort,
-            payload: ActionPayload::Held { struggled: false },
-        };
-        self.current = Behavior::Held;
-        self.micros.sync_host(Behavior::Held);
-        self.pending_flavor = None;
-        self.interest = 0.0;
-        self.near_cursor_ms = 0;
-        self.wander_idle_ms = 0;
-    }
-
-    /// 左键松手：从 `Held` 进入 `Drop`。若已在地面线 `round(4*scale)` 内则立刻吸附并开始 180ms 压扁缓冲。
-    pub fn end_drag(
-        &mut self,
-        now: Option<MonoMs>,
-        win_vel_y_logical: f32,
-        window: Rect,
-        work: Rect,
-        scale: f32,
-    ) -> Option<(Point, LandingEvent)> {
-        let ActionPayload::Held { struggled } = self.runner.active.payload else {
-            return None;
-        };
-        let s = safe_scale(scale);
-        let floor = floor_y(&work, &window);
-        let raw_vy = if win_vel_y_logical.is_finite() {
-            win_vel_y_logical * s
-        } else {
-            0.0
-        };
-        let vy = raw_vy.clamp(0.0, MAX_RELEASE_VY * s);
-        let snap_dist = (DROP_SNAP_PX * s).round() as i32;
-        if floor.saturating_sub(window.y) <= snap_dist {
-            let impact = (vy / (580.0 * s)).clamp(0.45, 1.0);
-            let drop_height_logical = floor.saturating_sub(window.y).max(0) as f32 / s;
-            self.runner.active = ActiveAction {
-                behavior: Behavior::Drop,
-                started: now,
-                deadline: None,
-                phase: 0.0,
-                on_fail: StepFail::Abort,
-                payload: ActionPayload::Drop {
-                    vx: 0.0,
-                    vy: 0.0,
-                    start_y: window.y,
-                    from_struggle: struggled,
-                    landing_ms: Some(0),
-                    impact,
-                },
-            };
-            self.current = Behavior::Drop;
-            self.micros.sync_host(Behavior::Drop);
-            Some((
-                Point::new(window.x, floor),
-                LandingEvent {
-                    impact,
-                    drop_height_logical,
-                    from_struggle: struggled,
-                },
-            ))
-        } else {
-            self.runner.active = ActiveAction {
-                behavior: Behavior::Drop,
-                started: now,
-                deadline: None,
-                phase: 0.0,
-                on_fail: StepFail::Abort,
-                payload: ActionPayload::Drop {
-                    vx: 0.0,
-                    vy,
-                    start_y: window.y,
-                    from_struggle: struggled,
-                    landing_ms: None,
-                    impact: 0.0,
-                },
-            };
-            self.current = Behavior::Drop;
-            self.micros.sync_host(Behavior::Drop);
-            None
-        }
-    }
-
-    /// 退出物理强制态（用于开箱启动或读档恢复）。
-    pub fn cancel_physical(&mut self, now: MonoMs) {
-        self.micros.clear();
-        self.pending_flavor = None;
-        if self.current.is_physical() {
-            self.runner.clear_queue();
-            self.enter_idle(now);
-        }
-    }
-
-    /// 布局切换或瞬移时清零下落速度，避免跨屏产生虚假惯性。
-    pub fn zero_drop_velocity(&mut self) {
-        if let ActionPayload::Drop { vx, vy, .. } = &mut self.runner.active.payload {
-            *vx = 0.0;
-            *vy = 0.0;
         }
     }
 
@@ -424,9 +321,31 @@ impl BehaviorState {
         self.runner.active.is_walking_to_nest()
     }
 
-    /// 当前动作交给注视状态机的统一视线覆盖。
-    pub fn gaze_override(&self) -> GazeOverride {
-        if let Some(ov) = self.micros.gaze_override() {
+    pub(super) fn groom_total_s(&self) -> f32 {
+        match (self.runner.active.started, self.runner.active.deadline) {
+            (Some(s), Some(d)) if d > s => (d.0 - s.0) as f32 / 1000.0,
+            _ => 5.0,
+        }
+    }
+
+    /// 当前动作交给注视状态机的统一视线覆盖（与 `apply_groom` 共用 `hind_antenna` 淡入淡出权重）。
+    pub fn gaze_override(&self, now: MonoMs) -> GazeOverride {
+        let (hind_antenna, groom_w) = if matches!(
+            self.runner.active.payload,
+            ActionPayload::Groom {
+                style: GroomStyle::HindLeg
+            }
+        ) {
+            let t = self.runner.active.elapsed_ms(now) as f32 / 1000.0;
+            let total_s = self.groom_total_s();
+            (
+                poses::groom_hind_antenna(t, total_s),
+                poses::groom_fade_weight(t, total_s),
+            )
+        } else {
+            (0.0, 0.0)
+        };
+        if let Some(ov) = self.micros.gaze_override(self.facing_left, hind_antenna) {
             return ov;
         }
         if matches!(
@@ -436,12 +355,7 @@ impl BehaviorState {
         {
             return GazeOverride::Point(head);
         }
-        if matches!(
-            self.runner.active.payload,
-            ActionPayload::Groom {
-                style: GroomStyle::HindLeg
-            }
-        ) {
+        if groom_w > 0.2 {
             return GazeOverride::Fixed(-0.92, 0.92);
         }
         self.current.base_gaze_override()
@@ -483,26 +397,16 @@ impl BehaviorState {
         self.pending_flavor = None;
     }
 
-    /// 取出并清空本拍暂存的 `Flavor` 台词提示。
+    /// 取出并清空暂存的 `Flavor` 台词提示（仅当仍归属当前动作时返回）。
     pub fn take_flavor_cue(&mut self) -> Option<SpeechCue> {
-        self.pending_flavor.take()
+        self.pending_flavor
+            .take()
+            .and_then(|(owner, cue)| (owner == self.current).then_some(cue))
     }
 
-    /// 捂眼期间仍需推进 `Held`/`Drop` 的物理步进，跳过微动作、待办、抢占与自主调度。
-    pub fn tick_physical(&mut self, now: MonoMs, dt_ms: u64, ctx: &Context) -> TickOutput {
-        self.micros.clear();
-        if !self.current.is_physical() {
-            return TickOutput::default();
-        }
-        self.runner.active.ensure_started(now);
-        let dt_clamped = dt_ms.min(250);
-        let policy = self.ambient_policy(ctx);
-        let (out, outcome) = self.tick_active(now, dt_clamped, ctx, policy, false);
-        if matches!(outcome, StepOutcome::Done | StepOutcome::Failed) {
-            self.runner.plan.clear();
-            self.enter_idle(now);
-        }
-        out
+    /// 取出并清空带来源动作的暂存 `Flavor` 项，供 `World::step_actions` 跨单拍步进校验。
+    pub(crate) fn take_flavor_entry(&mut self) -> Option<(Behavior, SpeechCue)> {
+        self.pending_flavor.take()
     }
 
     /// 按显式 `dt_ms` 推进一拍。返回窗口新位置与落地事件。
@@ -536,15 +440,15 @@ impl BehaviorState {
         self.wants_sleep =
             !speaking && (ctx.needs.fatigue >= 70.0 || self.awake_ms >= self.awake_budget_ms);
 
-        // 光标互动兴趣：需先在对称互动区内停留满阈值且未舔毛、晃动够快。
+        // 光标互动兴趣：安静模式下不攒兴趣；常规下需先在互动区内停留满阈值且晃动够快。
+        let policy = self.ambient_policy(ctx);
         let head = self.body_mode(now).head_center();
         let scale = safe_scale(ctx.scale);
         let attentive = matches!(self.current, Behavior::Idle | Behavior::Watch);
-        let grooming = self.is_grooming();
         let anchor_x = ctx.window.x.saturating_add(ctx.window.w / 2) as f32;
         let anchor_y = head_y(ctx, head) as f32;
-        let near_cursor = attentive
-            && !grooming
+        let near_cursor = policy != AmbientPolicy::Quiet
+            && attentive
             && p.input_available
             && p.cursor.is_some_and(|c| {
                 let d = (c.x as f32 - anchor_x).hypot(c.y as f32 - anchor_y);
@@ -572,7 +476,6 @@ impl BehaviorState {
         self.drain_pending(now, ctx);
 
         // 步骤 3–5：若当前为 Idle，先做选择；切入新动作后立刻推进首帧位移与朝向。
-        let policy = self.ambient_policy(ctx);
         if self.current == Behavior::Idle {
             let expired = self.runner.active.is_expired(now);
             self.select_next(now, ctx, expired);
@@ -661,7 +564,7 @@ impl BehaviorState {
 
     /// 严格落在 `[0, 1)` 内的 53 位精度均匀随机浮点数。
     pub(super) fn next_unit_f64(&mut self) -> f64 {
-        (self.next_rand() >> 11) as f64 / (1u64 << 53) as f64
+        crate::next_unit_f64(&mut self.rng)
     }
 
     pub(super) fn roll_groom_style(&mut self) -> GroomStyle {

@@ -323,10 +323,7 @@ impl BehaviorState {
             }
             Behavior::Groom => {
                 pose.mode = BodyMode::Sit;
-                let total_s = match (self.runner.active.started, self.runner.active.deadline) {
-                    (Some(s), Some(d)) if d > s => (d.0 - s.0) as f32 / 1000.0,
-                    _ => 5.0,
-                };
+                let total_s = self.groom_total_s();
                 let style = match self.runner.active.payload {
                     ActionPayload::Groom { style } => style,
                     _ => GroomStyle::FacePaw,
@@ -342,10 +339,20 @@ impl BehaviorState {
     }
 }
 
-fn apply_groom(t: f32, total_s: f32, style: GroomStyle, pose: &mut Pose) {
+pub(super) fn groom_fade_weight(t: f32, total_s: f32) -> f32 {
     let fade_in = (t / 0.45).clamp(0.0, 1.0);
     let fade_out = ((total_s - t) / 0.45).clamp(0.0, 1.0);
-    let w = fade_in.min(fade_out);
+    fade_in.min(fade_out)
+}
+
+pub(super) fn groom_hind_antenna(t: f32, total_s: f32) -> f32 {
+    let w = groom_fade_weight(t, total_s);
+    let (_, _, _, _, _, _, leg_push, _) = crate::onboard::groom_lick_cycle(t, 1.35, 0.15, false);
+    ((0.94 + leg_push * 0.05) * w).clamp(0.0, 1.0)
+}
+
+fn apply_groom(t: f32, total_s: f32, style: GroomStyle, pose: &mut Pose) {
+    let w = groom_fade_weight(t, total_s);
     match style {
         GroomStyle::HindLeg => {
             let (dip, hdx, hdy, tilt, tongue, lick_p, leg_push, eye_open) =

@@ -121,6 +121,14 @@ impl FlavorReason {
     }
 }
 
+const _: () = {
+    let mut i = 0;
+    while i < FLAVOR_COUNT {
+        assert!(FlavorReason::ALL[i].index() == i);
+        i += 1;
+    }
+};
+
 /// 说话意图分级，决定运行时是否交给大模型改写以及是否允许覆盖气泡。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SpeakTier {
@@ -128,7 +136,7 @@ pub enum SpeakTier {
     Urgent,
     /// 问候、回来、久坐、喝水与照顾反应。
     Reaction,
-    /// 动作/微动作插曲台词：不送大模型、丢弃 `Say`/`Act` 副作用、不拉长显示下限。
+    /// 动作/微动作插曲台词：不送大模型、丢弃全部副作用意图（如 `Say`/`Act`/`Remember`/`SetReminder`）、不拉长显示下限。
     Flavor,
 }
 

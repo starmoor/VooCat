@@ -129,7 +129,7 @@ voocat.read("icon.png")               -- 读本 mod 目录里的文件，返回�
 | 字段 | 说明 |
 |---|---|
 | `presence` | `active`、`idle`、`away`、`locked`、`disconnected` |
-| `behavior` | 猫此刻在做什么的中文名，比如“发呆”、“追着鼠标跑” |
+| `behavior` | 猫此刻在做什么的中文名，比如“发呆”、“追鼠标” |
 | `local_time` | 本地时间，形如 `13:05`。不叫 `local`，那是 Lua 的关键字 |
 | `needs` | `hunger`、`thirst`、`fatigue`、`weight`、`happiness`，0 到 100 |
 | `mood` | -1 到 1 |
@@ -155,8 +155,11 @@ voocat.read("icon.png")               -- 读本 mod 目录里的文件，返回�
 | `reminder` | `id` | 手动设的定时提醒，`text` 是主人写的那句 |
 | `hungry`、`thirsty` | | 猫自己饿了渴了 |
 | `petted` | `action`：`pet`、`eat`、`drink`、`play`、`snack` | 主人摸了它、喂了它 |
+| `held_calm`、`held_struggle`、`dropped`、`sneeze`、`stumble`、`tail_glance`、`type_mash`、`groom_pause`、`groom`、`yawn` | | 动作风味插曲（`Flavor`），偶发自言自语 |
 
 返回一个字符串就把这句换掉，返回 `nil` 就让后面的 mod 接着挑，默认台词排在你后面。几个 mod 都返回了，装在前面的说了算。交回新话要 `speak` 权限。一个 mod 每种事件最多挂 8 个钩子。
+
+`Flavor` 类插曲不送大模型，不套用 5 秒改写最小时长，不覆盖已有气泡也不唤醒睡着的猫；回调里调用 `voocat.say`、`voocat.act`、`voocat.remember`、`voocat.set_reminder` 产生的副作用意图会被全部丢弃。
 
 ### signal 钩子
 

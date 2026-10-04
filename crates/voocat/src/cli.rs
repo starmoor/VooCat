@@ -55,7 +55,7 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   instance list       列出已知与运行中的宠物实例
   instance start      拉起新实例，不给 --id 时自动分配下一个 cat-N
   instance stop       停止指定实例：--id 实例名
-  render              headless 把猫画成 PNG，用来验渲染；--say 文字 画带气泡的整窗；
+  render              headless 把猫画成 PNG，用来验渲染；--pose 姿态名；--say 文字 画带气泡的整窗；
                       --prop package|tag|can|waves 画开箱道具，--frames 格数，--t 只画某一刻，--name 铭牌上刻的字
   selftest            headless 自检，不建窗口
   bench               headless 24 小时模拟稳定性压测与单帧渲染耗时剖析，--hours --frames --scale

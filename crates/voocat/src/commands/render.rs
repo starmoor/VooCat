@@ -390,55 +390,87 @@ fn named_pose(name: &str) -> io::Result<Pose> {
         },
         "held" => Pose {
             mode: whisker_core::pose::BodyMode::Stand,
-            dangle: 0.96,
-            spine_arch: -0.14,
-            body_squash: 1.08,
-            body_dy: -2.0,
+            dangle: 1.0,
+            spine_arch: -0.18,
+            body_squash: 1.06,
             head_dy: -2.0,
-            head_tilt: 4.0,
-            eye_open: 0.88,
-            ear_l: -12.0,
-            ear_r: -10.0,
-            tail_lift: -8.0,
-            tail_wag: -10.0,
-            paw_spread: 0.35,
+            eye_open: 1.0,
+            ear_l: -14.0,
+            ear_r: -14.0,
+            paw_spread: 0.55,
+            pupil_scale: 1.22,
+            emotion: whisker_core::pose::Emotion::Curious,
             ..Pose::default()
         },
-        "struggle" => Pose {
-            mode: whisker_core::pose::BodyMode::Stand,
-            dangle: 0.35,
-            spine_arch: 0.38,
-            body_dx: 3.5,
-            body_tilt: 9.5,
-            head_tilt: -10.0,
-            ear_l: -28.0,
-            ear_r: -24.0,
-            leg_dx: [10.5, -0.5, 3.0, -9.0],
-            leg_lift: [9.5, 4.5, 5.0, 1.0],
-            paw_spread: 0.95,
-            blush: 0.78,
-            fur_puff: 0.55,
-            tail_lift: 14.0,
-            tail_wag: 32.0,
-            ..Pose::default()
-        },
-        "groom" => Pose {
-            mode: whisker_core::pose::BodyMode::Sit,
-            paw_lift: [12.0, 0.0],
-            paw_spread: 0.65,
-            head_dip: 0.36,
-            head_dx: 1.8,
-            head_dy: 3.5,
-            head_tilt: -7.5,
-            tongue_out: 0.7,
-            lick_phase: 1.2,
-            spine_arch: 0.14,
-            eye_open: 0.28,
-            ear_l: -8.0,
-            ear_r: -6.0,
-            fur_puff: 0.25,
-            ..Pose::default()
-        },
+        "struggle" => {
+            // 对齐 `behavior/micro_poses.rs` 中 `ScruffStruggle` 在 `t = 0.30, w = 1.0` 的公式（叠加在 `Held` 上）。
+            let t = 0.30_f32;
+            let claw = (t * 26.0).sin();
+            let kick = (t * 22.0 + 0.9).sin();
+            let twist = (t * 14.0).sin();
+            Pose {
+                mode: whisker_core::pose::BodyMode::Stand,
+                dangle: 0.35,
+                body_squash: 1.06,
+                body_dx: twist * 4.2,
+                body_tilt: twist * 10.5,
+                spine_arch: 0.25 + 0.18 * twist.abs(),
+                head_dy: -2.0,
+                head_tilt: -twist * 11.0,
+                ear_l: -28.0 + claw * 4.0,
+                ear_r: -24.0 - claw * 4.0,
+                leg_dx: [
+                    5.5 + claw * 6.0,
+                    5.5 - claw * 6.0,
+                    -3.0 + kick * 7.0,
+                    -3.0 - kick * 7.0,
+                ],
+                leg_lift: [
+                    4.5 + claw.max(0.0) * 6.0,
+                    4.5 + (-claw).max(0.0) * 6.0,
+                    kick.max(0.0) * 5.5,
+                    (-kick).max(0.0) * 5.5,
+                ],
+                paw_spread: 0.92,
+                blush: 0.78,
+                fur_puff: 0.52,
+                tail_lift: 14.0,
+                tail_wag: twist * 36.0,
+                eye_open: 1.0,
+                pupil_scale: 1.22,
+                emotion: whisker_core::pose::Emotion::Curious,
+                ..Pose::default()
+            }
+        }
+        "groom" => {
+            // 对齐 `behavior/poses.rs` 中 `apply_groom(FacePaw)` 在 `t = 0.50, total_s = 5.0` 的公式。
+            let t = 0.50_f32;
+            let w = (t / 0.45)
+                .clamp(0.0, 1.0)
+                .min(((5.0 - t) / 0.45).clamp(0.0, 1.0));
+            let cycle = (t * std::f32::consts::TAU / 1.4).rem_euclid(std::f32::consts::TAU);
+            let lick = (cycle < std::f32::consts::PI) as i32 as f32;
+            let wave = cycle.sin().max(0.0);
+            let wipe = (cycle - std::f32::consts::PI).sin().max(0.0);
+            Pose {
+                mode: whisker_core::pose::BodyMode::Sit,
+                paw_lift: [(9.5 + 3.0 * wave + 2.5 * wipe) * w, 0.0],
+                paw_spread: (0.35 + 0.35 * wave) * w,
+                head_dip: (0.28 + 0.18 * wipe) * w,
+                head_dx: (2.2 - 1.4 * wipe) * w,
+                head_dy: (2.5 + 2.2 * wipe) * w,
+                head_tilt: (-8.0 * wave + 11.0 * wipe) * w,
+                tongue_out: 0.72 * lick * wave * w,
+                lick_phase: cycle,
+                spine_arch: 0.14 * w,
+                eye_open: 1.0 * (1.0 - w) + (0.32 - 0.12 * wipe) * w,
+                ear_l: -8.0 * w,
+                ear_r: -6.0 * w,
+                tail_wag: (t * 1.8).sin() * 9.0,
+                fur_puff: 0.25 * w,
+                ..Pose::default()
+            }
+        }
         "yawn" => Pose {
             mode: whisker_core::pose::BodyMode::Sit,
             emotion: whisker_core::pose::Emotion::Sleepy,

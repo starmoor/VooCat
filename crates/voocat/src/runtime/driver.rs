@@ -187,6 +187,15 @@ impl App {
         }
     }
 
+    /// 此刻是否允许为 `Flavor` 插曲台词调用 mod 并弹出气泡。
+    fn can_show_flavor(&self, now: whisker_core::time::MonoMs) -> bool {
+        self.world.speech(now).is_none()
+            && self.world.behavior() != Behavior::Sleep
+            && self.world.cover_phase() == CoverPhase::Off
+            && !self.world.perception().password_focus
+            && !self.world.is_onboarding()
+    }
+
     /// 执行一个效果。失败会向上传，由主循环决定是忍还是退。
     pub(super) fn execute(&mut self, effect: Effect) -> io::Result<()> {
         match effect {
@@ -208,6 +217,9 @@ impl App {
                 }
             }
             Effect::CaptureMouse { on } => {
+                if !on {
+                    self.drag_anchor = None;
+                }
                 if let Some(surface) = self.surface.as_mut() {
                     surface.capture_mouse(on);
                 }
@@ -251,13 +263,12 @@ impl App {
             }
             Effect::Speak { reason, text, ms } => {
                 if reason.speak_tier() == SpeakTier::Flavor {
-                    if let Some(line) = self.mod_speech(&reason, &text) {
+                    let now = self.clock.mono();
+                    if self.can_show_flavor(now)
+                        && let Some(line) = self.mod_speech(&reason, &text)
+                    {
                         let now = self.clock.mono();
-                        let ok = self.world.speech(now).is_none()
-                            && self.world.behavior() != Behavior::Sleep
-                            && self.world.cover_phase() == CoverPhase::Off
-                            && !self.world.is_onboarding();
-                        if ok {
+                        if self.can_show_flavor(now) {
                             self.world.say(line, now, ms);
                         }
                     }

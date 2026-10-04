@@ -1,4 +1,4 @@
-//! 行为状态机的状态进入、单拍推进（含拎起/下落物理）与同伴查找。
+//! 行为状态机的状态进入、单拍推进（含下落物理）与同伴查找。
 
 use crate::{mind::FlavorReason, perceive::Presence};
 
@@ -25,6 +25,7 @@ impl BehaviorState {
         let deadline = MonoMs(now.0.saturating_add(IDLE_MIN_MS + extra));
         self.runner.active = ActiveAction::idle(now, deadline);
         self.current = Behavior::Idle;
+        self.pending_flavor = None;
         self.micros.sync_host(Behavior::Idle);
         if !preserve_wander {
             self.wander_idle_ms = 0;
@@ -41,8 +42,8 @@ impl BehaviorState {
         if !matches!(next, Behavior::Groom | Behavior::Yawn | Behavior::Stretch) {
             self.wander_idle_ms = 0;
         }
-        self.runner.cooldowns.mark_action_started(next, now);
         self.runner.last_non_idle = Some((next, now));
+        self.pending_flavor = None;
 
         let deadline = match next {
             Behavior::Sleep => {
@@ -84,7 +85,7 @@ impl BehaviorState {
                 self.runner
                     .cooldowns
                     .set_action_cooldown(Behavior::Groom, now, GROOM_COOLDOWN_MS);
-                self.pending_flavor = Some(GROOM_CUE);
+                self.pending_flavor = Some((Behavior::Groom, GROOM_CUE));
                 let dur = GROOM_MIN_MS + self.next_rand() % GROOM_MAX_EXTRA_MS;
                 Some(MonoMs(now.0.saturating_add(dur)))
             }
@@ -92,7 +93,7 @@ impl BehaviorState {
                 self.runner
                     .cooldowns
                     .set_action_cooldown(Behavior::Yawn, now, YAWN_COOLDOWN_MS);
-                self.pending_flavor = Some(YAWN_CUE);
+                self.pending_flavor = Some((Behavior::Yawn, YAWN_CUE));
                 Some(MonoMs(now.0.saturating_add(YAWN_MS)))
             }
             Behavior::Held => {
@@ -168,7 +169,7 @@ impl BehaviorState {
             .and_then(|id| id.spec().speech)
             .or_else(|| tick.triggered_detail.and_then(|id| id.spec().speech))
         {
-            self.pending_flavor = Some(cue);
+            self.pending_flavor = Some((host, cue));
         }
     }
 
@@ -232,6 +233,7 @@ impl BehaviorState {
                     self.runner
                         .cooldowns
                         .mark_action_completed(Behavior::Sleep, now);
+                    self.runner.plan.clear();
                     let insert_yawn = (self.next_rand() % 100) < 30;
                     if insert_yawn {
                         let _ = self.runner.plan.push(PlanStep::new(
@@ -261,7 +263,7 @@ impl BehaviorState {
                     (none, StepOutcome::Continue)
                 }
             }
-            Behavior::Stretch | Behavior::Pounce => {
+            Behavior::Stretch | Behavior::Pounce | Behavior::Groom | Behavior::Yawn => {
                 let outcome = if expired {
                     self.runner
                         .cooldowns
@@ -271,16 +273,6 @@ impl BehaviorState {
                     StepOutcome::Continue
                 };
                 (none, outcome)
-            }
-            Behavior::Groom | Behavior::Yawn => {
-                if expired {
-                    self.runner
-                        .cooldowns
-                        .mark_action_completed(self.current, now);
-                    (none, StepOutcome::Done)
-                } else {
-                    (none, StepOutcome::Continue)
-                }
             }
             Behavior::Type => {
                 if expired {
@@ -321,7 +313,7 @@ impl BehaviorState {
                     if arrived {
                         return (none, StepOutcome::Done);
                     }
-                    if expired && !to_nest {
+                    if expired && (!to_nest || self.runner.active.phase >= 180.0 * 9.0) {
                         return (none, StepOutcome::Failed);
                     }
                 }
@@ -330,7 +322,12 @@ impl BehaviorState {
                     self.facing_left = to.x < here.x;
                 }
                 self.runner.active.phase += dt * 9.0;
-                let (new, _) = step_toward(here, to, WALK_SPEED * scale * dt);
+                let (new, _) =
+                    if let ActionPayload::Walk { ref mut rem, .. } = self.runner.active.payload {
+                        step_toward_accum(here, to, WALK_SPEED * scale * dt, rem)
+                    } else {
+                        return (none, StepOutcome::Failed);
+                    };
                 (
                     TickOutput {
                         move_to: Some(new),
@@ -378,13 +375,17 @@ impl BehaviorState {
                 }
             }
             Behavior::Greet => {
-                let Some(peer) = self.find_peer(ctx).cloned() else {
+                let Some((peer_pos, peer_head)) = self.find_peer(ctx).map(|p| (p.pos, p.head))
+                else {
                     return (none, StepOutcome::Failed);
                 };
-                self.update_peer_head(peer.head);
-                self.facing_left = peer.head.x < ctx.window.center().x;
+                self.update_peer_head(peer_head);
+                self.facing_left = peer_head.x < ctx.window.center().x;
                 if expired {
-                    let next = if within_nuzzle_range(here, &peer, scale) {
+                    let Some(id) = self.runner.active.peer().map(|(id, _)| id.to_string()) else {
+                        return (none, StepOutcome::Failed);
+                    };
+                    let next = if within_nuzzle_range(here, peer_pos, scale) {
                         Behavior::Nuzzle
                     } else {
                         Behavior::ChasePeer
@@ -394,8 +395,8 @@ impl BehaviorState {
                         StepOutcome::Transition(PlanStep::new(
                             next,
                             ActionPayload::Peer {
-                                id: peer.id,
-                                last_head: peer.head,
+                                id,
+                                last_head: peer_head,
                             },
                             StepFail::Abort,
                         )),
@@ -405,18 +406,21 @@ impl BehaviorState {
                 }
             }
             Behavior::ChasePeer => {
-                let Some(peer) = (!expired).then(|| self.find_peer(ctx).cloned()).flatten() else {
+                let Some((peer_pos, peer_head)) = (!expired)
+                    .then(|| self.find_peer(ctx).map(|p| (p.pos, p.head)))
+                    .flatten()
+                else {
                     self.runner
                         .cooldowns
                         .set_peer_cooldown(now, PEER_COOLDOWN_MS);
                     return (none, StepOutcome::Done);
                 };
-                self.update_peer_head(peer.head);
+                self.update_peer_head(peer_head);
                 let offset = (PEER_STOP_OFFSET * scale).round() as i32;
-                let side_x = if here.x <= peer.pos.x {
-                    peer.pos.x.saturating_sub(offset)
+                let side_x = if here.x <= peer_pos.x {
+                    peer_pos.x.saturating_sub(offset)
                 } else {
-                    peer.pos.x.saturating_add(offset)
+                    peer_pos.x.saturating_add(offset)
                 };
                 let target = clamp_point(
                     Point::new(side_x, floor_y(&ctx.work, &ctx.window)),
@@ -432,16 +436,19 @@ impl BehaviorState {
                     move_to: Some(new),
                     landed: None,
                 };
-                if within_nuzzle_range(new, &peer, scale) {
+                if within_nuzzle_range(new, peer_pos, scale) {
+                    let Some(id) = self.runner.active.peer().map(|(id, _)| id.to_string()) else {
+                        return (out, StepOutcome::Done);
+                    };
                     let new_center_x = new.x.saturating_add(ctx.window.w / 2);
-                    self.facing_left = peer.head.x < new_center_x;
+                    self.facing_left = peer_head.x < new_center_x;
                     return (
                         out,
                         StepOutcome::Transition(PlanStep::new(
                             Behavior::Nuzzle,
                             ActionPayload::Peer {
-                                id: peer.id,
-                                last_head: peer.head,
+                                id,
+                                last_head: peer_head,
                             },
                             StepFail::Abort,
                         )),
@@ -456,9 +463,9 @@ impl BehaviorState {
                 (out, StepOutcome::Continue)
             }
             Behavior::Nuzzle => {
-                if let Some(peer) = self.find_peer(ctx).cloned() {
-                    self.update_peer_head(peer.head);
-                    self.facing_left = peer.head.x < ctx.window.center().x;
+                if let Some(peer_head) = self.find_peer(ctx).map(|p| p.head) {
+                    self.update_peer_head(peer_head);
+                    self.facing_left = peer_head.x < ctx.window.center().x;
                 }
                 if expired {
                     self.runner

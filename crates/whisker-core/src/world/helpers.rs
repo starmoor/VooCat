@@ -1,4 +1,4 @@
-//! `World` 的开箱步骤应用、朝向/注视/穿透同步、工作区选择与气泡文本裁剪辅助函数。
+//! `World` 的开箱步骤应用、动作单调步进、落地与 `Flavor` 门控、朝向/注视/穿透同步、工作区选择与气泡裁剪辅助函数。
 
 use super::*;
 
@@ -87,9 +87,9 @@ impl World {
         }
     }
 
-    /// 经由 `SpeechGate` 校验并发出 `Flavor` 说话意图（开箱或捂眼期间恒为静默）。
+    /// 经由 `SpeechGate` 校验并发出 `Flavor` 说话意图（开箱、捂眼或密码框聚焦期间恒为静默）。
     pub(super) fn try_emit_flavor(&mut self, cue: SpeechCue, now: MonoMs) -> Option<Effect> {
-        if self.onboard.is_some() || self.cover.is_active() {
+        if self.onboard.is_some() || self.cover.is_active() || self.perception.password_focus {
             return None;
         }
         let reason = self.behavior.try_flavor(
@@ -110,7 +110,7 @@ impl World {
         let Some(dt) = self.behavior.advance_clock(mono) else {
             return (Vec::new(), None);
         };
-        let _ = self.behavior.take_flavor_cue();
+        let carried = self.behavior.take_flavor_entry();
         self.move_nest_with_the_window();
         let rect = self.rect();
         let area = self.area();
@@ -125,7 +125,9 @@ impl World {
                 scale: self.scale,
                 peers: &self.peers,
             };
-            if self.cover.is_active() {
+            if self.cover.is_active()
+                || (self.perception.password_focus && self.behavior.is_physical())
+            {
                 if !self.behavior.is_physical() {
                     return (Vec::new(), None);
                 }
@@ -142,7 +144,9 @@ impl World {
                 effects.push(Effect::MoveWindow { pos });
             }
         }
-        let mut flavor = self.behavior.take_flavor_cue();
+        let mut flavor = self.behavior.take_flavor_cue().or_else(|| {
+            carried.and_then(|(owner, cue)| (owner == self.behavior.current).then_some(cue))
+        });
         if let Some(landed) = out.landed {
             flavor = self.on_landing(landed).or(flavor);
         }
@@ -150,10 +154,10 @@ impl World {
             self.stats.apply(Action::Pet);
             self.behavior.note_action(Action::Pet, mono);
         }
-        if prev_behavior.is_physical() && !self.behavior.is_physical() {
+        if prev_behavior.suppresses_password_cover() && !self.behavior.suppresses_password_cover() {
             self.sync_password_cover(mono);
         }
-        if self.cover.is_active() || self.onboard.is_some() {
+        if self.cover.is_active() || self.perception.password_focus || self.onboard.is_some() {
             flavor = None;
         }
         (effects, flavor)

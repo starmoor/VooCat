@@ -10,7 +10,8 @@ use crate::{
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum Event {
-    /// 节拍。动画与点击穿透的同步靠它推进；数值与行为在现状事件里推进，不跟帧率走。
+    /// 节拍。动画与点击穿透靠它推进；若同 `mono` 下 `Observe` 尚未步进，也会调用 `step_actions` 推进一次行为。
+    /// 同一 `mono` 下 `Observe` 应先于 `Tick` 送达，数值演化仅由 `Observe` 驱动。
     Tick {
         now: MonoMs,
     },

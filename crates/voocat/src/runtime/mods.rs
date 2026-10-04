@@ -274,8 +274,16 @@ impl App {
         self.note_mod_failures();
         self.sync_mods_if_disabled_changed();
         let mut intents = outcome.intents;
-        if reason.speak_tier() == SpeakTier::Flavor {
-            intents.retain(|intent| !matches!(intent, Intent::Say { .. } | Intent::Act { .. }));
+        if reason.speak_tier() == SpeakTier::Flavor && !intents.is_empty() {
+            self.logger.info(
+                "mod",
+                &format!(
+                    "插曲台词 {} 丢弃了 {} 条副作用意图",
+                    reason.key(),
+                    intents.len()
+                ),
+            );
+            intents.clear();
         }
         self.apply_mod_intents("钩子 speech", intents);
         outcome
@@ -441,7 +449,9 @@ fn reason_detail(reason: &Reason) -> Json {
         Reason::WorkStreak { minutes } => json!({"minutes": minutes}),
         Reason::Reminder { id } => json!({"id": id}),
         Reason::Petted { action } => json!({"action": action_key(*action)}),
-        _ => json!({}),
+        Reason::Water | Reason::Morning | Reason::Hungry | Reason::Thirsty | Reason::Flavor(_) => {
+            json!({})
+        }
     }
 }
 
@@ -511,7 +521,7 @@ mod cases {
 
     #[test]
     fn every_reason_has_its_own_key_a_mod_can_match() {
-        let reasons = [
+        let mut reasons = vec![
             Reason::Returned {
                 minutes: 1,
                 back: Back::Lunch,
@@ -538,17 +548,8 @@ mod cases {
             Reason::Petted {
                 action: Action::Pet,
             },
-            Reason::Flavor(FlavorReason::HeldCalm),
-            Reason::Flavor(FlavorReason::HeldStruggle),
-            Reason::Flavor(FlavorReason::Dropped),
-            Reason::Flavor(FlavorReason::Sneeze),
-            Reason::Flavor(FlavorReason::Stumble),
-            Reason::Flavor(FlavorReason::TailGlance),
-            Reason::Flavor(FlavorReason::TypeMash),
-            Reason::Flavor(FlavorReason::GroomPause),
-            Reason::Flavor(FlavorReason::Groom),
-            Reason::Flavor(FlavorReason::Yawn),
         ];
+        reasons.extend(FlavorReason::ALL.into_iter().map(Reason::Flavor));
         let keys: Vec<_> = reasons.iter().map(Reason::key).collect();
         assert_eq!(
             keys,

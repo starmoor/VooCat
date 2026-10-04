@@ -217,9 +217,9 @@ fn behavior_text(behavior: Behavior) -> &'static str {
         Behavior::Greet => "跟同伴对看",
         Behavior::Nuzzle => "跟同伴蹭蹭",
         Behavior::Held => "被拎在半空",
-        Behavior::Drop => "正在往下落",
-        Behavior::Groom => "正在理毛",
-        Behavior::Yawn => "正在打哈欠",
+        Behavior::Drop => "往下落",
+        Behavior::Groom => "理毛",
+        Behavior::Yawn => "打哈欠",
     }
 }
 
@@ -245,6 +245,7 @@ pub fn situation(reason: &Reason, fallback: &str) -> String {
         Reason::Hungry => "你自己饿得受不了，想找主人要吃的。".to_string(),
         Reason::Thirsty => "你自己渴得受不了，想找主人要水。".to_string(),
         Reason::Petted { action } => format!("主人刚才{}。", pet_text(*action)),
+        // 正常路径已在 `driver.rs` 发送大模型前拦截 `SpeakTier::Flavor`，此处仅作穷尽兜底。
         Reason::Flavor(flavor) => flavor_text(*flavor).to_string(),
     };
     // 规则版的话可能是空的：没装默认台词的 mod 时内核不带话，这时不提它原本会说什么。
@@ -319,6 +320,17 @@ mod cases {
         let (_, warning) = load_persona(&path);
         assert!(warning.is_some(), "读失败要报出来，不能当成没写");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn behavior_text_never_repeats_leading_zhengzai() {
+        for behavior in Behavior::ALL {
+            let text = behavior_text(behavior);
+            assert!(
+                !text.starts_with("正在"),
+                "{behavior:?} 文案会与前缀拼出重复：{text}"
+            );
+        }
     }
 
     #[test]

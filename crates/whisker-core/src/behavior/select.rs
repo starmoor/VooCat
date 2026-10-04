@@ -315,7 +315,7 @@ impl BehaviorState {
             } else {
                 0.0
             };
-            if w > 0.0 {
+            if w > 0.0 && count < candidates.len() {
                 candidates[count] = (behavior, w);
                 count += 1;
                 total += w;
@@ -371,10 +371,7 @@ impl BehaviorState {
             self.enter_step(
                 PlanStep::new(
                     Behavior::Walk,
-                    ActionPayload::Walk {
-                        target,
-                        purpose: WalkPurpose::Wander,
-                    },
+                    ActionPayload::walk(target, WalkPurpose::Wander),
                     StepFail::Abort,
                 ),
                 now,
@@ -442,10 +439,7 @@ impl BehaviorState {
         let insert_yawn = ctx.needs.fatigue >= 75.0 || (self.next_rand() % 100) < 35;
         let walk_step = PlanStep::new(
             Behavior::Walk,
-            ActionPayload::Walk {
-                target,
-                purpose: WalkPurpose::Nest,
-            },
+            ActionPayload::walk(target, WalkPurpose::Nest),
             StepFail::Abort,
         );
         let sleep_step = PlanStep::new(Behavior::Sleep, ActionPayload::None, StepFail::Abort);

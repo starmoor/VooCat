@@ -4,7 +4,10 @@ use std::f32::consts::PI;
 
 use crate::pose::{Emotion, Pose};
 
-use super::micro::{ActiveMicro, MicroId};
+use super::{
+    geom::local_to_pose_gaze_x,
+    micro::{ActiveMicro, MicroId},
+};
 
 fn lerp(a: f32, b: f32, w: f32) -> f32 {
     a + (b - a) * w
@@ -122,7 +125,7 @@ pub(super) fn apply_micro(active: ActiveMicro, pose: &mut Pose) {
             pose.tail_lift += 16.0 * w;
             pose.tail_wag += (u * PI * 3.0).sin() * 24.0 * w;
             if w > 0.15 {
-                pose.gaze_x = -0.88;
+                pose.gaze_x = local_to_pose_gaze_x(-0.88, pose.flip, pose.hind_antenna);
                 pose.gaze_y = 0.35;
             }
         }
@@ -161,7 +164,7 @@ pub(super) fn apply_micro(active: ActiveMicro, pose: &mut Pose) {
             pose.eye_open = lerp(pose.eye_open, 1.0, w);
             pose.pupil_scale = lerp(pose.pupil_scale, 1.24, w);
             if w > 0.15 {
-                pose.gaze_x = 0.82;
+                pose.gaze_x = local_to_pose_gaze_x(0.82, pose.flip, pose.hind_antenna);
                 pose.gaze_y = -0.10;
             }
             if w > 0.3 {

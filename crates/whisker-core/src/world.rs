@@ -1,7 +1,7 @@
 //! World：内核状态机。收 Event 出 Effect，单线程，不碰 OS。
 //! 管窗口不跑出工作区、透明处点击穿透、拖动、呼吸眨眼与看向光标；
 //! R2 起还养着一个感知状态机，把传感器事件攒成“现在是什么情况”；
-//! R3 起每拍现状事件还推进数值与行为层，行为层要挪窗口时出 `MoveWindow`。
+//! R3 起由 `Observe` 推进数值与心思，并由 `Observe`/`Tick` 共享的单调水位入口推进动作与微动作层。
 
 use crate::{
     anim::Anim,
@@ -247,7 +247,7 @@ impl World {
     pub fn head_center(&self) -> Point {
         // 朝左时整只猫左右镜像，头的横坐标也跟着翻，否则视线与转身都拿错基准。
         let head_x = if self.anim.facing_left() {
-            self.size.x - self.head_offset.x
+            self.size.x.saturating_sub(self.head_offset.x)
         } else {
             self.head_offset.x
         };
@@ -265,8 +265,11 @@ impl World {
         );
         let dx = if self.anim.facing_left() { -dx } else { dx };
         Point::new(
-            self.pos.x + head_x + dx as i32,
-            self.pos.y + self.head_offset.y + dy as i32,
+            self.pos.x.saturating_add(head_x).saturating_add(dx as i32),
+            self.pos
+                .y
+                .saturating_add(self.head_offset.y)
+                .saturating_add(dy as i32),
         )
     }
 
@@ -419,11 +422,10 @@ impl World {
         self.sync_external_gaze();
         self.anim.advance(now);
         let can_face_cursor = self.perception.input_available
-            && !self.behavior.is_physical()
             && !self.cover.is_active()
+            && !self.perception.password_focus
             && self.onboard.is_none()
-            && !self.behavior.has_heading()
-            && !self.behavior.is_grooming();
+            && !self.behavior.has_heading();
         if can_face_cursor && let Some(cursor) = self.cursor.or(self.perception.cursor) {
             let anchor = Point::new(
                 self.pos.x.saturating_add(self.size.x / 2),
@@ -443,9 +445,9 @@ impl World {
             cursor_speed: self.perception.cursor_speed,
             active_window: self.perception.focus_rect,
             presence: self.perception.presence,
-            override_mode: self.behavior.gaze_override(),
+            override_mode: self.behavior.gaze_override(now),
             input_available: self.perception.input_available,
-            covering_eyes: cover_visible,
+            covering_eyes: cover_visible || self.perception.password_focus,
         });
         self.anim.set_gaze(gaze);
         if let Some(ms) = self.landing_fx_ms
@@ -459,34 +461,45 @@ impl World {
             }
         }
         let target = self.raw_pose(now).sanitized();
-        let world_accel = if dt_ms > 0.5 && dt_ms < POSE_SNAP_GAP_MS as f32 {
-            let dt = (dt_ms / 1000.0).max(0.004);
-            let scale = safe_scale(self.scale);
-            let inst_vx = (i64::from(self.pos.x) - i64::from(self.prev_pos.x)) as f32 / scale / dt;
-            let inst_vy = (i64::from(self.pos.y) - i64::from(self.prev_pos.y)) as f32 / scale / dt;
-            let ax = ((inst_vx - self.win_vel[0]) / dt).clamp(-2600.0, 2600.0);
-            let ay = ((inst_vy - self.win_vel[1]) / dt).clamp(-2600.0, 2600.0);
-            let vel_alpha = 1.0 - (-dt * 18.0).exp();
-            self.win_vel[0] += (inst_vx - self.win_vel[0]) * vel_alpha;
-            self.win_vel[1] += (inst_vy - self.win_vel[1]) * vel_alpha;
-            // 拖拽悬空时惯性甩动更明显，平时走动时保持轻柔跟风。
-            let gain = if self.behavior.is_held() { 0.85 } else { 0.25 };
-            [ax * gain, ay * gain]
-        } else {
-            self.win_vel = [0.0, 0.0];
-            [0.0, 0.0]
+        let make_rig_target = || {
+            let mut rig_target = crate::rig::RigPose::from_pose(&target);
+            if cover_visible || self.perception.password_focus {
+                rig_target.gaze_x = 0.0;
+                rig_target.gaze_y = 0.0;
+                rig_target.gaze_screen_x = 0.0;
+            }
+            rig_target
         };
-        self.prev_pos = self.pos;
-        let mut rig_target = crate::rig::RigPose::from_pose(&target);
-        if cover_visible {
-            rig_target.gaze_x = 0.0;
-            rig_target.gaze_y = 0.0;
-            rig_target.gaze_screen_x = 0.0;
+        if prev_tick_at.is_some() && dt_ms <= 0.0 {
+            if self.current_rig.is_none() {
+                self.current_rig = Some((now, make_rig_target()));
+            }
+        } else {
+            let world_accel = if dt_ms > 0.5 && dt_ms < POSE_SNAP_GAP_MS as f32 {
+                let dt = (dt_ms / 1000.0).max(0.004);
+                let scale = safe_scale(self.scale);
+                let inst_vx =
+                    (i64::from(self.pos.x) - i64::from(self.prev_pos.x)) as f32 / scale / dt;
+                let inst_vy =
+                    (i64::from(self.pos.y) - i64::from(self.prev_pos.y)) as f32 / scale / dt;
+                let ax = ((inst_vx - self.win_vel[0]) / dt).clamp(-2600.0, 2600.0);
+                let ay = ((inst_vy - self.win_vel[1]) / dt).clamp(-2600.0, 2600.0);
+                let vel_alpha = 1.0 - (-dt * 18.0).exp();
+                self.win_vel[0] += (inst_vx - self.win_vel[0]) * vel_alpha;
+                self.win_vel[1] += (inst_vy - self.win_vel[1]) * vel_alpha;
+                // 拖拽悬空时惯性甩动更明显，平时走动时保持轻柔跟风。
+                let gain = if self.behavior.is_held() { 0.85 } else { 0.25 };
+                [ax * gain, ay * gain]
+            } else {
+                self.win_vel = [0.0, 0.0];
+                [0.0, 0.0]
+            };
+            self.prev_pos = self.pos;
+            let blended_rig =
+                self.rig_blender
+                    .step_with_forces(make_rig_target(), dt_ms, world_accel);
+            self.current_rig = Some((now, blended_rig));
         }
-        let blended_rig = self
-            .rig_blender
-            .step_with_forces(rig_target, dt_ms, world_accel);
-        self.current_rig = Some((now, blended_rig));
         let mut effects = onboard_effects;
         effects.extend(action_effects);
         effects.extend(self.sync_click_through());

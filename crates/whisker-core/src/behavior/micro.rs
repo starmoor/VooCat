@@ -1,14 +1,16 @@
-//! 双槽位过程微动作运行时：精确竞争泊松采样、三段包络、通道互斥与 9 个内置微动作姿态曲线。
+//! 双槽位过程微动作运行时：精确竞争泊松采样、三段包络、通道互斥与槽位调度。
 
 use crate::{
-    mind::FlavorReason,
     pose::Pose,
     stats::{Needs, Personality},
     time::MonoMs,
 };
 
 use super::{
-    Behavior, modulate,
+    Behavior,
+    geom::local_to_pose_gaze_x,
+    micro_specs::SPECS,
+    modulate,
     spec::{AmbientPolicy, BehaviorMask, ChannelMask, GazeOverride},
     state::{CooldownBook, SpeechCue},
 };
@@ -155,218 +157,6 @@ pub struct MicroSpec {
     pub allow_in_quiet: bool,
 }
 
-const SPECS: [MicroSpec; MICRO_COUNT] = [
-    MicroSpec {
-        id: MicroId::EarTwitch,
-        group: MicroGroup::Detail,
-        hosts: BehaviorMask::of(Behavior::Idle)
-            .union(BehaviorMask::of(Behavior::Watch))
-            .union(BehaviorMask::of(Behavior::Walk))
-            .union(BehaviorMask::of(Behavior::Sleep)),
-        min_host_elapsed_ms: 0,
-        channels: ChannelMask::EARS,
-        base_rate_per_sec: 0.14,
-        cooldown_ms: 3500,
-        envelope: Envelope {
-            attack_ms: 50,
-            hold_ms: 150,
-            release_ms: 60,
-        },
-        blend: BlendMode::Additive,
-        speech: None,
-        allow_in_quiet: true,
-    },
-    MicroSpec {
-        id: MicroId::ScruffStruggle,
-        group: MicroGroup::Expressive,
-        hosts: BehaviorMask::of(Behavior::Held),
-        min_host_elapsed_ms: 600,
-        channels: ChannelMask::BODY
-            .union(ChannelMask::HEAD)
-            .union(ChannelMask::EARS)
-            .union(ChannelMask::PAWS)
-            .union(ChannelMask::HIND)
-            .union(ChannelMask::TAIL),
-        base_rate_per_sec: 0.28,
-        cooldown_ms: 2800,
-        envelope: Envelope {
-            attack_ms: 120,
-            hold_ms: 900,
-            release_ms: 180,
-        },
-        blend: BlendMode::Override,
-        speech: Some(SpeechCue {
-            reason: FlavorReason::HeldStruggle,
-            chance: 0.65,
-            cooldown_ms: 90_000,
-        }),
-        allow_in_quiet: true,
-    },
-    MicroSpec {
-        id: MicroId::HeldCurl,
-        group: MicroGroup::Expressive,
-        hosts: BehaviorMask::of(Behavior::Held),
-        min_host_elapsed_ms: 800,
-        channels: ChannelMask::BODY
-            .union(ChannelMask::EYES)
-            .union(ChannelMask::PAWS)
-            .union(ChannelMask::HIND)
-            .union(ChannelMask::TAIL),
-        base_rate_per_sec: 0.20,
-        cooldown_ms: 3500,
-        envelope: Envelope {
-            attack_ms: 180,
-            hold_ms: 1100,
-            release_ms: 220,
-        },
-        blend: BlendMode::Override,
-        speech: Some(SpeechCue {
-            reason: FlavorReason::HeldCalm,
-            chance: 0.25,
-            cooldown_ms: 120_000,
-        }),
-        allow_in_quiet: true,
-    },
-    MicroSpec {
-        id: MicroId::Sneeze,
-        group: MicroGroup::Expressive,
-        hosts: BehaviorMask::of(Behavior::Idle)
-            .union(BehaviorMask::of(Behavior::Walk))
-            .union(BehaviorMask::of(Behavior::Groom)),
-        min_host_elapsed_ms: 500,
-        channels: ChannelMask::BODY
-            .union(ChannelMask::HEAD)
-            .union(ChannelMask::EYES),
-        base_rate_per_sec: 0.012,
-        cooldown_ms: 45_000,
-        envelope: Envelope {
-            attack_ms: 250,
-            hold_ms: 200,
-            release_ms: 350,
-        },
-        blend: BlendMode::Additive,
-        speech: Some(SpeechCue {
-            reason: FlavorReason::Sneeze,
-            chance: 0.25,
-            cooldown_ms: 120_000,
-        }),
-        allow_in_quiet: true,
-    },
-    MicroSpec {
-        id: MicroId::Stumble,
-        group: MicroGroup::Expressive,
-        hosts: BehaviorMask::of(Behavior::Walk)
-            .union(BehaviorMask::of(Behavior::ChaseCursor))
-            .union(BehaviorMask::of(Behavior::ChasePeer)),
-        min_host_elapsed_ms: 300,
-        channels: ChannelMask::BODY
-            .union(ChannelMask::PAWS)
-            .union(ChannelMask::HIND)
-            .union(ChannelMask::TAIL),
-        base_rate_per_sec: 0.025,
-        cooldown_ms: 25_000,
-        envelope: Envelope {
-            attack_ms: 80,
-            hold_ms: 170,
-            release_ms: 200,
-        },
-        blend: BlendMode::Additive,
-        speech: Some(SpeechCue {
-            reason: FlavorReason::Stumble,
-            chance: 0.20,
-            cooldown_ms: 150_000,
-        }),
-        allow_in_quiet: false,
-    },
-    MicroSpec {
-        id: MicroId::TailGlance,
-        group: MicroGroup::Expressive,
-        hosts: BehaviorMask::of(Behavior::Idle),
-        min_host_elapsed_ms: 1500,
-        channels: ChannelMask::HEAD
-            .union(ChannelMask::TAIL)
-            .union(ChannelMask::GAZE),
-        base_rate_per_sec: 0.022,
-        cooldown_ms: 30_000,
-        envelope: Envelope {
-            attack_ms: 180,
-            hold_ms: 620,
-            release_ms: 200,
-        },
-        blend: BlendMode::Additive,
-        speech: Some(SpeechCue {
-            reason: FlavorReason::TailGlance,
-            chance: 0.12,
-            cooldown_ms: 180_000,
-        }),
-        allow_in_quiet: false,
-    },
-    MicroSpec {
-        id: MicroId::DreamKick,
-        group: MicroGroup::Expressive,
-        hosts: BehaviorMask::of(Behavior::Sleep),
-        min_host_elapsed_ms: 30_000,
-        channels: ChannelMask::PAWS
-            .union(ChannelMask::HIND)
-            .union(ChannelMask::TAIL),
-        base_rate_per_sec: 0.028,
-        cooldown_ms: 20_000,
-        envelope: Envelope {
-            attack_ms: 100,
-            hold_ms: 420,
-            release_ms: 180,
-        },
-        blend: BlendMode::Additive,
-        speech: None,
-        allow_in_quiet: true,
-    },
-    MicroSpec {
-        id: MicroId::KeyboardMash,
-        group: MicroGroup::Expressive,
-        hosts: BehaviorMask::of(Behavior::Type),
-        min_host_elapsed_ms: 400,
-        channels: ChannelMask::HEAD.union(ChannelMask::PAWS),
-        base_rate_per_sec: 0.14,
-        cooldown_ms: 6000,
-        envelope: Envelope {
-            attack_ms: 120,
-            hold_ms: 900,
-            release_ms: 180,
-        },
-        blend: BlendMode::Additive,
-        speech: Some(SpeechCue {
-            reason: FlavorReason::TypeMash,
-            chance: 0.18,
-            cooldown_ms: 150_000,
-        }),
-        allow_in_quiet: false,
-    },
-    MicroSpec {
-        id: MicroId::GroomPause,
-        group: MicroGroup::Expressive,
-        hosts: BehaviorMask::of(Behavior::Groom),
-        min_host_elapsed_ms: 2000,
-        channels: ChannelMask::HEAD
-            .union(ChannelMask::EYES)
-            .union(ChannelMask::PAWS)
-            .union(ChannelMask::GAZE),
-        base_rate_per_sec: 0.10,
-        cooldown_ms: 10_000,
-        envelope: Envelope {
-            attack_ms: 90,
-            hold_ms: 760,
-            release_ms: 150,
-        },
-        blend: BlendMode::Override,
-        speech: Some(SpeechCue {
-            reason: FlavorReason::GroomPause,
-            chance: 0.12,
-            cooldown_ms: 180_000,
-        }),
-        allow_in_quiet: true,
-    },
-];
-
 /// 单个槽位内正在播放的微动作实例。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ActiveMicro {
@@ -457,63 +247,60 @@ impl MicroRunner {
         cooldowns: &mut CooldownBook,
     ) -> MicroTick {
         self.sync_host(ctx.host);
-        advance_slot(&mut self.detail_slot, ctx.dt_ms);
-        advance_slot(&mut self.expressive_slot, ctx.dt_ms);
-
         let dt_clamped = ctx.dt_ms.min(250);
+        advance_slot(&mut self.detail_slot, dt_clamped);
+        advance_slot(&mut self.expressive_slot, dt_clamped);
         if dt_clamped == 0 {
             return MicroTick::default();
         }
         let dt_sec = dt_clamped as f64 / 1000.0;
-        let mut out = MicroTick::default();
-
-        if self.detail_slot.is_none() && cooldowns.is_micro_group_ready(MicroGroup::Detail, ctx.now)
-        {
-            let other = self
-                .expressive_slot
-                .map_or(ChannelMask::NONE, |m| m.id.spec().channels);
-            if let Some(id) = self.try_spawn(MicroGroup::Detail, other, dt_sec, ctx, cooldowns) {
-                let variant = (self.next_rand() % 6) as u8;
-                self.detail_slot = Some(ActiveMicro {
-                    id,
-                    elapsed_ms: 0,
-                    variant,
-                });
-                cooldowns.set_micro_cooldown(id, ctx.now, id.spec().cooldown_ms);
-                cooldowns.set_micro_group_cooldown(
-                    MicroGroup::Detail,
-                    ctx.now,
-                    DETAIL_GROUP_COOLDOWN_MS,
-                );
-                out.triggered_detail = Some(id);
-            }
+        let triggered_detail = self.try_fill_slot(MicroGroup::Detail, dt_sec, ctx, cooldowns);
+        let triggered_expressive =
+            self.try_fill_slot(MicroGroup::Expressive, dt_sec, ctx, cooldowns);
+        MicroTick {
+            triggered_detail,
+            triggered_expressive,
         }
+    }
 
-        if self.expressive_slot.is_none()
-            && cooldowns.is_micro_group_ready(MicroGroup::Expressive, ctx.now)
-        {
-            let other = self
-                .detail_slot
-                .map_or(ChannelMask::NONE, |m| m.id.spec().channels);
-            if let Some(id) = self.try_spawn(MicroGroup::Expressive, other, dt_sec, ctx, cooldowns)
-            {
-                let variant = (self.next_rand() % 6) as u8;
-                self.expressive_slot = Some(ActiveMicro {
-                    id,
-                    elapsed_ms: 0,
-                    variant,
-                });
-                cooldowns.set_micro_cooldown(id, ctx.now, id.spec().cooldown_ms);
-                let group_cd = if ctx.host == Behavior::Held {
+    fn try_fill_slot(
+        &mut self,
+        group: MicroGroup,
+        dt_sec: f64,
+        ctx: &MicroContext<'_>,
+        cooldowns: &mut CooldownBook,
+    ) -> Option<MicroId> {
+        let (is_empty, other_slot) = match group {
+            MicroGroup::Detail => (self.detail_slot.is_none(), self.expressive_slot),
+            MicroGroup::Expressive => (self.expressive_slot.is_none(), self.detail_slot),
+        };
+        if !is_empty || !cooldowns.is_micro_group_ready(group, ctx.now) {
+            return None;
+        }
+        let other = other_slot.map_or(ChannelMask::NONE, |m| m.id.spec().channels);
+        let id = self.try_spawn(group, other, dt_sec, ctx, cooldowns)?;
+        let active = ActiveMicro {
+            id,
+            elapsed_ms: 0,
+            variant: (self.next_rand() % 6) as u8,
+        };
+        let group_cd = match group {
+            MicroGroup::Detail => {
+                self.detail_slot = Some(active);
+                DETAIL_GROUP_COOLDOWN_MS
+            }
+            MicroGroup::Expressive => {
+                self.expressive_slot = Some(active);
+                if ctx.host == Behavior::Held {
                     EXPRESSIVE_HELD_GROUP_COOLDOWN_MS
                 } else {
                     EXPRESSIVE_GROUP_COOLDOWN_MS
-                };
-                cooldowns.set_micro_group_cooldown(MicroGroup::Expressive, ctx.now, group_cd);
-                out.triggered_expressive = Some(id);
+                }
             }
-        }
-        out
+        };
+        cooldowns.set_micro_cooldown(id, ctx.now, id.spec().cooldown_ms);
+        cooldowns.set_micro_group_cooldown(group, ctx.now, group_cd);
+        Some(id)
     }
 
     fn try_spawn(
@@ -587,15 +374,21 @@ impl MicroRunner {
         Some(fallback)
     }
 
-    /// 若当前微动作需要临时定向视线，返回 `Some(GazeOverride)`。
-    pub fn gaze_override(&self) -> Option<GazeOverride> {
+    /// 若当前微动作需要临时定向视线，返回折算到 `Pose::gaze_x` 约定后的 `Some(GazeOverride)`。
+    pub fn gaze_override(&self, facing_left: bool, hind_antenna: f32) -> Option<GazeOverride> {
         let active = self.expressive_slot?;
         if active.weight() <= 0.15 {
             return None;
         }
         match active.id {
-            MicroId::TailGlance => Some(GazeOverride::Fixed(-0.88, 0.35)),
-            MicroId::GroomPause => Some(GazeOverride::Fixed(0.82, -0.10)),
+            MicroId::TailGlance => Some(GazeOverride::Fixed(
+                local_to_pose_gaze_x(-0.88, facing_left, hind_antenna),
+                0.35,
+            )),
+            MicroId::GroomPause => Some(GazeOverride::Fixed(
+                local_to_pose_gaze_x(0.82, facing_left, hind_antenna),
+                -0.10,
+            )),
             _ => None,
         }
     }
@@ -615,7 +408,7 @@ impl MicroRunner {
     }
 
     fn next_unit_f64(&mut self) -> f64 {
-        (self.next_rand() >> 11) as f64 / (1u64 << 53) as f64
+        crate::next_unit_f64(&mut self.rng)
     }
 }
 

@@ -29,3 +29,8 @@ pub(crate) fn xorshift64(state: &mut u64) -> u64 {
     *state = x;
     x
 }
+
+/// 严格落在 `[0, 1)` 内的 53 位精度均匀随机浮点数。
+pub(crate) fn next_unit_f64(state: &mut u64) -> f64 {
+    (xorshift64(state) >> 11) as f64 / (1u64 << 53) as f64
+}

@@ -175,7 +175,7 @@ Idle --[冷却已过 & 同屏 900px 内最近 peer]--> Greet(Peer { id, head }) 
 
 ### 流程 7：隐私捂眼抢占
 
-`EyeCover` 保持为独立正交层，不纳入 `Behavior` 枚举：非 `Sleep`、`Held`、`Drop`、`Jump` 时，收到 `PasswordFocus(true)` 触发 `runner.suspend_for_privacy(now)`（清空 `Plan`、`pending`、`interest`、`bubble`，退回 `Idle`），并暂停自主调度与 `Mind`；失焦后走 `Covering -> Peeking (0.9s) -> Lowering (0.26s) -> Off`，回到 `Off` 后恢复调度。
+`EyeCover` 保持为独立正交层，不纳入 `Behavior` 枚举：非 `Sleep`、`Held`、`Drop`、`Jump` 时，收到 `PasswordFocus(true)` 触发 `behavior.stop_for_privacy(now)`（清空 `Plan`、`pending`、`interest`、`bubble`，退回 `Idle`），并暂停自主调度与 `Mind`；失焦后走 `Covering -> Peeking (0.9s) -> Lowering (0.26s) -> Off`，回到 `Off` 后恢复调度。
 
 ## 4. 底层动作系统架构
 
@@ -380,12 +380,12 @@ pub struct MicroSpec {
 
 ### 4.4 L3：并行子系统与 `SpeechGate`
 
-- **`Gaze` 统一接管**：在 `Behavior` / `MicroId` 上提供 `gaze_override(&self) -> GazeOverride`（`Auto` / `LockCursor` / `Point(Point)` / `Fixed(f32, f32)` / `Suppress`），取代 `gaze.rs` 里对 `Behavior::Sleep`/`Type`/`Chase`/`Pounce` 的硬编码 `match`。`Greet`/`ChasePeer`/`Nuzzle` 经 `Point(peer.head)` 复用，`tail_glance`、`groom_pause` 与 `Groom(HindLeg)` 经 `Fixed` 临时定向视线。
+- **`Gaze` 统一接管**：在 `BehaviorState` 上提供 `gaze_override(&self, now: MonoMs) -> GazeOverride`，在 `MicroRunner` 上提供 `gaze_override(&self, facing_left: bool, hind_antenna: f32) -> Option<GazeOverride>`（`Auto` / `LockCursor` / `Point(Point)` / `Fixed(f32, f32)` / `Suppress`），取代 `gaze.rs` 里对 `Behavior::Sleep`/`Type`/`Chase`/`Pounce` 的硬编码 `match`。`Greet`/`ChasePeer`/`Nuzzle` 经 `Point(peer.head)` 复用，`tail_glance`、`groom_pause` 与 `Groom(HindLeg)` 经 `Fixed` 临时定向视线。
 - **`SpeechGate`（遵守 ADR-010）**：
   - 在 `mind::Reason` 新增 `Flavor(FlavorReason)`，对应 `default-lines/init.lua` 的 10 个 key：`held_calm`、`held_struggle`、`dropped`、`sneeze`、`stumble`、`tail_glance`、`type_mash`、`groom_pause`、`groom`、`yawn`。
   - `Reason::speak_tier(&self) -> SpeakTier` 返回 `Urgent`（饿渴/手动提醒）、`Reaction`（问候/回来/久坐/喝水/摸头）或 `Flavor`（动作插曲）。
-  - `Flavor` 发射闸门（全部满足才发 `Effect::Speak`）：当前无可见气泡 + 主人在场（`Presence::Active | Idle`，非锁屏/离开/断开） + 非 `Sleep` + 非 `cover.is_active()` + 非 `onboard` + 非 `Quiet` + 命中 `chance` + 通过该 `FlavorReason` 独立冷却（90–180s）与全局 `Flavor` 冷却（45s）。
-  - 运行时 `driver.rs` 执行 `Effect::Speak` 时，若 `reason.speak_tier() == SpeakTier::Flavor`：**不调用 `brain.ask`（不送 LLM）**，仅交给 mod `speech` 钩子，**丢弃该钩子返回的 `Intent::Say`/`Intent::Act` 副作用**，并跳过 `MOD_REWRITE_MIN_MS`（5000ms）下限；若返回文本，再二次确认 `world.speech(now).is_none() && !sleep && !cover.is_active() && !is_onboarding()` 后显示。
+  - `Flavor` 发射闸门（全部满足才发 `Effect::Speak`）：当前无可见气泡 + 主人在场（`Presence::Active | Idle`，非锁屏/离开/断开） + 非 `Sleep` + 非 `cover.is_active()` + 非 `password_focus` + 非 `onboard` + 非 `Quiet` + 命中 `chance` + 通过该 `FlavorReason` 独立冷却（90–180s）与全局 `Flavor` 冷却（45s）。
+  - 运行时 `driver.rs` 执行 `Effect::Speak` 时，若 `reason.speak_tier() == SpeakTier::Flavor`：**不调用 `brain.ask`（不送 LLM）**，仅交给 mod `speech` 钩子，**丢弃该钩子返回的全部副作用意图（如 `Say`/`Act`/`Remember`/`SetReminder`）**，并跳过 `MOD_REWRITE_MIN_MS`（5000ms）下限；调用钩子前后均经 `can_show_flavor` 确认无可见气泡、非睡眠、非捂眼、非密码框焦点且非开箱。
   - **内置随机台词池（归属 `crates/voocat/builtin/default-lines/init.lua`，原 `ROADMAP.md` 无损迁入）**：
     - `held_calm`：「唔……命运的后颈皮。」「带我去哪呀？」「失重了喵……」「轻点拎，我重着呢。」
     - `held_struggle`：「放开我！我自己会走！」「别拎脖子呀，挠你哦！」「哈——不许动手动脚！」「放我下来，要炸毛了！」
@@ -397,7 +397,7 @@ pub struct MicroSpec {
     - `groom_pause`：「……刚才是不是有虫子飞过去？」「等等，刚才想到件事……算了忘了。」
     - `groom`（开始理毛时极低频）：「自己打理一下毛毛。」「刚吃完得擦擦脸。」
     - `yawn`（打哈欠时极低频）：「哈啊——有点困了……」「眼皮打架了喵。」
-- **冷却账本（`CooldownBook`）**：全部使用定长数组 `[MonoMs; N]`（`action_ready`、`action_last`、`micro_ready`、`micro_group_ready`、`flavor_ready`、`flavor_global_ready`），零 `HashMap`、O(1) 访问、永不无界增长。
+- **冷却账本（`CooldownBook`）**：全部使用定长数组与标量（`action_ready`、`action_completed`、`micro_ready`、`micro_group_ready`、`flavor_ready`、`flavor_global_ready`、`peer_ready`），零 `HashMap`、O(1) 访问、永不无界增长。
 
 ### 4.5 L4：消除双轨平滑
 
@@ -410,19 +410,19 @@ pub struct MicroSpec {
 
 实际运行时（`runtime/helpers.rs`）在每次 `tick_due` 时连续送入 `Event::Observe { mono, .. }` 与 `Event::Tick { now: mono }`；但部分单元测试只送其一。统一约定：
 
-- `ActionRunner` 维护 `last_step_at: Option<MonoMs>`；仅当 `last_step_at.is_none_or(|p| mono >= p)` 时才更新 `last_step_at`（`MonoMs` 倒退视作 `dt = 0` 且不回写）。`Event::Observe` 更新 `perception`、`stats` 与 `last_local_hour`，再调用 `world.step_actions(mono)`，最后运行 `mind.observe`；若同拍 `mind.observe` 产出了 `Effect::Speak`，则抑制本拍 `Flavor` 的 `Effect::Speak`。
+- `ActionRunner` 维护 `last_step_at: Option<MonoMs>`；仅当 `last_step_at.is_none_or(|p| mono >= p)` 时才更新 `last_step_at`（`MonoMs` 倒退视作 `dt = 0` 且不回写）。`Event::Observe` 更新 `perception` 与 `stats`，再调用 `world.step_actions(mono)`，最后运行 `mind.observe`；若同拍 `mind.observe` 产出了 `Effect::Speak`，则抑制本拍 `Flavor` 的 `Effect::Speak`。
 - `Event::Tick` 更新 `onboard`、`cover`、`anim`、`gaze`，若 `mono > last_step_at` 也调用 `world.step_actions(mono)`；同 `mono` 时 `dt = 0` 自动跳过。`Event::Menu`/`Perform`/`PasswordFocus`/`WindowTracked` 抵达时单调推进 `last_mono = last_mono.max(Some(now))`（不补跑 `step_actions`），避免菜单久开后 `DragStart` 拿滞后时刻虚增 `Held` 已播时长。
-- 步长分级：`awake_ms`/`active_ms`/`wander_idle_ms` 延续 `min(dt_ms, 5000)`（保持现有大步长测试节奏）；移动、兴趣、停留与 `MicroRunner` 使用 `min(dt_ms, 250)`。`scale` 归一化统一为 `if s.is_finite() && s > 0.0 { s.max(0.25) } else { 1.0 }`（统一 `world/events.rs` 与 `world.rs:447` 的 `0.5`，并补齐 `anim.rs`/`behavior.rs` 缺失的 `0.25` 下限）。
+- 步长分级：`awake_ms`/`active_ms`/`wander_idle_ms` 延续 `min(dt_ms, 5000)`（保持现有大步长测试节奏）；移动、兴趣、停留与 `MicroRunner` 使用 `min(dt_ms, 250)`。`scale` 归一化统一为 `if s.is_finite() && s > 0.0 { s.clamp(0.25, 16.0) } else { 1.0 }`（统一 `world/events.rs` 与 `world.rs:447` 的 `0.5`，并补齐 `anim.rs`/`behavior.rs` 缺失的 `0.25` 下限）。
 
 ### 5.2 同帧仲裁顺序（每拍严格按序执行）
 
 1. **强制物理与系统事件**（`DragStart`/`DragEnd` 在 `World::handle` 收到时即刻生效，不等待下一拍）：
    - `Onboard` 活跃 → 直接返回（跳过 `ActionRunner` 与 `MicroRunner`）。
-   - `DragStart` → 若当前非 `Held`，清空 `ActionPlan`、进入 `Held`（`started = last_mono`）。
+   - `DragStart` → 若当前非 `Held`，经 `clear_queue()` 清空 `ActionPlan` 与 `pending`、进入 `Held`（`started = last_mono`）。
    - `DragEnd` → 若当前为 `Held`，进入 `Drop`（`vy = (win_vel[1] * scale).clamp(0.0, 650.0 * scale)` 物理像素/秒，保留 `from_struggle`）。
-   - `PasswordFocus(true)`（且 `!matches!(current, Sleep | Held | Drop | Jump)`）→ `suspend_for_privacy`，退回 `Idle`（`Drop`/`Jump` 落地回 `Idle` 后立刻补捂眼）。
+   - `PasswordFocus(true)`（且 `!matches!(current, Sleep | Held | Drop | Jump)`）→ `stop_for_privacy`，退回 `Idle`（`Drop`/`Jump` 落地回 `Idle` 后立刻补捂眼）。
    - `SupportLost`（R9c，支撑消失且宽限期过）→ 若 `current.requires_support()`（含所有 `GroundedOnly` 与 `Jump::Anticipation`），清空 `Plan`、进入 `Drop`。
-   - 若 `cover.is_active()`：当 `current` 为 `Held | Drop | Jump` 时**继续执行步骤 3 物理推进**（跳过 `MicroRunner` 与步骤 2/4/5）；其余态直接返回。
+   - 若 `cover.is_active() || (password_focus && is_physical())`：当 `current` 为 `Held | Drop | Jump` 时**继续执行步骤 3 物理推进**（跳过 `MicroRunner` 与步骤 2/4/5）；其余态在 `cover.is_active()` 时直接返回（不冻结 `Sleep` 自然醒来，醒来当拍立即补捂眼）。
 2. **外部/待办请求**：检查 `Event::Perform`（有效优先级 `Reactive`）与未过期单槽 `pending_request`（TTL `saturating_add(2000)`）。若当前为 `Held | Drop | Jump` 直接忽略；若当前为 `Sleep` 且 `spec.external_allowed`，先调 `wake()` 再校验切换与默认 `ActionPayload`；否则需满足 `spec.external_allowed && can_interrupt(current, Reactive)`，因 `PhysicalOnly` / `min_commit_ms` 暂不可切时写入 `pending_request`（保留最新 1 条）。
 3. **推进当前动作**：执行 `tick_active(mono, dt, ctx)`，返回：
    - `Continue`：继续当前动作；同时按需推进位置并（非捂眼时）运行 `MicroRunner`。
@@ -487,29 +487,34 @@ pub struct MicroSpec {
 
 ## 7. R9b 对齐与实现拆分
 
-### 目标模块布局（`crates/whisker-core/src/behavior/`，单文件目标 150–450 行）
+### 目标模块布局（`crates/whisker-core/src/behavior/`，单文件控制在仓库约定的 700 行上限内）
 
 ```text
-behavior.rs        // 模块入口、公开 re-export、Behavior 枚举（保留兼容签名）
-behavior/spec.rs   // BehaviorSpec、Priority、InterruptPolicy、ChannelMask、const 静态表
-behavior/state.rs  // ActionRunner、ActiveAction、ActionPayload、ActionPlan、CooldownBook
-behavior/select.rs // 仲裁逻辑、select_next、Personality/Needs 权重调制、wander 集成
-behavior/step.rs   // 各主动作逐拍推进（Walk/ChaseCursor/ChasePeer/Held/Drop/Groom/Yawn 等）
-behavior/poses.rs  // 主动作 Pose 曲线（含 FacePaw/HindLeg 舔毛、Yawn、Held、Drop）
-behavior/micro.rs  // MicroId、MicroSpec、MicroRunner（双槽位泊松竞争与包络）、9 个微动作曲线
-behavior/wander.rs // 已有：WanderFrequency 与落点抽样
-behavior/geom.rs   // 已有：几何与步态辅助
-behavior/tests.rs  // 行为与微动作单元测试（含帧率无关性与性格分布回放）
+behavior.rs             // 模块入口、公开 re-export、Behavior 枚举与帧推进总入口
+behavior/spec.rs        // BehaviorSpec、Priority、InterruptPolicy、ChannelMask、const 静态表
+behavior/state.rs       // ActionRunner、ActiveAction、ActionPayload、ActionPlan、CooldownBook
+behavior/select.rs      // 仲裁逻辑、select_next 与 wander 集成
+behavior/modulate.rs    // Personality 与 Needs 权重/速率调制
+behavior/step.rs        // 各主动作逐拍推进（Walk/ChaseCursor/ChasePeer/Groom/Yawn 等）
+behavior/physical.rs    // Held/Drop 物理拖拽、释放初速度、贴地吸附与隐私期间物理步进（空中重力与缓冲推进在 step.rs::tick_drop）
+behavior/poses.rs       // 主动作 Pose 曲线（含 FacePaw/HindLeg 舔毛、Yawn、Held、Drop）
+behavior/micro.rs       // MicroId、MicroRunner（双槽位泊松竞争与包络）
+behavior/micro_specs.rs // 9 个微动作的静态 MicroSpec 表与编译期索引校验
+behavior/micro_poses.rs // 9 个微动作的 Pose 叠加与覆写曲线
+behavior/wander.rs      // WanderFrequency 与落点抽样
+behavior/geom.rs        // 几何、缩放归一化、局部视线翻转与亚像素步进辅助
+behavior/tests.rs       // 主行为与调度单元测试
+behavior/micro_tests.rs // 微动作、泊松帧率无关性、性格分布与审查回归测试
 ```
 
-> **并行分支状态**：`audit/robustness` 已合入 `main`（`e23a8fa`，含 `behavior/step.rs` 拆分与 `crate::xorshift64`），R9b 可直接从 `main` 切出独立 worktree 实现。
+> **实现状态**：R9b 四步实现与独立双路审查修复已完成（验收记录见 `docs/ROADMAP.md`）。
 
 ### 建议 R9b 分步提交（每步可独立编译过 `dev.sh check`）
 
 1. **R9b-1（底座重构，零视觉回归）**：引入 `spec.rs`、`state.rs`、`CooldownBook`、`ActionPlan`、拆分 `ChaseCursor`/`ChasePeer`、统一 `GazeOverride`（`gaze.rs`）、同步 `voocat/src/runtime/context.rs::behavior_text` 与 `behavior/tests.rs`、收敛 `Observe`/`Tick` 单一 `step_actions`、移除 `smoothed_pose`（保留 `prev_tick_at`）。
 2. **R9b-2（物理主态 `Held`/`Drop` 与 `Groom`/`Yawn`）**：把拖拽悬空/坠落迁入 `Held`/`Drop`（落到 `floor_y`，同步更新 `world/tests.rs` 原 `DROP_OFFSET_Y` 断言，保留 `World::landing_fx_ms` 950ms）、更新 `sync_password_cover`/`set_password_focus`/`world/pose.rs` 与 `context.rs::behavior_text`、迁出 `Groom`、新增 `Yawn`。
 3. **R9b-3（`MicroRunner` 与 9 个内置微动作）**：实现双槽位精确泊松采样与三段包络，接通 `Personality`/`Needs` 调制，落地 R9b 表中全部 9 个微动作。
-4. **R9b-4（`Flavor` 台词与 `default-lines`）**：在 `mind::Reason` 增加 `Flavor(FlavorReason)` 与 `SpeakTier`、`SpeechGate` 冷却、同步 `context.rs::situation` 与 `mods.rs::reason_detail`、`driver.rs` 跳过 LLM 并丢弃 `Flavor` 钩子 `Say`/`Act` 意图，在 `crates/voocat/builtin/default-lines/init.lua` 补齐 10 组随机台词；补 `voocat render --pose held|struggle|groom|yawn` 与 `sim-micro`（可选）。
+4. **R9b-4（`Flavor` 台词与 `default-lines`）**：在 `mind::Reason` 增加 `Flavor(FlavorReason)` 与 `SpeakTier`、`SpeechGate` 冷却、同步 `context.rs::situation` 与 `mods.rs::reason_detail`、`driver.rs` 跳过 LLM 并丢弃 `Flavor` 钩子全部副作用意图（如 `Say`/`Act`/`Remember`/`SetReminder`），在 `crates/voocat/builtin/default-lines/init.lua` 补齐 10 组随机台词；补 `voocat render --pose held|struggle|groom|yawn` 与 `sim-micro`（可选）。
 
 ## 8. 关键不变量与验证矩阵
 

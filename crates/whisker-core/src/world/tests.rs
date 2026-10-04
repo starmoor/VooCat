@@ -4,6 +4,8 @@ use super::*;
 #[cfg(test)]
 mod action;
 #[cfg(test)]
+mod action_flavor;
+#[cfg(test)]
 mod gaze;
 #[cfg(test)]
 mod mind;

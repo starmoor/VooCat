@@ -83,9 +83,11 @@
 
 ## 5. 行为与数值
 
-行为层在内核里，`whisker-core/src/behavior.rs`。输入是感知现状、数值与时间，输出是行为、窗口该挪到哪、这一帧的姿态和要说的话。
+行为层在内核里，`whisker-core/src/behavior.rs` 及其子模块（`spec`、`state`、`select`、`modulate`、`step`、`physical`、`poses`、`micro`、`micro_specs`、`micro_poses`、`wander`、`geom`）。输入是感知现状、数值与时间，输出是行为、窗口该挪到哪、这一帧的姿态、视线覆写和风味台词提示（`Flavor`）。
 
-- 行为有睡（`Sleep`）、发呆（`Idle`）、走动（`Walk`）、盯着鼠标（`Watch`）、追（`Chase`）、扑（`Pounce`）、敲键盘（`Type`）、伸懒腰（`Stretch`）、打招呼（`Greet`）、蹭蹭（`Nuzzle`），共 10 种。累了或醒够随机预算就回窝，猫没耐心。一觉最多睡 6 到 12 分钟。话还挂在头上的时候不起回窝的念头，累坏的猫被叫醒后不会第二拍又睡着。
+- 行为有睡（`Sleep`）、发呆（`Idle`）、走动（`Walk`）、盯着鼠标（`Watch`）、追鼠标（`ChaseCursor`）、追同伴（`ChasePeer`）、扑（`Pounce`）、敲键盘（`Type`）、伸懒腰（`Stretch`）、打招呼（`Greet`）、蹭蹭（`Nuzzle`）、被拎起（`Held`）、下落（`Drop`）、理毛（`Groom`）、打哈欠（`Yawn`），共 15 种。累了或醒够随机预算就回窝，猫没耐心。一觉最多睡 6 到 12 分钟。话还挂在头上的时候不起回窝的念头，累坏的猫被叫醒后不会第二拍又睡着。
+- 双槽位过程微动作在 `MicroRunner`（`behavior/micro.rs`、`micro_specs.rs`、`micro_poses.rs`）：`detail_slot` 与 `expressive_slot` 通道互斥，内置 9 个微动作（`scruff_struggle`、`held_curl`、`ear_twitch`、`sneeze`、`stumble`、`tail_glance`、`dream_kick`、`keyboard_mash`、`groom_pause`），采用帧率无关的泊松竞争公式 `-expm1(-Λ*dt)` 并受 `Personality` 与 `Needs` 调制。
+- 动作风味台词（`Reason::Flavor`）经 `SpeechGate` 与运行时 `driver.rs::can_show_flavor` 门控（不顶掉气泡、不唤醒睡猫、捂眼/密码框焦点/开箱/全屏低打扰下抑制），10 组台词池位于内置 mod `default-lines`，跳过大模型、不套用 5 秒改写最小时长，并丢弃钩子返回的全部副作用意图。
 - 地面线与夹取按窗口所在的那块屏算，`World::area` 给出它；所有屏工作区的并集只是拖动时的活动范围。各屏高度不同时按并集算，猫在矮屏上游走会走到屏幕下沿外面。窗口换了屏，窝搬到新屏的右下角。
 - 菜单与外部动作带着发生的时刻进内核。菜单开着的时候不走节拍，拿上一拍的时刻当现在，气泡的截止时刻会落在菜单打开之前。
 - 光标互动门控（`anim.rs`、`behavior.rs`，`84033e6`）：光标进入头部 220 逻辑像素（`INTERACT_RANGE`）且停留满 1200 毫秒（`INTERACT_DWELL_MS`）后，若速度超过 140 逻辑像素/秒才开始涨兴趣；离开互动区后停留计时以 3 倍速衰减。兴趣过四分之一先盯着看，涨满就追，追到了扑一下；追 7 秒没追上就算了。
@@ -96,11 +98,11 @@
 - 视线与输密码捂眼在 `whisker-core/src/gaze.rs`：分段注视按活跃与发呆控制占空比，按权重在光标、活动窗口与周围之间切换，光标快动时立刻捕捉，同时提供 `World::look_at` 给开箱铭牌与多猫互动；密码框聚焦时停活动、捂眼、安静、暂停注视与敲键盘，失焦后先从爪缝偷瞄再放爪，不叫醒睡着的猫。
 - 数值在 `stats.rs`：饥饿、口渴、疲劳、肥胖、开心、健康、肌肉量七个变量按小时速率积分，变量之间线性牵制，睡觉用另一组速率。积分内部切成不超过 5 分钟的小步，补算几小时与逐帧推进结果一致。基因系数让每只猫节奏不同。
 - 姿态在 `pose.rs`：站、坐、趴三种形态，腿、尾、耳、视线、前爪、道具、情绪、项圈与特效强度都是参数。动画层给呼吸、眨眼、视线，行为层改动作部分。
-- 骨骼在 `rig.rs`：`RigPose` 与 `RigBlender` 把 `Pose` 映射为 2D 主动布娃娃骨骼（2-Bone 解析 IK 四肢、四节点尾巴与弹簧惯性混合），渲染管线按 `Pose -> RigPose -> cat::draw_rig_at` 绘制。注意 `World::tick` 仍残留旧的指数平滑 `smoothed_pose`，但 `RigPose::from_pose` 实际消费未平滑的 `target`（拟于 R9b 移除）。
-- 拖拽松手后（`world.rs:70`）当前不直接掉到屏幕底边，而是在松手位置下方坠落一小段（`DROP_OFFSET_Y = 44.0` 逻辑像素，乘缩放并夹在 `floor_y` 以内），到达后触发压扁缓冲、临时地面与扬尘渐隐；`behavior.rs` 后续触发自主移动时目标纵坐标仍取 `floor_y`。
+- 骨骼在 `rig.rs`：`RigPose` 与 `RigBlender` 把 `Pose` 映射为 2D 主动布娃娃骨骼（2-Bone 解析 IK 四肢、四节点尾巴与弹簧惯性混合），渲染管线按 `Pose -> RigPose -> cat::draw_rig_at` 绘制。
+- 拖拽与下落归行为层 `Held`/`Drop`（入口在 `behavior/physical.rs`，重力积分与缓冲推进在 `behavior/step.rs::tick_drop`）：左键拖动进入 `Held`，松手进入 `Drop` 受重力落回当前屏 `floor_y`（距地面不超过 `round(4*scale)` 时直接贴合），触地后进入 180 毫秒压扁缓冲，并由 `World::landing_fx_ms` 独立驱动 950 毫秒临时地面淡出（扬尘在前 420 毫秒散开）。
 - 说话用 `World::say`，`ms` 毫秒后自己收起，超过 48 字截掉加省略号。睡着时先坐起来再说；大模型隔几秒才接话，那时猫可能已经回窝。
 - 渲染时窗口上方 96 逻辑像素放气泡，下方 192 是猫。气泡过高会缩字号，最矮字号还放不下就顶着窗口上沿，宁可盖住猫。
-- 下一阶段演进设计：统一动作系统、拎颈拖拽与 `MicroAction` 框架见 `docs/ACTION_SYSTEM.md`（R9b）；跳跃与窗口地形互动见 `docs/TERRAIN_AND_JUMP.md`（R9c）。
+- 设计文档：统一动作系统、拎颈拖拽与 `MicroAction` 框架见 `docs/ACTION_SYSTEM.md`（R9b 已实现）；跳跃与窗口地形互动见 `docs/TERRAIN_AND_JUMP.md`（R9c 待实现）。
 
 ## 6. 心思、提醒与档案
 

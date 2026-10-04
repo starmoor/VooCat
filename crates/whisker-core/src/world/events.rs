@@ -160,7 +160,7 @@ impl World {
                 effects.extend(action_fx);
                 self.sync_facing();
                 // 捂眼期间保持安静，不发提醒也不打断。
-                if !self.cover.is_active() {
+                if !self.cover.is_active() && !self.perception.password_focus {
                     // 心思看一遍这一拍攒下的信号与时间，要说话就把猫叫醒。只给它没看过的那一段：
                     // 没人取信号时连来两拍现状事件，同一个信号不会被回答两遍。
                     let (day, local) = local_parts(now, offset_secs);
@@ -185,6 +185,7 @@ impl World {
                         if !say.text.is_empty() {
                             self.say(say.text.clone(), mono, say.ms);
                         }
+                        let _ = self.behavior.take_flavor_cue();
                         effects.push(Effect::Speak {
                             text: say.text,
                             ms: say.ms,
@@ -239,6 +240,9 @@ impl World {
                 if self.cover.set_password_focus(focused, suppressed, now) {
                     self.behavior.stop_for_privacy(now);
                     self.sync_external_gaze();
+                    self.current_rig = None;
+                } else if focused && suppressed && self.behavior.is_physical() {
+                    self.behavior.clear_micros();
                 }
                 vec![]
             }
@@ -278,11 +282,15 @@ impl World {
                 now: mono,
             } => {
                 self.bump_mono(mono);
-                if self.cover.is_active() || self.onboard.is_some() {
+                if self.cover.is_active()
+                    || self.perception.password_focus
+                    || self.onboard.is_some()
+                {
                     return vec![];
                 }
                 // 只放行短动作，不许从外面把猫塞进睡觉或追逐。
                 self.perform_behavior(behavior, mono);
+                self.current_rig = None;
                 vec![]
             }
             Event::Peers(list) => {
@@ -307,6 +315,7 @@ impl World {
                 now,
             } => {
                 self.bump_mono(now);
+                let was_held = self.behavior.is_held();
                 self.behavior.cancel_physical(now);
                 let area = self.area();
                 let size = self.size;
@@ -318,7 +327,12 @@ impl World {
                 self.behavior.reset_clock();
                 self.rig_blender.reset();
                 self.current_rig = None;
-                vec![Effect::MoveWindow { pos: self.pos }]
+                let mut effects = Vec::with_capacity(2);
+                if was_held {
+                    effects.push(Effect::CaptureMouse { on: false });
+                }
+                effects.push(Effect::MoveWindow { pos: self.pos });
+                effects
             }
             Event::OnboardInput { input } => {
                 let cursor = self.cursor.or(self.perception.cursor);

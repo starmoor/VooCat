@@ -14,6 +14,7 @@ use super::*;
 
 mod brain;
 mod builtin;
+mod flavor;
 mod llm_fail;
 mod loop_and_display;
 mod mod_tools;

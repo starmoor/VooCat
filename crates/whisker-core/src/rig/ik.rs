@@ -172,39 +172,26 @@ pub(super) fn build_legs(p: &Pose, squash_pt: impl Fn([f32; 2]) -> [f32; 2]) -> 
             [front_near, front_far, back_near, back_far]
         }
         BodyMode::Lie => {
-            let front_near = LegRig {
-                hip: squash_pt([118.0, 134.0]),
-                knee: squash_pt([122.0, 141.5]),
-                paw: [123.5 + p.body_dx, GROUND - 4.5],
-                width: 15.0,
-                paw_spread: 0.0,
-                pad_vis: 0.0,
-            };
-            let front_far = LegRig {
-                hip: squash_pt([132.0, 134.0]),
-                knee: squash_pt([136.0, 141.5]),
-                paw: [137.5 + p.body_dx, GROUND - 4.5],
-                width: 15.0,
-                paw_spread: 0.0,
-                pad_vis: 0.0,
-            };
-            let back_near = LegRig {
-                hip: squash_pt([58.0, 136.0]),
-                knee: squash_pt([66.0, 142.5]),
-                paw: [72.0 + p.body_dx, GROUND - 4.5],
-                width: 15.0,
-                paw_spread: 0.0,
-                pad_vis: 0.0,
-            };
-            let back_far = LegRig {
-                hip: squash_pt([66.0, 136.0]),
-                knee: squash_pt([74.0, 142.5]),
-                paw: [80.0 + p.body_dx, GROUND - 4.5],
-                width: 14.0,
-                paw_spread: 0.0,
-                pad_vis: 0.0,
-            };
-            [front_near, front_far, back_near, back_far]
+            // 卧姿同样响应微小的 leg_dx/leg_lift 偏移（如 DreamKick 梦中抽爪）。
+            let specs = [
+                ([118.0, 134.0], [122.0, 141.5], 123.5, 15.0),
+                ([132.0, 134.0], [136.0, 141.5], 137.5, 15.0),
+                ([58.0, 136.0], [66.0, 142.5], 72.0, 15.0),
+                ([66.0, 136.0], [74.0, 142.5], 80.0, 14.0),
+            ];
+            std::array::from_fn(|i| {
+                let (hip, knee, paw_x, width) = specs[i];
+                let dx = p.leg_dx[i];
+                let lift = p.leg_lift[i];
+                LegRig {
+                    hip: squash_pt(hip),
+                    knee: squash_pt([knee[0] + dx * 0.5, knee[1] - lift * 0.5]),
+                    paw: [paw_x + p.body_dx + dx, GROUND - 4.5 - lift],
+                    width,
+                    paw_spread: 0.0,
+                    pad_vis: 0.0,
+                }
+            })
         }
     };
 

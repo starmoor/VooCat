@@ -2,12 +2,22 @@
 
 use super::*;
 
-/// 把外部传入的缩放系数规范到安全正值区间，避免 `NaN`/零值导致除零或无穷大。
+/// 把外部传入的缩放系数规范到安全正值区间，避免 `NaN`/零值或超大值导致除零与溢出。
 pub(crate) fn safe_scale(scale: f32) -> f32 {
     if scale.is_finite() && scale > 0.0 {
-        scale.max(0.25)
+        scale.clamp(0.25, 16.0)
     } else {
         1.0
+    }
+}
+
+/// 把猫自身局部水平视线（`+` 朝前、`-` 朝尾）折算为 `Pose::gaze_x` 约定的坐标系。
+/// 与 `RigPose::from_pose` 对齐：朝左且未竖腿舔毛时 `Pose::gaze_x` 按屏幕坐标解释并会取反。
+pub(super) fn local_to_pose_gaze_x(local_x: f32, flip: bool, hind_antenna: f32) -> f32 {
+    if flip && hind_antenna <= 0.15 {
+        -local_x
+    } else {
+        local_x
     }
 }
 
@@ -51,10 +61,10 @@ pub(super) fn head_y(ctx: &Context, head: (f32, f32)) -> i32 {
 }
 
 /// 两只猫是否已经贴近到可以蹭蹭的二维距离内。
-pub(super) fn within_nuzzle_range(pos: Point, peer: &PeerCat, scale: f32) -> bool {
+pub(super) fn within_nuzzle_range(pos: Point, peer_pos: Point, scale: f32) -> bool {
     let scale = safe_scale(scale);
-    (i64::from(peer.pos.x) - i64::from(pos.x)).abs() as f32 <= PEER_NUZZLE_RANGE * scale
-        && (i64::from(peer.pos.y) - i64::from(pos.y)).abs() as f32 <= PEER_NUZZLE_RANGE_Y * scale
+    (i64::from(peer_pos.x) - i64::from(pos.x)).abs() as f32 <= PEER_NUZZLE_RANGE * scale
+        && (i64::from(peer_pos.y) - i64::from(pos.y)).abs() as f32 <= PEER_NUZZLE_RANGE_Y * scale
 }
 
 /// 挑同一块工作区里最近且在视线范围内的同伴猫。
@@ -121,4 +131,54 @@ pub(super) fn step_toward(from: Point, to: Point, max_step: f32) -> (Point, bool
         ),
         false,
     )
+}
+
+/// 带亚像素余数累积的步进，避免低缩放或极短 `dt` 下每拍 `< 0.5px` 永远舍入为 0。
+pub(super) fn step_toward_accum(
+    from: Point,
+    to: Point,
+    max_step: f32,
+    rem: &mut [f32; 2],
+) -> (Point, bool) {
+    if !max_step.is_finite() || max_step <= 0.0 {
+        return (from, from == to);
+    }
+    if !rem[0].is_finite() {
+        rem[0] = 0.0;
+    }
+    if !rem[1].is_finite() {
+        rem[1] = 0.0;
+    }
+    let dx = (i64::from(to.x) - i64::from(from.x)) as f32;
+    let dy = (i64::from(to.y) - i64::from(from.y)) as f32;
+    if dx * rem[0] < 0.0 {
+        rem[0] = 0.0;
+    }
+    if dy * rem[1] < 0.0 {
+        rem[1] = 0.0;
+    }
+    let dist = dx.hypot(dy);
+    if dist <= max_step || dist == 0.0 {
+        *rem = [0.0, 0.0];
+        return (to, true);
+    }
+    let fx = dx / dist * max_step + rem[0];
+    let fy = dy / dist * max_step + rem[1];
+    let ix = fx.trunc();
+    let iy = fy.trunc();
+    rem[0] = fx - ix;
+    rem[1] = fy - iy;
+    let next = Point::new(
+        from.x
+            .saturating_add(ix as i32)
+            .clamp(from.x.min(to.x), from.x.max(to.x)),
+        from.y
+            .saturating_add(iy as i32)
+            .clamp(from.y.min(to.y), from.y.max(to.y)),
+    );
+    let done = next == to;
+    if done {
+        *rem = [0.0, 0.0];
+    }
+    (next, done)
 }

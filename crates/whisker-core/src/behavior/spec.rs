@@ -165,6 +165,25 @@ pub struct BehaviorSpec {
 pub const BEHAVIOR_COUNT: usize = 15;
 
 impl Behavior {
+    /// 全部主行为按 `index()` 顺序排列，供测试与遍历复用。
+    pub const ALL: [Behavior; BEHAVIOR_COUNT] = [
+        Behavior::Sleep,
+        Behavior::Idle,
+        Behavior::Walk,
+        Behavior::Watch,
+        Behavior::ChaseCursor,
+        Behavior::ChasePeer,
+        Behavior::Pounce,
+        Behavior::Type,
+        Behavior::Stretch,
+        Behavior::Greet,
+        Behavior::Nuzzle,
+        Behavior::Held,
+        Behavior::Drop,
+        Behavior::Groom,
+        Behavior::Yawn,
+    ];
+
     /// 用于定长数组与位掩码的紧凑下标。
     pub const fn index(self) -> usize {
         match self {
@@ -212,7 +231,7 @@ impl Behavior {
     }
 }
 
-/// 校验非物理请求是否允许打断当前动作。
+/// 校验请求是否允许按打断策略切出当前动作。
 pub fn can_interrupt(
     policy: InterruptPolicy,
     current_priority: Priority,
@@ -470,3 +489,12 @@ const SPECS: [BehaviorSpec; BEHAVIOR_COUNT] = [
         allow_in_quiet: true,
     },
 ];
+
+const _: () = {
+    let mut i = 0;
+    while i < BEHAVIOR_COUNT {
+        assert!(Behavior::ALL[i].index() == i);
+        assert!(SPECS[i].id.index() == i);
+        i += 1;
+    }
+};

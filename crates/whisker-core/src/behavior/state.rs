@@ -74,6 +74,7 @@ pub enum ActionPayload {
     Walk {
         target: Point,
         purpose: WalkPurpose,
+        rem: [f32; 2],
     },
     Peer {
         id: String,
@@ -97,6 +98,17 @@ pub enum ActionPayload {
     },
 }
 
+impl ActionPayload {
+    /// 构造带零亚像素余数的行走负载。
+    pub const fn walk(target: Point, purpose: WalkPurpose) -> Self {
+        Self::Walk {
+            target,
+            purpose,
+            rem: [0.0, 0.0],
+        }
+    }
+}
+
 /// 当前正在执行的主动作实例。
 #[derive(Debug, Clone)]
 pub struct ActiveAction {
@@ -110,6 +122,18 @@ pub struct ActiveAction {
 }
 
 impl ActiveAction {
+    /// 构造尚未首拍锚定的发呆动作，避免进程启动于大 `MonoMs` 时首拍立刻过期。
+    pub fn idle_unstarted() -> Self {
+        Self {
+            behavior: Behavior::Idle,
+            started: None,
+            deadline: None,
+            phase: 0.0,
+            on_fail: StepFail::Abort,
+            payload: ActionPayload::None,
+        }
+    }
+
     pub fn idle(now: MonoMs, deadline: MonoMs) -> Self {
         Self {
             behavior: Behavior::Idle,
@@ -123,30 +147,17 @@ impl ActiveAction {
 
     /// 结合运行时负载的有效优先级（回窝行走提升至 `Routine`）。
     pub fn effective_priority(&self) -> Priority {
-        match (&self.behavior, &self.payload) {
-            (
-                Behavior::Walk,
-                ActionPayload::Walk {
-                    purpose: WalkPurpose::Nest,
-                    ..
-                },
-            ) => Priority::Routine,
-            _ => self.behavior.spec().priority,
+        if self.is_walking_to_nest() {
+            Priority::Routine
+        } else {
+            self.behavior.spec().priority
         }
     }
 
     /// 是否允许在全屏安静模式下启动。
+    #[allow(dead_code)]
     pub fn can_start_in_quiet(&self) -> bool {
-        match (&self.behavior, &self.payload) {
-            (
-                Behavior::Walk,
-                ActionPayload::Walk {
-                    purpose: WalkPurpose::Nest,
-                    ..
-                },
-            ) => true,
-            _ => self.behavior.spec().allow_in_quiet,
-        }
+        self.is_walking_to_nest() || self.behavior.spec().allow_in_quiet
     }
 
     /// 当前动作是否依赖脚下支撑面（预留给 R9c 窗口地形）。
@@ -161,10 +172,13 @@ impl ActiveAction {
             .map_or(0, |start| now.0.saturating_sub(start.0))
     }
 
-    /// 若 `started` 为 `None` 则补填为当前时刻。
+    /// 若 `started` 为 `None` 则补填为当前时刻；未设截止的初始发呆同步锚定 `IDLE_MIN_MS`。
     pub fn ensure_started(&mut self, now: MonoMs) {
         if self.started.is_none() {
             self.started = Some(now);
+            if self.behavior == Behavior::Idle && self.deadline.is_none() {
+                self.deadline = Some(MonoMs(now.0.saturating_add(super::IDLE_MIN_MS)));
+            }
         }
     }
 
@@ -304,7 +318,6 @@ impl ActionRequest {
 #[derive(Debug, Clone)]
 pub struct CooldownBook {
     action_ready: [MonoMs; BEHAVIOR_COUNT],
-    action_last: [Option<MonoMs>; BEHAVIOR_COUNT],
     action_completed: [Option<MonoMs>; BEHAVIOR_COUNT],
     micro_ready: [MonoMs; MICRO_COUNT],
     micro_group_ready: [MonoMs; MICRO_GROUP_COUNT],
@@ -317,7 +330,6 @@ impl Default for CooldownBook {
     fn default() -> Self {
         Self {
             action_ready: [MonoMs(0); BEHAVIOR_COUNT],
-            action_last: [None; BEHAVIOR_COUNT],
             action_completed: [None; BEHAVIOR_COUNT],
             micro_ready: [MonoMs(0); MICRO_COUNT],
             micro_group_ready: [MonoMs(0); MICRO_GROUP_COUNT],
@@ -339,10 +351,6 @@ impl CooldownBook {
 
     pub fn set_action_cooldown(&mut self, behavior: Behavior, now: MonoMs, ms: u64) {
         self.action_ready[behavior.index()] = MonoMs(now.0.saturating_add(ms));
-    }
-
-    pub fn mark_action_started(&mut self, behavior: Behavior, now: MonoMs) {
-        self.action_last[behavior.index()] = Some(now);
     }
 
     pub fn mark_action_completed(&mut self, behavior: Behavior, now: MonoMs) {
@@ -408,10 +416,16 @@ pub struct ActionRunner {
     pub last_non_idle: Option<(Behavior, MonoMs)>,
 }
 
+impl Default for ActionRunner {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl ActionRunner {
-    pub fn new(idle_deadline: MonoMs) -> Self {
+    pub fn new() -> Self {
         Self {
-            active: ActiveAction::idle(MonoMs(0), idle_deadline),
+            active: ActiveAction::idle_unstarted(),
             plan: ActionPlan::new(),
             pending: None,
             cooldowns: CooldownBook::new(),
@@ -441,7 +455,7 @@ impl ActionRunner {
         }
     }
 
-    /// 仅单调推进水位（用于 `Observe` 与 `Tick` 在开箱结束或同步时重置）。
+    /// 将单调步进水位清空为 `None`（用于开箱起止重置）。
     pub fn reset_clock(&mut self) {
         self.last_step_at = None;
     }
