@@ -216,6 +216,10 @@ fn behavior_text(behavior: Behavior) -> &'static str {
         Behavior::Stretch => "伸懒腰",
         Behavior::Greet => "跟同伴对看",
         Behavior::Nuzzle => "跟同伴蹭蹭",
+        Behavior::Held => "被拎在半空",
+        Behavior::Drop => "正在往下落",
+        Behavior::Groom => "正在理毛",
+        Behavior::Yawn => "正在打哈欠",
     }
 }
 

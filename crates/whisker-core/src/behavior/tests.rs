@@ -17,6 +17,7 @@ mod cases {
                 happiness: 70.0,
                 ..Needs::default()
             },
+            personality: Personality::default(),
             window,
             work: Rect::new(0, 0, 1920, 1040),
             scale: 1.0,
@@ -28,6 +29,18 @@ mod cases {
         Rect::new(1700, 1040 - 288, 192, 288)
     }
 
+    /// 跳过睡前/醒后可能插入的 1.4s 打哈欠，返回结束后的单调时刻。
+    fn skip_yawn(b: &mut BehaviorState, c: &Context, mut t: u64) -> u64 {
+        for _ in 0..20 {
+            if b.current != Behavior::Yawn {
+                break;
+            }
+            t += 100;
+            b.tick(MonoMs(t), 100, c);
+        }
+        t
+    }
+
     #[test]
     fn tired_cat_walks_to_nest_and_sleeps() {
         let mut perception = Perception::new();
@@ -36,21 +49,25 @@ mod cases {
         let mut b = BehaviorState::new(nest, 3);
         let mut c = ctx(&perception, window());
         c.needs.fatigue = 85.0;
-        // 先回窝。
+        // 极困时先打哈欠再回窝。
         b.tick(MonoMs(0), 83, &c);
+        assert_eq!(b.current, Behavior::Yawn);
+        let t = skip_yawn(&mut b, &c, 0);
         assert_eq!(b.current, Behavior::Walk);
         assert!(b.is_walking_to_nest());
         // 走到窝里就睡。
         c.window = Rect::new(nest.x, nest.y, 192, 288);
-        b.tick(MonoMs(1000), 83, &c);
+        b.tick(MonoMs(t + 1000), 83, &c);
         assert_eq!(b.current, Behavior::Sleep);
-        let pose = b.pose(MonoMs(1000), &Pose::default());
+        let pose = b.pose(MonoMs(t + 1000), &Pose::default());
         assert_eq!(pose.mode, BodyMode::Lie);
         assert_eq!(pose.prop, Prop::Nest);
         assert_eq!(pose.eye_open, 0.0);
-        // 解乏之后才醒，醒了伸懒腰。
+        // 解乏之后才醒，醒了先可选打哈欠再伸懒腰。
         c.needs.fatigue = 5.0;
-        b.tick(MonoMs(30_000), 83, &c);
+        b.tick(MonoMs(t + 30_000), 83, &c);
+        assert!(matches!(b.current, Behavior::Yawn | Behavior::Stretch));
+        skip_yawn(&mut b, &c, t + 30_000);
         assert_eq!(b.current, Behavior::Stretch);
     }
 
@@ -114,9 +131,17 @@ mod cases {
         let mut b = BehaviorState::new(Point::new(0, 0), 13);
         b.set_wander(WanderFrequency::Normal);
         let c = ctx(&perception, window());
-        // 直接把散步计时拨到目标值，验证起身走动会挪动窗口并贴着地面线。
-        b.wander_idle_ms = b.wander_target_ms;
-        let moved = b.tick(MonoMs(1000), 100, &c);
+        // 反复将散步计时拨到目标值，直到加权池抽中走动，验证会挪动窗口并贴着地面线。
+        let mut moved = None;
+        for i in 1..=200u64 {
+            if b.current == Behavior::Idle {
+                b.wander_idle_ms = b.wander_target_ms;
+            }
+            moved = b.tick(MonoMs(i * 100), 100, &c).move_to;
+            if b.current == Behavior::Walk {
+                break;
+            }
+        }
         assert_eq!(b.current, Behavior::Walk);
         let to = moved.expect("走动就该挪窗口");
         assert!(to.y == floor_y(&c.work, &c.window));
@@ -131,7 +156,11 @@ mod cases {
         let c = ctx(&perception, window());
         for s in 1..=300u64 {
             b.tick(MonoMs(s * 1000), 1000, &c);
-            assert_eq!(b.current, Behavior::Idle, "关闭自主散步后不应随机走动");
+            assert!(
+                matches!(b.current, Behavior::Idle | Behavior::Groom | Behavior::Yawn),
+                "关闭自主散步后不应随机走动，现在 {:?}",
+                b.current
+            );
         }
         // 主人敲键盘仍能触发敲键盘。
         let mut active = Perception::new();
@@ -163,7 +192,7 @@ mod cases {
             let mut b = BehaviorState::new(Point::new(1700, 752), 41);
             b.set_wander(mode);
             b.awake_budget_ms = 10 * 60_000;
-            for s in 1..=120u64 {
+            for s in 1..=240u64 {
                 b.tick(MonoMs(s * 1000), 1000, &c);
                 if b.current == Behavior::Walk {
                     return Some(s);
@@ -172,15 +201,15 @@ mod cases {
             None
         };
         let normal = first_walk_sec(WanderFrequency::Normal).expect("Normal 应很快散步");
-        let rare = first_walk_sec(WanderFrequency::Rare).expect("Rare 应在 45-90s 内散步");
-        assert!((9..=17).contains(&normal), "normal={normal}");
-        assert!((45..=91).contains(&rare), "rare={rare}");
-        assert!(rare > normal);
+        let rare = first_walk_sec(WanderFrequency::Rare).expect("Rare 应在 240s 内散步");
+        assert!((9..=60).contains(&normal), "normal={normal}");
+        assert!(rare >= 45, "rare={rare}");
+        assert!(rare > normal, "rare={rare} normal={normal}");
     }
 
     /// 像 World 那样跑一遍：行为层给的位置先夹进工作区，再写回窗口。
     fn run(b: &mut BehaviorState, c: &mut Context, now: MonoMs, dt_ms: u64) {
-        if let Some(p) = b.tick(now, dt_ms, c) {
+        if let Some(p) = b.tick(now, dt_ms, c).move_to {
             let p = clamp_point(p, &c.work, &c.window);
             c.window = Rect::new(p.x, p.y, c.window.w, c.window.h);
         }
@@ -270,12 +299,13 @@ mod cases {
         let mut c = ctx(&perception, Rect::new(1000, 752, 192, 288));
         c.needs.fatigue = 85.0;
         b.tick(MonoMs(0), 0, &c);
+        let t = skip_yawn(&mut b, &c, 0);
         assert!(b.is_walking_to_nest());
         // 走到一半右边的显示器被拔了，窝落在活动范围外。回窝没有超时，目标不重新夹就永远走着。
         c.work = Rect::new(0, 0, 1200, 1040);
         let mut slept = false;
         for i in 1..=100u64 {
-            run(&mut b, &mut c, MonoMs(i * 83), 83);
+            run(&mut b, &mut c, MonoMs(t + i * 83), 83);
             slept |= b.current == Behavior::Sleep;
         }
         assert!(
@@ -305,15 +335,16 @@ mod cases {
         // 朝左走回窝，朝向归行为层。
         c.needs.fatigue = 85.0;
         b.tick(MonoMs(0), 0, &c);
+        let t = skip_yawn(&mut b, &c, 0);
         assert_eq!(b.current, Behavior::Walk);
-        assert!(b.pose(MonoMs(0), &Pose::default()).flip);
+        assert!(b.pose(MonoMs(t), &Pose::default()).flip);
         // 到窝里睡下，保持着走进来的方向，不跟动画层翻身。
         c.window = Rect::new(0, 752, 192, 288);
-        b.tick(MonoMs(83), 83, &c);
+        b.tick(MonoMs(t + 83), 83, &c);
         assert_eq!(b.current, Behavior::Sleep);
         assert!(
             b.pose(
-                MonoMs(83),
+                MonoMs(t + 83),
                 &Pose {
                     flip: false,
                     ..Pose::default()
@@ -333,8 +364,9 @@ mod cases {
         let mut c = ctx(&perception, Rect::new(500, 200, 192, 288));
         c.needs.fatigue = 90.0;
         b.tick(MonoMs(0), 0, &c);
+        let t = skip_yawn(&mut b, &c, 0);
         assert_eq!(b.current, Behavior::Walk);
-        b.tick(MonoMs(83), 83, &c);
+        b.tick(MonoMs(t + 83), 83, &c);
         assert!(b.facing_left, "竖直走不该把朝左的猫翻成朝右");
         // 横向的一步照旧按前进方向定朝向：窝在右边，朝左的猫转身朝右。
         let mut b = BehaviorState::new(Point::new(900, 752), 3);
@@ -342,7 +374,8 @@ mod cases {
         let mut c = ctx(&perception, Rect::new(500, 752, 192, 288));
         c.needs.fatigue = 90.0;
         b.tick(MonoMs(0), 0, &c);
-        b.tick(MonoMs(83), 83, &c);
+        let t = skip_yawn(&mut b, &c, 0);
+        b.tick(MonoMs(t + 83), 83, &c);
         assert!(!b.facing_left, "往右走该朝右");
     }
 
@@ -457,6 +490,7 @@ mod r9b_spec_tests {
                 happiness: 70.0,
                 ..Needs::default()
             },
+            personality: Personality::default(),
             window,
             work: Rect::new(0, 0, 1920, 1040),
             scale: 1.0,

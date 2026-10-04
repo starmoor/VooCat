@@ -354,10 +354,10 @@ impl EyeCover {
     }
 
     /// 收到密码框焦点变化。返回 `true` 表示刚刚从正常状态进入捂眼，调用方应停下当前活动并收起气泡。
-    /// 睡着的猫不叫醒：如果猫正在睡觉且原本没捂眼，直接忽略。
-    pub fn set_password_focus(&mut self, focused: bool, sleeping: bool, now: MonoMs) -> bool {
+    /// `suppressed` 为真（睡觉、被拎起、下落）时忽略重新抬爪（含 `Peeking`/`Lowering` 阶段）。
+    pub fn set_password_focus(&mut self, focused: bool, suppressed: bool, now: MonoMs) -> bool {
         if focused {
-            if sleeping && self.phase == CoverPhase::Off {
+            if suppressed {
                 return false;
             }
             let newly_entered = self.phase == CoverPhase::Off;

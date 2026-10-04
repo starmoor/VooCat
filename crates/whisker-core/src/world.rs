@@ -7,8 +7,8 @@ use crate::{
     anim::Anim,
     apps::AppInfo,
     behavior::{
-        Behavior, BehaviorState, Context as BehaviorContext, FrameRateTier, clamp_point, home_nest,
-        safe_scale,
+        Behavior, BehaviorState, Context as BehaviorContext, FrameRateTier, LandingEvent,
+        care_behavior, clamp_point, home_nest, safe_scale,
     },
     effect::Effect,
     event::{Event, PeerCat},
@@ -65,8 +65,6 @@ const FAR_POLL_MS: u64 = 80;
 const NEAR_MARGIN: i32 = 96;
 /// 超过这个时间间隔（如暂停或跳帧）直接贴合目标姿态，不做拖影。
 const POSE_SNAP_GAP_MS: u64 = 250;
-/// 拖拽松手后向下轻微坠落的逻辑像素距离（再乘缩放并夹在工作区底边以内）。
-const DROP_OFFSET_Y: f32 = 44.0;
 
 /// 右键菜单里“调试面板…”、“再看一次开箱”、“设置…”与“退出”的下标。
 pub const MENU_DEBUG: usize = MENU_ACTIONS.len();
@@ -111,7 +109,6 @@ pub struct World {
     cursor: Option<Point>,
     on_body: bool,
     click_through: bool,
-    dragging: bool,
     quit: bool,
     /// 感知状态机。鼠标、焦点、在场、电源都在这里。
     perception: Perception,
@@ -134,9 +131,7 @@ pub struct World {
     /// 上一帧窗口位置与平滑后的逻辑像素速度，用于向主动布娃娃骨架注入拖拽/移动惯性力。
     prev_pos: Point,
     win_vel: [f32; 2],
-    /// 松手后向下轻微坠落的目标纵坐标（物理像素）。到达后触发压扁缓冲与临时地面渐隐特效。
-    fall_target_y: Option<i32>,
-    fall_vy: f32,
+    /// 落地后的临时地面与扬尘渐隐特效计时（950ms，独立于 `Drop` 180ms 压扁缓冲）。
     landing_fx_ms: Option<u64>,
     landing_impact: f32,
     /// 猫脖子上佩戴的饰品/名牌（未来可扩展为换装系统）。
@@ -175,7 +170,6 @@ impl World {
             cursor: None,
             on_body: false,
             click_through: false,
-            dragging: false,
             quit: false,
             perception: Perception::new(),
             signals: Vec::new(),
@@ -188,8 +182,6 @@ impl World {
             current_rig: None,
             prev_pos: pos,
             win_vel: [0.0, 0.0],
-            fall_target_y: None,
-            fall_vy: 0.0,
             landing_fx_ms: None,
             landing_impact: 0.0,
             collar: crate::pose::Collar::FishTag,
@@ -261,7 +253,7 @@ impl World {
         };
         // head_offset 是站姿的头；坐着与趴着头在别处，按形态补上差值。
         let stand = crate::pose::HEAD_CENTER;
-        let mode = if self.cover.is_active() {
+        let mode = if self.cover.is_active() && !self.behavior.is_physical() {
             crate::pose::BodyMode::Sit
         } else {
             self.behavior.body_mode(self.last_mono.unwrap_or_default())
@@ -327,6 +319,8 @@ impl World {
         // 窝也要留在活动范围里，显示器拔掉之后猫才不会睡到屏幕外面。
         self.behavior.nest = self.clamped(snapshot.nest);
         self.pos = self.clamped(snapshot.pos);
+        self.behavior
+            .cancel_physical(self.last_mono.unwrap_or_default());
         self.reset_motion();
         self.mind.restore(snapshot.marks.0, snapshot.marks.1);
     }
@@ -419,12 +413,11 @@ impl World {
         self.sync_external_gaze();
         self.anim.advance(now);
         let can_face_cursor = self.perception.input_available
-            && !self.dragging
-            && self.fall_target_y.is_none()
+            && !self.behavior.is_physical()
             && !self.cover.is_active()
             && self.onboard.is_none()
             && !self.behavior.has_heading()
-            && !self.behavior.is_grooming(now);
+            && !self.behavior.is_grooming();
         if can_face_cursor && let Some(cursor) = self.cursor.or(self.perception.cursor) {
             let anchor = Point::new(
                 self.pos.x.saturating_add(self.size.x / 2),
@@ -436,6 +429,7 @@ impl World {
             self.anim.pause_facing(facing_dt_ms);
         }
         self.sync_facing();
+        let cover_visible = self.cover.is_covering() && !self.behavior.is_physical();
         let gaze = self.gaze.tick(GazeInput {
             now,
             anchor: self.head_center(),
@@ -445,35 +439,10 @@ impl World {
             presence: self.perception.presence,
             override_mode: self.behavior.gaze_override(),
             input_available: self.perception.input_available,
-            covering_eyes: self.cover.is_covering(),
+            covering_eyes: cover_visible,
         });
         self.anim.set_gaze(gaze);
-        let mut fall_move: Option<Point> = None;
-        if let Some(target_y) = self.fall_target_y
-            && dt_ms > 0.0
-        {
-            let dt = (dt_ms / 1000.0).min(0.05);
-            let scale = safe_scale(self.scale);
-            let g = 2100.0 * scale;
-            self.fall_vy = (self.fall_vy + g * dt).min(1200.0 * scale);
-            let floor = crate::behavior::floor_y(&self.area(), &self.rect());
-            let land_y = target_y.min(floor);
-            let next_y = (self.pos.y as f32 + self.fall_vy * dt).round() as i32;
-            if next_y >= land_y {
-                self.pos.y = land_y;
-                self.fall_target_y = None;
-                let impact = (self.fall_vy / (580.0 * scale)).clamp(0.45, 1.0);
-                self.fall_vy = 0.0;
-                self.landing_fx_ms = Some(0);
-                self.landing_impact = impact;
-                self.rig_blender
-                    .apply_impulse(0.0, 170.0 + 240.0 * impact, 0.0);
-                fall_move = Some(self.pos);
-            } else if next_y != self.pos.y {
-                self.pos.y = next_y;
-                fall_move = Some(self.pos);
-            }
-        } else if let Some(ms) = self.landing_fx_ms
+        if let Some(ms) = self.landing_fx_ms
             && dt_ms > 0.0
         {
             let next = ms.saturating_add(dt_ms.round() as u64);
@@ -495,7 +464,7 @@ impl World {
             self.win_vel[0] += (inst_vx - self.win_vel[0]) * vel_alpha;
             self.win_vel[1] += (inst_vy - self.win_vel[1]) * vel_alpha;
             // 拖拽悬空时惯性甩动更明显，平时走动时保持轻柔跟风。
-            let gain = if self.dragging { 0.85 } else { 0.25 };
+            let gain = if self.behavior.is_held() { 0.85 } else { 0.25 };
             [ax * gain, ay * gain]
         } else {
             self.win_vel = [0.0, 0.0];
@@ -503,7 +472,7 @@ impl World {
         };
         self.prev_pos = self.pos;
         let mut rig_target = crate::rig::RigPose::from_pose(&target);
-        if self.cover.is_covering() {
+        if cover_visible {
             rig_target.gaze_x = 0.0;
             rig_target.gaze_y = 0.0;
             rig_target.gaze_screen_x = 0.0;
@@ -514,9 +483,6 @@ impl World {
         self.current_rig = Some((now, blended_rig));
         let mut effects = onboard_effects;
         effects.extend(action_effects);
-        if let Some(pos) = fall_move {
-            effects.push(Effect::MoveWindow { pos });
-        }
         effects.extend(self.sync_click_through());
         effects.push(Effect::Present);
         effects

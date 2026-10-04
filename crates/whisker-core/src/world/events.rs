@@ -17,9 +17,7 @@ impl World {
                         .unwrap_or_default();
                     return self.apply_onboard_step(step);
                 }
-                self.dragging = true;
-                self.fall_target_y = None;
-                self.fall_vy = 0.0;
+                self.behavior.start_drag(self.last_mono);
                 self.landing_fx_ms = None;
                 // 状态与发出去的效果一起改，之后的光标事件与节拍才不会重复发同一条效果。
                 self.click_through = false;
@@ -29,7 +27,7 @@ impl World {
                 ]
             }
             Event::DragDelta { dx, dy } => {
-                if !self.dragging {
+                if !self.behavior.is_held() {
                     return vec![];
                 }
                 // 先饱和再加，越界的增量交给 clamped 夹，不在加法上溢出。
@@ -42,28 +40,27 @@ impl World {
             Event::DragEnd => {
                 // 没在拖动就什么都不发，与 DragDelta 一致。运行时逢左键松开必发 DragEnd，
                 // 不保证之前有 DragStart。
-                if !self.dragging {
+                if !self.behavior.is_held() {
                     return vec![];
                 }
                 // 不同步穿透：此刻手里的光标信息可能是拖动途中的旧值，
                 // 下一次轮询带着新位置来时会重新同步，最多晚一个轮询间隔。
-                self.dragging = false;
+                let rect = self.rect();
+                let area = self.area();
                 let scale = safe_scale(self.scale);
-                let floor = crate::behavior::floor_y(&self.area(), &self.rect());
-                let drop = (DROP_OFFSET_Y * scale).round() as i32;
-                let target_y = self.pos.y.saturating_add(drop).min(floor);
-                if target_y > self.pos.y.saturating_add(2) {
-                    // 松手后只在落点下方轻微坠落一小段，触地瞬间压扁缓冲并显现临时地面，不掉到屏幕最底。
-                    self.fall_target_y = Some(target_y);
-                    self.fall_vy = (self.win_vel[1] * scale).clamp(0.0, 650.0 * scale);
-                } else {
-                    self.fall_target_y = None;
-                    self.fall_vy = 0.0;
-                    self.landing_fx_ms = Some(0);
-                    self.landing_impact = 0.45;
-                    self.rig_blender.apply_impulse(0.0, 180.0, 0.0);
+                let mut effects = vec![Effect::CaptureMouse { on: false }];
+                if let Some((snap_pos, landed)) =
+                    self.behavior
+                        .end_drag(self.last_mono, self.win_vel[1], rect, area, scale)
+                {
+                    let clamped = self.clamped(snap_pos);
+                    if clamped != self.pos {
+                        self.pos = clamped;
+                        effects.push(Effect::MoveWindow { pos: clamped });
+                    }
+                    self.on_landing(landed);
                 }
-                vec![Effect::CaptureMouse { on: false }]
+                effects
             }
             Event::Layout {
                 size,
@@ -172,8 +169,9 @@ impl World {
                         self.wake_behavior(mono);
                         if let Some(action) = say.with {
                             self.stats.apply(action);
-                            if action == Action::Stretch {
-                                self.perform_behavior(crate::behavior::Behavior::Stretch, mono);
+                            self.behavior.note_action(action, mono);
+                            if let Some(behavior) = care_behavior(action) {
+                                self.perform_behavior(behavior, mono);
                             }
                         }
                         // 手动提醒的文字是主人写的，先照说。别的话内核不带，运行时拿着意图去问 mod 的 speech 钩子，
@@ -214,6 +212,9 @@ impl World {
             Event::Action(action) => {
                 if self.onboard.is_none() {
                     self.stats.apply(action);
+                    if let Some(now) = self.last_mono {
+                        self.behavior.note_action(action, now);
+                    }
                 }
                 vec![]
             }
@@ -224,8 +225,8 @@ impl World {
             Event::PasswordFocus { focused, now } => {
                 self.bump_mono(now);
                 self.perception.password_focus = focused;
-                let sleeping = self.behavior.current == Behavior::Sleep;
-                if self.cover.set_password_focus(focused, sleeping, now) {
+                let suppressed = self.behavior.suppresses_password_cover();
+                if self.cover.set_password_focus(focused, suppressed, now) {
                     self.behavior.stop_for_privacy(now);
                     self.sync_external_gaze();
                 }
@@ -256,6 +257,7 @@ impl World {
                     // 用事件带来的时刻。菜单可能开了好一会儿，拿上一拍的时刻当现在，
                     // 气泡的截止时刻会落在菜单打开之前，那句话一帧都显示不出来。
                     self.wake_behavior(now);
+                    self.behavior.note_action(action, now);
                     let effect = self.react(action);
                     return vec![effect];
                 }
@@ -294,7 +296,8 @@ impl World {
                 name,
                 now,
             } => {
-                self.dragging = false;
+                self.bump_mono(now);
+                self.behavior.cancel_physical(now);
                 let area = self.area();
                 let size = self.size;
                 let (st, pos) = OnboardState::new(act, replay, name, area, size, now);

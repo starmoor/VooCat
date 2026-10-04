@@ -254,31 +254,180 @@ impl BehaviorState {
                 pose.pupil_scale = 1.25;
                 pose.fur_puff = 0.32;
             }
+            Behavior::Held => {
+                pose.mode = BodyMode::Stand;
+                pose.prop = Prop::None;
+                pose.dangle = 1.0;
+                pose.spine_arch = -0.18;
+                pose.body_tilt = 0.0;
+                pose.body_squash = 1.06;
+                pose.body_dx = 0.0;
+                pose.body_dy = 0.0;
+                pose.head_dx = 0.0;
+                pose.head_dy = -2.0;
+                pose.head_tilt = 0.0;
+                pose.head_dip = 0.0;
+                pose.hind_antenna = 0.0;
+                pose.tongue_out = 0.0;
+                pose.leg_dx = [0.0; 4];
+                pose.leg_lift = [0.0; 4];
+                pose.paw_lift = [0.0; 2];
+                pose.eye_open = 1.0;
+                pose.ear_l = -14.0;
+                pose.ear_r = -14.0;
+                pose.paw_spread = 0.55;
+                pose.pupil_scale = 1.22;
+                pose.emotion = Emotion::Curious;
+                pose.cover_eyes = 0.0;
+                pose.cover_peek = 0.0;
+            }
+            Behavior::Drop => {
+                pose.mode = BodyMode::Stand;
+                pose.prop = Prop::None;
+                pose.head_dip = 0.0;
+                pose.hind_antenna = 0.0;
+                pose.tongue_out = 0.0;
+                pose.cover_eyes = 0.0;
+                pose.cover_peek = 0.0;
+                if let ActionPayload::Drop {
+                    landing_ms: Some(ms),
+                    impact,
+                    ..
+                } = self.runner.active.payload
+                {
+                    let u = (ms as f32 / DROP_LANDING_MS as f32).clamp(0.0, 1.0);
+                    let cushion = (u * PI).sin() * impact.clamp(0.45, 1.0);
+                    pose.dangle = 0.0;
+                    pose.body_squash = 1.0 - 0.22 * cushion;
+                    pose.body_dy = 5.0 * cushion;
+                    pose.spine_arch = 0.24 * cushion;
+                    pose.head_dy = 4.5 * cushion;
+                    pose.ear_l = -10.0 * cushion;
+                    pose.ear_r = -10.0 * cushion;
+                    pose.tail_lift = 10.0 * cushion;
+                    pose.paw_spread = 0.5 * cushion;
+                } else {
+                    pose.dangle = 0.72;
+                    pose.spine_arch = -0.15;
+                    pose.body_squash = 1.12;
+                    pose.body_dy = -3.0;
+                    pose.head_dy = -2.0;
+                    pose.eye_open = 1.0;
+                    pose.ear_l = -18.0;
+                    pose.ear_r = -18.0;
+                    pose.tail_lift = 24.0;
+                    pose.paw_spread = 0.8;
+                    pose.pupil_scale = 1.28;
+                    pose.emotion = Emotion::Curious;
+                }
+            }
+            Behavior::Groom => {
+                pose.mode = BodyMode::Sit;
+                let total_s = match (self.runner.active.started, self.runner.active.deadline) {
+                    (Some(s), Some(d)) if d > s => (d.0 - s.0) as f32 / 1000.0,
+                    _ => 5.0,
+                };
+                let style = match self.runner.active.payload {
+                    ActionPayload::Groom { style } => style,
+                    _ => GroomStyle::FacePaw,
+                };
+                apply_groom(t, total_s, style, pose);
+            }
+            Behavior::Yawn => {
+                pose.mode = BodyMode::Sit;
+                pose.emotion = Emotion::Sleepy;
+                apply_yawn(t, pose);
+            }
         }
     }
 }
 
-pub(super) fn apply_idle_groom(t: f32, pose: &mut Pose) {
-    let g_t = (t - 8.0).rem_euclid(16.0);
-    let fade_in = (g_t / 0.45).clamp(0.0, 1.0);
-    let fade_out = ((5.0 - g_t) / 0.45).clamp(0.0, 1.0);
+fn apply_groom(t: f32, total_s: f32, style: GroomStyle, pose: &mut Pose) {
+    let fade_in = (t / 0.45).clamp(0.0, 1.0);
+    let fade_out = ((total_s - t) / 0.45).clamp(0.0, 1.0);
     let w = fade_in.min(fade_out);
-    let (dip, hdx, hdy, tilt, tongue, lick_p, leg_push, eye_open) =
-        crate::onboard::groom_lick_cycle(g_t, 1.35, 0.15, false);
-    pose.hind_antenna = ((0.94 + leg_push * 0.05) * w).clamp(0.0, 1.0);
-    pose.paw_spread = 0.85 * w;
-    pose.head_dip = dip * w;
-    pose.head_dx = hdx * w;
-    pose.head_dy = hdy * w;
-    pose.head_tilt = tilt * w;
-    pose.tongue_out = tongue * w;
-    pose.lick_phase = lick_p;
-    pose.eye_open = pose.eye_open * (1.0 - w) + eye_open * w;
-    if w > 0.2 {
-        pose.gaze_x = -0.92;
-        pose.gaze_y = 0.92;
+    match style {
+        GroomStyle::HindLeg => {
+            let (dip, hdx, hdy, tilt, tongue, lick_p, leg_push, eye_open) =
+                crate::onboard::groom_lick_cycle(t, 1.35, 0.15, false);
+            pose.hind_antenna = ((0.94 + leg_push * 0.05) * w).clamp(0.0, 1.0);
+            pose.paw_spread = 0.85 * w;
+            pose.head_dip = dip * w;
+            pose.head_dx = hdx * w;
+            pose.head_dy = hdy * w;
+            pose.head_tilt = tilt * w;
+            pose.tongue_out = tongue * w;
+            pose.lick_phase = lick_p;
+            pose.eye_open = pose.eye_open * (1.0 - w) + eye_open * w;
+            if w > 0.2 {
+                pose.gaze_x = -0.92;
+                pose.gaze_y = 0.92;
+            }
+            pose.ear_l = -12.5 * w;
+            pose.ear_r = -8.0 * w;
+            pose.fur_puff = 0.30 * w;
+        }
+        GroomStyle::FacePaw => {
+            // 抹脸舔爪：周期约 1.4s，前半抬爪舔拭、后半顺着脸颊向下抹。
+            let cycle = (t * TAU / 1.4).rem_euclid(TAU);
+            let lick = (cycle < PI) as i32 as f32;
+            let wave = (cycle).sin().max(0.0);
+            let wipe = (cycle - PI).sin().max(0.0);
+            pose.paw_lift[0] = (9.5 + 3.0 * wave + 2.5 * wipe) * w;
+            pose.paw_spread = (0.35 + 0.35 * wave) * w;
+            pose.head_dip = (0.28 + 0.18 * wipe) * w;
+            pose.head_dx = (2.2 - 1.4 * wipe) * w;
+            pose.head_dy = (2.5 + 2.2 * wipe) * w;
+            pose.head_tilt = (-8.0 * wave + 11.0 * wipe) * w;
+            pose.tongue_out = 0.72 * lick * wave * w;
+            pose.lick_phase = cycle;
+            pose.spine_arch = 0.14 * w;
+            pose.eye_open = pose.eye_open * (1.0 - w) + (0.32 - 0.12 * wipe) * w;
+            pose.ear_l = -8.0 * w;
+            pose.ear_r = -6.0 * w;
+            pose.tail_wag = (t * 1.8).sin() * 9.0;
+            pose.fur_puff = 0.25 * w;
+        }
     }
-    pose.ear_l = -12.5 * w;
-    pose.ear_r = -8.0 * w;
-    pose.fur_puff = 0.30 * w;
+}
+
+fn apply_yawn(t: f32, pose: &mut Pose) {
+    let k = (t * 1000.0 / YAWN_MS as f32).clamp(0.0, 1.0);
+    if k < 0.30 {
+        let s = smoothstep(k / 0.30);
+        pose.body_squash = 1.0 + 0.08 * s;
+        pose.spine_arch = 0.14 * s;
+        pose.head_dy = -2.5 * s;
+        pose.head_tilt = -14.0 * s;
+        pose.ear_l = -12.0 * s;
+        pose.ear_r = -10.0 * s;
+        pose.eye_open = 1.0 - 0.85 * s;
+        pose.tongue_out = 0.35 * s;
+        pose.paw_spread = 0.25 * s;
+    } else if k < 0.72 {
+        let tremble = (t * 30.0).sin() * 0.6;
+        pose.body_squash = 1.08;
+        pose.spine_arch = 0.18;
+        pose.head_dy = -3.0 + tremble * 0.4;
+        pose.head_tilt = -15.0 + tremble;
+        pose.ear_l = -14.0;
+        pose.ear_r = -12.0;
+        pose.eye_open = 0.08;
+        pose.tongue_out = 0.60;
+        pose.paw_spread = 0.35;
+        pose.tail_lift = 8.0;
+    } else {
+        let back = 1.0 - smoothstep((k - 0.72) / 0.28);
+        pose.body_squash = 1.0 + 0.08 * back;
+        pose.spine_arch = 0.18 * back;
+        pose.head_dy = -3.0 * back;
+        pose.head_tilt = -15.0 * back;
+        pose.ear_l = -14.0 * back;
+        pose.ear_r = -12.0 * back;
+        pose.eye_open = 1.0 - 0.92 * back;
+        pose.tongue_out = 0.60 * back;
+        pose.paw_spread = 0.35 * back;
+        pose.tail_lift = 8.0 * back;
+    }
+    pose.fur_puff = 0.22;
 }

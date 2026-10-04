@@ -70,52 +70,75 @@ impl World {
         }
     }
 
+    /// 触发独立的落地扬尘/临时地面特效（950ms）与骨骼回弹冲量。
+    pub(super) fn on_landing(&mut self, landed: LandingEvent) {
+        self.landing_fx_ms = Some(0);
+        self.landing_impact = landed.impact;
+        self.rig_blender
+            .apply_impulse(0.0, 170.0 + 240.0 * landed.impact, 0.0);
+    }
+
     /// 单一行为推进入口：同一 `mono` 下仅执行一次，避免 `Observe` 与 `Tick` 双倍步进。
     pub(super) fn step_actions(&mut self, mono: MonoMs) -> Vec<Effect> {
         let Some(dt) = self.behavior.advance_clock(mono) else {
             return Vec::new();
         };
         self.move_nest_with_the_window();
-        if self.dragging || self.cover.is_active() {
-            return Vec::new();
-        }
         let rect = self.rect();
         let area = self.area();
         let prev_behavior = self.behavior.current;
-        let ctx = BehaviorContext {
-            perception: &self.perception,
-            needs: self.stats.needs(),
-            window: rect,
-            work: area,
-            scale: self.scale,
-            peers: &self.peers,
+        let out = {
+            let ctx = BehaviorContext {
+                perception: &self.perception,
+                needs: self.stats.needs(),
+                personality: self.personality,
+                window: rect,
+                work: area,
+                scale: self.scale,
+                peers: &self.peers,
+            };
+            if self.cover.is_active() {
+                if !self.behavior.is_physical() {
+                    return Vec::new();
+                }
+                self.behavior.tick_physical(mono, dt, &ctx)
+            } else {
+                self.behavior.tick(mono, dt, &ctx)
+            }
         };
         let mut effects = Vec::new();
-        if let Some(pos) = self.behavior.tick(mono, dt, &ctx) {
+        if let Some(pos) = out.move_to {
             let pos = clamp_point(pos, &area, &rect);
             if pos != self.pos {
                 self.pos = pos;
                 effects.push(Effect::MoveWindow { pos });
             }
         }
+        if let Some(landed) = out.landed {
+            self.on_landing(landed);
+        }
         if self.behavior.current == Behavior::Nuzzle && prev_behavior != Behavior::Nuzzle {
             self.stats.apply(Action::Pet);
+            self.behavior.note_action(Action::Pet, mono);
+        }
+        if prev_behavior.is_physical() && !self.behavior.is_physical() {
+            self.sync_password_cover(mono);
         }
         effects
     }
 
-    /// 瞬移、布局变更或切换开箱时清零速度与坠落状态，避免产生虚假惯性冲量。
+    /// 瞬移、布局变更或切换开箱时清零速度与下落惯性，避免产生虚假冲量。
     pub(super) fn reset_motion(&mut self) {
         self.prev_pos = self.pos;
         self.win_vel = [0.0, 0.0];
-        self.fall_target_y = None;
-        self.fall_vy = 0.0;
+        self.behavior.zero_drop_velocity();
     }
 
     pub(super) fn wake_behavior(&mut self, now: MonoMs) {
         let ctx = BehaviorContext {
             perception: &self.perception,
             needs: self.stats.needs(),
+            personality: self.personality,
             window: self.rect(),
             work: self.area(),
             scale: self.scale,
@@ -128,6 +151,7 @@ impl World {
         let ctx = BehaviorContext {
             perception: &self.perception,
             needs: self.stats.needs(),
+            personality: self.personality,
             window: self.rect(),
             work: self.area(),
             scale: self.scale,
@@ -146,10 +170,10 @@ impl World {
         }
     }
 
-    /// 睡着时密码框聚焦不叫醒猫；若密码框一直没失焦而猫后来醒了，立刻补上捂眼。
+    /// 睡着/拖拽/下落时密码框聚焦不中断；若密码框一直没失焦而猫回到普通态，立刻补上捂眼。
     pub(super) fn sync_password_cover(&mut self, now: MonoMs) {
         if self.perception.password_focus
-            && self.behavior.current != Behavior::Sleep
+            && !self.behavior.suppresses_password_cover()
             && !self.cover.is_covering()
             && self.cover.set_password_focus(true, false, now)
         {
@@ -166,7 +190,7 @@ impl World {
     /// 点击穿透只在“已知光标压在透明处且没在拖动”时打开。光标位置未知时保持可点，
     /// 免得启动瞬间猫点不动。状态没变就不发效果。
     pub(super) fn sync_click_through(&mut self) -> Vec<Effect> {
-        let want = self.cursor.is_some() && !self.dragging && !self.on_body;
+        let want = self.cursor.is_some() && !self.behavior.is_held() && !self.on_body;
         if want == self.click_through {
             vec![]
         } else {

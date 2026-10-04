@@ -147,34 +147,37 @@ fn password_focus_does_not_wake_a_sleeping_cat() {
     }
     w.handle(Event::Action(crate::stats::Action::Eat));
     w.handle(Event::Action(crate::stats::Action::Drink));
-    w.handle(Event::Observe {
-        now: UnixMs(100),
-        mono: MonoMs(100),
-        idle_ms: 0,
-        offset_secs: 8 * 3600,
-    });
-    w.handle(Event::Observe {
-        now: UnixMs(200),
-        mono: MonoMs(200),
-        idle_ms: 0,
-        offset_secs: 8 * 3600,
-    });
+    let mut mono = 100;
+    for _ in 0..30 {
+        w.handle(Event::Observe {
+            now: UnixMs(mono),
+            mono: MonoMs(mono),
+            idle_ms: 0,
+            offset_secs: 8 * 3600,
+        });
+        if w.behavior() == Behavior::Sleep {
+            break;
+        }
+        mono += 100;
+    }
     assert_eq!(w.behavior(), Behavior::Sleep);
 
     w.handle(Event::PasswordFocus {
         focused: true,
-        now: MonoMs(250),
+        now: MonoMs(mono + 50),
     });
     assert_eq!(w.behavior(), Behavior::Sleep, "睡着的猫不能被密码框叫醒");
     assert_eq!(w.cover_phase(), CoverPhase::Off);
-    assert_eq!(w.pose(MonoMs(300)).cover_eyes, 0.0);
+    assert_eq!(w.pose(MonoMs(mono + 100)).cover_eyes, 0.0);
 
     // 密码框仍聚焦期间如果猫醒了，下一拍立刻补上捂眼。
     w.handle(Event::Menu {
         item: 0,
-        now: MonoMs(350),
+        now: MonoMs(mono + 150),
     });
     assert_ne!(w.behavior(), Behavior::Sleep);
-    w.handle(Event::Tick { now: MonoMs(400) });
+    w.handle(Event::Tick {
+        now: MonoMs(mono + 200),
+    });
     assert_eq!(w.cover_phase(), CoverPhase::Covering);
 }

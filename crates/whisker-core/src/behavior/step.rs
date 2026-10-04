@@ -1,24 +1,32 @@
-//! 行为状态机的状态进入、单拍推进与同伴查找。
+//! 行为状态机的状态进入、单拍推进（含拎起/下落物理）与同伴查找。
 
 use super::*;
 
 impl BehaviorState {
     pub(super) fn enter_idle(&mut self, now: MonoMs) {
+        let preserve_wander = matches!(
+            self.current,
+            Behavior::Groom | Behavior::Yawn | Behavior::Stretch
+        );
         let extra = self.next_rand() % IDLE_MAX_EXTRA_MS;
         let deadline = MonoMs(now.0.saturating_add(IDLE_MIN_MS + extra));
         self.runner.active = ActiveAction::idle(now, deadline);
         self.current = Behavior::Idle;
-        self.wander_idle_ms = 0;
-        self.wander_target_ms = self.roll_wander_target();
+        if !preserve_wander {
+            self.wander_idle_ms = 0;
+            self.wander_target_ms = self.roll_wander_target();
+        }
     }
 
-    pub(super) fn enter_step(&mut self, step: PlanStep, now: MonoMs, ctx: &Context) {
+    pub(super) fn enter_step(&mut self, mut step: PlanStep, now: MonoMs, ctx: &Context) {
         let next = step.behavior;
         if next == Behavior::Idle {
             self.enter_idle(now);
             return;
         }
-        self.wander_idle_ms = 0;
+        if !matches!(next, Behavior::Groom | Behavior::Yawn | Behavior::Stretch) {
+            self.wander_idle_ms = 0;
+        }
         self.runner.cooldowns.mark_action_started(next, now);
         self.runner.last_non_idle = Some((next, now));
 
@@ -53,6 +61,31 @@ impl BehaviorState {
             Behavior::Stretch => Some(MonoMs(now.0.saturating_add(STRETCH_MS))),
             Behavior::Greet => Some(MonoMs(now.0.saturating_add(PEER_GREET_MS))),
             Behavior::Nuzzle => Some(MonoMs(now.0.saturating_add(PEER_NUZZLE_MS))),
+            Behavior::Groom => {
+                if !matches!(step.payload, ActionPayload::Groom { .. }) {
+                    step.payload = ActionPayload::Groom {
+                        style: self.roll_groom_style(),
+                    };
+                }
+                self.runner
+                    .cooldowns
+                    .set_action_cooldown(Behavior::Groom, now, GROOM_COOLDOWN_MS);
+                let dur = GROOM_MIN_MS + self.next_rand() % GROOM_MAX_EXTRA_MS;
+                Some(MonoMs(now.0.saturating_add(dur)))
+            }
+            Behavior::Yawn => {
+                self.runner
+                    .cooldowns
+                    .set_action_cooldown(Behavior::Yawn, now, YAWN_COOLDOWN_MS);
+                Some(MonoMs(now.0.saturating_add(YAWN_MS)))
+            }
+            Behavior::Held => {
+                if !matches!(step.payload, ActionPayload::Held { .. }) {
+                    step.payload = ActionPayload::Held { struggled: false };
+                }
+                None
+            }
+            Behavior::Drop => None,
             Behavior::Walk => {
                 let here = Point::new(ctx.window.x, ctx.window.y);
                 let to = match step.payload {
@@ -83,60 +116,103 @@ impl BehaviorState {
         self.current = next;
     }
 
-    /// 推进当前非 `Idle` 动作，返回 `(新窗口位置, 本拍结果)`。
+    /// 推进当前非 `Idle` 动作，返回 `(单拍输出, 本拍结果)`。
     pub(super) fn tick_active(
         &mut self,
         now: MonoMs,
-        dt: f32,
+        dt_clamped: u64,
         ctx: &Context,
         policy: AmbientPolicy,
         just_entered: bool,
-    ) -> (Option<Point>, StepOutcome) {
+    ) -> (TickOutput, StepOutcome) {
         let here = Point::new(ctx.window.x, ctx.window.y);
         let scale = safe_scale(ctx.scale);
+        let dt = dt_clamped as f32 / 1000.0;
         let expired = self.runner.active.is_expired(now);
         let quiet = policy == AmbientPolicy::Quiet;
+        let none = TickOutput::default();
 
         match self.current {
-            Behavior::Idle => (None, StepOutcome::Continue),
+            Behavior::Idle => (none, StepOutcome::Continue),
+            Behavior::Held => {
+                self.runner.active.phase += dt;
+                (none, StepOutcome::Continue)
+            }
+            Behavior::Drop => self.tick_drop(now, dt_clamped, ctx),
             Behavior::Sleep => {
                 if self.runner.active.elapsed_ms(now) >= self.sleep_budget_ms
                     || (expired && ctx.needs.fatigue < 8.0)
                 {
-                    (
-                        None,
-                        StepOutcome::Transition(PlanStep::new(
+                    self.runner
+                        .cooldowns
+                        .mark_action_completed(Behavior::Sleep, now);
+                    let insert_yawn = (self.next_rand() % 100) < 30;
+                    if insert_yawn {
+                        let _ = self.runner.plan.push(PlanStep::new(
                             Behavior::Stretch,
                             ActionPayload::None,
                             StepFail::Abort,
-                        )),
-                    )
+                        ));
+                        (
+                            none,
+                            StepOutcome::Transition(PlanStep::new(
+                                Behavior::Yawn,
+                                ActionPayload::None,
+                                StepFail::Abort,
+                            )),
+                        )
+                    } else {
+                        (
+                            none,
+                            StepOutcome::Transition(PlanStep::new(
+                                Behavior::Stretch,
+                                ActionPayload::None,
+                                StepFail::Abort,
+                            )),
+                        )
+                    }
                 } else {
-                    (None, StepOutcome::Continue)
+                    (none, StepOutcome::Continue)
                 }
             }
             Behavior::Stretch | Behavior::Pounce => {
                 let outcome = if expired {
+                    self.runner
+                        .cooldowns
+                        .mark_action_completed(self.current, now);
                     StepOutcome::Done
                 } else {
                     StepOutcome::Continue
                 };
-                (None, outcome)
+                (none, outcome)
+            }
+            Behavior::Groom | Behavior::Yawn => {
+                if expired {
+                    self.runner
+                        .cooldowns
+                        .mark_action_completed(self.current, now);
+                    (none, StepOutcome::Done)
+                } else {
+                    (none, StepOutcome::Continue)
+                }
             }
             Behavior::Type => {
                 if expired {
-                    (None, StepOutcome::Done)
+                    self.runner
+                        .cooldowns
+                        .mark_action_completed(Behavior::Type, now);
+                    (none, StepOutcome::Done)
                 } else {
                     self.runner.active.phase += dt * 14.0;
-                    (None, StepOutcome::Continue)
+                    (none, StepOutcome::Continue)
                 }
             }
             Behavior::Watch => {
                 if quiet || expired {
-                    (None, StepOutcome::Done)
+                    (none, StepOutcome::Done)
                 } else if self.interest >= 1.0 && ctx.perception.input_available {
                     (
-                        None,
+                        none,
                         StepOutcome::Transition(PlanStep::new(
                             Behavior::ChaseCursor,
                             ActionPayload::None,
@@ -144,12 +220,12 @@ impl BehaviorState {
                         )),
                     )
                 } else {
-                    (None, StepOutcome::Continue)
+                    (none, StepOutcome::Continue)
                 }
             }
             Behavior::Walk => {
                 let Some(to) = self.runner.active.walk_target() else {
-                    return (None, StepOutcome::Failed);
+                    return (none, StepOutcome::Failed);
                 };
                 let to_nest = self.runner.active.is_walking_to_nest();
                 let thresh = (6.0 * scale).round().max(1.0) as i64;
@@ -157,10 +233,10 @@ impl BehaviorState {
                     && (i64::from(to.y) - i64::from(here.y)).abs() <= thresh;
                 if !just_entered {
                     if arrived {
-                        return (None, StepOutcome::Done);
+                        return (none, StepOutcome::Done);
                     }
                     if expired && !to_nest {
-                        return (None, StepOutcome::Failed);
+                        return (none, StepOutcome::Failed);
                     }
                 }
                 // 纯竖直的一步没有左右可言，保持原来的朝向。
@@ -169,17 +245,23 @@ impl BehaviorState {
                 }
                 self.runner.active.phase += dt * 9.0;
                 let (new, _) = step_toward(here, to, WALK_SPEED * scale * dt);
-                (Some(new), StepOutcome::Continue)
+                (
+                    TickOutput {
+                        move_to: Some(new),
+                        landed: None,
+                    },
+                    StepOutcome::Continue,
+                )
             }
             Behavior::ChaseCursor => {
                 if quiet || expired {
                     // 耐心用完清零兴趣与停留，避免发呆一拍又追上去。
                     self.interest = 0.0;
                     self.near_cursor_ms = 0;
-                    return (None, StepOutcome::Done);
+                    return (none, StepOutcome::Done);
                 }
                 let Some(cursor) = ctx.perception.cursor else {
-                    return (None, StepOutcome::Continue);
+                    return (none, StepOutcome::Continue);
                 };
                 let target = Point::new(
                     cursor.x.saturating_sub((HEAD_CENTER.0 * scale) as i32),
@@ -192,7 +274,7 @@ impl BehaviorState {
                 let (new, _) = step_toward(here, target, CHASE_SPEED * scale * dt);
                 if (i64::from(target.x) - i64::from(here.x)).abs() as f32 <= POUNCE_RANGE * scale {
                     (
-                        None,
+                        none,
                         StepOutcome::Transition(PlanStep::new(
                             Behavior::Pounce,
                             ActionPayload::None,
@@ -200,12 +282,18 @@ impl BehaviorState {
                         )),
                     )
                 } else {
-                    (Some(new), StepOutcome::Continue)
+                    (
+                        TickOutput {
+                            move_to: Some(new),
+                            landed: None,
+                        },
+                        StepOutcome::Continue,
+                    )
                 }
             }
             Behavior::Greet => {
                 let Some(peer) = self.find_peer(ctx).cloned() else {
-                    return (None, StepOutcome::Failed);
+                    return (none, StepOutcome::Failed);
                 };
                 self.update_peer_head(peer.head);
                 self.facing_left = peer.head.x < ctx.window.center().x;
@@ -216,7 +304,7 @@ impl BehaviorState {
                         Behavior::ChasePeer
                     };
                     (
-                        None,
+                        none,
                         StepOutcome::Transition(PlanStep::new(
                             next,
                             ActionPayload::Peer {
@@ -227,7 +315,7 @@ impl BehaviorState {
                         )),
                     )
                 } else {
-                    (None, StepOutcome::Continue)
+                    (none, StepOutcome::Continue)
                 }
             }
             Behavior::ChasePeer => {
@@ -235,7 +323,7 @@ impl BehaviorState {
                     self.runner
                         .cooldowns
                         .set_peer_cooldown(now, PEER_COOLDOWN_MS);
-                    return (None, StepOutcome::Done);
+                    return (none, StepOutcome::Done);
                 };
                 self.update_peer_head(peer.head);
                 let offset = (PEER_STOP_OFFSET * scale).round() as i32;
@@ -254,11 +342,15 @@ impl BehaviorState {
                 }
                 self.runner.active.phase += dt * 16.0;
                 let (new, arrived) = step_toward(here, target, CHASE_SPEED * 0.85 * scale * dt);
+                let out = TickOutput {
+                    move_to: Some(new),
+                    landed: None,
+                };
                 if within_nuzzle_range(new, &peer, scale) {
                     let new_center_x = new.x.saturating_add(ctx.window.w / 2);
                     self.facing_left = peer.head.x < new_center_x;
                     return (
-                        Some(new),
+                        out,
                         StepOutcome::Transition(PlanStep::new(
                             Behavior::Nuzzle,
                             ActionPayload::Peer {
@@ -273,9 +365,9 @@ impl BehaviorState {
                     self.runner
                         .cooldowns
                         .set_peer_cooldown(now, PEER_COOLDOWN_MS);
-                    return (Some(new), StepOutcome::Done);
+                    return (out, StepOutcome::Done);
                 }
-                (Some(new), StepOutcome::Continue)
+                (out, StepOutcome::Continue)
             }
             Behavior::Nuzzle => {
                 if let Some(peer) = self.find_peer(ctx).cloned() {
@@ -286,12 +378,111 @@ impl BehaviorState {
                     self.runner
                         .cooldowns
                         .set_peer_cooldown(now, PEER_COOLDOWN_MS);
-                    (None, StepOutcome::Done)
+                    self.runner
+                        .cooldowns
+                        .mark_action_completed(Behavior::Nuzzle, now);
+                    (none, StepOutcome::Done)
                 } else {
-                    (None, StepOutcome::Continue)
+                    (none, StepOutcome::Continue)
                 }
             }
         }
+    }
+
+    /// 推进 `Drop`：空中受重力落到当前屏 `floor_y`，触地后走完 180ms 压扁缓冲。
+    fn tick_drop(
+        &mut self,
+        now: MonoMs,
+        dt_clamped: u64,
+        ctx: &Context,
+    ) -> (TickOutput, StepOutcome) {
+        let ActionPayload::Drop {
+            vx,
+            vy,
+            start_y,
+            from_struggle,
+            landing_ms,
+            impact,
+        } = &mut self.runner.active.payload
+        else {
+            return (TickOutput::default(), StepOutcome::Done);
+        };
+
+        if let Some(ms) = landing_ms {
+            let next = ms.saturating_add(dt_clamped);
+            if next >= DROP_LANDING_MS {
+                self.runner
+                    .cooldowns
+                    .mark_action_completed(Behavior::Drop, now);
+                return (TickOutput::default(), StepOutcome::Done);
+            }
+            *ms = next;
+            return (TickOutput::default(), StepOutcome::Continue);
+        }
+
+        if dt_clamped == 0 {
+            return (TickOutput::default(), StepOutcome::Continue);
+        }
+
+        let phys_dt = (dt_clamped as f32 / 1000.0).min(0.05);
+        let s = safe_scale(ctx.scale);
+        let floor = floor_y(&ctx.work, &ctx.window);
+        let max_x = ctx
+            .work
+            .x
+            .saturating_add(ctx.work.w.saturating_sub(ctx.window.w).max(0));
+
+        if !vx.is_finite() {
+            *vx = 0.0;
+        }
+        if !vy.is_finite() {
+            *vy = 0.0;
+        }
+        *vy = (*vy + FALL_G * s * phys_dt).min(MAX_FALL_VY * s);
+        *vx *= (-2.5 * phys_dt).exp();
+
+        let raw_x = (ctx.window.x as f32 + *vx * phys_dt).round() as i32;
+        let clamped_x = raw_x.clamp(ctx.work.x, max_x);
+        if (clamped_x == ctx.work.x && *vx < 0.0) || (clamped_x == max_x && *vx > 0.0) {
+            *vx = 0.0;
+        }
+
+        let mut next_y = (ctx.window.y as f32 + *vy * phys_dt).round() as i32;
+        if next_y <= ctx.work.y {
+            next_y = ctx.work.y;
+            *vy = vy.max(0.0);
+        }
+
+        if next_y >= floor {
+            let imp = (*vy / (580.0 * s)).clamp(0.45, 1.0);
+            let drop_height_logical = floor.saturating_sub(*start_y).max(0) as f32 / s;
+            let struggled = *from_struggle;
+            *vx = 0.0;
+            *vy = 0.0;
+            *landing_ms = Some(0);
+            *impact = imp;
+            return (
+                TickOutput {
+                    move_to: Some(Point::new(clamped_x, floor)),
+                    landed: Some(LandingEvent {
+                        impact: imp,
+                        drop_height_logical,
+                        from_struggle: struggled,
+                    }),
+                },
+                StepOutcome::Continue,
+            );
+        }
+
+        let moved = (clamped_x != ctx.window.x || next_y != ctx.window.y)
+            .then_some(Point::new(clamped_x, next_y));
+        (
+            TickOutput {
+                move_to: moved,
+                landed: None,
+            },
+            StepOutcome::Continue,
+        )
     }
 
     fn update_peer_head(&mut self, head: Point) {

@@ -62,7 +62,7 @@ fn coming_back_at_lunch_asks_for_the_lunch_line() {
 }
 
 /// 玩到累坏，吃饱喝足，回窝睡着。此时疲劳 90 多，只靠 `wake` 叫醒撑不过一拍。
-fn asleep() -> World {
+fn asleep() -> (World, u64) {
     let mut w = world();
     observe(&mut w, NOON, 0, 0);
     observe(&mut w, NOON + 100, 100, 0);
@@ -72,19 +72,25 @@ fn asleep() -> World {
     }
     let _ = w.handle(Event::Action(crate::stats::Action::Eat));
     let _ = w.handle(Event::Action(crate::stats::Action::Drink));
-    observe(&mut w, NOON + 200, 200, 0);
-    observe(&mut w, NOON + 300, 300, 0);
+    let mut mono = 200;
+    for _ in 0..30 {
+        observe(&mut w, NOON + mono, mono, 0);
+        if w.behavior() == Behavior::Sleep {
+            break;
+        }
+        mono += 100;
+    }
     assert_eq!(w.behavior(), Behavior::Sleep, "{:?}", w.needs());
-    w
+    (w, mono)
 }
 
 #[test]
 fn stretch_reminder_wakes_a_sleeping_cat() {
-    let mut w = asleep();
+    let (mut w, start) = asleep();
     // 主人一直在工作，每秒一拍走一小时。感知层的时长每拍最多记五秒，所以要老老实实走。
     let mut woken_at = None;
     for i in 1..=3600u64 {
-        let mono = 300 + i * 1000;
+        let mono = start + i * 1000;
         let now = NOON + mono;
         let _ = w.handle(Event::Focus {
             exe: "VS Code".into(),
@@ -138,18 +144,17 @@ fn a_menu_pick_after_a_long_pause_hands_out_a_speech_intent_at_once() {
 #[test]
 fn speaking_wakes_a_sleeping_cat() {
     // 大模型隔了几秒才接话，那时猫可能已经回窝睡着。闭着眼说话不像话，说话先坐起来。
-    let mut w = asleep();
-    w.say("主人回来啦", MonoMs(300), 5000);
+    let (mut w, start) = asleep();
+    w.say("主人回来啦", MonoMs(start), 5000);
     assert_ne!(w.behavior(), Behavior::Sleep);
-    assert_eq!(w.speech(MonoMs(300)), Some("主人回来啦"));
+    assert_eq!(w.speech(MonoMs(start)), Some("主人回来啦"));
 }
 
 #[test]
 fn a_speaking_cat_stays_up_until_it_finishes() {
     // 光叫醒一下没用：疲劳还在，不拦的话第二拍它就回窝，气泡对着闭眼的猫挂满五秒。
-    let mut w = asleep();
-    w.say("主人回来啦", MonoMs(300), 5000);
-    let mut mono = 300;
+    let (mut w, mut mono) = asleep();
+    w.say("主人回来啦", MonoMs(mono), 5000);
     for _ in 0..200 {
         mono += 83;
         observe(&mut w, NOON + mono, mono, 0);
@@ -185,10 +190,16 @@ fn reaching_the_nest_mid_sentence_does_not_sleep() {
         stat: crate::stats::Stat::Fatigue,
         amount: 80.0,
     }]);
-    observe(&mut w, NOON, 0, 0);
-    assert_eq!(w.behavior(), Behavior::Walk);
-    w.say("主人回来啦", MonoMs(0), 5000);
     let mut mono = 0;
+    for _ in 0..20 {
+        observe(&mut w, NOON + mono, mono, 0);
+        if w.behavior() == Behavior::Walk {
+            break;
+        }
+        mono += 100;
+    }
+    assert_eq!(w.behavior(), Behavior::Walk);
+    w.say("主人回来啦", MonoMs(mono), 5000);
     let (mut sat_at_nest, mut slept_early) = (false, false);
     for _ in 0..200 {
         mono += 83;

@@ -7,8 +7,6 @@ impl World {
     pub(super) fn frame_interval(&self) -> u64 {
         let tier = self.behavior.frame_rate_tier();
         if self.onboard.is_some()
-            || self.dragging
-            || self.fall_target_y.is_some()
             || self.landing_fx_ms.is_some()
             || tier == FrameRateTier::Full60
             || self.cover.is_animating(self.last_tick)
@@ -61,54 +59,6 @@ impl World {
         }
         let mut pose = self.behavior.pose(now, &self.anim.pose(now));
         pose.collar = self.collar;
-        if self.dragging {
-            pose.mode = crate::pose::BodyMode::Stand;
-            pose.prop = crate::pose::Prop::None;
-            pose.dangle = 1.0;
-            pose.spine_arch = -0.18;
-            pose.body_tilt = 0.0;
-            pose.body_squash = 1.06;
-            pose.body_dx = 0.0;
-            pose.body_dy = 0.0;
-            pose.head_dx = 0.0;
-            pose.head_dy = -2.0;
-            pose.head_tilt = 0.0;
-            pose.head_dip = 0.0;
-            pose.hind_antenna = 0.0;
-            pose.tongue_out = 0.0;
-            pose.leg_dx = [0.0; 4];
-            pose.leg_lift = [0.0; 4];
-            pose.paw_lift = [0.0; 2];
-            pose.eye_open = 1.0;
-            pose.ear_l = -14.0;
-            pose.ear_r = -14.0;
-            pose.paw_spread = 0.55;
-            pose.pupil_scale = 1.22;
-            pose.emotion = crate::pose::Emotion::Curious;
-            pose.cover_eyes = 0.0;
-            pose.cover_peek = 0.0;
-            return pose;
-        }
-        if self.fall_target_y.is_some() {
-            pose.mode = crate::pose::BodyMode::Stand;
-            pose.prop = crate::pose::Prop::None;
-            pose.dangle = 0.72;
-            pose.spine_arch = -0.15;
-            pose.body_squash = 1.12;
-            pose.body_dy = -3.0;
-            pose.head_dy = -2.0;
-            pose.head_dip = 0.0;
-            pose.hind_antenna = 0.0;
-            pose.tongue_out = 0.0;
-            pose.eye_open = 1.0;
-            pose.ear_l = -18.0;
-            pose.ear_r = -18.0;
-            pose.tail_lift = 24.0;
-            pose.paw_spread = 0.8;
-            pose.pupil_scale = 1.28;
-            pose.emotion = crate::pose::Emotion::Curious;
-            return pose;
-        }
         if let Some(ms) = self.landing_fx_ms {
             let t = ms as f32;
             // 落地瞬间显现临时地面，短暂停留后柔和渐隐消失；扬尘在前 420ms 散开。
@@ -123,7 +73,7 @@ impl World {
             pose.ground_alpha = ground_alpha;
             pose.landing_dust = dust;
         }
-        if self.cover.is_active() {
+        if self.cover.is_active() && !self.behavior.is_physical() {
             let (cover_eyes, cover_peek) = self.cover.pose_values(now);
             pose.mode = crate::pose::BodyMode::Sit;
             pose.prop = crate::pose::Prop::None;

@@ -10,11 +10,12 @@ use crate::{
     geom::{Point, Rect},
     perceive::Perception,
     pose::{BodyMode, CAT_TOP, Emotion, HEAD_CENTER, Pose, Prop},
-    stats::Needs,
+    stats::{Action, Needs, Personality},
     time::MonoMs,
 };
 
 mod geom;
+mod modulate;
 mod poses;
 mod select;
 pub mod spec;
@@ -30,8 +31,8 @@ pub use spec::{
 };
 use state::StepOutcome;
 pub use state::{
-    ActionPayload, ActionPlan, ActionRequest, ActionRunner, ActiveAction, CooldownBook,
-    MAX_PLAN_STEPS, PlanStep, StepFail, WalkPurpose,
+    ActionPayload, ActionPlan, ActionRequest, ActionRunner, ActiveAction, CooldownBook, GroomStyle,
+    LandingEvent, MAX_PLAN_STEPS, PlanStep, StepFail, TickOutput, WalkPurpose,
 };
 use wander::WANDER_RARE_MIN_MS;
 pub use wander::WanderFrequency;
@@ -61,6 +62,22 @@ pub enum Behavior {
     Greet,
     /// 跑到同伴身边蹭一蹭。
     Nuzzle,
+    /// 被用户拎起拖拽悬空。
+    Held,
+    /// 松手后受重力下落并完成落地压扁缓冲。
+    Drop,
+    /// 自主或触发的理毛（抹脸舔爪 / 竖腿舔毛）。
+    Groom,
+    /// 困倦或醒来时打哈欠。
+    Yawn,
+}
+
+/// 照顾动作到对应主行为的薄映射（R9b 先仅映射 `Stretch`，其余保留冲量与说话）。
+pub fn care_behavior(action: Action) -> Option<Behavior> {
+    match action {
+        Action::Stretch => Some(Behavior::Stretch),
+        _ => None,
+    }
 }
 
 impl Behavior {
@@ -108,12 +125,24 @@ const PEER_STOP_OFFSET: f32 = 148.0;
 const PEER_GREET_MS: u64 = 1600;
 const PEER_NUZZLE_MS: u64 = 2200;
 const PEER_COOLDOWN_MS: u64 = 25_000;
+pub(super) const GROOM_MIN_MS: u64 = 4500;
+pub(super) const GROOM_MAX_EXTRA_MS: u64 = 2500;
+pub(super) const GROOM_COOLDOWN_MS: u64 = 35_000;
+pub(super) const YAWN_MS: u64 = 1400;
+pub(super) const YAWN_COOLDOWN_MS: u64 = 40_000;
+/// 下落重力与速度限制（逻辑像素，实际步进乘 `safe_scale`）。
+pub(super) const FALL_G: f32 = 1800.0;
+pub(super) const MAX_FALL_VY: f32 = 1400.0;
+const MAX_RELEASE_VY: f32 = 650.0;
+const DROP_SNAP_PX: f32 = 4.0;
+pub(super) const DROP_LANDING_MS: u64 = 180;
 
 /// 一拍里行为层需要知道的现状。
 #[derive(Debug, Clone)]
 pub struct Context<'a> {
     pub perception: &'a Perception,
     pub needs: Needs,
+    pub personality: Personality,
     /// 窗口此刻的矩形。
     pub window: Rect,
     /// 可活动范围。
@@ -148,6 +177,9 @@ pub struct BehaviorState {
     /// 朝向。走动、追、扑按前进方向；其余行为在 World 里从动画层同步过来。
     pub facing_left: bool,
     pub bubble: Option<Bubble>,
+    /// 最近一次被摸头与进食的单调时刻（初始 `None`，避免 `MonoMs(0)` 误判 60s 窗口）。
+    last_pet_at: Option<MonoMs>,
+    last_eat_at: Option<MonoMs>,
     /// 窝：趴在窝里时窗口左上角的位置。
     pub nest: Point,
     rng: u64,
@@ -171,6 +203,8 @@ impl BehaviorState {
             wander_target_ms: WANDER_RARE_MIN_MS,
             facing_left: false,
             bubble: None,
+            last_pet_at: None,
+            last_eat_at: None,
             nest,
             rng: seed | 1,
         };
@@ -226,9 +260,9 @@ impl BehaviorState {
         self.submit_external(behavior, now, ctx);
     }
 
-    /// 输密码捂眼时立刻停下当前活动并保持安静，不叫醒睡着的猫。
+    /// 输密码捂眼时立刻停下当前活动并保持安静；睡觉、被拎起与下落不被中断。
     pub fn stop_for_privacy(&mut self, now: MonoMs) {
-        if self.current == Behavior::Sleep {
+        if self.current.suppresses_password_cover() {
             return;
         }
         self.runner.clear_queue();
@@ -239,6 +273,132 @@ impl BehaviorState {
         self.near_cursor_ms = 0;
         self.active_ms = 0;
         self.bubble = None;
+    }
+
+    /// 记录一次照顾动作，供 `Groom` / 微动作 60 秒窗口调制。
+    pub fn note_action(&mut self, action: Action, now: MonoMs) {
+        match action {
+            Action::Pet => self.last_pet_at = Some(now),
+            Action::Eat | Action::Snack => self.last_eat_at = Some(now),
+            _ => {}
+        }
+    }
+
+    /// 左键拎起：清空当前计划并立刻进入 `Held`（`started` 取最近已知 `MonoMs`）。
+    pub fn start_drag(&mut self, now: Option<MonoMs>) {
+        if self.current == Behavior::Held {
+            return;
+        }
+        self.runner.plan.clear();
+        self.runner.active = ActiveAction {
+            behavior: Behavior::Held,
+            started: now,
+            deadline: None,
+            phase: 0.0,
+            on_fail: StepFail::Abort,
+            payload: ActionPayload::Held { struggled: false },
+        };
+        self.current = Behavior::Held;
+        self.interest = 0.0;
+        self.near_cursor_ms = 0;
+        self.wander_idle_ms = 0;
+    }
+
+    /// 左键松手：从 `Held` 进入 `Drop`。若已在地面线 `round(4*scale)` 内则立刻吸附并开始 180ms 压扁缓冲。
+    pub fn end_drag(
+        &mut self,
+        now: Option<MonoMs>,
+        win_vel_y_logical: f32,
+        window: Rect,
+        work: Rect,
+        scale: f32,
+    ) -> Option<(Point, LandingEvent)> {
+        let ActionPayload::Held { struggled } = self.runner.active.payload else {
+            return None;
+        };
+        let s = safe_scale(scale);
+        let floor = floor_y(&work, &window);
+        let raw_vy = if win_vel_y_logical.is_finite() {
+            win_vel_y_logical * s
+        } else {
+            0.0
+        };
+        let vy = raw_vy.clamp(0.0, MAX_RELEASE_VY * s);
+        let snap_dist = (DROP_SNAP_PX * s).round() as i32;
+        if floor.saturating_sub(window.y) <= snap_dist {
+            let impact = (vy / (580.0 * s)).clamp(0.45, 1.0);
+            let drop_height_logical = floor.saturating_sub(window.y).max(0) as f32 / s;
+            self.runner.active = ActiveAction {
+                behavior: Behavior::Drop,
+                started: now,
+                deadline: None,
+                phase: 0.0,
+                on_fail: StepFail::Abort,
+                payload: ActionPayload::Drop {
+                    vx: 0.0,
+                    vy: 0.0,
+                    start_y: window.y,
+                    from_struggle: struggled,
+                    landing_ms: Some(0),
+                    impact,
+                },
+            };
+            self.current = Behavior::Drop;
+            Some((
+                Point::new(window.x, floor),
+                LandingEvent {
+                    impact,
+                    drop_height_logical,
+                    from_struggle: struggled,
+                },
+            ))
+        } else {
+            self.runner.active = ActiveAction {
+                behavior: Behavior::Drop,
+                started: now,
+                deadline: None,
+                phase: 0.0,
+                on_fail: StepFail::Abort,
+                payload: ActionPayload::Drop {
+                    vx: 0.0,
+                    vy,
+                    start_y: window.y,
+                    from_struggle: struggled,
+                    landing_ms: None,
+                    impact: 0.0,
+                },
+            };
+            self.current = Behavior::Drop;
+            None
+        }
+    }
+
+    /// 退出物理强制态（用于开箱启动或读档恢复）。
+    pub fn cancel_physical(&mut self, now: MonoMs) {
+        if self.current.is_physical() {
+            self.runner.clear_queue();
+            self.enter_idle(now);
+        }
+    }
+
+    /// 布局切换或瞬移时清零下落速度，避免跨屏产生虚假惯性。
+    pub fn zero_drop_velocity(&mut self) {
+        if let ActionPayload::Drop { vx, vy, .. } = &mut self.runner.active.payload {
+            *vx = 0.0;
+            *vy = 0.0;
+        }
+    }
+
+    pub fn is_held(&self) -> bool {
+        self.current == Behavior::Held
+    }
+
+    pub fn is_physical(&self) -> bool {
+        self.current.is_physical()
+    }
+
+    pub fn suppresses_password_cover(&self) -> bool {
+        self.current.suppresses_password_cover()
     }
 
     /// 当前是否正在回窝行走。
@@ -254,6 +414,14 @@ impl BehaviorState {
         ) && let Some((_, head)) = self.runner.active.peer()
         {
             return GazeOverride::Point(head);
+        }
+        if matches!(
+            self.runner.active.payload,
+            ActionPayload::Groom {
+                style: GroomStyle::HindLeg
+            }
+        ) {
+            return GazeOverride::Fixed(-0.92, 0.92);
         }
         self.current.base_gaze_override()
     }
@@ -273,13 +441,9 @@ impl BehaviorState {
         self.current.spec().heading != HeadingOwner::AnimCursor
     }
 
-    /// 是否正在坐着竖腿舔毛。舔毛期间不因光标转身，也不累计互动追逐兴趣。
-    pub fn is_grooming(&self, now: MonoMs) -> bool {
-        if self.current != Behavior::Idle {
-            return false;
-        }
-        let t = self.runner.active.elapsed_ms(now) as f32 / 1000.0;
-        t >= 8.0 && (t - 8.0).rem_euclid(16.0) < 5.0
+    /// 是否正在理毛。
+    pub fn is_grooming(&self) -> bool {
+        self.current == Behavior::Groom
     }
 
     /// 仅单调推进单一步进水位；若 `mono <= last_step_at` 返回 `None`（避免同拍双倍步进）。
@@ -292,8 +456,24 @@ impl BehaviorState {
         self.runner.reset_clock();
     }
 
-    /// 按显式 `dt_ms` 推进一拍。返回窗口该挪到的左上角，`None` 表示不用动。
-    pub fn tick(&mut self, now: MonoMs, dt_ms: u64, ctx: &Context) -> Option<Point> {
+    /// 捂眼期间仍需推进 `Held`/`Drop` 的物理步进，跳过待办、抢占与自主调度。
+    pub fn tick_physical(&mut self, now: MonoMs, dt_ms: u64, ctx: &Context) -> TickOutput {
+        if !self.current.is_physical() {
+            return TickOutput::default();
+        }
+        self.runner.active.ensure_started(now);
+        let dt_clamped = dt_ms.min(250);
+        let policy = self.ambient_policy(ctx);
+        let (out, outcome) = self.tick_active(now, dt_clamped, ctx, policy, false);
+        if matches!(outcome, StepOutcome::Done | StepOutcome::Failed) {
+            self.runner.plan.clear();
+            self.enter_idle(now);
+        }
+        out
+    }
+
+    /// 按显式 `dt_ms` 推进一拍。返回窗口新位置与落地事件。
+    pub fn tick(&mut self, now: MonoMs, dt_ms: u64, ctx: &Context) -> TickOutput {
         self.runner.active.ensure_started(now);
         let dt_slow = dt_ms.min(5000);
         let dt_clamped = dt_ms.min(250);
@@ -327,7 +507,7 @@ impl BehaviorState {
         let head = self.body_mode(now).head_center();
         let scale = safe_scale(ctx.scale);
         let attentive = matches!(self.current, Behavior::Idle | Behavior::Watch);
-        let grooming = self.is_grooming(now);
+        let grooming = self.is_grooming();
         let anchor_x = ctx.window.x.saturating_add(ctx.window.w / 2) as f32;
         let anchor_y = head_y(ctx, head) as f32;
         let near_cursor = attentive
@@ -349,7 +529,8 @@ impl BehaviorState {
             && self.near_cursor_ms >= INTERACT_DWELL_MS
             && speed_logical > INTEREST_SPEED;
         if exciting {
-            self.interest = (self.interest + dt * (0.3 + speed_logical / 900.0)).min(1.0);
+            let rate = modulate::chase_mod(&ctx.personality, &ctx.needs);
+            self.interest = (self.interest + dt * rate * (0.3 + speed_logical / 900.0)).min(1.0);
         } else if !matches!(self.current, Behavior::ChaseCursor | Behavior::Pounce) {
             self.interest = (self.interest - dt * 0.4).max(0.0);
         }
@@ -363,16 +544,16 @@ impl BehaviorState {
             let expired = self.runner.active.is_expired(now);
             self.select_next(now, ctx, expired);
             if self.current != Behavior::Idle {
-                let (moved, outcome) = self.tick_active(now, dt, ctx, policy, true);
+                let (out, outcome) = self.tick_active(now, dt_clamped, ctx, policy, true);
                 if let StepOutcome::Transition(step) = outcome {
                     self.enter_step(step, now, ctx);
                 }
-                return moved;
+                return out;
             }
-            return None;
+            return TickOutput::default();
         }
 
-        let (moved, outcome) = self.tick_active(now, dt, ctx, policy, false);
+        let (out, outcome) = self.tick_active(now, dt_clamped, ctx, policy, false);
         match outcome {
             StepOutcome::Continue => {
                 self.check_preempt(now, ctx, policy);
@@ -390,7 +571,7 @@ impl BehaviorState {
                 self.advance_plan_or_select(now, ctx);
             }
         }
-        moved
+        out
     }
 
     /// 此刻的身体形态。发呆超过 5 秒就坐下，与 `pose` 里的画法一致。
@@ -398,7 +579,7 @@ impl BehaviorState {
         let t = self.runner.active.elapsed_ms(now) as f32 / 1000.0;
         match self.current {
             Behavior::Sleep => BodyMode::Lie,
-            Behavior::Watch | Behavior::Type => BodyMode::Sit,
+            Behavior::Watch | Behavior::Type | Behavior::Groom | Behavior::Yawn => BodyMode::Sit,
             Behavior::Idle if t > 5.0 => BodyMode::Sit,
             _ => BodyMode::Stand,
         }
@@ -425,15 +606,11 @@ impl BehaviorState {
                 } else {
                     BodyMode::Stand
                 };
-                if self.is_grooming(now) {
-                    poses::apply_idle_groom(t, &mut pose);
-                } else {
-                    let breathe = (t * 1.4).sin();
-                    pose.spine_arch = 0.04 * breathe;
-                    pose.tail_wag = (t * 1.5).sin() * 14.0 + (t * 0.6).cos() * 4.0;
-                    pose.tail_lift = 4.0 * (t * 0.9).sin();
-                    pose.pupil_scale = 1.0;
-                }
+                let breathe = (t * 1.4).sin();
+                pose.spine_arch = 0.04 * breathe;
+                pose.tail_wag = (t * 1.5).sin() * 14.0 + (t * 0.6).cos() * 4.0;
+                pose.tail_lift = 4.0 * (t * 0.9).sin();
+                pose.pupil_scale = 1.0;
             }
             _ => self.apply_active_pose(t, &mut pose),
         }
@@ -442,6 +619,19 @@ impl BehaviorState {
 
     pub(super) fn next_rand(&mut self) -> u64 {
         crate::xorshift64(&mut self.rng)
+    }
+
+    /// 严格落在 `[0, 1)` 内的 53 位精度均匀随机浮点数。
+    pub(super) fn next_unit_f64(&mut self) -> f64 {
+        (self.next_rand() >> 11) as f64 / (1u64 << 53) as f64
+    }
+
+    pub(super) fn roll_groom_style(&mut self) -> GroomStyle {
+        if self.next_rand() % 100 < 55 {
+            GroomStyle::FacePaw
+        } else {
+            GroomStyle::HindLeg
+        }
     }
 }
 

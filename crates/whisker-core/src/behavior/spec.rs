@@ -162,7 +162,7 @@ pub struct BehaviorSpec {
 }
 
 /// 行为总数，与 `Behavior::index()` 一一对应。
-pub const BEHAVIOR_COUNT: usize = 11;
+pub const BEHAVIOR_COUNT: usize = 15;
 
 impl Behavior {
     /// 用于定长数组与位掩码的紧凑下标。
@@ -179,12 +179,26 @@ impl Behavior {
             Behavior::Stretch => 8,
             Behavior::Greet => 9,
             Behavior::Nuzzle => 10,
+            Behavior::Held => 11,
+            Behavior::Drop => 12,
+            Behavior::Groom => 13,
+            Behavior::Yawn => 14,
         }
     }
 
     /// 返回该行为的静态元数据表项。
     pub const fn spec(self) -> &'static BehaviorSpec {
         &SPECS[self.index()]
+    }
+
+    /// 是否为物理强制态（被拎起/下落）。
+    pub const fn is_physical(self) -> bool {
+        matches!(self, Behavior::Held | Behavior::Drop)
+    }
+
+    /// 是否抑制密码框捂眼（睡着不叫醒；拖拽与下落不中断或滞空）。
+    pub const fn suppresses_password_cover(self) -> bool {
+        matches!(self, Behavior::Sleep | Behavior::Held | Behavior::Drop)
     }
 
     /// 返回该行为的默认视线覆盖（不含运行时同伴坐标与微动作覆盖）。
@@ -390,5 +404,69 @@ const SPECS: [BehaviorSpec; BEHAVIOR_COUNT] = [
         cooldown_ms: 0,
         external_allowed: false,
         allow_in_quiet: false,
+    },
+    BehaviorSpec {
+        id: Behavior::Held,
+        label: "被拎起",
+        priority: Priority::Physical,
+        interrupt: InterruptPolicy::HeldOnly,
+        min_commit_ms: 0,
+        locomotion: LocomotionMode::Dragged,
+        heading: HeadingOwner::Locked,
+        support: SupportReq::Any,
+        frame_rate: FrameRateTier::Full60,
+        busy_channels: ChannelMask::PROP,
+        cooldown_ms: 0,
+        external_allowed: false,
+        allow_in_quiet: true,
+    },
+    BehaviorSpec {
+        id: Behavior::Drop,
+        label: "下落",
+        priority: Priority::Physical,
+        interrupt: InterruptPolicy::HeldOnly,
+        min_commit_ms: 0,
+        locomotion: LocomotionMode::Airborne,
+        heading: HeadingOwner::Locked,
+        support: SupportReq::Any,
+        frame_rate: FrameRateTier::Full60,
+        busy_channels: ChannelMask::BODY
+            .union(ChannelMask::PAWS)
+            .union(ChannelMask::PROP),
+        cooldown_ms: 0,
+        external_allowed: false,
+        allow_in_quiet: true,
+    },
+    BehaviorSpec {
+        id: Behavior::Groom,
+        label: "理毛",
+        priority: Priority::Ambient,
+        interrupt: InterruptPolicy::HigherOnly,
+        min_commit_ms: 800,
+        locomotion: LocomotionMode::Stationary,
+        heading: HeadingOwner::Locked,
+        support: SupportReq::GroundedOnly,
+        frame_rate: FrameRateTier::Full60,
+        busy_channels: ChannelMask::PROP,
+        cooldown_ms: super::GROOM_COOLDOWN_MS,
+        external_allowed: true,
+        allow_in_quiet: true,
+    },
+    BehaviorSpec {
+        id: Behavior::Yawn,
+        label: "打哈欠",
+        priority: Priority::Ambient,
+        interrupt: InterruptPolicy::HigherOnly,
+        min_commit_ms: 400,
+        locomotion: LocomotionMode::Stationary,
+        heading: HeadingOwner::Locked,
+        support: SupportReq::GroundedOnly,
+        frame_rate: FrameRateTier::Full60,
+        busy_channels: ChannelMask::HEAD
+            .union(ChannelMask::EYES)
+            .union(ChannelMask::PROP),
+        cooldown_ms: super::YAWN_COOLDOWN_MS,
+        external_allowed: true,
+        allow_in_quiet: true,
     },
 ];

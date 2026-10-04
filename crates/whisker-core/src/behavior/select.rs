@@ -1,12 +1,24 @@
-//! 行为层的同帧仲裁、待办请求消费、睡眠计划编排与空闲自主调度。
+//! 行为层的同帧仲裁、待办请求消费、睡眠计划编排与加权自主调度。
 
 use super::{
     Behavior, BehaviorState, Context, IDLE_MAX_EXTRA_MS, IDLE_MIN_MS, MonoMs, Point,
     TYPE_MIN_ACTIVE_MS, WanderFrequency, clamp_point,
     geom::nearest_peer,
+    modulate::{self, VARIETY_PENALTY, VARIETY_WINDOW_MS, within_ms},
     spec::{AmbientPolicy, Priority, can_interrupt},
     state::{ActionPayload, ActionRequest, PlanStep, StepFail, WalkPurpose},
 };
+
+/// 自主候选池的基础权重。
+const BASE_WEIGHT_WALK: f32 = 1.80;
+const BASE_WEIGHT_GROOM: f32 = 0.40;
+const BASE_WEIGHT_YAWN: f32 = 0.22;
+const BASE_WEIGHT_IDLE: f32 = 1.00;
+/// 散步到期但未抽中时的重试间隔范围（毫秒），避免每帧重掷或把 Rare 拉长一倍。
+const WANDER_RETRY_MIN_MS: u64 = 4000;
+const WANDER_RETRY_MAX_MS: u64 = 12_000;
+/// 刚完成睡觉/进食/落地后的理毛加权窗口（毫秒）。
+const GROOM_BOOST_WINDOW_MS: u64 = 60_000;
 
 impl BehaviorState {
     /// 收到外部 `Perform` 请求：检查白名单与打断契约，暂不可切时写入单槽待办。
@@ -57,9 +69,10 @@ impl BehaviorState {
             spec.min_commit_ms,
             Priority::Reactive,
         ) {
+            let payload = self.default_payload(req.behavior);
             self.runner.plan.clear();
             self.enter_step(
-                PlanStep::new(req.behavior, ActionPayload::None, StepFail::Abort),
+                PlanStep::new(req.behavior, payload, StepFail::Abort),
                 now,
                 ctx,
             );
@@ -69,10 +82,27 @@ impl BehaviorState {
         }
     }
 
-    /// 校验某个计划步骤或候选动作此刻是否满足启动前提。
-    pub(super) fn can_start(&self, behavior: Behavior) -> bool {
+    /// 为外部触发的动作生成默认负载。
+    fn default_payload(&mut self, behavior: Behavior) -> ActionPayload {
         match behavior {
-            Behavior::Sleep => self.wants_sleep,
+            Behavior::Groom => ActionPayload::Groom {
+                style: self.roll_groom_style(),
+            },
+            _ => ActionPayload::None,
+        }
+    }
+
+    /// 校验某个计划步骤此刻是否满足启动前提。
+    pub(super) fn can_start(&self, step: &PlanStep) -> bool {
+        match (&step.behavior, &step.payload) {
+            (Behavior::Sleep, _) => self.wants_sleep,
+            (
+                Behavior::Walk,
+                ActionPayload::Walk {
+                    purpose: WalkPurpose::Nest,
+                    ..
+                },
+            ) => self.wants_sleep,
             _ => true,
         }
     }
@@ -80,7 +110,7 @@ impl BehaviorState {
     /// 弹出并尝试执行 `ActionPlan` 下一步；队列空时转入 `select_next`。
     pub(super) fn advance_plan_or_select(&mut self, now: MonoMs, ctx: &Context) {
         while let Some(step) = self.runner.plan.pop() {
-            if self.can_start(step.behavior) {
+            if self.can_start(&step) {
                 self.enter_step(step, now, ctx);
                 return;
             }
@@ -261,14 +291,79 @@ impl BehaviorState {
             self.enter_idle(now);
             return;
         }
+        let wander_due = !quiet
+            && self.wander != WanderFrequency::Off
+            && self.wander_idle_ms >= self.wander_target_ms;
         if idle_expired {
             let extra = self.next_rand() % IDLE_MAX_EXTRA_MS;
             self.runner.active.deadline = Some(MonoMs(now.0.saturating_add(IDLE_MIN_MS + extra)));
         }
-        if !quiet
-            && self.wander != WanderFrequency::Off
-            && self.wander_idle_ms >= self.wander_target_ms
+        if !idle_expired && !wander_due {
+            return;
+        }
+        self.roll_ambient(now, ctx, quiet, wander_due);
+    }
+
+    /// 在自主日常候选池 `{Walk(Wander), Groom, Yawn, Idle}` 中按调制权重抽样。
+    fn roll_ambient(&mut self, now: MonoMs, ctx: &Context, quiet: bool, wander_due: bool) {
+        let mut candidates: [(Behavior, f64); 4] = [(Behavior::Idle, 0.0); 4];
+        let mut count = 0usize;
+        let mut total = 0.0f64;
+        let mut push = |behavior: Behavior, score: f32| {
+            let w = if score.is_finite() && score > 0.0 {
+                f64::from(score)
+            } else {
+                0.0
+            };
+            if w > 0.0 {
+                candidates[count] = (behavior, w);
+                count += 1;
+                total += w;
+            }
+        };
+
+        if wander_due && !quiet && self.wander != WanderFrequency::Off {
+            let w = BASE_WEIGHT_WALK
+                * modulate::walk_mod(&ctx.personality, &ctx.needs)
+                * self.variety_factor(Behavior::Walk, now);
+            push(Behavior::Walk, w);
+        }
+        if (!quiet || Behavior::Groom.spec().allow_in_quiet)
+            && self.runner.cooldowns.is_action_ready(Behavior::Groom, now)
         {
+            let recent = self.recent_groom_trigger(now);
+            let w = BASE_WEIGHT_GROOM
+                * modulate::groom_mod(&ctx.personality, recent)
+                * self.variety_factor(Behavior::Groom, now);
+            push(Behavior::Groom, w);
+        }
+        if (!quiet || Behavior::Yawn.spec().allow_in_quiet)
+            && self.runner.cooldowns.is_action_ready(Behavior::Yawn, now)
+        {
+            let w = BASE_WEIGHT_YAWN
+                * modulate::yawn_mod(&ctx.personality, &ctx.needs)
+                * self.variety_factor(Behavior::Yawn, now);
+            push(Behavior::Yawn, w);
+        }
+        push(Behavior::Idle, BASE_WEIGHT_IDLE);
+
+        let chosen = if count == 0 || total <= 0.0 {
+            Behavior::Idle
+        } else {
+            let target = self.next_unit_f64() * total;
+            let mut acc = 0.0;
+            let mut pick = candidates[count - 1].0;
+            for &(behavior, weight) in &candidates[..count] {
+                acc += weight;
+                if target < acc {
+                    pick = behavior;
+                    break;
+                }
+            }
+            pick
+        };
+
+        if chosen == Behavior::Walk {
             self.wander_idle_ms = 0;
             self.wander_target_ms = self.roll_wander_target();
             let r = self.next_rand();
@@ -285,30 +380,87 @@ impl BehaviorState {
                 now,
                 ctx,
             );
+            return;
+        }
+        if wander_due {
+            // 散步到期但本次抽中其他动作或继续发呆，设一个短回退避免每帧重掷。
+            self.wander_idle_ms = 0;
+            self.wander_target_ms =
+                (self.roll_wander_target() / 4).clamp(WANDER_RETRY_MIN_MS, WANDER_RETRY_MAX_MS);
+        }
+        match chosen {
+            Behavior::Groom => {
+                let style = self.roll_groom_style();
+                self.enter_step(
+                    PlanStep::new(
+                        Behavior::Groom,
+                        ActionPayload::Groom { style },
+                        StepFail::Abort,
+                    ),
+                    now,
+                    ctx,
+                );
+            }
+            Behavior::Yawn => {
+                self.enter_step(
+                    PlanStep::new(Behavior::Yawn, ActionPayload::None, StepFail::Abort),
+                    now,
+                    ctx,
+                );
+            }
+            _ => {}
         }
     }
 
-    /// 编排回窝睡觉计划：`Walk(Nest) -> Sleep`。
+    fn variety_factor(&self, behavior: Behavior, now: MonoMs) -> f32 {
+        match self.runner.last_non_idle {
+            Some((last, at)) if last == behavior && within_ms(Some(at), now, VARIETY_WINDOW_MS) => {
+                VARIETY_PENALTY
+            }
+            _ => 1.0,
+        }
+    }
+
+    fn recent_groom_trigger(&self, now: MonoMs) -> bool {
+        within_ms(self.last_eat_at, now, GROOM_BOOST_WINDOW_MS)
+            || within_ms(
+                self.runner.cooldowns.last_completed_at(Behavior::Sleep),
+                now,
+                GROOM_BOOST_WINDOW_MS,
+            )
+            || within_ms(
+                self.runner.cooldowns.last_completed_at(Behavior::Drop),
+                now,
+                GROOM_BOOST_WINDOW_MS,
+            )
+    }
+
+    /// 编排回窝睡觉计划：`Plan[Yawn?, Walk(Nest), Sleep]`。
     fn start_sleep_plan(&mut self, now: MonoMs, ctx: &Context) {
         self.runner.plan.clear();
         let target: Point = clamp_point(self.nest, &ctx.work, &ctx.window);
-        let _ = self.runner.plan.push(PlanStep::new(
-            Behavior::Sleep,
-            ActionPayload::None,
+        let insert_yawn = ctx.needs.fatigue >= 75.0 || (self.next_rand() % 100) < 35;
+        let walk_step = PlanStep::new(
+            Behavior::Walk,
+            ActionPayload::Walk {
+                target,
+                purpose: WalkPurpose::Nest,
+            },
             StepFail::Abort,
-        ));
-        self.enter_step(
-            PlanStep::new(
-                Behavior::Walk,
-                ActionPayload::Walk {
-                    target,
-                    purpose: WalkPurpose::Nest,
-                },
-                StepFail::Abort,
-            ),
-            now,
-            ctx,
         );
+        let sleep_step = PlanStep::new(Behavior::Sleep, ActionPayload::None, StepFail::Abort);
+        if insert_yawn {
+            let _ = self.runner.plan.push(walk_step);
+            let _ = self.runner.plan.push(sleep_step);
+            self.enter_step(
+                PlanStep::new(Behavior::Yawn, ActionPayload::None, StepFail::Abort),
+                now,
+                ctx,
+            );
+        } else {
+            let _ = self.runner.plan.push(sleep_step);
+            self.enter_step(walk_step, now, ctx);
+        }
     }
 
     pub(super) fn ambient_policy(&self, ctx: &Context) -> AmbientPolicy {

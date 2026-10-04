@@ -27,6 +27,28 @@ pub enum StepFail {
     Skip,
 }
 
+/// 理毛样式：抹脸舔爪或竖起后腿舔毛。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GroomStyle {
+    FacePaw,
+    HindLeg,
+}
+
+/// 落地瞬间回传给 `World` 的冲击与上下文（用于触发独立的 950ms 扬尘与后续 `Flavor` 台词）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct LandingEvent {
+    pub impact: f32,
+    pub drop_height_logical: f32,
+    pub from_struggle: bool,
+}
+
+/// `BehaviorState::tick` 单拍输出：窗口新位置与落地事件。
+#[derive(Debug, Clone, Copy, Default)]
+pub struct TickOutput {
+    pub move_to: Option<Point>,
+    pub landed: Option<LandingEvent>,
+}
+
 /// 与当前主行为强绑定的运行期负载，切换行为时自动销毁旧状态。
 #[derive(Debug, Clone, Default)]
 pub enum ActionPayload {
@@ -39,6 +61,22 @@ pub enum ActionPayload {
     Peer {
         id: String,
         last_head: Point,
+    },
+    Groom {
+        style: GroomStyle,
+    },
+    /// 起始时刻统一复用 `ActiveAction::started`，不重复存 `grabbed_at`。
+    Held {
+        struggled: bool,
+    },
+    /// `vx`/`vy` 单位为物理像素/秒；`landing_ms` 仅控 180ms 压扁缓冲。
+    Drop {
+        vx: f32,
+        vy: f32,
+        start_y: i32,
+        from_struggle: bool,
+        landing_ms: Option<u64>,
+        impact: f32,
     },
 }
 
@@ -250,6 +288,7 @@ impl ActionRequest {
 pub struct CooldownBook {
     action_ready: [MonoMs; BEHAVIOR_COUNT],
     action_last: [Option<MonoMs>; BEHAVIOR_COUNT],
+    action_completed: [Option<MonoMs>; BEHAVIOR_COUNT],
     peer_ready: MonoMs,
 }
 
@@ -258,6 +297,7 @@ impl Default for CooldownBook {
         Self {
             action_ready: [MonoMs(0); BEHAVIOR_COUNT],
             action_last: [None; BEHAVIOR_COUNT],
+            action_completed: [None; BEHAVIOR_COUNT],
             peer_ready: MonoMs(0),
         }
     }
@@ -280,9 +320,12 @@ impl CooldownBook {
         self.action_last[behavior.index()] = Some(now);
     }
 
-    #[allow(dead_code)]
-    pub fn last_action_at(&self, behavior: Behavior) -> Option<MonoMs> {
-        self.action_last[behavior.index()]
+    pub fn mark_action_completed(&mut self, behavior: Behavior, now: MonoMs) {
+        self.action_completed[behavior.index()] = Some(now);
+    }
+
+    pub fn last_completed_at(&self, behavior: Behavior) -> Option<MonoMs> {
+        self.action_completed[behavior.index()]
     }
 
     pub fn is_peer_ready(&self, now: MonoMs) -> bool {
