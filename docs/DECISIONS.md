@@ -95,3 +95,13 @@ ADR-003 定了脚本语言，这里定边界。备选：把 Lua VM 塞进内核�
 - 开机自启由程序自己写当前用户下的 Run 注册表项来实现，不需要安装器，也不需要管理员权限。排在 R8。
 - 代码签名是另一件事。没签名的 exe 双击会弹 SmartScreen 警告，与有没有安装器无关。
 - 安装器留作以后的可选项，要开始菜单快捷方式或要进微软商店时再考虑。
+
+## ADR-012 动作系统与窗口地形采用轻量化两层架构与单向平台
+
+备选：（1）引入完整行为树（BT）/ GOAP 与外部 JSON/YAML 关键帧编辑器，或允许 Lua mod 每帧回调驱动动作；（2）为窗口交互引入完整 2D 刚体物理引擎、全局 `EVENT_OBJECT_LOCATIONCHANGE` 钩子与 `SetWindowPos` 动态降 Z 序。
+
+- **主行为 + 双槽位微动作 + 骨骼混合**：内核维持 ~15–20 个主行为规模，用静态零堆分配 `BehaviorSpec`、类型安全 `ActionPayload`、4 步定长 `ActionPlan`、5 档 `Priority` 与双槽位（`Detail`/`Expressive`）精确泊松竞争 `MicroRunner` 足以覆盖日常、互动、拖拽与插曲需求；跨姿态连续性继续全部交给 `RigBlender` 弹簧惯性，不维护 $O(N^2)$ 过渡表。
+- **守住 ADR-007 与 ADR-010**：动作曲线保持 Rust 纯函数、零外部依赖与严格确定性；mod 不进入 60fps 帧循环，只通过 `voocat.act` 触发白名单行为与 `speech` 钩子定制 `FlavorReason` 台词（`Flavor` 台词不送 LLM）。
+- **单向平台 + 按需双速跟踪**：窗口地形第一版仅把可见顶层窗口顶边建模为单向平台，保持 `192×288` 整窗与 `WS_EX_TOPMOST`；仅做 1-hop 单跳（不做 A*），用精确保顶点钳制时长抛物线避免顶边裁剪与 `NaN`；空闲保持 3000ms 全量快照，仅在 `tracked_window()` 非空时以 100ms 单窗查询 `Platform::window_rect`，规避全局 `EVENT_OBJECT_LOCATIONCHANGE` 消息风暴。
+- **US-9 躲窗后探头后置**：推荐在 R9d 采用保持 `TOPMOST` + `Canvas` 局部裁剪方案，而非动态降 Z 序。
+- **代价与后续演进**：暂不支持多跳自动寻路、侧壁攀爬与 mod 自定义帧级骨骼曲线；若未来需要数据化自定义动作，可在 `Pose` 参数层补充声明式曲线格式，不破坏既有 Event/Effect 契约。详见 `docs/ACTION_SYSTEM.md` 与 `docs/TERRAIN_AND_JUMP.md`。
