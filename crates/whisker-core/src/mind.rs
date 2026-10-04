@@ -51,6 +51,85 @@ pub enum Reason {
     Petted {
         action: Action,
     },
+    /// 动作或微动作附带的轻量插曲台词（不走大模型、不顶气泡、不叫醒睡猫）。
+    Flavor(FlavorReason),
+}
+
+/// 内置 `Flavor` 台词原因总数，与 `FlavorReason::index()` 一一对应。
+pub const FLAVOR_COUNT: usize = 10;
+
+/// 动作/微动作插曲台词键，对应 `default-lines/init.lua` 中的 10 组台词池。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FlavorReason {
+    HeldCalm,
+    HeldStruggle,
+    Dropped,
+    Sneeze,
+    Stumble,
+    TailGlance,
+    TypeMash,
+    GroomPause,
+    Groom,
+    Yawn,
+}
+
+impl FlavorReason {
+    /// 全部 10 个插曲台词原因按固定下标顺序排列。
+    pub const ALL: [FlavorReason; FLAVOR_COUNT] = [
+        FlavorReason::HeldCalm,
+        FlavorReason::HeldStruggle,
+        FlavorReason::Dropped,
+        FlavorReason::Sneeze,
+        FlavorReason::Stumble,
+        FlavorReason::TailGlance,
+        FlavorReason::TypeMash,
+        FlavorReason::GroomPause,
+        FlavorReason::Groom,
+        FlavorReason::Yawn,
+    ];
+
+    /// 紧凑数组下标。
+    pub const fn index(self) -> usize {
+        match self {
+            FlavorReason::HeldCalm => 0,
+            FlavorReason::HeldStruggle => 1,
+            FlavorReason::Dropped => 2,
+            FlavorReason::Sneeze => 3,
+            FlavorReason::Stumble => 4,
+            FlavorReason::TailGlance => 5,
+            FlavorReason::TypeMash => 6,
+            FlavorReason::GroomPause => 7,
+            FlavorReason::Groom => 8,
+            FlavorReason::Yawn => 9,
+        }
+    }
+
+    /// 给 mod `speech` 钩子与日志使用的稳定键名。
+    pub const fn key(self) -> &'static str {
+        match self {
+            FlavorReason::HeldCalm => "held_calm",
+            FlavorReason::HeldStruggle => "held_struggle",
+            FlavorReason::Dropped => "dropped",
+            FlavorReason::Sneeze => "sneeze",
+            FlavorReason::Stumble => "stumble",
+            FlavorReason::TailGlance => "tail_glance",
+            FlavorReason::TypeMash => "type_mash",
+            FlavorReason::GroomPause => "groom_pause",
+            FlavorReason::Groom => "groom",
+            FlavorReason::Yawn => "yawn",
+        }
+    }
+}
+
+/// 说话意图分级，决定运行时是否交给大模型改写以及是否允许覆盖气泡。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpeakTier {
+    /// 饿渴或用户手动提醒。
+    Urgent,
+    /// 问候、回来、久坐、喝水与照顾反应。
+    Reaction,
+    /// 动作/微动作插曲台词：不送大模型、丢弃 `Say`/`Act` 副作用、不拉长显示下限。
+    Flavor,
 }
 
 /// 回来的哪一种，按时段与离开的时长定。内核只定到这一步，说什么话由 mod 按它挑。
@@ -90,6 +169,21 @@ impl Reason {
             Reason::Hungry => "hungry",
             Reason::Thirsty => "thirsty",
             Reason::Petted { .. } => "petted",
+            Reason::Flavor(flavor) => flavor.key(),
+        }
+    }
+
+    /// 返回该说话原因的优先级档位。
+    pub fn speak_tier(&self) -> SpeakTier {
+        match self {
+            Reason::Hungry | Reason::Thirsty | Reason::Reminder { .. } => SpeakTier::Urgent,
+            Reason::Flavor(_) => SpeakTier::Flavor,
+            Reason::Returned { .. }
+            | Reason::WorkStreak { .. }
+            | Reason::Resumed { .. }
+            | Reason::Water
+            | Reason::Morning
+            | Reason::Petted { .. } => SpeakTier::Reaction,
         }
     }
 }

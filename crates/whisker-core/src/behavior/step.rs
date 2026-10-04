@@ -1,6 +1,19 @@
 //! 行为状态机的状态进入、单拍推进（含拎起/下落物理）与同伴查找。
 
+use crate::{mind::FlavorReason, perceive::Presence};
+
 use super::*;
+
+const GROOM_CUE: SpeechCue = SpeechCue {
+    reason: FlavorReason::Groom,
+    chance: 0.12,
+    cooldown_ms: 180_000,
+};
+const YAWN_CUE: SpeechCue = SpeechCue {
+    reason: FlavorReason::Yawn,
+    chance: 0.12,
+    cooldown_ms: 180_000,
+};
 
 impl BehaviorState {
     pub(super) fn enter_idle(&mut self, now: MonoMs) {
@@ -71,6 +84,7 @@ impl BehaviorState {
                 self.runner
                     .cooldowns
                     .set_action_cooldown(Behavior::Groom, now, GROOM_COOLDOWN_MS);
+                self.pending_flavor = Some(GROOM_CUE);
                 let dur = GROOM_MIN_MS + self.next_rand() % GROOM_MAX_EXTRA_MS;
                 Some(MonoMs(now.0.saturating_add(dur)))
             }
@@ -78,6 +92,7 @@ impl BehaviorState {
                 self.runner
                     .cooldowns
                     .set_action_cooldown(Behavior::Yawn, now, YAWN_COOLDOWN_MS);
+                self.pending_flavor = Some(YAWN_CUE);
                 Some(MonoMs(now.0.saturating_add(YAWN_MS)))
             }
             Behavior::Held => {
@@ -148,6 +163,43 @@ impl BehaviorState {
         {
             *struggled = true;
         }
+        if let Some(cue) = tick
+            .triggered_expressive
+            .and_then(|id| id.spec().speech)
+            .or_else(|| tick.triggered_detail.and_then(|id| id.spec().speech))
+        {
+            self.pending_flavor = Some(cue);
+        }
+    }
+
+    /// `SpeechGate`：`Flavor` 发射闸门（无气泡、主人在场、非睡觉、非安静、过同类与全局冷却并命中概率）。
+    pub fn try_flavor(
+        &mut self,
+        cue: SpeechCue,
+        now: MonoMs,
+        presence: Presence,
+        quiet: bool,
+    ) -> Option<FlavorReason> {
+        if quiet
+            || !matches!(presence, Presence::Active | Presence::Idle)
+            || self.current == Behavior::Sleep
+            || self.bubble.as_ref().is_some_and(|b| now <= b.until)
+            || !self.runner.cooldowns.is_flavor_ready(cue.reason, now)
+        {
+            return None;
+        }
+        let chance = if cue.chance.is_finite() {
+            cue.chance.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        if chance <= 0.0 || self.next_unit_f64() >= f64::from(chance) {
+            return None;
+        }
+        self.runner
+            .cooldowns
+            .mark_flavor_spoken(cue.reason, now, cue.cooldown_ms);
+        Some(cue.reason)
     }
 
     /// 推进当前非 `Idle` 动作，返回 `(单拍输出, 本拍结果)`。

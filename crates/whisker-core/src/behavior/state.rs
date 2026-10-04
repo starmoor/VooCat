@@ -1,6 +1,10 @@
 //! 动作运行时状态：类型安全负载、定长动作计划、单槽待办请求与冷却账本。
 
-use crate::{geom::Point, time::MonoMs};
+use crate::{
+    geom::Point,
+    mind::{FLAVOR_COUNT, FlavorReason},
+    time::MonoMs,
+};
 
 use super::{
     Behavior,
@@ -12,6 +16,18 @@ use super::{
 pub const MAX_PLAN_STEPS: usize = 4;
 /// 外部 `Perform` 待办请求的默认存活时长（毫秒）。
 pub const PENDING_REQUEST_TTL_MS: u64 = 2000;
+/// `Flavor` 台词全局冷却（45 秒）。
+pub const FLAVOR_GLOBAL_COOLDOWN_MS: u64 = 45_000;
+/// `Flavor` 台词默认展示时长（毫秒）。
+pub const FLAVOR_SPEECH_MS: u64 = 3_200;
+
+/// 动作或微动作附带的插曲台词触发配置。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SpeechCue {
+    pub reason: FlavorReason,
+    pub chance: f32,
+    pub cooldown_ms: u64,
+}
 
 /// 行走目的：区分自主散步与回窝睡觉。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -292,6 +308,8 @@ pub struct CooldownBook {
     action_completed: [Option<MonoMs>; BEHAVIOR_COUNT],
     micro_ready: [MonoMs; MICRO_COUNT],
     micro_group_ready: [MonoMs; MICRO_GROUP_COUNT],
+    flavor_ready: [MonoMs; FLAVOR_COUNT],
+    flavor_global_ready: MonoMs,
     peer_ready: MonoMs,
 }
 
@@ -303,6 +321,8 @@ impl Default for CooldownBook {
             action_completed: [None; BEHAVIOR_COUNT],
             micro_ready: [MonoMs(0); MICRO_COUNT],
             micro_group_ready: [MonoMs(0); MICRO_GROUP_COUNT],
+            flavor_ready: [MonoMs(0); FLAVOR_COUNT],
+            flavor_global_ready: MonoMs(0),
             peer_ready: MonoMs(0),
         }
     }
@@ -351,6 +371,15 @@ impl CooldownBook {
 
     pub fn set_micro_group_cooldown(&mut self, group: MicroGroup, now: MonoMs, ms: u64) {
         self.micro_group_ready[group.index()] = MonoMs(now.0.saturating_add(ms));
+    }
+
+    pub fn is_flavor_ready(&self, reason: FlavorReason, now: MonoMs) -> bool {
+        now >= self.flavor_global_ready && now >= self.flavor_ready[reason.index()]
+    }
+
+    pub fn mark_flavor_spoken(&mut self, reason: FlavorReason, now: MonoMs, cooldown_ms: u64) {
+        self.flavor_ready[reason.index()] = MonoMs(now.0.saturating_add(cooldown_ms));
+        self.flavor_global_ready = MonoMs(now.0.saturating_add(FLAVOR_GLOBAL_COOLDOWN_MS));
     }
 
     pub fn set_peer_cooldown(&mut self, now: MonoMs, ms: u64) {

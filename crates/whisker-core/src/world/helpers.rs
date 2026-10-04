@@ -70,19 +70,47 @@ impl World {
         }
     }
 
-    /// 触发独立的落地扬尘/临时地面特效（950ms）与骨骼回弹冲量。
-    pub(super) fn on_landing(&mut self, landed: LandingEvent) {
+    /// 触发独立的落地扬尘/临时地面特效（950ms）与骨骼回弹冲量；高处或挣扎落地返回 `dropped` 台词提示。
+    pub(super) fn on_landing(&mut self, landed: LandingEvent) -> Option<SpeechCue> {
         self.landing_fx_ms = Some(0);
         self.landing_impact = landed.impact;
         self.rig_blender
             .apply_impulse(0.0, 170.0 + 240.0 * landed.impact, 0.0);
+        if landed.from_struggle || landed.drop_height_logical >= 120.0 {
+            Some(SpeechCue {
+                reason: FlavorReason::Dropped,
+                chance: 0.35,
+                cooldown_ms: 120_000,
+            })
+        } else {
+            None
+        }
+    }
+
+    /// 经由 `SpeechGate` 校验并发出 `Flavor` 说话意图（开箱或捂眼期间恒为静默）。
+    pub(super) fn try_emit_flavor(&mut self, cue: SpeechCue, now: MonoMs) -> Option<Effect> {
+        if self.onboard.is_some() || self.cover.is_active() {
+            return None;
+        }
+        let reason = self.behavior.try_flavor(
+            cue,
+            now,
+            self.perception.presence,
+            self.perception.has_fullscreen(),
+        )?;
+        Some(Effect::Speak {
+            text: String::new(),
+            ms: FLAVOR_SPEECH_MS,
+            reason: Reason::Flavor(reason),
+        })
     }
 
     /// 单一行为推进入口：同一 `mono` 下仅执行一次，避免 `Observe` 与 `Tick` 双倍步进。
-    pub(super) fn step_actions(&mut self, mono: MonoMs) -> Vec<Effect> {
+    pub(super) fn step_actions(&mut self, mono: MonoMs) -> (Vec<Effect>, Option<SpeechCue>) {
         let Some(dt) = self.behavior.advance_clock(mono) else {
-            return Vec::new();
+            return (Vec::new(), None);
         };
+        let _ = self.behavior.take_flavor_cue();
         self.move_nest_with_the_window();
         let rect = self.rect();
         let area = self.area();
@@ -99,7 +127,7 @@ impl World {
             };
             if self.cover.is_active() {
                 if !self.behavior.is_physical() {
-                    return Vec::new();
+                    return (Vec::new(), None);
                 }
                 self.behavior.tick_physical(mono, dt, &ctx)
             } else {
@@ -114,8 +142,9 @@ impl World {
                 effects.push(Effect::MoveWindow { pos });
             }
         }
+        let mut flavor = self.behavior.take_flavor_cue();
         if let Some(landed) = out.landed {
-            self.on_landing(landed);
+            flavor = self.on_landing(landed).or(flavor);
         }
         if self.behavior.current == Behavior::Nuzzle && prev_behavior != Behavior::Nuzzle {
             self.stats.apply(Action::Pet);
@@ -124,7 +153,10 @@ impl World {
         if prev_behavior.is_physical() && !self.behavior.is_physical() {
             self.sync_password_cover(mono);
         }
-        effects
+        if self.cover.is_active() || self.onboard.is_some() {
+            flavor = None;
+        }
+        (effects, flavor)
     }
 
     /// 瞬移、布局变更或切换开箱时清零速度与下落惯性，避免产生虚假冲量。

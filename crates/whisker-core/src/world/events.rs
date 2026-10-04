@@ -58,7 +58,12 @@ impl World {
                         self.pos = clamped;
                         effects.push(Effect::MoveWindow { pos: clamped });
                     }
-                    self.on_landing(landed);
+                    if let Some(cue) = self.on_landing(landed)
+                        && let Some(now) = self.last_mono
+                        && let Some(speak) = self.try_emit_flavor(cue, now)
+                    {
+                        effects.push(speak);
+                    }
                 }
                 effects
             }
@@ -151,7 +156,8 @@ impl World {
                 };
                 self.stats.advance(body, dt);
                 let mut effects = self.usage_effects();
-                effects.extend(self.step_actions(mono));
+                let (action_fx, flavor_cue) = self.step_actions(mono);
+                effects.extend(action_fx);
                 self.sync_facing();
                 // 捂眼期间保持安静，不发提醒也不打断。
                 if !self.cover.is_active() {
@@ -184,6 +190,10 @@ impl World {
                             ms: say.ms,
                             reason: say.reason,
                         });
+                    } else if let Some(cue) = flavor_cue
+                        && let Some(speak) = self.try_emit_flavor(cue, mono)
+                    {
+                        effects.push(speak);
                     }
                 }
                 self.sync_external_gaze();

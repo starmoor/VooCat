@@ -2,7 +2,7 @@
 
 use whisker_core::{
     behavior::Behavior,
-    mind::{Back, Reason},
+    mind::{Back, FlavorReason, Reason},
     perceive::Presence,
     stats::Action,
     time::LocalTime,
@@ -245,6 +245,7 @@ pub fn situation(reason: &Reason, fallback: &str) -> String {
         Reason::Hungry => "你自己饿得受不了，想找主人要吃的。".to_string(),
         Reason::Thirsty => "你自己渴得受不了，想找主人要水。".to_string(),
         Reason::Petted { action } => format!("主人刚才{}。", pet_text(*action)),
+        Reason::Flavor(flavor) => flavor_text(*flavor).to_string(),
     };
     // 规则版的话可能是空的：没装默认台词的 mod 时内核不带话，这时不提它原本会说什么。
     let rule_line = if fallback.is_empty() {
@@ -255,6 +256,21 @@ pub fn situation(reason: &Reason, fallback: &str) -> String {
         )
     };
     format!("{happened}\n{rule_line}")
+}
+
+fn flavor_text(flavor: FlavorReason) -> &'static str {
+    match flavor {
+        FlavorReason::HeldCalm => "被主人拎在半空，安静团着。",
+        FlavorReason::HeldStruggle => "被主人拎在半空，正扑腾挣扎。",
+        FlavorReason::Dropped => "从半空落回地面了。",
+        FlavorReason::Sneeze => "刚刚打了个喷嚏。",
+        FlavorReason::Stumble => "走路时差点绊了一下。",
+        FlavorReason::TailGlance => "回头盯了一眼自己的尾巴。",
+        FlavorReason::TypeMash => "正兴奋地疯狂拍小键盘。",
+        FlavorReason::GroomPause => "理毛理到一半突然呆住发愣。",
+        FlavorReason::Groom => "开始自己打理毛毛。",
+        FlavorReason::Yawn => "打了个大哈欠。",
+    }
 }
 
 fn pet_text(action: Action) -> &'static str {

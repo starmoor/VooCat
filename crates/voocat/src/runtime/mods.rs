@@ -7,7 +7,7 @@ use serde_json::{Value as Json, json};
 use whisker_core::{
     behavior::Behavior,
     event::Event,
-    mind::Reason,
+    mind::{Reason, SpeakTier},
     perceive::{Lifecycle, Presence, Signal},
     stats::Action,
     time::{Clock, MonoMs},
@@ -273,7 +273,11 @@ impl App {
             .on_speech(reason.key(), text, reason_detail(reason));
         self.note_mod_failures();
         self.sync_mods_if_disabled_changed();
-        self.apply_mod_intents("钩子 speech", outcome.intents);
+        let mut intents = outcome.intents;
+        if reason.speak_tier() == SpeakTier::Flavor {
+            intents.retain(|intent| !matches!(intent, Intent::Say { .. } | Intent::Act { .. }));
+        }
+        self.apply_mod_intents("钩子 speech", intents);
         outcome
             .text
             .map(|text| super::brain::clean_speech(&text))
@@ -500,6 +504,8 @@ fn signal_detail(signal: &Signal) -> (&'static str, Json) {
 
 #[cfg(test)]
 mod cases {
+    use whisker_core::mind::FlavorReason;
+
     use super::*;
     use whisker_core::mind::Back;
 
@@ -532,6 +538,16 @@ mod cases {
             Reason::Petted {
                 action: Action::Pet,
             },
+            Reason::Flavor(FlavorReason::HeldCalm),
+            Reason::Flavor(FlavorReason::HeldStruggle),
+            Reason::Flavor(FlavorReason::Dropped),
+            Reason::Flavor(FlavorReason::Sneeze),
+            Reason::Flavor(FlavorReason::Stumble),
+            Reason::Flavor(FlavorReason::TailGlance),
+            Reason::Flavor(FlavorReason::TypeMash),
+            Reason::Flavor(FlavorReason::GroomPause),
+            Reason::Flavor(FlavorReason::Groom),
+            Reason::Flavor(FlavorReason::Yawn),
         ];
         let keys: Vec<_> = reasons.iter().map(Reason::key).collect();
         assert_eq!(
@@ -548,7 +564,17 @@ mod cases {
                 "reminder",
                 "hungry",
                 "thirsty",
-                "petted"
+                "petted",
+                "held_calm",
+                "held_struggle",
+                "dropped",
+                "sneeze",
+                "stumble",
+                "tail_glance",
+                "type_mash",
+                "groom_pause",
+                "groom",
+                "yawn"
             ]
         );
         // 两类原因不能撞名，否则默认台词的 mod 会把话配错。

@@ -34,8 +34,9 @@ pub use spec::{
 };
 use state::StepOutcome;
 pub use state::{
-    ActionPayload, ActionPlan, ActionRequest, ActionRunner, ActiveAction, CooldownBook, GroomStyle,
-    LandingEvent, MAX_PLAN_STEPS, PlanStep, StepFail, TickOutput, WalkPurpose,
+    ActionPayload, ActionPlan, ActionRequest, ActionRunner, ActiveAction, CooldownBook,
+    FLAVOR_GLOBAL_COOLDOWN_MS, FLAVOR_SPEECH_MS, GroomStyle, LandingEvent, MAX_PLAN_STEPS,
+    PlanStep, SpeechCue, StepFail, TickOutput, WalkPurpose,
 };
 use wander::WANDER_RARE_MIN_MS;
 pub use wander::WanderFrequency;
@@ -182,6 +183,8 @@ pub struct BehaviorState {
     /// 朝向。走动、追、扑按前进方向；其余行为在 World 里从动画层同步过来。
     pub facing_left: bool,
     pub bubble: Option<Bubble>,
+    /// 本拍产生的待门控 `Flavor` 台词提示（每拍由 `World` 取走或清空，不跨拍残留）。
+    pending_flavor: Option<SpeechCue>,
     /// 最近一次被摸头与进食的单调时刻（初始 `None`，避免 `MonoMs(0)` 误判 60s 窗口）。
     last_pet_at: Option<MonoMs>,
     last_eat_at: Option<MonoMs>,
@@ -209,6 +212,7 @@ impl BehaviorState {
             wander_target_ms: WANDER_RARE_MIN_MS,
             facing_left: false,
             bubble: None,
+            pending_flavor: None,
             last_pet_at: None,
             last_eat_at: None,
             nest,
@@ -273,6 +277,7 @@ impl BehaviorState {
         }
         self.runner.clear_queue();
         self.micros.clear();
+        self.pending_flavor = None;
         self.runner.active = ActiveAction::idle(now, MonoMs(now.0.saturating_add(IDLE_MIN_MS)));
         self.current = Behavior::Idle;
         self.wander_idle_ms = 0;
@@ -307,6 +312,7 @@ impl BehaviorState {
         };
         self.current = Behavior::Held;
         self.micros.sync_host(Behavior::Held);
+        self.pending_flavor = None;
         self.interest = 0.0;
         self.near_cursor_ms = 0;
         self.wander_idle_ms = 0;
@@ -386,6 +392,7 @@ impl BehaviorState {
     /// 退出物理强制态（用于开箱启动或读档恢复）。
     pub fn cancel_physical(&mut self, now: MonoMs) {
         self.micros.clear();
+        self.pending_flavor = None;
         if self.current.is_physical() {
             self.runner.clear_queue();
             self.enter_idle(now);
@@ -473,6 +480,12 @@ impl BehaviorState {
     pub fn reset_clock(&mut self) {
         self.runner.reset_clock();
         self.micros.clear();
+        self.pending_flavor = None;
+    }
+
+    /// 取出并清空本拍暂存的 `Flavor` 台词提示。
+    pub fn take_flavor_cue(&mut self) -> Option<SpeechCue> {
+        self.pending_flavor.take()
     }
 
     /// 捂眼期间仍需推进 `Held`/`Drop` 的物理步进，跳过微动作、待办、抢占与自主调度。

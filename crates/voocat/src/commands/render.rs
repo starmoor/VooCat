@@ -388,11 +388,78 @@ fn named_pose(name: &str) -> io::Result<Pose> {
             blush: 0.85,
             ..Pose::default()
         },
+        "held" => Pose {
+            mode: whisker_core::pose::BodyMode::Stand,
+            dangle: 0.96,
+            spine_arch: -0.14,
+            body_squash: 1.08,
+            body_dy: -2.0,
+            head_dy: -2.0,
+            head_tilt: 4.0,
+            eye_open: 0.88,
+            ear_l: -12.0,
+            ear_r: -10.0,
+            tail_lift: -8.0,
+            tail_wag: -10.0,
+            paw_spread: 0.35,
+            ..Pose::default()
+        },
+        "struggle" => Pose {
+            mode: whisker_core::pose::BodyMode::Stand,
+            dangle: 0.35,
+            spine_arch: 0.38,
+            body_dx: 3.5,
+            body_tilt: 9.5,
+            head_tilt: -10.0,
+            ear_l: -28.0,
+            ear_r: -24.0,
+            leg_dx: [10.5, -0.5, 3.0, -9.0],
+            leg_lift: [9.5, 4.5, 5.0, 1.0],
+            paw_spread: 0.95,
+            blush: 0.78,
+            fur_puff: 0.55,
+            tail_lift: 14.0,
+            tail_wag: 32.0,
+            ..Pose::default()
+        },
+        "groom" => Pose {
+            mode: whisker_core::pose::BodyMode::Sit,
+            paw_lift: [12.0, 0.0],
+            paw_spread: 0.65,
+            head_dip: 0.36,
+            head_dx: 1.8,
+            head_dy: 3.5,
+            head_tilt: -7.5,
+            tongue_out: 0.7,
+            lick_phase: 1.2,
+            spine_arch: 0.14,
+            eye_open: 0.28,
+            ear_l: -8.0,
+            ear_r: -6.0,
+            fur_puff: 0.25,
+            ..Pose::default()
+        },
+        "yawn" => Pose {
+            mode: whisker_core::pose::BodyMode::Sit,
+            emotion: whisker_core::pose::Emotion::Sleepy,
+            body_squash: 1.08,
+            spine_arch: 0.18,
+            head_dy: -3.0,
+            head_tilt: -15.0,
+            ear_l: -14.0,
+            ear_r: -12.0,
+            eye_open: 0.08,
+            tongue_out: 0.60,
+            paw_spread: 0.35,
+            tail_lift: 8.0,
+            fur_puff: 0.22,
+            ..Pose::default()
+        },
         other => {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!(
-                    "未知姿态 {other}，可用：idle blink walk look flip squash cover peek sit lie call calling stretch pounce drag chase type panic panic-run landing collar"
+                    "未知姿态 {other}，可用：idle blink walk look flip squash cover peek sit lie call calling stretch pounce drag chase type panic panic-run landing collar held struggle groom yawn"
                 ),
             ));
         }

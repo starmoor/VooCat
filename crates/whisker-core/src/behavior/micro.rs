@@ -1,6 +1,7 @@
 //! 双槽位过程微动作运行时：精确竞争泊松采样、三段包络、通道互斥与 9 个内置微动作姿态曲线。
 
 use crate::{
+    mind::FlavorReason,
     pose::Pose,
     stats::{Needs, Personality},
     time::MonoMs,
@@ -9,7 +10,7 @@ use crate::{
 use super::{
     Behavior, modulate,
     spec::{AmbientPolicy, BehaviorMask, ChannelMask, GazeOverride},
-    state::CooldownBook,
+    state::{CooldownBook, SpeechCue},
 };
 
 /// 内置微动作总数，与 `MicroId::index()` 一一对应。
@@ -150,6 +151,7 @@ pub struct MicroSpec {
     pub cooldown_ms: u64,
     pub envelope: Envelope,
     pub blend: BlendMode,
+    pub speech: Option<SpeechCue>,
     pub allow_in_quiet: bool,
 }
 
@@ -171,6 +173,7 @@ const SPECS: [MicroSpec; MICRO_COUNT] = [
             release_ms: 60,
         },
         blend: BlendMode::Additive,
+        speech: None,
         allow_in_quiet: true,
     },
     MicroSpec {
@@ -192,6 +195,11 @@ const SPECS: [MicroSpec; MICRO_COUNT] = [
             release_ms: 180,
         },
         blend: BlendMode::Override,
+        speech: Some(SpeechCue {
+            reason: FlavorReason::HeldStruggle,
+            chance: 0.65,
+            cooldown_ms: 90_000,
+        }),
         allow_in_quiet: true,
     },
     MicroSpec {
@@ -212,6 +220,11 @@ const SPECS: [MicroSpec; MICRO_COUNT] = [
             release_ms: 220,
         },
         blend: BlendMode::Override,
+        speech: Some(SpeechCue {
+            reason: FlavorReason::HeldCalm,
+            chance: 0.25,
+            cooldown_ms: 120_000,
+        }),
         allow_in_quiet: true,
     },
     MicroSpec {
@@ -232,6 +245,11 @@ const SPECS: [MicroSpec; MICRO_COUNT] = [
             release_ms: 350,
         },
         blend: BlendMode::Additive,
+        speech: Some(SpeechCue {
+            reason: FlavorReason::Sneeze,
+            chance: 0.25,
+            cooldown_ms: 120_000,
+        }),
         allow_in_quiet: true,
     },
     MicroSpec {
@@ -253,6 +271,11 @@ const SPECS: [MicroSpec; MICRO_COUNT] = [
             release_ms: 200,
         },
         blend: BlendMode::Additive,
+        speech: Some(SpeechCue {
+            reason: FlavorReason::Stumble,
+            chance: 0.20,
+            cooldown_ms: 150_000,
+        }),
         allow_in_quiet: false,
     },
     MicroSpec {
@@ -271,6 +294,11 @@ const SPECS: [MicroSpec; MICRO_COUNT] = [
             release_ms: 200,
         },
         blend: BlendMode::Additive,
+        speech: Some(SpeechCue {
+            reason: FlavorReason::TailGlance,
+            chance: 0.12,
+            cooldown_ms: 180_000,
+        }),
         allow_in_quiet: false,
     },
     MicroSpec {
@@ -289,6 +317,7 @@ const SPECS: [MicroSpec; MICRO_COUNT] = [
             release_ms: 180,
         },
         blend: BlendMode::Additive,
+        speech: None,
         allow_in_quiet: true,
     },
     MicroSpec {
@@ -305,6 +334,11 @@ const SPECS: [MicroSpec; MICRO_COUNT] = [
             release_ms: 180,
         },
         blend: BlendMode::Additive,
+        speech: Some(SpeechCue {
+            reason: FlavorReason::TypeMash,
+            chance: 0.18,
+            cooldown_ms: 150_000,
+        }),
         allow_in_quiet: false,
     },
     MicroSpec {
@@ -324,6 +358,11 @@ const SPECS: [MicroSpec; MICRO_COUNT] = [
             release_ms: 150,
         },
         blend: BlendMode::Override,
+        speech: Some(SpeechCue {
+            reason: FlavorReason::GroomPause,
+            chance: 0.12,
+            cooldown_ms: 180_000,
+        }),
         allow_in_quiet: true,
     },
 ];

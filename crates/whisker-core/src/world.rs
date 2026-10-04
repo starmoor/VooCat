@@ -7,15 +7,15 @@ use crate::{
     anim::Anim,
     apps::AppInfo,
     behavior::{
-        Behavior, BehaviorState, Context as BehaviorContext, FrameRateTier, LandingEvent,
-        care_behavior, clamp_point, home_nest, safe_scale,
+        Behavior, BehaviorState, Context as BehaviorContext, FLAVOR_SPEECH_MS, FrameRateTier,
+        LandingEvent, SpeechCue, care_behavior, clamp_point, home_nest, safe_scale,
     },
     effect::Effect,
     event::{Event, PeerCat},
     gaze::{CoverPhase, EyeCover, Gaze, GazeInput, GazeTarget},
     geom::{Point, Rect},
     logging::LogLevel,
-    mind::{Mind, MindContext},
+    mind::{FlavorReason, Mind, MindContext, Reason},
     onboard::{OnboardAct, OnboardState, OnboardStep, OnboardUiSnapshot, OnboardVisual},
     perceive::{Lifecycle, MouseKind, Perception, Signal},
     stats::{Action, BodyState, Stats},
@@ -406,7 +406,13 @@ impl World {
         self.cover.tick(now);
         self.sync_password_cover(now);
         let action_effects = if self.onboard.is_none() {
-            self.step_actions(now)
+            let (mut fx, flavor) = self.step_actions(now);
+            if let Some(cue) = flavor
+                && let Some(speak) = self.try_emit_flavor(cue, now)
+            {
+                fx.push(speak);
+            }
+            fx
         } else {
             Vec::new()
         };

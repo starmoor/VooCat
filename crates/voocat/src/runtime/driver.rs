@@ -3,9 +3,12 @@
 use std::{io, sync::mpsc::Receiver};
 
 use whisker_core::{
+    behavior::Behavior,
     effect::Effect,
     event::Event,
+    gaze::CoverPhase,
     geom::{Point, Rect},
+    mind::SpeakTier,
     perceive::Lifecycle,
     pose::{CAT_TOP, HEAD_CENTER},
     world::{MENU_ITEMS, fit_speech},
@@ -247,6 +250,19 @@ impl App {
                 }
             }
             Effect::Speak { reason, text, ms } => {
+                if reason.speak_tier() == SpeakTier::Flavor {
+                    if let Some(line) = self.mod_speech(&reason, &text) {
+                        let now = self.clock.mono();
+                        let ok = self.world.speech(now).is_none()
+                            && self.world.behavior() != Behavior::Sleep
+                            && self.world.cover_phase() == CoverPhase::Off
+                            && !self.world.is_onboarding();
+                        if ok {
+                            self.world.say(line, now, ms);
+                        }
+                    }
+                    return Ok(());
+                }
                 // 规则版的话已经生效。先问一圈 mod，有改写就换掉屏幕上那句，下一帧上屏前就换完；
                 // 再把这件事交给大模型，它可能想再换个说法或顺手做点什么。它被告知的规则版的话是改写后的。
                 let text = match self.mod_speech(&reason, &text) {
