@@ -74,6 +74,8 @@ pub fn render_rig_with_onboard(
     font: Option<&Font>,
     scale: f32,
 ) -> io::Result<Scene> {
+    let rig = cat::finite_rig(*rig);
+    let rig = &rig;
     let (w, h) = (SCENE_SIZE.0 as u32, SCENE_SIZE.1 as u32);
     let mut cv = Canvas::new(w, h, scale).ok_or_else(|| io::Error::other("窗口尺寸非法"))?;
     let draw_pkg = |cv: &mut Canvas, pkg: &whisker_core::onboard::PackageVisual| {
@@ -201,9 +203,10 @@ fn fit_bubble(text: &str, font: &Font, scale: f32) -> io::Result<FittedBubble> {
         size -= 1.0;
     }
     let b = bubble::render(text, font, size, max_width, scale, &style)?;
-    let mut pixmap = tiny_skia::Pixmap::new(b.frame.width, b.frame.height)
+    let size_px = tiny_skia::IntSize::from_wh(b.frame.width, b.frame.height)
         .ok_or_else(|| io::Error::other("气泡尺寸非法"))?;
-    pixmap.data_mut().copy_from_slice(&b.frame.rgba);
+    let pixmap = tiny_skia::Pixmap::from_vec(b.frame.rgba, size_px)
+        .ok_or_else(|| io::Error::other("气泡尺寸非法"))?;
     Ok(FittedBubble {
         pixmap,
         width: b.width,

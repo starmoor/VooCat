@@ -255,5 +255,16 @@ mod cases {
             (frame.width, frame.height),
             (crate::cat::CANVAS, crate::cat::CANVAS)
         );
+        // 腮红配色改写必须真正反映到渲染像素上。
+        let blush_pose = whisker_core::pose::Pose {
+            blush: 1.0,
+            ..Default::default()
+        };
+        let green = base.with_overrides(&json!({"blush": "#00ff00"})).unwrap();
+        let blue = base.with_overrides(&json!({"blush": "#0000ff"})).unwrap();
+        assert_ne!(
+            crate::cat::render(&blush_pose, &green, 1.0).unwrap().rgba,
+            crate::cat::render(&blush_pose, &blue, 1.0).unwrap().rgba,
+        );
     }
 }

@@ -13,7 +13,10 @@ pub struct Frame {
 
 impl Frame {
     pub fn empty(width: u32, height: u32) -> Frame {
-        let len = (width as usize) * (height as usize) * 4;
+        let len = (width as usize)
+            .checked_mul(height as usize)
+            .and_then(|n| n.checked_mul(4))
+            .expect("Frame 像素字节数溢出");
         Frame {
             width,
             height,
@@ -33,13 +36,12 @@ impl Frame {
         if x < 0 || y < 0 || x as u32 >= self.width || y as u32 >= self.height {
             return None;
         }
-        let i = ((y as usize) * (self.width as usize) + (x as usize)) * 4;
-        Some([
-            self.rgba[i],
-            self.rgba[i + 1],
-            self.rgba[i + 2],
-            self.rgba[i + 3],
-        ])
+        let i = (y as usize)
+            .checked_mul(self.width as usize)?
+            .checked_add(x as usize)?
+            .checked_mul(4)?;
+        let slice = self.rgba.get(i..i + 4)?;
+        Some([slice[0], slice[1], slice[2], slice[3]])
     }
 
     /// 这个点是否算落在猫身上。
@@ -64,11 +66,21 @@ impl Frame {
 
     /// 不透明像素的外接框，左上角与右下角都含在内。全透明时返回 None。
     pub fn opaque_bounds(&self) -> Option<(i32, i32, i32, i32)> {
+        let row_bytes = (self.width as usize).checked_mul(4)?;
+        if row_bytes == 0 || self.height == 0 {
+            return None;
+        }
         let mut bounds: Option<(i32, i32, i32, i32)> = None;
-        for y in 0..self.height as i32 {
-            let row = (y as usize) * (self.width as usize) * 4;
-            for x in 0..self.width as i32 {
-                if self.rgba[row + (x as usize) * 4 + 3] >= HIT_ALPHA_THRESHOLD {
+        for (yi, row) in self
+            .rgba
+            .chunks(row_bytes)
+            .take(self.height as usize)
+            .enumerate()
+        {
+            let Ok(y) = i32::try_from(yi) else { break };
+            for (xi, px) in row.chunks_exact(4).enumerate() {
+                if px[3] >= HIT_ALPHA_THRESHOLD {
+                    let Ok(x) = i32::try_from(xi) else { break };
                     bounds = Some(match bounds {
                         None => (x, y, x, y),
                         Some((l, t, r, b)) => (l.min(x), t.min(y), r.max(x), b.max(y)),
@@ -132,5 +144,14 @@ mod tests {
         f.rgba[3] = 20;
         assert_eq!(f.opaque_bounds(), Some((2, 1, 3, 2)));
         assert_eq!(Frame::empty(3, 3).opaque_bounds(), None);
+        // 外部构造的短缓冲不能触发越界 panic。
+        let short = Frame {
+            width: 4,
+            height: 4,
+            rgba: vec![0, 0, 0, 255],
+        };
+        assert_eq!(short.pixel(0, 0), Some([0, 0, 0, 255]));
+        assert_eq!(short.pixel(3, 3), None);
+        assert_eq!(short.opaque_bounds(), Some((0, 0, 0, 0)));
     }
 }

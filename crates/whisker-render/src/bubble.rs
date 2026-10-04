@@ -84,12 +84,16 @@ pub fn render(
         style.tail_half,
         style.line,
     );
-    let mut shape = vec![&body];
-    if let Some(tail) = &tail {
-        shape.push(tail);
-    }
+    let body_ref = &body;
+    let shapes_two;
+    let shapes: &[&tiny_skia::Path] = if let Some(tail) = &tail {
+        shapes_two = [body_ref, tail];
+        &shapes_two
+    } else {
+        std::slice::from_ref(&body_ref)
+    };
     cv.outlined_union(
-        &shape,
+        shapes,
         style.fill,
         style.outline,
         style.line,

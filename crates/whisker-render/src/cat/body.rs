@@ -227,7 +227,7 @@ pub(super) fn draw_torso_markings(
     });
 }
 
-/// 远侧两条腿（前远=1, 后远=3），坐姿时后远腿收在躯干内不再额外画，拎起悬空时全部画出。
+/// 远侧两条腿（前远=1, 后远=3），坐姿或趴姿时两条远侧腿收在躯干内不再额外画，拎起悬空时全部画出。
 pub(super) fn draw_far_legs_rig(
     cv: &mut Canvas,
     rig: &RigPose,
@@ -303,12 +303,7 @@ pub(super) fn draw_articulated_paw(cv: &mut Canvas, leg: &LegRig, look: &Look, t
         }
 
         let alpha = (leg.pad_vis * 250.0).clamp(0.0, 255.0) as u8;
-        let pad_color = Color::from_rgba8(
-            (look.pink.red() * 255.0) as u8,
-            (look.pink.green() * 255.0) as u8,
-            (look.pink.blue() * 255.0) as u8,
-            alpha,
-        );
+        let pad_color = with_alpha(look.pink, alpha);
         let pad_hi = Color::from_rgba8(255, 226, 224, (alpha as f32 * 0.6) as u8);
         let scale = if raised { 0.92 } else { 0.68 };
 

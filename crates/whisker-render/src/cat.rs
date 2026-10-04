@@ -73,6 +73,12 @@ pub(crate) fn rgba(hex: u32, alpha: u8) -> Color {
     Color::from_rgba8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8, alpha)
 }
 
+/// 保留 RGB 分量，替换颜色的 alpha 通道（0..=255）。
+pub(crate) fn with_alpha(color: Color, alpha: u8) -> Color {
+    let ch = |v: f32| (v * 255.0).round().clamp(0.0, 255.0) as u8;
+    Color::from_rgba8(ch(color.red()), ch(color.green()), ch(color.blue()), alpha)
+}
+
 /// 按抽象姿态画一只猫，返回像素尺寸的帧。缩放不是正数时按 1 处理。
 pub fn render(pose: &Pose, look: &Look, scale: f32) -> Option<Frame> {
     let rig = RigPose::from_pose(pose);
@@ -156,13 +162,17 @@ pub fn draw_rig_at(cv: &mut Canvas, rig: &RigPose, look: &Look, origin: (f32, f3
     let grooming = rig.hind_antenna > 0.12;
     let front_over_torso = typing || covering;
     let front_near_path = leg_capsule_path(&rig.legs[0])?;
-    let front_far_path = leg_capsule_path(&rig.legs[1])?;
+    let front_far_path = if grooming || typing {
+        Some(leg_capsule_path(&rig.legs[1])?)
+    } else {
+        None
+    };
     let back_near_path = leg_capsule_path(&rig.legs[2])?;
 
-    if grooming {
+    if let (true, Some(front_far_path)) = (grooming, &front_far_path) {
         // 舔毛时外侧撑地前腿（legs[1]）与躯干、高举大腿无缝融合，肩部更自然
         cv.outlined_union(
-            &[&torso, &back_near_path, &front_far_path],
+            &[&torso, &back_near_path, front_far_path],
             look.fur,
             look.outline,
             LINE,
@@ -209,8 +219,8 @@ pub fn draw_rig_at(cv: &mut Canvas, rig: &RigPose, look: &Look, origin: (f32, f3
         if grooming {
             draw_articulated_paw(cv, &rig.legs[1], look, body_t);
             cv.outlined(&front_near_path, look.fur, look.outline, LINE, body_t);
-        } else if typing {
-            cv.outlined(&front_far_path, look.fur, look.outline, LINE, body_t);
+        } else if let (true, Some(front_far_path)) = (typing, &front_far_path) {
+            cv.outlined(front_far_path, look.fur, look.outline, LINE, body_t);
             draw_articulated_paw(cv, &rig.legs[1], look, body_t);
             cv.outlined(&front_near_path, look.fur, look.outline, LINE, body_t);
         }
@@ -235,7 +245,7 @@ pub fn draw_rig_at(cv: &mut Canvas, rig: &RigPose, look: &Look, origin: (f32, f3
     Some(())
 }
 
-fn finite_rig(mut r: RigPose) -> RigPose {
+pub(crate) fn finite_rig(mut r: RigPose) -> RigPose {
     let d = RigPose::default();
     let fix = |v: f32, def: f32| if v.is_finite() { v } else { def };
     let fix2 = |a: [f32; 2], def: [f32; 2]| [fix(a[0], def[0]), fix(a[1], def[1])];

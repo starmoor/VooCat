@@ -9,7 +9,7 @@ use tiny_skia::{Color, Path, PathBuilder, Transform};
 
 use crate::{
     canvas::{self, Canvas},
-    cat::{LINE, Look, rgb, rgba},
+    cat::{LINE, Look, rgb, rgba, with_alpha},
     text::{self, Font},
 };
 
@@ -52,13 +52,7 @@ fn mix(a: Color, b: Color, k: f32) -> Color {
 
 /// 同一个颜色换一个透明度。
 fn faded(color: Color, alpha: u8) -> Color {
-    Color::from_rgba(
-        color.red(),
-        color.green(),
-        color.blue(),
-        f32::from(alpha) / 255.0,
-    )
-    .unwrap_or(Color::TRANSPARENT)
+    with_alpha(color, alpha)
 }
 
 /// 先用描边色描一圈粗的，再用本色盖一层细的，一根有轮廓的线。绳与尾巴用。

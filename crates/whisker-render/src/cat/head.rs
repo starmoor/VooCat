@@ -2,6 +2,69 @@
 
 use super::*;
 
+/// 朝右稳态的左右外耳与内耳基准控制点（与 `turn` 模块共享唯一几何来源）。
+pub(super) type EarSpec = ((f32, f32), (f32, f32), (f32, f32), f32);
+pub(super) const OUTER_EARS: [EarSpec; 2] = [
+    ((94.0, 56.0), (121.0, 36.0), (94.0, 14.0), -1.0),
+    ((133.0, 34.0), (162.0, 50.0), (156.0, 11.0), 1.0),
+];
+pub(super) const INNER_EARS: [EarSpec; 2] = [
+    ((101.0, 51.0), (117.0, 39.0), (100.0, 23.0), -0.6),
+    ((138.0, 38.0), (154.0, 48.0), (151.0, 20.0), 0.6),
+];
+
+#[inline]
+pub(super) fn midpoint(a: (f32, f32), b: (f32, f32)) -> (f32, f32) {
+    ((a.0 + b.0) * 0.5, (a.1 + b.1) * 0.5)
+}
+
+/// 内耳根部的奶油色小绒毛团。
+pub(super) fn draw_ear_tuft(cv: &mut Canvas, center: (f32, f32), look: &Look, t: Transform) {
+    if let Some(tuft) = canvas::oval(
+        center.0 - 4.5,
+        center.1 - 2.5,
+        center.0 + 4.5,
+        center.1 + 3.5,
+    ) {
+        cv.fill(&tuft, look.cream, t);
+    }
+}
+
+/// 裁在头轮廓内的额头虎斑、两颊细纹与吻部奶油毛；`yaw` 为 1.0 时对应朝右稳态。
+pub(super) fn draw_head_markings(
+    cv: &mut Canvas,
+    head_contour: &Path,
+    head_t: Transform,
+    yaw: f32,
+    look: &Look,
+) {
+    let mut hb = PathBuilder::new();
+    for (x, len) in [(117.0, 12.0), (129.0, 14.5), (141.0, 12.0)] {
+        hb.move_to(x - 0.8 * yaw, 33.5);
+        hb.quad_to(x + 0.6 * yaw, 33.5 + len * 0.55, x - 0.4 * yaw, 33.5 + len);
+    }
+    for (x0, y0, x1, y1) in [
+        (89.0, 62.0, 99.0, 64.0),
+        (88.5, 70.0, 98.5, 71.0),
+        (169.0, 62.0, 159.0, 64.0),
+        (169.5, 70.0, 159.5, 71.0),
+    ] {
+        hb.move_to(x0, y0);
+        hb.line_to(x1, y1);
+    }
+    let marks = hb.finish();
+    let face_dx = 5.0 * (yaw - 1.0);
+    let muzzle = canvas::oval(113.0 + face_dx, 74.0, 155.0 + face_dx, 100.0);
+    cv.clipped(head_contour, head_t, |layer| {
+        if let Some(m) = &muzzle {
+            layer.fill(m, look.cream, Transform::identity());
+        }
+        if let Some(marks) = &marks {
+            layer.stroke(marks, look.stripe, 3.8, Transform::identity());
+        }
+    });
+}
+
 /// 有机猫头轮廓：额头柔和微平，两侧面颊丰满带软萌颊毛感，下巴圆润收口。
 pub(super) fn head_contour_path(fur_puff: f32) -> Option<Path> {
     let puff = fur_puff * 2.4;
@@ -60,64 +123,24 @@ pub(super) fn draw_head_rig(
             .post_concat(head_local)
             .post_translate(origin.0, origin.1)
     };
-    let midpoint = |a: (f32, f32), b: (f32, f32)| ((a.0 + b.0) * 0.5, (a.1 + b.1) * 0.5);
-
     // 有机叶形双耳在头后绘制，头轮廓盖住耳根。
-    let ears = [
-        ((94.0, 56.0), (121.0, 36.0), (94.0, 14.0), -1.0, rig.ear_l),
-        ((133.0, 34.0), (162.0, 50.0), (156.0, 11.0), 1.0, rig.ear_r),
-    ];
-    let ear_pivots = ears.map(|(a, b, _, _, _)| midpoint(a, b));
-    for ((a, b, tip, outward, tilt), pivot) in ears.into_iter().zip(ear_pivots) {
+    let tilts = [rig.ear_l, rig.ear_r];
+    let ear_pivots = OUTER_EARS.map(|(a, b, _, _)| midpoint(a, b));
+    for (((a, b, tip, outward), tilt), pivot) in OUTER_EARS.into_iter().zip(tilts).zip(ear_pivots) {
         let ear_t = ear_rot(pivot, tilt);
         let outer = ear_path(a, b, tip, outward)?;
         cv.outlined(&outer, look.fur, look.outline, LINE, ear_t);
     }
-    let inners = [
-        ((101.0, 51.0), (117.0, 39.0), (100.0, 23.0), -0.6, rig.ear_l),
-        ((138.0, 38.0), (154.0, 48.0), (151.0, 20.0), 0.6, rig.ear_r),
-    ];
-    for ((a, b, tip, outward, tilt), pivot) in inners.into_iter().zip(ear_pivots) {
+    for (((a, b, tip, outward), tilt), pivot) in INNER_EARS.into_iter().zip(tilts).zip(ear_pivots) {
         let ear_t = ear_rot(pivot, tilt);
         let inner = ear_path(a, b, tip, outward)?;
         cv.fill(&inner, look.pink, ear_t);
-        let tuft_c = midpoint(a, b);
-        if let Some(tuft) = canvas::oval(
-            tuft_c.0 - 4.5,
-            tuft_c.1 - 2.5,
-            tuft_c.0 + 4.5,
-            tuft_c.1 + 3.5,
-        ) {
-            cv.fill(&tuft, look.cream, ear_t);
-        }
+        draw_ear_tuft(cv, midpoint(a, b), look, ear_t);
     }
 
     let head_contour = head_contour_path(rig.fur_puff)?;
     cv.outlined(&head_contour, look.fur, look.outline, LINE, head_t);
-    let mut hb = PathBuilder::new();
-    for (x, len) in [(117.0, 12.0), (129.0, 14.5), (141.0, 12.0)] {
-        hb.move_to(x - 0.8, 33.5);
-        hb.quad_to(x + 0.6, 33.5 + len * 0.55, x - 0.4, 33.5 + len);
-    }
-    for (x0, y0, x1, y1) in [
-        (89.0, 62.0, 99.0, 64.0),
-        (88.5, 70.0, 98.5, 71.0),
-        (169.0, 62.0, 159.0, 64.0),
-        (169.5, 70.0, 159.5, 71.0),
-    ] {
-        hb.move_to(x0, y0);
-        hb.line_to(x1, y1);
-    }
-    let marks = hb.finish();
-    let muzzle = canvas::oval(113.0, 74.0, 155.0, 100.0);
-    cv.clipped(&head_contour, head_t, |layer| {
-        if let Some(m) = &muzzle {
-            layer.fill(m, look.cream, Transform::identity());
-        }
-        if let Some(marks) = &marks {
-            layer.stroke(marks, look.stripe, 3.8, Transform::identity());
-        }
-    });
+    draw_head_markings(cv, &head_contour, head_t, 1.0, look);
 
     draw_face_rig(cv, rig, look, head_t)?;
     if rig.cover_eyes > 0.05 {
@@ -395,8 +418,8 @@ pub(super) fn draw_face_rig(
     } else {
         1.0
     };
-    let blush = rgba(
-        0xF7_9A_94,
+    let blush = with_alpha(
+        look.blush,
         (118.0 * rig.blush * blush_mult).clamp(0.0, 200.0) as u8,
     );
     for (l, r) in [(100.0, 113.0), (155.0, 168.0)] {

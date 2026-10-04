@@ -178,29 +178,43 @@ impl Canvas {
         let (cw, ch) = self.pixel_size();
         // tiny-skia 的颜色分量都是 0 到 1 的浮点，不是 u8。先预乘再换算到 0 到 255。
         let a = color.alpha();
+        if !a.is_finite() || a <= 0.0 || width == 0 || height == 0 {
+            return;
+        }
         let (red, green, blue) = (
             color.red() * a * 255.0,
             color.green() * a * 255.0,
             color.blue() * a * 255.0,
         );
         let alpha255 = a * 255.0;
+        let width_usize = width as usize;
+        let (cw_i64, ch_i64) = (i64::from(cw), i64::from(ch));
         for row in 0..height {
-            let py = y + row as i32;
-            if py < 0 || py >= ch as i32 {
+            let py = i64::from(y) + i64::from(row);
+            if py < 0 || py >= ch_i64 {
                 continue;
             }
+            let Some(row_off) = (row as usize).checked_mul(width_usize) else {
+                return;
+            };
+            if row_off >= coverage.len() {
+                return;
+            }
             for col in 0..width {
-                let px = x + col as i32;
-                if px < 0 || px >= cw as i32 {
+                let px = i64::from(x) + i64::from(col);
+                if px < 0 || px >= cw_i64 {
                     continue;
                 }
-                let Some(c) = coverage.get((row * width + col) as usize) else {
+                let Some(&raw_c) = row_off
+                    .checked_add(col as usize)
+                    .and_then(|k| coverage.get(k))
+                else {
                     return;
                 };
-                let c = c.clamp(0.0, 1.0);
-                if c <= 0.0 {
+                if !raw_c.is_finite() || raw_c <= 0.0 {
                     continue;
                 }
+                let c = raw_c.min(1.0);
                 let i = (py as usize * cw as usize + px as usize) * 4;
                 let keep = 1.0 - a * c;
                 let px8 = &mut self.pixmap.data_mut()[i..i + 4];
@@ -272,11 +286,12 @@ pub fn oval(l: f32, t: f32, r: f32, b: f32) -> Option<tiny_skia::Path> {
 
 /// 圆角矩形。宽或高不是正数时返回 None。
 pub fn rounded_rect(l: f32, t: f32, r: f32, b: f32, radius: f32) -> Option<tiny_skia::Path> {
-    if r <= l || b <= t {
+    if !(l.is_finite() && t.is_finite() && r.is_finite() && b.is_finite() && r > l && b > t) {
         return None;
     }
-    // clamp 的下界不能大于上界，否则会 panic，所以先各自取最值再合。
-    let rad = radius.max(0.0).min((r - l) / 2.0).min((b - t) / 2.0);
+    // clamp 的下界不能大于上界，否则会 panic，所以先各自取最值再合；非有限圆角按 0 处理。
+    let safe_r = if radius.is_finite() { radius } else { 0.0 };
+    let rad = safe_r.max(0.0).min((r - l) / 2.0).min((b - t) / 2.0);
     let mut pb = tiny_skia::PathBuilder::new();
     pb.move_to(l + rad, t);
     pb.line_to(r - rad, t);
@@ -298,14 +313,19 @@ pub fn rounded_tri(
     tip: (f32, f32),
     round: f32,
 ) -> Option<tiny_skia::Path> {
+    let safe_round = if round.is_finite() {
+        round.max(0.0)
+    } else {
+        0.0
+    };
     // 在离顶点还剩 round 的位置停下，用二次曲线绕过尖角。
     let shorten = |from: (f32, f32), to: (f32, f32)| -> (f32, f32) {
         let (dx, dy) = (to.0 - from.0, to.1 - from.1);
         let len = (dx * dx + dy * dy).sqrt();
-        if len <= f32::EPSILON {
+        if !len.is_finite() || len <= f32::EPSILON {
             return to;
         }
-        let cut = round.min(len / 2.0);
+        let cut = safe_round.min(len / 2.0);
         (to.0 - dx / len * cut, to.1 - dy / len * cut)
     };
     let n1 = shorten(a, tip);
@@ -457,5 +477,10 @@ mod tests {
             .map(|i| ((i % 4) as i32, (i / 4) as i32))
             .collect();
         assert_eq!(lit, vec![(0, 0), (1, 0), (0, 1), (3, 1)]);
+        // NaN 覆盖率与非有限矩形不能抹掉底色或构造出非法路径。
+        cv.paint_coverage(0, 0, 1, 1, &[f32::NAN, f32::NEG_INFINITY], Color::BLACK);
+        assert_eq!(cv.pixmap.data()[3], 255);
+        assert!(rounded_rect(f32::NAN, 0.0, 10.0, 10.0, 2.0).is_none());
+        assert!(rounded_rect(0.0, 0.0, 10.0, 10.0, f32::NAN).is_some());
     }
 }

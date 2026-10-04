@@ -85,6 +85,16 @@ pub struct Layout {
 
 /// 把 `text` 排进宽度不超过 `max_width` 的版面。`\n` 强制换行，其余按宽度折行。
 pub fn layout(font: &Font, size: f32, text: &str, max_width: f32) -> Layout {
+    if !size.is_finite() || size <= 0.0 {
+        return Layout {
+            lines: Vec::new(),
+            width: 0.0,
+            height: 0.0,
+            size: 0.0,
+            line_height: 0.0,
+            ascent: 0.0,
+        };
+    }
     let face = font.font();
     let scaled = face.as_scaled(PxScale { x: size, y: size });
     let line_height = (scaled.ascent() - scaled.descent()) * 1.3;
@@ -224,6 +234,9 @@ pub fn draw_t(
     let scale = cv.scale();
     // 字形是按像素栅格化的。同一个几何变换，换成直接作用在这份像素上，效果才与形状一致。
     let t_px = to_pixel(t, scale);
+    if !t_px.is_finite() {
+        return;
+    }
     for_each_glyph(
         font,
         layout,
@@ -239,9 +252,9 @@ pub fn draw_t(
                 .data_mut()
                 .chunks_exact_mut(4)
                 .zip(coverage)
-                .filter(|(_, c)| **c > 0.0)
+                .filter(|(_, c)| c.is_finite() && **c > 0.0)
             {
-                let a = alpha * *value;
+                let a = alpha * value.min(1.0);
                 for (channel, part) in
                     slot.iter_mut()
                         .zip([color.red(), color.green(), color.blue()])
@@ -272,6 +285,9 @@ fn for_each_glyph(
     scale: f32,
     mut emit: impl FnMut(i32, i32, u32, u32, &[f32]),
 ) {
+    if !layout.size.is_finite() || layout.size <= 0.0 || !scale.is_finite() || scale <= 0.0 {
+        return;
+    }
     // 字形按像素尺寸栅格化，位置也换算到像素，缩小放大都清晰。
     let glyph_scale = PxScale {
         x: layout.size * scale,
@@ -279,6 +295,8 @@ fn for_each_glyph(
     };
     let face = font.font();
     let scaled = face.as_scaled(glyph_scale);
+    // 复用单个覆盖率缓冲，避免逐字形重复分配堆内存。
+    let mut coverage: Vec<f32> = Vec::new();
     // 落位只乘画布的缩放。字形的缩放管的是字有多大，不能再乘到位置上。
     let mut baseline = (origin.1 + layout.ascent) * scale;
     for line in &layout.lines {
@@ -293,20 +311,28 @@ fn for_each_glyph(
                 let bounds = glyph.px_bounds();
                 let width = bounds.width().ceil().max(0.0) as u32;
                 let height = bounds.height().ceil().max(0.0) as u32;
-                let mut coverage = vec![0.0; (width * height) as usize];
-                glyph.draw(|gx, gy, c| {
-                    if let Some(slot) = coverage.get_mut(gy as usize * width as usize + gx as usize)
-                    {
-                        *slot = c;
-                    }
-                });
-                emit(
-                    bounds.min.x.floor() as i32,
-                    bounds.min.y.floor() as i32,
-                    width,
-                    height,
-                    &coverage,
-                );
+                let Some(len) = (width as usize).checked_mul(height as usize) else {
+                    x += scaled.h_advance(id);
+                    continue;
+                };
+                if len > 0 {
+                    coverage.clear();
+                    coverage.resize(len, 0.0);
+                    glyph.draw(|gx, gy, c| {
+                        if let Some(slot) =
+                            coverage.get_mut(gy as usize * width as usize + gx as usize)
+                        {
+                            *slot = c;
+                        }
+                    });
+                    emit(
+                        bounds.min.x.floor() as i32,
+                        bounds.min.y.floor() as i32,
+                        width,
+                        height,
+                        &coverage,
+                    );
+                }
             }
             x += scaled.h_advance(id);
         }

@@ -12,8 +12,11 @@ use super::body::{
 use super::fx::{
     draw_collar_rig, draw_ground_fx, draw_nest, draw_panic_run_fx, draw_spiky_back_fur,
 };
-use super::head::{draw_face_rig, draw_zzz, head_contour_path};
-use super::{CANVAS, LINE, Look};
+use super::head::{
+    EarSpec, INNER_EARS, OUTER_EARS, draw_ear_tuft, draw_face_rig, draw_head_markings, draw_zzz,
+    head_contour_path, midpoint,
+};
+use super::{CANVAS, LINE, Look, with_alpha};
 use crate::canvas::{self, Canvas};
 
 const CANVAS_F: f32 = CANVAS as f32;
@@ -76,13 +79,7 @@ struct EarQuad {
 }
 
 impl EarQuad {
-    fn from_ear(
-        a: (f32, f32),
-        b: (f32, f32),
-        tip: (f32, f32),
-        outward: f32,
-        a_is_outer: bool,
-    ) -> Self {
+    fn from_spec((a, b, tip, outward): EarSpec, a_is_outer: bool) -> Self {
         let mid_a = (
             (a.0 + tip.0) * 0.5 + outward * 4.5,
             (a.1 + tip.1) * 0.5 - 2.0,
@@ -182,14 +179,18 @@ pub(super) fn draw_turning_cat(
     // 2. 四肢圆柱投影与深度排序（远侧在躯干后，近侧与躯干融合描边）。
     let hide_far = rig.dangle <= 0.15 && (rig.sit_blend > 0.6 || rig.lie_blend > 0.6);
     let legs = project_legs(rig, &ts, hide_far);
-    let mut leg_paths = Vec::with_capacity(4);
-    for leg in &legs {
-        leg_paths.push(leg_capsule_path(&leg.rig)?);
-    }
+    let leg_paths = [
+        leg_capsule_path(&legs[0].rig)?,
+        leg_capsule_path(&legs[1].rig)?,
+        leg_capsule_path(&legs[2].rig)?,
+        leg_capsule_path(&legs[3].rig)?,
+    ];
 
-    let mut far_order: Vec<usize> = (0..4).filter(|&i| legs[i].depth < 0.0).collect();
-    far_order.sort_by(|&a, &b| legs[a].depth.total_cmp(&legs[b].depth));
-    for i in far_order {
+    let mut order = [0usize, 1, 2, 3];
+    order.sort_by(|&a, &b| legs[a].depth.total_cmp(&legs[b].depth));
+    let split = order.partition_point(|&i| legs[i].depth < 0.0);
+    let (far_order, near_order) = order.split_at(split);
+    for &i in far_order {
         let blend = ((legs[i].depth + 6.0) / 6.0).clamp(0.0, 1.0);
         let fill = lerp_color(look.far, look.fur, blend);
         cv.outlined(&leg_paths[i], fill, look.outline, LINE, origin_t);
@@ -201,20 +202,23 @@ pub(super) fn draw_turning_cat(
 
     // 3. 躯干包络（左右稳态轮廓顺时针对齐插值，正面时自然收拢为圆润梨形）。
     let torso = projected_torso_path(rig, &ts)?;
-    let mut near_order: Vec<usize> = (0..4).filter(|&i| legs[i].depth >= 0.0).collect();
-    near_order.sort_by(|&a, &b| legs[a].depth.total_cmp(&legs[b].depth));
-    let mut union_refs: Vec<&Path> = Vec::with_capacity(1 + near_order.len());
-    union_refs.push(&torso);
-    for &i in &near_order {
-        union_refs.push(&leg_paths[i]);
+    let mut union_refs = [&torso; 5];
+    for (slot, &i) in near_order.iter().enumerate() {
+        union_refs[slot + 1] = &leg_paths[i];
     }
-    cv.outlined_union(&union_refs, look.fur, look.outline, LINE, origin_t);
+    cv.outlined_union(
+        &union_refs[..=near_order.len()],
+        look.fur,
+        look.outline,
+        LINE,
+        origin_t,
+    );
 
     // 4. 肚皮浅色绒毛与背部虎斑（虎斑在转向正面时柔和隐入背后）。
     draw_turning_torso_markings(cv, rig, &ts, &torso, look, origin_t);
 
     // 5. 近侧爪尖白袜与趾缝（坐/趴在接近稳态时跳过重叠副本，避免描边叠加）。
-    for &i in &near_order {
+    for &i in near_order {
         if hide_far && ts.front_body <= 0.02 && (i == 1 || i == 3) {
             continue;
         }
@@ -407,12 +411,7 @@ fn draw_turning_torso_markings(
     );
 
     let stripe_alpha = (ts.body_yaw.abs() * 255.0).round().clamp(0.0, 255.0) as u8;
-    let stripe_color = Color::from_rgba8(
-        (look.stripe.red() * 255.0).round().clamp(0.0, 255.0) as u8,
-        (look.stripe.green() * 255.0).round().clamp(0.0, 255.0) as u8,
-        (look.stripe.blue() * 255.0).round().clamp(0.0, 255.0) as u8,
-        stripe_alpha,
-    );
+    let stripe_color = with_alpha(look.stripe, stripe_alpha);
 
     cv.clipped(torso, origin_t, |layer| {
         if let Some(belly) = &belly {
@@ -480,10 +479,10 @@ fn draw_turning_head(
     };
 
     // 左右耳按外缘/内缘对齐插值，避免跨零时耳廓翻转。
-    let outer_rl = EarQuad::from_ear((94.0, 56.0), (121.0, 36.0), (94.0, 14.0), -1.0, true);
-    let outer_rr = EarQuad::from_ear((133.0, 34.0), (162.0, 50.0), (156.0, 11.0), 1.0, false);
-    let inner_rl = EarQuad::from_ear((101.0, 51.0), (117.0, 39.0), (100.0, 23.0), -0.6, true);
-    let inner_rr = EarQuad::from_ear((138.0, 38.0), (154.0, 48.0), (151.0, 20.0), 0.6, false);
+    let outer_rl = EarQuad::from_spec(OUTER_EARS[0], true);
+    let outer_rr = EarQuad::from_spec(OUTER_EARS[1], false);
+    let inner_rl = EarQuad::from_spec(INNER_EARS[0], true);
+    let inner_rr = EarQuad::from_spec(INNER_EARS[1], false);
 
     let ear_pairs = [
         (
@@ -511,50 +510,13 @@ fn draw_turning_head(
         let t = ear_rot(outer.pivot(), ear_tilt);
         let path = inner.to_path()?;
         cv.fill(&path, look.pink, t);
-        let tuft_c = inner.pivot();
-        if let Some(tuft) = canvas::oval(
-            tuft_c.0 - 4.5,
-            tuft_c.1 - 2.5,
-            tuft_c.0 + 4.5,
-            tuft_c.1 + 3.5,
-        ) {
-            cv.fill(&tuft, look.cream, t);
-        }
+        draw_ear_tuft(cv, inner.pivot(), look, t);
     }
 
     let head_contour = head_contour_path(rig.fur_puff)?;
     cv.outlined(&head_contour, look.fur, look.outline, LINE, head_t);
-
-    let mut hb = PathBuilder::new();
-    for (x, len) in [(117.0, 12.0), (129.0, 14.5), (141.0, 12.0)] {
-        hb.move_to(x - 0.8 * ts.head_yaw, 33.5);
-        hb.quad_to(
-            x + 0.6 * ts.head_yaw,
-            33.5 + len * 0.55,
-            x - 0.4 * ts.head_yaw,
-            33.5 + len,
-        );
-    }
-    for (x0, y0, x1, y1) in [
-        (89.0, 62.0, 99.0, 64.0),
-        (88.5, 70.0, 98.5, 71.0),
-        (169.0, 62.0, 159.0, 64.0),
-        (169.5, 70.0, 159.5, 71.0),
-    ] {
-        hb.move_to(x0, y0);
-        hb.line_to(x1, y1);
-    }
-    let marks = hb.finish();
+    draw_head_markings(cv, &head_contour, head_t, ts.head_yaw, look);
     let face_dx = 5.0 * (ts.head_yaw - 1.0);
-    let muzzle = canvas::oval(113.0 + face_dx, 74.0, 155.0 + face_dx, 100.0);
-    cv.clipped(&head_contour, head_t, |layer| {
-        if let Some(m) = &muzzle {
-            layer.fill(m, look.cream, Transform::identity());
-        }
-        if let Some(marks) = &marks {
-            layer.stroke(marks, look.stripe, 3.8, Transform::identity());
-        }
-    });
 
     let mut face_rig = *rig;
     face_rig.gaze_x = rig.gaze_screen_x;
@@ -592,11 +554,6 @@ fn lerp2(a: [f32; 2], b: [f32; 2], t: f32) -> [f32; 2] {
 #[inline]
 fn lerp_pair(a: (f32, f32), b: (f32, f32), t: f32) -> (f32, f32) {
     (lerp(a.0, b.0, t), lerp(a.1, b.1, t))
-}
-
-#[inline]
-fn midpoint(a: (f32, f32), b: (f32, f32)) -> (f32, f32) {
-    ((a.0 + b.0) * 0.5, (a.1 + b.1) * 0.5)
 }
 
 fn mirror_leg(mut leg: LegRig) -> LegRig {
