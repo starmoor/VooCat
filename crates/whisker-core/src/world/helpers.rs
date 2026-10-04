@@ -27,7 +27,8 @@ impl World {
             if !ob.is_replay() {
                 self.behavior.nest = self.clamped(ob.nest());
             }
-            self.smoothed_pose = None;
+            self.last_tick_at = None;
+            self.behavior.reset_clock();
             self.rig_blender.reset();
             self.current_rig = None;
         }
@@ -59,6 +60,47 @@ impl World {
             },
             Effect::Quit { code: 0 },
         ]);
+        effects
+    }
+
+    /// 单调推进已见到的最大单调时刻（倒退时忽略，不回写）。
+    pub(super) fn bump_mono(&mut self, now: MonoMs) {
+        if self.last_mono.is_none_or(|prev| now > prev) {
+            self.last_mono = Some(now);
+        }
+    }
+
+    /// 单一行为推进入口：同一 `mono` 下仅执行一次，避免 `Observe` 与 `Tick` 双倍步进。
+    pub(super) fn step_actions(&mut self, mono: MonoMs) -> Vec<Effect> {
+        let Some(dt) = self.behavior.advance_clock(mono) else {
+            return Vec::new();
+        };
+        self.move_nest_with_the_window();
+        if self.dragging || self.cover.is_active() {
+            return Vec::new();
+        }
+        let rect = self.rect();
+        let area = self.area();
+        let prev_behavior = self.behavior.current;
+        let ctx = BehaviorContext {
+            perception: &self.perception,
+            needs: self.stats.needs(),
+            window: rect,
+            work: area,
+            scale: self.scale,
+            peers: &self.peers,
+        };
+        let mut effects = Vec::new();
+        if let Some(pos) = self.behavior.tick(mono, dt, &ctx) {
+            let pos = clamp_point(pos, &area, &rect);
+            if pos != self.pos {
+                self.pos = pos;
+                effects.push(Effect::MoveWindow { pos });
+            }
+        }
+        if self.behavior.current == Behavior::Nuzzle && prev_behavior != Behavior::Nuzzle {
+            self.stats.apply(Action::Pet);
+        }
         effects
     }
 
@@ -116,11 +158,8 @@ impl World {
     }
 
     pub(super) fn sync_external_gaze(&mut self) {
-        let target = self
-            .explicit_look
-            .or_else(|| self.behavior.peer_gaze_target());
-        if self.gaze.external() != target {
-            self.gaze.set_external(target);
+        if self.gaze.external() != self.explicit_look {
+            self.gaze.set_external(self.explicit_look);
         }
     }
 
@@ -197,38 +236,6 @@ pub(super) fn overlap(a: Rect, b: Rect) -> i64 {
     let w = i64::from(a.right().min(b.right())) - i64::from(a.x.max(b.x));
     let h = i64::from(a.bottom().min(b.bottom())) - i64::from(a.y.max(b.y));
     if w > 0 && h > 0 { w * h } else { 0 }
-}
-
-/// 帧率无关的指数平滑：把连续姿态参数向目标拉近，同时保留离散状态、眨眼、腮红与捂眼曲线精确不变。
-pub(super) fn smooth_pose(
-    prev: crate::pose::Pose,
-    target: crate::pose::Pose,
-    dt_ms: f32,
-) -> crate::pose::Pose {
-    let alpha = 1.0 - (-dt_ms / POSE_SMOOTH_TAU_MS).exp();
-    let gaze_alpha = 1.0 - (-dt_ms / GAZE_SMOOTH_TAU_MS).exp();
-    let lerp = |a: f32, b: f32, k: f32| a + (b - a) * k;
-    let mut out = target;
-    out.body_dx = lerp(prev.body_dx, target.body_dx, alpha);
-    out.body_dy = lerp(prev.body_dy, target.body_dy, alpha);
-    out.body_squash = lerp(prev.body_squash, target.body_squash, alpha);
-    out.head_dx = lerp(prev.head_dx, target.head_dx, alpha);
-    out.head_dy = lerp(prev.head_dy, target.head_dy, alpha);
-    out.head_tilt = lerp(prev.head_tilt, target.head_tilt, alpha);
-    out.ear_l = lerp(prev.ear_l, target.ear_l, alpha);
-    out.ear_r = lerp(prev.ear_r, target.ear_r, alpha);
-    out.gaze_x = lerp(prev.gaze_x, target.gaze_x, gaze_alpha);
-    out.gaze_y = lerp(prev.gaze_y, target.gaze_y, gaze_alpha);
-    out.tail_lift = lerp(prev.tail_lift, target.tail_lift, alpha);
-    out.tail_wag = lerp(prev.tail_wag, target.tail_wag, alpha);
-    for i in 0..4 {
-        out.leg_dx[i] = lerp(prev.leg_dx[i], target.leg_dx[i], alpha);
-        out.leg_lift[i] = lerp(prev.leg_lift[i], target.leg_lift[i], alpha);
-    }
-    for i in 0..2 {
-        out.paw_lift[i] = lerp(prev.paw_lift[i], target.paw_lift[i], alpha);
-    }
-    out.sanitized()
 }
 
 /// 把一句话修进气泡：超过 [`MAX_SPEECH_CHARS`] 的截掉，留个省略号。按字数算，不按字节。

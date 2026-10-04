@@ -6,7 +6,10 @@
 use crate::{
     anim::Anim,
     apps::AppInfo,
-    behavior::{Behavior, BehaviorState, Context as BehaviorContext, clamp_point, home_nest},
+    behavior::{
+        Behavior, BehaviorState, Context as BehaviorContext, FrameRateTier, clamp_point, home_nest,
+        safe_scale,
+    },
     effect::Effect,
     event::{Event, PeerCat},
     gaze::{CoverPhase, EyeCover, Gaze, GazeInput, GazeTarget},
@@ -24,7 +27,7 @@ mod events;
 mod helpers;
 mod pose;
 pub use helpers::fit_speech;
-use helpers::{pick_area, smooth_pose};
+use helpers::pick_area;
 
 /// 右键菜单的选项，顺序就是 `Event::Menu` 回传的下标。
 pub const MENU_ITEMS: &[&str] = &[
@@ -60,10 +63,6 @@ const ANIM_FRAME_MS: u64 = 16;
 const FAR_POLL_MS: u64 = 80;
 /// “靠近”的范围：窗口四周外扩这么多像素。
 const NEAR_MARGIN: i32 = 96;
-/// 连续姿态平滑的时间常数，毫秒。肢体动作兼顾顺滑与跟手。
-const POSE_SMOOTH_TAU_MS: f32 = 38.0;
-/// 视线平滑的时间常数，毫秒。比肢体更灵敏。
-const GAZE_SMOOTH_TAU_MS: f32 = 28.0;
 /// 超过这个时间间隔（如暂停或跳帧）直接贴合目标姿态，不做拖影。
 const POSE_SNAP_GAP_MS: u64 = 250;
 /// 拖拽松手后向下轻微坠落的逻辑像素距离（再乘缩放并夹在工作区底边以内）。
@@ -104,8 +103,10 @@ pub struct World {
     gaze: Gaze,
     cover: EyeCover,
     last_tick: MonoMs,
-    /// 上一次真正执行 `tick` 的单调时刻，用于计算朝向停留步长（避免首次跳帧）。
+    /// 上一次真正执行 `tick` 的单调时刻，用于计算步长与避免首次/倒退跳帧。
     last_tick_at: Option<MonoMs>,
+    /// 已见到的最大单调时刻，供无时间戳事件（如 `DragStart`）与 `head_center` 使用。
+    last_mono: Option<MonoMs>,
     head_offset: Point,
     cursor: Option<Point>,
     on_body: bool,
@@ -127,8 +128,6 @@ pub struct World {
     stats: Stats,
     /// 性格维度，由实例种子稳定生成，随档案持久化。
     personality: crate::stats::Personality,
-    /// 上一拍平滑后的姿态及其时刻，用于行为切换和 60fps 帧间过渡。
-    smoothed_pose: Option<(MonoMs, crate::pose::Pose)>,
     /// 统一 2D 骨骼混合器：跨站/坐/趴无缝过渡，消除姿态切换时的跳变。
     rig_blender: crate::rig::RigBlender,
     current_rig: Option<(MonoMs, crate::rig::RigPose)>,
@@ -171,6 +170,7 @@ impl World {
             cover: EyeCover::new(),
             last_tick: MonoMs(0),
             last_tick_at: None,
+            last_mono: None,
             head_offset: Point::new(size.x / 2, size.y / 3),
             cursor: None,
             on_body: false,
@@ -184,7 +184,6 @@ impl World {
             behavior: BehaviorState::new(pos, seed ^ 0x9E37_79B9_7F4A_7C15),
             stats: Stats::default(),
             personality: crate::stats::Personality::from_seed(seed),
-            smoothed_pose: None,
             rig_blender: crate::rig::RigBlender::new(),
             current_rig: None,
             prev_pos: pos,
@@ -265,8 +264,7 @@ impl World {
         let mode = if self.cover.is_active() {
             crate::pose::BodyMode::Sit
         } else {
-            self.behavior
-                .body_mode(self.last_observe.unwrap_or_default())
+            self.behavior.body_mode(self.last_mono.unwrap_or_default())
         };
         let head = mode.head_center();
         let (dx, dy) = (
@@ -382,12 +380,22 @@ impl World {
     }
 
     fn tick(&mut self, now: MonoMs) -> Vec<Effect> {
-        let facing_dt_ms = self
-            .last_tick_at
-            .map(|prev| now.0.saturating_sub(prev.0).min(250))
-            .unwrap_or(0);
-        self.last_tick = now;
-        self.last_tick_at = Some(now);
+        let prev_tick_at = self.last_tick_at;
+        let (dt_ms, facing_dt_ms) = match prev_tick_at {
+            Some(prev) if now.0 >= prev.0 => {
+                let diff = now.0 - prev.0;
+                self.last_tick = now;
+                self.last_tick_at = Some(now);
+                (diff as f32, diff.min(250))
+            }
+            None => {
+                self.last_tick = now;
+                self.last_tick_at = Some(now);
+                (0.0, 0)
+            }
+            Some(_) => (0.0, 0),
+        };
+        self.bump_mono(now);
         let mut onboard_effects = Vec::new();
         if self.onboard.is_some() {
             let cursor = self.cursor.or(self.perception.cursor);
@@ -403,6 +411,11 @@ impl World {
         }
         self.cover.tick(now);
         self.sync_password_cover(now);
+        let action_effects = if self.onboard.is_none() {
+            self.step_actions(now)
+        } else {
+            Vec::new()
+        };
         self.sync_external_gaze();
         self.anim.advance(now);
         let can_face_cursor = self.perception.input_available
@@ -430,21 +443,17 @@ impl World {
             cursor_speed: self.perception.cursor_speed,
             active_window: self.perception.focus_rect,
             presence: self.perception.presence,
-            behavior: self.behavior.current,
+            override_mode: self.behavior.gaze_override(),
             input_available: self.perception.input_available,
             covering_eyes: self.cover.is_covering(),
         });
         self.anim.set_gaze(gaze);
-        let dt_ms = self
-            .smoothed_pose
-            .and_then(|(prev_t, _)| (now.0 >= prev_t.0).then_some((now.0 - prev_t.0) as f32))
-            .unwrap_or(0.0);
         let mut fall_move: Option<Point> = None;
         if let Some(target_y) = self.fall_target_y
             && dt_ms > 0.0
         {
             let dt = (dt_ms / 1000.0).min(0.05);
-            let scale = self.scale.max(0.5);
+            let scale = safe_scale(self.scale);
             let g = 2100.0 * scale;
             self.fall_vy = (self.fall_vy + g * dt).min(1200.0 * scale);
             let floor = crate::behavior::floor_y(&self.area(), &self.rect());
@@ -475,25 +484,9 @@ impl World {
             }
         }
         let target = self.raw_pose(now).sanitized();
-        let mut smoothed = match self.smoothed_pose {
-            Some((prev_t, prev))
-                if prev.mode == target.mode
-                    && prev.flip == target.flip
-                    && now.0 >= prev_t.0
-                    && now.0.saturating_sub(prev_t.0) < POSE_SNAP_GAP_MS =>
-            {
-                smooth_pose(prev, target, dt_ms)
-            }
-            _ => target,
-        };
-        if self.cover.is_covering() {
-            smoothed.gaze_x = 0.0;
-            smoothed.gaze_y = 0.0;
-        }
-        self.smoothed_pose = Some((now, smoothed));
         let world_accel = if dt_ms > 0.5 && dt_ms < POSE_SNAP_GAP_MS as f32 {
             let dt = (dt_ms / 1000.0).max(0.004);
-            let scale = self.scale.max(0.25);
+            let scale = safe_scale(self.scale);
             let inst_vx = (i64::from(self.pos.x) - i64::from(self.prev_pos.x)) as f32 / scale / dt;
             let inst_vy = (i64::from(self.pos.y) - i64::from(self.prev_pos.y)) as f32 / scale / dt;
             let ax = ((inst_vx - self.win_vel[0]) / dt).clamp(-2600.0, 2600.0);
@@ -520,6 +513,7 @@ impl World {
             .step_with_forces(rig_target, dt_ms, world_accel);
         self.current_rig = Some((now, blended_rig));
         let mut effects = onboard_effects;
+        effects.extend(action_effects);
         if let Some(pos) = fall_move {
             effects.push(Effect::MoveWindow { pos });
         }

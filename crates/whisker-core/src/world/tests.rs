@@ -2,6 +2,8 @@
 use super::*;
 
 #[cfg(test)]
+mod action;
+#[cfg(test)]
 mod gaze;
 #[cfg(test)]
 mod mind;
@@ -244,7 +246,17 @@ mod cases {
             on_body: false,
         });
         advance_ticks(&mut w, &mut now, 27, 100);
-        assert_eq!(w.head_center(), Point::new(229, 169));
+        // 累计已满 5.9s，Idle 自动切为坐姿，头中心随之落在右侧坐姿基准。
+        let stand = crate::pose::HEAD_CENTER;
+        let sit = crate::pose::BodyMode::Sit.head_center();
+        assert_eq!(w.pose(MonoMs(now)).mode, crate::pose::BodyMode::Sit);
+        assert_eq!(
+            w.head_center(),
+            Point::new(
+                229 + (sit.0 - stand.0) as i32,
+                169 + (sit.1 - stand.1) as i32
+            )
+        );
     }
 
     #[test]
@@ -300,6 +312,7 @@ mod cases {
             stat: Stat::Fatigue,
             amount: 80.0,
         }]);
+        now += 100;
         w.handle(Event::Observe {
             now: UnixMs(now),
             mono: MonoMs(now),

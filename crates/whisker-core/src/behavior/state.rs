@@ -1,0 +1,355 @@
+//! 动作运行时状态：类型安全负载、定长动作计划、单槽待办请求与冷却账本。
+
+use crate::{geom::Point, time::MonoMs};
+
+use super::{
+    Behavior,
+    spec::{BEHAVIOR_COUNT, Priority, SupportReq},
+};
+
+/// 动作计划的固定最大步数，零堆分配。
+pub const MAX_PLAN_STEPS: usize = 4;
+/// 外部 `Perform` 待办请求的默认存活时长（毫秒）。
+pub const PENDING_REQUEST_TTL_MS: u64 = 2000;
+
+/// 行走目的：区分自主散步与回窝睡觉。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WalkPurpose {
+    Wander,
+    Nest,
+}
+
+/// 计划步骤失败时的处理策略。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum StepFail {
+    #[default]
+    Abort,
+    Skip,
+}
+
+/// 与当前主行为强绑定的运行期负载，切换行为时自动销毁旧状态。
+#[derive(Debug, Clone, Default)]
+pub enum ActionPayload {
+    #[default]
+    None,
+    Walk {
+        target: Point,
+        purpose: WalkPurpose,
+    },
+    Peer {
+        id: String,
+        last_head: Point,
+    },
+}
+
+/// 当前正在执行的主动作实例。
+#[derive(Debug, Clone)]
+pub struct ActiveAction {
+    pub behavior: Behavior,
+    /// `DragStart` 等无 `MonoMs` 事件在首拍前可为 `None`，首次推进时补填。
+    pub started: Option<MonoMs>,
+    pub deadline: Option<MonoMs>,
+    pub phase: f32,
+    pub on_fail: StepFail,
+    pub payload: ActionPayload,
+}
+
+impl ActiveAction {
+    pub fn idle(now: MonoMs, deadline: MonoMs) -> Self {
+        Self {
+            behavior: Behavior::Idle,
+            started: Some(now),
+            deadline: Some(deadline),
+            phase: 0.0,
+            on_fail: StepFail::Abort,
+            payload: ActionPayload::None,
+        }
+    }
+
+    /// 结合运行时负载的有效优先级（回窝行走提升至 `Routine`）。
+    pub fn effective_priority(&self) -> Priority {
+        match (&self.behavior, &self.payload) {
+            (
+                Behavior::Walk,
+                ActionPayload::Walk {
+                    purpose: WalkPurpose::Nest,
+                    ..
+                },
+            ) => Priority::Routine,
+            _ => self.behavior.spec().priority,
+        }
+    }
+
+    /// 是否允许在全屏安静模式下启动。
+    pub fn can_start_in_quiet(&self) -> bool {
+        match (&self.behavior, &self.payload) {
+            (
+                Behavior::Walk,
+                ActionPayload::Walk {
+                    purpose: WalkPurpose::Nest,
+                    ..
+                },
+            ) => true,
+            _ => self.behavior.spec().allow_in_quiet,
+        }
+    }
+
+    /// 当前动作是否依赖脚下支撑面（预留给 R9c 窗口地形）。
+    #[allow(dead_code)]
+    pub fn requires_support(&self) -> bool {
+        self.behavior.spec().support == SupportReq::GroundedOnly
+    }
+
+    /// 已播放毫秒数；未补填起始时刻或时钟倒退时返回 0。
+    pub fn elapsed_ms(&self, now: MonoMs) -> u64 {
+        self.started
+            .map_or(0, |start| now.0.saturating_sub(start.0))
+    }
+
+    /// 若 `started` 为 `None` 则补填为当前时刻。
+    pub fn ensure_started(&mut self, now: MonoMs) {
+        if self.started.is_none() {
+            self.started = Some(now);
+        }
+    }
+
+    /// 是否已到截止时刻。
+    pub fn is_expired(&self, now: MonoMs) -> bool {
+        self.deadline.is_some_and(|until| now >= until)
+    }
+
+    /// 是否为回窝行走。
+    pub fn is_walking_to_nest(&self) -> bool {
+        matches!(
+            (&self.behavior, &self.payload),
+            (
+                Behavior::Walk,
+                ActionPayload::Walk {
+                    purpose: WalkPurpose::Nest,
+                    ..
+                }
+            )
+        )
+    }
+
+    /// 正在行走时的目标点。
+    pub fn walk_target(&self) -> Option<Point> {
+        match self.payload {
+            ActionPayload::Walk { target, .. } => Some(target),
+            _ => None,
+        }
+    }
+
+    /// 正在与同伴互动时的对方 id 与最近头部位置。
+    pub fn peer(&self) -> Option<(&str, Point)> {
+        match &self.payload {
+            ActionPayload::Peer { id, last_head } => Some((id.as_str(), *last_head)),
+            _ => None,
+        }
+    }
+}
+
+/// 动作计划中的单一步骤。
+#[derive(Debug, Clone)]
+pub struct PlanStep {
+    pub behavior: Behavior,
+    pub payload: ActionPayload,
+    pub on_fail: StepFail,
+}
+
+impl PlanStep {
+    pub fn new(behavior: Behavior, payload: ActionPayload, on_fail: StepFail) -> Self {
+        Self {
+            behavior,
+            payload,
+            on_fail,
+        }
+    }
+}
+
+/// 固定容量环形队列动作计划，满 `MAX_PLAN_STEPS` 时拒绝入队且不覆盖。
+#[derive(Debug, Clone, Default)]
+pub struct ActionPlan {
+    slots: [Option<PlanStep>; MAX_PLAN_STEPS],
+    head: usize,
+    len: usize,
+}
+
+impl ActionPlan {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn push(&mut self, step: PlanStep) -> bool {
+        if self.len >= MAX_PLAN_STEPS {
+            return false;
+        }
+        let idx = (self.head + self.len) % MAX_PLAN_STEPS;
+        self.slots[idx] = Some(step);
+        self.len += 1;
+        true
+    }
+
+    pub fn pop(&mut self) -> Option<PlanStep> {
+        if self.len == 0 {
+            return None;
+        }
+        let step = self.slots[self.head].take();
+        self.head = (self.head + 1) % MAX_PLAN_STEPS;
+        self.len -= 1;
+        step
+    }
+
+    pub fn clear(&mut self) {
+        self.slots = Default::default();
+        self.head = 0;
+        self.len = 0;
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len == 0
+    }
+
+    #[cfg(test)]
+    pub fn len(&self) -> usize {
+        self.len
+    }
+
+    /// 查看队尾步骤对应的行为，用于防止重复压入同一睡眠计划。
+    pub fn last_behavior(&self) -> Option<Behavior> {
+        if self.len == 0 {
+            return None;
+        }
+        let idx = (self.head + self.len - 1) % MAX_PLAN_STEPS;
+        self.slots[idx].as_ref().map(|step| step.behavior)
+    }
+}
+
+/// 外部 `Perform` 的单槽待办请求。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ActionRequest {
+    pub behavior: Behavior,
+    pub expires_at: MonoMs,
+}
+
+impl ActionRequest {
+    pub fn new(behavior: Behavior, now: MonoMs) -> Self {
+        Self {
+            behavior,
+            expires_at: MonoMs(now.0.saturating_add(PENDING_REQUEST_TTL_MS)),
+        }
+    }
+
+    pub fn is_expired(&self, now: MonoMs) -> bool {
+        now > self.expires_at
+    }
+}
+
+/// 零堆分配定长冷却账本。
+#[derive(Debug, Clone)]
+pub struct CooldownBook {
+    action_ready: [MonoMs; BEHAVIOR_COUNT],
+    action_last: [Option<MonoMs>; BEHAVIOR_COUNT],
+    peer_ready: MonoMs,
+}
+
+impl Default for CooldownBook {
+    fn default() -> Self {
+        Self {
+            action_ready: [MonoMs(0); BEHAVIOR_COUNT],
+            action_last: [None; BEHAVIOR_COUNT],
+            peer_ready: MonoMs(0),
+        }
+    }
+}
+
+impl CooldownBook {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn is_action_ready(&self, behavior: Behavior, now: MonoMs) -> bool {
+        now >= self.action_ready[behavior.index()]
+    }
+
+    pub fn set_action_cooldown(&mut self, behavior: Behavior, now: MonoMs, ms: u64) {
+        self.action_ready[behavior.index()] = MonoMs(now.0.saturating_add(ms));
+    }
+
+    pub fn mark_action_started(&mut self, behavior: Behavior, now: MonoMs) {
+        self.action_last[behavior.index()] = Some(now);
+    }
+
+    #[allow(dead_code)]
+    pub fn last_action_at(&self, behavior: Behavior) -> Option<MonoMs> {
+        self.action_last[behavior.index()]
+    }
+
+    pub fn is_peer_ready(&self, now: MonoMs) -> bool {
+        now >= self.peer_ready
+    }
+
+    pub fn set_peer_cooldown(&mut self, now: MonoMs, ms: u64) {
+        self.peer_ready = MonoMs(now.0.saturating_add(ms));
+    }
+}
+
+/// 单拍推进当前动作的返回结果。
+#[derive(Debug, Clone)]
+pub enum StepOutcome {
+    Continue,
+    Done,
+    Failed,
+    /// 动作内部直接转入的明确后继（如 `ChaseCursor -> Pounce`、`Greet -> Nuzzle/ChasePeer`）。
+    Transition(PlanStep),
+}
+
+/// 持有当前动作、计划队列、待办请求、冷却账本与单调步进水位。
+#[derive(Debug, Clone)]
+pub struct ActionRunner {
+    pub active: ActiveAction,
+    pub plan: ActionPlan,
+    pub pending: Option<ActionRequest>,
+    pub cooldowns: CooldownBook,
+    pub last_step_at: Option<MonoMs>,
+    pub last_non_idle: Option<(Behavior, MonoMs)>,
+}
+
+impl ActionRunner {
+    pub fn new(idle_deadline: MonoMs) -> Self {
+        Self {
+            active: ActiveAction::idle(MonoMs(0), idle_deadline),
+            plan: ActionPlan::new(),
+            pending: None,
+            cooldowns: CooldownBook::new(),
+            last_step_at: None,
+            last_non_idle: None,
+        }
+    }
+
+    /// 清除计划与待办请求。
+    pub fn clear_queue(&mut self) {
+        self.plan.clear();
+        self.pending = None;
+    }
+
+    /// 推进单调步进水位；同 `mono` 或时钟倒退返回 `None`（不回写）。
+    pub fn advance_clock(&mut self, mono: MonoMs) -> Option<u64> {
+        match self.last_step_at {
+            None => {
+                self.last_step_at = Some(mono);
+                Some(0)
+            }
+            Some(prev) if mono <= prev => None,
+            Some(prev) => {
+                self.last_step_at = Some(mono);
+                Some(mono.0 - prev.0)
+            }
+        }
+    }
+
+    /// 仅单调推进水位（用于 `Observe` 与 `Tick` 在开箱结束或同步时重置）。
+    pub fn reset_clock(&mut self) {
+        self.last_step_at = None;
+    }
+}

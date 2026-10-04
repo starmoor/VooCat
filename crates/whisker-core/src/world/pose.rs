@@ -5,18 +5,19 @@ use super::*;
 impl World {
     /// 动画帧的间隔：动作、拖拽、坠落、落地特效、骨架回弹、开箱与眨眼 60fps，醒着待机 30fps，深睡 12fps。
     pub(super) fn frame_interval(&self) -> u64 {
+        let tier = self.behavior.frame_rate_tier();
         if self.onboard.is_some()
             || self.dragging
             || self.fall_target_y.is_some()
             || self.landing_fx_ms.is_some()
-            || self.behavior.is_animated()
+            || tier == FrameRateTier::Full60
             || self.cover.is_animating(self.last_tick)
             || self.rig_blender.is_settling()
         {
             ANIM_FRAME_MS
         } else if self.anim.is_blinking() {
             BLINK_FRAME_MS
-        } else if self.behavior.current == Behavior::Sleep {
+        } else if tier == FrameRateTier::Sleep12 {
             SLEEP_FRAME_MS
         } else {
             IDLE_FRAME_MS
@@ -146,14 +147,9 @@ impl World {
         pose
     }
 
-    /// 这一刻的姿态：若刚经过本拍 `Tick`，返回平滑过渡后的连续姿态，否则返回原始目标姿态。
+    /// 这一刻的目标姿态（连续平滑由 `rig_pose` 的骨骼混合器统一负责）。
     pub fn pose(&self, now: MonoMs) -> crate::pose::Pose {
-        if let Some((at, smoothed)) = self.smoothed_pose
-            && at == now
-        {
-            return smoothed;
-        }
-        self.raw_pose(now)
+        self.raw_pose(now).sanitized()
     }
 
     /// 这一刻的 2D 骨骼姿态：跨站/坐/趴连续弹簧混合后的结果。

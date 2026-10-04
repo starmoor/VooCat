@@ -16,15 +16,26 @@ use crate::{
 
 mod geom;
 mod poses;
+mod select;
+pub mod spec;
+pub mod state;
 mod step;
 mod wander;
+pub(crate) use geom::safe_scale;
 pub use geom::{clamp_point, floor_y, home_nest};
-use geom::{
-    head_x, head_y, nearest_peer, safe_scale, smoothstep, step_toward, walk_cycle,
-    within_nuzzle_range,
+use geom::{head_x, head_y, smoothstep, step_toward, walk_cycle, within_nuzzle_range};
+pub use spec::{
+    AmbientPolicy, BehaviorMask, BehaviorSpec, ChannelMask, FrameRateTier, GazeOverride,
+    HeadingOwner, InterruptPolicy, LocomotionMode, Priority, SupportReq, can_interrupt,
+};
+use state::StepOutcome;
+pub use state::{
+    ActionPayload, ActionPlan, ActionRequest, ActionRunner, ActiveAction, CooldownBook,
+    MAX_PLAN_STEPS, PlanStep, StepFail, WalkPurpose,
 };
 use wander::WANDER_RARE_MIN_MS;
 pub use wander::WanderFrequency;
+
 /// 猫在做的事。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Behavior {
@@ -37,7 +48,9 @@ pub enum Behavior {
     /// 盯着鼠标，兴趣在涨。
     Watch,
     /// 追鼠标。
-    Chase,
+    ChaseCursor,
+    /// 追同伴猫。
+    ChasePeer,
     /// 扑一下。
     Pounce,
     /// 掏出小键盘，主人敲它也敲。
@@ -52,18 +65,7 @@ pub enum Behavior {
 
 impl Behavior {
     pub fn label(self) -> &'static str {
-        match self {
-            Behavior::Sleep => "睡觉",
-            Behavior::Idle => "发呆",
-            Behavior::Walk => "走动",
-            Behavior::Watch => "盯着鼠标",
-            Behavior::Chase => "追鼠标",
-            Behavior::Pounce => "扑",
-            Behavior::Type => "敲键盘",
-            Behavior::Stretch => "伸懒腰",
-            Behavior::Greet => "对看",
-            Behavior::Nuzzle => "蹭蹭",
-        }
+        self.spec().label
     }
 }
 
@@ -87,7 +89,7 @@ const WATCH_MAX_MS: u64 = 5000;
 /// 主人连续活跃这么久，猫才掏键盘；敲完歇一阵再来。
 const TYPE_MIN_ACTIVE_MS: u64 = 6000;
 const TYPE_MS: u64 = 14000;
-const TYPE_COOLDOWN_MS: u64 = 90_000;
+pub(super) const TYPE_COOLDOWN_MS: u64 = 90_000;
 /// 发呆期节奏：同时驱动敲键盘检查与 `Normal` 模式下的散步间隔。
 pub(super) const IDLE_MIN_MS: u64 = 9000;
 pub(super) const IDLE_MAX_EXTRA_MS: u64 = 7000;
@@ -123,16 +125,15 @@ pub struct Context<'a> {
 
 #[derive(Debug, Clone)]
 pub struct BehaviorState {
+    /// 与 `runner.active.behavior` 保持同步，仅在状态切换入口写入。
     pub current: Behavior,
-    started: MonoMs,
-    until: MonoMs,
+    pub(super) runner: ActionRunner,
     /// 对鼠标的兴趣，0 到 1，满了就去追。
     interest: f32,
     /// 光标停留在互动区内的累计毫秒数，满阈值才允许涨兴趣。
     near_cursor_ms: u64,
     /// 主人连续活跃了多久。
     active_ms: u64,
-    type_cooldown_until: MonoMs,
     /// 醒着积累了多久。
     awake_ms: u64,
     awake_budget_ms: u64,
@@ -140,25 +141,15 @@ pub struct BehaviorState {
     wants_sleep: bool,
     /// 这一觉打算睡多久。
     sleep_budget_ms: u64,
-    /// 走完这一趟是不是去睡觉。
-    walking_to_nest: bool,
-    /// 自主散步频率设置；与发呆 `until` 分开计时，避免拉长敲键盘触发周期。
+    /// 自主散步频率设置；与发呆 `deadline` 分开计时，避免拉长敲键盘触发周期。
     wander: WanderFrequency,
     wander_idle_ms: u64,
     wander_target_ms: u64,
-    /// 朝向。走动、追、扑按前进方向；其余行为在 World 里从动画层同步过来，进了睡、敲键盘、
-    /// 伸懒腰就停在那个方向。
+    /// 朝向。走动、追、扑按前进方向；其余行为在 World 里从动画层同步过来。
     pub facing_left: bool,
-    /// 走路与敲键盘的相位，弧度。
-    phase: f32,
     pub bubble: Option<Bubble>,
     /// 窝：趴在窝里时窗口左上角的位置。
     pub nest: Point,
-    walk_to: Option<Point>,
-    /// 正在互动的同伴猫 id 与它最近的头部位置。
-    peer_target: Option<String>,
-    peer_head: Option<Point>,
-    peer_cooldown_until: MonoMs,
     rng: u64,
 }
 
@@ -167,28 +158,20 @@ impl BehaviorState {
     pub fn new(nest: Point, seed: u64) -> BehaviorState {
         let mut state = BehaviorState {
             current: Behavior::Idle,
-            started: MonoMs(0),
-            until: MonoMs(IDLE_MIN_MS),
+            runner: ActionRunner::new(MonoMs(IDLE_MIN_MS)),
             interest: 0.0,
             near_cursor_ms: 0,
             active_ms: 0,
-            type_cooldown_until: MonoMs(0),
             awake_ms: 0,
             awake_budget_ms: AWAKE_BUDGET_MS,
             wants_sleep: false,
             sleep_budget_ms: SLEEP_MAX_MS,
-            walking_to_nest: false,
             wander: WanderFrequency::default(),
             wander_idle_ms: 0,
             wander_target_ms: WANDER_RARE_MIN_MS,
             facing_left: false,
-            phase: 0.0,
             bubble: None,
             nest,
-            walk_to: None,
-            peer_target: None,
-            peer_head: None,
-            peer_cooldown_until: MonoMs(0),
             rng: seed | 1,
         };
         state.awake_budget_ms = AWAKE_BUDGET_MS / 2 + state.next_rand() % (AWAKE_BUDGET_MS / 2);
@@ -209,7 +192,7 @@ impl BehaviorState {
         }
     }
 
-    fn roll_wander_target(&mut self) -> u64 {
+    pub(super) fn roll_wander_target(&mut self) -> u64 {
         let r = self.next_rand();
         self.wander.roll_delay(r)
     }
@@ -231,20 +214,16 @@ impl BehaviorState {
     }
 
     /// 叫醒。睡着时坐起来发一会儿呆，别的行为不动。
-    pub fn wake(&mut self, now: MonoMs, ctx: &Context) {
+    pub fn wake(&mut self, now: MonoMs, _ctx: &Context) {
         if self.current == Behavior::Sleep {
-            self.enter(Behavior::Idle, now, ctx);
+            self.runner.plan.clear();
+            self.enter_idle(now);
         }
     }
 
-    /// 让猫立刻做一件短事，比如伸个懒腰。做完自己回到发呆。
+    /// 外部请求让猫做一件短事（如伸懒腰）。遵守白名单与打断契约，暂不可切时写入单槽待办。
     pub fn perform(&mut self, behavior: Behavior, now: MonoMs, ctx: &Context) {
-        if matches!(
-            behavior,
-            Behavior::Stretch | Behavior::Pounce | Behavior::Type | Behavior::Watch
-        ) {
-            self.enter(behavior, now, ctx);
-        }
+        self.submit_external(behavior, now, ctx);
     }
 
     /// 输密码捂眼时立刻停下当前活动并保持安静，不叫醒睡着的猫。
@@ -252,55 +231,46 @@ impl BehaviorState {
         if self.current == Behavior::Sleep {
             return;
         }
+        self.runner.clear_queue();
+        self.runner.active = ActiveAction::idle(now, MonoMs(now.0.saturating_add(IDLE_MIN_MS)));
         self.current = Behavior::Idle;
-        self.started = now;
-        self.until = MonoMs(now.0.saturating_add(IDLE_MIN_MS));
-        self.walk_to = None;
-        self.walking_to_nest = false;
         self.wander_idle_ms = 0;
-        self.clear_peer();
         self.interest = 0.0;
         self.near_cursor_ms = 0;
         self.active_ms = 0;
         self.bubble = None;
     }
 
-    fn clear_peer(&mut self) {
-        self.peer_target = None;
-        self.peer_head = None;
+    /// 当前是否正在回窝行走。
+    pub fn is_walking_to_nest(&self) -> bool {
+        self.runner.active.is_walking_to_nest()
     }
 
-    /// 正在与同伴互动时返回对方的头部位置，供视线状态机盯过去。
-    pub fn peer_gaze_target(&self) -> Option<Point> {
-        if self.peer_target.is_some()
-            && matches!(
-                self.current,
-                Behavior::Greet | Behavior::Chase | Behavior::Nuzzle
-            )
-        {
-            self.peer_head
-        } else {
-            None
-        }
-    }
-
-    /// 这个行为要不要满帧。动着的要，趴着不动的不要。
-    pub fn is_animated(&self) -> bool {
-        matches!(
+    /// 当前动作交给注视状态机的统一视线覆盖。
+    pub fn gaze_override(&self) -> GazeOverride {
+        if matches!(
             self.current,
-            Behavior::Walk
-                | Behavior::Chase
-                | Behavior::Pounce
-                | Behavior::Type
-                | Behavior::Stretch
-                | Behavior::Nuzzle
-        )
+            Behavior::Greet | Behavior::ChasePeer | Behavior::Nuzzle
+        ) && let Some((_, head)) = self.runner.active.peer()
+        {
+            return GazeOverride::Point(head);
+        }
+        self.current.base_gaze_override()
     }
 
-    /// 行为自带朝向，不跟光标翻身：走动、追、扑按前进方向，睡、敲键盘、伸懒腰保持着进去时的方向。
-    /// 只有发呆与盯着鼠标跟着光标转身，那两种的朝向归动画层。
+    /// 当前动作请求的帧率档位。
+    pub fn frame_rate_tier(&self) -> FrameRateTier {
+        self.current.spec().frame_rate
+    }
+
+    /// 这个行为要不要满帧。
+    pub fn is_animated(&self) -> bool {
+        self.frame_rate_tier() == FrameRateTier::Full60
+    }
+
+    /// 行为自带朝向，不跟光标翻身；仅 `AnimCursor` 归动画层。
     pub fn has_heading(&self) -> bool {
-        !matches!(self.current, Behavior::Idle | Behavior::Watch)
+        self.current.spec().heading != HeadingOwner::AnimCursor
     }
 
     /// 是否正在坐着竖腿舔毛。舔毛期间不因光标转身，也不累计互动追逐兴趣。
@@ -308,38 +278,52 @@ impl BehaviorState {
         if self.current != Behavior::Idle {
             return false;
         }
-        let t = now.0.saturating_sub(self.started.0) as f32 / 1000.0;
+        let t = self.runner.active.elapsed_ms(now) as f32 / 1000.0;
         t >= 8.0 && (t - 8.0).rem_euclid(16.0) < 5.0
     }
 
-    /// 每拍调一次。返回窗口该挪到的左上角，None 表示不用动。
+    /// 仅单调推进单一步进水位；若 `mono <= last_step_at` 返回 `None`（避免同拍双倍步进）。
+    pub fn advance_clock(&mut self, mono: MonoMs) -> Option<u64> {
+        self.runner.advance_clock(mono)
+    }
+
+    /// 重置单调步进水位（用于开箱起止）。
+    pub fn reset_clock(&mut self) {
+        self.runner.reset_clock();
+    }
+
+    /// 按显式 `dt_ms` 推进一拍。返回窗口该挪到的左上角，`None` 表示不用动。
     pub fn tick(&mut self, now: MonoMs, dt_ms: u64, ctx: &Context) -> Option<Point> {
+        self.runner.active.ensure_started(now);
+        let dt_slow = dt_ms.min(5000);
         let dt_clamped = dt_ms.min(250);
         let dt = dt_clamped as f32 / 1000.0;
         let p = ctx.perception;
-        // 走到一半显示器布局可能变了，旧目标落在活动范围外就永远走不到。每拍按当前范围重新夹一遍。
-        if let Some(to) = self.walk_to {
-            self.walk_to = Some(clamp_point(to, &ctx.work, &ctx.window));
+
+        // 走到一半显示器布局可能变了，旧目标落在活动范围外就永远走不到。每拍重新夹一遍。
+        if let ActionPayload::Walk { target, .. } = &mut self.runner.active.payload {
+            *target = clamp_point(*target, &ctx.work, &ctx.window);
         }
-        // 主人敲键盘点鼠标的密度。
+
+        // 慢节奏计时沿用 <= 5000ms 上限，保持既有大步长测试与节奏一致。
         if p.activity > 0.3 {
-            self.active_ms = self.active_ms.saturating_add(dt_ms);
+            self.active_ms = self.active_ms.saturating_add(dt_slow);
         } else if p.activity < 0.05 {
             self.active_ms = 0;
         }
         if self.current != Behavior::Sleep {
-            self.awake_ms = self.awake_ms.saturating_add(dt_ms);
+            self.awake_ms = self.awake_ms.saturating_add(dt_slow);
         }
         if self.current == Behavior::Idle {
-            self.wander_idle_ms = self.wander_idle_ms.saturating_add(dt_ms);
+            self.wander_idle_ms = self.wander_idle_ms.saturating_add(dt_slow);
         }
-        // 话还挂在头上的时候不起回窝的念头。`wake` 只把猫切到发呆，累坏的猫疲劳还在，
-        // 下一拍就又回窝，大模型隔几秒才接的那句话就对着闭眼的猫挂到截止。
+
+        // 话还挂在头上的时候不起回窝的念头，防止刚叫醒下一拍又睡回。
         let speaking = self.bubble.as_ref().is_some_and(|b| now <= b.until);
         self.wants_sleep =
             !speaking && (ctx.needs.fatigue >= 70.0 || self.awake_ms >= self.awake_budget_ms);
 
-        // 光标引起注意：需先在对称互动区内停留满阈值，且未在舔毛、晃动够快，避免路过时突然追上去。
+        // 光标互动兴趣：需先在对称互动区内停留满阈值且未舔毛、晃动够快。
         let head = self.body_mode(now).head_center();
         let scale = safe_scale(ctx.scale);
         let attentive = matches!(self.current, Behavior::Idle | Behavior::Watch);
@@ -366,167 +350,52 @@ impl BehaviorState {
             && speed_logical > INTEREST_SPEED;
         if exciting {
             self.interest = (self.interest + dt * (0.3 + speed_logical / 900.0)).min(1.0);
-        } else if !matches!(self.current, Behavior::Chase | Behavior::Pounce) {
+        } else if !matches!(self.current, Behavior::ChaseCursor | Behavior::Pounce) {
             self.interest = (self.interest - dt * 0.4).max(0.0);
         }
 
-        let next = self.choose(now, ctx);
-        if next != self.current {
-            self.enter(next, now, ctx);
-        }
-        if self.current == Behavior::Type {
-            self.phase += dt * 14.0;
-        }
-        self.advance(now, dt, ctx)
-    }
+        // 步骤 2：消费单槽待办请求。
+        self.drain_pending(now, ctx);
 
-    fn choose(&mut self, now: MonoMs, ctx: &Context) -> Behavior {
-        let expired = now >= self.until;
-        match self.current {
-            Behavior::Sleep => {
-                // 睡够解乏，或者睡满了这一觉的额度，二选一先到就醒。
-                if now.0.saturating_sub(self.started.0) >= self.sleep_budget_ms
-                    || (expired && ctx.needs.fatigue < 8.0)
-                {
-                    Behavior::Stretch
-                } else {
-                    Behavior::Sleep
+        // 步骤 3–5：若当前为 Idle，先做选择；切入新动作后立刻推进首帧位移与朝向。
+        let policy = self.ambient_policy(ctx);
+        if self.current == Behavior::Idle {
+            let expired = self.runner.active.is_expired(now);
+            self.select_next(now, ctx, expired);
+            if self.current != Behavior::Idle {
+                let (moved, outcome) = self.tick_active(now, dt, ctx, policy, true);
+                if let StepOutcome::Transition(step) = outcome {
+                    self.enter_step(step, now, ctx);
                 }
+                return moved;
             }
-            Behavior::Stretch | Behavior::Pounce | Behavior::Type => {
-                if expired {
-                    Behavior::Idle
-                } else {
-                    self.current
-                }
-            }
-            Behavior::Chase => {
-                if self.peer_target.is_some() {
-                    if expired || self.find_peer(ctx).is_none() {
-                        self.clear_peer();
-                        self.peer_cooldown_until = MonoMs(now.0.saturating_add(PEER_COOLDOWN_MS));
-                        Behavior::Idle
-                    } else {
-                        Behavior::Chase
-                    }
-                } else if expired {
-                    // 耐心用完就是没兴趣了。不清的话兴趣还满着，发呆一拍又追上去，等于从不放弃。
-                    self.interest = 0.0;
-                    self.near_cursor_ms = 0;
-                    Behavior::Idle
-                } else {
-                    Behavior::Chase
-                }
-            }
-            Behavior::Greet => {
-                let Some(peer) = self.find_peer(ctx).cloned() else {
-                    self.clear_peer();
-                    return Behavior::Idle;
-                };
-                self.peer_head = Some(peer.head);
-                self.facing_left = peer.head.x < ctx.window.center().x;
-                if expired {
-                    if within_nuzzle_range(Point::new(ctx.window.x, ctx.window.y), &peer, ctx.scale)
-                    {
-                        Behavior::Nuzzle
-                    } else {
-                        Behavior::Chase
-                    }
-                } else {
-                    Behavior::Greet
-                }
-            }
-            Behavior::Nuzzle => {
-                if let Some(peer) = self.find_peer(ctx).cloned() {
-                    self.peer_head = Some(peer.head);
-                    self.facing_left = peer.head.x < ctx.window.center().x;
-                }
-                if expired {
-                    self.clear_peer();
-                    self.peer_cooldown_until = MonoMs(now.0.saturating_add(PEER_COOLDOWN_MS));
-                    Behavior::Idle
-                } else {
-                    Behavior::Nuzzle
-                }
-            }
-            Behavior::Watch => {
-                // 盯着盯着兴趣满了就扑上去；盯烦了接着发呆。
-                if self.interest >= 1.0 && ctx.perception.input_available {
-                    Behavior::Chase
-                } else if expired {
-                    Behavior::Idle
-                } else {
-                    Behavior::Watch
-                }
-            }
-            Behavior::Walk => {
-                let here = Point::new(ctx.window.x, ctx.window.y);
-                let arrived = self.walk_to.is_none_or(|to| {
-                    (i64::from(to.x) - i64::from(here.x)).abs() <= 6
-                        && (i64::from(to.y) - i64::from(here.y)).abs() <= 6
-                });
-                if arrived {
-                    // 回窝路上来了句话，走到窝门口话还没说完就先坐着，说完在发呆里再起意回窝。
-                    if self.walking_to_nest && self.wants_sleep {
-                        Behavior::Sleep
-                    } else {
-                        Behavior::Idle
-                    }
-                } else if expired && !self.walking_to_nest {
-                    // 走太久没到，多半是被挡住了，不纠结。
-                    Behavior::Idle
-                } else {
-                    Behavior::Walk
-                }
-            }
-            Behavior::Idle => self.choose_from_idle(now, ctx, expired),
+            return None;
         }
-    }
 
-    fn choose_from_idle(&mut self, now: MonoMs, ctx: &Context, expired: bool) -> Behavior {
-        if self.wants_sleep {
-            self.walking_to_nest = true;
-            self.walk_to = Some(clamp_point(self.nest, &ctx.work, &ctx.window));
-            return Behavior::Walk;
+        let (moved, outcome) = self.tick_active(now, dt, ctx, policy, false);
+        match outcome {
+            StepOutcome::Continue => {
+                self.check_preempt(now, ctx, policy);
+            }
+            StepOutcome::Transition(step) => {
+                self.enter_step(step, now, ctx);
+            }
+            StepOutcome::Done => {
+                self.advance_plan_or_select(now, ctx);
+            }
+            StepOutcome::Failed => {
+                if self.runner.active.on_fail == StepFail::Abort {
+                    self.runner.plan.clear();
+                }
+                self.advance_plan_or_select(now, ctx);
+            }
         }
-        if self.interest >= 1.0 && ctx.perception.input_available {
-            self.clear_peer();
-            return Behavior::Chase;
-        }
-        if self.interest > 0.25 && ctx.perception.input_available {
-            return Behavior::Watch;
-        }
-        if now >= self.peer_cooldown_until
-            && let Some(peer) = nearest_peer(ctx)
-        {
-            self.peer_target = Some(peer.id.clone());
-            self.peer_head = Some(peer.head);
-            self.facing_left = peer.head.x < ctx.window.center().x;
-            return Behavior::Greet;
-        }
-        if self.active_ms >= TYPE_MIN_ACTIVE_MS && now >= self.type_cooldown_until && expired {
-            return Behavior::Type;
-        }
-        if expired {
-            self.until = MonoMs(
-                now.0
-                    .saturating_add(IDLE_MIN_MS + self.next_rand() % IDLE_MAX_EXTRA_MS),
-            );
-        }
-        if self.wander != WanderFrequency::Off && self.wander_idle_ms >= self.wander_target_ms {
-            self.walking_to_nest = false;
-            self.wander_idle_ms = 0;
-            self.wander_target_ms = self.roll_wander_target();
-            let r = self.next_rand();
-            self.walk_to = Some(self.wander.pick_target(ctx, r));
-            return Behavior::Walk;
-        }
-        Behavior::Idle
+        moved
     }
 
     /// 此刻的身体形态。发呆超过 5 秒就坐下，与 `pose` 里的画法一致。
     pub fn body_mode(&self, now: MonoMs) -> BodyMode {
-        let t = now.0.saturating_sub(self.started.0) as f32 / 1000.0;
+        let t = self.runner.active.elapsed_ms(now) as f32 / 1000.0;
         match self.current {
             Behavior::Sleep => BodyMode::Lie,
             Behavior::Watch | Behavior::Type => BodyMode::Sit,
@@ -542,9 +411,8 @@ impl BehaviorState {
     }
 
     pub fn pose(&self, now: MonoMs, base: &Pose) -> Pose {
-        let t = now.0.saturating_sub(self.started.0) as f32 / 1000.0;
+        let t = self.runner.active.elapsed_ms(now) as f32 / 1000.0;
         let mut pose = *base;
-        // 只有发呆与盯着鼠标跟着光标转身，其余行为用行为层的朝向。
         if self.has_heading() {
             pose.flip = self.facing_left;
         }
@@ -557,7 +425,6 @@ impl BehaviorState {
                 } else {
                     BodyMode::Stand
                 };
-                // 坐着发呆久了，偶尔自然地竖起后腿舔几下毛再放下（复用真实三段式舔毛节律）。
                 if self.is_grooming(now) {
                     poses::apply_idle_groom(t, &mut pose);
                 } else {
@@ -573,7 +440,7 @@ impl BehaviorState {
         pose
     }
 
-    fn next_rand(&mut self) -> u64 {
+    pub(super) fn next_rand(&mut self) -> u64 {
         crate::xorshift64(&mut self.rng)
     }
 }

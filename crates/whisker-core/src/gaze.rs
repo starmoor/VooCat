@@ -1,7 +1,7 @@
 //! 分段注视与输密码捂眼状态机：控制视线节奏、多目标权重、快速光标捕捉，以及密码框聚焦时的捂眼与偷瞄。
 
 use crate::{
-    behavior::Behavior,
+    behavior::GazeOverride,
     geom::{Point, Rect},
     perceive::Presence,
     time::MonoMs,
@@ -63,7 +63,7 @@ pub struct GazeInput {
     pub cursor_speed: f32,
     pub active_window: Option<Rect>,
     pub presence: Presence,
-    pub behavior: Behavior,
+    pub override_mode: GazeOverride,
     pub input_available: bool,
     pub covering_eyes: bool,
 }
@@ -125,28 +125,35 @@ impl Gaze {
 
     /// 推进一拍并返回新的视线方向。
     pub fn tick(&mut self, input: GazeInput) -> (f32, f32) {
-        // 1. 睡觉、捂眼、敲键盘：由行为层固定眼神，暂停分段注视。
-        if input.behavior == Behavior::Sleep || input.covering_eyes {
+        // 1. 捂眼、抑制或固定视线：暂停分段注视。
+        if input.covering_eyes || matches!(input.override_mode, GazeOverride::Suppress) {
             self.target = GazeTarget::Rest;
             self.current = (0.0, 0.0);
             return self.current;
         }
-        if input.behavior == Behavior::Type {
+        if let GazeOverride::Fixed(x, y) = input.override_mode {
             self.target = GazeTarget::Rest;
-            self.current = (0.0, 0.55);
+            self.current = (x, y);
             return self.current;
         }
 
-        // 2. 外部目标（铭牌、另一只猫等）：优先注视，包括朝同伴跑过去与对看时。
-        if let Some(point) = self.external {
+        // 2. 显式外部目标（铭牌等）优先于行为层的同伴坐标覆盖。
+        if let Some(point) = self.external.or(match input.override_mode {
+            GazeOverride::Point(point) => Some(point),
+            _ => None,
+        }) {
             self.target = GazeTarget::External(point);
             let want = look_vector(point, input.anchor);
             self.current = lerp_pair(self.current, want, GAZE_SMOOTH);
             return self.current;
         }
+        if matches!(self.target, GazeTarget::External(_)) {
+            self.target = GazeTarget::Rest;
+            self.initialized = false;
+        }
 
         // 3. 追鼠标与扑：视线锁死光标。
-        if matches!(input.behavior, Behavior::Chase | Behavior::Pounce) {
+        if matches!(input.override_mode, GazeOverride::LockCursor) {
             if let Some(cursor) = input.cursor {
                 self.target = GazeTarget::Cursor;
                 let want = look_vector(cursor, input.anchor);
@@ -427,6 +434,7 @@ fn lerp_pair(from: (f32, f32), to: (f32, f32), alpha: f32) -> (f32, f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::behavior::Behavior;
 
     fn base_input(now: u64) -> GazeInput {
         GazeInput {
@@ -436,7 +444,7 @@ mod tests {
             cursor_speed: 0.0,
             active_window: Some(Rect::new(100, 100, 900, 600)),
             presence: Presence::Active,
-            behavior: Behavior::Idle,
+            override_mode: GazeOverride::Auto,
             input_available: true,
             covering_eyes: false,
         }
@@ -549,26 +557,26 @@ mod tests {
     fn chase_pounce_type_sleep_and_external_override_gaze() {
         let mut g = Gaze::new(5);
 
-        // Chase 锁死光标。
+        // ChaseCursor 锁死光标。
         let mut chase = base_input(100);
-        chase.behavior = Behavior::Chase;
+        chase.override_mode = Behavior::ChaseCursor.base_gaze_override();
         g.tick(chase);
         assert_eq!(g.target(), GazeTarget::Cursor);
 
         // Pounce 锁死光标。
         let mut pounce = base_input(200);
-        pounce.behavior = Behavior::Pounce;
+        pounce.override_mode = Behavior::Pounce.base_gaze_override();
         g.tick(pounce);
         assert_eq!(g.target(), GazeTarget::Cursor);
 
         // Type 看向键盘。
         let mut typing = base_input(300);
-        typing.behavior = Behavior::Type;
+        typing.override_mode = Behavior::Type.base_gaze_override();
         assert_eq!(g.tick(typing), (0.0, 0.55));
 
         // Sleep 闭眼回正。
         let mut sleep = base_input(400);
-        sleep.behavior = Behavior::Sleep;
+        sleep.override_mode = Behavior::Sleep.base_gaze_override();
         assert_eq!(g.tick(sleep), (0.0, 0.0));
         assert_eq!(g.target(), GazeTarget::Rest);
 

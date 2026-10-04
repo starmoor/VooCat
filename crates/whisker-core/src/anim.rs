@@ -139,11 +139,7 @@ impl Anim {
     /// `anchor` 应使用不随朝向跳变的对称中心点（窗口中心 x 与头部 y），`scale` 为 DPI 缩放。
     pub fn update_facing(&mut self, cursor: Point, anchor: Point, scale: f32, dt_ms: u64) {
         let dt_ms = dt_ms.min(FACING_DT_CAP_MS);
-        let scale = if scale.is_finite() && scale > 0.0 {
-            scale
-        } else {
-            1.0
-        };
+        let scale = crate::behavior::safe_scale(scale);
         self.turn_cooldown_ms = self.turn_cooldown_ms.saturating_sub(dt_ms);
         let dx = cursor.x as f32 - anchor.x as f32;
         let dy = cursor.y as f32 - anchor.y as f32;

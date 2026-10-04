@@ -4,6 +4,7 @@ use super::*;
 
 impl BehaviorState {
     pub(super) fn apply_active_pose(&self, t: f32, pose: &mut Pose) {
+        let phase = self.runner.active.phase;
         match self.current {
             Behavior::Idle => {}
             Behavior::Sleep => {
@@ -28,31 +29,31 @@ impl BehaviorState {
             Behavior::Walk => {
                 pose.mode = BodyMode::Stand;
                 // 四拍自然猫步：带弧线抬爪、轻微胸口起伏、头部保持稳定、尾巴轻摇平衡。
-                walk_cycle(pose, self.phase, 6.2, 5.2);
-                pose.spine_arch = (self.phase * 2.0).sin() * 0.08;
-                pose.body_tilt = (self.phase * 2.0).cos() * 1.8;
+                walk_cycle(pose, phase, 6.2, 5.2);
+                pose.spine_arch = (phase * 2.0).sin() * 0.08;
+                pose.body_tilt = (phase * 2.0).cos() * 1.8;
                 pose.head_dy = -pose.body_dy * 0.45;
-                pose.head_tilt = (self.phase).sin() * 2.2;
-                pose.tail_lift = 10.0 + (self.phase).sin() * 4.0;
-                pose.tail_wag = (self.phase * 0.5).sin() * 22.0;
+                pose.head_tilt = phase.sin() * 2.2;
+                pose.tail_lift = 10.0 + phase.sin() * 4.0;
+                pose.tail_wag = (phase * 0.5).sin() * 22.0;
             }
-            Behavior::Chase => {
+            Behavior::ChaseCursor | Behavior::ChasePeer => {
                 pose.mode = BodyMode::Stand;
                 // 疾跑扑逐：脊柱屈伸波浪（腾空拉长 -> 落地收腰）、身体前倾冲刺、飞机耳、大瞳孔。
-                let wave = self.phase.sin();
-                let stride_f = self.phase.sin();
-                let stride_b = (self.phase + 0.85).sin();
+                let wave = phase.sin();
+                let stride_f = phase.sin();
+                let stride_b = (phase + 0.85).sin();
                 pose.leg_dx = [
                     stride_f * 10.5,
-                    (self.phase + 0.35).sin() * 9.5,
+                    (phase + 0.35).sin() * 9.5,
                     -stride_b * 10.0,
-                    -(self.phase + 1.2).sin() * 9.0,
+                    -(phase + 1.2).sin() * 9.0,
                 ];
                 pose.leg_lift = [
                     stride_f.max(0.0) * 7.5,
-                    (self.phase + 0.35).sin().max(0.0) * 7.0,
+                    (phase + 0.35).sin().max(0.0) * 7.0,
                     (-stride_b).max(0.0) * 6.5,
-                    (-(self.phase + 1.2).sin()).max(0.0) * 6.0,
+                    (-(phase + 1.2).sin()).max(0.0) * 6.0,
                 ];
                 pose.spine_arch = -0.22 * wave;
                 pose.body_tilt = 7.5 + 3.5 * wave;
@@ -64,7 +65,7 @@ impl BehaviorState {
                 pose.ear_l = -14.0;
                 pose.ear_r = -10.0;
                 pose.tail_lift = -4.0;
-                pose.tail_wag = (self.phase * 0.5).sin() * 28.0;
+                pose.tail_wag = (phase * 0.5).sin() * 28.0;
                 pose.eye_open = 1.0;
                 pose.pupil_scale = 1.32;
                 pose.fur_puff = 0.28;
@@ -153,14 +154,14 @@ impl BehaviorState {
                 pose.gaze_y = 0.58 * (1.0 - glance) - 0.15 * glance;
                 pose.spine_arch = 0.12;
                 pose.body_tilt = 4.5;
-                pose.head_dy = 2.0 + (self.phase * 0.5).sin().abs() * 1.8;
-                pose.head_tilt = (self.phase * 0.5).sin() * 3.5;
+                pose.head_dy = 2.0 + (phase * 0.5).sin().abs() * 1.8;
+                pose.head_tilt = (phase * 0.5).sin() * 3.5;
                 pose.paw_lift = [
-                    self.phase.sin().max(0.0) * 5.2,
-                    (self.phase + PI).sin().max(0.0) * 5.2,
+                    phase.sin().max(0.0) * 5.2,
+                    (phase + PI).sin().max(0.0) * 5.2,
                 ];
-                pose.ear_l = -4.0 + self.phase.sin() * 2.5;
-                pose.ear_r = 4.0 - self.phase.sin() * 2.5;
+                pose.ear_l = -4.0 + phase.sin() * 2.5;
+                pose.ear_r = 4.0 - phase.sin() * 2.5;
                 pose.tail_wag = (t * 3.2).sin() * 10.0;
             }
             Behavior::Stretch => {

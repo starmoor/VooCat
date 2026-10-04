@@ -3,7 +3,7 @@
 use super::*;
 
 /// 把外部传入的缩放系数规范到安全正值区间，避免 `NaN`/零值导致除零或无穷大。
-pub(super) fn safe_scale(scale: f32) -> f32 {
+pub(crate) fn safe_scale(scale: f32) -> f32 {
     if scale.is_finite() && scale > 0.0 {
         scale.max(0.25)
     } else {

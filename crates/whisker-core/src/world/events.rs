@@ -48,7 +48,7 @@ impl World {
                 // 不同步穿透：此刻手里的光标信息可能是拖动途中的旧值，
                 // 下一次轮询带着新位置来时会重新同步，最多晚一个轮询间隔。
                 self.dragging = false;
-                let scale = self.scale.max(0.5);
+                let scale = safe_scale(self.scale);
                 let floor = crate::behavior::floor_y(&self.area(), &self.rect());
                 let drop = (DROP_OFFSET_Y * scale).round() as i32;
                 let target_y = self.pos.y.saturating_add(drop).min(floor);
@@ -72,11 +72,7 @@ impl World {
                 head_offset,
                 scale,
             } => {
-                self.scale = if scale.is_finite() && scale > 0.0 {
-                    scale
-                } else {
-                    1.0
-                };
+                self.scale = safe_scale(scale);
                 self.size = Point::new(size.x.max(1), size.y.max(1));
                 self.work = work;
                 self.areas = if areas.is_empty() { vec![work] } else { areas };
@@ -134,12 +130,15 @@ impl World {
                 offset_secs,
             } => {
                 self.last_now = Some(now);
+                self.bump_mono(mono);
                 let dt = self
                     .last_observe
                     .map(|last| mono.0.saturating_sub(last.0))
                     .unwrap_or(0)
                     .min(5000);
-                self.last_observe = Some(mono);
+                if self.last_observe.is_none_or(|prev| mono >= prev) {
+                    self.last_observe = Some(mono);
+                }
                 self.cover.tick(mono);
                 self.sync_password_cover(mono);
                 self.perception.tick(mono, now, idle_ms, &mut self.signals);
@@ -155,34 +154,7 @@ impl World {
                 };
                 self.stats.advance(body, dt);
                 let mut effects = self.usage_effects();
-                let rect = self.rect();
-                self.move_nest_with_the_window();
-                let area = self.area();
-                let prev_behavior = self.behavior.current;
-                // 被拖着或输密码捂眼时行为层不推进：不挪窗口、不掏键盘、不打扰。
-                let moved = if !self.dragging && !self.cover.is_active() {
-                    let ctx = BehaviorContext {
-                        perception: &self.perception,
-                        needs: self.stats.needs(),
-                        window: rect,
-                        work: area,
-                        scale: self.scale,
-                        peers: &self.peers,
-                    };
-                    self.behavior.tick(mono, dt, &ctx)
-                } else {
-                    None
-                };
-                if let Some(pos) = moved {
-                    let pos = clamp_point(pos, &area, &rect);
-                    if pos != self.pos {
-                        self.pos = pos;
-                        effects.push(Effect::MoveWindow { pos });
-                    }
-                }
-                if self.behavior.current == Behavior::Nuzzle && prev_behavior != Behavior::Nuzzle {
-                    self.stats.apply(Action::Pet);
-                }
+                effects.extend(self.step_actions(mono));
                 self.sync_facing();
                 // 捂眼期间保持安静，不发提醒也不打断。
                 if !self.cover.is_active() {
@@ -250,6 +222,7 @@ impl World {
                 vec![]
             }
             Event::PasswordFocus { focused, now } => {
+                self.bump_mono(now);
                 self.perception.password_focus = focused;
                 let sleeping = self.behavior.current == Behavior::Sleep;
                 if self.cover.set_password_focus(focused, sleeping, now) {
@@ -259,6 +232,7 @@ impl World {
                 vec![]
             }
             Event::Menu { item, now } => {
+                self.bump_mono(now);
                 if item == MENU_DEBUG {
                     return vec![Effect::ShowDebug];
                 }
@@ -291,6 +265,7 @@ impl World {
                 behavior,
                 now: mono,
             } => {
+                self.bump_mono(mono);
                 if self.cover.is_active() || self.onboard.is_some() {
                     return vec![];
                 }
@@ -326,7 +301,8 @@ impl World {
                 self.pos = self.clamped(pos);
                 self.reset_motion();
                 self.onboard = Some(st);
-                self.smoothed_pose = None;
+                self.last_tick_at = None;
+                self.behavior.reset_clock();
                 self.rig_blender.reset();
                 self.current_rig = None;
                 vec![Effect::MoveWindow { pos: self.pos }]

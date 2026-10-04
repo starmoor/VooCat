@@ -39,7 +39,7 @@ mod cases {
         // 先回窝。
         b.tick(MonoMs(0), 83, &c);
         assert_eq!(b.current, Behavior::Walk);
-        assert!(b.walking_to_nest);
+        assert!(b.is_walking_to_nest());
         // 走到窝里就睡。
         c.window = Rect::new(nest.x, nest.y, 192, 288);
         b.tick(MonoMs(1000), 83, &c);
@@ -83,7 +83,7 @@ mod cases {
         for i in 1..=40u64 {
             b.tick(MonoMs(i * 100), 100, &c);
             saw_watch |= b.current == Behavior::Watch;
-            saw_chase |= b.current == Behavior::Chase;
+            saw_chase |= b.current == Behavior::ChaseCursor;
         }
         assert!(saw_watch, "兴趣涨起来之前该先盯着看");
         assert!(saw_chase, "兴趣满了该去追");
@@ -149,8 +149,8 @@ mod cases {
         let mut walked_home = false;
         for s in 341..=370u64 {
             b.tick(MonoMs(s * 1000), 1000, &c_tired);
-            walked_home |=
-                b.current == Behavior::Walk && b.walking_to_nest || b.current == Behavior::Sleep;
+            walked_home |= b.current == Behavior::Walk && b.is_walking_to_nest()
+                || b.current == Behavior::Sleep;
         }
         assert!(walked_home, "关闭散步不影响回窝睡觉");
     }
@@ -202,18 +202,18 @@ mod cases {
         }
         let start = states
             .iter()
-            .position(|s| *s == Behavior::Chase)
+            .position(|s| *s == Behavior::ChaseCursor)
             .expect("兴趣涨满该去追");
         let len = states[start..]
             .iter()
-            .position(|s| *s != Behavior::Chase)
+            .position(|s| *s != Behavior::ChaseCursor)
             .unwrap();
         // 耐心 7 秒，一拍 83 毫秒。
         assert!((80..=90).contains(&len), "追了 {len} 拍");
         // 放弃之后清零兴趣与停留计时：需重新停满 1.2s 才会再次盯着看，不会立刻又追。
         let after = &states[start + len..(start + len + 35).min(states.len())];
         assert!(
-            !after.contains(&Behavior::Chase),
+            !after.contains(&Behavior::ChaseCursor),
             "放弃后马上又追：{:?}",
             &states[start + len..]
         );
@@ -242,7 +242,7 @@ mod cases {
         }
         assert!(states.contains(&Behavior::Watch), "{states:?}");
         assert!(
-            !states.contains(&Behavior::Chase),
+            !states.contains(&Behavior::ChaseCursor),
             "扑完立刻又追：{states:?}"
         );
     }
@@ -270,7 +270,7 @@ mod cases {
         let mut c = ctx(&perception, Rect::new(1000, 752, 192, 288));
         c.needs.fatigue = 85.0;
         b.tick(MonoMs(0), 0, &c);
-        assert!(b.walking_to_nest);
+        assert!(b.is_walking_to_nest());
         // 走到一半右边的显示器被拔了，窝落在活动范围外。回窝没有超时，目标不重新夹就永远走着。
         c.work = Rect::new(0, 0, 1200, 1040);
         let mut slept = false;
@@ -403,7 +403,7 @@ mod cases {
                         saw_external_gaze = true;
                     }
                 }
-                Behavior::Chase => saw_chase = true,
+                Behavior::ChasePeer => saw_chase = true,
                 Behavior::Nuzzle => {
                     saw_nuzzle = true;
                     let pose = world.pose(now);
@@ -432,5 +432,124 @@ mod cases {
             world.pos.x,
             peer.pos.x
         );
+    }
+}
+
+#[cfg(test)]
+mod r9b_spec_tests {
+    use super::*;
+    use crate::{
+        apps::Category,
+        behavior::state::{
+            ActionPayload, ActionPlan, MAX_PLAN_STEPS, PENDING_REQUEST_TTL_MS, PlanStep, StepFail,
+        },
+        perceive::{Presence, WindowInfo},
+    };
+
+    fn ctx<'a>(perception: &'a Perception, window: Rect) -> Context<'a> {
+        Context {
+            perception,
+            needs: Needs {
+                hunger: 30.0,
+                thirst: 25.0,
+                fatigue: 20.0,
+                weight: 30.0,
+                happiness: 70.0,
+                ..Needs::default()
+            },
+            window,
+            work: Rect::new(0, 0, 1920, 1040),
+            scale: 1.0,
+            peers: &[],
+        }
+    }
+
+    #[test]
+    fn action_plan_enforces_four_step_cap_without_overwriting() {
+        let mut plan = ActionPlan::new();
+        for _ in 0..MAX_PLAN_STEPS {
+            assert!(plan.push(PlanStep::new(
+                Behavior::Idle,
+                ActionPayload::None,
+                StepFail::Abort
+            )));
+        }
+        assert_eq!(plan.len(), MAX_PLAN_STEPS);
+        assert!(!plan.push(PlanStep::new(
+            Behavior::Sleep,
+            ActionPayload::None,
+            StepFail::Abort
+        )));
+        assert_eq!(plan.last_behavior(), Some(Behavior::Idle));
+        assert!(plan.pop().is_some());
+        assert!(plan.push(PlanStep::new(
+            Behavior::Stretch,
+            ActionPayload::None,
+            StepFail::Abort
+        )));
+        assert_eq!(plan.last_behavior(), Some(Behavior::Stretch));
+    }
+
+    #[test]
+    fn pending_request_waits_for_pounce_and_respects_ttl() {
+        let perception = Perception::new();
+        let c = ctx(&perception, Rect::new(500, 752, 192, 288));
+        let mut b = BehaviorState::new(Point::new(500, 752), 5);
+        // Pounce 为 PhysicalOnly，期间外部 Stretch 进入单槽待办。
+        b.perform(Behavior::Pounce, MonoMs(100), &c);
+        assert_eq!(b.current, Behavior::Pounce);
+        b.perform(Behavior::Stretch, MonoMs(200), &c);
+        assert_eq!(b.current, Behavior::Pounce);
+        // 800ms 后 Pounce 结束（1000ms），待办在 2000ms TTL 内应被消费。
+        b.tick(MonoMs(1000), 100, &c);
+        b.tick(MonoMs(1100), 100, &c);
+        assert_eq!(b.current, Behavior::Stretch);
+
+        // 超过 TTL 的待办应被自动丢弃。
+        let mut b2 = BehaviorState::new(Point::new(500, 752), 5);
+        b2.perform(Behavior::Pounce, MonoMs(0), &c);
+        b2.perform(Behavior::Stretch, MonoMs(10), &c);
+        b2.tick(MonoMs(10 + PENDING_REQUEST_TTL_MS + 1), 100, &c);
+        assert_ne!(b2.current, Behavior::Stretch);
+    }
+
+    #[test]
+    fn inv_a9_fullscreen_quiet_suppresses_disruptive_actions() {
+        let mut perception = Perception::new();
+        perception.presence = Presence::Active;
+        perception.input_available = true;
+        perception.activity = 0.9;
+        perception.cursor = Some(Point::new(620, 820));
+        perception.cursor_speed = 900.0;
+        perception.snapshot_windows(vec![WindowInfo {
+            id: 1,
+            rect: Rect::new(0, 0, 1920, 1080),
+            title: "Game".into(),
+            app: "game.exe".into(),
+            category: Category::Other,
+            minimized: false,
+            fullscreen: true,
+        }]);
+        let mut b = BehaviorState::new(Point::new(500, 752), 9);
+        b.set_wander(WanderFrequency::Normal);
+        b.awake_budget_ms = 60 * 60_000;
+        b.interest = 1.0;
+        b.near_cursor_ms = INTERACT_DWELL_MS;
+        let c = ctx(&perception, Rect::new(500, 752, 192, 288));
+        for i in 1..=300u64 {
+            b.tick(MonoMs(i * 100), 100, &c);
+            assert!(
+                !matches!(
+                    b.current,
+                    Behavior::Walk
+                        | Behavior::Watch
+                        | Behavior::ChaseCursor
+                        | Behavior::Type
+                        | Behavior::Greet
+                ),
+                "全屏安静模式不应触发 {:?}",
+                b.current
+            );
+        }
     }
 }
