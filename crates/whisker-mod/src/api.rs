@@ -178,11 +178,6 @@ pub fn install(
             let shared = Rc::clone(&shared);
             move |lua, table: Table| {
                 shared.during_init("voocat.tool")?;
-                shared.room(
-                    "voocat.tool",
-                    shared.registration.borrow().tools.len(),
-                    MAX_TOOLS,
-                )?;
                 let run: Function = table
                     .get("run")
                     .map_err(|_| LuaError::RuntimeError("voocat.tool 要给 run 函数".into()))?;
@@ -194,6 +189,7 @@ pub fn install(
                 });
                 let spec = spec_from_value(&json).map_err(LuaError::RuntimeError)?;
                 let mut reg = shared.registration.borrow_mut();
+                shared.room("voocat.tool", reg.tools.len(), MAX_TOOLS)?;
                 let taken = reg
                     .tools
                     .iter()
@@ -258,7 +254,7 @@ pub fn install(
                 shared.room("voocat.every", timers.timers.len(), MAX_TIMERS)?;
                 timers.timers.push(Timer {
                     minutes,
-                    next_at_ms: now + period,
+                    next_at_ms: now.saturating_add(period),
                     function,
                 });
                 Ok(())

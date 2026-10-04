@@ -420,7 +420,9 @@ impl<'a> Matcher<'a> {
     fn match_capture(&mut self, src: &[u8], s: usize, digit: u8) -> Stepped<Option<usize>> {
         let index = self.check_capture(digit)?;
         let cap = self.caps[index];
-        let len = cap.len as usize;
+        let Ok(len) = usize::try_from(cap.len) else {
+            return Ok(None);
+        };
         let rest = src.len().saturating_sub(s);
         if rest >= len && src[cap.init..cap.init + len] == src[s..s + len] {
             Ok(Some(s + len))

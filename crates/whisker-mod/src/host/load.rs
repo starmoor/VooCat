@@ -80,6 +80,11 @@ impl ModHost {
         let Some(parent) = dir.parent() else {
             return Err(format!("{} 没有上级目录", dir.display()));
         };
+        let parent = if parent.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            parent
+        };
         let wanted = dir
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
@@ -316,6 +321,7 @@ impl ModHost {
             .lua()
             .load(&entry)
             .set_name(entry_name.clone())
+            .set_mode(mlua::chunk::ChunkMode::Text)
             .exec()
             .map_err(|e| format!("{entry_name} 跑不起来：{}", describe(&e)))?;
         // 登记期到此为止。之后回调里交出的意图才会被收。

@@ -22,6 +22,8 @@ use crate::{
 
 /// 连续出错这么多次就把 mod 停到下次重载。偶尔错一次不该让整只 mod 下线，所以平安跑完一次就清零。
 const MAX_FAILURES: u32 = 5;
+/// 未取走的钩子/定时器错误上限，防调用方长期不调 `take_failures` 时无限增长。
+const MAX_UNSAID: usize = 256;
 
 /// 装载结果，进日志与 `voocat mod list`。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -88,6 +90,13 @@ impl ModHost {
         std::mem::take(&mut self.unsaid)
     }
 
+    fn record_failure(&mut self, error: ModError) {
+        if self.unsaid.len() >= MAX_UNSAID {
+            self.unsaid.remove(0);
+        }
+        self.unsaid.push(error);
+    }
+
     /// 有没有装着这个 id 的 mod。停用的也算：它的工具调不到，报错要说是它停了，不是不认识。
     pub fn owns(&self, mod_id: &str) -> bool {
         self.mods.iter().any(|m| m.manifest.id == mod_id)
@@ -135,7 +144,7 @@ impl ModHost {
             Ok(value) => value,
             Err(e) => {
                 module.session.borrow_mut().intents.clear();
-                module.failures += 1;
+                module.failures = module.failures.saturating_add(1);
                 let reason = format!(
                     "{what}出错（连续第 {} 次）：{}",
                     module.failures,
@@ -264,7 +273,7 @@ impl ModHost {
                         outcome.intents.extend(intents);
                     }
                     Ok((_, intents)) => outcome.intents.extend(intents),
-                    Err(error) => self.unsaid.push(error),
+                    Err(error) => self.record_failure(error),
                 }
             }
         }
@@ -274,6 +283,7 @@ impl ModHost {
     /// 内核交出一条值得反应的信号。`detail` 是给 mod 看的字段，比如离开了几分钟。
     pub fn on_signal(&mut self, name: &str, detail: Json) -> Vec<Intent> {
         let mut intents = Vec::new();
+        let info = json!({"name": name, "detail": detail});
         for index in 0..self.mods.len() {
             if self.mods[index].disabled.is_some() {
                 continue;
@@ -283,59 +293,55 @@ impl ModHost {
                 if self.mods[index].disabled.is_some() {
                     break;
                 }
-                let info = json!({"name": name, "detail": detail});
                 let called = self.run(index, "钩子 signal", |sandbox| {
                     let arg = from_json(sandbox.lua(), &info)?;
                     hook.call::<Value>(arg)
                 });
                 match called {
                     Ok((_, found)) => intents.extend(found),
-                    Err(error) => self.unsaid.push(error),
+                    Err(error) => self.record_failure(error),
                 }
             }
         }
         intents
     }
 
-    /// 到点的定时器跑一遍。返回 mod id 与它交出的意图，给日志用。
+    /// 到点的定时器跑一遍（每个定时器单次调用最多触发一次，避免 `now_ms == u64::MAX` 饱和死循环）。返回 mod id 与它交出的意图，给日志用。
     pub fn timers_due(&mut self, now_ms: u64) -> Vec<(String, Vec<Intent>)> {
         let mut out = Vec::new();
         for index in 0..self.mods.len() {
             if self.mods[index].disabled.is_some() {
                 continue;
             }
-            loop {
+            let timer_count = self.mods[index].registration.borrow().timers.len();
+            for position in 0..timer_count {
                 if self.mods[index].disabled.is_some() {
                     break;
                 }
                 let due = {
-                    let registration = self.mods[index].registration.borrow();
-                    match registration
-                        .timers
-                        .iter()
-                        .position(|timer| timer.next_at_ms <= now_ms)
-                    {
-                        Some(position) => Some((
-                            registration.timers[position].function.clone(),
-                            registration.timers[position].minutes * 60_000,
-                            position,
-                        )),
-                        None => None,
+                    let mut registration = self.mods[index].registration.borrow_mut();
+                    let Some(timer) = registration.timers.get_mut(position) else {
+                        break;
+                    };
+                    if timer.next_at_ms > now_ms {
+                        None
+                    } else {
+                        let period = timer.minutes.saturating_mul(60_000);
+                        // 先把下次时刻往后推再跑回调，回调出错也不会每拍都重试同一个定时器。
+                        timer.next_at_ms = now_ms.saturating_add(period);
+                        Some((timer.function.clone(), timer.minutes))
                     }
                 };
-                let Some((function, period, position)) = due else {
-                    break;
+                let Some((function, minutes)) = due else {
+                    continue;
                 };
-                // 先把下次时刻往后推再跑回调，回调出错也不会每拍都重试同一个定时器。
-                self.mods[index].registration.borrow_mut().timers[position].next_at_ms =
-                    now_ms + period;
-                let what = format!("定时器 {} 分钟", period / 60_000);
+                let what = format!("定时器 {minutes} 分钟");
                 let called = self.run(index, &what, |_| function.call::<Value>(()));
                 match called {
                     Ok((_, intents)) if !intents.is_empty() => {
                         out.push((self.mods[index].manifest.id.clone(), intents));
                     }
-                    Err(error) => self.unsaid.push(error),
+                    Err(error) => self.record_failure(error),
                     Ok(_) => {}
                 }
             }

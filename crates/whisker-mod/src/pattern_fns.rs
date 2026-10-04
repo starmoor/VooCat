@@ -294,10 +294,10 @@ impl Out {
     }
 
     fn push(&mut self, piece: &[u8]) -> mlua::Result<()> {
-        self.bytes.extend_from_slice(piece);
-        if self.bytes.len() > self.cap {
+        if self.cap.saturating_sub(self.bytes.len()) < piece.len() {
             return Err(LuaError::MemoryError("not enough memory".into()));
         }
+        self.bytes.extend_from_slice(piece);
         Ok(())
     }
 }
@@ -402,7 +402,9 @@ fn add_value(
                 Ok(false)
             }
             Value::String(_) | Value::Integer(_) | Value::Number(_) => {
-                let text: LuaString = lua.coerce_string(value)?.expect("字符串与数字转得成字符串");
+                let text: LuaString = lua
+                    .coerce_string(value)?
+                    .ok_or_else(|| LuaError::RuntimeError("替换值无法转为字符串".into()))?;
                 out.push(&text.as_bytes())?;
                 Ok(true)
             }
@@ -424,7 +426,7 @@ fn add_value(
         value => {
             let text: LuaString = lua
                 .coerce_string(value.clone())?
-                .expect("字符串与数字转得成字符串");
+                .ok_or_else(|| LuaError::RuntimeError("替换值无法转为字符串".into()))?;
             add_s(matcher, subject, start, end, &text.as_bytes(), out)?;
             Ok(true)
         }

@@ -630,3 +630,10 @@ fn find_mod_dir_needs_a_manifest_somewhere() {
     write(&fx.0.join("other/mod.toml"), "id = \"y\"\n");
     assert!(find_mod_dir(&fx.0).is_err());
 }
+
+#[test]
+fn write_archive_rejects_name_exceeding_u16() {
+    let huge = "a".repeat(u16::MAX as usize + 1);
+    let err = write_archive(&[(huge, b"x".to_vec())]).unwrap_err();
+    assert!(matches!(err, PackError::Unsafe(_)), "{err:?}");
+}

@@ -194,6 +194,7 @@ impl Client {
             // 用量跟在最后一个数据块里，解析器不关心它。
             if let Some(value) = line
                 .strip_prefix("data:")
+                .filter(|d| d.contains("\"usage\""))
                 .and_then(|d| serde_json::from_str::<Value>(d.trim()).ok())
                 && let Some(found) = value.get("usage").filter(|u| !u.is_null())
             {
@@ -244,12 +245,12 @@ impl Client {
         let status = response.status().as_u16();
         let mut body = response.body_mut().as_reader();
         let text = read_bounded(&mut body, MAX_MODELS_BODY_BYTES)
-            .map_err(|e| LlmError::Transport(format!("模型列表读不回来：{e}")))?;
+            .map_err(|e| LlmError::Transport(format!("模型列表读不回来：{e}")).redacted(key))?;
         if !(200..300).contains(&status) {
             return Err(LlmError::Status(status, extract_error(&text)).redacted(key));
         }
         let value: Value = serde_json::from_str(&text)
-            .map_err(|e| LlmError::Invalid(format!("回复不是 JSON：{e}")))?;
+            .map_err(|e| LlmError::Invalid(format!("回复不是 JSON：{e}")).redacted(key))?;
         let models = value
             .get("data")
             .and_then(Value::as_array)
@@ -332,10 +333,8 @@ fn read_line(
 /// 读到一半出错就把原因交出去，由调用方决定是带进错误消息还是报错：以前一律当空串，
 /// 超时与断流都被后面那句“不是 JSON”盖住。
 fn read_bounded(body: &mut impl Read, max: usize) -> io::Result<String> {
-    // 多读一个字节，才分得清“正好到上限”与“超了”。
     let mut bytes = Vec::new();
-    (&mut *body).take(max as u64 + 1).read_to_end(&mut bytes)?;
-    bytes.truncate(max);
+    (&mut *body).take(max as u64).read_to_end(&mut bytes)?;
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 

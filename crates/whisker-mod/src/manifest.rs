@@ -30,7 +30,7 @@ pub enum Permission {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct Budget {
-    /// 指令数，按一万条一数。
+    /// 指令数，按一千条一数。
     pub instructions: u64,
     /// Lua 堆的上限，兆字节。
     pub memory_mb: u64,
@@ -189,7 +189,24 @@ pub(crate) fn read_small_text(
     if meta.len() > max_bytes {
         return Err(format!("{shown} 有 {} 字节，超过 {max_bytes}", meta.len()));
     }
-    std::fs::read_to_string(path).map_err(|e| format!("{shown} 读不出来：{e}"))
+    let bytes = read_bounded_bytes(path, max_bytes)
+        .map_err(|e| format!("{shown} 读不出来：{e}"))?
+        .ok_or_else(|| format!("{shown} 超过 {max_bytes} 字节"))?;
+    String::from_utf8(bytes).map_err(|e| format!("{shown} 不是 UTF-8：{e}"))
+}
+
+/// 最多读 `max_bytes` 字节；文件在打开后继续长大超过上限时返回 `Ok(None)`，避免无界分配。
+pub(crate) fn read_bounded_bytes(path: &Path, max_bytes: u64) -> io::Result<Option<Vec<u8>>> {
+    use std::io::Read as _;
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)?
+        .take(max_bytes.saturating_add(1))
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > max_bytes {
+        Ok(None)
+    } else {
+        Ok(Some(bytes))
+    }
 }
 
 #[cfg(test)]

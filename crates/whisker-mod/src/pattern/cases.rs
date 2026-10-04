@@ -348,3 +348,9 @@ fn iterators_and_outputs_stay_inside_luas_memory_limit() {
     );
     assert_eq!(out, "3000 1000", "{out}");
 }
+
+#[test]
+fn position_capture_backreference_does_not_wrap() {
+    let mut m = super::Matcher::new(b"()%1");
+    assert_eq!(m.search(b"abc", 0, false).unwrap(), None);
+}

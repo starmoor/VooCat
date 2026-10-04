@@ -97,16 +97,17 @@ pub fn pack_dir(dir: &Path, limits: PackLimits) -> Result<Vec<u8>> {
         if size > limits.max_file_bytes {
             return Err(oversized(&name, size, limits.max_file_bytes));
         }
-        let content = fs::read(&path).map_err(|e| io_error(e, &path.display()))?;
-        // 读的这一会儿文件还可能长大。
-        if content.len() as u64 > limits.max_file_bytes {
-            return Err(oversized(
-                &name,
-                content.len() as u64,
-                limits.max_file_bytes,
-            ));
-        }
-        total += content.len() as u64;
+        // 读的这一会儿文件还可能长大，按上限多读一字节即停。
+        let content = crate::manifest::read_bounded_bytes(&path, limits.max_file_bytes)
+            .map_err(|e| io_error(e, &path.display()))?
+            .ok_or_else(|| {
+                oversized(
+                    &name,
+                    limits.max_file_bytes.saturating_add(1),
+                    limits.max_file_bytes,
+                )
+            })?;
+        total = total.saturating_add(content.len() as u64);
         if total > limits.max_total_bytes {
             return Err(PackError::Unsafe(format!(
                 "所有文件加起来超过 {} 字节",
@@ -115,7 +116,7 @@ pub fn pack_dir(dir: &Path, limits: PackLimits) -> Result<Vec<u8>> {
         }
         entries.push((name, content));
     }
-    Ok(write_archive(&entries))
+    write_archive(&entries)
 }
 
 fn oversized(name: &str, size: u64, max: u64) -> PackError {
@@ -258,26 +259,39 @@ fn check_name(name: &str) -> Result<Option<PathBuf>> {
     Ok(if is_dir { None } else { Some(path) })
 }
 
-fn write_archive(entries: &[(String, Vec<u8>)]) -> Vec<u8> {
+fn zip_u32(n: usize) -> Result<u32> {
+    u32::try_from(n)
+        .ok()
+        .filter(|&v| v < u32::MAX)
+        .ok_or_else(|| PackError::Unsafe("压缩包超过标准 zip 上限，不支持 zip64".into()))
+}
+
+fn write_archive(entries: &[(String, Vec<u8>)]) -> Result<Vec<u8>> {
+    let entry_count = u16::try_from(entries.len())
+        .ok()
+        .filter(|&n| n < u16::MAX)
+        .ok_or_else(|| PackError::Unsafe("压缩包文件数超过标准 zip 上限，不支持 zip64".into()))?;
     let mut out = Vec::new();
     let mut central = Vec::new();
     for (name, content) in entries {
         let name = name.as_bytes();
+        let name_len = u16::try_from(name.len())
+            .map_err(|_| PackError::Unsafe("压缩包里的路径名超过标准 zip 上限".into()))?;
         let crc = crc32(content);
-        // 小脚本压不小多少，压完反而更大的就原样存。压缩出错也原样存：只是往内存里写，
-        // 出错没有可恢复的办法，存一份一字节不少的照样是个好包。
+        // 小脚本压不小多少，压完反而更大或压缩出错都原样存，避免空 Vec 被误当成更小的压缩结果。
         let mut encoder =
             flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::fast());
-        let deflate: Vec<u8> = encoder
+        let deflated = encoder
             .write_all(content)
             .and_then(|()| encoder.finish())
-            .unwrap_or_default();
-        let (method, stored): (u16, &[u8]) = if deflate.len() < content.len() {
-            (METHOD_DEFLATE, &deflate)
-        } else {
-            (METHOD_STORE, content)
+            .ok();
+        let (method, stored): (u16, &[u8]) = match deflated.as_deref() {
+            Some(deflate) if deflate.len() < content.len() => (METHOD_DEFLATE, deflate),
+            _ => (METHOD_STORE, content),
         };
-        let offset = out.len() as u32;
+        let offset = zip_u32(out.len())?;
+        let stored_len = zip_u32(stored.len())?;
+        let plain_len = zip_u32(content.len())?;
         put32(&mut out, LOCAL_SIG);
         put16(&mut out, 20);
         put16(&mut out, FLAG_UTF8);
@@ -286,9 +300,9 @@ fn write_archive(entries: &[(String, Vec<u8>)]) -> Vec<u8> {
         put16(&mut out, 0);
         put16(&mut out, 0x21);
         put32(&mut out, crc);
-        put32(&mut out, stored.len() as u32);
-        put32(&mut out, content.len() as u32);
-        put16(&mut out, name.len() as u16);
+        put32(&mut out, stored_len);
+        put32(&mut out, plain_len);
+        put16(&mut out, name_len);
         put16(&mut out, 0);
         out.extend_from_slice(name);
         out.extend_from_slice(stored);
@@ -301,9 +315,9 @@ fn write_archive(entries: &[(String, Vec<u8>)]) -> Vec<u8> {
         put16(&mut central, 0);
         put16(&mut central, 0x21);
         put32(&mut central, crc);
-        put32(&mut central, stored.len() as u32);
-        put32(&mut central, content.len() as u32);
-        put16(&mut central, name.len() as u16);
+        put32(&mut central, stored_len);
+        put32(&mut central, plain_len);
+        put16(&mut central, name_len);
         put16(&mut central, 0);
         put16(&mut central, 0);
         put16(&mut central, 0);
@@ -312,17 +326,18 @@ fn write_archive(entries: &[(String, Vec<u8>)]) -> Vec<u8> {
         put32(&mut central, offset);
         central.extend_from_slice(name);
     }
-    let central_offset = out.len() as u32;
+    let central_offset = zip_u32(out.len())?;
+    let central_len = zip_u32(central.len())?;
     out.extend_from_slice(&central);
     put32(&mut out, EOCD_SIG);
     put16(&mut out, 0);
     put16(&mut out, 0);
-    put16(&mut out, entries.len() as u16);
-    put16(&mut out, entries.len() as u16);
-    put32(&mut out, central.len() as u32);
+    put16(&mut out, entry_count);
+    put16(&mut out, entry_count);
+    put32(&mut out, central_len);
     put32(&mut out, central_offset);
     put16(&mut out, 0);
-    out
+    Ok(out)
 }
 
 fn crc32(data: &[u8]) -> u32 {
@@ -416,7 +431,11 @@ fn read_entries(bytes: &[u8], limits: PackLimits) -> Result<Vec<Entry>> {
     let mut out = Vec::new();
     let mut at = 0usize;
     for _ in 0..entries {
-        if at + CENTRAL_HEADER > central.len() || get32(central, at) != Some(CENTRAL_SIG) {
+        if at
+            .checked_add(CENTRAL_HEADER)
+            .is_none_or(|end| end > central.len())
+            || get32(central, at) != Some(CENTRAL_SIG)
+        {
             return Err(PackError::Archive("目录里的条目读不出来".into()));
         }
         let (flags, method, crc, packed, plain, name_len, extra_len, comment_len, external, local) = (
@@ -457,12 +476,16 @@ fn read_entries(bytes: &[u8], limits: PackLimits) -> Result<Vec<Entry>> {
         else {
             return Err(PackError::Archive("目录里的条目读不出来".into()));
         };
+        let bad_entry = || PackError::Archive("目录里的条目读不出来".into());
         let name_at = at + CENTRAL_HEADER;
-        let name_end = name_at + name_len as usize;
-        let next = name_end + extra_len as usize + comment_len as usize;
-        if next > central.len() {
-            return Err(PackError::Archive("目录里的条目读不出来".into()));
-        }
+        let name_end = name_at
+            .checked_add(name_len as usize)
+            .ok_or_else(bad_entry)?;
+        let next = name_end
+            .checked_add(extra_len as usize)
+            .and_then(|n| n.checked_add(comment_len as usize))
+            .filter(|&n| n <= central.len())
+            .ok_or_else(bad_entry)?;
         let name = std::str::from_utf8(&central[name_at..name_end])
             .map_err(|_| PackError::Archive("压缩包里的文件名不是 UTF-8".into()))?
             .to_string();
@@ -485,17 +508,24 @@ fn read_entries(bytes: &[u8], limits: PackLimits) -> Result<Vec<Entry>> {
             )));
         }
         // 数据的起点按本地文件头算，它带的额外字段长度可以与目录里的不一样。
-        let header_end = local as usize + LOCAL_HEADER;
-        if header_end > cd_offset as usize || get32(bytes, local as usize) != Some(LOCAL_SIG) {
-            return Err(PackError::Archive(format!("{name} 的文件头对不上")));
+        let bad_header = || PackError::Archive(format!("{name} 的文件头对不上"));
+        let local = local as usize;
+        let header_end = local
+            .checked_add(LOCAL_HEADER)
+            .filter(|&end| end <= cd_offset as usize)
+            .ok_or_else(bad_header)?;
+        if get32(bytes, local) != Some(LOCAL_SIG) {
+            return Err(bad_header());
         }
-        let (Some(local_name), Some(local_extra)) = (
-            get16(bytes, local as usize + 26),
-            get16(bytes, local as usize + 28),
-        ) else {
-            return Err(PackError::Archive(format!("{name} 的文件头对不上")));
+        let (Some(local_name), Some(local_extra)) =
+            (get16(bytes, local + 26), get16(bytes, local + 28))
+        else {
+            return Err(bad_header());
         };
-        let data_at = header_end + local_name as usize + local_extra as usize;
+        let data_at = header_end
+            .checked_add(local_name as usize)
+            .and_then(|n| n.checked_add(local_extra as usize))
+            .ok_or_else(bad_header)?;
         // 数据必须整个落在目录前面。偏移与大小都是包里写的数，不查就会拿它去切别的地方。
         data_at
             .checked_add(packed as usize)
@@ -581,7 +611,7 @@ pub fn unpack(bytes: &[u8], dest: &Path, limits: PackLimits) -> Result<Vec<PathB
             continue;
         };
         let content = unpack_entry(bytes, entry, limits)?;
-        total += content.len() as u64;
+        total = total.saturating_add(content.len() as u64);
         if total > limits.max_total_bytes {
             return Err(PackError::Unsafe(format!(
                 "所有文件解开后超过 {} 字节",
@@ -591,9 +621,7 @@ pub fn unpack(bytes: &[u8], dest: &Path, limits: PackLimits) -> Result<Vec<PathB
         // Windows 的文件名不分大小写，`Mod.toml` 与 `mod.toml` 在那里是同一个文件。按不分大小写来查。
         let key = fold(&path);
         let clash = keys.iter().position(|other| {
-            key == *other
-                || key.starts_with(&format!("{other}/"))
-                || other.starts_with(&format!("{key}/"))
+            key == *other || is_dir_prefix(&key, other) || is_dir_prefix(other, &key)
         });
         if let Some(at) = clash {
             return Err(if keys[at] == key {
@@ -631,6 +659,11 @@ pub fn unpack(bytes: &[u8], dest: &Path, limits: PackLimits) -> Result<Vec<PathB
 
 /// 路径不分大小写的写法，分隔符统一成 `/`。包里的路径已经过 [`check_name`]，一段里不会有分隔符，
 /// 所以前面再加一道 `/` 就能比出谁是谁的下层。
+fn is_dir_prefix(path: &str, prefix: &str) -> bool {
+    path.strip_prefix(prefix)
+        .is_some_and(|rest| rest.starts_with('/'))
+}
+
 fn fold(path: &Path) -> String {
     path.to_string_lossy().replace('\\', "/").to_lowercase()
 }

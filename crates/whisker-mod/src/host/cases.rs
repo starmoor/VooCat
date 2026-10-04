@@ -581,3 +581,17 @@ fn a_pipe_as_the_entry_script_is_refused_without_waiting_on_it() {
     let err = checked.unwrap_err();
     assert!(err.contains("不是一个文件"), "{err}");
 }
+
+#[test]
+fn timers_due_at_u64_max_fires_once_without_looping() {
+    let fx = fixture();
+    fx.add(
+        "tick",
+        r#"permissions = ["speak"]"#,
+        r#"voocat.every(1, function() voocat.say("叮") end)"#,
+    );
+    let mut host = fx.host();
+    let fired = host.timers_due(u64::MAX);
+    assert_eq!(fired.len(), 1, "单次调用每个到点定时器只应触发一次");
+    assert_eq!(fired[0].0, "tick");
+}

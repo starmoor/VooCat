@@ -40,7 +40,12 @@ pub fn read(dir: &Path, name: &str) -> io::Result<Vec<u8>> {
             ),
         ));
     }
-    std::fs::read(&path)
+    crate::manifest::read_bounded_bytes(&path, MAX_ASSET_BYTES)?.ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("素材 {name} 超过 {MAX_ASSET_BYTES} 字节"),
+        )
+    })
 }
 
 /// 字母、数字、下划线、连字符与点，不以点开头。`..`、反斜杠、冒号都进不来，
