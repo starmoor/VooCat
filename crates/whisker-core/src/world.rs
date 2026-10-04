@@ -104,6 +104,8 @@ pub struct World {
     gaze: Gaze,
     cover: EyeCover,
     last_tick: MonoMs,
+    /// 上一次真正执行 `tick` 的单调时刻，用于计算朝向停留步长（避免首次跳帧）。
+    last_tick_at: Option<MonoMs>,
     head_offset: Point,
     cursor: Option<Point>,
     on_body: bool,
@@ -168,6 +170,7 @@ impl World {
             gaze: Gaze::new(seed),
             cover: EyeCover::new(),
             last_tick: MonoMs(0),
+            last_tick_at: None,
             head_offset: Point::new(size.x / 2, size.y / 3),
             cursor: None,
             on_body: false,
@@ -382,9 +385,6 @@ impl World {
             Event::Cursor { pos, on_body } => {
                 self.cursor = Some(pos);
                 self.on_body = on_body;
-                if !self.cover.is_active() {
-                    self.anim.face_cursor(pos, self.head_center());
-                }
                 self.sync_facing();
                 self.sync_click_through()
             }
@@ -393,7 +393,12 @@ impl World {
     }
 
     fn tick(&mut self, now: MonoMs) -> Vec<Effect> {
+        let facing_dt_ms = self
+            .last_tick_at
+            .map(|prev| now.0.saturating_sub(prev.0).min(250))
+            .unwrap_or(0);
         self.last_tick = now;
+        self.last_tick_at = Some(now);
         let mut onboard_effects = Vec::new();
         if self.onboard.is_some() {
             let cursor = self.cursor.or(self.perception.cursor);
@@ -411,6 +416,21 @@ impl World {
         self.sync_password_cover(now);
         self.sync_external_gaze();
         self.anim.advance(now);
+        let can_face_cursor = self.perception.input_available
+            && !self.dragging
+            && self.fall_target_y.is_none()
+            && !self.cover.is_active()
+            && self.onboard.is_none()
+            && !self.behavior.has_heading()
+            && !self.behavior.is_grooming(now);
+        if can_face_cursor && let Some(cursor) = self.cursor.or(self.perception.cursor) {
+            let anchor = Point::new(self.pos.x + self.size.x / 2, self.head_center().y);
+            self.anim
+                .update_facing(cursor, anchor, self.scale, facing_dt_ms);
+        } else {
+            self.anim.pause_facing(facing_dt_ms);
+        }
+        self.sync_facing();
         let gaze = self.gaze.tick(GazeInput {
             now,
             anchor: self.head_center(),

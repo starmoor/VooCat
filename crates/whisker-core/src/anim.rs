@@ -11,8 +11,18 @@ const BLINK_MS: u64 = 140;
 /// 两次眨眼之间的间隔范围。
 const BLINK_GAP_MIN_MS: u64 = 2500;
 const BLINK_GAP_EXTRA_MS: u64 = 3500;
-/// 光标越过头部中心这么多像素才转身，防止在中心附近来回抖。
+/// `face_cursor` 兼容接口的迟滞带像素。
 const TURN_PX: f32 = 40.0;
+/// 光标进入猫周围这么近（逻辑像素）才算潜在互动，远离时只动眼睛不转身。
+pub const INTERACT_RANGE: f32 = 220.0;
+/// 光标需在近处持续停留这么久（毫秒）才判定用户想互动（转身/追逐共用）。
+pub const INTERACT_DWELL_MS: u64 = 1200;
+/// 光标越过身体对称中心这么远（逻辑像素）才开始累计转身停留。
+const TURN_GATE_PX: f32 = 36.0;
+/// 一次转身后的冷却时间（毫秒），防止光标来回晃动导致反复翻身。
+const TURN_COOLDOWN_MS: u64 = 1500;
+/// 单拍累计/衰减的最大步长（毫秒），避免暂停后跳帧瞬间触发转身。
+const FACING_DT_CAP_MS: u64 = 250;
 /// 视线归一化的距离，超过这么远就盯到头。
 const GAZE_RANGE_X: f32 = 260.0;
 const GAZE_RANGE_Y: f32 = 200.0;
@@ -25,6 +35,10 @@ pub struct Anim {
     /// 视线方向，各分量 -1 到 1。屏幕坐标语义，向右、向下为正。
     gaze: (f32, f32),
     facing_left: bool,
+    /// 光标停留在另一侧近处的累计毫秒数。
+    turn_dwell_ms: u64,
+    /// 距离下一次允许因光标转身还剩多少毫秒。
+    turn_cooldown_ms: u64,
 }
 
 impl Anim {
@@ -36,6 +50,8 @@ impl Anim {
             next_blink: MonoMs(0),
             gaze: (0.0, 0.0),
             facing_left: false,
+            turn_dwell_ms: 0,
+            turn_cooldown_ms: 0,
         };
         anim.next_blink = MonoMs(1200 + anim.next_rand() % BLINK_GAP_EXTRA_MS);
         anim
@@ -53,7 +69,11 @@ impl Anim {
     /// 行为层带着方向走动或追鼠标时由它定朝向。停下之后转身迟滞从这个方向接着算，
     /// 不会因为光标在另一侧就一拍翻回去。
     pub fn face(&mut self, left: bool) {
-        self.facing_left = left;
+        if left != self.facing_left {
+            self.facing_left = left;
+            self.turn_cooldown_ms = TURN_COOLDOWN_MS;
+        }
+        self.turn_dwell_ms = 0;
     }
 
     /// 推进到 `now`。呼吸由时间直接算，这里只管眨眼的时间表。
@@ -111,6 +131,60 @@ impl Anim {
         } else if dx > TURN_PX {
             self.facing_left = false;
         }
+    }
+
+    /// 按距离、停留阈值与冷却时间更新身体朝向。
+    /// `anchor` 应使用不随朝向跳变的对称中心点（窗口中心 x 与头部 y），`scale` 为 DPI 缩放。
+    pub fn update_facing(&mut self, cursor: Point, anchor: Point, scale: f32, dt_ms: u64) {
+        let dt_ms = dt_ms.min(FACING_DT_CAP_MS);
+        let scale = if scale.is_finite() && scale > 0.0 {
+            scale
+        } else {
+            1.0
+        };
+        self.turn_cooldown_ms = self.turn_cooldown_ms.saturating_sub(dt_ms);
+        let dx = cursor.x as f32 - anchor.x as f32;
+        let dy = cursor.y as f32 - anchor.y as f32;
+        let dist = dx.hypot(dy);
+        if !dist.is_finite() || dist > INTERACT_RANGE * scale {
+            // 离开互动区后 3 倍速衰减：偶发路过不会攒满，短暂抖出边界也不会立刻清零。
+            self.turn_dwell_ms = self.turn_dwell_ms.saturating_sub(dt_ms.saturating_mul(3));
+            return;
+        }
+        if self.turn_cooldown_ms > 0 {
+            self.turn_dwell_ms = 0;
+            return;
+        }
+        let gate = TURN_GATE_PX * scale;
+        let want_left = if dx < -gate {
+            Some(true)
+        } else if dx > gate {
+            Some(false)
+        } else {
+            None
+        };
+        let Some(want_left) = want_left else {
+            self.turn_dwell_ms = 0;
+            return;
+        };
+        if want_left == self.facing_left {
+            self.turn_dwell_ms = 0;
+            return;
+        }
+        self.turn_dwell_ms = self.turn_dwell_ms.saturating_add(dt_ms);
+        if self.turn_dwell_ms >= INTERACT_DWELL_MS {
+            self.facing_left = want_left;
+            self.turn_dwell_ms = 0;
+            self.turn_cooldown_ms = TURN_COOLDOWN_MS;
+        }
+    }
+
+    /// 暂停光标转身累计（拖拽、舔毛、捂眼、行走或无输入时），同时照常走完冷却。
+    pub fn pause_facing(&mut self, dt_ms: u64) {
+        self.turn_cooldown_ms = self
+            .turn_cooldown_ms
+            .saturating_sub(dt_ms.min(FACING_DT_CAP_MS));
+        self.turn_dwell_ms = 0;
     }
 
     /// 直接写入这一帧的视线方向，各分量夹在 -1 到 1。
@@ -175,5 +249,63 @@ mod tests {
         a.watch(Point::new(5000, -5000), Point::new(0, 0));
         let p = a.pose(MonoMs(0));
         assert_eq!((p.gaze_x, p.gaze_y), (1.0, -1.0));
+    }
+
+    #[test]
+    fn gated_facing_ignores_far_and_brief_cursor_then_turns_after_dwell() {
+        let mut a = Anim::new(5);
+        let anchor = Point::new(500, 500);
+        // 远处光标即使停很久也不转身。
+        for _ in 0..30 {
+            a.update_facing(Point::new(100, 500), anchor, 1.0, 100);
+        }
+        assert!(!a.facing_left(), "超出互动范围不该转身");
+
+        // 近处短暂划过不转身，离开后快速衰减不会累积触发。
+        for _ in 0..6 {
+            a.update_facing(Point::new(400, 500), anchor, 1.0, 100);
+        }
+        assert!(!a.facing_left());
+        for _ in 0..3 {
+            a.update_facing(Point::new(100, 500), anchor, 1.0, 100);
+        }
+        for _ in 0..8 {
+            a.update_facing(Point::new(400, 500), anchor, 1.0, 100);
+        }
+        assert!(!a.facing_left(), "离开后停留应已衰减，不该把两次路过拼满");
+
+        // 补齐剩余 400ms 达到 1200ms 后转身朝左。
+        for _ in 0..4 {
+            a.update_facing(Point::new(400, 500), anchor, 1.0, 100);
+        }
+        assert!(a.facing_left(), "近处停留满阈值应转身");
+
+        // 冷却期内立刻切到右侧并停留 1200ms 不会翻回。
+        for _ in 0..12 {
+            a.update_facing(Point::new(600, 500), anchor, 1.0, 100);
+        }
+        assert!(a.facing_left(), "转身冷却期内不应立刻翻回");
+
+        // 走完剩余 300ms 冷却后再停 1200ms 才翻回朝右。
+        for _ in 0..15 {
+            a.update_facing(Point::new(600, 500), anchor, 1.0, 100);
+        }
+        assert!(!a.facing_left(), "冷却结束并重新停满阈值后应转回");
+    }
+
+    #[test]
+    fn gated_facing_respects_dpi_scale_and_deadzone() {
+        let mut a = Anim::new(9);
+        let anchor = Point::new(500, 500);
+        // scale=2.0 时迟滞带为 72 物理像素，偏移 60 不触发转身。
+        for _ in 0..20 {
+            a.update_facing(Point::new(440, 500), anchor, 2.0, 100);
+        }
+        assert!(!a.facing_left(), "高 DPI 下仍在中心死区内");
+        // scale=2.0 时互动半径为 440 物理像素，偏移 350 停满阈值应触发转身。
+        for _ in 0..12 {
+            a.update_facing(Point::new(150, 500), anchor, 2.0, 100);
+        }
+        assert!(a.facing_left(), "高 DPI 下互动范围应随缩放放大");
     }
 }

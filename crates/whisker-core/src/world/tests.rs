@@ -204,6 +204,13 @@ mod cases {
         assert!(w.tick_due(Some(MonoMs(now)), MonoMs(now + 16)));
     }
 
+    fn advance_ticks(w: &mut World, now: &mut u64, steps: u64, dt_ms: u64) {
+        for _ in 0..steps {
+            *now += dt_ms;
+            w.handle(Event::Tick { now: MonoMs(*now) });
+        }
+    }
+
     #[test]
     fn head_center_follows_facing() {
         let mut w = world();
@@ -215,17 +222,28 @@ mod cases {
             scale: 1.0,
         });
         assert_eq!(w.head_center(), Point::new(229, 169));
-        // 光标远在左边，猫转身朝左，头镜像到窗口的另一侧。
+        let mut now = 0;
+        w.handle(Event::Tick { now: MonoMs(now) });
+        // 光标远在左边，只动眼睛不转身，头中心保持原位。
         w.handle(Event::Cursor {
-            pos: Point::new(-500, 132),
+            pos: Point::new(-500, 169),
             on_body: false,
         });
+        advance_ticks(&mut w, &mut now, 20, 100);
+        assert_eq!(w.head_center(), Point::new(229, 169));
+        // 光标停在左侧近处（对称中心 196 左偏 100）满 1.2s 后转身朝左，头镜像到另一侧。
+        w.handle(Event::Cursor {
+            pos: Point::new(96, 169),
+            on_body: false,
+        });
+        advance_ticks(&mut w, &mut now, 12, 100);
         assert_eq!(w.head_center(), Point::new(163, 169));
-        // 光标落在画出来的头右边 60 像素：以画出来的头为基准，该转回朝右。
+        // 移到右侧近处，走完 1.5s 冷却与 1.2s 停留后转回朝右。
         w.handle(Event::Cursor {
-            pos: Point::new(163 + 60, 169),
+            pos: Point::new(296, 169),
             on_body: false,
         });
+        advance_ticks(&mut w, &mut now, 27, 100);
         assert_eq!(w.head_center(), Point::new(229, 169));
     }
 
@@ -257,37 +275,52 @@ mod cases {
             head_offset: Point::new(129, 69),
             scale: 1.0,
         });
-        // 光标远在左边：发呆的猫跟着转身，画出来的朝向与 head_center 是同一个。
+        let mut now = 0;
+        w.handle(Event::Tick { now: MonoMs(now) });
+        // 光标远在左边：发呆的猫不转身。
         w.handle(Event::Cursor {
-            pos: Point::new(-500, 132),
+            pos: Point::new(-500, 169),
             on_body: false,
         });
-        assert!(w.pose(MonoMs(0)).flip, "发呆时该跟着光标转身");
+        advance_ticks(&mut w, &mut now, 15, 100);
+        assert!(!w.pose(MonoMs(now)).flip, "远处光标不应让猫转身");
+        // 光标移到左侧近处，停留满 1.2s 后才跟着转身。
+        w.handle(Event::Cursor {
+            pos: Point::new(96, 169),
+            on_body: false,
+        });
+        advance_ticks(&mut w, &mut now, 11, 100);
+        assert!(!w.pose(MonoMs(now)).flip, "停留未满阈值不应转身");
+        advance_ticks(&mut w, &mut now, 1, 100);
+        assert!(w.pose(MonoMs(now)).flip, "近处停留满阈值后应转身");
         assert_eq!(w.head_center(), Point::new(100 + 192 - 129, 100 + 69));
-        // 犯困回窝，窝在左边。走动的朝向归行为层，光标跑到右边也不转身。
+        // 犯困回窝，窝在左边。走动的朝向归行为层，光标停在右侧近处也不转身。
         w.behavior.nest = Point::new(0, 0);
         w.stats.apply_deltas(&[Delta {
             stat: Stat::Fatigue,
             amount: 80.0,
         }]);
         w.handle(Event::Observe {
-            now: UnixMs(1000),
-            mono: MonoMs(1000),
+            now: UnixMs(now),
+            mono: MonoMs(now),
             idle_ms: 0,
             offset_secs: 8 * 3600,
         });
         assert_eq!(w.behavior(), Behavior::Walk);
         w.handle(Event::Cursor {
-            pos: Point::new(5000, 132),
+            pos: Point::new(296, 169),
             on_body: false,
         });
-        assert!(w.pose(MonoMs(1000)).flip, "走动时不跟光标转身");
+        w.handle(Event::Tick {
+            now: MonoMs(now + 100),
+        });
+        assert!(w.pose(MonoMs(now + 100)).flip, "走动时不跟光标转身");
         assert!(w.anim.facing_left());
         assert_eq!(w.head_center().x, w.pos.x + 192 - 129);
-        // 走进窝里睡下，保持着走进来的方向，光标在右边也不翻身。
+        // 走进窝里睡下，保持着走进来的方向，光标停在右侧近处也不翻身。
         // 头一拍心思说了句早上好，话挂在头上的时候猫不睡，要等它说完。
-        let mut mono = 1000;
-        while w.behavior() != Behavior::Sleep && mono < 20_000 {
+        let mut mono = now + 100;
+        while w.behavior() != Behavior::Sleep && mono < now + 20_000 {
             mono += 83;
             w.handle(Event::Observe {
                 now: UnixMs(mono),
@@ -295,6 +328,7 @@ mod cases {
                 idle_ms: 0,
                 offset_secs: 8 * 3600,
             });
+            w.handle(Event::Tick { now: MonoMs(mono) });
         }
         assert_eq!(w.behavior(), Behavior::Sleep);
         assert!(w.pose(MonoMs(mono)).flip, "睡着了不跟光标翻身");
@@ -610,5 +644,35 @@ mod ragdoll_tests {
         assert_eq!(w.rig_pose(MonoMs(16)).collar, Collar::Bell);
         w.set_collar(Collar::None);
         assert_eq!(w.rig_pose(MonoMs(32)).collar, Collar::None);
+    }
+
+    #[test]
+    fn grooming_cat_ignores_near_cursor_turn() {
+        let mut w = World::new(
+            Point::new(100, 100),
+            Point::new(192, 192),
+            Rect::new(0, 0, 1920, 1040),
+            1,
+        );
+        w.handle(Event::Layout {
+            size: Point::new(192, 192),
+            work: Rect::new(0, 0, 1920, 1040),
+            areas: vec![Rect::new(0, 0, 1920, 1040)],
+            head_offset: Point::new(129, 69),
+            scale: 1.0,
+        });
+        // 8s..13s 处于 Idle 竖腿舔毛窗口，光标停在左侧近处不应触发转身。
+        let mut now = 8_500;
+        w.handle(Event::Tick { now: MonoMs(now) });
+        assert!(w.behavior.is_grooming(MonoMs(now)));
+        w.handle(Event::Cursor {
+            pos: Point::new(96, 169),
+            on_body: false,
+        });
+        for _ in 0..20 {
+            now += 100;
+            w.handle(Event::Tick { now: MonoMs(now) });
+        }
+        assert!(!w.anim.facing_left(), "舔毛期间不应跟着光标转身");
     }
 }

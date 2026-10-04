@@ -5,6 +5,7 @@
 use std::f32::consts::{PI, TAU};
 
 use crate::{
+    anim::{INTERACT_DWELL_MS, INTERACT_RANGE},
     event::PeerCat,
     geom::{Point, Rect},
     perceive::Perception,
@@ -73,8 +74,7 @@ const WALK_SPEED: f32 = 85.0;
 const CHASE_SPEED: f32 = 320.0;
 /// 头离鼠标这么近就扑，逻辑像素。
 const POUNCE_RANGE: f32 = 52.0;
-/// 鼠标离头这么近且动得够快，才会引起注意。
-const INTEREST_RANGE: f32 = 300.0;
+/// 鼠标在互动区停留满阈值后，逻辑速度超过这么多才会引起追逐兴趣（逻辑像素/秒）。
 const INTEREST_SPEED: f32 = 140.0;
 /// 追多久放弃。
 const CHASE_PATIENCE_MS: u64 = 7000;
@@ -124,6 +124,8 @@ pub struct BehaviorState {
     until: MonoMs,
     /// 对鼠标的兴趣，0 到 1，满了就去追。
     interest: f32,
+    /// 光标停留在互动区内的累计毫秒数，满阈值才允许涨兴趣。
+    near_cursor_ms: u64,
     /// 主人连续活跃了多久。
     active_ms: u64,
     type_cooldown_until: MonoMs,
@@ -160,6 +162,7 @@ impl BehaviorState {
             started: MonoMs(0),
             until: MonoMs(IDLE_MIN_MS),
             interest: 0.0,
+            near_cursor_ms: 0,
             active_ms: 0,
             type_cooldown_until: MonoMs(0),
             awake_ms: 0,
@@ -226,6 +229,7 @@ impl BehaviorState {
         self.walking_to_nest = false;
         self.clear_peer();
         self.interest = 0.0;
+        self.near_cursor_ms = 0;
         self.active_ms = 0;
         self.bubble = None;
     }
@@ -268,9 +272,19 @@ impl BehaviorState {
         !matches!(self.current, Behavior::Idle | Behavior::Watch)
     }
 
+    /// 是否正在坐着竖腿舔毛。舔毛期间不因光标转身，也不累计互动追逐兴趣。
+    pub fn is_grooming(&self, now: MonoMs) -> bool {
+        if self.current != Behavior::Idle {
+            return false;
+        }
+        let t = now.0.saturating_sub(self.started.0) as f32 / 1000.0;
+        t >= 8.0 && (t - 8.0).rem_euclid(16.0) < 5.0
+    }
+
     /// 每拍调一次。返回窗口该挪到的左上角，None 表示不用动。
     pub fn tick(&mut self, now: MonoMs, dt_ms: u64, ctx: &Context) -> Option<Point> {
-        let dt = dt_ms.min(250) as f32 / 1000.0;
+        let dt_clamped = dt_ms.min(250);
+        let dt = dt_clamped as f32 / 1000.0;
         let p = ctx.perception;
         // 走到一半显示器布局可能变了，旧目标落在活动范围外就永远走不到。每拍按当前范围重新夹一遍。
         if let Some(to) = self.walk_to {
@@ -291,18 +305,37 @@ impl BehaviorState {
         self.wants_sleep =
             !speaking && (ctx.needs.fatigue >= 70.0 || self.awake_ms >= self.awake_budget_ms);
 
-        // 光标引起注意。只有闲着的时候才会被打动。
+        // 光标引起注意：需先在对称互动区内停留满阈值，且未在舔毛、晃动够快，避免路过时突然追上去。
         let head = self.body_mode(now).head_center();
+        let scale = if ctx.scale.is_finite() && ctx.scale > 0.0 {
+            ctx.scale.max(0.25)
+        } else {
+            1.0
+        };
         let attentive = matches!(self.current, Behavior::Idle | Behavior::Watch);
-        let exciting = attentive
+        let grooming = self.is_grooming(now);
+        let anchor_x = (ctx.window.x + ctx.window.w / 2) as f32;
+        let anchor_y = head_y(ctx, head) as f32;
+        let near_cursor = attentive
+            && !grooming
             && p.input_available
-            && p.cursor.zip(p.cursor).is_some()
-            && (p.cursor.unwrap().x as f32 - head_x(ctx, self.facing_left, head) as f32)
-                .hypot(p.cursor.unwrap().y as f32 - head_y(ctx, head) as f32)
-                < INTEREST_RANGE * ctx.scale
-            && p.cursor_speed > INTEREST_SPEED;
+            && p.cursor.is_some_and(|c| {
+                let d = (c.x as f32 - anchor_x).hypot(c.y as f32 - anchor_y);
+                d.is_finite() && d <= INTERACT_RANGE * scale
+            });
+        if near_cursor {
+            self.near_cursor_ms = self.near_cursor_ms.saturating_add(dt_clamped);
+        } else {
+            self.near_cursor_ms = self
+                .near_cursor_ms
+                .saturating_sub(dt_clamped.saturating_mul(3));
+        }
+        let speed_logical = p.cursor_speed / scale;
+        let exciting = near_cursor
+            && self.near_cursor_ms >= INTERACT_DWELL_MS
+            && speed_logical > INTEREST_SPEED;
         if exciting {
-            self.interest = (self.interest + dt * (0.3 + p.cursor_speed / 900.0)).min(1.0);
+            self.interest = (self.interest + dt * (0.3 + speed_logical / 900.0)).min(1.0);
         } else if !matches!(self.current, Behavior::Chase | Behavior::Pounce) {
             self.interest = (self.interest - dt * 0.4).max(0.0);
         }
@@ -349,6 +382,7 @@ impl BehaviorState {
                 } else if expired {
                     // 耐心用完就是没兴趣了。不清的话兴趣还满着，发呆一拍又追上去，等于从不放弃。
                     self.interest = 0.0;
+                    self.near_cursor_ms = 0;
                     Behavior::Idle
                 } else {
                     Behavior::Chase
@@ -475,6 +509,7 @@ impl BehaviorState {
                 self.awake_budget_ms =
                     AWAKE_BUDGET_MS / 2 + self.next_rand() % (AWAKE_BUDGET_MS / 2);
                 self.interest = 0.0;
+                self.near_cursor_ms = 0;
                 self.walking_to_nest = false;
             }
             Behavior::Chase => {
@@ -485,6 +520,7 @@ impl BehaviorState {
                 self.until = MonoMs(now.0 + POUNCE_MS);
                 // 扑过了这一轮就结束，想再追得重新看上它。不然扑完发呆一拍又追，停不下来。
                 self.interest = 0.0;
+                self.near_cursor_ms = 0;
             }
             Behavior::Watch => self.until = MonoMs(now.0 + WATCH_MAX_MS),
             Behavior::Type => {
@@ -627,8 +663,7 @@ impl BehaviorState {
                     BodyMode::Stand
                 };
                 // 坐着发呆久了，偶尔自然地竖起后腿舔几下毛再放下（复用真实三段式舔毛节律）。
-                let groom_window = t >= 8.0 && ((t - 8.0).rem_euclid(16.0) < 5.0);
-                if groom_window {
+                if self.is_grooming(now) {
                     poses::apply_idle_groom(t, &mut pose);
                 } else {
                     let breathe = (t * 1.4).sin();

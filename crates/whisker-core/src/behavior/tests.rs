@@ -154,8 +154,8 @@ mod cases {
             .unwrap();
         // 耐心 7 秒，一拍 83 毫秒。
         assert!((80..=90).contains(&len), "追了 {len} 拍");
-        // 放弃之后先盯着看一会儿。兴趣不清零的话，发呆一拍又追上去，等于从不放弃。
-        let after = &states[start + len..(start + len + 20).min(states.len())];
+        // 放弃之后清零兴趣与停留计时：需重新停满 1.2s 才会再次盯着看，不会立刻又追。
+        let after = &states[start + len..(start + len + 35).min(states.len())];
         assert!(
             !after.contains(&Behavior::Chase),
             "放弃后马上又追：{:?}",
@@ -173,13 +173,14 @@ mod cases {
         let mut b = BehaviorState::new(Point::new(0, 0), 19);
         let mut c = ctx(&perception, Rect::new(1000, 752, 192, 288));
         b.interest = 1.0;
+        b.near_cursor_ms = INTERACT_DWELL_MS;
         // 光标就在扑的范围内，一追上就扑。
         b.tick(MonoMs(100), 83, &c);
         assert_eq!(b.current, Behavior::Pounce);
-        // 扑过了这一轮就结束，想再追得重新看上它。
+        // 扑过了这一轮就结束，想再追得重新停留并看上它。
         assert_eq!(b.interest, 0.0);
         let mut states = Vec::new();
-        for i in 2..=20u64 {
+        for i in 2..=32u64 {
             run(&mut b, &mut c, MonoMs(i * 100), 100);
             states.push(b.current);
         }
@@ -188,6 +189,21 @@ mod cases {
             !states.contains(&Behavior::Chase),
             "扑完立刻又追：{states:?}"
         );
+    }
+
+    #[test]
+    fn brief_pass_through_does_not_trigger_watch_or_chase() {
+        let mut perception = Perception::new();
+        perception.input_available = true;
+        perception.cursor = Some(Point::new(window().x + 96 + 100, window().y + 96 + 69));
+        perception.cursor_speed = 1200.0;
+        let mut b = BehaviorState::new(Point::new(0, 0), 29);
+        let c = ctx(&perception, window());
+        // 快速划过 700ms（未满 1200ms），不该进入盯着看或追逐。
+        for i in 1..=7u64 {
+            b.tick(MonoMs(i * 100), 100, &c);
+            assert_eq!(b.current, Behavior::Idle, "短暂路过不应触发互动");
+        }
     }
 
     #[test]
