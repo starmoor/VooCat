@@ -50,5 +50,5 @@ unsafe extern "system" fn enum_proc(
 }
 
 fn to_rect(r: RECT) -> Rect {
-    Rect::new(r.left, r.top, r.right - r.left, r.bottom - r.top)
+    crate::rect_from_win32(r)
 }

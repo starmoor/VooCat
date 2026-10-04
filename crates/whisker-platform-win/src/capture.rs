@@ -1,17 +1,17 @@
 //! 屏幕截取：把屏幕上一块矩形抓成 Frame。会话没有连接显示设备时整屏抓取会失败，比如 RDP 断开后的会话。
 //! 这时改用 `window::snapshot` 让窗口自己交出合成后的内容。
 
-use std::{io, mem::size_of};
+use std::io;
 
 use whisker_core::geom::Rect;
 use whisker_render::frame::Frame;
 use windows::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CreateCompatibleBitmap,
-    CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GdiFlush, GetDC, GetDIBits,
-    HBITMAP, HDC, HGDIOBJ, ReleaseDC, SRCCOPY, SelectObject,
+    BitBlt, CAPTUREBLT, CreateCompatibleBitmap, CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC,
+    DeleteObject, GdiFlush, GetDC, GetDIBits, HBITMAP, HDC, HGDIOBJ, ReleaseDC, SRCCOPY,
+    SelectObject,
 };
 
-use crate::to_io;
+use crate::{to_io, top_down_bgra_info};
 
 pub fn capture_region(region: Rect) -> io::Result<Frame> {
     check_size(region.w, region.h)?;
@@ -80,14 +80,7 @@ pub(crate) fn with_bitmap(
 /// 把 32 位位图读成不透明的 Frame。
 unsafe fn read_bitmap(mem: HDC, bitmap: HBITMAP, width: i32, height: i32) -> io::Result<Frame> {
     let mut pixels = vec![0u8; width as usize * height as usize * 4];
-    let mut bmi = BITMAPINFO::default();
-    bmi.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
-    bmi.bmiHeader.biWidth = width;
-    // 负高度表示自上而下存放。
-    bmi.bmiHeader.biHeight = -height;
-    bmi.bmiHeader.biPlanes = 1;
-    bmi.bmiHeader.biBitCount = 32;
-    bmi.bmiHeader.biCompression = BI_RGB.0;
+    let mut bmi = top_down_bgra_info(width, height);
     // SAFETY: 位图未选中任何 DC，缓冲区尺寸与 BITMAPINFO 一致。
     let lines = unsafe {
         GetDIBits(

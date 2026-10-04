@@ -60,7 +60,7 @@ impl Drop for InputHooks {
 
 /// 取走积压的鼠标移动。收件箱里的每张移动字条都要调一次它换成真实坐标。
 pub fn take_move() -> Option<(i32, i32)> {
-    LATEST_MOVE.with(Cell::take)
+    LATEST_MOVE.try_with(Cell::take).ok().flatten()
 }
 
 unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
@@ -78,11 +78,13 @@ unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) 
                 _ => MouseKind::Move,
             };
             if kind == MouseKind::Move {
-                let fresh = LATEST_MOVE.with(|slot| {
-                    let fresh = slot.get().is_none();
-                    slot.set(Some((info.pt.x, info.pt.y)));
-                    fresh
-                });
+                let fresh = LATEST_MOVE
+                    .try_with(|slot| {
+                        let fresh = slot.get().is_none();
+                        slot.set(Some((info.pt.x, info.pt.y)));
+                        fresh
+                    })
+                    .unwrap_or(false);
                 if fresh {
                     crate::window::push(UiEvent::Mouse { kind, x: 0, y: 0 });
                 }

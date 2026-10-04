@@ -11,9 +11,8 @@ use whisker_core::geom::Point;
 use whisker_platform::onboard::{OnboardUiAction, OnboardUiMode};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, COLOR_WINDOW, CreateFontW, DEFAULT_CHARSET,
-    DEFAULT_PITCH, DeleteObject, FF_DONTCARE, FW_NORMAL, GetSysColorBrush, HFONT,
-    OUT_DEFAULT_PRECIS,
+    CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, COLOR_WINDOW, DEFAULT_PITCH, DeleteObject, FF_DONTCARE,
+    FW_NORMAL, GetSysColorBrush, HFONT, OUT_DEFAULT_PRECIS,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
@@ -22,10 +21,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     BN_CLICKED, BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL,
     CBN_SELCHANGE, CBS_DROPDOWNLIST, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW,
     DestroyWindow, EN_CHANGE, EN_SETFOCUS, ES_AUTOHSCROLL, ES_PASSWORD, GA_ROOTOWNER, GetAncestor,
-    GetWindowTextLengthW, GetWindowTextW, HMENU, IDC_ARROW, IDCANCEL, IDOK, IsDialogMessageW,
-    LoadCursorW, MSG, RegisterClassW, SW_HIDE, SW_SHOWNORMAL, SWP_NOZORDER, SendMessageW,
-    SetWindowPos, SetWindowTextW, ShowWindow, WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_SETFONT,
-    WNDCLASSW, WS_BORDER, WS_CAPTION, WS_CHILD, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPED,
+    IDCANCEL, IDOK, IsDialogMessageW, IsWindow, MSG, SW_HIDE, SW_SHOWNORMAL, SWP_NOZORDER,
+    SendMessageW, SetWindowPos, SetWindowTextW, ShowWindow, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
+    WM_DESTROY, WS_BORDER, WS_CAPTION, WS_CHILD, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPED,
     WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
 };
 use windows::core::{PCWSTR, w};
@@ -77,9 +75,15 @@ struct OnboardWindow {
 }
 
 thread_local! {
-    static CLASS_REGISTERED: RefCell<bool> = const { RefCell::new(false) };
     static WINDOW: RefCell<Option<OnboardWindow>> = const { RefCell::new(None) };
     static ACTIONS: RefCell<Vec<OnboardUiAction>> = const { RefCell::new(Vec::new()) };
+}
+
+fn with_window<R>(f: impl FnOnce(&OnboardWindow) -> R) -> Option<R> {
+    WINDOW
+        .try_with(|c| c.try_borrow().ok().and_then(|g| g.as_ref().map(f)))
+        .ok()
+        .flatten()
 }
 
 /// 判断给定窗口是否属于开箱输入窗（含子控件及下拉列表弹窗），用于前景监控过滤。
@@ -102,18 +106,27 @@ pub(crate) fn is_dialog_message(msg: &mut MSG) -> bool {
         return false;
     }
     let hwnd = HWND(raw as *mut core::ffi::c_void);
-    // SAFETY: hwnd 为当前 UI 线程创建的有效开箱窗口句柄。
-    unsafe { IsDialogMessageW(hwnd, msg).as_bool() }
+    // SAFETY: 先确认句柄仍然有效再转发对话框消息。
+    unsafe { IsWindow(Some(hwnd)).as_bool() && IsDialogMessageW(hwnd, msg).as_bool() }
 }
 
 /// 取走用户在开箱输入窗里产生的所有动作。
 pub fn drain_actions() -> Vec<OnboardUiAction> {
-    ACTIONS.with(|q| std::mem::take(&mut *q.borrow_mut()))
+    ACTIONS
+        .try_with(|q| {
+            q.try_borrow_mut()
+                .map(|mut g| std::mem::take(&mut *g))
+                .unwrap_or_default()
+        })
+        .unwrap_or_default()
 }
 
 /// 销毁开箱输入窗及字体资源（在宠物主窗关闭时调用）。
 pub fn destroy() {
-    let old = WINDOW.with(|cell| cell.borrow_mut().take());
+    let old = WINDOW
+        .try_with(|cell| cell.try_borrow_mut().ok().and_then(|mut g| g.take()))
+        .ok()
+        .flatten();
     ONBOARD_HWND.store(0, Ordering::Relaxed);
     if let Some(win) = old {
         // SAFETY: 句柄由本线程创建并独占持有，销毁前已从 thread_local 移出，避免重入借用冲突。
@@ -167,9 +180,12 @@ pub fn sync(mode: &OnboardUiMode) {
 }
 
 fn ensure_window(kind: ActiveKind, anchor: Point) {
-    let need_rebuild = WINDOW.with(
-        |cell| !matches!(cell.borrow().as_ref(), Some(w) if w.kind == kind && !w.hwnd.is_invalid()),
-    );
+    let alive = with_window(|w| {
+        // SAFETY: 仅查询句柄是否仍有效。
+        w.kind == kind && !w.hwnd.is_invalid() && unsafe { IsWindow(Some(w.hwnd)).as_bool() }
+    })
+    .unwrap_or(false);
+    let need_rebuild = !alive;
     if !need_rebuild {
         return;
     }
@@ -186,27 +202,17 @@ fn ensure_window(kind: ActiveKind, anchor: Point) {
 }
 
 fn register_class(hinst: HINSTANCE) -> bool {
-    let already = CLASS_REGISTERED.with(|c| *c.borrow());
-    if already {
-        return true;
+    // SAFETY: 标准 Win32 窗口类注册，已存在时返回 Ok。
+    unsafe {
+        crate::register_window_class(
+            CLASS_NAME,
+            hinst,
+            CS_HREDRAW | CS_VREDRAW,
+            Some(wnd_proc),
+            GetSysColorBrush(COLOR_WINDOW),
+        )
+        .is_ok()
     }
-    // SAFETY: 标准 Win32 窗口类注册。
-    let ok = unsafe {
-        let wc = WNDCLASSW {
-            style: CS_HREDRAW | CS_VREDRAW,
-            lpfnWndProc: Some(wnd_proc),
-            hInstance: hinst,
-            hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
-            hbrBackground: GetSysColorBrush(COLOR_WINDOW),
-            lpszClassName: CLASS_NAME,
-            ..Default::default()
-        };
-        RegisterClassW(&wc) != 0
-    };
-    if ok {
-        CLASS_REGISTERED.with(|c| *c.borrow_mut() = true);
-    }
-    ok
 }
 
 fn create_window(kind: ActiveKind, anchor: Point) -> Option<OnboardWindow> {
@@ -220,8 +226,8 @@ fn create_window(kind: ActiveKind, anchor: Point) -> Option<OnboardWindow> {
             ActiveKind::Nameplate => (320, 130, "给小猫刻铭牌"),
             ActiveKind::Call => (360, 265, "呼叫喵星"),
         };
-        let x = (anchor.x - (w - 192) / 2).max(16);
-        let y = (anchor.y - h - 12).max(16);
+        let x = anchor.x.saturating_sub((w - 192) / 2).max(16);
+        let y = anchor.y.saturating_sub(h).saturating_sub(12).max(16);
         let title_w = to_wide(title);
         let hwnd = CreateWindowExW(
             WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
@@ -238,22 +244,14 @@ fn create_window(kind: ActiveKind, anchor: Point) -> Option<OnboardWindow> {
             None,
         )
         .ok()?;
-        let face = to_wide("Microsoft YaHei UI");
-        let font = CreateFontW(
+        let font = crate::create_font(
+            "Microsoft YaHei UI",
             -14,
-            0,
-            0,
-            0,
             FW_NORMAL.0 as i32,
-            0,
-            0,
-            0,
-            DEFAULT_CHARSET,
             OUT_DEFAULT_PRECIS,
             CLIP_DEFAULT_PRECIS,
             CLEARTYPE_QUALITY,
             DEFAULT_PITCH.0 as u32 | FF_DONTCARE.0 as u32,
-            PCWSTR(face.as_ptr()),
         );
         let mut win = OnboardWindow {
             hwnd,

@@ -4,8 +4,7 @@ use std::{io, mem::size_of};
 
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Gdi::{
-    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, CreateBitmap, CreateDIBSection, DIB_RGB_COLORS,
-    DeleteObject, HGDIOBJ,
+    CreateBitmap, CreateDIBSection, DIB_RGB_COLORS, DeleteObject, HGDIOBJ,
 };
 use windows::Win32::UI::Shell::{
     NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW, Shell_NotifyIconW,
@@ -91,13 +90,7 @@ impl Drop for TrayIcon {
 /// 程序化画一枚 16×16 的橘猫头图标，不额外带 `.ico` 资源文件。
 fn create_cat_icon() -> Option<HICON> {
     const SIZE: i32 = 16;
-    let mut bmi = BITMAPINFO::default();
-    bmi.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
-    bmi.bmiHeader.biWidth = SIZE;
-    bmi.bmiHeader.biHeight = -SIZE;
-    bmi.bmiHeader.biPlanes = 1;
-    bmi.bmiHeader.biBitCount = 32;
-    bmi.bmiHeader.biCompression = BI_RGB.0;
+    let bmi = crate::top_down_bgra_info(SIZE, SIZE);
     let mut bits: *mut core::ffi::c_void = std::ptr::null_mut();
     // SAFETY: GDI 位图在本函数返回前全部释放。
     unsafe {

@@ -1,15 +1,13 @@
 //! 原生 Win32 设置面板：不嵌 WebView、不开端口，管理大模型、音量、开机自启、定时提醒与多实例。
 
-use std::{cell::RefCell, io, mem::size_of};
+use std::{cell::RefCell, io};
 
 use whisker_core::behavior::WanderFrequency;
 use whisker_platform::settings::{NewReminder, SettingsPatch, SettingsView};
-use windows::Win32::Foundation::{
-    ERROR_CLASS_ALREADY_EXISTS, GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM,
-};
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    COLOR_BTNFACE, CreateFontW, DEFAULT_CHARSET, DeleteObject, FONT_CLIP_PRECISION,
-    FONT_OUTPUT_PRECISION, FONT_QUALITY, FW_NORMAL, HBRUSH, HFONT, HGDIOBJ,
+    COLOR_BTNFACE, DeleteObject, FONT_CLIP_PRECISION, FONT_OUTPUT_PRECISION, FONT_QUALITY,
+    FW_NORMAL, HBRUSH, HFONT, HGDIOBJ,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -73,6 +71,17 @@ thread_local! {
     static ACTIVE: RefCell<Option<DialogState>> = const { RefCell::new(None) };
 }
 
+fn with_active<R>(f: impl FnOnce(&mut DialogState) -> R) -> Option<R> {
+    ACTIVE
+        .try_with(|slot| {
+            slot.try_borrow_mut()
+                .ok()
+                .and_then(|mut g| g.as_mut().map(f))
+        })
+        .ok()
+        .flatten()
+}
+
 /// 保证无论正常关闭还是中途出错，窗口、字体与 ACTIVE 状态都成对清理，永不永久锁死设置入口。
 struct DialogGuard {
     hwnd: HWND,
@@ -116,8 +125,20 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
         );
         let width = 520;
         let height = 592;
-        let x = work.left + ((work.right - work.left) - width).max(0) / 2;
-        let y = work.top + ((work.bottom - work.top) - height).max(0) / 2;
+        let x = work.left.saturating_add(
+            work.right
+                .saturating_sub(work.left)
+                .saturating_sub(width)
+                .max(0)
+                / 2,
+        );
+        let y = work.top.saturating_add(
+            work.bottom
+                .saturating_sub(work.top)
+                .saturating_sub(height)
+                .max(0)
+                / 2,
+        );
 
         ACTIVE.with(|slot| {
             *slot.borrow_mut() = Some(DialogState {
@@ -547,74 +568,55 @@ unsafe fn handle_save(hwnd: HWND) {
         _ => WanderFrequency::Rare,
     };
 
-    ACTIVE.with(|slot| {
-        if let Some(state) = slot.borrow_mut().as_mut() {
-            let add_reminders = std::mem::take(&mut state.reminders)
-                .into_iter()
-                .filter_map(|item| match item {
-                    ReminderSlot::Added(rem) => Some(rem),
-                    ReminderSlot::Existing(_) => None,
-                })
-                .collect();
-            state.saved = Some(SettingsPatch {
-                llm_enabled,
-                llm_provider,
-                llm_model,
-                llm_base_url,
-                llm_api_key,
-                volume,
-                muted,
-                autostart,
-                wander,
-                add_reminders,
-                remove_reminder_ids: std::mem::take(&mut state.remove_reminder_ids),
-                start_new_instance: state.start_new_instance,
-                stop_instance_ids: std::mem::take(&mut state.stop_instance_ids),
-            });
-            state.done = true;
-        }
+    with_active(|state| {
+        let add_reminders = std::mem::take(&mut state.reminders)
+            .into_iter()
+            .filter_map(|item| match item {
+                ReminderSlot::Added(rem) => Some(rem),
+                ReminderSlot::Existing(_) => None,
+            })
+            .collect();
+        state.saved = Some(SettingsPatch {
+            llm_enabled,
+            llm_provider,
+            llm_model,
+            llm_base_url,
+            llm_api_key,
+            volume,
+            muted,
+            autostart,
+            wander,
+            add_reminders,
+            remove_reminder_ids: std::mem::take(&mut state.remove_reminder_ids),
+            start_new_instance: state.start_new_instance,
+            stop_instance_ids: std::mem::take(&mut state.stop_instance_ids),
+        });
+        state.done = true;
     });
 }
 
 unsafe fn create_ui_font() -> HFONT {
-    let face = to_wide("Segoe UI");
     unsafe {
-        CreateFontW(
+        crate::create_font(
+            "Segoe UI",
             -14,
-            0,
-            0,
-            0,
             FW_NORMAL.0 as i32,
-            0,
-            0,
-            0,
-            DEFAULT_CHARSET,
             FONT_OUTPUT_PRECISION(0),
             FONT_CLIP_PRECISION(0),
             FONT_QUALITY(0),
             0,
-            PCWSTR(face.as_ptr()),
         )
     }
 }
 
 unsafe fn register_class(class: &[u16], inst: HINSTANCE) -> io::Result<()> {
-    let wc = WNDCLASSEXW {
-        cbSize: size_of::<WNDCLASSEXW>() as u32,
-        lpfnWndProc: Some(dialog_proc),
-        hInstance: inst,
-        hCursor: unsafe { LoadCursorW(None, IDC_ARROW) }.unwrap_or_default(),
-        hbrBackground: HBRUSH((COLOR_BTNFACE.0 + 1) as isize as *mut core::ffi::c_void),
-        lpszClassName: PCWSTR(class.as_ptr()),
-        ..Default::default()
-    };
-    if unsafe { RegisterClassExW(&wc) } != 0 {
-        return Ok(());
-    }
-    let err = unsafe { GetLastError() };
-    if err == ERROR_CLASS_ALREADY_EXISTS {
-        Ok(())
-    } else {
-        Err(to_io(windows::core::Error::from(err)))
+    unsafe {
+        crate::register_window_class(
+            PCWSTR(class.as_ptr()),
+            inst,
+            WNDCLASS_STYLES(0),
+            Some(dialog_proc),
+            HBRUSH((COLOR_BTNFACE.0 + 1) as isize as *mut core::ffi::c_void),
+        )
     }
 }

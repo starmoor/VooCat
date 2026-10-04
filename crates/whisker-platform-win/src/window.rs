@@ -4,7 +4,6 @@
 use std::{
     cell::{Cell, RefCell},
     io,
-    mem::size_of,
     ptr::null_mut,
 };
 
@@ -15,18 +14,17 @@ use whisker_platform::{
 };
 use whisker_render::frame::Frame;
 use windows::Win32::Foundation::{
-    COLORREF, CloseHandle, ERROR_ACCESS_DENIED, ERROR_CLASS_ALREADY_EXISTS, GetLastError, HANDLE,
-    HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WIN32_ERROR, WPARAM,
+    COLORREF, CloseHandle, ERROR_ACCESS_DENIED, HANDLE, HINSTANCE, HWND, LPARAM, LRESULT, POINT,
+    RECT, SIZE, WIN32_ERROR, WPARAM,
 };
 use windows::Win32::Graphics::Gdi::{
-    AC_SRC_ALPHA, AC_SRC_OVER, BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BLENDFUNCTION,
-    CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, HBITMAP,
-    HDC, HGDIOBJ, ReleaseDC, SelectObject,
+    AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS,
+    DeleteDC, DeleteObject, GetDC, HBITMAP, HBRUSH, HDC, HGDIOBJ, ReleaseDC, SelectObject,
 };
 use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::RemoteDesktop::{
-    NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification,
+    NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification, WTSUnRegisterSessionNotification,
 };
 use windows::Win32::System::Threading::{
     CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, CreateWaitableTimerExW, SetWaitableTimer,
@@ -39,7 +37,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::PCWSTR;
 
-use crate::{to_io, to_wide};
+use crate::{rect_from_win32, register_window_class, to_io, to_wide, top_down_bgra_info};
 
 mod surface;
 use surface::{create_dib, register_class};
@@ -63,6 +61,12 @@ pub(crate) fn push(event: UiEvent) {
 }
 
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
+    // 拦截意外 panic，绝不让 unwinding 穿过 Win32 extern "system" 边界。
+    std::panic::catch_unwind(|| unsafe { wndproc_inner(hwnd, msg, wparam, lparam) })
+        .unwrap_or_else(|_| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
+}
+
+unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     let x = lparam.0 as u16 as i16 as i32;
     let y = (lparam.0 >> 16) as u16 as i16 as i32;
     let taskbar_msg = TASKBAR_CREATED_MSG.try_with(Cell::get).unwrap_or(0);
@@ -121,7 +125,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: 
         WM_SETTINGCHANGE if wparam.0 == SPI_SETWORKAREA.0 as usize => {
             push(UiEvent::DisplayChanged);
         }
-        WM_DESTROY => QUIT.with(|q| q.set(true)),
+        WM_DESTROY => {
+            let _ = QUIT.try_with(|q| q.set(true));
+        }
         WM_ERASEBKGND => return LRESULT(1),
         _ => {
             return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
@@ -219,7 +225,7 @@ pub fn pump(timeout_ms: u32) -> bool {
             DispatchMessageW(&msg);
         }
     }
-    !QUIT.with(Cell::get)
+    !QUIT.try_with(Cell::get).unwrap_or(true)
 }
 
 thread_local! {
@@ -235,7 +241,9 @@ struct Sensors {
 }
 
 pub(crate) fn is_pet_window(hwnd: HWND) -> bool {
-    PET_HWND.with(|slot| slot.get() != 0 && slot.get() == hwnd.0 as isize)
+    PET_HWND
+        .try_with(|slot| slot.get() != 0 && slot.get() == hwnd.0 as isize)
+        .unwrap_or(false)
 }
 
 /// 取走积压的窗口事件并清空收件箱。只能在主循环里、不派发消息时调。
@@ -271,6 +279,7 @@ pub struct LayeredWindow {
     width: i32,
     height: i32,
     click_through: bool,
+    session_notified: bool,
 }
 
 impl Drop for LayeredWindow {
@@ -282,16 +291,22 @@ impl Drop for LayeredWindow {
         let _ = TRAY.try_with(|slot| slot.borrow_mut().take());
         // SAFETY: 这些句柄都由本对象创建并独占持有。
         unsafe {
+            if self.session_notified {
+                let _ = WTSUnRegisterSessionNotification(self.hwnd);
+                self.session_notified = false;
+            }
             let _ = ShowWindow(self.hwnd, SW_HIDE);
             let _ = DestroyWindow(self.hwnd);
             self.destroy_dib();
         }
         // 窗口没了，主线程就不再派发消息，可低级钩子要等这条线程回话。
         // 多留一刻，全系统的键鼠输入就跟着卡一刻，所以当场卸掉，不等线程结束。
-        let _ = SENSORS.try_with(|slot| slot.borrow_mut().take());
+        let _ = SENSORS.try_with(|slot| {
+            let _ = slot.try_borrow_mut().map(|mut g| g.take());
+        });
         if is_pet_window(self.hwnd) {
             // 句柄值会被系统回收再用，留着旧值会把别人的窗口当成自己。
-            PET_HWND.with(|slot| slot.set(0));
+            let _ = PET_HWND.try_with(|slot| slot.set(0));
         }
     }
 }
@@ -344,6 +359,7 @@ impl LayeredWindow {
                 width: width.max(1),
                 height: height.max(1),
                 click_through: false,
+                session_notified: false,
             })
         }
     }
@@ -360,8 +376,14 @@ impl LayeredWindow {
         let has_keyboard = input.has_keyboard();
         let foreground = crate::focus::ForegroundHook::install().ok();
         // SAFETY: hwnd 有效；登记后锁屏、解锁、远程连接与断开都会以消息送来。
-        let session =
-            unsafe { WTSRegisterSessionNotification(self.hwnd, NOTIFY_FOR_THIS_SESSION) }.is_ok();
+        let session = if self.session_notified {
+            true
+        } else {
+            let ok = unsafe { WTSRegisterSessionNotification(self.hwnd, NOTIFY_FOR_THIS_SESSION) }
+                .is_ok();
+            self.session_notified = ok;
+            ok
+        };
         let report = SensorReport {
             input: true,
             keyboard: has_keyboard,
@@ -417,7 +439,7 @@ impl LayeredWindow {
         let mut r = RECT::default();
         // SAFETY: r 是本栈帧上的可写内存。
         unsafe { GetWindowRect(self.hwnd, &mut r) }.map_err(to_io)?;
-        Ok(Rect::new(r.left, r.top, r.right - r.left, r.bottom - r.top))
+        Ok(rect_from_win32(r))
     }
 
     /// 所在显示器的缩放，96 DPI 为 1.0。
@@ -428,11 +450,31 @@ impl LayeredWindow {
 
     /// 把一帧画上屏。帧的尺寸与窗口不同时会先改窗口尺寸。
     pub fn present(&mut self, frame: &Frame) -> io::Result<()> {
-        let (w, h) = (frame.width as i32, frame.height as i32);
+        let (Ok(w), Ok(h)) = (i32::try_from(frame.width), i32::try_from(frame.height)) else {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "帧尺寸超出 Win32 范围",
+            ));
+        };
+        if w <= 0 || h <= 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "帧尺寸必须为正",
+            ));
+        }
+        let len = (w as usize)
+            .checked_mul(h as usize)
+            .and_then(|n| n.checked_mul(4))
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "帧字节数溢出"))?;
+        if frame.rgba.len() != len {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("帧缓冲长度 {} 与尺寸 {}x{} 不匹配", frame.rgba.len(), w, h),
+            ));
+        }
         if w != self.width || h != self.height {
             self.resize(w, h)?;
         }
-        let len = self.width as usize * self.height as usize * 4;
         // SAFETY: bits 指向 DIB 像素区，create_dib 按同样的尺寸分配。
         let dst = unsafe { std::slice::from_raw_parts_mut(self.bits as *mut u8, len) };
         frame.copy_as_bgra(dst);

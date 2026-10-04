@@ -28,12 +28,12 @@ use windows::Win32::UI::Accessibility::{
     CUIAutomation, HWINEVENTHOOK, IUIAutomation, SetWinEventHook, UnhookWinEvent,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EVENT_SYSTEM_FOREGROUND, GetForegroundWindow, GetWindowRect, GetWindowTextLengthW,
-    GetWindowTextW, GetWindowThreadProcessId, WINEVENT_OUTOFCONTEXT,
+    EVENT_SYSTEM_FOREGROUND, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId,
+    WINEVENT_OUTOFCONTEXT,
 };
 use windows::core::PWSTR;
 
-use crate::window;
+use crate::{rect_from_win32, window, window_text};
 
 thread_local! {
     /// 进程 id 到可执行文件路径，连同记下它的滴答数。同一个进程的窗口会反复切换，别每次都开进程句柄。
@@ -109,7 +109,7 @@ pub fn foreground() -> Option<ForegroundInfo> {
         }
         Some(ForegroundInfo {
             exe_path: process_path(pid)?,
-            title: window_title(hwnd),
+            title: window_text(hwnd),
             pid,
             rect: window_rect(hwnd),
         })
@@ -143,7 +143,7 @@ pub(crate) fn process_path(pid: u32) -> Option<String> {
         );
         let _ = CloseHandle(handle);
         queried.ok()?;
-        String::from_utf16_lossy(&buf[..len as usize])
+        String::from_utf16_lossy(&buf[..(len as usize).min(buf.len())])
     };
     PATHS.with(|cache| {
         let mut cache = cache.borrow_mut();
@@ -155,27 +155,13 @@ pub(crate) fn process_path(pid: u32) -> Option<String> {
     Some(path)
 }
 
-fn window_title(hwnd: HWND) -> String {
-    // SAFETY: GetWindowTextW 对别的进程的窗口只读系统缓存的标题，不会向对方发消息而卡住。
-    unsafe {
-        let len = GetWindowTextLengthW(hwnd);
-        if len <= 0 {
-            return String::new();
-        }
-        let mut buf = vec![0u16; len as usize + 1];
-        let copied = GetWindowTextW(hwnd, &mut buf).max(0) as usize;
-        String::from_utf16_lossy(&buf[..copied])
-    }
-}
-
 fn window_rect(hwnd: HWND) -> Option<Rect> {
     // SAFETY: GetWindowRect 只读窗口外框，不向目标进程发消息。
     unsafe {
         let mut r = RECT::default();
         GetWindowRect(hwnd, &mut r).ok()?;
-        let w = r.right - r.left;
-        let h = r.bottom - r.top;
-        (w > 0 && h > 0).then(|| Rect::new(r.left, r.top, w, h))
+        let rect = rect_from_win32(r);
+        (rect.w > 0 && rect.h > 0).then_some(rect)
     }
 }
 

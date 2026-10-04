@@ -1,19 +1,16 @@
 //! 原生 Win32 实时数值调试窗口：双缓冲 GDI 零闪烁展示猫的七项数值、体重、性格与实时状态。
 //! 包含饥饿、口渴、疲劳、肥胖、健康、肌肉量、开心、帧率、行为与感知状态。
 
-use std::{cell::RefCell, io, mem::size_of};
+use std::{cell::RefCell, io};
 
 use whisker_platform::debug::DebugSnapshot;
-use windows::Win32::Foundation::{
-    COLORREF, ERROR_CLASS_ALREADY_EXISTS, GetLastError, HINSTANCE, HWND, LPARAM, LRESULT, RECT,
-    WPARAM,
-};
+use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateFontW, CreateSolidBrush,
-    DEFAULT_CHARSET, DT_LEFT, DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DeleteDC,
-    DeleteObject, DrawTextW, EndPaint, FONT_CLIP_PRECISION, FONT_OUTPUT_PRECISION, FONT_QUALITY,
-    FW_BOLD, FW_NORMAL, FillRect, HBRUSH, HFONT, HGDIOBJ, InvalidateRect, PAINTSTRUCT, SRCCOPY,
-    SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
+    BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateSolidBrush, DT_LEFT,
+    DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DeleteDC, DeleteObject, DrawTextW, EndPaint,
+    FONT_CLIP_PRECISION, FONT_OUTPUT_PRECISION, FONT_QUALITY, FW_BOLD, FW_NORMAL, FillRect, HBRUSH,
+    HFONT, HGDIOBJ, InvalidateRect, PAINTSTRUCT, SRCCOPY, SelectObject, SetBkMode, SetTextColor,
+    TRANSPARENT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -186,44 +183,28 @@ fn create_window() -> io::Result<DebugWindow> {
 }
 
 unsafe fn create_font(height: i32, weight: i32) -> HFONT {
-    let face = to_wide("Microsoft YaHei UI");
     unsafe {
-        CreateFontW(
+        crate::create_font(
+            "Microsoft YaHei UI",
             height,
-            0,
-            0,
-            0,
             weight,
-            0,
-            0,
-            0,
-            DEFAULT_CHARSET,
             FONT_OUTPUT_PRECISION(0),
             FONT_CLIP_PRECISION(0),
             FONT_QUALITY(0),
             0,
-            PCWSTR(face.as_ptr()),
         )
     }
 }
 
 unsafe fn register_class(class: &[u16], inst: HINSTANCE) -> io::Result<()> {
-    let wc = WNDCLASSEXW {
-        cbSize: size_of::<WNDCLASSEXW>() as u32,
-        lpfnWndProc: Some(wndproc),
-        hInstance: inst,
-        hCursor: unsafe { LoadCursorW(None, IDC_ARROW) }.unwrap_or_default(),
-        lpszClassName: PCWSTR(class.as_ptr()),
-        ..Default::default()
-    };
-    if unsafe { RegisterClassExW(&wc) } != 0 {
-        return Ok(());
-    }
-    let err = unsafe { GetLastError() };
-    if err == ERROR_CLASS_ALREADY_EXISTS {
-        Ok(())
-    } else {
-        Err(to_io(windows::core::Error::from(err)))
+    unsafe {
+        crate::register_window_class(
+            PCWSTR(class.as_ptr()),
+            inst,
+            WNDCLASS_STYLES(0),
+            Some(wndproc),
+            HBRUSH::default(),
+        )
     }
 }
 

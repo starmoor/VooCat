@@ -16,36 +16,21 @@ pub(super) unsafe fn add_control(
     h: i32,
     id: i32,
 ) -> HWND {
-    let wc = to_wide(class);
-    let wt = to_wide(text);
-    let ctrl = unsafe {
-        CreateWindowExW(
-            WINDOW_EX_STYLE(0),
-            PCWSTR(wc.as_ptr()),
-            PCWSTR(wt.as_ptr()),
+    unsafe {
+        crate::create_child_control(
+            parent,
+            inst,
+            font,
+            class,
+            text,
             style,
             x,
             y,
             w,
             h,
-            Some(parent),
-            Some(HMENU(id as isize as *mut core::ffi::c_void)),
-            Some(inst),
-            None,
+            id as isize,
         )
     }
-    .unwrap_or_default();
-    if !ctrl.is_invalid() && !font.is_invalid() {
-        unsafe {
-            SendMessageW(
-                ctrl,
-                WM_SETFONT,
-                Some(WPARAM(font.0 as usize)),
-                Some(LPARAM(1)),
-            );
-        }
-    }
-    ctrl
 }
 
 pub(super) unsafe extern "system" fn dialog_proc(
@@ -76,37 +61,19 @@ pub(super) unsafe fn dialog_proc_inner(
                 ID_REM_ADD => unsafe { handle_add_reminder(hwnd) },
                 ID_REM_DEL => unsafe { handle_remove_reminder(hwnd) },
                 ID_INST_NEW => {
-                    let _ = ACTIVE.try_with(|slot| {
-                        if let Ok(mut guard) = slot.try_borrow_mut()
-                            && let Some(state) = guard.as_mut()
-                        {
-                            state.start_new_instance = true;
-                        }
-                    });
+                    with_active(|state| state.start_new_instance = true);
                 }
                 ID_INST_STOP => unsafe { handle_stop_instance(hwnd) },
                 ID_SAVE => unsafe { handle_save(hwnd) },
                 ID_CANCEL => {
-                    let _ = ACTIVE.try_with(|slot| {
-                        if let Ok(mut guard) = slot.try_borrow_mut()
-                            && let Some(state) = guard.as_mut()
-                        {
-                            state.done = true;
-                        }
-                    });
+                    with_active(|state| state.done = true);
                 }
                 _ => {}
             }
             LRESULT(0)
         }
         WM_CLOSE => {
-            let _ = ACTIVE.try_with(|slot| {
-                if let Ok(mut guard) = slot.try_borrow_mut()
-                    && let Some(state) = guard.as_mut()
-                {
-                    state.done = true;
-                }
-            });
+            with_active(|state| state.done = true);
             LRESULT(0)
         }
         _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
@@ -117,15 +84,7 @@ pub(super) unsafe fn read_text(hwnd: HWND, id: i32) -> String {
     let Ok(ctrl) = (unsafe { GetDlgItem(Some(hwnd), id) }) else {
         return String::new();
     };
-    let len = unsafe { GetWindowTextLengthW(ctrl) };
-    if len <= 0 {
-        return String::new();
-    }
-    let mut buf = vec![0u16; (len + 1) as usize];
-    let got = unsafe { GetWindowTextW(ctrl, &mut buf) };
-    String::from_utf16_lossy(&buf[..got as usize])
-        .trim()
-        .to_string()
+    unsafe { crate::window_text(ctrl) }.trim().to_string()
 }
 
 pub(super) unsafe fn is_checked(hwnd: HWND, id: i32) -> bool {
@@ -172,15 +131,13 @@ pub(super) unsafe fn handle_add_reminder(hwnd: HWND) {
             let _ = SetWindowTextW(ctrl, PCWSTR(empty.as_ptr()));
         }
     }
-    ACTIVE.with(|slot| {
-        if let Some(state) = slot.borrow_mut().as_mut() {
-            state.reminders.push(ReminderSlot::Added(NewReminder {
-                text,
-                every_minutes: every,
-                from,
-                to,
-            }));
-        }
+    with_active(|state| {
+        state.reminders.push(ReminderSlot::Added(NewReminder {
+            text,
+            every_minutes: every,
+            from,
+            to,
+        }));
     });
 }
 
@@ -193,17 +150,22 @@ pub(super) unsafe fn handle_remove_reminder(hwnd: HWND) {
         return;
     }
     let idx = sel as usize;
-    unsafe {
-        SendMessageW(list, LB_DELETESTRING_MSG, Some(WPARAM(idx)), None);
-    }
-    ACTIVE.with(|slot| {
-        if let Some(state) = slot.borrow_mut().as_mut()
-            && idx < state.reminders.len()
-            && let ReminderSlot::Existing(existing_id) = state.reminders.remove(idx)
-        {
-            state.remove_reminder_ids.push(existing_id);
+    let removed = with_active(|state| {
+        if idx < state.reminders.len() {
+            if let ReminderSlot::Existing(existing_id) = state.reminders.remove(idx) {
+                state.remove_reminder_ids.push(existing_id);
+            }
+            true
+        } else {
+            false
         }
-    });
+    })
+    .unwrap_or(false);
+    if removed {
+        unsafe {
+            SendMessageW(list, LB_DELETESTRING_MSG, Some(WPARAM(idx)), None);
+        }
+    }
 }
 
 pub(super) unsafe fn handle_stop_instance(hwnd: HWND) {
@@ -215,21 +177,18 @@ pub(super) unsafe fn handle_stop_instance(hwnd: HWND) {
         return;
     }
     let idx = sel as usize;
-    let removed = ACTIVE
-        .try_with(|slot| {
-            if let Ok(mut guard) = slot.try_borrow_mut()
-                && let Some(state) = guard.as_mut()
-                && idx < state.instance_ids.len()
-            {
-                let id = state.instance_ids.remove(idx);
-                if !state.stop_instance_ids.contains(&id) {
-                    state.stop_instance_ids.push(id);
-                }
-                return true;
+    let removed = with_active(|state| {
+        if idx < state.instance_ids.len() {
+            let id = state.instance_ids.remove(idx);
+            if !state.stop_instance_ids.contains(&id) {
+                state.stop_instance_ids.push(id);
             }
+            true
+        } else {
             false
-        })
-        .unwrap_or(false);
+        }
+    })
+    .unwrap_or(false);
     if removed {
         unsafe {
             SendMessageW(list, LB_DELETESTRING_MSG, Some(WPARAM(idx)), None);

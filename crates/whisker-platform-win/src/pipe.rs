@@ -125,30 +125,37 @@ impl PipeStream {
         })
     }
 
-    fn remaining_read(&mut self) -> io::Result<Duration> {
+    fn remaining_phase(
+        slot: &mut Option<Instant>,
+        timeout: Duration,
+        total: Option<Instant>,
+        label: &str,
+    ) -> io::Result<Duration> {
         let now = Instant::now();
-        let phase = *self.read_deadline.get_or_insert(now + self.read_timeout);
-        let limit = match self.deadline {
-            Some(total) => phase.min(total),
-            None => phase,
-        };
+        let phase = *slot.get_or_insert(now + timeout);
+        let limit = total.map_or(phase, |t| phase.min(t));
         if now >= limit {
-            return Err(io::Error::new(io::ErrorKind::TimedOut, "控制管道读取超时"));
+            return Err(io::Error::new(io::ErrorKind::TimedOut, label));
         }
         Ok(limit - now)
     }
 
+    fn remaining_read(&mut self) -> io::Result<Duration> {
+        Self::remaining_phase(
+            &mut self.read_deadline,
+            self.read_timeout,
+            self.deadline,
+            "控制管道读取超时",
+        )
+    }
+
     fn remaining_write(&mut self) -> io::Result<Duration> {
-        let now = Instant::now();
-        let phase = *self.write_deadline.get_or_insert(now + self.write_timeout);
-        let limit = match self.deadline {
-            Some(total) => phase.min(total),
-            None => phase,
-        };
-        if now >= limit {
-            return Err(io::Error::new(io::ErrorKind::TimedOut, "控制管道写入超时"));
-        }
-        Ok(limit - now)
+        Self::remaining_phase(
+            &mut self.write_deadline,
+            self.write_timeout,
+            self.deadline,
+            "控制管道写入超时",
+        )
     }
 
     /// 写完回复后短时间等待客户端关闭管道，替代会永久阻塞的 `FlushFileBuffers`。
@@ -279,7 +286,7 @@ impl PipeServer {
     pub fn create(id: &str) -> io::Result<PipeServer> {
         let name = to_wide(&pipe_name(id));
         // SAFETY: name 在本函数期间活着；其余参数都是立即数。
-        // 只放行本用户、SYSTEM 与管理员。查不到自己的 SID 时退回系统默认。
+        // 只放行本用户、SYSTEM 与管理员；查不到自己的 SID 时退回仅创建者/管理员 SDDL（构造失败则报错）。
         let security = crate::security::PipeSecurity::for_current_user_or_owner()?;
         let handle = unsafe {
             CreateNamedPipeW(

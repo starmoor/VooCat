@@ -3,18 +3,16 @@
 
 use std::io;
 
-use whisker_core::geom::Rect;
 use whisker_platform::info::RawWindow;
 use windows::Win32::Foundation::{HWND, LPARAM, RECT};
 use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumWindows, GWL_EXSTYLE, GetShellWindow, GetWindowLongPtrW, GetWindowRect,
-    GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindowVisible,
-    WS_EX_TOOLWINDOW,
+    GetWindowThreadProcessId, IsIconic, IsWindowVisible, WS_EX_TOOLWINDOW,
 };
 use windows::core::BOOL;
 
-use crate::{focus, to_io, window};
+use crate::{focus, rect_from_win32, to_io, window, window_text};
 
 /// 枚举当前桌面上看得见、有标题、不是工具窗口的顶层窗口。
 /// 顺序事实上是从上到下，但文档没承诺这一条，未实测，别拿它当硬保证。
@@ -44,23 +42,23 @@ unsafe extern "system" fn enum_proc(hwnd: HWND, data: LPARAM) -> BOOL {
             && GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 == 0
             && !is_cloaked(hwnd)
         {
-            let mut rect = RECT::default();
-            let _ = GetWindowRect(hwnd, &mut rect);
-            let width = rect.right.saturating_sub(rect.left);
-            let height = rect.bottom.saturating_sub(rect.top);
-            let mut pid = 0u32;
-            GetWindowThreadProcessId(hwnd, Some(&mut pid));
-            let title = read_title(hwnd);
-            if width > 0 && height > 0 && !title.is_empty() && pid != 0 {
-                listed.push(RawWindow {
-                    id: hwnd.0 as usize as u64,
-                    rect: Rect::new(rect.left, rect.top, width, height),
-                    title,
-                    exe_path: focus::process_path(pid).unwrap_or_default(),
-                    pid,
-                    // 最小化的窗口矩形一般落在屏幕外，位置不可信，未实测。认这个标记，别认矩形。
-                    minimized: IsIconic(hwnd).as_bool(),
-                });
+            let mut raw_rect = RECT::default();
+            if GetWindowRect(hwnd, &mut raw_rect).is_ok() {
+                let rect = rect_from_win32(raw_rect);
+                let mut pid = 0u32;
+                GetWindowThreadProcessId(hwnd, Some(&mut pid));
+                let title = window_text(hwnd);
+                if rect.w > 0 && rect.h > 0 && !title.is_empty() && pid != 0 {
+                    listed.push(RawWindow {
+                        id: hwnd.0 as usize as u64,
+                        rect,
+                        title,
+                        exe_path: focus::process_path(pid).unwrap_or_default(),
+                        pid,
+                        // 最小化的窗口矩形一般落在屏幕外，位置不可信，未实测。认这个标记，别认矩形。
+                        minimized: IsIconic(hwnd).as_bool(),
+                    });
+                }
             }
         }
     }
@@ -74,17 +72,4 @@ unsafe fn is_cloaked(hwnd: HWND) -> bool {
     unsafe { DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, (&mut cloaked as *mut u32).cast(), 4) }
         .is_ok()
         && cloaked != 0
-}
-
-unsafe fn read_title(hwnd: HWND) -> String {
-    // SAFETY: 缓冲区按标题长度分配。
-    unsafe {
-        let len = GetWindowTextLengthW(hwnd);
-        if len <= 0 {
-            return String::new();
-        }
-        let mut buf = vec![0u16; len as usize + 1];
-        let copied = GetWindowTextW(hwnd, &mut buf).max(0) as usize;
-        String::from_utf16_lossy(&buf[..copied])
-    }
 }

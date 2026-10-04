@@ -9,24 +9,13 @@ pub(super) fn register_class(
 ) -> io::Result<()> {
     // SAFETY: class 与 instance 在调用期间有效。
     unsafe {
-        let wc = WNDCLASSEXW {
-            cbSize: size_of::<WNDCLASSEXW>() as u32,
-            style: CS_DBLCLKS,
-            lpfnWndProc: Some(wndproc),
-            hInstance: windows::Win32::Foundation::HINSTANCE(instance.0),
-            hCursor: LoadCursorW(None, IDC_ARROW).unwrap_or_default(),
-            lpszClassName: PCWSTR(class.as_ptr()),
-            ..Default::default()
-        };
-        if RegisterClassExW(&wc) != 0 {
-            return Ok(());
-        }
-        let err = GetLastError();
-        if err == ERROR_CLASS_ALREADY_EXISTS {
-            Ok(())
-        } else {
-            Err(to_io(windows::core::Error::from(err)))
-        }
+        register_window_class(
+            PCWSTR(class.as_ptr()),
+            HINSTANCE(instance.0),
+            CS_DBLCLKS,
+            Some(wndproc),
+            HBRUSH::default(),
+        )
     }
 }
 
@@ -34,6 +23,12 @@ pub(super) fn create_dib(
     width: i32,
     height: i32,
 ) -> io::Result<(HDC, HBITMAP, HGDIOBJ, *mut core::ffi::c_void)> {
+    if width <= 0 || height <= 0 {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "DIB 尺寸必须为正",
+        ));
+    }
     // SAFETY: 每个 GDI 资源在出错分支里都成对释放。
     unsafe {
         let screen = GetDC(None);
@@ -48,14 +43,7 @@ pub(super) fn create_dib(
             return Err(err);
         }
         ReleaseDC(None, screen);
-        let mut bmi = BITMAPINFO::default();
-        bmi.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
-        bmi.bmiHeader.biWidth = width;
-        // 负高度表示像素自上而下存放，和 Frame 一致。
-        bmi.bmiHeader.biHeight = -height;
-        bmi.bmiHeader.biPlanes = 1;
-        bmi.bmiHeader.biBitCount = 32;
-        bmi.bmiHeader.biCompression = BI_RGB.0;
+        let bmi = top_down_bgra_info(width, height);
         let mut bits: *mut core::ffi::c_void = null_mut();
         let bitmap = match CreateDIBSection(Some(mem_dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0)
         {
