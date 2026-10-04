@@ -33,7 +33,7 @@
 
 ## ADR-004 大模型走 OpenAI 兼容接口
 
-`chat/completions` 加 `tools`，SSE 流式。预设 DeepSeek 与 GLM 两家的 base URL 与模型，base URL 可改，其他兼容服务也能接。HTTP 用 ureq 加 rustls，纯 Rust 无 C 依赖。
+`chat/completions` 加 `tools`，SSE 流式。预设 DeepSeek 与 GLM 两家的 base URL 与模型，base URL 可改，其他兼容服务也能接。HTTP 用 ureq 3 加 rustls（默认同时启用 `gzip`）；注意 `rustls 0.23` 默认加密后端为 `aws-lc-rs`（含少量 C/asm，已在 Mac 交叉编译与离线缓存中就绪），并非严格零 C 依赖。
 
 大模型看到的能力清单由注册表在运行时生成，不是写死的。
 
@@ -57,7 +57,7 @@ NDJSON 帧。最老的实例充当传感器中枢，负责焦点、空闲、电�
 
 主路径：Mac 交叉编译到 `x86_64-pc-windows-gnu`，mingw-w64 已由 brew 装好。备选：在 Windows 上用 MSVC 原生构建，MSVC 14.50 与 SDK 10.0.26100 都在。
 
-Mac 的 rustc 比 Windows 旧，2026-12-15 实测是 1.94.1 对 1.100.1。遇到依赖的最低版本要求时，用 `rust-toolchain.toml` 给本项目单独钉版本，不动全局默认工具链。
+Mac 的 rustc 比 Windows 旧，2026-12-15 实测是 1.94.1 对 1.100.1。遇到依赖的最低版本要求时，用 `rust-toolchain.toml` 给本项目单独钉版本，不动全局默认工具链。当前**不**新增 `rust-toolchain.toml`：若钉死为 `1.94.1` 会阻断 Windows 侧已装 `1.100.1` 的离线原生构建；根 `Cargo.toml` 的 `rust-version = "1.94"` 负责声明最低支持版本，但它只拦截更旧编译器，无法阻止在 Windows `1.100.1` 上误用 1.95–1.100 新 API/语法，MSRV 合规仍须靠 Mac `1.94.1` 侧编译/CI 兜底。
 
 ## ADR-010 mod 站在 Event 与 Effect 之外，只经宿主接口说话
 

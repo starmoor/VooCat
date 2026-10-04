@@ -17,10 +17,7 @@ whisker-mod.workspace = true
 toml.workspace = true
 serde_json.workspace = true
 tiny-skia.workspace = true
+serde.workspace = true
 
 [target.'cfg(windows)'.dependencies]
 whisker-platform-win.workspace = true
-
-[dependencies.serde]
-version = "1"
-features = ["derive"]

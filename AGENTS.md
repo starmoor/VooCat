@@ -1,6 +1,6 @@
 # VooCat 项目入口，给 AI 读
 
-> 动手前先读本文件并用下方路由表定位，再按需跳读 `ARCHITECTURE.md` 对应章节（全文约 34 KB，不必每次通读；完整源文件索引见 `docs/FILE_INDEX.md`，约 29 KB）。认领轮次看 `docs/ROADMAP.md`（历史已复审轮次归档在 `docs/ROADMAP_ARCHIVE.md`）；操作 Windows 目标机先读 `~/MyProjects/WINDOWS.md`。
+> 动手前先读本文件并用下方路由表定位，再按需跳读 `ARCHITECTURE.md` 对应章节（全文约 34 KB，不必每次通读；完整源文件与内置资源/样例索引见 `docs/FILE_INDEX.md`，约 28 KB）。认领轮次看 `docs/ROADMAP.md`（历史已复审轮次归档在 `docs/ROADMAP_ARCHIVE.md`），未排期创意与候选任务队列见 `docs/IDEAS.md`；操作 Windows 目标机先读 `~/MyProjects/WINDOWS.md`。
 
 ## 项目目的
 
@@ -15,6 +15,7 @@
 | 行为状态机（15 种：含 `Held`/`Drop`/`Groom`/`Yawn`、`ChaseCursor`/`ChasePeer`） | `crates/whisker-core/src/behavior.rs`、`behavior/{spec,state,select,step,physical,poses,micro,micro_specs,micro_poses,modulate,wander,geom,tests,micro_tests}.rs` | `cargo test -p whisker-core behavior` |
 | 动作系统设计（R9b：`Held`/`Drop`/`MicroAction`） | `docs/ACTION_SYSTEM.md` | R9b 已实现（见 `behavior/` 与 `default-lines`） |
 | 跳跃与窗口地形设计（R9c/R9d） | `docs/TERRAIN_AND_JUMP.md` | 文档设计（待 R9c 实现） |
+| 创意与候选任务队列 | `docs/IDEAS.md` | 纯文档（按需追加，不代表已排期） |
 | 主状态机、帧率、拖拽与下落调度 | `crates/whisker-core/src/world.rs`、`world/{events,helpers,pose}.rs`、`world/tests/{action,action_flavor}.rs`、`event.rs`、`effect.rs` | `cargo test -p whisker-core world` |
 | 分段视线、输密码捂眼与偷瞄 | `crates/whisker-core/src/gaze.rs` | `cargo test -p whisker-core gaze` |
 | 数值、心思、提醒、感知与软件分类 | `crates/whisker-core/src/stats.rs`、`mind.rs`、`perceive.rs`、`apps.rs` | `cargo test -p whisker-core` |
@@ -61,7 +62,7 @@ scripts/dev.sh pull <remote> <local>
 scripts/dev.sh put <local> <remote>
 ```
 
-`cargo run -p xtask -- index` 重新生成 `docs/FILE_INDEX.md`。**增删源文件、改首行职责或增减行数**后都要跑，否则 `check` 会红。
+`cargo run -p xtask -- index` 重新生成 `docs/FILE_INDEX.md`。**增删源文件、改首行职责或增减行数**，以及改动 `crates/voocat/builtin/`、`examples/` 下的 `.lua`/`.toml`/`.json` 后都要跑，否则 `check` 会红。
 
 ### 本地与沙箱速查
 
@@ -74,7 +75,7 @@ scripts/dev.sh put <local> <remote>
 
 1. 读状态表和要改的模块，认领一轮。状态只能是未开始、进行中、完成、已复审。
 2. 开发。一个逻辑改动一次 commit。
-3. 改动涉及源文件或行数变化就跑 `cargo run -p xtask -- index`，`scripts/dev.sh check` 必须绿，没绿不要 commit。
+3. 改动涉及源文件、行数变化或 `crates/voocat/builtin/`、`examples/` 下的 `.lua`/`.toml`/`.json` 就跑 `cargo run -p xtask -- index`，`scripts/dev.sh check` 必须绿，没绿不要 commit。
 4. 起子代理做代码审查，协议见下节。修完再 commit。
 5. 在 `docs/ROADMAP.md` 写状态与验收记录。验收记录只写实测到的，没实测的写未实测。
 
@@ -100,7 +101,7 @@ scripts/dev.sh put <local> <remote>
 ## 编码规范
 
 - 每个源文件首行是完整的一句话 `//! 职责描述`（不要以 `，`、`、`、`：`、`（` 结尾，免得索引表里截断成半句）。
-- 文件控制在 300 到 700 行，超了按职责拆（`xtask index` 会对超 700 行文件打印提醒，新增逻辑不要继续往超长单文件里堆砌）。
+- 文件控制在 300 到 700 行，超了按职责拆（`xtask index` 会对 601–700 行与超 700 行文件打印非阻断提醒，新增逻辑不要继续往超长单文件里堆砌）。
 - 注释写为什么和不显然的约束，不写代码自己说得出的事。
 - 角度与变换：`Pose` / `RigPose` 的旋转角度字段（`head_tilt`、`ear_l`、`ear_r`、`tail_lift`、`tail_wag`、`body_tilt`）一律用**度**，仅相位字段（如 `lick_phase`）用弧度；`tiny-skia` 的 `post_concat` 从左往右执行，子部位局部旋转/平移必须先于 `base` 镜像，详见 `ARCHITECTURE.md` §10。
 - 错误不吞。要么向上传，要么记日志后明确降级。

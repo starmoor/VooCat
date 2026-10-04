@@ -22,7 +22,7 @@ ab_glyph = "0.2"
 memmap2 = "0.9"
 flate2 = "1"
 ureq = { version = "3", features = ["rustls", "json"] }
-mlua = { version = "0.12", features = ["lua54", "vendored", "serialize"] }
+mlua = { version = "0.12", features = ["lua54", "vendored"] }
 windows = { version = "0.101", features = [
     "Win32_Foundation",
     "Win32_Graphics_Dwm",
