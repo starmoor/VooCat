@@ -29,7 +29,7 @@ thread_local! {
 struct ReentrancyGuard;
 impl Drop for ReentrancyGuard {
     fn drop(&mut self) {
-        IN_PANIC_HOOK.with(|flag| flag.set(false));
+        let _ = IN_PANIC_HOOK.try_with(|flag| flag.set(false));
     }
 }
 
@@ -52,14 +52,16 @@ impl CleanupReport {
 pub fn install_panic_hook(logs_dir: PathBuf) {
     let previous = std::panic::take_hook();
     std::panic::set_hook(Box::new(move |info| {
-        let entered = IN_PANIC_HOOK.with(|flag| {
-            if flag.get() {
-                false
-            } else {
-                flag.set(true);
-                true
-            }
-        });
+        let entered = IN_PANIC_HOOK
+            .try_with(|flag| {
+                if flag.get() {
+                    false
+                } else {
+                    flag.set(true);
+                    true
+                }
+            })
+            .unwrap_or(false);
         if entered {
             let _guard = ReentrancyGuard;
             let _ = std::panic::catch_unwind(AssertUnwindSafe(|| {
@@ -88,10 +90,10 @@ pub fn install_panic_hook(logs_dir: PathBuf) {
     }));
 }
 
-fn unix_ms_now() -> u64 {
+pub(crate) fn unix_ms_now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
+        .map(|d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
         .unwrap_or(0)
 }
 
@@ -152,7 +154,9 @@ fn redact_secrets(input: &str) -> String {
                 continue;
             }
         }
-        let ch = rest.chars().next().unwrap();
+        let Some(ch) = rest.chars().next() else {
+            break;
+        };
         out.push(ch);
         rest = &rest[ch.len_utf8()..];
     }

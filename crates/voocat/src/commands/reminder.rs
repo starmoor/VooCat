@@ -7,7 +7,7 @@ use whisker_core::paths::AppDirs;
 
 use crate::{
     cli::Opts,
-    commands::control::call_id,
+    commands::control::{DEFAULT_ID, ReloadStatus, notify_reload},
     reminders::{self, ReminderEntry},
 };
 
@@ -72,11 +72,11 @@ impl Notified {
 
 /// 改动落盘后叫实例重读。找不到控制通道就是没在跑，别的失败都带回去。
 fn notify_running(opts: &Opts) -> Notified {
-    let instance = opts.get("instance").unwrap_or("cat-1");
-    match call_id(instance, json!({"cmd": "reload-reminders"})) {
-        Ok(_) => Notified::Reloaded,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Notified::NotRunning,
-        Err(e) => Notified::Failed(e.to_string()),
+    let instance = opts.get("instance").unwrap_or(DEFAULT_ID);
+    match notify_reload(instance, "reload-reminders") {
+        ReloadStatus::Reloaded => Notified::Reloaded,
+        ReloadStatus::NotRunning => Notified::NotRunning,
+        ReloadStatus::NoAnswer(e) | ReloadStatus::Failed(e) => Notified::Failed(e),
     }
 }
 

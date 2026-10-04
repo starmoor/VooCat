@@ -219,8 +219,9 @@ pub fn run_soak(hours: u64) -> SoakReport {
     let mut failure: Option<String> = None;
 
     for step in 0..steps {
-        let mono = MonoMs(step * STEP_MS);
-        let unix = UnixMs(BASE_UNIX_MS + step * STEP_MS);
+        let offset_ms = step.saturating_mul(STEP_MS);
+        let mono = MonoMs(offset_ms);
+        let unix = UnixMs(BASE_UNIX_MS.saturating_add(offset_ms));
         let hour_of_day = ((step / 3_600) + 8) % 24;
         let is_away = (12..13).contains(&hour_of_day) || !(7..23).contains(&hour_of_day);
         let idle_ms = if is_away {
@@ -497,7 +498,11 @@ pub fn run_render_bench(frames: usize, scale: f32) -> io::Result<RenderReport> {
     }
     samples_ms.sort_by(|a, b| a.total_cmp(b));
     let sum: f64 = samples_ms.iter().sum();
-    let avg_ms = sum / samples_ms.len() as f64;
+    let avg_ms = if samples_ms.is_empty() {
+        0.0
+    } else {
+        sum / samples_ms.len() as f64
+    };
     let p50_ms = percentile(&samples_ms, 0.50);
     let p95_ms = percentile(&samples_ms, 0.95);
     let max_ms = *samples_ms.last().unwrap_or(&0.0);

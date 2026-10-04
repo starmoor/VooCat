@@ -89,7 +89,7 @@ pub fn stop(opts: &Opts, json_mode: bool) -> io::Result<i32> {
             } else {
                 eprintln!("voocat: 实例 {id} 没有在运行");
             }
-            Ok(4)
+            Ok(crate::commands::control::EXIT_NOT_RUNNING)
         }
         Err(e) => Err(e),
     }

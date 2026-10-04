@@ -74,10 +74,14 @@ pub fn run(json: bool) -> io::Result<i32> {
     });
 
     let dirs_check = dirs.ensure().and_then(|()| {
-        let probe = dirs.home.join(".selftest-probe");
+        let probe = dirs
+            .home
+            .join(format!(".selftest-probe-{}", std::process::id()));
         std::fs::write(&probe, b"ok")?;
-        let back = std::fs::read(&probe)?;
-        std::fs::remove_file(&probe)?;
+        let read_res = std::fs::read(&probe);
+        let remove_res = std::fs::remove_file(&probe);
+        let back = read_res?;
+        remove_res?;
         if back == b"ok" {
             Ok(())
         } else {

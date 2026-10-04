@@ -188,8 +188,10 @@ impl Call {
             Planet::Glm => Ok(Provider::glm(key)),
             Planet::DeepSeek => Ok(Provider::deepseek(key)),
             Planet::Custom => {
-                let base = check_base_url(&self.base_url).map_err(|_| "这个地址飞不到喵星")?;
-                let model = check_model(&self.model).map_err(|_| "喵星有很多个，要说找哪一个")?;
+                let base =
+                    check_base_url(&self.base_url).map_err(|_| CallFailure::BadUrl.line())?;
+                let model =
+                    check_model(&self.model).map_err(|_| CallFailure::MissingModel.line())?;
                 Ok(Provider {
                     name: "custom".into(),
                     base_url: base,

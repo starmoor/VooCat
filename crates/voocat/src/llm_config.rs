@@ -13,7 +13,7 @@ use whisker_llm::{Provider, provider::parse_base_url};
 pub struct LlmConfig {
     /// 写 false 就完全不调大模型，规则版兜底。不写当作 true。
     pub enabled: Option<bool>,
-    /// `glm` 或 `deepseek`。
+    /// `glm`、`deepseek` 或 `custom`。
     pub provider: String,
     pub model: Option<String>,
     pub api_key: Option<String>,
@@ -48,15 +48,14 @@ impl Llm {
     }
 }
 
-/// 读配置。返回 None 表示不启用。
-pub fn load(dirs: &AppDirs) -> io::Result<Option<Llm>> {
+fn read_optional(dirs: &AppDirs) -> io::Result<Option<LlmConfig>> {
     let path = dirs.config_dir().join("llm.toml");
     let text = match std::fs::read_to_string(&path) {
         Ok(text) => text,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(from_env(env_key)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e),
     };
-    let config: LlmConfig = toml::from_str(&text).map_err(|e| {
+    toml::from_str(&text).map(Some).map_err(|e| {
         io::Error::new(
             io::ErrorKind::InvalidData,
             format!(
@@ -65,8 +64,27 @@ pub fn load(dirs: &AppDirs) -> io::Result<Option<Llm>> {
                 toml_brief(&e, &text)
             ),
         )
-    })?;
-    resolve(config, env_key, &display_path(&path))
+    })
+}
+
+fn is_known_provider(provider: &str) -> bool {
+    matches!(
+        provider,
+        "glm" | "zhipu" | "bigmodel" | "deepseek" | "custom"
+    )
+}
+
+/// 读配置。返回 None 表示不启用（生产路径统一走 `choose`，此处仅测试调用）。
+#[cfg(test)]
+pub fn load(dirs: &AppDirs) -> io::Result<Option<Llm>> {
+    match read_optional(dirs)? {
+        Some(config) => resolve(
+            config,
+            env_key,
+            &display_path(&dirs.config_dir().join("llm.toml")),
+        ),
+        None => Ok(from_env(env_key)),
+    }
 }
 
 /// 解析错误的一句话：行列加原因，不带出错那一行的原文。
@@ -110,13 +128,42 @@ fn key_at<'a>(text: &'a str, span: &Range<usize>) -> Option<&'a str> {
     .then_some(name)
 }
 
+fn extract_raw_key(raw: &str) -> &str {
+    let trimmed = raw.trim_start();
+    let value = if let Some(rest) = trimmed.strip_prefix('"') {
+        rest.split_once('"').map_or_else(
+            || {
+                rest.split(|c: char| c == '#' || c.is_whitespace())
+                    .next()
+                    .unwrap_or(rest)
+            },
+            |(quoted, _)| quoted,
+        )
+    } else if let Some(rest) = trimmed.strip_prefix('\'') {
+        rest.split_once('\'').map_or_else(
+            || {
+                rest.split(|c: char| c == '#' || c.is_whitespace())
+                    .next()
+                    .unwrap_or(rest)
+            },
+            |(quoted, _)| quoted,
+        )
+    } else {
+        trimmed
+            .split(|c: char| c == '#' || c.is_whitespace())
+            .next()
+            .unwrap_or("")
+    };
+    value.trim()
+}
+
 /// 把文件里 `api_key = ...` 的值从消息里抹掉。短于四个字符的不抹：换成占位符会吃掉碰巧相同的字。
 fn scrub_key(message: &str, text: &str) -> String {
     text.lines()
         .filter_map(|line| line.trim().strip_prefix("api_key"))
-        .map(|rest| rest.trim_start())
+        .map(str::trim_start)
         .filter_map(|rest| rest.strip_prefix('='))
-        .map(|value| value.trim().trim_matches(['"', '\'']))
+        .map(extract_raw_key)
         .filter(|value| value.len() >= 4)
         .fold(message.to_string(), |message, value| {
             message.replace(value, "<key>")
@@ -134,20 +181,17 @@ fn resolve(
     }
     let provider = config.provider.trim().to_ascii_lowercase();
     // 先认服务商再找 key。反过来会报“环境变量 API_KEY 也没有”，把人引去改环境变量。
-    match provider.as_str() {
-        "glm" | "zhipu" | "bigmodel" | "deepseek" | "custom" => {}
-        "" => {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "llm.toml 没写 provider，可用 glm、deepseek、custom",
-            ));
-        }
-        other => {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                format!("不认识的服务商 {other}，可用 glm、deepseek、custom"),
-            ));
-        }
+    if provider.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "llm.toml 没写 provider，可用 glm、deepseek、custom",
+        ));
+    }
+    if !is_known_provider(&provider) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("不认识的服务商 {provider}，可用 glm、deepseek、custom"),
+        ));
     }
     let key = non_empty(config.api_key)
         .or_else(|| key_of(&provider))
@@ -178,7 +222,8 @@ fn resolve(
             extra: serde_json::Map::new(),
         }
     } else {
-        Provider::preset(&provider, &key).expect("上面认过服务商")
+        Provider::preset(&provider, &key)
+            .ok_or_else(|| io::Error::other(format!("未找到内置服务商预设：{provider}")))?
     };
     if let Some(model) = model {
         resolved.model = model;
@@ -207,39 +252,26 @@ pub enum Choice {
 
 /// 读配置并分清没启用的原因。
 pub fn choose(dirs: &AppDirs) -> io::Result<Choice> {
-    if let Some(llm) = load(dirs)? {
-        return Ok(Choice::Ready(llm));
+    match read_optional(dirs)? {
+        Some(config) if config.enabled == Some(false) => Ok(Choice::Disabled),
+        Some(config) => match resolve(
+            config,
+            env_key,
+            &display_path(&dirs.config_dir().join("llm.toml")),
+        )? {
+            Some(llm) => Ok(Choice::Ready(llm)),
+            None => Ok(Choice::Disabled),
+        },
+        None => Ok(match from_env(env_key) {
+            Some(llm) => Choice::Ready(llm),
+            None => Choice::Missing,
+        }),
     }
-    // 能走到这里说明没启用。再看一眼是不是配置文件里明说关掉的。
-    let off = std::fs::read_to_string(dirs.config_dir().join("llm.toml"))
-        .ok()
-        .and_then(|text| toml::from_str::<LlmConfig>(&text).ok())
-        .is_some_and(|config| config.enabled == Some(false));
-    Ok(if off {
-        Choice::Disabled
-    } else {
-        Choice::Missing
-    })
 }
 
 /// 读取原始 `llm.toml`（文件不存在时返回空默认值，供设置面板与命令行回显）。
 pub fn load_raw(dirs: &AppDirs) -> io::Result<LlmConfig> {
-    let path = dirs.config_dir().join("llm.toml");
-    let text = match std::fs::read_to_string(&path) {
-        Ok(text) => text,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(LlmConfig::default()),
-        Err(e) => return Err(e),
-    };
-    toml::from_str(&text).map_err(|e| {
-        io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!(
-                "{} 读不出来：{}",
-                display_path(&path),
-                toml_brief(&e, &text)
-            ),
-        )
-    })
+    Ok(read_optional(dirs)?.unwrap_or_default())
 }
 
 /// 是否已配置过密钥（文件或对应服务商的环境变量中有非空密钥）。
@@ -261,15 +293,13 @@ pub fn save(dirs: &AppDirs, input: &LlmConfig, keep_existing_key: bool) -> io::R
     let mut next = input.clone();
     let provider = next.provider.trim().to_ascii_lowercase();
     if !provider.is_empty() {
-        match provider.as_str() {
-            "glm" | "zhipu" | "bigmodel" | "deepseek" | "custom" => next.provider = provider,
-            other => {
-                return Err(io::Error::new(
-                    io::ErrorKind::InvalidInput,
-                    format!("不认识的服务商 {other}，可用 glm、deepseek、custom"),
-                ));
-            }
+        if !is_known_provider(&provider) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("不认识的服务商 {provider}，可用 glm、deepseek、custom"),
+            ));
         }
+        next.provider = provider;
     } else if next.enabled != Some(false) {
         next.provider = "glm".to_string();
     }
@@ -298,7 +328,7 @@ fn from_env(key_of: impl Fn(&str) -> Option<String>) -> Option<Llm> {
     ["glm", "deepseek"].into_iter().find_map(|name| {
         let key = key_of(name)?;
         Some(Llm {
-            provider: Provider::preset(name, &key).expect("预设一定存在"),
+            provider: Provider::preset(name, &key)?,
             source: format!("环境变量 {}", env_key_name(name)),
         })
     })
@@ -363,6 +393,18 @@ mod cases {
         let error = toml::from_str::<LlmConfig>(numeric).unwrap_err();
         let brief = toml_brief(&error, numeric);
         assert!(!brief.contains("123456789012345"), "{brief}");
+        // 行尾带注释时同样能正确截出并抹掉密钥（引号内外的注释均不受干扰）。
+        let commented = "provider = \"glm\"\napi_key = 987654321098765 # note\n";
+        let error = toml::from_str::<LlmConfig>(commented).unwrap_err();
+        let brief = toml_brief(&error, commented);
+        assert!(!brief.contains("987654321098765"), "{brief}");
+        assert_eq!(
+            scrub_key(
+                "bad sk-in-quotes-123 and sk-single-456",
+                "api_key = \"sk-in-quotes-123\" # my key\napi_key = 'sk-single-456' # other\n"
+            ),
+            "bad <key> and <key>"
+        );
         // 字段写错时指出行号与字段名，改起来不用猜。
         let typo = "provider = \"glm\"\nmodle = \"x\"\n";
         let error = toml::from_str::<LlmConfig>(typo).unwrap_err();

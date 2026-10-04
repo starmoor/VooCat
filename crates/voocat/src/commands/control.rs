@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use crate::cli::Opts;
 
 /// 没给 --id 时找这个实例。
-const DEFAULT_ID: &str = "cat-1";
+pub(crate) const DEFAULT_ID: &str = "cat-1";
 /// 等实例回话的上限。
 const TIMEOUT: Duration = Duration::from_secs(5);
 /// 找不到运行中的实例。
@@ -51,6 +51,38 @@ pub(crate) fn call_id(id: &str, request: Value) -> io::Result<Value> {
                 .unwrap_or("未知错误")
         ))),
     }
+}
+
+/// 通知运行中实例热重载的结果。
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum ReloadStatus {
+    Reloaded,
+    NotRunning,
+    /// 连上了实例但未及时收到回复：命令行等满超时，或管道线程替主循环返回了超时。
+    /// 未被主循环认领的请求已经 CAS 作废，只有已认领的仍会执行完。
+    NoAnswer(String),
+    /// 实例未收到，或返回了错误（例如正在退出）。
+    Failed(String),
+}
+
+/// 按控制通道返回结果归类热重载状态。
+pub(crate) fn classify_reload(result: io::Result<Value>) -> ReloadStatus {
+    match result {
+        Ok(_) => ReloadStatus::Reloaded,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => ReloadStatus::NotRunning,
+        Err(e)
+            if e.kind() == io::ErrorKind::TimedOut
+                || e.to_string().contains(crate::runtime::LOOP_NO_ANSWER) =>
+        {
+            ReloadStatus::NoAnswer(e.to_string())
+        }
+        Err(e) => ReloadStatus::Failed(e.to_string()),
+    }
+}
+
+/// 通知指定实例执行一条无参重载命令（如 `mod-reload`、`reload-reminders`、`reload-settings`）。
+pub(crate) fn notify_reload(id: &str, cmd: &str) -> ReloadStatus {
+    classify_reload(call_id(id, json!({"cmd": cmd})))
 }
 
 pub(crate) fn finish(

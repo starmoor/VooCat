@@ -166,7 +166,7 @@ fn sweep_staging(mods_dir: &Path) {
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        let stale = path.is_dir()
+        let stale = entry.file_type().is_ok_and(|ft| ft.is_dir())
             && entry
                 .file_name()
                 .to_str()
@@ -210,7 +210,7 @@ fn put_back_interrupted(mods_dir: &Path, id: &str, target: &Path) -> Result<(), 
         .map_err(|e| io_message("mods 目录读不出来", e))?;
     for entry in entries {
         let path = entry.path();
-        let is_leftover = path.is_dir()
+        let is_leftover = entry.file_type().is_ok_and(|ft| ft.is_dir())
             && entry.file_name().to_str().is_some_and(|name| {
                 name.strip_prefix(&prefix)
                     .is_some_and(|pid| !pid.is_empty() && pid.bytes().all(|b| b.is_ascii_digit()))
@@ -237,45 +237,41 @@ pub fn export_to(dir: &Path, out: &Path, overwrite: bool) -> Result<u64, String>
         return Err(format!("{} 已经有了，要盖加 --force", out.display()));
     }
     let bytes = pack::pack_dir(dir, PackLimits::default()).map_err(|e| e.to_string())?;
-    fs::write(out, &bytes).map_err(|e| io_message(out.display(), e))?;
+    if overwrite {
+        crate::settings::atomic_write(out, &bytes).map_err(|e| io_message(out.display(), e))?;
+    } else {
+        use std::io::Write as _;
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(out)
+            .map_err(|e| {
+                if e.kind() == io::ErrorKind::AlreadyExists {
+                    format!("{} 已经有了，要盖加 --force", out.display())
+                } else {
+                    io_message(out.display(), e)
+                }
+            })?;
+        if let Err(e) = file.write_all(&bytes).and_then(|()| file.sync_all()) {
+            drop(file);
+            let _ = fs::remove_file(out);
+            return Err(io_message(out.display(), e));
+        }
+    }
     Ok(bytes.len() as u64)
 }
 
-/// 通知运行中的实例的结果。没在跑不算错，但要说清楚 mod 要等下次启动才装。
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum Notified {
-    Reloaded,
-    NotRunning,
-    /// 连上了实例，它却没在等的那几秒里回话：主循环忙着，比如菜单开着、正在重载。
-    /// 请求还在它那边排着，忙完会办，不用重启。
-    NoAnswer(String),
-    /// 实例没收到，或者回了错，比如它正在退出。
-    Failed(String),
-}
+/// 通知运行中的实例的结果（复用 `commands::control::ReloadStatus`）。
+pub(crate) type Notified = crate::commands::control::ReloadStatus;
+#[cfg(test)]
+use crate::commands::control::classify_reload as classify;
 
 pub(crate) fn notify_running(opts: &Opts) -> Notified {
     // 实例用 `--id` 选，与 status、stop、mod list 那一套同名。提醒的子命令里 `--id` 另有所指，才叫 `--instance`。
-    let instance = opts.get("id").unwrap_or("cat-1");
-    classify(crate::commands::control::call_id(
-        instance,
-        json!({"cmd": "mod-reload"}),
-    ))
-}
-
-/// 一条重载请求的结局。没回上话有两种来路：命令行这边先等满 5 秒，或者实例的管道线程替主循环回了超时，
-/// 两头的 5 秒前后脚到。哪种都只是主循环忙着，请求还在它那边排着，办是会办的。
-fn classify(result: io::Result<Value>) -> Notified {
-    match result {
-        Ok(_) => Notified::Reloaded,
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Notified::NotRunning,
-        Err(e)
-            if e.kind() == io::ErrorKind::TimedOut
-                || e.to_string().contains(crate::runtime::LOOP_NO_ANSWER) =>
-        {
-            Notified::NoAnswer(e.to_string())
-        }
-        Err(e) => Notified::Failed(e.to_string()),
-    }
+    let instance = opts
+        .get("id")
+        .unwrap_or(crate::commands::control::DEFAULT_ID);
+    crate::commands::control::notify_reload(instance, "mod-reload")
 }
 
 pub(crate) fn note_notify(mut value: Value, notified: &Notified) -> (Value, String) {
@@ -293,7 +289,7 @@ pub(crate) fn note_notify(mut value: Value, notified: &Notified) -> (Value, Stri
             value["notify_error"] = json!(error);
             (
                 value,
-                "实例没及时回应，改动在盘上了，重载还排在它那里；稍后用 voocat mod list 确认"
+                "实例没及时回应，改动在盘上了，请稍后用 voocat mod list 确认，未生效可再执行 voocat mod reload"
                     .to_string(),
             )
         }
@@ -314,21 +310,38 @@ fn mods_dir() -> io::Result<PathBuf> {
 
 /// `voocat mod import <zip>`：装一个 mod 包。装完让运行中的实例重载，`--id` 选实例。
 pub fn import(zip: Option<&str>, opts: &Opts, json: bool) -> io::Result<i32> {
+    use std::io::Read as _;
     let Some(zip) = zip else {
         return Err(crate::cli::usage("mod import 要给一个 zip 文件".into()));
     };
     let path = PathBuf::from(zip);
-    let size = fs::metadata(&path)
-        .map_err(|e| io::Error::other(format!("{} 读不出来：{e}", path.display())))?
-        .len();
+    let meta = fs::metadata(&path)
+        .map_err(|e| io::Error::other(format!("{} 读不出来：{e}", path.display())))?;
+    if !meta.is_file() {
+        return Err(io::Error::other(format!(
+            "{} 不是一个普通文件",
+            path.display()
+        )));
+    }
+    let size = meta.len();
     if size > MAX_ARCHIVE_BYTES {
         return Err(io::Error::other(format!(
             "{} 有 {size} 字节，mod 包最多 {MAX_ARCHIVE_BYTES}",
             path.display()
         )));
     }
-    let bytes = fs::read(&path)
+    let file = fs::File::open(&path)
         .map_err(|e| io::Error::other(format!("{} 读不出来：{e}", path.display())))?;
+    let mut bytes = Vec::with_capacity(size as usize);
+    file.take(MAX_ARCHIVE_BYTES.saturating_add(1))
+        .read_to_end(&mut bytes)
+        .map_err(|e| io::Error::other(format!("{} 读不出来：{e}", path.display())))?;
+    if bytes.len() as u64 > MAX_ARCHIVE_BYTES {
+        return Err(io::Error::other(format!(
+            "{} 超过上限，mod 包最多 {MAX_ARCHIVE_BYTES} 字节",
+            path.display()
+        )));
+    }
     import_into(&mods_dir()?, &bytes, opts, json)
 }
 
@@ -392,7 +405,9 @@ pub(crate) fn export_from(mods_dir: &Path, id: &str, opts: &Opts, json: bool) ->
         )));
     }
     let given = opts.get("out");
-    let out = PathBuf::from(given.unwrap_or(&format!("{id}.zip")));
+    let out = given
+        .map(PathBuf::from)
+        .unwrap_or_else(|| PathBuf::from(format!("{id}.zip")));
     let bytes = export_to(&dir, &out, opts.has("force")).map_err(io::Error::other)?;
     let shown = whisker_core::paths::display_path(&out);
     if json {

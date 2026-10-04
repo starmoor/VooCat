@@ -1,6 +1,6 @@
 //! usage：读某一天的使用记录并汇总。默认今天。没有记录的日子按零算，不报错。
 
-use std::{io, time::SystemTime};
+use std::io;
 
 use serde_json::json;
 use whisker_core::{
@@ -14,10 +14,7 @@ pub fn run(opts: &Opts, json: bool) -> io::Result<i32> {
     let dirs = AppDirs::detect()?;
     let log = UsageLog::open(dirs.shared_dir().join("usage"))?;
     let platform = default_platform();
-    let now = SystemTime::now()
-        .duration_since(SystemTime::UNIX_EPOCH)
-        .map(|d| UnixMs(d.as_millis() as u64))
-        .unwrap_or_default();
+    let now = UnixMs(crate::crash::unix_ms_now());
     let day = match opts.get("day") {
         Some(text) => parse_day(text)?,
         None => local_parts(now, platform.local_offset_secs(now)).0,

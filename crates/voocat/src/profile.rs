@@ -140,16 +140,11 @@ pub fn sanitize_memory(notes: Vec<String>) -> Vec<String> {
     out
 }
 
-/// 写档案。先写临时文件再改名，写一半断电也不会留下半截 JSON。
+/// 写档案。经 `settings::atomic_write` 刷盘并原子替换，写一半断电也不会留下半截 JSON。
 pub fn save(path: &Path, profile: &Profile) -> io::Result<()> {
-    if let Some(parent) = path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
     let text = serde_json::to_string_pretty(profile)
         .map_err(|e| io::Error::other(format!("档案序列化失败：{e}")))?;
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path)
+    crate::settings::atomic_write(path, text.as_bytes())
 }
 
 #[cfg(test)]

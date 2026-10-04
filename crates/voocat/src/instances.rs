@@ -4,7 +4,6 @@ use std::{
     collections::BTreeSet,
     io,
     process::{Command, Stdio},
-    time::{Duration, SystemTime, UNIX_EPOCH},
 };
 
 use whisker_core::paths::{AppDirs, is_safe_id};
@@ -57,37 +56,22 @@ pub fn list_instances(dirs: &AppDirs, current_id: Option<&str>) -> Vec<InstanceV
 
 /// 扫描 `shared/peers/*.json` 找出仍在心跳期内的实例 id。
 fn running_peer_ids(dirs: &AppDirs) -> BTreeSet<String> {
-    let mut active = BTreeSet::new();
-    let now_ms = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0);
-    let peers_dir = dirs.shared_dir().join("peers");
-    let Ok(entries) = std::fs::read_dir(&peers_dir) else {
-        return active;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if path.extension().and_then(|s| s.to_str()) != Some("json") {
-            continue;
-        }
-        let Ok(text) = std::fs::read_to_string(&path) else {
-            continue;
-        };
-        let Ok(val) = serde_json::from_str::<serde_json::Value>(&text) else {
-            continue;
-        };
-        let Some(id) = val.get("id").and_then(|v| v.as_str()) else {
-            continue;
-        };
-        let Some(updated_ms) = val.get("updated_ms").and_then(|v| v.as_u64()) else {
-            continue;
-        };
-        if is_safe_id(id) && now_ms.saturating_sub(updated_ms) <= PEER_FRESH_MS {
-            active.insert(id.to_string());
-        }
+    crate::runtime::fresh_peer_ids(
+        &dirs.shared_dir().join("peers"),
+        crate::crash::unix_ms_now(),
+        PEER_FRESH_MS,
+    )
+}
+
+fn require_safe_id(id: &str) -> io::Result<()> {
+    if is_safe_id(id) {
+        Ok(())
+    } else {
+        Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("id 只能含小写字母、数字与连字符：{id}"),
+        ))
     }
-    active
 }
 
 /// 分配下一个可用的 `cat-N` 编号，跳过所有已知和运行中的实例。
@@ -96,27 +80,15 @@ pub fn next_instance_id(dirs: &AppDirs, current_id: Option<&str>) -> String {
         .into_iter()
         .map(|item| item.id)
         .collect();
-    for n in 1u32..10_000 {
-        let candidate = format!("cat-{n}");
-        if !existing.contains(&candidate) {
-            return candidate;
-        }
-    }
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .map(|d| d.as_secs() % 100_000)
-        .unwrap_or(1);
-    format!("cat-{stamp}")
+    (1u64..)
+        .map(|n| format!("cat-{n}"))
+        .find(|candidate| !existing.contains(candidate))
+        .unwrap_or_else(|| format!("cat-{}", crate::crash::unix_ms_now()))
 }
 
 /// 独立拉起一只新的 VooCat 实例进程。
 pub fn spawn_instance(id: &str) -> io::Result<()> {
-    if !is_safe_id(id) {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("id 只能含小写字母、数字与连字符：{id}"),
-        ));
-    }
+    require_safe_id(id)?;
     let exe = std::env::current_exe()?;
     let mut cmd = Command::new(exe);
     cmd.args(["run", "--id", id])
@@ -131,19 +103,12 @@ pub fn spawn_instance(id: &str) -> io::Result<()> {
         cmd.creation_flags(CREATE_NO_WINDOW);
     }
     let _child = cmd.spawn()?;
-    // 稍作让步但不阻塞等待，子进程独立运行。
-    let _ = Duration::ZERO;
     Ok(())
 }
 
 /// 通过控制管道请求停止指定实例。
 pub fn stop_instance(platform: &dyn Platform, id: &str) -> io::Result<()> {
-    if !is_safe_id(id) {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("id 只能含小写字母、数字与连字符：{id}"),
-        ));
-    }
+    require_safe_id(id)?;
     let req = serde_json::json!({ "cmd": "stop", "reason": "实例管理停止" }).to_string();
     let reply = platform.control_request(id, &req)?;
     let parsed: serde_json::Value = serde_json::from_str(&reply)
@@ -178,10 +143,7 @@ mod tests {
         std::fs::create_dir_all(dirs.instance_dir("cat-2")).unwrap();
         let peers_dir = dirs.shared_dir().join("peers");
         std::fs::create_dir_all(&peers_dir).unwrap();
-        let now_ms = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap()
-            .as_millis() as u64;
+        let now_ms = crate::crash::unix_ms_now();
         std::fs::write(
             peers_dir.join("cat-2.json"),
             serde_json::json!({"id": "cat-2", "updated_ms": now_ms}).to_string(),

@@ -1,5 +1,5 @@
 //! 大模型失败时的基础回应：把错误归类成与开箱第四幕共用的猫的话，并控制播报频率与恢复提示。
-//! 话术表以此处为唯一定义，供运行中实例使用，并预留给开箱第四幕共用（开箱尚未接入）。
+//! 话术表以此处为唯一定义，供运行中实例与开箱第四幕共用。
 
 use std::io;
 
@@ -21,7 +21,6 @@ pub enum CallFailure {
     /// 地址写得不对，本地 `parse_base_url` 或 `LlmError::Invalid`。
     BadUrl,
     /// 自定义服务商没填模型，开箱第四幕本地校验用。
-    #[allow(dead_code)]
     MissingModel,
     /// 连不上或超时，`LlmError::Transport`。
     Transport,
@@ -103,7 +102,6 @@ impl CallFailure {
     }
 
     /// 开箱第四幕里是否允许用户选「先留着」把配置写下来。
-    #[allow(dead_code)]
     pub const fn can_keep_anyway(self) -> bool {
         matches!(self, CallFailure::QuotaOrRateLimit)
     }

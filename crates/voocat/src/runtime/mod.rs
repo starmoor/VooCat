@@ -9,6 +9,7 @@ mod driver;
 mod helpers;
 mod mods;
 mod peers;
+pub(crate) use peers::fresh_peer_ids;
 mod sensors;
 mod status;
 mod worker;

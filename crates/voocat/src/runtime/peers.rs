@@ -104,8 +104,14 @@ pub(super) fn remove_presence(dir: &Path, id: &str) {
     }
 }
 
-/// 以不跟随符号链接且限长的方式读取单个在场心跳文件，并校验 `id` 合法性。
-fn read_presence_file(path: &Path) -> Option<PresenceFile> {
+#[derive(Deserialize)]
+struct PresenceStamp {
+    id: String,
+    updated_ms: u64,
+}
+
+/// 以不跟随符号链接且限长的方式读取单个在场心跳文件的原始字节。
+fn read_presence_bytes(path: &Path) -> Option<Vec<u8>> {
     let meta = fs::symlink_metadata(path).ok()?;
     if !meta.file_type().is_file() || meta.len() > MAX_PRESENCE_BYTES {
         return None;
@@ -115,11 +121,42 @@ fn read_presence_file(path: &Path) -> Option<PresenceFile> {
     file.take(MAX_PRESENCE_BYTES + 1)
         .read_to_end(&mut raw)
         .ok()?;
-    if raw.len() as u64 > MAX_PRESENCE_BYTES {
-        return None;
-    }
+    (raw.len() as u64 <= MAX_PRESENCE_BYTES).then_some(raw)
+}
+
+/// 以不跟随符号链接且限长的方式读取单个在场心跳文件，并校验 `id` 合法性。
+fn read_presence_file(path: &Path) -> Option<PresenceFile> {
+    let raw = read_presence_bytes(path)?;
     let record: PresenceFile = serde_json::from_slice(&raw).ok()?;
     is_safe_id(&record.id).then_some(record)
+}
+
+/// 扫描共享目录里仍在 `fresh_ms` 心跳期内的实例 id（不跟随符号链接、限长读取，兼容最小心跳字段）。
+pub(crate) fn fresh_peer_ids(
+    dir: &Path,
+    now_ms: u64,
+    fresh_ms: u64,
+) -> std::collections::BTreeSet<String> {
+    let mut active = std::collections::BTreeSet::new();
+    let Ok(entries) = fs::read_dir(dir) else {
+        return active;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
+            continue;
+        }
+        let Some(raw) = read_presence_bytes(&path) else {
+            continue;
+        };
+        let Ok(stamp) = serde_json::from_slice::<PresenceStamp>(&raw) else {
+            continue;
+        };
+        if is_safe_id(&stamp.id) && now_ms.saturating_sub(stamp.updated_ms) <= fresh_ms {
+            active.insert(stamp.id);
+        }
+    }
+    active
 }
 
 /// 读取共享目录里其他活着的同伴猫，跳过自己与超时心跳，清理久远残留文件，按 id 排序。

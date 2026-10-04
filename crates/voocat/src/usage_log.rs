@@ -70,9 +70,16 @@ impl UsageLog {
             .writer
             .as_mut()
             .ok_or_else(|| io::Error::other("使用记录文件没有打开"))?;
-        writer.write_all(line.as_bytes())?;
-        writer.write_all(b"\n")?;
-        writer.flush()
+        if let Err(e) = writer
+            .write_all(line.as_bytes())
+            .and_then(|()| writer.write_all(b"\n"))
+            .and_then(|()| writer.flush())
+        {
+            self.writer = None;
+            self.day = None;
+            return Err(e);
+        }
+        Ok(())
     }
 
     /// 读回某一天。坏行跳过，数量在第二项里。
@@ -89,7 +96,7 @@ impl UsageLog {
             let line = match line {
                 Ok(line) => line,
                 Err(_) => {
-                    bad += 1;
+                    bad = bad.saturating_add(1);
                     continue;
                 }
             };
@@ -97,16 +104,20 @@ impl UsageLog {
                 continue;
             }
             match serde_json::from_str::<SpanRecord>(&line) {
-                Ok(record) if Category::from_label(&record.cat).is_some() => {
-                    spans.push(FocusSpan {
-                        app: record.app,
-                        category: Category::from_label(&record.cat).unwrap_or(Category::Other),
-                        title: record.title,
-                        start: UnixMs(record.t),
-                        end: UnixMs(record.t.saturating_add(record.ms)),
-                    })
+                Ok(record) => {
+                    if let Some(category) = Category::from_label(&record.cat) {
+                        spans.push(FocusSpan {
+                            app: record.app,
+                            category,
+                            title: record.title,
+                            start: UnixMs(record.t),
+                            end: UnixMs(record.t.saturating_add(record.ms)),
+                        });
+                    } else {
+                        bad = bad.saturating_add(1);
+                    }
                 }
-                _ => bad += 1,
+                Err(_) => bad = bad.saturating_add(1),
             }
         }
         Ok((spans, bad))
@@ -122,6 +133,9 @@ impl UsageLog {
             Err(e) => return Err(e),
         };
         for entry in entries.flatten() {
+            if !entry.file_type().is_ok_and(|ft| ft.is_file()) {
+                continue;
+            }
             let is_old =
                 parse_day(&entry.file_name().to_string_lossy()).is_some_and(|day| day < first_kept);
             if is_old && std::fs::remove_file(entry.path()).is_ok() {
@@ -132,15 +146,27 @@ impl UsageLog {
     }
 }
 
-/// 从 `usage-2026-12-15.jsonl` 这样的文件名里取日期。去掉连字符后必须正好是八位数字，
-/// 位数不对的不是自己写的文件，清旧文件时不碰。
+/// 从 `usage-2026-12-15.jsonl` 这样的文件名里取日期。必须严格匹配 `YYYY-MM-DD` 十个 ASCII 字符，
+/// 格式不对的不是自己写的文件，清旧文件时不碰。
 fn parse_day(name: &str) -> Option<LocalDay> {
     let stem = name.strip_prefix("usage-")?.strip_suffix(".jsonl")?;
-    let ymd = stem.replace('-', "");
-    if ymd.len() != 8 {
+    let b = stem.as_bytes();
+    if b.len() != 10
+        || b[4] != b'-'
+        || b[7] != b'-'
+        || !b[0..4].iter().all(u8::is_ascii_digit)
+        || !b[5..7].iter().all(u8::is_ascii_digit)
+        || !b[8..10].iter().all(u8::is_ascii_digit)
+    {
         return None;
     }
-    ymd.parse::<u32>().ok().map(LocalDay)
+    let mut ymd = 0u32;
+    for &c in b {
+        if c != b'-' {
+            ymd = ymd * 10 + u32::from(c - b'0');
+        }
+    }
+    Some(LocalDay(ymd))
 }
 
 #[cfg(test)]
@@ -294,5 +320,7 @@ mod tests {
         assert_eq!(parse_day("xusage-2026-12-15.jsonl"), None);
         assert_eq!(parse_day("usage-nope.jsonl"), None);
         assert_eq!(parse_day("usage-1.jsonl"), None);
+        assert_eq!(parse_day("usage-+1234567.jsonl"), None);
+        assert_eq!(parse_day("usage-20261215.jsonl"), None);
     }
 }

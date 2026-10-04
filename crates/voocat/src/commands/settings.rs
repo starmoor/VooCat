@@ -77,7 +77,9 @@ pub fn show(_opts: &Opts, json_mode: bool) -> io::Result<i32> {
 }
 
 pub fn set(opts: &Opts, json_mode: bool) -> io::Result<i32> {
-    let instance_id = opts.get("id").unwrap_or("cat-1");
+    let instance_id = opts
+        .get("id")
+        .unwrap_or(crate::commands::control::DEFAULT_ID);
     if !is_safe_id(instance_id) {
         return Err(usage(format!(
             "id 只能含小写字母、数字与连字符：{instance_id}"
@@ -114,7 +116,11 @@ pub fn set(opts: &Opts, json_mode: bool) -> io::Result<i32> {
         autostart_changed = Some(parse_bool("autostart", raw)?);
     }
 
-    let llm_fields_given = opts.get("llm-enabled").is_some()
+    let llm_enabled = opts
+        .get("llm-enabled")
+        .map(|raw| parse_bool("llm-enabled", raw))
+        .transpose()?;
+    let llm_fields_given = llm_enabled.is_some()
         || opts.get("provider").is_some()
         || opts.get("model").is_some()
         || opts.get("base-url").is_some()
@@ -126,16 +132,11 @@ pub fn set(opts: &Opts, json_mode: bool) -> io::Result<i32> {
         ));
     }
 
-    if settings_dirty {
-        crate::settings::save(&dirs, &app_settings)?;
-    }
-    if let Some(on) = autostart_changed {
-        platform.set_autostart(on)?;
-    }
-    if llm_fields_given {
-        let mut llm = crate::llm_config::load_raw(&dirs).unwrap_or_default();
-        if let Some(raw) = opts.get("llm-enabled") {
-            llm.enabled = Some(parse_bool("llm-enabled", raw)?);
+    // 先读出并校验现有 llm.toml，避免损坏配置或无效参数在改写 settings.toml/自启后才失败，或悄悄清空旧 key。
+    let llm_draft = if llm_fields_given {
+        let mut llm = crate::llm_config::load_raw(&dirs)?;
+        if let Some(enabled) = llm_enabled {
+            llm.enabled = Some(enabled);
         }
         if let Some(provider) = opts.get("provider") {
             llm.provider = provider.to_string();
@@ -149,13 +150,27 @@ pub fn set(opts: &Opts, json_mode: bool) -> io::Result<i32> {
         if let Some(api_key) = opts.get("api-key") {
             llm.api_key = Some(api_key.to_string());
         }
+        Some(llm)
+    } else {
+        None
+    };
+
+    if settings_dirty {
+        crate::settings::save(&dirs, &app_settings)?;
+    }
+    if let Some(on) = autostart_changed {
+        platform.set_autostart(on)?;
+    }
+    if let Some(llm) = llm_draft {
         crate::llm_config::save(&dirs, &llm, true)?;
     }
 
     // 尽力通知运行中的实例热重载；实例没跑不算错。
     let notified = if settings_dirty || llm_fields_given {
-        let req = json!({ "cmd": "reload-settings" }).to_string();
-        platform.control_request(instance_id, &req).is_ok()
+        matches!(
+            crate::commands::control::notify_reload(instance_id, "reload-settings"),
+            crate::commands::control::ReloadStatus::Reloaded
+        )
     } else {
         false
     };

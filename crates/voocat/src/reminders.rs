@@ -86,7 +86,9 @@ pub fn update<T>(
     path: &Path,
     change: impl FnOnce(&mut Vec<ReminderEntry>) -> io::Result<T>,
 ) -> io::Result<T> {
-    if let Some(parent) = path.parent() {
+    if let Some(parent) = path.parent()
+        && !parent.as_os_str().is_empty()
+    {
         std::fs::create_dir_all(parent)?;
     }
     let _lock = acquire_lock(path, LOCK_WAIT)?;
@@ -116,9 +118,7 @@ fn write(path: &Path, entries: &[ReminderEntry]) -> io::Result<()> {
         .collect();
     let text =
         serde_json::to_string_pretty(&entries).map_err(|e| io::Error::other(e.to_string()))?;
-    let tmp = path.with_extension("json.tmp");
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path)
+    crate::settings::atomic_write(path, text.as_bytes())
 }
 
 /// 提醒表的跨进程锁：同目录下的 `reminders.lock`，原子地建得出文件就是拿到了。
@@ -215,10 +215,10 @@ pub fn fresh_id(entries: &[ReminderEntry]) -> String {
         .map(|d| d.as_secs() % 100_000)
         .unwrap_or(0);
     let mut id = format!("r{stamp}");
-    let mut n = 1u32;
+    let mut n = 1u64;
     while entries.iter().any(|e| e.id == id) {
         id = format!("r{stamp}-{n}");
-        n += 1;
+        n = n.saturating_add(1);
     }
     id
 }
@@ -274,7 +274,7 @@ pub fn parse_duration(text: &str) -> Option<u64> {
         if value > 100_000 {
             return None;
         }
-        total_min += value * unit;
+        total_min = total_min.checked_add(value.checked_mul(unit)?)?;
         number.clear();
         saw_unit = true;
     }
@@ -286,9 +286,9 @@ pub fn parse_duration(text: &str) -> Option<u64> {
         if value > 100_000 {
             return None;
         }
-        total_min += value;
+        total_min = total_min.checked_add(value)?;
     }
-    (total_min > 0).then(|| total_min * 60_000)
+    (total_min > 0).then(|| total_min.checked_mul(60_000))?
 }
 
 /// `9:00` 或 `09:30` 换成自零点起的秒数。
@@ -345,6 +345,8 @@ mod cases {
             ),
             (None, None, None, None, None, None, None, None, None)
         );
+        // 合法超大段累加不会 panic 溢出（检查 saturating/checked 路径）。
+        assert_eq!(parse_duration("100001m"), None);
     }
 
     #[test]
