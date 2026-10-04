@@ -15,6 +15,8 @@ use crate::{
 };
 
 mod geom;
+pub mod micro;
+mod micro_poses;
 mod modulate;
 mod poses;
 mod select;
@@ -25,6 +27,7 @@ mod wander;
 pub(crate) use geom::safe_scale;
 pub use geom::{clamp_point, floor_y, home_nest};
 use geom::{head_x, head_y, smoothstep, step_toward, walk_cycle, within_nuzzle_range};
+pub use micro::{ActiveMicro, BlendMode, Envelope, MicroGroup, MicroId, MicroRunner, MicroSpec};
 pub use spec::{
     AmbientPolicy, BehaviorMask, BehaviorSpec, ChannelMask, FrameRateTier, GazeOverride,
     HeadingOwner, InterruptPolicy, LocomotionMode, Priority, SupportReq, can_interrupt,
@@ -157,6 +160,8 @@ pub struct BehaviorState {
     /// 与 `runner.active.behavior` 保持同步，仅在状态切换入口写入。
     pub current: Behavior,
     pub(super) runner: ActionRunner,
+    /// 双槽位过程微动作运行时（独立 RNG 流与通道互斥）。
+    pub(super) micros: MicroRunner,
     /// 对鼠标的兴趣，0 到 1，满了就去追。
     interest: f32,
     /// 光标停留在互动区内的累计毫秒数，满阈值才允许涨兴趣。
@@ -191,6 +196,7 @@ impl BehaviorState {
         let mut state = BehaviorState {
             current: Behavior::Idle,
             runner: ActionRunner::new(MonoMs(IDLE_MIN_MS)),
+            micros: MicroRunner::new(seed),
             interest: 0.0,
             near_cursor_ms: 0,
             active_ms: 0,
@@ -266,6 +272,7 @@ impl BehaviorState {
             return;
         }
         self.runner.clear_queue();
+        self.micros.clear();
         self.runner.active = ActiveAction::idle(now, MonoMs(now.0.saturating_add(IDLE_MIN_MS)));
         self.current = Behavior::Idle;
         self.wander_idle_ms = 0;
@@ -299,6 +306,7 @@ impl BehaviorState {
             payload: ActionPayload::Held { struggled: false },
         };
         self.current = Behavior::Held;
+        self.micros.sync_host(Behavior::Held);
         self.interest = 0.0;
         self.near_cursor_ms = 0;
         self.wander_idle_ms = 0;
@@ -344,6 +352,7 @@ impl BehaviorState {
                 },
             };
             self.current = Behavior::Drop;
+            self.micros.sync_host(Behavior::Drop);
             Some((
                 Point::new(window.x, floor),
                 LandingEvent {
@@ -369,12 +378,14 @@ impl BehaviorState {
                 },
             };
             self.current = Behavior::Drop;
+            self.micros.sync_host(Behavior::Drop);
             None
         }
     }
 
     /// 退出物理强制态（用于开箱启动或读档恢复）。
     pub fn cancel_physical(&mut self, now: MonoMs) {
+        self.micros.clear();
         if self.current.is_physical() {
             self.runner.clear_queue();
             self.enter_idle(now);
@@ -408,6 +419,9 @@ impl BehaviorState {
 
     /// 当前动作交给注视状态机的统一视线覆盖。
     pub fn gaze_override(&self) -> GazeOverride {
+        if let Some(ov) = self.micros.gaze_override() {
+            return ov;
+        }
         if matches!(
             self.current,
             Behavior::Greet | Behavior::ChasePeer | Behavior::Nuzzle
@@ -426,9 +440,13 @@ impl BehaviorState {
         self.current.base_gaze_override()
     }
 
-    /// 当前动作请求的帧率档位。
+    /// 当前动作请求的帧率档位（有活跃微动作时临时升至 60fps）。
     pub fn frame_rate_tier(&self) -> FrameRateTier {
-        self.current.spec().frame_rate
+        if self.micros.has_active() {
+            FrameRateTier::Full60
+        } else {
+            self.current.spec().frame_rate
+        }
     }
 
     /// 这个行为要不要满帧。
@@ -451,13 +469,15 @@ impl BehaviorState {
         self.runner.advance_clock(mono)
     }
 
-    /// 重置单调步进水位（用于开箱起止）。
+    /// 重置单调步进水位并清空微动作槽位（用于开箱起止）。
     pub fn reset_clock(&mut self) {
         self.runner.reset_clock();
+        self.micros.clear();
     }
 
-    /// 捂眼期间仍需推进 `Held`/`Drop` 的物理步进，跳过待办、抢占与自主调度。
+    /// 捂眼期间仍需推进 `Held`/`Drop` 的物理步进，跳过微动作、待办、抢占与自主调度。
     pub fn tick_physical(&mut self, now: MonoMs, dt_ms: u64, ctx: &Context) -> TickOutput {
+        self.micros.clear();
         if !self.current.is_physical() {
             return TickOutput::default();
         }
@@ -545,11 +565,14 @@ impl BehaviorState {
             self.select_next(now, ctx, expired);
             if self.current != Behavior::Idle {
                 let (out, outcome) = self.tick_active(now, dt_clamped, ctx, policy, true);
-                if let StepOutcome::Transition(step) = outcome {
-                    self.enter_step(step, now, ctx);
+                match outcome {
+                    StepOutcome::Transition(step) => self.enter_step(step, now, ctx),
+                    StepOutcome::Continue => self.tick_micros(now, dt_clamped, ctx, policy),
+                    StepOutcome::Done | StepOutcome::Failed => {}
                 }
                 return out;
             }
+            self.tick_micros(now, dt_clamped, ctx, policy);
             return TickOutput::default();
         }
 
@@ -557,6 +580,7 @@ impl BehaviorState {
         match outcome {
             StepOutcome::Continue => {
                 self.check_preempt(now, ctx, policy);
+                self.tick_micros(now, dt_clamped, ctx, policy);
             }
             StepOutcome::Transition(step) => {
                 self.enter_step(step, now, ctx);
@@ -614,6 +638,7 @@ impl BehaviorState {
             }
             _ => self.apply_active_pose(t, &mut pose),
         }
+        self.micros.apply(&mut pose);
         pose
     }
 
@@ -635,5 +660,7 @@ impl BehaviorState {
     }
 }
 
+#[cfg(test)]
+mod micro_tests;
 #[cfg(test)]
 mod tests;

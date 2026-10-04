@@ -12,6 +12,7 @@ impl BehaviorState {
         let deadline = MonoMs(now.0.saturating_add(IDLE_MIN_MS + extra));
         self.runner.active = ActiveAction::idle(now, deadline);
         self.current = Behavior::Idle;
+        self.micros.sync_host(Behavior::Idle);
         if !preserve_wander {
             self.wander_idle_ms = 0;
             self.wander_target_ms = self.roll_wander_target();
@@ -114,6 +115,39 @@ impl BehaviorState {
             payload: step.payload,
         };
         self.current = next;
+        self.micros.sync_host(next);
+    }
+
+    /// 推进双槽位微动作，并在 `scruff_struggle` 触发时标记 `Held::struggled`。
+    pub(super) fn tick_micros(
+        &mut self,
+        now: MonoMs,
+        dt_clamped: u64,
+        ctx: &Context,
+        policy: AmbientPolicy,
+    ) {
+        let host = self.current;
+        let host_elapsed = self.runner.active.elapsed_ms(now);
+        let recent_pet = modulate::within_ms(self.last_pet_at, now, modulate::VARIETY_WINDOW_MS);
+        let tick = self.micros.tick(
+            &micro::MicroContext {
+                host,
+                host_elapsed_ms: host_elapsed,
+                now,
+                dt_ms: dt_clamped,
+                policy,
+                personality: &ctx.personality,
+                needs: &ctx.needs,
+                activity: ctx.perception.activity as f32,
+                recent_pet_60s: recent_pet,
+            },
+            &mut self.runner.cooldowns,
+        );
+        if tick.triggered_expressive == Some(MicroId::ScruffStruggle)
+            && let ActionPayload::Held { struggled } = &mut self.runner.active.payload
+        {
+            *struggled = true;
+        }
     }
 
     /// 推进当前非 `Idle` 动作，返回 `(单拍输出, 本拍结果)`。

@@ -4,6 +4,7 @@ use crate::{geom::Point, time::MonoMs};
 
 use super::{
     Behavior,
+    micro::{MICRO_COUNT, MICRO_GROUP_COUNT, MicroGroup, MicroId},
     spec::{BEHAVIOR_COUNT, Priority, SupportReq},
 };
 
@@ -289,6 +290,8 @@ pub struct CooldownBook {
     action_ready: [MonoMs; BEHAVIOR_COUNT],
     action_last: [Option<MonoMs>; BEHAVIOR_COUNT],
     action_completed: [Option<MonoMs>; BEHAVIOR_COUNT],
+    micro_ready: [MonoMs; MICRO_COUNT],
+    micro_group_ready: [MonoMs; MICRO_GROUP_COUNT],
     peer_ready: MonoMs,
 }
 
@@ -298,6 +301,8 @@ impl Default for CooldownBook {
             action_ready: [MonoMs(0); BEHAVIOR_COUNT],
             action_last: [None; BEHAVIOR_COUNT],
             action_completed: [None; BEHAVIOR_COUNT],
+            micro_ready: [MonoMs(0); MICRO_COUNT],
+            micro_group_ready: [MonoMs(0); MICRO_GROUP_COUNT],
             peer_ready: MonoMs(0),
         }
     }
@@ -330,6 +335,22 @@ impl CooldownBook {
 
     pub fn is_peer_ready(&self, now: MonoMs) -> bool {
         now >= self.peer_ready
+    }
+
+    pub fn is_micro_ready(&self, id: MicroId, now: MonoMs) -> bool {
+        now >= self.micro_ready[id.index()]
+    }
+
+    pub fn set_micro_cooldown(&mut self, id: MicroId, now: MonoMs, ms: u64) {
+        self.micro_ready[id.index()] = MonoMs(now.0.saturating_add(ms));
+    }
+
+    pub fn is_micro_group_ready(&self, group: MicroGroup, now: MonoMs) -> bool {
+        now >= self.micro_group_ready[group.index()]
+    }
+
+    pub fn set_micro_group_cooldown(&mut self, group: MicroGroup, now: MonoMs, ms: u64) {
+        self.micro_group_ready[group.index()] = MonoMs(now.0.saturating_add(ms));
     }
 
     pub fn set_peer_cooldown(&mut self, now: MonoMs, ms: u64) {

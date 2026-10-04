@@ -81,3 +81,47 @@ pub(super) fn chase_mod(p: &Personality, n: &Needs) -> f32 {
     };
     clamp_mod(fp, fn_)
 }
+
+/// 被拎起挣扎微动作速率调制。
+pub(super) fn scruff_struggle_mod(p: &Personality, n: &Needs, recent_pet_60s: bool) -> f32 {
+    let fp = 1.0 + 0.45 * norm_trait(p.lively)
+        - 0.35 * norm_trait(p.affectionate)
+        - 0.25 * norm_trait(p.chill);
+    let mood = if n.happiness < 40.0 || n.fatigue > 65.0 {
+        1.6
+    } else {
+        1.0
+    };
+    let pet = if recent_pet_60s { 0.3 } else { 1.0 };
+    clamp_mod(fp, mood * pet)
+}
+
+/// 被拎起团起微动作速率调制。
+pub(super) fn held_curl_mod(p: &Personality, n: &Needs) -> f32 {
+    let fp = 1.0 + 0.45 * norm_trait(p.affectionate) + 0.35 * norm_trait(p.chill)
+        - 0.25 * norm_trait(p.lively);
+    let fn_ = if n.happiness >= 70.0 { 1.5 } else { 1.0 };
+    clamp_mod(fp, fn_)
+}
+
+/// 回头看尾巴微动作速率调制。
+pub(super) fn tail_glance_mod(p: &Personality, n: &Needs) -> f32 {
+    let fp = 1.0 + 0.40 * norm_trait(p.curious) + 0.25 * norm_trait(p.lively);
+    let fn_ = if n.happiness < 40.0 { 0.3 } else { 1.0 };
+    clamp_mod(fp, fn_)
+}
+
+/// 走路/追逐绊一下微动作速率调制。
+pub(super) fn stumble_mod(p: &Personality, n: &Needs, chasing: bool) -> f32 {
+    let fp = 1.0 + 0.20 * norm_trait(p.lively);
+    let pace = if chasing { 2.0 } else { 1.0 };
+    let weight = if n.weight > 70.0 { 1.3 } else { 1.0 };
+    clamp_mod(fp, pace * weight)
+}
+
+/// 疯狂拍键盘微动作速率调制。
+pub(super) fn keyboard_mash_mod(p: &Personality, activity: f32) -> f32 {
+    let fp = 1.0 + 0.35 * norm_trait(p.lively);
+    let fn_ = if activity > 0.75 { 2.0 } else { 1.0 };
+    clamp_mod(fp, fn_)
+}

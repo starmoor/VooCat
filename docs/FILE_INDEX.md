@@ -64,15 +64,18 @@
 | crates/whisker-core/src/apps/table.rs | 进程名到软件名与类目的规则表。只认路径最后一段，不分大小写。 | 472 |
 | crates/whisker-core/src/apps.rs | 软件分类：可执行文件名与窗口标题到类目的规则表。只认进程名和标题关键词，不做猜测。 | 267 |
 | crates/whisker-core/src/behavior/geom.rs | 行为层的平滑插值、步态周期、头部坐标、同伴距离与活动范围几何辅助函数。 | 124 |
-| crates/whisker-core/src/behavior/modulate.rs | 性格（`Personality`）与数值（`Needs`）对行为及微动作权重的温和调制函数。 | 83 |
+| crates/whisker-core/src/behavior/micro.rs | 双槽位过程微动作运行时：精确竞争泊松采样、三段包络、通道互斥与 9 个内置微动作姿态曲线。 | 607 |
+| crates/whisker-core/src/behavior/micro_poses.rs | 9 个内置过程微动作的姿态叠加曲线（所有旋转角单位均为度）。 | 172 |
+| crates/whisker-core/src/behavior/micro_tests.rs | 微动作运行时单元测试：帧率无关性（INV-A1）、通道互斥（INV-A5）、调制单调性（INV-A8）与数值健壮性（INV-A10）。 | 335 |
+| crates/whisker-core/src/behavior/modulate.rs | 性格（`Personality`）与数值（`Needs`）对行为及微动作权重的温和调制函数。 | 127 |
 | crates/whisker-core/src/behavior/poses.rs | 行为状态机除发呆（`Idle`）外各行为的帧姿态合成。 | 433 |
 | crates/whisker-core/src/behavior/select.rs | 行为层的同帧仲裁、待办请求消费、睡眠计划编排与加权自主调度。 | 473 |
 | crates/whisker-core/src/behavior/spec.rs | 行为与动作的静态规格表、优先级、打断策略、身体通道位掩码与视线覆盖定义。 | 472 |
-| crates/whisker-core/src/behavior/state.rs | 动作运行时状态：类型安全负载、定长动作计划、单槽待办请求与冷却账本。 | 398 |
-| crates/whisker-core/src/behavior/step.rs | 行为状态机的状态进入、单拍推进（含拎起/下落物理）与同伴查找。 | 498 |
+| crates/whisker-core/src/behavior/state.rs | 动作运行时状态：类型安全负载、定长动作计划、单槽待办请求与冷却账本。 | 419 |
+| crates/whisker-core/src/behavior/step.rs | 行为状态机的状态进入、单拍推进（含拎起/下落物理）与同伴查找。 | 532 |
 | crates/whisker-core/src/behavior/tests.rs | 行为层：决定猫此刻在做什么、往哪走、摆什么姿势的单元测试。 | 589 |
 | crates/whisker-core/src/behavior/wander.rs | 自主散步频率配置、等待时长抽样与目标落点计算。 | 82 |
-| crates/whisker-core/src/behavior.rs | 行为层：决定猫此刻在做什么、往哪走、摆什么姿势，是规则版的行为层。 | 639 |
+| crates/whisker-core/src/behavior.rs | 行为层：决定猫此刻在做什么、往哪走、摆什么姿势，是规则版的行为层。 | 666 |
 | crates/whisker-core/src/effect.rs | 内核输出效果。内核不碰 OS，想做什么都通过 Effect 交给平台层执行，headless 测试里只断言效果。 | 56 |
 | crates/whisker-core/src/event.rs | 内核输入事件。平台层、IO 线程、mod、大模型的一切输入都归一成 Event，内核只吃这一种。 | 134 |
 | crates/whisker-core/src/gaze.rs | 分段注视与输密码捂眼状态机：控制视线节奏、多目标权重、快速光标捕捉，以及密码框聚焦时的捂眼与偷瞄。 | 632 |
