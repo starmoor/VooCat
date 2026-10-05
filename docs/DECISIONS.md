@@ -100,8 +100,8 @@ ADR-003 定了脚本语言，这里定边界。备选：把 Lua VM 塞进内核�
 
 备选：（1）引入完整行为树（BT）/ GOAP 与外部 JSON/YAML 关键帧编辑器，或允许 Lua mod 每帧回调驱动动作；（2）为窗口交互引入完整 2D 刚体物理引擎、全局 `EVENT_OBJECT_LOCATIONCHANGE` 钩子与 `SetWindowPos` 动态降 Z 序。
 
-- **主行为 + 双槽位微动作 + 骨骼混合**：内核维持 ~15–20 个主行为规模，用静态零堆分配 `BehaviorSpec`、类型安全 `ActionPayload`、4 步定长 `ActionPlan`、5 档 `Priority` 与双槽位（`Detail`/`Expressive`）精确泊松竞争 `MicroRunner` 足以覆盖日常、互动、拖拽与插曲需求；跨姿态连续性继续全部交给 `RigBlender` 弹簧惯性，不维护 $O(N^2)$ 过渡表。
+- **主行为 + 双槽位微动作 + 骨骼混合**：内核维持 ~15–20 个主行为规模，用静态零堆分配 `BehaviorSpec`、类型安全 `ActionPayload`、定长 `ActionPlan`（当前 `MAX_PLAN_STEPS = 12`）、5 档 `Priority` 与双槽位（`Detail`/`Expressive`）精确泊松竞争 `MicroRunner` 足以覆盖日常、互动、拖拽与插曲需求；跨姿态连续性继续全部交给 `RigBlender` 弹簧惯性，不维护 $O(N^2)$ 过渡表。
 - **守住 ADR-007 与 ADR-010**：动作曲线保持 Rust 纯函数、零外部依赖与严格确定性；mod 不进入 60fps 帧循环，只通过 `voocat.act` 触发白名单行为与 `speech` 钩子定制 `FlavorReason` 台词（`Flavor` 台词不送 LLM）。
-- **单向平台 + 按需双速跟踪**：窗口地形第一版仅把可见顶层窗口顶边建模为单向平台，保持 `192×288` 整窗与 `WS_EX_TOPMOST`；仅做 1-hop 单跳（不做 A*），用精确保顶点钳制时长抛物线避免顶边裁剪与 `NaN`；空闲保持 3000ms 全量快照，仅在 `tracked_window()` 非空时以 100ms 单窗查询 `Platform::window_rect`，规避全局 `EVENT_OBJECT_LOCATIONCHANGE` 消息风暴。
-- **US-9 躲窗后探头后置**：推荐在 R9d 采用保持 `TOPMOST` + `Canvas` 局部裁剪方案，而非动态降 Z 序。
-- **代价与后续演进**：暂不支持多跳自动寻路、侧壁攀爬与 mod 自定义帧级骨骼曲线；若未来需要数据化自定义动作，可在 `Pose` 参数层补充声明式曲线格式，不破坏既有 Event/Effect 契约。详见 `docs/ACTION_SYSTEM.md` 与 `docs/TERRAIN_AND_JUMP.md`。
+- **单向平台 + 按需双速跟踪**：窗口地形将可见顶层窗口顶边建模为单向平台，保持 `192×288` 整窗与 `WS_EX_TOPMOST`；在 1-hop 单跳底座上扩展为单屏 `MAX_PLATFORMS = 64` 固定容量 Dijkstra 连续多跳（默认 `MAX_JUMP_HOPS = 4`，调试上限 `6`），用精确保顶点钳制时长抛物线避免顶边裁剪与 `NaN`；空闲保持 3000ms 全量快照，仅在跟踪窗口非空时以 100ms 查询 `Platform::window_rect`，规避全局 `EVENT_OBJECT_LOCATIONCHANGE` 消息风暴。
+- **US-9 躲窗后探头与穿行（R9d）**：采用保持 `TOPMOST` + `Canvas` 局部裁剪方案（`behavior/peek.rs`、`behavior/pass.rs` 与 `whisker-render/src/scene.rs` 裁剪），而非动态降 Z 序。
+- **代价与后续演进**：暂不支持跨屏/无界全局寻路、侧壁攀爬与 mod 自定义帧级骨骼曲线；若未来需要数据化自定义动作，可在 `Pose` 参数层补充声明式曲线格式，不破坏既有 Event/Effect 契约。详见 `docs/ACTION_SYSTEM.md` 与 `docs/TERRAIN_AND_JUMP.md`。
