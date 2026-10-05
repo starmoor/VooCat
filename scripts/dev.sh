@@ -2,7 +2,7 @@
 # VooCat 开发回路：Mac 交叉编译，推到 Windows，经 SSH 执行。所有远程操作走这里，不手拼 ssh。
 #
 # 用法: scripts/dev.sh <命令>
-#   check              格式、clippy、测试、索引一致性，只动 Mac
+#   check              格式、clippy、测试、索引一致性与架构/文档红线，只动 Mac
 #   build [--debug]    交叉编译 Windows exe 到 dist/voocat.exe
 #   package            打便携发布包 dist/voocat-<版本>-windows-x86_64.zip 与 .sha256
 #   push               停掉远端所有 voocat 进程（先礼貌停止再强杀兜底）并推送 dist/voocat.exe
@@ -516,6 +516,7 @@ cmd_check() {
   cargo clippy -q --target "$TARGET" --workspace -- -D warnings
   cargo test -q --workspace
   cargo run -q -p xtask -- index --check
+  cargo run -q -p xtask -- lint
   echo "dev: check 通过"
 }
 

@@ -1,6 +1,6 @@
-//! 仓库工具：生成并校验 `docs/FILE_INDEX.md` 的模块树索引与内置资源清单，检查首行职责完整性与超长文件提醒。
-//! 每个源文件首行必须是完整的一句话 `//! 职责描述`，索引从首行汇总生成，避免与代码漂移。用法：`cargo run -p xtask -- index [--check]`。
-//! 子模块导航：资源摘要与 Markdown 索引渲染 `render`。
+//! 仓库工具：生成并校验 `docs/FILE_INDEX.md` 索引，并执行架构红线与文档引用静态校验。
+//! 每个源文件首行必须是完整的一句话 `//! 职责描述`，索引从首行汇总生成。用法：`cargo run -p xtask -- <index [--check] | lint>`。
+//! 子模块导航：架构红线与文档引用校验 `lint`、资源摘要与 Markdown 索引渲染 `render`。
 
 use std::{
     env, fs, io,
@@ -38,13 +38,14 @@ fn main() {
     let args: Vec<String> = env::args().skip(1).collect();
     let code = match args.first().map(String::as_str) {
         Some("index") => index_command(&args[1..]),
+        Some("lint") => lint::run(&args[1..]),
         _ => usage_error(),
     };
     std::process::exit(code);
 }
 
 fn usage_error() -> i32 {
-    eprintln!("usage: cargo run -p xtask -- index [--check]");
+    eprintln!("usage: cargo run -p xtask -- <index [--check] | lint>");
     2
 }
 
@@ -398,6 +399,7 @@ fn collect_by_ext(
     }
 }
 
+mod lint;
 mod render;
 #[cfg(test)]
 use render::summarize_asset;

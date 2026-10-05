@@ -14,8 +14,8 @@
 | `whisker-platform` | `crates/whisker-platform/src/` | 9 | 1019 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 29 | 6296 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 16 | 5366 | `lib.rs` |
-| `xtask` | `crates/xtask/src/` | 3 | 867 | `main.rs` |
-| **合计** | - | **242** | **71224** | - |
+| `xtask` | `crates/xtask/src/` | 7 | 2085 | `main.rs` |
+| **合计** | - | **246** | **72442** | - |
 
 ## 源码索引
 
@@ -307,13 +307,17 @@
 | `scene.rs` | 整窗合成：上面 96 给气泡，下面 192 是猫。窗口的像素就是这里画出来的。 | 513 |
 | `text.rs` | 文字：用系统字体把一段话排成行再栅格化。逐字符排版，中文够用，不做连写与复杂断词。 | 545 |
 
-### xtask（3 个文件，867 行）
+### xtask（7 个文件，2085 行）
 
 > 路径前缀：`crates/xtask/src/`
 
 | 文件 | 职责 | 行数 |
 |---|---|---:|
-| `main.rs` | 仓库工具：生成并校验 `docs/FILE_INDEX.md` 的模块树索引与内置资源清单，检查首行职责完整性与超长文件提醒。 | 407 |
+| `main.rs` | 仓库工具：生成并校验 `docs/FILE_INDEX.md` 索引，并执行架构红线与文档引用静态校验。 | 409 |
+| `lint.rs` | 架构红线与文档引用静态校验：检查零外部依赖、内核纯度、分层方向、文档路径、子模块导航与路线图状态词。 | 413 |
+| `lint/docs.rs` | 文档引用完整性校验：检查 Markdown 行内反引号中的路径、花括号展开与 `.rs::symbol` 符号存在性。 | 237 |
+| `lint/scan.rs` | Rust 源码轻量词法裁剪：去除注释与字符串内容、跳过 `#[cfg(test)]` 项并提取 `crate::` 顶层引用。 | 312 |
+| `lint/tests.rs` | `xtask lint` 静态红线校验单元测试：覆盖全部 7 项规则的通过/拦截分支与词法边界。 | 254 |
 | `render.rs` | 内置资源摘要提取与 `docs/FILE_INDEX.md` Markdown 索引渲染。 | 277 |
 | `tests.rs` | 仓库工具 `xtask` 单元测试：首行校验、模块树排序、资源摘要提取、转义、CRLF 拼接、符号链接跳过与参数解析。 | 183 |
 
