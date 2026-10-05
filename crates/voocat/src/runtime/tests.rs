@@ -21,6 +21,8 @@ mod mod_tools;
 mod mods;
 mod onboard;
 mod peers;
+mod terrain;
+mod terrain_control;
 
 /// 假窗口背后的脚本：测试往里塞事件，窗口倒出来；弹过几次菜单、被挪到过哪里也记在这里。
 #[derive(Default)]
@@ -150,10 +152,12 @@ pub(super) fn app(
         cursor_warned: false,
         idle_warned: false,
         snapshot_warned: false,
+        tracked_warned: false,
         peer_warned: false,
         cursor_override: None,
         focus_dirty: false,
         last_snapshot: MonoMs(0),
+        last_fast_poll: None,
         usage_log: None,
         usage_lock: None,
         last_hub_check: MonoMs(0),
@@ -164,6 +168,7 @@ pub(super) fn app(
         idle_override: None,
         focus_override: None,
         clock_override,
+        windows_override: None,
         password_override: None,
         last_password_check: MonoMs(0),
         last_password_focus: false,
@@ -362,6 +367,7 @@ fn tray_menu_quit_exits_and_settings_dialog_applies_patch() {
             volume: 65,
             muted: false,
             wander: whisker_core::behavior::WanderFrequency::Normal,
+            window_terrain: false,
         },
     )
     .unwrap();
@@ -370,6 +376,7 @@ fn tray_menu_quit_exits_and_settings_dialog_applies_patch() {
     assert_eq!(reply["ok"], true, "{reply}");
     assert_eq!(reply["volume"], 65);
     assert_eq!(reply["wander"], "normal");
+    assert_eq!(reply["window_terrain"], false);
     assert_eq!(app_cfg.settings.effective_volume(), 65);
     assert_eq!(
         app_cfg.world.wander(),

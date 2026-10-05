@@ -140,6 +140,8 @@ struct App {
     idle_warned: bool,
     /// 窗口快照枚举失败已经报过一次。
     snapshot_warned: bool,
+    /// 快通道单窗查询失败已经报过一次。
+    tracked_warned: bool,
     /// 同伴在场心跳写入失败已经报过一次。
     peer_warned: bool,
     /// 测试注入的光标位置与失效时刻。
@@ -147,6 +149,8 @@ struct App {
     /// 钩子报过“前台窗口换了”，下一拍要去查。
     focus_dirty: bool,
     last_snapshot: MonoMs,
+    /// 上次 100ms 快通道单窗查询的窗口句柄与单调时刻（切换目标窗时立即轮询新句柄）。
+    last_fast_poll: Option<(u64, MonoMs)>,
     /// 抢到传感器中枢角色时才有，负责把焦点时段落盘。
     usage_log: Option<crate::usage_log::UsageLog>,
     /// 中枢的命名锁。要跟着实例活到退出，一放手别的实例就能抢走角色。
@@ -167,6 +171,8 @@ struct App {
     focus_override: Option<(String, String, MonoMs)>,
     /// 测试注入的时区偏移与失效时刻。把本地时间挪到别的时间段，验早饭午饭的问候。
     clock_override: Option<(i32, MonoMs)>,
+    /// 测试注入的可见窗口列表（Z 序从前到后），优先于慢通道快照与快通道单窗查询。
+    windows_override: Option<Vec<whisker_core::perceive::WindowInfo>>,
     /// 测试注入的密码框焦点开关，优先于 UI Automation 查询。
     password_override: Option<bool>,
     /// 上次查密码框焦点的单调时刻与结果，变了才发事件。
@@ -425,10 +431,12 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         cursor_warned: false,
         idle_warned: false,
         snapshot_warned: false,
+        tracked_warned: false,
         peer_warned: false,
         cursor_override: None,
         focus_dirty: true,
         last_snapshot: MonoMs(0),
+        last_fast_poll: None,
         usage_log: None,
         usage_lock: None,
         last_hub_check: started,
@@ -439,6 +447,7 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         idle_override: None,
         focus_override: None,
         clock_override: None,
+        windows_override: None,
         password_override: None,
         last_password_check: MonoMs(0),
         last_password_focus: false,
@@ -472,7 +481,9 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         next_onboard_ping_id: 1,
         last_onboard_ui: whisker_platform::onboard::OnboardUiMode::Hidden,
     };
+    app.world.note_mono(started);
     app.world.set_wander(app.settings.wander);
+    let _ = app.world.set_window_terrain(app.settings.window_terrain);
     app.try_become_hub(false);
     app.note_mod_reports(&mod_reports);
     app.apply_mod_look();

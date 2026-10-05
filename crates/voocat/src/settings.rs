@@ -39,6 +39,8 @@ pub struct AppSettings {
     /// 自主散步频率：off | rare | normal。
     #[serde(with = "wander_serde")]
     pub wander: WanderFrequency,
+    /// 是否启用窗口顶边单向平台与 100ms 快通道跟踪（旧配置缺省时为 `true`）。
+    pub window_terrain: bool,
 }
 
 impl Default for AppSettings {
@@ -47,6 +49,7 @@ impl Default for AppSettings {
             volume: 80,
             muted: false,
             wander: WanderFrequency::default(),
+            window_terrain: true,
         }
     }
 }
@@ -205,18 +208,43 @@ pub struct ApplyOutcome {
 
 /// 把设置面板返回的变更集落盘，返回需要运行时热重载或执行的后续信号。
 /// 单项失败记进 warnings，不阻止其余已确认项生效。
-pub fn apply_patch(dirs: &AppDirs, platform: &dyn Platform, patch: &SettingsPatch) -> ApplyOutcome {
+pub fn apply_patch(
+    dirs: &AppDirs,
+    platform: &dyn Platform,
+    current: &AppSettings,
+    patch: &SettingsPatch,
+) -> ApplyOutcome {
+    let mut load_warning = None;
+    let existing = match load(dirs) {
+        Ok(s) => s,
+        Err(e) => {
+            let kept = if e.kind() == io::ErrorKind::InvalidData {
+                let msg = crate::crash::quarantine_broken(&path(dirs));
+                format!("；{msg}")
+            } else {
+                String::new()
+            };
+            load_warning = Some(format!(
+                "读取既有设置失败，窗顶地形沿用当前内存值：{e}{kept}"
+            ));
+            current.clone()
+        }
+    };
     let mut outcome = ApplyOutcome {
         settings: AppSettings {
             volume: patch.volume.min(100),
             muted: patch.muted,
             wander: patch.wander,
+            window_terrain: existing.window_terrain,
         },
         ..Default::default()
     };
+    if let Some(w) = load_warning {
+        outcome.warnings.push(w);
+    }
 
     if let Err(e) = save(dirs, &outcome.settings) {
-        outcome.warnings.push(format!("保存音量设置失败：{e}"));
+        outcome.warnings.push(format!("保存应用设置失败：{e}"));
     }
 
     let llm_cfg = crate::llm_config::LlmConfig {
@@ -391,14 +419,17 @@ mod tests {
             volume: 35,
             muted: true,
             wander: WanderFrequency::Off,
+            window_terrain: false,
         };
         assert_eq!(updated.effective_volume(), 0);
         save(&dirs, &updated).unwrap();
         assert_eq!(load(&dirs).unwrap(), updated);
 
-        // 旧版 settings.toml 缺少 wander 字段时应兼容默认 Rare。
+        // 旧版 settings.toml 缺少 wander / window_terrain 字段时应兼容默认值。
         std::fs::write(path(&dirs), "volume = 50\nmuted = false\n").unwrap();
-        assert_eq!(load(&dirs).unwrap().wander, WanderFrequency::Rare);
+        let legacy = load(&dirs).unwrap();
+        assert_eq!(legacy.wander, WanderFrequency::Rare);
+        assert!(legacy.window_terrain);
 
         // 非法 wander 值应报错。
         std::fs::write(path(&dirs), "wander = \"fast\"\n").unwrap();
@@ -408,6 +439,7 @@ mod tests {
             volume: 101,
             muted: false,
             wander: WanderFrequency::Normal,
+            window_terrain: true,
         };
         assert_eq!(
             save(&dirs, &bad).unwrap_err().kind(),
@@ -420,6 +452,15 @@ mod tests {
     fn apply_patch_persists_llm_volume_autostart_and_reminders() {
         let dirs = temp_dirs("patch");
         let platform = FakeAutostartPlatform::new(false);
+        // 预先关闭窗顶地形，验证设置面板保存其他字段时不会将其静默重置为 true。
+        save(
+            &dirs,
+            &AppSettings {
+                window_terrain: false,
+                ..AppSettings::default()
+            },
+        )
+        .unwrap();
         // 先写入一条旧提醒和一个旧密钥，验证保留原密钥与删旧增新。
         crate::llm_config::save(
             &dirs,
@@ -466,7 +507,7 @@ mod tests {
             start_new_instance: false,
             stop_instance_ids: vec![],
         };
-        let outcome = apply_patch(&dirs, &platform, &patch);
+        let outcome = apply_patch(&dirs, &platform, &AppSettings::default(), &patch);
         assert!(outcome.warnings.is_empty(), "{:?}", outcome.warnings);
         assert!(outcome.llm_changed);
         assert!(outcome.reminders_changed);
@@ -476,6 +517,7 @@ mod tests {
                 volume: 55,
                 muted: false,
                 wander: WanderFrequency::Off,
+                window_terrain: false,
             }
         );
         assert!(platform.autostart_status().unwrap());
@@ -498,6 +540,22 @@ mod tests {
         assert_eq!(view.wander, WanderFrequency::Off);
         assert_eq!(view.reminders.len(), 1);
         assert_eq!(view.instances.len(), 1);
+        // 磁盘 settings.toml 损坏时应隔离留证并沿用内存中的 current.window_terrain，而非重置为 true。
+        std::fs::write(path(&dirs), "volume = not_a_toml_value").unwrap();
+        let current = AppSettings {
+            window_terrain: false,
+            ..AppSettings::default()
+        };
+        let corrupt_out = apply_patch(&dirs, &platform, &current, &patch);
+        assert!(!corrupt_out.warnings.is_empty());
+        assert!(!corrupt_out.settings.window_terrain);
+        assert!(!load(&dirs).unwrap().window_terrain);
+        let has_quarantine = std::fs::read_dir(dirs.config_dir())
+            .unwrap()
+            .filter_map(Result::ok)
+            .any(|e| e.file_name().to_string_lossy().contains("broken"));
+        assert!(has_quarantine, "损坏的 settings.toml 应被隔离备份");
+
         let _ = std::fs::remove_dir_all(&dirs.home);
     }
 }

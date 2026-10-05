@@ -8,6 +8,7 @@ use whisker_core::{
     event::Event,
     geom::Rect,
     perceive::WindowInfo,
+    terrain::{FAST_POLL_MS, TrackedWindow},
     time::MonoMs,
 };
 use whisker_platform::info::{Monitor, RawWindow};
@@ -67,6 +68,71 @@ impl App {
             let peers = self.sync_peers(mono);
             events.push(Event::Peers(peers));
         }
+        // 先同步单调时钟（仅向前推进，不影响 dt），避免前移的 `Windows` 拿到过期的 `last_mono` 绕过稳定门控。
+        self.world.note_mono(mono);
+        // `terrain_recheck` 仅触发慢通道窗口快照，不污染 `focus_dirty`（避免无谓查询前台与 UIA 密码框）。
+        let terrain_recheck = self.world.take_terrain_recheck();
+        let was_focus_dirty = self.focus_dirty;
+        let snapshot_due = mono.0.saturating_sub(self.last_snapshot.0) >= SNAPSHOT_EVERY_MS;
+        // 密码框焦点排在 `WindowTracked`/`Focus`/`Windows`/`Observe` 之前，避免同拍切入密码框时先发出 `Speak`/`Flavor`。
+        let password_due = was_focus_dirty
+            || mono.0.saturating_sub(self.last_password_check.0) >= PASSWORD_POLL_MS;
+        if password_due {
+            self.last_password_check = mono;
+            let focused = match self.password_override {
+                Some(v) => v,
+                None => self.platform.focused_is_password().unwrap_or(false),
+            };
+            if focused != self.last_password_focus {
+                self.last_password_focus = focused;
+                events.push(Event::PasswordFocus { focused, now: mono });
+            }
+        }
+        // 快通道（100ms）与慢通道（前台/3s 窗口快照）排在 `Observe` 之前，确保同拍全屏与支撑判定看到最新窗口。
+        self.poll_tracked_window(events, mono);
+        if was_focus_dirty || snapshot_due {
+            self.focus_dirty = false;
+            // 测试注入优先，其次才是真实前台。注入有效期内不被真实前台冲掉。
+            let injected = self
+                .focus_override
+                .as_ref()
+                .filter(|(_, _, until)| mono <= *until)
+                .map(|(exe, title, _)| (exe.clone(), title.clone(), 0));
+            let focus = match injected {
+                Some((exe, title, pid)) => {
+                    let info = apps::classify(&exe, &title);
+                    Some((info.name, title, info.category, pid, None))
+                }
+                None => foreground_now(self),
+            };
+            if let Some((exe, title, category, pid, rect)) = focus {
+                events.push(Event::Focus {
+                    exe,
+                    title,
+                    category,
+                    pid,
+                    rect,
+                    now: self.clock.unix(),
+                });
+            }
+        }
+        if was_focus_dirty || snapshot_due || terrain_recheck {
+            self.last_snapshot = mono;
+            match self.snapshot() {
+                Ok(windows) => {
+                    self.snapshot_warned = false;
+                    events.push(Event::Windows(windows));
+                }
+                Err(e) => {
+                    // 枚举失败就留着上一张快照。交一张空表会把上一张好的冲掉，全屏判断跟着失灵。只报一次。
+                    if !self.snapshot_warned {
+                        self.snapshot_warned = true;
+                        self.logger
+                            .warn("run", &format!("枚举可见窗口失败，沿用上一张快照：{e}"));
+                    }
+                }
+            }
+        }
         // 测试注入优先，其次是系统报告的空闲时长。
         let idle_ms = self
             .idle_override
@@ -90,62 +156,6 @@ impl App {
             idle_ms,
             offset_secs: self.local_offset(mono),
         });
-        let password_due = self.focus_dirty
-            || mono.0.saturating_sub(self.last_password_check.0) >= PASSWORD_POLL_MS;
-        if password_due {
-            self.last_password_check = mono;
-            let focused = match self.password_override {
-                Some(v) => v,
-                None => self.platform.focused_is_password().unwrap_or(false),
-            };
-            if focused != self.last_password_focus {
-                self.last_password_focus = focused;
-                events.push(Event::PasswordFocus { focused, now: mono });
-            }
-        }
-        let snapshot_due = mono.0.saturating_sub(self.last_snapshot.0) >= SNAPSHOT_EVERY_MS;
-        if !self.focus_dirty && !snapshot_due {
-            return;
-        }
-        self.focus_dirty = false;
-        self.last_snapshot = mono;
-        // 测试注入优先，其次才是真实前台。注入有效期内不被真实前台冲掉。
-        let injected = self
-            .focus_override
-            .as_ref()
-            .filter(|(_, _, until)| mono <= *until)
-            .map(|(exe, title, _)| (exe.clone(), title.clone(), 0));
-        let focus = match injected {
-            Some((exe, title, pid)) => {
-                let info = apps::classify(&exe, &title);
-                Some((info.name, title, info.category, pid, None))
-            }
-            None => foreground_now(self),
-        };
-        if let Some((exe, title, category, pid, rect)) = focus {
-            events.push(Event::Focus {
-                exe,
-                title,
-                category,
-                pid,
-                rect,
-                now: self.clock.unix(),
-            });
-        }
-        match self.snapshot() {
-            Ok(windows) => {
-                self.snapshot_warned = false;
-                events.push(Event::Windows(windows));
-            }
-            Err(e) => {
-                // 枚举失败就留着上一张快照。交一张空表会把上一张好的冲掉，全屏判断跟着失灵。只报一次。
-                if !self.snapshot_warned {
-                    self.snapshot_warned = true;
-                    self.logger
-                        .warn("run", &format!("枚举可见窗口失败，沿用上一张快照：{e}"));
-                }
-            }
-        }
     }
 
     /// 写入本实例在场心跳并读取合并后的同伴列表。
@@ -196,8 +206,60 @@ impl App {
             .unwrap_or_else(|| self.platform.local_offset_secs(self.clock.unix()))
     }
 
+    /// 快通道 100ms 单窗查询：仅在 `tracked_window()` 非空时调用，失败沿用旧态并只记一次告警。
+    fn poll_tracked_window(&mut self, events: &mut Vec<Event>, mono: MonoMs) {
+        let Some(tracked_id) = self.world.tracked_window() else {
+            self.last_fast_poll = None;
+            return;
+        };
+        let due = self.last_fast_poll.is_none_or(|(last_id, last_mono)| {
+            mono >= last_mono
+                && (last_id != tracked_id || mono.0.saturating_sub(last_mono.0) >= FAST_POLL_MS)
+        });
+        if !due {
+            return;
+        }
+        self.last_fast_poll = Some((tracked_id, mono));
+        let result = match &self.windows_override {
+            Some(list) => Ok(list
+                .iter()
+                .find(|w| w.id == tracked_id)
+                .map(|w| TrackedWindow {
+                    id: w.id,
+                    pid: w.pid,
+                    rect: w.rect,
+                    visible: true,
+                    minimized: w.minimized,
+                    cloaked: false,
+                })),
+            None => self.platform.window_rect(tracked_id),
+        };
+        match result {
+            Ok(state) => {
+                self.tracked_warned = false;
+                events.push(Event::WindowTracked {
+                    id: tracked_id,
+                    state,
+                    now: mono,
+                });
+            }
+            Err(e) => {
+                if !self.tracked_warned {
+                    self.tracked_warned = true;
+                    self.logger.warn(
+                        "run",
+                        &format!("查询跟踪窗口 {tracked_id} 失败，沿用上一状态：{e}"),
+                    );
+                }
+            }
+        }
+    }
+
     /// 可见窗口快照，顺带分好类、标出全屏的。枚举失败时把平台的错误原样交出去。
-    fn snapshot(&self) -> io::Result<Vec<WindowInfo>> {
+    pub(super) fn snapshot(&self) -> io::Result<Vec<WindowInfo>> {
+        if let Some(list) = &self.windows_override {
+            return Ok(list.clone());
+        }
         let raw = self.platform.visible_windows()?;
         Ok(raw
             .iter()

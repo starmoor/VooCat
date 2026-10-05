@@ -49,6 +49,8 @@
 | ID-24 | `JumpRejectReason` 结构化拒绝原因 | P1 | S | `whisker-core::behavior::jump`、`voocat::runtime::control`；将 `request_jump` 返回的静态中文错误字符串替换为无分配枚举 `JumpRejectReason`（如 `PhysicalActive`/`SupportLost`/`Onboard`/`PrivacyCover`/`NoTarget`/`NoArc`/`EnvelopeOut`），`Display` 保持中文并让 `sim-jump --json` 与回归测试可稳定机器断言。 |
 | ID-25 | 随窗平移轻度惯性稳身微姿 | P2 | S | `whisker-core::world::terrain`、`behavior`；当猫站在窗顶随窗平移（`dx != 0` 且在 400px 护栏内）时，向 `RigBlender` 或 `BehaviorState` 注入极轻的反向倾身与翘尾平衡脉冲（按 `scale` 归一化且上限克制），让“踩在移动窗口上稳住身子”更有灵动感而不触发 `Held`。 |
 
+| ID-26 | `sim-windows --file <path>` 加载地形 JSON fixture | P1 | S | `voocat::commands::control`；远端 Windows 经 `scripts/dev.sh run` 跨 bash → SSH → PowerShell → Win32 传参时内联多窗口 JSON 极易踩引号转义坑。为 `sim-windows` 增加 `--file`（支持 `-` 读 stdin，沿用 64 KiB 上限，零运行时与管道协议改动），搭配 `scripts/dev.sh put` 与 `ID-22`（`dump-terrain`）一键回放真实桌面快照。 |
+
 ## 已吸收（留档参考）
 
 - **`pending_flavor` 绑定来源动作**（源自 R9b 二轮独立审查）：已在 `b309626` 直接落地为 `Option<(Behavior, SpeechCue)>`，切动作或过期后自动失效。

@@ -468,7 +468,9 @@ impl BehaviorState {
     /// 编排回窝睡觉计划：地面走 `Plan[Yawn?, Walk(Nest), Sleep]`；窗顶优先 `Plan[Walk(takeoff)?, Jump(WorkFloor), Walk(Nest), Sleep]`，够不到则原地 `Plan[Yawn?, Sleep]`（不覆写窝坐标）。
     fn start_sleep_plan(&mut self, now: MonoMs, ctx: &Context) {
         self.runner.plan.clear();
-        let target: Point = clamp_point(self.nest, &ctx.work, &ctx.window);
+        let mut target: Point = clamp_point(self.nest, &ctx.work, &ctx.window);
+        // 兼容旧版存档（R9b 窝底留白 24px）或外部 restore 留下的非地面 y，防止 grounded_bounds 锁死 y 导致 Walk(Nest) 永不抵达。
+        target.y = super::floor_y(&ctx.work, &ctx.window);
         let walk_step = PlanStep::new(
             Behavior::Walk,
             ActionPayload::walk(target, WalkPurpose::Nest),

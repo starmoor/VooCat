@@ -513,3 +513,52 @@ fn autonomous_jump_respects_gates_and_sleep_on_low_window_jumps_down() {
     w.handle(Event::Tick { now: MonoMs(t) });
     assert_eq!(w.behavior(), Behavior::Idle);
 }
+
+#[test]
+fn restore_aligns_legacy_nest_y_and_taskbar_growth_mid_walk_still_sleeps() {
+    let mut w = world_on_floor(300);
+    let expected_y = floor_y(&WORK, &w.rect());
+    let mut snap = w.snapshot();
+    snap.pos = Point::new(300, expected_y - 24);
+    snap.nest = Point::new(1200, expected_y - 24);
+    w.restore(snap);
+    assert_eq!(
+        w.snapshot().nest.y,
+        expected_y,
+        "旧存档 nest.y 应自动对齐 floor_y"
+    );
+
+    // 犯困后应开始走回远处的窝。
+    w.stats.apply_deltas(&[Delta {
+        stat: Stat::Fatigue,
+        amount: 100.0,
+    }]);
+    let mut t = 100u64;
+    for _ in 0..40 {
+        t += 100;
+        w.handle(Event::Tick { now: MonoMs(t) });
+        if w.behavior() == Behavior::Walk {
+            break;
+        }
+    }
+    assert_eq!(w.behavior(), Behavior::Walk);
+
+    // 走回窝途中任务栏增高 60px，Walk 目标应自动夹回新地面线并最终入睡。
+    let new_work = Rect::new(0, 0, 1920, 980);
+    w.handle(Event::Layout {
+        size: WIN_SIZE,
+        work: new_work,
+        areas: vec![new_work],
+        head_offset: Point::new(96, 96),
+        scale: 1.0,
+    });
+    for _ in 0..400 {
+        t += 100;
+        w.handle(Event::Tick { now: MonoMs(t) });
+        if w.behavior() == Behavior::Sleep {
+            break;
+        }
+    }
+    assert_eq!(w.behavior(), Behavior::Sleep);
+    assert_eq!(w.pos.y, floor_y(&new_work, &w.rect()));
+}

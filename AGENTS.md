@@ -12,18 +12,18 @@
 |---|---|---|
 | 猫的外观、耳朵、脸、特效、变换 | `crates/whisker-render/src/cat.rs`、`canvas.rs`、`scene.rs`、`look.rs` | `cargo test -p whisker-render` |
 | 2D 骨骼、IK、弹簧惯性、姿态字段 | `crates/whisker-core/src/rig.rs`、`rig/{ik,blender}.rs`、`pose.rs` | `cargo test -p whisker-core` |
-| 行为状态机（15 种：含 `Held`/`Drop`/`Groom`/`Yawn`、`ChaseCursor`/`ChasePeer`） | `crates/whisker-core/src/behavior.rs`、`behavior/{spec,state,select,step,physical,poses,micro,micro_specs,micro_poses,modulate,wander,geom,tests,micro_tests}.rs` | `cargo test -p whisker-core behavior` |
+| 行为状态机（16 种：含 `Held`/`Drop`/`Jump`/`Groom`/`Yawn`、`ChaseCursor`/`ChasePeer`） | `crates/whisker-core/src/behavior.rs`、`behavior/{spec,state,select,step,physical,drop,jump,jump_arc,poses,micro,micro_specs,micro_poses,modulate,wander,geom,tests,micro_tests}.rs` | `cargo test -p whisker-core behavior` |
 | 动作系统设计（R9b：`Held`/`Drop`/`MicroAction`） | `docs/ACTION_SYSTEM.md` | R9b 已实现（见 `behavior/` 与 `default-lines`） |
-| 跳跃与窗口地形设计（R9c/R9d） | `docs/TERRAIN_AND_JUMP.md` | 文档设计（待 R9c 实现） |
+| 跳跃与窗口地形设计（R9c/R9d） | `docs/TERRAIN_AND_JUMP.md` | R9c 已实现（见 `terrain.rs`、`behavior/jump*.rs`、`world/terrain.rs`） |
 | 创意与候选任务队列 | `docs/IDEAS.md` | 纯文档（按需追加，不代表已排期） |
-| 主状态机、帧率、拖拽与下落调度 | `crates/whisker-core/src/world.rs`、`world/{events,helpers,pose}.rs`、`world/tests/{action,action_flavor}.rs`、`event.rs`、`effect.rs` | `cargo test -p whisker-core world` |
+| 主状态机、帧率、地形与拖拽下落调度 | `crates/whisker-core/src/world.rs`、`world/{events,helpers,pose,terrain}.rs`、`terrain.rs`、`terrain/{query,tests}.rs`、`world/tests/{action,action_flavor,terrain_jump,terrain_jump_edge}.rs`、`event.rs`、`effect.rs` | `cargo test -p whisker-core world` |
 | 分段视线、输密码捂眼与偷瞄 | `crates/whisker-core/src/gaze.rs` | `cargo test -p whisker-core gaze` |
 | 数值、心思、提醒、感知与软件分类 | `crates/whisker-core/src/stats.rs`、`mind.rs`、`perceive.rs`、`apps.rs` | `cargo test -p whisker-core` |
 | 首次开箱五幕、道具与输入浮窗 | `crates/whisker-core/src/onboard.rs`、`whisker-render/src/props.rs`、`voocat/src/onboard.rs`、`whisker-platform-win/src/onboard_input.rs` | `cargo test -p whisker-core onboard` |
 | 大模型对话、工具、失败文案、记忆 | `crates/voocat/src/runtime/brain.rs`、`context.rs`、`llm_config.rs`、`llm_fail.rs`、`whisker-llm/src/` | `cargo test -p voocat --bin voocat brain` |
 | mod 沙箱、钩子、打包、内置台词 | `crates/whisker-mod/src/`、`voocat/src/runtime/mods.rs`、`voocat/src/runtime/tests/flavor.rs`、`voocat/builtin/default-lines/` | `cargo test -p whisker-mod && cargo test -p voocat --bin voocat runtime::tests::flavor` |
 | 运行时主循环、事件驱动与后台线程 | `crates/voocat/src/runtime/mod.rs`、`driver.rs`、`worker.rs`、`peers.rs` | `cargo test -p voocat --bin voocat runtime` |
-| 控制管道与 `sim-*` 测试注入命令 | `crates/voocat/src/runtime/control.rs`、`whisker-platform/src/framing.rs`、`whisker-platform-win/src/pipe.rs` | `cargo test -p whisker-platform` |
+| 控制管道与 `sim-*` 测试注入命令（含 `sim-windows`/`sim-jump`） | `crates/voocat/src/runtime/control.rs`、`control/parse.rs`、`whisker-platform/src/framing.rs`、`whisker-platform-win/src/pipe.rs` | `cargo test -p whisker-platform` |
 | 命令行子命令与 headless 出图/压测 | `crates/voocat/src/cli.rs`、`crates/voocat/src/commands/` | `cargo test -p voocat --bin voocat` |
 | Windows 窗口、DPI/多屏、托盘、钩子 | `crates/whisker-platform-win/src/window.rs`、`monitors.rs`、`tray.rs`、`hooks.rs`、`platform.rs` | `cargo check --target x86_64-pc-windows-gnu -p voocat` |
 | Win32 原生辅助窗（暂为 96-DPI） | `crates/whisker-platform-win/src/settings_dialog.rs`、`debug_window.rs`、`onboard_input.rs` | `cargo check --target x86_64-pc-windows-gnu -p voocat` |
@@ -38,7 +38,8 @@
 | `FlavorReason` 枚举 | `FLAVOR_COUNT`、`FlavorReason::ALL`、`FlavorReason::index`（含 `const _` 断言）、`voocat/builtin/default-lines/init.lua`、`context.rs::situation`、`mods.rs::reason_detail`（含单测列表）、`runtime/tests/flavor.rs`、`docs/MODS.md` |
 | `Pose` 姿态角度与视线 | 旋转角一律用**度**（仅相位字段用弧度）；局部 `gaze_x` 须经 `behavior/geom.rs::local_to_pose_gaze_x` 对齐 `RigPose::from_pose` 镜像 |
 | `PasswordFocus` 隐私门控 | `suppresses_password_cover`、`cover.set_password_focus`、`sync_password_cover`、`world/events.rs`（`Observe`/`PasswordFocus`/`Perform`）、`world/helpers.rs`（`step_actions`/`try_emit_flavor`）、`world.rs`（朝向/注视/骨骼清零）、`world/pose.rs`、`driver.rs::can_show_flavor` |
-| 同 `mono` 事件顺序 | `Event::Observe` 必须在 `Event::Tick` 之前入队，确保 `mind.observe` 先于 `Flavor` 仲裁且不双倍步进 |
+| 同 `mono` 事件顺序 | 先调 `World::note_mono(mono)` 同步单调时钟；入队顺序必须为 `Event::PasswordFocus` → `Event::WindowTracked` → `Event::Focus` → `Event::Windows` → `Event::Observe` → `Event::Tick`，确保隐私门控先于 `Speak`/`Flavor`、全屏与支撑判定先于 `mind.observe` 且不双倍步进 |
+| `AppSettings` 新增字段 | `voocat/src/settings.rs::apply_patch` 必须先 `load(dirs)`（失败时沿用内存 `current`，`InvalidData` 先 `quarantine_broken`）保留 `SettingsPatch` 未覆盖的字段（如 `window_terrain`），并在 `cli.rs`（含全局 `--json` 防冲突）、`commands/settings.rs`、`runtime/mod.rs`（启动初始化）、`runtime/driver.rs::apply_world_settings`、`runtime/status.rs`、`runtime/control.rs`（`ReloadSettings`）同步暴露 |
 
 ## 命令
 

@@ -31,6 +31,8 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   sim-session         测试用：注入锁屏等事件，--what lock|unlock|connect|disconnect|suspend|resume|boot [--ago-ms 毫秒]
   sim-clock           测试用：把时区偏移整个换成 --offset-secs 秒，28800 是北京时间 [--secs 600]
   sim-password        测试用：注入密码框焦点信号，on|off [--id 实例]
+  sim-windows         测试用：注入可见窗口列表（Z 序从前到后）或清除，--windows JSON数组 | --clear [--id 实例]
+  sim-jump            测试用：无视 1200ms 稳定门控发起 1-hop 跳跃，[--target 窗口ID，0表地面] [--id 实例]
   sim-onboard         测试用：启动或跳转开箱幕次，[--act package|flee|calm|nameplate|call|settle] [--replay]
   sim-text            测试用：向第三幕铭牌注入输入，[--text 字] [--confirm] [--focus] [--skip]
   sim-call            测试用：向第四幕呼叫喵星注入提交，[--planet glm|deepseek|custom] [--key 密钥] [--base-url 地址] [--model 模型] [--keep] [--skip]
@@ -51,7 +53,7 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   reminder remove     删一条：--id 提醒编号，形如 r123
                       加完删完通知实例重读提醒，实例用 --instance 选，默认 cat-1
   settings show       查看当前音量、开机自启与大模型配置
-  settings set        修改设置：--volume 0..100 --muted on|off --wander off|rare|normal --autostart on|off --llm-enabled on|off --provider glm|deepseek|custom --model 名 --base-url 地址 --api-key 密钥 [--id 实例]
+  settings set        修改设置：--volume 0..100 --muted on|off --wander off|rare|normal --window-terrain on|off --autostart on|off --llm-enabled on|off --provider glm|deepseek|custom --model 名 --base-url 地址 --api-key 密钥 [--id 实例]
   instance list       列出已知与运行中的宠物实例
   instance start      拉起新实例，不给 --id 时自动分配下一个 cat-N
   instance stop       停止指定实例：--id 实例名
@@ -105,6 +107,10 @@ pub fn runtime_failure(error: &io::Error, json: bool) -> i32 {
 impl Opts {
     /// `options` 是带值的选项名，`flags` 是开关。带值选项后面必须紧跟一个不以 `--` 开头的值。
     pub fn parse(args: &[&str], options: &[&str], flags: &[&str]) -> Result<Opts, String> {
+        debug_assert!(
+            !options.contains(&"json") && !flags.contains(&"json"),
+            "全局 --json 标志在 dispatch 阶段已剥离，子命令不得声明同名选项"
+        );
         let mut values = Vec::new();
         let mut switches = Vec::new();
         let mut i = 0;
@@ -298,6 +304,7 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
                         "volume",
                         "muted",
                         "wander",
+                        "window-terrain",
                         "autostart",
                         "llm-enabled",
                         "provider",
@@ -310,7 +317,7 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
                 json,
             ),
             _ => Err(
-                "用法：voocat settings show | set [--volume 0..100] [--muted on|off] [--wander off|rare|normal] [--autostart on|off] [--llm-enabled on|off] [--provider glm|deepseek|custom] [--model 名] [--base-url 地址] [--api-key 密钥] [--id 实例]"
+                "用法：voocat settings show | set [--volume 0..100] [--muted on|off] [--wander off|rare|normal] [--window-terrain on|off] [--autostart on|off] [--llm-enabled on|off] [--provider glm|deepseek|custom] [--model 名] [--base-url 地址] [--api-key 密钥] [--id 实例]"
                     .into(),
             ),
         },
@@ -467,6 +474,16 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
             let opts = Opts::parse(rest, &["id"], &[])?;
             settle(commands::control::sim_password(state, &opts, json), json)
         }
+        Some("sim-windows") => run_command(
+            commands::control::sim_windows,
+            &Opts::parse(&tail, &["id", "windows"], &["clear"])?,
+            json,
+        ),
+        Some("sim-jump") => run_command(
+            commands::control::sim_jump,
+            &Opts::parse(&tail, &["id", "target"], &[])?,
+            json,
+        ),
         Some("sim-session") => run_command(
             commands::control::sim_session,
             &Opts::parse(&tail, &["id", "what", "ago-ms"], &[])?,
@@ -521,136 +538,4 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn values_flags_and_errors() {
-        let parse = |args: &[&str]| Opts::parse(args, &["id", "x", "y", "out"], &["headless"]);
-        // 负数是值，不是选项。
-        let o = parse(&["--x", "-5", "--y", "3"]).unwrap();
-        assert_eq!(o.number::<i32>("x").unwrap(), Some(-5));
-        assert!(parse(&["--headless"]).unwrap().has("headless"));
-        // 带值选项缺值、撞上另一个选项，都报错，不悄悄退回默认值。
-        assert!(parse(&["--out"]).is_err());
-        assert!(parse(&["--out", "--id"]).is_err());
-        assert!(parse(&["--nope"]).is_err());
-        assert!(parse(&["extra"]).is_err());
-        // 重复给时以第一次为准。
-        assert_eq!(
-            parse(&["--id", "a", "--id", "b"]).unwrap().get("id"),
-            Some("a")
-        );
-    }
-
-    #[test]
-    fn run_options_edges() {
-        let parse = |args: &[&str]| Opts::parse(args, RUN_VALUES, RUN_FLAGS).unwrap();
-        assert!(run_options(&parse(&["--x", "1"])).is_err());
-        assert_eq!(
-            run_options(&parse(&["--x", "1", "--y", "2"])).unwrap().pos,
-            Some((1, 2))
-        );
-        assert_eq!(run_options(&parse(&[])).unwrap().pos, None);
-        assert!(run_options(&parse(&["--duration", "inf"])).is_err());
-        assert_eq!(
-            run_options(&parse(&["--duration", "-3"])).unwrap().duration,
-            Some(Duration::ZERO)
-        );
-        for bad in ["nan", "0", "-1", "17", "abc"] {
-            assert!(run_options(&parse(&["--scale", bad])).is_err(), "{bad}");
-        }
-        assert_eq!(
-            run_options(&parse(&["--scale", "1.5"])).unwrap().scale,
-            Some(1.5)
-        );
-    }
-
-    #[test]
-    fn exit_codes_follow_the_contract() {
-        // 用法错误上抛，main 记 2。
-        assert!(dispatch(&["status".into(), "--nope".into()]).is_err());
-        assert!(dispatch(&["status".into(), "--out".into()]).is_err());
-        assert!(dispatch(&["run".into(), "--x".into(), "1".into()]).is_err());
-        // 没有实例可问记 4。headless 平台与 Windows 一样报 NotFound。
-        #[cfg(not(windows))]
-        {
-            assert_eq!(dispatch(&["status".into()]).unwrap(), 4);
-            assert_eq!(dispatch(&["--json".into(), "status".into()]).unwrap(), 4);
-        }
-        // --json 放在子命令前后都认。
-        assert_eq!(dispatch(&["version".into(), "--json".into()]).unwrap(), 0);
-        // 数值选项写错、提醒的子命令与选项不对，都是用法错误，在连实例、动文件之前就报出来。
-        let usage_errors: &[&[&str]] = &[
-            &["sim-clock", "--offset-secs", "abc"],
-            &["sim-clock", "--offset-secs", "1", "--secs", "x"],
-            &["sim-password"],
-            &["sim-password", "maybe"],
-            &["sim-password", "--id", "cat-1"],
-            &["sim-session", "--what", "lock", "--ago-ms", "-1"],
-            &["reminder", "nope"],
-            &["reminder", "list", "--instance", "cat-1"],
-            &["reminder", "add", "--text", "hi"],
-            &["reminder", "remove", "--id", "cat-1"],
-            &["reminder", "remove"],
-            // chat 缺话、空话，llm 只认 ping 且不收选项。
-            &["chat"],
-            &["chat", "--text", " \n "],
-            &["chat", "--nope"],
-            &["llm"],
-            &["llm", "ping", "--nope"],
-            &["settings"],
-            &["settings", "nope"],
-            &["settings", "show", "--nope"],
-            &["settings", "set"],
-            &["settings", "set", "--volume", "120"],
-            &["settings", "set", "--muted", "maybe"],
-            &["settings", "set", "--wander", "always"],
-            &["instance"],
-            &["instance", "nope"],
-            &["instance", "stop"],
-            &["instance", "start", "--id", ".."],
-            &["bench", "--hours", "0"],
-            &["bench", "--hours", "200"],
-            &["bench", "--frames", "0"],
-            &["bench", "--scale", "5"],
-        ];
-        // mod 的三个子命令：check 要给目录，list 与 reload 不收位置参数；sim-tool 要给名字。
-        let mod_usage_errors: &[&[&str]] = &[
-            &["mod"],
-            &["mod", "nope"],
-            &["mod", "check"],
-            &["mod", "check", "--nope"],
-            &["mod", "list", "extra"],
-            &["mod", "import"],
-            &["mod", "export"],
-            &["mod", "export", ".."],
-            &["mod", "import", "x.zip", "--nope"],
-            &["mod", "disable"],
-            &["mod", "enable", ".."],
-            // mod 的子命令选实例只用 --id，与 status、mod list 一致。--instance 是提醒那边的叫法。
-            &["mod", "import", "x.zip", "--instance", "cat-2"],
-            &["mod", "disable", "x", "--instance", "cat-2"],
-            &["mod", "enable", "x", "--instance", "cat-2"],
-            &["sim-tool"],
-            &["sim-tool", "--name", "x", "--args", "not json"],
-            &["sim-tool", "--name", "x", "--args", "[1]"],
-        ];
-        for args in usage_errors.iter().chain(mod_usage_errors) {
-            let args: Vec<String> = args.iter().map(|s| s.to_string()).collect();
-            assert!(dispatch(&args).is_err(), "{args:?}");
-        }
-        // --instance 是实例，--id 是提醒编号，两边各认各的选项。
-        let parse = |args: &[&str], options: &[&str]| Opts::parse(args, options, &[]).is_ok();
-        assert!(parse(&["--instance", "cat-2"], &["id", "instance"]));
-        assert!(parse(
-            &["--instance", "cat-2"],
-            &["text", "every", "from", "to", "instance"]
-        ));
-        assert!(!parse(
-            &["--id", "r1"],
-            &["text", "every", "from", "to", "instance"]
-        ));
-        assert!(!parse(&["--instance", "cat-2"], &["id"]));
-    }
-}
+mod tests;

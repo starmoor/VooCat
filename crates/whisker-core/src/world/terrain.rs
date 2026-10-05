@@ -48,6 +48,11 @@ impl World {
         self.support
     }
 
+    /// 当前是否正处于支撑丢失 240ms 宽限期内（供 `status` 输出与排障）。
+    pub fn support_lost(&self) -> bool {
+        self.support_lost.is_some()
+    }
+
     /// 当前绑定支撑面对应的最新平台段（供 `status` 输出与调试）。
     pub fn support_platform(&self) -> Option<Platform> {
         let id = self.support?;

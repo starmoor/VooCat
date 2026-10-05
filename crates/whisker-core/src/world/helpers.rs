@@ -64,6 +64,11 @@ impl World {
     }
 
     /// 单调推进已见到的最大单调时刻（倒退时忽略，不回写）。
+    /// 同步内核最近已知的单调时钟（仅向前推进，不触发任何 `dt` 积分），供 `Event::Windows` 或热重载前对齐时间戳。
+    pub fn note_mono(&mut self, now: MonoMs) {
+        self.bump_mono(now);
+    }
+
     pub(super) fn bump_mono(&mut self, now: MonoMs) {
         if self.last_mono.is_none_or(|prev| now > prev) {
             self.last_mono = Some(now);

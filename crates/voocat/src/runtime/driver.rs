@@ -505,9 +505,14 @@ impl App {
         };
         self.modal_time += opened.elapsed();
         let patch = patch?;
-        let outcome = crate::settings::apply_patch(&self.dirs, self.platform.as_ref(), &patch);
+        let outcome = crate::settings::apply_patch(
+            &self.dirs,
+            self.platform.as_ref(),
+            &self.settings,
+            &patch,
+        );
         self.settings = outcome.settings;
-        self.world.set_wander(self.settings.wander);
+        self.apply_world_settings();
         for w in outcome.warnings {
             self.logger.warn("settings", &w);
         }
@@ -538,17 +543,36 @@ impl App {
         })
     }
 
+    /// 将当前 `self.settings` 同步到内核；关闭窗顶地形时若猫站在窗顶则立刻执行下落效果。
+    fn apply_world_settings(&mut self) {
+        self.world.note_mono(self.clock.mono());
+        let was_terrain = self.world.window_terrain();
+        self.world.set_wander(self.settings.wander);
+        if !was_terrain && self.settings.window_terrain {
+            self.focus_dirty = true;
+        } else if !self.settings.window_terrain {
+            self.last_fast_poll = None;
+        }
+        for effect in self.world.set_window_terrain(self.settings.window_terrain) {
+            if let Err(e) = self.execute(effect) {
+                self.logger
+                    .warn("settings", &format!("应用窗顶地形设置效果失败：{e}"));
+            }
+        }
+    }
+
     /// 重新读 `settings.toml`。
     pub(super) fn reload_settings(&mut self) -> io::Result<()> {
         self.settings = crate::settings::load(&self.dirs)?;
-        self.world.set_wander(self.settings.wander);
+        self.apply_world_settings();
         self.logger.info(
             "settings",
             &format!(
-                "载入设置：音量 {}% 静音 {} 散步 {}",
+                "载入设置：音量 {}% 静音 {} 散步 {} 窗顶地形 {}",
                 self.settings.volume,
                 self.settings.muted,
-                self.settings.wander.as_str()
+                self.settings.wander.as_str(),
+                self.settings.window_terrain
             ),
         );
         Ok(())

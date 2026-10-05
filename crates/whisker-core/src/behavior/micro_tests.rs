@@ -424,21 +424,23 @@ fn flipped_tail_glance_and_groom_pause_keep_local_gaze_sign() {
 
 #[test]
 fn subpixel_walk_accumulates_remainder_and_moves_at_low_scale() {
-    let mut b = BehaviorState::new(Point::new(100, 752), 5);
     let perception = Perception::new();
     let work = Rect::new(0, 0, 1920, 1040);
-    let terrain = crate::terrain::TerrainMap::new(0, work, Rect::new(0, 0, 48, 72), 0.25);
+    let win = Rect::new(0, 0, 48, 72);
+    let y = super::floor_y(&work, &win);
+    let mut b = BehaviorState::new(Point::new(100, y), 5);
+    let terrain = crate::terrain::TerrainMap::new(0, work, win, 0.25);
     let mut x = 100;
     let ctx_at = |x: i32| Context {
         perception: &perception,
         needs: Needs::default(),
         personality: Personality::default(),
-        window: Rect::new(x, 752, 48, 72),
+        window: Rect::new(x, y, win.w, win.h),
         work,
         scale: 0.25,
         peers: &[],
         terrain: &terrain,
-        support: None,
+        support: Some(crate::terrain::SurfaceId::WorkFloor(0)),
         window_terrain: true,
     };
     // scale=0.25, dt=16ms -> 单拍位移 85 * 0.25 * 0.016 = 0.34px < 0.5px。
@@ -446,7 +448,7 @@ fn subpixel_walk_accumulates_remainder_and_moves_at_low_scale() {
     b.enter_step(
         PlanStep::new(
             Behavior::Walk,
-            Payload::walk(Point::new(140, 752), WalkPurpose::Wander),
+            Payload::walk(Point::new(140, y), WalkPurpose::Wander),
             StepFail::Abort,
         ),
         MonoMs(0),

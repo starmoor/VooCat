@@ -320,8 +320,16 @@ impl BehaviorState {
                 }
             }
             Behavior::Walk => {
-                let Some(to) = self.runner.active.walk_target() else {
+                let Some(raw_to) = self.runner.active.walk_target() else {
                     return (none, StepOutcome::Failed);
+                };
+                // 支撑面有效时将目标夹回 grounded_bounds（防任务栏增高或旧目标 y 导致永不抵达）；
+                // 宽限期内支撑面缺失时保持原目标，避免原地冻结被误判为 arrived。
+                let to = if super::geom::try_current_platform(ctx).is_some() {
+                    let (min_x, max_x, ground_y) = grounded_bounds(ctx);
+                    Point::new(raw_to.x.clamp(min_x, max_x), ground_y)
+                } else {
+                    raw_to
                 };
                 let to_nest = self.runner.active.is_walking_to_nest();
                 let thresh = (6.0 * scale).round().max(1.0) as i64;

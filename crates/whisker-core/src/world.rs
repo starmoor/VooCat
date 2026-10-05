@@ -351,8 +351,18 @@ impl World {
     pub fn restore(&mut self, snapshot: Snapshot) {
         self.stats.restore_needs(snapshot.needs);
         self.personality = snapshot.personality.sanitized();
-        // 窝也要留在活动范围里，显示器拔掉之后猫才不会睡到屏幕外面。
-        self.behavior.nest = self.clamped(snapshot.nest);
+        // 窝也要留在活动范围里，并对齐所在屏的地面线（兼容旧版 R9b 窝底留白 24px 存档）。
+        let mut nest = self.clamped(snapshot.nest);
+        let nest_idx = pick_area_idx(
+            &self.areas,
+            Rect::new(nest.x, nest.y, self.size.x, self.size.y),
+        );
+        let nest_area = self.areas.get(nest_idx).copied().unwrap_or(self.work);
+        nest.y = crate::behavior::floor_y(
+            &nest_area,
+            &Rect::new(nest.x, nest.y, self.size.x, self.size.y),
+        );
+        self.behavior.nest = nest;
         self.pos = self.clamped(snapshot.pos);
         self.behavior
             .cancel_physical(self.last_mono.unwrap_or_default());

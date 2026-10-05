@@ -9,8 +9,9 @@ use whisker_core::{
     event::Event,
     geom::{Point, Rect},
     paths::display_path,
-    perceive::Lifecycle,
+    perceive::{Lifecycle, WindowInfo},
     stats::Action,
+    terrain::{JumpKind, SurfaceId},
     time::MonoMs,
 };
 
@@ -104,6 +105,14 @@ pub(super) enum Control {
     /// 测试用：注入密码框焦点信号。
     SimPassword {
         on: bool,
+    },
+    /// 测试用：注入可见窗口列表（Z 序从前到后）；`None` 表示清除注入。
+    SimWindows {
+        windows: Option<Vec<WindowInfo>>,
+    },
+    /// 测试用：无视稳定门控发起 1-hop 跳跃（`Some(0)` 跳向地面，`None` 自动挑选）。
+    SimJump {
+        target: Option<u64>,
     },
     /// 同伴猫通过控制管道发来的位置通知（也可用于本地测试与联调）。
     PeerPing {
@@ -249,6 +258,7 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
                     "volume": app.settings.volume,
                     "muted": app.settings.muted,
                     "wander": app.settings.wander.as_str(),
+                    "window_terrain": app.settings.window_terrain,
                 })
             }
             Err(e) => error(&format!("设置读不出来：{e}")),
@@ -330,6 +340,73 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
                     "password_focus": on,
                     "cover_phase": app.world.cover_phase().label(),
                 }),
+            }
+        }
+        Control::SimWindows { windows: None } => {
+            app.windows_override = None;
+            app.last_fast_poll = None;
+            let _ = app.world.take_terrain_recheck();
+            let now = app.clock.mono();
+            app.world.note_mono(now);
+            let refreshed = match app.snapshot() {
+                Ok(list) => {
+                    app.snapshot_warned = false;
+                    app.last_snapshot = now;
+                    if let Err(e) = feed_all(app, Event::Windows(list)) {
+                        return error(&format!("恢复真实窗口快照出错：{e}"));
+                    }
+                    true
+                }
+                Err(e) => {
+                    app.focus_dirty = true;
+                    app.logger
+                        .warn("control", &format!("清除窗口注入后刷新快照失败：{e}"));
+                    false
+                }
+            };
+            json!({"ok": true, "cleared": true, "refreshed": refreshed})
+        }
+        Control::SimWindows {
+            windows: Some(list),
+        } => {
+            let count = list.len();
+            app.windows_override = Some(list.clone());
+            app.last_fast_poll = None;
+            let _ = app.world.take_terrain_recheck();
+            let now = app.clock.mono();
+            app.last_snapshot = now;
+            app.world.note_mono(now);
+            match feed_all(app, Event::Windows(list)) {
+                Err(e) => error(&format!("注入窗口列表出错：{e}")),
+                Ok(()) => json!({"ok": true, "count": count, "cleared": false}),
+            }
+        }
+        Control::SimJump { target } => {
+            let now = app.clock.mono();
+            match app.world.request_jump(target, now) {
+                Ok(c) => {
+                    app.last_fast_poll = None;
+                    let kind = match c.kind {
+                        JumpKind::JumpUp => "up",
+                        JumpKind::HopAcross => "hop",
+                        JumpKind::JumpDown => "down",
+                    };
+                    let (target_label, target_window) = match c.target {
+                        SurfaceId::WorkFloor(idx) => (format!("work_floor:{idx}"), None),
+                        SurfaceId::WindowTop { id, .. } => (format!("window:{id}"), Some(id)),
+                    };
+                    json!({
+                        "ok": true,
+                        "kind": kind,
+                        "target_label": target_label,
+                        "target_window": target_window,
+                        "target_seg": c.target_seg,
+                        "takeoff_x": c.takeoff_x,
+                        "land_x": c.land_x,
+                        "land_y": c.land_y,
+                    })
+                }
+                Err(msg) => error(msg),
             }
         }
         Control::PeerPing {

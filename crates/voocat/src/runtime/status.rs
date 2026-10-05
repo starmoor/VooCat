@@ -2,7 +2,11 @@
 //! 这里带出了前台窗口的标题，只留在本机，不能原样交给会出网的地方。
 
 use serde_json::{Value, json};
-use whisker_core::pose::Pose;
+use whisker_core::{
+    pose::Pose,
+    terrain::{Platform, SurfaceId},
+    time::MonoMs,
+};
 
 use super::{App, control::rect_json};
 
@@ -41,6 +45,8 @@ pub(super) fn status(app: &App) -> Value {
         "pose": pose_json(&pose),
         "perception": perception_json(app),
         "behavior": app.world.behavior().label(),
+        "support": support_json(app, mono),
+        "platforms": platforms_json(app, mono),
         "onboard": app
             .world
             .onboard_act()
@@ -57,6 +63,7 @@ pub(super) fn status(app: &App) -> Value {
             "muted": app.settings.muted,
             "effective_volume": app.settings.effective_volume(),
             "wander": app.settings.wander.as_str(),
+            "window_terrain": app.settings.window_terrain,
         }),
         "speech": app.world.speech(mono).map(str::to_string),
         "memory": memory,
@@ -64,6 +71,61 @@ pub(super) fn status(app: &App) -> Value {
         "monitors": monitors,
         "log": app.log_path,
     })
+}
+
+fn surface_json(id: SurfaceId) -> Value {
+    match id {
+        SurfaceId::WorkFloor(idx) => json!({"kind": "work_floor", "area": idx}),
+        SurfaceId::WindowTop { id, pid } => json!({"kind": "window_top", "id": id, "pid": pid}),
+    }
+}
+
+fn platform_json(p: &Platform, stable: bool) -> Value {
+    json!({
+        "surface": surface_json(p.id),
+        "seg": p.seg,
+        "y": p.y,
+        "safe_l": p.safe_l,
+        "safe_r": p.safe_r,
+        "raw_l": p.raw_l,
+        "raw_r": p.raw_r,
+        "stable": stable,
+    })
+}
+
+fn support_json(app: &App, mono: MonoMs) -> Value {
+    let lost = app.world.support_lost();
+    let terrain = app.world.terrain();
+    match app.world.support_platform() {
+        Some(p) => {
+            let mut obj = platform_json(&p, terrain.is_stable(&p, mono));
+            obj["lost"] = json!(lost);
+            obj
+        }
+        None => match app.world.support() {
+            Some(id) => json!({
+                "surface": surface_json(id),
+                "seg": Value::Null,
+                "y": Value::Null,
+                "safe_l": Value::Null,
+                "safe_r": Value::Null,
+                "raw_l": Value::Null,
+                "raw_r": Value::Null,
+                "stable": false,
+                "lost": true,
+            }),
+            None => Value::Null,
+        },
+    }
+}
+
+fn platforms_json(app: &App, mono: MonoMs) -> Vec<Value> {
+    let terrain = app.world.terrain();
+    terrain
+        .platforms()
+        .iter()
+        .map(|p| platform_json(p, terrain.is_stable(p, mono)))
+        .collect()
 }
 
 /// 同伴猫现状。

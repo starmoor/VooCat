@@ -309,6 +309,52 @@ pub fn sim_password(state: Option<&str>, opts: &Opts, json: bool) -> io::Result<
     )
 }
 
+/// 测试用：注入可见窗口列表（Z 序从前到后）或清除注入。
+pub fn sim_windows(opts: &Opts, json: bool) -> io::Result<i32> {
+    let clear = opts.has("clear");
+    let raw = opts.get("windows");
+    if clear == raw.is_some() {
+        return Err(crate::cli::usage(
+            "用法：voocat sim-windows (--windows JSON数组 | --clear) [--id 实例]".into(),
+        ));
+    }
+    let request = if clear {
+        json!({"cmd": "sim-windows", "clear": true})
+    } else {
+        let parsed: serde_json::Value = serde_json::from_str(raw.unwrap_or_default())
+            .map_err(|e| crate::cli::usage(format!("--windows 不是合法 JSON：{e}")))?;
+        if !parsed.is_array() {
+            return Err(crate::cli::usage("--windows 必须是窗口对象数组".into()));
+        }
+        json!({"cmd": "sim-windows", "windows": parsed})
+    };
+    finish(call(opts, request), json, |v| {
+        if v["cleared"].as_bool().unwrap_or(false) {
+            "已清除窗口注入".to_string()
+        } else {
+            format!("已注入 {} 个可见窗口", v["count"].as_u64().unwrap_or(0))
+        }
+    })
+}
+
+/// 测试用：无视 1200ms 稳定门控发起一次 1-hop 跳跃（`--target 0` 跳回地面）。
+pub fn sim_jump(opts: &Opts, json: bool) -> io::Result<i32> {
+    let target: Option<u64> = opts.number("target").map_err(crate::cli::usage)?;
+    let mut request = json!({"cmd": "sim-jump"});
+    if let Some(id) = target {
+        request["target"] = json!(id);
+    }
+    finish(call(opts, request), json, |v| {
+        format!(
+            "已发起 {} 跳跃，目标 {}，落点 ({}, {})",
+            v["kind"].as_str().unwrap_or("?"),
+            v["target_label"].as_str().unwrap_or("?"),
+            v["land_x"],
+            v["land_y"]
+        )
+    })
+}
+
 /// 测试用：启动或跳转到指定开箱幕次。
 pub fn sim_onboard(opts: &Opts, json: bool) -> io::Result<i32> {
     let mut request = json!({"cmd": "sim-onboard"});
