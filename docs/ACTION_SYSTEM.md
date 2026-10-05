@@ -2,19 +2,16 @@
 
 > 本文定义 VooCat 的统一动作与行为架构，融合并细化 `docs/ROADMAP.md` 中 R9b（US-16/17/18，**已实现**），并为 `docs/TERRAIN_AND_JUMP.md`（R9c，**已实现**）与后续交互动作提供统一底座。要改动作语义先改这里，再改 `docs/ROADMAP.md` 与代码。
 >
-> **阅读导航**：§1 现状与原则 · §2 全景场景与需求 · §3 典型动作流程 · §4 底层动作架构 · §5 调度、概率与仲裁 · §6 关键取舍与边界 · §7 R9b 对齐与迁移计划 · §8 不变量与验证矩阵
+> **阅读导航**：§1 架构现状与原则 · §2 全景场景与需求 · §3 典型动作流程 · §4 底层动作架构 · §5 调度、概率与仲裁 · §6 关键取舍与边界 · §7 模块布局（已落地） · §8 不变量与验证矩阵
 
-## 1. 现状诊断与设计原则
+## 1. 架构现状与设计原则
 
-基于 `main`（`76453f4`，`audit/robustness` 已合入，已拆分 `behavior/step.rs` 并统一 `crate::xorshift64`）现状：
+R9b、R9c 与 R9d 窗后探头/穿行已落地，动作系统已收敛为五层管线：
 
-- **连贯性已统一，但上层决策分散**：`Pose -> RigPose -> RigBlender`（`rig/blender.rs`）已通过临界/欠阻尼弹簧惯性混合实现任意姿态切换与头→躯干→尾错峰转身；但 10 个 `Behavior` 的属性（帧率、朝向归属、基础姿势、时长、冷却、退出条件）散落在 `behavior.rs` 的多处 `match` 中。
-- **单态兼职与僵尸字段**：`Behavior::Chase` 靠 `peer_target.is_some()` 兼职追鼠标与追同伴；`BehaviorState` 挂着十余个仅特定状态有效的 `Option` 与布尔标记（如 `walking_to_nest`、`walk_to`、`peer_head`），切换时易漏清。
-- **两套“动作”分裂**：`Event::Action(stats::Action)`（`Eat`/`Drink`/`Play`/`Snack`/`Pet`/`Stretch`）只改数值；右键菜单走 `World::react` 额外加一次 `apply_impulse` 与说话，但除 `Stretch` 外均无对应动画状态。
-- **无权重调度、无真正中间动作**：`BehaviorState` 只随机抽等待时长，不按概率抽动作；`stats::Personality`（`lively`/`affectionate`/`curious`/`chill`，25.0–90.0）尚未接入任何行为参数；坐姿竖腿舔毛（`is_grooming`）与尾尖抽动/抖耳/抬头瞟屏均为固定周期函数而非随机插曲。
-- **打断无契约**：`BehaviorState::perform`（供 `Mind`、LLM、mod 调用）无视当前状态直接 `enter`，只靠 `World` 拦截捂眼与开箱。
-- **拖拽与下落游离在行为层外**：`dragging`、`fall_target_y`（旧 `DROP_OFFSET_Y = 44.0`，已在 R9b 废弃）、`landing_fx_ms` 写在 `world.rs` 与 `world/pose.rs` 的硬编码分支里。
-- **双轨平滑与双入口步进**：`World::tick` 仍计算旧的指数平滑 `smoothed_pose`，但 `RigPose::from_pose` 实际输入未平滑的 `target`；`behavior.tick` 在 `Event::Observe` 推进，而 `fall_target_y` 在 `Event::Tick` 推进。
+- **主行为与类型安全负载**：`Behavior` 已拆分为 17 种语义态（含 `ChaseCursor`/`ChasePeer`、`Held`/`Drop`/`Groom`/`Yawn`、`Jump`、`Peek`），由静态 `BehaviorSpec` 与枚举负载 `ActionPayload` 承载，消除僵尸字段。
+- **双槽位微动作与权重调度**：`MicroRunner` 以帧率无关泊松竞争驱动 9 个内置微动作，主行为与微动作均接入 `Personality` 与 `Needs` 调制（开发期可由 `behavior/weights.rs` 开关锁定基准权重）。
+- **单一推进点与单轨骨骼平滑**：`Observe`/`Tick` 收敛到单一 `ActionRunner::step_actions`（同 `mono` 不双倍步进），移除旧 `smoothed_pose`，统一由 `RigPose::from_pose -> RigBlender` 完成弹簧混合与 2.5D 错峰转身。
+- **仍待后续轮次扩展**：`Eat`/`Drink`/`Petted`/`Snack` 独立短动作表现（当前仅 `Stretch` 映射动画，其余保留数值与轻冲量）。
 
 ### 核心设计原则
 
@@ -201,105 +198,17 @@ Idle --[冷却已过 & 同屏 900px 内最近 peer]--> Greet(Peer { id, head }) 
 
 保留 `Behavior` 作为公开枚举名（减少对 `Event::Perform`、`World::behavior()` 与 `voocat` 的破坏性重命名），将其拆分为干净的语义值：
 
-- **既有（10 个，其中 `Chase` 拆分）**：`Sleep`、`Idle`、`Walk`、`Watch`、`ChaseCursor`、`ChasePeer`、`Pounce`、`Type`、`Stretch`、`Greet`、`Nuzzle`（注：拆分后为 11 个；`ChaseCursor` 与 `ChasePeer` 的 `label()` 可区分或保持 `"追鼠标"` / `"追同伴"`）。
+- **既有（11 个，原 `Chase` 拆分为 `ChaseCursor`/`ChasePeer`）**：`Sleep`、`Idle`、`Walk`、`Watch`、`ChaseCursor`、`ChasePeer`、`Pounce`、`Type`、`Stretch`、`Greet`、`Nuzzle`。
 - **R9b 新增（4 个）**：`Held`、`Drop`、`Groom`、`Yawn`。
-- **R9c 新增（1 个，已实现）**：`Jump`（含 `Anticipation`/`Flight`/`Landing` 三阶段，见 `TERRAIN_AND_JUMP.md`）。
-- **后续预留**：`Eat`、`Drink`、`Petted`、`Peek`（US-9）。
+- **R9c 新增（1 个，已实现）**：`Jump`（含 `Anticipation`/`Flight`/`Landing` 三阶段及连续多跳，见 `TERRAIN_AND_JUMP.md`）。
+- **R9d 新增（1 个，已实现）**：`Peek`（窗后探头）。
+- **后续预留**：`Eat`、`Drink`、`Petted`。
 
-静态规格表（纯 `const`，零堆分配，全部实现 `pub const fn spec(self) -> &'static BehaviorSpec`）：
+静态规格与类型安全负载定义在 `behavior/spec.rs` 与 `behavior/state.rs`（纯 `const`，零堆分配）：
 
-```rust
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Priority {
-    Ambient = 10,  // Idle, Walk(散步), Groom, Yawn
-    Routine = 20,  // Type, Sleep, Walk(回窝)
-    Social = 30,   // Greet, ChasePeer, Nuzzle
-    Reactive = 40, // Watch, ChaseCursor, Pounce, 外部 Perform
-    Physical = 50, // Held, Drop, Jump(飞行段不可被常规态抢占)
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum InterruptPolicy {
-    Always,        // 任意请求可切（如 Idle）
-    HigherOnly,    // 仅严格更高优先级可打断（需过 min_commit_ms）
-    SameOrHigher,  // 同级或更高可打断（需过 min_commit_ms）
-    PhysicalOnly,  // 仅 Physical/隐私抢占可打断（如 Pounce）
-    HeldOnly,      // 仅 DragStart 可打断（如 Drop；Held 自身仅由 DragEnd 结束）
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LocomotionMode { Stationary, Grounded, Airborne, Dragged }
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HeadingOwner { AnimCursor, Action, Locked }
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SupportReq { Any, GroundedOnly, AirborneOnly }
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FrameRateTier { Full60, Idle30, Sleep12 }
-
-/// 身体通道位掩码，用 u16 零依赖封装（不使用 bitflags crate，遵循零外部依赖约束）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct ChannelMask(pub u16);
-// BODY=1<<0, HEAD=1<<1, EARS=1<<2, EYES=1<<3, TAIL=1<<4,
-// PAWS=1<<5, HIND=1<<6, PROP=1<<7, GAZE=1<<8
-
-pub struct BehaviorSpec {
-    pub id: Behavior,
-    pub label: &'static str,
-    pub priority: Priority,
-    pub interrupt: InterruptPolicy,
-    pub min_commit_ms: u64,
-    pub locomotion: LocomotionMode,
-    pub heading: HeadingOwner,
-    pub support: SupportReq,
-    pub frame_rate: FrameRateTier,
-    pub busy_channels: ChannelMask, // 主动作硬占用，微动作若与这些通道做 Override 则跳过
-    pub cooldown_ms: u64,
-    pub external_allowed: bool,     // Event::Perform 白名单
-    pub allow_in_quiet: bool,       // 全屏低打扰模式下是否允许新启动
-}
-```
-
-**类型安全负载与固定容量计划**（彻底消灭 `BehaviorState` 上的散落 `Option`）：
-
-```rust
-#[derive(Debug, Clone)]
-pub enum ActionPayload {
-    None,
-    /// `WalkPurpose`: `Wander` | `Nest` | `JumpApproach`（R9c 后接 `Jump` 步骤）。
-    Walk { target: Point, purpose: WalkPurpose },
-    Peer { id: String, last_head: Point },
-    Groom { style: GroomStyle },          // FacePaw | HindLeg
-    /// 起始时刻统一复用于 `ActiveAction::started`（由 `last_mono` 单调填值，不重复存 `grabbed_at`）。
-    Held { struggled: bool },
-    /// `vx`/`vy` 单位为物理像素/秒（`win_vel * scale`）；`landing_ms` 仅控 180ms 压扁缓冲，`World::landing_fx_ms` 另独立跑 950ms 扬尘渐隐。
-    Drop { vx: f32, vy: f32, start_y: i32, from_struggle: bool, landing_ms: Option<u64>, impact: f32 },
-    Jump(JumpState), // R9c 已实现
-}
-
-#[derive(Debug, Clone)]
-pub struct ActiveAction {
-    pub behavior: Behavior,
-    pub started: Option<MonoMs>, // DragStart 等无 MonoMs 事件在首拍前可为 None，首次 step_actions 补填
-    pub deadline: Option<MonoMs>,
-    pub phase: f32,
-    pub on_fail: StepFail,       // 出队后仍保留，供 Failed 分支决定 Abort 或 Skip
-    pub payload: ActionPayload,
-}
-// 静态 const BehaviorSpec 之外提供运行时辅助：effective_priority()、can_start_in_quiet()、requires_support()。
-
-pub const MAX_PLAN_STEPS: usize = 4;
-
-#[derive(Debug, Clone)]
-pub struct PlanStep {
-    pub behavior: Behavior,
-    pub payload: ActionPayload,
-    pub on_fail: StepFail, // Abort | Skip
-}
-// ActionPlan 使用 [Option<PlanStep>; MAX_PLAN_STEPS] + head/len，零堆分配；push 满 4 步返回 false 拒绝入队（不 panic、不静默覆盖）。
-```
+- **`BehaviorSpec`（`behavior/spec.rs`）**：声明 `Priority`（`Ambient=10`、`Routine=20`、`Social=30`、`Reactive=40`、`Physical=50`）、`InterruptPolicy`（`Always`、`HigherOnly`、`SameOrHigher`、`PhysicalOnly`、`HeldOnly`）、`LocomotionMode`（`Stationary`/`Grounded`/`Airborne`/`Dragged`）、`HeadingOwner`（`AnimCursor`/`Action`/`Locked`）、`SupportReq`、`FrameRateTier`、`ChannelMask`（9 个身体通道位掩码，零外部依赖）、`cooldown_ms`、`external_allowed` 与 `allow_in_quiet`。
+- **`ActionPayload` 与 `ActiveAction`（`behavior/state.rs`）**：`ActionPayload` 承载 `Walk { target, purpose, rem }`（`WalkPurpose`: `Wander`/`Nest`/`JumpApproach`/`PeekApproach`）、`Peer`、`Groom { style }`、`Held { struggled }`、`Drop`、`Jump(JumpState)`、`Peek(PeekState)`，随状态切换自动销毁，彻底消除僵尸字段；`ActiveAction` 的 `started` 在首拍惰性补填，并提供 `effective_priority()`、`requires_support()` 等运行期辅助。
+- **定长计划队列 `ActionPlan`**：使用固定数组 `[Option<PlanStep>; MAX_PLAN_STEPS]`（当前 `MAX_PLAN_STEPS = 12`，容纳最多 4 跳连续路线及回窝睡眠尾步），满队列返回 `false` 拒绝入队，零堆分配且不覆盖。
 
 **典型 `BehaviorSpec` 核心属性速查表**：
 
@@ -319,6 +228,7 @@ pub struct PlanStep {
 | `ChaseCursor` | Reactive | PhysicalOnly（超时/失目标自退） | Grounded | Action | GroundedOnly | 否 | 否 |
 | `Pounce` | Reactive | PhysicalOnly | Stationary | Locked | GroundedOnly | 是 | 否 |
 | `Jump`（R9c） | Physical | HeldOnly（蓄力段目标丢失自退） | Airborne | Action | Any | 否 | 否 |
+| `Peek`（R9d） | Reactive | HigherOnly | Stationary | Action | GroundedOnly | 否 | 否 |
 | `Held` | Physical | HeldOnly（仅 `DragEnd` 退出） | Dragged | Locked | Any | 否 | 是 |
 | `Drop` | Physical | HeldOnly（落地或 `DragStart` 接住退出） | Airborne | Locked | Any | 否 | 是 |
 
@@ -331,35 +241,7 @@ pub struct PlanStep {
 
 两槽位同时激活时，新微动作必须满足 `(new.channels & other_slot.channels) == 0`，保证不会互相写花同一部位（例如 `groom_pause` 占 `EYES|PAWS|HEAD` 时，`ear_twitch` 仍可占 `EARS`）。
 
-```rust
-#[derive(Debug, Clone, Copy)]
-pub struct Envelope {
-    pub attack_ms: u32,
-    pub hold_ms: u32,
-    pub release_ms: u32,
-}
-
-#[derive(Debug, Clone, Copy)]
-pub struct SpeechCue {
-    pub reason: FlavorReason,
-    pub chance: f32,          // 0.0..=1.0
-    pub cooldown_ms: u64,     // 同类 90_000..=180_000
-}
-
-pub struct MicroSpec {
-    pub id: MicroId,
-    pub group: MicroGroup,
-    pub hosts: BehaviorMask,        // u32 位掩码
-    pub min_host_elapsed_ms: u64,
-    pub channels: ChannelMask,
-    pub base_rate_per_sec: f32,     // λ，泊松基准触发率
-    pub cooldown_ms: u64,           // 独立冷却
-    pub envelope: Envelope,         // 权重 w: 0 -> 1 -> 1 -> 0
-    pub blend: BlendMode,           // Additive | Override
-    pub speech: Option<SpeechCue>,
-    pub allow_in_quiet: bool,
-}
-```
+静态表与类型定义在 `behavior/micro.rs` 与 `behavior/micro_specs.rs`：每项 `MicroSpec` 声明所属 `MicroGroup`（`Detail`/`Expressive`）、宿主掩码 `hosts`、`min_host_elapsed_ms`、`ChannelMask`、基准泊松速率 `base_rate_per_sec`、独立冷却、三段 `Envelope`（`attack_ms`/`hold_ms`/`release_ms`）、混合模式（`Additive`/`Override`）、可选 `SpeechCue`（`FlavorReason` + 概率 + 90–180s 冷却）与 `allow_in_quiet`。
 
 - **宿主切换处理**：当 `ActiveAction.behavior` 改变且不在活跃 `MicroAction` 的 `hosts` 中时，该槽位立即清除（因为 L4 的 `RigBlender` 会在数帧内通过弹簧平滑吸收骨骼变化，无需额外保留过期状态；若涉及 `eye_open` 等离散字段，则由新主动作立刻接管，避免“落地后还停在愣住”）。
 - **包络推进**：每拍按 `elapsed_ms` 计算 `w in [0.0, 1.0]`（`attack` 线性升、`hold` 保持 1、`release` 线性降），`apply(elapsed_ms, w, &mut pose)` 全部在 `Pose::sanitized()` 之前执行。
@@ -485,9 +367,7 @@ pub struct MicroSpec {
 6. **不升级 `profile.json` 格式**：`ActionRunner`、`MicroRunner` 与 `CooldownBook` 均为纯内存瞬态，重启后从 `Idle` 起步（位置、窝、数值、性格、记忆、提醒照旧恢复）。
 7. **不破坏 `mod` 现状与 `status --json`**：`voocat.state().behavior` 继续输出 `Behavior::label()` 中文名（`R9b` 仅新增 `"被拎起"`、`"下落"`、`"理毛"`、`"打哈欠"`，并将 `ChaseCursor`/`ChasePeer` 分别标为 `"追鼠标"`/`"追同伴"`）。
 
-## 7. R9b 对齐与实现拆分
-
-### 目标模块布局（`crates/whisker-core/src/behavior/`，单文件控制在仓库约定的 700 行上限内）
+## 7. 模块布局（已落地，单文件 <= 700 行）
 
 ```text
 behavior.rs             // 模块入口、公开 re-export、Behavior 枚举与帧推进总入口
@@ -495,12 +375,16 @@ behavior/spec.rs        // BehaviorSpec、Priority、InterruptPolicy、ChannelMa
 behavior/state.rs       // ActionRunner、ActiveAction、ActionPayload、ActionPlan、CooldownBook
 behavior/select.rs      // 仲裁逻辑、select_next 与 wander 集成
 behavior/modulate.rs    // Personality 与 Needs 权重/速率调制
+behavior/weights.rs     // 开发期固定权重开关（USE_FIXED_DEV_WEIGHTS）
 behavior/step.rs        // 各主动作逐拍推进（Walk/ChaseCursor/ChasePeer/Groom/Yawn 等）
-behavior/physical.rs    // Held/Drop 物理拖拽、释放初速度、贴地吸附与隐私期间物理步进（空中重力与缓冲推进在 drop.rs::tick_drop）
+behavior/physical.rs    // Held/Drop 物理拖拽、释放初速度、贴地吸附与隐私期间物理步进
 behavior/drop.rs        // Drop 空中重力积分、水平阻尼、单向窗顶连续扫描吸附与 180ms 落地缓冲
-behavior/jump.rs        // Jump 1-hop 规划、蓄力/飞行/落地三阶段推进与中途中断转 Drop
+behavior/jump.rs        // Jump 多跳规划、蓄力/飞行/落地三阶段推进与中途中断转 Drop
 behavior/jump_arc.rs    // Jump 精确保顶点抛物线求解与 4 槽 LRU 防往返记录
-behavior/poses.rs       // 主动作 Pose 曲线（含 FacePaw/HindLeg 舔毛、Yawn、Held、Drop）
+behavior/obstacle.rs    // 地面防穿窗阻挡、追逐钳制、免打扰入口与 action_gaze_hint
+behavior/pass.rs        // 不可跳高窗的窗后穿行/遮挡与多窗连穿快通道跟踪
+behavior/peek.rs        // 窗后探头（US-9）
+behavior/poses.rs       // 主动作 Pose 曲线（含 FacePaw/HindLeg 舔毛、Yawn、Held、Drop、Peek）
 behavior/micro.rs       // MicroId、MicroRunner（双槽位泊松竞争与包络）
 behavior/micro_specs.rs // 9 个微动作的静态 MicroSpec 表与编译期索引校验
 behavior/micro_poses.rs // 9 个微动作的 Pose 叠加与覆写曲线
@@ -509,15 +393,6 @@ behavior/geom.rs        // 几何、缩放归一化、局部视线翻转与亚�
 behavior/tests.rs       // 主行为与调度单元测试
 behavior/micro_tests.rs // 微动作、泊松帧率无关性、性格分布与审查回归测试
 ```
-
-> **实现状态**：R9b 四步实现与 R9c 跳跃/地形扩展均已完成并通过独立审查修复（验收记录见 `docs/ROADMAP.md`）。
-
-### 建议 R9b 分步提交（每步可独立编译过 `dev.sh check`）
-
-1. **R9b-1（底座重构，零视觉回归）**：引入 `spec.rs`、`state.rs`、`CooldownBook`、`ActionPlan`、拆分 `ChaseCursor`/`ChasePeer`、统一 `GazeOverride`（`gaze.rs`）、同步 `voocat/src/runtime/context.rs::behavior_text` 与 `behavior/tests.rs`、收敛 `Observe`/`Tick` 单一 `step_actions`、移除 `smoothed_pose`（保留 `prev_tick_at`）。
-2. **R9b-2（物理主态 `Held`/`Drop` 与 `Groom`/`Yawn`）**：把拖拽悬空/坠落迁入 `Held`/`Drop`（落到 `floor_y`，同步更新 `world/tests.rs` 原 `DROP_OFFSET_Y` 断言，保留 `World::landing_fx_ms` 950ms）、更新 `sync_password_cover`/`set_password_focus`/`world/pose.rs` 与 `context.rs::behavior_text`、迁出 `Groom`、新增 `Yawn`。
-3. **R9b-3（`MicroRunner` 与 9 个内置微动作）**：实现双槽位精确泊松采样与三段包络，接通 `Personality`/`Needs` 调制，落地 R9b 表中全部 9 个微动作。
-4. **R9b-4（`Flavor` 台词与 `default-lines`）**：在 `mind::Reason` 增加 `Flavor(FlavorReason)` 与 `SpeakTier`、`SpeechGate` 冷却、同步 `context.rs::situation` 与 `mods.rs::reason_detail`、`driver.rs` 跳过 LLM 并丢弃 `Flavor` 钩子全部副作用意图（如 `Say`/`Act`/`Remember`/`SetReminder`），在 `crates/voocat/builtin/default-lines/init.lua` 补齐 10 组随机台词；补 `voocat render --pose held|struggle|groom|yawn` （`sim-micro` 未在此轮落地，已延后至 `docs/IDEAS.md` `ID-19`）。
 
 ## 8. 关键不变量与验证矩阵
 

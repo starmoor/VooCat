@@ -16,9 +16,9 @@
 
 | 层 | crate | 能依赖 | 不能做 |
 |---|---|---|---|
-| 内核 | whisker-core | 无（零外部依赖） | 碰文件、网络、窗口。`Pose` 与 `RigPose` 放这里，是内核算出来的状态 |
+| 内核 | whisker-core | 无（零外部依赖；仅 `logging`/`paths`/`time` 三个受限基础设施模块使用 `std::fs`/`std::time`） | 碰业务文件读写、网络、窗口。`Pose` 与 `RigPose` 放这里，是内核算出来的状态 |
 | 渲染 | whisker-render | core | 碰 OS，决定什么时候画 |
-| 契约 | whisker-platform | core、render | 出现任何 OS 类型。`Surface` 与 `ControlListener` 是运行时认得的全部平台能力 |
+| 契约 | whisker-platform | core、render | 出现任何 OS 类型。`Surface`（含窗口、输入与设置/调试/开箱原生 UI 入口）与 `ControlListener` 是运行时认得的全部平台能力 |
 | 平台层 | whisker-platform-win | platform、render、core、windows crate | 写业务判断，只翻译事实与执行效果 |
 | 产品 | voocat | 以上全部 | 把业务写进命令文件。主循环在 `runtime` |
 | 大模型 | whisker-llm | 无内部 crate（`ureq`、`serde`、`serde_json`） | 碰 OS、碰内核。唯一调用方是 `voocat/src/runtime/brain.rs`，见第 7 节 |
@@ -84,27 +84,27 @@
 
 ## 5. 行为与数值
 
-行为层在内核里，`whisker-core/src/behavior.rs` 及其子模块（`spec`、`state`、`select`、`modulate`、`step`、`physical`、`drop`、`jump`、`jump_arc`、`poses`、`micro`、`micro_specs`、`micro_poses`、`wander`、`geom`），窗口地形管线位于 `whisker-core/src/terrain.rs`（含 `terrain/query.rs`）。输入是感知现状、数值与时间，输出是行为、窗口该挪到哪、这一帧的姿态、视线覆写和风味台词提示（`Flavor`）。
+行为层在内核里，`whisker-core/src/behavior.rs` 及其子模块（`spec`、`state`、`select`、`modulate`、`step`、`physical`、`drop`、`jump`、`jump_arc`、`obstacle`、`pass`、`peek`、`poses`、`micro`、`micro_specs`、`micro_poses`、`wander`、`weights`、`geom`），窗口地形管线位于 `whisker-core/src/terrain.rs`（含 `terrain/{obstacle,path,query}.rs`）。输入是感知现状、数值与时间，输出是行为、窗口该挪到哪、这一帧的姿态、视线覆写和风味台词提示（`Flavor`）。
 
-- 行为有睡（`Sleep`）、发呆（`Idle`）、走动（`Walk`）、盯着鼠标（`Watch`）、追鼠标（`ChaseCursor`）、追同伴（`ChasePeer`）、扑（`Pounce`）、敲键盘（`Type`）、伸懒腰（`Stretch`）、打招呼（`Greet`）、蹭蹭（`Nuzzle`）、被拎起（`Held`）、下落（`Drop`）、跳跃（`Jump`）、理毛（`Groom`）、打哈欠（`Yawn`），共 16 种。累了或醒够随机预算就回窝，猫没耐心。一觉最多睡 6 到 12 分钟。话还挂在头上的时候不起回窝的念头，累坏的猫被叫醒后不会第二拍又睡着。
+- 行为有睡（`Sleep`）、发呆（`Idle`）、走动（`Walk`）、盯着鼠标（`Watch`）、追鼠标（`ChaseCursor`）、追同伴（`ChasePeer`）、扑（`Pounce`）、敲键盘（`Type`）、伸懒腰（`Stretch`）、打招呼（`Greet`）、蹭蹭（`Nuzzle`）、被拎起（`Held`）、下落（`Drop`）、跳跃（`Jump`）、理毛（`Groom`）、打哈欠（`Yawn`）、窗后探头（`Peek`），共 17 种。累了或醒够随机预算就回窝，猫没耐心。一觉最多睡 6 到 12 分钟。话还挂在头上的时候不起回窝的念头，累坏的猫被叫醒后不会第二拍又睡着。
 - 双槽位过程微动作在 `MicroRunner`（`behavior/micro.rs`、`micro_specs.rs`、`micro_poses.rs`）：`detail_slot` 与 `expressive_slot` 通道互斥，内置 9 个微动作（`scruff_struggle`、`held_curl`、`ear_twitch`、`sneeze`、`stumble`、`tail_glance`、`dream_kick`、`keyboard_mash`、`groom_pause`），采用帧率无关的泊松竞争公式 `-expm1(-Λ*dt)` 并受 `Personality` 与 `Needs` 调制。
 - 动作风味台词（`Reason::Flavor`）经 `SpeechGate` 与运行时 `driver.rs::can_show_flavor` 门控（不顶掉气泡、不唤醒睡猫、捂眼/密码框焦点/开箱/全屏低打扰下抑制），10 组台词池位于内置 mod `default-lines`，跳过大模型、不套用 5 秒改写最小时长，并丢弃钩子返回的全部副作用意图。
-- 窗口地形与跳跃（R9c，见 `docs/TERRAIN_AND_JUMP.md`）：仅将当前工作区内可见顶层窗口的上边缘建模为单向平台（自顶向下水平区间减法去遮挡、`WorkFloor` 恒保留），支持 1-hop 精确抛物线 `Jump`（蓄力/飞行/落地三阶段与防往返）与拖放连续防隧穿 `Drop` 吸附；双速随窗跟踪（慢通道 3 秒重建、快通道 100 毫秒单窗查询）配合 `pid` 校验、400 逻辑像素瞬移护栏与 240 毫秒/2 次失撑宽限，并由 `settings.window_terrain`（默认 `true`）控制开关。
+- 窗口地形、连续多跳与窗后互动（R9c/R9d，见 `docs/TERRAIN_AND_JUMP.md`）：仅将当前工作区内可见顶层窗口的上边缘建模为单向平台（自顶向下水平区间减法去遮挡、`WorkFloor` 恒保留），支持最多 4 跳（调试面板上限 6 跳）精确抛物线 `Jump` 与拖放连续防隧穿 `Drop` 吸附、地面防穿窗与绕行、窗后探头 `Peek` 与不可跳高窗的窗后穿行（`behavior/pass.rs` + `Canvas` 局部裁剪）；双速随窗跟踪（慢通道 3 秒重建、快通道 100 毫秒单窗查询，窗后穿行态 50 毫秒）配合 `pid` 校验、400 逻辑像素瞬移护栏与 240 毫秒/2 次失撑宽限，并由 `settings.window_terrain`（默认 `true`）、`settings.do_not_disturb`（默认 `false`，锚定地面空白区）与 `settings.gaze_mode`（默认 `action`）控制。
 - 地面线与夹取按窗口所在的那块屏算，`World::area` 给出它；所有屏工作区的并集只是拖动时的活动范围。各屏高度不同时按并集算，猫在矮屏上游走会走到屏幕下沿外面。窗口换了屏，窝搬到新屏的右下角。
 - 菜单与外部动作带着发生的时刻进内核。菜单开着的时候不走节拍，拿上一拍的时刻当现在，气泡的截止时刻会落在菜单打开之前。
-- 光标互动门控（`anim.rs`、`behavior.rs`，`84033e6`）：光标进入头部 220 逻辑像素（`INTERACT_RANGE`）且停留满 1200 毫秒（`INTERACT_DWELL_MS`）后，若速度超过 140 逻辑像素/秒才开始涨兴趣；离开互动区后停留计时以 3 倍速衰减。兴趣过四分之一先盯着看，涨满就追，追到了扑一下；追 7 秒没追上就算了。
+- 光标互动门控（`anim.rs`、`behavior.rs`）：光标进入头部 220 逻辑像素（`INTERACT_RANGE`）且停留满 1200 毫秒（`INTERACT_DWELL_MS`）后，若速度超过 140 逻辑像素/秒才开始涨兴趣；离开互动区后停留计时以 3 倍速衰减。兴趣过四分之一先盯着看，涨满就追，追到了扑一下；追 7 秒没追上就算了。
 - 追超时或扑过一下之后兴趣清零，一次捕猎到此为止。
 - 主人连续活跃 6 秒以上，猫掏出小键盘跟着敲 14 秒，然后歇 90 秒。
-- 自主散步由 `WanderFrequency`（`behavior/wander.rs`，`a42c026`）控制：`Off`（原地不走）、默认 `Rare`（45–90 秒、±160 逻辑像素）与 `Normal`（9–16 秒、±260 逻辑像素）。
-- 只有发呆与盯着看时猫跟着光标转身（越过 36 逻辑像素中心死区 `TURN_GATE_PX`、停留满 1200 毫秒，转身冷却 1500 毫秒 `TURN_COOLDOWN_MS`）。其余行为保持进入时的朝向，内核让动画层与行为层的朝向一致。转身通过 `RigBlender` 的 2.5D 错峰弹簧完成（`head_yaw` 17.0 / `facing_scale` 12.5 / `tail_yaw` 8.5，配合 `gaze_screen_x`，`f95147b`），而非原地硬镜像。
-- 视线与输密码捂眼在 `whisker-core/src/gaze.rs`：分段注视按活跃与发呆控制占空比，按权重在光标、活动窗口与周围之间切换，光标快动时立刻捕捉，同时提供 `World::look_at` 给开箱铭牌与多猫互动；密码框聚焦时停活动、捂眼、安静、暂停注视与敲键盘，失焦后先从爪缝偷瞄再放爪，不叫醒睡着的猫。
+- 自主散步由 `WanderFrequency`（`behavior/wander.rs`）控制：`Off`（原地不走）、默认 `Rare`（45–90 秒、±160 逻辑像素）与 `Normal`（9–16 秒、±260 逻辑像素）。
+- 只有发呆与盯着看时猫跟着光标转身（越过 36 逻辑像素中心死区 `TURN_GATE_PX`、停留满 1200 毫秒，转身冷却 1500 毫秒 `TURN_COOLDOWN_MS`）。其余行为保持进入时的朝向，内核让动画层与行为层的朝向一致。转身通过 `RigBlender` 的 2.5D 错峰弹簧完成（`head_yaw` 17.0 / `facing_scale` 12.5 / `tail_yaw` 8.5，配合 `gaze_screen_x`），而非原地硬镜像。
+- 视线与输密码捂眼在 `whisker-core/src/gaze.rs`（含 `gaze/action.rs`）：默认 `GazeMode::Action` 优先跟随 `action_gaze_hint` 与近距滞回（静止 3.8 秒厌倦），保留 `Cursor` 模式分段注视与快移吸附，同时提供 `World::look_at` 给开箱铭牌与多猫互动；密码框聚焦时停活动、捂眼、安静、暂停注视与敲键盘，失焦后先从爪缝偷瞄再放爪，不叫醒睡着的猫。
 - 数值在 `stats.rs`：饥饿、口渴、疲劳、肥胖、开心、健康、肌肉量七个变量按小时速率积分，变量之间线性牵制，睡觉用另一组速率。积分内部切成不超过 5 分钟的小步，补算几小时与逐帧推进结果一致。基因系数让每只猫节奏不同。
 - 姿态在 `pose.rs`：站、坐、趴三种形态，腿、尾、耳、视线、前爪、道具、情绪、项圈与特效强度都是参数。动画层给呼吸、眨眼、视线，行为层改动作部分。
 - 骨骼在 `rig.rs`：`RigPose` 与 `RigBlender` 把 `Pose` 映射为 2D 主动布娃娃骨骼（2-Bone 解析 IK 四肢、四节点尾巴与弹簧惯性混合），渲染管线按 `Pose -> RigPose -> cat::draw_rig_at` 绘制。
-- 拖拽与下落归行为层 `Held`/`Drop`（入口在 `behavior/physical.rs`，重力积分、单向窗顶吸附与缓冲推进在 `behavior/drop.rs`）：左键拖动进入 `Held`，松手进入 `Drop` 受重力下落并执行连续单向扫描（可落在可见窗顶或当前屏 `floor_y`，起落 `foot.y` 相对平台 `[-4, +2] * scale`（四舍五入）时直接贴合），触地后进入 180 毫秒压扁缓冲，并由 `World::landing_fx_ms` 独立驱动 950 毫秒临时地面淡出（扬尘在前 420 毫秒散开）。
+- 拖拽与下落归行为层 `Held`/`Drop`（入口在 `behavior/physical.rs`，重力积分、单向窗顶吸附与缓冲推进在 `behavior/drop.rs`）：左键拖动进入 `Held`，松手进入 `Drop` 受重力下落并执行连续单向扫描（可落在可见窗顶或当前屏 `floor_y`，起落 `foot.y` 相对平台 `[-4, +2] * scale`（四舍五入）时直接贴合），触地后进入 180 毫秒压扁缓冲；`World::landing_fx_ms` 按落面分流（地面 950 毫秒临时地面淡出与前 420 毫秒扬尘，窗顶 340 毫秒冷灰细接触影线与窗缘高光）。
 - 说话用 `World::say`，`ms` 毫秒后自己收起，超过 48 字截掉加省略号。睡着时先坐起来再说；大模型隔几秒才接话，那时猫可能已经回窝。
 - 渲染时窗口上方 96 逻辑像素放气泡，下方 192 是猫。气泡过高会缩字号，最矮字号还放不下就顶着窗口上沿，宁可盖住猫。
-- 设计文档：统一动作系统、拎颈拖拽与 `MicroAction` 框架见 `docs/ACTION_SYSTEM.md`（R9b 已实现）；跳跃与窗口地形互动见 `docs/TERRAIN_AND_JUMP.md`（R9c 已实现）。
+- 设计文档：统一动作系统、拎颈拖拽与 `MicroAction` 框架见 `docs/ACTION_SYSTEM.md`（R9b 已实现）；跳跃、窗口地形与窗后探头/穿行见 `docs/TERRAIN_AND_JUMP.md`（R9c 已实现，R9d 推进中）。
 
 ## 6. 心思、提醒与档案
 
