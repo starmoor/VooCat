@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 59 | 20719 | `main.rs` |
+| `voocat` | `crates/voocat/src/` | 60 | 20744 | `main.rs` |
 | `whisker-core` | `crates/whisker-core/src/` | 84 | 28457 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 6 | 1477 | `lib.rs` |
-| `whisker-mod` | `crates/whisker-mod/src/` | 21 | 6917 | `lib.rs` |
+| `whisker-mod` | `crates/whisker-mod/src/` | 22 | 6930 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 9 | 1019 | `lib.rs` |
-| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 27 | 6263 | `lib.rs` |
+| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 29 | 6293 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 15 | 5364 | `lib.rs` |
-| `xtask` | `crates/xtask/src/` | 2 | 858 | `main.rs` |
-| **合计** | - | **223** | **71074** | - |
+| `xtask` | `crates/xtask/src/` | 3 | 866 | `main.rs` |
+| **合计** | - | **228** | **71150** | - |
 
 ## 源码索引
 
-### voocat（59 个文件，20719 行）
+### voocat（60 个文件，20744 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -51,7 +51,7 @@
 | `pngutil.rs` | PNG 输出：通过 `whisker_render::frame::Frame::encode_png` 还原普通 alpha 并原子落盘。 | 10 |
 | `profile.rs` | 实例档案：每个实例自己的数值、性格、位置与心思进度，存成 JSON。启动时读，运行中定期写。 | 301 |
 | `reminders.rs` | 手动定时提醒：存成 JSON。命令行与实例里的大模型都会改它，改动一律在跨进程锁里读、改、写，不互相盖。 | 596 |
-| `runtime/mod.rs` | 实例运行时：主循环。窗口消息、控制通道、节拍翻成 Event 喂给内核，Effect 交给平台执行。 | 670 |
+| `runtime/mod.rs` | 实例运行时：主循环。窗口消息、控制通道、节拍翻成 Event 喂给内核，Effect 交给平台执行。 | 324 |
 | `runtime/brain.rs` | 脑子：把现状交给大模型，决定说什么、做什么，并把结果经 channel 交回主循环。 | 394 |
 | `runtime/brain/tests.rs` | 脑子的单元测试：记忆、同类只排一件、死了的工作线程、请求里带着什么、换下来的工具表、话的整理、聊天历史。 | 353 |
 | `runtime/context.rs` | 提示词：把猫的身份、现状与刚发生的事整理成给大模型的话。只做文字，不发请求。 | 497 |
@@ -64,6 +64,7 @@
 | `runtime/driver/layout.rs` | 运行时显示器热插拔重排、档案读写与提醒重载驱动方法。 | 169 |
 | `runtime/driver/onboard.rs` | 运行时首次开箱输入窗轮询、提交与状态同步方法。 | 169 |
 | `runtime/helpers.rs` | 运行时辅助函数与 `App` 单轮步进、渲染和持久化收口方法。 | 301 |
+| `runtime/init.rs` | 实例运行时启动引导：日志清理、控制通道监听、存档/配置/mod/大模型加载与开箱触发。 | 371 |
 | `runtime/menu.rs` | 宠物右键上下文菜单构建与调试选项分发（当前验证期暂隐藏喂食等照顾项）。 | 423 |
 | `runtime/mods.rs` | mod 接线：把猫的现状递给 mod，把 mod 交出的意图翻成内核的 Event。 | 609 |
 | `runtime/peers.rs` | 同伴在场同步：把本实例的位置与朝向原子写入共享目录，并读取同机其他活着的猫。 | 268 |
@@ -189,7 +190,7 @@
 | `provider.rs` | 服务商预设与配置。统一按 OpenAI 兼容格式说话，差别只在地址、模型与几个开关。 | 216 |
 | `sse.rs` | SSE 流的解析：把一行行 `data:` 攒成文字、推理与工具调用。 | 241 |
 
-### whisker-mod（21 个文件，6917 行）
+### whisker-mod（22 个文件，6930 行）
 
 > 路径前缀：`crates/whisker-mod/src/`
 
@@ -207,8 +208,9 @@
 | `host/tools.rs` | 宿主的工具与信号钩子的测试：名字与参数的规矩、停用后的报错、信号钩子收到的字段。 | 169 |
 | `intent.rs` | 意图：mod 想让猫做的事。运行时把它们翻成内核的 Event，mod 自己碰不到内核。 | 44 |
 | `manifest.rs` | `mod.toml`：一个 mod 的身份、权限与预算。字段写错、id 不合规都在这里拦下。 | 313 |
-| `pack.rs` | mod 包：一个 mod 目录打成 zip，或者把 zip 解开成文件。 | 695 |
+| `pack.rs` | mod 包：一个 mod 目录打成 zip，或者把 zip 解开成文件。 | 362 |
 | `pack/tests.rs` | mod 包的测试：打包与解包来回、别处做的 zip 也认、危险的路径与超限都被拦下，而且拦下时盘上不留东西。 | 639 |
+| `pack/zip.rs` | 标准单卷 zip 容器的字节读写、CRC32 校验与条目解压。 | 346 |
 | `pattern.rs` | Lua 模式匹配的 Rust 实现，带步数上限以防病态回溯卡死主循环。 | 539 |
 | `pattern/cases.rs` | 模式匹配的测试：与 Lua 自带的 C 实现逐例对照返回值与报错，另验步数上限把病态模式截住。 | 356 |
 | `pattern_fns.rs` | 模式函数：为 Lua 暴露 `string.find`、`match`、`gmatch`、`gsub` 兼容封装。 | 465 |
@@ -233,7 +235,7 @@
 | `settings.rs` | 设置面板的数据契约：运行时组装当前视图交给平台层展示，用户确认后把改动交回运行时落盘。 | 94 |
 | `surface.rs` | Surface：宠物窗口的抽象。运行时只认这个 trait，Windows 与 macOS 各自实现。 | 97 |
 
-### whisker-platform-win（27 个文件，6263 行）
+### whisker-platform-win（29 个文件，6293 行）
 
 > 路径前缀：`crates/whisker-platform-win/src/`
 
@@ -260,12 +262,14 @@
 | `platform.rs` | WinPlatform：把会话、内存、时区、显示器、光标拼起来交给 Platform trait。 | 149 |
 | `security.rs` | 管道的安全描述符：只许本用户、SYSTEM 与管理员连上来。 | 120 |
 | `session.rs` | 会话与权限：进程在哪个会话、是否在交互桌面、是否提权。SSH 会话里 interactive 为 false。 | 75 |
-| `settings_dialog.rs` | 原生 Win32 设置面板：不嵌 WebView、不开端口，管理大模型、音量、开机自启、定时提醒与多实例。 | 662 |
+| `settings_dialog.rs` | 原生 Win32 设置面板：不嵌 WebView、不开端口，管理大模型、音量、开机自启、定时提醒与多实例。 | 285 |
+| `settings_dialog/controls.rs` | 原生 Win32 设置面板的控件布局填充与界面字体创建。 | 387 |
 | `settings_dialog/handlers.rs` | 原生 Win32 设置面板的控件创建、消息分发与提醒/实例操作辅助函数。 | 197 |
 | `timezone.rs` | 本地时区：按给定墙钟时刻算偏移，夏令时交给系统，不自己维护时区表。 | 48 |
 | `tray.rs` | 系统托盘图标：挂在宠物窗口句柄上，右键弹托盘菜单、双击开设置，资源管理器重启后自动补挂。 | 142 |
-| `window.rs` | 宠物窗口：分层、置顶、不进任务栏、不抢焦点的无边框窗口，逐像素 alpha 经 UpdateLayeredWindow 上屏。 | 678 |
-| `window/surface.rs` | 宠物窗口的 Win32 窗口类注册、DIB 位图创建与 `Surface` trait 实现。 | 114 |
+| `window.rs` | 宠物窗口：分层、置顶、不进任务栏、不抢焦点的无边框窗口，逐像素 alpha 经 UpdateLayeredWindow 上屏。 | 463 |
+| `window/pump.rs` | 宠物窗口的 Win32 消息过程、高精度帧定时器、消息泵与线程本地收件箱。 | 234 |
+| `window/surface.rs` | 宠物窗口的 Win32 窗口类注册、DIB 位图创建与 `Surface` trait 实现。 | 115 |
 
 ### whisker-render（15 个文件，5364 行）
 
@@ -289,13 +293,14 @@
 | `scene.rs` | 整窗合成：上面 96 给气泡，下面 192 是猫。窗口的像素就是这里画出来的。 | 513 |
 | `text.rs` | 文字：用系统字体把一段话排成行再栅格化。逐字符排版，中文够用，不做连写与复杂断词。 | 545 |
 
-### xtask（2 个文件，858 行）
+### xtask（3 个文件，866 行）
 
 > 路径前缀：`crates/xtask/src/`
 
 | 文件 | 职责 | 行数 |
 |---|---|---:|
-| `main.rs` | 仓库工具：生成并校验 `docs/FILE_INDEX.md` 的模块树索引与内置资源清单，检查首行职责完整性与超长文件提醒。 | 675 |
+| `main.rs` | 仓库工具：生成并校验 `docs/FILE_INDEX.md` 的模块树索引与内置资源清单，检查首行职责完整性与超长文件提醒。 | 406 |
+| `render.rs` | 内置资源摘要提取与 `docs/FILE_INDEX.md` Markdown 索引渲染。 | 277 |
 | `tests.rs` | 仓库工具 `xtask` 单元测试：首行校验、模块树排序、资源摘要提取、转义、CRLF 拼接、符号链接跳过与参数解析。 | 183 |
 
 ## 内置资源与样例（8 个文件，145 行）

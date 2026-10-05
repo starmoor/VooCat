@@ -1,6 +1,7 @@
 //! 宠物窗口的 Win32 窗口类注册、DIB 位图创建与 `Surface` trait 实现。
 
 use super::*;
+use whisker_platform::surface::UiEvent;
 
 /// 类只需要注册一次。重复注册返回的错误是“类已存在”，那不算失败。
 pub(super) fn register_class(
