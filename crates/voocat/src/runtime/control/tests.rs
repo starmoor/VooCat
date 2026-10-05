@@ -167,3 +167,74 @@ fn sim_password_parses_and_drives_cover_phase() {
     assert_eq!(off_reply["cover_phase"], "偷瞄");
     assert!(!app.world.perception().password_focus);
 }
+
+#[test]
+fn every_control_cmd_arm_round_trips_through_parse() {
+    use std::collections::BTreeSet;
+    const SAMPLES: &[(&str, &str)] = &[
+        ("status", r#"{"cmd":"status"}"#),
+        ("stop", r#"{"cmd":"stop"}"#),
+        ("frame", r#"{"cmd":"frame"}"#),
+        ("shot", r#"{"cmd":"shot"}"#),
+        ("sim-cursor", r#"{"cmd":"sim-cursor","x":10,"y":20}"#),
+        ("sim-drag", r#"{"cmd":"sim-drag","dx":5,"dy":-3}"#),
+        ("sim-release", r#"{"cmd":"sim-release"}"#),
+        ("reload-reminders", r#"{"cmd":"reload-reminders"}"#),
+        ("reload-settings", r#"{"cmd":"reload-settings"}"#),
+        ("chat", r#"{"cmd":"chat","text":"你好"}"#),
+        ("sim-say", r#"{"cmd":"sim-say","text":"喵"}"#),
+        ("sim-action", r#"{"cmd":"sim-action","what":"pet"}"#),
+        ("sim-focus", r#"{"cmd":"sim-focus","exe":"code.exe"}"#),
+        ("sim-idle", r#"{"cmd":"sim-idle","ms":1000}"#),
+        ("sim-clock", r#"{"cmd":"sim-clock","offset_secs":28800}"#),
+        ("sim-session", r#"{"cmd":"sim-session","what":"lock"}"#),
+        ("mod-list", r#"{"cmd":"mod-list"}"#),
+        ("mod-reload", r#"{"cmd":"mod-reload"}"#),
+        ("sim-tool", r#"{"cmd":"sim-tool","name":"stretch"}"#),
+        ("sim-password", r#"{"cmd":"sim-password","on":true}"#),
+        ("sim-windows", r#"{"cmd":"sim-windows","clear":true}"#),
+        ("sim-jump", r#"{"cmd":"sim-jump"}"#),
+        (
+            "peer-ping",
+            r#"{"cmd":"peer-ping","id":"cat-2","x":100,"y":200}"#,
+        ),
+        ("sim-onboard", r#"{"cmd":"sim-onboard"}"#),
+        ("sim-text", r#"{"cmd":"sim-text","focus":true}"#),
+        ("sim-call", r#"{"cmd":"sim-call","skip":true}"#),
+    ];
+
+    let src = include_str!("parse.rs");
+    let start = src.find("match cmd {").unwrap();
+    let mut arms = BTreeSet::new();
+    let mut depth = 0i32;
+    for line in src[start..].lines() {
+        let trimmed = line.trim();
+        let before = depth;
+        for ch in trimmed.chars() {
+            match ch {
+                '{' => depth += 1,
+                '}' => depth -= 1,
+                _ => {}
+            }
+        }
+        if before == 1
+            && let Some(rest) = trimmed.strip_prefix('"')
+            && let Some((name, after)) = rest.split_once('"')
+            && after.trim_start().starts_with("=>")
+        {
+            arms.insert(name.to_string());
+        }
+        if depth == 0 && before > 0 {
+            break;
+        }
+    }
+
+    let sample_names: BTreeSet<String> = SAMPLES.iter().map(|(k, _)| (*k).to_string()).collect();
+    assert_eq!(
+        arms, sample_names,
+        "SAMPLES 与 parse.rs match cmd 分支不一致"
+    );
+    for (name, payload) in SAMPLES {
+        assert!(parse(payload).is_ok(), "{name} 往返解析失败：{payload}");
+    }
+}
