@@ -9,9 +9,9 @@ use super::{
 use crate::{
     behavior::{
         ActionPayload, JumpPhase, PlanStep, StepFail, WalkPurpose, WanderFrequency, WindowPassMode,
-        floor_y,
     },
     gaze::{GazeMode, GazeTarget},
+    geom::floor_y,
     pose::LandingSurface,
     terrain::{BODY_HALF_W, SURFACE_STABLE_MS, foot_off_y, scale_px, win_to_foot},
 };

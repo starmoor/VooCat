@@ -1,4 +1,5 @@
 //! 子命令实现。每个命令一个文件，对外只有 `run`。
+//! 子模块导航：压测 `bench`、控制注入 `control`、多实例 `instance`、大模型 `llm`、mod 开关/管理/打包 `mod_switch`/`mods`/`pack`、提醒 `reminder`、出图 `render`、自检 `selftest`、设置 `settings`、使用统计 `usage`。
 
 pub mod bench;
 pub mod control;

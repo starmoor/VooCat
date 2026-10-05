@@ -3,7 +3,6 @@
 use super::*;
 
 pub use crate::geom::floor_y;
-pub(crate) use crate::geom::safe_scale;
 
 /// 把猫自身局部水平视线（`+` 朝前、`-` 朝尾）折算为 `Pose::gaze_x` 约定的坐标系。
 /// 与 `RigPose::from_pose` 对齐：朝左且未竖腿舔毛时 `Pose::gaze_x` 按屏幕坐标解释并会取反。

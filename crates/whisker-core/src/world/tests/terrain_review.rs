@@ -7,8 +7,8 @@ use super::{
     *,
 };
 use crate::{
-    behavior::floor_y,
     gaze::CoverPhase,
+    geom::floor_y,
     terrain::{COYOTE_LOST_MS, SurfaceId, foot_to_win, win_to_foot},
 };
 

@@ -3,11 +3,12 @@
 use super::*;
 use crate::{
     apps::Category,
-    behavior::{JumpPhase, WanderFrequency, floor_y, home_nest, solve_parabola},
+    behavior::{JumpPhase, WanderFrequency, home_nest},
+    geom::floor_y,
     perceive::WindowInfo,
     terrain::{
         COYOTE_LOST_MS, SURFACE_STABLE_MS, SurfaceId, TrackedWindow, foot_off_y, foot_to_win,
-        win_to_foot,
+        solve_parabola, win_to_foot,
     },
 };
 

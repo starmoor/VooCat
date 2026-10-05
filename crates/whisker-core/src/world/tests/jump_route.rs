@@ -5,7 +5,8 @@ use super::{
     *,
 };
 use crate::{
-    behavior::{ActionPayload, PlanStep, StepFail, WalkPurpose, floor_y},
+    behavior::{ActionPayload, PlanStep, StepFail, WalkPurpose},
+    geom::floor_y,
     stats::{Delta, Stat},
     terrain::{
         JUMP_UP_MAX_Y, JumpEnvelope, JumpRoute, RouteQuery, SURFACE_STABLE_MS, SurfaceId,

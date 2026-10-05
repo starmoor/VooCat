@@ -7,10 +7,13 @@ use super::{
     *,
 };
 use crate::{
-    behavior::{JumpArc, JumpPhase, WanderFrequency, floor_y},
+    behavior::{JumpPhase, WanderFrequency},
+    geom::floor_y,
     mind::FlavorReason,
     stats::{Delta, Stat},
-    terrain::{COYOTE_LOST_MS, SURFACE_STABLE_MS, SurfaceId, TerrainMap, foot_to_win, win_to_foot},
+    terrain::{
+        COYOTE_LOST_MS, JumpArc, SURFACE_STABLE_MS, SurfaceId, TerrainMap, foot_to_win, win_to_foot,
+    },
 };
 
 #[test]

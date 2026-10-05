@@ -2,9 +2,10 @@
 
 use super::*;
 use crate::{
-    behavior::{ActionWeights, AmbientAction, Behavior, USE_FIXED_DEV_WEIGHTS, floor_y},
+    behavior::{ActionWeights, AmbientAction, Behavior, USE_FIXED_DEV_WEIGHTS},
     effect::Effect,
     gaze::CoverPhase,
+    geom::floor_y,
     onboard::OnboardAct,
     perceive::WindowInfo,
     stats::Personality,

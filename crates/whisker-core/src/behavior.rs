@@ -38,9 +38,9 @@ mod step;
 mod types;
 mod wander;
 mod weights;
+use crate::geom::safe_scale;
 pub(super) use crate::terrain::FALL_G;
 pub use crate::terrain::solve_parabola;
-pub(crate) use geom::safe_scale;
 pub use geom::{clamp_point, floor_y, home_nest};
 use geom::{
     clamp_walk_target, grounded_bounds, head_x, head_y, smoothstep, step_toward, step_toward_accum,

@@ -1,10 +1,10 @@
 //! 自主散步频率配置、等待时长抽样与目标落点计算。
 
-use crate::geom::Point;
+use crate::geom::{Point, safe_scale};
 
 use super::{
     Context, IDLE_MAX_EXTRA_MS, IDLE_MIN_MS,
-    geom::{clamp_point, grounded_bounds, safe_scale},
+    geom::{clamp_point, grounded_bounds},
 };
 
 /// `Normal` 模式下的最大单次散步半径（逻辑像素）。

@@ -24,6 +24,7 @@ mod onboard;
 mod peers;
 mod terrain;
 mod terrain_control;
+mod terrain_recheck;
 
 /// 假窗口背后的脚本：测试往里塞事件，窗口倒出来；弹过几次菜单、被挪到过哪里也记在这里。
 #[derive(Default)]

@@ -1,4 +1,5 @@
 //! 驱动：窗口事件翻成内核事件，内核效果交给平台执行。运行时的“手脚”。
+//! 子模块导航：大模型回包 `brain_io`、调试面板 `debug`、显示器与档案 `layout`、开箱输入窗 `onboard`、设置与大模型热重载 `settings`。
 
 use std::{io, sync::mpsc::Receiver};
 
@@ -25,6 +26,7 @@ mod debug;
 mod layout;
 pub(super) use debug::DebugTerrainCache;
 mod onboard;
+mod settings;
 
 /// 动作类工具：改的是数值或行为。一轮回复里同一种只做一次，见 `use_brain_reply`。
 pub(super) const BODY_TOOLS: &[&str] = &["stretch", "pounce", "drink", "eat"];
@@ -478,91 +480,6 @@ impl App {
         quit_self.then(|| Event::Quit {
             reason: "设置面板停止实例".into(),
         })
-    }
-
-    /// 将当前 `self.settings` 同步到内核；关闭窗顶地形或开启免打扰时若猫站在窗顶则立刻执行下落效果。
-    pub(super) fn apply_world_settings(&mut self) {
-        self.world.note_mono(self.clock.mono());
-        let was_terrain = self.world.window_terrain();
-        let was_dnd = self.world.do_not_disturb();
-        self.world.set_wander(self.settings.wander);
-        self.world.set_gaze_mode(self.settings.gaze_mode);
-        let enable_terrain = (!was_terrain && self.settings.window_terrain)
-            || (was_dnd && !self.settings.do_not_disturb && self.settings.window_terrain);
-        if enable_terrain {
-            self.focus_dirty = true;
-        }
-        if !self.settings.window_terrain || self.settings.do_not_disturb {
-            self.reset_fast_poll();
-        }
-        for effect in self.world.set_window_terrain(self.settings.window_terrain) {
-            if let Err(e) = self.execute(effect) {
-                self.logger
-                    .warn("settings", &format!("应用窗顶地形设置效果失败：{e}"));
-            }
-        }
-        for effect in self.world.set_do_not_disturb(self.settings.do_not_disturb) {
-            if let Err(e) = self.execute(effect) {
-                self.logger
-                    .warn("settings", &format!("应用免打扰设置效果失败：{e}"));
-            }
-        }
-    }
-
-    /// 重新读 `settings.toml`。
-    pub(super) fn reload_settings(&mut self) -> io::Result<()> {
-        self.settings = crate::settings::load(&self.dirs)?;
-        self.apply_world_settings();
-        self.logger.info(
-            "settings",
-            &format!(
-                "载入设置：音量 {}% 静音 {} 散步 {} 窗顶地形 {} 免打扰 {} 眼神 {}",
-                self.settings.volume,
-                self.settings.muted,
-                self.settings.wander.as_str(),
-                self.settings.window_terrain,
-                self.settings.do_not_disturb,
-                self.settings.gaze_mode.as_str()
-            ),
-        );
-        Ok(())
-    }
-
-    /// 重新读 `llm.toml` 并按最新配置切换或关闭大模型工作线程，保留现有记忆。
-    pub(super) fn reload_llm(&mut self) {
-        let memory = match self.brain.take() {
-            Some(brain) => brain.memory,
-            None => std::mem::take(&mut self.memory_without_brain),
-        };
-        match crate::llm_config::choose(&self.dirs) {
-            Ok(crate::llm_config::Choice::Ready(llm)) => {
-                let described = llm.describe();
-                let started =
-                    super::spawn_brain(llm.provider, memory.clone(), self.persona.clone());
-                match started {
-                    Ok(brain) => {
-                        self.logger
-                            .info("settings", &format!("大模型已热重载：{described}"));
-                        self.brain = Some(brain);
-                        self.sync_mod_context();
-                    }
-                    Err(e) => {
-                        self.logger
-                            .warn("settings", &format!("热重载大模型失败，退回规则版：{e}"));
-                        self.memory_without_brain = memory;
-                    }
-                }
-            }
-            Ok(crate::llm_config::Choice::Disabled | crate::llm_config::Choice::Missing) => {
-                self.logger.info("settings", "大模型已关闭，切回规则版");
-                self.memory_without_brain = memory;
-            }
-            Err(e) => {
-                self.logger
-                    .warn("settings", &format!("重读大模型配置失败，退回规则版：{e}"));
-                self.memory_without_brain = memory;
-            }
-        }
     }
 
     /// 这一轮主循环用得太久就把钩子重装一遍。低级键鼠钩子的回调跑在这个线程上，
