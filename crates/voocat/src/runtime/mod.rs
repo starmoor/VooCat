@@ -1,5 +1,6 @@
 //! 实例运行时：主循环。窗口消息、控制通道、节拍翻成 Event 喂给内核，Effect 交给平台执行。
 //! 与平台无关：窗口和控制通道都经 Platform trait 拿到，`--headless` 时连窗口都不要。
+//! 子模块导航：启动引导 `init`、事件驱动 `driver`、感知 `sensors`、控制协议 `control`、状态 `status`、菜单 `menu`、大模型 `brain`/`context`、mod 接线 `mods`、同伴 `peers`、后台线程 `worker`、单轮收口 `helpers`。
 
 mod brain;
 mod context;

@@ -1,4 +1,5 @@
 //! 原生 Win32 设置面板：不嵌 WebView、不开端口，管理大模型、音量、开机自启、定时提醒与多实例。
+//! 子模块导航：控件布局与字体 `controls`、控件创建与消息分发 `handlers`。
 
 use std::{cell::RefCell, io};
 

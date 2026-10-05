@@ -1,0 +1,155 @@
+//! `World` 的单拍推进：更新开箱、捂眼、行为、朝向、注视、落地特效与骨骼惯性混合。
+
+use super::*;
+
+impl World {
+    pub(super) fn tick(&mut self, now: MonoMs) -> Vec<Effect> {
+        let prev_tick_at = self.last_tick_at;
+        let (dt_ms, facing_dt_ms) = match prev_tick_at {
+            Some(prev) if now.0 >= prev.0 => {
+                let diff = now.0 - prev.0;
+                self.last_tick = now;
+                self.last_tick_at = Some(now);
+                (diff as f32, diff.min(250))
+            }
+            None => {
+                self.last_tick = now;
+                self.last_tick_at = Some(now);
+                (0.0, 0)
+            }
+            Some(_) => (0.0, 0),
+        };
+        self.bump_mono(now);
+        let mut onboard_effects = Vec::new();
+        if self.onboard.is_some() {
+            let cursor = self.cursor.or(self.perception.cursor);
+            let area = self.area();
+            let size = self.size;
+            let scale = self.scale;
+            let step = self
+                .onboard
+                .as_mut()
+                .map(|ob| ob.tick(now, cursor, area, size, scale))
+                .unwrap_or_default();
+            onboard_effects = self.apply_onboard_step(step);
+        }
+        self.cover.tick(now);
+        self.sync_password_cover(now);
+        let action_effects = if self.onboard.is_none() {
+            let (mut fx, flavor) = self.step_actions(now);
+            if let Some(cue) = flavor
+                && let Some(speak) = self.try_emit_flavor(cue, now)
+            {
+                fx.push(speak);
+            }
+            fx
+        } else {
+            Vec::new()
+        };
+        self.sync_external_gaze();
+        self.anim.advance(now);
+        let can_face_cursor = self.perception.input_available
+            && !self.cover.is_active()
+            && !self.perception.password_focus
+            && self.onboard.is_none()
+            && !self.behavior.has_heading();
+        if can_face_cursor && let Some(cursor) = self.cursor.or(self.perception.cursor) {
+            let anchor = Point::new(
+                self.pos.x.saturating_add(self.size.x / 2),
+                self.head_center().y,
+            );
+            self.anim
+                .update_facing(cursor, anchor, self.scale, facing_dt_ms);
+        } else {
+            self.anim.pause_facing(facing_dt_ms);
+        }
+        self.sync_facing();
+        let cover_visible = self.cover.is_covering() && !self.behavior.is_physical();
+        let (action_default, allow_near_cursor) = self.behavior.action_gaze_hint();
+        let gaze = self.gaze.tick(GazeInput {
+            now,
+            anchor: self.head_center(),
+            cursor: self.cursor.or(self.perception.cursor),
+            cursor_speed: self.perception.cursor_speed,
+            active_window: self.perception.focus_rect,
+            presence: self.perception.presence,
+            override_mode: self.behavior.gaze_override(now),
+            input_available: self.perception.input_available,
+            covering_eyes: cover_visible || self.perception.password_focus,
+            mode: self.gaze_mode,
+            scale: self.scale,
+            action_default,
+            allow_near_cursor,
+            facing_left: self.behavior.facing_left,
+        });
+        self.anim.set_gaze(gaze);
+        if let Some(ms) = self.landing_fx_ms
+            && dt_ms > 0.0
+        {
+            let max_ms = match self.landing_fx_surface {
+                LandingSurface::Ground => LANDING_FX_GROUND_MS,
+                LandingSurface::Window => LANDING_FX_WINDOW_MS,
+            };
+            let next = ms.saturating_add(dt_ms.round() as u64);
+            if next >= max_ms {
+                self.landing_fx_ms = None;
+            } else {
+                self.landing_fx_ms = Some(next);
+            }
+        }
+        let target = self.raw_pose(now).sanitized();
+        let make_rig_target = || {
+            let mut rig_target = crate::rig::RigPose::from_pose(&target);
+            if cover_visible || self.perception.password_focus {
+                rig_target.gaze_x = 0.0;
+                rig_target.gaze_y = 0.0;
+                rig_target.gaze_screen_x = 0.0;
+            }
+            rig_target
+        };
+        if prev_tick_at.is_some() && dt_ms <= 0.0 {
+            if self.current_rig.is_none() {
+                self.current_rig = Some((now, make_rig_target()));
+            }
+        } else {
+            let world_accel = if dt_ms > 0.5 && dt_ms < POSE_SNAP_GAP_MS as f32 {
+                let dt = (dt_ms / 1000.0).max(0.004);
+                let scale = safe_scale(self.scale);
+                let inst_vx =
+                    (i64::from(self.pos.x) - i64::from(self.prev_pos.x)) as f32 / scale / dt;
+                let inst_vy =
+                    (i64::from(self.pos.y) - i64::from(self.prev_pos.y)) as f32 / scale / dt;
+                // 先对速度做低通滤波再求差分，并对加速度加死区与二级滤波，抑制 1px 拖拽抖动与消息分桶毛刺。
+                let prev_vx = self.win_vel[0];
+                let prev_vy = self.win_vel[1];
+                let vel_alpha = 1.0 - (-dt * 12.0).exp();
+                let next_vx = prev_vx + (inst_vx - prev_vx) * vel_alpha;
+                let next_vy = prev_vy + (inst_vy - prev_vy) * vel_alpha;
+                self.win_vel = [next_vx, next_vy];
+                let deadzone = |v: f32| if v.abs() < 60.0 { 0.0 } else { v };
+                let raw_ax = deadzone(((next_vx - prev_vx) / dt).clamp(-1400.0, 1400.0));
+                let raw_ay = deadzone(((next_vy - prev_vy) / dt).clamp(-1400.0, 1400.0));
+                let accel_alpha = 1.0 - (-dt * 10.0).exp();
+                self.win_accel[0] += (raw_ax - self.win_accel[0]) * accel_alpha;
+                self.win_accel[1] += (raw_ay - self.win_accel[1]) * accel_alpha;
+                // 拖拽悬空时惯性甩动柔和可控，平时走动时保持轻柔跟风。
+                let gain = if self.behavior.is_held() { 0.55 } else { 0.20 };
+                [self.win_accel[0] * gain, self.win_accel[1] * gain]
+            } else {
+                self.win_vel = [0.0, 0.0];
+                self.win_accel = [0.0, 0.0];
+                [0.0, 0.0]
+            };
+            self.prev_pos = self.pos;
+            let blended_rig =
+                self.rig_blender
+                    .step_with_forces(make_rig_target(), dt_ms, world_accel);
+            self.current_rig = Some((now, blended_rig));
+        }
+        let mut effects = onboard_effects;
+        effects.extend(action_effects);
+        effects.extend(self.sync_click_through());
+        effects.push(Effect::Present);
+        effects
+    }
+}

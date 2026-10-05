@@ -1,5 +1,6 @@
 //! 仓库工具：生成并校验 `docs/FILE_INDEX.md` 的模块树索引与内置资源清单，检查首行职责完整性与超长文件提醒。
 //! 每个源文件首行必须是完整的一句话 `//! 职责描述`，索引从首行汇总生成，避免与代码漂移。用法：`cargo run -p xtask -- index [--check]`。
+//! 子模块导航：资源摘要与 Markdown 索引渲染 `render`。
 
 use std::{
     env, fs, io,

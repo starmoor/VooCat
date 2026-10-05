@@ -191,20 +191,9 @@ impl TerrainMap {
             if dst.y <= cur.y && cur.y <= min_apex_y {
                 continue;
             }
-            let same_surface = dst.id == cur.id;
-            let contiguous = is_contiguous(*cur, *dst);
-            let up = (i64::from(cur.y) - i64::from(dst.y)) as f64 / s;
-            if let Some((takeoff_x, land_x, kind)) = pick_jump_pair_with_envelope(
-                cur,
-                dst,
-                cur_foot_x,
-                prefer_x,
-                s,
-                up,
-                same_surface,
-                contiguous,
-                env,
-            ) {
+            if let Some((takeoff_x, land_x, kind)) =
+                pick_jump_pair_with_envelope(cur, dst, cur_foot_x, prefer_x, s, env)
+            {
                 out.push(JumpCandidate {
                     kind,
                     target: dst.id,
@@ -282,21 +271,20 @@ pub fn classify_jump_with_envelope(
     Some(kind)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn pick_jump_pair_with_envelope(
     cur: &Platform,
     dst: &Platform,
     cur_foot_x: i32,
     prefer_x: Option<i32>,
     scale: f64,
-    up: f64,
-    same_surface: bool,
-    contiguous: bool,
     env: JumpEnvelope,
 ) -> Option<(i32, i32, JumpKind)> {
     if cur.safe_l > cur.safe_r || dst.safe_l > dst.safe_r {
         return None;
     }
+    let up = (i64::from(cur.y) - i64::from(dst.y)) as f64 / scale;
+    let same_surface = dst.id == cur.id;
+    let contiguous = is_contiguous(*cur, *dst);
     let (kind, min_dx_log, max_dx_log) = jump_envelope(up, env)?;
     if kind == JumpKind::HopAcross && same_surface && contiguous {
         return None;

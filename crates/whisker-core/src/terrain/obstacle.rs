@@ -348,9 +348,6 @@ fn outside_jump_down_candidate(
             return None;
         }
     }
-    let up = (i64::from(cur.y) - i64::from(dst.y)) as f64 / sf;
-    let same_surface = dst.id == cur.id;
-    let contiguous = is_contiguous(*cur, *dst);
     let mut best: Option<((i64, i64, i64, i64), JumpCandidate)> = None;
     for (fl, fr) in spans {
         let dst_sub = Platform {
@@ -358,17 +355,9 @@ fn outside_jump_down_candidate(
             safe_r: fr,
             ..*dst
         };
-        let Some((tx, lx, kind)) = query::pick_jump_pair_with_envelope(
-            cur,
-            &dst_sub,
-            cur_foot_x,
-            prefer_x,
-            sf,
-            up,
-            same_surface,
-            contiguous,
-            env,
-        ) else {
+        let Some((tx, lx, kind)) =
+            query::pick_jump_pair_with_envelope(cur, &dst_sub, cur_foot_x, prefer_x, sf, env)
+        else {
             continue;
         };
         if kind != JumpKind::JumpDown {

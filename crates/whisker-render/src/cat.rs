@@ -1,6 +1,7 @@
 //! 默认猫的程序化骨骼画法。坐标是 192×192 的逻辑画布，猫朝右，朝左时整体镜像。
 //! 统一基于 `RigPose` 的 2D 骨骼关节绘制：连续脊椎包络躯干、两段式关节四肢（含肉垫与张开脚趾）、
 //! 四节点蓬松尾巴、三层猫眼与动态舔毛小舌头。mod 换形象时改 Look 的配色，或另写一个 draw。
+//! 子模块导航：躯干与四肢 `body`、头部与表情 `head`、道具与特效 `fx`、2.5D 错峰转身 `turn`。
 
 use tiny_skia::{Color, Path, PathBuilder, Transform};
 use whisker_core::pose::{Collar, Emotion, HEAD_CENTER, LandingSurface, Pose, Prop};

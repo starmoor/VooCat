@@ -1,5 +1,6 @@
 //! 宠物窗口：分层、置顶、不进任务栏、不抢焦点的无边框窗口，逐像素 alpha 经 UpdateLayeredWindow 上屏。
 //! 消息泵也在这里：窗口消息翻成 UiEvent 放进线程本地收件箱，主循环按需取走。
+//! 子模块导航：消息过程与帧定时器 `pump`、窗口类注册与 `Surface` 实现 `surface`。
 
 use std::{
     cell::{Cell, RefCell},

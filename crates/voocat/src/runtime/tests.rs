@@ -13,6 +13,7 @@ use whisker_platform::{info::SessionEvent, surface::UiEvent};
 use super::*;
 
 mod brain;
+mod brain_rewrite;
 mod builtin;
 mod flavor;
 mod llm_fail;

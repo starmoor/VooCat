@@ -51,7 +51,7 @@ impl BehaviorState {
             0.0
         };
         let vy = raw_vy.clamp(0.0, MAX_RELEASE_VY * s);
-        self.enter_drop(now, 0.0, vy, struggled, window, terrain, s)
+        self.enter_drop(now, vy, struggled, window, terrain, s)
     }
 
     /// 因失撑、关闭窗顶地形、跨屏悬空或读档悬空切入 `Drop(vx=0, vy=0)`，清空计划与待办。
@@ -67,14 +67,12 @@ impl BehaviorState {
         self.pending_flavor = None;
         self.interest = 0.0;
         self.near_cursor_ms = 0;
-        self.enter_drop(now, 0.0, 0.0, false, window, terrain, safe_scale(scale))
+        self.enter_drop(now, 0.0, false, window, terrain, safe_scale(scale))
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn enter_drop(
         &mut self,
         now: Option<MonoMs>,
-        vx: f32,
         vy: f32,
         struggled: bool,
         window: Rect,
@@ -131,7 +129,7 @@ impl BehaviorState {
                 phase: 0.0,
                 on_fail: StepFail::Abort,
                 payload: ActionPayload::Drop {
-                    vx,
+                    vx: 0.0,
                     vy,
                     start_y: window.y,
                     from_struggle: struggled,

@@ -532,4 +532,6 @@ impl BehaviorState {
 #[cfg(test)]
 mod micro_tests;
 #[cfg(test)]
+mod spec_tests;
+#[cfg(test)]
 mod tests;

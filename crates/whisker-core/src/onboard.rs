@@ -1,5 +1,6 @@
 //! 首次开箱五幕状态机：纯内核逻辑，无 OS 依赖，按单调时钟确定性推进。
 //! 规格见 `docs/ONBOARDING.md`。
+//! 子模块导航：公开类型 `types`、落点布局 `layout`、各幕姿态 `pose`。
 
 use crate::{
     geom::{Point, Rect},

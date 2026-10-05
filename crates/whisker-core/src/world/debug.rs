@@ -3,10 +3,10 @@
 use crate::{
     behavior::{
         ActionWeights, AmbientPoolDebug, Behavior, Context as BehaviorContext,
-        DEFAULT_ALLOW_PASS_WITHOUT_EXIT, USE_FIXED_DEV_WEIGHTS, WindowPassMode, safe_scale,
+        DEFAULT_ALLOW_PASS_WITHOUT_EXIT, USE_FIXED_DEV_WEIGHTS, WindowPassMode,
     },
     effect::Effect,
-    geom::{Point, Rect},
+    geom::{Point, Rect, safe_scale},
     stats::{Needs, Personality},
     terrain::{
         APEX_CLEARANCE, JumpEnvelope, MAX_JUMP_HOPS, MIN_STEP_HEIGHT, RouteQuery, SurfaceId,

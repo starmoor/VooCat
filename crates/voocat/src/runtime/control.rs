@@ -1,14 +1,14 @@
 //! 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。
 //! 请求形如 `{"cmd":"status"}`，回复一律带 `ok`，失败时带 `error`。
 //! `sim-` 开头的命令是测试用的注入入口，往后的事件回放测试也从这里进。
+//! 子模块导航：命令解析 `parse`、截屏与抓帧 `capture`。
 
 use std::{io, path::PathBuf};
 
 use serde_json::{Value, json};
 use whisker_core::{
     event::Event,
-    geom::{Point, Rect},
-    paths::display_path,
+    geom::Point,
     perceive::{Lifecycle, WindowInfo},
     stats::Action,
     terrain::{JumpKind, SurfaceId},
@@ -17,10 +17,17 @@ use whisker_core::{
 
 use super::App;
 
+mod capture;
 mod parse;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+use capture::clip;
+pub(super) use capture::rect_json;
+use capture::{frame, shot};
 pub(super) use parse::parse;
+#[cfg(test)]
+use whisker_core::geom::Rect;
 
 /// 主人一句话的上限。它会整句进提示词与聊天历史，太长会把后面每一轮都撑大。
 pub(crate) const MAX_CHAT_CHARS: usize = 500;
@@ -552,78 +559,4 @@ fn stop(app: &mut App, reason: &str) -> Value {
         Err(e) => error(&format!("退出途中出错：{e}")),
         Ok(()) => json!({"ok": true, "stopping": true}),
     }
-}
-
-/// 截窗口周围一圈屏幕。范围裁在所在显示器里。
-fn shot(app: &mut App, path: Option<PathBuf>, padding: i32) -> Value {
-    let monitor = match app.monitors.get(app.monitor) {
-        Some(m) => m.bounds,
-        None => return error("不知道窗口在哪块显示器上"),
-    };
-    let want = app.world.rect().inflated(padding);
-    let clipped = clip(want, monitor);
-    let Some(region) = clipped else {
-        return error("截取区域为空");
-    };
-    let frame = match app.platform.capture_region(region) {
-        Ok(frame) => frame,
-        Err(e) => return error(&format!("截屏失败：{e}")),
-    };
-    let path = path.unwrap_or_else(|| {
-        app.dirs
-            .home
-            .join("shots")
-            .join(format!("{}-{}.png", app.id, app.clock.unix().0))
-    });
-    if let Err(e) = crate::pngutil::write_png(&frame, &path) {
-        return error(&format!("截图写盘失败：{e}"));
-    }
-    app.logger
-        .info("control", &format!("截图存到 {}", display_path(&path)));
-    json!({
-        "ok": true,
-        "path": display_path(&path),
-        "width": frame.width,
-        "height": frame.height,
-        "region": rect_json(region),
-    })
-}
-
-/// 让窗口交出自己合成后的内容并存盘。
-fn frame(app: &mut App, path: Option<PathBuf>) -> Value {
-    let Some(surface) = app.surface.as_ref() else {
-        return error("headless 实例没有窗口");
-    };
-    let captured = match surface.snapshot() {
-        Ok(captured) => captured,
-        Err(e) => return error(&format!("抓取窗口内容失败：{e}")),
-    };
-    let path = path.unwrap_or_else(|| {
-        app.dirs
-            .home
-            .join("shots")
-            .join(format!("{}-frame-{}.png", app.id, app.clock.unix().0))
-    });
-    if let Err(e) = crate::pngutil::write_png(&captured, &path) {
-        return error(&format!("写盘失败：{e}"));
-    }
-    json!({
-        "ok": true,
-        "path": display_path(&path),
-        "width": captured.width,
-        "height": captured.height,
-    })
-}
-
-/// 两个矩形的交集，不相交时返回 None。
-fn clip(a: Rect, b: Rect) -> Option<Rect> {
-    let l = a.x.max(b.x);
-    let t = a.y.max(b.y);
-    let r = a.right().min(b.right());
-    let bottom = a.bottom().min(b.bottom());
-    (r > l && bottom > t).then(|| Rect::new(l, t, r.saturating_sub(l), bottom.saturating_sub(t)))
-}
-
-pub(super) fn rect_json(r: Rect) -> Value {
-    json!({"x": r.x, "y": r.y, "w": r.w, "h": r.h})
 }

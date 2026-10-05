@@ -3,6 +3,8 @@
 //! - 四肢采用 2-Bone 解析逆运动学（IK）自动求解膝/肘弯曲，告别僵硬直棍腿；
 //! - 动作中途切换时保留全部关节位置与速度（Inertialization），绝不突兀回弹；
 //! - 支持可变刚度（布娃娃垂腿/睡眠松弛）、窗口加减速惯性拖尾、落地/摸头冲量与连续转身。
+//!
+//! 子模块导航：2-Bone IK 与几何辅助 `ik`、弹簧惯性混合器 `blender`。
 
 use crate::pose::{
     BodyMode, Collar, Emotion, HEAD_CENTER, HEAD_CENTER_LIE, HEAD_CENTER_SIT, Pose, Prop,
