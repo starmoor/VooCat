@@ -16,6 +16,7 @@
 | ID-06 | 按输入活跃度缩放 `KeyboardMash` 与 `HindLeg` 停顿 | P2 | S | `behavior/micro_specs.rs`、`micro_poses.rs`；当前 `keyboard_mash_mod` 仅在 `activity > 0.75` 二段跳变，可改为平滑缩放并让 `GroomPause` 在 `HindLeg` 下略微下放后腿，避免像定格。 |
 | ID-07 | 多猫传染性打哈欠与伸懒腰 | P3 | S | `whisker-core::event::PeerCat`、`behavior::select`；`PeerCat` 附带精简动作枚举或“刚打哈欠”标记，同屏 600px 内同伴在 2–5s 内提高 `Yawn`/`Stretch` 概率。 |
 | ID-08 | 桌面内联快捷聊天栏 | P2 | M | `whisker-platform-win`、`voocat::runtime`；复用开箱第三幕的无框可聚焦原生输入浮窗（不嵌 WebView），双击猫或托盘快捷键呼出单行输入框直聊，免切命令行。 |
+| ID-29 | 鼠标绕猫转圈触发头晕 | P2 | S | `whisker-core::behavior`、`gaze`、`whisker-render::cat::fx`、`default-lines`；近距持续检测光标相对头部中心的有向累计转角（带滑窗衰减与冷却，全屏 `Quiet`/隐私捂眼/睡眠/物理态与远端光标不触发），超阈值后触发短暂 `dizzy` 晕眩反应（歪头轻晃、头顶晕眩特效与可选 `Flavor` 台词），并与 `docs/ACTION_SYSTEM.md` §2.B 规划中的「剧烈甩动反应」共用同一套晕眩状态；后续形象包扩展时归为**可选增强项**，未实现的形象包自动降级。 |
 
 ## 记忆与大模型能力
 
