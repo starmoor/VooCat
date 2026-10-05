@@ -95,6 +95,8 @@ pub struct Pose {
     pub ground_alpha: f32,
     /// 落地扬尘特效强度（0 无，1 最浓）。
     pub landing_dust: f32,
+    /// 落地特效对应的表面材质（地面显示土台与扬尘，窗顶仅显示轻盈接触线与微弧）。
+    pub landing_surface: LandingSurface,
     /// 汤姆猫式惊恐狂奔残影与速度线强度（0 无，1 最强）。
     pub panic_run: f32,
     /// 情绪与面部表情状态。
@@ -139,6 +141,14 @@ pub enum Prop {
     Nest,
 }
 
+/// 落地特效对应的支撑表面材质。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum LandingSurface {
+    #[default]
+    Ground,
+    Window,
+}
+
 impl Default for Pose {
     fn default() -> Self {
         Pose {
@@ -177,6 +187,7 @@ impl Default for Pose {
             dangle: 0.0,
             ground_alpha: 0.0,
             landing_dust: 0.0,
+            landing_surface: LandingSurface::Ground,
             panic_run: 0.0,
             emotion: Emotion::Neutral,
             collar: Collar::None,

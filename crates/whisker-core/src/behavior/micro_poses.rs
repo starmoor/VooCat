@@ -36,29 +36,29 @@ pub(super) fn apply_micro(active: ActiveMicro, pose: &mut Pose) {
             }
         }
         MicroId::ScruffStruggle => {
-            let claw = (t * 26.0).sin();
-            let kick = (t * 22.0 + 0.9).sin();
-            let twist = (t * 14.0).sin();
-            pose.ear_l = lerp(pose.ear_l, -28.0 + claw * 4.0, w);
-            pose.ear_r = lerp(pose.ear_r, -24.0 - claw * 4.0, w);
-            pose.body_dx = lerp(pose.body_dx, twist * 4.2, w);
-            pose.body_tilt = lerp(pose.body_tilt, twist * 10.5, w);
-            pose.spine_arch = lerp(pose.spine_arch, 0.25 + 0.18 * twist.abs(), w);
+            let claw = (t * 13.0).sin();
+            let kick = (t * 11.0 + 0.9).sin();
+            let twist = (t * 8.0).sin();
+            pose.ear_l = lerp(pose.ear_l, -28.0 + claw * 3.5, w);
+            pose.ear_r = lerp(pose.ear_r, -24.0 - claw * 3.5, w);
+            pose.body_dx = lerp(pose.body_dx, twist * 3.0, w);
+            pose.body_tilt = lerp(pose.body_tilt, twist * 8.0, w);
+            pose.spine_arch = lerp(pose.spine_arch, 0.25 + 0.14 * twist.abs(), w);
             pose.dangle = lerp(pose.dangle, 0.35, w);
-            pose.head_tilt = lerp(pose.head_tilt, -twist * 11.0, w);
-            pose.leg_dx[0] = lerp(pose.leg_dx[0], 5.5 + claw * 6.0, w);
-            pose.leg_dx[1] = lerp(pose.leg_dx[1], 5.5 - claw * 6.0, w);
-            pose.leg_lift[0] = lerp(pose.leg_lift[0], 4.5 + claw.max(0.0) * 6.0, w);
-            pose.leg_lift[1] = lerp(pose.leg_lift[1], 4.5 + (-claw).max(0.0) * 6.0, w);
-            pose.leg_dx[2] = lerp(pose.leg_dx[2], -3.0 + kick * 7.0, w);
-            pose.leg_dx[3] = lerp(pose.leg_dx[3], -3.0 - kick * 7.0, w);
-            pose.leg_lift[2] = lerp(pose.leg_lift[2], kick.max(0.0) * 5.5, w);
-            pose.leg_lift[3] = lerp(pose.leg_lift[3], (-kick).max(0.0) * 5.5, w);
+            pose.head_tilt = lerp(pose.head_tilt, -twist * 8.5, w);
+            pose.leg_dx[0] = lerp(pose.leg_dx[0], 4.8 + claw * 5.0, w);
+            pose.leg_dx[1] = lerp(pose.leg_dx[1], 4.8 - claw * 5.0, w);
+            pose.leg_lift[0] = lerp(pose.leg_lift[0], 4.0 + claw.max(0.0) * 5.0, w);
+            pose.leg_lift[1] = lerp(pose.leg_lift[1], 4.0 + (-claw).max(0.0) * 5.0, w);
+            pose.leg_dx[2] = lerp(pose.leg_dx[2], -2.6 + kick * 5.5, w);
+            pose.leg_dx[3] = lerp(pose.leg_dx[3], -2.6 - kick * 5.5, w);
+            pose.leg_lift[2] = lerp(pose.leg_lift[2], kick.max(0.0) * 4.5, w);
+            pose.leg_lift[3] = lerp(pose.leg_lift[3], (-kick).max(0.0) * 4.5, w);
             pose.paw_spread = pose.paw_spread.max(0.92 * w);
             pose.blush = lerp(pose.blush, 0.78, w);
             pose.fur_puff = lerp(pose.fur_puff, 0.52, w);
             pose.tail_lift = lerp(pose.tail_lift, 14.0, w);
-            pose.tail_wag = lerp(pose.tail_wag, twist * 36.0, w);
+            pose.tail_wag = lerp(pose.tail_wag, twist * 24.0, w);
         }
         MicroId::HeldCurl => {
             pose.dangle = lerp(pose.dangle, 0.22, w);

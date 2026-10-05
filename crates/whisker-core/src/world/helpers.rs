@@ -125,6 +125,11 @@ impl World {
         self.support_rect = self.terrain.window_rect_of(landed.surface);
         self.support_lost = None;
         self.landing_fx_ms = Some(0);
+        self.landing_fx_surface = if landed.surface.is_work_floor() {
+            LandingSurface::Ground
+        } else {
+            LandingSurface::Window
+        };
         self.landing_impact = landed.impact;
         self.rig_blender
             .apply_impulse(0.0, 170.0 + 240.0 * landed.impact, 0.0);
@@ -219,6 +224,7 @@ impl World {
     pub(super) fn reset_motion(&mut self) {
         self.prev_pos = self.pos;
         self.win_vel = [0.0, 0.0];
+        self.win_accel = [0.0, 0.0];
         self.behavior.zero_drop_velocity();
     }
 

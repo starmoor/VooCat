@@ -3,7 +3,7 @@
 //! 四节点蓬松尾巴、三层猫眼与动态舔毛小舌头。mod 换形象时改 Look 的配色，或另写一个 draw。
 
 use tiny_skia::{Color, Path, PathBuilder, Transform};
-use whisker_core::pose::{Collar, Emotion, HEAD_CENTER, Pose, Prop};
+use whisker_core::pose::{Collar, Emotion, HEAD_CENTER, LandingSurface, Pose, Prop};
 use whisker_core::rig::{LegRig, RigPose};
 
 use crate::canvas::{self, Canvas};

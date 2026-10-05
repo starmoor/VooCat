@@ -84,6 +84,7 @@ pub struct RigPose {
     pub collar: Collar,
     pub flip: bool,
     pub prop: Prop,
+    pub landing_surface: crate::pose::LandingSurface,
 }
 
 impl Default for RigPose {
@@ -282,6 +283,7 @@ impl RigPose {
             collar: p.collar,
             flip: p.flip,
             prop: p.prop,
+            landing_surface: p.landing_surface,
         }
     }
 

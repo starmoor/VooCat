@@ -155,12 +155,12 @@ impl RigBlender {
 
         // 窗口加减速反向惯性注入到局部坐标系（猫拖拽/奔跑/急刹时的布娃娃甩动来源）
         let ax_screen = if world_accel[0].is_finite() {
-            world_accel[0].clamp(-2200.0, 2200.0)
+            world_accel[0].clamp(-1800.0, 1800.0)
         } else {
             0.0
         };
         let ay_screen = if world_accel[1].is_finite() {
-            world_accel[1].clamp(-2200.0, 2200.0)
+            world_accel[1].clamp(-1800.0, 1800.0)
         } else {
             0.0
         };
@@ -168,25 +168,25 @@ impl RigBlender {
         let ax = -ax_screen * sign;
         let ay = -ay_screen;
         if ax.abs() > 1.0 || ay.abs() > 1.0 {
-            let inertia = if dangling { 0.42 } else { 0.14 };
+            let inertia = if dangling { 0.34 } else { 0.14 };
             self.vel.pelvis[0] += ax * inertia * 0.55 * dt;
             self.vel.pelvis[1] += ay * inertia * 0.45 * dt;
             self.vel.head[0] += ax * inertia * 0.25 * dt;
             self.vel.head_tilt += (-ax * 0.018 * inertia).clamp(-140.0, 140.0) * dt;
             for i in 0..4 {
-                let limb_gain = if dangling { 0.78 } else { 0.12 };
+                let limb_gain = if dangling { 0.65 } else { 0.12 };
                 self.vel.legs[i].paw[0] += ax * limb_gain * dt;
                 self.vel.legs[i].paw[1] += ay * limb_gain * 0.45 * dt;
                 self.vel.legs[i].knee[0] += ax * limb_gain * 0.55 * dt;
             }
             for i in 1..4 {
-                let tail_gain = (i as f32) * if dangling { 0.34 } else { 0.14 };
+                let tail_gain = (i as f32) * if dangling { 0.28 } else { 0.14 };
                 self.vel.tail[i][0] += ax * tail_gain * dt;
                 self.vel.tail[i][1] += ay * tail_gain * 0.45 * dt;
             }
         }
 
-        // 可变刚度与阻尼：悬空拖拽时四肢和尾巴呈现柔软欠阻尼布娃娃感；正常时干脆不拖泥带水
+        // 可变刚度与阻尼：悬空拖拽时四肢和尾巴保持柔和摆荡并提高阻尼以抑制细碎抖动；正常时干脆不拖泥带水
         let w_body = if dangling {
             11.0
         } else if sleeping {
@@ -203,8 +203,8 @@ impl RigBlender {
         } else {
             12.0
         };
-        let zeta_limb = if dangling { 0.55 } else { 1.0 };
-        let zeta_tail = if dangling { 0.52 } else { 0.82 };
+        let zeta_limb = if dangling { 0.78 } else { 1.0 };
+        let zeta_tail = if dangling { 0.74 } else { 0.82 };
         let w_gaze = 26.0;
         let w_head_turn = 17.0;
         let w_body_turn = 12.5;
@@ -445,6 +445,7 @@ impl RigBlender {
         cur.cover_peek = target.cover_peek;
         cur.ground_alpha = target.ground_alpha;
         cur.landing_dust = target.landing_dust;
+        cur.landing_surface = target.landing_surface;
         cur.panic_run = target.panic_run;
         cur.emotion = target.emotion;
         cur.collar = target.collar;

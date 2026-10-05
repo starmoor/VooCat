@@ -5,6 +5,15 @@ use super::*;
 /// 临时地面与落地扬尘特效：平时完全隐藏，落地/奔跑时浮现并在动画结束后柔和渐隐。
 pub(super) fn draw_ground_fx(cv: &mut Canvas, rig: &RigPose, origin: (f32, f32)) {
     let t = Transform::from_translate(origin.0, origin.1);
+    match rig.landing_surface {
+        LandingSurface::Window => {
+            if rig.ground_alpha > 0.01 {
+                draw_window_landing_fx(cv, rig.ground_alpha.clamp(0.0, 1.0), t);
+            }
+            return;
+        }
+        LandingSurface::Ground => {}
+    }
     if rig.ground_alpha > 0.01 {
         let a = rig.ground_alpha.clamp(0.0, 1.0);
         // 柔和的椭圆形虚拟地面台面 + 脚底接触阴影（浅色/深色桌面都清晰自然）
@@ -31,6 +40,39 @@ pub(super) fn draw_ground_fx(cv: &mut Canvas, rig: &RigPose, origin: (f32, f32))
                     cv.fill(&puff, rgba(0xF0_E4_D2, fill_a), t);
                     cv.stroke(&puff, rgba(0x9E_88_70, rim_a), 1.3, t);
                 }
+            }
+        }
+    }
+}
+
+/// 窗顶轻落特效：中性冷灰细接触影线、窗缘微高光与沿 `y <= 149.5` 向外轻散的对称轻触弧，无泥土与扬尘。
+fn draw_window_landing_fx(cv: &mut Canvas, a: f32, t: Transform) {
+    let spread = (1.0 - a).clamp(0.0, 1.0);
+    // 1. 紧贴窗顶边缘的纤细中性冷灰接触阴影（y = 149.0..151.6）
+    if let Some(hairline) = canvas::oval(54.0 - 4.0 * spread, 149.0, 138.0 + 4.0 * spread, 151.6) {
+        cv.fill(&hairline, rgba(0x28_34_44, (132.0 * a) as u8), t);
+    }
+    // 2. 极细窗缘冷白高光条，强化“轻点在光滑玻璃/金属窗框上”的质感
+    let mut hi = PathBuilder::new();
+    hi.move_to(60.0 - 3.0 * spread, 149.2);
+    hi.line_to(132.0 + 3.0 * spread, 149.2);
+    if let Some(hi) = hi.finish() {
+        cv.stroke(&hi, rgba(0xEE_F4_FA, (165.0 * a) as u8), 1.2, t);
+    }
+    // 3. 左右对称向外轻扩的冷白/青灰轻触弧线，严格落在 y <= 149.5 避免盖到窗内标题栏
+    let arc_a = (a * 215.0) as u8;
+    let rim_a = (a * 165.0) as u8;
+    for side in [-1.0f32, 1.0] {
+        for (base_x, span_x, lift_y, width) in [(42.0, 14.0, 8.5, 1.8), (57.0, 10.0, 5.5, 1.3)] {
+            let x0 = 96.0 + side * (base_x + 15.0 * spread);
+            let x1 = x0 + side * span_x;
+            let cx = (x0 + x1) * 0.5;
+            let mut pb = PathBuilder::new();
+            pb.move_to(x0, 149.0);
+            pb.quad_to(cx, 149.0 - lift_y - 3.0 * spread, x1, 149.4 - lift_y * 0.45);
+            if let Some(arc) = pb.finish() {
+                cv.stroke(&arc, rgba(0x46_5C_74, rim_a), width + 1.8, t);
+                cv.stroke(&arc, rgba(0xF2_F8_FF, arc_a), width, t);
             }
         }
     }

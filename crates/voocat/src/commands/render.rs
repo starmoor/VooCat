@@ -381,6 +381,16 @@ fn named_pose(name: &str) -> io::Result<Pose> {
             collar: whisker_core::pose::Collar::FishTag,
             ..Pose::default()
         },
+        "landing-window" => Pose {
+            mode: whisker_core::pose::BodyMode::Stand,
+            body_squash: 0.88,
+            body_dy: 2.5,
+            ground_alpha: 0.78,
+            landing_dust: 0.0,
+            landing_surface: whisker_core::pose::LandingSurface::Window,
+            collar: whisker_core::pose::Collar::FishTag,
+            ..Pose::default()
+        },
         "collar" => Pose {
             mode: whisker_core::pose::BodyMode::Sit,
             emotion: whisker_core::pose::Emotion::Happy,
@@ -491,7 +501,7 @@ fn named_pose(name: &str) -> io::Result<Pose> {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!(
-                    "未知姿态 {other}，可用：idle blink walk look flip squash cover peek sit lie call calling stretch pounce drag chase type panic panic-run landing collar held struggle groom yawn"
+                    "未知姿态 {other}，可用：idle blink walk look flip squash cover peek sit lie call calling stretch pounce drag chase type panic panic-run landing landing-window collar held struggle groom yawn"
                 ),
             ));
         }

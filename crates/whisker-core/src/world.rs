@@ -19,6 +19,7 @@ use crate::{
     mind::{FlavorReason, Mind, MindContext, Reason},
     onboard::{OnboardAct, OnboardState, OnboardStep, OnboardUiSnapshot, OnboardVisual},
     perceive::{Lifecycle, MouseKind, Perception, Signal},
+    pose::LandingSurface,
     stats::{Action, BodyState, Stats},
     terrain::{LostReason, SurfaceId, TerrainMap},
     time::local_parts,
@@ -31,6 +32,9 @@ mod pose;
 mod terrain;
 pub use helpers::fit_speech;
 use helpers::{pick_area, pick_area_idx};
+
+pub(super) const LANDING_FX_GROUND_MS: u64 = 950;
+pub(super) const LANDING_FX_WINDOW_MS: u64 = 340;
 
 /// 右键菜单的选项，顺序就是 `Event::Menu` 回传的下标。
 pub const MENU_ITEMS: &[&str] = &[
@@ -141,12 +145,14 @@ pub struct World {
     /// 统一 2D 骨骼混合器：跨站/坐/趴无缝过渡，消除姿态切换时的跳变。
     rig_blender: crate::rig::RigBlender,
     current_rig: Option<(MonoMs, crate::rig::RigPose)>,
-    /// 上一帧窗口位置与平滑后的逻辑像素速度，用于向主动布娃娃骨架注入拖拽/移动惯性力。
+    /// 上一帧窗口位置与双级滤波后的逻辑像素速度/加速度，用于向主动布娃娃骨架注入拖拽/移动惯性力。
     prev_pos: Point,
     win_vel: [f32; 2],
+    win_accel: [f32; 2],
     /// 落地后的临时地面与扬尘渐隐特效计时（950ms，独立于 `Drop` 180ms 压扁缓冲）。
     landing_fx_ms: Option<u64>,
     landing_impact: f32,
+    landing_fx_surface: LandingSurface,
     /// 猫脖子上佩戴的饰品/名牌（未来可扩展为换装系统）。
     collar: crate::pose::Collar,
     /// 上一次上报现状的单调时刻，数值按它推进。
@@ -207,8 +213,10 @@ impl World {
             current_rig: None,
             prev_pos: pos,
             win_vel: [0.0, 0.0],
+            win_accel: [0.0, 0.0],
             landing_fx_ms: None,
             landing_impact: 0.0,
+            landing_fx_surface: LandingSurface::Ground,
             collar: crate::pose::Collar::FishTag,
             last_observe: None,
             mind: Mind::new(),
@@ -501,7 +509,11 @@ impl World {
             && dt_ms > 0.0
         {
             let next = ms.saturating_add(dt_ms.round() as u64);
-            if next >= 950 {
+            let max_ms = match self.landing_fx_surface {
+                LandingSurface::Ground => LANDING_FX_GROUND_MS,
+                LandingSurface::Window => LANDING_FX_WINDOW_MS,
+            };
+            if next >= max_ms {
                 self.landing_fx_ms = None;
             } else {
                 self.landing_fx_ms = Some(next);
@@ -529,16 +541,25 @@ impl World {
                     (i64::from(self.pos.x) - i64::from(self.prev_pos.x)) as f32 / scale / dt;
                 let inst_vy =
                     (i64::from(self.pos.y) - i64::from(self.prev_pos.y)) as f32 / scale / dt;
-                let ax = ((inst_vx - self.win_vel[0]) / dt).clamp(-2600.0, 2600.0);
-                let ay = ((inst_vy - self.win_vel[1]) / dt).clamp(-2600.0, 2600.0);
-                let vel_alpha = 1.0 - (-dt * 18.0).exp();
-                self.win_vel[0] += (inst_vx - self.win_vel[0]) * vel_alpha;
-                self.win_vel[1] += (inst_vy - self.win_vel[1]) * vel_alpha;
-                // 拖拽悬空时惯性甩动更明显，平时走动时保持轻柔跟风。
-                let gain = if self.behavior.is_held() { 0.85 } else { 0.25 };
-                [ax * gain, ay * gain]
+                // 先对速度做低通滤波再求差分，并对加速度加死区与二级滤波，抑制 1px 拖拽抖动与消息分桶毛刺。
+                let prev_vx = self.win_vel[0];
+                let prev_vy = self.win_vel[1];
+                let vel_alpha = 1.0 - (-dt * 12.0).exp();
+                let next_vx = prev_vx + (inst_vx - prev_vx) * vel_alpha;
+                let next_vy = prev_vy + (inst_vy - prev_vy) * vel_alpha;
+                self.win_vel = [next_vx, next_vy];
+                let deadzone = |v: f32| if v.abs() < 60.0 { 0.0 } else { v };
+                let raw_ax = deadzone(((next_vx - prev_vx) / dt).clamp(-1400.0, 1400.0));
+                let raw_ay = deadzone(((next_vy - prev_vy) / dt).clamp(-1400.0, 1400.0));
+                let accel_alpha = 1.0 - (-dt * 10.0).exp();
+                self.win_accel[0] += (raw_ax - self.win_accel[0]) * accel_alpha;
+                self.win_accel[1] += (raw_ay - self.win_accel[1]) * accel_alpha;
+                // 拖拽悬空时惯性甩动柔和可控，平时走动时保持轻柔跟风。
+                let gain = if self.behavior.is_held() { 0.55 } else { 0.20 };
+                [self.win_accel[0] * gain, self.win_accel[1] * gain]
             } else {
                 self.win_vel = [0.0, 0.0];
+                self.win_accel = [0.0, 0.0];
                 [0.0, 0.0]
             };
             self.prev_pos = self.pos;

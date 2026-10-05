@@ -61,17 +61,32 @@ impl World {
         pose.collar = self.collar;
         if let Some(ms) = self.landing_fx_ms {
             let t = ms as f32;
-            // 落地瞬间显现临时地面，短暂停留后柔和渐隐消失；扬尘在前 420ms 散开。
-            let ground_alpha = if t < 80.0 {
-                t / 80.0
-            } else if t < 380.0 {
-                1.0
-            } else {
-                (1.0 - (t - 380.0) / 570.0).clamp(0.0, 1.0)
-            };
-            let dust = (1.0 - t / 420.0).clamp(0.0, 1.0) * self.landing_impact;
-            pose.ground_alpha = ground_alpha;
-            pose.landing_dust = dust;
+            pose.landing_surface = self.landing_fx_surface;
+            match self.landing_fx_surface {
+                LandingSurface::Ground => {
+                    // 落地瞬间显现临时地面，短暂停留后柔和渐隐消失；扬尘在前 420ms 散开。
+                    pose.ground_alpha = if t < 80.0 {
+                        t / 80.0
+                    } else if t < 380.0 {
+                        1.0
+                    } else {
+                        (1.0 - (t - 380.0) / 570.0).clamp(0.0, 1.0)
+                    };
+                    pose.landing_dust = (1.0 - t / 420.0).clamp(0.0, 1.0) * self.landing_impact;
+                }
+                LandingSurface::Window => {
+                    // 窗顶轻落仅 340ms，显示细接触影线与冷白轻触弧，无泥土与扬尘。
+                    let env = if t < 45.0 {
+                        t / 45.0
+                    } else if t < 110.0 {
+                        1.0
+                    } else {
+                        (1.0 - (t - 110.0) / 230.0).clamp(0.0, 1.0)
+                    };
+                    pose.ground_alpha = env * self.landing_impact.clamp(0.65, 1.0);
+                    pose.landing_dust = 0.0;
+                }
+            }
         }
         if self.cover.is_active() && !self.behavior.is_physical() {
             let (cover_eyes, cover_peek) = self.cover.pose_values(now);
