@@ -1,14 +1,13 @@
 //! 分段注视与输密码捂眼状态机：控制视线节奏、多目标权重、快速光标捕捉，以及密码框聚焦时的捂眼与偷瞄。
 
 use crate::{
-    behavior::GazeOverride,
     geom::{Point, Rect},
     perceive::Presence,
     time::MonoMs,
 };
 
 mod action;
-pub use action::GazeMode;
+pub use action::{GazeMode, GazeOverride};
 
 /// 视线归一化的距离，超过这么远就盯到头。
 const GAZE_RANGE_X: f32 = 260.0;

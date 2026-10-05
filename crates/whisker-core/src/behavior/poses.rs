@@ -360,7 +360,7 @@ pub(super) fn groom_fade_weight(t: f32, total_s: f32) -> f32 {
 
 pub(super) fn groom_hind_antenna(t: f32, total_s: f32) -> f32 {
     let w = groom_fade_weight(t, total_s);
-    let (_, _, _, _, _, _, leg_push, _) = crate::onboard::groom_lick_cycle(t, 1.35, 0.15, false);
+    let (_, _, _, _, _, _, leg_push, _) = crate::pose::groom_lick_cycle(t, 1.35, 0.15, false);
     ((0.94 + leg_push * 0.05) * w).clamp(0.0, 1.0)
 }
 
@@ -369,7 +369,7 @@ fn apply_groom(t: f32, total_s: f32, style: GroomStyle, pose: &mut Pose) {
     match style {
         GroomStyle::HindLeg => {
             let (dip, hdx, hdy, tilt, tongue, lick_p, leg_push, eye_open) =
-                crate::onboard::groom_lick_cycle(t, 1.35, 0.15, false);
+                crate::pose::groom_lick_cycle(t, 1.35, 0.15, false);
             pose.hind_antenna = ((0.94 + leg_push * 0.05) * w).clamp(0.0, 1.0);
             pose.paw_spread = 0.85 * w;
             pose.head_dip = dip * w;

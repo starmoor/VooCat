@@ -2,14 +2,8 @@
 
 use super::*;
 
-/// 把外部传入的缩放系数规范到安全正值区间，避免 `NaN`/零值或超大值导致除零与溢出。
-pub(crate) fn safe_scale(scale: f32) -> f32 {
-    if scale.is_finite() && scale > 0.0 {
-        scale.clamp(0.25, 16.0)
-    } else {
-        1.0
-    }
-}
+pub use crate::geom::floor_y;
+pub(crate) use crate::geom::safe_scale;
 
 /// 把猫自身局部水平视线（`+` 朝前、`-` 朝尾）折算为 `Pose::gaze_x` 约定的坐标系。
 /// 与 `RigPose::from_pose` 对齐：朝左且未竖腿舔毛时 `Pose::gaze_x` 按屏幕坐标解释并会取反。
@@ -84,11 +78,6 @@ pub(super) fn nearest_peer<'a>(ctx: &Context<'a>) -> Option<&'a PeerCat> {
 
 /// 窗口逻辑画布的宽。
 const SCENE_WIDTH: f32 = 192.0;
-
-/// 猫的脚踩的那条线，对应窗口左上角的纵坐标。
-pub fn floor_y(work: &Rect, window: &Rect) -> i32 {
-    work.bottom().saturating_sub(window.h).max(work.y)
-}
 
 /// 一块屏上默认的窝：仅保留水平边距，纵坐标严格对齐 `floor_y`（避免回窝时斜向上漂浮）。
 pub fn home_nest(area: &Rect, window: &Rect) -> Point {

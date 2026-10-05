@@ -90,6 +90,20 @@ impl Frame {
         }
         bounds
     }
+
+    /// 还原普通 alpha 并编码为 PNG 字节流，供截图与命令行导出使用。
+    pub fn encode_png(&self) -> std::io::Result<Vec<u8>> {
+        let size = tiny_skia::IntSize::from_wh(self.width, self.height)
+            .ok_or_else(|| std::io::Error::other("画面尺寸非法"))?;
+        let pixmap = tiny_skia::Pixmap::from_vec(self.rgba.clone(), size)
+            .ok_or_else(|| std::io::Error::other("画面尺寸非法"))?;
+        let straight = pixmap.take_demultiplied();
+        let pixmap = tiny_skia::Pixmap::from_vec(straight, size)
+            .ok_or_else(|| std::io::Error::other("画面还原失败"))?;
+        pixmap
+            .encode_png()
+            .map_err(|e| std::io::Error::other(format!("PNG 编码失败：{e}")))
+    }
 }
 
 #[cfg(test)]

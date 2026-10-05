@@ -1,7 +1,5 @@
 //! 多跳平台路由：基于固定容量 Dijkstra 在当前地形图上规划最多 `MAX_JUMP_HOPS` 跳的连续跳跃路径。
 
-use crate::behavior::solve_parabola;
-
 use super::*;
 
 /// 单次连续多跳规划允许的最大跳数。

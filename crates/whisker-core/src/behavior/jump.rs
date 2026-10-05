@@ -9,7 +9,6 @@ use crate::terrain::{
 
 use super::{
     geom::{landing_impact, try_current_platform},
-    jump_arc::solve_parabola,
     *,
 };
 

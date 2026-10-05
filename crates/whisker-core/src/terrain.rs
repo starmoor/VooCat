@@ -3,8 +3,7 @@
 //! 子模块导航：包络/门控/扫描与单跳候选见 `terrain/query.rs`，避障与跳下边缘重映射见 `terrain/obstacle.rs`，多跳路由见 `terrain/path.rs`，边界单测见 `terrain/tests.rs`。
 
 use crate::{
-    behavior::{floor_y, safe_scale},
-    geom::{Point, Rect},
+    geom::{Point, Rect, floor_y, safe_scale},
     perceive::WindowInfo,
     time::MonoMs,
 };
@@ -649,9 +648,11 @@ pub(crate) fn unoccluded_safe_x(rect: Rect, area: Rect, window: Rect, scale: f32
     )
 }
 
+mod arc;
 mod obstacle;
 mod path;
 mod query;
+pub use arc::{FALL_G, JumpArc, solve_parabola};
 pub use obstacle::{
     BODY_HALF_W, BODY_HEIGHT, BlockingWindow, DND_RADIUS, blocking_windows, dnd_blank_span,
     enclosing_blocking_window, first_blocking_window, is_jump_down_landing_clear,

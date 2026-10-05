@@ -35,6 +35,8 @@ pub mod state;
 mod step;
 mod wander;
 mod weights;
+pub(super) use crate::terrain::FALL_G;
+pub use crate::terrain::solve_parabola;
 pub(crate) use geom::safe_scale;
 pub use geom::{clamp_point, floor_y, home_nest};
 use geom::{
@@ -43,7 +45,6 @@ use geom::{
 };
 use jump::JUMP_COOLDOWN_MS;
 use jump_arc::RecentSurfaces;
-pub use jump_arc::solve_parabola;
 pub use micro::{ActiveMicro, BlendMode, Envelope, MicroGroup, MicroId, MicroRunner, MicroSpec};
 pub use pass::{DEFAULT_ALLOW_PASS_WITHOUT_EXIT, OccluderStyle, WindowOccluder, WindowPassMode};
 use peek::PEEK_COOLDOWN_MS;
@@ -161,8 +162,7 @@ pub(super) const GROOM_MAX_EXTRA_MS: u64 = 2500;
 pub(super) const GROOM_COOLDOWN_MS: u64 = 35_000;
 pub(super) const YAWN_MS: u64 = 1400;
 pub(super) const YAWN_COOLDOWN_MS: u64 = 40_000;
-/// 下落重力与速度限制（逻辑像素，实际步进乘 `safe_scale`）。
-pub(super) const FALL_G: f32 = 1800.0;
+
 pub(super) const MAX_FALL_VY: f32 = 1400.0;
 pub(super) const DROP_LANDING_MS: u64 = 180;
 

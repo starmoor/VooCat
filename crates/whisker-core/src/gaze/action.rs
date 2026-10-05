@@ -9,6 +9,22 @@ const NEAR_EXIT_PX: f32 = 320.0;
 const CURSOR_MOVE_EPS_PX: f32 = 6.0;
 /// 近距光标静止超过该时长后脱敏，眼神回到动作与周围环境（毫秒）。
 const CURSOR_BORED_MS: u64 = 3800;
+/// 行为层或微动作层交给注视状态机的统一覆盖指令。
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum GazeOverride {
+    /// 交由分段注视状态机自主扫视。
+    #[default]
+    Auto,
+    /// 锁定光标（追鼠标、扑）。
+    LockCursor,
+    /// 盯向指定屏幕物理坐标（同伴头部、外部目标）。
+    Point(Point),
+    /// 固定视线向量（如敲键盘看下方、舔毛回头）。
+    Fixed(f32, f32),
+    /// 暂停注视并回正（睡觉）。
+    Suppress,
+}
+
 /// 动作模式下停留在默认前向视线的时间范围（毫秒）。
 const ACTION_DWELL_MIN_MS: u64 = 1800;
 const ACTION_DWELL_MAX_MS: u64 = 4200;
@@ -81,7 +97,7 @@ impl Gaze {
             return self.current;
         }
 
-        let s = crate::behavior::safe_scale(input.scale);
+        let s = crate::geom::safe_scale(input.scale);
         if input.input_available
             && input.allow_near_cursor
             && let Some(c) = input.cursor

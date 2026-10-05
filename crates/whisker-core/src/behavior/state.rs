@@ -72,18 +72,7 @@ pub struct JumpPlan {
     pub land_foot: Point,
 }
 
-/// 重标定重力后的精确 `f64` 抛物线参数（物理像素与秒）。
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct JumpArc {
-    pub p0: Point,
-    pub p1: Point,
-    pub apex_y: f64,
-    pub t1: f64,
-    pub duration: f64,
-    pub vx: f64,
-    pub vy0: f64,
-    pub g: f64,
-}
+pub use crate::terrain::JumpArc;
 
 /// 跳跃运行时负载，由 `ActionPayload::Jump` 持有。
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -226,12 +215,6 @@ impl ActiveAction {
         } else {
             self.behavior.spec().priority
         }
-    }
-
-    /// 是否允许在全屏安静模式下启动。
-    #[allow(dead_code)]
-    pub fn can_start_in_quiet(&self) -> bool {
-        self.is_walking_to_nest() || self.behavior.spec().allow_in_quiet
     }
 
     /// 当前动作是否依赖脚下支撑面（`Jump` 仅蓄力与落地缓冲依赖，`Drop` 仅落地缓冲依赖）。

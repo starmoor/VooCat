@@ -1,7 +1,5 @@
 //! 行为与动作的静态规格表、优先级、打断策略、身体通道位掩码与视线覆盖定义。
 
-use crate::geom::Point;
-
 use super::Behavior;
 
 /// 行为优先级：数值越大越优先抢占。
@@ -119,21 +117,7 @@ impl BehaviorMask {
     }
 }
 
-/// 行为层或微动作层交给注视状态机的统一覆盖指令。
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub enum GazeOverride {
-    /// 交由分段注视状态机自主扫视。
-    #[default]
-    Auto,
-    /// 锁定光标（追鼠标、扑）。
-    LockCursor,
-    /// 盯向指定屏幕物理坐标（同伴头部、外部目标）。
-    Point(Point),
-    /// 固定视线向量（如敲键盘看下方、舔毛回头）。
-    Fixed(f32, f32),
-    /// 暂停注视并回正（睡觉）。
-    Suppress,
-}
+pub use crate::gaze::GazeOverride;
 
 /// 全屏低打扰等环境氛围策略。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

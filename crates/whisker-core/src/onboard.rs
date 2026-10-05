@@ -10,7 +10,6 @@ use crate::{
 mod layout;
 mod pose;
 mod types;
-pub(crate) use layout::groom_lick_cycle;
 pub use layout::{box_home, farthest_corner};
 pub use types::*;
 /// 第一幕纸箱各阶段时长，毫秒。

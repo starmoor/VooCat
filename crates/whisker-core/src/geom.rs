@@ -12,6 +12,20 @@ impl Point {
     }
 }
 
+/// 把外部传入的缩放系数规范到安全正值区间，避免 `NaN`/零值或超大值导致除零与溢出。
+pub fn safe_scale(scale: f32) -> f32 {
+    if scale.is_finite() && scale > 0.0 {
+        scale.clamp(0.25, 16.0)
+    } else {
+        1.0
+    }
+}
+
+/// 猫的脚踩的那条线，对应窗口左上角的纵坐标。
+pub fn floor_y(work: &Rect, window: &Rect) -> i32 {
+    work.bottom().saturating_sub(window.h).max(work.y)
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Rect {
     pub x: i32,

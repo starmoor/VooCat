@@ -146,7 +146,7 @@ impl OnboardState {
                 if self.call_busy {
                     // 呼叫中：加快节奏连贯舔毛（约 0.95 秒一舔），闭眼专心接收信号
                     let (dip, hdx, hdy, tilt, tongue, lick_p, _leg_push, _) =
-                        groom_lick_cycle(sec, 0.95, 0.28, false);
+                        crate::pose::groom_lick_cycle(sec, 0.95, 0.28, false);
                     p.hind_antenna = 1.0;
                     p.paw_spread = 1.0;
                     p.head_dip = dip;
@@ -183,7 +183,7 @@ impl OnboardState {
                     // 等待连线：自然节奏的真实舔毛循环（每 3 下舔毛后短暂停顿再继续），
                     // 低头凑近 -> 伸舌向上顺毛舔 -> 收舌回位；眼神始终锁定舔毛部位不乱瞟。
                     let (dip, hdx, hdy, tilt, tongue, lick_p, leg_push, eye_open) =
-                        groom_lick_cycle(sec, 1.45, 0.30, true);
+                        crate::pose::groom_lick_cycle(sec, 1.45, 0.30, true);
                     p.hind_antenna = (0.95 + leg_push * 0.04).clamp(0.0, 1.0);
                     p.paw_spread = 0.85;
                     p.head_dip = dip;
