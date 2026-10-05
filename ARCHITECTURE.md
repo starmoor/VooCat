@@ -24,7 +24,7 @@
 | 大模型 | whisker-llm | 无内部 crate（`ureq`、`serde`、`serde_json`） | 碰 OS、碰内核。唯一调用方是 `voocat/src/runtime/brain.rs`，见第 7 节 |
 | mod | whisker-mod | 无内部 crate（`mlua`、`serde`、`serde_json`、`toml`、`flate2`） | 碰 OS、碰内核。mod 只能交意图，唯一调用方是 `voocat/src/runtime/mods.rs`，见第 8 节 |
 
-运行时主循环在 `voocat/src/runtime`，每一轮做三件事：
+运行时主循环在 `voocat/src/runtime`（入口 `mod.rs`，启动引导 `init.rs`），每一轮做三件事：
 
 1. `surface.pump` 等窗口消息，超时值取自内核的 `ms_until_wake`。
 2. 把控制请求、窗口事件、节拍依次翻成 Event 喂给 `World`。
@@ -54,7 +54,7 @@
 ## 3. 控制协议
 
 - 命名管道 `\\.\pipe\voocat-<id>`，一行 JSON 请求换一行 JSON 回复。第一个建出管道的实例独占这个 id，所以同 id 只能起一个实例。
-- 正式命令有 status、stop、shot、frame、chat、reload-reminders、reload-settings、mod-list、mod-reload、peer-ping。命令行还有 reminder list|add|remove、settings show|set、instance list|start|stop、llm ping、mod check|import|export|disable|enable、render、bench 与 selftest。管道上的命令定义在 `runtime/control.rs`，独立命令在 `commands/` 下。
+- 正式命令有 status、stop、shot、frame、chat、reload-reminders、reload-settings、mod-list、mod-reload、peer-ping。命令行还有 reminder list|add|remove、settings show|set、instance list|start|stop、llm ping、mod check|import|export|disable|enable、render、bench 与 selftest。管道上的命令定义在 `runtime/control.rs`（解析在 `control/parse.rs`，截屏与抓帧在 `control/capture.rs`），独立命令在 `commands/` 下。
 - 测试命令都以 `sim-` 开头，往运行时注入事件：sim-cursor、sim-drag、sim-release、sim-focus、sim-idle、sim-session、sim-clock、sim-password、sim-windows、sim-jump、sim-say、sim-action、sim-onboard、sim-text、sim-call。sim-tool 调一个工具，走大模型调工具的同一条路。命令行帮助里有每个的参数。事件回放测试也从这里进。
 - 猫说了什么、换了什么行为、调了什么工具都记进实例日志，target 依次是 `say`、`behavior`、`tool`；大模型没回话的原因 target 是 `llm`。气泡只停几秒，轮询状态看不到，复盘要看日志。
 - 从 SSH 的 session 0 可以直接连交互会话里实例的管道。
@@ -84,7 +84,7 @@
 
 ## 5. 行为与数值
 
-行为层在内核里，`whisker-core/src/behavior.rs` 及其子模块（`spec`、`state`、`select`、`modulate`、`step`、`physical`、`drop`、`jump`、`jump_arc`、`obstacle`、`pass`、`peek`、`poses`、`micro`、`micro_specs`、`micro_poses`、`wander`、`weights`、`geom`），窗口地形管线位于 `whisker-core/src/terrain.rs`（含 `terrain/{obstacle,path,query}.rs`）。输入是感知现状、数值与时间，输出是行为、窗口该挪到哪、这一帧的姿态、视线覆写和风味台词提示（`Flavor`）。
+行为层在内核里，`whisker-core/src/behavior.rs` 及其子模块（`types`、`spec`、`state`、`select`、`modulate`、`enter`、`step`、`gaze`、`physical`、`drop`、`jump`、`jump_exec`、`jump_arc`、`obstacle`、`pass`、`peek`、`poses`、`micro`、`micro_specs`、`micro_poses`、`wander`、`weights`、`geom`），窗口地形管线位于 `whisker-core/src/terrain.rs`（含 `terrain/{types,arc,obstacle,path,query}.rs`）。输入是感知现状、数值与时间，输出是行为、窗口该挪到哪、这一帧的姿态、视线覆写和风味台词提示（`Flavor`）。
 
 - 行为有睡（`Sleep`）、发呆（`Idle`）、走动（`Walk`）、盯着鼠标（`Watch`）、追鼠标（`ChaseCursor`）、追同伴（`ChasePeer`）、扑（`Pounce`）、敲键盘（`Type`）、伸懒腰（`Stretch`）、打招呼（`Greet`）、蹭蹭（`Nuzzle`）、被拎起（`Held`）、下落（`Drop`）、跳跃（`Jump`）、理毛（`Groom`）、打哈欠（`Yawn`）、窗后探头（`Peek`），共 17 种。累了或醒够随机预算就回窝，猫没耐心。一觉最多睡 6 到 12 分钟。话还挂在头上的时候不起回窝的念头，累坏的猫被叫醒后不会第二拍又睡着。
 - 双槽位过程微动作在 `MicroRunner`（`behavior/micro.rs`、`micro_specs.rs`、`micro_poses.rs`）：`detail_slot` 与 `expressive_slot` 通道互斥，内置 9 个微动作（`scruff_struggle`、`held_curl`、`ear_twitch`、`sneeze`、`stumble`、`tail_glance`、`dream_kick`、`keyboard_mash`、`groom_pause`），采用帧率无关的泊松竞争公式 `-expm1(-Λ*dt)` 并受 `Personality` 与 `Needs` 调制。
@@ -97,7 +97,7 @@
 - 主人连续活跃 6 秒以上，猫掏出小键盘跟着敲 14 秒，然后歇 90 秒。
 - 自主散步由 `WanderFrequency`（`behavior/wander.rs`）控制：`Off`（原地不走）、默认 `Rare`（45–90 秒、±160 逻辑像素）与 `Normal`（9–16 秒、±260 逻辑像素）。
 - 只有发呆与盯着看时猫跟着光标转身（越过 36 逻辑像素中心死区 `TURN_GATE_PX`、停留满 1200 毫秒，转身冷却 1500 毫秒 `TURN_COOLDOWN_MS`）。其余行为保持进入时的朝向，内核让动画层与行为层的朝向一致。转身通过 `RigBlender` 的 2.5D 错峰弹簧完成（`head_yaw` 17.0 / `facing_scale` 12.5 / `tail_yaw` 8.5，配合 `gaze_screen_x`），而非原地硬镜像。
-- 视线与输密码捂眼在 `whisker-core/src/gaze.rs`（含 `gaze/action.rs`）：默认 `GazeMode::Action` 优先跟随 `action_gaze_hint` 与近距滞回（静止 3.8 秒厌倦），保留 `Cursor` 模式分段注视与快移吸附，同时提供 `World::look_at` 给开箱铭牌与多猫互动；密码框聚焦时停活动、捂眼、安静、暂停注视与敲键盘，失焦后先从爪缝偷瞄再放爪，不叫醒睡着的猫。
+- 视线与输密码捂眼在 `whisker-core/src/gaze.rs`（含 `gaze/{action,cover}.rs`）：默认 `GazeMode::Action` 优先跟随 `action_gaze_hint` 与近距滞回（静止 3.8 秒厌倦），保留 `Cursor` 模式分段注视与快移吸附，同时提供 `World::look_at` 给开箱铭牌与多猫互动；密码框聚焦时停活动、捂眼、安静、暂停注视与敲键盘，失焦后先从爪缝偷瞄再放爪，不叫醒睡着的猫。
 - 数值在 `stats.rs`：饥饿、口渴、疲劳、肥胖、开心、健康、肌肉量七个变量按小时速率积分，变量之间线性牵制，睡觉用另一组速率。积分内部切成不超过 5 分钟的小步，补算几小时与逐帧推进结果一致。基因系数让每只猫节奏不同。
 - 姿态在 `pose.rs`：站、坐、趴三种形态，腿、尾、耳、视线、前爪、道具、情绪、项圈与特效强度都是参数。动画层给呼吸、眨眼、视线，行为层改动作部分。
 - 骨骼在 `rig.rs`：`RigPose` 与 `RigBlender` 把 `Pose` 映射为 2D 主动布娃娃骨骼（2-Bone 解析 IK 四肢、四节点尾巴与弹簧惯性混合），渲染管线按 `Pose -> RigPose -> cat::draw_rig_at` 绘制。
@@ -153,7 +153,7 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 - 工具与人设补充在装完、重载后经 `Brain::set_mod_context` 整份换掉；有 mod 出错太多被停用、活跃数一变也重同步。没配大模型时这步什么都不做。
 - 配色包：`voocat.look` 交一张表，`whisker-render` 的 `Look::with_overrides` 合进猫的配色，只认八个颜色名与 `#RRGGBB`。装完与重载后 `apply_mod_look` 换上去，写错的只记日志。键名只有渲染这份，mod 那边不校验，`voocat mod check` 借它验。
 - 钩子与定时器回调出过的错由宿主攒着，运行时每进完一次 mod 取走记进日志。工具调用的错直接交给调用方。
-- 分发：`whisker-mod` 的 `pack.rs` 用 flate2 压缩与算校验和，zip 容器自己读写，只认不加密、不分卷、不用 zip64 的包。解包时每条路径都过检查，先全部解开核对校验和再落盘。`voocat mod import|export` 在 `commands/pack.rs`，装完当场验一遍，验不过撤回并放回旧版。
+- 分发：`whisker-mod` 的 `pack.rs`（含 `pack/zip.rs`）用 flate2 压缩与算校验和，zip 容器自己读写，只认不加密、不分卷、不用 zip64 的包。解包时每条路径都过检查，先全部解开核对校验和再落盘。`voocat mod import|export` 在 `commands/pack.rs`，装完当场验一遍，验不过撤回并放回旧版。
 - `voocat mod check <目录>` 只装目标那一个目录。`voocat mod list` 与 `voocat mod reload` 经控制通道；`import`、`disable`、`enable` 做完也经它让实例重载。实例一律用 `--id` 选。`voocat sim-tool` 调一个工具，猫自带的与 mod 登记的都行，进实例日志 target 为 `tool` 的 `sim-tool` 日志行。
 
 ## 9. 构建与部署

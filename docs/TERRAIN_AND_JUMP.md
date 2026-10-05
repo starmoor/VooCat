@@ -20,10 +20,10 @@
 
 所有平台与轨迹计算都在**物理像素**（虚拟桌面坐标系，与 `Event::Layout`、`Event::Windows`、`Effect::MoveWindow` 一致）中进行，逻辑常量统一乘以归一化缩放因子：
 
-复用 `behavior::geom::safe_scale`（由 `terrain.rs` 直接调用）：
+复用 `crate::geom::safe_scale`（位于 `crates/whisker-core/src/geom.rs`，由 `terrain.rs` 直接调用；`behavior::geom` 保留兼容重导出）：
 
 ```rust
-pub(crate) fn safe_scale(scale: f32) -> f32 {
+pub fn safe_scale(scale: f32) -> f32 {
     if scale.is_finite() && scale > 0.0 { scale.clamp(0.25, 16.0) } else { 1.0 }
 }
 ```
@@ -69,7 +69,7 @@ pub(crate) fn safe_scale(scale: f32) -> f32 {
    - 仅当 `safe_r - safe_l >= round(MIN_WALK_SPAN * s)` 时保留该平台段。
 5. **`home_nest` 纵坐标与临时窗窝约束**：
    - `behavior/geom.rs::home_nest` **仅保留水平边距**，`y = floor_y(area, window)`（旧版 R9b 曾高出 `floor_y` 24 像素，现由 `World::restore` 与 `start_sleep_plan` 自动对齐），避免猫在 `WorkFloor` 上回窝时斜向上漂浮。
-   - `behavior/step.rs::on_enter` 进入 `Sleep` 时**仅当 `support` 为 `WorkFloor` 时更新 `self.nest`**；在 `WindowTop` 上小睡时保留原 `WorkFloor` 窝坐标，防止窗口关闭后猫回窝走向半空。
+   - `behavior/enter.rs::enter_step` 进入 `Sleep` 时**仅当 `support` 为 `WorkFloor` 时更新 `self.nest`**；在 `WindowTop` 上小睡时保留原 `WorkFloor` 窝坐标，防止窗口关闭后猫回窝走向半空。
 
 ## 3. 平台与地形管线
 
@@ -170,7 +170,7 @@ pub struct Platform {
 
 - **体重与肌肉量调制接口**：`terrain/query.rs` 提供 `JumpEnvelope::from_body(body_weight_kg, muscle)`（以默认 `4.5 kg` / `35.0` 肌肉量为基准，`factor = (1 + (muscle - 35) * 0.0045 - (weight - 4.5) * 0.065).clamp(0.72, 1.28)`，`down_max_y` 使用半幅系数 `[0.82, 1.15]`）。开发期由 `USE_FIXED_DEV_ENVELOPE = true` 锁死为 `DEV_FIXED`，保证调试阶段行为稳定。
 - **起跳与跳下避窗**：从 `WorkFloor` 跳向 `WindowTop` 且当前在目标窗外侧时，通过 `outside_jump_candidate_with_envelope` 重映射到窗外起跳；从窗顶 `JumpDown` 时，通过 `outside_jump_down_candidate` 剔除起跳窗自身（含悬空窗）与目标高度障碍窗的 `BODY_HALF_W` 开区间并避开路径上更高窗口，走到窗口边缘再跳向窗外空地（全宽窗等无窗外落点时拒绝）。`validate_jump_launch` 与 `jitter_land_x` 同步复核 `is_jump_down_landing_clear`。
-- **连续多跳路由（`terrain/path.rs`）**：`plan_jump_routes` / `plan_jump_route_to` 在 `MAX_PLATFORMS = 64` 平台图上运行固定容量 Dijkstra，最多规划 `MAX_JUMP_HOPS = 4` 跳，按 `(跳数, 总水平行程, 平台序号)` 择优。`ActionPlan` 容量提升至 `MAX_PLAN_STEPS = 12`，由 `begin_jump_route` 预检全部抛物线后串联 `[Walk(JumpApproach)?, Jump, ..., tail?]`（全设 `StepFail::Abort`）。`sim-jump`（返回 `hops`/`first_land_x`/`first_land_y`）、右键菜单（含 `连跳到最高窗`）、地面遇高窗避障及窗顶犯困回窝均已接入。
+- **连续多跳路由（`terrain/path.rs`）**：`plan_jump_routes` / `plan_jump_route_to`（与 `reachable_remapped_jumps` 共用 `RouteQuery` 查询上下文）在 `MAX_PLATFORMS = 64` 平台图上运行固定容量 Dijkstra，最多规划 `MAX_JUMP_HOPS = 4` 跳，按 `(跳数, 总水平行程, 平台序号)` 择优。`ActionPlan` 容量提升至 `MAX_PLAN_STEPS = 12`，由 `begin_jump_route` 预检全部抛物线后串联 `[Walk(JumpApproach)?, Jump, ..., tail?]`（全设 `StepFail::Abort`）。`sim-jump`（返回 `hops`/`first_land_x`/`first_land_y`）、右键菜单（含 `连跳到最高窗`）、地面遇高窗避障及窗顶犯困回窝均已接入。
 - 着陆点 `land_x`：在目标段 `[dst.safe_l, dst.safe_r]` 内取离 `takeoff_x` 最近点，并叠加有界随机偏移（`±40 * s`，再夹回 `[dst.safe_l, dst.safe_r]`），避免每次都落在窗角同一点。
 
 ### 5.2 精确保顶点钳制时长抛物线
@@ -242,7 +242,7 @@ vx    = (p1.x - p0.x) / T                        // 物理像素/秒
 - **跨屏与 DPI 切换**：无论是否触发 `Event::Layout`（注意**同 DPI 双屏间拖拽不会触发 `Event::Layout`**），只要检测到 `Event::Layout` 或 `World::area()` 下标变化（含 `DragEnd` 时），立即清零旧 `support` 与 `recent_surfaces` 并重建 `TerrainMap`；若此时非 `Held` 且脚下无支撑，直接转入 `Drop` 落回新 `area` 的 `WorkFloor` 或下方平台。
 - **全屏低打扰**：`Perception::has_fullscreen()` 为真时（`AmbientPolicy::Quiet`）禁止自主 `Jump`，但不阻断已在进行的 `Jump`/`Drop` 落地，也不阻断因支撑消失触发的 `Drop`。
 - **地面防穿窗与窗顶绕行（免打扰关闭时）**：`terrain/obstacle.rs` 与 `behavior/obstacle.rs` 基于 `perception.windows`（受 `window_terrain` 控制；关闭时不再阻挡穿窗）与紧凑身体盒（`BODY_HALF_W = 34.0`、`BODY_HEIGHT = 82.0` 逻辑 px）检测 `WorkFloor` 水平行走路径上的阻挡窗口。距离外扩窗边远于 `JUMP_TRIGGER_DIST_PX = 220.0 * s` 时以 `ApproachEdge` 钳制单步防越界；进入 `220 * s` 内时通过 `outside_jump_candidate(..., require_stable = true)` 发起 `begin_jump_plan` 跳上窗顶。若窗口不可达，则在 `StoppedAtEdge` 停住、朝向窗口并触发 `BLOCKED_GLANCE_MS = 700` 向上张望（`Walk(Nest)` 原地入睡）。若初始已落在某窗口开区间 `(l, r)` 内，仅在 `purpose != Nest && window_terrain && !recent_surfaces.visited_recently(enc.id, now)` 时自动跳上该窗，否则忽略 `enc.id` 允许走出。`ChaseCursor` 与 `ChasePeer` 经 `clamp_floor_chase_x` 钳制（`ChaseCursor` 在扑击范围外被挡时转为 `Watch` 并抬头张望）。
-- **免打扰模式（`do_not_disturb`，默认 `false`）**：开启后锚定当前 `(area_idx, foot_x)`（启动时在 `runtime/mod.rs` 的 `load_saved` 之后应用以保留恢复位置），在 `TerrainMap` 中隐藏 `WindowTop` 并停用 `tracked_window()` 快通道（仍保留 `perception.windows` 快照用于裁剪 `dnd_blank_span`，半径 `DND_RADIUS = 130.0` 逻辑 px）。若开启时正站在窗顶则安全 `Drop` 回 `WorkFloor`，并在落地或 `DragEnd` 后通过 `dnd_anchor_pending` 重新锚定。`Walk` 限制在 `dnd_blank_span` 内（`None` 时原地静止），同时抑制 `Jump`、`ChaseCursor`、`ChasePeer`、`Greet`、`Watch`、光标兴趣以及跨出空白区的 `Walk(Nest)`（改为原地入睡）。与 `AmbientPolicy::Quiet`、`muted` 相互独立。
+- **免打扰模式（`do_not_disturb`，默认 `false`）**：开启后锚定当前 `(area_idx, foot_x)`（启动时在 `runtime/init.rs` 的 `load_saved` 之后应用以保留恢复位置），在 `TerrainMap` 中隐藏 `WindowTop` 并停用 `tracked_window()` 快通道（仍保留 `perception.windows` 快照用于裁剪 `dnd_blank_span`，半径 `DND_RADIUS = 130.0` 逻辑 px）。若开启时正站在窗顶则安全 `Drop` 回 `WorkFloor`，并在落地或 `DragEnd` 后通过 `dnd_anchor_pending` 重新锚定。`Walk` 限制在 `dnd_blank_span` 内（`None` 时原地静止），同时抑制 `Jump`、`ChaseCursor`、`ChasePeer`、`Greet`、`Watch`、光标兴趣以及跨出空白区的 `Walk(Nest)`（改为原地入睡）。与 `AmbientPolicy::Quiet`、`muted` 相互独立。
 - **动作协同眼神（`gaze_mode`，默认 `action`）**：`gaze/action.rs` 提供 `GazeMode::{Action, Cursor}`。`Action` 模式下忽略远处与快速移动光标；近距离光标采用滞回（`NEAR_ENTER_PX = 240.0`、`NEAR_EXIT_PX = 320.0`）与静止厌倦（`CURSOR_MOVE_EPS_PX = 6.0`、`CURSOR_BORED_MS = 3800`），其余时间优先跟随 `BehaviorState::action_gaze_hint()` 并辅以朝前偏置的轻扫视（`ActiveWindow` 25% / `Ambient` 75%）；`External`/`Point` 使用 `GAZE_SNAP_SMOOTH = 0.78`。`Cursor` 模式保留原有 55/30/15 占空比与快移吸附。
 - **配置开关（`settings.toml`）**：包含 `window_terrain: bool`（默认 `true`）、`do_not_disturb: bool`（默认 `false`）、`gaze_mode: GazeMode`（默认 `action`），由 `AppSettings` 结构体级 `#[serde(default, deny_unknown_fields)]` 配合 `Default` 保持旧配置兼容。同步暴露给 `voocat settings show|set`（`--window-terrain`、`--dnd on|off`、`--gaze-mode action|cursor`）、Win32 设置面板复选框（`免打扰` `ID_DND = 205`、`眼神配合动作(调试)` `ID_GAZE_ACTION = 206`）、热重载 `reload-settings` 与 `status --json`（`settings.*`、`dnd_span` 与 `gaze: { mode, target, point }`）。**防静默重置**：`voocat/src/settings.rs::apply_patch` 先 `load(dirs)` 保留未覆盖字段（磁盘读取失败时沿用内存 `current`，`InvalidData` 先调用 `quarantine_broken` 隔离留证）。
 
@@ -250,16 +250,16 @@ vx    = (p1.x - p0.x) / T                        // 物理像素/秒
 
 | crate | 文件 | 最小改动 |
 |---|---|---|
-| `whisker-core` | `terrain.rs`、`terrain/query.rs` | `SurfaceId`、`Platform`、`TrackedWindow`、`LostReason`、`TerrainMap`（遮挡区间减法、`clear_window_segments`、稳定门控、扫描查询、可达候选） |
+| `whisker-core` | `terrain.rs`、`terrain/{types,arc,path,query}.rs` | `types.rs`（`SurfaceId`/`Platform`/`TrackedWindow`/`LostReason` 与坐标常量）、`arc.rs`（`FALL_G`/`JumpArc`/`solve_parabola`）、`path.rs`（`RouteQuery` 与固定容量 Dijkstra 多跳路由）、`terrain.rs`/`query.rs`（`TerrainMap` 遮挡减法、稳定门控、扫描查询与可达候选） |
 | `whisker-core` | `perceive.rs` | `WindowInfo` 增加 `pub pid: u32` |
 | `whisker-core` | `event.rs` | 新增 `Event::WindowTracked { id: u64, state: Option<TrackedWindow>, now: MonoMs }` |
-| `whisker-core` | `terrain/obstacle.rs`、`gaze/action.rs`、`behavior/obstacle.rs` | 地面窗口阻挡与 `dnd_blank_span`、`outside_jump_candidate`；`GazeMode::{Action, Cursor}` 与近距滞回/厌倦；防穿窗裁决、追逐钳制、免打扰入口与 `action_gaze_hint` |
+| `whisker-core` | `terrain/obstacle.rs`、`gaze/action.rs`、`behavior/{obstacle,gaze}.rs` | 地面窗口阻挡与 `dnd_blank_span`、`outside_jump_candidate`；`GazeMode::{Action, Cursor}` 与近距滞回/厌倦；`behavior/obstacle.rs`（防穿窗裁决、追逐钳制、免打扰入口与 `route_query`）；`behavior/gaze.rs`（`gaze_override`/`action_gaze_hint`） |
 | `whisker-core` | `pose.rs`、`rig.rs`、`rig/blender.rs` | 新增 `LandingSurface::{Ground, Window}` 区分地面与窗顶落地特效 |
-| `whisker-core` | `behavior/`（含 `drop.rs`、`jump.rs`、`jump_arc.rs`） | 新增 `Behavior::Jump`、`ActionPayload::Jump`、`WalkPurpose::JumpApproach`、`JumpArc`/`RecentSurfaces`；`home_nest` 纵坐标对齐 `floor_y`；`Sleep` 仅在 `WorkFloor` 更新 `nest` |
-| `whisker-core` | `world.rs`、`world/terrain.rs`、`world/pose.rs` | 持有 `TerrainMap`、`support`、`support_rect`、`support_lost`、`window_terrain`、免打扰锚点及 `gaze_mode`；`landing_fx` 按落面分流（950ms / 340ms）；跳跃与接近阶段锁眼至落点 |
+| `whisker-core` | `behavior/`（含 `drop.rs`、`enter.rs`、`jump.rs`、`jump_exec.rs`、`jump_arc.rs`） | 新增 `Behavior::Jump`、`ActionPayload::Jump`、`WalkPurpose::JumpApproach`、`JumpArc`/`RecentSurfaces`；`home_nest` 纵坐标对齐 `floor_y`；`Sleep` 仅在 `WorkFloor` 更新 `nest` |
+| `whisker-core` | `world.rs`、`world/{terrain,support,tick,pose}.rs` | 持有 `TerrainMap`、`support`、`support_rect`、`support_lost`、`window_terrain`、免打扰锚点及 `gaze_mode`；`landing_fx` 按落面分流（950ms / 340ms）；跳跃与接近阶段锁眼至落点 |
 | `whisker-render` | `cat/fx.rs` | `LandingSurface::Window` 改绘冷灰细接触影线、窗缘高光与 `y <= 149.5` 对称轻触弧，无棕色泥土与扬尘 |
 | `whisker-platform` | `info.rs`、`platform.rs`、`settings.rs` | 复用并 `pub use TrackedWindow`；`Platform::window_rect`；设置模型透传 `do_not_disturb` 与 `gaze_mode` |
-| `whisker-platform-win` | `desktop.rs`、`platform.rs`、`settings_dialog.rs` | 入口调 `init_dpi()`；显式 `GetTopWindow`/`GW_HWNDNEXT`；`DWMWA_EXTENDED_FRAME_BOUNDS` 回退；`window_rect`；设置面板新增 `免打扰`（205）与 `眼神配合动作(调试)`（206）复选框 |
+| `whisker-platform-win` | `desktop.rs`、`platform.rs`、`settings_dialog.rs`（含 `controls.rs`/`handlers.rs`） | 入口调 `init_dpi()`；显式 `GetTopWindow`/`GW_HWNDNEXT`；`DWMWA_EXTENDED_FRAME_BOUNDS` 回退；`window_rect`；设置面板新增 `免打扰`（205）与 `眼神配合动作(调试)`（206）复选框 |
 | `voocat` | `settings.rs`、`cli.rs`、`runtime/`、`commands/` | 新增 `window_terrain`、`do_not_disturb`、`gaze_mode`（`apply_patch` 保留旧值）；`render` 新增 `--pose landing-window`；`sim-windows --windows|--clear`、`sim-jump`；`status.rs` 输出 `support`、`platforms`、`settings.*`、`dnd_span` 与 `gaze` |
 
 > **与 `audit/robustness` 的关系**：`audit/robustness`（`e23a8fa`）、R9b 与 R9c 均已完成实现。

@@ -284,7 +284,7 @@ Idle --[冷却已过 & 同屏 900px 内最近 peer]--> Greet(Peer { id, head }) 
 ### 4.5 L4：消除双轨平滑
 
 - `RigBlender` 已是渲染唯一输入（`voocat/src/runtime/driver.rs` 调 `world.rig_pose(now)`）。
-- R9b 中移除 `World::smoothed_pose` 与 `world/helpers.rs::smooth_pose`，让 `World::pose(now)` 直接返回 `self.raw_pose(now).sanitized()`（若有单测依赖平滑帧则改断言 `World::rig_pose`）。移除时须在覆写 `self.last_tick_at = Some(now)` 前保留独立 `prev_tick_at: Option<MonoMs>`（`MonoMs` 倒退时不回写，开箱切换同步重置），确保 `landing_fx_ms`、`world_accel`、`rig_blender` 与 `POSE_SNAP_GAP_MS` 的 `dt_ms` 计算不受影响。
+- R9b 已移除历史 `World::smoothed_pose` 与 `smooth_pose` 辅助函数，`World::pose(now)` 直接返回 `self.raw_pose(now).sanitized()`（依赖平滑帧的单测改断言 `World::rig_pose`）。单拍推进（`world/tick.rs`）在覆写 `self.last_tick_at = Some(now)` 前保留独立 `prev_tick_at: Option<MonoMs>`（`MonoMs` 倒退时不回写，开箱切换同步重置），确保 `landing_fx_ms`、`world_accel`、`rig_blender` 与 `POSE_SNAP_GAP_MS` 的 `dt_ms` 计算不受影响。
 
 ## 5. 调度、概率与仲裁
 
@@ -367,21 +367,25 @@ Idle --[冷却已过 & 同屏 900px 内最近 peer]--> Greet(Peer { id, head }) 
 6. **不升级 `profile.json` 格式**：`ActionRunner`、`MicroRunner` 与 `CooldownBook` 均为纯内存瞬态，重启后从 `Idle` 起步（位置、窝、数值、性格、记忆、提醒照旧恢复）。
 7. **不破坏 `mod` 现状与 `status --json`**：`voocat.state().behavior` 继续输出 `Behavior::label()` 中文名（`R9b` 仅新增 `"被拎起"`、`"下落"`、`"理毛"`、`"打哈欠"`，并将 `ChaseCursor`/`ChasePeer` 分别标为 `"追鼠标"`/`"追同伴"`）。
 
-## 7. 模块布局（已落地，单文件 <= 700 行）
+## 7. 模块布局（已落地，单文件 <= 600 行）
 
 ```text
-behavior.rs             // 模块入口、公开 re-export、Behavior 枚举与帧推进总入口
+behavior.rs             // 模块入口、公开 re-export、BehaviorState 定义与帧推进总入口
+behavior/types.rs       // Behavior、Bubble 与 Context 公开类型
 behavior/spec.rs        // BehaviorSpec、Priority、InterruptPolicy、ChannelMask、const 静态表
-behavior/state.rs       // ActionRunner、ActiveAction、ActionPayload、ActionPlan、CooldownBook
+behavior/state.rs       // ActionRunner、ActiveAction、ActionPayload、ActionPlan、CooldownBook、SpeechCue、LandingEvent
 behavior/select.rs      // 仲裁逻辑、select_next 与 wander 集成
 behavior/modulate.rs    // Personality 与 Needs 权重/速率调制
 behavior/weights.rs     // 开发期固定权重开关（USE_FIXED_DEV_WEIGHTS）
+behavior/enter.rs       // 状态进入（enter_step/enter_idle）、微动作推进与待门控 Flavor 触发
 behavior/step.rs        // 各主动作逐拍推进（Walk/ChaseCursor/ChasePeer/Groom/Yawn 等）
+behavior/gaze.rs        // gaze_override 与 action_gaze_hint（行为层对视线层的提示）
 behavior/physical.rs    // Held/Drop 物理拖拽、释放初速度、贴地吸附与隐私期间物理步进
 behavior/drop.rs        // Drop 空中重力积分、水平阻尼、单向窗顶连续扫描吸附与 180ms 落地缓冲
-behavior/jump.rs        // Jump 多跳规划、蓄力/飞行/落地三阶段推进与中途中断转 Drop
-behavior/jump_arc.rs    // Jump 精确保顶点抛物线求解与 4 槽 LRU 防往返记录
-behavior/obstacle.rs    // 地面防穿窗阻挡、追逐钳制、免打扰入口与 action_gaze_hint
+behavior/jump.rs        // Jump 状态查询、手动/自主跳跃抽样与单跳/多跳路线编排
+behavior/jump_exec.rs   // Jump 起跳校验与蓄力/飞行/落地三阶段推进（含落点偏离转 Drop）
+behavior/jump_arc.rs    // 跳跃防往返记录（4 槽 LRU；JumpArc/solve_parabola/FALL_G 位于 terrain/arc.rs）
+behavior/obstacle.rs    // 地面防穿窗阻挡、追逐钳制、免打扰入口与 route_query 构造
 behavior/pass.rs        // 不可跳高窗的窗后穿行/遮挡与多窗连穿快通道跟踪
 behavior/peek.rs        // 窗后探头（US-9）
 behavior/poses.rs       // 主动作 Pose 曲线（含 FacePaw/HindLeg 舔毛、Yawn、Held、Drop、Peek）
@@ -389,8 +393,9 @@ behavior/micro.rs       // MicroId、MicroRunner（双槽位泊松竞争与包�
 behavior/micro_specs.rs // 9 个微动作的静态 MicroSpec 表与编译期索引校验
 behavior/micro_poses.rs // 9 个微动作的 Pose 叠加与覆写曲线
 behavior/wander.rs      // WanderFrequency 与落点抽样
-behavior/geom.rs        // 几何、缩放归一化、局部视线翻转与亚像素步进辅助
+behavior/geom.rs        // 平滑插值、步态周期、局部视线翻转与亚像素步进（safe_scale/floor_y 位于 crate::geom）
 behavior/tests.rs       // 主行为与调度单元测试
+behavior/spec_tests.rs  // R9b 契约规格、计划队列、待办过期与全屏安静模式单元测试
 behavior/micro_tests.rs // 微动作、泊松帧率无关性、性格分布与审查回归测试
 ```
 
