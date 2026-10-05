@@ -3,6 +3,7 @@
 use std::io;
 
 use whisker_core::{
+    behavior::{OccluderStyle, WindowOccluder},
     onboard::OnboardVisual,
     pose::{CAT_TOP, Pose, SCENE_SIZE},
     rig::RigPose,
@@ -20,6 +21,8 @@ use crate::{
 const BUBBLE_MARGIN: f32 = 6.0;
 /// 气泡与猫耳朵之间的空隙。
 const BUBBLE_GAP: f32 = 4.0;
+/// 窗后阴影穿行模式下的轮廓透明度倍率（约 24%，模拟窗帘后淡影）。
+pub const SHADOW_OCCLUDER_ALPHA: f32 = 0.24;
 
 /// 画好的整窗。
 #[derive(Debug, Clone, PartialEq)]
@@ -74,6 +77,33 @@ pub fn render_rig_with_onboard(
     font: Option<&Font>,
     scale: f32,
 ) -> io::Result<Scene> {
+    render_rig_with_onboard_and_occluder(rig, look, speech, onboard, font, scale, None)
+}
+
+/// 按连续骨骼姿态画一整窗，并在画完猫、贴气泡前按窗口局部遮挡矩形清零或淡化被遮挡躯干。
+pub fn render_rig_with_onboard_and_occluder(
+    rig: &RigPose,
+    look: &Look,
+    speech: Option<&str>,
+    onboard: Option<&OnboardVisual>,
+    font: Option<&Font>,
+    scale: f32,
+    occluder: Option<WindowOccluder>,
+) -> io::Result<Scene> {
+    let slice = occluder.as_slice();
+    render_rig_with_onboard_and_occluders(rig, look, speech, onboard, font, scale, slice)
+}
+
+/// 按连续骨骼姿态画一整窗，并在画完猫、贴气泡前一次性应用多个窗口局部遮挡矩形（阴影按并集计算）。
+pub fn render_rig_with_onboard_and_occluders(
+    rig: &RigPose,
+    look: &Look,
+    speech: Option<&str>,
+    onboard: Option<&OnboardVisual>,
+    font: Option<&Font>,
+    scale: f32,
+    occluders: &[WindowOccluder],
+) -> io::Result<Scene> {
     let rig = cat::finite_rig(*rig);
     let rig = &rig;
     let (w, h) = (SCENE_SIZE.0 as u32, SCENE_SIZE.1 as u32);
@@ -105,6 +135,22 @@ pub fn render_rig_with_onboard(
     if show_cat {
         cat::draw_rig_at(&mut cv, rig, look, (0.0, CAT_TOP))
             .ok_or_else(|| io::Error::other("猫没画出来"))?;
+    }
+    if !occluders.is_empty() {
+        let mut shadows = Vec::new();
+        for occ in occluders {
+            match occ.style {
+                OccluderStyle::Hide => {
+                    cv.clear_pixel_rect(occ.rect.x, occ.rect.y, occ.rect.w, occ.rect.h);
+                }
+                OccluderStyle::Shadow => {
+                    shadows.push((occ.rect.x, occ.rect.y, occ.rect.w, occ.rect.h));
+                }
+            }
+        }
+        if !shadows.is_empty() {
+            cv.shadow_pixel_rects(&shadows, SHADOW_OCCLUDER_ALPHA);
+        }
     }
 
     if let Some(ob) = onboard {
@@ -391,5 +437,77 @@ mod tests {
         )
         .unwrap();
         assert_ne!(call.frame.rgba, plain.frame.rgba);
+    }
+
+    #[test]
+    fn occluder_hides_body_keeps_head_and_bubble_intact() {
+        let rig = RigPose::from_pose(&Pose::default());
+        let occ = whisker_core::geom::Rect::new(0, 0, 112, 288);
+        let font = Font::load_system().ok();
+        let speech = font.as_ref().map(|_| "探头看看");
+        let plain = render_rig_with_onboard_and_occluder(
+            &rig,
+            &Look::orange(),
+            speech,
+            None,
+            font.as_ref(),
+            1.0,
+            None,
+        )
+        .unwrap();
+        let clipped = render_rig_with_onboard_and_occluder(
+            &rig,
+            &Look::orange(),
+            speech,
+            None,
+            font.as_ref(),
+            1.0,
+            Some(WindowOccluder {
+                rect: occ,
+                style: OccluderStyle::Hide,
+            }),
+        )
+        .unwrap();
+        assert!(plain.frame.is_opaque_at(85, 96 + 108));
+        assert!(
+            !clipped.frame.is_opaque_at(85, 96 + 108),
+            "躯干应被清零透明"
+        );
+        assert!(clipped.frame.is_opaque_at(134, 96 + 66), "头部应保持不透明");
+        let shadowed = render_rig_with_onboard_and_occluder(
+            &rig,
+            &Look::orange(),
+            speech,
+            None,
+            font.as_ref(),
+            1.0,
+            Some(WindowOccluder {
+                rect: occ,
+                style: OccluderStyle::Shadow,
+            }),
+        )
+        .unwrap();
+        let body_idx = ((96 + 108) * 192 + 85) * 4;
+        let head_idx = ((96 + 66) * 192 + 134) * 4;
+        assert!(shadowed.frame.rgba[body_idx + 3] > 0 && shadowed.frame.rgba[body_idx + 3] < 80);
+        assert!(shadowed.frame.rgba[body_idx] <= shadowed.frame.rgba[body_idx + 3]);
+        assert_eq!(
+            &shadowed.frame.rgba[head_idx..head_idx + 4],
+            &plain.frame.rgba[head_idx..head_idx + 4],
+            "阴影遮挡不应改动露出头部"
+        );
+        if font.is_some() {
+            let top_bytes = 64 * 192 * 4;
+            assert_eq!(
+                plain.frame.rgba[..top_bytes],
+                clipped.frame.rgba[..top_bytes],
+                "气泡应在遮挡清零后合成而不被裁切"
+            );
+            assert_eq!(
+                plain.frame.rgba[..top_bytes],
+                shadowed.frame.rgba[..top_bytes],
+                "气泡应在阴影遮挡后合成而不被变暗"
+            );
+        }
     }
 }

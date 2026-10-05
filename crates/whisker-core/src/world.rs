@@ -2,7 +2,7 @@
 //! 管窗口不跑出工作区、透明处点击穿透、拖动、呼吸眨眼与看向光标；
 //! R2 起还养着一个感知状态机，把传感器事件攒成“现在是什么情况”；
 //! R3 起由 `Observe` 推进数值与心思，并由 `Observe`/`Tick` 共享的单调水位入口推进动作与微动作层。
-//! 子模块导航：事件分发 `events`、辅助步进与裁剪 `helpers`、帧率与姿态合成 `pose`、窗口地形与双速随窗跟踪 `terrain`。
+//! 子模块导航：事件分发 `events`、调试覆写与诊断 `debug`、辅助步进与裁剪 `helpers`、帧率与姿态合成 `pose`、窗口地形与双速随窗跟踪 `terrain`。
 
 use crate::{
     anim::Anim,
@@ -26,10 +26,12 @@ use crate::{
     time::{MonoMs, UnixMs},
 };
 
+mod debug;
 mod events;
 mod helpers;
 mod pose;
 mod terrain;
+pub use debug::{DebugOverrides, DebugPatch, MAX_DEBUG_JUMP_HOPS, TerrainDebugSummary};
 pub use helpers::fit_speech;
 use helpers::{pick_area, pick_area_idx};
 
@@ -187,6 +189,8 @@ pub struct World {
     gaze_mode: GazeMode,
     /// 快通道检测到被跟踪窗在遮挡窗下方移动时置位，提示运行时触发一次慢通道复核。
     terrain_recheck: bool,
+    /// 仅驻留内存的调试临时覆写与开发期固定开关（不写入 `Snapshot`）。
+    debug: DebugOverrides,
 }
 
 impl World {
@@ -242,6 +246,7 @@ impl World {
             dnd_anchor_pending: false,
             gaze_mode: GazeMode::default(),
             terrain_recheck: false,
+            debug: DebugOverrides::default(),
         };
         world.pos = world.clamped(pos);
         world.prev_pos = world.pos;
@@ -405,9 +410,9 @@ impl World {
         self.personality
     }
 
-    /// 情绪值，-1 到 1。负的蔫，正的欢。
+    /// 情绪值，-1 到 1。负的蔫，正的欢（优先返回调试临时覆写）。
     pub fn mood(&self) -> f32 {
-        self.stats.mood()
+        self.debug.mood.unwrap_or_else(|| self.stats.mood())
     }
 
     /// 让猫说一句话，`ms` 毫秒后收起。睡着时先坐起来：闭着眼说话不像话。
@@ -526,11 +531,11 @@ impl World {
         if let Some(ms) = self.landing_fx_ms
             && dt_ms > 0.0
         {
-            let next = ms.saturating_add(dt_ms.round() as u64);
             let max_ms = match self.landing_fx_surface {
                 LandingSurface::Ground => LANDING_FX_GROUND_MS,
                 LandingSurface::Window => LANDING_FX_WINDOW_MS,
             };
+            let next = ms.saturating_add(dt_ms.round() as u64);
             if next >= max_ms {
                 self.landing_fx_ms = None;
             } else {

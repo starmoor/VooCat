@@ -13,8 +13,8 @@ use super::{
     spec::{BEHAVIOR_COUNT, Priority, SupportReq},
 };
 
-/// 动作计划的固定最大步数，零堆分配。
-pub const MAX_PLAN_STEPS: usize = 4;
+/// 动作计划的固定最大步数，零堆分配（容纳最多 4 跳连续路线及回窝睡眠尾步）。
+pub const MAX_PLAN_STEPS: usize = 12;
 /// 外部 `Perform` 待办请求的默认存活时长（毫秒）。
 pub const PENDING_REQUEST_TTL_MS: u64 = 2000;
 /// `Flavor` 台词全局冷却（45 秒）。
@@ -30,12 +30,13 @@ pub struct SpeechCue {
     pub cooldown_ms: u64,
 }
 
-/// 行走目的：区分自主散步、回窝睡觉与靠近跳跃起跳点。
+/// 行走目的：区分自主散步、回窝睡觉、靠近跳跃起跳点与调试探头接近窗缘。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WalkPurpose {
     Wander,
     Nest,
     JumpApproach,
+    PeekApproach,
 }
 
 /// 计划步骤失败时的处理策略。
@@ -109,6 +110,18 @@ impl JumpState {
     }
 }
 
+/// 躲在窗口后探头偷看的运行时负载，由 `ActionPayload::Peek` 持有。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PeekState {
+    pub window: SurfaceId,
+    pub edge_x: i32,
+    pub from_left: bool,
+    pub retreat_win_x: i32,
+    pub peek_win_x: i32,
+    pub elapsed_ms: u64,
+    pub duration_ms: u64,
+}
+
 /// 落地瞬间回传给 `World` 的冲击、支撑面与上下文（用于绑定支撑、触发 950ms 扬尘与 `Flavor` 台词）。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LandingEvent {
@@ -156,6 +169,7 @@ pub enum ActionPayload {
         impact: f32,
     },
     Jump(JumpState),
+    Peek(PeekState),
 }
 
 impl ActionPayload {
@@ -348,15 +362,6 @@ impl ActionPlan {
         step
     }
 
-    /// 查看队首即将执行的步骤（不弹出）。
-    pub fn peek(&self) -> Option<&PlanStep> {
-        if self.len == 0 {
-            None
-        } else {
-            self.slots[self.head].as_ref()
-        }
-    }
-
     pub fn clear(&mut self) {
         self.slots = Default::default();
         self.head = 0;
@@ -365,6 +370,15 @@ impl ActionPlan {
 
     pub fn is_empty(&self) -> bool {
         self.len == 0
+    }
+
+    /// 查看队首即将执行的步骤（不弹出）。
+    pub fn peek(&self) -> Option<&PlanStep> {
+        if self.len == 0 {
+            None
+        } else {
+            self.slots[self.head].as_ref()
+        }
     }
 
     #[cfg(test)]
@@ -435,6 +449,18 @@ impl CooldownBook {
 
     pub fn is_action_ready(&self, behavior: Behavior, now: MonoMs) -> bool {
         now >= self.action_ready[behavior.index()]
+    }
+
+    pub fn remaining_action_ms(&self, behavior: Behavior, now: MonoMs) -> u64 {
+        self.action_ready[behavior.index()].0.saturating_sub(now.0)
+    }
+
+    /// 清空动作、微动作与同伴互动冷却（保留完成时间戳，供近期理毛等加权使用）。
+    pub fn clear_all(&mut self) {
+        self.action_ready = [MonoMs(0); BEHAVIOR_COUNT];
+        self.micro_ready = [MonoMs(0); MICRO_COUNT];
+        self.micro_group_ready = [MonoMs(0); MICRO_GROUP_COUNT];
+        self.peer_ready = MonoMs(0);
     }
 
     pub fn set_action_cooldown(&mut self, behavior: Behavior, now: MonoMs, ms: u64) {

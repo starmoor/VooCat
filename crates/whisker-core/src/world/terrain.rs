@@ -4,10 +4,10 @@ use crate::{
     behavior::floor_y,
     perceive::WindowInfo,
     terrain::{
-        COYOTE_LOST_MIN_MISSES, COYOTE_LOST_MS, JumpCandidate, LostReason, MIN_STEP_HEIGHT,
-        MIN_WALK_SPAN, Platform, SurfaceId, TELEPORT_GUARD_PX, TerrainMap, TrackedWindow,
-        blocking_windows, dnd_blank_span, foot_off_y, foot_to_win, half_win_w, scale_px,
-        unoccluded_safe_x, win_to_foot, work_floor_foot_y,
+        COYOTE_LOST_MIN_MISSES, COYOTE_LOST_MS, JumpCandidate, JumpRoute, LostReason,
+        MIN_STEP_HEIGHT, MIN_WALK_SPAN, Platform, SurfaceId, TELEPORT_GUARD_PX, TerrainMap,
+        TrackedWindow, blocking_windows, dnd_blank_span, foot_off_y, foot_to_win, half_win_w,
+        scale_px, unoccluded_safe_x, win_to_foot, work_floor_foot_y,
     },
 };
 
@@ -28,6 +28,9 @@ impl World {
         self.terrain_recheck = false;
         let now = self.last_mono.unwrap_or_default();
         self.rebuild_terrain(now);
+        if !enabled {
+            self.behavior.cancel_occlusion_in_place(now);
+        }
         if !enabled
             && self.onboard.is_none()
             && self.support.is_some_and(|s| !s.is_work_floor())
@@ -69,6 +72,11 @@ impl World {
         self.terrain_recheck = false;
         let mut effects = Vec::new();
         if enabled {
+            if let Some((win_id, rx)) = self.behavior.peek_restore_info()
+                && let Some(mv) = self.restore_peek_pos_if_enclosed(win_id, rx)
+            {
+                effects.push(mv);
+            }
             let rect = self.rect();
             let idx = pick_area_idx(&self.areas, rect);
             let foot = win_to_foot(self.pos, &rect, self.scale);
@@ -77,6 +85,7 @@ impl World {
                 || self.behavior.current == Behavior::Drop
                 || self.behavior.is_jump_in_flight();
             self.behavior.enter_do_not_disturb(now);
+            let _ = self.behavior.take_peek_restore();
             self.rebuild_terrain(now);
             if self.onboard.is_none()
                 && self.support.is_some_and(|s| !s.is_work_floor())
@@ -124,10 +133,25 @@ impl World {
         if self.behavior.is_jump_in_flight() {
             return self.behavior.jump_target_window();
         }
+        if let Some(id) = self.behavior.occluded_window_id() {
+            return Some(id);
+        }
         if self.behavior.requires_support() {
             return self.support.and_then(SurfaceId::window_id);
         }
         None
+    }
+
+    /// 当前需 100ms 快通道跟踪的全部窗口句柄（主窗最前，含连穿窗群）。
+    pub fn tracked_windows(&self) -> Vec<u64> {
+        let Some(first) = self.tracked_window() else {
+            return Vec::new();
+        };
+        if self.behavior.is_jump_in_flight() {
+            return vec![first];
+        }
+        let ids = self.behavior.occluded_window_ids();
+        if ids.is_empty() { vec![first] } else { ids }
     }
 
     /// 取出并清零“快通道检测到被跟踪窗在遮挡窗下方移动，需触发一次慢通道复核”的标记。
@@ -142,13 +166,38 @@ impl World {
         self.support_lost = None;
     }
 
-    /// 供 `sim-jump` 调试命令调用：无视 1200ms 稳定门控发起一次 1-hop 跳跃。
-    /// `target_window_id`：`Some(0)` 跳向 `WorkFloor`，`Some(id)` 跳向指定窗口，`None` 自动挑可达目标。
+    /// 兼容入口：调用 `request_jump_route` 并返回首跳候选。
     pub fn request_jump(
         &mut self,
         target_window_id: Option<u64>,
         now: MonoMs,
     ) -> Result<JumpCandidate, &'static str> {
+        self.request_jump_route(target_window_id, now)
+            .map(|route| route.first())
+    }
+
+    /// 供 `sim-jump` 与调试菜单调用：无视 1200ms 稳定门控发起单跳或多跳连续路线。
+    /// `target_window_id`：`Some(0)` 跳向 `WorkFloor`，`Some(id)` 跳向指定窗口，`None` 自动挑可达目标。
+    pub fn request_jump_route(
+        &mut self,
+        target_window_id: Option<u64>,
+        now: MonoMs,
+    ) -> Result<JumpRoute, &'static str> {
+        self.run_jump_request(now, |b, ctx| {
+            b.request_jump_route(target_window_id, now, ctx)
+        })
+    }
+
+    /// 供调试菜单调用：无视 1200ms 稳定门控连跳到当前可达的最高窗口。
+    pub fn request_jump_highest(&mut self, now: MonoMs) -> Result<JumpRoute, &'static str> {
+        self.run_jump_request(now, |b, ctx| b.request_jump_highest(now, ctx))
+    }
+
+    fn run_jump_request<T>(
+        &mut self,
+        now: MonoMs,
+        f: impl FnOnce(&mut BehaviorState, &crate::behavior::Context) -> Result<T, &'static str>,
+    ) -> Result<T, &'static str> {
         self.bump_mono(now);
         if self.onboard.is_some() {
             return Err("开箱流程中无法跳跃");
@@ -160,8 +209,27 @@ impl World {
             return Err("捂眼或密码框聚焦期间无法跳跃");
         }
         self.sync_terrain_only(false, now);
-        let res =
-            self.with_behavior(|behavior, ctx| behavior.request_jump(target_window_id, now, ctx));
+        let res = self.with_behavior(f);
+        if res.is_ok() {
+            self.current_rig = None;
+        }
+        res
+    }
+
+    /// 供调试菜单调用：向指定水平方向（负左正右）走一段，完整复用地面防穿窗与免打扰裁剪逻辑。
+    pub fn request_walk(&mut self, dir: i8, now: MonoMs) -> Result<i32, &'static str> {
+        self.bump_mono(now);
+        if self.onboard.is_some() {
+            return Err("开箱流程中无法走动");
+        }
+        if self.cover.is_active() || self.perception.password_focus {
+            return Err("捂眼或密码框聚焦期间无法走动");
+        }
+        if dir == 0 {
+            return Err("行走方向不能为 0");
+        }
+        self.sync_terrain_only(false, now);
+        let res = self.with_behavior(|behavior, ctx| behavior.request_walk(dir, now, ctx));
         if res.is_ok() {
             self.current_rig = None;
         }
@@ -338,6 +406,35 @@ impl World {
                 _ => {
                     self.terrain
                         .apply_tracked_update(surf, Rect::default(), &[], now);
+                    self.terrain_recheck = true;
+                }
+            }
+            return Vec::new();
+        }
+        // 1b. 探头或窗后穿行期间盯全部遮挡窗口，同步矩形并失效路由缓存。
+        if let Some(pid) = self.behavior.occluded_window_pid(id) {
+            match state {
+                Some(tw) if tw.pid == pid && tw.visible && !tw.minimized && !tw.cloaked => {
+                    match self
+                        .perception
+                        .windows
+                        .iter_mut()
+                        .find(|w| w.id == id && w.pid == pid)
+                    {
+                        Some(w) if w.rect != tw.rect => {
+                            w.rect = tw.rect;
+                            self.terrain.bump_revision();
+                            self.terrain_recheck = true;
+                        }
+                        Some(_) => {}
+                        None => self.terrain_recheck = true,
+                    }
+                }
+                _ => {
+                    self.perception
+                        .windows
+                        .retain(|w| !(w.id == id && w.pid == pid));
+                    self.terrain.bump_revision();
                     self.terrain_recheck = true;
                 }
             }

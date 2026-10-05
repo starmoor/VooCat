@@ -239,7 +239,7 @@ impl App {
                     self.logger.info("behavior", behavior.label());
                     self.last_behavior = Some(behavior);
                 }
-                let rig = self.world.rig_pose(now);
+                let rig = self.world.rig_pose(self.world.last_tick().unwrap_or(now));
                 self.frame = render_rig(self, &rig)?;
                 self.frames += 1;
                 self.fps_window_frames += 1;
@@ -561,7 +561,7 @@ impl App {
             self.focus_dirty = true;
         }
         if !self.settings.window_terrain || self.settings.do_not_disturb {
-            self.last_fast_poll = None;
+            self.reset_fast_poll();
         }
         for effect in self.world.set_window_terrain(self.settings.window_terrain) {
             if let Err(e) = self.execute(effect) {

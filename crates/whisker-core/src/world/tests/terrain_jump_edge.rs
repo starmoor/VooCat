@@ -349,7 +349,7 @@ fn voluntary_jump_down_never_emits_dropped_and_cover_ticks_physical() {
     assert!(w.request_jump(Some(0), MonoMs(t)).is_ok());
 
     let mut dropped_flavor = false;
-    for _ in 0..120 {
+    for _ in 0..300 {
         t += 16;
         let fx = w.handle(Event::Tick { now: MonoMs(t) });
         if fx.iter().any(|e| {
@@ -366,6 +366,11 @@ fn voluntary_jump_down_never_emits_dropped_and_cover_ticks_physical() {
     }
     assert!(!dropped_flavor, "主动 JumpDown 落地不应触发 Dropped 台词");
     assert_eq!(w.support(), Some(SurfaceId::WorkFloor(0)));
+    let land_fx = win_to_foot(w.pos, &w.rect(), 1.0).x;
+    assert!(
+        !(317..=783).contains(&land_fx),
+        "跳下应走到窗缘并落到窗口外扩区间之外：land_fx={land_fx}"
+    );
 
     // 捂眼期间物理态（Drop）仍继续推进直到落地。
     let mut w = world_on_floor(500);

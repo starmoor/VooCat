@@ -6,7 +6,11 @@ mod action;
 #[cfg(test)]
 mod action_flavor;
 #[cfg(test)]
+mod debug_edit;
+#[cfg(test)]
 mod gaze;
+#[cfg(test)]
+mod jump_route;
 #[cfg(test)]
 mod mind;
 #[cfg(test)]
@@ -17,6 +21,10 @@ mod terrain_jump;
 mod terrain_jump_edge;
 #[cfg(test)]
 mod terrain_review;
+#[cfg(test)]
+mod window_obstacle;
+#[cfg(test)]
+mod window_pass;
 
 #[cfg(test)]
 mod cases {

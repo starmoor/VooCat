@@ -110,7 +110,7 @@ pub(super) enum Control {
     SimWindows {
         windows: Option<Vec<WindowInfo>>,
     },
-    /// 测试用：无视稳定门控发起 1-hop 跳跃（`Some(0)` 跳向地面，`None` 自动挑选）。
+    /// 测试用：无视稳定门控发起 1 至 4 跳连续跳跃（`Some(0)` 跳向地面，`None` 自动挑选）。
     SimJump {
         target: Option<u64>,
     },
@@ -346,7 +346,7 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
         }
         Control::SimWindows { windows: None } => {
             app.windows_override = None;
-            app.last_fast_poll = None;
+            app.reset_fast_poll();
             let _ = app.world.take_terrain_recheck();
             let now = app.clock.mono();
             app.world.note_mono(now);
@@ -376,7 +376,7 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
             let count = list.len();
             app.windows_override = Some(list.clone());
             app.pending_real_snapshot = false;
-            app.last_fast_poll = None;
+            app.reset_fast_poll();
             let _ = app.world.take_terrain_recheck();
             let now = app.clock.mono();
             app.last_snapshot = now;
@@ -388,15 +388,17 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
         }
         Control::SimJump { target } => {
             let now = app.clock.mono();
-            match app.world.request_jump(target, now) {
-                Ok(c) => {
-                    app.last_fast_poll = None;
-                    let kind = match c.kind {
+            match app.world.request_jump_route(target, now) {
+                Ok(route) => {
+                    app.reset_fast_poll();
+                    let first = route.first();
+                    let final_leg = route.last();
+                    let kind = match first.kind {
                         JumpKind::JumpUp => "up",
                         JumpKind::HopAcross => "hop",
                         JumpKind::JumpDown => "down",
                     };
-                    let (target_label, target_window) = match c.target {
+                    let (target_label, target_window) = match final_leg.target {
                         SurfaceId::WorkFloor(idx) => (format!("work_floor:{idx}"), None),
                         SurfaceId::WindowTop { id, .. } => (format!("window:{id}"), Some(id)),
                     };
@@ -405,10 +407,13 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
                         "kind": kind,
                         "target_label": target_label,
                         "target_window": target_window,
-                        "target_seg": c.target_seg,
-                        "takeoff_x": c.takeoff_x,
-                        "land_x": c.land_x,
-                        "land_y": c.land_y,
+                        "target_seg": final_leg.target_seg,
+                        "takeoff_x": first.takeoff_x,
+                        "land_x": final_leg.land_x,
+                        "land_y": final_leg.land_y,
+                        "hops": route.len(),
+                        "first_land_x": first.land_x,
+                        "first_land_y": first.land_y,
                     })
                 }
                 Err(msg) => error(msg),

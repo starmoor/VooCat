@@ -244,14 +244,16 @@ impl World {
                 self.bump_mono(now);
                 self.perception.password_focus = focused;
                 let suppressed = self.behavior.suppresses_password_cover();
+                let mut effects = Vec::new();
                 if self.cover.set_password_focus(focused, suppressed, now) {
                     self.behavior.stop_for_privacy(now);
+                    self.flush_peek_restore(&mut effects);
                     self.sync_external_gaze();
                     self.current_rig = None;
                 } else if focused && suppressed && self.behavior.is_physical() {
                     self.behavior.clear_micros();
                 }
-                vec![]
+                effects
             }
             Event::Menu { item, now } => {
                 self.bump_mono(now);
@@ -328,6 +330,7 @@ impl World {
             } => {
                 self.bump_mono(now);
                 let was_held = self.behavior.is_held();
+                self.behavior.cancel_occlusion_in_place(now);
                 self.behavior.cancel_physical(now);
                 self.clear_support();
                 self.terrain_recheck = false;

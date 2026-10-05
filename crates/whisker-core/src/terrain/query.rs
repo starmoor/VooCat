@@ -1,6 +1,73 @@
-//! 地形查询：稳定门控判定、下落起落瞬时吸附、连续单向防隧穿扫描与 1-hop 跳跃可达候选规划。
+//! 地形查询：稳定门控判定、下落起落瞬时吸附、连续单向防隧穿扫描与跳跃包络可达候选规划。
 
 use super::*;
+
+/// 开发期开关：为 `true` 时忽略体重与肌肉量浮动，统一使用固定基准跳跃包络 `JumpEnvelope::DEV_FIXED`。
+pub const USE_FIXED_DEV_ENVELOPE: bool = true;
+
+/// 单跳可达包络（逻辑像素），支持按体重与肌肉量调制。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct JumpEnvelope {
+    pub up_max_y: f32,
+    pub up_max_dx: f32,
+    pub hop_min_dx: f32,
+    pub hop_max_dx: f32,
+    pub down_max_y: f32,
+    pub down_max_dx: f32,
+}
+
+impl JumpEnvelope {
+    /// 开发期固定包络，与 `JUMP_UP_MAX_Y` 等默认常量严格一致。
+    pub const DEV_FIXED: Self = Self {
+        up_max_y: JUMP_UP_MAX_Y,
+        up_max_dx: JUMP_UP_MAX_DX,
+        hop_min_dx: HOP_MIN_DX,
+        hop_max_dx: HOP_MAX_DX,
+        down_max_y: JUMP_DOWN_MAX_Y,
+        down_max_dx: JUMP_DOWN_MAX_DX,
+    };
+
+    /// 按体重（千克，基准 4.5）与肌肉量（0..100，基准 35.0）计算跳跃包络；非有限值回退到基准。
+    pub fn from_body(body_weight_kg: f32, muscle: f32) -> Self {
+        let weight = if body_weight_kg.is_finite() {
+            body_weight_kg.clamp(1.5, 12.0)
+        } else {
+            4.5
+        };
+        let mus = if muscle.is_finite() {
+            muscle.clamp(0.0, 100.0)
+        } else {
+            35.0
+        };
+        let muscle_bonus = (mus - 35.0) * 0.0045;
+        let weight_penalty = (weight - 4.5) * 0.065;
+        let factor = (1.0 + muscle_bonus - weight_penalty).clamp(0.72, 1.28);
+        let down_y_factor = (1.0 + (factor - 1.0) * 0.5).clamp(0.82, 1.15);
+        Self {
+            up_max_y: (JUMP_UP_MAX_Y * factor).max(MIN_STEP_HEIGHT + 1.0),
+            up_max_dx: (JUMP_UP_MAX_DX * factor).max(HOP_MIN_DX),
+            hop_min_dx: HOP_MIN_DX,
+            hop_max_dx: (HOP_MAX_DX * factor).max(HOP_MIN_DX),
+            down_max_y: (JUMP_DOWN_MAX_Y * down_y_factor).max(MIN_STEP_HEIGHT + 1.0),
+            down_max_dx: (JUMP_DOWN_MAX_DX * factor).max(HOP_MIN_DX),
+        }
+    }
+
+    /// 返回当前生效的跳跃包络（受 `USE_FIXED_DEV_ENVELOPE` 控制）。
+    pub fn effective(body_weight_kg: f32, muscle: f32) -> Self {
+        if USE_FIXED_DEV_ENVELOPE {
+            Self::DEV_FIXED
+        } else {
+            Self::from_body(body_weight_kg, muscle)
+        }
+    }
+}
+
+impl Default for JumpEnvelope {
+    fn default() -> Self {
+        Self::DEV_FIXED
+    }
+}
 
 impl TerrainMap {
     /// 某平台在 `now` 是否已过 `SURFACE_STABLE_MS` 稳定门控（`WorkFloor` 恒为稳定）。
@@ -78,10 +145,7 @@ impl TerrainMap {
             .min_by_key(|(_, p)| (p.y, p.id.is_work_floor(), p.seg))
     }
 
-    /// 计算从当前支撑段 `cur` 出发的全部合法 1-hop 跳跃候选（确定性无抖动）。
-    /// 若给出 `prefer_x`（如窗顶犯困想跳向窝附近），优先尝试靠近 `prefer_x` 的起落点对。
-    /// 调用方在自主跳跃时可按 `±JUMP_LAND_JITTER * scale` 对 `land_x` 施加抖动，但须夹回 `[dst.safe_l, dst.safe_r]`
-    /// 并用 `classify_jump` 复检，避免把贴边 `dx` 推出合法包络。
+    /// 使用默认固定包络计算从 `cur` 出发的全部合法 1-hop 跳跃候选（确定性无抖动）。
     pub fn reachable_jumps(
         &self,
         cur: &Platform,
@@ -89,6 +153,29 @@ impl TerrainMap {
         now: MonoMs,
         require_stable: bool,
         prefer_x: Option<i32>,
+    ) -> Vec<JumpCandidate> {
+        self.reachable_jumps_with_envelope(
+            cur,
+            cur_foot_x,
+            now,
+            require_stable,
+            prefer_x,
+            JumpEnvelope::DEV_FIXED,
+        )
+    }
+
+    /// 按指定跳跃包络 `env` 计算从当前支撑段 `cur` 出发的全部合法 1-hop 跳跃候选（确定性无抖动）。
+    /// 若给出 `prefer_x`（如窗顶犯困想跳向窝附近），优先尝试靠近 `prefer_x` 的起落点对。
+    /// 调用方在自主跳跃时可按 `±JUMP_LAND_JITTER * scale` 对 `land_x` 施加抖动，但须夹回 `[dst.safe_l, dst.safe_r]`
+    /// 并用 `classify_jump_with_envelope` 复检，避免把贴边 `dx` 推出合法包络。
+    pub fn reachable_jumps_with_envelope(
+        &self,
+        cur: &Platform,
+        cur_foot_x: i32,
+        now: MonoMs,
+        require_stable: bool,
+        prefer_x: Option<i32>,
+        env: JumpEnvelope,
     ) -> Vec<JumpCandidate> {
         let s = f64::from(self.scale());
         let min_apex_y = self.area.y.saturating_add(foot_off_y(self.scale()));
@@ -107,7 +194,7 @@ impl TerrainMap {
             let same_surface = dst.id == cur.id;
             let contiguous = is_contiguous(*cur, *dst);
             let up = (i64::from(cur.y) - i64::from(dst.y)) as f64 / s;
-            if let Some((takeoff_x, land_x, kind)) = pick_jump_pair(
+            if let Some((takeoff_x, land_x, kind)) = pick_jump_pair_with_envelope(
                 cur,
                 dst,
                 cur_foot_x,
@@ -116,6 +203,7 @@ impl TerrainMap {
                 up,
                 same_surface,
                 contiguous,
+                env,
             ) {
                 out.push(JumpCandidate {
                     kind,
@@ -137,37 +225,54 @@ pub fn is_contiguous(a: Platform, b: Platform) -> bool {
 }
 
 /// 根据逻辑高度差 `up_logical = (cur.y - dst.y) / scale` 返回跳跃类型及合法水平位移 `(min_dx, max_dx)`。
-fn jump_envelope(up_logical: f64) -> Option<(JumpKind, f64, f64)> {
+fn jump_envelope(up_logical: f64, env: JumpEnvelope) -> Option<(JumpKind, f64, f64)> {
     if !up_logical.is_finite() {
         return None;
     }
     let min_step = f64::from(MIN_STEP_HEIGHT);
-    if up_logical > min_step && up_logical <= f64::from(JUMP_UP_MAX_Y) {
-        Some((JumpKind::JumpUp, 0.0, f64::from(JUMP_UP_MAX_DX)))
+    if up_logical > min_step && up_logical <= f64::from(env.up_max_y) {
+        Some((JumpKind::JumpUp, 0.0, f64::from(env.up_max_dx)))
     } else if up_logical.abs() <= min_step {
         Some((
             JumpKind::HopAcross,
-            f64::from(HOP_MIN_DX),
-            f64::from(HOP_MAX_DX),
+            f64::from(env.hop_min_dx),
+            f64::from(env.hop_max_dx),
         ))
-    } else if up_logical >= -f64::from(JUMP_DOWN_MAX_Y) && up_logical < -min_step {
-        Some((JumpKind::JumpDown, 0.0, f64::from(JUMP_DOWN_MAX_DX)))
+    } else if up_logical >= -f64::from(env.down_max_y) && up_logical < -min_step {
+        Some((JumpKind::JumpDown, 0.0, f64::from(env.down_max_dx)))
     } else {
         None
     }
 }
 
-/// 按逻辑位移分类 1-hop 跳跃类型；落在包络外返回 `None`。
+/// 按默认固定包络分类 1-hop 跳跃类型；落在包络外返回 `None`。
 pub fn classify_jump(
     dx_logical: f64,
     up_logical: f64,
     same_surface: bool,
     contiguous: bool,
 ) -> Option<JumpKind> {
+    classify_jump_with_envelope(
+        dx_logical,
+        up_logical,
+        same_surface,
+        contiguous,
+        JumpEnvelope::DEV_FIXED,
+    )
+}
+
+/// 按指定跳跃包络 `env` 分类 1-hop 跳跃类型；落在包络外返回 `None`。
+pub fn classify_jump_with_envelope(
+    dx_logical: f64,
+    up_logical: f64,
+    same_surface: bool,
+    contiguous: bool,
+    env: JumpEnvelope,
+) -> Option<JumpKind> {
     if !dx_logical.is_finite() || dx_logical < 0.0 {
         return None;
     }
-    let (kind, min_dx, max_dx) = jump_envelope(up_logical)?;
+    let (kind, min_dx, max_dx) = jump_envelope(up_logical, env)?;
     if dx_logical < min_dx || dx_logical > max_dx {
         return None;
     }
@@ -178,7 +283,7 @@ pub fn classify_jump(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn pick_jump_pair(
+pub(super) fn pick_jump_pair_with_envelope(
     cur: &Platform,
     dst: &Platform,
     cur_foot_x: i32,
@@ -187,17 +292,18 @@ fn pick_jump_pair(
     up: f64,
     same_surface: bool,
     contiguous: bool,
+    env: JumpEnvelope,
 ) -> Option<(i32, i32, JumpKind)> {
     if cur.safe_l > cur.safe_r || dst.safe_l > dst.safe_r {
         return None;
     }
-    let (kind, min_dx_log, max_dx_log) = jump_envelope(up)?;
+    let (kind, min_dx_log, max_dx_log) = jump_envelope(up, env)?;
     if kind == JumpKind::HopAcross && same_surface && contiguous {
         return None;
     }
     let eval = |tx: i32, lx: i32| -> Option<(i32, i32, JumpKind)> {
         let dx = (i64::from(lx) - i64::from(tx)).abs() as f64 / scale;
-        classify_jump(dx, up, same_surface, contiguous).map(|k| (tx, lx, k))
+        classify_jump_with_envelope(dx, up, same_surface, contiguous, env).map(|k| (tx, lx, k))
     };
     if let Some(px) = prefer_x {
         let lx = dst.clamp_x(px);

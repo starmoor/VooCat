@@ -38,6 +38,12 @@ mod cases {
             window_terrain: true,
             do_not_disturb: false,
             dnd_span: None,
+            jump_envelope: JumpEnvelope::DEV_FIXED,
+            max_jump_hops: crate::terrain::MAX_JUMP_HOPS,
+            action_weights: ActionWeights::DEV_FIXED,
+            use_fixed_action_weights: USE_FIXED_DEV_WEIGHTS,
+            window_pass_mode: WindowPassMode::Block,
+            allow_pass_without_exit: false,
         }
     }
 
@@ -526,6 +532,12 @@ mod r9b_spec_tests {
             window_terrain: true,
             do_not_disturb: false,
             dnd_span: None,
+            jump_envelope: JumpEnvelope::DEV_FIXED,
+            max_jump_hops: crate::terrain::MAX_JUMP_HOPS,
+            action_weights: ActionWeights::DEV_FIXED,
+            use_fixed_action_weights: USE_FIXED_DEV_WEIGHTS,
+            window_pass_mode: WindowPassMode::Block,
+            allow_pass_without_exit: false,
         }
     }
 

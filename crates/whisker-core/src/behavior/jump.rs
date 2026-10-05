@@ -1,8 +1,10 @@
-//! 跳跃生命周期与调度：蓄力/飞行/落地三阶段推进、起跳包络复核、自主跳跃抽样与 `sim-jump` 规划。
+//! 跳跃生命周期与调度：蓄力/飞行/落地三阶段推进、起跳包络复核、自主跳跃抽样与单跳/多跳规划。
 
 use crate::terrain::{
-    JUMP_APPROACH_TOL, JUMP_LAND_JITTER, JumpCandidate, Platform, SurfaceId, classify_jump,
-    foot_off_y, foot_to_win, is_contiguous, scale_px, win_to_foot,
+    JUMP_APPROACH_TOL, JUMP_LAND_JITTER, JumpCandidate, JumpKind, JumpRoute, Platform, SurfaceId,
+    classify_jump_with_envelope, foot_off_y, foot_to_win, is_contiguous,
+    plan_jump_route_to_with_max_hops as route_to, plan_jump_routes_with_max_hops as all_routes,
+    reachable_remapped_jumps, scale_px, win_to_foot,
 };
 
 use super::{
@@ -53,7 +55,13 @@ fn validate_jump_launch(
     let contiguous = is_contiguous(cur, dst);
     let dx_log = (i64::from(land_foot.x) - i64::from(cur_foot.x)).abs() as f64 / f64::from(s);
     let up_log = (i64::from(cur_foot.y) - i64::from(land_foot.y)) as f64 / f64::from(s);
-    classify_jump(dx_log, up_log, same_surface, contiguous)?;
+    let env = obstacle::jump_envelope(ctx);
+    let kind = classify_jump_with_envelope(dx_log, up_log, same_surface, contiguous, env)?;
+    if kind == JumpKind::JumpDown
+        && !obstacle::is_jump_down_landing_clear(&cur, &dst, land_foot.x, ctx)
+    {
+        return None;
+    }
     let arc = solve_parabola(cur_foot, land_foot, ctx.work.y, s)?;
     Some((dst, cur_foot, land_foot, arc))
 }
@@ -110,6 +118,10 @@ impl BehaviorState {
         )
     }
 
+    pub fn is_jump_approaching(&self) -> bool {
+        self.runner.active.is_jump_approach()
+    }
+
     pub fn jump_phase(&self) -> Option<JumpPhase> {
         match self.runner.active.payload {
             ActionPayload::Jump(j) => Some(j.phase),
@@ -132,14 +144,25 @@ impl BehaviorState {
         self.recent_surfaces.clear();
     }
 
-    /// 供 `sim-jump` 调试命令调用：无视 1200ms 稳定门控，立即规划并启动一次 1-hop 跳跃。
-    /// `target_window_id` 为 `Some(0)` 时指向 `WorkFloor`，`Some(id)` 指向指定窗，`None` 自动挑第一个可达目标（在地面时优先窗顶）。
+    /// 兼容入口：调用 `request_jump_route` 并返回首跳候选。
     pub fn request_jump(
         &mut self,
         target_window_id: Option<u64>,
         now: MonoMs,
         ctx: &Context,
     ) -> Result<JumpCandidate, &'static str> {
+        self.request_jump_route(target_window_id, now, ctx)
+            .map(|route| route.first())
+    }
+
+    /// 供 `sim-jump` 与调试菜单调用：无视 1200ms 稳定门控，规划并启动 1 至 `MAX_JUMP_HOPS` 跳的连续路线。
+    /// `target_window_id` 为 `Some(0)` 时跳回 `WorkFloor`，`Some(id)` 跳向指定窗，`None` 优先跳向最近可达窗顶（已在窗顶且无其他窗时跳回地面）。
+    pub fn request_jump_route(
+        &mut self,
+        target_window_id: Option<u64>,
+        now: MonoMs,
+        ctx: &Context,
+    ) -> Result<JumpRoute, &'static str> {
         if self.current.is_physical() {
             return Err("当前处于物理强制态，无法发起跳跃");
         }
@@ -149,25 +172,93 @@ impl BehaviorState {
             &ctx.window,
             ctx.scale,
         );
-        let cands = ctx
-            .terrain
-            .reachable_jumps(&cur, cur_foot.x, now, false, None);
-        let picked = match target_window_id {
-            Some(0) => cands.into_iter().find(|c| c.target.is_work_floor()),
-            Some(wid) => cands
+        let (env, mh) = (obstacle::jump_envelope(ctx), ctx.max_jump_hops);
+        let (t, wins, fx) = (ctx.terrain, &ctx.perception.windows, cur_foot.x);
+        let route = match target_window_id {
+            Some(0) => route_to(
+                t,
+                wins,
+                &cur,
+                fx,
+                t.work_floor().id,
+                None,
+                now,
+                false,
+                env,
+                mh,
+            ),
+            Some(wid) => all_routes(t, wins, &cur, fx, None, None, now, false, env, mh)
                 .into_iter()
-                .find(|c| c.target.window_id() == Some(wid)),
+                .find(|pr| pr.route.last().target.window_id() == Some(wid))
+                .map(|pr| pr.route),
             None => {
+                let routes = all_routes(t, wins, &cur, fx, None, None, now, false, env, mh);
                 if cur.id.is_work_floor() {
-                    cands.into_iter().find(|c| !c.target.is_work_floor())
+                    routes
+                        .into_iter()
+                        .find(|pr| !pr.route.last().target.is_work_floor())
+                        .map(|pr| pr.route)
                 } else {
-                    cands.into_iter().next()
+                    let (mut chosen, mut fallback) = (None, None);
+                    for pr in routes {
+                        let dst = pr.route.last().target;
+                        if !dst.is_work_floor() && dst != cur.id {
+                            chosen = Some(pr.route);
+                            break;
+                        }
+                        fallback = fallback.or(Some(pr.route));
+                    }
+                    chosen.or(fallback)
                 }
             }
         }
         .ok_or("当前没有可达的跳跃目标平台")?;
-        if self.begin_jump_plan(picked, picked.land_x, now, ctx, None, None) {
-            Ok(picked)
+        if self.begin_jump_route(route.hops(), now, ctx, None, None) {
+            Ok(route)
+        } else {
+            Err("目标跳跃抛物线无合法解")
+        }
+    }
+
+    /// 供调试菜单调用：无视稳定门控，规划并启动连跳到当前可达的最高窗口（已在窗顶时要求严格更高）。
+    pub fn request_jump_highest(
+        &mut self,
+        now: MonoMs,
+        ctx: &Context,
+    ) -> Result<JumpRoute, &'static str> {
+        if self.current.is_physical() {
+            return Err("当前处于物理强制态，无法发起跳跃");
+        }
+        let cur = try_current_platform(ctx).ok_or("当前支撑面已失效，无法发起跳跃")?;
+        let fx = win_to_foot(
+            Point::new(ctx.window.x, ctx.window.y),
+            &ctx.window,
+            ctx.scale,
+        )
+        .x;
+        let (env, mh) = (obstacle::jump_envelope(ctx), ctx.max_jump_hops);
+        let route = all_routes(
+            ctx.terrain,
+            &ctx.perception.windows,
+            &cur,
+            fx,
+            None,
+            None,
+            now,
+            false,
+            env,
+            mh,
+        )
+        .into_iter()
+        .filter(|pr| {
+            let last = pr.route.last();
+            !last.target.is_work_floor() && (cur.id.is_work_floor() || last.land_y < cur.y)
+        })
+        .min_by_key(|pr| (pr.route.last().land_y, pr.route.len(), pr.total_dist))
+        .map(|pr| pr.route)
+        .ok_or_else(|| obstacle::highest_jump_miss_reason(ctx, &cur))?;
+        if self.begin_jump_route(route.hops(), now, ctx, None, None) {
+            Ok(route)
         } else {
             Err("目标跳跃抛物线无合法解")
         }
@@ -186,19 +277,16 @@ impl BehaviorState {
             &ctx.window,
             ctx.scale,
         );
-        ctx.terrain
-            .reachable_jumps(&cur, cur_foot.x, now, true, None)
-            .into_iter()
-            .filter(|c| {
-                solve_parabola(
-                    Point::new(c.takeoff_x, cur.y),
-                    Point::new(c.land_x, c.land_y),
-                    ctx.work.y,
-                    ctx.scale,
-                )
-                .is_some()
-            })
-            .collect()
+        reachable_remapped_jumps(
+            ctx.terrain,
+            &ctx.perception.windows,
+            &cur,
+            cur_foot.x,
+            None,
+            now,
+            true,
+            obstacle::jump_envelope(ctx),
+        )
     }
 
     pub(super) fn pick_and_start_autonomous_jump(
@@ -261,7 +349,12 @@ impl BehaviorState {
         let contiguous = is_contiguous(cur, dst);
         let dx = (i64::from(candidate_x) - i64::from(cand.takeoff_x)).abs() as f64 / s;
         let up = (i64::from(cur.y) - i64::from(dst.y)) as f64 / s;
-        if classify_jump(dx, up, same_surface, contiguous).is_some()
+        let env = obstacle::jump_envelope(ctx);
+        let kind = classify_jump_with_envelope(dx, up, same_surface, contiguous, env);
+        let down_ok = kind != Some(JumpKind::JumpDown)
+            || obstacle::is_jump_down_landing_clear(&cur, &dst, candidate_x, ctx);
+        if kind.is_some()
+            && down_ok
             && solve_parabola(
                 Point::new(cand.takeoff_x, cur.y),
                 Point::new(candidate_x, dst.y),
@@ -276,84 +369,108 @@ impl BehaviorState {
         }
     }
 
-    /// 编排 `[Walk(JumpApproach)?, Jump, tail?, tail2?]`；`Walk` 与 `Jump` 均设 `StepFail::Abort`。
-    /// 仅在真正进入 `Walk`（需助跑）或 `Jump`（原地起跳）时返回 `true`。
+    /// 编排单跳 `[Walk(JumpApproach)?, Jump, tail?, tail2?]`；委托给 `begin_jump_route`。
     pub(super) fn begin_jump_plan(
         &mut self,
-        cand: JumpCandidate,
+        mut cand: JumpCandidate,
         land_x: i32,
         now: MonoMs,
         ctx: &Context,
         tail: Option<PlanStep>,
         tail2: Option<PlanStep>,
     ) -> bool {
+        cand.land_x = land_x;
+        self.begin_jump_route(&[cand], now, ctx, tail, tail2)
+    }
+
+    /// 编排连续多跳 `[Walk(JumpApproach)?, Jump, ..., tail?, tail2?]`；所有助跑与跳跃均设 `StepFail::Abort`。
+    /// 清空旧队列前预检每一跳抛物线与总步数上限，仅在真正进入首步时返回 `true`。
+    pub(super) fn begin_jump_route(
+        &mut self,
+        legs: &[JumpCandidate],
+        now: MonoMs,
+        ctx: &Context,
+        tail: Option<PlanStep>,
+        tail2: Option<PlanStep>,
+    ) -> bool {
+        if legs.is_empty() {
+            return false;
+        }
         let Some(cur) = try_current_platform(ctx) else {
             return false;
         };
-        let p0 = Point::new(cand.takeoff_x, cur.y);
-        let p1 = Point::new(land_x, cand.land_y);
-        if solve_parabola(p0, p1, ctx.work.y, ctx.scale).is_none() {
-            return false;
-        }
-        let plan = JumpPlan {
-            kind: cand.kind,
-            target: cand.target,
-            target_seg: cand.target_seg,
-            takeoff_x: cand.takeoff_x,
-            land_foot: p1,
-        };
-        let planned_state = JumpState::planned(plan, cur.id);
         let cur_foot = win_to_foot(
             Point::new(ctx.window.x, ctx.window.y),
             &ctx.window,
             ctx.scale,
         );
         let tol = i64::from(scale_px(JUMP_APPROACH_TOL, ctx.scale));
-        let mut need_approach = (i64::from(cand.takeoff_x) - i64::from(cur_foot.x)).abs() > tol;
-        // 即使落在容差内，若实际脚底位置在边界 dx 上无法通过严格包络复核，仍先走完助跑。
-        if !need_approach && validate_jump_launch(ctx, &planned_state).is_none() {
-            need_approach = true;
-        }
-        let jump_step = PlanStep::new(
-            Behavior::Jump,
-            ActionPayload::Jump(planned_state),
-            StepFail::Abort,
-        );
+        let mut steps = Vec::with_capacity(legs.len() * 2 + 2);
+        let mut from_surface = cur.id;
+        let mut from_x = cur_foot.x;
+        let mut from_y = cur.y;
 
-        self.runner.plan.clear();
-        if need_approach {
-            let walk_win = clamp_point(
-                foot_to_win(Point::new(cand.takeoff_x, cur.y), &ctx.window, ctx.scale),
-                &ctx.work,
-                &ctx.window,
-            );
-            let _ = self.runner.plan.push(jump_step);
-            if let Some(s) = tail {
-                let _ = self.runner.plan.push(s);
+        for (idx, &leg) in legs.iter().enumerate() {
+            let p0 = Point::new(leg.takeoff_x, from_y);
+            let p1 = Point::new(leg.land_x, leg.land_y);
+            if solve_parabola(p0, p1, ctx.work.y, ctx.scale).is_none() {
+                return false;
             }
-            if let Some(s) = tail2 {
-                let _ = self.runner.plan.push(s);
-            }
-            self.enter_step(
-                PlanStep::new(
+            let plan = JumpPlan {
+                kind: leg.kind,
+                target: leg.target,
+                target_seg: leg.target_seg,
+                takeoff_x: leg.takeoff_x,
+                land_foot: p1,
+            };
+            let planned_state = JumpState::planned(plan, from_surface);
+            let need_approach = if idx == 0 {
+                (i64::from(leg.takeoff_x) - i64::from(from_x)).abs() > tol
+                    || validate_jump_launch(ctx, &planned_state).is_none()
+            } else {
+                leg.takeoff_x != from_x
+            };
+            if need_approach {
+                let walk_win = clamp_point(
+                    foot_to_win(Point::new(leg.takeoff_x, from_y), &ctx.window, ctx.scale),
+                    &ctx.work,
+                    &ctx.window,
+                );
+                steps.push(PlanStep::new(
                     Behavior::Walk,
                     ActionPayload::walk(walk_win, WalkPurpose::JumpApproach),
                     StepFail::Abort,
-                ),
-                now,
-                ctx,
-            );
-            self.current == Behavior::Walk
-        } else {
-            if let Some(s) = tail {
-                let _ = self.runner.plan.push(s);
+                ));
             }
-            if let Some(s) = tail2 {
-                let _ = self.runner.plan.push(s);
-            }
-            self.enter_step(jump_step, now, ctx);
-            self.current == Behavior::Jump
+            steps.push(PlanStep::new(
+                Behavior::Jump,
+                ActionPayload::Jump(planned_state),
+                StepFail::Abort,
+            ));
+            from_surface = leg.target;
+            from_x = leg.land_x;
+            from_y = leg.land_y;
         }
+        if let Some(s) = tail {
+            steps.push(s);
+        }
+        if let Some(s) = tail2 {
+            steps.push(s);
+        }
+        if steps.len() > MAX_PLAN_STEPS + 1 {
+            return false;
+        }
+        let mut iter = steps.into_iter();
+        let Some(first) = iter.next() else {
+            return false;
+        };
+        let expected = first.behavior;
+        self.runner.plan.clear();
+        for step in iter {
+            let _ = self.runner.plan.push(step);
+        }
+        self.enter_step(first, now, ctx);
+        self.current == expected
     }
 
     pub(super) fn prepare_jump_state(&mut self, state: &mut JumpState, ctx: &Context) -> bool {

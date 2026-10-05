@@ -347,6 +347,7 @@ impl BehaviorState {
                     apply_jump(j, pose);
                 }
             }
+            Behavior::Peek => self.apply_peek_pose(t, pose),
         }
     }
 }

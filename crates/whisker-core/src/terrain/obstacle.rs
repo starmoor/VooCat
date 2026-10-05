@@ -1,5 +1,7 @@
 //! 地面窗口障碍检测、免打扰空白活动带计算与窗外起跳/跳下边缘候选重映射。
 
+use crate::behavior::solve_parabola;
+
 use super::*;
 
 /// 猫站立时用于横向避障的紧凑身体半宽（逻辑像素，非 192×288 透明整窗）。
@@ -53,6 +55,49 @@ pub fn padded_blocker_x(rect: Rect, scale: f32) -> (i32, i32) {
     (rect.x.saturating_sub(pad), rect.right().saturating_add(pad))
 }
 
+/// 判断 `foot_x` 是否严格落在某个障碍窗外扩区间 `(left, right)` 内（贴边停住不算被包裹）。
+pub fn enclosing_blocking_window(
+    blockers: &[BlockingWindow],
+    foot_x: i32,
+    scale: f32,
+) -> Option<BlockingWindow> {
+    let s = safe_scale(scale);
+    blockers.iter().copied().find(|b| {
+        let (l, r) = padded_blocker_x(b.rect, s);
+        foot_x > l && foot_x < r
+    })
+}
+
+/// 查找从 `from_foot_x` 水平移向 `to_foot_x` 时最先碰到的障碍窗及其贴边停驻 `foot_x`。
+pub fn first_blocking_window(
+    blockers: &[BlockingWindow],
+    from_foot_x: i32,
+    to_foot_x: i32,
+    scale: f32,
+    ignore: Option<SurfaceId>,
+) -> Option<(BlockingWindow, i32)> {
+    if from_foot_x == to_foot_x {
+        return None;
+    }
+    let s = safe_scale(scale);
+    let moving_right = to_foot_x > from_foot_x;
+    let mut best: Option<(BlockingWindow, i32)> = None;
+    for &b in blockers {
+        if ignore == Some(b.id) {
+            continue;
+        }
+        let (l, r) = padded_blocker_x(b.rect, s);
+        if moving_right {
+            if from_foot_x <= l && to_foot_x > l && best.is_none_or(|(_, stop)| l < stop) {
+                best = Some((b, l));
+            }
+        } else if from_foot_x >= r && to_foot_x < r && best.is_none_or(|(_, stop)| r > stop) {
+            best = Some((b, r));
+        }
+    }
+    best
+}
+
 /// 计算免打扰模式下围绕 `anchor_foot_x` 的连续空白 `foot_x` 闭区间；
 /// 若锚点位于障碍窗内部或剩余空白不足 `MIN_WALK_SPAN * scale`，返回 `None`（原地待机）。
 pub fn dnd_blank_span(
@@ -85,4 +130,343 @@ pub fn dnd_blank_span(
     } else {
         Some((lo, hi))
     }
+}
+
+/// 使用默认固定包络，仅从 `cur_foot_x` 所在一侧规划 `WorkFloor -> blocker` 的窗外起跳候选。
+pub fn outside_jump_candidate(
+    terrain: &TerrainMap,
+    blockers: &[BlockingWindow],
+    blocker: BlockingWindow,
+    cur_foot_x: i32,
+    now: MonoMs,
+    require_stable: bool,
+) -> Option<JumpCandidate> {
+    outside_jump_candidate_with_envelope(
+        terrain,
+        blockers,
+        blocker,
+        cur_foot_x,
+        now,
+        require_stable,
+        JumpEnvelope::DEV_FIXED,
+    )
+}
+
+/// 仅从 `cur_foot_x` 所在一侧规划 `WorkFloor -> blocker` 的窗外起跳 1-hop `JumpUp` 候选。
+/// 确保起跳点位于 `blocker` 外扩边界之外、未被其他障碍窗包裹、助跑路径不被其他窗阻挡，且抛物线与净空均合法。
+pub fn outside_jump_candidate_with_envelope(
+    terrain: &TerrainMap,
+    blockers: &[BlockingWindow],
+    blocker: BlockingWindow,
+    cur_foot_x: i32,
+    now: MonoMs,
+    require_stable: bool,
+    env: JumpEnvelope,
+) -> Option<JumpCandidate> {
+    let cur = terrain.work_floor();
+    let s = terrain.scale();
+    let sf = f64::from(s);
+    let (pad_l, pad_r) = padded_blocker_x(blocker.rect, s);
+    let from_left = if cur_foot_x <= pad_l {
+        true
+    } else if cur_foot_x >= pad_r {
+        false
+    } else {
+        return None;
+    };
+
+    let (tx_lo, tx_hi) = if from_left {
+        (cur.safe_l, cur.safe_r.min(pad_l))
+    } else {
+        (cur.safe_l.max(pad_r), cur.safe_r)
+    };
+    if tx_lo > tx_hi {
+        return None;
+    }
+
+    let mut takeoff_x = if from_left { tx_hi } else { tx_lo };
+    if let Some((_, stop)) =
+        first_blocking_window(blockers, cur_foot_x, takeoff_x, s, Some(blocker.id))
+    {
+        takeoff_x = stop.clamp(tx_lo, tx_hi);
+    }
+    if enclosing_blocking_window(blockers, takeoff_x, s).is_some() {
+        return None;
+    }
+    if first_blocking_window(blockers, cur_foot_x, takeoff_x, s, Some(blocker.id)).is_some() {
+        return None;
+    }
+
+    let min_apex_y = terrain.area().y.saturating_add(foot_off_y(s));
+    let mut best: Option<(i64, JumpCandidate)> = None;
+    for &dst in terrain.platforms() {
+        if dst.id != blocker.id || !terrain.is_jump_target_allowed(&dst, now, require_stable) {
+            continue;
+        }
+        if dst.y <= cur.y && cur.y <= min_apex_y {
+            continue;
+        }
+        let land_x = dst.clamp_x(takeoff_x);
+        let dx = (i64::from(land_x) - i64::from(takeoff_x)).abs() as f64 / sf;
+        let up = (i64::from(cur.y) - i64::from(dst.y)) as f64 / sf;
+        if classify_jump_with_envelope(dx, up, false, false, env) != Some(JumpKind::JumpUp) {
+            continue;
+        }
+        if solve_parabola(
+            Point::new(takeoff_x, cur.y),
+            Point::new(land_x, dst.y),
+            terrain.area().y,
+            s,
+        )
+        .is_none()
+        {
+            continue;
+        }
+        let dist = (i64::from(land_x) - i64::from(takeoff_x)).abs();
+        let cand = JumpCandidate {
+            kind: JumpKind::JumpUp,
+            target: dst.id,
+            target_seg: dst.seg,
+            takeoff_x,
+            land_x,
+            land_y: dst.y,
+        };
+        if best.is_none_or(|(d, _)| dist < d) {
+            best = Some((dist, cand));
+        }
+    }
+    best.map(|(_, c)| c)
+}
+
+/// 收集在 `foot_y` 高度着陆时会与猫身体竖直带重叠的可见非全屏顶层窗口。
+/// 当 `cur_id` 为窗顶时始终将其自身纳入（防止从悬空窗中间直接往下跳穿窗体），并优先使用 `terrain` 中的实时矩形。
+fn blocking_windows_at_y(
+    terrain: &TerrainMap,
+    windows: &[WindowInfo],
+    foot_y: i32,
+    cur_id: SurfaceId,
+    dst_id: SurfaceId,
+) -> Vec<BlockingWindow> {
+    let area = terrain.area();
+    let s = terrain.scale();
+    let body_top = foot_y.saturating_sub(scale_px(BODY_HEIGHT, s));
+    let min_top = foot_y.saturating_sub(scale_px(MIN_STEP_HEIGHT, s));
+    let mut out = Vec::new();
+    let mut saw_cur = false;
+    for w in windows.iter().take(MAX_WINDOWS) {
+        if w.minimized || w.fullscreen {
+            continue;
+        }
+        let id = SurfaceId::WindowTop {
+            id: w.id,
+            pid: w.pid,
+        };
+        if !dst_id.is_work_floor() && id == dst_id {
+            continue;
+        }
+        let is_cur = !cur_id.is_work_floor() && id == cur_id;
+        let rect = if is_cur {
+            saw_cur = true;
+            terrain.window_rect_of(id).unwrap_or(w.rect)
+        } else {
+            w.rect
+        };
+        if !rect_intersects(rect, area) {
+            continue;
+        }
+        if !is_cur && (rect.y > min_top || rect.y >= foot_y || rect.bottom() <= body_top) {
+            continue;
+        }
+        if out.iter().any(|b: &BlockingWindow| b.id == id) {
+            continue;
+        }
+        out.push(BlockingWindow { id, rect });
+    }
+    if !cur_id.is_work_floor()
+        && !saw_cur
+        && let Some(rect) = terrain.window_rect_of(cur_id)
+        && rect_intersects(rect, area)
+        && !out.iter().any(|b| b.id == cur_id)
+    {
+        out.push(BlockingWindow { id: cur_id, rect });
+    }
+    out
+}
+
+/// 从闭区间集合中减去开区间 `(cut_l, cut_r)`，保留刚好贴边的 `cut_l` 与 `cut_r` 合法落点。
+fn subtract_open_interval(intervals: &mut Vec<(i32, i32)>, cut_l: i32, cut_r: i32) {
+    if cut_r <= cut_l {
+        return;
+    }
+    let mut next = Vec::with_capacity(intervals.len() + 1);
+    for (l, r) in intervals.drain(..) {
+        if cut_r <= l || cut_l >= r {
+            next.push((l, r));
+        } else {
+            if l <= cut_l {
+                next.push((l, cut_l));
+            }
+            if cut_r <= r {
+                next.push((cut_r, r));
+            }
+        }
+    }
+    *intervals = next;
+}
+
+/// 判断从 `cur` 跳下到 `dst` 的 `foot_x` 是否严格避开起跳窗与目标高度处的障碍窗内部。
+pub fn is_jump_down_landing_clear(
+    terrain: &TerrainMap,
+    windows: &[WindowInfo],
+    cur: &Platform,
+    dst: &Platform,
+    foot_x: i32,
+) -> bool {
+    if !dst.contains_x(foot_x) {
+        return false;
+    }
+    let blockers = blocking_windows_at_y(terrain, windows, dst.y, cur.id, dst.id);
+    enclosing_blocking_window(&blockers, foot_x, terrain.scale()).is_none()
+}
+
+/// 将 `cur -> dst` 的 `JumpDown` 重映射为从窗口边缘跳向窗外安全空地的候选，避开起跳窗与更低高度的障碍窗。
+fn outside_jump_down_candidate(
+    terrain: &TerrainMap,
+    windows: &[WindowInfo],
+    cur: &Platform,
+    dst: &Platform,
+    cur_foot_x: i32,
+    prefer_x: Option<i32>,
+    env: JumpEnvelope,
+) -> Option<JumpCandidate> {
+    let s = terrain.scale();
+    let sf = f64::from(s);
+    let blockers = blocking_windows_at_y(terrain, windows, dst.y, cur.id, dst.id);
+    let mut spans = vec![(dst.safe_l, dst.safe_r)];
+    for &b in &blockers {
+        let (pl, pr) = padded_blocker_x(b.rect, s);
+        subtract_open_interval(&mut spans, pl, pr);
+        if spans.is_empty() {
+            return None;
+        }
+    }
+    let up = (i64::from(cur.y) - i64::from(dst.y)) as f64 / sf;
+    let same_surface = dst.id == cur.id;
+    let contiguous = is_contiguous(*cur, *dst);
+    let mut best: Option<((i64, i64, i64, i64), JumpCandidate)> = None;
+    for (fl, fr) in spans {
+        let dst_sub = Platform {
+            safe_l: fl,
+            safe_r: fr,
+            ..*dst
+        };
+        let Some((tx, lx, kind)) = query::pick_jump_pair_with_envelope(
+            cur,
+            &dst_sub,
+            cur_foot_x,
+            prefer_x,
+            sf,
+            up,
+            same_surface,
+            contiguous,
+            env,
+        ) else {
+            continue;
+        };
+        if kind != JumpKind::JumpDown {
+            continue;
+        }
+        let lo = tx.min(lx);
+        let hi = tx.max(lx);
+        if blockers.iter().any(|b| {
+            b.id != cur.id
+                && b.id != dst.id
+                && b.rect.y < cur.y
+                && b.rect.right() > lo
+                && b.rect.x < hi
+        }) {
+            continue;
+        }
+        if solve_parabola(
+            Point::new(tx, cur.y),
+            Point::new(lx, dst.y),
+            terrain.area().y,
+            s,
+        )
+        .is_none()
+        {
+            continue;
+        }
+        let key = match prefer_x {
+            Some(px) => (
+                (i64::from(lx) - i64::from(px)).abs(),
+                (i64::from(tx) - i64::from(cur_foot_x)).abs(),
+                (i64::from(lx) - i64::from(tx)).abs(),
+                i64::from(tx),
+            ),
+            None => (
+                0,
+                (i64::from(tx) - i64::from(cur_foot_x)).abs(),
+                (i64::from(lx) - i64::from(tx)).abs(),
+                i64::from(tx),
+            ),
+        };
+        let cand = JumpCandidate {
+            kind,
+            target: dst.id,
+            target_seg: dst.seg,
+            takeoff_x: tx,
+            land_x: lx,
+            land_y: dst.y,
+        };
+        if best.is_none_or(|(k, _)| key < k) {
+            best = Some((key, cand));
+        }
+    }
+    best.map(|(_, c)| c)
+}
+
+/// 统一按窗口障碍约束重映射单跳候选：地面跳上窗改为窗外起跳，跳下改为从窗缘落到窗外安全区。
+#[allow(clippy::too_many_arguments)]
+pub fn remap_jump_candidate_with_obstacles(
+    terrain: &TerrainMap,
+    windows: &[WindowInfo],
+    cur: &Platform,
+    cur_foot_x: i32,
+    cand: JumpCandidate,
+    prefer_x: Option<i32>,
+    now: MonoMs,
+    require_stable: bool,
+    env: JumpEnvelope,
+) -> Option<JumpCandidate> {
+    let s = terrain.scale();
+    if cur.id.is_work_floor() && !cand.target.is_work_floor() {
+        let blockers = blocking_windows(windows, terrain.area(), terrain.window(), s);
+        let Some(blocker) = blockers.iter().copied().find(|b| b.id == cand.target) else {
+            return Some(cand);
+        };
+        if enclosing_blocking_window(&blockers, cur_foot_x, s)
+            .is_some_and(|enc| enc.id == blocker.id)
+        {
+            return Some(cand);
+        }
+        return outside_jump_candidate_with_envelope(
+            terrain,
+            &blockers,
+            blocker,
+            cur_foot_x,
+            now,
+            require_stable,
+            env,
+        );
+    }
+    if cand.kind == JumpKind::JumpDown {
+        let dst = terrain
+            .platforms()
+            .iter()
+            .copied()
+            .find(|p| p.id == cand.target && p.seg == cand.target_seg)?;
+        return outside_jump_down_candidate(terrain, windows, cur, &dst, cur_foot_x, prefer_x, env);
+    }
+    Some(cand)
 }

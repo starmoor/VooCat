@@ -162,7 +162,7 @@ pub struct BehaviorSpec {
 }
 
 /// 行为总数，与 `Behavior::index()` 一一对应。
-pub const BEHAVIOR_COUNT: usize = 16;
+pub const BEHAVIOR_COUNT: usize = 17;
 
 impl Behavior {
     /// 全部主行为按 `index()` 顺序排列，供测试与遍历复用。
@@ -183,6 +183,7 @@ impl Behavior {
         Behavior::Groom,
         Behavior::Yawn,
         Behavior::Jump,
+        Behavior::Peek,
     ];
 
     /// 用于定长数组与位掩码的紧凑下标。
@@ -204,6 +205,7 @@ impl Behavior {
             Behavior::Groom => 13,
             Behavior::Yawn => 14,
             Behavior::Jump => 15,
+            Behavior::Peek => 16,
         }
     }
 
@@ -509,6 +511,24 @@ const SPECS: [BehaviorSpec; BEHAVIOR_COUNT] = [
         cooldown_ms: super::JUMP_COOLDOWN_MS,
         external_allowed: false,
         allow_in_quiet: true,
+    },
+    BehaviorSpec {
+        id: Behavior::Peek,
+        label: "探头",
+        priority: Priority::Ambient,
+        interrupt: InterruptPolicy::HigherOnly,
+        min_commit_ms: 400,
+        locomotion: LocomotionMode::Stationary,
+        heading: HeadingOwner::Locked,
+        support: SupportReq::GroundedOnly,
+        frame_rate: FrameRateTier::Full60,
+        busy_channels: ChannelMask::BODY
+            .union(ChannelMask::HEAD)
+            .union(ChannelMask::PAWS)
+            .union(ChannelMask::PROP),
+        cooldown_ms: super::PEEK_COOLDOWN_MS,
+        external_allowed: false,
+        allow_in_quiet: false,
     },
 ];
 

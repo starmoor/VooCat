@@ -151,6 +151,8 @@ struct App {
     last_snapshot: MonoMs,
     /// 上次 100ms 快通道单窗查询的窗口句柄与单调时刻（切换目标窗时立即轮询新句柄）。
     last_fast_poll: Option<(u64, MonoMs)>,
+    /// 连穿窗群中除主窗外的其余窗口最近一次 100ms 快通道轮询时刻。
+    last_extra_fast_poll: Vec<(u64, MonoMs)>,
     /// 抢到传感器中枢角色时才有，负责把焦点时段落盘。
     usage_log: Option<crate::usage_log::UsageLog>,
     /// 中枢的命名锁。要跟着实例活到退出，一放手别的实例就能抢走角色。
@@ -439,6 +441,7 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         focus_dirty: true,
         last_snapshot: MonoMs(0),
         last_fast_poll: None,
+        last_extra_fast_poll: Vec::new(),
         usage_log: None,
         usage_lock: None,
         last_hub_check: started,

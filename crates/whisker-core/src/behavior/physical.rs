@@ -12,6 +12,9 @@ impl BehaviorState {
         if self.current == Behavior::Held {
             return;
         }
+        self.peek_roll = None;
+        self.peek_restore = None;
+        self.window_pass = None;
         self.runner.clear_queue();
         self.runner.active = ActiveAction {
             behavior: Behavior::Held,
@@ -59,6 +62,7 @@ impl BehaviorState {
         terrain: &TerrainMap,
         scale: f32,
     ) -> Option<(Point, LandingEvent)> {
+        self.window_pass = None;
         self.runner.clear_queue();
         self.pending_flavor = None;
         self.interest = 0.0;
@@ -143,6 +147,7 @@ impl BehaviorState {
 
     /// 退出物理强制态（用于开箱启动或读档恢复）。
     pub fn cancel_physical(&mut self, now: MonoMs) {
+        self.window_pass = None;
         self.micros.clear();
         self.pending_flavor = None;
         if self.current.is_physical() {

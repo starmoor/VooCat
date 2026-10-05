@@ -293,6 +293,34 @@ fn sim_windows_caps_platforms_at_64_and_sim_jump_auto_and_floor() {
     assert!(down["target_window"].is_null());
     assert_eq!(down["target_label"], "work_floor:0");
     assert_eq!(down["kind"], "down");
+    assert_eq!(down["hops"], 1);
+    assert!(down["land_x"].as_i64().unwrap() <= 266 || down["land_x"].as_i64().unwrap() >= 834);
+
+    // 阶梯双窗时 sim-jump 指定高窗应返回 hops == 2。
+    let (mut app2, _rx2) = super::app(monitors(), Point::new(120, 752), None);
+    let _ = control::handle(
+        &mut app2,
+        control::parse(
+            &json!({
+                "cmd": "sim-windows",
+                "windows": [
+                    {"id": 62, "pid": 12, "x": 600, "y": 560, "w": 300, "h": 460},
+                    {"id": 61, "pid": 12, "x": 300, "y": 800, "w": 260, "h": 220}
+                ]
+            })
+            .to_string(),
+        )
+        .unwrap(),
+    );
+    let multi = control::handle(
+        &mut app2,
+        control::parse(r#"{"cmd":"sim-jump","target":62}"#).unwrap(),
+    );
+    assert_eq!(multi["ok"], true, "{multi}");
+    assert_eq!(multi["hops"], 2, "{multi}");
+    assert_eq!(multi["target_window"], 62);
+    assert_eq!(multi["first_land_y"], 800);
+    assert_eq!(multi["land_y"], 560);
 }
 
 #[test]
@@ -388,4 +416,46 @@ fn sim_windows_clear_failure_pauses_fast_poll_until_real_snapshot_succeeds() {
     app.observe(&mut ev2, MonoMs(10_000));
     assert!(!app.pending_real_snapshot);
     assert!(ev2.iter().any(|e| matches!(e, Event::Windows(_))));
+}
+
+#[test]
+fn fast_poll_tracks_secondary_window_in_pass_cluster() {
+    let (mut app, _script) = app(monitors(), Point::new(360, 752), None);
+    let mk = |id, pid, rect| WindowInfo {
+        id,
+        pid,
+        rect,
+        title: format!("W{id}"),
+        app: "app.exe".into(),
+        category: whisker_core::apps::Category::Other,
+        minimized: false,
+        fullscreen: false,
+    };
+    let wins = vec![
+        mk(10, 100, Rect::new(500, 100, 300, 920)),
+        mk(20, 200, Rect::new(820, 100, 300, 920)),
+    ];
+    app.windows_override = Some(wins.clone());
+    app.feed(vec![Event::Windows(wins), Event::Tick { now: MonoMs(100) }])
+        .unwrap();
+    assert!(app.world.request_walk(1, MonoMs(120)).is_ok());
+    let mut t = 120u64;
+    for _ in 0..80 {
+        t += 16;
+        app.feed(vec![Event::Tick { now: MonoMs(t) }]).unwrap();
+        if app.world.tracked_windows().len() == 2 {
+            break;
+        }
+    }
+    assert_eq!(app.world.tracked_windows().len(), 2);
+    let mut ev = Vec::new();
+    app.observe(&mut ev, MonoMs(t + 200));
+    assert!(
+        ev.iter()
+            .any(|e| matches!(e, Event::WindowTracked { id: 10, .. }))
+    );
+    assert!(
+        ev.iter()
+            .any(|e| matches!(e, Event::WindowTracked { id: 20, .. }))
+    );
 }

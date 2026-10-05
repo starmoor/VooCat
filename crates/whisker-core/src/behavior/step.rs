@@ -17,6 +17,11 @@ const YAWN_CUE: SpeechCue = SpeechCue {
 
 impl BehaviorState {
     pub(super) fn enter_idle(&mut self, now: MonoMs) {
+        self.record_peek_exit_if_needed();
+        self.peek_roll = None;
+        if !self.window_pass.as_ref().is_some_and(|p| p.inside) {
+            self.window_pass = None;
+        }
         let preserve_wander = matches!(
             self.current,
             Behavior::Groom | Behavior::Yawn | Behavior::Stretch
@@ -38,6 +43,29 @@ impl BehaviorState {
         if next == Behavior::Idle {
             self.enter_idle(now);
             return;
+        }
+        if next != Behavior::Peek {
+            self.record_peek_exit_if_needed();
+        }
+        let preserve_pass = (self.current == Behavior::Walk
+            && matches!(
+                step.payload,
+                ActionPayload::Walk {
+                    purpose: WalkPurpose::Wander | WalkPurpose::Nest,
+                    ..
+                }
+            ))
+            || (pass::allows_sheltered_pass(next)
+                && !matches!(
+                    step.payload,
+                    ActionPayload::Walk {
+                        purpose: WalkPurpose::JumpApproach | WalkPurpose::PeekApproach,
+                        ..
+                    }
+                )
+                && self.window_pass.as_ref().is_some_and(|p| p.inside));
+        if !preserve_pass {
+            self.window_pass = None;
         }
         if !matches!(next, Behavior::Groom | Behavior::Yawn | Behavior::Stretch) {
             self.wander_idle_ms = 0;
@@ -120,7 +148,24 @@ impl BehaviorState {
                 }
                 None
             }
+            Behavior::Peek => {
+                let ok = if let ActionPayload::Peek(ref mut p) = step.payload {
+                    self.prepare_peek_state(p, now, ctx)
+                } else {
+                    false
+                };
+                if !ok {
+                    if step.on_fail == StepFail::Abort {
+                        self.runner.plan.clear();
+                    }
+                    self.enter_idle(now);
+                    return;
+                }
+                self.peek_roll = None;
+                None
+            }
             Behavior::Walk => {
+                self.peek_roll = None;
                 let here = Point::new(ctx.window.x, ctx.window.y);
                 let to = match step.payload {
                     ActionPayload::Walk { target, .. } => target,
@@ -244,6 +289,7 @@ impl BehaviorState {
             }
             Behavior::Drop => self.tick_drop(now, dt_clamped, ctx),
             Behavior::Jump => self.tick_jump(now, dt_clamped, ctx, just_entered),
+            Behavior::Peek => self.tick_peek(now, dt_clamped, ctx, policy, just_entered),
             Behavior::Sleep => {
                 if self.runner.active.elapsed_ms(now) >= self.sleep_budget_ms
                     || (expired && ctx.needs.fatigue < 8.0)
@@ -320,7 +366,12 @@ impl BehaviorState {
                 }
             }
             Behavior::Walk => {
-                let Some(raw_to) = self.runner.active.walk_target() else {
+                let ActionPayload::Walk {
+                    target: raw_to,
+                    purpose,
+                    ..
+                } = self.runner.active.payload
+                else {
                     return (none, StepOutcome::Failed);
                 };
                 if ctx.do_not_disturb
@@ -334,32 +385,116 @@ impl BehaviorState {
                     return (none, StepOutcome::Continue);
                 }
                 let (min_x, max_x, ground_y) = grounded_bounds(ctx);
-                let to = Point::new(raw_to.x.clamp(min_x, max_x), ground_y);
-                let to_nest = self.runner.active.is_walking_to_nest();
-                // 跳跃助跑要求精确停在起跳点，避免与 validate_jump_launch 严格包络复核差出 1..6px。
-                let thresh = if self.runner.active.is_jump_approach() {
+                let mut to = Point::new(raw_to.x.clamp(min_x, max_x), ground_y);
+                let mut blocked_glance = None;
+                let mut inside_pass = false;
+                if purpose != WalkPurpose::JumpApproach {
+                    let pass_status = self.update_active_window_pass(ctx, to.x);
+                    inside_pass = pass_status.inside;
+                    if let Some(exit_x) = pass_status.exit_win_x {
+                        let ext = pass::extend_x_for_pass(to.x, exit_x, pass_status.from_left)
+                            .clamp(min_x, max_x);
+                        if ext != to.x {
+                            to.x = ext;
+                            if let ActionPayload::Walk { ref mut target, .. } =
+                                self.runner.active.payload
+                            {
+                                target.x = ext;
+                            }
+                        }
+                        self.extend_walk_deadline(here, to, now, scale);
+                    }
+                    match self.resolve_floor_walk_obstacle(
+                        to.x,
+                        purpose,
+                        &pass_status.ignore,
+                        now,
+                        ctx,
+                    ) {
+                        obstacle::WalkObstacle::Clear => {}
+                        obstacle::WalkObstacle::JumpStarted
+                        | obstacle::WalkObstacle::PeekStarted => {
+                            return (none, StepOutcome::Continue);
+                        }
+                        obstacle::WalkObstacle::PassStarted {
+                            exit_win_x: Some(exit_win_x),
+                            from_left,
+                        } => {
+                            let ext = pass::extend_x_for_pass(to.x, exit_win_x, from_left)
+                                .clamp(min_x, max_x);
+                            to.x = ext;
+                            if let ActionPayload::Walk { ref mut target, .. } =
+                                self.runner.active.payload
+                            {
+                                target.x = ext;
+                            }
+                            self.extend_walk_deadline(here, to, now, scale);
+                        }
+                        obstacle::WalkObstacle::PassStarted {
+                            exit_win_x: None, ..
+                        } => {}
+                        obstacle::WalkObstacle::ApproachEdge { stop_win_x } => {
+                            to.x = stop_win_x;
+                        }
+                        obstacle::WalkObstacle::StoppedAtEdge { stop_win_x, glance } => {
+                            to.x = stop_win_x;
+                            blocked_glance = Some(glance);
+                        }
+                    }
+                }
+                let to_nest = purpose == WalkPurpose::Nest;
+                // 跳跃助跑、探头接近与窗后穿行要求精确停在落点/窗缘，避免提前结束或差出 1..6px。
+                let thresh = if matches!(
+                    purpose,
+                    WalkPurpose::JumpApproach | WalkPurpose::PeekApproach
+                ) || self.window_pass.is_some()
+                {
                     0
                 } else {
                     (6.0 * scale).round().max(1.0) as i64
                 };
                 let arrived = (i64::from(to.x) - i64::from(here.x)).abs() <= thresh
                     && (i64::from(to.y) - i64::from(here.y)).abs() <= thresh;
-                if !just_entered {
-                    if arrived {
-                        return (none, StepOutcome::Done);
+                if arrived && (!just_entered || blocked_glance.is_some()) {
+                    if let Some(glance) = blocked_glance {
+                        self.facing_left = glance.x < here.x.saturating_add(ctx.window.w / 2);
+                        self.set_blocked_glance(glance, now);
+                        if to_nest {
+                            self.runner.plan.clear();
+                            return (
+                                none,
+                                StepOutcome::Transition(PlanStep::new(
+                                    Behavior::Sleep,
+                                    ActionPayload::None,
+                                    StepFail::Abort,
+                                )),
+                            );
+                        }
                     }
-                    if expired && (!to_nest || self.runner.active.phase >= 180.0 * 9.0) {
-                        return (none, StepOutcome::Failed);
-                    }
+                    return (none, StepOutcome::Done);
+                }
+                let walk_expired = self.runner.active.is_expired(now);
+                if !just_entered
+                    && walk_expired
+                    && (!to_nest || self.runner.active.phase >= 180.0 * 9.0)
+                {
+                    return (none, StepOutcome::Failed);
                 }
                 // 纯竖直的一步没有左右可言，保持原来的朝向。
                 if to.x != here.x {
                     self.facing_left = to.x < here.x;
+                } else if let Some(glance) = blocked_glance {
+                    self.facing_left = glance.x < here.x.saturating_add(ctx.window.w / 2);
                 }
-                self.runner.active.phase += dt * 9.0;
+                let speed_mult = if inside_pass {
+                    pass::PASS_SPEED_MULT
+                } else {
+                    1.0
+                };
+                self.runner.active.phase += dt * 9.0 * speed_mult;
                 let (new, _) =
                     if let ActionPayload::Walk { ref mut rem, .. } = self.runner.active.payload {
-                        step_toward_accum(here, to, WALK_SPEED * scale * dt, rem)
+                        step_toward_accum(here, to, WALK_SPEED * speed_mult * scale * dt, rem)
                     } else {
                         return (none, StepOutcome::Failed);
                     };
@@ -384,7 +519,8 @@ impl BehaviorState {
                 let on_window_top = ctx.support.is_some_and(|s| !s.is_work_floor());
                 let (min_x, max_x, ground_y) = grounded_bounds(ctx);
                 let desired_x = cursor.x.saturating_sub((HEAD_CENTER.0 * scale) as i32);
-                let clamped_x = desired_x.clamp(min_x, max_x);
+                let bound_x = desired_x.clamp(min_x, max_x);
+                let (clamped_x, chase_glance) = obstacle::clamp_floor_chase_x(here.x, bound_x, ctx);
                 let target = Point::new(clamped_x, ground_y);
                 if desired_x != here.x {
                     self.facing_left = desired_x < here.x;
@@ -401,12 +537,15 @@ impl BehaviorState {
                             StepFail::Abort,
                         )),
                     )
-                } else if on_window_top
+                } else if (on_window_top || chase_glance.is_some())
                     && desired_x != clamped_x
                     && new.x == clamped_x
                     && (i64::from(desired_x) - i64::from(new.x)).abs() as f32 > POUNCE_RANGE * scale
                 {
-                    // 窗顶贴边仍够不到光标时改为 `Watch`，清零兴趣与停留防止下一拍立刻重追。
+                    // 窗顶或障碍窗贴边仍够不到光标时改为 `Watch`，清零兴趣与停留防止下一拍立刻重追。
+                    if let Some(glance) = chase_glance {
+                        self.set_blocked_glance(glance, now);
+                    }
                     self.interest = 0.0;
                     self.near_cursor_ms = 0;
                     (
@@ -479,11 +618,9 @@ impl BehaviorState {
                     peer_pos.x.saturating_add(offset)
                 };
                 let (min_x, max_x, ground_y) = grounded_bounds(ctx);
-                let target = clamp_point(
-                    Point::new(side_x.clamp(min_x, max_x), ground_y),
-                    &ctx.work,
-                    &ctx.window,
-                );
+                let (clamped_x, _) =
+                    obstacle::clamp_floor_chase_x(here.x, side_x.clamp(min_x, max_x), ctx);
+                let target = clamp_point(Point::new(clamped_x, ground_y), &ctx.work, &ctx.window);
                 if target.x != here.x {
                     self.facing_left = target.x < here.x;
                 }

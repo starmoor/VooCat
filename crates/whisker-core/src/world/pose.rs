@@ -117,6 +117,11 @@ impl World {
         self.raw_pose(now).sanitized()
     }
 
+    /// 最近一次真正推进 `tick` 的单调时刻（尚未步进或刚重置时为 `None`）。
+    pub fn last_tick(&self) -> Option<MonoMs> {
+        self.last_tick_at
+    }
+
     /// 这一刻的 2D 骨骼姿态：跨站/坐/趴连续弹簧混合后的结果。
     /// 若 `now` 与最近一次 `tick` 不同（如倒退 `Tick` 或尚未步进），回退到未混合的即时目标骨骼。
     pub fn rig_pose(&self, now: MonoMs) -> crate::rig::RigPose {
@@ -139,6 +144,11 @@ impl World {
         &self.peers
     }
 
+    /// 此刻的注视目标种类。
+    pub fn gaze_target(&self) -> GazeTarget {
+        self.gaze.target()
+    }
+
     /// 当前注视驱动模式。
     pub fn gaze_mode(&self) -> GazeMode {
         self.gaze_mode
@@ -149,11 +159,6 @@ impl World {
         self.gaze_mode = mode;
     }
 
-    /// 此刻的注视目标种类。
-    pub fn gaze_target(&self) -> GazeTarget {
-        self.gaze.target()
-    }
-
     /// 此刻的输密码捂眼阶段。
     pub fn cover_phase(&self) -> CoverPhase {
         self.cover.phase()
@@ -162,6 +167,50 @@ impl World {
     /// 猫此刻在做什么。
     pub fn behavior(&self) -> Behavior {
         self.behavior.current
+    }
+
+    /// 当前是否正处于起跳助跑阶段。
+    pub fn is_jump_approaching(&self) -> bool {
+        self.behavior.is_jump_approaching()
+    }
+
+    /// 探头或窗后穿行时返回全部生效的遮挡窗口屏幕矩形及样式（无遮挡时返回空 `Vec`）。
+    pub fn window_occluders(&self) -> Vec<crate::behavior::WindowOccluder> {
+        if self.onboard.is_some() || !self.window_terrain || self.do_not_disturb {
+            return Vec::new();
+        }
+        self.behavior
+            .occluded_windows()
+            .into_iter()
+            .filter_map(|(surf, style)| {
+                let crate::terrain::SurfaceId::WindowTop { id, pid } = surf else {
+                    return None;
+                };
+                self.perception
+                    .windows
+                    .iter()
+                    .find(|w| w.id == id && w.pid == pid && !w.minimized && !w.fullscreen)
+                    .map(|w| crate::behavior::WindowOccluder {
+                        rect: w.rect,
+                        style,
+                    })
+            })
+            .collect()
+    }
+
+    /// 探头或窗后穿行时返回主遮挡窗口屏幕矩形及样式（开箱、关地形或免打扰时为 `None`）。
+    pub fn window_occluder(&self) -> Option<crate::behavior::WindowOccluder> {
+        self.window_occluders().into_iter().next()
+    }
+
+    /// 取出并清空最近一次因对侧贴屏边而拒绝窗后穿行的提示文案。
+    pub fn take_pass_reject(&mut self) -> Option<&'static str> {
+        self.behavior.take_pass_reject()
+    }
+
+    /// 探头或窗后穿行时返回遮挡猫身体的窗口屏幕矩形（兼容旧访问器）。
+    pub fn peek_occluder_rect(&self) -> Option<Rect> {
+        self.window_occluder().map(|o| o.rect)
     }
 
     /// 当前脖子上的饰品/名牌。

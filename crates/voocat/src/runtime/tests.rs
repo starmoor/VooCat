@@ -158,6 +158,7 @@ pub(super) fn app(
         focus_dirty: false,
         last_snapshot: MonoMs(0),
         last_fast_poll: None,
+        last_extra_fast_poll: Vec::new(),
         usage_log: None,
         usage_lock: None,
         last_hub_check: MonoMs(0),

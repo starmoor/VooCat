@@ -341,7 +341,7 @@ pub fn sim_windows(opts: &Opts, json: bool) -> io::Result<i32> {
     })
 }
 
-/// 测试用：无视 1200ms 稳定门控发起一次 1-hop 跳跃（`--target 0` 跳回地面）。
+/// 测试用：无视 1200ms 稳定门控发起单跳或多跳连续跳跃（`--target 0` 跳回地面）。
 pub fn sim_jump(opts: &Opts, json: bool) -> io::Result<i32> {
     let target: Option<u64> = opts.number("target").map_err(crate::cli::usage)?;
     let mut request = json!({"cmd": "sim-jump"});
@@ -349,13 +349,23 @@ pub fn sim_jump(opts: &Opts, json: bool) -> io::Result<i32> {
         request["target"] = json!(id);
     }
     finish(call(opts, request), json, |v| {
-        format!(
-            "已发起 {} 跳跃，目标 {}，落点 ({}, {})",
-            v["kind"].as_str().unwrap_or("?"),
-            v["target_label"].as_str().unwrap_or("?"),
-            v["land_x"],
-            v["land_y"]
-        )
+        let hops = v["hops"].as_u64().unwrap_or(1);
+        if hops > 1 {
+            format!(
+                "已发起连跳（{hops} 跳），目标 {}，最终落点 ({}, {})",
+                v["target_label"].as_str().unwrap_or("?"),
+                v["land_x"],
+                v["land_y"]
+            )
+        } else {
+            format!(
+                "已发起 {} 跳跃，目标 {}，落点 ({}, {})",
+                v["kind"].as_str().unwrap_or("?"),
+                v["target_label"].as_str().unwrap_or("?"),
+                v["land_x"],
+                v["land_y"]
+            )
+        }
     })
 }
 

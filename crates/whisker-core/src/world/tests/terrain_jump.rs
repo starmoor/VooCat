@@ -57,6 +57,12 @@ pub(super) fn force_world_behavior(w: &mut World, behavior: Behavior, now: MonoM
         window_terrain: w.window_terrain,
         do_not_disturb: w.do_not_disturb,
         dnd_span: w.dnd_blank_span(),
+        jump_envelope: crate::terrain::JumpEnvelope::DEV_FIXED,
+        max_jump_hops: crate::terrain::MAX_JUMP_HOPS,
+        action_weights: crate::behavior::ActionWeights::DEV_FIXED,
+        use_fixed_action_weights: crate::behavior::USE_FIXED_DEV_WEIGHTS,
+        window_pass_mode: crate::behavior::WindowPassMode::Block,
+        allow_pass_without_exit: false,
     };
     w.behavior.force_behavior_for_test(behavior, now, &ctx);
 }

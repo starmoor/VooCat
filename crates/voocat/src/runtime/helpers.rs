@@ -14,13 +14,28 @@ pub(super) fn render(app: &App, pose: &Pose) -> io::Result<Frame> {
 pub(super) fn render_rig(app: &App, rig: &whisker_core::rig::RigPose) -> io::Result<Frame> {
     let speech = app.font.as_ref().and(app.world.speech(app.clock.mono()));
     let onboard = app.world.onboard_visual();
-    scene::render_rig_with_onboard(
+    let occluders: Vec<_> = app
+        .world
+        .window_occluders()
+        .into_iter()
+        .map(|occ| whisker_core::behavior::WindowOccluder {
+            rect: Rect::new(
+                occ.rect.x.saturating_sub(app.world.pos.x),
+                occ.rect.y.saturating_sub(app.world.pos.y),
+                occ.rect.w,
+                occ.rect.h,
+            ),
+            style: occ.style,
+        })
+        .collect();
+    scene::render_rig_with_onboard_and_occluders(
         rig,
         &app.look,
         speech,
         onboard.as_ref(),
         app.font.as_ref(),
         app.scale,
+        &occluders,
     )
     .map(|scene| scene.frame)
 }
@@ -115,10 +130,13 @@ impl App {
         // 查不到就沿用上一次的位置，比如没有交互桌面时。只报一次，别刷屏。
         let mut events = Vec::new();
         match self.polled_cursor() {
-            Ok(Some(cursor)) => events.push(Event::Cursor {
-                pos: cursor,
-                on_body: self.on_body(cursor),
-            }),
+            Ok(Some(cursor)) => {
+                self.cursor_warned = false;
+                events.push(Event::Cursor {
+                    pos: cursor,
+                    on_body: self.on_body(cursor),
+                });
+            }
             Ok(None) => {}
             Err(e) => {
                 if !self.cursor_warned {
@@ -257,8 +275,16 @@ impl App {
         local_parts(now, self.local_offset(self.clock.mono())).1
     }
 
-    /// 光标是否压在猫身上不透明的像素上。
+    /// 光标是否压在猫身上可点像素上（窗后遮挡矩形内一律视为穿透，避免淡影挡住点击）。
     pub(super) fn on_body(&self, cursor: Point) -> bool {
+        if self
+            .world
+            .window_occluders()
+            .iter()
+            .any(|occ| occ.rect.contains(cursor))
+        {
+            return false;
+        }
         self.frame.is_opaque_at(
             cursor.x.saturating_sub(self.world.pos.x),
             cursor.y.saturating_sub(self.world.pos.y),

@@ -1,7 +1,7 @@
 //! 行为层：决定猫此刻在做什么、往哪走、摆什么姿势，是规则版的行为层。
 //! 输入是感知现状、数值与时间，输出是行为、窗口该挪到哪、这一帧的姿态、气泡与待门控 `Flavor` 台词提示。
 //! mod 与大模型在它上面加东西，不是替掉它。
-//! 子模块导航：契约 `spec`、状态 `state`、进入/步进 `step`、仲裁 `select`、调制 `modulate`、游走 `wander`、几何 `geom`、物理 `physical`/`drop`/`jump`/`jump_arc`、姿态 `poses`、微动作 `micro`/`micro_specs`/`micro_poses`。
+//! 子模块导航：契约 `spec`、状态 `state`、进入/步进 `step`、仲裁 `select`、调制 `modulate`、权重与调试 `weights`、游走 `wander`、探头 `peek`、几何 `geom`、物理 `physical`/`drop`/`jump`/`jump_arc`、姿态 `poses`、微动作 `micro`/`micro_specs`/`micro_poses`。
 
 use std::f32::consts::{PI, TAU};
 
@@ -12,7 +12,7 @@ use crate::{
     perceive::Perception,
     pose::{BodyMode, CAT_TOP, Emotion, HEAD_CENTER, Pose, Prop},
     stats::{Action, Needs, Personality},
-    terrain::{SurfaceId, TerrainMap},
+    terrain::{JumpEnvelope, SurfaceId, TerrainMap},
     time::MonoMs,
 };
 
@@ -25,6 +25,8 @@ mod micro_poses;
 mod micro_specs;
 mod modulate;
 mod obstacle;
+mod pass;
+mod peek;
 mod physical;
 mod poses;
 mod select;
@@ -32,6 +34,7 @@ pub mod spec;
 pub mod state;
 mod step;
 mod wander;
+mod weights;
 pub(crate) use geom::safe_scale;
 pub use geom::{clamp_point, floor_y, home_nest};
 use geom::{
@@ -42,6 +45,8 @@ use jump::JUMP_COOLDOWN_MS;
 use jump_arc::RecentSurfaces;
 pub use jump_arc::solve_parabola;
 pub use micro::{ActiveMicro, BlendMode, Envelope, MicroGroup, MicroId, MicroRunner, MicroSpec};
+pub use pass::{DEFAULT_ALLOW_PASS_WITHOUT_EXIT, OccluderStyle, WindowOccluder, WindowPassMode};
+use peek::PEEK_COOLDOWN_MS;
 pub use spec::{
     AmbientPolicy, BehaviorMask, BehaviorSpec, ChannelMask, FrameRateTier, GazeOverride,
     HeadingOwner, InterruptPolicy, LocomotionMode, Priority, SupportReq, can_interrupt,
@@ -50,11 +55,14 @@ use state::StepOutcome;
 pub use state::{
     ActionPayload, ActionPlan, ActionRequest, ActionRunner, ActiveAction, CooldownBook,
     FLAVOR_GLOBAL_COOLDOWN_MS, FLAVOR_SPEECH_MS, GroomStyle, JumpArc, JumpPhase, JumpPlan,
-    JumpState, LandingEvent, MAX_PLAN_STEPS, PlanStep, SpeechCue, StepFail, TickOutput,
+    JumpState, LandingEvent, MAX_PLAN_STEPS, PeekState, PlanStep, SpeechCue, StepFail, TickOutput,
     WalkPurpose,
 };
 use wander::WANDER_RARE_MIN_MS;
 pub use wander::WanderFrequency;
+pub use weights::{
+    ActionWeights, AmbientAction, AmbientPoolDebug, AmbientSlotStatus, USE_FIXED_DEV_WEIGHTS,
+};
 
 /// 猫在做的事。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,6 +99,8 @@ pub enum Behavior {
     Yawn,
     /// 在地面与窗口顶边平台之间做 1-hop 抛物线跳跃。
     Jump,
+    /// 躲在地面窗口后方，仅探出头部张望。
+    Peek,
 }
 
 /// 照顾动作到对应主行为的薄映射（R9b 先仅映射 `Stretch`，其余保留冲量与说话）。
@@ -179,6 +189,18 @@ pub struct Context<'a> {
     pub do_not_disturb: bool,
     /// 免打扰模式下围绕锚点的连续空白 `foot_x` 闭区间（`None` 表示原地待机）。
     pub dnd_span: Option<(i32, i32)>,
+    /// 当前生效的单跳可达包络（已合并开发期固定开关与调试临时覆写）。
+    pub jump_envelope: JumpEnvelope,
+    /// 连续多跳规划允许的最大跳数（默认 `MAX_JUMP_HOPS`，调试可在 `1..=6` 调整）。
+    pub max_jump_hops: usize,
+    /// 当前生效的自主日常动作权重（已合并开发期固定开关与调试临时覆写）。
+    pub action_weights: ActionWeights,
+    /// 是否处于开发期固定权重模式（为 `true` 时跳过重复动作降权）。
+    pub use_fixed_action_weights: bool,
+    /// 遇不可跳高窗时的穿行实验模式（仅内存）。
+    pub window_pass_mode: WindowPassMode,
+    /// 对侧贴屏边无完整落脚空间时是否仍允许钻入窗后（仅内存）。
+    pub allow_pass_without_exit: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -217,6 +239,15 @@ pub struct BehaviorState {
     pub nest: Point,
     /// 最近 4 次跳跃着陆平台（60 秒内降权防往返）。
     recent_surfaces: RecentSurfaces,
+    /// 被不可跳窗口挡住时短暂抬头看窗顶的注视点及截止时刻。
+    pub(super) blocked_glance: Option<(Point, MonoMs)>,
+    /// 本次行走对当前障碍窗是否探头的单次掷骰缓存，避免每拍重复抽样。
+    pub(super) peek_roll: Option<(SurfaceId, bool)>,
+    /// 非拖拽打断探头时待退回窗外的 `(窗口, 窗口 X)`。
+    pub(super) peek_restore: Option<(SurfaceId, i32)>,
+    window_pass: Option<pass::WindowPassState>,
+    pass_reject: Option<&'static str>,
+    route_cache: Option<obstacle::BlockerRouteCache>,
     rng: u64,
 }
 
@@ -244,6 +275,12 @@ impl BehaviorState {
             last_eat_at: None,
             nest,
             recent_surfaces: RecentSurfaces::default(),
+            blocked_glance: None,
+            peek_roll: None,
+            peek_restore: None,
+            window_pass: None,
+            pass_reject: None,
+            route_cache: None,
             rng: seed | 1,
         };
         state.awake_budget_ms = AWAKE_BUDGET_MS / 2 + state.next_rand() % (AWAKE_BUDGET_MS / 2);
@@ -303,6 +340,9 @@ impl BehaviorState {
         if self.current.suppresses_password_cover() {
             return;
         }
+        self.record_peek_exit_if_needed();
+        self.peek_roll = None;
+        self.window_pass.take_if(|p| !p.inside);
         self.runner.clear_queue();
         self.micros.clear();
         self.pending_flavor = None;
@@ -392,6 +432,11 @@ impl BehaviorState {
         };
         if let Some(ov) = self.micros.gaze_override(self.facing_left, hind_antenna) {
             return ov;
+        }
+        if let Some((pt, until)) = self.blocked_glance
+            && now <= until
+        {
+            return GazeOverride::Point(pt);
         }
         if matches!(
             self.current,
@@ -532,6 +577,9 @@ impl BehaviorState {
             self.interest = (self.interest - dt * 0.4).max(0.0);
         }
 
+        if self.current != Behavior::Walk && self.window_pass.is_some() {
+            self.refresh_sheltered_window_pass(ctx, false);
+        }
         // 步骤 2：消费单槽待办请求。
         self.drain_pending(now, ctx);
 

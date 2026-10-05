@@ -1,6 +1,6 @@
-//! 窗口地形与单向平台管线：坐标换算、自顶向下水平区间减法遮挡、稳定门控、下落吸附扫描与 1-hop 跳跃可达候选。
+//! 窗口地形与单向平台管线：坐标换算、自顶向下水平区间减法遮挡、稳定门控、下落吸附扫描与单跳/多跳跳跃规划。
 //! 全程使用虚拟桌面物理像素与 `MonoMs` 单调时钟，不碰 OS；`WorkFloor` 永远保留且严格满足 `clamp_point` 边界约束。
-//! 子模块导航：稳定门控/吸附/连续扫描与 1-hop 跳跃候选见 `terrain/query.rs`，边界单测见 `terrain/tests.rs`。
+//! 子模块导航：包络/门控/扫描与单跳候选见 `terrain/query.rs`，避障与跳下边缘重映射见 `terrain/obstacle.rs`，多跳路由见 `terrain/path.rs`，边界单测见 `terrain/tests.rs`。
 
 use crate::{
     behavior::{floor_y, safe_scale},
@@ -239,6 +239,7 @@ pub struct TerrainMap {
     area: Rect,
     window: Rect,
     scale: f32,
+    revision: u64,
     platforms: Vec<Platform>,
     occluders: Vec<Rect>,
     window_meta: Vec<WindowMeta>,
@@ -273,6 +274,15 @@ impl TerrainMap {
 
     pub fn platforms(&self) -> &[Platform] {
         &self.platforms
+    }
+
+    /// 地形结构或遮挡窗口发生变更时的单调版本号，供路径规划缓存失效判定。
+    pub fn revision(&self) -> u64 {
+        self.revision
+    }
+
+    pub(crate) fn bump_revision(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
     }
 
     pub fn work_floor(&self) -> Platform {
@@ -318,12 +328,17 @@ impl TerrainMap {
         self.window_meta.clear();
         self.occluders.clear();
         self.platforms.retain(|p| p.id.is_work_floor());
+        self.bump_revision();
     }
 
     /// 仅移除指定窗口在当前地形中的平台段，保留 `occluders` 与 `WorkFloor`（防遮挡失撑时误露出下方隐藏窗）。
     pub fn clear_window_segments(&mut self, id: SurfaceId) {
         if !id.is_work_floor() {
+            let before = self.platforms.len();
             self.platforms.retain(|p| p.id != id);
+            if self.platforms.len() != before {
+                self.bump_revision();
+            }
         }
     }
 
@@ -401,6 +416,7 @@ impl TerrainMap {
 
         self.platforms
             .push(make_work_floor(area_idx, area, window, s));
+        self.bump_revision();
     }
 
     /// 快通道复用最近一次慢通道中位于 `id` 之上的遮挡窗重新裁剪其顶边。
@@ -504,6 +520,7 @@ impl TerrainMap {
         self.platforms.extend(id_segs);
         self.platforms.extend(after);
         self.platforms.push(work_floor);
+        self.bump_revision();
     }
 }
 
@@ -633,11 +650,22 @@ pub(crate) fn unoccluded_safe_x(rect: Rect, area: Rect, window: Rect, scale: f32
 }
 
 mod obstacle;
+mod path;
 mod query;
 pub use obstacle::{
-    BlockingWindow, DND_RADIUS, blocking_windows, dnd_blank_span, padded_blocker_x,
+    BODY_HALF_W, BODY_HEIGHT, BlockingWindow, DND_RADIUS, blocking_windows, dnd_blank_span,
+    enclosing_blocking_window, first_blocking_window, is_jump_down_landing_clear,
+    outside_jump_candidate, outside_jump_candidate_with_envelope, padded_blocker_x,
+    remap_jump_candidate_with_obstacles,
 };
-pub use query::{classify_jump, is_contiguous};
+pub use path::{
+    JumpRoute, MAX_JUMP_HOPS, PlannedJumpRoute, plan_jump_route_to,
+    plan_jump_route_to_with_max_hops, plan_jump_routes, plan_jump_routes_with_max_hops,
+    reachable_remapped_jumps,
+};
+pub use query::{
+    JumpEnvelope, USE_FIXED_DEV_ENVELOPE, classify_jump, classify_jump_with_envelope, is_contiguous,
+};
 
 #[cfg(test)]
 mod tests;

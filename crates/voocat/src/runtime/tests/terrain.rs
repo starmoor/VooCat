@@ -526,3 +526,75 @@ fn note_mono_syncs_clock_for_observe_and_sim_windows() {
     assert!(p43.stable_since >= before && p43.stable_since <= after);
     assert!(p43.stable_since.0 > 0);
 }
+
+#[test]
+fn on_body_is_click_through_on_shadow_occluder_and_clickable_outside() {
+    use whisker_core::{
+        behavior::{OccluderStyle, WindowPassMode},
+        perceive::WindowInfo,
+        terrain::{half_win_w, padded_blocker_x},
+        world::DebugPatch,
+    };
+    let (mut app, _rx) = app(monitors(), Point::new(400, 752), None);
+    let tall = Rect::new(600, 100, 320, 920);
+    let (pad_l, _) = padded_blocker_x(tall, app.scale);
+    let hw = half_win_w(&app.world.rect());
+    let _ = app.world.handle(Event::Windows(vec![WindowInfo {
+        id: 55,
+        pid: 9,
+        rect: tall,
+        title: "tall".into(),
+        app: "notepad.exe".into(),
+        category: whisker_core::apps::Category::Other,
+        minimized: false,
+        fullscreen: false,
+    }]));
+    let mut ov = app.world.debug_overrides();
+    ov.window_pass_mode = WindowPassMode::BehindShadow;
+    let _ = app.world.apply_debug_patch(DebugPatch {
+        needs: app.world.needs(),
+        personality: app.world.personality(),
+        pos: Some(Point::new(pad_l - hw - 8, 752)),
+        overrides: ov,
+    });
+    let mut t = 100u64;
+    let _ = app.world.handle(Event::Tick { now: MonoMs(t) });
+    assert!(app.world.request_walk(1, MonoMs(t)).is_ok());
+    let mut matched = false;
+    for _ in 0..80 {
+        t += 16;
+        let _ = app.world.handle(Event::Tick { now: MonoMs(t) });
+        let Some(occ) = app.world.window_occluder() else {
+            continue;
+        };
+        if occ.style != OccluderStyle::Shadow {
+            continue;
+        }
+        let rig = app.world.rig_pose(MonoMs(t));
+        app.frame = crate::runtime::helpers::render_rig(&app, &rig).unwrap();
+        let (mut inside_pt, mut outside_pt) = (None, None);
+        for y in 0..app.frame.height as i32 {
+            for x in 0..app.frame.width as i32 {
+                if !app.frame.is_opaque_at(x, y) {
+                    continue;
+                }
+                let sp = Point::new(app.world.pos.x + x, app.world.pos.y + y);
+                if occ.rect.contains(sp) && inside_pt.is_none() {
+                    inside_pt = Some(sp);
+                } else if !occ.rect.contains(sp) && outside_pt.is_none() {
+                    outside_pt = Some(sp);
+                }
+            }
+        }
+        if let (Some(in_p), Some(out_p)) = (inside_pt, outside_pt) {
+            assert!(!app.on_body(in_p), "窗后淡影像素应保持点击穿透：{in_p:?}");
+            assert!(app.on_body(out_p), "露出窗口外的像素应仍可点击：{out_p:?}");
+            matched = true;
+            break;
+        }
+    }
+    assert!(
+        matched,
+        "未能在窗后阴影穿行中同时找到遮挡内与遮挡外不透明像素"
+    );
+}

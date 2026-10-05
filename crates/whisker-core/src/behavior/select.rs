@@ -1,22 +1,16 @@
 //! 行为层的同帧仲裁、待办请求消费、睡眠计划编排与加权自主调度。
 
-use crate::terrain::win_to_foot;
+use crate::terrain::{plan_jump_route_to_with_max_hops, win_to_foot};
 
 use super::{
     Behavior, BehaviorState, Context, IDLE_MAX_EXTRA_MS, IDLE_MIN_MS, MonoMs, Point,
     TYPE_MIN_ACTIVE_MS, WanderFrequency, clamp_point,
     geom::{nearest_peer, try_current_platform},
-    modulate::{self, VARIETY_PENALTY, VARIETY_WINDOW_MS, within_ms},
+    modulate::{VARIETY_PENALTY, VARIETY_WINDOW_MS, within_ms},
+    obstacle,
     spec::{AmbientPolicy, Priority, can_interrupt},
     state::{ActionPayload, ActionRequest, PlanStep, StepFail, WalkPurpose},
 };
-
-/// 自主候选池的基础权重。
-const BASE_WEIGHT_WALK: f32 = 1.80;
-const BASE_WEIGHT_JUMP: f32 = 0.55;
-const BASE_WEIGHT_GROOM: f32 = 0.40;
-const BASE_WEIGHT_YAWN: f32 = 0.22;
-const BASE_WEIGHT_IDLE: f32 = 1.00;
 /// 散步到期但未抽中时的重试间隔范围（毫秒），避免每帧重掷或把 Rare 拉长一倍。
 const WANDER_RETRY_MIN_MS: u64 = 4000;
 const WANDER_RETRY_MAX_MS: u64 = 12_000;
@@ -340,12 +334,19 @@ impl BehaviorState {
             }
         };
 
+        let variety = |b: Behavior| -> f32 {
+            if ctx.use_fixed_action_weights {
+                1.0
+            } else {
+                self.variety_factor(b, now)
+            }
+        };
         let can_dnd_walk = !ctx.do_not_disturb || ctx.dnd_span.is_some();
         if wander_due && !quiet && can_dnd_walk && self.wander != WanderFrequency::Off {
-            let w = BASE_WEIGHT_WALK
-                * modulate::walk_mod(&ctx.personality, &ctx.needs)
-                * self.variety_factor(Behavior::Walk, now);
-            push(Behavior::Walk, w);
+            push(
+                Behavior::Walk,
+                ctx.action_weights.walk * variety(Behavior::Walk),
+            );
         }
         let jump_cands = if !quiet
             && !ctx.do_not_disturb
@@ -359,29 +360,28 @@ impl BehaviorState {
             Vec::new()
         };
         if !jump_cands.is_empty() {
-            let w = BASE_WEIGHT_JUMP
-                * modulate::jump_mod(&ctx.personality, &ctx.needs)
-                * self.variety_factor(Behavior::Jump, now);
-            push(Behavior::Jump, w);
+            push(
+                Behavior::Jump,
+                ctx.action_weights.jump * variety(Behavior::Jump),
+            );
         }
         if (!quiet || Behavior::Groom.spec().allow_in_quiet)
             && self.runner.cooldowns.is_action_ready(Behavior::Groom, now)
         {
-            let recent = self.recent_groom_trigger(now);
-            let w = BASE_WEIGHT_GROOM
-                * modulate::groom_mod(&ctx.personality, recent)
-                * self.variety_factor(Behavior::Groom, now);
-            push(Behavior::Groom, w);
+            push(
+                Behavior::Groom,
+                ctx.action_weights.groom * variety(Behavior::Groom),
+            );
         }
         if (!quiet || Behavior::Yawn.spec().allow_in_quiet)
             && self.runner.cooldowns.is_action_ready(Behavior::Yawn, now)
         {
-            let w = BASE_WEIGHT_YAWN
-                * modulate::yawn_mod(&ctx.personality, &ctx.needs)
-                * self.variety_factor(Behavior::Yawn, now);
-            push(Behavior::Yawn, w);
+            push(
+                Behavior::Yawn,
+                ctx.action_weights.yawn * variety(Behavior::Yawn),
+            );
         }
-        push(Behavior::Idle, BASE_WEIGHT_IDLE);
+        push(Behavior::Idle, ctx.action_weights.idle);
 
         let chosen = if count == 0 || total <= 0.0 {
             Behavior::Idle
@@ -450,7 +450,7 @@ impl BehaviorState {
         }
     }
 
-    fn variety_factor(&self, behavior: Behavior, now: MonoMs) -> f32 {
+    pub(super) fn variety_factor(&self, behavior: Behavior, now: MonoMs) -> f32 {
         match self.runner.last_non_idle {
             Some((last, at)) if last == behavior && within_ms(Some(at), now, VARIETY_WINDOW_MS) => {
                 VARIETY_PENALTY
@@ -459,7 +459,7 @@ impl BehaviorState {
         }
     }
 
-    fn recent_groom_trigger(&self, now: MonoMs) -> bool {
+    pub(super) fn recent_groom_trigger(&self, now: MonoMs) -> bool {
         within_ms(self.last_eat_at, now, GROOM_BOOST_WINDOW_MS)
             || within_ms(
                 self.runner.cooldowns.last_completed_at(Behavior::Sleep),
@@ -486,42 +486,51 @@ impl BehaviorState {
         );
         let sleep_step = PlanStep::new(Behavior::Sleep, ActionPayload::None, StepFail::Abort);
         let insert_yawn = ctx.needs.fatigue >= 75.0 || (self.next_rand() % 100) < 35;
+
+        let sleep_in_place = |this: &mut Self, yawn: bool, step: PlanStep| {
+            if yawn {
+                let _ = this.runner.plan.push(step);
+                this.enter_step(
+                    PlanStep::new(Behavior::Yawn, ActionPayload::None, StepFail::Abort),
+                    now,
+                    ctx,
+                );
+            } else {
+                this.enter_step(step, now, ctx);
+            }
+        };
+        let nest_foot = win_to_foot(target, &ctx.window, ctx.scale);
         if ctx.do_not_disturb {
-            let nest_foot = win_to_foot(target, &ctx.window, ctx.scale);
             let in_span = ctx
                 .dnd_span
                 .is_some_and(|(lo, hi)| nest_foot.x >= lo && nest_foot.x <= hi);
-            if !in_span {
-                if insert_yawn {
-                    let _ = self.runner.plan.push(sleep_step);
-                    self.enter_step(
-                        PlanStep::new(Behavior::Yawn, ActionPayload::None, StepFail::Abort),
-                        now,
-                        ctx,
-                    );
-                } else {
-                    self.enter_step(sleep_step, now, ctx);
-                }
+            if !in_span || ctx.support.is_some_and(|s| !s.is_work_floor()) {
+                sleep_in_place(self, insert_yawn, sleep_step);
                 return;
             }
         }
-
         if ctx.support.is_some_and(|s| !s.is_work_floor()) {
             let cur_foot = win_to_foot(
                 Point::new(ctx.window.x, ctx.window.y),
                 &ctx.window,
                 ctx.scale,
             );
-            let nest_foot = win_to_foot(target, &ctx.window, ctx.scale);
+            let env = obstacle::jump_envelope(ctx);
             if let Some(cur) = try_current_platform(ctx)
-                && let Some(cand) = ctx
-                    .terrain
-                    .reachable_jumps(&cur, cur_foot.x, now, false, Some(nest_foot.x))
-                    .into_iter()
-                    .find(|c| c.target.is_work_floor())
-                && self.begin_jump_plan(
-                    cand,
-                    cand.land_x,
+                && let Some(route) = plan_jump_route_to_with_max_hops(
+                    ctx.terrain,
+                    &ctx.perception.windows,
+                    &cur,
+                    cur_foot.x,
+                    ctx.terrain.work_floor().id,
+                    Some(nest_foot.x),
+                    now,
+                    true,
+                    env,
+                    ctx.max_jump_hops,
+                )
+                && self.begin_jump_route(
+                    route.hops(),
                     now,
                     ctx,
                     Some(walk_step.clone()),
@@ -530,17 +539,8 @@ impl BehaviorState {
             {
                 return;
             }
-            // 高窗单跳够不到地面：原地打盹，绝不沿空走到 self.nest。
-            if insert_yawn {
-                let _ = self.runner.plan.push(sleep_step);
-                self.enter_step(
-                    PlanStep::new(Behavior::Yawn, ActionPayload::None, StepFail::Abort),
-                    now,
-                    ctx,
-                );
-            } else {
-                self.enter_step(sleep_step, now, ctx);
-            }
+            // 窗顶经安全边缘与稳定中转窗均够不到地面：原地打盹，绝不沿空走到 self.nest。
+            sleep_in_place(self, insert_yawn, sleep_step);
             return;
         }
 

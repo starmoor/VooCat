@@ -263,6 +263,93 @@ impl Canvas {
         }
     }
 
+    /// 将给定像素矩形与画布的交集区域清零为全透明（用于窗后探头遮挡躯干）。
+    pub fn clear_pixel_rect(&mut self, x: i32, y: i32, w: i32, h: i32) {
+        if w <= 0 || h <= 0 {
+            return;
+        }
+        let (cw, ch) = self.pixel_size();
+        let x0 = i64::from(x).clamp(0, i64::from(cw)) as usize;
+        let y0 = i64::from(y).clamp(0, i64::from(ch)) as usize;
+        let x1 = (i64::from(x) + i64::from(w)).clamp(0, i64::from(cw)) as usize;
+        let y1 = (i64::from(y) + i64::from(h)).clamp(0, i64::from(ch)) as usize;
+        if x0 >= x1 || y0 >= y1 {
+            return;
+        }
+        let stride = cw as usize * 4;
+        let row_bytes = (x1 - x0) * 4;
+        let data = self.pixmap.data_mut();
+        for row in y0..y1 {
+            let start = row * stride + x0 * 4;
+            data[start..start + row_bytes].fill(0);
+        }
+    }
+
+    /// 将给定像素矩形内非透明像素替换为淡暗剪影（预乘 RGBA，用于窗后阴影穿行）。
+    pub fn shadow_pixel_rect(&mut self, x: i32, y: i32, w: i32, h: i32, alpha_scale: f32) {
+        self.shadow_pixel_rects(&[(x, y, w, h)], alpha_scale);
+    }
+
+    /// 将多个像素矩形并集内的非透明像素一次替换为淡暗剪影，避免重叠窗口区域被重复压暗。
+    pub fn shadow_pixel_rects(&mut self, rects: &[(i32, i32, i32, i32)], alpha_scale: f32) {
+        if rects.is_empty() || !alpha_scale.is_finite() {
+            return;
+        }
+        let scale = alpha_scale.clamp(0.0, 1.0);
+        if scale <= 0.0 {
+            for &(x, y, w, h) in rects {
+                self.clear_pixel_rect(x, y, w, h);
+            }
+            return;
+        }
+        let (cw, ch) = self.pixel_size();
+        let (cw_i64, ch_i64) = (i64::from(cw), i64::from(ch));
+        let clipped: Vec<(usize, usize, usize, usize)> = rects
+            .iter()
+            .filter_map(|&(x, y, w, h)| {
+                if w <= 0 || h <= 0 {
+                    return None;
+                }
+                let x0 = i64::from(x).clamp(0, cw_i64) as usize;
+                let y0 = i64::from(y).clamp(0, ch_i64) as usize;
+                let x1 = (i64::from(x) + i64::from(w)).clamp(0, cw_i64) as usize;
+                let y1 = (i64::from(y) + i64::from(h)).clamp(0, ch_i64) as usize;
+                (x0 < x1 && y0 < y1).then_some((x0, y0, x1, y1))
+            })
+            .collect();
+        if clipped.is_empty() {
+            return;
+        }
+        let min_x = clipped.iter().map(|r| r.0).min().unwrap_or(0);
+        let min_y = clipped.iter().map(|r| r.1).min().unwrap_or(0);
+        let max_x = clipped.iter().map(|r| r.2).max().unwrap_or(0);
+        let max_y = clipped.iter().map(|r| r.3).max().unwrap_or(0);
+        let stride = cw as usize * 4;
+        let data = self.pixmap.data_mut();
+        for row in min_y..max_y {
+            let row_start = row * stride;
+            for col in min_x..max_x {
+                if !clipped
+                    .iter()
+                    .any(|&(x0, y0, x1, y1)| col >= x0 && col < x1 && row >= y0 && row < y1)
+                {
+                    continue;
+                }
+                let i = row_start + col * 4;
+                let a = data[i + 3];
+                if a == 0 {
+                    continue;
+                }
+                let na = (f32::from(a) * scale).round().clamp(1.0, 255.0);
+                let factor = na / 255.0;
+                data[i] = (20.0 * factor).round() as u8;
+                data[i + 1] = (24.0 * factor).round() as u8;
+                data[i + 2] = (30.0 * factor).round() as u8;
+                data[i + 3] = na as u8;
+            }
+        }
+    }
+
     pub fn into_frame(self) -> Frame {
         Frame::from_pixmap(self.pixmap)
     }
@@ -482,5 +569,34 @@ mod tests {
         assert_eq!(cv.pixmap.data()[3], 255);
         assert!(rounded_rect(f32::NAN, 0.0, 10.0, 10.0, 2.0).is_none());
         assert!(rounded_rect(0.0, 0.0, 10.0, 10.0, f32::NAN).is_some());
+    }
+
+    #[test]
+    fn shadow_pixel_rect_tints_only_opaque_pixels_and_keeps_premultiplied() {
+        let mut cv = Canvas::new(4, 1, 1.0).unwrap();
+        let data = cv.pixmap.data_mut();
+        data[0..4].copy_from_slice(&[240, 160, 40, 255]);
+        data[4..8].copy_from_slice(&[0, 0, 0, 0]);
+        data[8..12].copy_from_slice(&[100, 100, 100, 100]);
+        data[12..16].copy_from_slice(&[240, 160, 40, 255]);
+        cv.shadow_pixel_rect(0, 0, 3, 1, 0.24);
+        let d = cv.pixmap.data();
+        let na = d[3];
+        assert_eq!(na, 61);
+        assert!(d[0] <= na && d[1] <= na && d[2] <= na);
+        assert!(d[0] < d[1] && d[1] < d[2], "应偏冷暗色 {:?}", &d[0..4]);
+        assert_eq!(&d[4..8], &[0, 0, 0, 0], "透明像素不应被上色");
+        assert_eq!(d[11], 24);
+        assert_eq!(&d[12..16], &[240, 160, 40, 255], "矩形外像素不应被改动");
+        cv.shadow_pixel_rect(0, 0, 1, 1, f32::NAN);
+        assert_eq!(cv.pixmap.data()[3], 61);
+        let mut overlap = Canvas::new(2, 1, 1.0).unwrap();
+        overlap
+            .pixmap
+            .data_mut()
+            .copy_from_slice(&[240, 160, 40, 255, 240, 160, 40, 255]);
+        overlap.shadow_pixel_rects(&[(0, 0, 2, 1), (0, 0, 1, 1)], 0.24);
+        assert_eq!(overlap.pixmap.data()[3], 61, "重叠矩形不应二次压暗");
+        assert_eq!(overlap.pixmap.data()[7], 61);
     }
 }

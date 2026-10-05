@@ -81,9 +81,16 @@ impl World {
         &mut self,
         f: impl FnOnce(&mut BehaviorState, &BehaviorContext<'_>) -> R,
     ) -> R {
+        let now = self.last_mono.unwrap_or_default();
         let rect = Rect::new(self.pos.x, self.pos.y, self.size.x, self.size.y);
         let area = self.area();
         let dnd_span = self.dnd_blank_span();
+        let jump_envelope = self.effective_jump_envelope();
+        let max_jump_hops = self.effective_max_jump_hops();
+        let action_weights = self.effective_action_weights(now);
+        let use_fixed_action_weights = self.debug.use_fixed_action_weights;
+        let window_pass_mode = self.debug.window_pass_mode;
+        let allow_pass_without_exit = self.debug.allow_pass_without_exit;
         let ctx = BehaviorContext {
             perception: &self.perception,
             needs: self.stats.needs(),
@@ -97,6 +104,12 @@ impl World {
             window_terrain: self.window_terrain,
             do_not_disturb: self.do_not_disturb,
             dnd_span,
+            jump_envelope,
+            max_jump_hops,
+            action_weights,
+            use_fixed_action_weights,
+            window_pass_mode,
+            allow_pass_without_exit,
         };
         f(&mut self.behavior, &ctx)
     }
@@ -128,12 +141,12 @@ impl World {
         self.support_rect = self.terrain.window_rect_of(landed.surface);
         self.support_lost = None;
         self.landing_fx_ms = Some(0);
+        self.landing_impact = landed.impact;
         self.landing_fx_surface = if landed.surface.is_work_floor() {
             LandingSurface::Ground
         } else {
             LandingSurface::Window
         };
-        self.landing_impact = landed.impact;
         if self.do_not_disturb && self.dnd_anchor_pending && landed.surface.is_work_floor() {
             let rect = self.rect();
             let foot = crate::terrain::win_to_foot(self.pos, &rect, self.scale);
@@ -187,11 +200,15 @@ impl World {
         }
         let rect = self.rect();
         let area = self.area();
+        self.flush_peek_restore(&mut effects);
         let prev_behavior = self.behavior.current;
         let cover_active = self.cover.is_active();
         let pwd_focus = self.perception.password_focus;
         let Some(out) = self.with_behavior(|behavior, ctx| {
             if cover_active || (pwd_focus && behavior.is_physical()) {
+                if cover_active && !behavior.is_physical() {
+                    behavior.refresh_sheltered_window_pass(ctx, true);
+                }
                 behavior
                     .is_physical()
                     .then(|| behavior.tick_physical(mono, dt, ctx))
@@ -208,6 +225,7 @@ impl World {
                 effects.push(Effect::MoveWindow { pos });
             }
         }
+        self.flush_peek_restore(&mut effects);
         let mut flavor = self.behavior.take_flavor_cue().or_else(|| {
             carried.and_then(|(owner, cue)| (owner == self.behavior.current).then_some(cue))
         });
@@ -252,6 +270,42 @@ impl World {
             self.anim.face(self.behavior.facing_left);
         } else {
             self.behavior.facing_left = self.anim.facing_left();
+        }
+    }
+
+    /// 若非拖拽打断探头后猫脚仍位于原遮挡窗内部，退回窗外安全 `retreat_x` 并返回移动效果。
+    pub(super) fn restore_peek_pos_if_enclosed(
+        &mut self,
+        win_id: crate::terrain::SurfaceId,
+        retreat_x: i32,
+    ) -> Option<Effect> {
+        let crate::terrain::SurfaceId::WindowTop { id, pid } = win_id else {
+            return None;
+        };
+        let w = self
+            .perception
+            .windows
+            .iter()
+            .find(|w| w.id == id && w.pid == pid && !w.minimized && !w.fullscreen)?;
+        let rect = self.rect();
+        let cur_fx = self.pos.x.saturating_add(crate::terrain::half_win_w(&rect));
+        let (pl, pr) = crate::terrain::padded_blocker_x(w.rect, self.scale);
+        if cur_fx > pl && cur_fx < pr {
+            let pos = self.clamped(Point::new(retreat_x, self.pos.y));
+            if pos != self.pos {
+                self.pos = pos;
+                return Some(Effect::MoveWindow { pos });
+            }
+        }
+        None
+    }
+
+    /// 消费挂起的探头退回坐标并按需追加 `MoveWindow`。
+    pub(super) fn flush_peek_restore(&mut self, effects: &mut Vec<Effect>) {
+        if let Some((win_id, rx)) = self.behavior.take_peek_restore()
+            && let Some(mv) = self.restore_peek_pos_if_enclosed(win_id, rx)
+        {
+            effects.push(mv);
         }
     }
 
