@@ -22,12 +22,12 @@
 | 首次开箱五幕、道具与输入浮窗 | `crates/whisker-core/src/onboard.rs`、`whisker-render/src/props.rs`、`voocat/src/onboard.rs`、`whisker-platform-win/src/onboard_input.rs`、`onboard_input/controls.rs` | `cargo test -p whisker-core onboard` |
 | 大模型对话、工具、失败文案、记忆 | `crates/voocat/src/runtime/brain.rs`、`context.rs`、`llm_config.rs`、`llm_fail.rs`、`whisker-llm/src/` | `cargo test -p voocat --bin voocat brain` |
 | mod 沙箱、钩子、打包、内置台词 | `crates/whisker-mod/src/`、`voocat/src/runtime/mods.rs`、`voocat/src/runtime/tests/flavor.rs`、`voocat/builtin/default-lines/` | `cargo test -p whisker-mod && cargo test -p voocat --bin voocat runtime::tests::flavor` |
-| 运行时主循环、事件驱动与后台线程 | `crates/voocat/src/runtime/mod.rs`、`init.rs`、`driver.rs`、`driver/debug.rs`、`helpers.rs`、`menu.rs`、`sensors.rs`、`status.rs`、`worker.rs`、`peers.rs`、`runtime/tests/{terrain,terrain_control}.rs` | `cargo test -p voocat --bin voocat runtime` |
+| 运行时主循环、事件驱动与后台线程 | `crates/voocat/src/runtime/mod.rs`、`init.rs`、`driver.rs`、`driver/{brain_io,debug,layout,onboard,settings}.rs`、`helpers.rs`、`menu.rs`、`sensors.rs`、`status.rs`、`worker.rs`、`peers.rs`、`runtime/tests/{terrain,terrain_control,terrain_recheck}.rs` | `cargo test -p voocat --bin voocat runtime` |
 | 控制管道与 `sim-*` 测试注入命令（含 `sim-windows`/`sim-jump`） | `crates/voocat/src/commands/control.rs`、`runtime/control.rs`、`control/{capture,parse}.rs`、`runtime/tests/terrain_control.rs`、`whisker-platform/src/framing.rs`、`whisker-platform-win/src/pipe.rs` | `cargo test -p whisker-platform && cargo test -p voocat --bin voocat cli::tests` |
 | 命令行子命令与 headless 出图/压测 | `crates/voocat/src/cli.rs`、`cli/tests.rs`、`crates/voocat/src/commands/` | `cargo test -p voocat --bin voocat` |
 | Windows 窗口、DPI/多屏、托盘、钩子 | `crates/whisker-platform-win/src/window.rs`、`window/{pump,surface}.rs`、`desktop.rs`、`monitors.rs`、`tray.rs`、`hooks.rs`、`platform.rs` | `cargo check --target x86_64-pc-windows-gnu -p voocat` |
 | Win32 原生辅助窗（暂为 96-DPI） | `crates/whisker-platform-win/src/settings_dialog.rs`、`settings_dialog/{controls,handlers}.rs`、`debug_window.rs`、`debug_window/{handlers,layout,scroll}.rs`、`onboard_input.rs`、`onboard_input/controls.rs` | `cargo check --target x86_64-pc-windows-gnu -p voocat` |
-| 文件索引生成器与校验 | `crates/xtask/src/{main,render}.rs`、`docs/FILE_INDEX.md` | `cargo run -p xtask -- index --check` |
+| 文件索引与架构红线校验 | `crates/xtask/src/{main,render,lint}.rs`、`lint/{docs,scan,tests}.rs`、`docs/FILE_INDEX.md` | `cargo run -p xtask -- index --check && cargo run -p xtask -- lint` |
 
 ## 改 A 必改 B（隐式耦合）
 
@@ -48,7 +48,7 @@
 所有远程操作只走 `scripts/dev.sh`，不要手拼 ssh 或 scp：
 
 ```sh
-scripts/dev.sh check                          # 格式、双平台 clippy、全量测试、索引一致性，只动 Mac
+scripts/dev.sh check                          # 格式、双平台 clippy、全量测试、索引一致性与架构/文档红线，只动 Mac
 scripts/dev.sh build [--debug]                # 交叉编译 Windows exe 到 dist/voocat.exe
 scripts/dev.sh push                           # 先优雅停掉远端所有 voocat（强杀兜底并等解锁），再推送 exe
 scripts/dev.sh deploy [--debug] [--launch [id]] # 一键 build + push（可选拉起实例，默认 cat-1）
@@ -65,7 +65,7 @@ scripts/dev.sh pull <remote> <local>
 scripts/dev.sh put <local> <remote>
 ```
 
-`cargo run -p xtask -- index` 重新生成 `docs/FILE_INDEX.md`。**增删源文件、改首行职责或增减行数**，以及改动 `crates/voocat/builtin/`、`examples/` 下的 `.lua`/`.toml`/`.json` 后都要跑，否则 `check` 会红。
+`cargo run -p xtask -- index` 重新生成 `docs/FILE_INDEX.md`。**增删源文件、改首行职责或增减行数**，以及改动 `crates/voocat/builtin/`、`examples/` 下的 `.lua`/`.toml`/`.json` 后都要跑，否则 `check` 会红。`cargo run -p xtask -- lint` 执行 7 项静态红线校验（`whisker-core`/`xtask` 零外部依赖、`voocat` 禁用 `tiny-skia`、内核非测试 OS 白名单、内核分层方向、文档路径与 `<path>.rs::<symbol>` 存在性、多子模块 `//! 子模块导航` 同步、`docs/ROADMAP.md` 状态词白名单），已接入 `scripts/dev.sh check`。
 
 ### 本地与沙箱速查
 
@@ -103,7 +103,7 @@ scripts/dev.sh put <local> <remote>
 
 ## 编码规范
 
-- 每个源文件首行是完整的一句话 `//! 职责描述`（不要以 `，`、`、`、`：`、`（` 结尾，免得索引表里截断成半句）。
+- 每个源文件首行是完整的一句话 `//! 职责描述`（不要以 `，`、`、`、`：`、`（` 结尾，免得索引表里截断成半句）；声明 `>= 2` 个非测试子模块的非 `lib.rs` 文件需在头部维护覆盖全部子模块的 `//! 子模块导航`（由 `xtask lint` 校验）。
 - 文件控制在 300 到 700 行，超了按职责拆（`xtask index` 会对 601–700 行与超 700 行文件打印非阻断提醒，新增逻辑不要继续往超长单文件里堆砌）。
 - 注释写为什么和不显然的约束，不写代码自己说得出的事。
 - 角度与变换：旋转角一律用**度**（仅相位字段用弧度）；`tiny-skia` 的 `post_concat` 从左往右执行，子部位局部变换须先于 `base` 镜像（细节见 `ARCHITECTURE.md` §10）。

@@ -359,7 +359,7 @@ Idle --[冷却已过 & 同屏 900px 内最近 peer]--> Greet(Peer { id, head }) 
 
 ## 6. 关键取舍与边界
 
-1. **不做完整行为树（BT）或 GOAP**：当前与可预见未来只有 ~15–20 个主动作，4 步 `ActionPlan` + 5 档 `Priority` + 竞争加权池已覆盖全部复合流程；代码量不到完整 BT 的三分之一，也无需维护动态树节点生命周期。
+1. **不做完整行为树（BT）或 GOAP**：当前与可预见未来只有 ~15–20 个主动作，定长 `ActionPlan`（R9b 为 4 步，R9c 扩至 `MAX_PLAN_STEPS = 12`） + 5 档 `Priority` + 竞争加权池已覆盖全部复合流程；代码量不到完整 BT 的三分之一，也无需维护动态树节点生命周期。
 2. **不把 `OnboardState` 与 `EyeCover` 并入 `Behavior`**：开箱是一次性带 Win32 输入窗的强编排流程，隐私捂眼是安全边界；独立存放最利于审计（例如保证密码框期间绝不发声、不敲键盘、不泄露）。
 3. **不把 Lua mod 放进 60fps 帧循环**：严格守住 ADR-010。mod 未来扩展动作的方式是：（a）通过 `voocat.act` 触发已登记的 `external_allowed` 行为名（R9b 可扩展 `groom`、`yawn`）；（b）通过 `speech` 钩子定制 `FlavorReason` 台词；（c）后续如需自定义动作，走数据化参数声明而非每帧回调 Lua。
 4. **R9b `Drop` 落点决策（解决与现状 `DROP_OFFSET_Y = 44.0` 的冲突）**：现有 `world.rs` 松手后仅下落 `44` 逻辑像素并停在半空，这与 R9b 验收（"自然回落到当前屏地面线"）及 R9c 窗顶落点矛盾。**统一决策**：R9b 废弃 `DROP_OFFSET_Y = 44.0`，`Drop` 一律落到当前屏 `floor_y`（R9c 扩展为“下方最近平台，含 `WorkFloor`”）；距地面 `<= round(4.0 * s)` 时直接进入落地缓冲（与 `TERRAIN_AND_JUMP.md` §6 对齐）。

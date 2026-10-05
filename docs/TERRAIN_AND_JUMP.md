@@ -20,7 +20,7 @@
 
 所有平台与轨迹计算都在**物理像素**（虚拟桌面坐标系，与 `Event::Layout`、`Event::Windows`、`Effect::MoveWindow` 一致）中进行，逻辑常量统一乘以归一化缩放因子：
 
-复用 `crate::geom::safe_scale`（位于 `crates/whisker-core/src/geom.rs`，由 `terrain.rs` 直接调用；`behavior::geom` 保留兼容重导出）：
+复用 `crate::geom::safe_scale`（位于 `crates/whisker-core/src/geom.rs`，由 `terrain.rs` 与 `behavior` 内部直接调用）：
 
 ```rust
 pub fn safe_scale(scale: f32) -> f32 {

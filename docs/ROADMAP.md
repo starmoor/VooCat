@@ -16,7 +16,7 @@
 | R9d | 躲窗后探头（US-9）与地形体感打磨：保持 `TOPMOST` + `Canvas` 局部反向裁剪、同步 `on_body` 命中测试、窗边垂腿/探爪微动作 | 进行中 | US-9 窗后探头（`behavior/peek.rs`）、窗后穿行（`behavior/pass.rs`）与 `Canvas` 局部裁剪/`on_body` 同步已落地（详见 `docs/TERRAIN_AND_JUMP.md` §7 与 §9）；窗边垂腿/探爪微动作（`docs/IDEAS.md` ID-01）待补（R9c 已完成）。 |
 | R10 | macOS 移植：核心与 mod 零改动，补齐 `whisker-platform-mac`（透明置顶窗、状态栏、权限引导、窗口枚举） | 未开始 | |
 | R11 | 长期陪伴与记忆增强：桌面内联快捷聊天栏、长期记忆分级压缩、每日使用回顾小结、昼夜节律与番茄钟陪伴模式 | 未开始 | 候选细项见 `docs/IDEAS.md`（ID-03/04/05/08/09）。 |
-| R12 | 形象包与工程生态：`mod init` 脚手架与冒烟测试、PNG/声明式动作包扩展、`xtask snapshots`/`lint` 与确定性事件回放 | 未开始 | 候选细项见 `docs/IDEAS.md`（ID-11–18，含已并入 ID-18 的跨 crate 锚点，P1 工程护栏可在 R9d 期间前置落地）。 |
+| R12 | 形象包与工程生态：`mod init` 脚手架与冒烟测试、PNG/声明式动作包扩展、`xtask snapshots`/`lint` 与确定性事件回放 | 未开始 | 候选细项见 `docs/IDEAS.md`（ID-11–18，含已并入 ID-18 的跨 crate 锚点；ID-16 `xtask lint` 已于 `03b8407` 前置落地并接入 `scripts/dev.sh check`，其余 P1 工程护栏可继续在 R9d 期间前置落地）。 |
 
 ## 活跃轮次验收详情
 

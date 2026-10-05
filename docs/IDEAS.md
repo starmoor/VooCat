@@ -39,7 +39,6 @@
 |---|---|---|---|---|
 | ID-14 | `voocat replay` 确定性事件录制与回放 | P2 | M | `voocat`、`whisker-core`；可选（默认关闭、脱敏）把 `Event` 序列与初始 `Snapshot`/种子录成 NDJSON，离线回放复现物理/状态机/隐私门控 bug；序列化 DTO 放 `voocat`（或可选 feature），守住 ADR-007 `whisker-core` 零依赖。 |
 | ID-15 | `xtask snapshots` 渲染视觉回归对比 | P1 | M | `crates/xtask`、`voocat render`；批量渲染核心姿态与气泡条带，对比基线 PNG 的像素差异并输出 diff 掩码图，快速捕捉 IK/骨骼/转身/裁剪回归。 |
-| ID-16 | `xtask lint` 架构红线与文档新鲜度检查 | P1 | M | `crates/xtask`；静态检查 `whisker-core` 零非预期依赖与无 `std::fs`/`std::time::Instant`（放行 `logging.rs` 与 `#[cfg(test)]`）、`AGENTS.md` 路由表与“改 A 必改 B”引用路径是否存在、文档体积提示偏差、`docs/ROADMAP.md` 状态词白名单（仅 `未开始`/`进行中`/`完成`/`已复审`）。 |
 | ID-17 | `#[cfg(test)]` 确定性回放统计钩子 | P2 | S | `whisker-core::behavior`；在 `BehaviorState` 提供测试期计数快照（各主行为/微动作触发次数与 `Flavor` 命中率），让长时泊松分布与防乒乓测试直接断言而非反复解析日志。 |
 | ID-18 | `render --pose` 复用内核采样器与多帧条带 | P1 | S | `voocat::commands::render`、`whisker-core::behavior`；最小前置先用跨 crate 单测锚定关键字段（`dangle`、`body_squash`、`hind_antenna`、`tongue_out`、`leg_lift`，误差 `< 1e-3`），再暴露薄采样入口消除手工复制公式漂移，并支持 `--pose ... --frames N` 输出动作条带。 |
 | ID-19 | `sim-drag --hold-ms` 与 `sim-micro` 注入命令 | P1 | S | `voocat::runtime::control`、`commands::control`；让 `sim-drag` 可保持悬空指定时长（便于 Windows 真机截图验 `Held` 与 `ScruffStruggle`），新增 `sim-micro <id>` 强制触发单个微动作。 |
@@ -56,3 +55,4 @@
 ## 已吸收（留档参考）
 
 - **`pending_flavor` 绑定来源动作**（源自 R9b 二轮独立审查）：已在 `b309626` 直接落地为 `Option<(Behavior, SpeechCue)>`，切动作或过期后自动失效。
+- **ID-16 `xtask lint` 架构红线与文档引用检查**：已在 `03b8407` 前置落地（`crates/xtask/src/lint.rs` 与 `lint/{docs,scan,tests}.rs`，零外部依赖），覆盖依赖红线、内核 OS 白名单、分层方向、文档路径/符号、子模块导航同步与路线图状态词 7 项检查，并接入 `scripts/dev.sh check`。
