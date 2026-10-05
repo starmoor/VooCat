@@ -1,75 +1,218 @@
-//! 可见顶层窗口的快照：矩形、标题、所属程序、是否最小化。给“躲到窗口后面探头”“沿窗口边走”这类行为用。
-//! 不用的时候不采，采一次枚举一遍。
+//! 可见顶层窗口的显式 Z 序快照与单窗瞬时状态查询，供单向平台地形、遮挡减法与快通道随窗跟踪使用。
+//! 入口先确保 Per-Monitor V2 DPI 感知；矩形优先取 `DWMWA_EXTENDED_FRAME_BOUNDS`，失败或为空回退 `GetWindowRect`。
 
+use std::collections::HashSet;
 use std::io;
+use std::sync::atomic::{AtomicBool, Ordering};
 
-use whisker_platform::info::RawWindow;
-use windows::Win32::Foundation::{HWND, LPARAM, RECT};
-use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
-use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GWL_EXSTYLE, GetShellWindow, GetWindowLongPtrW, GetWindowRect,
-    GetWindowThreadProcessId, IsIconic, IsWindowVisible, WS_EX_TOOLWINDOW,
+use whisker_core::geom::Rect;
+use whisker_platform::info::{RawWindow, TrackedWindow};
+use windows::Win32::Foundation::{
+    ERROR_INVALID_WINDOW_HANDLE, ERROR_SUCCESS, HWND, RECT, SetLastError,
 };
-use windows::core::BOOL;
+use windows::Win32::Graphics::Dwm::{
+    DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GW_HWNDNEXT, GWL_EXSTYLE, GetShellWindow, GetTopWindow, GetWindow, GetWindowLongPtrW,
+    GetWindowRect, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, WS_EX_TOOLWINDOW,
+};
 
 use crate::{focus, rect_from_win32, to_io, window, window_text};
 
-/// 枚举当前桌面上看得见、有标题、不是工具窗口的顶层窗口。
-/// 顺序事实上是从上到下，但文档没承诺这一条，未实测，别拿它当硬保证。
-pub fn visible() -> io::Result<Vec<RawWindow>> {
-    let mut out: Vec<RawWindow> = Vec::new();
-    // SAFETY: 回调只访问栈上的 out 与只读的窗口属性。
-    // 回调从不返回 FALSE，所以失败就是整次枚举失败，把错误交出去，不交一张残缺的名册。
-    unsafe {
-        EnumWindows(
-            Some(enum_proc),
-            LPARAM(&mut out as *mut Vec<RawWindow> as isize),
-        )
+/// 单次 Z 序遍历硬上限，防止并发重排形成异常环或超长阻塞。
+const MAX_TRAVERSE_STEPS: usize = 2048;
+/// 遍历期间遇到瞬态句柄失效或并发重排成环时的最大重试次数（含首次）。
+const MAX_VISIBLE_ATTEMPTS: usize = 3;
+
+static DPI_READY: AtomicBool = AtomicBool::new(false);
+
+fn ensure_dpi() {
+    if !DPI_READY.load(Ordering::Acquire) && window::init_dpi().is_ok() {
+        DPI_READY.store(true, Ordering::Release);
     }
-    .map_err(to_io)?;
+}
+
+/// 按显式 Z 序自顶向下枚举当前桌面上看得见、有标题、非工具且非本进程的顶层窗口。
+/// 若遍历中因并发销毁、成环或超出 `MAX_TRAVERSE_STEPS` 失败，返回 `Err` 让调用方沿用上一张快照，绝不交回残缺列表。
+pub fn visible() -> io::Result<Vec<RawWindow>> {
+    ensure_dpi();
+    let mut last_err = None;
+    for _ in 0..MAX_VISIBLE_ATTEMPTS {
+        match visible_once() {
+            Ok(list) => return Ok(list),
+            Err(TraverseErr::Transient(e)) => last_err = Some(e),
+            Err(TraverseErr::Fatal(e)) => return Err(e),
+        }
+    }
+    Err(last_err.unwrap_or_else(|| io::Error::other("枚举可见窗口重试耗尽")))
+}
+
+enum TraverseErr {
+    Transient(io::Error),
+    Fatal(io::Error),
+}
+
+fn visible_once() -> Result<Vec<RawWindow>, TraverseErr> {
+    let self_pid = std::process::id();
+    // SAFETY: 只读查询桌面壳窗口与顶层窗口链；遇到句柄失效/异常直接返回 Err。
+    let shell = unsafe { GetShellWindow() };
+    let mut cur =
+        unsafe { finish_hwnd_query(|| GetTopWindow(None)) }.map_err(TraverseErr::Fatal)?;
+    let mut visited = HashSet::new();
+    let mut out = Vec::new();
+    let mut steps = 0usize;
+
+    while let Some(hwnd) = cur {
+        if steps >= MAX_TRAVERSE_STEPS {
+            return Err(TraverseErr::Fatal(io::Error::other(
+                "顶层窗口 Z 序遍历超过上限，放弃残缺快照",
+            )));
+        }
+        if !visited.insert(hwnd.0 as usize) {
+            return Err(TraverseErr::Transient(io::Error::other(
+                "顶层窗口 Z 序遍历检测到重复句柄",
+            )));
+        }
+        steps += 1;
+        // 先取下一句柄再读属性，降低当前窗口在读取瞬间销毁的概率。
+        let next = unsafe { finish_hwnd_query(|| GetWindow(hwnd, GW_HWNDNEXT)) }.map_err(|e| {
+            if is_invalid_hwnd(&e) {
+                TraverseErr::Transient(e)
+            } else {
+                TraverseErr::Fatal(e)
+            }
+        })?;
+        if let Some(item) = unsafe { inspect_window(hwnd, shell, self_pid) } {
+            out.push(item);
+        }
+        cur = next;
+    }
     Ok(out)
 }
 
-unsafe extern "system" fn enum_proc(hwnd: HWND, data: LPARAM) -> BOOL {
-    // SAFETY: data 指向 visible 的栈变量，枚举期间一直活着。
+fn is_invalid_hwnd(e: &io::Error) -> bool {
+    e.raw_os_error() == Some(ERROR_INVALID_WINDOW_HANDLE.0 as i32)
+        || e.raw_os_error() == Some(ERROR_INVALID_WINDOW_HANDLE.to_hresult().0)
+}
+
+/// 按句柄整数查询单个窗口的瞬时几何与可见态，供 100ms 快通道随窗跟踪使用。
+pub fn window_rect(id: u64) -> io::Result<Option<TrackedWindow>> {
+    ensure_dpi();
+    if id == 0 || id > usize::MAX as u64 {
+        return Ok(None);
+    }
+    let hwnd = HWND(id as usize as *mut core::ffi::c_void);
+    // SAFETY: 先通过 `IsWindow` 校验句柄有效，所有调用均为只读窗口属性查询。
     unsafe {
-        let listed = &mut *(data.0 as *mut Vec<RawWindow>);
-        // 自己的宠物窗口与桌面本身不进快照。桌面看得见、有标题、盖满整块屏，下面几条过滤都拦不住它，
-        // 混进去会被当成全屏程序。这是按窗口属性推断的，未实测。
-        if IsWindowVisible(hwnd).as_bool()
-            && !window::is_pet_window(hwnd)
-            && hwnd != GetShellWindow()
-            && GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 == 0
-            && !is_cloaked(hwnd)
+        if !IsWindow(Some(hwnd)).as_bool() {
+            return Ok(None);
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if pid == 0 {
+            return Ok(None);
+        }
+        let visible = IsWindowVisible(hwnd).as_bool();
+        let minimized = IsIconic(hwnd).as_bool();
+        let cloaked = is_cloaked(hwnd);
+        let rect = match visible_rect(hwnd) {
+            Ok(r) => r,
+            Err(_) if !IsWindow(Some(hwnd)).as_bool() => return Ok(None),
+            // 窗口已不可见/最小化/被隐藏时，即使矩形暂不可读也保留真实可见态，避免延误失撑判定。
+            Err(_) if !visible || minimized || cloaked => Rect::default(),
+            Err(e) => return Err(e),
+        };
+        Ok(Some(TrackedWindow {
+            id,
+            pid,
+            rect,
+            visible,
+            minimized,
+            cloaked,
+        }))
+    }
+}
+
+/// 调用 `GetTopWindow` / `GetWindow` 前先清零线程错误码，把空桌面/链尾的 `ERROR_SUCCESS` 统一转为 `Ok(None)`。
+unsafe fn finish_hwnd_query<F>(call: F) -> io::Result<Option<HWND>>
+where
+    F: FnOnce() -> windows::core::Result<HWND>,
+{
+    unsafe { SetLastError(ERROR_SUCCESS) };
+    match call() {
+        Ok(hwnd) if !hwnd.is_invalid() => Ok(Some(hwnd)),
+        Ok(_) => Ok(None),
+        Err(e) if e.code() == ERROR_SUCCESS.to_hresult() => Ok(None),
+        Err(e) => Err(to_io(e)),
+    }
+}
+
+unsafe fn inspect_window(hwnd: HWND, shell: HWND, self_pid: u32) -> Option<RawWindow> {
+    unsafe {
+        if !IsWindowVisible(hwnd).as_bool()
+            || window::is_pet_window(hwnd)
+            || hwnd == shell
+            || GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0
+            || is_cloaked(hwnd)
         {
-            let mut raw_rect = RECT::default();
-            if GetWindowRect(hwnd, &mut raw_rect).is_ok() {
-                let rect = rect_from_win32(raw_rect);
-                let mut pid = 0u32;
-                GetWindowThreadProcessId(hwnd, Some(&mut pid));
-                let title = window_text(hwnd);
-                if rect.w > 0 && rect.h > 0 && !title.is_empty() && pid != 0 {
-                    listed.push(RawWindow {
-                        id: hwnd.0 as usize as u64,
-                        rect,
-                        title,
-                        exe_path: focus::process_path(pid).unwrap_or_default(),
-                        pid,
-                        // 最小化的窗口矩形一般落在屏幕外，位置不可信，未实测。认这个标记，别认矩形。
-                        minimized: IsIconic(hwnd).as_bool(),
-                    });
-                }
+            return None;
+        }
+        let mut pid = 0u32;
+        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        // 强制排除本进程窗口（如 `settings_dialog.rs` 不带 `WS_EX_TOOLWINDOW`）。
+        if pid == 0 || pid == self_pid {
+            return None;
+        }
+        let rect = visible_rect(hwnd).ok()?;
+        if rect.w <= 0 || rect.h <= 0 {
+            return None;
+        }
+        let title = window_text(hwnd);
+        if title.is_empty() {
+            return None;
+        }
+        Some(RawWindow {
+            id: hwnd.0 as usize as u64,
+            rect,
+            title,
+            exe_path: focus::process_path(pid).unwrap_or_default(),
+            pid,
+            // 最小化的窗口矩形一般落在屏幕外，位置不可信，未实测。认这个标记，别认矩形。
+            minimized: IsIconic(hwnd).as_bool(),
+        })
+    }
+}
+
+/// 优先读取 DWM 去除透明阴影后的非空可见外框，失败或返回空矩形时回退 `GetWindowRect`。
+unsafe fn visible_rect(hwnd: HWND) -> io::Result<Rect> {
+    let mut raw = RECT::default();
+    let size = std::mem::size_of::<RECT>() as u32;
+    unsafe {
+        if DwmGetWindowAttribute(
+            hwnd,
+            DWMWA_EXTENDED_FRAME_BOUNDS,
+            (&mut raw as *mut RECT).cast(),
+            size,
+        )
+        .is_ok()
+        {
+            let rect = rect_from_win32(raw);
+            if rect.w > 0 && rect.h > 0 {
+                return Ok(rect);
             }
         }
+        GetWindowRect(hwnd, &mut raw).map_err(to_io)?;
+        Ok(rect_from_win32(raw))
     }
-    BOOL(1)
 }
 
 /// 被 DWM 隐藏的窗口，比如最小化到别处的 UWP 应用，看得见的名册里不该有它。
 unsafe fn is_cloaked(hwnd: HWND) -> bool {
     let mut cloaked = 0u32;
+    let size = std::mem::size_of::<u32>() as u32;
     // SAFETY: 只读属性，缓冲区是本栈帧的四个字节。
-    unsafe { DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, (&mut cloaked as *mut u32).cast(), 4) }
+    unsafe { DwmGetWindowAttribute(hwnd, DWMWA_CLOAKED, (&mut cloaked as *mut u32).cast(), size) }
         .is_ok()
         && cloaked != 0
 }

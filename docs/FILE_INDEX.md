@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 54 | 18102 | `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 53 | 17266 | `lib.rs` |
+| `voocat` | `crates/voocat/src/` | 54 | 18123 | `main.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 56 | 18688 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 6 | 1477 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 21 | 6917 | `lib.rs` |
-| `whisker-platform` | `crates/whisker-platform/src/` | 9 | 904 | `lib.rs` |
-| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 24 | 4837 | `lib.rs` |
+| `whisker-platform` | `crates/whisker-platform/src/` | 9 | 913 | `lib.rs` |
+| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 24 | 4984 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 15 | 5074 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 2 | 858 | `main.rs` |
-| **合计** | - | **184** | **55435** | - |
+| **合计** | - | **187** | **57034** | - |
 
 ## 源码索引
 
-### voocat（54 个文件，18102 行）
+### voocat（54 个文件，18123 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -64,7 +64,7 @@
 | `runtime/helpers.rs` | 运行时辅助函数与 `App` 单轮步进、渲染和持久化收口方法。 | 267 |
 | `runtime/mods.rs` | mod 接线：把猫的现状递给 mod，把 mod 交出的意图翻成内核的 Event。 | 609 |
 | `runtime/peers.rs` | 同伴在场同步：把本实例的位置与朝向原子写入共享目录，并读取同机其他活着的猫。 | 268 |
-| `runtime/sensors.rs` | 感知接线：把平台的查询结果翻成内核事件。前台窗口、空闲时长、可见窗口快照都在这里。 | 240 |
+| `runtime/sensors.rs` | 感知接线：把平台的查询结果翻成内核事件。前台窗口、空闲时长、可见窗口快照都在这里。 | 261 |
 | `runtime/status.rs` | 状态查询：把实例此刻的样子拼成一份 JSON，`voocat status` 与排障都看它。 | 180 |
 | `runtime/tests.rs` | 运行时主循环的测试：假窗口配 headless 平台，搭出不碰 OS 的实例。 | 380 |
 | `runtime/tests/brain.rs` | 运行时里大模型这条线的测试：回话接上规则版的话、工具名单、请求失败时的表现、mod 改写的话怎么接上来。 | 657 |
@@ -80,13 +80,13 @@
 | `settings.rs` | 应用设置持久化与设置面板变更应用：`<数据根>/config/settings.toml`。 | 503 |
 | `usage_log.rs` | 使用记录的落盘与读回：按天一个 JSONL 文件，每行一个焦点时段。只有传感器中枢往里写。 | 326 |
 
-### whisker-core（53 个文件，17266 行）
+### whisker-core（56 个文件，18688 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
 | 文件 | 职责 | 行数 |
 |---|---|---:|
-| `lib.rs` | 引擎内核：事件/效果、几何、姿态、2D 骨骼、动画、行为、注视、开箱、数值、心思、感知、软件分类、世界状态机与基础约定。 | 36 |
+| `lib.rs` | 引擎内核：事件/效果、几何、姿态、2D 骨骼、动画、行为、地形、注视、开箱、数值、心思、感知、软件分类、世界状态机与基础约定。 | 37 |
 | `anim.rs` | 动画状态：呼吸、眨眼时间表、视线与朝向。走动、追逐这类动作在 behavior.rs，这里只管与行为无关的那一层。 | 311 |
 | `apps.rs` | 软件分类：可执行文件名与窗口标题到类目的规则表。只认进程名和标题关键词，不做猜测。 | 267 |
 | `apps/table.rs` | 进程名到软件名与类目的规则表。只认路径最后一段，不分大小写。 | 472 |
@@ -95,7 +95,7 @@
 | `behavior/micro.rs` | 双槽位过程微动作运行时：精确竞争泊松采样、三段包络、通道互斥与槽位调度。 | 439 |
 | `behavior/micro_poses.rs` | 9 个内置过程微动作的姿态叠加曲线（所有旋转角单位均为度）。 | 175 |
 | `behavior/micro_specs.rs` | 9 个内置过程微动作的静态只读规格表（槽位分组、宿主掩码、通道与触发率）。 | 231 |
-| `behavior/micro_tests.rs` | 微动作运行时单元测试：帧率无关性（INV-A1）、通道互斥（INV-A5）、调制单调性（INV-A8）与数值健壮性（INV-A10）。 | 515 |
+| `behavior/micro_tests.rs` | 微动作运行时单元测试：帧率无关性（INV-A1）、通道互斥（INV-A5）、调制单调性（INV-A8）与数值健壮性（INV-A10）。 | 516 |
 | `behavior/modulate.rs` | 性格（`Personality`）与数值（`Needs`）对行为及微动作权重的温和调制函数。 | 127 |
 | `behavior/physical.rs` | 行为层的物理强制态（被拎起 `Held`、松手下落 `Drop`）入口与捂眼或密码框聚焦期间物理步进。 | 136 |
 | `behavior/poses.rs` | 行为状态机除发呆（`Idle`）外各行为的帧姿态合成。 | 440 |
@@ -103,7 +103,7 @@
 | `behavior/spec.rs` | 行为与动作的静态规格表、优先级、打断策略、身体通道位掩码与视线覆盖定义。 | 500 |
 | `behavior/state.rs` | 动作运行时状态：类型安全负载、定长动作计划、单槽待办请求与冷却账本。 | 462 |
 | `behavior/step.rs` | 行为状态机的状态进入、单拍推进（含下落物理）与同伴查找。 | 591 |
-| `behavior/tests.rs` | 行为层：决定猫此刻在做什么、往哪走、摆什么姿势的单元测试。 | 589 |
+| `behavior/tests.rs` | 行为层：决定猫此刻在做什么、往哪走、摆什么姿势的单元测试。 | 590 |
 | `behavior/wander.rs` | 自主散步频率配置、等待时长抽样与目标落点计算。 | 82 |
 | `effect.rs` | 内核输出效果。内核不碰 OS，想做什么都通过 Effect 交给平台层执行，headless 测试里只断言效果。 | 56 |
 | `event.rs` | 内核输入事件。平台层、IO 线程、mod、大模型的一切输入都归一成 Event，内核只吃这一种。 | 135 |
@@ -118,7 +118,7 @@
 | `onboard/tests.rs` | 首次开箱五幕状态机的单元测试，覆盖流程流转、暂停、重播与跳过。 | 262 |
 | `onboard/types.rs` | 首次开箱五幕状态机的公开枚举、输入事件、视觉快照与步骤输出类型。 | 143 |
 | `paths.rs` | 目录约定。环境变量 `VOOCAT_HOME` 可整体改道，测试与便携模式靠它。 | 153 |
-| `perceive.rs` | 感知状态机：把传感器事件攒成“现在是什么情况”。光标、输入活跃度、焦点时段、在场状态、电源。 | 539 |
+| `perceive.rs` | 感知状态机：把传感器事件攒成“现在是什么情况”。光标、输入活跃度、焦点时段、在场状态、电源。 | 541 |
 | `perceive/tests.rs` | 感知状态机：把传感器事件攒成“现在是什么情况”的单元测试。 | 477 |
 | `pose.rs` | Pose：猫的全部可动参数。动画就是随时间改这些数，画法只读它们。 | 306 |
 | `rig.rs` | 2D 主动布娃娃骨骼系统（Active Ragdoll）与惯性融合混合器，含 2-Bone IK 四肢与弹簧过渡。 | 313 |
@@ -127,6 +127,9 @@
 | `rig/tests.rs` | 2D 骨骼 IK 与 `RigBlender` 弹簧融合的单元测试。 | 148 |
 | `stats.rs` | 数值模型：饥饿、口渴、疲劳、肥胖、开心、健康、肌肉量七个变量，按小时速率积分，变量之间互相牵制。 | 576 |
 | `stats/tests.rs` | 数值模型：七个变量按小时速率积分及互相牵制的单元测试。 | 130 |
+| `terrain.rs` | 窗口地形与单向平台管线：坐标换算、自顶向下水平区间减法遮挡、稳定门控、下落吸附扫描与 1-hop 跳跃可达候选。 | 623 |
+| `terrain/query.rs` | 地形查询：稳定门控判定、下落起落瞬时吸附、连续单向防隧穿扫描与 1-hop 跳跃可达候选规划。 | 258 |
+| `terrain/tests.rs` | 地形管线单元测试：无悬空无裁顶（INV-T1）、遮挡减法（INV-T3）、稳定门控（INV-T9）、有界上限（INV-T10）、跳跃规划与快通道同步。 | 535 |
 | `time.rs` | 时间约定：内核只认两种毫秒数，进程内单调时钟和墙钟。间隔与超时用前者，落盘和时间语义用后者。 | 169 |
 | `usage.rs` | 使用记录的汇总：把一天的焦点时段按类目与软件加总，给 status、提醒与认知识别用。 | 107 |
 | `world.rs` | World：内核状态机。收 Event 出 Effect，单线程，不碰 OS。 | 512 |
@@ -135,7 +138,7 @@
 | `world/pose.rs` | `World` 的帧率节拍调度、原始目标姿态与 2D 骨骼输出及只读状态访问器。 | 161 |
 | `world/tests.rs` | World：内核状态机的单元测试。 | 641 |
 | `world/tests/action.rs` | World 层动作系统不变量测试（单一步进、单调时钟与拖拽隐私）。 | 415 |
-| `world/tests/action_flavor.rs` | World 层动作风味台词（`Flavor`）门控、冷却与同拍仲裁测试。 | 395 |
+| `world/tests/action_flavor.rs` | World 层动作风味台词（`Flavor`）门控、冷却与同拍仲裁测试。 | 396 |
 | `world/tests/gaze.rs` | World 里的分段注视与输密码捂眼测试：节奏、外部目标接口、转身解耦、捂眼停手偷瞄与不叫醒睡猫。 | 183 |
 | `world/tests/mind.rs` | World 里与心思有关的测试：午饭时段的回来、久坐提醒、睡觉时被叫醒、说话的截断。 | 434 |
 | `world/tests/perception.rs` | World 里与感知有关的测试：在场切换、离开回来、焦点时段、工作累计。 | 134 |
@@ -181,7 +184,7 @@
 | `testkit.rs` | 测试公用的东西：带进程号与自增序号的临时 mods 目录、往里写 mod 与起宿主的助手、模式匹配的原味对照。 | 132 |
 | `tool.rs` | 工具：mod 登记给大模型用的能力。清单进大模型的工具表，调用回到 mod 的回调。 | 89 |
 
-### whisker-platform（9 个文件，904 行）
+### whisker-platform（9 个文件，913 行）
 
 > 路径前缀：`crates/whisker-platform/src/`
 
@@ -191,13 +194,13 @@
 | `debug.rs` | 原生实时数值调试窗口的数据快照。内核与运行时只把纯数据交出去，平台层负责展示。 | 32 |
 | `framing.rs` | 控制通道成帧与超时约定：一行 JSON 请求换一行 JSON 回复，行尾是 `\n`。 | 220 |
 | `headless.rs` | Headless 平台：不碰 OS 的占位实现，给测试与非 Windows 目标用。 | 111 |
-| `info.rs` | 平台查到的事实：会话、内存、显示器、前台窗口、可见窗口快照、会话事件、感知器报告。 | 161 |
+| `info.rs` | 平台查到的事实：会话、内存、显示器、前台窗口、可见窗口快照、会话事件、感知器报告。 | 162 |
 | `onboard.rs` | 首次开箱的平台交互窗抽象：第三幕取名输入框、第四幕呼叫喵星表单，不碰 OS 类型。 | 65 |
-| `platform.rs` | Platform trait。内核与运行时只通过它拿事实、下命令，拿到的都是纯数据，失败走 io::Error。 | 121 |
+| `platform.rs` | Platform trait。内核与运行时只通过它拿事实、下命令，拿到的都是纯数据，失败走 io::Error。 | 129 |
 | `settings.rs` | 设置面板的数据契约：运行时组装当前视图交给平台层展示，用户确认后把改动交回运行时落盘。 | 88 |
 | `surface.rs` | Surface：宠物窗口的抽象。运行时只认这个 trait，Windows 与 macOS 各自实现。 | 96 |
 
-### whisker-platform-win（24 个文件，4837 行）
+### whisker-platform-win（24 个文件，4984 行）
 
 > 路径前缀：`crates/whisker-platform-win/src/`
 
@@ -207,7 +210,7 @@
 | `autostart.rs` | 开机自启：写入或删除当前用户的 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\VooCat`。 | 132 |
 | `capture.rs` | 屏幕截取：把屏幕上一块矩形抓成 Frame。会话没有连接显示设备时整屏抓取会失败，比如 RDP 断开后的会话。 | 118 |
 | `debug_window.rs` | 原生 Win32 实时数值调试窗口：双缓冲 GDI 零闪烁展示猫的七项数值、体重、性格与实时状态。 | 587 |
-| `desktop.rs` | 可见顶层窗口的快照：矩形、标题、所属程序、是否最小化。给“躲到窗口后面探头”“沿窗口边走”这类行为用。 | 75 |
+| `desktop.rs` | 可见顶层窗口的显式 Z 序快照与单窗瞬时状态查询，供单向平台地形、遮挡减法与快通道随窗跟踪使用。 | 218 |
 | `focus.rs` | 前台窗口：谁在前台、属于哪个进程、标题是什么。用 WinEvent 钩子等切换事件，不轮询。 | 243 |
 | `hooks.rs` | 全局输入钩子：低级鼠标与键盘。只统计活动量，不记键码也不记内容。 | 115 |
 | `idle.rs` | 用户空闲时长：系统报告的距上一次键鼠输入过了多久。 | 21 |
@@ -218,7 +221,7 @@
 | `onboard_input.rs` | 首次开箱的原生 Win32 可聚焦输入浮窗：第三幕鱼形铭牌取名条、第四幕呼叫喵星表单。 | 460 |
 | `onboard_input/controls.rs` | 首次开箱输入浮窗的 Win32 控件构建、文本读写与命令回调辅助函数。 | 201 |
 | `pipe.rs` | 实例控制管道：`\\.\pipe\voocat-<id>`，一行请求换一行回复，都以 `\n` 结尾。 | 393 |
-| `platform.rs` | WinPlatform：把会话、内存、时区、显示器、光标拼起来交给 Platform trait。 | 141 |
+| `platform.rs` | WinPlatform：把会话、内存、时区、显示器、光标拼起来交给 Platform trait。 | 145 |
 | `security.rs` | 管道的安全描述符：只许本用户、SYSTEM 与管理员连上来。 | 120 |
 | `session.rs` | 会话与权限：进程在哪个会话、是否在交互桌面、是否提权。SSH 会话里 interactive 为 false。 | 75 |
 | `settings_dialog.rs` | 原生 Win32 设置面板：不嵌 WebView、不开端口，管理大模型、音量、开机自启、定时提醒与多实例。 | 622 |

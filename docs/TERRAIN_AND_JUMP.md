@@ -120,7 +120,7 @@ pub struct Platform {
 
 ### 3.4 稳定门控（防拖拽中途/弹窗跳上去）
 
-- `TerrainMap` 维护一张定长/有界历史表（上限 `64` 条，仅保留本次快照仍存在的 `SurfaceId`）：若 `SurfaceId` 的 `rect`（`x, y, w, h`）相对上次变化均 `<= round(6.0 * s)`，沿用旧 `stable_since`；否则重置为 `now: MonoMs`。
+- `TerrainMap` 维护一张定长/有界历史表（上限 `64` 条，仅保留本次快照仍存在的 `SurfaceId`），为每个窗口记录 `stable_anchor` 与 `stable_since`：若 `rect`（`x, y, w, h`）相对 `stable_anchor` 变化均 `<= round(6.0 * s)`，沿用旧 `stable_anchor` 与 `stable_since`；否则把 `stable_anchor` 与 `stable_since` 同步重置为 `(rect, now: MonoMs)`（防止 100ms 快通道下慢速拖拽逐拍漂移绕过稳定门控）。
 - **`SURFACE_STABLE_MS = 1200` 仅作用于自主跳跃目标选择**。用户拖猫松手（`Drop`）与踩空兜底允许立刻落在任意当前可见平台上，无需等待 1.2 秒，保证“松手就稳稳站住”。
 
 ## 4. 双速跟踪与随窗同行

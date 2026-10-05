@@ -72,6 +72,8 @@ impl FocusSpan {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WindowInfo {
     pub id: u64,
+    /// 所属进程 ID，用于防 Windows HWND 回收复用误认。
+    pub pid: u32,
     pub rect: Rect,
     pub title: String,
     pub app: String,

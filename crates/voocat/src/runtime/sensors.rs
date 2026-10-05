@@ -22,16 +22,22 @@ const PASSWORD_POLL_MS: u64 = 250;
 /// 这些进程的窗口一闪而过，不算换了事：输入法候选窗、输入法宿主。
 const IGNORED_PROCESSES: &[&str] = &["ctfmon.exe", "textinputhost.exe"];
 
+/// 判断可执行文件路径是否属于应忽略的瞬态输入法/系统宿主进程。
+pub(super) fn is_ignored_process(exe_path: &str) -> bool {
+    let file = exe_path
+        .trim_end_matches(['\\', '/'])
+        .rsplit(['\\', '/'])
+        .next()
+        .unwrap_or_default();
+    IGNORED_PROCESSES
+        .iter()
+        .any(|p| p.eq_ignore_ascii_case(file))
+}
+
 /// 当前前台窗口，已分类。没有前台、或是该忽略的窗口时返回 None。
 pub(super) fn foreground_now(app: &App) -> Option<(String, String, Category, u32, Option<Rect>)> {
     let info = app.platform.foreground().ok()??;
-    let file = info
-        .exe_path
-        .rsplit(['\\', '/'])
-        .next()
-        .unwrap_or_default()
-        .to_ascii_lowercase();
-    if IGNORED_PROCESSES.contains(&file.as_str()) {
+    if is_ignored_process(&info.exe_path) {
         return None;
     }
     let classified = apps::classify(&info.exe_path, &info.title);
@@ -127,7 +133,10 @@ impl App {
             });
         }
         match self.snapshot() {
-            Ok(windows) => events.push(Event::Windows(windows)),
+            Ok(windows) => {
+                self.snapshot_warned = false;
+                events.push(Event::Windows(windows));
+            }
             Err(e) => {
                 // 枚举失败就留着上一张快照。交一张空表会把上一张好的冲掉，全屏判断跟着失灵。只报一次。
                 if !self.snapshot_warned {
@@ -192,16 +201,18 @@ impl App {
         let raw = self.platform.visible_windows()?;
         Ok(raw
             .iter()
+            .filter(|w| !is_ignored_process(&w.exe_path))
             .map(|w| {
                 let classified = apps::classify(&w.exe_path, &w.title);
                 WindowInfo {
                     id: w.id,
+                    pid: w.pid,
                     rect: w.rect,
                     title: w.title.clone(),
                     app: classified.name,
                     category: classified.category,
                     minimized: w.minimized,
-                    fullscreen: self.is_fullscreen(w),
+                    fullscreen: !w.minimized && self.is_fullscreen(w),
                 }
             })
             .collect())
@@ -236,5 +247,15 @@ mod tests {
         let left = Rect::new(-1920, 0, 1920, 1080);
         assert!(covers(Rect::new(-1920, 0, 1920, 1080), left));
         assert!(!covers(Rect::new(-1920, 0, 1900, 1080), left));
+    }
+
+    #[test]
+    fn ignored_processes_match_basename_case_insensitively() {
+        assert!(is_ignored_process(r"C:\Windows\System32\CTFMON.EXE"));
+        assert!(is_ignored_process("/sys/TextInputHost.exe"));
+        assert!(is_ignored_process("ctfmon.exe"));
+        assert!(is_ignored_process(r"C:/Windows\ctfmon.exe\"));
+        assert!(!is_ignored_process(r"C:\Program Files\Code\Code.exe"));
+        assert!(!is_ignored_process(""));
     }
 }

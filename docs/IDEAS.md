@@ -44,6 +44,8 @@
 | ID-19 | `sim-drag --hold-ms` 与 `sim-micro` 注入命令 | P1 | S | `voocat::runtime::control`、`commands::control`；让 `sim-drag` 可保持悬空指定时长（便于 Windows 真机截图验 `Held` 与 `ScruffStruggle`），新增 `sim-micro <id>` 强制触发单个微动作。 |
 | ID-20 | `voocat render` 非透明包围盒与裁切自动诊断 | P1 | S | `voocat::commands::render`、`whisker-render::frame`；增加 `--json` 统计输出（扫描已渲染 RGBA 像素，零新依赖），报告非透明包围盒、四边留白像素（`= 0` 标裁切）、有效占比及气泡/猫体区重叠标志，无须基线图即可自动发现裁切或空白帧。 |
 | ID-21 | `voocat doctor --json` 一键脱敏排障快照 | P2 | S | `voocat::commands`、`crash.rs`；汇总 `status`、`mod list`、脱敏后 `settings`/`llm`（严禁输出 API key 与原文路径/标题）、最近日志与崩溃报告尾部及会话/DPI 信息，输出单行 JSON（或复用 `flate2` 打 zip），方便单 exe 用户（ADR-011）排障。 |
+| ID-22 | `voocat dump-terrain` 脱敏桌面地形快照录制 | P2 | S | `voocat::commands`、`whisker-core::terrain`；把 `visible_windows()` 输出脱敏（去掉 `title` 与完整路径，仅留 `id/pid/rect/minimized/fullscreen/category`）连同 `monitor.work` 与 DPI 导出为兼容 `sim-windows` 的 JSON fixture，把 Electron/UWP/多屏/画中画等真机差异沉淀为离线回归测试。 |
+| ID-23 | 静态 SVG 地形诊断图导出 | P3 | S | `xtask` 或 `voocat` 调试命令；零新依赖输出叠加 `area`、`occluders`、`raw_l..raw_r`、`safe_l..safe_r`、`min_jump_y` 与 `area_bottom_limit` 的静态 SVG，快速排查顶空不足、未稳定、1px 遮挡或超出跳跃包络等原因。 |
 
 ## 已吸收（留档参考）
 

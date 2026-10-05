@@ -557,6 +557,7 @@ mod r9b_spec_tests {
         perception.cursor_speed = 900.0;
         perception.snapshot_windows(vec![WindowInfo {
             id: 1,
+            pid: 1,
             rect: Rect::new(0, 0, 1920, 1080),
             title: "Game".into(),
             app: "game.exe".into(),

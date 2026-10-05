@@ -82,6 +82,10 @@ impl Platform for WinPlatform {
         crate::desktop::visible()
     }
 
+    fn window_rect(&self, id: u64) -> io::Result<Option<whisker_platform::info::TrackedWindow>> {
+        crate::desktop::window_rect(id)
+    }
+
     fn last_input_ms(&self) -> io::Result<u64> {
         crate::idle::idle_ms()
     }

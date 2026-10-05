@@ -2,6 +2,7 @@
 //! 全是纯数据，不含任何 OS 类型，方便落日志与断言。
 
 use whisker_core::geom::{Point, Rect};
+pub use whisker_core::terrain::TrackedWindow;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SessionInfo {

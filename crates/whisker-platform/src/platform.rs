@@ -3,7 +3,7 @@
 
 use std::io;
 
-use crate::info::{ForegroundInfo, MemoryInfo, Monitor, RawWindow, SessionInfo};
+use crate::info::{ForegroundInfo, MemoryInfo, Monitor, RawWindow, SessionInfo, TrackedWindow};
 use crate::surface::Surface;
 use whisker_core::geom::{Point, Rect};
 use whisker_core::time::UnixMs;
@@ -61,9 +61,17 @@ pub trait Platform: Send + Sync {
     /// 当前获得焦点的控件是不是密码框。只读控件属性，不读任何内容；查不到时返回 false。
     fn focused_is_password(&self) -> io::Result<bool>;
 
-    /// 可见顶层窗口的快照。猫自己的窗口、桌面本身、没标题的、工具窗口、被合成器隐藏的都不在里面，
-    /// 调用方不必再筛一遍。顺序事实上多是从上到下，但平台没承诺，别当硬保证。
+    /// 可见顶层窗口的快照，按 Z 序自顶向下排列（物理像素，供单向平台遮挡减法使用）。
+    /// 本进程窗口、桌面本身、没标题的、工具窗口与被合成器隐藏的均已排除；`minimized` 窗口仍可能出现但矩形不可信。
+    /// 并发销毁/重排等异常时必须返回 `Err`，绝不交回残缺列表（调用方沿用上一张快照）。
     fn visible_windows(&self) -> io::Result<Vec<RawWindow>>;
+
+    /// 按窗口句柄整数查询单个窗口的瞬时几何与可见态（快通道 100ms 随窗跟踪用）。
+    /// 窗口不存在或句柄非法返回 `Ok(None)`；异常失败返回 `Err`，调用方应沿用上一拍状态。
+    /// 注意：凡是 `visible_windows` 可能返回非空的平台都必须覆写本方法，否则猫站上窗顶 240ms 后会被快通道误判窗口关闭而掉落。
+    fn window_rect(&self, _id: u64) -> io::Result<Option<TrackedWindow>> {
+        Ok(None)
+    }
 
     /// 距上一次键鼠输入过了多久，毫秒。
     fn last_input_ms(&self) -> io::Result<u64>;

@@ -53,6 +53,7 @@ mod r9b_flavor_tests {
         // 全屏 Quiet 拦截，移除后恢复。
         w.perception.windows.push(WindowInfo {
             id: 1,
+            pid: 1,
             rect: Rect::new(0, 0, 1920, 1080),
             title: "game".into(),
             app: "game.exe".into(),

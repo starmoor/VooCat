@@ -469,6 +469,7 @@ fn start_drag_clears_pending_quiet_blocks_interest_and_micro_clamps_dt() {
     p.cursor_speed = 900.0;
     p.windows.push(WindowInfo {
         id: 1,
+        pid: 1,
         rect: Rect::new(0, 0, 1920, 1080),
         title: "fs".into(),
         app: "fs.exe".into(),
