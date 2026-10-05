@@ -52,7 +52,7 @@ impl World {
         last_tick.is_none_or(|last_tick| self.ms_until_frame(last_tick, now) == 0)
     }
 
-    /// 未经平滑的目标姿态：呼吸、眨眼、视线来自动画层，开箱或行为层提供动作（含 `Held`/`Drop` 悬空与下落），落地地面与捂眼叠加在最上层。
+    /// 未经平滑的目标姿态：呼吸、眨眼、视线来自动画层，开箱或行为层提供动作（含 `Held`/`Drop`/`Jump` 物理态），落地地面与捂眼叠加在最上层。
     pub(super) fn raw_pose(&self, now: MonoMs) -> crate::pose::Pose {
         if let Some(ob) = &self.onboard {
             return ob.pose(&self.anim.pose(now));

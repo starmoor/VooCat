@@ -11,6 +11,10 @@ mod gaze;
 mod mind;
 #[cfg(test)]
 mod perception;
+#[cfg(test)]
+mod terrain_jump;
+#[cfg(test)]
+mod terrain_jump_edge;
 
 #[cfg(test)]
 mod cases {

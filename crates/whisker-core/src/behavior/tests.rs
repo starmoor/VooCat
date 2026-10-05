@@ -3,8 +3,19 @@ use super::*;
 
 #[cfg(test)]
 mod cases {
+    use std::sync::LazyLock;
+
     use super::*;
-    use crate::perceive::Presence;
+    use crate::{perceive::Presence, terrain::TerrainMap};
+
+    static TEST_TERRAIN: LazyLock<TerrainMap> = LazyLock::new(|| {
+        TerrainMap::new(
+            0,
+            Rect::new(0, 0, 1920, 1040),
+            Rect::new(0, 0, 192, 288),
+            1.0,
+        )
+    });
 
     fn ctx<'a>(perception: &'a Perception, window: Rect) -> Context<'a> {
         Context {
@@ -22,6 +33,9 @@ mod cases {
             work: Rect::new(0, 0, 1920, 1040),
             scale: 1.0,
             peers: &[],
+            terrain: &TEST_TERRAIN,
+            support: None,
+            window_terrain: true,
         }
     }
 
@@ -479,6 +493,16 @@ mod r9b_spec_tests {
         perceive::{Presence, WindowInfo},
     };
 
+    static PLAN_TERRAIN: std::sync::LazyLock<crate::terrain::TerrainMap> =
+        std::sync::LazyLock::new(|| {
+            crate::terrain::TerrainMap::new(
+                0,
+                Rect::new(0, 0, 1920, 1040),
+                Rect::new(0, 0, 192, 288),
+                1.0,
+            )
+        });
+
     fn ctx<'a>(perception: &'a Perception, window: Rect) -> Context<'a> {
         Context {
             perception,
@@ -495,6 +519,9 @@ mod r9b_spec_tests {
             work: Rect::new(0, 0, 1920, 1040),
             scale: 1.0,
             peers: &[],
+            terrain: &PLAN_TERRAIN,
+            support: None,
+            window_terrain: true,
         }
     }
 

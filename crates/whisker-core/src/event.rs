@@ -5,6 +5,7 @@ use crate::{
     geom::Point,
     perceive::{Lifecycle, MouseKind, WindowInfo},
     stats::Action,
+    terrain::TrackedWindow,
     time::{MonoMs, UnixMs},
 };
 
@@ -92,8 +93,14 @@ pub enum Event {
         what: Lifecycle,
         now: UnixMs,
     },
-    /// 可见顶层窗口的快照。
+    /// 可见顶层窗口的快照（按 Z 序自顶向下）。
     Windows(Vec<WindowInfo>),
+    /// 快通道单窗瞬时查询结果（100ms 随窗跟踪与跳跃飞行目标复核用）。
+    WindowTracked {
+        id: u64,
+        state: Option<TrackedWindow>,
+        now: MonoMs,
+    },
     /// 输入设备此刻能不能读到。锁屏或远程桌面断开时读不到。
     InputAvailable(bool),
     /// 前台焦点是否落在密码框里。Windows 由 UI Automation 查控件属性，读不到时为 false。

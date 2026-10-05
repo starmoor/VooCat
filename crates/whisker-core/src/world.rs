@@ -2,6 +2,7 @@
 //! 管窗口不跑出工作区、透明处点击穿透、拖动、呼吸眨眼与看向光标；
 //! R2 起还养着一个感知状态机，把传感器事件攒成“现在是什么情况”；
 //! R3 起由 `Observe` 推进数值与心思，并由 `Observe`/`Tick` 共享的单调水位入口推进动作与微动作层。
+//! 子模块导航：事件分发 `events`、辅助步进与裁剪 `helpers`、帧率与姿态合成 `pose`、窗口地形与双速随窗跟踪 `terrain`。
 
 use crate::{
     anim::Anim,
@@ -19,6 +20,7 @@ use crate::{
     onboard::{OnboardAct, OnboardState, OnboardStep, OnboardUiSnapshot, OnboardVisual},
     perceive::{Lifecycle, MouseKind, Perception, Signal},
     stats::{Action, BodyState, Stats},
+    terrain::{LostReason, SurfaceId, TerrainMap},
     time::local_parts,
     time::{MonoMs, UnixMs},
 };
@@ -26,8 +28,9 @@ use crate::{
 mod events;
 mod helpers;
 mod pose;
+mod terrain;
 pub use helpers::fit_speech;
-use helpers::pick_area;
+use helpers::{pick_area, pick_area_idx};
 
 /// 右键菜单的选项，顺序就是 `Event::Menu` 回传的下标。
 pub const MENU_ITEMS: &[&str] = &[
@@ -83,6 +86,15 @@ pub struct Snapshot {
     pub personality: crate::stats::Personality,
     /// 上次说喝水提醒的时刻，与今天说没说过早上好。
     pub marks: (Option<crate::time::UnixMs>, Option<crate::time::LocalDay>),
+}
+
+/// 双门控失撑宽限状态：记录首次丢失时刻、连续次数、原因及快通道是否确认窗口已消失。
+#[derive(Debug, Clone, Copy)]
+pub(super) struct SupportLost {
+    pub since: MonoMs,
+    pub count: u8,
+    pub reason: LostReason,
+    pub vanished: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -148,6 +160,18 @@ pub struct World {
     explicit_look: Option<Point>,
     /// 首次开箱或重播开箱的五幕状态机。存在期间屏蔽日常行为、心思与拖动。
     onboard: Option<OnboardState>,
+    /// 当前所在工作区的单向平台地形图（慢通道重建、快通道增量更新）。
+    terrain: TerrainMap,
+    /// 当前绑定的脚下支撑面标识（悬空或尚未绑定时为 `None`）。
+    support: Option<SurfaceId>,
+    /// 上一次合法跟随或落地时记录的支撑窗矩形，避免慢通道重建覆盖旧坐标后漏掉瞬移护栏。
+    support_rect: Option<Rect>,
+    /// 双门控失撑宽限记录。
+    support_lost: Option<SupportLost>,
+    /// 是否启用窗口顶边单向平台与 100ms 快通道跟踪（对应 `settings.window_terrain`）。
+    window_terrain: bool,
+    /// 快通道检测到被跟踪窗在遮挡窗下方移动时置位，提示运行时触发一次慢通道复核。
+    terrain_recheck: bool,
 }
 
 impl World {
@@ -191,10 +215,18 @@ impl World {
             peers: Vec::new(),
             explicit_look: None,
             onboard: None,
+            terrain: TerrainMap::new(0, work, Rect::new(pos.x, pos.y, size.x, size.y), 1.0),
+            support: None,
+            support_rect: None,
+            support_lost: None,
+            window_terrain: true,
+            terrain_recheck: false,
         };
         world.pos = world.clamped(pos);
         world.prev_pos = world.pos;
         world.home_area = world.area();
+        let area_idx = pick_area_idx(&world.areas, world.rect());
+        world.terrain = TerrainMap::new(area_idx, world.home_area, world.rect(), world.scale);
         world
     }
 
@@ -325,6 +357,7 @@ impl World {
         self.behavior
             .cancel_physical(self.last_mono.unwrap_or_default());
         self.reset_motion();
+        self.calibrate_support_after_restore();
         self.mind.restore(snapshot.marks.0, snapshot.marks.1);
     }
 

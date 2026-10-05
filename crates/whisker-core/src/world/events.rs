@@ -18,6 +18,7 @@ impl World {
                     return self.apply_onboard_step(step);
                 }
                 self.behavior.start_drag(self.last_mono);
+                self.clear_support();
                 self.landing_fx_ms = None;
                 // 状态与发出去的效果一起改，之后的光标事件与节拍才不会重复发同一条效果。
                 self.click_through = false;
@@ -35,6 +36,7 @@ impl World {
                     self.pos.x.saturating_add(dx),
                     self.pos.y.saturating_add(dy),
                 ));
+                self.sync_terrain_only(false, self.last_mono.unwrap_or_default());
                 vec![Effect::MoveWindow { pos: self.pos }]
             }
             Event::DragEnd => {
@@ -45,14 +47,17 @@ impl World {
                 }
                 // 不同步穿透：此刻手里的光标信息可能是拖动途中的旧值，
                 // 下一次轮询带着新位置来时会重新同步，最多晚一个轮询间隔。
+                self.sync_terrain_only(false, self.last_mono.unwrap_or_default());
                 let rect = self.rect();
-                let area = self.area();
                 let scale = safe_scale(self.scale);
                 let mut effects = vec![Effect::CaptureMouse { on: false }];
-                if let Some((snap_pos, landed)) =
-                    self.behavior
-                        .end_drag(self.last_mono, self.win_vel[1], rect, area, scale)
-                {
+                if let Some((snap_pos, landed)) = self.behavior.end_drag(
+                    self.last_mono,
+                    self.win_vel[1],
+                    rect,
+                    &self.terrain,
+                    scale,
+                ) {
                     let clamped = self.clamped(snap_pos);
                     if clamped != self.pos {
                         self.pos = clamped;
@@ -74,6 +79,9 @@ impl World {
                 head_offset,
                 scale,
             } => {
+                let was_on_window_top = self.support.is_some_and(|s| !s.is_work_floor());
+                let was_in_flight = self.behavior.is_jump_in_flight();
+                let had_support = self.support.is_some();
                 self.scale = safe_scale(scale);
                 self.size = Point::new(size.x.max(1), size.y.max(1));
                 self.work = work;
@@ -87,7 +95,15 @@ impl World {
                 if let Some(ob) = &mut self.onboard {
                     ob.on_layout(area, size);
                 }
-                vec![Effect::MoveWindow { pos: self.pos }]
+                let mut effects =
+                    self.handle_layout_terrain(was_on_window_top, was_in_flight, had_support);
+                if !effects
+                    .iter()
+                    .any(|e| matches!(e, Effect::MoveWindow { .. }))
+                {
+                    effects.insert(0, Effect::MoveWindow { pos: self.pos });
+                }
+                effects
             }
             Event::MenuRequest => vec![Effect::ShowMenu],
             Event::Mouse { pos, kind, now } => {
@@ -216,10 +232,8 @@ impl World {
                 }
                 self.usage_effects()
             }
-            Event::Windows(list) => {
-                self.perception.snapshot_windows(list);
-                vec![]
-            }
+            Event::Windows(list) => self.handle_windows(list),
+            Event::WindowTracked { id, state, now } => self.handle_window_tracked(id, state, now),
             Event::Action(action) => {
                 if self.onboard.is_none() {
                     self.stats.apply(action);
@@ -317,6 +331,9 @@ impl World {
                 self.bump_mono(now);
                 let was_held = self.behavior.is_held();
                 self.behavior.cancel_physical(now);
+                self.clear_support();
+                self.terrain_recheck = false;
+                self.behavior.clear_recent_surfaces();
                 let area = self.area();
                 let size = self.size;
                 let (st, pos) = OnboardState::new(act, replay, name, area, size, now);

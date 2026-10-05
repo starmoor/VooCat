@@ -46,6 +46,8 @@
 | ID-21 | `voocat doctor --json` 一键脱敏排障快照 | P2 | S | `voocat::commands`、`crash.rs`；汇总 `status`、`mod list`、脱敏后 `settings`/`llm`（严禁输出 API key 与原文路径/标题）、最近日志与崩溃报告尾部及会话/DPI 信息，输出单行 JSON（或复用 `flate2` 打 zip），方便单 exe 用户（ADR-011）排障。 |
 | ID-22 | `voocat dump-terrain` 脱敏桌面地形快照录制 | P2 | S | `voocat::commands`、`whisker-core::terrain`；把 `visible_windows()` 输出脱敏（去掉 `title` 与完整路径，仅留 `id/pid/rect/minimized/fullscreen/category`）连同 `monitor.work` 与 DPI 导出为兼容 `sim-windows` 的 JSON fixture，把 Electron/UWP/多屏/画中画等真机差异沉淀为离线回归测试。 |
 | ID-23 | 静态 SVG 地形诊断图导出 | P3 | S | `xtask` 或 `voocat` 调试命令；零新依赖输出叠加 `area`、`occluders`、`raw_l..raw_r`、`safe_l..safe_r`、`min_jump_y` 与 `area_bottom_limit` 的静态 SVG，快速排查顶空不足、未稳定、1px 遮挡或超出跳跃包络等原因。 |
+| ID-24 | `JumpRejectReason` 结构化拒绝原因 | P1 | S | `whisker-core::behavior::jump`、`voocat::runtime::control`；将 `request_jump` 返回的静态中文错误字符串替换为无分配枚举 `JumpRejectReason`（如 `PhysicalActive`/`SupportLost`/`Onboard`/`PrivacyCover`/`NoTarget`/`NoArc`/`EnvelopeOut`），`Display` 保持中文并让 `sim-jump --json` 与回归测试可稳定机器断言。 |
+| ID-25 | 随窗平移轻度惯性稳身微姿 | P2 | S | `whisker-core::world::terrain`、`behavior`；当猫站在窗顶随窗平移（`dx != 0` 且在 400px 护栏内）时，向 `RigBlender` 或 `BehaviorState` 注入极轻的反向倾身与翘尾平衡脉冲（按 `scale` 归一化且上限克制），让“踩在移动窗口上稳住身子”更有灵动感而不触发 `Held`。 |
 
 ## 已吸收（留档参考）
 

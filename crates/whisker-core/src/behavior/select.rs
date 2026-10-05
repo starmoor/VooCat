@@ -1,9 +1,11 @@
 //! 行为层的同帧仲裁、待办请求消费、睡眠计划编排与加权自主调度。
 
+use crate::terrain::win_to_foot;
+
 use super::{
     Behavior, BehaviorState, Context, IDLE_MAX_EXTRA_MS, IDLE_MIN_MS, MonoMs, Point,
     TYPE_MIN_ACTIVE_MS, WanderFrequency, clamp_point,
-    geom::nearest_peer,
+    geom::{nearest_peer, try_current_platform},
     modulate::{self, VARIETY_PENALTY, VARIETY_WINDOW_MS, within_ms},
     spec::{AmbientPolicy, Priority, can_interrupt},
     state::{ActionPayload, ActionRequest, PlanStep, StepFail, WalkPurpose},
@@ -11,6 +13,7 @@ use super::{
 
 /// 自主候选池的基础权重。
 const BASE_WEIGHT_WALK: f32 = 1.80;
+const BASE_WEIGHT_JUMP: f32 = 0.55;
 const BASE_WEIGHT_GROOM: f32 = 0.40;
 const BASE_WEIGHT_YAWN: f32 = 0.22;
 const BASE_WEIGHT_IDLE: f32 = 1.00;
@@ -94,6 +97,7 @@ impl BehaviorState {
 
     /// 校验某个计划步骤此刻是否满足启动前提。
     pub(super) fn can_start(&self, step: &PlanStep) -> bool {
+        let for_sleep = self.runner.plan.last_behavior() == Some(Behavior::Sleep);
         match (&step.behavior, &step.payload) {
             (Behavior::Sleep, _) => self.wants_sleep,
             (
@@ -103,6 +107,14 @@ impl BehaviorState {
                     ..
                 },
             ) => self.wants_sleep,
+            (
+                Behavior::Walk,
+                ActionPayload::Walk {
+                    purpose: WalkPurpose::JumpApproach,
+                    ..
+                },
+            ) if for_sleep => self.wants_sleep,
+            (Behavior::Jump, _) if for_sleep => self.wants_sleep,
             _ => true,
         }
     }
@@ -304,9 +316,9 @@ impl BehaviorState {
         self.roll_ambient(now, ctx, quiet, wander_due);
     }
 
-    /// 在自主日常候选池 `{Walk(Wander), Groom, Yawn, Idle}` 中按调制权重抽样。
+    /// 在自主日常候选池 `{Walk(Wander), Jump, Groom, Yawn, Idle}` 中按调制权重抽样。
     fn roll_ambient(&mut self, now: MonoMs, ctx: &Context, quiet: bool, wander_due: bool) {
-        let mut candidates: [(Behavior, f64); 4] = [(Behavior::Idle, 0.0); 4];
+        let mut candidates: [(Behavior, f64); 5] = [(Behavior::Idle, 0.0); 5];
         let mut count = 0usize;
         let mut total = 0.0f64;
         let mut push = |behavior: Behavior, score: f32| {
@@ -327,6 +339,22 @@ impl BehaviorState {
                 * modulate::walk_mod(&ctx.personality, &ctx.needs)
                 * self.variety_factor(Behavior::Walk, now);
             push(Behavior::Walk, w);
+        }
+        let jump_cands = if !quiet
+            && ctx.window_terrain
+            && self.wander != WanderFrequency::Off
+            && ctx.needs.fatigue <= 75.0
+            && self.runner.cooldowns.is_action_ready(Behavior::Jump, now)
+        {
+            self.autonomous_jump_candidates(now, ctx)
+        } else {
+            Vec::new()
+        };
+        if !jump_cands.is_empty() {
+            let w = BASE_WEIGHT_JUMP
+                * modulate::jump_mod(&ctx.personality, &ctx.needs)
+                * self.variety_factor(Behavior::Jump, now);
+            push(Behavior::Jump, w);
         }
         if (!quiet || Behavior::Groom.spec().allow_in_quiet)
             && self.runner.cooldowns.is_action_ready(Behavior::Groom, now)
@@ -363,6 +391,11 @@ impl BehaviorState {
             pick
         };
 
+        if chosen == Behavior::Jump && self.pick_and_start_autonomous_jump(&jump_cands, now, ctx) {
+            self.wander_idle_ms = 0;
+            self.wander_target_ms = self.roll_wander_target();
+            return;
+        }
         if chosen == Behavior::Walk {
             self.wander_idle_ms = 0;
             self.wander_target_ms = self.roll_wander_target();
@@ -432,17 +465,56 @@ impl BehaviorState {
             )
     }
 
-    /// 编排回窝睡觉计划：`Plan[Yawn?, Walk(Nest), Sleep]`。
+    /// 编排回窝睡觉计划：地面走 `Plan[Yawn?, Walk(Nest), Sleep]`；窗顶优先 `Plan[Walk(takeoff)?, Jump(WorkFloor), Walk(Nest), Sleep]`，够不到则原地 `Plan[Yawn?, Sleep]`（不覆写窝坐标）。
     fn start_sleep_plan(&mut self, now: MonoMs, ctx: &Context) {
         self.runner.plan.clear();
         let target: Point = clamp_point(self.nest, &ctx.work, &ctx.window);
-        let insert_yawn = ctx.needs.fatigue >= 75.0 || (self.next_rand() % 100) < 35;
         let walk_step = PlanStep::new(
             Behavior::Walk,
             ActionPayload::walk(target, WalkPurpose::Nest),
             StepFail::Abort,
         );
         let sleep_step = PlanStep::new(Behavior::Sleep, ActionPayload::None, StepFail::Abort);
+        let insert_yawn = ctx.needs.fatigue >= 75.0 || (self.next_rand() % 100) < 35;
+
+        if ctx.support.is_some_and(|s| !s.is_work_floor()) {
+            let cur_foot = win_to_foot(
+                Point::new(ctx.window.x, ctx.window.y),
+                &ctx.window,
+                ctx.scale,
+            );
+            let nest_foot = win_to_foot(target, &ctx.window, ctx.scale);
+            if let Some(cur) = try_current_platform(ctx)
+                && let Some(cand) = ctx
+                    .terrain
+                    .reachable_jumps(&cur, cur_foot.x, now, false, Some(nest_foot.x))
+                    .into_iter()
+                    .find(|c| c.target.is_work_floor())
+                && self.begin_jump_plan(
+                    cand,
+                    cand.land_x,
+                    now,
+                    ctx,
+                    Some(walk_step.clone()),
+                    Some(sleep_step.clone()),
+                )
+            {
+                return;
+            }
+            // 高窗单跳够不到地面：原地打盹，绝不沿空走到 self.nest。
+            if insert_yawn {
+                let _ = self.runner.plan.push(sleep_step);
+                self.enter_step(
+                    PlanStep::new(Behavior::Yawn, ActionPayload::None, StepFail::Abort),
+                    now,
+                    ctx,
+                );
+            } else {
+                self.enter_step(sleep_step, now, ctx);
+            }
+            return;
+        }
+
         if insert_yawn {
             let _ = self.runner.plan.push(walk_step);
             let _ = self.runner.plan.push(sleep_step);

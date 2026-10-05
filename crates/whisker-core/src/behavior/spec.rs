@@ -162,7 +162,7 @@ pub struct BehaviorSpec {
 }
 
 /// 行为总数，与 `Behavior::index()` 一一对应。
-pub const BEHAVIOR_COUNT: usize = 15;
+pub const BEHAVIOR_COUNT: usize = 16;
 
 impl Behavior {
     /// 全部主行为按 `index()` 顺序排列，供测试与遍历复用。
@@ -182,6 +182,7 @@ impl Behavior {
         Behavior::Drop,
         Behavior::Groom,
         Behavior::Yawn,
+        Behavior::Jump,
     ];
 
     /// 用于定长数组与位掩码的紧凑下标。
@@ -202,6 +203,7 @@ impl Behavior {
             Behavior::Drop => 12,
             Behavior::Groom => 13,
             Behavior::Yawn => 14,
+            Behavior::Jump => 15,
         }
     }
 
@@ -210,14 +212,17 @@ impl Behavior {
         &SPECS[self.index()]
     }
 
-    /// 是否为物理强制态（被拎起/下落）。
+    /// 是否为物理强制态（被拎起/下落/跳跃）。
     pub const fn is_physical(self) -> bool {
-        matches!(self, Behavior::Held | Behavior::Drop)
+        matches!(self, Behavior::Held | Behavior::Drop | Behavior::Jump)
     }
 
-    /// 是否抑制密码框捂眼（睡着不叫醒；拖拽与下落不中断或滞空）。
+    /// 是否抑制密码框捂眼（睡着不叫醒；拖拽、下落与跳跃不中断或滞空）。
     pub const fn suppresses_password_cover(self) -> bool {
-        matches!(self, Behavior::Sleep | Behavior::Held | Behavior::Drop)
+        matches!(
+            self,
+            Behavior::Sleep | Behavior::Held | Behavior::Drop | Behavior::Jump
+        )
     }
 
     /// 返回该行为的默认视线覆盖（不含运行时同伴坐标与微动作覆盖）。
@@ -486,6 +491,23 @@ const SPECS: [BehaviorSpec; BEHAVIOR_COUNT] = [
             .union(ChannelMask::PROP),
         cooldown_ms: super::YAWN_COOLDOWN_MS,
         external_allowed: true,
+        allow_in_quiet: true,
+    },
+    BehaviorSpec {
+        id: Behavior::Jump,
+        label: "跳跃",
+        priority: Priority::Physical,
+        interrupt: InterruptPolicy::HeldOnly,
+        min_commit_ms: 0,
+        locomotion: LocomotionMode::Airborne,
+        heading: HeadingOwner::Action,
+        support: SupportReq::Any,
+        frame_rate: FrameRateTier::Full60,
+        busy_channels: ChannelMask::BODY
+            .union(ChannelMask::PAWS)
+            .union(ChannelMask::PROP),
+        cooldown_ms: super::JUMP_COOLDOWN_MS,
+        external_allowed: false,
         allow_in_quiet: true,
     },
 ];

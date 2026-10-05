@@ -3,6 +3,7 @@
 use crate::{
     geom::Point,
     mind::{FLAVOR_COUNT, FlavorReason},
+    terrain::{JumpKind, SurfaceId},
     time::MonoMs,
 };
 
@@ -29,11 +30,12 @@ pub struct SpeechCue {
     pub cooldown_ms: u64,
 }
 
-/// 行走目的：区分自主散步与回窝睡觉。
+/// 行走目的：区分自主散步、回窝睡觉与靠近跳跃起跳点。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WalkPurpose {
     Wander,
     Nest,
+    JumpApproach,
 }
 
 /// 计划步骤失败时的处理策略。
@@ -51,12 +53,69 @@ pub enum GroomStyle {
     HindLeg,
 }
 
-/// 落地瞬间回传给 `World` 的冲击与上下文（用于触发独立的 950ms 扬尘与后续 `Flavor` 台词）。
+/// 跳跃三阶段生命周期：蓄力、飞行、落地缓冲。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum JumpPhase {
+    Anticipation,
+    Flight,
+    Landing,
+}
+
+/// 跳跃计划目标（坐标均为脚底物理像素）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct JumpPlan {
+    pub kind: JumpKind,
+    pub target: SurfaceId,
+    pub target_seg: u8,
+    pub takeoff_x: i32,
+    pub land_foot: Point,
+}
+
+/// 重标定重力后的精确 `f64` 抛物线参数（物理像素与秒）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct JumpArc {
+    pub p0: Point,
+    pub p1: Point,
+    pub apex_y: f64,
+    pub t1: f64,
+    pub duration: f64,
+    pub vx: f64,
+    pub vy0: f64,
+    pub g: f64,
+}
+
+/// 跳跃运行时负载，由 `ActionPayload::Jump` 持有。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct JumpState {
+    pub plan: JumpPlan,
+    pub phase: JumpPhase,
+    pub phase_ms: u64,
+    pub phase_dur_ms: u64,
+    pub arc: Option<JumpArc>,
+    pub takeoff_surface: SurfaceId,
+}
+
+impl JumpState {
+    /// 构造尚未进入蓄力计时的跳跃计划负载。
+    pub const fn planned(plan: JumpPlan, takeoff_surface: SurfaceId) -> Self {
+        Self {
+            plan,
+            phase: JumpPhase::Anticipation,
+            phase_ms: 0,
+            phase_dur_ms: 0,
+            arc: None,
+            takeoff_surface,
+        }
+    }
+}
+
+/// 落地瞬间回传给 `World` 的冲击、支撑面与上下文（用于绑定支撑、触发 950ms 扬尘与 `Flavor` 台词）。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LandingEvent {
     pub impact: f32,
     pub drop_height_logical: f32,
     pub from_struggle: bool,
+    pub surface: SurfaceId,
 }
 
 /// `BehaviorState::tick` 单拍输出：窗口新位置与落地事件。
@@ -96,6 +155,7 @@ pub enum ActionPayload {
         landing_ms: Option<u64>,
         impact: f32,
     },
+    Jump(JumpState),
 }
 
 impl ActionPayload {
@@ -160,10 +220,15 @@ impl ActiveAction {
         self.is_walking_to_nest() || self.behavior.spec().allow_in_quiet
     }
 
-    /// 当前动作是否依赖脚下支撑面（预留给 R9c 窗口地形）。
-    #[allow(dead_code)]
+    /// 当前动作是否依赖脚下支撑面（`Jump` 仅蓄力与落地缓冲依赖，`Drop` 仅落地缓冲依赖）。
     pub fn requires_support(&self) -> bool {
-        self.behavior.spec().support == SupportReq::GroundedOnly
+        match &self.payload {
+            ActionPayload::Jump(j) => {
+                matches!(j.phase, JumpPhase::Anticipation | JumpPhase::Landing)
+            }
+            ActionPayload::Drop { landing_ms, .. } => landing_ms.is_some(),
+            _ => self.behavior.spec().support == SupportReq::GroundedOnly,
+        }
     }
 
     /// 已播放毫秒数；未补填起始时刻或时钟倒退时返回 0。

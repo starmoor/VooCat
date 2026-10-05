@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 54 | 18123 | `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 56 | 18688 | `lib.rs` |
+| `voocat` | `crates/voocat/src/` | 54 | 18124 | `main.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 62 | 21662 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 6 | 1477 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 21 | 6917 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 9 | 913 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 24 | 4984 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 15 | 5074 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 2 | 858 | `main.rs` |
-| **合计** | - | **187** | **57034** | - |
+| **合计** | - | **193** | **60009** | - |
 
 ## 源码索引
 
-### voocat（54 个文件，18123 行）
+### voocat（54 个文件，18124 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -53,7 +53,7 @@
 | `runtime/mod.rs` | 实例运行时：主循环。窗口消息、控制通道、节拍翻成 Event 喂给内核，Effect 交给平台执行。 | 642 |
 | `runtime/brain.rs` | 脑子：把现状交给大模型，决定说什么、做什么，并把结果经 channel 交回主循环。 | 394 |
 | `runtime/brain/tests.rs` | 脑子的单元测试：记忆、同类只排一件、死了的工作线程、请求里带着什么、换下来的工具表、话的整理、聊天历史。 | 353 |
-| `runtime/context.rs` | 提示词：把猫的身份、现状与刚发生的事整理成给大模型的话。只做文字，不发请求。 | 495 |
+| `runtime/context.rs` | 提示词：把猫的身份、现状与刚发生的事整理成给大模型的话。只做文字，不发请求。 | 496 |
 | `runtime/control.rs` | 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。 | 542 |
 | `runtime/control/parse.rs` | 控制协议 JSON 行命令解析器，将请求文本反序列化为 `Control` 枚举。 | 283 |
 | `runtime/control/tests.rs` | 控制协议解析与分发的单元测试。 | 169 |
@@ -80,7 +80,7 @@
 | `settings.rs` | 应用设置持久化与设置面板变更应用：`<数据根>/config/settings.toml`。 | 503 |
 | `usage_log.rs` | 使用记录的落盘与读回：按天一个 JSONL 文件，每行一个焦点时段。只有传感器中枢往里写。 | 326 |
 
-### whisker-core（56 个文件，18688 行）
+### whisker-core（62 个文件，21662 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -90,23 +90,26 @@
 | `anim.rs` | 动画状态：呼吸、眨眼时间表、视线与朝向。走动、追逐这类动作在 behavior.rs，这里只管与行为无关的那一层。 | 311 |
 | `apps.rs` | 软件分类：可执行文件名与窗口标题到类目的规则表。只认进程名和标题关键词，不做猜测。 | 267 |
 | `apps/table.rs` | 进程名到软件名与类目的规则表。只认路径最后一段，不分大小写。 | 472 |
-| `behavior.rs` | 行为层：决定猫此刻在做什么、往哪走、摆什么姿势，是规则版的行为层。 | 582 |
-| `behavior/geom.rs` | 行为层的平滑插值、步态周期、头部坐标、同伴距离与活动范围几何辅助函数。 | 184 |
+| `behavior.rs` | 行为层：决定猫此刻在做什么、往哪走、摆什么姿势，是规则版的行为层。 | 609 |
+| `behavior/drop.rs` | 下落（`Drop`）物理推进：重力积分、水平阻尼、连续单向防隧穿平台扫描与落地缓冲。 | 128 |
+| `behavior/geom.rs` | 行为层的平滑插值、步态周期、头部坐标、同伴距离与活动范围几何辅助函数。 | 239 |
+| `behavior/jump.rs` | 跳跃生命周期与调度：蓄力/飞行/落地三阶段推进、起跳包络复核、自主跳跃抽样与 `sim-jump` 规划。 | 558 |
+| `behavior/jump_arc.rs` | 跳跃抛物线求解与防往返记录：重标定重力精确 `f64` 抛物线、安全时间钳制与 4 槽 LRU 近期平台表。 | 162 |
 | `behavior/micro.rs` | 双槽位过程微动作运行时：精确竞争泊松采样、三段包络、通道互斥与槽位调度。 | 439 |
 | `behavior/micro_poses.rs` | 9 个内置过程微动作的姿态叠加曲线（所有旋转角单位均为度）。 | 175 |
 | `behavior/micro_specs.rs` | 9 个内置过程微动作的静态只读规格表（槽位分组、宿主掩码、通道与触发率）。 | 231 |
-| `behavior/micro_tests.rs` | 微动作运行时单元测试：帧率无关性（INV-A1）、通道互斥（INV-A5）、调制单调性（INV-A8）与数值健壮性（INV-A10）。 | 516 |
-| `behavior/modulate.rs` | 性格（`Personality`）与数值（`Needs`）对行为及微动作权重的温和调制函数。 | 127 |
-| `behavior/physical.rs` | 行为层的物理强制态（被拎起 `Held`、松手下落 `Drop`）入口与捂眼或密码框聚焦期间物理步进。 | 136 |
-| `behavior/poses.rs` | 行为状态机除发呆（`Idle`）外各行为的帧姿态合成。 | 440 |
-| `behavior/select.rs` | 行为层的同帧仲裁、待办请求消费、睡眠计划编排与加权自主调度。 | 467 |
-| `behavior/spec.rs` | 行为与动作的静态规格表、优先级、打断策略、身体通道位掩码与视线覆盖定义。 | 500 |
-| `behavior/state.rs` | 动作运行时状态：类型安全负载、定长动作计划、单槽待办请求与冷却账本。 | 462 |
-| `behavior/step.rs` | 行为状态机的状态进入、单拍推进（含下落物理）与同伴查找。 | 591 |
-| `behavior/tests.rs` | 行为层：决定猫此刻在做什么、往哪走、摆什么姿势的单元测试。 | 590 |
-| `behavior/wander.rs` | 自主散步频率配置、等待时长抽样与目标落点计算。 | 82 |
+| `behavior/micro_tests.rs` | 微动作运行时单元测试：帧率无关性（INV-A1）、通道互斥（INV-A5）、调制单调性（INV-A8）与数值健壮性（INV-A10）。 | 544 |
+| `behavior/modulate.rs` | 性格（`Personality`）与数值（`Needs`）对行为及微动作权重的温和调制函数。 | 140 |
+| `behavior/physical.rs` | 行为层的物理强制态（被拎起 `Held`、下落 `Drop`、跳跃 `Jump`）入口、支撑辅助与捂眼期间物理步进。 | 219 |
+| `behavior/poses.rs` | 行为状态机除发呆（`Idle`）外各行为的帧姿态合成。 | 538 |
+| `behavior/select.rs` | 行为层的同帧仲裁、待办请求消费、睡眠计划编排与加权自主调度。 | 539 |
+| `behavior/spec.rs` | 行为与动作的静态规格表、优先级、打断策略、身体通道位掩码与视线覆盖定义。 | 522 |
+| `behavior/state.rs` | 动作运行时状态：类型安全负载、定长动作计划、单槽待办请求与冷却账本。 | 527 |
+| `behavior/step.rs` | 行为状态机的状态进入、单拍推进与同伴查找。 | 535 |
+| `behavior/tests.rs` | 行为层：决定猫此刻在做什么、往哪走、摆什么姿势的单元测试。 | 617 |
+| `behavior/wander.rs` | 自主散步频率配置、等待时长抽样与目标落点计算。 | 85 |
 | `effect.rs` | 内核输出效果。内核不碰 OS，想做什么都通过 Effect 交给平台层执行，headless 测试里只断言效果。 | 56 |
-| `event.rs` | 内核输入事件。平台层、IO 线程、mod、大模型的一切输入都归一成 Event，内核只吃这一种。 | 135 |
+| `event.rs` | 内核输入事件。平台层、IO 线程、mod、大模型的一切输入都归一成 Event，内核只吃这一种。 | 142 |
 | `gaze.rs` | 分段注视与输密码捂眼状态机：控制视线节奏、多目标权重、快速光标捕捉，以及密码框聚焦时的捂眼与偷瞄。 | 632 |
 | `geom.rs` | 几何：整数像素的点与矩形。内核与平台层共用的纯数据，坐标都是屏幕物理像素。 | 113 |
 | `logging.rs` | 日志：JSON 行，同时写 stderr 与日志文件。带 target 字段，AI 用一条命令就能按模块过滤。 | 152 |
@@ -127,21 +130,24 @@
 | `rig/tests.rs` | 2D 骨骼 IK 与 `RigBlender` 弹簧融合的单元测试。 | 148 |
 | `stats.rs` | 数值模型：饥饿、口渴、疲劳、肥胖、开心、健康、肌肉量七个变量，按小时速率积分，变量之间互相牵制。 | 576 |
 | `stats/tests.rs` | 数值模型：七个变量按小时速率积分及互相牵制的单元测试。 | 130 |
-| `terrain.rs` | 窗口地形与单向平台管线：坐标换算、自顶向下水平区间减法遮挡、稳定门控、下落吸附扫描与 1-hop 跳跃可达候选。 | 623 |
-| `terrain/query.rs` | 地形查询：稳定门控判定、下落起落瞬时吸附、连续单向防隧穿扫描与 1-hop 跳跃可达候选规划。 | 258 |
+| `terrain.rs` | 窗口地形与单向平台管线：坐标换算、自顶向下水平区间减法遮挡、稳定门控、下落吸附扫描与 1-hop 跳跃可达候选。 | 639 |
+| `terrain/query.rs` | 地形查询：稳定门控判定、下落起落瞬时吸附、连续单向防隧穿扫描与 1-hop 跳跃可达候选规划。 | 261 |
 | `terrain/tests.rs` | 地形管线单元测试：无悬空无裁顶（INV-T1）、遮挡减法（INV-T3）、稳定门控（INV-T9）、有界上限（INV-T10）、跳跃规划与快通道同步。 | 535 |
 | `time.rs` | 时间约定：内核只认两种毫秒数，进程内单调时钟和墙钟。间隔与超时用前者，落盘和时间语义用后者。 | 169 |
 | `usage.rs` | 使用记录的汇总：把一天的焦点时段按类目与软件加总，给 status、提醒与认知识别用。 | 107 |
-| `world.rs` | World：内核状态机。收 Event 出 Effect，单线程，不碰 OS。 | 512 |
-| `world/events.rs` | `World::handle` 除节拍与光标外其余输入事件的分发处理。 | 351 |
-| `world/helpers.rs` | `World` 的开箱步骤应用、动作单调步进、落地与 `Flavor` 门控、朝向/注视/穿透同步、工作区选择与气泡裁剪辅助函数。 | 327 |
+| `world.rs` | World：内核状态机。收 Event 出 Effect，单线程，不碰 OS。 | 545 |
+| `world/events.rs` | `World::handle` 除节拍与光标外其余输入事件的分发处理。 | 368 |
+| `world/helpers.rs` | `World` 的开箱步骤应用、动作单调步进、落地与 `Flavor` 门控、朝向/注视/穿透同步、工作区选择与气泡裁剪辅助函数。 | 354 |
 | `world/pose.rs` | `World` 的帧率节拍调度、原始目标姿态与 2D 骨骼输出及只读状态访问器。 | 161 |
-| `world/tests.rs` | World：内核状态机的单元测试。 | 641 |
+| `world/terrain.rs` | `World` 的窗口地形与双速随窗跟踪：慢通道重建、快通道单窗平移/瞬移护栏、失撑宽限隔离与跨屏复位。 | 541 |
+| `world/tests.rs` | World：内核状态机的单元测试。 | 645 |
 | `world/tests/action.rs` | World 层动作系统不变量测试（单一步进、单调时钟与拖拽隐私）。 | 415 |
-| `world/tests/action_flavor.rs` | World 层动作风味台词（`Flavor`）门控、冷却与同拍仲裁测试。 | 396 |
+| `world/tests/action_flavor.rs` | World 层动作风味台词（`Flavor`）门控、冷却与同拍仲裁测试。 | 399 |
 | `world/tests/gaze.rs` | World 里的分段注视与输密码捂眼测试：节奏、外部目标接口、转身解耦、捂眼停手偷瞄与不叫醒睡猫。 | 183 |
 | `world/tests/mind.rs` | World 里与心思有关的测试：午饭时段的回来、久坐提醒、睡觉时被叫醒、说话的截断。 | 434 |
 | `world/tests/perception.rs` | World 里与感知有关的测试：在场切换、离开回来、焦点时段、工作累计。 | 134 |
+| `world/tests/terrain_jump.rs` | 窗口地形、双速随窗跟踪、跳跃抛物线与下落吸附的不变量测试（INV-T2、INV-T4..INV-T10 内核侧）。 | 523 |
+| `world/tests/terrain_jump_edge.rs` | 窗口地形与跳跃边界回归测试：瞬移护栏、遮挡保留、宽限期隔离、布局复位、斜向扫描与自主门控。 | 515 |
 
 ### whisker-llm（6 个文件，1477 行）
 

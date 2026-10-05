@@ -1,4 +1,4 @@
-//! 行为状态机的状态进入、单拍推进（含下落物理）与同伴查找。
+//! 行为状态机的状态进入、单拍推进与同伴查找。
 
 use crate::{mind::FlavorReason, perceive::Presence};
 
@@ -49,8 +49,10 @@ impl BehaviorState {
             Behavior::Sleep => {
                 self.sleep_budget_ms = SLEEP_MAX_MS / 2 + self.next_rand() % (SLEEP_MAX_MS / 2);
                 self.awake_ms = 0;
-                // 睡在哪，哪就是窝。换了屏之后窝被夹到这块屏上，下次回的还是这里。
-                self.nest = Point::new(ctx.window.x, ctx.window.y);
+                // 仅在地面入睡时更新窝；站在窗顶原地补觉不覆写 `self.nest`（见 TERRAIN_AND_JUMP.md §5.4）。
+                if ctx.support.is_none_or(|s| s.is_work_floor()) {
+                    self.nest = Point::new(ctx.window.x, ctx.window.y);
+                }
                 self.awake_budget_ms =
                     AWAKE_BUDGET_MS / 2 + self.next_rand() % (AWAKE_BUDGET_MS / 2);
                 self.interest = 0.0;
@@ -103,6 +105,21 @@ impl BehaviorState {
                 None
             }
             Behavior::Drop => None,
+            Behavior::Jump => {
+                let ok = if let ActionPayload::Jump(ref mut j) = step.payload {
+                    self.prepare_jump_state(j, ctx)
+                } else {
+                    false
+                };
+                if !ok {
+                    if step.on_fail == StepFail::Abort {
+                        self.runner.plan.clear();
+                    }
+                    self.enter_idle(now);
+                    return;
+                }
+                None
+            }
             Behavior::Walk => {
                 let here = Point::new(ctx.window.x, ctx.window.y);
                 let to = match step.payload {
@@ -226,6 +243,7 @@ impl BehaviorState {
                 (none, StepOutcome::Continue)
             }
             Behavior::Drop => self.tick_drop(now, dt_clamped, ctx),
+            Behavior::Jump => self.tick_jump(now, dt_clamped, ctx, just_entered),
             Behavior::Sleep => {
                 if self.runner.active.elapsed_ms(now) >= self.sleep_budget_ms
                     || (expired && ctx.needs.fatigue < 8.0)
@@ -346,20 +364,41 @@ impl BehaviorState {
                 let Some(cursor) = ctx.perception.cursor else {
                     return (none, StepOutcome::Continue);
                 };
-                let target = Point::new(
-                    cursor.x.saturating_sub((HEAD_CENTER.0 * scale) as i32),
-                    floor_y(&ctx.work, &ctx.window),
-                );
-                if target.x != here.x {
-                    self.facing_left = target.x < here.x;
+                let on_window_top = ctx.support.is_some_and(|s| !s.is_work_floor());
+                let (min_x, max_x, ground_y) = grounded_bounds(ctx);
+                let desired_x = cursor.x.saturating_sub((HEAD_CENTER.0 * scale) as i32);
+                let clamped_x = desired_x.clamp(min_x, max_x);
+                let target = Point::new(clamped_x, ground_y);
+                if desired_x != here.x {
+                    self.facing_left = desired_x < here.x;
                 }
                 self.runner.active.phase += dt * 18.0;
                 let (new, _) = step_toward(here, target, CHASE_SPEED * scale * dt);
-                if (i64::from(target.x) - i64::from(here.x)).abs() as f32 <= POUNCE_RANGE * scale {
+                let dist_to_cursor = (i64::from(desired_x) - i64::from(here.x)).abs() as f32;
+                if dist_to_cursor <= POUNCE_RANGE * scale {
                     (
                         none,
                         StepOutcome::Transition(PlanStep::new(
                             Behavior::Pounce,
+                            ActionPayload::None,
+                            StepFail::Abort,
+                        )),
+                    )
+                } else if on_window_top
+                    && desired_x != clamped_x
+                    && new.x == clamped_x
+                    && (i64::from(desired_x) - i64::from(new.x)).abs() as f32 > POUNCE_RANGE * scale
+                {
+                    // 窗顶贴边仍够不到光标时改为 `Watch`，清零兴趣与停留防止下一拍立刻重追。
+                    self.interest = 0.0;
+                    self.near_cursor_ms = 0;
+                    (
+                        TickOutput {
+                            move_to: (new != here).then_some(new),
+                            landed: None,
+                        },
+                        StepOutcome::Transition(PlanStep::new(
+                            Behavior::Watch,
                             ActionPayload::None,
                             StepFail::Abort,
                         )),
@@ -422,8 +461,9 @@ impl BehaviorState {
                 } else {
                     peer_pos.x.saturating_add(offset)
                 };
+                let (min_x, max_x, ground_y) = grounded_bounds(ctx);
                 let target = clamp_point(
-                    Point::new(side_x, floor_y(&ctx.work, &ctx.window)),
+                    Point::new(side_x.clamp(min_x, max_x), ground_y),
                     &ctx.work,
                     &ctx.window,
                 );
@@ -480,102 +520,6 @@ impl BehaviorState {
                 }
             }
         }
-    }
-
-    /// 推进 `Drop`：空中受重力落到当前屏 `floor_y`，触地后走完 180ms 压扁缓冲。
-    fn tick_drop(
-        &mut self,
-        now: MonoMs,
-        dt_clamped: u64,
-        ctx: &Context,
-    ) -> (TickOutput, StepOutcome) {
-        let ActionPayload::Drop {
-            vx,
-            vy,
-            start_y,
-            from_struggle,
-            landing_ms,
-            impact,
-        } = &mut self.runner.active.payload
-        else {
-            return (TickOutput::default(), StepOutcome::Done);
-        };
-
-        if let Some(ms) = landing_ms {
-            let next = ms.saturating_add(dt_clamped);
-            if next >= DROP_LANDING_MS {
-                self.runner
-                    .cooldowns
-                    .mark_action_completed(Behavior::Drop, now);
-                return (TickOutput::default(), StepOutcome::Done);
-            }
-            *ms = next;
-            return (TickOutput::default(), StepOutcome::Continue);
-        }
-
-        if dt_clamped == 0 {
-            return (TickOutput::default(), StepOutcome::Continue);
-        }
-
-        let phys_dt = (dt_clamped as f32 / 1000.0).min(0.05);
-        let s = safe_scale(ctx.scale);
-        let floor = floor_y(&ctx.work, &ctx.window);
-        let max_x = ctx
-            .work
-            .x
-            .saturating_add(ctx.work.w.saturating_sub(ctx.window.w).max(0));
-
-        if !vx.is_finite() {
-            *vx = 0.0;
-        }
-        if !vy.is_finite() {
-            *vy = 0.0;
-        }
-        *vy = (*vy + FALL_G * s * phys_dt).min(MAX_FALL_VY * s);
-        *vx *= (-2.5 * phys_dt).exp();
-
-        let raw_x = (ctx.window.x as f32 + *vx * phys_dt).round() as i32;
-        let clamped_x = raw_x.clamp(ctx.work.x, max_x);
-        if (clamped_x == ctx.work.x && *vx < 0.0) || (clamped_x == max_x && *vx > 0.0) {
-            *vx = 0.0;
-        }
-
-        let mut next_y = (ctx.window.y as f32 + *vy * phys_dt).round() as i32;
-        if next_y <= ctx.work.y {
-            next_y = ctx.work.y;
-            *vy = vy.max(0.0);
-        }
-
-        if next_y >= floor {
-            let imp = (*vy / (580.0 * s)).clamp(0.45, 1.0);
-            let drop_height_logical = floor.saturating_sub(*start_y).max(0) as f32 / s;
-            let struggled = *from_struggle;
-            *vx = 0.0;
-            *vy = 0.0;
-            *landing_ms = Some(0);
-            *impact = imp;
-            return (
-                TickOutput {
-                    move_to: Some(Point::new(clamped_x, floor)),
-                    landed: Some(LandingEvent {
-                        impact: imp,
-                        drop_height_logical,
-                        from_struggle: struggled,
-                    }),
-                },
-                StepOutcome::Continue,
-            );
-        }
-
-        let moved = (clamped_x != ctx.window.x || next_y != ctx.window.y)
-            .then_some(Point::new(clamped_x, next_y));
-        (
-            TickOutput {
-                move_to: moved,
-                landed: None,
-            },
-            StepOutcome::Continue,
-        )
     }
 
     fn update_peer_head(&mut self, head: Point) {

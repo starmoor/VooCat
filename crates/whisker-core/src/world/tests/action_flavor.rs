@@ -285,14 +285,15 @@ mod r9b_flavor_tests {
     }
 
     #[test]
-    fn inv_a7_drop_landing_cue_requires_struggle_or_height_120() {
-        use crate::{behavior::LandingEvent, mind::FlavorReason};
+    fn inv_a7_drop_landing_cue_requires_struggle_or_height_180() {
+        use crate::{behavior::LandingEvent, mind::FlavorReason, terrain::SurfaceId};
 
         let mut w = world();
         let low = w.on_landing(LandingEvent {
             impact: 0.2,
-            drop_height_logical: 80.0,
+            drop_height_logical: 180.0,
             from_struggle: false,
+            surface: SurfaceId::WorkFloor(0),
         });
         assert!(low.is_none());
 
@@ -301,6 +302,7 @@ mod r9b_flavor_tests {
                 impact: 0.1,
                 drop_height_logical: 20.0,
                 from_struggle: true,
+                surface: SurfaceId::WorkFloor(0),
             })
             .expect("挣扎落地应给提示");
         assert_eq!(struggled.reason, FlavorReason::Dropped);
@@ -309,8 +311,9 @@ mod r9b_flavor_tests {
         let high = w
             .on_landing(LandingEvent {
                 impact: 0.5,
-                drop_height_logical: 120.0,
+                drop_height_logical: 180.1,
                 from_struggle: false,
+                surface: SurfaceId::WorkFloor(0),
             })
             .expect("高处落地应给提示");
         assert_eq!(high.reason, FlavorReason::Dropped);

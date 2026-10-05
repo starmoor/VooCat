@@ -1,6 +1,7 @@
 //! 行为层：决定猫此刻在做什么、往哪走、摆什么姿势，是规则版的行为层。
 //! 输入是感知现状、数值与时间，输出是行为、窗口该挪到哪、这一帧的姿态、气泡与待门控 `Flavor` 台词提示。
 //! mod 与大模型在它上面加东西，不是替掉它。
+//! 子模块导航：契约 `spec`、状态 `state`、进入/步进 `step`、仲裁 `select`、调制 `modulate`、游走 `wander`、几何 `geom`、物理 `physical`/`drop`/`jump`/`jump_arc`、姿态 `poses`、微动作 `micro`/`micro_specs`/`micro_poses`。
 
 use std::f32::consts::{PI, TAU};
 
@@ -11,10 +12,14 @@ use crate::{
     perceive::Perception,
     pose::{BodyMode, CAT_TOP, Emotion, HEAD_CENTER, Pose, Prop},
     stats::{Action, Needs, Personality},
+    terrain::{SurfaceId, TerrainMap},
     time::MonoMs,
 };
 
+mod drop;
 mod geom;
+mod jump;
+mod jump_arc;
 pub mod micro;
 mod micro_poses;
 mod micro_specs;
@@ -29,8 +34,12 @@ mod wander;
 pub(crate) use geom::safe_scale;
 pub use geom::{clamp_point, floor_y, home_nest};
 use geom::{
-    head_x, head_y, smoothstep, step_toward, step_toward_accum, walk_cycle, within_nuzzle_range,
+    clamp_walk_target, grounded_bounds, head_x, head_y, smoothstep, step_toward, step_toward_accum,
+    walk_cycle, within_nuzzle_range,
 };
+use jump::JUMP_COOLDOWN_MS;
+use jump_arc::RecentSurfaces;
+pub use jump_arc::solve_parabola;
 pub use micro::{ActiveMicro, BlendMode, Envelope, MicroGroup, MicroId, MicroRunner, MicroSpec};
 pub use spec::{
     AmbientPolicy, BehaviorMask, BehaviorSpec, ChannelMask, FrameRateTier, GazeOverride,
@@ -39,8 +48,9 @@ pub use spec::{
 use state::StepOutcome;
 pub use state::{
     ActionPayload, ActionPlan, ActionRequest, ActionRunner, ActiveAction, CooldownBook,
-    FLAVOR_GLOBAL_COOLDOWN_MS, FLAVOR_SPEECH_MS, GroomStyle, LandingEvent, MAX_PLAN_STEPS,
-    PlanStep, SpeechCue, StepFail, TickOutput, WalkPurpose,
+    FLAVOR_GLOBAL_COOLDOWN_MS, FLAVOR_SPEECH_MS, GroomStyle, JumpArc, JumpPhase, JumpPlan,
+    JumpState, LandingEvent, MAX_PLAN_STEPS, PlanStep, SpeechCue, StepFail, TickOutput,
+    WalkPurpose,
 };
 use wander::WANDER_RARE_MIN_MS;
 pub use wander::WanderFrequency;
@@ -52,7 +62,7 @@ pub enum Behavior {
     Sleep,
     /// 醒着但没事：站着或坐着，看鼠标，眨眼。
     Idle,
-    /// 沿地面走向某个点。
+    /// 沿地面或当前窗顶平台走向某个点。
     Walk,
     /// 盯着鼠标，兴趣在涨。
     Watch,
@@ -78,6 +88,8 @@ pub enum Behavior {
     Groom,
     /// 困倦或醒来时打哈欠。
     Yawn,
+    /// 在地面与窗口顶边平台之间做 1-hop 抛物线跳跃。
+    Jump,
 }
 
 /// 照顾动作到对应主行为的薄映射（R9b 先仅映射 `Stretch`，其余保留冲量与说话）。
@@ -156,6 +168,12 @@ pub struct Context<'a> {
     pub scale: f32,
     /// 同机其他活着的猫。
     pub peers: &'a [PeerCat],
+    /// 当前工作区的单向平台地形图。
+    pub terrain: &'a TerrainMap,
+    /// 当前绑定的脚下支撑面（`None` 表示悬空或尚未绑定）。
+    pub support: Option<SurfaceId>,
+    /// 是否启用窗口顶边自主跳跃。
+    pub window_terrain: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -190,8 +208,10 @@ pub struct BehaviorState {
     /// 最近一次被摸头与进食的单调时刻（初始 `None`，避免 `MonoMs(0)` 误判 60s 窗口）。
     last_pet_at: Option<MonoMs>,
     last_eat_at: Option<MonoMs>,
-    /// 窝：趴在窝里时窗口左上角的位置。
+    /// 窝：趴在窝里时窗口左上角的位置（仅在 `WorkFloor` 入睡时更新）。
     pub nest: Point,
+    /// 最近 4 次跳跃着陆平台（60 秒内降权防往返）。
+    recent_surfaces: RecentSurfaces,
     rng: u64,
 }
 
@@ -218,6 +238,7 @@ impl BehaviorState {
             last_pet_at: None,
             last_eat_at: None,
             nest,
+            recent_surfaces: RecentSurfaces::default(),
             rng: seed | 1,
         };
         state.awake_budget_ms = AWAKE_BUDGET_MS / 2 + state.next_rand() % (AWAKE_BUDGET_MS / 2);
@@ -272,7 +293,7 @@ impl BehaviorState {
         self.submit_external(behavior, now, ctx);
     }
 
-    /// 输密码捂眼时立刻停下当前活动并保持安静；睡觉、被拎起与下落不被中断。
+    /// 输密码捂眼时立刻停下当前活动并保持安静；睡觉、被拎起、下落与跳跃不被中断。
     pub fn stop_for_privacy(&mut self, now: MonoMs) {
         if self.current.suppresses_password_cover() {
             return;
@@ -417,9 +438,9 @@ impl BehaviorState {
         let dt = dt_clamped as f32 / 1000.0;
         let p = ctx.perception;
 
-        // 走到一半显示器布局可能变了，旧目标落在活动范围外就永远走不到。每拍重新夹一遍。
+        // 走到一半显示器布局或窗顶边界可能变了，旧目标落在支撑范围外就永远走不到。每拍重新夹一遍。
         if let ActionPayload::Walk { target, .. } = &mut self.runner.active.payload {
-            *target = clamp_point(*target, &ctx.work, &ctx.window);
+            *target = clamp_walk_target(*target, ctx);
         }
 
         // 慢节奏计时沿用 <= 5000ms 上限，保持既有大步长测试与节奏一致。
@@ -484,7 +505,13 @@ impl BehaviorState {
                 match outcome {
                     StepOutcome::Transition(step) => self.enter_step(step, now, ctx),
                     StepOutcome::Continue => self.tick_micros(now, dt_clamped, ctx, policy),
-                    StepOutcome::Done | StepOutcome::Failed => {}
+                    StepOutcome::Done => self.advance_plan_or_select(now, ctx),
+                    StepOutcome::Failed => {
+                        if self.runner.active.on_fail == StepFail::Abort {
+                            self.runner.plan.clear();
+                        }
+                        self.enter_idle(now);
+                    }
                 }
                 return out;
             }

@@ -90,7 +90,7 @@ pub fn floor_y(work: &Rect, window: &Rect) -> i32 {
     work.bottom().saturating_sub(window.h).max(work.y)
 }
 
-/// 一块屏上默认的窝：右下角往里留一点边，窗口整个在屏内。换屏时窝搬到这里。
+/// 一块屏上默认的窝：仅保留水平边距，纵坐标严格对齐 `floor_y`（避免回窝时斜向上漂浮）。
 pub fn home_nest(area: &Rect, window: &Rect) -> Point {
     const MARGIN: i32 = 24;
     let x = area
@@ -98,12 +98,67 @@ pub fn home_nest(area: &Rect, window: &Rect) -> Point {
         .saturating_sub(window.w)
         .saturating_sub(MARGIN)
         .max(area.x);
-    let y = area
-        .bottom()
-        .saturating_sub(window.h)
-        .saturating_sub(MARGIN)
-        .max(area.y);
-    Point::new(x, y)
+    Point::new(x, floor_y(area, window))
+}
+
+/// 根据触地竖直速度（物理像素/秒）与缩放系数计算 `[0.45, 1.0]` 落地冲击强度。
+pub(super) fn landing_impact(vy_phys: f32, scale: f32) -> f32 {
+    let s = safe_scale(scale);
+    if !vy_phys.is_finite() {
+        return 0.45;
+    }
+    (vy_phys.abs() / (580.0 * s)).clamp(0.45, 1.0)
+}
+
+/// 返回当前支撑面对应的平台段；未绑定或为 `WorkFloor` 时返回 `WorkFloor`，
+/// 非 `WorkFloor` 支撑在地形中缺失（失撑宽限期内）时返回 `None`，避免误回退到地面。
+pub(super) fn try_current_platform(ctx: &Context) -> Option<crate::terrain::Platform> {
+    match ctx.support {
+        Some(id) if !id.is_work_floor() => {
+            let foot = crate::terrain::win_to_foot(
+                Point::new(ctx.window.x, ctx.window.y),
+                &ctx.window,
+                ctx.scale,
+            );
+            ctx.terrain.find_platform(id, foot.x)
+        }
+        _ => Some(ctx.terrain.work_floor()),
+    }
+}
+
+/// 当前地面/窗顶 `Grounded` 移动的窗口左上角范围 `(min_win_x, max_win_x, win_y)`。
+/// 失撑宽限期内窗顶支撑缺失时原地冻结，防止斜向下走到 `WorkFloor`。
+pub(super) fn grounded_bounds(ctx: &Context) -> (i32, i32, i32) {
+    if ctx.support.is_some_and(|id| !id.is_work_floor()) {
+        let Some(p) = try_current_platform(ctx) else {
+            return (ctx.window.x, ctx.window.x, ctx.window.y);
+        };
+        let hw = crate::terrain::half_win_w(&ctx.window);
+        let min_x = p.safe_l.saturating_sub(hw);
+        let max_x = p.safe_r.saturating_sub(hw).max(min_x);
+        let y = p.y.saturating_sub(crate::terrain::foot_off_y(ctx.scale));
+        return (min_x, max_x, y);
+    }
+    let max_x = ctx
+        .work
+        .right()
+        .saturating_sub(ctx.window.w.max(0))
+        .max(ctx.work.x);
+    (ctx.work.x, max_x, floor_y(&ctx.work, &ctx.window))
+}
+
+/// 把行走目标夹进当前支撑面；站在窗顶时锁定水平安全带与窗顶纵坐标，在地面时保持整屏夹取。
+pub(super) fn clamp_walk_target(pos: Point, ctx: &Context) -> Point {
+    if ctx.support.is_some_and(|s| !s.is_work_floor()) {
+        let (min_x, max_x, y) = grounded_bounds(ctx);
+        clamp_point(
+            Point::new(pos.x.clamp(min_x, max_x), y),
+            &ctx.work,
+            &ctx.window,
+        )
+    } else {
+        clamp_point(pos, &ctx.work, &ctx.window)
+    }
 }
 
 /// 把窗口左上角夹进可活动范围。

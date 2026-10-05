@@ -1,9 +1,10 @@
-//! 行为层的物理强制态（被拎起 `Held`、松手下落 `Drop`）入口与捂眼或密码框聚焦期间物理步进。
+//! 行为层的物理强制态（被拎起 `Held`、下落 `Drop`、跳跃 `Jump`）入口、支撑辅助与捂眼期间物理步进。
+
+use crate::terrain::{TerrainMap, foot_to_win, win_to_foot};
 
 use super::*;
 
 const MAX_RELEASE_VY: f32 = 650.0;
-const DROP_SNAP_PX: f32 = 4.0;
 
 impl BehaviorState {
     /// 左键拎起：清空当前计划与待办并立刻进入 `Held`（`started` 取最近已知 `MonoMs`）。
@@ -28,30 +29,70 @@ impl BehaviorState {
         self.wander_idle_ms = 0;
     }
 
-    /// 左键松手：从 `Held` 进入 `Drop`。若已在地面线 `round(4*scale)` 内则立刻吸附并开始 180ms 压扁缓冲。
+    /// 左键松手：从 `Held` 进入 `Drop`。若已在某可见平台 `[-4*s, +2*s]` 容差内（或低于地面线）则立刻吸附并开始 180ms 压扁缓冲。
     pub fn end_drag(
         &mut self,
         now: Option<MonoMs>,
         win_vel_y_logical: f32,
         window: Rect,
-        work: Rect,
+        terrain: &TerrainMap,
         scale: f32,
     ) -> Option<(Point, LandingEvent)> {
         let ActionPayload::Held { struggled } = self.runner.active.payload else {
             return None;
         };
         let s = safe_scale(scale);
-        let floor = floor_y(&work, &window);
         let raw_vy = if win_vel_y_logical.is_finite() {
             win_vel_y_logical * s
         } else {
             0.0
         };
         let vy = raw_vy.clamp(0.0, MAX_RELEASE_VY * s);
-        let snap_dist = (DROP_SNAP_PX * s).round() as i32;
-        if floor.saturating_sub(window.y) <= snap_dist {
-            let impact = (vy / (580.0 * s)).clamp(0.45, 1.0);
-            let drop_height_logical = floor.saturating_sub(window.y).max(0) as f32 / s;
+        self.enter_drop(now, 0.0, vy, struggled, window, terrain, s)
+    }
+
+    /// 因失撑、关闭窗顶地形、跨屏悬空或读档悬空切入 `Drop(vx=0, vy=0)`，清空计划与待办。
+    pub fn start_drop(
+        &mut self,
+        now: Option<MonoMs>,
+        window: Rect,
+        terrain: &TerrainMap,
+        scale: f32,
+    ) -> Option<(Point, LandingEvent)> {
+        self.runner.clear_queue();
+        self.pending_flavor = None;
+        self.interest = 0.0;
+        self.near_cursor_ms = 0;
+        self.enter_drop(now, 0.0, 0.0, false, window, terrain, safe_scale(scale))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn enter_drop(
+        &mut self,
+        now: Option<MonoMs>,
+        vx: f32,
+        vy: f32,
+        struggled: bool,
+        window: Rect,
+        terrain: &TerrainMap,
+        s: f32,
+    ) -> Option<(Point, LandingEvent)> {
+        let foot = win_to_foot(Point::new(window.x, window.y), &window, s);
+        let wf = terrain.work_floor();
+        let snapped = (vy >= 0.0)
+            .then(|| {
+                terrain
+                    .snap_on_entry(foot)
+                    .or_else(|| (foot.y > wf.y).then_some(wf))
+            })
+            .flatten();
+        if let Some(platform) = snapped {
+            let area = terrain.area();
+            let land_foot = Point::new(platform.clamp_x(foot.x), platform.y);
+            let land_win = clamp_point(foot_to_win(land_foot, &window, s), &area, &window);
+            let impact = geom::landing_impact(vy, s);
+            let drop_height_logical =
+                (i64::from(land_win.y) - i64::from(window.y)).max(0) as f32 / s;
             self.runner.active = ActiveAction {
                 behavior: Behavior::Drop,
                 started: now,
@@ -70,11 +111,12 @@ impl BehaviorState {
             self.current = Behavior::Drop;
             self.micros.sync_host(Behavior::Drop);
             Some((
-                Point::new(window.x, floor),
+                land_win,
                 LandingEvent {
                     impact,
                     drop_height_logical,
                     from_struggle: struggled,
+                    surface: platform.id,
                 },
             ))
         } else {
@@ -85,7 +127,7 @@ impl BehaviorState {
                 phase: 0.0,
                 on_fail: StepFail::Abort,
                 payload: ActionPayload::Drop {
-                    vx: 0.0,
+                    vx,
                     vy,
                     start_y: window.y,
                     from_struggle: struggled,
@@ -109,6 +151,20 @@ impl BehaviorState {
         }
     }
 
+    /// 当前动作是否依赖脚下支撑面（`Jump` 仅蓄力/落地依赖，`Drop` 仅落地缓冲依赖）。
+    pub fn requires_support(&self) -> bool {
+        self.runner.active.requires_support()
+    }
+
+    /// 随窗平移时同步偏移 `Walk` 目标点并夹回当前平台安全带。
+    pub fn shift_walk_target(&mut self, dx: i32, min_win_x: i32, max_win_x: i32, win_y: i32) {
+        if let ActionPayload::Walk { target, .. } = &mut self.runner.active.payload {
+            let hi = max_win_x.max(min_win_x);
+            target.x = target.x.saturating_add(dx).clamp(min_win_x, hi);
+            target.y = win_y;
+        }
+    }
+
     /// 布局切换或瞬移时清零下落速度，避免跨屏产生虚假惯性。
     pub fn zero_drop_velocity(&mut self) {
         if let ActionPayload::Drop { vx, vy, .. } = &mut self.runner.active.payload {
@@ -117,7 +173,7 @@ impl BehaviorState {
         }
     }
 
-    /// 捂眼或密码框聚焦期间仍推进 `Held`/`Drop` 的物理步进，跳过微动作、待办、抢占与自主调度。
+    /// 捂眼或密码框聚焦期间仍推进 `Held`/`Drop`/`Jump` 的物理步进，跳过微动作、待办、抢占与自主调度。
     pub fn tick_physical(&mut self, now: MonoMs, dt_ms: u64, ctx: &Context) -> TickOutput {
         self.micros.clear();
         if !self.current.is_physical() {
@@ -127,10 +183,37 @@ impl BehaviorState {
         let dt_clamped = dt_ms.min(250);
         let policy = self.ambient_policy(ctx);
         let (out, outcome) = self.tick_active(now, dt_clamped, ctx, policy, false);
-        if matches!(outcome, StepOutcome::Done | StepOutcome::Failed) {
-            self.runner.plan.clear();
-            self.enter_idle(now);
+        match outcome {
+            StepOutcome::Transition(step) => self.enter_step(step, now, ctx),
+            StepOutcome::Done | StepOutcome::Failed => {
+                self.runner.plan.clear();
+                self.enter_idle(now);
+            }
+            StepOutcome::Continue => {}
         }
         out
+    }
+}
+
+#[cfg(test)]
+impl BehaviorState {
+    pub(crate) fn set_drop_velocity_for_test(&mut self, new_vx: f32, new_vy: f32) {
+        if let ActionPayload::Drop { vx, vy, .. } = &mut self.runner.active.payload {
+            *vx = new_vx;
+            *vy = new_vy;
+        }
+    }
+
+    pub(crate) fn force_behavior_for_test(
+        &mut self,
+        behavior: Behavior,
+        now: MonoMs,
+        ctx: &Context,
+    ) {
+        self.enter_step(
+            PlanStep::new(behavior, ActionPayload::None, StepFail::Abort),
+            now,
+            ctx,
+        );
     }
 }

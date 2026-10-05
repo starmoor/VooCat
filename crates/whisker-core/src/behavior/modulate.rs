@@ -52,6 +52,19 @@ pub(super) fn walk_mod(p: &Personality, n: &Needs) -> f32 {
     clamp_mod(fp, fn_)
 }
 
+/// 自主跳跃权重调制。
+pub(super) fn jump_mod(p: &Personality, n: &Needs) -> f32 {
+    let fp = 1.0 + 0.50 * norm_trait(p.lively) - 0.35 * norm_trait(p.chill);
+    let mut fn_ = 1.0;
+    if n.fatigue > 55.0 {
+        fn_ *= 0.5;
+    }
+    if n.weight > 70.0 {
+        fn_ *= 0.65;
+    }
+    clamp_mod(fp, fn_)
+}
+
 /// 自主理毛权重调制。
 pub(super) fn groom_mod(p: &Personality, recent_sleep_eat_drop: bool) -> f32 {
     let fp = 1.0 + 0.25 * norm_trait(p.chill);

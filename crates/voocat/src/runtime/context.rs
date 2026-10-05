@@ -220,6 +220,7 @@ fn behavior_text(behavior: Behavior) -> &'static str {
         Behavior::Drop => "往下落",
         Behavior::Groom => "理毛",
         Behavior::Yawn => "打哈欠",
+        Behavior::Jump => "在窗口间跳跃",
     }
 }
 

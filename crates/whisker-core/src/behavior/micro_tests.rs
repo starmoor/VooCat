@@ -147,11 +147,17 @@ fn inv_a5_host_switch_and_privacy_immediately_clear_incompatible_slots() {
         variant: 0,
     });
     // 松手进入 Drop 后立刻清除 Held 专属微动作。
+    let terrain = crate::terrain::TerrainMap::new(
+        0,
+        Rect::new(0, 0, 1920, 1040),
+        Rect::new(0, 0, 192, 288),
+        1.0,
+    );
     b.end_drag(
         Some(MonoMs(300)),
         0.0,
         Rect::new(400, 400, 192, 288),
-        Rect::new(0, 0, 1920, 1040),
+        &terrain,
         1.0,
     );
     assert_eq!(b.current, Behavior::Drop);
@@ -182,6 +188,12 @@ fn inv_a5_host_switch_and_privacy_immediately_clear_incompatible_slots() {
 fn scruff_struggle_sets_held_struggled_and_dream_kick_never_wakes_sleep() {
     let mut b = BehaviorState::new(Point::new(400, 752), 13);
     let perception = Perception::new();
+    let terrain = crate::terrain::TerrainMap::new(
+        0,
+        Rect::new(0, 0, 1920, 1040),
+        Rect::new(0, 0, 192, 288),
+        1.0,
+    );
     let c = Context {
         perception: &perception,
         needs: Needs {
@@ -199,6 +211,9 @@ fn scruff_struggle_sets_held_struggled_and_dream_kick_never_wakes_sleep() {
         work: Rect::new(0, 0, 1920, 1040),
         scale: 1.0,
         peers: &[],
+        terrain: &terrain,
+        support: None,
+        window_terrain: true,
     };
     b.start_drag(Some(MonoMs(0)));
     for i in 1..=400u64 {
@@ -412,6 +427,7 @@ fn subpixel_walk_accumulates_remainder_and_moves_at_low_scale() {
     let mut b = BehaviorState::new(Point::new(100, 752), 5);
     let perception = Perception::new();
     let work = Rect::new(0, 0, 1920, 1040);
+    let terrain = crate::terrain::TerrainMap::new(0, work, Rect::new(0, 0, 48, 72), 0.25);
     let mut x = 100;
     let ctx_at = |x: i32| Context {
         perception: &perception,
@@ -421,6 +437,9 @@ fn subpixel_walk_accumulates_remainder_and_moves_at_low_scale() {
         work,
         scale: 0.25,
         peers: &[],
+        terrain: &terrain,
+        support: None,
+        window_terrain: true,
     };
     // scale=0.25, dt=16ms -> 单拍位移 85 * 0.25 * 0.016 = 0.34px < 0.5px。
     let c0 = ctx_at(x);
@@ -477,6 +496,12 @@ fn start_drag_clears_pending_quiet_blocks_interest_and_micro_clamps_dt() {
         minimized: false,
         fullscreen: true,
     });
+    let terrain = crate::terrain::TerrainMap::new(
+        0,
+        Rect::new(0, 0, 1920, 1040),
+        Rect::new(0, 0, 192, 288),
+        1.0,
+    );
     let c = Context {
         perception: &p,
         needs: Needs::default(),
@@ -485,6 +510,9 @@ fn start_drag_clears_pending_quiet_blocks_interest_and_micro_clamps_dt() {
         work: Rect::new(0, 0, 1920, 1040),
         scale: 1.0,
         peers: &[],
+        terrain: &terrain,
+        support: None,
+        window_terrain: true,
     };
     for i in 1..=30u64 {
         b.tick(MonoMs(200 + i * 50), 50, &c);

@@ -105,9 +105,7 @@ impl TerrainMap {
                 continue;
             }
             let same_surface = dst.id == cur.id;
-            let contiguous = same_surface
-                && dst.raw_l <= cur.raw_r.saturating_add(1)
-                && cur.raw_l <= dst.raw_r.saturating_add(1);
+            let contiguous = is_contiguous(*cur, *dst);
             let up = (i64::from(cur.y) - i64::from(dst.y)) as f64 / s;
             if let Some((takeoff_x, land_x, kind)) = pick_jump_pair(
                 cur,
@@ -131,6 +129,11 @@ impl TerrainMap {
         }
         out
     }
+}
+
+/// 判断两段平台是否属于同一 `SurfaceId` 且原始水平区间相邻或重叠（`<= 1px` 误差）。
+pub fn is_contiguous(a: Platform, b: Platform) -> bool {
+    a.id == b.id && b.raw_l <= a.raw_r.saturating_add(1) && a.raw_l <= b.raw_r.saturating_add(1)
 }
 
 /// 根据逻辑高度差 `up_logical = (cur.y - dst.y) / scale` 返回跳跃类型及合法水平位移 `(min_dx, max_dx)`。

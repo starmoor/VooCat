@@ -70,13 +70,16 @@ impl World {
         }
     }
 
-    /// 触发独立的落地扬尘/临时地面特效（950ms）与骨骼回弹冲量；高处或挣扎落地返回 `dropped` 台词提示。
+    /// 绑定落地支撑面，触发独立的落地扬尘/临时地面特效（950ms）与骨骼回弹冲量；高处（>180 逻辑像素）或挣扎落地返回 `dropped` 台词提示。
     pub(super) fn on_landing(&mut self, landed: LandingEvent) -> Option<SpeechCue> {
+        self.support = Some(landed.surface);
+        self.support_rect = self.terrain.window_rect_of(landed.surface);
+        self.support_lost = None;
         self.landing_fx_ms = Some(0);
         self.landing_impact = landed.impact;
         self.rig_blender
             .apply_impulse(0.0, 170.0 + 240.0 * landed.impact, 0.0);
-        if landed.from_struggle || landed.drop_height_logical >= 120.0 {
+        if landed.from_struggle || landed.drop_height_logical > 180.0 {
             Some(SpeechCue {
                 reason: FlavorReason::Dropped,
                 chance: 0.35,
@@ -112,6 +115,13 @@ impl World {
         };
         let carried = self.behavior.take_flavor_entry();
         self.move_nest_with_the_window();
+        let prev_before_terrain = self.behavior.current;
+        let mut effects = self.sync_area_and_terrain(false, mono);
+        effects.extend(self.check_support_lost_drop(mono));
+        if prev_before_terrain != Behavior::Drop && self.behavior.current == Behavior::Drop {
+            self.sync_password_cover(mono);
+            return (effects, None);
+        }
         let rect = self.rect();
         let area = self.area();
         let prev_behavior = self.behavior.current;
@@ -124,19 +134,21 @@ impl World {
                 work: area,
                 scale: self.scale,
                 peers: &self.peers,
+                terrain: &self.terrain,
+                support: self.support,
+                window_terrain: self.window_terrain,
             };
             if self.cover.is_active()
                 || (self.perception.password_focus && self.behavior.is_physical())
             {
                 if !self.behavior.is_physical() {
-                    return (Vec::new(), None);
+                    return (effects, None);
                 }
                 self.behavior.tick_physical(mono, dt, &ctx)
             } else {
                 self.behavior.tick(mono, dt, &ctx)
             }
         };
-        let mut effects = Vec::new();
         if let Some(pos) = out.move_to {
             let pos = clamp_point(pos, &area, &rect);
             if pos != self.pos {
@@ -149,6 +161,8 @@ impl World {
         });
         if let Some(landed) = out.landed {
             flavor = self.on_landing(landed).or(flavor);
+        } else if !self.behavior.requires_support() {
+            self.clear_support();
         }
         if self.behavior.current == Behavior::Nuzzle && prev_behavior != Behavior::Nuzzle {
             self.stats.apply(Action::Pet);
@@ -179,6 +193,9 @@ impl World {
             work: self.area(),
             scale: self.scale,
             peers: &self.peers,
+            terrain: &self.terrain,
+            support: self.support,
+            window_terrain: self.window_terrain,
         };
         self.behavior.wake(now, &ctx);
     }
@@ -192,6 +209,9 @@ impl World {
             work: self.area(),
             scale: self.scale,
             peers: &self.peers,
+            terrain: &self.terrain,
+            support: self.support,
+            window_terrain: self.window_terrain,
         };
         self.behavior.perform(behavior, now, &ctx);
     }
@@ -206,7 +226,7 @@ impl World {
         }
     }
 
-    /// 睡着/拖拽/下落时密码框聚焦不中断；若密码框一直没失焦而猫回到普通态，立刻补上捂眼。
+    /// 睡着/拖拽/下落/跳跃时密码框聚焦不中断；若密码框一直没失焦而猫回到普通态，立刻补上捂眼。
     pub(super) fn sync_password_cover(&mut self, now: MonoMs) {
         if self.perception.password_focus
             && !self.behavior.suppresses_password_cover()
@@ -265,30 +285,37 @@ impl World {
 /// 落在屏与屏之间的缝里时，先看横坐标落在哪块屏的范围内，再看纵坐标。各屏高度不同时，
 /// 从高屏往矮屏拖，窗口会先停在矮屏下沿以外，按横坐标认屏，猫才会被夹上矮屏而不是贴在高屏边上不动。
 /// 都不落时取与窗口重叠面积最大的那块。
-pub(super) fn pick_area(areas: &[Rect], window: Rect) -> Option<Rect> {
+pub(super) fn pick_area_idx(areas: &[Rect], window: Rect) -> usize {
     let center = window.center();
     areas
         .iter()
-        .copied()
-        .find(|area| area.contains(center))
+        .position(|area| area.contains(center))
         .or_else(|| {
             areas
                 .iter()
-                .copied()
-                .find(|area| center.x >= area.x && center.x < area.right())
+                .position(|area| center.x >= area.x && center.x < area.right())
         })
         .or_else(|| {
             areas
                 .iter()
-                .copied()
-                .find(|area| center.y >= area.y && center.y < area.bottom())
+                .position(|area| center.y >= area.y && center.y < area.bottom())
         })
         .or_else(|| {
             areas
                 .iter()
-                .copied()
-                .max_by_key(|area| overlap(*area, window))
+                .enumerate()
+                .max_by_key(|(_, area)| overlap(**area, window))
+                .map(|(idx, _)| idx)
         })
+        .unwrap_or(0)
+}
+
+pub(super) fn pick_area(areas: &[Rect], window: Rect) -> Option<Rect> {
+    if areas.is_empty() {
+        None
+    } else {
+        areas.get(pick_area_idx(areas, window)).copied()
+    }
 }
 
 /// 两个矩形的重叠面积，不相交是 0。

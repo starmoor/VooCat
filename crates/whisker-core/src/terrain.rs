@@ -320,6 +320,13 @@ impl TerrainMap {
         self.platforms.retain(|p| p.id.is_work_floor());
     }
 
+    /// 仅移除指定窗口在当前地形中的平台段，保留 `occluders` 与 `WorkFloor`（防遮挡失撑时误露出下方隐藏窗）。
+    pub fn clear_window_segments(&mut self, id: SurfaceId) {
+        if !id.is_work_floor() {
+            self.platforms.retain(|p| p.id != id);
+        }
+    }
+
     /// 按显式 Z 序（自顶向下）重建当前工作区的单向平台表。
     /// `windows` 为空（或 `window_terrain == false`）时仅保留 `WorkFloor`。
     pub fn rebuild(
@@ -616,8 +623,17 @@ fn rect_within_tol(a: Rect, b: Rect, tol: i64) -> bool {
         && (i64::from(a.h) - i64::from(b.h)).abs() <= tol
 }
 
+/// 计算窗口顶边在无任何遮挡时、经脚掌内缩与 `clamp_point` 交集后的 `[safe_l, safe_r]`。
+pub(crate) fn unoccluded_safe_x(rect: Rect, area: Rect, window: Rect, scale: f32) -> (i32, i32) {
+    let geom = BuildGeom::new(area, window, safe_scale(scale));
+    (
+        rect.x.saturating_add(geom.foot_half).max(geom.min_fx),
+        rect.right().saturating_sub(geom.foot_half).min(geom.max_fx),
+    )
+}
+
 mod query;
-pub use query::classify_jump;
+pub use query::{classify_jump, is_contiguous};
 
 #[cfg(test)]
 mod tests;
