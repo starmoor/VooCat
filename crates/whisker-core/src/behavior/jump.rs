@@ -302,18 +302,23 @@ impl BehaviorState {
             takeoff_x: cand.takeoff_x,
             land_foot: p1,
         };
-        let jump_step = PlanStep::new(
-            Behavior::Jump,
-            ActionPayload::Jump(JumpState::planned(plan, cur.id)),
-            StepFail::Abort,
-        );
+        let planned_state = JumpState::planned(plan, cur.id);
         let cur_foot = win_to_foot(
             Point::new(ctx.window.x, ctx.window.y),
             &ctx.window,
             ctx.scale,
         );
         let tol = i64::from(scale_px(JUMP_APPROACH_TOL, ctx.scale));
-        let need_approach = (i64::from(cand.takeoff_x) - i64::from(cur_foot.x)).abs() > tol;
+        let mut need_approach = (i64::from(cand.takeoff_x) - i64::from(cur_foot.x)).abs() > tol;
+        // 即使落在容差内，若实际脚底位置在边界 dx 上无法通过严格包络复核，仍先走完助跑。
+        if !need_approach && validate_jump_launch(ctx, &planned_state).is_none() {
+            need_approach = true;
+        }
+        let jump_step = PlanStep::new(
+            Behavior::Jump,
+            ActionPayload::Jump(planned_state),
+            StepFail::Abort,
+        );
 
         self.runner.plan.clear();
         if need_approach {

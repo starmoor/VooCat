@@ -529,7 +529,7 @@ fn index_command(args: &[String]) -> i32 {
             };
             let lines = text.lines().count();
             let first = strip_bom(text.lines().next().unwrap_or(""), 0);
-            if let Some(doc) = first.strip_prefix("//!") {
+            if let Some(doc) = first.strip_prefix("//! ") {
                 let doc = doc.trim();
                 if let Some(reason) = validate_doc_line(doc) {
                     problems.push(format!("{full_path}: {reason}"));

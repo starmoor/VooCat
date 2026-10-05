@@ -169,6 +169,7 @@ pub(super) fn app(
         focus_override: None,
         clock_override,
         windows_override: None,
+        pending_real_snapshot: false,
         password_override: None,
         last_password_check: MonoMs(0),
         last_password_focus: false,

@@ -266,6 +266,20 @@ impl ActiveAction {
         )
     }
 
+    /// 是否为起跳助跑行走。
+    pub fn is_jump_approach(&self) -> bool {
+        matches!(
+            (&self.behavior, &self.payload),
+            (
+                Behavior::Walk,
+                ActionPayload::Walk {
+                    purpose: WalkPurpose::JumpApproach,
+                    ..
+                }
+            )
+        )
+    }
+
     /// 正在行走时的目标点。
     pub fn walk_target(&self) -> Option<Point> {
         match self.payload {

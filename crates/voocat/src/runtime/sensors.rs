@@ -121,6 +121,9 @@ impl App {
             match self.snapshot() {
                 Ok(windows) => {
                     self.snapshot_warned = false;
+                    if self.windows_override.is_none() {
+                        self.pending_real_snapshot = false;
+                    }
                     events.push(Event::Windows(windows));
                 }
                 Err(e) => {
@@ -208,6 +211,9 @@ impl App {
 
     /// 快通道 100ms 单窗查询：仅在 `tracked_window()` 非空时调用，失败沿用旧态并只记一次告警。
     fn poll_tracked_window(&mut self, events: &mut Vec<Event>, mono: MonoMs) {
+        if self.windows_override.is_none() && self.pending_real_snapshot {
+            return;
+        }
         let Some(tracked_id) = self.world.tracked_window() else {
             self.last_fast_poll = None;
             return;

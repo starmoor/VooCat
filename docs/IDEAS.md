@@ -2,7 +2,7 @@
 
 > 记录开发与审查过程中冒出的产品、交互、动作、mod 生态与 AI 工程友好度想法。**本文件不是承诺的路线图**；成熟条目经评审后再排入 `docs/ROADMAP.md`。
 >
-> **字段约定**：优先级 `P1`（高价值/低阻力，优先排期）、`P2`（中期增强）、`P3`（远期探索）；工作量 `S`（≤1 天）、`M`（2–4 天）、`L`（1 周+）。高收益 `P1` 工程护栏可在 `R9c`/`R9d` 期间穿插前置落地，不必等到 `R12`。
+> **字段约定**：优先级 `P1`（高价值/低阻力，优先排期）、`P2`（中期增强）、`P3`（远期探索）；工作量 `S`（≤1 天）、`M`（2–4 天）、`L`（1 周+）。高收益 `P1` 工程护栏可在 `R9d` 期间穿插前置落地，不必等到 `R12`。
 
 ## 动作、交互与陪伴体验
 
@@ -48,8 +48,9 @@
 | ID-23 | 静态 SVG 地形诊断图导出 | P3 | S | `xtask` 或 `voocat` 调试命令；零新依赖输出叠加 `area`、`occluders`、`raw_l..raw_r`、`safe_l..safe_r`、`min_jump_y` 与 `area_bottom_limit` 的静态 SVG，快速排查顶空不足、未稳定、1px 遮挡或超出跳跃包络等原因。 |
 | ID-24 | `JumpRejectReason` 结构化拒绝原因 | P1 | S | `whisker-core::behavior::jump`、`voocat::runtime::control`；将 `request_jump` 返回的静态中文错误字符串替换为无分配枚举 `JumpRejectReason`（如 `PhysicalActive`/`SupportLost`/`Onboard`/`PrivacyCover`/`NoTarget`/`NoArc`/`EnvelopeOut`），`Display` 保持中文并让 `sim-jump --json` 与回归测试可稳定机器断言。 |
 | ID-25 | 随窗平移轻度惯性稳身微姿 | P2 | S | `whisker-core::world::terrain`、`behavior`；当猫站在窗顶随窗平移（`dx != 0` 且在 400px 护栏内）时，向 `RigBlender` 或 `BehaviorState` 注入极轻的反向倾身与翘尾平衡脉冲（按 `scale` 归一化且上限克制），让“踩在移动窗口上稳住身子”更有灵动感而不触发 `Held`。 |
-
 | ID-26 | `sim-windows --file <path>` 加载地形 JSON fixture | P1 | S | `voocat::commands::control`；远端 Windows 经 `scripts/dev.sh run` 跨 bash → SSH → PowerShell → Win32 传参时内联多窗口 JSON 极易踩引号转义坑。为 `sim-windows` 增加 `--file`（支持 `-` 读 stdin，沿用 64 KiB 上限，零运行时与管道协议改动），搭配 `scripts/dev.sh put` 与 `ID-22`（`dump-terrain`）一键回放真实桌面快照。 |
+| ID-27 | CLI ↔ 控制协议双向契约与全局标志防冲突测试 | P1 | S | `voocat::cli`、`commands::control`、`runtime::control::parse`；用静态单测验证任意子命令选项均不与全局 `--json` 冲突、`USAGE` 覆盖全部 `dispatch` 子命令、且每个控制命令至少通过一次 `parse()` 往返校验，根治手写分叉。 |
+| ID-28 | 确定性种子化状态机不变量 Fuzz 测试 | P1 | S | `whisker-core`（`#[cfg(test)]` 零依赖）；固定种子随机交错投递 `WindowTracked`、`Windows`、任务栏增高/缩短与 DPI `Layout`、`PasswordFocus`、`Menu`、倒退 `MonoMs` 与 `Tick`，每拍统一断言非物理/非开箱态不滞空、宽限期内 `Walk.target` 不被原地改写、隐私态不发意外 `Effect::Speak`、`platforms.len() <= 64`。 |
 
 ## 已吸收（留档参考）
 

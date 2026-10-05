@@ -20,9 +20,11 @@
 
 所有平台与轨迹计算都在**物理像素**（虚拟桌面坐标系，与 `Event::Layout`、`Event::Windows`、`Effect::MoveWindow` 一致）中进行，逻辑常量统一乘以归一化缩放因子：
 
+复用 `behavior::geom::safe_scale`（由 `terrain.rs` 直接调用）：
+
 ```rust
-pub fn norm_scale(scale: f32) -> f32 {
-    if scale.is_finite() && scale > 0.0 { scale.max(0.25) } else { 1.0 }
+pub(crate) fn safe_scale(scale: f32) -> f32 {
+    if scale.is_finite() && scale > 0.0 { scale.clamp(0.25, 16.0) } else { 1.0 }
 }
 ```
 
@@ -66,8 +68,8 @@ pub fn norm_scale(scale: f32) -> f32 {
    - `safe_r = (seg_r - round(FOOT_HALF_W * s)).min(max_foot_x)`
    - 仅当 `safe_r - safe_l >= round(MIN_WALK_SPAN * s)` 时保留该平台段。
 5. **`home_nest` 纵坐标与临时窗窝约束**：
-   - 现有 `behavior/geom.rs::home_nest` 把 `y` 设为 `area.bottom() - window.h - 24`（比 `floor_y` 高 24 像素）。R9c 将 `home_nest` 改为**仅保留水平边距**，`y = floor_y(area, window)`，避免猫在 `WorkFloor` 上回窝时斜向上漂浮 24 像素。
-   - 现有 `behavior/step.rs:21` 在进入 `Sleep` 时执行 `self.nest = Point::new(ctx.window.x, ctx.window.y)`（“睡在哪哪就是窝”）。R9c 约束：**仅当 `support` 为 `WorkFloor` 时更新 `self.nest`**；在 `WindowTop` 上小睡时保留原 `WorkFloor` 窝坐标，防止窗口关闭后猫回窝走向半空。
+   - `behavior/geom.rs::home_nest` **仅保留水平边距**，`y = floor_y(area, window)`（旧版 R9b 曾高出 `floor_y` 24 像素，现由 `World::restore` 与 `start_sleep_plan` 自动对齐），避免猫在 `WorkFloor` 上回窝时斜向上漂浮。
+   - `behavior/step.rs::on_enter` 进入 `Sleep` 时**仅当 `support` 为 `WorkFloor` 时更新 `self.nest`**；在 `WindowTop` 上小睡时保留原 `WorkFloor` 窝坐标，防止窗口关闭后猫回窝走向半空。
 
 ## 3. 平台与地形管线
 
@@ -102,12 +104,12 @@ pub struct Platform {
 
 ### 3.2 平台层采集与窗口过滤（`whisker-platform-win::desktop`）
 
-1. **显式 Z 序遍历**：现有 `desktop.rs` 使用 `EnumWindows`，注释已标明“顺序事实上从上到下但文档未承诺”。R9c 改为 `GetTopWindow(None)` 搭配 `GetWindow(hwnd, GW_HWNDNEXT)` 自顶向下遍历，单次设置**硬上限 `2048` 步**（防并发重排形成异常环或超长遍历）。
-2. **精确可见外框与 DPI**：`desktop::visible()` 与 `window_rect()` 入口均须先调 `let _ = crate::window::init_dpi()`（确保 Per-Monitor V2 感知，避免回退 `GetWindowRect` 返回虚拟化坐标）。优先调用 `DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, ...)`，失败时回退 `GetWindowRect` 并保持检查其返回值（失败则跳过该窗，复用 `rect_from_win32` 与 `window_text`）。`GetTopWindow`/`GetWindow` 遍历中若因并发销毁/重排发生异常失败，直接返回 `Err` 让 `sensors.rs` 沿用旧快照（绝不交回残缺列表误判遮挡与全屏）。`minimized`、`w <= 0` 或 `h <= 0` 的窗口不成平台。
+1. **显式 Z 序遍历**：`desktop.rs` 使用 `GetTopWindow(None)` 搭配 `GetWindow(hwnd, GW_HWNDNEXT)` 自顶向下遍历（替代不承诺顺序的 `EnumWindows`），单次设置**硬上限 `2048` 步**与 `visited` 集合防环，遇到并发销毁/重排最多重试 `MAX_VISIBLE_ATTEMPTS = 3` 次，仍失败则返回 `Err` 让 `sensors.rs` 沿用旧快照（绝不交回残缺列表误判遮挡与全屏）。
+2. **精确可见外框与 DPI**：`desktop::visible()` 与 `window_rect()` 入口均先调 `ensure_dpi()`（`AtomicBool` 缓存一次 `window::init_dpi()`，确保 Per-Monitor V2 感知，避免回退 `GetWindowRect` 返回虚拟化坐标）。优先调用 `DwmGetWindowAttribute(hwnd, DWMWA_EXTENDED_FRAME_BOUNDS, ...)`，失败或空矩形时回退 `GetWindowRect` 并检查返回值（仅在 `!IsWindow(hwnd)` 时跳过该窗，其余错误触发重试/上抛，复用 `rect_from_win32` 与 `window_text`）。`minimized`、`w <= 0` 或 `h <= 0` 的窗口不成平台。
 3. **过滤清单**（明确区分平台层与运行时层归属）：
-   - **平台层 `desktop.rs`**：排除 `!IsWindowVisible(hwnd)`、`hwnd == GetShellWindow()`、`is_cloaked(hwnd)`（`DWMWA_CLOAKED`）、`IsIconic(hwnd)`（`minimized` 仍随快照上报但不成平台）、空标题、`pid == 0`、`window::is_pet_window(hwnd)`（`window.rs:243`，仅匹配本进程 `PET_HWND`）、**强制排除本进程 `pid == std::process::id()`**（因 `settings_dialog.rs` 无 `WS_EX_TOOLWINDOW`），以及 `WS_EX_TOOLWINDOW != 0`（**关键**：`window.rs:324` 创建宠物窗带 `WS_EX_TOOLWINDOW`，因此其他 VooCat 实例的宠物窗也靠此条被排除）。
-   - **运行时 `sensors.rs`**：在 `snapshot()` 中按 `w.exe_path` 补充过滤 `IGNORED_PROCESSES`（`ctfmon.exe`、`textinputhost.exe` 等，目前仅用于 `foreground_now()`）；`fullscreen` 继续由 `sensors.rs::is_fullscreen()` 判定。
-4. **传递 `pid`**：`RawWindow` 已有 `pid: u32`，`whisker_core::perceive::WindowInfo` 目前缺少该字段；R9c 在 `WindowInfo` 增加 `pub pid: u32`，在 `voocat/src/runtime/sensors.rs::snapshot()` 中直接透传。
+   - **平台层 `desktop.rs`**：排除 `!IsWindowVisible(hwnd)`、`hwnd == GetShellWindow()`、`is_cloaked(hwnd)`（`DWMWA_CLOAKED`）、空标题、`tid == 0 || pid == 0`、`window::is_pet_window(hwnd)`（匹配本进程 `PET_HWND`）、**强制排除本进程 `pid == std::process::id()`**（因 `settings_dialog.rs` 无 `WS_EX_TOOLWINDOW`），以及 `WS_EX_TOOLWINDOW != 0`（**关键**：宠物窗带 `WS_EX_TOOLWINDOW`，因此其他 VooCat 实例的宠物窗也靠此条被排除）。注：`IsIconic(hwnd)` 窗口仍随快照上报（`minimized: true`），由地形层跳过不成平台。
+   - **运行时 `sensors.rs`**：在 `snapshot()` 中按 `w.exe_path` 补充过滤 `IGNORED_PROCESSES`（`ctfmon.exe`、`textinputhost.exe` 等）；`fullscreen` 继续由 `sensors.rs::is_fullscreen()` 判定。
+4. **传递 `pid`**：`whisker_core::perceive::WindowInfo` 包含 `pub pid: u32`，由 `voocat/src/runtime/sensors.rs::snapshot()` 直接透传自 `RawWindow::pid`。
 
 ### 3.3 自顶向下水平区间减法遮挡
 
@@ -127,7 +129,7 @@ pub struct Platform {
 
 | 通道 | 频率 / 触发条件 | 用途 | 成本 |
 |---|---|---|---|
-| 慢通道（已有） | `SNAPSHOT_EVERY_MS = 3000ms` 或 `focus_dirty` | 全量 Z 序窗口快照、重建 `TerrainMap`、发现新平台与检测**上层遮挡变化** | 低（枚举一次约 1–2ms） |
+| 慢通道（已有） | `SNAPSHOT_EVERY_MS = 3000ms`、`focus_dirty` 或 `terrain_recheck` | 全量 Z 序窗口快照、重建 `TerrainMap`、发现新平台与检测**上层遮挡变化** | 低（枚举一次约 1–2ms） |
 | 快通道（新增） | 每 `100ms`（仅当 `World::tracked_window()` 为 `Some`） | 单窗查询 `Platform::window_rect(id)`，支撑猫随窗移动、及时感知缩放/最小化/关闭 | 极低（单句柄几次 Win32 调用，空闲时 0 调用） |
 
 - **为何不用全局 `EVENT_OBJECT_LOCATIONCHANGE` 钩子**：该钩子在系统任意控件/滚动条/光标动画时高频触发，容易在主线程造成消息风暴与低级输入钩子 300ms 超时风险（见 `ARCHITECTURE.md` §10）；按需 `100ms` 单窗轮询完全可控、零新增钩子。
@@ -147,7 +149,7 @@ pub struct Platform {
   1. **失踪/复用检测**：若 `state` 为 `None`，或 `state.pid != pid`（HWND 复用），或 `!visible || minimized || cloaked` → 立即判定本拍支撑丢失（进入宽限期）。
   2. **突变瞬移护栏**：计算窗口位移 `dx = new_rect.x - prev_rect.x`、`dy = new_rect.y - prev_rect.y`。若 `|dx| > round(400.0 * s) || |dy| > round(400.0 * s)`（如 Aero Snap、Win+Shift+Arrow 跨屏、最大化瞬间跳变）→ **不把猫瞬移拖走**，判定支撑丢失。
   3. **常规平移与缩窄**：
-     - 若 `|dx|` 与 `|dy|` 均在护栏内，先按新 `rect.y` 检查底部剔除带与顶部净空，并对新顶边复用最近一次慢通道中位于该窗之上的 `occluders` 再次裁剪（若 `dx != 0 || dy != 0` 且存在遮挡窗，同时标记 `focus_dirty` 触发一次慢通道复核）；若无有效段则判定支撑丢失。
+     - 若 `|dx|` 与 `|dy|` 均在护栏内，先按新 `rect.y` 检查底部剔除带与顶部净空，并对新顶边复用最近一次慢通道中位于该窗之上的 `occluders` 再次裁剪（若位置或尺寸变化且存在遮挡窗，置位 `World::terrain_recheck` 由 `sensors.rs::take_terrain_recheck()` 单独触发一次慢通道复核，不污染 `focus_dirty`）；若无有效段则判定支撑丢失。
      - 同步更新猫的 `foot`：`foot_x += dx`、`foot_y = new_rect.y`；并把 `foot_x` 夹回新安全区间 `[new_safe_l, new_safe_r]`（若跨度 `< MIN_WALK_SPAN * s` 则判定支撑丢失）。
      - 若猫正在 `Walk`，目标点同步 `+ dx` 并夹回安全区间（`y` 更新为 `new_win_y`）。随窗平移直接更新 `self.pos` 并发 `Effect::MoveWindow`；`world_accel` 保持 `0.25` 轻惯性，**不切换为 `Held`**。
   4. **遮挡检测与失撑原因隔离**：快通道不读 Z 序。将宽限记录附带原因 `support_lost: Option<SupportLost>`（含 `since`/`count`/`reason`/`vanished`）（`LostReason::{MissingOrMoved, Occluded}`）：**快通道只能清除 `MissingOrMoved`，绝不能清除 `Occluded`**（`Occluded` 仅能由慢通道 `Event::Windows` 重建确认重新可见后清除），防止快通道把慢通道的遮挡计时不断清零导致猫永不掉落。
@@ -206,14 +208,14 @@ vx    = (p1.x - p0.x) / T                        // 物理像素/秒
 1. **`Anticipation`（蓄力，160–220ms）**：猫停在 `takeoff_x`、朝向 `p1.x`、下蹲压扁（`body_squash < 1`）、耳略后收。`current.requires_support()` 在此阶段返回 `true`，`tracked_window()` 继续盯住当前起跳窗（若起跳窗消失触发 `SupportLost`，立即转 `Drop`）；同时每拍与离地前复检目标平台是否仍在安全区间内且相对 `p1` 偏差 `<= 24 * s`（失效则退回 `Idle`，不消费跳跃冷却）。
 2. **`Flight`（飞行，`elapsed` 从 `0` 到 `T`）**：
    - `tracked_window()` 切换为目标 `WindowTop`（若目标是窗口），便于快通道 100ms 监测目标关闭或大幅移走。
-   - 飞行中途若目标 `WindowTop` 消失/最小化/被遮挡，或相对 `p1` 位移 `> 120 * s`，**立即中断 `Jump` 切入 `Drop`**，继承瞬时速度 `(vx, (vy0 + g * t).clamp(-MAX_FALL_VY, MAX_FALL_VY))`。
+   - 飞行中途若目标 `WindowTop` 消失/最小化/被遮挡，或相对 `p1` 位移 `> 120 * s`，**立即中断 `Jump` 切入 `Drop`**，将 `vx` 与 `vy`（非有限值归零）均钳制到 `[-MAX_FALL_VY * s, MAX_FALL_VY * s]` 后继承。
    - 到达 `elapsed >= T` 时闭合全部分区：若目标仍有效且相对 `p1` 偏差 `<= 24 * s`，贴合最新 `y` 与安全 `x` 进入 `Landing`；若偏差落在 **`(24 * s, 120 * s]`**（或目标已失效），**不对齐过期 `p1`**，直接转入 `Drop` 继承当前钳制后速度自然落向下方平台。
 3. **`Landing`（落地缓冲，180–240ms）**：绑定 `support = target.id`，触发 `rig_blender.apply_impulse` 与 `landing_fx`，记录 `recent_surfaces` 与跳跃冷却 `JUMP_COOLDOWN_MS = 18_000`，结束后返回 `Idle`（或继续 `ActionPlan` 后续步骤）。
 
 ### 5.4 防往返、门控与窗顶入睡路径
 
 - **门控与权重**：`WanderFrequency == Off`、`settings.window_terrain == false`、`AmbientPolicy::Quiet`、`fatigue > 75` 或 `cover.is_active()` 时，自主 `Jump` 权重为 `0.0`。`Jump` 进入 `select_next()` 的自主候选池，按 `ACTION_SYSTEM.md` §5.4 接受 `lively`/`chill`/`fatigue`/`weight` 调制。
-- **防乒乓往返**：`recent_surfaces` 为定长 4 槽循环记录（`(SurfaceId, MonoMs)`），60 秒内曾落过的平台得分乘 `0.2`；叠加 `JUMP_COOLDOWN_MS = 18_000`。
+- **防乒乓往返**：`recent_surfaces` 为定长 4 槽 LRU（`(SurfaceId, MonoMs)`，命中刷新时间戳、满槽淘汰最久未访槽位），60 秒内曾落过的平台得分乘 `0.2`；叠加 `JUMP_COOLDOWN_MS = 18_000`。
 - **窗顶犯困回窝路径**：当 `wants_sleep` 触发且当前 `support` 为 `WindowTop` 时：
   1. 优先尝试规划 1-hop `JumpDown` 到 `WorkFloor`（目标尽量靠近 `self.nest.x`），生成 `Plan[Walk(takeoff), Jump(WorkFloor), Walk(Nest), Sleep]`（占满 `MAX_PLAN_STEPS = 4` 槽故**省略 `Yawn`**；若已在起跳点则省略第一步）。其中 `Walk(takeoff)` 与 `Jump(WorkFloor)` 必须设为 `StepFail::Abort`，防止跳过跳跃后 `Walk(Nest)` 从窗顶浮空走回地面。
   2. 若当前窗顶高于 `520 * s`（单跳够不到 `WorkFloor`）或无合法起跳，则在当前 `WindowTop` 原地 `Plan[Yawn?, Sleep]`，**不覆写 `self.nest`**，且继续保持 `tracked_window`；若睡梦中窗口关闭/最小化/移走，`SupportLost` 唤醒并转入 `Drop`。
@@ -222,7 +224,7 @@ vx    = (p1.x - p0.x) / T                        // 物理像素/秒
 
 承接 R9b（`DROP_OFFSET_Y = 44.0` 已废弃），`Drop` 每拍推进物理速度与位置（物理像素）：
 
-- 常量：`FALL_G = 1800.0 * s`，`MAX_FALL_VY = 1400.0 * s`；拖拽松手初始 `vx = 0`、`vy = (win_vel[1] * s).clamp(0.0, 650.0 * s)`；飞行中断转 `Drop` 继承 `vx` 与 `vy.clamp(-MAX_FALL_VY, MAX_FALL_VY)`。水平速度每拍按固定阻尼 `vx *= (-2.5 * dt).exp()` 衰减；触及左右边界 `[area.x + half_win_w, max_foot_x]` 时 `vx = 0`；上升段（`vy < 0`）触及顶边 `area.y + foot_off_y` 时立即 `vy = vy.max(0.0)` 防吸顶。
+- 逻辑常量：`FALL_G = 1800.0`、`MAX_FALL_VY = 1400.0`（物理计算时分别乘以缩放 `s`）；拖拽松手初始 `vx = 0`、`vy = (win_vel[1] * s).clamp(0.0, 650.0 * s)`；飞行中断转 `Drop` 将 `vx` 与 `vy`（非有限值归零）均钳制到 `[-MAX_FALL_VY * s, MAX_FALL_VY * s]`。水平速度每拍按固定阻尼 `vx *= (-2.5 * dt).exp()` 衰减；触及左右边界 `[area.x + half_win_w, max_foot_x]` 时 `vx = 0`；上升段（`vy < 0`）触及顶边 `area.y + foot_off_y` 时立即 `vy = vy.max(0.0)` 防吸顶。
 - **起落瞬时吸附**：进入 `Drop` 且 `vy >= 0` 时，若存在平台 `p` 满足 `foot_x ∈ [p.safe_l, p.safe_r]` 且 `foot_y ∈ [p.y - round(4.0 * s), p.y + round(2.0 * s)]`，直接吸附到 `p` 进入落地缓冲（`landing_ms = Some(0)`，与 `ACTION_SYSTEM.md` 统一）。
 - **连续扫描防隧穿**：每拍先算 `prev_foot` 与 `next_foot`（`dt <= 0.25s`）。仅当 `vy >= 0`（向下）时，计算穿越时刻 `t_cross = (p.y - prev_foot_y) / (next_foot_y - prev_foot_y)`（相等时取 `1.0`）与插值横坐标 `x_cross = prev_foot_x + (next_foot_x - prev_foot_x) * t_cross`，查找所有满足：
   - `x_cross ∈ [p.safe_l, p.safe_r]`

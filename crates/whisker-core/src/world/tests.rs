@@ -15,6 +15,8 @@ mod perception;
 mod terrain_jump;
 #[cfg(test)]
 mod terrain_jump_edge;
+#[cfg(test)]
+mod terrain_review;
 
 #[cfg(test)]
 mod cases {

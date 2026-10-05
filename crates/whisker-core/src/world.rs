@@ -88,10 +88,11 @@ pub struct Snapshot {
     pub marks: (Option<crate::time::UnixMs>, Option<crate::time::LocalDay>),
 }
 
-/// 双门控失撑宽限状态：记录首次丢失时刻、连续次数、原因及快通道是否确认窗口已消失。
+/// 双门控失撑宽限状态：记录首次丢失时刻、最近计次时刻、连续次数、原因及快通道是否确认窗口已消失。
 #[derive(Debug, Clone, Copy)]
 pub(super) struct SupportLost {
     pub since: MonoMs,
+    pub last_mono: MonoMs,
     pub count: u8,
     pub reason: LostReason,
     pub vanished: bool,
@@ -227,6 +228,9 @@ impl World {
         world.home_area = world.area();
         let area_idx = pick_area_idx(&world.areas, world.rect());
         world.terrain = TerrainMap::new(area_idx, world.home_area, world.rect(), world.scale);
+        if world.pos.y >= crate::behavior::floor_y(&world.home_area, &world.rect()) {
+            world.support = Some(world.terrain.work_floor().id);
+        }
         world
     }
 

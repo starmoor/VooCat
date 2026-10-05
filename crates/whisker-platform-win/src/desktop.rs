@@ -83,7 +83,7 @@ fn visible_once() -> Result<Vec<RawWindow>, TraverseErr> {
                 TraverseErr::Fatal(e)
             }
         })?;
-        if let Some(item) = unsafe { inspect_window(hwnd, shell, self_pid) } {
+        if let Some(item) = unsafe { inspect_window(hwnd, shell, self_pid) }? {
             out.push(item);
         }
         cur = next;
@@ -109,8 +109,8 @@ pub fn window_rect(id: u64) -> io::Result<Option<TrackedWindow>> {
             return Ok(None);
         }
         let mut pid = 0u32;
-        GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        if pid == 0 {
+        let tid = GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        if tid == 0 || pid == 0 {
             return Ok(None);
         }
         let visible = IsWindowVisible(hwnd).as_bool();
@@ -148,7 +148,11 @@ where
     }
 }
 
-unsafe fn inspect_window(hwnd: HWND, shell: HWND, self_pid: u32) -> Option<RawWindow> {
+unsafe fn inspect_window(
+    hwnd: HWND,
+    shell: HWND,
+    self_pid: u32,
+) -> Result<Option<RawWindow>, TraverseErr> {
     unsafe {
         if !IsWindowVisible(hwnd).as_bool()
             || window::is_pet_window(hwnd)
@@ -156,23 +160,27 @@ unsafe fn inspect_window(hwnd: HWND, shell: HWND, self_pid: u32) -> Option<RawWi
             || GetWindowLongPtrW(hwnd, GWL_EXSTYLE) as u32 & WS_EX_TOOLWINDOW.0 != 0
             || is_cloaked(hwnd)
         {
-            return None;
+            return Ok(None);
         }
         let mut pid = 0u32;
-        GetWindowThreadProcessId(hwnd, Some(&mut pid));
+        let tid = GetWindowThreadProcessId(hwnd, Some(&mut pid));
         // 强制排除本进程窗口（如 `settings_dialog.rs` 不带 `WS_EX_TOOLWINDOW`）。
-        if pid == 0 || pid == self_pid {
-            return None;
+        if tid == 0 || pid == 0 || pid == self_pid {
+            return Ok(None);
         }
-        let rect = visible_rect(hwnd).ok()?;
+        let rect = match visible_rect(hwnd) {
+            Ok(r) => r,
+            Err(_) if !IsWindow(Some(hwnd)).as_bool() => return Ok(None),
+            Err(e) => return Err(TraverseErr::Transient(e)),
+        };
         if rect.w <= 0 || rect.h <= 0 {
-            return None;
+            return Ok(None);
         }
         let title = window_text(hwnd);
         if title.is_empty() {
-            return None;
+            return Ok(None);
         }
-        Some(RawWindow {
+        Ok(Some(RawWindow {
             id: hwnd.0 as usize as u64,
             rect,
             title,
@@ -180,7 +188,7 @@ unsafe fn inspect_window(hwnd: HWND, shell: HWND, self_pid: u32) -> Option<RawWi
             pid,
             // 最小化的窗口矩形一般落在屏幕外，位置不可信，未实测。认这个标记，别认矩形。
             minimized: IsIconic(hwnd).as_bool(),
-        })
+        }))
     }
 }
 

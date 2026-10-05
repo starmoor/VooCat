@@ -330,7 +330,11 @@ pub fn sim_windows(opts: &Opts, json: bool) -> io::Result<i32> {
     };
     finish(call(opts, request), json, |v| {
         if v["cleared"].as_bool().unwrap_or(false) {
-            "已清除窗口注入".to_string()
+            if v["refreshed"].as_bool().unwrap_or(true) {
+                "已清除窗口注入".to_string()
+            } else {
+                "已清除窗口注入（刷新真实窗口快照失败，将稍后重试）".to_string()
+            }
         } else {
             format!("已注入 {} 个可见窗口", v["count"].as_u64().unwrap_or(0))
         }

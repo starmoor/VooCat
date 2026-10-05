@@ -71,8 +71,8 @@
 | 密码框焦点 | 后台 MTA 线程用 UI Automation 只读 `IsPassword` 属性，不读内容 | `PasswordFocus` |
 | 空闲时长 | 每拍问一次系统 | `Observe` |
 | 锁屏、解锁、远程连接与断开、睡眠与唤醒 | 窗口消息 | `Lifecycle` |
-| 可见窗口快照（慢通道） | 每 3 秒或前台/复核脏标记时按 Z 序（`GetTopWindow`/`GW_HWNDNEXT`）枚举，排在 `Observe` 前 | `Windows` |
-| 跟踪窗口瞬时矩形（快通道） | 仅在 `tracked_window()` 非空时每 100 毫秒单窗查询，排在 `Observe` 前 | `WindowTracked` |
+| 可见窗口快照（慢通道） | 每 3 秒或前台/复核脏标记时按 Z 序（`GetTopWindow`/`GW_HWNDNEXT`）枚举，位于 `PasswordFocus` 之后、`Observe` 之前 | `Windows` |
+| 跟踪窗口瞬时矩形（快通道） | 仅在 `tracked_window()` 非空时每 100 毫秒单窗查询，位于 `PasswordFocus` 之后、`Observe` 之前 | `WindowTracked` |
 
 - 光标速度拿相隔 8 毫秒到 1 秒的两次采样算。高轮询率的鼠标两拍总在 8 毫秒以内，挨得近的采样先攒着凑够再量，不然速度恒为零，猫永远不盯不追。
 - `Perception` 给出在场状态、活跃度、光标速度、当前焦点、连续工作分钟数。在场状态有活跃、发呆、离开、锁屏、远程断开五种，5 分钟没输入算发呆，15 分钟算离开，锁屏与远程断开优先于空闲时长。
@@ -101,7 +101,7 @@
 - 数值在 `stats.rs`：饥饿、口渴、疲劳、肥胖、开心、健康、肌肉量七个变量按小时速率积分，变量之间线性牵制，睡觉用另一组速率。积分内部切成不超过 5 分钟的小步，补算几小时与逐帧推进结果一致。基因系数让每只猫节奏不同。
 - 姿态在 `pose.rs`：站、坐、趴三种形态，腿、尾、耳、视线、前爪、道具、情绪、项圈与特效强度都是参数。动画层给呼吸、眨眼、视线，行为层改动作部分。
 - 骨骼在 `rig.rs`：`RigPose` 与 `RigBlender` 把 `Pose` 映射为 2D 主动布娃娃骨骼（2-Bone 解析 IK 四肢、四节点尾巴与弹簧惯性混合），渲染管线按 `Pose -> RigPose -> cat::draw_rig_at` 绘制。
-- 拖拽与下落归行为层 `Held`/`Drop`（入口在 `behavior/physical.rs`，重力积分、单向窗顶吸附与缓冲推进在 `behavior/drop.rs`）：左键拖动进入 `Held`，松手进入 `Drop` 受重力下落并执行连续单向扫描（可落在可见窗顶或当前屏 `floor_y`，起落距平台 `[-2, +4] * scale` 时直接贴合），触地后进入 180 毫秒压扁缓冲，并由 `World::landing_fx_ms` 独立驱动 950 毫秒临时地面淡出（扬尘在前 420 毫秒散开）。
+- 拖拽与下落归行为层 `Held`/`Drop`（入口在 `behavior/physical.rs`，重力积分、单向窗顶吸附与缓冲推进在 `behavior/drop.rs`）：左键拖动进入 `Held`，松手进入 `Drop` 受重力下落并执行连续单向扫描（可落在可见窗顶或当前屏 `floor_y`，起落 `foot.y` 相对平台 `[-4, +2] * scale`（四舍五入）时直接贴合），触地后进入 180 毫秒压扁缓冲，并由 `World::landing_fx_ms` 独立驱动 950 毫秒临时地面淡出（扬尘在前 420 毫秒散开）。
 - 说话用 `World::say`，`ms` 毫秒后自己收起，超过 48 字截掉加省略号。睡着时先坐起来再说；大模型隔几秒才接话，那时猫可能已经回窝。
 - 渲染时窗口上方 96 逻辑像素放气泡，下方 192 是猫。气泡过高会缩字号，最矮字号还放不下就顶着窗口上沿，宁可盖住猫。
 - 设计文档：统一动作系统、拎颈拖拽与 `MicroAction` 框架见 `docs/ACTION_SYSTEM.md`（R9b 已实现）；跳跃与窗口地形互动见 `docs/TERRAIN_AND_JUMP.md`（R9c 已实现）。
@@ -154,7 +154,7 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 - 配色包：`voocat.look` 交一张表，`whisker-render` 的 `Look::with_overrides` 合进猫的配色，只认八个颜色名与 `#RRGGBB`。装完与重载后 `apply_mod_look` 换上去，写错的只记日志。键名只有渲染这份，mod 那边不校验，`voocat mod check` 借它验。
 - 钩子与定时器回调出过的错由宿主攒着，运行时每进完一次 mod 取走记进日志。工具调用的错直接交给调用方。
 - 分发：`whisker-mod` 的 `pack.rs` 用 flate2 压缩与算校验和，zip 容器自己读写，只认不加密、不分卷、不用 zip64 的包。解包时每条路径都过检查，先全部解开核对校验和再落盘。`voocat mod import|export` 在 `commands/pack.rs`，装完当场验一遍，验不过撤回并放回旧版。
-- `voocat mod check <目录>` 只装目标那一个目录。`voocat mod list` 与 `voocat mod reload` 经控制通道；`import`、`disable`、`enable` 做完也经它让实例重载。实例一律用 `--id` 选。`voocat sim-tool` 调一个工具，猫自带的与 mod 登记的都行，进实例日志的 `sim-tool` 行。
+- `voocat mod check <目录>` 只装目标那一个目录。`voocat mod list` 与 `voocat mod reload` 经控制通道；`import`、`disable`、`enable` 做完也经它让实例重载。实例一律用 `--id` 选。`voocat sim-tool` 调一个工具，猫自带的与 mod 登记的都行，进实例日志 target 为 `tool` 的 `sim-tool` 日志行。
 
 ## 9. 构建与部署
 
@@ -220,7 +220,7 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 - JSON 递进 Lua 不用 mlua 自带的 serde 转换，走 `sandbox::from_json`：自带的那条把 `null` 变成空指针 userdata，`== nil` 是 false，`state.focus` 这类可空的字段一判就错。现状里给 mod 看的字段名也不能撞 Lua 的关键字，`local` 改成了 `local_time`。
 - `ModHost::check` 只装目标那一个目录，旁边的 mod 不会在检查时被跑一遍。目录名按磁盘上的真实写法找，大小写敲错也对得上，对上之后照样拿真实写法去比清单里的 id。
 - `voocat.look` 是登记期调的，只能查权限，不能走 `begin`，`begin` 会拒掉登记期。
-- 重载 mod 会把定时器从头计时、连续出错计数清零、排着的话清空。重载在主循环上做，`init.lua` 跑多久主循环就停多久；停过一轮钩子会重装。命令行整轮等满 12 秒（管道线程等主循环 4 秒）就按超时回去，已认领的重载照样做完，结果用 `voocat mod list` 看。
+- 重载 mod 会把定时器从头计时、连续出错计数清零、排着的话清空。重载在主循环上做，`init.lua` 跑多久主循环就停多久；停过一轮钩子会重装。命令行等待上限 5 秒（Windows 管道客户端底层 12 秒，管道线程等主循环 4 秒）就按超时回去，已认领的重载照样做完，结果用 `voocat mod list` 看。
 - `commands/pack.rs` 把整个压缩包读进内存，上限 64 MB；解开后的上限在 `PackLimits`。这些是 Rust 这边的缓冲，不受 Lua 的上限管。
 - 解包把条目名里的反斜杠当目录分隔符。Windows PowerShell 5.1 的 `Compress-Archive` 在条目名里写反斜杠，pwsh 7 与别的工具写斜杠，2026-12-15 在 Windows 上实测。`check_name` 自己照拒反斜杠，归一只在 `unpack` 里做，归完再过同一套检查。打包那一侧不放宽：盘上名字里带反斜杠的文件放进包里，对方解开来就成了目录。
 - 运行时的测试夹具把本地时刻钉在下午三点半。headless 平台的时区是 UTC，测试跟着真实钟点走的话，UTC 5 点到 11 点里第一拍的早上好会让断言气泡的测试天天红。

@@ -1,4 +1,4 @@
-//! `voocat settings show|set`：查看或修改音量、静音、开机自启与大模型配置，并通知运行中的实例热重载。
+//! `voocat settings show|set`：查看或修改音量、静音、漫步频率、窗顶地形、开机自启与大模型配置，并通知运行中的实例热重载。
 
 use std::io;
 

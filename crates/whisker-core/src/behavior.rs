@@ -35,7 +35,7 @@ pub(crate) use geom::safe_scale;
 pub use geom::{clamp_point, floor_y, home_nest};
 use geom::{
     clamp_walk_target, grounded_bounds, head_x, head_y, smoothstep, step_toward, step_toward_accum,
-    walk_cycle, within_nuzzle_range,
+    try_current_platform, walk_cycle, within_nuzzle_range,
 };
 use jump::JUMP_COOLDOWN_MS;
 use jump_arc::RecentSurfaces;
@@ -438,8 +438,11 @@ impl BehaviorState {
         let dt = dt_clamped as f32 / 1000.0;
         let p = ctx.perception;
 
-        // 走到一半显示器布局或窗顶边界可能变了，旧目标落在支撑范围外就永远走不到。每拍重新夹一遍。
-        if let ActionPayload::Walk { target, .. } = &mut self.runner.active.payload {
+        // 走到一半显示器布局或窗顶边界可能变了，旧目标落在支撑范围外就永远走不到。
+        // 仅在当前支撑面有效时重夹，避免失撑宽限期内把 Walk.target 覆写为原地而误判抵达。
+        if try_current_platform(ctx).is_some()
+            && let ActionPayload::Walk { target, .. } = &mut self.runner.active.payload
+        {
             *target = clamp_walk_target(*target, ctx);
         }
 

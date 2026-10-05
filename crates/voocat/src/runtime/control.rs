@@ -351,6 +351,7 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
             let refreshed = match app.snapshot() {
                 Ok(list) => {
                     app.snapshot_warned = false;
+                    app.pending_real_snapshot = false;
                     app.last_snapshot = now;
                     if let Err(e) = feed_all(app, Event::Windows(list)) {
                         return error(&format!("恢复真实窗口快照出错：{e}"));
@@ -358,6 +359,7 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
                     true
                 }
                 Err(e) => {
+                    app.pending_real_snapshot = true;
                     app.focus_dirty = true;
                     app.logger
                         .warn("control", &format!("清除窗口注入后刷新快照失败：{e}"));
@@ -371,6 +373,7 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
         } => {
             let count = list.len();
             app.windows_override = Some(list.clone());
+            app.pending_real_snapshot = false;
             app.last_fast_poll = None;
             let _ = app.world.take_terrain_recheck();
             let now = app.clock.mono();

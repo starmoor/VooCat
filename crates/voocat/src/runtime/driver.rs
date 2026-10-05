@@ -274,6 +274,11 @@ impl App {
                     }
                     return Ok(());
                 }
+                if self.world.cover_phase() != CoverPhase::Off
+                    || self.world.perception().password_focus
+                {
+                    return Ok(());
+                }
                 // 规则版的话已经生效。先问一圈 mod，有改写就换掉屏幕上那句，下一帧上屏前就换完；
                 // 再把这件事交给大模型，它可能想再换个说法或顺手做点什么。它被告知的规则版的话是改写后的。
                 let text = match self.mod_speech(&reason, &text) {

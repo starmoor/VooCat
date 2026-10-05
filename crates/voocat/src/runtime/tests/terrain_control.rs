@@ -331,3 +331,61 @@ fn status_support_grace_period_uses_uniform_schema() {
         assert!(grace[field].is_null(), "{field} should be null: {grace}");
     }
 }
+
+#[test]
+fn sim_windows_clear_failure_pauses_fast_poll_until_real_snapshot_succeeds() {
+    let (mut app, _rx) = app(monitors(), Point::new(400, 752), None);
+    let (platform, state) = MockTerrainPlatform::new();
+    let win_rect = Rect::new(300, 600, 500, 300);
+    app.platform = platform;
+
+    let _ = control::handle(
+        &mut app,
+        control::parse(
+            &json!({"cmd": "sim-windows", "windows": [{"id": 55, "pid": 12, "x": 300, "y": 600, "w": 500, "h": 300}]})
+                .to_string(),
+        )
+        .unwrap(),
+    );
+    place_cat_on_window(&mut app, win_rect, MonoMs(1000));
+    assert_eq!(app.world.tracked_window(), Some(55));
+
+    state
+        .lock()
+        .unwrap()
+        .fail_visible
+        .store(true, Ordering::Relaxed);
+    let reply = control::handle(
+        &mut app,
+        control::parse(r#"{"cmd":"sim-windows","clear":true}"#).unwrap(),
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert_eq!(reply["refreshed"], false);
+    assert!(app.windows_override.is_none());
+    assert!(app.pending_real_snapshot);
+
+    // 真实快照尚未成功前，observe 不得拿残留的假窗口 ID 55 去查平台 window_rect。
+    let mut ev1 = Vec::new();
+    app.last_fast_poll = None;
+    app.observe(&mut ev1, MonoMs(1200));
+    assert!(app.pending_real_snapshot);
+    assert_eq!(
+        state
+            .lock()
+            .unwrap()
+            .window_rect_calls
+            .load(Ordering::Relaxed),
+        0
+    );
+
+    // 平台恢复后慢通道刷新成功，清除 pending_real_snapshot 并产出真实 Windows 快照。
+    state
+        .lock()
+        .unwrap()
+        .fail_visible
+        .store(false, Ordering::Relaxed);
+    let mut ev2 = Vec::new();
+    app.observe(&mut ev2, MonoMs(10_000));
+    assert!(!app.pending_real_snapshot);
+    assert!(ev2.iter().any(|e| matches!(e, Event::Windows(_))));
+}

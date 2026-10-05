@@ -31,6 +31,7 @@ impl World {
             self.behavior.reset_clock();
             self.rig_blender.reset();
             self.current_rig = None;
+            self.calibrate_support_after_restore();
         }
         effects
     }
@@ -63,15 +64,58 @@ impl World {
         effects
     }
 
-    /// 单调推进已见到的最大单调时刻（倒退时忽略，不回写）。
     /// 同步内核最近已知的单调时钟（仅向前推进，不触发任何 `dt` 积分），供 `Event::Windows` 或热重载前对齐时间戳。
     pub fn note_mono(&mut self, now: MonoMs) {
         self.bump_mono(now);
     }
 
+    /// 单调推进已见到的最大单调时刻（倒退时忽略，不回写）。
     pub(super) fn bump_mono(&mut self, now: MonoMs) {
         if self.last_mono.is_none_or(|prev| now > prev) {
             self.last_mono = Some(now);
+        }
+    }
+
+    /// 以当前世界快照构造只读 `BehaviorContext` 并可变借用 `self.behavior` 执行回调，避免重复拼装。
+    pub(super) fn with_behavior<R>(
+        &mut self,
+        f: impl FnOnce(&mut BehaviorState, &BehaviorContext<'_>) -> R,
+    ) -> R {
+        let rect = Rect::new(self.pos.x, self.pos.y, self.size.x, self.size.y);
+        let area = self.area();
+        let ctx = BehaviorContext {
+            perception: &self.perception,
+            needs: self.stats.needs(),
+            personality: self.personality,
+            window: rect,
+            work: area,
+            scale: self.scale,
+            peers: &self.peers,
+            terrain: &self.terrain,
+            support: self.support,
+            window_terrain: self.window_terrain,
+        };
+        f(&mut self.behavior, &ctx)
+    }
+
+    /// 完成即时落盘吸附：夹紧位置、发 `MoveWindow`、绑定支撑并按需产出 `dropped` 台词。
+    pub(super) fn finish_immediate_drop(
+        &mut self,
+        snap_pos: Point,
+        landed: LandingEvent,
+        now: Option<MonoMs>,
+        effects: &mut Vec<Effect>,
+    ) {
+        let clamped = self.clamped(snap_pos);
+        if clamped != self.pos {
+            self.pos = clamped;
+            effects.push(Effect::MoveWindow { pos: clamped });
+        }
+        if let Some(cue) = self.on_landing(landed)
+            && let Some(t) = now
+            && let Some(speak) = self.try_emit_flavor(cue, t)
+        {
+            effects.push(speak);
         }
     }
 
@@ -130,29 +174,18 @@ impl World {
         let rect = self.rect();
         let area = self.area();
         let prev_behavior = self.behavior.current;
-        let out = {
-            let ctx = BehaviorContext {
-                perception: &self.perception,
-                needs: self.stats.needs(),
-                personality: self.personality,
-                window: rect,
-                work: area,
-                scale: self.scale,
-                peers: &self.peers,
-                terrain: &self.terrain,
-                support: self.support,
-                window_terrain: self.window_terrain,
-            };
-            if self.cover.is_active()
-                || (self.perception.password_focus && self.behavior.is_physical())
-            {
-                if !self.behavior.is_physical() {
-                    return (effects, None);
-                }
-                self.behavior.tick_physical(mono, dt, &ctx)
+        let cover_active = self.cover.is_active();
+        let pwd_focus = self.perception.password_focus;
+        let Some(out) = self.with_behavior(|behavior, ctx| {
+            if cover_active || (pwd_focus && behavior.is_physical()) {
+                behavior
+                    .is_physical()
+                    .then(|| behavior.tick_physical(mono, dt, ctx))
             } else {
-                self.behavior.tick(mono, dt, &ctx)
+                Some(behavior.tick(mono, dt, ctx))
             }
+        }) else {
+            return (effects, None);
         };
         if let Some(pos) = out.move_to {
             let pos = clamp_point(pos, &area, &rect);
@@ -190,35 +223,11 @@ impl World {
     }
 
     pub(super) fn wake_behavior(&mut self, now: MonoMs) {
-        let ctx = BehaviorContext {
-            perception: &self.perception,
-            needs: self.stats.needs(),
-            personality: self.personality,
-            window: self.rect(),
-            work: self.area(),
-            scale: self.scale,
-            peers: &self.peers,
-            terrain: &self.terrain,
-            support: self.support,
-            window_terrain: self.window_terrain,
-        };
-        self.behavior.wake(now, &ctx);
+        self.with_behavior(|behavior, ctx| behavior.wake(now, ctx));
     }
 
-    pub(super) fn perform_behavior(&mut self, behavior: Behavior, now: MonoMs) {
-        let ctx = BehaviorContext {
-            perception: &self.perception,
-            needs: self.stats.needs(),
-            personality: self.personality,
-            window: self.rect(),
-            work: self.area(),
-            scale: self.scale,
-            peers: &self.peers,
-            terrain: &self.terrain,
-            support: self.support,
-            window_terrain: self.window_terrain,
-        };
-        self.behavior.perform(behavior, now, &ctx);
+    pub(super) fn perform_behavior(&mut self, target: Behavior, now: MonoMs) {
+        self.with_behavior(|behavior, ctx| behavior.perform(target, now, ctx));
     }
 
     /// 朝向只有一个事实源：发呆与盯着鼠标时是动画层跟着光标转出来的方向，行为层拿它算头的位置；

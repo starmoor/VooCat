@@ -173,6 +173,8 @@ struct App {
     clock_override: Option<(i32, MonoMs)>,
     /// 测试注入的可见窗口列表（Z 序从前到后），优先于慢通道快照与快通道单窗查询。
     windows_override: Option<Vec<whisker_core::perceive::WindowInfo>>,
+    /// 清除窗口注入后若真实快照尚未刷新成功，暂缓用残留伪造 ID 调平台 `window_rect`。
+    pending_real_snapshot: bool,
     /// 测试注入的密码框焦点开关，优先于 UI Automation 查询。
     password_override: Option<bool>,
     /// 上次查密码框焦点的单调时刻与结果，变了才发事件。
@@ -196,7 +198,7 @@ struct App {
     last_save: MonoMs,
     /// 装着的 mod 与它们的现状快照。一个都没装时所有入口都是空操作。
     mods: mods::Mods,
-    /// 音量与静音设置。
+    /// 应用设置（音量、静音、漫步频率与窗顶地形开关）。
     settings: crate::settings::AppSettings,
     /// 当前人设，设置面板热重载大模型时复用。
     persona: context::Persona,
@@ -448,6 +450,7 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         focus_override: None,
         clock_override: None,
         windows_override: None,
+        pending_real_snapshot: false,
         password_override: None,
         last_password_check: MonoMs(0),
         last_password_focus: false,

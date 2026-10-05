@@ -58,17 +58,7 @@ impl World {
                     &self.terrain,
                     scale,
                 ) {
-                    let clamped = self.clamped(snap_pos);
-                    if clamped != self.pos {
-                        self.pos = clamped;
-                        effects.push(Effect::MoveWindow { pos: clamped });
-                    }
-                    if let Some(cue) = self.on_landing(landed)
-                        && let Some(now) = self.last_mono
-                        && let Some(speak) = self.try_emit_flavor(cue, now)
-                    {
-                        effects.push(speak);
-                    }
+                    self.finish_immediate_drop(snap_pos, landed, self.last_mono, &mut effects);
                 }
                 effects
             }
@@ -286,6 +276,11 @@ impl World {
                     // 气泡的截止时刻会落在菜单打开之前，那句话一帧都显示不出来。
                     self.wake_behavior(now);
                     self.behavior.note_action(action, now);
+                    if self.cover.is_active() || self.perception.password_focus {
+                        self.stats.apply(action);
+                        self.sync_password_cover(now);
+                        return vec![];
+                    }
                     let effect = self.react(action);
                     return vec![effect];
                 }

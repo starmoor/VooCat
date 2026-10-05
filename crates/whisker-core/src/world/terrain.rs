@@ -101,19 +101,8 @@ impl World {
             return Err("捂眼或密码框聚焦期间无法跳跃");
         }
         self.sync_terrain_only(false, now);
-        let ctx = BehaviorContext {
-            perception: &self.perception,
-            needs: self.stats.needs(),
-            personality: self.personality,
-            window: self.rect(),
-            work: self.area(),
-            scale: self.scale,
-            peers: &self.peers,
-            terrain: &self.terrain,
-            support: self.support,
-            window_terrain: self.window_terrain,
-        };
-        let res = self.behavior.request_jump(target_window_id, now, &ctx);
+        let res =
+            self.with_behavior(|behavior, ctx| behavior.request_jump(target_window_id, now, ctx));
         if res.is_ok() {
             self.current_rig = None;
         }
@@ -140,6 +129,32 @@ impl World {
             || (self.terrain.scale() - scale).abs() > 1e-4
     }
 
+    fn reset_terrain_state(&mut self, clear_history: bool) {
+        self.clear_support();
+        self.terrain_recheck = false;
+        self.behavior.clear_recent_surfaces();
+        if clear_history {
+            self.terrain.clear_history();
+        }
+    }
+
+    /// 跨屏或布局复位后的落地收敛：仅放行仍在空中下落的 `Drop`（180ms 落地缓冲期仍需重新绑定或下落）。
+    fn settle_or_drop_after_reset(&mut self, in_flight: bool, now: Option<MonoMs>) -> Vec<Effect> {
+        let airborne_drop =
+            self.behavior.current == Behavior::Drop && !self.behavior.requires_support();
+        if self.onboard.is_some() || self.behavior.is_held() || airborne_drop {
+            return Vec::new();
+        }
+        let rect = self.rect();
+        let area = self.area();
+        if rect.y >= floor_y(&area, &rect) && !in_flight {
+            self.support = Some(self.terrain.work_floor().id);
+            Vec::new()
+        } else {
+            self.enter_support_lost_drop(now)
+        }
+    }
+
     /// 仅在跨屏、布局/窗口尺寸/缩放变化或 `force` 时重建地形；跨屏时顺带清空旧支撑与防往返历史。
     /// 返回是否发生了 `area_idx` 切换。
     pub(super) fn sync_terrain_only(&mut self, force: bool, now: MonoMs) -> bool {
@@ -148,10 +163,7 @@ impl World {
         let area = self.areas.get(idx).copied().unwrap_or(self.work);
         let s = safe_scale(self.scale);
         if idx != self.terrain.area_idx() {
-            self.clear_support();
-            self.terrain_recheck = false;
-            self.behavior.clear_recent_surfaces();
-            self.terrain.clear_history();
+            self.reset_terrain_state(true);
             self.rebuild_terrain(now);
             return true;
         }
@@ -161,27 +173,16 @@ impl World {
         false
     }
 
-    /// 同步工作区与地形；若发生跨屏且当前非 `Held`/`Drop`，在悬空或飞行中切入 `Drop`，在地面则绑定 `WorkFloor`。
+    /// 同步工作区与地形；若发生跨屏且当前非 `Held`/空中 `Drop`，在悬空或飞行中切入 `Drop`，在地面则绑定 `WorkFloor`。
     pub(super) fn sync_area_and_terrain(&mut self, force: bool, now: MonoMs) -> Vec<Effect> {
-        let crossed = self.sync_terrain_only(force, now);
-        if crossed
-            && self.onboard.is_none()
-            && !self.behavior.is_held()
-            && self.behavior.current != Behavior::Drop
-        {
-            let rect = self.rect();
-            let area = self.area();
-            if rect.y >= floor_y(&area, &rect) && !self.behavior.is_jump_in_flight() {
-                self.support = Some(self.terrain.work_floor().id);
-            } else {
-                return self.enter_support_lost_drop(Some(now));
-            }
+        if self.sync_terrain_only(force, now) {
+            return self.settle_or_drop_after_reset(self.behavior.is_jump_in_flight(), Some(now));
         }
         Vec::new()
     }
 
     /// `Event::Layout` 后的地形与支撑复位：跨屏、尺寸/缩放变化、原本站在窗顶或正处于跳跃飞行中时清空旧支撑与历史，
-    /// 并使用 `self.last_mono`（而非伪造 `MonoMs(0)`）处理悬空 `Drop` 或重新绑定 `WorkFloor`。
+    /// 仅保留新 `WorkFloor` 等待慢通道 `terrain_recheck` 回填，并使用 `self.last_mono` 处理悬空 `Drop` 或重新绑定 `WorkFloor`。
     pub(super) fn handle_layout_terrain(
         &mut self,
         was_on_window_top: bool,
@@ -195,28 +196,21 @@ impl World {
         let crossed = idx != self.terrain.area_idx();
         let dims_changed = self.terrain_dims_changed(area, rect, s);
         let should_reset = crossed || dims_changed || was_on_window_top || was_in_flight;
+        let now = self.last_mono.unwrap_or_default();
         if should_reset {
-            self.clear_support();
-            self.terrain_recheck = false;
-            self.behavior.clear_recent_surfaces();
-            self.terrain.clear_history();
+            self.reset_terrain_state(true);
         }
-        self.rebuild_terrain(self.last_mono.unwrap_or_default());
         if should_reset && self.window_terrain {
+            // 布局/DPI 变更瞬间不拿旧坐标快照重建窗顶平台，避免误吸回过期窗口。
+            self.terrain.rebuild(idx, area, rect, s, &[], now);
             self.terrain_recheck = true;
+        } else {
+            self.rebuild_terrain(now);
         }
         let should_drop =
             crossed || was_on_window_top || was_in_flight || (dims_changed && had_support);
-        if should_drop
-            && self.onboard.is_none()
-            && !self.behavior.is_held()
-            && self.behavior.current != Behavior::Drop
-        {
-            if rect.y >= floor_y(&area, &rect) && !was_in_flight {
-                self.support = Some(self.terrain.work_floor().id);
-            } else {
-                return self.enter_support_lost_drop(self.last_mono);
-            }
+        if should_drop {
+            return self.settle_or_drop_after_reset(was_in_flight, self.last_mono);
         }
         Vec::new()
     }
@@ -321,7 +315,8 @@ impl World {
         }
         let (segs, has_above) = self.terrain.clip_tracked_window(surf, tw.rect);
         self.terrain.apply_tracked_update(surf, tw.rect, &segs, now);
-        if (dx != 0 || dy != 0) && has_above {
+        if (dx != 0 || dy != 0 || tw.rect.w != prev_rect.w || tw.rect.h != prev_rect.h) && has_above
+        {
             self.terrain_recheck = true;
         }
         if let Some(mv) = self.apply_support_rect(surf, prev_rect, tw.rect, has_above, false, now) {
@@ -366,7 +361,6 @@ impl World {
             }
             let (unocc_l, unocc_r) = unoccluded_safe_x(new_rect, area, rect, s);
             if has_above
-                && new_rect.w >= prev_rect.w
                 && desired_fx >= unocc_l
                 && desired_fx <= unocc_r
                 && !p.contains_x(desired_fx)
@@ -448,15 +442,27 @@ impl World {
                 } else {
                     reason
                 };
+                // 同一 `mono` 上快慢通道叠加只计一次观测，防止单拍抖动直接打满 `COYOTE_LOST_MIN_MISSES`。
+                let newer = now > prev.last_mono;
                 Some(SupportLost {
                     since: prev.since,
-                    count: prev.count.saturating_add(1),
+                    last_mono: if newer { now } else { prev.last_mono },
+                    count: if newer {
+                        prev.count.saturating_add(1)
+                    } else {
+                        prev.count
+                    },
                     reason: merged,
-                    vanished,
+                    vanished: if newer {
+                        vanished
+                    } else {
+                        prev.vanished || vanished
+                    },
                 })
             }
             None => Some(SupportLost {
                 since: now,
+                last_mono: now,
                 count: 1,
                 reason,
                 vanished,
@@ -505,26 +511,14 @@ impl World {
         let mut effects = Vec::new();
         if let Some((snap_pos, landed)) = self.behavior.start_drop(now, rect, &self.terrain, scale)
         {
-            let clamped = self.clamped(snap_pos);
-            if clamped != self.pos {
-                self.pos = clamped;
-                effects.push(Effect::MoveWindow { pos: clamped });
-            }
-            if let Some(cue) = self.on_landing(landed)
-                && let Some(t) = now
-                && let Some(speak) = self.try_emit_flavor(cue, t)
-            {
-                effects.push(speak);
-            }
+            self.finish_immediate_drop(snap_pos, landed, now, &mut effects);
         }
         effects
     }
 
-    /// `World::restore` 后的支撑校准：若读档位置高于 `WorkFloor` 且不在任何平台吸附带内，切入 `Drop` 避免滞空。
+    /// `World::restore` 或开箱结束后的支撑校准：若位置高于 `WorkFloor` 且不在任何平台吸附带内，切入 `Drop` 避免滞空。
     pub(super) fn calibrate_support_after_restore(&mut self) {
-        self.clear_support();
-        self.terrain_recheck = false;
-        self.behavior.clear_recent_surfaces();
+        self.reset_terrain_state(false);
         let now = self.last_mono.unwrap_or_default();
         self.sync_terrain_only(true, now);
         let rect = self.rect();
@@ -536,6 +530,9 @@ impl World {
         } else if let Some(p) = self.terrain.snap_on_entry(foot) {
             self.support = Some(p.id);
             self.support_rect = self.terrain.window_rect_of(p.id);
+            let snapped = self.clamped(foot_to_win(Point::new(p.clamp_x(foot.x), p.y), &rect, s));
+            self.pos = snapped;
+            self.prev_pos = snapped;
         } else if self.onboard.is_none() {
             // 上方已排除 `foot.y >= wf.y` 与 `snap_on_entry`，此处必定进入悬空 `Drop`。
             let _ = self
