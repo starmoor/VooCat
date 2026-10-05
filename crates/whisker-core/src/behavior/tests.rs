@@ -1,5 +1,10 @@
 //! 行为层：决定猫此刻在做什么、往哪走、摆什么姿势的单元测试。
 use super::*;
+use crate::{
+    perceive::Perception,
+    stats::{Needs, Personality},
+    terrain::JumpEnvelope,
+};
 
 #[cfg(test)]
 mod cases {

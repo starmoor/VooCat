@@ -8,7 +8,7 @@ use crate::{
     behavior::{ActionPayload, PlanStep, StepFail, WalkPurpose, floor_y},
     stats::{Delta, Stat},
     terrain::{
-        JUMP_UP_MAX_Y, JumpEnvelope, JumpRoute, SURFACE_STABLE_MS, SurfaceId,
+        JUMP_UP_MAX_Y, JumpEnvelope, JumpRoute, RouteQuery, SURFACE_STABLE_MS, SurfaceId,
         USE_FIXED_DEV_ENVELOPE, foot_to_win, padded_blocker_x, plan_jump_route_to, win_to_foot,
     },
 };
@@ -341,18 +341,17 @@ fn jump_route_rejects_empty_and_keeps_fallback_when_prefer_x_blocked() {
     place_cat_on_rect(&mut w, 700, 620, &mut t);
     let cur = w.support_platform().expect("应在 perch 窗顶");
     let floor_id = w.terrain().work_floor().id;
-    let route = plan_jump_route_to(
-        w.terrain(),
-        &w.perception().windows,
-        &cur,
-        700,
-        floor_id,
-        Some(1200),
-        MonoMs(t),
-        false,
-        JumpEnvelope::DEV_FIXED,
-    )
-    .expect("prefer_x 落入右侧障碍窗时应保留左侧可达边");
+    let q = RouteQuery {
+        terrain: w.terrain(),
+        windows: &w.perception().windows,
+        cur,
+        cur_foot_x: 700,
+        now: MonoMs(t),
+        require_stable: false,
+        env: JumpEnvelope::DEV_FIXED,
+    };
+    let route = plan_jump_route_to(q, floor_id, Some(1200))
+        .expect("prefer_x 落入右侧障碍窗时应保留左侧可达边");
     let (pad_l, _) = padded_blocker_x(perch, 1.0);
     assert!(route.last().land_x <= pad_l);
 }

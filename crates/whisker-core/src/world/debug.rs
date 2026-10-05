@@ -9,7 +9,7 @@ use crate::{
     geom::{Point, Rect},
     stats::{Needs, Personality},
     terrain::{
-        APEX_CLEARANCE, JumpEnvelope, MAX_JUMP_HOPS, MIN_STEP_HEIGHT, SurfaceId,
+        APEX_CLEARANCE, JumpEnvelope, MAX_JUMP_HOPS, MIN_STEP_HEIGHT, RouteQuery, SurfaceId,
         USE_FIXED_DEV_ENVELOPE, foot_off_y, plan_jump_routes_with_max_hops, scale_px, win_to_foot,
     },
     time::MonoMs,
@@ -272,18 +272,17 @@ impl World {
             && self.window_terrain
             && !self.do_not_disturb
         {
-            let routes = plan_jump_routes_with_max_hops(
-                &self.terrain,
-                &self.perception.windows,
-                &cur,
-                foot.x,
-                None,
-                None,
+            let q = RouteQuery {
+                terrain: &self.terrain,
+                windows: &self.perception.windows,
+                cur,
+                cur_foot_x: foot.x,
                 now,
-                false,
-                self.effective_jump_envelope(),
-                self.effective_max_jump_hops(),
-            );
+                require_stable: false,
+                env: self.effective_jump_envelope(),
+            };
+            let routes =
+                plan_jump_routes_with_max_hops(q, None, None, self.effective_max_jump_hops());
             let reachable_ids: Vec<SurfaceId> =
                 routes.iter().map(|r| r.route.last().target).collect();
             let highest = routes

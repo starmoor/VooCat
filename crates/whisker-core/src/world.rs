@@ -2,7 +2,7 @@
 //! 管窗口不跑出工作区、透明处点击穿透、拖动、呼吸眨眼与看向光标；
 //! R2 起还养着一个感知状态机，把传感器事件攒成“现在是什么情况”；
 //! R3 起由 `Observe` 推进数值与心思，并由 `Observe`/`Tick` 共享的单调水位入口推进动作与微动作层。
-//! 子模块导航：事件分发 `events`、调试覆写与诊断 `debug`、辅助步进与裁剪 `helpers`、帧率与姿态合成 `pose`、窗口地形与双速随窗跟踪 `terrain`。
+//! 子模块导航：事件分发 `events`、调试覆写与诊断 `debug`、辅助步进与裁剪 `helpers`、帧率与姿态合成 `pose`、窗口地形与布局复位 `terrain`、窗顶支撑跟踪与失撑恢复 `support`。
 
 use crate::{
     anim::Anim,
@@ -30,6 +30,7 @@ mod debug;
 mod events;
 mod helpers;
 mod pose;
+mod support;
 mod terrain;
 pub use debug::{DebugOverrides, DebugPatch, MAX_DEBUG_JUMP_HOPS, TerrainDebugSummary};
 pub use helpers::fit_speech;

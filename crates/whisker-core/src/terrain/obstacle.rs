@@ -425,46 +425,48 @@ fn outside_jump_down_candidate(
 }
 
 /// 统一按窗口障碍约束重映射单跳候选：地面跳上窗改为窗外起跳，跳下改为从窗缘落到窗外安全区。
-#[allow(clippy::too_many_arguments)]
 pub fn remap_jump_candidate_with_obstacles(
-    terrain: &TerrainMap,
-    windows: &[WindowInfo],
-    cur: &Platform,
-    cur_foot_x: i32,
+    q: RouteQuery<'_>,
     cand: JumpCandidate,
     prefer_x: Option<i32>,
-    now: MonoMs,
-    require_stable: bool,
-    env: JumpEnvelope,
 ) -> Option<JumpCandidate> {
-    let s = terrain.scale();
-    if cur.id.is_work_floor() && !cand.target.is_work_floor() {
-        let blockers = blocking_windows(windows, terrain.area(), terrain.window(), s);
+    let s = q.terrain.scale();
+    if q.cur.id.is_work_floor() && !cand.target.is_work_floor() {
+        let blockers = blocking_windows(q.windows, q.terrain.area(), q.terrain.window(), s);
         let Some(blocker) = blockers.iter().copied().find(|b| b.id == cand.target) else {
             return Some(cand);
         };
-        if enclosing_blocking_window(&blockers, cur_foot_x, s)
+        if enclosing_blocking_window(&blockers, q.cur_foot_x, s)
             .is_some_and(|enc| enc.id == blocker.id)
         {
             return Some(cand);
         }
         return outside_jump_candidate_with_envelope(
-            terrain,
+            q.terrain,
             &blockers,
             blocker,
-            cur_foot_x,
-            now,
-            require_stable,
-            env,
+            q.cur_foot_x,
+            q.now,
+            q.require_stable,
+            q.env,
         );
     }
     if cand.kind == JumpKind::JumpDown {
-        let dst = terrain
+        let dst = q
+            .terrain
             .platforms()
             .iter()
             .copied()
             .find(|p| p.id == cand.target && p.seg == cand.target_seg)?;
-        return outside_jump_down_candidate(terrain, windows, cur, &dst, cur_foot_x, prefer_x, env);
+        return outside_jump_down_candidate(
+            q.terrain,
+            q.windows,
+            &q.cur,
+            &dst,
+            q.cur_foot_x,
+            prefer_x,
+            q.env,
+        );
     }
     Some(cand)
 }

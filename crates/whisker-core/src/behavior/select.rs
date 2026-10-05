@@ -515,18 +515,11 @@ impl BehaviorState {
                 &ctx.window,
                 ctx.scale,
             );
-            let env = obstacle::jump_envelope(ctx);
             if let Some(cur) = try_current_platform(ctx)
                 && let Some(route) = plan_jump_route_to_with_max_hops(
-                    ctx.terrain,
-                    &ctx.perception.windows,
-                    &cur,
-                    cur_foot.x,
+                    obstacle::route_query(ctx, cur, cur_foot.x, now, true),
                     ctx.terrain.work_floor().id,
                     Some(nest_foot.x),
-                    now,
-                    true,
-                    env,
                     ctx.max_jump_hops,
                 )
                 && self.begin_jump_route(

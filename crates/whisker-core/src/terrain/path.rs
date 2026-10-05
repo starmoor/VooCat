@@ -50,35 +50,43 @@ pub struct PlannedJumpRoute {
     pub total_dist: i64,
 }
 
-/// 枚举从 `cur` 出发、经窗口障碍重映射与抛物线校验后的合法 1-hop 候选（按目标段去重）。
-#[allow(clippy::too_many_arguments)]
-pub fn reachable_remapped_jumps(
-    terrain: &TerrainMap,
-    windows: &[WindowInfo],
-    cur: &Platform,
-    cur_foot_x: i32,
-    prefer_x: Option<i32>,
-    now: MonoMs,
-    require_stable: bool,
-    env: JumpEnvelope,
-) -> Vec<JumpCandidate> {
-    let s = terrain.scale();
-    let area_top = terrain.area().y;
-    let mut out: Vec<JumpCandidate> = Vec::new();
-    for raw in
-        terrain.reachable_jumps_with_envelope(cur, cur_foot_x, now, require_stable, prefer_x, env)
-    {
-        let Some(c) = remap_jump_candidate_with_obstacles(
-            terrain,
-            windows,
+/// 跳跃候选重映射与多跳路由查询上下文。
+#[derive(Debug, Clone, Copy)]
+pub struct RouteQuery<'a> {
+    pub terrain: &'a TerrainMap,
+    pub windows: &'a [WindowInfo],
+    pub cur: Platform,
+    pub cur_foot_x: i32,
+    pub now: MonoMs,
+    pub require_stable: bool,
+    pub env: JumpEnvelope,
+}
+
+impl RouteQuery<'_> {
+    /// 以新的起点平台与脚底横坐标派生子查询，其余环境条件不变。
+    pub fn at(self, cur: Platform, cur_foot_x: i32) -> Self {
+        Self {
             cur,
             cur_foot_x,
-            raw,
-            prefer_x,
-            now,
-            require_stable,
-            env,
-        ) else {
+            ..self
+        }
+    }
+}
+
+/// 枚举从 `q.cur` 出发、经窗口障碍重映射与抛物线校验后的合法 1-hop 候选（按目标段去重）。
+pub fn reachable_remapped_jumps(q: RouteQuery<'_>, prefer_x: Option<i32>) -> Vec<JumpCandidate> {
+    let s = q.terrain.scale();
+    let area_top = q.terrain.area().y;
+    let mut out: Vec<JumpCandidate> = Vec::new();
+    for raw in q.terrain.reachable_jumps_with_envelope(
+        &q.cur,
+        q.cur_foot_x,
+        q.now,
+        q.require_stable,
+        prefer_x,
+        q.env,
+    ) {
+        let Some(c) = remap_jump_candidate_with_obstacles(q, raw, prefer_x) else {
             continue;
         };
         if out
@@ -88,7 +96,7 @@ pub fn reachable_remapped_jumps(
             continue;
         }
         if solve_parabola(
-            Point::new(c.takeoff_x, cur.y),
+            Point::new(c.takeoff_x, q.cur.y),
             Point::new(c.land_x, c.land_y),
             area_top,
             s,
@@ -109,54 +117,29 @@ struct RouteNode {
     leg: JumpCandidate,
 }
 
-/// 计算从 `cur` 到当前地形中所有可达平台段的最优连续跳跃路线（按 `(跳数, 总水平距离, 平台序号)` 升序）。
+/// 计算从 `q.cur` 到当前地形中所有可达平台段的最优连续跳跃路线（按 `(跳数, 总水平距离, 平台序号)` 升序）。
 /// 若指定 `prefer_target` 与 `prefer_x`，仅对进入 `prefer_target` 的那一跳应用 `prefer_x` 落点偏好。
-#[allow(clippy::too_many_arguments)]
 pub fn plan_jump_routes(
-    terrain: &TerrainMap,
-    windows: &[WindowInfo],
-    cur: &Platform,
-    cur_foot_x: i32,
+    q: RouteQuery<'_>,
     prefer_target: Option<SurfaceId>,
     prefer_x: Option<i32>,
-    now: MonoMs,
-    require_stable: bool,
-    env: JumpEnvelope,
 ) -> Vec<PlannedJumpRoute> {
-    plan_jump_routes_with_max_hops(
-        terrain,
-        windows,
-        cur,
-        cur_foot_x,
-        prefer_target,
-        prefer_x,
-        now,
-        require_stable,
-        env,
-        MAX_JUMP_HOPS,
-    )
+    plan_jump_routes_with_max_hops(q, prefer_target, prefer_x, MAX_JUMP_HOPS)
 }
 
-/// 计算从 `cur` 到所有可达平台段的最优连续跳跃路线，并按 `max_hops.max(1)` 限制最大跳数。
-#[allow(clippy::too_many_arguments)]
+/// 计算从 `q.cur` 到所有可达平台段的最优连续跳跃路线，并按 `max_hops.max(1)` 限制最大跳数。
 pub fn plan_jump_routes_with_max_hops(
-    terrain: &TerrainMap,
-    windows: &[WindowInfo],
-    cur: &Platform,
-    cur_foot_x: i32,
+    q: RouteQuery<'_>,
     prefer_target: Option<SurfaceId>,
     prefer_x: Option<i32>,
-    now: MonoMs,
-    require_stable: bool,
-    env: JumpEnvelope,
     max_hops: usize,
 ) -> Vec<PlannedJumpRoute> {
     let hop_cap = max_hops.max(1);
-    let platforms = terrain.platforms();
+    let platforms = q.terrain.platforms();
     let n = platforms.len().min(MAX_PLATFORMS);
     let Some(start) = platforms[..n]
         .iter()
-        .position(|p| p.id == cur.id && p.seg == cur.seg)
+        .position(|p| p.id == q.cur.id && p.seg == q.cur.seg)
     else {
         return Vec::new();
     };
@@ -185,38 +168,20 @@ pub fn plan_jump_routes_with_max_hops(
         if hops >= hop_cap {
             continue;
         }
-        let from_plat = &platforms[u];
         let from_x = if u == start {
-            cur_foot_x
+            q.cur_foot_x
         } else {
-            nodes[u].map_or(cur_foot_x, |nd| nd.leg.land_x)
+            nodes[u].map_or(q.cur_foot_x, |nd| nd.leg.land_x)
         };
-        let mut edges = reachable_remapped_jumps(
-            terrain,
-            windows,
-            from_plat,
-            from_x,
-            None,
-            now,
-            require_stable,
-            env,
-        );
+        let step_q = q.at(platforms[u], from_x);
+        let mut edges = reachable_remapped_jumps(step_q, None);
         if let (Some(pt), Some(px)) = (prefer_target, prefer_x)
             && edges.iter().any(|c| c.target == pt)
         {
-            let preferred: Vec<JumpCandidate> = reachable_remapped_jumps(
-                terrain,
-                windows,
-                from_plat,
-                from_x,
-                Some(px),
-                now,
-                require_stable,
-                env,
-            )
-            .into_iter()
-            .filter(|c| c.target == pt)
-            .collect();
+            let preferred: Vec<JumpCandidate> = reachable_remapped_jumps(step_q, Some(px))
+                .into_iter()
+                .filter(|c| c.target == pt)
+                .collect();
             if !preferred.is_empty() {
                 edges.retain(|c| {
                     c.target != pt || !preferred.iter().any(|p| p.target_seg == c.target_seg)
@@ -280,66 +245,30 @@ pub fn plan_jump_routes_with_max_hops(
     out
 }
 
-/// 规划从 `cur` 到指定目标 `SurfaceId` 的最优连续跳跃路线。
-#[allow(clippy::too_many_arguments)]
+/// 规划从 `q.cur` 到指定目标 `SurfaceId` 的最优连续跳跃路线。
 pub fn plan_jump_route_to(
-    terrain: &TerrainMap,
-    windows: &[WindowInfo],
-    cur: &Platform,
-    cur_foot_x: i32,
+    q: RouteQuery<'_>,
     target: SurfaceId,
     prefer_x: Option<i32>,
-    now: MonoMs,
-    require_stable: bool,
-    env: JumpEnvelope,
 ) -> Option<JumpRoute> {
-    plan_jump_route_to_with_max_hops(
-        terrain,
-        windows,
-        cur,
-        cur_foot_x,
-        target,
-        prefer_x,
-        now,
-        require_stable,
-        env,
-        MAX_JUMP_HOPS,
-    )
+    plan_jump_route_to_with_max_hops(q, target, prefer_x, MAX_JUMP_HOPS)
 }
 
-/// 规划从 `cur` 到指定目标 `SurfaceId` 的最优连续跳跃路线，并按 `max_hops.max(1)` 限制最大跳数。
-#[allow(clippy::too_many_arguments)]
+/// 规划从 `q.cur` 到指定目标 `SurfaceId` 的最优连续跳跃路线，并按 `max_hops.max(1)` 限制最大跳数。
 pub fn plan_jump_route_to_with_max_hops(
-    terrain: &TerrainMap,
-    windows: &[WindowInfo],
-    cur: &Platform,
-    cur_foot_x: i32,
+    q: RouteQuery<'_>,
     target: SurfaceId,
     prefer_x: Option<i32>,
-    now: MonoMs,
-    require_stable: bool,
-    env: JumpEnvelope,
     max_hops: usize,
 ) -> Option<JumpRoute> {
-    plan_jump_routes_with_max_hops(
-        terrain,
-        windows,
-        cur,
-        cur_foot_x,
-        Some(target),
-        prefer_x,
-        now,
-        require_stable,
-        env,
-        max_hops,
-    )
-    .into_iter()
-    .filter(|pr| pr.route.last().target == target)
-    .min_by_key(|pr| {
-        let pref = prefer_x.map_or(0, |px| {
-            (i64::from(pr.route.last().land_x) - i64::from(px)).abs()
-        });
-        (pr.route.len(), pref, pr.total_dist)
-    })
-    .map(|pr| pr.route)
+    plan_jump_routes_with_max_hops(q, Some(target), prefer_x, max_hops)
+        .into_iter()
+        .filter(|pr| pr.route.last().target == target)
+        .min_by_key(|pr| {
+            let pref = prefer_x.map_or(0, |px| {
+                (i64::from(pr.route.last().land_x) - i64::from(px)).abs()
+            });
+            (pr.route.len(), pref, pr.total_dist)
+        })
+        .map(|pr| pr.route)
 }

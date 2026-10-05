@@ -1,7 +1,7 @@
 //! 行为层：决定猫此刻在做什么、往哪走、摆什么姿势，是规则版的行为层。
 //! 输入是感知现状、数值与时间，输出是行为、窗口该挪到哪、这一帧的姿态、气泡与待门控 `Flavor` 台词提示。
 //! mod 与大模型在它上面加东西，不是替掉它。
-//! 子模块导航：契约 `spec`、状态 `state`、进入/步进 `step`、仲裁 `select`、调制 `modulate`、权重与调试 `weights`、游走 `wander`、探头 `peek`、几何 `geom`、物理 `physical`/`drop`/`jump`/`jump_arc`、姿态 `poses`、微动作 `micro`/`micro_specs`/`micro_poses`。
+//! 子模块导航：类型 `types`、契约 `spec`、状态 `state`、进入 `enter`、步进 `step`、仲裁 `select`、调制 `modulate`、权重与调试 `weights`、游走 `wander`、探头 `peek`、避障 `obstacle`、穿行 `pass`、视线 `gaze`、几何 `geom`、物理 `physical`/`drop`/`jump`/`jump_exec`/`jump_arc`、姿态 `poses`、微动作 `micro`/`micro_specs`/`micro_poses`。
 
 use std::f32::consts::{PI, TAU};
 
@@ -9,17 +9,19 @@ use crate::{
     anim::{INTERACT_DWELL_MS, INTERACT_RANGE},
     event::PeerCat,
     geom::{Point, Rect},
-    perceive::Perception,
     pose::{BodyMode, CAT_TOP, Emotion, HEAD_CENTER, Pose, Prop},
-    stats::{Action, Needs, Personality},
-    terrain::{JumpEnvelope, SurfaceId, TerrainMap},
+    stats::Action,
+    terrain::{SurfaceId, TerrainMap},
     time::MonoMs,
 };
 
 mod drop;
+mod enter;
+mod gaze;
 mod geom;
 mod jump;
 mod jump_arc;
+mod jump_exec;
 pub mod micro;
 mod micro_poses;
 mod micro_specs;
@@ -33,6 +35,7 @@ mod select;
 pub mod spec;
 pub mod state;
 mod step;
+mod types;
 mod wander;
 mod weights;
 pub(super) use crate::terrain::FALL_G;
@@ -59,71 +62,12 @@ pub use state::{
     JumpState, LandingEvent, MAX_PLAN_STEPS, PeekState, PlanStep, SpeechCue, StepFail, TickOutput,
     WalkPurpose,
 };
+pub use types::{Behavior, Bubble, Context, care_behavior};
 use wander::WANDER_RARE_MIN_MS;
 pub use wander::WanderFrequency;
 pub use weights::{
     ActionWeights, AmbientAction, AmbientPoolDebug, AmbientSlotStatus, USE_FIXED_DEV_WEIGHTS,
 };
-
-/// 猫在做的事。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Behavior {
-    /// 趴在窝里睡。
-    Sleep,
-    /// 醒着但没事：站着或坐着，看鼠标，眨眼。
-    Idle,
-    /// 沿地面或当前窗顶平台走向某个点。
-    Walk,
-    /// 盯着鼠标，兴趣在涨。
-    Watch,
-    /// 追鼠标。
-    ChaseCursor,
-    /// 追同伴猫。
-    ChasePeer,
-    /// 扑一下。
-    Pounce,
-    /// 掏出小键盘，主人敲它也敲。
-    Type,
-    /// 睡醒伸懒腰。
-    Stretch,
-    /// 看到同伴猫，停下来互相看一眼。
-    Greet,
-    /// 跑到同伴身边蹭一蹭。
-    Nuzzle,
-    /// 被用户拎起拖拽悬空。
-    Held,
-    /// 松手后受重力下落并完成落地压扁缓冲。
-    Drop,
-    /// 自主或触发的理毛（抹脸舔爪 / 竖腿舔毛）。
-    Groom,
-    /// 困倦或醒来时打哈欠。
-    Yawn,
-    /// 在地面与窗口顶边平台之间做 1-hop 抛物线跳跃。
-    Jump,
-    /// 躲在地面窗口后方，仅探出头部张望。
-    Peek,
-}
-
-/// 照顾动作到对应主行为的薄映射（R9b 先仅映射 `Stretch`，其余保留冲量与说话）。
-pub fn care_behavior(action: Action) -> Option<Behavior> {
-    match action {
-        Action::Stretch => Some(Behavior::Stretch),
-        _ => None,
-    }
-}
-
-impl Behavior {
-    pub fn label(self) -> &'static str {
-        self.spec().label
-    }
-}
-
-/// 一句要说的话和它的截止时刻。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Bubble {
-    pub text: String,
-    pub until: MonoMs,
-}
 
 /// 速度的单位是逻辑像素每秒，乘缩放才是屏幕像素。
 const WALK_SPEED: f32 = 85.0;
@@ -165,43 +109,6 @@ pub(super) const YAWN_COOLDOWN_MS: u64 = 40_000;
 
 pub(super) const MAX_FALL_VY: f32 = 1400.0;
 pub(super) const DROP_LANDING_MS: u64 = 180;
-
-/// 一拍里行为层需要知道的现状。
-#[derive(Debug, Clone)]
-pub struct Context<'a> {
-    pub perception: &'a Perception,
-    pub needs: Needs,
-    pub personality: Personality,
-    /// 窗口此刻的矩形。
-    pub window: Rect,
-    /// 可活动范围。
-    pub work: Rect,
-    pub scale: f32,
-    /// 同机其他活着的猫。
-    pub peers: &'a [PeerCat],
-    /// 当前工作区的单向平台地形图。
-    pub terrain: &'a TerrainMap,
-    /// 当前绑定的脚下支撑面（`None` 表示悬空或尚未绑定）。
-    pub support: Option<SurfaceId>,
-    /// 是否启用窗口顶边自主跳跃。
-    pub window_terrain: bool,
-    /// 是否处于免打扰模式（仅在锚点周边小段空白地活动，不跳跃、不追逐）。
-    pub do_not_disturb: bool,
-    /// 免打扰模式下围绕锚点的连续空白 `foot_x` 闭区间（`None` 表示原地待机）。
-    pub dnd_span: Option<(i32, i32)>,
-    /// 当前生效的单跳可达包络（已合并开发期固定开关与调试临时覆写）。
-    pub jump_envelope: JumpEnvelope,
-    /// 连续多跳规划允许的最大跳数（默认 `MAX_JUMP_HOPS`，调试可在 `1..=6` 调整）。
-    pub max_jump_hops: usize,
-    /// 当前生效的自主日常动作权重（已合并开发期固定开关与调试临时覆写）。
-    pub action_weights: ActionWeights,
-    /// 是否处于开发期固定权重模式（为 `true` 时跳过重复动作降权）。
-    pub use_fixed_action_weights: bool,
-    /// 遇不可跳高窗时的穿行实验模式（仅内存）。
-    pub window_pass_mode: WindowPassMode,
-    /// 对侧贴屏边无完整落脚空间时是否仍允许钻入窗后（仅内存）。
-    pub allow_pass_without_exit: bool,
-}
 
 #[derive(Debug, Clone)]
 pub struct BehaviorState {
@@ -392,74 +299,6 @@ impl BehaviorState {
             (Some(s), Some(d)) if d > s => (d.0 - s.0) as f32 / 1000.0,
             _ => 5.0,
         }
-    }
-
-    /// 当前动作交给注视状态机的统一视线覆盖（与 `apply_groom` 共用 `hind_antenna` 淡入淡出权重）。
-    pub fn gaze_override(&self, now: MonoMs) -> GazeOverride {
-        if self.current == Behavior::Sleep {
-            return GazeOverride::Suppress;
-        }
-        // 起跳助跑、蓄力、飞行与落地前半程优先盯住跳跃目的地，不被微动作或光标打断。
-        if let ActionPayload::Jump(j) = self.runner.active.payload {
-            let look_target = match j.phase {
-                JumpPhase::Anticipation | JumpPhase::Flight => true,
-                JumpPhase::Landing => j.phase_ms.saturating_mul(2) < j.phase_dur_ms,
-            };
-            if look_target {
-                return GazeOverride::Point(j.plan.land_foot);
-            }
-        }
-        if self.runner.active.is_jump_approach()
-            && let Some(next) = self.runner.plan.peek()
-            && let ActionPayload::Jump(j) = next.payload
-        {
-            return GazeOverride::Point(j.plan.land_foot);
-        }
-        let (hind_antenna, groom_w) = if matches!(
-            self.runner.active.payload,
-            ActionPayload::Groom {
-                style: GroomStyle::HindLeg
-            }
-        ) {
-            let t = self.runner.active.elapsed_ms(now) as f32 / 1000.0;
-            let total_s = self.groom_total_s();
-            (
-                poses::groom_hind_antenna(t, total_s),
-                poses::groom_fade_weight(t, total_s),
-            )
-        } else {
-            (0.0, 0.0)
-        };
-        if let Some(ov) = self.micros.gaze_override(self.facing_left, hind_antenna) {
-            return ov;
-        }
-        if let Some((pt, until)) = self.blocked_glance
-            && now <= until
-        {
-            return GazeOverride::Point(pt);
-        }
-        if matches!(
-            self.current,
-            Behavior::Greet | Behavior::ChasePeer | Behavior::Nuzzle
-        ) && let Some((_, head)) = self.runner.active.peer()
-        {
-            return GazeOverride::Point(head);
-        }
-        if groom_w > 0.2 {
-            return GazeOverride::Fixed(-0.92, 0.92);
-        }
-        if matches!(
-            self.runner.active.payload,
-            ActionPayload::Groom {
-                style: GroomStyle::FacePaw
-            }
-        ) {
-            return GazeOverride::Fixed(
-                geom::local_to_pose_gaze_x(0.42, self.facing_left, 0.0),
-                0.45,
-            );
-        }
-        self.current.base_gaze_override()
     }
 
     /// 当前动作请求的帧率档位（有活跃微动作时临时升至 60fps）。

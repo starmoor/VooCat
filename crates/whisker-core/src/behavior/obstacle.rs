@@ -1,8 +1,8 @@
-//! 地面行走/追逐的窗口障碍避让、跳跃包络取用与免打扰模式切换处理。
+//! 地面行走/追逐的窗口障碍避让、路由查询构造与免打扰模式切换处理。
 
 use crate::terrain::{
-    BODY_HALF_W, JumpEnvelope, JumpKind, JumpRoute, Platform, SURFACE_STABLE_MS, blocking_windows,
-    enclosing_blocking_window, first_blocking_window, half_win_w,
+    BODY_HALF_W, JumpEnvelope, JumpKind, JumpRoute, Platform, RouteQuery, SURFACE_STABLE_MS,
+    blocking_windows, enclosing_blocking_window, first_blocking_window, half_win_w,
     is_jump_down_landing_clear as terrain_jump_down_clear, outside_jump_candidate_with_envelope,
     plan_jump_route_to_with_max_hops, reachable_remapped_jumps, scale_px, win_to_foot,
 };
@@ -51,9 +51,6 @@ fn next_stability_deadline(terrain: &TerrainMap, now: MonoMs) -> Option<MonoMs> 
         .filter(|&ready_at| ready_at > now)
         .min()
 }
-/// 停在不可跳障碍窗边缘时抬头看窗顶的时长（毫秒）。
-pub(super) const BLOCKED_GLANCE_MS: u64 = 700;
-
 /// 地面 `Walk` 的单拍障碍检测结果。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum WalkObstacle {
@@ -86,6 +83,25 @@ fn blocker_glance_point(rect: Rect, from_left: bool, s: f32) -> Point {
 /// 返回当前上下文中生效的跳跃包络。
 pub(super) fn jump_envelope(ctx: &Context) -> JumpEnvelope {
     ctx.jump_envelope
+}
+
+/// 从行为上下文构造跳跃路由查询。
+pub(super) fn route_query<'a>(
+    ctx: &'a Context,
+    cur: Platform,
+    cur_foot_x: i32,
+    now: MonoMs,
+    require_stable: bool,
+) -> RouteQuery<'a> {
+    RouteQuery {
+        terrain: ctx.terrain,
+        windows: &ctx.perception.windows,
+        cur,
+        cur_foot_x,
+        now,
+        require_stable,
+        env: jump_envelope(ctx),
+    }
 }
 
 /// 区分“连跳到最高窗”失败原因：确实没有更高窗口 vs 存在更高窗口但超出跳跃范围。
@@ -315,19 +331,8 @@ impl BehaviorState {
         {
             return cache.route.clone();
         }
-        let cur = ctx.terrain.work_floor();
-        let route = plan_jump_route_to_with_max_hops(
-            ctx.terrain,
-            &ctx.perception.windows,
-            &cur,
-            cur_fx,
-            blocker,
-            None,
-            now,
-            true,
-            env,
-            ctx.max_jump_hops,
-        );
+        let q = route_query(ctx, ctx.terrain.work_floor(), cur_fx, now, true);
+        let route = plan_jump_route_to_with_max_hops(q, blocker, None, ctx.max_jump_hops);
         self.route_cache = Some(BlockerRouteCache {
             key,
             cached_at: now,
@@ -335,11 +340,6 @@ impl BehaviorState {
             route: route.clone(),
         });
         route
-    }
-
-    /// 设定短暂的被挡抬头注视点（过期后自动失效）。
-    pub(super) fn set_blocked_glance(&mut self, point: Point, now: MonoMs) {
-        self.blocked_glance = Some((point, MonoMs(now.0.saturating_add(BLOCKED_GLANCE_MS))));
     }
 
     /// 开启免打扰时中止漫游、追逐、盯光标、打招呼、扑击与跳跃蓄力；保留睡觉、理毛、哈欠、伸懒腰、敲键盘、待机与拖拽/下落/飞行。
@@ -371,29 +371,6 @@ impl BehaviorState {
             self.enter_idle(now);
         } else {
             self.runner.plan.clear();
-        }
-    }
-
-    /// 为动作配合眼神模式提供 `(默认屏幕视线方向, 是否允许近距光标吸引)` 提示。
-    pub fn action_gaze_hint(&self) -> (Option<(f32, f32)>, bool) {
-        let fwd = |lx: f32| geom::local_to_pose_gaze_x(lx, self.facing_left, 0.0);
-        match self.current {
-            Behavior::Walk => (Some((fwd(0.55), 0.06)), true),
-            Behavior::Peek => (Some((fwd(0.65), -0.05)), true),
-            Behavior::Stretch => (Some((fwd(0.35), -0.18)), false),
-            Behavior::Yawn => (Some((0.0, -0.12)), false),
-            Behavior::Drop => (Some((0.0, 0.72)), false),
-            Behavior::Held => (Some((0.0, 0.25)), true),
-            Behavior::Idle | Behavior::Watch => (None, true),
-            Behavior::Jump
-            | Behavior::Groom
-            | Behavior::Type
-            | Behavior::Sleep
-            | Behavior::ChaseCursor
-            | Behavior::Pounce
-            | Behavior::Greet
-            | Behavior::ChasePeer
-            | Behavior::Nuzzle => (None, false),
         }
     }
 
@@ -466,33 +443,25 @@ impl BehaviorState {
             edge_x.saturating_sub(offset)
         });
         let edge_tol = i64::from(scale_px(24.0, s));
-        let cand = reachable_remapped_jumps(
-            ctx.terrain,
-            &ctx.perception.windows,
-            &cur,
-            cur_foot.x,
-            prefer_x,
-            now,
-            false,
-            jump_envelope(ctx),
-        )
-        .into_iter()
-        .filter(|c| {
-            (c.target != cur.id || c.target_seg != cur.seg)
-                && (i64::from(c.takeoff_x) - i64::from(cur_foot.x)).abs() <= edge_tol
-                && if dir > 0 {
-                    c.land_x > cur.safe_r && c.land_x > cur_foot.x
-                } else {
-                    c.land_x < cur.safe_l && c.land_x < cur_foot.x
-                }
-        })
-        .min_by_key(|c| {
-            (
-                (i64::from(c.takeoff_x) - i64::from(cur_foot.x)).abs(),
-                (i64::from(c.land_x) - i64::from(c.takeoff_x)).abs(),
-                i32::from(c.kind != JumpKind::JumpDown),
-            )
-        })?;
+        let cand =
+            reachable_remapped_jumps(route_query(ctx, cur, cur_foot.x, now, false), prefer_x)
+                .into_iter()
+                .filter(|c| {
+                    (c.target != cur.id || c.target_seg != cur.seg)
+                        && (i64::from(c.takeoff_x) - i64::from(cur_foot.x)).abs() <= edge_tol
+                        && if dir > 0 {
+                            c.land_x > cur.safe_r && c.land_x > cur_foot.x
+                        } else {
+                            c.land_x < cur.safe_l && c.land_x < cur_foot.x
+                        }
+                })
+                .min_by_key(|c| {
+                    (
+                        (i64::from(c.takeoff_x) - i64::from(cur_foot.x)).abs(),
+                        (i64::from(c.land_x) - i64::from(c.takeoff_x)).abs(),
+                        i32::from(c.kind != JumpKind::JumpDown),
+                    )
+                })?;
         self.runner.pending = None;
         if self.begin_jump_plan(cand, cand.land_x, now, ctx, None, None) {
             Some(cand.land_x.saturating_sub(half_win_w(&ctx.window)))
