@@ -1,5 +1,75 @@
-//! 原生实时数值调试窗口的数据快照。内核与运行时只把纯数据交出去，平台层负责展示。
+//! 原生实时数值调试窗口的数据快照与双向编辑/触发契约（临时覆写仅驻留内存，窗顶地形与眼神模式开关写入设置）。
 
+use whisker_core::{
+    behavior::WindowPassMode,
+    geom::Point,
+    stats::{Needs, Personality},
+    world::DebugOverrides,
+};
+
+/// 可由复选框切换“计算值/临时调试覆写”的字段快照。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OverrideField<T> {
+    /// 当前实际生效的值（未覆写时等于 `computed`）。
+    pub value: T,
+    /// 未覆写时由公式或开发期固定接口给出的基准值。
+    pub computed: T,
+    /// 是否正处于临时调试覆写状态。
+    pub overridden: bool,
+}
+
+/// 单个自主日常候选动作的权重、门控与归一化概率快照。
+#[derive(Debug, Clone, PartialEq)]
+pub struct AmbientSlotSnapshot {
+    pub label: String,
+    pub weight: OverrideField<f32>,
+    pub eligible: bool,
+    pub pct: Option<f32>,
+    /// 被门控拦住时的简短中文原因；通过时为空字符串。
+    pub reason: String,
+}
+
+/// 调试面板动作直触列表（16 个按钮）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum DebugTrigger {
+    WalkLeft,
+    WalkRight,
+    JumpWindow,
+    JumpHighest,
+    JumpFloor,
+    Peek,
+    Groom,
+    Yawn,
+    Stretch,
+    Type,
+    Pounce,
+    Watch,
+    Sleep,
+    Idle,
+    ClearCooldowns,
+    RefreshTerrain,
+}
+
+/// 调试面板提交的一次全量编辑载荷。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct DebugEdit {
+    pub needs: Needs,
+    pub personality: Personality,
+    pub pos: Option<Point>,
+    pub overrides: DebugOverrides,
+}
+
+/// 平台调试窗口回传给运行时的用户操作。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum DebugAction {
+    Apply(DebugEdit),
+    ClearOverrides,
+    Trigger(DebugTrigger),
+    SetWindowTerrain(bool),
+    SetGazeAction(bool),
+}
+
+/// 调试窗口展示用的完整只读快照。
 #[derive(Debug, Clone, PartialEq)]
 pub struct DebugSnapshot {
     pub id: String,
@@ -15,13 +85,36 @@ pub struct DebugSnapshot {
     pub health: f32,
     pub muscle: f32,
     pub happiness: f32,
-    pub mood: f32,
-    pub body_weight_kg: f32,
+    pub mood: OverrideField<f32>,
+    pub body_weight_kg: OverrideField<f32>,
     pub personality_label: String,
     pub lively: f32,
     pub affectionate: f32,
     pub curious: f32,
     pub chill: f32,
+    pub use_fixed_jump_envelope: bool,
+    pub max_jump_hops: usize,
+    pub up_max_y: OverrideField<f32>,
+    pub up_max_dx: OverrideField<f32>,
+    pub hop_min_dx: OverrideField<f32>,
+    pub hop_max_dx: OverrideField<f32>,
+    pub down_max_y: OverrideField<f32>,
+    pub down_max_dx: OverrideField<f32>,
+    pub use_fixed_action_weights: bool,
+    pub window_pass_mode: WindowPassMode,
+    pub allow_pass_without_exit: bool,
+    pub ambient: [AmbientSlotSnapshot; 5],
+    pub support_label: String,
+    pub support_y: i32,
+    pub foot: (i32, i32),
+    pub window_platforms: usize,
+    pub min_jump_y: i32,
+    pub highest_reachable_y: Option<i32>,
+    pub nearest_unreachable: Option<(u64, i32, i32)>,
+    pub window_terrain: bool,
+    pub gaze_action: bool,
+    pub do_not_disturb: bool,
+    pub gaze_mode: String,
     pub presence: String,
     pub work_minutes: u64,
     pub focus_app: Option<String>,
@@ -29,4 +122,5 @@ pub struct DebugSnapshot {
     pub peers: usize,
     pub working_set_mb: Option<f32>,
     pub private_mb: Option<f32>,
+    pub feedback: Option<(u64, String)>,
 }

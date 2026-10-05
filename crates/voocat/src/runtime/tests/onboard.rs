@@ -268,7 +268,9 @@ fn replay_from_menu_never_overwrites_existing_configs() {
     let (mut app, rx, script) = app_with_window(vec![UiEvent::RightUp { x: 80, y: 180 }]);
     app.dirs = dirs.clone();
     app.persona.name = "原名".into();
-    script.menu_choice.set(Some(MENU_REPLAY_ONBOARD));
+    script.menu_choice.set(Some(crate::runtime::menu::index_of(
+        crate::runtime::menu::ContextAction::Core(MENU_REPLAY_ONBOARD),
+    )));
     let mut last_tick = None;
     app.step(&rx, &mut last_tick).unwrap();
     assert_eq!(app.world.onboard_act(), Some(OnboardAct::Package));

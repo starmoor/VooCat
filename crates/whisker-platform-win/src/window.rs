@@ -218,7 +218,9 @@ pub fn pump(timeout_ms: u32) -> bool {
         wait_high_res(timeout_ms);
         let mut msg = MSG::default();
         while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
-            if crate::onboard_input::is_dialog_message(&mut msg) {
+            if crate::onboard_input::is_dialog_message(&mut msg)
+                || crate::debug_window::is_dialog_message(&mut msg)
+            {
                 continue;
             }
             let _ = TranslateMessage(&msg);
@@ -583,8 +585,16 @@ impl LayeredWindow {
             let menu = CreatePopupMenu().map_err(to_io)?;
             let mut built = Ok(());
             for (i, item) in items.iter().enumerate() {
-                let text = to_wide(item);
-                if let Err(e) = AppendMenuW(menu, MF_STRING, i + 1, PCWSTR(text.as_ptr())) {
+                let appended = if *item == "-" {
+                    AppendMenuW(menu, MF_SEPARATOR, 0, PCWSTR::null())
+                } else if let Some(label) = item.strip_prefix("[x] ") {
+                    let text = to_wide(label);
+                    AppendMenuW(menu, MF_STRING | MF_CHECKED, i + 1, PCWSTR(text.as_ptr()))
+                } else {
+                    let text = to_wide(item);
+                    AppendMenuW(menu, MF_STRING, i + 1, PCWSTR(text.as_ptr()))
+                };
+                if let Err(e) = appended {
                     built = Err(to_io(e));
                     break;
                 }

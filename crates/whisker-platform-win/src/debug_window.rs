@@ -1,84 +1,285 @@
-//! 原生 Win32 实时数值调试窗口：双缓冲 GDI 零闪烁展示猫的七项数值、体重、性格与实时状态。
-//! 包含饥饿、口渴、疲劳、肥胖、健康、肌肉量、开心、帧率、行为与感知状态。
+//! 原生 Win32 可编辑三栏实时数值调试窗口：支持基础数值编辑、复选框临时覆写、调试开关、门控概率只读显示与 16 项动作直触。
+//! 故意不带 `WS_EX_NOACTIVATE` 以支持键盘焦点与中文输入法，句柄登记到原子变量供 `focus::foreground` 排除。
+//! 子模块导航：DPI 缩放布局与快照同步见 `debug_window/layout.rs`，消息处理与表单解析见 `debug_window/handlers.rs`，垂直滚动视口见 `debug_window/scroll.rs`。
 
-use std::{cell::RefCell, io};
+use std::{
+    cell::{Cell, RefCell},
+    io,
+    sync::atomic::{AtomicIsize, Ordering},
+};
 
-use whisker_platform::debug::DebugSnapshot;
-use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use whisker_platform::debug::{DebugAction, DebugSnapshot, DebugTrigger};
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, BitBlt, CreateCompatibleBitmap, CreateCompatibleDC, CreateSolidBrush, DT_LEFT,
-    DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DeleteDC, DeleteObject, DrawTextW, EndPaint,
-    FONT_CLIP_PRECISION, FONT_OUTPUT_PRECISION, FONT_QUALITY, FW_BOLD, FW_NORMAL, FillRect, HBRUSH,
-    HFONT, HGDIOBJ, InvalidateRect, PAINTSTRUCT, SRCCOPY, SelectObject, SetBkMode, SetTextColor,
-    TRANSPARENT,
+    CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, COLOR_BTNFACE, DEFAULT_PITCH, DeleteObject,
+    FF_DONTCARE, FW_BOLD, FW_NORMAL, HBRUSH, HFONT, HGDIOBJ, OUT_DEFAULT_PRECIS,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::WindowsAndMessaging::*;
+use windows::Win32::UI::HiDpi::{AdjustWindowRectExForDpi, GetDpiForWindow};
+use windows::Win32::UI::Input::KeyboardAndMouse::GetFocus;
+use windows::Win32::UI::WindowsAndMessaging::{
+    CreateWindowExW, DestroyWindow, GA_ROOTOWNER, GetAncestor, IDCANCEL, IDOK, IsDialogMessageW,
+    IsWindow, IsWindowVisible, MSG, SPI_GETWORKAREA, SW_HIDE, SW_SHOWNORMAL, SWP_NOACTIVATE,
+    SWP_NOZORDER, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SendMessageW, SetForegroundWindow,
+    SetWindowPos, ShowWindow, SystemParametersInfoW, WNDCLASS_STYLES, WS_CAPTION, WS_CLIPCHILDREN,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPED, WS_SYSMENU, WS_THICKFRAME,
+};
 use windows::core::PCWSTR;
 
 use crate::{to_io, to_wide};
 
-const DEBUG_CLASS: &str = "VooCatDebugWindow";
-const WIN_W: i32 = 368;
-const WIN_H: i32 = 548;
+mod handlers;
+mod layout;
+mod scroll;
 
-struct DebugWindow {
-    hwnd: HWND,
-    font_title: HFONT,
-    font_body: HFONT,
-    visible: bool,
-    snapshot: Option<DebugSnapshot>,
+const DEBUG_CLASS: &str = "VooCatDebugWindow";
+const CLIENT_W_LOGICAL: i32 = 886;
+const CLIENT_H_LOGICAL: i32 = 560;
+const MIN_CLIENT_H_LOGICAL: i32 = 280;
+pub(super) const FOOTER_H_LOGICAL: i32 = 48;
+pub(super) const CONTENT_H_LOGICAL: i32 = 632;
+
+pub(super) const BM_GETCHECK_MSG: u32 = 0x00F0;
+pub(super) const BM_SETCHECK_MSG: u32 = 0x00F1;
+pub(super) const BST_CHECKED_VAL: usize = 1;
+pub(super) const EM_SETSEL_MSG: u32 = 0x00B1;
+pub(super) const CB_ADDSTRING_MSG: u32 = 0x0143;
+pub(super) const CB_GETCURSEL_MSG: u32 = 0x0147;
+pub(super) const CB_SETCURSEL_MSG: u32 = 0x014E;
+
+pub(super) const NUM_DIRECT: usize = 14;
+pub(super) const NUM_OVERRIDE: usize = 13;
+pub(super) const NUM_EDITS: usize = NUM_DIRECT + NUM_OVERRIDE;
+pub(super) const NUM_TRIGGERS: usize = 16;
+
+pub(super) const ID_APPLY: i32 = IDOK.0;
+pub(super) const ID_CANCEL: i32 = IDCANCEL.0;
+pub(super) const ID_CLEAR: i32 = 4001;
+pub(super) const ID_FIX_ENV: i32 = 4010;
+pub(super) const ID_FIX_WEIGHTS: i32 = 4011;
+pub(super) const ID_SET_TERRAIN: i32 = 4012;
+pub(super) const ID_SET_GAZE: i32 = 4013;
+pub(super) const ID_PASS_MODE: i32 = 4014;
+pub(super) const ID_PASS_NO_EXIT: i32 = 4015;
+pub(super) const ID_DIRECT_EDIT_BASE: i32 = 4100;
+pub(super) const ID_OV_CHK_BASE: i32 = 4200;
+pub(super) const ID_OV_EDIT_BASE: i32 = 4300;
+pub(super) const ID_TRIGGER_BASE: i32 = 4400;
+
+pub(super) const DIRECT_LABELS: [&str; NUM_DIRECT] = [
+    "饥饿",
+    "口渴",
+    "疲劳",
+    "肥胖",
+    "健康",
+    "肌肉量",
+    "开心",
+    "活泼",
+    "粘人",
+    "好奇",
+    "慵懒",
+    "窗口 X",
+    "窗口 Y",
+    "最大连跳",
+];
+
+pub(super) const OVERRIDE_LABELS: [&str; NUM_OVERRIDE] = [
+    "体重 kg",
+    "情绪",
+    "上跳最高 Y",
+    "上跳最远 DX",
+    "平跳最小 DX",
+    "平跳最大 DX",
+    "下跳最高 Y",
+    "下跳最远 DX",
+    "散步",
+    "跳窗",
+    "理毛",
+    "打哈欠",
+    "发呆",
+];
+
+pub(super) const TRIGGERS: [(&str, DebugTrigger); NUM_TRIGGERS] = [
+    ("往左走", DebugTrigger::WalkLeft),
+    ("往右走", DebugTrigger::WalkRight),
+    ("跳上/切窗", DebugTrigger::JumpWindow),
+    ("连跳最高", DebugTrigger::JumpHighest),
+    ("跳回地面", DebugTrigger::JumpFloor),
+    ("探头", DebugTrigger::Peek),
+    ("理毛", DebugTrigger::Groom),
+    ("打哈欠", DebugTrigger::Yawn),
+    ("伸懒腰", DebugTrigger::Stretch),
+    ("敲键盘", DebugTrigger::Type),
+    ("扑一下", DebugTrigger::Pounce),
+    ("盯鼠标", DebugTrigger::Watch),
+    ("睡觉", DebugTrigger::Sleep),
+    ("发呆", DebugTrigger::Idle),
+    ("清冷却", DebugTrigger::ClearCooldowns),
+    ("刷新地形", DebugTrigger::RefreshTerrain),
+];
+
+/// 可按值复制的控件句柄集合，便于释放 `RefCell` 借用后再调用 Win32 API。
+#[derive(Clone, Copy)]
+pub(super) struct CtrlSet {
+    pub scroll_pane: HWND,
+    pub personality_hdr: HWND,
+    pub direct_edits: [HWND; NUM_DIRECT],
+    pub ov_checks: [HWND; NUM_OVERRIDE],
+    pub ov_edits: [HWND; NUM_OVERRIDE],
+    pub ov_hints: [HWND; NUM_OVERRIDE],
+    pub fix_env: HWND,
+    pub fix_weights: HWND,
+    pub set_terrain: HWND,
+    pub set_gaze: HWND,
+    pub pass_mode: HWND,
+    pub pass_no_exit: HWND,
+    pub telemetry: HWND,
+    pub feedback: HWND,
+    pub btn_clear: HWND,
+    pub btn_apply: HWND,
+}
+
+impl Default for CtrlSet {
+    fn default() -> Self {
+        Self {
+            scroll_pane: HWND::default(),
+            personality_hdr: HWND::default(),
+            direct_edits: [HWND::default(); NUM_DIRECT],
+            ov_checks: [HWND::default(); NUM_OVERRIDE],
+            ov_edits: [HWND::default(); NUM_OVERRIDE],
+            ov_hints: [HWND::default(); NUM_OVERRIDE],
+            fix_env: HWND::default(),
+            fix_weights: HWND::default(),
+            set_terrain: HWND::default(),
+            set_gaze: HWND::default(),
+            pass_mode: HWND::default(),
+            pass_no_exit: HWND::default(),
+            telemetry: HWND::default(),
+            feedback: HWND::default(),
+            btn_clear: HWND::default(),
+            btn_apply: HWND::default(),
+        }
+    }
+}
+
+pub(super) struct DebugWindow {
+    pub hwnd: HWND,
+    pub font_body: HFONT,
+    pub font_bold: HFONT,
+    pub ctrls: CtrlSet,
+    pub visible: bool,
+    pub dirty: [bool; NUM_EDITS],
+    pub snapshot: Option<DebugSnapshot>,
+    pub last_feedback_seq: Option<u64>,
+    pub dpi: i32,
+    pub outer_w: i32,
+    pub min_outer_h: i32,
+    pub max_outer_h: i32,
+    pub scroll_pos: i32,
 }
 
 impl Drop for DebugWindow {
     fn drop(&mut self) {
-        // SAFETY: 窗口与字体均由本结构体独占创建，只在主 UI 线程访问。
+        // SAFETY: 窗口与字体均由本结构体在主 UI 线程创建并独占持有。
         unsafe {
             if !self.hwnd.is_invalid() {
                 let _ = DestroyWindow(self.hwnd);
                 self.hwnd = HWND::default();
             }
-            if !self.font_title.is_invalid() {
-                let _ = DeleteObject(HGDIOBJ(self.font_title.0));
-                self.font_title = HFONT::default();
-            }
             if !self.font_body.is_invalid() {
                 let _ = DeleteObject(HGDIOBJ(self.font_body.0));
                 self.font_body = HFONT::default();
+            }
+            if !self.font_bold.is_invalid() {
+                let _ = DeleteObject(HGDIOBJ(self.font_bold.0));
+                self.font_bold = HFONT::default();
             }
         }
     }
 }
 
+pub(super) static DEBUG_HWND: AtomicIsize = AtomicIsize::new(0);
+
 thread_local! {
-    static DEBUG_WIN: RefCell<Option<DebugWindow>> = const { RefCell::new(None) };
+    pub(super) static DEBUG_WIN: RefCell<Option<DebugWindow>> = const { RefCell::new(None) };
+    pub(super) static ACTIONS: RefCell<Vec<DebugAction>> = const { RefCell::new(Vec::new()) };
+    pub(super) static SYNCING: Cell<bool> = const { Cell::new(false) };
 }
 
-/// 切换调试窗口的显示状态。首次打开时延迟建窗，关闭时只隐藏不销毁。
+pub(super) fn push_action(action: DebugAction) {
+    let _ = ACTIONS.try_with(|q| {
+        if let Ok(mut guard) = q.try_borrow_mut() {
+            guard.push(action);
+        }
+    });
+}
+
+pub(super) unsafe fn is_checked(hwnd: HWND) -> bool {
+    if hwnd.is_invalid() {
+        return false;
+    }
+    // SAFETY: 仅向本进程复选框发送 BM_GETCHECK。
+    let state =
+        unsafe { SendMessageW(hwnd, BM_GETCHECK_MSG, Some(WPARAM(0)), Some(LPARAM(0))).0 as usize };
+    state == BST_CHECKED_VAL
+}
+
+/// 判断给定窗口是否属于调试窗口或其子控件，用于前景应用监控过滤。
+pub fn is_debug_window(hwnd: HWND) -> bool {
+    let raw = DEBUG_HWND.load(Ordering::Relaxed);
+    if raw == 0 || hwnd.is_invalid() {
+        return false;
+    }
+    if hwnd.0 as isize == raw {
+        return true;
+    }
+    // SAFETY: GetAncestor 仅读取窗口所有者链。
+    unsafe { GetAncestor(hwnd, GA_ROOTOWNER) }.0 as isize == raw
+}
+
+/// 供主消息泵转发 Tab、Enter 与 Esc 对话框导航（仅在窗口可见时拦截）。
+pub(crate) fn is_dialog_message(msg: &mut MSG) -> bool {
+    let raw = DEBUG_HWND.load(Ordering::Relaxed);
+    if raw == 0 {
+        return false;
+    }
+    let hwnd = HWND(raw as *mut core::ffi::c_void);
+    // SAFETY: 先确认句柄有效且可见，再转发对话框导航消息。
+    unsafe {
+        IsWindow(Some(hwnd)).as_bool()
+            && IsWindowVisible(hwnd).as_bool()
+            && IsDialogMessageW(hwnd, msg).as_bool()
+    }
+}
+
+/// 切换调试窗口显示状态；首次打开延迟建窗，关闭时仅隐藏并清空未提交脏标记。
 pub fn toggle() -> io::Result<()> {
     let existing = DEBUG_WIN.with(|slot| {
         let mut guard = slot.borrow_mut();
         if let Some(win) = guard.as_mut() {
-            // 若窗口被系统或外部销毁，先清理旧句柄再重建。
             // SAFETY: IsWindow 可安全检查任意 HWND 有效性。
             if unsafe { IsWindow(Some(win.hwnd)).as_bool() } {
                 win.visible = !win.visible;
+                if !win.visible {
+                    win.dirty = [false; NUM_EDITS];
+                }
                 return Some((win.hwnd, win.visible));
             }
-            // 失效句柄归零以免 Drop 再次 DestroyWindow。
             win.hwnd = HWND::default();
+            DEBUG_HWND.store(0, Ordering::Relaxed);
             *guard = None;
         }
         None
     });
 
     if let Some((hwnd, visible)) = existing {
-        let cmd = if visible { SW_SHOWNA } else { SW_HIDE };
-        // SAFETY: 在释放 DEBUG_WIN 借用后再调用 Win32，避免同步消息重入 RefCell。
+        // SAFETY: 释放 RefCell 借用后再调用 ShowWindow/SetForegroundWindow。
         unsafe {
-            let _ = ShowWindow(hwnd, cmd);
             if visible {
-                let _ = InvalidateRect(Some(hwnd), None, false);
+                let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
+                let _ = SetForegroundWindow(hwnd);
+            } else {
+                let _ = ShowWindow(hwnd, SW_HIDE);
             }
         }
         return Ok(());
@@ -86,10 +287,12 @@ pub fn toggle() -> io::Result<()> {
 
     let win = create_window()?;
     let hwnd = win.hwnd;
+    DEBUG_HWND.store(hwnd.0 as isize, Ordering::Relaxed);
     DEBUG_WIN.with(|slot| *slot.borrow_mut() = Some(win));
-    // SAFETY: 先写入 DEBUG_WIN 再显示，确保首次 WM_PAINT 能读到字体与状态。
+    // SAFETY: 先写入 thread_local 与原子句柄再显示，避免同步消息重入。
     unsafe {
-        let _ = ShowWindow(hwnd, SW_SHOWNA);
+        let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
+        let _ = SetForegroundWindow(hwnd);
     }
     Ok(())
 }
@@ -106,27 +309,44 @@ pub fn is_open() -> bool {
         .unwrap_or(false)
 }
 
-/// 仅在调试窗口显示时更新快照并触发重绘。
+/// 仅在调试窗口显示时刷新快照，跳过当前获得焦点或已被用户修改但未应用的输入框。
 pub fn update(snap: &DebugSnapshot) {
-    let hwnd = DEBUG_WIN
+    let plan = DEBUG_WIN
         .try_with(|slot| {
-            if let Ok(mut guard) = slot.try_borrow_mut()
-                && let Some(win) = guard.as_mut()
-                && win.visible
-            {
-                win.snapshot = Some(snap.clone());
-                return Some(win.hwnd);
+            let mut guard = slot.try_borrow_mut().ok()?;
+            let win = guard.as_mut()?;
+            win.snapshot = Some(snap.clone());
+            if !win.visible {
+                return None;
             }
-            None
+            let next_seq = snap.feedback.as_ref().map(|(s, _)| *s);
+            let update_feedback = next_seq != win.last_feedback_seq;
+            if update_feedback {
+                win.last_feedback_seq = next_seq;
+            }
+            Some((win.ctrls, win.dirty, update_feedback))
         })
         .ok()
         .flatten();
-    if let Some(hwnd) = hwnd {
-        // SAFETY: 释放 DEBUG_WIN 借用后再请求重绘。
-        unsafe {
-            let _ = InvalidateRect(Some(hwnd), None, false);
-        }
+    let Some((ctrls, dirty, update_feedback)) = plan else {
+        return;
+    };
+    // SAFETY: DEBUG_WIN 借用已释放，SYNCING 保护可阻止同步 EN_CHANGE 误标脏位。
+    unsafe {
+        let focused = GetFocus();
+        layout::sync_controls(&ctrls, snap, &dirty, focused, update_feedback);
     }
+}
+
+/// 取走用户在调试窗口里产生的所有编辑与动作触发指令。
+pub fn drain_actions() -> Vec<DebugAction> {
+    ACTIONS
+        .try_with(|q| {
+            q.try_borrow_mut()
+                .map(|mut g| std::mem::take(&mut *g))
+                .unwrap_or_default()
+        })
+        .unwrap_or_default()
 }
 
 /// 退出前释放调试窗口与 GDI 字体资源。
@@ -135,17 +355,30 @@ pub fn destroy() {
         .try_with(|slot| slot.try_borrow_mut().ok().and_then(|mut g| g.take()))
         .ok()
         .flatten();
-    // 显式在 RefCell 借用释放之后再触发 Drop(DestroyWindow)。
+    DEBUG_HWND.store(0, Ordering::Relaxed);
     drop(win);
+}
+
+fn scale_dpi(logical: i32, dpi: i32) -> i32 {
+    ((i64::from(logical) * i64::from(dpi) + 48) / 96) as i32
 }
 
 fn create_window() -> io::Result<DebugWindow> {
     let class = to_wide(DEBUG_CLASS);
     let title = to_wide("VooCat 实时数值调试");
-    // SAFETY: 窗口类与字体在失败路径上成对释放。
+    let ex_style = WS_EX_TOPMOST | WS_EX_TOOLWINDOW;
+    let style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_THICKFRAME | WS_CLIPCHILDREN;
+    // SAFETY: 窗口类与字体在失败路径上成对释放，句柄仅在主 UI 线程使用。
     unsafe {
-        let instance = GetModuleHandleW(None).map_err(to_io)?;
-        register_class(&class, HINSTANCE(instance.0))?;
+        let inst = HINSTANCE(GetModuleHandleW(None).map_err(to_io)?.0);
+        let bg = HBRUSH((COLOR_BTNFACE.0 + 1) as isize as *mut core::ffi::c_void);
+        crate::register_window_class(
+            PCWSTR(class.as_ptr()),
+            inst,
+            WNDCLASS_STYLES(0),
+            Some(handlers::wndproc),
+            bg,
+        )?;
         let mut work = RECT::default();
         let _ = SystemParametersInfoW(
             SPI_GETWORKAREA,
@@ -153,435 +386,98 @@ fn create_window() -> io::Result<DebugWindow> {
             Some((&mut work as *mut RECT).cast()),
             SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
         );
-        let x = (work.right - WIN_W - 24).max(work.left);
-        let y = work.top + 48;
         let hwnd = CreateWindowExW(
-            WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+            ex_style,
             PCWSTR(class.as_ptr()),
             PCWSTR(title.as_ptr()),
-            WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
-            x,
-            y,
-            WIN_W,
-            WIN_H,
+            style,
+            work.left + 40,
+            work.top + 40,
+            CLIENT_W_LOGICAL,
+            CLIENT_H_LOGICAL,
             None,
             None,
-            Some(HINSTANCE(instance.0)),
+            Some(inst),
             None,
         )
         .map_err(to_io)?;
-        let font_title = create_font(-14, FW_BOLD.0 as i32);
-        let font_body = create_font(-13, FW_NORMAL.0 as i32);
+
+        let dpi = (GetDpiForWindow(hwnd) as i32).max(96);
+        let mut rc = RECT {
+            left: 0,
+            top: 0,
+            right: scale_dpi(CLIENT_W_LOGICAL, dpi),
+            bottom: scale_dpi(CLIENT_H_LOGICAL, dpi),
+        };
+        let _ = AdjustWindowRectExForDpi(&mut rc, style, false, ex_style, dpi as u32);
+        let mut min_rc = RECT {
+            left: 0,
+            top: 0,
+            right: scale_dpi(CLIENT_W_LOGICAL, dpi),
+            bottom: scale_dpi(MIN_CLIENT_H_LOGICAL, dpi),
+        };
+        let _ = AdjustWindowRectExForDpi(&mut min_rc, style, false, ex_style, dpi as u32);
+        let work_w = (work.right - work.left).max(320);
+        let work_h = (work.bottom - work.top).max(240);
+        let outer_w = (rc.right - rc.left).min(work_w);
+        let outer_h = (rc.bottom - rc.top).min(work_h);
+        let min_outer_h = (min_rc.bottom - min_rc.top).min(work_h);
+        let max_outer_h = work_h.max(min_outer_h);
+        let x = (work.right - outer_w - scale_dpi(20, dpi)).max(work.left);
+        let y = (work.top + scale_dpi(32, dpi)).min((work.bottom - outer_h).max(work.top));
+        let _ = SetWindowPos(
+            hwnd,
+            None,
+            x,
+            y,
+            outer_w,
+            outer_h,
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+
+        let scroll_pane = match scroll::register_and_create_pane(hwnd, inst) {
+            Ok(pane) => pane,
+            Err(err) => {
+                let _ = DestroyWindow(hwnd);
+                return Err(err);
+            }
+        };
+        let font_h = -scale_dpi(12, dpi);
+        let pitch = (DEFAULT_PITCH.0 | FF_DONTCARE.0) as u32;
+        let font_body = crate::create_font(
+            "Microsoft YaHei UI",
+            font_h,
+            FW_NORMAL.0 as i32,
+            OUT_DEFAULT_PRECIS,
+            CLIP_DEFAULT_PRECIS,
+            CLEARTYPE_QUALITY,
+            pitch,
+        );
+        let font_bold = crate::create_font(
+            "Microsoft YaHei UI",
+            font_h,
+            FW_BOLD.0 as i32,
+            OUT_DEFAULT_PRECIS,
+            CLIP_DEFAULT_PRECIS,
+            CLEARTYPE_QUALITY,
+            pitch,
+        );
+        let ctrls = layout::build_controls(hwnd, scroll_pane, inst, font_body, font_bold, dpi);
+        scroll::init_layout(hwnd, &ctrls, dpi);
         Ok(DebugWindow {
             hwnd,
-            font_title,
             font_body,
+            font_bold,
+            ctrls,
             visible: true,
+            dirty: [false; NUM_EDITS],
             snapshot: None,
+            last_feedback_seq: None,
+            dpi,
+            outer_w,
+            min_outer_h,
+            max_outer_h,
+            scroll_pos: 0,
         })
-    }
-}
-
-unsafe fn create_font(height: i32, weight: i32) -> HFONT {
-    unsafe {
-        crate::create_font(
-            "Microsoft YaHei UI",
-            height,
-            weight,
-            FONT_OUTPUT_PRECISION(0),
-            FONT_CLIP_PRECISION(0),
-            FONT_QUALITY(0),
-            0,
-        )
-    }
-}
-
-unsafe fn register_class(class: &[u16], inst: HINSTANCE) -> io::Result<()> {
-    unsafe {
-        crate::register_window_class(
-            PCWSTR(class.as_ptr()),
-            inst,
-            WNDCLASS_STYLES(0),
-            Some(wndproc),
-            HBRUSH::default(),
-        )
-    }
-}
-
-unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    // 拦截任何意外 panic，绝不让 unwinding 穿过 Win32 extern "system" 边界。
-    std::panic::catch_unwind(|| unsafe { wndproc_inner(hwnd, msg, wparam, lparam) })
-        .unwrap_or_else(|_| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
-}
-
-unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    match msg {
-        WM_CLOSE => {
-            let _ = DEBUG_WIN.try_with(|slot| {
-                if let Ok(mut guard) = slot.try_borrow_mut()
-                    && let Some(win) = guard.as_mut()
-                {
-                    win.visible = false;
-                }
-            });
-            unsafe {
-                let _ = ShowWindow(hwnd, SW_HIDE);
-            }
-            LRESULT(0)
-        }
-        WM_ERASEBKGND => LRESULT(1),
-        WM_PAINT => {
-            unsafe { paint(hwnd) };
-            LRESULT(0)
-        }
-        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
-    }
-}
-
-/// RGB 转 Win32 COLORREF (0x00BBGGRR)。
-const fn colorref(r: u8, g: u8, b: u8) -> COLORREF {
-    COLORREF((r as u32) | ((g as u32) << 8) | ((b as u32) << 16))
-}
-
-unsafe fn fill_rect_color(dc: windows::Win32::Graphics::Gdi::HDC, rect: RECT, color: COLORREF) {
-    unsafe {
-        let brush: HBRUSH = CreateSolidBrush(color);
-        if !brush.is_invalid() {
-            let _ = FillRect(dc, &rect, brush);
-            let _ = DeleteObject(HGDIOBJ(brush.0));
-        }
-    }
-}
-
-unsafe fn draw_label(
-    dc: windows::Win32::Graphics::Gdi::HDC,
-    text: &str,
-    mut rect: RECT,
-    color: COLORREF,
-    right_align: bool,
-) {
-    let mut wide: Vec<u16> = text.encode_utf16().collect();
-    let flags = if right_align {
-        DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX
-    } else {
-        DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX
-    };
-    unsafe {
-        SetTextColor(dc, color);
-        let _ = DrawTextW(dc, &mut wide, &mut rect, flags);
-    }
-}
-
-unsafe fn draw_bar(
-    dc: windows::Win32::Graphics::Gdi::HDC,
-    x: i32,
-    y: i32,
-    w: i32,
-    label: &str,
-    value: f32,
-    fill_color: COLORREF,
-) {
-    let label_rect = RECT {
-        left: x,
-        top: y,
-        right: x + 62,
-        bottom: y + 18,
-    };
-    let val_rect = RECT {
-        left: x + w - 46,
-        top: y,
-        right: x + w,
-        bottom: y + 18,
-    };
-    let bar_left = x + 66;
-    let bar_right = x + w - 52;
-    let bar_top = y + 4;
-    let bar_bottom = y + 14;
-    let clamped = if value.is_finite() {
-        value.clamp(0.0, 100.0)
-    } else {
-        0.0
-    };
-    let filled_w = (((bar_right - bar_left).max(0) as f32) * (clamped / 100.0)).round() as i32;
-
-    unsafe {
-        draw_label(dc, label, label_rect, colorref(226, 232, 240), false);
-        fill_rect_color(
-            dc,
-            RECT {
-                left: bar_left,
-                top: bar_top,
-                right: bar_right,
-                bottom: bar_bottom,
-            },
-            colorref(44, 48, 58),
-        );
-        if filled_w > 0 {
-            fill_rect_color(
-                dc,
-                RECT {
-                    left: bar_left,
-                    top: bar_top,
-                    right: bar_left + filled_w,
-                    bottom: bar_bottom,
-                },
-                fill_color,
-            );
-        }
-        draw_label(
-            dc,
-            &format!("{clamped:5.1}"),
-            val_rect,
-            colorref(203, 213, 225),
-            true,
-        );
-    }
-}
-
-unsafe fn paint(hwnd: HWND) {
-    let mut ps = PAINTSTRUCT::default();
-    let dc = unsafe { BeginPaint(hwnd, &mut ps) };
-    if dc.is_invalid() {
-        return;
-    }
-    let mut client = RECT::default();
-    let _ = unsafe { GetClientRect(hwnd, &mut client) };
-    let cw = client.right - client.left;
-    let ch = client.bottom - client.top;
-    if cw <= 0 || ch <= 0 {
-        unsafe {
-            let _ = EndPaint(hwnd, &ps);
-        }
-        return;
-    }
-
-    let (font_title, font_body, snap) = DEBUG_WIN
-        .try_with(|slot| {
-            slot.try_borrow()
-                .ok()
-                .and_then(|g| {
-                    g.as_ref()
-                        .map(|w| (w.font_title, w.font_body, w.snapshot.clone()))
-                })
-                .unwrap_or((HFONT::default(), HFONT::default(), None))
-        })
-        .unwrap_or((HFONT::default(), HFONT::default(), None));
-
-    // SAFETY: 双缓冲 DC 与位图在函数结束前成对归还与销毁。
-    unsafe {
-        let mem_dc = CreateCompatibleDC(Some(dc));
-        let bmp = CreateCompatibleBitmap(dc, cw, ch);
-        if mem_dc.is_invalid() || bmp.is_invalid() {
-            if !bmp.is_invalid() {
-                let _ = DeleteObject(HGDIOBJ(bmp.0));
-            }
-            if !mem_dc.is_invalid() {
-                let _ = DeleteDC(mem_dc);
-            }
-            let _ = EndPaint(hwnd, &ps);
-            return;
-        }
-        let old_bmp = SelectObject(mem_dc, HGDIOBJ(bmp.0));
-        SetBkMode(mem_dc, TRANSPARENT);
-        fill_rect_color(mem_dc, client, colorref(26, 28, 35));
-
-        let pad = 16;
-        let inner_w = cw - pad * 2;
-        let mut y = 12;
-
-        let old_font = if !font_title.is_invalid() {
-            SelectObject(mem_dc, HGDIOBJ(font_title.0))
-        } else {
-            HGDIOBJ::default()
-        };
-
-        if let Some(s) = &snap {
-            draw_label(
-                mem_dc,
-                &format!("{}  ·  {}", s.id, s.behavior),
-                RECT {
-                    left: pad,
-                    top: y,
-                    right: pad + inner_w,
-                    bottom: y + 22,
-                },
-                colorref(251, 191, 36),
-                false,
-            );
-            draw_label(
-                mem_dc,
-                &format!("{:.0} FPS", s.fps),
-                RECT {
-                    left: pad,
-                    top: y,
-                    right: pad + inner_w,
-                    bottom: y + 22,
-                },
-                colorref(110, 231, 183),
-                true,
-            );
-            y += 28;
-
-            if !font_body.is_invalid() {
-                SelectObject(mem_dc, HGDIOBJ(font_body.0));
-            }
-
-            // 分隔线
-            fill_rect_color(
-                mem_dc,
-                RECT {
-                    left: pad,
-                    top: y,
-                    right: pad + inner_w,
-                    bottom: y + 1,
-                },
-                colorref(54, 60, 74),
-            );
-            y += 8;
-
-            // 一、生理与状态数值
-            let section_color = colorref(148, 163, 184);
-            draw_label(
-                mem_dc,
-                "生理与状态 (0-100)",
-                RECT {
-                    left: pad,
-                    top: y,
-                    right: pad + inner_w,
-                    bottom: y + 18,
-                },
-                section_color,
-                false,
-            );
-            draw_label(
-                mem_dc,
-                &format!("体重 {:.2} kg  情绪 {:+.2}", s.body_weight_kg, s.mood),
-                RECT {
-                    left: pad,
-                    top: y,
-                    right: pad + inner_w,
-                    bottom: y + 18,
-                },
-                colorref(248, 250, 252),
-                true,
-            );
-            y += 24;
-
-            let bars = [
-                ("饥饿", s.hunger, colorref(249, 115, 22)),
-                ("口渴", s.thirst, colorref(56, 189, 248)),
-                ("疲劳", s.fatigue, colorref(167, 139, 250)),
-                ("肥胖", s.fatness, colorref(251, 191, 36)),
-                ("健康", s.health, colorref(52, 211, 153)),
-                ("肌肉量", s.muscle, colorref(244, 114, 182)),
-                ("开心", s.happiness, colorref(250, 204, 21)),
-            ];
-            for (name, val, col) in bars {
-                draw_bar(mem_dc, pad, y, inner_w, name, val, col);
-                y += 24;
-            }
-
-            y += 6;
-            fill_rect_color(
-                mem_dc,
-                RECT {
-                    left: pad,
-                    top: y,
-                    right: pad + inner_w,
-                    bottom: y + 1,
-                },
-                colorref(54, 60, 74),
-            );
-            y += 8;
-
-            // 二、性格维度
-            draw_label(
-                mem_dc,
-                &format!("性格：{}", s.personality_label),
-                RECT {
-                    left: pad,
-                    top: y,
-                    right: pad + inner_w,
-                    bottom: y + 18,
-                },
-                colorref(248, 250, 252),
-                false,
-            );
-            y += 22;
-            let p_bars = [
-                ("活泼", s.lively, colorref(251, 146, 60)),
-                ("粘人", s.affectionate, colorref(244, 114, 182)),
-                ("好奇", s.curious, colorref(96, 165, 250)),
-                ("慵懒", s.chill, colorref(148, 163, 184)),
-            ];
-            for (name, val, col) in p_bars {
-                draw_bar(mem_dc, pad, y, inner_w, name, val, col);
-                y += 22;
-            }
-
-            y += 6;
-            fill_rect_color(
-                mem_dc,
-                RECT {
-                    left: pad,
-                    top: y,
-                    right: pad + inner_w,
-                    bottom: y + 1,
-                },
-                colorref(54, 60, 74),
-            );
-            y += 8;
-
-            // 三、运行与感知状态
-            let mem_str = match (s.working_set_mb, s.private_mb) {
-                (Some(ws), Some(pv)) => format!("内存 {ws:.1} MB (私有 {pv:.1} MB)"),
-                _ => "内存 —".into(),
-            };
-            let focus_str = s.focus_app.as_deref().unwrap_or("无");
-            let lines = [
-                format!("姿态：{}   缩放：{:.2}x", s.mode, s.scale),
-                format!("坐标：({}, {})   同伴：{} 只", s.pos.0, s.pos.1, s.peers),
-                format!("在场：{}   工作：{} 分钟", s.presence, s.work_minutes),
-                format!("前台：{}   捂眼：{}", focus_str, s.cover_phase),
-                mem_str,
-            ];
-            for line in lines {
-                draw_label(
-                    mem_dc,
-                    &line,
-                    RECT {
-                        left: pad,
-                        top: y,
-                        right: pad + inner_w,
-                        bottom: y + 18,
-                    },
-                    colorref(203, 213, 225),
-                    false,
-                );
-                y += 20;
-            }
-        } else {
-            draw_label(
-                mem_dc,
-                "等待下一帧数值快照…",
-                RECT {
-                    left: pad,
-                    top: y,
-                    right: pad + inner_w,
-                    bottom: y + 24,
-                },
-                colorref(203, 213, 225),
-                false,
-            );
-        }
-
-        if !old_font.is_invalid() {
-            SelectObject(mem_dc, old_font);
-        }
-        let _ = BitBlt(dc, 0, 0, cw, ch, Some(mem_dc), 0, 0, SRCCOPY);
-        SelectObject(mem_dc, old_bmp);
-        let _ = DeleteObject(HGDIOBJ(bmp.0));
-        let _ = DeleteDC(mem_dc);
-        let _ = EndPaint(hwnd, &ps);
     }
 }

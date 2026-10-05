@@ -7,6 +7,7 @@ mod control;
 pub(crate) use control::{LOOP_NO_ANSWER, MAX_CHAT_CHARS};
 mod driver;
 mod helpers;
+mod menu;
 mod mods;
 mod peers;
 pub(crate) use peers::fresh_peer_ids;
@@ -190,6 +191,9 @@ struct App {
     fps_window_frames: u64,
     current_fps: f32,
     last_debug_push: MonoMs,
+    debug_terrain_cache: Option<driver::DebugTerrainCache>,
+    debug_feedback: Option<(u64, String)>,
+    debug_feedback_seq: u64,
     started: MonoMs,
     exit_code: Option<i32>,
     dirs: AppDirs,
@@ -463,6 +467,9 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
         fps_window_frames: 0,
         current_fps: 0.0,
         last_debug_push: MonoMs(0),
+        debug_terrain_cache: None,
+        debug_feedback: None,
+        debug_feedback_seq: 0,
         started,
         exit_code: None,
         dirs,

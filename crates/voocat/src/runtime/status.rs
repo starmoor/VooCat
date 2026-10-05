@@ -175,7 +175,7 @@ pub(super) fn needs_json(app: &App) -> Value {
         "happiness": (n.happiness * 10.0).round() / 10.0,
         "health": (n.health * 10.0).round() / 10.0,
         "muscle": (n.muscle * 10.0).round() / 10.0,
-        "body_weight_kg": (n.body_weight_kg() * 100.0).round() / 100.0,
+        "body_weight_kg": (app.world.effective_body_weight_kg() * 100.0).round() / 100.0,
         "mood": (app.world.mood() * 100.0).round() / 100.0,
         "personality": {
             "label": p.label(),

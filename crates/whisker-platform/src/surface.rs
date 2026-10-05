@@ -75,6 +75,7 @@ pub trait Surface {
     fn capture_mouse(&mut self, on: bool);
 
     /// 在光标处弹出菜单，返回选中项的下标。调用期间自己跑模态循环。
+    /// `"-"` 渲染为不可选分隔线，`"[x] "` 前缀渲染为原生勾选并剥离前缀。
     fn popup_menu(&mut self, items: &[&str]) -> io::Result<Option<usize>>;
 
     /// 所在显示器的缩放，96 DPI 为 1.0。

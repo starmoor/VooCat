@@ -113,6 +113,7 @@ impl App {
         let ui_events = self.collect_ui();
         self.feed(ui_events)?;
         self.poll_onboard_ui()?;
+        self.poll_debug_window()?;
         if self.relayout_requested {
             self.relayout_requested = false;
             self.monitors_changed()?;
@@ -154,6 +155,13 @@ impl App {
             *last_tick = Some(now);
         }
         self.feed(events)?;
+        if let Some(msg) = self.world.take_pass_reject() {
+            self.logger.info("debug", msg);
+            if self.platform.is_debug_window_open() {
+                self.set_debug_feedback(msg);
+                self.maybe_update_debug_window(now, true);
+            }
+        }
         self.sync_onboard_ui();
         // 心思在内核里已经读过信号。取出来转给订阅了 signal 的 mod；取走的只有心思看过的那一段，
         // 不取会越攒越多。开箱期间不派发给 mod。

@@ -419,6 +419,59 @@ fn sim_windows_clear_failure_pauses_fast_poll_until_real_snapshot_succeeds() {
 }
 
 #[test]
+fn menu_gates_privacy_and_onboard_and_refresh_reports_failure() {
+    let (mut app, _rx, script) = super::app_with_window(Vec::new());
+    let (platform, state) = MockTerrainPlatform::new();
+    app.platform = platform;
+
+    state
+        .lock()
+        .unwrap()
+        .fail_visible
+        .store(true, Ordering::Relaxed);
+    assert!(!app.refresh_windows_for_menu(MonoMs(500)));
+    state
+        .lock()
+        .unwrap()
+        .fail_visible
+        .store(false, Ordering::Relaxed);
+    assert!(app.refresh_windows_for_menu(MonoMs(600)));
+
+    let now = app.clock.mono();
+    app.feed(vec![Event::PasswordFocus { focused: true, now }])
+        .unwrap();
+    script.menu_choice.set(Some(crate::runtime::menu::index_of(
+        crate::runtime::menu::ContextAction::ShowStatus,
+    )));
+    app.open_context_menu().unwrap();
+    assert!(
+        app.world.speech(app.clock.mono()).is_none(),
+        "密码框聚焦时菜单状态气泡应静音"
+    );
+    app.feed(vec![Event::PasswordFocus {
+        focused: false,
+        now: app.clock.mono(),
+    }])
+    .unwrap();
+
+    app.feed(vec![Event::OnboardStart {
+        act: whisker_core::onboard::OnboardAct::Package,
+        replay: true,
+        name: "团子".into(),
+        now: app.clock.mono(),
+    }])
+    .unwrap();
+    script.menu_choice.set(Some(crate::runtime::menu::index_of(
+        crate::runtime::menu::ContextAction::ToggleDnd,
+    )));
+    app.open_context_menu().unwrap();
+    assert!(
+        !app.settings.do_not_disturb,
+        "开箱期间应忽略非核心右键调试菜单项"
+    );
+}
+
+#[test]
 fn fast_poll_tracks_secondary_window_in_pass_cluster() {
     let (mut app, _script) = app(monitors(), Point::new(360, 752), None);
     let mk = |id, pid, rect| WindowInfo {

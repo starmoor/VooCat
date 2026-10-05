@@ -11,7 +11,7 @@ use whisker_core::{
     mind::SpeakTier,
     perceive::Lifecycle,
     pose::{CAT_TOP, HEAD_CENTER},
-    world::{MENU_ITEMS, fit_speech},
+    world::fit_speech,
 };
 use whisker_platform::{
     info::{Monitor, SessionEvent},
@@ -21,7 +21,9 @@ use whisker_platform::{
 use super::{App, ControlRequest, brain, control, render_rig};
 
 mod brain_io;
+mod debug;
 mod layout;
+pub(super) use debug::DebugTerrainCache;
 mod onboard;
 
 /// 动作类工具：改的是数值或行为。一轮回复里同一种只做一次，见 `use_brain_reply`。
@@ -317,18 +319,7 @@ impl App {
                     }
                 }
             }
-            Effect::ShowMenu => {
-                let opened = std::time::Instant::now();
-                let picked = match self.surface.as_mut() {
-                    Some(surface) => surface.popup_menu(MENU_ITEMS)?,
-                    None => None,
-                };
-                self.modal_time += opened.elapsed();
-                if let Some(item) = picked {
-                    let now = self.clock.mono();
-                    self.feed(vec![Event::Menu { item, now }])?;
-                }
-            }
+            Effect::ShowMenu => self.open_context_menu()?,
             Effect::ShowDebug => self.toggle_debug(),
             Effect::ShowSettings => {
                 if let Some(ev) = self.open_settings() {
@@ -377,65 +368,6 @@ impl App {
             }
         }
         Ok(())
-    }
-
-    /// 仅在调试窗口显示时按约 4Hz 推送实时快照；刚打开时强制立刻推送一次。
-    pub(super) fn maybe_update_debug_window(
-        &mut self,
-        now: whisker_core::time::MonoMs,
-        force: bool,
-    ) {
-        if !self.platform.is_debug_window_open() {
-            return;
-        }
-        if !force && now.0.saturating_sub(self.last_debug_push.0) < 250 {
-            return;
-        }
-        self.last_debug_push = now;
-        let needs = self.world.needs();
-        let p = self.world.personality();
-        let pose = self.world.pose(now);
-        let mode = match pose.mode {
-            whisker_core::pose::BodyMode::Stand => "站姿",
-            whisker_core::pose::BodyMode::Sit => "坐姿",
-            whisker_core::pose::BodyMode::Lie => "趴姿",
-        };
-        let perc = self.world.perception();
-        let mem = self.platform.memory().ok();
-        let snap = whisker_platform::debug::DebugSnapshot {
-            id: self.id.clone(),
-            behavior: self.world.behavior().label().to_string(),
-            mode: mode.to_string(),
-            fps: self.current_fps,
-            pos: (self.world.pos.x, self.world.pos.y),
-            scale: self.scale,
-            hunger: needs.hunger,
-            thirst: needs.thirst,
-            fatigue: needs.fatigue,
-            fatness: needs.weight,
-            health: needs.health,
-            muscle: needs.muscle,
-            happiness: needs.happiness,
-            mood: self.world.mood(),
-            body_weight_kg: needs.body_weight_kg(),
-            personality_label: p.label().to_string(),
-            lively: p.lively,
-            affectionate: p.affectionate,
-            curious: p.curious,
-            chill: p.chill,
-            presence: perc.presence.label().to_string(),
-            work_minutes: self.world.work_ms() / 60_000,
-            focus_app: perc.focus.as_ref().map(|f| f.app.clone()),
-            cover_phase: self.world.cover_phase().label().to_string(),
-            peers: self.world.peers().len(),
-            working_set_mb: mem
-                .as_ref()
-                .map(|m| m.working_set_bytes as f32 / (1024.0 * 1024.0)),
-            private_mb: mem
-                .as_ref()
-                .map(|m| m.private_bytes as f32 / (1024.0 * 1024.0)),
-        };
-        self.platform.update_debug_window(&snap);
     }
 
     /// 切换调试面板并在打开后立即推送一帧快照。
