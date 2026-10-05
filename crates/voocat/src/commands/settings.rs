@@ -5,6 +5,7 @@ use std::io;
 use serde_json::json;
 use whisker_core::{
     behavior::WanderFrequency,
+    gaze::GazeMode,
     paths::{AppDirs, is_safe_id},
 };
 
@@ -40,6 +41,8 @@ pub fn show(_opts: &Opts, json_mode: bool) -> io::Result<i32> {
                 "effective_volume": app_settings.effective_volume(),
                 "wander": app_settings.wander.as_str(),
                 "window_terrain": app_settings.window_terrain,
+                "do_not_disturb": app_settings.do_not_disturb,
+                "gaze_mode": app_settings.gaze_mode.as_str(),
                 "autostart": autostart,
                 "llm": {
                     "enabled": llm_enabled,
@@ -52,7 +55,7 @@ pub fn show(_opts: &Opts, json_mode: bool) -> io::Result<i32> {
         );
     } else {
         println!(
-            "音量：{}%{}  自主散步：{}  窗顶地形：{}  开机自启：{}",
+            "音量：{}%{}  自主散步：{}  窗顶地形：{}  免打扰：{}  眼神：{}  开机自启：{}",
             app_settings.volume,
             if app_settings.muted {
                 "（静音）"
@@ -65,6 +68,12 @@ pub fn show(_opts: &Opts, json_mode: bool) -> io::Result<i32> {
             } else {
                 "关"
             },
+            if app_settings.do_not_disturb {
+                "开"
+            } else {
+                "关"
+            },
+            app_settings.gaze_mode.label(),
             if autostart { "开" } else { "关" }
         );
         println!(
@@ -120,6 +129,15 @@ pub fn set(opts: &Opts, json_mode: bool) -> io::Result<i32> {
         app_settings.window_terrain = parse_bool("window-terrain", raw)?;
         settings_dirty = true;
     }
+    if let Some(raw) = opts.get("dnd") {
+        app_settings.do_not_disturb = parse_bool("dnd", raw)?;
+        settings_dirty = true;
+    }
+    if let Some(raw) = opts.get("gaze-mode") {
+        app_settings.gaze_mode = GazeMode::parse(raw)
+            .ok_or_else(|| usage(format!("--gaze-mode 只认 action|cursor：{raw}")))?;
+        settings_dirty = true;
+    }
 
     let mut autostart_changed = None;
     if let Some(raw) = opts.get("autostart") {
@@ -138,7 +156,7 @@ pub fn set(opts: &Opts, json_mode: bool) -> io::Result<i32> {
 
     if !settings_dirty && autostart_changed.is_none() && !llm_fields_given {
         return Err(usage(
-            "至少给一个要改的选项：--volume --muted --wander --window-terrain --autostart --llm-enabled --provider --model --base-url --api-key".into(),
+            "至少给一个要改的选项：--volume --muted --wander --window-terrain --dnd --gaze-mode --autostart --llm-enabled --provider --model --base-url --api-key".into(),
         ));
     }
 
@@ -194,6 +212,8 @@ pub fn set(opts: &Opts, json_mode: bool) -> io::Result<i32> {
                 "muted": app_settings.muted,
                 "wander": app_settings.wander.as_str(),
                 "window_terrain": app_settings.window_terrain,
+                "do_not_disturb": app_settings.do_not_disturb,
+                "gaze_mode": app_settings.gaze_mode.as_str(),
                 "autostart": autostart_changed.unwrap_or_else(|| platform.autostart_status().unwrap_or(false)),
                 "notified": notified,
             })

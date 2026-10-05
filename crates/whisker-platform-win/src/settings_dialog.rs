@@ -2,7 +2,7 @@
 
 use std::{cell::RefCell, io};
 
-use whisker_core::behavior::WanderFrequency;
+use whisker_core::{behavior::WanderFrequency, gaze::GazeMode};
 use whisker_platform::settings::{NewReminder, SettingsPatch, SettingsView};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
@@ -38,6 +38,8 @@ const ID_VOLUME: i32 = 201;
 const ID_MUTED: i32 = 202;
 const ID_AUTOSTART: i32 = 203;
 const ID_WANDER: i32 = 204;
+const ID_DND: i32 = 205;
+const ID_GAZE_ACTION: i32 = 206;
 const ID_REM_LIST: i32 = 301;
 const ID_REM_TEXT: i32 = 302;
 const ID_REM_EVERY: i32 = 303;
@@ -430,6 +432,36 @@ unsafe fn populate_controls(hwnd: HWND, inst: HINSTANCE, font: HFONT, view: &Set
             None,
         );
     }
+    let chk_dnd = button("免打扰", 240, 168, 76, 22, ID_DND, BS_AUTOCHECKBOX as u32);
+    if view.do_not_disturb {
+        unsafe {
+            SendMessageW(
+                chk_dnd,
+                BM_SETCHECK_MSG,
+                Some(WPARAM(BST_CHECKED_VAL)),
+                None,
+            );
+        }
+    }
+    let chk_gaze = button(
+        "眼神配合动作(调试)",
+        324,
+        168,
+        168,
+        22,
+        ID_GAZE_ACTION,
+        BS_AUTOCHECKBOX as u32,
+    );
+    if view.gaze_mode == GazeMode::Action {
+        unsafe {
+            SendMessageW(
+                chk_gaze,
+                BM_SETCHECK_MSG,
+                Some(WPARAM(BST_CHECKED_VAL)),
+                None,
+            );
+        }
+    }
 
     // 3. 定时提醒
     label("定时提醒", 16, 204, 120, 20);
@@ -559,6 +591,12 @@ unsafe fn handle_save(hwnd: HWND) {
         .min(100) as u8;
     let muted = unsafe { is_checked(hwnd, ID_MUTED) };
     let autostart = unsafe { is_checked(hwnd, ID_AUTOSTART) };
+    let do_not_disturb = unsafe { is_checked(hwnd, ID_DND) };
+    let gaze_mode = if unsafe { is_checked(hwnd, ID_GAZE_ACTION) } {
+        GazeMode::Action
+    } else {
+        GazeMode::Cursor
+    };
     let wander_idx = unsafe { GetDlgItem(Some(hwnd), ID_WANDER) }
         .map(|ctrl| unsafe { SendMessageW(ctrl, CB_GETCURSEL_MSG, None, None).0 })
         .unwrap_or(1);
@@ -586,6 +624,8 @@ unsafe fn handle_save(hwnd: HWND) {
             muted,
             autostart,
             wander,
+            do_not_disturb,
+            gaze_mode,
             add_reminders,
             remove_reminder_ids: std::mem::take(&mut state.remove_reminder_ids),
             start_new_instance: state.start_new_instance,

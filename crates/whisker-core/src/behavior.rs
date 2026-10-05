@@ -24,6 +24,7 @@ pub mod micro;
 mod micro_poses;
 mod micro_specs;
 mod modulate;
+mod obstacle;
 mod physical;
 mod poses;
 mod select;
@@ -174,6 +175,10 @@ pub struct Context<'a> {
     pub support: Option<SurfaceId>,
     /// 是否启用窗口顶边自主跳跃。
     pub window_terrain: bool,
+    /// 是否处于免打扰模式（仅在锚点周边小段空白地活动，不跳跃、不追逐）。
+    pub do_not_disturb: bool,
+    /// 免打扰模式下围绕锚点的连续空白 `foot_x` 闭区间（`None` 表示原地待机）。
+    pub dnd_span: Option<(i32, i32)>,
 }
 
 #[derive(Debug, Clone)]
@@ -351,6 +356,25 @@ impl BehaviorState {
 
     /// 当前动作交给注视状态机的统一视线覆盖（与 `apply_groom` 共用 `hind_antenna` 淡入淡出权重）。
     pub fn gaze_override(&self, now: MonoMs) -> GazeOverride {
+        if self.current == Behavior::Sleep {
+            return GazeOverride::Suppress;
+        }
+        // 起跳助跑、蓄力、飞行与落地前半程优先盯住跳跃目的地，不被微动作或光标打断。
+        if let ActionPayload::Jump(j) = self.runner.active.payload {
+            let look_target = match j.phase {
+                JumpPhase::Anticipation | JumpPhase::Flight => true,
+                JumpPhase::Landing => j.phase_ms.saturating_mul(2) < j.phase_dur_ms,
+            };
+            if look_target {
+                return GazeOverride::Point(j.plan.land_foot);
+            }
+        }
+        if self.runner.active.is_jump_approach()
+            && let Some(next) = self.runner.plan.peek()
+            && let ActionPayload::Jump(j) = next.payload
+        {
+            return GazeOverride::Point(j.plan.land_foot);
+        }
         let (hind_antenna, groom_w) = if matches!(
             self.runner.active.payload,
             ActionPayload::Groom {
@@ -378,6 +402,17 @@ impl BehaviorState {
         }
         if groom_w > 0.2 {
             return GazeOverride::Fixed(-0.92, 0.92);
+        }
+        if matches!(
+            self.runner.active.payload,
+            ActionPayload::Groom {
+                style: GroomStyle::FacePaw
+            }
+        ) {
+            return GazeOverride::Fixed(
+                geom::local_to_pose_gaze_x(0.42, self.facing_left, 0.0),
+                0.45,
+            );
         }
         self.current.base_gaze_override()
     }
@@ -472,6 +507,7 @@ impl BehaviorState {
         let anchor_x = ctx.window.x.saturating_add(ctx.window.w / 2) as f32;
         let anchor_y = head_y(ctx, head) as f32;
         let near_cursor = policy != AmbientPolicy::Quiet
+            && !ctx.do_not_disturb
             && attentive
             && p.input_available
             && p.cursor.is_some_and(|c| {

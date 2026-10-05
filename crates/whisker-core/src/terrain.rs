@@ -605,7 +605,7 @@ fn next_stability(
     }
 }
 
-fn rect_intersects(a: Rect, b: Rect) -> bool {
+pub(super) fn rect_intersects(a: Rect, b: Rect) -> bool {
     a.w > 0
         && a.h > 0
         && b.w > 0
@@ -632,7 +632,11 @@ pub(crate) fn unoccluded_safe_x(rect: Rect, area: Rect, window: Rect, scale: f32
     )
 }
 
+mod obstacle;
 mod query;
+pub use obstacle::{
+    BlockingWindow, DND_RADIUS, blocking_windows, dnd_blank_span, padded_blocker_x,
+};
 pub use query::{classify_jump, is_contiguous};
 
 #[cfg(test)]

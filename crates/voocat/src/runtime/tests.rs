@@ -323,6 +323,8 @@ fn tray_menu_quit_exits_and_settings_dialog_applies_patch() {
         muted: true,
         autostart: true,
         wander: whisker_core::behavior::WanderFrequency::Off,
+        do_not_disturb: false,
+        gaze_mode: whisker_core::gaze::GazeMode::Action,
         add_reminders: vec![whisker_platform::settings::NewReminder {
             text: "站起来走走".into(),
             every_minutes: 30,
@@ -369,6 +371,8 @@ fn tray_menu_quit_exits_and_settings_dialog_applies_patch() {
             muted: false,
             wander: whisker_core::behavior::WanderFrequency::Normal,
             window_terrain: false,
+            do_not_disturb: false,
+            gaze_mode: whisker_core::gaze::GazeMode::Action,
         },
     )
     .unwrap();

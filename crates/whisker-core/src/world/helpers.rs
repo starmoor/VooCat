@@ -83,6 +83,7 @@ impl World {
     ) -> R {
         let rect = Rect::new(self.pos.x, self.pos.y, self.size.x, self.size.y);
         let area = self.area();
+        let dnd_span = self.dnd_blank_span();
         let ctx = BehaviorContext {
             perception: &self.perception,
             needs: self.stats.needs(),
@@ -94,6 +95,8 @@ impl World {
             terrain: &self.terrain,
             support: self.support,
             window_terrain: self.window_terrain,
+            do_not_disturb: self.do_not_disturb,
+            dnd_span,
         };
         f(&mut self.behavior, &ctx)
     }
@@ -131,6 +134,12 @@ impl World {
             LandingSurface::Window
         };
         self.landing_impact = landed.impact;
+        if self.do_not_disturb && self.dnd_anchor_pending && landed.surface.is_work_floor() {
+            let rect = self.rect();
+            let foot = crate::terrain::win_to_foot(self.pos, &rect, self.scale);
+            self.dnd_anchor = Some((self.terrain.area_idx(), foot.x));
+            self.dnd_anchor_pending = false;
+        }
         self.rig_blender
             .apply_impulse(0.0, 170.0 + 240.0 * landed.impact, 0.0);
         if landed.from_struggle || landed.drop_height_logical > 180.0 {

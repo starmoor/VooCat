@@ -13,7 +13,7 @@ use crate::{
     },
     effect::Effect,
     event::{Event, PeerCat},
-    gaze::{CoverPhase, EyeCover, Gaze, GazeInput, GazeTarget},
+    gaze::{CoverPhase, EyeCover, Gaze, GazeInput, GazeMode, GazeTarget},
     geom::{Point, Rect},
     logging::LogLevel,
     mind::{FlavorReason, Mind, MindContext, Reason},
@@ -177,6 +177,14 @@ pub struct World {
     support_lost: Option<SupportLost>,
     /// 是否启用窗口顶边单向平台与 100ms 快通道跟踪（对应 `settings.window_terrain`）。
     window_terrain: bool,
+    /// 是否处于免打扰模式（隐藏窗顶平台并把活动限制在锚点周边空白地）。
+    do_not_disturb: bool,
+    /// 免打扰模式下的锚点 `(area_idx, foot_x)`。
+    dnd_anchor: Option<(usize, i32)>,
+    /// 是否等待落地后重新锁定免打扰锚点（如窗顶切入免打扰下落或松手拖拽后）。
+    dnd_anchor_pending: bool,
+    /// 注视驱动模式（默认 `Action` 配合动作）。
+    gaze_mode: GazeMode,
     /// 快通道检测到被跟踪窗在遮挡窗下方移动时置位，提示运行时触发一次慢通道复核。
     terrain_recheck: bool,
 }
@@ -229,6 +237,10 @@ impl World {
             support_rect: None,
             support_lost: None,
             window_terrain: true,
+            do_not_disturb: false,
+            dnd_anchor: None,
+            dnd_anchor_pending: false,
+            gaze_mode: GazeMode::default(),
             terrain_recheck: false,
         };
         world.pos = world.clamped(pos);
@@ -493,6 +505,7 @@ impl World {
         }
         self.sync_facing();
         let cover_visible = self.cover.is_covering() && !self.behavior.is_physical();
+        let (action_default, allow_near_cursor) = self.behavior.action_gaze_hint();
         let gaze = self.gaze.tick(GazeInput {
             now,
             anchor: self.head_center(),
@@ -503,6 +516,11 @@ impl World {
             override_mode: self.behavior.gaze_override(now),
             input_available: self.perception.input_available,
             covering_eyes: cover_visible || self.perception.password_focus,
+            mode: self.gaze_mode,
+            scale: self.scale,
+            action_default,
+            allow_near_cursor,
+            facing_left: self.behavior.facing_left,
         });
         self.anim.set_gaze(gaze);
         if let Some(ms) = self.landing_fx_ms

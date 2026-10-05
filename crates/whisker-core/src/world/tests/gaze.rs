@@ -20,6 +20,7 @@ fn world() -> World {
 #[test]
 fn segmented_gaze_tracks_multiple_targets_and_supports_external_target() {
     let mut w = world();
+    w.set_gaze_mode(crate::gaze::GazeMode::Cursor);
     w.handle(Event::Focus {
         exe: "VS Code".into(),
         title: "main.rs".into(),
@@ -42,6 +43,7 @@ fn segmented_gaze_tracks_multiple_targets_and_supports_external_target() {
             GazeTarget::ActiveWindow => saw_window = true,
             GazeTarget::Ambient => saw_ambient = true,
             GazeTarget::Rest => saw_rest = true,
+            GazeTarget::Action => {}
             GazeTarget::External(_) => unreachable!(),
         }
     }

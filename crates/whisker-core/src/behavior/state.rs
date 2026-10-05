@@ -348,6 +348,15 @@ impl ActionPlan {
         step
     }
 
+    /// 查看队首即将执行的步骤（不弹出）。
+    pub fn peek(&self) -> Option<&PlanStep> {
+        if self.len == 0 {
+            None
+        } else {
+            self.slots[self.head].as_ref()
+        }
+    }
+
     pub fn clear(&mut self) {
         self.slots = Default::default();
         self.head = 0;

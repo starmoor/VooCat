@@ -6,8 +6,8 @@ use crate::{
     terrain::{
         COYOTE_LOST_MIN_MISSES, COYOTE_LOST_MS, JumpCandidate, LostReason, MIN_STEP_HEIGHT,
         MIN_WALK_SPAN, Platform, SurfaceId, TELEPORT_GUARD_PX, TerrainMap, TrackedWindow,
-        foot_off_y, foot_to_win, half_win_w, scale_px, unoccluded_safe_x, win_to_foot,
-        work_floor_foot_y,
+        blocking_windows, dnd_blank_span, foot_off_y, foot_to_win, half_win_w, scale_px,
+        unoccluded_safe_x, win_to_foot, work_floor_foot_y,
     },
 };
 
@@ -38,6 +38,62 @@ impl World {
         Vec::new()
     }
 
+    /// 是否处于免打扰模式。
+    pub fn do_not_disturb(&self) -> bool {
+        self.do_not_disturb
+    }
+
+    /// 免打扰模式下围绕当前锚点的连续空白 `foot_x` 闭区间（关闭或无可用空白时返回 `None`）。
+    pub fn dnd_blank_span(&self) -> Option<(i32, i32)> {
+        if !self.do_not_disturb {
+            return None;
+        }
+        let rect = self.rect();
+        let idx = pick_area_idx(&self.areas, rect);
+        let area = self.areas.get(idx).copied().unwrap_or(self.work);
+        let anchor_fx = match self.dnd_anchor {
+            Some((a, fx)) if a == idx => fx,
+            _ => win_to_foot(self.pos, &rect, self.scale).x,
+        };
+        let blockers = blocking_windows(&self.perception.windows, area, rect, self.scale);
+        dnd_blank_span(anchor_fx, &blockers, area, rect, self.scale)
+    }
+
+    /// 切换免打扰模式；开启时锁定当前位置为锚点、隐藏窗顶平台并停用快通道，若正站在窗顶则安全落回地面后重锚。
+    pub fn set_do_not_disturb(&mut self, enabled: bool) -> Vec<Effect> {
+        if self.do_not_disturb == enabled {
+            return Vec::new();
+        }
+        let now = self.last_mono.unwrap_or_default();
+        self.do_not_disturb = enabled;
+        self.terrain_recheck = false;
+        let mut effects = Vec::new();
+        if enabled {
+            let rect = self.rect();
+            let idx = pick_area_idx(&self.areas, rect);
+            let foot = win_to_foot(self.pos, &rect, self.scale);
+            self.dnd_anchor = Some((idx, foot.x));
+            self.dnd_anchor_pending = self.behavior.is_held()
+                || self.behavior.current == Behavior::Drop
+                || self.behavior.is_jump_in_flight();
+            self.behavior.enter_do_not_disturb(now);
+            self.rebuild_terrain(now);
+            if self.onboard.is_none()
+                && self.support.is_some_and(|s| !s.is_work_floor())
+                && self.behavior.requires_support()
+            {
+                self.dnd_anchor_pending = true;
+                effects.extend(self.enter_support_lost_drop(self.last_mono));
+                return effects;
+            }
+        } else {
+            self.dnd_anchor = None;
+            self.dnd_anchor_pending = false;
+            self.rebuild_terrain(now);
+        }
+        effects
+    }
+
     /// 当前工作区的单向平台地形图（只读）。
     pub fn terrain(&self) -> &TerrainMap {
         &self.terrain
@@ -62,7 +118,7 @@ impl World {
 
     /// 当前需要 100ms 快通道盯住的窗口句柄（空闲、禁用窗顶地形或开箱期间为 `None`）。
     pub fn tracked_window(&self) -> Option<u64> {
-        if !self.window_terrain || self.onboard.is_some() {
+        if !self.window_terrain || self.do_not_disturb || self.onboard.is_some() {
             return None;
         }
         if self.behavior.is_jump_in_flight() {
@@ -97,6 +153,9 @@ impl World {
         if self.onboard.is_some() {
             return Err("开箱流程中无法跳跃");
         }
+        if self.do_not_disturb {
+            return Err("免打扰模式已开启，无法跳跃");
+        }
         if self.cover.is_active() || self.perception.password_focus {
             return Err("捂眼或密码框聚焦期间无法跳跃");
         }
@@ -113,7 +172,7 @@ impl World {
         let rect = self.rect();
         let idx = pick_area_idx(&self.areas, rect);
         let area = self.areas.get(idx).copied().unwrap_or(self.work);
-        let windows = if self.window_terrain {
+        let windows = if self.window_terrain && !self.do_not_disturb {
             self.perception.windows.as_slice()
         } else {
             &[]
@@ -200,7 +259,7 @@ impl World {
         if should_reset {
             self.reset_terrain_state(true);
         }
-        if should_reset && self.window_terrain {
+        if should_reset && self.window_terrain && !self.do_not_disturb {
             // 布局/DPI 变更瞬间不拿旧坐标快照重建窗顶平台，避免误吸回过期窗口。
             self.terrain.rebuild(idx, area, rect, s, &[], now);
             self.terrain_recheck = true;
@@ -224,7 +283,7 @@ impl World {
             .support_rect
             .or_else(|| tracked_id.and_then(|id| self.terrain.window_rect_of(id)));
         let mut effects = self.sync_area_and_terrain(true, now);
-        if self.onboard.is_some() || !self.window_terrain {
+        if self.onboard.is_some() || !self.window_terrain || self.do_not_disturb {
             return effects;
         }
         let Some(id) = tracked_id else {
@@ -259,7 +318,7 @@ impl World {
             return Vec::new();
         }
         self.bump_mono(now);
-        if !self.window_terrain || self.onboard.is_some() {
+        if !self.window_terrain || self.do_not_disturb || self.onboard.is_some() {
             return Vec::new();
         }
         // 1. 跳跃飞行中盯目标窗：原位更新供下一拍 `tick_jump` 决定继续、贴合或中断转 Drop。

@@ -36,6 +36,8 @@ mod cases {
             terrain: &TEST_TERRAIN,
             support: None,
             window_terrain: true,
+            do_not_disturb: false,
+            dnd_span: None,
         }
     }
 
@@ -522,6 +524,8 @@ mod r9b_spec_tests {
             terrain: &PLAN_TERRAIN,
             support: None,
             window_terrain: true,
+            do_not_disturb: false,
+            dnd_span: None,
         }
     }
 

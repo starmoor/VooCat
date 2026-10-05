@@ -304,7 +304,7 @@ impl BehaviorState {
                 }
             }
             Behavior::Watch => {
-                if quiet || expired {
+                if quiet || ctx.do_not_disturb || expired {
                     (none, StepOutcome::Done)
                 } else if self.interest >= 1.0 && ctx.perception.input_available {
                     (
@@ -323,6 +323,12 @@ impl BehaviorState {
                 let Some(raw_to) = self.runner.active.walk_target() else {
                     return (none, StepOutcome::Failed);
                 };
+                if ctx.do_not_disturb
+                    && ctx.dnd_span.is_none()
+                    && ctx.support.is_none_or(|s| s.is_work_floor())
+                {
+                    return (none, StepOutcome::Done);
+                }
                 // 宽限期内支撑面缺失时原地冻结且保留原目标，避免误判 arrived 或朝丢失窗顶继续迈步。
                 if super::geom::try_current_platform(ctx).is_none() {
                     return (none, StepOutcome::Continue);
@@ -366,8 +372,8 @@ impl BehaviorState {
                 )
             }
             Behavior::ChaseCursor => {
-                if quiet || expired {
-                    // 耐心用完清零兴趣与停留，避免发呆一拍又追上去。
+                if quiet || ctx.do_not_disturb || expired {
+                    // 耐心用完或免打扰清零兴趣与停留，避免发呆一拍又追上去。
                     self.interest = 0.0;
                     self.near_cursor_ms = 0;
                     return (none, StepOutcome::Done);
@@ -456,7 +462,7 @@ impl BehaviorState {
                 }
             }
             Behavior::ChasePeer => {
-                let Some((peer_pos, peer_head)) = (!expired)
+                let Some((peer_pos, peer_head)) = (!expired && !ctx.do_not_disturb)
                     .then(|| self.find_peer(ctx).map(|p| (p.pos, p.head)))
                     .flatten()
                 else {

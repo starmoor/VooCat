@@ -127,29 +127,43 @@ pub(super) fn try_current_platform(ctx: &Context) -> Option<crate::terrain::Plat
 }
 
 /// 当前地面/窗顶 `Grounded` 移动的窗口左上角范围 `(min_win_x, max_win_x, win_y)`。
-/// 失撑宽限期内窗顶支撑缺失时原地冻结，防止斜向下走到 `WorkFloor`。
+/// 失撑宽限期内窗顶支撑缺失时原地冻结，防止斜向下走到 `WorkFloor`；免打扰在地面时限制在 `dnd_span`。
 pub(super) fn grounded_bounds(ctx: &Context) -> (i32, i32, i32) {
+    let hw = crate::terrain::half_win_w(&ctx.window);
     if ctx.support.is_some_and(|id| !id.is_work_floor()) {
         let Some(p) = try_current_platform(ctx) else {
             return (ctx.window.x, ctx.window.x, ctx.window.y);
         };
-        let hw = crate::terrain::half_win_w(&ctx.window);
         let min_x = p.safe_l.saturating_sub(hw);
         let max_x = p.safe_r.saturating_sub(hw).max(min_x);
         let y = p.y.saturating_sub(crate::terrain::foot_off_y(ctx.scale));
         return (min_x, max_x, y);
     }
+    let fy = floor_y(&ctx.work, &ctx.window);
     let max_x = ctx
         .work
         .right()
         .saturating_sub(ctx.window.w.max(0))
         .max(ctx.work.x);
-    (ctx.work.x, max_x, floor_y(&ctx.work, &ctx.window))
+    if ctx.do_not_disturb {
+        return match ctx.dnd_span {
+            Some((lo, hi)) => {
+                let min_w = lo.saturating_sub(hw).clamp(ctx.work.x, max_x);
+                let max_w = hi.saturating_sub(hw).clamp(min_w, max_x);
+                (min_w, max_w, fy)
+            }
+            None => {
+                let x = ctx.window.x.clamp(ctx.work.x, max_x);
+                (x, x, fy)
+            }
+        };
+    }
+    (ctx.work.x, max_x, fy)
 }
 
-/// 把行走目标夹进当前支撑面；站在窗顶时锁定水平安全带与窗顶纵坐标，在地面时保持整屏夹取。
+/// 把行走目标夹进当前支撑面；站在窗顶或免打扰地面时锁定水平安全带与纵坐标，常规地面保持整屏夹取。
 pub(super) fn clamp_walk_target(pos: Point, ctx: &Context) -> Point {
-    if ctx.support.is_some_and(|s| !s.is_work_floor()) {
+    if ctx.support.is_some_and(|s| !s.is_work_floor()) || ctx.do_not_disturb {
         let (min_x, max_x, y) = grounded_bounds(ctx);
         clamp_point(
             Point::new(pos.x.clamp(min_x, max_x), y),

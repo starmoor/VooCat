@@ -7,6 +7,9 @@ use crate::{
     time::MonoMs,
 };
 
+mod action;
+pub use action::GazeMode;
+
 /// 视线归一化的距离，超过这么远就盯到头。
 const GAZE_RANGE_X: f32 = 260.0;
 const GAZE_RANGE_Y: f32 = 200.0;
@@ -50,7 +53,9 @@ pub enum GazeTarget {
     ActiveWindow,
     /// 随便扫一眼周围。
     Ambient,
-    /// 外部指定的注视目标，比如开箱铭牌或 R7 的另一只猫。
+    /// 跟随当前动作的自然视线。
+    Action,
+    /// 外部指定的注视目标，比如开箱铭牌、R7 的另一只猫或跳跃落点。
     External(Point),
 }
 
@@ -66,6 +71,11 @@ pub struct GazeInput {
     pub override_mode: GazeOverride,
     pub input_available: bool,
     pub covering_eyes: bool,
+    pub mode: GazeMode,
+    pub scale: f32,
+    pub action_default: Option<(f32, f32)>,
+    pub allow_near_cursor: bool,
+    pub facing_left: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -83,6 +93,11 @@ pub struct Gaze {
     external: Option<Point>,
     snap_cooldown_until: MonoMs,
     initialized: bool,
+    action_initialized: bool,
+    near_engaged: bool,
+    near_bored: bool,
+    near_last_pos: Option<Point>,
+    near_still_since: Option<MonoMs>,
 }
 
 impl Gaze {
@@ -97,6 +112,11 @@ impl Gaze {
             external: None,
             snap_cooldown_until: MonoMs(0),
             initialized: false,
+            action_initialized: false,
+            near_engaged: false,
+            near_bored: false,
+            near_last_pos: None,
+            near_still_since: None,
         }
     }
 
@@ -127,29 +147,45 @@ impl Gaze {
     pub fn tick(&mut self, input: GazeInput) -> (f32, f32) {
         // 1. 捂眼、抑制或固定视线：暂停分段注视。
         if input.covering_eyes || matches!(input.override_mode, GazeOverride::Suppress) {
+            self.reset_near_cursor();
+            self.action_initialized = false;
             self.target = GazeTarget::Rest;
             self.current = (0.0, 0.0);
             return self.current;
         }
         if let GazeOverride::Fixed(x, y) = input.override_mode {
-            self.target = GazeTarget::Rest;
+            self.reset_near_cursor();
+            self.action_initialized = false;
+            self.target = if input.mode == GazeMode::Action {
+                GazeTarget::Action
+            } else {
+                GazeTarget::Rest
+            };
             self.current = (x, y);
             return self.current;
         }
 
-        // 2. 显式外部目标（铭牌等）优先于行为层的同伴坐标覆盖。
+        // 2. 显式外部目标（铭牌等）优先于行为层的同伴坐标与跳跃落点覆盖。
         if let Some(point) = self.external.or(match input.override_mode {
             GazeOverride::Point(point) => Some(point),
             _ => None,
         }) {
+            self.reset_near_cursor();
+            self.action_initialized = false;
             self.target = GazeTarget::External(point);
             let want = look_vector(point, input.anchor);
-            self.current = lerp_pair(self.current, want, GAZE_SMOOTH);
+            let smooth = if input.mode == GazeMode::Action {
+                GAZE_SNAP_SMOOTH
+            } else {
+                GAZE_SMOOTH
+            };
+            self.current = lerp_pair(self.current, want, smooth);
             return self.current;
         }
         if matches!(self.target, GazeTarget::External(_)) {
             self.target = GazeTarget::Rest;
             self.initialized = false;
+            self.action_initialized = false;
         }
 
         // 3. 追鼠标与扑：视线锁死光标。
@@ -163,6 +199,15 @@ impl Gaze {
             self.target = GazeTarget::Rest;
             self.current = lerp_pair(self.current, (0.0, 0.0), GAZE_SMOOTH);
             return self.current;
+        }
+
+        if input.mode == GazeMode::Action {
+            return self.tick_action_mode(&input);
+        }
+        self.action_initialized = false;
+        if self.target == GazeTarget::Action {
+            self.target = GazeTarget::Rest;
+            self.initialized = false;
         }
 
         // 4. 光标突然快动：立刻看过去。
@@ -275,6 +320,10 @@ impl Gaze {
                 })
                 .unwrap_or((0.0, 0.0)),
             GazeTarget::Ambient => self.ambient_dir,
+            GazeTarget::Action => {
+                let fwd = if input.facing_left { -0.18 } else { 0.18 };
+                (fwd, 0.0)
+            }
             GazeTarget::External(p) => look_vector(p, input.anchor),
         }
     }
@@ -447,6 +496,11 @@ mod tests {
             override_mode: GazeOverride::Auto,
             input_available: true,
             covering_eyes: false,
+            mode: GazeMode::Cursor,
+            scale: 1.0,
+            action_default: None,
+            allow_near_cursor: true,
+            facing_left: false,
         }
     }
 
@@ -483,6 +537,7 @@ mod tests {
                 GazeTarget::Cursor => cursor += 1,
                 GazeTarget::ActiveWindow => window += 1,
                 GazeTarget::Ambient => ambient += 1,
+                GazeTarget::Action => {}
                 GazeTarget::External(_) => unreachable!(),
             }
         }

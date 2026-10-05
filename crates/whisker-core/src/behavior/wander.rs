@@ -61,8 +61,14 @@ impl WanderFrequency {
         }
     }
 
-    /// 在当前支撑面（地面或窗顶安全带）上抽样一个按 DPI 缩放后的散步目标点。
+    /// 在当前支撑面（地面、窗顶安全带或免打扰空白带）上抽样一个按 DPI 缩放后的散步目标点。
     pub(super) fn pick_target(self, ctx: &Context, rand: u64) -> Point {
+        let (min_x, max_x, ground_y) = grounded_bounds(ctx);
+        if ctx.do_not_disturb && ctx.dnd_span.is_some() && max_x > min_x {
+            let width = (i64::from(max_x) - i64::from(min_x)) as u64 + 1;
+            let x = (i64::from(min_x) + (rand % width) as i64) as i32;
+            return clamp_point(Point::new(x, ground_y), &ctx.work, &ctx.window);
+        }
         let scale = safe_scale(ctx.scale);
         let base_range = if self == WanderFrequency::Rare {
             WANDER_RARE_RANGE
@@ -72,7 +78,6 @@ impl WanderFrequency {
         let range = (base_range as f32 * scale).round().max(1.0) as i32;
         let span = (range as u64) * 2 + 1;
         let offset = ((rand % span) as i64 - i64::from(range)) as i32;
-        let (min_x, max_x, ground_y) = grounded_bounds(ctx);
         clamp_point(
             Point::new(
                 ctx.window.x.saturating_add(offset).clamp(min_x, max_x),

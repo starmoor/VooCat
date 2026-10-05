@@ -55,6 +55,8 @@ pub(super) fn force_world_behavior(w: &mut World, behavior: Behavior, now: MonoM
         terrain: &w.terrain,
         support: w.support,
         window_terrain: w.window_terrain,
+        do_not_disturb: w.do_not_disturb,
+        dnd_span: w.dnd_blank_span(),
     };
     w.behavior.force_behavior_for_test(behavior, now, &ctx);
 }

@@ -150,7 +150,7 @@ impl BehaviorState {
                 pose.prop = Prop::Keyboard;
                 // 认真敲键盘：微微前倾，双爪有节奏交替拍打，头部随节奏轻点，偶尔抬眼瞟一眼屏幕。
                 let glance = ((t * 0.75).sin() > 0.86) as i32 as f32;
-                pose.gaze_x = 0.15 * glance;
+                pose.gaze_x = geom::local_to_pose_gaze_x(0.15 * glance, pose.flip, 0.0);
                 pose.gaze_y = 0.58 * (1.0 - glance) - 0.15 * glance;
                 pose.spine_arch = 0.12;
                 pose.body_tilt = 4.5;

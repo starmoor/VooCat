@@ -148,8 +148,9 @@ impl BehaviorState {
                 }
             )
         );
-        // 安静模式下，正在盯鼠标优雅退回发呆。
-        if quiet && current == Behavior::Watch {
+        // 安静或免打扰模式下，正在盯鼠标优雅退回发呆。
+        let dnd = ctx.do_not_disturb;
+        if (quiet || dnd) && current == Behavior::Watch {
             self.runner.plan.clear();
             self.enter_idle(now);
             return;
@@ -175,6 +176,7 @@ impl BehaviorState {
             return;
         }
         if !quiet
+            && !dnd
             && self.interest >= 1.0
             && ctx.perception.input_available
             && can_interrupt(
@@ -194,6 +196,7 @@ impl BehaviorState {
             return;
         }
         if !quiet
+            && !dnd
             && current != Behavior::Watch
             && self.interest > 0.25
             && ctx.perception.input_available
@@ -214,6 +217,7 @@ impl BehaviorState {
             return;
         }
         if !quiet
+            && !dnd
             && self.runner.cooldowns.is_peer_ready(now)
             && can_interrupt(
                 spec.interrupt,
@@ -246,11 +250,12 @@ impl BehaviorState {
     /// 步骤 5：从 `Idle` 或计划结束时挑选下一个动作。
     pub(super) fn select_next(&mut self, now: MonoMs, ctx: &Context, idle_expired: bool) {
         let quiet = self.ambient_policy(ctx) == AmbientPolicy::Quiet;
+        let dnd = ctx.do_not_disturb;
         if self.wants_sleep {
             self.start_sleep_plan(now, ctx);
             return;
         }
-        if !quiet && self.interest >= 1.0 && ctx.perception.input_available {
+        if !quiet && !dnd && self.interest >= 1.0 && ctx.perception.input_available {
             self.enter_step(
                 PlanStep::new(Behavior::ChaseCursor, ActionPayload::None, StepFail::Abort),
                 now,
@@ -258,7 +263,7 @@ impl BehaviorState {
             );
             return;
         }
-        if !quiet && self.interest > 0.25 && ctx.perception.input_available {
+        if !quiet && !dnd && self.interest > 0.25 && ctx.perception.input_available {
             self.enter_step(
                 PlanStep::new(Behavior::Watch, ActionPayload::None, StepFail::Abort),
                 now,
@@ -267,6 +272,7 @@ impl BehaviorState {
             return;
         }
         if !quiet
+            && !dnd
             && self.runner.cooldowns.is_peer_ready(now)
             && let Some(peer) = nearest_peer(ctx)
         {
@@ -334,13 +340,15 @@ impl BehaviorState {
             }
         };
 
-        if wander_due && !quiet && self.wander != WanderFrequency::Off {
+        let can_dnd_walk = !ctx.do_not_disturb || ctx.dnd_span.is_some();
+        if wander_due && !quiet && can_dnd_walk && self.wander != WanderFrequency::Off {
             let w = BASE_WEIGHT_WALK
                 * modulate::walk_mod(&ctx.personality, &ctx.needs)
                 * self.variety_factor(Behavior::Walk, now);
             push(Behavior::Walk, w);
         }
         let jump_cands = if !quiet
+            && !ctx.do_not_disturb
             && ctx.window_terrain
             && self.wander != WanderFrequency::Off
             && ctx.needs.fatigue <= 75.0
@@ -478,6 +486,25 @@ impl BehaviorState {
         );
         let sleep_step = PlanStep::new(Behavior::Sleep, ActionPayload::None, StepFail::Abort);
         let insert_yawn = ctx.needs.fatigue >= 75.0 || (self.next_rand() % 100) < 35;
+        if ctx.do_not_disturb {
+            let nest_foot = win_to_foot(target, &ctx.window, ctx.scale);
+            let in_span = ctx
+                .dnd_span
+                .is_some_and(|(lo, hi)| nest_foot.x >= lo && nest_foot.x <= hi);
+            if !in_span {
+                if insert_yawn {
+                    let _ = self.runner.plan.push(sleep_step);
+                    self.enter_step(
+                        PlanStep::new(Behavior::Yawn, ActionPayload::None, StepFail::Abort),
+                        now,
+                        ctx,
+                    );
+                } else {
+                    self.enter_step(sleep_step, now, ctx);
+                }
+                return;
+            }
+        }
 
         if ctx.support.is_some_and(|s| !s.is_work_floor()) {
             let cur_foot = win_to_foot(

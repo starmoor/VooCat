@@ -43,9 +43,11 @@ pub(super) fn status(app: &App) -> Value {
         "click_through": app.world.click_through(),
         "monitor": app.monitor,
         "pose": pose_json(&pose),
+        "gaze": gaze_json(app),
         "perception": perception_json(app),
         "behavior": app.world.behavior().label(),
         "support": support_json(app, mono),
+        "dnd_span": app.world.dnd_blank_span().map(|(l, r)| json!([l, r])),
         "platforms": platforms_json(app, mono),
         "onboard": app
             .world
@@ -64,12 +66,27 @@ pub(super) fn status(app: &App) -> Value {
             "effective_volume": app.settings.effective_volume(),
             "wander": app.settings.wander.as_str(),
             "window_terrain": app.settings.window_terrain,
+            "do_not_disturb": app.settings.do_not_disturb,
+            "gaze_mode": app.settings.gaze_mode.as_str(),
         }),
         "speech": app.world.speech(mono).map(str::to_string),
         "memory": memory,
         "session": session,
         "monitors": monitors,
         "log": app.log_path,
+    })
+}
+
+fn gaze_json(app: &App) -> Value {
+    let target = app.world.gaze_target();
+    let point = match target {
+        whisker_core::gaze::GazeTarget::External(p) => Some(json!({"x": p.x, "y": p.y})),
+        _ => None,
+    };
+    json!({
+        "mode": app.world.gaze_mode().as_str(),
+        "target": target.as_str(),
+        "point": point,
     })
 }
 

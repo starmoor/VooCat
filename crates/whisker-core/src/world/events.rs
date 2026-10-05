@@ -51,6 +51,9 @@ impl World {
                 let rect = self.rect();
                 let scale = safe_scale(self.scale);
                 let mut effects = vec![Effect::CaptureMouse { on: false }];
+                if self.do_not_disturb {
+                    self.dnd_anchor_pending = true;
+                }
                 if let Some((snap_pos, landed)) = self.behavior.end_drag(
                     self.last_mono,
                     self.win_vel[1],

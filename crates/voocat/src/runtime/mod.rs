@@ -486,6 +486,7 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
     };
     app.world.note_mono(started);
     app.world.set_wander(app.settings.wander);
+    app.world.set_gaze_mode(app.settings.gaze_mode);
     let _ = app.world.set_window_terrain(app.settings.window_terrain);
     app.try_become_hub(false);
     app.note_mod_reports(&mod_reports);
@@ -496,6 +497,9 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
     )])?;
     app.relayout()?;
     app.load_saved(saved.as_ref(), opts.pos)?;
+    for effect in app.world.set_do_not_disturb(app.settings.do_not_disturb) {
+        app.execute(effect)?;
+    }
     // 提醒表坏了不该拦住一只猫。记一笔，先不带提醒跑，主人改好文件后 reminder add 会通知重读。
     if let Err(e) = app.reload_reminders() {
         app.logger

@@ -259,6 +259,8 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
                     "muted": app.settings.muted,
                     "wander": app.settings.wander.as_str(),
                     "window_terrain": app.settings.window_terrain,
+                    "do_not_disturb": app.settings.do_not_disturb,
+                    "gaze_mode": app.settings.gaze_mode.as_str(),
                 })
             }
             Err(e) => error(&format!("设置读不出来：{e}")),

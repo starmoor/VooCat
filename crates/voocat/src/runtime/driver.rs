@@ -548,20 +548,31 @@ impl App {
         })
     }
 
-    /// 将当前 `self.settings` 同步到内核；关闭窗顶地形时若猫站在窗顶则立刻执行下落效果。
-    fn apply_world_settings(&mut self) {
+    /// 将当前 `self.settings` 同步到内核；关闭窗顶地形或开启免打扰时若猫站在窗顶则立刻执行下落效果。
+    pub(super) fn apply_world_settings(&mut self) {
         self.world.note_mono(self.clock.mono());
         let was_terrain = self.world.window_terrain();
+        let was_dnd = self.world.do_not_disturb();
         self.world.set_wander(self.settings.wander);
-        if !was_terrain && self.settings.window_terrain {
+        self.world.set_gaze_mode(self.settings.gaze_mode);
+        let enable_terrain = (!was_terrain && self.settings.window_terrain)
+            || (was_dnd && !self.settings.do_not_disturb && self.settings.window_terrain);
+        if enable_terrain {
             self.focus_dirty = true;
-        } else if !self.settings.window_terrain {
+        }
+        if !self.settings.window_terrain || self.settings.do_not_disturb {
             self.last_fast_poll = None;
         }
         for effect in self.world.set_window_terrain(self.settings.window_terrain) {
             if let Err(e) = self.execute(effect) {
                 self.logger
                     .warn("settings", &format!("应用窗顶地形设置效果失败：{e}"));
+            }
+        }
+        for effect in self.world.set_do_not_disturb(self.settings.do_not_disturb) {
+            if let Err(e) = self.execute(effect) {
+                self.logger
+                    .warn("settings", &format!("应用免打扰设置效果失败：{e}"));
             }
         }
     }
@@ -573,11 +584,13 @@ impl App {
         self.logger.info(
             "settings",
             &format!(
-                "载入设置：音量 {}% 静音 {} 散步 {} 窗顶地形 {}",
+                "载入设置：音量 {}% 静音 {} 散步 {} 窗顶地形 {} 免打扰 {} 眼神 {}",
                 self.settings.volume,
                 self.settings.muted,
                 self.settings.wander.as_str(),
-                self.settings.window_terrain
+                self.settings.window_terrain,
+                self.settings.do_not_disturb,
+                self.settings.gaze_mode.as_str()
             ),
         );
         Ok(())

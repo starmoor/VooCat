@@ -214,6 +214,8 @@ fn scruff_struggle_sets_held_struggled_and_dream_kick_never_wakes_sleep() {
         terrain: &terrain,
         support: None,
         window_terrain: true,
+        do_not_disturb: false,
+        dnd_span: None,
     };
     b.start_drag(Some(MonoMs(0)));
     for i in 1..=400u64 {
@@ -442,6 +444,8 @@ fn subpixel_walk_accumulates_remainder_and_moves_at_low_scale() {
         terrain: &terrain,
         support: Some(crate::terrain::SurfaceId::WorkFloor(0)),
         window_terrain: true,
+        do_not_disturb: false,
+        dnd_span: None,
     };
     // scale=0.25, dt=16ms -> 单拍位移 85 * 0.25 * 0.016 = 0.34px < 0.5px。
     let c0 = ctx_at(x);
@@ -515,6 +519,8 @@ fn start_drag_clears_pending_quiet_blocks_interest_and_micro_clamps_dt() {
         terrain: &terrain,
         support: None,
         window_terrain: true,
+        do_not_disturb: false,
+        dnd_span: None,
     };
     for i in 1..=30u64 {
         b.tick(MonoMs(200 + i * 50), 50, &c);

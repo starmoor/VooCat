@@ -6,6 +6,7 @@ use std::io;
 use serde::{Deserialize, Serialize};
 use whisker_core::{
     behavior::WanderFrequency,
+    gaze::GazeMode,
     paths::{AppDirs, display_path},
 };
 use whisker_platform::{
@@ -28,6 +29,21 @@ mod wander_serde {
     }
 }
 
+mod gaze_mode_serde {
+    use serde::{Deserialize, Deserializer, Serializer, de::Error as _};
+    use whisker_core::gaze::GazeMode;
+
+    pub fn serialize<S: Serializer>(v: &GazeMode, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(v.as_str())
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<GazeMode, D::Error> {
+        let raw = String::deserialize(d)?;
+        GazeMode::parse(&raw)
+            .ok_or_else(|| D::Error::custom(format!("gaze_mode 只认 action|cursor：{raw}")))
+    }
+}
+
 /// `settings.toml` 的内容。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -41,6 +57,11 @@ pub struct AppSettings {
     pub wander: WanderFrequency,
     /// 是否启用窗口顶边单向平台与 100ms 快通道跟踪（旧配置缺省时为 `true`）。
     pub window_terrain: bool,
+    /// 是否开启免打扰模式（仅在固定位置周边小段空白地活动）。
+    pub do_not_disturb: bool,
+    /// 眼神驱动模式：action | cursor（调试开关，默认 action）。
+    #[serde(with = "gaze_mode_serde")]
+    pub gaze_mode: GazeMode,
 }
 
 impl Default for AppSettings {
@@ -50,6 +71,8 @@ impl Default for AppSettings {
             muted: false,
             wander: WanderFrequency::default(),
             window_terrain: true,
+            do_not_disturb: false,
+            gaze_mode: GazeMode::default(),
         }
     }
 }
@@ -192,6 +215,8 @@ pub fn build_view(
         muted: current_settings.muted,
         autostart,
         wander: current_settings.wander,
+        do_not_disturb: current_settings.do_not_disturb,
+        gaze_mode: current_settings.gaze_mode,
         reminders,
         instances,
     }
@@ -236,6 +261,8 @@ pub fn apply_patch(
             muted: patch.muted,
             wander: patch.wander,
             window_terrain: existing.window_terrain,
+            do_not_disturb: patch.do_not_disturb,
+            gaze_mode: patch.gaze_mode,
         },
         ..Default::default()
     };
@@ -420,19 +447,25 @@ mod tests {
             muted: true,
             wander: WanderFrequency::Off,
             window_terrain: false,
+            do_not_disturb: true,
+            gaze_mode: GazeMode::Cursor,
         };
         assert_eq!(updated.effective_volume(), 0);
         save(&dirs, &updated).unwrap();
         assert_eq!(load(&dirs).unwrap(), updated);
 
-        // 旧版 settings.toml 缺少 wander / window_terrain 字段时应兼容默认值。
+        // 旧版 settings.toml 缺少新字段时应兼容默认值。
         std::fs::write(path(&dirs), "volume = 50\nmuted = false\n").unwrap();
         let legacy = load(&dirs).unwrap();
         assert_eq!(legacy.wander, WanderFrequency::Rare);
         assert!(legacy.window_terrain);
+        assert!(!legacy.do_not_disturb);
+        assert_eq!(legacy.gaze_mode, GazeMode::Action);
 
-        // 非法 wander 值应报错。
+        // 非法 wander / gaze_mode 值应报错。
         std::fs::write(path(&dirs), "wander = \"fast\"\n").unwrap();
+        assert_eq!(load(&dirs).unwrap_err().kind(), io::ErrorKind::InvalidData);
+        std::fs::write(path(&dirs), "gaze_mode = \"weird\"\n").unwrap();
         assert_eq!(load(&dirs).unwrap_err().kind(), io::ErrorKind::InvalidData);
 
         let bad = AppSettings {
@@ -440,6 +473,8 @@ mod tests {
             muted: false,
             wander: WanderFrequency::Normal,
             window_terrain: true,
+            do_not_disturb: false,
+            gaze_mode: GazeMode::Action,
         };
         assert_eq!(
             save(&dirs, &bad).unwrap_err().kind(),
@@ -497,6 +532,8 @@ mod tests {
             muted: false,
             autostart: true,
             wander: WanderFrequency::Off,
+            do_not_disturb: true,
+            gaze_mode: GazeMode::Cursor,
             add_reminders: vec![NewReminder {
                 text: "喝口水".into(),
                 every_minutes: 45,
@@ -518,6 +555,8 @@ mod tests {
                 muted: false,
                 wander: WanderFrequency::Off,
                 window_terrain: false,
+                do_not_disturb: true,
+                gaze_mode: GazeMode::Cursor,
             }
         );
         assert!(platform.autostart_status().unwrap());

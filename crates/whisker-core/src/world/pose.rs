@@ -139,6 +139,16 @@ impl World {
         &self.peers
     }
 
+    /// 当前注视驱动模式。
+    pub fn gaze_mode(&self) -> GazeMode {
+        self.gaze_mode
+    }
+
+    /// 切换注视驱动模式（`Action` 配合动作 / `Cursor` 旧版跟随光标）。
+    pub fn set_gaze_mode(&mut self, mode: GazeMode) {
+        self.gaze_mode = mode;
+    }
+
     /// 此刻的注视目标种类。
     pub fn gaze_target(&self) -> GazeTarget {
         self.gaze.target()
