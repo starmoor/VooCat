@@ -1,4 +1,4 @@
-//! 开箱道具的画法：包裹、铭牌、罐头电话、信号波纹。
+//! 开箱道具的画法：包裹与寄出便签、铭牌、天线星芒与信号波纹。
 //! 坐标是猫那块 192×192 的逻辑画布，
 //! 地面线与猫的脚底齐平。参数全由开箱的状态机给，这里只管画，越界的参数就地收拢，
 //! 落点也一样：不是有限数的落位回到原点，否则整帧悄悄画空。
@@ -111,12 +111,13 @@ const CX: f32 = (BOX_L + BOX_R) / 2.0;
 /// 盖子全开时转过的角度。快竖直、略往外斜一点，像两只竖起的耳朵。
 const FLAP_OPEN_DEG: f32 = 88.0;
 
-/// 把包裹画到画布的 `origin` 处，箱底落在地面线上。`label` 给了字体就在标签上写几个字。
+/// 把包裹画到画布的 `origin` 处，箱底落在地面线上。`label` 写寄件贴纸，`note` 写品种与年龄便签。
 pub fn draw_package(
     cv: &mut Canvas,
     look: &Look,
     package: Package,
     label: Option<(&Font, &str)>,
+    note: Option<(&Font, &str)>,
     origin: (f32, f32),
 ) -> Option<()> {
     let p = package.tidied();
@@ -222,6 +223,7 @@ pub fn draw_package(
             }
         }
     }
+    draw_shipping_note(cv, look, note, whole)?;
 
     // 破洞里露出一截尾巴尖。尾巴先画，洞的后半再压上去，才像从洞里钻出来。
     let mut tail = PathBuilder::new();
@@ -475,18 +477,7 @@ pub fn draw_tag(
                 let dist = 5.0 + 15.0 * engrave;
                 let sx = heart.0 + angle.cos() * dist;
                 let sy = heart.1 + angle.sin() * dist;
-                let r = 3.2 * (1.0 - engrave);
-                let mut star = PathBuilder::new();
-                star.move_to(sx, sy - r);
-                star.line_to(sx + r * 0.35, sy - r * 0.35);
-                star.line_to(sx + r, sy);
-                star.line_to(sx + r * 0.35, sy + r * 0.35);
-                star.line_to(sx, sy + r);
-                star.line_to(sx - r * 0.35, sy + r * 0.35);
-                star.line_to(sx - r, sy);
-                star.line_to(sx - r * 0.35, sy - r * 0.35);
-                star.close();
-                if let Some(star) = star.finish() {
+                if let Some(star) = four_point_star(sx, sy, 3.2 * (1.0 - engrave), 0.35) {
                     cv.fill(&star, rgba(0xFF_F2_A0, fade), t);
                 }
             }
@@ -496,88 +487,56 @@ pub fn draw_tag(
     Some(())
 }
 
-/// 罐头电话立在地上的那一只，罐底中心落在 `foot`。
-pub fn draw_can(cv: &mut Canvas, look: &Look, foot: (f32, f32)) -> Option<()> {
-    let t = Transform::identity().post_translate(finite(foot.0, 0.0), finite(foot.1, 0.0));
-    let tin = rgb(0xCB_D1_D8);
-    let body = canvas::rounded_rect(-19.0, -46.0, 19.0, 0.0, 5.0)?;
-    cv.outlined(&body, tin, look.outline, LINE, t);
-    let band = canvas::rounded_rect(-19.0, -34.0, 19.0, -16.0, 1.0)?;
-    cv.fill(&band, rgb(0xE2_5D_5D), t);
-    let rim = canvas::oval(-19.0, -53.0, 19.0, -39.0)?;
-    cv.outlined(&rim, rgb(0xA9_B1_BA), look.outline, LINE, t);
-    let tab = circle((5.0, -46.0), 4.0)?;
-    cv.stroke(&tab, look.outline, 2.0, t);
-    Some(())
-}
-
-/// 罐头电话的线，从 `from` 牵到 `to`，中间往下垂 `sag` 个逻辑像素。
-pub fn draw_string(
+/// 贴在箱面左下角的猫星寄出便签，展示品种与年龄；无字体时用两道短横线占位。
+fn draw_shipping_note(
     cv: &mut Canvas,
     look: &Look,
-    from: (f32, f32),
-    to: (f32, f32),
-    sag: f32,
+    note: Option<(&Font, &str)>,
+    whole: Transform,
 ) -> Option<()> {
-    let from = (finite(from.0, 0.0), finite(from.1, 0.0));
-    let to = (finite(to.0, 0.0), finite(to.1, 0.0));
-    let mid = (
-        (from.0 + to.0) / 2.0,
-        (from.1 + to.1) / 2.0 + finite(sag, 0.0).max(0.0),
-    );
-    let mut pb = PathBuilder::new();
-    pb.move_to(from.0, from.1);
-    pb.quad_to(mid.0, mid.1, to.0, to.1);
-    let path = pb.finish()?;
-    cv.stroke(&path, look.outline, 3.6, Transform::identity());
-    cv.stroke(&path, rgb(0xF4_EF_E2), 1.6, Transform::identity());
-    Some(())
-}
-
-/// 断线的波纹：圆圈散成一圈锯齿。
-fn jagged_ring(radius: f32) -> Option<Path> {
-    const TEETH: usize = 12;
-    let mut pb = PathBuilder::new();
-    for i in 0..=TEETH {
-        let angle = i as f32 / TEETH as f32 * TAU;
-        let r = if i % 2 == 0 { radius } else { radius * 0.62 };
-        let (x, y) = (angle.cos() * r, angle.sin() * r);
-        if i == 0 {
-            pb.move_to(x, y);
-        } else {
-            pb.line_to(x, y);
+    let t = canvas::rotate_about((60.0, 129.5), -5.0).post_concat(whole);
+    let paper = canvas::rounded_rect(34.0, 114.0, 86.0, 145.0, 2.5)?;
+    cv.outlined(&paper, rgb(0xFF_F4_D2), look.outline, 1.5, t);
+    if let Some(pin) = canvas::rounded_rect(51.0, 111.0, 69.0, 116.5, 1.0) {
+        cv.fill(&pin, rgba(0xF0_9E_8C, 210), t);
+    }
+    if let Some((font, words)) = note.filter(|(_, s)| !s.trim().is_empty()) {
+        let rows: Vec<&str> = words
+            .lines()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .take(2)
+            .collect();
+        let step = if rows.len() > 1 { 11.0 } else { 0.0 };
+        let top_y = 130.0 - step * 0.5;
+        for (i, row) in rows.iter().enumerate() {
+            let sz = if row.chars().count() > 3 { 7.5 } else { 9.0 };
+            let laid = text::layout(font, sz, row, 46.0);
+            text::draw_t(
+                cv,
+                font,
+                &laid,
+                (
+                    60.0 - laid.width / 2.0,
+                    top_y + i as f32 * step - laid.height / 2.0,
+                ),
+                rgb(0x5B_3E_28),
+                t,
+            );
+        }
+    } else {
+        for (y, to) in [(125.0, 74.0), (135.0, 68.0)] {
+            if let Some(s) = line((44.0, y), (to, y)) {
+                cv.stroke(&s, rgb(0xB9_AC_98), 1.8, t);
+            }
         }
     }
-    pb.close();
-    pb.finish()
-}
-
-/// 从 `top` 往上飘的信号波纹，三圈循环。`phase` 是循环进度，`signal` 0 是断线，1 是满格。
-/// 信号不足一半时圆圈散成锯齿，颜色发灰。
-pub fn draw_waves(cv: &mut Canvas, top: (f32, f32), phase: f32, signal: f32) -> Option<()> {
-    let phase = finite(phase, 0.0).rem_euclid(1.0);
-    let signal = unit01(signal);
-    let top = (finite(top.0, 0.0), finite(top.1, 0.0));
-    let color = mix(rgb(0xB9_BE_C6), rgb(0xFF_CC_4D), signal);
-    for i in 0..3 {
-        let p = (phase + i as f32 / 3.0).rem_euclid(1.0);
-        let rise = p * 64.0;
-        let radius = 5.0 + p * 22.0;
-        let alpha = ((1.0 - p) * (120.0 + 135.0 * signal)) as u8;
-        let ring = if signal < 0.5 {
-            jagged_ring(radius)
-        } else {
-            circle((0.0, 0.0), radius)
-        }?;
-        cv.stroke(
-            &ring,
-            faded(color, alpha),
-            2.6,
-            Transform::from_translate(top.0, top.1 - rise),
-        );
-    }
     Some(())
 }
+
+mod signal;
+use signal::four_point_star;
+pub use signal::{draw_antenna_star, draw_waves};
 
 #[cfg(test)]
 mod tests;

@@ -44,7 +44,7 @@ pub fn render(
     render_with_onboard(pose, look, speech, None, font, scale)
 }
 
-/// 画一整窗，并叠加首次开箱道具（包裹、鱼形铭牌、罐头电话与信号波纹）。
+/// 画一整窗，并叠加首次开箱道具（包裹、鱼形铭牌、天线星芒与信号波纹）。
 pub fn render_with_onboard(
     pose: &Pose,
     look: &Look,
@@ -68,7 +68,7 @@ pub fn render_rig(
     render_rig_with_onboard(rig, look, speech, None, font, scale)
 }
 
-/// 按连续骨骼姿态画一整窗，并叠加首次开箱道具（包裹、鱼形铭牌、罐头电话与信号波纹）。
+/// 按连续骨骼姿态画一整窗，并叠加首次开箱道具（包裹、鱼形铭牌、天线星芒与信号波纹）。
 pub fn render_rig_with_onboard(
     rig: &RigPose,
     look: &Look,
@@ -121,7 +121,8 @@ pub fn render_rig_with_onboard_and_occluders(
             .then_some(font)
             .flatten()
             .map(|f| (f, "喵星寄"));
-        props::draw_package(cv, look, p, label, (pkg.offset_x, CAT_TOP));
+        let note = pkg.note.as_deref().zip(font).map(|(text, f)| (f, text));
+        props::draw_package(cv, look, p, label, note, (pkg.offset_x, CAT_TOP));
     };
 
     if let Some(ob) = onboard
@@ -174,21 +175,26 @@ pub fn render_rig_with_onboard_and_occluders(
             );
         }
         if let Some(call) = &ob.call {
-            props::draw_can(&mut cv, look, (38.0, CAT_TOP + 150.0));
-            props::draw_string(
+            let star_origin = if rig.hind_antenna > 0.05 {
+                let tip = rig.antenna_paw_tip((0.0, CAT_TOP));
+                (tip.0, tip.1 - 2.0)
+            } else {
+                (rig.head_in_canvas().0, CAT_TOP + 22.0)
+            };
+            props::draw_antenna_star(
                 &mut cv,
                 look,
-                (48.0, CAT_TOP + 106.0),
-                (136.0, CAT_TOP + 96.0),
-                22.0,
+                star_origin,
+                call.phase,
+                call.signal,
+                call.calling,
             );
-            let wave_origin = if rig.hind_antenna > 0.05 {
-                let tip = rig.antenna_paw_tip((0.0, CAT_TOP));
-                (tip.0, tip.1 - 6.0)
-            } else {
-                (rig.head_in_canvas().0, CAT_TOP + 18.0)
-            };
-            props::draw_waves(&mut cv, wave_origin, call.phase, call.signal);
+            props::draw_waves(
+                &mut cv,
+                (star_origin.0, star_origin.1 - 4.0),
+                call.phase,
+                call.signal,
+            );
         }
     }
 
@@ -385,6 +391,7 @@ mod tests {
                     dust: 0.5,
                     offset_x: 0.0,
                     show_label: true,
+                    note: Some("橘猫\n1岁".to_string()),
                     in_front_of_cat: true,
                 }),
                 tag: None,

@@ -101,10 +101,15 @@ fn full_five_act_flow_writes_persona_llm_and_progress() {
     advance(&mut app, &rx, &mut last_tick, 1700);
     assert_eq!(app.world.speech(app.clock.mono()), Some("别、别过来……"));
 
-    // 3. 光标靠近猫安抚 -> 走回箱边 -> 第三幕铭牌。
-    let near = Point::new(app.world.pos.x + 96, app.world.pos.y + 180);
-    app.cursor_override = Some((near, MonoMs(u64::MAX)));
-    advance(&mut app, &rx, &mut last_tick, 200);
+    // 3. 光标追逐猫直到跑累停下安抚 -> 走回箱边 -> 第三幕铭牌。
+    for _ in 0..80 {
+        let near = Point::new(app.world.pos.x + 96, app.world.pos.y + 180);
+        app.cursor_override = Some((near, MonoMs(u64::MAX)));
+        advance(&mut app, &rx, &mut last_tick, 100);
+        if status::status(&app)["onboard"] == "calm" {
+            break;
+        }
+    }
     assert_eq!(status::status(&app)["onboard"], "calm");
     advance(&mut app, &rx, &mut last_tick, 3200);
     assert_eq!(status::status(&app)["onboard"], "nameplate");

@@ -3,8 +3,23 @@
 use super::*;
 
 impl World {
+    pub(super) fn apply_onboard_act_affect(&mut self, act: OnboardAct) {
+        use crate::affect::AffectChannel;
+        match act {
+            OnboardAct::Flee => self.affect.apply_impulse(AffectChannel::Fear, 0.75),
+            OnboardAct::Calm => {
+                self.affect.apply_impulse(AffectChannel::Fear, -0.45);
+                self.affect.apply_impulse(AffectChannel::Joy, 0.15);
+            }
+            _ => {}
+        }
+    }
+
     pub(super) fn apply_onboard_step(&mut self, step: OnboardStep) -> Vec<Effect> {
         let mut effects = Vec::new();
+        if let Some(act) = step.entered_act {
+            self.apply_onboard_act_affect(act);
+        }
         if let Some(pos) = step.move_to {
             let pos = self.clamped(pos);
             if pos != self.pos {

@@ -7,15 +7,15 @@ use super::*;
 pub enum OnboardAct {
     /// 第一幕：快递包裹落地、晃动、开盖。
     Package,
-    /// 第二幕前半：定住、逃到最远角落、发抖。
+    /// 第二幕前半：定住、上蹿下跳躲避光标并逐渐减速喘气。
     Flee,
     /// 第二幕后半：被安抚、走回箱边嗅探。
     Calm,
     /// 第三幕：鱼形铭牌取名。
     Nameplate,
-    /// 第四幕：纸杯土电话呼叫喵星。
+    /// 第四幕：抬起后腿天线呼叫喵星。
     Call,
-    /// 第五幕：拖空箱回窝、落户。
+    /// 第五幕：走到目标角落展开猫窝落户。
     Settle,
 }
 
@@ -85,7 +85,7 @@ pub struct OnboardVisual {
     pub call: Option<CallVisual>,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct PackageVisual {
     pub lift: f32,
     pub squash: f32,
@@ -94,6 +94,8 @@ pub struct PackageVisual {
     pub dust: f32,
     pub offset_x: f32,
     pub show_label: bool,
+    /// 猫星寄出便签（展示品种与年龄）。
+    pub note: Option<String>,
     pub in_front_of_cat: bool,
 }
 
@@ -123,6 +125,26 @@ pub struct OnboardUiSnapshot {
     pub hint: String,
 }
 
+impl OnboardState {
+    /// 供平台层同步原生输入窗。
+    pub fn ui_snapshot(&self) -> OnboardUiSnapshot {
+        let hint = match self.act {
+            OnboardAct::Nameplate if self.name_focused => self.speech.clone().unwrap_or_default(),
+            OnboardAct::Nameplate => "点铭牌开始刻".to_string(),
+            OnboardAct::Call => self.speech.clone().unwrap_or_default(),
+            _ => String::new(),
+        };
+        OnboardUiSnapshot {
+            act: self.act,
+            name_text: self.name_draft.clone(),
+            name_focused: self.name_focused,
+            call_busy: self.call_busy,
+            call_ask_keep: self.call_ask_keep,
+            hint,
+        }
+    }
+}
+
 /// 一次开箱推进产生的外部动作。
 #[derive(Debug, Default)]
 pub struct OnboardStep {
@@ -130,6 +152,7 @@ pub struct OnboardStep {
     pub progress: Option<OnboardProgressFlags>,
     pub save_name: Option<String>,
     pub save_llm: bool,
+    pub entered_act: Option<OnboardAct>,
     pub finished: bool,
 }
 

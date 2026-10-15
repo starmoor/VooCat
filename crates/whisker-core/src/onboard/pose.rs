@@ -58,43 +58,62 @@ impl OnboardState {
                     p.paw_spread = 1.0;
                     p.tail_lift = 32.0;
                     p.ground_alpha = 0.75;
-                } else if self.act_ms < FLEE_DASH_MS {
-                    // Tom & Jerry 炸毛狂奔：高频风火轮拨腿、弓背炸毛、瓶刷尾、后方扬尘与速度线
+                } else if self.flee.is_moving() {
+                    // 炸毛窜跳躲避：随疲劳逐渐放慢步频与弓背，腾空时收起落地阴影
+                    let tired = self.flee.tired_ratio();
+                    let air = self.flee.hop_air_ratio();
+                    let climb = self.flee.hop_climb_sign();
+                    let freq = 34.0 - 14.0 * tired;
+                    let stride = (sec * freq).sin();
                     p.mode = BodyMode::Stand;
-                    let stride = (sec * 34.0).sin();
-                    p.leg_dx = [stride * 12.0, -stride * 12.0, -stride * 11.5, stride * 11.5];
+                    p.leg_dx = [stride * 11.5, -stride * 11.5, -stride * 11.0, stride * 11.0];
                     p.leg_lift = [
-                        stride.max(0.0) * 9.0,
-                        (-stride).max(0.0) * 9.0,
-                        (-stride).max(0.0) * 8.0,
-                        stride.max(0.0) * 8.0,
+                        stride.max(0.0) * 9.0 + air * 4.0,
+                        (-stride).max(0.0) * 9.0 + air * 4.0,
+                        (-stride).max(0.0) * 8.0 + air * 3.0,
+                        stride.max(0.0) * 8.0 + air * 3.0,
                     ];
-                    p.fur_puff = 1.0;
-                    p.panic_run = 1.0;
-                    p.spine_arch = 0.65;
-                    p.body_tilt = 14.0;
-                    p.body_dy = -5.5 - (sec * 34.0).cos().abs() * 3.0;
-                    p.body_squash = 1.12;
-                    p.ear_l = -28.0;
-                    p.ear_r = -24.0;
+                    p.fur_puff = 1.0 - 0.18 * tired;
+                    p.panic_run = 1.0 - 0.55 * tired;
+                    p.spine_arch = 0.65 - 0.22 * tired;
+                    p.body_tilt = 10.0 - climb * 14.0 * air;
+                    p.body_dy = -5.0 - (sec * freq).cos().abs() * 2.5;
+                    p.body_squash = 1.10 + air * 0.06;
+                    p.ear_l = -26.0 + 4.0 * tired;
+                    p.ear_r = -23.0 + 4.0 * tired;
                     p.eye_open = 1.0;
-                    p.pupil_scale = 0.32;
+                    p.pupil_scale = 0.34;
                     p.paw_spread = 1.0;
-                    p.tail_lift = 24.0;
-                    p.tail_wag = (sec * 24.0).sin() * 20.0;
-                    p.ground_alpha = 0.70;
-                    p.landing_dust = 0.55;
+                    p.tail_lift = 24.0 - 6.0 * tired;
+                    p.tail_wag = (sec * (24.0 - 8.0 * tired)).sin() * 18.0;
+                    p.ground_alpha = (0.70 * (1.0 - 0.75 * air)).clamp(0.15, 0.70);
+                    p.landing_dust = if air < 0.18 {
+                        0.5 * (1.0 - 0.5 * tired)
+                    } else {
+                        0.0
+                    };
                 } else {
-                    // 逃到角落缩着发抖，毛还炸着
+                    // 停步戒备或跑累喘气
+                    let tired = self.flee.tired_ratio();
                     p.mode = BodyMode::Sit;
-                    p.body_dx = (sec * 46.0).sin() * 2.5;
-                    p.body_squash = 0.9;
-                    p.fur_puff = 0.85;
-                    p.ear_l = -22.0;
-                    p.ear_r = -22.0;
                     p.eye_open = 1.0;
-                    p.pupil_scale = 0.38;
+                    p.pupil_scale = 0.38 + 0.14 * tired;
                     p.tail_lift = -10.0;
+                    if self.flee.is_exhausted() {
+                        let pant = (sec * 11.0).sin();
+                        p.body_dx = (sec * 24.0).sin() * 1.1;
+                        p.body_squash = 0.90 + pant * 0.07;
+                        p.body_dy = pant.max(0.0) * 1.8;
+                        p.fur_puff = 0.70;
+                        p.ear_l = -18.0;
+                        p.ear_r = -18.0;
+                    } else {
+                        p.body_dx = (sec * 46.0).sin() * 2.4;
+                        p.body_squash = 0.88;
+                        p.fur_puff = 0.90 - 0.15 * tired;
+                        p.ear_l = -23.0;
+                        p.ear_r = -23.0;
+                    }
                 }
             }
             OnboardAct::Calm => {
@@ -105,7 +124,7 @@ impl OnboardState {
                     let lerp = |a: f32, b: f32| a + (b - a) * s;
                     p.mode = BodyMode::Sit;
                     p.body_squash = lerp(0.90, 1.0);
-                    p.fur_puff = lerp(0.85, 0.0);
+                    p.fur_puff = lerp(0.78, 0.0);
                     p.ear_l = lerp(-22.0, 4.0);
                     p.ear_r = lerp(-22.0, 4.0);
                     p.head_tilt = lerp(0.0, 7.0);
@@ -207,20 +226,33 @@ impl OnboardState {
             }
             OnboardAct::Settle => {
                 p.emotion = Emotion::Happy;
-                if self.act_ms < SETTLE_DRAG_MS {
+                if self.act_ms < SETTLE_WALK_MS {
                     p.mode = BodyMode::Stand;
-                    let stride = (sec * 9.0).sin();
-                    p.leg_dx = [stride * 4.5, -stride * 4.5, -stride * 4.5, stride * 4.5];
-                } else if self.act_ms < SETTLE_PEEK_MS {
-                    p.mode = BodyMode::Lie;
+                    p.prop = Prop::None;
+                    let stride = (sec * 10.5).sin();
+                    p.leg_dx = [stride * 5.0, -stride * 5.0, -stride * 5.0, stride * 5.0];
+                    p.leg_lift = [
+                        stride.max(0.0) * 3.5,
+                        (-stride).max(0.0) * 3.5,
+                        (-stride).max(0.0) * 3.0,
+                        stride.max(0.0) * 3.0,
+                    ];
                     p.ear_l = 6.0;
                     p.ear_r = 6.0;
-                    p.blush = 0.6;
+                    p.tail_lift = 18.0;
+                } else if self.act_ms < SETTLE_PEEK_MS {
+                    p.mode = BodyMode::Lie;
+                    p.prop = Prop::Nest;
+                    p.ear_l = 6.0;
+                    p.ear_r = 6.0;
+                    p.blush = 0.65;
+                    p.tail_wag = (sec * 3.0).sin() * 6.0;
                 } else {
                     p.mode = BodyMode::Stand;
+                    p.prop = Prop::Nest;
                     p.body_squash = 1.14;
                     p.spine_arch = -0.45;
-                    p.tail_lift = 16.0;
+                    p.tail_lift = 18.0;
                 }
             }
         }
@@ -269,13 +301,14 @@ impl OnboardState {
                         dust,
                         offset_x: 0.0,
                         show_label: true,
+                        note: self.package_note(),
                         in_front_of_cat: !show_cat,
                     }),
                     tag: None,
                     call: None,
                 }
             }
-            OnboardAct::Flee | OnboardAct::Calm => OnboardVisual {
+            OnboardAct::Flee | OnboardAct::Calm | OnboardAct::Settle => OnboardVisual {
                 show_cat: true,
                 package: None,
                 tag: None,
@@ -298,6 +331,7 @@ impl OnboardState {
                         dust: 0.0,
                         offset_x: -36.0,
                         show_label: true,
+                        note: self.package_note(),
                         in_front_of_cat: false,
                     }),
                     tag: Some(TagVisual {
@@ -323,21 +357,10 @@ impl OnboardState {
                     calling: self.call_busy,
                 }),
             },
-            OnboardAct::Settle => OnboardVisual {
-                show_cat: true,
-                package: Some(PackageVisual {
-                    lift: 0.0,
-                    squash: 1.0,
-                    tilt: 0.0,
-                    open: 1.0,
-                    dust: 0.0,
-                    offset_x: 0.0,
-                    show_label: true,
-                    in_front_of_cat: self.act_ms >= SETTLE_DRAG_MS && self.act_ms < SETTLE_PEEK_MS,
-                }),
-                tag: None,
-                call: None,
-            },
         }
+    }
+
+    fn package_note(&self) -> Option<String> {
+        (!self.shipping_note.is_empty()).then(|| self.shipping_note.clone())
     }
 }

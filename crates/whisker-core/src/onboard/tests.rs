@@ -1,6 +1,7 @@
-//! 首次开箱五幕状态机的单元测试，覆盖流程流转、暂停、重播与跳过。
+//! 首次开箱五幕状态机的单元测试，覆盖流程流转、追逐安抚、暂停、重播与跳过。
 
 use super::*;
+use crate::onboard::flee::FLEE_MAX_DODGES;
 
 fn area() -> Rect {
     Rect::new(0, 0, 1920, 1040)
@@ -29,6 +30,9 @@ fn advance(st: &mut OnboardState, start: u64, ms: u64, cursor: Option<Point>) ->
         if s.save_llm {
             last.save_llm = true;
         }
+        if s.entered_act.is_some() {
+            last.entered_act = s.entered_act;
+        }
         if s.finished {
             last.finished = true;
         }
@@ -36,39 +40,67 @@ fn advance(st: &mut OnboardState, start: u64, ms: u64, cursor: Option<Point>) ->
     last
 }
 
+fn cat_center(st: &OnboardState) -> Point {
+    let p = st.cur_pos();
+    Point::new(p.x + size().x / 2, p.y + size().y * 2 / 3)
+}
+
 #[test]
-fn full_five_act_flow_completes_and_writes_configs() {
+fn full_five_act_flow_completes_with_dodge_and_nest() {
     let (mut st, start_pos) = OnboardState::new(
         OnboardAct::Package,
         false,
         String::new(),
+        "橘猫\n1岁半".into(),
         area(),
         size(),
         MonoMs(0),
     );
     assert_eq!(start_pos, box_home(area(), size()));
     assert!(!st.visual().show_cat);
-    assert!(st.visual().package.is_some());
+    let pkg = st.visual().package.unwrap();
+    assert_eq!(pkg.note.as_deref(), Some("橘猫\n1岁半"));
 
-    // 第一幕结束 -> 进入第二幕逃跑（光标在左侧，猫逃往右下角）。
-    advance(&mut st, 0, 2800, Some(Point::new(100, 500)));
+    // 第一幕结束 -> 进入第二幕惊逃（光标在左侧，猫朝右下角首次窜跳）。
+    let s = advance(&mut st, 0, 2800, Some(Point::new(100, 500)));
     assert_eq!(st.act(), OnboardAct::Flee);
+    assert_eq!(s.entered_act, Some(OnboardAct::Flee));
     assert_eq!(st.nest(), Point::new(1920 - 192, 1040 - 288));
 
-    // 逃到角落发抖，说「别、别过来……」。
+    // 首次窜跳落地后停在右下角。
     advance(&mut st, 2800, 1600, Some(Point::new(100, 500)));
     assert_eq!(st.speech(), Some("别、别过来……"));
 
-    // 光标靠近 300 逻辑像素内 -> 安抚 -> 走回箱边 -> 进入第三幕。
-    let near = Point::new(st.nest().x + 96, st.nest().y + 180);
-    advance(&mut st, 4400, 200, Some(near));
+    // 光标追着猫跑：前几次敏捷上蹿下跳躲避，跑累后靠近才安抚。
+    let floor_y = area().bottom() - size().y;
+    let mut saw_airborne = false;
+    let mut t = 4400u64;
+    for _ in 0..80 {
+        let c = cat_center(&st);
+        t += 100;
+        let step = st.tick(MonoMs(t), Some(c), area(), size(), 1.0);
+        if st.cur_pos().y < floor_y {
+            saw_airborne = true;
+        }
+        if step.entered_act == Some(OnboardAct::Calm) {
+            break;
+        }
+    }
+    assert!(saw_airborne, "第二幕躲避应出现腾空跳跃弧线");
+    assert_eq!(st.flee.dodges(), FLEE_MAX_DODGES);
     assert_eq!(st.act(), OnboardAct::Calm);
     assert_eq!(st.speech(), Some("……你不抓我吗？"));
 
-    let s = advance(&mut st, 4600, 3100, Some(near));
+    // 安抚后走回箱边 -> 进入第三幕，包裹仍带寄出便签。
+    let s = advance(&mut st, t, 3100, None);
+    t += 3100;
     assert_eq!(st.act(), OnboardAct::Nameplate);
     assert!(s.progress.unwrap().calmed);
     assert!(st.visual().tag.as_ref().unwrap().dimmed);
+    assert_eq!(
+        st.visual().package.as_ref().unwrap().note.as_deref(),
+        Some("橘猫\n1岁半")
+    );
 
     // 第三幕取名确认。
     st.handle_input(OnboardInput::FocusNameplate, None, area(), size());
@@ -85,7 +117,8 @@ fn full_five_act_flow_completes_and_writes_configs() {
     assert_eq!(st.speech(), Some("小橘……是我吗？"));
 
     // 停留后进入第四幕呼叫喵星。
-    advance(&mut st, 7700, 1700, None);
+    advance(&mut st, t, 1700, None);
+    t += 1700;
     assert_eq!(st.act(), OnboardAct::Call);
     assert_eq!(st.speech(), Some("喵星……听不见……"));
     assert!(st.visual().call.unwrap().signal < 0.5);
@@ -106,34 +139,77 @@ fn full_five_act_flow_completes_and_writes_configs() {
     assert!(s.save_llm);
     assert!(st.visual().call.unwrap().signal > 0.5);
 
-    // 停留后进入第五幕落户并结束。
-    advance(&mut st, 9400, 2100, None);
+    // 第五幕不再拖纸箱：先走到角落，再在猫窝里躺下并伸懒腰结束。
+    advance(&mut st, t, 2100, None);
+    t += 2100;
     assert_eq!(st.act(), OnboardAct::Settle);
-    let s = advance(&mut st, 11500, 5400, None);
+    assert!(st.visual().package.is_none());
+    assert_eq!(st.pose(&Pose::default()).prop, Prop::None);
+
+    advance(&mut st, t, 1600, None);
+    t += 1600;
+    assert!(st.visual().package.is_none());
+    let lie = st.pose(&Pose::default());
+    assert_eq!(lie.mode, BodyMode::Lie);
+    assert_eq!(lie.prop, Prop::Nest);
+
+    let s = advance(&mut st, t, 3800, None);
     assert!(s.finished);
     assert!(s.progress.unwrap().done);
 }
 
 #[test]
-fn pause_freezes_timers_and_8s_auto_calms_flee() {
+fn click_cat_calms_after_freeze_and_reports_entered_act() {
     let (mut st, _) = OnboardState::new(
         OnboardAct::Flee,
         false,
+        String::new(),
         String::new(),
         area(),
         size(),
         MonoMs(0),
     );
-    advance(&mut st, 0, 1600, Some(Point::new(0, 0)));
+    // 僵住期间点击不打断。
+    advance(&mut st, 0, 200, Some(Point::new(1800, 900)));
+    let early = st.on_cat_click(area(), size());
+    assert!(early.entered_act.is_none());
+    assert_eq!(st.act(), OnboardAct::Flee);
+
+    // 僵住结束、正在窜跳时点击立刻安抚，并落地回到地板。
+    advance(&mut st, 200, 500, Some(Point::new(1800, 900)));
+    let caught = st.on_cat_click(area(), size());
+    assert_eq!(caught.entered_act, Some(OnboardAct::Calm));
+    assert_eq!(st.act(), OnboardAct::Calm);
+    advance(&mut st, 700, 400, None);
+    assert_eq!(st.cur_pos().y, area().bottom() - size().y);
+}
+
+#[test]
+fn pause_freezes_timers_and_24s_auto_calms_flee() {
+    let (mut st, _) = OnboardState::new(
+        OnboardAct::Flee,
+        false,
+        String::new(),
+        String::new(),
+        area(),
+        size(),
+        MonoMs(0),
+    );
+    advance(&mut st, 0, 1600, None);
     assert_eq!(st.act(), OnboardAct::Flee);
     // 锁屏暂停 20 秒，计时不应推进。
     st.set_paused(true, MonoMs(1600));
-    advance(&mut st, 1600, 20_000, Some(Point::new(0, 0)));
+    advance(&mut st, 1600, 20_000, None);
     assert_eq!(st.act(), OnboardAct::Flee);
     st.set_paused(false, MonoMs(21_600));
-    // 恢复后再过 8 秒，自动安抚进入 Calm。
-    advance(&mut st, 21_600, 8100, Some(Point::new(0, 0)));
+    // 恢复后满 22 秒仍未到 24 秒兜底，但已跑累喘气。
+    advance(&mut st, 21_600, 22_000, None);
+    assert_eq!(st.act(), OnboardAct::Flee);
+    assert_eq!(st.speech(), Some("呼……跑不动了……"));
+    // 再过 2 秒触发 24 秒自动安抚，且无光标时默认落户右下角。
+    advance(&mut st, 43_600, 2000, None);
     assert_eq!(st.act(), OnboardAct::Calm);
+    assert_eq!(st.nest(), Point::new(1920 - 192, 1040 - 288));
 }
 
 #[test]
@@ -142,6 +218,7 @@ fn replay_mode_never_writes_configs_or_progress() {
         OnboardAct::Nameplate,
         true,
         "旧名字".into(),
+        String::new(),
         area(),
         size(),
         MonoMs(0),
@@ -179,6 +256,7 @@ fn ask_keep_and_three_minute_idle_skip_work() {
         OnboardAct::Nameplate,
         false,
         String::new(),
+        String::new(),
         area(),
         size(),
         MonoMs(0),
@@ -215,6 +293,7 @@ fn call_act_raises_hind_antenna_and_drops_on_connect_or_skip() {
         OnboardAct::Call,
         false,
         String::new(),
+        String::new(),
         area(),
         size(),
         MonoMs(0),
@@ -250,6 +329,7 @@ fn call_act_raises_hind_antenna_and_drops_on_connect_or_skip() {
     let (mut st_skip, _) = OnboardState::new(
         OnboardAct::Call,
         false,
+        String::new(),
         String::new(),
         area(),
         size(),

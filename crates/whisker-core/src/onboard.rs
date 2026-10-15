@@ -1,17 +1,19 @@
 //! 首次开箱五幕状态机：纯内核逻辑，无 OS 依赖，按单调时钟确定性推进。
 //! 规格见 `docs/ONBOARDING.md`。
-//! 子模块导航：公开类型 `types`、落点布局 `layout`、各幕姿态 `pose`。
+//! 子模块导航：公开类型 `types`、落点布局 `layout`、惊逃追逐 `flee`、各幕姿态 `pose`。
 
 use crate::{
     geom::{Point, Rect},
-    pose::{BodyMode, Collar, Emotion, Pose},
+    pose::{BodyMode, Collar, Emotion, Pose, Prop},
     time::MonoMs,
 };
 
+mod flee;
 mod layout;
 mod pose;
 mod types;
-pub use layout::{box_home, farthest_corner};
+use flee::{FLEE_FREEZE_MS, FleeCtx, FleeState};
+pub use layout::{box_home, farthest_corner, nearest_corner};
 pub use types::*;
 /// 第一幕纸箱各阶段时长，毫秒。
 const PKG_DROP_MS: u64 = 600;
@@ -20,14 +22,10 @@ const PKG_PAUSE_MS: u64 = 1400;
 const PKG_SHAKE_MS: u64 = 2200;
 const PKG_OPEN_MS: u64 = 2700;
 
-/// 第二幕逃跑与安抚时长，毫秒。
-const FLEE_FREEZE_MS: u64 = 500;
-const FLEE_DASH_MS: u64 = 1500;
-const FLEE_AUTO_CALM_MS: u64 = 8000;
+/// 第二幕安抚时长，毫秒。
+const CALM_LAND_MS: u64 = 250;
 const CALM_LOOK_MS: u64 = 1500;
 const CALM_WALK_MS: u64 = 3000;
-/// 安抚触发距离，逻辑像素。
-const CALM_DISTANCE_LOGICAL: f32 = 300.0;
 
 /// 第三、四幕三分钟无操作自动跳过，毫秒。
 pub const IDLE_SKIP_MS: u64 = 180_000;
@@ -36,7 +34,7 @@ const BEAT_SHORT_MS: u64 = 1600;
 const BEAT_PASSED_MS: u64 = 2000;
 
 /// 第五幕落户时长，毫秒。
-const SETTLE_DRAG_MS: u64 = 1500;
+const SETTLE_WALK_MS: u64 = 1500;
 const SETTLE_PEEK_MS: u64 = 4000;
 const SETTLE_STRETCH_MS: u64 = 5200;
 
@@ -53,15 +51,15 @@ pub struct OnboardState {
     paused: bool,
     /// 当前幕已经过的有效毫秒数（不含暂停时间）。
     act_ms: u64,
-    /// 第二幕发抖累计毫秒数，满 8 秒自动安抚。
-    shiver_ms: u64,
+    /// 第二幕惊逃与追逐子状态。
+    flee: FleeState,
     /// 第三、四幕距离上次交互的空闲毫秒数，满 3 分钟自动跳过。
     idle_ms: u64,
     /// 上一次推进的单调时刻。
     last_mono: Option<MonoMs>,
     /// 主屏纸箱落点（主屏底居中）。
     box_pos: Point,
-    /// 逃跑目标角（确认后成为永久窝）。
+    /// 逃跑落脚角（确认后成为永久窝）。
     nest: Point,
     /// 当前幕起步时的窗口位置（用于插值移动）。
     move_start: Point,
@@ -69,6 +67,8 @@ pub struct OnboardState {
     cur_pos: Point,
     /// 朝向：true 为朝左。
     facing_left: bool,
+    /// 猫星寄出便签文字（品种与年龄）。
+    shipping_note: String,
     /// 猫当前名字（未确认前为草稿或默认“团子”）。
     name: String,
     /// 第三幕输入框当前文字。
@@ -100,26 +100,25 @@ impl OnboardState {
         start_act: OnboardAct,
         replay: bool,
         initial_name: String,
+        shipping_note: String,
         area: Rect,
         size: Point,
         now: MonoMs,
     ) -> (Self, Point) {
         let box_pos = box_home(area, size);
-        let default_nest = Point::new(
-            area.right().saturating_sub(size.x).max(area.x),
-            area.bottom().saturating_sub(size.y).max(area.y),
-        );
+        let default_nest = farthest_corner(area, size, None);
         let name = if initial_name.trim().is_empty() {
             "团子".to_string()
         } else {
             initial_name.trim().to_string()
         };
+        let shipping_note = shipping_note.trim().to_string();
         let mut st = Self {
             act: start_act,
             replay,
             paused: false,
             act_ms: 0,
-            shiver_ms: 0,
+            flee: FleeState::default(),
             idle_ms: 0,
             last_mono: Some(now),
             box_pos,
@@ -127,6 +126,7 @@ impl OnboardState {
             move_start: box_pos,
             cur_pos: box_pos,
             facing_left: false,
+            shipping_note,
             name,
             name_draft: String::new(),
             name_focused: false,
@@ -144,7 +144,7 @@ impl OnboardState {
             named: matches!(start_act, OnboardAct::Call | OnboardAct::Settle),
             called: matches!(start_act, OnboardAct::Settle),
         };
-        st.enter_act(start_act, None, area, size);
+        st.enter_act(start_act, None, area, size, None);
         let pos = st.cur_pos;
         (st, pos)
     }
@@ -163,6 +163,11 @@ impl OnboardState {
 
     pub fn nest(&self) -> Point {
         self.nest
+    }
+
+    #[cfg(test)]
+    pub fn cur_pos(&self) -> Point {
+        self.cur_pos
     }
 
     pub fn speech(&self) -> Option<&str> {
@@ -185,35 +190,13 @@ impl OnboardState {
         );
     }
 
-    /// 供平台层同步原生输入窗。
-    pub fn ui_snapshot(&self) -> OnboardUiSnapshot {
-        let hint = match self.act {
-            OnboardAct::Nameplate => {
-                if self.name_focused {
-                    self.speech.clone().unwrap_or_default()
-                } else {
-                    "点铭牌开始刻".to_string()
-                }
-            }
-            OnboardAct::Call => self.speech.clone().unwrap_or_default(),
-            _ => String::new(),
-        };
-        OnboardUiSnapshot {
-            act: self.act,
-            name_text: self.name_draft.clone(),
-            name_focused: self.name_focused,
-            call_busy: self.call_busy,
-            call_ask_keep: self.call_ask_keep,
-            hint,
-        }
-    }
-
-    /// 用户在第二幕点了猫身上：立刻安抚。
+    /// 用户在第二幕僵住结束后点了猫身上：立刻安抚。
     pub fn on_cat_click(&mut self, area: Rect, size: Point) -> OnboardStep {
-        if self.act == OnboardAct::Flee && self.act_ms >= FLEE_DASH_MS {
-            self.enter_act(OnboardAct::Calm, None, area, size);
+        let mut step = OnboardStep::default();
+        if self.act == OnboardAct::Flee && self.act_ms >= FLEE_FREEZE_MS {
+            self.enter_act(OnboardAct::Calm, None, area, size, Some(&mut step));
         }
-        OnboardStep::default()
+        step
     }
 
     /// 处理外部输入（铭牌敲字、呼叫、跳过、跳转）。
@@ -227,7 +210,7 @@ impl OnboardState {
         let mut step = OnboardStep::default();
         match input {
             OnboardInput::JumpAct(target) => {
-                self.enter_act(target, cursor, area, size);
+                self.enter_act(target, cursor, area, size, Some(&mut step));
                 step.move_to = Some(self.cur_pos);
             }
             OnboardInput::FocusNameplate => {
@@ -367,49 +350,52 @@ impl OnboardState {
         match self.act {
             OnboardAct::Package => {
                 if self.act_ms >= PKG_OPEN_MS {
-                    self.enter_act(OnboardAct::Flee, cursor, area, size);
+                    self.enter_act(OnboardAct::Flee, cursor, area, size, Some(&mut step));
                 }
             }
             OnboardAct::Flee => {
-                if self.act_ms < FLEE_FREEZE_MS {
-                    // 定住 0.5 秒
-                } else if self.act_ms < FLEE_DASH_MS {
-                    let t = (self.act_ms - FLEE_FREEZE_MS) as f32
-                        / (FLEE_DASH_MS - FLEE_FREEZE_MS) as f32;
-                    let ease = 1.0 - (1.0 - t).powi(2);
-                    self.move_lerp(self.nest, ease, &mut step);
-                } else {
-                    if self.cur_pos != self.nest {
-                        self.cur_pos = self.nest;
-                        step.move_to = Some(self.nest);
-                    }
-                    if self.speech.is_none() {
-                        self.speech = Some("别、别过来……".to_string());
-                    }
-                    self.shiver_ms = self.shiver_ms.saturating_add(dt);
-                    let safe_scale = if scale.is_finite() {
-                        scale.max(0.5)
-                    } else {
-                        1.0
-                    };
-                    let near = cursor.is_some_and(|c| {
-                        let cx = i64::from(self.cur_pos.x) + i64::from(size.x) / 2;
-                        let cy = i64::from(self.cur_pos.y) + i64::from(size.y) * 2 / 3;
-                        let dx = (i64::from(c.x) - cx) as f64;
-                        let dy = (i64::from(c.y) - cy) as f64;
-                        dx.hypot(dy) <= f64::from(CALM_DISTANCE_LOGICAL * safe_scale)
-                    });
-                    if near || self.shiver_ms >= FLEE_AUTO_CALM_MS {
-                        self.enter_act(OnboardAct::Calm, cursor, area, size);
-                    }
+                let ctx = FleeCtx {
+                    cur_pos: self.cur_pos,
+                    cursor,
+                    area,
+                    size,
+                    scale,
+                };
+                let ft = self.flee.tick(self.act_ms, dt, ctx);
+                if let Some(left) = ft.facing_left {
+                    self.facing_left = left;
+                }
+                if let Some(pos) = ft.pos {
+                    self.cur_pos = pos;
+                    step.move_to = Some(pos);
+                }
+                if let Some(line) = ft.speech {
+                    self.speech = Some(line.to_string());
+                }
+                if ft.calm {
+                    self.enter_act(OnboardAct::Calm, cursor, area, size, Some(&mut step));
                 }
             }
             OnboardAct::Calm => {
                 if self.act_ms < CALM_LOOK_MS {
+                    if self.move_start.y < self.box_pos.y {
+                        let u = (self.act_ms as f32 / CALM_LAND_MS as f32).clamp(0.0, 1.0);
+                        let ny = f64::from(self.move_start.y)
+                            + f64::from(self.box_pos.y - self.move_start.y) * f64::from(u * u);
+                        let next = Point::new(self.move_start.x, ny.round() as i32);
+                        if next != self.cur_pos {
+                            self.cur_pos = next;
+                            step.move_to = Some(next);
+                        }
+                        if u >= 1.0 {
+                            self.move_start.y = self.box_pos.y;
+                        }
+                    }
                     if let Some(c) = cursor {
                         self.facing_left = c.x < self.cur_pos.x + size.x / 2;
                     }
                 } else if self.act_ms < CALM_WALK_MS {
+                    self.move_start.y = self.box_pos.y;
                     self.facing_left = self.box_pos.x < self.move_start.x;
                     let t =
                         (self.act_ms - CALM_LOOK_MS) as f32 / (CALM_WALK_MS - CALM_LOOK_MS) as f32;
@@ -423,7 +409,7 @@ impl OnboardState {
                     if !self.replay {
                         step.progress = Some(self.progress_flags(false));
                     }
-                    self.enter_act(OnboardAct::Nameplate, cursor, area, size);
+                    self.enter_act(OnboardAct::Nameplate, cursor, area, size, Some(&mut step));
                 }
             }
             OnboardAct::Nameplate => {
@@ -431,7 +417,7 @@ impl OnboardState {
                     let next = outro.saturating_add(dt);
                     self.outro_ms = Some(next);
                     if next >= BEAT_SHORT_MS {
-                        self.enter_act(OnboardAct::Call, cursor, area, size);
+                        self.enter_act(OnboardAct::Call, cursor, area, size, Some(&mut step));
                     }
                 } else {
                     self.idle_ms = self.idle_ms.saturating_add(dt);
@@ -450,7 +436,7 @@ impl OnboardState {
                         BEAT_SHORT_MS
                     };
                     if next >= wait {
-                        self.enter_act(OnboardAct::Settle, cursor, area, size);
+                        self.enter_act(OnboardAct::Settle, cursor, area, size, Some(&mut step));
                     }
                 } else if !self.call_busy {
                     self.idle_ms = self.idle_ms.saturating_add(dt);
@@ -460,8 +446,8 @@ impl OnboardState {
                 }
             }
             OnboardAct::Settle => {
-                if self.act_ms < SETTLE_DRAG_MS {
-                    let t = self.act_ms as f32 / SETTLE_DRAG_MS as f32;
+                if self.act_ms < SETTLE_WALK_MS {
+                    let t = self.act_ms as f32 / SETTLE_WALK_MS as f32;
                     self.move_lerp(self.nest, t, &mut step);
                 } else if self.act_ms < SETTLE_PEEK_MS {
                     if self.cur_pos != self.nest {
@@ -532,13 +518,23 @@ impl OnboardState {
         }
     }
 
-    fn enter_act(&mut self, act: OnboardAct, cursor: Option<Point>, area: Rect, size: Point) {
+    fn enter_act(
+        &mut self,
+        act: OnboardAct,
+        cursor: Option<Point>,
+        area: Rect,
+        size: Point,
+        step: Option<&mut OnboardStep>,
+    ) {
+        let prev = self.act;
         self.act = act;
         self.act_ms = 0;
-        self.shiver_ms = 0;
         self.idle_ms = 0;
         self.outro_ms = None;
         self.move_start = self.cur_pos;
+        if let Some(s) = step {
+            s.entered_act = Some(act);
+        }
         match act {
             OnboardAct::Package => {
                 self.cur_pos = self.box_pos;
@@ -546,11 +542,19 @@ impl OnboardState {
                 self.speech = None;
             }
             OnboardAct::Flee => {
+                self.flee.reset(cursor);
                 self.nest = farthest_corner(area, size, cursor);
                 self.facing_left = self.nest.x < self.cur_pos.x;
                 self.speech = None;
             }
             OnboardAct::Calm => {
+                if prev == OnboardAct::Flee {
+                    self.nest = if self.flee.had_cursor() {
+                        nearest_corner(area, size, self.cur_pos)
+                    } else {
+                        farthest_corner(area, size, None)
+                    };
+                }
                 self.speech = Some("……你不抓我吗？".to_string());
             }
             OnboardAct::Nameplate => {

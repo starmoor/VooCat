@@ -1,4 +1,4 @@
-//! 开箱道具画法的单元测试，覆盖包裹、铭牌、罐头电话与信号波纹。
+//! 开箱道具画法的单元测试，覆盖包裹、寄出便签、铭牌、天线星芒与信号波纹。
 
 use super::*;
 use crate::frame::Frame;
@@ -12,7 +12,7 @@ fn frame_at(scale: f32, draw: impl FnOnce(&mut Canvas)) -> Frame {
 fn package_frame(package: Package) -> Frame {
     let look = Look::orange();
     frame_at(1.0, |cv| {
-        draw_package(cv, &look, package, None, (0.0, 0.0)).unwrap()
+        draw_package(cv, &look, package, None, None, (0.0, 0.0)).unwrap()
     })
 }
 
@@ -166,16 +166,19 @@ fn waves_rise_above_their_source_and_stay_in_frame() {
 }
 
 #[test]
-fn the_can_phone_draws_whatever_the_sag() {
+fn antenna_star_draws_across_signal_states() {
     let look = Look::orange();
-    for sag in [26.0, f32::NAN, -5.0] {
-        let frame = frame_at(1.0, |cv| {
-            draw_can(cv, &look, (96.0, GROUND)).unwrap();
-            draw_string(cv, &look, (108.0, 106.0), (186.0, 34.0), sag).unwrap()
-        });
-        assert!(frame.opaque_bounds().is_some(), "垂度 {sag}");
-    }
+    let idle = frame_at(1.0, |cv| {
+        draw_antenna_star(cv, &look, (96.0, 96.0), 0.25, 0.0, false).unwrap()
+    });
+    let active = frame_at(1.0, |cv| {
+        draw_antenna_star(cv, &look, (96.0, 96.0), 0.25, 1.0, true).unwrap()
+    });
+    assert!(idle.opaque_bounds().is_some());
+    assert!(active.opaque_bounds().is_some());
+    assert_ne!(idle.rgba, active.rgba);
 }
+
 /// 每个道具的落点沾上 NaN 或无穷时，回到原点照画，画布里总有东西。
 #[test]
 fn an_unfinite_position_falls_back_to_the_origin() {
@@ -183,14 +186,13 @@ fn an_unfinite_position_falls_back_to_the_origin() {
     let (nan, inf) = (f32::NAN, f32::INFINITY);
     for frame in [
         frame_at(1.0, |cv| {
-            draw_package(cv, &look, Package::default(), None, (nan, inf)).unwrap()
+            draw_package(cv, &look, Package::default(), None, None, (nan, inf)).unwrap()
         }),
         frame_at(1.0, |cv| {
             draw_tag(cv, &look, Tag::default(), "", None, (nan, 96.0)).unwrap()
         }),
-        frame_at(1.0, |cv| draw_can(cv, &look, (96.0, inf)).unwrap()),
         frame_at(1.0, |cv| {
-            draw_string(cv, &look, (96.0, nan), (inf, 150.0), 26.0).unwrap()
+            draw_antenna_star(cv, &look, (nan, inf), nan, 1.0, true).unwrap()
         }),
         frame_at(1.0, |cv| draw_waves(cv, (nan, 150.0), 0.0, 1.0).unwrap()),
     ] {

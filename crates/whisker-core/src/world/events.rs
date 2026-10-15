@@ -342,10 +342,16 @@ impl World {
                 self.behavior.clear_recent_surfaces();
                 let area = self.area();
                 let size = self.size;
-                let (st, pos) = OnboardState::new(act, replay, name, area, size, now);
+                let note = format!(
+                    "{}\n{}",
+                    self.breed.short_label(),
+                    crate::stats::format_age(self.age_months)
+                );
+                let (st, pos) = OnboardState::new(act, replay, name, note, area, size, now);
                 self.pos = self.clamped(pos);
                 self.reset_motion();
                 self.onboard = Some(st);
+                self.apply_onboard_act_affect(act);
                 self.last_tick_at = None;
                 self.behavior.reset_clock();
                 self.rig_blender.reset();

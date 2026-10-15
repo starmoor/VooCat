@@ -29,7 +29,7 @@ const PROP_FRAMES: u32 = 6;
 /// 每一格的逻辑边长，与猫的那块画布一致。
 const CELL: f32 = 192.0;
 /// 预览的道具，帮助文字里也列着这份名单。
-const PROPS: &[&str] = &["package", "tag", "can", "waves"];
+const PROPS: &[&str] = &["package", "tag", "waves"];
 
 fn bad_input(msg: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, msg.into())
@@ -264,7 +264,8 @@ fn render_prop(opts: &Opts, prop: &str, scale: f32) -> io::Result<Frame> {
         match prop {
             "package" => {
                 let label = font.as_ref().map(|font| (font, "喵星寄"));
-                props::draw_package(&mut cv, &look, package_at(*t), label, (ox, 0.0))
+                let note = font.as_ref().map(|font| (font, "橘猫\n1岁"));
+                props::draw_package(&mut cv, &look, package_at(*t), label, note, (ox, 0.0))
                     .ok_or_else(fail)?;
             }
             "tag" => {
@@ -279,20 +280,11 @@ fn render_prop(opts: &Opts, prop: &str, scale: f32) -> io::Result<Frame> {
                 )
                 .ok_or_else(fail)?;
             }
-            "can" => {
-                let foot = (ox + CELL / 2.0, 150.0);
-                props::draw_can(&mut cv, &look, foot).ok_or_else(fail)?;
-                props::draw_string(
-                    &mut cv,
-                    &look,
-                    (foot.0 + 12.0, foot.1 - 44.0),
-                    (ox + CELL - 6.0, 34.0),
-                    26.0,
-                )
-                .ok_or_else(fail)?;
-            }
             "waves" => {
-                props::draw_waves(&mut cv, (ox + CELL / 2.0, 150.0), *t, *t).ok_or_else(fail)?;
+                let tip = (ox + CELL / 2.0, 150.0);
+                props::draw_antenna_star(&mut cv, &look, tip, *t, *t, *t > 0.25)
+                    .ok_or_else(fail)?;
+                props::draw_waves(&mut cv, (tip.0, tip.1 - 4.0), *t, *t).ok_or_else(fail)?;
             }
             other => {
                 return Err(bad_input(format!(
