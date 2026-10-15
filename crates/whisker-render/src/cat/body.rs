@@ -391,32 +391,40 @@ pub(super) fn draw_tail_rig(
 
     // 炸毛瓶刷尾毛刺：沿真实贝塞尔曲线采样，先描外轮廓再与尾身无缝融合，绝不浮空穿帮
     let mut tail_spikes: Vec<Path> = Vec::new();
-    if rig.fur_puff > 0.65 {
-        let spike_amp = ((rig.fur_puff - 0.65) / 0.35).clamp(0.0, 1.0);
-        for (idx, u) in [0.28f32, 0.50, 0.72, 0.90].into_iter().enumerate() {
-            let (pt, (nx, ny)) = sample_cubic_tail(&t, u);
-            let (tx, ty) = (ny, -nx);
-            let reach = width * 0.48 + (7.5 + (idx % 2) as f32 * 2.0) * spike_amp;
-            for side in [-1.0f32, 1.0] {
-                let mut sb = PathBuilder::new();
-                sb.move_to(pt[0] - tx * 4.5, pt[1] - ty * 4.5);
-                sb.line_to(
-                    pt[0] + nx * side * reach - tx * 2.0,
-                    pt[1] + ny * side * reach - ty * 2.0,
-                );
-                sb.line_to(pt[0] + tx * 4.5, pt[1] + ty * 4.5);
-                sb.close();
-                if let Some(sp) = sb.finish() {
-                    cv.stroke(&sp, look.outline, LINE * 1.4, body_t);
-                    tail_spikes.push(sp);
+    let mut spike_alpha = 0u8;
+    if rig.fur_puff > 0.50 {
+        let u_puff = ((rig.fur_puff - 0.50) / 0.50).clamp(0.0, 1.0);
+        let spike_amp = u_puff * u_puff * (3.0 - 2.0 * u_puff);
+        let fade = (spike_amp * 3.0).clamp(0.0, 1.0);
+        if fade > 0.01 {
+            spike_alpha = (255.0 * fade) as u8;
+            let edge_col = with_alpha(look.outline, spike_alpha);
+            for (idx, u) in [0.28f32, 0.50, 0.72, 0.90].into_iter().enumerate() {
+                let (pt, (nx, ny)) = sample_cubic_tail(&t, u);
+                let (tx, ty) = (ny, -nx);
+                let reach = width * 0.48 + (7.5 + (idx % 2) as f32 * 2.0) * spike_amp;
+                for side in [-1.0f32, 1.0] {
+                    let mut sb = PathBuilder::new();
+                    sb.move_to(pt[0] - tx * 4.5, pt[1] - ty * 4.5);
+                    sb.line_to(
+                        pt[0] + nx * side * reach - tx * 2.0,
+                        pt[1] + ny * side * reach - ty * 2.0,
+                    );
+                    sb.line_to(pt[0] + tx * 4.5, pt[1] + ty * 4.5);
+                    sb.close();
+                    if let Some(sp) = sb.finish() {
+                        cv.stroke(&sp, edge_col, LINE * 1.4, body_t);
+                        tail_spikes.push(sp);
+                    }
                 }
             }
         }
     }
 
     cv.stroke(&tail, look.outline, width + 5.6, body_t);
+    let spike_fur = with_alpha(look.fur, spike_alpha);
     for sp in &tail_spikes {
-        cv.fill(sp, look.fur, body_t);
+        cv.fill(sp, spike_fur, body_t);
     }
     cv.stroke(&tail, look.fur, width, body_t);
 

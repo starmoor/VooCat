@@ -80,7 +80,16 @@ fn draw_window_landing_fx(cv: &mut Canvas, a: f32, t: Transform) {
 
 /// 惊恐炸毛时背部拱起一排自然连体的蓬松毛簇（无底边接缝）。
 pub(super) fn draw_spiky_back_fur(cv: &mut Canvas, rig: &RigPose, look: &Look, body_t: Transform) {
-    let amp = ((rig.fur_puff - 0.6) / 0.4).clamp(0.0, 1.0);
+    let t = ((rig.fur_puff - 0.45) / 0.55).clamp(0.0, 1.0);
+    let amp = t * t * (3.0 - 2.0 * t);
+    let fade = (amp * 3.0).clamp(0.0, 1.0);
+    if fade <= 0.01 {
+        return;
+    }
+    let alpha = (255.0 * fade) as u8;
+    let fur_col = with_alpha(look.fur, alpha);
+    let edge_col = with_alpha(look.outline, alpha);
+    let w_scale = 0.55 + 0.45 * amp;
     let x0 = rig.pelvis[0] - 6.0;
     let x1 = rig.chest[0] - 8.0;
     let y_top = rig.torso_back_arch + 2.5;
@@ -92,20 +101,30 @@ pub(super) fn draw_spiky_back_fur(cv: &mut Canvas, rig: &RigPose, look: &Look, b
         let lean = -3.0 + (u - 0.5) * 7.0;
         // 填充根部深入背部轮廓，与猫背毛色自然融为一体
         let mut fill_pb = PathBuilder::new();
-        fill_pb.move_to(bx - 5.2, arch_y + 4.5);
-        fill_pb.quad_to(bx - 2.5, arch_y - h * 0.45, bx + lean, arch_y - h);
-        fill_pb.quad_to(bx + 2.8, arch_y - h * 0.45, bx + 5.2, arch_y + 4.5);
+        fill_pb.move_to(bx - 5.2 * w_scale, arch_y + 4.5);
+        fill_pb.quad_to(bx - 2.5 * w_scale, arch_y - h * 0.45, bx + lean, arch_y - h);
+        fill_pb.quad_to(
+            bx + 2.8 * w_scale,
+            arch_y - h * 0.45,
+            bx + 5.2 * w_scale,
+            arch_y + 4.5,
+        );
         fill_pb.close();
         if let Some(fill_p) = fill_pb.finish() {
-            cv.fill(&fill_p, look.fur, body_t);
+            cv.fill(&fill_p, fur_col, body_t);
         }
         // 只描外侧两条弧边，不封底边
         let mut edge_pb = PathBuilder::new();
-        edge_pb.move_to(bx - 4.8, arch_y + 0.5);
-        edge_pb.quad_to(bx - 2.5, arch_y - h * 0.45, bx + lean, arch_y - h);
-        edge_pb.quad_to(bx + 2.8, arch_y - h * 0.45, bx + 4.8, arch_y + 0.5);
+        edge_pb.move_to(bx - 4.8 * w_scale, arch_y + 0.5);
+        edge_pb.quad_to(bx - 2.5 * w_scale, arch_y - h * 0.45, bx + lean, arch_y - h);
+        edge_pb.quad_to(
+            bx + 2.8 * w_scale,
+            arch_y - h * 0.45,
+            bx + 4.8 * w_scale,
+            arch_y + 0.5,
+        );
         if let Some(edge_p) = edge_pb.finish() {
-            cv.stroke(&edge_p, look.outline, 2.2, body_t);
+            cv.stroke(&edge_p, edge_col, 2.2, body_t);
         }
     }
 }

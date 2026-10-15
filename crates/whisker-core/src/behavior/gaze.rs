@@ -67,8 +67,8 @@ impl BehaviorState {
             }
         ) {
             return GazeOverride::Fixed(
-                geom::local_to_pose_gaze_x(0.42, self.facing_left, 0.0),
-                0.45,
+                geom::local_to_pose_gaze_x(-0.62, self.facing_left, 0.0),
+                0.82,
             );
         }
         self.current.base_gaze_override()

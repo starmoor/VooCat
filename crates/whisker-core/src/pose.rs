@@ -71,6 +71,8 @@ pub struct Pose {
     pub cover_eyes: f32,
     /// 捂眼后从爪缝里偷瞄的程度，0 是严严实实捂住，1 是挪开一条缝偷看。
     pub cover_peek: f32,
+    /// 近侧前爪抬至嘴边舔拭并抹脸的程度，0 是正常，1 是完全进入抹脸舔爪。
+    pub face_groom: f32,
     /// 近侧后腿高举成“天线”的程度，0 是正常，1 是竖直高举（舔毛连接猫星）。
     pub hind_antenna: f32,
     /// 舔毛时低头凑向后腿的程度，0 是正常抬头，1 是低头舔舐。
@@ -175,6 +177,7 @@ impl Default for Pose {
             paw_lift: [0.0; 2],
             cover_eyes: 0.0,
             cover_peek: 0.0,
+            face_groom: 0.0,
             hind_antenna: 0.0,
             head_dip: 0.0,
             tongue_out: 0.0,
@@ -225,6 +228,7 @@ impl Pose {
         self.paw_lift = fix2(self.paw_lift, fallback.paw_lift);
         self.cover_eyes = fix(self.cover_eyes, fallback.cover_eyes);
         self.cover_peek = fix(self.cover_peek, fallback.cover_peek);
+        self.face_groom = fix(self.face_groom, fallback.face_groom);
         self.hind_antenna = fix(self.hind_antenna, fallback.hind_antenna);
         self.head_dip = fix(self.head_dip, fallback.head_dip);
         self.tongue_out = fix(self.tongue_out, fallback.tongue_out);
@@ -249,6 +253,7 @@ impl Pose {
         self.blush = clamp(self.blush, 0.0, 1.0);
         self.cover_eyes = clamp(self.cover_eyes, 0.0, 1.0);
         self.cover_peek = clamp(self.cover_peek, 0.0, 1.0);
+        self.face_groom = clamp(self.face_groom, 0.0, 1.0);
         self.hind_antenna = clamp(self.hind_antenna, 0.0, 1.0);
         self.head_dip = clamp(self.head_dip, 0.0, 1.0);
         self.tongue_out = clamp(self.tongue_out, 0.0, 1.0);

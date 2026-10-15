@@ -228,7 +228,7 @@ pub(super) fn draw_turning_cat(
         draw_articulated_paw(cv, &legs[i].rig, look, origin_t);
     }
 
-    if rig.fur_puff > 0.6 && ts.body_yaw.abs() > 0.2 {
+    if rig.fur_puff > 0.45 && ts.body_yaw.abs() > 0.2 {
         let back_t = Transform::from_translate(-CX, 0.0)
             .post_scale(ts.body_yaw, 1.0)
             .post_translate(CX + origin.0, origin.1 + ts.lift_y);
@@ -523,7 +523,7 @@ fn draw_turning_head(
     face_rig.eye_l = lerp(rig.eye_r, rig.eye_l, ts.u_head);
     face_rig.eye_r = lerp(rig.eye_l, rig.eye_r, ts.u_head);
     let face_t = Transform::from_translate(face_dx, 0.0).post_concat(head_t);
-    draw_face_rig(cv, &face_rig, look, face_t)?;
+    draw_face_rig(cv, &face_rig, look, face_t, true)?;
 
     if rig.lie_blend > 0.7 && rig.eye_open < 0.2 {
         let sign = if ts.head_yaw < 0.0 { -1.0 } else { 1.0 };

@@ -115,6 +115,7 @@ pub fn draw_rig_at(cv: &mut Canvas, rig: &RigPose, look: &Look, origin: (f32, f3
         && rig.hind_antenna <= 0.12
         && rig.prop != Prop::Keyboard
         && rig.cover_eyes <= 0.05
+        && rig.face_groom <= 0.05
     {
         return turn::draw_turning_cat(cv, &rig, look, origin);
     }
@@ -160,8 +161,9 @@ pub fn draw_rig_at(cv: &mut Canvas, rig: &RigPose, look: &Look, origin: (f32, f3
     let torso = torso_envelope_path(&rig)?;
     let typing = rig.prop == Prop::Keyboard;
     let covering = rig.cover_eyes > 0.05;
+    let face_grooming = rig.face_groom > 0.05 && !covering;
     let grooming = rig.hind_antenna > 0.12;
-    let front_over_torso = typing || covering;
+    let front_over_torso = typing || covering || face_grooming;
     let front_near_path = leg_capsule_path(&rig.legs[0])?;
     let front_far_path = if grooming || typing {
         Some(leg_capsule_path(&rig.legs[1])?)
@@ -225,14 +227,16 @@ pub fn draw_rig_at(cv: &mut Canvas, rig: &RigPose, look: &Look, origin: (f32, f3
             draw_articulated_paw(cv, &rig.legs[1], look, body_t);
             cv.outlined(&front_near_path, look.fur, look.outline, LINE, body_t);
         }
-        draw_articulated_paw(cv, &rig.legs[0], look, body_t);
+        if !face_grooming {
+            draw_articulated_paw(cv, &rig.legs[0], look, body_t);
+        }
     }
 
     // 7. 近侧后腿补白袜、趾缝与肉垫（大腿已无缝融合进躯干）
     draw_articulated_paw(cv, &rig.legs[2], look, body_t);
 
     // 7.2 惊恐炸毛时背部竖起锯齿状毛刺
-    if rig.fur_puff > 0.6 {
+    if rig.fur_puff > 0.45 {
         draw_spiky_back_fur(cv, &rig, look, body_t);
     }
 
@@ -283,6 +287,7 @@ pub(crate) fn finite_rig(mut r: RigPose) -> RigPose {
     r.fur_puff = fix(r.fur_puff, d.fur_puff).clamp(0.0, 1.0);
     r.cover_eyes = fix(r.cover_eyes, d.cover_eyes).clamp(0.0, 1.0);
     r.cover_peek = fix(r.cover_peek, d.cover_peek).clamp(0.0, 1.0);
+    r.face_groom = fix(r.face_groom, d.face_groom).clamp(0.0, 1.0);
     r.hind_antenna = fix(r.hind_antenna, d.hind_antenna).clamp(0.0, 1.0);
     r.dangle = fix(r.dangle, d.dangle).clamp(0.0, 1.0);
     r.ground_alpha = fix(r.ground_alpha, d.ground_alpha).clamp(0.0, 1.0);

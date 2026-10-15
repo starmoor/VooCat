@@ -71,6 +71,7 @@ pub struct RigPose {
     pub fur_puff: f32,
     pub cover_eyes: f32,
     pub cover_peek: f32,
+    pub face_groom: f32,
     pub hind_antenna: f32,
 
     pub ground_alpha: f32,
@@ -274,6 +275,7 @@ impl RigPose {
             fur_puff: p.fur_puff,
             cover_eyes: p.cover_eyes,
             cover_peek: p.cover_peek,
+            face_groom: p.face_groom,
             hind_antenna: p.hind_antenna,
             ground_alpha: p.ground_alpha,
             landing_dust: p.landing_dust,

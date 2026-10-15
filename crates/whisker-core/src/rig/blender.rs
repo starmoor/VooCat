@@ -394,13 +394,20 @@ impl RigBlender {
             w_head,
             dt,
         );
+        // 炸毛快起慢落：受惊瞬间紧跟头部刚度炸开，惊魂未定时缓缓顺毛。
+        let w_puff = if target.fur_puff >= cur.fur_puff {
+            w_head
+        } else {
+            4.0
+        };
         spring1(
             &mut cur.fur_puff,
             &mut self.vel.fur_puff,
             target.fur_puff,
-            w_head,
+            w_puff,
             dt,
         );
+        cur.fur_puff = cur.fur_puff.clamp(0.0, 1.0);
         spring1(
             &mut cur.hind_antenna,
             &mut self.vel.hind_antenna,
@@ -443,6 +450,7 @@ impl RigBlender {
         cur.lick_phase = target.lick_phase;
         cur.cover_eyes = target.cover_eyes;
         cur.cover_peek = target.cover_peek;
+        cur.face_groom = target.face_groom;
         cur.ground_alpha = target.ground_alpha;
         cur.landing_dust = target.landing_dust;
         cur.landing_surface = target.landing_surface;
@@ -526,5 +534,33 @@ mod nan_tests {
         assert!(out.head[0].is_finite() && out.head[1].is_finite());
         let out2 = b.step_with_forces(target, 16.0, [f32::NAN, f32::INFINITY]);
         assert!(out2.head[0].is_finite() && out2.pelvis[0].is_finite());
+    }
+
+    #[test]
+    fn fur_puff_decays_slower_than_it_puffs_up() {
+        let mut up = RigBlender::new();
+        let flat = RigPose::default();
+        let puffed = RigPose {
+            fur_puff: 1.0,
+            ..Default::default()
+        };
+        let _ = up.step_with_forces(flat, 16.0, [0.0, 0.0]);
+        let mut up_val = 0.0;
+        for _ in 0..15 {
+            up_val = up.step_with_forces(puffed, 16.0, [0.0, 0.0]).fur_puff;
+        }
+
+        let mut down = RigBlender::new();
+        let _ = down.step_with_forces(puffed, 16.0, [0.0, 0.0]);
+        let mut down_val = 1.0;
+        for _ in 0..15 {
+            down_val = down.step_with_forces(flat, 16.0, [0.0, 0.0]).fur_puff;
+        }
+        assert!(up_val > 0.85, "炸毛上升应足够快：up_val={up_val}");
+        assert!(
+            down_val > 0.45,
+            "顺毛回落应明显慢于炸毛：down_val={down_val}"
+        );
+        assert!(1.0 - down_val < up_val * 0.65);
     }
 }

@@ -16,7 +16,7 @@ use super::{
 };
 
 /// 内置微动作总数，与 `MicroId::index()` 一一对应。
-pub const MICRO_COUNT: usize = 10;
+pub const MICRO_COUNT: usize = 11;
 /// 微动作槽位组数（`Detail` 与 `Expressive`）。
 pub const MICRO_GROUP_COUNT: usize = 2;
 /// 细节槽位全局组冷却（1.2 秒）。
@@ -29,7 +29,7 @@ pub const EXPRESSIVE_HELD_GROUP_COOLDOWN_MS: u64 = 1800;
 /// 独立于 `Anim`/`Gaze`/`Behavior`/`Personality` 的微动作 RNG 派生盐值。
 const MICRO_RNG_SALT: u64 = 0xD6E8_FEB8_6659_FD93;
 
-/// 内置 10 个过程微动作标识。
+/// 内置 11 个过程微动作标识。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MicroId {
     EarTwitch,
@@ -42,6 +42,7 @@ pub enum MicroId {
     KeyboardMash,
     GroomPause,
     LedgeDangle,
+    HeadTilt,
 }
 
 impl MicroId {
@@ -57,6 +58,7 @@ impl MicroId {
         MicroId::KeyboardMash,
         MicroId::GroomPause,
         MicroId::LedgeDangle,
+        MicroId::HeadTilt,
     ];
 
     /// 紧凑数组下标。
@@ -72,6 +74,7 @@ impl MicroId {
             MicroId::KeyboardMash => 7,
             MicroId::GroomPause => 8,
             MicroId::LedgeDangle => 9,
+            MicroId::HeadTilt => 10,
         }
     }
 
@@ -93,6 +96,7 @@ impl MicroId {
             MicroId::KeyboardMash => "keyboard_mash",
             MicroId::GroomPause => "groom_pause",
             MicroId::LedgeDangle => "ledge_dangle",
+            MicroId::HeadTilt => "head_tilt",
         }
     }
 

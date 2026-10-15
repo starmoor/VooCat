@@ -388,25 +388,35 @@ fn apply_groom(t: f32, total_s: f32, style: GroomStyle, pose: &mut Pose) {
             pose.fur_puff = 0.30 * w;
         }
         GroomStyle::FacePaw => {
-            // 抹脸舔爪：周期约 1.4s，前半抬爪舔拭、后半顺着脸颊向下抹。
+            // 抹脸舔爪：周期约 1.4s，前半抬近侧前爪到嘴边舔拭，后半绕过耳畔顺脸颊抹下。
             let cycle = (t * TAU / 1.4).rem_euclid(TAU);
-            let lick = (cycle < PI) as i32 as f32;
-            let wave = (cycle).sin().max(0.0);
-            let wipe = (cycle - PI).sin().max(0.0);
-            pose.paw_lift[0] = (9.5 + 3.0 * wave + 2.5 * wipe) * w;
-            pose.paw_spread = (0.35 + 0.35 * wave) * w;
-            pose.head_dip = (0.28 + 0.18 * wipe) * w;
-            pose.head_dx = (2.2 - 1.4 * wipe) * w;
-            pose.head_dy = (2.5 + 2.2 * wipe) * w;
-            pose.head_tilt = (-8.0 * wave + 11.0 * wipe) * w;
-            pose.tongue_out = 0.72 * lick * wave * w;
+            let licking = cycle < PI;
+            let wave = if licking { cycle.sin().max(0.0) } else { 0.0 };
+            let squint = if licking {
+                0.0
+            } else {
+                (cycle - PI).sin().max(0.0)
+            };
+            pose.face_groom = w;
+            pose.paw_spread = (0.35 + 0.30 * wave) * w;
+            pose.head_dip = (0.18 + 0.14 * wave + 0.16 * squint) * w;
+            pose.head_dx = (1.5 - 2.2 * squint) * w;
+            pose.head_dy = (2.0 + 1.8 * wave + 2.4 * squint) * w;
+            pose.head_tilt = (-9.0 * wave + 13.0 * squint) * w;
+            pose.tongue_out = 0.82 * wave * w;
             pose.lick_phase = cycle;
-            pose.spine_arch = 0.14 * w;
-            pose.eye_open = pose.eye_open * (1.0 - w) + (0.32 - 0.12 * wipe) * w;
-            pose.ear_l = -8.0 * w;
+            pose.spine_arch = 0.12 * w;
+            pose.eye_open = pose.eye_open * (1.0 - w) + (0.48 - 0.12 * wave - 0.36 * squint) * w;
+            pose.eye_l = 1.0 - 0.85 * squint * w;
+            pose.eye_r = 1.0 - 0.45 * squint * w;
+            if w > 0.2 {
+                pose.gaze_x = geom::local_to_pose_gaze_x(-0.62, pose.flip, 0.0);
+                pose.gaze_y = 0.82;
+            }
+            pose.ear_l = (-8.0 - 10.0 * squint) * w;
             pose.ear_r = -6.0 * w;
             pose.tail_wag = (t * 1.8).sin() * 9.0;
-            pose.fur_puff = 0.25 * w;
+            pose.fur_puff = 0.22 * w;
         }
     }
 }

@@ -100,12 +100,17 @@ impl OnboardState {
             OnboardAct::Calm => {
                 p.emotion = Emotion::Curious;
                 if self.act_ms < CALM_LOOK_MS {
+                    let u = (self.act_ms as f32 / CALM_LOOK_MS as f32).clamp(0.0, 1.0);
+                    let s = u * u * (3.0 - 2.0 * u);
+                    let lerp = |a: f32, b: f32| a + (b - a) * s;
                     p.mode = BodyMode::Sit;
-                    p.fur_puff = 0.25;
-                    p.ear_l = 4.0;
-                    p.ear_r = 4.0;
-                    p.head_tilt = 7.0;
-                    p.pupil_scale = 1.15;
+                    p.body_squash = lerp(0.90, 1.0);
+                    p.fur_puff = lerp(0.85, 0.0);
+                    p.ear_l = lerp(-22.0, 4.0);
+                    p.ear_r = lerp(-22.0, 4.0);
+                    p.head_tilt = lerp(0.0, 7.0);
+                    p.pupil_scale = lerp(0.38, 1.15);
+                    p.tail_lift = lerp(-10.0, 0.0);
                 } else {
                     p.mode = BodyMode::Stand;
                     let stride = (sec * 10.0).sin();
