@@ -8,6 +8,8 @@ mod action_flavor;
 #[cfg(test)]
 mod debug_edit;
 #[cfg(test)]
+mod fuzz;
+#[cfg(test)]
 mod gaze;
 #[cfg(test)]
 mod jump_route;

@@ -219,4 +219,11 @@ impl BehaviorState {
             ctx,
         );
     }
+
+    pub(crate) fn walk_target_for_test(&self) -> Option<(Option<MonoMs>, Point)> {
+        self.runner
+            .active
+            .walk_target()
+            .map(|target| (self.runner.active.started, target))
+    }
 }
