@@ -28,111 +28,16 @@ pub(super) fn render_rig(app: &App, rig: &whisker_core::rig::RigPose) -> io::Res
             style: occ.style,
         })
         .collect();
-    scene::render_rig_with_onboard_and_occluder_pass(
+    scene::render_rig_with_onboard_and_occluders(
         rig,
         &app.look,
         speech,
         onboard.as_ref(),
         app.font.as_ref(),
         app.scale,
-        scene::OccluderPass {
-            occluders: &occluders,
-            shadow_tone: app.shadow.tone(),
-        },
+        &occluders,
     )
     .map(|scene| scene.frame)
-}
-
-/// 窗后阴影背景亮度采样节流间隔（毫秒），避免逐帧截屏。
-const SHADOW_SAMPLE_INTERVAL_MS: u64 = 160;
-/// 遮挡重叠中心位移达到该阈值（像素）时提前重采，跨明暗窗口边界更及时。
-const SHADOW_SHIFT_PX: i32 = 28;
-/// 背景亮度指数滑动平均系数。
-const SHADOW_EMA_ALPHA: f32 = 0.45;
-
-/// 自适应穿窗阴影采样器：按时间与位移节流采样下层亮度，并带 EMA 与滞回输出剪影配色。
-#[derive(Debug, Clone, Copy, Default)]
-pub(super) struct ShadowTracker {
-    active: bool,
-    tone: scene::ShadowTone,
-    smoothed_luma: Option<f32>,
-    last_sample: Option<MonoMs>,
-    last_center: Option<Point>,
-}
-
-impl ShadowTracker {
-    pub(super) fn tone(&self) -> scene::ShadowTone {
-        self.tone
-    }
-
-    /// 供调试面板遥测展示的当前阴影状态；未处于阴影遮挡时返回 `None`。
-    pub(super) fn status_label(&self) -> Option<String> {
-        if !self.active {
-            return None;
-        }
-        let kind = if self.tone.is_light {
-            "亮影"
-        } else {
-            "暗影"
-        };
-        match self.smoothed_luma {
-            Some(luma) => Some(format!(
-                "{kind} (亮度={luma:.2}, α={:.0}%)",
-                self.tone.alpha * 100.0
-            )),
-            None => Some(format!("默认{kind} (未采样)")),
-        }
-    }
-
-    pub(super) fn update(
-        &mut self,
-        region: Option<Rect>,
-        now: MonoMs,
-        sample: impl FnOnce(Rect) -> Option<f32>,
-    ) -> Option<String> {
-        let Some(r) = region.filter(|r| r.w > 0 && r.h > 0) else {
-            *self = Self::default();
-            return None;
-        };
-        self.active = true;
-        let center = Point::new(r.x.saturating_add(r.w / 2), r.y.saturating_add(r.h / 2));
-        let due = self
-            .last_sample
-            .is_none_or(|t| now.0.saturating_sub(t.0) >= SHADOW_SAMPLE_INTERVAL_MS);
-        let shifted = self
-            .last_center
-            .is_some_and(|c| (center.x - c.x).abs().max((center.y - c.y).abs()) >= SHADOW_SHIFT_PX);
-        if !due && !shifted {
-            return None;
-        }
-        self.last_sample = Some(now);
-        self.last_center = Some(center);
-        let raw = sample(r)?;
-        if !raw.is_finite() {
-            return None;
-        }
-        let first = self.smoothed_luma.is_none();
-        let prev_light = self.tone.is_light;
-        let luma = match self.smoothed_luma {
-            Some(prev) => prev + (raw - prev) * SHADOW_EMA_ALPHA,
-            None => raw,
-        };
-        self.smoothed_luma = Some(luma);
-        self.tone = scene::ShadowTone::for_background_luma(luma, prev_light);
-        if first || self.tone.is_light != prev_light {
-            let verb = if first { "启用" } else { "切换" };
-            let kind = if self.tone.is_light {
-                "亮影"
-            } else {
-                "暗影"
-            };
-            return Some(format!(
-                "{verb}{kind}（背景亮度={luma:.2}，α={:.0}%）",
-                self.tone.alpha * 100.0
-            ));
-        }
-        None
-    }
 }
 
 /// 开窗前的第一帧：默认姿态的猫站在整窗里，没有话，所以用不着字体。
@@ -399,45 +304,5 @@ impl App {
             cursor.x.saturating_sub(self.world.pos.x),
             cursor.y.saturating_sub(self.world.pos.y),
         )
-    }
-
-    /// 若当前存在窗后阴影遮挡，按节流策略采样下层背景亮度并更新剪影配色；状态首次建立或翻转时返回日志文案。
-    pub(super) fn refresh_shadow_tone(&mut self, now: MonoMs) -> Option<String> {
-        let region = self.shadow_overlap_region();
-        let platform = self.platform.as_ref();
-        self.shadow
-            .update(region, now, |r| platform.sample_background_luma(r))
-    }
-
-    fn shadow_overlap_region(&self) -> Option<Rect> {
-        let scale = if self.scale.is_finite() && self.scale > 0.0 {
-            self.scale
-        } else {
-            1.0
-        };
-        let top_off = (whisker_core::pose::CAT_TOP * scale).round() as i32;
-        let win_w = (whisker_core::pose::SCENE_SIZE.0 * scale).round() as i32;
-        let win_h = (whisker_core::pose::SCENE_SIZE.1 * scale).round() as i32;
-        let bx0 = self.world.pos.x;
-        let by0 = self.world.pos.y.saturating_add(top_off);
-        let bx1 = self.world.pos.x.saturating_add(win_w);
-        let by1 = self.world.pos.y.saturating_add(win_h);
-        let mut bounds: Option<(i32, i32, i32, i32)> = None;
-        for occ in self.world.window_occluders() {
-            if occ.style != whisker_core::behavior::OccluderStyle::Shadow {
-                continue;
-            }
-            let ix0 = bx0.max(occ.rect.x);
-            let iy0 = by0.max(occ.rect.y);
-            let ix1 = bx1.min(occ.rect.x.saturating_add(occ.rect.w));
-            let iy1 = by1.min(occ.rect.y.saturating_add(occ.rect.h));
-            if ix0 < ix1 && iy0 < iy1 {
-                bounds = Some(match bounds {
-                    Some((x0, y0, x1, y1)) => (x0.min(ix0), y0.min(iy0), x1.max(ix1), y1.max(iy1)),
-                    None => (ix0, iy0, ix1, iy1),
-                });
-            }
-        }
-        bounds.map(|(x0, y0, x1, y1)| Rect::new(x0, y0, x1 - x0, y1 - y0))
     }
 }

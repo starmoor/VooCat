@@ -248,7 +248,6 @@ pub(super) fn bootstrap(opts: RunOptions) -> io::Result<Boot> {
         debug_log: VecDeque::new(),
         debug_log_seq: 0,
         debug_log_text: String::new(),
-        shadow: helpers::ShadowTracker::default(),
         pending_drag_release: None,
         started,
         exit_code: None,

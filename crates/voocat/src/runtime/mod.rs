@@ -200,7 +200,6 @@ struct App {
     debug_log: VecDeque<String>,
     debug_log_seq: u64,
     debug_log_text: String,
-    shadow: helpers::ShadowTracker,
     /// `sim-drag --hold-ms` 延迟松手的到期单调时刻；到达后自动补发 `Event::DragEnd`。
     pending_drag_release: Option<MonoMs>,
     started: MonoMs,

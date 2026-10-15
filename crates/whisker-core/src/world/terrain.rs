@@ -193,6 +193,15 @@ impl World {
         self.run_jump_request(now, |b, ctx| b.request_jump_highest(now, ctx))
     }
 
+    /// 供调试面板调用：无视 1200ms 稳定门控按方向跳上或跳下（`up == false` 优先较低窗顶）。
+    pub fn request_jump_direction(
+        &mut self,
+        up: bool,
+        now: MonoMs,
+    ) -> Result<JumpRoute, crate::behavior::JumpRejectReason> {
+        self.run_jump_request(now, |b, ctx| b.request_jump_direction(up, now, ctx))
+    }
+
     fn run_jump_request<T>(
         &mut self,
         now: MonoMs,

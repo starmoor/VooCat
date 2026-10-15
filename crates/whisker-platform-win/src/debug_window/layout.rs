@@ -290,7 +290,7 @@ pub(super) unsafe fn build_controls(
         let legend = "说明：\r\n• 勾选数值复选框即启用临时覆写（仅内存），取消回归计算值。\r\n• 自主动作先过门控（冷却/等待/疲劳/免打扰/稳定窗），再按权重抽样。\r\n• 遇高窗穿行仅作用于跳不上的高窗，默认窗后阴影；开启无出口允许钻入后，移开窗口即可揪出小猫。\r\n• 回车或点「应用」生效，Esc 隐藏窗口，可上下滚动或拖边调高。";
         b.label(legend, mx, 514, 308, 108, false);
 
-        // 右栏：16 项动作直触 + 遥测
+        // 右栏：17 项动作直触 + 遥测
         let rx = 612;
         b.header("动作直触列表", rx, 10, 244);
         for (i, (label, _)) in TRIGGERS.iter().enumerate() {
@@ -525,13 +525,12 @@ fn format_telemetry(s: &DebugSnapshot) -> String {
     );
     let on_off = |b: bool| if b { "开" } else { "关" };
     let focus = s.focus_app.as_deref().unwrap_or("无");
-    let shadow = s.shadow_status.as_deref().unwrap_or("无");
     let mem = match (s.working_set_mb, s.private_mb) {
         (Some(ws), Some(pv)) => format!("{ws:.1} / {pv:.1} MB"),
         _ => "—".to_string(),
     };
     format!(
-        "实例：{id}\r\n行为：{beh}（{mode}）\r\nFPS：{fps:.1}  缩放：{sc:.2}x\r\n脚底：({fx}, {fy})\r\n支撑：{sup} (y={sy})\r\n窗台数：{wp}\r\n顶空下界：min_y={my}\r\n最高可达：{highest}\r\n最近不可达：{nearest}\r\n地形：{wt}  免打扰：{dnd}\r\n眼神：{gm}\r\n在场：{pres}  工作：{wm}m\r\n前景：{focus}\r\n捂眼：{cov}  同伴：{peers}\r\n阴影：{shadow}\r\n内存：{mem}",
+        "实例：{id}\r\n行为：{beh}（{mode}）\r\nFPS：{fps:.1}  缩放：{sc:.2}x\r\n脚底：({fx}, {fy})\r\n支撑：{sup} (y={sy})\r\n窗台数：{wp}\r\n顶空下界：min_y={my}\r\n最高可达：{highest}\r\n最近不可达：{nearest}\r\n地形：{wt}  免打扰：{dnd}\r\n眼神：{gm}\r\n在场：{pres}  工作：{wm}m\r\n前景：{focus}\r\n捂眼：{cov}  同伴：{peers}\r\n内存：{mem}",
         id = s.id,
         beh = s.behavior,
         mode = s.mode,

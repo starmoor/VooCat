@@ -29,12 +29,13 @@ pub struct AmbientSlotSnapshot {
     pub reason: String,
 }
 
-/// 调试面板动作直触列表（16 个按钮）。
+/// 调试面板动作直触列表（17 个按钮）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DebugTrigger {
     WalkLeft,
     WalkRight,
-    JumpWindow,
+    JumpUp,
+    JumpDown,
     JumpHighest,
     JumpFloor,
     Peek,
@@ -123,7 +124,6 @@ pub struct DebugSnapshot {
     pub peers: usize,
     pub working_set_mb: Option<f32>,
     pub private_mb: Option<f32>,
-    pub shadow_status: Option<String>,
     pub log: (u64, String),
     pub feedback: Option<(u64, String)>,
 }

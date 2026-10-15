@@ -44,33 +44,6 @@ pub fn capture_region(region: Rect) -> io::Result<Frame> {
     result
 }
 
-/// 采样屏幕矩形下层背景（不带 `CAPTUREBLT`，自动跳过 `WS_EX_LAYERED` 置顶猫窗）的中位相对亮度。
-pub fn sample_background_luma(region: Rect) -> Option<f32> {
-    if region.w <= 0 || region.h <= 0 {
-        return None;
-    }
-    // 将单次采样区域限制在中心 384×384 以内，避免大窗口下分配过大位图。
-    let max_side = 384;
-    let w = region.w.min(max_side);
-    let h = region.h.min(max_side);
-    let x = region.x.saturating_add((region.w - w) / 2);
-    let y = region.y.saturating_add((region.h - h) / 2);
-    // SAFETY: 取整屏 DC，用完立刻归还。
-    let screen = unsafe { GetDC(None) };
-    if screen.is_invalid() {
-        return None;
-    }
-    let result = with_bitmap(screen, w, h, |mem, _bitmap| {
-        // SAFETY: mem 与 screen 均有效；仅用 SRCCOPY 跳过分层置顶窗，避免采到猫自身造成闪烁。
-        unsafe { BitBlt(mem, 0, 0, w, h, Some(screen), x, y, SRCCOPY) }.map_err(to_io)
-    });
-    // SAFETY: 与上面的 GetDC 成对。
-    unsafe {
-        ReleaseDC(None, screen);
-    }
-    result.ok().and_then(|frame| frame.sample_median_luma(5))
-}
-
 /// 建一块与屏幕同色深的位图，交给你画，画完读成 Frame。位图已选进 `mem`，不用再选。
 pub(crate) fn with_bitmap(
     screen: HDC,

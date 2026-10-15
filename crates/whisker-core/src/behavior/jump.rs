@@ -225,6 +225,64 @@ impl BehaviorState {
         }
     }
 
+    /// 供调试面板调用：无视稳定门控按方向规划跳跃（`up == true` 选最近严格更高窗，`false` 选严格更低平台且优先窗顶于地面）。
+    pub fn request_jump_direction(
+        &mut self,
+        up: bool,
+        now: MonoMs,
+        ctx: &Context,
+    ) -> Result<JumpRoute, JumpRejectReason> {
+        if self.current.is_physical() {
+            return Err(JumpRejectReason::PhysicalActive);
+        }
+        let cur = try_current_platform(ctx).ok_or(JumpRejectReason::SupportLost)?;
+        let fx = win_to_foot(
+            Point::new(ctx.window.x, ctx.window.y),
+            &ctx.window,
+            ctx.scale,
+        )
+        .x;
+        let q = obstacle::route_query(ctx, cur, fx, now, false);
+        let routes = all_routes(q, None, None, ctx.max_jump_hops);
+        let route = if up {
+            routes
+                .into_iter()
+                .filter(|pr| {
+                    let last = pr.route.last();
+                    !last.target.is_work_floor() && last.land_y < cur.y
+                })
+                .min_by_key(|pr| {
+                    (
+                        cur.y.saturating_sub(pr.route.last().land_y),
+                        pr.route.len(),
+                        pr.total_dist,
+                    )
+                })
+                .map(|pr| pr.route)
+                .ok_or_else(|| obstacle::highest_jump_miss_reason(ctx, &cur))?
+        } else {
+            routes
+                .into_iter()
+                .filter(|pr| pr.route.last().land_y > cur.y)
+                .min_by_key(|pr| {
+                    let last = pr.route.last();
+                    (
+                        last.target.is_work_floor(),
+                        last.land_y.saturating_sub(cur.y),
+                        pr.route.len(),
+                        pr.total_dist,
+                    )
+                })
+                .map(|pr| pr.route)
+                .ok_or(JumpRejectReason::NoTarget)?
+        };
+        if self.begin_jump_route(route.hops(), now, ctx, None, None) {
+            Ok(route)
+        } else {
+            Err(JumpRejectReason::NoArc)
+        }
+    }
+
     pub(super) fn autonomous_jump_candidates(
         &self,
         now: MonoMs,

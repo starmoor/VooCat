@@ -1,4 +1,4 @@
-//! 原生 Win32 可编辑三栏实时数值调试窗口：支持基础数值编辑、复选框临时覆写、调试开关、门控概率只读显示与 16 项动作直触。
+//! 原生 Win32 可编辑三栏实时数值调试窗口：支持基础数值编辑、复选框临时覆写、调试开关、门控概率只读显示与 17 项动作直触。
 //! 故意不带 `WS_EX_NOACTIVATE` 以支持键盘焦点与中文输入法，句柄登记到原子变量供 `focus::foreground` 排除。
 //! 子模块导航：DPI 缩放布局与快照同步见 `debug_window/layout.rs`，消息处理与表单解析见 `debug_window/handlers.rs`，垂直滚动视口见 `debug_window/scroll.rs`。
 
@@ -54,7 +54,7 @@ pub(super) const CB_SETCURSEL_MSG: u32 = 0x014E;
 pub(super) const NUM_DIRECT: usize = 14;
 pub(super) const NUM_OVERRIDE: usize = 13;
 pub(super) const NUM_EDITS: usize = NUM_DIRECT + NUM_OVERRIDE;
-pub(super) const NUM_TRIGGERS: usize = 16;
+pub(super) const NUM_TRIGGERS: usize = 17;
 
 pub(super) const ID_APPLY: i32 = IDOK.0;
 pub(super) const ID_CANCEL: i32 = IDCANCEL.0;
@@ -109,7 +109,8 @@ pub(super) const OVERRIDE_LABELS: [&str; NUM_OVERRIDE] = [
 pub(super) const TRIGGERS: [(&str, DebugTrigger); NUM_TRIGGERS] = [
     ("往左走", DebugTrigger::WalkLeft),
     ("往右走", DebugTrigger::WalkRight),
-    ("跳上/切窗", DebugTrigger::JumpWindow),
+    ("跳上", DebugTrigger::JumpUp),
+    ("跳下", DebugTrigger::JumpDown),
     ("连跳最高", DebugTrigger::JumpHighest),
     ("跳回地面", DebugTrigger::JumpFloor),
     ("探头", DebugTrigger::Peek),

@@ -176,7 +176,8 @@ impl App {
         let msg = match trigger {
             DebugTrigger::WalkLeft => unwrap_msg(self.trigger_walk(-1, now)),
             DebugTrigger::WalkRight => unwrap_msg(self.trigger_walk(1, now)),
-            DebugTrigger::JumpWindow => unwrap_msg(self.trigger_jump_window(now)),
+            DebugTrigger::JumpUp => unwrap_msg(self.trigger_jump_direction(true, now)),
+            DebugTrigger::JumpDown => unwrap_msg(self.trigger_jump_direction(false, now)),
             DebugTrigger::JumpHighest => unwrap_msg(self.trigger_jump_highest(now)),
             DebugTrigger::JumpFloor => unwrap_msg(self.trigger_jump_floor(now)),
             DebugTrigger::Peek => {
@@ -397,7 +398,6 @@ impl App {
             private_mb: mem
                 .as_ref()
                 .map(|m| m.private_bytes as f32 / (1024.0 * 1024.0)),
-            shadow_status: self.shadow.status_label(),
             log: (self.debug_log_seq, self.debug_log_text.clone()),
             feedback: self.debug_feedback.clone(),
         };

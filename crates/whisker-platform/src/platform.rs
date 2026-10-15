@@ -131,9 +131,4 @@ pub trait Platform: Send + Sync {
     fn drain_onboard_ui_actions(&self) -> Vec<crate::onboard::OnboardUiAction> {
         Vec::new()
     }
-
-    /// 采样屏幕矩形下层背景（跳过分层置顶窗）的中位相对亮度（`0.0` 黑到 `1.0` 白）。失败或不支持时返回 `None`。
-    fn sample_background_luma(&self, _region: Rect) -> Option<f32> {
-        None
-    }
 }

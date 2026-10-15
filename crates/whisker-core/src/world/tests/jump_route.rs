@@ -356,3 +356,40 @@ fn jump_route_rejects_empty_and_keeps_fallback_when_prefer_x_blocked() {
     let (pad_l, _) = padded_blocker_x(perch, 1.0);
     assert!(route.last().land_x <= pad_l);
 }
+
+#[test]
+fn jump_direction_picks_nearest_higher_and_prefers_lower_window_before_floor() {
+    let mut w = world_on_floor(120); // foot_x = 216, floor y = 998
+    let low = Rect::new(300, 800, 260, 220);
+    let high = Rect::new(600, 560, 300, 460);
+    w.handle(Event::Windows(vec![
+        make_win(2, 20, high),
+        make_win(1, 10, low),
+    ]));
+    let mut t = 116;
+    w.handle(Event::Tick { now: MonoMs(t) });
+
+    // 地面上跳下应报 NoTarget；跳上应选最近的低窗 #1（而非最高窗 #2）。
+    assert_eq!(
+        w.request_jump_direction(false, MonoMs(t)).unwrap_err(),
+        crate::behavior::JumpRejectReason::NoTarget
+    );
+    let up = w
+        .request_jump_direction(true, MonoMs(t))
+        .expect("应跳上最近更高窗");
+    assert_eq!(up.last().target.window_id(), Some(1));
+
+    // 在高窗 #2 上跳下：优先较低窗 #1 而非直接下地面。
+    place_cat_on_rect(&mut w, 750, 560, &mut t);
+    let down_win = w
+        .request_jump_direction(false, MonoMs(t))
+        .expect("高窗跳下应优先低窗");
+    assert_eq!(down_win.last().target.window_id(), Some(1));
+
+    // 在低窗 #1 上跳下：无更低窗时回退到地面。
+    place_cat_on_rect(&mut w, 430, 800, &mut t);
+    let down_floor = w
+        .request_jump_direction(false, MonoMs(t))
+        .expect("低窗跳下应回落地面");
+    assert!(down_floor.last().target.is_work_floor());
+}

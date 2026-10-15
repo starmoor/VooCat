@@ -16,7 +16,7 @@ use whisker_render::{
     cat::{self, Look},
     frame::{Frame, FrameDiagnostics},
     props::{self, Package, Tag},
-    scene::{self, OccluderPass, ShadowTone},
+    scene,
     text::Font,
 };
 
@@ -57,10 +57,6 @@ pub fn run(opts: &Opts, json: bool) -> io::Result<i32> {
 
 fn render_cat(opts: &Opts, scale: f32) -> io::Result<(Frame, Option<bool>)> {
     let (occluders, force_flip) = parse_occluders(opts, scale)?;
-    let shadow_tone = match opts.get("shadow-bg-luma") {
-        Some(raw) => ShadowTone::for_background_luma(parse_unit(raw, "--shadow-bg-luma")?, false),
-        None => ShadowTone::default_dark(),
-    };
     let pose_name = opts
         .get("pose")
         .unwrap_or(if opts.get("peek-clip").is_some() {
@@ -87,17 +83,14 @@ fn render_cat(opts: &Opts, scale: f32) -> io::Result<(Frame, Option<bool>)> {
         }
         if speech.is_some() || !occluders.is_empty() {
             let rig = RigPose::from_pose(&pose);
-            let sc = scene::render_rig_with_onboard_and_occluder_pass(
+            let sc = scene::render_rig_with_onboard_and_occluders(
                 &rig,
                 &Look::orange(),
                 speech,
                 None,
                 font.as_ref(),
                 scale,
-                OccluderPass {
-                    occluders: &occluders,
-                    shadow_tone,
-                },
+                &occluders,
             )?;
             let overlap = speech.map(|_| bubble_overlaps_cat(sc.bubble_tail));
             Ok((sc.frame, overlap))
@@ -369,7 +362,6 @@ mod tests {
                 "name",
                 "occluder",
                 "peek-clip",
-                "shadow-bg-luma",
             ],
             &[],
         )
@@ -396,7 +388,7 @@ mod tests {
     }
 
     #[test]
-    fn headless_peek_clip_and_adaptive_shadow_and_strip() {
+    fn headless_peek_clip_and_fixed_shadow_and_strip() {
         let (plain, _) = render_cat(
             &opts(&["--pose", "window-peek", "--occluder", "0,0,1,1"]),
             1.0,
@@ -424,19 +416,19 @@ mod tests {
         }
         assert!(exposed > 100, "探头露出像素过少：{exposed}");
 
-        // 暗底 shadow 剪影在被遮挡躯干处应亮于默认亮底暗影。
-        let (dark_sh, _) = render_cat(&opts(&["--peek-clip", "right:shadow"]), 1.0).unwrap();
-        let (light_sh, _) = render_cat(
-            &opts(&["--peek-clip", "right:shadow", "--shadow-bg-luma", "0.0"]),
-            1.0,
-        )
-        .unwrap();
-        let brighter = dark_sh
-            .rgba
-            .chunks_exact(4)
-            .zip(light_sh.rgba.chunks_exact(4))
-            .any(|(d, l)| d[3] >= 30 && l[3] >= 30 && l[0] > d[0] + 20);
-        assert!(brighter, "纯黑背景阴影预览应明显亮于默认暗影");
+        // 固定暗影剪影在被遮挡躯干处应呈半透明暗色。
+        let (shadowed, _) = render_cat(&opts(&["--peek-clip", "right:shadow"]), 1.0).unwrap();
+        let mut shaded = 0usize;
+        for y in (CAT_TOP as usize)..288 {
+            for x in 0..cut {
+                let a = shadowed.rgba[(y * 192 + x) * 4 + 3];
+                if a > 0 {
+                    assert!(a < 120, "固定穿窗阴影 alpha 过高：{a}");
+                    shaded += 1;
+                }
+            }
+        }
+        assert!(shaded > 100, "固定穿窗阴影像素过少：{shaded}");
 
         // 多帧条带应输出 4 倍宽度。
         let (strip, _) = render_cat(&opts(&["--pose", "walk", "--frames", "4"]), 1.0).unwrap();

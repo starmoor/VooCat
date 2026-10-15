@@ -285,6 +285,46 @@ impl App {
         }
     }
 
+    /// 供调试面板调用：按方向跳上（最近更高窗）或跳下（优先较低窗顶，其次地面）。
+    pub(super) fn trigger_jump_direction(
+        &mut self,
+        up: bool,
+        now: MonoMs,
+    ) -> Result<String, String> {
+        let _ = self.refresh_windows_for_menu(now);
+        let dir = if up { "跳上" } else { "跳下" };
+        match self.world.request_jump_direction(up, now) {
+            Ok(route) => {
+                self.reset_fast_poll();
+                let last = route.last();
+                let hops = route.len();
+                self.logger.info(
+                    "menu",
+                    &format!(
+                        "触发{dir}：hops={hops} land=({}, {})",
+                        last.land_x, last.land_y
+                    ),
+                );
+                if hops > 1 {
+                    Ok(format!(
+                        "{dir}（{hops} 跳）→({}, {})",
+                        last.land_x, last.land_y
+                    ))
+                } else {
+                    Ok(format!("{dir}→({}, {})", last.land_x, last.land_y))
+                }
+            }
+            Err(msg) => {
+                let shown = if !up && self.world.support().is_some_and(SurfaceId::is_work_floor) {
+                    "当前已在地面"
+                } else {
+                    msg.message()
+                };
+                Err(shown.to_string())
+            }
+        }
+    }
+
     /// 跳回工作区地面，供右键菜单与调试面板复用。
     pub(super) fn trigger_jump_floor(&mut self, now: MonoMs) -> Result<String, String> {
         let _ = self.refresh_windows_for_menu(now);

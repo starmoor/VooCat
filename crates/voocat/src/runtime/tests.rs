@@ -188,7 +188,6 @@ pub(super) fn app(
         debug_log: std::collections::VecDeque::new(),
         debug_log_seq: 0,
         debug_log_text: String::new(),
-        shadow: super::helpers::ShadowTracker::default(),
         pending_drag_release: None,
         started: MonoMs(0),
         exit_code: None,
