@@ -290,8 +290,18 @@ impl Canvas {
         self.shadow_pixel_rects(&[(x, y, w, h)], alpha_scale);
     }
 
-    /// 将多个像素矩形并集内的非透明像素一次替换为淡暗剪影，避免重叠窗口区域被重复压暗。
+    /// 将多个像素矩形并集内的非透明像素一次替换为默认淡暗剪影，避免重叠窗口区域被重复压暗。
     pub fn shadow_pixel_rects(&mut self, rects: &[(i32, i32, i32, i32)], alpha_scale: f32) {
+        self.shadow_pixel_rects_tinted(rects, [20, 24, 30], alpha_scale);
+    }
+
+    /// 将多个像素矩形并集内的非透明像素一次替换为指定基色与透明度倍率的剪影（预乘 RGBA）。
+    pub fn shadow_pixel_rects_tinted(
+        &mut self,
+        rects: &[(i32, i32, i32, i32)],
+        rgb: [u8; 3],
+        alpha_scale: f32,
+    ) {
         if rects.is_empty() || !alpha_scale.is_finite() {
             return;
         }
@@ -342,9 +352,9 @@ impl Canvas {
                 }
                 let na = (f32::from(a) * scale).round().clamp(1.0, 255.0);
                 let factor = na / 255.0;
-                data[i] = (20.0 * factor).round() as u8;
-                data[i + 1] = (24.0 * factor).round() as u8;
-                data[i + 2] = (30.0 * factor).round() as u8;
+                data[i] = (f32::from(rgb[0]) * factor).round() as u8;
+                data[i + 1] = (f32::from(rgb[1]) * factor).round() as u8;
+                data[i + 2] = (f32::from(rgb[2]) * factor).round() as u8;
                 data[i + 3] = na as u8;
             }
         }

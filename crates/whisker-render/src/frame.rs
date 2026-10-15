@@ -152,6 +152,43 @@ impl Frame {
         }
     }
 
+    /// 在画布内侧区域按 `grid × grid` 网格稀疏采样，返回 BT.709 相对亮度（`0.0..=1.0`）的中位数。
+    /// 使用中位数而非均值，避免深色窗口上的一行亮色文字把整体亮度拉偏。
+    pub fn sample_median_luma(&self, grid: u32) -> Option<f32> {
+        if self.width == 0 || self.height == 0 {
+            return None;
+        }
+        let n = grid.clamp(1, 16);
+        let mut samples = Vec::with_capacity((n * n) as usize);
+        for gy in 0..n {
+            let fy = if n == 1 {
+                0.5
+            } else {
+                0.15 + 0.70 * (gy as f32 / (n - 1) as f32)
+            };
+            let y = ((self.height as f32 - 1.0) * fy).round() as i32;
+            for gx in 0..n {
+                let fx = if n == 1 {
+                    0.5
+                } else {
+                    0.15 + 0.70 * (gx as f32 / (n - 1) as f32)
+                };
+                let x = ((self.width as f32 - 1.0) * fx).round() as i32;
+                if let Some([r, g, b, _]) = self.pixel(x, y) {
+                    let luma =
+                        (0.2126 * f32::from(r) + 0.7152 * f32::from(g) + 0.0722 * f32::from(b))
+                            / 255.0;
+                    samples.push(luma);
+                }
+            }
+        }
+        if samples.is_empty() {
+            return None;
+        }
+        samples.sort_by(f32::total_cmp);
+        Some(samples[samples.len() / 2])
+    }
+
     /// 还原普通 alpha 并编码为 PNG 字节流，供截图与命令行导出使用。
     pub fn encode_png(&self) -> std::io::Result<Vec<u8>> {
         let size = tiny_skia::IntSize::from_wh(self.width, self.height)
@@ -279,5 +316,21 @@ mod tests {
         assert_eq!(sd.opaque_bounds, Some([0, 0, 0, 0]));
         assert_eq!(sd.opaque_pixels, 1);
         assert_eq!(sd.total_pixels, 6);
+    }
+
+    #[test]
+    fn sample_median_luma_ignores_sparse_bright_outlier() {
+        assert_eq!(Frame::empty(0, 0).sample_median_luma(5), None);
+        let mut dark = Frame::empty(20, 20);
+        for px in dark.rgba.chunks_exact_mut(4) {
+            px.copy_from_slice(&[20, 20, 20, 255]);
+        }
+        // 放置一行极亮像素，中位数仍应保持深色。
+        for x in 0..20 {
+            let i = (10 * 20 + x) * 4;
+            dark.rgba[i..i + 4].copy_from_slice(&[255, 255, 255, 255]);
+        }
+        let luma = dark.sample_median_luma(5).unwrap();
+        assert!((luma - 20.0 / 255.0).abs() < 1e-3, "luma={luma}");
     }
 }

@@ -245,6 +245,7 @@ pub(super) fn bootstrap(opts: RunOptions) -> io::Result<Boot> {
         debug_terrain_cache: None,
         debug_feedback: None,
         debug_feedback_seq: 0,
+        shadow: helpers::ShadowTracker::default(),
         started,
         exit_code: None,
         dirs,

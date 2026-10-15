@@ -1,5 +1,8 @@
 //! 整窗合成：上面 96 给气泡，下面 192 是猫。窗口的像素就是这里画出来的。
 
+#[cfg(test)]
+mod shadow_tests;
+
 use std::io;
 
 use whisker_core::{
@@ -21,8 +24,60 @@ use crate::{
 const BUBBLE_MARGIN: f32 = 6.0;
 /// 气泡与猫耳朵之间的空隙。
 const BUBBLE_GAP: f32 = 4.0;
-/// 窗后阴影穿行模式下的轮廓透明度倍率（约 24%，模拟窗帘后淡影）。
+/// 窗后阴影穿行模式下的默认轮廓透明度倍率（约 24%，模拟窗帘后淡影）。
 pub const SHADOW_OCCLUDER_ALPHA: f32 = 0.24;
+
+/// 窗后阴影的自适应配色（按遮挡窗背景相对亮度在暗影与亮影间带滞回切换）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct ShadowTone {
+    pub rgb: [u8; 3],
+    pub alpha: f32,
+    pub is_light: bool,
+}
+
+impl ShadowTone {
+    pub const DARK_RGB: [u8; 3] = [20, 24, 30];
+    pub const LIGHT_RGB: [u8; 3] = [218, 224, 234];
+
+    /// 默认浅底暗影（与未采样或采样失败时的回退一致）。
+    pub const fn default_dark() -> Self {
+        Self {
+            rgb: Self::DARK_RGB,
+            alpha: SHADOW_OCCLUDER_ALPHA,
+            is_light: false,
+        }
+    }
+
+    /// 根据下层背景相对亮度（`0.0..=1.0`）与上一状态选出剪影色与透明度，带滞回防闪烁。
+    pub fn for_background_luma(luma: f32, prev_light: bool) -> Self {
+        if !luma.is_finite() {
+            return Self::default_dark();
+        }
+        let bg = luma.clamp(0.0, 1.0);
+        let is_light = if prev_light { bg <= 0.52 } else { bg < 0.42 };
+        let rgb = if is_light {
+            Self::LIGHT_RGB
+        } else {
+            Self::DARK_RGB
+        };
+        let tone_luma =
+            (0.2126 * f32::from(rgb[0]) + 0.7152 * f32::from(rgb[1]) + 0.0722 * f32::from(rgb[2]))
+                / 255.0;
+        let diff = (tone_luma - bg).abs().max(0.25);
+        let alpha = (0.20 / diff).clamp(SHADOW_OCCLUDER_ALPHA, 0.42);
+        Self {
+            rgb,
+            alpha,
+            is_light,
+        }
+    }
+}
+
+impl Default for ShadowTone {
+    fn default() -> Self {
+        Self::default_dark()
+    }
+}
 
 /// 画好的整窗。
 #[derive(Debug, Clone, PartialEq)]
@@ -94,6 +149,13 @@ pub fn render_rig_with_onboard_and_occluder(
     render_rig_with_onboard_and_occluders(rig, look, speech, onboard, font, scale, slice)
 }
 
+/// 穿窗遮挡矩形列表与自适应阴影配色，打包传参以保持渲染入口参数精简。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OccluderPass<'a> {
+    pub occluders: &'a [WindowOccluder],
+    pub shadow_tone: ShadowTone,
+}
+
 /// 按连续骨骼姿态画一整窗，并在画完猫、贴气泡前一次性应用多个窗口局部遮挡矩形（阴影按并集计算）。
 pub fn render_rig_with_onboard_and_occluders(
     rig: &RigPose,
@@ -104,6 +166,27 @@ pub fn render_rig_with_onboard_and_occluders(
     scale: f32,
     occluders: &[WindowOccluder],
 ) -> io::Result<Scene> {
+    let pass = OccluderPass {
+        occluders,
+        shadow_tone: ShadowTone::default_dark(),
+    };
+    render_rig_with_onboard_and_occluder_pass(rig, look, speech, onboard, font, scale, pass)
+}
+
+/// 同 `render_rig_with_onboard_and_occluders`，额外允许指定自适应穿窗阴影的基色与透明度。
+pub fn render_rig_with_onboard_and_occluder_pass(
+    rig: &RigPose,
+    look: &Look,
+    speech: Option<&str>,
+    onboard: Option<&OnboardVisual>,
+    font: Option<&Font>,
+    scale: f32,
+    pass: OccluderPass<'_>,
+) -> io::Result<Scene> {
+    let OccluderPass {
+        occluders,
+        shadow_tone,
+    } = pass;
     let rig = cat::finite_rig(*rig);
     let rig = &rig;
     let (w, h) = (SCENE_SIZE.0 as u32, SCENE_SIZE.1 as u32);
@@ -149,7 +232,7 @@ pub fn render_rig_with_onboard_and_occluders(
             }
         }
         if !shadows.is_empty() {
-            cv.shadow_pixel_rects(&shadows, SHADOW_OCCLUDER_ALPHA);
+            cv.shadow_pixel_rects_tinted(&shadows, shadow_tone.rgb, shadow_tone.alpha);
         }
     }
 

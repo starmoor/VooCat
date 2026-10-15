@@ -146,4 +146,8 @@ impl Platform for WinPlatform {
     fn drain_onboard_ui_actions(&self) -> Vec<whisker_platform::onboard::OnboardUiAction> {
         crate::onboard_input::drain_actions()
     }
+
+    fn sample_background_luma(&self, region: whisker_core::geom::Rect) -> Option<f32> {
+        crate::capture::sample_background_luma(region)
+    }
 }

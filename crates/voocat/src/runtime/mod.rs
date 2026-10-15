@@ -196,6 +196,7 @@ struct App {
     debug_terrain_cache: Option<driver::DebugTerrainCache>,
     debug_feedback: Option<(u64, String)>,
     debug_feedback_seq: u64,
+    shadow: helpers::ShadowTracker,
     started: MonoMs,
     exit_code: Option<i32>,
     dirs: AppDirs,

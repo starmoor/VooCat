@@ -243,6 +243,9 @@ impl App {
                     self.logger.info("behavior", behavior.label());
                     self.last_behavior = Some(behavior);
                 }
+                if let Some(msg) = self.refresh_shadow_tone(now) {
+                    self.logger.info("shadow", &msg);
+                }
                 let rig = self.world.rig_pose(self.world.last_tick().unwrap_or(now));
                 self.frame = render_rig(self, &rig)?;
                 self.frames += 1;

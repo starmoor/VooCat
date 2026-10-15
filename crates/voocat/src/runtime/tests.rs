@@ -185,6 +185,7 @@ pub(super) fn app(
         debug_terrain_cache: None,
         debug_feedback: None,
         debug_feedback_seq: 0,
+        shadow: super::helpers::ShadowTracker::default(),
         started: MonoMs(0),
         exit_code: None,
         profile_path: std::path::PathBuf::from("/tmp/voocat-test/profile.json"),
