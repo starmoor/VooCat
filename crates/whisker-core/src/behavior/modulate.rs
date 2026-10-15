@@ -138,3 +138,12 @@ pub(super) fn keyboard_mash_mod(p: &Personality, activity: f32) -> f32 {
     let fn_ = if activity > 0.75 { 2.0 } else { 1.0 };
     clamp_mod(fp, fn_)
 }
+
+/// 窗边垂腿/探爪微动作速率调制：仅在距 `WindowTop` 安全边 `<= 16px` 时激活。
+pub(super) fn ledge_dangle_mod(p: &Personality, near_window_ledge: bool) -> f32 {
+    if !near_window_ledge {
+        return 0.0;
+    }
+    let fp = 1.0 + 0.35 * norm_trait(p.curious) + 0.20 * norm_trait(p.chill);
+    clamp_mod(fp, 1.5)
+}

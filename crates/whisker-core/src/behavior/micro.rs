@@ -16,7 +16,7 @@ use super::{
 };
 
 /// 内置微动作总数，与 `MicroId::index()` 一一对应。
-pub const MICRO_COUNT: usize = 9;
+pub const MICRO_COUNT: usize = 10;
 /// 微动作槽位组数（`Detail` 与 `Expressive`）。
 pub const MICRO_GROUP_COUNT: usize = 2;
 /// 细节槽位全局组冷却（1.2 秒）。
@@ -29,7 +29,7 @@ pub const EXPRESSIVE_HELD_GROUP_COOLDOWN_MS: u64 = 1800;
 /// 独立于 `Anim`/`Gaze`/`Behavior`/`Personality` 的微动作 RNG 派生盐值。
 const MICRO_RNG_SALT: u64 = 0xD6E8_FEB8_6659_FD93;
 
-/// R9b 内置 9 个过程微动作标识。
+/// 内置 10 个过程微动作标识。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MicroId {
     EarTwitch,
@@ -41,6 +41,7 @@ pub enum MicroId {
     DreamKick,
     KeyboardMash,
     GroomPause,
+    LedgeDangle,
 }
 
 impl MicroId {
@@ -55,6 +56,7 @@ impl MicroId {
         MicroId::DreamKick,
         MicroId::KeyboardMash,
         MicroId::GroomPause,
+        MicroId::LedgeDangle,
     ];
 
     /// 紧凑数组下标。
@@ -69,6 +71,7 @@ impl MicroId {
             MicroId::DreamKick => 6,
             MicroId::KeyboardMash => 7,
             MicroId::GroomPause => 8,
+            MicroId::LedgeDangle => 9,
         }
     }
 
@@ -186,6 +189,7 @@ pub(super) struct MicroContext<'a> {
     pub needs: &'a Needs,
     pub activity: f32,
     pub recent_pet_60s: bool,
+    pub near_window_ledge: bool,
 }
 
 /// 单拍推进后新触发的微动作结果。
@@ -247,6 +251,13 @@ impl MicroRunner {
         cooldowns: &mut CooldownBook,
     ) -> MicroTick {
         self.sync_host(ctx.host);
+        if !ctx.near_window_ledge
+            && self
+                .detail_slot
+                .is_some_and(|m| m.id == MicroId::LedgeDangle)
+        {
+            self.detail_slot = None;
+        }
         let dt_clamped = ctx.dt_ms.min(250);
         advance_slot(&mut self.detail_slot, dt_clamped);
         advance_slot(&mut self.expressive_slot, dt_clamped);
@@ -434,6 +445,7 @@ fn modulated_factor(id: MicroId, ctx: &MicroContext<'_>) -> f32 {
             matches!(ctx.host, Behavior::ChaseCursor | Behavior::ChasePeer),
         ),
         MicroId::KeyboardMash => modulate::keyboard_mash_mod(ctx.personality, ctx.activity),
+        MicroId::LedgeDangle => modulate::ledge_dangle_mod(ctx.personality, ctx.near_window_ledge),
         _ => 1.0,
     }
 }

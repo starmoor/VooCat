@@ -1,4 +1,4 @@
-//! 9 个内置过程微动作的姿态叠加曲线（所有旋转角单位均为度）。
+//! 10 个内置过程微动作的姿态叠加曲线（所有旋转角单位均为度）。
 
 use std::f32::consts::PI;
 
@@ -13,7 +13,7 @@ fn lerp(a: f32, b: f32, w: f32) -> f32 {
     a + (b - a) * w
 }
 
-/// 9 个内置微动作的姿态曲线（所有旋转角单位为度）。
+/// 10 个内置微动作的姿态曲线（所有旋转角单位为度）。
 pub(super) fn apply_micro(active: ActiveMicro, pose: &mut Pose) {
     let w = active.weight();
     if w <= 0.0 || !w.is_finite() {
@@ -171,5 +171,32 @@ pub(super) fn apply_micro(active: ActiveMicro, pose: &mut Pose) {
                 pose.emotion = Emotion::Curious;
             }
         }
+        MicroId::LedgeDangle => match active.variant % 3 {
+            0 => {
+                let sway = (u * PI * 3.0).sin() * w;
+                pose.leg_dx[0] += 3.2 * w + 1.8 * sway;
+                pose.leg_lift[0] += 1.8 * w;
+                pose.paw_lift[0] += 2.6 * w + 1.4 * sway.abs();
+                pose.body_tilt += 3.0 * w;
+                pose.tail_wag += sway * 10.0;
+            }
+            1 => {
+                let dip = (u * PI * 2.0).sin().abs() * w;
+                pose.head_dip += 0.28 * w;
+                pose.head_dy += 2.6 * w;
+                pose.head_tilt += 7.5 * w;
+                pose.body_tilt += 4.0 * w;
+                pose.leg_dx[0] += 2.2 * dip;
+                pose.gaze_y = (pose.gaze_y + 0.55 * w).clamp(-1.0, 1.0);
+            }
+            _ => {
+                let sway = (u * PI * 4.0).sin() * w;
+                pose.leg_dx[0] += 2.4 * w + 1.5 * sway;
+                pose.leg_dx[1] += 1.6 * w - 1.2 * sway;
+                pose.paw_lift[0] += 2.0 * w;
+                pose.head_tilt += 4.0 * sway;
+                pose.tail_wag += sway * 12.0;
+            }
+        },
     }
 }

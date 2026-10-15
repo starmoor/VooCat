@@ -1,4 +1,4 @@
-//! 9 个内置过程微动作的静态只读规格表（槽位分组、宿主掩码、通道与触发率）。
+//! 10 个内置过程微动作的静态只读规格表（槽位分组、宿主掩码、通道与触发率）。
 
 use crate::mind::FlavorReason;
 
@@ -217,6 +217,23 @@ pub(super) const SPECS: [MicroSpec; MICRO_COUNT] = [
             chance: 0.12,
             cooldown_ms: 180_000,
         }),
+        allow_in_quiet: true,
+    },
+    MicroSpec {
+        id: MicroId::LedgeDangle,
+        group: MicroGroup::Detail,
+        hosts: BehaviorMask::of(Behavior::Idle).union(BehaviorMask::of(Behavior::Watch)),
+        min_host_elapsed_ms: 800,
+        channels: ChannelMask::PAWS.union(ChannelMask::HEAD),
+        base_rate_per_sec: 0.22,
+        cooldown_ms: 6000,
+        envelope: Envelope {
+            attack_ms: 220,
+            hold_ms: 900,
+            release_ms: 280,
+        },
+        blend: BlendMode::Additive,
+        speech: None,
         allow_in_quiet: true,
     },
 ];

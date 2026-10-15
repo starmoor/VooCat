@@ -43,6 +43,7 @@ fn simulate_host(
             needs,
             activity: 0.9,
             recent_pet_60s: recent_pet,
+            near_window_ledge: true,
         };
         let tick = runner.tick(&ctx, &mut cooldowns);
         if let Some(id) = tick.triggered_detail {
@@ -564,6 +565,7 @@ fn start_drag_clears_pending_quiet_blocks_interest_and_micro_clamps_dt() {
         needs: &c.needs,
         activity: 0.0,
         recent_pet_60s: false,
+        near_window_ledge: false,
     };
     runner.tick(&mctx, &mut cds);
     assert_eq!(runner.expressive_slot.unwrap().elapsed_ms, 350);
