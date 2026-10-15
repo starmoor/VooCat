@@ -213,6 +213,15 @@ impl World {
         self.behavior.take_walk_stop_reason()
     }
 
+    /// 强制触发单个微动作（绕过冷却与概率，供 `sim-micro` 使用）；若当前主行为不兼容则返回错误。
+    pub fn force_micro(
+        &mut self,
+        id: crate::behavior::MicroId,
+        variant: Option<u8>,
+    ) -> Result<(), &'static str> {
+        self.behavior.force_micro(id, variant)
+    }
+
     /// 探头或窗后穿行时返回遮挡猫身体的窗口屏幕矩形（兼容旧访问器）。
     pub fn peek_occluder_rect(&self) -> Option<Rect> {
         self.window_occluder().map(|o| o.rect)

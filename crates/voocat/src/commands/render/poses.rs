@@ -1,0 +1,418 @@
+//! `voocat render --pose` 的命名姿态表与多帧条带时长约定，核心动作直接复用 `whisker_core::behavior::sample_preview_pose`。
+
+use std::io;
+
+use whisker_core::{
+    behavior::{ActionPayload, Behavior, GroomStyle, MicroId, sample_preview_pose},
+    pose::{BodyMode, Collar, Emotion, LandingSurface, Pose, Prop},
+};
+
+/// 供 `voocat render --pose <名> --frames N` 使用的默认采样总时长（秒）。
+pub(super) fn default_span_secs(name: &str) -> f32 {
+    match name {
+        "walk" => 0.85,
+        "chase" => 0.60,
+        "stretch" => 2.2,
+        "pounce" => 1.1,
+        "groom" | "groom-hind" => 2.8,
+        "yawn" => 2.2,
+        "struggle" => 1.1,
+        "window-peek" => 2.0,
+        _ => 1.0,
+    }
+}
+
+/// 按名称与可选时刻（秒）构造姿态；关键动作复用内核采样器以防公式漂移。
+pub(super) fn named_pose(name: &str, t_sec: Option<f32>) -> io::Result<Pose> {
+    let t = t_sec.unwrap_or(0.0).max(0.0);
+    Ok(match name {
+        "idle" => Pose::default(),
+        "blink" => Pose {
+            eye_open: 0.0,
+            ..Pose::default()
+        },
+        "walk" => match t_sec {
+            Some(_) => {
+                sample_preview_pose(Behavior::Walk, ActionPayload::None, t, t * 7.5, 0, None)
+            }
+            None => Pose {
+                leg_dx: [5.0, -4.0, -5.0, 4.0],
+                leg_lift: [2.0, 0.0, 0.0, 2.0],
+                tail_wag: 30.0,
+                body_dy: -1.5,
+                ..Pose::default()
+            },
+        },
+        "look" => Pose {
+            gaze_x: 1.0,
+            gaze_y: -0.6,
+            ..Pose::default()
+        },
+        "flip" => Pose {
+            flip: true,
+            ..Pose::default()
+        },
+        "squash" => Pose {
+            body_squash: 0.7,
+            head_dy: 4.0,
+            head_tilt: 8.0,
+            ..Pose::default()
+        },
+        "cover" => Pose {
+            mode: BodyMode::Sit,
+            eye_open: 0.0,
+            cover_eyes: 1.0,
+            ..Pose::default()
+        },
+        "peek" => Pose {
+            mode: BodyMode::Sit,
+            eye_open: 1.0,
+            cover_eyes: 0.68,
+            cover_peek: 1.0,
+            ..Pose::default()
+        },
+        "window-peek" => sample_preview_pose(
+            Behavior::Peek,
+            ActionPayload::None,
+            t_sec.unwrap_or(0.4),
+            0.0,
+            4000,
+            None,
+        ),
+        "sit" => Pose {
+            mode: BodyMode::Sit,
+            ..Pose::default()
+        },
+        "lie" => Pose {
+            mode: BodyMode::Lie,
+            ..Pose::default()
+        },
+        "call" => Pose {
+            mode: BodyMode::Sit,
+            hind_antenna: 0.96,
+            paw_spread: 0.85,
+            head_dip: 0.88,
+            tongue_out: 0.85,
+            lick_phase: 1.4,
+            eye_open: 0.68,
+            gaze_x: -0.88,
+            gaze_y: 0.88,
+            ear_l: -14.0,
+            ear_r: -8.5,
+            fur_puff: 0.35,
+            ..Pose::default()
+        },
+        "calling" => Pose {
+            mode: BodyMode::Sit,
+            hind_antenna: 1.0,
+            paw_spread: 1.0,
+            head_dip: 0.92,
+            tongue_out: 0.95,
+            lick_phase: 1.8,
+            eye_open: 0.0,
+            gaze_x: -0.85,
+            gaze_y: 0.85,
+            ear_l: 14.0,
+            ear_r: 11.5,
+            fur_puff: 0.4,
+            ..Pose::default()
+        },
+        "stretch" => match t_sec {
+            Some(_) => {
+                sample_preview_pose(Behavior::Stretch, ActionPayload::None, t, 0.0, 2400, None)
+            }
+            None => Pose {
+                mode: BodyMode::Stand,
+                spine_arch: -0.68,
+                body_tilt: 13.0,
+                body_squash: 1.24,
+                body_dy: 7.0,
+                head_dx: 5.0,
+                head_dy: 12.0,
+                head_tilt: -8.0,
+                leg_dx: [11.5, 11.0, -3.0, -3.0],
+                tail_lift: 18.0,
+                tail_wag: 22.0,
+                eye_open: 0.22,
+                paw_spread: 1.0,
+                fur_puff: 0.3,
+                ..Pose::default()
+            },
+        },
+        "pounce" => match t_sec {
+            Some(_) => {
+                sample_preview_pose(Behavior::Pounce, ActionPayload::None, t, 0.0, 1200, None)
+            }
+            None => Pose {
+                mode: BodyMode::Stand,
+                body_squash: 1.20,
+                body_dy: -14.0,
+                spine_arch: -0.22,
+                body_tilt: -8.0,
+                head_dx: 5.0,
+                head_dy: -3.0,
+                head_tilt: -5.0,
+                ear_l: -12.0,
+                ear_r: -10.0,
+                leg_dx: [11.5, 10.5, -9.0, -8.5],
+                leg_lift: [10.0, 9.0, 5.0, 4.5],
+                tail_lift: 14.0,
+                tail_wag: 18.0,
+                eye_open: 1.0,
+                pupil_scale: 1.35,
+                fur_puff: 0.55,
+                paw_spread: 0.9,
+                ..Pose::default()
+            },
+        },
+        "drag" | "held" => sample_preview_pose(
+            Behavior::Held,
+            ActionPayload::Held { struggled: false },
+            0.0,
+            0.0,
+            5000,
+            None,
+        ),
+        "drop" => sample_preview_pose(
+            Behavior::Drop,
+            ActionPayload::Drop {
+                vx: 0.0,
+                vy: 200.0,
+                start_y: 0,
+                from_struggle: false,
+                landing_ms: None,
+                impact: 0.0,
+            },
+            0.0,
+            0.0,
+            2000,
+            None,
+        ),
+        "chase" => match t_sec {
+            Some(_) => sample_preview_pose(
+                Behavior::ChaseCursor,
+                ActionPayload::None,
+                t,
+                t * 11.0,
+                0,
+                None,
+            ),
+            None => Pose {
+                mode: BodyMode::Stand,
+                spine_arch: -0.22,
+                body_tilt: 9.5,
+                body_squash: 1.14,
+                body_dy: -6.0,
+                head_dx: 4.5,
+                head_dy: 2.0,
+                head_tilt: -4.0,
+                ear_l: -14.0,
+                ear_r: -10.0,
+                leg_dx: [10.5, 8.5, -10.0, -8.0],
+                leg_lift: [7.5, 5.5, 6.5, 4.5],
+                tail_lift: -4.0,
+                tail_wag: 26.0,
+                eye_open: 1.0,
+                pupil_scale: 1.32,
+                fur_puff: 0.28,
+                paw_spread: 0.55,
+                ..Pose::default()
+            },
+        },
+        "type" => Pose {
+            mode: BodyMode::Sit,
+            prop: Prop::Keyboard,
+            spine_arch: 0.12,
+            body_tilt: 4.5,
+            head_dy: 3.0,
+            head_tilt: 3.0,
+            gaze_x: 0.0,
+            gaze_y: 0.58,
+            paw_lift: [5.0, 0.5],
+            tail_wag: 8.0,
+            collar: Collar::FishTag,
+            ..Pose::default()
+        },
+        "panic" => Pose {
+            mode: BodyMode::Stand,
+            emotion: Emotion::Panic,
+            fur_puff: 1.0,
+            spine_arch: 0.85,
+            body_dy: -10.0,
+            ear_l: -26.0,
+            ear_r: -26.0,
+            eye_open: 1.0,
+            pupil_scale: 0.30,
+            paw_spread: 1.0,
+            tail_lift: 30.0,
+            ground_alpha: 0.8,
+            ..Pose::default()
+        },
+        "panic-run" => Pose {
+            mode: BodyMode::Stand,
+            emotion: Emotion::Panic,
+            fur_puff: 1.0,
+            panic_run: 1.0,
+            spine_arch: 0.65,
+            body_tilt: 14.0,
+            body_dy: -6.0,
+            body_squash: 1.12,
+            leg_dx: [12.0, -12.0, -11.5, 11.5],
+            leg_lift: [9.0, 0.0, 0.0, 8.0],
+            ear_l: -28.0,
+            ear_r: -24.0,
+            eye_open: 1.0,
+            pupil_scale: 0.32,
+            paw_spread: 1.0,
+            tail_lift: 24.0,
+            ground_alpha: 0.75,
+            landing_dust: 0.65,
+            ..Pose::default()
+        },
+        "landing" => Pose {
+            mode: BodyMode::Stand,
+            body_squash: 0.82,
+            body_dy: 4.0,
+            ground_alpha: 1.0,
+            landing_dust: 0.85,
+            collar: Collar::FishTag,
+            ..Pose::default()
+        },
+        "landing-window" => Pose {
+            mode: BodyMode::Stand,
+            body_squash: 0.88,
+            body_dy: 2.5,
+            ground_alpha: 0.78,
+            landing_dust: 0.0,
+            landing_surface: LandingSurface::Window,
+            collar: Collar::FishTag,
+            ..Pose::default()
+        },
+        "collar" => Pose {
+            mode: BodyMode::Sit,
+            emotion: Emotion::Happy,
+            collar: Collar::FishTag,
+            blush: 0.85,
+            ..Pose::default()
+        },
+        "struggle" => {
+            let ms = (t_sec.unwrap_or(0.30) * 1000.0).round() as u64;
+            sample_preview_pose(
+                Behavior::Held,
+                ActionPayload::Held { struggled: true },
+                0.0,
+                0.0,
+                5000,
+                Some((MicroId::ScruffStruggle, ms)),
+            )
+        }
+        "groom" => sample_preview_pose(
+            Behavior::Groom,
+            ActionPayload::Groom {
+                style: GroomStyle::FacePaw,
+            },
+            t_sec.unwrap_or(0.50),
+            0.0,
+            5000,
+            None,
+        ),
+        "groom-hind" => sample_preview_pose(
+            Behavior::Groom,
+            ActionPayload::Groom {
+                style: GroomStyle::HindLeg,
+            },
+            t_sec.unwrap_or(1.0),
+            0.0,
+            5000,
+            None,
+        ),
+        "yawn" => sample_preview_pose(
+            Behavior::Yawn,
+            ActionPayload::None,
+            t_sec.unwrap_or(1.0),
+            0.0,
+            2400,
+            None,
+        ),
+        other => {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!(
+                    "未知姿态 {other}，可用：idle blink walk look flip squash cover peek window-peek sit lie call calling stretch pounce drag held drop chase type panic panic-run landing landing-window collar struggle groom groom-hind yawn"
+                ),
+            ));
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn assert_close(a: f32, b: f32, label: &str) {
+        assert!((a - b).abs() < 1e-3, "{label}: {a} != {b}");
+    }
+
+    #[test]
+    fn named_poses_match_core_sampler_key_fields() {
+        let held = named_pose("held", None).unwrap();
+        let core_held = sample_preview_pose(
+            Behavior::Held,
+            ActionPayload::Held { struggled: false },
+            0.0,
+            0.0,
+            5000,
+            None,
+        );
+        assert_close(held.dangle, core_held.dangle, "held.dangle");
+        assert_close(held.body_squash, core_held.body_squash, "held.body_squash");
+
+        let struggle = named_pose("struggle", None).unwrap();
+        let core_struggle = sample_preview_pose(
+            Behavior::Held,
+            ActionPayload::Held { struggled: true },
+            0.0,
+            0.0,
+            5000,
+            Some((MicroId::ScruffStruggle, 300)),
+        );
+        assert_close(struggle.dangle, core_struggle.dangle, "struggle.dangle");
+        for i in 0..4 {
+            assert_close(
+                struggle.leg_lift[i],
+                core_struggle.leg_lift[i],
+                "struggle.leg_lift",
+            );
+        }
+
+        let groom = named_pose("groom", None).unwrap();
+        let core_groom = sample_preview_pose(
+            Behavior::Groom,
+            ActionPayload::Groom {
+                style: GroomStyle::FacePaw,
+            },
+            0.50,
+            0.0,
+            5000,
+            None,
+        );
+        assert_close(groom.tongue_out, core_groom.tongue_out, "groom.tongue_out");
+
+        let hind = named_pose("groom-hind", None).unwrap();
+        let core_hind = sample_preview_pose(
+            Behavior::Groom,
+            ActionPayload::Groom {
+                style: GroomStyle::HindLeg,
+            },
+            1.0,
+            0.0,
+            5000,
+            None,
+        );
+        assert_close(
+            hind.hind_antenna,
+            core_hind.hind_antenna,
+            "groom-hind.hind_antenna",
+        );
+    }
+}

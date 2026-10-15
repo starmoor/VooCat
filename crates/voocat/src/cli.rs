@@ -22,8 +22,9 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   shot                让实例截一张自己周围的屏幕并存成 PNG
   frame               让实例把自己窗口合成后的样子存成 PNG
   sim-cursor          测试用：注入光标位置，--x --y [--secs]
-  sim-drag            测试用：模拟一次左键拖动，--dx --dy
-  sim-release         测试用：撤销光标注入
+  sim-drag            测试用：模拟一次左键拖动，--dx --dy [--hold-ms 毫秒]
+  sim-micro <id>      测试用：强制触发单个微动作，[--variant N] [--id 实例]
+  sim-release         测试用：撤销光标注入并立刻松开悬空拖动
   sim-say             测试用：让猫说一句话，--text [--ms]
   sim-action          测试用：喂食喝水玩耍摸头，--what eat|drink|play|snack|pet
   sim-focus           测试用：注入前台窗口，--exe --title [--secs 600]
@@ -37,6 +38,8 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   sim-text            测试用：向第三幕铭牌注入输入，[--text 字] [--confirm] [--focus] [--skip]
   sim-call            测试用：向第四幕呼叫喵星注入提交，[--planet glm|deepseek|custom] [--key 密钥] [--base-url 地址] [--model 模型] [--keep] [--skip]
   sim-tool            测试用：调一个工具，走大模型调用的同一条路，--name 名 [--args JSON]，--id 选实例
+  mod init <id>       生成最小 mod 脚手架目录（mod.toml 与 init.lua），[--out 目录] [--name 名] [--author 作者] [--force]
+  mod schema          输出或导出 mod.toml JSON Schema（Draft 2020-12），[--out 路径]
   mod list            列出实例装了的 mod，没装上的附原因，--id 选实例
   mod reload          让实例重读 mods 目录，--id 选实例
   mod check <目录>    不起实例，把一个 mod 目录装一遍，报出它登记的工具、钩子与定时器
@@ -57,8 +60,9 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   instance list       列出已知与运行中的宠物实例
   instance start      拉起新实例，不给 --id 时自动分配下一个 cat-N
   instance stop       停止指定实例：--id 实例名
-  render              headless 把猫画成 PNG，用来验渲染；--pose 姿态名；--say 文字 画带气泡的整窗；
-                      --prop package|tag|can|waves 画开箱道具，--frames 格数，--t 只画某一刻，--name 铭牌上刻的字
+  render              headless 把猫画成 PNG，用来验渲染；--pose 姿态名 [--frames 1..12] [--t 秒]；--say 文字 画带气泡整窗；
+                      --peek-clip left|right[:hide|shadow] 或 --occluder x,y,w,h[:hide|shadow] [--shadow-bg-luma 0..1]；
+                      --prop package|tag|can|waves 画开箱道具，--name 铭牌上刻的字
   selftest            headless 自检，不建窗口
   bench               headless 24 小时模拟稳定性压测与单帧渲染耗时剖析，--hours --frames --scale
   version             打印版本
@@ -348,6 +352,17 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
         }
         Some("llm") => Err("用法：voocat llm ping".into()),
         Some("mod") => match tail.first().copied() {
+            Some("init") => {
+                let id = positional(&tail, 1);
+                let rest = if id.is_some() { tail.get(2..).unwrap_or(&[]) } else { &tail[1..] };
+                let opts = Opts::parse(rest, &["out", "name", "author"], &["force"])?;
+                settle(commands::mods::init(id, &opts, json), json)
+            }
+            Some("schema") => run_command(
+                commands::mods::schema,
+                &Opts::parse(&tail[1..], &["out"], &[])?,
+                json,
+            ),
             Some("list") => run_command(commands::mods::list, &Opts::parse(&tail[1..], &["id"], &[])?, json),
             Some("reload") => run_command(
                 commands::mods::reload,
@@ -382,7 +397,7 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
                 settle(commands::mod_switch::enable(id, &opts, json), json)
             }
             _ => Err(
-                "用法：voocat mod list | reload | check <目录> | import <zip> [--force] | export <id> [--out 路径] [--force] | disable <id> | enable <id>"
+                "用法：voocat mod init <id> | schema [--out 路径] | list | reload | check <目录> | import <zip> [--force] | export <id> [--out 路径] [--force] | disable <id> | enable <id>"
                     .into(),
             ),
         },
@@ -413,7 +428,23 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
         ),
         Some("render") => run_command(
             commands::render::run,
-            &Opts::parse(&tail, &["out", "scale", "pose", "say", "prop", "frames", "t", "name"], &[])?,
+            &Opts::parse(
+                &tail,
+                &[
+                    "out",
+                    "scale",
+                    "pose",
+                    "say",
+                    "prop",
+                    "frames",
+                    "t",
+                    "name",
+                    "occluder",
+                    "peek-clip",
+                    "shadow-bg-luma",
+                ],
+                &[],
+            )?,
             json,
         ),
         Some("run") => {
@@ -448,9 +479,15 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
         ),
         Some("sim-drag") => run_command(
             commands::control::sim_drag,
-            &Opts::parse(&tail, &["id", "dx", "dy"], &[])?,
+            &Opts::parse(&tail, &["id", "dx", "dy", "hold-ms"], &[])?,
             json,
         ),
+        Some("sim-micro") => {
+            let id = positional(&tail, 0);
+            let rest = if id.is_some() { tail.get(1..).unwrap_or(&[]) } else { &tail[..] };
+            let opts = Opts::parse(rest, &["id", "variant"], &[])?;
+            settle(commands::control::sim_micro(id, &opts, json), json)
+        }
         Some("sim-focus") => run_command(
             commands::control::sim_focus,
             &Opts::parse(&tail, &["id", "exe", "title", "secs"], &[])?,

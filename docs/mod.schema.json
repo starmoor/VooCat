@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://voocat.local/schemas/mod.schema.json",
+  "title": "VooCat mod.toml 清单",
+  "description": "描述 VooCat Lua mod 的身份、声明权限、入口脚本与沙箱资源预算（与 crates/whisker-mod/src/manifest.rs 保持一致）。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["id", "name", "version"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "description": "唯一标识：小写字母开头，仅含小写字母、数字与连字符（不含下划线），2 到 32 个字符。",
+      "minLength": 2,
+      "maxLength": 32,
+      "pattern": "^[a-z][a-z0-9-]{1,31}$"
+    },
+    "name": {
+      "type": "string",
+      "description": "展示名称，非空且最多 40 个字符。",
+      "minLength": 1,
+      "maxLength": 40
+    },
+    "version": {
+      "type": "string",
+      "description": "语义化版本号，形如 0.1.0 或 1.2.3-beta.1。",
+      "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+(?:[-+][A-Za-z0-9.+-]+)?$"
+    },
+    "description": {
+      "type": "string",
+      "description": "mod 简介。",
+      "default": ""
+    },
+    "author": {
+      "type": "string",
+      "description": "作者名称。",
+      "default": ""
+    },
+    "permissions": {
+      "type": "array",
+      "description": "声明需要的宿主权限；未声明的 API 调用会被沙箱拒绝。",
+      "default": [],
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "speak",
+          "act",
+          "reminders",
+          "memory",
+          "state",
+          "assets",
+          "appearance"
+        ]
+      }
+    },
+    "entry": {
+      "type": "string",
+      "description": "入口 Lua 脚本文件名（仅限本目录，不能含路径分隔符）。",
+      "default": "init.lua",
+      "pattern": "^[^/\\\\]+\\.lua$"
+    },
+    "budget": {
+      "type": "object",
+      "description": "单次回调的 Lua 沙箱资源预算（超出上限会被宿主夹紧到允许区间）。",
+      "additionalProperties": false,
+      "properties": {
+        "instructions": {
+          "type": "integer",
+          "description": "单次回调最大指令数，默认 500000，宿主夹紧区间 10000..=5000000。",
+          "default": 500000,
+          "minimum": 10000,
+          "maximum": 5000000
+        },
+        "memory_mb": {
+          "type": "integer",
+          "description": "Lua 堆内存上限（MB），默认 8，宿主夹紧区间 1..=32。",
+          "default": 8,
+          "minimum": 1,
+          "maximum": 32
+        }
+      }
+    }
+  }
+}

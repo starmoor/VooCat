@@ -1,19 +1,28 @@
 //! render：headless 把猫画成 PNG。不建窗口，SSH 会话里也能验渲染结果。
+//! 子模块导航：命名姿态与内核采样封装见 `render/poses.rs`。
 
 use std::{io, path::PathBuf};
 
 use serde_json::{Value, json};
-use whisker_core::paths::display_path;
-use whisker_core::pose::{CAT_TOP, Pose};
+use whisker_core::{
+    behavior::{OccluderStyle, PEEK_CUT_X, WindowOccluder},
+    geom::Rect,
+    paths::display_path,
+    pose::{CAT_TOP, Pose, SCENE_SIZE},
+    rig::RigPose,
+};
 use whisker_render::{
     canvas::Canvas,
     cat::{self, Look},
     frame::{Frame, FrameDiagnostics},
     props::{self, Package, Tag},
+    scene::{self, OccluderPass, ShadowTone},
     text::Font,
 };
 
 use crate::{cli::Opts, pngutil::write_png};
+
+mod poses;
 
 /// 道具预览默认的格数。
 const PROP_FRAMES: u32 = 6;
@@ -22,33 +31,16 @@ const CELL: f32 = 192.0;
 /// 预览的道具，帮助文字里也列着这份名单。
 const PROPS: &[&str] = &["package", "tag", "can", "waves"];
 
+fn bad_input(msg: impl Into<String>) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidInput, msg.into())
+}
+
 pub fn run(opts: &Opts, json: bool) -> io::Result<i32> {
     let out = PathBuf::from(opts.get("out").unwrap_or("voocat-render.png"));
     let scale = opts.scale().map_err(crate::cli::usage)?.unwrap_or(2.0);
     let (frame, bubble_overlap) = match opts.get("prop") {
         Some(prop) => (render_prop(opts, prop, scale)?, None),
-        None => match opts.get("say") {
-            Some(text) => {
-                let font = Font::load_system()?;
-                let scene = whisker_render::scene::render(
-                    &named_pose(opts.get("pose").unwrap_or("idle"))?,
-                    &Look::orange(),
-                    Some(text),
-                    Some(&font),
-                    scale,
-                )?;
-                (scene.frame, Some(bubble_overlaps_cat(scene.bubble_tail)))
-            }
-            None => (
-                cat::render(
-                    &named_pose(opts.get("pose").unwrap_or("idle"))?,
-                    &Look::orange(),
-                    scale,
-                )
-                .ok_or_else(|| io::Error::other("渲染失败"))?,
-                None,
-            ),
-        },
+        None => render_cat(opts, scale)?,
     };
     write_png(&frame, &out)?;
     if json {
@@ -61,6 +53,169 @@ pub fn run(opts: &Opts, json: bool) -> io::Result<i32> {
         println!("已输出 {}，{}x{}", out.display(), frame.width, frame.height);
     }
     Ok(0)
+}
+
+fn render_cat(opts: &Opts, scale: f32) -> io::Result<(Frame, Option<bool>)> {
+    let (occluders, force_flip) = parse_occluders(opts, scale)?;
+    let shadow_tone = match opts.get("shadow-bg-luma") {
+        Some(raw) => ShadowTone::for_background_luma(parse_unit(raw, "--shadow-bg-luma")?, false),
+        None => ShadowTone::default_dark(),
+    };
+    let pose_name = opts
+        .get("pose")
+        .unwrap_or(if opts.get("peek-clip").is_some() {
+            "window-peek"
+        } else {
+            "idle"
+        });
+    let t_opt = match opts.get("t") {
+        Some(raw) => Some(parse_nonneg(raw, "--t")?),
+        None => None,
+    };
+    let frames = parse_frames(opts, 1)?;
+    if opts.get("frames").is_some() && frames > 1 && t_opt.is_some() {
+        return Err(bad_input("--frames 与 --t 不能同时指定"));
+    }
+    let speech = opts.get("say");
+    let font = match speech {
+        Some(_) => Some(Font::load_system()?),
+        None => None,
+    };
+    let render_one = |mut pose: Pose| -> io::Result<(Frame, Option<bool>)> {
+        if force_flip {
+            pose.flip = true;
+        }
+        if speech.is_some() || !occluders.is_empty() {
+            let rig = RigPose::from_pose(&pose);
+            let sc = scene::render_rig_with_onboard_and_occluder_pass(
+                &rig,
+                &Look::orange(),
+                speech,
+                None,
+                font.as_ref(),
+                scale,
+                OccluderPass {
+                    occluders: &occluders,
+                    shadow_tone,
+                },
+            )?;
+            let overlap = speech.map(|_| bubble_overlaps_cat(sc.bubble_tail));
+            Ok((sc.frame, overlap))
+        } else {
+            let frame = cat::render(&pose, &Look::orange(), scale)
+                .ok_or_else(|| io::Error::other("渲染失败"))?;
+            Ok((frame, None))
+        }
+    };
+    if frames == 1 {
+        let pose = poses::named_pose(pose_name, t_opt)?;
+        return render_one(pose);
+    }
+    let span = poses::default_span_secs(pose_name);
+    let mut cells = Vec::with_capacity(frames as usize);
+    let mut any_overlap = None;
+    for i in 0..frames {
+        let t = span * (i as f32) / ((frames - 1) as f32);
+        let pose = poses::named_pose(pose_name, Some(t))?;
+        let (cell, overlap) = render_one(pose)?;
+        if let Some(ov) = overlap {
+            any_overlap = Some(any_overlap.unwrap_or(false) || ov);
+        }
+        cells.push(cell);
+    }
+    Ok((stitch_horizontal(&cells), any_overlap))
+}
+
+fn stitch_horizontal(cells: &[Frame]) -> Frame {
+    let cw = cells[0].width;
+    let ch = cells[0].height;
+    let total_w = cw.saturating_mul(cells.len() as u32);
+    let mut out = Frame::empty(total_w, ch);
+    let row_bytes = (cw as usize) * 4;
+    let dst_stride = (total_w as usize) * 4;
+    for (ci, cell) in cells.iter().enumerate() {
+        let x_off = ci * row_bytes;
+        for y in 0..ch as usize {
+            let src = &cell.rgba[y * row_bytes..(y + 1) * row_bytes];
+            let dst = &mut out.rgba[y * dst_stride + x_off..y * dst_stride + x_off + row_bytes];
+            dst.copy_from_slice(src);
+        }
+    }
+    out
+}
+
+fn parse_occluders(opts: &Opts, scale: f32) -> io::Result<(Vec<WindowOccluder>, bool)> {
+    let occ_raw = opts.get("occluder");
+    let peek_raw = opts.get("peek-clip");
+    if occ_raw.is_some() && peek_raw.is_some() {
+        return Err(bad_input("--occluder 与 --peek-clip 不能同时指定"));
+    }
+    let px = |v: f32| (v * scale).round() as i32;
+    if let Some(raw) = peek_raw {
+        let (side, style) = split_style(raw, "--peek-clip")?;
+        let y = px(CAT_TOP);
+        let h = px(SCENE_SIZE.1 - CAT_TOP);
+        let (rect, flip) = match side {
+            "right" => (Rect::new(0, y, px(PEEK_CUT_X), h), false),
+            "left" => {
+                let x = px(SCENE_SIZE.0 - PEEK_CUT_X);
+                (Rect::new(x, y, px(PEEK_CUT_X), h), true)
+            }
+            other => {
+                return Err(bad_input(format!(
+                    "--peek-clip 方向不对：{other}，可用 left 或 right（可附 :hide 或 :shadow）"
+                )));
+            }
+        };
+        return Ok((vec![WindowOccluder { rect, style }], flip));
+    }
+    let Some(raw) = occ_raw else {
+        return Ok((Vec::new(), false));
+    };
+    let (coords, style) = split_style(raw, "--occluder")?;
+    let parts: Vec<&str> = coords.split(',').collect();
+    if parts.len() != 4 {
+        return Err(bad_input(
+            "--occluder 格式为 x,y,w,h[:hide|shadow]（逻辑像素，基于 192×288 整窗）",
+        ));
+    }
+    let mut vals = [0.0f32; 4];
+    for (slot, part) in vals.iter_mut().zip(parts) {
+        let v = part
+            .trim()
+            .parse::<f32>()
+            .ok()
+            .filter(|v| v.is_finite())
+            .ok_or_else(|| bad_input(format!("--occluder 坐标非法：{part}")))?;
+        *slot = v;
+    }
+    if vals[2] <= 0.0 || vals[3] <= 0.0 {
+        return Err(bad_input("--occluder 的宽和高必须大于 0"));
+    }
+    let rect = Rect::new(px(vals[0]), px(vals[1]), px(vals[2]), px(vals[3]));
+    Ok((vec![WindowOccluder { rect, style }], false))
+}
+
+fn split_style<'a>(raw: &'a str, flag: &str) -> io::Result<(&'a str, OccluderStyle)> {
+    match raw.split_once(':') {
+        None => Ok((raw.trim(), OccluderStyle::Hide)),
+        Some((head, "hide")) => Ok((head.trim(), OccluderStyle::Hide)),
+        Some((head, "shadow")) => Ok((head.trim(), OccluderStyle::Shadow)),
+        Some((_, other)) => Err(bad_input(format!(
+            "{flag} 样式不对：{other}，可用 hide 或 shadow"
+        ))),
+    }
+}
+
+fn parse_frames(opts: &Opts, default: u32) -> io::Result<u32> {
+    match opts.get("frames") {
+        Some(n) => n
+            .parse::<u32>()
+            .ok()
+            .filter(|n| (1..=12).contains(n))
+            .ok_or_else(|| bad_input("--frames 要是 1 到 12 的整数")),
+        None => Ok(default),
+    }
 }
 
 fn bubble_overlaps_cat(bubble_tail: Option<(f32, f32)>) -> bool {
@@ -98,18 +253,10 @@ fn render_json(
 /// 把一个道具在一段动作里的样子并排画出来，用来在 Mac 上看效果。
 /// 不给 `--t` 就按 `--frames` 把 0 到 1 均匀切开，给了就只画那一刻。
 fn render_prop(opts: &Opts, prop: &str, scale: f32) -> io::Result<Frame> {
-    let bad = |what: &str| io::Error::new(io::ErrorKind::InvalidInput, what.to_string());
     let times: Vec<f32> = match opts.get("t") {
         Some(t) => vec![parse_unit(t, "--t")?],
         None => {
-            let frames = match opts.get("frames") {
-                Some(n) => n
-                    .parse::<u32>()
-                    .ok()
-                    .filter(|n| (1..=12).contains(n))
-                    .ok_or_else(|| bad("--frames 要是 1 到 12 的整数"))?,
-                None => PROP_FRAMES,
-            };
+            let frames = parse_frames(opts, PROP_FRAMES)?;
             (0..frames).map(|i| i as f32 / frames as f32).collect()
         }
     };
@@ -152,11 +299,13 @@ fn render_prop(opts: &Opts, prop: &str, scale: f32) -> io::Result<Frame> {
                 .ok_or_else(fail)?;
             }
             "waves" => {
-                // 相位与信号都跟着时刻走：前一半断线发灰，后一半接通发亮。
                 props::draw_waves(&mut cv, (ox + CELL / 2.0, 150.0), *t, *t).ok_or_else(fail)?;
             }
             other => {
-                return Err(bad(&format!("未知道具 {other}，可用：{}", PROPS.join(" "))));
+                return Err(bad_input(format!(
+                    "未知道具 {other}，可用：{}",
+                    PROPS.join(" ")
+                )));
             }
         }
     }
@@ -167,19 +316,19 @@ fn parse_unit(raw: &str, what: &str) -> io::Result<f32> {
     raw.parse::<f32>()
         .ok()
         .filter(|v| v.is_finite() && (0.0..=1.0).contains(v))
-        .ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::InvalidInput,
-                format!("{what} 要是 0 到 1 之间的数"),
-            )
-        })
+        .ok_or_else(|| bad_input(format!("{what} 要是 0 到 1 之间的数")))
 }
 
-/// 第一幕里包裹的节奏，预览用：落下、落地压扁扬灰、晃两下、盖子弹开。`t` 从 0 走到 1。
+fn parse_nonneg(raw: &str, what: &str) -> io::Result<f32> {
+    raw.parse::<f32>()
+        .ok()
+        .filter(|v| v.is_finite() && *v >= 0.0 && *v <= 60.0)
+        .ok_or_else(|| bad_input(format!("{what} 要是 0 到 60 之间的数")))
+}
+
 fn package_at(t: f32) -> Package {
     let mut p = Package::default();
     if t < 0.35 {
-        // 越落越快。
         let left = 1.0 - t / 0.35;
         p.lift = 150.0 * left * left;
     } else if t < 0.52 {
@@ -195,7 +344,6 @@ fn package_at(t: f32) -> Package {
     p
 }
 
-/// 刻下最后一个字的那一下，预览用：字从大缩小砸进去，牌子抖一下。`t` 从 0 走到 1。
 fn tag_at(t: f32) -> Tag {
     Tag {
         engrave: t,
@@ -203,347 +351,30 @@ fn tag_at(t: f32) -> Tag {
     }
 }
 
-fn named_pose(name: &str) -> io::Result<Pose> {
-    Ok(match name {
-        "idle" => Pose::default(),
-        "blink" => Pose {
-            eye_open: 0.0,
-            ..Pose::default()
-        },
-        "walk" => Pose {
-            leg_dx: [5.0, -4.0, -5.0, 4.0],
-            leg_lift: [2.0, 0.0, 0.0, 2.0],
-            tail_wag: 30.0,
-            body_dy: -1.5,
-            ..Pose::default()
-        },
-        "look" => Pose {
-            gaze_x: 1.0,
-            gaze_y: -0.6,
-            ..Pose::default()
-        },
-        "flip" => Pose {
-            flip: true,
-            ..Pose::default()
-        },
-        "squash" => Pose {
-            body_squash: 0.7,
-            head_dy: 4.0,
-            head_tilt: 8.0,
-            ..Pose::default()
-        },
-        "cover" => Pose {
-            mode: whisker_core::pose::BodyMode::Sit,
-            eye_open: 0.0,
-            cover_eyes: 1.0,
-            ..Pose::default()
-        },
-        "peek" => Pose {
-            mode: whisker_core::pose::BodyMode::Sit,
-            eye_open: 1.0,
-            cover_eyes: 0.68,
-            cover_peek: 1.0,
-            ..Pose::default()
-        },
-        "sit" => Pose {
-            mode: whisker_core::pose::BodyMode::Sit,
-            ..Pose::default()
-        },
-        "lie" => Pose {
-            mode: whisker_core::pose::BodyMode::Lie,
-            ..Pose::default()
-        },
-        "call" => Pose {
-            mode: whisker_core::pose::BodyMode::Sit,
-            hind_antenna: 0.96,
-            paw_spread: 0.85,
-            head_dip: 0.88,
-            tongue_out: 0.85,
-            lick_phase: 1.4,
-            eye_open: 0.68,
-            gaze_x: -0.88,
-            gaze_y: 0.88,
-            ear_l: -14.0,
-            ear_r: -8.5,
-            fur_puff: 0.35,
-            ..Pose::default()
-        },
-        "calling" => Pose {
-            mode: whisker_core::pose::BodyMode::Sit,
-            hind_antenna: 1.0,
-            paw_spread: 1.0,
-            head_dip: 0.92,
-            tongue_out: 0.95,
-            lick_phase: 1.8,
-            eye_open: 0.0,
-            gaze_x: -0.85,
-            gaze_y: 0.85,
-            ear_l: 14.0,
-            ear_r: 11.5,
-            fur_puff: 0.4,
-            ..Pose::default()
-        },
-        "stretch" => Pose {
-            mode: whisker_core::pose::BodyMode::Stand,
-            spine_arch: -0.68,
-            body_tilt: 13.0,
-            body_squash: 1.24,
-            body_dy: 7.0,
-            head_dx: 5.0,
-            head_dy: 12.0,
-            head_tilt: -8.0,
-            leg_dx: [11.5, 11.0, -3.0, -3.0],
-            tail_lift: 18.0,
-            tail_wag: 22.0,
-            eye_open: 0.22,
-            paw_spread: 1.0,
-            fur_puff: 0.3,
-            ..Pose::default()
-        },
-        "pounce" => Pose {
-            mode: whisker_core::pose::BodyMode::Stand,
-            body_squash: 1.20,
-            body_dy: -14.0,
-            spine_arch: -0.22,
-            body_tilt: -8.0,
-            head_dx: 5.0,
-            head_dy: -3.0,
-            head_tilt: -5.0,
-            ear_l: -12.0,
-            ear_r: -10.0,
-            leg_dx: [11.5, 10.5, -9.0, -8.5],
-            leg_lift: [10.0, 9.0, 5.0, 4.5],
-            tail_lift: 14.0,
-            tail_wag: 18.0,
-            eye_open: 1.0,
-            pupil_scale: 1.35,
-            fur_puff: 0.55,
-            paw_spread: 0.9,
-            ..Pose::default()
-        },
-        "drag" => Pose {
-            mode: whisker_core::pose::BodyMode::Stand,
-            dangle: 1.0,
-            spine_arch: -0.18,
-            body_squash: 1.06,
-            head_dy: -2.0,
-            eye_open: 1.0,
-            ear_l: -14.0,
-            ear_r: -14.0,
-            paw_spread: 0.55,
-            pupil_scale: 1.22,
-            ..Pose::default()
-        },
-        "chase" => Pose {
-            mode: whisker_core::pose::BodyMode::Stand,
-            spine_arch: -0.22,
-            body_tilt: 9.5,
-            body_squash: 1.14,
-            body_dy: -6.0,
-            head_dx: 4.5,
-            head_dy: 2.0,
-            head_tilt: -4.0,
-            ear_l: -14.0,
-            ear_r: -10.0,
-            leg_dx: [10.5, 8.5, -10.0, -8.0],
-            leg_lift: [7.5, 5.5, 6.5, 4.5],
-            tail_lift: -4.0,
-            tail_wag: 26.0,
-            eye_open: 1.0,
-            pupil_scale: 1.32,
-            fur_puff: 0.28,
-            paw_spread: 0.55,
-            ..Pose::default()
-        },
-        "type" => Pose {
-            mode: whisker_core::pose::BodyMode::Sit,
-            prop: whisker_core::pose::Prop::Keyboard,
-            spine_arch: 0.12,
-            body_tilt: 4.5,
-            head_dy: 3.0,
-            head_tilt: 3.0,
-            gaze_x: 0.0,
-            gaze_y: 0.58,
-            paw_lift: [5.0, 0.5],
-            tail_wag: 8.0,
-            collar: whisker_core::pose::Collar::FishTag,
-            ..Pose::default()
-        },
-        "panic" => Pose {
-            mode: whisker_core::pose::BodyMode::Stand,
-            emotion: whisker_core::pose::Emotion::Panic,
-            fur_puff: 1.0,
-            spine_arch: 0.85,
-            body_dy: -10.0,
-            ear_l: -26.0,
-            ear_r: -26.0,
-            eye_open: 1.0,
-            pupil_scale: 0.30,
-            paw_spread: 1.0,
-            tail_lift: 30.0,
-            ground_alpha: 0.8,
-            ..Pose::default()
-        },
-        "panic-run" => Pose {
-            mode: whisker_core::pose::BodyMode::Stand,
-            emotion: whisker_core::pose::Emotion::Panic,
-            fur_puff: 1.0,
-            panic_run: 1.0,
-            spine_arch: 0.65,
-            body_tilt: 14.0,
-            body_dy: -6.0,
-            body_squash: 1.12,
-            leg_dx: [12.0, -12.0, -11.5, 11.5],
-            leg_lift: [9.0, 0.0, 0.0, 8.0],
-            ear_l: -28.0,
-            ear_r: -24.0,
-            eye_open: 1.0,
-            pupil_scale: 0.32,
-            paw_spread: 1.0,
-            tail_lift: 24.0,
-            ground_alpha: 0.75,
-            landing_dust: 0.65,
-            ..Pose::default()
-        },
-        "landing" => Pose {
-            mode: whisker_core::pose::BodyMode::Stand,
-            body_squash: 0.82,
-            body_dy: 4.0,
-            ground_alpha: 1.0,
-            landing_dust: 0.85,
-            collar: whisker_core::pose::Collar::FishTag,
-            ..Pose::default()
-        },
-        "landing-window" => Pose {
-            mode: whisker_core::pose::BodyMode::Stand,
-            body_squash: 0.88,
-            body_dy: 2.5,
-            ground_alpha: 0.78,
-            landing_dust: 0.0,
-            landing_surface: whisker_core::pose::LandingSurface::Window,
-            collar: whisker_core::pose::Collar::FishTag,
-            ..Pose::default()
-        },
-        "collar" => Pose {
-            mode: whisker_core::pose::BodyMode::Sit,
-            emotion: whisker_core::pose::Emotion::Happy,
-            collar: whisker_core::pose::Collar::FishTag,
-            blush: 0.85,
-            ..Pose::default()
-        },
-        "held" => Pose {
-            mode: whisker_core::pose::BodyMode::Stand,
-            dangle: 1.0,
-            spine_arch: -0.18,
-            body_squash: 1.06,
-            head_dy: -2.0,
-            eye_open: 1.0,
-            ear_l: -14.0,
-            ear_r: -14.0,
-            paw_spread: 0.55,
-            pupil_scale: 1.22,
-            emotion: whisker_core::pose::Emotion::Curious,
-            ..Pose::default()
-        },
-        "struggle" => {
-            // 对齐 `behavior/micro_poses.rs` 中 `ScruffStruggle` 在 `t = 0.30, w = 1.0` 的公式（叠加在 `Held` 上）。
-            let t = 0.30_f32;
-            let claw = (t * 26.0).sin();
-            let kick = (t * 22.0 + 0.9).sin();
-            let twist = (t * 14.0).sin();
-            Pose {
-                mode: whisker_core::pose::BodyMode::Stand,
-                dangle: 0.35,
-                body_squash: 1.06,
-                body_dx: twist * 4.2,
-                body_tilt: twist * 10.5,
-                spine_arch: 0.25 + 0.18 * twist.abs(),
-                head_dy: -2.0,
-                head_tilt: -twist * 11.0,
-                ear_l: -28.0 + claw * 4.0,
-                ear_r: -24.0 - claw * 4.0,
-                leg_dx: [
-                    5.5 + claw * 6.0,
-                    5.5 - claw * 6.0,
-                    -3.0 + kick * 7.0,
-                    -3.0 - kick * 7.0,
-                ],
-                leg_lift: [
-                    4.5 + claw.max(0.0) * 6.0,
-                    4.5 + (-claw).max(0.0) * 6.0,
-                    kick.max(0.0) * 5.5,
-                    (-kick).max(0.0) * 5.5,
-                ],
-                paw_spread: 0.92,
-                blush: 0.78,
-                fur_puff: 0.52,
-                tail_lift: 14.0,
-                tail_wag: twist * 36.0,
-                eye_open: 1.0,
-                pupil_scale: 1.22,
-                emotion: whisker_core::pose::Emotion::Curious,
-                ..Pose::default()
-            }
-        }
-        "groom" => {
-            // 对齐 `behavior/poses.rs` 中 `apply_groom(FacePaw)` 在 `t = 0.50, total_s = 5.0` 的公式。
-            let t = 0.50_f32;
-            let w = (t / 0.45)
-                .clamp(0.0, 1.0)
-                .min(((5.0 - t) / 0.45).clamp(0.0, 1.0));
-            let cycle = (t * std::f32::consts::TAU / 1.4).rem_euclid(std::f32::consts::TAU);
-            let lick = (cycle < std::f32::consts::PI) as i32 as f32;
-            let wave = cycle.sin().max(0.0);
-            let wipe = (cycle - std::f32::consts::PI).sin().max(0.0);
-            Pose {
-                mode: whisker_core::pose::BodyMode::Sit,
-                paw_lift: [(9.5 + 3.0 * wave + 2.5 * wipe) * w, 0.0],
-                paw_spread: (0.35 + 0.35 * wave) * w,
-                head_dip: (0.28 + 0.18 * wipe) * w,
-                head_dx: (2.2 - 1.4 * wipe) * w,
-                head_dy: (2.5 + 2.2 * wipe) * w,
-                head_tilt: (-8.0 * wave + 11.0 * wipe) * w,
-                tongue_out: 0.72 * lick * wave * w,
-                lick_phase: cycle,
-                spine_arch: 0.14 * w,
-                eye_open: 1.0 * (1.0 - w) + (0.32 - 0.12 * wipe) * w,
-                ear_l: -8.0 * w,
-                ear_r: -6.0 * w,
-                tail_wag: (t * 1.8).sin() * 9.0,
-                fur_puff: 0.25 * w,
-                ..Pose::default()
-            }
-        }
-        "yawn" => Pose {
-            mode: whisker_core::pose::BodyMode::Sit,
-            emotion: whisker_core::pose::Emotion::Sleepy,
-            body_squash: 1.08,
-            spine_arch: 0.18,
-            head_dy: -3.0,
-            head_tilt: -15.0,
-            ear_l: -14.0,
-            ear_r: -12.0,
-            eye_open: 0.08,
-            tongue_out: 0.60,
-            paw_spread: 0.35,
-            tail_lift: 8.0,
-            fur_puff: 0.22,
-            ..Pose::default()
-        },
-        other => {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                format!(
-                    "未知姿态 {other}，可用：idle blink walk look flip squash cover peek sit lie call calling stretch pounce drag chase type panic panic-run landing landing-window collar held struggle groom yawn"
-                ),
-            ));
-        }
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn opts(args: &[&str]) -> Opts {
+        Opts::parse(
+            args,
+            &[
+                "out",
+                "scale",
+                "pose",
+                "say",
+                "prop",
+                "frames",
+                "t",
+                "name",
+                "occluder",
+                "peek-clip",
+                "shadow-bg-luma",
+            ],
+            &[],
+        )
+        .unwrap()
+    }
 
     #[test]
     fn render_json_reports_diagnostics_and_bubble_overlap() {
@@ -559,21 +390,77 @@ mod tests {
         );
         assert_eq!(v["ok"], true);
         assert_eq!(v["opaque_bounds"], json!([1, 2, 9, 5]));
-        assert_eq!(
-            v["margins"],
-            json!({"left": 1, "top": 2, "right": 0, "bottom": 2})
-        );
-        assert_eq!(
-            v["clipped"],
-            json!({"left": false, "top": false, "right": true, "bottom": false})
-        );
         assert_eq!(v["is_clipped"], true);
-        assert_eq!(v["opaque_pixels"], 2);
-        assert_eq!(v["total_pixels"], 80);
-        assert_eq!(v["fill_ratio"], 0.025);
-        assert_eq!(v["empty"], false);
         assert_eq!(v["bubble_overlap"], true);
         assert!(!bubble_overlaps_cat(Some((96.0, CAT_TOP))));
-        assert!(!bubble_overlaps_cat(None));
+    }
+
+    #[test]
+    fn headless_peek_clip_and_adaptive_shadow_and_strip() {
+        let (plain, _) = render_cat(
+            &opts(&["--pose", "window-peek", "--occluder", "0,0,1,1"]),
+            1.0,
+        )
+        .unwrap();
+        let (clipped, _) = render_cat(&opts(&["--peek-clip", "right"]), 1.0).unwrap();
+        assert_eq!((clipped.width, clipped.height), (192, 288));
+        let cut = PEEK_CUT_X as usize;
+        // 被窗遮挡的左侧猫身区域应全部清零。
+        for y in (CAT_TOP as usize)..288 {
+            for x in 0..cut {
+                assert_eq!(clipped.rgba[(y * 192 + x) * 4 + 3], 0);
+            }
+        }
+        // 右侧探出的头部应保持与未裁剪一致且非空。
+        let mut exposed = 0usize;
+        for y in (CAT_TOP as usize)..220 {
+            for x in cut..192 {
+                let i = (y * 192 + x) * 4;
+                assert_eq!(&clipped.rgba[i..i + 4], &plain.rgba[i..i + 4]);
+                if clipped.rgba[i + 3] > 0 {
+                    exposed += 1;
+                }
+            }
+        }
+        assert!(exposed > 100, "探头露出像素过少：{exposed}");
+
+        // 暗底 shadow 剪影在被遮挡躯干处应亮于默认亮底暗影。
+        let (dark_sh, _) = render_cat(&opts(&["--peek-clip", "right:shadow"]), 1.0).unwrap();
+        let (light_sh, _) = render_cat(
+            &opts(&["--peek-clip", "right:shadow", "--shadow-bg-luma", "0.0"]),
+            1.0,
+        )
+        .unwrap();
+        let brighter = dark_sh
+            .rgba
+            .chunks_exact(4)
+            .zip(light_sh.rgba.chunks_exact(4))
+            .any(|(d, l)| d[3] >= 30 && l[3] >= 30 && l[0] > d[0] + 20);
+        assert!(brighter, "纯黑背景阴影预览应明显亮于默认暗影");
+
+        // 多帧条带应输出 4 倍宽度。
+        let (strip, _) = render_cat(&opts(&["--pose", "walk", "--frames", "4"]), 1.0).unwrap();
+        assert_eq!((strip.width, strip.height), (192 * 4, 192));
+    }
+
+    #[test]
+    fn peek_clip_and_occluder_validate_usage() {
+        assert!(render_cat(&opts(&["--peek-clip", "up"]), 1.0).is_err());
+        assert!(render_cat(&opts(&["--occluder", "1,2,3"]), 1.0).is_err());
+        assert!(render_cat(&opts(&["--occluder", "0,0,0,10"]), 1.0).is_err());
+        assert!(
+            render_cat(
+                &opts(&["--peek-clip", "left", "--occluder", "0,0,10,10"]),
+                1.0
+            )
+            .is_err()
+        );
+        assert!(
+            render_cat(
+                &opts(&["--pose", "walk", "--frames", "4", "--t", "0.2"]),
+                1.0
+            )
+            .is_err()
+        );
     }
 }

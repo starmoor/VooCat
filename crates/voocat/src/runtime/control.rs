@@ -3,7 +3,7 @@
 //! `sim-` 开头的命令是测试用的注入入口，往后的事件回放测试也从这里进。
 //! 子模块导航：命令解析 `parse`、截屏与抓帧 `capture`。
 
-use std::{io, path::PathBuf};
+use std::path::PathBuf;
 
 use serde_json::{Value, json};
 use whisker_core::{
@@ -54,10 +54,11 @@ pub(super) enum Control {
         pos: Point,
         secs: u64,
     },
-    /// 测试用：从当前光标处模拟一次左键拖动。
+    /// 测试用：从当前光标处模拟一次左键拖动；`hold_ms > 0` 时保持悬空并在到期后补发 `DragEnd`。
     SimDrag {
         dx: i32,
         dy: i32,
+        hold_ms: u64,
     },
     /// 测试用：撤销光标覆盖。
     SimRelease,
@@ -150,6 +151,11 @@ pub(super) enum Control {
         keep: bool,
         skip: bool,
     },
+    /// 测试用：强制触发单个微动作（绕过冷却与概率）。
+    SimMicro {
+        id: whisker_core::behavior::MicroId,
+        variant: Option<u8>,
+    },
 }
 
 /// 同伴位置管道注入条目的上限，防止恶意或异常重复 ping 无限增长。
@@ -197,39 +203,54 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
             app.cursor_override = Some((pos, override_until(app, secs)));
             json!({"ok": true, "until_ms": until_ms})
         }
-        Control::SimDrag { dx, dy } => {
+        Control::SimDrag { dx, dy, hold_ms } => {
             let start = app
                 .polled_cursor()
                 .ok()
                 .flatten()
                 .unwrap_or_else(|| app.world.head_center());
-            let mut feed = |event: Event| -> io::Result<()> {
-                for effect in app.world.handle(event) {
-                    app.execute(effect)?;
-                }
-                Ok(())
-            };
-            let outcome = feed(Event::DragStart { pos: start })
+            let outcome = feed_all(app, Event::DragStart { pos: start })
                 .and_then(|()| {
-                    // 分十步走，模拟真实的拖动过程。每步是前后两个累计量的差，十步加起来正好是
-                    // 要求的位移，负数也成立。中间量用 i64 算，乘十不会溢出。
                     let (dx, dy) = (i64::from(dx), i64::from(dy));
                     for i in 1..=10 {
-                        feed(Event::DragDelta {
-                            dx: (dx * i / 10 - dx * (i - 1) / 10) as i32,
-                            dy: (dy * i / 10 - dy * (i - 1) / 10) as i32,
-                        })?;
+                        feed_all(
+                            app,
+                            Event::DragDelta {
+                                dx: (dx * i / 10 - dx * (i - 1) / 10) as i32,
+                                dy: (dy * i / 10 - dy * (i - 1) / 10) as i32,
+                            },
+                        )?;
                     }
                     Ok(())
                 })
-                .and_then(|()| feed(Event::DragEnd));
+                .and_then(|()| {
+                    if hold_ms == 0 {
+                        app.pending_drag_release = None;
+                        feed_all(app, Event::DragEnd)
+                    } else {
+                        app.pending_drag_release =
+                            Some(MonoMs(app.clock.mono().0.saturating_add(hold_ms)));
+                        Ok(())
+                    }
+                });
             match outcome {
+                Ok(()) if hold_ms > 0 => json!({
+                    "ok": true,
+                    "x": app.world.pos.x,
+                    "y": app.world.pos.y,
+                    "holding_ms": hold_ms
+                }),
                 Ok(()) => json!({"ok": true, "x": app.world.pos.x, "y": app.world.pos.y}),
                 Err(e) => error(&format!("模拟拖动出错：{e}")),
             }
         }
         Control::SimRelease => {
             app.cursor_override = None;
+            if app.pending_drag_release.take().is_some()
+                && let Err(e) = feed_all(app, Event::DragEnd)
+            {
+                return error(&format!("松开模拟拖动出错：{e}"));
+            }
             json!({"ok": true})
         }
         Control::SimClock { offset_secs, secs } => {
@@ -550,6 +571,10 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
             }
             onboard_reply(app)
         }
+        Control::SimMicro { id, variant } => match app.world.force_micro(id, variant) {
+            Ok(()) => json!({"ok": true, "micro": id.as_str()}),
+            Err(msg) => error(msg),
+        },
     }
 }
 

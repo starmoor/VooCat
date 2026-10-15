@@ -79,6 +79,28 @@ impl MicroId {
     pub const fn spec(self) -> &'static MicroSpec {
         &SPECS[self.index()]
     }
+
+    /// CLI 与控制协议使用的稳定蛇形标识（与 `docs/ACTION_SYSTEM.md` 一致）。
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            MicroId::EarTwitch => "ear_twitch",
+            MicroId::ScruffStruggle => "scruff_struggle",
+            MicroId::HeldCurl => "held_curl",
+            MicroId::Sneeze => "sneeze",
+            MicroId::Stumble => "stumble",
+            MicroId::TailGlance => "tail_glance",
+            MicroId::DreamKick => "dream_kick",
+            MicroId::KeyboardMash => "keyboard_mash",
+            MicroId::GroomPause => "groom_pause",
+            MicroId::LedgeDangle => "ledge_dangle",
+        }
+    }
+
+    /// 按稳定标识解析微动作枚举（兼容大小写与连字符）。
+    pub fn parse(raw: &str) -> Option<Self> {
+        let key = raw.trim().to_ascii_lowercase().replace('-', "_");
+        Self::ALL.into_iter().find(|id| id.as_str() == key)
+    }
 }
 
 /// 微动作槽位分组：轻细节与显著插曲互不抢占。
@@ -242,6 +264,37 @@ impl MicroRunner {
     /// 当前是否有任意活跃微动作。
     pub fn has_active(&self) -> bool {
         self.detail_slot.is_some() || self.expressive_slot.is_some()
+    }
+
+    /// 强制在对应槽位立即启动指定微动作（绕过冷却与泊松采样，供测试与 `sim-micro` 使用）；若与另一槽位通道冲突则清掉另一槽位。
+    pub fn force_start(&mut self, id: MicroId, variant: Option<u8>) -> ActiveMicro {
+        let spec = id.spec();
+        let active = ActiveMicro {
+            id,
+            elapsed_ms: 0,
+            variant: variant.unwrap_or_else(|| (self.next_rand() % 6) as u8),
+        };
+        match spec.group {
+            MicroGroup::Detail => {
+                if self
+                    .expressive_slot
+                    .is_some_and(|m| m.id.spec().channels.intersects(spec.channels))
+                {
+                    self.expressive_slot = None;
+                }
+                self.detail_slot = Some(active);
+            }
+            MicroGroup::Expressive => {
+                if self
+                    .detail_slot
+                    .is_some_and(|m| m.id.spec().channels.intersects(spec.channels))
+                {
+                    self.detail_slot = None;
+                }
+                self.expressive_slot = Some(active);
+            }
+        }
+        active
     }
 
     /// 推进双槽位计时，并在空槽位执行竞争泊松抽样。

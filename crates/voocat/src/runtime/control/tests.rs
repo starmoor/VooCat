@@ -98,7 +98,7 @@ fn sim_drag_steps_add_up_for_negative_and_huge_deltas() {
         (214_000_000, -214_000_000, (1728, 0)),
     ] {
         let (mut app, _rx) = app(monitors(), Point::new(500, 500), None);
-        let reply = handle(&mut app, Control::SimDrag { dx, dy });
+        let reply = handle(&mut app, Control::SimDrag { dx, dy, hold_ms: 0 });
         assert_eq!(reply["ok"], true, "{dx},{dy}: {reply}");
         assert_eq!(
             (reply["x"].as_i64(), reply["y"].as_i64()),
@@ -169,6 +169,80 @@ fn sim_password_parses_and_drives_cover_phase() {
 }
 
 #[test]
+fn sim_drag_hold_ms_and_sim_micro_work() {
+    use whisker_core::behavior::{Behavior, MicroId};
+
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-drag","dx":2,"dy":-4,"hold_ms":99999}"#),
+        Ok(Control::SimDrag {
+            dx: 2,
+            dy: -4,
+            hold_ms: 30_000
+        })
+    ));
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-micro","id":"ear-twitch","variant":1}"#),
+        Ok(Control::SimMicro {
+            id: MicroId::EarTwitch,
+            variant: Some(1)
+        })
+    ));
+    assert!(
+        parse(r#"{"cmd":"sim-micro","id":"nope"}"#)
+            .unwrap_err()
+            .contains("不认识")
+    );
+
+    let (mut app, _rx) = app(monitors(), Point::new(500, 500), None);
+    let ok_idle = handle(
+        &mut app,
+        Control::SimMicro {
+            id: MicroId::EarTwitch,
+            variant: None,
+        },
+    );
+    assert_eq!(ok_idle["ok"], true, "{ok_idle}");
+    assert_eq!(ok_idle["micro"], "ear_twitch");
+
+    let bad_idle = handle(
+        &mut app,
+        Control::SimMicro {
+            id: MicroId::ScruffStruggle,
+            variant: None,
+        },
+    );
+    assert_eq!(bad_idle["ok"], false, "{bad_idle}");
+    assert!(bad_idle["error"].as_str().unwrap().contains("不支持"));
+
+    let held = handle(
+        &mut app,
+        Control::SimDrag {
+            dx: 10,
+            dy: -80,
+            hold_ms: 500,
+        },
+    );
+    assert_eq!(held["ok"], true, "{held}");
+    assert_eq!(held["holding_ms"], 500);
+    assert!(app.pending_drag_release.is_some());
+    assert_eq!(app.world.behavior(), Behavior::Held);
+
+    let ok_held = handle(
+        &mut app,
+        Control::SimMicro {
+            id: MicroId::ScruffStruggle,
+            variant: Some(0),
+        },
+    );
+    assert_eq!(ok_held["ok"], true, "{ok_held}");
+
+    let released = handle(&mut app, Control::SimRelease);
+    assert_eq!(released["ok"], true, "{released}");
+    assert!(app.pending_drag_release.is_none());
+    assert_ne!(app.world.behavior(), Behavior::Held);
+}
+
+#[test]
 fn every_control_cmd_arm_round_trips_through_parse() {
     use std::collections::BTreeSet;
     const SAMPLES: &[(&str, &str)] = &[
@@ -201,6 +275,7 @@ fn every_control_cmd_arm_round_trips_through_parse() {
         ("sim-onboard", r#"{"cmd":"sim-onboard"}"#),
         ("sim-text", r#"{"cmd":"sim-text","focus":true}"#),
         ("sim-call", r#"{"cmd":"sim-call","skip":true}"#),
+        ("sim-micro", r#"{"cmd":"sim-micro","id":"ear_twitch"}"#),
     ];
 
     let src = include_str!("parse.rs");

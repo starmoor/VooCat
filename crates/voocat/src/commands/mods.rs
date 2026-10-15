@@ -109,6 +109,131 @@ pub fn check(dir: Option<&str>, json: bool) -> io::Result<i32> {
     }
 }
 
+/// 嵌入的 `mod.toml` JSON Schema（与 `crates/whisker-mod/src/manifest.rs` 单一真相源同步）。
+pub(crate) const MOD_SCHEMA_JSON: &str = include_str!("../../../../docs/mod.schema.json");
+
+/// `voocat mod init <id>`：在目标目录生成可直接通过 `mod check` 的最小 mod 脚手架（`mod.toml` 与 `init.lua`）。
+pub fn init(id: Option<&str>, opts: &Opts, json: bool) -> io::Result<i32> {
+    let Some(id) = id else {
+        return Err(crate::cli::usage(
+            "用法：voocat mod init <id> [--out 目录] [--name 名称] [--author 作者] [--force]"
+                .into(),
+        ));
+    };
+    if !whisker_mod::manifest::is_safe_id(id) {
+        return Err(crate::cli::usage(format!(
+            "mod id 不合法：{id}（需为小写字母开头、仅含小写字母/数字/连字符，2 到 32 个字符）"
+        )));
+    }
+    let name = opts
+        .get("name")
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .unwrap_or(id);
+    if name.chars().count() > 40 {
+        return Err(crate::cli::usage("--name 最多 40 个字".into()));
+    }
+    let author = opts.get("author").unwrap_or("").trim();
+    let dir = PathBuf::from(opts.get("out").unwrap_or(id));
+    if dir.file_name().and_then(|s| s.to_str()) != Some(id) {
+        return Err(crate::cli::usage(format!(
+            "--out 目录名必须与 mod id {id:?} 一致（例如 .../{id}）"
+        )));
+    }
+    let force = opts.has("force");
+    if dir.exists() && !force {
+        let non_empty = std::fs::read_dir(&dir)
+            .map_err(|e| io::Error::new(e.kind(), format!("读不了目录 {}：{e}", dir.display())))?
+            .next()
+            .is_some();
+        if non_empty {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                format!("目录 {} 已存在且非空，如需覆盖请加 --force", dir.display()),
+            ));
+        }
+    }
+    std::fs::create_dir_all(&dir)
+        .map_err(|e| io::Error::new(e.kind(), format!("建不了目录 {}：{e}", dir.display())))?;
+    let esc = |s: &str| {
+        s.replace('\\', "\\\\")
+            .replace('"', "\\\"")
+            .replace('\r', "")
+            .replace('\n', "\\n")
+    };
+    let manifest = format!(
+        "# yaml-language-server / Even Better TOML 可指向仓库 docs/mod.schema.json（或运行 voocat mod schema）\n\
+         id = \"{id}\"\n\
+         name = \"{name}\"\n\
+         version = \"0.1.0\"\n\
+         description = \"最小 VooCat mod 模板\"\n\
+         author = \"{author}\"\n\
+         permissions = [\"speak\", \"state\"]\n\
+         \n\
+         [budget]\n\
+         instructions = 300000\n\
+         memory_mb = 4\n",
+        id = id,
+        name = esc(name),
+        author = esc(author),
+    );
+    let script = format!(
+        "-- {id}：VooCat mod 入口脚本。开发完成后可用 `voocat mod check .` 离线检查。\n\
+         -- 可用权限：speak / act / reminders / memory / state / assets / appearance\n\
+         \n\
+         voocat.every(60, function()\n\
+             local state = voocat.state()\n\
+             if state.presence == \"active\" then\n\
+                 voocat.say(\"喵~ {name} 正在值班！\")\n\
+             end\n\
+         end)\n",
+        id = id,
+        name = esc(name),
+    );
+    std::fs::write(dir.join("mod.toml"), manifest)?;
+    std::fs::write(dir.join("init.lua"), script)?;
+    if json {
+        println!(
+            "{}",
+            json!({
+                "ok": true,
+                "id": id,
+                "dir": whisker_core::paths::display_path(&dir),
+                "files": ["mod.toml", "init.lua"]
+            })
+        );
+    } else {
+        println!(
+            "已生成 mod 模板：{}\n下一步：运行 voocat mod check {}",
+            dir.display(),
+            dir.display()
+        );
+    }
+    Ok(0)
+}
+
+/// `voocat mod schema [--out 路径]`：输出或导出 `mod.toml` JSON Schema（Draft 2020-12）。
+pub fn schema(opts: &Opts, json: bool) -> io::Result<i32> {
+    if let Some(out) = opts.get("out") {
+        std::fs::write(out, MOD_SCHEMA_JSON)?;
+        if json {
+            println!(
+                "{}",
+                json!({"ok": true, "path": whisker_core::paths::display_path(std::path::Path::new(out))})
+            );
+        } else {
+            println!("已写出 mod.toml Schema：{out}");
+        }
+    } else if json {
+        let parsed: Value = serde_json::from_str(MOD_SCHEMA_JSON)
+            .map_err(|e| io::Error::other(format!("内置 Schema 解析失败：{e}")))?;
+        println!("{parsed}");
+    } else {
+        print!("{MOD_SCHEMA_JSON}");
+    }
+    Ok(0)
+}
+
 /// `voocat sim-tool --name <工具名> [--args JSON]`：测试用，走大模型调用工具的同一条路。
 pub fn sim_tool(opts: &Opts, json: bool) -> io::Result<i32> {
     let name = opts
@@ -322,5 +447,35 @@ mod tests {
                 .collect();
             assert!(crate::cli::dispatch(&args).is_err(), "{args:?}");
         }
+    }
+
+    #[test]
+    fn mod_init_generates_valid_mod_and_schema_parses() {
+        let parsed: Value = serde_json::from_str(MOD_SCHEMA_JSON).unwrap();
+        assert_eq!(parsed["type"], "object");
+        let root = std::env::temp_dir().join(format!("voocat-mod-init-{}", std::process::id()));
+        let dir = root.join("hello-cat");
+        let _ = std::fs::remove_dir_all(&root);
+        let bad_opts = Opts::parse(&["--out", root.to_str().unwrap()], &["out"], &[]).unwrap();
+        assert!(init(Some("hello-cat"), &bad_opts, false).is_err());
+        let opts = Opts::parse(
+            &[
+                "--out",
+                dir.to_str().unwrap(),
+                "--name",
+                "测试猫",
+                "--author",
+                "QA",
+            ],
+            &["out", "name", "author"],
+            &["force"],
+        )
+        .unwrap();
+        assert_eq!(init(Some("hello-cat"), &opts, false).unwrap(), 0);
+        let report = whisker_mod::ModHost::check(&dir).unwrap();
+        assert_eq!(report["id"], "hello-cat");
+        // 非空目录未加 --force 应拒绝覆盖。
+        assert!(init(Some("hello-cat"), &opts, false).is_err());
+        let _ = std::fs::remove_dir_all(&root);
     }
 }

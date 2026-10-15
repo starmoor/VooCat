@@ -68,9 +68,17 @@ pub(in crate::runtime) fn parse(line: &str) -> Result<Control, String> {
                     i32::try_from(raw).map_err(|_| format!("sim-drag 的 {field} 超出范围：{raw}"))
                 }
             };
+            let hold_ms = match value.get("hold_ms") {
+                None | Some(Value::Null) => 0,
+                Some(v) => v
+                    .as_u64()
+                    .ok_or("sim-drag 的 hold_ms 必须是非负整数")?
+                    .min(30_000),
+            };
             Ok(Control::SimDrag {
                 dx: step("dx")?,
                 dy: step("dy")?,
+                hold_ms,
             })
         }
         "sim-release" => Ok(Control::SimRelease),
@@ -298,6 +306,23 @@ pub(in crate::runtime) fn parse(line: &str) -> Result<Control, String> {
                 keep,
                 skip,
             })
+        }
+        "sim-micro" => {
+            let raw = value
+                .get("id")
+                .and_then(Value::as_str)
+                .ok_or("sim-micro 需要 id")?;
+            let id = whisker_core::behavior::MicroId::parse(raw)
+                .ok_or_else(|| format!("sim-micro 的 id 不认识：{raw:?}"))?;
+            let variant = match value.get("variant") {
+                None | Some(Value::Null) => None,
+                Some(v) => Some(
+                    v.as_u64()
+                        .and_then(|n| u8::try_from(n).ok())
+                        .ok_or("sim-micro 的 variant 必须是 0..=255 整数")?,
+                ),
+            };
+            Ok(Control::SimMicro { id, variant })
         }
         other => Err(format!("未知命令 {other:?}")),
     }

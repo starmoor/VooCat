@@ -225,6 +225,10 @@ impl App {
         // 光标放在窗口事件之后查：拖动刚挪过窗口，命中测试要拿挪完的位置算。
         // 查不到就沿用上一次的位置，比如没有交互桌面时。只报一次，别刷屏。
         let mut events = Vec::new();
+        if self.pending_drag_release.is_some_and(|until| now >= until) {
+            self.pending_drag_release = None;
+            events.push(Event::DragEnd);
+        }
         match self.polled_cursor() {
             Ok(Some(cursor)) => {
                 self.cursor_warned = false;

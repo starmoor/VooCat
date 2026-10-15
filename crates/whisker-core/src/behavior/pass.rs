@@ -341,6 +341,19 @@ impl BehaviorState {
         self.walk_stop_reason.take()
     }
 
+    /// 供测试与 `sim-micro` 强制触发单个微动作；若当前主行为不在允许宿主列表内则返回明确错误，避免下一拍被 `sync_host` 静默清掉。
+    pub fn force_micro(
+        &mut self,
+        id: super::MicroId,
+        variant: Option<u8>,
+    ) -> Result<(), &'static str> {
+        if !id.spec().hosts.contains(self.current) {
+            return Err("当前主行为不支持该微动作");
+        }
+        self.micros.force_start(id, variant);
+        Ok(())
+    }
+
     /// 调试面板切换穿行模式或无出口开关时实时同步：关掉无出口开关时立即解除死胡同/停驻遮挡。
     pub fn sync_window_pass_mode(&mut self, mode: WindowPassMode, allow_without_exit: bool) {
         if let Some(ref mut pass) = self.window_pass {

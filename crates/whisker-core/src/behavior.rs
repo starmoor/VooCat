@@ -52,6 +52,8 @@ use jump_arc::RecentSurfaces;
 pub use micro::{ActiveMicro, BlendMode, Envelope, MicroGroup, MicroId, MicroRunner, MicroSpec};
 pub use pass::{DEFAULT_ALLOW_PASS_WITHOUT_EXIT, OccluderStyle, WindowOccluder, WindowPassMode};
 use peek::PEEK_COOLDOWN_MS;
+pub use peek::PEEK_CUT_X;
+pub use poses::sample_preview_pose;
 pub use spec::{
     AmbientPolicy, BehaviorMask, BehaviorSpec, ChannelMask, FrameRateTier, GazeOverride,
     HeadingOwner, InterruptPolicy, LocomotionMode, Priority, SupportReq, can_interrupt,

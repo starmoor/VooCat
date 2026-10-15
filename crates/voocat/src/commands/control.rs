@@ -190,7 +190,7 @@ pub fn sim_cursor(opts: &Opts, json: bool) -> io::Result<i32> {
     finish(call(opts, request), json, |_| "已注入光标位置".to_string())
 }
 
-/// 测试用：模拟一次从当前光标处开始的左键拖动。
+/// 测试用：模拟一次从当前光标处开始的左键拖动；传 `--hold-ms` 可保持悬空指定毫秒后再松手。
 pub fn sim_drag(opts: &Opts, json: bool) -> io::Result<i32> {
     let dx: i64 = opts
         .number("dx")
@@ -200,11 +200,44 @@ pub fn sim_drag(opts: &Opts, json: bool) -> io::Result<i32> {
         .number("dy")
         .map_err(crate::cli::usage)?
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "sim-drag 需要 --dy"))?;
-    finish(
-        call(opts, json!({"cmd": "sim-drag", "dx": dx, "dy": dy})),
-        json,
-        |v| format!("拖动完成，窗口现在在 {} {}", v["x"], v["y"]),
-    )
+    let hold_ms: Option<u64> = opts.number("hold-ms").map_err(crate::cli::usage)?;
+    let mut req = json!({"cmd": "sim-drag", "dx": dx, "dy": dy});
+    if let Some(ms) = hold_ms {
+        if ms > 30_000 {
+            return Err(crate::cli::usage("--hold-ms 不能超过 30000 毫秒".into()));
+        }
+        req["hold_ms"] = json!(ms);
+    }
+    finish(call(opts, req), json, |v| {
+        if let Some(ms) = v["holding_ms"].as_u64() {
+            format!(
+                "拖动悬空中（{} ms 后松手），窗口在 {} {}",
+                ms, v["x"], v["y"]
+            )
+        } else {
+            format!("拖动完成，窗口现在在 {} {}", v["x"], v["y"])
+        }
+    })
+}
+
+/// 测试用：绕过冷却与概率强制触发单个微动作。
+pub fn sim_micro(id: Option<&str>, opts: &Opts, json: bool) -> io::Result<i32> {
+    let Some(raw) = id else {
+        return Err(crate::cli::usage(
+            "用法：voocat sim-micro <ear_twitch|scruff_struggle|held_curl|sneeze|stumble|tail_glance|dream_kick|keyboard_mash|groom_pause|ledge_dangle> [--variant N] [--id 实例]"
+                .into(),
+        ));
+    };
+    let Some(parsed) = whisker_core::behavior::MicroId::parse(raw) else {
+        return Err(crate::cli::usage(format!("未知微动作 {raw}")));
+    };
+    let mut req = json!({"cmd": "sim-micro", "id": parsed.as_str()});
+    if let Some(variant) = opts.number::<u8>("variant").map_err(crate::cli::usage)? {
+        req["variant"] = json!(variant);
+    }
+    finish(call(opts, req), json, |v| {
+        format!("已触发微动作 {}", v["micro"].as_str().unwrap_or("?"))
+    })
 }
 
 /// 测试用：注入一次前台窗口切换。
@@ -523,58 +556,4 @@ pub fn shot(opts: &Opts, json: bool) -> io::Result<i32> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn status_text_reads_the_rect_the_instance_reports() {
-        let v = json!({
-            "ok": true, "id": "cat-1", "pid": 7, "uptime_ms": 4000, "frames": 50,
-            "scale": 1.5, "click_through": true,
-            "rect": {"x": 100, "y": 200, "w": 288, "h": 288},
-            "memory": {"working_set_bytes": 4096, "private_bytes": 2048},
-            "session": {"id": 1, "interactive": true},
-            "log": "C:/x.log"
-        });
-        let text = status_text(&v);
-        assert!(text.contains("位置 100 200 尺寸 288 288"), "{text}");
-        assert!(text.contains("运行 4 秒 50 帧"), "{text}");
-        assert!(text.contains("工作集 4 KB 私有 2 KB"), "{text}");
-        // 内存查不到时也不该出现 null。
-        let mut broken = v.clone();
-        broken["memory"] = json!({ "error": "nope" });
-        assert!(status_text(&broken).contains("工作集 0 KB"));
-        assert!(!status_text(&broken).contains("null"));
-    }
-
-    #[test]
-    fn read_bounded_enforces_limit_and_utf8() {
-        let ok = read_bounded(&b"[1,2]"[..], 5, "--file").unwrap();
-        assert_eq!(ok, "[1,2]");
-        let over = read_bounded(&b"[1,23]"[..], 5, "--file").unwrap_err();
-        assert_eq!(over.kind(), io::ErrorKind::InvalidInput);
-        assert!(over.to_string().contains("上限"), "{over}");
-        let bad_utf8 = read_bounded(&[0xffu8, 0xfe][..], 8, "--file").unwrap_err();
-        assert_eq!(bad_utf8.kind(), io::ErrorKind::InvalidInput);
-        assert!(bad_utf8.to_string().contains("UTF-8"), "{bad_utf8}");
-        let missing =
-            load_sim_windows_json(Some("/nonexistent/voocat-sim-win.json"), None).unwrap_err();
-        assert_eq!(missing.kind(), io::ErrorKind::NotFound);
-    }
-
-    #[test]
-    fn sim_windows_file_reads_fixture_and_rejects_oversized() {
-        let dir = std::env::temp_dir().join(format!("voocat-sim-win-{}", std::process::id()));
-        let _ = std::fs::create_dir_all(&dir);
-        let good = dir.join("ok.json");
-        std::fs::write(&good, r#"[{"id":1,"x":0,"y":0,"w":100,"h":100}]"#).unwrap();
-        let (label, text) = load_sim_windows_json(good.to_str(), None).unwrap();
-        assert_eq!(label, "--file");
-        assert!(serde_json::from_str::<Value>(&text).unwrap().is_array());
-        let big = dir.join("big.json");
-        std::fs::write(&big, vec![b' '; whisker_platform::framing::MAX_LINE + 1]).unwrap();
-        let err = load_sim_windows_json(big.to_str(), None).unwrap_err();
-        assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-}
+mod tests;
