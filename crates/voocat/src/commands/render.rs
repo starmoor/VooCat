@@ -2,13 +2,13 @@
 
 use std::{io, path::PathBuf};
 
-use serde_json::json;
+use serde_json::{Value, json};
 use whisker_core::paths::display_path;
-use whisker_core::pose::Pose;
+use whisker_core::pose::{CAT_TOP, Pose};
 use whisker_render::{
     canvas::Canvas,
     cat::{self, Look},
-    frame::Frame,
+    frame::{Frame, FrameDiagnostics},
     props::{self, Package, Tag},
     text::Font,
 };
@@ -25,41 +25,74 @@ const PROPS: &[&str] = &["package", "tag", "can", "waves"];
 pub fn run(opts: &Opts, json: bool) -> io::Result<i32> {
     let out = PathBuf::from(opts.get("out").unwrap_or("voocat-render.png"));
     let scale = opts.scale().map_err(crate::cli::usage)?.unwrap_or(2.0);
-    let frame = match opts.get("prop") {
-        Some(prop) => render_prop(opts, prop, scale)?,
+    let (frame, bubble_overlap) = match opts.get("prop") {
+        Some(prop) => (render_prop(opts, prop, scale)?, None),
         None => match opts.get("say") {
             Some(text) => {
                 let font = Font::load_system()?;
-                whisker_render::scene::render(
+                let scene = whisker_render::scene::render(
                     &named_pose(opts.get("pose").unwrap_or("idle"))?,
                     &Look::orange(),
                     Some(text),
                     Some(&font),
                     scale,
-                )?
-                .frame
+                )?;
+                (scene.frame, Some(bubble_overlaps_cat(scene.bubble_tail)))
             }
-            None => cat::render(
-                &named_pose(opts.get("pose").unwrap_or("idle"))?,
-                &Look::orange(),
-                scale,
-            )
-            .ok_or_else(|| io::Error::other("渲染失败"))?,
+            None => (
+                cat::render(
+                    &named_pose(opts.get("pose").unwrap_or("idle"))?,
+                    &Look::orange(),
+                    scale,
+                )
+                .ok_or_else(|| io::Error::other("渲染失败"))?,
+                None,
+            ),
         },
     };
     write_png(&frame, &out)?;
-    let bounds = frame
-        .opaque_bounds()
-        .map(|(l, t, r, b)| json!([l, t, r, b]));
     if json {
+        let diag = frame.diagnostics();
         println!(
             "{}",
-            json!({"ok": true, "path": display_path(&out), "width": frame.width, "height": frame.height, "opaque_bounds": bounds})
+            render_json(&out, frame.width, frame.height, diag, bubble_overlap)
         );
     } else {
         println!("已输出 {}，{}x{}", out.display(), frame.width, frame.height);
     }
     Ok(0)
+}
+
+fn bubble_overlaps_cat(bubble_tail: Option<(f32, f32)>) -> bool {
+    bubble_tail.is_some_and(|(_, ty)| ty > CAT_TOP)
+}
+
+fn render_json(
+    out: &std::path::Path,
+    width: u32,
+    height: u32,
+    diag: FrameDiagnostics,
+    bubble_overlap: Option<bool>,
+) -> Value {
+    let margins = diag
+        .margins
+        .map(|[l, t, r, b]| json!({"left": l, "top": t, "right": r, "bottom": b}));
+    let [cl, ct, cr, cb] = diag.clipped;
+    json!({
+        "ok": true,
+        "path": display_path(out),
+        "width": width,
+        "height": height,
+        "opaque_bounds": diag.opaque_bounds,
+        "margins": margins,
+        "clipped": {"left": cl, "top": ct, "right": cr, "bottom": cb},
+        "is_clipped": diag.is_clipped,
+        "opaque_pixels": diag.opaque_pixels,
+        "total_pixels": diag.total_pixels,
+        "fill_ratio": (diag.fill_ratio * 1_000_000.0).round() / 1_000_000.0,
+        "empty": diag.empty,
+        "bubble_overlap": bubble_overlap,
+    })
 }
 
 /// 把一个道具在一段动作里的样子并排画出来，用来在 Mac 上看效果。
@@ -506,4 +539,41 @@ fn named_pose(name: &str) -> io::Result<Pose> {
             ));
         }
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn render_json_reports_diagnostics_and_bubble_overlap() {
+        let mut frame = Frame::empty(10, 8);
+        frame.rgba[(2 * 10 + 1) * 4 + 3] = 255;
+        frame.rgba[(5 * 10 + 9) * 4 + 3] = 255;
+        let v = render_json(
+            std::path::Path::new("out.png"),
+            frame.width,
+            frame.height,
+            frame.diagnostics(),
+            Some(bubble_overlaps_cat(Some((96.0, CAT_TOP + 2.0)))),
+        );
+        assert_eq!(v["ok"], true);
+        assert_eq!(v["opaque_bounds"], json!([1, 2, 9, 5]));
+        assert_eq!(
+            v["margins"],
+            json!({"left": 1, "top": 2, "right": 0, "bottom": 2})
+        );
+        assert_eq!(
+            v["clipped"],
+            json!({"left": false, "top": false, "right": true, "bottom": false})
+        );
+        assert_eq!(v["is_clipped"], true);
+        assert_eq!(v["opaque_pixels"], 2);
+        assert_eq!(v["total_pixels"], 80);
+        assert_eq!(v["fill_ratio"], 0.025);
+        assert_eq!(v["empty"], false);
+        assert_eq!(v["bubble_overlap"], true);
+        assert!(!bubble_overlaps_cat(Some((96.0, CAT_TOP))));
+        assert!(!bubble_overlaps_cat(None));
+    }
 }
