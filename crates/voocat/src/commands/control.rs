@@ -375,7 +375,14 @@ pub fn sim_windows(opts: &Opts, json: bool) -> io::Result<i32> {
         if !parsed.is_array() {
             return Err(crate::cli::usage(format!("{label} 必须是窗口对象数组")));
         }
-        json!({"cmd": "sim-windows", "windows": parsed})
+        let req = json!({"cmd": "sim-windows", "windows": parsed});
+        let limit = whisker_platform::framing::MAX_LINE;
+        if req.to_string().len() > limit {
+            return Err(crate::cli::usage(format!(
+                "{label} 封装后超过控制通道 {limit} 字节上限"
+            )));
+        }
+        req
     };
     finish(call(opts, request), json, |v| {
         if v["cleared"].as_bool().unwrap_or(false) {

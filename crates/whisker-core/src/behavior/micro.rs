@@ -387,21 +387,36 @@ impl MicroRunner {
 
     /// 若当前微动作需要临时定向视线，返回折算到 `Pose::gaze_x` 约定后的 `Some(GazeOverride)`。
     pub fn gaze_override(&self, facing_left: bool, hind_antenna: f32) -> Option<GazeOverride> {
-        let active = self.expressive_slot?;
-        if active.weight() <= 0.15 {
-            return None;
+        if let Some(active) = self.expressive_slot
+            && active.weight() > 0.15
+        {
+            match active.id {
+                MicroId::TailGlance => {
+                    return Some(GazeOverride::Fixed(
+                        local_to_pose_gaze_x(-0.88, facing_left, hind_antenna),
+                        0.35,
+                    ));
+                }
+                MicroId::GroomPause => {
+                    return Some(GazeOverride::Fixed(
+                        local_to_pose_gaze_x(0.82, facing_left, hind_antenna),
+                        -0.10,
+                    ));
+                }
+                _ => {}
+            }
         }
-        match active.id {
-            MicroId::TailGlance => Some(GazeOverride::Fixed(
-                local_to_pose_gaze_x(-0.88, facing_left, hind_antenna),
-                0.35,
-            )),
-            MicroId::GroomPause => Some(GazeOverride::Fixed(
-                local_to_pose_gaze_x(0.82, facing_left, hind_antenna),
-                -0.10,
-            )),
-            _ => None,
+        if let Some(active) = self.detail_slot
+            && active.id == MicroId::LedgeDangle
+            && active.variant % 3 == 1
+            && active.weight() > 0.15
+        {
+            return Some(GazeOverride::Fixed(
+                local_to_pose_gaze_x(0.35, facing_left, hind_antenna),
+                0.65,
+            ));
         }
+        None
     }
 
     /// 将当前活跃微动作叠加到 `Pose` 上（应在 `Pose::sanitized()` 之前调用）。

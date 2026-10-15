@@ -148,31 +148,22 @@ fn is_near_window_ledge_checks_work_floor_and_scaled_margin() {
         scale,
         Some(terrain.work_floor().id),
     );
-    assert!(!is_near_window_ledge(&wf_ctx));
+    assert!(!is_near_window_ledge(&wf_ctx, true));
+    assert!(!is_near_window_ledge(&wf_ctx, false));
 
-    // 窗顶距左安全边正好等于 16px * scale -> 命中。
+    // 窗顶距左安全边正好等于 16px * scale：面左命中，背对（面右）不命中。
     let at_edge_pos = foot_to_win(Point::new(plat.safe_l + margin, plat.y), &size, scale);
     let at_edge = Rect::new(at_edge_pos.x, at_edge_pos.y, size.w, size.h);
-    assert!(is_near_window_ledge(&make_ctx(
-        &perception,
-        &terrain,
-        work,
-        at_edge,
-        scale,
-        Some(plat.id),
-    )));
+    let left_ctx = make_ctx(&perception, &terrain, work, at_edge, scale, Some(plat.id));
+    assert!(is_near_window_ledge(&left_ctx, true));
+    assert!(!is_near_window_ledge(&left_ctx, false));
 
-    // 窗顶距右安全边正好等于 16px * scale -> 命中。
+    // 窗顶距右安全边正好等于 16px * scale：面右命中，背对（面左）不命中。
     let at_right_pos = foot_to_win(Point::new(plat.safe_r - margin, plat.y), &size, scale);
     let at_right = Rect::new(at_right_pos.x, at_right_pos.y, size.w, size.h);
-    assert!(is_near_window_ledge(&make_ctx(
-        &perception,
-        &terrain,
-        work,
-        at_right,
-        scale,
-        Some(plat.id),
-    )));
+    let right_ctx = make_ctx(&perception, &terrain, work, at_right, scale, Some(plat.id));
+    assert!(is_near_window_ledge(&right_ctx, false));
+    assert!(!is_near_window_ledge(&right_ctx, true));
 
     // 窗顶居中（超过 16px * scale）-> 不命中。
     let mid_pos = foot_to_win(
@@ -181,14 +172,9 @@ fn is_near_window_ledge_checks_work_floor_and_scaled_margin() {
         scale,
     );
     let mid = Rect::new(mid_pos.x, mid_pos.y, size.w, size.h);
-    assert!(!is_near_window_ledge(&make_ctx(
-        &perception,
-        &terrain,
-        work,
-        mid,
-        scale,
-        Some(plat.id),
-    )));
+    let mid_ctx = make_ctx(&perception, &terrain, work, mid, scale, Some(plat.id));
+    assert!(!is_near_window_ledge(&mid_ctx, true));
+    assert!(!is_near_window_ledge(&mid_ctx, false));
 }
 
 #[test]
@@ -207,6 +193,16 @@ fn ledge_dangle_poses_modify_pose_and_stay_finite() {
         assert_ne!(pose, base, "variant {variant} 应产生可见姿态偏移");
         assert!(pose.head_tilt.is_finite() && pose.body_tilt.is_finite());
         assert!(pose.leg_dx[0].is_finite() && pose.tail_wag.is_finite());
-        assert!(pose.gaze_y.is_finite() && (-1.0..=1.0).contains(&pose.gaze_y));
+        assert_eq!(pose.gaze_y, base.gaze_y, "视线应统一走 gaze_override");
     }
+    let mut runner = MicroRunner::new(1);
+    runner.detail_slot = Some(ActiveMicro {
+        id: MicroId::LedgeDangle,
+        elapsed_ms: 500,
+        variant: 1,
+    });
+    assert!(matches!(
+        runner.gaze_override(false, 0.0),
+        Some(crate::gaze::GazeOverride::Fixed(_, y)) if y > 0.5
+    ));
 }

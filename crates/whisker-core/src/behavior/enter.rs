@@ -18,8 +18,8 @@ const YAWN_CUE: SpeechCue = SpeechCue {
 /// 站在 `WindowTop` 上触发窗边微动作的距安全边最大距离（逻辑像素）。
 pub(super) const LEDGE_MICRO_MARGIN_PX: f32 = 16.0;
 
-/// 判断当前是否站在 `WindowTop` 平台且脚底距左右安全边 `<= 16px * scale`。
-pub(super) fn is_near_window_ledge(ctx: &Context) -> bool {
+/// 判断当前是否站在 `WindowTop` 平台、脚底距某一侧安全边 `<= 16px * scale` 且猫正面向该悬空侧。
+pub(super) fn is_near_window_ledge(ctx: &Context, facing_left: bool) -> bool {
     let Some(cur) = try_current_platform(ctx) else {
         return false;
     };
@@ -36,10 +36,9 @@ pub(super) fn is_near_window_ledge(ctx: &Context) -> bool {
         return false;
     }
     let margin = crate::terrain::scale_px(LEDGE_MICRO_MARGIN_PX, ctx.scale);
-    let dist = foot_x
-        .saturating_sub(cur.safe_l)
-        .min(cur.safe_r.saturating_sub(foot_x));
-    dist <= margin
+    let near_left = foot_x.saturating_sub(cur.safe_l) <= margin;
+    let near_right = cur.safe_r.saturating_sub(foot_x) <= margin;
+    (near_left && facing_left) || (near_right && !facing_left)
 }
 
 impl BehaviorState {
@@ -55,6 +54,7 @@ impl BehaviorState {
         );
         let idle_wait = if matches!(self.current, Behavior::Pounce | Behavior::Drop)
             && self.recent_embarrassed(now)
+            && self.runner.cooldowns.is_action_ready(Behavior::Groom, now)
         {
             1_000 + self.next_rand() % 2_000
         } else {
@@ -241,7 +241,7 @@ impl BehaviorState {
         let host = self.current;
         let host_elapsed = self.runner.active.elapsed_ms(now);
         let recent_pet = modulate::within_ms(self.last_pet_at, now, modulate::VARIETY_WINDOW_MS);
-        let near_window_ledge = is_near_window_ledge(ctx);
+        let near_window_ledge = is_near_window_ledge(ctx, self.facing_left);
         let tick = self.micros.tick(
             &micro::MicroContext {
                 host,

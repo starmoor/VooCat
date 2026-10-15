@@ -224,7 +224,11 @@ pub(super) const SPECS: [MicroSpec; MICRO_COUNT] = [
         group: MicroGroup::Detail,
         hosts: BehaviorMask::of(Behavior::Idle).union(BehaviorMask::of(Behavior::Watch)),
         min_host_elapsed_ms: 800,
-        channels: ChannelMask::PAWS.union(ChannelMask::HEAD),
+        channels: ChannelMask::BODY
+            .union(ChannelMask::HEAD)
+            .union(ChannelMask::TAIL)
+            .union(ChannelMask::PAWS)
+            .union(ChannelMask::GAZE),
         base_rate_per_sec: 0.22,
         cooldown_ms: 6000,
         envelope: Envelope {

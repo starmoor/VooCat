@@ -10,8 +10,8 @@ use crate::{
 
 use super::{
     ActionPayload, ActionWeights, AmbientAction, Behavior, BehaviorState, Context,
-    EMBARRASS_GROOM_BOOST, EMBARRASS_GROOM_WINDOW_MS, GroomStyle, HIGH_DROP_LOGICAL_PX, PlanStep,
-    StepFail, WindowPassMode,
+    EMBARRASS_GROOM_BOOST, EMBARRASS_GROOM_WINDOW_MS, GROOM_COOLDOWN_MS, GroomStyle,
+    HIGH_DROP_LOGICAL_PX, IDLE_MIN_MS, PlanStep, StepFail, WindowPassMode,
 };
 
 fn base_ctx<'a>(
@@ -153,4 +153,31 @@ fn high_drop_sets_embarrassed_and_low_drop_does_not() {
 
     assert!(!run_drop(HIGH_DROP_LOGICAL_PX as i32));
     assert!(run_drop(HIGH_DROP_LOGICAL_PX as i32 + 40));
+}
+
+#[test]
+fn enter_idle_keeps_normal_wait_when_groom_is_on_cooldown() {
+    let work = Rect::new(0, 0, 1920, 1040);
+    let size = Rect::new(0, 0, 192, 288);
+    let fy = floor_y(&work, &size);
+    let mut b = BehaviorState::new(Point::new(400, fy), 5);
+    let now = MonoMs(50_000);
+    b.current = Behavior::Pounce;
+    b.last_embarrassed_at = Some(now);
+    b.runner
+        .cooldowns
+        .set_action_cooldown(Behavior::Groom, now, GROOM_COOLDOWN_MS);
+    b.enter_idle(now);
+    let wait_cd = b.runner.active.deadline.unwrap().0 - now.0;
+    assert!(wait_cd >= IDLE_MIN_MS, "冷却期不应缩短发呆：{wait_cd}");
+
+    let later = MonoMs(now.0 + GROOM_COOLDOWN_MS + 100);
+    b.current = Behavior::Pounce;
+    b.last_embarrassed_at = Some(later);
+    b.enter_idle(later);
+    let wait_ready = b.runner.active.deadline.unwrap().0 - later.0;
+    assert!(
+        (1_000..3_000).contains(&wait_ready),
+        "就绪期应缩短：{wait_ready}"
+    );
 }

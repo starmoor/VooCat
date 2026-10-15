@@ -187,7 +187,6 @@ pub(super) fn apply_micro(active: ActiveMicro, pose: &mut Pose) {
                 pose.head_tilt += 7.5 * w;
                 pose.body_tilt += 4.0 * w;
                 pose.leg_dx[0] += 2.2 * dip;
-                pose.gaze_y = (pose.gaze_y + 0.55 * w).clamp(-1.0, 1.0);
             }
             _ => {
                 let sway = (u * PI * 4.0).sin() * w;

@@ -259,7 +259,7 @@ Idle --[冷却已过 & 同屏 900px 内最近 peer]--> Greet(Peer { id, head }) 
 | `dream_kick` | Expressive | `Sleep`（中段随机，≥30s） | 闭眼不唤醒，前爪/后腿或尾尖小幅抽动两下（约 0.7s） | 无 |
 | `keyboard_mash` | Expressive | `Type` | 敲键盘频率翻倍、双爪同时拍打、头跟着左右晃（约 1.2s） | 偶发 `type_mash` |
 | `groom_pause` | Expressive | `Groom`（中段随机，≥2s） | 举着前爪停在半空、瞪大圆眼盯向一侧呆住 1s 后继续舔 | 极低概率 `groom_pause` |
-| `ledge_dangle` | Detail | `Idle`, `Watch`（≥0.8s，站在 `WindowTop` 且距安全边 ≤16px） | 3 种变体：前爪悬空轻摆、探头下望、双爪交替轻拍（约 1.4s，离边即收） | 无 |
+| `ledge_dangle` | Detail | `Idle`, `Watch`（≥0.8s，站在 `WindowTop`、距安全边 ≤16px 且面向该侧） | 3 种变体：前爪悬空轻摆、探头下望（经 `gaze_override` 定向）、双爪交替轻拍（约 1.4s，离边即收） | 无 |
 
 ### 4.4 L3：并行子系统与 `SpeechGate`
 
@@ -349,7 +349,7 @@ Idle --[冷却已过 & 同屏 900px 内最近 peer]--> Greet(Peer { id, head }) 
 | `tail_glance` | `1.0 + 0.40*curious + 0.25*lively` | `happiness < 40` × `0.3` |
 | `stumble` | `1.0 + 0.20*lively` | `ChaseCursor`/`ChasePeer` 下 × `2.0`；`weight > 70` × `1.3` |
 | `keyboard_mash` | `1.0 + 0.35*lively` | `perception.activity > 0.75` × `2.0` |
-| `ledge_dangle` | `1.0 + 0.35*curious + 0.20*chill`（上限 `1.5`） | 仅 `near_window_ledge` 为真时生效，否则 × `0.0` |
+| `ledge_dangle` | `1.0 + 0.35*curious + 0.20*chill` | 仅 `near_window_ledge`（面向窗缘）为真时 `f_needs = 1.5`（总乘积沿用 `clamp_mod` 上限 `3.0`），否则 × `0.0` |
 | `ChaseCursor` / `Jump`（R9c） | `1.0 + 0.30*lively` | `hunger >= 70` 或 `thirst >= 75` × `0.6` |
 
 ### 5.5 统一 `stats::Action` 与 `Behavior` 的映射
