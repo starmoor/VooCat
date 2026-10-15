@@ -168,6 +168,25 @@ fn exit_codes_follow_the_contract() {
     ])
     .unwrap_err();
     assert!(err_both.contains("用法"), "{err_both}");
+    let err_wf = dispatch(&[
+        "sim-windows".into(),
+        "--windows".into(),
+        "[]".into(),
+        "--file".into(),
+        "-".into(),
+    ])
+    .unwrap_err();
+    assert!(err_wf.contains("用法"), "{err_wf}");
+    let err_fc = dispatch(&[
+        "sim-windows".into(),
+        "--file".into(),
+        "-".into(),
+        "--clear".into(),
+    ])
+    .unwrap_err();
+    assert!(err_fc.contains("用法"), "{err_fc}");
+    let stdin_opts = Opts::parse(&["--file", "-"], &["id", "windows", "file"], &["clear"]).unwrap();
+    assert_eq!(stdin_opts.get("file"), Some("-"));
 }
 
 fn collect_non_test_rs(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {

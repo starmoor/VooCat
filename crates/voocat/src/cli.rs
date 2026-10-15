@@ -31,7 +31,7 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   sim-session         测试用：注入锁屏等事件，--what lock|unlock|connect|disconnect|suspend|resume|boot [--ago-ms 毫秒]
   sim-clock           测试用：把时区偏移整个换成 --offset-secs 秒，28800 是北京时间 [--secs 600]
   sim-password        测试用：注入密码框焦点信号，on|off [--id 实例]
-  sim-windows         测试用：注入可见窗口列表（Z 序从前到后）或清除，--windows JSON数组 | --clear [--id 实例]
+  sim-windows         测试用：注入可见窗口列表（Z 序从前到后）或清除，--windows JSON数组 | --file <路径|-> | --clear [--id 实例]
   sim-jump            测试用：无视 1200ms 稳定门控发起多跳连续跳跃（默认最多 4 跳，调试面板可调至 6 跳），[--target 窗口ID，0表地面] [--id 实例]
   sim-onboard         测试用：启动或跳转开箱幕次，[--act package|flee|calm|nameplate|call|settle] [--replay]
   sim-text            测试用：向第三幕铭牌注入输入，[--text 字] [--confirm] [--focus] [--skip]
@@ -478,7 +478,7 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
         }
         Some("sim-windows") => run_command(
             commands::control::sim_windows,
-            &Opts::parse(&tail, &["id", "windows"], &["clear"])?,
+            &Opts::parse(&tail, &["id", "windows", "file"], &["clear"])?,
             json,
         ),
         Some("sim-jump") => run_command(

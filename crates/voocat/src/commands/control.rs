@@ -1,6 +1,12 @@
 //! status、stop、shot、frame 与 sim-*：命令行通过控制通道和运行中的实例对话。sim-* 是测试用的注入。协议见 `runtime::control`。
 
-use std::{io, sync::mpsc, thread, time::Duration};
+use std::{
+    fs::File,
+    io::{self, Read},
+    sync::mpsc,
+    thread,
+    time::Duration,
+};
 
 use serde_json::{Value, json};
 
@@ -316,22 +322,58 @@ pub fn sim_password(state: Option<&str>, opts: &Opts, json: bool) -> io::Result<
     )
 }
 
+/// 按控制通道单行帧上限（64 KiB）有界读取 UTF-8 文本，超出直接拒收。
+fn read_bounded(reader: impl Read, limit: usize, label: &str) -> io::Result<String> {
+    let mut buf = Vec::new();
+    reader
+        .take((limit as u64).saturating_add(1))
+        .read_to_end(&mut buf)
+        .map_err(|e| io::Error::new(e.kind(), format!("读取 {label} 失败：{e}")))?;
+    if buf.len() > limit {
+        return Err(crate::cli::usage(format!("{label} 超过 {limit} 字节上限")));
+    }
+    String::from_utf8(buf).map_err(|e| crate::cli::usage(format!("{label} 不是合法 UTF-8：{e}")))
+}
+
+fn load_sim_windows_json(
+    file: Option<&str>,
+    raw: Option<&str>,
+) -> io::Result<(&'static str, String)> {
+    if let Some(path) = file {
+        let limit = whisker_platform::framing::MAX_LINE;
+        let text = if path == "-" {
+            read_bounded(io::stdin().lock(), limit, "--file stdin")?
+        } else {
+            let f = File::open(path)
+                .map_err(|e| io::Error::new(e.kind(), format!("打不开 --file {path}：{e}")))?;
+            read_bounded(f, limit, "--file")?
+        };
+        Ok(("--file", text))
+    } else {
+        Ok(("--windows", raw.unwrap_or_default().to_string()))
+    }
+}
+
 /// 测试用：注入可见窗口列表（Z 序从前到后）或清除注入。
 pub fn sim_windows(opts: &Opts, json: bool) -> io::Result<i32> {
     let clear = opts.has("clear");
     let raw = opts.get("windows");
-    if clear == raw.is_some() {
+    let file = opts.get("file");
+    let chosen = usize::from(clear) + usize::from(raw.is_some()) + usize::from(file.is_some());
+    if chosen != 1 {
         return Err(crate::cli::usage(
-            "用法：voocat sim-windows (--windows JSON数组 | --clear) [--id 实例]".into(),
+            "用法：voocat sim-windows (--windows JSON数组 | --file <路径|-> | --clear) [--id 实例]"
+                .into(),
         ));
     }
     let request = if clear {
         json!({"cmd": "sim-windows", "clear": true})
     } else {
-        let parsed: serde_json::Value = serde_json::from_str(raw.unwrap_or_default())
-            .map_err(|e| crate::cli::usage(format!("--windows 不是合法 JSON：{e}")))?;
+        let (label, text) = load_sim_windows_json(file, raw)?;
+        let parsed: serde_json::Value = serde_json::from_str(&text)
+            .map_err(|e| crate::cli::usage(format!("{label} 不是合法 JSON：{e}")))?;
         if !parsed.is_array() {
-            return Err(crate::cli::usage("--windows 必须是窗口对象数组".into()));
+            return Err(crate::cli::usage(format!("{label} 必须是窗口对象数组")));
         }
         json!({"cmd": "sim-windows", "windows": parsed})
     };
@@ -496,5 +538,36 @@ mod tests {
         broken["memory"] = json!({ "error": "nope" });
         assert!(status_text(&broken).contains("工作集 0 KB"));
         assert!(!status_text(&broken).contains("null"));
+    }
+
+    #[test]
+    fn read_bounded_enforces_limit_and_utf8() {
+        let ok = read_bounded(&b"[1,2]"[..], 5, "--file").unwrap();
+        assert_eq!(ok, "[1,2]");
+        let over = read_bounded(&b"[1,23]"[..], 5, "--file").unwrap_err();
+        assert_eq!(over.kind(), io::ErrorKind::InvalidInput);
+        assert!(over.to_string().contains("上限"), "{over}");
+        let bad_utf8 = read_bounded(&[0xffu8, 0xfe][..], 8, "--file").unwrap_err();
+        assert_eq!(bad_utf8.kind(), io::ErrorKind::InvalidInput);
+        assert!(bad_utf8.to_string().contains("UTF-8"), "{bad_utf8}");
+        let missing =
+            load_sim_windows_json(Some("/nonexistent/voocat-sim-win.json"), None).unwrap_err();
+        assert_eq!(missing.kind(), io::ErrorKind::NotFound);
+    }
+
+    #[test]
+    fn sim_windows_file_reads_fixture_and_rejects_oversized() {
+        let dir = std::env::temp_dir().join(format!("voocat-sim-win-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let good = dir.join("ok.json");
+        std::fs::write(&good, r#"[{"id":1,"x":0,"y":0,"w":100,"h":100}]"#).unwrap();
+        let (label, text) = load_sim_windows_json(good.to_str(), None).unwrap();
+        assert_eq!(label, "--file");
+        assert!(serde_json::from_str::<Value>(&text).unwrap().is_array());
+        let big = dir.join("big.json");
+        std::fs::write(&big, vec![b' '; whisker_platform::framing::MAX_LINE + 1]).unwrap();
+        let err = load_sim_windows_json(big.to_str(), None).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
