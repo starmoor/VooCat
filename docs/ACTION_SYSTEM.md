@@ -9,7 +9,7 @@
 R9b、R9c 与 R9d 窗后探头/穿行已落地，动作系统已收敛为五层管线：
 
 - **主行为与类型安全负载**：`Behavior` 已拆分为 17 种语义态（含 `ChaseCursor`/`ChasePeer`、`Held`/`Drop`/`Groom`/`Yawn`、`Jump`、`Peek`），由静态 `BehaviorSpec` 与枚举负载 `ActionPayload` 承载，消除僵尸字段。
-- **双槽位微动作与权重调度**：`MicroRunner` 以帧率无关泊松竞争驱动 9 个内置微动作，主行为与微动作均接入 `Personality` 与 `Needs` 调制（开发期可由 `behavior/weights.rs` 开关锁定基准权重）。
+- **双槽位微动作与权重调度**：`MicroRunner` 以帧率无关泊松竞争驱动 10 个内置微动作，主行为与微动作均接入 `Personality` 与 `Needs` 调制（开发期可由 `behavior/weights.rs` 开关锁定基准权重）。
 - **单一推进点与单轨骨骼平滑**：`Observe`/`Tick` 收敛到单一 `ActionRunner::step_actions`（同 `mono` 不双倍步进），移除旧 `smoothed_pose`，统一由 `RigPose::from_pose -> RigBlender` 完成弹簧混合与 2.5D 错峰转身。
 - **仍待后续轮次扩展**：`Eat`/`Drink`/`Petted`/`Snack` 独立短动作表现（当前仅 `Stretch` 映射动画，其余保留数值与轻冲量）。
 
@@ -246,7 +246,7 @@ Idle --[冷却已过 & 同屏 900px 内最近 peer]--> Greet(Peer { id, head }) 
 - **宿主切换处理**：当 `ActiveAction.behavior` 改变且不在活跃 `MicroAction` 的 `hosts` 中时，该槽位立即清除（因为 L4 的 `RigBlender` 会在数帧内通过弹簧平滑吸收骨骼变化，无需额外保留过期状态；若涉及 `eye_open` 等离散字段，则由新主动作立刻接管，避免“落地后还停在愣住”）。
 - **包络推进**：每拍按 `elapsed_ms` 计算 `w in [0.0, 1.0]`（`attack` 线性升、`hold` 保持 1、`release` 线性降），`apply(elapsed_ms, w, &mut pose)` 全部在 `Pose::sanitized()` 之前执行。
 
-**R9b 内置 9 个 `MicroAction` 清单（从原 `ROADMAP.md` 迁入并对齐 `MicroSpec`）**：
+**内置 10 个 `MicroAction` 清单（R9b 9 个 + R9d 新增 `ledge_dangle`，对齐 `MicroSpec`）**：
 
 | ID | 槽位 | 宿主主行为 | 姿态叠加表现 | 伴随台词 |
 |---|---|---|---|---|
@@ -259,6 +259,7 @@ Idle --[冷却已过 & 同屏 900px 内最近 peer]--> Greet(Peer { id, head }) 
 | `dream_kick` | Expressive | `Sleep`（中段随机，≥30s） | 闭眼不唤醒，前爪/后腿或尾尖小幅抽动两下（约 0.7s） | 无 |
 | `keyboard_mash` | Expressive | `Type` | 敲键盘频率翻倍、双爪同时拍打、头跟着左右晃（约 1.2s） | 偶发 `type_mash` |
 | `groom_pause` | Expressive | `Groom`（中段随机，≥2s） | 举着前爪停在半空、瞪大圆眼盯向一侧呆住 1s 后继续舔 | 极低概率 `groom_pause` |
+| `ledge_dangle` | Detail | `Idle`, `Watch`（≥0.8s，站在 `WindowTop` 且距安全边 ≤16px） | 3 种变体：前爪悬空轻摆、探头下望、双爪交替轻拍（约 1.4s，离边即收） | 无 |
 
 ### 4.4 L3：并行子系统与 `SpeechGate`
 
@@ -341,13 +342,14 @@ Idle --[冷却已过 & 同屏 900px 内最近 peer]--> Greet(Peer { id, head }) 
 | 目标行为 / 微动作 | `Personality` 调制 | `Needs` / 上下文调制 |
 |---|---|---|
 | `Walk`（散步） / `Jump`（R9c） | `1.0 + 0.45*lively - 0.35*chill` | `fatigue > 60` × `0.4`；`weight > 70` × `0.7` |
-| `Groom` | `1.0 + 0.25*chill` | 刚完成 `Sleep`/`Eat`/`Drop` 后 60s 内 × `1.8` |
+| `Groom` | `1.0 + 0.25*chill` | 刚完成 `Sleep`/`Eat`/`Drop` 后 60s 内 × `1.8`；`Pounce` 结束或落差 `> 180px` 后 10s 内 × `2.8` 且锁定 `FacePaw`（入 `Groom` 后清除） |
 | `Yawn` | `1.0 + 0.35*chill - 0.20*lively` | `fatigue >= 50` 线性增至 × `1.8` |
 | `scruff_struggle` | `1.0 + 0.45*lively - 0.35*affectionate - 0.25*chill` | `happiness < 40` 或 `fatigue > 65` × `1.6`；刚摸头 60s 内 × `0.3` |
 | `held_curl` | `1.0 + 0.45*affectionate + 0.35*chill - 0.25*lively` | `happiness >= 70` × `1.5` |
 | `tail_glance` | `1.0 + 0.40*curious + 0.25*lively` | `happiness < 40` × `0.3` |
 | `stumble` | `1.0 + 0.20*lively` | `ChaseCursor`/`ChasePeer` 下 × `2.0`；`weight > 70` × `1.3` |
 | `keyboard_mash` | `1.0 + 0.35*lively` | `perception.activity > 0.75` × `2.0` |
+| `ledge_dangle` | `1.0 + 0.35*curious + 0.20*chill`（上限 `1.5`） | 仅 `near_window_ledge` 为真时生效，否则 × `0.0` |
 | `ChaseCursor` / `Jump`（R9c） | `1.0 + 0.30*lively` | `hunger >= 70` 或 `thirst >= 75` × `0.6` |
 
 ### 5.5 统一 `stats::Action` 与 `Behavior` 的映射
@@ -390,8 +392,8 @@ behavior/pass.rs        // 不可跳高窗的窗后穿行/遮挡与多窗连穿�
 behavior/peek.rs        // 窗后探头（US-9）
 behavior/poses.rs       // 主动作 Pose 曲线（含 FacePaw/HindLeg 舔毛、Yawn、Held、Drop、Peek）
 behavior/micro.rs       // MicroId、MicroRunner（双槽位泊松竞争与包络）
-behavior/micro_specs.rs // 9 个微动作的静态 MicroSpec 表与编译期索引校验
-behavior/micro_poses.rs // 9 个微动作的 Pose 叠加与覆写曲线
+behavior/micro_specs.rs // 10 个微动作的静态 MicroSpec 表与编译期索引校验
+behavior/micro_poses.rs // 10 个微动作的 Pose 叠加与覆写曲线
 behavior/wander.rs      // WanderFrequency 与落点抽样
 behavior/geom.rs        // 平滑插值、步态周期、局部视线翻转与亚像素步进（safe_scale/floor_y 位于 crate::geom）
 behavior/tests.rs       // 主行为与调度单元测试

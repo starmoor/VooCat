@@ -8,8 +8,6 @@
 
 | 编号 | 想法 | 优先级 | 工作量 | 涉及模块 / 说明 |
 |---|---|---|---|---|
-| ID-01 | 窗边垂腿 / 探爪微动作 | P1 | S | `whisker-core::behavior`；R9c 站在 `WindowTop` 时若距安全边 `<= 16px`，提高 `Detail` 槽位垂腿摇晃或低头张望微动作权重，增强“真的坐在窗口上”的实感。 |
-| ID-02 | 扑空 / 高处摔落后尴尬理毛 | P1 | S | `whisker-core::behavior::select`；`Pounce` 结束或高落差 `Drop` 落地后短窗内（~10s）提高 `Groom(FacePaw)` 权重，还原真猫“假装无事发生”的经典反应。 |
 | ID-03 | 昼夜节律与作息偏好 | P2 | M | `whisker-core::behavior`、`mind.rs`；按本地时段轻度调制 `awake_budget_ms`、打哈欠频率与 `default-lines` 问候语气（深夜更易犯困、清晨更活泼），保持 `MonoMs`/`UnixMs` 边界清晰。 |
 | ID-04 | 番茄钟陪伴模式 | P2 | M | `whisker-core::mind`、`voocat`；可选 25/5 或 50/10 专注计时，专注期自动切入低打扰安静态（偶发抬头或陪敲键盘），休息点伸懒腰并弹轻量提醒。 |
 | ID-05 | 每日使用回顾小结 | P2 | M | `voocat::commands::usage`、`runtime::brain`；基于现有按天 JSONL 焦点记录，在傍晚或手动触发时生成一句有猫味的今日总结（无大模型时退回规则模板）。 |
@@ -42,17 +40,19 @@
 | ID-17 | `#[cfg(test)]` 确定性回放统计钩子 | P2 | S | `whisker-core::behavior`；在 `BehaviorState` 提供测试期计数快照（各主行为/微动作触发次数与 `Flavor` 命中率），让长时泊松分布与防乒乓测试直接断言而非反复解析日志。 |
 | ID-18 | `render --pose` 复用内核采样器与多帧条带 | P1 | S | `voocat::commands::render`、`whisker-core::behavior`；最小前置先用跨 crate 单测锚定关键字段（`dangle`、`body_squash`、`hind_antenna`、`tongue_out`、`leg_lift`，误差 `< 1e-3`），再暴露薄采样入口消除手工复制公式漂移，并支持 `--pose ... --frames N` 输出动作条带。 |
 | ID-19 | `sim-drag --hold-ms` 与 `sim-micro` 注入命令 | P1 | S | `voocat::runtime::control`、`commands::control`；让 `sim-drag` 可保持悬空指定时长（便于 Windows 真机截图验 `Held` 与 `ScruffStruggle`），新增 `sim-micro <id>` 强制触发单个微动作。 |
-| ID-20 | `voocat render` 非透明包围盒与裁切自动诊断 | P1 | S | `voocat::commands::render`、`whisker-render::frame`；增加 `--json` 统计输出（扫描已渲染 RGBA 像素，零新依赖），报告非透明包围盒、四边留白像素（`= 0` 标裁切）、有效占比及气泡/猫体区重叠标志，无须基线图即可自动发现裁切或空白帧。 |
 | ID-21 | `voocat doctor --json` 一键脱敏排障快照 | P2 | S | `voocat::commands`、`crash.rs`；汇总 `status`、`mod list`、脱敏后 `settings`/`llm`（严禁输出 API key 与原文路径/标题）、最近日志与崩溃报告尾部及会话/DPI 信息，输出单行 JSON（或复用 `flate2` 打 zip），方便单 exe 用户（ADR-011）排障。 |
 | ID-22 | `voocat dump-terrain` 脱敏桌面地形快照录制 | P2 | S | `voocat::commands`、`whisker-core::terrain`；把 `visible_windows()` 输出脱敏（去掉 `title` 与完整路径，仅留 `id/pid/rect/minimized/fullscreen/category`）连同 `monitor.work` 与 DPI 导出为兼容 `sim-windows` 的 JSON fixture，把 Electron/UWP/多屏/画中画等真机差异沉淀为离线回归测试。 |
 | ID-23 | 静态 SVG 地形诊断图导出 | P3 | S | `xtask` 或 `voocat` 调试命令；零新依赖输出叠加 `area`、`occluders`、`raw_l..raw_r`、`safe_l..safe_r`、`min_jump_y` 与 `area_bottom_limit` 的静态 SVG，快速排查顶空不足、未稳定、1px 遮挡或超出跳跃包络等原因。 |
-| ID-24 | `JumpRejectReason` 结构化拒绝原因 | P1 | S | `whisker-core::behavior::jump`、`voocat::runtime::control`；将 `request_jump` 返回的静态中文错误字符串替换为无分配枚举 `JumpRejectReason`（如 `PhysicalActive`/`SupportLost`/`Onboard`/`PrivacyCover`/`NoTarget`/`NoArc`/`EnvelopeOut`），`Display` 保持中文并让 `sim-jump --json` 与回归测试可稳定机器断言。 |
 | ID-25 | 随窗平移轻度惯性稳身微姿 | P2 | S | `whisker-core::world::terrain`、`behavior`；当猫站在窗顶随窗平移（`dx != 0` 且在 400px 护栏内）时，向 `RigBlender` 或 `BehaviorState` 注入极轻的反向倾身与翘尾平衡脉冲（按 `scale` 归一化且上限克制），让“踩在移动窗口上稳住身子”更有灵动感而不触发 `Held`。 |
-| ID-26 | `sim-windows --file <path>` 加载地形 JSON fixture | P1 | S | `voocat::commands::control`；远端 Windows 经 `scripts/dev.sh run` 跨 bash → SSH → PowerShell → Win32 传参时内联多窗口 JSON 极易踩引号转义坑。为 `sim-windows` 增加 `--file`（支持 `-` 读 stdin，沿用 64 KiB 上限，零运行时与管道协议改动），搭配 `scripts/dev.sh put` 与 `ID-22`（`dump-terrain`）一键回放真实桌面快照。 |
-| ID-27 | CLI ↔ 控制协议双向契约与全局标志防冲突测试 | P1 | S | `voocat::cli`、`commands::control`、`runtime::control::parse`；用静态单测验证任意子命令选项均不与全局 `--json` 冲突、`USAGE` 覆盖全部 `dispatch` 子命令、且每个控制命令至少通过一次 `parse()` 往返校验，根治手写分叉。 |
-| ID-28 | 确定性种子化状态机不变量 Fuzz 测试 | P1 | S | `whisker-core`（`#[cfg(test)]` 零依赖）；固定种子随机交错投递 `WindowTracked`、`Windows`、任务栏增高/缩短与 DPI `Layout`、`PasswordFocus`、`Menu`、倒退 `MonoMs` 与 `Tick`，每拍统一断言非物理/非开箱态不滞空、宽限期内 `Walk.target` 不被原地改写、隐私态不发意外 `Effect::Speak`、`platforms.len() <= 64`。 |
 
 ## 已吸收（留档参考）
 
 - **`pending_flavor` 绑定来源动作**（源自 R9b 二轮独立审查）：已在 `b309626` 直接落地为 `Option<(Behavior, SpeechCue)>`，切动作或过期后自动失效。
 - **ID-16 `xtask lint` 架构红线与文档引用检查**：已在 `03b8407` 前置落地（`crates/xtask/src/lint.rs` 与 `lint/{docs,scan,tests}.rs`，零外部依赖），覆盖依赖红线、内核 OS 白名单、分层方向、文档路径/符号、子模块导航同步与路线图状态词 7 项检查，并接入 `scripts/dev.sh check`。
+- **ID-27 CLI ↔ 控制协议双向契约与全局标志防冲突测试**：已在 `2c18e15` 落地（`crates/voocat/src/cli/tests.rs` 与 `crates/voocat/src/runtime/control/tests.rs`），验证子命令选项不声明全局 `--json`、`USAGE` 与 `dispatch` 同步、客户端发出的控制命令均被 `parse` 接收且全部 26 个命令分支往返通过。
+- **ID-28 确定性种子化状态机不变量 Fuzz 测试**：已在 `3713a06` 落地（`crates/whisker-core/src/world/tests/fuzz.rs`，零依赖 `xorshift64`，3 组种子 × 1500 步），交错投递 `Windows`/`WindowTracked`/`Layout`/`PasswordFocus`/`Menu`/倒退 `MonoMs`/拖拽与跳跃，每拍断言平台上限、隐私静默、宽限期 `Walk.target` 不变、不滞空与 `Pose` 浮点有限。
+- **ID-24 `JumpRejectReason` 结构化拒绝原因**：已在 `0d23d9a` 落地（`crates/whisker-core/src/behavior/jump.rs` 及 `voocat` 控制面），11 个变体保持既有中文 `Display` 并向 `sim-jump --json` 透传 `snake_case` `reason` 字段。
+- **ID-26 `sim-windows --file <path>` 加载地形 JSON fixture**：已在 `dc348f8` 落地（`crates/voocat/src/cli.rs` 与 `crates/voocat/src/commands/control.rs`），支持 `-` 读标准输入、沿用 64 KiB `MAX_LINE` 上限，并与 `--windows`/`--clear` 严格互斥。
+- **ID-01 窗边垂腿 / 探爪微动作**：已在 `2b22ca9` 落地（`MicroId::LedgeDangle`，`Detail` 槽位，3 种姿态变体），仅在站在 `WindowTop` 且距安全边 `<= 16px`（按 DPI 缩放）时触发，离边即收，附带 4 项回归测试（`crates/whisker-core/src/behavior/micro_ledge_tests.rs`）。
+- **ID-02 扑空 / 高处摔落后尴尬理毛**：已在 `fa6f9fc` 落地（`crates/whisker-core/src/behavior.rs` 及 `step.rs`/`drop.rs`/`enter.rs`/`select.rs`/`weights.rs`），`Pounce` 结束或落差 `> 180px`（复用 `HIGH_DROP_LOGICAL_PX`）后 10s 内将 `Groom` 权重乘 `2.8` 并锁定 `FacePaw`，入 `Groom` 后清除标记。
+- **ID-20 `voocat render` 非透明包围盒与裁切自动诊断**：已在 `9097c3a` 落地（`crates/whisker-render/src/frame.rs` 新增 `FrameDiagnostics` 与 `Frame::diagnostics`，`crates/voocat/src/commands/render.rs` 在 `--json` 增报 `margins`/`clipped`/`is_clipped`/`opaque_pixels`/`total_pixels`/`fill_ratio`/`empty`/`bubble_overlap`）。
