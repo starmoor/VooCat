@@ -78,6 +78,8 @@ impl Default for DebugOverrides {
 pub struct DebugPatch {
     pub needs: Needs,
     pub personality: Personality,
+    /// 年龄（月）；`NaN` 或非有限值保留原值。
+    pub age_months: f32,
     pub pos: Option<Point>,
     pub overrides: DebugOverrides,
 }
@@ -205,6 +207,7 @@ impl World {
             self.debug.use_fixed_action_weights,
             &self.personality,
             &needs,
+            self.age_months,
             recent_groom,
         )
     }
@@ -227,6 +230,7 @@ impl World {
             perception: &self.perception,
             needs: self.stats.needs(),
             personality: self.personality,
+            age_months: self.age_months,
             window: Rect::new(self.pos.x, self.pos.y, self.size.x, self.size.y),
             work: self.area(),
             scale: self.scale,
@@ -333,7 +337,7 @@ impl World {
 
         let cur_p = self.personality;
         self.personality = Personality {
-            lively: keep_finite(patch.personality.lively, cur_p.lively, 0.0, 100.0),
+            temperament: keep_finite(patch.personality.temperament, cur_p.temperament, 0.0, 100.0),
             affectionate: keep_finite(
                 patch.personality.affectionate,
                 cur_p.affectionate,
@@ -341,9 +345,14 @@ impl World {
                 100.0,
             ),
             curious: keep_finite(patch.personality.curious, cur_p.curious, 0.0, 100.0),
-            chill: keep_finite(patch.personality.chill, cur_p.chill, 0.0, 100.0),
         }
         .sanitized();
+        self.age_months = keep_finite(
+            patch.age_months,
+            self.age_months,
+            crate::stats::MIN_AGE_MONTHS,
+            crate::stats::MAX_AGE_MONTHS,
+        );
 
         self.debug = sanitize_overrides(patch.overrides);
         self.behavior.sync_window_pass_mode(

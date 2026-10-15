@@ -59,6 +59,8 @@ pub(super) fn status(app: &App) -> Value {
             .map(|b| json!({"pending": b.pending_count(), "notes": b.memory.notes.len()})),
         "mods": app.mods.active_count(),
         "peers": peers_json(app),
+        "bio": bio_json(app),
+        "affect": affect_json(app),
         "needs": needs_json(app),
         "settings": json!({
             "volume": app.settings.volume,
@@ -163,10 +165,35 @@ fn peers_json(app: &App) -> Vec<Value> {
         .collect()
 }
 
+/// 基础身份信息：品种与年龄（无寿命死亡）。
+pub(super) fn bio_json(app: &App) -> Value {
+    let breed = app.world.breed();
+    let age = app.world.age_months();
+    json!({
+        "breed": breed.as_str(),
+        "breed_label": breed.label(),
+        "age_months": (age * 10.0).round() / 10.0,
+        "age_label": whisker_core::stats::format_age(age),
+    })
+}
+
+/// 三元非对称瞬时情绪遥测。
+pub(super) fn affect_json(app: &App) -> Value {
+    let a = app.world.affect();
+    json!({
+        "label": a.label(),
+        "joy": (a.joy * 1000.0).round() / 1000.0,
+        "fear": (a.fear * 1000.0).round() / 1000.0,
+        "anger": (a.anger * 1000.0).round() / 1000.0,
+    })
+}
+
 /// 数值现状。
 pub(super) fn needs_json(app: &App) -> Value {
     let n = app.world.needs();
     let p = app.world.personality();
+    let lively = app.world.effective_lively();
+    let lazy = app.world.effective_lazy();
     json!({
         "hunger": (n.hunger * 10.0).round() / 10.0,
         "thirst": (n.thirst * 10.0).round() / 10.0,
@@ -177,12 +204,13 @@ pub(super) fn needs_json(app: &App) -> Value {
         "muscle": (n.muscle * 10.0).round() / 10.0,
         "body_weight_kg": (app.world.effective_body_weight_kg() * 100.0).round() / 100.0,
         "mood": (app.world.mood() * 100.0).round() / 100.0,
+        "effective_lively": (lively * 10.0).round() / 10.0,
+        "effective_lazy": (lazy * 10.0).round() / 10.0,
         "personality": {
-            "label": p.label(),
-            "lively": (p.lively * 10.0).round() / 10.0,
+            "label": app.world.personality_label(),
+            "temperament": (p.temperament * 10.0).round() / 10.0,
             "affectionate": (p.affectionate * 10.0).round() / 10.0,
             "curious": (p.curious * 10.0).round() / 10.0,
-            "chill": (p.chill * 10.0).round() / 10.0,
         },
     })
 }

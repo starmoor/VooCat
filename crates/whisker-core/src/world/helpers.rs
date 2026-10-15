@@ -95,6 +95,7 @@ impl World {
             perception: &self.perception,
             needs: self.stats.needs(),
             personality: self.personality,
+            age_months: self.age_months,
             window: rect,
             work: area,
             scale: self.scale,

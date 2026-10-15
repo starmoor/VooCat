@@ -423,7 +423,8 @@ impl BehaviorState {
             && self.near_cursor_ms >= INTERACT_DWELL_MS
             && speed_logical > INTEREST_SPEED;
         if exciting {
-            let rate = modulate::chase_mod(&ctx.personality, &ctx.needs);
+            let lively = ctx.personality.effective_lively(&ctx.needs, ctx.age_months);
+            let rate = modulate::chase_mod(lively, &ctx.needs);
             self.interest = (self.interest + dt * rate * (0.3 + speed_logical / 900.0)).min(1.0);
         } else if !matches!(self.current, Behavior::ChaseCursor | Behavior::Pounce) {
             self.interest = (self.interest - dt * 0.4).max(0.0);

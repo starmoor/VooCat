@@ -41,6 +41,7 @@ fn simulate_host(
             policy: AmbientPolicy::Normal,
             personality,
             needs,
+            age_months: 12.0,
             activity: 0.9,
             recent_pet_60s: recent_pet,
             near_window_ledge: true,
@@ -203,11 +204,11 @@ fn scruff_struggle_sets_held_struggled_and_dream_kick_never_wakes_sleep() {
             ..Needs::default()
         },
         personality: Personality {
-            lively: 95.0,
+            temperament: 95.0,
             affectionate: 10.0,
             curious: 50.0,
-            chill: 10.0,
         },
+        age_months: 12.0,
         window: Rect::new(400, 300, 192, 288),
         work: Rect::new(0, 0, 1920, 1040),
         scale: 1.0,
@@ -263,16 +264,14 @@ fn inv_a8_modulation_bounds_and_held_monotonicity() {
     assert_eq!(modulate::clamp_mod(1.0, 0.01), 0.3);
 
     let spicy = Personality {
-        lively: 95.0,
+        temperament: 95.0,
         affectionate: 15.0,
         curious: 60.0,
-        chill: 15.0,
     };
     let docile = Personality {
-        lively: 15.0,
+        temperament: 15.0,
         affectionate: 95.0,
         curious: 40.0,
-        chill: 95.0,
     };
     let grumpy = Needs {
         happiness: 20.0,
@@ -285,11 +284,12 @@ fn inv_a8_modulation_bounds_and_held_monotonicity() {
         ..Needs::default()
     };
     assert!(
-        modulate::scruff_struggle_mod(&spicy, &grumpy, false)
-            > modulate::scruff_struggle_mod(&docile, &happy, true) * 4.0
+        modulate::scruff_struggle_mod(&spicy, 95.0, &grumpy, false)
+            > modulate::scruff_struggle_mod(&docile, 15.0, &happy, true) * 4.0
     );
     assert!(
-        modulate::held_curl_mod(&docile, &happy) > modulate::held_curl_mod(&spicy, &grumpy) * 2.0
+        modulate::held_curl_mod(&docile, 15.0, &happy)
+            > modulate::held_curl_mod(&spicy, 95.0, &grumpy) * 2.0
     );
 
     let spicy_counts = simulate_host(55, Behavior::Held, 50, 60 * 60_000, &spicy, &grumpy, false);
@@ -444,6 +444,7 @@ fn subpixel_walk_accumulates_remainder_and_moves_at_low_scale() {
         perception: &perception,
         needs: Needs::default(),
         personality: Personality::default(),
+        age_months: 12.0,
         window: Rect::new(x, y, win.w, win.h),
         work,
         scale: 0.25,
@@ -525,6 +526,7 @@ fn start_drag_clears_pending_quiet_blocks_interest_and_micro_clamps_dt() {
         perception: &p,
         needs: Needs::default(),
         personality: Personality::default(),
+        age_months: 12.0,
         window: Rect::new(400, 752, 192, 288),
         work: Rect::new(0, 0, 1920, 1040),
         scale: 1.0,
@@ -563,6 +565,7 @@ fn start_drag_clears_pending_quiet_blocks_interest_and_micro_clamps_dt() {
         policy: AmbientPolicy::Normal,
         personality: &c.personality,
         needs: &c.needs,
+        age_months: 12.0,
         activity: 0.0,
         recent_pet_60s: false,
         near_window_ledge: false,

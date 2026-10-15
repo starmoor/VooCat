@@ -20,6 +20,9 @@ impl World {
             Some(_) => (0.0, 0),
         };
         self.bump_mono(now);
+        if dt_ms > 0.0 {
+            self.affect.tick((dt_ms as u64).min(60_000));
+        }
         let mut onboard_effects = Vec::new();
         if self.onboard.is_some() {
             let cursor = self.cursor.or(self.perception.cursor);

@@ -412,10 +412,10 @@ pub(super) unsafe fn sync_controls(
         format!("{:.1}", s.health),
         format!("{:.1}", s.muscle),
         format!("{:.1}", s.happiness),
-        format!("{:.1}", s.lively),
+        format!("{:.1}", s.temperament),
         format!("{:.1}", s.affectionate),
         format!("{:.1}", s.curious),
-        format!("{:.1}", s.chill),
+        format!("{:.1}", s.age_months),
         s.pos.0.to_string(),
         s.pos.1.to_string(),
         s.max_jump_hops.to_string(),
@@ -423,7 +423,10 @@ pub(super) unsafe fn sync_controls(
     unsafe {
         set_text_if_changed(
             c.personality_hdr,
-            &format!("性格 (0-100) · {}", s.personality_label),
+            &format!(
+                "性格 · {}（活{:.0}/懒{:.0}）",
+                s.personality_label, s.effective_lively, s.effective_lazy
+            ),
         );
         for i in 0..NUM_DIRECT {
             let h = c.direct_edits[i];
@@ -529,9 +532,13 @@ fn format_telemetry(s: &DebugSnapshot) -> String {
         (Some(ws), Some(pv)) => format!("{ws:.1} / {pv:.1} MB"),
         _ => "—".to_string(),
     };
+    let age_text = whisker_core::stats::format_age(s.age_months);
+    let [aj, af, aa] = s.affect;
     format!(
-        "实例：{id}\r\n行为：{beh}（{mode}）\r\nFPS：{fps:.1}  缩放：{sc:.2}x\r\n脚底：({fx}, {fy})\r\n支撑：{sup} (y={sy})\r\n窗台数：{wp}\r\n顶空下界：min_y={my}\r\n最高可达：{highest}\r\n最近不可达：{nearest}\r\n地形：{wt}  免打扰：{dnd}\r\n眼神：{gm}\r\n在场：{pres}  工作：{wm}m\r\n前景：{focus}\r\n捂眼：{cov}  同伴：{peers}\r\n内存：{mem}",
+        "实例：{id}（{breed} · {age_text}）\r\n情绪：{al} J{aj:.2} F{af:.2} A{aa:.2}\r\n行为：{beh}（{mode}）\r\nFPS：{fps:.1}  缩放：{sc:.2}x\r\n脚底：({fx}, {fy})\r\n支撑：{sup} (y={sy})\r\n窗台数：{wp}\r\n顶空下界：min_y={my}\r\n最高可达：{highest}\r\n最近不可达：{nearest}\r\n地形：{wt}  免打扰：{dnd}\r\n眼神：{gm}\r\n在场：{pres}  工作：{wm}m\r\n前景：{focus}\r\n捂眼：{cov}  同伴：{peers}\r\n内存：{mem}",
         id = s.id,
+        breed = s.breed_label,
+        al = s.affect_label,
         beh = s.behavior,
         mode = s.mode,
         fps = s.fps,

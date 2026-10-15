@@ -116,15 +116,50 @@ mod cases {
     }
 
     #[test]
-    fn personality_is_deterministic_and_labeled() {
+    fn personality_is_deterministic_and_effective_lively_responds_to_age_and_weight() {
         let a = Personality::from_seed(12345);
         let b = Personality::from_seed(12345);
         let c = Personality::from_seed(54321);
         assert_eq!(a, b);
         assert_ne!(a, c);
-        assert!(!a.label().is_empty());
-        for v in [a.lively, a.affectionate, a.curious, a.chill] {
+        for v in [a.temperament, a.affectionate, a.curious] {
             assert!((0.0..=100.0).contains(&v));
         }
+        let fit = Needs::default();
+        assert!(!a.label(&fit, DEFAULT_AGE_MONTHS).is_empty());
+
+        // 幼猫比老年猫更活泼，肥胖让猫更难活泼但绝不锁死为 0。
+        let p = Personality::default();
+        let kitten = p.effective_lively(&fit, 4.0);
+        let adult = p.effective_lively(&fit, 48.0);
+        let senior = p.effective_lively(&fit, 180.0);
+        assert!(
+            kitten > adult && adult > senior,
+            "{kitten} > {adult} > {senior}"
+        );
+
+        let chonky = Needs {
+            weight: 100.0,
+            ..fit
+        };
+        let chonky_lively = p.effective_lively(&chonky, 180.0);
+        assert!(
+            chonky_lively < senior && chonky_lively > 0.0,
+            "{chonky_lively}"
+        );
+        assert!((p.effective_lazy(&chonky, 180.0) + chonky_lively - 100.0).abs() < 1e-4);
+
+        // 品种解析与年龄老化（无寿命死亡）。
+        let breed = Breed::from_seed(12345);
+        assert_eq!(Breed::parse(breed.as_str()), Some(breed));
+        assert_eq!(Breed::parse(breed.label()), Some(breed));
+        assert_eq!(format_age(6.0), "6个月");
+        assert_eq!(format_age(18.0), "1岁半");
+        assert_eq!(format_age(24.0), "2岁");
+        assert!(advance_age(12.0, 60 * 86_400_000) > 13.5);
+        assert_eq!(
+            advance_age(MAX_AGE_MONTHS, 365 * 86_400_000),
+            MAX_AGE_MONTHS
+        );
     }
 }

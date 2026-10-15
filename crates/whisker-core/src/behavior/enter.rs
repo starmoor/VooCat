@@ -251,6 +251,7 @@ impl BehaviorState {
                 policy,
                 personality: &ctx.personality,
                 needs: &ctx.needs,
+                age_months: ctx.age_months,
                 activity: ctx.perception.activity as f32,
                 recent_pet_60s: recent_pet,
                 near_window_ledge,

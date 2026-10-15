@@ -266,83 +266,11 @@ impl Needs {
     }
 }
 
-/// 猫的性格维度，各在 0 到 100 之间，由实例种子稳定生成并随档案持久化。
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Personality {
-    /// 活泼度：爱跑跳、爱追光标。
-    pub lively: f32,
-    /// 粘人度：喜欢贴近主人、蹭人。
-    pub affectionate: f32,
-    /// 好奇心：容易被新窗口与同伴吸引。
-    pub curious: f32,
-    /// 慵懒度：偏爱打盹、节奏舒缓。
-    pub chill: f32,
-}
-
-impl Default for Personality {
-    fn default() -> Self {
-        Personality {
-            lively: 55.0,
-            affectionate: 60.0,
-            curious: 55.0,
-            chill: 50.0,
-        }
-    }
-}
-
-impl Personality {
-    /// 从实例种子确定性地生成一套性格，各维度落在 25.0 到 90.0 之间。
-    pub fn from_seed(seed: u64) -> Personality {
-        let mut s = seed ^ 0xA076_1D64_78BD_642F;
-        let mut next = || {
-            s = s.wrapping_add(0x9E37_79B9_7F4A_7C15);
-            let mut z = s;
-            z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-            z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-            z ^= z >> 31;
-            let raw = 25.0 + ((z & 0xFFFF) as f32 / 65535.0) * 65.0;
-            (raw * 10.0).round() / 10.0
-        };
-        Personality {
-            lively: next(),
-            affectionate: next(),
-            curious: next(),
-            chill: next(),
-        }
-    }
-
-    pub fn sanitized(self) -> Personality {
-        Personality {
-            lively: clamp(self.lively),
-            affectionate: clamp(self.affectionate),
-            curious: clamp(self.curious),
-            chill: clamp(self.chill),
-        }
-    }
-
-    /// 按主导维度给出中文性格标签。
-    pub fn label(&self) -> &'static str {
-        let p = self.sanitized();
-        let traits = [
-            (p.lively, 0),
-            (p.affectionate, 1),
-            (p.curious, 2),
-            (p.chill, 3),
-        ];
-        let dominant = traits
-            .into_iter()
-            .max_by(|a, b| a.0.total_cmp(&b.0))
-            .map(|(_, idx)| idx)
-            .unwrap_or(0);
-        match dominant {
-            0 if p.curious >= 70.0 => "机灵顽皮",
-            0 => "活泼好动",
-            1 => "软萌粘人",
-            2 => "好奇探索",
-            _ => "佛系慵懒",
-        }
-    }
-}
+mod profile;
+pub use profile::{
+    BREEDS, Breed, DEFAULT_AGE_MONTHS, MAX_AGE_MONTHS, MIN_AGE_MONTHS, Personality, advance_age,
+    age_from_seed, format_age, sanitize_age,
+};
 
 /// 一套数值与它的演化规则。
 #[derive(Debug, Clone, PartialEq)]
@@ -537,7 +465,7 @@ impl Stats {
     }
 }
 
-fn clamp(v: f32) -> f32 {
+pub(super) fn clamp(v: f32) -> f32 {
     if v.is_nan() {
         50.0
     } else {

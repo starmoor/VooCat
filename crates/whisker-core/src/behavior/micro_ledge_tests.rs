@@ -36,6 +36,8 @@ fn count_ledge_fires(near_window_ledge: bool, total_ms: u64) -> u32 {
             policy: AmbientPolicy::Normal,
             personality: &p,
             needs: &n,
+
+            age_months: 12.0,
             activity: 0.0,
             recent_pet_60s: false,
             near_window_ledge,
@@ -73,6 +75,8 @@ fn ledge_dangle_clears_immediately_when_leaving_ledge() {
         policy: AmbientPolicy::Normal,
         personality: &p,
         needs: &n,
+
+        age_months: 12.0,
         activity: 0.0,
         recent_pet_60s: false,
         near_window_ledge: false,
@@ -93,6 +97,7 @@ fn make_ctx<'a>(
         perception,
         needs: Needs::default(),
         personality: Personality::default(),
+        age_months: 12.0,
         window,
         work,
         scale,
@@ -226,6 +231,8 @@ fn head_tilt_fires_away_from_ledge_and_stays_finite() {
             policy: AmbientPolicy::Normal,
             personality: &p,
             needs: &n,
+
+            age_months: 12.0,
             activity: 0.0,
             recent_pet_60s: false,
             near_window_ledge: false,

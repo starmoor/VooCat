@@ -28,6 +28,7 @@ pub(super) fn set_pass_mode(w: &mut World, mode: WindowPassMode) {
     let _ = w.apply_debug_patch(DebugPatch {
         needs: w.needs(),
         personality: w.personality(),
+        age_months: f32::NAN,
         pos: None,
         overrides: ov,
     });
@@ -39,6 +40,7 @@ pub(super) fn set_allow_without_exit(w: &mut World, allow: bool) {
     let _ = w.apply_debug_patch(DebugPatch {
         needs: w.needs(),
         personality: w.personality(),
+        age_months: f32::NAN,
         pos: None,
         overrides: ov,
     });

@@ -369,6 +369,8 @@ fn restored_position_reaches_the_window_and_cli_pos_wins() {
         health: 85.0,
         muscle: 35.0,
         personality: None,
+        age_months: None,
+        breed: None,
         water_mark: None,
         morning_done: None,
         memory: Vec::new(),

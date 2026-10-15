@@ -36,6 +36,7 @@ fn ctx<'a>(perception: &'a Perception, window: Rect) -> Context<'a> {
             ..Needs::default()
         },
         personality: Personality::default(),
+        age_months: 12.0,
         window,
         work: Rect::new(0, 0, 1920, 1040),
         scale: 1.0,

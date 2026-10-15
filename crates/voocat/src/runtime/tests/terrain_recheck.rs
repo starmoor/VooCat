@@ -134,6 +134,7 @@ fn on_body_is_click_through_on_shadow_occluder_and_clickable_outside() {
     let _ = app.world.apply_debug_patch(DebugPatch {
         needs: app.world.needs(),
         personality: app.world.personality(),
+        age_months: f32::NAN,
         pos: Some(Point::new(pad_l - hw - 8, 752)),
         overrides: ov,
     });

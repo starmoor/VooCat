@@ -77,6 +77,8 @@ pub struct Context<'a> {
     pub perception: &'a Perception,
     pub needs: Needs,
     pub personality: Personality,
+    /// 当前年龄（月），用于实时计算有效活泼度。
+    pub age_months: f32,
     /// 窗口此刻的矩形。
     pub window: Rect,
     /// 可活动范围。

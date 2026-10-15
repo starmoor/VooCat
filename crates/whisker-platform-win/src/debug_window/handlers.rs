@@ -316,6 +316,7 @@ unsafe fn submit_toggle(id: i32) {
     let edit = DebugEdit {
         needs: keep_all_needs(),
         personality: keep_all_personality(),
+        age_months: f32::NAN,
         pos: None,
         overrides: unsafe { build_overrides(&ctrls, pass_mode, max_jump_hops, ov) },
     };
@@ -336,10 +337,9 @@ fn keep_all_needs() -> Needs {
 
 fn keep_all_personality() -> Personality {
     Personality {
-        lively: f32::NAN,
+        temperament: f32::NAN,
         affectionate: f32::NAN,
         curious: f32::NAN,
-        chill: f32::NAN,
     }
 }
 
@@ -507,11 +507,11 @@ unsafe fn collect_apply_edit(
             happiness: d[6],
         },
         personality: Personality {
-            lively: d[7],
+            temperament: d[7],
             affectionate: d[8],
             curious: d[9],
-            chill: d[10],
         },
+        age_months: d[10],
         pos,
         overrides: unsafe { build_overrides(c, pass_mode, max_jump_hops, ov) },
     })

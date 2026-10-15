@@ -51,8 +51,8 @@ fn direct_edit_pos_move_and_non_finite_preservation() {
     next_n.hunger = 82.0;
     next_n.fatigue = f32::NAN;
     let mut next_p = before_p;
-    next_p.lively = 91.0;
-    next_p.chill = f32::INFINITY;
+    next_p.temperament = 91.0;
+    next_p.curious = f32::INFINITY;
     let ov = DebugOverrides {
         mood: Some(f32::NEG_INFINITY),
         body_weight_kg: Some(6.2),
@@ -61,14 +61,15 @@ fn direct_edit_pos_move_and_non_finite_preservation() {
     let effects = w.apply_debug_patch(DebugPatch {
         needs: next_n,
         personality: next_p,
+        age_months: f32::NAN,
         pos: Some(Point::new(620, fy)),
         overrides: ov,
     });
     assert_eq!(w.needs().hunger, 82.0);
     // 非有限输入必须保留原值，不能被 stats::clamp 改成 50.0。
     assert_eq!(w.needs().fatigue, before_n.fatigue);
-    assert_eq!(w.personality().lively, 91.0);
-    assert_eq!(w.personality().chill, before_p.chill);
+    assert_eq!(w.personality().temperament, 91.0);
+    assert_eq!(w.personality().curious, before_p.curious);
     assert_eq!(w.debug_overrides().mood, None);
     assert_eq!(w.debug_overrides().body_weight_kg, Some(6.2));
     assert_eq!(w.effective_body_weight_kg(), 6.2);
@@ -83,6 +84,7 @@ fn direct_edit_pos_move_and_non_finite_preservation() {
     let no_move = w.apply_debug_patch(DebugPatch {
         needs: w.needs(),
         personality: w.personality(),
+        age_months: f32::NAN,
         pos: Some(cur),
         overrides: w.debug_overrides(),
     });
@@ -106,6 +108,7 @@ fn overrides_revert_and_are_excluded_from_snapshot() {
     w.apply_debug_patch(DebugPatch {
         needs: w.needs(),
         personality: w.personality(),
+        age_months: f32::NAN,
         pos: None,
         overrides: ov,
     });
@@ -121,6 +124,7 @@ fn overrides_revert_and_are_excluded_from_snapshot() {
     w.apply_debug_patch(DebugPatch {
         needs: w.needs(),
         personality: w.personality(),
+        age_months: f32::NAN,
         pos: None,
         overrides: ov,
     });
@@ -164,6 +168,7 @@ fn jump_envelope_toggle_and_override_unlock_tall_window() {
     w.apply_debug_patch(DebugPatch {
         needs: n,
         personality: w.personality(),
+        age_months: f32::NAN,
         pos: None,
         overrides: ov,
     });
@@ -175,6 +180,7 @@ fn jump_envelope_toggle_and_override_unlock_tall_window() {
     w.apply_debug_patch(DebugPatch {
         needs: w.needs(),
         personality: w.personality(),
+        age_months: f32::NAN,
         pos: None,
         overrides: ov,
     });
@@ -185,6 +191,7 @@ fn jump_envelope_toggle_and_override_unlock_tall_window() {
     w.apply_debug_patch(DebugPatch {
         needs: w.needs(),
         personality: w.personality(),
+        age_months: f32::NAN,
         pos: Some(Point::new(300, floor_y(&WORK, &w.rect()))),
         overrides: ov,
     });
@@ -213,6 +220,7 @@ fn highest_jump_miss_reasons_cover_all_four_cases() {
     w.apply_debug_patch(DebugPatch {
         needs: w.needs(),
         personality: w.personality(),
+        age_months: f32::NAN,
         pos: Some(Point::new(180, low_win_y)),
         overrides: w.debug_overrides(),
     });
@@ -235,6 +243,7 @@ fn highest_jump_miss_reasons_cover_all_four_cases() {
     w.apply_debug_patch(DebugPatch {
         needs: w.needs(),
         personality: w.personality(),
+        age_months: f32::NAN,
         pos: Some(Point::new(620, high_win_y)),
         overrides: w.debug_overrides(),
     });
@@ -261,10 +270,9 @@ fn ambient_weights_toggle_gates_and_zero_fallback() {
     let mut n = w.needs();
     n.fatigue = 85.0;
     let p = Personality {
-        lively: 95.0,
+        temperament: 95.0,
         affectionate: 10.0,
         curious: 80.0,
-        chill: 10.0,
     };
     let mut ov = DebugOverrides {
         use_fixed_action_weights: false,
@@ -273,10 +281,11 @@ fn ambient_weights_toggle_gates_and_zero_fallback() {
     w.apply_debug_patch(DebugPatch {
         needs: n,
         personality: p,
+        age_months: f32::NAN,
         pos: None,
         overrides: ov,
     });
-    let expected = ActionWeights::from_state(&p, &n, false);
+    let expected = ActionWeights::from_state(&p, &n, w.age_months(), false);
     assert_eq!(w.base_action_weights(now), expected);
 
     let pool = w.ambient_pool_debug(now);
@@ -301,6 +310,7 @@ fn ambient_weights_toggle_gates_and_zero_fallback() {
     w.apply_debug_patch(DebugPatch {
         needs: w.needs(),
         personality: w.personality(),
+        age_months: f32::NAN,
         pos: None,
         overrides: ov,
     });
@@ -322,6 +332,7 @@ fn debug_trigger_behavior_and_clear_cooldowns() {
     w.apply_debug_patch(DebugPatch {
         needs: w.needs(),
         personality: w.personality(),
+        age_months: f32::NAN,
         pos: Some(Point::new(900, fy)),
         overrides: w.debug_overrides(),
     });
@@ -399,6 +410,7 @@ fn debug_patch_releases_mouse_syncs_cover_and_skips_pos_in_onboard() {
     let fx = w.apply_debug_patch(DebugPatch {
         needs: w.needs(),
         personality: w.personality(),
+        age_months: f32::NAN,
         pos: Some(Point::new(500, fy)),
         overrides: w.debug_overrides(),
     });
@@ -423,6 +435,7 @@ fn debug_patch_releases_mouse_syncs_cover_and_skips_pos_in_onboard() {
     let fx = w.apply_debug_patch(DebugPatch {
         needs: w.needs(),
         personality: w.personality(),
+        age_months: f32::NAN,
         pos: Some(Point::new(10, 10)),
         overrides: w.debug_overrides(),
     });

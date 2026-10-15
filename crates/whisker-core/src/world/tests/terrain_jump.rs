@@ -49,6 +49,7 @@ pub(super) fn force_world_behavior(w: &mut World, behavior: Behavior, now: MonoM
         perception: &w.perception,
         needs: w.stats.needs(),
         personality: w.personality,
+        age_months: 12.0,
         window: w.rect(),
         work: w.area(),
         scale: w.scale,

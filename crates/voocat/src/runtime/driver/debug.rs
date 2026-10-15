@@ -100,6 +100,7 @@ impl App {
                     let effects = self.world.apply_debug_patch(DebugPatch {
                         needs: edit.needs,
                         personality: edit.personality,
+                        age_months: edit.age_months,
                         pos: edit.pos,
                         overrides: edit.overrides,
                     });
@@ -319,6 +320,7 @@ impl App {
         };
         let perc = self.world.perception();
         let mem = self.platform.memory().ok();
+        let affect = self.world.affect();
         let snap = DebugSnapshot {
             id: self.id.clone(),
             behavior: self.world.behavior().label().to_string(),
@@ -343,11 +345,16 @@ impl App {
                 self.world.computed_body_weight_kg(),
                 overrides.body_weight_kg,
             ),
-            personality_label: p.label().to_string(),
-            lively: p.lively,
+            personality_label: self.world.personality_label().to_string(),
+            temperament: p.temperament,
             affectionate: p.affectionate,
             curious: p.curious,
-            chill: p.chill,
+            effective_lively: self.world.effective_lively(),
+            effective_lazy: self.world.effective_lazy(),
+            age_months: self.world.age_months(),
+            breed_label: self.world.breed().short_label().to_string(),
+            affect: [affect.joy, affect.fear, affect.anger],
+            affect_label: affect.label().to_string(),
             use_fixed_jump_envelope: overrides.use_fixed_jump_envelope,
             max_jump_hops: self.world.effective_max_jump_hops(),
             up_max_y: ov(eff_env.up_max_y, base_env.up_max_y, overrides.up_max_y),

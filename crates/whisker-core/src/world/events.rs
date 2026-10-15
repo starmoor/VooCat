@@ -18,6 +18,8 @@ impl World {
                     return self.apply_onboard_step(step);
                 }
                 self.behavior.start_drag(self.last_mono);
+                self.affect
+                    .apply_impulse(crate::affect::AffectChannel::Fear, 0.12);
                 self.clear_support();
                 self.landing_fx_ms = None;
                 // 状态与发出去的效果一起改，之后的光标事件与节拍才不会重复发同一条效果。
@@ -164,6 +166,7 @@ impl World {
                     BodyState::Awake
                 };
                 self.stats.advance(body, dt);
+                self.age_months = crate::stats::advance_age(self.age_months, dt);
                 let mut effects = self.usage_effects();
                 let (action_fx, flavor_cue) = self.step_actions(mono);
                 effects.extend(action_fx);
@@ -319,6 +322,8 @@ impl World {
                 // 不在的这段时间猫在睡觉，最多补八小时。
                 let slept_ms = elapsed_ms.min(8 * 3_600_000);
                 self.stats.advance(BodyState::Sleeping, slept_ms);
+                self.age_months = crate::stats::advance_age(self.age_months, elapsed_ms);
+                self.affect.tick(slept_ms);
                 self.mind.back_from_sleep(slept_ms);
                 vec![]
             }

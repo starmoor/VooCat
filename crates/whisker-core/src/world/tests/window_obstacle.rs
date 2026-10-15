@@ -186,6 +186,7 @@ fn floor_walk_jumps_over_reachable_window_and_stops_at_tall_window() {
     w2.apply_debug_patch(DebugPatch {
         needs: w2.needs(),
         personality: w2.personality(),
+        age_months: f32::NAN,
         pos: None,
         overrides: ov,
     });
@@ -353,6 +354,7 @@ fn sleep_walk_to_nest_stops_at_jumpable_window_without_jump_loop() {
             ..w.needs()
         },
         personality: w.personality(),
+        age_months: f32::NAN,
         pos: Some(Point::new(1100, fy)),
         overrides: ov,
     });

@@ -92,6 +92,10 @@ pub struct Snapshot {
     pub nest: Point,
     pub needs: crate::stats::Needs,
     pub personality: crate::stats::Personality,
+    /// 当前年龄（月），随时间增长但无寿命死亡。
+    pub age_months: f32,
+    /// 猫咪品种。
+    pub breed: crate::stats::Breed,
     /// 上次说喝水提醒的时刻，与今天说没说过早上好。
     pub marks: (Option<crate::time::UnixMs>, Option<crate::time::LocalDay>),
 }
@@ -144,8 +148,14 @@ pub struct World {
     behavior: BehaviorState,
     /// 数值：饥饿、口渴、疲劳、肥胖、开心、健康、肌肉量。
     stats: Stats,
-    /// 性格维度，由实例种子稳定生成，随档案持久化。
+    /// 性格维度（不含静态慵懒），由实例种子稳定生成，随档案持久化。
     personality: crate::stats::Personality,
+    /// 年龄（月，无寿命死亡）。
+    age_months: f32,
+    /// 品种，由实例种子稳定生成并随档案持久化。
+    breed: crate::stats::Breed,
+    /// 三元非对称瞬时情绪（仅驻留内存，随时间指数衰减回平静）。
+    affect: crate::affect::Affect,
     /// 统一 2D 骨骼混合器：跨站/坐/趴无缝过渡，消除姿态切换时的跳变。
     rig_blender: crate::rig::RigBlender,
     current_rig: Option<(MonoMs, crate::rig::RigPose)>,
@@ -223,6 +233,9 @@ impl World {
             behavior: BehaviorState::new(pos, seed ^ 0x9E37_79B9_7F4A_7C15),
             stats: Stats::default(),
             personality: crate::stats::Personality::from_seed(seed),
+            age_months: crate::stats::age_from_seed(seed),
+            breed: crate::stats::Breed::from_seed(seed),
+            affect: crate::affect::Affect::default(),
             rig_blender: crate::rig::RigBlender::new(),
             current_rig: None,
             prev_pos: pos,
@@ -359,6 +372,16 @@ impl World {
     /// 主人做了动作之后猫说一句开心话，同时给主动布娃娃骨架一个轻柔的受抚弹动冲量。
     fn react(&mut self, action: Action) -> Effect {
         self.stats.apply(action);
+        let joy = match action {
+            Action::Play => 0.30,
+            Action::Snack => 0.22,
+            Action::Pet => 0.18,
+            Action::Eat => 0.15,
+            Action::Stretch => 0.10,
+            Action::Drink => 0.08,
+        };
+        self.affect
+            .apply_impulse(crate::affect::AffectChannel::Joy, joy);
         self.rig_blender.apply_impulse(0.0, 110.0, 8.0);
         Effect::Speak {
             text: String::new(),
@@ -367,13 +390,15 @@ impl World {
         }
     }
 
-    /// 存档要带走的几样：数值、性格、位置、窝、心思的进度。
+    /// 存档要带走的几样：数值、性格、年龄、品种、位置、窝、心思的进度。
     pub fn snapshot(&self) -> Snapshot {
         Snapshot {
             pos: self.pos,
             nest: self.behavior.nest,
             needs: self.stats.needs(),
             personality: self.personality,
+            age_months: self.age_months,
+            breed: self.breed,
             marks: self.mind.marks(),
         }
     }
@@ -382,6 +407,8 @@ impl World {
     pub fn restore(&mut self, snapshot: Snapshot) {
         self.stats.restore_needs(snapshot.needs);
         self.personality = snapshot.personality.sanitized();
+        self.age_months = crate::stats::sanitize_age(snapshot.age_months);
+        self.breed = snapshot.breed;
         // 窝也要留在活动范围里，并对齐所在屏的地面线（兼容旧版 R9b 窝底留白 24px 存档）。
         let mut nest = self.clamped(snapshot.nest);
         let nest_idx = pick_area_idx(
@@ -410,6 +437,43 @@ impl World {
     /// 性格维度。
     pub fn personality(&self) -> crate::stats::Personality {
         self.personality
+    }
+
+    /// 当前年龄（月）。
+    pub fn age_months(&self) -> f32 {
+        self.age_months
+    }
+
+    /// 猫咪品种。
+    pub fn breed(&self) -> crate::stats::Breed {
+        self.breed
+    }
+
+    /// 当前三元非对称瞬时情绪。
+    pub fn affect(&self) -> crate::affect::Affect {
+        self.affect
+    }
+
+    /// 向瞬时情绪注入一次脉冲。
+    pub fn apply_affect_impulse(&mut self, channel: crate::affect::AffectChannel, delta: f32) {
+        self.affect.apply_impulse(channel, delta);
+    }
+
+    /// 实时有效活泼度（`3.0..=100.0`）。
+    pub fn effective_lively(&self) -> f32 {
+        self.personality
+            .effective_lively(&self.stats.needs(), self.age_months)
+    }
+
+    /// 实时有效慵懒度（`100 - effective_lively`）。
+    pub fn effective_lazy(&self) -> f32 {
+        self.personality
+            .effective_lazy(&self.stats.needs(), self.age_months)
+    }
+
+    /// 当前动态性格标签。
+    pub fn personality_label(&self) -> &'static str {
+        self.personality.label(&self.stats.needs(), self.age_months)
     }
 
     /// 情绪值，-1 到 1。负的蔫，正的欢（优先返回调试临时覆写）。

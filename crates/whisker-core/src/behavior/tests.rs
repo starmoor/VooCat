@@ -34,6 +34,7 @@ mod cases {
                 ..Needs::default()
             },
             personality: Personality::default(),
+            age_months: 12.0,
             window,
             work: Rect::new(0, 0, 1920, 1040),
             scale: 1.0,

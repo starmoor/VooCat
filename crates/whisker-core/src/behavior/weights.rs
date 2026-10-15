@@ -34,23 +34,30 @@ impl ActionWeights {
         idle: 1.00,
     };
 
-    /// 按性格、生理数值与近期理毛触发状态计算调制后权重（保留的正式计算接口）。
-    pub fn from_state(p: &Personality, n: &Needs, recent_groom: bool) -> Self {
+    /// 按性格、生理数值、年龄与近期理毛触发状态计算调制后权重（保留的正式计算接口）。
+    pub fn from_state(p: &Personality, n: &Needs, age_months: f32, recent_groom: bool) -> Self {
+        let lively = p.effective_lively(n, age_months);
         Self {
-            walk: Self::DEV_FIXED.walk * modulate::walk_mod(p, n),
-            jump: Self::DEV_FIXED.jump * modulate::jump_mod(p, n),
-            groom: Self::DEV_FIXED.groom * modulate::groom_mod(p, recent_groom),
-            yawn: Self::DEV_FIXED.yawn * modulate::yawn_mod(p, n),
+            walk: Self::DEV_FIXED.walk * modulate::walk_mod(lively, n),
+            jump: Self::DEV_FIXED.jump * modulate::jump_mod(lively, n),
+            groom: Self::DEV_FIXED.groom * modulate::groom_mod(lively, recent_groom),
+            yawn: Self::DEV_FIXED.yawn * modulate::yawn_mod(lively, n),
             idle: Self::DEV_FIXED.idle,
         }
     }
 
     /// 按 `use_fixed` 返回开发期固定权重或状态调制后的计算权重。
-    pub fn effective(use_fixed: bool, p: &Personality, n: &Needs, recent_groom: bool) -> Self {
+    pub fn effective(
+        use_fixed: bool,
+        p: &Personality,
+        n: &Needs,
+        age_months: f32,
+        recent_groom: bool,
+    ) -> Self {
         if use_fixed {
             Self::DEV_FIXED
         } else {
-            Self::from_state(p, n, recent_groom)
+            Self::from_state(p, n, age_months, recent_groom)
         }
     }
 

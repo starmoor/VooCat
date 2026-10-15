@@ -213,6 +213,7 @@ pub(super) struct MicroContext<'a> {
     pub policy: AmbientPolicy,
     pub personality: &'a Personality,
     pub needs: &'a Needs,
+    pub age_months: f32,
     pub activity: f32,
     pub recent_pet_60s: bool,
     pub near_window_ledge: bool,
@@ -505,19 +506,22 @@ fn advance_slot(slot: &mut Option<ActiveMicro>, dt_ms: u64) {
 }
 
 fn modulated_factor(id: MicroId, ctx: &MicroContext<'_>) -> f32 {
+    let lively = ctx.personality.effective_lively(ctx.needs, ctx.age_months);
     match id {
         MicroId::ScruffStruggle => {
-            modulate::scruff_struggle_mod(ctx.personality, ctx.needs, ctx.recent_pet_60s)
+            modulate::scruff_struggle_mod(ctx.personality, lively, ctx.needs, ctx.recent_pet_60s)
         }
-        MicroId::HeldCurl => modulate::held_curl_mod(ctx.personality, ctx.needs),
-        MicroId::TailGlance => modulate::tail_glance_mod(ctx.personality, ctx.needs),
+        MicroId::HeldCurl => modulate::held_curl_mod(ctx.personality, lively, ctx.needs),
+        MicroId::TailGlance => modulate::tail_glance_mod(ctx.personality, lively, ctx.needs),
         MicroId::Stumble => modulate::stumble_mod(
-            ctx.personality,
+            lively,
             ctx.needs,
             matches!(ctx.host, Behavior::ChaseCursor | Behavior::ChasePeer),
         ),
-        MicroId::KeyboardMash => modulate::keyboard_mash_mod(ctx.personality, ctx.activity),
-        MicroId::LedgeDangle => modulate::ledge_dangle_mod(ctx.personality, ctx.near_window_ledge),
+        MicroId::KeyboardMash => modulate::keyboard_mash_mod(lively, ctx.activity),
+        MicroId::LedgeDangle => {
+            modulate::ledge_dangle_mod(ctx.personality, lively, ctx.near_window_ledge)
+        }
         _ => 1.0,
     }
 }

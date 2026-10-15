@@ -24,6 +24,7 @@ fn base_ctx<'a>(
         perception,
         needs: Needs::default(),
         personality: Personality::default(),
+        age_months: 12.0,
         window,
         work,
         scale: 1.0,

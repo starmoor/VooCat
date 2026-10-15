@@ -1,4 +1,4 @@
-//! 性格（`Personality`）与数值（`Needs`）对行为及微动作权重的温和调制函数。
+//! 性格（`Personality`）、动态活泼度与数值（`Needs`）对行为及微动作权重的温和调制函数。
 
 use crate::{
     stats::{Needs, Personality},
@@ -10,7 +10,7 @@ pub const VARIETY_WINDOW_MS: u64 = 60_000;
 /// 60 秒内重复同一非 `Idle` 动作时的权重折扣。
 pub const VARIETY_PENALTY: f32 = 0.35;
 
-/// 将 `[25, 90]` 性格维度归一化到 `[-1, 1]`（以 50 为中性，非有限数回退 0）。
+/// 将 `[0, 100]` 性格/活泼度归一化到 `[-1, 1]`（以 50 为中性，非有限数回退 0）。
 pub(super) fn norm_trait(value: f32) -> f32 {
     if value.is_finite() {
         ((value - 50.0) / 50.0).clamp(-1.0, 1.0)
@@ -39,9 +39,17 @@ pub(super) fn within_ms(last: Option<MonoMs>, now: MonoMs, window_ms: u64) -> bo
     last.is_some_and(|at| now >= at && now.0.saturating_sub(at.0) < window_ms)
 }
 
+fn lazy_from(lively: f32) -> f32 {
+    if lively.is_finite() {
+        (100.0 - lively.clamp(0.0, 100.0)).clamp(0.0, 100.0)
+    } else {
+        50.0
+    }
+}
+
 /// 自主散步权重调制。
-pub(super) fn walk_mod(p: &Personality, n: &Needs) -> f32 {
-    let fp = 1.0 + 0.45 * norm_trait(p.lively) - 0.35 * norm_trait(p.chill);
+pub(super) fn walk_mod(lively: f32, n: &Needs) -> f32 {
+    let fp = 1.0 + 0.45 * norm_trait(lively) - 0.35 * norm_trait(lazy_from(lively));
     let mut fn_ = 1.0;
     if n.fatigue > 60.0 {
         fn_ *= 0.4;
@@ -53,8 +61,8 @@ pub(super) fn walk_mod(p: &Personality, n: &Needs) -> f32 {
 }
 
 /// 自主跳跃权重调制。
-pub(super) fn jump_mod(p: &Personality, n: &Needs) -> f32 {
-    let fp = 1.0 + 0.50 * norm_trait(p.lively) - 0.35 * norm_trait(p.chill);
+pub(super) fn jump_mod(lively: f32, n: &Needs) -> f32 {
+    let fp = 1.0 + 0.50 * norm_trait(lively) - 0.35 * norm_trait(lazy_from(lively));
     let mut fn_ = 1.0;
     if n.fatigue > 55.0 {
         fn_ *= 0.5;
@@ -66,15 +74,15 @@ pub(super) fn jump_mod(p: &Personality, n: &Needs) -> f32 {
 }
 
 /// 自主理毛权重调制。
-pub(super) fn groom_mod(p: &Personality, recent_sleep_eat_drop: bool) -> f32 {
-    let fp = 1.0 + 0.25 * norm_trait(p.chill);
+pub(super) fn groom_mod(lively: f32, recent_sleep_eat_drop: bool) -> f32 {
+    let fp = 1.0 + 0.25 * norm_trait(lazy_from(lively));
     let fn_ = if recent_sleep_eat_drop { 1.8 } else { 1.0 };
     clamp_mod(fp, fn_)
 }
 
 /// 自主打哈欠权重调制。
-pub(super) fn yawn_mod(p: &Personality, n: &Needs) -> f32 {
-    let fp = 1.0 + 0.35 * norm_trait(p.chill) - 0.20 * norm_trait(p.lively);
+pub(super) fn yawn_mod(lively: f32, n: &Needs) -> f32 {
+    let fp = 1.0 + 0.35 * norm_trait(lazy_from(lively)) - 0.20 * norm_trait(lively);
     let fn_ = if n.fatigue >= 50.0 {
         let ratio = ((n.fatigue - 50.0) / 50.0).clamp(0.0, 1.0);
         1.0 + 0.8 * ratio
@@ -85,8 +93,8 @@ pub(super) fn yawn_mod(p: &Personality, n: &Needs) -> f32 {
 }
 
 /// 追逐鼠标兴趣/欲望调制。
-pub(super) fn chase_mod(p: &Personality, n: &Needs) -> f32 {
-    let fp = 1.0 + 0.30 * norm_trait(p.lively);
+pub(super) fn chase_mod(lively: f32, n: &Needs) -> f32 {
+    let fp = 1.0 + 0.30 * norm_trait(lively);
     let fn_ = if n.hunger >= 70.0 || n.thirst >= 75.0 {
         0.6
     } else {
@@ -96,10 +104,15 @@ pub(super) fn chase_mod(p: &Personality, n: &Needs) -> f32 {
 }
 
 /// 被拎起挣扎微动作速率调制。
-pub(super) fn scruff_struggle_mod(p: &Personality, n: &Needs, recent_pet_60s: bool) -> f32 {
-    let fp = 1.0 + 0.45 * norm_trait(p.lively)
+pub(super) fn scruff_struggle_mod(
+    p: &Personality,
+    lively: f32,
+    n: &Needs,
+    recent_pet_60s: bool,
+) -> f32 {
+    let fp = 1.0 + 0.45 * norm_trait(lively)
         - 0.35 * norm_trait(p.affectionate)
-        - 0.25 * norm_trait(p.chill);
+        - 0.25 * norm_trait(lazy_from(lively));
     let mood = if n.happiness < 40.0 || n.fatigue > 65.0 {
         1.6
     } else {
@@ -110,40 +123,40 @@ pub(super) fn scruff_struggle_mod(p: &Personality, n: &Needs, recent_pet_60s: bo
 }
 
 /// 被拎起团起微动作速率调制。
-pub(super) fn held_curl_mod(p: &Personality, n: &Needs) -> f32 {
-    let fp = 1.0 + 0.45 * norm_trait(p.affectionate) + 0.35 * norm_trait(p.chill)
-        - 0.25 * norm_trait(p.lively);
+pub(super) fn held_curl_mod(p: &Personality, lively: f32, n: &Needs) -> f32 {
+    let fp = 1.0 + 0.45 * norm_trait(p.affectionate) + 0.35 * norm_trait(lazy_from(lively))
+        - 0.25 * norm_trait(lively);
     let fn_ = if n.happiness >= 70.0 { 1.5 } else { 1.0 };
     clamp_mod(fp, fn_)
 }
 
 /// 回头看尾巴微动作速率调制。
-pub(super) fn tail_glance_mod(p: &Personality, n: &Needs) -> f32 {
-    let fp = 1.0 + 0.40 * norm_trait(p.curious) + 0.25 * norm_trait(p.lively);
+pub(super) fn tail_glance_mod(p: &Personality, lively: f32, n: &Needs) -> f32 {
+    let fp = 1.0 + 0.40 * norm_trait(p.curious) + 0.25 * norm_trait(lively);
     let fn_ = if n.happiness < 40.0 { 0.3 } else { 1.0 };
     clamp_mod(fp, fn_)
 }
 
 /// 走路/追逐绊一下微动作速率调制。
-pub(super) fn stumble_mod(p: &Personality, n: &Needs, chasing: bool) -> f32 {
-    let fp = 1.0 + 0.20 * norm_trait(p.lively);
+pub(super) fn stumble_mod(lively: f32, n: &Needs, chasing: bool) -> f32 {
+    let fp = 1.0 + 0.20 * norm_trait(lively);
     let pace = if chasing { 2.0 } else { 1.0 };
     let weight = if n.weight > 70.0 { 1.3 } else { 1.0 };
     clamp_mod(fp, pace * weight)
 }
 
 /// 疯狂拍键盘微动作速率调制。
-pub(super) fn keyboard_mash_mod(p: &Personality, activity: f32) -> f32 {
-    let fp = 1.0 + 0.35 * norm_trait(p.lively);
+pub(super) fn keyboard_mash_mod(lively: f32, activity: f32) -> f32 {
+    let fp = 1.0 + 0.35 * norm_trait(lively);
     let fn_ = if activity > 0.75 { 2.0 } else { 1.0 };
     clamp_mod(fp, fn_)
 }
 
 /// 窗边垂腿/探爪微动作速率调制：仅在距 `WindowTop` 安全边 `<= 16px` 时激活。
-pub(super) fn ledge_dangle_mod(p: &Personality, near_window_ledge: bool) -> f32 {
+pub(super) fn ledge_dangle_mod(p: &Personality, lively: f32, near_window_ledge: bool) -> f32 {
     if !near_window_ledge {
         return 0.0;
     }
-    let fp = 1.0 + 0.35 * norm_trait(p.curious) + 0.20 * norm_trait(p.chill);
+    let fp = 1.0 + 0.35 * norm_trait(p.curious) + 0.20 * norm_trait(lazy_from(lively));
     clamp_mod(fp, 1.5)
 }

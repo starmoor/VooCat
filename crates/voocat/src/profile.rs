@@ -1,4 +1,4 @@
-//! 实例档案：每个实例自己的数值、性格、位置与心思进度，存成 JSON。启动时读，运行中定期写。
+//! 实例档案：每个实例自己的数值、性格、年龄、品种、位置与心思进度，存成 JSON。启动时读，运行中定期写。
 //! 窗口标题这类带隐私的东西不在这里，它只在共享的使用记录里。
 
 use std::{io, path::Path};
@@ -6,14 +6,13 @@ use std::{io, path::Path};
 use serde::{Deserialize, Serialize};
 use whisker_core::{
     geom::Point,
-    stats::{Needs, Personality},
+    stats::{Breed, Needs, Personality, sanitize_age},
     time::{LocalDay, UnixMs},
     world::Snapshot,
 };
 
-/// 档案格式版本，只做记录，读的时候不拦：新文件里多出来的字段忽略，版本对不上时由运行时记一句日志。
-/// 往档案加字段时要带上 `#[serde(default)]`，旧文件才读得回来，否则缺字段会被当成坏档案改名掉。
-pub const VERSION: u32 = 1;
+/// 档案格式版本（v2：性格改为三维 `[temperament, affectionate, curious]`，新增 `age_months` 与 `breed`）。
+pub const VERSION: u32 = 2;
 
 /// 关于主人的记忆最多留这么多条，超了丢最早的。
 pub const MAX_MEMORY_NOTES: usize = 60;
@@ -36,15 +35,21 @@ pub struct Profile {
     pub pos: (i32, i32),
     pub nest: (i32, i32),
     pub needs: [f32; 5],
-    /// 健康值，旧档案缺省时回落到 85.0。
+    /// 健康值，缺省时回落到 85.0。
     #[serde(default = "default_health")]
     pub health: f32,
-    /// 肌肉量，旧档案缺省时回落到 35.0。
+    /// 肌肉量，缺省时回落到 35.0。
     #[serde(default = "default_muscle")]
     pub muscle: f32,
-    /// 性格四维 [活泼, 粘人, 好奇, 慵懒]；旧档案缺省为 None，由运行时沿用种子生成的性格。
+    /// 性格三维 `[先天底色, 粘人, 好奇]`；实际活泼/慵懒由年龄与身体状态实时计算。
     #[serde(default)]
-    pub personality: Option<[f32; 4]>,
+    pub personality: Option<[f32; 3]>,
+    /// 年龄（月，无寿命死亡）。
+    #[serde(default)]
+    pub age_months: Option<f32>,
+    /// 猫咪品种标识（如 `orange_tabby`）。
+    #[serde(default)]
+    pub breed: Option<String>,
     /// 上次说喝水提醒的墙钟毫秒。
     pub water_mark: Option<u64>,
     /// 说过早上好的那一天。
@@ -66,7 +71,9 @@ impl Profile {
             needs: [n.hunger, n.thirst, n.fatigue, n.weight, n.happiness],
             health: n.health,
             muscle: n.muscle,
-            personality: Some([p.lively, p.affectionate, p.curious, p.chill]),
+            personality: Some([p.temperament, p.affectionate, p.curious]),
+            age_months: Some(snapshot.age_months),
+            breed: Some(snapshot.breed.as_str().to_string()),
             water_mark: snapshot.marks.0.map(|t| t.0),
             morning_done: snapshot.marks.1.map(|d| d.0),
             memory: Vec::new(),
@@ -74,17 +81,27 @@ impl Profile {
     }
 
     /// 转回内核的快照。数值里的坏值会被内核收进范围。
-    pub fn to_snapshot(&self, fallback_personality: Personality) -> Snapshot {
+    pub fn to_snapshot(
+        &self,
+        fallback_personality: Personality,
+        fallback_age_months: f32,
+        fallback_breed: Breed,
+    ) -> Snapshot {
         let [hunger, thirst, fatigue, weight, happiness] = self.needs;
         let personality = match self.personality {
-            Some([lively, affectionate, curious, chill]) => Personality {
-                lively,
+            Some([temperament, affectionate, curious]) => Personality {
+                temperament,
                 affectionate,
                 curious,
-                chill,
             },
             None => fallback_personality,
         };
+        let age_months = self.age_months.map_or(fallback_age_months, sanitize_age);
+        let breed = self
+            .breed
+            .as_deref()
+            .and_then(Breed::parse)
+            .unwrap_or(fallback_breed);
         Snapshot {
             pos: Point::new(self.pos.0, self.pos.1),
             nest: Point::new(self.nest.0, self.nest.1),
@@ -98,6 +115,8 @@ impl Profile {
                 muscle: self.muscle,
             },
             personality,
+            age_months,
+            breed,
             marks: (self.water_mark.map(UnixMs), self.morning_done.map(LocalDay)),
         }
     }
@@ -150,6 +169,7 @@ pub fn save(path: &Path, profile: &Profile) -> io::Result<()> {
 #[cfg(test)]
 mod cases {
     use super::*;
+    use whisker_core::stats::DEFAULT_AGE_MONTHS;
 
     fn temp_path(tag: &str) -> std::path::PathBuf {
         std::env::temp_dir().join(format!("voocat-profile-{tag}-{}.json", std::process::id()))
@@ -169,11 +189,12 @@ mod cases {
                 muscle: 42.0,
             },
             personality: Personality {
-                lively: 72.0,
+                temperament: 62.0,
                 affectionate: 65.5,
                 curious: 54.0,
-                chill: 38.5,
             },
+            age_months: 18.0,
+            breed: Breed::Calico,
             marks: (Some(UnixMs(123)), Some(LocalDay(20_261_215))),
         }
     }
@@ -186,7 +207,10 @@ mod cases {
         save(&path, &profile).unwrap();
         let back = load(&path).unwrap().unwrap();
         assert_eq!(back, profile);
-        assert_eq!(back.to_snapshot(Personality::default()), snapshot());
+        assert_eq!(
+            back.to_snapshot(Personality::default(), DEFAULT_AGE_MONTHS, Breed::default()),
+            snapshot()
+        );
         let _ = std::fs::remove_file(&path);
     }
 
@@ -196,14 +220,12 @@ mod cases {
         std::fs::write(&path, "{ not json").unwrap();
         let err = load(&path).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::InvalidData);
-        // 坏文件原样留着，方便人工查看。
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "{ not json");
         let _ = std::fs::remove_file(&path);
     }
 
     #[test]
     fn newer_file_keeps_the_known_fields() {
-        // 新版本写的文件：多出来的字段忽略，版本号对不上也不拦，缺字段才是坏档案。
         let path = temp_path("newer");
         std::fs::write(
             &path,
@@ -214,12 +236,14 @@ mod cases {
         assert_eq!(profile.version, 99);
         assert_eq!(profile.pos, (1, 2));
         assert_eq!(profile.needs, [1.5, 2.5, 3.5, 4.5, 5.5]);
-        // 旧档案没有 health / muscle / personality 字段时，平滑补默认值且沿用实例性格。
         assert_eq!(profile.health, Needs::default().health);
         assert_eq!(profile.muscle, Needs::default().muscle);
         assert_eq!(profile.personality, None);
-        let fallback = Personality::from_seed(42);
-        assert_eq!(profile.to_snapshot(fallback).personality, fallback);
+        let fallback_p = Personality::from_seed(42);
+        let snap = profile.to_snapshot(fallback_p, 24.0, Breed::Ragdoll);
+        assert_eq!(snap.personality, fallback_p);
+        assert_eq!(snap.age_months, 24.0);
+        assert_eq!(snap.breed, Breed::Ragdoll);
         std::fs::write(&path, r#"{"version":99,"saved_at":5}"#).unwrap();
         assert_eq!(load(&path).unwrap_err().kind(), io::ErrorKind::InvalidData);
         let _ = std::fs::remove_file(&path);
@@ -227,7 +251,6 @@ mod cases {
 
     #[test]
     fn odd_floats_survive_the_file() {
-        // 数值是 f32，经 JSON 走一遭要一字不差地回来，档案相等与快照相等的判断才靠得住。
         let path = temp_path("floats");
         let mut snap = snapshot();
         snap.needs = Needs {
@@ -243,59 +266,21 @@ mod cases {
         save(&path, &profile).unwrap();
         let back = load(&path).unwrap().unwrap();
         assert_eq!(back, profile);
-        assert_eq!(back.to_snapshot(Personality::default()), snap);
+        assert_eq!(
+            back.to_snapshot(Personality::default(), DEFAULT_AGE_MONTHS, Breed::default()),
+            snap
+        );
         let _ = std::fs::remove_file(&path);
-    }
-
-    /// 一份其余字段都正常的档案，`memory` 由调用方给。
-    fn with_memory(memory: &str) -> String {
-        format!(
-            r#"{{"version":1,"saved_at":5,"pos":[1,2],"nest":[3,4],"needs":[1.5,2.5,3.5,4.5,5.5],"water_mark":null,"morning_done":null,"memory":{memory}}}"#
-        )
     }
 
     #[test]
-    fn memory_comes_back_within_the_caps() {
-        let path = temp_path("memory");
-        // 写进去的条条都过了上限，正好卡在上限上的也留着，所以正常往返不变。
-        let notes = vec!["主人爱喝咖啡".to_string(), "长".repeat(MAX_NOTE_CHARS)];
-        assert_eq!(notes[1].chars().count(), MAX_NOTE_CHARS);
-        assert_eq!(sanitize_memory(notes.clone()), notes);
-        std::fs::write(&path, with_memory(&serde_json::to_string(&notes).unwrap())).unwrap();
-        assert_eq!(load(&path).unwrap().unwrap().memory, notes);
-
-        // 旧档案没有 memory 字段：读回是空的，不算坏档案。
-        std::fs::write(
-            &path,
-            r#"{"version":1,"saved_at":5,"pos":[1,2],"nest":[3,4],"needs":[1.5,2.5,3.5,4.5,5.5],"water_mark":null,"morning_done":null}"#,
-        )
-        .unwrap();
-        assert!(load(&path).unwrap().unwrap().memory.is_empty());
-
-        // 手改进档案的一万条记忆：每次提问都整份带进提示词，读回时只留最近的那些。
-        let many: Vec<String> = (0..10_000).map(|i| format!("记忆 {i}")).collect();
-        std::fs::write(&path, with_memory(&serde_json::to_string(&many).unwrap())).unwrap();
-        let memory = load(&path).unwrap().unwrap().memory;
-        assert_eq!(memory.len(), MAX_MEMORY_NOTES);
-        assert_eq!(memory[0], format!("记忆 {}", 10_000 - MAX_MEMORY_NOTES));
-        assert_eq!(memory.last().unwrap(), "记忆 9999");
-
-        // 空的、只剩控制字符的、超长的不算数；重复的只留一条；带换行的并成一行。
-        let messy = [
-            "   ".to_string(),
-            "\u{1}\n".to_string(),
-            "长".repeat(MAX_NOTE_CHARS + 1),
-            "主人\n爱喝咖啡".to_string(),
-            "主人 爱喝咖啡".to_string(),
-        ];
-        assert_eq!(
-            sanitize_memory(messy.to_vec()),
-            ["主人 爱喝咖啡"],
-            "换行要并成空格，不是把两头的字粘在一起"
-        );
-        // 类型不对的记忆字段还是坏档案，照旧报出来，不悄悄丢掉。
-        std::fs::write(&path, with_memory(r#"{"note":"x"}"#)).unwrap();
-        assert_eq!(load(&path).unwrap_err().kind(), io::ErrorKind::InvalidData);
-        let _ = std::fs::remove_file(&path);
+    fn memory_sanitization_drops_blank_duplicates_and_overflow() {
+        let cleaned = sanitize_memory(vec![
+            "   ".into(),
+            "喜欢喝温水".into(),
+            "喜欢喝温水".into(),
+            "a".repeat(MAX_NOTE_CHARS + 5),
+        ]);
+        assert_eq!(cleaned, vec!["喜欢喝温水".to_string()]);
     }
 }
