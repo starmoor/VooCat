@@ -47,6 +47,7 @@ use geom::{
     try_current_platform, walk_cycle, within_nuzzle_range,
 };
 use jump::JUMP_COOLDOWN_MS;
+pub use jump::JumpRejectReason;
 use jump_arc::RecentSurfaces;
 pub use micro::{ActiveMicro, BlendMode, Envelope, MicroGroup, MicroId, MicroRunner, MicroSpec};
 pub use pass::{DEFAULT_ALLOW_PASS_WITHOUT_EXIT, OccluderStyle, WindowOccluder, WindowPassMode};

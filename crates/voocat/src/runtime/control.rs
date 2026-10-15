@@ -423,7 +423,11 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
                         "first_land_y": first.land_y,
                     })
                 }
-                Err(msg) => error(msg),
+                Err(reason) => json!({
+                    "ok": false,
+                    "error": reason.message(),
+                    "reason": reason.code(),
+                }),
             }
         }
         Control::PeerPing {

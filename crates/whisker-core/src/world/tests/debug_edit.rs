@@ -150,7 +150,7 @@ fn jump_envelope_toggle_and_override_unlock_tall_window() {
     assert_eq!(w.effective_jump_envelope(), JumpEnvelope::DEV_FIXED);
     assert_eq!(
         w.request_jump_highest(MonoMs(200)).unwrap_err(),
-        "窗口超出跳跃范围"
+        crate::behavior::JumpRejectReason::EnvelopeOut
     );
     let summary = w.terrain_debug_summary(MonoMs(200));
     assert_eq!(summary.nearest_unreachable, Some((11, tall_y, 400)));
@@ -190,7 +190,7 @@ fn jump_envelope_toggle_and_override_unlock_tall_window() {
     });
     assert_eq!(
         w.request_jump_highest(MonoMs(400)).unwrap_err(),
-        "窗口超出跳跃范围"
+        crate::behavior::JumpRejectReason::EnvelopeOut
     );
 }
 
@@ -198,10 +198,9 @@ fn jump_envelope_toggle_and_override_unlock_tall_window() {
 fn highest_jump_miss_reasons_cover_all_four_cases() {
     let mut w = world_on_floor(300);
     let wf_y = w.terrain().work_floor().y;
-    assert_eq!(
-        w.request_jump_highest(MonoMs(150)).unwrap_err(),
-        "当前没有可跳的窗口"
-    );
+    let err = w.request_jump_highest(MonoMs(150)).unwrap_err();
+    assert_eq!(err, crate::behavior::JumpRejectReason::NoWindow);
+    assert_eq!(err.to_string(), "当前没有可跳的窗口");
 
     let high_y = wf_y - 450;
     let low_y = wf_y - 120;
@@ -223,7 +222,7 @@ fn highest_jump_miss_reasons_cover_all_four_cases() {
     ));
     assert_eq!(
         w.request_jump_highest(MonoMs(250)).unwrap_err(),
-        "更高窗口超出跳跃范围"
+        crate::behavior::JumpRejectReason::HigherEnvelopeOut
     );
     let summary = w.terrain_debug_summary(MonoMs(250));
     assert_eq!(
@@ -245,7 +244,7 @@ fn highest_jump_miss_reasons_cover_all_four_cases() {
     ));
     assert_eq!(
         w.request_jump_highest(MonoMs(350)).unwrap_err(),
-        "当前已在最高窗口"
+        crate::behavior::JumpRejectReason::AlreadyHighest
     );
     assert_eq!(
         w.terrain_debug_summary(MonoMs(350)).nearest_unreachable,

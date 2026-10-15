@@ -17,8 +17,8 @@ pub(crate) fn call(opts: &Opts, request: Value) -> io::Result<Value> {
     call_id(opts.get("id").unwrap_or(DEFAULT_ID), request)
 }
 
-/// 按实例 id 发一条控制请求，等一句回复。
-pub(crate) fn call_id(id: &str, request: Value) -> io::Result<Value> {
+/// 按实例 id 发一条控制请求，返回解析后的原始 JSON 回复（保留 `ok: false` 的结构化字段）。
+fn call_raw_id(id: &str, request: Value) -> io::Result<Value> {
     let platform = crate::commands::default_platform();
     let id = id.to_string();
     let line = request.to_string();
@@ -39,8 +39,10 @@ pub(crate) fn call_id(id: &str, request: Value) -> io::Result<Value> {
         }
     };
     let reply = reply.map_err(|e| io::Error::new(e.kind(), format!("实例 {id} 没有回应：{e}")))?;
-    let value: Value = serde_json::from_str(&reply)
-        .map_err(|e| io::Error::other(format!("实例回复不是 JSON：{e}")))?;
+    serde_json::from_str(&reply).map_err(|e| io::Error::other(format!("实例回复不是 JSON：{e}")))
+}
+
+fn check_reply_ok(value: Value) -> io::Result<Value> {
     match value.get("ok").and_then(Value::as_bool) {
         Some(true) => Ok(value),
         _ => Err(io::Error::other(format!(
@@ -51,6 +53,11 @@ pub(crate) fn call_id(id: &str, request: Value) -> io::Result<Value> {
                 .unwrap_or("未知错误")
         ))),
     }
+}
+
+/// 按实例 id 发一条控制请求，等一句 `ok: true` 回复。
+pub(crate) fn call_id(id: &str, request: Value) -> io::Result<Value> {
+    check_reply_ok(call_raw_id(id, request)?)
 }
 
 /// 通知运行中实例热重载的结果。
@@ -348,7 +355,16 @@ pub fn sim_jump(opts: &Opts, json: bool) -> io::Result<i32> {
     if let Some(id) = target {
         request["target"] = json!(id);
     }
-    finish(call(opts, request), json, |v| {
+    let id = opts.get("id").unwrap_or(DEFAULT_ID);
+    let result = match call_raw_id(id, request) {
+        Ok(v) if json && v.get("ok").and_then(Value::as_bool) != Some(true) => {
+            println!("{v}");
+            return Ok(1);
+        }
+        Ok(v) => check_reply_ok(v),
+        Err(e) => Err(e),
+    };
+    finish(result, json, |v| {
         let hops = v["hops"].as_u64().unwrap_or(1);
         if hops > 1 {
             format!(

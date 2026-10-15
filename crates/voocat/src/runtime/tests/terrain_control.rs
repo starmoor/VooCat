@@ -512,3 +512,23 @@ fn fast_poll_tracks_secondary_window_in_pass_cluster() {
             .any(|e| matches!(e, Event::WindowTracked { id: 20, .. }))
     );
 }
+
+#[test]
+fn sim_jump_rejection_includes_structured_reason_code() {
+    let (mut app, _rx) = app(monitors(), Point::new(0, 0), None);
+    let no_target = control::handle(&mut app, control::Control::SimJump { target: None });
+    assert_eq!(no_target["ok"], false, "{no_target}");
+    assert_eq!(no_target["reason"], "no_target");
+    assert_eq!(no_target["error"], "当前没有可达的跳跃目标平台");
+
+    app.world.set_do_not_disturb(true);
+    let dnd = control::handle(&mut app, control::Control::SimJump { target: None });
+    assert_eq!(dnd["ok"], false, "{dnd}");
+    assert_eq!(dnd["reason"], "do_not_disturb");
+
+    app.world.set_do_not_disturb(false);
+    let _ = control::handle(&mut app, control::Control::SimPassword { on: true });
+    let privacy = control::handle(&mut app, control::Control::SimJump { target: None });
+    assert_eq!(privacy["ok"], false, "{privacy}");
+    assert_eq!(privacy["reason"], "privacy_cover");
+}

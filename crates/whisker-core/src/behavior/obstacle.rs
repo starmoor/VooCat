@@ -105,17 +105,17 @@ pub(super) fn route_query<'a>(
 }
 
 /// 区分“连跳到最高窗”失败原因：确实没有更高窗口 vs 存在更高窗口但超出跳跃范围。
-pub(super) fn highest_jump_miss_reason(ctx: &Context, cur: &Platform) -> &'static str {
+pub(super) fn highest_jump_miss_reason(ctx: &Context, cur: &Platform) -> JumpRejectReason {
     let has_higher = ctx
         .terrain
         .platforms()
         .iter()
         .any(|p| !p.id.is_work_floor() && (cur.id.is_work_floor() || p.y < cur.y));
     match (cur.id.is_work_floor(), has_higher) {
-        (true, true) => "窗口超出跳跃范围",
-        (true, false) => "当前没有可跳的窗口",
-        (false, true) => "更高窗口超出跳跃范围",
-        (false, false) => "当前已在最高窗口",
+        (true, true) => JumpRejectReason::EnvelopeOut,
+        (true, false) => JumpRejectReason::NoWindow,
+        (false, true) => JumpRejectReason::HigherEnvelopeOut,
+        (false, false) => JumpRejectReason::AlreadyHighest,
     }
 }
 

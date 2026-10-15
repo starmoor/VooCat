@@ -168,7 +168,7 @@ impl World {
         &mut self,
         target_window_id: Option<u64>,
         now: MonoMs,
-    ) -> Result<JumpCandidate, &'static str> {
+    ) -> Result<JumpCandidate, crate::behavior::JumpRejectReason> {
         self.request_jump_route(target_window_id, now)
             .map(|route| route.first())
     }
@@ -179,31 +179,38 @@ impl World {
         &mut self,
         target_window_id: Option<u64>,
         now: MonoMs,
-    ) -> Result<JumpRoute, &'static str> {
+    ) -> Result<JumpRoute, crate::behavior::JumpRejectReason> {
         self.run_jump_request(now, |b, ctx| {
             b.request_jump_route(target_window_id, now, ctx)
         })
     }
 
     /// 供调试菜单调用：无视 1200ms 稳定门控连跳到当前可达的最高窗口。
-    pub fn request_jump_highest(&mut self, now: MonoMs) -> Result<JumpRoute, &'static str> {
+    pub fn request_jump_highest(
+        &mut self,
+        now: MonoMs,
+    ) -> Result<JumpRoute, crate::behavior::JumpRejectReason> {
         self.run_jump_request(now, |b, ctx| b.request_jump_highest(now, ctx))
     }
 
     fn run_jump_request<T>(
         &mut self,
         now: MonoMs,
-        f: impl FnOnce(&mut BehaviorState, &crate::behavior::Context) -> Result<T, &'static str>,
-    ) -> Result<T, &'static str> {
+        f: impl FnOnce(
+            &mut BehaviorState,
+            &crate::behavior::Context,
+        ) -> Result<T, crate::behavior::JumpRejectReason>,
+    ) -> Result<T, crate::behavior::JumpRejectReason> {
+        use crate::behavior::JumpRejectReason;
         self.bump_mono(now);
         if self.onboard.is_some() {
-            return Err("开箱流程中无法跳跃");
+            return Err(JumpRejectReason::Onboard);
         }
         if self.do_not_disturb {
-            return Err("免打扰模式已开启，无法跳跃");
+            return Err(JumpRejectReason::DoNotDisturb);
         }
         if self.cover.is_active() || self.perception.password_focus {
-            return Err("捂眼或密码框聚焦期间无法跳跃");
+            return Err(JumpRejectReason::PrivacyCover);
         }
         self.sync_terrain_only(false, now);
         let res = self.with_behavior(f);

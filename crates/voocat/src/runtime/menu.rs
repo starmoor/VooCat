@@ -309,7 +309,7 @@ impl App {
                 let shown = if self.world.support().is_some_and(SurfaceId::is_work_floor) {
                     "当前已在地面"
                 } else {
-                    msg
+                    msg.message()
                 };
                 Err(shown.to_string())
             }
