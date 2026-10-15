@@ -27,7 +27,6 @@
 
 | 编号 | 想法 | 优先级 | 工作量 | 涉及模块 / 说明 |
 |---|---|---|---|---|
-| ID-11 | `voocat mod init` 脚手架与清单校验 Schema | P1 | S | `voocat::commands::mods`、`docs/MODS.md`；一键生成含 `mod.toml`、`init.lua`（带注释模板）的最小 mod 目录，并导出 `mod.toml` JSON Schema 方便编辑器与 AI 编写。 |
 | ID-12 | 季节 / 节日示例 mod 配色包 | P3 | S | `examples/mods/`；新增 1–2 个轻量纯配色 + 台词样例（如冬日雪猫、夏日橘汽水），验证多 mod 叠加与覆盖顺序。 |
 | ID-13 | AI 辅助 mod 冒烟测试闭环 | P2 | M | `voocat::commands::mods`；扩展 `mod check` 增加 `--smoke` 选项：在隔离沙箱内模拟触发全部 10 个 `FlavorReason`、常见 `signal` 与定时器一次，报告报错、耗时与被拦截的越权调用。 |
 
@@ -38,8 +37,6 @@
 | ID-14 | `voocat replay` 确定性事件录制与回放 | P2 | M | `voocat`、`whisker-core`；可选（默认关闭、脱敏）把 `Event` 序列与初始 `Snapshot`/种子录成 NDJSON，离线回放复现物理/状态机/隐私门控 bug；序列化 DTO 放 `voocat`（或可选 feature），守住 ADR-007 `whisker-core` 零依赖。 |
 | ID-15 | `xtask snapshots` 渲染视觉回归对比 | P1 | M | `crates/xtask`、`voocat render`；批量渲染核心姿态与气泡条带，对比基线 PNG 的像素差异并输出 diff 掩码图，快速捕捉 IK/骨骼/转身/裁剪回归。 |
 | ID-17 | `#[cfg(test)]` 确定性回放统计钩子 | P2 | S | `whisker-core::behavior`；在 `BehaviorState` 提供测试期计数快照（各主行为/微动作触发次数与 `Flavor` 命中率），让长时泊松分布与防乒乓测试直接断言而非反复解析日志。 |
-| ID-18 | `render --pose` 复用内核采样器与多帧条带 | P1 | S | `voocat::commands::render`、`whisker-core::behavior`；最小前置先用跨 crate 单测锚定关键字段（`dangle`、`body_squash`、`hind_antenna`、`tongue_out`、`leg_lift`，误差 `< 1e-3`），再暴露薄采样入口消除手工复制公式漂移，并支持 `--pose ... --frames N` 输出动作条带。 |
-| ID-19 | `sim-drag --hold-ms` 与 `sim-micro` 注入命令 | P1 | S | `voocat::runtime::control`、`commands::control`；让 `sim-drag` 可保持悬空指定时长（便于 Windows 真机截图验 `Held` 与 `ScruffStruggle`），新增 `sim-micro <id>` 强制触发单个微动作。 |
 | ID-21 | `voocat doctor --json` 一键脱敏排障快照 | P2 | S | `voocat::commands`、`crash.rs`；汇总 `status`、`mod list`、脱敏后 `settings`/`llm`（严禁输出 API key 与原文路径/标题）、最近日志与崩溃报告尾部及会话/DPI 信息，输出单行 JSON（或复用 `flate2` 打 zip），方便单 exe 用户（ADR-011）排障。 |
 | ID-22 | `voocat dump-terrain` 脱敏桌面地形快照录制 | P2 | S | `voocat::commands`、`whisker-core::terrain`；把 `visible_windows()` 输出脱敏（去掉 `title` 与完整路径，仅留 `id/pid/rect/minimized/fullscreen/category`）连同 `monitor.work` 与 DPI 导出为兼容 `sim-windows` 的 JSON fixture，把 Electron/UWP/多屏/画中画等真机差异沉淀为离线回归测试。 |
 | ID-23 | 静态 SVG 地形诊断图导出 | P3 | S | `xtask` 或 `voocat` 调试命令；零新依赖输出叠加 `area`、`occluders`、`raw_l..raw_r`、`safe_l..safe_r`、`min_jump_y` 与 `area_bottom_limit` 的静态 SVG，快速排查顶空不足、未稳定、1px 遮挡或超出跳跃包络等原因。 |
@@ -56,3 +53,6 @@
 - **ID-01 窗边垂腿 / 探爪微动作**：已在 `2b22ca9` 落地（`MicroId::LedgeDangle`，`Detail` 槽位，3 种姿态变体），仅在站在 `WindowTop` 且距安全边 `<= 16px`（按 DPI 缩放）时触发，离边即收，附带 4 项回归测试（`crates/whisker-core/src/behavior/micro_ledge_tests.rs`）。
 - **ID-02 扑空 / 高处摔落后尴尬理毛**：已在 `fa6f9fc` 落地（`crates/whisker-core/src/behavior.rs` 及 `step.rs`/`drop.rs`/`enter.rs`/`select.rs`/`weights.rs`），`Pounce` 结束或落差 `> 180px`（复用 `HIGH_DROP_LOGICAL_PX`）后 10s 内将 `Groom` 权重乘 `2.8` 并锁定 `FacePaw`，入 `Groom` 后清除标记。
 - **ID-20 `voocat render` 非透明包围盒与裁切自动诊断**：已在 `9097c3a` 落地（`crates/whisker-render/src/frame.rs` 新增 `FrameDiagnostics` 与 `Frame::diagnostics`，`crates/voocat/src/commands/render.rs` 在 `--json` 增报 `margins`/`clipped`/`is_clipped`/`opaque_pixels`/`total_pixels`/`fill_ratio`/`empty`/`bubble_overlap`）。
+- **ID-11 `voocat mod init` 脚手架与清单校验 Schema**：已在 `db0ece7` 落地（新增 `docs/mod.schema.json` Draft 2020-12 清单 Schema，并在 `crates/voocat/src/commands/mods.rs` 新增 `mod init <id>` 与 `mod schema`，校验 `--out` 目录名与 `id` 一致且拒绝未带 `--force` 覆盖非空目录，生成目录可直接通过 `mod check`）。
+- **ID-18 `render --pose` 复用内核采样器与多帧条带**：已在 `db0ece7` 落地（`crates/whisker-core/src/behavior/poses.rs` 暴露 `sample_preview_pose`，`crates/voocat/src/commands/render/poses.rs` 拆分姿态表并补齐跨 crate 锚点单测误差 `< 1e-3`，`crates/voocat/src/commands/render.rs` 支持 `--pose ... --frames N` 水平条带以及 R9d `--peek-clip` / `--occluder` / `--shadow-bg-luma`）。
+- **ID-19 `sim-drag --hold-ms` 与 `sim-micro` 注入命令**：已在 `db0ece7` 落地（`crates/whisker-core/src/behavior/micro.rs` 新增 `MicroId::as_str`/`parse` 与 `MicroRunner::force_start`，`crates/whisker-core/src/behavior/pass.rs` 校验宿主行为，`crates/voocat/src/runtime/control.rs` 与 `commands/control.rs` 接入 `--hold-ms` 定时补发 `DragEnd`、`sim-release` 提前松手与 `sim-micro <id>`）。

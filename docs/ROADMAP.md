@@ -13,10 +13,10 @@
 | R6b | mod 形象与分发：配色包、素材读取、zip 导入导出、默认猫的话搬进内置 mod | 进行中 | 2026-12-15 实测（断开交互会话注入）：`default-lines` 停用/启用、`shadow-cat` 配色、`mod export/import` 与 PowerShell 5.1 反斜杠路径兼容通过，5 mod 启动工作集 10.5 MB。未实测：真机大模型调 mod 工具、非 UTF-8 文件名 zip、真实鼠标交互。详见下方。 |
 | R9b | 统一动作系统、拎颈拖拽与随机中间动作框架：`BehaviorSpec`/`ActionRunner`/`MicroRunner`、`Held`/`Drop`/`Groom`/`Yawn`、9 个 `MicroAction` 与 `default-lines` 随机台词 | 完成 | 2026-12-15 实测：四步实现（`ce73c93`..`fd28439`）+ 双路独立审查修复（`b309626`），533 通过 / 10 离线回环失败、`selftest`/`bench` 通过、`render` 出图确认。未实测：10 项本地回环测试、release `bench`、Windows 真机拖拽/坠落/遮罩与主循环。详见下方。 |
 | R9c | 跳跃与窗口地形互动：单向窗口顶边平台、遮挡减法、双速随窗跟踪、精确抛物线 `Jump`、拖放吸附与 `window_terrain` 开关 | 完成 | 2026-12-15 实测：三步实现（`0a97233`..`51fd6e9`）+ R9b+R9c 双路全量复审修复（新增 7 项回归测试），584 通过 / 10 离线回环失败 / 2 忽略、`selftest`/`bench` 通过。未实测：10 项本地回环测试、release `bench`、Windows 真机 DWM/多 DPI/100ms 滞后/Z 序/热重载。详见下方。 |
-| R9d | 躲窗后探头（US-9）与地形体感打磨：保持 `TOPMOST` + `Canvas` 局部反向裁剪、同步 `on_body` 命中测试、窗边垂腿/探爪微动作 | 进行中 | US-9 窗后探头（`behavior/peek.rs`）、窗后穿行（`behavior/pass.rs`）与 `Canvas` 局部裁剪/`on_body` 同步已落地（详见 `docs/TERRAIN_AND_JUMP.md` §7 与 §9）；窗边垂腿/探爪微动作（ID-01，`MicroId::LedgeDangle`）已于 `2b22ca9` 落地；待补 headless `render` 探头裁剪复现与 Windows 真机验收（R9c 已完成）。 |
+| R9d | 躲窗后探头（US-9）与地形体感打磨：保持 `TOPMOST` + `Canvas` 局部反向裁剪、同步 `on_body` 命中测试、窗边垂腿/探爪微动作 | 进行中 | US-9 窗后探头（`behavior/peek.rs`）、窗后穿行（`behavior/pass.rs`）与 `Canvas` 局部裁剪/`on_body` 同步已落地（详见 `docs/TERRAIN_AND_JUMP.md` §7 与 §9）；窗边垂腿/探爪微动作（ID-01，`MicroId::LedgeDangle`）已于 `2b22ca9` 落地；窗后阴影按背景亮度自适应（`1610ea5`）、行走受阻原因与调试窗只读日志（`2926d3d`）及 headless `render` 探头裁剪复现（`db0ece7`）均已落地；待 Windows 真机验收（R9c 已完成）。 |
 | R10 | macOS 移植：核心与 mod 零改动，补齐 `whisker-platform-mac`（透明置顶窗、状态栏、权限引导、窗口枚举） | 未开始 | |
 | R11 | 长期陪伴与记忆增强：桌面内联快捷聊天栏、长期记忆分级压缩、每日使用回顾小结、昼夜节律与番茄钟陪伴模式 | 未开始 | 候选细项见 `docs/IDEAS.md`（ID-03/04/05/08/09）。 |
-| R12 | 形象包与工程生态：`mod init` 脚手架与冒烟测试、PNG/声明式动作包扩展、`xtask snapshots`/`lint` 与确定性事件回放 | 未开始 | 候选细项见 `docs/IDEAS.md`（ID-11–18，含已并入 ID-18 的跨 crate 锚点；ID-16 `xtask lint` 已于 `03b8407` 前置落地并接入 `scripts/dev.sh check`，其余 P1 工程护栏可继续在 R9d 期间前置落地）。 |
+| R12 | 形象包与工程生态：`mod init` 脚手架与冒烟测试、PNG/声明式动作包扩展、`xtask snapshots`/`lint` 与确定性事件回放 | 未开始 | 候选细项见 `docs/IDEAS.md`（ID-11–18，含已并入 ID-18 的跨 crate 锚点；ID-16 `xtask lint` 已于 `03b8407` 前置落地，ID-11 `mod init`/`mod schema` 与 ID-18 `render` 内核采样/条带已于 `db0ece7` 前置落地，其余 P1 工程护栏 `ID-15` 等可继续在 R9d 期间前置落地）。 |
 
 ## 活跃轮次验收详情
 
@@ -87,7 +87,7 @@
 - 保持 `WS_EX_TOPMOST`，复用 R9c 快通道与 `DWMWA_EXTENDED_FRAME_BOUNDS` 在 `whisker-render` 中反向裁剪猫身，露出窗口边缘探出的头与前爪。
 - 裁剪矩形同步到 `on_body` 命中测试，遮挡区不误拦截下层窗口点击。
 - 窗边垂腿/探爪微动作（ID-01，已于 `2b22ca9` 落地）：`MicroId::LedgeDangle` 仅在 `WindowTop` 且距安全边 `<= 16px` 时触发，含 3 种变体与 4 项单测。
-- headless `voocat render` 可复现探头裁剪帧并通过单元测试。
+- headless `voocat render` 可复现探头裁剪帧并通过单元测试（已于 `db0ece7` 落地：`--peek-clip`、`--occluder`、`--shadow-bg-luma`）。
 
 ### R10 macOS 移植
 
@@ -102,7 +102,7 @@
 
 ### R12 形象包与工程生态
 
-- `voocat mod init` 生成模板，`mod check --smoke` 离线冒烟验证。
+- `voocat mod init` 生成模板（已于 `db0ece7` 落地，配套 `docs/mod.schema.json` 与 `voocat mod schema`），`mod check --smoke` 离线冒烟验证待补。
 - 按 ADR-002 定义并落地 PNG 序列帧或声明式动作包扩展格式（不破坏现有矢量骨架）。
 - `voocat replay` 确定性事件录制与离线回放（ID-14，序列化 DTO 放 `voocat` 守住 ADR-007）。
 - `xtask snapshots` / `xtask lint` 接入常规校验，拦截视觉回归与文档/红线漂移。
