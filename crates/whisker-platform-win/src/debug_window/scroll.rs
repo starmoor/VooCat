@@ -17,7 +17,7 @@ use windows::core::PCWSTR;
 
 use crate::{to_io, to_wide};
 
-use super::{CONTENT_H_LOGICAL, CtrlSet, DEBUG_WIN, FOOTER_H_LOGICAL, scale_dpi};
+use super::{CONTENT_H_LOGICAL, CtrlSet, DEBUG_WIN, FOOTER_H_LOGICAL, LOG_H_LOGICAL, scale_dpi};
 
 const SCROLL_CLASS: &str = "VooCatDebugScrollPane";
 const LINE_STEP_LOGICAL: i32 = 28;
@@ -74,7 +74,7 @@ pub(super) unsafe fn sync_layout(hwnd: HWND) {
         return;
     };
     let (client_w, client_h) = unsafe { client_size(hwnd) };
-    let pane_h = (client_h - scale_dpi(FOOTER_H_LOGICAL, dpi)).max(1);
+    let pane_h = (client_h - scale_dpi(FOOTER_H_LOGICAL + LOG_H_LOGICAL, dpi)).max(1);
     let content_h = scale_dpi(CONTENT_H_LOGICAL, dpi).max(1);
     let new_pos = old_pos.clamp(0, (content_h - pane_h).max(0));
     if new_pos != old_pos {
@@ -96,7 +96,7 @@ pub(super) unsafe fn sync_layout(hwnd: HWND) {
 /// 建窗尚未写入 `DEBUG_WIN` 时执行初始布局（假设初始滚动偏移为 0）。
 pub(super) unsafe fn init_layout(hwnd: HWND, ctrls: &CtrlSet, dpi: i32) {
     let (client_w, client_h) = unsafe { client_size(hwnd) };
-    let pane_h = (client_h - scale_dpi(FOOTER_H_LOGICAL, dpi)).max(1);
+    let pane_h = (client_h - scale_dpi(FOOTER_H_LOGICAL + LOG_H_LOGICAL, dpi)).max(1);
     let content_h = scale_dpi(CONTENT_H_LOGICAL, dpi).max(1);
     unsafe {
         apply_layout(client_w, client_h, pane_h, content_h, ctrls, dpi, 0, 0);
@@ -109,14 +109,23 @@ pub(super) unsafe fn handle_wheel(wparam: WPARAM) -> bool {
         .try_with(|slot| {
             let g = slot.try_borrow().ok()?;
             let w = g.as_ref()?;
-            Some((w.ctrls.scroll_pane, w.ctrls.pass_mode, w.dpi, w.scroll_pos))
+            Some((
+                w.ctrls.scroll_pane,
+                w.ctrls.pass_mode,
+                w.ctrls.log_edit,
+                w.dpi,
+                w.scroll_pos,
+            ))
         })
         .ok()
         .flatten();
-    let Some((pane, pass_mode, dpi, old_pos)) = state else {
+    let Some((pane, pass_mode, log_edit, dpi, old_pos)) = state else {
         return false;
     };
-    if pane.is_invalid() || unsafe { is_combo_dropped(pass_mode) } {
+    if pane.is_invalid()
+        || unsafe { is_combo_dropped(pass_mode) }
+        || (!log_edit.is_invalid() && unsafe { super::GetFocus() == log_edit })
+    {
         return false;
     }
     let delta = ((wparam.0 >> 16) as u16) as i16 as i32;
@@ -149,17 +158,29 @@ unsafe fn apply_layout(
     old_pos: i32,
     new_pos: i32,
 ) {
+    let log_h = scale_dpi(LOG_H_LOGICAL, dpi);
     let footer_h = scale_dpi(FOOTER_H_LOGICAL, dpi);
     let margin = scale_dpi(12, dpi);
     let gap = scale_dpi(10, dpi);
+    let full_w = (client_w - margin * 2).max(80);
+    let log_top = pane_h + scale_dpi(4, dpi);
+    let log_btn_w = scale_dpi(68, dpi);
+    let log_btn_h = scale_dpi(22, dpi);
+    let log_btn_gap = scale_dpi(6, dpi);
+    let log_copy_x = (client_w - margin - log_btn_w).max(margin);
+    let log_clear_x = (log_copy_x - log_btn_gap - log_btn_w).max(margin);
+    let log_hdr_w = (log_clear_x - gap - margin).max(60);
+    let log_edit_y = log_top + log_btn_h + scale_dpi(4, dpi);
+    let log_edit_h = (pane_h + log_h - log_edit_y - scale_dpi(4, dpi)).max(24);
+    let footer_top = pane_h + log_h;
     let btn_h = scale_dpi(28, dpi);
-    let btn_y = pane_h + (footer_h - btn_h) / 2;
+    let btn_y = footer_top + (footer_h - btn_h) / 2;
     let clear_w = scale_dpi(112, dpi);
     let apply_w = scale_dpi(94, dpi);
     let apply_x = (client_w - margin - apply_w).max(margin);
     let clear_x = (apply_x - gap - clear_w).max(margin);
     let fb_h = scale_dpi(20, dpi);
-    let fb_y = pane_h + (footer_h - fb_h) / 2;
+    let fb_y = footer_top + (footer_h - fb_h) / 2;
     let fb_w = (clear_x - gap - margin).max(40);
     unsafe {
         if !ctrls.scroll_pane.is_invalid() {
@@ -187,6 +208,32 @@ unsafe fn apply_layout(
                 );
                 let _ = UpdateWindow(ctrls.scroll_pane);
             }
+        }
+        if !ctrls.log_hdr.is_invalid() {
+            let _ = MoveWindow(ctrls.log_hdr, margin, log_top, log_hdr_w, log_btn_h, true);
+        }
+        if !ctrls.btn_log_clear.is_invalid() {
+            let _ = MoveWindow(
+                ctrls.btn_log_clear,
+                log_clear_x,
+                log_top,
+                log_btn_w,
+                log_btn_h,
+                true,
+            );
+        }
+        if !ctrls.btn_log_copy.is_invalid() {
+            let _ = MoveWindow(
+                ctrls.btn_log_copy,
+                log_copy_x,
+                log_top,
+                log_btn_w,
+                log_btn_h,
+                true,
+            );
+        }
+        if !ctrls.log_edit.is_invalid() {
+            let _ = MoveWindow(ctrls.log_edit, margin, log_edit_y, full_w, log_edit_h, true);
         }
         if !ctrls.feedback.is_invalid() {
             let _ = MoveWindow(ctrls.feedback, margin, fb_y, fb_w, fb_h, true);

@@ -447,3 +447,28 @@ fn behind_pass_flush_cluster_emits_reject_hint_once() {
     );
     assert!(w.take_pass_reject().is_none(), "提示取出后应清空");
 }
+
+#[test]
+fn walk_blocked_in_block_mode_reports_stop_reason_once() {
+    let tall = Rect::new(WORK.x + 600, 100, 300, 920);
+    let (pad_l, _) = padded_blocker_x(tall, 1.0);
+    let hw = half_win_w(&Rect::new(0, 0, WIN_SIZE.x, WIN_SIZE.y));
+    let mut w = world_on_floor(pad_l - hw - 12);
+    set_windows_and_tick(&mut w, vec![make_win(27, 207, tall)], 100);
+    set_pass_mode(&mut w, WindowPassMode::Block);
+    let mut t = 140u64;
+    assert!(w.request_walk(1, MonoMs(t)).is_ok());
+    let mut reason = None;
+    for _ in 0..40 {
+        t += 16;
+        w.handle(Event::Tick { now: MonoMs(t) });
+        if reason.is_none() {
+            reason = w.take_walk_stop_reason();
+        }
+    }
+    assert!(
+        reason.is_some_and(|m| m.contains("右侧") && m.contains("挡住")),
+        "reason={reason:?}"
+    );
+    assert!(w.take_walk_stop_reason().is_none(), "原因取出后应清空");
+}

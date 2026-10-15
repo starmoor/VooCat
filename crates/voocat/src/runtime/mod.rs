@@ -21,6 +21,7 @@ use helpers::render;
 use helpers::{answer, default_pos, first_frame, local_day, monitor_of, render_rig};
 
 use std::{
+    collections::VecDeque,
     hash::{DefaultHasher, Hash, Hasher},
     io,
     sync::{
@@ -196,6 +197,9 @@ struct App {
     debug_terrain_cache: Option<driver::DebugTerrainCache>,
     debug_feedback: Option<(u64, String)>,
     debug_feedback_seq: u64,
+    debug_log: VecDeque<String>,
+    debug_log_seq: u64,
+    debug_log_text: String,
     shadow: helpers::ShadowTracker,
     started: MonoMs,
     exit_code: Option<i32>,

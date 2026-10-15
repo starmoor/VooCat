@@ -208,19 +208,20 @@ impl App {
     pub(super) fn trigger_walk(&mut self, dir: i8, now: MonoMs) -> Result<String, String> {
         let _ = self.refresh_windows_for_menu(now);
         let label = if dir < 0 { "左" } else { "右" };
+        let cur_x = self.world.pos.x;
         match self.world.request_walk(dir, now) {
             Ok(target_x) => {
                 if self.world.behavior() == Behavior::Jump || self.world.is_jump_approaching() {
                     self.reset_fast_poll();
                     self.logger.info(
                         "menu",
-                        &format!("触发向{label}跳离窗口：target_win_x={target_x}"),
+                        &format!("触发向{label}跳离窗口：x={cur_x}→{target_x}"),
                     );
-                    Ok(format!("向{label}跳离窗口→x={target_x}"))
+                    Ok(format!("向{label}跳离窗口：x={cur_x}→{target_x}"))
                 } else {
                     self.logger
-                        .info("menu", &format!("触发向{label}走：target_win_x={target_x}"));
-                    Ok(format!("向{label}走→x={target_x}"))
+                        .info("menu", &format!("触发向{label}走：x={cur_x}→{target_x}"));
+                    Ok(format!("向{label}走：x={cur_x}→{target_x}"))
                 }
             }
             Err(msg) => Err(msg.to_string()),

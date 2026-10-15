@@ -208,6 +208,11 @@ impl World {
         self.behavior.take_pass_reject()
     }
 
+    /// 取出并清空最近一次行走被障碍窗挡住或超时中止的原因文案。
+    pub fn take_walk_stop_reason(&mut self) -> Option<&'static str> {
+        self.behavior.take_walk_stop_reason()
+    }
+
     /// 探头或窗后穿行时返回遮挡猫身体的窗口屏幕矩形（兼容旧访问器）。
     pub fn peek_occluder_rect(&self) -> Option<Rect> {
         self.window_occluder().map(|o| o.rect)

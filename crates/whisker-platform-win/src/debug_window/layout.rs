@@ -16,15 +16,19 @@ use crate::{create_child_control, to_wide, window_text};
 
 use super::{
     BM_SETCHECK_MSG, BST_CHECKED_VAL, CB_ADDSTRING_MSG, CB_GETCURSEL_MSG, CB_SETCURSEL_MSG,
-    CtrlSet, DIRECT_LABELS, ID_APPLY, ID_CLEAR, ID_DIRECT_EDIT_BASE, ID_FIX_ENV, ID_FIX_WEIGHTS,
+    CtrlSet, DIRECT_LABELS, EM_SCROLLCARET_MSG, EM_SETSEL_MSG, ID_APPLY, ID_CLEAR,
+    ID_DIRECT_EDIT_BASE, ID_FIX_ENV, ID_FIX_WEIGHTS, ID_LOG_CLEAR, ID_LOG_COPY, ID_LOG_EDIT,
     ID_OV_CHK_BASE, ID_OV_EDIT_BASE, ID_PASS_MODE, ID_PASS_NO_EXIT, ID_SET_GAZE, ID_SET_TERRAIN,
-    ID_TRIGGER_BASE, NUM_DIRECT, NUM_EDITS, OVERRIDE_LABELS, SYNCING, TRIGGERS, is_checked,
-    scale_dpi, scroll::is_combo_dropped,
+    ID_TRIGGER_BASE, NUM_DIRECT, NUM_EDITS, OVERRIDE_LABELS, SYNCING, TRIGGERS,
+    WM_GETTEXTLENGTH_MSG, is_checked, scale_dpi, scroll::is_combo_dropped,
 };
 
 const SS_NOPREFIX_VAL: u32 = 0x0080;
 const SS_CENTERIMAGE_VAL: u32 = 0x0200;
 const ES_RIGHT_VAL: u32 = 0x0002;
+const ES_MULTILINE_VAL: u32 = 0x0004;
+const ES_AUTOVSCROLL_VAL: u32 = 0x0040;
+const ES_READONLY_VAL: u32 = 0x0800;
 
 struct SyncGuard(bool);
 
@@ -305,17 +309,33 @@ pub(super) unsafe fn build_controls(
         b.header("地形与运行遥测", rx, 214, 244);
         c.telemetry = b.label("", rx, 234, 244, 356, false);
 
-        // 固定底栏（直接挂在主窗口，位置由 scroll 模块在 WM_SIZE 维护）
+        // 固定日志区与底栏（直接挂在主窗口，位置由 scroll 模块在 WM_SIZE 维护）
+        c.log_hdr = footer.header("运行与动作日志", 12, 518, 220);
+        c.btn_log_clear = footer.button("清空日志", 714, 514, 68, 22, ID_LOG_CLEAR, false);
+        c.btn_log_copy = footer.button("复制日志", 788, 514, 68, 22, ID_LOG_COPY, false);
+        let log_style =
+            WS_BORDER.0 | WS_VSCROLL.0 | ES_MULTILINE_VAL | ES_AUTOVSCROLL_VAL | ES_READONLY_VAL;
+        c.log_edit = footer.ctrl(
+            footer.body,
+            "EDIT",
+            "",
+            log_style,
+            12,
+            540,
+            844,
+            88,
+            ID_LOG_EDIT,
+        );
         c.feedback = footer.label(
             "就绪：修改后按 Enter 或点「应用」。",
             12,
-            526,
+            642,
             616,
             20,
             true,
         );
-        c.btn_clear = footer.button("清除临时覆写", 640, 522, 112, 28, ID_CLEAR, false);
-        c.btn_apply = footer.button("应用", 762, 522, 94, 28, ID_APPLY, true);
+        c.btn_clear = footer.button("清除临时覆写", 640, 638, 112, 28, ID_CLEAR, false);
+        c.btn_apply = footer.button("应用", 762, 638, 94, 28, ID_APPLY, true);
     }
     c
 }
@@ -330,6 +350,22 @@ pub(super) unsafe fn set_text_if_changed(hwnd: HWND, text: &str) {
         }
         let wide = to_wide(text);
         let _ = SetWindowTextW(hwnd, PCWSTR(wide.as_ptr()));
+    }
+}
+
+pub(super) unsafe fn scroll_edit_to_end(hwnd: HWND) {
+    if hwnd.is_invalid() {
+        return;
+    }
+    unsafe {
+        let end = SendMessageW(hwnd, WM_GETTEXTLENGTH_MSG, Some(WPARAM(0)), Some(LPARAM(0))).0;
+        SendMessageW(
+            hwnd,
+            EM_SETSEL_MSG,
+            Some(WPARAM(end as usize)),
+            Some(LPARAM(end)),
+        );
+        SendMessageW(hwnd, EM_SCROLLCARET_MSG, Some(WPARAM(0)), Some(LPARAM(0)));
     }
 }
 
@@ -365,6 +401,7 @@ pub(super) unsafe fn sync_controls(
     dirty: &[bool; NUM_EDITS],
     focused: HWND,
     update_feedback: bool,
+    update_log: bool,
 ) {
     let _guard = SyncGuard::enter();
     let direct_texts: [String; NUM_DIRECT] = [
@@ -469,6 +506,12 @@ pub(super) unsafe fn sync_controls(
             let msg = s.feedback.as_ref().map_or("", |(_, t)| t.as_str());
             set_text_if_changed(c.feedback, msg);
         }
+        if update_log {
+            set_text_if_changed(c.log_edit, &s.log.1);
+            if focused != c.log_edit {
+                scroll_edit_to_end(c.log_edit);
+            }
+        }
     }
 }
 
@@ -482,12 +525,13 @@ fn format_telemetry(s: &DebugSnapshot) -> String {
     );
     let on_off = |b: bool| if b { "开" } else { "关" };
     let focus = s.focus_app.as_deref().unwrap_or("无");
+    let shadow = s.shadow_status.as_deref().unwrap_or("无");
     let mem = match (s.working_set_mb, s.private_mb) {
         (Some(ws), Some(pv)) => format!("{ws:.1} / {pv:.1} MB"),
         _ => "—".to_string(),
     };
     format!(
-        "实例：{id}\r\n行为：{beh}（{mode}）\r\nFPS：{fps:.1}  缩放：{sc:.2}x\r\n脚底：({fx}, {fy})\r\n支撑：{sup} (y={sy})\r\n窗台数：{wp}\r\n顶空下界：min_y={my}\r\n最高可达：{highest}\r\n最近不可达：{nearest}\r\n地形：{wt}  免打扰：{dnd}\r\n眼神：{gm}\r\n在场：{pres}  工作：{wm}m\r\n前景：{focus}\r\n捂眼：{cov}  同伴：{peers}\r\n内存：{mem}",
+        "实例：{id}\r\n行为：{beh}（{mode}）\r\nFPS：{fps:.1}  缩放：{sc:.2}x\r\n脚底：({fx}, {fy})\r\n支撑：{sup} (y={sy})\r\n窗台数：{wp}\r\n顶空下界：min_y={my}\r\n最高可达：{highest}\r\n最近不可达：{nearest}\r\n地形：{wt}  免打扰：{dnd}\r\n眼神：{gm}\r\n在场：{pres}  工作：{wm}m\r\n前景：{focus}\r\n捂眼：{cov}  同伴：{peers}\r\n阴影：{shadow}\r\n内存：{mem}",
         id = s.id,
         beh = s.behavior,
         mode = s.mode,

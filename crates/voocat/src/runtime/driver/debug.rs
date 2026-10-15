@@ -51,10 +51,40 @@ fn ov(value: f32, computed: f32, raw: Option<f32>) -> OverrideField<f32> {
     }
 }
 
+/// 调试面板内置日志缓冲上限（行）。
+const DEBUG_LOG_CAP: usize = 120;
+
 impl App {
-    pub(in crate::runtime) fn set_debug_feedback(&mut self, text: impl Into<String>) {
+    /// 追加一条带本地时间戳 `[HH:MM:SS] [tag] msg` 的调试日志。
+    pub(in crate::runtime) fn push_debug_log(&mut self, tag: &str, msg: &str) {
+        let secs = self.local_now().0;
+        let line = format!(
+            "[{:02}:{:02}:{:02}] [{tag}] {msg}",
+            secs / 3600,
+            (secs / 60) % 60,
+            secs % 60
+        );
+        if self.debug_log.len() >= DEBUG_LOG_CAP {
+            self.debug_log.pop_front();
+        }
+        self.debug_log.push_back(line);
+        self.debug_log_text = self.debug_log.make_contiguous().join("\r\n");
+        self.debug_log_seq = self.debug_log_seq.saturating_add(1);
+    }
+
+    pub(in crate::runtime) fn set_debug_feedback_tagged(
+        &mut self,
+        tag: &str,
+        text: impl Into<String>,
+    ) {
+        let text = text.into();
+        self.push_debug_log(tag, &text);
         self.debug_feedback_seq = self.debug_feedback_seq.saturating_add(1);
-        self.debug_feedback = Some((self.debug_feedback_seq, text.into()));
+        self.debug_feedback = Some((self.debug_feedback_seq, text));
+    }
+
+    pub(in crate::runtime) fn set_debug_feedback(&mut self, text: impl Into<String>) {
+        self.set_debug_feedback_tagged("debug", text);
     }
 
     /// 轮询调试窗口回传的编辑、清除覆写、动作直触与持久化调试开关指令。
@@ -115,6 +145,13 @@ impl App {
                     };
                     self.logger.info("debug", msg);
                     self.set_debug_feedback(msg);
+                }
+                DebugAction::ClearLog => {
+                    self.debug_log.clear();
+                    self.debug_log_text.clear();
+                    self.debug_log_seq = self.debug_log_seq.saturating_add(1);
+                    self.debug_feedback_seq = self.debug_feedback_seq.saturating_add(1);
+                    self.debug_feedback = Some((self.debug_feedback_seq, "已清空调试日志".into()));
                 }
             }
         }
@@ -360,6 +397,8 @@ impl App {
             private_mb: mem
                 .as_ref()
                 .map(|m| m.private_bytes as f32 / (1024.0 * 1024.0)),
+            shadow_status: self.shadow.status_label(),
+            log: (self.debug_log_seq, self.debug_log_text.clone()),
             feedback: self.debug_feedback.clone(),
         };
         self.platform.update_debug_window(&snap);

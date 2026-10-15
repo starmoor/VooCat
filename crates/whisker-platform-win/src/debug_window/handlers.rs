@@ -21,10 +21,12 @@ use crate::window_text;
 
 use super::{
     CB_GETCURSEL_MSG, CtrlSet, DEBUG_HWND, DEBUG_WIN, DIRECT_LABELS, EM_SETSEL_MSG, ID_APPLY,
-    ID_CANCEL, ID_CLEAR, ID_DIRECT_EDIT_BASE, ID_FIX_ENV, ID_FIX_WEIGHTS, ID_OV_CHK_BASE,
-    ID_OV_EDIT_BASE, ID_PASS_MODE, ID_PASS_NO_EXIT, ID_SET_GAZE, ID_SET_TERRAIN, ID_TRIGGER_BASE,
-    NUM_DIRECT, NUM_EDITS, NUM_OVERRIDE, NUM_TRIGGERS, OVERRIDE_LABELS, SYNCING, TRIGGERS,
-    is_checked, layout::set_text_if_changed, push_action, scroll,
+    ID_CANCEL, ID_CLEAR, ID_DIRECT_EDIT_BASE, ID_FIX_ENV, ID_FIX_WEIGHTS, ID_LOG_CLEAR,
+    ID_LOG_COPY, ID_OV_CHK_BASE, ID_OV_EDIT_BASE, ID_PASS_MODE, ID_PASS_NO_EXIT, ID_SET_GAZE,
+    ID_SET_TERRAIN, ID_TRIGGER_BASE, NUM_DIRECT, NUM_EDITS, NUM_OVERRIDE, NUM_TRIGGERS,
+    OVERRIDE_LABELS, SYNCING, TRIGGERS, WM_COPY_MSG, is_checked,
+    layout::{scroll_edit_to_end, set_text_if_changed},
+    push_action, scroll,
 };
 
 pub(super) unsafe extern "system" fn wndproc(
@@ -190,6 +192,33 @@ unsafe fn handle_command(hwnd: HWND, id: i32, notify: u32) {
     if id == ID_CLEAR {
         clear_override_dirty();
         push_action(DebugAction::ClearOverrides);
+        return;
+    }
+    if id == ID_LOG_CLEAR {
+        push_action(DebugAction::ClearLog);
+        return;
+    }
+    if id == ID_LOG_COPY {
+        if let Some((ctrls, _, _)) = snapshot_ctx()
+            && !ctrls.log_edit.is_invalid()
+        {
+            unsafe {
+                SendMessageW(
+                    ctrls.log_edit,
+                    EM_SETSEL_MSG,
+                    Some(WPARAM(0)),
+                    Some(LPARAM(-1)),
+                );
+                SendMessageW(
+                    ctrls.log_edit,
+                    WM_COPY_MSG,
+                    Some(WPARAM(0)),
+                    Some(LPARAM(0)),
+                );
+                scroll_edit_to_end(ctrls.log_edit);
+                set_text_if_changed(ctrls.feedback, "已复制调试日志");
+            }
+        }
         return;
     }
     if (ID_TRIGGER_BASE..ID_TRIGGER_BASE + NUM_TRIGGERS as i32).contains(&id) {

@@ -67,6 +67,7 @@ pub(super) enum WalkObstacle {
     StoppedAtEdge {
         stop_win_x: i32,
         glance: Point,
+        reason: &'static str,
     },
 }
 
@@ -276,12 +277,23 @@ impl BehaviorState {
             }
         }
 
+        let mut reason = if from_left {
+            "右侧窗口阻挡，已停在窗缘"
+        } else {
+            "左侧窗口阻挡，已停在窗缘"
+        };
         if !reachable
             && pass_ignore.is_empty()
             && matches!(purpose, WalkPurpose::Wander | WalkPurpose::Nest)
         {
             match ctx.window_pass_mode {
-                WindowPassMode::Block => {}
+                WindowPassMode::Block => {
+                    reason = if from_left {
+                        "右侧窗口阻挡（当前穿行模式为「挡住」，可切「窗后阴影」或「窗前过」）"
+                    } else {
+                        "左侧窗口阻挡（当前穿行模式为「挡住」，可切「窗后阴影」或「窗前过」）"
+                    };
+                }
                 WindowPassMode::Front => return WalkObstacle::Clear,
                 WindowPassMode::BehindHide | WindowPassMode::BehindShadow => {
                     let trigger = (pass::PASS_TRIGGER_DIST_PX * s).round().max(1.0) as i64;
@@ -302,11 +314,24 @@ impl BehaviorState {
                             from_left,
                         };
                     }
+                    reason = if self.pass_reject.is_some() {
+                        "前方窗口窗后无落脚出口，已停在窗缘"
+                    } else {
+                        "前方窗口暂不满足穿行条件（高度或边缘受限），已停在窗缘"
+                    };
                 }
             }
+        } else if reachable {
+            reason = "前方窗口可跳但当前位置不满足起跳方向，已停在窗缘";
+        } else if !pass_ignore.is_empty() {
+            reason = "前方仍有相邻窗口阻挡，已停在窗缘";
         }
 
-        WalkObstacle::StoppedAtEdge { stop_win_x, glance }
+        WalkObstacle::StoppedAtEdge {
+            stop_win_x,
+            glance,
+            reason,
+        }
     }
 
     fn cached_blocker_route(
@@ -410,6 +435,8 @@ impl BehaviorState {
                 "已到当前支撑面边缘"
             });
         }
+        self.pass_reject = None;
+        self.walk_stop_reason = None;
         self.runner.plan.clear();
         self.runner.pending = None;
         self.enter_step(

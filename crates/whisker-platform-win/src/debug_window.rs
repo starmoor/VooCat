@@ -34,15 +34,19 @@ mod scroll;
 
 const DEBUG_CLASS: &str = "VooCatDebugWindow";
 const CLIENT_W_LOGICAL: i32 = 886;
-const CLIENT_H_LOGICAL: i32 = 560;
-const MIN_CLIENT_H_LOGICAL: i32 = 280;
+const CLIENT_H_LOGICAL: i32 = 676;
+const MIN_CLIENT_H_LOGICAL: i32 = 360;
+pub(super) const LOG_H_LOGICAL: i32 = 116;
 pub(super) const FOOTER_H_LOGICAL: i32 = 48;
 pub(super) const CONTENT_H_LOGICAL: i32 = 632;
 
+pub(super) const WM_GETTEXTLENGTH_MSG: u32 = 0x000E;
+pub(super) const WM_COPY_MSG: u32 = 0x0301;
 pub(super) const BM_GETCHECK_MSG: u32 = 0x00F0;
 pub(super) const BM_SETCHECK_MSG: u32 = 0x00F1;
 pub(super) const BST_CHECKED_VAL: usize = 1;
 pub(super) const EM_SETSEL_MSG: u32 = 0x00B1;
+pub(super) const EM_SCROLLCARET_MSG: u32 = 0x00B7;
 pub(super) const CB_ADDSTRING_MSG: u32 = 0x0143;
 pub(super) const CB_GETCURSEL_MSG: u32 = 0x0147;
 pub(super) const CB_SETCURSEL_MSG: u32 = 0x014E;
@@ -61,6 +65,9 @@ pub(super) const ID_SET_TERRAIN: i32 = 4012;
 pub(super) const ID_SET_GAZE: i32 = 4013;
 pub(super) const ID_PASS_MODE: i32 = 4014;
 pub(super) const ID_PASS_NO_EXIT: i32 = 4015;
+pub(super) const ID_LOG_EDIT: i32 = 4020;
+pub(super) const ID_LOG_CLEAR: i32 = 4021;
+pub(super) const ID_LOG_COPY: i32 = 4022;
 pub(super) const ID_DIRECT_EDIT_BASE: i32 = 4100;
 pub(super) const ID_OV_CHK_BASE: i32 = 4200;
 pub(super) const ID_OV_EDIT_BASE: i32 = 4300;
@@ -134,6 +141,10 @@ pub(super) struct CtrlSet {
     pub pass_mode: HWND,
     pub pass_no_exit: HWND,
     pub telemetry: HWND,
+    pub log_hdr: HWND,
+    pub log_edit: HWND,
+    pub btn_log_clear: HWND,
+    pub btn_log_copy: HWND,
     pub feedback: HWND,
     pub btn_clear: HWND,
     pub btn_apply: HWND,
@@ -155,6 +166,10 @@ impl Default for CtrlSet {
             pass_mode: HWND::default(),
             pass_no_exit: HWND::default(),
             telemetry: HWND::default(),
+            log_hdr: HWND::default(),
+            log_edit: HWND::default(),
+            btn_log_clear: HWND::default(),
+            btn_log_copy: HWND::default(),
             feedback: HWND::default(),
             btn_clear: HWND::default(),
             btn_apply: HWND::default(),
@@ -171,6 +186,7 @@ pub(super) struct DebugWindow {
     pub dirty: [bool; NUM_EDITS],
     pub snapshot: Option<DebugSnapshot>,
     pub last_feedback_seq: Option<u64>,
+    pub last_log_seq: Option<u64>,
     pub dpi: i32,
     pub outer_w: i32,
     pub min_outer_h: i32,
@@ -324,17 +340,21 @@ pub fn update(snap: &DebugSnapshot) {
             if update_feedback {
                 win.last_feedback_seq = next_seq;
             }
-            Some((win.ctrls, win.dirty, update_feedback))
+            let update_log = Some(snap.log.0) != win.last_log_seq;
+            if update_log {
+                win.last_log_seq = Some(snap.log.0);
+            }
+            Some((win.ctrls, win.dirty, update_feedback, update_log))
         })
         .ok()
         .flatten();
-    let Some((ctrls, dirty, update_feedback)) = plan else {
+    let Some((ctrls, dirty, update_feedback, update_log)) = plan else {
         return;
     };
     // SAFETY: DEBUG_WIN 借用已释放，SYNCING 保护可阻止同步 EN_CHANGE 误标脏位。
     unsafe {
         let focused = GetFocus();
-        layout::sync_controls(&ctrls, snap, &dirty, focused, update_feedback);
+        layout::sync_controls(&ctrls, snap, &dirty, focused, update_feedback, update_log);
     }
 }
 
@@ -473,6 +493,7 @@ fn create_window() -> io::Result<DebugWindow> {
             dirty: [false; NUM_EDITS],
             snapshot: None,
             last_feedback_seq: None,
+            last_log_seq: None,
             dpi,
             outer_w,
             min_outer_h,

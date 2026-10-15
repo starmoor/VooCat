@@ -128,6 +128,7 @@ impl BehaviorState {
                 let (min_x, max_x, ground_y) = grounded_bounds(ctx);
                 let mut to = Point::new(raw_to.x.clamp(min_x, max_x), ground_y);
                 let mut blocked_glance = None;
+                let mut blocked_reason = None;
                 let mut inside_pass = false;
                 if purpose != WalkPurpose::JumpApproach {
                     let pass_status = self.update_active_window_pass(ctx, to.x);
@@ -177,9 +178,14 @@ impl BehaviorState {
                         obstacle::WalkObstacle::ApproachEdge { stop_win_x } => {
                             to.x = stop_win_x;
                         }
-                        obstacle::WalkObstacle::StoppedAtEdge { stop_win_x, glance } => {
+                        obstacle::WalkObstacle::StoppedAtEdge {
+                            stop_win_x,
+                            glance,
+                            reason,
+                        } => {
                             to.x = stop_win_x;
                             blocked_glance = Some(glance);
+                            blocked_reason = Some(reason);
                         }
                     }
                 }
@@ -200,6 +206,9 @@ impl BehaviorState {
                     if let Some(glance) = blocked_glance {
                         self.facing_left = glance.x < here.x.saturating_add(ctx.window.w / 2);
                         self.set_blocked_glance(glance, now);
+                        if !to_nest && self.pass_reject.is_none() {
+                            self.walk_stop_reason = blocked_reason;
+                        }
                         if to_nest {
                             self.runner.plan.clear();
                             return (
@@ -219,6 +228,9 @@ impl BehaviorState {
                     && walk_expired
                     && (!to_nest || self.runner.active.phase >= 180.0 * 9.0)
                 {
+                    if !to_nest {
+                        self.walk_stop_reason = Some("行走超时中止，已停在当前位置");
+                    }
                     return (none, StepOutcome::Failed);
                 }
                 // 纯竖直的一步没有左右可言，保持原来的朝向。

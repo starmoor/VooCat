@@ -65,6 +65,25 @@ impl ShadowTracker {
         self.tone
     }
 
+    /// 供调试面板遥测展示的当前阴影状态；未处于阴影遮挡时返回 `None`。
+    pub(super) fn status_label(&self) -> Option<String> {
+        if !self.active {
+            return None;
+        }
+        let kind = if self.tone.is_light {
+            "亮影"
+        } else {
+            "暗影"
+        };
+        match self.smoothed_luma {
+            Some(luma) => Some(format!(
+                "{kind} (亮度={luma:.2}, α={:.0}%)",
+                self.tone.alpha * 100.0
+            )),
+            None => Some(format!("默认{kind} (未采样)")),
+        }
+    }
+
     pub(super) fn update(
         &mut self,
         region: Option<Rect>,
@@ -233,10 +252,13 @@ impl App {
         self.feed(events)?;
         if let Some(msg) = self.world.take_pass_reject() {
             self.logger.info("debug", msg);
-            if self.platform.is_debug_window_open() {
-                self.set_debug_feedback(msg);
-                self.maybe_update_debug_window(now, true);
-            }
+            self.set_debug_feedback_tagged("walk", msg);
+            self.maybe_update_debug_window(now, true);
+        }
+        if let Some(msg) = self.world.take_walk_stop_reason() {
+            self.logger.info("debug", msg);
+            self.set_debug_feedback_tagged("walk", msg);
+            self.maybe_update_debug_window(now, true);
         }
         self.sync_onboard_ui();
         // 心思在内核里已经读过信号。取出来转给订阅了 signal 的 mod；取走的只有心思看过的那一段，

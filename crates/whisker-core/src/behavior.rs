@@ -162,6 +162,7 @@ pub struct BehaviorState {
     pub(super) peek_restore: Option<(SurfaceId, i32)>,
     window_pass: Option<pass::WindowPassState>,
     pass_reject: Option<&'static str>,
+    pub(super) walk_stop_reason: Option<&'static str>,
     route_cache: Option<obstacle::BlockerRouteCache>,
     rng: u64,
 }
@@ -196,6 +197,7 @@ impl BehaviorState {
             peek_restore: None,
             window_pass: None,
             pass_reject: None,
+            walk_stop_reason: None,
             route_cache: None,
             rng: seed | 1,
         };

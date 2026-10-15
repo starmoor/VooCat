@@ -241,10 +241,12 @@ impl App {
                 let behavior = self.world.behavior();
                 if Some(behavior) != self.last_behavior {
                     self.logger.info("behavior", behavior.label());
+                    self.push_debug_log("behavior", behavior.label());
                     self.last_behavior = Some(behavior);
                 }
                 if let Some(msg) = self.refresh_shadow_tone(now) {
                     self.logger.info("shadow", &msg);
+                    self.push_debug_log("shadow", &msg);
                 }
                 let rig = self.world.rig_pose(self.world.last_tick().unwrap_or(now));
                 self.frame = render_rig(self, &rig)?;

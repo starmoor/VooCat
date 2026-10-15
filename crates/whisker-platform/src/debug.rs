@@ -67,6 +67,7 @@ pub enum DebugAction {
     Trigger(DebugTrigger),
     SetWindowTerrain(bool),
     SetGazeAction(bool),
+    ClearLog,
 }
 
 /// 调试窗口展示用的完整只读快照。
@@ -122,5 +123,7 @@ pub struct DebugSnapshot {
     pub peers: usize,
     pub working_set_mb: Option<f32>,
     pub private_mb: Option<f32>,
+    pub shadow_status: Option<String>,
+    pub log: (u64, String),
     pub feedback: Option<(u64, String)>,
 }

@@ -336,6 +336,11 @@ impl BehaviorState {
         self.pass_reject.take()
     }
 
+    /// 取出并清空最近一次行走被障碍窗挡住或超时中止的原因文案。
+    pub fn take_walk_stop_reason(&mut self) -> Option<&'static str> {
+        self.walk_stop_reason.take()
+    }
+
     /// 调试面板切换穿行模式或无出口开关时实时同步：关掉无出口开关时立即解除死胡同/停驻遮挡。
     pub fn sync_window_pass_mode(&mut self, mode: WindowPassMode, allow_without_exit: bool) {
         if let Some(ref mut pass) = self.window_pass {
