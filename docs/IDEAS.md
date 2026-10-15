@@ -15,6 +15,11 @@
 | ID-07 | 多猫传染性打哈欠与伸懒腰 | P3 | S | `whisker-core::event::PeerCat`、`behavior::select`；`PeerCat` 附带精简动作枚举或“刚打哈欠”标记，同屏 600px 内同伴在 2–5s 内提高 `Yawn`/`Stretch` 概率。 |
 | ID-08 | 桌面内联快捷聊天栏 | P2 | M | `whisker-platform-win`、`voocat::runtime`；复用开箱第三幕的无框可聚焦原生输入浮窗（不嵌 WebView），双击猫或托盘快捷键呼出单行输入框直聊，免切命令行。 |
 | ID-29 | 鼠标绕猫转圈触发头晕 | P2 | S | `whisker-core::behavior`、`gaze`、`whisker-render::cat::fx`、`default-lines`；近距持续检测光标相对头部中心的有向累计转角（带滑窗衰减与冷却，全屏 `Quiet`/隐私捂眼/睡眠/物理态与远端光标不触发），超阈值后触发短暂 `dizzy` 晕眩反应（歪头轻晃、头顶晕眩特效与可选 `Flavor` 台词），并与 `docs/ACTION_SYSTEM.md` §2.B 规划中的「剧烈甩动反应」共用同一套晕眩状态；后续形象包扩展时归为**可选增强项**，未实现的形象包自动降级。 |
+| ID-30 | 退出演出可选主题（猫窝 / 纸箱 / 任意门） | P2 | S | 承接 R9f 默认小木门退出，扩展猫窝、纸箱等离场样式，或按时段自动切换（夜间钻猫窝、白天进小门）。 |
+| ID-31 | `Affect` 情绪全面联动行为权重与台词 | P2 | M | 承接 R9e 三元 `Affect` 接口，将 `fear`/`anger`/`joy` 接入行为权重调制、`FlavorReason` 情绪台词（如应激哈气、生闷气背对人、兴奋呼噜）与长期亲密度曲线。 |
+| ID-32 | 品种图鉴、体型视觉缩放与年龄成长外观 | P3 | M | 承接 R9e 的 `breed`/`age` 字段，提供多种猫品种/毛色预设与便签文案（橘猫/狸花/三花/奶牛等），并让年龄（幼猫更大头眼比）与肥胖（更圆润躯干）在骨骼比例上可见。 |
+| ID-33 | 互动道具扩展包（饭碗、水碗、毛线球、猫抓板） | P2 | M | 复用 R9f `StageProp` 生命周期与三层渲染，在恢复隐藏的 5 个养成菜单动作时挂载对应道具与互动动画。 |
+| ID-36 | 开箱便签可编辑品种/年龄与趣味随机 | P3 | S | R9e 第一版「猫星寄出便签」以随机生成与清晰展示为主，后续可支持点击“换一张”或手动调整品种与年龄再开箱。 |
 
 ## 记忆与大模型能力
 
@@ -41,6 +46,8 @@
 | ID-22 | `voocat dump-terrain` 脱敏桌面地形快照录制 | P2 | S | `voocat::commands`、`whisker-core::terrain`；把 `visible_windows()` 输出脱敏（去掉 `title` 与完整路径，仅留 `id/pid/rect/minimized/fullscreen/category`）连同 `monitor.work` 与 DPI 导出为兼容 `sim-windows` 的 JSON fixture，把 Electron/UWP/多屏/画中画等真机差异沉淀为离线回归测试。 |
 | ID-23 | 静态 SVG 地形诊断图导出 | P3 | S | `xtask` 或 `voocat` 调试命令；零新依赖输出叠加 `area`、`occluders`、`raw_l..raw_r`、`safe_l..safe_r`、`min_jump_y` 与 `area_bottom_limit` 的静态 SVG，快速排查顶空不足、未稳定、1px 遮挡或超出跳跃包络等原因。 |
 | ID-25 | 随窗平移轻度惯性稳身微姿 | P2 | S | `whisker-core::world::terrain`、`behavior`；当猫站在窗顶随窗平移（`dx != 0` 且在 400px 护栏内）时，向 `RigBlender` 或 `BehaviorState` 注入极轻的反向倾身与翘尾平衡脉冲（按 `scale` 归一化且上限克制），让“踩在移动窗口上稳住身子”更有灵动感而不触发 `Held`。 |
+| ID-34 | 窗后阴影可选固定中性灰或微亮描边 | P3 | S | R9d 改回固定暗影后，若纯黑窗口下仍希望隐约辨认猫影，可改为零采样的固定中性灰（如 `[124, 130, 140]` @ `0.30`）或单像素淡色轮廓，不引入屏幕回读。 |
+| ID-35 | UI 浅色 / 深色主题跟随系统 | P2 | S | 承接 R9g macOS 15 风格 UI，按 Windows 系统浅/深色模式自动切换色板（R9g 先做好一套精致主色板）。 |
 
 ## 已吸收（留档参考）
 
