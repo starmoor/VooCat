@@ -91,6 +91,9 @@ impl BehaviorState {
                 let imp = geom::landing_impact(*vy, s);
                 let drop_height_logical =
                     (i64::from(land_win.y) - i64::from(*start_y)).max(0) as f32 / s;
+                if drop_height_logical > HIGH_DROP_LOGICAL_PX {
+                    self.last_embarrassed_at = Some(now);
+                }
                 let struggled = *from_struggle;
                 *vx = 0.0;
                 *vy = 0.0;

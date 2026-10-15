@@ -53,8 +53,14 @@ impl BehaviorState {
             self.current,
             Behavior::Groom | Behavior::Yawn | Behavior::Stretch
         );
-        let extra = self.next_rand() % IDLE_MAX_EXTRA_MS;
-        let deadline = MonoMs(now.0.saturating_add(IDLE_MIN_MS + extra));
+        let idle_wait = if matches!(self.current, Behavior::Pounce | Behavior::Drop)
+            && self.recent_embarrassed(now)
+        {
+            1_000 + self.next_rand() % 2_000
+        } else {
+            IDLE_MIN_MS + self.next_rand() % IDLE_MAX_EXTRA_MS
+        };
+        let deadline = MonoMs(now.0.saturating_add(idle_wait));
         self.runner.active = ActiveAction::idle(now, deadline);
         self.current = Behavior::Idle;
         self.pending_flavor = None;
@@ -136,9 +142,10 @@ impl BehaviorState {
             Behavior::Groom => {
                 if !matches!(step.payload, ActionPayload::Groom { .. }) {
                     step.payload = ActionPayload::Groom {
-                        style: self.roll_groom_style(),
+                        style: self.roll_groom_style_at(now),
                     };
                 }
+                self.last_embarrassed_at = None;
                 self.runner
                     .cooldowns
                     .set_action_cooldown(Behavior::Groom, now, GROOM_COOLDOWN_MS);

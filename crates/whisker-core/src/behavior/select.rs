@@ -66,7 +66,7 @@ impl BehaviorState {
             spec.min_commit_ms,
             Priority::Reactive,
         ) {
-            let payload = self.default_payload(req.behavior);
+            let payload = self.default_payload(req.behavior, now);
             self.runner.plan.clear();
             self.enter_step(
                 PlanStep::new(req.behavior, payload, StepFail::Abort),
@@ -80,10 +80,10 @@ impl BehaviorState {
     }
 
     /// 为外部触发的动作生成默认负载。
-    fn default_payload(&mut self, behavior: Behavior) -> ActionPayload {
+    fn default_payload(&mut self, behavior: Behavior, now: MonoMs) -> ActionPayload {
         match behavior {
             Behavior::Groom => ActionPayload::Groom {
-                style: self.roll_groom_style(),
+                style: self.roll_groom_style_at(now),
             },
             _ => ActionPayload::None,
         }
@@ -370,7 +370,7 @@ impl BehaviorState {
         {
             push(
                 Behavior::Groom,
-                ctx.action_weights.groom * variety(Behavior::Groom),
+                ctx.action_weights.groom * self.groom_weight_factor(now, ctx),
             );
         }
         if (!quiet || Behavior::Yawn.spec().allow_in_quiet)
@@ -428,7 +428,7 @@ impl BehaviorState {
         }
         match chosen {
             Behavior::Groom => {
-                let style = self.roll_groom_style();
+                let style = self.roll_groom_style_at(now);
                 self.enter_step(
                     PlanStep::new(
                         Behavior::Groom,

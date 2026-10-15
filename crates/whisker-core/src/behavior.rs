@@ -89,6 +89,12 @@ pub(super) const IDLE_MIN_MS: u64 = 9000;
 pub(super) const IDLE_MAX_EXTRA_MS: u64 = 7000;
 /// 醒着累计这么久就回窝，猫没耐心。实际时长在这个值的一半到一倍之间随机。
 const AWAKE_BUDGET_MS: u64 = 8 * 60_000;
+/// 视为高落差坠落的逻辑像素阈值（与 `FlavorReason::Dropped` 共用）。
+pub(crate) const HIGH_DROP_LOGICAL_PX: f32 = 180.0;
+/// 扑空或高落差落地后尴尬理毛的短窗口时长（10 秒）。
+pub(super) const EMBARRASS_GROOM_WINDOW_MS: u64 = 10_000;
+/// 尴尬理毛窗口内 `Groom` 候选权重倍率。
+pub(super) const EMBARRASS_GROOM_BOOST: f32 = 2.8;
 const STRETCH_MS: u64 = 1300;
 const POUNCE_MS: u64 = 800;
 const SLEEP_MIN_MS: u64 = 20_000;
@@ -140,9 +146,10 @@ pub struct BehaviorState {
     pub bubble: Option<Bubble>,
     /// 待门控 `Flavor` 台词提示及其来源动作（供同 `mono` 下 `Perform` 延后到下一次 `step_actions` 消费，切动作或过期后自动失效）。
     pending_flavor: Option<(Behavior, SpeechCue)>,
-    /// 最近一次被摸头与进食的单调时刻（初始 `None`，避免 `MonoMs(0)` 误判 60s 窗口）。
+    /// 最近一次被摸头、进食与扑空/高落差尴尬的单调时刻（初始 `None`，避免 `MonoMs(0)` 误判）。
     last_pet_at: Option<MonoMs>,
     last_eat_at: Option<MonoMs>,
+    pub(super) last_embarrassed_at: Option<MonoMs>,
     /// 窝：趴在窝里时窗口左上角的位置（仅在 `WorkFloor` 入睡时更新）。
     pub nest: Point,
     /// 最近 4 次跳跃着陆平台（60 秒内降权防往返）。
@@ -181,6 +188,7 @@ impl BehaviorState {
             pending_flavor: None,
             last_pet_at: None,
             last_eat_at: None,
+            last_embarrassed_at: None,
             nest,
             recent_surfaces: RecentSurfaces::default(),
             blocked_glance: None,
@@ -521,8 +529,28 @@ impl BehaviorState {
         crate::next_unit_f64(&mut self.rng)
     }
 
-    pub(super) fn roll_groom_style(&mut self) -> GroomStyle {
-        if self.next_rand() % 100 < 55 {
+    /// 是否正处于扑空或高落差落地后的尴尬理毛短窗（10 秒内）。
+    pub(super) fn recent_embarrassed(&self, now: MonoMs) -> bool {
+        modulate::within_ms(self.last_embarrassed_at, now, EMBARRASS_GROOM_WINDOW_MS)
+    }
+
+    /// `Groom` 在自主候选池中的综合权重系数（`roll_ambient` 与 `ambient_pool_status` 共用）。
+    pub(super) fn groom_weight_factor(&self, now: MonoMs, ctx: &Context) -> f32 {
+        let variety = if ctx.use_fixed_action_weights {
+            1.0
+        } else {
+            self.variety_factor(Behavior::Groom, now)
+        };
+        let boost = if self.recent_embarrassed(now) {
+            EMBARRASS_GROOM_BOOST
+        } else {
+            1.0
+        };
+        variety * boost
+    }
+
+    pub(super) fn roll_groom_style_at(&mut self, now: MonoMs) -> GroomStyle {
+        if self.recent_embarrassed(now) || self.next_rand() % 100 < 55 {
             GroomStyle::FacePaw
         } else {
             GroomStyle::HindLeg
@@ -530,6 +558,8 @@ impl BehaviorState {
     }
 }
 
+#[cfg(test)]
+mod embarrass_tests;
 #[cfg(test)]
 mod micro_ledge_tests;
 #[cfg(test)]

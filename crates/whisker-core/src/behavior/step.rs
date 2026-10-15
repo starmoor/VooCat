@@ -67,6 +67,9 @@ impl BehaviorState {
             }
             Behavior::Stretch | Behavior::Pounce | Behavior::Groom | Behavior::Yawn => {
                 let outcome = if expired {
+                    if self.current == Behavior::Pounce {
+                        self.last_embarrassed_at = Some(now);
+                    }
                     self.runner
                         .cooldowns
                         .mark_action_completed(self.current, now);

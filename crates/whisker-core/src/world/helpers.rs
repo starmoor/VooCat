@@ -155,7 +155,9 @@ impl World {
         }
         self.rig_blender
             .apply_impulse(0.0, 170.0 + 240.0 * landed.impact, 0.0);
-        if landed.from_struggle || landed.drop_height_logical > 180.0 {
+        if landed.from_struggle
+            || landed.drop_height_logical > crate::behavior::HIGH_DROP_LOGICAL_PX
+        {
             Some(SpeechCue {
                 reason: FlavorReason::Dropped,
                 chance: 0.35,

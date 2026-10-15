@@ -204,9 +204,14 @@ impl BehaviorState {
                         let rem = self.runner.cooldowns.remaining_action_ms(b, now);
                         (false, 0.0, format!("冷却 {}s", rem.div_ceil(1000)))
                     } else {
+                        let factor = if action == AmbientAction::Groom {
+                            self.groom_weight_factor(now, ctx)
+                        } else {
+                            variety(b)
+                        };
                         (
                             true,
-                            sanitize_weight(ctx.action_weights.for_action(action) * variety(b)),
+                            sanitize_weight(ctx.action_weights.for_action(action) * factor),
                             String::new(),
                         )
                     }
@@ -305,7 +310,7 @@ impl BehaviorState {
             | Behavior::Pounce => {
                 let payload = if target == Behavior::Groom {
                     ActionPayload::Groom {
-                        style: self.roll_groom_style(),
+                        style: self.roll_groom_style_at(now),
                     }
                 } else {
                     ActionPayload::None
