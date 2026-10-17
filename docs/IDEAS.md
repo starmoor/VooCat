@@ -14,7 +14,6 @@
 | ID-06 | 按输入活跃度缩放 `KeyboardMash` 与 `HindLeg` 停顿 | P2 | S | `behavior/micro_specs.rs`、`micro_poses.rs`；当前 `keyboard_mash_mod` 仅在 `activity > 0.75` 二段跳变，可改为平滑缩放并让 `GroomPause` 在 `HindLeg` 下略微下放后腿，避免像定格。 |
 | ID-07 | 多猫传染性打哈欠与伸懒腰 | P3 | S | `whisker-core::event::PeerCat`、`behavior::select`；`PeerCat` 附带精简动作枚举或“刚打哈欠”标记，同屏 600px 内同伴在 2–5s 内提高 `Yawn`/`Stretch` 概率。 |
 | ID-08 | 桌面内联快捷聊天栏 | P2 | M | `whisker-platform-win`、`voocat::runtime`；复用开箱第三幕的无框可聚焦原生输入浮窗（不嵌 WebView），双击猫或托盘快捷键呼出单行输入框直聊，免切命令行。 |
-| ID-29 | 鼠标绕猫转圈触发头晕 | P2 | S | `whisker-core::behavior`、`gaze`、`whisker-render::cat::fx`、`default-lines`；近距持续检测光标相对头部中心的有向累计转角（带滑窗衰减与冷却，全屏 `Quiet`/隐私捂眼/睡眠/物理态与远端光标不触发），超阈值后触发短暂 `dizzy` 晕眩反应（歪头轻晃、头顶晕眩特效与可选 `Flavor` 台词），并与 `docs/ACTION_SYSTEM.md` §2.B 规划中的「剧烈甩动反应」共用同一套晕眩状态；后续形象包扩展时归为**可选增强项**，未实现的形象包自动降级。 |
 | ID-30 | 退出演出可选主题（猫窝 / 纸箱 / 任意门） | P2 | S | 承接 R9f 默认小木门退出，扩展猫窝、纸箱等离场样式，或按时段自动切换（夜间钻猫窝、白天进小门）。 |
 | ID-31 | `Affect` 情绪全面联动行为权重与台词 | P2 | M | 承接 R9e 三元 `Affect` 接口，将 `fear`/`anger`/`joy` 接入行为权重调制、`FlavorReason` 情绪台词（如应激哈气、生闷气背对人、兴奋呼噜）与长期亲密度曲线。 |
 | ID-32 | 品种图鉴、体型视觉缩放与年龄成长外观 | P3 | M | 承接 R9e 的 `breed`/`age` 字段，提供多种猫品种/毛色预设与便签文案（橘猫/狸花/三花/奶牛等），并让年龄（幼猫更大头眼比）与肥胖（更圆润躯干）在骨骼比例上可见。 |
@@ -66,3 +65,4 @@
 - **ID-11 `voocat mod init` 脚手架与清单校验 Schema**：已在 `db0ece7` 落地（新增 `docs/mod.schema.json` Draft 2020-12 清单 Schema，并在 `crates/voocat/src/commands/mods.rs` 新增 `mod init <id>` 与 `mod schema`，校验 `--out` 目录名与 `id` 一致且拒绝未带 `--force` 覆盖非空目录，生成目录可直接通过 `mod check`）。
 - **ID-18 `render --pose` 复用内核采样器与多帧条带**：已在 `db0ece7` 落地（`crates/whisker-core/src/behavior/poses.rs` 暴露 `sample_preview_pose`，`crates/voocat/src/commands/render/poses.rs` 拆分姿态表并补齐跨 crate 锚点单测误差 `< 1e-3`，`crates/voocat/src/commands/render.rs` 支持 `--pose ... --frames N` 水平条带以及 R9d `--peek-clip` / `--occluder` / `--shadow-bg-luma`）。
 - **ID-19 `sim-drag --hold-ms` 与 `sim-micro` 注入命令**：已在 `db0ece7` 落地（`crates/whisker-core/src/behavior/micro.rs` 新增 `MicroId::as_str`/`parse` 与 `MicroRunner::force_start`，`crates/whisker-core/src/behavior/pass.rs` 校验宿主行为，`crates/voocat/src/runtime/control.rs` 与 `commands/control.rs` 接入 `--hold-ms` 定时补发 `DragEnd`、`sim-release` 提前松手与 `sim-micro <id>`）。
+- **ID-29 鼠标绕猫转圈触发头晕**：已在 `1fa34d3`、`868cb5e`（经 `e36833a` 合入）落地（新增 `crates/whisker-core/src/behavior/dizzy.rs` 与 `dizzy_tests.rs`，提供共享入口 `BehaviorState::trigger_dizzy` 供后续剧烈甩动反应复用，与 `enter.rs` 同步在 `Sleep`/`Jump`/`Peek` 及隐私捂眼下拦截/清理，接入 `FlavorReason::Dizzy` 与 `whisker-render::cat::fx` 漩涡眼/星环特效，支持 `voocat render --pose dizzy`），待 Windows 真机复测。
