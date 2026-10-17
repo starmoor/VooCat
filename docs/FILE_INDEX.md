@@ -8,14 +8,14 @@
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
 | `voocat` | `crates/voocat/src/` | 70 | 22270 | `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 97 | 31863 | `lib.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 97 | 32324 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 6 | 1477 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 23 | 6936 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 9 | 1031 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 35 | 9503 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 25 | 7760 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 7 | 2085 | `main.rs` |
-| **合计** | - | **272** | **82925** | - |
+| **合计** | - | **272** | **83386** | - |
 
 ## 源码索引
 
@@ -96,7 +96,7 @@
 | `settings/tests.rs` | 应用设置持久化、默认值回退、损坏隔离与 `apply_patch` 字段保留单元测试。 | 265 |
 | `usage_log.rs` | 使用记录的落盘与读回：按天一个 JSONL 文件，每行一个焦点时段。只有传感器中枢往里写。 | 326 |
 
-### whisker-core（97 个文件，31863 行）
+### whisker-core（97 个文件，32324 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -124,8 +124,8 @@
 | `behavior/micro_tests.rs` | 微动作运行时单元测试：帧率无关性（INV-A1）、通道互斥（INV-A5）、调制单调性（INV-A8）与数值健壮性（INV-A10）。 | 575 |
 | `behavior/modulate.rs` | 性格（`Personality`）、动态活泼度与数值（`Needs`）对行为及微动作权重的温和调制函数。 | 162 |
 | `behavior/obstacle.rs` | 地面行走/追逐的窗口障碍避让、路由查询构造与免打扰模式切换处理。 | 504 |
-| `behavior/pass.rs` | 遇高窗穿行实验模式：定义穿行/遮挡样式枚举与地面窗后穿行状态规划、跟踪和取消。 | 533 |
-| `behavior/peek.rs` | 窗后探头动作：在地面障碍窗边缘触发躲藏、三段式滑入探头/停留/退回、姿态合成与调试直触。 | 469 |
+| `behavior/pass.rs` | 遇高窗穿行实验模式：定义穿行/遮挡样式枚举与地面窗后穿行状态规划、跟踪和取消。 | 586 |
+| `behavior/peek.rs` | 窗后探头动作：在地面障碍窗边缘触发躲藏、三段式滑入探头/停留/退回、姿态合成与调试直触。 | 466 |
 | `behavior/physical.rs` | 行为层的物理强制态（被拎起 `Held`、下落 `Drop`、跳跃 `Jump`）入口、支撑辅助与捂眼期间物理步进。 | 229 |
 | `behavior/poses.rs` | 行为状态机除发呆（`Idle`）外各行为的帧姿态合成。 | 529 |
 | `behavior/select.rs` | 行为层的同帧仲裁、待办请求消费、睡眠计划编排与加权自主调度。 | 573 |
@@ -166,21 +166,21 @@
 | `stats.rs` | 数值模型：饥饿、口渴、疲劳、肥胖、开心、健康、肌肉量七个变量，按小时速率积分，变量之间互相牵制。 | 504 |
 | `stats/profile.rs` | 猫的先天底色、品种、年龄与动态活泼度计算（无寿命死亡）。 | 261 |
 | `stats/tests.rs` | 数值模型：七个变量按小时速率积分及互相牵制的单元测试。 | 165 |
-| `terrain.rs` | 窗口地形与单向平台管线：坐标换算、自顶向下水平区间减法遮挡、稳定门控、下落吸附扫描与单跳/多跳跳跃规划。 | 489 |
+| `terrain.rs` | 窗口地形与单向平台管线：坐标换算、自顶向下水平区间减法遮挡、稳定门控、下落吸附扫描与单跳/多跳跳跃规划。 | 534 |
 | `terrain/arc.rs` | 跳跃抛物线求解：重标定重力精确 `f64` 抛物线与安全时间钳制。 | 112 |
-| `terrain/obstacle.rs` | 地面窗口障碍检测、免打扰空白活动带计算与窗外起跳/跳下边缘候选重映射。 | 461 |
+| `terrain/obstacle.rs` | 地面窗口障碍检测、免打扰空白活动带计算与窗外起跳/跳下边缘候选重映射。 | 482 |
 | `terrain/path.rs` | 多跳平台路由：基于固定容量 Dijkstra 在当前地形图上规划最多 `MAX_JUMP_HOPS` 跳的连续跳跃路径。 | 274 |
 | `terrain/query.rs` | 地形查询：稳定门控判定、下落起落瞬时吸附、连续单向防隧穿扫描与跳跃包络可达候选规划。 | 355 |
-| `terrain/tests.rs` | 地形管线单元测试：无悬空无裁顶（INV-T1）、遮挡减法（INV-T3）、稳定门控（INV-T9）、有界上限（INV-T10）、跳跃规划与快通道同步。 | 535 |
-| `terrain/types.rs` | 地形与跳跃管线的基础常量、坐标换算函数与核心数据结构。 | 192 |
+| `terrain/tests.rs` | 地形管线单元测试：无悬空无裁顶（INV-T1）、遮挡减法（INV-T3）、稳定门控（INV-T9）、有界上限（INV-T10）、跳跃规划与快通道同步。 | 595 |
+| `terrain/types.rs` | 地形与跳跃管线的基础常量、坐标换算函数与核心数据结构。 | 194 |
 | `time.rs` | 时间约定：内核只认两种毫秒数，进程内单调时钟和墙钟。间隔与超时用前者，落盘和时间语义用后者。 | 169 |
 | `usage.rs` | 使用记录的汇总：把一天的焦点时段按类目与软件加总，给 status、提醒与认知识别用。 | 107 |
 | `world.rs` | World：内核状态机。收 Event 出 Effect，单线程，不碰 OS。 | 535 |
 | `world/debug.rs` | 内核调试覆写状态、临时补丁应用、动作直触与地形/候选池实时诊断快照。 | 428 |
 | `world/events.rs` | `World::handle` 除节拍与光标外其余输入事件的分发处理。 | 391 |
-| `world/helpers.rs` | `World` 的开箱步骤应用、动作单调步进、落地与 `Flavor` 门控、朝向/注视/穿透同步、工作区选择与气泡裁剪辅助函数。 | 487 |
-| `world/pose.rs` | `World` 的帧率节拍调度、原始目标姿态与 2D 骨骼输出及只读状态访问器。 | 269 |
-| `world/support.rs` | `World` 的窗顶支撑跟踪、失撑宽限隔离与恢复校准。 | 369 |
+| `world/helpers.rs` | `World` 的开箱步骤应用、动作单调步进、落地与 `Flavor` 门控、朝向/注视/穿透同步、工作区选择与气泡裁剪辅助函数。 | 490 |
+| `world/pose.rs` | `World` 的帧率节拍调度、原始目标姿态与 2D 骨骼输出及只读状态访问器。 | 273 |
+| `world/support.rs` | `World` 的窗顶支撑跟踪、失撑宽限隔离与恢复校准。 | 392 |
 | `world/terrain.rs` | `World` 的窗口地形开关、跳跃/行走命令、慢通道重建与布局复位。 | 357 |
 | `world/tests.rs` | World：内核状态机的单元测试。 | 557 |
 | `world/tests/action.rs` | World 层动作系统不变量测试（单一步进、单调时钟与拖拽隐私）。 | 415 |
@@ -197,7 +197,7 @@
 | `world/tests/terrain_review.rs` | Part 6 全体审查回归测试：宽限期行走冻结、下落缓冲复位、初始/开箱支撑校准、边界助跑与隐私菜单静音。 | 270 |
 | `world/tests/window_obstacle.rs` | 免打扰模式、地面窗口避障起跳、跳跃落点注视与窗顶轻落特效的集成测试。 | 598 |
 | `world/tests/window_pass.rs` | 窗顶地形关闭放行与遇高窗穿行实验模式（阻挡、窗前过、窗后隐藏、窗后阴影）的集成测试。 | 476 |
-| `world/tests/window_pass_dead_end.rs` | 窗后穿行无出口死胡同集群、默认值、退出露出与副窗跟踪的集成测试。 | 201 |
+| `world/tests/window_pass_dead_end.rs` | 窗后穿行无出口死胡同集群、默认值、退出露出与副窗跟踪的集成测试。 | 454 |
 | `world/tick.rs` | `World` 的单拍推进：更新开箱、捂眼、行为、朝向、注视、落地特效与骨骼惯性混合。 | 181 |
 
 ### whisker-llm（6 个文件，1477 行）

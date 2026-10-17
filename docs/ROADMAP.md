@@ -93,6 +93,7 @@
 - headless `voocat render` 可复现探头裁剪帧并通过单元测试（已于 `db0ece7` 落地 `--peek-clip`、`--occluder`；`--shadow-bg-luma` 已随 `8a51195` 一并移除）。
 - 撤回 `1610ea5` 的窗后阴影自适应亮度采样（移除 `BitBlt` 定时读回与 `ShadowTracker`），改回零开销固定阴影值（默认 `[20, 24, 30]` @ `0.24`），并清理 `--shadow-bg-luma` 与冗余遥测（已于 `8a51195` 落地，待 Windows 真机复测）。
 - 调试窗口将「跳上/切窗」拆分为「跳上」（严格更高）与「跳下」（严格更低，优先低窗再落地面）两个按钮，与「连跳最高」「跳回地面」语义互不重叠（已于 `8a51195` 落地，待 Windows 真机复测）。
+- 窗口遮挡按统一「背景墙平面」模型重构 Z 序（`c283643`、`95edb14`，经 `c5d02c6` 合入）：自前向后遇到首个铺满工作区 `area` 的真全屏/最大化窗即截断，统一 `find_floating_window` 与 `windows_before_backdrop` 入口（含 `world/helpers.rs::restore_peek_pos_if_enclosed`），待 Windows 真机复测。
 
 ### R9e 表现力、情绪与档案底座
 
