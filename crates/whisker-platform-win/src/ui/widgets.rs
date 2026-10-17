@@ -5,7 +5,7 @@ use whisker_render::ui::{
     SEQUOIA, colorref,
     controls::{
         ButtonKind, ControlState, ToggleAlign, button_text_color, render_button_frame,
-        render_toggle_frame,
+        render_checkbox_frame, render_toggle_frame,
     },
 };
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
@@ -36,6 +36,7 @@ const BM_SETCHECK_MSG: u32 = 0x00F1;
 pub(crate) enum WidgetKind {
     Push { kind: ButtonKind, bg: [u8; 4] },
     Toggle { align: ToggleAlign, bg: [u8; 4] },
+    Checkbox { bg: [u8; 4] },
 }
 
 struct CtrlVisual {
@@ -124,6 +125,21 @@ pub(crate) unsafe fn draw_owner_item(dis: &DRAWITEMSTRUCT, dpi: i32) -> bool {
                 DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS,
             )
         }
+        WidgetKind::Checkbox { bg } => {
+            if let Some(frame) = render_checkbox_frame(pw, ph, scale, bg, state) {
+                unsafe { blit_frame(dis.hDC, dis.rcItem.left, dis.rcItem.top, &frame) };
+            }
+            text_rc.left += scale_dpi(21, dpi);
+            let color = if state.disabled {
+                SEQUOIA.text_disabled
+            } else {
+                SEQUOIA.text_primary
+            };
+            (
+                color,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS,
+            )
+        }
     };
 
     let text = unsafe { crate::window_text(dis.hwndItem) };
@@ -148,7 +164,10 @@ pub(crate) unsafe fn draw_owner_item(dis: &DRAWITEMSTRUCT, dpi: i32) -> bool {
 }
 
 fn is_toggleable(kind: WidgetKind) -> bool {
-    matches!(kind, WidgetKind::Toggle { .. })
+    matches!(
+        kind,
+        WidgetKind::Toggle { .. } | WidgetKind::Checkbox { .. }
+    )
 }
 
 fn point_inside_client(hwnd: HWND, lparam: LPARAM) -> bool {

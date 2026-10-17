@@ -10,23 +10,29 @@ use whisker_core::{
     world::DebugOverrides,
 };
 use whisker_platform::debug::{DebugAction, DebugEdit, DebugSnapshot, OverrideField};
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{HDC, InvalidateRect};
 use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
 use windows::Win32::UI::WindowsAndMessaging::{
-    BN_CLICKED, CBN_SELCHANGE, DefWindowProcW, EN_CHANGE, MINMAXINFO, SW_HIDE, SendMessageW,
-    ShowWindow, WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_GETMINMAXINFO, WM_MOUSEWHEEL, WM_SIZE,
+    BN_CLICKED, CBN_SELCHANGE, DefWindowProcW, EN_CHANGE, EN_KILLFOCUS, EN_SETFOCUS, MINMAXINFO,
+    SW_HIDE, SendMessageW, ShowWindow, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC,
+    WM_DESTROY, WM_DPICHANGED, WM_DRAWITEM, WM_ERASEBKGND, WM_GETMINMAXINFO, WM_MOUSEWHEEL,
+    WM_PAINT, WM_SIZE,
 };
 
-use crate::window_text;
+use crate::{
+    ui::{DM_GETDEFID, def_id_result},
+    window_text,
+};
 
 use super::{
     CB_GETCURSEL_MSG, CtrlSet, DEBUG_HWND, DEBUG_WIN, DIRECT_LABELS, EM_SETSEL_MSG, ID_APPLY,
     ID_CANCEL, ID_CLEAR, ID_DIRECT_EDIT_BASE, ID_FIX_ENV, ID_FIX_WEIGHTS, ID_LOG_CLEAR,
-    ID_LOG_COPY, ID_OV_CHK_BASE, ID_OV_EDIT_BASE, ID_PASS_MODE, ID_PASS_NO_EXIT, ID_SET_GAZE,
-    ID_SET_TERRAIN, ID_TRIGGER_BASE, NUM_DIRECT, NUM_EDITS, NUM_OVERRIDE, NUM_TRIGGERS,
-    OVERRIDE_LABELS, SYNCING, TRIGGERS, WM_COPY_MSG, is_checked,
+    ID_LOG_COPY, ID_LOG_EDIT, ID_OV_CHK_BASE, ID_OV_EDIT_BASE, ID_PASS_MODE, ID_PASS_NO_EXIT,
+    ID_SET_GAZE, ID_SET_TERRAIN, ID_TRIGGER_BASE, NUM_DIRECT, NUM_EDITS, NUM_OVERRIDE,
+    NUM_TRIGGERS, OVERRIDE_LABELS, SYNCING, TRIGGERS, WM_COPY_MSG, is_checked,
     layout::{scroll_edit_to_end, set_text_if_changed},
-    push_action, scroll,
+    paint, push_action, rebuild_for_dpi, scroll,
 };
 
 pub(super) unsafe extern "system" fn wndproc(
@@ -42,6 +48,32 @@ pub(super) unsafe extern "system" fn wndproc(
 
 unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     match msg {
+        WM_ERASEBKGND => LRESULT(1),
+        WM_PAINT => {
+            unsafe { paint::paint_host(hwnd) };
+            LRESULT(0)
+        }
+        DM_GETDEFID => def_id_result(ID_APPLY),
+        WM_DRAWITEM => unsafe { paint::handle_draw_item(lparam.0) }
+            .unwrap_or_else(|| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }),
+        WM_CTLCOLORSTATIC => {
+            let hdc = HDC(wparam.0 as *mut core::ffi::c_void);
+            let ctrl = HWND(lparam.0 as *mut core::ffi::c_void);
+            unsafe { paint::handle_ctlcolor_static(hdc, ctrl, false) }
+                .unwrap_or_else(|| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
+        }
+        WM_CTLCOLOREDIT => {
+            let hdc = HDC(wparam.0 as *mut core::ffi::c_void);
+            let ctrl = HWND(lparam.0 as *mut core::ffi::c_void);
+            unsafe { paint::handle_ctlcolor_edit(hdc, ctrl) }
+                .unwrap_or_else(|| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
+        }
+        WM_DPICHANGED if lparam.0 != 0 => {
+            let new_dpi = (wparam.0 & 0xFFFF).max(96) as i32;
+            let suggested = unsafe { *(lparam.0 as *const RECT) };
+            unsafe { rebuild_for_dpi(hwnd, new_dpi, suggested) };
+            LRESULT(0)
+        }
         WM_CLOSE => {
             unsafe { hide_window(hwnd) };
             LRESULT(0)
@@ -160,7 +192,42 @@ fn clear_override_dirty() {
     });
 }
 
+fn update_focus_ring(hwnd: HWND, id: i32, gained: bool) {
+    let prev_next = DEBUG_WIN
+        .try_with(|slot| {
+            let mut g = slot.try_borrow_mut().ok()?;
+            let w = g.as_mut()?;
+            let prev = w.focused_id;
+            let next = if gained {
+                id
+            } else if prev == id {
+                0
+            } else {
+                prev
+            };
+            w.focused_id = next;
+            (prev != next).then_some((prev, next))
+        })
+        .ok()
+        .flatten();
+    if let Some((prev, next)) = prev_next {
+        for t in [prev, next] {
+            if t == ID_LOG_EDIT {
+                unsafe {
+                    let _ = InvalidateRect(Some(hwnd), None, false);
+                }
+            } else if t != 0 {
+                unsafe { paint::invalidate_pane_edit(t) };
+            }
+        }
+    }
+}
+
 unsafe fn handle_command(hwnd: HWND, id: i32, notify: u32) {
+    if notify == EN_SETFOCUS || notify == EN_KILLFOCUS {
+        update_focus_ring(hwnd, id, notify == EN_SETFOCUS);
+        return;
+    }
     if notify == EN_CHANGE {
         if SYNCING.try_with(|c| c.get()).unwrap_or(false) {
             return;
@@ -254,6 +321,7 @@ unsafe fn handle_command(hwnd: HWND, id: i32, notify: u32) {
             let checked = is_checked(ctrls.ov_checks[oi]);
             let edit = ctrls.ov_edits[oi];
             let _ = EnableWindow(edit, checked);
+            paint::invalidate_pane_edit(ID_OV_EDIT_BASE + oi as i32);
             if checked {
                 let _ = SetFocus(Some(edit));
                 SendMessageW(edit, EM_SETSEL_MSG, Some(WPARAM(0)), Some(LPARAM(-1)));
