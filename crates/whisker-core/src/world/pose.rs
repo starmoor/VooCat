@@ -199,6 +199,7 @@ impl World {
         {
             return Vec::new();
         }
+        let area = self.area();
         self.behavior
             .occluded_windows()
             .into_iter()
@@ -206,14 +207,17 @@ impl World {
                 let crate::terrain::SurfaceId::WindowTop { id, pid } = surf else {
                     return None;
                 };
-                self.perception
-                    .windows
-                    .iter()
-                    .find(|w| w.id == id && w.pid == pid && !w.minimized && !w.fullscreen)
-                    .map(|w| crate::behavior::WindowOccluder {
-                        rect: w.rect,
-                        style,
-                    })
+                crate::terrain::find_floating_window(
+                    &self.perception.windows,
+                    id,
+                    pid,
+                    area,
+                    self.scale,
+                )
+                .map(|w| crate::behavior::WindowOccluder {
+                    rect: w.rect,
+                    style,
+                })
             })
             .collect()
     }

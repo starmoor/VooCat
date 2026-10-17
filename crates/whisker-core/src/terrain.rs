@@ -182,7 +182,7 @@ impl TerrainMap {
         let tol = i64::from(scale_px(STABLE_TOL_PX, s));
         let mut seg_buf = Vec::with_capacity(MAX_SEGMENTS_PER_WINDOW);
 
-        for w in windows {
+        for w in windows_before_backdrop(windows, area, s) {
             if self.occluders.len() >= MAX_WINDOWS {
                 break;
             }
@@ -444,6 +444,51 @@ pub(super) fn rect_intersects(a: Rect, b: Rect) -> bool {
         && a.right() > b.x
         && a.y < b.bottom()
         && a.bottom() > b.y
+}
+
+/// 判断窗口是否铺满当前工作区 `area`（允许最多 `BACKDROP_COVER_TOL_PX` 逻辑像素内缩）。
+pub fn rect_covers_area(rect: Rect, area: Rect, scale: f32) -> bool {
+    if rect.w <= 0 || rect.h <= 0 || area.w <= 0 || area.h <= 0 {
+        return false;
+    }
+    let tol = i64::from(scale_px(BACKDROP_COVER_TOL_PX, safe_scale(scale)).max(0));
+    let tol_x = tol.min(i64::from(area.w) / 4);
+    let tol_y = tol.min(i64::from(area.h) / 4);
+    let (rl, rt) = (i64::from(rect.x), i64::from(rect.y));
+    let (al, at) = (i64::from(area.x), i64::from(area.y));
+    rl <= al + tol_x
+        && rt <= at + tol_y
+        && rl + i64::from(rect.w) >= al + i64::from(area.w) - tol_x
+        && rt + i64::from(rect.h) >= at + i64::from(area.h) - tol_y
+}
+
+/// 按前到后 Z 序截取位于当前工作区首个“背景墙”（铺满 `area` 的未最小化窗口）之前的窗口切片。
+pub fn windows_before_backdrop(windows: &[WindowInfo], area: Rect, scale: f32) -> &[WindowInfo] {
+    let s = safe_scale(scale);
+    let end = windows
+        .iter()
+        .position(|w| !w.minimized && rect_covers_area(w.rect, area, s))
+        .unwrap_or(windows.len());
+    &windows[..end]
+}
+
+/// 在当前工作区背景墙之前的可见非全屏悬浮窗中查找指定 `(id, pid)` 窗口。
+pub fn find_floating_window(
+    windows: &[WindowInfo],
+    id: u64,
+    pid: u32,
+    area: Rect,
+    scale: f32,
+) -> Option<&WindowInfo> {
+    windows_before_backdrop(windows, area, scale)
+        .iter()
+        .find(|w| {
+            w.id == id
+                && w.pid == pid
+                && !w.minimized
+                && !w.fullscreen
+                && rect_intersects(w.rect, area)
+        })
 }
 
 fn rect_within_tol(a: Rect, b: Rect, tol: i64) -> bool {

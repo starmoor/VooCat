@@ -5,7 +5,7 @@ use crate::{
     terrain::{
         COYOTE_LOST_MIN_MISSES, COYOTE_LOST_MS, LostReason, MIN_STEP_HEIGHT, MIN_WALK_SPAN,
         Platform, SurfaceId, TELEPORT_GUARD_PX, TrackedWindow, foot_off_y, foot_to_win, half_win_w,
-        scale_px, unoccluded_safe_x, win_to_foot, work_floor_foot_y,
+        rect_covers_area, scale_px, unoccluded_safe_x, win_to_foot, work_floor_foot_y,
     },
 };
 
@@ -24,6 +24,7 @@ impl World {
         if self.onboard.is_some() || !self.window_terrain || self.do_not_disturb {
             return effects;
         }
+        self.refresh_window_occlusion(now);
         let Some(id) = tracked_id else {
             return effects;
         };
@@ -69,7 +70,7 @@ impl World {
                     let moved = self.terrain.window_rect_of(surf) != Some(tw.rect);
                     let (segs, has_above) = self.terrain.clip_tracked_window(surf, tw.rect);
                     self.terrain.apply_tracked_update(surf, tw.rect, &segs, now);
-                    if moved && has_above {
+                    if (moved && has_above) || rect_covers_area(tw.rect, self.area(), self.scale) {
                         self.terrain_recheck = true;
                     }
                 }
@@ -83,6 +84,7 @@ impl World {
         }
         // 1b. 探头或窗后穿行期间盯全部遮挡窗口，同步矩形并失效路由缓存。
         if let Some(pid) = self.behavior.occluded_window_pid(id) {
+            let mut changed = false;
             match state {
                 Some(tw) if tw.pid == pid && tw.visible && !tw.minimized && !tw.cloaked => {
                     match self
@@ -95,9 +97,13 @@ impl World {
                             w.rect = tw.rect;
                             self.terrain.bump_revision();
                             self.terrain_recheck = true;
+                            changed = true;
                         }
                         Some(_) => {}
-                        None => self.terrain_recheck = true,
+                        None => {
+                            self.terrain_recheck = true;
+                            changed = true;
+                        }
                     }
                 }
                 _ => {
@@ -106,7 +112,11 @@ impl World {
                         .retain(|w| !(w.id == id && w.pid == pid));
                     self.terrain.bump_revision();
                     self.terrain_recheck = true;
+                    changed = true;
                 }
+            }
+            if changed {
+                self.refresh_window_occlusion(now);
             }
             return Vec::new();
         }
@@ -134,6 +144,9 @@ impl World {
         let dy = i64::from(tw.rect.y) - i64::from(prev_rect.y);
         let guard = i64::from(scale_px(TELEPORT_GUARD_PX, s));
         if dx.abs() > guard || dy.abs() > guard {
+            if rect_covers_area(tw.rect, self.area(), s) {
+                self.terrain_recheck = true;
+            }
             self.support_rect = Some(prev_rect);
             self.record_support_lost(now, LostReason::MissingOrMoved, false);
             effects.extend(self.check_support_lost_drop(now));
@@ -141,7 +154,9 @@ impl World {
         }
         let (segs, has_above) = self.terrain.clip_tracked_window(surf, tw.rect);
         self.terrain.apply_tracked_update(surf, tw.rect, &segs, now);
-        if (dx != 0 || dy != 0 || tw.rect.w != prev_rect.w || tw.rect.h != prev_rect.h) && has_above
+        if ((dx != 0 || dy != 0 || tw.rect.w != prev_rect.w || tw.rect.h != prev_rect.h)
+            && has_above)
+            || rect_covers_area(tw.rect, self.area(), s)
         {
             self.terrain_recheck = true;
         }
@@ -150,6 +165,14 @@ impl World {
         }
         effects.extend(self.check_support_lost_drop(now));
         effects
+    }
+
+    /// 按最新窗口快照原地刷新探头与窗后穿行遮挡态，避免全屏/最大化切换后残留半身阴影。
+    pub(super) fn refresh_window_occlusion(&mut self, now: MonoMs) {
+        let keep_for_privacy = self.cover.is_active();
+        self.with_behavior(|behavior, ctx| {
+            behavior.refresh_window_occlusion(ctx, keep_for_privacy, now);
+        });
     }
 
     /// 慢/快通道共用的支撑窗校验：检查左上角瞬移、钳位后脚底位移、局部遮挡裁空与跟随平移。

@@ -99,10 +99,7 @@ pub(super) fn find_live_window<'a>(
     let SurfaceId::WindowTop { id: wid, pid } = id else {
         return None;
     };
-    ctx.perception
-        .windows
-        .iter()
-        .find(|w| w.id == wid && w.pid == pid && !w.minimized && !w.fullscreen)
+    crate::terrain::find_floating_window(&ctx.perception.windows, wid, pid, ctx.work, ctx.scale)
 }
 
 fn peek_hold_weight(elapsed_ms: u64, duration_ms: u64) -> f32 {

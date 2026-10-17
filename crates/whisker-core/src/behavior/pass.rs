@@ -404,6 +404,59 @@ impl BehaviorState {
         self.window_pass = Some(pass);
     }
 
+    /// 窗口快照或快通道跟踪更新时实时复核遮挡态：探头目标或穿行遮挡窗失效/落入背景墙后原地清掉阴影。
+    pub(crate) fn refresh_window_occlusion(
+        &mut self,
+        ctx: &Context,
+        keep_for_privacy: bool,
+        now: MonoMs,
+    ) {
+        if let Some(id) = self.peek_window()
+            && super::peek::find_live_window(ctx, id).is_none()
+        {
+            self.cancel_peek_in_place(now);
+        }
+        if self.window_pass.is_none() {
+            return;
+        }
+        if self.current == Behavior::Walk {
+            self.prune_active_window_pass(ctx);
+        } else {
+            self.refresh_sheltered_window_pass(ctx, keep_for_privacy);
+        }
+    }
+
+    fn prune_active_window_pass(&mut self, ctx: &Context) {
+        let Some(mut pass) = self.window_pass.take() else {
+            return;
+        };
+        if !ctx.window_terrain
+            || ctx.do_not_disturb
+            || ctx.support.is_some_and(|id| !id.is_work_floor())
+        {
+            return;
+        }
+        let Some(style) = ctx.window_pass_mode.behind_style() else {
+            return;
+        };
+        let cur_fx = ctx.window.x.saturating_add(half_win_w(&ctx.window));
+        let (live_windows, span_l, span_r, primary, _) =
+            collect_live_pass_windows(&pass.windows, cur_fx, ctx);
+        if live_windows.is_empty() {
+            return;
+        }
+        let inside = primary.is_some();
+        let exited = (pass.from_left && cur_fx >= span_r) || (!pass.from_left && cur_fx <= span_l);
+        if !inside && ((cur_fx > span_l && cur_fx < span_r) || exited) {
+            return;
+        }
+        pass.primary = primary.unwrap_or(live_windows[0]);
+        pass.windows = live_windows;
+        pass.style = style;
+        pass.inside = inside;
+        self.window_pass = Some(pass);
+    }
+
     /// 复核活跃窗后穿行状态：动态并入新贴靠障碍窗；窗口消失/被拖开留缝、抬高、模式切换、出界或走出对侧时原地清除。
     pub(super) fn update_active_window_pass(
         &mut self,
