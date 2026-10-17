@@ -1,5 +1,7 @@
 //! 统一舞台道具渲染器：按 `BehindCat` / `Mid` / `InFrontOfCat` 三层绘制日常道具与开箱道具。
 
+mod blanket;
+
 use tiny_skia::{Color, Path, PathBuilder, Transform};
 use whisker_core::{
     onboard::{OnboardVisual, PackageVisual},
@@ -235,6 +237,12 @@ fn draw_stage_prop(
         (PropKind::DeskKeyboard, PropLayer::BehindCat) if rig.sit_blend <= 0.35 => {
             draw_desk_keyboard(cv, rig, look, prop.phase, body_t)
         }
+        (PropKind::Blanket, PropLayer::Mid) if rig.sit_blend > 0.35 => {
+            blanket::draw_blanket(cv, rig, look, prop.phase, body_t)
+        }
+        (PropKind::Blanket, PropLayer::BehindCat) if rig.sit_blend <= 0.35 => {
+            blanket::draw_blanket(cv, rig, look, prop.phase, body_t)
+        }
         _ => Some(()),
     }
 }
@@ -245,7 +253,12 @@ fn smoothstep(u: f32) -> f32 {
 }
 
 /// 入场/退场时的底部锚点缩放弹出变换。
-fn pop_transform(base: Transform, anchor: (f32, f32), phase: PropPhase, drop_px: f32) -> Transform {
+pub(super) fn pop_transform(
+    base: Transform,
+    anchor: (f32, f32),
+    phase: PropPhase,
+    drop_px: f32,
+) -> Transform {
     let raw = phase.presence();
     if raw >= 0.999 {
         return base;

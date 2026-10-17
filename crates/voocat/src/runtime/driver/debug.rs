@@ -221,6 +221,7 @@ impl App {
                     DebugTrigger::Yawn => Behavior::Yawn,
                     DebugTrigger::Stretch => Behavior::Stretch,
                     DebugTrigger::Type => Behavior::Type,
+                    DebugTrigger::Knead => Behavior::Knead,
                     DebugTrigger::Pounce => Behavior::Pounce,
                     DebugTrigger::Watch => Behavior::Watch,
                     DebugTrigger::Sleep => Behavior::Sleep,

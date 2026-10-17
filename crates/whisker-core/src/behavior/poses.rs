@@ -348,6 +348,33 @@ impl BehaviorState {
                 }
             }
             Behavior::Peek => self.apply_peek_pose(t, pose),
+            Behavior::Knead => {
+                pose.mode = BodyMode::Sit;
+                pose.prop = Prop::Blanket;
+                // 慢节奏柔和踩奶：双爪交替轻抬轻按、按压爪肉垫微张、满足眯眼微晃脑袋。
+                let near_wave = phase.sin();
+                let far_wave = (phase + PI).sin();
+                let near_lift = near_wave.max(0.0) * 3.8;
+                let far_lift = far_wave.max(0.0) * 3.8;
+                let press = (-near_wave).max(0.0).max((-far_wave).max(0.0));
+                pose.emotion = Emotion::Happy;
+                pose.eye_open = 0.22 + 0.04 * (t * 1.1).sin();
+                pose.blush = 0.48;
+                pose.gaze_x = 0.0;
+                pose.gaze_y = 0.36;
+                pose.paw_lift = [near_lift, far_lift];
+                pose.paw_spread = 0.25 + 0.42 * press;
+                pose.spine_arch = 0.09 + 0.05 * press;
+                pose.body_tilt = 2.6 + 1.4 * press;
+                pose.body_squash = 1.0 - 0.045 * press;
+                pose.body_dy = 1.5 * press;
+                pose.head_dy = 2.4 + 1.8 * press;
+                pose.head_tilt = (phase * 0.5).sin() * 4.5;
+                pose.ear_l = -6.0 + (phase * 0.5).sin() * 2.0;
+                pose.ear_r = -4.0 - (phase * 0.5).sin() * 2.0;
+                pose.tail_wag = (t * 1.4).sin() * 9.0;
+                pose.tail_lift = 3.0 + (t * 0.9).sin() * 2.5;
+            }
         }
     }
 }

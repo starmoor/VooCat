@@ -50,7 +50,7 @@ impl BehaviorState {
         }
         let preserve_wander = matches!(
             self.current,
-            Behavior::Groom | Behavior::Yawn | Behavior::Stretch
+            Behavior::Groom | Behavior::Yawn | Behavior::Stretch | Behavior::Knead
         );
         let idle_wait = if matches!(self.current, Behavior::Pounce | Behavior::Drop)
             && self.recent_embarrassed(now)
@@ -100,7 +100,10 @@ impl BehaviorState {
         if !preserve_pass {
             self.window_pass = None;
         }
-        if !matches!(next, Behavior::Groom | Behavior::Yawn | Behavior::Stretch) {
+        if !matches!(
+            next,
+            Behavior::Groom | Behavior::Yawn | Behavior::Stretch | Behavior::Knead
+        ) {
             self.wander_idle_ms = 0;
         }
         self.runner.last_non_idle = Some((next, now));
@@ -159,6 +162,13 @@ impl BehaviorState {
                     .set_action_cooldown(Behavior::Yawn, now, YAWN_COOLDOWN_MS);
                 self.pending_flavor = Some((Behavior::Yawn, YAWN_CUE));
                 Some(MonoMs(now.0.saturating_add(YAWN_MS)))
+            }
+            Behavior::Knead => {
+                self.runner
+                    .cooldowns
+                    .set_action_cooldown(Behavior::Knead, now, KNEAD_COOLDOWN_MS);
+                let dur = KNEAD_MIN_MS + self.next_rand() % KNEAD_MAX_EXTRA_MS;
+                Some(MonoMs(now.0.saturating_add(dur)))
             }
             Behavior::Held => {
                 if !matches!(step.payload, ActionPayload::Held { .. }) {

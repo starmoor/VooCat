@@ -94,12 +94,23 @@ pub(super) fn build_legs(p: &Pose, squash_pt: impl Fn([f32; 2]) -> [f32; 2]) -> 
         BodyMode::Sit => {
             let ant = p.hind_antenna;
             let typing = p.prop == crate::pose::Prop::Keyboard;
-            // 前近腿：正常坐姿落胸前；敲键盘时抬到倾斜桌沿键盘键帽上；举腿舔毛时稳稳撑在身前稳住重心
+            let kneading = p.prop == crate::pose::Prop::Blanket;
+            // 前近腿：正常坐姿落胸前；敲键盘时抬到倾斜桌沿键盘键帽上；踩奶时按压爪微陷软垫并张开脚趾；举腿舔毛时稳稳撑在身前稳住重心
             let front_near = {
                 let lift = p.paw_lift[0];
+                let press = if kneading {
+                    (1.0 - (lift / 3.8).clamp(0.0, 1.0)).powf(1.2)
+                } else {
+                    0.0
+                };
                 let rest_hip = squash_pt([119.0, 104.0]);
                 let rest_paw = if typing {
                     [121.0 + p.body_dx + lift * 0.45, GROUND - 12.5 - lift]
+                } else if kneading {
+                    [
+                        120.0 + p.body_dx + lift * 0.35 + press * 1.2,
+                        GROUND - 6.8 - lift + press * 2.6,
+                    ]
                 } else {
                     [119.0 + p.body_dx + lift * 0.8, GROUND - 4.5 - lift]
                 };
@@ -108,21 +119,36 @@ pub(super) fn build_legs(p: &Pose, squash_pt: impl Fn([f32; 2]) -> [f32; 2]) -> 
                 let ant_hip = squash_pt([112.0, 108.0]);
                 let ant_knee = squash_pt([104.0, 128.0]);
                 let ant_paw = [98.0 + p.body_dx, GROUND - 4.5 - lift];
+                let spread = if kneading {
+                    0.20 + 0.62 * press
+                } else {
+                    p.paw_spread * (1.0 - 0.6 * ant)
+                };
                 LegRig {
                     hip: lerp2(rest_hip, ant_hip, ant),
                     knee: lerp2(rest_knee, ant_knee, ant),
                     paw: lerp2(rest_paw, ant_paw, ant),
                     width: 14.5 - 1.0 * ant,
-                    paw_spread: p.paw_spread * (1.0 - 0.6 * ant),
+                    paw_spread: spread,
                     pad_vis: 0.0,
                 }
             };
-            // 前远腿：敲键盘时落在更远一侧键区以契合透视倾角；举腿舔毛时向外撑地，形成稳固三脚支撑
+            // 前远腿：敲键盘时落在更远一侧键区以契合透视倾角；踩奶时与前近腿交替按压微张；举腿舔毛时向外撑地，形成稳固三脚支撑
             let front_far = {
                 let lift = p.paw_lift[1];
+                let press = if kneading {
+                    (1.0 - (lift / 3.8).clamp(0.0, 1.0)).powf(1.2)
+                } else {
+                    0.0
+                };
                 let rest_hip = squash_pt([137.0, 104.0]);
                 let rest_paw = if typing {
                     [145.0 + p.body_dx + lift * 0.45, GROUND - 16.0 - lift]
+                } else if kneading {
+                    [
+                        139.0 + p.body_dx + lift * 0.35 + press * 1.2,
+                        GROUND - 8.2 - lift + press * 2.6,
+                    ]
                 } else {
                     [137.0 + p.body_dx + lift * 0.8, GROUND - 4.5 - lift]
                 };
@@ -131,12 +157,17 @@ pub(super) fn build_legs(p: &Pose, squash_pt: impl Fn([f32; 2]) -> [f32; 2]) -> 
                 let ant_hip = squash_pt([140.0, 108.0]);
                 let ant_knee = squash_pt([149.0, 127.0]);
                 let ant_paw = [156.0 + p.body_dx, GROUND - 4.5 - lift];
+                let spread = if kneading {
+                    0.20 + 0.62 * press
+                } else {
+                    p.paw_spread * (1.0 - 0.6 * ant)
+                };
                 LegRig {
                     hip: lerp2(rest_hip, ant_hip, ant),
                     knee: lerp2(rest_knee, ant_knee, ant),
                     paw: lerp2(rest_paw, ant_paw, ant),
                     width: 14.5 - 1.0 * ant,
-                    paw_spread: p.paw_spread * (1.0 - 0.6 * ant),
+                    paw_spread: spread,
                     pad_vis: 0.0,
                 }
             };

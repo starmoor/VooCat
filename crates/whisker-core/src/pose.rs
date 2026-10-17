@@ -141,6 +141,7 @@ pub enum Prop {
     None,
     Keyboard,
     Nest,
+    Blanket,
 }
 
 /// 落地特效对应的支撑表面材质。

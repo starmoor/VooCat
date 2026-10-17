@@ -502,4 +502,30 @@ mod say_tests {
         }
         assert_eq!(w.stage_prop(), None);
     }
+
+    #[test]
+    fn knead_behavior_uses_blanket_prop_and_squinted_eyes() {
+        use crate::pose::{BodyMode, Prop};
+        use crate::stage_prop::{PropKind, PropPhase};
+        let work = Rect::new(0, 0, 1920, 1040);
+        let mut w = World::new(Point::new(500, 752), Point::new(192, 288), work, 11);
+        w.handle(Event::Tick { now: MonoMs(0) });
+        w.handle(Event::Perform {
+            behavior: Behavior::Knead,
+            now: MonoMs(16),
+        });
+        assert_eq!(w.behavior(), Behavior::Knead);
+        for step in 1..=20 {
+            w.handle(Event::Tick {
+                now: MonoMs(16 + step * 16),
+            });
+        }
+        let pose = w.pose(MonoMs(336));
+        assert_eq!(pose.mode, BodyMode::Sit);
+        assert_eq!(pose.prop, Prop::Blanket);
+        assert!(pose.eye_open < 0.35, "踩奶应满足眯眼：{}", pose.eye_open);
+        let sp = w.stage_prop().expect("踩奶应展开软垫道具");
+        assert_eq!(sp.kind, PropKind::Blanket);
+        assert!(matches!(sp.phase, PropPhase::Active(_)));
+    }
 }

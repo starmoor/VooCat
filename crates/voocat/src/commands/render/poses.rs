@@ -19,6 +19,7 @@ pub(super) fn default_span_secs(name: &str) -> f32 {
         "struggle" => 1.1,
         "window-peek" => 2.0,
         "type" => 0.90,
+        "knead" => 1.90,
         _ => 1.0,
     }
 }
@@ -243,6 +244,18 @@ pub(super) fn named_pose(name: &str, t_sec: Option<f32>) -> io::Result<Pose> {
                 ..Pose::default()
             },
         },
+        "knead" => {
+            let mut p = sample_preview_pose(
+                Behavior::Knead,
+                ActionPayload::None,
+                t,
+                t_sec.map_or(0.8, |s| s.max(0.0) * 3.4),
+                0,
+                None,
+            );
+            p.collar = Collar::FishTag;
+            p
+        }
         "panic" => Pose {
             mode: BodyMode::Stand,
             emotion: Emotion::Panic,

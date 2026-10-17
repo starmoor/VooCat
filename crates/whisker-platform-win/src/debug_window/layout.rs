@@ -290,7 +290,7 @@ pub(super) unsafe fn build_controls(
         let legend = "说明：\r\n• 勾选数值复选框即启用临时覆写（仅内存），取消回归计算值。\r\n• 自主动作先过门控（冷却/等待/疲劳/免打扰/稳定窗），再按权重抽样。\r\n• 遇高窗穿行仅作用于跳不上的高窗，默认窗后阴影；开启无出口允许钻入后，移开窗口即可揪出小猫。\r\n• 回车或点「应用」生效，Esc 隐藏窗口，可上下滚动或拖边调高。";
         b.label(legend, mx, 514, 308, 108, false);
 
-        // 右栏：17 项动作直触 + 遥测
+        // 右栏：18 项动作直触 + 遥测
         let rx = 612;
         b.header("动作直触列表", rx, 10, 244);
         for (i, (label, _)) in TRIGGERS.iter().enumerate() {

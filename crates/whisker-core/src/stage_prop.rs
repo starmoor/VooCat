@@ -69,6 +69,7 @@ impl PropKind {
             Prop::None => None,
             Prop::Nest => Some(PropKind::Nest),
             Prop::Keyboard => Some(PropKind::DeskKeyboard),
+            Prop::Blanket => Some(PropKind::Blanket),
         }
     }
 }

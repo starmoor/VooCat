@@ -222,6 +222,7 @@ fn behavior_text(behavior: Behavior) -> &'static str {
         Behavior::Yawn => "打哈欠",
         Behavior::Jump => "在窗口间跳跃",
         Behavior::Peek => "躲在窗口后面探头偷看",
+        Behavior::Knead => "在软垫上踩奶",
     }
 }
 

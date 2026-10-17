@@ -92,6 +92,7 @@ impl BehaviorState {
             Behavior::Idle | Behavior::Watch => (None, true),
             Behavior::Jump
             | Behavior::Groom
+            | Behavior::Knead
             | Behavior::Type
             | Behavior::Sleep
             | Behavior::ChaseCursor

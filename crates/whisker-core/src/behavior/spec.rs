@@ -146,7 +146,7 @@ pub struct BehaviorSpec {
 }
 
 /// 行为总数，与 `Behavior::index()` 一一对应。
-pub const BEHAVIOR_COUNT: usize = 17;
+pub const BEHAVIOR_COUNT: usize = 18;
 
 impl Behavior {
     /// 全部主行为按 `index()` 顺序排列，供测试与遍历复用。
@@ -168,6 +168,7 @@ impl Behavior {
         Behavior::Yawn,
         Behavior::Jump,
         Behavior::Peek,
+        Behavior::Knead,
     ];
 
     /// 用于定长数组与位掩码的紧凑下标。
@@ -190,6 +191,7 @@ impl Behavior {
             Behavior::Yawn => 14,
             Behavior::Jump => 15,
             Behavior::Peek => 16,
+            Behavior::Knead => 17,
         }
     }
 
@@ -216,6 +218,7 @@ impl Behavior {
         match self {
             Behavior::Sleep => GazeOverride::Suppress,
             Behavior::Type => GazeOverride::Fixed(0.0, 0.55),
+            Behavior::Knead => GazeOverride::Fixed(0.0, 0.36),
             Behavior::ChaseCursor | Behavior::Pounce => GazeOverride::LockCursor,
             _ => GazeOverride::Auto,
         }
@@ -513,6 +516,21 @@ const SPECS: [BehaviorSpec; BEHAVIOR_COUNT] = [
         cooldown_ms: super::PEEK_COOLDOWN_MS,
         external_allowed: false,
         allow_in_quiet: false,
+    },
+    BehaviorSpec {
+        id: Behavior::Knead,
+        label: "踩奶",
+        priority: Priority::Ambient,
+        interrupt: InterruptPolicy::HigherOnly,
+        min_commit_ms: 800,
+        locomotion: LocomotionMode::Stationary,
+        heading: HeadingOwner::Locked,
+        support: SupportReq::GroundedOnly,
+        frame_rate: FrameRateTier::Full60,
+        busy_channels: ChannelMask::PAWS.union(ChannelMask::PROP),
+        cooldown_ms: super::KNEAD_COOLDOWN_MS,
+        external_allowed: true,
+        allow_in_quiet: true,
     },
 ];
 

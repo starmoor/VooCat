@@ -90,6 +90,18 @@ impl BehaviorState {
                     (none, StepOutcome::Continue)
                 }
             }
+            Behavior::Knead => {
+                if expired {
+                    self.runner
+                        .cooldowns
+                        .mark_action_completed(Behavior::Knead, now);
+                    (none, StepOutcome::Done)
+                } else {
+                    // 柔和慢节奏交替踩奶（约 1.85s 一个完整左右周期）。
+                    self.runner.active.phase += dt * 3.4;
+                    (none, StepOutcome::Continue)
+                }
+            }
             Behavior::Watch => {
                 if quiet || ctx.do_not_disturb || expired {
                     (none, StepOutcome::Done)

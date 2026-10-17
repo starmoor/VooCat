@@ -311,6 +311,7 @@ impl BehaviorState {
                 Ok(())
             }
             Behavior::Groom
+            | Behavior::Knead
             | Behavior::Yawn
             | Behavior::Stretch
             | Behavior::Type

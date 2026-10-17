@@ -115,6 +115,10 @@ pub(super) const GROOM_MAX_EXTRA_MS: u64 = 2500;
 pub(super) const GROOM_COOLDOWN_MS: u64 = 35_000;
 pub(super) const YAWN_MS: u64 = 1400;
 pub(super) const YAWN_COOLDOWN_MS: u64 = 40_000;
+pub(super) const KNEAD_MIN_MS: u64 = 6500;
+pub(super) const KNEAD_MAX_EXTRA_MS: u64 = 3500;
+pub(super) const KNEAD_COOLDOWN_MS: u64 = 45_000;
+pub(super) const KNEAD_PET_WINDOW_MS: u64 = 45_000;
 
 pub(super) const MAX_FALL_VY: f32 = 1400.0;
 pub(super) const DROP_LANDING_MS: u64 = 180;
@@ -486,7 +490,11 @@ impl BehaviorState {
         let t = self.runner.active.elapsed_ms(now) as f32 / 1000.0;
         match self.current {
             Behavior::Sleep => BodyMode::Lie,
-            Behavior::Watch | Behavior::Type | Behavior::Groom | Behavior::Yawn => BodyMode::Sit,
+            Behavior::Watch
+            | Behavior::Type
+            | Behavior::Groom
+            | Behavior::Yawn
+            | Behavior::Knead => BodyMode::Sit,
             Behavior::Idle if t > 5.0 => BodyMode::Sit,
             _ => BodyMode::Stand,
         }

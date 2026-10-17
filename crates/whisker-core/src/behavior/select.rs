@@ -299,6 +299,18 @@ impl BehaviorState {
             );
             return;
         }
+        if idle_expired
+            && self.runner.cooldowns.is_action_ready(Behavior::Knead, now)
+            && within_ms(self.last_pet_at, now, super::KNEAD_PET_WINDOW_MS)
+            && ctx.needs.happiness >= 60.0
+        {
+            self.enter_step(
+                PlanStep::new(Behavior::Knead, ActionPayload::None, StepFail::Abort),
+                now,
+                ctx,
+            );
+            return;
+        }
         if self.current != Behavior::Idle {
             self.enter_idle(now);
             return;

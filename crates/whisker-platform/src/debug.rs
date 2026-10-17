@@ -29,7 +29,7 @@ pub struct AmbientSlotSnapshot {
     pub reason: String,
 }
 
-/// 调试面板动作直触列表（17 个按钮）。
+/// 调试面板动作直触列表（18 个按钮）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DebugTrigger {
     WalkLeft,
@@ -43,6 +43,7 @@ pub enum DebugTrigger {
     Yawn,
     Stretch,
     Type,
+    Knead,
     Pounce,
     Watch,
     Sleep,

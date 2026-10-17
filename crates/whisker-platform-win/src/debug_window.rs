@@ -54,7 +54,7 @@ pub(super) const CB_SETCURSEL_MSG: u32 = 0x014E;
 pub(super) const NUM_DIRECT: usize = 14;
 pub(super) const NUM_OVERRIDE: usize = 13;
 pub(super) const NUM_EDITS: usize = NUM_DIRECT + NUM_OVERRIDE;
-pub(super) const NUM_TRIGGERS: usize = 17;
+pub(super) const NUM_TRIGGERS: usize = 18;
 
 pub(super) const ID_APPLY: i32 = IDOK.0;
 pub(super) const ID_CANCEL: i32 = IDCANCEL.0;
@@ -118,6 +118,7 @@ pub(super) const TRIGGERS: [(&str, DebugTrigger); NUM_TRIGGERS] = [
     ("打哈欠", DebugTrigger::Yawn),
     ("伸懒腰", DebugTrigger::Stretch),
     ("敲键盘", DebugTrigger::Type),
+    ("踩奶", DebugTrigger::Knead),
     ("扑一下", DebugTrigger::Pounce),
     ("盯鼠标", DebugTrigger::Watch),
     ("睡觉", DebugTrigger::Sleep),
