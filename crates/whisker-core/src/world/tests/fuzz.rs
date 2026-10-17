@@ -61,6 +61,8 @@ fn assert_pose_finite(pose: &Pose, seed: u64, step: usize) {
         pose.ground_alpha,
         pose.landing_dust,
         pose.panic_run,
+        pose.dizzy,
+        pose.dizzy_phase,
     ];
     for (idx, val) in scalars.iter().enumerate() {
         assert!(

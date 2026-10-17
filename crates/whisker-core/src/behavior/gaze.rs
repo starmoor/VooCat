@@ -27,6 +27,9 @@ impl BehaviorState {
         {
             return GazeOverride::Point(j.plan.land_foot);
         }
+        if let Some(ov) = self.dizzy.gaze_override() {
+            return ov;
+        }
         let (hind_antenna, groom_w) = if matches!(
             self.runner.active.payload,
             ActionPayload::Groom {

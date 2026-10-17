@@ -56,9 +56,9 @@ pub enum Reason {
 }
 
 /// 内置 `Flavor` 台词原因总数，与 `FlavorReason::index()` 一一对应。
-pub const FLAVOR_COUNT: usize = 10;
+pub const FLAVOR_COUNT: usize = 11;
 
-/// 动作/微动作插曲台词键，对应 `default-lines/init.lua` 中的 10 组台词池。
+/// 动作/微动作插曲台词键，对应 `default-lines/init.lua` 中的 11 组台词池。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FlavorReason {
     HeldCalm,
@@ -71,10 +71,11 @@ pub enum FlavorReason {
     GroomPause,
     Groom,
     Yawn,
+    Dizzy,
 }
 
 impl FlavorReason {
-    /// 全部 10 个插曲台词原因按固定下标顺序排列。
+    /// 全部 11 个插曲台词原因按固定下标顺序排列。
     pub const ALL: [FlavorReason; FLAVOR_COUNT] = [
         FlavorReason::HeldCalm,
         FlavorReason::HeldStruggle,
@@ -86,6 +87,7 @@ impl FlavorReason {
         FlavorReason::GroomPause,
         FlavorReason::Groom,
         FlavorReason::Yawn,
+        FlavorReason::Dizzy,
     ];
 
     /// 紧凑数组下标。
@@ -101,6 +103,7 @@ impl FlavorReason {
             FlavorReason::GroomPause => 7,
             FlavorReason::Groom => 8,
             FlavorReason::Yawn => 9,
+            FlavorReason::Dizzy => 10,
         }
     }
 
@@ -117,6 +120,7 @@ impl FlavorReason {
             FlavorReason::GroomPause => "groom_pause",
             FlavorReason::Groom => "groom",
             FlavorReason::Yawn => "yawn",
+            FlavorReason::Dizzy => "dizzy",
         }
     }
 }

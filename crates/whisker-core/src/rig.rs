@@ -77,6 +77,8 @@ pub struct RigPose {
     pub ground_alpha: f32,
     pub landing_dust: f32,
     pub panic_run: f32,
+    pub dizzy: f32,
+    pub dizzy_phase: f32,
 
     // 连续朝向缩放（+1.0 朝右，-1.0 朝左；头 -> 躯干 -> 尾错峰转身）
     pub facing_scale: f32,
@@ -282,6 +284,8 @@ impl RigPose {
             ground_alpha: p.ground_alpha,
             landing_dust: p.landing_dust,
             panic_run: p.panic_run,
+            dizzy: p.dizzy,
+            dizzy_phase: p.dizzy_phase,
             facing_scale,
             head_yaw: facing_scale,
             tail_yaw: facing_scale,

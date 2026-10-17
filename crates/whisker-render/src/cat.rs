@@ -120,6 +120,7 @@ pub fn draw_rig_at(cv: &mut Canvas, rig: &RigPose, look: &Look, origin: (f32, f3
         && !is_door
         && rig.cover_eyes <= 0.05
         && rig.face_groom <= 0.05
+        && rig.dizzy <= 0.05
     {
         return turn::draw_turning_cat(cv, &rig, look, origin);
     }
@@ -335,6 +336,8 @@ pub(crate) fn finite_rig(mut r: RigPose) -> RigPose {
     r.ground_alpha = fix(r.ground_alpha, d.ground_alpha).clamp(0.0, 1.0);
     r.landing_dust = fix(r.landing_dust, d.landing_dust).clamp(0.0, 1.0);
     r.panic_run = fix(r.panic_run, d.panic_run).clamp(0.0, 1.0);
+    r.dizzy = fix(r.dizzy, d.dizzy).clamp(0.0, 1.0);
+    r.dizzy_phase = fix(r.dizzy_phase, d.dizzy_phase);
     r.facing_scale = if r.facing_scale.is_finite() {
         r.facing_scale.clamp(-1.0, 1.0)
     } else if r.flip {

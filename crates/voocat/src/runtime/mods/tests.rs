@@ -61,7 +61,8 @@ fn every_reason_has_its_own_key_a_mod_can_match() {
             "type_mash",
             "groom_pause",
             "groom",
-            "yawn"
+            "yawn",
+            "dizzy"
         ]
     );
     // 两类原因不能撞名，否则默认台词的 mod 会把话配错。

@@ -155,7 +155,7 @@ voocat.read("icon.png")               -- 读本 mod 目录里的文件，返回�
 | `reminder` | `id` | 手动设的定时提醒，`text` 是主人写的那句 |
 | `hungry`、`thirsty` | | 猫自己饿了渴了 |
 | `petted` | `action`：`pet`、`eat`、`drink`、`play`、`snack` | 主人摸了它、喂了它 |
-| `held_calm`、`held_struggle`、`dropped`、`sneeze`、`stumble`、`tail_glance`、`type_mash`、`groom_pause`、`groom`、`yawn` | | 动作风味插曲（`Flavor`），偶发自言自语 |
+| `held_calm`、`held_struggle`、`dropped`、`sneeze`、`stumble`、`tail_glance`、`type_mash`、`groom_pause`、`groom`、`yawn`、`dizzy` | | 动作风味插曲（`Flavor`），偶发自言自语 |
 
 返回一个字符串就把这句换掉，返回 `nil` 就让后面的 mod 接着挑，默认台词排在你后面。几个 mod 都返回了，装在前面的说了算。交回新话要 `speak` 权限。一个 mod 每种事件最多挂 8 个钩子。
 

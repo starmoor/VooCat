@@ -274,6 +274,7 @@ fn flavor_text(flavor: FlavorReason) -> &'static str {
         FlavorReason::GroomPause => "理毛理到一半突然呆住发愣。",
         FlavorReason::Groom => "开始自己打理毛毛。",
         FlavorReason::Yawn => "打了个大哈欠。",
+        FlavorReason::Dizzy => "刚才被转得有点晕乎乎的。",
     }
 }
 
