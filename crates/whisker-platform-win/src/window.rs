@@ -21,7 +21,6 @@ use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::RemoteDesktop::{
     NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification, WTSUnRegisterSessionNotification,
 };
-use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetCapture};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::PCWSTR;
@@ -33,7 +32,8 @@ mod surface;
 pub(crate) use pump::push;
 use pump::{QUIT, TASKBAR_CREATED_MSG, TRAY, TRAY_TIP, wndproc};
 pub use pump::{drain_inbox, init_dpi, pump};
-use surface::{create_dib, register_class};
+pub(crate) use surface::create_dib;
+use surface::register_class;
 
 const CLASS_NAME: &str = "VooCatPetWindow";
 /// 让 PrintWindow 连 DWM 合成后的内容一起交出来。
@@ -232,8 +232,7 @@ impl LayeredWindow {
 
     /// 所在显示器的缩放，96 DPI 为 1.0。
     pub fn dpi_scale(&self) -> f32 {
-        // SAFETY: hwnd 有效。
-        (unsafe { GetDpiForWindow(self.hwnd) }.max(96)) as f32 / 96.0
+        crate::ui::dpi_scale(crate::ui::dpi_for_window(self.hwnd))
     }
 
     /// 把一帧画上屏。帧的尺寸与窗口不同时会先改窗口尺寸。
@@ -364,8 +363,15 @@ impl LayeredWindow {
         }
     }
 
-    /// 在光标处弹出菜单，返回选中项的下标，没选返回 None。调用期间自己跑模态循环。
+    /// 在光标处弹出 macOS 15 风格自绘菜单（字体不可用时回退原生 Win32 菜单），返回选中项下标。
     pub fn popup_menu(&self, items: &[&str]) -> io::Result<Option<usize>> {
+        if let Some(picked) = crate::ui::menu::popup(self.hwnd, items)? {
+            return Ok(picked);
+        }
+        self.popup_menu_native(items)
+    }
+
+    fn popup_menu_native(&self, items: &[&str]) -> io::Result<Option<usize>> {
         // SAFETY: 菜单句柄在本函数内创建并销毁。
         unsafe {
             let menu = CreatePopupMenu().map_err(to_io)?;

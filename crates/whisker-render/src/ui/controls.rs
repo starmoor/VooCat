@@ -1,0 +1,485 @@
+//! macOS 15 风格控件外观渲染：按钮、开关、紧凑复选框、分段控件与面板背景。
+//! 所有控件均按精确物理像素输出预乘 RGBA，文字可由平台层 ClearType 叠加或直接自绘。
+
+use tiny_skia::{PathBuilder, Transform};
+
+use crate::{canvas::Canvas, frame::Frame};
+
+use super::{
+    PanelSurface, SEQUOIA, UiRect, hairline,
+    primitives::{
+        ShadowSpec, draw_bottom_shade, draw_card, draw_checkmark, draw_divider, draw_input_frame,
+        draw_rounded_fill, draw_rounded_stroke, draw_soft_shadow,
+    },
+    rgba_color, safe_scale,
+};
+
+/// 按钮语义级别。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ButtonKind {
+    Primary,
+    Secondary,
+    Subtle,
+    Destructive,
+}
+
+/// 控件交互状态。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct ControlState {
+    pub hovered: bool,
+    pub pressed: bool,
+    pub focused: bool,
+    pub disabled: bool,
+    pub checked: bool,
+}
+
+/// 开关轨道在控件矩形内的停靠方向。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ToggleAlign {
+    Left,
+    Right,
+}
+
+/// 分段控件渲染状态。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SegmentedState {
+    pub count: usize,
+    pub selected: usize,
+    pub hovered: Option<usize>,
+    pub pressed: Option<usize>,
+    pub focused: bool,
+    pub disabled: bool,
+}
+
+/// macOS 15 开关轨道默认逻辑尺寸。
+pub const TOGGLE_W: f32 = 34.0;
+pub const TOGGLE_H: f32 = 19.0;
+/// 紧凑复选框默认逻辑边长（适配调试窗口高密度行高）。
+pub const CHECKBOX_SIZE: f32 = 15.0;
+
+/// 返回按钮对应的推荐文字颜色（RGBA）。
+pub const fn button_text_color(kind: ButtonKind, state: ControlState) -> [u8; 4] {
+    if state.disabled {
+        return match kind {
+            ButtonKind::Primary => [255, 255, 255, 225],
+            _ => SEQUOIA.text_disabled,
+        };
+    }
+    match kind {
+        ButtonKind::Primary => SEQUOIA.text_on_accent,
+        ButtonKind::Secondary => SEQUOIA.text_primary,
+        ButtonKind::Subtle => SEQUOIA.accent,
+        ButtonKind::Destructive => SEQUOIA.destructive,
+    }
+}
+
+/// 渲染单个按钮底板（不含文字）。
+pub fn render_button_frame(
+    pw: u32,
+    ph: u32,
+    scale: f32,
+    bg: [u8; 4],
+    kind: ButtonKind,
+    state: ControlState,
+) -> Option<Frame> {
+    let s = safe_scale(scale);
+    let mut cv = Canvas::new_pixels(pw, ph, s)?;
+    cv.fill_solid(rgba_color(bg));
+    let w = pw as f32 / s;
+    let h = ph as f32 / s;
+    let margin = 1.0;
+    let rect = UiRect::new(
+        margin,
+        margin,
+        (w - margin * 2.0).max(2.0),
+        (h - margin * 2.0).max(2.0),
+    );
+    let rad = SEQUOIA.radius_control.min(rect.h * 0.48);
+    let hl = hairline(s);
+
+    if state.focused && !state.disabled {
+        let halo = UiRect::new(rect.x - 0.8, rect.y - 0.8, rect.w + 1.6, rect.h + 1.6);
+        draw_rounded_stroke(&mut cv, halo, rad + 0.8, 1.8, SEQUOIA.input_focus_ring);
+    }
+
+    match kind {
+        ButtonKind::Primary => {
+            let fill = if state.disabled {
+                SEQUOIA.accent_disabled
+            } else if state.pressed {
+                SEQUOIA.accent_pressed
+            } else if state.hovered {
+                SEQUOIA.accent_hover
+            } else {
+                SEQUOIA.accent
+            };
+            if !state.disabled && !state.pressed {
+                draw_soft_shadow(
+                    &mut cv,
+                    rect,
+                    rad,
+                    ShadowSpec {
+                        layers: 2,
+                        spread: 1.0,
+                        offset_y: 0.7,
+                        max_alpha: 0.14,
+                    },
+                );
+            }
+            draw_rounded_fill(&mut cv, rect, rad, fill);
+            if !state.disabled {
+                draw_rounded_stroke(&mut cv, rect, rad, hl, [0, 0, 0, 26]);
+                draw_top_highlight(&mut cv, rect, rad, [255, 255, 255, 58]);
+            }
+        }
+        ButtonKind::Secondary => {
+            let fill = if state.disabled {
+                SEQUOIA.btn_disabled
+            } else if state.pressed {
+                SEQUOIA.btn_pressed
+            } else if state.hovered {
+                SEQUOIA.btn_hover
+            } else {
+                SEQUOIA.btn_bg
+            };
+            if !state.disabled && !state.pressed {
+                draw_soft_shadow(
+                    &mut cv,
+                    rect,
+                    rad,
+                    ShadowSpec {
+                        layers: 2,
+                        spread: 0.8,
+                        offset_y: 0.5,
+                        max_alpha: 0.08,
+                    },
+                );
+            }
+            draw_rounded_fill(&mut cv, rect, rad, fill);
+            draw_rounded_stroke(&mut cv, rect, rad, hl, SEQUOIA.btn_border);
+            if !state.disabled && !state.pressed {
+                draw_bottom_shade(&mut cv, rect, rad, SEQUOIA.btn_border_bottom);
+            }
+        }
+        ButtonKind::Subtle => {
+            let fill = if state.disabled {
+                [0, 0, 0, 0]
+            } else if state.pressed {
+                [0, 122, 255, 34]
+            } else if state.hovered {
+                [0, 122, 255, 18]
+            } else {
+                [0, 0, 0, 0]
+            };
+            if fill[3] > 0 {
+                draw_rounded_fill(&mut cv, rect, rad, fill);
+            }
+        }
+        ButtonKind::Destructive => {
+            let fill = if state.disabled {
+                SEQUOIA.btn_disabled
+            } else if state.pressed {
+                SEQUOIA.destructive_bg_pressed
+            } else if state.hovered {
+                SEQUOIA.destructive_bg_hover
+            } else {
+                SEQUOIA.btn_bg
+            };
+            if !state.disabled && !state.pressed {
+                draw_soft_shadow(
+                    &mut cv,
+                    rect,
+                    rad,
+                    ShadowSpec {
+                        layers: 2,
+                        spread: 0.8,
+                        offset_y: 0.5,
+                        max_alpha: 0.08,
+                    },
+                );
+            }
+            draw_rounded_fill(&mut cv, rect, rad, fill);
+            let border = if state.disabled {
+                SEQUOIA.btn_border
+            } else if state.hovered || state.pressed {
+                SEQUOIA.destructive_border
+            } else {
+                SEQUOIA.btn_border
+            };
+            draw_rounded_stroke(&mut cv, rect, rad, hl, border);
+            if !state.disabled && !state.pressed {
+                draw_bottom_shade(&mut cv, rect, rad, SEQUOIA.btn_border_bottom);
+            }
+        }
+    }
+
+    Some(cv.into_frame())
+}
+
+/// 渲染 macOS 15 胶囊开关底板（标签文字由平台层按 `align` 留白绘制）。
+pub fn render_toggle_frame(
+    pw: u32,
+    ph: u32,
+    scale: f32,
+    bg: [u8; 4],
+    align: ToggleAlign,
+    state: ControlState,
+) -> Option<Frame> {
+    let s = safe_scale(scale);
+    let mut cv = Canvas::new_pixels(pw, ph, s)?;
+    cv.fill_solid(rgba_color(bg));
+    let w = pw as f32 / s;
+    let h = ph as f32 / s;
+    let tw = TOGGLE_W.min((w - 2.0).max(20.0));
+    let th = TOGGLE_H.min((h - 2.0).max(14.0));
+    let tx = match align {
+        ToggleAlign::Left => 1.0,
+        ToggleAlign::Right => (w - tw - 1.5).max(1.0),
+    };
+    let ty = (h - th) * 0.5;
+    let track = UiRect::new(tx, ty, tw, th);
+    let rad = th * 0.5;
+    let hl = hairline(s);
+
+    if state.focused && !state.disabled {
+        let halo = UiRect::new(tx - 1.0, ty - 1.0, tw + 2.0, th + 2.0);
+        draw_rounded_stroke(&mut cv, halo, rad + 1.0, 1.8, SEQUOIA.input_focus_ring);
+    }
+
+    let track_color = if state.checked {
+        if state.disabled {
+            SEQUOIA.accent_disabled
+        } else if state.pressed {
+            SEQUOIA.accent_pressed
+        } else if state.hovered {
+            SEQUOIA.accent_hover
+        } else {
+            SEQUOIA.accent
+        }
+    } else if state.disabled {
+        [226, 226, 231, 255]
+    } else if state.pressed || state.hovered {
+        SEQUOIA.toggle_off_hover
+    } else {
+        SEQUOIA.toggle_off
+    };
+    draw_rounded_fill(&mut cv, track, rad, track_color);
+    draw_rounded_stroke(&mut cv, track, rad, hl, [0, 0, 0, 22]);
+
+    let pad = 2.0;
+    let knob_d = (th - pad * 2.0).max(8.0);
+    let stretch = if state.pressed && !state.disabled {
+        2.0
+    } else {
+        0.0
+    };
+    let knob_w = (knob_d + stretch).min(tw - pad * 2.0);
+    let kx = if state.checked {
+        tx + tw - pad - knob_w
+    } else {
+        tx + pad
+    };
+    let ky = ty + (th - knob_d) * 0.5;
+    let knob = UiRect::new(kx, ky, knob_w, knob_d);
+    draw_soft_shadow(
+        &mut cv,
+        knob,
+        knob_d * 0.5,
+        ShadowSpec {
+            layers: 2,
+            spread: 1.0,
+            offset_y: 0.7,
+            max_alpha: 0.22,
+        },
+    );
+    draw_rounded_fill(&mut cv, knob, knob_d * 0.5, SEQUOIA.toggle_knob);
+    Some(cv.into_frame())
+}
+
+/// 渲染 macOS 15 紧凑圆角复选框底板（复选框位于左侧，右侧留给标签文字）。
+pub fn render_checkbox_frame(
+    pw: u32,
+    ph: u32,
+    scale: f32,
+    bg: [u8; 4],
+    state: ControlState,
+) -> Option<Frame> {
+    let s = safe_scale(scale);
+    let mut cv = Canvas::new_pixels(pw, ph, s)?;
+    cv.fill_solid(rgba_color(bg));
+    let h = ph as f32 / s;
+    let side = CHECKBOX_SIZE.min((h - 2.0).max(11.0));
+    let bx = 1.0;
+    let by = (h - side) * 0.5;
+    let box_rect = UiRect::new(bx, by, side, side);
+    let rad = SEQUOIA.radius_checkbox.min(side * 0.35);
+    let hl = hairline(s);
+
+    if state.focused && !state.disabled {
+        let halo = UiRect::new(bx - 0.9, by - 0.9, side + 1.8, side + 1.8);
+        draw_rounded_stroke(&mut cv, halo, rad + 0.9, 1.6, SEQUOIA.input_focus_ring);
+    }
+
+    if state.checked {
+        let fill = if state.disabled {
+            SEQUOIA.accent_disabled
+        } else if state.pressed {
+            SEQUOIA.accent_pressed
+        } else if state.hovered {
+            SEQUOIA.accent_hover
+        } else {
+            SEQUOIA.accent
+        };
+        draw_rounded_fill(&mut cv, box_rect, rad, fill);
+        draw_rounded_stroke(&mut cv, box_rect, rad, hl, [0, 0, 0, 22]);
+        draw_checkmark(
+            &mut cv,
+            bx + side * 0.5,
+            by + side * 0.52,
+            side * 0.56,
+            1.8,
+            SEQUOIA.text_on_accent,
+        );
+    } else {
+        let fill = if state.disabled {
+            SEQUOIA.btn_disabled
+        } else if state.pressed {
+            SEQUOIA.btn_pressed
+        } else if state.hovered {
+            SEQUOIA.btn_hover
+        } else {
+            SEQUOIA.btn_bg
+        };
+        draw_rounded_fill(&mut cv, box_rect, rad, fill);
+        draw_rounded_stroke(&mut cv, box_rect, rad, hl, SEQUOIA.btn_border);
+    }
+
+    Some(cv.into_frame())
+}
+
+/// 渲染 macOS 15 分段控件底板（凹槽轨道 + 悬浮白色选中胶囊 + 细竖分隔线）。
+pub fn render_segmented_frame(
+    pw: u32,
+    ph: u32,
+    scale: f32,
+    bg: [u8; 4],
+    state: SegmentedState,
+) -> Option<Frame> {
+    let s = safe_scale(scale);
+    let mut cv = Canvas::new_pixels(pw, ph, s)?;
+    cv.fill_solid(rgba_color(bg));
+    let count = state.count.max(1);
+    let w = pw as f32 / s;
+    let h = ph as f32 / s;
+    let outer = UiRect::new(0.5, 0.5, (w - 1.0).max(4.0), (h - 1.0).max(4.0));
+    let rad = SEQUOIA.radius_control.min(outer.h * 0.45);
+    let hl = hairline(s);
+
+    draw_rounded_fill(&mut cv, outer, rad, SEQUOIA.seg_track);
+    draw_rounded_stroke(&mut cv, outer, rad, hl, [0, 0, 0, 14]);
+    if state.focused && !state.disabled {
+        draw_rounded_stroke(&mut cv, outer, rad, 1.5, SEQUOIA.input_focus_ring);
+    }
+
+    let pad = 2.0;
+    let inner_w = (outer.w - pad * 2.0).max(1.0);
+    let inner_h = (outer.h - pad * 2.0).max(2.0);
+    let seg_w = inner_w / count as f32;
+    let sel = state.selected.min(count - 1);
+
+    // 未选中段之间的细竖线（紧邻选中胶囊两侧隐藏，符合 macOS 15 视觉规范）。
+    for i in 1..count {
+        if i == sel || i == sel + 1 {
+            continue;
+        }
+        let x = outer.x + pad + seg_w * i as f32;
+        let mut pb = PathBuilder::new();
+        pb.move_to(x, outer.y + pad + 3.5);
+        pb.line_to(x, outer.bottom() - pad - 3.5);
+        if let Some(path) = pb.finish() {
+            cv.stroke(
+                &path,
+                rgba_color(SEQUOIA.seg_sep),
+                hl,
+                Transform::identity(),
+            );
+        }
+    }
+
+    // 悬停未选中段的轻柔底色提示。
+    if !state.disabled
+        && let Some(hov) = state.hovered
+        && hov < count
+        && hov != sel
+    {
+        let hr = UiRect::new(
+            outer.x + pad + seg_w * hov as f32,
+            outer.y + pad,
+            seg_w,
+            inner_h,
+        );
+        draw_rounded_fill(&mut cv, hr, (rad - 1.5).max(2.0), [255, 255, 255, 95]);
+    }
+
+    // 选中段悬浮白色胶囊。
+    let thumb = UiRect::new(
+        outer.x + pad + seg_w * sel as f32,
+        outer.y + pad,
+        seg_w,
+        inner_h,
+    );
+    let thumb_r = (rad - 1.2).max(2.0);
+    if !state.disabled {
+        draw_soft_shadow(
+            &mut cv,
+            thumb,
+            thumb_r,
+            ShadowSpec {
+                layers: 2,
+                spread: 1.0,
+                offset_y: 0.7,
+                max_alpha: 0.14,
+            },
+        );
+    }
+    let thumb_fill = if state.pressed == Some(sel) && !state.disabled {
+        [244, 244, 248, 255]
+    } else if state.disabled {
+        [248, 248, 250, 210]
+    } else {
+        SEQUOIA.seg_thumb
+    };
+    draw_rounded_fill(&mut cv, thumb, thumb_r, thumb_fill);
+    draw_rounded_stroke(&mut cv, thumb, thumb_r, hl, [0, 0, 0, 20]);
+
+    Some(cv.into_frame())
+}
+
+/// 渲染整张窗口/面板底板（背景底色 + 分组内嵌卡片 + 细分隔线 + 输入框圆角描边）。
+pub fn render_panel_bg(pw: u32, ph: u32, scale: f32, surface: &PanelSurface<'_>) -> Option<Frame> {
+    let s = safe_scale(scale);
+    let mut cv = Canvas::new_pixels(pw, ph, s)?;
+    cv.fill_solid(rgba_color(surface.bg));
+    for card in surface.cards {
+        draw_card(&mut cv, card.rect, card.radius);
+    }
+    for div in surface.dividers {
+        draw_divider(&mut cv, div.x0, div.x1, div.y);
+    }
+    for input in surface.inputs {
+        draw_input_frame(&mut cv, *input);
+    }
+    Some(cv.into_frame())
+}
+
+fn draw_top_highlight(cv: &mut Canvas, rect: UiRect, radius: f32, color: [u8; 4]) {
+    let hl = hairline(cv.scale());
+    let inset = radius.min(rect.w * 0.25).max(1.5);
+    let y = rect.y + hl * 1.1;
+    let mut pb = PathBuilder::new();
+    pb.move_to(rect.x + inset, y);
+    pb.line_to(rect.right() - inset, y);
+    if let Some(path) = pb.finish() {
+        cv.stroke(&path, rgba_color(color), hl, Transform::identity());
+    }
+}

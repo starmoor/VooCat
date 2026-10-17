@@ -381,9 +381,7 @@ pub fn destroy() {
     drop(win);
 }
 
-fn scale_dpi(logical: i32, dpi: i32) -> i32 {
-    ((i64::from(logical) * i64::from(dpi) + 48) / 96) as i32
-}
+use crate::ui::scale_dpi;
 
 fn create_window() -> io::Result<DebugWindow> {
     let class = to_wide(DEBUG_CLASS);

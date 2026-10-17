@@ -98,6 +98,7 @@ pub fn foreground() -> Option<ForegroundInfo> {
         // 弹菜单或聚焦自家开箱输入窗/调试窗时，不是主人换了应用，按没有前台处理，不记入时长统计。
         if hwnd.is_invalid()
             || window::is_pet_window(hwnd)
+            || crate::ui::menu::is_menu_window(hwnd)
             || crate::onboard_input::is_onboard_window(hwnd)
             || crate::debug_window::is_debug_window(hwnd)
         {

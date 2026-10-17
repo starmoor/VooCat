@@ -21,6 +21,7 @@ mod session;
 mod settings_dialog;
 mod timezone;
 mod tray;
+mod ui;
 pub mod window;
 
 pub use capture::capture_region;

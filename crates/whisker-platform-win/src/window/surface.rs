@@ -20,7 +20,7 @@ pub(super) fn register_class(
     }
 }
 
-pub(super) fn create_dib(
+pub(crate) fn create_dib(
     width: i32,
     height: i32,
 ) -> io::Result<(HDC, HBITMAP, HGDIOBJ, *mut core::ffi::c_void)> {

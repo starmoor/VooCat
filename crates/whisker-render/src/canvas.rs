@@ -41,6 +41,27 @@ impl Canvas {
         })
     }
 
+    /// 建一张精确物理像素尺寸 `pw × ph` 的画布，保留逻辑缩放因子（避免非整数 DPI 下 1px 舍入误差）。
+    pub fn new_pixels(pw: u32, ph: u32, scale: f32) -> Option<Canvas> {
+        let scale = if scale.is_finite() && scale > 0.0 {
+            scale
+        } else {
+            1.0
+        };
+        Some(Canvas {
+            pixmap: Pixmap::new(pw.max(1), ph.max(1))?,
+            scale,
+            view: Transform::identity(),
+            scratch: None,
+            mask: None,
+        })
+    }
+
+    /// 用纯色填满整张画布（用于不透明 UI 背景初始化）。
+    pub fn fill_solid(&mut self, color: Color) {
+        self.pixmap.fill(color);
+    }
+
     /// 像素尺寸。
     pub fn pixel_size(&self) -> (u32, u32) {
         (self.pixmap.width(), self.pixmap.height())

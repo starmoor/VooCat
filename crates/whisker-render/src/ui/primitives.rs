@@ -1,0 +1,162 @@
+//! macOS 15 风格 UI 基础矢量图元：柔和多层投影、分组卡片、细分隔线、输入框描边与勾选符号。
+
+use tiny_skia::{Color, PathBuilder, Transform};
+
+use crate::canvas::{self, Canvas};
+
+use super::{InputSpec, SEQUOIA, UiRect, hairline, rgba_color};
+
+/// 柔和投影参数。
+#[derive(Debug, Clone, Copy)]
+pub struct ShadowSpec {
+    pub layers: u32,
+    pub spread: f32,
+    pub offset_y: f32,
+    pub max_alpha: f32,
+}
+
+/// 叠加多层外扩圆角矩形，模拟 macOS 15 柔和克制的环境投影与接触投影。
+pub fn draw_soft_shadow(cv: &mut Canvas, rect: UiRect, radius: f32, spec: ShadowSpec) {
+    if spec.layers == 0 || spec.max_alpha <= 0.0 || rect.w <= 0.0 || rect.h <= 0.0 {
+        return;
+    }
+    let n = spec.layers as f32;
+    for i in (1..=spec.layers).rev() {
+        let t = i as f32 / n;
+        let expand = spec.spread * t;
+        let dy = spec.offset_y * t;
+        let falloff = (1.0 - t) * (1.0 - t) * 0.78 + 0.04;
+        let alpha = (spec.max_alpha * falloff / (n * 0.42)).clamp(0.0, 0.25);
+        if let Some(path) = canvas::rounded_rect(
+            rect.x - expand,
+            rect.y + dy - expand * 0.65,
+            rect.right() + expand,
+            rect.bottom() + dy + expand,
+            radius + expand * 0.75,
+        ) {
+            cv.fill(
+                &path,
+                Color::from_rgba(0.0, 0.0, 0.0, alpha).unwrap(),
+                Transform::identity(),
+            );
+        }
+    }
+}
+
+/// 绘制内缩半线宽的圆角细描边，避免边缘被裁切或发虚。
+pub fn draw_rounded_stroke(cv: &mut Canvas, rect: UiRect, radius: f32, width: f32, color: [u8; 4]) {
+    let inset = width * 0.5;
+    if rect.w <= width || rect.h <= width {
+        return;
+    }
+    if let Some(path) = canvas::rounded_rect(
+        rect.x + inset,
+        rect.y + inset,
+        rect.right() - inset,
+        rect.bottom() - inset,
+        (radius - inset).max(0.0),
+    ) {
+        cv.stroke(&path, rgba_color(color), width, Transform::identity());
+    }
+}
+
+/// 绘制实心圆角矩形。
+pub fn draw_rounded_fill(cv: &mut Canvas, rect: UiRect, radius: f32, color: [u8; 4]) {
+    if rect.w <= 0.0 || rect.h <= 0.0 {
+        return;
+    }
+    if let Some(path) = canvas::rounded_rect(rect.x, rect.y, rect.right(), rect.bottom(), radius) {
+        cv.fill(&path, rgba_color(color), Transform::identity());
+    }
+}
+
+/// 绘制底部 1px 微弱接触阴影线，还原 macOS 15 控件轻盈的立体层次。
+pub fn draw_bottom_shade(cv: &mut Canvas, rect: UiRect, radius: f32, color: [u8; 4]) {
+    let w = hairline(cv.scale());
+    let inset = radius.min(rect.w * 0.25).max(1.5);
+    let y = rect.bottom() - w * 0.5;
+    let mut pb = PathBuilder::new();
+    pb.move_to(rect.x + inset, y);
+    pb.line_to(rect.right() - inset, y);
+    if let Some(path) = pb.finish() {
+        cv.stroke(&path, rgba_color(color), w, Transform::identity());
+    }
+}
+
+/// 绘制 macOS 15 分组内嵌白卡片（轻微接触阴影 + 纯白填充 + 1px 细描边）。
+pub fn draw_card(cv: &mut Canvas, rect: UiRect, radius: f32) {
+    let hl = hairline(cv.scale());
+    draw_soft_shadow(
+        cv,
+        rect,
+        radius,
+        ShadowSpec {
+            layers: 3,
+            spread: 2.2,
+            offset_y: 1.0,
+            max_alpha: 0.075,
+        },
+    );
+    draw_rounded_fill(cv, rect, radius, SEQUOIA.card_bg);
+    draw_rounded_stroke(cv, rect, radius, hl, SEQUOIA.card_border);
+}
+
+/// 绘制水平细分隔线。
+pub fn draw_divider(cv: &mut Canvas, x0: f32, x1: f32, y: f32) {
+    if x1 <= x0 {
+        return;
+    }
+    let hl = hairline(cv.scale());
+    let snapped_y = (y * cv.scale()).floor() / cv.scale() + hl * 0.5;
+    let mut pb = PathBuilder::new();
+    pb.move_to(x0, snapped_y);
+    pb.line_to(x1, snapped_y);
+    if let Some(path) = pb.finish() {
+        cv.stroke(
+            &path,
+            rgba_color(SEQUOIA.divider),
+            hl,
+            Transform::identity(),
+        );
+    }
+}
+
+/// 绘制圆角输入框/列表外框（支持聚焦蓝色光晕与禁用淡灰底）。
+pub fn draw_input_frame(cv: &mut Canvas, spec: InputSpec) {
+    let r = spec.rect;
+    if r.w <= 2.0 || r.h <= 2.0 {
+        return;
+    }
+    let rad = SEQUOIA.radius_input;
+    let hl = hairline(cv.scale());
+    if spec.focused && spec.enabled {
+        let halo = UiRect::new(r.x - 1.8, r.y - 1.8, r.w + 3.6, r.h + 3.6);
+        draw_rounded_stroke(cv, halo, rad + 1.8, 2.4, SEQUOIA.input_focus_ring);
+    }
+    let fill = if spec.enabled {
+        SEQUOIA.input_bg
+    } else {
+        SEQUOIA.input_disabled_bg
+    };
+    draw_rounded_fill(cv, r, rad, fill);
+    if spec.focused && spec.enabled {
+        draw_rounded_stroke(cv, r, rad, (hl * 1.35).max(1.0), SEQUOIA.accent);
+    } else {
+        draw_rounded_stroke(cv, r, rad, hl, SEQUOIA.input_border);
+        if spec.enabled {
+            draw_bottom_shade(cv, r, rad, SEQUOIA.input_border_bottom);
+        }
+    }
+}
+
+/// 绘制居中矢量勾选符号（`✓`），用于菜单勾选与紧凑复选框。
+pub fn draw_checkmark(cv: &mut Canvas, cx: f32, cy: f32, size: f32, stroke_w: f32, color: [u8; 4]) {
+    let half = size * 0.5;
+    let mut pb = PathBuilder::new();
+    pb.move_to(cx - half * 0.85, cy + half * 0.04);
+    pb.line_to(cx - half * 0.18, cy + half * 0.68);
+    pb.line_to(cx + half * 0.90, cy - half * 0.62);
+    if let Some(path) = pb.finish() {
+        cv.stroke(&path, rgba_color(color), stroke_w, Transform::identity());
+    }
+}
