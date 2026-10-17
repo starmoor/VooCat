@@ -7,13 +7,14 @@ use whisker_core::{
     onboard::OnboardVisual,
     pose::{CAT_TOP, Pose, SCENE_SIZE},
     rig::RigPose,
+    stage_prop::PropLayer,
 };
 
 use crate::{
     bubble::{self, BubbleStyle},
     canvas::Canvas,
     cat::{self, Look},
-    props,
+    stage_prop,
     text::{self, Font},
 };
 
@@ -108,28 +109,8 @@ pub fn render_rig_with_onboard_and_occluders(
     let rig = &rig;
     let (w, h) = (SCENE_SIZE.0 as u32, SCENE_SIZE.1 as u32);
     let mut cv = Canvas::new(w, h, scale).ok_or_else(|| io::Error::other("窗口尺寸非法"))?;
-    let draw_pkg = |cv: &mut Canvas, pkg: &whisker_core::onboard::PackageVisual| {
-        let p = props::Package {
-            lift: pkg.lift * 96.0,
-            squash: pkg.squash,
-            tilt: pkg.tilt,
-            open: pkg.open,
-            dust: pkg.dust,
-        };
-        let label = pkg
-            .show_label
-            .then_some(font)
-            .flatten()
-            .map(|f| (f, "喵星寄"));
-        let note = pkg.note.as_deref().zip(font).map(|(text, f)| (f, text));
-        props::draw_package(cv, look, p, label, note, (pkg.offset_x, CAT_TOP));
-    };
-
-    if let Some(ob) = onboard
-        && let Some(pkg) = &ob.package
-        && !pkg.in_front_of_cat
-    {
-        draw_pkg(&mut cv, pkg);
+    if let Some(ob) = onboard {
+        stage_prop::draw_onboard_layer(&mut cv, look, rig, ob, font, PropLayer::BehindCat);
     }
 
     let show_cat = onboard.is_none_or(|ob| ob.show_cat);
@@ -155,47 +136,7 @@ pub fn render_rig_with_onboard_and_occluders(
     }
 
     if let Some(ob) = onboard {
-        if let Some(pkg) = &ob.package
-            && pkg.in_front_of_cat
-        {
-            draw_pkg(&mut cv, pkg);
-        }
-        if let Some(tag) = &ob.tag {
-            let t = props::Tag {
-                engrave: tag.engrave,
-                tilt: tag.tilt,
-            };
-            props::draw_tag(
-                &mut cv,
-                look,
-                t,
-                &tag.name,
-                font,
-                (SCENE_SIZE.0 / 2.0, 52.0),
-            );
-        }
-        if let Some(call) = &ob.call {
-            let star_origin = if rig.hind_antenna > 0.05 {
-                let tip = rig.antenna_paw_tip((0.0, CAT_TOP));
-                (tip.0, tip.1 - 2.0)
-            } else {
-                (rig.head_in_canvas().0, CAT_TOP + 22.0)
-            };
-            props::draw_antenna_star(
-                &mut cv,
-                look,
-                star_origin,
-                call.phase,
-                call.signal,
-                call.calling,
-            );
-            props::draw_waves(
-                &mut cv,
-                (star_origin.0, star_origin.1 - 4.0),
-                call.phase,
-                call.signal,
-            );
-        }
+        stage_prop::draw_onboard_layer(&mut cv, look, rig, ob, font, PropLayer::InFrontOfCat);
     }
 
     // 第三幕鱼形铭牌占着气泡区，只有出错提示或确认话术才叠加气泡，避免把铭牌盖住。

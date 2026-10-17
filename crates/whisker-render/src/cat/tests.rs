@@ -4,7 +4,7 @@ use super::*;
 #[cfg(test)]
 mod cases {
     use super::*;
-    use whisker_core::pose::BodyMode;
+    use whisker_core::pose::{BodyMode, Prop};
 
     #[test]
     fn neutral_pose_has_pixels_in_expected_places() {

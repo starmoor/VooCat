@@ -18,6 +18,7 @@ pub(super) fn default_span_secs(name: &str) -> f32 {
         "yawn" => 2.2,
         "struggle" => 1.1,
         "window-peek" => 2.0,
+        "type" => 0.90,
         _ => 1.0,
     }
 }
@@ -219,19 +220,28 @@ pub(super) fn named_pose(name: &str, t_sec: Option<f32>) -> io::Result<Pose> {
                 ..Pose::default()
             },
         },
-        "type" => Pose {
-            mode: BodyMode::Sit,
-            prop: Prop::Keyboard,
-            spine_arch: 0.12,
-            body_tilt: 4.5,
-            head_dy: 3.0,
-            head_tilt: 3.0,
-            gaze_x: 0.0,
-            gaze_y: 0.58,
-            paw_lift: [5.0, 0.5],
-            tail_wag: 8.0,
-            collar: Collar::FishTag,
-            ..Pose::default()
+        "type" => match t_sec {
+            Some(_) => {
+                let mut p =
+                    sample_preview_pose(Behavior::Type, ActionPayload::None, t, t * 14.0, 0, None);
+                p.collar = Collar::FishTag;
+                p
+            }
+            None => Pose {
+                mode: BodyMode::Sit,
+                prop: Prop::Keyboard,
+                spine_arch: 0.14,
+                body_tilt: 5.0,
+                head_dy: 2.5,
+                head_tilt: 3.0,
+                gaze_x: 0.0,
+                gaze_y: 0.56,
+                paw_lift: [5.2, 0.0],
+                paw_spread: 0.34,
+                tail_wag: 8.0,
+                collar: Collar::FishTag,
+                ..Pose::default()
+            },
         },
         "panic" => Pose {
             mode: BodyMode::Stand,

@@ -20,6 +20,7 @@ use crate::{
     onboard::{OnboardAct, OnboardState, OnboardStep, OnboardUiSnapshot, OnboardVisual},
     perceive::{Lifecycle, MouseKind, Perception, Signal},
     pose::LandingSurface,
+    stage_prop::{PropKind, StageProp, StagePropState},
     stats::{Action, BodyState, Stats},
     terrain::{LostReason, SurfaceId, TerrainMap},
     time::local_parts,
@@ -181,6 +182,8 @@ pub struct World {
     explicit_look: Option<Point>,
     /// 首次开箱或重播开箱的五幕状态机。存在期间屏蔽日常行为、心思与拖动。
     onboard: Option<OnboardState>,
+    /// 统一舞台道具生命周期追踪器（负责借用入场、激活与打断自动退场）。
+    stage_prop: StagePropState,
     /// 当前所在工作区的单向平台地形图（慢通道重建、快通道增量更新）。
     terrain: TerrainMap,
     /// 当前绑定的脚下支撑面标识（悬空或尚未绑定时为 `None`）。
@@ -251,6 +254,7 @@ impl World {
             peers: Vec::new(),
             explicit_look: None,
             onboard: None,
+            stage_prop: StagePropState::new(),
             terrain: TerrainMap::new(0, work, Rect::new(pos.x, pos.y, size.x, size.y), 1.0),
             support: None,
             support_rect: None,

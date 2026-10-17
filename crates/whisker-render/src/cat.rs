@@ -4,11 +4,13 @@
 //! 子模块导航：躯干与四肢 `body`、头部与表情 `head`、道具与特效 `fx`、2.5D 错峰转身 `turn`。
 
 use tiny_skia::{Color, Path, PathBuilder, Transform};
-use whisker_core::pose::{Collar, Emotion, HEAD_CENTER, LandingSurface, Pose, Prop};
+use whisker_core::pose::{Collar, Emotion, HEAD_CENTER, LandingSurface, Pose};
 use whisker_core::rig::{LegRig, RigPose};
+use whisker_core::stage_prop::{PropKind, PropLayer};
 
 use crate::canvas::{self, Canvas};
 use crate::frame::Frame;
+use crate::stage_prop;
 
 mod body;
 mod fx;
@@ -18,10 +20,7 @@ use body::{
     draw_articulated_paw, draw_far_legs_rig, draw_raised_thigh_stripes, draw_tail_rig,
     draw_torso_markings, leg_capsule_path, torso_envelope_path,
 };
-use fx::{
-    draw_collar_rig, draw_ground_fx, draw_keyboard, draw_nest, draw_panic_run_fx,
-    draw_spiky_back_fur,
-};
+use fx::{draw_collar_rig, draw_ground_fx, draw_panic_run_fx, draw_spiky_back_fur};
 use head::draw_head_rig;
 /// 逻辑画布边长。
 pub const CANVAS: u32 = 192;
@@ -111,9 +110,11 @@ pub fn draw_rig_at(cv: &mut Canvas, rig: &RigPose, look: &Look, origin: (f32, f3
         if origin.0.is_finite() { origin.0 } else { 0.0 },
         if origin.1.is_finite() { origin.1 } else { 0.0 },
     );
+    let active_prop = rig.effective_stage_prop();
+    let has_mid_prop = active_prop.is_some_and(|p| p.kind.occupies(PropLayer::Mid));
     if rig.is_turning()
         && rig.hind_antenna <= 0.12
-        && rig.prop != Prop::Keyboard
+        && !has_mid_prop
         && rig.cover_eyes <= 0.05
         && rig.face_groom <= 0.05
     {
@@ -142,9 +143,7 @@ pub fn draw_rig_at(cv: &mut Canvas, rig: &RigPose, look: &Look, origin: (f32, f3
         draw_ground_fx(cv, &rig, origin);
     }
 
-    if rig.prop == Prop::Nest {
-        draw_nest(cv, look, body_t)?;
-    }
+    stage_prop::draw_layer(cv, &rig, look, body_t, PropLayer::BehindCat)?;
 
     // 0.5 汤姆猫式惊恐狂奔速度线与风火轮尘烟
     if rig.panic_run > 0.08 {
@@ -157,15 +156,17 @@ pub fn draw_rig_at(cv: &mut Canvas, rig: &RigPose, look: &Look, origin: (f32, f3
     // 2. 远侧两条腿（前远=1, 后远=3）在躯干后面
     draw_far_legs_rig(cv, &rig, look, body_t)?;
 
-    // 3. 有机脊椎包络躯干 + 近侧腿无缝融合（仅敲键盘/捂眼/舔毛时前腿单独叠加在胸前）
+    // 3. 有机脊椎包络躯干 + 近侧腿无缝融合（仅敲键盘/踩奶/捂眼/舔毛时前腿单独叠加在胸前）
     let torso = torso_envelope_path(&rig)?;
-    let typing = rig.prop == Prop::Keyboard;
+    let paws_over_prop = active_prop.is_some_and(|p| {
+        matches!(p.kind, PropKind::DeskKeyboard | PropKind::Blanket) && rig.sit_blend > 0.35
+    });
     let covering = rig.cover_eyes > 0.05;
     let face_grooming = rig.face_groom > 0.05 && !covering;
     let grooming = rig.hind_antenna > 0.12;
-    let front_over_torso = typing || covering || face_grooming;
+    let front_over_torso = paws_over_prop || covering || face_grooming;
     let front_near_path = leg_capsule_path(&rig.legs[0])?;
-    let front_far_path = if grooming || typing {
+    let front_far_path = if grooming || paws_over_prop {
         Some(leg_capsule_path(&rig.legs[1])?)
     } else {
         None
@@ -205,10 +206,8 @@ pub fn draw_rig_at(cv: &mut Canvas, rig: &RigPose, look: &Look, origin: (f32, f3
         draw_raised_thigh_stripes(cv, &rig.legs[2], &back_near_path, look, body_t);
     }
 
-    // 5. 小键盘道具（在坐姿胸前、前爪之下）
-    if typing {
-        draw_keyboard(cv, look, body_t)?;
-    }
+    // 5. 中层舞台道具（在坐姿躯干之后、双前爪之下：小桌沿键盘/踩奶软垫）
+    stage_prop::draw_layer(cv, &rig, look, body_t, PropLayer::Mid)?;
 
     // 5.5 舔毛时另一条后腿（后远腿=3）顺势摊在地面前方，露出白爪与粉肉垫
     if grooming {
@@ -222,7 +221,7 @@ pub fn draw_rig_at(cv: &mut Canvas, rig: &RigPose, look: &Look, origin: (f32, f3
         if grooming {
             draw_articulated_paw(cv, &rig.legs[1], look, body_t);
             cv.outlined(&front_near_path, look.fur, look.outline, LINE, body_t);
-        } else if let (true, Some(front_far_path)) = (typing, &front_far_path) {
+        } else if let (true, Some(front_far_path)) = (paws_over_prop, &front_far_path) {
             cv.outlined(front_far_path, look.fur, look.outline, LINE, body_t);
             draw_articulated_paw(cv, &rig.legs[1], look, body_t);
             cv.outlined(&front_near_path, look.fur, look.outline, LINE, body_t);
@@ -247,6 +246,8 @@ pub fn draw_rig_at(cv: &mut Canvas, rig: &RigPose, look: &Look, origin: (f32, f3
 
     // 8. 头部（耳朵、软萌颊毛轮廓、三层猫眼、情绪表情、小鼻头、微笑/惊呼嘴与动态舌头）
     draw_head_rig(cv, &rig, look, base, origin)?;
+    // 9. 前景舞台道具（位于猫身之前）
+    stage_prop::draw_layer(cv, &rig, look, body_t, PropLayer::InFrontOfCat)?;
     Some(())
 }
 
@@ -308,6 +309,7 @@ pub(crate) fn finite_rig(mut r: RigPose) -> RigPose {
         r.gaze_x
     };
     r.gaze_screen_x = fix(r.gaze_screen_x, default_screen_gaze).clamp(-1.0, 1.0);
+    r.stage_prop = r.stage_prop.map(|sp| sp.sanitized());
     r
 }
 

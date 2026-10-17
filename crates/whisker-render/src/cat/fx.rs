@@ -226,31 +226,3 @@ pub(super) fn draw_collar_rig(cv: &mut Canvas, rig: &RigPose, look: &Look, body_
         }
     }
 }
-
-/// 猫窝：软边垫子加内圈高光，猫趴在上面睡。
-pub(super) fn draw_nest(cv: &mut Canvas, look: &Look, body_t: Transform) -> Option<()> {
-    let rim = canvas::oval(28.0, 118.0, 178.0, 158.0)?;
-    let inner = canvas::oval(38.0, 125.0, 168.0, 152.0)?;
-    let cushion = canvas::oval(48.0, 130.0, 158.0, 148.0);
-    cv.outlined(&rim, rgb(0xD8_85_80), look.outline, LINE, body_t);
-    cv.fill(&inner, rgb(0xF1_B4_AE), body_t);
-    if let Some(c) = &cushion {
-        cv.fill(c, rgb(0xF9_CF_CA), body_t);
-    }
-    Some(())
-}
-
-/// 小键盘：圆角底板加两排键帽。画在身体之后、前爪之前，爪子才像搭在键盘上。
-pub(super) fn draw_keyboard(cv: &mut Canvas, look: &Look, body_t: Transform) -> Option<()> {
-    let board = canvas::rounded_rect(104.0, 138.0, 176.0, 154.0, 4.0)?;
-    cv.outlined(&board, rgb(0x64_74_8B), look.outline, 2.2, body_t);
-    for row in 0..2 {
-        for col in 0..6 {
-            let (x, y) = (108.0 + col as f32 * 11.2, 141.5 + row as f32 * 6.0);
-            if let Some(key) = canvas::rounded_rect(x, y, x + 8.6, y + 4.4, 1.2) {
-                cv.fill(&key, rgb(0xF1_F5_F9), body_t);
-            }
-        }
-    }
-    Some(())
-}

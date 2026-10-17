@@ -87,6 +87,8 @@ pub struct RigPose {
     pub collar: Collar,
     pub flip: bool,
     pub prop: Prop,
+    /// 当前正在舞台上呈现的统一道具及生命周期阶段（`World` 推进或由 `Pose::prop` 衍生）。
+    pub stage_prop: Option<crate::stage_prop::StageProp>,
     pub landing_surface: crate::pose::LandingSurface,
 }
 
@@ -287,7 +289,16 @@ impl RigPose {
             collar: p.collar,
             flip: p.flip,
             prop: p.prop,
+            stage_prop: crate::stage_prop::StageProp::from_prop(p.prop),
             landing_surface: p.landing_surface,
+        }
+    }
+
+    /// 返回当前生效的舞台道具（优先取 `stage_prop`，未显式写入时回退到 `prop`）。
+    pub const fn effective_stage_prop(&self) -> Option<crate::stage_prop::StageProp> {
+        match self.stage_prop {
+            Some(sp) => Some(sp),
+            None => crate::stage_prop::StageProp::from_prop(self.prop),
         }
     }
 

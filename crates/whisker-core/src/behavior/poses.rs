@@ -148,18 +148,18 @@ impl BehaviorState {
             Behavior::Type => {
                 pose.mode = BodyMode::Sit;
                 pose.prop = Prop::Keyboard;
-                // 认真敲键盘：微微前倾，双爪有节奏交替拍打，头部随节奏轻点，偶尔抬眼瞟一眼屏幕。
+                // 认真敲键盘：微微前倾，双爪有节奏交替拍打倾斜键盘，头部随节奏轻点，偶尔抬眼瞟一眼屏幕。
                 let glance = ((t * 0.75).sin() > 0.86) as i32 as f32;
                 pose.gaze_x = geom::local_to_pose_gaze_x(0.15 * glance, pose.flip, 0.0);
-                pose.gaze_y = 0.58 * (1.0 - glance) - 0.15 * glance;
-                pose.spine_arch = 0.12;
-                pose.body_tilt = 4.5;
-                pose.head_dy = 2.0 + (phase * 0.5).sin().abs() * 1.8;
+                pose.gaze_y = 0.56 * (1.0 - glance) - 0.15 * glance;
+                pose.spine_arch = 0.14;
+                pose.body_tilt = 5.0;
+                pose.head_dy = 1.8 + (phase * 0.5).sin().abs() * 1.6;
                 pose.head_tilt = (phase * 0.5).sin() * 3.5;
-                pose.paw_lift = [
-                    phase.sin().max(0.0) * 5.2,
-                    (phase + PI).sin().max(0.0) * 5.2,
-                ];
+                let near_lift = phase.sin().max(0.0) * 5.8;
+                let far_lift = (phase + PI).sin().max(0.0) * 5.8;
+                pose.paw_lift = [near_lift, far_lift];
+                pose.paw_spread = 0.18 + 0.18 * (1.0 - near_lift.min(far_lift) / 5.8);
                 pose.ear_l = -4.0 + phase.sin() * 2.5;
                 pose.ear_r = 4.0 - phase.sin() * 2.5;
                 pose.tail_wag = (t * 3.2).sin() * 10.0;

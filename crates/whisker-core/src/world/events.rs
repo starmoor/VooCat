@@ -18,6 +18,7 @@ impl World {
                     return self.apply_onboard_step(step);
                 }
                 self.behavior.start_drag(self.last_mono);
+                self.stage_prop.interrupt();
                 self.affect
                     .apply_impulse(crate::affect::AffectChannel::Fear, 0.12);
                 self.clear_support();
@@ -250,6 +251,7 @@ impl World {
                 let mut effects = Vec::new();
                 if self.cover.set_password_focus(focused, suppressed, now) {
                     self.behavior.stop_for_privacy(now);
+                    self.stage_prop.interrupt();
                     self.flush_peek_restore(&mut effects);
                     self.sync_external_gaze();
                     self.current_rig = None;
@@ -354,6 +356,7 @@ impl World {
                 self.apply_onboard_act_affect(act);
                 self.last_tick_at = None;
                 self.behavior.reset_clock();
+                self.stage_prop.clear();
                 self.rig_blender.reset();
                 self.current_rig = None;
                 let mut effects = Vec::with_capacity(2);

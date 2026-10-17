@@ -458,4 +458,48 @@ mod say_tests {
         w.say("喵".repeat(50), MonoMs(0), 1000);
         assert_eq!(w.speech(MonoMs(1)), Some(cut.as_str()));
     }
+
+    #[test]
+    fn stage_prop_enters_and_auto_exits_on_drag_interrupt() {
+        use crate::stage_prop::{PropKind, PropPhase};
+        let work = Rect::new(0, 0, 1920, 1040);
+        let mut w = World::new(Point::new(500, 752), Point::new(192, 288), work, 7);
+        w.handle(Event::Tick { now: MonoMs(0) });
+        assert_eq!(w.stage_prop(), None);
+
+        w.handle(Event::Perform {
+            behavior: Behavior::Type,
+            now: MonoMs(16),
+        });
+        w.handle(Event::Tick { now: MonoMs(32) });
+        let entering = w.stage_prop().expect("敲键盘应启动桌面键盘入场");
+        assert_eq!(entering.kind, PropKind::DeskKeyboard);
+        assert!(matches!(entering.phase, PropPhase::Entering(_)));
+
+        // 推进超过入场时长后进入稳态
+        for step in 1..=16 {
+            w.handle(Event::Tick {
+                now: MonoMs(32 + step * 16),
+            });
+        }
+        assert!(matches!(
+            w.stage_prop().map(|p| p.phase),
+            Some(PropPhase::Active(_))
+        ));
+
+        // 拖拽打断后立即转入退场，并在若干拍后完全清空
+        w.handle(Event::DragStart {
+            pos: Point::new(596, 860),
+        });
+        assert!(matches!(
+            w.stage_prop().map(|p| p.phase),
+            Some(PropPhase::Exiting(_))
+        ));
+        for step in 1..=16 {
+            w.handle(Event::Tick {
+                now: MonoMs(288 + step * 16),
+            });
+        }
+        assert_eq!(w.stage_prop(), None);
+    }
 }

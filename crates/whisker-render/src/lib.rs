@@ -7,4 +7,5 @@ pub mod frame;
 pub mod look;
 pub mod props;
 pub mod scene;
+pub mod stage_prop;
 pub mod text;

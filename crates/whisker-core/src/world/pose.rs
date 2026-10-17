@@ -10,6 +10,7 @@ impl World {
             || self.landing_fx_ms.is_some()
             || tier == FrameRateTier::Full60
             || self.cover.is_animating(self.last_tick)
+            || self.stage_prop.is_animating()
             || self.rig_blender.is_settling()
         {
             ANIM_FRAME_MS
@@ -130,7 +131,16 @@ impl World {
         {
             return rig;
         }
-        crate::rig::RigPose::from_pose(&self.pose(now))
+        let mut rig = crate::rig::RigPose::from_pose(&self.pose(now));
+        if let Some(sp) = self.stage_prop.current() {
+            rig.stage_prop = Some(sp);
+        }
+        rig
+    }
+
+    /// 当前舞台道具快照（供测试与调试检查生命周期）。
+    pub fn stage_prop(&self) -> Option<StageProp> {
+        self.stage_prop.current()
     }
 
     /// 设定或清除外部注视目标（如开箱铭牌或指定点）。

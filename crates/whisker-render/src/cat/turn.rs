@@ -3,15 +3,16 @@
 use std::f32::consts::PI;
 
 use tiny_skia::{Color, Path, PathBuilder, Transform};
-use whisker_core::pose::{Collar, HEAD_CENTER, Prop};
+use whisker_core::pose::{Collar, HEAD_CENTER};
 use whisker_core::rig::{LegRig, RigPose};
+use whisker_core::stage_prop::PropKind;
+
+use crate::stage_prop;
 
 use super::body::{
     TorsoCubics, draw_articulated_paw, draw_tail_rig, leg_capsule_path, torso_envelope_cubics,
 };
-use super::fx::{
-    draw_collar_rig, draw_ground_fx, draw_nest, draw_panic_run_fx, draw_spiky_back_fur,
-};
+use super::fx::{draw_collar_rig, draw_ground_fx, draw_panic_run_fx, draw_spiky_back_fur};
 use super::head::{
     EarSpec, INNER_EARS, OUTER_EARS, draw_ear_tuft, draw_face_rig, draw_head_markings, draw_zzz,
     head_contour_path, midpoint,
@@ -160,11 +161,13 @@ pub(super) fn draw_turning_cat(
     if rig.ground_alpha > 0.01 || rig.landing_dust > 0.01 {
         draw_ground_fx(cv, rig, origin);
     }
-    if rig.prop == Prop::Nest {
+    if let Some(sp) = rig.effective_stage_prop()
+        && sp.kind == PropKind::Nest
+    {
         // 猫窝在右朝稳态时中心位于 x = 103（偏离画布中线 7px），按 body_yaw 连续平移对齐两端。
         let nest_t = Transform::from_translate(7.0 * (ts.body_yaw - 1.0), 0.0)
             .post_translate(origin.0, origin.1);
-        draw_nest(cv, look, nest_t)?;
+        stage_prop::draw_nest_at(cv, look, sp.phase, nest_t)?;
     }
     if rig.panic_run > 0.08 && ts.body_yaw.abs() > 0.25 {
         let fx_t = Transform::from_translate(-CX, 0.0)

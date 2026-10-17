@@ -44,6 +44,7 @@ impl World {
             }
             self.last_tick_at = None;
             self.behavior.reset_clock();
+            self.stage_prop.clear();
             self.rig_blender.reset();
             self.current_rig = None;
             self.calibrate_support_after_restore();

@@ -93,11 +93,16 @@ pub(super) fn build_legs(p: &Pose, squash_pt: impl Fn([f32; 2]) -> [f32; 2]) -> 
         }
         BodyMode::Sit => {
             let ant = p.hind_antenna;
-            // 前近腿：正常坐姿落胸前；举腿舔毛时稳稳撑在身前（靠近大腿一侧）稳住重心
+            let typing = p.prop == crate::pose::Prop::Keyboard;
+            // 前近腿：正常坐姿落胸前；敲键盘时抬到倾斜桌沿键盘键帽上；举腿舔毛时稳稳撑在身前稳住重心
             let front_near = {
                 let lift = p.paw_lift[0];
                 let rest_hip = squash_pt([119.0, 104.0]);
-                let rest_paw = [119.0 + p.body_dx + lift * 0.8, GROUND - 4.5 - lift];
+                let rest_paw = if typing {
+                    [121.0 + p.body_dx + lift * 0.45, GROUND - 12.5 - lift]
+                } else {
+                    [119.0 + p.body_dx + lift * 0.8, GROUND - 4.5 - lift]
+                };
                 let rest_knee = solve_2bone_ik(rest_hip, rest_paw, 23.0, 23.0, -1.0);
 
                 let ant_hip = squash_pt([112.0, 108.0]);
@@ -112,11 +117,15 @@ pub(super) fn build_legs(p: &Pose, squash_pt: impl Fn([f32; 2]) -> [f32; 2]) -> 
                     pad_vis: 0.0,
                 }
             };
-            // 前远腿：举腿舔毛时向外撑地，形成稳固三脚支撑
+            // 前远腿：敲键盘时落在更远一侧键区以契合透视倾角；举腿舔毛时向外撑地，形成稳固三脚支撑
             let front_far = {
                 let lift = p.paw_lift[1];
                 let rest_hip = squash_pt([137.0, 104.0]);
-                let rest_paw = [137.0 + p.body_dx + lift * 0.8, GROUND - 4.5 - lift];
+                let rest_paw = if typing {
+                    [145.0 + p.body_dx + lift * 0.45, GROUND - 16.0 - lift]
+                } else {
+                    [137.0 + p.body_dx + lift * 0.8, GROUND - 4.5 - lift]
+                };
                 let rest_knee = solve_2bone_ik(rest_hip, rest_paw, 23.0, 23.0, -1.0);
 
                 let ant_hip = squash_pt([140.0, 108.0]);
