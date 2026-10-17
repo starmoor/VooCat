@@ -3,10 +3,11 @@
 //! 四节点蓬松尾巴、三层猫眼与动态舔毛小舌头。mod 换形象时改 Look 的配色，或另写一个 draw。
 //! 子模块导航：躯干与四肢 `body`、头部与表情 `head`、道具与特效 `fx`、2.5D 错峰转身 `turn`。
 
-use tiny_skia::{Color, Path, PathBuilder, Transform};
+use tiny_skia::{Color, Path, PathBuilder, Rect, Transform};
+use whisker_core::depart::{DOOR_CAT_HIDDEN_PELVIS_X, DOOR_CLIP_X};
 use whisker_core::pose::{Collar, Emotion, HEAD_CENTER, LandingSurface, Pose};
 use whisker_core::rig::{LegRig, RigPose};
-use whisker_core::stage_prop::{PropKind, PropLayer};
+use whisker_core::stage_prop::{PropKind, PropLayer, PropPhase};
 
 use crate::canvas::{self, Canvas};
 use crate::frame::Frame;
@@ -111,10 +112,12 @@ pub fn draw_rig_at(cv: &mut Canvas, rig: &RigPose, look: &Look, origin: (f32, f3
         if origin.1.is_finite() { origin.1 } else { 0.0 },
     );
     let active_prop = rig.effective_stage_prop();
+    let is_door = active_prop.is_some_and(|p| p.kind == PropKind::Door);
     let has_mid_prop = active_prop.is_some_and(|p| p.kind.occupies(PropLayer::Mid));
     if rig.is_turning()
         && rig.hind_antenna <= 0.12
         && !has_mid_prop
+        && !is_door
         && rig.cover_eyes <= 0.05
         && rig.face_groom <= 0.05
     {
@@ -138,115 +141,153 @@ pub fn draw_rig_at(cv: &mut Canvas, rig: &RigPose, look: &Look, origin: (f32, f3
     };
     let body_t = base.post_translate(origin.0, origin.1);
 
-    // 0. 临时地面与落地扬尘（平时不显示，落地/狂奔时显现并柔和渐隐）
+    // 0. 临时地面与落地扬尘（平时不显示，落地/狂奔时显现并柔和渐隐）与猫后舞台道具
     if rig.ground_alpha > 0.01 || rig.landing_dust > 0.01 {
         draw_ground_fx(cv, &rig, origin);
     }
-
     stage_prop::draw_layer(cv, &rig, look, body_t, PropLayer::BehindCat)?;
 
-    // 0.5 汤姆猫式惊恐狂奔速度线与风火轮尘烟
-    if rig.panic_run > 0.08 {
-        draw_panic_run_fx(cv, &rig, look, body_t);
-    }
+    let draw_cat = |cv: &mut Canvas, origin: (f32, f32)| -> Option<()> {
+        let body_t = base.post_translate(origin.0, origin.1);
 
-    // 1. 尾巴（四节点有机贝塞尔；炸毛时变成蓬松瓶刷尾）
-    draw_tail_rig(cv, &rig, look, body_t)?;
+        // 0.5 汤姆猫式惊恐狂奔速度线与风火轮尘烟
+        if rig.panic_run > 0.08 {
+            draw_panic_run_fx(cv, &rig, look, body_t);
+        }
 
-    // 2. 远侧两条腿（前远=1, 后远=3）在躯干后面
-    draw_far_legs_rig(cv, &rig, look, body_t)?;
+        // 1. 尾巴（四节点有机贝塞尔；炸毛时变成蓬松瓶刷尾）
+        draw_tail_rig(cv, &rig, look, body_t)?;
 
-    // 3. 有机脊椎包络躯干 + 近侧腿无缝融合（仅敲键盘/踩奶/捂眼/舔毛时前腿单独叠加在胸前）
-    let torso = torso_envelope_path(&rig)?;
-    let paws_over_prop = active_prop.is_some_and(|p| {
-        matches!(p.kind, PropKind::DeskKeyboard | PropKind::Blanket) && rig.sit_blend > 0.35
-    });
-    let covering = rig.cover_eyes > 0.05;
-    let face_grooming = rig.face_groom > 0.05 && !covering;
-    let grooming = rig.hind_antenna > 0.12;
-    let front_over_torso = paws_over_prop || covering || face_grooming;
-    let front_near_path = leg_capsule_path(&rig.legs[0])?;
-    let front_far_path = if grooming || paws_over_prop {
-        Some(leg_capsule_path(&rig.legs[1])?)
-    } else {
-        None
-    };
-    let back_near_path = leg_capsule_path(&rig.legs[2])?;
+        // 2. 远侧两条腿（前远=1, 后远=3）在躯干后面
+        draw_far_legs_rig(cv, &rig, look, body_t)?;
 
-    if let (true, Some(front_far_path)) = (grooming, &front_far_path) {
-        // 舔毛时外侧撑地前腿（legs[1]）与躯干、高举大腿无缝融合，肩部更自然
-        cv.outlined_union(
-            &[&torso, &back_near_path, front_far_path],
-            look.fur,
-            look.outline,
-            LINE,
-            body_t,
-        );
-    } else if front_over_torso {
-        cv.outlined_union(
-            &[&torso, &back_near_path],
-            look.fur,
-            look.outline,
-            LINE,
-            body_t,
-        );
-    } else {
-        cv.outlined_union(
-            &[&torso, &front_near_path, &back_near_path],
-            look.fur,
-            look.outline,
-            LINE,
-            body_t,
-        );
-    }
+        // 3. 有机脊椎包络躯干 + 近侧腿无缝融合（仅敲键盘/踩奶/捂眼/舔毛时前腿单独叠加在胸前）
+        let torso = torso_envelope_path(&rig)?;
+        let paws_over_prop = active_prop.is_some_and(|p| {
+            matches!(p.kind, PropKind::DeskKeyboard | PropKind::Blanket) && rig.sit_blend > 0.35
+        });
+        let covering = rig.cover_eyes > 0.05;
+        let face_grooming = rig.face_groom > 0.05 && !covering;
+        let grooming = rig.hind_antenna > 0.12;
+        let front_over_torso = paws_over_prop || covering || face_grooming;
+        let front_near_path = leg_capsule_path(&rig.legs[0])?;
+        let front_far_path = if grooming || paws_over_prop {
+            Some(leg_capsule_path(&rig.legs[1])?)
+        } else {
+            None
+        };
+        let back_near_path = leg_capsule_path(&rig.legs[2])?;
 
-    // 4. 肚皮浅色绒毛与背部虎斑（裁在躯干内）；竖腿舔毛时高举大腿加橘猫虎斑
-    draw_torso_markings(cv, &rig, &torso, look, body_t);
-    if grooming {
-        draw_raised_thigh_stripes(cv, &rig.legs[2], &back_near_path, look, body_t);
-    }
+        if let (true, Some(front_far_path)) = (grooming, &front_far_path) {
+            // 舔毛时外侧撑地前腿（legs[1]）与躯干、高举大腿无缝融合，肩部更自然
+            cv.outlined_union(
+                &[&torso, &back_near_path, front_far_path],
+                look.fur,
+                look.outline,
+                LINE,
+                body_t,
+            );
+        } else if front_over_torso {
+            cv.outlined_union(
+                &[&torso, &back_near_path],
+                look.fur,
+                look.outline,
+                LINE,
+                body_t,
+            );
+        } else {
+            cv.outlined_union(
+                &[&torso, &front_near_path, &back_near_path],
+                look.fur,
+                look.outline,
+                LINE,
+                body_t,
+            );
+        }
 
-    // 5. 中层舞台道具（在坐姿躯干之后、双前爪之下：小桌沿键盘/踩奶软垫）
-    stage_prop::draw_layer(cv, &rig, look, body_t, PropLayer::Mid)?;
-
-    // 5.5 舔毛时另一条后腿（后远腿=3）顺势摊在地面前方，露出白爪与粉肉垫
-    if grooming {
-        let back_far_path = leg_capsule_path(&rig.legs[3])?;
-        cv.outlined(&back_far_path, look.fur, look.outline, LINE, body_t);
-        draw_articulated_paw(cv, &rig.legs[3], look, body_t);
-    }
-
-    // 6. 前腿与白袜：舔毛时 legs[1] 已融合进躯干只需补白袜；敲键盘时双前爪搭在键盘上；其余姿态前近腿已无缝融进躯干
-    if !covering {
+        // 4. 肚皮浅色绒毛与背部虎斑（裁在躯干内）；竖腿舔毛时高举大腿加橘猫虎斑
+        draw_torso_markings(cv, &rig, &torso, look, body_t);
         if grooming {
-            draw_articulated_paw(cv, &rig.legs[1], look, body_t);
-            cv.outlined(&front_near_path, look.fur, look.outline, LINE, body_t);
-        } else if let (true, Some(front_far_path)) = (paws_over_prop, &front_far_path) {
-            cv.outlined(front_far_path, look.fur, look.outline, LINE, body_t);
-            draw_articulated_paw(cv, &rig.legs[1], look, body_t);
-            cv.outlined(&front_near_path, look.fur, look.outline, LINE, body_t);
+            draw_raised_thigh_stripes(cv, &rig.legs[2], &back_near_path, look, body_t);
         }
-        if !face_grooming {
-            draw_articulated_paw(cv, &rig.legs[0], look, body_t);
+
+        // 5. 中层舞台道具（在坐姿躯干与后爪之后、双前爪之下：小桌沿键盘/踩奶软垫）
+        if paws_over_prop {
+            draw_articulated_paw(cv, &rig.legs[2], look, body_t);
+        }
+        stage_prop::draw_layer(cv, &rig, look, body_t, PropLayer::Mid)?;
+
+        // 5.5 舔毛时另一条后腿（后远腿=3）顺势摊在地面前方，露出白爪与粉肉垫
+        if grooming {
+            let back_far_path = leg_capsule_path(&rig.legs[3])?;
+            cv.outlined(&back_far_path, look.fur, look.outline, LINE, body_t);
+            draw_articulated_paw(cv, &rig.legs[3], look, body_t);
+        }
+
+        // 6. 前腿与白袜：舔毛时 legs[1] 已融合进躯干只需补白袜；敲键盘时双前爪搭在键盘上；其余姿态前近腿已无缝融进躯干
+        if !covering {
+            if grooming {
+                draw_articulated_paw(cv, &rig.legs[1], look, body_t);
+                cv.outlined(&front_near_path, look.fur, look.outline, LINE, body_t);
+            } else if let (true, Some(front_far_path)) = (paws_over_prop, &front_far_path) {
+                cv.outlined(front_far_path, look.fur, look.outline, LINE, body_t);
+                draw_articulated_paw(cv, &rig.legs[1], look, body_t);
+                cv.outlined(&front_near_path, look.fur, look.outline, LINE, body_t);
+            }
+            if !face_grooming {
+                draw_articulated_paw(cv, &rig.legs[0], look, body_t);
+            }
+        }
+
+        // 7. 近侧后腿补白袜、趾缝与肉垫（大腿已无缝融合进躯干；中层道具激活时已在步骤 5 绘制）
+        if !paws_over_prop {
+            draw_articulated_paw(cv, &rig.legs[2], look, body_t);
+        }
+
+        // 7.2 惊恐炸毛时背部竖起锯齿状毛刺
+        if rig.fur_puff > 0.45 {
+            draw_spiky_back_fur(cv, &rig, look, body_t);
+        }
+
+        // 7.5 脖子上的装饰品/项圈（不渲染文字，纯精致饰品模型，可未来扩展更换）
+        if rig.collar != Collar::None {
+            draw_collar_rig(cv, &rig, look, body_t);
+        }
+
+        // 8. 头部（耳朵、软萌颊毛轮廓、三层猫眼、情绪表情、小鼻头、微笑/惊呼嘴与动态舌头）
+        draw_head_rig(cv, &rig, look, base, origin)?;
+        Some(())
+    };
+
+    let hide_cat = is_door && rig.pelvis[0] > DOOR_CAT_HIDDEN_PELVIS_X;
+    let clip_door = active_prop.is_some_and(|p| {
+        p.kind == PropKind::Door && matches!(p.phase, PropPhase::Active(o) if o >= 0.35)
+    });
+    if !hide_cat {
+        if clip_door {
+            let (cl, cr) = if rig.facing_scale >= 0.0 {
+                (-40.0, DOOR_CLIP_X)
+            } else {
+                (CANVAS as f32 - DOOR_CLIP_X, CANVAS as f32 + 40.0)
+            };
+            if let Some(rect) = Rect::from_ltrb(cl, -40.0, cr, CANVAS as f32 + 40.0) {
+                let clip = PathBuilder::from_rect(rect);
+                let mut ok = Some(());
+                cv.clipped(
+                    &clip,
+                    Transform::from_translate(origin.0, origin.1),
+                    |layer| {
+                        ok = draw_cat(layer, (0.0, 0.0));
+                    },
+                );
+                ok?;
+            }
+        } else {
+            draw_cat(cv, origin)?;
         }
     }
 
-    // 7. 近侧后腿补白袜、趾缝与肉垫（大腿已无缝融合进躯干）
-    draw_articulated_paw(cv, &rig.legs[2], look, body_t);
-
-    // 7.2 惊恐炸毛时背部竖起锯齿状毛刺
-    if rig.fur_puff > 0.45 {
-        draw_spiky_back_fur(cv, &rig, look, body_t);
-    }
-
-    // 7.5 脖子上的装饰品/项圈（不渲染文字，纯精致饰品模型，可未来扩展更换）
-    if rig.collar != Collar::None {
-        draw_collar_rig(cv, &rig, look, body_t);
-    }
-
-    // 8. 头部（耳朵、软萌颊毛轮廓、三层猫眼、情绪表情、小鼻头、微笑/惊呼嘴与动态舌头）
-    draw_head_rig(cv, &rig, look, base, origin)?;
-    // 9. 前景舞台道具（位于猫身之前）
+    // 9. 前景舞台道具（位于猫身之前，例如关门门扇与遮盖裁切缝的右门框）
     stage_prop::draw_layer(cv, &rig, look, body_t, PropLayer::InFrontOfCat)?;
     Some(())
 }

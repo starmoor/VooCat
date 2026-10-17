@@ -6,7 +6,8 @@ impl World {
     /// 动画帧的间隔：动作、拖拽、坠落、落地特效、骨架回弹、开箱与眨眼 60fps，醒着待机 30fps，深睡 12fps。
     pub(super) fn frame_interval(&self) -> u64 {
         let tier = self.behavior.frame_rate_tier();
-        if self.onboard.is_some()
+        if self.depart.is_some()
+            || self.onboard.is_some()
             || self.landing_fx_ms.is_some()
             || tier == FrameRateTier::Full60
             || self.cover.is_animating(self.last_tick)
@@ -55,6 +56,11 @@ impl World {
 
     /// 未经平滑的目标姿态：呼吸、眨眼、视线来自动画层，开箱或行为层提供动作（含 `Held`/`Drop`/`Jump` 物理态），落地地面与捂眼叠加在最上层。
     pub(super) fn raw_pose(&self, now: MonoMs) -> crate::pose::Pose {
+        if let Some(depart) = &self.depart {
+            let mut pose = depart.pose(&self.anim.pose(now));
+            pose.collar = self.collar;
+            return pose;
+        }
         if let Some(ob) = &self.onboard {
             return ob.pose(&self.anim.pose(now));
         }
@@ -186,7 +192,11 @@ impl World {
 
     /// 探头或窗后穿行时返回全部生效的遮挡窗口屏幕矩形及样式（无遮挡时返回空 `Vec`）。
     pub fn window_occluders(&self) -> Vec<crate::behavior::WindowOccluder> {
-        if self.onboard.is_some() || !self.window_terrain || self.do_not_disturb {
+        if self.depart.is_some()
+            || self.onboard.is_some()
+            || !self.window_terrain
+            || self.do_not_disturb
+        {
             return Vec::new();
         }
         self.behavior

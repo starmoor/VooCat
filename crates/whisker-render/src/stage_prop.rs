@@ -1,6 +1,8 @@
 //! 统一舞台道具渲染器：按 `BehindCat` / `Mid` / `InFrontOfCat` 三层绘制日常道具与开箱道具。
+//! 子模块导航：踩奶软垫 `blanket`、退出小木门 `door`。
 
 mod blanket;
+mod door;
 
 use tiny_skia::{Color, Path, PathBuilder, Transform};
 use whisker_core::{
@@ -243,6 +245,7 @@ fn draw_stage_prop(
         (PropKind::Blanket, PropLayer::BehindCat) if rig.sit_blend <= 0.35 => {
             blanket::draw_blanket(cv, rig, look, prop.phase, body_t)
         }
+        (PropKind::Door, _) => door::draw_door(cv, rig, look, prop.phase, body_t, layer),
         _ => Some(()),
     }
 }

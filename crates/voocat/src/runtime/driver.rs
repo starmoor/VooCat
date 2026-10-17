@@ -88,8 +88,12 @@ impl App {
                         events.push(Event::MenuRequest);
                     }
                 }
-                UiEvent::Close => events.push(Event::Quit {
+                UiEvent::Close => events.push(Event::RequestQuit {
                     reason: "窗口被关闭".into(),
+                    now: self.clock.mono(),
+                }),
+                UiEvent::Shutdown => events.push(Event::Quit {
+                    reason: "系统关机或注销".into(),
                 }),
                 UiEvent::Mouse { kind, x, y } => events.push(Event::Mouse {
                     pos: Point::new(x, y),
@@ -407,8 +411,9 @@ impl App {
                 self.start_new_instance();
                 None
             }
-            Some(3) => Some(Event::Quit {
+            Some(3) => Some(Event::RequestQuit {
                 reason: "托盘菜单退出".into(),
+                now: self.clock.mono(),
             }),
             _ => None,
         }

@@ -5,6 +5,7 @@ pub mod affect;
 pub mod anim;
 pub mod apps;
 pub mod behavior;
+pub mod depart;
 pub mod effect;
 pub mod event;
 pub mod gaze;

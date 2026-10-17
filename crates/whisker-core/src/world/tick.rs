@@ -20,6 +20,19 @@ impl World {
             Some(_) => (0.0, 0),
         };
         self.bump_mono(now);
+        if let Some(depart) = self.depart.as_mut() {
+            if depart.tick(now, facing_dt_ms) {
+                let done = self.depart.take().expect("checked Some");
+                return self.quit(done.reason());
+            }
+            let sp = depart.stage_prop();
+            self.stage_prop.set_direct(sp);
+            let target = self.raw_pose(now).sanitized();
+            let mut rig = crate::rig::RigPose::from_pose(&target);
+            rig.stage_prop = Some(sp);
+            self.current_rig = Some((now, rig));
+            return vec![Effect::Present];
+        }
         if dt_ms > 0.0 {
             self.affect.tick((dt_ms as u64).min(60_000));
         }

@@ -51,9 +51,14 @@ pub enum Event {
         item: usize,
         now: MonoMs,
     },
-    /// 用户从菜单或命令行要求退出。内核会先把进行中的焦点段落定，随 `RecordUsage` 交出来。
+    /// 立即退出（`voocat stop`、设置面板停止、系统关机、二次退出确认或 `SIGTERM`）。内核会先把进行中的焦点段落定，随 `RecordUsage` 交出来。
     Quit {
         reason: String,
+    },
+    /// 用户从托盘、右键菜单或关闭窗口请求退出：先播放约 1.35s 小木门离场演出；若已在退场中或开箱中则立即跳过。
+    RequestQuit {
+        reason: String,
+        now: MonoMs,
     },
     /// 全局鼠标活动。`now` 是事件到达的单调时刻，算光标速度用。
     Mouse {

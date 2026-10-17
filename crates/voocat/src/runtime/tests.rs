@@ -314,13 +314,19 @@ fn tray_menu_quit_exits_and_settings_dialog_applies_patch() {
     let dirs = AppDirs { home: dir.clone() };
     dirs.ensure().unwrap();
 
-    // 1. 托盘菜单选“退出 VooCat”（下标 3）应干净退出。
+    // 1. 托盘菜单选“退出 VooCat”（下标 3）：首次进入退出演出，再次选择立即跳过并干净退出。
     let (mut app_quit, rx_quit, script_quit) = app_with_window(vec![UiEvent::TrayMenu]);
     script_quit.menu_choice.set(Some(3));
     let mut tick = None;
     app_quit.step(&rx_quit, &mut tick).unwrap();
-    assert_eq!(app_quit.exit_code, Some(0));
+    assert_eq!(app_quit.exit_code, None);
+    assert!(app_quit.world.is_departing());
     assert_eq!(script_quit.menus.get(), 1);
+    script_quit.menu_choice.set(Some(3));
+    script_quit.inbox.borrow_mut().push_back(UiEvent::TrayMenu);
+    app_quit.step(&rx_quit, &mut tick).unwrap();
+    assert_eq!(app_quit.exit_code, Some(0));
+    assert_eq!(script_quit.menus.get(), 2);
 
     // 2. 设置面板保存后应更新音量、静音、开机自启、提醒表与大模型配置。
     let patch = whisker_platform::settings::SettingsPatch {

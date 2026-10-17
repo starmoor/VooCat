@@ -77,14 +77,10 @@ fn render_cat(opts: &Opts, scale: f32) -> io::Result<(Frame, Option<bool>)> {
         Some(_) => Some(Font::load_system()?),
         None => None,
     };
-    let render_one = |mut pose: Pose| -> io::Result<(Frame, Option<bool>)> {
-        if force_flip {
-            pose.flip = true;
-        }
+    let render_rig_one = |rig: &RigPose| -> io::Result<(Frame, Option<bool>)> {
         if speech.is_some() || !occluders.is_empty() {
-            let rig = RigPose::from_pose(&pose);
             let sc = scene::render_rig_with_onboard_and_occluders(
-                &rig,
+                rig,
                 &Look::orange(),
                 speech,
                 None,
@@ -95,22 +91,38 @@ fn render_cat(opts: &Opts, scale: f32) -> io::Result<(Frame, Option<bool>)> {
             let overlap = speech.map(|_| bubble_overlaps_cat(sc.bubble_tail));
             Ok((sc.frame, overlap))
         } else {
-            let frame = cat::render(&pose, &Look::orange(), scale)
+            let frame = cat::render_rig(rig, &Look::orange(), scale)
                 .ok_or_else(|| io::Error::other("渲染失败"))?;
             Ok((frame, None))
         }
     };
+    let sample_rig = |t_val: Option<f32>| -> io::Result<RigPose> {
+        if pose_name == "depart" {
+            let ms = (t_val.unwrap_or(0.65).max(0.0) * 1000.0).round() as u64;
+            let depart = whisker_core::depart::DepartState::at_ms(ms, force_flip);
+            let mut pose = depart.pose(&Pose::default());
+            pose.collar = whisker_core::pose::Collar::FishTag;
+            let mut rig = RigPose::from_pose(&pose);
+            rig.stage_prop = Some(depart.stage_prop());
+            return Ok(rig);
+        }
+        let mut pose = poses::named_pose(pose_name, t_val)?;
+        if force_flip {
+            pose.flip = true;
+        }
+        Ok(RigPose::from_pose(&pose))
+    };
     if frames == 1 {
-        let pose = poses::named_pose(pose_name, t_opt)?;
-        return render_one(pose);
+        let rig = sample_rig(t_opt)?;
+        return render_rig_one(&rig);
     }
     let span = poses::default_span_secs(pose_name);
     let mut cells = Vec::with_capacity(frames as usize);
     let mut any_overlap = None;
     for i in 0..frames {
         let t = span * (i as f32) / ((frames - 1) as f32);
-        let pose = poses::named_pose(pose_name, Some(t))?;
-        let (cell, overlap) = render_one(pose)?;
+        let rig = sample_rig(Some(t))?;
+        let (cell, overlap) = render_rig_one(&rig)?;
         if let Some(ov) = overlap {
             any_overlap = Some(any_overlap.unwrap_or(false) || ov);
         }

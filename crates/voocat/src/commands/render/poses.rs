@@ -20,6 +20,7 @@ pub(super) fn default_span_secs(name: &str) -> f32 {
         "window-peek" => 2.0,
         "type" => 0.90,
         "knead" => 1.90,
+        "depart" => 1.35,
         _ => 1.0,
     }
 }

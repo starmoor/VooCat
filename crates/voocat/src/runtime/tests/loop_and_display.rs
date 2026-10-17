@@ -160,11 +160,26 @@ fn resuming_from_sleep_catches_the_stats_up() {
 
 #[test]
 fn quit_stops_the_round_before_drawing_again() {
-    let (mut app, rx, _script) = app_with_window(vec![UiEvent::Close]);
+    let (mut app, rx, _script) = app_with_window(vec![UiEvent::Shutdown]);
     let mut last_tick = None;
     app.step(&rx, &mut last_tick).unwrap();
     assert_eq!(app.exit_code, Some(0));
     assert_eq!(app.frames, 0);
+}
+
+#[test]
+fn close_starts_depart_and_second_close_skips_immediately() {
+    let (mut app, rx, _script) = app_with_window(vec![UiEvent::Close]);
+    let mut last_tick = None;
+    app.step(&rx, &mut last_tick).unwrap();
+    assert_eq!(app.exit_code, None);
+    assert!(app.world.is_departing());
+
+    app.world.handle(whisker_core::event::Event::RequestQuit {
+        reason: "再次关闭".into(),
+        now: app.clock.mono(),
+    });
+    assert!(app.world.is_done());
 }
 
 #[test]

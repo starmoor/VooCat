@@ -75,6 +75,13 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
             }
         }
         WM_CLOSE => push(UiEvent::Close),
+        WM_QUERYENDSESSION => return LRESULT(1),
+        WM_ENDSESSION => {
+            if wparam.0 != 0 {
+                push(UiEvent::Shutdown);
+            }
+            return LRESULT(0);
+        }
         WM_WTSSESSION_CHANGE => {
             let what = match wparam.0 as u32 {
                 WTS_SESSION_LOCK => Some(SessionEvent::Lock),

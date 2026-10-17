@@ -61,7 +61,38 @@ impl World {
             .collect()
     }
 
+    pub(super) fn request_quit(&mut self, reason: &str, now: MonoMs) -> Vec<Effect> {
+        if self.quit {
+            return vec![];
+        }
+        // 二次点击退出或开箱流程中不播放关门演出，立刻退出避免拖延或卡住用户。
+        if self.depart.is_some() || self.onboard.is_some() {
+            self.depart = None;
+            return self.quit(reason);
+        }
+        let was_held = self.behavior.is_held();
+        self.behavior.cancel_occlusion_in_place(now);
+        self.behavior.cancel_physical(now);
+        self.landing_fx_ms = None;
+        self.last_tick_at = Some(now);
+        self.last_tick = now;
+        let facing_left = self.anim.facing_left();
+        let depart = DepartState::new(now, reason.to_string(), facing_left);
+        self.stage_prop.set_direct(depart.stage_prop());
+        self.depart = Some(depart);
+        self.rig_blender.reset();
+        self.current_rig = None;
+        let mut effects = Vec::new();
+        self.flush_peek_restore(&mut effects);
+        if was_held {
+            effects.push(Effect::CaptureMouse { on: false });
+        }
+        effects.push(Effect::Present);
+        effects
+    }
+
     pub(super) fn quit(&mut self, reason: &str) -> Vec<Effect> {
+        self.depart = None;
         self.quit = true;
         // 还在进行的那一段也落定，否则最后一次切换窗口之后的时间整段丢失。
         let mut effects = Vec::new();

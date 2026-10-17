@@ -11,6 +11,7 @@ use crate::{
         Behavior, BehaviorState, Context as BehaviorContext, FLAVOR_SPEECH_MS, FrameRateTier,
         LandingEvent, SpeechCue, care_behavior, clamp_point, home_nest,
     },
+    depart::DepartState,
     effect::Effect,
     event::{Event, PeerCat},
     gaze::{CoverPhase, EyeCover, Gaze, GazeInput, GazeMode, GazeTarget},
@@ -182,6 +183,8 @@ pub struct World {
     explicit_look: Option<Point>,
     /// 首次开箱或重播开箱的五幕状态机。存在期间屏蔽日常行为、心思与拖动。
     onboard: Option<OnboardState>,
+    /// 退出离场小木门演出状态机（存在期间屏蔽交互与日常行为，2.0s 硬超时兜底）。
+    depart: Option<DepartState>,
     /// 统一舞台道具生命周期追踪器（负责借用入场、激活与打断自动退场）。
     stage_prop: StagePropState,
     /// 当前所在工作区的单向平台地形图（慢通道重建、快通道增量更新）。
@@ -254,6 +257,7 @@ impl World {
             peers: Vec::new(),
             explicit_look: None,
             onboard: None,
+            depart: None,
             stage_prop: StagePropState::new(),
             terrain: TerrainMap::new(0, work, Rect::new(pos.x, pos.y, size.x, size.y), 1.0),
             support: None,
@@ -293,6 +297,11 @@ impl World {
 
     pub fn is_done(&self) -> bool {
         self.quit
+    }
+
+    /// 是否正处于退出小木门离场演出中。
+    pub fn is_departing(&self) -> bool {
+        self.depart.is_some()
     }
 
     /// 连续工作的累计毫秒。
@@ -495,6 +504,9 @@ impl World {
 
     /// 此刻该显示的话。
     pub fn speech(&self, now: MonoMs) -> Option<&str> {
+        if self.depart.is_some() {
+            return None;
+        }
         if let Some(ob) = &self.onboard {
             return ob.speech();
         }

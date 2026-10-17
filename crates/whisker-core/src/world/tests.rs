@@ -369,8 +369,34 @@ mod cases {
             item: MENU_QUIT,
             now: MonoMs(0),
         });
-        assert!(matches!(fx[1], Effect::Quit { code: 0 }));
+        assert!(fx.iter().any(|e| matches!(e, Effect::Present)));
+        assert!(w.is_departing());
+        assert!(!w.is_done());
+        // 二次点击退出立即跳过关门演出。
+        let fx2 = w.handle(Event::Menu {
+            item: MENU_QUIT,
+            now: MonoMs(50),
+        });
+        assert!(fx2.iter().any(|e| matches!(e, Effect::Quit { code: 0 })));
         assert!(w.is_done());
+
+        // 正常推进超过 1.35s 自动完成退出。
+        let mut w_tick = world();
+        w_tick.handle(Event::Menu {
+            item: MENU_QUIT,
+            now: MonoMs(0),
+        });
+        let mut quit_emitted = false;
+        for step in 1..=90 {
+            let out = w_tick.handle(Event::Tick {
+                now: MonoMs(step * 16),
+            });
+            if out.iter().any(|e| matches!(e, Effect::Quit { code: 0 })) {
+                quit_emitted = true;
+                break;
+            }
+        }
+        assert!(quit_emitted && w_tick.is_done());
         let mut w = world();
         w.handle(Event::Layout {
             size: Point::new(384, 384),

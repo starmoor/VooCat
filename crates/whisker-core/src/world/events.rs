@@ -7,6 +7,9 @@ impl World {
         match event {
             Event::Tick { .. } | Event::Cursor { .. } => unreachable!("handled in World::handle"),
             Event::DragStart { .. } => {
+                if self.depart.is_some() {
+                    return vec![];
+                }
                 if self.onboard.is_some() {
                     let area = self.area();
                     let size = self.size;
@@ -232,7 +235,7 @@ impl World {
             Event::Windows(list) => self.handle_windows(list),
             Event::WindowTracked { id, state, now } => self.handle_window_tracked(id, state, now),
             Event::Action(action) => {
-                if self.onboard.is_none() {
+                if self.onboard.is_none() && self.depart.is_none() {
                     self.stats.apply(action);
                     if let Some(now) = self.last_mono {
                         self.behavior.note_action(action, now);
@@ -275,9 +278,9 @@ impl World {
                     return vec![Effect::ShowSettings];
                 }
                 if item == MENU_QUIT {
-                    return self.quit("menu");
+                    return self.request_quit("menu", now);
                 }
-                if self.onboard.is_some() {
+                if self.depart.is_some() || self.onboard.is_some() {
                     return vec![];
                 }
                 // 被摸被喂的时候猫可能在睡，先叫醒再说。
@@ -301,7 +304,8 @@ impl World {
                 now: mono,
             } => {
                 self.bump_mono(mono);
-                if self.cover.is_active()
+                if self.depart.is_some()
+                    || self.cover.is_active()
                     || self.perception.password_focus
                     || self.onboard.is_some()
                 {
@@ -378,6 +382,10 @@ impl World {
                 self.apply_onboard_step(step)
             }
             Event::Quit { reason } => self.quit(&reason),
+            Event::RequestQuit { reason, now } => {
+                self.bump_mono(now);
+                self.request_quit(&reason, now)
+            }
         }
     }
 }

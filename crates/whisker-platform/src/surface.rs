@@ -30,6 +30,8 @@ pub enum UiEvent {
         y: i32,
     },
     Close,
+    /// 系统关机、注销或强制结束会话（立即退出，跳过离场动画）。
+    Shutdown,
     /// 全局鼠标活动。Move 事件在一批里至多一条，坐标是最新位置。
     Mouse {
         kind: MouseKind,
