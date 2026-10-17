@@ -16,7 +16,7 @@ pub struct BlockingWindow {
     pub rect: Rect,
 }
 
-/// 收集与当前工作区地面猫身体竖直带重叠的可见非全屏顶层窗口（直接读取感知快照，不依赖 `window_terrain`）。
+/// 收集背景墙之前、与当前工作区地面猫身体竖直带重叠的可见悬浮窗口（直接读取感知快照，不依赖 `window_terrain`）。
 pub fn blocking_windows(
     windows: &[WindowInfo],
     area: Rect,
@@ -28,10 +28,15 @@ pub fn blocking_windows(
     let body_top = wf_y.saturating_sub(scale_px(BODY_HEIGHT, s));
     let min_top = wf_y.saturating_sub(scale_px(MIN_STEP_HEIGHT, s));
     let mut out = Vec::new();
-    for w in windows.iter().take(MAX_WINDOWS) {
+    let mut seen = 0usize;
+    for w in windows_before_backdrop(windows, area, s) {
+        if seen >= MAX_WINDOWS {
+            break;
+        }
         if w.minimized || w.fullscreen || !rect_intersects(w.rect, area) {
             continue;
         }
+        seen += 1;
         if w.rect.y > min_top || w.rect.y >= wf_y || w.rect.bottom() <= body_top {
             continue;
         }
@@ -236,8 +241,8 @@ pub fn outside_jump_candidate_with_envelope(
     best.map(|(_, c)| c)
 }
 
-/// 收集在 `foot_y` 高度着陆时会与猫身体竖直带重叠的可见非全屏顶层窗口。
-/// 当 `cur_id` 为窗顶时始终将其自身纳入（防止从悬空窗中间直接往下跳穿窗体），并优先使用 `terrain` 中的实时矩形。
+/// 收集背景墙之前、在 `foot_y` 高度着陆时会与猫身体竖直带重叠的可见悬浮窗口。
+/// 当 `cur_id` 为窗顶且未被背景墙遮挡时始终将其自身纳入（防止从悬空窗中间直接往下跳穿窗体），并优先使用 `terrain` 中的实时矩形。
 fn blocking_windows_at_y(
     terrain: &TerrainMap,
     windows: &[WindowInfo],
@@ -249,9 +254,15 @@ fn blocking_windows_at_y(
     let s = terrain.scale();
     let body_top = foot_y.saturating_sub(scale_px(BODY_HEIGHT, s));
     let min_top = foot_y.saturating_sub(scale_px(MIN_STEP_HEIGHT, s));
+    let front = windows_before_backdrop(windows, area, s);
+    let hidden = &windows[front.len()..];
     let mut out = Vec::new();
     let mut saw_cur = false;
-    for w in windows.iter().take(MAX_WINDOWS) {
+    let mut seen = 0usize;
+    for w in front {
+        if seen >= MAX_WINDOWS {
+            break;
+        }
         if w.minimized || w.fullscreen {
             continue;
         }
@@ -259,9 +270,6 @@ fn blocking_windows_at_y(
             id: w.id,
             pid: w.pid,
         };
-        if !dst_id.is_work_floor() && id == dst_id {
-            continue;
-        }
         let is_cur = !cur_id.is_work_floor() && id == cur_id;
         let rect = if is_cur {
             saw_cur = true;
@@ -269,7 +277,14 @@ fn blocking_windows_at_y(
         } else {
             w.rect
         };
+        if rect_covers_area(rect, area, s) {
+            break;
+        }
         if !rect_intersects(rect, area) {
+            continue;
+        }
+        seen += 1;
+        if !dst_id.is_work_floor() && id == dst_id {
             continue;
         }
         if !is_cur && (rect.y > min_top || rect.y >= foot_y || rect.bottom() <= body_top) {
@@ -280,9 +295,15 @@ fn blocking_windows_at_y(
         }
         out.push(BlockingWindow { id, rect });
     }
+    let cur_hidden = match cur_id {
+        SurfaceId::WindowTop { id, pid } => hidden.iter().any(|w| w.id == id && w.pid == pid),
+        _ => false,
+    };
     if !cur_id.is_work_floor()
         && !saw_cur
+        && !cur_hidden
         && let Some(rect) = terrain.window_rect_of(cur_id)
+        && !rect_covers_area(rect, area, s)
         && rect_intersects(rect, area)
         && !out.iter().any(|b| b.id == cur_id)
     {

@@ -17,6 +17,8 @@ pub const MIN_STEP_HEIGHT: f32 = 24.0;
 pub const APEX_CLEARANCE: f32 = 16.0;
 /// 单次地形重建处理的最多可见顶层窗口数。
 pub const MAX_WINDOWS: usize = 64;
+/// 判定窗口铺满当前工作区作为背景墙时的允许内缩容差（逻辑像素，兼容 DWM 扩展边框与 DPI 舍入）。
+pub const BACKDROP_COVER_TOL_PX: f32 = 2.0;
 /// 单个窗口被遮挡拆分后最多保留的可见段数。
 pub const MAX_SEGMENTS_PER_WINDOW: usize = 8;
 /// `TerrainMap` 最多保留的平台总数（始终含 1 条 `WorkFloor`）。
