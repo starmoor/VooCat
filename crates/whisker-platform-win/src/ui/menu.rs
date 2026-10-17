@@ -2,12 +2,14 @@
 //! 句柄同步登记到原子变量，供 `focus::foreground` 排除，避免把弹出菜单记入应用使用时长。
 
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     io,
     sync::atomic::{AtomicIsize, Ordering},
 };
 
-use whisker_render::ui::menu::{MenuItem, MenuLayout, parse_items, render_menu};
+use whisker_render::ui::menu::{
+    DEFAULT_BG_ALPHA, DEFAULT_FONT_SIZE, MenuItem, MenuLayout, MenuStyle, parse_items, render_menu,
+};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     DeleteDC, DeleteObject, HBITMAP, HBRUSH, HDC, HGDIOBJ, SelectObject,
@@ -22,15 +24,15 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetForegroundWindow, GetMessageW, MSG, PostMessageW, PostQuitMessage, SW_SHOW,
     SetForegroundWindow, ShowWindow, TranslateMessage, WA_INACTIVE, WM_ACTIVATE, WM_CANCELMODE,
     WM_CAPTURECHANGED, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN,
-    WM_MOUSEMOVE, WM_NULL, WM_RBUTTONDOWN, WM_RBUTTONUP, WNDCLASS_STYLES, WS_EX_LAYERED,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    WM_MOUSEMOVE, WM_NULL, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETTINGCHANGE, WNDCLASS_STYLES,
+    WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 use windows::core::PCWSTR;
 
 use crate::{register_window_class, to_io, to_wide, window::create_dib};
 
 use super::{
-    dpi_for_point, dpi_scale, init_common_controls, present_layered, with_ui_font,
+    dpi_for_point, dpi_scale, init_common_controls, present_layered, theme, with_ui_font,
     work_area_for_point,
 };
 
@@ -38,10 +40,42 @@ const MENU_CLASS: &str = "VooCatPopupMenu";
 
 static MENU_HWND: AtomicIsize = AtomicIsize::new(0);
 
+thread_local! {
+    static MENU_STYLE: Cell<MenuStyle> = const {
+        Cell::new(MenuStyle {
+            bg_alpha: DEFAULT_BG_ALPHA,
+            font_size: DEFAULT_FONT_SIZE,
+        })
+    };
+}
+
+/// 返回当前弹出菜单运行时外观参数。
+pub(crate) fn menu_style() -> MenuStyle {
+    MENU_STYLE
+        .try_with(Cell::get)
+        .unwrap_or_default()
+        .sanitized()
+}
+
+/// 更新弹出菜单运行时外观参数（仅内存生效，不持久化）。
+pub(crate) fn set_menu_style(style: MenuStyle) {
+    let _ = MENU_STYLE.try_with(|c| c.set(style.sanitized()));
+}
+
+/// 恢复弹出菜单默认不透明度与字号。
+pub(crate) fn reset_menu_style() {
+    set_menu_style(MenuStyle::default());
+}
+
 /// 判断给定窗口是否为当前活跃的弹出菜单，用于前景应用监控过滤。
 pub(crate) fn is_menu_window(hwnd: HWND) -> bool {
     let raw = MENU_HWND.load(Ordering::Relaxed);
     raw != 0 && !hwnd.is_invalid() && hwnd.0 as isize == raw
+}
+
+/// 主题或外观变更时标记当前打开的弹出菜单在下一轮消息后重绘。
+pub(crate) fn refresh_appearance() {
+    with_menu(|m| m.needs_redraw = true);
 }
 
 struct OwnedItem {
@@ -57,6 +91,7 @@ struct MenuState {
     bits: *mut core::ffi::c_void,
     items: Vec<OwnedItem>,
     layout: MenuLayout,
+    style: MenuStyle,
     scale: f32,
     hovered: Option<usize>,
     pressed: Option<usize>,
@@ -85,6 +120,8 @@ impl MenuState {
         }
         self.needs_redraw = false;
         let borrowed = self.borrowed_items();
+        let cur_theme = theme::current();
+        let style = self.style;
         let frame = with_ui_font(|font| {
             render_menu(
                 &borrowed,
@@ -93,6 +130,8 @@ impl MenuState {
                 self.pressed,
                 font,
                 self.scale,
+                cur_theme,
+                style,
             )
         })
         .flatten();
@@ -191,9 +230,11 @@ pub(crate) fn popup(owner: HWND, raw_items: &[&str]) -> io::Result<Option<Option
     let scale = dpi_scale(dpi);
     let work = work_area_for_point(cursor.x, cursor.y);
 
+    let style = menu_style();
+    let cur_theme = theme::current();
     let prepared = with_ui_font(|font| {
-        let layout = MenuLayout::compute(&parsed, font);
-        let initial = render_menu(&parsed, &layout, None, None, font, scale)?;
+        let layout = MenuLayout::compute_with_style(&parsed, font, style);
+        let initial = render_menu(&parsed, &layout, None, None, font, scale, cur_theme, style)?;
         Some((layout, initial))
     })
     .flatten();
@@ -261,6 +302,7 @@ pub(crate) fn popup(owner: HWND, raw_items: &[&str]) -> io::Result<Option<Option
                 bits,
                 items: owned,
                 layout,
+                style,
                 scale,
                 hovered: None,
                 pressed: None,
@@ -418,6 +460,11 @@ unsafe fn menu_wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
                     }
                 });
             }
+            LRESULT(0)
+        }
+        WM_SETTINGCHANGE if theme::is_immersive_color_change(lparam) => {
+            theme::sync_system_theme();
+            with_menu(|m| m.needs_redraw = true);
             LRESULT(0)
         }
         WM_CANCELMODE => {

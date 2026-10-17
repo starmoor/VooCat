@@ -7,12 +7,12 @@ use crate::{
 };
 
 use super::{
-    SEQUOIA, UiRect, hairline,
+    SEQUOIA, Theme, UiRect, hairline,
     primitives::{
-        ShadowSpec, draw_checkmark, draw_divider, draw_rounded_fill, draw_rounded_stroke,
-        draw_soft_shadow,
+        ShadowSpec, draw_checkmark, draw_divider, draw_outer_shadow, draw_rounded_fill,
+        draw_rounded_stroke,
     },
-    rgba_color, safe_scale,
+    rgba_color, safe_scale, with_alpha,
 };
 
 /// 投影留白（逻辑像素），确保外扩柔和投影不被分层窗口裁切。
@@ -20,16 +20,56 @@ pub const SHADOW_PAD_X: f32 = 16.0;
 pub const SHADOW_PAD_TOP: f32 = 10.0;
 pub const SHADOW_PAD_BOTTOM: f32 = 22.0;
 
+/// 默认菜单底板不透明度（`247/255`，约 97%）。
+pub const DEFAULT_BG_ALPHA: u8 = SEQUOIA.menu_bg[3];
+/// 默认菜单逻辑字号与允许调节区间。
+pub const DEFAULT_FONT_SIZE: f32 = 13.0;
+pub const MIN_FONT_SIZE: f32 = 10.0;
+pub const MAX_FONT_SIZE: f32 = 22.0;
+
 const PANEL_INSET_X: f32 = 5.0;
 const PANEL_INSET_Y: f32 = 5.0;
-const ITEM_H: f32 = 26.0;
-const SEP_H: f32 = 9.0;
-const FONT_SIZE: f32 = 13.0;
-const CHECK_COL_W: f32 = 18.0;
+const BASE_ITEM_H: f32 = 26.0;
+const BASE_SEP_H: f32 = 9.0;
+const BASE_CHECK_COL_W: f32 = 18.0;
+const BASE_CHECK_SIZE: f32 = 8.2;
 const TEXT_PAD_L: f32 = 10.0;
 const TEXT_PAD_R: f32 = 18.0;
 const MIN_PANEL_W: f32 = 164.0;
 const MAX_PANEL_W: f32 = 340.0;
+
+/// 弹出菜单运行时外观参数（仅内存调参，不持久化）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MenuStyle {
+    /// 底板纯 alpha 不透明度（0..=255，默认 247）。
+    pub bg_alpha: u8,
+    /// 菜单文字逻辑字号（默认 13.0，行高与勾选列同步缩放）。
+    pub font_size: f32,
+}
+
+impl Default for MenuStyle {
+    fn default() -> Self {
+        Self {
+            bg_alpha: DEFAULT_BG_ALPHA,
+            font_size: DEFAULT_FONT_SIZE,
+        }
+    }
+}
+
+impl MenuStyle {
+    /// 规范化字号到有限安全区间，防止异常值撑爆菜单尺寸。
+    pub fn sanitized(self) -> Self {
+        let font_size = if self.font_size.is_finite() && self.font_size > 0.0 {
+            self.font_size.clamp(MIN_FONT_SIZE, MAX_FONT_SIZE)
+        } else {
+            DEFAULT_FONT_SIZE
+        };
+        Self {
+            bg_alpha: self.bg_alpha,
+            font_size,
+        }
+    }
+}
 
 /// 解析后的菜单项。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,46 +120,64 @@ pub struct MenuLayout {
     pub separator_ys: Vec<f32>,
     pub has_check_col: bool,
     pub font_size: f32,
+    pub item_h: f32,
+    pub check_col_w: f32,
+    pub check_size: f32,
+    pub max_panel_w: f32,
 }
 
 impl MenuLayout {
-    /// 按给定字体与菜单项计算逻辑尺寸与每一项的命中矩形。
+    /// 按默认字号（13.0）与给定字体计算逻辑尺寸与命中矩形。
     pub fn compute(items: &[MenuItem<'_>], font: &Font) -> Self {
+        Self::compute_with_style(items, font, MenuStyle::default())
+    }
+
+    /// 按指定字体与 `MenuStyle` 计算逻辑尺寸，行高、分隔线与勾选列随字号同步缩放。
+    pub fn compute_with_style(items: &[MenuItem<'_>], font: &Font, style: MenuStyle) -> Self {
+        let st = style.sanitized();
+        let ratio = st.font_size / DEFAULT_FONT_SIZE;
+        let item_h = (BASE_ITEM_H * ratio).round().max(st.font_size + 8.0);
+        let sep_h = (BASE_SEP_H * ratio).round().max(7.0);
+        let check_col_w = (BASE_CHECK_COL_W * ratio).round().max(16.0);
+        let check_size = (BASE_CHECK_SIZE * ratio).clamp(6.5, 14.0);
+        let min_panel_w = (MIN_PANEL_W * ratio).clamp(140.0, 260.0);
+        let max_panel_w = (MAX_PANEL_W * ratio).clamp(MAX_PANEL_W, 520.0);
+
         let has_check_col = items.iter().any(|it| it.checked);
         let left_lead = if has_check_col {
-            PANEL_INSET_X + CHECK_COL_W + 4.0
+            PANEL_INSET_X + check_col_w + 4.0
         } else {
             PANEL_INSET_X + TEXT_PAD_L
         };
         let mut max_text_w: f32 = 0.0;
         for it in items {
             if !it.separator {
-                let lay = text::layout(font, FONT_SIZE, it.label, MAX_PANEL_W);
+                let lay = text::layout(font, st.font_size, it.label, max_panel_w);
                 max_text_w = max_text_w.max(lay.width);
             }
         }
         let panel_w = (left_lead + max_text_w.ceil() + TEXT_PAD_R + PANEL_INSET_X)
-            .clamp(MIN_PANEL_W, MAX_PANEL_W);
+            .clamp(min_panel_w, max_panel_w);
 
         let mut y = SHADOW_PAD_TOP + PANEL_INSET_Y;
         let mut item_rects = Vec::with_capacity(items.len());
         let mut separator_ys = Vec::new();
         for it in items {
             if it.separator {
-                separator_ys.push(y + SEP_H * 0.5);
+                separator_ys.push(y + sep_h * 0.5);
                 item_rects.push(None);
-                y += SEP_H;
+                y += sep_h;
             } else if it.enabled {
                 item_rects.push(Some(UiRect::new(
                     SHADOW_PAD_X + PANEL_INSET_X,
                     y,
                     panel_w - PANEL_INSET_X * 2.0,
-                    ITEM_H,
+                    item_h,
                 )));
-                y += ITEM_H;
+                y += item_h;
             } else {
                 item_rects.push(None);
-                y += ITEM_H;
+                y += item_h;
             }
         }
         let panel_h = (y + PANEL_INSET_Y - SHADOW_PAD_TOP).max(PANEL_INSET_Y * 2.0 + 4.0);
@@ -131,7 +189,11 @@ impl MenuLayout {
             item_rects,
             separator_ys,
             has_check_col,
-            font_size: FONT_SIZE,
+            font_size: st.font_size,
+            item_h,
+            check_col_w,
+            check_size,
+            max_panel_w,
         }
     }
 
@@ -223,7 +285,8 @@ impl MenuLayout {
     }
 }
 
-/// 渲染 macOS 15 弹出菜单（含柔和投影、高不透明度圆角底板、内高光细边、分隔线与胶囊选中态）。
+/// 渲染 macOS 15 弹出菜单（外扩镂空投影、纯 alpha 半透明圆角底板、内高光细边、分隔线与胶囊选中态）。
+#[allow(clippy::too_many_arguments)]
 pub fn render_menu(
     items: &[MenuItem<'_>],
     layout: &MenuLayout,
@@ -231,39 +294,40 @@ pub fn render_menu(
     pressed: Option<usize>,
     font: &Font,
     scale: f32,
+    theme: &Theme,
+    style: MenuStyle,
 ) -> Option<Frame> {
     let s = safe_scale(scale);
+    let st = style.sanitized();
+    let dark = theme.is_dark();
     let (pw, ph) = layout.pixel_size(s);
     let mut cv = Canvas::new_pixels(pw, ph, s)?;
     let panel = layout.panel;
-    let rad = SEQUOIA.radius_menu;
+    let rad = theme.radius_menu;
     let hl = hairline(s);
 
-    // 双层阴影：扩散环境投影 + 贴边接触阴影。
-    draw_soft_shadow(
+    // 投影挖空面板内区，避免调低 bg_alpha 做纯 alpha 半透明时底影渗入面板发灰。
+    draw_outer_shadow(
         &mut cv,
         panel,
         rad,
-        ShadowSpec {
-            layers: 8,
-            spread: 11.5,
-            offset_y: 6.5,
-            max_alpha: 0.24,
-        },
-    );
-    draw_soft_shadow(
-        &mut cv,
-        panel,
-        rad,
-        ShadowSpec {
-            layers: 2,
-            spread: 1.5,
-            offset_y: 1.0,
-            max_alpha: 0.14,
-        },
+        &[
+            ShadowSpec {
+                layers: 8,
+                spread: 11.5,
+                offset_y: 6.5,
+                max_alpha: if dark { 0.44 } else { 0.24 },
+            },
+            ShadowSpec {
+                layers: 2,
+                spread: 1.5,
+                offset_y: 1.0,
+                max_alpha: if dark { 0.28 } else { 0.14 },
+            },
+        ],
     );
 
-    draw_rounded_fill(&mut cv, panel, rad, SEQUOIA.menu_bg);
+    draw_rounded_fill(&mut cv, panel, rad, with_alpha(theme.menu_bg, st.bg_alpha));
     let inner = UiRect::new(
         panel.x + hl,
         panel.y + hl,
@@ -275,22 +339,23 @@ pub fn render_menu(
         inner,
         (rad - hl).max(1.0),
         hl,
-        SEQUOIA.menu_inner_rim,
+        theme.menu_inner_rim,
     );
-    draw_rounded_stroke(&mut cv, panel, rad, hl, SEQUOIA.menu_border);
+    draw_rounded_stroke(&mut cv, panel, rad, hl, theme.menu_border);
 
     let sep_l = panel.x + PANEL_INSET_X + 9.0;
     let sep_r = panel.right() - PANEL_INSET_X - 9.0;
     for &sy in &layout.separator_ys {
-        draw_divider(&mut cv, sep_l, sep_r, sy);
+        draw_divider(&mut cv, sep_l, sep_r, sy, theme);
     }
 
     let text_x = if layout.has_check_col {
-        panel.x + PANEL_INSET_X + CHECK_COL_W + 4.0
+        panel.x + PANEL_INSET_X + layout.check_col_w + 4.0
     } else {
         panel.x + PANEL_INSET_X + TEXT_PAD_L
     };
-    let check_cx = panel.x + PANEL_INSET_X + CHECK_COL_W * 0.55;
+    let check_cx = panel.x + PANEL_INSET_X + layout.check_col_w * 0.55;
+    let check_stroke = (1.85 * (layout.font_size / DEFAULT_FONT_SIZE).sqrt()).clamp(1.5, 2.8);
 
     for (idx, it) in items.iter().enumerate() {
         let Some(rect) = layout.item_rects.get(idx).copied().flatten() else {
@@ -301,21 +366,28 @@ pub fn render_menu(
         let active = is_hovered || is_pressed;
         if active {
             let pill = if is_pressed {
-                SEQUOIA.accent_pressed
+                theme.accent_pressed
             } else {
-                SEQUOIA.accent
+                theme.accent
             };
-            draw_rounded_fill(&mut cv, rect, SEQUOIA.radius_menu_item, pill);
+            draw_rounded_fill(&mut cv, rect, theme.radius_menu_item, pill);
         }
         let fg = if active {
-            SEQUOIA.text_on_accent
+            theme.text_on_accent
         } else {
-            SEQUOIA.text_primary
+            theme.text_primary
         };
         if it.checked {
-            draw_checkmark(&mut cv, check_cx, rect.y + rect.h * 0.52, 8.2, 1.85, fg);
+            draw_checkmark(
+                &mut cv,
+                check_cx,
+                rect.y + rect.h * 0.52,
+                layout.check_size,
+                check_stroke,
+                fg,
+            );
         }
-        let tlay = text::layout(font, layout.font_size, it.label, MAX_PANEL_W);
+        let tlay = text::layout(font, layout.font_size, it.label, layout.max_panel_w);
         let glyph_h = tlay.line_height / 1.3;
         let ty = rect.y + (rect.h - glyph_h) * 0.5 - 0.3;
         text::draw(&mut cv, font, &tlay, (text_x, ty), rgba_color(fg));

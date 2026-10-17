@@ -6,12 +6,12 @@ use tiny_skia::{PathBuilder, Transform};
 use crate::{canvas::Canvas, frame::Frame};
 
 use super::{
-    PanelSurface, SEQUOIA, UiRect, hairline,
+    PanelSurface, Theme, UiRect, hairline,
     primitives::{
         ShadowSpec, draw_bottom_shade, draw_card, draw_checkmark, draw_divider, draw_input_frame,
         draw_rounded_fill, draw_rounded_stroke, draw_soft_shadow,
     },
-    rgba_color, safe_scale,
+    rgba_color, safe_scale, with_alpha,
 };
 
 /// 按钮语义级别。
@@ -58,18 +58,21 @@ pub const TOGGLE_H: f32 = 19.0;
 pub const CHECKBOX_SIZE: f32 = 15.0;
 
 /// 返回按钮对应的推荐文字颜色（RGBA）。
-pub const fn button_text_color(kind: ButtonKind, state: ControlState) -> [u8; 4] {
+pub const fn button_text_color(theme: &Theme, kind: ButtonKind, state: ControlState) -> [u8; 4] {
     if state.disabled {
         return match kind {
-            ButtonKind::Primary => [255, 255, 255, 225],
-            _ => SEQUOIA.text_disabled,
+            ButtonKind::Primary => with_alpha(
+                theme.text_on_accent,
+                if theme.is_dark() { 185 } else { 225 },
+            ),
+            _ => theme.text_disabled,
         };
     }
     match kind {
-        ButtonKind::Primary => SEQUOIA.text_on_accent,
-        ButtonKind::Secondary => SEQUOIA.text_primary,
-        ButtonKind::Subtle => SEQUOIA.accent,
-        ButtonKind::Destructive => SEQUOIA.destructive,
+        ButtonKind::Primary => theme.text_on_accent,
+        ButtonKind::Secondary => theme.text_primary,
+        ButtonKind::Subtle => theme.accent,
+        ButtonKind::Destructive => theme.destructive,
     }
 }
 
@@ -79,6 +82,7 @@ pub fn render_button_frame(
     ph: u32,
     scale: f32,
     bg: [u8; 4],
+    theme: &Theme,
     kind: ButtonKind,
     state: ControlState,
 ) -> Option<Frame> {
@@ -94,24 +98,25 @@ pub fn render_button_frame(
         (w - margin * 2.0).max(2.0),
         (h - margin * 2.0).max(2.0),
     );
-    let rad = SEQUOIA.radius_control.min(rect.h * 0.48);
+    let rad = theme.radius_control.min(rect.h * 0.48);
     let hl = hairline(s);
+    let dark = theme.is_dark();
 
     if state.focused && !state.disabled {
         let halo = UiRect::new(rect.x - 0.8, rect.y - 0.8, rect.w + 1.6, rect.h + 1.6);
-        draw_rounded_stroke(&mut cv, halo, rad + 0.8, 1.8, SEQUOIA.input_focus_ring);
+        draw_rounded_stroke(&mut cv, halo, rad + 0.8, 1.8, theme.input_focus_ring);
     }
 
     match kind {
         ButtonKind::Primary => {
             let fill = if state.disabled {
-                SEQUOIA.accent_disabled
+                theme.accent_disabled
             } else if state.pressed {
-                SEQUOIA.accent_pressed
+                theme.accent_pressed
             } else if state.hovered {
-                SEQUOIA.accent_hover
+                theme.accent_hover
             } else {
-                SEQUOIA.accent
+                theme.accent
             };
             if !state.disabled && !state.pressed {
                 draw_soft_shadow(
@@ -122,25 +127,35 @@ pub fn render_button_frame(
                         layers: 2,
                         spread: 1.0,
                         offset_y: 0.7,
-                        max_alpha: 0.14,
+                        max_alpha: if dark { 0.28 } else { 0.14 },
                     },
                 );
             }
             draw_rounded_fill(&mut cv, rect, rad, fill);
             if !state.disabled {
-                draw_rounded_stroke(&mut cv, rect, rad, hl, [0, 0, 0, 26]);
-                draw_top_highlight(&mut cv, rect, rad, [255, 255, 255, 58]);
+                let border = if dark {
+                    [255, 255, 255, 24]
+                } else {
+                    [0, 0, 0, 26]
+                };
+                draw_rounded_stroke(&mut cv, rect, rad, hl, border);
+                draw_top_highlight(
+                    &mut cv,
+                    rect,
+                    rad,
+                    [255, 255, 255, if dark { 42 } else { 58 }],
+                );
             }
         }
         ButtonKind::Secondary => {
             let fill = if state.disabled {
-                SEQUOIA.btn_disabled
+                theme.btn_disabled
             } else if state.pressed {
-                SEQUOIA.btn_pressed
+                theme.btn_pressed
             } else if state.hovered {
-                SEQUOIA.btn_hover
+                theme.btn_hover
             } else {
-                SEQUOIA.btn_bg
+                theme.btn_bg
             };
             if !state.disabled && !state.pressed {
                 draw_soft_shadow(
@@ -151,39 +166,42 @@ pub fn render_button_frame(
                         layers: 2,
                         spread: 0.8,
                         offset_y: 0.5,
-                        max_alpha: 0.08,
+                        max_alpha: if dark { 0.22 } else { 0.08 },
                     },
                 );
             }
             draw_rounded_fill(&mut cv, rect, rad, fill);
-            draw_rounded_stroke(&mut cv, rect, rad, hl, SEQUOIA.btn_border);
+            draw_rounded_stroke(&mut cv, rect, rad, hl, theme.btn_border);
             if !state.disabled && !state.pressed {
-                draw_bottom_shade(&mut cv, rect, rad, SEQUOIA.btn_border_bottom);
+                if dark {
+                    draw_top_highlight(&mut cv, rect, rad, [255, 255, 255, 20]);
+                }
+                draw_bottom_shade(&mut cv, rect, rad, theme.btn_border_bottom);
             }
         }
         ButtonKind::Subtle => {
-            let fill = if state.disabled {
-                [0, 0, 0, 0]
+            let alpha = if state.disabled {
+                0
             } else if state.pressed {
-                [0, 122, 255, 34]
+                if dark { 52 } else { 34 }
             } else if state.hovered {
-                [0, 122, 255, 18]
+                if dark { 28 } else { 18 }
             } else {
-                [0, 0, 0, 0]
+                0
             };
-            if fill[3] > 0 {
-                draw_rounded_fill(&mut cv, rect, rad, fill);
+            if alpha > 0 {
+                draw_rounded_fill(&mut cv, rect, rad, with_alpha(theme.accent, alpha));
             }
         }
         ButtonKind::Destructive => {
             let fill = if state.disabled {
-                SEQUOIA.btn_disabled
+                theme.btn_disabled
             } else if state.pressed {
-                SEQUOIA.destructive_bg_pressed
+                theme.destructive_bg_pressed
             } else if state.hovered {
-                SEQUOIA.destructive_bg_hover
+                theme.destructive_bg_hover
             } else {
-                SEQUOIA.btn_bg
+                theme.btn_bg
             };
             if !state.disabled && !state.pressed {
                 draw_soft_shadow(
@@ -194,21 +212,21 @@ pub fn render_button_frame(
                         layers: 2,
                         spread: 0.8,
                         offset_y: 0.5,
-                        max_alpha: 0.08,
+                        max_alpha: if dark { 0.22 } else { 0.08 },
                     },
                 );
             }
             draw_rounded_fill(&mut cv, rect, rad, fill);
             let border = if state.disabled {
-                SEQUOIA.btn_border
+                theme.btn_border
             } else if state.hovered || state.pressed {
-                SEQUOIA.destructive_border
+                theme.destructive_border
             } else {
-                SEQUOIA.btn_border
+                theme.btn_border
             };
             draw_rounded_stroke(&mut cv, rect, rad, hl, border);
             if !state.disabled && !state.pressed {
-                draw_bottom_shade(&mut cv, rect, rad, SEQUOIA.btn_border_bottom);
+                draw_bottom_shade(&mut cv, rect, rad, theme.btn_border_bottom);
             }
         }
     }
@@ -222,6 +240,7 @@ pub fn render_toggle_frame(
     ph: u32,
     scale: f32,
     bg: [u8; 4],
+    theme: &Theme,
     align: ToggleAlign,
     state: ControlState,
 ) -> Option<Frame> {
@@ -240,31 +259,37 @@ pub fn render_toggle_frame(
     let track = UiRect::new(tx, ty, tw, th);
     let rad = th * 0.5;
     let hl = hairline(s);
+    let dark = theme.is_dark();
 
     if state.focused && !state.disabled {
         let halo = UiRect::new(tx - 1.0, ty - 1.0, tw + 2.0, th + 2.0);
-        draw_rounded_stroke(&mut cv, halo, rad + 1.0, 1.8, SEQUOIA.input_focus_ring);
+        draw_rounded_stroke(&mut cv, halo, rad + 1.0, 1.8, theme.input_focus_ring);
     }
 
     let track_color = if state.checked {
         if state.disabled {
-            SEQUOIA.accent_disabled
+            theme.accent_disabled
         } else if state.pressed {
-            SEQUOIA.accent_pressed
+            theme.accent_pressed
         } else if state.hovered {
-            SEQUOIA.accent_hover
+            theme.accent_hover
         } else {
-            SEQUOIA.accent
+            theme.accent
         }
     } else if state.disabled {
-        [226, 226, 231, 255]
+        theme.toggle_off_disabled
     } else if state.pressed || state.hovered {
-        SEQUOIA.toggle_off_hover
+        theme.toggle_off_hover
     } else {
-        SEQUOIA.toggle_off
+        theme.toggle_off
     };
     draw_rounded_fill(&mut cv, track, rad, track_color);
-    draw_rounded_stroke(&mut cv, track, rad, hl, [0, 0, 0, 22]);
+    let rim = if dark {
+        [255, 255, 255, 22]
+    } else {
+        [0, 0, 0, 22]
+    };
+    draw_rounded_stroke(&mut cv, track, rad, hl, rim);
 
     let pad = 2.0;
     let knob_d = (th - pad * 2.0).max(8.0);
@@ -289,10 +314,10 @@ pub fn render_toggle_frame(
             layers: 2,
             spread: 1.0,
             offset_y: 0.7,
-            max_alpha: 0.22,
+            max_alpha: if dark { 0.34 } else { 0.22 },
         },
     );
-    draw_rounded_fill(&mut cv, knob, knob_d * 0.5, SEQUOIA.toggle_knob);
+    draw_rounded_fill(&mut cv, knob, knob_d * 0.5, theme.toggle_knob);
     Some(cv.into_frame())
 }
 
@@ -302,6 +327,7 @@ pub fn render_checkbox_frame(
     ph: u32,
     scale: f32,
     bg: [u8; 4],
+    theme: &Theme,
     state: ControlState,
 ) -> Option<Frame> {
     let s = safe_scale(scale);
@@ -312,57 +338,63 @@ pub fn render_checkbox_frame(
     let bx = 1.0;
     let by = (h - side) * 0.5;
     let box_rect = UiRect::new(bx, by, side, side);
-    let rad = SEQUOIA.radius_checkbox.min(side * 0.35);
+    let rad = theme.radius_checkbox.min(side * 0.35);
     let hl = hairline(s);
 
     if state.focused && !state.disabled {
         let halo = UiRect::new(bx - 0.9, by - 0.9, side + 1.8, side + 1.8);
-        draw_rounded_stroke(&mut cv, halo, rad + 0.9, 1.6, SEQUOIA.input_focus_ring);
+        draw_rounded_stroke(&mut cv, halo, rad + 0.9, 1.6, theme.input_focus_ring);
     }
 
     if state.checked {
         let fill = if state.disabled {
-            SEQUOIA.accent_disabled
+            theme.accent_disabled
         } else if state.pressed {
-            SEQUOIA.accent_pressed
+            theme.accent_pressed
         } else if state.hovered {
-            SEQUOIA.accent_hover
+            theme.accent_hover
         } else {
-            SEQUOIA.accent
+            theme.accent
         };
         draw_rounded_fill(&mut cv, box_rect, rad, fill);
-        draw_rounded_stroke(&mut cv, box_rect, rad, hl, [0, 0, 0, 22]);
+        let rim = if theme.is_dark() {
+            [255, 255, 255, 24]
+        } else {
+            [0, 0, 0, 22]
+        };
+        draw_rounded_stroke(&mut cv, box_rect, rad, hl, rim);
         draw_checkmark(
             &mut cv,
             bx + side * 0.5,
             by + side * 0.52,
             side * 0.56,
             1.8,
-            SEQUOIA.text_on_accent,
+            theme.text_on_accent,
         );
     } else {
         let fill = if state.disabled {
-            SEQUOIA.btn_disabled
+            theme.btn_disabled
         } else if state.pressed {
-            SEQUOIA.btn_pressed
+            theme.btn_pressed
         } else if state.hovered {
-            SEQUOIA.btn_hover
+            theme.btn_hover
         } else {
-            SEQUOIA.btn_bg
+            theme.btn_bg
         };
         draw_rounded_fill(&mut cv, box_rect, rad, fill);
-        draw_rounded_stroke(&mut cv, box_rect, rad, hl, SEQUOIA.btn_border);
+        draw_rounded_stroke(&mut cv, box_rect, rad, hl, theme.btn_border);
     }
 
     Some(cv.into_frame())
 }
 
-/// 渲染 macOS 15 分段控件底板（凹槽轨道 + 悬浮白色选中胶囊 + 细竖分隔线）。
+/// 渲染 macOS 15 分段控件底板（凹槽轨道 + 悬浮选中胶囊 + 细竖分隔线）。
 pub fn render_segmented_frame(
     pw: u32,
     ph: u32,
     scale: f32,
     bg: [u8; 4],
+    theme: &Theme,
     state: SegmentedState,
 ) -> Option<Frame> {
     let s = safe_scale(scale);
@@ -372,13 +404,19 @@ pub fn render_segmented_frame(
     let w = pw as f32 / s;
     let h = ph as f32 / s;
     let outer = UiRect::new(0.5, 0.5, (w - 1.0).max(4.0), (h - 1.0).max(4.0));
-    let rad = SEQUOIA.radius_control.min(outer.h * 0.45);
+    let rad = theme.radius_control.min(outer.h * 0.45);
     let hl = hairline(s);
+    let dark = theme.is_dark();
 
-    draw_rounded_fill(&mut cv, outer, rad, SEQUOIA.seg_track);
-    draw_rounded_stroke(&mut cv, outer, rad, hl, [0, 0, 0, 14]);
+    draw_rounded_fill(&mut cv, outer, rad, theme.seg_track);
+    let outer_rim = if dark {
+        [255, 255, 255, 16]
+    } else {
+        [0, 0, 0, 14]
+    };
+    draw_rounded_stroke(&mut cv, outer, rad, hl, outer_rim);
     if state.focused && !state.disabled {
-        draw_rounded_stroke(&mut cv, outer, rad, 1.5, SEQUOIA.input_focus_ring);
+        draw_rounded_stroke(&mut cv, outer, rad, 1.5, theme.input_focus_ring);
     }
 
     let pad = 2.0;
@@ -397,12 +435,7 @@ pub fn render_segmented_frame(
         pb.move_to(x, outer.y + pad + 3.5);
         pb.line_to(x, outer.bottom() - pad - 3.5);
         if let Some(path) = pb.finish() {
-            cv.stroke(
-                &path,
-                rgba_color(SEQUOIA.seg_sep),
-                hl,
-                Transform::identity(),
-            );
+            cv.stroke(&path, rgba_color(theme.seg_sep), hl, Transform::identity());
         }
     }
 
@@ -418,10 +451,10 @@ pub fn render_segmented_frame(
             seg_w,
             inner_h,
         );
-        draw_rounded_fill(&mut cv, hr, (rad - 1.5).max(2.0), [255, 255, 255, 95]);
+        draw_rounded_fill(&mut cv, hr, (rad - 1.5).max(2.0), theme.seg_hover);
     }
 
-    // 选中段悬浮白色胶囊。
+    // 选中段悬浮胶囊。
     let thumb = UiRect::new(
         outer.x + pad + seg_w * sel as f32,
         outer.y + pad,
@@ -438,36 +471,50 @@ pub fn render_segmented_frame(
                 layers: 2,
                 spread: 1.0,
                 offset_y: 0.7,
-                max_alpha: 0.14,
+                max_alpha: if dark { 0.28 } else { 0.14 },
             },
         );
     }
     let thumb_fill = if state.pressed == Some(sel) && !state.disabled {
-        [244, 244, 248, 255]
+        theme.seg_thumb_pressed
     } else if state.disabled {
-        [248, 248, 250, 210]
+        theme.seg_thumb_disabled
     } else {
-        SEQUOIA.seg_thumb
+        theme.seg_thumb
     };
     draw_rounded_fill(&mut cv, thumb, thumb_r, thumb_fill);
-    draw_rounded_stroke(&mut cv, thumb, thumb_r, hl, [0, 0, 0, 20]);
+    let thumb_rim = if dark {
+        [255, 255, 255, 28]
+    } else {
+        [0, 0, 0, 20]
+    };
+    draw_rounded_stroke(&mut cv, thumb, thumb_r, hl, thumb_rim);
+    if dark && !state.disabled {
+        draw_top_highlight(&mut cv, thumb, thumb_r, [255, 255, 255, 22]);
+    }
 
     Some(cv.into_frame())
 }
 
 /// 渲染整张窗口/面板底板（背景底色 + 分组内嵌卡片 + 细分隔线 + 输入框圆角描边）。
-pub fn render_panel_bg(pw: u32, ph: u32, scale: f32, surface: &PanelSurface<'_>) -> Option<Frame> {
+pub fn render_panel_bg(
+    pw: u32,
+    ph: u32,
+    scale: f32,
+    theme: &Theme,
+    surface: &PanelSurface<'_>,
+) -> Option<Frame> {
     let s = safe_scale(scale);
     let mut cv = Canvas::new_pixels(pw, ph, s)?;
     cv.fill_solid(rgba_color(surface.bg));
     for card in surface.cards {
-        draw_card(&mut cv, card.rect, card.radius);
+        draw_card(&mut cv, card.rect, card.radius, theme);
     }
     for div in surface.dividers {
-        draw_divider(&mut cv, div.x0, div.x1, div.y);
+        draw_divider(&mut cv, div.x0, div.x1, div.y, theme);
     }
     for input in surface.inputs {
-        draw_input_frame(&mut cv, *input);
+        draw_input_frame(&mut cv, *input, theme);
     }
     Some(cv.into_frame())
 }

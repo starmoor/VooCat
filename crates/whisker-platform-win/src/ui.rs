@@ -1,18 +1,14 @@
-//! Windows 共享 macOS 15 风格 UI 基础设施：Per-Monitor DPI 缩放、目标显示器工作区、系统字体缓存与 DWM 窗口外观。
-//! 子模块导航：自绘弹出菜单 `menu`、自绘按钮与开关 `widgets`、分段控件 `segmented`。
+//! Windows 共享 macOS 15 风格 UI 基础设施：Per-Monitor DPI 缩放、目标显示器工作区、主题/字体缓存与 DWM 窗口外观。
+//! 子模块导航：字体方案 `fonts`、SFNT 解析 `sfnt`、系统深浅主题 `theme`、自绘弹出菜单 `menu`、自绘按钮与开关 `widgets`、分段控件 `segmented`。
 
 use std::{cell::RefCell, io, mem::size_of, sync::Once};
 
 use whisker_render::{
     frame::Frame,
     text::Font,
-    ui::{PanelSurface, SEQUOIA, colorref, controls::render_panel_bg},
+    ui::{PanelSurface, colorref, controls::render_panel_bg},
 };
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
-use windows::Win32::Graphics::Dwm::{
-    DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE,
-    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
-};
 use windows::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION, BeginPaint, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS,
     CreateSolidBrush, DEFAULT_PITCH, DIB_RGB_COLORS, DeleteObject, EndPaint, FF_DONTCARE,
@@ -35,9 +31,15 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use crate::{to_io, to_wide, top_down_bgra_info};
 
+pub(crate) mod fonts;
 pub(crate) mod menu;
 pub(crate) mod segmented;
+mod sfnt;
+pub(crate) mod theme;
 pub(crate) mod widgets;
+
+pub(crate) use menu::{menu_style, reset_menu_style, set_menu_style};
+pub(crate) use theme::{SurfaceRole, apply_fonts_to_tree, apply_window_chrome};
 
 /// `DM_GETDEFID` 对话框默认按钮查询消息。
 pub(crate) const DM_GETDEFID: u32 = 0x0400;
@@ -50,8 +52,6 @@ const EM_SETCUEBANNER: u32 = 0x1501;
 static COMMON_CONTROLS: Once = Once::new();
 
 thread_local! {
-    /// 延迟加载并缓存的系统 UI 字体（内存映射共享页，避免每次弹出菜单重复打开 `msyh.ttc`）。
-    static UI_FONT: RefCell<Option<Option<Font>>> = const { RefCell::new(None) };
     /// 复用的 32 位 BGRA 临时缓冲，避免每次重绘面板或自绘控件重复堆分配。
     static BGRA_SCRATCH: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
 }
@@ -71,11 +71,12 @@ pub(crate) struct UiFonts {
 
 impl UiFonts {
     pub(crate) fn new(dpi: i32) -> Self {
+        let face = fonts::active_face();
         let make = |pt: i32, weight: u32| -> HFONT {
-            // SAFETY: 字体名为合法 UTF-8 静态串，句柄归本结构体独占管理。
+            // SAFETY: `face` 为当前激活的 UTF-8 字体族名，句柄归本结构体独占管理。
             unsafe {
                 crate::create_font(
-                    "Microsoft YaHei UI",
+                    &face,
                     -scale_dpi(pt, dpi),
                     weight as i32,
                     OUT_DEFAULT_PRECIS,
@@ -92,6 +93,11 @@ impl UiFonts {
             caption: make(12, FW_NORMAL.0),
         }
     }
+
+    /// 复制四个槽位句柄以便在释放 `RefCell` 后完成子控件树字体替换。
+    pub(crate) const fn handles(&self) -> [HFONT; 4] {
+        [self.body, self.semibold, self.section, self.caption]
+    }
 }
 
 impl Drop for UiFonts {
@@ -107,7 +113,7 @@ impl Drop for UiFonts {
     }
 }
 
-/// macOS 15 浅色面板常用的 GDI 实色画刷集合，随结构体释放自动销毁。
+/// macOS 15 面板常用的 GDI 实色画刷集合（随当前浅/深主题生成），析构时自动销毁。
 pub(crate) struct UiBrushes {
     pub(crate) window_bg: HBRUSH,
     pub(crate) card_bg: HBRUSH,
@@ -117,15 +123,16 @@ pub(crate) struct UiBrushes {
 
 impl UiBrushes {
     pub(crate) fn new() -> Self {
+        let t = theme::current();
         let solid = |rgba: [u8; 4]| -> HBRUSH {
             // SAFETY: `CreateSolidBrush` 返回独占 GDI 画刷，由 `Drop` 释放。
             unsafe { CreateSolidBrush(COLORREF(colorref(rgba))) }
         };
         Self {
-            window_bg: solid(SEQUOIA.window_bg),
-            card_bg: solid(SEQUOIA.card_bg),
-            input_bg: solid(SEQUOIA.input_bg),
-            input_disabled_bg: solid(SEQUOIA.input_disabled_bg),
+            window_bg: solid(t.window_bg),
+            card_bg: solid(t.card_bg),
+            input_bg: solid(t.input_bg),
+            input_disabled_bg: solid(t.input_disabled_bg),
         }
     }
 }
@@ -174,19 +181,17 @@ pub(crate) fn init_common_controls() {
     });
 }
 
-/// 在 Windows 11 上为顶层窗口启用浅色融合标题栏与圆角；Windows 10 上静默忽略不支持的属性。
-pub(crate) fn apply_window_chrome(hwnd: HWND) {
-    if hwnd.is_invalid() {
-        return;
-    }
-    let set = |attr, val: u32| unsafe {
-        let _ = DwmSetWindowAttribute(hwnd, attr, (&val as *const u32).cast(), 4);
-    };
-    set(DWMWA_USE_IMMERSIVE_DARK_MODE, 0);
-    set(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND.0 as u32);
-    set(DWMWA_CAPTION_COLOR, colorref(SEQUOIA.window_bg));
-    set(DWMWA_TEXT_COLOR, colorref(SEQUOIA.text_primary));
-    set(DWMWA_BORDER_COLOR, colorref(SEQUOIA.card_border_solid));
+/// 向全部已打开的 Windows UI 窗口与弹出菜单广播主题或字体热更新。
+pub(crate) fn broadcast_appearance_change(font_changed: bool) {
+    crate::debug_window::refresh_appearance(font_changed);
+    crate::settings_dialog::refresh_appearance(font_changed);
+    crate::onboard_input::refresh_appearance(font_changed);
+    menu::refresh_appearance();
+}
+
+/// 进程退出前释放私有字体注册与 `mmap` 菜单字体（须在所有 UI 窗口销毁后调用）。
+pub(crate) fn cleanup() {
+    fonts::cleanup();
 }
 
 /// 按当前 DPI 创建子控件并设置字体。
@@ -278,15 +283,16 @@ pub(crate) unsafe fn ctlcolor_static(
     LRESULT(brush.0 as isize)
 }
 
-/// 统一处理 `WM_CTLCOLOREDIT`（按启用状态切换白底或浅灰禁用底）。
+/// 统一处理 `WM_CTLCOLOREDIT`（按启用状态与当前主题切换底色与字色）。
 pub(crate) unsafe fn ctlcolor_edit(hdc: HDC, ctrl: HWND, brushes: &UiBrushes) -> LRESULT {
+    let t = theme::current();
     let enabled = !ctrl.is_invalid() && unsafe { IsWindowEnabled(ctrl).as_bool() };
     let (fg, bg, brush) = if enabled {
-        (SEQUOIA.text_primary, SEQUOIA.input_bg, brushes.input_bg)
+        (t.text_primary, t.input_bg, brushes.input_bg)
     } else {
         (
-            SEQUOIA.text_disabled,
-            SEQUOIA.input_disabled_bg,
+            t.text_disabled,
+            t.input_disabled_bg,
             brushes.input_disabled_bg,
         )
     };
@@ -299,9 +305,10 @@ pub(crate) unsafe fn ctlcolor_edit(hdc: HDC, ctrl: HWND, brushes: &UiBrushes) ->
 
 /// 统一处理 `WM_CTLCOLORLISTBOX`。
 pub(crate) unsafe fn ctlcolor_listbox(hdc: HDC, brushes: &UiBrushes) -> LRESULT {
+    let t = theme::current();
     unsafe {
-        SetTextColor(hdc, COLORREF(colorref(SEQUOIA.text_primary)));
-        SetBkColor(hdc, COLORREF(colorref(SEQUOIA.input_bg)));
+        SetTextColor(hdc, COLORREF(colorref(t.text_primary)));
+        SetBkColor(hdc, COLORREF(colorref(t.input_bg)));
     }
     LRESULT(brushes.input_bg.0 as isize)
 }
@@ -426,7 +433,8 @@ pub(crate) unsafe fn paint_panel_bg(hwnd: HWND, dpi: i32, surface: &PanelSurface
         if unsafe { GetClientRect(hwnd, &mut rc).is_ok() } {
             let pw = rc.right.saturating_sub(rc.left).max(0) as u32;
             let ph = rc.bottom.saturating_sub(rc.top).max(0) as u32;
-            if let Some(frame) = render_panel_bg(pw, ph, dpi_scale(dpi), surface) {
+            if let Some(frame) = render_panel_bg(pw, ph, dpi_scale(dpi), theme::current(), surface)
+            {
                 unsafe { blit_frame(hdc, 0, 0, &frame) };
             }
         }
@@ -506,16 +514,9 @@ pub(crate) fn work_area_for_point(x: i32, y: i32) -> RECT {
     }
 }
 
-/// 使用线程本地缓存的系统字体执行回调；若系统缺少可用字体则返回 `None`。
+/// 使用当前激活的 `mmap` UI 字体执行回调；若缺少可用字体则返回 `None`。
 pub(crate) fn with_ui_font<R>(f: impl FnOnce(&Font) -> R) -> Option<R> {
-    UI_FONT
-        .try_with(|cell| {
-            let mut guard = cell.try_borrow_mut().ok()?;
-            let font = guard.get_or_insert_with(|| Font::load_system().ok());
-            font.as_ref().map(f)
-        })
-        .ok()
-        .flatten()
+    fonts::with_menu_font(f)
 }
 
 /// 将预乘 RGBA `Frame` 拷贝进预分配的 32 位自上而下 BGRA DIB 并经 `UpdateLayeredWindow` 提交上屏。

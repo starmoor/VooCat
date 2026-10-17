@@ -75,6 +75,7 @@ impl Drop for LayeredWindow {
         // 释放实时调试窗口（如果曾打开过）。
         crate::debug_window::destroy();
         crate::onboard_input::destroy();
+        crate::ui::cleanup();
         // 先卸掉系统托盘图标，避免窗口销毁后托盘留下幽灵图标。
         let _ = TRAY.try_with(|slot| slot.borrow_mut().take());
         // SAFETY: 这些句柄都由本对象创建并独占持有。

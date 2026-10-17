@@ -1,6 +1,8 @@
 //! 调试窗口的 macOS 15 分组卡片几何、滚动偏移背景绘制、焦点环与控件着色辅助。
 
-use whisker_render::ui::{CardSpec, DividerSpec, InputSpec, PanelSurface, SEQUOIA, UiRect};
+use whisker_render::ui::{
+    CardSpec, DividerSpec, InputSpec, PanelSurface, UiRect, colorref, controls::render_panel_bg,
+};
 use windows::Win32::Foundation::{COLORREF, HWND, LRESULT, RECT};
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, EndPaint, HDC, InvalidateRect, OPAQUE, PAINTSTRUCT, SetBkColor, SetBkMode,
@@ -8,16 +10,19 @@ use windows::Win32::Graphics::Gdi::{
 };
 use windows::Win32::UI::Controls::DRAWITEMSTRUCT;
 use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
-use windows::Win32::UI::WindowsAndMessaging::{GetClientRect, GetDlgCtrlID};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetClientRect, GetDlgCtrlID, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC,
+};
 
 use crate::ui::{
-    UiBrushes, blit_frame, ctlcolor_edit, ctlcolor_static, dpi_scale, scale_dpi, widgets,
+    UiBrushes, blit_frame, ctlcolor_edit, ctlcolor_listbox, ctlcolor_static, dpi_scale, scale_dpi,
+    theme, widgets,
 };
-use whisker_render::ui::{colorref, controls::render_panel_bg};
 
 use super::{
     DEBUG_WIN, FOOTER_H_LOGICAL, ID_DIRECT_EDIT_BASE, ID_FEEDBACK, ID_HINT, ID_LEGEND, ID_LOG_EDIT,
     ID_LOG_HDR, ID_OV_EDIT_BASE, LOG_H_LOGICAL, NUM_DIRECT, NUM_OVERRIDE,
+    ui_tuning::ID_UI_THEME_STATUS,
 };
 
 #[derive(Clone, Copy)]
@@ -42,7 +47,7 @@ pub(super) const LX: i32 = 20;
 pub(super) const MX: i32 = 312;
 pub(super) const RX: i32 = 644;
 
-const PANE_CARDS: [CardSpec; 9] = [
+const PANE_CARDS: [CardSpec; 10] = [
     CardSpec::new(10.0, 10.0, 282.0, 194.0),   // 基础数值
     CardSpec::new(10.0, 212.0, 282.0, 124.0),  // 性格
     CardSpec::new(10.0, 344.0, 282.0, 82.0),   // 计算值
@@ -52,6 +57,7 @@ const PANE_CARDS: [CardSpec; 9] = [
     CardSpec::new(302.0, 406.0, 322.0, 134.0), // 调试开关与穿窗实验
     CardSpec::new(634.0, 10.0, 262.0, 208.0),  // 动作直触列表
     CardSpec::new(634.0, 226.0, 262.0, 394.0), // 地形与运行遥测
+    CardSpec::new(10.0, 628.0, 886.0, 86.0),   // 临时 UI 调参
 ];
 
 const PANE_DIVIDERS: [DividerSpec; 1] = [DividerSpec {
@@ -173,13 +179,14 @@ pub(super) unsafe fn paint_pane(pane: HWND) {
                     enabled,
                 ));
             }
+            let t = theme::current();
             let surface = PanelSurface {
-                bg: SEQUOIA.window_bg,
+                bg: t.window_bg,
                 cards: &cards,
                 dividers: &dividers,
                 inputs: &inputs,
             };
-            if let Some(frame) = render_panel_bg(pw, ph, scale, &surface) {
+            if let Some(frame) = render_panel_bg(pw, ph, scale, t, &surface) {
                 unsafe { blit_frame(hdc, 0, 0, &frame) };
             }
         }
@@ -239,13 +246,14 @@ pub(super) unsafe fn paint_host(host: HWND) {
                 focused_id == ID_LOG_EDIT,
                 true,
             )];
+            let t = theme::current();
             let surface = PanelSurface {
-                bg: SEQUOIA.window_bg,
+                bg: t.window_bg,
                 cards: &[],
                 dividers: &dividers,
                 inputs: &inputs,
             };
-            if let Some(frame) = render_panel_bg(pw, ph, scale, &surface) {
+            if let Some(frame) = render_panel_bg(pw, ph, scale, t, &surface) {
                 unsafe { blit_frame(hdc, 0, 0, &frame) };
             }
         }
@@ -276,44 +284,52 @@ fn with_brushes<R>(f: impl FnOnce(&UiBrushes) -> R) -> Option<R> {
         .flatten()
 }
 
-/// 统一处理 `WM_CTLCOLORSTATIC`（涵盖只读日志框与禁用覆写输入框）。
-pub(super) unsafe fn handle_ctlcolor_static(
-    hdc: HDC,
-    ctrl: HWND,
+/// 统一处理 `WM_CTLCOLORSTATIC`、`WM_CTLCOLOREDIT` 与 `WM_CTLCOLORLISTBOX`。
+pub(super) unsafe fn handle_ctlcolor(
+    msg: u32,
+    wparam: usize,
+    lparam: isize,
     on_pane: bool,
 ) -> Option<LRESULT> {
+    let hdc = HDC(wparam as *mut core::ffi::c_void);
+    let ctrl = HWND(lparam as *mut core::ffi::c_void);
+    match msg {
+        WM_CTLCOLORSTATIC => unsafe { handle_ctlcolor_static(hdc, ctrl, on_pane) },
+        WM_CTLCOLOREDIT => with_brushes(|b| unsafe { ctlcolor_edit(hdc, ctrl, b) }),
+        WM_CTLCOLORLISTBOX => with_brushes(|b| unsafe { ctlcolor_listbox(hdc, b) }),
+        _ => None,
+    }
+}
+
+unsafe fn handle_ctlcolor_static(hdc: HDC, ctrl: HWND, on_pane: bool) -> Option<LRESULT> {
     let id = unsafe { GetDlgCtrlID(ctrl) };
+    let t = theme::current();
     with_brushes(|b| {
         if id == ID_LOG_EDIT {
             unsafe {
-                SetTextColor(hdc, COLORREF(colorref(SEQUOIA.text_primary)));
-                SetBkColor(hdc, COLORREF(colorref(SEQUOIA.input_bg)));
+                SetTextColor(hdc, COLORREF(colorref(t.text_primary)));
+                SetBkColor(hdc, COLORREF(colorref(t.input_bg)));
                 SetBkMode(hdc, OPAQUE);
             }
             return LRESULT(b.input_bg.0 as isize);
         }
         if (ID_OV_EDIT_BASE..ID_OV_EDIT_BASE + NUM_OVERRIDE as i32).contains(&id) {
             unsafe {
-                SetTextColor(hdc, COLORREF(colorref(SEQUOIA.text_disabled)));
-                SetBkColor(hdc, COLORREF(colorref(SEQUOIA.input_disabled_bg)));
+                SetTextColor(hdc, COLORREF(colorref(t.text_disabled)));
+                SetBkColor(hdc, COLORREF(colorref(t.input_disabled_bg)));
                 SetBkMode(hdc, OPAQUE);
             }
             return LRESULT(b.input_disabled_bg.0 as isize);
         }
         let (fg, bg, br) = if id == ID_LOG_HDR || id == ID_FEEDBACK || id == ID_LEGEND {
-            (SEQUOIA.text_secondary, SEQUOIA.window_bg, b.window_bg)
-        } else if id == ID_HINT {
-            (SEQUOIA.text_secondary, SEQUOIA.card_bg, b.card_bg)
+            (t.text_secondary, t.window_bg, b.window_bg)
+        } else if id == ID_HINT || id == ID_UI_THEME_STATUS {
+            (t.text_secondary, t.card_bg, b.card_bg)
         } else if on_pane {
-            (SEQUOIA.text_primary, SEQUOIA.card_bg, b.card_bg)
+            (t.text_primary, t.card_bg, b.card_bg)
         } else {
-            (SEQUOIA.text_primary, SEQUOIA.window_bg, b.window_bg)
+            (t.text_primary, t.window_bg, b.window_bg)
         };
         unsafe { ctlcolor_static(hdc, fg, bg, br) }
     })
-}
-
-/// 统一处理 `WM_CTLCOLOREDIT`。
-pub(super) unsafe fn handle_ctlcolor_edit(hdc: HDC, ctrl: HWND) -> Option<LRESULT> {
-    with_brushes(|b| unsafe { ctlcolor_edit(hdc, ctrl, b) })
 }

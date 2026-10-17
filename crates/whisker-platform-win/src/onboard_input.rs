@@ -21,16 +21,16 @@ use windows::Win32::UI::WindowsAndMessaging::{
     IsWindow, MSG, SW_HIDE, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
     SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
     WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DPICHANGED, WM_DRAWITEM, WM_ERASEBKGND, WM_LBUTTONDOWN,
-    WM_NCDESTROY, WM_PAINT, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+    WM_NCDESTROY, WM_PAINT, WM_SETTINGCHANGE, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
 };
 use windows::core::{PCWSTR, w};
 
 use crate::{
     to_wide,
     ui::{
-        UiBrushes, UiFonts, apply_window_chrome, clamp_to_work, dpi_for_point,
-        init_common_controls, outer_size_for_client, scale_dpi, work_area_for_point,
+        UiBrushes, UiFonts, apply_fonts_to_tree, apply_window_chrome, clamp_to_work, dpi_for_point,
+        init_common_controls, outer_size_for_client, scale_dpi, theme, work_area_for_point,
     },
 };
 
@@ -134,6 +134,35 @@ pub fn is_onboard_window(hwnd: HWND) -> bool {
     }
     // SAFETY: GetAncestor 仅读取窗口所有者链。
     unsafe { GetAncestor(hwnd, GA_ROOTOWNER) }.0 as isize == raw
+}
+
+/// 系统主题或 UI 字体切换时热更新当前打开的开箱输入窗。
+pub(crate) fn refresh_appearance(font_changed: bool) {
+    let Some((hwnd, dpi, swap)) = with_window_mut(|w| {
+        if w.hwnd.is_invalid() {
+            return None;
+        }
+        w.brushes = UiBrushes::new();
+        let swap = font_changed.then(|| {
+            let old_h = w.fonts.handles();
+            let next = UiFonts::new(w.dpi);
+            let new_h = next.handles();
+            (std::mem::replace(&mut w.fonts, next), old_h, new_h)
+        });
+        Some((w.hwnd, w.dpi, swap))
+    })
+    .flatten() else {
+        return;
+    };
+    // SAFETY: 借用已释放，句柄为当前 UI 线程开箱输入窗。
+    unsafe {
+        if let Some((old_fonts, old_h, new_h)) = swap {
+            apply_fonts_to_tree(hwnd, old_h, new_h, dpi);
+            drop(old_fonts);
+        }
+        theme::apply_tree_control_themes(hwnd);
+        theme::redraw_window_tree(hwnd);
+    }
 }
 
 /// 供主消息泵转发回车、Esc 与 Tab 对话框导航（同时保留中文输入法选字回车）。
@@ -349,6 +378,7 @@ fn create_window(kind: ActiveKind, anchor: Point) -> Option<OnboardWindow> {
             skip_btn: HWND::default(),
         };
         build_children(&mut win, hinst);
+        theme::apply_tree_control_themes(hwnd);
         Some(win)
     }
 }

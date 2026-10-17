@@ -1,6 +1,6 @@
 //! 首次开箱输入浮窗的面板绘制、焦点环、DPI 切换与命令消息处理。
 
-use whisker_render::ui::{CardSpec, DividerSpec, PanelSurface, SEQUOIA};
+use whisker_render::ui::{CardSpec, DividerSpec, PanelSurface};
 use windows::Win32::Graphics::Gdi::{HDC, InvalidateRect};
 use windows::Win32::UI::Controls::DRAWITEMSTRUCT;
 use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
@@ -8,7 +8,7 @@ use windows::Win32::UI::Shell::ShellExecuteW;
 
 use crate::ui::{
     DM_GETDEFID, ctlcolor_edit, ctlcolor_static, def_id_result, invalidate_logical, paint_panel_bg,
-    segmented, widgets,
+    segmented, theme, widgets,
 };
 
 use super::controls::{
@@ -68,7 +68,7 @@ unsafe fn paint_window(hwnd: HWND) {
             let cards = [CardSpec::new(14.0, 14.0, 316.0, 70.0)];
             let inputs = [NAME_INPUT.to_input(focused_id == ID_NAME_EDIT)];
             let surface = PanelSurface {
-                bg: SEQUOIA.window_bg,
+                bg: theme::current().window_bg,
                 cards: &cards,
                 dividers: &[],
                 inputs: &inputs,
@@ -93,7 +93,7 @@ unsafe fn paint_window(hwnd: HWND) {
                 inputs.push(MODEL_INPUT.to_input(focused_id == ID_MODEL_EDIT));
             }
             let surface = PanelSurface {
-                bg: SEQUOIA.window_bg,
+                bg: theme::current().window_bg,
                 cards: &cards,
                 dividers: &dividers,
                 inputs: &inputs,
@@ -183,17 +183,14 @@ pub(super) unsafe extern "system" fn wnd_proc(
         WM_CTLCOLORSTATIC => {
             let hdc = HDC(wparam.0 as *mut core::ffi::c_void);
             let ctrl = HWND(lparam.0 as *mut core::ffi::c_void);
+            let t = theme::current();
             let style = with_window(|w| {
                 if ctrl == w.hint_label && w.kind == ActiveKind::Call {
-                    (
-                        SEQUOIA.text_secondary,
-                        SEQUOIA.window_bg,
-                        w.brushes.window_bg,
-                    )
+                    (t.text_secondary, t.window_bg, w.brushes.window_bg)
                 } else if ctrl == w.hint_label {
-                    (SEQUOIA.text_secondary, SEQUOIA.card_bg, w.brushes.card_bg)
+                    (t.text_secondary, t.card_bg, w.brushes.card_bg)
                 } else {
-                    (SEQUOIA.text_primary, SEQUOIA.card_bg, w.brushes.card_bg)
+                    (t.text_primary, t.card_bg, w.brushes.card_bg)
                 }
             });
             style
@@ -212,6 +209,10 @@ pub(super) unsafe extern "system" fn wnd_proc(
         }
         WM_DPICHANGED => {
             unsafe { handle_dpi_changed(hwnd, wparam, lparam) };
+            LRESULT(0)
+        }
+        WM_SETTINGCHANGE if theme::is_immersive_color_change(lparam) => {
+            theme::sync_system_theme();
             LRESULT(0)
         }
         WM_COMMAND => {

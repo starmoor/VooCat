@@ -18,8 +18,8 @@ use windows::core::PCWSTR;
 use crate::{
     to_io, to_wide,
     ui::{
-        UiBrushes, UiFonts, apply_window_chrome, center_in_work, cursor_dpi_and_work,
-        init_common_controls, outer_size_for_client, segmented,
+        UiBrushes, UiFonts, apply_fonts_to_tree, apply_window_chrome, center_in_work,
+        cursor_dpi_and_work, init_common_controls, outer_size_for_client, segmented, theme,
     },
 };
 
@@ -125,6 +125,36 @@ pub(crate) fn is_settings_window(hwnd: HWND) -> bool {
     unsafe { GetAncestor(hwnd, GA_ROOTOWNER) }.0 as isize == raw
 }
 
+/// 系统主题或 UI 字体切换时热更新当前打开的设置面板。
+pub(crate) fn refresh_appearance(font_changed: bool) {
+    let raw = SETTINGS_HWND.load(Ordering::Relaxed);
+    if raw == 0 {
+        return;
+    }
+    let hwnd = HWND(raw as *mut core::ffi::c_void);
+    let Some((dpi, swap)) = with_active(|s| {
+        s.brushes = UiBrushes::new();
+        let swap = font_changed.then(|| {
+            let old_h = s.fonts.handles();
+            let next = UiFonts::new(s.dpi);
+            let new_h = next.handles();
+            (std::mem::replace(&mut s.fonts, next), old_h, new_h)
+        });
+        (s.dpi, swap)
+    }) else {
+        return;
+    };
+    // SAFETY: 借用已释放，句柄为当前 UI 线程设置面板。
+    unsafe {
+        if let Some((old_fonts, old_h, new_h)) = swap {
+            apply_fonts_to_tree(hwnd, old_h, new_h, dpi);
+            drop(old_fonts);
+        }
+        theme::apply_tree_control_themes(hwnd);
+        theme::redraw_window_tree(hwnd);
+    }
+}
+
 /// 保证无论正常关闭还是中途出错，窗口先销毁再释放字体/画刷与 ACTIVE 状态，永不锁死设置入口。
 struct DialogGuard {
     hwnd: HWND,
@@ -217,6 +247,7 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
             };
             populate_controls(hwnd, HINSTANCE(instance.0), dpi, handles, view);
         }
+        theme::apply_tree_control_themes(hwnd);
         let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
         let _ = SetForegroundWindow(hwnd);
 

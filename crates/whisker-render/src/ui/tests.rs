@@ -1,20 +1,70 @@
-//! 共享 UI 主题、控件渲染与弹出菜单排版单元测试。
+//! Windows 专属 UI 主题、控件渲染与弹出菜单排版单元测试（可在 macOS 离线执行）。
 
 use crate::text::Font;
 
 use super::{
-    CardSpec, DividerSpec, InputSpec, PanelSurface, SEQUOIA, colorref,
+    CardSpec, DividerSpec, InputSpec, PanelSurface, SEQUOIA, SEQUOIA_DARK, Theme, colorref,
     controls::{
         ButtonKind, ControlState, SegmentedState, ToggleAlign, render_button_frame,
         render_checkbox_frame, render_panel_bg, render_segmented_frame, render_toggle_frame,
     },
-    menu::{MenuLayout, parse_items, render_menu},
+    menu::{
+        DEFAULT_BG_ALPHA, DEFAULT_FONT_SIZE, MAX_FONT_SIZE, MIN_FONT_SIZE, MenuLayout, MenuStyle,
+        parse_items, render_menu,
+    },
 };
 
 #[test]
 fn colorref_packs_rgb_in_win32_order() {
     assert_eq!(colorref([0x12, 0x34, 0x56, 0xFF]), 0x0056_3412);
     assert_eq!(colorref(SEQUOIA.window_bg), 0x00F7_F5F5);
+    assert_eq!(colorref(SEQUOIA_DARK.window_bg), 0x0027_2424);
+}
+
+#[test]
+fn sequoia_light_and_dark_themes_have_expected_polarity() {
+    assert!(!SEQUOIA.is_dark());
+    assert!(SEQUOIA_DARK.is_dark());
+    assert_eq!(Theme::sequoia(false), &SEQUOIA);
+    assert_eq!(Theme::sequoia(true), &SEQUOIA_DARK);
+    assert!(SEQUOIA.text_primary[0] < SEQUOIA.window_bg[0]);
+    assert!(SEQUOIA_DARK.text_primary[0] > SEQUOIA_DARK.window_bg[0]);
+    assert!(SEQUOIA_DARK.card_bg[0] > SEQUOIA_DARK.window_bg[0]);
+    assert!(SEQUOIA_DARK.input_bg[0] < SEQUOIA_DARK.card_bg[0]);
+}
+
+#[test]
+fn menu_style_sanitizes_font_size_and_preserves_defaults() {
+    let def = MenuStyle::default();
+    assert_eq!(def.bg_alpha, DEFAULT_BG_ALPHA);
+    assert_eq!(def.font_size, DEFAULT_FONT_SIZE);
+    assert_eq!(
+        MenuStyle {
+            bg_alpha: 120,
+            font_size: f32::NAN
+        }
+        .sanitized()
+        .font_size,
+        DEFAULT_FONT_SIZE
+    );
+    assert_eq!(
+        MenuStyle {
+            bg_alpha: 120,
+            font_size: 2.0
+        }
+        .sanitized()
+        .font_size,
+        MIN_FONT_SIZE
+    );
+    assert_eq!(
+        MenuStyle {
+            bg_alpha: 120,
+            font_size: 99.0
+        }
+        .sanitized()
+        .font_size,
+        MAX_FONT_SIZE
+    );
 }
 
 #[test]
@@ -35,6 +85,7 @@ fn menu_layout_hit_test_step_and_edge_placement() {
     let items = parse_items(&["[x] 免打扰（固定空白区）", "-", "设置…", "退出 VooCat"]);
     let layout = MenuLayout::compute(&items, &font);
     assert!(layout.has_check_col);
+    assert_eq!(layout.item_h, 26.0);
     assert!(layout.item_rects[1].is_none());
     assert_eq!(layout.first_enabled(), Some(0));
     assert_eq!(layout.last_enabled(), Some(3));
@@ -54,64 +105,117 @@ fn menu_layout_hit_test_step_and_edge_placement() {
     assert!(panel_right <= 1920.0, "panel_right={panel_right}");
     assert!(panel_bottom <= 1080.0, "panel_bottom={panel_bottom}");
 
-    let frame = render_menu(&items, &layout, Some(2), None, &font, 2.0).expect("渲染菜单");
+    let style = MenuStyle::default();
+    let frame =
+        render_menu(&items, &layout, Some(2), None, &font, 2.0, &SEQUOIA, style).expect("渲染菜单");
     let (pw, ph) = layout.pixel_size(2.0);
     assert_eq!((frame.width, frame.height), (pw, ph));
     assert!(frame.rgba.iter().skip(3).step_by(4).any(|&a| a > 200));
 }
 
 #[test]
-fn control_frames_match_exact_pixel_size_at_fractional_dpi() {
+fn menu_font_size_scales_line_height_and_alpha_avoids_shadow_bleed() {
+    let Ok(font) = Font::load_system() else {
+        return;
+    };
+    let items = parse_items(&["设置", "-", "退出"]);
+    let small = MenuLayout::compute_with_style(
+        &items,
+        &font,
+        MenuStyle {
+            bg_alpha: 247,
+            font_size: 10.0,
+        },
+    );
+    let base = MenuLayout::compute(&items, &font);
+    let big = MenuLayout::compute_with_style(
+        &items,
+        &font,
+        MenuStyle {
+            bg_alpha: 247,
+            font_size: 19.5,
+        },
+    );
+    assert_eq!(small.item_h, 20.0);
+    assert_eq!(base.item_h, 26.0);
+    assert_eq!(big.item_h, 39.0);
+    assert!(small.panel.h < base.panel.h && base.panel.h < big.panel.h);
+
+    let style = MenuStyle {
+        bg_alpha: 140,
+        font_size: 13.0,
+    };
+    let frame = render_menu(&items, &base, None, None, &font, 1.0, &SEQUOIA, style)
+        .expect("渲染半透明菜单");
+    // 面板右侧留白处无文字与分隔线，镂空阴影后 alpha 应精准等于 140。
+    let sx = (base.panel.right() - 10.0) as u32;
+    let sy = (base.item_rects[0].unwrap().y + 12.0) as u32;
+    let alpha = frame.rgba[((sy * frame.width + sx) * 4 + 3) as usize];
+    assert!(
+        (alpha as i32 - 140).abs() <= 1,
+        "expected pure alpha ~140 without shadow bleed, got {alpha}"
+    );
+}
+
+#[test]
+fn control_frames_match_exact_pixel_size_in_light_and_dark_themes() {
     let st = ControlState {
         hovered: true,
         checked: true,
         focused: true,
         ..ControlState::default()
     };
-    let btn = render_button_frame(113, 39, 1.5, SEQUOIA.card_bg, ButtonKind::Primary, st).unwrap();
-    assert_eq!((btn.width, btn.height), (113, 39));
+    for theme in [&SEQUOIA, &SEQUOIA_DARK] {
+        let btn = render_button_frame(113, 39, 1.5, theme.card_bg, theme, ButtonKind::Primary, st)
+            .unwrap();
+        assert_eq!((btn.width, btn.height), (113, 39));
 
-    let tog = render_toggle_frame(211, 37, 1.5, SEQUOIA.card_bg, ToggleAlign::Right, st).unwrap();
-    assert_eq!((tog.width, tog.height), (211, 37));
+        let tog = render_toggle_frame(211, 37, 1.5, theme.card_bg, theme, ToggleAlign::Right, st)
+            .unwrap();
+        assert_eq!((tog.width, tog.height), (211, 37));
 
-    let chk = render_checkbox_frame(160, 31, 1.5, SEQUOIA.card_bg, st).unwrap();
-    assert_eq!((chk.width, chk.height), (160, 31));
+        let chk = render_checkbox_frame(160, 31, 1.5, theme.card_bg, theme, st).unwrap();
+        assert_eq!((chk.width, chk.height), (160, 31));
 
-    let seg = render_segmented_frame(
-        245,
-        39,
-        1.5,
-        SEQUOIA.card_bg,
-        SegmentedState {
-            count: 3,
-            selected: 1,
-            hovered: Some(2),
-            pressed: None,
-            focused: true,
-            disabled: false,
-        },
-    )
-    .unwrap();
-    assert_eq!((seg.width, seg.height), (245, 39));
+        let seg = render_segmented_frame(
+            245,
+            39,
+            1.5,
+            theme.card_bg,
+            theme,
+            SegmentedState {
+                count: 3,
+                selected: 1,
+                hovered: Some(2),
+                pressed: None,
+                focused: true,
+                disabled: false,
+            },
+        )
+        .unwrap();
+        assert_eq!((seg.width, seg.height), (245, 39));
 
-    let cards = [CardSpec::new(16.0, 16.0, 260.0, 120.0)];
-    let divs = [DividerSpec {
-        x0: 28.0,
-        x1: 264.0,
-        y: 60.0,
-    }];
-    let inputs = [InputSpec::new(28.0, 74.0, 220.0, 28.0, true, true)];
-    let panel = render_panel_bg(
-        450,
-        240,
-        1.5,
-        &PanelSurface {
-            bg: SEQUOIA.window_bg,
-            cards: &cards,
-            dividers: &divs,
-            inputs: &inputs,
-        },
-    )
-    .unwrap();
-    assert_eq!((panel.width, panel.height), (450, 240));
+        let cards = [CardSpec::new(16.0, 16.0, 260.0, 120.0)];
+        let divs = [DividerSpec {
+            x0: 28.0,
+            x1: 264.0,
+            y: 60.0,
+        }];
+        let inputs = [InputSpec::new(28.0, 74.0, 220.0, 28.0, true, true)];
+        let panel = render_panel_bg(
+            450,
+            240,
+            1.5,
+            theme,
+            &PanelSurface {
+                bg: theme.window_bg,
+                cards: &cards,
+                dividers: &divs,
+                inputs: &inputs,
+            },
+        )
+        .unwrap();
+        assert_eq!((panel.width, panel.height), (450, 240));
+        assert_eq!(&panel.rgba[..3], &theme.window_bg[..3]);
+    }
 }
