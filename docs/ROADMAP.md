@@ -17,7 +17,7 @@
 | R9e | 表现力、情绪与档案底座：坐姿舔毛重做、发呆歪头与真实猫写生、汤姆猫式炸毛与非对称顺毛、三元非对称情绪 `Affect`、年龄/品种与动态活泼度、拆箱翻新 | 进行中 | 动作设计以真实猫行为写生为本（见 `AGENTS.md`）；开发期允许直接调整存档与 mod 结构。已分别于 `dd9872a`（坐姿舔毛重做、非对称顺毛、`MicroId::HeadTilt`）、`3720e92`（三元情绪 `Affect`、年龄/品种与动态活泼度）、`bc7acc6`（拆箱翻新与便签/天线星芒/猫窝落户）完成功能面落地；完整高拱背汤姆猫惊吓剪影与 `LedgeDangle` 窗边重写按用户「先做功能、后续统一微调动作」顺延至后续精修。待 Windows 真机复测。 |
 | R9f | 统一互动道具系统与典型演出：`StageProp` 生命周期与三层渲染、带小桌的完整键盘敲击、独立踩奶动作、小木门退出演出 | 进行中 | 2026-12-16 在现有 `192×288` 整窗契约内完成功能落地：`2208c3d`（统一 `StageProp` 架构与敲键盘透视桌沿/四排键盘）、`c0f9a38`（独立 `Knead` 踩奶与软垫毛毯）、`21ed23d`（`Depart` 小木门退出演出、2 秒硬超时与二次跳过、道具后爪分层修复及 `jump_pose` 控行拆分）；Mac 离线验证通过（683 通过 / 10 离线回环失败 / 2 忽略、双平台 `clippy -D warnings`、`selftest`、`xtask lint` 及 `type`/`knead`/`depart` 出图确认），待 Windows 真机复测。 |
 | R9g | Windows 现代 UI 升级（macOS 15 Sequoia 风格）与 Per-Monitor DPI：右键菜单、开箱输入浮窗、设置面板、调试窗口 | 进行中 | 2026-12-16 严守 ADR-002 / ADR-011（不嵌 WebView、保持单 exe、零新增外部依赖）完成功能落地：`7cff76d`（`whisker-render::ui` 共享 Sequoia 主题/控件、ComCtl32 v6 + PerMonitorV2 清单、`VooCatPopupMenu` 分层自绘弹出菜单）、`6cd5ad7`（开箱输入浮窗与设置面板升级、`VooCatSegmented`/胶囊开关自绘及 `WM_DPICHANGED`）、`c10dd5d`（调试窗口卡片风格、紧凑复选框与 `WM_DPICHANGED` 状态保留）；Mac 离线验证通过（687 通过 / 10 离线回环失败 / 2 忽略、双平台 `clippy -D warnings`、`selftest`、`xtask lint`、`#[allow(` 6→1 及 2x 组件预览图确认），待 Windows 真机复测。 |
-| R10 | macOS 移植：核心与 mod 零改动，补齐 `whisker-platform-mac`（透明置顶窗、状态栏、权限引导、窗口枚举） | 未开始 | 尽量复用 R9g 的 macOS 15 风格视觉规范与自绘语义。 |
+| R10 | macOS 移植：核心与 mod 零改动，补齐 `whisker-platform-mac`（透明置顶窗、状态栏、权限引导、窗口枚举） | 未开始 | 使用 macOS 原生 AppKit 组件（原生菜单、毛玻璃、SF Pro/苹方、深浅色与 IME），不复用 R9g 的软件自绘 UI。 |
 | R11 | 长期陪伴与记忆增强：桌面内联快捷聊天栏、长期记忆分级压缩、每日使用回顾小结、昼夜节律与番茄钟陪伴模式 | 未开始 | 候选细项见 `docs/IDEAS.md`（ID-03/04/05/08/09）。 |
 | R12 | 形象包与工程生态：`mod init` 脚手架与冒烟测试、PNG/声明式动作包扩展、`xtask snapshots`/`lint` 与确定性事件回放 | 未开始 | 候选细项见 `docs/IDEAS.md`（ID-12–17；ID-16 已于 `03b8407`、ID-11/ID-18 已于 `db0ece7` 前置落地；P1 `ID-15` 在 R9e/R9f 渲染改完后优先补齐）。 |
 
@@ -115,13 +115,13 @@
 
 - 严守 ADR-002 / ADR-011（不嵌 WebView、保持单 exe 与低内存、零新增外部依赖），参考 macOS 15（Sequoia）成熟克制的浅色视觉风格（圆角、细描边、柔和投影、分组内嵌卡片、胶囊选中态、清晰开关/分段控件；不做液态玻璃），借助 `tiny-skia` 分层自绘与纯色哑光 `#F5F5F7` 底板，配合 Win11 DWM 浅色标题栏/文字/边框（`DWMWA_USE_IMMERSIVE_DARK_MODE=0`、`DWMWA_CAPTION_COLOR`、`DWMWA_TEXT_COLOR`、`DWMWA_BORDER_COLOR`）与 `DWMWCP_ROUND` 圆角（未启用 Mica/Acrylic 以契合哑光质感并避免伪影；Win10 自动忽略不支持的属性回退），并补齐 Per-Monitor DPI 与 `WM_DPICHANGED` 缩放。
 - 已按使用频率分步落地（待 Windows 真机复测）：
-  - **共享主题、清单与弹出菜单（`7cff76d`）**：跨平台 `whisker-render::ui`（供 R10 macOS 复用）、`voocat` ComCtl32 v6 + PerMonitorV2 清单（`windres` 嵌入）、`VooCatPopupMenu` 分层置顶弹出菜单（双层投影、胶囊悬停态、矢量勾选、键盘导航、边缘翻转、`focus.rs` 排除，异常时回退 `popup_menu_native`）。
+  - **共享主题、清单与弹出菜单（`7cff76d`）**：`whisker-render::ui` 自绘套件（仅归 Windows 使用，后续将隔离出 macOS 产物；R10 不复用）、`voocat` ComCtl32 v6 + PerMonitorV2 清单（`windres` 嵌入）、`VooCatPopupMenu` 分层置顶弹出菜单（双层投影、胶囊悬停态、矢量勾选、键盘导航、边缘翻转、`focus.rs` 排除，异常时回退 `popup_menu_native`）。
   - **开箱输入浮窗与设置面板（`6cd5ad7`）**：`BS_OWNERDRAW` 按钮/胶囊开关子类化与 `VooCatSegmented` 分段控件；开箱浮窗按锚点取 Per-Monitor DPI、保持独立可激活与中文 IME 兼容、第三幕/第四幕动态高度底对齐；设置面板 4 张分组白卡、细分隔线、`cue banner`、焦环、`DM_GETDEFID`、`focus.rs` 排除与 `WM_DPICHANGED` 原位重排保留输入。
   - **调试窗口（`c10dd5d`）**：紧凑圆角复选框、9 组内嵌白卡与 27 个数值输入框描边（含只读日志区白底与禁用覆盖框浅灰底）、显示器感知右上角停靠、滚动区无接缝重绘，以及 `WM_DPICHANGED` 重建保留快照、脏标记、未保存输入、日志与等比滚动位置。
 
 ### R10 macOS 移植
 
-- 核心与 mod 不改即运行，只换平台层。
+- 核心与 mod 不改即运行，只换平台层；辅助 UI（菜单、设置、开箱输入、调试窗）直接采用 macOS 原生 AppKit 组件，不复用 R9g 软件自绘套件。
 
 ### R11 长期陪伴与记忆增强
 

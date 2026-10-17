@@ -139,7 +139,7 @@ cmd_build() {
   if [ "${1:-}" = "--debug" ]; then profile="dev"; out="debug"; fi
   cargo build -q --profile "$profile" --target "$TARGET" -p voocat
   mkdir -p dist
-  cp "target/$TARGET/$out/voocat.exe" "$EXE"
+  cp "${CARGO_TARGET_DIR:-target}/$TARGET/$out/voocat.exe" "$EXE"
   echo "dev: built $EXE $(stat -f '%z' "$EXE") bytes"
 }
 
