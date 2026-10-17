@@ -215,7 +215,9 @@ impl DizzyState {
             dir: sign,
         });
         self.orbit.reset();
-        self.cooldown_until = Some(MonoMs(now.0.saturating_add(dur + ORBIT_COOLDOWN_MS)));
+        self.cooldown_until = Some(MonoMs(
+            now.0.saturating_add(dur).saturating_add(ORBIT_COOLDOWN_MS),
+        ));
     }
 
     pub(super) fn on_cooldown(&self, now: MonoMs) -> bool {
@@ -319,8 +321,12 @@ impl BehaviorState {
     }
 
     /// 显式触发一次晕眩反应（与 `ID-29` 光标绕圈共享同一状态，供后续剧烈甩动反应直接复用）。
+    /// 与 `enter.rs` 切入 `Sleep | Jump | Peek` 时自动清理的口径保持对称，上述三态下直接忽略。
     pub fn trigger_dizzy(&mut self, now: MonoMs, duration_ms: u64, dir: f32) {
-        if self.current == Behavior::Sleep {
+        if matches!(
+            self.current,
+            Behavior::Sleep | Behavior::Jump | Behavior::Peek
+        ) {
             return;
         }
         self.dizzy.trigger(now, duration_ms, dir);

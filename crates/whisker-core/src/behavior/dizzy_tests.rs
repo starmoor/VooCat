@@ -349,4 +349,29 @@ fn dizzy_handles_extreme_coords_and_zero_duration_safely() {
     assert!(pose.dizzy.is_finite() && pose.dizzy_phase.is_finite());
     assert!(h.state.frame_rate_tier() == crate::behavior::FrameRateTier::Full60);
     assert!(h.state.has_heading());
+
+    // duration_ms 接近或等于 u64::MAX 时不应在内层加法溢出，且冷却水位饱和至 u64::MAX。
+    for dur in [u64::MAX, u64::MAX - 1] {
+        let mut big = Harness::new(1.0);
+        big.state.trigger_dizzy(MonoMs(big.now), dur, 1.0);
+        assert!(big.state.is_dizzy());
+        big.step_cursor(None, 250);
+        let p = big.state.pose(MonoMs(big.now), &Pose::default());
+        assert!(p.dizzy.is_finite() && p.dizzy_phase.is_finite());
+        big.state.clear_dizzy();
+        big.orbit(3.0, 64, 64.0, 33, 1.0);
+        assert!(
+            !big.state.is_dizzy(),
+            "dur={dur} 饱和冷却期内不应立刻复触发"
+        );
+    }
+
+    // 显式触发与 enter.rs 清理口径对称：Sleep / Jump / Peek 下直接忽略。
+    for blocked in [Behavior::Sleep, Behavior::Jump, Behavior::Peek] {
+        let mut b = Harness::new(1.0);
+        b.state.current = blocked;
+        b.state.trigger_dizzy(MonoMs(b.now), DIZZY_DEFAULT_MS, 1.0);
+        assert!(!b.state.is_dizzy(), "{blocked:?} 不应允许显式触发晕眩");
+        assert!(b.state.take_flavor_cue().is_none());
+    }
 }
