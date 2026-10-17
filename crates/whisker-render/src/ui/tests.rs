@@ -1,6 +1,8 @@
 //! Windows 专属 UI 主题、控件渲染与弹出菜单排版单元测试（可在 macOS 离线执行）。
 
-use crate::text::Font;
+use std::io::ErrorKind;
+
+use crate::text::{self, Font};
 
 use super::{
     CardSpec, DividerSpec, InputSpec, PanelSurface, SEQUOIA, SEQUOIA_DARK, Theme, colorref,
@@ -9,8 +11,8 @@ use super::{
         render_checkbox_frame, render_panel_bg, render_segmented_frame, render_toggle_frame,
     },
     menu::{
-        DEFAULT_BG_ALPHA, DEFAULT_FONT_SIZE, MAX_FONT_SIZE, MIN_FONT_SIZE, MenuLayout, MenuStyle,
-        parse_items, render_menu,
+        DEFAULT_BG_ALPHA, DEFAULT_FONT_SIZE, MAX_FONT_SIZE, MIN_FONT_SIZE, MenuLayout, MenuRender,
+        MenuStyle, parse_items, render_menu,
     },
 };
 
@@ -106,8 +108,19 @@ fn menu_layout_hit_test_step_and_edge_placement() {
     assert!(panel_bottom <= 1080.0, "panel_bottom={panel_bottom}");
 
     let style = MenuStyle::default();
-    let frame =
-        render_menu(&items, &layout, Some(2), None, &font, 2.0, &SEQUOIA, style).expect("渲染菜单");
+    let frame = render_menu(
+        &items,
+        &layout,
+        &font,
+        MenuRender {
+            hovered: Some(2),
+            pressed: None,
+            scale: 2.0,
+            theme: &SEQUOIA,
+            style,
+        },
+    )
+    .expect("渲染菜单");
     let (pw, ph) = layout.pixel_size(2.0);
     assert_eq!((frame.width, frame.height), (pw, ph));
     assert!(frame.rgba.iter().skip(3).step_by(4).any(|&a| a > 200));
@@ -145,8 +158,19 @@ fn menu_font_size_scales_line_height_and_alpha_avoids_shadow_bleed() {
         bg_alpha: 140,
         font_size: 13.0,
     };
-    let frame = render_menu(&items, &base, None, None, &font, 1.0, &SEQUOIA, style)
-        .expect("渲染半透明菜单");
+    let frame = render_menu(
+        &items,
+        &base,
+        &font,
+        MenuRender {
+            hovered: None,
+            pressed: None,
+            scale: 1.0,
+            theme: &SEQUOIA,
+            style,
+        },
+    )
+    .expect("渲染半透明菜单");
     // 面板右侧留白处无文字与分隔线，镂空阴影后 alpha 应精准等于 140。
     let sx = (base.panel.right() - 10.0) as u32;
     let sy = (base.item_rects[0].unwrap().y + 12.0) as u32;
@@ -217,5 +241,37 @@ fn control_frames_match_exact_pixel_size_in_light_and_dark_themes() {
         .unwrap();
         assert_eq!((panel.width, panel.height), (450, 240));
         assert_eq!(&panel.rgba[..3], &theme.window_bg[..3]);
+    }
+}
+
+#[test]
+fn open_owned_enforces_limit_type_and_isolation() {
+    let kind = |p: &str, max| Font::open_owned(p, 0, max).err().map(|e| e.kind());
+    let dir = std::env::temp_dir();
+    assert_eq!(
+        kind(&dir.to_string_lossy(), 64),
+        Some(ErrorKind::InvalidInput)
+    );
+    let tmp = dir.join(format!("voocat_font_test_{}.ttf", std::process::id()));
+    let s = tmp.to_string_lossy();
+    std::fs::write(&tmp, [0u8; 32]).unwrap();
+    let res = (kind(&s, 16), kind(&s, 64));
+    let _ = std::fs::remove_file(&tmp);
+    assert_eq!(res, (Some(ErrorKind::InvalidData), Some(ErrorKind::Other)));
+    let cap = 2 << 20;
+    let src = [
+        "/System/Library/Fonts/Geneva.ttf",
+        "/System/Library/Fonts/Supplemental/Arial.ttf",
+        r"C:\Windows\Fonts\arial.ttf",
+    ]
+    .into_iter()
+    .find(|p| std::fs::metadata(p).is_ok_and(|m| m.len() <= cap));
+    if let Some(src) = src {
+        std::fs::copy(src, &tmp).unwrap();
+        let font = Font::open_owned(&s, 0, cap);
+        let _ = std::fs::write(&tmp, [0u8; 16]);
+        let _ = std::fs::remove_file(&tmp);
+        let font = font.expect("读入受限字体副本");
+        assert!(text::layout(&font, 12.0, "A", 100.0).width > 0.0);
     }
 }

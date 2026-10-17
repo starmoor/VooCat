@@ -189,7 +189,7 @@ pub(crate) fn broadcast_appearance_change(font_changed: bool) {
     menu::refresh_appearance();
 }
 
-/// 进程退出前释放私有字体注册与 `mmap` 菜单字体（须在所有 UI 窗口销毁后调用）。
+/// 进程退出前释放私有字体注册与缓存的菜单字体（须在所有 UI 窗口销毁后调用）。
 pub(crate) fn cleanup() {
     fonts::cleanup();
 }
@@ -514,7 +514,7 @@ pub(crate) fn work_area_for_point(x: i32, y: i32) -> RECT {
     }
 }
 
-/// 使用当前激活的 `mmap` UI 字体执行回调；若缺少可用字体则返回 `None`。
+/// 使用当前激活的 UI 字体执行回调；若缺少可用字体则返回 `None`。
 pub(crate) fn with_ui_font<R>(f: impl FnOnce(&Font) -> R) -> Option<R> {
     fonts::with_menu_font(f)
 }

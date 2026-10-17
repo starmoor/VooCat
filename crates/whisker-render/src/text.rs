@@ -1,7 +1,7 @@
 //! 文字：用系统字体把一段话排成行再栅格化。逐字符排版，中文够用，不做连写与复杂断词。
 //! 栅格化按画布的像素缩放来做，所以放大后边缘依然清晰。
 
-use std::io;
+use std::io::{self, ErrorKind, Read};
 
 use ab_glyph::{Font as _, FontRef, PxScale, ScaleFont};
 use memmap2::{Mmap, MmapOptions};
@@ -9,29 +9,66 @@ use tiny_skia::{Color, Pixmap, Transform};
 
 use crate::canvas::Canvas;
 
+enum FontData {
+    /// 只读系统字体的内存映射（如微软雅黑 18.8 MB），按需换入并与他进程共享文件页。
+    Mmap(Mmap),
+    /// 读入堆内存的不可变字节副本，用于用户可写目录，避免 `mmap` 期间原地覆写触发 UB。
+    Owned(Vec<u8>),
+}
+
 pub struct Font {
-    /// 字体文件的内存映射。微软雅黑有 18.8 MB，整份读进堆里一只猫白占 20 MB；
-    /// 映射之后只有真正读到的页占内存，而且是与别的进程共享的文件页。
-    data: Mmap,
+    data: FontData,
     /// ttc 合集里第几个字面，普通字体是 0。
     index: u32,
 }
 
 impl Font {
-    /// 打开字体文件。`index` 是 ttc 合集里第几个字面，普通字体填 0。
+    /// 以内存映射打开只读系统字体。`index` 是 ttc 合集里第几个字面，普通字体填 0。
     pub fn open(path: &str, index: u32) -> io::Result<Font> {
         let file = std::fs::File::open(path)?;
-        // SAFETY: 映射期间文件不能被改写。候选表里只有系统字体目录，普通用户写不了；
-        // 系统更新字体是换文件而不是原地改，旧映射看到的还是旧内容。
+        // SAFETY: 调用方须保证文件位于只读系统字体目录且映射期间不会被原地改写；
+        // 系统更新字体是换文件而非原地覆写。用户可写目录请改用 `Font::open_owned`。
         let data = unsafe { MmapOptions::new().map(&file)? };
-        FontRef::try_from_slice_and_index(&data, index)
+        Self::from_data(FontData::Mmap(data), path, index)
+    }
+
+    /// 带体积上限地将字体文件完整读入堆内存，适用于用户可写目录（不依赖 `mmap` 不可变前提）。
+    pub fn open_owned(path: &str, index: u32, max_bytes: u64) -> io::Result<Font> {
+        let file = std::fs::File::open(path)?;
+        let meta = file.metadata()?;
+        if !meta.is_file() {
+            return Err(io::Error::new(ErrorKind::InvalidInput, "不是普通文件"));
+        }
+        let too_big = || io::Error::new(ErrorKind::InvalidData, format!("超过上限 {max_bytes}B"));
+        if meta.len() > max_bytes {
+            return Err(too_big());
+        }
+        let mut buf = Vec::with_capacity(meta.len().min(max_bytes).min(64 << 20) as usize);
+        let mut limited = file.take(max_bytes.saturating_add(1));
+        limited.read_to_end(&mut buf)?;
+        if buf.len() as u64 > max_bytes {
+            return Err(too_big());
+        }
+        Self::from_data(FontData::Owned(buf), path, index)
+    }
+
+    fn from_data(data: FontData, path: &str, index: u32) -> io::Result<Font> {
+        let f = Font { data, index };
+        FontRef::try_from_slice_and_index(f.bytes(), index)
             .map_err(|e| io::Error::other(format!("{path} 解析不出字面：{e}")))?;
-        Ok(Font { data, index })
+        Ok(f)
+    }
+
+    fn bytes(&self) -> &[u8] {
+        match &self.data {
+            FontData::Mmap(m) => m,
+            FontData::Owned(v) => v,
+        }
     }
 
     /// 此刻的字面。打开时验过，重建只读一遍表目录。
     fn font(&self) -> FontRef<'_> {
-        FontRef::try_from_slice_and_index(&self.data, self.index).expect("打开时验证过字面")
+        FontRef::try_from_slice_and_index(self.bytes(), self.index).expect("打开时验证过字面")
     }
 
     /// 按候选表找第一个能加载的中文字体。Windows 是微软雅黑，macOS 是冬青黑体或苹方。

@@ -64,61 +64,59 @@ thread_local! {
     static FONT_CHOICES: RefCell<Vec<FontChoice>> = const { RefCell::new(Vec::new()) };
 }
 
-#[allow(clippy::too_many_arguments)]
-unsafe fn spawn_static(
+#[derive(Clone, Copy)]
+struct PaneCtx {
     pane: HWND,
     inst: HINSTANCE,
-    font: HFONT,
     dpi: i32,
-    text: &str,
-    extra: u32,
-    rect: (i32, i32, i32, i32),
-    id: i32,
-) -> HWND {
-    let spec = ChildSpec {
-        class: "STATIC",
-        text,
-        style: WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | SS_NOPREFIX_VAL | extra),
-        x: rect.0,
-        y: rect.1,
-        w: rect.2,
-        h: rect.3,
-        id,
-    };
-    unsafe { spawn_child(pane, inst, font, dpi, &spec) }
 }
 
-unsafe fn spawn_btn(
-    pane: HWND,
-    inst: HINSTANCE,
-    font: HFONT,
-    dpi: i32,
-    text: &str,
-    rect: (i32, i32, i32, i32),
-    id: i32,
-) -> HWND {
-    let spec = ChildSpec {
-        class: "BUTTON",
-        text,
-        style: WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | BS_OWNERDRAW as u32),
-        x: rect.0,
-        y: rect.1,
-        w: rect.2,
-        h: rect.3,
-        id,
-    };
-    let h = unsafe { spawn_child(pane, inst, font, dpi, &spec) };
-    unsafe {
-        widgets::attach_widget(
-            h,
-            WidgetKind::Push {
-                kind: ButtonKind::Secondary,
-                bg: SurfaceRole::Card,
-            },
-            false,
-        );
+impl PaneCtx {
+    unsafe fn static_text(
+        self,
+        font: HFONT,
+        text: &str,
+        extra: u32,
+        r: (i32, i32, i32, i32),
+        id: i32,
+    ) -> HWND {
+        let spec = ChildSpec {
+            class: "STATIC",
+            text,
+            style: WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | SS_NOPREFIX_VAL | extra),
+            x: r.0,
+            y: r.1,
+            w: r.2,
+            h: r.3,
+            id,
+        };
+        unsafe { spawn_child(self.pane, self.inst, font, self.dpi, &spec) }
     }
-    h
+
+    unsafe fn btn(self, font: HFONT, text: &str, r: (i32, i32, i32, i32), id: i32) -> HWND {
+        let spec = ChildSpec {
+            class: "BUTTON",
+            text,
+            style: WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | BS_OWNERDRAW as u32),
+            x: r.0,
+            y: r.1,
+            w: r.2,
+            h: r.3,
+            id,
+        };
+        let h = unsafe { spawn_child(self.pane, self.inst, font, self.dpi, &spec) };
+        unsafe {
+            widgets::attach_widget(
+                h,
+                WidgetKind::Push {
+                    kind: ButtonKind::Secondary,
+                    bg: SurfaceRole::Card,
+                },
+                false,
+            );
+        }
+        h
+    }
 }
 
 /// 在滚动视口底部构建临时 UI 调参卡片内的全部子控件。
@@ -128,49 +126,27 @@ pub(super) unsafe fn build(
     fonts: &UiFonts,
     dpi: i32,
 ) -> UiTuningCtrls {
+    let ctx = PaneCtx { pane, inst, dpi };
     let body = fonts.caption;
     let bold = fonts.section;
     unsafe {
-        spawn_static(
-            pane,
-            inst,
+        ctx.static_text(
             bold,
-            dpi,
             "临时 UI 调参（仅内存，不写入设置）",
             SS_CENTERIMAGE_VAL,
             (20, 636, 340, 18),
             0,
         );
-        let theme_status = spawn_static(
-            pane,
-            inst,
+        let theme_status = ctx.static_text(
             body,
-            dpi,
             "",
             SS_CENTERIMAGE_VAL | SS_RIGHT_VAL,
             (580, 636, 210, 18),
             ID_UI_THEME_STATUS,
         );
-        spawn_btn(
-            pane,
-            inst,
-            body,
-            dpi,
-            "恢复默认",
-            (806, 634, 78, 22),
-            ID_UI_RESET,
-        );
+        ctx.btn(body, "恢复默认", (806, 634, 78, 22), ID_UI_RESET);
 
-        spawn_static(
-            pane,
-            inst,
-            body,
-            dpi,
-            "UI 字体",
-            SS_CENTERIMAGE_VAL,
-            (20, 664, 48, 20),
-            0,
-        );
+        ctx.static_text(body, "UI 字体", SS_CENTERIMAGE_VAL, (20, 664, 48, 20), 0);
         let combo_spec = ChildSpec {
             class: "COMBOBOX",
             text: "",
@@ -184,100 +160,39 @@ pub(super) unsafe fn build(
             id: ID_UI_FONT_COMBO,
         };
         let font_combo = spawn_child(pane, inst, body, dpi, &combo_spec);
-        spawn_btn(
-            pane,
-            inst,
-            body,
-            dpi,
-            "刷新",
-            (368, 663, 48, 22),
-            ID_UI_FONT_REFRESH,
-        );
+        ctx.btn(body, "刷新", (368, 663, 48, 22), ID_UI_FONT_REFRESH);
 
-        spawn_static(
-            pane,
-            inst,
+        ctx.static_text(
             body,
-            dpi,
             "菜单不透明度",
             SS_CENTERIMAGE_VAL,
             (434, 664, 80, 20),
             0,
         );
-        spawn_btn(
-            pane,
-            inst,
+        ctx.btn(body, "−", (518, 663, 24, 22), ID_UI_ALPHA_DEC);
+        let alpha_val = ctx.static_text(
             body,
-            dpi,
-            "−",
-            (518, 663, 24, 22),
-            ID_UI_ALPHA_DEC,
-        );
-        let alpha_val = spawn_static(
-            pane,
-            inst,
-            body,
-            dpi,
             "",
             SS_CENTERIMAGE_VAL | SS_CENTER_VAL,
             (544, 664, 96, 20),
             ID_UI_ALPHA_VAL,
         );
-        spawn_btn(
-            pane,
-            inst,
-            body,
-            dpi,
-            "+",
-            (642, 663, 24, 22),
-            ID_UI_ALPHA_INC,
-        );
+        ctx.btn(body, "+", (642, 663, 24, 22), ID_UI_ALPHA_INC);
 
-        spawn_static(
-            pane,
-            inst,
+        ctx.static_text(body, "菜单字号", SS_CENTERIMAGE_VAL, (686, 664, 54, 20), 0);
+        ctx.btn(body, "−", (744, 663, 24, 22), ID_UI_SIZE_DEC);
+        let size_val = ctx.static_text(
             body,
-            dpi,
-            "菜单字号",
-            SS_CENTERIMAGE_VAL,
-            (686, 664, 54, 20),
-            0,
-        );
-        spawn_btn(
-            pane,
-            inst,
-            body,
-            dpi,
-            "−",
-            (744, 663, 24, 22),
-            ID_UI_SIZE_DEC,
-        );
-        let size_val = spawn_static(
-            pane,
-            inst,
-            body,
-            dpi,
             "",
             SS_CENTERIMAGE_VAL | SS_CENTER_VAL,
             (770, 664, 58, 20),
             ID_UI_SIZE_VAL,
         );
-        spawn_btn(
-            pane,
-            inst,
-            body,
-            dpi,
-            "+",
-            (830, 663, 24, 22),
-            ID_UI_SIZE_INC,
-        );
+        ctx.btn(body, "+", (830, 663, 24, 22), ID_UI_SIZE_INC);
 
-        spawn_static(
-            pane,
-            inst,
+        ctx.static_text(
             body,
-            dpi,
-            "字体扫描系统候选与 %VOOCAT_HOME%\\fonts\\（FR_PRIVATE + mmap），不改气泡 app.font；菜单仅调纯 alpha。",
+            "字体扫描系统候选与 %VOOCAT_HOME%\\fonts\\（FR_PRIVATE，系统目录 mmap / 用户目录安全读入），不改气泡 app.font；菜单仅调纯 alpha。",
             0,
             (20, 691, 864, 16),
             ID_HINT,

@@ -285,20 +285,26 @@ impl MenuLayout {
     }
 }
 
+/// 弹出菜单渲染参数（收拢交互态、缩放、主题与样式）。
+#[derive(Debug, Clone, Copy)]
+pub struct MenuRender<'a> {
+    pub hovered: Option<usize>,
+    pub pressed: Option<usize>,
+    pub scale: f32,
+    pub theme: &'a Theme,
+    pub style: MenuStyle,
+}
+
 /// 渲染 macOS 15 弹出菜单（外扩镂空投影、纯 alpha 半透明圆角底板、内高光细边、分隔线与胶囊选中态）。
-#[allow(clippy::too_many_arguments)]
 pub fn render_menu(
     items: &[MenuItem<'_>],
     layout: &MenuLayout,
-    hovered: Option<usize>,
-    pressed: Option<usize>,
     font: &Font,
-    scale: f32,
-    theme: &Theme,
-    style: MenuStyle,
+    opts: MenuRender<'_>,
 ) -> Option<Frame> {
-    let s = safe_scale(scale);
-    let st = style.sanitized();
+    let s = safe_scale(opts.scale);
+    let st = opts.style.sanitized();
+    let theme = opts.theme;
     let dark = theme.is_dark();
     let (pw, ph) = layout.pixel_size(s);
     let mut cv = Canvas::new_pixels(pw, ph, s)?;
@@ -361,8 +367,8 @@ pub fn render_menu(
         let Some(rect) = layout.item_rects.get(idx).copied().flatten() else {
             continue;
         };
-        let is_pressed = pressed == Some(idx);
-        let is_hovered = hovered == Some(idx);
+        let is_pressed = opts.pressed == Some(idx);
+        let is_hovered = opts.hovered == Some(idx);
         let active = is_hovered || is_pressed;
         if active {
             let pill = if is_pressed {

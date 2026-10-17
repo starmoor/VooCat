@@ -8,7 +8,8 @@ use std::{
 };
 
 use whisker_render::ui::menu::{
-    DEFAULT_BG_ALPHA, DEFAULT_FONT_SIZE, MenuItem, MenuLayout, MenuStyle, parse_items, render_menu,
+    DEFAULT_BG_ALPHA, DEFAULT_FONT_SIZE, MenuItem, MenuLayout, MenuRender, MenuStyle, parse_items,
+    render_menu,
 };
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
@@ -73,9 +74,18 @@ pub(crate) fn is_menu_window(hwnd: HWND) -> bool {
     raw != 0 && !hwnd.is_invalid() && hwnd.0 as isize == raw
 }
 
-/// 主题或外观变更时标记当前打开的弹出菜单在下一轮消息后重绘。
+/// 主题或外观变更时标记当前打开的弹出菜单重绘，并投递 `WM_NULL` 唤醒 `GetMessageW`。
 pub(crate) fn refresh_appearance() {
-    with_menu(|m| m.needs_redraw = true);
+    let hwnd = with_menu(|m| {
+        m.needs_redraw = true;
+        m.hwnd
+    });
+    if let Some(hwnd) = hwnd.filter(|h| !h.is_invalid()) {
+        // SAFETY: `hwnd` 为当前活跃弹出菜单句柄，投递 `WM_NULL` 仅用于唤醒消息循环。
+        unsafe {
+            let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
+        }
+    }
 }
 
 struct OwnedItem {
@@ -122,19 +132,14 @@ impl MenuState {
         let borrowed = self.borrowed_items();
         let cur_theme = theme::current();
         let style = self.style;
-        let frame = with_ui_font(|font| {
-            render_menu(
-                &borrowed,
-                &self.layout,
-                self.hovered,
-                self.pressed,
-                font,
-                self.scale,
-                cur_theme,
-                style,
-            )
-        })
-        .flatten();
+        let opts = MenuRender {
+            hovered: self.hovered,
+            pressed: self.pressed,
+            scale: self.scale,
+            theme: cur_theme,
+            style,
+        };
+        let frame = with_ui_font(|font| render_menu(&borrowed, &self.layout, font, opts)).flatten();
         if let Some(frame) = frame {
             // SAFETY: mem_dc 与 bits 在 MenuGuard 存活期间有效且尺寸与 layout.pixel_size(scale) 一致。
             let _ = unsafe { present_layered(self.hwnd, self.mem_dc, self.bits, &frame, None) };
@@ -234,7 +239,14 @@ pub(crate) fn popup(owner: HWND, raw_items: &[&str]) -> io::Result<Option<Option
     let cur_theme = theme::current();
     let prepared = with_ui_font(|font| {
         let layout = MenuLayout::compute_with_style(&parsed, font, style);
-        let initial = render_menu(&parsed, &layout, None, None, font, scale, cur_theme, style)?;
+        let opts = MenuRender {
+            hovered: None,
+            pressed: None,
+            scale,
+            theme: cur_theme,
+            style,
+        };
+        let initial = render_menu(&parsed, &layout, font, opts)?;
         Some((layout, initial))
     })
     .flatten();
@@ -464,7 +476,7 @@ unsafe fn menu_wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
         }
         WM_SETTINGCHANGE if theme::is_immersive_color_change(lparam) => {
             theme::sync_system_theme();
-            with_menu(|m| m.needs_redraw = true);
+            refresh_appearance();
             LRESULT(0)
         }
         WM_CANCELMODE => {

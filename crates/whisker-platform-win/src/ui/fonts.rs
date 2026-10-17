@@ -1,4 +1,4 @@
-//! Windows UI 字体方案 A（纯内存临时切换）：扫描系统候选字体与 `%VOOCAT_HOME%\fonts\`，通过 `FR_PRIVATE` + `mmap` 实时切换。
+//! Windows UI 字体方案 A（纯内存临时切换）：扫描系统候选字体与 `%VOOCAT_HOME%\fonts\`，经 `FR_PRIVATE` 与系统目录 `mmap` / 用户目录受限读入实时切换。
 //! 仅作用于原生 Win32 控件与自绘弹出菜单，不安装到系统，也不改动猫头顶气泡的 `app.font`；任何失败均回退 `Microsoft YaHei UI`。
 
 use std::{
@@ -37,6 +37,10 @@ const CANDIDATE_FAMILIES: [&str; 5] = [
     "MiSans",
 ];
 const FONTS_REG_KEY: PCWSTR = w!("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts");
+const MAX_OWNED_FONT_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_CUSTOM_FONTS: usize = 64;
+const MAX_CUSTOM_SCAN_ENTRIES: usize = 512;
+const LF_FACESIZE_MAX: usize = 31;
 
 /// 字体候选来源。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -89,7 +93,7 @@ impl Drop for PrivateFontGuard {
 struct FontManager {
     active_face: String,
     active_key: String,
-    /// 自绘菜单使用的 `mmap` 字体缓存；`None` 表示尚未惰性加载。
+    /// 自绘菜单使用的字体缓存；`None` 表示尚未惰性加载。
     menu_font: Option<Option<Font>>,
     private_guard: Option<PrivateFontGuard>,
 }
@@ -123,7 +127,7 @@ pub(crate) fn active_key() -> String {
         .unwrap_or_else(|_| DEFAULT_KEY.to_string())
 }
 
-/// 使用当前缓存的 `mmap` 菜单字体执行回调；若尚未加载则惰性加载系统默认字体。
+/// 使用当前缓存的菜单字体执行回调；若尚未加载则惰性加载系统默认字体。
 pub(crate) fn with_menu_font<R>(f: impl FnOnce(&Font) -> R) -> Option<R> {
     FONT_MGR
         .try_with(|cell| {
@@ -178,19 +182,17 @@ fn scan_custom_dir(out: &mut Vec<FontChoice>) {
         return;
     };
     let mut files: Vec<(String, PathBuf)> = Vec::new();
-    for entry in entries.flatten() {
+    for entry in entries.flatten().take(MAX_CUSTOM_SCAN_ENTRIES) {
+        if files.len() >= MAX_CUSTOM_FONTS {
+            break;
+        }
         let path = entry.path();
-        if !is_supported_font_ext(&path) {
+        if !is_supported_font_ext(&path)
+            || !entry.metadata().is_ok_and(|m| m.is_file() && m.len() > 0)
+        {
             continue;
         }
-        let Ok(meta) = entry.metadata() else {
-            continue;
-        };
-        if !meta.is_file() || meta.len() == 0 {
-            continue;
-        }
-        let name = entry.file_name().to_string_lossy().into_owned();
-        files.push((name, path));
+        files.push((entry.file_name().to_string_lossy().into_owned(), path));
     }
     files.sort_by_key(|(name, _)| name.to_ascii_lowercase());
     for (filename, path) in files {
@@ -244,7 +246,7 @@ pub(crate) fn reset_default() {
     }
 }
 
-/// 退出清理：卸载私有字体并解除菜单字体 `mmap` 映射（须在所有 UI 窗口销毁后调用）。
+/// 退出清理：卸载私有字体并释放缓存的菜单字体（须在所有 UI 窗口销毁后调用）。
 pub(crate) fn cleanup() {
     let _ = FONT_MGR.try_with(|cell| {
         if let Ok(mut mgr) = cell.try_borrow_mut() {
@@ -278,7 +280,7 @@ fn commit_font(
             (old_font, old_guard)
         })
         .ok();
-    // 先让所有窗口换上新 HFONT 并丢弃旧 UiFonts，再 RemoveFontResourceExW 与解除旧 mmap。
+    // 先让所有窗口换上新 HFONT 并丢弃旧 UiFonts，再 RemoveFontResourceExW 与释放旧菜单字体。
     super::broadcast_appearance_change(true);
     drop(old);
 }
@@ -301,32 +303,19 @@ fn prepare_font(choice: &FontChoice) -> Result<PreparedFont, String> {
             format!("已恢复默认字体：{DEFAULT_FACE}"),
         )),
         FontSource::System { face, path, index } => {
-            if !is_family_installed(face) {
-                return Err(format!("系统未安装 {face}"));
-            }
-            match path {
-                Some(p) => {
-                    let s = p
-                        .to_str()
-                        .ok_or_else(|| "字体路径含无效 UTF-8".to_string())?;
-                    let font =
-                        Font::open(s, *index).map_err(|e| format!("mmap 菜单字体失败：{e}"))?;
-                    Ok((
-                        face.clone(),
-                        choice.key.clone(),
-                        Some(font),
-                        None,
-                        format!("已切换字体：{face}"),
-                    ))
-                }
-                None => Ok((
-                    face.clone(),
-                    choice.key.clone(),
+            let resolved = resolve_gdi_face(&enum_installed_families(), face)
+                .ok_or_else(|| format!("系统未安装 {face}"))?;
+            let (menu_font, note) = match path {
+                Some(p) => (
+                    Some(open_menu_font(p, *index, true)?),
+                    format!("已切换字体：{face}"),
+                ),
+                None => (
                     Font::load_system().ok(),
-                    None,
                     format!("已切换原生控件字体：{face}（未定位到文件，菜单沿用系统默认）"),
-                )),
-            }
+                ),
+            };
+            Ok((resolved, choice.key.clone(), menu_font, None, note))
         }
         FontSource::Custom {
             face,
@@ -334,10 +323,10 @@ fn prepare_font(choice: &FontChoice) -> Result<PreparedFont, String> {
             path,
             index,
         } => {
+            let font = open_menu_font(path, *index, false)?;
             let s = path
                 .to_str()
                 .ok_or_else(|| "字体路径含无效 UTF-8".to_string())?;
-            let font = Font::open(s, *index).map_err(|e| format!("无法解析字体：{e}"))?;
             let wide_path = to_wide(s);
             // SAFETY: `wide_path` 以 NUL 结尾，`FR_PRIVATE` 仅对当前进程可见且不写入系统字体。
             let added = unsafe { AddFontResourceExW(PCWSTR(wide_path.as_ptr()), FR_PRIVATE, None) };
@@ -345,15 +334,14 @@ fn prepare_font(choice: &FontChoice) -> Result<PreparedFont, String> {
                 return Err("AddFontResourceExW 注册失败".to_string());
             }
             let guard = PrivateFontGuard { wide_path };
-            let resolved = if is_family_installed(face) {
-                face.clone()
-            } else if let Some(alt) = alt_face
-                && is_family_installed(alt)
-            {
-                alt.clone()
-            } else {
-                return Err(format!("GDI 未识别族名 {face}"));
-            };
+            let installed = enum_installed_families();
+            let resolved = resolve_gdi_face(&installed, face)
+                .or_else(|| {
+                    alt_face
+                        .as_deref()
+                        .and_then(|alt| resolve_gdi_face(&installed, alt))
+                })
+                .ok_or_else(|| format!("GDI 未识别族名 {face}"))?;
             Ok((
                 resolved.clone(),
                 choice.key.clone(),
@@ -392,8 +380,13 @@ fn enum_installed_families() -> HashSet<String> {
     set
 }
 
-fn is_family_installed(face: &str) -> bool {
-    enum_installed_families().contains(&face.to_ascii_lowercase())
+/// 按 `LOGFONTW::lfFaceName` 上限（31 个 UTF-16 码元）截断后匹配已安装族名。
+fn resolve_gdi_face(installed: &HashSet<String>, face: &str) -> Option<String> {
+    let units: Vec<u16> = face.encode_utf16().take(LF_FACESIZE_MAX).collect();
+    let truncated = String::from_utf16_lossy(&units);
+    installed
+        .contains(&truncated.to_ascii_lowercase())
+        .then_some(truncated)
 }
 
 unsafe extern "system" fn enum_font_cb(
@@ -420,11 +413,42 @@ unsafe extern "system" fn enum_font_cb(
     1
 }
 
-fn read_registry_fonts() -> Vec<(String, PathBuf)> {
-    let win_fonts = env::var_os("WINDIR")
+fn system_fonts_dir() -> PathBuf {
+    env::var_os("WINDIR")
         .filter(|v| !v.is_empty())
         .map(|v| PathBuf::from(v).join("Fonts"))
-        .unwrap_or_else(|| PathBuf::from(r"C:\Windows\Fonts"));
+        .unwrap_or_else(|| PathBuf::from(r"C:\Windows\Fonts"))
+}
+
+/// 仅允许对只读系统字体目录（`%WINDIR%\Fonts`）走 `mmap`；规范化失败时保守回退读入。
+fn is_in_system_fonts_dir(path: &Path) -> bool {
+    let (Ok(file), Ok(dir)) = (fs::canonicalize(path), fs::canonicalize(system_fonts_dir())) else {
+        return false;
+    };
+    let mut fc = file.components();
+    dir.components().all(|dc| {
+        fc.next().is_some_and(|c| {
+            c.as_os_str()
+                .to_string_lossy()
+                .eq_ignore_ascii_case(&dc.as_os_str().to_string_lossy())
+        })
+    }) && fc.next().is_some()
+}
+
+fn open_menu_font(path: &Path, index: u32, allow_mmap: bool) -> Result<Font, String> {
+    let s = path
+        .to_str()
+        .ok_or_else(|| "字体路径含无效 UTF-8".to_string())?;
+    let res = if allow_mmap && is_in_system_fonts_dir(path) {
+        Font::open(s, index)
+    } else {
+        Font::open_owned(s, index, MAX_OWNED_FONT_BYTES)
+    };
+    res.map_err(|e| format!("加载菜单字体失败：{e}"))
+}
+
+fn read_registry_fonts() -> Vec<(String, PathBuf)> {
+    let win_fonts = system_fonts_dir();
     let mut out = Vec::new();
     for root in [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE] {
         read_registry_fonts_from(root, &win_fonts, &mut out);
