@@ -3,7 +3,9 @@
 use std::io;
 
 use whisker_core::{
-    behavior::{ActionPayload, Behavior, GroomStyle, MicroId, sample_preview_pose},
+    behavior::{
+        ActionPayload, Behavior, GroomStyle, MicroId, sample_preview_dizzy, sample_preview_pose,
+    },
     pose::{BodyMode, Collar, Emotion, LandingSurface, Pose, Prop},
 };
 
@@ -21,6 +23,7 @@ pub(super) fn default_span_secs(name: &str) -> f32 {
         "type" => 0.90,
         "knead" => 1.90,
         "depart" => 1.35,
+        "dizzy" => 2.4,
         _ => 1.0,
     }
 }
@@ -358,11 +361,16 @@ pub(super) fn named_pose(name: &str, t_sec: Option<f32>) -> io::Result<Pose> {
             2400,
             None,
         ),
+        "dizzy" => {
+            let mut p = sample_preview_dizzy(t_sec.unwrap_or(0.95));
+            p.collar = Collar::FishTag;
+            p
+        }
         other => {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!(
-                    "未知姿态 {other}，可用：idle blink walk look flip squash cover peek window-peek sit lie call calling stretch pounce drag held drop chase type panic panic-run landing landing-window collar struggle groom groom-hind yawn"
+                    "未知姿态 {other}，可用：idle blink walk look flip squash cover peek window-peek sit lie call calling stretch pounce drag held drop chase type panic panic-run landing landing-window collar struggle groom groom-hind yawn dizzy"
                 ),
             ));
         }
@@ -437,6 +445,15 @@ mod tests {
             hind.hind_antenna,
             core_hind.hind_antenna,
             "groom-hind.hind_antenna",
+        );
+
+        let dizzy = named_pose("dizzy", None).unwrap();
+        let core_dizzy = sample_preview_dizzy(0.95);
+        assert_close(dizzy.dizzy, core_dizzy.dizzy, "dizzy.dizzy");
+        assert_close(
+            dizzy.dizzy_phase,
+            core_dizzy.dizzy_phase,
+            "dizzy.dizzy_phase",
         );
     }
 }

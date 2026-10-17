@@ -101,6 +101,10 @@ pub struct Pose {
     pub landing_surface: LandingSurface,
     /// 汤姆猫式惊恐狂奔残影与速度线强度（0 无，1 最强）。
     pub panic_run: f32,
+    /// 晕眩反应强度（0 无，1 最强）。
+    pub dizzy: f32,
+    /// 晕眩星环与视线旋转相位（弧度，正负决定旋转方向）。
+    pub dizzy_phase: f32,
     /// 情绪与面部表情状态。
     pub emotion: Emotion,
     /// 脖子上的装饰品/项圈（可扩展更换）。
@@ -193,6 +197,8 @@ impl Default for Pose {
             landing_dust: 0.0,
             landing_surface: LandingSurface::Ground,
             panic_run: 0.0,
+            dizzy: 0.0,
+            dizzy_phase: 0.0,
             emotion: Emotion::Neutral,
             collar: Collar::None,
             prop: Prop::None,
@@ -243,6 +249,8 @@ impl Pose {
         self.ground_alpha = fix(self.ground_alpha, fallback.ground_alpha);
         self.landing_dust = fix(self.landing_dust, fallback.landing_dust);
         self.panic_run = fix(self.panic_run, fallback.panic_run);
+        self.dizzy = fix(self.dizzy, fallback.dizzy);
+        self.dizzy_phase = fix(self.dizzy_phase, fallback.dizzy_phase);
 
         let clamp = |v: f32, lo: f32, hi: f32| v.clamp(lo, hi);
         self.body_squash = clamp(self.body_squash, 0.5, 1.5);
@@ -267,6 +275,7 @@ impl Pose {
         self.ground_alpha = clamp(self.ground_alpha, 0.0, 1.0);
         self.landing_dust = clamp(self.landing_dust, 0.0, 1.0);
         self.panic_run = clamp(self.panic_run, 0.0, 1.0);
+        self.dizzy = clamp(self.dizzy, 0.0, 1.0);
         self
     }
 }

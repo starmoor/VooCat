@@ -332,4 +332,41 @@ mod cases {
             );
         }
     }
+
+    #[test]
+    fn dizzy_renders_distinct_unclipped_pixels_and_survives_nan() {
+        let look = Look::orange();
+        let plain = render(
+            &Pose {
+                mode: BodyMode::Sit,
+                ..Pose::default()
+            },
+            &look,
+            1.0,
+        )
+        .unwrap();
+        let dizzy = whisker_core::behavior::sample_preview_dizzy(0.95);
+        for t_sec in [0.45f32, 0.95, 1.45, 1.85] {
+            let sample = whisker_core::behavior::sample_preview_dizzy(t_sec);
+            for flip in [false, true] {
+                let f = render(&Pose { flip, ..sample }, &look, 1.0).unwrap();
+                let (l, t, r, _) = f.opaque_bounds().unwrap();
+                assert!(
+                    l > 0 && t > 0 && r < CANVAS as i32 - 1,
+                    "t={t_sec}, flip={flip}: 晕眩星环不应在 192×192 边缘裁切 (l={l}, t={t}, r={r})"
+                );
+            }
+        }
+        let f_mid = render(&dizzy, &look, 1.0).unwrap();
+        assert_ne!(
+            f_mid.rgba, plain.rgba,
+            "晕眩态应渲染出可见的漩涡眼与星环差异"
+        );
+        let bad = Pose {
+            dizzy: f32::NAN,
+            dizzy_phase: f32::INFINITY,
+            ..Pose::default()
+        };
+        assert!(render(&bad, &look, 1.0).is_some());
+    }
 }

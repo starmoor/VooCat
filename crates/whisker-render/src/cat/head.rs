@@ -154,6 +154,8 @@ pub(super) fn draw_head_rig(
     }
     if rig.lie_blend > 0.7 && rig.eye_open < 0.2 {
         draw_zzz(cv, head_t)?;
+    } else if rig.dizzy > 0.02 && rig.cover_eyes <= 0.35 {
+        fx::draw_dizzy_fx(cv, rig, look, head_t);
     }
     Some(())
 }
@@ -346,6 +348,10 @@ pub(super) fn draw_face_rig(
             pb.quad_to(ex, ey + 7.0, ex + 9.5, ey - 0.5);
             let closed = pb.finish()?;
             cv.stroke(&closed, look.outline, 2.4, head_t);
+            continue;
+        }
+        if rig.dizzy > 0.25 && !focused_down {
+            fx::draw_dizzy_eye(cv, (ex, ey), open, dir, rig, look, head_t)?;
             continue;
         }
         let ry = 12.2 * open;

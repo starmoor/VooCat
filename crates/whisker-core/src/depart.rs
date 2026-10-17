@@ -114,6 +114,8 @@ impl DepartState {
         pose.hind_antenna = 0.0;
         pose.fur_puff = 0.0;
         pose.panic_run = 0.0;
+        pose.dizzy = 0.0;
+        pose.dizzy_phase = 0.0;
         pose.paw_lift = [0.0; 2];
 
         let e = self.elapsed_ms;

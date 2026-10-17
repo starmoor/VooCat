@@ -106,6 +106,9 @@ impl BehaviorState {
         ) {
             self.wander_idle_ms = 0;
         }
+        if matches!(next, Behavior::Sleep | Behavior::Jump | Behavior::Peek) {
+            self.dizzy.clear();
+        }
         self.runner.last_non_idle = Some((next, now));
         self.pending_flavor = None;
 
@@ -248,6 +251,9 @@ impl BehaviorState {
         ctx: &Context,
         policy: AmbientPolicy,
     ) {
+        if self.dizzy.is_active() {
+            return;
+        }
         let host = self.current;
         let host_elapsed = self.runner.active.elapsed_ms(now);
         let recent_pet = modulate::within_ms(self.last_pet_at, now, modulate::VARIETY_WINDOW_MS);

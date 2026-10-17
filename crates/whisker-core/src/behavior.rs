@@ -1,7 +1,7 @@
 //! 行为层：决定猫此刻在做什么、往哪走、摆什么姿势，是规则版的行为层。
 //! 输入是感知现状、数值与时间，输出是行为、窗口该挪到哪、这一帧的姿态、气泡与待门控 `Flavor` 台词提示。
 //! mod 与大模型在它上面加东西，不是替掉它。
-//! 子模块导航：类型 `types`、契约 `spec`、状态 `state`、进入 `enter`、步进 `step`、仲裁 `select`、调制 `modulate`、权重与调试 `weights`、游走 `wander`、探头 `peek`、避障 `obstacle`、穿行 `pass`、视线 `gaze`、几何 `geom`、物理 `physical`/`drop`/`jump`/`jump_exec`/`jump_arc`、姿态 `poses`/`jump_pose`、微动作 `micro`/`micro_specs`/`micro_poses`。
+//! 子模块导航：类型 `types`、契约 `spec`、状态 `state`、进入 `enter`、步进 `step`、仲裁 `select`、调制 `modulate`、权重与调试 `weights`、游走 `wander`、探头 `peek`、避障 `obstacle`、穿行 `pass`、视线 `gaze`、几何 `geom`、物理 `physical`/`drop`/`jump`/`jump_exec`/`jump_arc`、姿态 `poses`/`jump_pose`、微动作 `micro`/`micro_specs`/`micro_poses`、晕眩 `dizzy`。
 
 use std::f32::consts::{PI, TAU};
 
@@ -15,6 +15,7 @@ use crate::{
     time::MonoMs,
 };
 
+mod dizzy;
 mod drop;
 mod enter;
 mod gaze;
@@ -42,6 +43,7 @@ mod weights;
 use crate::geom::safe_scale;
 pub(super) use crate::terrain::FALL_G;
 pub use crate::terrain::solve_parabola;
+pub use dizzy::{DIZZY_DEFAULT_MS, sample_preview_dizzy};
 pub use geom::{clamp_point, floor_y, home_nest};
 use geom::{
     clamp_walk_target, grounded_bounds, head_x, head_y, smoothstep, step_toward, step_toward_accum,
@@ -131,6 +133,8 @@ pub struct BehaviorState {
     pub(super) runner: ActionRunner,
     /// 双槽位过程微动作运行时（独立 RNG 流与通道互斥）。
     pub(super) micros: MicroRunner,
+    dizzy: dizzy::DizzyState,
+    live_cursor: Option<Point>,
     /// 对鼠标的兴趣，0 到 1，满了就去追。
     interest: f32,
     /// 光标停留在互动区内的累计毫秒数，满阈值才允许涨兴趣。
@@ -181,6 +185,8 @@ impl BehaviorState {
             current: Behavior::Idle,
             runner: ActionRunner::new(),
             micros: MicroRunner::new(seed),
+            dizzy: dizzy::DizzyState::new(),
+            live_cursor: None,
             interest: 0.0,
             near_cursor_ms: 0,
             active_ms: 0,
@@ -269,8 +275,7 @@ impl BehaviorState {
         self.peek_roll = None;
         self.window_pass.take_if(|p| !p.inside);
         self.runner.clear_queue();
-        self.micros.clear();
-        self.pending_flavor = None;
+        self.clear_micros();
         self.runner.active = ActiveAction::idle(now, MonoMs(now.0.saturating_add(IDLE_MIN_MS)));
         self.current = Behavior::Idle;
         self.wander_idle_ms = 0;
@@ -280,9 +285,10 @@ impl BehaviorState {
         self.bubble = None;
     }
 
-    /// 立即清空活跃微动作与挂起风味台词（如物理强制态下密码框刚聚焦时）。
+    /// 立即清空活跃微动作、晕眩状态与挂起风味台词（如物理强制态下密码框刚聚焦时）。
     pub fn clear_micros(&mut self) {
         self.micros.clear();
+        self.dizzy.clear();
         self.pending_flavor = None;
     }
 
@@ -321,7 +327,7 @@ impl BehaviorState {
 
     /// 当前动作请求的帧率档位（有活跃微动作时临时升至 60fps）。
     pub fn frame_rate_tier(&self) -> FrameRateTier {
-        if self.micros.has_active() {
+        if self.micros.has_active() || self.dizzy.is_active() {
             FrameRateTier::Full60
         } else {
             self.current.spec().frame_rate
@@ -335,7 +341,7 @@ impl BehaviorState {
 
     /// 行为自带朝向，不跟光标翻身；仅 `AnimCursor` 归动画层。
     pub fn has_heading(&self) -> bool {
-        self.current.spec().heading != HeadingOwner::AnimCursor
+        self.dizzy.is_active() || self.current.spec().heading != HeadingOwner::AnimCursor
     }
 
     /// 是否正在理毛。
@@ -351,8 +357,7 @@ impl BehaviorState {
     /// 重置单调步进水位并清空微动作槽位（用于开箱起止）。
     pub fn reset_clock(&mut self) {
         self.runner.reset_clock();
-        self.micros.clear();
-        self.pending_flavor = None;
+        self.clear_micros();
     }
 
     /// 取出并清空暂存的 `Flavor` 台词提示（仅当仍归属当前动作时返回）。
@@ -403,6 +408,7 @@ impl BehaviorState {
 
         // 光标互动兴趣：安静模式下不攒兴趣；常规下需先在互动区内停留满阈值且晃动够快。
         let policy = self.ambient_policy(ctx);
+        self.tick_dizzy(now, dt_clamped, ctx, policy);
         let head = self.body_mode(now).head_center();
         let scale = safe_scale(ctx.scale);
         let attentive = matches!(self.current, Behavior::Idle | Behavior::Watch);
@@ -410,6 +416,7 @@ impl BehaviorState {
         let anchor_y = head_y(ctx, head) as f32;
         let near_cursor = policy != AmbientPolicy::Quiet
             && !ctx.do_not_disturb
+            && !self.dizzy.is_active()
             && attentive
             && p.input_available
             && p.cursor.is_some_and(|c| {
@@ -531,6 +538,7 @@ impl BehaviorState {
             _ => self.apply_active_pose(t, &mut pose),
         }
         self.micros.apply(&mut pose);
+        self.dizzy.apply_pose(&mut pose, !self.is_physical());
         pose
     }
 

@@ -254,8 +254,10 @@ impl World {
         let prev_behavior = self.behavior.current;
         let cover_active = self.cover.is_active();
         let pwd_focus = self.perception.password_focus;
+        self.behavior.set_live_cursor(self.cursor);
         let Some(out) = self.with_behavior(|behavior, ctx| {
             if cover_active || (pwd_focus && behavior.is_physical()) {
+                behavior.clear_dizzy();
                 if cover_active && !behavior.is_physical() {
                     behavior.refresh_sheltered_window_pass(ctx, true);
                 }

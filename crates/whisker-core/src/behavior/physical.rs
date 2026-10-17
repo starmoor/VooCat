@@ -26,6 +26,7 @@ impl BehaviorState {
         };
         self.current = Behavior::Held;
         self.micros.sync_host(Behavior::Held);
+        self.dizzy.reset_orbit();
         self.pending_flavor = None;
         self.interest = 0.0;
         self.near_cursor_ms = 0;
@@ -79,6 +80,7 @@ impl BehaviorState {
         terrain: &TerrainMap,
         s: f32,
     ) -> Option<(Point, LandingEvent)> {
+        self.dizzy.reset_orbit();
         let foot = win_to_foot(Point::new(window.x, window.y), &window, s);
         let wf = terrain.work_floor();
         let snapped = (vy >= 0.0)
@@ -146,8 +148,7 @@ impl BehaviorState {
     /// 退出物理强制态（用于开箱启动或读档恢复）。
     pub fn cancel_physical(&mut self, now: MonoMs) {
         self.window_pass = None;
-        self.micros.clear();
-        self.pending_flavor = None;
+        self.clear_micros();
         if self.current.is_physical() {
             self.runner.clear_queue();
             self.enter_idle(now);
@@ -179,6 +180,7 @@ impl BehaviorState {
     /// 捂眼或密码框聚焦期间仍推进 `Held`/`Drop`/`Jump` 的物理步进，跳过微动作、待办、抢占与自主调度。
     pub fn tick_physical(&mut self, now: MonoMs, dt_ms: u64, ctx: &Context) -> TickOutput {
         self.micros.clear();
+        self.dizzy.clear();
         if !self.current.is_physical() {
             return TickOutput::default();
         }

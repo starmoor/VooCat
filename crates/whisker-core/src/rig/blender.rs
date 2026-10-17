@@ -455,6 +455,8 @@ impl RigBlender {
         cur.landing_dust = target.landing_dust;
         cur.landing_surface = target.landing_surface;
         cur.panic_run = target.panic_run;
+        cur.dizzy = target.dizzy;
+        cur.dizzy_phase = target.dizzy_phase;
         cur.emotion = target.emotion;
         cur.collar = target.collar;
         cur.flip = cur.facing_scale < 0.0;

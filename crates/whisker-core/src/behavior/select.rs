@@ -130,6 +130,9 @@ impl BehaviorState {
 
     /// 步骤 4：运行中抢占检查，严格限定在 `{Idle, Walk(Wander), Watch}`。
     pub(super) fn check_preempt(&mut self, now: MonoMs, ctx: &Context, policy: AmbientPolicy) {
+        if self.dizzy.is_active() {
+            return;
+        }
         let quiet = policy == AmbientPolicy::Quiet;
         let current = self.runner.active.behavior;
         let is_wander = matches!(
@@ -243,6 +246,12 @@ impl BehaviorState {
 
     /// 步骤 5：从 `Idle` 或计划结束时挑选下一个动作。
     pub(super) fn select_next(&mut self, now: MonoMs, ctx: &Context, idle_expired: bool) {
+        if self.dizzy.is_active() {
+            if self.current != Behavior::Idle {
+                self.enter_idle(now);
+            }
+            return;
+        }
         let quiet = self.ambient_policy(ctx) == AmbientPolicy::Quiet;
         let dnd = ctx.do_not_disturb;
         if self.wants_sleep {
