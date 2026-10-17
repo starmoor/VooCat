@@ -323,7 +323,7 @@ impl World {
         }
     }
 
-    /// 若非拖拽打断探头后猫脚仍位于原遮挡窗内部，退回窗外安全 `retreat_x` 并返回移动效果。
+    /// 若非拖拽打断探头后猫脚仍位于背景墙前原遮挡窗内部，退回窗外安全 `retreat_x` 并返回移动效果。
     pub(super) fn restore_peek_pos_if_enclosed(
         &mut self,
         win_id: crate::terrain::SurfaceId,
@@ -332,14 +332,17 @@ impl World {
         let crate::terrain::SurfaceId::WindowTop { id, pid } = win_id else {
             return None;
         };
-        let w = self
-            .perception
-            .windows
-            .iter()
-            .find(|w| w.id == id && w.pid == pid && !w.minimized && !w.fullscreen)?;
+        let win_rect = crate::terrain::find_floating_window(
+            &self.perception.windows,
+            id,
+            pid,
+            self.area(),
+            self.scale,
+        )?
+        .rect;
         let rect = self.rect();
         let cur_fx = self.pos.x.saturating_add(crate::terrain::half_win_w(&rect));
-        let (pl, pr) = crate::terrain::padded_blocker_x(w.rect, self.scale);
+        let (pl, pr) = crate::terrain::padded_blocker_x(win_rect, self.scale);
         if cur_fx > pl && cur_fx < pr {
             let pos = self.clamped(Point::new(retreat_x, self.pos.y));
             if pos != self.pos {

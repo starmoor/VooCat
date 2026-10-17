@@ -4,7 +4,7 @@ use crate::{
     geom::floor_y,
     terrain::{
         JumpCandidate, JumpRoute, Platform, SurfaceId, TerrainMap, blocking_windows,
-        dnd_blank_span, find_floating_window, win_to_foot,
+        dnd_blank_span, win_to_foot,
     },
 };
 
@@ -70,9 +70,6 @@ impl World {
         let mut effects = Vec::new();
         if enabled {
             if let Some((win_id, rx)) = self.behavior.peek_restore_info()
-                && let SurfaceId::WindowTop { id, pid } = win_id
-                && find_floating_window(&self.perception.windows, id, pid, self.area(), self.scale)
-                    .is_some()
                 && let Some(mv) = self.restore_peek_pos_if_enclosed(win_id, rx)
             {
                 effects.push(mv);

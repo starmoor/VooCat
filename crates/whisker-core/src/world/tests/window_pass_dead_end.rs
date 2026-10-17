@@ -422,3 +422,33 @@ fn other_monitor_fullscreen_and_dnd_over_maximized_behave_cleanly() {
     let span = wd.dnd_blank_span();
     assert!(span.is_some_and(|(l, r)| r - l >= 100), "span={span:?}");
 }
+
+#[test]
+fn restore_peek_pos_skips_window_hidden_behind_backdrop() {
+    let tall = Rect::new(600, 100, 320, 920);
+    let surf = SurfaceId::WindowTop { id: 10, pid: 100 };
+    let hw = half_win_w(&Rect::new(0, 0, WIN_SIZE.x, WIN_SIZE.y));
+    let enclosed_x = 660 - hw;
+    let retreat_x = 480;
+
+    // 被最大化或全屏背景墙遮挡的原探头窗不应触发横向回弹。
+    for wall in [
+        make_win(91, 901, WORK),
+        make_fullscreen(90, 900, Rect::new(0, 0, 1920, 1080)),
+    ] {
+        let mut w = world_on_floor(enclosed_x);
+        set_windows_and_tick(&mut w, vec![wall, make_win(10, 100, tall)], 100);
+        assert!(w.restore_peek_pos_if_enclosed(surf, retreat_x).is_none());
+        assert_eq!(w.pos.x, enclosed_x);
+    }
+
+    // 仍位于背景墙前的悬浮探头窗照常回弹至安全 retreat_x。
+    let mut w = world_on_floor(enclosed_x);
+    set_windows_and_tick(
+        &mut w,
+        vec![make_win(10, 100, tall), make_win(91, 901, WORK)],
+        100,
+    );
+    assert!(w.restore_peek_pos_if_enclosed(surf, retreat_x).is_some());
+    assert_eq!(w.pos.x, retreat_x);
+}
