@@ -1,8 +1,290 @@
-//! 首次开箱输入浮窗的 Win32 控件构建、文本读写与命令回调辅助函数。
+//! 首次开箱输入浮窗的 macOS 15 控件构建、DPI 重排与几何常量。
+
+use whisker_render::ui::{InputSpec, SEQUOIA, controls::ButtonKind};
+use windows::Win32::Graphics::Gdi::HFONT;
+
+use crate::ui::{
+    ChildSpec, UiFonts, move_child, segmented, set_child_font, set_cue_banner, spawn_child,
+    widgets::{self, WidgetKind},
+};
 
 use super::*;
 
-unsafe fn show_custom_fields(console_btn: HWND, fields: [HWND; 4], show: bool) {
+#[derive(Clone, Copy)]
+pub(super) struct Rect2 {
+    pub(super) x: i32,
+    pub(super) y: i32,
+    pub(super) w: i32,
+    pub(super) h: i32,
+}
+
+impl Rect2 {
+    pub(super) const fn new(x: i32, y: i32, w: i32, h: i32) -> Self {
+        Self { x, y, w, h }
+    }
+
+    const fn edit_inner(self) -> Self {
+        Self::new(self.x + 7, self.y + 5, self.w - 14, self.h - 10)
+    }
+
+    pub(super) const fn to_input(self, focused: bool) -> InputSpec {
+        InputSpec::new(
+            self.x as f32,
+            self.y as f32,
+            self.w as f32,
+            self.h as f32,
+            focused,
+            true,
+        )
+    }
+}
+
+pub(super) const NAME_INPUT: Rect2 = Rect2::new(28, 46, 288, 28);
+pub(super) const KEY_INPUT: Rect2 = Rect2::new(74, 70, 282, 28);
+pub(super) const URL_INPUT: Rect2 = Rect2::new(74, 108, 282, 28);
+pub(super) const MODEL_INPUT: Rect2 = Rect2::new(74, 146, 282, 28);
+
+unsafe fn spawn_label(
+    win: &OnboardWindow,
+    hinst: HINSTANCE,
+    font: HFONT,
+    text: &str,
+    r: Rect2,
+) -> HWND {
+    let spec = ChildSpec {
+        class: "STATIC",
+        text,
+        style: WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0),
+        x: r.x,
+        y: r.y,
+        w: r.w,
+        h: r.h,
+        id: 0,
+    };
+    unsafe { spawn_child(win.hwnd, hinst, font, win.dpi, &spec) }
+}
+
+unsafe fn spawn_edit(
+    win: &OnboardWindow,
+    hinst: HINSTANCE,
+    frame: Rect2,
+    extra: u32,
+    id: i32,
+    cue: &str,
+) -> HWND {
+    let in_r = frame.edit_inner();
+    let spec = ChildSpec {
+        class: "EDIT",
+        text: "",
+        style: WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | extra),
+        x: in_r.x,
+        y: in_r.y,
+        w: in_r.w,
+        h: in_r.h,
+        id,
+    };
+    let h = unsafe { spawn_child(win.hwnd, hinst, win.fonts.body, win.dpi, &spec) };
+    if !cue.is_empty() {
+        unsafe { set_cue_banner(h, cue) };
+    }
+    h
+}
+
+unsafe fn spawn_btn(
+    win: &OnboardWindow,
+    hinst: HINSTANCE,
+    text: &str,
+    r: Rect2,
+    id: i32,
+    kind: ButtonKind,
+) -> HWND {
+    let font = if matches!(kind, ButtonKind::Primary) {
+        win.fonts.semibold
+    } else {
+        win.fonts.body
+    };
+    let spec = ChildSpec {
+        class: "BUTTON",
+        text,
+        style: WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | BS_OWNERDRAW as u32),
+        x: r.x,
+        y: r.y,
+        w: r.w,
+        h: r.h,
+        id,
+    };
+    let h = unsafe { spawn_child(win.hwnd, hinst, font, win.dpi, &spec) };
+    unsafe {
+        widgets::attach_widget(
+            h,
+            WidgetKind::Push {
+                kind,
+                bg: SEQUOIA.window_bg,
+            },
+            false,
+        );
+    }
+    h
+}
+
+pub(super) unsafe fn build_children(win: &mut OnboardWindow, hinst: HINSTANCE) {
+    match win.kind {
+        ActiveKind::Nameplate => {
+            win.last_hint = "点铭牌开始刻".to_string();
+            let r = Rect2::new;
+            win.hint_label = unsafe {
+                spawn_label(
+                    win,
+                    hinst,
+                    win.fonts.caption,
+                    "点铭牌开始刻",
+                    r(28, 24, 288, 18),
+                )
+            };
+            win.name_edit = unsafe {
+                spawn_edit(
+                    win,
+                    hinst,
+                    NAME_INPUT,
+                    ES_AUTOHSCROLL as u32,
+                    ID_NAME_EDIT,
+                    "给小猫起个名字",
+                )
+            };
+            win.name_skip = unsafe {
+                spawn_btn(
+                    win,
+                    hinst,
+                    "先不取名",
+                    r(148, 98, 88, 28),
+                    IDCANCEL.0,
+                    ButtonKind::Secondary,
+                )
+            };
+            win.name_ok = unsafe {
+                spawn_btn(
+                    win,
+                    hinst,
+                    "就是它",
+                    r(244, 98, 86, 28),
+                    IDOK.0,
+                    ButtonKind::Primary,
+                )
+            };
+        }
+        ActiveKind::Call => unsafe { build_call_children(win, hinst) },
+    }
+}
+
+unsafe fn build_call_children(win: &mut OnboardWindow, hinst: HINSTANCE) {
+    let r = Rect2::new;
+    let body = win.fonts.body;
+    win.planet_label = unsafe { spawn_label(win, hinst, body, "星球", r(28, 28, 40, 18)) };
+    win.planet_seg = unsafe {
+        segmented::create_segmented(
+            win.hwnd,
+            hinst,
+            (win.fonts.body, win.fonts.semibold),
+            win.dpi,
+            &segmented::SegmentedSpec {
+                labels: &["智谱 GLM", "DeepSeek", "自定义"],
+                selected: 0,
+                bg: SEQUOIA.card_bg,
+                x: 74,
+                y: 24,
+                w: 282,
+                h: 26,
+                id: ID_PLANET_SEG,
+            },
+        )
+    };
+    win.key_label = unsafe { spawn_label(win, hinst, body, "暗号", r(28, 75, 40, 18)) };
+    win.key_edit = unsafe {
+        spawn_edit(
+            win,
+            hinst,
+            KEY_INPUT,
+            (ES_AUTOHSCROLL | ES_PASSWORD) as u32,
+            ID_KEY_EDIT,
+            "粘贴 API Key",
+        )
+    };
+    win.url_label = unsafe { spawn_label(win, hinst, body, "地址", r(28, 113, 40, 18)) };
+    win.url_edit = unsafe {
+        spawn_edit(
+            win,
+            hinst,
+            URL_INPUT,
+            ES_AUTOHSCROLL as u32,
+            ID_URL_EDIT,
+            "https://...",
+        )
+    };
+    win.model_label = unsafe { spawn_label(win, hinst, body, "模型", r(28, 151, 40, 18)) };
+    win.model_edit = unsafe {
+        spawn_edit(
+            win,
+            hinst,
+            MODEL_INPUT,
+            ES_AUTOHSCROLL as u32,
+            ID_MODEL_EDIT,
+            "例如：gpt-4o-mini",
+        )
+    };
+    let cb = 112;
+    win.hint_label =
+        unsafe { spawn_label(win, hinst, win.fonts.caption, "", r(18, cb + 8, 348, 20)) };
+    win.console_btn = unsafe {
+        spawn_btn(
+            win,
+            hinst,
+            "还没有 key",
+            r(14, cb + 34, 88, 28),
+            ID_CONSOLE_BTN,
+            ButtonKind::Subtle,
+        )
+    };
+    win.keep_btn = unsafe {
+        spawn_btn(
+            win,
+            hinst,
+            "先留着",
+            r(140, cb + 34, 66, 28),
+            ID_CALL_KEEP,
+            ButtonKind::Secondary,
+        )
+    };
+    win.skip_btn = unsafe {
+        spawn_btn(
+            win,
+            hinst,
+            "以后再说",
+            r(214, cb + 34, 78, 28),
+            IDCANCEL.0,
+            ButtonKind::Secondary,
+        )
+    };
+    win.call_btn = unsafe {
+        spawn_btn(
+            win,
+            hinst,
+            "呼叫",
+            r(300, cb + 34, 70, 28),
+            IDOK.0,
+            ButtonKind::Primary,
+        )
+    };
+    unsafe {
+        let _ = ShowWindow(win.keep_btn, SW_HIDE);
+        show_custom_fields(
+            win.console_btn,
+            [win.url_label, win.url_edit, win.model_label, win.model_edit],
+            false,
+        );
+    }
+}
+
+pub(super) unsafe fn show_custom_fields(console_btn: HWND, fields: [HWND; 4], show: bool) {
     let cmd = if show { SW_SHOWNORMAL } else { SW_HIDE };
     for h in fields {
         let _ = unsafe { ShowWindow(h, cmd) };
@@ -10,32 +292,93 @@ unsafe fn show_custom_fields(console_btn: HWND, fields: [HWND; 4], show: bool) {
     let _ = unsafe { ShowWindow(console_btn, if show { SW_HIDE } else { SW_SHOWNORMAL }) };
 }
 
-pub(super) unsafe fn toggle_custom_fields(win: &OnboardWindow, show: bool) {
-    unsafe {
-        show_custom_fields(
-            win.console_btn,
-            [win.url_label, win.url_edit, win.model_label, win.model_edit],
-            show,
-        );
+pub(super) struct ChildHandles {
+    pub(super) kind: ActiveKind,
+    pub(super) custom: bool,
+    pub(super) hint_label: HWND,
+    pub(super) name_edit: HWND,
+    pub(super) name_ok: HWND,
+    pub(super) name_skip: HWND,
+    pub(super) planet_label: HWND,
+    pub(super) planet_seg: HWND,
+    pub(super) console_btn: HWND,
+    pub(super) key_label: HWND,
+    pub(super) key_edit: HWND,
+    pub(super) url_label: HWND,
+    pub(super) url_edit: HWND,
+    pub(super) model_label: HWND,
+    pub(super) model_edit: HWND,
+    pub(super) call_btn: HWND,
+    pub(super) keep_btn: HWND,
+    pub(super) skip_btn: HWND,
+}
+
+pub(super) fn snapshot_handles(w: &OnboardWindow) -> ChildHandles {
+    ChildHandles {
+        kind: w.kind,
+        custom: w.custom,
+        hint_label: w.hint_label,
+        name_edit: w.name_edit,
+        name_ok: w.name_ok,
+        name_skip: w.name_skip,
+        planet_label: w.planet_label,
+        planet_seg: w.planet_seg,
+        console_btn: w.console_btn,
+        key_label: w.key_label,
+        key_edit: w.key_edit,
+        url_label: w.url_label,
+        url_edit: w.url_edit,
+        model_label: w.model_label,
+        model_edit: w.model_edit,
+        call_btn: w.call_btn,
+        keep_btn: w.keep_btn,
+        skip_btn: w.skip_btn,
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn child(
-    parent: HWND,
-    hinst: HINSTANCE,
-    font: HFONT,
-    class: &str,
-    text: &str,
-    x: i32,
-    y: i32,
-    w: i32,
-    h: i32,
-    extra_style: u32,
-    id: isize,
-) -> HWND {
-    let style = WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | extra_style);
-    unsafe { crate::create_child_control(parent, hinst, font, class, text, style, x, y, w, h, id) }
+unsafe fn place(h: HWND, dpi: i32, r: Rect2, font: Option<HFONT>) {
+    unsafe {
+        if let Some(f) = font {
+            set_child_font(h, f);
+        }
+        move_child(h, dpi, r.x, r.y, r.w, r.h);
+    }
+}
+
+pub(super) unsafe fn apply_layout(h: &ChildHandles, dpi: i32, fonts: Option<&UiFonts>) {
+    let body = fonts.map(|f| f.body);
+    let semi = fonts.map(|f| f.semibold);
+    let cap = fonts.map(|f| f.caption);
+    let r = Rect2::new;
+    unsafe {
+        match h.kind {
+            ActiveKind::Nameplate => {
+                place(h.hint_label, dpi, r(28, 24, 288, 18), cap);
+                place(h.name_edit, dpi, NAME_INPUT.edit_inner(), body);
+                place(h.name_skip, dpi, r(148, 98, 88, 28), body);
+                place(h.name_ok, dpi, r(244, 98, 86, 28), semi);
+            }
+            ActiveKind::Call => {
+                place(h.planet_label, dpi, r(28, 28, 40, 18), body);
+                if let Some(f) = fonts {
+                    segmented::update_style(h.planet_seg, (f.body, f.semibold), dpi);
+                }
+                move_child(h.planet_seg, dpi, 74, 24, 282, 26);
+                place(h.key_label, dpi, r(28, 75, 40, 18), body);
+                place(h.key_edit, dpi, KEY_INPUT.edit_inner(), body);
+                place(h.url_label, dpi, r(28, 113, 40, 18), body);
+                place(h.url_edit, dpi, URL_INPUT.edit_inner(), body);
+                place(h.model_label, dpi, r(28, 151, 40, 18), body);
+                place(h.model_edit, dpi, MODEL_INPUT.edit_inner(), body);
+                let cb = if h.custom { 188 } else { 112 };
+                place(h.hint_label, dpi, r(18, cb + 8, 348, 20), cap);
+                place(h.console_btn, dpi, r(14, cb + 34, 88, 28), body);
+                place(h.keep_btn, dpi, r(140, cb + 34, 66, 28), body);
+                place(h.skip_btn, dpi, r(214, cb + 34, 78, 28), body);
+                place(h.call_btn, dpi, r(300, cb + 34, 70, 28), semi);
+            }
+        }
+    }
 }
 
 pub(super) fn set_text(hwnd: HWND, text: &str) {
@@ -46,156 +389,5 @@ pub(super) fn set_text(hwnd: HWND, text: &str) {
     // SAFETY: 控件句柄有效，wide 以 0 结尾。
     unsafe {
         let _ = SetWindowTextW(hwnd, PCWSTR(wide.as_ptr()));
-    }
-}
-
-pub(super) fn get_text(hwnd: HWND) -> String {
-    // SAFETY: 读取同进程控件文本。
-    unsafe { crate::window_text(hwnd) }
-}
-
-pub(super) fn push_action(action: OnboardUiAction) {
-    let _ = ACTIONS.try_with(|q| q.try_borrow_mut().map(|mut g| g.push(action)));
-}
-
-fn open_console_url(sel: isize) {
-    let url = match sel {
-        0 => "https://open.bigmodel.cn/usercenter/apikeys",
-        1 => "https://platform.deepseek.com/api_keys",
-        _ => return,
-    };
-    let op = to_wide("open");
-    let target = to_wide(url);
-    // SAFETY: 用系统默认浏览器打开公开的 HTTPS 控制台网址。
-    unsafe {
-        let _ = ShellExecuteW(
-            None,
-            PCWSTR(op.as_ptr()),
-            PCWSTR(target.as_ptr()),
-            PCWSTR::null(),
-            PCWSTR::null(),
-            SW_SHOWNORMAL,
-        );
-    }
-}
-
-pub(super) unsafe extern "system" fn wnd_proc(
-    hwnd: HWND,
-    msg: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-) -> LRESULT {
-    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match msg {
-        WM_COMMAND => {
-            let id = (wparam.0 & 0xFFFF) as isize;
-            let code = ((wparam.0 >> 16) & 0xFFFF) as u32;
-            handle_command(id, code);
-            LRESULT(0)
-        }
-        WM_CLOSE => {
-            match with_window(|w| w.kind) {
-                Some(ActiveKind::Nameplate) => push_action(OnboardUiAction::NameSkip),
-                Some(ActiveKind::Call) => push_action(OnboardUiAction::CallSkip),
-                None => {}
-            }
-            LRESULT(0)
-        }
-        WM_DESTROY => {
-            ONBOARD_HWND.store(0, Ordering::Relaxed);
-            let old = WINDOW
-                .try_with(|c| c.try_borrow_mut().ok().and_then(|mut g| g.take()))
-                .ok()
-                .flatten();
-            if let Some(win) = old
-                && !win.font.is_invalid()
-            {
-                // SAFETY: 窗口已销毁，释放关联字体句柄。
-                unsafe {
-                    let _ = DeleteObject(win.font.into());
-                }
-            }
-            LRESULT(0)
-        }
-        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
-    }));
-    res.unwrap_or_else(|_| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
-}
-
-pub(super) fn handle_command(id: isize, code: u32) {
-    let kind = with_window(|w| w.kind);
-    match id {
-        ID_NAME_EDIT => {
-            if code == EN_SETFOCUS {
-                push_action(OnboardUiAction::NameFocus);
-            } else if code == EN_CHANGE
-                && let Some(edit) = with_window(|w| w.name_edit)
-            {
-                push_action(OnboardUiAction::NameChanged(get_text(edit)));
-            }
-        }
-        id if id == IDOK.0 as isize && code == BN_CLICKED => match kind {
-            Some(ActiveKind::Nameplate) => {
-                if let Some(edit) = with_window(|w| w.name_edit) {
-                    push_action(OnboardUiAction::NameConfirm(get_text(edit)));
-                }
-            }
-            Some(ActiveKind::Call) => {
-                let handles =
-                    with_window(|w| (w.planet_combo, w.key_edit, w.url_edit, w.model_edit));
-                if let Some((combo, key_edit, url_edit, model_edit)) = handles {
-                    // SAFETY: 句柄有效。
-                    let sel = unsafe {
-                        SendMessageW(combo, CB_GETCURSEL, Some(WPARAM(0)), Some(LPARAM(0))).0
-                    };
-                    let planet = match sel {
-                        1 => "deepseek",
-                        2 => "custom",
-                        _ => "glm",
-                    }
-                    .to_string();
-                    push_action(OnboardUiAction::CallSubmit {
-                        planet,
-                        key: get_text(key_edit),
-                        base_url: get_text(url_edit),
-                        model: get_text(model_edit),
-                    });
-                }
-            }
-            None => {}
-        },
-        id if id == IDCANCEL.0 as isize && code == BN_CLICKED => match kind {
-            Some(ActiveKind::Nameplate) => push_action(OnboardUiAction::NameSkip),
-            Some(ActiveKind::Call) => push_action(OnboardUiAction::CallSkip),
-            None => {}
-        },
-        ID_PLANET_COMBO if code == CBN_SELCHANGE => {
-            let handles = with_window(|w| {
-                (
-                    w.planet_combo,
-                    w.console_btn,
-                    [w.url_label, w.url_edit, w.model_label, w.model_edit],
-                )
-            });
-            if let Some((combo, console_btn, fields)) = handles {
-                // SAFETY: 句柄有效，无 RefCell 借用跨越 Win32 调用。
-                let sel = unsafe {
-                    SendMessageW(combo, CB_GETCURSEL, Some(WPARAM(0)), Some(LPARAM(0))).0
-                };
-                unsafe {
-                    show_custom_fields(console_btn, fields, sel == 2);
-                }
-            }
-        }
-        ID_CONSOLE_BTN if code == BN_CLICKED => {
-            if let Some(combo) = with_window(|w| w.planet_combo) {
-                // SAFETY: 句柄有效。
-                let sel = unsafe {
-                    SendMessageW(combo, CB_GETCURSEL, Some(WPARAM(0)), Some(LPARAM(0))).0
-                };
-                open_console_url(sel);
-            }
-        }
-        ID_CALL_KEEP if code == BN_CLICKED => push_action(OnboardUiAction::CallKeep),
-        _ => {}
     }
 }

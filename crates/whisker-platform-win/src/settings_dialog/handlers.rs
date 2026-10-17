@@ -1,37 +1,17 @@
-//! 原生 Win32 设置面板的控件创建、消息分发与提醒/实例操作辅助函数。
+//! 设置面板的消息分发、自绘背景、焦点环、DPI 切换与提醒/实例操作辅助函数。
 
+use whisker_render::ui::{PanelSurface, SEQUOIA};
+use windows::Win32::Graphics::Gdi::{HDC, InvalidateRect};
+use windows::Win32::UI::Controls::DRAWITEMSTRUCT;
+use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+
+use crate::ui::{
+    DM_GETDEFID, ctlcolor_edit, ctlcolor_listbox, ctlcolor_static, def_id_result,
+    invalidate_logical, paint_panel_bg, scale_dpi, widgets,
+};
+
+use super::controls::{CARDS, DIVIDERS, INPUT_FRAMES, apply_layout};
 use super::*;
-
-#[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn add_control(
-    parent: HWND,
-    inst: HINSTANCE,
-    font: HFONT,
-    class: &str,
-    text: &str,
-    style: WINDOW_STYLE,
-    x: i32,
-    y: i32,
-    w: i32,
-    h: i32,
-    id: i32,
-) -> HWND {
-    unsafe {
-        crate::create_child_control(
-            parent,
-            inst,
-            font,
-            class,
-            text,
-            style,
-            x,
-            y,
-            w,
-            h,
-            id as isize,
-        )
-    }
-}
 
 pub(super) unsafe extern "system" fn dialog_proc(
     hwnd: HWND,
@@ -44,6 +24,89 @@ pub(super) unsafe extern "system" fn dialog_proc(
         .unwrap_or_else(|_| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
 }
 
+unsafe fn paint_dialog(hwnd: HWND) {
+    let Some((dpi, focused_id)) = with_active(|s| (s.dpi, s.focused_id)) else {
+        return;
+    };
+    let inputs = INPUT_FRAMES.map(|(id, r)| r.to_input(focused_id == id));
+    let surface = PanelSurface {
+        bg: SEQUOIA.window_bg,
+        cards: &CARDS,
+        dividers: &DIVIDERS,
+        inputs: &inputs,
+    };
+    unsafe { paint_panel_bg(hwnd, dpi, &surface) };
+}
+
+unsafe fn handle_dpi_changed(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) {
+    let new_dpi = (wparam.0 & 0xFFFF).max(96) as i32;
+    let suggested = unsafe { *(lparam.0 as *const RECT) };
+    let next_fonts = UiFonts::new(new_dpi);
+    unsafe { apply_layout(hwnd, new_dpi, &next_fonts) };
+    let old_fonts = with_active(|s| {
+        s.dpi = new_dpi;
+        std::mem::replace(&mut s.fonts, next_fonts)
+    });
+    drop(old_fonts);
+    let (ow, oh) = outer_size_for_client(CLIENT_W, CLIENT_H, WIN_STYLE, WIN_EX_STYLE, new_dpi);
+    unsafe {
+        let _ = SetWindowPos(
+            hwnd,
+            None,
+            suggested.left,
+            suggested.top,
+            ow,
+            oh,
+            SWP_NOZORDER | SWP_NOACTIVATE,
+        );
+        let _ = InvalidateRect(Some(hwnd), None, false);
+    }
+}
+
+fn update_focus_ring(hwnd: HWND, id: i32, gained: bool) {
+    let changed = with_active(|s| {
+        let prev = s.focused_id;
+        let next = if gained {
+            id
+        } else if prev == id {
+            0
+        } else {
+            prev
+        };
+        s.focused_id = next;
+        (prev != next).then_some((s.dpi, prev, next))
+    })
+    .flatten();
+    if let Some((dpi, prev, next)) = changed {
+        for target in [prev, next] {
+            if let Some((_, r)) = INPUT_FRAMES.iter().find(|&&(fid, _)| fid == target) {
+                unsafe { invalidate_logical(hwnd, dpi, r.x - 4, r.y - 4, r.w + 8, r.h + 8) };
+            }
+        }
+    }
+}
+
+unsafe fn focus_clicked_input(hwnd: HWND, lparam: LPARAM) {
+    let px = (lparam.0 & 0xFFFF) as i16 as i32;
+    let py = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+    let Some(dpi) = with_active(|s| s.dpi) else {
+        return;
+    };
+    for &(id, r) in &INPUT_FRAMES {
+        if px >= scale_dpi(r.x, dpi)
+            && px < scale_dpi(r.x + r.w, dpi)
+            && py >= scale_dpi(r.y, dpi)
+            && py < scale_dpi(r.y + r.h, dpi)
+            && let Ok(ctrl) = unsafe { GetDlgItem(Some(hwnd), id) }
+        {
+            unsafe {
+                let _ = SetFocus(Some(ctrl));
+            }
+            break;
+        }
+    }
+}
+
 pub(super) unsafe fn dialog_proc_inner(
     hwnd: HWND,
     msg: u32,
@@ -51,10 +114,80 @@ pub(super) unsafe fn dialog_proc_inner(
     lparam: LPARAM,
 ) -> LRESULT {
     match msg {
+        WM_ERASEBKGND => LRESULT(1),
+        WM_PAINT => {
+            unsafe { paint_dialog(hwnd) };
+            LRESULT(0)
+        }
+        DM_GETDEFID => def_id_result(ID_SAVE),
+        WM_DRAWITEM if lparam.0 != 0 => {
+            let dpi = with_active(|s| s.dpi).unwrap_or(96);
+            let dis = unsafe { &*(lparam.0 as *const DRAWITEMSTRUCT) };
+            if unsafe { widgets::draw_owner_item(dis, dpi) } {
+                LRESULT(1)
+            } else {
+                unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+            }
+        }
+        WM_CTLCOLORSTATIC => {
+            let hdc = HDC(wparam.0 as *mut core::ffi::c_void);
+            let ctrl = HWND(lparam.0 as *mut core::ffi::c_void);
+            let id = unsafe { GetDlgCtrlID(ctrl) };
+            let res = with_active(|s| {
+                let (fg, bg, brush) = if (ID_SEC_LLM..=ID_SEC_INST).contains(&id) {
+                    (
+                        SEQUOIA.text_secondary,
+                        SEQUOIA.window_bg,
+                        s.brushes.window_bg,
+                    )
+                } else if id == ID_UNIT_EVERY || id == ID_UNIT_MIN {
+                    (SEQUOIA.text_secondary, SEQUOIA.card_bg, s.brushes.card_bg)
+                } else {
+                    (SEQUOIA.text_primary, SEQUOIA.card_bg, s.brushes.card_bg)
+                };
+                unsafe { ctlcolor_static(hdc, fg, bg, brush) }
+            });
+            res.unwrap_or_else(|| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
+        }
+        WM_CTLCOLOREDIT => {
+            let hdc = HDC(wparam.0 as *mut core::ffi::c_void);
+            let ctrl = HWND(lparam.0 as *mut core::ffi::c_void);
+            let res = with_active(|s| unsafe { ctlcolor_edit(hdc, ctrl, &s.brushes) });
+            res.unwrap_or_else(|| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
+        }
+        WM_CTLCOLORLISTBOX => {
+            let hdc = HDC(wparam.0 as *mut core::ffi::c_void);
+            let res = with_active(|s| unsafe { ctlcolor_listbox(hdc, &s.brushes) });
+            res.unwrap_or_else(|| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
+        }
+        WM_LBUTTONDOWN => {
+            unsafe { focus_clicked_input(hwnd, lparam) };
+            LRESULT(0)
+        }
+        WM_DPICHANGED => {
+            unsafe { handle_dpi_changed(hwnd, wparam, lparam) };
+            LRESULT(0)
+        }
         WM_COMMAND => {
             let id = (wparam.0 & 0xFFFF) as i32;
             let notify = ((wparam.0 >> 16) & 0xFFFF) as u32;
-            if notify != BN_CLICKED_CODE {
+            if id == ID_REM_LIST || id == ID_INST_LIST {
+                if notify == LBN_SETFOCUS {
+                    update_focus_ring(hwnd, id, true);
+                } else if notify == LBN_KILLFOCUS {
+                    update_focus_ring(hwnd, id, false);
+                }
+                return LRESULT(0);
+            }
+            if INPUT_FRAMES.iter().any(|&(fid, _)| fid == id) {
+                if notify == EN_SETFOCUS {
+                    update_focus_ring(hwnd, id, true);
+                } else if notify == EN_KILLFOCUS {
+                    update_focus_ring(hwnd, id, false);
+                }
+                return LRESULT(0);
+            }
+            if notify != BN_CLICKED {
                 return LRESULT(0);
             }
             match id {
@@ -94,7 +227,7 @@ pub(super) unsafe fn is_checked(hwnd: HWND, id: i32) -> bool {
     unsafe { SendMessageW(ctrl, BM_GETCHECK_MSG, None, None).0 as usize == BST_CHECKED_VAL }
 }
 
-pub(super) unsafe fn handle_add_reminder(hwnd: HWND) {
+unsafe fn handle_add_reminder(hwnd: HWND) {
     let text = unsafe { read_text(hwnd, ID_REM_TEXT) };
     let every = unsafe { read_text(hwnd, ID_REM_EVERY) }
         .parse::<u64>()
@@ -141,7 +274,7 @@ pub(super) unsafe fn handle_add_reminder(hwnd: HWND) {
     });
 }
 
-pub(super) unsafe fn handle_remove_reminder(hwnd: HWND) {
+unsafe fn handle_remove_reminder(hwnd: HWND) {
     let Ok(list) = (unsafe { GetDlgItem(Some(hwnd), ID_REM_LIST) }) else {
         return;
     };
@@ -168,7 +301,7 @@ pub(super) unsafe fn handle_remove_reminder(hwnd: HWND) {
     }
 }
 
-pub(super) unsafe fn handle_stop_instance(hwnd: HWND) {
+unsafe fn handle_stop_instance(hwnd: HWND) {
     let Ok(list) = (unsafe { GetDlgItem(Some(hwnd), ID_INST_LIST) }) else {
         return;
     };

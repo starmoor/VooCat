@@ -1,7 +1,7 @@
 //! 首次开箱的原生 Win32 可聚焦输入浮窗：第三幕鱼形铭牌取名条、第四幕呼叫喵星表单。
 //! 故意不带 `WS_EX_NOACTIVATE`，保证中文输入法与键盘焦点可用，同时不影响宠物主窗的免抢焦点特性。
 //! 句柄同步登记到原子变量，供 `focus::foreground` 排除，避免把自家输入窗记入应用时长统计。
-//! 子模块导航：Win32 控件构建与回调辅助 `controls`。
+//! 子模块导航：控件构建与布局 `controls`、自绘与消息处理 `handlers`。
 
 use std::{
     cell::RefCell,
@@ -10,43 +10,53 @@ use std::{
 
 use whisker_core::geom::Point;
 use whisker_platform::onboard::{OnboardUiAction, OnboardUiMode};
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
-use windows::Win32::Graphics::Gdi::{
-    CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, COLOR_WINDOW, DEFAULT_PITCH, DeleteObject, FF_DONTCARE,
-    FW_NORMAL, GetSysColorBrush, HFONT, OUT_DEFAULT_PRECIS,
-};
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::HBRUSH;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
-use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    BN_CLICKED, BS_DEFPUSHBUTTON, BS_PUSHBUTTON, CB_ADDSTRING, CB_GETCURSEL, CB_SETCURSEL,
-    CBN_SELCHANGE, CBS_DROPDOWNLIST, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW,
-    DestroyWindow, EN_CHANGE, EN_SETFOCUS, ES_AUTOHSCROLL, ES_PASSWORD, GA_ROOTOWNER, GetAncestor,
-    IDCANCEL, IDOK, IsDialogMessageW, IsWindow, MSG, SW_HIDE, SW_SHOWNORMAL, SWP_NOZORDER,
-    SendMessageW, SetWindowPos, SetWindowTextW, ShowWindow, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
-    WM_DESTROY, WS_BORDER, WS_CAPTION, WS_CHILD, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPED,
-    WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+    BN_CLICKED, BS_OWNERDRAW, CBN_SELCHANGE, CS_HREDRAW, CS_VREDRAW, CreateWindowExW,
+    DefWindowProcW, DestroyWindow, EN_CHANGE, EN_KILLFOCUS, EN_SETFOCUS, ES_AUTOHSCROLL,
+    ES_PASSWORD, GA_ROOTOWNER, GetAncestor, GetWindowRect, IDCANCEL, IDOK, IsDialogMessageW,
+    IsWindow, MSG, SW_HIDE, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
+    SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
+    WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DPICHANGED, WM_DRAWITEM, WM_ERASEBKGND, WM_LBUTTONDOWN,
+    WM_NCDESTROY, WM_PAINT, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
 };
 use windows::core::{PCWSTR, w};
 
-use crate::to_wide;
+use crate::{
+    to_wide,
+    ui::{
+        UiBrushes, UiFonts, apply_window_chrome, clamp_to_work, dpi_for_point,
+        init_common_controls, outer_size_for_client, scale_dpi, work_area_for_point,
+    },
+};
 
 mod controls;
-use controls::{child, set_text, toggle_custom_fields, wnd_proc};
+mod handlers;
+use controls::{build_children, set_text};
+use handlers::wnd_proc;
 
 const CLASS_NAME: PCWSTR = w!("VooCatOnboardInputWindow");
+const WIN_STYLE: WINDOW_STYLE =
+    WINDOW_STYLE(WS_OVERLAPPED.0 | WS_CAPTION.0 | WS_SYSMENU.0 | WS_CLIPCHILDREN.0);
+const WIN_EX_STYLE: WINDOW_EX_STYLE = WINDOW_EX_STYLE(WS_EX_TOPMOST.0 | WS_EX_TOOLWINDOW.0);
 
-const ID_NAME_EDIT: isize = 3001;
-const ID_NAME_OK: isize = IDOK.0 as isize;
-const ID_NAME_SKIP: isize = IDCANCEL.0 as isize;
-const ID_PLANET_COMBO: isize = 3010;
-const ID_CONSOLE_BTN: isize = 3011;
-const ID_KEY_EDIT: isize = 3012;
-const ID_URL_EDIT: isize = 3013;
-const ID_MODEL_EDIT: isize = 3014;
-const ID_CALL_SUBMIT: isize = IDOK.0 as isize;
-const ID_CALL_KEEP: isize = 3016;
-const ID_CALL_SKIP: isize = IDCANCEL.0 as isize;
+const ID_NAME_EDIT: i32 = 3001;
+const ID_PLANET_SEG: i32 = 3010;
+const ID_CONSOLE_BTN: i32 = 3011;
+const ID_KEY_EDIT: i32 = 3012;
+const ID_URL_EDIT: i32 = 3013;
+const ID_MODEL_EDIT: i32 = 3014;
+const ID_CALL_KEEP: i32 = 3016;
+
+const NAME_W: i32 = 344;
+const NAME_H: i32 = 138;
+const CALL_W: i32 = 384;
+const CALL_H_PRESET: i32 = 188;
+const CALL_H_CUSTOM: i32 = 264;
 
 static ONBOARD_HWND: AtomicIsize = AtomicIsize::new(0);
 
@@ -58,14 +68,25 @@ enum ActiveKind {
 
 struct OnboardWindow {
     hwnd: HWND,
-    font: HFONT,
+    dpi: i32,
+    fonts: UiFonts,
+    brushes: UiBrushes,
     kind: ActiveKind,
+    custom: bool,
+    focused_id: i32,
+    last_hint: String,
+    last_busy: bool,
+    last_ask_keep: bool,
     hint_label: HWND,
     // Act 3
     name_edit: HWND,
+    name_ok: HWND,
+    name_skip: HWND,
     // Act 4
-    planet_combo: HWND,
+    planet_label: HWND,
+    planet_seg: HWND,
     console_btn: HWND,
+    key_label: HWND,
     key_edit: HWND,
     url_label: HWND,
     url_edit: HWND,
@@ -73,6 +94,7 @@ struct OnboardWindow {
     model_edit: HWND,
     call_btn: HWND,
     keep_btn: HWND,
+    skip_btn: HWND,
 }
 
 thread_local! {
@@ -87,7 +109,21 @@ fn with_window<R>(f: impl FnOnce(&OnboardWindow) -> R) -> Option<R> {
         .flatten()
 }
 
-/// 判断给定窗口是否属于开箱输入窗（含子控件及下拉列表弹窗），用于前景监控过滤。
+fn with_window_mut<R>(f: impl FnOnce(&mut OnboardWindow) -> R) -> Option<R> {
+    WINDOW
+        .try_with(|c| c.try_borrow_mut().ok().and_then(|mut g| g.as_mut().map(f)))
+        .ok()
+        .flatten()
+}
+
+fn client_size(kind: ActiveKind, custom: bool) -> (i32, i32) {
+    match kind {
+        ActiveKind::Nameplate => (NAME_W, NAME_H),
+        ActiveKind::Call => (CALL_W, if custom { CALL_H_CUSTOM } else { CALL_H_PRESET }),
+    }
+}
+
+/// 判断给定窗口是否属于开箱输入窗（含子控件），用于前景监控过滤。
 pub fn is_onboard_window(hwnd: HWND) -> bool {
     let raw = ONBOARD_HWND.load(Ordering::Relaxed);
     if raw == 0 || hwnd.is_invalid() {
@@ -122,7 +158,7 @@ pub fn drain_actions() -> Vec<OnboardUiAction> {
         .unwrap_or_default()
 }
 
-/// 销毁开箱输入窗及字体资源（在宠物主窗关闭时调用）。
+/// 销毁开箱输入窗及关联字体/画刷资源（在宠物主窗关闭时调用）。
 pub fn destroy() {
     let old = WINDOW
         .try_with(|cell| cell.try_borrow_mut().ok().and_then(|mut g| g.take()))
@@ -130,29 +166,34 @@ pub fn destroy() {
         .flatten();
     ONBOARD_HWND.store(0, Ordering::Relaxed);
     if let Some(win) = old {
-        // SAFETY: 句柄由本线程创建并独占持有，销毁前已从 thread_local 移出，避免重入借用冲突。
-        unsafe {
-            if !win.hwnd.is_invalid() {
+        // 先销毁窗口与全部子控件，再随 `win` 析构释放字体与画刷，避免子控件引用悬空句柄。
+        if !win.hwnd.is_invalid() {
+            // SAFETY: 句柄由本线程创建并独占持有，且已从 thread_local 移出。
+            unsafe {
                 let _ = DestroyWindow(win.hwnd);
             }
-            if !win.font.is_invalid() {
-                let _ = DeleteObject(win.font.into());
-            }
         }
+        drop(win);
     }
 }
 
 /// 按内核期望模式同步开箱输入窗（隐藏、第三幕取名或第四幕呼叫喵星）。
 pub fn sync(mode: &OnboardUiMode) {
     match mode {
-        OnboardUiMode::Hidden => {
-            destroy();
-        }
+        OnboardUiMode::Hidden => destroy(),
         OnboardUiMode::Nameplate { hint, anchor } => {
             ensure_window(ActiveKind::Nameplate, *anchor);
-            let hint_label = WINDOW.with(|cell| cell.borrow().as_ref().map(|w| w.hint_label));
-            if let Some(hint_label) = hint_label {
-                set_text(hint_label, hint);
+            let target = with_window_mut(|w| {
+                if w.last_hint == *hint {
+                    None
+                } else {
+                    w.last_hint.clone_from(hint);
+                    Some(w.hint_label)
+                }
+            })
+            .flatten();
+            if let Some(label) = target {
+                set_text(label, hint);
             }
         }
         OnboardUiMode::Call {
@@ -162,18 +203,34 @@ pub fn sync(mode: &OnboardUiMode) {
             anchor,
         } => {
             ensure_window(ActiveKind::Call, *anchor);
-            let handles = WINDOW.with(|cell| {
-                cell.borrow()
-                    .as_ref()
-                    .map(|w| (w.hint_label, w.call_btn, w.keep_btn))
+            let delta = with_window_mut(|w| {
+                let hint_h = if w.last_hint != *hint {
+                    w.last_hint.clone_from(hint);
+                    Some(w.hint_label)
+                } else {
+                    None
+                };
+                let btns = if w.last_busy != *busy || w.last_ask_keep != *ask_keep {
+                    w.last_busy = *busy;
+                    w.last_ask_keep = *ask_keep;
+                    Some((w.call_btn, w.keep_btn))
+                } else {
+                    None
+                };
+                (hint_h, btns)
             });
-            if let Some((hint_label, call_btn, keep_btn)) = handles {
-                set_text(hint_label, hint);
-                // SAFETY: 控件句柄有效。
-                unsafe {
-                    let _ = EnableWindow(call_btn, !*busy);
-                    let _ = ShowWindow(keep_btn, if *ask_keep { SW_SHOWNORMAL } else { SW_HIDE });
-                    let _ = EnableWindow(keep_btn, *ask_keep && !*busy);
+            if let Some((hint_h, btns)) = delta {
+                if let Some(label) = hint_h {
+                    set_text(label, hint);
+                }
+                if let Some((call_btn, keep_btn)) = btns {
+                    // SAFETY: 控件句柄有效且无 RefCell 借用跨越 Win32 调用。
+                    unsafe {
+                        let _ = EnableWindow(call_btn, !*busy);
+                        let _ =
+                            ShowWindow(keep_btn, if *ask_keep { SW_SHOWNORMAL } else { SW_HIDE });
+                        let _ = EnableWindow(keep_btn, *ask_keep && !*busy);
+                    }
                 }
             }
         }
@@ -186,8 +243,7 @@ fn ensure_window(kind: ActiveKind, anchor: Point) {
         w.kind == kind && !w.hwnd.is_invalid() && unsafe { IsWindow(Some(w.hwnd)).as_bool() }
     })
     .unwrap_or(false);
-    let need_rebuild = !alive;
-    if !need_rebuild {
+    if alive {
         return;
     }
     destroy();
@@ -203,65 +259,86 @@ fn ensure_window(kind: ActiveKind, anchor: Point) {
 }
 
 fn register_class(hinst: HINSTANCE) -> bool {
-    // SAFETY: 标准 Win32 窗口类注册，已存在时返回 Ok。
+    // SAFETY: 标准 Win32 窗口类注册，背景由 `WM_PAINT` 完整填充。
     unsafe {
         crate::register_window_class(
             CLASS_NAME,
             hinst,
             CS_HREDRAW | CS_VREDRAW,
             Some(wnd_proc),
-            GetSysColorBrush(COLOR_WINDOW),
+            HBRUSH::default(),
         )
         .is_ok()
     }
 }
 
+fn place_near_anchor(anchor: Point, ow: i32, oh: i32, dpi: i32) -> (i32, i32) {
+    let work = work_area_for_point(anchor.x, anchor.y);
+    let pet_w = scale_dpi(192, dpi);
+    let pet_h = scale_dpi(288, dpi);
+    let gap = scale_dpi(12, dpi);
+    let raw_x = anchor.x.saturating_add((pet_w - ow) / 2);
+    let above_y = anchor.y.saturating_sub(oh).saturating_sub(gap);
+    let raw_y = if above_y >= work.top + scale_dpi(8, dpi) {
+        above_y
+    } else {
+        anchor.y.saturating_add(pet_h).saturating_add(gap)
+    };
+    clamp_to_work(raw_x, raw_y, ow, oh, work)
+}
+
 fn create_window(kind: ActiveKind, anchor: Point) -> Option<OnboardWindow> {
+    init_common_controls();
+    let dpi = dpi_for_point(anchor.x, anchor.y);
+    let (cw, ch) = client_size(kind, false);
+    let (ow, oh) = outer_size_for_client(cw, ch, WIN_STYLE, WIN_EX_STYLE, dpi);
+    let (x, y) = place_near_anchor(anchor, ow, oh, dpi);
+    let title = match kind {
+        ActiveKind::Nameplate => "给小猫刻铭牌",
+        ActiveKind::Call => "呼叫喵星",
+    };
+    let title_w = to_wide(title);
     // SAFETY: Win32 控件创建都在当前 UI 线程执行。
     unsafe {
         let hinst: HINSTANCE = GetModuleHandleW(None).ok()?.into();
         if !register_class(hinst) {
             return None;
         }
-        let (w, h, title) = match kind {
-            ActiveKind::Nameplate => (320, 130, "给小猫刻铭牌"),
-            ActiveKind::Call => (360, 265, "呼叫喵星"),
-        };
-        let x = anchor.x.saturating_sub((w - 192) / 2).max(16);
-        let y = anchor.y.saturating_sub(h).saturating_sub(12).max(16);
-        let title_w = to_wide(title);
         let hwnd = CreateWindowExW(
-            WS_EX_TOPMOST | WS_EX_TOOLWINDOW,
+            WIN_EX_STYLE,
             CLASS_NAME,
             PCWSTR(title_w.as_ptr()),
-            WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU,
+            WIN_STYLE,
             x,
             y,
-            w,
-            h,
+            ow,
+            oh,
             None,
             None,
             Some(hinst),
             None,
         )
         .ok()?;
-        let font = crate::create_font(
-            "Microsoft YaHei UI",
-            -14,
-            FW_NORMAL.0 as i32,
-            OUT_DEFAULT_PRECIS,
-            CLIP_DEFAULT_PRECIS,
-            CLEARTYPE_QUALITY,
-            DEFAULT_PITCH.0 as u32 | FF_DONTCARE.0 as u32,
-        );
+        apply_window_chrome(hwnd);
         let mut win = OnboardWindow {
             hwnd,
-            font,
+            dpi,
+            fonts: UiFonts::new(dpi),
+            brushes: UiBrushes::new(),
             kind,
+            custom: false,
+            focused_id: 0,
+            last_hint: String::new(),
+            last_busy: false,
+            last_ask_keep: false,
             hint_label: HWND::default(),
             name_edit: HWND::default(),
-            planet_combo: HWND::default(),
+            name_ok: HWND::default(),
+            name_skip: HWND::default(),
+            planet_label: HWND::default(),
+            planet_seg: HWND::default(),
             console_btn: HWND::default(),
+            key_label: HWND::default(),
             key_edit: HWND::default(),
             url_label: HWND::default(),
             url_edit: HWND::default(),
@@ -269,193 +346,9 @@ fn create_window(kind: ActiveKind, anchor: Point) -> Option<OnboardWindow> {
             model_edit: HWND::default(),
             call_btn: HWND::default(),
             keep_btn: HWND::default(),
+            skip_btn: HWND::default(),
         };
-        match kind {
-            ActiveKind::Nameplate => {
-                win.hint_label = child(
-                    hwnd,
-                    hinst,
-                    font,
-                    "STATIC",
-                    "点铭牌开始刻",
-                    12,
-                    10,
-                    286,
-                    20,
-                    0,
-                    0,
-                );
-                win.name_edit = child(
-                    hwnd,
-                    hinst,
-                    font,
-                    "EDIT",
-                    "",
-                    12,
-                    34,
-                    286,
-                    24,
-                    WS_BORDER.0 | WS_TABSTOP.0 | ES_AUTOHSCROLL as u32,
-                    ID_NAME_EDIT,
-                );
-                let _ = child(
-                    hwnd,
-                    hinst,
-                    font,
-                    "BUTTON",
-                    "就是它",
-                    12,
-                    66,
-                    136,
-                    26,
-                    WS_TABSTOP.0 | BS_DEFPUSHBUTTON as u32,
-                    ID_NAME_OK,
-                );
-                let _ = child(
-                    hwnd,
-                    hinst,
-                    font,
-                    "BUTTON",
-                    "先不取名",
-                    162,
-                    66,
-                    136,
-                    26,
-                    WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
-                    ID_NAME_SKIP,
-                );
-            }
-            ActiveKind::Call => {
-                let _ = child(hwnd, hinst, font, "STATIC", "星球：", 12, 12, 48, 22, 0, 0);
-                win.planet_combo = child(
-                    hwnd,
-                    hinst,
-                    font,
-                    "COMBOBOX",
-                    "",
-                    62,
-                    10,
-                    170,
-                    120,
-                    WS_TABSTOP.0 | CBS_DROPDOWNLIST as u32,
-                    ID_PLANET_COMBO,
-                );
-                for label in ["智谱 GLM", "DeepSeek", "自定义"] {
-                    let wide = to_wide(label);
-                    SendMessageW(
-                        win.planet_combo,
-                        CB_ADDSTRING,
-                        Some(WPARAM(0)),
-                        Some(LPARAM(wide.as_ptr() as isize)),
-                    );
-                }
-                SendMessageW(
-                    win.planet_combo,
-                    CB_SETCURSEL,
-                    Some(WPARAM(0)),
-                    Some(LPARAM(0)),
-                );
-                win.console_btn = child(
-                    hwnd,
-                    hinst,
-                    font,
-                    "BUTTON",
-                    "还没有 key",
-                    240,
-                    10,
-                    98,
-                    24,
-                    WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
-                    ID_CONSOLE_BTN,
-                );
-                let _ = child(hwnd, hinst, font, "STATIC", "暗号：", 12, 44, 48, 22, 0, 0);
-                win.key_edit = child(
-                    hwnd,
-                    hinst,
-                    font,
-                    "EDIT",
-                    "",
-                    62,
-                    42,
-                    276,
-                    24,
-                    WS_BORDER.0 | WS_TABSTOP.0 | ES_AUTOHSCROLL as u32 | ES_PASSWORD as u32,
-                    ID_KEY_EDIT,
-                );
-                win.url_label = child(hwnd, hinst, font, "STATIC", "地址：", 12, 76, 48, 22, 0, 0);
-                win.url_edit = child(
-                    hwnd,
-                    hinst,
-                    font,
-                    "EDIT",
-                    "",
-                    62,
-                    74,
-                    276,
-                    24,
-                    WS_BORDER.0 | WS_TABSTOP.0 | ES_AUTOHSCROLL as u32,
-                    ID_URL_EDIT,
-                );
-                win.model_label =
-                    child(hwnd, hinst, font, "STATIC", "模型：", 12, 108, 48, 22, 0, 0);
-                win.model_edit = child(
-                    hwnd,
-                    hinst,
-                    font,
-                    "EDIT",
-                    "",
-                    62,
-                    106,
-                    276,
-                    24,
-                    WS_BORDER.0 | WS_TABSTOP.0 | ES_AUTOHSCROLL as u32,
-                    ID_MODEL_EDIT,
-                );
-                win.hint_label = child(hwnd, hinst, font, "STATIC", "", 12, 138, 326, 22, 0, 0);
-                win.call_btn = child(
-                    hwnd,
-                    hinst,
-                    font,
-                    "BUTTON",
-                    "呼叫",
-                    12,
-                    168,
-                    96,
-                    28,
-                    WS_TABSTOP.0 | BS_DEFPUSHBUTTON as u32,
-                    ID_CALL_SUBMIT,
-                );
-                win.keep_btn = child(
-                    hwnd,
-                    hinst,
-                    font,
-                    "BUTTON",
-                    "先留着",
-                    118,
-                    168,
-                    96,
-                    28,
-                    WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
-                    ID_CALL_KEEP,
-                );
-                let _ = child(
-                    hwnd,
-                    hinst,
-                    font,
-                    "BUTTON",
-                    "以后再说",
-                    224,
-                    168,
-                    114,
-                    28,
-                    WS_TABSTOP.0 | BS_PUSHBUTTON as u32,
-                    ID_CALL_SKIP,
-                );
-                let _ = ShowWindow(win.keep_btn, SW_HIDE);
-                toggle_custom_fields(&win, false);
-                let _ = SetWindowPos(hwnd, None, x, y, w, h, SWP_NOZORDER);
-            }
-        }
+        build_children(&mut win, hinst);
         Some(win)
     }
 }

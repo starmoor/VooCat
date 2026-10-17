@@ -95,11 +95,12 @@ pub fn foreground() -> Option<ForegroundInfo> {
     // SAFETY: 取前台窗口句柄并查它所属进程，都是只读查询。
     unsafe {
         let hwnd = GetForegroundWindow();
-        // 弹菜单或聚焦自家开箱输入窗/调试窗时，不是主人换了应用，按没有前台处理，不记入时长统计。
+        // 弹菜单或聚焦自家开箱输入窗/设置窗/调试窗时，不是主人换了应用，按没有前台处理，不记入时长统计。
         if hwnd.is_invalid()
             || window::is_pet_window(hwnd)
             || crate::ui::menu::is_menu_window(hwnd)
             || crate::onboard_input::is_onboard_window(hwnd)
+            || crate::settings_dialog::is_settings_window(hwnd)
             || crate::debug_window::is_debug_window(hwnd)
         {
             return None;

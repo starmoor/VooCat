@@ -1,293 +1,435 @@
-//! 原生 Win32 设置面板的控件布局填充与界面字体创建。
+//! 设置面板的 macOS 15 分组卡片布局、控件创建与 `WM_DPICHANGED` 重排表。
+
+use whisker_render::ui::{
+    CardSpec, DividerSpec, InputSpec, SEQUOIA,
+    controls::{ButtonKind, ToggleAlign},
+};
+use windows::Win32::Graphics::Gdi::HFONT;
+
+use crate::ui::{
+    ChildSpec, UiFonts, move_child, segmented, set_child_font, set_cue_banner, spawn_child,
+    widgets::{self, WidgetKind},
+};
 
 use super::*;
+
+pub(super) const CLIENT_W: i32 = 548;
+pub(super) const CLIENT_H: i32 = 636;
+
+/// `DialogState` 中字体句柄的轻量借用快照，避免创建控件时持有 `RefCell` 借用。
+#[derive(Clone, Copy)]
+pub(super) struct FontHandles {
+    pub(super) body: HFONT,
+    pub(super) semibold: HFONT,
+    pub(super) section: HFONT,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct BoxRect {
+    pub(super) x: i32,
+    pub(super) y: i32,
+    pub(super) w: i32,
+    pub(super) h: i32,
+}
+
+impl BoxRect {
+    const fn new(x: i32, y: i32, w: i32, h: i32) -> Self {
+        Self { x, y, w, h }
+    }
+
+    const fn edit_inner(self) -> Self {
+        Self::new(self.x + 7, self.y + 5, self.w - 14, self.h - 10)
+    }
+
+    const fn list_inner(self) -> Self {
+        Self::new(self.x + 4, self.y + 4, self.w - 8, self.h - 8)
+    }
+
+    pub(super) const fn to_input(self, focused: bool) -> InputSpec {
+        InputSpec::new(
+            self.x as f32,
+            self.y as f32,
+            self.w as f32,
+            self.h as f32,
+            focused,
+            true,
+        )
+    }
+}
+
+pub(super) const CARDS: [CardSpec; 4] = [
+    CardSpec::new(16.0, 30.0, 516.0, 134.0),
+    CardSpec::new(16.0, 194.0, 516.0, 128.0),
+    CardSpec::new(16.0, 352.0, 516.0, 114.0),
+    CardSpec::new(16.0, 496.0, 516.0, 82.0),
+];
+
+const fn div(x0: f32, x1: f32, y: f32) -> DividerSpec {
+    DividerSpec { x0, x1, y }
+}
+
+const fn br(x: i32, y: i32, w: i32, h: i32) -> BoxRect {
+    BoxRect::new(x, y, w, h)
+}
+
+pub(super) const DIVIDERS: [DividerSpec; 5] = [
+    div(30.0, 518.0, 74.0),
+    div(30.0, 518.0, 118.0),
+    div(30.0, 518.0, 240.0),
+    div(30.0, 518.0, 282.0),
+    div(16.0, 532.0, 588.0),
+];
+
+const R_MODEL: BoxRect = br(70, 82, 140, 28);
+const R_BASE_URL: BoxRect = br(284, 82, 234, 28);
+const R_KEY: BoxRect = br(192, 126, 326, 28);
+const R_VOLUME: BoxRect = br(116, 204, 60, 28);
+const R_REM_LIST: BoxRect = br(30, 362, 394, 58);
+const R_REM_TEXT: BoxRect = br(30, 428, 204, 28);
+const R_REM_EVERY: BoxRect = br(258, 428, 46, 28);
+const R_REM_WINDOW: BoxRect = br(328, 428, 96, 28);
+const R_INST_LIST: BoxRect = br(30, 506, 394, 62);
+
+pub(super) const INPUT_FRAMES: [(i32, BoxRect); 9] = [
+    (ID_LLM_MODEL, R_MODEL),
+    (ID_LLM_BASE_URL, R_BASE_URL),
+    (ID_LLM_KEY, R_KEY),
+    (ID_VOLUME, R_VOLUME),
+    (ID_REM_LIST, R_REM_LIST),
+    (ID_REM_TEXT, R_REM_TEXT),
+    (ID_REM_EVERY, R_REM_EVERY),
+    (ID_REM_WINDOW, R_REM_WINDOW),
+    (ID_INST_LIST, R_INST_LIST),
+];
+
+#[derive(Clone, Copy)]
+enum FontSlot {
+    Body,
+    Semibold,
+    Section,
+    Segmented,
+}
+
+const LAYOUT_TABLE: &[(i32, BoxRect, FontSlot)] = &[
+    (ID_SEC_LLM, br(22, 10, 120, 18), FontSlot::Section),
+    (ID_LLM_ENABLED, br(30, 40, 136, 26), FontSlot::Body),
+    (ID_LBL_PROVIDER, br(202, 44, 48, 18), FontSlot::Body),
+    (ID_LLM_PROVIDER, br(254, 40, 264, 26), FontSlot::Segmented),
+    (ID_LBL_MODEL, br(30, 87, 36, 18), FontSlot::Body),
+    (ID_LLM_MODEL, R_MODEL.edit_inner(), FontSlot::Body),
+    (ID_LBL_BASE_URL, br(224, 87, 56, 18), FontSlot::Body),
+    (ID_LLM_BASE_URL, R_BASE_URL.edit_inner(), FontSlot::Body),
+    (ID_LBL_KEY, br(30, 131, 158, 18), FontSlot::Body),
+    (ID_LLM_KEY, R_KEY.edit_inner(), FontSlot::Body),
+    (ID_SEC_GENERAL, br(22, 174, 120, 18), FontSlot::Section),
+    (ID_LBL_VOLUME, br(30, 209, 82, 18), FontSlot::Body),
+    (ID_VOLUME, R_VOLUME.edit_inner(), FontSlot::Body),
+    (ID_MUTED, br(202, 205, 86, 26), FontSlot::Body),
+    (ID_AUTOSTART, br(358, 205, 160, 26), FontSlot::Body),
+    (ID_LBL_WANDER, br(30, 252, 64, 18), FontSlot::Body),
+    (ID_WANDER, br(206, 248, 312, 26), FontSlot::Segmented),
+    (ID_DND, br(30, 288, 118, 26), FontSlot::Body),
+    (ID_GAZE_ACTION, br(318, 288, 200, 26), FontSlot::Body),
+    (ID_SEC_REM, br(22, 332, 120, 18), FontSlot::Section),
+    (ID_REM_LIST, R_REM_LIST.list_inner(), FontSlot::Body),
+    (ID_REM_DEL, br(434, 362, 84, 28), FontSlot::Body),
+    (ID_REM_TEXT, R_REM_TEXT.edit_inner(), FontSlot::Body),
+    (ID_UNIT_EVERY, br(240, 433, 16, 18), FontSlot::Body),
+    (ID_REM_EVERY, R_REM_EVERY.edit_inner(), FontSlot::Body),
+    (ID_UNIT_MIN, br(308, 433, 16, 18), FontSlot::Body),
+    (ID_REM_WINDOW, R_REM_WINDOW.edit_inner(), FontSlot::Body),
+    (ID_REM_ADD, br(434, 428, 84, 28), FontSlot::Body),
+    (ID_SEC_INST, br(22, 476, 120, 18), FontSlot::Section),
+    (ID_INST_LIST, R_INST_LIST.list_inner(), FontSlot::Body),
+    (ID_INST_NEW, br(434, 506, 84, 28), FontSlot::Body),
+    (ID_INST_STOP, br(434, 540, 84, 28), FontSlot::Body),
+    (ID_CANCEL, br(362, 598, 80, 28), FontSlot::Body),
+    (ID_SAVE, br(452, 598, 80, 28), FontSlot::Semibold),
+];
+
+struct Builder {
+    hwnd: HWND,
+    inst: HINSTANCE,
+    dpi: i32,
+    fonts: FontHandles,
+}
+
+impl Builder {
+    unsafe fn label(&self, id: i32, text: &str, r: BoxRect, section: bool) {
+        let font = if section {
+            self.fonts.section
+        } else {
+            self.fonts.body
+        };
+        let spec = ChildSpec {
+            class: "STATIC",
+            text,
+            style: WS_CHILD | WS_VISIBLE,
+            x: r.x,
+            y: r.y,
+            w: r.w,
+            h: r.h,
+            id,
+        };
+        unsafe {
+            let _ = spawn_child(self.hwnd, self.inst, font, self.dpi, &spec);
+        }
+    }
+
+    unsafe fn edit(&self, id: i32, text: &str, frame: BoxRect, extra: u32, cue: &str) {
+        let inner = frame.edit_inner();
+        let spec = ChildSpec {
+            class: "EDIT",
+            text,
+            style: WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(extra),
+            x: inner.x,
+            y: inner.y,
+            w: inner.w,
+            h: inner.h,
+            id,
+        };
+        let h = unsafe { spawn_child(self.hwnd, self.inst, self.fonts.body, self.dpi, &spec) };
+        if !cue.is_empty() {
+            unsafe { set_cue_banner(h, cue) };
+        }
+    }
+
+    unsafe fn toggle(&self, id: i32, text: &str, r: BoxRect, checked: bool) {
+        let spec = ChildSpec {
+            class: "BUTTON",
+            text,
+            style: WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_OWNERDRAW as u32),
+            x: r.x,
+            y: r.y,
+            w: r.w,
+            h: r.h,
+            id,
+        };
+        let h = unsafe { spawn_child(self.hwnd, self.inst, self.fonts.body, self.dpi, &spec) };
+        unsafe {
+            widgets::attach_widget(
+                h,
+                WidgetKind::Toggle {
+                    align: ToggleAlign::Right,
+                    bg: SEQUOIA.card_bg,
+                },
+                checked,
+            );
+        }
+    }
+
+    unsafe fn button(&self, id: i32, text: &str, r: BoxRect, kind: ButtonKind, bg: [u8; 4]) {
+        let font = if matches!(kind, ButtonKind::Primary) {
+            self.fonts.semibold
+        } else {
+            self.fonts.body
+        };
+        let spec = ChildSpec {
+            class: "BUTTON",
+            text,
+            style: WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_OWNERDRAW as u32),
+            x: r.x,
+            y: r.y,
+            w: r.w,
+            h: r.h,
+            id,
+        };
+        let h = unsafe { spawn_child(self.hwnd, self.inst, font, self.dpi, &spec) };
+        unsafe { widgets::attach_widget(h, WidgetKind::Push { kind, bg }, false) };
+    }
+
+    unsafe fn listbox(&self, id: i32, frame: BoxRect) -> HWND {
+        let inner = frame.list_inner();
+        let spec = ChildSpec {
+            class: "LISTBOX",
+            text: "",
+            style: WS_CHILD
+                | WS_VISIBLE
+                | WS_VSCROLL
+                | WS_TABSTOP
+                | WINDOW_STYLE((LBS_NOTIFY | LBS_NOINTEGRALHEIGHT) as u32),
+            x: inner.x,
+            y: inner.y,
+            w: inner.w,
+            h: inner.h,
+            id,
+        };
+        unsafe { spawn_child(self.hwnd, self.inst, self.fonts.body, self.dpi, &spec) }
+    }
+}
 
 pub(super) unsafe fn populate_controls(
     hwnd: HWND,
     inst: HINSTANCE,
-    font: HFONT,
+    dpi: i32,
+    fonts: FontHandles,
     view: &SettingsView,
 ) {
-    let label = |text: &str, x: i32, y: i32, w: i32, h: i32| unsafe {
-        add_control(
-            hwnd,
-            inst,
-            font,
-            "STATIC",
-            text,
-            WS_CHILD | WS_VISIBLE,
-            x,
-            y,
-            w,
-            h,
-            0,
-        );
+    let b = Builder {
+        hwnd,
+        inst,
+        dpi,
+        fonts,
     };
-    let edit = |text: &str, x: i32, y: i32, w: i32, h: i32, id: i32, extra: u32| unsafe {
-        add_control(
-            hwnd,
-            inst,
-            font,
-            "EDIT",
-            text,
-            WS_CHILD | WS_VISIBLE | WS_BORDER | WS_TABSTOP | WINDOW_STYLE(extra),
-            x,
-            y,
-            w,
-            h,
-            id,
-        );
-    };
-    let button = |text: &str, x: i32, y: i32, w: i32, h: i32, id: i32, style: u32| unsafe {
-        add_control(
-            hwnd,
-            inst,
-            font,
-            "BUTTON",
-            text,
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(style),
-            x,
-            y,
-            w,
-            h,
-            id,
-        )
-    };
-
-    // 1. 大模型设置
-    label("大模型设置", 16, 12, 120, 20);
-    let chk_llm = button(
-        "启用大模型",
-        16,
-        36,
-        110,
-        22,
-        ID_LLM_ENABLED,
-        BS_AUTOCHECKBOX as u32,
-    );
-    if view.llm_enabled {
-        unsafe {
-            SendMessageW(
-                chk_llm,
-                BM_SETCHECK_MSG,
-                Some(WPARAM(BST_CHECKED_VAL)),
-                None,
-            );
-        }
-    }
-    label("服务商", 140, 38, 52, 20);
-    let combo = unsafe {
-        add_control(
-            hwnd,
-            inst,
-            font,
-            "COMBOBOX",
-            "",
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(CBS_DROPDOWNLIST as u32),
-            195,
-            34,
-            110,
-            100,
-            ID_LLM_PROVIDER,
-        )
-    };
-    for name in ["glm", "deepseek"] {
-        let w = to_wide(name);
-        unsafe {
-            SendMessageW(
-                combo,
-                CB_ADDSTRING_MSG,
-                None,
-                Some(LPARAM(w.as_ptr() as isize)),
-            );
-        }
-    }
-    let prov_idx = if view.llm_provider.eq_ignore_ascii_case("deepseek") {
-        1
-    } else {
-        0
-    };
+    let seg_fonts = (fonts.body, fonts.semibold);
     unsafe {
-        SendMessageW(combo, CB_SETCURSEL_MSG, Some(WPARAM(prov_idx)), None);
-    }
-
-    label("模型", 320, 38, 40, 20);
-    edit(
-        &view.llm_model,
-        362,
-        35,
-        130,
-        22,
-        ID_LLM_MODEL,
-        ES_AUTOHSCROLL as u32,
-    );
-    label("接口地址", 16, 68, 64, 20);
-    edit(
-        &view.llm_base_url,
-        84,
-        65,
-        408,
-        22,
-        ID_LLM_BASE_URL,
-        ES_AUTOHSCROLL as u32,
-    );
-    let key_label = if view.llm_has_key {
-        "新密钥（留空保留原密钥）"
-    } else {
-        "API 密钥"
-    };
-    label(key_label, 16, 98, 160, 20);
-    edit(
-        "",
-        180,
-        95,
-        312,
-        22,
-        ID_LLM_KEY,
-        (ES_AUTOHSCROLL | ES_PASSWORD) as u32,
-    );
-
-    // 2. 音量与开机自启
-    label("音量 (0-100)", 16, 136, 90, 20);
-    edit(
-        &view.volume.to_string(),
-        108,
-        133,
-        64,
-        22,
-        ID_VOLUME,
-        ES_NUMBER as u32,
-    );
-    let chk_mute = button("静音", 188, 135, 72, 22, ID_MUTED, BS_AUTOCHECKBOX as u32);
-    if view.muted {
-        unsafe {
-            SendMessageW(
-                chk_mute,
-                BM_SETCHECK_MSG,
-                Some(WPARAM(BST_CHECKED_VAL)),
-                None,
-            );
-        }
-    }
-    let chk_auto = button(
-        "开机自动启动",
-        280,
-        135,
-        140,
-        22,
-        ID_AUTOSTART,
-        BS_AUTOCHECKBOX as u32,
-    );
-    if view.autostart {
-        unsafe {
-            SendMessageW(
-                chk_auto,
-                BM_SETCHECK_MSG,
-                Some(WPARAM(BST_CHECKED_VAL)),
-                None,
-            );
-        }
-    }
-
-    label("自主散步", 16, 169, 64, 20);
-    let wander_combo = unsafe {
-        add_control(
-            hwnd,
-            inst,
-            font,
-            "COMBOBOX",
-            "",
-            WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(CBS_DROPDOWNLIST as u32),
-            84,
-            165,
-            140,
-            120,
-            ID_WANDER,
-        )
-    };
-    for mode in [
-        WanderFrequency::Off,
-        WanderFrequency::Rare,
-        WanderFrequency::Normal,
-    ] {
-        let w = to_wide(mode.label());
-        unsafe {
-            SendMessageW(
-                wander_combo,
-                CB_ADDSTRING_MSG,
-                None,
-                Some(LPARAM(w.as_ptr() as isize)),
-            );
-        }
-    }
-    let wander_idx = match view.wander {
-        WanderFrequency::Off => 0,
-        WanderFrequency::Rare => 1,
-        WanderFrequency::Normal => 2,
-    };
-    unsafe {
-        SendMessageW(
-            wander_combo,
-            CB_SETCURSEL_MSG,
-            Some(WPARAM(wander_idx)),
-            None,
+        // 1. 大模型设置
+        b.label(
+            ID_SEC_LLM,
+            "大模型设置",
+            BoxRect::new(22, 10, 120, 18),
+            true,
         );
-    }
-    let chk_dnd = button("免打扰", 240, 168, 76, 22, ID_DND, BS_AUTOCHECKBOX as u32);
-    if view.do_not_disturb {
-        unsafe {
-            SendMessageW(
-                chk_dnd,
-                BM_SETCHECK_MSG,
-                Some(WPARAM(BST_CHECKED_VAL)),
-                None,
-            );
-        }
-    }
-    let chk_gaze = button(
-        "眼神配合动作(调试)",
-        324,
-        168,
-        168,
-        22,
-        ID_GAZE_ACTION,
-        BS_AUTOCHECKBOX as u32,
-    );
-    if view.gaze_mode == GazeMode::Action {
-        unsafe {
-            SendMessageW(
-                chk_gaze,
-                BM_SETCHECK_MSG,
-                Some(WPARAM(BST_CHECKED_VAL)),
-                None,
-            );
-        }
-    }
-
-    // 3. 定时提醒
-    label("定时提醒", 16, 204, 120, 20);
-    let rem_list = unsafe {
-        add_control(
+        b.toggle(
+            ID_LLM_ENABLED,
+            "启用大模型",
+            BoxRect::new(30, 40, 136, 26),
+            view.llm_enabled,
+        );
+        b.label(
+            ID_LBL_PROVIDER,
+            "服务商",
+            BoxRect::new(202, 44, 48, 18),
+            false,
+        );
+        let prov_idx = usize::from(view.llm_provider.eq_ignore_ascii_case("deepseek"));
+        let _ = segmented::create_segmented(
             hwnd,
             inst,
-            font,
-            "LISTBOX",
+            seg_fonts,
+            dpi,
+            &segmented::SegmentedSpec {
+                labels: &["智谱 GLM", "DeepSeek"],
+                selected: prov_idx,
+                bg: SEQUOIA.card_bg,
+                x: 254,
+                y: 40,
+                w: 264,
+                h: 26,
+                id: ID_LLM_PROVIDER,
+            },
+        );
+        b.label(ID_LBL_MODEL, "模型", BoxRect::new(30, 87, 36, 18), false);
+        b.edit(
+            ID_LLM_MODEL,
+            &view.llm_model,
+            R_MODEL,
+            ES_AUTOHSCROLL as u32,
             "",
-            WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | WS_TABSTOP,
-            16,
-            227,
-            396,
-            100,
-            ID_REM_LIST,
-        )
-    };
-    for rem in &view.reminders {
-        let line = match &rem.window {
-            Some(win) => format!("{}  每 {} 分钟  ({})", rem.text, rem.every_minutes, win),
-            None => format!("{}  每 {} 分钟", rem.text, rem.every_minutes),
+        );
+        b.label(
+            ID_LBL_BASE_URL,
+            "接口地址",
+            BoxRect::new(224, 87, 56, 18),
+            false,
+        );
+        b.edit(
+            ID_LLM_BASE_URL,
+            &view.llm_base_url,
+            R_BASE_URL,
+            ES_AUTOHSCROLL as u32,
+            "",
+        );
+        let key_label = if view.llm_has_key {
+            "新密钥（留空保留原密钥）"
+        } else {
+            "API 密钥"
         };
-        let w = to_wide(&line);
-        unsafe {
+        let key_cue = if view.llm_has_key {
+            "留空保留原密钥"
+        } else {
+            "粘贴 API 密钥"
+        };
+        b.label(ID_LBL_KEY, key_label, BoxRect::new(30, 131, 158, 18), false);
+        b.edit(
+            ID_LLM_KEY,
+            "",
+            R_KEY,
+            (ES_AUTOHSCROLL | ES_PASSWORD) as u32,
+            key_cue,
+        );
+
+        // 2. 通用与行为
+        b.label(
+            ID_SEC_GENERAL,
+            "通用与行为",
+            BoxRect::new(22, 174, 120, 18),
+            true,
+        );
+        b.label(
+            ID_LBL_VOLUME,
+            "音量 (0-100)",
+            BoxRect::new(30, 209, 82, 18),
+            false,
+        );
+        b.edit(
+            ID_VOLUME,
+            &view.volume.to_string(),
+            R_VOLUME,
+            ES_NUMBER as u32,
+            "",
+        );
+        b.toggle(ID_MUTED, "静音", BoxRect::new(202, 205, 86, 26), view.muted);
+        b.toggle(
+            ID_AUTOSTART,
+            "开机自动启动",
+            BoxRect::new(358, 205, 160, 26),
+            view.autostart,
+        );
+        b.label(
+            ID_LBL_WANDER,
+            "自主散步",
+            BoxRect::new(30, 252, 64, 18),
+            false,
+        );
+        let wander_idx = match view.wander {
+            WanderFrequency::Off => 0,
+            WanderFrequency::Rare => 1,
+            WanderFrequency::Normal => 2,
+        };
+        let _ = segmented::create_segmented(
+            hwnd,
+            inst,
+            seg_fonts,
+            dpi,
+            &segmented::SegmentedSpec {
+                labels: &[
+                    WanderFrequency::Off.label(),
+                    WanderFrequency::Rare.label(),
+                    WanderFrequency::Normal.label(),
+                ],
+                selected: wander_idx,
+                bg: SEQUOIA.card_bg,
+                x: 206,
+                y: 248,
+                w: 312,
+                h: 26,
+                id: ID_WANDER,
+            },
+        );
+
+        b.toggle(
+            ID_DND,
+            "免打扰",
+            BoxRect::new(30, 288, 118, 26),
+            view.do_not_disturb,
+        );
+        b.toggle(
+            ID_GAZE_ACTION,
+            "眼神配合动作(调试)",
+            BoxRect::new(318, 288, 200, 26),
+            view.gaze_mode == GazeMode::Action,
+        );
+
+        // 3. 定时提醒
+        b.label(ID_SEC_REM, "定时提醒", BoxRect::new(22, 332, 120, 18), true);
+        let rem_list = b.listbox(ID_REM_LIST, R_REM_LIST);
+        for rem in &view.reminders {
+            let line = match &rem.window {
+                Some(win) => format!("{}  每 {} 分钟  ({})", rem.text, rem.every_minutes, win),
+                None => format!("{}  每 {} 分钟", rem.text, rem.every_minutes),
+            };
+            let w = to_wide(&line);
             SendMessageW(
                 rem_list,
                 LB_ADDSTRING_MSG,
@@ -295,51 +437,56 @@ pub(super) unsafe fn populate_controls(
                 Some(LPARAM(w.as_ptr() as isize)),
             );
         }
-    }
-    button(
-        "删除选中",
-        420,
-        227,
-        72,
-        26,
-        ID_REM_DEL,
-        BS_PUSHBUTTON as u32,
-    );
-    label("新提醒", 16, 336, 48, 20);
-    edit("", 66, 333, 175, 22, ID_REM_TEXT, ES_AUTOHSCROLL as u32);
-    label("分钟", 246, 336, 34, 20);
-    edit("45", 282, 333, 44, 22, ID_REM_EVERY, ES_NUMBER as u32);
-    edit("", 332, 333, 80, 22, ID_REM_WINDOW, ES_AUTOHSCROLL as u32);
-    button("添加", 420, 332, 72, 24, ID_REM_ADD, BS_PUSHBUTTON as u32);
-
-    // 4. 实例管理
-    label("实例管理", 16, 372, 120, 20);
-    let inst_list = unsafe {
-        add_control(
-            hwnd,
-            inst,
-            font,
-            "LISTBOX",
+        b.button(
+            ID_REM_DEL,
+            "删除选中",
+            BoxRect::new(434, 362, 84, 28),
+            ButtonKind::Destructive,
+            SEQUOIA.card_bg,
+        );
+        b.edit(
+            ID_REM_TEXT,
             "",
-            WS_CHILD | WS_VISIBLE | WS_BORDER | WS_VSCROLL | WS_TABSTOP,
-            16,
-            395,
-            396,
-            100,
-            ID_INST_LIST,
-        )
-    };
-    for item in &view.instances {
-        let state = if item.is_self {
-            "当前运行中"
-        } else if item.running {
-            "运行中"
-        } else {
-            "未运行"
-        };
-        let line = format!("{}  [{}]", item.id, state);
-        let w = to_wide(&line);
-        unsafe {
+            R_REM_TEXT,
+            ES_AUTOHSCROLL as u32,
+            "提醒内容，如：喝口水",
+        );
+        b.label(ID_UNIT_EVERY, "每", BoxRect::new(240, 433, 16, 18), false);
+        b.edit(ID_REM_EVERY, "45", R_REM_EVERY, ES_NUMBER as u32, "");
+        b.label(ID_UNIT_MIN, "分", BoxRect::new(308, 433, 16, 18), false);
+        b.edit(
+            ID_REM_WINDOW,
+            "",
+            R_REM_WINDOW,
+            ES_AUTOHSCROLL as u32,
+            "09:00-18:00",
+        );
+        b.button(
+            ID_REM_ADD,
+            "添加",
+            BoxRect::new(434, 428, 84, 28),
+            ButtonKind::Secondary,
+            SEQUOIA.card_bg,
+        );
+
+        // 4. 实例管理
+        b.label(
+            ID_SEC_INST,
+            "实例管理",
+            BoxRect::new(22, 476, 120, 18),
+            true,
+        );
+        let inst_list = b.listbox(ID_INST_LIST, R_INST_LIST);
+        for item in &view.instances {
+            let state = if item.is_self {
+                "当前运行中"
+            } else if item.running {
+                "运行中"
+            } else {
+                "未运行"
+            };
+            let line = format!("{}  [{}]", item.id, state);
+            let w = to_wide(&line);
             SendMessageW(
                 inst_list,
                 LB_ADDSTRING_MSG,
@@ -347,41 +494,55 @@ pub(super) unsafe fn populate_controls(
                 Some(LPARAM(w.as_ptr() as isize)),
             );
         }
-    }
-    button(
-        "新开一只猫",
-        420,
-        395,
-        78,
-        26,
-        ID_INST_NEW,
-        BS_PUSHBUTTON as u32,
-    );
-    button(
-        "停止选中",
-        420,
-        429,
-        78,
-        26,
-        ID_INST_STOP,
-        BS_PUSHBUTTON as u32,
-    );
+        b.button(
+            ID_INST_NEW,
+            "新开一只猫",
+            BoxRect::new(434, 506, 84, 28),
+            ButtonKind::Secondary,
+            SEQUOIA.card_bg,
+        );
+        b.button(
+            ID_INST_STOP,
+            "停止选中",
+            BoxRect::new(434, 540, 84, 28),
+            ButtonKind::Destructive,
+            SEQUOIA.card_bg,
+        );
 
-    // 底部确认/取消
-    button("保存", 332, 514, 76, 28, ID_SAVE, BS_DEFPUSHBUTTON as u32);
-    button("取消", 418, 514, 76, 28, ID_CANCEL, BS_PUSHBUTTON as u32);
+        // 底部操作栏
+        b.button(
+            ID_CANCEL,
+            "取消",
+            BoxRect::new(362, 598, 80, 28),
+            ButtonKind::Secondary,
+            SEQUOIA.window_bg,
+        );
+        b.button(
+            ID_SAVE,
+            "保存",
+            BoxRect::new(452, 598, 80, 28),
+            ButtonKind::Primary,
+            SEQUOIA.window_bg,
+        );
+    }
 }
 
-pub(super) unsafe fn create_ui_font() -> HFONT {
-    unsafe {
-        crate::create_font(
-            "Segoe UI",
-            -14,
-            FW_NORMAL.0 as i32,
-            FONT_OUTPUT_PRECISION(0),
-            FONT_CLIP_PRECISION(0),
-            FONT_QUALITY(0),
-            0,
-        )
+/// 在 `WM_DPICHANGED` 时按新 DPI 重排全部子控件并切换字体，保留所有已输入内容与选项。
+pub(super) unsafe fn apply_layout(hwnd: HWND, dpi: i32, fonts: &UiFonts) {
+    for &(id, r, slot) in LAYOUT_TABLE {
+        let Ok(ctrl) = (unsafe { GetDlgItem(Some(hwnd), id) }) else {
+            continue;
+        };
+        unsafe {
+            match slot {
+                FontSlot::Body => set_child_font(ctrl, fonts.body),
+                FontSlot::Semibold => set_child_font(ctrl, fonts.semibold),
+                FontSlot::Section => set_child_font(ctrl, fonts.section),
+                FontSlot::Segmented => {
+                    segmented::update_style(ctrl, (fonts.body, fonts.semibold), dpi)
+                }
+            }
+            move_child(ctrl, dpi, r.x, r.y, r.w, r.h);
+        }
     }
 }

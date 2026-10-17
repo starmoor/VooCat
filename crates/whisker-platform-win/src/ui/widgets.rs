@@ -1,0 +1,304 @@
+//! 自绘 `BS_OWNERDRAW` 控件子类化：将 Win32 按钮与开关渲染为 macOS 15 风格并叠加 ClearType 文字。
+//! 保持与原生 `BM_GETCHECK` / `BM_SETCHECK` / `BN_CLICKED` 与 `IsDialogMessageW` 键盘导航完全兼容。
+
+use whisker_render::ui::{
+    SEQUOIA, colorref,
+    controls::{
+        ButtonKind, ControlState, ToggleAlign, button_text_color, render_button_frame,
+        render_toggle_frame,
+    },
+};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DrawTextW, HFONT,
+    HGDIOBJ, InvalidateRect, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
+};
+use windows::Win32::UI::Controls::{
+    DRAWITEMSTRUCT, ODS_DISABLED, ODS_FOCUS, ODS_NOFOCUSRECT, ODS_SELECTED,
+};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetCapture, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent, VK_SPACE,
+};
+use windows::Win32::UI::WindowsAndMessaging::{
+    CallWindowProcW, DefWindowProcW, GWLP_USERDATA, GWLP_WNDPROC, GetClientRect, GetWindowLongPtrW,
+    SendMessageW, SetWindowLongPtrW, WM_CANCELMODE, WM_CAPTURECHANGED, WM_ENABLE, WM_ERASEBKGND,
+    WM_GETFONT, WM_KEYDOWN, WM_KEYUP, WM_KILLFOCUS, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP,
+    WM_MOUSEMOVE, WM_NCDESTROY, WM_SETFOCUS, WM_SETFONT, WM_SETTEXT, WNDPROC,
+};
+
+use super::{WM_MOUSELEAVE_MSG, blit_frame, dpi_scale, scale_dpi};
+
+const BM_GETCHECK_MSG: u32 = 0x00F0;
+const BM_SETCHECK_MSG: u32 = 0x00F1;
+
+/// 控件外观种类（背景色用于抗锯齿边缘融合）。
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum WidgetKind {
+    Push { kind: ButtonKind, bg: [u8; 4] },
+    Toggle { align: ToggleAlign, bg: [u8; 4] },
+}
+
+struct CtrlVisual {
+    kind: WidgetKind,
+    prev_proc: WNDPROC,
+    hovered: bool,
+    pressed: bool,
+    checked: bool,
+}
+
+/// 为已创建的 `BS_OWNERDRAW` 按钮挂载自绘状态与悬停/点击子类过程。
+pub(crate) unsafe fn attach_widget(hwnd: HWND, kind: WidgetKind, checked: bool) {
+    if hwnd.is_invalid() {
+        return;
+    }
+    let state = Box::new(CtrlVisual {
+        kind,
+        prev_proc: None,
+        hovered: false,
+        pressed: false,
+        checked,
+    });
+    let ptr = Box::into_raw(state);
+    unsafe {
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, ptr as isize);
+        let prev = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, widget_proc as *const () as isize);
+        (*ptr).prev_proc = std::mem::transmute::<isize, WNDPROC>(prev);
+    }
+}
+
+/// 在父窗口 `WM_DRAWITEM` 中绘制单个已挂载的 `BS_OWNERDRAW` 控件。
+pub(crate) unsafe fn draw_owner_item(dis: &DRAWITEMSTRUCT, dpi: i32) -> bool {
+    let raw = unsafe { GetWindowLongPtrW(dis.hwndItem, GWLP_USERDATA) };
+    if raw == 0 {
+        return false;
+    }
+    // SAFETY: 句柄尚未收到 `WM_NCDESTROY`，且绘制与销毁均在同 UI 线程串行执行。
+    let vis = unsafe { &*(raw as *const CtrlVisual) };
+    let (kind, hovered, pressed, checked) = (vis.kind, vis.hovered, vis.pressed, vis.checked);
+    let disabled = (dis.itemState.0 & ODS_DISABLED.0) != 0;
+    let focused =
+        (dis.itemState.0 & ODS_FOCUS.0) != 0 && (dis.itemState.0 & ODS_NOFOCUSRECT.0) == 0;
+    let state = ControlState {
+        hovered,
+        pressed: pressed || (dis.itemState.0 & ODS_SELECTED.0) != 0,
+        focused,
+        disabled,
+        checked,
+    };
+    let pw = dis.rcItem.right.saturating_sub(dis.rcItem.left).max(0) as u32;
+    let ph = dis.rcItem.bottom.saturating_sub(dis.rcItem.top).max(0) as u32;
+    if pw == 0 || ph == 0 {
+        return true;
+    }
+    let scale = dpi_scale(dpi);
+    let mut text_rc = dis.rcItem;
+    let (fg, fmt) = match kind {
+        WidgetKind::Push { kind, bg } => {
+            if let Some(frame) = render_button_frame(pw, ph, scale, bg, kind, state) {
+                unsafe { blit_frame(dis.hDC, dis.rcItem.left, dis.rcItem.top, &frame) };
+            }
+            let pad = scale_dpi(6, dpi);
+            text_rc.left += pad;
+            text_rc.right -= pad;
+            (
+                button_text_color(kind, state),
+                DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS,
+            )
+        }
+        WidgetKind::Toggle { align, bg } => {
+            if let Some(frame) = render_toggle_frame(pw, ph, scale, bg, align, state) {
+                unsafe { blit_frame(dis.hDC, dis.rcItem.left, dis.rcItem.top, &frame) };
+            }
+            let gap = scale_dpi(42, dpi);
+            match align {
+                ToggleAlign::Left => text_rc.left += gap,
+                ToggleAlign::Right => text_rc.right -= gap,
+            }
+            let color = if state.disabled {
+                SEQUOIA.text_disabled
+            } else {
+                SEQUOIA.text_primary
+            };
+            (
+                color,
+                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS,
+            )
+        }
+    };
+
+    let text = unsafe { crate::window_text(dis.hwndItem) };
+    if !text.is_empty() && text_rc.right > text_rc.left {
+        let mut wide: Vec<u16> = text.encode_utf16().collect();
+        let font = HFONT(unsafe { SendMessageW(dis.hwndItem, WM_GETFONT, None, None).0 } as *mut _);
+        let old_font = if !font.is_invalid() {
+            unsafe { SelectObject(dis.hDC, HGDIOBJ(font.0)) }
+        } else {
+            HGDIOBJ::default()
+        };
+        unsafe {
+            SetBkMode(dis.hDC, TRANSPARENT);
+            SetTextColor(dis.hDC, COLORREF(colorref(fg)));
+            let _ = DrawTextW(dis.hDC, &mut wide, &mut text_rc, fmt);
+            if !old_font.is_invalid() {
+                SelectObject(dis.hDC, old_font);
+            }
+        }
+    }
+    true
+}
+
+fn is_toggleable(kind: WidgetKind) -> bool {
+    matches!(kind, WidgetKind::Toggle { .. })
+}
+
+fn point_inside_client(hwnd: HWND, lparam: LPARAM) -> bool {
+    let x = (lparam.0 & 0xFFFF) as i16 as i32;
+    let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+    let mut rc = RECT::default();
+    if unsafe { GetClientRect(hwnd, &mut rc).is_err() } {
+        return false;
+    }
+    x >= rc.left && x < rc.right && y >= rc.top && y < rc.bottom
+}
+
+unsafe fn call_prev(
+    prev: WNDPROC,
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    if prev.is_some() {
+        unsafe { CallWindowProcW(prev, hwnd, msg, wparam, lparam) }
+    } else {
+        unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+    }
+}
+
+unsafe extern "system" fn widget_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    let raw = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) };
+    if raw == 0 {
+        return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
+    }
+    if msg == WM_NCDESTROY {
+        unsafe { SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0) };
+        let boxed = unsafe { Box::from_raw(raw as *mut CtrlVisual) };
+        return unsafe { call_prev(boxed.prev_proc, hwnd, msg, wparam, lparam) };
+    }
+    // SAFETY: 同一 UI 线程且在调用 `prev_proc` 前仅拷贝必要值或结束可变借用。
+    let prev = unsafe { (*(raw as *const CtrlVisual)).prev_proc };
+    match msg {
+        WM_ERASEBKGND => LRESULT(1),
+        BM_GETCHECK_MSG => {
+            let checked = unsafe { (*(raw as *const CtrlVisual)).checked };
+            LRESULT(if checked { 1 } else { 0 })
+        }
+        BM_SETCHECK_MSG => {
+            unsafe {
+                (*(raw as *mut CtrlVisual)).checked = wparam.0 != 0;
+                let _ = InvalidateRect(Some(hwnd), None, false);
+            }
+            LRESULT(0)
+        }
+        WM_MOUSEMOVE => {
+            let need_track = unsafe {
+                let vis = &mut *(raw as *mut CtrlVisual);
+                if !vis.hovered {
+                    vis.hovered = true;
+                    true
+                } else {
+                    false
+                }
+            };
+            if need_track {
+                let mut tme = TRACKMOUSEEVENT {
+                    cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                    dwFlags: TME_LEAVE,
+                    hwndTrack: hwnd,
+                    dwHoverTime: 0,
+                };
+                unsafe {
+                    let _ = TrackMouseEvent(&mut tme);
+                    let _ = InvalidateRect(Some(hwnd), None, false);
+                }
+            }
+            unsafe { call_prev(prev, hwnd, msg, wparam, lparam) }
+        }
+        WM_MOUSELEAVE_MSG => {
+            unsafe {
+                let vis = &mut *(raw as *mut CtrlVisual);
+                vis.hovered = false;
+                vis.pressed = false;
+                let _ = InvalidateRect(Some(hwnd), None, false);
+            }
+            unsafe { call_prev(prev, hwnd, msg, wparam, lparam) }
+        }
+        WM_LBUTTONDBLCLK => {
+            // `BUTTON` 默认带 `CS_DBLCLKS`，双击会吞掉第二次 `BN_CLICKED`，转为普通按下确保快速连点开关顺畅。
+            unsafe { widget_proc(hwnd, WM_LBUTTONDOWN, wparam, lparam) }
+        }
+        WM_LBUTTONDOWN => {
+            unsafe {
+                (*(raw as *mut CtrlVisual)).pressed = true;
+                let _ = InvalidateRect(Some(hwnd), None, false);
+            }
+            unsafe { call_prev(prev, hwnd, msg, wparam, lparam) }
+        }
+        WM_LBUTTONUP => {
+            let captured = unsafe { GetCapture() == hwnd };
+            let inside = point_inside_client(hwnd, lparam);
+            unsafe {
+                let vis = &mut *(raw as *mut CtrlVisual);
+                let was_pressed = vis.pressed;
+                vis.pressed = false;
+                if was_pressed && captured && inside && is_toggleable(vis.kind) {
+                    vis.checked = !vis.checked;
+                }
+                let _ = InvalidateRect(Some(hwnd), None, false);
+            }
+            unsafe { call_prev(prev, hwnd, msg, wparam, lparam) }
+        }
+        WM_KEYDOWN if wparam.0 == VK_SPACE.0 as usize => {
+            unsafe {
+                (*(raw as *mut CtrlVisual)).pressed = true;
+                let _ = InvalidateRect(Some(hwnd), None, false);
+            }
+            unsafe { call_prev(prev, hwnd, msg, wparam, lparam) }
+        }
+        WM_KEYUP if wparam.0 == VK_SPACE.0 as usize => {
+            unsafe {
+                let vis = &mut *(raw as *mut CtrlVisual);
+                let was_pressed = vis.pressed;
+                vis.pressed = false;
+                if was_pressed && is_toggleable(vis.kind) {
+                    vis.checked = !vis.checked;
+                }
+                let _ = InvalidateRect(Some(hwnd), None, false);
+            }
+            unsafe { call_prev(prev, hwnd, msg, wparam, lparam) }
+        }
+        WM_CAPTURECHANGED | WM_CANCELMODE => {
+            unsafe {
+                (*(raw as *mut CtrlVisual)).pressed = false;
+                let _ = InvalidateRect(Some(hwnd), None, false);
+            }
+            unsafe { call_prev(prev, hwnd, msg, wparam, lparam) }
+        }
+        WM_ENABLE | WM_SETFOCUS | WM_KILLFOCUS | WM_SETTEXT | WM_SETFONT => {
+            if msg == WM_KILLFOCUS {
+                unsafe { (*(raw as *mut CtrlVisual)).pressed = false };
+            }
+            let r = unsafe { call_prev(prev, hwnd, msg, wparam, lparam) };
+            unsafe {
+                let _ = InvalidateRect(Some(hwnd), None, false);
+            }
+            r
+        }
+        _ => unsafe { call_prev(prev, hwnd, msg, wparam, lparam) },
+    }
+}

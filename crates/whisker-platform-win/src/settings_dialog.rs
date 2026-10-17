@@ -1,36 +1,43 @@
-//! 原生 Win32 设置面板：不嵌 WebView、不开端口，管理大模型、音量、开机自启、定时提醒与多实例。
-//! 子模块导航：控件布局与字体 `controls`、控件创建与消息分发 `handlers`。
+//! 原生 Win32 设置面板：macOS 15 分组卡片风格，不嵌 WebView、不开端口，支持 Per-Monitor DPI。
+//! 子模块导航：控件布局与重排 `controls`、事件处理与重绘 `handlers`。
 
-use std::{cell::RefCell, io};
+use std::{
+    cell::RefCell,
+    io,
+    sync::atomic::{AtomicIsize, Ordering},
+};
 
 use whisker_core::{behavior::WanderFrequency, gaze::GazeMode};
 use whisker_platform::settings::{NewReminder, SettingsPatch, SettingsView};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::{
-    COLOR_BTNFACE, DeleteObject, FONT_CLIP_PRECISION, FONT_OUTPUT_PRECISION, FONT_QUALITY,
-    FW_NORMAL, HBRUSH, HFONT, HGDIOBJ,
-};
+use windows::Win32::Graphics::Gdi::HBRUSH;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::PCWSTR;
 
-use crate::{to_io, to_wide};
+use crate::{
+    to_io, to_wide,
+    ui::{
+        UiBrushes, UiFonts, apply_window_chrome, center_in_work, cursor_dpi_and_work,
+        init_common_controls, outer_size_for_client, segmented,
+    },
+};
 
 mod controls;
 mod handlers;
-use controls::{create_ui_font, populate_controls};
-use handlers::{add_control, dialog_proc, is_checked, read_text};
+use controls::{CLIENT_H, CLIENT_W, populate_controls};
+use handlers::{dialog_proc, is_checked, read_text};
 
 const DIALOG_CLASS: &str = "VooCatSettingsDialog";
+const WIN_STYLE: WINDOW_STYLE =
+    WINDOW_STYLE(WS_OVERLAPPED.0 | WS_CAPTION.0 | WS_SYSMENU.0 | WS_CLIPCHILDREN.0);
+const WIN_EX_STYLE: WINDOW_EX_STYLE = WINDOW_EX_STYLE(WS_EX_TOPMOST.0);
+
 const BM_GETCHECK_MSG: u32 = 0x00F0;
-const BM_SETCHECK_MSG: u32 = 0x00F1;
-const BST_CHECKED_VAL: usize = 1;
-const CB_ADDSTRING_MSG: u32 = 0x0143;
-const CB_GETCURSEL_MSG: u32 = 0x0147;
-const CB_SETCURSEL_MSG: u32 = 0x014E;
 const LB_ADDSTRING_MSG: u32 = 0x0180;
 const LB_DELETESTRING_MSG: u32 = 0x0182;
 const LB_GETCURSEL_MSG: u32 = 0x0188;
+const BST_CHECKED_VAL: usize = 1;
 
 const ID_LLM_ENABLED: i32 = 101;
 const ID_LLM_PROVIDER: i32 = 102;
@@ -52,10 +59,24 @@ const ID_REM_DEL: i32 = 306;
 const ID_INST_LIST: i32 = 401;
 const ID_INST_NEW: i32 = 402;
 const ID_INST_STOP: i32 = 403;
-/// 使用 Win32 标准 IDOK / IDCANCEL，配合 IsDialogMessageW 原生支持回车保存与 Esc 取消。
+/// 使用 Win32 标准 IDOK / IDCANCEL，配合 `DM_GETDEFID` 与 `IsDialogMessageW` 支持回车保存与 Esc 取消。
 const ID_SAVE: i32 = 1;
 const ID_CANCEL: i32 = 2;
-const BN_CLICKED_CODE: u32 = 0;
+
+const ID_SEC_LLM: i32 = 500;
+const ID_SEC_GENERAL: i32 = 501;
+const ID_SEC_REM: i32 = 502;
+const ID_SEC_INST: i32 = 503;
+const ID_UNIT_EVERY: i32 = 510;
+const ID_UNIT_MIN: i32 = 511;
+const ID_LBL_PROVIDER: i32 = 520;
+const ID_LBL_MODEL: i32 = 521;
+const ID_LBL_BASE_URL: i32 = 522;
+const ID_LBL_KEY: i32 = 523;
+const ID_LBL_VOLUME: i32 = 524;
+const ID_LBL_WANDER: i32 = 525;
+
+static SETTINGS_HWND: AtomicIsize = AtomicIsize::new(0);
 
 enum ReminderSlot {
     Existing(String),
@@ -63,6 +84,10 @@ enum ReminderSlot {
 }
 
 struct DialogState {
+    dpi: i32,
+    fonts: UiFonts,
+    brushes: UiBrushes,
+    focused_id: i32,
     done: bool,
     saved: Option<SettingsPatch>,
     reminders: Vec<ReminderSlot>,
@@ -87,20 +112,31 @@ fn with_active<R>(f: impl FnOnce(&mut DialogState) -> R) -> Option<R> {
         .flatten()
 }
 
-/// 保证无论正常关闭还是中途出错，窗口、字体与 ACTIVE 状态都成对清理，永不永久锁死设置入口。
+/// 判断给定窗口是否属于当前打开的设置面板，用于前景应用监控过滤。
+pub(crate) fn is_settings_window(hwnd: HWND) -> bool {
+    let raw = SETTINGS_HWND.load(Ordering::Relaxed);
+    if raw == 0 || hwnd.is_invalid() {
+        return false;
+    }
+    if hwnd.0 as isize == raw {
+        return true;
+    }
+    // SAFETY: GetAncestor 仅读取窗口所有者链。
+    unsafe { GetAncestor(hwnd, GA_ROOTOWNER) }.0 as isize == raw
+}
+
+/// 保证无论正常关闭还是中途出错，窗口先销毁再释放字体/画刷与 ACTIVE 状态，永不锁死设置入口。
 struct DialogGuard {
     hwnd: HWND,
-    font: HFONT,
 }
 
 impl Drop for DialogGuard {
     fn drop(&mut self) {
-        unsafe {
-            if !self.hwnd.is_invalid() {
+        SETTINGS_HWND.store(0, Ordering::Relaxed);
+        if !self.hwnd.is_invalid() {
+            // SAFETY: 句柄由本线程创建并独占持有。
+            unsafe {
                 let _ = DestroyWindow(self.hwnd);
-            }
-            if !self.font.is_invalid() {
-                let _ = DeleteObject(HGDIOBJ(self.font.0));
             }
         }
         let _ = ACTIVE.try_with(|slot| {
@@ -111,42 +147,27 @@ impl Drop for DialogGuard {
 
 /// 打开模态设置面板。用户点保存返回变更集，取消或关闭返回 None。
 pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
-    // 防止重入。
     if ACTIVE.with(|slot| slot.borrow().is_some()) {
         return Ok(None);
     }
+    init_common_controls();
     let class = to_wide(DIALOG_CLASS);
     let title = to_wide("VooCat 设置");
+    let (dpi, work) = cursor_dpi_and_work();
+    let (width, height) = outer_size_for_client(CLIENT_W, CLIENT_H, WIN_STYLE, WIN_EX_STYLE, dpi);
+    let (x, y) = center_in_work(width, height, work);
+
     // SAFETY: 窗口、字体与全局状态由 DialogGuard 统一负责成对销毁。
     unsafe {
         let instance = GetModuleHandleW(None).map_err(to_io)?;
         register_class(&class, HINSTANCE(instance.0))?;
-        let mut work = RECT::default();
-        let _ = SystemParametersInfoW(
-            SPI_GETWORKAREA,
-            0,
-            Some((&mut work as *mut RECT).cast()),
-            SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS(0),
-        );
-        let width = 520;
-        let height = 592;
-        let x = work.left.saturating_add(
-            work.right
-                .saturating_sub(work.left)
-                .saturating_sub(width)
-                .max(0)
-                / 2,
-        );
-        let y = work.top.saturating_add(
-            work.bottom
-                .saturating_sub(work.top)
-                .saturating_sub(height)
-                .max(0)
-                / 2,
-        );
 
         ACTIVE.with(|slot| {
             *slot.borrow_mut() = Some(DialogState {
+                dpi,
+                fonts: UiFonts::new(dpi),
+                brushes: UiBrushes::new(),
+                focused_id: 0,
                 done: false,
                 saved: None,
                 reminders: view
@@ -162,14 +183,13 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
         });
         let mut guard = DialogGuard {
             hwnd: HWND::default(),
-            font: HFONT::default(),
         };
 
         let hwnd = CreateWindowExW(
-            WS_EX_DLGMODALFRAME | WS_EX_TOPMOST,
+            WIN_EX_STYLE,
             PCWSTR(class.as_ptr()),
             PCWSTR(title.as_ptr()),
-            WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_VISIBLE,
+            WIN_STYLE,
             x,
             y,
             width,
@@ -181,10 +201,23 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
         )
         .map_err(to_io)?;
         guard.hwnd = hwnd;
+        SETTINGS_HWND.store(hwnd.0 as isize, Ordering::Relaxed);
+        apply_window_chrome(hwnd);
 
-        let font = create_ui_font();
-        guard.font = font;
-        populate_controls(hwnd, HINSTANCE(instance.0), font, view);
+        let fonts_copy = ACTIVE.with(|slot| {
+            slot.borrow()
+                .as_ref()
+                .map(|s| (s.fonts.body, s.fonts.semibold, s.fonts.section))
+        });
+        if let Some((body, semibold, section)) = fonts_copy {
+            let handles = controls::FontHandles {
+                body,
+                semibold,
+                section,
+            };
+            populate_controls(hwnd, HINSTANCE(instance.0), dpi, handles, view);
+        }
+        let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
         let _ = SetForegroundWindow(hwnd);
 
         let mut msg = MSG::default();
@@ -203,7 +236,7 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
                 DispatchMessageW(&msg);
             }
         }
-        let saved = ACTIVE.with(|slot| slot.borrow_mut().take().and_then(|s| s.saved));
+        let saved = ACTIVE.with(|slot| slot.borrow_mut().as_mut().and_then(|s| s.saved.take()));
         drop(guard);
         Ok(saved)
     }
@@ -212,7 +245,7 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
 unsafe fn handle_save(hwnd: HWND) {
     let llm_enabled = unsafe { is_checked(hwnd, ID_LLM_ENABLED) };
     let provider_idx = unsafe { GetDlgItem(Some(hwnd), ID_LLM_PROVIDER) }
-        .map(|ctrl| unsafe { SendMessageW(ctrl, CB_GETCURSEL_MSG, None, None).0 })
+        .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
         .unwrap_or(0);
     let llm_provider = if provider_idx == 1 {
         "deepseek".to_string()
@@ -236,7 +269,7 @@ unsafe fn handle_save(hwnd: HWND) {
         GazeMode::Cursor
     };
     let wander_idx = unsafe { GetDlgItem(Some(hwnd), ID_WANDER) }
-        .map(|ctrl| unsafe { SendMessageW(ctrl, CB_GETCURSEL_MSG, None, None).0 })
+        .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
         .unwrap_or(1);
     let wander = match wander_idx {
         0 => WanderFrequency::Off,
@@ -280,7 +313,7 @@ unsafe fn register_class(class: &[u16], inst: HINSTANCE) -> io::Result<()> {
             inst,
             WNDCLASS_STYLES(0),
             Some(dialog_proc),
-            HBRUSH((COLOR_BTNFACE.0 + 1) as isize as *mut core::ffi::c_void),
+            HBRUSH::default(),
         )
     }
 }
