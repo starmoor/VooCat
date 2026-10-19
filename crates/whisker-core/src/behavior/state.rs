@@ -99,10 +99,20 @@ impl JumpState {
     }
 }
 
-/// 躲在窗口后探头偷看的运行时负载，由 `ActionPayload::Peek` 持有。
+/// 探头依附的边缘类型：普通悬浮窗边缘或显示器工作区左/右屏幕边缘。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PeekAnchor {
+    Window(SurfaceId),
+    /// 依附于显示器工作区左缘（`left = true`，猫朝右探出）或右缘（`left = false`，猫朝左探出）。
+    ScreenEdge {
+        left: bool,
+    },
+}
+
+/// 躲在窗口后或屏幕边缘探头偷看的运行时负载，由 `ActionPayload::Peek` 持有。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PeekState {
-    pub window: SurfaceId,
+    pub anchor: PeekAnchor,
     pub edge_x: i32,
     pub from_left: bool,
     pub retreat_win_x: i32,
