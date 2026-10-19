@@ -45,7 +45,6 @@
 | ID-17 | `#[cfg(test)]` 确定性回放统计钩子 | P2 | S | `whisker-core::behavior`；在 `BehaviorState` 提供测试期计数快照（各主行为/微动作触发次数与 `Flavor` 命中率），让长时泊松分布与防乒乓测试直接断言而非反复解析日志。 |
 | ID-21 | `voocat doctor --json` 一键脱敏排障快照 | P2 | S | `voocat::commands`、`crash.rs`；汇总 `status`、`mod list`、脱敏后 `settings`/`llm`（严禁输出 API key 与原文路径/标题）、最近日志与崩溃报告尾部及会话/DPI 信息，输出单行 JSON（或复用 `flate2` 打 zip），方便单 exe 用户（ADR-011）排障。 |
 | ID-23 | 静态 SVG 地形诊断图导出 | P3 | S | `xtask` 或 `voocat` 调试命令；零新依赖输出叠加 `area`、`occluders`、`raw_l..raw_r`、`safe_l..safe_r`、`min_jump_y` 与 `area_bottom_limit` 的静态 SVG，快速排查顶空不足、未稳定、1px 遮挡或超出跳跃包络等原因。 |
-| ID-25 | 随窗平移轻度惯性稳身微姿 | P2 | S | `whisker-core::world::terrain`、`behavior`；当猫站在窗顶随窗平移（`dx != 0` 且在 400px 护栏内）时，向 `RigBlender` 或 `BehaviorState` 注入极轻的反向倾身与翘尾平衡脉冲（按 `scale` 归一化且上限克制），让“踩在移动窗口上稳住身子”更有灵动感而不触发 `Held`。 |
 | ID-34 | 窗后阴影可选固定中性灰或微亮描边 | P3 | S | R9d 改回固定暗影后，若纯黑窗口下仍希望隐约辨认猫影，可改为零采样的固定中性灰（如 `[124, 130, 140]` @ `0.30`）或单像素淡色轮廓，不引入屏幕回读。 |
 
 ## 已吸收（留档参考）
@@ -66,3 +65,4 @@
 - **ID-35 UI 浅色 / 深色主题跟随系统**：已在 `f2867ef`、`4b740df`（经 `2f1b822` 合入）落地（Windows 读取 `AppsUseLightTheme`、监听 `WM_SETTINGCHANGE(ImmersiveColorSet)` 热更新 `SEQUOIA_DARK`、DWM、自绘控件、菜单与 `DarkMode_Explorer` 滚动条/列表框），待 Windows 真机复测。
 - **ID-22 `voocat dump-terrain` 脱敏桌面地形快照录制**：已在 `090b91e`（经 `a9f8905` 合入）落地（新增 `crates/voocat/src/commands/control/terrain.rs` 与 `runtime/control/terrain.rs`，仅经运行中实例控制面按白名单剔除 `title`/`app`/路径导出兼容 `sim-windows --file` 的单行 JSON fixture，支持 `--out <路径|->`、`MAX_WINDOWS`/`MAX_LINE` 裁剪与 8 类目往返），待 Windows 真机复测。
 - **ID-06 按输入活跃度缩放 `KeyboardMash` 与 `HindLeg` 停顿**：已在 `bad82f4`（经 `9418608` 合入）落地（`crates/whisker-core/src/behavior/modulate.rs` 改为 `activity ∈ [0.25, 1.0]` 平滑 `smoothstep` 递增，`micro_poses.rs` 的 `GroomPause` 下放 `hind_antenna` 并保持 `>= 0.20` 不跨过 `0.15` 视线阈值），待 Windows 真机复测。
+- **ID-25 随窗平移轻度惯性稳身微姿**：已在 `b1535ec`（经 `9386457` 合入）落地（`crates/whisker-core/src/world/{support,pose,tick,terrain,helpers}.rs` 在 `follow_platform` 中按 DPI `scale` 归一化注入屏幕空间稳身脉冲 `platform_sway ∈ [-1.0, 1.0]`，叠加克制反向倾身/翘尾微姿并指数衰减回零，不触发 `Held`，睡眠/悬空/捂眼/失撑自动清零，附带 3 项回归测试），待 Windows 真机复测。
