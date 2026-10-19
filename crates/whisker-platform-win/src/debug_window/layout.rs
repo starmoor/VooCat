@@ -2,7 +2,7 @@
 
 use whisker_core::behavior::{DEFAULT_ALLOW_PASS_WITHOUT_EXIT, WindowPassMode};
 use whisker_platform::debug::{DebugSnapshot, OverrideField};
-use whisker_render::ui::{SEQUOIA, controls::ButtonKind};
+use whisker_render::ui::controls::ButtonKind;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, WPARAM};
 use windows::Win32::Graphics::Gdi::HFONT;
 use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, IsWindowEnabled};
@@ -15,7 +15,7 @@ use windows::core::PCWSTR;
 use crate::{
     to_wide,
     ui::{
-        ChildSpec, UiFonts, spawn_child,
+        ChildSpec, SurfaceRole, UiFonts, spawn_child, theme,
         widgets::{self, WidgetKind},
     },
     window_text,
@@ -128,7 +128,7 @@ impl Builder {
             widgets::attach_widget(
                 h,
                 WidgetKind::Checkbox {
-                    bg: SEQUOIA.card_bg,
+                    bg: SurfaceRole::Card,
                 },
                 false,
             )
@@ -136,7 +136,14 @@ impl Builder {
         h
     }
 
-    unsafe fn button(&self, text: &str, r: LRect, id: i32, kind: ButtonKind, bg: [u8; 4]) -> HWND {
+    unsafe fn button(
+        &self,
+        text: &str,
+        r: LRect,
+        id: i32,
+        kind: ButtonKind,
+        bg: SurfaceRole,
+    ) -> HWND {
         let font = if matches!(kind, ButtonKind::Primary) {
             self.bold
         } else {
@@ -298,11 +305,12 @@ pub(super) unsafe fn build_controls(
                 lr(RX + col * 82, 40 + row * 29, 78, 25),
                 ID_TRIGGER_BASE + i as i32,
                 ButtonKind::Secondary,
-                SEQUOIA.card_bg,
+                SurfaceRole::Card,
             );
         }
         b.header("地形与运行遥测", RX, 234, 242, 0);
         c.telemetry = b.label("", lr(RX, 256, 242, 356), false, 0);
+        c.ui_tuning = super::ui_tuning::build(pane, inst, fonts, dpi);
 
         // 固定日志区与底栏（位置由 scroll 模块在 WM_SIZE 维护）
         c.log_hdr = footer.header("运行与动作日志", 12, 518, 220, ID_LOG_HDR);
@@ -311,14 +319,14 @@ pub(super) unsafe fn build_controls(
             lr(740, 514, 70, 22),
             ID_LOG_CLEAR,
             ButtonKind::Secondary,
-            SEQUOIA.window_bg,
+            SurfaceRole::Window,
         );
         c.btn_log_copy = footer.button(
             "复制日志",
             lr(816, 514, 70, 22),
             ID_LOG_COPY,
             ButtonKind::Secondary,
-            SEQUOIA.window_bg,
+            SurfaceRole::Window,
         );
         let log_style = WS_VSCROLL.0 | ES_MULTILINE_VAL | ES_AUTOVSCROLL_VAL | ES_READONLY_VAL;
         c.log_edit = footer.ctrl(
@@ -340,15 +348,16 @@ pub(super) unsafe fn build_controls(
             lr(680, 638, 112, 28),
             ID_CLEAR,
             ButtonKind::Secondary,
-            SEQUOIA.window_bg,
+            SurfaceRole::Window,
         );
         c.btn_apply = footer.button(
             "应用",
             lr(802, 638, 94, 28),
             ID_APPLY,
             ButtonKind::Primary,
-            SEQUOIA.window_bg,
+            SurfaceRole::Window,
         );
+        theme::apply_tree_control_themes(host);
     }
     c
 }

@@ -4,7 +4,7 @@
 use std::mem::size_of;
 
 use whisker_render::ui::{
-    SEQUOIA, colorref,
+    colorref,
     controls::{SegmentedState, render_segmented_frame},
 };
 use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
@@ -27,15 +27,16 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::{PCWSTR, w};
 
-use super::{WM_MOUSELEAVE_MSG, blit_frame, dpi_scale, scale_dpi};
+use super::{SurfaceRole, WM_MOUSELEAVE_MSG, blit_frame, dpi_scale, scale_dpi, theme};
 
+pub(crate) const CLASS_NAME_STR: &str = "VooCatSegmented";
 const CLASS_NAME: PCWSTR = w!("VooCatSegmented");
 
 /// 创建分段控件所需的逻辑尺寸与选项描述。
 pub(crate) struct SegmentedSpec<'a> {
     pub(crate) labels: &'a [&'a str],
     pub(crate) selected: usize,
-    pub(crate) bg: [u8; 4],
+    pub(crate) bg: SurfaceRole,
     pub(crate) x: i32,
     pub(crate) y: i32,
     pub(crate) w: i32,
@@ -49,7 +50,7 @@ struct SegState {
     hovered: Option<usize>,
     pressed: Option<usize>,
     focused: bool,
-    bg: [u8; 4],
+    bg: SurfaceRole,
     font_normal: HFONT,
     font_selected: HFONT,
     dpi: i32,
@@ -178,16 +179,18 @@ unsafe fn paint(hwnd: HWND, st: &SegState) {
                 focused: st.focused,
                 disabled,
             };
-            if let Some(frame) = render_segmented_frame(pw, ph, scale, st.bg, render_state) {
+            let t = theme::current();
+            let bg_rgba = st.bg.color(t);
+            if let Some(frame) = render_segmented_frame(pw, ph, scale, bg_rgba, t, render_state) {
                 unsafe { blit_frame(hdc, 0, 0, &frame) };
             }
             let pad = 2.5 * scale;
             let inner_w = (pw as f32 - pad * 2.0).max(1.0);
             let seg_w = inner_w / count as f32;
             let fg = if disabled {
-                SEQUOIA.text_disabled
+                t.text_disabled
             } else {
-                SEQUOIA.text_primary
+                t.text_primary
             };
             unsafe {
                 SetBkMode(hdc, TRANSPARENT);

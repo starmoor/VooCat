@@ -11,17 +11,17 @@ use whisker_core::{
 };
 use whisker_platform::debug::{DebugAction, DebugEdit, DebugSnapshot, OverrideField};
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::{HDC, InvalidateRect};
+use windows::Win32::Graphics::Gdi::InvalidateRect;
 use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
 use windows::Win32::UI::WindowsAndMessaging::{
     BN_CLICKED, CBN_SELCHANGE, DefWindowProcW, EN_CHANGE, EN_KILLFOCUS, EN_SETFOCUS, MINMAXINFO,
-    SW_HIDE, SendMessageW, ShowWindow, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC,
-    WM_DESTROY, WM_DPICHANGED, WM_DRAWITEM, WM_ERASEBKGND, WM_GETMINMAXINFO, WM_MOUSEWHEEL,
-    WM_PAINT, WM_SIZE,
+    SW_HIDE, SendMessageW, ShowWindow, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX,
+    WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED, WM_DRAWITEM, WM_ERASEBKGND, WM_GETMINMAXINFO,
+    WM_MOUSEWHEEL, WM_PAINT, WM_SETTINGCHANGE, WM_SIZE,
 };
 
 use crate::{
-    ui::{DM_GETDEFID, def_id_result},
+    ui::{DM_GETDEFID, def_id_result, theme},
     window_text,
 };
 
@@ -32,7 +32,7 @@ use super::{
     ID_SET_GAZE, ID_SET_TERRAIN, ID_TRIGGER_BASE, NUM_DIRECT, NUM_EDITS, NUM_OVERRIDE,
     NUM_TRIGGERS, OVERRIDE_LABELS, SYNCING, TRIGGERS, WM_COPY_MSG, is_checked,
     layout::{scroll_edit_to_end, set_text_if_changed},
-    paint, push_action, rebuild_for_dpi, scroll,
+    paint, push_action, rebuild_for_dpi, scroll, ui_tuning,
 };
 
 pub(super) unsafe extern "system" fn wndproc(
@@ -56,17 +56,13 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
         DM_GETDEFID => def_id_result(ID_APPLY),
         WM_DRAWITEM => unsafe { paint::handle_draw_item(lparam.0) }
             .unwrap_or_else(|| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }),
-        WM_CTLCOLORSTATIC => {
-            let hdc = HDC(wparam.0 as *mut core::ffi::c_void);
-            let ctrl = HWND(lparam.0 as *mut core::ffi::c_void);
-            unsafe { paint::handle_ctlcolor_static(hdc, ctrl, false) }
+        WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX => {
+            unsafe { paint::handle_ctlcolor(msg, wparam.0, lparam.0, false) }
                 .unwrap_or_else(|| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
         }
-        WM_CTLCOLOREDIT => {
-            let hdc = HDC(wparam.0 as *mut core::ffi::c_void);
-            let ctrl = HWND(lparam.0 as *mut core::ffi::c_void);
-            unsafe { paint::handle_ctlcolor_edit(hdc, ctrl) }
-                .unwrap_or_else(|| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
+        WM_SETTINGCHANGE if theme::is_immersive_color_change(lparam) => {
+            theme::sync_system_theme();
+            LRESULT(0)
         }
         WM_DPICHANGED if lparam.0 != 0 => {
             let new_dpi = (wparam.0 & 0xFFFF).max(96) as i32;
@@ -224,6 +220,9 @@ fn update_focus_ring(hwnd: HWND, id: i32, gained: bool) {
 }
 
 unsafe fn handle_command(hwnd: HWND, id: i32, notify: u32) {
+    if unsafe { ui_tuning::handle_command(id, notify) } {
+        return;
+    }
     if notify == EN_SETFOCUS || notify == EN_KILLFOCUS {
         update_focus_ring(hwnd, id, notify == EN_SETFOCUS);
         return;

@@ -1,13 +1,13 @@
 //! 设置面板的消息分发、自绘背景、焦点环、DPI 切换与提醒/实例操作辅助函数。
 
-use whisker_render::ui::{PanelSurface, SEQUOIA};
+use whisker_render::ui::PanelSurface;
 use windows::Win32::Graphics::Gdi::{HDC, InvalidateRect};
 use windows::Win32::UI::Controls::DRAWITEMSTRUCT;
 use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 
 use crate::ui::{
     DM_GETDEFID, ctlcolor_edit, ctlcolor_listbox, ctlcolor_static, def_id_result,
-    invalidate_logical, paint_panel_bg, scale_dpi, widgets,
+    invalidate_logical, paint_panel_bg, scale_dpi, theme, widgets,
 };
 
 use super::controls::{CARDS, DIVIDERS, INPUT_FRAMES, apply_layout};
@@ -30,7 +30,7 @@ unsafe fn paint_dialog(hwnd: HWND) {
     };
     let inputs = INPUT_FRAMES.map(|(id, r)| r.to_input(focused_id == id));
     let surface = PanelSurface {
-        bg: SEQUOIA.window_bg,
+        bg: theme::current().window_bg,
         cards: &CARDS,
         dividers: &DIVIDERS,
         inputs: &inputs,
@@ -133,17 +133,14 @@ pub(super) unsafe fn dialog_proc_inner(
             let hdc = HDC(wparam.0 as *mut core::ffi::c_void);
             let ctrl = HWND(lparam.0 as *mut core::ffi::c_void);
             let id = unsafe { GetDlgCtrlID(ctrl) };
+            let t = theme::current();
             let res = with_active(|s| {
                 let (fg, bg, brush) = if (ID_SEC_LLM..=ID_SEC_INST).contains(&id) {
-                    (
-                        SEQUOIA.text_secondary,
-                        SEQUOIA.window_bg,
-                        s.brushes.window_bg,
-                    )
+                    (t.text_secondary, t.window_bg, s.brushes.window_bg)
                 } else if id == ID_UNIT_EVERY || id == ID_UNIT_MIN {
-                    (SEQUOIA.text_secondary, SEQUOIA.card_bg, s.brushes.card_bg)
+                    (t.text_secondary, t.card_bg, s.brushes.card_bg)
                 } else {
-                    (SEQUOIA.text_primary, SEQUOIA.card_bg, s.brushes.card_bg)
+                    (t.text_primary, t.card_bg, s.brushes.card_bg)
                 };
                 unsafe { ctlcolor_static(hdc, fg, bg, brush) }
             });
@@ -166,6 +163,10 @@ pub(super) unsafe fn dialog_proc_inner(
         }
         WM_DPICHANGED => {
             unsafe { handle_dpi_changed(hwnd, wparam, lparam) };
+            LRESULT(0)
+        }
+        WM_SETTINGCHANGE if theme::is_immersive_color_change(lparam) => {
+            theme::sync_system_theme();
             LRESULT(0)
         }
         WM_COMMAND => {

@@ -1,13 +1,14 @@
 //! 设置面板的 macOS 15 分组卡片布局、控件创建与 `WM_DPICHANGED` 重排表。
 
 use whisker_render::ui::{
-    CardSpec, DividerSpec, InputSpec, SEQUOIA,
+    CardSpec, DividerSpec, InputSpec,
     controls::{ButtonKind, ToggleAlign},
 };
 use windows::Win32::Graphics::Gdi::HFONT;
 
 use crate::ui::{
-    ChildSpec, UiFonts, move_child, segmented, set_child_font, set_cue_banner, spawn_child,
+    ChildSpec, SurfaceRole, UiFonts, move_child, segmented, set_child_font, set_cue_banner,
+    spawn_child,
     widgets::{self, WidgetKind},
 };
 
@@ -211,14 +212,14 @@ impl Builder {
                 h,
                 WidgetKind::Toggle {
                     align: ToggleAlign::Right,
-                    bg: SEQUOIA.card_bg,
+                    bg: SurfaceRole::Card,
                 },
                 checked,
             );
         }
     }
 
-    unsafe fn button(&self, id: i32, text: &str, r: BoxRect, kind: ButtonKind, bg: [u8; 4]) {
+    unsafe fn button(&self, id: i32, text: &str, r: BoxRect, kind: ButtonKind, bg: SurfaceRole) {
         let font = if matches!(kind, ButtonKind::Primary) {
             self.fonts.semibold
         } else {
@@ -301,7 +302,7 @@ pub(super) unsafe fn populate_controls(
             &segmented::SegmentedSpec {
                 labels: &["智谱 GLM", "DeepSeek"],
                 selected: prov_idx,
-                bg: SEQUOIA.card_bg,
+                bg: SurfaceRole::Card,
                 x: 254,
                 y: 40,
                 w: 264,
@@ -399,7 +400,7 @@ pub(super) unsafe fn populate_controls(
                     WanderFrequency::Normal.label(),
                 ],
                 selected: wander_idx,
-                bg: SEQUOIA.card_bg,
+                bg: SurfaceRole::Card,
                 x: 206,
                 y: 248,
                 w: 312,
@@ -442,7 +443,7 @@ pub(super) unsafe fn populate_controls(
             "删除选中",
             BoxRect::new(434, 362, 84, 28),
             ButtonKind::Destructive,
-            SEQUOIA.card_bg,
+            SurfaceRole::Card,
         );
         b.edit(
             ID_REM_TEXT,
@@ -466,7 +467,7 @@ pub(super) unsafe fn populate_controls(
             "添加",
             BoxRect::new(434, 428, 84, 28),
             ButtonKind::Secondary,
-            SEQUOIA.card_bg,
+            SurfaceRole::Card,
         );
 
         // 4. 实例管理
@@ -499,14 +500,14 @@ pub(super) unsafe fn populate_controls(
             "新开一只猫",
             BoxRect::new(434, 506, 84, 28),
             ButtonKind::Secondary,
-            SEQUOIA.card_bg,
+            SurfaceRole::Card,
         );
         b.button(
             ID_INST_STOP,
             "停止选中",
             BoxRect::new(434, 540, 84, 28),
             ButtonKind::Destructive,
-            SEQUOIA.card_bg,
+            SurfaceRole::Card,
         );
 
         // 底部操作栏
@@ -515,14 +516,14 @@ pub(super) unsafe fn populate_controls(
             "取消",
             BoxRect::new(362, 598, 80, 28),
             ButtonKind::Secondary,
-            SEQUOIA.window_bg,
+            SurfaceRole::Window,
         );
         b.button(
             ID_SAVE,
             "保存",
             BoxRect::new(452, 598, 80, 28),
             ButtonKind::Primary,
-            SEQUOIA.window_bg,
+            SurfaceRole::Window,
         );
     }
 }

@@ -1,6 +1,6 @@
 //! 原生 Win32 可编辑三栏实时数值调试窗口：macOS 15 卡片风格，支持基础数值编辑、复选框临时覆写、调试开关、门控概率只读显示与 18 项动作直触。
 //! 故意不带 `WS_EX_NOACTIVATE` 以支持键盘焦点与中文输入法，句柄登记到原子变量供 `focus::foreground` 排除。
-//! 子模块导航：控件布局与快照同步 `layout`、卡片自绘与着色 `paint`、消息处理与表单解析 `handlers`、垂直滚动视口 `scroll`。
+//! 子模块导航：控件布局与快照同步 `layout`、卡片自绘与着色 `paint`、消息处理与表单解析 `handlers`、垂直滚动视口 `scroll`、临时 UI 调参 `ui_tuning`。
 
 use std::{
     cell::{Cell, RefCell},
@@ -35,6 +35,9 @@ mod handlers;
 mod layout;
 mod paint;
 mod scroll;
+mod ui_tuning;
+
+pub(crate) use ui_tuning::refresh_appearance;
 
 const DEBUG_CLASS: &str = "VooCatDebugWindow";
 const DEBUG_STYLE: WINDOW_STYLE = WINDOW_STYLE(
@@ -46,7 +49,7 @@ const CLIENT_H_LOGICAL: i32 = 676;
 const MIN_CLIENT_H_LOGICAL: i32 = 360;
 pub(super) const LOG_H_LOGICAL: i32 = 116;
 pub(super) const FOOTER_H_LOGICAL: i32 = 48;
-pub(super) const CONTENT_H_LOGICAL: i32 = 632;
+pub(super) const CONTENT_H_LOGICAL: i32 = 724;
 
 pub(super) const WM_GETTEXTLENGTH_MSG: u32 = 0x000E;
 pub(super) const WM_COPY_MSG: u32 = 0x0301;
@@ -140,7 +143,7 @@ pub(super) const TRIGGERS: [(&str, DebugTrigger); NUM_TRIGGERS] = [
 ];
 
 /// 可按值复制的控件句柄集合，便于释放 `RefCell` 借用后再调用 Win32 API。
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub(super) struct CtrlSet {
     pub scroll_pane: HWND,
     pub personality_hdr: HWND,
@@ -155,6 +158,7 @@ pub(super) struct CtrlSet {
     pub pass_mode: HWND,
     pub pass_no_exit: HWND,
     pub telemetry: HWND,
+    pub(self) ui_tuning: ui_tuning::UiTuningCtrls,
     pub log_hdr: HWND,
     pub log_edit: HWND,
     pub btn_log_clear: HWND,
@@ -162,33 +166,6 @@ pub(super) struct CtrlSet {
     pub feedback: HWND,
     pub btn_clear: HWND,
     pub btn_apply: HWND,
-}
-
-impl Default for CtrlSet {
-    fn default() -> Self {
-        Self {
-            scroll_pane: HWND::default(),
-            personality_hdr: HWND::default(),
-            direct_edits: [HWND::default(); NUM_DIRECT],
-            ov_checks: [HWND::default(); NUM_OVERRIDE],
-            ov_edits: [HWND::default(); NUM_OVERRIDE],
-            ov_hints: [HWND::default(); NUM_OVERRIDE],
-            fix_env: HWND::default(),
-            fix_weights: HWND::default(),
-            set_terrain: HWND::default(),
-            set_gaze: HWND::default(),
-            pass_mode: HWND::default(),
-            pass_no_exit: HWND::default(),
-            telemetry: HWND::default(),
-            log_hdr: HWND::default(),
-            log_edit: HWND::default(),
-            btn_log_clear: HWND::default(),
-            btn_log_copy: HWND::default(),
-            feedback: HWND::default(),
-            btn_clear: HWND::default(),
-            btn_apply: HWND::default(),
-        }
-    }
 }
 
 pub(super) struct DebugWindow {
@@ -300,6 +277,7 @@ pub fn toggle() -> io::Result<()> {
         // SAFETY: 释放 RefCell 借用后再调用 ShowWindow/SetForegroundWindow。
         unsafe {
             if visible {
+                ui_tuning::sync_on_show();
                 let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
                 let _ = SetForegroundWindow(hwnd);
             } else {

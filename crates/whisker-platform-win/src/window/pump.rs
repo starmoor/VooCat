@@ -112,6 +112,9 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
         WM_SETTINGCHANGE if wparam.0 == SPI_SETWORKAREA.0 as usize => {
             push(UiEvent::DisplayChanged);
         }
+        WM_SETTINGCHANGE if crate::ui::theme::is_immersive_color_change(lparam) => {
+            crate::ui::theme::sync_system_theme();
+        }
         WM_DESTROY => {
             let _ = QUIT.try_with(|q| q.set(true));
         }

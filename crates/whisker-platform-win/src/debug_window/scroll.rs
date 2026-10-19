@@ -3,16 +3,16 @@
 use std::{io, mem::size_of};
 
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::{HBRUSH, HDC, InvalidateRect, UpdateWindow};
+use windows::Win32::Graphics::Gdi::{HBRUSH, InvalidateRect, UpdateWindow};
 use windows::Win32::UI::Controls::SetScrollInfo;
 use windows::Win32::UI::WindowsAndMessaging::{
     CB_GETDROPPEDSTATE, CreateWindowExW, DefWindowProcW, GetClientRect, GetParent, GetScrollInfo,
     MoveWindow, SB_BOTTOM, SB_LINEDOWN, SB_LINEUP, SB_PAGEDOWN, SB_PAGEUP, SB_THUMBPOSITION,
     SB_THUMBTRACK, SB_TOP, SB_VERT, SCROLLBAR_COMMAND, SCROLLINFO, SIF_ALL, SIF_PAGE, SIF_POS,
     SIF_RANGE, SW_INVALIDATE, SW_SCROLLCHILDREN, ScrollWindowEx, SendMessageW, WM_COMMAND,
-    WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DRAWITEM, WM_ERASEBKGND, WM_MOUSEWHEEL, WM_PAINT,
-    WM_VSCROLL, WNDCLASS_STYLES, WS_CHILD, WS_CLIPCHILDREN, WS_EX_CONTROLPARENT, WS_VISIBLE,
-    WS_VSCROLL,
+    WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DRAWITEM, WM_ERASEBKGND,
+    WM_MOUSEWHEEL, WM_PAINT, WM_VSCROLL, WNDCLASS_STYLES, WS_CHILD, WS_CLIPCHILDREN,
+    WS_EX_CONTROLPARENT, WS_VISIBLE, WS_VSCROLL,
 };
 use windows::core::PCWSTR;
 
@@ -143,6 +143,7 @@ pub(super) unsafe fn handle_wheel(wparam: WPARAM) -> bool {
             Some((
                 w.ctrls.scroll_pane,
                 w.ctrls.pass_mode,
+                w.ctrls.ui_tuning.font_combo,
                 w.ctrls.log_edit,
                 w.dpi,
                 w.scroll_pos,
@@ -150,11 +151,11 @@ pub(super) unsafe fn handle_wheel(wparam: WPARAM) -> bool {
         })
         .ok()
         .flatten();
-    let Some((pane, pass_mode, log_edit, dpi, old_pos)) = state else {
+    let Some((pane, pass_mode, font_combo, log_edit, dpi, old_pos)) = state else {
         return false;
     };
     if pane.is_invalid()
-        || unsafe { is_combo_dropped(pass_mode) }
+        || unsafe { is_combo_dropped(pass_mode) || is_combo_dropped(font_combo) }
         || (!log_edit.is_invalid() && unsafe { super::GetFocus() == log_edit })
     {
         return false;
@@ -377,16 +378,8 @@ unsafe extern "system" fn pane_wndproc(
         }
         WM_DRAWITEM => unsafe { paint::handle_draw_item(lparam.0) }
             .unwrap_or_else(|| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }),
-        WM_CTLCOLORSTATIC => {
-            let hdc = HDC(wparam.0 as *mut core::ffi::c_void);
-            let ctrl = HWND(lparam.0 as *mut core::ffi::c_void);
-            unsafe { paint::handle_ctlcolor_static(hdc, ctrl, true) }
-                .unwrap_or_else(|| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
-        }
-        WM_CTLCOLOREDIT => {
-            let hdc = HDC(wparam.0 as *mut core::ffi::c_void);
-            let ctrl = HWND(lparam.0 as *mut core::ffi::c_void);
-            unsafe { paint::handle_ctlcolor_edit(hdc, ctrl) }
+        WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX => {
+            unsafe { paint::handle_ctlcolor(msg, wparam.0, lparam.0, true) }
                 .unwrap_or_else(|| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
         }
         WM_COMMAND => unsafe {

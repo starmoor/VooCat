@@ -1,10 +1,11 @@
 //! 首次开箱输入浮窗的 macOS 15 控件构建、DPI 重排与几何常量。
 
-use whisker_render::ui::{InputSpec, SEQUOIA, controls::ButtonKind};
+use whisker_render::ui::{InputSpec, controls::ButtonKind};
 use windows::Win32::Graphics::Gdi::HFONT;
 
 use crate::ui::{
-    ChildSpec, UiFonts, move_child, segmented, set_child_font, set_cue_banner, spawn_child,
+    ChildSpec, SurfaceRole, UiFonts, move_child, segmented, set_child_font, set_cue_banner,
+    spawn_child,
     widgets::{self, WidgetKind},
 };
 
@@ -119,7 +120,7 @@ unsafe fn spawn_btn(
             h,
             WidgetKind::Push {
                 kind,
-                bg: SEQUOIA.window_bg,
+                bg: SurfaceRole::Window,
             },
             false,
         );
@@ -189,7 +190,7 @@ unsafe fn build_call_children(win: &mut OnboardWindow, hinst: HINSTANCE) {
             &segmented::SegmentedSpec {
                 labels: &["智谱 GLM", "DeepSeek", "自定义"],
                 selected: 0,
-                bg: SEQUOIA.card_bg,
+                bg: SurfaceRole::Card,
                 x: 74,
                 y: 24,
                 w: 282,

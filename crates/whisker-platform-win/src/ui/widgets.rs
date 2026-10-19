@@ -2,7 +2,7 @@
 //! 保持与原生 `BM_GETCHECK` / `BM_SETCHECK` / `BN_CLICKED` 与 `IsDialogMessageW` 键盘导航完全兼容。
 
 use whisker_render::ui::{
-    SEQUOIA, colorref,
+    colorref,
     controls::{
         ButtonKind, ControlState, ToggleAlign, button_text_color, render_button_frame,
         render_checkbox_frame, render_toggle_frame,
@@ -26,17 +26,17 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WM_MOUSEMOVE, WM_NCDESTROY, WM_SETFOCUS, WM_SETFONT, WM_SETTEXT, WNDPROC,
 };
 
-use super::{WM_MOUSELEAVE_MSG, blit_frame, dpi_scale, scale_dpi};
+use super::{SurfaceRole, WM_MOUSELEAVE_MSG, blit_frame, dpi_scale, scale_dpi, theme};
 
 const BM_GETCHECK_MSG: u32 = 0x00F0;
 const BM_SETCHECK_MSG: u32 = 0x00F1;
 
-/// 控件外观种类（背景色用于抗锯齿边缘融合）。
+/// 控件外观种类（语义底色在绘制时按当前主题解析，用于抗锯齿边缘融合）。
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum WidgetKind {
-    Push { kind: ButtonKind, bg: [u8; 4] },
-    Toggle { align: ToggleAlign, bg: [u8; 4] },
-    Checkbox { bg: [u8; 4] },
+    Push { kind: ButtonKind, bg: SurfaceRole },
+    Toggle { align: ToggleAlign, bg: SurfaceRole },
+    Checkbox { bg: SurfaceRole },
 }
 
 struct CtrlVisual {
@@ -92,22 +92,25 @@ pub(crate) unsafe fn draw_owner_item(dis: &DRAWITEMSTRUCT, dpi: i32) -> bool {
         return true;
     }
     let scale = dpi_scale(dpi);
+    let t = theme::current();
     let mut text_rc = dis.rcItem;
     let (fg, fmt) = match kind {
         WidgetKind::Push { kind, bg } => {
-            if let Some(frame) = render_button_frame(pw, ph, scale, bg, kind, state) {
+            let bg_rgba = bg.color(t);
+            if let Some(frame) = render_button_frame(pw, ph, scale, bg_rgba, t, kind, state) {
                 unsafe { blit_frame(dis.hDC, dis.rcItem.left, dis.rcItem.top, &frame) };
             }
             let pad = scale_dpi(6, dpi);
             text_rc.left += pad;
             text_rc.right -= pad;
             (
-                button_text_color(kind, state),
+                button_text_color(t, kind, state),
                 DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS,
             )
         }
         WidgetKind::Toggle { align, bg } => {
-            if let Some(frame) = render_toggle_frame(pw, ph, scale, bg, align, state) {
+            let bg_rgba = bg.color(t);
+            if let Some(frame) = render_toggle_frame(pw, ph, scale, bg_rgba, t, align, state) {
                 unsafe { blit_frame(dis.hDC, dis.rcItem.left, dis.rcItem.top, &frame) };
             }
             let gap = scale_dpi(42, dpi);
@@ -116,9 +119,9 @@ pub(crate) unsafe fn draw_owner_item(dis: &DRAWITEMSTRUCT, dpi: i32) -> bool {
                 ToggleAlign::Right => text_rc.right -= gap,
             }
             let color = if state.disabled {
-                SEQUOIA.text_disabled
+                t.text_disabled
             } else {
-                SEQUOIA.text_primary
+                t.text_primary
             };
             (
                 color,
@@ -126,14 +129,15 @@ pub(crate) unsafe fn draw_owner_item(dis: &DRAWITEMSTRUCT, dpi: i32) -> bool {
             )
         }
         WidgetKind::Checkbox { bg } => {
-            if let Some(frame) = render_checkbox_frame(pw, ph, scale, bg, state) {
+            let bg_rgba = bg.color(t);
+            if let Some(frame) = render_checkbox_frame(pw, ph, scale, bg_rgba, t, state) {
                 unsafe { blit_frame(dis.hDC, dis.rcItem.left, dis.rcItem.top, &frame) };
             }
             text_rc.left += scale_dpi(21, dpi);
             let color = if state.disabled {
-                SEQUOIA.text_disabled
+                t.text_disabled
             } else {
-                SEQUOIA.text_primary
+                t.text_primary
             };
             (
                 color,
