@@ -20,6 +20,8 @@ mod perception;
 #[cfg(test)]
 mod ragdoll;
 #[cfg(test)]
+mod screen_edge_peek;
+#[cfg(test)]
 mod terrain_jump;
 #[cfg(test)]
 mod terrain_jump_edge;

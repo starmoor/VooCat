@@ -232,6 +232,12 @@ impl BehaviorState {
                                 )),
                             );
                         }
+                    } else if purpose == WalkPurpose::Wander
+                        && self.window_pass.is_none()
+                        && let Some(plan) = self.try_roll_screen_edge_peek(now, ctx)
+                        && self.begin_peek(plan, now, ctx)
+                    {
+                        return (none, StepOutcome::Continue);
                     }
                     return (none, StepOutcome::Done);
                 }
