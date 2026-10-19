@@ -11,7 +11,6 @@
 | ID-03 | 昼夜节律与作息偏好 | P2 | M | `whisker-core::behavior`、`mind.rs`；按本地时段轻度调制 `awake_budget_ms`、打哈欠频率与 `default-lines` 问候语气（深夜更易犯困、清晨更活泼），保持 `MonoMs`/`UnixMs` 边界清晰。 |
 | ID-04 | 番茄钟陪伴模式 | P2 | M | `whisker-core::mind`、`voocat`；可选 25/5 或 50/10 专注计时，专注期自动切入低打扰安静态（偶发抬头或陪敲键盘），休息点伸懒腰并弹轻量提醒。 |
 | ID-05 | 每日使用回顾小结 | P2 | M | `voocat::commands::usage`、`runtime::brain`；基于现有按天 JSONL 焦点记录，在傍晚或手动触发时生成一句有猫味的今日总结（无大模型时退回规则模板）。 |
-| ID-06 | 按输入活跃度缩放 `KeyboardMash` 与 `HindLeg` 停顿 | P2 | S | `behavior/micro_specs.rs`、`micro_poses.rs`；当前 `keyboard_mash_mod` 仅在 `activity > 0.75` 二段跳变，可改为平滑缩放并让 `GroomPause` 在 `HindLeg` 下略微下放后腿，避免像定格。 |
 | ID-07 | 多猫传染性打哈欠与伸懒腰 | P3 | S | `whisker-core::event::PeerCat`、`behavior::select`；`PeerCat` 附带精简动作枚举或“刚打哈欠”标记，同屏 600px 内同伴在 2–5s 内提高 `Yawn`/`Stretch` 概率。 |
 | ID-08 | 桌面内联快捷聊天栏 | P2 | M | `whisker-platform-win`、`voocat::runtime`；复用开箱第三幕的无框可聚焦原生输入浮窗（不嵌 WebView），双击猫或托盘快捷键呼出单行输入框直聊，免切命令行。 |
 | ID-30 | 退出演出可选主题（猫窝 / 纸箱 / 任意门） | P2 | S | 承接 R9f 默认小木门退出，扩展猫窝、纸箱等离场样式，或按时段自动切换（夜间钻猫窝、白天进小门）。 |
@@ -21,7 +20,7 @@
 | ID-36 | 开箱便签可编辑品种/年龄与趣味随机 | P3 | S | R9e 第一版「猫星寄出便签」以随机生成与清晰展示为主，后续可支持点击“换一张”或手动调整品种与年龄再开箱。 |
 | ID-37 | 桌面/屏幕边缘探头 | P2 | S | 扩展现有窗后探头（`Peek`），允许猫从显示器左/右屏幕边缘探出头与前爪张望，复用现有裁剪与窗口定位逻辑。 |
 | ID-38 | 扑空（`Pounce`）重做或按需精简 | P3 | S | 当前 `Pounce` 仅原地微抬（`body_dy = -15`、后腿 `leg_lift = 4.5..5`）且无水平位移与明确目标，观感偏“脚未离地”。待 R9f 引入玩具/目标后再考虑基于真实抛物线重做（前扑/高扑两种变体，保留扭屁股蓄力），或下调无目标自主权重/精简。 |
-| ID-39 | 真实猫行为写生细节库（如跳前上下点头测距） | P2 | S | 模仿真猫从高处跳下前通过头部上下微摆做视差测距等习性；因卡通猫头偏大，须收敛幅度与节奏，可作为窗边或下跳蓄力的轻量细节。 |
+| ID-39 | 真实猫行为写生细节库（如跳前上下点头测距） | P2 | S | 模仿真猫从高处跳下前通过头部上下微摆做视差测距等习性；因卡通猫头偏大，须收敛幅度与节奏。窗边微动作变体已由 `LedgeDangle` 重写（`bad82f4`，经 `9418608` 合入）兼顾，下跳蓄力与其他真实猫习性细节待续。 |
 
 ## 记忆与大模型能力
 
@@ -45,11 +44,9 @@
 | ID-15 | `xtask snapshots` 渲染视觉回归对比 | P1 | M | `crates/xtask`、`voocat render`；批量渲染核心姿态与气泡条带，对比基线 PNG 的像素差异并输出 diff 掩码图，快速捕捉 IK/骨骼/转身/裁剪回归。 |
 | ID-17 | `#[cfg(test)]` 确定性回放统计钩子 | P2 | S | `whisker-core::behavior`；在 `BehaviorState` 提供测试期计数快照（各主行为/微动作触发次数与 `Flavor` 命中率），让长时泊松分布与防乒乓测试直接断言而非反复解析日志。 |
 | ID-21 | `voocat doctor --json` 一键脱敏排障快照 | P2 | S | `voocat::commands`、`crash.rs`；汇总 `status`、`mod list`、脱敏后 `settings`/`llm`（严禁输出 API key 与原文路径/标题）、最近日志与崩溃报告尾部及会话/DPI 信息，输出单行 JSON（或复用 `flate2` 打 zip），方便单 exe 用户（ADR-011）排障。 |
-| ID-22 | `voocat dump-terrain` 脱敏桌面地形快照录制 | P2 | S | `voocat::commands`、`whisker-core::terrain`；把 `visible_windows()` 输出脱敏（去掉 `title` 与完整路径，仅留 `id/pid/rect/minimized/fullscreen/category`）连同 `monitor.work` 与 DPI 导出为兼容 `sim-windows` 的 JSON fixture，把 Electron/UWP/多屏/画中画等真机差异沉淀为离线回归测试。 |
 | ID-23 | 静态 SVG 地形诊断图导出 | P3 | S | `xtask` 或 `voocat` 调试命令；零新依赖输出叠加 `area`、`occluders`、`raw_l..raw_r`、`safe_l..safe_r`、`min_jump_y` 与 `area_bottom_limit` 的静态 SVG，快速排查顶空不足、未稳定、1px 遮挡或超出跳跃包络等原因。 |
 | ID-25 | 随窗平移轻度惯性稳身微姿 | P2 | S | `whisker-core::world::terrain`、`behavior`；当猫站在窗顶随窗平移（`dx != 0` 且在 400px 护栏内）时，向 `RigBlender` 或 `BehaviorState` 注入极轻的反向倾身与翘尾平衡脉冲（按 `scale` 归一化且上限克制），让“踩在移动窗口上稳住身子”更有灵动感而不触发 `Held`。 |
 | ID-34 | 窗后阴影可选固定中性灰或微亮描边 | P3 | S | R9d 改回固定暗影后，若纯黑窗口下仍希望隐约辨认猫影，可改为零采样的固定中性灰（如 `[124, 130, 140]` @ `0.30`）或单像素淡色轮廓，不引入屏幕回读。 |
-| ID-35 | UI 浅色 / 深色主题跟随系统 | P2 | S | 承接 R9g macOS 15 风格 UI，按 Windows 系统浅/深色模式自动切换色板（R9g 先做好一套精致主色板）。 |
 
 ## 已吸收（留档参考）
 
@@ -66,3 +63,6 @@
 - **ID-18 `render --pose` 复用内核采样器与多帧条带**：已在 `db0ece7` 落地（`crates/whisker-core/src/behavior/poses.rs` 暴露 `sample_preview_pose`，`crates/voocat/src/commands/render/poses.rs` 拆分姿态表并补齐跨 crate 锚点单测误差 `< 1e-3`，`crates/voocat/src/commands/render.rs` 支持 `--pose ... --frames N` 水平条带以及 R9d `--peek-clip` / `--occluder` / `--shadow-bg-luma`）。
 - **ID-19 `sim-drag --hold-ms` 与 `sim-micro` 注入命令**：已在 `db0ece7` 落地（`crates/whisker-core/src/behavior/micro.rs` 新增 `MicroId::as_str`/`parse` 与 `MicroRunner::force_start`，`crates/whisker-core/src/behavior/pass.rs` 校验宿主行为，`crates/voocat/src/runtime/control.rs` 与 `commands/control.rs` 接入 `--hold-ms` 定时补发 `DragEnd`、`sim-release` 提前松手与 `sim-micro <id>`）。
 - **ID-29 鼠标绕猫转圈触发头晕**：已在 `1fa34d3`、`868cb5e`（经 `e36833a` 合入）落地（新增 `crates/whisker-core/src/behavior/dizzy.rs` 与 `dizzy_tests.rs`，提供共享入口 `BehaviorState::trigger_dizzy` 供后续剧烈甩动反应复用，与 `enter.rs` 同步在 `Sleep`/`Jump`/`Peek` 及隐私捂眼下拦截/清理，接入 `FlavorReason::Dizzy` 与 `whisker-render::cat::fx` 漩涡眼/星环特效，支持 `voocat render --pose dizzy`），待 Windows 真机复测。
+- **ID-35 UI 浅色 / 深色主题跟随系统**：已在 `f2867ef`、`4b740df`（经 `2f1b822` 合入）落地（Windows 读取 `AppsUseLightTheme`、监听 `WM_SETTINGCHANGE(ImmersiveColorSet)` 热更新 `SEQUOIA_DARK`、DWM、自绘控件、菜单与 `DarkMode_Explorer` 滚动条/列表框），待 Windows 真机复测。
+- **ID-22 `voocat dump-terrain` 脱敏桌面地形快照录制**：已在 `090b91e`（经 `a9f8905` 合入）落地（新增 `crates/voocat/src/commands/control/terrain.rs` 与 `runtime/control/terrain.rs`，仅经运行中实例控制面按白名单剔除 `title`/`app`/路径导出兼容 `sim-windows --file` 的单行 JSON fixture，支持 `--out <路径|->`、`MAX_WINDOWS`/`MAX_LINE` 裁剪与 8 类目往返），待 Windows 真机复测。
+- **ID-06 按输入活跃度缩放 `KeyboardMash` 与 `HindLeg` 停顿**：已在 `bad82f4`（经 `9418608` 合入）落地（`crates/whisker-core/src/behavior/modulate.rs` 改为 `activity ∈ [0.25, 1.0]` 平滑 `smoothstep` 递增，`micro_poses.rs` 的 `GroomPause` 下放 `hind_antenna` 并保持 `>= 0.20` 不跨过 `0.15` 视线阈值），待 Windows 真机复测。
