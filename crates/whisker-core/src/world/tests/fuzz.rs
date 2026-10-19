@@ -51,6 +51,7 @@ fn assert_pose_finite(pose: &Pose, seed: u64, step: usize) {
         pose.hind_antenna,
         pose.head_dip,
         pose.tongue_out,
+        pose.mouth_open,
         pose.lick_phase,
         pose.paw_spread,
         pose.pupil_scale,

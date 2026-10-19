@@ -326,6 +326,7 @@ pub(crate) fn finite_rig(mut r: RigPose) -> RigPose {
     r.blush = fix(r.blush, d.blush).clamp(0.0, 1.0);
     r.pupil_scale = fix(r.pupil_scale, d.pupil_scale).clamp(0.28, 1.4);
     r.tongue_out = fix(r.tongue_out, d.tongue_out).clamp(0.0, 1.0);
+    r.mouth_open = fix(r.mouth_open, d.mouth_open).clamp(0.0, 1.0);
     r.lick_phase = fix(r.lick_phase, d.lick_phase);
     r.fur_puff = fix(r.fur_puff, d.fur_puff).clamp(0.0, 1.0);
     r.cover_eyes = fix(r.cover_eyes, d.cover_eyes).clamp(0.0, 1.0);

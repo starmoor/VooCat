@@ -365,8 +365,107 @@ mod cases {
         let bad = Pose {
             dizzy: f32::NAN,
             dizzy_phase: f32::INFINITY,
+            mouth_open: f32::NAN,
             ..Pose::default()
         };
         assert!(render(&bad, &look, 1.0).is_some());
+    }
+
+    #[test]
+    fn sit_poses_stay_unclipped_and_mouth_open_renders_distinct_pixels() {
+        use whisker_core::behavior::{ActionPayload, Behavior, GroomStyle, sample_preview_pose};
+        let look = Look::orange();
+        let cases: &[(&str, Behavior, ActionPayload, f32, u64)] = &[
+            ("sit", Behavior::Idle, ActionPayload::None, 0.0, 0),
+            ("watch", Behavior::Watch, ActionPayload::None, 0.50, 0),
+            (
+                "yawn-early",
+                Behavior::Yawn,
+                ActionPayload::None,
+                0.20,
+                1400,
+            ),
+            ("yawn-open", Behavior::Yawn, ActionPayload::None, 0.30, 1400),
+            ("yawn-peak", Behavior::Yawn, ActionPayload::None, 0.70, 1400),
+            (
+                "yawn-close",
+                Behavior::Yawn,
+                ActionPayload::None,
+                1.05,
+                1400,
+            ),
+            (
+                "groom-face",
+                Behavior::Groom,
+                ActionPayload::Groom {
+                    style: GroomStyle::FacePaw,
+                },
+                0.70,
+                5000,
+            ),
+            (
+                "groom-hind",
+                Behavior::Groom,
+                ActionPayload::Groom {
+                    style: GroomStyle::HindLeg,
+                },
+                1.0,
+                5000,
+            ),
+            ("type", Behavior::Type, ActionPayload::None, 0.45, 0),
+            ("knead", Behavior::Knead, ActionPayload::None, 0.80, 0),
+        ];
+        for &(name, beh, ref payload, t_sec, dur) in cases {
+            let mut sample =
+                sample_preview_pose(beh, payload.clone(), t_sec, t_sec * 4.0, dur, None);
+            sample.mode = BodyMode::Sit;
+            for flip in [false, true] {
+                let f = render(&Pose { flip, ..sample }, &look, 1.0).unwrap();
+                let (l, t, r, b) = f.opaque_bounds().unwrap();
+                assert!(
+                    l > 0 && t > 0 && r < CANVAS as i32 - 1 && b < CANVAS as i32 - 1,
+                    "{name} flip={flip}: 坐姿不应在 192×192 边缘裁切 (l={l}, t={t}, r={r}, b={b})"
+                );
+            }
+        }
+        for (beh, payload, micro, ms) in [
+            (
+                Behavior::Idle,
+                ActionPayload::None,
+                whisker_core::behavior::MicroId::LedgeDangle,
+                840,
+            ),
+            (
+                Behavior::Groom,
+                ActionPayload::Groom {
+                    style: GroomStyle::HindLeg,
+                },
+                whisker_core::behavior::MicroId::GroomPause,
+                350,
+            ),
+        ] {
+            let mut sample = sample_preview_pose(beh, payload, 1.0, 4.0, 5000, Some((micro, ms)));
+            sample.mode = BodyMode::Sit;
+            for flip in [false, true] {
+                let f = render(&Pose { flip, ..sample }, &look, 1.0).unwrap();
+                let (l, t, r, b) = f.opaque_bounds().unwrap();
+                assert!(
+                    l > 0 && t > 0 && r < CANVAS as i32 - 1 && b < CANVAS as i32 - 1,
+                    "{micro:?} flip={flip}: 坐姿微动作不应裁切 (l={l}, t={t}, r={r}, b={b})"
+                );
+            }
+        }
+        let closed = Pose {
+            mode: BodyMode::Sit,
+            ..Pose::default()
+        };
+        let open = Pose {
+            mouth_open: 1.0,
+            ..closed
+        };
+        assert_ne!(
+            render(&closed, &look, 1.0).unwrap().rgba,
+            render(&open, &look, 1.0).unwrap().rgba
+        );
     }
 }

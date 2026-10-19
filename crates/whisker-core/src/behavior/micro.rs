@@ -466,12 +466,16 @@ impl MicroRunner {
         }
         if let Some(active) = self.detail_slot
             && active.id == MicroId::LedgeDangle
-            && active.variant % 3 == 1
             && active.weight() > 0.15
         {
+            let (lx, ly) = match active.variant % 3 {
+                0 => (0.52, 0.68),
+                1 => (0.46, 0.78),
+                _ => (0.38, 0.62),
+            };
             return Some(GazeOverride::Fixed(
-                local_to_pose_gaze_x(0.35, facing_left, hind_antenna),
-                0.65,
+                local_to_pose_gaze_x(lx, facing_left, hind_antenna),
+                ly,
             ));
         }
         None

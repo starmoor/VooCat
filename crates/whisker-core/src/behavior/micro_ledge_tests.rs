@@ -1,4 +1,4 @@
-//! 窗边垂腿/探爪微动作（`MicroId::LedgeDangle`）门控、边距换算与姿态有限性测试。
+//! 窗边低头观察/测距微动作（`MicroId::LedgeDangle`）门控、边距换算与姿态有限性测试。
 
 use crate::{
     apps::Category,
@@ -184,32 +184,40 @@ fn is_near_window_ledge_checks_work_floor_and_scaled_margin() {
 
 #[test]
 fn ledge_dangle_poses_modify_pose_and_stay_finite() {
+    let mut runner = MicroRunner::new(1);
     for variant in 0..3 {
         let base = Pose::default();
         let mut pose = base;
+        let active = ActiveMicro {
+            id: MicroId::LedgeDangle,
+            elapsed_ms: 500,
+            variant,
+        };
+        apply_micro(active, &mut pose);
+        assert!(pose.head_dx > base.head_dx && pose.head_dy > base.head_dy);
+        assert!(pose.body_tilt > base.body_tilt && pose.head_dip == base.head_dip);
+        assert!(pose.head_tilt.is_finite() && pose.tail_wag.is_finite());
+        assert_eq!(pose.gaze_y, base.gaze_y, "视线应统一走 gaze_override");
+        runner.detail_slot = Some(active);
+        assert!(matches!(
+            runner.gaze_override(false, 0.0),
+            Some(crate::gaze::GazeOverride::Fixed(_, y)) if y > 0.5
+        ));
+    }
+    // 变体 1 上下点头测距应在中段产生明显的垂直起伏。
+    let sample_dy = |elapsed_ms| {
+        let mut p = Pose::default();
         apply_micro(
             ActiveMicro {
                 id: MicroId::LedgeDangle,
-                elapsed_ms: 500,
-                variant,
+                elapsed_ms,
+                variant: 1,
             },
-            &mut pose,
+            &mut p,
         );
-        assert_ne!(pose, base, "variant {variant} 应产生可见姿态偏移");
-        assert!(pose.head_tilt.is_finite() && pose.body_tilt.is_finite());
-        assert!(pose.leg_dx[0].is_finite() && pose.tail_wag.is_finite());
-        assert_eq!(pose.gaze_y, base.gaze_y, "视线应统一走 gaze_override");
-    }
-    let mut runner = MicroRunner::new(1);
-    runner.detail_slot = Some(ActiveMicro {
-        id: MicroId::LedgeDangle,
-        elapsed_ms: 500,
-        variant: 1,
-    });
-    assert!(matches!(
-        runner.gaze_override(false, 0.0),
-        Some(crate::gaze::GazeOverride::Fixed(_, y)) if y > 0.5
-    ));
+        p.head_dy
+    };
+    assert!((sample_dy(560) - sample_dy(840)).abs() > 2.5);
 }
 
 #[test]

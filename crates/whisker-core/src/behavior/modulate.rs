@@ -145,18 +145,42 @@ pub(super) fn stumble_mod(lively: f32, n: &Needs, chasing: bool) -> f32 {
     clamp_mod(fp, pace * weight)
 }
 
-/// 疯狂拍键盘微动作速率调制。
+/// 疯狂拍键盘微动作速率调制：按输入活跃度平滑递增（消除 0.75 处阶跃跳变）。
 pub(super) fn keyboard_mash_mod(lively: f32, activity: f32) -> f32 {
     let fp = 1.0 + 0.35 * norm_trait(lively);
-    let fn_ = if activity > 0.75 { 2.0 } else { 1.0 };
-    clamp_mod(fp, fn_)
+    let a = if activity.is_finite() {
+        activity.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let t = ((a - 0.25) / 0.75).clamp(0.0, 1.0);
+    let smooth = t * t * (3.0 - 2.0 * t);
+    clamp_mod(fp, 1.0 + smooth)
 }
 
-/// 窗边垂腿/探爪微动作速率调制：仅在距 `WindowTop` 安全边 `<= 16px` 时激活。
+/// 窗边低头观察/测距微动作速率调制：仅在距 `WindowTop` 安全边 `<= 16px` 时激活。
 pub(super) fn ledge_dangle_mod(p: &Personality, lively: f32, near_window_ledge: bool) -> f32 {
     if !near_window_ledge {
         return 0.0;
     }
     let fp = 1.0 + 0.35 * norm_trait(p.curious) + 0.20 * norm_trait(lazy_from(lively));
     clamp_mod(fp, 1.5)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::keyboard_mash_mod;
+
+    #[test]
+    fn keyboard_mash_mod_scales_smoothly_without_step_jump() {
+        let low = keyboard_mash_mod(50.0, 0.20);
+        let mid = keyboard_mash_mod(50.0, 0.55);
+        let below = keyboard_mash_mod(50.0, 0.74);
+        let above = keyboard_mash_mod(50.0, 0.76);
+        let high = keyboard_mash_mod(50.0, 1.0);
+        assert!((low - 1.0).abs() < 1e-5 && (high - 2.0).abs() < 1e-5);
+        assert!(low < mid && mid < below && below < above && above < high);
+        assert!(above - below < 0.05, "0.75 附近应平滑过渡而非阶跃跳变");
+        assert!((keyboard_mash_mod(50.0, f32::NAN) - 1.0).abs() < 1e-5);
+    }
 }
