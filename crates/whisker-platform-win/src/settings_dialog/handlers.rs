@@ -59,6 +59,8 @@ unsafe fn handle_dpi_changed(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) {
             oh,
             SWP_NOZORDER | SWP_NOACTIVATE,
         );
+        theme::apply_window_chrome(hwnd);
+        theme::apply_tree_control_themes(hwnd);
         let _ = InvalidateRect(Some(hwnd), None, false);
     }
 }
@@ -161,7 +163,7 @@ pub(super) unsafe fn dialog_proc_inner(
             unsafe { focus_clicked_input(hwnd, lparam) };
             LRESULT(0)
         }
-        WM_DPICHANGED => {
+        WM_DPICHANGED if lparam.0 != 0 => {
             unsafe { handle_dpi_changed(hwnd, wparam, lparam) };
             LRESULT(0)
         }

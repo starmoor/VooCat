@@ -1,9 +1,10 @@
-//! 前台窗口：谁在前台、属于哪个进程、标题是什么。用 WinEvent 钩子等切换事件，不轮询。
+//! 前台窗口与布局变化监测：用 WinEvent 钩子监听焦点切换、最小化、拖放结束与前台最大化/全屏变化，不轮询。
 
 use std::{
-    cell::RefCell,
+    cell::{Cell, RefCell},
     collections::HashMap,
     io,
+    mem::size_of,
     sync::{
         Arc, OnceLock,
         atomic::{AtomicBool, Ordering},
@@ -17,6 +18,9 @@ use whisker_core::geom::Rect;
 use whisker_platform::info::ForegroundInfo;
 use whisker_platform::surface::UiEvent;
 use windows::Win32::Foundation::{CloseHandle, HWND, RECT};
+use windows::Win32::Graphics::Gdi::{
+    GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
+};
 use windows::Win32::System::Com::{
     CLSCTX_INPROC_SERVER, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx, CoUninitialize,
 };
@@ -28,16 +32,28 @@ use windows::Win32::UI::Accessibility::{
     CUIAutomation, HWINEVENTHOOK, IUIAutomation, SetWinEventHook, UnhookWinEvent,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EVENT_SYSTEM_FOREGROUND, GetForegroundWindow, GetWindowRect, GetWindowThreadProcessId,
-    WINEVENT_OUTOFCONTEXT,
+    CHILDID_SELF, EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND,
+    EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND, GetForegroundWindow, GetWindowRect,
+    GetWindowThreadProcessId, IsZoomed, OBJID_WINDOW, WINEVENT_OUTOFCONTEXT,
+    WINEVENT_SKIPOWNPROCESS,
 };
 use windows::core::PWSTR;
 
 use crate::{rect_from_win32, window, window_text};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ForegroundGeometry {
+    hwnd: isize,
+    zoomed: bool,
+    covers_work: bool,
+    covers_bounds: bool,
+}
+
 thread_local! {
     /// 进程 id 到可执行文件路径，连同记下它的滴答数。同一个进程的窗口会反复切换，别每次都开进程句柄。
     static PATHS: RefCell<HashMap<u32, (String, u64)>> = RefCell::new(HashMap::new());
+    /// 最近一次见到的前台窗口最大化/铺满状态，用于门控高频 `EVENT_OBJECT_LOCATIONCHANGE`。
+    static LAST_FG_GEOM: Cell<Option<ForegroundGeometry>> = const { Cell::new(None) };
 }
 
 /// 路径缓存的上限，超过就整表清空。
@@ -46,48 +62,164 @@ const PATH_CACHE_MAX: usize = 256;
 /// 一直信下去，那个新程序的窗口就全记在原来那个程序名下。过期重查，记错的时间有上限。
 const PATH_CACHE_TTL_MS: u64 = 60_000;
 
-pub struct ForegroundHook(HWINEVENTHOOK);
+pub struct ForegroundHook(Vec<HWINEVENTHOOK>);
 
 impl ForegroundHook {
     pub fn install() -> io::Result<ForegroundHook> {
-        // SAFETY: 回调是本模块的静态函数；WINEVENT_OUTOFCONTEXT 表示回调在本线程的消息循环里跑。
-        let hook = unsafe {
-            SetWinEventHook(
+        let specs = [
+            // 前台切换不跳过本进程，确保切回自家设置/调试窗时能立刻清掉外部前台状态。
+            (
                 EVENT_SYSTEM_FOREGROUND,
                 EVENT_SYSTEM_FOREGROUND,
-                None,
-                Some(foreground_proc),
-                0,
-                0,
                 WINEVENT_OUTOFCONTEXT,
-            )
-        };
-        if hook.is_invalid() {
-            return Err(io::Error::last_os_error());
+            ),
+            (
+                EVENT_SYSTEM_MINIMIZESTART,
+                EVENT_SYSTEM_MINIMIZEEND,
+                WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+            ),
+            (
+                EVENT_SYSTEM_MOVESIZEEND,
+                EVENT_SYSTEM_MOVESIZEEND,
+                WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+            ),
+            (
+                EVENT_OBJECT_LOCATIONCHANGE,
+                EVENT_OBJECT_LOCATIONCHANGE,
+                WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS,
+            ),
+        ];
+        let mut guard = ForegroundHook(Vec::with_capacity(specs.len()));
+        for (min, max, flags) in specs {
+            // SAFETY: 回调是本模块的静态函数；WINEVENT_OUTOFCONTEXT 表示回调在本线程的消息循环里跑。
+            let hook =
+                unsafe { SetWinEventHook(min, max, None, Some(win_event_proc), 0, 0, flags) };
+            if hook.is_invalid() {
+                // `guard` 在此处 drop，自动逐一 `UnhookWinEvent` 释放所有先前已注册句柄。
+                return Err(io::Error::last_os_error());
+            }
+            guard.0.push(hook);
         }
-        Ok(ForegroundHook(hook))
+        // SAFETY: 只读当前前台窗口状态，初始化门控基线。
+        let init_geom = unsafe { probe_foreground_geometry(GetForegroundWindow()) };
+        let _ = LAST_FG_GEOM.try_with(|c| c.set(init_geom));
+        Ok(guard)
     }
 }
 
 impl Drop for ForegroundHook {
     fn drop(&mut self) {
-        // SAFETY: 句柄由 install 得到并独占持有。
-        unsafe {
-            let _ = UnhookWinEvent(self.0);
+        // SAFETY: 所有句柄均由 `install` 得到并独占持有。
+        for hook in self.0.drain(..) {
+            if !hook.is_invalid() {
+                unsafe {
+                    let _ = UnhookWinEvent(hook);
+                }
+            }
         }
     }
 }
 
-unsafe extern "system" fn foreground_proc(
+fn is_own_window(hwnd: HWND) -> bool {
+    window::is_pet_window(hwnd)
+        || crate::ui::menu::is_menu_window(hwnd)
+        || crate::onboard_input::is_onboard_window(hwnd)
+        || crate::settings_dialog::is_settings_window(hwnd)
+        || crate::debug_window::is_debug_window(hwnd)
+}
+
+fn rect_covers(outer: RECT, inner: RECT) -> bool {
+    let w = inner.right.saturating_sub(inner.left);
+    let h = inner.bottom.saturating_sub(inner.top);
+    w > 0
+        && h > 0
+        && outer.left <= inner.left
+        && outer.top <= inner.top
+        && outer.right >= inner.right
+        && outer.bottom >= inner.bottom
+}
+
+unsafe fn probe_foreground_geometry(hwnd: HWND) -> Option<ForegroundGeometry> {
+    if hwnd.is_invalid() || is_own_window(hwnd) {
+        return None;
+    }
+    // SAFETY: 全部为只读窗口与显示器几何查询，不向目标进程发消息。
+    unsafe {
+        let zoomed = IsZoomed(hwnd).as_bool();
+        let mut wr = RECT::default();
+        let (covers_work, covers_bounds) = if GetWindowRect(hwnd, &mut wr).is_ok() {
+            let mon = MonitorFromWindow(hwnd, MONITOR_DEFAULTTONEAREST);
+            let mut mi = MONITORINFO {
+                cbSize: size_of::<MONITORINFO>() as u32,
+                ..Default::default()
+            };
+            if !mon.is_invalid() && GetMonitorInfoW(mon, &mut mi).as_bool() {
+                (rect_covers(wr, mi.rcWork), rect_covers(wr, mi.rcMonitor))
+            } else {
+                (false, false)
+            }
+        } else {
+            (false, false)
+        };
+        Some(ForegroundGeometry {
+            hwnd: hwnd.0 as isize,
+            zoomed,
+            covers_work,
+            covers_bounds,
+        })
+    }
+}
+
+unsafe extern "system" fn win_event_proc(
     _hook: HWINEVENTHOOK,
-    _event: u32,
-    _hwnd: HWND,
-    _object: i32,
-    _child: i32,
+    event: u32,
+    hwnd: HWND,
+    object: i32,
+    child: i32,
     _thread: u32,
     _time: u32,
 ) {
-    window::push(UiEvent::ForegroundChanged);
+    // 拦截任何意外 panic，绝不让 unwinding 穿过 Win32 extern "system" 边界。
+    let _ = std::panic::catch_unwind(|| unsafe { handle_win_event(event, hwnd, object, child) });
+}
+
+unsafe fn handle_win_event(event: u32, hwnd: HWND, object: i32, child: i32) {
+    match event {
+        EVENT_SYSTEM_FOREGROUND => {
+            let geom = unsafe { probe_foreground_geometry(GetForegroundWindow()) };
+            let _ = LAST_FG_GEOM.try_with(|c| c.set(geom));
+            window::push(UiEvent::ForegroundChanged);
+        }
+        EVENT_SYSTEM_MINIMIZESTART | EVENT_SYSTEM_MINIMIZEEND | EVENT_SYSTEM_MOVESIZEEND => {
+            if object != OBJID_WINDOW.0
+                || child != CHILDID_SELF as i32
+                || hwnd.is_invalid()
+                || is_own_window(hwnd)
+            {
+                return;
+            }
+            let geom = unsafe { probe_foreground_geometry(GetForegroundWindow()) };
+            let _ = LAST_FG_GEOM.try_with(|c| c.set(geom));
+            window::push(UiEvent::ForegroundChanged);
+        }
+        EVENT_OBJECT_LOCATIONCHANGE => {
+            if object != OBJID_WINDOW.0 || child != CHILDID_SELF as i32 || hwnd.is_invalid() {
+                return;
+            }
+            let fg = unsafe { GetForegroundWindow() };
+            if fg.is_invalid() || hwnd != fg || is_own_window(hwnd) {
+                return;
+            }
+            let next = unsafe { probe_foreground_geometry(hwnd) };
+            let changed = LAST_FG_GEOM
+                .try_with(|c| c.replace(next) != next)
+                .unwrap_or(false);
+            if changed {
+                window::push(UiEvent::ForegroundChanged);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// 当前前台窗口。没有前台窗口，前台是宠物窗口自己，或者读不到它属于哪个进程时返回 None。
@@ -96,13 +228,7 @@ pub fn foreground() -> Option<ForegroundInfo> {
     unsafe {
         let hwnd = GetForegroundWindow();
         // 弹菜单或聚焦自家开箱输入窗/设置窗/调试窗时，不是主人换了应用，按没有前台处理，不记入时长统计。
-        if hwnd.is_invalid()
-            || window::is_pet_window(hwnd)
-            || crate::ui::menu::is_menu_window(hwnd)
-            || crate::onboard_input::is_onboard_window(hwnd)
-            || crate::settings_dialog::is_settings_window(hwnd)
-            || crate::debug_window::is_debug_window(hwnd)
-        {
+        if hwnd.is_invalid() || is_own_window(hwnd) {
             return None;
         }
         let mut pid = 0u32;
@@ -242,5 +368,38 @@ fn query_password_flag(uia: &IUIAutomation) -> bool {
             .CurrentIsPassword()
             .map(|flag| flag.as_bool())
             .unwrap_or(false)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rect_covers_checks_full_containment_and_non_empty_inner() {
+        let work = RECT {
+            left: 0,
+            top: 0,
+            right: 1920,
+            bottom: 1040,
+        };
+        let exact = work;
+        let larger = RECT {
+            left: -8,
+            top: -8,
+            right: 1928,
+            bottom: 1048,
+        };
+        let partial = RECT {
+            left: 100,
+            top: 0,
+            right: 1920,
+            bottom: 1040,
+        };
+        let empty = RECT::default();
+        assert!(rect_covers(exact, work));
+        assert!(rect_covers(larger, work));
+        assert!(!rect_covers(partial, work));
+        assert!(!rect_covers(larger, empty));
     }
 }

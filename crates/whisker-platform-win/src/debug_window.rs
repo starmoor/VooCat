@@ -484,6 +484,7 @@ pub(super) unsafe fn rebuild_for_dpi(hwnd: HWND, new_dpi: i32, suggested: RECT) 
             target_h,
             SWP_NOZORDER | SWP_NOACTIVATE,
         );
+        apply_window_chrome(hwnd);
         scroll::init_layout(hwnd, &new_ctrls, new_dpi);
         let new_max = scroll::max_scroll(new_pane, new_dpi);
         scroll::set_scroll_pos(new_pane, (ratio * new_max as f32).round() as i32);
