@@ -27,6 +27,7 @@ impl BehaviorState {
         self.current = Behavior::Held;
         self.micros.sync_host(Behavior::Held);
         self.dizzy.reset_orbit();
+        self.dizzy.reset_shake();
         self.pending_flavor = None;
         self.interest = 0.0;
         self.near_cursor_ms = 0;
@@ -81,6 +82,7 @@ impl BehaviorState {
         s: f32,
     ) -> Option<(Point, LandingEvent)> {
         self.dizzy.reset_orbit();
+        self.dizzy.reset_shake();
         let foot = win_to_foot(Point::new(window.x, window.y), &window, s);
         let wf = terrain.work_floor();
         let snapped = (vy >= 0.0)

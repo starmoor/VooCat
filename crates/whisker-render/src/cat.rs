@@ -1,7 +1,7 @@
 //! 默认猫的程序化骨骼画法。坐标是 192×192 的逻辑画布，猫朝右，朝左时整体镜像。
 //! 统一基于 `RigPose` 的 2D 骨骼关节绘制：连续脊椎包络躯干、两段式关节四肢（含肉垫与张开脚趾）、
 //! 四节点蓬松尾巴、三层猫眼与动态舔毛小舌头。mod 换形象时改 Look 的配色，或另写一个 draw。
-//! 子模块导航：躯干与四肢 `body`、头部与表情 `head`、道具与特效 `fx`、2.5D 错峰转身 `turn`。
+//! 子模块导航：躯干与四肢 `body`、头部与表情 `head`、道具与特效 `fx`、惊恐炸毛 `panic`、2.5D 错峰转身 `turn`。
 
 use tiny_skia::{Color, Path, PathBuilder, Rect, Transform};
 use whisker_core::depart::{DOOR_CAT_HIDDEN_PELVIS_X, DOOR_CLIP_X};
@@ -16,13 +16,15 @@ use crate::stage_prop;
 mod body;
 mod fx;
 mod head;
+mod panic;
 mod turn;
 use body::{
     draw_articulated_paw, draw_far_legs_rig, draw_raised_thigh_stripes, draw_tail_rig,
     draw_torso_markings, leg_capsule_path, torso_envelope_path,
 };
-use fx::{draw_collar_rig, draw_ground_fx, draw_panic_run_fx, draw_spiky_back_fur};
+use fx::{draw_collar_rig, draw_ground_fx};
 use head::draw_head_rig;
+use panic::{draw_panic_run_fx, draw_spiky_back_fur, draw_spiky_belly_fur};
 /// 逻辑画布边长。
 pub const CANVAS: u32 = 192;
 /// 描边线宽，逻辑像素。
@@ -245,9 +247,12 @@ pub fn draw_rig_at(cv: &mut Canvas, rig: &RigPose, look: &Look, origin: (f32, f3
             draw_articulated_paw(cv, &rig.legs[2], look, body_t);
         }
 
-        // 7.2 惊恐炸毛时背部竖起锯齿状毛刺
+        // 7.2 惊恐炸毛时背部与腹部竖起锯齿状毛刺
         if rig.fur_puff > 0.45 {
             draw_spiky_back_fur(cv, &rig, look, body_t);
+        }
+        if rig.fur_puff > 0.62 {
+            draw_spiky_belly_fur(cv, &rig, look, body_t);
         }
 
         // 7.5 脖子上的装饰品/项圈（不渲染文字，纯精致饰品模型，可未来扩展更换）

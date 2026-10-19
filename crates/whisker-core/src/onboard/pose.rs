@@ -25,13 +25,14 @@ impl OnboardState {
                 p.mode = BodyMode::Stand;
                 p.emotion = Emotion::Panic;
                 p.fur_puff = 1.0;
-                p.spine_arch = 0.72 * pop;
+                p.spine_arch = 0.88 * pop;
                 p.body_squash = 0.85 + 0.35 * (pop * std::f32::consts::PI).sin();
                 p.body_dy = 14.0 * (1.0 - pop) - 22.0 * (pop * std::f32::consts::PI).sin();
                 p.ear_l = -26.0;
-                p.ear_r = -26.0;
+                p.ear_r = 26.0;
                 p.eye_open = 1.0;
-                p.pupil_scale = 0.32;
+                p.pupil_scale = 0.30;
+                p.mouth_open = 0.88 * pop;
                 p.paw_spread = 1.0;
                 p.tail_lift = 30.0;
                 p.ground_alpha = if self.act_ms >= PKG_DROP_MS {
@@ -48,13 +49,14 @@ impl OnboardState {
                     let hop = (u * std::f32::consts::PI).sin();
                     p.mode = BodyMode::Stand;
                     p.fur_puff = 1.0;
-                    p.spine_arch = 0.85;
+                    p.spine_arch = 0.92;
                     p.body_dy = -16.0 * hop;
                     p.body_squash = 1.08 - 0.14 * u;
                     p.ear_l = -26.0;
-                    p.ear_r = -26.0;
+                    p.ear_r = 26.0;
                     p.eye_open = 1.0;
-                    p.pupil_scale = 0.30;
+                    p.pupil_scale = 0.28;
+                    p.mouth_open = 0.92;
                     p.paw_spread = 1.0;
                     p.tail_lift = 32.0;
                     p.ground_alpha = 0.75;
@@ -80,9 +82,10 @@ impl OnboardState {
                     p.body_dy = -5.0 - (sec * freq).cos().abs() * 2.5;
                     p.body_squash = 1.10 + air * 0.06;
                     p.ear_l = -26.0 + 4.0 * tired;
-                    p.ear_r = -23.0 + 4.0 * tired;
+                    p.ear_r = 23.0 - 4.0 * tired;
                     p.eye_open = 1.0;
                     p.pupil_scale = 0.34;
+                    p.mouth_open = 0.72 - 0.30 * tired;
                     p.paw_spread = 1.0;
                     p.tail_lift = 24.0 - 6.0 * tired;
                     p.tail_wag = (sec * (24.0 - 8.0 * tired)).sin() * 18.0;
@@ -105,31 +108,44 @@ impl OnboardState {
                         p.body_squash = 0.90 + pant * 0.07;
                         p.body_dy = pant.max(0.0) * 1.8;
                         p.fur_puff = 0.70;
+                        p.mouth_open = 0.25 + 0.18 * pant.max(0.0);
                         p.ear_l = -18.0;
-                        p.ear_r = -18.0;
+                        p.ear_r = 18.0;
                     } else {
                         p.body_dx = (sec * 46.0).sin() * 2.4;
                         p.body_squash = 0.88;
                         p.fur_puff = 0.90 - 0.15 * tired;
+                        p.mouth_open = 0.28 * (1.0 - tired);
                         p.ear_l = -23.0;
-                        p.ear_r = -23.0;
+                        p.ear_r = 23.0;
                     }
                 }
             }
             OnboardAct::Calm => {
                 p.emotion = Emotion::Curious;
                 if self.act_ms < CALM_LOOK_MS {
+                    // 分阶段顺毛：收嘴 -> 落腿收弓背 -> 舒耳 -> 顺毛（再叠合 RigBlender 慢弹簧）。
                     let u = (self.act_ms as f32 / CALM_LOOK_MS as f32).clamp(0.0, 1.0);
-                    let s = u * u * (3.0 - 2.0 * u);
-                    let lerp = |a: f32, b: f32| a + (b - a) * s;
+                    let smooth = |x: f32| {
+                        let c = x.clamp(0.0, 1.0);
+                        c * c * (3.0 - 2.0 * c)
+                    };
+                    let s_mouth = smooth(u / 0.30);
+                    let s_leg = smooth((u - 0.15) / 0.40);
+                    let s_ear = smooth((u - 0.30) / 0.45);
+                    let s_fur = smooth((u - 0.40) / 0.60);
+                    let lerp = |a: f32, b: f32, s: f32| a + (b - a) * s;
                     p.mode = BodyMode::Sit;
-                    p.body_squash = lerp(0.90, 1.0);
-                    p.fur_puff = lerp(0.78, 0.0);
-                    p.ear_l = lerp(-22.0, 4.0);
-                    p.ear_r = lerp(-22.0, 4.0);
-                    p.head_tilt = lerp(0.0, 7.0);
-                    p.pupil_scale = lerp(0.38, 1.15);
-                    p.tail_lift = lerp(-10.0, 0.0);
+                    p.mouth_open = lerp(0.68, 0.0, s_mouth);
+                    p.spine_arch = lerp(0.42, 0.0, s_leg);
+                    p.paw_spread = lerp(0.85, 0.0, s_leg);
+                    p.body_squash = lerp(0.90, 1.0, s_leg);
+                    p.ear_l = lerp(-22.0, 4.0, s_ear);
+                    p.ear_r = lerp(22.0, -4.0, s_ear);
+                    p.head_tilt = lerp(0.0, 7.0, s_ear);
+                    p.pupil_scale = lerp(0.38, 1.15, s_ear);
+                    p.fur_puff = lerp(0.78, 0.0, s_fur);
+                    p.tail_lift = lerp(-10.0, 0.0, s_fur);
                 } else {
                     p.mode = BodyMode::Stand;
                     let stride = (sec * 10.0).sin();

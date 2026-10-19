@@ -113,32 +113,10 @@ impl World {
                 self.landing_fx_ms = Some(next);
             }
         }
-        let target = self.raw_pose(now).sanitized();
-        let desired_prop = PropKind::from_prop(target.prop).map(|kind| (kind, 0.0));
-        let active_prop = if prev_tick_at.is_none() {
-            // 首帧跳过入场渐显，避免睡在窝里启动时第一帧缺窝。
-            self.stage_prop.sync(desired_prop, 250.0)
-        } else if dt_ms > 0.0 {
-            self.stage_prop.sync(desired_prop, dt_ms)
+        let world_accel = if prev_tick_at.is_some() && dt_ms <= 0.0 {
+            [0.0, 0.0]
         } else {
-            self.stage_prop.current()
-        };
-        let make_rig_target = || {
-            let mut rig_target = crate::rig::RigPose::from_pose(&target);
-            rig_target.stage_prop = active_prop;
-            if cover_visible || self.perception.password_focus {
-                rig_target.gaze_x = 0.0;
-                rig_target.gaze_y = 0.0;
-                rig_target.gaze_screen_x = 0.0;
-            }
-            rig_target
-        };
-        if prev_tick_at.is_some() && dt_ms <= 0.0 {
-            if self.current_rig.is_none() {
-                self.current_rig = Some((now, make_rig_target()));
-            }
-        } else {
-            let world_accel = if dt_ms > 0.5 && dt_ms < POSE_SNAP_GAP_MS as f32 {
+            let accel = if dt_ms > 0.5 && dt_ms < POSE_SNAP_GAP_MS as f32 {
                 let dt = (dt_ms / 1000.0).max(0.004);
                 let scale = safe_scale(self.scale);
                 let inst_vx =
@@ -167,6 +145,43 @@ impl World {
                 [0.0, 0.0]
             };
             self.prev_pos = self.pos;
+            if self.onboard.is_none()
+                && !cover_visible
+                && !self.perception.password_focus
+                && self
+                    .behavior
+                    .step_drag_shake(now, facing_dt_ms, self.win_accel)
+            {
+                self.affect
+                    .apply_impulse(crate::affect::AffectChannel::Fear, 0.18);
+            }
+            accel
+        };
+        let target = self.raw_pose(now).sanitized();
+        let desired_prop = PropKind::from_prop(target.prop).map(|kind| (kind, 0.0));
+        let active_prop = if prev_tick_at.is_none() {
+            // 首帧跳过入场渐显，避免睡在窝里启动时第一帧缺窝。
+            self.stage_prop.sync(desired_prop, 250.0)
+        } else if dt_ms > 0.0 {
+            self.stage_prop.sync(desired_prop, dt_ms)
+        } else {
+            self.stage_prop.current()
+        };
+        let make_rig_target = || {
+            let mut rig_target = crate::rig::RigPose::from_pose(&target);
+            rig_target.stage_prop = active_prop;
+            if cover_visible || self.perception.password_focus {
+                rig_target.gaze_x = 0.0;
+                rig_target.gaze_y = 0.0;
+                rig_target.gaze_screen_x = 0.0;
+            }
+            rig_target
+        };
+        if prev_tick_at.is_some() && dt_ms <= 0.0 {
+            if self.current_rig.is_none() {
+                self.current_rig = Some((now, make_rig_target()));
+            }
+        } else {
             let blended_rig =
                 self.rig_blender
                     .step_with_forces(make_rig_target(), dt_ms, world_accel);

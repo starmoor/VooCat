@@ -141,6 +141,9 @@ pub(super) fn draw_head_rig(
     let head_contour = head_contour_path(rig.fur_puff)?;
     cv.outlined(&head_contour, look.fur, look.outline, LINE, head_t);
     draw_head_markings(cv, &head_contour, head_t, 1.0, look);
+    if rig.fur_puff > 0.62 {
+        panic::draw_spiky_head_fur(cv, rig, look, head_t);
+    }
 
     let defer_tongue = rig.face_groom > 0.05
         && rig.cover_eyes <= 0.05
@@ -357,7 +360,8 @@ pub(super) fn draw_face_rig(
             fx::draw_dizzy_eye(cv, (ex, ey), open, dir, rig, look, head_t)?;
             continue;
         }
-        let ry = 12.2 * open;
+        let panic_eye = rig.emotion == Emotion::Panic && !focused_down;
+        let ry = (if panic_eye { 13.8 } else { 12.2 }) * open;
         // 舔毛时用杏仁形下垂眼眶（上缘自然低垂，无多余圆形眼眶线），呈现专注低头神态
         let eye_shape = if focused_down {
             let mut eb = PathBuilder::new();
@@ -382,7 +386,8 @@ pub(super) fn draw_face_rig(
             eb.close();
             eb.finish()?
         } else {
-            canvas::oval(ex - 10.0, ey - ry, ex + 10.0, ey + ry)?
+            let rx = if panic_eye { 9.2 } else { 10.0 };
+            canvas::oval(ex - rx, ey - ry, ex + rx, ey + ry)?
         };
         cv.outlined(
             &eye_shape,
@@ -395,10 +400,17 @@ pub(super) fn draw_face_rig(
         // 舔毛时视线大幅偏向左下方，紧紧盯住正在舔的大腿部位
         let (gx_mul, gy_mul) = if focused_down { (4.8, 4.4) } else { (3.2, 2.5) };
         let (px, py) = (ex + rig.gaze_x * gx_mul, ey + rig.gaze_y * gy_mul);
-        let iris = canvas::oval(px - 8.4, py - 10.6 * open, px + 8.4, py + 10.6 * open)?;
-        let iris_glow = canvas::oval(px - 5.6, py + 2.2 * open, px + 5.6, py + 8.6 * open);
-        let pr = 4.9 * rig.pupil_scale;
-        let pry = 7.6 * open * rig.pupil_scale.min(1.2);
+        let (iris_rx, iris_ry) = if panic_eye {
+            (5.2, 7.0 * open)
+        } else {
+            (8.4, 10.6 * open)
+        };
+        let iris = canvas::oval(px - iris_rx, py - iris_ry, px + iris_rx, py + iris_ry)?;
+        let iris_glow = (!panic_eye)
+            .then(|| canvas::oval(px - 5.6, py + 2.2 * open, px + 5.6, py + 8.6 * open))
+            .flatten();
+        let pr = (if panic_eye { 4.2 } else { 4.9 }) * rig.pupil_scale;
+        let pry = (if panic_eye { 5.4 } else { 7.6 }) * open * rig.pupil_scale.min(1.2);
         let pupil = canvas::oval(px - pr, py - pry, px + pr, py + pry)?;
         let gloss_big = canvas::oval(px - 4.4, py - 6.2 * open, px - 0.6, py - 2.2 * open)?;
         let gloss_small = canvas::oval(px + 2.0, py + 2.6 * open, px + 4.2, py + 4.8 * open)?;
@@ -454,33 +466,7 @@ pub(super) fn draw_face_rig(
 
     // 按情绪绘制嘴巴与面部特效
     match rig.emotion {
-        Emotion::Panic => {
-            // 惊恐张大的 O/波浪惊呼嘴 + 惊吓眉 + 头顶惊吓射线
-            if let Some(open_mouth) = canvas::oval(127.5, 84.0, 140.5, 95.5) {
-                cv.outlined(&open_mouth, rgb(0xC9_5B_5B), look.outline, 1.9, head_t);
-            }
-            let mut brows = PathBuilder::new();
-            brows.move_to(108.0, 50.5);
-            brows.line_to(121.0, 47.0);
-            brows.move_to(160.0, 50.5);
-            brows.line_to(147.0, 47.0);
-            if let Some(brows) = brows.finish() {
-                cv.stroke(&brows, look.outline, 2.0, head_t);
-            }
-            // 头顶四周惊吓电击射线
-            let mut shock = PathBuilder::new();
-            for (x0, y0, x1, y1) in [
-                (82.0, 34.0, 72.0, 24.0),
-                (176.0, 34.0, 186.0, 24.0),
-                (129.0, 24.0, 129.0, 13.0),
-            ] {
-                shock.move_to(x0, y0);
-                shock.line_to(x1, y1);
-            }
-            if let Some(shock) = shock.finish() {
-                cv.stroke(&shock, rgb(0xF5_A6_23), 2.4, head_t);
-            }
-        }
+        Emotion::Panic => panic::draw_panic_face_fx(cv, rig, look, head_t),
         _ if mouth_opening => fx::draw_open_mouth(cv, rig.mouth_open, look, head_t),
         Emotion::Happy => {
             // 开心上扬大笑 ω 嘴

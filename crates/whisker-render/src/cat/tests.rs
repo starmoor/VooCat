@@ -468,4 +468,37 @@ mod cases {
             render(&open, &look, 1.0).unwrap().rgba
         );
     }
+
+    #[test]
+    fn panic_silhouette_renders_unclipped_and_distinct_from_stand() {
+        let look = Look::orange();
+        let panic = Pose {
+            mode: BodyMode::Stand,
+            emotion: Emotion::Panic,
+            fur_puff: 1.0,
+            spine_arch: 0.92,
+            body_dy: -10.0,
+            ear_l: -26.0,
+            ear_r: 26.0,
+            eye_open: 1.0,
+            pupil_scale: 0.28,
+            mouth_open: 0.92,
+            paw_spread: 1.0,
+            tail_lift: 30.0,
+            ground_alpha: 0.8,
+            ..Pose::default()
+        };
+        let stand = render(&Pose::default(), &look, 1.0).unwrap();
+        for flip in [false, true] {
+            let f = render(&Pose { flip, ..panic }, &look, 1.0).unwrap();
+            let (l, t, r, b) = f.opaque_bounds().unwrap();
+            assert!(
+                l > 0 && t > 0 && r < CANVAS as i32 - 1 && b < CANVAS as i32 - 1,
+                "panic flip={flip}: 高拱背惊吓剪影不应在 192×192 裁切 (l={l}, t={t}, r={r}, b={b})"
+            );
+            if !flip {
+                assert_ne!(f.rgba, stand.rgba, "惊吓剪影应与普通站姿明显不同");
+            }
+        }
+    }
 }

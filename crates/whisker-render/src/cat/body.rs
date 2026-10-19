@@ -21,6 +21,7 @@ pub(super) fn torso_envelope_cubics(rig: &RigPose) -> TorsoCubics {
     let rump_y = p[1] + 2.0 * rig.sit_blend;
     let chest_x = c[0] + 22.0 + 6.0 * rig.sit_blend + 6.0 * rig.lie_blend;
     let chest_y = c[1] + 10.0 + 10.0 * rig.sit_blend + 10.0 * rig.lie_blend;
+    let arch_hollow = ((126.0 - belly_y) * 0.48 * stand_w).clamp(0.0, 11.0);
 
     TorsoCubics {
         start: [rump_x, rump_y],
@@ -40,11 +41,11 @@ pub(super) fn torso_envelope_cubics(rig: &RigPose) -> TorsoCubics {
                 [chest_x + 3.0, c[1] - 6.0 + 10.0 * rig.lie_blend],
                 [chest_x, chest_y],
             ),
-            // 腹部/底座下沿收弧回后臀
+            // 腹部/底座下沿收弧回后臀（高拱背站姿时向上收腹呈倒 U 弧）
             (
                 [chest_x + 2.0 * rig.sit_blend, belly_y],
-                [(rump_x + chest_x) * 0.5 + 8.0, belly_y],
-                [(rump_x + chest_x) * 0.5 - 6.0, belly_y],
+                [(rump_x + chest_x) * 0.5 + 8.0, belly_y - arch_hollow],
+                [(rump_x + chest_x) * 0.5 - 6.0, belly_y - arch_hollow * 0.85],
             ),
             (
                 [rump_x + 6.0, belly_y + 1.0],
@@ -340,21 +341,30 @@ pub(super) fn draw_articulated_paw(cv: &mut Canvas, leg: &LegRig, look: &Look, t
         return;
     }
 
-    let r = leg.width * (0.38 + 0.08 * leg.paw_spread);
-    if let Some(mitten) = canvas::oval(p[0] - r, p[1] - r * 0.9, p[0] + r, p[1] + r * 0.7) {
+    let spread = leg.paw_spread;
+    let r = leg.width * (0.38 + 0.14 * spread);
+    if let Some(mitten) = canvas::oval(p[0] - r, p[1] - r * 0.9, p[0] + r, p[1] + r * 0.72) {
         cv.fill(&mitten, look.cream, t);
     }
-    let spread = leg.paw_spread;
     let mut toes = PathBuilder::new();
-    let dx = 2.6 + 1.8 * spread;
-    for side in [-1.0, 1.0] {
+    let dx = 2.6 + 2.1 * spread;
+    let splay = if spread > 0.72 { 1.6 } else { 0.0 };
+    let sides: &[f32] = if spread > 0.72 {
+        &[-1.0, 0.0, 1.0]
+    } else {
+        &[-1.0, 1.0]
+    };
+    for &side in sides {
         let bx = p[0] + nx * side * dx;
         let by = p[1] + ny * side * dx;
         toes.move_to(bx - ux * 3.0, by - uy * 3.0);
-        toes.line_to(bx + ux * 2.0, by + uy * 2.0);
+        toes.line_to(
+            bx + ux * 2.4 + nx * side * splay,
+            by + uy * 2.4 + ny * side * splay,
+        );
     }
     if let Some(toes) = toes.finish() {
-        cv.stroke(&toes, look.outline, 1.3, t);
+        cv.stroke(&toes, look.outline, 1.35, t);
     }
 }
 
