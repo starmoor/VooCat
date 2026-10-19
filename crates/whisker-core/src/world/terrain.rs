@@ -156,11 +156,12 @@ impl World {
         std::mem::take(&mut self.terrain_recheck)
     }
 
-    /// 清空当前支撑面绑定、旧锚点矩形与失撑宽限计数。
+    /// 清空当前支撑面绑定、旧锚点矩形、失撑宽限计数与随窗稳身脉冲。
     pub(super) fn clear_support(&mut self) {
         self.support = None;
         self.support_rect = None;
         self.support_lost = None;
+        self.platform_sway = 0.0;
     }
 
     /// 兼容入口：调用 `request_jump_route` 并返回首跳候选。

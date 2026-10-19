@@ -207,6 +207,8 @@ pub struct World {
     gaze_mode: GazeMode,
     /// 快通道检测到被跟踪窗在遮挡窗下方移动时置位，提示运行时触发一次慢通道复核。
     terrain_recheck: bool,
+    /// 站在窗顶随窗水平平移时的屏幕空间稳身惯性脉冲（`[-1.0, 1.0]`，正值表示窗口右移、身体向左轻倾）。
+    platform_sway: f32,
     /// 仅驻留内存的调试临时覆写与开发期固定开关（不写入 `Snapshot`）。
     debug: DebugOverrides,
 }
@@ -269,6 +271,7 @@ impl World {
             dnd_anchor_pending: false,
             gaze_mode: GazeMode::default(),
             terrain_recheck: false,
+            platform_sway: 0.0,
             debug: DebugOverrides::default(),
         };
         world.pos = world.clamped(pos);

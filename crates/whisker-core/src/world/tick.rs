@@ -36,6 +36,7 @@ impl World {
         if dt_ms > 0.0 {
             self.affect.tick((dt_ms as u64).min(60_000));
         }
+        self.decay_platform_sway(dt_ms);
         let mut onboard_effects = Vec::new();
         if self.onboard.is_some() {
             let cursor = self.cursor.or(self.perception.cursor);

@@ -3,7 +3,7 @@
 use super::*;
 
 impl World {
-    /// 动画帧的间隔：动作、拖拽、坠落、落地特效、骨架回弹、开箱与眨眼 60fps，醒着待机 30fps，深睡 12fps。
+    /// 动画帧的间隔：动作、拖拽、坠落、落地特效、骨架回弹、随窗稳身、开箱与眨眼 60fps，醒着待机 30fps，深睡 12fps。
     pub(super) fn frame_interval(&self) -> u64 {
         let tier = self.behavior.frame_rate_tier();
         if self.depart.is_some()
@@ -13,6 +13,7 @@ impl World {
             || self.cover.is_animating(self.last_tick)
             || self.stage_prop.is_animating()
             || self.rig_blender.is_settling()
+            || self.platform_sway.abs() >= super::support::PLATFORM_SWAY_EPS
         {
             ANIM_FRAME_MS
         } else if self.anim.is_blinking() {
@@ -66,6 +67,20 @@ impl World {
         }
         let mut pose = self.behavior.pose(now, &self.anim.pose(now));
         pose.collar = self.collar;
+        if self.can_apply_platform_sway()
+            && pose.mode != crate::pose::BodyMode::Lie
+            && self.platform_sway.abs() >= super::support::PLATFORM_SWAY_EPS
+        {
+            let sway = self.platform_sway.clamp(-1.0, 1.0);
+            // 窗口右移（sway > 0）时惯性向左倾：朝右（flip=false）为后仰负倾，朝左（flip=true）为前倾正倾。
+            let local_lean = if pose.flip { sway } else { -sway };
+            let mag = sway.abs();
+            pose.body_tilt += local_lean * 6.5;
+            pose.body_dx += local_lean * 2.5;
+            pose.head_tilt += local_lean * 4.0;
+            pose.tail_lift += mag * 10.0;
+            pose.tail_wag += local_lean * 8.0;
+        }
         if let Some(ms) = self.landing_fx_ms {
             let t = ms as f32;
             pose.landing_surface = self.landing_fx_surface;

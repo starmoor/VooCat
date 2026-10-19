@@ -11,6 +11,17 @@ use crate::{
 
 use super::*;
 
+/// 随窗平移触发稳身微姿的最小逻辑位移（逻辑像素），滤除 1px 级抖动。
+const PLATFORM_SWAY_MIN_DX: f32 = 2.0;
+/// 产生单位稳身脉冲对应的水平逻辑位移（逻辑像素）。
+const PLATFORM_SWAY_REF_DX: f32 = 100.0;
+/// 单次随窗位移注入的最大脉冲增量，防止单拍过猛。
+const PLATFORM_SWAY_STEP_MAX: f32 = 0.85;
+/// 稳身脉冲的指数衰减率（1/秒，半衰期约 107ms，约 0.45s 回归平稳）。
+const PLATFORM_SWAY_DECAY_RATE: f32 = 6.5;
+/// 稳身脉冲归零阈值，低于此值直接清零并退出 60fps 结算。
+pub(super) const PLATFORM_SWAY_EPS: f32 = 0.005;
+
 impl World {
     /// 处理慢通道全量 Z 序窗口快照：重建地形、复核当前窗顶支撑（含遮挡清除与记录）。
     pub(super) fn handle_windows(&mut self, list: Vec<WindowInfo>) -> Vec<Effect> {
@@ -275,10 +286,59 @@ impl World {
         self.behavior
             .shift_walk_target(dx_i32, min_wx, max_wx, new_win.y);
         if new_win != self.pos {
+            let actual_dx = i64::from(new_win.x) - i64::from(self.pos.x);
             self.pos = new_win;
+            self.impulse_platform_sway(actual_dx, s);
             Some(Effect::MoveWindow { pos: new_win })
         } else {
             None
+        }
+    }
+
+    /// 当前是否允许触发或叠加随窗平移稳身微姿（仅站立于窗顶且未睡眠/捂眼/悬空/开箱/退场）。
+    pub(super) fn can_apply_platform_sway(&self) -> bool {
+        self.support.is_some_and(|s| !s.is_work_floor())
+            && self.onboard.is_none()
+            && self.depart.is_none()
+            && !self.cover.is_active()
+            && !self.behavior.is_physical()
+            && self.behavior.current != Behavior::Sleep
+    }
+
+    /// 随窗水平平移时按 DPI `scale` 归一化注入克制的稳身惯性脉冲（不触发 `Held`）。
+    fn impulse_platform_sway(&mut self, actual_dx: i64, scale: f32) {
+        if !self.can_apply_platform_sway() || actual_dx == 0 {
+            return;
+        }
+        let logical_dx = actual_dx as f32 / safe_scale(scale);
+        if !logical_dx.is_finite() || logical_dx.abs() < PLATFORM_SWAY_MIN_DX {
+            return;
+        }
+        let delta = (logical_dx / PLATFORM_SWAY_REF_DX)
+            .clamp(-PLATFORM_SWAY_STEP_MAX, PLATFORM_SWAY_STEP_MAX);
+        let prev = if self.platform_sway.is_finite() {
+            self.platform_sway
+        } else {
+            0.0
+        };
+        self.platform_sway = (prev + delta).clamp(-1.0, 1.0);
+    }
+
+    /// 每拍按 `dt_ms` 指数衰减随窗稳身脉冲；离开允许态或大幅跳帧时立刻清零。
+    pub(super) fn decay_platform_sway(&mut self, dt_ms: f32) {
+        if !self.can_apply_platform_sway()
+            || !self.platform_sway.is_finite()
+            || dt_ms >= POSE_SNAP_GAP_MS as f32
+        {
+            self.platform_sway = 0.0;
+            return;
+        }
+        if dt_ms > 0.0 && self.platform_sway.abs() >= PLATFORM_SWAY_EPS {
+            let dt_s = (dt_ms / 1000.0).max(0.0);
+            self.platform_sway *= (-PLATFORM_SWAY_DECAY_RATE * dt_s).exp();
+        }
+        if self.platform_sway.abs() < PLATFORM_SWAY_EPS {
+            self.platform_sway = 0.0;
         }
     }
 
@@ -339,6 +399,7 @@ impl World {
         let lost = self.support.take().filter(|s| !s.is_work_floor());
         let prev_support_rect = self.support_rect.take();
         let lost_state = self.support_lost.take();
+        self.platform_sway = 0.0;
         // 仅当 `terrain` 仍停留在旧锚点矩形时才撤掉旧段；若慢通道已将窗重建到瞬移后的新位置，保留新位置防隧穿。
         if let Some(id) = lost {
             let cur_rect = self.terrain.window_rect_of(id);

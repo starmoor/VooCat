@@ -188,6 +188,7 @@ impl World {
         self.support = Some(landed.surface);
         self.support_rect = self.terrain.window_rect_of(landed.surface);
         self.support_lost = None;
+        self.platform_sway = 0.0;
         self.landing_fx_ms = Some(0);
         self.landing_impact = landed.impact;
         self.landing_fx_surface = if landed.surface.is_work_floor() {
@@ -304,6 +305,7 @@ impl World {
         self.prev_pos = self.pos;
         self.win_vel = [0.0, 0.0];
         self.win_accel = [0.0, 0.0];
+        self.platform_sway = 0.0;
         self.behavior.zero_drop_velocity();
     }
 
