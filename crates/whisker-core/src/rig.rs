@@ -172,12 +172,17 @@ impl RigPose {
             back_arch += 5.0 * a;
             belly_drop += 5.0 * a;
         } else if arch > 0.0 {
-            back_arch -= 16.0 * arch;
-            belly_drop -= 7.0 * arch;
-            pelvis[0] += 5.0 * arch;
-            chest[0] -= 4.0 * arch;
-            pelvis[1] -= 4.0 * arch;
-            chest[1] -= 3.0 * arch;
+            let high_arch = if sit_b == 0.0 && lie_b == 0.0 && p.dangle <= 0.1 {
+                ((arch - 0.35) / 0.65).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            back_arch -= 16.0 * arch + 10.0 * high_arch;
+            belly_drop -= 7.0 * arch + 14.0 * high_arch;
+            pelvis[0] += 5.0 * arch + 4.0 * high_arch;
+            chest[0] -= 4.0 * arch + 3.0 * high_arch;
+            pelvis[1] -= 4.0 * arch + 4.0 * high_arch;
+            chest[1] -= 3.0 * arch + 4.0 * high_arch;
         }
 
         // 被拎起悬空的布娃娃垂坠：重力拉长下半身、胸颈微提

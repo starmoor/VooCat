@@ -44,8 +44,20 @@ const ORBIT_DECAY_INNER: f32 = 1.2;
 const ORBIT_DECAY_FAR: f32 = 3.0;
 /// 触发晕眩所需的同向累计角位移（约 1.85 整圈，弧度）。
 const ORBIT_THRESHOLD_RAD: f32 = 1.85 * TAU;
-/// 光标绕圈触发后的冷却时长（毫秒）。
+/// 光标绕圈与剧烈甩动共享的冷却时长（毫秒）。
 const ORBIT_COOLDOWN_MS: u64 = 12_000;
+
+/// 拖拽剧烈甩动加速度阈值（逻辑 px/s²）：温和拖动通常 < 220，快速来回晃动滤波后可达 500–1200。
+const SHAKE_ACCEL_THRESHOLD: f32 = 300.0;
+/// 来回甩动过零折返期间的停顿宽限时长（毫秒），避免每次过零瞬间清空累计能量。
+const SHAKE_STILL_GRACE_MS: u64 = 240;
+/// 剧烈甩动累计能量时的缓慢衰减速率与停手后的快速衰减速率（1/秒）。
+const SHAKE_DECAY_ACTIVE: f32 = 0.35;
+const SHAKE_DECAY_IDLE: f32 = 3.2;
+/// 高加速度反向折返甩动时的单次折返能量脉冲（区分来回甩动与单向长距离拖动）。
+const SHAKE_REVERSAL_IMPULSE: f32 = 0.08;
+/// 触发晕眩的归一化甩动能量阈值。
+const SHAKE_TRIGGER_ENERGY: f32 = 1.0;
 
 const DIZZY_CUE: SpeechCue = SpeechCue {
     reason: FlavorReason::Dizzy,
@@ -149,6 +161,85 @@ impl OrbitTracker {
     }
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+struct ShakeTracker {
+    energy: f32,
+    last_sign: f32,
+    still_ms: u64,
+}
+
+impl ShakeTracker {
+    fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    fn intensity(&self) -> f32 {
+        self.energy.clamp(0.0, 1.0)
+    }
+
+    /// 喂入一拍拖拽平滑加速度（逻辑 px/s²），能量越过阈值时返回甩动方向符号（`+1.0` / `-1.0`）。
+    fn step(&mut self, accel: [f32; 2], dt_ms: u64) -> Option<f32> {
+        if dt_ms == 0 {
+            return None;
+        }
+        let dt_s = (dt_ms.min(250) as f32) / 1000.0;
+        if !accel[0].is_finite() || !accel[1].is_finite() {
+            self.still_ms = self.still_ms.saturating_add(dt_ms);
+            self.decay(dt_s);
+            return None;
+        }
+        let mag = accel[0].hypot(accel[1]);
+        if !mag.is_finite() || mag <= SHAKE_ACCEL_THRESHOLD {
+            self.still_ms = self.still_ms.saturating_add(dt_ms);
+            self.decay(dt_s);
+            return None;
+        }
+        let sign = if accel[0].abs() >= accel[1].abs() {
+            if accel[0] < 0.0 { -1.0 } else { 1.0 }
+        } else if accel[1] < 0.0 {
+            -1.0
+        } else {
+            1.0
+        };
+        let reversal_bump = if self.last_sign != 0.0 && sign != self.last_sign {
+            SHAKE_REVERSAL_IMPULSE
+        } else {
+            0.0
+        };
+        self.last_sign = sign;
+        self.still_ms = 0;
+        let excess = ((mag - SHAKE_ACCEL_THRESHOLD) / 280.0).min(2.6);
+        self.energy =
+            (self.energy * (-SHAKE_DECAY_ACTIVE * dt_s).exp() + excess * dt_s + reversal_bump)
+                .clamp(0.0, 1.25);
+        if self.energy >= SHAKE_TRIGGER_ENERGY {
+            self.reset();
+            Some(if accel[0].abs() > 1.0 {
+                if accel[0] < 0.0 { -1.0 } else { 1.0 }
+            } else {
+                sign
+            })
+        } else {
+            None
+        }
+    }
+
+    fn decay(&mut self, dt_s: f32) {
+        if self.energy == 0.0 || dt_s <= 0.0 {
+            return;
+        }
+        let rate = if self.still_ms >= SHAKE_STILL_GRACE_MS {
+            SHAKE_DECAY_IDLE
+        } else {
+            SHAKE_DECAY_ACTIVE
+        };
+        self.energy *= (-rate * dt_s).exp();
+        if self.energy < 1e-4 || !self.energy.is_finite() {
+            self.reset();
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 struct ActiveDizzy {
     elapsed_ms: u64,
@@ -175,11 +266,12 @@ impl ActiveDizzy {
     }
 }
 
-/// 晕眩状态：集中管理活跃包络、相位与近距绕头检测器。
+/// 晕眩状态：集中管理活跃包络、相位、近距绕头检测器与拖拽甩动检测器。
 #[derive(Debug, Clone, Copy, Default)]
 pub(super) struct DizzyState {
     active: Option<ActiveDizzy>,
     orbit: OrbitTracker,
+    shake: ShakeTracker,
     cooldown_until: Option<MonoMs>,
 }
 
@@ -196,10 +288,19 @@ impl DizzyState {
         self.orbit.reset();
     }
 
-    /// 清除当前晕眩与绕圈累计，保留冷却水位以防隐私切出后立刻反复触发。
+    pub(super) fn reset_shake(&mut self) {
+        self.shake.reset();
+    }
+
+    pub(super) fn shake_intensity(&self) -> f32 {
+        self.shake.intensity()
+    }
+
+    /// 清除当前晕眩、绕圈与甩动累计，保留冷却水位以防隐私切出后立刻反复触发。
     pub(super) fn clear(&mut self) {
         self.active = None;
         self.orbit.reset();
+        self.shake.reset();
     }
 
     pub(super) fn trigger(&mut self, now: MonoMs, duration_ms: u64, dir: f32) {
@@ -215,6 +316,7 @@ impl DizzyState {
             dir: sign,
         });
         self.orbit.reset();
+        self.shake.reset();
         self.cooldown_until = Some(MonoMs(
             now.0.saturating_add(dur).saturating_add(ORBIT_COOLDOWN_MS),
         ));
@@ -318,6 +420,31 @@ impl BehaviorState {
     /// 当前是否处于晕眩反应中。
     pub fn is_dizzy(&self) -> bool {
         self.dizzy.is_active()
+    }
+
+    /// 被拎起拖拽时的当前剧烈甩动强度（`0.0..=1.0`，非 `Held` 恒为 `0.0`）。
+    pub fn drag_shake_intensity(&self) -> f32 {
+        if self.current == Behavior::Held {
+            self.dizzy.shake_intensity()
+        } else {
+            0.0
+        }
+    }
+
+    /// 喂入拖拽窗口平滑加速度（逻辑 px/s²）；持续剧烈甩动越过阈值时触发共享晕眩并返回 `true`。
+    pub fn step_drag_shake(&mut self, now: MonoMs, dt_ms: u64, accel: [f32; 2]) -> bool {
+        if self.current != Behavior::Held || self.dizzy.is_active() || self.dizzy.on_cooldown(now) {
+            self.dizzy.reset_shake();
+            return false;
+        }
+        if let Some(dir) = self.dizzy.shake.step(accel, dt_ms) {
+            if let ActionPayload::Held { struggled } = &mut self.runner.active.payload {
+                *struggled = true;
+            }
+            self.trigger_dizzy(now, DIZZY_DEFAULT_MS, dir);
+            return true;
+        }
+        false
     }
 
     /// 显式触发一次晕眩反应（与 `ID-29` 光标绕圈共享同一状态，供后续剧烈甩动反应直接复用）。

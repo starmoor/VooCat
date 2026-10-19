@@ -258,6 +258,7 @@ impl BehaviorState {
         let host_elapsed = self.runner.active.elapsed_ms(now);
         let recent_pet = modulate::within_ms(self.last_pet_at, now, modulate::VARIETY_WINDOW_MS);
         let near_window_ledge = is_near_window_ledge(ctx, self.facing_left);
+        self.micros.set_drag_shake(self.drag_shake_intensity());
         let tick = self.micros.tick(
             &micro::MicroContext {
                 host,

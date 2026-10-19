@@ -47,18 +47,22 @@ pub(super) fn build_legs(p: &Pose, squash_pt: impl Fn([f32; 2]) -> [f32; 2]) -> 
             let xs = [111.5, 105.5, 65.5, 79.5];
             let hips_y = [108.0, 108.0, 110.0, 110.0];
             let arch = p.spine_arch;
+            let tiptoe = ((arch - 0.45) / 0.40).clamp(0.0, 1.0)
+                * ((p.fur_puff - 0.55) / 0.45).clamp(0.0, 1.0);
             std::array::from_fn(|i| {
                 let is_front = i < 2;
                 let dx = p.leg_dx[i];
                 let lift = p.leg_lift[i];
+                let inward = if is_front { -4.0 } else { 4.0 } * tiptoe;
                 let mut hip = squash_pt([
                     xs[i]
+                        + inward
                         + if is_front && arch < 0.0 {
                             4.0 * (-arch)
                         } else {
                             0.0
                         },
-                    hips_y[i]
+                    hips_y[i] - 5.0 * tiptoe
                         + if is_front && arch < 0.0 {
                             10.0 * (-arch)
                         } else if !is_front && arch < 0.0 {
@@ -75,17 +79,17 @@ pub(super) fn build_legs(p: &Pose, squash_pt: impl Fn([f32; 2]) -> [f32; 2]) -> 
                     hip = rotate_pt(hip, pivot, p.body_tilt);
                 }
                 let paw = [
-                    xs[i] + dx + p.body_dx,
+                    xs[i] + inward * 0.65 + dx + p.body_dx,
                     GROUND - 4.5 - lift + p.body_dy * 0.15,
                 ];
                 let bend = if is_front { -1.0 } else { 1.0 };
-                let bone = 19.5 * p.body_squash.powf(0.75);
+                let bone = (19.5 + 3.8 * tiptoe) * p.body_squash.powf(0.75);
                 let knee = solve_2bone_ik(hip, paw, bone, bone, bend);
                 LegRig {
                     hip,
                     knee,
                     paw,
-                    width: 15.0,
+                    width: 15.0 - 2.2 * tiptoe,
                     paw_spread: p.paw_spread,
                     pad_vis: 0.0,
                 }

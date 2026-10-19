@@ -375,3 +375,72 @@ fn dizzy_handles_extreme_coords_and_zero_duration_safely() {
         assert!(b.state.take_flavor_cue().is_none());
     }
 }
+
+#[test]
+fn violent_drag_shake_triggers_dizzy_and_world_fear_impulse() {
+    let mut h = Harness::new(1.0);
+    h.state.start_drag(Some(MonoMs(h.now)));
+    // 温和拖动不累计甩动能量也不触发晕眩。
+    for _ in 0..40 {
+        h.now += 16;
+        assert!(!h.state.step_drag_shake(MonoMs(h.now), 16, [180.0, 40.0]));
+    }
+    assert_eq!(h.state.drag_shake_intensity(), 0.0);
+    assert!(!h.state.is_dizzy());
+
+    // 非有限加速度安全衰减不崩溃。
+    h.now += 16;
+    assert!(
+        !h.state
+            .step_drag_shake(MonoMs(h.now), 16, [f32::NAN, f32::INFINITY])
+    );
+
+    // 剧烈左右甩动：先抬升甩动强度（炸毛/飞机耳），持续后触发共享晕眩。
+    let mut saw_mid_shake = false;
+    let mut triggered = false;
+    for i in 0..90 {
+        h.now += 16;
+        let dir = if i % 4 < 2 { 1.0 } else { -1.0 };
+        if h.state
+            .step_drag_shake(MonoMs(h.now), 16, [dir * 960.0, 0.0])
+        {
+            triggered = true;
+            break;
+        }
+        if h.state.drag_shake_intensity() > 0.2 {
+            let p = h.state.pose(MonoMs(h.now), &Pose::default());
+            assert!(p.fur_puff > 0.1, "剧烈甩动途中应伴随短暂炸毛");
+            saw_mid_shake = true;
+        }
+    }
+    assert!(saw_mid_shake, "触发前应观测到中间甩动强度");
+    assert!(
+        triggered && h.state.is_dizzy(),
+        "持续剧烈甩动应触发共享晕眩"
+    );
+    assert_eq!(h.state.current, Behavior::Held, "触发晕眩不应强退 Held");
+
+    // 端到端 World：DragStart + 真实频率（~3.9 Hz）来回剧烈拖拽触发晕眩并叠加恐惧情绪脉冲。
+    let work = Rect::new(0, 0, 1920, 1040);
+    let mut w = World::new(Point::new(600, 500), Point::new(192, 288), work, 9);
+    let mut mono = 2000u64;
+    w.handle(Event::Tick { now: MonoMs(mono) });
+    w.handle(Event::DragStart {
+        pos: Point::new(696, 620),
+    });
+    let fear_after_grab = w.affect().fear;
+    for i in 0..160 {
+        let dx = if i % 16 < 8 { 28 } else { -28 };
+        w.handle(Event::DragDelta { dx, dy: 0 });
+        mono += 16;
+        w.handle(Event::Tick { now: MonoMs(mono) });
+        if w.pose(MonoMs(mono)).dizzy > 0.0 {
+            break;
+        }
+    }
+    assert!(w.pose(MonoMs(mono)).dizzy > 0.0, "World 剧烈甩动应触发晕眩");
+    assert!(
+        w.affect().fear > fear_after_grab,
+        "剧烈甩动触发晕眩应叠加恐惧情绪脉冲"
+    );
+}

@@ -275,11 +275,13 @@ impl BehaviorState {
                 pose.leg_dx = [0.0; 4];
                 pose.leg_lift = [0.0; 4];
                 pose.paw_lift = [0.0; 2];
+                let shake = self.drag_shake_intensity();
                 pose.eye_open = 1.0;
-                pose.ear_l = -14.0;
-                pose.ear_r = 14.0;
-                pose.paw_spread = 0.55;
-                pose.pupil_scale = 1.22;
+                pose.ear_l = -14.0 - 12.0 * shake;
+                pose.ear_r = 14.0 + 12.0 * shake;
+                pose.paw_spread = (0.55 + 0.45 * shake).clamp(0.0, 1.0);
+                pose.pupil_scale = 1.22 - 0.55 * shake;
+                pose.fur_puff = (0.65 * shake).clamp(0.0, 0.75);
                 pose.emotion = Emotion::Curious;
                 pose.cover_eyes = 0.0;
                 pose.cover_peek = 0.0;

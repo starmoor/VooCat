@@ -231,6 +231,7 @@ pub(super) struct MicroTick {
 pub struct MicroRunner {
     pub detail_slot: Option<ActiveMicro>,
     pub expressive_slot: Option<ActiveMicro>,
+    drag_shake: f32,
     rng: u64,
 }
 
@@ -240,8 +241,18 @@ impl MicroRunner {
         Self {
             detail_slot: None,
             expressive_slot: None,
+            drag_shake: 0.0,
             rng: (seed ^ MICRO_RNG_SALT) | 1,
         }
+    }
+
+    /// 同步拖拽剧烈甩动强度（`0.0..=1.0`），用于提高 `Held` 下挣扎微动作权重。
+    pub(super) fn set_drag_shake(&mut self, intensity: f32) {
+        self.drag_shake = if intensity.is_finite() {
+            intensity.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
     }
 
     /// 立即清空两个槽位（用于隐私捂眼、开箱切换或强制重置）。
@@ -396,7 +407,11 @@ impl MicroRunner {
             {
                 continue;
             }
-            let rate = spec.base_rate_per_sec * modulated_factor(id, ctx);
+            let mut factor = modulated_factor(id, ctx);
+            if id == MicroId::ScruffStruggle && self.drag_shake > 0.0 {
+                factor = (factor * (1.0 + 1.8 * self.drag_shake)).min(3.0);
+            }
+            let rate = spec.base_rate_per_sec * factor;
             if rate.is_finite() && rate > 0.0 {
                 candidates[count] = (id, rate);
                 count += 1;

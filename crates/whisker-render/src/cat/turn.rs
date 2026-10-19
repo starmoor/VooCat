@@ -12,11 +12,12 @@ use crate::stage_prop;
 use super::body::{
     TorsoCubics, draw_articulated_paw, draw_tail_rig, leg_capsule_path, torso_envelope_cubics,
 };
-use super::fx::{draw_collar_rig, draw_ground_fx, draw_panic_run_fx, draw_spiky_back_fur};
+use super::fx::{draw_collar_rig, draw_ground_fx};
 use super::head::{
     EarSpec, INNER_EARS, OUTER_EARS, draw_ear_tuft, draw_face_rig, draw_head_markings, draw_zzz,
     head_contour_path, midpoint,
 };
+use super::panic::{draw_panic_run_fx, draw_spiky_back_fur};
 use super::{CANVAS, LINE, Look, with_alpha};
 use crate::canvas::{self, Canvas};
 
