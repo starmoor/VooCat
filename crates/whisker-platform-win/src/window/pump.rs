@@ -62,8 +62,9 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
     }
     match msg {
         WM_MOUSEMOVE => push(UiEvent::Cursor { x, y }),
-        // 类带 CS_DBLCLKS，双击的第二下按下来的是 DBLCLK 不是 DOWN。不接住它，这一下就拖不动。
-        WM_LBUTTONDOWN | WM_LBUTTONDBLCLK => push(UiEvent::LeftDown { x, y }),
+        WM_LBUTTONDOWN => push(UiEvent::LeftDown { x, y }),
+        // 类带 CS_DBLCLKS，双击宠物可唤醒桌面快捷聊天栏（被门控时由 driver 回退为普通点击/拖动）。
+        WM_LBUTTONDBLCLK => push(UiEvent::LeftDoubleClick { x, y }),
         WM_LBUTTONUP => push(UiEvent::LeftUp { x, y }),
         WM_RBUTTONUP => push(UiEvent::RightUp { x, y }),
         crate::tray::WM_TRAYICON => {
@@ -210,6 +211,7 @@ pub fn pump(timeout_ms: u32) -> bool {
         while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
             if crate::onboard_input::is_dialog_message(&mut msg)
                 || crate::debug_window::is_dialog_message(&mut msg)
+                || crate::chat_input::is_dialog_message(&mut msg)
             {
                 continue;
             }

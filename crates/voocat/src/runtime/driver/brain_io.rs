@@ -5,14 +5,107 @@ use super::*;
 impl App {
     /// 大模型的结果回来了：执行它要做的工具，用它的话换掉规则版的话；失败按结果表说并控频。
     pub(in crate::runtime) fn poll_brain(&mut self) {
-        let outcomes = match self.brain.as_mut() {
-            Some(brain) => brain.poll(),
-            None => return,
+        if let Some(brain) = self.brain.as_mut() {
+            let outcomes = brain.poll();
+            let mut chat_done = false;
+            for outcome in outcomes {
+                if matches!(outcome.ask, brain::Ask::Chat { .. }) {
+                    chat_done = true;
+                }
+                match outcome.result {
+                    Ok(result) => self.use_brain_reply(outcome.ask, result),
+                    Err(e) => self.handle_brain_failure(outcome.ask, &e),
+                }
+            }
+            if chat_done {
+                let (busy, hint) = self.quick_chat_status();
+                self.platform.update_chat_input(busy, &hint);
+            }
+        }
+        self.poll_quick_chat();
+    }
+
+    pub(super) fn quick_chat_blocked(&self) -> bool {
+        self.world.is_onboarding()
+            || self.world.is_departing()
+            || self.exit_code.is_some()
+            || self.world.perception().password_focus
+            || self.world.cover_phase() != CoverPhase::Off
+    }
+
+    fn quick_chat_status(&self) -> (bool, String) {
+        let Some(brain) = self.brain.as_ref() else {
+            return (
+                false,
+                "未配置大模型（可在「设置」里开启并填写 API Key）".to_string(),
+            );
         };
-        for outcome in outcomes {
-            match outcome.result {
-                Ok(result) => self.use_brain_reply(outcome.ask, result),
-                Err(e) => self.handle_brain_failure(outcome.ask, &e),
+        if brain.pending_count() > 0 {
+            (true, "正在想上一句，稍等一下…".to_string())
+        } else {
+            (
+                false,
+                format!("和 {} 聊一句（Enter 发送，Esc 关闭）", self.persona.name),
+            )
+        }
+    }
+
+    /// 在宠物附近打开桌面内联快捷聊天栏；开箱、离场或隐私捂眼期间自动拦截。
+    pub(in crate::runtime) fn open_quick_chat(&mut self) {
+        if self.quick_chat_blocked() {
+            self.platform.close_chat_input();
+            return;
+        }
+        let (busy, hint) = self.quick_chat_status();
+        if let Err(e) = self.platform.open_chat_input(self.world.pos, &hint) {
+            self.logger
+                .warn("chat", &format!("打开快捷聊天栏失败：{e}"));
+            return;
+        }
+        self.platform.update_chat_input(busy, &hint);
+    }
+
+    /// 每拍轮询桌面内联快捷聊天栏的提交内容，复用现有 `Ask::Chat` 聊天管线。
+    pub(in crate::runtime) fn poll_quick_chat(&mut self) {
+        if self.quick_chat_blocked() {
+            self.platform.close_chat_input();
+            let _ = self.platform.drain_chat_input();
+            return;
+        }
+        let submissions = self.platform.drain_chat_input();
+        for raw in submissions {
+            let trimmed = raw.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if trimmed.chars().count() > crate::runtime::MAX_CHAT_CHARS {
+                self.platform.update_chat_input(
+                    false,
+                    &format!("话太长了，最多 {} 个字", crate::runtime::MAX_CHAT_CHARS),
+                );
+                continue;
+            }
+            let local = self.local_now();
+            let Some(brain) = self.brain.as_mut() else {
+                self.platform
+                    .update_chat_input(false, "没配大模型，可在「设置」里开启并填写 API Key");
+                self.logger
+                    .info("chat", "快捷聊天栏提交被忽略：未配置大模型");
+                continue;
+            };
+            let queued = brain.ask(
+                &self.world,
+                local,
+                brain::Ask::Chat {
+                    text: trimmed.to_string(),
+                },
+            );
+            if queued {
+                self.logger.info("chat", "已提交桌面快捷聊天输入");
+                self.platform.close_chat_input();
+            } else {
+                self.platform
+                    .update_chat_input(true, "上一句还没想完，稍后再问");
             }
         }
     }
@@ -345,5 +438,159 @@ impl App {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::sync::{Arc, Mutex};
+    use whisker_core::{event::Event, geom::Point, time::MonoMs};
+    use whisker_platform::{
+        headless::HeadlessPlatform,
+        info::{ForegroundInfo, MemoryInfo, Monitor, RawWindow, SensorReport, SessionInfo},
+        platform::{ControlListener, NamedLock, Platform},
+        surface::{Surface, UiEvent},
+    };
+    use whisker_render::frame::Frame;
+
+    use crate::runtime::{MAX_CHAT_CHARS, tests as rt_tests};
+
+    #[derive(Default)]
+    struct ChatLog {
+        opens: Vec<(Point, String)>,
+        closes: usize,
+        updates: Vec<(bool, String)>,
+        queued: Vec<String>,
+    }
+    struct MockChat(Mutex<ChatLog>);
+
+    macro_rules! fwd_plat {
+        ($(fn $n:ident(&self $(, $a:ident: $t:ty)*) -> $r:ty;)*) => {
+            $(fn $n(&self $(, $a: $t)*) -> $r { HeadlessPlatform.$n($($a),*) })*
+        };
+    }
+
+    impl Platform for MockChat {
+        fn name(&self) -> &'static str {
+            "mock-chat"
+        }
+        fwd_plat! {
+            fn monitors(&self) -> std::io::Result<Vec<Monitor>>;
+            fn cursor_pos(&self) -> std::io::Result<Point>;
+            fn session(&self) -> std::io::Result<SessionInfo>;
+            fn memory(&self) -> std::io::Result<MemoryInfo>;
+            fn open_surface(&self, p: Point, s: Point) -> std::io::Result<Box<dyn Surface>>;
+            fn open_control(&self, id: &str) -> std::io::Result<Box<dyn ControlListener>>;
+            fn control_request(&self, id: &str, l: &str) -> std::io::Result<String>;
+            fn local_offset_secs(&self, u: whisker_core::time::UnixMs) -> i32;
+            fn capture_region(&self, r: whisker_core::geom::Rect) -> std::io::Result<Frame>;
+            fn left_button_down(&self) -> std::io::Result<bool>;
+            fn foreground(&self) -> std::io::Result<Option<ForegroundInfo>>;
+            fn focused_is_password(&self) -> std::io::Result<bool>;
+            fn visible_windows(&self) -> std::io::Result<Vec<RawWindow>>;
+            fn last_input_ms(&self) -> std::io::Result<u64>;
+            fn boot_time(&self) -> std::io::Result<whisker_core::time::UnixMs>;
+            fn try_lock(&self, name: &str) -> std::io::Result<Option<Box<dyn NamedLock>>>;
+        }
+        fn open_chat_input(&self, a: Point, h: &str) -> std::io::Result<()> {
+            self.0.lock().unwrap().opens.push((a, h.into()));
+            Ok(())
+        }
+        fn close_chat_input(&self) {
+            self.0.lock().unwrap().closes += 1;
+        }
+        fn update_chat_input(&self, b: bool, h: &str) {
+            self.0.lock().unwrap().updates.push((b, h.into()));
+        }
+        fn drain_chat_input(&self) -> Vec<String> {
+            std::mem::take(&mut self.0.lock().unwrap().queued)
+        }
+    }
+
+    #[test]
+    fn quick_chat_gates_and_filters_submissions() {
+        let plat = Arc::new(MockChat(Mutex::new(ChatLog::default())));
+        let (mut app, _) = rt_tests::app(rt_tests::monitors(), Point::new(120, 240), None);
+        app.platform = plat.clone();
+        app.open_quick_chat();
+        assert_eq!(plat.0.lock().unwrap().opens.len(), 1);
+        assert_eq!(plat.0.lock().unwrap().opens[0].0, app.world.pos);
+
+        plat.0.lock().unwrap().queued =
+            vec!["   ".into(), "喵".repeat(MAX_CHAT_CHARS + 1), "早安".into()];
+        app.poll_quick_chat();
+        {
+            let log = plat.0.lock().unwrap();
+            assert_eq!(log.updates.len(), 3);
+            assert!(log.updates[1].1.contains("最多") && log.updates[2].1.contains("没配大模型"));
+        }
+        app.exit_code = Some(0);
+        app.open_quick_chat();
+        assert_eq!(plat.0.lock().unwrap().opens.len(), 1);
+        assert!(plat.0.lock().unwrap().closes >= 1);
+
+        app.exit_code = None;
+        app.feed(vec![Event::OnboardStart {
+            act: whisker_core::onboard::OnboardAct::Package,
+            replay: true,
+            name: "小橘".into(),
+            now: MonoMs(10),
+        }])
+        .unwrap();
+        plat.0.lock().unwrap().queued.push("你好".into());
+        app.poll_quick_chat();
+        assert!(plat.0.lock().unwrap().queued.is_empty() && plat.0.lock().unwrap().closes >= 2);
+    }
+
+    #[test]
+    fn double_click_opens_quick_chat_on_body_and_falls_back_when_blocked() {
+        struct OneShot(Vec<UiEvent>);
+        macro_rules! ok_fn {
+            ($(fn $n:ident(&mut self $(, $a:ident: $t:ty)*) -> $r:ty = $v:expr;)*) => {
+                $(fn $n(&mut self $(, $a: $t)*) -> $r { $v })*
+            };
+        }
+        impl Surface for OneShot {
+            fn drain(&mut self) -> Vec<UiEvent> {
+                std::mem::take(&mut self.0)
+            }
+            fn rect(&self) -> std::io::Result<whisker_core::geom::Rect> {
+                Ok(whisker_core::geom::Rect::new(0, 0, 192, 288))
+            }
+            fn dpi_scale(&self) -> f32 {
+                1.0
+            }
+            fn snapshot(&self) -> std::io::Result<Frame> {
+                Err(std::io::Error::other("mock"))
+            }
+            ok_fn! {
+                fn pump(&mut self, _t: u32) -> bool = true;
+                fn start_sensors(&mut self) -> std::io::Result<SensorReport> = Err(std::io::Error::other("mock"));
+                fn present(&mut self, _f: &Frame) -> std::io::Result<()> = Ok(());
+                fn move_to(&mut self, _p: Point) -> std::io::Result<()> = Ok(());
+                fn set_click_through(&mut self, _o: bool) -> std::io::Result<()> = Ok(());
+                fn capture_mouse(&mut self, _o: bool) -> () = ();
+                fn popup_menu(&mut self, _i: &[&str]) -> std::io::Result<Option<usize>> = Ok(None);
+                fn rearm_sensors(&mut self) -> std::io::Result<()> = Ok(());
+            }
+        }
+        let plat = Arc::new(MockChat(Mutex::new(ChatLog::default())));
+        let (mut app, _) = rt_tests::app(rt_tests::monitors(), Point::new(10, 20), None);
+        app.platform = plat.clone();
+        let (bx, by) = (0..app.frame.height as i32)
+            .flat_map(|y| (0..app.frame.width as i32).map(move |x| (x, y)))
+            .find(|&(x, y)| app.on_body(Point::new(10 + x, 20 + y)))
+            .expect("首帧应包含宠物不透明像素");
+        let dbl = UiEvent::LeftDoubleClick { x: bx, y: by };
+
+        app.surface = Some(Box::new(OneShot(vec![dbl])));
+        assert!(app.collect_ui().is_empty() && plat.0.lock().unwrap().opens.len() == 1);
+        app.exit_code = Some(0);
+        app.surface = Some(Box::new(OneShot(vec![dbl])));
+        assert!(matches!(
+            app.collect_ui().as_slice(),
+            [Event::DragStart { .. }]
+        ));
+        assert_eq!(plat.0.lock().unwrap().opens.len(), 1);
     }
 }
