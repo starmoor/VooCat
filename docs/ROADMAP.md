@@ -119,6 +119,7 @@
   - **共享主题、清单与弹出菜单（`7cff76d`）**：`whisker-render::ui` 自绘套件（仅归 Windows 使用，后续将隔离出 macOS 产物；R10 不复用）、`voocat` ComCtl32 v6 + PerMonitorV2 清单（`windres` 嵌入）、`VooCatPopupMenu` 分层置顶弹出菜单（双层投影、胶囊悬停态、矢量勾选、键盘导航、边缘翻转、`focus.rs` 排除，异常时回退 `popup_menu_native`）。
   - **开箱输入浮窗与设置面板（`6cd5ad7`）**：`BS_OWNERDRAW` 按钮/胶囊开关子类化与 `VooCatSegmented` 分段控件；开箱浮窗按锚点取 Per-Monitor DPI、保持独立可激活与中文 IME 兼容、第三幕/第四幕动态高度底对齐；设置面板 4 张分组白卡、细分隔线、`cue banner`、焦环、`DM_GETDEFID`、`focus.rs` 排除与 `WM_DPICHANGED` 原位重排保留输入。
   - **调试窗口（`c10dd5d`）**：紧凑圆角复选框、9 组内嵌白卡与 27 个数值输入框描边（含只读日志区白底与禁用覆盖框浅灰底）、显示器感知右上角停靠、滚动区无接缝重绘，以及 `WM_DPICHANGED` 重建保留快照、脏标记、未保存输入、日志与等比滚动位置。
+  - **Windows 隔离、跟随深浅色与调试窗临时调参（`f2867ef`、`4b740df`，经 `2f1b822` 合入）**：隔离 Windows 自绘 UI（不进入 macOS 产物，R10 沿用原生 AppKit）；新增 `SEQUOIA_DARK`、注册表深浅色读取、`WM_SETTINGCHANGE`（`ImmersiveColorSet`）热更新、`DarkMode_Explorer` 滚动条/列表框及弹出菜单 `WM_NULL` 唤醒；调试窗底部新增第 10 张纯内存临时调参卡片（字体方案 A 切换：`FR_PRIVATE` + 仅 `%WINDIR%\Fonts` 走 `mmap`、用户可写目录与 `%VOOCAT_HOME%\fonts\` 走 `Font::open_owned` 64 MiB 受限读入，不改气泡 `app.font`；菜单纯 alpha 不透明度与字号同步缩放），待 Windows 真机复测。
 
 ### R10 macOS 移植
 
