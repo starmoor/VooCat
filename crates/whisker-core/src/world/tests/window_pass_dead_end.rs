@@ -330,7 +330,11 @@ fn entering_backdrop_clears_walk_and_sheltered_shadow_immediately() {
         make_win(10, 100, w1),
     ]));
     let occs = wc.window_occluders();
-    assert!(occs.iter().all(|o| o.rect == w2));
+    assert_eq!(
+        occs.iter().map(|o| o.rect).collect::<Vec<_>>(),
+        vec![w2],
+        "仅前窗被背景墙遮住后应保留背景墙前的后窗"
+    );
 }
 
 #[test]

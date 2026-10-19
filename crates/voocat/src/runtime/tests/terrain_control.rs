@@ -51,6 +51,8 @@ fn sim_windows_parse_rejects_invalid_inputs_and_accepts_nested_rect() {
         json!({"cmd": "sim-windows", "windows": [{"id": 1, "x": 0, "y": 0, "w": 10, "h": 10, "title": 123}]}),
         json!({"cmd": "sim-windows", "windows": [{"id": 1, "x": 0, "y": 0, "w": 10, "h": 10, "app": long_text}]}),
         json!({"cmd": "sim-windows", "windows": too_many}),
+        json!({"cmd": "sim-windows", "windows": [{"id": 1, "x": 0, "y": 0, "w": 10, "h": 10, "category": "不存在的类目"}]}),
+        json!({"cmd": "sim-windows", "windows": [{"id": 1, "x": 0, "y": 0, "w": 10, "h": 10, "category": 42}]}),
         json!({"cmd": "sim-jump", "target": -1}),
     ];
     for case in bad_cases {
@@ -531,4 +533,53 @@ fn sim_jump_rejection_includes_structured_reason_code() {
     let privacy = control::handle(&mut app, control::Control::SimJump { target: None });
     assert_eq!(privacy["ok"], false, "{privacy}");
     assert_eq!(privacy["reason"], "privacy_cover");
+}
+
+#[test]
+fn dump_terrain_reads_live_platform_strips_privacy_and_reports_error() {
+    let (mut app, _rx) = app(monitors(), Point::new(0, 0), None);
+    let (platform, state) = MockTerrainPlatform::new();
+    {
+        let mut s = state.lock().unwrap();
+        let mut editor = make_raw_window(10, 501, Rect::new(100, 120, 800, 600));
+        editor.title = "工资表 - alice@work".into();
+        editor.exe_path =
+            r"C:\Users\alice\AppData\Local\Programs\Microsoft VS Code\Code.exe".into();
+        let mut ime = make_raw_window(11, 502, Rect::new(0, 0, 200, 40));
+        ime.exe_path = r"C:\Windows\System32\ctfmon.exe".into();
+        let fs = make_raw_window(12, 503, Rect::new(0, 0, 1920, 1080));
+        s.raw_windows = vec![editor, ime, fs];
+    }
+    app.platform = platform;
+
+    let reply = control::handle(
+        &mut app,
+        control::parse(r#"{"cmd":"dump-terrain"}"#).unwrap(),
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    assert_eq!(reply["source"], "live");
+    assert_eq!(reply["truncated"], false);
+    let text = reply.to_string();
+    for secret in ["工资表", "alice", "AppData", "Code.exe", "ctfmon", "title"] {
+        assert!(!text.contains(secret), "实时导出泄露了 {secret}: {text}");
+    }
+    let wins = reply["windows"].as_array().unwrap();
+    assert_eq!(wins.len(), 2, "应过滤 ctfmon.exe: {reply}");
+    assert_eq!(wins[0]["id"], 10);
+    assert_eq!(wins[0]["category"], "工作");
+    assert_eq!(wins[0]["fullscreen"], false);
+    assert_eq!(wins[1]["id"], 12);
+    assert_eq!(wins[1]["fullscreen"], true);
+
+    state
+        .lock()
+        .unwrap()
+        .fail_visible
+        .store(true, Ordering::Relaxed);
+    let err = control::handle(&mut app, control::Control::DumpTerrain);
+    assert_eq!(err["ok"], false, "{err}");
+    assert!(
+        err["error"].as_str().unwrap().contains("枚举可见窗口失败"),
+        "{err}"
+    );
 }

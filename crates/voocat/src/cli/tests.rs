@@ -73,6 +73,17 @@ fn exit_codes_follow_the_contract() {
             dispatch(&["sim-windows".into(), "--clear".into(), "--json".into()]).unwrap(),
             4
         );
+        assert_eq!(dispatch(&["dump-terrain".into()]).unwrap(), 4);
+        assert_eq!(
+            dispatch(&[
+                "dump-terrain".into(),
+                "--out".into(),
+                "-".into(),
+                "--json".into()
+            ])
+            .unwrap(),
+            4
+        );
     }
     // --json 放在子命令前后都认。
     assert_eq!(dispatch(&["version".into(), "--json".into()]).unwrap(), 0);
@@ -87,6 +98,10 @@ fn exit_codes_follow_the_contract() {
         &["sim-windows", "--windows", "[]", "--clear"],
         &["sim-windows", "--windows", "{}"],
         &["sim-windows", "--windows", "not-json"],
+        &["dump-terrain", "--out"],
+        &["dump-terrain", "--out", ""],
+        &["dump-terrain", "--out", "   "],
+        &["dump-terrain", "--nope"],
         &["sim-jump", "--target", "abc"],
         &["sim-session", "--what", "lock", "--ago-ms", "-1"],
         &["reminder", "nope"],
@@ -187,6 +202,10 @@ fn exit_codes_follow_the_contract() {
     assert!(err_fc.contains("用法"), "{err_fc}");
     let stdin_opts = Opts::parse(&["--file", "-"], &["id", "windows", "file"], &["clear"]).unwrap();
     assert_eq!(stdin_opts.get("file"), Some("-"));
+    let dump_out = Opts::parse(&["--out", "-"], &["id", "out"], &[]).unwrap();
+    assert_eq!(dump_out.get("out"), Some("-"));
+    let err_empty = dispatch(&["dump-terrain".into(), "--out".into(), "".into()]).unwrap_err();
+    assert!(err_empty.contains("不能为空"), "{err_empty}");
 }
 
 fn collect_non_test_rs(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {

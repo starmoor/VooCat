@@ -12,6 +12,9 @@ use serde_json::{Value, json};
 
 use crate::cli::Opts;
 
+mod terrain;
+pub use terrain::dump_terrain;
+
 /// 没给 --id 时找这个实例。
 pub(crate) const DEFAULT_ID: &str = "cat-1";
 /// 等实例回话的上限。
@@ -405,12 +408,10 @@ pub fn sim_windows(opts: &Opts, json: bool) -> io::Result<i32> {
         let (label, text) = load_sim_windows_json(file, raw)?;
         let parsed: serde_json::Value = serde_json::from_str(&text)
             .map_err(|e| crate::cli::usage(format!("{label} 不是合法 JSON：{e}")))?;
-        if !parsed.is_array() {
-            return Err(crate::cli::usage(format!("{label} 必须是窗口对象数组")));
-        }
-        let req = json!({"cmd": "sim-windows", "windows": parsed});
+        let windows = terrain::extract_sim_windows(parsed, file.is_some(), label)?;
+        let req = json!({"cmd": "sim-windows", "windows": windows});
         let limit = whisker_platform::framing::MAX_LINE;
-        if req.to_string().len() > limit {
+        if req.to_string().len() + 1 > limit {
             return Err(crate::cli::usage(format!(
                 "{label} 封装后超过控制通道 {limit} 字节上限"
             )));
