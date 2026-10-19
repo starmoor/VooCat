@@ -12,10 +12,10 @@
 | `whisker-llm` | `crates/whisker-llm/src/` | 6 | 1477 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 23 | 6936 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 9 | 1031 | `lib.rs` |
-| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 39 | 11112 | `lib.rs` |
+| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 40 | 11352 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 25 | 8606 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 7 | 2085 | `main.rs` |
-| **合计** | - | **280** | **87477** | - |
+| **合计** | - | **281** | **87717** | - |
 
 ## 源码索引
 
@@ -263,7 +263,7 @@
 | `settings.rs` | 设置面板的数据契约：运行时组装当前视图交给平台层展示，用户确认后把改动交回运行时落盘。 | 94 |
 | `surface.rs` | Surface：宠物窗口的抽象。运行时只认这个 trait，Windows 与 macOS 各自实现。 | 99 |
 
-### whisker-platform-win（39 个文件，11112 行）
+### whisker-platform-win（40 个文件，11352 行）
 
 > 路径前缀：`crates/whisker-platform-win/src/`
 
@@ -272,14 +272,14 @@
 | `lib.rs` | Windows 平台实现：窗口与消息泵、显示器、光标、控制管道、截屏、会话、内存、时区。 | 208 |
 | `autostart.rs` | 开机自启：写入或删除当前用户的 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\VooCat`。 | 132 |
 | `capture.rs` | 屏幕截取：把屏幕上一块矩形抓成 Frame。会话没有连接显示设备时整屏抓取会失败，比如 RDP 断开后的会话。 | 118 |
-| `debug_window.rs` | 原生 Win32 可编辑三栏实时数值调试窗口：macOS 15 卡片风格，支持基础数值编辑、复选框临时覆写、调试开关、门控概率只读显示与 18 项动作直触。 | 571 |
+| `debug_window.rs` | 原生 Win32 可编辑三栏实时数值调试窗口：macOS 15 卡片风格，支持基础数值编辑、复选框临时覆写、调试开关、门控概率只读显示与 18 项动作直触。 | 572 |
 | `debug_window/handlers.rs` | 调试窗口的消息过程、脏标记追踪、复选框即时生效、严格表单解析与动作直触分发。 | 585 |
 | `debug_window/layout.rs` | 调试窗口的三栏 DPI 缩放控件构建与受 `SYNCING` 保护的只读快照同步。 | 591 |
 | `debug_window/paint.rs` | 调试窗口的 macOS 15 分组卡片几何、滚动偏移背景绘制、焦点环与控件着色辅助。 | 335 |
 | `debug_window/scroll.rs` | 调试窗口的垂直滚动子视口：管理滚动条范围、滚轮与拖动滚动、下拉框展开保护以及固定底栏重排。 | 406 |
 | `debug_window/ui_tuning.rs` | 调试窗口临时 UI 调参区块（纯内存状态，不写入 `AppSettings`）：字体方案 A 切换与右键菜单不透明度/字号调节。 | 410 |
 | `desktop.rs` | 可见顶层窗口的显式 Z 序快照与单窗瞬时状态查询，供单向平台地形、遮挡减法与快通道随窗跟踪使用。 | 226 |
-| `focus.rs` | 前台窗口：谁在前台、属于哪个进程、标题是什么。用 WinEvent 钩子等切换事件，不轮询。 | 246 |
+| `focus.rs` | 前台窗口与布局变化监测：用 WinEvent 钩子监听焦点切换、最小化、拖放结束与前台最大化/全屏变化，不轮询。 | 405 |
 | `hooks.rs` | 全局输入钩子：低级鼠标与键盘。只统计活动量，不记键码也不记内容。 | 115 |
 | `idle.rs` | 用户空闲时长：系统报告的距上一次键鼠输入过了多久。 | 21 |
 | `input.rs` | 鼠标的原始输入查询：光标位置与左键状态。全局键鼠活动在 `hooks`，空闲时长在 `idle`。 | 23 |
@@ -288,22 +288,23 @@
 | `monitors.rs` | 显示器：边界、工作区、哪块是主屏。坐标是物理像素，前提是进程已声明按显示器 DPI 感知。 | 54 |
 | `onboard_input.rs` | 首次开箱的原生 Win32 可聚焦输入浮窗：第三幕鱼形铭牌取名条、第四幕呼叫喵星表单。 | 384 |
 | `onboard_input/controls.rs` | 首次开箱输入浮窗的 macOS 15 控件构建、DPI 重排与几何常量。 | 394 |
-| `onboard_input/handlers.rs` | 首次开箱输入浮窗的面板绘制、焦点环、DPI 切换与命令消息处理。 | 364 |
+| `onboard_input/handlers.rs` | 首次开箱输入浮窗的面板绘制、焦点环、DPI 切换与命令消息处理。 | 366 |
 | `pipe.rs` | 实例控制管道：`\\.\pipe\voocat-<id>`，一行请求换一行回复，都以 `\n` 结尾。 | 393 |
 | `platform.rs` | WinPlatform：把会话、内存、时区、显示器、光标拼起来交给 Platform trait。 | 149 |
 | `security.rs` | 管道的安全描述符：只许本用户、SYSTEM 与管理员连上来。 | 120 |
 | `session.rs` | 会话与权限：进程在哪个会话、是否在交互桌面、是否提权。SSH 会话里 interactive 为 false。 | 75 |
 | `settings_dialog.rs` | 原生 Win32 设置面板：macOS 15 分组卡片风格，不嵌 WebView、不开端口，支持 Per-Monitor DPI。 | 350 |
 | `settings_dialog/controls.rs` | 设置面板的 macOS 15 分组卡片布局、控件创建与 `WM_DPICHANGED` 重排表。 | 549 |
-| `settings_dialog/handlers.rs` | 设置面板的消息分发、自绘背景、焦点环、DPI 切换与提醒/实例操作辅助函数。 | 331 |
+| `settings_dialog/handlers.rs` | 设置面板的消息分发、自绘背景、焦点环、DPI 切换与提醒/实例操作辅助函数。 | 333 |
 | `timezone.rs` | 本地时区：按给定墙钟时刻算偏移，夏令时交给系统，不自己维护时区表。 | 48 |
 | `tray.rs` | 系统托盘图标：挂在宠物窗口句柄上，右键弹托盘菜单、双击开设置，资源管理器重启后自动补挂。 | 142 |
 | `ui.rs` | Windows 共享 macOS 15 风格 UI 基础设施：Per-Monitor DPI 缩放、目标显示器工作区、主题/字体缓存与 DWM 窗口外观。 | 576 |
-| `ui/fonts.rs` | Windows UI 字体方案 A（纯内存临时切换）：扫描系统候选字体与 `%VOOCAT_HOME%\fonts\`，经 `FR_PRIVATE` 与系统目录 `mmap` / 用户目录受限读入实时切换。 | 591 |
+| `ui/fonts.rs` | Windows UI 字体方案 A（纯内存临时切换）：扫描系统候选字体与 `%VOOCAT_HOME%\fonts\`，经 `FR_PRIVATE` 与系统目录 `mmap` / 用户目录受限读入实时切换。 | 430 |
+| `ui/fonts/registry.rs` | Windows 字体注册表扫描、系统字体目录规范化校验与族名匹配打分辅助。 | 227 |
 | `ui/menu.rs` | macOS 15 风格自绘分层弹出菜单：替代复古 `TrackPopupMenuEx`，支持 Per-Monitor DPI、悬停胶囊与键盘导航。 | 488 |
 | `ui/segmented.rs` | macOS 15 风格自定义分段控件（`VooCatSegmented`）：凹槽轨道 + 悬浮白色选中胶囊。 | 402 |
 | `ui/sfnt.rs` | 纯 Rust 轻量 SFNT/TTC 字体 `name` 表解析器，用于读取 `%VOOCAT_HOME%\fonts\` 族名与 TTC 字面索引。 | 167 |
-| `ui/theme.rs` | Windows 系统浅色/深色主题检测、注册表读取、`WM_SETTINGCHANGE` 监听与 `DarkMode_Explorer` 控件主题切换。 | 310 |
+| `ui/theme.rs` | Windows 系统浅色/深色主题检测、注册表读取、`WM_SETTINGCHANGE` 监听与 `DarkMode_Explorer` 控件主题切换。 | 320 |
 | `ui/widgets.rs` | 自绘 `BS_OWNERDRAW` 控件子类化：将 Win32 按钮与开关渲染为 macOS 15 风格并叠加 ClearType 文字。 | 327 |
 | `window.rs` | 宠物窗口：分层、置顶、不进任务栏、不抢焦点的无边框窗口，逐像素 alpha 经 UpdateLayeredWindow 上屏。 | 471 |
 | `window/pump.rs` | 宠物窗口的 Win32 消息过程、高精度帧定时器、消息泵与线程本地收件箱。 | 244 |
