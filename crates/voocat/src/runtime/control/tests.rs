@@ -249,6 +249,7 @@ fn every_control_cmd_arm_round_trips_through_parse() {
         ("status", r#"{"cmd":"status"}"#),
         ("stop", r#"{"cmd":"stop"}"#),
         ("frame", r#"{"cmd":"frame"}"#),
+        ("dump-terrain", r#"{"cmd":"dump-terrain"}"#),
         ("shot", r#"{"cmd":"shot"}"#),
         ("sim-cursor", r#"{"cmd":"sim-cursor","x":10,"y":20}"#),
         ("sim-drag", r#"{"cmd":"sim-drag","dx":5,"dy":-3}"#),

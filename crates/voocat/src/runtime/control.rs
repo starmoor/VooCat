@@ -1,7 +1,7 @@
 //! 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。
 //! 请求形如 `{"cmd":"status"}`，回复一律带 `ok`，失败时带 `error`。
 //! `sim-` 开头的命令是测试用的注入入口，往后的事件回放测试也从这里进。
-//! 子模块导航：命令解析 `parse`、截屏与抓帧 `capture`。
+//! 子模块导航：命令解析 `parse`、截屏与抓帧 `capture`、地形快照导出 `terrain`。
 
 use std::path::PathBuf;
 
@@ -19,6 +19,7 @@ use super::App;
 
 mod capture;
 mod parse;
+mod terrain;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -26,6 +27,7 @@ use capture::clip;
 pub(super) use capture::rect_json;
 use capture::{frame, shot};
 pub(super) use parse::parse;
+use terrain::dump_terrain;
 #[cfg(test)]
 use whisker_core::geom::Rect;
 
@@ -49,6 +51,8 @@ pub(super) enum Control {
     Frame {
         path: Option<PathBuf>,
     },
+    /// 导出脱敏桌面地形快照（兼容 `sim-windows --file`）。
+    DumpTerrain,
     /// 测试用：把轮询到的光标位置替换成给定值，持续 `secs` 秒。
     SimCursor {
         pos: Point,
@@ -198,6 +202,7 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
         Control::Stop { reason } => stop(app, &reason),
         Control::Shot { path, padding } => shot(app, path, padding),
         Control::Frame { path } => frame(app, path),
+        Control::DumpTerrain => dump_terrain(app),
         Control::SimCursor { pos, secs } => {
             let until_ms = secs.saturating_mul(1000);
             app.cursor_override = Some((pos, override_until(app, secs)));

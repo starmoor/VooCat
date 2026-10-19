@@ -44,6 +44,7 @@ pub(in crate::runtime) fn parse(line: &str) -> Result<Control, String> {
         "frame" => Ok(Control::Frame {
             path: value.get("path").and_then(Value::as_str).map(PathBuf::from),
         }),
+        "dump-terrain" => Ok(Control::DumpTerrain),
         "shot" => Ok(Control::Shot {
             path: value.get("path").and_then(Value::as_str).map(PathBuf::from),
             padding: value
@@ -415,7 +416,11 @@ fn parse_sim_windows(value: &Value) -> Result<Control, String> {
         };
         let title = opt_text(item, "title", &ctx)?.unwrap_or_else(|| format!("sim-{id}"));
         let app = opt_text(item, "app", &ctx)?.unwrap_or_else(|| "sim.exe".into());
-        let category = apps::classify(&app, &title).category;
+        let category = match opt_text(item, "category", &ctx)? {
+            Some(raw) => apps::Category::from_label(&raw)
+                .ok_or_else(|| format!("{ctx} 的 category 不认识：{raw}"))?,
+            None => apps::classify(&app, &title).category,
+        };
         let minimized = opt_bool(item, "minimized", &ctx)?;
         let fullscreen = !minimized && opt_bool(item, "fullscreen", &ctx)?;
         windows.push(WindowInfo {
