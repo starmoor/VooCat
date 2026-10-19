@@ -1,6 +1,6 @@
 //! 11 个内置过程微动作的姿态叠加曲线（所有旋转角单位均为度）。
 
-use std::f32::consts::PI;
+use std::f32::consts::{PI, TAU};
 
 use crate::pose::{Emotion, Pose};
 
@@ -40,7 +40,7 @@ pub(super) fn apply_micro(active: ActiveMicro, pose: &mut Pose) {
             let kick = (t * 11.0 + 0.9).sin();
             let twist = (t * 8.0).sin();
             pose.ear_l = lerp(pose.ear_l, -28.0 + claw * 3.5, w);
-            pose.ear_r = lerp(pose.ear_r, -24.0 - claw * 3.5, w);
+            pose.ear_r = lerp(pose.ear_r, 24.0 - claw * 3.5, w);
             pose.body_dx = lerp(pose.body_dx, twist * 3.0, w);
             pose.body_tilt = lerp(pose.body_tilt, twist * 8.0, w);
             pose.spine_arch = lerp(pose.spine_arch, 0.25 + 0.14 * twist.abs(), w);
@@ -157,9 +157,14 @@ pub(super) fn apply_micro(active: ActiveMicro, pose: &mut Pose) {
         MicroId::GroomPause => {
             pose.paw_lift[0] = lerp(pose.paw_lift[0], 11.0, w);
             pose.tongue_out = lerp(pose.tongue_out, 0.0, w);
+            // 竖腿舔毛停顿时略微放松下放后腿避免像定格，但保持 >= 0.20 不跨过 0.15 的视线符号阈值。
+            if pose.hind_antenna > 0.20 {
+                let lowered = (pose.hind_antenna * 0.72).max(0.20);
+                pose.hind_antenna = lerp(pose.hind_antenna, lowered, w);
+            }
             pose.head_dip = lerp(pose.head_dip, 0.0, w);
             pose.head_dx = lerp(pose.head_dx, 2.0, w);
-            pose.head_dy = lerp(pose.head_dy, -1.5, w);
+            pose.head_dy = lerp(pose.head_dy, -0.8, w);
             pose.head_tilt = lerp(pose.head_tilt, -7.0, w);
             pose.eye_open = lerp(pose.eye_open, 1.0, w);
             pose.pupil_scale = lerp(pose.pupil_scale, 1.24, w);
@@ -171,32 +176,55 @@ pub(super) fn apply_micro(active: ActiveMicro, pose: &mut Pose) {
                 pose.emotion = Emotion::Curious;
             }
         }
-        MicroId::LedgeDangle => match active.variant % 3 {
-            0 => {
-                let sway = (u * PI * 3.0).sin() * w;
-                pose.leg_dx[0] += 3.2 * w + 1.8 * sway;
-                pose.leg_lift[0] += 1.8 * w;
-                pose.paw_lift[0] += 2.6 * w + 1.4 * sway.abs();
-                pose.body_tilt += 3.0 * w;
-                pose.tail_wag += sway * 10.0;
+        // 窗边低头观察/上下点头测距（坐/站均可见，不用向后拉头的 head_dip，视线统一走 gaze_override）。
+        MicroId::LedgeDangle => {
+            match active.variant % 3 {
+                0 => {
+                    // 1. 轻探身低头俯视窗缘下方
+                    let sway = (u * PI * 2.0).sin();
+                    pose.body_dx += 2.2 * w;
+                    pose.body_tilt += 3.8 * w;
+                    pose.spine_arch -= 0.10 * w;
+                    pose.head_dx += 3.2 * w;
+                    pose.head_dy += (3.6 + 0.8 * sway) * w;
+                    pose.head_tilt += (6.5 + 1.8 * sway) * w;
+                    pose.ear_l -= 5.0 * w;
+                    pose.ear_r += 6.0 * w;
+                    pose.tail_wag += sway * 8.0 * w;
+                }
+                1 => {
+                    // 2. 上下点头视差测距（约 2.5 次克制起伏，贴合猫咪打量落差习性）
+                    let bob = 0.5 - 0.5 * (u * TAU * 2.5).cos();
+                    pose.body_dx += 2.6 * w;
+                    pose.body_tilt += 4.2 * w;
+                    pose.spine_arch -= 0.12 * w;
+                    pose.body_squash -= 0.03 * bob * w;
+                    pose.head_dx += (2.8 + 1.4 * bob) * w;
+                    pose.head_dy += (1.8 + 4.4 * bob) * w;
+                    pose.head_tilt += (3.5 + 4.5 * bob) * w;
+                    pose.ear_l -= (6.0 + 2.0 * bob) * w;
+                    pose.ear_r += (7.0 + 2.0 * bob) * w;
+                    pose.pupil_scale = (pose.pupil_scale + 0.12 * w).min(1.36);
+                    pose.tail_lift += 4.0 * w;
+                    pose.tail_wag += (u * PI * 3.0).sin() * 5.0 * w;
+                }
+                _ => {
+                    // 3. 谨慎歪头打量 + 尾尖平衡轻摆
+                    let sway = (u * PI * 2.0).sin();
+                    pose.body_dx += 1.8 * w;
+                    pose.body_tilt += 3.0 * w;
+                    pose.head_dx += 2.4 * w;
+                    pose.head_dy += 3.0 * w;
+                    pose.head_tilt += (4.0 + 6.0 * sway) * w;
+                    pose.ear_l += (-4.0 + 3.0 * sway) * w;
+                    pose.ear_r += (5.0 + 3.0 * sway) * w;
+                    pose.tail_wag += sway * 11.0 * w;
+                }
             }
-            1 => {
-                let dip = (u * PI * 2.0).sin().abs() * w;
-                pose.head_dip += 0.28 * w;
-                pose.head_dy += 2.6 * w;
-                pose.head_tilt += 7.5 * w;
-                pose.body_tilt += 4.0 * w;
-                pose.leg_dx[0] += 2.2 * dip;
+            if w > 0.25 {
+                pose.emotion = Emotion::Curious;
             }
-            _ => {
-                let sway = (u * PI * 4.0).sin() * w;
-                pose.leg_dx[0] += 2.4 * w + 1.5 * sway;
-                pose.leg_dx[1] += 1.6 * w - 1.2 * sway;
-                pose.paw_lift[0] += 2.0 * w;
-                pose.head_tilt += 4.0 * sway;
-                pose.tail_wag += sway * 12.0;
-            }
-        },
+        }
         MicroId::HeadTilt => match active.variant % 3 {
             0 => {
                 let sway = (u * PI * 2.5).sin() * w;
@@ -221,5 +249,37 @@ pub(super) fn apply_micro(active: ActiveMicro, pose: &mut Pose) {
                 pose.tail_wag += sway * 12.0;
             }
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn groom_pause_relaxes_hind_antenna_without_crossing_gaze_threshold() {
+        let pause = ActiveMicro {
+            id: MicroId::GroomPause,
+            elapsed_ms: 350,
+            variant: 0,
+        };
+        let mut hind = Pose {
+            hind_antenna: 0.95,
+            ..Pose::default()
+        };
+        apply_micro(pause, &mut hind);
+        assert!(hind.hind_antenna < 0.80 && hind.hind_antenna > 0.50);
+        let mut low = Pose {
+            hind_antenna: 0.22,
+            ..Pose::default()
+        };
+        apply_micro(pause, &mut low);
+        assert!(low.hind_antenna >= 0.20 && low.hind_antenna <= 0.22);
+        let mut face = Pose {
+            hind_antenna: 0.0,
+            ..Pose::default()
+        };
+        apply_micro(pause, &mut face);
+        assert_eq!(face.hind_antenna, 0.0);
     }
 }

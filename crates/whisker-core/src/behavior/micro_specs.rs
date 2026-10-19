@@ -227,7 +227,7 @@ pub(super) const SPECS: [MicroSpec; MICRO_COUNT] = [
         channels: ChannelMask::BODY
             .union(ChannelMask::HEAD)
             .union(ChannelMask::TAIL)
-            .union(ChannelMask::PAWS)
+            .union(ChannelMask::EYES)
             .union(ChannelMask::GAZE),
         base_rate_per_sec: 0.22,
         cooldown_ms: 6000,

@@ -35,6 +35,7 @@ struct RigVel {
     gaze_screen_x: f32,
     pupil_scale: f32,
     tongue_out: f32,
+    mouth_open: f32,
     fur_puff: f32,
     hind_antenna: f32,
     facing_scale: f32,
@@ -394,6 +395,14 @@ impl RigBlender {
             w_head,
             dt,
         );
+        spring1(
+            &mut cur.mouth_open,
+            &mut self.vel.mouth_open,
+            target.mouth_open,
+            w_head,
+            dt,
+        );
+        cur.mouth_open = cur.mouth_open.clamp(0.0, 1.0);
         // 炸毛快起慢落：受惊瞬间紧跟头部刚度炸开，惊魂未定时缓缓顺毛。
         let w_puff = if target.fur_puff >= cur.fur_puff {
             w_head

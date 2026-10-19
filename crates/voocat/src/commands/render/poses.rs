@@ -17,7 +17,7 @@ pub(super) fn default_span_secs(name: &str) -> f32 {
         "stretch" => 2.2,
         "pounce" => 1.1,
         "groom" | "groom-hind" => 2.8,
-        "yawn" => 2.2,
+        "yawn" => 1.4,
         "struggle" => 1.1,
         "window-peek" => 2.0,
         "type" => 0.90,
@@ -356,9 +356,9 @@ pub(super) fn named_pose(name: &str, t_sec: Option<f32>) -> io::Result<Pose> {
         "yawn" => sample_preview_pose(
             Behavior::Yawn,
             ActionPayload::None,
-            t_sec.unwrap_or(1.0),
+            t_sec.unwrap_or(0.70),
             0.0,
-            2400,
+            1400,
             None,
         ),
         "dizzy" => {

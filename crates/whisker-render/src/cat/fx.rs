@@ -78,50 +78,72 @@ fn draw_window_landing_fx(cv: &mut Canvas, a: f32, t: Transform) {
     }
 }
 
-/// 惊恐炸毛时背部拱起一排自然连体的蓬松毛簇（无底边接缝）。
+/// 惊恐炸毛时沿真实躯干背脊曲线拱起一排自然连体的蓬松毛簇（无底边接缝与浮空细条）。
 pub(super) fn draw_spiky_back_fur(cv: &mut Canvas, rig: &RigPose, look: &Look, body_t: Transform) {
     let t = ((rig.fur_puff - 0.45) / 0.55).clamp(0.0, 1.0);
     let amp = t * t * (3.0 - 2.0 * t);
-    let fade = (amp * 3.0).clamp(0.0, 1.0);
+    // 低于 0.12 时毛刺高度尚不及描边线宽，提前跳过并以平滑淡入避免低炸毛度下出现半透明虚影。
+    let fade = ((amp - 0.12) * 3.2).clamp(0.0, 1.0);
     if fade <= 0.01 {
         return;
     }
     let alpha = (255.0 * fade) as u8;
     let fur_col = with_alpha(look.fur, alpha);
     let edge_col = with_alpha(look.outline, alpha);
+    let cubics = body::torso_envelope_cubics(rig);
+    let (c1, c2, end) = cubics.segs[0];
+    let back_seg = [cubics.start, c1, c2, end];
     let w_scale = 0.55 + 0.45 * amp;
-    let x0 = rig.pelvis[0] - 6.0;
-    let x1 = rig.chest[0] - 8.0;
-    let y_top = rig.torso_back_arch + 2.5;
-    for i in 0..4 {
-        let u = i as f32 / 3.0;
-        let bx = x0 + (x1 - x0) * u;
-        let arch_y = y_top + (u - 0.5).powi(2) * 12.0;
-        let h = (8.0 + (1.0 - (u - 0.5).abs() * 1.4) * 5.0) * amp;
-        let lean = -3.0 + (u - 0.5) * 7.0;
-        // 填充根部深入背部轮廓，与猫背毛色自然融为一体
+    for (i, u) in [0.44f32, 0.60, 0.76, 0.92].into_iter().enumerate() {
+        let (pt, (inx, iny)) = body::sample_cubic_tail(&back_seg, u);
+        // `segs[0]` 沿顺时针由臀部指向背脊，法线 `(-ty, tx)` 指向躯干内侧，取反得向外法线。
+        let (nx, ny) = (-inx, -iny);
+        let (tx, ty) = (iny, -inx);
+        let frac = i as f32 / 3.0;
+        let h = (8.5 + (1.0 - (frac - 0.5).abs() * 1.4) * 5.0) * amp;
+        let lean = (-2.6 + (frac - 0.5) * 5.6) * amp;
+        let half_w = 5.0 * w_scale;
+        let tip = [pt[0] + nx * h + tx * lean, pt[1] + ny * h + ty * lean];
+        let mid_h = h * 0.45;
+        let ctrl_l = [
+            pt[0] - tx * half_w * 0.5 + nx * mid_h,
+            pt[1] - ty * half_w * 0.5 + ny * mid_h,
+        ];
+        let ctrl_r = [
+            pt[0] + tx * half_w * 0.5 + nx * mid_h,
+            pt[1] + ty * half_w * 0.5 + ny * mid_h,
+        ];
+        // 填充根部深入躯干内侧，避免任何倾角/炸毛度下与背脊轮廓脱离。
+        let in_d = 3.8;
         let mut fill_pb = PathBuilder::new();
-        fill_pb.move_to(bx - 5.2 * w_scale, arch_y + 4.5);
-        fill_pb.quad_to(bx - 2.5 * w_scale, arch_y - h * 0.45, bx + lean, arch_y - h);
+        fill_pb.move_to(
+            pt[0] - tx * half_w - nx * in_d,
+            pt[1] - ty * half_w - ny * in_d,
+        );
+        fill_pb.quad_to(ctrl_l[0], ctrl_l[1], tip[0], tip[1]);
         fill_pb.quad_to(
-            bx + 2.8 * w_scale,
-            arch_y - h * 0.45,
-            bx + 5.2 * w_scale,
-            arch_y + 4.5,
+            ctrl_r[0],
+            ctrl_r[1],
+            pt[0] + tx * half_w - nx * in_d,
+            pt[1] + ty * half_w - ny * in_d,
         );
         fill_pb.close();
         if let Some(fill_p) = fill_pb.finish() {
             cv.fill(&fill_p, fur_col, body_t);
         }
-        // 只描外侧两条弧边，不封底边
+        // 只描外侧两条弧边，起止点紧贴背脊描边内缘，不封底边。
+        let edge_w = half_w * 0.92;
         let mut edge_pb = PathBuilder::new();
-        edge_pb.move_to(bx - 4.8 * w_scale, arch_y + 0.5);
-        edge_pb.quad_to(bx - 2.5 * w_scale, arch_y - h * 0.45, bx + lean, arch_y - h);
+        edge_pb.move_to(
+            pt[0] - tx * edge_w - nx * 0.8,
+            pt[1] - ty * edge_w - ny * 0.8,
+        );
+        edge_pb.quad_to(ctrl_l[0], ctrl_l[1], tip[0], tip[1]);
         edge_pb.quad_to(
-            bx + 2.8 * w_scale,
-            arch_y - h * 0.45,
-            bx + 4.8 * w_scale,
-            arch_y + 0.5,
+            ctrl_r[0],
+            ctrl_r[1],
+            pt[0] + tx * edge_w - nx * 0.8,
+            pt[1] + ty * edge_w - ny * 0.8,
         );
         if let Some(edge_p) = edge_pb.finish() {
             cv.stroke(&edge_p, edge_col, 2.2, body_t);
@@ -393,4 +415,77 @@ fn four_point_star(cx: f32, cy: f32, r_out: f32, r_in: f32, tilt: f32) -> Option
     }
     pb.close();
     pb.finish()
+}
+
+/// 连续张嘴（供打哈欠及后续进食/喵叫/轻惊共用）：柔和猫唇上沿、深玫瑰红口腔、内卷粉舌与微露小虎牙。
+pub(super) fn draw_open_mouth(cv: &mut Canvas, open: f32, look: &Look, head_t: Transform) {
+    let o = open.clamp(0.0, 1.0);
+    if o <= 0.08 {
+        return;
+    }
+    let cx = 134.0;
+    let top_y = 83.4;
+    let rx = 4.8 + 6.4 * o;
+    let depth = 2.6 + 12.2 * o;
+    let bot_y = top_y + depth;
+    let side_y = top_y + 1.8 + 1.6 * o;
+
+    let mut mb = PathBuilder::new();
+    mb.move_to(cx, top_y);
+    mb.quad_to(cx + rx * 0.48, top_y - 0.6 + 1.0 * o, cx + rx, side_y);
+    mb.cubic_to(
+        cx + rx * 1.04,
+        top_y + depth * 0.72,
+        cx + rx * 0.52,
+        bot_y,
+        cx,
+        bot_y,
+    );
+    mb.cubic_to(
+        cx - rx * 0.52,
+        bot_y,
+        cx - rx * 1.04,
+        top_y + depth * 0.72,
+        cx - rx,
+        side_y,
+    );
+    mb.quad_to(cx - rx * 0.48, top_y - 0.6 + 1.0 * o, cx, top_y);
+    mb.close();
+    let Some(mouth) = mb.finish() else {
+        return;
+    };
+
+    cv.fill(&mouth, rgb(0x9E_3B_44), head_t);
+    cv.clipped(&mouth, head_t, |layer| {
+        let t_rx = rx * 0.78;
+        let t_top = top_y + depth * (0.48 - 0.08 * o);
+        let t_bot = bot_y + 2.2;
+        if let Some(tongue) = canvas::oval(cx - t_rx, t_top, cx + t_rx, t_bot) {
+            layer.fill(&tongue, look.pink, Transform::identity());
+            let mut crease = PathBuilder::new();
+            crease.move_to(cx, t_top + 1.0);
+            crease.quad_to(cx - 0.6, (t_top + bot_y) * 0.5, cx, bot_y - 0.6);
+            if let Some(c) = crease.finish() {
+                layer.stroke(&c, rgb(0xD8_6B_67), 1.05, Transform::identity());
+            }
+        }
+        let fang_w = ((o - 0.45) / 0.35).clamp(0.0, 1.0);
+        if fang_w > 0.01 {
+            let fh = 2.4 * fang_w;
+            let fw = 1.45;
+            for side in [-1.0f32, 1.0] {
+                let fx = cx + side * rx * 0.52;
+                let fy = top_y + 0.5;
+                if let Some(fang) = canvas::rounded_tri(
+                    (fx - fw, fy),
+                    (fx + fw, fy),
+                    (fx - side * 0.2, fy + fh),
+                    0.55,
+                ) {
+                    layer.fill(&fang, rgba(0xFF_FA_F2, 240), Transform::identity());
+                }
+            }
+        }
+    });
+    cv.stroke(&mouth, look.outline, 1.75, head_t);
 }

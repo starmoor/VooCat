@@ -266,7 +266,7 @@ fn apply_dizzy_curve(pose: &mut Pose, w: f32, phase: f32, grounded: bool) {
     pose.head_tilt += s * 8.5 * w;
     pose.head_dx += c * 2.1 * w;
     // 略微低头、双耳向外垂成“飞机耳”并带轻微惯性滞后：贴合真实猫咪晃神感，也确保坐姿下在 192×192 内不触顶裁切。
-    pose.head_dy += (5.8 + (sway * 2.0).sin() * 0.9) * w;
+    pose.head_dy += (3.8 + (sway * 2.0).sin() * 0.9) * w;
     pose.ear_l += (-19.0 + c * 3.0) * w;
     pose.ear_r += (19.0 + c * 3.0) * w;
     if grounded {

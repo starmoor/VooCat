@@ -74,7 +74,7 @@ impl BehaviorState {
             Behavior::Pounce => {
                 pose.mode = BodyMode::Stand;
                 let k = (t * 1000.0 / POUNCE_MS as f32).clamp(0.0, 1.0);
-                if k < 0.38 {
+                let puff = if k < 0.38 {
                     // 1. 蓄力压低 + 经典扭屁股（butt wiggle）准备起跳
                     let u = k / 0.38;
                     let wiggle = (u * PI * 5.0).sin() * (0.4 + 0.6 * u);
@@ -91,6 +91,7 @@ impl BehaviorState {
                     pose.leg_dx = [-4.0 * u, -4.0 * u, -6.0 * u, -6.0 * u];
                     pose.tail_lift = -8.0 * u;
                     pose.tail_wag = wiggle * 34.0;
+                    0.55 * smoothstep(u)
                 } else if k < 0.78 {
                     // 2. 抛物线腾空扑出：双前爪前伸抓扑、脊柱舒展拉长
                     let u = (k - 0.38) / 0.40;
@@ -108,6 +109,7 @@ impl BehaviorState {
                     pose.leg_lift = [10.0 * arc, 9.0 * arc, 5.0 * arc, 4.5 * arc];
                     pose.tail_lift = 14.0 * arc;
                     pose.tail_wag = 18.0;
+                    0.55
                 } else {
                     // 3. 落地缓冲压扁再回弹
                     let u = (k - 0.78) / 0.22;
@@ -123,10 +125,11 @@ impl BehaviorState {
                         -2.0 * (1.0 - u),
                         -2.0 * (1.0 - u),
                     ];
-                }
+                    0.55 * (1.0 - smoothstep(u))
+                };
                 pose.eye_open = 1.0;
                 pose.pupil_scale = 1.35;
-                pose.fur_puff = 0.55;
+                pose.fur_puff = puff;
                 pose.paw_spread = 0.9;
             }
             Behavior::Watch => {
@@ -274,7 +277,7 @@ impl BehaviorState {
                 pose.paw_lift = [0.0; 2];
                 pose.eye_open = 1.0;
                 pose.ear_l = -14.0;
-                pose.ear_r = -14.0;
+                pose.ear_r = 14.0;
                 pose.paw_spread = 0.55;
                 pose.pupil_scale = 1.22;
                 pose.emotion = Emotion::Curious;
@@ -303,7 +306,7 @@ impl BehaviorState {
                     pose.spine_arch = 0.24 * cushion;
                     pose.head_dy = 4.5 * cushion;
                     pose.ear_l = -10.0 * cushion;
-                    pose.ear_r = -10.0 * cushion;
+                    pose.ear_r = 10.0 * cushion;
                     pose.tail_lift = 10.0 * cushion;
                     pose.paw_spread = 0.5 * cushion;
                 } else {
@@ -314,7 +317,7 @@ impl BehaviorState {
                     pose.head_dy = -2.0;
                     pose.eye_open = 1.0;
                     pose.ear_l = -18.0;
-                    pose.ear_r = -18.0;
+                    pose.ear_r = 18.0;
                     pose.tail_lift = 24.0;
                     pose.paw_spread = 0.8;
                     pose.pupil_scale = 1.28;
@@ -371,7 +374,7 @@ impl BehaviorState {
                 pose.head_dy = 2.4 + 1.8 * press;
                 pose.head_tilt = (phase * 0.5).sin() * 4.5;
                 pose.ear_l = -6.0 + (phase * 0.5).sin() * 2.0;
-                pose.ear_r = -4.0 - (phase * 0.5).sin() * 2.0;
+                pose.ear_r = 4.0 - (phase * 0.5).sin() * 2.0;
                 pose.tail_wag = (t * 1.4).sin() * 9.0;
                 pose.tail_lift = 3.0 + (t * 0.9).sin() * 2.5;
             }
@@ -411,7 +414,7 @@ fn apply_groom(t: f32, total_s: f32, style: GroomStyle, pose: &mut Pose) {
                 pose.gaze_y = 0.92;
             }
             pose.ear_l = -12.5 * w;
-            pose.ear_r = -8.0 * w;
+            pose.ear_r = 8.0 * w;
             pose.fur_puff = 0.30 * w;
         }
         GroomStyle::FacePaw => {
@@ -441,7 +444,7 @@ fn apply_groom(t: f32, total_s: f32, style: GroomStyle, pose: &mut Pose) {
                 pose.gaze_y = 0.82;
             }
             pose.ear_l = (-8.0 - 10.0 * squint) * w;
-            pose.ear_r = -6.0 * w;
+            pose.ear_r = 6.0 * w;
             pose.tail_wag = (t * 1.8).sin() * 9.0;
             pose.fur_puff = 0.22 * w;
         }
@@ -450,43 +453,26 @@ fn apply_groom(t: f32, total_s: f32, style: GroomStyle, pose: &mut Pose) {
 
 fn apply_yawn(t: f32, pose: &mut Pose) {
     let k = (t * 1000.0 / YAWN_MS as f32).clamp(0.0, 1.0);
-    if k < 0.30 {
-        let s = smoothstep(k / 0.30);
-        pose.body_squash = 1.0 + 0.08 * s;
-        pose.spine_arch = 0.14 * s;
-        pose.head_dy = -2.5 * s;
-        pose.head_tilt = -14.0 * s;
-        pose.ear_l = -12.0 * s;
-        pose.ear_r = -10.0 * s;
-        pose.eye_open = 1.0 - 0.85 * s;
-        pose.tongue_out = 0.35 * s;
-        pose.paw_spread = 0.25 * s;
+    let (env, tremble, extra_open) = if k < 0.30 {
+        (smoothstep(k / 0.30), 0.0, 0.0)
     } else if k < 0.72 {
-        let tremble = (t * 30.0).sin() * 0.6;
-        pose.body_squash = 1.08;
-        pose.spine_arch = 0.18;
-        pose.head_dy = -3.0 + tremble * 0.4;
-        pose.head_tilt = -15.0 + tremble;
-        pose.ear_l = -14.0;
-        pose.ear_r = -12.0;
-        pose.eye_open = 0.08;
-        pose.tongue_out = 0.60;
-        pose.paw_spread = 0.35;
-        pose.tail_lift = 8.0;
+        let mid = ((k - 0.30) / 0.42 * PI).sin();
+        (1.0, (t * 30.0).sin() * 0.6 * mid, 0.12 * mid)
     } else {
-        let back = 1.0 - smoothstep((k - 0.72) / 0.28);
-        pose.body_squash = 1.0 + 0.08 * back;
-        pose.spine_arch = 0.18 * back;
-        pose.head_dy = -3.0 * back;
-        pose.head_tilt = -15.0 * back;
-        pose.ear_l = -14.0 * back;
-        pose.ear_r = -12.0 * back;
-        pose.eye_open = 1.0 - 0.92 * back;
-        pose.tongue_out = 0.60 * back;
-        pose.paw_spread = 0.35 * back;
-        pose.tail_lift = 8.0 * back;
-    }
-    pose.fur_puff = 0.22;
+        (1.0 - smoothstep((k - 0.72) / 0.28), 0.0, 0.0)
+    };
+    pose.body_squash = 1.0 + 0.04 * env;
+    pose.spine_arch = 0.16 * env;
+    pose.head_dy = 1.6 * env + tremble * 0.35;
+    pose.head_tilt = -7.0 * env + tremble;
+    pose.ear_l = -14.0 * env;
+    pose.ear_r = 14.0 * env;
+    pose.eye_open = 1.0 - 0.92 * env;
+    pose.tongue_out = 0.0;
+    pose.mouth_open = (0.88 * env + extra_open).clamp(0.0, 1.0);
+    pose.paw_spread = 0.35 * env;
+    pose.tail_lift = 8.0 * env;
+    pose.fur_puff = 0.22 * env;
 }
 
 /// 无状态预览采样：直接复用内核主动作与微动作姿态公式，供 `voocat render` 出图与条带采样，避免手工复制公式漂移。

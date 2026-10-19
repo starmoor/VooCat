@@ -142,7 +142,10 @@ pub(super) fn draw_head_rig(
     cv.outlined(&head_contour, look.fur, look.outline, LINE, head_t);
     draw_head_markings(cv, &head_contour, head_t, 1.0, look);
 
-    let defer_tongue = rig.face_groom > 0.05 && rig.cover_eyes <= 0.05 && rig.tongue_out > 0.05;
+    let defer_tongue = rig.face_groom > 0.05
+        && rig.cover_eyes <= 0.05
+        && rig.tongue_out > 0.05
+        && rig.mouth_open <= 0.08;
     draw_face_rig(cv, rig, look, head_t, !defer_tongue)?;
     if rig.cover_eyes > 0.05 {
         draw_cover_paws_rig(cv, rig, look, head_local, origin)?;
@@ -444,7 +447,8 @@ pub(super) fn draw_face_rig(
         cv.fill(&dot, Color::from_rgba8(255, 255, 255, 180), head_t);
     }
 
-    if draw_tongue && rig.tongue_out > 0.05 {
+    let mouth_opening = rig.mouth_open > 0.08 && rig.emotion != Emotion::Panic;
+    if draw_tongue && rig.tongue_out > 0.05 && !mouth_opening {
         draw_tongue_rig(cv, rig, look, head_t, focused_down);
     }
 
@@ -477,6 +481,7 @@ pub(super) fn draw_face_rig(
                 cv.stroke(&shock, rgb(0xF5_A6_23), 2.4, head_t);
             }
         }
+        _ if mouth_opening => fx::draw_open_mouth(cv, rig.mouth_open, look, head_t),
         Emotion::Happy => {
             // 开心上扬大笑 ω 嘴
             let mut mb = PathBuilder::new();

@@ -7,7 +7,7 @@ pub const CAT_TOP: f32 = 96.0;
 /// 站姿下头部中心在猫的那块区域里的位置。
 pub const HEAD_CENTER: (f32, f32) = (129.0, 69.0);
 /// 坐姿下头部中心在猫的那块区域里的位置。
-pub const HEAD_CENTER_SIT: (f32, f32) = (126.0, 58.0);
+pub const HEAD_CENTER_SIT: (f32, f32) = (126.0, 63.5);
 /// 趴着时头部中心在猫的那块区域里的位置。
 pub const HEAD_CENTER_LIE: (f32, f32) = (142.0, 88.0);
 
@@ -79,6 +79,8 @@ pub struct Pose {
     pub head_dip: f32,
     /// 粉色小舌头伸出的程度，0 是收起，1 是伸出舔毛。
     pub tongue_out: f32,
+    /// 嘴巴张开程度（0 为闭合/微笑，1 为大张，供打哈欠及后续进食/喵叫/轻惊共用）。
+    pub mouth_open: f32,
     /// 舔毛舌头往复动作的相位（弧度）。
     pub lick_phase: f32,
     /// 脚趾张开露肉垫的程度，0 是收拢，1 是开花张开。
@@ -186,6 +188,7 @@ impl Default for Pose {
             hind_antenna: 0.0,
             head_dip: 0.0,
             tongue_out: 0.0,
+            mouth_open: 0.0,
             lick_phase: 0.0,
             paw_spread: 0.0,
             pupil_scale: 1.0,
@@ -239,6 +242,7 @@ impl Pose {
         self.hind_antenna = fix(self.hind_antenna, fallback.hind_antenna);
         self.head_dip = fix(self.head_dip, fallback.head_dip);
         self.tongue_out = fix(self.tongue_out, fallback.tongue_out);
+        self.mouth_open = fix(self.mouth_open, fallback.mouth_open);
         self.lick_phase = fix(self.lick_phase, fallback.lick_phase);
         self.paw_spread = fix(self.paw_spread, fallback.paw_spread);
         self.pupil_scale = fix(self.pupil_scale, fallback.pupil_scale);
@@ -266,6 +270,7 @@ impl Pose {
         self.hind_antenna = clamp(self.hind_antenna, 0.0, 1.0);
         self.head_dip = clamp(self.head_dip, 0.0, 1.0);
         self.tongue_out = clamp(self.tongue_out, 0.0, 1.0);
+        self.mouth_open = clamp(self.mouth_open, 0.0, 1.0);
         self.paw_spread = clamp(self.paw_spread, 0.0, 1.0);
         self.pupil_scale = clamp(self.pupil_scale, 0.28, 1.4);
         self.fur_puff = clamp(self.fur_puff, 0.0, 1.0);

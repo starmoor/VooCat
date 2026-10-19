@@ -112,6 +112,7 @@ impl DepartState {
         pose.cover_peek = 0.0;
         pose.face_groom = 0.0;
         pose.hind_antenna = 0.0;
+        pose.mouth_open = 0.0;
         pose.fur_puff = 0.0;
         pose.panic_run = 0.0;
         pose.dizzy = 0.0;
