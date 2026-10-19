@@ -19,7 +19,7 @@ use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_READ, REG_DWORD, REG_VALUE_TYPE, RegCloseKey, RegOpenKeyExW,
     RegQueryValueExW,
 };
-use windows::Win32::UI::Controls::SetWindowTheme;
+use windows::Win32::UI::Controls::{COMBOBOXINFO, GetComboBoxInfo, SetWindowTheme};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, GWL_STYLE, GetClassNameW, GetWindowLongPtrW, SWP_FRAMECHANGED,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetWindowPos, WM_GETFONT,
@@ -222,8 +222,9 @@ unsafe extern "system" fn enum_theme_cb(hwnd: HWND, _lparam: LPARAM) -> BOOL {
             return;
         }
         let class = String::from_utf16_lossy(&buf[..len.min(buf.len())]);
-        let needs_theme = if class.eq_ignore_ascii_case("ListBox")
-            || class.eq_ignore_ascii_case("ComboBox")
+        let is_combo = class.eq_ignore_ascii_case("ComboBox");
+        let needs_theme = if is_combo
+            || class.eq_ignore_ascii_case("ListBox")
             || class.eq_ignore_ascii_case("ScrollBar")
             || class == "VooCatDebugScrollPane"
         {
@@ -236,6 +237,15 @@ unsafe extern "system" fn enum_theme_cb(hwnd: HWND, _lparam: LPARAM) -> BOOL {
         };
         if needs_theme {
             apply_control_theme(hwnd);
+        }
+        if is_combo {
+            let mut cbi = COMBOBOXINFO {
+                cbSize: size_of::<COMBOBOXINFO>() as u32,
+                ..Default::default()
+            };
+            if GetComboBoxInfo(hwnd, &mut cbi).is_ok() && !cbi.hwndList.is_invalid() {
+                apply_control_theme(cbi.hwndList);
+            }
         }
     });
     BOOL(1)
