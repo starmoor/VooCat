@@ -165,6 +165,52 @@ fn a_line_and_a_stream_have_caps_on_fake_streams() {
     );
 }
 
+#[test]
+fn non_sse_json_completion_and_errors_are_handled_instead_of_silent_empty() {
+    // 兼容网关忽略 stream:true、直接以 HTTP 200 返回非流式 JSON 正文。
+    let json_reply = r#"{"choices":[{"index":0,"message":{"role":"assistant","content":"喵，我在呢！"},"finish_reason":"stop"}],"usage":{"total_tokens":12}}"#;
+    let mut events = Vec::new();
+    let outcome = client()
+        .read_stream(BufReader::new(json_reply.as_bytes()), &mut |e| {
+            events.push(e);
+            true
+        })
+        .unwrap();
+    assert_eq!(outcome.content, "喵，我在呢！");
+    assert_eq!(outcome.finish_reason, "stop");
+    assert_eq!(outcome.usage, Some(json!({"total_tokens": 12})));
+    assert_eq!(events, vec![StreamEvent::Text("喵，我在呢！".into())]);
+
+    // HTTP 200 包裹业务错误 JSON（无 data: 前缀）不得静默返回空正文。
+    let json_err = r#"{"error":{"code":"1301","message":"模型配额已用尽"}}"#;
+    let err = client()
+        .read_stream(BufReader::new(json_err.as_bytes()), &mut |_| true)
+        .unwrap_err();
+    assert_eq!(err, LlmError::Stream("模型配额已用尽".into()));
+
+    // 顶层 code/msg 业务错误同样返回错误。
+    let glm_err = r#"{"code":10001,"msg":"模型不可用"}"#;
+    let err = client()
+        .read_stream(BufReader::new(glm_err.as_bytes()), &mut |_| true)
+        .unwrap_err();
+    assert_eq!(err, LlmError::Stream("模型不可用".into()));
+
+    // 完全空的 HTTP 200 响应体返回明确错误。
+    let err = client()
+        .read_stream(BufReader::new(&b""[..]), &mut |_| true)
+        .unwrap_err();
+    assert!(matches!(err, LlmError::Stream(ref m) if m.contains("空响应")));
+
+    // HTTP 200 非 JSON 页面（如代理 HTML）返回错误而非空回复。
+    let err = client()
+        .read_stream(
+            BufReader::new(b"<html>502 Bad Gateway</html>".as_slice()),
+            &mut |_| true,
+        )
+        .unwrap_err();
+    assert!(matches!(err, LlmError::Stream(ref m) if m.contains("不是 SSE")));
+}
+
 // 下面几项连的是本机回环上的一个假服务：不碰外网，也不走环境变量里的代理。
 
 /// 起一个只接一次连接的假服务：读完请求，按 `script` 回话，回完关连接。返回它的基址。

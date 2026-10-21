@@ -138,6 +138,7 @@ impl MenuState {
             scale: self.scale,
             theme: cur_theme,
             style,
+            embolden: super::fonts::menu_embolden(),
         };
         let frame = with_ui_font(|font| render_menu(&borrowed, &self.layout, font, opts)).flatten();
         if let Some(frame) = frame {
@@ -245,6 +246,7 @@ pub(crate) fn popup(owner: HWND, raw_items: &[&str]) -> io::Result<Option<Option
             scale,
             theme: cur_theme,
             style,
+            embolden: super::fonts::menu_embolden(),
         };
         let initial = render_menu(&parsed, &layout, font, opts)?;
         Some((layout, initial))

@@ -217,25 +217,7 @@ fn wrap_paragraph(
 
 /// 收尾的标点，不能出现在一行的开头。
 fn is_closing(c: char) -> bool {
-    matches!(
-        c,
-        '，' | '。'
-            | '！'
-            | '？'
-            | '、'
-            | '：'
-            | '；'
-            | '）'
-            | '」'
-            | '』'
-            | '…'
-            | ','
-            | '.'
-            | '!'
-            | '?'
-            | ')'
-            | ']'
-    )
+    "，。！？、：；）」』…,.!?)]".contains(c)
 }
 
 /// 这个字前面能不能换行。CJK 随处可断，收尾标点除外。
@@ -246,16 +228,46 @@ fn is_break_before(c: char) -> bool {
 
 /// 把排好的字画到画布上。`origin` 是版面左上角的逻辑坐标。
 pub fn draw(cv: &mut Canvas, font: &Font, layout: &Layout, origin: (f32, f32), color: Color) {
-    let scale = cv.scale();
-    for_each_glyph(
-        font,
-        layout,
-        origin,
-        scale,
-        |px, py, width, height, coverage| {
-            cv.paint_coverage(px, py, width, height, coverage, color);
-        },
-    );
+    draw_weighted(cv, font, layout, origin, color, 0.0);
+}
+
+/// 按克制水平扩笔强度绘制文字（`embolden` 在 `0.0..=1.0`，为 `0.0` 时与 `draw` 像素一致）。
+pub fn draw_weighted(
+    cv: &mut Canvas,
+    font: &Font,
+    layout: &Layout,
+    origin: (f32, f32),
+    color: Color,
+    embolden: f32,
+) {
+    let s = if embolden.is_finite() && embolden > 0.01 {
+        embolden.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let mut buf = Vec::new();
+    for_each_glyph(font, layout, origin, cv.scale(), |px, py, w, h, cov| {
+        let Some(ow) = (s > 0.0).then(|| w.checked_add(1)).flatten() else {
+            return cv.paint_coverage(px, py, w, h, cov, color);
+        };
+        let Some(len) = (ow as usize).checked_mul(h as usize) else {
+            return;
+        };
+        buf.clear();
+        buf.resize(len, 0.0);
+        for (src, dst) in cov
+            .chunks_exact(w as usize)
+            .zip(buf.chunks_exact_mut(ow as usize))
+        {
+            let mut prev = 0.0f32;
+            for (x, slot) in dst.iter_mut().enumerate() {
+                let cur = src.get(x).copied().unwrap_or(0.0);
+                *slot = (cur + prev * s * (1.0 - cur)).min(1.0);
+                prev = cur;
+            }
+        }
+        cv.paint_coverage(px, py, ow, h, &buf, color);
+    });
 }
 
 /// 与 `draw` 一样，但字再经过逻辑坐标系的变换 `t`，跟着道具转、压扁、挪动。

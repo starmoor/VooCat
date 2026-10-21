@@ -43,7 +43,7 @@ const MAX_PANEL_W: f32 = 340.0;
 pub struct MenuStyle {
     /// 底板纯 alpha 不透明度（0..=255，默认 247）。
     pub bg_alpha: u8,
-    /// 菜单文字逻辑字号（默认 13.0，行高与勾选列同步缩放）。
+    /// 菜单文字逻辑字号（默认 13.0，仅调整文字视觉大小，不整体放大菜单面板）。
     pub font_size: f32,
 }
 
@@ -132,16 +132,15 @@ impl MenuLayout {
         Self::compute_with_style(items, font, MenuStyle::default())
     }
 
-    /// 按指定字体与 `MenuStyle` 计算逻辑尺寸，行高、分隔线与勾选列随字号同步缩放。
+    /// 按指定字体与 `MenuStyle` 计算逻辑尺寸：行高、分隔线与默认面板几何保持稳定，
+    /// 仅在超长文案大字号下做最小安全宽度兜底，避免文字截断。
     pub fn compute_with_style(items: &[MenuItem<'_>], font: &Font, style: MenuStyle) -> Self {
         let st = style.sanitized();
-        let ratio = st.font_size / DEFAULT_FONT_SIZE;
-        let item_h = (BASE_ITEM_H * ratio).round().max(st.font_size + 8.0);
-        let sep_h = (BASE_SEP_H * ratio).round().max(7.0);
-        let check_col_w = (BASE_CHECK_COL_W * ratio).round().max(16.0);
-        let check_size = (BASE_CHECK_SIZE * ratio).clamp(6.5, 14.0);
-        let min_panel_w = (MIN_PANEL_W * ratio).clamp(140.0, 260.0);
-        let max_panel_w = (MAX_PANEL_W * ratio).clamp(MAX_PANEL_W, 520.0);
+        let item_h = BASE_ITEM_H;
+        let sep_h = BASE_SEP_H;
+        let check_col_w = BASE_CHECK_COL_W;
+        let check_size = BASE_CHECK_SIZE;
+        let max_panel_w = MAX_PANEL_W;
 
         let has_check_col = items.iter().any(|it| it.checked);
         let left_lead = if has_check_col {
@@ -149,15 +148,20 @@ impl MenuLayout {
         } else {
             PANEL_INSET_X + TEXT_PAD_L
         };
-        let mut max_text_w: f32 = 0.0;
+        let mut base_text_w: f32 = 0.0;
+        let mut actual_text_w: f32 = 0.0;
         for it in items {
             if !it.separator {
-                let lay = text::layout(font, st.font_size, it.label, max_panel_w);
-                max_text_w = max_text_w.max(lay.width);
+                let base_lay = text::layout(font, DEFAULT_FONT_SIZE, it.label, max_panel_w);
+                base_text_w = base_text_w.max(base_lay.width);
+                let cur_lay = text::layout(font, st.font_size, it.label, max_panel_w);
+                actual_text_w = actual_text_w.max(cur_lay.width);
             }
         }
-        let panel_w = (left_lead + max_text_w.ceil() + TEXT_PAD_R + PANEL_INSET_X)
-            .clamp(min_panel_w, max_panel_w);
+        let base_w = (left_lead + base_text_w.ceil() + TEXT_PAD_R + PANEL_INSET_X)
+            .clamp(MIN_PANEL_W, max_panel_w);
+        let needed_w = left_lead + actual_text_w.ceil() + TEXT_PAD_R + PANEL_INSET_X;
+        let panel_w = base_w.max(needed_w).clamp(MIN_PANEL_W, max_panel_w);
 
         let mut y = SHADOW_PAD_TOP + PANEL_INSET_Y;
         let mut item_rects = Vec::with_capacity(items.len());
@@ -285,7 +289,7 @@ impl MenuLayout {
     }
 }
 
-/// 弹出菜单渲染参数（收拢交互态、缩放、主题与样式）。
+/// 弹出菜单渲染参数（收拢交互态、缩放、主题、样式与合成加粗强度）。
 #[derive(Debug, Clone, Copy)]
 pub struct MenuRender<'a> {
     pub hovered: Option<usize>,
@@ -293,6 +297,8 @@ pub struct MenuRender<'a> {
     pub scale: f32,
     pub theme: &'a Theme,
     pub style: MenuStyle,
+    /// 单文件字体无匹配字重时的克制合成加粗强度（`0.0..=1.0`，`0.0` 为关闭）。
+    pub embolden: f32,
 }
 
 /// 渲染 macOS 15 弹出菜单（外扩镂空投影、纯 alpha 半透明圆角底板、内高光细边、分隔线与胶囊选中态）。
@@ -361,7 +367,7 @@ pub fn render_menu(
         panel.x + PANEL_INSET_X + TEXT_PAD_L
     };
     let check_cx = panel.x + PANEL_INSET_X + layout.check_col_w * 0.55;
-    let check_stroke = (1.85 * (layout.font_size / DEFAULT_FONT_SIZE).sqrt()).clamp(1.5, 2.8);
+    let check_stroke = 1.85;
 
     for (idx, it) in items.iter().enumerate() {
         let Some(rect) = layout.item_rects.get(idx).copied().flatten() else {
@@ -396,7 +402,14 @@ pub fn render_menu(
         let tlay = text::layout(font, layout.font_size, it.label, layout.max_panel_w);
         let glyph_h = tlay.line_height / 1.3;
         let ty = rect.y + (rect.h - glyph_h) * 0.5 - 0.3;
-        text::draw(&mut cv, font, &tlay, (text_x, ty), rgba_color(fg));
+        text::draw_weighted(
+            &mut cv,
+            font,
+            &tlay,
+            (text_x, ty),
+            rgba_color(fg),
+            opts.embolden,
+        );
     }
 
     Some(cv.into_frame())

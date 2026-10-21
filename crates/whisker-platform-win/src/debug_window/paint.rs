@@ -57,7 +57,7 @@ const PANE_CARDS: [CardSpec; 10] = [
     CardSpec::new(302.0, 406.0, 322.0, 134.0), // 调试开关与穿窗实验
     CardSpec::new(634.0, 10.0, 262.0, 208.0),  // 动作直触列表
     CardSpec::new(634.0, 226.0, 262.0, 394.0), // 地形与运行遥测
-    CardSpec::new(10.0, 628.0, 886.0, 86.0),   // 临时 UI 调参
+    CardSpec::new(10.0, 628.0, 886.0, 114.0),  // 临时 UI 调参
 ];
 
 const PANE_DIVIDERS: [DividerSpec; 1] = [DividerSpec {
