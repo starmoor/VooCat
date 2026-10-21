@@ -114,12 +114,12 @@ pub fn draw_rig_at(cv: &mut Canvas, rig: &RigPose, look: &Look, origin: (f32, f3
         if origin.1.is_finite() { origin.1 } else { 0.0 },
     );
     let active_prop = rig.effective_stage_prop();
-    let is_door = active_prop.is_some_and(|p| p.kind == PropKind::Door);
+    let is_depart = active_prop.is_some_and(|p| p.kind.is_depart());
     let has_mid_prop = active_prop.is_some_and(|p| p.kind.occupies(PropLayer::Mid));
     if rig.is_turning()
         && rig.hind_antenna <= 0.12
         && !has_mid_prop
-        && !is_door
+        && !is_depart
         && rig.cover_eyes <= 0.05
         && rig.face_groom <= 0.05
         && rig.dizzy <= 0.05
@@ -265,29 +265,32 @@ pub fn draw_rig_at(cv: &mut Canvas, rig: &RigPose, look: &Look, origin: (f32, f3
         Some(())
     };
 
-    let hide_cat = is_door && rig.pelvis[0] > DOOR_CAT_HIDDEN_PELVIS_X;
-    let clip_door = active_prop.is_some_and(|p| {
-        p.kind == PropKind::Door && matches!(p.phase, PropPhase::Active(o) if o >= 0.35)
-    });
-    if !hide_cat {
-        if clip_door {
+    let hide_cat = is_depart && rig.pelvis[0] > DOOR_CAT_HIDDEN_PELVIS_X;
+    let depart_clip_rect = active_prop.and_then(|p| match p.kind {
+        PropKind::Door if matches!(p.phase, PropPhase::Active(o) if o >= 0.35) => {
             let (cl, cr) = if rig.facing_scale >= 0.0 {
                 (-40.0, DOOR_CLIP_X)
             } else {
                 (CANVAS as f32 - DOOR_CLIP_X, CANVAS as f32 + 40.0)
             };
-            if let Some(rect) = Rect::from_ltrb(cl, -40.0, cr, CANVAS as f32 + 40.0) {
-                let clip = PathBuilder::from_rect(rect);
-                let mut ok = Some(());
-                cv.clipped(
-                    &clip,
-                    Transform::from_translate(origin.0, origin.1),
-                    |layer| {
-                        ok = draw_cat(layer, (0.0, 0.0));
-                    },
-                );
-                ok?;
-            }
+            Rect::from_ltrb(cl, -40.0, cr, CANVAS as f32 + 40.0)
+        }
+        PropKind::DepartBox => Rect::from_ltrb(-40.0, -40.0, CANVAS as f32 + 40.0, 148.0),
+        PropKind::DepartBed => Rect::from_ltrb(-40.0, -40.0, CANVAS as f32 + 40.0, 152.0),
+        _ => None,
+    });
+    if !hide_cat {
+        if let Some(rect) = depart_clip_rect {
+            let clip = PathBuilder::from_rect(rect);
+            let mut ok = Some(());
+            cv.clipped(
+                &clip,
+                Transform::from_translate(origin.0, origin.1),
+                |layer| {
+                    ok = draw_cat(layer, (0.0, 0.0));
+                },
+            );
+            ok?;
         } else {
             draw_cat(cv, origin)?;
         }

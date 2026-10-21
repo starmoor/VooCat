@@ -350,6 +350,7 @@ impl BehaviorState {
                 pose.cover_peek = 0.0;
                 if let ActionPayload::Jump(ref j) = self.runner.active.payload {
                     jump_pose::apply_jump(j, pose);
+                    apply_jump_down_parallax(j, pose);
                 }
             }
             Behavior::Peek => self.apply_peek_pose(t, pose),
@@ -514,4 +515,74 @@ pub fn sample_preview_pose(
         );
     }
     pose
+}
+
+/// `ID-39` 真猫写生：高处下跳蓄力前克制的「头部上下微摆视差测距」与盯落点细节。
+/// 仅作用于 `JumpKind::JumpDown` 的 `Anticipation` 阶段，起跳收尾段平滑收敛避免抖动，且不影响上跳/平跳。
+fn apply_jump_down_parallax(j: &JumpState, pose: &mut Pose) {
+    if j.phase != JumpPhase::Anticipation || j.plan.kind != crate::terrain::JumpKind::JumpDown {
+        return;
+    }
+    let u = (j.phase_ms as f32 / j.phase_dur_ms.max(1) as f32).clamp(0.0, 1.0);
+    let peer_env = smoothstep((u / 0.18).clamp(0.0, 1.0));
+    let lock_out = 1.0 - smoothstep(((u - 0.78) / 0.18).clamp(0.0, 1.0));
+    let bob_env = peer_env * lock_out;
+    let wave = u * 2.0 * TAU;
+    let bob = wave.sin();
+    // 卡通猫头偏大，测距微摆幅度保持克制（±1.8px 纵移、±2.8° 俯仰）。
+    pose.head_dx += 1.4 * peer_env + 0.7 * wave.cos() * bob_env;
+    pose.head_dy += 1.6 * peer_env + 1.8 * bob * bob_env;
+    pose.head_tilt += 5.5 * peer_env + 2.8 * bob * bob_env;
+    pose.ear_l += 4.0 * peer_env;
+    pose.ear_r += 4.0 * peer_env;
+    pose.gaze_x = 0.55;
+    pose.gaze_y = (0.72 + 0.12 * bob * bob_env).clamp(0.0, 1.0);
+    pose.pupil_scale = 1.22;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::terrain::{JumpKind, SurfaceId};
+
+    fn make_jump_pose(kind: JumpKind, phase: JumpPhase, phase_ms: u64) -> Pose {
+        let plan = JumpPlan {
+            kind,
+            target: SurfaceId::WorkFloor(0),
+            target_seg: 0,
+            takeoff_x: 300,
+            land_foot: Point::new(420, 900),
+        };
+        let jump = JumpState {
+            plan,
+            phase,
+            phase_ms,
+            phase_dur_ms: 400,
+            arc: None,
+            takeoff_surface: SurfaceId::WindowTop { id: 1, pid: 1 },
+        };
+        sample_preview_pose(Behavior::Jump, ActionPayload::Jump(jump), 0.0, 0.0, 0, None)
+    }
+
+    #[test]
+    fn jump_down_anticipation_adds_restrained_head_parallax_bob() {
+        let up_q1 = make_jump_pose(JumpKind::JumpUp, JumpPhase::Anticipation, 50);
+        let down_q1 = make_jump_pose(JumpKind::JumpDown, JumpPhase::Anticipation, 50);
+        let down_q3 = make_jump_pose(JumpKind::JumpDown, JumpPhase::Anticipation, 150);
+        let down_end = make_jump_pose(JumpKind::JumpDown, JumpPhase::Anticipation, 390);
+
+        // 下跳蓄力波峰与波谷存在克制的上下视差微摆，且盯向下落点。
+        assert!(down_q1.head_dy > down_q3.head_dy + 1.5);
+        assert!((down_q1.head_dy - down_q3.head_dy) < 6.0);
+        assert!(down_q1.gaze_y > 0.65 && down_q3.gaze_y > 0.55);
+        assert!(down_q1.head_tilt > up_q1.head_tilt);
+        // 起跳临近收尾（u >= 0.96）时微摆收敛锁定，仅保留稳定低头盯落点。
+        assert!(down_end.gaze_y >= 0.70);
+
+        // 上跳与飞行阶段不受影响。
+        let up_flight = make_jump_pose(JumpKind::JumpUp, JumpPhase::Flight, 120);
+        let down_flight = make_jump_pose(JumpKind::JumpDown, JumpPhase::Flight, 120);
+        assert_eq!(up_flight.head_dy, down_flight.head_dy);
+        assert_eq!(up_flight.head_tilt, down_flight.head_tilt);
+    }
 }

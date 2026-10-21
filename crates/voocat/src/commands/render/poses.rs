@@ -22,9 +22,19 @@ pub(super) fn default_span_secs(name: &str) -> f32 {
         "window-peek" => 2.0,
         "type" => 0.90,
         "knead" => 1.90,
-        "depart" => 1.35,
+        "depart" | "depart-bed" | "depart-box" => 1.35,
         "dizzy" => 2.4,
         _ => 1.0,
+    }
+}
+
+/// 若命名姿态对应退出演出主题（`depart` / `depart-bed` / `depart-box`），返回对应主题。
+pub(super) fn depart_theme(name: &str) -> Option<whisker_core::depart::DepartTheme> {
+    match name {
+        "depart" => Some(whisker_core::depart::DepartTheme::Door),
+        "depart-bed" => Some(whisker_core::depart::DepartTheme::CatBed),
+        "depart-box" => Some(whisker_core::depart::DepartTheme::CardboardBox),
+        _ => None,
     }
 }
 
@@ -372,7 +382,7 @@ pub(super) fn named_pose(name: &str, t_sec: Option<f32>) -> io::Result<Pose> {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!(
-                    "未知姿态 {other}，可用：idle blink walk look flip squash cover peek window-peek sit lie call calling stretch pounce drag held drop chase type panic panic-run landing landing-window collar struggle groom groom-hind yawn dizzy"
+                    "未知姿态 {other}，可用：idle blink walk look flip squash cover peek window-peek sit lie call calling stretch pounce drag held drop chase type knead panic panic-run landing landing-window collar struggle groom groom-hind yawn dizzy depart depart-bed depart-box"
                 ),
             ));
         }

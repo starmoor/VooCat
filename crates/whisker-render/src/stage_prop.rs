@@ -1,7 +1,8 @@
 //! 统一舞台道具渲染器：按 `BehindCat` / `Mid` / `InFrontOfCat` 三层绘制日常道具与开箱道具。
-//! 子模块导航：踩奶软垫 `blanket`、退出小木门 `door`。
+//! 子模块导航：踩奶软垫 `blanket`、退出小木门 `door`、猫窝与纸箱退场 `depart_themes`。
 
 mod blanket;
+mod depart_themes;
 mod door;
 
 use tiny_skia::{Color, Path, PathBuilder, Transform};
@@ -246,6 +247,12 @@ fn draw_stage_prop(
             blanket::draw_blanket(cv, rig, look, prop.phase, body_t)
         }
         (PropKind::Door, _) => door::draw_door(cv, rig, look, prop.phase, body_t, layer),
+        (PropKind::DepartBed, _) => {
+            depart_themes::draw_depart_bed(cv, rig, look, prop.phase, body_t, layer)
+        }
+        (PropKind::DepartBox, _) => {
+            depart_themes::draw_depart_box(cv, rig, look, prop.phase, body_t, layer)
+        }
         _ => Some(()),
     }
 }

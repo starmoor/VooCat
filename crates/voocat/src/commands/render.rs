@@ -97,9 +97,9 @@ fn render_cat(opts: &Opts, scale: f32) -> io::Result<(Frame, Option<bool>)> {
         }
     };
     let sample_rig = |t_val: Option<f32>| -> io::Result<RigPose> {
-        if pose_name == "depart" {
+        if let Some(theme) = poses::depart_theme(pose_name) {
             let ms = (t_val.unwrap_or(0.65).max(0.0) * 1000.0).round() as u64;
-            let depart = whisker_core::depart::DepartState::at_ms(ms, force_flip);
+            let depart = whisker_core::depart::DepartState::at_ms_with_theme(ms, force_flip, theme);
             let mut pose = depart.pose(&Pose::default());
             pose.collar = whisker_core::pose::Collar::FishTag;
             let mut rig = RigPose::from_pose(&pose);

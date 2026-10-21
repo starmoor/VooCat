@@ -24,24 +24,38 @@ pub enum PropKind {
     Blanket,
     /// 退出演出使用的小木门。
     Door,
+    /// 退出演出使用的暖绒猫窝主题。
+    DepartBed,
+    /// 退出演出使用的瓦楞纸箱主题。
+    DepartBox,
 }
 
 impl PropKind {
+    /// 是否为退出演出专属道具。
+    pub const fn is_depart(self) -> bool {
+        matches!(
+            self,
+            PropKind::Door | PropKind::DepartBed | PropKind::DepartBox
+        )
+    }
+
     /// 道具默认主渲染层。
     pub const fn primary_layer(self) -> PropLayer {
         match self {
             PropKind::Nest => PropLayer::BehindCat,
             PropKind::DeskKeyboard | PropKind::Blanket => PropLayer::Mid,
-            PropKind::Door => PropLayer::InFrontOfCat,
+            PropKind::Door | PropKind::DepartBed | PropKind::DepartBox => PropLayer::InFrontOfCat,
         }
     }
 
-    /// 该道具是否需要在指定渲染层参与绘制（例如小木门同时横跨 `BehindCat` 与 `InFrontOfCat`）。
+    /// 该道具是否需要在指定渲染层参与绘制（例如小木门/猫窝/纸箱退场同时横跨 `BehindCat` 与 `InFrontOfCat`）。
     pub const fn occupies(self, layer: PropLayer) -> bool {
         match self {
             PropKind::Nest => matches!(layer, PropLayer::BehindCat),
             PropKind::DeskKeyboard | PropKind::Blanket => matches!(layer, PropLayer::Mid),
-            PropKind::Door => matches!(layer, PropLayer::BehindCat | PropLayer::InFrontOfCat),
+            PropKind::Door | PropKind::DepartBed | PropKind::DepartBox => {
+                matches!(layer, PropLayer::BehindCat | PropLayer::InFrontOfCat)
+            }
         }
     }
 
@@ -50,7 +64,7 @@ impl PropKind {
         match self {
             PropKind::Nest | PropKind::Blanket => 260.0,
             PropKind::DeskKeyboard => 220.0,
-            PropKind::Door => 240.0,
+            PropKind::Door | PropKind::DepartBed | PropKind::DepartBox => 240.0,
         }
     }
 
@@ -59,7 +73,7 @@ impl PropKind {
         match self {
             PropKind::Nest | PropKind::Blanket => 240.0,
             PropKind::DeskKeyboard => 210.0,
-            PropKind::Door => 220.0,
+            PropKind::Door | PropKind::DepartBed | PropKind::DepartBox => 220.0,
         }
     }
 

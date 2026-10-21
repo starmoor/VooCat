@@ -106,7 +106,7 @@ fn draw_right_jamb(cv: &mut Canvas, look: &Look, t: Transform) {
 
 /// 以右侧合页（`x = OPEN_R`）为轴向外/向右旋转的木门扇（`open = 0` 关闭，`open = 1` 敞开）。
 fn draw_door_leaf(cv: &mut Canvas, look: &Look, open: f32, t: Transform) {
-    let theta = open.clamp(0.0, 1.0) * std::f32::consts::PI * 0.72;
+    let theta = open.clamp(0.0, 1.0) * std::f32::consts::PI * 0.68;
     let width = OPEN_R - OPEN_L;
     let edge_x = OPEN_R - width * theta.cos();
     let flare = theta.sin() * 5.2;
