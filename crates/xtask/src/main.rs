@@ -1,6 +1,6 @@
-//! 仓库工具：生成并校验 `docs/FILE_INDEX.md` 索引，并执行架构红线与文档引用静态校验。
-//! 每个源文件首行必须是完整的一句话 `//! 职责描述`，索引从首行汇总生成。用法：`cargo run -p xtask -- <index [--check] | lint>`。
-//! 子模块导航：架构红线与文档引用校验 `lint`、资源摘要与 Markdown 索引渲染 `render`。
+//! 仓库工具：生成并校验 `docs/FILE_INDEX.md` 索引、执行架构红线静态校验与渲染视觉回归快照对比。
+//! 每个源文件首行必须是完整的一句话 `//! 职责描述`，索引从首行汇总生成。用法：`cargo run -p xtask -- <index [--check] | lint | snapshots [--update]>`。
+//! 子模块导航：架构红线与文档引用校验 `lint`、资源摘要与 Markdown 索引渲染 `render`、渲染视觉回归快照 `snapshots`。
 
 use std::{
     env, fs, io,
@@ -39,13 +39,14 @@ fn main() {
     let code = match args.first().map(String::as_str) {
         Some("index") => index_command(&args[1..]),
         Some("lint") => lint::run(&args[1..]),
+        Some("snapshots") => snapshots::run(&args[1..]),
         _ => usage_error(),
     };
     std::process::exit(code);
 }
 
 fn usage_error() -> i32 {
-    eprintln!("usage: cargo run -p xtask -- <index [--check] | lint>");
+    eprintln!("usage: cargo run -p xtask -- <index [--check] | lint | snapshots [--update]>");
     2
 }
 
@@ -401,6 +402,7 @@ fn collect_by_ext(
 
 mod lint;
 mod render;
+mod snapshots;
 #[cfg(test)]
 use render::summarize_asset;
 use render::{collect_assets, render_index};

@@ -1,0 +1,82 @@
+//! 渲染视觉回归快照清单：覆盖基础站/坐/卧、R9e、R9f、头晕、气泡与探头裁剪等代表性帧。
+
+/// 单条快照渲染用例定义。
+#[derive(Debug, Clone, Copy)]
+pub(super) struct SnapshotCase {
+    /// 快照文件名（不含 `.png` 后缀）。
+    pub name: &'static str,
+    /// 传给 `voocat render` 的参数（不含 `--out` 与 `--scale`）。
+    pub render_args: &'static [&'static str],
+}
+
+/// 默认快照矩阵（按 `--scale 1` 渲染，兼顾 192×192 细节辨识与仓库体积克制）。
+pub(super) const CASES: &[SnapshotCase] = &[
+    // 基础站 / 坐 / 睡（卧）
+    SnapshotCase {
+        name: "stand-idle",
+        render_args: &["--pose", "idle"],
+    },
+    SnapshotCase {
+        name: "sit",
+        render_args: &["--pose", "sit"],
+    },
+    SnapshotCase {
+        name: "lie",
+        render_args: &["--pose", "lie"],
+    },
+    // R9e：洗脸舔毛 / 竖腿舔毛 / 歪头压扁 / 高拱背炸毛惊吓
+    SnapshotCase {
+        name: "groom-face",
+        render_args: &["--pose", "groom", "--t", "0.50"],
+    },
+    SnapshotCase {
+        name: "groom-hind",
+        render_args: &["--pose", "groom-hind", "--t", "1.0"],
+    },
+    SnapshotCase {
+        name: "squash-tilt",
+        render_args: &["--pose", "squash"],
+    },
+    SnapshotCase {
+        name: "panic",
+        render_args: &["--pose", "panic"],
+    },
+    // R9f：敲键盘 / 踩奶软垫 / 退出三主题（小木门、猫窝、纸箱）
+    SnapshotCase {
+        name: "type-keyboard",
+        render_args: &["--pose", "type", "--t", "0.45"],
+    },
+    SnapshotCase {
+        name: "knead-blanket",
+        render_args: &["--pose", "knead", "--t", "0.80"],
+    },
+    SnapshotCase {
+        name: "depart-door",
+        render_args: &["--pose", "depart", "--t", "0.65"],
+    },
+    SnapshotCase {
+        name: "depart-bed",
+        render_args: &["--pose", "depart-bed", "--t", "0.80"],
+    },
+    SnapshotCase {
+        name: "depart-box",
+        render_args: &["--pose", "depart-box", "--t", "0.55"],
+    },
+    // 头晕、气泡整窗与探头裁剪（隐藏与穿窗暗影）
+    SnapshotCase {
+        name: "dizzy",
+        render_args: &["--pose", "dizzy", "--t", "0.95"],
+    },
+    SnapshotCase {
+        name: "bubble-say",
+        render_args: &["--pose", "sit", "--say", "喵~"],
+    },
+    SnapshotCase {
+        name: "peek-clip-right",
+        render_args: &["--peek-clip", "right"],
+    },
+    SnapshotCase {
+        name: "peek-shadow-left",
+        render_args: &["--peek-clip", "left:shadow"],
+    },
+];
