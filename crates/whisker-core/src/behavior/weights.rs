@@ -148,6 +148,8 @@ impl BehaviorState {
     pub fn ambient_pool_status(&self, now: MonoMs, ctx: &Context) -> AmbientPoolDebug {
         let quiet = self.ambient_policy(ctx) == AmbientPolicy::Quiet;
         let dnd = ctx.do_not_disturb;
+        let phase = self.day_phase();
+        let cfac = |action: AmbientAction| modulate::circadian_action_factor(action, phase);
         let variety = |b: Behavior| -> f32 {
             if ctx.use_fixed_action_weights {
                 1.0
@@ -172,7 +174,7 @@ impl BehaviorState {
                     } else {
                         (
                             true,
-                            sanitize_weight(ctx.action_weights.walk * variety(b)),
+                            sanitize_weight(ctx.action_weights.walk * variety(b) * cfac(action)),
                             String::new(),
                         )
                     }
@@ -199,7 +201,7 @@ impl BehaviorState {
                     } else {
                         (
                             true,
-                            sanitize_weight(ctx.action_weights.jump * variety(b)),
+                            sanitize_weight(ctx.action_weights.jump * variety(b) * cfac(action)),
                             String::new(),
                         )
                     }
@@ -218,14 +220,16 @@ impl BehaviorState {
                         };
                         (
                             true,
-                            sanitize_weight(ctx.action_weights.for_action(action) * factor),
+                            sanitize_weight(
+                                ctx.action_weights.for_action(action) * factor * cfac(action),
+                            ),
                             String::new(),
                         )
                     }
                 }
                 AmbientAction::Idle => (
                     true,
-                    sanitize_weight(ctx.action_weights.idle),
+                    sanitize_weight(ctx.action_weights.idle * cfac(action)),
                     String::new(),
                 ),
             }

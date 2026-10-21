@@ -217,6 +217,10 @@ impl World {
                 self.seen = self.signals.len();
                 effects
             }
+            Event::LocalHour { hour } => {
+                self.behavior.set_local_hour(hour);
+                vec![]
+            }
             Event::Lifecycle { what, now } => {
                 self.perception.lifecycle(what, now, &mut self.signals);
                 if let Some(ob) = &mut self.onboard {

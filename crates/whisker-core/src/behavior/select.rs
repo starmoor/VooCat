@@ -355,6 +355,8 @@ impl BehaviorState {
             }
         };
 
+        let phase = self.day_phase();
+        let cfac = |a| super::modulate::circadian_action_factor(a, phase);
         let variety = |b: Behavior| -> f32 {
             if ctx.use_fixed_action_weights {
                 1.0
@@ -366,7 +368,9 @@ impl BehaviorState {
         if wander_due && !quiet && can_dnd_walk && self.wander != WanderFrequency::Off {
             push(
                 Behavior::Walk,
-                ctx.action_weights.walk * variety(Behavior::Walk),
+                ctx.action_weights.walk
+                    * variety(Behavior::Walk)
+                    * cfac(super::AmbientAction::Walk),
             );
         }
         let jump_cands = if !quiet
@@ -383,7 +387,9 @@ impl BehaviorState {
         if !jump_cands.is_empty() {
             push(
                 Behavior::Jump,
-                ctx.action_weights.jump * variety(Behavior::Jump),
+                ctx.action_weights.jump
+                    * variety(Behavior::Jump)
+                    * cfac(super::AmbientAction::Jump),
             );
         }
         if (!quiet || Behavior::Groom.spec().allow_in_quiet)
@@ -391,7 +397,9 @@ impl BehaviorState {
         {
             push(
                 Behavior::Groom,
-                ctx.action_weights.groom * self.groom_weight_factor(now, ctx),
+                ctx.action_weights.groom
+                    * self.groom_weight_factor(now, ctx)
+                    * cfac(super::AmbientAction::Groom),
             );
         }
         if (!quiet || Behavior::Yawn.spec().allow_in_quiet)
@@ -399,10 +407,15 @@ impl BehaviorState {
         {
             push(
                 Behavior::Yawn,
-                ctx.action_weights.yawn * variety(Behavior::Yawn),
+                ctx.action_weights.yawn
+                    * variety(Behavior::Yawn)
+                    * cfac(super::AmbientAction::Yawn),
             );
         }
-        push(Behavior::Idle, ctx.action_weights.idle);
+        push(
+            Behavior::Idle,
+            ctx.action_weights.idle * cfac(super::AmbientAction::Idle),
+        );
 
         let chosen = if count == 0 || total <= 0.0 {
             Behavior::Idle
@@ -506,7 +519,8 @@ impl BehaviorState {
             StepFail::Abort,
         );
         let sleep_step = PlanStep::new(Behavior::Sleep, ActionPayload::None, StepFail::Abort);
-        let insert_yawn = ctx.needs.fatigue >= 75.0 || (self.next_rand() % 100) < 35;
+        let yawn_pct = super::modulate::circadian_sleep_yawn_pct(self.day_phase());
+        let insert_yawn = ctx.needs.fatigue >= 75.0 || (self.next_rand() % 100) < yawn_pct;
 
         let sleep_in_place = |this: &mut Self, yawn: bool, step: PlanStep| {
             if yawn {

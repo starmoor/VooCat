@@ -194,4 +194,19 @@ impl World {
         effects.push(Effect::Present);
         effects
     }
+
+    /// 运行时最近一次注入的本地小时（`0..=23`；未注入时为 `None`）。
+    pub fn local_hour(&self) -> Option<u8> {
+        self.behavior.local_hour()
+    }
+
+    /// 当前生效的昼夜节律时段（未注入时为 `DayPhase::Neutral`）。
+    pub fn day_phase(&self) -> crate::behavior::DayPhase {
+        self.behavior.day_phase()
+    }
+
+    /// 结合昼夜节律后的有效清醒预算（毫秒）。
+    pub fn effective_awake_budget_ms(&self) -> u64 {
+        self.behavior.effective_awake_budget_ms()
+    }
 }

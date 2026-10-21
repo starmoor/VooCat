@@ -40,6 +40,37 @@ local lines = {
     dizzy = { "哇……星星在转……", "别转啦，眼前全是小鱼干……", "唔，地板怎么歪了……" },
 }
 
+-- 按昼夜时段（info.detail.day_phase）微调部分问候与打哈欠语气；未注入时段（neutral）时走默认台词池。
+local phase_lines = {
+    late_night = {
+        yawn = {
+            "哈啊——都这么晚啦，眼皮快粘一块了……",
+            "好困喵……主人还不睡吗？",
+            "哈啊——夜深了，我也困得不行……",
+        },
+        returned = {
+            "这么晚才回来呀，早点休息喵～",
+            "夜深啦，回来就快歇会儿吧。",
+        },
+        work_streak = {
+            "这么晚还一直盯着屏幕，快歇一会儿吧喵。",
+            "夜深了，伸个懒腰早点睡哦～",
+        },
+    },
+    dawn = {
+        morning = {
+            "天刚亮呢……早安，再眯一会儿吗？",
+            "起得好早呀，我还迷糊着呢～",
+        },
+    },
+    morning = {
+        returned = {
+            "早安回来啦！今天精神满满喵～",
+            "上午好呀，刚去忙什么啦？",
+        },
+    },
+}
+
 -- 主人对猫做的事各有各的反应，按 info.detail.action 挑。
 local reactions = {
     pet = { "呼噜呼噜～", "再摸一会儿嘛。", "最喜欢主人了。" },
@@ -55,6 +86,12 @@ voocat.on("speech", function(info)
     if info.reason == "petted" then
         local action = info.detail and info.detail.action
         pool = reactions[action] or reactions.misc
+    else
+        local phase = info.detail and info.detail.day_phase
+        local overrides = phase and phase_lines[phase]
+        if overrides and overrides[info.reason] then
+            pool = overrides[info.reason]
+        end
     end
     if pool then
         return pool[math.random(#pool)]

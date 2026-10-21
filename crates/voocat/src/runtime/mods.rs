@@ -247,6 +247,7 @@ impl App {
             "behavior": self.world.behavior().label(),
             // 不叫 local：那是 Lua 的关键字，mod 里写不出 state.local。
             "local_time": format!("{:02}:{:02}", local / 3600, local % 3600 / 60),
+            "day_phase": self.world.day_phase().as_str(),
             "needs": {
                 "hunger": n.hunger,
                 "thirst": n.thirst,
@@ -267,10 +268,11 @@ impl App {
             return None;
         }
         self.refresh_mod_state();
-        let outcome = self
-            .mods
-            .host
-            .on_speech(reason.key(), text, reason_detail(reason));
+        let mut detail = reason_detail(reason);
+        if let Some(map) = detail.as_object_mut() {
+            map.insert("day_phase".into(), json!(self.world.day_phase().as_str()));
+        }
+        let outcome = self.mods.host.on_speech(reason.key(), text, detail);
         self.note_mod_failures();
         self.sync_mods_if_disabled_changed();
         let mut intents = outcome.intents;

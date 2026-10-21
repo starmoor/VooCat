@@ -6,6 +6,8 @@ mod action;
 #[cfg(test)]
 mod action_flavor;
 #[cfg(test)]
+mod circadian;
+#[cfg(test)]
 mod debug_edit;
 #[cfg(test)]
 mod fuzz;

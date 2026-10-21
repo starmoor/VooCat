@@ -167,6 +167,143 @@ pub(super) fn ledge_dangle_mod(p: &Personality, lively: f32, near_window_ledge: 
     clamp_mod(fp, 1.5)
 }
 
+/// 本地昼夜时段（由运行时按本地小时注入；未注入时默认 `Neutral` 保持旧单测完全兼容）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum DayPhase {
+    /// 未注入时段或白天中性（11:00–19:00）：全部调制因子为 1.0。
+    #[default]
+    Neutral,
+    /// 破晓（05:00–07:00）：刚醒微慵懒。
+    Dawn,
+    /// 清晨/上午（07:00–11:00）：略更活泼，清醒预算更宽裕。
+    Morning,
+    /// 傍晚/晚间（19:00–23:00）：渐入放松，微增打哈欠与小憩倾向。
+    Evening,
+    /// 深夜（23:00–05:00）：更易犯困打哈欠，清醒预算收紧，漫步/跳跃略收敛。
+    LateNight,
+}
+
+impl DayPhase {
+    /// 将本地小时（`0..=23`）映射为昼夜时段；越界值安全回退为 `Neutral`。
+    pub const fn from_local_hour(hour: u8) -> Self {
+        match hour {
+            23 | 0..=4 => Self::LateNight,
+            5..=6 => Self::Dawn,
+            7..=10 => Self::Morning,
+            11..=18 => Self::Neutral,
+            19..=22 => Self::Evening,
+            _ => Self::Neutral,
+        }
+    }
+
+    /// 供 mod 状态快照与日志使用的稳定键名。
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Neutral => "neutral",
+            Self::Dawn => "dawn",
+            Self::Morning => "morning",
+            Self::Evening => "evening",
+            Self::LateNight => "late_night",
+        }
+    }
+}
+
+/// 昼夜节律对清醒预算（`awake_budget_ms`）的轻度倍率。
+pub(super) const fn circadian_awake_factor(phase: DayPhase) -> f32 {
+    match phase {
+        DayPhase::LateNight => 0.68,
+        DayPhase::Evening => 0.88,
+        DayPhase::Dawn => 0.92,
+        DayPhase::Neutral => 1.0,
+        DayPhase::Morning => 1.20,
+    }
+}
+
+/// 昼夜节律对触发回窝睡眠的疲劳阈值微调（中性保持 70.0）。
+pub(super) const fn circadian_sleep_fatigue_threshold(phase: DayPhase) -> f32 {
+    match phase {
+        DayPhase::LateNight => 62.0,
+        DayPhase::Evening => 67.0,
+        DayPhase::Dawn => 68.0,
+        DayPhase::Neutral => 70.0,
+        DayPhase::Morning => 74.0,
+    }
+}
+
+/// 昼夜节律对睡前插播打哈欠的概率百分比微调（中性保持 35%）。
+pub(super) const fn circadian_sleep_yawn_pct(phase: DayPhase) -> u64 {
+    match phase {
+        DayPhase::LateNight => 65,
+        DayPhase::Evening | DayPhase::Dawn => 45,
+        DayPhase::Neutral => 35,
+        DayPhase::Morning => 20,
+    }
+}
+
+/// 昼夜节律对 5 个自主日常动作权重的克制倍率（中性全为 1.0，固定/动态权重模式均生效）。
+pub(super) const fn circadian_action_factor(action: super::AmbientAction, phase: DayPhase) -> f32 {
+    use super::AmbientAction as A;
+    match (phase, action) {
+        (DayPhase::Neutral, _) => 1.0,
+        (DayPhase::LateNight, A::Yawn) => 1.75,
+        (DayPhase::LateNight, A::Walk) => 0.78,
+        (DayPhase::LateNight, A::Jump) => 0.72,
+        (DayPhase::LateNight, A::Idle) => 1.15,
+        (DayPhase::LateNight, A::Groom) => 1.0,
+        (DayPhase::Evening, A::Yawn) => 1.25,
+        (DayPhase::Evening, A::Walk) => 0.92,
+        (DayPhase::Evening, A::Jump) => 0.90,
+        (DayPhase::Evening, A::Idle) => 1.05,
+        (DayPhase::Evening, A::Groom) => 1.0,
+        (DayPhase::Dawn, A::Yawn) => 1.20,
+        (DayPhase::Dawn, A::Walk) => 0.92,
+        (DayPhase::Dawn, A::Jump) => 0.90,
+        (DayPhase::Dawn, A::Idle) => 1.05,
+        (DayPhase::Dawn, A::Groom) => 1.0,
+        (DayPhase::Morning, A::Yawn) => 0.72,
+        (DayPhase::Morning, A::Walk) => 1.18,
+        (DayPhase::Morning, A::Jump) => 1.15,
+        (DayPhase::Morning, A::Idle) => 0.92,
+        (DayPhase::Morning, A::Groom) => 1.0,
+    }
+}
+
+impl super::BehaviorState {
+    /// 更新运行时注入的本地小时（`0..=23`；越界视为清空并回退白天中性）。
+    pub fn set_local_hour(&mut self, hour: u8) {
+        self.runner.local_hour = (hour < 24).then_some(hour);
+    }
+
+    /// 当前已注入的本地小时（未注入时为 `None`）。
+    pub fn local_hour(&self) -> Option<u8> {
+        self.runner.local_hour
+    }
+
+    /// 当前生效的昼夜时段（未注入时为 `DayPhase::Neutral`）。
+    pub fn day_phase(&self) -> DayPhase {
+        self.runner
+            .local_hour
+            .map_or(DayPhase::Neutral, DayPhase::from_local_hour)
+    }
+
+    /// 结合昼夜节律后的有效清醒预算（毫秒）；中性时段与原始 `awake_budget_ms` 完全一致。
+    pub fn effective_awake_budget_ms(&self) -> u64 {
+        let factor = circadian_awake_factor(self.day_phase());
+        if (factor - 1.0).abs() < f32::EPSILON {
+            self.awake_budget_ms
+        } else {
+            ((self.awake_budget_ms as f64) * f64::from(factor))
+                .round()
+                .max(1.0) as u64
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn force_wander_due(&mut self) {
+        self.wander_idle_ms = self.wander_target_ms;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::keyboard_mash_mod;
