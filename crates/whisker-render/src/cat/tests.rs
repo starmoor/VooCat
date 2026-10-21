@@ -501,4 +501,44 @@ mod cases {
             }
         }
     }
+
+    #[test]
+    fn depart_themes_render_unclipped_and_distinct() {
+        use whisker_core::depart::{DepartState, DepartTheme};
+        let look = Look::orange();
+        let themes = [
+            DepartTheme::Door,
+            DepartTheme::CatBed,
+            DepartTheme::CardboardBox,
+        ];
+        let sample_rig = |ms: u64, flip: bool, theme: DepartTheme| {
+            let d = DepartState::at_ms_with_theme(ms, flip, theme);
+            let mut rig = RigPose::from_pose(&d.pose(&Pose::default()));
+            rig.stage_prop = Some(d.stage_prop());
+            rig
+        };
+        for theme in themes {
+            for ms in [120u64, 320, 650, 1060, 1220] {
+                for flip in [false, true] {
+                    let rig = sample_rig(ms, flip, theme);
+                    let f = render_rig(&rig, &look, 1.0).unwrap();
+                    let (l, t, r, b) = f.opaque_bounds().unwrap();
+                    assert!(
+                        l > 0 && t > 0 && r < CANVAS as i32 - 1 && b < CANVAS as i32 - 1,
+                        "{theme:?} ms={ms} flip={flip}: 退场画面不应在 192×192 边缘裁切 (l={l}, t={t}, r={r}, b={b})"
+                    );
+                }
+            }
+        }
+        let samples: Vec<_> = themes
+            .iter()
+            .map(|&theme| {
+                let rig = sample_rig(650, false, theme);
+                render_rig(&rig, &look, 1.0).unwrap().rgba
+            })
+            .collect();
+        assert_ne!(samples[0], samples[1], "小木门与猫窝退场应渲染出不同画面");
+        assert_ne!(samples[0], samples[2], "小木门与纸箱退场应渲染出不同画面");
+        assert_ne!(samples[1], samples[2], "猫窝与纸箱退场应渲染出不同画面");
+    }
 }
