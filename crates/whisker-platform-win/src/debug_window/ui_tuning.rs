@@ -225,7 +225,7 @@ pub(super) unsafe fn build(
 
         ctx.static_text(
             body,
-            "字体扫描系统候选、%VOOCAT_HOME%\\fonts\\ 与程序旁 fonts\\（FR_PRIVATE，不改气泡 app.font）；菜单字号仅调文字大小，不缩放面板。",
+            "字体扫描系统候选、%APPDATA%\\VooCat\\fonts\\（或 VOOCAT_HOME）与程序旁 fonts\\（不改气泡 app.font）；菜单字号仅调文字大小。",
             0,
             (20, 719, 864, 16),
             ID_HINT,

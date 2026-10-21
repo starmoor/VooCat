@@ -277,8 +277,8 @@ pub(super) fn custom_font_dirs() -> Vec<PathBuf> {
             dirs.push(dir);
         }
     };
-    if let Some(home) = env::var_os("VOOCAT_HOME").filter(|v| !v.is_empty()) {
-        push_dir(PathBuf::from(home).join("fonts"));
+    if let Ok(app_dirs) = whisker_core::paths::AppDirs::detect() {
+        push_dir(app_dirs.home.join("fonts"));
     }
     if let Ok(exe) = env::current_exe()
         && let Some(parent) = exe.parent()
