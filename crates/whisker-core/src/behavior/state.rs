@@ -521,6 +521,7 @@ pub struct ActionRunner {
     pub cooldowns: CooldownBook,
     pub last_step_at: Option<MonoMs>,
     pub last_non_idle: Option<(Behavior, MonoMs)>,
+    pub(super) local_hour: Option<u8>,
 }
 
 impl Default for ActionRunner {
@@ -538,6 +539,7 @@ impl ActionRunner {
             cooldowns: CooldownBook::new(),
             last_step_at: None,
             last_non_idle: None,
+            local_hour: None,
         }
     }
 

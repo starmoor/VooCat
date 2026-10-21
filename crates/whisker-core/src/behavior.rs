@@ -53,6 +53,7 @@ use jump::JUMP_COOLDOWN_MS;
 pub use jump::JumpRejectReason;
 use jump_arc::RecentSurfaces;
 pub use micro::{ActiveMicro, BlendMode, Envelope, MicroGroup, MicroId, MicroRunner, MicroSpec};
+pub use modulate::DayPhase;
 pub use pass::{DEFAULT_ALLOW_PASS_WITHOUT_EXIT, OccluderStyle, WindowOccluder, WindowPassMode};
 use peek::PEEK_COOLDOWN_MS;
 pub use peek::PEEK_CUT_X;
@@ -403,8 +404,10 @@ impl BehaviorState {
 
         // 话还挂在头上的时候不起回窝的念头，防止刚叫醒下一拍又睡回。
         let speaking = self.bubble.as_ref().is_some_and(|b| now <= b.until);
-        self.wants_sleep =
-            !speaking && (ctx.needs.fatigue >= 70.0 || self.awake_ms >= self.awake_budget_ms);
+        let sleep_fatigue = modulate::circadian_sleep_fatigue_threshold(self.day_phase());
+        self.wants_sleep = !speaking
+            && (ctx.needs.fatigue >= sleep_fatigue
+                || self.awake_ms >= self.effective_awake_budget_ms());
 
         // 光标互动兴趣：安静模式下不攒兴趣；常规下需先在互动区内停留满阈值且晃动够快。
         let policy = self.ambient_policy(ctx);

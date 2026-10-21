@@ -153,11 +153,18 @@ impl App {
                     self.world.perception().idle_ms
                 }
             });
+        let now = self.clock.unix();
+        let offset_secs = self.local_offset(mono);
+        let (_, local) = whisker_core::time::local_parts(now, offset_secs);
+        let hour = (local.0 / 3600) as u8;
+        if self.world.local_hour() != Some(hour) {
+            events.push(Event::LocalHour { hour });
+        }
         events.push(Event::Observe {
-            now: self.clock.unix(),
+            now,
             mono,
             idle_ms,
-            offset_secs: self.local_offset(mono),
+            offset_secs,
         });
     }
 

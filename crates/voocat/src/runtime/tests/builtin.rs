@@ -495,3 +495,86 @@ fn the_brain_is_told_the_line_the_hook_chose() {
     let messages = seen_rx.recv_timeout(Duration::from_secs(5)).unwrap();
     assert!(!messages[1].content.contains("规则版"), "{messages:?}");
 }
+
+#[test]
+fn circadian_local_hour_injection_and_phase_lines() {
+    use whisker_core::{behavior::DayPhase, mind::FlavorReason};
+
+    let (mut app, rx) = with_bundled();
+    assert_eq!(app.world.local_hour(), None);
+    assert_eq!(app.world.day_phase(), DayPhase::Neutral);
+
+    // 凌晨 02:10：运行时在观测拍自动注入 Event::LocalHour，default-lines 切到深夜语气。
+    pin_local(&mut app, 2 * 3600 + 600);
+    let mut last_tick = None;
+    app.step(&rx, &mut last_tick).unwrap();
+    assert_eq!(app.world.local_hour(), Some(2));
+    assert_eq!(app.world.day_phase(), DayPhase::LateNight);
+
+    let late_yawn = [
+        "哈啊——都这么晚啦，眼皮快粘一块了……",
+        "好困喵……主人还不睡吗？",
+        "哈啊——夜深了，我也困得不行……",
+    ];
+    let late_returned = ["这么晚才回来呀，早点休息喵～", "夜深啦，回来就快歇会儿吧。"];
+    let late_streak = [
+        "这么晚还一直盯着屏幕，快歇一会儿吧喵。",
+        "夜深了，伸个懒腰早点睡哦～",
+    ];
+    for _ in 0..20 {
+        let y = app
+            .mod_speech(&Reason::Flavor(FlavorReason::Yawn), "")
+            .unwrap();
+        assert!(late_yawn.contains(&y.as_str()), "late yawn: {y}");
+        let r = app
+            .mod_speech(
+                &Reason::Returned {
+                    minutes: 5,
+                    back: Back::Short,
+                },
+                "",
+            )
+            .unwrap();
+        assert!(late_returned.contains(&r.as_str()), "late returned: {r}");
+        let s = app
+            .mod_speech(&Reason::WorkStreak { minutes: 50 }, "")
+            .unwrap();
+        assert!(late_streak.contains(&s.as_str()), "late streak: {s}");
+    }
+
+    // 切到破晓 06:00：小时变化时再次注入 LocalHour，早安台词使用破晓语气。
+    pin_local(&mut app, 6 * 3600);
+    app.step(&rx, &mut last_tick).unwrap();
+    assert_eq!(app.world.local_hour(), Some(6));
+    assert_eq!(app.world.day_phase(), DayPhase::Dawn);
+    let dawn_morning = [
+        "天刚亮呢……早安，再眯一会儿吗？",
+        "起得好早呀，我还迷糊着呢～",
+    ];
+    for _ in 0..10 {
+        let m = app.mod_speech(&Reason::Morning, "").unwrap();
+        assert!(dawn_morning.contains(&m.as_str()), "dawn morning: {m}");
+    }
+
+    // 切到上午 09:00：短离归来使用清爽上午语气。
+    pin_local(&mut app, 9 * 3600);
+    app.step(&rx, &mut last_tick).unwrap();
+    assert_eq!(app.world.local_hour(), Some(9));
+    assert_eq!(app.world.day_phase(), DayPhase::Morning);
+    let morning_returned = ["早安回来啦！今天精神满满喵～", "上午好呀，刚去忙什么啦？"];
+    for _ in 0..10 {
+        let r = app
+            .mod_speech(
+                &Reason::Returned {
+                    minutes: 5,
+                    back: Back::Short,
+                },
+                "",
+            )
+            .unwrap();
+        assert!(
+            morning_returned.contains(&r.as_str()),
+            "morning returned: {r}"
+        );
+    }
+}
