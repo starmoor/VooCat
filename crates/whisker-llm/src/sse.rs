@@ -66,54 +66,60 @@ impl SseParser {
         let Ok(value) = serde_json::from_str::<Value>(data) else {
             return Vec::new();
         };
-        // 错误有时也包在流里。单独交出去，混进推理内容就成了假成功。
-        let error = value
-            .pointer("/error/message")
-            .and_then(Value::as_str)
-            .or_else(|| value.get("error").and_then(Value::as_str));
-        if let Some(message) = error {
-            return vec![Piece::Error(message.to_string())];
+        self.feed_value(&value)
+    }
+
+    /// 解析单个 JSON 数据块（兼容 SSE `delta` 与非流式 `message` 格式）。
+    pub(crate) fn feed_value(&mut self, value: &Value) -> Vec<Piece> {
+        if self.done {
+            return Vec::new();
+        }
+        // 错误有时也包在流里或 HTTP 200 JSON 里。单独交出去，混进推理内容就成了假成功。
+        if let Some(message) = extract_stream_error(value) {
+            return vec![Piece::Error(message)];
         }
         let mut pieces = Vec::new();
         let Some(choice) = value.pointer("/choices/0") else {
             return pieces;
         };
-        if let Some(reason) = choice
-            .pointer("/delta/reasoning_content")
-            .and_then(Value::as_str)
-            && !reason.is_empty()
-        {
-            self.result.reasoning.push_str(reason);
-            pieces.push(Piece::Reasoning(reason.to_string()));
-        }
-        if let Some(text) = choice.pointer("/delta/content").and_then(Value::as_str)
-            && !text.is_empty()
-        {
-            self.result.content.push_str(text);
-            pieces.push(Piece::Text(text.to_string()));
-        }
-        if let Some(calls) = choice
-            .pointer("/delta/tool_calls")
-            .and_then(Value::as_array)
-        {
-            for call in calls {
-                let index = call.get("index").and_then(Value::as_u64).unwrap_or(0);
-                let slot = self.calls.entry(index).or_default();
-                if let Some(id) = call.get("id").and_then(Value::as_str) {
-                    slot.id.push_str(id);
-                }
-                if let Some(name) = call.pointer("/function/name").and_then(Value::as_str) {
-                    slot.name.push_str(name);
-                }
-                if let Some(args) = call.pointer("/function/arguments").and_then(Value::as_str) {
-                    slot.arguments.push_str(args);
+        let is_message = choice.get("delta").is_none() && choice.get("message").is_some();
+        if let Some(node) = choice.get("delta").or_else(|| choice.get("message")) {
+            if let Some(reason) = node
+                .get("reasoning_content")
+                .or_else(|| node.get("reasoning"))
+                .and_then(extract_text)
+            {
+                self.result.reasoning.push_str(&reason);
+                pieces.push(Piece::Reasoning(reason));
+            }
+            if let Some(text) = node.get("content").and_then(extract_text) {
+                self.result.content.push_str(&text);
+                pieces.push(Piece::Text(text));
+            }
+            if let Some(calls) = node.get("tool_calls").and_then(Value::as_array) {
+                for (pos, call) in calls.iter().enumerate() {
+                    let index = call
+                        .get("index")
+                        .and_then(Value::as_u64)
+                        .unwrap_or(pos as u64);
+                    let slot = self.calls.entry(index).or_default();
+                    if let Some(id) = call.get("id").and_then(Value::as_str) {
+                        slot.id.push_str(id);
+                    }
+                    if let Some(name) = call.pointer("/function/name").and_then(Value::as_str) {
+                        slot.name.push_str(name);
+                    }
+                    if let Some(args) = call.pointer("/function/arguments").and_then(Value::as_str)
+                    {
+                        slot.arguments.push_str(args);
+                    }
                 }
             }
         }
         if let Some(reason) = choice.get("finish_reason").and_then(Value::as_str) {
             self.result.finish_reason = reason.to_string();
         }
-        if self.result.finish_reason == "tool_calls" {
+        if self.result.finish_reason == "tool_calls" || is_message {
             pieces.extend(self.flush_calls());
         }
         pieces
@@ -143,6 +149,43 @@ impl SseParser {
     pub fn is_done(&self) -> bool {
         self.done
     }
+}
+
+fn extract_stream_error(value: &Value) -> Option<String> {
+    if let Some(msg) = value
+        .pointer("/error/message")
+        .and_then(Value::as_str)
+        .or_else(|| value.get("error").and_then(Value::as_str))
+        .filter(|s| !s.trim().is_empty())
+    {
+        return Some(msg.to_string());
+    }
+    if value.get("choices").is_none()
+        && let Some(msg) = value
+            .get("msg")
+            .or_else(|| value.get("message"))
+            .and_then(Value::as_str)
+            .filter(|s| !s.trim().is_empty())
+    {
+        return Some(msg.to_string());
+    }
+    None
+}
+
+fn extract_text(value: &Value) -> Option<String> {
+    if let Some(s) = value.as_str() {
+        return (!s.is_empty()).then(|| s.to_string());
+    }
+    if let Some(arr) = value.as_array() {
+        let mut out = String::new();
+        for item in arr {
+            if let Some(t) = item.get("text").and_then(Value::as_str) {
+                out.push_str(t);
+            }
+        }
+        return (!out.is_empty()).then_some(out);
+    }
+    None
 }
 
 #[cfg(test)]
@@ -237,5 +280,28 @@ mod tests {
         p.feed(r#"data: {"choices":[{"delta":{"tool_calls":[{"index":0,"id":"c","function":{"name":"f","arguments":"{}"}}]},"finish_reason":null}]}"#);
         let pieces = p.feed("data: [DONE]");
         assert!(matches!(pieces.as_slice(), [Piece::Tool(_)]));
+    }
+
+    #[test]
+    fn supports_reasoning_alias_and_content_part_array() {
+        let mut p = SseParser::default();
+        let pieces: Vec<_> = [
+            r#"data: {"choices":[{"delta":{"reasoning":"先想一步"},"finish_reason":null}]}"#,
+            r#"data: {"choices":[{"delta":{"content":[{"type":"text","text":"早安"},{"type":"text","text":"喵"}]},"finish_reason":"stop"}]}"#,
+            "data: [DONE]",
+        ]
+        .into_iter()
+        .flat_map(|l| p.feed(l))
+        .collect();
+        assert_eq!(
+            pieces,
+            vec![
+                Piece::Reasoning("先想一步".into()),
+                Piece::Text("早安喵".into()),
+            ]
+        );
+        let res = p.finish();
+        assert_eq!(res.reasoning, "先想一步");
+        assert_eq!(res.content, "早安喵");
     }
 }

@@ -1,10 +1,10 @@
-//! Windows UI 字体方案 A（纯内存临时切换）：扫描系统候选字体与 `%VOOCAT_HOME%\fonts\`，经 `FR_PRIVATE` 与系统目录 `mmap` / 用户目录受限读入实时切换。
+//! Windows UI 字体方案 A（纯内存临时切换）：扫描苹果风系统候选字体、`AppDirs` 字体目录与程序旁 `fonts\`，支持实时字重调节与大体积 TTC 简体选面。
 //! 仅作用于原生 Win32 控件与自绘弹出菜单，不安装到系统，也不改动猫头顶气泡的 `app.font`；任何失败均回退 `Microsoft YaHei UI`。
 
 use std::{
     cell::RefCell,
     collections::HashSet,
-    env, fs,
+    fs,
     path::{Path, PathBuf},
 };
 
@@ -26,15 +26,19 @@ mod registry;
 pub(crate) const DEFAULT_FACE: &str = "Microsoft YaHei UI";
 /// 默认字体项稳定键。
 pub(crate) const DEFAULT_KEY: &str = "default";
-
-const CANDIDATE_FAMILIES: [&str; 5] = [
-    "Noto Sans SC",
-    "IBM Plex Sans SC",
-    "LXGW Neo XiHei",
-    "HarmonyOS Sans SC",
-    "MiSans",
+/// 默认字重（常规 400）及可选档位。
+pub(crate) const DEFAULT_WEIGHT: u16 = 400;
+pub(crate) const DEFAULT_WEIGHT_INDEX: usize = 1;
+pub(crate) const WEIGHT_STEPS: [(u16, &str); 5] = [
+    (300, "细体 300"),
+    (400, "常规 400"),
+    (500, "中等 500"),
+    (600, "半粗 600"),
+    (700, "粗体 700"),
 ];
-const MAX_OWNED_FONT_BYTES: u64 = 64 * 1024 * 1024;
+
+use registry::{CANDIDATE_FAMILIES, custom_font_dirs, synthetic_embolden};
+const MAX_OWNED_FONT_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_CUSTOM_FONTS: usize = 64;
 const MAX_CUSTOM_SCAN_ENTRIES: usize = 512;
 const LF_FACESIZE_MAX: usize = 31;
@@ -91,6 +95,10 @@ impl Drop for PrivateFontGuard {
 struct FontManager {
     active_face: String,
     active_key: String,
+    active_choice: FontChoice,
+    active_weight: u16,
+    /// 自绘菜单单文件字体缺少对应字重时的克制合成加粗强度（`0.0..=1.0`）。
+    menu_embolden: f32,
     /// 自绘菜单使用的字体缓存；`None` 表示尚未惰性加载。
     menu_font: Option<Option<Font>>,
     private_guard: Option<PrivateFontGuard>,
@@ -101,6 +109,9 @@ impl Default for FontManager {
         Self {
             active_face: DEFAULT_FACE.to_string(),
             active_key: DEFAULT_KEY.to_string(),
+            active_choice: FontChoice::default_choice(),
+            active_weight: DEFAULT_WEIGHT,
+            menu_embolden: 0.0,
             menu_font: None,
             private_guard: None,
         }
@@ -125,6 +136,29 @@ pub(crate) fn active_key() -> String {
         .unwrap_or_else(|_| DEFAULT_KEY.to_string())
 }
 
+/// 返回当前生效的 UI 字重（300..=700，默认 400）。
+pub(crate) fn active_weight() -> u16 {
+    FONT_MGR
+        .try_with(|c| c.borrow().active_weight)
+        .unwrap_or(DEFAULT_WEIGHT)
+}
+
+/// 返回当前字重在 `WEIGHT_STEPS` 中的索引。
+pub(crate) fn active_weight_index() -> usize {
+    let w = active_weight();
+    WEIGHT_STEPS
+        .iter()
+        .position(|&(step, _)| step == w)
+        .unwrap_or(DEFAULT_WEIGHT_INDEX)
+}
+
+/// 返回自绘弹出菜单当前应使用的克制合成加粗强度（`0.0` 表示已匹配真实字重文件或常规/细体）。
+pub(crate) fn menu_embolden() -> f32 {
+    FONT_MGR
+        .try_with(|c| c.borrow().menu_embolden)
+        .unwrap_or(0.0)
+}
+
 /// 使用当前缓存的菜单字体执行回调；若尚未加载则惰性加载系统默认字体。
 pub(crate) fn with_menu_font<R>(f: impl FnOnce(&Font) -> R) -> Option<R> {
     FONT_MGR
@@ -139,7 +173,7 @@ pub(crate) fn with_menu_font<R>(f: impl FnOnce(&Font) -> R) -> Option<R> {
         .flatten()
 }
 
-/// 扫描默认项、Windows 已装候选字体与 `%VOOCAT_HOME%\fonts\` 下的字体文件。
+/// 扫描默认项、Windows 已装候选字体，以及 `%VOOCAT_HOME%\fonts\` 与程序旁 `fonts\` 目录。
 pub(crate) fn scan_choices() -> Vec<FontChoice> {
     let mut out = vec![FontChoice::default_choice()];
     let installed = enum_installed_families();
@@ -148,13 +182,14 @@ pub(crate) fn scan_choices() -> Vec<FontChoice> {
         if !installed.contains(&family.to_ascii_lowercase()) {
             continue;
         }
-        let (path, from_hklm) = match registry::match_registry_font(family, &reg_fonts) {
-            Some((p, hklm)) => (Some(p), hklm),
-            None => (None, false),
-        };
-        let index = path
-            .as_deref()
-            .map_or(0, |p| sfnt::find_ttc_index(p, family));
+        let (path, from_hklm) =
+            match registry::match_registry_font_for_weight(family, DEFAULT_WEIGHT, &reg_fonts) {
+                Some((p, hklm, _)) => (Some(p), hklm),
+                None => (None, false),
+            };
+        let index = path.as_deref().map_or(0, |p| {
+            sfnt::find_ttc_index_for_weight(p, family, DEFAULT_WEIGHT)
+        });
         let label = if path.is_some() {
             family.to_string()
         } else {
@@ -171,43 +206,51 @@ pub(crate) fn scan_choices() -> Vec<FontChoice> {
             },
         });
     }
-    scan_custom_dir(&mut out);
+    scan_custom_dirs(&mut out);
     out
 }
 
-fn scan_custom_dir(out: &mut Vec<FontChoice>) {
-    let Some(home) = env::var_os("VOOCAT_HOME").filter(|v| !v.is_empty()) else {
-        return;
-    };
-    let dir = PathBuf::from(home).join("fonts");
-    let Ok(entries) = fs::read_dir(&dir) else {
-        return;
-    };
+fn scan_custom_dirs(out: &mut Vec<FontChoice>) {
     let mut files: Vec<(String, PathBuf)> = Vec::new();
-    for entry in entries.flatten().take(MAX_CUSTOM_SCAN_ENTRIES) {
+    let mut seen_keys = HashSet::new();
+    for dir in custom_font_dirs() {
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten().take(MAX_CUSTOM_SCAN_ENTRIES) {
+            if files.len() >= MAX_CUSTOM_FONTS {
+                break;
+            }
+            let path = entry.path();
+            if !registry::is_supported_font_ext(&path)
+                || !entry.metadata().is_ok_and(|m| m.is_file() && m.len() > 0)
+            {
+                continue;
+            }
+            let key = path.to_string_lossy().to_ascii_lowercase();
+            if seen_keys.insert(key) {
+                files.push((entry.file_name().to_string_lossy().into_owned(), path));
+            }
+        }
         if files.len() >= MAX_CUSTOM_FONTS {
             break;
         }
-        let path = entry.path();
-        if !registry::is_supported_font_ext(&path)
-            || !entry.metadata().is_ok_and(|m| m.is_file() && m.len() > 0)
-        {
-            continue;
-        }
-        files.push((entry.file_name().to_string_lossy().into_owned(), path));
     }
     files.sort_by_key(|(name, _)| name.to_ascii_lowercase());
     for (filename, path) in files {
-        let names = sfnt::inspect_names(&path, 0);
+        let pick = sfnt::select_best_face(&path, DEFAULT_WEIGHT);
         let stem = path
             .file_stem()
             .and_then(|s| s.to_str())
             .unwrap_or(&filename)
             .to_string();
-        let (face, alt_face) = match names {
-            Some((Some(f1), f16)) => (f1, f16),
-            Some((None, Some(f16))) => (f16, None),
-            _ => (stem, None),
+        let (face, alt_face, index) = match pick {
+            Some(p) => match (p.family1, p.family16) {
+                (Some(f1), f16) => (f1, f16, p.index),
+                (None, Some(f16)) => (f16, None, p.index),
+                _ => (stem, None, p.index),
+            },
+            None => (stem, None, 0),
         };
         let label = format!("{face} [{filename}]");
         let key = format!("file:{}", path.to_string_lossy().to_ascii_lowercase());
@@ -218,7 +261,7 @@ fn scan_custom_dir(out: &mut Vec<FontChoice>) {
                 face,
                 alt_face,
                 path,
-                index: 0,
+                index,
             },
         });
     }
@@ -229,9 +272,19 @@ pub(crate) fn select(choice: &FontChoice) -> Result<String, String> {
     if active_key() == choice.key {
         return Ok(format!("当前已使用字体：{}", choice.label));
     }
-    match prepare_font(choice) {
-        Ok((face, key, menu_font, guard, note)) => {
-            commit_font(face, key, menu_font, guard);
+    let weight = active_weight();
+    match prepare_font(choice, weight) {
+        Ok(prep) => {
+            let note = prep.note;
+            commit_font(
+                prep.face,
+                prep.key,
+                choice.clone(),
+                weight,
+                prep.embolden,
+                prep.menu_font,
+                prep.guard,
+            );
             Ok(note)
         }
         Err(reason) => {
@@ -241,9 +294,47 @@ pub(crate) fn select(choice: &FontChoice) -> Result<String, String> {
     }
 }
 
-/// 强制切回默认 `Microsoft YaHei UI` 并释放私有字体注册。
+/// 切换纯内存 UI 字重（300..=700），优先匹配同族字重文件，单文件字体自动启用克制合成加粗。
+pub(crate) fn set_weight(weight: u16) -> String {
+    let clamped = WEIGHT_STEPS
+        .iter()
+        .min_by_key(|&&(s, _)| (i32::from(s) - i32::from(weight)).abs())
+        .map_or(DEFAULT_WEIGHT, |&(s, _)| s);
+    let label = WEIGHT_STEPS
+        .iter()
+        .find_map(|&(s, l)| (s == clamped).then_some(l))
+        .unwrap_or("常规 400");
+    if active_weight() == clamped {
+        return format!("当前已使用字重：{label}");
+    }
+    let choice = FONT_MGR
+        .try_with(|c| c.borrow().active_choice.clone())
+        .unwrap_or_else(|_| FontChoice::default_choice());
+    let (next_menu_font, next_embolden, matched_file) =
+        reload_menu_font_for_weight(&choice, clamped);
+    let old_font = FONT_MGR
+        .try_with(|cell| {
+            let mut mgr = cell.borrow_mut();
+            mgr.active_weight = clamped;
+            mgr.menu_embolden = next_embolden;
+            next_menu_font.and_then(|f| mgr.menu_font.replace(Some(f)))
+        })
+        .ok()
+        .flatten();
+    super::broadcast_appearance_change(true);
+    drop(old_font);
+    if matched_file {
+        format!("已切换 UI 字重：{label}（已匹配真实字重文件）")
+    } else if next_embolden > 0.0 {
+        format!("已切换 UI 字重：{label}（菜单已启用轻度合成加粗）")
+    } else {
+        format!("已切换 UI 字重：{label}")
+    }
+}
+
+/// 强制切回默认 `Microsoft YaHei UI` 与常规字重（400），并释放私有字体注册。
 pub(crate) fn reset_default() {
-    if active_key() != DEFAULT_KEY {
+    if active_key() != DEFAULT_KEY || active_weight() != DEFAULT_WEIGHT {
         reset_to_default_inner();
     }
 }
@@ -261,6 +352,9 @@ fn reset_to_default_inner() {
     commit_font(
         DEFAULT_FACE.to_string(),
         DEFAULT_KEY.to_string(),
+        FontChoice::default_choice(),
+        DEFAULT_WEIGHT,
+        0.0,
         Font::load_system().ok(),
         None,
     );
@@ -269,6 +363,9 @@ fn reset_to_default_inner() {
 fn commit_font(
     face: String,
     key: String,
+    choice: FontChoice,
+    weight: u16,
+    embolden: f32,
     menu_font: Option<Font>,
     next_guard: Option<PrivateFontGuard>,
 ) {
@@ -277,6 +374,9 @@ fn commit_font(
             let mut mgr = cell.borrow_mut();
             mgr.active_face = face;
             mgr.active_key = key;
+            mgr.active_choice = choice;
+            mgr.active_weight = weight;
+            mgr.menu_embolden = embolden;
             let old_font = mgr.menu_font.replace(menu_font);
             let old_guard = std::mem::replace(&mut mgr.private_guard, next_guard);
             (old_font, old_guard)
@@ -287,23 +387,69 @@ fn commit_font(
     drop(old);
 }
 
-type PreparedFont = (
-    String,
-    String,
-    Option<Font>,
-    Option<PrivateFontGuard>,
-    String,
-);
+/// 按字重查找系统族的对应菜单字体；返回 `(Option<Font>, embolden, matched_real_weight)`。
+fn load_family_menu_font(family: &str, weight: u16) -> (Option<Font>, f32, bool) {
+    let reg_fonts = registry::read_registry_fonts();
+    if let Some((path, from_hklm, exact)) =
+        registry::match_registry_font_for_weight(family, weight, &reg_fonts)
+    {
+        let idx = sfnt::find_ttc_index_for_weight(&path, family, weight);
+        if let Ok(font) = open_menu_font(&path, idx, from_hklm) {
+            return (Some(font), synthetic_embolden(weight, exact), exact);
+        }
+    }
+    (None, synthetic_embolden(weight, false), false)
+}
 
-fn prepare_font(choice: &FontChoice) -> Result<PreparedFont, String> {
+fn reload_menu_font_for_weight(choice: &FontChoice, weight: u16) -> (Option<Font>, f32, bool) {
     match &choice.source {
-        FontSource::Default => Ok((
-            DEFAULT_FACE.to_string(),
-            DEFAULT_KEY.to_string(),
-            Font::load_system().ok(),
-            None,
-            format!("已恢复默认字体：{DEFAULT_FACE}"),
-        )),
+        FontSource::Default => match load_family_menu_font(DEFAULT_FACE, weight) {
+            (Some(f), emb, exact) => (Some(f), emb, exact),
+            _ => (
+                Font::load_system().ok(),
+                synthetic_embolden(weight, false),
+                false,
+            ),
+        },
+        FontSource::System { face, .. } => load_family_menu_font(face, weight),
+        FontSource::Custom { path, .. } => {
+            if sfnt::is_ttc_path(path)
+                && let Some(p) = sfnt::select_best_face(path, weight)
+                && let Ok(f) = open_menu_font(path, p.index, false)
+            {
+                return (
+                    Some(f),
+                    synthetic_embolden(weight, p.exact_weight),
+                    p.exact_weight,
+                );
+            }
+            (None, synthetic_embolden(weight, false), false)
+        }
+    }
+}
+
+struct PreparedFont {
+    face: String,
+    key: String,
+    menu_font: Option<Font>,
+    embolden: f32,
+    guard: Option<PrivateFontGuard>,
+    note: String,
+}
+
+fn prepare_font(choice: &FontChoice, weight: u16) -> Result<PreparedFont, String> {
+    match &choice.source {
+        FontSource::Default => {
+            let (font, embolden, _) = reload_menu_font_for_weight(choice, weight);
+            Ok(PreparedFont {
+                face: DEFAULT_FACE.to_string(),
+                key: DEFAULT_KEY.to_string(),
+                menu_font: font,
+                embolden,
+                guard: None,
+                note: format!("已恢复默认字体：{DEFAULT_FACE}"),
+            })
+        }
         FontSource::System {
             face,
             path,
@@ -312,17 +458,30 @@ fn prepare_font(choice: &FontChoice) -> Result<PreparedFont, String> {
         } => {
             let resolved = resolve_gdi_face(&enum_installed_families(), face)
                 .ok_or_else(|| format!("系统未安装 {face}"))?;
-            let (menu_font, note) = match path {
-                Some(p) => (
+            let (weighted_font, embolden, _) = load_family_menu_font(face, weight);
+            let (menu_font, emb, note) = if let Some(font) = weighted_font {
+                (Some(font), embolden, format!("已切换字体：{face}"))
+            } else if let Some(p) = path {
+                (
                     Some(open_menu_font(p, *index, *from_hklm)?),
+                    synthetic_embolden(weight, false),
                     format!("已切换字体：{face}"),
-                ),
-                None => (
+                )
+            } else {
+                (
                     Font::load_system().ok(),
+                    synthetic_embolden(weight, false),
                     format!("已切换原生控件字体：{face}（未定位到文件，菜单沿用系统默认）"),
-                ),
+                )
             };
-            Ok((resolved, choice.key.clone(), menu_font, None, note))
+            Ok(PreparedFont {
+                face: resolved,
+                key: choice.key.clone(),
+                menu_font,
+                embolden: emb,
+                guard: None,
+                note,
+            })
         }
         FontSource::Custom {
             face,
@@ -330,14 +489,20 @@ fn prepare_font(choice: &FontChoice) -> Result<PreparedFont, String> {
             path,
             index,
         } => {
-            let font = open_menu_font(path, *index, false)?;
+            let (idx, exact) = if sfnt::is_ttc_path(path)
+                && let Some(p) = sfnt::select_best_face(path, weight)
+            {
+                (p.index, p.exact_weight)
+            } else {
+                (*index, false)
+            };
+            let font = open_menu_font(path, idx, false)?;
             let s = path
                 .to_str()
                 .ok_or_else(|| "字体路径含无效 UTF-8".to_string())?;
             let wide_path = to_wide(s);
             // SAFETY: `wide_path` 以 NUL 结尾，`FR_PRIVATE` 仅对当前进程可见且不写入系统字体。
-            let added = unsafe { AddFontResourceExW(PCWSTR(wide_path.as_ptr()), FR_PRIVATE, None) };
-            if added <= 0 {
+            if unsafe { AddFontResourceExW(PCWSTR(wide_path.as_ptr()), FR_PRIVATE, None) } <= 0 {
                 return Err("AddFontResourceExW 注册失败".to_string());
             }
             let guard = PrivateFontGuard { wide_path };
@@ -346,16 +511,17 @@ fn prepare_font(choice: &FontChoice) -> Result<PreparedFont, String> {
                 .or_else(|| {
                     alt_face
                         .as_deref()
-                        .and_then(|alt| resolve_gdi_face(&installed, alt))
+                        .and_then(|a| resolve_gdi_face(&installed, a))
                 })
                 .ok_or_else(|| format!("GDI 未识别族名 {face}"))?;
-            Ok((
-                resolved.clone(),
-                choice.key.clone(),
-                Some(font),
-                Some(guard),
-                format!("已加载私有字体：{resolved}"),
-            ))
+            Ok(PreparedFont {
+                face: resolved.clone(),
+                key: choice.key.clone(),
+                menu_font: Some(font),
+                embolden: synthetic_embolden(weight, exact),
+                guard: Some(guard),
+                note: format!("已加载私有字体：{resolved}"),
+            })
         }
     }
 }
@@ -413,7 +579,7 @@ unsafe extern "system" fn enum_font_cb(
 }
 
 /// 仅对来自 `HKLM` 且经 `fs::canonicalize` 确认位于 `%WINDIR%\Fonts` 内的规范化路径走 `mmap`，
-/// 其余（`HKCU` 用户级字体与 `%VOOCAT_HOME%\fonts\`）统一经 `Font::open_owned` 受限读入。
+/// 其余（`HKCU` 用户级字体与本地 `fonts\` 目录）统一经 `Font::open_owned` 受限读入。
 fn open_menu_font(path: &Path, index: u32, allow_mmap: bool) -> Result<Font, String> {
     let res = if allow_mmap
         && let Some(canon) = registry::canonical_system_font_path(path)

@@ -12,9 +12,9 @@ use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, S
 use windows::Win32::Graphics::Gdi::{
     AC_SRC_ALPHA, AC_SRC_OVER, BLENDFUNCTION, BeginPaint, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS,
     CreateSolidBrush, DEFAULT_PITCH, DIB_RGB_COLORS, DeleteObject, EndPaint, FF_DONTCARE,
-    FW_NORMAL, FW_SEMIBOLD, GetMonitorInfoW, HBRUSH, HDC, HFONT, HGDIOBJ, InvalidateRect,
-    MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint, OUT_DEFAULT_PRECIS, PAINTSTRUCT,
-    SetBkColor, SetBkMode, SetDIBitsToDevice, SetTextColor, TRANSPARENT,
+    GetMonitorInfoW, HBRUSH, HDC, HFONT, HGDIOBJ, InvalidateRect, MONITOR_DEFAULTTONEAREST,
+    MONITORINFO, MonitorFromPoint, OUT_DEFAULT_PRECIS, PAINTSTRUCT, SetBkColor, SetBkMode,
+    SetDIBitsToDevice, SetTextColor, TRANSPARENT,
 };
 use windows::Win32::UI::Controls::{
     ICC_STANDARD_CLASSES, INITCOMMONCONTROLSEX, InitCommonControlsEx,
@@ -72,6 +72,13 @@ pub(crate) struct UiFonts {
 impl UiFonts {
     pub(crate) fn new(dpi: i32) -> Self {
         let face = fonts::active_face();
+        let base_w = u32::from(fonts::active_weight());
+        let strong_w = match base_w {
+            ..=350 => 500,
+            351..=450 => 600,
+            451..=550 => 700,
+            _ => 800,
+        };
         let make = |pt: i32, weight: u32| -> HFONT {
             // SAFETY: `face` 为当前激活的 UTF-8 字体族名，句柄归本结构体独占管理。
             unsafe {
@@ -87,10 +94,10 @@ impl UiFonts {
             }
         };
         Self {
-            body: make(13, FW_NORMAL.0),
-            semibold: make(13, FW_SEMIBOLD.0),
-            section: make(12, FW_SEMIBOLD.0),
-            caption: make(12, FW_NORMAL.0),
+            body: make(13, base_w),
+            semibold: make(13, strong_w),
+            section: make(12, strong_w),
+            caption: make(12, base_w),
         }
     }
 

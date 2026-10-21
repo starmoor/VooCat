@@ -118,6 +118,7 @@ fn menu_layout_hit_test_step_and_edge_placement() {
             scale: 2.0,
             theme: &SEQUOIA,
             style,
+            embolden: 0.0,
         },
     )
     .expect("渲染菜单");
@@ -127,7 +128,7 @@ fn menu_layout_hit_test_step_and_edge_placement() {
 }
 
 #[test]
-fn menu_font_size_scales_line_height_and_alpha_avoids_shadow_bleed() {
+fn menu_font_size_keeps_panel_size_stable_and_alpha_avoids_shadow_bleed() {
     let Ok(font) = Font::load_system() else {
         return;
     };
@@ -149,10 +150,16 @@ fn menu_font_size_scales_line_height_and_alpha_avoids_shadow_bleed() {
             font_size: 19.5,
         },
     );
-    assert_eq!(small.item_h, 20.0);
+    assert_eq!(small.font_size, 10.0);
+    assert_eq!(base.font_size, 13.0);
+    assert_eq!(big.font_size, 19.5);
+    assert_eq!(small.item_h, 26.0);
     assert_eq!(base.item_h, 26.0);
-    assert_eq!(big.item_h, 39.0);
-    assert!(small.panel.h < base.panel.h && base.panel.h < big.panel.h);
+    assert_eq!(big.item_h, 26.0);
+    assert_eq!(small.panel.h, base.panel.h);
+    assert_eq!(big.panel.h, base.panel.h);
+    assert_eq!(small.panel.w, base.panel.w);
+    assert_eq!(big.panel.w, base.panel.w);
 
     let style = MenuStyle {
         bg_alpha: 140,
@@ -168,6 +175,7 @@ fn menu_font_size_scales_line_height_and_alpha_avoids_shadow_bleed() {
             scale: 1.0,
             theme: &SEQUOIA,
             style,
+            embolden: 0.0,
         },
     )
     .expect("渲染半透明菜单");
@@ -274,4 +282,55 @@ fn open_owned_enforces_limit_type_and_isolation() {
         let font = font.expect("读入受限字体副本");
         assert!(text::layout(&font, 12.0, "A", 100.0).width > 0.0);
     }
+}
+
+#[test]
+fn draw_weighted_matches_draw_at_zero_and_thickens_without_vertical_bleed() {
+    let Ok(font) = Font::load_system() else {
+        return;
+    };
+    let laid = text::layout(&font, 14.0, "设置", 200.0);
+    let mut base = crate::canvas::Canvas::new(128, 64, 1.0).unwrap();
+    text::draw(
+        &mut base,
+        &font,
+        &laid,
+        (12.0, 12.0),
+        tiny_skia::Color::BLACK,
+    );
+    let base_f = base.into_frame();
+
+    let mut zero = crate::canvas::Canvas::new(128, 64, 1.0).unwrap();
+    text::draw_weighted(
+        &mut zero,
+        &font,
+        &laid,
+        (12.0, 12.0),
+        tiny_skia::Color::BLACK,
+        0.0,
+    );
+    assert_eq!(zero.into_frame().rgba, base_f.rgba);
+
+    let mut bold = crate::canvas::Canvas::new(128, 64, 1.0).unwrap();
+    text::draw_weighted(
+        &mut bold,
+        &font,
+        &laid,
+        (12.0, 12.0),
+        tiny_skia::Color::BLACK,
+        0.75,
+    );
+    let bold_f = bold.into_frame();
+    let sum_a = |f: &crate::frame::Frame| -> u64 {
+        f.rgba
+            .iter()
+            .skip(3)
+            .step_by(4)
+            .map(|&a| u64::from(a))
+            .sum()
+    };
+    assert!(sum_a(&bold_f) > sum_a(&base_f));
+    let (_, bt, _, bb) = base_f.opaque_bounds().unwrap();
+    let (_, wt, _, wb) = bold_f.opaque_bounds().unwrap();
+    assert_eq!((bt, bb), (wt, wb));
 }

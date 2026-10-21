@@ -49,7 +49,7 @@ const CLIENT_H_LOGICAL: i32 = 676;
 const MIN_CLIENT_H_LOGICAL: i32 = 360;
 pub(super) const LOG_H_LOGICAL: i32 = 116;
 pub(super) const FOOTER_H_LOGICAL: i32 = 48;
-pub(super) const CONTENT_H_LOGICAL: i32 = 724;
+pub(super) const CONTENT_H_LOGICAL: i32 = 752;
 
 pub(super) const WM_GETTEXTLENGTH_MSG: u32 = 0x000E;
 pub(super) const WM_COPY_MSG: u32 = 0x0301;

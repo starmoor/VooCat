@@ -132,21 +132,28 @@ fn read_registry_fonts_from(root: HKEY, from_hklm: bool, base_dir: &Path, out: &
     }
 }
 
-pub(super) fn match_registry_font(family: &str, entries: &[RegFont]) -> Option<(PathBuf, bool)> {
+/// 按目标字重（300..=700）在注册表字体中匹配最接近的文件。
+/// 返回 `(路径, 是否来自 HKLM, 是否命中真实目标字重)`。
+pub(super) fn match_registry_font_for_weight(
+    family: &str,
+    target_weight: u16,
+    entries: &[RegFont],
+) -> Option<(PathBuf, bool, bool)> {
     let needle = family.to_ascii_lowercase();
-    let mut best: Option<(i32, &RegFont)> = None;
+    let mut best: Option<(i32, bool, &RegFont)> = None;
     for entry in entries {
-        let Some(score) = score_font_name(&needle, &entry.name) else {
+        let Some((score, exact)) = score_font_name_for_weight(&needle, &entry.name, target_weight)
+        else {
             continue;
         };
         if !entry.path.is_file() {
             continue;
         }
-        if best.is_none_or(|(bs, _)| score > bs) {
-            best = Some((score, entry));
+        if best.is_none_or(|(bs, _, _)| score > bs) {
+            best = Some((score, exact, entry));
         }
     }
-    best.map(|(_, e)| (e.path.clone(), e.from_hklm))
+    best.map(|(_, exact, e)| (e.path.clone(), e.from_hklm, exact))
 }
 
 fn expand_known_env(raw: &str) -> String {
@@ -166,16 +173,24 @@ fn expand_known_env(raw: &str) -> String {
     raw.to_string()
 }
 
-fn score_font_name(needle_lower: &str, reg_name: &str) -> Option<i32> {
+fn score_font_name_for_weight(
+    needle_lower: &str,
+    reg_name: &str,
+    target_weight: u16,
+) -> Option<(i32, bool)> {
     let lower = reg_name.to_ascii_lowercase();
     let clean = lower.split('(').next().unwrap_or(&lower).trim();
     clean
         .split('&')
-        .filter_map(|part| score_single_face(needle_lower, part.trim()))
-        .max()
+        .filter_map(|part| score_single_face_for_weight(needle_lower, part.trim(), target_weight))
+        .max_by_key(|(score, _)| *score)
 }
 
-fn score_single_face(needle_lower: &str, clean: &str) -> Option<i32> {
+fn score_single_face_for_weight(
+    needle_lower: &str,
+    clean: &str,
+    target_weight: u16,
+) -> Option<(i32, bool)> {
     if !clean.starts_with(needle_lower) {
         return None;
     }
@@ -183,23 +198,106 @@ fn score_single_face(needle_lower: &str, clean: &str) -> Option<i32> {
     if !rest.is_empty() && !clean[needle_lower.len()..].starts_with([' ', '-']) {
         return None;
     }
-    let mut score = if rest.is_empty() || rest == "regular" || rest == "normal" {
-        100
-    } else if rest.contains("regular") || rest.contains("normal") {
-        70
-    } else {
-        40
-    };
-    const PENALTIES: [&str; 12] = [
-        "bold", "italic", "oblique", "light", "thin", "hairline", "medium", "black", "heavy",
-        "semi", "demi", "mono",
-    ];
-    for kw in PENALTIES {
-        if rest.contains(kw) {
-            score -= 30;
-        }
+    let penalized = ["italic", "oblique", "mono", "condensed", "narrow"]
+        .iter()
+        .any(|kw| rest.contains(kw));
+    let face_weight = infer_weight_from_suffix(rest);
+    let diff = (i32::from(face_weight) - i32::from(target_weight)).abs();
+    let mut score = 100 - diff / 5;
+    if target_weight == 400 && (rest.is_empty() || rest == "regular" || rest == "normal") {
+        score += 5;
     }
-    Some(score)
+    if penalized {
+        score -= 120;
+    }
+    let exact = !penalized
+        && if target_weight >= 500 {
+            face_weight >= 500 && diff <= 100
+        } else {
+            diff <= 100
+        };
+    Some((score, exact))
+}
+
+fn infer_weight_from_suffix(rest: &str) -> u16 {
+    if rest.contains("extralight") || rest.contains("ultralight") {
+        250
+    } else if rest.contains("thin") || rest.contains("hairline") {
+        200
+    } else if rest.contains("light") {
+        300
+    } else if rest.contains("semibold")
+        || rest.contains("demibold")
+        || rest.contains("semi")
+        || rest.contains("demi")
+    {
+        600
+    } else if rest.contains("extrabold")
+        || rest.contains("ultrabold")
+        || rest.contains("black")
+        || rest.contains("heavy")
+    {
+        800
+    } else if rest.contains("bold") {
+        700
+    } else if rest.contains("medium") {
+        500
+    } else {
+        400
+    }
+}
+
+pub(super) const CANDIDATE_FAMILIES: [&str; 15] = [
+    "PingFang SC",
+    "SF Pro",
+    "MiSans",
+    "HarmonyOS Sans SC",
+    "Noto Sans SC",
+    "Source Han Sans SC",
+    "IBM Plex Sans SC",
+    "LXGW Neo XiHei",
+    "OPPOSans",
+    "Alibaba PuHuiTi",
+    "Sarasa UI SC",
+    "DengXian",
+    "Microsoft JhengHei UI",
+    "Segoe UI Variable",
+    "Segoe UI",
+];
+
+pub(super) fn custom_font_dirs() -> Vec<PathBuf> {
+    let mut dirs = Vec::new();
+    let mut seen = std::collections::HashSet::new();
+    let mut push_dir = |dir: PathBuf| {
+        let key = fs::canonicalize(&dir)
+            .unwrap_or_else(|_| dir.clone())
+            .to_string_lossy()
+            .to_ascii_lowercase();
+        if seen.insert(key) {
+            dirs.push(dir);
+        }
+    };
+    if let Ok(app_dirs) = whisker_core::paths::AppDirs::detect() {
+        push_dir(app_dirs.home.join("fonts"));
+    }
+    if let Ok(exe) = env::current_exe()
+        && let Some(parent) = exe.parent()
+    {
+        push_dir(parent.join("fonts"));
+    }
+    dirs
+}
+
+pub(super) fn synthetic_embolden(weight: u16, exact_matched: bool) -> f32 {
+    if exact_matched || weight <= 400 {
+        0.0
+    } else if weight <= 550 {
+        0.35
+    } else if weight <= 650 {
+        0.62
+    } else {
+        0.88
+    }
 }
 
 #[cfg(test)]
@@ -207,14 +305,45 @@ mod tests {
     use super::*;
 
     #[test]
-    fn score_prefers_regular_over_bold_and_matches_ttc_compound() {
-        let regular = score_font_name("noto sans sc", "Noto Sans SC Regular (TrueType)").unwrap();
-        let bold = score_font_name("noto sans sc", "Noto Sans SC Bold (TrueType)").unwrap();
-        let ttc =
-            score_font_name("noto sans sc", "Noto Sans JP & Noto Sans SC (TrueType)").unwrap();
-        assert!(regular > bold);
-        assert_eq!(ttc, 100);
-        assert!(score_font_name("noto sans sc", "Noto Sans SCExtra (TrueType)").is_none());
+    fn score_prefers_requested_weight_and_matches_ttc_compound() {
+        let regular =
+            score_font_name_for_weight("noto sans sc", "Noto Sans SC Regular (TrueType)", 400)
+                .unwrap();
+        let bold_for_reg =
+            score_font_name_for_weight("noto sans sc", "Noto Sans SC Bold (TrueType)", 400)
+                .unwrap();
+        let bold_for_bold =
+            score_font_name_for_weight("noto sans sc", "Noto Sans SC Bold (TrueType)", 700)
+                .unwrap();
+        let reg_for_bold =
+            score_font_name_for_weight("noto sans sc", "Noto Sans SC Regular (TrueType)", 700)
+                .unwrap();
+        assert!(regular.0 > bold_for_reg.0 && regular.1);
+        assert!(bold_for_bold.0 > reg_for_bold.0 && bold_for_bold.1 && !reg_for_bold.1);
+
+        let msyh_light = score_font_name_for_weight(
+            "microsoft yahei ui",
+            "Microsoft YaHei Light & Microsoft YaHei UI Light (TrueType)",
+            300,
+        )
+        .unwrap();
+        let msyh_bold = score_font_name_for_weight(
+            "microsoft yahei ui",
+            "Microsoft YaHei Bold & Microsoft YaHei UI Bold (TrueType)",
+            700,
+        )
+        .unwrap();
+        assert_eq!(msyh_light, (100, true));
+        assert_eq!(msyh_bold, (100, true));
+
+        let deng_bold =
+            score_font_name_for_weight("dengxian", "DengXian Bold (TrueType)", 700).unwrap();
+        assert_eq!(deng_bold, (100, true));
+
+        assert!(
+            score_font_name_for_weight("noto sans sc", "Noto Sans SCExtra (TrueType)", 400)
+                .is_none()
+        );
     }
 
     #[test]

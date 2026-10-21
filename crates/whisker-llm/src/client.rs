@@ -179,7 +179,7 @@ impl Client {
             .map_err(|e| e.redacted(key))
     }
 
-    /// 读 SSE 流直到结束。拆出来是为了能用一段假流测试。
+    /// 读 SSE 流直到结束；若服务端返回 HTTP 200 非流式 JSON（正文或错误）也兼容解析。
     pub(crate) fn read_stream(
         &self,
         mut reader: impl BufRead,
@@ -190,15 +190,20 @@ impl Client {
         let mut usage = None;
         let mut budget = MAX_STREAM_BYTES;
         let mut line = String::new();
+        let mut saw_sse_data = false;
+        let mut non_sse_body = String::new();
         while read_line(&mut reader, &mut line, &mut budget)? > 0 {
-            // 用量跟在最后一个数据块里，解析器不关心它。
-            if let Some(value) = line
-                .strip_prefix("data:")
-                .filter(|d| d.contains("\"usage\""))
-                .and_then(|d| serde_json::from_str::<Value>(d.trim()).ok())
-                && let Some(found) = value.get("usage").filter(|u| !u.is_null())
-            {
-                usage = Some(found.clone());
+            if let Some(raw_data) = line.strip_prefix("data:") {
+                saw_sse_data = true;
+                // 用量跟在最后一个数据块里，解析器不关心它。
+                if raw_data.contains("\"usage\"")
+                    && let Ok(value) = serde_json::from_str::<Value>(raw_data.trim())
+                    && let Some(found) = value.get("usage").filter(|u| !u.is_null())
+                {
+                    usage = Some(found.clone());
+                }
+            } else {
+                collect_non_sse_line(&line, &mut non_sse_body);
             }
             for piece in parser.feed(&line) {
                 let event = match piece {
@@ -217,6 +222,9 @@ impl Client {
             if !keep_going || parser.is_done() {
                 break;
             }
+        }
+        if !saw_sse_data {
+            return finish_non_sse(parser, &non_sse_body, on_event);
         }
         let StreamResult {
             content,
@@ -272,6 +280,71 @@ impl Client {
         let outcome = self.chat(provider, &[Message::user("回复一个字：好")], &[], |_| false)?;
         ping_ok(outcome, &provider.model)
     }
+}
+
+/// 收集非 SSE 行（跳过空行与 SSE 控制行），用于在整条流不含 `data:` 时识别非流式 JSON 或错误页。
+fn collect_non_sse_line(line: &str, out: &mut String) {
+    let trimmed = line.trim();
+    let is_sse_meta = trimmed.is_empty()
+        || trimmed.starts_with(':')
+        || trimmed.starts_with("event:")
+        || trimmed.starts_with("id:")
+        || trimmed.starts_with("retry:");
+    if is_sse_meta || out.len() >= MAX_ERROR_BODY_BYTES {
+        return;
+    }
+    if !out.is_empty() {
+        out.push('\n');
+    }
+    let remain = MAX_ERROR_BODY_BYTES.saturating_sub(out.len());
+    let take = trimmed
+        .char_indices()
+        .take_while(|&(i, c)| i + c.len_utf8() <= remain)
+        .last()
+        .map(|(i, c)| i + c.len_utf8())
+        .unwrap_or(0);
+    out.push_str(&trimmed[..take]);
+}
+
+/// 处理 HTTP 200 但未出现任何 `data:` 行的响应：兼容非流式 JSON，识别内嵌错误与空包。
+fn finish_non_sse(
+    mut parser: SseParser,
+    body: &str,
+    on_event: &mut dyn FnMut(StreamEvent) -> bool,
+) -> Result<ChatOutcome, LlmError> {
+    let trimmed = body.trim();
+    if trimmed.is_empty() {
+        return Err(LlmError::Stream("服务端返回空响应".into()));
+    }
+    let value = serde_json::from_str::<Value>(trimmed)
+        .map_err(|_| LlmError::Stream(format!("响应不是 SSE 流：{}", extract_error(trimmed))))?;
+    let usage = value.get("usage").filter(|u| !u.is_null()).cloned();
+    let mut keep_going = true;
+    for piece in parser.feed_value(&value) {
+        let event = match piece {
+            Piece::Error(message) => return Err(LlmError::Stream(message)),
+            Piece::Text(text) => StreamEvent::Text(text),
+            Piece::Reasoning(text) => StreamEvent::Reasoning(text),
+            Piece::Tool(call) => StreamEvent::Tool(call),
+        };
+        if keep_going {
+            keep_going = on_event(event);
+        }
+    }
+    let result = parser.finish();
+    if result.content.is_empty() && result.reasoning.is_empty() && result.tool_calls.is_empty() {
+        return Err(LlmError::Stream(format!(
+            "非流式响应无有效内容：{}",
+            extract_error(trimmed)
+        )));
+    }
+    Ok(ChatOutcome {
+        content: result.content,
+        reasoning: result.reasoning,
+        tool_calls: result.tool_calls,
+        finish_reason: result.finish_reason,
+        usage,
+    })
 }
 
 /// ping 的判定：一片内容都没有就不算通。空着回来的流和通了没法分，调用方会误以为 key 没问题。

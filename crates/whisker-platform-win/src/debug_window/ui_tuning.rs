@@ -1,4 +1,4 @@
-//! 调试窗口临时 UI 调参区块（纯内存状态，不写入 `AppSettings`）：字体方案 A 切换与右键菜单不透明度/字号调节。
+//! 调试窗口临时 UI 调参区块（纯内存状态，不写入 `AppSettings`）：字体方案 A、UI 字重与右键菜单不透明度/字号调节。
 
 use std::cell::RefCell;
 
@@ -40,6 +40,7 @@ const ID_UI_SIZE_VAL: i32 = 4506;
 const ID_UI_SIZE_INC: i32 = 4507;
 const ID_UI_RESET: i32 = 4508;
 pub(super) const ID_UI_THEME_STATUS: i32 = 4509;
+const ID_UI_WEIGHT_COMBO: i32 = 4510;
 
 const CB_RESETCONTENT_MSG: u32 = 0x014B;
 const SS_CENTER_VAL: u32 = 0x0001;
@@ -55,6 +56,7 @@ const SIZE_STEP: f32 = 0.5;
 #[derive(Clone, Copy, Default)]
 pub(super) struct UiTuningCtrls {
     pub font_combo: HWND,
+    pub weight_combo: HWND,
     pub alpha_val: HWND,
     pub size_val: HWND,
     pub theme_status: HWND,
@@ -190,16 +192,48 @@ pub(super) unsafe fn build(
         );
         ctx.btn(body, "+", (830, 663, 24, 22), ID_UI_SIZE_INC);
 
+        ctx.static_text(body, "UI 字重", SS_CENTERIMAGE_VAL, (20, 692, 48, 20), 0);
+        let weight_spec = ChildSpec {
+            class: "COMBOBOX",
+            text: "",
+            style: WINDOW_STYLE(
+                WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | WS_VSCROLL.0 | CBS_DROPDOWNLIST as u32,
+            ),
+            x: 70,
+            y: 691,
+            w: 118,
+            h: 160,
+            id: ID_UI_WEIGHT_COMBO,
+        };
+        let weight_combo = spawn_child(pane, inst, body, dpi, &weight_spec);
+        for &(_, label) in &fonts::WEIGHT_STEPS {
+            let wide = to_wide(label);
+            SendMessageW(
+                weight_combo,
+                CB_ADDSTRING_MSG,
+                Some(WPARAM(0)),
+                Some(LPARAM(wide.as_ptr() as isize)),
+            );
+        }
         ctx.static_text(
             body,
-            "字体扫描系统候选与 %VOOCAT_HOME%\\fonts\\（FR_PRIVATE，系统目录 mmap / 用户目录安全读入），不改气泡 app.font；菜单仅调纯 alpha。",
+            "实时作用于全部 Win32 控件与自绘菜单（优先匹配真实字重文件，单文件字体自动轻度合成加粗）",
+            SS_CENTERIMAGE_VAL,
+            (196, 692, 688, 20),
+            ID_HINT,
+        );
+
+        ctx.static_text(
+            body,
+            "字体扫描系统候选、%APPDATA%\\VooCat\\fonts\\（或 VOOCAT_HOME）与程序旁 fonts\\（不改气泡 app.font）；菜单字号仅调文字大小。",
             0,
-            (20, 691, 864, 16),
+            (20, 719, 864, 16),
             ID_HINT,
         );
 
         let ctrls = UiTuningCtrls {
             font_combo,
+            weight_combo,
             alpha_val,
             size_val,
             theme_status,
@@ -244,6 +278,13 @@ unsafe fn sync_labels(c: &UiTuningCtrls) {
     let st = menu_style();
     let pct = (u32::from(st.bg_alpha) * 100 + 127) / 255;
     unsafe {
+        if !c.weight_combo.is_invalid() {
+            let idx = fonts::active_weight_index();
+            let cur = SendMessageW(c.weight_combo, CB_GETCURSEL_MSG, None, None).0;
+            if cur != idx as isize {
+                SendMessageW(c.weight_combo, CB_SETCURSEL_MSG, Some(WPARAM(idx)), None);
+            }
+        }
         set_text_if_changed(c.alpha_val, &format!("{}/255 ({pct}%)", st.bg_alpha));
         set_text_if_changed(c.size_val, &format!("{:.1} px", st.font_size));
         set_text_if_changed(
@@ -266,7 +307,7 @@ pub(super) fn sync_on_show() {
 
 /// 处理临时 UI 调参区块的 `WM_COMMAND`；命中本区块控件 ID 时返回 `true`。
 pub(super) unsafe fn handle_command(id: i32, notify: u32) -> bool {
-    if !(ID_UI_FONT_COMBO..=ID_UI_RESET).contains(&id) {
+    if !(ID_UI_FONT_COMBO..=ID_UI_WEIGHT_COMBO).contains(&id) {
         return false;
     }
     if SYNCING.try_with(|c| c.get()).unwrap_or(false) {
@@ -299,6 +340,17 @@ pub(super) unsafe fn handle_command(id: i32, notify: u32) -> bool {
                     set_text_if_changed(feedback, &msg);
                 },
             }
+        }
+        return true;
+    }
+    if id == ID_UI_WEIGHT_COMBO && notify == CBN_SELCHANGE {
+        let cur = unsafe { SendMessageW(c.weight_combo, CB_GETCURSEL_MSG, None, None).0 };
+        if let Some(&(weight, _)) = usize::try_from(cur)
+            .ok()
+            .and_then(|idx| fonts::WEIGHT_STEPS.get(idx))
+        {
+            let msg = fonts::set_weight(weight);
+            unsafe { set_text_if_changed(feedback, &msg) };
         }
         return true;
     }
@@ -348,7 +400,7 @@ pub(super) unsafe fn handle_command(id: i32, notify: u32) -> bool {
                 sync_labels(&c);
                 set_text_if_changed(
                     feedback,
-                    &format!("已更新菜单字号：{next_size:.1} px（行高同步缩放）"),
+                    &format!("已更新菜单字号：{next_size:.1} px（菜单面板尺寸保持稳定）"),
                 );
             }
         }
@@ -357,8 +409,14 @@ pub(super) unsafe fn handle_command(id: i32, notify: u32) -> bool {
             fonts::reset_default();
             unsafe {
                 SendMessageW(c.font_combo, CB_SETCURSEL_MSG, Some(WPARAM(0)), None);
+                SendMessageW(
+                    c.weight_combo,
+                    CB_SETCURSEL_MSG,
+                    Some(WPARAM(fonts::DEFAULT_WEIGHT_INDEX)),
+                    None,
+                );
                 sync_labels(&c);
-                set_text_if_changed(feedback, "已恢复默认 UI 字体与菜单参数");
+                set_text_if_changed(feedback, "已恢复默认 UI 字体、字重与菜单参数");
             }
         }
         _ => {}

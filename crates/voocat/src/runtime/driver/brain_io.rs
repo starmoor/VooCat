@@ -37,11 +37,11 @@ impl App {
         let Some(brain) = self.brain.as_ref() else {
             return (
                 false,
-                "未配置大模型（可在「设置」里开启并填写 API Key）".to_string(),
+                "未配置大模型（可在「设置」里开启并填写 API Key）".into(),
             );
         };
         if brain.pending_count() > 0 {
-            (true, "正在想上一句，稍等一下…".to_string())
+            (true, "正在想上一句，稍等一下…".into())
         } else {
             (
                 false,
@@ -224,6 +224,17 @@ impl App {
             brain::Ask::Chat { text: user } => {
                 // 空文本且没调任何工具时不算有效恢复，不把“接通了”与“走神了”拼在一起。
                 if text.is_empty() {
+                    let (fin, raw_c, reas_c, tools) = (
+                        result.finish_reason.as_str(),
+                        result.content.chars().count(),
+                        result.reasoning.chars().count(),
+                        result.tool_calls.len(),
+                    );
+                    let fin = if fin.is_empty() { "-" } else { fin };
+                    self.logger.warn(
+                        "llm",
+                        &format!("聊天回复正文为空：finish_reason={fin} raw_content_chars={raw_c} reasoning_chars={reas_c} tool_calls={tools}"),
+                    );
                     let reply = if !result.tool_calls.is_empty()
                         && let Some(recovered) = self.llm_fail.on_success()
                     {
@@ -513,22 +524,17 @@ mod tests {
         let (mut app, _) = rt_tests::app(rt_tests::monitors(), Point::new(120, 240), None);
         app.platform = plat.clone();
         app.open_quick_chat();
-        assert_eq!(plat.0.lock().unwrap().opens.len(), 1);
-        assert_eq!(plat.0.lock().unwrap().opens[0].0, app.world.pos);
-
         plat.0.lock().unwrap().queued =
             vec!["   ".into(), "喵".repeat(MAX_CHAT_CHARS + 1), "早安".into()];
         app.poll_quick_chat();
-        {
-            let log = plat.0.lock().unwrap();
-            assert_eq!(log.updates.len(), 3);
-            assert!(log.updates[1].1.contains("最多") && log.updates[2].1.contains("没配大模型"));
-        }
+        let log = plat.0.lock().unwrap();
+        assert_eq!((log.opens.len(), log.opens[0].0), (1, app.world.pos));
+        assert!(log.updates.len() == 3 && log.updates[1].1.contains("最多"));
+        assert!(log.updates[2].1.contains("没配大模型"));
+        drop(log);
         app.exit_code = Some(0);
         app.open_quick_chat();
-        assert_eq!(plat.0.lock().unwrap().opens.len(), 1);
-        assert!(plat.0.lock().unwrap().closes >= 1);
-
+        assert!(plat.0.lock().unwrap().opens.len() == 1 && plat.0.lock().unwrap().closes >= 1);
         app.exit_code = None;
         app.feed(vec![Event::OnboardStart {
             act: whisker_core::onboard::OnboardAct::Package,
@@ -546,6 +552,7 @@ mod tests {
     fn double_click_opens_quick_chat_on_body_and_falls_back_when_blocked() {
         struct OneShot(Vec<UiEvent>);
         macro_rules! ok_fn {
+            (ref $(fn $n:ident(&self) -> $r:ty = $v:expr;)*) => { $(fn $n(&self) -> $r { $v })* };
             ($(fn $n:ident(&mut self $(, $a:ident: $t:ty)*) -> $r:ty = $v:expr;)*) => {
                 $(fn $n(&mut self $(, $a: $t)*) -> $r { $v })*
             };
@@ -554,14 +561,10 @@ mod tests {
             fn drain(&mut self) -> Vec<UiEvent> {
                 std::mem::take(&mut self.0)
             }
-            fn rect(&self) -> std::io::Result<whisker_core::geom::Rect> {
-                Ok(whisker_core::geom::Rect::new(0, 0, 192, 288))
-            }
-            fn dpi_scale(&self) -> f32 {
-                1.0
-            }
-            fn snapshot(&self) -> std::io::Result<Frame> {
-                Err(std::io::Error::other("mock"))
+            ok_fn! { ref
+                fn rect(&self) -> std::io::Result<whisker_core::geom::Rect> = Ok(whisker_core::geom::Rect::new(0, 0, 192, 288));
+                fn dpi_scale(&self) -> f32 = 1.0;
+                fn snapshot(&self) -> std::io::Result<Frame> = Err(std::io::Error::other("mock"));
             }
             ok_fn! {
                 fn pump(&mut self, _t: u32) -> bool = true;
