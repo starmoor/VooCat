@@ -14,8 +14,8 @@
 | `whisker-platform` | `crates/whisker-platform/src/` | 9 | 1052 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 41 | 12724 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 27 | 9344 | `lib.rs` |
-| `xtask` | `crates/xtask/src/` | 7 | 2085 | `main.rs` |
-| **合计** | - | **287** | **92609** | - |
+| `xtask` | `crates/xtask/src/` | 12 | 3325 | `main.rs` |
+| **合计** | - | **292** | **93849** | - |
 
 ## 源码索引
 
@@ -348,18 +348,23 @@
 | `ui/primitives.rs` | macOS 15 风格 UI 基础矢量图元：柔和多层投影、外扩镂空投影、分组卡片、细分隔线、输入框描边与勾选符号。 | 195 |
 | `ui/tests.rs` | Windows 专属 UI 主题、控件渲染与弹出菜单排版单元测试（可在 macOS 离线执行）。 | 390 |
 
-### xtask（7 个文件，2085 行）
+### xtask（12 个文件，3325 行）
 
 > 路径前缀：`crates/xtask/src/`
 
 | 文件 | 职责 | 行数 |
 |---|---|---:|
-| `main.rs` | 仓库工具：生成并校验 `docs/FILE_INDEX.md` 索引，并执行架构红线与文档引用静态校验。 | 409 |
+| `main.rs` | 仓库工具：生成并校验 `docs/FILE_INDEX.md` 索引、执行架构红线静态校验与渲染视觉回归快照对比。 | 411 |
 | `lint.rs` | 架构红线与文档引用静态校验：检查零外部依赖、内核纯度、分层方向、文档路径、子模块导航与路线图状态词。 | 413 |
 | `lint/docs.rs` | 文档引用完整性校验：检查 Markdown 行内反引号中的路径、花括号展开与 `.rs::symbol` 符号存在性。 | 237 |
 | `lint/scan.rs` | Rust 源码轻量词法裁剪：去除注释与字符串内容、跳过 `#[cfg(test)]` 项并提取 `crate::` 顶层引用。 | 312 |
 | `lint/tests.rs` | `xtask lint` 静态红线校验单元测试：覆盖全部 7 项规则的通过/拦截分支与词法边界。 | 254 |
 | `render.rs` | 内置资源摘要提取与 `docs/FILE_INDEX.md` Markdown 索引渲染。 | 277 |
+| `snapshots.rs` | 渲染视觉回归快照：批量调用 `voocat render` 生成代表性姿态帧，与基线 PNG 逐像素对比并输出差异掩码。 | 336 |
+| `snapshots/cases.rs` | 渲染视觉回归快照清单：覆盖基础站/坐/卧、R9e、R9f、头晕、气泡与探头裁剪等代表性帧。 | 82 |
+| `snapshots/diff.rs` | 渲染快照逐像素差异统计、阈值判定与高亮差异掩码图生成。 | 110 |
+| `snapshots/png.rs` | 纯标准库 8 位 PNG 编解码器（支持 RFC 1951 DEFLATE 解压、PNG 滤波还原与无损存储块编码）。 | 558 |
+| `snapshots/tests.rs` | `xtask snapshots` 离线确定性单元测试：覆盖 PNG 编解码、像素差异判定、掩码生成与 CLI 参数校验。 | 152 |
 | `tests.rs` | 仓库工具 `xtask` 单元测试：首行校验、模块树排序、资源摘要提取、转义、CRLF 拼接、符号链接跳过与参数解析。 | 183 |
 
 ## 内置资源与样例（8 个文件，183 行）
