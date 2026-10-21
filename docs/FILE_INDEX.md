@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 72 | 23262 | `main.rs` |
+| `voocat` | `crates/voocat/src/` | 72 | 23265 | `main.rs` |
 | `whisker-core` | `crates/whisker-core/src/` | 100 | 34132 | `lib.rs` |
-| `whisker-llm` | `crates/whisker-llm/src/` | 6 | 1477 | `lib.rs` |
+| `whisker-llm` | `crates/whisker-llm/src/` | 6 | 1662 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 23 | 6936 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 9 | 1052 | `lib.rs` |
-| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 41 | 11961 | `lib.rs` |
-| `whisker-render` | `crates/whisker-render/src/` | 26 | 8774 | `lib.rs` |
+| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 41 | 12626 | `lib.rs` |
+| `whisker-render` | `crates/whisker-render/src/` | 26 | 8858 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 7 | 2085 | `main.rs` |
-| **合计** | - | **284** | **89679** | - |
+| **合计** | - | **284** | **90616** | - |
 
 ## 源码索引
 
-### voocat（72 个文件，23262 行）
+### voocat（72 个文件，23265 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -66,7 +66,7 @@
 | `runtime/control/terrain.rs` | 脱敏桌面地形快照导出（`dump-terrain`）：白名单裁剪窗口字段并确保控制回复不超单行帧上限。 | 305 |
 | `runtime/control/tests.rs` | 控制协议解析与分发的单元测试。 | 316 |
 | `runtime/driver.rs` | 驱动：窗口事件翻成内核事件，内核效果交给平台执行。运行时的“手脚”。 | 532 |
-| `runtime/driver/brain_io.rs` | 运行时大模型回包处理、工具调用与后台工作线程轮询方法。 | 596 |
+| `runtime/driver/brain_io.rs` | 运行时大模型回包处理、工具调用与后台工作线程轮询方法。 | 599 |
 | `runtime/driver/debug.rs` | 运行时调试面板的快照组装、4Hz 推送与双向编辑/动作触发轮询。 | 414 |
 | `runtime/driver/layout.rs` | 运行时显示器热插拔重排、档案读写与提醒重载驱动方法。 | 173 |
 | `runtime/driver/onboard.rs` | 运行时首次开箱输入窗轮询、提交与状态同步方法。 | 169 |
@@ -205,18 +205,18 @@
 | `world/tests/window_pass_dead_end.rs` | 窗后穿行无出口死胡同集群、默认值、退出露出与副窗跟踪的集成测试。 | 458 |
 | `world/tick.rs` | `World` 的单拍推进：更新开箱、捂眼、行为、朝向、注视、落地特效与骨骼惯性混合。 | 197 |
 
-### whisker-llm（6 个文件，1477 行）
+### whisker-llm（6 个文件，1662 行）
 
 > 路径前缀：`crates/whisker-llm/src/`
 
 | 文件 | 职责 | 行数 |
 |---|---|---:|
 | `lib.rs` | 大模型接入：OpenAI 兼容的 chat/completions，流式，带工具调用。预设 DeepSeek 与 GLM 两家。 | 11 |
-| `client.rs` | HTTP 客户端：发请求，读流，把增量交给回调。阻塞式，放在工作线程上跑。 | 368 |
-| `client/tests.rs` | HTTP 客户端的测试：一段段假流，加上本机回环上的假服务。都不碰外网。 | 474 |
+| `client.rs` | HTTP 客户端：发请求，读流，把增量交给回调。阻塞式，放在工作线程上跑。 | 441 |
+| `client/tests.rs` | HTTP 客户端的测试：一段段假流，加上本机回环上的假服务。都不碰外网。 | 520 |
 | `message.rs` | 对话消息与工具定义。字段名与 OpenAI 的格式一致，序列化后直接进请求体。 | 167 |
 | `provider.rs` | 服务商预设与配置。统一按 OpenAI 兼容格式说话，差别只在地址、模型与几个开关。 | 216 |
-| `sse.rs` | SSE 流的解析：把一行行 `data:` 攒成文字、推理与工具调用。 | 241 |
+| `sse.rs` | SSE 流的解析：把一行行 `data:` 攒成文字、推理与工具调用。 | 307 |
 
 ### whisker-mod（23 个文件，6936 行）
 
@@ -264,7 +264,7 @@
 | `settings.rs` | 设置面板的数据契约：运行时组装当前视图交给平台层展示，用户确认后把改动交回运行时落盘。 | 94 |
 | `surface.rs` | Surface：宠物窗口的抽象。运行时只认这个 trait，Windows 与 macOS 各自实现。 | 104 |
 
-### whisker-platform-win（41 个文件，11961 行）
+### whisker-platform-win（41 个文件，12626 行）
 
 > 路径前缀：`crates/whisker-platform-win/src/`
 
@@ -279,7 +279,7 @@
 | `debug_window/layout.rs` | 调试窗口的三栏 DPI 缩放控件构建与受 `SYNCING` 保护的只读快照同步。 | 591 |
 | `debug_window/paint.rs` | 调试窗口的 macOS 15 分组卡片几何、滚动偏移背景绘制、焦点环与控件着色辅助。 | 335 |
 | `debug_window/scroll.rs` | 调试窗口的垂直滚动子视口：管理滚动条范围、滚轮与拖动滚动、下拉框展开保护以及固定底栏重排。 | 406 |
-| `debug_window/ui_tuning.rs` | 调试窗口临时 UI 调参区块（纯内存状态，不写入 `AppSettings`）：字体方案 A 切换与右键菜单不透明度/字号调节。 | 410 |
+| `debug_window/ui_tuning.rs` | 调试窗口临时 UI 调参区块（纯内存状态，不写入 `AppSettings`）：字体方案 A、UI 字重与右键菜单不透明度/字号调节。 | 468 |
 | `desktop.rs` | 可见顶层窗口的显式 Z 序快照与单窗瞬时状态查询，供单向平台地形、遮挡减法与快通道随窗跟踪使用。 | 226 |
 | `focus.rs` | 前台窗口与布局变化监测：用 WinEvent 钩子监听焦点切换、最小化、拖放结束与前台最大化/全屏变化，不轮询。 | 406 |
 | `hooks.rs` | 全局输入钩子：低级鼠标与键盘。只统计活动量，不记键码也不记内容。 | 115 |
@@ -300,19 +300,19 @@
 | `settings_dialog/handlers.rs` | 设置面板的消息分发、自绘背景、焦点环、DPI 切换与提醒/实例操作辅助函数。 | 333 |
 | `timezone.rs` | 本地时区：按给定墙钟时刻算偏移，夏令时交给系统，不自己维护时区表。 | 48 |
 | `tray.rs` | 系统托盘图标：挂在宠物窗口句柄上，右键弹托盘菜单、双击开设置，资源管理器重启后自动补挂。 | 142 |
-| `ui.rs` | Windows 共享 macOS 15 风格 UI 基础设施：Per-Monitor DPI 缩放、目标显示器工作区、主题/字体缓存与 DWM 窗口外观。 | 577 |
-| `ui/fonts.rs` | Windows UI 字体方案 A（纯内存临时切换）：扫描系统候选字体与 `%VOOCAT_HOME%\fonts\`，经 `FR_PRIVATE` 与系统目录 `mmap` / 用户目录受限读入实时切换。 | 430 |
-| `ui/fonts/registry.rs` | Windows 字体注册表扫描、系统字体目录规范化校验与族名匹配打分辅助。 | 227 |
-| `ui/menu.rs` | macOS 15 风格自绘分层弹出菜单：替代复古 `TrackPopupMenuEx`，支持 Per-Monitor DPI、悬停胶囊与键盘导航。 | 488 |
+| `ui.rs` | Windows 共享 macOS 15 风格 UI 基础设施：Per-Monitor DPI 缩放、目标显示器工作区、主题/字体缓存与 DWM 窗口外观。 | 584 |
+| `ui/fonts.rs` | Windows UI 字体方案 A（纯内存临时切换）：扫描苹果风系统候选字体、`AppDirs` 字体目录与程序旁 `fonts\`，支持实时字重调节与大体积 TTC 简体选面。 | 596 |
+| `ui/fonts/registry.rs` | Windows 字体注册表扫描、系统字体目录规范化校验与族名匹配打分辅助。 | 356 |
+| `ui/menu.rs` | macOS 15 风格自绘分层弹出菜单：替代复古 `TrackPopupMenuEx`，支持 Per-Monitor DPI、悬停胶囊与键盘导航。 | 490 |
 | `ui/segmented.rs` | macOS 15 风格自定义分段控件（`VooCatSegmented`）：凹槽轨道 + 悬浮白色选中胶囊。 | 402 |
-| `ui/sfnt.rs` | 纯 Rust 轻量 SFNT/TTC 字体 `name` 表解析器，用于读取 `%VOOCAT_HOME%\fonts\` 族名与 TTC 字面索引。 | 167 |
+| `ui/sfnt.rs` | 纯 Rust 轻量 SFNT/TTC 字体 `name`/`OS/2` 表解析器，用于读取自定义字体族名并按简体中文与目标字重选择 TTC 字面索引。 | 470 |
 | `ui/theme.rs` | Windows 系统浅色/深色主题检测、注册表读取、`WM_SETTINGCHANGE` 监听与 `DarkMode_Explorer` 控件主题切换。 | 320 |
 | `ui/widgets.rs` | 自绘 `BS_OWNERDRAW` 控件子类化：将 Win32 按钮与开关渲染为 macOS 15 风格并叠加 ClearType 文字。 | 327 |
 | `window.rs` | 宠物窗口：分层、置顶、不进任务栏、不抢焦点的无边框窗口，逐像素 alpha 经 UpdateLayeredWindow 上屏。 | 472 |
 | `window/pump.rs` | 宠物窗口的 Win32 消息过程、高精度帧定时器、消息泵与线程本地收件箱。 | 246 |
 | `window/surface.rs` | 宠物窗口的 Win32 窗口类注册、DIB 位图创建与 `Surface` trait 实现。 | 115 |
 
-### whisker-render（26 个文件，8774 行）
+### whisker-render（26 个文件，8858 行）
 
 > 路径前缀：`crates/whisker-render/src/`
 
@@ -338,12 +338,12 @@
 | `stage_prop.rs` | 统一舞台道具渲染器：按 `BehindCat` / `Mid` / `InFrontOfCat` 三层绘制日常道具与开箱道具。 | 470 |
 | `stage_prop/blanket.rs` | 踩奶软垫毛毯道具渲染：柔软折叠格纹毛毯、滚边缝线与随双爪按压实时下陷的凹痕。 | 110 |
 | `stage_prop/door.rs` | 退出演出小木门道具渲染：外框与暖色门内景画在 `BehindCat`，门扇与右门框压在 `InFrontOfCat` 遮住裁切缝。 | 168 |
-| `text.rs` | 文字：用系统字体把一段话排成行再栅格化。逐字符排版，中文够用，不做连写与复杂断词。 | 582 |
+| `text.rs` | 文字：用系统字体把一段话排成行再栅格化。逐字符排版，中文够用，不做连写与复杂断词。 | 594 |
 | `ui.rs` | Windows 专属 macOS 15 Sequoia 风格 UI 主题令牌与基础几何类型（仅 Windows 与单测编译，不随 macOS 产物链接）。 | 283 |
 | `ui/controls.rs` | macOS 15 风格控件外观渲染：按钮、开关、紧凑复选框、分段控件与面板背景。 | 532 |
-| `ui/menu.rs` | macOS 15 风格自绘弹出菜单：排版、命中测试、屏幕工作区防溢出定位与逐像素 alpha 渲染。 | 403 |
+| `ui/menu.rs` | macOS 15 风格自绘弹出菜单：排版、命中测试、屏幕工作区防溢出定位与逐像素 alpha 渲染。 | 416 |
 | `ui/primitives.rs` | macOS 15 风格 UI 基础矢量图元：柔和多层投影、外扩镂空投影、分组卡片、细分隔线、输入框描边与勾选符号。 | 195 |
-| `ui/tests.rs` | Windows 专属 UI 主题、控件渲染与弹出菜单排版单元测试（可在 macOS 离线执行）。 | 277 |
+| `ui/tests.rs` | Windows 专属 UI 主题、控件渲染与弹出菜单排版单元测试（可在 macOS 离线执行）。 | 336 |
 
 ### xtask（7 个文件，2085 行）
 
