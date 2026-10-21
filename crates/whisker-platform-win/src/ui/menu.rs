@@ -238,6 +238,7 @@ pub(crate) fn popup(owner: HWND, raw_items: &[&str]) -> io::Result<Option<Option
 
     let style = menu_style();
     let cur_theme = theme::current();
+    let embolden = super::fonts::menu_embolden();
     let prepared = with_ui_font(|font| {
         let layout = MenuLayout::compute_with_style(&parsed, font, style);
         let opts = MenuRender {
@@ -246,7 +247,7 @@ pub(crate) fn popup(owner: HWND, raw_items: &[&str]) -> io::Result<Option<Option
             scale,
             theme: cur_theme,
             style,
-            embolden: super::fonts::menu_embolden(),
+            embolden,
         };
         let initial = render_menu(&parsed, &layout, font, opts)?;
         Some((layout, initial))
@@ -486,5 +487,36 @@ unsafe fn menu_wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARA
             LRESULT(0)
         }
         _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn with_ui_font_allows_reading_font_state_and_rendering_menu_without_panic() {
+        let parsed = parse_items(&["聊一句…", "-", "[x] 静音", "退出"]);
+        let style = MenuStyle::default();
+        let cur_theme = theme::current();
+        let emb_outer = super::super::fonts::menu_embolden();
+        let _ = with_ui_font(|font| {
+            // 即使回调内再次读取 FONT_MGR 只读访问器也不得触发 RefCell 重入 panic。
+            let emb_inner = super::super::fonts::menu_embolden();
+            assert_eq!(emb_outer, emb_inner);
+            assert!(!super::super::fonts::active_face().is_empty());
+            assert!(!super::super::fonts::active_key().is_empty());
+            assert!(super::super::fonts::active_weight() >= 300);
+            let layout = MenuLayout::compute_with_style(&parsed, font, style);
+            let opts = MenuRender {
+                hovered: Some(0),
+                pressed: None,
+                scale: 1.5,
+                theme: cur_theme,
+                style,
+                embolden: emb_inner,
+            };
+            assert!(render_menu(&parsed, &layout, font, opts).is_some());
+        });
     }
 }
