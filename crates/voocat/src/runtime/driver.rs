@@ -75,6 +75,24 @@ impl App {
                         pos: Point::new(x, y),
                     });
                 }
+                UiEvent::LeftDoubleClick { x, y } => {
+                    let screen_pos = Point::new(
+                        self.world.pos.x.saturating_add(x),
+                        self.world.pos.y.saturating_add(y),
+                    );
+                    if self.drag_anchor.is_none()
+                        && !self.quick_chat_blocked()
+                        && self.on_body(screen_pos)
+                    {
+                        self.open_quick_chat();
+                    } else {
+                        self.drag_anchor = Some((x, y));
+                        delta = None;
+                        events.push(Event::DragStart {
+                            pos: Point::new(x, y),
+                        });
+                    }
+                }
                 UiEvent::Cursor { x, y } => delta = Some((x, y)),
                 UiEvent::LeftUp { .. } => {
                     self.push_drag_delta(&mut events, delta);
@@ -212,7 +230,10 @@ impl App {
                 target,
                 message,
             } => self.logger.log(level, &target, &message),
-            Effect::Quit { code } => self.exit_code = Some(code),
+            Effect::Quit { code } => {
+                self.platform.close_chat_input();
+                self.exit_code = Some(code);
+            }
             Effect::MoveWindow { pos } => {
                 if let Some(surface) = self.surface.as_mut() {
                     surface.move_to(pos)?;
@@ -336,6 +357,7 @@ impl App {
             Effect::ReplayOnboard => {
                 let now = self.clock.mono();
                 let name = self.persona.name.clone();
+                self.platform.close_chat_input();
                 self.pending_onboard_call = None;
                 self.feed(vec![Event::OnboardStart {
                     act: whisker_core::onboard::OnboardAct::Package,

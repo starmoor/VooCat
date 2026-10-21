@@ -25,6 +25,11 @@ pub enum UiEvent {
         x: i32,
         y: i32,
     },
+    /// 双击宠物窗口（坐标相对窗口左上角，物理像素），用于唤起桌面内联快捷聊天栏。
+    LeftDoubleClick {
+        x: i32,
+        y: i32,
+    },
     RightUp {
         x: i32,
         y: i32,

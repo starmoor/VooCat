@@ -146,4 +146,20 @@ impl Platform for WinPlatform {
     fn drain_onboard_ui_actions(&self) -> Vec<whisker_platform::onboard::OnboardUiAction> {
         crate::onboard_input::drain_actions()
     }
+
+    fn open_chat_input(&self, anchor: Point, hint: &str) -> io::Result<()> {
+        crate::chat_input::open(anchor, hint)
+    }
+
+    fn close_chat_input(&self) {
+        crate::chat_input::destroy();
+    }
+
+    fn update_chat_input(&self, busy: bool, hint: &str) {
+        crate::chat_input::update(busy, hint);
+    }
+
+    fn drain_chat_input(&self) -> Vec<String> {
+        crate::chat_input::drain_submissions()
+    }
 }

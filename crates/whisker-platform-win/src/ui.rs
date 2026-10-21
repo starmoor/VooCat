@@ -186,6 +186,7 @@ pub(crate) fn broadcast_appearance_change(font_changed: bool) {
     crate::debug_window::refresh_appearance(font_changed);
     crate::settings_dialog::refresh_appearance(font_changed);
     crate::onboard_input::refresh_appearance(font_changed);
+    crate::chat_input::refresh_appearance(font_changed);
     menu::refresh_appearance();
 }
 

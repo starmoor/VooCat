@@ -131,4 +131,20 @@ pub trait Platform: Send + Sync {
     fn drain_onboard_ui_actions(&self) -> Vec<crate::onboard::OnboardUiAction> {
         Vec::new()
     }
+
+    /// 在宠物锚点附近打开或聚焦桌面内联快捷聊天栏（不支持的平台默认空操作）。
+    fn open_chat_input(&self, _anchor: Point, _hint: &str) -> io::Result<()> {
+        Ok(())
+    }
+
+    /// 关闭桌面内联快捷聊天栏。
+    fn close_chat_input(&self) {}
+
+    /// 同步快捷聊天栏的忙碌态与状态提示文案。
+    fn update_chat_input(&self, _busy: bool, _hint: &str) {}
+
+    /// 取走用户在桌面内联快捷聊天栏提交的文本。
+    fn drain_chat_input(&self) -> Vec<String> {
+        Vec::new()
+    }
 }

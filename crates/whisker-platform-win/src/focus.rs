@@ -126,6 +126,7 @@ fn is_own_window(hwnd: HWND) -> bool {
         || crate::onboard_input::is_onboard_window(hwnd)
         || crate::settings_dialog::is_settings_window(hwnd)
         || crate::debug_window::is_debug_window(hwnd)
+        || crate::chat_input::is_chat_window(hwnd)
 }
 
 fn rect_covers(outer: RECT, inner: RECT) -> bool {

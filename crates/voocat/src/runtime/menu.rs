@@ -21,6 +21,7 @@ use super::App;
 pub(super) enum ContextAction {
     ToggleDnd,
     CycleWander,
+    QuickChat,
     WalkLeft,
     WalkRight,
     JumpWindow,
@@ -63,6 +64,7 @@ pub(super) fn build_context_menu(settings: &AppSettings) -> Vec<(String, Option<
         ("跳回地面".to_string(), Some(ContextAction::JumpFloor)),
         ("查看当前状态".to_string(), Some(ContextAction::ShowStatus)),
         ("-".to_string(), None),
+        ("聊一句…".to_string(), Some(ContextAction::QuickChat)),
         (
             "调试面板…".to_string(),
             Some(ContextAction::Core(MENU_DEBUG)),
@@ -145,6 +147,7 @@ impl App {
                 let msg = format!("散步频率：{}", self.settings.wander.label());
                 self.say_menu_note(msg, now, 2600);
             }
+            ContextAction::QuickChat => self.open_quick_chat(),
             ContextAction::WalkLeft => {
                 if let Err(msg) = self.trigger_walk(-1, now) {
                     self.say_menu_note(msg, now, 3000);
@@ -460,5 +463,19 @@ mod tests {
         assert_eq!(next_wander(WanderFrequency::Rare), WanderFrequency::Normal);
         assert_eq!(next_wander(WanderFrequency::Normal), WanderFrequency::Off);
         assert_eq!(next_wander(WanderFrequency::Off), WanderFrequency::Rare);
+    }
+
+    #[test]
+    fn includes_quick_chat_before_debug_panel() {
+        let items = build_context_menu(&AppSettings::default());
+        let chat_idx = items
+            .iter()
+            .position(|(label, act)| label == "聊一句…" && *act == Some(ContextAction::QuickChat))
+            .expect("右键菜单应包含快捷聊天入口");
+        let debug_idx = items
+            .iter()
+            .position(|(label, _)| label == "调试面板…")
+            .expect("右键菜单应包含调试面板入口");
+        assert_eq!(chat_idx + 1, debug_idx);
     }
 }
