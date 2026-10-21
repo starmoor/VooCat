@@ -9,11 +9,14 @@ use std::{
 use serde_json::{Value, json};
 use ureq::{Agent, Proxy};
 
+mod anthropic;
+
 use crate::{
     message::{Message, ToolDef},
     provider::Provider,
     sse::{Piece, SseParser, StreamResult},
 };
+use anthropic::build_anthropic_body;
 
 /// 一条流从头到尾最长读多久。每次读各有超时，可对端每隔几十秒滴一个字节就能把工作线程永远钉住，
 /// 排着的问题永远等不到回话。一句回复几秒到一两分钟，十分钟封顶，只拦赖着不结束的流。
@@ -139,7 +142,7 @@ impl Client {
         }
     }
 
-    /// 问一句，流式收回来。`on_event` 返回 false 时立刻停手，已收到的部分照常返回。
+    /// 问一句，流式收回来。按 `base_url` 自动走 OpenAI 兼容或 Anthropic Messages 协议；`on_event` 返回 false 时立刻停手。
     pub fn chat(
         &self,
         provider: &Provider,
@@ -147,24 +150,32 @@ impl Client {
         tools: &[ToolDef],
         mut on_event: impl FnMut(StreamEvent) -> bool,
     ) -> Result<ChatOutcome, LlmError> {
-        let mut body = json!({
-            "model": provider.model,
-            "messages": messages,
-            "stream": true,
-        });
-        if !tools.is_empty() {
-            body["tools"] = json!(tools);
-            body["tool_choice"] = Value::String("auto".into());
-        }
-        for (key, value) in &provider.extra {
-            body[key] = value.clone();
-        }
+        let is_anthropic = provider.is_anthropic_endpoint();
+        let body = if is_anthropic {
+            build_anthropic_body(provider, messages, tools)
+        } else {
+            let mut b = json!({"model": provider.model, "messages": messages, "stream": true});
+            if !tools.is_empty() {
+                b["tools"] = json!(tools);
+                b["tool_choice"] = Value::String("auto".into());
+            }
+            for (k, v) in &provider.extra {
+                b[k] = v.clone();
+            }
+            b
+        };
         let key = provider.api_key.as_str();
-        let mut response = self
+        let mut req = self
             .stream_agent
             .post(provider.chat_url())
             .header("Authorization", format!("Bearer {key}"))
-            .header("Accept", "text/event-stream")
+            .header("Accept", "text/event-stream");
+        if is_anthropic {
+            req = req
+                .header("x-api-key", key)
+                .header("anthropic-version", "2023-06-01");
+        }
+        let mut response = req
             .send_json(&body)
             .map_err(|e| LlmError::from(e).redacted(key))?;
         let status = response.status().as_u16();
@@ -175,8 +186,12 @@ impl Client {
             return Err(LlmError::Status(status, extract_error(&text)).redacted(key));
         }
         let reader = BufReader::new(response.body_mut().as_reader());
-        self.read_stream(reader, &mut on_event)
-            .map_err(|e| e.redacted(key))
+        let res = if is_anthropic {
+            self.read_anthropic_stream(reader, &mut on_event)
+        } else {
+            self.read_stream(reader, &mut on_event)
+        };
+        res.map_err(|e| e.redacted(key))
     }
 
     /// 读 SSE 流直到结束；若服务端返回 HTTP 200 非流式 JSON（正文或错误）也兼容解析。
@@ -244,12 +259,16 @@ impl Client {
     /// 列出服务商的模型。查不通也不代表能用，只是没法给用户挑。
     pub fn list_models(&self, provider: &Provider) -> Result<Vec<String>, LlmError> {
         let key = provider.api_key.as_str();
-        let mut response = self
+        let mut req = self
             .quick_agent
             .get(provider.models_url())
-            .header("Authorization", format!("Bearer {key}"))
-            .call()
-            .map_err(|e| LlmError::from(e).redacted(key))?;
+            .header("Authorization", format!("Bearer {key}"));
+        if provider.is_anthropic_endpoint() {
+            req = req
+                .header("x-api-key", key)
+                .header("anthropic-version", "2023-06-01");
+        }
+        let mut response = req.call().map_err(|e| LlmError::from(e).redacted(key))?;
         let status = response.status().as_u16();
         let mut body = response.body_mut().as_reader();
         let text = read_bounded(&mut body, MAX_MODELS_BODY_BYTES)

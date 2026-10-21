@@ -300,6 +300,30 @@ pub(super) fn synthetic_embolden(weight: u16, exact_matched: bool) -> f32 {
     }
 }
 
+/// 从 `AddFontResourceExW` 新增的 GDI 族名里挑出最适合的简体/主族名（用于中文系统本地化名称兜底）。
+pub(super) fn pick_newly_registered_face(
+    before: &std::collections::HashMap<String, String>,
+    after: &std::collections::HashMap<String, String>,
+) -> Option<String> {
+    after
+        .iter()
+        .filter(|(k, _)| !before.contains_key(*k))
+        .max_by_key(|(low, raw)| {
+            let mut score = 0i32;
+            if raw.starts_with('.') {
+                score -= 200;
+            }
+            if low.contains(" sc") || raw.ends_with("-简") || raw.contains("简体") {
+                score += 100;
+            }
+            if raw.ends_with("-繁") || low.contains(" tc") || low.contains(" hk") {
+                score -= 60;
+            }
+            (score, std::cmp::Reverse(raw.len()))
+        })
+        .map(|(_, raw)| raw.clone())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -352,5 +376,19 @@ mod tests {
         assert!(is_supported_font_ext(Path::new("NotoSansCJK.ttc")));
         assert!(is_supported_font_ext(Path::new("IBMPlex.otf")));
         assert!(!is_supported_font_ext(Path::new("readme.txt")));
+    }
+
+    #[test]
+    fn pick_newly_registered_face_prefers_sc_over_tc_and_dot_names() {
+        let mut before = std::collections::HashMap::new();
+        before.insert("microsoft yahei ui".into(), "Microsoft YaHei UI".into());
+        let mut after = before.clone();
+        after.insert(".sf ns".into(), ".SF NS".into());
+        after.insert("苹方-繁".into(), "苹方-繁".into());
+        after.insert("苹方-简".into(), "苹方-简".into());
+        assert_eq!(
+            pick_newly_registered_face(&before, &after).as_deref(),
+            Some("苹方-简")
+        );
     }
 }

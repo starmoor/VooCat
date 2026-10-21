@@ -3,7 +3,7 @@
 
 use std::{
     cell::RefCell,
-    collections::HashSet,
+    collections::{HashMap, HashSet},
     fs,
     path::{Path, PathBuf},
 };
@@ -55,7 +55,7 @@ pub(crate) enum FontSource {
     },
     Custom {
         face: String,
-        alt_face: Option<String>,
+        candidates: Vec<String>,
         path: PathBuf,
         index: u32,
     },
@@ -181,7 +181,7 @@ pub(crate) fn scan_choices() -> Vec<FontChoice> {
     let installed = enum_installed_families();
     let reg_fonts = registry::read_registry_fonts();
     for family in CANDIDATE_FAMILIES {
-        if !installed.contains(&family.to_ascii_lowercase()) {
+        if !installed.contains_key(&family.to_ascii_lowercase()) {
             continue;
         }
         let (path, from_hklm) =
@@ -246,13 +246,13 @@ fn scan_custom_dirs(out: &mut Vec<FontChoice>) {
             .and_then(|s| s.to_str())
             .unwrap_or(&filename)
             .to_string();
-        let (face, alt_face, index) = match pick {
-            Some(p) => match (p.family1, p.family16) {
-                (Some(f1), f16) => (f1, f16, p.index),
-                (None, Some(f16)) => (f16, None, p.index),
-                _ => (stem, None, p.index),
-            },
-            None => (stem, None, 0),
+        let (face, candidates, index) = match pick {
+            Some(p) => (
+                p.family1.or(p.family16).unwrap_or(stem),
+                p.all_names,
+                p.index,
+            ),
+            None => (stem, Vec::new(), 0),
         };
         let label = format!("{face} [{filename}]");
         let key = format!("file:{}", path.to_string_lossy().to_ascii_lowercase());
@@ -261,7 +261,7 @@ fn scan_custom_dirs(out: &mut Vec<FontChoice>) {
             key,
             source: FontSource::Custom {
                 face,
-                alt_face,
+                candidates,
                 path,
                 index,
             },
@@ -486,7 +486,7 @@ fn prepare_font(choice: &FontChoice, weight: u16) -> Result<PreparedFont, String
         }
         FontSource::Custom {
             face,
-            alt_face,
+            candidates,
             path,
             index,
         } => {
@@ -502,18 +502,16 @@ fn prepare_font(choice: &FontChoice, weight: u16) -> Result<PreparedFont, String
                 .to_str()
                 .ok_or_else(|| "字体路径含无效 UTF-8".to_string())?;
             let wide_path = to_wide(s);
+            let before = enum_installed_families();
             // SAFETY: `wide_path` 以 NUL 结尾，`FR_PRIVATE` 仅对当前进程可见且不写入系统字体。
             if unsafe { AddFontResourceExW(PCWSTR(wide_path.as_ptr()), FR_PRIVATE, None) } <= 0 {
                 return Err("AddFontResourceExW 注册失败".to_string());
             }
             let guard = PrivateFontGuard { wide_path };
-            let installed = enum_installed_families();
-            let resolved = resolve_gdi_face(&installed, face)
-                .or_else(|| {
-                    alt_face
-                        .as_deref()
-                        .and_then(|a| resolve_gdi_face(&installed, a))
-                })
+            let after = enum_installed_families();
+            let resolved = resolve_gdi_face(&after, face)
+                .or_else(|| candidates.iter().find_map(|c| resolve_gdi_face(&after, c)))
+                .or_else(|| registry::pick_newly_registered_face(&before, &after))
                 .ok_or_else(|| format!("GDI 未识别族名 {face}"))?;
             Ok(PreparedFont {
                 face: resolved.clone(),
@@ -527,32 +525,30 @@ fn prepare_font(choice: &FontChoice, weight: u16) -> Result<PreparedFont, String
     }
 }
 
-fn enum_installed_families() -> HashSet<String> {
-    let mut set = HashSet::new();
+fn enum_installed_families() -> HashMap<String, String> {
+    let mut map = HashMap::new();
     // SAFETY: 取屏幕 DC 仅用于只读字体枚举，结束后立即归还。
     unsafe {
         let hdc = GetDC(Some(HWND::default()));
         if hdc.is_invalid() {
-            return set;
+            return map;
         }
         let lf = LOGFONTW {
             lfCharSet: DEFAULT_CHARSET,
             ..Default::default()
         };
-        let ptr = (&mut set as *mut HashSet<String>) as isize;
+        let ptr = (&mut map as *mut HashMap<String, String>) as isize;
         let _ = EnumFontFamiliesExW(hdc, &lf, Some(enum_font_cb), LPARAM(ptr), 0);
         ReleaseDC(Some(HWND::default()), hdc);
     }
-    set
+    map
 }
 
-/// 按 `LOGFONTW::lfFaceName` 上限（31 个 UTF-16 码元）截断后匹配已安装族名。
-fn resolve_gdi_face(installed: &HashSet<String>, face: &str) -> Option<String> {
+/// 按 `LOGFONTW::lfFaceName` 上限（31 个 UTF-16 码元）截断后匹配已安装族名并返回 GDI 原始名称。
+fn resolve_gdi_face(installed: &HashMap<String, String>, face: &str) -> Option<String> {
     let units: Vec<u16> = face.encode_utf16().take(LF_FACESIZE_MAX).collect();
     let truncated = String::from_utf16_lossy(&units);
-    installed
-        .contains(&truncated.to_ascii_lowercase())
-        .then_some(truncated)
+    installed.get(&truncated.to_ascii_lowercase()).cloned()
 }
 
 unsafe extern "system" fn enum_font_cb(
@@ -572,8 +568,8 @@ unsafe extern "system" fn enum_font_cb(
         }
         let name = String::from_utf16_lossy(&raw[..len]);
         if !name.starts_with('@') {
-            let set = &mut *(lparam.0 as *mut HashSet<String>);
-            set.insert(name.to_ascii_lowercase());
+            let map = &mut *(lparam.0 as *mut HashMap<String, String>);
+            map.entry(name.to_ascii_lowercase()).or_insert(name);
         }
     });
     1

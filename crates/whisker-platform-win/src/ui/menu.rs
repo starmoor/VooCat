@@ -7,9 +7,13 @@ use std::{
     sync::atomic::{AtomicIsize, Ordering},
 };
 
-use whisker_render::ui::menu::{
-    DEFAULT_BG_ALPHA, DEFAULT_FONT_SIZE, MenuItem, MenuLayout, MenuRender, MenuStyle, parse_items,
-    render_menu,
+use whisker_core::geom::Rect;
+use whisker_render::{
+    frame::Frame,
+    ui::menu::{
+        DEFAULT_BG_ALPHA, DEFAULT_FONT_SIZE, MenuItem, MenuLayout, MenuRender, MenuStyle,
+        blur_backdrop, parse_items, render_menu,
+    },
 };
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
@@ -103,6 +107,7 @@ struct MenuState {
     layout: MenuLayout,
     style: MenuStyle,
     scale: f32,
+    backdrop: Option<Frame>,
     hovered: Option<usize>,
     pressed: Option<usize>,
     picked: Option<usize>,
@@ -139,6 +144,7 @@ impl MenuState {
             theme: cur_theme,
             style,
             embolden: super::fonts::menu_embolden(),
+            backdrop: self.backdrop.as_ref(),
         };
         let frame = with_ui_font(|font| render_menu(&borrowed, &self.layout, font, opts)).flatten();
         if let Some(frame) = frame {
@@ -239,24 +245,10 @@ pub(crate) fn popup(owner: HWND, raw_items: &[&str]) -> io::Result<Option<Option
     let style = menu_style();
     let cur_theme = theme::current();
     let embolden = super::fonts::menu_embolden();
-    let prepared = with_ui_font(|font| {
-        let layout = MenuLayout::compute_with_style(&parsed, font, style);
-        let opts = MenuRender {
-            hovered: None,
-            pressed: None,
-            scale,
-            theme: cur_theme,
-            style,
-            embolden,
-        };
-        let initial = render_menu(&parsed, &layout, font, opts)?;
-        Some((layout, initial))
-    })
-    .flatten();
-    let Some((layout, initial_frame)) = prepared else {
+    let Some(layout) = with_ui_font(|font| MenuLayout::compute_with_style(&parsed, font, style))
+    else {
         return Ok(None);
     };
-
     let (pw, ph) = layout.pixel_size(scale);
     let (win_x, win_y) = layout.place_in_work_area(
         cursor.x,
@@ -264,6 +256,25 @@ pub(crate) fn popup(owner: HWND, raw_items: &[&str]) -> io::Result<Option<Option
         [work.left, work.top, work.right, work.bottom],
         scale,
     );
+    let backdrop = crate::capture::capture_region(Rect::new(win_x, win_y, pw as i32, ph as i32))
+        .ok()
+        .map(|raw| blur_backdrop(&raw, scale));
+    let initial_frame = with_ui_font(|font| {
+        let opts = MenuRender {
+            hovered: None,
+            pressed: None,
+            scale,
+            theme: cur_theme,
+            style,
+            embolden,
+            backdrop: backdrop.as_ref(),
+        };
+        render_menu(&parsed, &layout, font, opts)
+    })
+    .flatten();
+    let Some(initial_frame) = initial_frame else {
+        return Ok(None);
+    };
 
     let class = to_wide(MENU_CLASS);
     // SAFETY: 所有 Win32 句柄均交给 MenuGuard 成对释放。
@@ -319,6 +330,7 @@ pub(crate) fn popup(owner: HWND, raw_items: &[&str]) -> io::Result<Option<Option
                 layout,
                 style,
                 scale,
+                backdrop,
                 hovered: None,
                 pressed: None,
                 picked: None,
@@ -515,6 +527,7 @@ mod tests {
                 theme: cur_theme,
                 style,
                 embolden: emb_inner,
+                backdrop: None,
             };
             assert!(render_menu(&parsed, &layout, font, opts).is_some());
         });

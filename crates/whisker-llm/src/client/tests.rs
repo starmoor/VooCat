@@ -518,3 +518,75 @@ fn live_glm_tool_call() {
     );
     assert!(!outcome.tool_calls.is_empty() || !outcome.content.is_empty());
 }
+
+#[test]
+fn anthropic_body_and_sse_plus_non_sse_are_handled() {
+    let mut provider = Provider::glm("k");
+    provider.base_url = format!("{}/api/anthropic", "http://127.0.0.1:8000");
+    let tools = [ToolDef::function("say", "说话", json!({"type":"object"}))];
+    let body = build_anthropic_body(
+        &provider,
+        &[Message::system("你是猫"), Message::user("嗨")],
+        &tools,
+    );
+    assert_eq!(body["system"], "你是猫");
+    assert_eq!(body["max_tokens"], 1024);
+    assert!(body.get("tool_stream").is_none());
+    assert_eq!(body["tools"][0]["input_schema"]["type"], "object");
+
+    let sse = concat!(
+        "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"thinking_delta\",\"thinking\":\"想\"}}\n\n",
+        "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"text_delta\",\"text\":\"喵\"}}\n\n",
+        "event: content_block_start\ndata: {\"type\":\"content_block_start\",\"index\":2,\"content_block\":{\"type\":\"tool_use\",\"id\":\"tu_1\",\"name\":\"say\",\"input\":{}}}\n\n",
+        "event: content_block_delta\ndata: {\"type\":\"content_block_delta\",\"index\":2,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"a\\\":1}\"}}\n\n",
+        "event: content_block_stop\ndata: {\"type\":\"content_block_stop\",\"index\":2}\n\n",
+        "event: message_delta\ndata: {\"type\":\"message_delta\",\"delta\":{\"stop_reason\":\"tool_use\"},\"usage\":{\"output_tokens\":7}}\n\n",
+        "event: message_stop\ndata: {\"type\":\"message_stop\"}\n\n",
+    );
+    let out = client()
+        .read_anthropic_stream(BufReader::new(sse.as_bytes()), &mut |_| true)
+        .unwrap();
+    assert_eq!(out.reasoning, "想");
+    assert_eq!(out.content, "喵");
+    assert_eq!(out.finish_reason, "tool_use");
+    assert_eq!(out.tool_calls.len(), 1);
+    assert_eq!(out.tool_calls[0].function.arguments, "{\"a\":1}");
+
+    let non_sse = r#"{"content":[{"type":"text","text":"在呢"}],"stop_reason":"end_turn"}"#;
+    let out2 = client()
+        .read_anthropic_stream(BufReader::new(non_sse.as_bytes()), &mut |_| true)
+        .unwrap();
+    assert_eq!(out2.content, "在呢");
+    let err_sse = "data: {\"type\":\"error\",\"error\":{\"message\":\"模型不可用\"}}\n";
+    assert_eq!(
+        client()
+            .read_anthropic_stream(BufReader::new(err_sse.as_bytes()), &mut |_| true)
+            .unwrap_err(),
+        LlmError::Stream("模型不可用".into())
+    );
+}
+
+#[test]
+fn anthropic_endpoint_hits_v1_messages_with_headers() {
+    let base = serve(|stream, req| {
+        let text = String::from_utf8_lossy(req);
+        assert!(
+            text.starts_with("POST /api/anthropic/v1/messages "),
+            "{text}"
+        );
+        let lower = text.to_ascii_lowercase();
+        assert!(lower.contains("x-api-key: sk-anth-123"), "{text}");
+        assert!(lower.contains("anthropic-version: 2023-06-01"), "{text}");
+        assert!(!text.contains("tool_stream"), "{text}");
+        start_stream(stream);
+        let _ = stream.write_all(
+            b"data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"\xE5\x96\xB5\"}}\n\ndata: {\"type\":\"message_stop\"}\n\n",
+        );
+    });
+    let mut provider = Provider::glm("sk-anth-123");
+    provider.base_url = format!("{base}/api/anthropic");
+    let out = local(Duration::from_secs(5), Duration::from_secs(10))
+        .chat(&provider, &[Message::user("在吗")], &[], |_| true)
+        .unwrap();
+    assert_eq!(out.content, "喵");
+}
