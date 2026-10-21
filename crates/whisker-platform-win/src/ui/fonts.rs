@@ -122,25 +122,26 @@ thread_local! {
     static FONT_MGR: RefCell<FontManager> = RefCell::new(FontManager::default());
 }
 
+fn read_mgr<R>(f: impl FnOnce(&FontManager) -> R) -> Option<R> {
+    FONT_MGR
+        .try_with(|c| c.try_borrow().ok().map(|m| f(&m)))
+        .ok()
+        .flatten()
+}
+
 /// 返回当前生效的 Win32 GDI 字体族名。
 pub(crate) fn active_face() -> String {
-    FONT_MGR
-        .try_with(|c| c.borrow().active_face.clone())
-        .unwrap_or_else(|_| DEFAULT_FACE.to_string())
+    read_mgr(|m| m.active_face.clone()).unwrap_or_else(|| DEFAULT_FACE.to_string())
 }
 
 /// 返回当前生效字体项的稳定键。
 pub(crate) fn active_key() -> String {
-    FONT_MGR
-        .try_with(|c| c.borrow().active_key.clone())
-        .unwrap_or_else(|_| DEFAULT_KEY.to_string())
+    read_mgr(|m| m.active_key.clone()).unwrap_or_else(|| DEFAULT_KEY.to_string())
 }
 
 /// 返回当前生效的 UI 字重（300..=700，默认 400）。
 pub(crate) fn active_weight() -> u16 {
-    FONT_MGR
-        .try_with(|c| c.borrow().active_weight)
-        .unwrap_or(DEFAULT_WEIGHT)
+    read_mgr(|m| m.active_weight).unwrap_or(DEFAULT_WEIGHT)
 }
 
 /// 返回当前字重在 `WEIGHT_STEPS` 中的索引。
@@ -154,20 +155,21 @@ pub(crate) fn active_weight_index() -> usize {
 
 /// 返回自绘弹出菜单当前应使用的克制合成加粗强度（`0.0` 表示已匹配真实字重文件或常规/细体）。
 pub(crate) fn menu_embolden() -> f32 {
-    FONT_MGR
-        .try_with(|c| c.borrow().menu_embolden)
-        .unwrap_or(0.0)
+    read_mgr(|m| m.menu_embolden).unwrap_or(0.0)
 }
 
-/// 使用当前缓存的菜单字体执行回调；若尚未加载则惰性加载系统默认字体。
+/// 使用当前缓存的菜单字体执行回调；若尚未加载则先在无借用下惰性加载，再以共享只读借用执行回调。
 pub(crate) fn with_menu_font<R>(f: impl FnOnce(&Font) -> R) -> Option<R> {
     FONT_MGR
         .try_with(|cell| {
-            let mut guard = cell.try_borrow_mut().ok()?;
-            let slot = guard
-                .menu_font
-                .get_or_insert_with(|| Font::load_system().ok());
-            slot.as_ref().map(f)
+            if cell.try_borrow().ok()?.menu_font.is_none() {
+                let loaded = Font::load_system().ok();
+                if let Ok(mut guard) = cell.try_borrow_mut() {
+                    guard.menu_font.get_or_insert(loaded);
+                }
+            }
+            let guard = cell.try_borrow().ok()?;
+            guard.menu_font.as_ref()?.as_ref().map(f)
         })
         .ok()
         .flatten()
@@ -307,14 +309,12 @@ pub(crate) fn set_weight(weight: u16) -> String {
     if active_weight() == clamped {
         return format!("当前已使用字重：{label}");
     }
-    let choice = FONT_MGR
-        .try_with(|c| c.borrow().active_choice.clone())
-        .unwrap_or_else(|_| FontChoice::default_choice());
+    let choice = read_mgr(|m| m.active_choice.clone()).unwrap_or_else(FontChoice::default_choice);
     let (next_menu_font, next_embolden, matched_file) =
         reload_menu_font_for_weight(&choice, clamped);
     let old_font = FONT_MGR
         .try_with(|cell| {
-            let mut mgr = cell.borrow_mut();
+            let mut mgr = cell.try_borrow_mut().ok()?;
             mgr.active_weight = clamped;
             mgr.menu_embolden = next_embolden;
             next_menu_font.and_then(|f| mgr.menu_font.replace(Some(f)))
@@ -371,7 +371,7 @@ fn commit_font(
 ) {
     let old = FONT_MGR
         .try_with(|cell| {
-            let mut mgr = cell.borrow_mut();
+            let mut mgr = cell.try_borrow_mut().ok()?;
             mgr.active_face = face;
             mgr.active_key = key;
             mgr.active_choice = choice;
@@ -379,9 +379,10 @@ fn commit_font(
             mgr.menu_embolden = embolden;
             let old_font = mgr.menu_font.replace(menu_font);
             let old_guard = std::mem::replace(&mut mgr.private_guard, next_guard);
-            (old_font, old_guard)
+            Some((old_font, old_guard))
         })
-        .ok();
+        .ok()
+        .flatten();
     // 先让所有窗口换上新 HFONT 并丢弃旧 UiFonts，再 RemoveFontResourceExW 与释放旧菜单字体。
     super::broadcast_appearance_change(true);
     drop(old);
