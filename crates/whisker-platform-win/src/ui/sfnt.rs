@@ -9,13 +9,14 @@ use std::{
 const MAX_NAME_TABLE_BYTES: usize = 1024 * 1024;
 const MAX_TTC_FACES: usize = 64;
 
-/// 单个字面的关键元数据（`nameID` 1/2/16/17 与 `OS/2` `usWeightClass`）。
+/// 单个字面的关键元数据（`nameID` 1/2/16/17、多语言候选族名与 `OS/2` `usWeightClass`）。
 #[derive(Debug, Clone, Default)]
 pub(crate) struct FaceMeta {
     pub(crate) family1: Option<String>,
     pub(crate) sub2: Option<String>,
     pub(crate) family16: Option<String>,
     pub(crate) sub17: Option<String>,
+    pub(crate) all_names: Vec<String>,
     pub(crate) weight: Option<u16>,
 }
 
@@ -25,6 +26,7 @@ pub(crate) struct FacePick {
     pub(crate) index: u32,
     pub(crate) family1: Option<String>,
     pub(crate) family16: Option<String>,
+    pub(crate) all_names: Vec<String>,
     pub(crate) exact_weight: bool,
 }
 
@@ -88,6 +90,7 @@ pub(crate) fn select_best_face(path: &Path, target_weight: u16) -> Option<FacePi
             index: idx as u32,
             family1: meta.family1,
             family16: meta.family16,
+            all_names: meta.all_names,
             exact_weight,
         };
         if best.as_ref().is_none_or(|(bs, _)| score > *bs) {
@@ -296,6 +299,7 @@ fn inspect_face_meta(file: &mut File, base: u64) -> Option<FaceMeta> {
     let mut best2: Option<(u8, String)> = None;
     let mut best16: Option<(u8, String)> = None;
     let mut best17: Option<(u8, String)> = None;
+    let mut raw_names: Vec<(u8, String)> = Vec::new();
     for i in 0..count {
         let r = 6 + i * 12;
         if r + 12 > tbl.len() {
@@ -341,6 +345,9 @@ fn inspect_face_meta(file: &mut File, base: u64) -> Option<FaceMeta> {
         if trimmed.is_empty() {
             continue;
         }
+        if nid == 1 || nid == 16 {
+            raw_names.push((prio, trimmed.clone()));
+        }
         let slot = match nid {
             1 => &mut best1,
             2 => &mut best2,
@@ -351,11 +358,22 @@ fn inspect_face_meta(file: &mut File, base: u64) -> Option<FaceMeta> {
             *slot = Some((prio, trimmed));
         }
     }
+    raw_names.sort_by(|a, b| b.0.cmp(&a.0));
+    let mut all_names = Vec::new();
+    for (_, n) in raw_names {
+        if !all_names
+            .iter()
+            .any(|e: &String| e.eq_ignore_ascii_case(&n))
+        {
+            all_names.push(n);
+        }
+    }
     Some(FaceMeta {
         family1: best1.map(|(_, s)| s),
         sub2: best2.map(|(_, s)| s),
         family16: best16.map(|(_, s)| s),
         sub17: best17.map(|(_, s)| s),
+        all_names,
         weight,
     })
 }

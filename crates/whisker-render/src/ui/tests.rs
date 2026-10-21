@@ -12,7 +12,7 @@ use super::{
     },
     menu::{
         DEFAULT_BG_ALPHA, DEFAULT_FONT_SIZE, MAX_FONT_SIZE, MIN_FONT_SIZE, MenuLayout, MenuRender,
-        MenuStyle, parse_items, render_menu,
+        MenuStyle, blur_backdrop, parse_items, render_menu,
     },
 };
 
@@ -38,7 +38,9 @@ fn sequoia_light_and_dark_themes_have_expected_polarity() {
 #[test]
 fn menu_style_sanitizes_font_size_and_preserves_defaults() {
     let def = MenuStyle::default();
+    assert_eq!(def.bg_alpha, 242);
     assert_eq!(def.bg_alpha, DEFAULT_BG_ALPHA);
+    assert_eq!(def.font_size, 17.0);
     assert_eq!(def.font_size, DEFAULT_FONT_SIZE);
     assert_eq!(
         MenuStyle {
@@ -119,6 +121,7 @@ fn menu_layout_hit_test_step_and_edge_placement() {
             theme: &SEQUOIA,
             style,
             embolden: 0.0,
+            backdrop: None,
         },
     )
     .expect("渲染菜单");
@@ -137,7 +140,7 @@ fn menu_font_size_keeps_panel_size_stable_and_alpha_avoids_shadow_bleed() {
         &items,
         &font,
         MenuStyle {
-            bg_alpha: 247,
+            bg_alpha: DEFAULT_BG_ALPHA,
             font_size: 10.0,
         },
     );
@@ -146,12 +149,12 @@ fn menu_font_size_keeps_panel_size_stable_and_alpha_avoids_shadow_bleed() {
         &items,
         &font,
         MenuStyle {
-            bg_alpha: 247,
+            bg_alpha: DEFAULT_BG_ALPHA,
             font_size: 19.5,
         },
     );
     assert_eq!(small.font_size, 10.0);
-    assert_eq!(base.font_size, 13.0);
+    assert_eq!(base.font_size, 17.0);
     assert_eq!(big.font_size, 19.5);
     assert_eq!(small.item_h, 26.0);
     assert_eq!(base.item_h, 26.0);
@@ -163,7 +166,7 @@ fn menu_font_size_keeps_panel_size_stable_and_alpha_avoids_shadow_bleed() {
 
     let style = MenuStyle {
         bg_alpha: 140,
-        font_size: 13.0,
+        font_size: DEFAULT_FONT_SIZE,
     };
     let frame = render_menu(
         &items,
@@ -176,6 +179,7 @@ fn menu_font_size_keeps_panel_size_stable_and_alpha_avoids_shadow_bleed() {
             theme: &SEQUOIA,
             style,
             embolden: 0.0,
+            backdrop: None,
         },
     )
     .expect("渲染半透明菜单");
@@ -333,4 +337,54 @@ fn draw_weighted_matches_draw_at_zero_and_thickens_without_vertical_bleed() {
     let (_, bt, _, bb) = base_f.opaque_bounds().unwrap();
     let (_, wt, _, wb) = bold_f.opaque_bounds().unwrap();
     assert_eq!((bt, bb), (wt, wb));
+}
+
+#[test]
+fn blur_backdrop_smooths_edges_and_clips_inside_menu_panel() {
+    let Ok(font) = Font::load_system() else {
+        return;
+    };
+    let items = parse_items(&["设置", "-", "退出"]);
+    let layout = MenuLayout::compute(&items, &font);
+    let (pw, ph) = layout.pixel_size(1.0);
+    let mut rgba = vec![0u8; (pw * ph * 4) as usize];
+    for y in 0..ph {
+        for x in 0..pw {
+            let i = ((y * pw + x) * 4) as usize;
+            let v = if x < pw / 2 { 20 } else { 230 };
+            rgba[i..i + 4].copy_from_slice(&[v, v, v, 255]);
+        }
+    }
+    let src = crate::frame::Frame {
+        width: pw,
+        height: ph,
+        rgba,
+    };
+    let blurred = blur_backdrop(&src, 1.0);
+    let mid = ((ph / 2 * pw + pw / 2) * 4) as usize;
+    assert!(
+        (60..=190).contains(&blurred.rgba[mid]),
+        "mid={}",
+        blurred.rgba[mid]
+    );
+    let frame = render_menu(
+        &items,
+        &layout,
+        &font,
+        MenuRender {
+            hovered: None,
+            pressed: None,
+            scale: 1.0,
+            theme: &SEQUOIA,
+            style: MenuStyle {
+                bg_alpha: 180,
+                font_size: DEFAULT_FONT_SIZE,
+            },
+            embolden: 0.0,
+            backdrop: Some(&blurred),
+        },
+    )
+    .expect("带高斯模糊背板渲染");
+    // 画布最左上角处于投影外围，必须保持全透明，不被矩形背板污染。
+    assert_eq!(frame.rgba[3], 0);
 }

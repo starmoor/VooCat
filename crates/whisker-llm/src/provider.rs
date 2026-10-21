@@ -1,4 +1,4 @@
-//! 服务商预设与配置。统一按 OpenAI 兼容格式说话，差别只在地址、模型与几个开关。
+//! 服务商预设与配置。支持 OpenAI 兼容与 Anthropic Messages 协议端点，按 `base_url` 自动识别并拼接。
 
 use serde::{Deserialize, Serialize};
 
@@ -80,11 +80,54 @@ impl Provider {
         )
     }
 
+    /// 判断当前 `base_url` 是否为 Anthropic Messages 协议端点（如 `/api/anthropic` 或 `/v1/messages`）。
+    pub fn is_anthropic_endpoint(&self) -> bool {
+        let lower = self.base_url.trim_end_matches('/').to_ascii_lowercase();
+        lower.contains("/anthropic")
+            || lower.ends_with("/v1/messages")
+            || lower.ends_with("/messages")
+    }
+
     pub fn chat_url(&self) -> String {
+        let base = self.base_url.trim_end_matches('/');
+        let lower = base.to_ascii_lowercase();
+        if self.is_anthropic_endpoint() {
+            if lower.ends_with("/messages") {
+                return base.to_string();
+            }
+            return if lower.ends_with("/v1") {
+                format!("{base}/messages")
+            } else {
+                format!("{base}/v1/messages")
+            };
+        }
+        if lower.ends_with("/chat/completions") {
+            return base.to_string();
+        }
         self.endpoint("chat/completions")
     }
 
     pub fn models_url(&self) -> String {
+        let base = self.base_url.trim_end_matches('/');
+        let lower = base.to_ascii_lowercase();
+        if self.is_anthropic_endpoint() {
+            let root = if lower.ends_with("/v1/messages") {
+                &base[..base.len() - "/v1/messages".len()]
+            } else if lower.ends_with("/messages") {
+                &base[..base.len() - "/messages".len()]
+            } else {
+                base
+            };
+            return if root.to_ascii_lowercase().ends_with("/v1") {
+                format!("{root}/models")
+            } else {
+                format!("{root}/v1/models")
+            };
+        }
+        if lower.ends_with("/chat/completions") {
+            let root = &base[..base.len() - "/chat/completions".len()];
+            return format!("{root}/models");
+        }
         self.endpoint("models")
     }
 }
@@ -142,12 +185,29 @@ mod tests {
     use super::*;
 
     #[test]
-    fn endpoints_handle_trailing_slashes() {
+    fn endpoints_handle_trailing_slashes_and_protocols() {
         let mut p = Provider::deepseek("k");
-        assert_eq!(p.chat_url(), "https://api.deepseek.com/chat/completions");
-        p.base_url = "https://example.com/v1/".into();
-        assert_eq!(p.chat_url(), "https://example.com/v1/chat/completions");
-        assert_eq!(p.models_url(), "https://example.com/v1/models");
+        assert!(!p.is_anthropic_endpoint());
+        assert_eq!(p.chat_url(), format!("{DEEPSEEK_URL}/chat/completions"));
+        let host = "http://127.0.0.1:8000";
+        p.base_url = format!("{host}/v1/");
+        assert_eq!(p.chat_url(), format!("{host}/v1/chat/completions"));
+        assert_eq!(p.models_url(), format!("{host}/v1/models"));
+        // 用户直接填完整 chat/completions 地址时不重复拼接。
+        p.base_url = format!("{host}/v1/chat/completions/");
+        assert_eq!(p.chat_url(), format!("{host}/v1/chat/completions"));
+        assert_eq!(p.models_url(), format!("{host}/v1/models"));
+        // Anthropic 协议端点自动补 /v1/messages 且不重复拼接。
+        let mut anth = Provider::glm("k");
+        anth.base_url = format!("{host}/api/anthropic");
+        assert!(anth.is_anthropic_endpoint());
+        assert_eq!(anth.chat_url(), format!("{host}/api/anthropic/v1/messages"));
+        assert_eq!(anth.models_url(), format!("{host}/api/anthropic/v1/models"));
+        anth.base_url = format!("{host}/api/anthropic/v1/");
+        assert_eq!(anth.chat_url(), format!("{host}/api/anthropic/v1/messages"));
+        anth.base_url = format!("{host}/api/anthropic/v1/messages");
+        assert_eq!(anth.chat_url(), format!("{host}/api/anthropic/v1/messages"));
+        assert_eq!(anth.models_url(), format!("{host}/api/anthropic/v1/models"));
     }
 
     #[test]
