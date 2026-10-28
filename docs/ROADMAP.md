@@ -19,7 +19,7 @@
 | R9g | Windows 现代 UI 升级（macOS 15 Sequoia 风格）与 Per-Monitor DPI：右键菜单、开箱输入浮窗、设置面板、调试窗口 | 进行中 | 2026-12-16 严守 ADR-002 / ADR-011（不嵌 WebView、保持单 exe、零新增外部依赖）完成功能落地：`7cff76d`（`whisker-render::ui` 共享 Sequoia 主题/控件、ComCtl32 v6 + PerMonitorV2 清单、`VooCatPopupMenu` 分层自绘弹出菜单）、`6cd5ad7`（开箱输入浮窗与设置面板升级、`VooCatSegmented`/胶囊开关自绘及 `WM_DPICHANGED`）、`c10dd5d`（调试窗口卡片风格、紧凑复选框与 `WM_DPICHANGED` 状态保留）；Mac 离线验证通过（687 通过 / 10 离线回环失败 / 2 忽略、双平台 `clippy -D warnings`、`selftest`、`xtask lint`、`#[allow(` 6→1 及 2x 组件预览图确认），待 Windows 真机复测。 |
 | R10 | macOS 移植：核心与 mod 零改动，补齐 `whisker-platform-mac`（透明置顶窗、状态栏、权限引导、窗口枚举） | 未开始 | 使用 macOS 原生 AppKit 组件（原生菜单、毛玻璃、SF Pro/苹方、深浅色与 IME），不复用 R9g 的软件自绘 UI。 |
 | R11 | 长期陪伴与记忆增强：桌面内联快捷聊天栏、长期记忆分级压缩、每日使用回顾小结、昼夜节律与番茄钟陪伴模式 | 未开始 | 候选细项见 `docs/IDEAS.md`（ID-03/04/05/08/09）。 |
-| R12 | 形象包与工程生态：`mod init` 脚手架与冒烟测试、PNG/声明式动作包扩展、`xtask snapshots`/`lint` 与确定性事件回放 | 未开始 | 候选细项见 `docs/IDEAS.md`（ID-12–17；ID-16 已于 `03b8407`、ID-11/ID-18 已于 `db0ece7` 前置落地；P1 `ID-15` 在 R9e/R9f 渲染改完后优先补齐）。 |
+| R12 | 形象包、内容丰富化与工程生态：Mod v2 扩展性编排、台词/动作反馈丰富化计划（支持 mod 叠加）、`mod init` 与冒烟测试、PNG/声明式动作包扩展、`xtask snapshots`/`lint` 与确定性事件回放 | 未开始 | 候选细项见 `docs/IDEAS.md`（ID-12–17、ID-40、ID-41；ID-16 已于 `03b8407`、ID-11/ID-18 已于 `db0ece7`、ID-15 已于 `d8a4df6` 前置落地；P1 `ID-40`/`ID-41` 纳入核心扩展与丰富化主线）。 |
 
 ## 活跃轮次验收详情
 
@@ -132,8 +132,10 @@
 - 基于按天 JSONL 焦点记录生成每日使用回顾小结（ID-05，无大模型时退回规则模板）。
 - 可选昼夜节律与番茄钟陪伴模式，遵守低打扰原则。
 
-### R12 形象包与工程生态
+### R12 形象包、内容丰富化与工程生态
 
+- **响应与动作反馈丰富化（ID-40）**：每类状态/触发原因至少具备 **3 句或 3 组对话**响应并带防连续重复抽取；每类交互/状态动作反馈以至少 **2 种变体**为保底最终目标；两类内容均支持通过 mod 持续叠加补充。
+- **Mod 系统 v2 编排与扩展（ID-41）**：在保留 ADR-003/ADR-010 沙箱与 Event/Effect 边界的前提下，补齐声明式内容包与多 mod 池叠加合并、清单 `api_version`/优先级/依赖/冲突编排、受控动作/微动作与三档气泡/定点提醒出口、完整只读快照（稳定行为键/`Affect`/档案/地形）、扩展钩子与 mod 私有存储。
 - `voocat mod init` 生成模板（已于 `db0ece7` 落地，配套 `docs/mod.schema.json` 与 `voocat mod schema`），`mod check --smoke` 离线冒烟验证待补。
 - 按 ADR-002 定义并落地 PNG 序列帧或声明式动作包扩展格式（不破坏现有矢量骨架）。
 - `voocat replay` 确定性事件录制与离线回放（ID-14，序列化 DTO 放 `voocat` 守住 ADR-007）。
