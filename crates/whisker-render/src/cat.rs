@@ -1,7 +1,7 @@
 //! 默认猫的程序化骨骼画法。坐标是 192×192 的逻辑画布，猫朝右，朝左时整体镜像。
 //! 统一基于 `RigPose` 的 2D 骨骼关节绘制：连续脊椎包络躯干、两段式关节四肢（含肉垫与张开脚趾）、
 //! 四节点蓬松尾巴、三层猫眼与动态舔毛小舌头。mod 换形象时改 Look 的配色，或另写一个 draw。
-//! 子模块导航：躯干与四肢 `body`、头部与表情 `head`、道具与特效 `fx`、惊恐炸毛 `panic`、2.5D 错峰转身 `turn`。
+//! 子模块导航：躯干与四肢 `body`、品种毛色花纹 `coat`、头部与表情 `head`、道具与特效 `fx`、惊恐炸毛 `panic`、2.5D 错峰转身 `turn`。
 
 use tiny_skia::{Color, Path, PathBuilder, Rect, Transform};
 use whisker_core::depart::{DOOR_CAT_HIDDEN_PELVIS_X, DOOR_CLIP_X};
@@ -14,6 +14,7 @@ use crate::frame::Frame;
 use crate::stage_prop;
 
 mod body;
+mod coat;
 mod fx;
 mod head;
 mod panic;
@@ -22,6 +23,7 @@ use body::{
     draw_articulated_paw, draw_far_legs_rig, draw_raised_thigh_stripes, draw_tail_rig,
     draw_torso_markings, leg_capsule_path, torso_envelope_path,
 };
+pub use coat::CoatPattern;
 use fx::{draw_collar_rig, draw_ground_fx};
 use head::draw_head_rig;
 use panic::{draw_panic_run_fx, draw_spiky_back_fur, draw_spiky_belly_fur};
@@ -44,6 +46,10 @@ pub struct Look {
     /// 虹膜颜色（围绕纯黑瞳孔的一圈色环）。
     pub eye: Color,
     pub blush: Color,
+    /// 品种毛色花纹模式（默认 `CoatPattern::Tabby`）。
+    pub pattern: CoatPattern,
+    /// 三花等双斑块品种的第二主斑色。
+    pub patch: Color,
 }
 
 impl Default for Look {
@@ -64,6 +70,8 @@ impl Look {
             pink: rgb(0xF5_A3_9B),
             eye: rgb(0xD6_8C_2F),
             blush: rgb(0xF7_A0_9A),
+            pattern: CoatPattern::Tabby,
+            patch: rgb(0xDC_86_34),
         }
     }
 }
@@ -143,6 +151,16 @@ pub fn draw_rig_at(cv: &mut Canvas, rig: &RigPose, look: &Look, origin: (f32, f3
             .post_translate(cx, fy)
     };
     let body_t = base.post_translate(origin.0, origin.1);
+    // 年龄成长整体缩放仅作用于猫自身（以脚底地面 y=150 为锚点），保持舞台道具 grounded 不错位。
+    let cat_base = if (rig.physique.body_scale - 1.0).abs() > 1e-4 {
+        let s = rig.physique.body_scale;
+        Transform::from_translate(-(CANVAS as f32 * 0.5), -150.0)
+            .post_scale(s, s)
+            .post_translate(CANVAS as f32 * 0.5, 150.0)
+            .post_concat(base)
+    } else {
+        base
+    };
 
     // 0. 临时地面与落地扬尘（平时不显示，落地/狂奔时显现并柔和渐隐）与猫后舞台道具
     if rig.ground_alpha > 0.01 || rig.landing_dust > 0.01 {
@@ -151,7 +169,7 @@ pub fn draw_rig_at(cv: &mut Canvas, rig: &RigPose, look: &Look, origin: (f32, f3
     stage_prop::draw_layer(cv, &rig, look, body_t, PropLayer::BehindCat)?;
 
     let draw_cat = |cv: &mut Canvas, origin: (f32, f32)| -> Option<()> {
-        let body_t = base.post_translate(origin.0, origin.1);
+        let body_t = cat_base.post_translate(origin.0, origin.1);
 
         // 0.5 汤姆猫式惊恐狂奔速度线与风火轮尘烟
         if rig.panic_run > 0.08 {
@@ -261,7 +279,7 @@ pub fn draw_rig_at(cv: &mut Canvas, rig: &RigPose, look: &Look, origin: (f32, f3
         }
 
         // 8. 头部（耳朵、软萌颊毛轮廓、三层猫眼、情绪表情、小鼻头、微笑/惊呼嘴与动态舌头）
-        draw_head_rig(cv, &rig, look, base, origin)?;
+        draw_head_rig(cv, &rig, look, cat_base, origin)?;
         Some(())
     };
 
@@ -363,8 +381,11 @@ pub(crate) fn finite_rig(mut r: RigPose) -> RigPose {
     };
     r.gaze_screen_x = fix(r.gaze_screen_x, default_screen_gaze).clamp(-1.0, 1.0);
     r.stage_prop = r.stage_prop.map(|sp| sp.sanitized());
+    r.physique = r.physique.sanitized();
     r
 }
 
+#[cfg(test)]
+mod breed_tests;
 #[cfg(test)]
 mod tests;

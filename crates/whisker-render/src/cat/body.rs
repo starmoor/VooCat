@@ -13,13 +13,18 @@ pub(super) struct TorsoCubics {
 pub(super) fn torso_envelope_cubics(rig: &RigPose) -> TorsoCubics {
     let p = rig.pelvis;
     let c = rig.chest;
-    let back_y = rig.torso_back_arch;
-    let belly_y = rig.torso_belly_drop;
     let stand_w = (1.0 - rig.sit_blend - rig.lie_blend).clamp(0.0, 1.0);
+    let width_delta = (rig.physique.torso_width - 1.0) * 28.0;
+    let back_y = rig.torso_back_arch - (rig.physique.belly_plump * 0.25).max(0.0);
+    let belly_y = if rig.physique.belly_plump.abs() > 1e-4 {
+        (rig.torso_belly_drop + rig.physique.belly_plump * (0.45 + 0.55 * stand_w)).min(150.0)
+    } else {
+        rig.torso_belly_drop
+    };
 
-    let rump_x = p[0] - 16.0 - 4.0 * rig.lie_blend - 2.0 * rig.sit_blend;
+    let rump_x = p[0] - 16.0 - 4.0 * rig.lie_blend - 2.0 * rig.sit_blend - width_delta;
     let rump_y = p[1] + 2.0 * rig.sit_blend;
-    let chest_x = c[0] + 22.0 + 6.0 * rig.sit_blend + 6.0 * rig.lie_blend;
+    let chest_x = c[0] + 22.0 + 6.0 * rig.sit_blend + 6.0 * rig.lie_blend + width_delta * 0.7;
     let chest_y = c[1] + 10.0 + 10.0 * rig.sit_blend + 10.0 * rig.lie_blend;
     let arch_hollow = ((126.0 - belly_y) * 0.48 * stand_w).clamp(0.0, 11.0);
 
@@ -202,30 +207,7 @@ pub(super) fn draw_torso_markings(
     look: &Look,
     body_t: Transform,
 ) {
-    let cx = (rig.pelvis[0] + rig.chest[0]) * 0.5 + 12.0 * rig.sit_blend;
-    let cy = (rig.pelvis[1] + rig.torso_belly_drop) * 0.5;
-    let belly = canvas::oval(
-        cx - 26.0,
-        cy - 16.0 - 8.0 * rig.sit_blend,
-        cx + 32.0,
-        rig.torso_belly_drop + 4.0,
-    );
-    cv.clipped(torso, body_t, |layer| {
-        if let Some(belly) = &belly {
-            layer.fill(belly, look.cream, Transform::identity());
-        }
-        let start_x = rig.pelvis[0] - 2.0;
-        for i in 0..3 {
-            let x = start_x + i as f32 * 16.0;
-            let y0 = rig.torso_back_arch - 3.0;
-            let mut sb = PathBuilder::new();
-            sb.move_to(x, y0);
-            sb.quad_to(x + 3.5, y0 + 13.0, x - 2.0, y0 + 25.0);
-            if let Some(stripe) = sb.finish() {
-                layer.stroke(&stripe, look.stripe, 6.0, Transform::identity());
-            }
-        }
-    });
+    coat::draw_breed_torso_markings(cv, rig, torso, look, body_t);
 }
 
 /// 远侧两条腿（前远=1, 后远=3），坐姿或趴姿时两条远侧腿收在躯干内不再额外画，拎起悬空时全部画出。
@@ -443,7 +425,7 @@ pub(super) fn draw_tail_rig(
     tip.move_to(mx, my);
     tip.line_to(t[3][0], t[3][1]);
     if let Some(tip) = tip.finish() {
-        cv.stroke(&tip, look.stripe, width - 0.3, body_t);
+        cv.stroke(&tip, coat::tail_tip_color(look), width - 0.3, body_t);
     }
     Some(())
 }

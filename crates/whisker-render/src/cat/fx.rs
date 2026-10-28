@@ -382,3 +382,22 @@ pub(super) fn draw_open_mouth(cv: &mut Canvas, open: f32, look: &Look, head_t: T
     });
     cv.stroke(&mouth, look.outline, 1.75, head_t);
 }
+
+/// 趴着睡着时头上飘三串 z。
+pub(super) fn draw_zzz(cv: &mut Canvas, head_t: Transform) -> Option<()> {
+    for (i, (x, y, size)) in [(176.0, 30.0, 6.0), (186.0, 16.0, 4.5), (192.0, 5.0, 3.2)]
+        .iter()
+        .enumerate()
+    {
+        let bob = ((i as f32) * 2.1).sin() * 1.5;
+        let mut pb = PathBuilder::new();
+        pb.move_to(x - size, y + bob - size * 0.5);
+        pb.line_to(x + size, y + bob - size * 0.5);
+        pb.line_to(x - size, y + bob + size * 0.5);
+        pb.line_to(x + size, y + bob + size * 0.5);
+        if let Some(z) = pb.finish() {
+            cv.stroke(&z, rgba(0x4A_33_24, 150), 1.8, head_t);
+        }
+    }
+    Some(())
+}

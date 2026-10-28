@@ -471,6 +471,7 @@ impl RigBlender {
         cur.flip = cur.facing_scale < 0.0;
         cur.prop = target.prop;
         cur.stage_prop = target.stage_prop;
+        cur.physique = target.physique;
 
         self.current = Some(cur);
         cur
