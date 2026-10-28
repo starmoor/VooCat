@@ -13,6 +13,7 @@ use whisker_core::{
     stats::{BREEDS, Breed, DEFAULT_AGE_MONTHS, MAX_AGE_MONTHS, MIN_AGE_MONTHS},
 };
 use whisker_render::{
+    bubble::{BubbleKind, SpeechBubble},
     canvas::Canvas,
     cat::{self, Look},
     frame::{Frame, FrameDiagnostics},
@@ -76,16 +77,18 @@ fn render_cat(opts: &Opts, scale: f32) -> io::Result<(Frame, Option<bool>)> {
         return Err(bad_input("--frames 与 --t 不能同时指定"));
     }
     let speech = opts.get("say");
+    let bubble_kind = parse_bubble_kind(opts, speech.is_some())?;
     let font = match speech {
         Some(_) => Some(Font::load_system()?),
         None => None,
     };
     let render_rig_one = |rig: &RigPose| -> io::Result<(Frame, Option<bool>)> {
         if speech.is_some() || !occluders.is_empty() {
-            let sc = scene::render_rig_with_onboard_and_occluders(
+            let msg = speech.map(|text| SpeechBubble::new(text, bubble_kind));
+            let sc = scene::render_rig_with_speech(
                 rig,
                 &look,
-                speech,
+                msg,
                 None,
                 font.as_ref(),
                 scale,
@@ -329,6 +332,17 @@ fn parse_unit(raw: &str, what: &str) -> io::Result<f32> {
         .ok_or_else(|| bad_input(format!("{what} 要是 0 到 1 之间的数")))
 }
 
+fn parse_bubble_kind(opts: &Opts, has_speech: bool) -> io::Result<BubbleKind> {
+    let Some(raw) = opts.get("bubble-kind") else {
+        return Ok(BubbleKind::Passive);
+    };
+    if !has_speech {
+        return Err(bad_input("--bubble-kind 需要配合 --say 使用"));
+    }
+    BubbleKind::parse(raw)
+        .ok_or_else(|| bad_input(format!("未知气泡档位 {raw}，可用：passive interactive ack")))
+}
+
 fn parse_breed_look(opts: &Opts) -> io::Result<Look> {
     match opts.get("breed") {
         None => Ok(Look::orange()),
@@ -407,6 +421,7 @@ mod tests {
                 "scale",
                 "pose",
                 "say",
+                "bubble-kind",
                 "prop",
                 "frames",
                 "t",
@@ -511,6 +526,8 @@ mod tests {
         assert!(render_cat(&opts(&["--breed", "alien"]), 1.0).is_err());
         assert!(render_cat(&opts(&["--age-months", "1"]), 1.0).is_err());
         assert!(render_cat(&opts(&["--weight", "150"]), 1.0).is_err());
+        assert!(render_cat(&opts(&["--bubble-kind", "ack"]), 1.0).is_err());
+        assert!(render_cat(&opts(&["--say", "喵", "--bubble-kind", "loud"]), 1.0).is_err());
         let (calico, _) = render_cat(&opts(&["--breed", "calico", "--weight", "90"]), 1.0).unwrap();
         let (base, _) = render_cat(&opts(&[]), 1.0).unwrap();
         assert_ne!(calico.rgba, base.rgba);

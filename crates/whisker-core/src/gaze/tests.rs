@@ -205,3 +205,19 @@ fn eye_cover_covers_peeks_lowers_and_never_wakes_sleeping_cat() {
     assert!(!cover.is_active());
     assert_eq!(cover.pose_values(MonoMs(4000)), (0.0, 0.0));
 }
+
+#[test]
+fn look_vector_stays_gradual_within_updated_range() {
+    let anchor = Point::new(1000, 600);
+    // 旧半径(260, 200)处不再提前贴死眼角，新半径(320, 240)及以外才饱和。
+    let mid = look_vector(Point::new(1260, 800), anchor);
+    assert!(
+        mid.0 > 0.75 && mid.0 < 0.9,
+        "260px 处水平应留有余量：{mid:?}"
+    );
+    assert!(
+        mid.1 > 0.75 && mid.1 < 0.9,
+        "200px 处垂直应留有余量：{mid:?}"
+    );
+    assert_eq!(look_vector(Point::new(1380, 900), anchor), (1.0, 1.0));
+}

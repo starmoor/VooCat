@@ -62,7 +62,7 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   instance start      拉起新实例，不给 --id 时自动分配下一个 cat-N
   instance stop       停止指定实例：--id 实例名
   render              headless 把猫画成 PNG，用来验渲染；--pose 姿态名 [--frames 1..12] [--t 秒] [--breed 品种] [--age-months 月龄] [--weight 肥胖值]；
-                      --say 文字 画带气泡整窗；--peek-clip left|right[:hide|shadow] 或 --occluder x,y,w,h[:hide|shadow]；
+                      --say 文字 [--bubble-kind passive|interactive|ack] 画带气泡整窗；--peek-clip left|right[:hide|shadow] 或 --occluder x,y,w,h[:hide|shadow]；
                       --prop package|tag|waves 画开箱道具，--name 铭牌上刻的字
   selftest            headless 自检，不建窗口
   bench               headless 24 小时模拟稳定性压测与单帧渲染耗时剖析，--hours --frames --scale
@@ -436,6 +436,7 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
                     "scale",
                     "pose",
                     "say",
+                    "bubble-kind",
                     "prop",
                     "frames",
                     "t",

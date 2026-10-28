@@ -108,10 +108,10 @@ pub(super) fn draw_breed_torso_markings(
                 }
             }
             CoatPattern::Bicolor => {
-                // 奶牛猫墨黑背部鞍斑 + 臀部圆斑
+                // 奶牛猫墨黑背部鞍斑 + 臀部圆斑；左缘外扩至躯干裁剪外并加大交叠，消除尾根处白三角缺口。
                 let back_y = rig.torso_back_arch;
                 if let Some(saddle) = canvas::oval(
-                    rig.pelvis[0] - 18.0,
+                    rig.pelvis[0] - 32.0,
                     back_y - 10.0,
                     rig.chest[0] + 6.0,
                     back_y + 34.0,
@@ -119,8 +119,8 @@ pub(super) fn draw_breed_torso_markings(
                     layer.fill(&saddle, look.stripe, Transform::identity());
                 }
                 if let Some(hip_spot) = canvas::oval(
-                    rig.pelvis[0] - 22.0,
-                    rig.pelvis[1] - 6.0,
+                    rig.pelvis[0] - 32.0,
+                    rig.pelvis[1] - 14.0,
                     rig.pelvis[0] + 8.0,
                     rig.pelvis[1] + 22.0,
                 ) {

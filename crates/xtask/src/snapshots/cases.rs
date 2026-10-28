@@ -156,4 +156,16 @@ pub(super) const CASES: &[SnapshotCase] = &[
         name: "pounce",
         render_args: &["--pose", "pounce", "--t", "0.45"],
     },
+    // 决策 #12：三档发言气泡（需点击确认提醒气泡）
+    SnapshotCase {
+        name: "bubble-ack",
+        render_args: &[
+            "--pose",
+            "sit",
+            "--say",
+            "到点吃药啦，记得喝温水",
+            "--bubble-kind",
+            "ack",
+        ],
+    },
 ];

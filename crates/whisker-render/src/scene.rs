@@ -11,11 +11,11 @@ use whisker_core::{
 };
 
 use crate::{
-    bubble::{self, BubbleStyle},
+    bubble::{self, BubbleHit, BubbleKind, BubbleRect, BubbleStyle, SpeechBubble},
     canvas::Canvas,
     cat::{self, Look},
     stage_prop,
-    text::{self, Font},
+    text::Font,
 };
 
 /// 气泡留白与最大宽度，逻辑像素。宽度留出两侧，气泡才不会顶到窗口边。
@@ -31,6 +31,10 @@ pub struct Scene {
     pub frame: crate::frame::Frame,
     /// 气泡尾巴尖的逻辑坐标，没有气泡时是 None。
     pub bubble_tail: Option<(f32, f32)>,
+    /// 气泡主体在 `192×288` 逻辑画布内的命中矩形（不含向下尾巴），没有气泡时是 None。
+    pub bubble_rect: Option<BubbleRect>,
+    /// 气泡内可点击动作按钮在 `192×288` 逻辑画布内的命中矩形列表。
+    pub bubble_actions: Vec<BubbleHit>,
 }
 
 /// 画一整窗：猫加上它此刻说的话。没有话或没有字体就只有猫，窗口的大小不变。
@@ -105,6 +109,33 @@ pub fn render_rig_with_onboard_and_occluders(
     scale: f32,
     occluders: &[WindowOccluder],
 ) -> io::Result<Scene> {
+    let bubble = speech.map(|text| SpeechBubble::new(text, BubbleKind::Passive));
+    render_rig_with_speech(rig, look, bubble, onboard, font, scale, occluders)
+}
+
+/// 按连续骨骼姿态画一整窗，并指定发言气泡交互档位（不含开箱道具）。
+pub fn render_rig_with_bubble_kind(
+    rig: &RigPose,
+    look: &Look,
+    speech: Option<&str>,
+    kind: BubbleKind,
+    font: Option<&Font>,
+    scale: f32,
+) -> io::Result<Scene> {
+    let bubble = speech.map(|text| SpeechBubble::new(text, kind));
+    render_rig_with_speech(rig, look, bubble, None, font, scale, &[])
+}
+
+/// 按连续骨骼姿态画一整窗，支持指定三档发言气泡、开箱道具与多个窗口局部遮挡矩形。
+pub fn render_rig_with_speech(
+    rig: &RigPose,
+    look: &Look,
+    speech: Option<SpeechBubble<'_>>,
+    onboard: Option<&OnboardVisual>,
+    font: Option<&Font>,
+    scale: f32,
+    occluders: &[WindowOccluder],
+) -> io::Result<Scene> {
     let rig = cat::finite_rig(*rig);
     let rig = &rig;
     let (w, h) = (SCENE_SIZE.0 as u32, SCENE_SIZE.1 as u32);
@@ -142,26 +173,33 @@ pub fn render_rig_with_onboard_and_occluders(
     // 第三幕鱼形铭牌占着气泡区，只有出错提示或确认话术才叠加气泡，避免把铭牌盖住。
     let suppress_hint = onboard
         .and_then(|ob| ob.tag.as_ref())
-        .is_some_and(|tag| tag.dimmed && speech == Some("点铭牌开始刻"));
-    let bubble_tail = if suppress_hint {
-        None
-    } else {
-        match speech.filter(|s| !s.trim().is_empty()).zip(font) {
-            Some((text, font)) => {
-                let bubble = fit_bubble(text, font, scale)?;
-                let head_x = rig.head_in_canvas().0;
-                let max_x = (SCENE_SIZE.0 - bubble.width - BUBBLE_MARGIN).max(BUBBLE_MARGIN);
-                let x = (head_x - bubble.width / 2.0).clamp(BUBBLE_MARGIN, max_x);
-                let y = bubble_top(bubble.height);
-                cv.paste(&bubble.pixmap, x, y);
-                Some((x + bubble.tail.0, y + bubble.tail.1))
-            }
-            None => None,
-        }
-    };
+        .is_some_and(|tag| tag.dimmed && speech.is_some_and(|s| s.text == "点铭牌开始刻"));
+    let (mut bubble_tail, mut bubble_rect, mut bubble_actions) = (None, None, Vec::new());
+    if !suppress_hint
+        && let Some((msg, font)) = speech.filter(|s| !s.text.trim().is_empty()).zip(font)
+    {
+        let bubble = fit_bubble(msg, font, scale)?;
+        let head_x = rig.head_in_canvas().0;
+        let max_x = (SCENE_SIZE.0 - bubble.width - BUBBLE_MARGIN).max(BUBBLE_MARGIN);
+        let x = (head_x - bubble.width / 2.0).clamp(BUBBLE_MARGIN, max_x);
+        let y = bubble_top(bubble.height);
+        cv.paste(&bubble.pixmap, x, y);
+        bubble_tail = Some((x + bubble.tail.0, y + bubble.tail.1));
+        bubble_rect = Some(BubbleRect::new(x, y, bubble.width, bubble.body_height));
+        bubble_actions = bubble
+            .actions
+            .into_iter()
+            .map(|hit| BubbleHit {
+                action: hit.action,
+                rect: hit.rect.translated(x, y),
+            })
+            .collect();
+    }
     Ok(Scene {
         frame: cv.into_frame(),
         bubble_tail,
+        bubble_rect,
+        bubble_actions,
     })
 }
 
@@ -171,31 +209,24 @@ fn bubble_top(height: f32) -> f32 {
     (CAT_TOP - BUBBLE_GAP - height).max(0.0)
 }
 
-/// 画好的气泡，带着能直接贴上画布的像素。
+/// 画好的气泡，带着能直接贴上画布的像素与动作命中区。
 struct FittedBubble {
     pixmap: tiny_skia::Pixmap,
     width: f32,
     height: f32,
+    body_height: f32,
     tail: (f32, f32),
+    actions: Vec<BubbleHit>,
 }
 
 /// 先按正常字号排，气泡高过预留空间就缩一号再排。
-fn fit_bubble(text: &str, font: &Font, scale: f32) -> io::Result<FittedBubble> {
+fn fit_bubble(msg: SpeechBubble<'_>, font: &Font, scale: f32) -> io::Result<FittedBubble> {
     // 文字区宽度要扣掉窗口两侧留白和气泡自己的内边距，气泡整体才塞得进窗口。
     let style = BubbleStyle::default();
     let max_width = SCENE_SIZE.0 - BUBBLE_MARGIN * 2.0 - style.padding * 2.0;
     let budget = CAT_TOP - BUBBLE_GAP - BUBBLE_MARGIN;
-    // 找字号只排版不栅格化。每试一号都要把整段话画一遍的话，长话一帧要画五回。
-    let mut size = 15.0;
-    loop {
-        let layout = text::layout(font, size, text, max_width);
-        let height = (layout.height + style.padding * 2.0).ceil() + style.tail_len;
-        if height <= budget || size <= 11.0 {
-            break;
-        }
-        size -= 1.0;
-    }
-    let b = bubble::render(text, font, size, max_width, scale, &style)?;
+    let size = bubble::fit_font_size(msg.text, font, max_width, budget, &style, msg.kind);
+    let b = bubble::render_with_kind(msg.text, font, size, max_width, scale, &style, msg.kind)?;
     let size_px = tiny_skia::IntSize::from_wh(b.frame.width, b.frame.height)
         .ok_or_else(|| io::Error::other("气泡尺寸非法"))?;
     let pixmap = tiny_skia::Pixmap::from_vec(b.frame.rgba, size_px)
@@ -204,7 +235,9 @@ fn fit_bubble(text: &str, font: &Font, scale: f32) -> io::Result<FittedBubble> {
         pixmap,
         width: b.width,
         height: b.height,
+        body_height: b.body_height,
         tail: b.tail,
+        actions: b.actions,
     })
 }
 
@@ -457,5 +490,85 @@ mod tests {
                 "气泡应在阴影遮挡后合成而不被变暗"
             );
         }
+    }
+
+    #[test]
+    fn three_bubble_kinds_report_hit_rects_inside_scene() {
+        let Ok(font) = Font::load_system() else {
+            return;
+        };
+        let rig = RigPose::from_pose(&Pose::default());
+        let look = Look::orange();
+        let legacy = render_rig(&rig, &look, Some("喵~"), Some(&font), 1.0).unwrap();
+        let passive = render_rig_with_bubble_kind(
+            &rig,
+            &look,
+            Some("喵~"),
+            BubbleKind::Passive,
+            Some(&font),
+            1.0,
+        )
+        .unwrap();
+        assert_eq!(legacy.frame.rgba, passive.frame.rgba);
+        assert!(passive.bubble_rect.is_some());
+        assert!(passive.bubble_actions.is_empty());
+
+        let none = render_rig_with_bubble_kind(
+            &rig,
+            &look,
+            Some("  "),
+            BubbleKind::AckRequired,
+            Some(&font),
+            1.0,
+        )
+        .unwrap();
+        assert!(none.bubble_rect.is_none() && none.bubble_actions.is_empty());
+
+        let inter = render_rig_with_bubble_kind(
+            &rig,
+            &look,
+            Some("聊聊吗"),
+            BubbleKind::Interactive,
+            Some(&font),
+            1.0,
+        )
+        .unwrap();
+        let ir = inter.bubble_rect.unwrap();
+        assert!(ir.x >= 0.0 && ir.right() <= SCENE_SIZE.0 && ir.y >= 0.0 && ir.bottom() <= CAT_TOP);
+        assert!(inter.bubble_actions.is_empty());
+
+        let ack = render_rig_with_bubble_kind(
+            &rig,
+            &look,
+            Some("到点吃药啦，记得喝温水"),
+            BubbleKind::AckRequired,
+            Some(&font),
+            1.0,
+        )
+        .unwrap();
+        let ar = ack.bubble_rect.unwrap();
+        assert!(
+            ar.x >= 0.0
+                && ar.right() <= SCENE_SIZE.0
+                && ar.y >= 0.0
+                && ack.bubble_tail.unwrap().1 <= CAT_TOP
+        );
+        assert_eq!(ack.bubble_actions.len(), 1);
+        assert_eq!(ack.bubble_actions[0].action, bubble::BubbleAction::Ack);
+        assert!(ar.contains_rect(ack.bubble_actions[0].rect));
+
+        // 长提醒文案沿用保顶不裁切策略，按钮命中区仍严格落在气泡主体内。
+        let long_ack = render_rig_with_bubble_kind(
+            &rig,
+            &look,
+            Some(&"记得按时吃药喝温水，".repeat(8)),
+            BubbleKind::AckRequired,
+            Some(&font),
+            1.0,
+        )
+        .unwrap();
+        let lr = long_ack.bubble_rect.unwrap();
+        assert_eq!(lr.y, 0.0);
+        assert!(lr.contains_rect(long_ack.bubble_actions[0].rect));
     }
 }
