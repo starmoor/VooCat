@@ -16,7 +16,7 @@
 | ID-31 | `Affect` 情绪全面联动行为权重与台词 | P2 | M | 承接 R9e 三元 `Affect` 接口，将 `fear`/`anger`/`joy` 接入行为权重调制、`FlavorReason` 情绪台词（如应激哈气、生闷气背对人、兴奋呼噜）与长期亲密度曲线。 |
 | ID-33 | 互动道具扩展包（饭碗、水碗、毛线球、猫抓板） | P2 | M | 复用 R9f `StageProp` 生命周期与三层渲染，在恢复隐藏的 5 个养成菜单动作时挂载对应道具与互动动画。 |
 | ID-36 | 开箱便签可编辑品种/年龄与趣味随机 | P3 | S | R9e 第一版「猫星寄出便签」以随机生成与清晰展示为主，后续可支持点击“换一张”或手动调整品种与年龄再开箱。 |
-| ID-38 | 扑空（`Pounce`）重做或按需精简 | P3 | S | 当前 `Pounce` 仅原地微抬（`body_dy = -15`、后腿 `leg_lift = 4.5..5`）且无水平位移与明确目标，观感偏“脚未离地”。待 R9f 引入玩具/目标后再考虑基于真实抛物线重做（前扑/高扑两种变体，保留扭屁股蓄力），或下调无目标自主权重/精简。 |
+| ID-38 | 扑空（`Pounce`）重做或按需精简 | P3 | S | 纯姿态层已于 `a8f2ab0`（经 `ce13dde` 合入）重做为低伏扭屁股蓄力 → 四爪离地腾空伸展 → 落地压扁缓冲（`pounce.png`）；水平位移、明确目标及无目标自主权重/精简待后续按需推进。 |
 | ID-39 | 真实猫行为写生细节库（如跳前上下点头测距） | P2 | S | 模仿真猫从高处跳下前通过头部上下微摆做视差测距等习性；因卡通猫头偏大，须收敛幅度与节奏。窗边微动作变体已由 `LedgeDangle` 重写（`bad82f4`，经 `9418608` 合入）兼顾，下跳蓄力与其他真实猫习性细节待续。 |
 
 ## 记忆与大模型能力
@@ -30,7 +30,6 @@
 
 | 编号 | 想法 | 优先级 | 工作量 | 涉及模块 / 说明 |
 |---|---|---|---|---|
-| ID-12 | 季节 / 节日示例 mod 配色包 | P3 | S | `examples/mods/`；新增 1–2 个轻量纯配色 + 台词样例（如冬日雪猫、夏日橘汽水），验证多 mod 叠加与覆盖顺序。 |
 | ID-13 | AI 辅助 mod 冒烟测试闭环 | P2 | M | `voocat::commands::mods`；扩展 `mod check` 增加 `--smoke` 选项：在隔离沙箱内模拟触发全部 10 个 `FlavorReason`、常见 `signal` 与定时器一次，报告报错、耗时与被拦截的越权调用。 |
 
 ## 工程质量、调试与 AI 协作友好度
@@ -66,3 +65,4 @@
 - **ID-37 桌面/屏幕边缘探头**：已在 `73ffb35`（经 `e89d976` 合入）落地（`crates/whisker-core/src/behavior/{state,peek,step}.rs` 新增 `PeekAnchor::ScreenEdge`、`plan_screen_edge_peek` 与自主漫步抵边触发，探头窗口严格留在工作区内并通过 `body_dx = -PEEK_CUT_X * hold_w` 在画布边界自然裁切、不产生窗口遮挡矩形与 100ms 窗跟踪，空桌面调试直触自动回退至最近合法屏边，附带 4 项回归测试 `world/tests/screen_edge_peek.rs`），待 Windows 真机复测。
 - **ID-08 桌面内联快捷聊天栏**：已在 `260eaef`（经 `6da9610` 合入）落地（新增 `crates/whisker-platform-win/src/chat_input.rs` 原生 Win32 可聚焦紧凑浮窗，复用 Sequoia 视觉原语、Per-Monitor DPI、热切主题/字体与中文输入法 `IsDialogMessageW` 转发；通过双击宠物身体或右键菜单「聊一句…」唤起，经 `driver/brain_io.rs` 复用 `Ask::Chat` 管线并在开箱/离场/隐私捂眼/密码焦点下门控收起），待 Windows 真机复测。
 - **ID-32 品种毛色图鉴、体型视觉缩放与年龄成长外观**：已在 `46ef1cb`（经 `6663b50` 合入）落地（新增 `crates/whisker-core/src/rig/physique.rs`、`crates/whisker-render/src/cat/coat.rs`、`breed_tests.rs` 及 4 张视觉快照基线，覆盖 8 种品种配色花纹预设、幼猫/成年/偏胖/偏瘦/老年比例曲线与 `voocat render --breed/--age-months/--weight` 参数，24/24 快照通过），待 Windows 真机复测。
+- **ID-12 季节 / 节日示例 mod 配色包**：已在 `a8f2ab0`（经 `ce13dde` 合入）落地（新增 `examples/mods/winter-snow/` 与 `examples/mods/summer-soda/`，复用 `voocat.look` 8 色协议与 `speech` 钩子，在 `whisker-mod/src/host/gates.rs` 补齐 5 示例 mod 校验与排序覆盖/停用顺位测试），待 Windows 真机复测。
