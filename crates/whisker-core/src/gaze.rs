@@ -12,9 +12,9 @@ mod cover;
 pub use action::{GazeMode, GazeOverride};
 pub use cover::{CoverPhase, EyeCover};
 
-/// 视线归一化的距离，超过这么远就盯到头。
-const GAZE_RANGE_X: f32 = 260.0;
-const GAZE_RANGE_Y: f32 = 200.0;
+/// 视线归一化的距离，超过这么远就盯到头（配合动作模式 380–480px 近距盯鼠区间，避免过早贴死眼角）。
+const GAZE_RANGE_X: f32 = 320.0;
+const GAZE_RANGE_Y: f32 = 240.0;
 
 /// 单次注视时长范围：0.6 到 3 秒。
 const FIXATION_MIN_MS: u64 = 600;

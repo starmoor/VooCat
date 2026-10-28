@@ -3,8 +3,8 @@
 use super::*;
 
 /// 近距光标进入/离开迟滞半径（逻辑像素），避免边界反复抖动。
-const NEAR_ENTER_PX: f32 = 240.0;
-const NEAR_EXIT_PX: f32 = 320.0;
+const NEAR_ENTER_PX: f32 = 380.0;
+const NEAR_EXIT_PX: f32 = 480.0;
 /// 判定近距光标仍在移动的最小位移阈值（逻辑像素）。
 const CURSOR_MOVE_EPS_PX: f32 = 6.0;
 /// 近距光标静止超过该时长后脱敏，眼神回到动作与周围环境（毫秒）。
@@ -226,28 +226,28 @@ mod tests {
     #[test]
     fn action_mode_near_cursor_hysteresis_and_boredom() {
         let mut g = Gaze::new(9);
-        // 280px 介于进入(240)与离开(320)之间，尚未进入时不看光标。
-        g.tick(action_input(100, Some(Point::new(1280, 600))));
+        // 430px 介于进入(380)与离开(480)之间，尚未进入时不看光标。
+        g.tick(action_input(100, Some(Point::new(1430, 600))));
         assert_ne!(g.target(), GazeTarget::Cursor);
 
-        // 进入 200px，立刻看光标。
-        g.tick(action_input(200, Some(Point::new(1200, 600))));
+        // 进入 320px（<=380，旧版阈值外），立刻看光标。
+        g.tick(action_input(200, Some(Point::new(1320, 600))));
         assert_eq!(g.target(), GazeTarget::Cursor);
 
-        // 退到 280px（<=320）因迟滞继续保持看光标。
-        g.tick(action_input(300, Some(Point::new(1280, 600))));
+        // 退到 430px（<=480）因迟滞继续保持看光标。
+        g.tick(action_input(300, Some(Point::new(1430, 600))));
         assert_eq!(g.target(), GazeTarget::Cursor);
 
         // 静止超过 3800ms 后脱敏。
-        g.tick(action_input(4200, Some(Point::new(1280, 600))));
+        g.tick(action_input(4200, Some(Point::new(1430, 600))));
         assert_ne!(g.target(), GazeTarget::Cursor);
 
-        // 稍微晃动超过 6px 重新吸引视线。
-        g.tick(action_input(4300, Some(Point::new(1292, 600))));
+        // 稍微晃动超过 6px 重新吸引视线（442px <= 480）。
+        g.tick(action_input(4300, Some(Point::new(1442, 600))));
         assert_eq!(g.target(), GazeTarget::Cursor);
 
-        // 拉远超过 320px 立刻脱离。
-        g.tick(action_input(4400, Some(Point::new(1360, 600))));
+        // 拉远超过 480px（520px）立刻脱离。
+        g.tick(action_input(4400, Some(Point::new(1520, 600))));
         assert_ne!(g.target(), GazeTarget::Cursor);
     }
 
