@@ -1,0 +1,6 @@
+id = "summer-soda"
+name = "夏日橘汽水"
+version = "0.1.0"
+description = "把猫换成冰爽橘子汽水配色，并附上几句清爽的夏日提醒"
+author = "VooCat"
+permissions = ["appearance", "speak"]

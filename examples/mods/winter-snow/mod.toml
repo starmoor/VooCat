@@ -1,0 +1,6 @@
+id = "winter-snow"
+name = "冬日雪猫"
+version = "0.1.0"
+description = "把猫换成冰蓝雪白配色，并附上几句暖乎乎的冬日问候"
+author = "VooCat"
+permissions = ["appearance", "speak"]

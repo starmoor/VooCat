@@ -120,4 +120,40 @@ pub(super) const CASES: &[SnapshotCase] = &[
         name: "body-chubby",
         render_args: &["--pose", "sit", "--breed", "orange_tabby", "--weight", "92"],
     },
+    // ID-32 补齐剩余 5 个品种与老年猫银霜，及 ID-38 扑空腾空关键帧
+    SnapshotCase {
+        name: "breed-cow-cat",
+        render_args: &["--pose", "idle", "--breed", "cow_cat"],
+    },
+    SnapshotCase {
+        name: "breed-dragon-li",
+        render_args: &["--pose", "sit", "--breed", "dragon_li"],
+    },
+    SnapshotCase {
+        name: "breed-british-shorthair",
+        render_args: &["--pose", "idle", "--breed", "british_shorthair"],
+    },
+    SnapshotCase {
+        name: "breed-ragdoll",
+        render_args: &["--pose", "sit", "--breed", "ragdoll"],
+    },
+    SnapshotCase {
+        name: "breed-american-shorthair",
+        render_args: &["--pose", "idle", "--breed", "american_shorthair"],
+    },
+    SnapshotCase {
+        name: "age-senior",
+        render_args: &[
+            "--pose",
+            "idle",
+            "--breed",
+            "orange_tabby",
+            "--age-months",
+            "180",
+        ],
+    },
+    SnapshotCase {
+        name: "pounce",
+        render_args: &["--pose", "pounce", "--t", "0.45"],
+    },
 ];

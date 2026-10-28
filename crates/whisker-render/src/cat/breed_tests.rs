@@ -111,3 +111,37 @@ fn physique_variants_render_unclipped_and_distinct_across_modes_and_props() {
         }
     }
 }
+
+#[test]
+fn pounce_all_phases_render_unclipped_and_lift_all_paws() {
+    use whisker_core::behavior::{ActionPayload, Behavior, sample_preview_pose};
+
+    let look = Look::orange();
+    let rest_rig = RigPose::from_pose(&Pose::default());
+    let rest_paw_y: [f32; 4] = std::array::from_fn(|i| rest_rig.legs[i].paw[1]);
+    let mut max_lift = [0.0f32; 4];
+
+    for step in 0..=16 {
+        let t = 0.80 * (step as f32) / 16.0;
+        let pose = sample_preview_pose(Behavior::Pounce, ActionPayload::None, t, 0.0, 800, None);
+        let rig = RigPose::from_pose(&pose);
+        for i in 0..4 {
+            assert!(rig.legs[i].paw[1].is_finite(), "t={t} leg={i} 非有限");
+            max_lift[i] = max_lift[i].max(rest_paw_y[i] - rig.legs[i].paw[1]);
+        }
+        for flip in [false, true] {
+            let p = Pose { flip, ..pose };
+            let f = render(&p, &look, 1.0).unwrap();
+            let diag = f.diagnostics();
+            assert!(!diag.empty, "pounce t={t} flip={flip} 不应为空");
+            assert!(
+                !diag.is_clipped,
+                "pounce t={t} flip={flip} 在 192×192 画布内裁切：{:?}",
+                diag.opaque_bounds
+            );
+        }
+    }
+    // 腾空顶点四爪均应明显离地（此前后腿仅抬起 ~6.7px 易显得脚未离地）。
+    assert!(max_lift[0] > 20.0 && max_lift[1] > 18.0, "{max_lift:?}");
+    assert!(max_lift[2] > 15.0 && max_lift[3] > 14.0, "{max_lift:?}");
+}

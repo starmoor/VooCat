@@ -302,15 +302,62 @@ fn check_hands_out_the_palette_so_the_command_line_can_vet_it() {
 fn the_examples_in_the_repository_still_load() {
     // 文档让作者照着 examples/mods 抄，它们自己得装得上。
     let examples = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/mods");
-    for id in ["night-owl", "polite-cat", "shadow-cat"] {
+    for id in [
+        "night-owl",
+        "polite-cat",
+        "shadow-cat",
+        "summer-soda",
+        "winter-snow",
+    ] {
         let found = ModHost::check(&examples.join(id))
             .unwrap_or_else(|message| panic!("{id} 装不上：{message}"));
         assert_eq!(found["id"], id, "{found}");
+    }
+    for id in ["shadow-cat", "summer-soda", "winter-snow"] {
+        let found = ModHost::check(&examples.join(id)).unwrap();
+        assert_eq!(found["look"].as_object().map(serde_json::Map::len), Some(8));
     }
     assert_eq!(
         ModHost::check(&examples.join("polite-cat")).unwrap()["tools"][0]["name"],
         "polite-cat__compliment"
     );
+}
+
+#[test]
+fn multiple_palette_mods_follow_sorted_load_order() {
+    // 多配色包共存时按目录名排序装载，前者优先（运行时 `Mods::look` 取 `.next()`）。
+    let examples = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/mods");
+    let (host, reports) = ModHost::load(&examples, Fixture::plain_host_fns());
+    assert!(reports.iter().all(|r| r.ok), "{reports:?}");
+    let overrides = host.look_overrides();
+    let order: Vec<&str> = overrides.iter().map(|(id, _)| id.as_str()).collect();
+    assert_eq!(order, vec!["shadow-cat", "summer-soda", "winter-snow"]);
+
+    // 临时目录复制两个季节配色包：停用排在前面的 `summer-soda` 后，`winter-snow` 顺位生效，
+    // 且两者的 `speech` 钩子仅改写约定的季节提醒、不拦截 `hungry`。
+    let fx = fixture();
+    for id in ["winter-snow", "summer-soda"] {
+        let dst = fx.root.join(id);
+        std::fs::create_dir_all(&dst).unwrap();
+        for file in ["mod.toml", "init.lua"] {
+            std::fs::copy(examples.join(id).join(file), dst.join(file)).unwrap();
+        }
+    }
+    let (mut host, reports) = load_plain(&fx);
+    assert!(reports.iter().all(|r| r.ok), "{reports:?}");
+    assert_eq!(host.look_overrides()[0].0, "summer-soda");
+    assert_eq!(host.look_overrides()[1].0, "winter-snow");
+    assert!(host.on_speech("water", "", json!({})).text.is_some());
+    assert!(host.on_speech("morning", "", json!({})).text.is_some());
+    assert!(host.on_speech("hungry", "", json!({})).text.is_none());
+
+    ModHost::set_disabled(&fx.root, "summer-soda", true).unwrap();
+    let reports = host.reload();
+    assert!(reports.iter().all(|r| r.ok), "{reports:?}");
+    let after = host.look_overrides();
+    assert_eq!(after.len(), 1);
+    assert_eq!(after[0].0, "winter-snow");
+    assert!(host.on_speech("water", "", json!({})).text.is_some());
 }
 
 #[test]

@@ -15,7 +15,7 @@ pub(super) fn default_span_secs(name: &str) -> f32 {
         "walk" => 0.85,
         "chase" => 0.60,
         "stretch" => 2.2,
-        "pounce" => 1.1,
+        "pounce" => 0.80,
         "groom" | "groom-hind" => 2.8,
         "yawn" => 1.4,
         "struggle" => 1.1,
@@ -170,32 +170,14 @@ pub(super) fn named_pose(name: &str, t_sec: Option<f32>) -> io::Result<Pose> {
                 ..Pose::default()
             },
         },
-        "pounce" => match t_sec {
-            Some(_) => {
-                sample_preview_pose(Behavior::Pounce, ActionPayload::None, t, 0.0, 1200, None)
-            }
-            None => Pose {
-                mode: BodyMode::Stand,
-                body_squash: 1.20,
-                body_dy: -14.0,
-                spine_arch: -0.22,
-                body_tilt: -8.0,
-                head_dx: 5.0,
-                head_dy: -3.0,
-                head_tilt: -5.0,
-                ear_l: -12.0,
-                ear_r: -10.0,
-                leg_dx: [11.5, 10.5, -9.0, -8.5],
-                leg_lift: [10.0, 9.0, 5.0, 4.5],
-                tail_lift: 14.0,
-                tail_wag: 18.0,
-                eye_open: 1.0,
-                pupil_scale: 1.35,
-                fur_puff: 0.55,
-                paw_spread: 0.9,
-                ..Pose::default()
-            },
-        },
+        "pounce" => sample_preview_pose(
+            Behavior::Pounce,
+            ActionPayload::None,
+            t_sec.unwrap_or(0.45),
+            0.0,
+            800,
+            None,
+        ),
         "drag" | "held" => sample_preview_pose(
             Behavior::Held,
             ActionPayload::Held { struggled: false },
