@@ -1,11 +1,14 @@
 //! 脑子：把现状交给大模型，决定说什么、做什么，并把结果经 channel 交回主循环。
 //! 工具就是猫的能力清单：猫自带一份，mod 登记的由运行时同步进来，大模型自动就会用。
 //! 没配大模型时运行时不会创建它。请求在工作线程里发，主循环从不为网络等待。
+//! 子模块导航：日志格式化与脱敏 `trace`、单元测试 `tests`。
 
 use std::{
+    collections::VecDeque,
     io,
     sync::mpsc::{self, Receiver, Sender},
     thread,
+    time::Instant,
 };
 
 // 记忆条数的上限在档案那边定，写入与读回共用一套。
@@ -15,6 +18,10 @@ use whisker_llm::{ChatOutcome, Client, Message, Provider, StreamEvent, ToolDef, 
 
 use super::context::{self, Persona};
 use whisker_mod::PersonaExtra;
+
+mod trace;
+
+pub(super) use trace::BrainLog;
 
 /// 关于主人的长期记忆，存进实例档案。
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
@@ -131,13 +138,18 @@ pub struct Brain {
     react_tx: Sender<Job>,
     rx: Receiver<WorkerMsg>,
     next_id: u64,
-    /// 发出去还没回来的问题。
-    pending: Vec<(u64, Ask)>,
+    /// 发出去还没回来的问题及发起时刻（用于计算耗时）。
+    pending: Vec<(u64, Ask, Instant)>,
     /// 当前进行中的聊天流式增量缓冲与脏标记。
     chat_preview: Option<(u64, String)>,
     chat_preview_dirty: bool,
     /// 工作线程没了。之后排不进任何问题，调用方据此换一句日志。
     dead: bool,
+    /// 脱敏后的模型名与私有凭据副本（仅用于日志打码，绝不输出）。
+    model: String,
+    api_key: String,
+    /// 待同步到运行日志与调试窗日志区的有界记录队列。
+    logs: VecDeque<BrainLog>,
     pub memory: Memory,
     pub persona: Persona,
     /// mod 登记的工具与人设补充。装完与重载后由运行时同步，见 `set_mod_context`。
@@ -158,6 +170,8 @@ impl Brain {
         memory: Memory,
         persona: Persona,
     ) -> io::Result<Brain> {
+        let api_key = provider.api_key.clone();
+        let model = trace::sanitize_model(&provider.model, &api_key);
         let (chat_tx, chat_rx) = mpsc::channel::<Job>();
         let (react_tx, react_rx) = mpsc::channel::<Job>();
         let (msg_tx, rx) = mpsc::channel::<WorkerMsg>();
@@ -212,6 +226,9 @@ impl Brain {
             chat_preview: None,
             chat_preview_dirty: false,
             dead: false,
+            model,
+            api_key,
+            logs: VecDeque::new(),
             memory,
             persona,
             mod_tools: Vec::new(),
@@ -251,6 +268,9 @@ impl Brain {
             chat_preview: None,
             chat_preview_dirty: false,
             dead: false,
+            model: "test".into(),
+            api_key: String::new(),
+            logs: VecDeque::new(),
             memory,
             persona,
             mod_tools: Vec::new(),
@@ -275,7 +295,7 @@ impl Brain {
         if self
             .pending
             .iter()
-            .any(|(_, p)| matches!(p, Ask::Chat { .. }) == is_chat)
+            .any(|(_, p, _)| matches!(p, Ask::Chat { .. }) == is_chat)
         {
             return false;
         }
@@ -318,11 +338,24 @@ impl Brain {
             })
             .is_ok();
         if sent {
-            self.pending.push((id, ask));
+            self.push_log(trace::format_req(id, &self.model, &ask, &self.api_key));
+            self.pending.push((id, ask, Instant::now()));
         } else {
             self.dead = true;
         }
         sent
+    }
+
+    fn push_log(&mut self, entry: BrainLog) {
+        if self.logs.len() >= trace::LOG_CAP {
+            self.logs.pop_front();
+        }
+        self.logs.push_back(entry);
+    }
+
+    /// 取走待同步到运行日志与调试窗日志区的请求/响应记录。
+    pub(super) fn take_logs(&mut self) -> Vec<BrainLog> {
+        self.logs.drain(..).collect()
     }
 
     /// 工作线程还在不在。没了之后 `ask` 一律排不进去。
@@ -334,7 +367,7 @@ impl Brain {
     pub fn has_pending_chat(&self) -> bool {
         self.pending
             .iter()
-            .any(|(_, a)| matches!(a, Ask::Chat { .. }))
+            .any(|(_, a, _)| matches!(a, Ask::Chat { .. }))
     }
 
     /// 若有新到达的聊天流式片段，返回整理后的最新预览文本。
@@ -357,7 +390,7 @@ impl Brain {
                     if self
                         .pending
                         .iter()
-                        .any(|(pid, a)| *pid == id && matches!(a, Ask::Chat { .. }))
+                        .any(|(pid, a, _)| *pid == id && matches!(a, Ask::Chat { .. }))
                     {
                         match &mut self.chat_preview {
                             Some((pid, buf)) if *pid == id => buf.push_str(&text),
@@ -375,10 +408,18 @@ impl Brain {
                         self.chat_preview = None;
                         self.chat_preview_dirty = false;
                     }
-                    let Some(index) = self.pending.iter().position(|(pid, _)| *pid == id) else {
+                    let Some(index) = self.pending.iter().position(|(pid, _, _)| *pid == id) else {
                         continue;
                     };
-                    let (_, ask) = self.pending.swap_remove(index);
+                    let (_, ask, started) = self.pending.swap_remove(index);
+                    self.push_log(trace::format_resp(
+                        id,
+                        &self.model,
+                        &ask,
+                        started.elapsed().as_millis(),
+                        &result,
+                        &self.api_key,
+                    ));
                     out.push(Outcome { ask, result });
                 }
                 Err(mpsc::TryRecvError::Empty) => break,
@@ -386,11 +427,19 @@ impl Brain {
                     self.dead = true;
                     self.chat_preview = None;
                     self.chat_preview_dirty = false;
-                    let dead = || LlmError::Transport("大模型工作线程没了".into());
-                    out.extend(self.pending.drain(..).map(|(_, ask)| Outcome {
-                        ask,
-                        result: Err(dead()),
-                    }));
+                    let drained: Vec<_> = self.pending.drain(..).collect();
+                    for (id, ask, started) in drained {
+                        let result = Err(LlmError::Transport("大模型工作线程没了".into()));
+                        self.push_log(trace::format_resp(
+                            id,
+                            &self.model,
+                            &ask,
+                            started.elapsed().as_millis(),
+                            &result,
+                            &self.api_key,
+                        ));
+                        out.push(Outcome { ask, result });
+                    }
                     break;
                 }
             }
@@ -450,6 +499,26 @@ impl Brain {
     ) -> Brain {
         Brain::start_with(memory, Persona::default(), Box::new(respond)).expect("测试里起线程")
     }
+
+    /// 测试用：指定模型名与待脱敏 API key。
+    #[cfg(test)]
+    pub(super) fn fake_with_secret(
+        model: &str,
+        api_key: &str,
+        memory: Memory,
+        respond: impl FnMut(&Job) -> Result<ChatOutcome, LlmError> + Send + 'static,
+    ) -> Brain {
+        let mut b = Self::fake(memory, respond);
+        b.model = trace::sanitize_model(model, api_key);
+        b.api_key = api_key.into();
+        b
+    }
+}
+
+/// 清洗并脱敏错误文本，避免运行日志回显 API key 或认证凭据。
+pub(super) fn format_err(brain: Option<&Brain>, e: &LlmError) -> String {
+    let secret = brain.map_or("", |b| b.api_key.as_str());
+    trace::sanitize_plain(&e.to_string(), secret, trace::ERR_CAP)
 }
 
 /// 猫自带的能力清单。描述写清楚什么时候用，大模型靠它决定调不调。

@@ -38,7 +38,6 @@ mod sfnt;
 pub(crate) mod theme;
 pub(crate) mod widgets;
 
-pub(crate) use menu::{menu_style, reset_menu_style, set_menu_style};
 pub(crate) use theme::{SurfaceRole, apply_fonts_to_tree, apply_window_chrome};
 
 /// `DM_GETDEFID` 对话框默认按钮查询消息。

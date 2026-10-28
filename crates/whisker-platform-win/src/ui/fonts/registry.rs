@@ -251,24 +251,6 @@ fn infer_weight_from_suffix(rest: &str) -> u16 {
     }
 }
 
-pub(super) const CANDIDATE_FAMILIES: [&str; 15] = [
-    "PingFang SC",
-    "SF Pro",
-    "MiSans",
-    "HarmonyOS Sans SC",
-    "Noto Sans SC",
-    "Source Han Sans SC",
-    "IBM Plex Sans SC",
-    "LXGW Neo XiHei",
-    "OPPOSans",
-    "Alibaba PuHuiTi",
-    "Sarasa UI SC",
-    "DengXian",
-    "Microsoft JhengHei UI",
-    "Segoe UI Variable",
-    "Segoe UI",
-];
-
 pub(super) fn custom_font_dirs() -> Vec<PathBuf> {
     let mut dirs = Vec::new();
     let mut seen = std::collections::HashSet::new();

@@ -310,7 +310,6 @@ pub(super) unsafe fn build_controls(
         }
         b.header("地形与运行遥测", RX, 234, 242, 0);
         c.telemetry = b.label("", lr(RX, 256, 242, 356), false, 0);
-        c.ui_tuning = super::ui_tuning::build(pane, inst, fonts, dpi);
 
         // 固定日志区与底栏（位置由 scroll 模块在 WM_SIZE 维护）
         c.log_hdr = footer.header("运行与动作日志", 12, 518, 220, ID_LOG_HDR);

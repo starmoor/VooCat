@@ -116,11 +116,6 @@ pub(crate) fn current() -> &'static Theme {
     Theme::sequoia(is_dark())
 }
 
-/// 返回用于调试窗口展示的主题中文名称。
-pub(crate) fn status_label() -> &'static str {
-    if is_dark() { "深色" } else { "浅色" }
-}
-
 /// 判断 `WM_SETTINGCHANGE` 的 `lparam` 是否为 `"ImmersiveColorSet"`（有界读取，避免越界）。
 pub(crate) fn is_immersive_color_change(lparam: LPARAM) -> bool {
     if lparam.0 == 0 {

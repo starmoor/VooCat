@@ -2,7 +2,7 @@
 //! 句柄同步登记到原子变量，供 `focus::foreground` 排除，避免把弹出菜单记入应用使用时长。
 
 use std::{
-    cell::{Cell, RefCell},
+    cell::RefCell,
     io,
     sync::atomic::{AtomicIsize, Ordering},
 };
@@ -11,8 +11,7 @@ use whisker_core::geom::Rect;
 use whisker_render::{
     frame::Frame,
     ui::menu::{
-        DEFAULT_BG_ALPHA, DEFAULT_FONT_SIZE, MenuItem, MenuLayout, MenuRender, MenuStyle,
-        blur_backdrop, parse_items, render_menu,
+        MenuItem, MenuLayout, MenuRender, MenuStyle, blur_backdrop, parse_items, render_menu,
     },
 };
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
@@ -44,33 +43,6 @@ use super::{
 const MENU_CLASS: &str = "VooCatPopupMenu";
 
 static MENU_HWND: AtomicIsize = AtomicIsize::new(0);
-
-thread_local! {
-    static MENU_STYLE: Cell<MenuStyle> = const {
-        Cell::new(MenuStyle {
-            bg_alpha: DEFAULT_BG_ALPHA,
-            font_size: DEFAULT_FONT_SIZE,
-        })
-    };
-}
-
-/// 返回当前弹出菜单运行时外观参数。
-pub(crate) fn menu_style() -> MenuStyle {
-    MENU_STYLE
-        .try_with(Cell::get)
-        .unwrap_or_default()
-        .sanitized()
-}
-
-/// 更新弹出菜单运行时外观参数（仅内存生效，不持久化）。
-pub(crate) fn set_menu_style(style: MenuStyle) {
-    let _ = MENU_STYLE.try_with(|c| c.set(style.sanitized()));
-}
-
-/// 恢复弹出菜单默认不透明度与字号。
-pub(crate) fn reset_menu_style() {
-    set_menu_style(MenuStyle::default());
-}
 
 /// 判断给定窗口是否为当前活跃的弹出菜单，用于前景应用监控过滤。
 pub(crate) fn is_menu_window(hwnd: HWND) -> bool {
@@ -242,7 +214,7 @@ pub(crate) fn popup(owner: HWND, raw_items: &[&str]) -> io::Result<Option<Option
     let scale = dpi_scale(dpi);
     let work = work_area_for_point(cursor.x, cursor.y);
 
-    let style = menu_style();
+    let style = MenuStyle::default();
     let cur_theme = theme::current();
     let embolden = super::fonts::menu_embolden();
     let Some(layout) = with_ui_font(|font| MenuLayout::compute_with_style(&parsed, font, style))
@@ -517,7 +489,6 @@ mod tests {
             let emb_inner = super::super::fonts::menu_embolden();
             assert_eq!(emb_outer, emb_inner);
             assert!(!super::super::fonts::active_face().is_empty());
-            assert!(!super::super::fonts::active_key().is_empty());
             assert!(super::super::fonts::active_weight() >= 300);
             let layout = MenuLayout::compute_with_style(&parsed, font, style);
             let opts = MenuRender {

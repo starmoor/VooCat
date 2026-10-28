@@ -143,7 +143,6 @@ pub(super) unsafe fn handle_wheel(wparam: WPARAM) -> bool {
             Some((
                 w.ctrls.scroll_pane,
                 w.ctrls.pass_mode,
-                w.ctrls.ui_tuning.font_combo,
                 w.ctrls.log_edit,
                 w.dpi,
                 w.scroll_pos,
@@ -151,11 +150,11 @@ pub(super) unsafe fn handle_wheel(wparam: WPARAM) -> bool {
         })
         .ok()
         .flatten();
-    let Some((pane, pass_mode, font_combo, log_edit, dpi, old_pos)) = state else {
+    let Some((pane, pass_mode, log_edit, dpi, old_pos)) = state else {
         return false;
     };
     if pane.is_invalid()
-        || unsafe { is_combo_dropped(pass_mode) || is_combo_dropped(font_combo) }
+        || unsafe { is_combo_dropped(pass_mode) }
         || (!log_edit.is_invalid() && unsafe { super::GetFocus() == log_edit })
     {
         return false;

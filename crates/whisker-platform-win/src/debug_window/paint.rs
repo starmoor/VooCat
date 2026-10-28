@@ -5,8 +5,8 @@ use whisker_render::ui::{
 };
 use windows::Win32::Foundation::{COLORREF, HWND, LRESULT, RECT};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, EndPaint, HDC, InvalidateRect, OPAQUE, PAINTSTRUCT, SetBkColor, SetBkMode,
-    SetTextColor,
+    BeginPaint, EndPaint, HDC, InvalidateRect, OPAQUE, PAINTSTRUCT, RDW_ALLCHILDREN, RDW_ERASE,
+    RDW_FRAME, RDW_INVALIDATE, RedrawWindow, SetBkColor, SetBkMode, SetTextColor,
 };
 use windows::Win32::UI::Controls::DRAWITEMSTRUCT;
 use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
@@ -15,14 +15,13 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::ui::{
-    UiBrushes, blit_frame, ctlcolor_edit, ctlcolor_listbox, ctlcolor_static, dpi_scale, scale_dpi,
-    theme, widgets,
+    UiBrushes, UiFonts, apply_fonts_to_tree, blit_frame, ctlcolor_edit, ctlcolor_listbox,
+    ctlcolor_static, dpi_scale, scale_dpi, theme, widgets,
 };
 
 use super::{
     DEBUG_WIN, FOOTER_H_LOGICAL, ID_DIRECT_EDIT_BASE, ID_FEEDBACK, ID_HINT, ID_LEGEND, ID_LOG_EDIT,
     ID_LOG_HDR, ID_OV_EDIT_BASE, LOG_H_LOGICAL, NUM_DIRECT, NUM_OVERRIDE,
-    ui_tuning::ID_UI_THEME_STATUS,
 };
 
 #[derive(Clone, Copy)]
@@ -47,7 +46,7 @@ pub(super) const LX: i32 = 20;
 pub(super) const MX: i32 = 312;
 pub(super) const RX: i32 = 644;
 
-const PANE_CARDS: [CardSpec; 10] = [
+const PANE_CARDS: [CardSpec; 9] = [
     CardSpec::new(10.0, 10.0, 282.0, 194.0),   // 基础数值
     CardSpec::new(10.0, 212.0, 282.0, 124.0),  // 性格
     CardSpec::new(10.0, 344.0, 282.0, 82.0),   // 计算值
@@ -57,7 +56,6 @@ const PANE_CARDS: [CardSpec; 10] = [
     CardSpec::new(302.0, 406.0, 322.0, 134.0), // 调试开关与穿窗实验
     CardSpec::new(634.0, 10.0, 262.0, 208.0),  // 动作直触列表
     CardSpec::new(634.0, 226.0, 262.0, 394.0), // 地形与运行遥测
-    CardSpec::new(10.0, 628.0, 886.0, 114.0),  // 临时 UI 调参
 ];
 
 const PANE_DIVIDERS: [DividerSpec; 1] = [DividerSpec {
@@ -323,7 +321,7 @@ unsafe fn handle_ctlcolor_static(hdc: HDC, ctrl: HWND, on_pane: bool) -> Option<
         }
         let (fg, bg, br) = if id == ID_LOG_HDR || id == ID_FEEDBACK || id == ID_LEGEND {
             (t.text_secondary, t.window_bg, b.window_bg)
-        } else if id == ID_HINT || id == ID_UI_THEME_STATUS {
+        } else if id == ID_HINT {
             (t.text_secondary, t.card_bg, b.card_bg)
         } else if on_pane {
             (t.text_primary, t.card_bg, b.card_bg)
@@ -332,4 +330,46 @@ unsafe fn handle_ctlcolor_static(hdc: HDC, ctrl: HWND, on_pane: bool) -> Option<
         };
         unsafe { ctlcolor_static(hdc, fg, bg, br) }
     })
+}
+
+/// 系统主题或 UI 字体切换时热更新调试窗口（重建画刷、可选替换字体并刷新滚动视口）。
+pub(crate) fn refresh_appearance(font_changed: bool) {
+    let ctx = DEBUG_WIN
+        .try_with(|s| {
+            let mut g = s.try_borrow_mut().ok()?;
+            let w = g.as_mut()?;
+            if w.hwnd.is_invalid() {
+                return None;
+            }
+            w.brushes = UiBrushes::new();
+            let swap = font_changed.then(|| {
+                let old_h = w.fonts.handles();
+                let next = UiFonts::new(w.dpi);
+                let new_h = next.handles();
+                (std::mem::replace(&mut w.fonts, next), old_h, new_h)
+            });
+            Some((w.hwnd, w.ctrls.scroll_pane, w.dpi, swap))
+        })
+        .ok()
+        .flatten();
+    let Some((hwnd, scroll_pane, dpi, swap)) = ctx else {
+        return;
+    };
+    // SAFETY: 借用已释放，句柄为当前 UI 线程调试窗口与滚动视口。
+    unsafe {
+        if let Some((old_fonts, old_h, new_h)) = swap {
+            apply_fonts_to_tree(hwnd, old_h, new_h, dpi);
+            drop(old_fonts);
+        }
+        theme::apply_tree_control_themes(hwnd);
+        theme::redraw_window_tree(hwnd);
+        if !scroll_pane.is_invalid() {
+            let _ = RedrawWindow(
+                Some(scroll_pane),
+                None,
+                None,
+                RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN,
+            );
+        }
+    }
 }

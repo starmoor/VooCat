@@ -1,6 +1,6 @@
 //! 原生 Win32 可编辑三栏实时数值调试窗口：macOS 15 卡片风格，支持基础数值编辑、复选框临时覆写、调试开关、门控概率只读显示与 18 项动作直触。
 //! 故意不带 `WS_EX_NOACTIVATE` 以支持键盘焦点与中文输入法，句柄登记到原子变量供 `focus::foreground` 排除。
-//! 子模块导航：控件布局与快照同步 `layout`、卡片自绘与着色 `paint`、消息处理与表单解析 `handlers`、垂直滚动视口 `scroll`、临时 UI 调参 `ui_tuning`。
+//! 子模块导航：控件布局与快照同步 `layout`、卡片自绘与着色 `paint`、消息处理与表单解析 `handlers`、垂直滚动视口 `scroll`。
 
 use std::{
     cell::{Cell, RefCell},
@@ -35,9 +35,8 @@ mod handlers;
 mod layout;
 mod paint;
 mod scroll;
-mod ui_tuning;
 
-pub(crate) use ui_tuning::refresh_appearance;
+pub(crate) use paint::refresh_appearance;
 
 const DEBUG_CLASS: &str = "VooCatDebugWindow";
 const DEBUG_STYLE: WINDOW_STYLE = WINDOW_STYLE(
@@ -49,7 +48,7 @@ const CLIENT_H_LOGICAL: i32 = 676;
 const MIN_CLIENT_H_LOGICAL: i32 = 360;
 pub(super) const LOG_H_LOGICAL: i32 = 116;
 pub(super) const FOOTER_H_LOGICAL: i32 = 48;
-pub(super) const CONTENT_H_LOGICAL: i32 = 752;
+pub(super) const CONTENT_H_LOGICAL: i32 = 632;
 
 pub(super) const WM_GETTEXTLENGTH_MSG: u32 = 0x000E;
 pub(super) const WM_COPY_MSG: u32 = 0x0301;
@@ -158,7 +157,6 @@ pub(super) struct CtrlSet {
     pub pass_mode: HWND,
     pub pass_no_exit: HWND,
     pub telemetry: HWND,
-    pub(self) ui_tuning: ui_tuning::UiTuningCtrls,
     pub log_hdr: HWND,
     pub log_edit: HWND,
     pub btn_log_clear: HWND,
@@ -277,7 +275,6 @@ pub fn toggle() -> io::Result<()> {
         // SAFETY: 释放 RefCell 借用后再调用 ShowWindow/SetForegroundWindow。
         unsafe {
             if visible {
-                ui_tuning::sync_on_show();
                 let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
                 let _ = SetForegroundWindow(hwnd);
             } else {

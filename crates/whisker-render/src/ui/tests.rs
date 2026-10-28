@@ -41,7 +41,7 @@ fn menu_style_sanitizes_font_size_and_preserves_defaults() {
     let def = MenuStyle::default();
     assert_eq!(def.bg_alpha, 204);
     assert_eq!(def.bg_alpha, DEFAULT_BG_ALPHA);
-    assert_eq!(def.font_size, 15.0);
+    assert_eq!(def.font_size, 17.0);
     assert_eq!(def.font_size, DEFAULT_FONT_SIZE);
     assert_eq!(
         MenuStyle {
@@ -90,7 +90,7 @@ fn menu_layout_hit_test_step_and_edge_placement() {
     let items = parse_items(&["[x] 免打扰（固定空白区）", "-", "设置…", "退出 VooCat"]);
     let layout = MenuLayout::compute(&items, &font);
     assert!(layout.has_check_col);
-    assert_eq!(layout.item_h, 22.0);
+    assert_eq!(layout.item_h, 25.0);
     assert!(layout.item_rects[1].is_none());
     assert_eq!(layout.first_enabled(), Some(0));
     assert_eq!(layout.last_enabled(), Some(3));
@@ -155,10 +155,10 @@ fn menu_font_size_scales_row_height_and_alpha_avoids_shadow_bleed() {
         },
     );
     assert_eq!(small.font_size, 10.0);
-    assert_eq!(base.font_size, 15.0);
+    assert_eq!(base.font_size, 17.0);
     assert_eq!(big.font_size, 19.5);
     assert_eq!(small.item_h, 18.0);
-    assert_eq!(base.item_h, 22.0);
+    assert_eq!(base.item_h, 25.0);
     assert_eq!(big.item_h, 28.0);
     assert!(small.panel.h < base.panel.h && base.panel.h < big.panel.h);
 

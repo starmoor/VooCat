@@ -32,7 +32,7 @@ use super::{
     ID_SET_GAZE, ID_SET_TERRAIN, ID_TRIGGER_BASE, NUM_DIRECT, NUM_EDITS, NUM_OVERRIDE,
     NUM_TRIGGERS, OVERRIDE_LABELS, SYNCING, TRIGGERS, WM_COPY_MSG, is_checked,
     layout::{scroll_edit_to_end, set_text_if_changed},
-    paint, push_action, rebuild_for_dpi, scroll, ui_tuning,
+    paint, push_action, rebuild_for_dpi, scroll,
 };
 
 pub(super) unsafe extern "system" fn wndproc(
@@ -220,9 +220,6 @@ fn update_focus_ring(hwnd: HWND, id: i32, gained: bool) {
 }
 
 unsafe fn handle_command(hwnd: HWND, id: i32, notify: u32) {
-    if unsafe { ui_tuning::handle_command(id, notify) } {
-        return;
-    }
     if notify == EN_SETFOCUS || notify == EN_KILLFOCUS {
         update_focus_ring(hwnd, id, notify == EN_SETFOCUS);
         return;
