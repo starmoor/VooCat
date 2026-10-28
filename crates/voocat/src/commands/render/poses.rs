@@ -22,6 +22,9 @@ pub(super) fn default_span_secs(name: &str) -> f32 {
         "window-peek" => 2.0,
         "type" => 0.90,
         "knead" => 1.90,
+        "eat" | "drink" => 1.40,
+        "yarn" => 1.20,
+        "scratch" => 1.30,
         "depart" | "depart-bed" | "depart-box" => 1.35,
         "dizzy" => 2.4,
         _ => 1.0,
@@ -34,6 +37,18 @@ pub(super) fn depart_theme(name: &str) -> Option<whisker_core::depart::DepartThe
         "depart" => Some(whisker_core::depart::DepartTheme::Door),
         "depart-bed" => Some(whisker_core::depart::DepartTheme::CatBed),
         "depart-box" => Some(whisker_core::depart::DepartTheme::CardboardBox),
+        _ => None,
+    }
+}
+
+/// 若命名姿态对应互动扩展道具（`eat` / `drink` / `yarn` / `scratch`），返回对应 `PropKind`。
+pub(super) fn interactive_prop_kind(name: &str) -> Option<whisker_core::stage_prop::PropKind> {
+    use whisker_core::stage_prop::PropKind;
+    match name {
+        "eat" => Some(PropKind::FoodBowl),
+        "drink" => Some(PropKind::WaterBowl),
+        "yarn" => Some(PropKind::YarnBall),
+        "scratch" => Some(PropKind::ScratchPost),
         _ => None,
     }
 }
@@ -378,11 +393,15 @@ pub(super) fn named_pose(name: &str, t_sec: Option<f32>) -> io::Result<Pose> {
             p.collar = Collar::FishTag;
             p
         }
+        "eat" | "drink" | "yarn" | "scratch" => {
+            let kind = interactive_prop_kind(name).expect("已匹配互动道具");
+            whisker_core::stage_prop::sample_interactive_prop(kind, t_sec.unwrap_or(0.45)).0
+        }
         other => {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!(
-                    "未知姿态 {other}，可用：idle blink walk look flip squash cover peek window-peek sit lie call calling stretch pounce drag held drop chase type knead panic panic-run landing landing-window collar struggle groom groom-hind yawn dizzy depart depart-bed depart-box"
+                    "未知姿态 {other}，可用：idle blink walk look flip squash cover peek window-peek sit lie call calling stretch pounce drag held drop chase type knead eat drink yarn scratch panic panic-run landing landing-window collar struggle groom groom-hind yawn dizzy depart depart-bed depart-box"
                 ),
             ));
         }

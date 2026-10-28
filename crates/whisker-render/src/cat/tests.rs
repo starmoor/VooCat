@@ -541,4 +541,45 @@ mod cases {
         assert_ne!(samples[0], samples[2], "小木门与纸箱退场应渲染出不同画面");
         assert_ne!(samples[1], samples[2], "猫窝与纸箱退场应渲染出不同画面");
     }
+
+    #[test]
+    fn interactive_props_render_unclipped_and_distinct() {
+        use whisker_core::stage_prop::{PropKind, StageProp, sample_interactive_prop};
+        let look = Look::orange();
+        let kinds = [
+            PropKind::FoodBowl,
+            PropKind::WaterBowl,
+            PropKind::YarnBall,
+            PropKind::ScratchPost,
+        ];
+        let mut mid_frames = Vec::with_capacity(kinds.len());
+        for kind in kinds {
+            for t_sec in [0.15f32, 0.55, 0.95] {
+                for flip in [false, true] {
+                    let (mut pose, param) = sample_interactive_prop(kind, t_sec);
+                    pose.flip = flip;
+                    let mut rig = RigPose::from_pose(&pose);
+                    rig.stage_prop = Some(StageProp::active(kind, param));
+                    let f = render_rig(&rig, &look, 1.0).unwrap();
+                    let (l, t, r, b) = f.opaque_bounds().unwrap();
+                    assert!(
+                        l > 0 && t > 0 && r < CANVAS as i32 - 1 && b < CANVAS as i32 - 1,
+                        "{kind:?} t={t_sec} flip={flip}: 互动道具不应在 192×192 边缘裁切 (l={l}, t={t}, r={r}, b={b})"
+                    );
+                    if !flip && (t_sec - 0.55).abs() < 1e-3 {
+                        mid_frames.push(f.rgba);
+                    }
+                }
+            }
+        }
+        for i in 0..mid_frames.len() {
+            for j in (i + 1)..mid_frames.len() {
+                assert_ne!(
+                    mid_frames[i], mid_frames[j],
+                    "互动道具 {:?} 与 {:?} 应渲染出明显不同画面",
+                    kinds[i], kinds[j]
+                );
+            }
+        }
+    }
 }
