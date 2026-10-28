@@ -7,21 +7,26 @@ use std::{
 };
 
 use whisker_core::geom::Point;
-use whisker_render::ui::{CardSpec, InputSpec, PanelSurface, controls::ButtonKind};
+use whisker_render::{
+    frame::Frame,
+    ui::{CardSpec, InputSpec, PanelSurface, controls::ButtonKind},
+};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{HBRUSH, HDC, InvalidateRect};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::DRAWITEMSTRUCT;
-use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    EnableWindow, GetCapture, ReleaseCapture, SetFocus,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
     BN_CLICKED, BS_OWNERDRAW, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW,
-    DestroyWindow, EN_KILLFOCUS, EN_SETFOCUS, ES_AUTOHSCROLL, GA_ROOTOWNER, GetAncestor, IDCANCEL,
-    IDOK, IsDialogMessageW, IsWindow, MSG, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
-    SendMessageW, SetForegroundWindow, SetWindowPos, SetWindowTextW, ShowWindow, WINDOW_EX_STYLE,
-    WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DPICHANGED,
-    WM_DRAWITEM, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_NCDESTROY, WM_PAINT, WM_SETTINGCHANGE,
-    WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPED,
-    WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+    DestroyWindow, EN_KILLFOCUS, EN_SETFOCUS, ES_AUTOHSCROLL, GA_ROOTOWNER, GetAncestor,
+    GetForegroundWindow, IDCANCEL, IDOK, IsDialogMessageW, IsWindow, MSG, SW_SHOWNORMAL,
+    SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetWindowPos,
+    SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
+    WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DPICHANGED, WM_DRAWITEM, WM_ERASEBKGND, WM_LBUTTONDOWN,
+    WM_NCDESTROY, WM_PAINT, WM_SETTINGCHANGE, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
 };
 use windows::core::{PCWSTR, w};
 
@@ -31,7 +36,8 @@ use crate::{
         ChildSpec, DM_GETDEFID, SurfaceRole, UiBrushes, UiFonts, apply_fonts_to_tree,
         apply_window_chrome, clamp_to_work, ctlcolor_edit, ctlcolor_static, def_id_result,
         dpi_for_point, init_common_controls, invalidate_logical, move_child, outer_size_for_client,
-        paint_panel_bg, scale_dpi, set_child_font, set_cue_banner, spawn_child, theme,
+        paint_panel_bg_with_backdrop, scale_dpi, set_child_font, set_cue_banner, spawn_child,
+        theme,
         widgets::{self, WidgetKind},
         work_area_for_point,
     },
@@ -51,37 +57,27 @@ const CLIENT_W: i32 = 364;
 const CLIENT_H: i32 = 94;
 
 #[derive(Clone, Copy)]
-struct Rect2 {
-    x: i32,
-    y: i32,
-    w: i32,
-    h: i32,
-}
+struct Rect2(i32, i32, i32, i32);
 
 impl Rect2 {
-    const fn new(x: i32, y: i32, w: i32, h: i32) -> Self {
-        Self { x, y, w, h }
-    }
-
     const fn edit_inner(self) -> Self {
-        Self::new(self.x + 7, self.y + 5, self.w - 14, self.h - 10)
+        Self(self.0 + 7, self.1 + 5, self.2 - 14, self.3 - 10)
     }
-
     const fn to_input(self, focused: bool) -> InputSpec {
         InputSpec::new(
-            self.x as f32,
-            self.y as f32,
-            self.w as f32,
-            self.h as f32,
+            self.0 as f32,
+            self.1 as f32,
+            self.2 as f32,
+            self.3 as f32,
             focused,
             true,
         )
     }
 }
 
-const CHAT_INPUT: Rect2 = Rect2::new(22, 24, 246, 28);
-const SEND_BTN: Rect2 = Rect2::new(276, 24, 66, 28);
-const HINT_RECT: Rect2 = Rect2::new(16, 70, 332, 18);
+const CHAT_INPUT: Rect2 = Rect2(22, 24, 246, 28);
+const SEND_BTN: Rect2 = Rect2(276, 24, 66, 28);
+const HINT_RECT: Rect2 = Rect2(16, 70, 332, 18);
 
 static CHAT_HWND: AtomicIsize = AtomicIsize::new(0);
 
@@ -90,6 +86,8 @@ struct ChatWindow {
     dpi: i32,
     fonts: UiFonts,
     brushes: UiBrushes,
+    backdrop: Option<Frame>,
+    previous_fg: HWND,
     edit: HWND,
     send_btn: HWND,
     hint_label: HWND,
@@ -192,10 +190,12 @@ pub fn open(anchor: Point, hint: &str) -> io::Result<()> {
         update(busy, hint);
         return Ok(());
     }
+    let prev = unsafe { GetForegroundWindow() };
+    let own = prev.is_invalid() || is_chat_window(prev) || prev == crate::window::pet_hwnd();
+    let prev_fg = if own { HWND::default() } else { prev };
     destroy();
-    let win = create_window(anchor, hint)?;
-    let hwnd = win.hwnd;
-    let edit = win.edit;
+    let win = create_window(anchor, hint, prev_fg)?;
+    let (hwnd, edit) = (win.hwnd, win.edit);
     CHAT_HWND.store(hwnd.0 as isize, Ordering::Relaxed);
     WINDOW.with(|cell| *cell.borrow_mut() = Some(win));
     // SAFETY: 新建窗口与输入框句柄有效。
@@ -238,7 +238,7 @@ pub fn update(busy: bool, hint: &str) {
     }
 }
 
-/// 关闭并销毁快捷聊天栏及关联字体/画刷资源。
+/// 关闭并销毁快捷聊天栏及关联资源，并归还关闭前的前台窗口避免影响桌面拖动。
 pub fn destroy() {
     let old = WINDOW
         .try_with(|cell| cell.try_borrow_mut().ok().and_then(|mut g| g.take()))
@@ -246,13 +246,23 @@ pub fn destroy() {
         .flatten();
     CHAT_HWND.store(0, Ordering::Relaxed);
     if let Some(win) = old {
+        let prev_fg = win.previous_fg;
         if !win.hwnd.is_invalid() {
             // SAFETY: 句柄由本线程创建并独占持有，且已从 thread_local 移出。
             unsafe {
+                let cap = GetCapture();
+                if !cap.is_invalid()
+                    && (cap == win.hwnd || GetAncestor(cap, GA_ROOTOWNER) == win.hwnd)
+                {
+                    let _ = ReleaseCapture();
+                }
                 let _ = DestroyWindow(win.hwnd);
             }
         }
         drop(win);
+        if !prev_fg.is_invalid() && unsafe { IsWindow(Some(prev_fg)).as_bool() } {
+            let _ = unsafe { SetForegroundWindow(prev_fg) };
+        }
     }
 }
 
@@ -268,13 +278,12 @@ pub fn drain_submissions() -> Vec<String> {
 }
 
 fn set_text(hwnd: HWND, text: &str) {
-    if hwnd.is_invalid() {
-        return;
-    }
-    let wide = to_wide(text);
-    // SAFETY: 控件句柄有效，wide 以 0 结尾。
-    unsafe {
-        let _ = SetWindowTextW(hwnd, PCWSTR(wide.as_ptr()));
+    if !hwnd.is_invalid() {
+        let wide = to_wide(text);
+        // SAFETY: 控件句柄有效，wide 以 0 结尾。
+        unsafe {
+            let _ = SetWindowTextW(hwnd, PCWSTR(wide.as_ptr()));
+        }
     }
 }
 
@@ -293,7 +302,7 @@ fn place_near_anchor(anchor: Point, ow: i32, oh: i32, dpi: i32) -> (i32, i32) {
     clamp_to_work(raw_x, raw_y, ow, oh, work)
 }
 
-fn create_window(anchor: Point, hint: &str) -> io::Result<ChatWindow> {
+fn create_window(anchor: Point, hint: &str, previous_fg: HWND) -> io::Result<ChatWindow> {
     init_common_controls();
     let dpi = dpi_for_point(anchor.x, anchor.y);
     let (ow, oh) = outer_size_for_client(CLIENT_W, CLIENT_H, WIN_STYLE, WIN_EX_STYLE, dpi);
@@ -325,8 +334,8 @@ fn create_window(anchor: Point, hint: &str) -> io::Result<ChatWindow> {
         )
         .map_err(to_io)?;
         apply_window_chrome(hwnd);
-        let fonts = UiFonts::new(dpi);
-        let brushes = UiBrushes::new();
+        let backdrop = theme::capture_blurred_backdrop(hwnd, dpi);
+        let (fonts, brushes) = (UiFonts::new(dpi), UiBrushes::new());
         let make = |class, text, style, r: Rect2, font, id| {
             spawn_child(
                 hwnd,
@@ -337,10 +346,10 @@ fn create_window(anchor: Point, hint: &str) -> io::Result<ChatWindow> {
                     class,
                     text,
                     style: WINDOW_STYLE(style),
-                    x: r.x,
-                    y: r.y,
-                    w: r.w,
-                    h: r.h,
+                    x: r.0,
+                    y: r.1,
+                    w: r.2,
+                    h: r.3,
                     id,
                 },
             )
@@ -390,6 +399,8 @@ fn create_window(anchor: Point, hint: &str) -> io::Result<ChatWindow> {
             dpi,
             fonts,
             brushes,
+            backdrop,
+            previous_fg,
             edit,
             send_btn,
             hint_label,
@@ -401,18 +412,17 @@ fn create_window(anchor: Point, hint: &str) -> io::Result<ChatWindow> {
 }
 
 unsafe fn paint_window(hwnd: HWND) {
-    let Some((dpi, focused)) = with_window(|w| (w.dpi, w.focused)) else {
-        return;
-    };
-    let cards = [CardSpec::new(12.0, 10.0, 340.0, 56.0)];
-    let inputs = [CHAT_INPUT.to_input(focused)];
-    let surface = PanelSurface {
-        bg: theme::current().window_bg,
-        cards: &cards,
-        dividers: &[],
-        inputs: &inputs,
-    };
-    unsafe { paint_panel_bg(hwnd, dpi, &surface) };
+    let _ = with_window(|w| {
+        let cards = [CardSpec::new(12.0, 10.0, 340.0, 56.0)];
+        let inputs = [CHAT_INPUT.to_input(w.focused)];
+        let surface = PanelSurface {
+            bg: theme::current().window_bg,
+            cards: &cards,
+            dividers: &[],
+            inputs: &inputs,
+        };
+        unsafe { paint_panel_bg_with_backdrop(hwnd, w.dpi, &surface, w.backdrop.as_ref()) };
+    });
 }
 
 unsafe fn handle_dpi_changed(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) {
@@ -431,7 +441,7 @@ unsafe fn handle_dpi_changed(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) {
             (hint_label, HINT_RECT, next_fonts.caption),
         ] {
             set_child_font(h, f);
-            move_child(h, new_dpi, r.x, r.y, r.w, r.h);
+            move_child(h, new_dpi, r.0, r.1, r.2, r.3);
         }
     }
     let old_fonts = with_window_mut(|w| {
@@ -467,10 +477,10 @@ fn update_focus_ring(hwnd: HWND, gained: bool) {
             invalidate_logical(
                 hwnd,
                 dpi,
-                CHAT_INPUT.x - 4,
-                CHAT_INPUT.y - 4,
-                CHAT_INPUT.w + 8,
-                CHAT_INPUT.h + 8,
+                CHAT_INPUT.0 - 4,
+                CHAT_INPUT.1 - 4,
+                CHAT_INPUT.2 + 8,
+                CHAT_INPUT.3 + 8,
             );
         }
     }
@@ -541,10 +551,10 @@ unsafe extern "system" fn wnd_proc(
             let px = (lparam.0 & 0xFFFF) as i16 as i32;
             let py = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
             let edit = with_window(|w| {
-                let hit = px >= scale_dpi(CHAT_INPUT.x, w.dpi)
-                    && px < scale_dpi(CHAT_INPUT.x + CHAT_INPUT.w, w.dpi)
-                    && py >= scale_dpi(CHAT_INPUT.y, w.dpi)
-                    && py < scale_dpi(CHAT_INPUT.y + CHAT_INPUT.h, w.dpi);
+                let hit = px >= scale_dpi(CHAT_INPUT.0, w.dpi)
+                    && px < scale_dpi(CHAT_INPUT.0 + CHAT_INPUT.2, w.dpi)
+                    && py >= scale_dpi(CHAT_INPUT.1, w.dpi)
+                    && py < scale_dpi(CHAT_INPUT.1 + CHAT_INPUT.3, w.dpi);
                 hit.then_some(w.edit)
             })
             .flatten();

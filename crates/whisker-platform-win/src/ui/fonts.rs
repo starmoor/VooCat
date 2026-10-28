@@ -3,17 +3,13 @@
 
 use std::{
     cell::RefCell,
-    collections::{HashMap, HashSet},
+    collections::HashSet,
     fs,
     path::{Path, PathBuf},
 };
 
 use whisker_render::text::Font;
-use windows::Win32::Foundation::{HWND, LPARAM};
-use windows::Win32::Graphics::Gdi::{
-    AddFontResourceExW, DEFAULT_CHARSET, EnumFontFamiliesExW, FR_PRIVATE, GetDC, LOGFONTW,
-    ReleaseDC, RemoveFontResourceExW, TEXTMETRICW,
-};
+use windows::Win32::Graphics::Gdi::{AddFontResourceExW, FR_PRIVATE, RemoveFontResourceExW};
 use windows::core::PCWSTR;
 
 use crate::to_wide;
@@ -37,11 +33,13 @@ pub(crate) const WEIGHT_STEPS: [(u16, &str); 5] = [
     (700, "粗体 700"),
 ];
 
-use registry::{CANDIDATE_FAMILIES, custom_font_dirs, synthetic_embolden};
+use registry::{
+    CANDIDATE_FAMILIES, custom_font_dirs, enum_installed_families, resolve_gdi_face,
+    synthetic_embolden,
+};
 const MAX_OWNED_FONT_BYTES: u64 = 128 * 1024 * 1024;
 const MAX_CUSTOM_FONTS: usize = 64;
 const MAX_CUSTOM_SCAN_ENTRIES: usize = 512;
-const LF_FACESIZE_MAX: usize = 31;
 
 /// 字体候选来源。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -269,12 +267,55 @@ fn scan_custom_dirs(out: &mut Vec<FontChoice>) {
     }
 }
 
-/// 切换当前 UI 字体并热更新全部已打开窗口与自绘菜单；失败时自动回退至 `Microsoft YaHei UI`。
+/// 启动时自动尝试启用苹方原生 500 字重；缺失或失败时静默保持 `Microsoft YaHei UI (400)`。
+pub(crate) fn init_default() {
+    let _ = try_select_pingfang_default();
+}
+
+fn try_select_pingfang_default() -> bool {
+    let choices = scan_choices();
+    let Some(pf) = choices
+        .iter()
+        .find(|c| {
+            matches!(c.source, FontSource::Custom { .. })
+                && registry::is_pingfang_choice(&c.key, &c.label)
+        })
+        .or_else(|| {
+            choices
+                .iter()
+                .find(|c| registry::is_pingfang_choice(&c.key, &c.label))
+        })
+    else {
+        return false;
+    };
+    if active_key() == pf.key && active_weight() == registry::PINGFANG_DEFAULT_WEIGHT {
+        return true;
+    }
+    let Ok(prep) = prepare_font(pf, registry::PINGFANG_DEFAULT_WEIGHT) else {
+        return false;
+    };
+    commit_font(
+        prep.face,
+        prep.key,
+        pf.clone(),
+        registry::PINGFANG_DEFAULT_WEIGHT,
+        prep.embolden,
+        prep.menu_font,
+        prep.guard,
+    );
+    true
+}
+
+/// 切换当前 UI 字体并热更新全部已打开窗口与自绘菜单；选苹方时自动切至原生 500 字重。
 pub(crate) fn select(choice: &FontChoice) -> Result<String, String> {
     if active_key() == choice.key {
         return Ok(format!("当前已使用字体：{}", choice.label));
     }
-    let weight = active_weight();
+    let weight = if registry::is_pingfang_choice(&choice.key, &choice.label) {
+        registry::PINGFANG_DEFAULT_WEIGHT
+    } else {
+        active_weight()
+    };
     match prepare_font(choice, weight) {
         Ok(prep) => {
             let note = prep.note;
@@ -332,9 +373,11 @@ pub(crate) fn set_weight(weight: u16) -> String {
     }
 }
 
-/// 强制切回默认 `Microsoft YaHei UI` 与常规字重（400），并释放私有字体注册。
+/// 恢复默认字体（有苹方时切至苹方原生 500，否则回退 `Microsoft YaHei UI (400)`）。
 pub(crate) fn reset_default() {
-    if active_key() != DEFAULT_KEY || active_weight() != DEFAULT_WEIGHT {
+    if !try_select_pingfang_default()
+        && (active_key() != DEFAULT_KEY || active_weight() != DEFAULT_WEIGHT)
+    {
         reset_to_default_inner();
     }
 }
@@ -523,56 +566,6 @@ fn prepare_font(choice: &FontChoice, weight: u16) -> Result<PreparedFont, String
             })
         }
     }
-}
-
-fn enum_installed_families() -> HashMap<String, String> {
-    let mut map = HashMap::new();
-    // SAFETY: 取屏幕 DC 仅用于只读字体枚举，结束后立即归还。
-    unsafe {
-        let hdc = GetDC(Some(HWND::default()));
-        if hdc.is_invalid() {
-            return map;
-        }
-        let lf = LOGFONTW {
-            lfCharSet: DEFAULT_CHARSET,
-            ..Default::default()
-        };
-        let ptr = (&mut map as *mut HashMap<String, String>) as isize;
-        let _ = EnumFontFamiliesExW(hdc, &lf, Some(enum_font_cb), LPARAM(ptr), 0);
-        ReleaseDC(Some(HWND::default()), hdc);
-    }
-    map
-}
-
-/// 按 `LOGFONTW::lfFaceName` 上限（31 个 UTF-16 码元）截断后匹配已安装族名并返回 GDI 原始名称。
-fn resolve_gdi_face(installed: &HashMap<String, String>, face: &str) -> Option<String> {
-    let units: Vec<u16> = face.encode_utf16().take(LF_FACESIZE_MAX).collect();
-    let truncated = String::from_utf16_lossy(&units);
-    installed.get(&truncated.to_ascii_lowercase()).cloned()
-}
-
-unsafe extern "system" fn enum_font_cb(
-    lpelfe: *const LOGFONTW,
-    _lpntme: *const TEXTMETRICW,
-    _font_type: u32,
-    lparam: LPARAM,
-) -> i32 {
-    if lpelfe.is_null() || lparam.0 == 0 {
-        return 1;
-    }
-    let _ = std::panic::catch_unwind(|| unsafe {
-        let raw = &(*lpelfe).lfFaceName;
-        let len = raw.iter().position(|&c| c == 0).unwrap_or(raw.len());
-        if len == 0 {
-            return;
-        }
-        let name = String::from_utf16_lossy(&raw[..len]);
-        if !name.starts_with('@') {
-            let map = &mut *(lparam.0 as *mut HashMap<String, String>);
-            map.entry(name.to_ascii_lowercase()).or_insert(name);
-        }
-    });
-    1
 }
 
 /// 仅对来自 `HKLM` 且经 `fs::canonicalize` 确认位于 `%WINDIR%\Fonts` 内的规范化路径走 `mmap`，

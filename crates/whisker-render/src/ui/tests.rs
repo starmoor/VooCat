@@ -8,7 +8,8 @@ use super::{
     CardSpec, DividerSpec, InputSpec, PanelSurface, SEQUOIA, SEQUOIA_DARK, Theme, colorref,
     controls::{
         ButtonKind, ControlState, SegmentedState, ToggleAlign, render_button_frame,
-        render_checkbox_frame, render_panel_bg, render_segmented_frame, render_toggle_frame,
+        render_checkbox_frame, render_panel_bg, render_panel_bg_with_backdrop,
+        render_segmented_frame, render_toggle_frame,
     },
     menu::{
         DEFAULT_BG_ALPHA, DEFAULT_FONT_SIZE, MAX_FONT_SIZE, MIN_FONT_SIZE, MenuLayout, MenuRender,
@@ -38,9 +39,9 @@ fn sequoia_light_and_dark_themes_have_expected_polarity() {
 #[test]
 fn menu_style_sanitizes_font_size_and_preserves_defaults() {
     let def = MenuStyle::default();
-    assert_eq!(def.bg_alpha, 242);
+    assert_eq!(def.bg_alpha, 204);
     assert_eq!(def.bg_alpha, DEFAULT_BG_ALPHA);
-    assert_eq!(def.font_size, 17.0);
+    assert_eq!(def.font_size, 15.0);
     assert_eq!(def.font_size, DEFAULT_FONT_SIZE);
     assert_eq!(
         MenuStyle {
@@ -89,7 +90,7 @@ fn menu_layout_hit_test_step_and_edge_placement() {
     let items = parse_items(&["[x] 免打扰（固定空白区）", "-", "设置…", "退出 VooCat"]);
     let layout = MenuLayout::compute(&items, &font);
     assert!(layout.has_check_col);
-    assert_eq!(layout.item_h, 26.0);
+    assert_eq!(layout.item_h, 22.0);
     assert!(layout.item_rects[1].is_none());
     assert_eq!(layout.first_enabled(), Some(0));
     assert_eq!(layout.last_enabled(), Some(3));
@@ -131,7 +132,7 @@ fn menu_layout_hit_test_step_and_edge_placement() {
 }
 
 #[test]
-fn menu_font_size_keeps_panel_size_stable_and_alpha_avoids_shadow_bleed() {
+fn menu_font_size_scales_row_height_and_alpha_avoids_shadow_bleed() {
     let Ok(font) = Font::load_system() else {
         return;
     };
@@ -154,15 +155,12 @@ fn menu_font_size_keeps_panel_size_stable_and_alpha_avoids_shadow_bleed() {
         },
     );
     assert_eq!(small.font_size, 10.0);
-    assert_eq!(base.font_size, 17.0);
+    assert_eq!(base.font_size, 15.0);
     assert_eq!(big.font_size, 19.5);
-    assert_eq!(small.item_h, 26.0);
-    assert_eq!(base.item_h, 26.0);
-    assert_eq!(big.item_h, 26.0);
-    assert_eq!(small.panel.h, base.panel.h);
-    assert_eq!(big.panel.h, base.panel.h);
-    assert_eq!(small.panel.w, base.panel.w);
-    assert_eq!(big.panel.w, base.panel.w);
+    assert_eq!(small.item_h, 18.0);
+    assert_eq!(base.item_h, 22.0);
+    assert_eq!(big.item_h, 28.0);
+    assert!(small.panel.h < base.panel.h && base.panel.h < big.panel.h);
 
     let style = MenuStyle {
         bg_alpha: 140,
@@ -387,4 +385,24 @@ fn blur_backdrop_smooths_edges_and_clips_inside_menu_panel() {
     .expect("带高斯模糊背板渲染");
     // 画布最左上角处于投影外围，必须保持全透明，不被矩形背板污染。
     assert_eq!(frame.rgba[3], 0);
+    let frosted = render_panel_bg_with_backdrop(
+        pw,
+        ph,
+        1.0,
+        &SEQUOIA,
+        &PanelSurface {
+            bg: SEQUOIA.window_bg,
+            cards: &[],
+            dividers: &[],
+            inputs: &[],
+        },
+        Some(&blurred),
+    )
+    .expect("带模糊背板的面板背景");
+    // 左侧原为深色 20，经 80% 浅色窗口底色叠加后应落在 (180..=215) 区间。
+    assert!(
+        (180..=215).contains(&frosted.rgba[0]),
+        "r={}",
+        frosted.rgba[0]
+    );
 }

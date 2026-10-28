@@ -7,8 +7,9 @@ use std::{
 
 use whisker_platform::{info::SessionEvent, surface::UiEvent};
 use windows::Win32::Foundation::{
-    CloseHandle, ERROR_ACCESS_DENIED, HANDLE, HWND, LPARAM, LRESULT, WIN32_ERROR, WPARAM,
+    CloseHandle, ERROR_ACCESS_DENIED, HANDLE, HWND, LPARAM, LRESULT, POINT, WIN32_ERROR, WPARAM,
 };
+use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::System::Threading::{
     CREATE_WAITABLE_TIMER_HIGH_RESOLUTION, CreateWaitableTimerExW, SetWaitableTimer,
     TIMER_ALL_ACCESS,
@@ -16,6 +17,7 @@ use windows::Win32::System::Threading::{
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
+use windows::Win32::UI::Input::KeyboardAndMouse::{GetCapture, ReleaseCapture, SetCapture};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::PCWSTR;
 
@@ -28,6 +30,15 @@ thread_local! {
     pub(super) static QUIT: Cell<bool> = const { Cell::new(false) };
     pub(super) static TASKBAR_CREATED_MSG: Cell<u32> = const { Cell::new(0) };
     pub(super) static TRAY: RefCell<Option<crate::tray::TrayIcon>> = const { RefCell::new(None) };
+    static CAPTURING: Cell<bool> = const { Cell::new(false) };
+    static LAST_DRAG_CURSOR: Cell<Option<(i32, i32)>> = const { Cell::new(None) };
+}
+
+pub(super) fn set_capturing(on: bool) {
+    let _ = CAPTURING.try_with(|c| c.set(on));
+    if !on {
+        let _ = LAST_DRAG_CURSOR.try_with(|c| c.set(None));
+    }
 }
 
 pub(crate) fn push(event: UiEvent) {
@@ -62,10 +73,21 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
     }
     match msg {
         WM_MOUSEMOVE => push(UiEvent::Cursor { x, y }),
-        WM_LBUTTONDOWN => push(UiEvent::LeftDown { x, y }),
+        WM_LBUTTONDOWN => {
+            // 同步挂上鼠标捕获，避免 WS_EX_NOACTIVATE 窗口在等帧结束再捕获时丢掉拖动移动事件。
+            unsafe { SetCapture(hwnd) };
+            set_capturing(true);
+            push(UiEvent::LeftDown { x, y });
+        }
         // 类带 CS_DBLCLKS，双击宠物可唤醒桌面快捷聊天栏（被门控时由 driver 回退为普通点击/拖动）。
         WM_LBUTTONDBLCLK => push(UiEvent::LeftDoubleClick { x, y }),
-        WM_LBUTTONUP => push(UiEvent::LeftUp { x, y }),
+        WM_LBUTTONUP => {
+            set_capturing(false);
+            if unsafe { GetCapture() } == hwnd {
+                let _ = unsafe { ReleaseCapture() };
+            }
+            push(UiEvent::LeftUp { x, y });
+        }
         WM_RBUTTONUP => push(UiEvent::RightUp { x, y }),
         crate::tray::WM_TRAYICON => {
             let event = (lparam.0 & 0xFFFF) as u32;
@@ -223,9 +245,10 @@ pub fn pump(timeout_ms: u32) -> bool {
 }
 
 /// 取走积压的窗口事件并清空收件箱。只能在主循环里、不派发消息时调。
-/// 鼠标移动在钩子里只留了最新位置，这里换成真实坐标。
+/// 鼠标移动在钩子里只留了最新位置，这里换成真实坐标；拖动捕获期间若失焦丢掉 `WM_MOUSEMOVE`，兜底用屏幕光标合成。
 pub fn drain_inbox() -> Vec<UiEvent> {
-    INBOX
+    let mut has_drag_msg = false;
+    let mut events: Vec<UiEvent> = INBOX
         .with(|inbox| std::mem::take(&mut *inbox.borrow_mut()))
         .into_iter()
         .map(|event| match event {
@@ -240,7 +263,45 @@ pub fn drain_inbox() -> Vec<UiEvent> {
                     y,
                 }
             }
-            other => other,
+            other => {
+                if matches!(
+                    other,
+                    UiEvent::Cursor { .. }
+                        | UiEvent::LeftDown { .. }
+                        | UiEvent::LeftUp { .. }
+                        | UiEvent::LeftDoubleClick { .. }
+                ) {
+                    has_drag_msg = true;
+                }
+                other
+            }
         })
-        .collect()
+        .collect();
+    if CAPTURING.try_with(Cell::get).unwrap_or(false) && !has_drag_msg {
+        let hwnd = super::pet_hwnd();
+        if !hwnd.is_invalid() {
+            if crate::input::left_button_down().unwrap_or(false) {
+                if let Ok(pos) = crate::input::cursor_pos() {
+                    let prev = LAST_DRAG_CURSOR.try_with(Cell::get).ok().flatten();
+                    if prev != Some((pos.x, pos.y)) {
+                        let _ = LAST_DRAG_CURSOR.try_with(|c| c.set(Some((pos.x, pos.y))));
+                        let mut pt = POINT { x: pos.x, y: pos.y };
+                        // SAFETY: `hwnd` 为当前线程有效的宠物窗口句柄。
+                        if unsafe { ScreenToClient(hwnd, &mut pt).as_bool() } {
+                            events.push(UiEvent::Cursor { x: pt.x, y: pt.y });
+                        }
+                    }
+                }
+            } else {
+                set_capturing(false);
+                if let Ok(pos) = crate::input::cursor_pos() {
+                    let mut pt = POINT { x: pos.x, y: pos.y };
+                    if unsafe { ScreenToClient(hwnd, &mut pt).as_bool() } {
+                        events.push(UiEvent::LeftUp { x: pt.x, y: pt.y });
+                    }
+                }
+            }
+        }
+    }
+    events
 }

@@ -225,7 +225,7 @@ pub(super) unsafe fn build(
 
         ctx.static_text(
             body,
-            "字体扫描系统候选、%APPDATA%\\VooCat\\fonts\\（或 VOOCAT_HOME）与程序旁 fonts\\（不改气泡 app.font）；菜单字号仅调文字大小。",
+            "字体扫描系统候选、%APPDATA%\\VooCat\\fonts\\（或 VOOCAT_HOME）与程序旁 fonts\\（不改气泡 app.font）；菜单字号同步联动行高。",
             0,
             (20, 719, 864, 16),
             ID_HINT,
@@ -334,9 +334,13 @@ pub(super) unsafe fn handle_command(id: i32, notify: u32) -> bool {
         });
         if let Some(choice) = choice {
             match fonts::select(&choice) {
-                Ok(msg) => unsafe { set_text_if_changed(feedback, &msg) },
+                Ok(msg) => unsafe {
+                    sync_labels(&c);
+                    set_text_if_changed(feedback, &msg);
+                },
                 Err(msg) => unsafe {
                     SendMessageW(c.font_combo, CB_SETCURSEL_MSG, Some(WPARAM(0)), None);
+                    sync_labels(&c);
                     set_text_if_changed(feedback, &msg);
                 },
             }
@@ -400,7 +404,7 @@ pub(super) unsafe fn handle_command(id: i32, notify: u32) -> bool {
                 sync_labels(&c);
                 set_text_if_changed(
                     feedback,
-                    &format!("已更新菜单字号：{next_size:.1} px（菜单面板尺寸保持稳定）"),
+                    &format!("已更新菜单字号：{next_size:.1} px（行高已同步联动）"),
                 );
             }
         }
@@ -408,13 +412,7 @@ pub(super) unsafe fn handle_command(id: i32, notify: u32) -> bool {
             reset_menu_style();
             fonts::reset_default();
             unsafe {
-                SendMessageW(c.font_combo, CB_SETCURSEL_MSG, Some(WPARAM(0)), None);
-                SendMessageW(
-                    c.weight_combo,
-                    CB_SETCURSEL_MSG,
-                    Some(WPARAM(fonts::DEFAULT_WEIGHT_INDEX)),
-                    None,
-                );
+                let _ = populate_font_combo(&c);
                 sync_labels(&c);
                 set_text_if_changed(feedback, "已恢复默认 UI 字体、字重与菜单参数");
             }

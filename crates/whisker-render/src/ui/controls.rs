@@ -504,9 +504,32 @@ pub fn render_panel_bg(
     theme: &Theme,
     surface: &PanelSurface<'_>,
 ) -> Option<Frame> {
+    render_panel_bg_with_backdrop(pw, ph, scale, theme, surface, None)
+}
+
+/// 渲染带可选高斯模糊背板的面板底板：有背板时以菜单同款磨砂不透明度叠底，否则填充纯色底板。
+pub fn render_panel_bg_with_backdrop(
+    pw: u32,
+    ph: u32,
+    scale: f32,
+    theme: &Theme,
+    surface: &PanelSurface<'_>,
+    backdrop: Option<&Frame>,
+) -> Option<Frame> {
     let s = safe_scale(scale);
     let mut cv = Canvas::new_pixels(pw, ph, s)?;
-    cv.fill_solid(rgba_color(surface.bg));
+    if let Some(bg) = backdrop
+        && bg.width == pw
+        && bg.height == ph
+        && let Some(sz) = tiny_skia::IntSize::from_wh(pw, ph)
+        && let Some(pm) = tiny_skia::Pixmap::from_vec(bg.rgba.clone(), sz)
+    {
+        cv.paste(&pm, 0.0, 0.0);
+        let full = UiRect::new(0.0, 0.0, pw as f32 / s, ph as f32 / s);
+        draw_rounded_fill(&mut cv, full, 0.0, with_alpha(surface.bg, theme.menu_bg[3]));
+    } else {
+        cv.fill_solid(rgba_color(surface.bg));
+    }
     for card in surface.cards {
         draw_card(&mut cv, card.rect, card.radius, theme);
     }

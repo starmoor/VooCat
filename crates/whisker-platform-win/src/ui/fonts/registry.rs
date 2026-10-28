@@ -1,11 +1,15 @@
 //! Windows 字体注册表扫描、系统字体目录规范化校验与族名匹配打分辅助。
 
 use std::{
+    collections::HashMap,
     env, fs,
     path::{Path, PathBuf},
 };
 
-use windows::Win32::Foundation::ERROR_MORE_DATA;
+use windows::Win32::Foundation::{ERROR_MORE_DATA, HWND, LPARAM};
+use windows::Win32::Graphics::Gdi::{
+    DEFAULT_CHARSET, EnumFontFamiliesExW, GetDC, LOGFONTW, ReleaseDC, TEXTMETRICW,
+};
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, REG_EXPAND_SZ, REG_SZ, REG_VALUE_TYPE,
     RegCloseKey, RegEnumValueW, RegOpenKeyExW,
@@ -288,6 +292,15 @@ pub(super) fn custom_font_dirs() -> Vec<PathBuf> {
     dirs
 }
 
+pub(super) const PINGFANG_DEFAULT_WEIGHT: u16 = 500;
+
+/// 判断字体候选项是否为苹方（PingFang / 苹方），用于默认启用原生 500 字重。
+pub(super) fn is_pingfang_choice(key: &str, label: &str) -> bool {
+    let k = key.to_ascii_lowercase();
+    let l = label.to_ascii_lowercase();
+    k.contains("pingfang") || l.contains("pingfang") || label.contains("苹方")
+}
+
 pub(super) fn synthetic_embolden(weight: u16, exact_matched: bool) -> f32 {
     if exact_matched || weight <= 400 {
         0.0
@@ -300,10 +313,70 @@ pub(super) fn synthetic_embolden(weight: u16, exact_matched: bool) -> f32 {
     }
 }
 
+/// 枚举当前 GDI 可见字体族名，键为 ASCII 小写名，值为原始族名。
+pub(super) fn enum_installed_families() -> HashMap<String, String> {
+    let mut out: HashMap<String, String> = HashMap::new();
+    // SAFETY: `GetDC(None)` 返回屏幕 DC，回调仅同步写入栈上 `out`，随后成对 `ReleaseDC`。
+    unsafe {
+        let hdc = GetDC(Some(HWND::default()));
+        if !hdc.is_invalid() {
+            let lf = LOGFONTW {
+                lfCharSet: DEFAULT_CHARSET,
+                ..Default::default()
+            };
+            let ptr = (&mut out as *mut HashMap<String, String>) as isize;
+            let _ = EnumFontFamiliesExW(hdc, &lf, Some(enum_font_cb), LPARAM(ptr), 0);
+            let _ = ReleaseDC(Some(HWND::default()), hdc);
+        }
+    }
+    out
+}
+
+pub(super) fn resolve_gdi_face(installed: &HashMap<String, String>, face: &str) -> Option<String> {
+    let key = face.to_ascii_lowercase();
+    if let Some(exact) = installed.get(&key) {
+        return Some(exact.clone());
+    }
+    let trimmed = key.trim_start_matches('.');
+    if trimmed != key
+        && let Some(exact) = installed.get(trimmed)
+    {
+        return Some(exact.clone());
+    }
+    installed
+        .iter()
+        .find(|(k, _)| k.starts_with(&key) || k.trim_start_matches('.') == trimmed)
+        .map(|(_, v)| v.clone())
+}
+
+unsafe extern "system" fn enum_font_cb(
+    lpelfe: *const LOGFONTW,
+    _lpntme: *const TEXTMETRICW,
+    _font_type: u32,
+    lparam: LPARAM,
+) -> i32 {
+    if lpelfe.is_null() || lparam.0 == 0 {
+        return 1;
+    }
+    // SAFETY: `EnumFontFamiliesExW` 保证 `lpelfe` 有效，且 `lparam` 指向同步调用栈上的 `HashMap`。
+    let lf = unsafe { &*lpelfe };
+    let out = unsafe { &mut *(lparam.0 as *mut HashMap<String, String>) };
+    let len = lf
+        .lfFaceName
+        .iter()
+        .position(|&c| c == 0)
+        .unwrap_or(lf.lfFaceName.len());
+    let name = String::from_utf16_lossy(&lf.lfFaceName[..len]);
+    if !name.is_empty() && !name.starts_with('@') {
+        out.entry(name.to_ascii_lowercase()).or_insert(name);
+    }
+    1
+}
+
 /// 从 `AddFontResourceExW` 新增的 GDI 族名里挑出最适合的简体/主族名（用于中文系统本地化名称兜底）。
 pub(super) fn pick_newly_registered_face(
-    before: &std::collections::HashMap<String, String>,
-    after: &std::collections::HashMap<String, String>,
+    before: &HashMap<String, String>,
+    after: &HashMap<String, String>,
 ) -> Option<String> {
     after
         .iter()

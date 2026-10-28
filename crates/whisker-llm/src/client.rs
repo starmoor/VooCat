@@ -154,15 +154,7 @@ impl Client {
         let body = if is_anthropic {
             build_anthropic_body(provider, messages, tools)
         } else {
-            let mut b = json!({"model": provider.model, "messages": messages, "stream": true});
-            if !tools.is_empty() {
-                b["tools"] = json!(tools);
-                b["tool_choice"] = Value::String("auto".into());
-            }
-            for (k, v) in &provider.extra {
-                b[k] = v.clone();
-            }
-            b
+            build_openai_body(provider, messages, tools)
         };
         let key = provider.api_key.as_str();
         let mut req = self
@@ -299,6 +291,24 @@ impl Client {
         let outcome = self.chat(provider, &[Message::user("回复一个字：好")], &[], |_| false)?;
         ping_ok(outcome, &provider.model)
     }
+}
+
+/// 构建 OpenAI 兼容协议请求体，自动为智谱 GLM 系列注入低延迟默认思考参数（用户 `extra` 优先）。
+pub(crate) fn build_openai_body(
+    provider: &Provider,
+    messages: &[Message],
+    tools: &[ToolDef],
+) -> Value {
+    let mut b = json!({"model": provider.model, "messages": messages, "stream": true});
+    if !tools.is_empty() {
+        b["tools"] = json!(tools);
+        b["tool_choice"] = Value::String("auto".into());
+    }
+    provider.apply_default_latency_params(&mut b);
+    for (k, v) in &provider.extra {
+        b[k] = v.clone();
+    }
+    b
 }
 
 /// 收集非 SSE 行（跳过空行与 SSE 控制行），用于在整条流不含 `data:` 时识别非流式 JSON 或错误页。

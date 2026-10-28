@@ -57,6 +57,11 @@ pub(crate) fn is_pet_window(hwnd: HWND) -> bool {
         .unwrap_or(false)
 }
 
+pub(super) fn pet_hwnd() -> HWND {
+    let raw = PET_HWND.try_with(Cell::get).unwrap_or(0);
+    HWND(raw as *mut core::ffi::c_void)
+}
+
 pub struct LayeredWindow {
     hwnd: HWND,
     mem_dc: HDC,
@@ -355,6 +360,7 @@ impl LayeredWindow {
 
     /// 拖动期间抓住鼠标，光标滑出窗口也收得到松开事件。
     pub fn capture_mouse(&self, on: bool) {
+        pump::set_capturing(on);
         // SAFETY: hwnd 有效。
         unsafe {
             if on {
