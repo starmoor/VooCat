@@ -74,63 +74,67 @@ impl BehaviorState {
             Behavior::Pounce => {
                 pose.mode = BodyMode::Stand;
                 let k = (t * 1000.0 / POUNCE_MS as f32).clamp(0.0, 1.0);
-                let puff = if k < 0.38 {
-                    // 1. 蓄力压低 + 经典扭屁股（butt wiggle）准备起跳
-                    let u = k / 0.38;
-                    let wiggle = (u * PI * 5.0).sin() * (0.4 + 0.6 * u);
-                    pose.body_squash = 1.0 - 0.24 * u;
-                    pose.body_dx = wiggle * 3.8;
-                    pose.body_dy = 5.5 * u;
-                    pose.spine_arch = -0.35 * u;
-                    pose.body_tilt = 10.0 * u;
-                    pose.head_dx = 3.0 * u;
-                    pose.head_dy = 6.0 * u;
-                    pose.head_tilt = -6.0 * u;
-                    pose.ear_l = -16.0 * u;
-                    pose.ear_r = -14.0 * u;
-                    pose.leg_dx = [-4.0 * u, -4.0 * u, -6.0 * u, -6.0 * u];
-                    pose.tail_lift = -8.0 * u;
-                    pose.tail_wag = wiggle * 34.0;
-                    0.55 * smoothstep(u)
-                } else if k < 0.78 {
-                    // 2. 抛物线腾空扑出：双前爪前伸抓扑、脊柱舒展拉长
-                    let u = (k - 0.38) / 0.40;
-                    let arc = (u * PI).sin();
-                    pose.body_squash = 1.16 + 0.06 * arc;
-                    pose.body_dy = -15.0 * arc;
-                    pose.spine_arch = -0.25 * arc;
-                    pose.body_tilt = -12.0 * (1.0 - 2.0 * u);
-                    pose.head_dx = 5.0 * arc;
-                    pose.head_dy = -3.0 * arc;
-                    pose.head_tilt = -5.0;
-                    pose.ear_l = -12.0;
-                    pose.ear_r = -10.0;
-                    pose.leg_dx = [11.5 * arc, 10.5 * arc, -9.0 * arc, -8.5 * arc];
-                    pose.leg_lift = [10.0 * arc, 9.0 * arc, 5.0 * arc, 4.5 * arc];
-                    pose.tail_lift = 14.0 * arc;
-                    pose.tail_wag = 18.0;
-                    0.55
-                } else {
-                    // 3. 落地缓冲压扁再回弹
-                    let u = (k - 0.78) / 0.22;
-                    let cushion = (u * PI).sin();
-                    pose.body_squash = 1.0 - 0.20 * cushion;
-                    pose.body_dy = 4.5 * cushion;
-                    pose.spine_arch = 0.25 * cushion;
-                    pose.body_tilt = 4.0 * cushion;
-                    pose.head_dy = 4.0 * cushion;
+                let (puff, spread) = if k < 0.36 {
+                    // 1. 低伏压身 + 扭屁股蓄力（butt wiggle）准备起跳
+                    let u = k / 0.36;
+                    let s = smoothstep(u);
+                    let w = (u * PI * 5.0).sin() * (0.25 + 0.75 * u);
+                    pose.body_squash = 1.0 - 0.21 * s;
+                    pose.body_dx = 1.5 * s + w * 2.0;
+                    pose.body_dy = 7.5 * s;
+                    pose.spine_arch = -0.45 * s;
+                    pose.body_tilt = 10.0 * s;
+                    (pose.head_dx, pose.head_dy, pose.head_tilt) = (0.5 * s, 9.0 * s, -6.0 * s);
+                    (pose.ear_l, pose.ear_r) = (-18.0 * s, -15.0 * s);
+                    pose.leg_dx = [-5.0 * s, -4.5 * s, -7.5 * s + w * 1.4, -7.0 * s - w * 1.4];
+                    pose.leg_lift = [0.0, 0.0, w.abs() * 1.6 * s, w.abs() * 1.6 * s];
+                    (pose.tail_lift, pose.tail_wag) = (-3.0 * s, w * 28.0);
+                    (pose.gaze_x, pose.gaze_y) = (
+                        geom::local_to_pose_gaze_x(0.65 * s, pose.flip, 0.0),
+                        0.25 * s,
+                    );
+                    (0.40 * s, 0.35 * s)
+                } else if k < 0.76 {
+                    // 2. 腾空舒展前扑：四爪明显离地，前爪前伸抓扑、后腿后蹬收高
+                    let u = (k - 0.36) / 0.40;
+                    let a = (u * PI).sin().max(0.0);
+                    let pre = 1.0 - smoothstep((u / 0.25).clamp(0.0, 1.0));
+                    let fl = 20.0 + 3.5 * (1.0 - u);
+                    pose.body_squash = 0.79 * pre + (1.0 - 0.04 * a) * (1.0 - pre);
+                    pose.body_dx = 1.5 - 2.5 * a;
+                    pose.body_dy = 7.5 * pre - 16.0 * a;
+                    pose.spine_arch = -0.45 * pre - 0.14 * a;
+                    pose.body_tilt = 10.0 * pre + (-10.0 + 22.0 * u) * a.powf(0.45);
+                    pose.head_dx = 0.5 * pre + 1.5 * a;
+                    pose.head_dy = 9.0 * pre + 7.5 * a;
+                    pose.head_tilt = -6.0 * pre + (-4.0 + 8.0 * u) * a;
+                    (pose.ear_l, pose.ear_r) = (-20.0, -16.0);
                     pose.leg_dx = [
-                        4.0 * (1.0 - u),
-                        4.0 * (1.0 - u),
-                        -2.0 * (1.0 - u),
-                        -2.0 * (1.0 - u),
+                        -5.0 * pre + 20.0 * a,
+                        -4.5 * pre + 16.5 * a,
+                        -7.5 * pre - 17.0 * a,
+                        -7.0 * pre - 14.0 * a,
                     ];
-                    0.55 * (1.0 - smoothstep(u))
+                    pose.leg_lift = [fl * a, (fl - 1.5) * a, 17.5 * a, 16.0 * a];
+                    (pose.tail_lift, pose.tail_wag) =
+                        (-3.0 * pre + 14.0 * a, 16.0 * (1.0 - 2.0 * u));
+                    pose.gaze_x = geom::local_to_pose_gaze_x(0.72, pose.flip, 0.0);
+                    pose.gaze_y = 0.35 + 0.25 * u;
+                    (0.50, 0.95)
+                } else {
+                    // 3. 落地压扁缓冲再回弹
+                    let u = (k - 0.76) / 0.24;
+                    let (c, r) = ((u * PI).sin().max(0.0), 1.0 - smoothstep(u));
+                    (pose.body_squash, pose.body_dx, pose.body_dy) =
+                        (1.0 - 0.22 * c, 1.5 * r, 6.5 * c);
+                    (pose.spine_arch, pose.body_tilt) = (0.30 * c, 7.5 * c);
+                    (pose.head_dx, pose.head_dy, pose.head_tilt) = (1.5 * c, 6.5 * c, 4.0 * c);
+                    (pose.ear_l, pose.ear_r, pose.tail_lift) = (-10.0 * c, -8.0 * c, 10.0 * c);
+                    pose.leg_dx = [5.0 * r, 4.0 * r, -3.5 * r, -3.0 * r];
+                    (0.58 * r, 0.75 * r)
                 };
-                pose.eye_open = 1.0;
-                pose.pupil_scale = 1.35;
-                pose.fur_puff = puff;
-                pose.paw_spread = 0.9;
+                (pose.eye_open, pose.pupil_scale) = (1.0, 1.35);
+                (pose.fur_puff, pose.paw_spread) = (puff, spread);
             }
             Behavior::Watch => {
                 pose.mode = BodyMode::Sit;
