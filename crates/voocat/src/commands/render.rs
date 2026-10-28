@@ -9,7 +9,8 @@ use whisker_core::{
     geom::Rect,
     paths::display_path,
     pose::{CAT_TOP, Pose, SCENE_SIZE},
-    rig::RigPose,
+    rig::{DEFAULT_WEIGHT, Physique, RigPose},
+    stats::{BREEDS, Breed, DEFAULT_AGE_MONTHS, MAX_AGE_MONTHS, MIN_AGE_MONTHS},
 };
 use whisker_render::{
     canvas::Canvas,
@@ -57,6 +58,8 @@ pub fn run(opts: &Opts, json: bool) -> io::Result<i32> {
 
 fn render_cat(opts: &Opts, scale: f32) -> io::Result<(Frame, Option<bool>)> {
     let (occluders, force_flip) = parse_occluders(opts, scale)?;
+    let look = parse_breed_look(opts)?;
+    let physique = parse_physique(opts)?;
     let pose_name = opts
         .get("pose")
         .unwrap_or(if opts.get("peek-clip").is_some() {
@@ -81,7 +84,7 @@ fn render_cat(opts: &Opts, scale: f32) -> io::Result<(Frame, Option<bool>)> {
         if speech.is_some() || !occluders.is_empty() {
             let sc = scene::render_rig_with_onboard_and_occluders(
                 rig,
-                &Look::orange(),
+                &look,
                 speech,
                 None,
                 font.as_ref(),
@@ -91,8 +94,8 @@ fn render_cat(opts: &Opts, scale: f32) -> io::Result<(Frame, Option<bool>)> {
             let overlap = speech.map(|_| bubble_overlaps_cat(sc.bubble_tail));
             Ok((sc.frame, overlap))
         } else {
-            let frame = cat::render_rig(rig, &Look::orange(), scale)
-                .ok_or_else(|| io::Error::other("渲染失败"))?;
+            let frame =
+                cat::render_rig(rig, &look, scale).ok_or_else(|| io::Error::other("渲染失败"))?;
             Ok((frame, None))
         }
     };
@@ -102,7 +105,7 @@ fn render_cat(opts: &Opts, scale: f32) -> io::Result<(Frame, Option<bool>)> {
             let depart = whisker_core::depart::DepartState::at_ms_with_theme(ms, force_flip, theme);
             let mut pose = depart.pose(&Pose::default());
             pose.collar = whisker_core::pose::Collar::FishTag;
-            let mut rig = RigPose::from_pose(&pose);
+            let mut rig = RigPose::from_pose_with_physique(&pose, physique);
             rig.stage_prop = Some(depart.stage_prop());
             return Ok(rig);
         }
@@ -112,7 +115,7 @@ fn render_cat(opts: &Opts, scale: f32) -> io::Result<(Frame, Option<bool>)> {
             if force_flip {
                 pose.flip = true;
             }
-            let mut rig = RigPose::from_pose(&pose);
+            let mut rig = RigPose::from_pose_with_physique(&pose, physique);
             rig.stage_prop = Some(whisker_core::stage_prop::StageProp::active(kind, param));
             return Ok(rig);
         }
@@ -120,7 +123,7 @@ fn render_cat(opts: &Opts, scale: f32) -> io::Result<(Frame, Option<bool>)> {
         if force_flip {
             pose.flip = true;
         }
-        Ok(RigPose::from_pose(&pose))
+        Ok(RigPose::from_pose_with_physique(&pose, physique))
     };
     if frames == 1 {
         let rig = sample_rig(t_opt)?;
@@ -326,6 +329,40 @@ fn parse_unit(raw: &str, what: &str) -> io::Result<f32> {
         .ok_or_else(|| bad_input(format!("{what} 要是 0 到 1 之间的数")))
 }
 
+fn parse_breed_look(opts: &Opts) -> io::Result<Look> {
+    match opts.get("breed") {
+        None => Ok(Look::orange()),
+        Some(raw) => Breed::parse(raw).map(Look::from_breed).ok_or_else(|| {
+            let names: Vec<&str> = BREEDS.iter().map(|b| b.as_str()).collect();
+            bad_input(format!("未知品种 {raw}，可用：{}", names.join(" ")))
+        }),
+    }
+}
+
+fn parse_physique(opts: &Opts) -> io::Result<Physique> {
+    let age = match opts.get("age-months") {
+        None => DEFAULT_AGE_MONTHS,
+        Some(raw) => raw
+            .parse::<f32>()
+            .ok()
+            .filter(|v| v.is_finite() && (MIN_AGE_MONTHS..=MAX_AGE_MONTHS).contains(v))
+            .ok_or_else(|| {
+                bad_input(format!(
+                    "--age-months 要是 {MIN_AGE_MONTHS} 到 {MAX_AGE_MONTHS} 之间的数"
+                ))
+            })?,
+    };
+    let weight = match opts.get("weight") {
+        None => DEFAULT_WEIGHT,
+        Some(raw) => raw
+            .parse::<f32>()
+            .ok()
+            .filter(|v| v.is_finite() && (0.0..=100.0).contains(v))
+            .ok_or_else(|| bad_input("--weight 要是 0 到 100 之间的数"))?,
+    };
+    Ok(Physique::from_profile(age, weight))
+}
+
 fn parse_nonneg(raw: &str, what: &str) -> io::Result<f32> {
     raw.parse::<f32>()
         .ok()
@@ -376,6 +413,9 @@ mod tests {
                 "name",
                 "occluder",
                 "peek-clip",
+                "breed",
+                "age-months",
+                "weight",
             ],
             &[],
         )
@@ -468,5 +508,11 @@ mod tests {
             )
             .is_err()
         );
+        assert!(render_cat(&opts(&["--breed", "alien"]), 1.0).is_err());
+        assert!(render_cat(&opts(&["--age-months", "1"]), 1.0).is_err());
+        assert!(render_cat(&opts(&["--weight", "150"]), 1.0).is_err());
+        let (calico, _) = render_cat(&opts(&["--breed", "calico", "--weight", "90"]), 1.0).unwrap();
+        let (base, _) = render_cat(&opts(&[]), 1.0).unwrap();
+        assert_ne!(calico.rgba, base.rgba);
     }
 }

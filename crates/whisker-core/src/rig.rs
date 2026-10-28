@@ -4,7 +4,7 @@
 //! - 动作中途切换时保留全部关节位置与速度（Inertialization），绝不突兀回弹；
 //! - 支持可变刚度（布娃娃垂腿/睡眠松弛）、窗口加减速惯性拖尾、落地/摸头冲量与连续转身。
 //!
-//! 子模块导航：2-Bone IK 与几何辅助 `ik`、弹簧惯性混合器 `blender`。
+//! 子模块导航：2-Bone IK 与几何辅助 `ik`、弹簧惯性混合器 `blender`、年龄体型比例 `physique`。
 
 use crate::pose::{
     BodyMode, Collar, Emotion, HEAD_CENTER, HEAD_CENTER_LIE, HEAD_CENTER_SIT, Pose, Prop,
@@ -12,8 +12,10 @@ use crate::pose::{
 
 mod blender;
 mod ik;
+mod physique;
 pub use blender::RigBlender;
 use ik::{build_legs, build_tail, rotate_pt};
+pub use physique::{DEFAULT_WEIGHT, Physique};
 /// 画布边长与脚底线，与 `whisker_render::cat` 一致。
 const CANVAS: f32 = 192.0;
 const GROUND: f32 = 150.0;
@@ -93,6 +95,8 @@ pub struct RigPose {
     /// 当前正在舞台上呈现的统一道具及生命周期阶段（`World` 推进或由 `Pose::prop` 衍生）。
     pub stage_prop: Option<crate::stage_prop::StageProp>,
     pub landing_surface: crate::pose::LandingSurface,
+    /// 年龄成长与体型视觉比例因子（默认 `Physique::IDENTITY`）。
+    pub physique: Physique,
 }
 
 impl Default for RigPose {
@@ -302,7 +306,19 @@ impl RigPose {
             prop: p.prop,
             stage_prop: crate::stage_prop::StageProp::from_prop(p.prop),
             landing_surface: p.landing_surface,
+            physique: Physique::IDENTITY,
         }
+    }
+
+    /// 按抽象 `Pose` 与年龄/体型比例因子构造骨骼姿态。
+    pub fn from_pose_with_physique(raw: &Pose, physique: Physique) -> Self {
+        Self::from_pose(raw).with_physique(physique)
+    }
+
+    /// 为已有骨骼姿态附加年龄/体型视觉比例因子。
+    pub fn with_physique(mut self, physique: Physique) -> Self {
+        self.physique = physique.sanitized();
+        self
     }
 
     /// 返回当前生效的舞台道具（优先取 `stage_prop`，未显式写入时回退到 `prop`）。

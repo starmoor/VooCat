@@ -96,4 +96,28 @@ pub(super) const CASES: &[SnapshotCase] = &[
         name: "prop-scratch",
         render_args: &["--pose", "scratch", "--t", "0.45"],
     },
+    // ID-32：品种毛色图鉴、体型视觉缩放与年龄成长外观
+    SnapshotCase {
+        name: "breed-calico",
+        render_args: &["--pose", "sit", "--breed", "calico"],
+    },
+    SnapshotCase {
+        name: "breed-siamese",
+        render_args: &["--pose", "idle", "--breed", "siamese"],
+    },
+    SnapshotCase {
+        name: "age-kitten",
+        render_args: &[
+            "--pose",
+            "idle",
+            "--breed",
+            "dragon_li",
+            "--age-months",
+            "3",
+        ],
+    },
+    SnapshotCase {
+        name: "body-chubby",
+        render_args: &["--pose", "sit", "--breed", "orange_tabby", "--weight", "92"],
+    },
 ];

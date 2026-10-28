@@ -18,6 +18,16 @@ pub(super) fn midpoint(a: (f32, f32), b: (f32, f32)) -> (f32, f32) {
     ((a.0 + b.0) * 0.5, (a.1 + b.1) * 0.5)
 }
 
+fn scale_about(pivot: (f32, f32), s: f32) -> Transform {
+    if (s - 1.0).abs() > 1e-4 {
+        Transform::from_translate(-pivot.0, -pivot.1)
+            .post_scale(s, s)
+            .post_translate(pivot.0, pivot.1)
+    } else {
+        Transform::identity()
+    }
+}
+
 /// 内耳根部的奶油色小绒毛团。
 pub(super) fn draw_ear_tuft(cv: &mut Canvas, center: (f32, f32), look: &Look, t: Transform) {
     if let Some(tuft) = canvas::oval(
@@ -30,7 +40,7 @@ pub(super) fn draw_ear_tuft(cv: &mut Canvas, center: (f32, f32), look: &Look, t:
     }
 }
 
-/// 裁在头轮廓内的额头虎斑、两颊细纹与吻部奶油毛；`yaw` 为 1.0 时对应朝右稳态。
+/// 裁在头轮廓内的品种额纹、面罩与吻部奶油毛；`yaw` 为 1.0 时对应朝右稳态。
 pub(super) fn draw_head_markings(
     cv: &mut Canvas,
     head_contour: &Path,
@@ -38,41 +48,36 @@ pub(super) fn draw_head_markings(
     yaw: f32,
     look: &Look,
 ) {
-    let mut hb = PathBuilder::new();
-    for (x, len) in [(117.0, 12.0), (129.0, 14.5), (141.0, 12.0)] {
-        hb.move_to(x - 0.8 * yaw, 33.5);
-        hb.quad_to(x + 0.6 * yaw, 33.5 + len * 0.55, x - 0.4 * yaw, 33.5 + len);
-    }
-    for (x0, y0, x1, y1) in [
-        (89.0, 62.0, 99.0, 64.0),
-        (88.5, 70.0, 98.5, 71.0),
-        (169.0, 62.0, 159.0, 64.0),
-        (169.5, 70.0, 159.5, 71.0),
-    ] {
-        hb.move_to(x0, y0);
-        hb.line_to(x1, y1);
-    }
-    let marks = hb.finish();
-    let face_dx = 5.0 * (yaw - 1.0);
-    let muzzle = canvas::oval(113.0 + face_dx, 74.0, 155.0 + face_dx, 100.0);
-    cv.clipped(head_contour, head_t, |layer| {
-        if let Some(m) = &muzzle {
-            layer.fill(m, look.cream, Transform::identity());
-        }
-        if let Some(marks) = &marks {
-            layer.stroke(marks, look.stripe, 3.8, Transform::identity());
-        }
-    });
+    coat::draw_breed_head_markings(cv, head_contour, head_t, yaw, look, 0.0);
 }
 
 /// 有机猫头轮廓：额头柔和微平，两侧面颊丰满带软萌颊毛感，下巴圆润收口。
 pub(super) fn head_contour_path(fur_puff: f32) -> Option<Path> {
-    let puff = fur_puff * 2.4;
+    head_contour_path_with_chub(fur_puff, 0.0)
+}
+
+fn head_contour_path_with_chub(fur_puff: f32, cheek_chub: f32) -> Option<Path> {
+    let puff = fur_puff * 2.4 + cheek_chub;
+    let chin = (cheek_chub * 0.45).max(0.0);
     let mut pb = PathBuilder::new();
     pb.move_to(129.0, 34.0);
     pb.cubic_to(151.0, 34.0, 167.0 + puff, 48.0, 168.5 + puff, 67.5);
-    pb.cubic_to(170.0 + puff, 86.0, 156.0, 103.5, 129.0, 104.0);
-    pb.cubic_to(102.0, 103.5, 88.0 - puff, 86.0, 89.5 - puff, 67.5);
+    pb.cubic_to(
+        170.0 + puff,
+        86.0,
+        156.0 + chin,
+        103.5 + chin * 0.5,
+        129.0,
+        104.0 + chin * 0.4,
+    );
+    pb.cubic_to(
+        102.0 - chin,
+        103.5 + chin * 0.5,
+        88.0 - puff,
+        86.0,
+        89.5 - puff,
+        67.5,
+    );
     pb.cubic_to(91.0 - puff, 48.0, 107.0, 34.0, 129.0, 34.0);
     pb.close();
     pb.finish()
@@ -110,26 +115,41 @@ pub(super) fn draw_head_rig(
     origin: (f32, f32),
 ) -> Option<()> {
     // 必须先在朝右局部空间完成平移与歪头，最后再 post_concat(base) 镜像，否则朝左时支点错位（见 ARCHITECTURE.md §10）。
-    let head_body =
-        Transform::from_translate(rig.head[0] - HEAD_CENTER.0, rig.head[1] - HEAD_CENTER.1)
-            .post_concat(canvas::rotate_about(
-                (rig.head[0], rig.head[1]),
-                rig.head_tilt,
-            ));
+    let head_body = scale_about(HEAD_CENTER, rig.physique.head_scale)
+        .post_concat(Transform::from_translate(
+            rig.head[0] - HEAD_CENTER.0,
+            rig.head[1] - HEAD_CENTER.1,
+        ))
+        .post_concat(canvas::rotate_about(
+            (rig.head[0], rig.head[1]),
+            rig.head_tilt,
+        ));
     let head_local = head_body.post_concat(base);
     let head_t = head_local.post_translate(origin.0, origin.1);
     let ear_rot = |pivot: (f32, f32), tilt: f32| {
-        canvas::rotate_about(pivot, tilt)
+        scale_about(pivot, rig.physique.ear_scale)
+            .post_concat(canvas::rotate_about(pivot, tilt))
             .post_concat(head_local)
             .post_translate(origin.0, origin.1)
     };
     // 有机叶形双耳在头后绘制，头轮廓盖住耳根。
     let tilts = [rig.ear_l, rig.ear_r];
     let ear_pivots = OUTER_EARS.map(|(a, b, _, _)| midpoint(a, b));
-    for (((a, b, tip, outward), tilt), pivot) in OUTER_EARS.into_iter().zip(tilts).zip(ear_pivots) {
+    for (idx, (((a, b, tip, outward), tilt), pivot)) in OUTER_EARS
+        .into_iter()
+        .zip(tilts)
+        .zip(ear_pivots)
+        .enumerate()
+    {
         let ear_t = ear_rot(pivot, tilt);
         let outer = ear_path(a, b, tip, outward)?;
-        cv.outlined(&outer, look.fur, look.outline, LINE, ear_t);
+        cv.outlined(
+            &outer,
+            coat::ear_fill_color(look, idx),
+            look.outline,
+            LINE,
+            ear_t,
+        );
     }
     for (((a, b, tip, outward), tilt), pivot) in INNER_EARS.into_iter().zip(tilts).zip(ear_pivots) {
         let ear_t = ear_rot(pivot, tilt);
@@ -138,9 +158,16 @@ pub(super) fn draw_head_rig(
         draw_ear_tuft(cv, midpoint(a, b), look, ear_t);
     }
 
-    let head_contour = head_contour_path(rig.fur_puff)?;
+    let head_contour = head_contour_path_with_chub(rig.fur_puff, rig.physique.cheek_chub)?;
     cv.outlined(&head_contour, look.fur, look.outline, LINE, head_t);
-    draw_head_markings(cv, &head_contour, head_t, 1.0, look);
+    coat::draw_breed_head_markings(
+        cv,
+        &head_contour,
+        head_t,
+        1.0,
+        look,
+        rig.physique.senior_silver,
+    );
     if rig.fur_puff > 0.62 {
         panic::draw_spiky_head_fur(cv, rig, look, head_t);
     }
@@ -313,26 +340,7 @@ fn draw_face_groom_paw_rig(
     Some(())
 }
 
-/// 趴着睡着时头上飘三串 z。
-pub(super) fn draw_zzz(cv: &mut Canvas, head_t: Transform) -> Option<()> {
-    let t = head_t;
-    for (i, (x, y, size)) in [(176.0, 30.0, 6.0), (186.0, 16.0, 4.5), (192.0, 5.0, 3.2)]
-        .iter()
-        .enumerate()
-    {
-        let phase = (i as f32) * 2.1;
-        let bob = phase.sin() * 1.5;
-        let mut pb = PathBuilder::new();
-        pb.move_to(x - size, y + bob - size * 0.5);
-        pb.line_to(x + size, y + bob - size * 0.5);
-        pb.line_to(x - size, y + bob + size * 0.5);
-        pb.line_to(x + size, y + bob + size * 0.5);
-        if let Some(z) = pb.finish() {
-            cv.stroke(&z, rgba(0x4A_33_24, 150), 1.8, t);
-        }
-    }
-    Some(())
-}
+pub(super) use fx::draw_zzz;
 
 /// 三层猫眼 + 鼻头 + 微笑嘴 + 舔毛粉色小舌头 + 腮红 + 胡须。
 pub(super) fn draw_face_rig(
@@ -347,17 +355,18 @@ pub(super) fn draw_face_rig(
     let sides = [(117.0, rig.eye_l, -1.0f32), (151.0, rig.eye_r, 1.0f32)];
     for (ex, side, dir) in sides {
         let ey = 66.0;
+        let eye_t = scale_about((ex, ey), rig.physique.eye_scale).post_concat(head_t);
         let open = (rig.eye_open * side).clamp(0.0, 1.0);
         if open < 0.12 {
             let mut pb = PathBuilder::new();
             pb.move_to(ex - 9.5, ey - 0.5);
             pb.quad_to(ex, ey + 7.0, ex + 9.5, ey - 0.5);
             let closed = pb.finish()?;
-            cv.stroke(&closed, look.outline, 2.4, head_t);
+            cv.stroke(&closed, look.outline, 2.4, eye_t);
             continue;
         }
         if rig.dizzy > 0.25 && !focused_down {
-            fx::draw_dizzy_eye(cv, (ex, ey), open, dir, rig, look, head_t)?;
+            fx::draw_dizzy_eye(cv, (ex, ey), open, dir, rig, look, eye_t)?;
             continue;
         }
         let panic_eye = rig.emotion == Emotion::Panic && !focused_down;
@@ -394,7 +403,7 @@ pub(super) fn draw_face_rig(
             Color::from_rgba8(255, 255, 255, 255),
             look.outline,
             1.5,
-            head_t,
+            eye_t,
         );
 
         // 舔毛时视线大幅偏向左下方，紧紧盯住正在舔的大腿部位
@@ -415,7 +424,7 @@ pub(super) fn draw_face_rig(
         let gloss_big = canvas::oval(px - 4.4, py - 6.2 * open, px - 0.6, py - 2.2 * open)?;
         let gloss_small = canvas::oval(px + 2.0, py + 2.6 * open, px + 4.2, py + 4.8 * open)?;
 
-        cv.clipped(&eye_shape, head_t, |layer| {
+        cv.clipped(&eye_shape, eye_t, |layer| {
             layer.fill(&iris, look.eye, Transform::identity());
             if let Some(glow) = &iris_glow {
                 layer.fill(
@@ -448,7 +457,7 @@ pub(super) fn draw_face_rig(
             lash.line_to(ex + dir * 10.8, ey - ry * 0.42);
         }
         if let Some(lash) = lash.finish() {
-            cv.stroke(&lash, look.outline, 2.3, head_t);
+            cv.stroke(&lash, look.outline, 2.3, eye_t);
         }
     }
 

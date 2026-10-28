@@ -1,0 +1,113 @@
+//! 品种毛色图鉴、体型视觉缩放与年龄成长外观的零裁切与像素可区分测试。
+
+use whisker_core::{
+    pose::{BodyMode, Pose},
+    rig::{DEFAULT_WEIGHT, Physique, RigPose},
+    stage_prop::{PropKind, StageProp, sample_interactive_prop},
+    stats::{BREEDS, Breed, DEFAULT_AGE_MONTHS},
+};
+
+use super::*;
+
+#[test]
+fn all_eight_breeds_render_unclipped_and_pairwise_distinct() {
+    let pose = Pose::default();
+    let mut frames = Vec::with_capacity(BREEDS.len());
+    for breed in BREEDS {
+        let look = Look::from_breed(breed);
+        for flip in [false, true] {
+            let p = Pose { flip, ..pose };
+            let f = render(&p, &look, 1.0).unwrap();
+            let diag = f.diagnostics();
+            assert!(!diag.empty, "{breed:?} flip={flip} 不应为空帧");
+            assert!(
+                !diag.is_clipped,
+                "{breed:?} flip={flip} 在 192×192 画布内裁切：{:?}",
+                diag.opaque_bounds
+            );
+            if !flip {
+                frames.push((breed, f.rgba));
+            }
+        }
+    }
+    assert_eq!(Look::from_breed(Breed::OrangeTabby), Look::orange());
+    for i in 0..frames.len() {
+        for j in (i + 1)..frames.len() {
+            assert_ne!(
+                frames[i].1, frames[j].1,
+                "{:?} 与 {:?} 渲染像素应当可区分",
+                frames[i].0, frames[j].0
+            );
+        }
+    }
+}
+
+#[test]
+fn default_profile_is_byte_identical_to_orange_baseline() {
+    let pose = Pose::default();
+    let base = render(&pose, &Look::orange(), 1.0).unwrap();
+    let rig = RigPose::from_pose_with_physique(
+        &pose,
+        Physique::from_profile(DEFAULT_AGE_MONTHS, DEFAULT_WEIGHT),
+    );
+    let derived = render_rig(&rig, &Look::from_breed(Breed::OrangeTabby), 1.0).unwrap();
+    assert_eq!(base.rgba, derived.rgba);
+}
+
+#[test]
+fn physique_variants_render_unclipped_and_distinct_across_modes_and_props() {
+    let profiles = [
+        ("kitten", Physique::from_profile(3.0, DEFAULT_WEIGHT)),
+        (
+            "adult",
+            Physique::from_profile(DEFAULT_AGE_MONTHS, DEFAULT_WEIGHT),
+        ),
+        ("slim", Physique::from_profile(24.0, 5.0)),
+        ("chubby", Physique::from_profile(24.0, 92.0)),
+        ("senior", Physique::from_profile(180.0, DEFAULT_WEIGHT)),
+    ];
+    let look = Look::orange();
+    let mut stand_frames = Vec::new();
+    for (name, phys) in profiles {
+        for mode in [BodyMode::Stand, BodyMode::Sit, BodyMode::Lie] {
+            let pose = Pose {
+                mode,
+                body_dx: if mode == BodyMode::Lie { -10.0 } else { 0.0 },
+                ..Pose::default()
+            };
+            let rig = RigPose::from_pose_with_physique(&pose, phys);
+            let f = render_rig(&rig, &look, 1.0).unwrap();
+            let diag = f.diagnostics();
+            assert!(!diag.empty, "{name}/{mode:?} 不应为空");
+            assert!(
+                !diag.is_clipped,
+                "{name}/{mode:?} 裁切：{:?}",
+                diag.opaque_bounds
+            );
+            if mode == BodyMode::Stand {
+                stand_frames.push((name, f.rgba));
+            }
+        }
+        for kind in [PropKind::FoodBowl, PropKind::ScratchPost] {
+            let (pose, param) = sample_interactive_prop(kind, 0.45);
+            let mut rig = RigPose::from_pose_with_physique(&pose, phys);
+            rig.stage_prop = Some(StageProp::active(kind, param));
+            let f = render_rig(&rig, &look, 1.0).unwrap();
+            let diag = f.diagnostics();
+            assert!(
+                !diag.is_clipped,
+                "{name}/{kind:?} 道具组合裁切：{:?}",
+                diag.opaque_bounds
+            );
+        }
+    }
+    for i in 0..stand_frames.len() {
+        for j in (i + 1)..stand_frames.len() {
+            assert_ne!(
+                stand_frames[i].1, stand_frames[j].1,
+                "体型/年龄档位 {} 与 {} 渲染像素应当有差异",
+                stand_frames[i].0, stand_frames[j].0
+            );
+        }
+    }
+}
