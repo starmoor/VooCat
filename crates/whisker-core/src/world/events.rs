@@ -169,7 +169,8 @@ impl World {
                 } else {
                     BodyState::Awake
                 };
-                self.stats.advance(body, dt);
+                self.stats
+                    .advance_adenosine(body, dt, self.behavior.adenosine_rates());
                 self.age_months = crate::stats::advance_age(self.age_months, dt);
                 let mut effects = self.usage_effects();
                 let (action_fx, flavor_cue) = self.step_actions(mono);
@@ -331,7 +332,7 @@ impl World {
             Event::CatchUp { elapsed_ms } => {
                 // 不在的这段时间猫在睡觉，最多补八小时。
                 let slept_ms = elapsed_ms.min(8 * 3_600_000);
-                self.stats.advance(BodyState::Sleeping, slept_ms);
+                self.behavior.catch_up_adenosine(&mut self.stats, slept_ms);
                 self.age_months = crate::stats::advance_age(self.age_months, elapsed_ms);
                 self.affect.tick(slept_ms);
                 self.mind.back_from_sleep(slept_ms);

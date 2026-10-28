@@ -122,6 +122,8 @@ pub struct World {
     pub work: Rect,
     /// 每块显示器的工作区。地面线与夹取按窗口所在的那块算，见 `area`。
     areas: Vec<Rect>,
+    /// 实例随机种子（用于退出主题等确定性抽样）。
+    seed: u64,
     /// 窗口上一次所在的屏。换了屏就把窝搬过去。
     home_area: Rect,
     anim: Anim,
@@ -222,6 +224,7 @@ impl World {
             size,
             work,
             areas: vec![work],
+            seed,
             home_area: work,
             anim: Anim::new(seed),
             gaze: Gaze::new(seed),

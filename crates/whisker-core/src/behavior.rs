@@ -407,7 +407,7 @@ impl BehaviorState {
         let sleep_fatigue = modulate::circadian_sleep_fatigue_threshold(self.day_phase());
         self.wants_sleep = !speaking
             && (ctx.needs.fatigue >= sleep_fatigue
-                || self.awake_ms >= self.effective_awake_budget_ms());
+                || self.awake_ms >= self.awake_budget_for_fatigue(ctx.needs.fatigue));
 
         // 光标互动兴趣：安静模式下不攒兴趣；常规下需先在互动区内停留满阈值且晃动够快。
         let policy = self.ambient_policy(ctx);

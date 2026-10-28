@@ -1,7 +1,7 @@
 //! 性格（`Personality`）、动态活泼度与数值（`Needs`）对行为及微动作权重的温和调制函数。
 
 use crate::{
-    stats::{Needs, Personality},
+    stats::{AdenosineRates, BodyState, Needs, Personality, Stats},
     time::MonoMs,
 };
 
@@ -268,6 +268,88 @@ pub(super) const fn circadian_action_factor(action: super::AmbientAction, phase:
     }
 }
 
+/// 腺苷睡眠压力开始驱动困意与动作倾向的起始疲劳值（默认初值 20.0 位于其下，保持既有行为兼容）。
+const ADENOSINE_PRESSURE_ONSET: f32 = 35.0;
+
+/// 将可选本地小时映射为腺苷积累/清除倍率（深夜积累最快且清除略深，区分上午清醒与午后低谷）。
+pub(crate) const fn circadian_adenosine_rates(local_hour: Option<u8>) -> AdenosineRates {
+    match local_hour {
+        Some(23 | 0..=4) => AdenosineRates {
+            awake_mult: 1.55,
+            sleep_mult: 1.25,
+        },
+        Some(5..=6) => AdenosineRates {
+            awake_mult: 0.90,
+            sleep_mult: 1.05,
+        },
+        Some(7..=10) => AdenosineRates {
+            awake_mult: 0.78,
+            sleep_mult: 0.85,
+        },
+        Some(11..=12 | 17..=18) => AdenosineRates::NEUTRAL,
+        Some(13..=16) => AdenosineRates {
+            awake_mult: 1.15,
+            sleep_mult: 0.95,
+        },
+        Some(19..=22) => AdenosineRates {
+            awake_mult: 1.25,
+            sleep_mult: 1.15,
+        },
+        None | Some(_) => AdenosineRates::NEUTRAL,
+    }
+}
+
+/// 结合疲劳度与昼夜入睡阈值平滑归一化的睡眠压力（`[0.0, 1.0]`，两过程耦合）。
+pub(super) fn sleep_pressure(fatigue: f32, phase: DayPhase) -> f32 {
+    if !fatigue.is_finite() {
+        return 0.0;
+    }
+    let thresh = circadian_sleep_fatigue_threshold(phase);
+    let span = (thresh - ADENOSINE_PRESSURE_ONSET).max(1.0);
+    let u = ((fatigue - ADENOSINE_PRESSURE_ONSET) / span).clamp(0.0, 1.0);
+    u * u * (3.0 - 2.0 * u)
+}
+
+/// 昼夜节律与腺苷睡眠压力叠加后的自主动作权重倍率（`fatigue <= 35` 时退化为纯昼夜倍率）。
+pub(super) fn sleep_action_factor(
+    action: super::AmbientAction,
+    fatigue: f32,
+    phase: DayPhase,
+) -> f32 {
+    use super::AmbientAction as A;
+    let p = sleep_pressure(fatigue, phase);
+    let pf = match action {
+        A::Yawn => 1.0 + 1.40 * p,
+        A::Idle => 1.0 + 0.35 * p,
+        A::Walk => 1.0 - 0.45 * p,
+        A::Jump => 1.0 - 0.50 * p,
+        A::Groom => 1.0 - 0.15 * p,
+    };
+    circadian_action_factor(action, phase) * pf
+}
+
+/// 结合腺苷睡眠压力与昼夜相位的睡前插播打哈欠概率百分比（上限 95%）。
+pub(super) fn sleep_yawn_pct(fatigue: f32, phase: DayPhase) -> u64 {
+    let boost = (35.0 * sleep_pressure(fatigue, phase)).round() as u64;
+    circadian_sleep_yawn_pct(phase)
+        .saturating_add(boost)
+        .min(95)
+}
+
+/// 按疲劳压力与昼夜相位抽样单次小憩/入睡预算（毫秒）：高疲劳与深夜睡得更久，钳制在 1–18 分钟。
+pub(super) fn roll_sleep_budget_ms(rand: u64, fatigue: f32, phase: DayPhase) -> u64 {
+    let half = super::SLEEP_MAX_MS / 2;
+    let base = half + rand % half;
+    let p = sleep_pressure(fatigue, phase);
+    let phase_mult = match phase {
+        DayPhase::LateNight => 1.15,
+        DayPhase::Morning => 0.85,
+        _ => 1.0,
+    };
+    let scaled = (base as f64 * f64::from((0.80 + 0.50 * p) * phase_mult)).round() as u64;
+    scaled.clamp(super::SLEEP_MIN_MS * 3, super::SLEEP_MAX_MS * 3 / 2)
+}
+
 impl super::BehaviorState {
     /// 更新运行时注入的本地小时（`0..=23`；越界视为清空并回退白天中性）。
     pub fn set_local_hour(&mut self, hour: u8) {
@@ -286,9 +368,20 @@ impl super::BehaviorState {
             .map_or(DayPhase::Neutral, DayPhase::from_local_hour)
     }
 
+    /// 当前本地小时对应的腺苷积累/清除倍率。
+    pub fn adenosine_rates(&self) -> AdenosineRates {
+        circadian_adenosine_rates(self.runner.local_hour)
+    }
+
     /// 结合昼夜节律后的有效清醒预算（毫秒）；中性时段与原始 `awake_budget_ms` 完全一致。
     pub fn effective_awake_budget_ms(&self) -> u64 {
-        let factor = circadian_awake_factor(self.day_phase());
+        self.awake_budget_for_fatigue(0.0)
+    }
+
+    /// 结合昼夜节律与腺苷睡眠压力后的有效清醒预算（毫秒）。
+    pub(super) fn awake_budget_for_fatigue(&self, fatigue: f32) -> u64 {
+        let phase = self.day_phase();
+        let factor = circadian_awake_factor(phase) * (1.0 - 0.35 * sleep_pressure(fatigue, phase));
         if (factor - 1.0).abs() < f32::EPSILON {
             self.awake_budget_ms
         } else {
@@ -298,9 +391,41 @@ impl super::BehaviorState {
         }
     }
 
+    /// 按小时分段补算离线睡眠期间的腺苷清除（终点为当前已注入本地小时；未注入时按中性倍率推进）。
+    pub(crate) fn catch_up_adenosine(&self, stats: &mut Stats, slept_ms: u64) {
+        const HOUR_MS: u64 = 3_600_000;
+        let Some(end_hour) = self.runner.local_hour else {
+            stats.advance_adenosine(BodyState::Sleeping, slept_ms, AdenosineRates::NEUTRAL);
+            return;
+        };
+        if slept_ms == 0 {
+            return;
+        }
+        let chunks = slept_ms.div_ceil(HOUR_MS);
+        let first = slept_ms % HOUR_MS;
+        let mut rem = slept_ms;
+        for i in 0..chunks {
+            let step = if i == 0 && first != 0 {
+                first
+            } else {
+                HOUR_MS.min(rem)
+            };
+            rem -= step;
+            let offset = (chunks - i) % 24;
+            let hour = ((u64::from(end_hour) + 24 - offset) % 24) as u8;
+            let rates = circadian_adenosine_rates(Some(hour));
+            stats.advance_adenosine(BodyState::Sleeping, step, rates);
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn force_wander_due(&mut self) {
         self.wander_idle_ms = self.wander_target_ms;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn set_awake_ms_for_test(&mut self, ms: u64) {
+        self.awake_ms = ms;
     }
 }
 
@@ -319,5 +444,25 @@ mod tests {
         assert!(low < mid && mid < below && below < above && above < high);
         assert!(above - below < 0.05, "0.75 附近应平滑过渡而非阶跃跳变");
         assert!((keyboard_mash_mod(50.0, f32::NAN) - 1.0).abs() < 1e-5);
+    }
+
+    #[test]
+    fn sleep_pressure_modulates_budget_and_yawn_pct_smoothly() {
+        use super::{DayPhase, roll_sleep_budget_ms, sleep_pressure, sleep_yawn_pct};
+        assert_eq!(sleep_pressure(20.0, DayPhase::Neutral), 0.0);
+        assert_eq!(sleep_pressure(f32::NAN, DayPhase::LateNight), 0.0);
+        assert!(
+            sleep_pressure(55.0, DayPhase::LateNight) > sleep_pressure(55.0, DayPhase::Morning)
+        );
+
+        let rested = roll_sleep_budget_ms(123, 20.0, DayPhase::Morning);
+        let tired_late = roll_sleep_budget_ms(123, 75.0, DayPhase::LateNight);
+        assert!(
+            tired_late > rested,
+            "tired_late={tired_late} > rested={rested}"
+        );
+
+        assert!(sleep_yawn_pct(70.0, DayPhase::Neutral) > sleep_yawn_pct(20.0, DayPhase::Neutral));
+        assert!(sleep_yawn_pct(100.0, DayPhase::LateNight) <= 95);
     }
 }
