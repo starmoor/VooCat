@@ -61,9 +61,14 @@ pub(crate) fn build_anthropic_body(
             }
         }
     }
+    let default_max_tokens = if provider.is_forced_thinking_glm() {
+        1024
+    } else {
+        512
+    };
     let mut body = json!({
         "model": provider.model,
-        "max_tokens": 1024,
+        "max_tokens": default_max_tokens,
         "messages": out_msgs,
         "stream": true,
     });
@@ -84,6 +89,7 @@ pub(crate) fn build_anthropic_body(
                 .collect(),
         );
     }
+    provider.apply_default_latency_params(&mut body);
     for (k, v) in &provider.extra {
         if !matches!(
             k.as_str(),
@@ -321,4 +327,46 @@ fn finish_non_sse_anthropic(
         )));
     }
     Ok(out)
+}
+
+#[cfg(test)]
+mod latency_tests {
+    use super::*;
+    use crate::client::build_openai_body;
+
+    #[test]
+    fn glm_latency_defaults_match_model_family_and_respect_extra_override() {
+        let mut glm54 = Provider::glm("k");
+        glm54.model = "glm-5.4".into();
+        let b_oai = build_openai_body(&glm54, &[Message::user("hi")], &[]);
+        assert_eq!(b_oai["thinking"], json!({"type": "enabled"}));
+        assert_eq!(b_oai["reasoning_effort"], "low");
+
+        let mut glm53 = Provider::glm("k");
+        glm53.model = "glm-5.3-flash".into();
+        let b_anth = build_anthropic_body(&glm53, &[Message::user("hi")], &[]);
+        assert_eq!(b_anth["thinking"], json!({"type": "enabled"}));
+        assert_eq!(b_anth["reasoning_effort"], "low");
+        assert_eq!(b_anth["max_tokens"], 1024);
+
+        let mut glm47 = Provider::glm("k");
+        glm47.model = "glm-4.7-flash".into();
+        let b_47 = build_anthropic_body(&glm47, &[Message::user("hi")], &[]);
+        assert_eq!(b_47["thinking"], json!({"type": "disabled"}));
+        assert!(b_47.get("reasoning_effort").is_none());
+        assert_eq!(b_47["max_tokens"], 512);
+
+        let ds = Provider::deepseek("k");
+        let b_ds = build_openai_body(&ds, &[Message::user("hi")], &[]);
+        assert!(b_ds.get("thinking").is_none());
+        assert!(b_ds.get("reasoning_effort").is_none());
+
+        glm54
+            .extra
+            .insert("reasoning_effort".into(), json!("medium"));
+        glm54.extra.insert("max_tokens".into(), json!(2048));
+        let b_ov = build_anthropic_body(&glm54, &[Message::user("hi")], &[]);
+        assert_eq!(b_ov["reasoning_effort"], "medium");
+        assert_eq!(b_ov["max_tokens"], 2048);
+    }
 }

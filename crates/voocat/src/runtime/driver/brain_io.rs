@@ -3,24 +3,29 @@
 use super::*;
 
 impl App {
-    /// 大模型的结果回来了：执行它要做的工具，用它的话换掉规则版的话；失败按结果表说并控频。
+    /// 大模型的结果回来了：实时显示聊天流式预览，完成时执行工具并替换最终文案；失败按结果表说并控频。
     pub(in crate::runtime) fn poll_brain(&mut self) {
-        if let Some(brain) = self.brain.as_mut() {
-            let outcomes = brain.poll();
-            let mut chat_done = false;
-            for outcome in outcomes {
-                if matches!(outcome.ask, brain::Ask::Chat { .. }) {
-                    chat_done = true;
-                }
-                match outcome.result {
-                    Ok(result) => self.use_brain_reply(outcome.ask, result),
-                    Err(e) => self.handle_brain_failure(outcome.ask, &e),
-                }
+        let (outcomes, preview) = match self.brain.as_mut() {
+            Some(brain) => (brain.poll(), brain.take_chat_preview()),
+            None => (Vec::new(), None),
+        };
+        let mut chat_done = false;
+        for outcome in outcomes {
+            chat_done |= matches!(outcome.ask, brain::Ask::Chat { .. });
+            match outcome.result {
+                Ok(result) => self.use_brain_reply(outcome.ask, result),
+                Err(e) => self.handle_brain_failure(outcome.ask, &e),
             }
-            if chat_done {
-                let (busy, hint) = self.quick_chat_status();
-                self.platform.update_chat_input(busy, &hint);
-            }
+        }
+        if !chat_done
+            && let Some(text) = preview
+            && !self.quick_chat_blocked()
+        {
+            self.world.say(text, self.clock.mono(), 6000);
+        }
+        if chat_done {
+            let (busy, hint) = self.quick_chat_status();
+            self.platform.update_chat_input(busy, &hint);
         }
         self.poll_quick_chat();
     }
@@ -40,7 +45,7 @@ impl App {
                 "未配置大模型（可在「设置」里开启并填写 API Key）".into(),
             );
         };
-        if brain.pending_count() > 0 {
+        if brain.has_pending_chat() {
             (true, "正在想上一句，稍等一下…".into())
         } else {
             (
@@ -102,6 +107,7 @@ impl App {
             );
             if queued {
                 self.logger.info("chat", "已提交桌面快捷聊天输入");
+                self.world.say("…", self.clock.mono(), 15_000);
                 self.platform.close_chat_input();
             } else {
                 self.platform
@@ -364,21 +370,13 @@ impl App {
                     .ok_or_else(|| format!("{key} 不是 9:00 这样的时间")),
             }
         };
-        // 时间写错了要说出是哪个字段，不能笼统地说要一起给。
-        let from = match clock("from") {
-            Ok(value) => value,
-            Err(message) => return message,
+        let (from, to) = match (clock("from"), clock("to")) {
+            (Ok(f), Ok(t)) if f.is_some() == t.is_some() => (f, t),
+            (Err(m), _) | (_, Err(m)) => return m,
+            _ => return "from 与 to 要一起给，形如 9:00".into(),
         };
-        let to = match clock("to") {
-            Ok(value) => value,
-            Err(message) => return message,
-        };
-        if from.is_some() != to.is_some() {
-            return "from 与 to 要一起给，形如 9:00".into();
-        }
         // 读、改、写都在锁里，与命令行 reminder add 排队，谁也不盖掉谁。编号由 fresh_id 在锁里
-        // 看着盘上的表来定：模型看不到工具的结果，“撞上了稍后再试”等于这条提醒悄悄丢了。
-        // 等锁最多 3 秒，所以放到后台线程去，写好了 `poll_worker` 收尾。
+        // 看着盘上的表来定：等锁最多 3 秒，放到后台线程，写好了 `poll_worker` 收尾。
         let draft = crate::runtime::worker::ReminderDraft {
             text,
             every_minutes: minutes,
@@ -585,7 +583,6 @@ mod tests {
             .find(|&(x, y)| app.on_body(Point::new(10 + x, 20 + y)))
             .expect("首帧应包含宠物不透明像素");
         let dbl = UiEvent::LeftDoubleClick { x: bx, y: by };
-
         app.surface = Some(Box::new(OneShot(vec![dbl])));
         assert!(app.collect_ui().is_empty() && plat.0.lock().unwrap().opens.len() == 1);
         app.exit_code = Some(0);

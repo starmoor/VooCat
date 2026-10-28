@@ -11,7 +11,7 @@ use std::{
 // 记忆条数的上限在档案那边定，写入与读回共用一套。
 use crate::profile::MAX_MEMORY_NOTES;
 use whisker_core::{mind::Reason, time::LocalTime, world::World};
-use whisker_llm::{ChatOutcome, Client, Message, Provider, ToolDef, client::LlmError};
+use whisker_llm::{ChatOutcome, Client, Message, Provider, StreamEvent, ToolDef, client::LlmError};
 
 use super::context::{self, Persona};
 use whisker_mod::PersonaExtra;
@@ -115,17 +115,27 @@ pub(super) struct Job {
     pub(super) tools: Vec<ToolDef>,
 }
 
-struct Done {
-    id: u64,
-    result: Result<ChatOutcome, LlmError>,
+enum WorkerMsg {
+    Delta {
+        id: u64,
+        text: String,
+    },
+    Done {
+        id: u64,
+        result: Result<ChatOutcome, LlmError>,
+    },
 }
 
 pub struct Brain {
-    tx: Sender<Job>,
-    rx: Receiver<Done>,
+    chat_tx: Sender<Job>,
+    react_tx: Sender<Job>,
+    rx: Receiver<WorkerMsg>,
     next_id: u64,
     /// 发出去还没回来的问题。
     pending: Vec<(u64, Ask)>,
+    /// 当前进行中的聊天流式增量缓冲与脏标记。
+    chat_preview: Option<(u64, String)>,
+    chat_preview_dirty: bool,
     /// 工作线程没了。之后排不进任何问题，调用方据此换一句日志。
     dead: bool,
     pub memory: Memory,
@@ -136,47 +146,110 @@ pub struct Brain {
     history: Vec<Message>,
 }
 
-/// 一次请求怎么得到回复。正式运行是大模型客户端，测试给一个不开网络的假货。
-type Responder = Box<dyn FnMut(&Job) -> Result<ChatOutcome, LlmError> + Send>;
+/// 一次请求怎么得到回复。测试给一个不开网络的假货。
+#[cfg(test)]
+type Responder = Box<dyn FnMut(&Job, &mut dyn FnMut(&str)) -> Result<ChatOutcome, LlmError> + Send>;
 
 impl Brain {
-    /// 起工作线程。线程只做网络，不碰内核。起不来把错误交出去，大模型是锦上添花，不该拦住猫。
+    /// 起聊天与反应两条独立工作线程，避免主动聊天被慢速背景反应堵住，并实时推送聊天首字增量。
     pub fn start(
         client: Client,
         provider: Provider,
         memory: Memory,
         persona: Persona,
     ) -> io::Result<Brain> {
-        Brain::start_with(
+        let (chat_tx, chat_rx) = mpsc::channel::<Job>();
+        let (react_tx, react_rx) = mpsc::channel::<Job>();
+        let (msg_tx, rx) = mpsc::channel::<WorkerMsg>();
+        let spawn_lane = |name: &str,
+                          work_rx: Receiver<Job>,
+                          stream_text: bool,
+                          c: Client,
+                          p: Provider,
+                          out: Sender<WorkerMsg>|
+         -> io::Result<()> {
+            thread::Builder::new()
+                .name(name.into())
+                .spawn(move || {
+                    for job in work_rx {
+                        let id = job.id;
+                        let result = c.chat(&p, &job.messages, &job.tools, |ev| {
+                            if stream_text && let StreamEvent::Text(chunk) = ev {
+                                let _ = out.send(WorkerMsg::Delta { id, text: chunk });
+                            }
+                            true
+                        });
+                        if out.send(WorkerMsg::Done { id, result }).is_err() {
+                            break;
+                        }
+                    }
+                })
+                .map(|_| ())
+                .map_err(|e| io::Error::other(format!("起大模型工作线程失败：{e}")))
+        };
+        spawn_lane(
+            "voocat-brain-chat",
+            chat_rx,
+            true,
+            client.clone(),
+            provider.clone(),
+            msg_tx.clone(),
+        )?;
+        spawn_lane(
+            "voocat-brain-react",
+            react_rx,
+            false,
+            client,
+            provider,
+            msg_tx,
+        )?;
+        Ok(Brain {
+            chat_tx,
+            react_tx,
+            rx,
+            next_id: 1,
+            pending: Vec::new(),
+            chat_preview: None,
+            chat_preview_dirty: false,
+            dead: false,
             memory,
             persona,
-            Box::new(move |job| {
-                // 回调返回 true 表示不取消；取消由主循环决定要不要用结果。
-                client.chat(&provider, &job.messages, &job.tools, |_| true)
-            }),
-        )
+            mod_tools: Vec::new(),
+            persona_extras: Vec::new(),
+            history: Vec::new(),
+        })
     }
 
+    #[cfg(test)]
     fn start_with(memory: Memory, persona: Persona, mut respond: Responder) -> io::Result<Brain> {
         let (tx, work_rx) = mpsc::channel::<Job>();
-        let (done_tx, rx) = mpsc::channel::<Done>();
+        let (msg_tx, rx) = mpsc::channel::<WorkerMsg>();
         thread::Builder::new()
             .name("voocat-brain".into())
             .spawn(move || {
                 for job in work_rx {
                     let id = job.id;
-                    let result = respond(&job);
-                    if done_tx.send(Done { id, result }).is_err() {
+                    let mut on_delta = |chunk: &str| {
+                        let _ = msg_tx.send(WorkerMsg::Delta {
+                            id,
+                            text: chunk.to_string(),
+                        });
+                    };
+                    let result = respond(&job, &mut on_delta);
+                    if msg_tx.send(WorkerMsg::Done { id, result }).is_err() {
                         break;
                     }
                 }
             })
             .map_err(|e| io::Error::other(format!("起大模型工作线程失败：{e}")))?;
         Ok(Brain {
-            tx,
+            chat_tx: tx.clone(),
+            react_tx: tx,
             rx,
             next_id: 1,
             pending: Vec::new(),
+            chat_preview: None,
+            chat_preview_dirty: false,
             dead: false,
             memory,
             persona,
@@ -232,8 +305,12 @@ impl Brain {
             .into_iter()
             .chain(self.mod_tools.iter().cloned())
             .collect();
-        let sent = self
-            .tx
+        let target = if is_chat {
+            &self.chat_tx
+        } else {
+            &self.react_tx
+        };
+        let sent = target
             .send(Job {
                 id,
                 messages,
@@ -253,26 +330,62 @@ impl Brain {
         self.dead
     }
 
-    /// 取走已经回来的结果。主循环每拍调一次。
+    /// 是否有正在进行中的主动聊天请求（不含后台反应）。
+    pub fn has_pending_chat(&self) -> bool {
+        self.pending
+            .iter()
+            .any(|(_, a)| matches!(a, Ask::Chat { .. }))
+    }
+
+    /// 若有新到达的聊天流式片段，返回整理后的最新预览文本。
+    pub fn take_chat_preview(&mut self) -> Option<String> {
+        if !self.chat_preview_dirty {
+            return None;
+        }
+        self.chat_preview_dirty = false;
+        let (_, raw) = self.chat_preview.as_ref()?;
+        let cleaned = clean_speech(raw);
+        (!cleaned.is_empty()).then_some(cleaned)
+    }
+
+    /// 取走已经回来的结果并累积聊天流式预览。主循环每拍调一次。
     pub fn poll(&mut self) -> Vec<Outcome> {
         let mut out = Vec::new();
         loop {
             match self.rx.try_recv() {
-                Ok(done) => {
-                    let Some(index) = self.pending.iter().position(|(id, _)| *id == done.id) else {
+                Ok(WorkerMsg::Delta { id, text }) => {
+                    if self
+                        .pending
+                        .iter()
+                        .any(|(pid, a)| *pid == id && matches!(a, Ask::Chat { .. }))
+                    {
+                        match &mut self.chat_preview {
+                            Some((pid, buf)) if *pid == id => buf.push_str(&text),
+                            slot => *slot = Some((id, text)),
+                        }
+                        self.chat_preview_dirty = true;
+                    }
+                }
+                Ok(WorkerMsg::Done { id, result }) => {
+                    if self
+                        .chat_preview
+                        .as_ref()
+                        .is_some_and(|(pid, _)| *pid == id)
+                    {
+                        self.chat_preview = None;
+                        self.chat_preview_dirty = false;
+                    }
+                    let Some(index) = self.pending.iter().position(|(pid, _)| *pid == id) else {
                         continue;
                     };
                     let (_, ask) = self.pending.swap_remove(index);
-                    out.push(Outcome {
-                        ask,
-                        result: done.result,
-                    });
+                    out.push(Outcome { ask, result });
                 }
                 Err(mpsc::TryRecvError::Empty) => break,
                 Err(mpsc::TryRecvError::Disconnected) => {
                     self.dead = true;
-                    // 回话的通道断了，说明工作线程没了，比如请求里崩了。排着的问题永远等不到回话，
-                    // 交一回失败出去：主循环记日志，位子也腾出来，不然猫从此不再问大模型，还查不出原因。
+                    self.chat_preview = None;
+                    self.chat_preview_dirty = false;
                     let dead = || LlmError::Transport("大模型工作线程没了".into());
                     out.extend(self.pending.drain(..).map(|(_, ask)| Outcome {
                         ask,
@@ -321,7 +434,19 @@ impl Brain {
     #[cfg(test)]
     pub(super) fn fake(
         memory: Memory,
-        respond: impl FnMut(&Job) -> Result<ChatOutcome, LlmError> + Send + 'static,
+        mut respond: impl FnMut(&Job) -> Result<ChatOutcome, LlmError> + Send + 'static,
+    ) -> Brain {
+        Brain::start_with(memory, Persona::default(), Box::new(move |j, _| respond(j)))
+            .expect("测试里起线程")
+    }
+
+    /// 测试用：支持在应答期间推送流式文本增量。
+    #[cfg(test)]
+    pub(super) fn fake_streaming(
+        memory: Memory,
+        respond: impl FnMut(&Job, &mut dyn FnMut(&str)) -> Result<ChatOutcome, LlmError>
+        + Send
+        + 'static,
     ) -> Brain {
         Brain::start_with(memory, Persona::default(), Box::new(respond)).expect("测试里起线程")
     }

@@ -20,17 +20,15 @@ pub const SHADOW_PAD_X: f32 = 16.0;
 pub const SHADOW_PAD_TOP: f32 = 10.0;
 pub const SHADOW_PAD_BOTTOM: f32 = 22.0;
 
-/// 默认菜单底板不透明度（`242/255`，约 95%）。
+/// 默认菜单底板不透明度（`204/255`，80%）。
 pub const DEFAULT_BG_ALPHA: u8 = SEQUOIA.menu_bg[3];
 /// 默认菜单逻辑字号与允许调节区间。
-pub const DEFAULT_FONT_SIZE: f32 = 17.0;
+pub const DEFAULT_FONT_SIZE: f32 = 15.0;
 pub const MIN_FONT_SIZE: f32 = 10.0;
 pub const MAX_FONT_SIZE: f32 = 22.0;
 
 const PANEL_INSET_X: f32 = 5.0;
 const PANEL_INSET_Y: f32 = 5.0;
-const BASE_ITEM_H: f32 = 26.0;
-const BASE_SEP_H: f32 = 9.0;
 const BASE_CHECK_COL_W: f32 = 18.0;
 const BASE_CHECK_SIZE: f32 = 8.2;
 const TEXT_PAD_L: f32 = 10.0;
@@ -41,9 +39,9 @@ const MAX_PANEL_W: f32 = 340.0;
 /// 弹出菜单运行时外观参数（仅内存调参，不持久化）。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MenuStyle {
-    /// 底板纯 alpha 不透明度（0..=255，默认 247）。
+    /// 底板纯 alpha 不透明度（0..=255，默认 204，即 80%）。
     pub bg_alpha: u8,
-    /// 菜单文字逻辑字号（默认 13.0，仅调整文字视觉大小，不整体放大菜单面板）。
+    /// 菜单文字逻辑字号（默认 15.0，行高与分隔线高度随字号等比联动）。
     pub font_size: f32,
 }
 
@@ -127,17 +125,17 @@ pub struct MenuLayout {
 }
 
 impl MenuLayout {
-    /// 按默认字号（13.0）与给定字体计算逻辑尺寸与命中矩形。
+    /// 按默认字号（15.0）与给定字体计算逻辑尺寸与命中矩形。
     pub fn compute(items: &[MenuItem<'_>], font: &Font) -> Self {
         Self::compute_with_style(items, font, MenuStyle::default())
     }
 
-    /// 按指定字体与 `MenuStyle` 计算逻辑尺寸：行高、分隔线与默认面板几何保持稳定，
-    /// 仅在超长文案大字号下做最小安全宽度兜底，避免文字截断。
+    /// 按指定字体与 `MenuStyle` 计算逻辑尺寸：行高与分隔线高度随字号等比联动，
+    /// 并在超长文案下自动扩展安全宽度避免截断。
     pub fn compute_with_style(items: &[MenuItem<'_>], font: &Font, style: MenuStyle) -> Self {
         let st = style.sanitized();
-        let item_h = BASE_ITEM_H;
-        let sep_h = BASE_SEP_H;
+        let item_h = (st.font_size * 1.46).round().clamp(18.0, 32.0);
+        let sep_h = (item_h * 0.41).round().clamp(7.0, 12.0);
         let check_col_w = BASE_CHECK_COL_W;
         let check_size = BASE_CHECK_SIZE;
         let max_panel_w = MAX_PANEL_W;
@@ -553,7 +551,7 @@ pub fn render_menu(
         }
         let tlay = text::layout(font, layout.font_size, it.label, layout.max_panel_w);
         let glyph_h = tlay.line_height / 1.3;
-        let ty = rect.y + (rect.h - glyph_h) * 0.5 - 0.3;
+        let ty = rect.y + (rect.h - glyph_h) * 0.5 - 1.0;
         text::draw_weighted(
             &mut cv,
             font,

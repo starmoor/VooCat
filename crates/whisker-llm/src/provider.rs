@@ -130,6 +130,56 @@ impl Provider {
         }
         self.endpoint("models")
     }
+
+    /// 判断当前配置是否指向智谱 GLM 系列（按服务商名、域名或模型前缀识别）。
+    pub fn is_glm_family(&self) -> bool {
+        let name = self.name.trim().to_ascii_lowercase();
+        let url = self.base_url.to_ascii_lowercase();
+        let model = self.model.trim().to_ascii_lowercase();
+        matches!(name.as_str(), "glm" | "zhipu" | "bigmodel")
+            || url.contains("bigmodel.cn")
+            || url.contains("z.ai")
+            || model.starts_with("glm-")
+    }
+
+    /// GLM-5.3 / GLM-5.4 为强制思考模型（默认 `reasoning_effort = "max"`），传 `thinking.disabled` 会返回 400/1210。
+    pub fn is_forced_thinking_glm(&self) -> bool {
+        if !self.is_glm_family() {
+            return false;
+        }
+        let m = self.model.trim().to_ascii_lowercase();
+        m.starts_with("glm-5.3") || m.starts_with("glm-5.4")
+    }
+
+    /// 较早的可开关思考 GLM 模型（GLM-4.5~4.7 / GLM-5.0~5.2 / GLM-5-Turbo / GLM-5V）。
+    pub fn is_switchable_thinking_glm(&self) -> bool {
+        if !self.is_glm_family() || self.is_forced_thinking_glm() {
+            return false;
+        }
+        let m = self.model.trim().to_ascii_lowercase();
+        m.starts_with("glm-4.5")
+            || m.starts_with("glm-4.6")
+            || m.starts_with("glm-4.7")
+            || m == "glm-5"
+            || m.starts_with("glm-5.")
+            || m.starts_with("glm-5-")
+            || m.starts_with("glm-5v")
+    }
+
+    /// 为桌宠短对话注入低延迟默认思考参数；用户已在 `extra` 显式配置时完全尊重 `extra`。
+    pub(crate) fn apply_default_latency_params(&self, body: &mut serde_json::Value) {
+        if self.extra.contains_key("thinking") {
+            return;
+        }
+        if self.is_forced_thinking_glm() {
+            body["thinking"] = serde_json::json!({"type": "enabled"});
+            if !self.extra.contains_key("reasoning_effort") {
+                body["reasoning_effort"] = serde_json::Value::String("low".into());
+            }
+        } else if self.is_switchable_thinking_glm() {
+            body["thinking"] = serde_json::json!({"type": "disabled"});
+        }
+    }
 }
 
 /// 校验并规范化基址：去掉首尾空白与末尾斜杠。写得不对在这里就说清楚是哪里不对，

@@ -6,14 +6,18 @@ use std::{
     sync::atomic::{AtomicU8, Ordering},
 };
 
-use whisker_render::ui::{Theme, colorref};
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use whisker_core::geom::Rect;
+use whisker_render::{
+    frame::Frame,
+    ui::{Theme, colorref, menu::blur_backdrop},
+};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
     DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE,
     DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
-    HFONT, RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME, RDW_INVALIDATE, RedrawWindow,
+    ClientToScreen, HFONT, RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME, RDW_INVALIDATE, RedrawWindow,
 };
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_READ, REG_DWORD, REG_VALUE_TYPE, RegCloseKey, RegOpenKeyExW,
@@ -21,7 +25,7 @@ use windows::Win32::System::Registry::{
 };
 use windows::Win32::UI::Controls::{COMBOBOXINFO, GetComboBoxInfo, SetWindowTheme};
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, GWL_STYLE, GetClassNameW, GetWindowLongPtrW, SWP_FRAMECHANGED,
+    EnumChildWindows, GWL_STYLE, GetClassNameW, GetClientRect, GetWindowLongPtrW, SWP_FRAMECHANGED,
     SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetWindowPos, WM_GETFONT,
     WM_SETFONT, WS_VSCROLL,
 };
@@ -249,6 +253,29 @@ unsafe extern "system" fn enum_theme_cb(hwnd: HWND, _lparam: LPARAM) -> BOOL {
         }
     });
     BOOL(1)
+}
+
+/// 在浮窗 `ShowWindow` 之前截取其客户区背后的桌面画面并做高斯模糊，供磨砂背板复用。
+pub(crate) fn capture_blurred_backdrop(hwnd: HWND, dpi: i32) -> Option<Frame> {
+    if hwnd.is_invalid() {
+        return None;
+    }
+    let mut rc = RECT::default();
+    let mut pt = POINT::default();
+    // SAFETY: 仅查询同线程窗口客户区矩形与屏幕原点。
+    unsafe {
+        GetClientRect(hwnd, &mut rc).ok()?;
+        if !ClientToScreen(hwnd, &mut pt).as_bool() {
+            return None;
+        }
+    }
+    let pw = rc.right.saturating_sub(rc.left);
+    let ph = rc.bottom.saturating_sub(rc.top);
+    if pw <= 0 || ph <= 0 {
+        return None;
+    }
+    let raw = crate::capture::capture_region(Rect::new(pt.x, pt.y, pw, ph)).ok()?;
+    Some(blur_backdrop(&raw, super::dpi_scale(dpi)))
 }
 
 /// 刷新顶层窗口标题栏 chrome、非客户区边框与全部子控件重绘。

@@ -6,7 +6,7 @@ use std::{cell::RefCell, io, mem::size_of, sync::Once};
 use whisker_render::{
     frame::Frame,
     text::Font,
-    ui::{PanelSurface, colorref, controls::render_panel_bg},
+    ui::{PanelSurface, colorref, controls::render_panel_bg_with_backdrop},
 };
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
 use windows::Win32::Graphics::Gdi::{
@@ -174,7 +174,7 @@ pub(crate) struct ChildSpec<'a> {
     pub(crate) id: i32,
 }
 
-/// 确保已初始化 ComCtl32 标准控件（仅执行一次）。
+/// 确保已初始化 ComCtl32 标准控件与默认 UI 字体（仅执行一次）。
 pub(crate) fn init_common_controls() {
     COMMON_CONTROLS.call_once(|| {
         let icc = INITCOMMONCONTROLSEX {
@@ -185,6 +185,7 @@ pub(crate) fn init_common_controls() {
         unsafe {
             let _ = InitCommonControlsEx(&icc);
         }
+        fonts::init_default();
     });
 }
 
@@ -434,17 +435,33 @@ pub(crate) unsafe fn blit_frame(hdc: HDC, x: i32, y: i32, frame: &Frame) {
 
 /// 在 `WM_PAINT` 中绘制整张面板背景（底色 + 分组卡片 + 分隔线 + 输入框描边）。
 pub(crate) unsafe fn paint_panel_bg(hwnd: HWND, dpi: i32, surface: &PanelSurface<'_>) {
+    unsafe { paint_panel_bg_with_backdrop(hwnd, dpi, surface, None) };
+}
+
+/// 在 `WM_PAINT` 中绘制带可选高斯模糊背板的面板背景。
+pub(crate) unsafe fn paint_panel_bg_with_backdrop(
+    hwnd: HWND,
+    dpi: i32,
+    surface: &PanelSurface<'_>,
+    backdrop: Option<&Frame>,
+) {
     let mut ps = PAINTSTRUCT::default();
     let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
-    if !hdc.is_invalid() {
-        let mut rc = RECT::default();
-        if unsafe { GetClientRect(hwnd, &mut rc).is_ok() } {
-            let pw = rc.right.saturating_sub(rc.left).max(0) as u32;
-            let ph = rc.bottom.saturating_sub(rc.top).max(0) as u32;
-            if let Some(frame) = render_panel_bg(pw, ph, dpi_scale(dpi), theme::current(), surface)
-            {
-                unsafe { blit_frame(hdc, 0, 0, &frame) };
-            }
+    let mut rc = RECT::default();
+    if !hdc.is_invalid() && unsafe { GetClientRect(hwnd, &mut rc).is_ok() } {
+        let (pw, ph) = (
+            rc.right.saturating_sub(rc.left).max(0) as u32,
+            rc.bottom.saturating_sub(rc.top).max(0) as u32,
+        );
+        if let Some(f) = render_panel_bg_with_backdrop(
+            pw,
+            ph,
+            dpi_scale(dpi),
+            theme::current(),
+            surface,
+            backdrop,
+        ) {
+            unsafe { blit_frame(hdc, 0, 0, &f) };
         }
     }
     unsafe {
@@ -470,25 +487,19 @@ pub(crate) fn dpi_scale(dpi: i32) -> f32 {
 /// 查询指定窗口所在显示器的有效 DPI（至少 96）。
 pub(crate) fn dpi_for_window(hwnd: HWND) -> i32 {
     if hwnd.is_invalid() {
-        return 96;
+        96
+    } else {
+        (unsafe { GetDpiForWindow(hwnd) } as i32).max(96)
     }
-    // SAFETY: GetDpiForWindow 为只读查询，无效时返回 0。
-    let d = unsafe { GetDpiForWindow(hwnd) } as i32;
-    d.max(96)
 }
 
 /// 查询给定物理屏幕坐标所在显示器的有效 DPI（至少 96）。
 pub(crate) fn dpi_for_point(x: i32, y: i32) -> i32 {
     let pt = POINT { x, y };
-    // SAFETY: 仅查询最近显示器句柄及其有效 DPI。
     unsafe {
         let mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
-        if mon.is_invalid() {
-            return 96;
-        }
-        let mut dx = 96u32;
-        let mut dy = 96u32;
-        if GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy).is_ok() {
+        let (mut dx, mut dy) = (96u32, 96u32);
+        if !mon.is_invalid() && GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy).is_ok() {
             (dx as i32).max(96)
         } else {
             96

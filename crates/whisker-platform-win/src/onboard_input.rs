@@ -10,6 +10,7 @@ use std::{
 
 use whisker_core::geom::Point;
 use whisker_platform::onboard::{OnboardUiAction, OnboardUiMode};
+use whisker_render::frame::Frame;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::HBRUSH;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -71,6 +72,7 @@ struct OnboardWindow {
     dpi: i32,
     fonts: UiFonts,
     brushes: UiBrushes,
+    backdrop: Option<Frame>,
     kind: ActiveKind,
     custom: bool,
     focused_id: i32,
@@ -349,11 +351,13 @@ fn create_window(kind: ActiveKind, anchor: Point) -> Option<OnboardWindow> {
         )
         .ok()?;
         apply_window_chrome(hwnd);
+        let backdrop = theme::capture_blurred_backdrop(hwnd, dpi);
         let mut win = OnboardWindow {
             hwnd,
             dpi,
             fonts: UiFonts::new(dpi),
             brushes: UiBrushes::new(),
+            backdrop,
             kind,
             custom: false,
             focused_id: 0,

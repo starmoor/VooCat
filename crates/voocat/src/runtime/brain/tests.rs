@@ -351,3 +351,39 @@ fn mod_tools_join_the_table_and_replace_as_a_whole() {
     brain.set_mod_context(Vec::new(), Vec::new());
     assert_eq!(brain.tool_names(), super::super::driver::BUILTIN_TOOLS);
 }
+
+#[test]
+fn chat_streams_incremental_preview_before_completion() {
+    let (gate_tx, gate_rx) = mpsc::channel::<()>();
+    let mut brain = Brain::fake_streaming(Memory::default(), move |_job, on_delta| {
+        on_delta("喵，");
+        let _ = gate_rx.recv();
+        on_delta("我在呢");
+        Ok(reply("喵，我在呢", vec![]))
+    });
+    assert!(!brain.has_pending_chat());
+    assert!(brain.ask(
+        &world(),
+        LocalTime(0),
+        Ask::Chat {
+            text: "在吗".into()
+        }
+    ));
+    assert!(brain.has_pending_chat());
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let mut preview = None;
+    while preview.is_none() {
+        assert!(std::time::Instant::now() < deadline, "未收到流式预览");
+        assert!(brain.poll().is_empty());
+        preview = brain.take_chat_preview();
+        if preview.is_none() {
+            thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+    assert_eq!(preview.as_deref(), Some("喵，"));
+    drop(gate_tx);
+    let outcomes = wait_outcomes(&mut brain);
+    assert_eq!(outcomes.len(), 1);
+    assert!(!brain.has_pending_chat());
+    assert!(brain.take_chat_preview().is_none());
+}

@@ -7,8 +7,8 @@ use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows::Win32::UI::Shell::ShellExecuteW;
 
 use crate::ui::{
-    DM_GETDEFID, ctlcolor_edit, ctlcolor_static, def_id_result, invalidate_logical, paint_panel_bg,
-    segmented, theme, widgets,
+    DM_GETDEFID, ctlcolor_edit, ctlcolor_static, def_id_result, invalidate_logical,
+    paint_panel_bg_with_backdrop, segmented, theme, widgets,
 };
 
 use super::controls::{
@@ -58,39 +58,34 @@ fn input_rect_for_id(id: i32) -> Option<Rect2> {
 }
 
 unsafe fn paint_window(hwnd: HWND) {
-    let Some((dpi, kind, custom, focused_id)) =
-        with_window(|w| (w.dpi, w.kind, w.custom, w.focused_id))
-    else {
-        return;
-    };
-    match kind {
+    let _ = with_window(|w| match w.kind {
         ActiveKind::Nameplate => {
             let cards = [CardSpec::new(14.0, 14.0, 316.0, 70.0)];
-            let inputs = [NAME_INPUT.to_input(focused_id == ID_NAME_EDIT)];
+            let inputs = [NAME_INPUT.to_input(w.focused_id == ID_NAME_EDIT)];
             let surface = PanelSurface {
                 bg: theme::current().window_bg,
                 cards: &cards,
                 dividers: &[],
                 inputs: &inputs,
             };
-            unsafe { paint_panel_bg(hwnd, dpi, &surface) };
+            unsafe { paint_panel_bg_with_backdrop(hwnd, w.dpi, &surface, w.backdrop.as_ref()) };
         }
         ActiveKind::Call => {
             let cards = [CardSpec::new(
                 14.0,
                 14.0,
                 356.0,
-                if custom { 174.0 } else { 98.0 },
+                if w.custom { 174.0 } else { 98.0 },
             )];
             let dividers = [DividerSpec {
                 x0: 28.0,
                 x1: 356.0,
                 y: 60.0,
             }];
-            let mut inputs = vec![KEY_INPUT.to_input(focused_id == ID_KEY_EDIT)];
-            if custom {
-                inputs.push(URL_INPUT.to_input(focused_id == ID_URL_EDIT));
-                inputs.push(MODEL_INPUT.to_input(focused_id == ID_MODEL_EDIT));
+            let mut inputs = vec![KEY_INPUT.to_input(w.focused_id == ID_KEY_EDIT)];
+            if w.custom {
+                inputs.push(URL_INPUT.to_input(w.focused_id == ID_URL_EDIT));
+                inputs.push(MODEL_INPUT.to_input(w.focused_id == ID_MODEL_EDIT));
             }
             let surface = PanelSurface {
                 bg: theme::current().window_bg,
@@ -98,9 +93,9 @@ unsafe fn paint_window(hwnd: HWND) {
                 dividers: &dividers,
                 inputs: &inputs,
             };
-            unsafe { paint_panel_bg(hwnd, dpi, &surface) };
+            unsafe { paint_panel_bg_with_backdrop(hwnd, w.dpi, &surface, w.backdrop.as_ref()) };
         }
-    }
+    });
 }
 
 unsafe fn handle_focus_click(lparam: LPARAM) {
