@@ -14,7 +14,6 @@
 | ID-07 | 多猫传染性打哈欠与伸懒腰 | P3 | S | `whisker-core::event::PeerCat`、`behavior::select`；`PeerCat` 附带精简动作枚举或“刚打哈欠”标记，同屏 600px 内同伴在 2–5s 内提高 `Yawn`/`Stretch` 概率。 |
 | ID-30 | 退出演出可选主题（猫窝 / 纸箱 / 任意门） | P2 | S | 承接 R9f 默认小木门退出，扩展猫窝、纸箱等离场样式，或按时段自动切换（夜间钻猫窝、白天进小门）。 |
 | ID-31 | `Affect` 情绪全面联动行为权重与台词 | P2 | M | 承接 R9e 三元 `Affect` 接口，将 `fear`/`anger`/`joy` 接入行为权重调制、`FlavorReason` 情绪台词（如应激哈气、生闷气背对人、兴奋呼噜）与长期亲密度曲线。 |
-| ID-32 | 品种图鉴、体型视觉缩放与年龄成长外观 | P3 | M | 承接 R9e 的 `breed`/`age` 字段，提供多种猫品种/毛色预设与便签文案（橘猫/狸花/三花/奶牛等），并让年龄（幼猫更大头眼比）与肥胖（更圆润躯干）在骨骼比例上可见。 |
 | ID-33 | 互动道具扩展包（饭碗、水碗、毛线球、猫抓板） | P2 | M | 复用 R9f `StageProp` 生命周期与三层渲染，在恢复隐藏的 5 个养成菜单动作时挂载对应道具与互动动画。 |
 | ID-36 | 开箱便签可编辑品种/年龄与趣味随机 | P3 | S | R9e 第一版「猫星寄出便签」以随机生成与清晰展示为主，后续可支持点击“换一张”或手动调整品种与年龄再开箱。 |
 | ID-38 | 扑空（`Pounce`）重做或按需精简 | P3 | S | 当前 `Pounce` 仅原地微抬（`body_dy = -15`、后腿 `leg_lift = 4.5..5`）且无水平位移与明确目标，观感偏“脚未离地”。待 R9f 引入玩具/目标后再考虑基于真实抛物线重做（前扑/高扑两种变体，保留扭屁股蓄力），或下调无目标自主权重/精简。 |
@@ -66,3 +65,4 @@
 - **ID-25 随窗平移轻度惯性稳身微姿**：已在 `b1535ec`（经 `9386457` 合入）落地（`crates/whisker-core/src/world/{support,pose,tick,terrain,helpers}.rs` 在 `follow_platform` 中按 DPI `scale` 归一化注入屏幕空间稳身脉冲 `platform_sway ∈ [-1.0, 1.0]`，叠加克制反向倾身/翘尾微姿并指数衰减回零，不触发 `Held`，睡眠/悬空/捂眼/失撑自动清零，附带 3 项回归测试），待 Windows 真机复测。
 - **ID-37 桌面/屏幕边缘探头**：已在 `73ffb35`（经 `e89d976` 合入）落地（`crates/whisker-core/src/behavior/{state,peek,step}.rs` 新增 `PeekAnchor::ScreenEdge`、`plan_screen_edge_peek` 与自主漫步抵边触发，探头窗口严格留在工作区内并通过 `body_dx = -PEEK_CUT_X * hold_w` 在画布边界自然裁切、不产生窗口遮挡矩形与 100ms 窗跟踪，空桌面调试直触自动回退至最近合法屏边，附带 4 项回归测试 `world/tests/screen_edge_peek.rs`），待 Windows 真机复测。
 - **ID-08 桌面内联快捷聊天栏**：已在 `260eaef`（经 `6da9610` 合入）落地（新增 `crates/whisker-platform-win/src/chat_input.rs` 原生 Win32 可聚焦紧凑浮窗，复用 Sequoia 视觉原语、Per-Monitor DPI、热切主题/字体与中文输入法 `IsDialogMessageW` 转发；通过双击宠物身体或右键菜单「聊一句…」唤起，经 `driver/brain_io.rs` 复用 `Ask::Chat` 管线并在开箱/离场/隐私捂眼/密码焦点下门控收起），待 Windows 真机复测。
+- **ID-32 品种毛色图鉴、体型视觉缩放与年龄成长外观**：已在 `46ef1cb`（经 `6663b50` 合入）落地（新增 `crates/whisker-core/src/rig/physique.rs`、`crates/whisker-render/src/cat/coat.rs`、`breed_tests.rs` 及 4 张视觉快照基线，覆盖 8 种品种配色花纹预设、幼猫/成年/偏胖/偏瘦/老年比例曲线与 `voocat render --breed/--age-months/--weight` 参数，24/24 快照通过），待 Windows 真机复测。

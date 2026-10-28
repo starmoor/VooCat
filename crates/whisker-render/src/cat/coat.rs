@@ -1,5 +1,5 @@
-//! 品种毛色花纹绘制：为 8 种猫咪品种提供虎斑、经典大理石虎斑、奶牛双色、三花、纯色、布偶重点色与暹罗重点色花纹，
-//! 以及老年猫的轻柔眉吻银霜细节。默认 `CoatPattern::Tabby` 保持与既有橘猫像素完全一致。
+//! 品种毛色花纹绘制：为 8 种猫咪品种提供多类花纹与老年猫眉吻银霜细节。
+//! 默认 `CoatPattern::Tabby` 保持与既有橘猫像素完全一致。
 
 use tiny_skia::{Color, Path, PathBuilder, Transform};
 use whisker_core::rig::RigPose;
