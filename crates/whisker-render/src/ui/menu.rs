@@ -23,7 +23,7 @@ pub const SHADOW_PAD_BOTTOM: f32 = 22.0;
 /// 默认菜单底板不透明度（`204/255`，80%）。
 pub const DEFAULT_BG_ALPHA: u8 = SEQUOIA.menu_bg[3];
 /// 默认菜单逻辑字号与允许调节区间。
-pub const DEFAULT_FONT_SIZE: f32 = 15.0;
+pub const DEFAULT_FONT_SIZE: f32 = 17.0;
 pub const MIN_FONT_SIZE: f32 = 10.0;
 pub const MAX_FONT_SIZE: f32 = 22.0;
 
@@ -36,12 +36,12 @@ const TEXT_PAD_R: f32 = 18.0;
 const MIN_PANEL_W: f32 = 164.0;
 const MAX_PANEL_W: f32 = 340.0;
 
-/// 弹出菜单运行时外观参数（仅内存调参，不持久化）。
+/// 弹出菜单运行时渲染外观参数。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct MenuStyle {
     /// 底板纯 alpha 不透明度（0..=255，默认 204，即 80%）。
     pub bg_alpha: u8,
-    /// 菜单文字逻辑字号（默认 15.0，行高与分隔线高度随字号等比联动）。
+    /// 菜单文字逻辑字号（默认 17.0，行高与分隔线高度随字号等比联动）。
     pub font_size: f32,
 }
 
@@ -125,7 +125,7 @@ pub struct MenuLayout {
 }
 
 impl MenuLayout {
-    /// 按默认字号（15.0）与给定字体计算逻辑尺寸与命中矩形。
+    /// 按默认字号（17.0）与给定字体计算逻辑尺寸与命中矩形。
     pub fn compute(items: &[MenuItem<'_>], font: &Font) -> Self {
         Self::compute_with_style(items, font, MenuStyle::default())
     }

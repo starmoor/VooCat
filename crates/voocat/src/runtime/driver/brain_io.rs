@@ -9,6 +9,7 @@ impl App {
             Some(brain) => (brain.poll(), brain.take_chat_preview()),
             None => (Vec::new(), None),
         };
+        self.flush_brain_logs();
         let mut chat_done = false;
         for outcome in outcomes {
             chat_done |= matches!(outcome.ask, brain::Ask::Chat { .. });
@@ -28,6 +29,15 @@ impl App {
             self.platform.update_chat_input(busy, &hint);
         }
         self.poll_quick_chat();
+        self.flush_brain_logs();
+    }
+
+    fn flush_brain_logs(&mut self) {
+        let logs = self.brain.as_mut().map_or_else(Vec::new, |b| b.take_logs());
+        for e in logs {
+            self.logger.log(e.level, "llm", &e.message);
+            self.push_debug_log("llm", &e.message);
+        }
     }
 
     pub(super) fn quick_chat_blocked(&self) -> bool {
@@ -119,11 +129,12 @@ impl App {
     /// 大模型失败时的基础回应：按与开箱第四幕共用的结果表说，反应受频率控制，聊天必答。
     fn handle_brain_failure(&mut self, ask: brain::Ask, e: &whisker_llm::client::LlmError) {
         let kind = crate::llm_fail::CallFailure::from_error(e);
+        let err = brain::format_err(self.brain.as_ref(), e);
         let now = self.clock.mono();
         match ask {
             brain::Ask::React { fallback, .. } => {
                 self.logger
-                    .warn("llm", &format!("大模型没回话，规则版的话已经说了：{e}"));
+                    .warn("llm", &format!("大模型没回话，规则版的话已经说了：{err}"));
                 if !self.llm_fail.should_announce_react(kind, now) {
                     return;
                 }
@@ -143,7 +154,7 @@ impl App {
             }
             brain::Ask::Chat { .. } => {
                 self.logger
-                    .warn("llm", &format!("大模型没回话，主人这句没答上：{e}"));
+                    .warn("llm", &format!("大模型没回话，主人这句没答上：{err}"));
                 let line = self.llm_fail.on_chat_failure(kind, now);
                 self.world
                     .say(line, now, crate::llm_fail::FAILURE_SPEECH_MS);
@@ -230,17 +241,6 @@ impl App {
             brain::Ask::Chat { text: user } => {
                 // 空文本且没调任何工具时不算有效恢复，不把“接通了”与“走神了”拼在一起。
                 if text.is_empty() {
-                    let (fin, raw_c, reas_c, tools) = (
-                        result.finish_reason.as_str(),
-                        result.content.chars().count(),
-                        result.reasoning.chars().count(),
-                        result.tool_calls.len(),
-                    );
-                    let fin = if fin.is_empty() { "-" } else { fin };
-                    self.logger.warn(
-                        "llm",
-                        &format!("聊天回复正文为空：finish_reason={fin} raw_content_chars={raw_c} reasoning_chars={reas_c} tool_calls={tools}"),
-                    );
                     let reply = if !result.tool_calls.is_empty()
                         && let Some(recovered) = self.llm_fail.on_success()
                     {
