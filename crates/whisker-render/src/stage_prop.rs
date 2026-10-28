@@ -1,9 +1,10 @@
-//! 统一舞台道具渲染器：按 `BehindCat` / `Mid` / `InFrontOfCat` 三层绘制日常道具与开箱道具。
-//! 子模块导航：踩奶软垫 `blanket`、退出小木门 `door`、猫窝与纸箱退场 `depart_themes`。
+//! 统一舞台道具渲染器：按 `BehindCat` / `Mid` / `InFrontOfCat` 三层绘制日常道具、互动道具与开箱道具。
+//! 子模块导航：踩奶软垫 `blanket`、退出小木门 `door`、猫窝与纸箱退场 `depart_themes`、互动扩展道具 `interactive`。
 
 mod blanket;
 mod depart_themes;
 mod door;
+mod interactive;
 
 use tiny_skia::{Color, Path, PathBuilder, Transform};
 use whisker_core::{
@@ -252,6 +253,14 @@ fn draw_stage_prop(
         }
         (PropKind::DepartBox, _) => {
             depart_themes::draw_depart_box(cv, rig, look, prop.phase, body_t, layer)
+        }
+        (PropKind::FoodBowl, _) => interactive::draw_food_bowl(cv, look, prop.phase, body_t, layer),
+        (PropKind::WaterBowl, _) => {
+            interactive::draw_water_bowl(cv, look, prop.phase, body_t, layer)
+        }
+        (PropKind::YarnBall, _) => interactive::draw_yarn_ball(cv, look, prop.phase, body_t, layer),
+        (PropKind::ScratchPost, _) => {
+            interactive::draw_scratch_post(cv, look, prop.phase, body_t, layer)
         }
         _ => Some(()),
     }

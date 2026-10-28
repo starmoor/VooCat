@@ -106,6 +106,16 @@ fn render_cat(opts: &Opts, scale: f32) -> io::Result<(Frame, Option<bool>)> {
             rig.stage_prop = Some(depart.stage_prop());
             return Ok(rig);
         }
+        if let Some(kind) = poses::interactive_prop_kind(pose_name) {
+            let (mut pose, param) =
+                whisker_core::stage_prop::sample_interactive_prop(kind, t_val.unwrap_or(0.45));
+            if force_flip {
+                pose.flip = true;
+            }
+            let mut rig = RigPose::from_pose(&pose);
+            rig.stage_prop = Some(whisker_core::stage_prop::StageProp::active(kind, param));
+            return Ok(rig);
+        }
         let mut pose = poses::named_pose(pose_name, t_val)?;
         if force_flip {
             pose.flip = true;

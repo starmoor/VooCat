@@ -79,4 +79,21 @@ pub(super) const CASES: &[SnapshotCase] = &[
         name: "peek-shadow-left",
         render_args: &["--peek-clip", "left:shadow"],
     },
+    // ID-33：互动扩展道具（饭碗、水碗、毛线球、猫抓板）
+    SnapshotCase {
+        name: "prop-eat",
+        render_args: &["--pose", "eat", "--t", "0.45"],
+    },
+    SnapshotCase {
+        name: "prop-drink",
+        render_args: &["--pose", "drink", "--t", "0.45"],
+    },
+    SnapshotCase {
+        name: "prop-yarn",
+        render_args: &["--pose", "yarn", "--t", "0.45"],
+    },
+    SnapshotCase {
+        name: "prop-scratch",
+        render_args: &["--pose", "scratch", "--t", "0.45"],
+    },
 ];

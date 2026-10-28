@@ -148,6 +148,10 @@ pub enum Prop {
     Keyboard,
     Nest,
     Blanket,
+    FoodBowl,
+    WaterBowl,
+    YarnBall,
+    ScratchPost,
 }
 
 /// 落地特效对应的支撑表面材质。
