@@ -521,6 +521,12 @@ pub(super) fn format_err(brain: Option<&Brain>, e: &LlmError) -> String {
     trace::sanitize_plain(&e.to_string(), secret, trace::ERR_CAP)
 }
 
+/// 清洗并脱敏运行日志中的任意文本（工具调用参数、回包文案等）。
+pub(super) fn sanitize_log(brain: Option<&Brain>, raw: &str, cap: usize) -> String {
+    let secret = brain.map_or("", |b| b.api_key.as_str());
+    trace::sanitize_plain(raw, secret, cap)
+}
+
 /// 猫自带的能力清单。描述写清楚什么时候用，大模型靠它决定调不调。
 /// 名单要与运行时的 `BUILTIN_TOOLS` 一致，有测试盯着。mod 登记的工具由运行时另行同步进脑子。
 pub fn tool_defs() -> Vec<ToolDef> {

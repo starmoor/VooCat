@@ -174,7 +174,10 @@ impl std::fmt::Debug for Call {
         f.debug_struct("Call")
             .field("planet", &self.planet)
             .field("key", &"<隐去>")
-            .field("base_url", &self.base_url)
+            .field(
+                "base_url",
+                &whisker_llm::redact_url_for_display(&self.base_url),
+            )
             .field("model", &self.model)
             .finish()
     }

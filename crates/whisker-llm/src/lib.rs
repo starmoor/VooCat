@@ -8,4 +8,4 @@ pub mod sse;
 
 pub use client::{ChatOutcome, Client, StreamEvent};
 pub use message::{Message, Role, ToolCall, ToolDef};
-pub use provider::Provider;
+pub use provider::{Provider, redact_url_for_display};

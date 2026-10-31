@@ -5,7 +5,7 @@ use std::{io, ops::Range};
 
 use serde::{Deserialize, Serialize};
 use whisker_core::paths::{AppDirs, display_path};
-use whisker_llm::{Provider, provider::parse_base_url};
+use whisker_llm::{Provider, provider::parse_base_url, redact_url_for_display};
 
 /// `llm.toml` 的内容。字段不全时按预设补。
 #[derive(Clone, Default, Deserialize, Serialize)]
@@ -29,7 +29,10 @@ impl std::fmt::Debug for LlmConfig {
             .field("provider", &self.provider)
             .field("model", &self.model)
             .field("api_key", &self.api_key.as_deref().map(|_| "<隐去>"))
-            .field("base_url", &self.base_url)
+            .field(
+                "base_url",
+                &self.base_url.as_deref().map(redact_url_for_display),
+            )
             .finish()
     }
 }
@@ -120,8 +123,10 @@ fn toml_brief(error: &toml::de::Error, text: &str) -> String {
 fn key_at<'a>(text: &'a str, span: &Range<usize>) -> Option<&'a str> {
     let line_start = text.get(..span.start)?.rfind('\n').map_or(0, |i| i + 1);
     let line = text.get(line_start..)?.split('\n').next()?.trim_start();
-    let name = line.split(['=', ' ', '\t']).next()?;
-    (name.len() <= 64
+    let (lhs, _) = line.split_once('=')?;
+    let name = lhs.trim();
+    (!name.is_empty()
+        && name.len() <= 64
         && name
             .chars()
             .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-')))
@@ -130,39 +135,39 @@ fn key_at<'a>(text: &'a str, span: &Range<usize>) -> Option<&'a str> {
 
 fn extract_raw_key(raw: &str) -> &str {
     let trimmed = raw.trim_start();
-    let value = if let Some(rest) = trimmed.strip_prefix('"') {
-        rest.split_once('"').map_or_else(
-            || {
-                rest.split(|c: char| c == '#' || c.is_whitespace())
-                    .next()
-                    .unwrap_or(rest)
-            },
-            |(quoted, _)| quoted,
-        )
-    } else if let Some(rest) = trimmed.strip_prefix('\'') {
-        rest.split_once('\'').map_or_else(
-            || {
-                rest.split(|c: char| c == '#' || c.is_whitespace())
-                    .next()
-                    .unwrap_or(rest)
-            },
-            |(quoted, _)| quoted,
-        )
-    } else {
-        trimmed
-            .split(|c: char| c == '#' || c.is_whitespace())
+    fn unclosed(rest: &str) -> &str {
+        rest.split(|c: char| c == '#' || c.is_whitespace())
             .next()
-            .unwrap_or("")
+            .unwrap_or(rest)
+    }
+    let value = if let Some(rest) = trimmed.strip_prefix("\"\"\"") {
+        rest.split_once("\"\"\"")
+            .map_or_else(|| unclosed(rest), |(quoted, _)| quoted)
+    } else if let Some(rest) = trimmed.strip_prefix("'''") {
+        rest.split_once("'''")
+            .map_or_else(|| unclosed(rest), |(quoted, _)| quoted)
+    } else if let Some(rest) = trimmed.strip_prefix('"') {
+        rest.split_once('"')
+            .map_or_else(|| unclosed(rest), |(quoted, _)| quoted)
+    } else if let Some(rest) = trimmed.strip_prefix('\'') {
+        rest.split_once('\'')
+            .map_or_else(|| unclosed(rest), |(quoted, _)| quoted)
+    } else {
+        unclosed(trimmed)
     };
     value.trim()
+}
+
+fn strip_api_key_lhs(line: &str) -> Option<&str> {
+    let (lhs, rhs) = line.split_once('=')?;
+    let key = lhs.trim();
+    matches!(key, "api_key" | "\"api_key\"" | "'api_key'").then_some(rhs)
 }
 
 /// 把文件里 `api_key = ...` 的值从消息里抹掉。短于四个字符的不抹：换成占位符会吃掉碰巧相同的字。
 fn scrub_key(message: &str, text: &str) -> String {
     text.lines()
-        .filter_map(|line| line.trim().strip_prefix("api_key"))
-        .map(str::trim_start)
-        .filter_map(|rest| rest.strip_prefix('='))
+        .filter_map(strip_api_key_lhs)
         .map(extract_raw_key)
         .filter(|value| value.len() >= 4)
         .fold(message.to_string(), |message, value| {

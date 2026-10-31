@@ -2,20 +2,28 @@
 
 use std::{
     fs::{self, OpenOptions},
-    io,
-    path::{Path, PathBuf},
+    io::{self, Write as _},
+    path::{Component, Path, PathBuf},
+    thread,
+    time::{Duration, Instant, SystemTime},
 };
 
 use whisker_core::{
     logging::Logger,
     paths::{
-        AppDirs, DataDirSource, PointerRead, ResolvedDataDir, display_path, parse_pointer_text,
-        read_pointer_file,
+        AppDirs, DataDirSource, MAX_POINTER_BYTES, PointerRead, ResolvedDataDir, can_use_dir_with,
+        display_path, parse_pointer_text, probe_dir_writable, read_pointer_file,
     },
 };
 
 /// 自动迁移识别的旧数据根目录已知子目录。
 pub const KNOWN_ENTRIES: &[&str] = &["config", "instances", "mods", "shared", "fonts"];
+/// 首次迁移前允许目标目录预先存在的空已知子目录（含崩溃日志目录 `logs`）。
+const ALLOWED_EMPTY_SUBDIRS: &[&str] = &["config", "instances", "mods", "shared", "fonts", "logs"];
+const MIGRATE_LOCK_FILE: &str = ".voocat-migrate.lock";
+const LOCK_STALE_AFTER: Duration = Duration::from_secs(30);
+const LOCK_WAIT_TIMEOUT: Duration = Duration::from_millis(2500);
+const LOCK_POLL_INTERVAL: Duration = Duration::from_millis(50);
 
 /// 旧数据目录向程序旁 `data/` 一次性迁移的执行报告。
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -75,6 +83,18 @@ pub fn log_startup(logger: &mut Logger, resolved: &ResolvedDataDir, migration: &
         } else {
             logger.warn("data_dir", &msg);
         }
+        if !migration.errors.is_empty()
+            && (!migration.moved.is_empty() || !migration.copied.is_empty())
+        {
+            logger.warn(
+                "data_dir",
+                &format!(
+                    "旧数据仅部分迁入新目录，请核对并手动合并旧目录剩余项：{} -> {}",
+                    from.as_deref().unwrap_or("-"),
+                    to.as_deref().unwrap_or("-")
+                ),
+            );
+        }
     }
     for err in &migration.errors {
         logger.warn("data_dir", err);
@@ -95,103 +115,234 @@ pub fn pending_pointer(exe_dir: &Path, current_home: &Path) -> Option<String> {
 /// 校验并原子保存自定义数据目录路径到 `<exe_dir>/data-dir.txt`（不搬移现有运行中数据）。
 pub fn save_pointer(exe_dir: &Path, raw: &str) -> io::Result<PathBuf> {
     let trimmed = raw.trim_start_matches('\u{feff}').trim();
+    if trimmed.len() + 1 > MAX_POINTER_BYTES {
+        let msg = format!("路径长度超过 {} 字节上限", MAX_POINTER_BYTES - 1);
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, msg));
+    }
     let parsed = parse_pointer_text(trimmed, exe_dir)
         .map_err(|msg| io::Error::new(io::ErrorKind::InvalidInput, msg))?
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "数据目录路径不能为空"))?;
-    if let Ok(meta) = fs::metadata(&parsed)
-        && !meta.is_dir()
-    {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!("目标路径不是目录：{}", display_path(&parsed)),
-        ));
+    if fs::metadata(&parsed).is_ok_and(|meta| !meta.is_dir()) {
+        let msg = format!("目标路径不是目录：{}", display_path(&parsed));
+        return Err(io::Error::new(io::ErrorKind::InvalidInput, msg));
     }
-    let pointer_path = AppDirs::pointer_file_path(exe_dir);
+    if !can_use_dir_with(&parsed, probe_dir_writable) {
+        let msg = format!("目标数据目录不可写：{}", display_path(&parsed));
+        return Err(io::Error::new(io::ErrorKind::PermissionDenied, msg));
+    }
     let body = format!("{trimmed}\n");
-    crate::settings::atomic_write(&pointer_path, body.as_bytes())?;
+    crate::settings::atomic_write(&AppDirs::pointer_file_path(exe_dir), body.as_bytes())?;
     Ok(parsed)
 }
 
-fn migrate_with_rename<F>(legacy: &Path, target: &Path, mut rename_fn: F) -> MigrationReport
+struct MigrateLock(PathBuf);
+
+enum LockTry {
+    Acquired,
+    Busy,
+    StaleRemoved,
+}
+
+impl MigrateLock {
+    fn acquire(target: &Path, wait: Duration, stale: Duration) -> Result<Option<Self>, String> {
+        let primary = target
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .map(|p| p.join(MIGRATE_LOCK_FILE));
+        let fallback = target.join(MIGRATE_LOCK_FILE);
+        let lock_err =
+            |p: &Path, e: io::Error| format!("创建迁移锁失败（{}）：{e}", display_path(p));
+        let lock_path = match primary {
+            Some(p) => match try_create_lock(&p, stale) {
+                Ok(LockTry::Acquired) => return Ok(Some(Self(p))),
+                Ok(LockTry::Busy | LockTry::StaleRemoved) => p,
+                Err(e) if e.kind() == io::ErrorKind::PermissionDenied && is_plain_dir(target) => {
+                    fallback
+                }
+                Err(e) => return Err(lock_err(&p, e)),
+            },
+            None => fallback,
+        };
+        let deadline = Instant::now() + wait;
+        let mut stale_retries = 0u8;
+        loop {
+            match try_create_lock(&lock_path, stale) {
+                Ok(LockTry::Acquired) => return Ok(Some(Self(lock_path))),
+                Ok(LockTry::StaleRemoved) if stale_retries < 2 => stale_retries += 1,
+                Ok(LockTry::Busy | LockTry::StaleRemoved) => {
+                    let now = Instant::now();
+                    if now >= deadline {
+                        return Ok(None);
+                    }
+                    thread::sleep(LOCK_POLL_INTERVAL.min(deadline.saturating_duration_since(now)));
+                }
+                Err(e) => return Err(lock_err(&lock_path, e)),
+            }
+        }
+    }
+}
+
+impl Drop for MigrateLock {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+fn is_plain_dir(path: &Path) -> bool {
+    fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_dir())
+}
+
+fn try_create_lock(path: &Path, stale_after: Duration) -> io::Result<LockTry> {
+    match OpenOptions::new().write(true).create_new(true).open(path) {
+        Ok(mut f) => {
+            let _ = writeln!(f, "pid={}", std::process::id());
+            Ok(LockTry::Acquired)
+        }
+        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
+            let stale = fs::symlink_metadata(path)
+                .ok()
+                .filter(|m| m.file_type().is_file())
+                .and_then(|m| m.modified().ok())
+                .and_then(|t| SystemTime::now().duration_since(t).ok())
+                .is_some_and(|age| age > stale_after);
+            if stale && fs::remove_file(path).is_ok() {
+                Ok(LockTry::StaleRemoved)
+            } else {
+                Ok(LockTry::Busy)
+            }
+        }
+        Err(e) => Err(e),
+    }
+}
+
+fn target_ready_for_migration(target: &Path) -> Result<bool, String> {
+    let chk = |p: &Path, e: io::Error| {
+        format!(
+            "检查目标数据目录失败，跳过自动迁移（{}）：{e}",
+            display_path(p)
+        )
+    };
+    match fs::symlink_metadata(target) {
+        Ok(meta) if !meta.file_type().is_dir() => Err(format!(
+            "目标数据路径不是普通目录，跳过自动迁移：{}",
+            display_path(target)
+        )),
+        Ok(_) => {
+            for entry in fs::read_dir(target).map_err(|e| chk(target, e))? {
+                let entry = entry.map_err(|e| chk(target, e))?;
+                let (name, path) = (entry.file_name(), entry.path());
+                let meta = fs::symlink_metadata(&path).map_err(|e| chk(&path, e))?;
+                if name == MIGRATE_LOCK_FILE && meta.file_type().is_file() {
+                    continue;
+                }
+                if !name
+                    .to_str()
+                    .is_some_and(|n| ALLOWED_EMPTY_SUBDIRS.contains(&n))
+                    || !meta.file_type().is_dir()
+                    || !dir_is_empty(&path).map_err(|e| chk(&path, e))?
+                {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(true),
+        Err(e) => Err(chk(target, e)),
+    }
+}
+
+fn collect_candidates(legacy: &Path) -> Vec<&'static str> {
+    KNOWN_ENTRIES
+        .iter()
+        .copied()
+        .filter(|&name| {
+            let src = legacy.join(name);
+            is_plain_dir(&src) && dir_is_empty(&src).is_ok_and(|empty| !empty)
+        })
+        .collect()
+}
+
+fn migrate_with_rename<F>(legacy: &Path, target: &Path, rename_fn: F) -> MigrationReport
+where
+    F: FnMut(&Path, &Path) -> io::Result<()>,
+{
+    migrate_with_options(
+        legacy,
+        target,
+        LOCK_WAIT_TIMEOUT,
+        LOCK_STALE_AFTER,
+        rename_fn,
+    )
+}
+
+fn migrate_with_options<F>(
+    legacy: &Path,
+    target: &Path,
+    lock_wait: Duration,
+    lock_stale: Duration,
+    mut rename_fn: F,
+) -> MigrationReport
 where
     F: FnMut(&Path, &Path) -> io::Result<()>,
 {
     let mut report = MigrationReport::default();
-    let Ok(leg_meta) = fs::symlink_metadata(legacy) else {
-        return report;
-    };
-    if !leg_meta.file_type().is_dir() {
+    if !is_plain_dir(legacy) {
         return report;
     }
-
-    match fs::symlink_metadata(target) {
-        Ok(meta) if !meta.file_type().is_dir() => {
-            report.errors.push(format!(
-                "目标数据路径不是普通目录，跳过自动迁移：{}",
-                display_path(target)
-            ));
-            return report;
-        }
-        Ok(_) => match dir_is_empty(target) {
-            Ok(true) => {}
-            Ok(false) => return report,
-            Err(e) => {
-                report.errors.push(format!(
-                    "检查目标数据目录失败，跳过自动迁移（{}）：{e}",
-                    display_path(target)
-                ));
-                return report;
-            }
-        },
-        Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-        Err(e) => {
-            report.errors.push(format!(
-                "检查目标数据目录失败，跳过自动迁移（{}）：{e}",
-                display_path(target)
-            ));
-            return report;
-        }
-    }
-
     if paths_overlap(legacy, target) {
-        report.errors.push(format!(
+        let msg = format!(
             "旧数据目录与目标目录重叠，跳过自动迁移：{} / {}",
             display_path(legacy),
             display_path(target)
-        ));
+        );
+        report.errors.push(msg);
         return report;
     }
-
-    let mut candidates = Vec::new();
-    for &name in KNOWN_ENTRIES {
-        let src = legacy.join(name);
-        let Ok(meta) = fs::symlink_metadata(&src) else {
-            continue;
-        };
-        if meta.file_type().is_dir() && dir_is_empty(&src).is_ok_and(|empty| !empty) {
-            candidates.push(name);
+    let ready = |r: &mut MigrationReport| match target_ready_for_migration(target) {
+        Ok(ok) => ok,
+        Err(msg) => {
+            r.errors.push(msg);
+            false
         }
-    }
-    if candidates.is_empty() {
+    };
+    if !ready(&mut report) || collect_candidates(legacy).is_empty() {
         return report;
     }
-
+    let _lock = match MigrateLock::acquire(target, lock_wait, lock_stale) {
+        Ok(Some(guard)) => guard,
+        Ok(None) => {
+            let msg = format!(
+                "等待跨实例迁移锁超时，跳过本次自动迁移：{}",
+                display_path(target)
+            );
+            report.errors.push(msg);
+            return report;
+        }
+        Err(msg) => {
+            report.errors.push(msg);
+            return report;
+        }
+    };
+    // 获锁后重检目标与源候选，防止前一个并发实例已完成迁移。
+    let candidates = collect_candidates(legacy);
+    if !ready(&mut report) || candidates.is_empty() {
+        return report;
+    }
     report.attempted = true;
     report.from = Some(legacy.to_path_buf());
     report.to = Some(target.to_path_buf());
-
     if let Err(e) = fs::create_dir_all(target) {
-        report.errors.push(format!(
-            "创建目标数据目录失败（{}）：{e}",
-            display_path(target)
-        ));
+        let msg = format!("创建目标数据目录失败（{}）：{e}", display_path(target));
+        report.errors.push(msg);
         return report;
     }
 
     let mut copied_sources = Vec::new();
     for name in candidates {
-        let src = legacy.join(name);
-        let dst = target.join(name);
+        let (src, dst) = (legacy.join(name), target.join(name));
+        if is_plain_dir(&dst) && dir_is_empty(&dst).is_ok_and(|empty| empty) {
+            let _ = fs::remove_dir(&dst);
+        }
         let prev_err = report.errors.len();
         let prev_skip = report.skipped;
 
@@ -339,34 +490,59 @@ fn copy_file_no_overwrite(src: &Path, dst: &Path, report: &mut MigrationReport) 
     }
 }
 
+fn normalize_lexical(path: &Path) -> PathBuf {
+    let (mut out, mut has_root, mut depth) = (PathBuf::new(), false, 0usize);
+    for comp in path.components() {
+        match comp {
+            Component::Prefix(p) => out.push(p.as_os_str()),
+            Component::RootDir => {
+                out.push(comp.as_os_str());
+                has_root = true;
+            }
+            Component::CurDir => {}
+            Component::ParentDir if depth > 0 => {
+                out.pop();
+                depth -= 1;
+            }
+            Component::ParentDir if !has_root => out.push(comp.as_os_str()),
+            Component::ParentDir => {}
+            Component::Normal(part) => {
+                out.push(part);
+                depth += 1;
+            }
+        }
+    }
+    if out.as_os_str().is_empty() {
+        PathBuf::from(".")
+    } else {
+        out
+    }
+}
+
 fn normalize_best_effort(path: &Path) -> PathBuf {
     if let Ok(canon) = fs::canonicalize(path) {
         return canon;
     }
-    let mut tail = Vec::new();
-    let mut cur = path;
+    let lexical = normalize_lexical(path);
+    if let Ok(canon) = fs::canonicalize(&lexical) {
+        return canon;
+    }
+    let (mut tail, mut cur) = (Vec::new(), lexical.as_path());
     loop {
-        if let Ok(canon) = fs::canonicalize(cur) {
-            let mut out = canon;
-            for part in tail.into_iter().rev() {
-                out.push(part);
-            }
+        if let Ok(mut out) = fs::canonicalize(cur) {
+            tail.into_iter().rev().for_each(|part| out.push(part));
             return out;
         }
-        let Some(name) = cur.file_name() else {
-            return path.to_path_buf();
+        let (Some(name), Some(parent)) = (cur.file_name(), cur.parent()) else {
+            return lexical;
         };
         tail.push(name.to_os_string());
-        let Some(parent) = cur.parent() else {
-            return path.to_path_buf();
-        };
         cur = parent;
     }
 }
 
 fn same_path(a: &Path, b: &Path) -> bool {
-    let na = normalize_best_effort(a);
-    let nb = normalize_best_effort(b);
+    let (na, nb) = (normalize_best_effort(a), normalize_best_effort(b));
     if cfg!(windows) {
         na.to_string_lossy()
             .eq_ignore_ascii_case(&nb.to_string_lossy())
@@ -375,212 +551,29 @@ fn same_path(a: &Path, b: &Path) -> bool {
     }
 }
 
+fn paths_overlap_windows(a: &str, b: &str) -> bool {
+    let norm = |s: &str| {
+        s.replace('/', "\\")
+            .to_ascii_lowercase()
+            .trim_end_matches('\\')
+            .to_string()
+    };
+    let (sa, sb) = (norm(a), norm(b));
+    !sa.is_empty()
+        && !sb.is_empty()
+        && (sa == sb
+            || sa.strip_prefix(&sb).is_some_and(|r| r.starts_with('\\'))
+            || sb.strip_prefix(&sa).is_some_and(|r| r.starts_with('\\')))
+}
+
 fn paths_overlap(a: &Path, b: &Path) -> bool {
-    let na = normalize_best_effort(a);
-    let nb = normalize_best_effort(b);
+    let (na, nb) = (normalize_best_effort(a), normalize_best_effort(b));
     if cfg!(windows) {
-        let sa = na.to_string_lossy().to_ascii_lowercase();
-        let sb = nb.to_string_lossy().to_ascii_lowercase();
-        let sep = std::path::MAIN_SEPARATOR;
-        sa == sb || sa.starts_with(&format!("{sb}{sep}")) || sb.starts_with(&format!("{sa}{sep}"))
+        paths_overlap_windows(&na.to_string_lossy(), &nb.to_string_lossy())
     } else {
         na == nb || na.starts_with(&nb) || nb.starts_with(&na)
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use std::sync::atomic::{AtomicU64, Ordering};
-
-    struct TempRoot(PathBuf);
-
-    impl TempRoot {
-        fn new(tag: &str) -> Self {
-            static CNT: AtomicU64 = AtomicU64::new(0);
-            let dir = std::env::temp_dir().join(format!(
-                "voocat-datadir-{tag}-{}-{}",
-                std::process::id(),
-                CNT.fetch_add(1, Ordering::Relaxed)
-            ));
-            let _ = fs::remove_dir_all(&dir);
-            fs::create_dir_all(&dir).unwrap();
-            Self(dir)
-        }
-    }
-
-    impl Drop for TempRoot {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-
-    fn seed_legacy(legacy: &Path) {
-        for sub in ["config", "fonts", "instances/cat-1", "mods"] {
-            fs::create_dir_all(legacy.join(sub)).unwrap();
-        }
-        fs::write(legacy.join("config/settings.toml"), "volume = 60\n").unwrap();
-        fs::write(legacy.join("fonts/PingFang.ttc"), b"font-bytes").unwrap();
-        fs::write(legacy.join("instances/cat-1/profile.json"), "{}").unwrap();
-    }
-
-    fn mk_res(
-        root: &Path,
-        target: &Path,
-        legacy: &Path,
-        source: DataDirSource,
-        ptr: bool,
-    ) -> ResolvedDataDir {
-        ResolvedDataDir {
-            dirs: AppDirs {
-                home: target.to_path_buf(),
-            },
-            source,
-            exe_dir: Some(root.to_path_buf()),
-            legacy: Some(legacy.to_path_buf()),
-            pointer_present: ptr,
-            notes: Vec::new(),
-        }
-    }
-
-    #[test]
-    fn migrate_moves_known_entries_including_fonts_when_target_empty() {
-        let root = TempRoot::new("move");
-        let (legacy, target) = (root.0.join("legacy"), root.0.join("data"));
-        seed_legacy(&legacy);
-        fs::create_dir_all(&target).unwrap();
-        let rep = migrate_if_needed(&mk_res(
-            &root.0,
-            &target,
-            &legacy,
-            DataDirSource::Portable,
-            false,
-        ));
-        assert!(rep.attempted && rep.errors.is_empty(), "{:?}", rep.errors);
-        assert_eq!(rep.moved, vec!["config", "instances", "fonts"]);
-        assert_eq!(
-            fs::read_to_string(target.join("config/settings.toml")).unwrap(),
-            "volume = 60\n"
-        );
-        assert_eq!(
-            fs::read(target.join("fonts/PingFang.ttc")).unwrap(),
-            b"font-bytes"
-        );
-        assert!(!legacy.join("config").exists() && !legacy.join("fonts").exists());
-        assert!(legacy.join("mods").exists());
-    }
-
-    #[test]
-    fn migrate_skips_when_non_empty_env_pointer_or_overlap() {
-        let root = TempRoot::new("skip");
-        let (legacy, target) = (root.0.join("legacy"), root.0.join("data"));
-        seed_legacy(&legacy);
-        for (src, ptr) in [(DataDirSource::Env, false), (DataDirSource::Portable, true)] {
-            assert!(!migrate_if_needed(&mk_res(&root.0, &target, &legacy, src, ptr)).attempted);
-        }
-        fs::create_dir_all(target.join("config")).unwrap();
-        fs::write(target.join("config/settings.toml"), "volume = 99\n").unwrap();
-        let res = mk_res(&root.0, &target, &legacy, DataDirSource::Portable, false);
-        assert!(!migrate_if_needed(&res).attempted);
-        assert_eq!(
-            fs::read_to_string(target.join("config/settings.toml")).unwrap(),
-            "volume = 99\n"
-        );
-        assert!(legacy.join("config/settings.toml").exists());
-
-        // 4. 目标位于旧目录内部时不迁移。
-        let nested = legacy.join("sub-data");
-        let rep = migrate_with_rename(&legacy, &nested, |s, d| fs::rename(s, d));
-        assert!(!rep.attempted);
-        assert!(!rep.errors.is_empty());
-    }
-
-    #[test]
-    fn migrate_cross_device_copy_cleans_source_and_preserves_on_error() {
-        let root = TempRoot::new("copy");
-        let legacy = root.0.join("legacy");
-        let target = root.0.join("data");
-        seed_legacy(&legacy);
-
-        // 模拟跨盘 rename 失败，全部复制成功后清理源。
-        let rep = migrate_with_rename(&legacy, &target, |_, _| {
-            Err(io::Error::other("cross-device"))
-        });
-        assert!(rep.attempted);
-        assert!(rep.errors.is_empty(), "{:?}", rep.errors);
-        assert_eq!(rep.copied, vec!["config", "instances", "fonts"]);
-        assert!(rep.source_cleaned);
-        assert!(!legacy.join("config").exists());
-        assert_eq!(
-            fs::read(target.join("fonts/PingFang.ttc")).unwrap(),
-            b"font-bytes"
-        );
-
-        // 目标文件冲突时绝不覆盖，且保留源文件。
-        let legacy2 = root.0.join("legacy2");
-        let target2 = root.0.join("data2");
-        fs::create_dir_all(legacy2.join("config")).unwrap();
-        fs::create_dir_all(target2.join("config")).unwrap();
-        fs::write(legacy2.join("config/settings.toml"), "old").unwrap();
-        fs::write(legacy2.join("config/extra.toml"), "new").unwrap();
-        fs::write(target2.join("config/settings.toml"), "keep").unwrap();
-        let mut r2 = MigrationReport::default();
-        copy_tree_no_overwrite(&legacy2.join("config"), &target2.join("config"), &mut r2);
-        assert_eq!(r2.skipped, 1);
-        assert_eq!(
-            fs::read_to_string(target2.join("config/settings.toml")).unwrap(),
-            "keep"
-        );
-        assert_eq!(
-            fs::read_to_string(target2.join("config/extra.toml")).unwrap(),
-            "new"
-        );
-        assert_eq!(
-            fs::read_to_string(legacy2.join("config/settings.toml")).unwrap(),
-            "old"
-        );
-
-        // 模拟单文件复制遇到目录冲突（目标为文件而源为目录）时保留全部源目录。
-        let legacy3 = root.0.join("legacy3");
-        let target3 = root.0.join("data3");
-        fs::create_dir_all(legacy3.join("config/sub")).unwrap();
-        fs::write(legacy3.join("config/sub/a.txt"), "a").unwrap();
-        let rep3 = migrate_with_rename(&legacy3, &target3, |_, dst| {
-            // 在 rename 失败瞬间制造同名文件阻断目标写入。
-            fs::create_dir_all(dst).unwrap();
-            fs::write(dst.join("sub"), "blocker").unwrap();
-            Err(io::Error::other("cross-device"))
-        });
-        assert!(!rep3.errors.is_empty());
-        assert!(!rep3.source_cleaned);
-        assert!(legacy3.join("config/sub/a.txt").exists());
-        assert_eq!(
-            fs::read_to_string(target3.join("config/sub")).unwrap(),
-            "blocker"
-        );
-    }
-
-    #[test]
-    fn save_and_pending_pointer_round_trip() {
-        let root = TempRoot::new("ptr");
-        let exe = root.0.join("bin");
-        let cur = exe.join("data");
-        let next = root.0.join("custom");
-        fs::create_dir_all(&exe).unwrap();
-        assert_eq!(pending_pointer(&exe, &cur), None);
-
-        let saved = save_pointer(&exe, &next.to_string_lossy()).unwrap();
-        assert_eq!(saved, next);
-        assert_eq!(
-            pending_pointer(&exe, &cur),
-            Some(next.to_string_lossy().into_owned())
-        );
-        assert_eq!(pending_pointer(&exe, &next), None);
-
-        assert!(save_pointer(&exe, "  \n ").is_err());
-        assert!(save_pointer(&exe, "a\nb").is_err());
-        let file = root.0.join("not-a-dir");
-        fs::write(&file, "x").unwrap();
-        assert!(save_pointer(&exe, &file.to_string_lossy()).is_err());
-    }
-}
+mod tests;

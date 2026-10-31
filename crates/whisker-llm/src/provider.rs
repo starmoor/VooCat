@@ -30,7 +30,7 @@ impl std::fmt::Debug for Provider {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Provider")
             .field("name", &self.name)
-            .field("base_url", &self.base_url)
+            .field("base_url", &redact_url_for_display(&self.base_url))
             .field("api_key", &"<隐去>")
             .field("model", &self.model)
             .field("extra", &self.extra)
@@ -182,12 +182,84 @@ impl Provider {
     }
 }
 
+/// 将自由文本中所有 URL 的 `userinfo@` 段替换为 `<redacted>`，遇到路径、查询、锚点、空白或常见分隔符即中止。
+pub(crate) fn redact_urls_in_text(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut cur = 0;
+    while let Some(rel) = s[cur..].find("://") {
+        let body = cur + rel + 3;
+        out.push_str(&s[cur..body]);
+        let mut last_at = None;
+        for (off, ch) in s[body..].char_indices() {
+            if ch == '@' {
+                last_at = Some(body + off);
+                continue;
+            }
+            if ch.is_whitespace()
+                || matches!(
+                    ch,
+                    '/' | '?' | '#' | '"' | '\'' | ')' | ']' | '}' | ',' | ';' | '<' | '>'
+                )
+            {
+                break;
+            }
+        }
+        if let Some(at_idx) = last_at
+            && at_idx > body
+        {
+            out.push_str("<redacted>");
+            cur = at_idx;
+        } else {
+            cur = body;
+        }
+    }
+    out.push_str(&s[cur..]);
+    out
+}
+
+/// 对单个 URL 做展示级脱敏：隐藏 `scheme://` 后至 `@` 的 `userinfo`（遇 `/`、`?`、`#` 提前中止），并将非空 `?query` 打码为 `?<redacted>`。
+pub fn redact_url_for_display(raw: &str) -> String {
+    let masked = if let Some(rel) = raw.find("://") {
+        let body = rel + 3;
+        let mut last_at = None;
+        for (off, ch) in raw[body..].char_indices() {
+            if ch == '@' {
+                last_at = Some(body + off);
+            } else if matches!(ch, '/' | '?' | '#') {
+                break;
+            }
+        }
+        if let Some(at_idx) = last_at
+            && at_idx > body
+        {
+            format!("{}<redacted>{}", &raw[..body], &raw[at_idx..])
+        } else {
+            raw.to_string()
+        }
+    } else {
+        raw.to_string()
+    };
+    if let Some(q) = masked.find('?')
+        && !masked[..q].contains('#')
+    {
+        let rest = &masked[q + 1..];
+        let (q_len, frag) = match rest.find('#') {
+            Some(h) => (h, &rest[h..]),
+            None => (rest.len(), ""),
+        };
+        if q_len > 0 {
+            return format!("{}?<redacted>{frag}", &masked[..q]);
+        }
+    }
+    masked
+}
+
 /// 校验并规范化基址：去掉首尾空白与末尾斜杠。写得不对在这里就说清楚是哪里不对，
 /// 留到请求时才报，日志里只有一句看不出原因的网络错误。
 /// 明文的 `http://` 是允许的：自建的本地兼容服务多半是它。
 pub fn parse_base_url(raw: &str) -> Result<String, String> {
     let trimmed = raw.trim();
-    let bad = |what: &str| format!("base_url {what}：{trimmed}");
+    let bad = |what: &str| format!("base_url {what}：{}", redact_url_for_display(trimmed));
     let lower = trimmed.get(..8).unwrap_or_default();
     let (scheme, rest) = if lower.eq_ignore_ascii_case("https://") {
         ("https", &trimmed[8..])
@@ -321,6 +393,47 @@ mod tests {
             let err = parse_base_url(raw).unwrap_err();
             assert!(err.contains(expected), "{raw:?} -> {err}");
             assert!(err.starts_with("base_url "), "{raw:?} -> {err}");
+        }
+    }
+
+    #[test]
+    fn url_display_and_errors_redact_credentials_and_query() {
+        let (s, host) = ("https", "api.example.invalid");
+        let with_cred = format!("{s}://alice:s3cr3t@{host}/v1?key=tok-999#frag");
+        let shown = redact_url_for_display(&with_cred);
+        assert_eq!(shown, format!("{s}://<redacted>@{host}/v1?<redacted>#frag"));
+
+        // 多 @ 用户名取最后一个 @，且遇 / ? # 提前中止，不误伤主机名或路径。
+        let multi_at = format!("{s}://a@b:p4ss@{host}/v1");
+        assert_eq!(
+            redact_url_for_display(&multi_at),
+            format!("{s}://<redacted>@{host}/v1")
+        );
+        let q_at = format!("{s}://{host}?a=b@c");
+        assert_eq!(
+            redact_url_for_display(&q_at),
+            format!("{s}://{host}?<redacted>")
+        );
+        let f_at = format!("{s}://{host}#u@h");
+        assert_eq!(redact_url_for_display(&f_at), f_at);
+        let p_at = format!("{s}://{host}/@handle");
+        assert_eq!(redact_url_for_display(&p_at), p_at);
+
+        // parse_base_url 报错与 Provider::Debug 均不泄露 userinfo 与 query。
+        let err = parse_base_url(&with_cred).unwrap_err();
+        assert!(
+            !err.contains("alice") && !err.contains("s3cr3t") && !err.contains("tok-999"),
+            "{err}"
+        );
+        let bad_scheme = format!("ftp://bob:pw99@{host}/v1");
+        let err2 = parse_base_url(&bad_scheme).unwrap_err();
+        assert!(!err2.contains("bob") && !err2.contains("pw99"), "{err2}");
+
+        let mut p = Provider::glm("sk-secret-xyz");
+        p.base_url = with_cred;
+        let dbg = format!("{p:?}");
+        for forbidden in ["sk-secret-xyz", "alice", "s3cr3t", "tok-999"] {
+            assert!(!dbg.contains(forbidden), "leaked {forbidden} in {dbg}");
         }
     }
 }
