@@ -394,6 +394,35 @@ mod tests {
         assert!(watch_crouch.pupil_scale > watch_base.pupil_scale);
         assert!(watch_crouch.body_squash < 0.85 && watch_crouch.leg_dx[0] < 0.0);
 
+        let greet_base =
+            sample_preview_pose(Behavior::Greet, ActionPayload::None, 1.40, 0.0, 0, None);
+        let greet_blink = sample_pose_variant(PoseVariant::GreetBlink, 1.40);
+        let greet_open = sample_pose_variant(PoseVariant::GreetBlink, 0.0);
+        assert_eq!(greet_blink.mode, BodyMode::Stand);
+        assert_eq!(greet_blink.emotion, Emotion::Happy);
+        assert!(greet_blink.eye_open < 0.12 && greet_open.eye_open > 0.95);
+        assert!(greet_blink.tail_lift > greet_base.tail_lift);
+
+        let type_base =
+            sample_preview_pose(Behavior::Type, ActionPayload::None, 0.45, 6.3, 0, None);
+        let type_sleepy = sample_pose_variant(PoseVariant::TypeSleepy, 1.60);
+        assert_eq!(type_sleepy.prop, Prop::Keyboard);
+        assert_eq!(type_sleepy.emotion, Emotion::Sleepy);
+        assert!(type_sleepy.eye_open > 0.12 && type_sleepy.eye_open < 0.35);
+        assert!(type_sleepy.head_tilt > type_base.head_tilt);
+
+        let held_base = sample_preview_pose(
+            Behavior::Held,
+            ActionPayload::Held { struggled: false },
+            0.0,
+            0.0,
+            5000,
+            None,
+        );
+        let held_long = sample_pose_variant(PoseVariant::HeldLong, 0.70);
+        assert!(held_long.dangle >= 0.80 && held_long.body_squash > held_base.body_squash + 0.30);
+        assert!(held_long.body_squash <= 1.5 && held_long.eye_open < held_base.eye_open);
+
         for v in PoseVariant::ALL {
             assert_eq!(
                 sample_pose_variant(v, f32::NAN),

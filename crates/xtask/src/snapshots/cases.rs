@@ -205,4 +205,17 @@ pub(super) const CASES: &[SnapshotCase] = &[
         name: "watch-crouch",
         render_args: &["--pose", "watch-crouch", "--t", "0.55"],
     },
+    // ID-40 / ID-39：高频行为第二姿态变体（慢眨眼问号尾打招呼、犯困摸鱼敲键盘、拉长面条猫）
+    SnapshotCase {
+        name: "greet-blink",
+        render_args: &["--pose", "greet-blink", "--t", "1.40"],
+    },
+    SnapshotCase {
+        name: "type-sleepy",
+        render_args: &["--pose", "type-sleepy", "--t", "1.60"],
+    },
+    SnapshotCase {
+        name: "held-long",
+        render_args: &["--pose", "held-long", "--t", "0.70"],
+    },
 ];
