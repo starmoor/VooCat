@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use super::{
     ChatOutcome, Client, LlmError, MAX_STREAM_BYTES, StreamEvent, collect_non_sse_line,
-    extract_error, read_line,
+    extract_error_redacted, read_line,
 };
 use crate::{
     message::{Message, Role, ToolCall, ToolDef},
@@ -123,10 +123,21 @@ fn emit_text(
 }
 
 impl Client {
-    /// 读 Anthropic Messages SSE 流（亦兼容 HTTP 200 非流式 JSON 响应）。
+    /// 供旧单测调用的无密钥入口。
+    #[cfg(test)]
     pub(crate) fn read_anthropic_stream(
         &self,
+        reader: impl BufRead,
+        on_event: &mut dyn FnMut(StreamEvent) -> bool,
+    ) -> Result<ChatOutcome, LlmError> {
+        self.read_anthropic_stream_with_key(reader, "", on_event)
+    }
+
+    /// 读 Anthropic Messages SSE 流（亦兼容 HTTP 200 非流式 JSON 响应），截断错误正文前先脱敏。
+    pub(crate) fn read_anthropic_stream_with_key(
+        &self,
         mut reader: impl BufRead,
+        key: &str,
         on_event: &mut dyn FnMut(StreamEvent) -> bool,
     ) -> Result<ChatOutcome, LlmError> {
         let (mut out, mut tools, mut keep, mut budget) = (
@@ -151,7 +162,7 @@ impl Client {
             };
             let idx = v.get("index").and_then(Value::as_u64).unwrap_or(0) as usize;
             match v.get("type").and_then(Value::as_str).unwrap_or("") {
-                "error" => return Err(LlmError::Stream(extract_error(payload))),
+                "error" => return Err(LlmError::Stream(extract_error_redacted(payload, key))),
                 "message_start" => {
                     if let Some(u) = v.pointer("/message/usage").filter(|u| !u.is_null()) {
                         out.usage = Some(u.clone());
@@ -247,7 +258,7 @@ impl Client {
             }
         }
         if !saw_sse {
-            return finish_non_sse_anthropic(&non_sse, on_event);
+            return finish_non_sse_anthropic(&non_sse, key, on_event);
         }
         for (_, id, name, args) in tools {
             out.tool_calls.push(ToolCall::new(
@@ -262,16 +273,21 @@ impl Client {
 
 fn finish_non_sse_anthropic(
     body: &str,
+    key: &str,
     on_event: &mut dyn FnMut(StreamEvent) -> bool,
 ) -> Result<ChatOutcome, LlmError> {
     let trimmed = body.trim();
     if trimmed.is_empty() {
         return Err(LlmError::Stream("服务端返回空响应".into()));
     }
-    let v = serde_json::from_str::<Value>(trimmed)
-        .map_err(|_| LlmError::Stream(format!("响应不是 SSE 流：{}", extract_error(trimmed))))?;
+    let v = serde_json::from_str::<Value>(trimmed).map_err(|_| {
+        LlmError::Stream(format!(
+            "响应不是 SSE 流：{}",
+            extract_error_redacted(trimmed, key)
+        ))
+    })?;
     if v.get("type").and_then(Value::as_str) == Some("error") || v.get("error").is_some() {
-        return Err(LlmError::Stream(extract_error(trimmed)));
+        return Err(LlmError::Stream(extract_error_redacted(trimmed, key)));
     }
     let (mut out, mut keep) = (
         ChatOutcome {
@@ -323,7 +339,7 @@ fn finish_non_sse_anthropic(
     if out.content.is_empty() && out.reasoning.is_empty() && out.tool_calls.is_empty() {
         return Err(LlmError::Stream(format!(
             "非流式响应无有效内容：{}",
-            extract_error(trimmed)
+            extract_error_redacted(trimmed, key)
         )));
     }
     Ok(out)

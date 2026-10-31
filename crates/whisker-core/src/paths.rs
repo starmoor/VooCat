@@ -97,11 +97,10 @@ impl AppDirs {
     where
         F: Fn(&Path) -> bool,
     {
-        let non_empty = |v: OsString| (!v.is_empty()).then_some(v);
         let legacy = legacy_home(appdata, home);
         let exe_owned = exe_dir.map(Path::to_path_buf);
 
-        if let Some(p) = voocat_home.and_then(non_empty) {
+        if let Some(p) = voocat_home.and_then(non_blank_os) {
             return Ok(ResolvedDataDir {
                 dirs: AppDirs {
                     home: PathBuf::from(p),
@@ -147,6 +146,8 @@ impl AppDirs {
                 }
             }
 
+            // 此处有意用 `fs::metadata` 跟随符号链接，允许用户主动将 `<exe_dir>/data` 软链到外部盘；
+            // 自动迁移（`data_dir`）改用 `symlink_metadata` 不跟随符号链接，避免误把旧数据迁入外部目标。
             let portable = exe.join("data");
             let portable_ok = match fs::symlink_metadata(&portable) {
                 Ok(_) => fs::metadata(&portable).is_ok_and(|m| m.is_dir()) && can_write(&portable),
@@ -186,7 +187,7 @@ impl AppDirs {
 
     /// 是否设置了非空 `VOOCAT_HOME` 环境变量。
     pub fn is_env_override() -> bool {
-        env::var_os(DATA_DIR_ENV).is_some_and(|v| !v.is_empty())
+        env::var_os(DATA_DIR_ENV).and_then(non_blank_os).is_some()
     }
 
     /// 返回给定程序目录下的指针文件路径（`<exe_dir>/data-dir.txt`）。
@@ -249,13 +250,37 @@ pub fn current_exe_dir() -> Option<PathBuf> {
         .and_then(|p| p.parent().map(Path::to_path_buf))
 }
 
+fn non_blank_os(v: OsString) -> Option<OsString> {
+    match v.to_str() {
+        Some(s) => {
+            let trimmed = s.trim();
+            (!trimmed.is_empty()).then(|| OsString::from(trimmed))
+        }
+        None => (!v.is_empty()).then_some(v),
+    }
+}
+
+fn windows_ambiguous_path_reason(trimmed: &str) -> Option<&'static str> {
+    let bytes = trimmed.as_bytes();
+    if bytes.len() >= 2
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && !matches!(bytes.get(2), Some(b'\\' | b'/'))
+    {
+        return Some("不支持 Windows 盘符相对路径（如 C:foo），请填写完整路径");
+    }
+    if trimmed.starts_with('\\') && !trimmed.starts_with("\\\\") {
+        return Some("不支持缺少盘符的 Windows 根路径（如 \\foo），请填写完整路径");
+    }
+    None
+}
+
 /// 按旧版约定计算用户默认目录：`<APPDATA>/VooCat` 或 `<HOME>/.voocat`。
 pub fn legacy_home(appdata: Option<OsString>, home: Option<OsString>) -> Option<PathBuf> {
-    let non_empty = |v: OsString| (!v.is_empty()).then_some(v);
-    if let Some(p) = appdata.and_then(non_empty) {
+    if let Some(p) = appdata.and_then(non_blank_os) {
         return Some(PathBuf::from(p).join("VooCat"));
     }
-    home.and_then(non_empty)
+    home.and_then(non_blank_os)
         .map(|p| PathBuf::from(p).join(".voocat"))
 }
 
@@ -271,7 +296,22 @@ pub fn parse_pointer_text(raw: &str, exe_dir: &Path) -> Result<Option<PathBuf>, 
     if trimmed.chars().any(char::is_control) {
         return Err("仅支持单行路径且不能包含控制字符".to_string());
     }
+    if let Some(reason) = windows_ambiguous_path_reason(trimmed) {
+        return Err(reason.to_string());
+    }
     let path = PathBuf::from(trimmed);
+    #[cfg(windows)]
+    {
+        let has_prefix = path
+            .components()
+            .any(|c| matches!(c, std::path::Component::Prefix(_)));
+        if path.has_root() && !path.is_absolute() {
+            return Err("不支持缺少盘符的 Windows 根路径，请填写完整路径".to_string());
+        }
+        if has_prefix && !path.has_root() {
+            return Err("不支持 Windows 盘符相对路径，请填写完整路径".to_string());
+        }
+    }
     if path.is_absolute() {
         Ok(Some(path))
     } else {
@@ -416,11 +456,13 @@ mod tests {
         assert_eq!(appdata.dirs.home, PathBuf::from("/tmp/appdata/VooCat"));
 
         let home =
-            AppDirs::resolve_with(some(""), None, some(""), some("/tmp/home"), |_| false).unwrap();
+            AppDirs::resolve_with(some("  \t "), None, some(" "), some(" /tmp/home "), |_| {
+                false
+            })
+            .unwrap();
         assert_eq!(home.source, DataDirSource::LegacyFallback);
         assert_eq!(home.dirs.home, PathBuf::from("/tmp/home/.voocat"));
-
-        assert!(AppDirs::resolve_with(some(""), None, None, None, |_| false).is_err());
+        assert!(AppDirs::resolve_with(some("  "), None, None, None, |_| false).is_err());
     }
 
     #[test]
@@ -437,6 +479,17 @@ mod tests {
         );
         assert!(parse_pointer_text("line1\nline2", exe).is_err());
         assert!(parse_pointer_text("bad\0path", exe).is_err());
+        for bad in ["\\foo", "\\", "C:foo", "D:", "c:rel/dir"] {
+            assert!(parse_pointer_text(bad, exe).is_err(), "{bad}");
+        }
+        for ok in [
+            "C:\\data",
+            "C:/data",
+            "\\\\server\\share\\data",
+            "\\\\?\\C:\\data",
+        ] {
+            assert_eq!(windows_ambiguous_path_reason(ok), None, "{ok}");
+        }
     }
 
     #[test]

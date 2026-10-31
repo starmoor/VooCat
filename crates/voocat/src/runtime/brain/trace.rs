@@ -16,8 +16,12 @@ const MIN_SECRET_LEN: usize = 4;
 const REDACTED: &str = "<redacted>";
 
 const AUTH_SCHEMES: [&str; 2] = ["bearer", "basic"];
-const SECRET_KEYS: [&str; 18] = [
+const SECRET_KEYS: [&str; 22] = [
     "proxy-authorization",
+    "anthropic-api-key",
+    "x-goog-api-key",
+    "openai_api_key",
+    "zhipu_api_key",
     "authorization",
     "refresh_token",
     "refresh-token",
@@ -104,7 +108,7 @@ pub(super) fn format_resp(
                 let names: Vec<_> = res
                     .tool_calls
                     .iter()
-                    .map(|c| c.function.name.as_str())
+                    .map(|c| sanitize_plain(&c.function.name, secret, 64))
                     .collect();
                 let _ = write!(message, " tools=[{}]", names.join(","));
             }
@@ -210,8 +214,11 @@ fn skip_spaces(s: &str, mut i: usize) -> usize {
 }
 
 fn scan_unquoted_value(s: &str, start: usize) -> usize {
+    let bytes = s.as_bytes();
     for (off, ch) in s[start..].char_indices() {
-        if ch.is_whitespace()
+        let escaped_quote = ch == '\\' && matches!(bytes.get(start + off + 1), Some(b'"' | b'\''));
+        if escaped_quote
+            || ch.is_whitespace()
             || matches!(
                 ch,
                 ',' | ';' | '&' | ')' | ']' | '}' | '"' | '\'' | '<' | '>' | '，' | '。' | '；'
@@ -223,16 +230,41 @@ fn scan_unquoted_value(s: &str, start: usize) -> usize {
     s.len()
 }
 
+fn scan_quoted_end(s: &str, start: usize, quote: u8, escaped_delim: bool) -> (usize, usize) {
+    let bytes = s.as_bytes();
+    let mut j = start;
+    while j < bytes.len() {
+        if bytes[j] == b'\\' {
+            if escaped_delim && bytes.get(j + 1) == Some(&quote) {
+                return (j, j + 2);
+            }
+            j += 1;
+            if j < bytes.len() {
+                j += s[j..].chars().next().map_or(0, char::len_utf8);
+            }
+            continue;
+        }
+        if bytes[j] == quote {
+            return (j, j + 1);
+        }
+        j += s[j..].chars().next().map_or(1, char::len_utf8);
+    }
+    (s.len(), s.len())
+}
+
 fn scan_value_span(s: &str, i: usize, allow_scheme: bool) -> Option<(usize, usize, usize)> {
     let bytes = s.as_bytes();
     if i >= bytes.len() {
         return None;
     }
-    let quote = match bytes[i] {
-        b'"' | b'\'' => Some(bytes[i]),
-        _ => None,
-    };
-    let mut val_start = if quote.is_some() { i + 1 } else { i };
+    let (quote, escaped_delim, mut val_start) =
+        if bytes[i] == b'\\' && matches!(bytes.get(i + 1), Some(b'"' | b'\'')) {
+            (Some(bytes[i + 1]), true, i + 2)
+        } else if matches!(bytes[i], b'"' | b'\'') {
+            (Some(bytes[i]), false, i + 1)
+        } else {
+            (None, false, i)
+        };
     if allow_scheme {
         val_start = skip_spaces(s, val_start);
         for scheme in AUTH_SCHEMES {
@@ -247,12 +279,7 @@ fn scan_value_span(s: &str, i: usize, allow_scheme: bool) -> Option<(usize, usiz
         }
     }
     let (val_end, after) = if let Some(q) = quote {
-        let end = bytes[val_start..]
-            .iter()
-            .position(|&b| b == q)
-            .map_or(s.len(), |p| val_start + p);
-        let after = if end < s.len() { end + 1 } else { end };
-        (end, after)
+        scan_quoted_end(s, val_start, q, escaped_delim)
     } else {
         let end = scan_unquoted_value(s, val_start);
         (end, end)
@@ -271,9 +298,14 @@ fn mask_url_userinfo(s: &str) -> String {
         for (off, ch) in s[body..].char_indices() {
             if ch == '@' {
                 at = Some(body + off);
-                break;
+                continue;
             }
-            if ch.is_whitespace() || matches!(ch, '/' | '"' | '\'' | ')' | ',' | ';' | '<' | '>') {
+            if ch.is_whitespace()
+                || matches!(
+                    ch,
+                    '/' | '?' | '#' | '"' | '\'' | ')' | ',' | ';' | '<' | '>'
+                )
+            {
                 break;
             }
         }
@@ -319,7 +351,9 @@ fn try_mask_kv(s: &str, i: usize, out: &mut String) -> Option<usize> {
         .copied()
         .find(|k| starts_with_ignore_ascii_case(&s[i..], k))?;
     let mut p = i + key.len();
-    if p < bytes.len() && matches!(bytes[p], b'"' | b'\'') {
+    if bytes.get(p) == Some(&b'\\') && matches!(bytes.get(p + 1), Some(b'"' | b'\'')) {
+        p += 2;
+    } else if matches!(bytes.get(p), Some(b'"' | b'\'')) {
         p += 1;
     }
     p = skip_spaces(s, p);
@@ -363,7 +397,9 @@ fn is_zhipu_key(tok: &str) -> bool {
     left.len() >= 20
         && left.bytes().all(|b| b.is_ascii_hexdigit())
         && right.len() >= 8
-        && right.bytes().all(|b| b.is_ascii_alphanumeric())
+        && right
+            .bytes()
+            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
 }
 
 fn mask_standalone_tokens(s: &str) -> String {
@@ -386,7 +422,7 @@ fn mask_standalone_tokens(s: &str) -> String {
             core -= 1;
         }
         let tok = &s[i..core];
-        if (tok.starts_with("sk-") && tok.len() >= 11) || is_zhipu_key(tok) {
+        if (starts_with_ignore_ascii_case(tok, "sk-") && tok.len() >= 11) || is_zhipu_key(tok) {
             out.push_str(REDACTED);
             out.push_str(&s[core..end]);
         } else {
@@ -447,5 +483,57 @@ mod tests {
         assert!(!cut.contains("prefix") && cut.ends_with('…'), "{cut}");
         assert_eq!(sanitize_model("  ", secret), "-");
         assert_eq!(sanitize_model(secret, secret), REDACTED);
+    }
+
+    #[test]
+    fn sanitize_covers_prefixed_keys_escaped_json_tools_and_utf8() {
+        let (s, h) = ("https", "api.example.invalid");
+        let q_url = format!("{s}://{h}?email=a@b.invalid#tag@c");
+        let at_url = format!("{s}://u:p@ss@{h}/v1");
+        let raw = format!(
+            "x-goog-api-key: gkey-1 anthropic-api-key=akey-2 openai_api_key: okey-3 zhipu_api_key=zkey-4 {{\\\"api_key\\\":\\\"esc-secret-1\\\",\\\"Authorization\\\":\\\"Bearer esc-bearer-2\\\",\\'token\\':\\'esc-tok-3\\'}} SK-UpperCase999 0123456789abcdef0123456789abcdef.AbCd_Ef-12 {q_url} {at_url} secret=\"你好\\中秘\""
+        );
+        let out = sanitize_plain(&raw, "", 500);
+        for bad in [
+            "gkey-1",
+            "akey-2",
+            "okey-3",
+            "zkey-4",
+            "esc-secret-1",
+            "esc-bearer-2",
+            "esc-tok-3",
+            "SK-UpperCase999",
+            "AbCd_Ef-12",
+            "u:p@ss",
+            "中秘",
+        ] {
+            assert!(!out.contains(bad), "leaked {bad} in {out}");
+        }
+        assert!(out.contains(&q_url), "{out}");
+        assert!(out.contains(&format!("{s}://<redacted>@{h}/v1")), "{out}");
+        // 多字节字符边界截断不 panic。
+        for cap in 0..12 {
+            let _ = sanitize_plain("秘=\"甲乙\\丙丁\" 尾", "", cap);
+        }
+        let outcome = ChatOutcome {
+            tool_calls: vec![
+                whisker_llm::message::ToolCall::new("1", "call_my-secret-9", "{}"),
+                whisker_llm::message::ToolCall::new("2", "call:sk-leak12345678", "{}"),
+            ],
+            ..ChatOutcome::default()
+        };
+        let log = format_resp(
+            1,
+            "m",
+            &Ask::Chat { text: "hi".into() },
+            1,
+            &Ok(outcome),
+            "my-secret-9",
+        );
+        assert!(
+            !log.message.contains("my-secret-9") && !log.message.contains("sk-leak"),
+            "{}",
+            log.message
+        );
     }
 }

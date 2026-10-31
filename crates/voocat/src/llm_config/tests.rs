@@ -208,3 +208,26 @@ fn environment_alone_enables_glm_first() {
     let llm = from_env(|_| Some("k".to_string())).unwrap();
     assert_eq!(llm.provider.name, "glm");
 }
+
+#[test]
+fn debug_redacts_base_url_and_scrub_handles_quoted_or_bare_keys() {
+    let (s, h) = ("https", "api.example.invalid");
+    let cfg = LlmConfig {
+        provider: "custom".into(),
+        api_key: Some("raw-secret-123".into()),
+        base_url: Some(format!("{s}://alice:pw99@{h}/v1?api_key=qsecret")),
+        ..LlmConfig::default()
+    };
+    let dbg = format!("{cfg:?}");
+    assert!(dbg.contains(h), "{dbg}");
+    for bad in ["raw-secret-123", "alice", "pw99", "qsecret"] {
+        assert!(!dbg.contains(bad), "leaked {bad} in {dbg}");
+    }
+    let bare = "provider = \"glm\"\nsecret_without_equals\n";
+    let start = bare.find("secret").unwrap();
+    assert_eq!(key_at(bare, &(start..start + 6)), None);
+    let quoted_toml =
+        "\"api_key\" = \"sk-dq-123456\"\n'api_key' = 9876543210\nother_api_key = \"keep-me\"\n";
+    let scrubbed = scrub_key("sk-dq-123456 9876543210 keep-me", quoted_toml);
+    assert_eq!(scrubbed, "<key> <key> keep-me");
+}

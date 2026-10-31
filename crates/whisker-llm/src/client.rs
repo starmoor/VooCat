@@ -87,17 +87,14 @@ impl std::fmt::Display for LlmError {
 }
 
 impl LlmError {
-    /// 把消息里出现的 key 换掉。服务端的错误正文是它收到什么就回什么，有的服务会把 key 原样回显，
+    /// 把消息里出现的 key 与 URL `userinfo@` 换掉。服务端的错误正文是它收到什么就回什么，
     /// 而这些消息要进日志与终端。
     fn redacted(self, key: &str) -> LlmError {
-        if key.len() < MIN_KEY_TO_REDACT {
-            return self;
-        }
         match self {
-            LlmError::Transport(message) => LlmError::Transport(message.replace(key, "<key>")),
-            LlmError::Status(code, body) => LlmError::Status(code, body.replace(key, "<key>")),
-            LlmError::Invalid(message) => LlmError::Invalid(message.replace(key, "<key>")),
-            LlmError::Stream(message) => LlmError::Stream(message.replace(key, "<key>")),
+            LlmError::Transport(message) => LlmError::Transport(redact_error_text(&message, key)),
+            LlmError::Status(code, body) => LlmError::Status(code, redact_error_text(&body, key)),
+            LlmError::Invalid(message) => LlmError::Invalid(redact_error_text(&message, key)),
+            LlmError::Stream(message) => LlmError::Stream(redact_error_text(&message, key)),
         }
     }
 }
@@ -175,21 +172,32 @@ impl Client {
             let mut body = response.body_mut().as_reader();
             let text = read_bounded(&mut body, MAX_ERROR_BODY_BYTES)
                 .unwrap_or_else(|e| format!("（错误正文读不出来：{e}）"));
-            return Err(LlmError::Status(status, extract_error(&text)).redacted(key));
+            return Err(LlmError::Status(status, extract_error_redacted(&text, key)));
         }
         let reader = BufReader::new(response.body_mut().as_reader());
         let res = if is_anthropic {
-            self.read_anthropic_stream(reader, &mut on_event)
+            self.read_anthropic_stream_with_key(reader, key, &mut on_event)
         } else {
-            self.read_stream(reader, &mut on_event)
+            self.read_stream_with_key(reader, key, &mut on_event)
         };
         res.map_err(|e| e.redacted(key))
     }
 
-    /// 读 SSE 流直到结束；若服务端返回 HTTP 200 非流式 JSON（正文或错误）也兼容解析。
+    /// 读 SSE 流直到结束；若服务端返回 HTTP 200 非流式 JSON（正文或错误）也兼容解析（不带 key 脱敏，供测试复用）。
+    #[cfg(test)]
     pub(crate) fn read_stream(
         &self,
+        reader: impl BufRead,
+        on_event: &mut dyn FnMut(StreamEvent) -> bool,
+    ) -> Result<ChatOutcome, LlmError> {
+        self.read_stream_with_key(reader, "", on_event)
+    }
+
+    /// 读 SSE 流直到结束，并在截断错误正文前先完成 `key` 与 URL `userinfo@` 脱敏。
+    pub(crate) fn read_stream_with_key(
+        &self,
         mut reader: impl BufRead,
+        key: &str,
         on_event: &mut dyn FnMut(StreamEvent) -> bool,
     ) -> Result<ChatOutcome, LlmError> {
         let mut parser = SseParser::default();
@@ -231,7 +239,7 @@ impl Client {
             }
         }
         if !saw_sse_data {
-            return finish_non_sse(parser, &non_sse_body, on_event);
+            return finish_non_sse(parser, &non_sse_body, key, on_event);
         }
         let StreamResult {
             content,
@@ -266,7 +274,7 @@ impl Client {
         let text = read_bounded(&mut body, MAX_MODELS_BODY_BYTES)
             .map_err(|e| LlmError::Transport(format!("模型列表读不回来：{e}")).redacted(key))?;
         if !(200..300).contains(&status) {
-            return Err(LlmError::Status(status, extract_error(&text)).redacted(key));
+            return Err(LlmError::Status(status, extract_error_redacted(&text, key)));
         }
         let value: Value = serde_json::from_str(&text)
             .map_err(|e| LlmError::Invalid(format!("回复不是 JSON：{e}")).redacted(key))?;
@@ -339,14 +347,19 @@ fn collect_non_sse_line(line: &str, out: &mut String) {
 fn finish_non_sse(
     mut parser: SseParser,
     body: &str,
+    key: &str,
     on_event: &mut dyn FnMut(StreamEvent) -> bool,
 ) -> Result<ChatOutcome, LlmError> {
     let trimmed = body.trim();
     if trimmed.is_empty() {
         return Err(LlmError::Stream("服务端返回空响应".into()));
     }
-    let value = serde_json::from_str::<Value>(trimmed)
-        .map_err(|_| LlmError::Stream(format!("响应不是 SSE 流：{}", extract_error(trimmed))))?;
+    let value = serde_json::from_str::<Value>(trimmed).map_err(|_| {
+        LlmError::Stream(format!(
+            "响应不是 SSE 流：{}",
+            extract_error_redacted(trimmed, key)
+        ))
+    })?;
     let usage = value.get("usage").filter(|u| !u.is_null()).cloned();
     let mut keep_going = true;
     for piece in parser.feed_value(&value) {
@@ -364,7 +377,7 @@ fn finish_non_sse(
     if result.content.is_empty() && result.reasoning.is_empty() && result.tool_calls.is_empty() {
         return Err(LlmError::Stream(format!(
             "非流式响应无有效内容：{}",
-            extract_error(trimmed)
+            extract_error_redacted(trimmed, key)
         )));
     }
     Ok(ChatOutcome {
@@ -440,6 +453,22 @@ fn read_bounded(body: &mut impl Read, max: usize) -> io::Result<String> {
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
+/// 将错误文本中的 `api_key` 与 URL `userinfo@` 脱敏。
+pub(crate) fn redact_error_text(text: &str, key: &str) -> String {
+    let masked = if key.len() >= MIN_KEY_TO_REDACT {
+        text.replace(key, "<key>")
+    } else {
+        text.to_string()
+    };
+    crate::provider::redact_urls_in_text(&masked)
+}
+
+/// 先完成 `key` 与 URL `userinfo@` 脱敏，再提取并截断错误正文，避免截断边界切开密钥导致前缀泄露。
+pub(crate) fn extract_error_redacted(body: &str, key: &str) -> String {
+    let safe = redact_error_text(body, key);
+    redact_error_text(&extract_error(&safe), key)
+}
+
 /// 从错误正文里挖出人能看懂的那句。OpenAI 风格是 `error.message`，GLM 有时是顶层 `msg`。
 fn extract_error(body: &str) -> String {
     let trimmed = body.trim();
@@ -466,5 +495,7 @@ fn extract_error(body: &str) -> String {
     }
 }
 
+#[cfg(test)]
+mod redact_tests;
 #[cfg(test)]
 mod tests;
