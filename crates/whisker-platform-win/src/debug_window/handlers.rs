@@ -83,6 +83,8 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
                     win.hwnd = HWND::default();
                     win.visible = false;
                     win.dirty = [false; NUM_EDITS];
+                    win.wheel_rem = 0;
+                    win.pane_cache = None;
                 }
             });
             LRESULT(0)
@@ -113,7 +115,7 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
             unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }
         WM_MOUSEWHEEL => {
-            if unsafe { scroll::handle_wheel(wparam) } {
+            if unsafe { scroll::handle_wheel(wparam, lparam) } {
                 LRESULT(0)
             } else {
                 unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
@@ -136,6 +138,7 @@ unsafe fn hide_window(hwnd: HWND) {
         {
             win.visible = false;
             win.dirty = [false; NUM_EDITS];
+            win.wheel_rem = 0;
         }
     });
     // SAFETY: 释放 DEBUG_WIN 借用后再隐藏窗口。

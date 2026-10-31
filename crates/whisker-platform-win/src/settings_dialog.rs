@@ -49,7 +49,10 @@ const ID_MUTED: i32 = 202;
 const ID_AUTOSTART: i32 = 203;
 const ID_WANDER: i32 = 204;
 const ID_DND: i32 = 205;
-const ID_GAZE_ACTION: i32 = 206;
+const ID_DATA_DIR: i32 = 207;
+const ID_DATA_DIR_OPEN: i32 = 208;
+const ID_DATA_DIR_CHANGE: i32 = 209;
+const ID_DATA_DIR_HINT: i32 = 210;
 const ID_REM_LIST: i32 = 301;
 const ID_REM_TEXT: i32 = 302;
 const ID_REM_EVERY: i32 = 303;
@@ -75,6 +78,9 @@ const ID_LBL_BASE_URL: i32 = 522;
 const ID_LBL_KEY: i32 = 523;
 const ID_LBL_VOLUME: i32 = 524;
 const ID_LBL_WANDER: i32 = 525;
+const ID_LBL_DATA_DIR: i32 = 526;
+
+const DATA_DIR_SAVED_HINT: &str = "新目录已保存，下次重启后生效；如要保留旧数据请退出后手动复制";
 
 static SETTINGS_HWND: AtomicIsize = AtomicIsize::new(0);
 
@@ -90,6 +96,12 @@ struct DialogState {
     focused_id: i32,
     done: bool,
     saved: Option<SettingsPatch>,
+    gaze_mode: GazeMode,
+    current_data_dir: String,
+    initial_pending_data_dir: Option<String>,
+    pending_data_dir: Option<String>,
+    data_dir_overridden: bool,
+    data_dir_writable: bool,
     reminders: Vec<ReminderSlot>,
     remove_reminder_ids: Vec<String>,
     instance_ids: Vec<String>,
@@ -200,6 +212,12 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
                 focused_id: 0,
                 done: false,
                 saved: None,
+                gaze_mode: view.gaze_mode,
+                current_data_dir: view.data_dir.clone(),
+                initial_pending_data_dir: view.pending_data_dir.clone(),
+                pending_data_dir: None,
+                data_dir_overridden: view.data_dir_overridden,
+                data_dir_writable: view.data_dir_writable,
                 reminders: view
                     .reminders
                     .iter()
@@ -235,16 +253,14 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
         apply_window_chrome(hwnd);
 
         let fonts_copy = ACTIVE.with(|slot| {
-            slot.borrow()
-                .as_ref()
-                .map(|s| (s.fonts.body, s.fonts.semibold, s.fonts.section))
+            slot.borrow().as_ref().map(|s| controls::FontHandles {
+                body: s.fonts.body,
+                semibold: s.fonts.semibold,
+                section: s.fonts.section,
+                caption: s.fonts.caption,
+            })
         });
-        if let Some((body, semibold, section)) = fonts_copy {
-            let handles = controls::FontHandles {
-                body,
-                semibold,
-                section,
-            };
+        if let Some(handles) = fonts_copy {
             populate_controls(hwnd, HINSTANCE(instance.0), dpi, handles, view);
         }
         theme::apply_tree_control_themes(hwnd);
@@ -294,11 +310,6 @@ unsafe fn handle_save(hwnd: HWND) {
     let muted = unsafe { is_checked(hwnd, ID_MUTED) };
     let autostart = unsafe { is_checked(hwnd, ID_AUTOSTART) };
     let do_not_disturb = unsafe { is_checked(hwnd, ID_DND) };
-    let gaze_mode = if unsafe { is_checked(hwnd, ID_GAZE_ACTION) } {
-        GazeMode::Action
-    } else {
-        GazeMode::Cursor
-    };
     let wander_idx = unsafe { GetDlgItem(Some(hwnd), ID_WANDER) }
         .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
         .unwrap_or(1);
@@ -308,7 +319,20 @@ unsafe fn handle_save(hwnd: HWND) {
         _ => WanderFrequency::Rare,
     };
 
-    with_active(|state| {
+    let notify_data_dir = with_active(|state| {
+        let baseline = state
+            .initial_pending_data_dir
+            .as_deref()
+            .unwrap_or(&state.current_data_dir);
+        let data_dir = if !state.data_dir_overridden && state.data_dir_writable {
+            state
+                .pending_data_dir
+                .take()
+                .filter(|p| !p.trim().is_empty() && !same_data_dir(p, baseline))
+        } else {
+            None
+        };
+        let changed = data_dir.is_some();
         let add_reminders = std::mem::take(&mut state.reminders)
             .into_iter()
             .filter_map(|item| match item {
@@ -327,14 +351,35 @@ unsafe fn handle_save(hwnd: HWND) {
             autostart,
             wander,
             do_not_disturb,
-            gaze_mode,
+            gaze_mode: state.gaze_mode,
+            data_dir,
             add_reminders,
             remove_reminder_ids: std::mem::take(&mut state.remove_reminder_ids),
             start_new_instance: state.start_new_instance,
             stop_instance_ids: std::mem::take(&mut state.stop_instance_ids),
         });
         state.done = true;
-    });
+        changed
+    })
+    .unwrap_or(false);
+
+    if notify_data_dir {
+        let msg = to_wide(DATA_DIR_SAVED_HINT);
+        let title = to_wide("VooCat 设置");
+        // SAFETY: ACTIVE 借用已释放，MessageBoxW 仅在本 UI 线程模态弹出提示。
+        unsafe {
+            let _ = MessageBoxW(
+                Some(hwnd),
+                PCWSTR(msg.as_ptr()),
+                PCWSTR(title.as_ptr()),
+                MB_OK | MB_ICONINFORMATION,
+            );
+        }
+    }
+}
+
+pub(super) fn same_data_dir(a: &str, b: &str) -> bool {
+    a.trim().eq_ignore_ascii_case(b.trim())
 }
 
 unsafe fn register_class(class: &[u16], inst: HINSTANCE) -> io::Result<()> {

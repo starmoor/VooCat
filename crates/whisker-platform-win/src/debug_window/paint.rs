@@ -1,12 +1,17 @@
-//! 调试窗口的 macOS 15 分组卡片几何、滚动偏移背景绘制、焦点环与控件着色辅助。
+//! 调试窗口的 macOS 15 分组卡片几何、离屏缓存滚动背景绘制、焦点环与控件着色辅助。
 
-use whisker_render::ui::{
-    CardSpec, DividerSpec, InputSpec, PanelSurface, UiRect, colorref, controls::render_panel_bg,
+use std::ptr::null_mut;
+
+use whisker_render::{
+    frame::Frame,
+    ui::{CardSpec, DividerSpec, InputSpec, PanelSurface, colorref, controls::render_panel_bg},
 };
 use windows::Win32::Foundation::{COLORREF, HWND, LRESULT, RECT};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, EndPaint, HDC, InvalidateRect, OPAQUE, PAINTSTRUCT, RDW_ALLCHILDREN, RDW_ERASE,
-    RDW_FRAME, RDW_INVALIDATE, RedrawWindow, SetBkColor, SetBkMode, SetTextColor,
+    BeginPaint, BitBlt, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DeleteDC,
+    DeleteObject, EndPaint, HBITMAP, HDC, HGDIOBJ, InvalidateRect, OPAQUE, PAINTSTRUCT,
+    RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME, RDW_INVALIDATE, RedrawWindow, SRCCOPY, SelectObject,
+    SetBkColor, SetBkMode, SetTextColor,
 };
 use windows::Win32::UI::Controls::DRAWITEMSTRUCT;
 use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
@@ -14,14 +19,17 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetClientRect, GetDlgCtrlID, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC,
 };
 
-use crate::ui::{
-    UiBrushes, UiFonts, apply_fonts_to_tree, blit_frame, ctlcolor_edit, ctlcolor_listbox,
-    ctlcolor_static, dpi_scale, scale_dpi, theme, widgets,
+use crate::{
+    top_down_bgra_info,
+    ui::{
+        UiBrushes, UiFonts, apply_fonts_to_tree, blit_frame, ctlcolor_edit, ctlcolor_listbox,
+        ctlcolor_static, dpi_scale, scale_dpi, theme, widgets,
+    },
 };
 
 use super::{
-    DEBUG_WIN, FOOTER_H_LOGICAL, ID_DIRECT_EDIT_BASE, ID_FEEDBACK, ID_HINT, ID_LEGEND, ID_LOG_EDIT,
-    ID_LOG_HDR, ID_OV_EDIT_BASE, LOG_H_LOGICAL, NUM_DIRECT, NUM_OVERRIDE,
+    CONTENT_H_LOGICAL, DEBUG_WIN, FOOTER_H_LOGICAL, ID_DIRECT_EDIT_BASE, ID_FEEDBACK, ID_HINT,
+    ID_LEGEND, ID_LOG_EDIT, ID_LOG_HDR, ID_OV_EDIT_BASE, LOG_H_LOGICAL, NUM_DIRECT, NUM_OVERRIDE,
 };
 
 #[derive(Clone, Copy)]
@@ -119,7 +127,122 @@ pub(super) unsafe fn invalidate_pane_edit(id: i32) {
     }
 }
 
-/// 绘制滚动视口背景（按当前 `scroll_pos` 平移全部卡片、分隔线与输入框描边）。
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct PaneCacheKey {
+    width: u32,
+    height: u32,
+    dpi: i32,
+    dark: bool,
+    focused_id: i32,
+    ov_enabled_mask: u16,
+}
+
+/// 滚动视口整幅静态背景（卡片、分隔线与输入框描边）的离屏 DIB 缓存。
+pub(super) struct PaneBgCache {
+    key: PaneCacheKey,
+    mem_dc: HDC,
+    bitmap: HBITMAP,
+    old_bmp: HGDIOBJ,
+}
+
+impl Drop for PaneBgCache {
+    fn drop(&mut self) {
+        // SAFETY: 句柄成对创建于 UI 线程，先选回旧位图再释放 DIB 与内存 DC。
+        unsafe {
+            if !self.mem_dc.is_invalid() {
+                if !self.old_bmp.is_invalid() {
+                    let _ = SelectObject(self.mem_dc, self.old_bmp);
+                }
+                if !self.bitmap.is_invalid() {
+                    let _ = DeleteObject(HGDIOBJ(self.bitmap.0));
+                }
+                let _ = DeleteDC(self.mem_dc);
+            }
+        }
+    }
+}
+
+impl PaneBgCache {
+    unsafe fn from_frame(ref_dc: HDC, key: PaneCacheKey, frame: &Frame) -> Option<Self> {
+        let w = i32::try_from(frame.width).ok()?;
+        let h = i32::try_from(frame.height).ok()?;
+        let len = (w as usize).checked_mul(h as usize)?.checked_mul(4)?;
+        if w <= 0 || h <= 0 || len != frame.rgba.len() {
+            return None;
+        }
+        // SAFETY: 各 GDI 对象在错误分支中成对释放，`bits` 指向有效 `len` 字节 DIB 缓冲区。
+        unsafe {
+            let mem_dc = CreateCompatibleDC(Some(ref_dc));
+            if mem_dc.is_invalid() {
+                return None;
+            }
+            let bmi = top_down_bgra_info(w, h);
+            let mut bits: *mut core::ffi::c_void = null_mut();
+            let Ok(bitmap) =
+                CreateDIBSection(Some(mem_dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0)
+            else {
+                let _ = DeleteDC(mem_dc);
+                return None;
+            };
+            if bits.is_null() {
+                let _ = DeleteObject(HGDIOBJ(bitmap.0));
+                let _ = DeleteDC(mem_dc);
+                return None;
+            }
+            let dst = core::slice::from_raw_parts_mut(bits.cast::<u8>(), len);
+            frame.copy_as_bgra(dst);
+            let old_bmp = SelectObject(mem_dc, HGDIOBJ(bitmap.0));
+            Some(Self {
+                key,
+                mem_dc,
+                bitmap,
+                old_bmp,
+            })
+        }
+    }
+}
+
+fn is_pane_edit_id(id: i32) -> bool {
+    (ID_DIRECT_EDIT_BASE..ID_DIRECT_EDIT_BASE + NUM_DIRECT as i32).contains(&id)
+        || (ID_OV_EDIT_BASE..ID_OV_EDIT_BASE + NUM_OVERRIDE as i32).contains(&id)
+}
+
+fn render_pane_frame(key: PaneCacheKey) -> Option<Frame> {
+    let mut inputs = Vec::with_capacity(NUM_DIRECT + NUM_OVERRIDE);
+    for i in 0..NUM_DIRECT {
+        let r = direct_edit_rect(i);
+        inputs.push(InputSpec::new(
+            r.x as f32,
+            r.y as f32,
+            r.w as f32,
+            r.h as f32,
+            key.focused_id == ID_DIRECT_EDIT_BASE + i as i32,
+            true,
+        ));
+    }
+    for oi in 0..NUM_OVERRIDE {
+        let r = override_edit_rect(oi);
+        let enabled = (key.ov_enabled_mask & (1u16 << oi)) != 0;
+        inputs.push(InputSpec::new(
+            r.x as f32,
+            r.y as f32,
+            r.w as f32,
+            r.h as f32,
+            key.focused_id == ID_OV_EDIT_BASE + oi as i32,
+            enabled,
+        ));
+    }
+    let t = theme::current();
+    let surface = PanelSurface {
+        bg: t.window_bg,
+        cards: &PANE_CARDS,
+        dividers: &PANE_DIVIDERS,
+        inputs: &inputs,
+    };
+    render_panel_bg(key.width, key.height, dpi_scale(key.dpi), t, &surface)
+}
+
+/// 绘制滚动视口背景：命中离屏缓存时仅对脏矩形按 `scroll_pos` 执行 `BitBlt`，避免滚动时整帧重绘。
 pub(super) unsafe fn paint_pane(pane: HWND) {
     let mut ps = PAINTSTRUCT::default();
     let hdc = unsafe { BeginPaint(pane, &mut ps) };
@@ -133,59 +256,91 @@ pub(super) unsafe fn paint_pane(pane: HWND) {
         .try_with(|s| {
             let g = s.try_borrow().ok()?;
             let w = g.as_ref()?;
-            Some((w.dpi, w.scroll_pos, w.focused_id, w.ctrls.ov_edits))
+            Some((
+                w.dpi,
+                w.scroll_pos,
+                w.focused_id,
+                w.ctrls.ov_edits,
+                w.pane_cache.as_ref().map(|c| c.key),
+            ))
         })
         .ok()
         .flatten();
-    if let Some((dpi, scroll_pos, focused_id, ov_edits)) = state {
+    if let Some((dpi, scroll_pos, focused_id, ov_edits, cached_key)) = state {
         let mut rc = RECT::default();
         if unsafe { GetClientRect(pane, &mut rc).is_ok() } {
             let pw = rc.right.saturating_sub(rc.left).max(0) as u32;
             let ph = rc.bottom.saturating_sub(rc.top).max(0) as u32;
-            let scale = dpi_scale(dpi);
-            let off_y = scroll_pos as f32 / scale;
-            let cards = PANE_CARDS.map(|c| CardSpec {
-                rect: UiRect::new(c.rect.x, c.rect.y - off_y, c.rect.w, c.rect.h),
-                radius: c.radius,
-            });
-            let dividers = PANE_DIVIDERS.map(|d| DividerSpec {
-                x0: d.x0,
-                x1: d.x1,
-                y: d.y - off_y,
-            });
-            let mut inputs = Vec::with_capacity(NUM_DIRECT + NUM_OVERRIDE);
-            for i in 0..NUM_DIRECT {
-                let r = direct_edit_rect(i);
-                inputs.push(InputSpec::new(
-                    r.x as f32,
-                    r.y as f32 - off_y,
-                    r.w as f32,
-                    r.h as f32,
-                    focused_id == ID_DIRECT_EDIT_BASE + i as i32,
-                    true,
-                ));
-            }
-            for (oi, &edit) in ov_edits.iter().enumerate() {
-                let r = override_edit_rect(oi);
-                let enabled = !edit.is_invalid() && unsafe { IsWindowEnabled(edit).as_bool() };
-                inputs.push(InputSpec::new(
-                    r.x as f32,
-                    r.y as f32 - off_y,
-                    r.w as f32,
-                    r.h as f32,
-                    focused_id == ID_OV_EDIT_BASE + oi as i32,
-                    enabled,
-                ));
-            }
-            let t = theme::current();
-            let surface = PanelSurface {
-                bg: t.window_bg,
-                cards: &cards,
-                dividers: &dividers,
-                inputs: &inputs,
-            };
-            if let Some(frame) = render_panel_bg(pw, ph, scale, t, &surface) {
-                unsafe { blit_frame(hdc, 0, 0, &frame) };
+            if pw > 0 && ph > 0 {
+                let mut ov_mask = 0u16;
+                for (oi, &edit) in ov_edits.iter().enumerate() {
+                    if !edit.is_invalid() && unsafe { IsWindowEnabled(edit).as_bool() } {
+                        ov_mask |= 1u16 << oi;
+                    }
+                }
+                let key = PaneCacheKey {
+                    width: pw,
+                    height: (scale_dpi(CONTENT_H_LOGICAL, dpi).max(1) as u32).max(ph),
+                    dpi,
+                    dark: theme::is_dark(),
+                    focused_id: if is_pane_edit_id(focused_id) {
+                        focused_id
+                    } else {
+                        0
+                    },
+                    ov_enabled_mask: ov_mask,
+                };
+                let mut fallback_frame = None;
+                if cached_key != Some(key) {
+                    // 在不持有 DEBUG_WIN 借用时离屏光栅化并创建 DIB。
+                    if let Some(frame) = render_pane_frame(key) {
+                        if let Some(cache) = unsafe { PaneBgCache::from_frame(hdc, key, &frame) } {
+                            let _ = DEBUG_WIN.try_with(|s| {
+                                if let Ok(mut g) = s.try_borrow_mut()
+                                    && let Some(w) = g.as_mut()
+                                {
+                                    w.pane_cache = Some(cache);
+                                }
+                            });
+                        } else {
+                            fallback_frame = Some(frame);
+                        }
+                    }
+                }
+                if let Some(frame) = fallback_frame {
+                    unsafe { blit_frame(hdc, 0, -scroll_pos, &frame) };
+                } else {
+                    let dx = ps.rcPaint.left.clamp(0, pw as i32);
+                    let dy = ps.rcPaint.top.clamp(0, ph as i32);
+                    let bw = ps.rcPaint.right.clamp(dx, pw as i32) - dx;
+                    let bh = ps.rcPaint.bottom.clamp(dy, ph as i32) - dy;
+                    let _ = DEBUG_WIN.try_with(|s| {
+                        if let Ok(g) = s.try_borrow()
+                            && let Some(cache) = g.as_ref().and_then(|w| w.pane_cache.as_ref())
+                            && cache.key == key
+                        {
+                            let src_y = scroll_pos.saturating_add(dy).max(0);
+                            let cw = bw.min((cache.key.width as i32).saturating_sub(dx).max(0));
+                            let ch = bh.min((cache.key.height as i32).saturating_sub(src_y).max(0));
+                            if cw > 0 && ch > 0 {
+                                // SAFETY: BitBlt 同步拷贝内存 DIB，不触发窗口消息重入。
+                                unsafe {
+                                    let _ = BitBlt(
+                                        hdc,
+                                        dx,
+                                        dy,
+                                        cw,
+                                        ch,
+                                        Some(cache.mem_dc),
+                                        dx,
+                                        src_y,
+                                        SRCCOPY,
+                                    );
+                                }
+                            }
+                        }
+                    });
+                }
             }
         }
     }
@@ -342,6 +497,7 @@ pub(crate) fn refresh_appearance(font_changed: bool) {
                 return None;
             }
             w.brushes = UiBrushes::new();
+            w.pane_cache = None;
             let swap = font_changed.then(|| {
                 let old_h = w.fonts.handles();
                 let next = UiFonts::new(w.dpi);

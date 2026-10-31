@@ -341,6 +341,7 @@ fn tray_menu_quit_exits_and_settings_dialog_applies_patch() {
         wander: whisker_core::behavior::WanderFrequency::Off,
         do_not_disturb: false,
         gaze_mode: whisker_core::gaze::GazeMode::Action,
+        data_dir: None,
         add_reminders: vec![whisker_platform::settings::NewReminder {
             text: "站起来走走".into(),
             every_minutes: 30,

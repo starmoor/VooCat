@@ -1,13 +1,13 @@
 //! 应用设置持久化与设置面板变更应用：`<数据根>/config/settings.toml`。
 //! 管理音量、静音、漫步频率与窗顶地形开关，并在保存设置面板时统一协调大模型配置、提醒表、开机自启与实例动作。
 
-use std::io;
+use std::{io, path::Path};
 
 use serde::{Deserialize, Serialize};
 use whisker_core::{
     behavior::WanderFrequency,
     gaze::GazeMode,
-    paths::{AppDirs, display_path},
+    paths::{AppDirs, current_exe_dir, display_path, probe_dir_writable},
 };
 use whisker_platform::{
     platform::Platform,
@@ -178,6 +178,29 @@ pub fn build_view(
     current_settings: &AppSettings,
     current_id: &str,
 ) -> SettingsView {
+    let env_override = AppDirs::is_env_override();
+    let exe_dir = (!env_override).then(current_exe_dir).flatten();
+    let exe_writable = exe_dir.as_deref().is_some_and(probe_dir_writable);
+    build_view_with_env(
+        dirs,
+        platform,
+        current_settings,
+        current_id,
+        exe_dir.as_deref(),
+        env_override,
+        exe_writable,
+    )
+}
+
+fn build_view_with_env(
+    dirs: &AppDirs,
+    platform: &dyn Platform,
+    current_settings: &AppSettings,
+    current_id: &str,
+    exe_dir: Option<&Path>,
+    data_dir_overridden: bool,
+    data_dir_writable: bool,
+) -> SettingsView {
     let raw_llm = crate::llm_config::load_raw(dirs).unwrap_or_default();
     let llm_has_key = crate::llm_config::has_configured_key(&raw_llm);
     let llm_enabled = raw_llm.enabled.unwrap_or(llm_has_key);
@@ -205,6 +228,11 @@ pub fn build_view(
         })
         .collect();
     let instances = crate::instances::list_instances(dirs, Some(current_id));
+    let pending_data_dir = if data_dir_overridden {
+        None
+    } else {
+        exe_dir.and_then(|exe| crate::data_dir::pending_pointer(exe, &dirs.home))
+    };
     SettingsView {
         llm_enabled,
         llm_provider,
@@ -217,6 +245,10 @@ pub fn build_view(
         wander: current_settings.wander,
         do_not_disturb: current_settings.do_not_disturb,
         gaze_mode: current_settings.gaze_mode,
+        data_dir: dirs.home.to_string_lossy().into_owned(),
+        data_dir_overridden,
+        data_dir_writable,
+        pending_data_dir,
         reminders,
         instances,
     }
@@ -238,6 +270,28 @@ pub fn apply_patch(
     platform: &dyn Platform,
     current: &AppSettings,
     patch: &SettingsPatch,
+) -> ApplyOutcome {
+    let env_override = patch.data_dir.is_some() && AppDirs::is_env_override();
+    let exe_dir = (patch.data_dir.is_some() && !env_override)
+        .then(current_exe_dir)
+        .flatten();
+    apply_patch_with_env(
+        dirs,
+        platform,
+        current,
+        patch,
+        exe_dir.as_deref(),
+        env_override,
+    )
+}
+
+fn apply_patch_with_env(
+    dirs: &AppDirs,
+    platform: &dyn Platform,
+    current: &AppSettings,
+    patch: &SettingsPatch,
+    exe_dir: Option<&Path>,
+    env_override: bool,
 ) -> ApplyOutcome {
     let mut load_warning = None;
     let existing = match load(dirs) {
@@ -289,6 +343,22 @@ pub fn apply_patch(
 
     if let Err(e) = platform.set_autostart(patch.autostart) {
         outcome.warnings.push(format!("更新开机自启失败：{e}"));
+    }
+
+    if let Some(raw_dir) = patch.data_dir.as_deref() {
+        if env_override {
+            outcome
+                .warnings
+                .push("当前受环境变量 VOOCAT_HOME 覆盖，未保存自定义数据目录".to_string());
+        } else if let Some(exe) = exe_dir {
+            if let Err(e) = crate::data_dir::save_pointer(exe, raw_dir) {
+                outcome.warnings.push(format!("保存数据目录设置失败：{e}"));
+            }
+        } else {
+            outcome
+                .warnings
+                .push("无法定位程序所在目录，未保存自定义数据目录".to_string());
+        }
     }
 
     if !patch.add_reminders.is_empty() || !patch.remove_reminder_ids.is_empty() {
