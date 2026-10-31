@@ -15,17 +15,40 @@ pub struct ShadowSpec {
     pub max_alpha: f32,
 }
 
+const MAX_SHADOW_LAYERS: u32 = 32;
+
+fn valid_shadow_rect(rect: UiRect, radius: f32) -> bool {
+    rect.x.is_finite()
+        && rect.y.is_finite()
+        && rect.w.is_finite()
+        && rect.h.is_finite()
+        && rect.w > 0.0
+        && rect.h > 0.0
+        && radius.is_finite()
+        && radius >= 0.0
+}
+
+fn valid_shadow_spec(spec: ShadowSpec) -> bool {
+    spec.layers > 0
+        && spec.max_alpha.is_finite()
+        && spec.max_alpha > 0.0
+        && spec.spread.is_finite()
+        && spec.spread >= 0.0
+        && spec.offset_y.is_finite()
+}
+
 fn for_each_shadow_layer(
     rect: UiRect,
     radius: f32,
     spec: ShadowSpec,
     mut emit: impl FnMut(&Path, Color),
 ) {
-    if spec.layers == 0 || spec.max_alpha <= 0.0 || rect.w <= 0.0 || rect.h <= 0.0 {
+    if !valid_shadow_rect(rect, radius) || !valid_shadow_spec(spec) {
         return;
     }
-    let n = spec.layers as f32;
-    for i in (1..=spec.layers).rev() {
+    let layers = spec.layers.min(MAX_SHADOW_LAYERS);
+    let n = layers as f32;
+    for i in (1..=layers).rev() {
         let t = i as f32 / n;
         let expand = spec.spread * t;
         let dy = spec.offset_y * t;
@@ -55,6 +78,9 @@ pub fn draw_soft_shadow(cv: &mut Canvas, rect: UiRect, radius: f32, spec: Shadow
 
 /// 在离屏像素图中绘制多层投影并挖空 `rect` 内部，避免半透明弹出面板下渗出黑色阴影发灰。
 pub fn draw_outer_shadow(cv: &mut Canvas, rect: UiRect, radius: f32, specs: &[ShadowSpec]) {
+    if !valid_shadow_rect(rect, radius) || !specs.iter().copied().any(valid_shadow_spec) {
+        return;
+    }
     let (pw, ph) = cv.pixel_size();
     let Some(mut pm) = Pixmap::new(pw, ph) else {
         return;
@@ -110,8 +136,22 @@ pub fn draw_rounded_fill(cv: &mut Canvas, rect: UiRect, radius: f32, color: [u8;
 
 /// 绘制底部 1px 微弱接触阴影线，还原 macOS 15 控件轻盈的立体层次。
 pub fn draw_bottom_shade(cv: &mut Canvas, rect: UiRect, radius: f32, color: [u8; 4]) {
+    if !rect.x.is_finite()
+        || !rect.y.is_finite()
+        || !rect.w.is_finite()
+        || !rect.h.is_finite()
+        || rect.w < 3.0
+        || rect.h <= 0.0
+    {
+        return;
+    }
+    let r = if radius.is_finite() {
+        radius.max(0.0)
+    } else {
+        0.0
+    };
     let w = hairline(cv.scale());
-    let inset = radius.min(rect.w * 0.25).max(1.5);
+    let inset = r.min(rect.w * 0.25).max(1.5);
     let y = rect.bottom() - w * 0.5;
     let mut pb = PathBuilder::new();
     pb.move_to(rect.x + inset, y);

@@ -391,8 +391,7 @@ pub(super) unsafe fn set_scroll_pos(pane: HWND, target: i32) {
             None,
             SW_SCROLLCHILDREN | SW_INVALIDATE,
         );
-        // 仅做异步失效以合并高频滚轮重绘，避免远程桌面下同步 UpdateWindow 触发阻塞。
-        let _ = InvalidateRect(Some(pane), None, false);
+        // `SW_INVALIDATE` 已仅失效新露出的条带，且 `paint_pane` 按 `ps.rcPaint` 裁剪 `BitBlt`，无需整区重绘。
     }
 }
 

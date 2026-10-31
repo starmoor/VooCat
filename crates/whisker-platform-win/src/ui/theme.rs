@@ -326,7 +326,12 @@ unsafe extern "system" fn apply_font_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
             return;
         }
         let cur = SendMessageW(hwnd, WM_GETFONT, None, None).0 as isize;
-        if let Some(idx) = swap.old.iter().position(|f| f.0 as isize == cur) {
+        if cur != 0
+            && let Some(idx) = swap
+                .old
+                .iter()
+                .position(|f| !f.is_invalid() && f.0 as isize == cur)
+        {
             let next = swap.new[idx];
             if !next.is_invalid() {
                 SendMessageW(

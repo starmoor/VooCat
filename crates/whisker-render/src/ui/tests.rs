@@ -2,19 +2,24 @@
 
 use std::io::ErrorKind;
 
-use crate::text::{self, Font};
+use crate::{
+    canvas::Canvas,
+    text::{self, Font},
+};
 
 use super::{
-    CardSpec, DividerSpec, InputSpec, PanelSurface, SEQUOIA, SEQUOIA_DARK, Theme, colorref,
+    CardSpec, DividerSpec, InputSpec, PanelSurface, SEQUOIA, SEQUOIA_DARK, Theme, UiRect, colorref,
     controls::{
         ButtonKind, ControlState, SegmentedState, ToggleAlign, render_button_frame,
         render_checkbox_frame, render_panel_bg, render_panel_bg_with_backdrop,
         render_segmented_frame, render_toggle_frame,
     },
     menu::{
-        DEFAULT_BG_ALPHA, DEFAULT_FONT_SIZE, MAX_FONT_SIZE, MIN_FONT_SIZE, MenuLayout, MenuRender,
-        MenuStyle, blur_backdrop, parse_items, render_menu,
+        DEFAULT_BG_ALPHA, DEFAULT_FONT_SIZE, MAX_FONT_SIZE, MIN_FONT_SIZE, MenuItem, MenuLayout,
+        MenuRender, MenuStyle, blur_backdrop, fit_single_line, parse_items, render_menu,
     },
+    primitives::{ShadowSpec, draw_bottom_shade, draw_outer_shadow, draw_soft_shadow},
+    safe_scale,
 };
 
 #[test]
@@ -404,5 +409,160 @@ fn blur_backdrop_smooths_edges_and_clips_inside_menu_panel() {
         (180..=215).contains(&frosted.rgba[0]),
         "r={}",
         frosted.rgba[0]
+    );
+}
+
+#[test]
+fn menu_disabled_item_renders_and_skips_hit_and_long_label_truncates() {
+    let Ok(font) = Font::load_system() else {
+        return;
+    };
+    let long = "这是一个非常非常长一定会超出弹出菜单最大宽度限制的测试标签文字ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+    let items = [
+        MenuItem {
+            label: "可用项",
+            checked: false,
+            enabled: true,
+            separator: false,
+        },
+        MenuItem {
+            label: "禁用项测试",
+            checked: false,
+            enabled: false,
+            separator: false,
+        },
+        MenuItem {
+            label: long,
+            checked: true,
+            enabled: true,
+            separator: false,
+        },
+    ];
+    let layout = MenuLayout::compute(&items, &font);
+    assert!(layout.item_rects[1].is_none(), "禁用项不可命中");
+    let dis_row = layout.row_rects[1].expect("禁用项应保留绘制矩形");
+    assert_eq!(layout.hit_test(dis_row.x + 12.0, dis_row.y + 8.0), None);
+    assert_eq!(layout.step_enabled(Some(0), 1), Some(2));
+
+    let frame = render_menu(
+        &items,
+        &layout,
+        &font,
+        MenuRender {
+            hovered: Some(1),
+            pressed: Some(1),
+            scale: 1.0,
+            theme: &SEQUOIA,
+            style: MenuStyle::default(),
+            embolden: 0.0,
+            backdrop: None,
+        },
+    )
+    .expect("渲染含禁用与超长项菜单");
+    // 禁用行内应存在按 text_disabled 绘制的字形像素，且不被悬停态涂成强调色。
+    let (mut has_glyph, mut has_accent) = (false, false);
+    let x0 = (dis_row.x + 8.0) as u32;
+    let x1 = (dis_row.right() - 8.0).min(frame.width as f32) as u32;
+    let y0 = dis_row.y as u32;
+    let y1 = dis_row.bottom().min(frame.height as f32) as u32;
+    for y in y0..y1 {
+        for x in x0..x1 {
+            let i = ((y * frame.width + x) * 4) as usize;
+            let (r, g, b) = (frame.rgba[i], frame.rgba[i + 1], frame.rgba[i + 2]);
+            if b > r.saturating_add(40) {
+                has_accent = true;
+            }
+            if r < 220 && g < 220 && b < 225 {
+                has_glyph = true;
+            }
+        }
+    }
+    assert!(has_glyph, "禁用项行内未绘制文案像素");
+    assert!(!has_accent, "禁用项不应显示悬停/按下强调胶囊");
+
+    // 超长标签（含换行）经 fit_single_line 裁切为单行且宽度不越界。
+    let fitted = fit_single_line(&font, layout.font_size, &format!("第一行\n{long}"), 120.0);
+    assert_eq!(fitted.lines.len(), 1);
+    assert!(fitted.width <= 120.5, "width={}", fitted.width);
+    assert!(fitted.lines[0].ends_with('…'));
+}
+
+#[test]
+fn safe_scale_bounds_and_place_in_work_area_saturate() {
+    assert_eq!(safe_scale(0.01), 0.25);
+    assert_eq!(safe_scale(100.0), 16.0);
+    assert_eq!(safe_scale(f32::NAN), 1.0);
+    assert_eq!(safe_scale(f32::INFINITY), 1.0);
+    assert_eq!(safe_scale(-2.0), 1.0);
+    assert_eq!(safe_scale(2.0), 2.0);
+
+    let Ok(font) = Font::load_system() else {
+        return;
+    };
+    let items = parse_items(&["设置…"]);
+    let layout = MenuLayout::compute(&items, &font);
+    let _ = layout.place_in_work_area(
+        i32::MAX,
+        i32::MAX,
+        [i32::MIN, i32::MIN, i32::MAX, i32::MAX],
+        1e6,
+    );
+    let _ = layout.place_in_work_area(
+        i32::MIN,
+        i32::MIN,
+        [i32::MIN, i32::MIN, i32::MIN + 10, i32::MIN + 10],
+        0.01,
+    );
+    let _ = layout.place_in_work_area(
+        i32::MAX,
+        i32::MIN,
+        [i32::MAX - 5, i32::MIN, i32::MAX, i32::MIN + 5],
+        f32::NAN,
+    );
+}
+
+#[test]
+fn primitives_guard_narrow_and_invalid_shadow_inputs() {
+    let mut cv = Canvas::new(16, 16, 1.0).expect("测试画布");
+    let narrow = UiRect::new(2.0, 2.0, 2.0, 10.0);
+    draw_bottom_shade(&mut cv, narrow, 4.0, [0, 0, 0, 255]);
+    draw_bottom_shade(
+        &mut cv,
+        UiRect::new(0.0, 0.0, f32::NAN, 4.0),
+        2.0,
+        [0, 0, 0, 255],
+    );
+    let sp = |layers, spread, offset_y, max_alpha| ShadowSpec {
+        layers,
+        spread,
+        offset_y,
+        max_alpha,
+    };
+    let bad_specs = [
+        sp(0, 4.0, 2.0, 0.5),
+        sp(4, f32::NAN, 2.0, 0.5),
+        sp(4, -1.0, 2.0, 0.5),
+        sp(4, 4.0, f32::INFINITY, 0.5),
+        sp(4, 4.0, 2.0, 0.0),
+    ];
+    let ok_rect = UiRect::new(2.0, 2.0, 8.0, 8.0);
+    for spec in bad_specs {
+        draw_soft_shadow(&mut cv, ok_rect, 2.0, spec);
+    }
+    draw_outer_shadow(&mut cv, ok_rect, 2.0, &[]);
+    draw_outer_shadow(&mut cv, ok_rect, 2.0, &bad_specs);
+    draw_outer_shadow(&mut cv, ok_rect, -1.0, &[sp(2, 2.0, 1.0, 0.4)]);
+    assert!(cv.into_frame().rgba.iter().all(|&b| b == 0));
+    assert!(
+        render_button_frame(
+            2,
+            10,
+            1.0,
+            SEQUOIA.window_bg,
+            &SEQUOIA,
+            ButtonKind::Secondary,
+            ControlState::default()
+        )
+        .is_some()
     );
 }

@@ -2,7 +2,10 @@
 
 use std::{
     collections::HashMap,
-    env, fs,
+    env,
+    ffi::OsString,
+    fs,
+    os::windows::ffi::OsStringExt,
     path::{Path, PathBuf},
 };
 
@@ -14,6 +17,7 @@ use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, REG_EXPAND_SZ, REG_SZ, REG_VALUE_TYPE,
     RegCloseKey, RegEnumValueW, RegOpenKeyExW,
 };
+use windows::Win32::System::SystemInformation::GetSystemWindowsDirectoryW;
 use windows::core::{PCWSTR, PWSTR, w};
 
 const FONTS_REG_KEY: PCWSTR = w!("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts");
@@ -36,10 +40,18 @@ pub(super) fn is_supported_font_ext(path: &Path) -> bool {
 }
 
 fn system_fonts_dir() -> PathBuf {
-    env::var_os("WINDIR")
-        .filter(|v| !v.is_empty())
-        .map(|v| PathBuf::from(v).join("Fonts"))
-        .unwrap_or_else(|| PathBuf::from(r"C:\Windows\Fonts"))
+    let mut buf = vec![0u16; 260];
+    // SAFETY: `buf` 为可写 UTF-16 切片，`GetSystemWindowsDirectoryW` 不会越界。
+    let mut len = unsafe { GetSystemWindowsDirectoryW(Some(&mut buf)) } as usize;
+    if len >= buf.len() {
+        buf.resize(len + 1, 0);
+        // SAFETY: 已按返回长度扩容至至少 `len + 1`，预留终止 NUL 空间。
+        len = unsafe { GetSystemWindowsDirectoryW(Some(&mut buf)) } as usize;
+    }
+    if len > 0 && len < buf.len() {
+        return PathBuf::from(OsString::from_wide(&buf[..len])).join("Fonts");
+    }
+    PathBuf::from(r"C:\Windows\Fonts")
 }
 
 /// 校验路径规范化后是否严格位于只读系统字体目录（`%WINDIR%\Fonts`）内，
@@ -337,22 +349,26 @@ unsafe extern "system" fn enum_font_cb(
     _font_type: u32,
     lparam: LPARAM,
 ) -> i32 {
-    if lpelfe.is_null() || lparam.0 == 0 {
-        return 1;
-    }
-    // SAFETY: `EnumFontFamiliesExW` 保证 `lpelfe` 有效，且 `lparam` 指向同步调用栈上的 `HashMap`。
-    let lf = unsafe { &*lpelfe };
-    let out = unsafe { &mut *(lparam.0 as *mut HashMap<String, String>) };
-    let len = lf
-        .lfFaceName
-        .iter()
-        .position(|&c| c == 0)
-        .unwrap_or(lf.lfFaceName.len());
-    let name = String::from_utf16_lossy(&lf.lfFaceName[..len]);
-    if !name.is_empty() && !name.starts_with('@') {
-        out.entry(name.to_ascii_lowercase()).or_insert(name);
-    }
-    1
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if lpelfe.is_null() || lparam.0 == 0 {
+            return 1;
+        }
+        // SAFETY: `EnumFontFamiliesExW` 保证 `lpelfe` 有效，且 `lparam` 指向同步调用栈上的 `HashMap`。
+        let lf = unsafe { &*lpelfe };
+        // SAFETY: 回调期间独占访问调用栈上的 `HashMap`。
+        let out = unsafe { &mut *(lparam.0 as *mut HashMap<String, String>) };
+        let len = lf
+            .lfFaceName
+            .iter()
+            .position(|&c| c == 0)
+            .unwrap_or(lf.lfFaceName.len());
+        let name = String::from_utf16_lossy(&lf.lfFaceName[..len]);
+        if !name.is_empty() && !name.starts_with('@') {
+            out.entry(name.to_ascii_lowercase()).or_insert(name);
+        }
+        1
+    }))
+    .unwrap_or(0)
 }
 
 /// 从 `AddFontResourceExW` 新增的 GDI 族名里挑出最适合的简体/主族名（用于中文系统本地化名称兜底）。

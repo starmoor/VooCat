@@ -145,6 +145,7 @@ pub(crate) fn refresh_appearance(font_changed: bool) {
             return None;
         }
         w.brushes = UiBrushes::new();
+        w.backdrop = None;
         let swap = font_changed.then(|| {
             let old_h = w.fonts.handles();
             let next = UiFonts::new(w.dpi);

@@ -53,6 +53,7 @@ pub(crate) fn is_menu_window(hwnd: HWND) -> bool {
 /// 主题或外观变更时标记当前打开的弹出菜单重绘，并投递 `WM_NULL` 唤醒 `GetMessageW`。
 pub(crate) fn refresh_appearance() {
     let hwnd = with_menu(|m| {
+        m.backdrop = None;
         m.needs_redraw = true;
         m.hwnd
     });

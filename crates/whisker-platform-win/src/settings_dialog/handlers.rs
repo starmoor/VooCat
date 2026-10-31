@@ -24,7 +24,7 @@ use crate::ui::{
     invalidate_logical, paint_panel_bg, scale_dpi, theme, widgets,
 };
 
-use super::controls::{CARDS, DIVIDERS, INPUT_FRAMES, apply_layout};
+use super::controls::{CARDS, DIVIDERS, FontHandles, INPUT_FRAMES, apply_layout};
 use super::*;
 
 pub(super) unsafe extern "system" fn dialog_proc(
@@ -56,11 +56,20 @@ unsafe fn handle_dpi_changed(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) {
     let new_dpi = (wparam.0 & 0xFFFF).max(96) as i32;
     let suggested = unsafe { *(lparam.0 as *const RECT) };
     let next_fonts = UiFonts::new(new_dpi);
-    unsafe { apply_layout(hwnd, new_dpi, &next_fonts) };
-    let old_fonts = with_active(|s| {
+    let handles = FontHandles {
+        body: next_fonts.body,
+        semibold: next_fonts.semibold,
+        section: next_fonts.section,
+        caption: next_fonts.caption,
+    };
+    let Some(old_fonts) = with_active(|s| {
         s.dpi = new_dpi;
         std::mem::replace(&mut s.fonts, next_fonts)
-    });
+    }) else {
+        return;
+    };
+    // SAFETY: 新字体已存入 `DialogState`，所有子控件切换完成后再释放 `old_fonts`。
+    unsafe { apply_layout(hwnd, new_dpi, handles) };
     drop(old_fonts);
     let (ow, oh) = outer_size_for_client(CLIENT_W, CLIENT_H, WIN_STYLE, WIN_EX_STYLE, new_dpi);
     unsafe {

@@ -4,12 +4,19 @@ use whisker_render::ui::{InputSpec, controls::ButtonKind};
 use windows::Win32::Graphics::Gdi::HFONT;
 
 use crate::ui::{
-    ChildSpec, SurfaceRole, UiFonts, move_child, segmented, set_child_font, set_cue_banner,
-    spawn_child,
+    ChildSpec, SurfaceRole, move_child, segmented, set_child_font, set_cue_banner, spawn_child,
     widgets::{self, WidgetKind},
 };
 
 use super::*;
+
+/// `OnboardWindow` 字体句柄的轻量快照，便于先写入状态再重排子控件。
+#[derive(Clone, Copy)]
+pub(super) struct FontHandles {
+    pub(super) body: HFONT,
+    pub(super) semibold: HFONT,
+    pub(super) caption: HFONT,
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct Rect2 {
@@ -346,7 +353,7 @@ unsafe fn place(h: HWND, dpi: i32, r: Rect2, font: Option<HFONT>) {
     }
 }
 
-pub(super) unsafe fn apply_layout(h: &ChildHandles, dpi: i32, fonts: Option<&UiFonts>) {
+pub(super) unsafe fn apply_layout(h: &ChildHandles, dpi: i32, fonts: Option<FontHandles>) {
     let body = fonts.map(|f| f.body);
     let semi = fonts.map(|f| f.semibold);
     let cap = fonts.map(|f| f.caption);

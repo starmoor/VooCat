@@ -1,5 +1,9 @@
 //! macOS 15 风格自绘弹出菜单：排版、命中测试、屏幕工作区防溢出定位与逐像素 alpha 渲染。
 
+mod text_fit;
+
+pub(super) use text_fit::fit_single_line;
+
 use crate::{
     canvas::Canvas,
     frame::Frame,
@@ -115,6 +119,8 @@ pub struct MenuLayout {
     pub canvas_h: f32,
     pub panel: UiRect,
     pub item_rects: Vec<Option<UiRect>>,
+    /// 所有非分隔项（含禁用项）的绘制矩形，用于渲染文案；命中测试仍只看 `item_rects`。
+    pub row_rects: Vec<Option<UiRect>>,
     pub separator_ys: Vec<f32>,
     pub has_check_col: bool,
     pub font_size: f32,
@@ -163,22 +169,23 @@ impl MenuLayout {
 
         let mut y = SHADOW_PAD_TOP + PANEL_INSET_Y;
         let mut item_rects = Vec::with_capacity(items.len());
+        let mut row_rects = Vec::with_capacity(items.len());
         let mut separator_ys = Vec::new();
         for it in items {
             if it.separator {
                 separator_ys.push(y + sep_h * 0.5);
                 item_rects.push(None);
+                row_rects.push(None);
                 y += sep_h;
-            } else if it.enabled {
-                item_rects.push(Some(UiRect::new(
+            } else {
+                let r = UiRect::new(
                     SHADOW_PAD_X + PANEL_INSET_X,
                     y,
                     panel_w - PANEL_INSET_X * 2.0,
                     item_h,
-                )));
-                y += item_h;
-            } else {
-                item_rects.push(None);
+                );
+                row_rects.push(Some(r));
+                item_rects.push(it.enabled.then_some(r));
                 y += item_h;
             }
         }
@@ -189,6 +196,7 @@ impl MenuLayout {
             canvas_h: panel_h + SHADOW_PAD_TOP + SHADOW_PAD_BOTTOM,
             panel,
             item_rects,
+            row_rects,
             separator_ys,
             has_check_col,
             font_size: st.font_size,
@@ -267,23 +275,26 @@ impl MenuLayout {
         let panel_w = (self.panel.w * s).ceil() as i32;
         let panel_h = (self.panel.h * s).ceil() as i32;
         let edge = (4.0 * s).round() as i32;
+        let gap = (2.0 * s).round() as i32;
         let [wl, wt, wr, wb] = work;
 
-        let mut px = cursor_x + (2.0 * s).round() as i32;
-        if px + panel_w > wr - edge {
-            px = cursor_x - panel_w - (2.0 * s).round() as i32;
+        let min_px = wl.saturating_add(edge);
+        let max_px = wr.saturating_sub(edge).saturating_sub(panel_w).max(min_px);
+        let mut px = cursor_x.saturating_add(gap);
+        if px.saturating_add(panel_w) > wr.saturating_sub(edge) {
+            px = cursor_x.saturating_sub(panel_w).saturating_sub(gap);
         }
-        let max_px = (wr - edge - panel_w).max(wl + edge);
-        px = px.clamp(wl + edge, max_px);
+        px = px.clamp(min_px, max_px);
 
-        let mut py = cursor_y + (2.0 * s).round() as i32;
-        if py + panel_h > wb - edge {
-            py = cursor_y - panel_h - (2.0 * s).round() as i32;
+        let min_py = wt.saturating_add(edge);
+        let max_py = wb.saturating_sub(edge).saturating_sub(panel_h).max(min_py);
+        let mut py = cursor_y.saturating_add(gap);
+        if py.saturating_add(panel_h) > wb.saturating_sub(edge) {
+            py = cursor_y.saturating_sub(panel_h).saturating_sub(gap);
         }
-        let max_py = (wb - edge - panel_h).max(wt + edge);
-        py = py.clamp(wt + edge, max_py);
+        py = py.clamp(min_py, max_py);
 
-        (px - pad_l, py - pad_t)
+        (px.saturating_sub(pad_l), py.saturating_sub(pad_t))
     }
 }
 
@@ -520,12 +531,12 @@ pub fn render_menu(
     let check_stroke = 1.85;
 
     for (idx, it) in items.iter().enumerate() {
-        let Some(rect) = layout.item_rects.get(idx).copied().flatten() else {
+        let Some(rect) = layout.row_rects.get(idx).copied().flatten() else {
             continue;
         };
         let is_pressed = opts.pressed == Some(idx);
         let is_hovered = opts.hovered == Some(idx);
-        let active = is_hovered || is_pressed;
+        let active = it.enabled && (is_hovered || is_pressed);
         if active {
             let pill = if is_pressed {
                 theme.accent_pressed
@@ -534,7 +545,9 @@ pub fn render_menu(
             };
             draw_rounded_fill(&mut cv, rect, theme.radius_menu_item, pill);
         }
-        let fg = if active {
+        let fg = if !it.enabled {
+            theme.text_disabled
+        } else if active {
             theme.text_on_accent
         } else {
             theme.text_primary
@@ -549,9 +562,9 @@ pub fn render_menu(
                 fg,
             );
         }
-        let tlay = text::layout(font, layout.font_size, it.label, layout.max_panel_w);
-        let glyph_h = tlay.line_height / 1.3;
-        let ty = rect.y + (rect.h - glyph_h) * 0.5 - 1.0;
+        let max_text_w = (rect.right() - text_x - TEXT_PAD_R).max(1.0);
+        let tlay = fit_single_line(font, layout.font_size, it.label, max_text_w);
+        let ty = rect.y + (rect.h - tlay.line_height / 1.3) * 0.5 - 1.0;
         text::draw_weighted(
             &mut cv,
             font,

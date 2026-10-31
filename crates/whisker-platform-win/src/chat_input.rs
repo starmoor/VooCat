@@ -1,5 +1,7 @@
 //! 桌面内联快捷聊天栏：原生 Win32 可聚焦紧凑浮窗，复用 Sequoia 视觉原语、Per-Monitor DPI 与中文输入法支持。
 
+mod view;
+
 use std::{
     cell::RefCell,
     io,
@@ -9,61 +11,62 @@ use std::{
 use whisker_core::geom::Point;
 use whisker_render::{
     frame::Frame,
-    ui::{CardSpec, InputSpec, PanelSurface, controls::ButtonKind},
+    ui::{InputSpec, controls::ButtonKind},
 };
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::{HBRUSH, HDC, InvalidateRect};
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, WPARAM};
+use windows::Win32::Graphics::Gdi::{HBRUSH, InvalidateRect};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::Controls::DRAWITEMSTRUCT;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     EnableWindow, GetCapture, ReleaseCapture, SetFocus,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    BN_CLICKED, BS_OWNERDRAW, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW,
-    DestroyWindow, EN_KILLFOCUS, EN_SETFOCUS, ES_AUTOHSCROLL, GA_ROOTOWNER, GetAncestor,
-    GetForegroundWindow, IDCANCEL, IDOK, IsDialogMessageW, IsWindow, MSG, SW_SHOWNORMAL,
-    SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetWindowPos,
-    SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
-    WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DPICHANGED, WM_DRAWITEM, WM_ERASEBKGND, WM_LBUTTONDOWN,
-    WM_NCDESTROY, WM_PAINT, WM_SETTINGCHANGE, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+    BS_OWNERDRAW, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DestroyWindow, ES_AUTOHSCROLL,
+    GA_ROOTOWNER, GetAncestor, GetForegroundWindow, IDOK, IsDialogMessageW, IsWindow, MSG,
+    SW_SHOWNORMAL, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetWindowPos,
+    SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WS_CAPTION, WS_CHILD,
+    WS_CLIPCHILDREN, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP,
+    WS_VISIBLE,
 };
 use windows::core::{PCWSTR, w};
 
 use crate::{
     to_io, to_wide,
     ui::{
-        ChildSpec, DM_GETDEFID, SurfaceRole, UiBrushes, UiFonts, apply_fonts_to_tree,
-        apply_window_chrome, clamp_to_work, ctlcolor_edit, ctlcolor_static, def_id_result,
-        dpi_for_point, init_common_controls, invalidate_logical, move_child, outer_size_for_client,
-        paint_panel_bg_with_backdrop, scale_dpi, set_child_font, set_cue_banner, spawn_child,
-        theme,
+        ChildSpec, SurfaceRole, UiBrushes, UiFonts, apply_fonts_to_tree, apply_window_chrome,
+        clamp_to_work, dpi_for_point, init_common_controls, outer_size_for_client, scale_dpi,
+        set_cue_banner, spawn_child, theme,
         widgets::{self, WidgetKind},
         work_area_for_point,
     },
 };
 
 const CLASS_NAME: PCWSTR = w!("VooCatQuickChatWindow");
-const WIN_STYLE: WINDOW_STYLE =
+pub(super) const WIN_STYLE: WINDOW_STYLE =
     WINDOW_STYLE(WS_OVERLAPPED.0 | WS_CAPTION.0 | WS_SYSMENU.0 | WS_CLIPCHILDREN.0);
 /// 故意不带 `WS_EX_NOACTIVATE`，保证键盘焦点与中文输入法选字正常；句柄经 `focus::is_own_window` 排除。
-const WIN_EX_STYLE: WINDOW_EX_STYLE = WINDOW_EX_STYLE(WS_EX_TOPMOST.0 | WS_EX_TOOLWINDOW.0);
+pub(super) const WIN_EX_STYLE: WINDOW_EX_STYLE =
+    WINDOW_EX_STYLE(WS_EX_TOPMOST.0 | WS_EX_TOOLWINDOW.0);
 
-const ID_CHAT_EDIT: i32 = 3101;
+pub(super) const ID_CHAT_EDIT: i32 = 3101;
 const EM_SETLIMITTEXT: u32 = 0x00C5;
 const MAX_INPUT_CHARS: usize = 500;
 
-const CLIENT_W: i32 = 364;
-const CLIENT_H: i32 = 94;
+pub(super) const CLIENT_W: i32 = 364;
+pub(super) const CLIENT_H: i32 = 94;
 
 #[derive(Clone, Copy)]
-struct Rect2(i32, i32, i32, i32);
+pub(super) struct Rect2(
+    pub(super) i32,
+    pub(super) i32,
+    pub(super) i32,
+    pub(super) i32,
+);
 
 impl Rect2 {
-    const fn edit_inner(self) -> Self {
+    pub(super) const fn edit_inner(self) -> Self {
         Self(self.0 + 7, self.1 + 5, self.2 - 14, self.3 - 10)
     }
-    const fn to_input(self, focused: bool) -> InputSpec {
+    pub(super) const fn to_input(self, focused: bool) -> InputSpec {
         InputSpec::new(
             self.0 as f32,
             self.1 as f32,
@@ -75,40 +78,40 @@ impl Rect2 {
     }
 }
 
-const CHAT_INPUT: Rect2 = Rect2(22, 24, 246, 28);
-const SEND_BTN: Rect2 = Rect2(276, 24, 66, 28);
-const HINT_RECT: Rect2 = Rect2(16, 70, 332, 18);
+pub(super) const CHAT_INPUT: Rect2 = Rect2(22, 24, 246, 28);
+pub(super) const SEND_BTN: Rect2 = Rect2(276, 24, 66, 28);
+pub(super) const HINT_RECT: Rect2 = Rect2(16, 70, 332, 18);
 
-static CHAT_HWND: AtomicIsize = AtomicIsize::new(0);
+pub(super) static CHAT_HWND: AtomicIsize = AtomicIsize::new(0);
 
-struct ChatWindow {
-    hwnd: HWND,
-    dpi: i32,
-    fonts: UiFonts,
-    brushes: UiBrushes,
-    backdrop: Option<Frame>,
+pub(super) struct ChatWindow {
+    pub(super) hwnd: HWND,
+    pub(super) dpi: i32,
+    pub(super) fonts: UiFonts,
+    pub(super) brushes: UiBrushes,
+    pub(super) backdrop: Option<Frame>,
     previous_fg: HWND,
-    edit: HWND,
-    send_btn: HWND,
-    hint_label: HWND,
-    focused: bool,
-    busy: bool,
+    pub(super) edit: HWND,
+    pub(super) send_btn: HWND,
+    pub(super) hint_label: HWND,
+    pub(super) focused: bool,
+    pub(super) busy: bool,
     last_hint: String,
 }
 
 thread_local! {
-    static WINDOW: RefCell<Option<ChatWindow>> = const { RefCell::new(None) };
-    static SUBMISSIONS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    pub(super) static WINDOW: RefCell<Option<ChatWindow>> = const { RefCell::new(None) };
+    pub(super) static SUBMISSIONS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
 }
 
-fn with_window<R>(f: impl FnOnce(&ChatWindow) -> R) -> Option<R> {
+pub(super) fn with_window<R>(f: impl FnOnce(&ChatWindow) -> R) -> Option<R> {
     WINDOW
         .try_with(|c| c.try_borrow().ok().and_then(|g| g.as_ref().map(f)))
         .ok()
         .flatten()
 }
 
-fn with_window_mut<R>(f: impl FnOnce(&mut ChatWindow) -> R) -> Option<R> {
+pub(super) fn with_window_mut<R>(f: impl FnOnce(&mut ChatWindow) -> R) -> Option<R> {
     WINDOW
         .try_with(|c| c.try_borrow_mut().ok().and_then(|mut g| g.as_mut().map(f)))
         .ok()
@@ -146,6 +149,7 @@ pub(crate) fn refresh_appearance(font_changed: bool) {
             return None;
         }
         w.brushes = UiBrushes::new();
+        w.backdrop = None;
         let swap = font_changed.then(|| {
             let old_h = w.fonts.handles();
             let next = UiFonts::new(w.dpi);
@@ -170,10 +174,14 @@ pub(crate) fn refresh_appearance(font_changed: bool) {
 
 /// 在宠物锚点附近打开或前置聚焦快捷聊天栏。
 pub fn open(anchor: Point, hint: &str) -> io::Result<()> {
-    let existing = with_window(|w| {
+    let existing = with_window_mut(|w| {
         // SAFETY: 仅查询句柄是否仍有效。
-        (!w.hwnd.is_invalid() && unsafe { IsWindow(Some(w.hwnd)).as_bool() })
-            .then_some((w.hwnd, w.edit, w.dpi))
+        if !w.hwnd.is_invalid() && unsafe { IsWindow(Some(w.hwnd)).as_bool() } {
+            w.backdrop = None;
+            Some((w.hwnd, w.edit, w.dpi))
+        } else {
+            None
+        }
     })
     .flatten();
     if let Some((hwnd, edit, dpi)) = existing {
@@ -185,6 +193,7 @@ pub fn open(anchor: Point, hint: &str) -> io::Result<()> {
             let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
             let _ = SetForegroundWindow(hwnd);
             let _ = SetFocus(Some(edit));
+            let _ = InvalidateRect(Some(hwnd), None, false);
         }
         let busy = with_window(|w| w.busy).unwrap_or(false);
         update(busy, hint);
@@ -247,9 +256,13 @@ pub fn destroy() {
     CHAT_HWND.store(0, Ordering::Relaxed);
     if let Some(win) = old {
         let prev_fg = win.previous_fg;
+        let mut had_focus = false;
         if !win.hwnd.is_invalid() {
             // SAFETY: 句柄由本线程创建并独占持有，且已从 thread_local 移出。
             unsafe {
+                let fg = GetForegroundWindow();
+                had_focus = !fg.is_invalid()
+                    && (fg == win.hwnd || GetAncestor(fg, GA_ROOTOWNER) == win.hwnd);
                 let cap = GetCapture();
                 if !cap.is_invalid()
                     && (cap == win.hwnd || GetAncestor(cap, GA_ROOTOWNER) == win.hwnd)
@@ -260,7 +273,8 @@ pub fn destroy() {
             }
         }
         drop(win);
-        if !prev_fg.is_invalid() && unsafe { IsWindow(Some(prev_fg)).as_bool() } {
+        if had_focus && !prev_fg.is_invalid() && unsafe { IsWindow(Some(prev_fg)).as_bool() } {
+            // SAFETY: 仅在销毁前本输入窗或其子控件处于前台且 `prev_fg` 有效时恢复焦点。
             let _ = unsafe { SetForegroundWindow(prev_fg) };
         }
     }
@@ -315,7 +329,7 @@ fn create_window(anchor: Point, hint: &str, previous_fg: HWND) -> io::Result<Cha
             CLASS_NAME,
             hinst,
             CS_HREDRAW | CS_VREDRAW,
-            Some(wnd_proc),
+            Some(view::wnd_proc),
             HBRUSH::default(),
         )?;
         let hwnd = CreateWindowExW(
@@ -409,189 +423,4 @@ fn create_window(anchor: Point, hint: &str, previous_fg: HWND) -> io::Result<Cha
             last_hint: hint.to_string(),
         })
     }
-}
-
-unsafe fn paint_window(hwnd: HWND) {
-    let _ = with_window(|w| {
-        let cards = [CardSpec::new(12.0, 10.0, 340.0, 56.0)];
-        let inputs = [CHAT_INPUT.to_input(w.focused)];
-        let surface = PanelSurface {
-            bg: theme::current().window_bg,
-            cards: &cards,
-            dividers: &[],
-            inputs: &inputs,
-        };
-        unsafe { paint_panel_bg_with_backdrop(hwnd, w.dpi, &surface, w.backdrop.as_ref()) };
-    });
-}
-
-unsafe fn handle_dpi_changed(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) {
-    let new_dpi = (wparam.0 & 0xFFFF).max(96) as i32;
-    let suggested = unsafe { *(lparam.0 as *const RECT) };
-    let next_fonts = UiFonts::new(new_dpi);
-    let Some((edit, send_btn, hint_label)) = with_window(|w| (w.edit, w.send_btn, w.hint_label))
-    else {
-        return;
-    };
-    let (ow, oh) = outer_size_for_client(CLIENT_W, CLIENT_H, WIN_STYLE, WIN_EX_STYLE, new_dpi);
-    unsafe {
-        for (h, r, f) in [
-            (edit, CHAT_INPUT.edit_inner(), next_fonts.body),
-            (send_btn, SEND_BTN, next_fonts.semibold),
-            (hint_label, HINT_RECT, next_fonts.caption),
-        ] {
-            set_child_font(h, f);
-            move_child(h, new_dpi, r.0, r.1, r.2, r.3);
-        }
-    }
-    let old_fonts = with_window_mut(|w| {
-        w.dpi = new_dpi;
-        std::mem::replace(&mut w.fonts, next_fonts)
-    });
-    drop(old_fonts);
-    unsafe {
-        let _ = SetWindowPos(
-            hwnd,
-            None,
-            suggested.left,
-            suggested.top,
-            ow,
-            oh,
-            SWP_NOZORDER | SWP_NOACTIVATE,
-        );
-        apply_window_chrome(hwnd);
-        theme::apply_tree_control_themes(hwnd);
-        let _ = InvalidateRect(Some(hwnd), None, false);
-    }
-}
-
-fn update_focus_ring(hwnd: HWND, gained: bool) {
-    let changed = with_window_mut(|w| {
-        let prev = w.focused;
-        w.focused = gained;
-        (prev != gained).then_some(w.dpi)
-    })
-    .flatten();
-    if let Some(dpi) = changed {
-        unsafe {
-            invalidate_logical(
-                hwnd,
-                dpi,
-                CHAT_INPUT.0 - 4,
-                CHAT_INPUT.1 - 4,
-                CHAT_INPUT.2 + 8,
-                CHAT_INPUT.3 + 8,
-            );
-        }
-    }
-}
-
-fn handle_command(hwnd: HWND, id: i32, code: u32) {
-    if id == ID_CHAT_EDIT {
-        if code == EN_SETFOCUS {
-            update_focus_ring(hwnd, true);
-        } else if code == EN_KILLFOCUS {
-            update_focus_ring(hwnd, false);
-        }
-        return;
-    }
-    if id == IDOK.0 && code == BN_CLICKED {
-        let target = with_window(|w| (!w.busy).then_some(w.edit)).flatten();
-        if let Some(edit) = target {
-            // SAFETY: 读取同进程输入框文本。
-            let text = unsafe { crate::window_text(edit) };
-            let trimmed = text.trim();
-            if !trimmed.is_empty() {
-                let _ = SUBMISSIONS
-                    .try_with(|q| q.try_borrow_mut().map(|mut g| g.push(trimmed.to_string())));
-            }
-        }
-    } else if id == IDCANCEL.0 && code == BN_CLICKED {
-        destroy();
-    }
-}
-
-unsafe extern "system" fn wnd_proc(
-    hwnd: HWND,
-    msg: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-) -> LRESULT {
-    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match msg {
-        WM_ERASEBKGND => LRESULT(1),
-        WM_PAINT => {
-            unsafe { paint_window(hwnd) };
-            LRESULT(0)
-        }
-        DM_GETDEFID => def_id_result(IDOK.0),
-        WM_DRAWITEM if lparam.0 != 0 => {
-            let dpi = with_window(|w| w.dpi).unwrap_or(96);
-            let dis = unsafe { &*(lparam.0 as *const DRAWITEMSTRUCT) };
-            if unsafe { widgets::draw_owner_item(dis, dpi) } {
-                LRESULT(1)
-            } else {
-                unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
-            }
-        }
-        WM_CTLCOLORSTATIC => {
-            let hdc = HDC(wparam.0 as *mut core::ffi::c_void);
-            let t = theme::current();
-            with_window(|w| unsafe {
-                ctlcolor_static(hdc, t.text_secondary, t.window_bg, w.brushes.window_bg)
-            })
-            .unwrap_or_else(|| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
-        }
-        WM_CTLCOLOREDIT => {
-            let hdc = HDC(wparam.0 as *mut core::ffi::c_void);
-            let ctrl = HWND(lparam.0 as *mut core::ffi::c_void);
-            with_window(|w| unsafe { ctlcolor_edit(hdc, ctrl, &w.brushes) })
-                .unwrap_or_else(|| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
-        }
-        WM_LBUTTONDOWN => {
-            let px = (lparam.0 & 0xFFFF) as i16 as i32;
-            let py = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
-            let edit = with_window(|w| {
-                let hit = px >= scale_dpi(CHAT_INPUT.0, w.dpi)
-                    && px < scale_dpi(CHAT_INPUT.0 + CHAT_INPUT.2, w.dpi)
-                    && py >= scale_dpi(CHAT_INPUT.1, w.dpi)
-                    && py < scale_dpi(CHAT_INPUT.1 + CHAT_INPUT.3, w.dpi);
-                hit.then_some(w.edit)
-            })
-            .flatten();
-            if let Some(edit) = edit {
-                unsafe {
-                    let _ = SetFocus(Some(edit));
-                }
-            }
-            LRESULT(0)
-        }
-        WM_DPICHANGED if lparam.0 != 0 => {
-            unsafe { handle_dpi_changed(hwnd, wparam, lparam) };
-            LRESULT(0)
-        }
-        WM_SETTINGCHANGE if theme::is_immersive_color_change(lparam) => {
-            theme::sync_system_theme();
-            LRESULT(0)
-        }
-        WM_COMMAND => {
-            let id = (wparam.0 & 0xFFFF) as i32;
-            let code = ((wparam.0 >> 16) & 0xFFFF) as u32;
-            handle_command(hwnd, id, code);
-            LRESULT(0)
-        }
-        WM_CLOSE => {
-            destroy();
-            LRESULT(0)
-        }
-        WM_NCDESTROY => {
-            CHAT_HWND.store(0, Ordering::Relaxed);
-            let _ = WINDOW
-                .try_with(|c| c.try_borrow_mut().ok().and_then(|mut g| g.take()))
-                .ok()
-                .flatten();
-            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
-        }
-        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
-    }));
-    res.unwrap_or_else(|_| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
 }

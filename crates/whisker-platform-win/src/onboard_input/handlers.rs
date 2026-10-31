@@ -5,6 +5,7 @@ use windows::Win32::Graphics::Gdi::{HDC, InvalidateRect};
 use windows::Win32::UI::Controls::DRAWITEMSTRUCT;
 use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows::Win32::UI::Shell::ShellExecuteW;
+use windows::Win32::UI::WindowsAndMessaging::{WM_EXITSIZEMOVE, WM_MOVE};
 
 use crate::ui::{
     DM_GETDEFID, ctlcolor_edit, ctlcolor_static, def_id_result, invalidate_logical,
@@ -12,8 +13,8 @@ use crate::ui::{
 };
 
 use super::controls::{
-    KEY_INPUT, MODEL_INPUT, NAME_INPUT, Rect2, URL_INPUT, apply_layout, show_custom_fields,
-    snapshot_handles,
+    FontHandles, KEY_INPUT, MODEL_INPUT, NAME_INPUT, Rect2, URL_INPUT, apply_layout,
+    show_custom_fields, snapshot_handles,
 };
 use super::*;
 
@@ -126,18 +127,26 @@ unsafe fn handle_focus_click(lparam: LPARAM) {
 
 unsafe fn handle_dpi_changed(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) {
     let new_dpi = (wparam.0 & 0xFFFF).max(96) as i32;
+    // SAFETY: `WM_DPICHANGED` 且已校验 `lparam != 0`，指向系统建议矩形。
     let suggested = unsafe { *(lparam.0 as *const RECT) };
     let next_fonts = UiFonts::new(new_dpi);
-    let Some(handles) = with_window(snapshot_handles) else {
+    let font_handles = FontHandles {
+        body: next_fonts.body,
+        semibold: next_fonts.semibold,
+        caption: next_fonts.caption,
+    };
+    let Some((handles, old_fonts)) = with_window_mut(|w| {
+        w.dpi = new_dpi;
+        w.backdrop = None;
+        let old = std::mem::replace(&mut w.fonts, next_fonts);
+        (snapshot_handles(w), old)
+    }) else {
         return;
     };
     let (cw, ch) = client_size(handles.kind, handles.custom);
     let (ow, oh) = outer_size_for_client(cw, ch, WIN_STYLE, WIN_EX_STYLE, new_dpi);
-    unsafe { apply_layout(&handles, new_dpi, Some(&next_fonts)) };
-    let old_fonts = with_window_mut(|w| {
-        w.dpi = new_dpi;
-        std::mem::replace(&mut w.fonts, next_fonts)
-    });
+    // SAFETY: 新字体已存入 `OnboardWindow`，待全部子控件切换完成后再释放 `old_fonts`。
+    unsafe { apply_layout(&handles, new_dpi, Some(font_handles)) };
     drop(old_fonts);
     unsafe {
         let _ = SetWindowPos(
@@ -217,6 +226,15 @@ pub(super) unsafe extern "system" fn wnd_proc(
             let code = ((wparam.0 >> 16) & 0xFFFF) as u32;
             handle_command(hwnd, id, code);
             LRESULT(0)
+        }
+        WM_MOVE | WM_EXITSIZEMOVE => {
+            if with_window_mut(|w| w.backdrop.take().is_some()).unwrap_or(false) {
+                // SAFETY: 窗口移动或调整尺寸后旧模糊背板已失效，标记异步重绘。
+                unsafe {
+                    let _ = InvalidateRect(Some(hwnd), None, false);
+                }
+            }
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }
         WM_CLOSE => {
             match with_window(|w| w.kind) {
@@ -331,6 +349,7 @@ fn handle_planet_change(hwnd: HWND) {
             None
         } else {
             w.custom = custom;
+            w.backdrop = None;
             Some((w.dpi, snapshot_handles(w)))
         }
     })
