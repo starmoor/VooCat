@@ -192,6 +192,28 @@ fn second_pose_variants_render_unclipped_and_distinct_from_base() {
             PoseVariant::WatchCrouch,
             sample_preview_pose(Behavior::Watch, ActionPayload::None, 0.55, 0.0, 0, None),
         ),
+        (
+            "greet-blink",
+            PoseVariant::GreetBlink,
+            sample_preview_pose(Behavior::Greet, ActionPayload::None, 1.40, 0.0, 0, None),
+        ),
+        (
+            "type-sleepy",
+            PoseVariant::TypeSleepy,
+            sample_preview_pose(Behavior::Type, ActionPayload::None, 0.45, 6.3, 0, None),
+        ),
+        (
+            "held-long",
+            PoseVariant::HeldLong,
+            sample_preview_pose(
+                Behavior::Held,
+                ActionPayload::Held { struggled: false },
+                0.0,
+                0.0,
+                5000,
+                None,
+            ),
+        ),
     ];
     for (name, variant, base_pose) in cases {
         let span = variant.default_span_secs();

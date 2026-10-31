@@ -26,6 +26,9 @@ pub(super) fn default_span_secs(name: &str) -> f32 {
         "pet-nuzzle" => PoseVariant::PetNuzzle.default_span_secs(),
         "knead-bliss" => PoseVariant::KneadBliss.default_span_secs(),
         "watch-crouch" => PoseVariant::WatchCrouch.default_span_secs(),
+        "greet-blink" => PoseVariant::GreetBlink.default_span_secs(),
+        "type-sleepy" => PoseVariant::TypeSleepy.default_span_secs(),
+        "held-long" => PoseVariant::HeldLong.default_span_secs(),
         "struggle" => 1.1,
         "window-peek" => 2.0,
         "type" => 0.90,
@@ -384,14 +387,17 @@ pub(super) fn named_pose(name: &str, t_sec: Option<f32>) -> io::Result<Pose> {
             p
         }
         "stretch-bow" | "sleep-loaf" | "yawn-big" | "pet-nuzzle" | "knead-bliss"
-        | "watch-crouch" => {
+        | "watch-crouch" | "greet-blink" | "type-sleepy" | "held-long" => {
             let variant = match name {
                 "stretch-bow" => PoseVariant::StretchBow,
                 "sleep-loaf" => PoseVariant::SleepLoaf,
                 "yawn-big" => PoseVariant::YawnBig,
                 "pet-nuzzle" => PoseVariant::PetNuzzle,
                 "knead-bliss" => PoseVariant::KneadBliss,
-                _ => PoseVariant::WatchCrouch,
+                "watch-crouch" => PoseVariant::WatchCrouch,
+                "greet-blink" => PoseVariant::GreetBlink,
+                "type-sleepy" => PoseVariant::TypeSleepy,
+                _ => PoseVariant::HeldLong,
             };
             sample_pose_variant(
                 variant,
@@ -406,7 +412,7 @@ pub(super) fn named_pose(name: &str, t_sec: Option<f32>) -> io::Result<Pose> {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!(
-                    "未知姿态 {other}，可用：idle blink walk look flip squash cover peek window-peek sit lie sleep-loaf call calling stretch stretch-bow pounce drag held drop chase watch-crouch type knead knead-bliss pet-nuzzle eat drink yarn scratch panic panic-run landing landing-window collar struggle groom groom-hind yawn yawn-big dizzy depart depart-bed depart-box"
+                    "未知姿态 {other}，可用：idle blink walk look flip squash cover peek window-peek sit lie sleep-loaf call calling stretch stretch-bow pounce drag held held-long drop chase watch-crouch greet-blink type type-sleepy knead knead-bliss pet-nuzzle eat drink yarn scratch panic panic-run landing landing-window collar struggle groom groom-hind yawn yawn-big dizzy depart depart-bed depart-box"
                 ),
             ));
         }
@@ -499,6 +505,9 @@ mod tests {
             ("pet-nuzzle", PoseVariant::PetNuzzle),
             ("knead-bliss", PoseVariant::KneadBliss),
             ("watch-crouch", PoseVariant::WatchCrouch),
+            ("greet-blink", PoseVariant::GreetBlink),
+            ("type-sleepy", PoseVariant::TypeSleepy),
+            ("held-long", PoseVariant::HeldLong),
         ] {
             let got = named_pose(name, None).unwrap();
             let want = sample_pose_variant(variant, variant.default_preview_t());
