@@ -145,3 +145,62 @@ fn pounce_all_phases_render_unclipped_and_lift_all_paws() {
     assert!(max_lift[0] > 20.0 && max_lift[1] > 18.0, "{max_lift:?}");
     assert!(max_lift[2] > 15.0 && max_lift[3] > 14.0, "{max_lift:?}");
 }
+
+#[test]
+fn second_pose_variants_render_unclipped_and_distinct_from_base() {
+    use whisker_core::{
+        behavior::{ActionPayload, Behavior, sample_preview_pose},
+        pose::{PoseVariant, sample_pose_variant},
+    };
+
+    let look = Look::orange();
+    let cases = [
+        (
+            "stretch-bow",
+            PoseVariant::StretchBow,
+            sample_preview_pose(
+                Behavior::Stretch,
+                ActionPayload::None,
+                0.65,
+                0.0,
+                1300,
+                None,
+            ),
+        ),
+        (
+            "sleep-loaf",
+            PoseVariant::SleepLoaf,
+            sample_preview_pose(Behavior::Sleep, ActionPayload::None, 0.80, 0.0, 0, None),
+        ),
+        (
+            "yawn-big",
+            PoseVariant::YawnBig,
+            sample_preview_pose(Behavior::Yawn, ActionPayload::None, 0.70, 0.0, 1400, None),
+        ),
+    ];
+    for (name, variant, base_pose) in cases {
+        let span = variant.default_span_secs();
+        for step in 0..=8 {
+            let t = span * (step as f32) / 8.0;
+            let pose = sample_pose_variant(variant, t);
+            for flip in [false, true] {
+                let f = render(&Pose { flip, ..pose }, &look, 1.0).unwrap();
+                let diag = f.diagnostics();
+                assert!(!diag.empty, "{name} t={t} flip={flip} 不应为空");
+                assert!(
+                    !diag.is_clipped,
+                    "{name} t={t} flip={flip} 在 192×192 画布内裁切：{:?}",
+                    diag.opaque_bounds
+                );
+            }
+        }
+        let peak = render(
+            &sample_pose_variant(variant, variant.default_preview_t()),
+            &look,
+            1.0,
+        )
+        .unwrap();
+        let base = render(&base_pose, &look, 1.0).unwrap();
+        assert_ne!(peak.rgba, base.rgba, "{name} 与基础姿态渲染像素应当有差异");
+    }
+}
