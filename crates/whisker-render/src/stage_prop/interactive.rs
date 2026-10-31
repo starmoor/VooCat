@@ -267,9 +267,9 @@ pub(super) fn draw_scratch_post(
             // 轻快抓挠动势短线与两粒剑麻碎屑
             let dy = (rake - 0.5) * 6.0;
             let mut streaks = PathBuilder::new();
-            for (ox, oy) in [(136.0, 96.0 + dy), (139.0, 108.0 - dy * 0.7)] {
+            for (ox, oy) in [(145.5, 104.0 + dy), (148.0, 111.0 - dy * 0.7)] {
                 streaks.move_to(ox, oy);
-                streaks.line_to(ox + 5.0, oy + 7.5);
+                streaks.line_to(ox + 4.0, oy + 6.5);
             }
             if let Some(st) = streaks.finish() {
                 cv.stroke(&st, rgba(0xFF_F4_E0, 210), 1.8, t);

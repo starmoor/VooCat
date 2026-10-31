@@ -112,6 +112,43 @@ pub(super) fn ear_path(
     pb.finish()
 }
 
+/// 外耳带内收耳根折片：向 `HEAD_CENTER` 收进头轮廓内部，大角度外转时不露出直底边缺口；
+/// `tilt == 0` 时耳根完全埋在头轮廓下，外露轮廓与 `ear_path` 一致。
+fn outer_ear_path(
+    base_a: (f32, f32),
+    base_b: (f32, f32),
+    tip: (f32, f32),
+    outward: f32,
+) -> Option<Path> {
+    let tuck = |p: (f32, f32)| {
+        (
+            p.0 + (HEAD_CENTER.0 - p.0) * 0.55,
+            p.1 + (HEAD_CENTER.1 - p.1) * 0.55,
+        )
+    };
+    let (root_a, root_b) = (tuck(base_a), tuck(base_b));
+    let mid_a = (
+        (base_a.0 + tip.0) * 0.5 + outward * 4.5,
+        (base_a.1 + tip.1) * 0.5 - 2.0,
+    );
+    let mid_b = (
+        (base_b.0 + tip.0) * 0.5 - outward * 1.5,
+        (base_b.1 + tip.1) * 0.5 - 3.5,
+    );
+    let ext = |b: (f32, f32), m: (f32, f32)| (b.0 + (b.0 - m.0) * 0.38, b.1 + (b.1 - m.1) * 0.38);
+    let (ext_a, ext_b) = (ext(base_a, mid_a), ext(base_b, mid_b));
+    let mut pb = PathBuilder::new();
+    pb.move_to(base_a.0, base_a.1);
+    pb.quad_to(mid_a.0, mid_a.1, tip.0, tip.1);
+    pb.quad_to(mid_b.0, mid_b.1, base_b.0, base_b.1);
+    // 沿耳廓切线顺滑延入耳根，大角度外旋时不出现折角或直底边阶梯。
+    pb.quad_to(ext_b.0, ext_b.1, root_b.0, root_b.1);
+    pb.line_to(root_a.0, root_a.1);
+    pb.quad_to(ext_a.0, ext_a.1, base_a.0, base_a.1);
+    pb.close();
+    pb.finish()
+}
+
 /// 头部绘制：局部坐标系仍以 `HEAD_CENTER` 为基准，先平移/旋转到 `rig.head` 与 `rig.head_tilt`。
 pub(super) fn draw_head_rig(
     cv: &mut Canvas,
@@ -148,7 +185,7 @@ pub(super) fn draw_head_rig(
         .enumerate()
     {
         let ear_t = ear_rot(pivot, tilt);
-        let outer = ear_path(a, b, tip, outward)?;
+        let outer = outer_ear_path(a, b, tip, outward)?;
         cv.outlined(
             &outer,
             coat::ear_fill_color(look, idx),

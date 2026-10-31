@@ -155,7 +155,7 @@ impl RigPose {
             BodyMode::Lie => (
                 [64.0, 134.0],
                 [126.0, 122.0],
-                [131.0, 106.0],
+                [128.0, 106.0],
                 [HEAD_CENTER_LIE.0, HEAD_CENTER_LIE.1],
                 150.0,
                 99.0,

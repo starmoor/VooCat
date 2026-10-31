@@ -193,7 +193,7 @@ pub(in crate::cat) fn draw_face_rig(
         wb.quad_to((x0 + x1) * 0.5, y0 - 1.8, x1, y1);
     }
     let whiskers = wb.finish()?;
-    cv.stroke(&whiskers, rgba(0x47_30_22, 170), 1.25, head_t);
+    cv.stroke(&whiskers, with_alpha(look.outline, 170), 1.25, head_t);
     Some(())
 }
 

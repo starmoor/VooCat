@@ -14,7 +14,7 @@ pub const HEAD_CENTER: (f32, f32) = (129.0, 69.0);
 /// 坐姿下头部中心在猫的那块区域里的位置。
 pub const HEAD_CENTER_SIT: (f32, f32) = (126.0, 63.5);
 /// 趴着时头部中心在猫的那块区域里的位置。
-pub const HEAD_CENTER_LIE: (f32, f32) = (142.0, 88.0);
+pub const HEAD_CENTER_LIE: (f32, f32) = (138.0, 88.0);
 
 /// 身体的大形态。站着、坐着、趴着三种，腿和身体的画法不同。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]

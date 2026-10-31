@@ -297,10 +297,19 @@ pub(super) fn build_tail(p: &Pose, squash_pt: impl Fn([f32; 2]) -> [f32; 2]) -> 
             [130.0, 145.0 + wag * 2.0],
         ),
     };
-    let mut root = squash_pt(root);
-    let mut c1 = rotate_pt(squash_pt(c1), (root[0], root[1]), p.tail_lift);
-    let mut c2 = rotate_pt(squash_pt(c2), (root[0], root[1]), p.tail_lift);
-    let mut tip = rotate_pt(squash_pt(tip), (root[0], root[1]), p.tail_lift);
+    let raw_root = root;
+    let mut root = squash_pt(raw_root);
+    let tail_dx = root[0] - raw_root[0];
+    let place = |pt: [f32; 2]| {
+        rotate_pt(
+            [pt[0] + tail_dx, squash_pt(pt)[1]],
+            (root[0], root[1]),
+            p.tail_lift,
+        )
+    };
+    let mut c1 = place(c1);
+    let mut c2 = place(c2);
+    let mut tip = place(tip);
 
     // 被拎起悬空时尾巴放松下垂
     if p.dangle > 0.0 {

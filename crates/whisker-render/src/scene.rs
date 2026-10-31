@@ -226,7 +226,10 @@ fn fit_bubble(msg: SpeechBubble<'_>, font: &Font, scale: f32) -> io::Result<Fitt
     let max_width = SCENE_SIZE.0 - BUBBLE_MARGIN * 2.0 - style.padding * 2.0;
     let budget = CAT_TOP - BUBBLE_GAP - BUBBLE_MARGIN;
     let size = bubble::fit_font_size(msg.text, font, max_width, budget, &style, msg.kind);
-    let b = bubble::render_with_kind(msg.text, font, size, max_width, scale, &style, msg.kind)?;
+    let max_h = (msg.kind == bubble::BubbleKind::AckRequired).then_some(SCENE_SIZE.1);
+    let b = bubble::render_with_kind_bounded(
+        msg.text, font, size, max_width, scale, &style, msg.kind, max_h,
+    )?;
     let size_px = tiny_skia::IntSize::from_wh(b.frame.width, b.frame.height)
         .ok_or_else(|| io::Error::other("气泡尺寸非法"))?;
     let pixmap = tiny_skia::Pixmap::from_vec(b.frame.rgba, size_px)
@@ -557,11 +560,11 @@ mod tests {
         assert_eq!(ack.bubble_actions[0].action, bubble::BubbleAction::Ack);
         assert!(ar.contains_rect(ack.bubble_actions[0].rect));
 
-        // 长提醒文案沿用保顶不裁切策略，按钮命中区仍严格落在气泡主体内。
+        // 超长提醒文案保顶并对高度封顶，按钮命中区始终完整落在气泡主体与 288px 画布内。
         let long_ack = render_rig_with_bubble_kind(
             &rig,
             &look,
-            Some(&"记得按时吃药喝温水，".repeat(8)),
+            Some(&"记得按时吃药喝温水，".repeat(40)),
             BubbleKind::AckRequired,
             Some(&font),
             1.0,
@@ -569,6 +572,7 @@ mod tests {
         .unwrap();
         let lr = long_ack.bubble_rect.unwrap();
         assert_eq!(lr.y, 0.0);
-        assert!(lr.contains_rect(long_ack.bubble_actions[0].rect));
+        let btn = long_ack.bubble_actions[0].rect;
+        assert!(lr.contains_rect(btn) && btn.bottom() <= SCENE_SIZE.1);
     }
 }

@@ -4,8 +4,8 @@
 //! 所以链式调用从左往右读就是执行顺序，和 Skia 同名方法含义相反，拼变换时别凭记忆写。
 
 use tiny_skia::{
-    Color, FillRule, FilterQuality, LineCap, LineJoin, Mask, Paint, Pixmap, PixmapPaint, Stroke,
-    Transform,
+    BlendMode, Color, FillRule, FilterQuality, LineCap, LineJoin, Mask, Paint, Pixmap, PixmapPaint,
+    Stroke, Transform,
 };
 
 use crate::frame::Frame;
@@ -121,7 +121,8 @@ impl Canvas {
     }
 
     /// 先用两倍线宽把一组形状的并集描一圈，再逐个填色。形状之间不会出现互相切割的内线，
-    /// 腿和身体这种连成一体的部位用它。
+    /// 腿和身体这种连成一体的部位用它。半透明填充时复用离屏暂存层以 `Source` 合一后再整体叠加，
+    /// 避免重叠区 alpha 二次叠加或透出内部描边。
     pub fn outlined_union(
         &mut self,
         paths: &[&tiny_skia::Path],
@@ -130,12 +131,45 @@ impl Canvas {
         width: f32,
         t: Transform,
     ) {
-        for path in paths {
-            self.stroke(path, outline_color, width * 2.0, t);
+        if fill_color.alpha() >= 1.0 {
+            for path in paths {
+                self.stroke(path, outline_color, width * 2.0, t);
+            }
+            for path in paths {
+                self.fill(path, fill_color, t);
+            }
+            return;
         }
+        let (w, h) = self.pixel_size();
+        let Some(mut scratch) = self
+            .scratch
+            .take()
+            .filter(|p| p.width() == w && p.height() == h)
+            .or_else(|| Pixmap::new(w, h))
+        else {
+            return;
+        };
+        scratch.fill(Color::TRANSPARENT);
+        let dev = self.device(t);
+        let stroke_paint = Self::paint(outline_color);
+        let stroke_style = Self::stroke_style(width * 2.0);
         for path in paths {
-            self.fill(path, fill_color, t);
+            scratch.stroke_path(path, &stroke_paint, &stroke_style, dev, None);
         }
+        let mut fill_paint = Self::paint(fill_color);
+        fill_paint.blend_mode = BlendMode::Source;
+        for path in paths {
+            scratch.fill_path(path, &fill_paint, FillRule::Winding, dev, None);
+        }
+        self.pixmap.draw_pixmap(
+            0,
+            0,
+            scratch.as_ref(),
+            &PixmapPaint::default(),
+            Transform::identity(),
+            None,
+        );
+        self.scratch = Some(scratch);
     }
 
     /// 只在 `clip` 内部画东西。`draw` 里的坐标和 `clip` 在同一个局部空间里，

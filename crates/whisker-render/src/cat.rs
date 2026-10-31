@@ -150,7 +150,7 @@ pub fn draw_rig_at(cv: &mut Canvas, rig: &RigPose, look: &Look, origin: (f32, f3
             .post_scale(sx, sy)
             .post_translate(cx, fy)
     };
-    let body_t = base.post_translate(origin.0, origin.1);
+    let prop_t = base.post_translate(origin.0, origin.1);
     // 年龄成长整体缩放仅作用于猫自身（以脚底地面 y=150 为锚点），保持舞台道具 grounded 不错位。
     let cat_base = if (rig.physique.body_scale - 1.0).abs() > 1e-4 {
         let s = rig.physique.body_scale;
@@ -166,7 +166,7 @@ pub fn draw_rig_at(cv: &mut Canvas, rig: &RigPose, look: &Look, origin: (f32, f3
     if rig.ground_alpha > 0.01 || rig.landing_dust > 0.01 {
         draw_ground_fx(cv, &rig, origin);
     }
-    stage_prop::draw_layer(cv, &rig, look, body_t, PropLayer::BehindCat)?;
+    stage_prop::draw_layer(cv, &rig, look, prop_t, PropLayer::BehindCat)?;
 
     let draw_cat = |cv: &mut Canvas, origin: (f32, f32)| -> Option<()> {
         let body_t = cat_base.post_translate(origin.0, origin.1);
@@ -236,7 +236,8 @@ pub fn draw_rig_at(cv: &mut Canvas, rig: &RigPose, look: &Look, origin: (f32, f3
         if paws_over_prop {
             draw_articulated_paw(cv, &rig.legs[2], look, body_t);
         }
-        stage_prop::draw_layer(cv, &rig, look, body_t, PropLayer::Mid)?;
+        let mid_prop_t = base.post_translate(origin.0, origin.1);
+        stage_prop::draw_layer(cv, &rig, look, mid_prop_t, PropLayer::Mid)?;
 
         // 5.5 舔毛时另一条后腿（后远腿=3）顺势摊在地面前方，露出白爪与粉肉垫
         if grooming {
@@ -315,7 +316,7 @@ pub fn draw_rig_at(cv: &mut Canvas, rig: &RigPose, look: &Look, origin: (f32, f3
     }
 
     // 9. 前景舞台道具（位于猫身之前，例如关门门扇与遮盖裁切缝的右门框）
-    stage_prop::draw_layer(cv, &rig, look, body_t, PropLayer::InFrontOfCat)?;
+    stage_prop::draw_layer(cv, &rig, look, prop_t, PropLayer::InFrontOfCat)?;
     Some(())
 }
 
