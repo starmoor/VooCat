@@ -476,7 +476,9 @@ pub(super) fn draw_face_rig(
     // 按情绪绘制嘴巴与面部特效
     match rig.emotion {
         Emotion::Panic => panic::draw_panic_face_fx(cv, rig, look, head_t),
-        _ if mouth_opening => fx::draw_open_mouth(cv, rig.mouth_open, look, head_t),
+        _ if mouth_opening => {
+            fx::draw_open_mouth_with_tongue(cv, rig.mouth_open, rig.tongue_out, look, head_t)
+        }
         Emotion::Happy => {
             // 开心上扬大笑 ω 嘴
             let mut mb = PathBuilder::new();

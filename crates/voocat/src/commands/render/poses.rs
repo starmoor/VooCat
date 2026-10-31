@@ -6,7 +6,9 @@ use whisker_core::{
     behavior::{
         ActionPayload, Behavior, GroomStyle, MicroId, sample_preview_dizzy, sample_preview_pose,
     },
-    pose::{BodyMode, Collar, Emotion, LandingSurface, Pose, Prop},
+    pose::{
+        BodyMode, Collar, Emotion, LandingSurface, Pose, PoseVariant, Prop, sample_pose_variant,
+    },
 };
 
 /// 供 `voocat render --pose <名> --frames N` 使用的默认采样总时长（秒）。
@@ -15,9 +17,12 @@ pub(super) fn default_span_secs(name: &str) -> f32 {
         "walk" => 0.85,
         "chase" => 0.60,
         "stretch" => 2.2,
+        "stretch-bow" => PoseVariant::StretchBow.default_span_secs(),
+        "sleep-loaf" => PoseVariant::SleepLoaf.default_span_secs(),
         "pounce" => 0.80,
         "groom" | "groom-hind" => 2.8,
         "yawn" => 1.4,
+        "yawn-big" => PoseVariant::YawnBig.default_span_secs(),
         "struggle" => 1.1,
         "window-peek" => 2.0,
         "type" => 0.90,
@@ -375,6 +380,17 @@ pub(super) fn named_pose(name: &str, t_sec: Option<f32>) -> io::Result<Pose> {
             p.collar = Collar::FishTag;
             p
         }
+        "stretch-bow" | "sleep-loaf" | "yawn-big" => {
+            let variant = match name {
+                "stretch-bow" => PoseVariant::StretchBow,
+                "sleep-loaf" => PoseVariant::SleepLoaf,
+                _ => PoseVariant::YawnBig,
+            };
+            sample_pose_variant(
+                variant,
+                t_sec.unwrap_or_else(|| variant.default_preview_t()),
+            )
+        }
         "eat" | "drink" | "yarn" | "scratch" => {
             let kind = interactive_prop_kind(name).expect("已匹配互动道具");
             whisker_core::stage_prop::sample_interactive_prop(kind, t_sec.unwrap_or(0.45)).0
@@ -383,7 +399,7 @@ pub(super) fn named_pose(name: &str, t_sec: Option<f32>) -> io::Result<Pose> {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!(
-                    "未知姿态 {other}，可用：idle blink walk look flip squash cover peek window-peek sit lie call calling stretch pounce drag held drop chase type knead eat drink yarn scratch panic panic-run landing landing-window collar struggle groom groom-hind yawn dizzy depart depart-bed depart-box"
+                    "未知姿态 {other}，可用：idle blink walk look flip squash cover peek window-peek sit lie sleep-loaf call calling stretch stretch-bow pounce drag held drop chase type knead eat drink yarn scratch panic panic-run landing landing-window collar struggle groom groom-hind yawn yawn-big dizzy depart depart-bed depart-box"
                 ),
             ));
         }
@@ -468,5 +484,15 @@ mod tests {
             core_dizzy.dizzy_phase,
             "dizzy.dizzy_phase",
         );
+
+        for (name, variant) in [
+            ("stretch-bow", PoseVariant::StretchBow),
+            ("sleep-loaf", PoseVariant::SleepLoaf),
+            ("yawn-big", PoseVariant::YawnBig),
+        ] {
+            let got = named_pose(name, None).unwrap();
+            let want = sample_pose_variant(variant, variant.default_preview_t());
+            assert_eq!(got, want, "{name}");
+        }
     }
 }

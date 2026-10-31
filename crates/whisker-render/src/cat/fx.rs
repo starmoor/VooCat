@@ -312,14 +312,36 @@ fn four_point_star(cx: f32, cy: f32, r_out: f32, r_in: f32, tilt: f32) -> Option
 
 /// 连续张嘴（供打哈欠及后续进食/喵叫/轻惊共用）：柔和猫唇上沿、深玫瑰红口腔、内卷粉舌与微露小虎牙。
 pub(super) fn draw_open_mouth(cv: &mut Canvas, open: f32, look: &Look, head_t: Transform) {
+    draw_open_mouth_with_tongue(cv, open, 0.0, look, head_t);
+}
+
+/// 连续张嘴并按需叠加卷出下唇的大哈欠粉舌；仅在大幅张嘴（`open > 0.50`）且 `tongue_out > 0.05` 时生效，避免影响喝水/咀嚼/普通哈欠。
+pub(super) fn draw_open_mouth_with_tongue(
+    cv: &mut Canvas,
+    open: f32,
+    tongue_out: f32,
+    look: &Look,
+    head_t: Transform,
+) {
     let o = open.clamp(0.0, 1.0);
     if o <= 0.08 {
         return;
     }
+    let curl = if tongue_out > 0.05 && o > 0.50 {
+        (((tongue_out - 0.05) / 0.95) * ((o - 0.50) / 0.35)).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     let cx = 134.0;
     let top_y = 83.4;
-    let rx = 4.8 + 6.4 * o;
-    let depth = 2.6 + 12.2 * o;
+    let (rx, depth) = if curl > 0.0 {
+        (
+            4.8 + 6.4 * o + 1.2 * curl * o,
+            2.6 + 12.2 * o + 1.4 * curl * o,
+        )
+    } else {
+        (4.8 + 6.4 * o, 2.6 + 12.2 * o)
+    };
     let bot_y = top_y + depth;
     let side_y = top_y + 1.8 + 1.6 * o;
 
@@ -381,6 +403,75 @@ pub(super) fn draw_open_mouth(cv: &mut Canvas, open: f32, look: &Look, head_t: T
         }
     });
     cv.stroke(&mouth, look.outline, 1.75, head_t);
+
+    if curl > 0.05 {
+        let tw = rx * (0.58 + 0.08 * curl);
+        let base_y = bot_y - 3.8;
+        let tip_x = cx + 0.8 * curl;
+        let tip_y = bot_y + 3.0 * curl * o;
+        let mut fill_pb = PathBuilder::new();
+        fill_pb.move_to(cx - tw, base_y);
+        fill_pb.cubic_to(
+            cx - tw * 0.95,
+            tip_y + 0.4,
+            tip_x - tw * 0.55,
+            tip_y + 1.0,
+            tip_x,
+            tip_y,
+        );
+        fill_pb.cubic_to(
+            tip_x + tw * 0.65,
+            tip_y + 0.6,
+            cx + tw * 1.15,
+            tip_y - 0.8,
+            cx + tw,
+            base_y,
+        );
+        fill_pb.close();
+        if let Some(tip_fill) = fill_pb.finish() {
+            cv.fill(&tip_fill, look.pink, head_t);
+            if let Some(hi) = canvas::oval(
+                tip_x - tw * 0.46,
+                tip_y - 3.2 * curl,
+                tip_x + tw * 0.46,
+                tip_y - 0.8 * curl,
+            ) {
+                cv.fill(&hi, rgba(0xFF_C4_C8, (190.0 * curl) as u8), head_t);
+            }
+            let mut crease = PathBuilder::new();
+            crease.move_to(cx, base_y - 1.2);
+            crease.quad_to(
+                cx + 0.5 * curl,
+                (base_y + tip_y) * 0.5,
+                tip_x - 0.2,
+                tip_y - 1.4,
+            );
+            if let Some(c) = crease.finish() {
+                cv.stroke(&c, rgb(0xD8_6B_67), 1.0, head_t);
+            }
+        }
+        let mut rim_pb = PathBuilder::new();
+        rim_pb.move_to(cx - tw, base_y + 1.0);
+        rim_pb.cubic_to(
+            cx - tw * 0.95,
+            tip_y + 0.4,
+            tip_x - tw * 0.55,
+            tip_y + 1.0,
+            tip_x,
+            tip_y,
+        );
+        rim_pb.cubic_to(
+            tip_x + tw * 0.65,
+            tip_y + 0.6,
+            cx + tw * 1.15,
+            tip_y - 0.8,
+            cx + tw,
+            base_y + 1.0,
+        );
+        if let Some(rim) = rim_pb.finish() {
+            cv.stroke(&rim, look.outline, 1.45, head_t);
+        }
+    }
 }
 
 /// 趴着睡着时头上飘三串 z。

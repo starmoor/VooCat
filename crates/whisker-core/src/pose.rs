@@ -374,6 +374,146 @@ pub(crate) fn groom_lick_cycle(
     }
 }
 
+/// `ID-40` / `ID-39` 前趴拜佛式伸懒腰变体总时长（毫秒）。
+pub const STRETCH_BOW_MS: u64 = 1600;
+/// `ID-40` / `ID-39` 后仰卷舌大哈欠变体总时长（毫秒）。
+pub const YAWN_BIG_MS: u64 = 1600;
+
+/// 高频动作的第二姿态变体（纯姿态层，供 `voocat render` 预览与后续状态机随机变体池复用）。
+/// 暂放于已公开的 `pose` 模块以避开 `behavior.rs` 并发文件锁，待解锁后可由 `behavior` 重导出。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PoseVariant {
+    /// 前趴拜佛式伸懒腰：前爪远伸贴地、肩低臀高、尾微翘微卷。
+    StretchBow,
+    /// 揣手母鸡蹲打盹：前爪收于胸下、身体紧凑微圆、眯眼缓呼吸、尾轻贴身侧。
+    SleepLoaf,
+    /// 后仰卷舌大哈欠：微抬头、双耳轻后折、大幅张嘴配卷舌与微翘尾尖。
+    YawnBig,
+}
+
+impl PoseVariant {
+    /// 预览多帧条带默认采样总时长（秒）。
+    pub const fn default_span_secs(self) -> f32 {
+        match self {
+            PoseVariant::StretchBow => 1.6,
+            PoseVariant::SleepLoaf => 3.2,
+            PoseVariant::YawnBig => 1.6,
+        }
+    }
+
+    /// 单帧代表性预览时刻（秒）。
+    pub const fn default_preview_t(self) -> f32 {
+        match self {
+            PoseVariant::StretchBow => 0.80,
+            PoseVariant::SleepLoaf => 0.80,
+            PoseVariant::YawnBig => 0.80,
+        }
+    }
+}
+
+/// 采样 `ID-40` 高频动作的第二姿态变体；非有限或负时刻按 `0.0` 处理。
+pub fn sample_pose_variant(variant: PoseVariant, t_sec: f32) -> Pose {
+    use std::f32::consts::{PI, TAU};
+    let t = if t_sec.is_finite() {
+        t_sec.max(0.0)
+    } else {
+        0.0
+    };
+    let smooth = |u: f32| {
+        let x = u.clamp(0.0, 1.0);
+        x * x * (3.0 - 2.0 * x)
+    };
+    let mut pose = Pose::default();
+    match variant {
+        PoseVariant::StretchBow => {
+            let k = (t * 1000.0 / STRETCH_BOW_MS as f32).clamp(0.0, 1.0);
+            let (env, mid) = if k < 0.30 {
+                (smooth(k / 0.30), 0.0)
+            } else if k < 0.78 {
+                (1.0, ((k - 0.30) / 0.48 * PI).sin())
+            } else {
+                (1.0 - smooth((k - 0.78) / 0.22), 0.0)
+            };
+            let tremble = (t * 26.0).sin() * 0.45 * mid;
+            pose.mode = BodyMode::Stand;
+            pose.emotion = Emotion::Happy;
+            pose.spine_arch = -0.82 * env;
+            pose.body_tilt = 21.0 * env;
+            pose.body_squash = 1.0 - 0.06 * env;
+            pose.body_dx = -14.0 * env + tremble * 0.5;
+            pose.body_dy = 7.5 * env + tremble * 0.3;
+            // 头部略后收微抬，让远伸贴地的双前爪清楚露在胸口前方，呈典型拜佛伸懒腰。
+            pose.head_dx = -5.5 * env;
+            pose.head_dy = 10.0 * env + tremble * 0.25;
+            pose.head_tilt = -10.0 * env;
+            pose.ear_l = -10.0 * env;
+            pose.ear_r = 8.0 * env;
+            pose.leg_dx = [46.0 * env, 37.0 * env, -12.0 * env, -8.0 * env];
+            pose.tail_lift = 32.0 * env;
+            pose.tail_wag = (28.0 + 6.0 * (t * 2.8).sin()) * env;
+            pose.eye_open = 1.0 - 0.92 * env;
+            pose.paw_spread = 0.85 * env;
+            pose.blush = 0.5 + 0.18 * env;
+            pose.fur_puff = 0.32 * env;
+        }
+        PoseVariant::SleepLoaf => {
+            let breath = (t * TAU / 3.8).sin();
+            pose.mode = BodyMode::Lie;
+            pose.emotion = Emotion::Sleepy;
+            pose.prop = Prop::None;
+            pose.body_dx = -10.0;
+            pose.body_dy = breath * 0.8;
+            pose.body_squash = 1.08 + 0.03 * breath;
+            pose.spine_arch = 0.50 + 0.05 * breath;
+            pose.head_dx = -16.0;
+            pose.head_dy = 4.8 + breath * 0.5;
+            pose.head_tilt = -2.5 + breath * 0.8;
+            pose.ear_l = -12.0;
+            pose.ear_r = 12.0;
+            pose.leg_dx = [-18.0, -18.0, 10.0, 10.0];
+            pose.leg_lift = [2.2, 2.2, 0.0, 0.0];
+            pose.tail_wag = (t * 0.9).sin() * 3.0;
+            // 柔和弯月闭眼（< 0.12），呼吸全程保持安稳打盹神态；严格 fur_puff <= 0.50 避免炸毛毛刺。
+            pose.eye_open = 0.07 + 0.015 * breath;
+            pose.pupil_scale = 0.82;
+            pose.blush = 0.62;
+            pose.fur_puff = 0.44;
+        }
+        PoseVariant::YawnBig => {
+            let k = (t * 1000.0 / YAWN_BIG_MS as f32).clamp(0.0, 1.0);
+            let (env, mid) = if k < 0.28 {
+                (smooth(k / 0.28), 0.0)
+            } else if k < 0.72 {
+                (1.0, ((k - 0.28) / 0.44 * PI).sin())
+            } else {
+                (1.0 - smooth((k - 0.72) / 0.28), 0.0)
+            };
+            let tremble = (t * 28.0).sin() * 0.6 * mid;
+            pose.mode = BodyMode::Sit;
+            pose.emotion = Emotion::Sleepy;
+            pose.body_dx = -4.0 * env;
+            pose.body_dy = 2.0 * env;
+            pose.body_squash = 1.0;
+            pose.spine_arch = 0.24 * env;
+            pose.body_tilt = -4.0 * env;
+            pose.head_dx = -2.5 * env;
+            pose.head_dy = 4.5 * env + tremble * 0.3;
+            pose.head_tilt = -14.0 * env + tremble;
+            pose.ear_l = -26.0 * env;
+            pose.ear_r = 22.0 * env;
+            pose.eye_open = 1.0 - env;
+            pose.mouth_open = (0.94 * env + 0.06 * mid).clamp(0.0, 1.0);
+            pose.tongue_out = (0.92 * env + 0.08 * mid).clamp(0.0, 1.0);
+            pose.paw_spread = 0.72 * env;
+            pose.tail_lift = -10.0 * env;
+            pose.tail_wag = (16.0 + 4.0 * mid) * env;
+            pose.blush = 0.5 + 0.16 * env;
+            pose.fur_puff = 0.28 * env;
+        }
+    }
+    pose
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

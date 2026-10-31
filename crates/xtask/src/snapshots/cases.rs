@@ -156,7 +156,7 @@ pub(super) const CASES: &[SnapshotCase] = &[
         name: "pounce",
         render_args: &["--pose", "pounce", "--t", "0.45"],
     },
-    // 决策 #12：三档发言气泡（需点击确认提醒气泡）
+    // 决策 #12：三档发言气泡（需点击确认提醒气泡与可点击互动气泡）
     SnapshotCase {
         name: "bubble-ack",
         render_args: &[
@@ -167,5 +167,29 @@ pub(super) const CASES: &[SnapshotCase] = &[
             "--bubble-kind",
             "ack",
         ],
+    },
+    SnapshotCase {
+        name: "bubble-interactive",
+        render_args: &[
+            "--pose",
+            "sit",
+            "--say",
+            "刚才去哪玩啦？点我聊聊",
+            "--bubble-kind",
+            "interactive",
+        ],
+    },
+    // ID-40 / ID-39：高频动作第二姿态变体（前趴拜佛伸懒腰、揣手母鸡蹲、后仰卷舌大哈欠）
+    SnapshotCase {
+        name: "stretch-bow",
+        render_args: &["--pose", "stretch-bow", "--t", "0.80"],
+    },
+    SnapshotCase {
+        name: "sleep-loaf",
+        render_args: &["--pose", "sleep-loaf", "--t", "0.80"],
+    },
+    SnapshotCase {
+        name: "yawn-big",
+        render_args: &["--pose", "yawn-big", "--t", "0.80"],
     },
 ];
