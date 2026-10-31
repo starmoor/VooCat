@@ -200,6 +200,7 @@ fn apply_patch_persists_llm_volume_autostart_and_reminders() {
         wander: WanderFrequency::Off,
         do_not_disturb: true,
         gaze_mode: GazeMode::Cursor,
+        data_dir: None,
         add_reminders: vec![NewReminder {
             text: "喝口水".into(),
             every_minutes: 45,
@@ -238,13 +239,68 @@ fn apply_patch_persists_llm_volume_autostart_and_reminders() {
     assert_eq!(rems[0].every_ms, 45 * 60_000);
     assert_eq!(rems[0].from.as_deref(), Some("09:00"));
 
-    let view = build_view(&dirs, &platform, &outcome.settings, "cat-1");
+    let exe_dir = dirs.home.join("exe");
+    std::fs::create_dir_all(&exe_dir).unwrap();
+    let view = build_view_with_env(
+        &dirs,
+        &platform,
+        &outcome.settings,
+        "cat-1",
+        Some(&exe_dir),
+        false,
+        true,
+    );
     assert!(view.llm_has_key);
     assert!(view.autostart);
     assert_eq!(view.volume, 55);
     assert_eq!(view.wander, WanderFrequency::Off);
+    assert_eq!(view.data_dir, dirs.home.to_string_lossy());
+    assert!(!view.data_dir_overridden);
+    assert!(view.data_dir_writable);
+    assert_eq!(view.pending_data_dir, None);
     assert_eq!(view.reminders.len(), 1);
     assert_eq!(view.instances.len(), 1);
+
+    // 切换数据目录仅更新指针文件，并在重启前通过 pending_data_dir 反映；环境变量覆盖时拒绝写入。
+    let next_data = dirs.home.join("next-data");
+    let mut dir_patch = patch.clone();
+    dir_patch.add_reminders.clear();
+    dir_patch.remove_reminder_ids.clear();
+    dir_patch.data_dir = Some(next_data.to_string_lossy().into_owned());
+    let env_out = apply_patch_with_env(
+        &dirs,
+        &platform,
+        &outcome.settings,
+        &dir_patch,
+        Some(&exe_dir),
+        true,
+    );
+    assert!(!env_out.warnings.is_empty());
+    assert!(!AppDirs::pointer_file_path(&exe_dir).exists());
+
+    let dir_out = apply_patch_with_env(
+        &dirs,
+        &platform,
+        &outcome.settings,
+        &dir_patch,
+        Some(&exe_dir),
+        false,
+    );
+    assert!(dir_out.warnings.is_empty(), "{:?}", dir_out.warnings);
+    let view_after = build_view_with_env(
+        &dirs,
+        &platform,
+        &outcome.settings,
+        "cat-1",
+        Some(&exe_dir),
+        false,
+        true,
+    );
+    assert_eq!(
+        view_after.pending_data_dir.as_deref(),
+        Some(next_data.to_string_lossy().as_ref())
+    );
+
     // 磁盘 settings.toml 损坏时应隔离留证并沿用内存中的 current.window_terrain，而非重置为 true。
     std::fs::write(path(&dirs), "volume = not_a_toml_value").unwrap();
     let current = AppSettings {

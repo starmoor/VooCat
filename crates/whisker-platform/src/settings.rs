@@ -34,6 +34,14 @@ pub struct SettingsView {
     pub wander: WanderFrequency,
     pub do_not_disturb: bool,
     pub gaze_mode: GazeMode,
+    /// 当前运行生效的数据根目录路径（只读展示与「打开文件夹」目标）。
+    pub data_dir: String,
+    /// 是否因非空 `VOOCAT_HOME` 环境变量覆盖而禁用更改按钮。
+    pub data_dir_overridden: bool,
+    /// 程序目录是否可写（不可写时禁用更改按钮）。
+    pub data_dir_writable: bool,
+    /// 已写入指针文件但待下次重启生效的新数据目录（与当前不同时非空）。
+    pub pending_data_dir: Option<String>,
     pub reminders: Vec<ReminderView>,
     pub instances: Vec<InstanceView>,
 }
@@ -62,6 +70,8 @@ pub struct SettingsPatch {
     pub wander: WanderFrequency,
     pub do_not_disturb: bool,
     pub gaze_mode: GazeMode,
+    /// `Some` 时更新程序旁 `data-dir.txt` 指针文件（下次重启生效，不搬移运行中目录）。
+    pub data_dir: Option<String>,
     pub add_reminders: Vec<NewReminder>,
     pub remove_reminder_ids: Vec<String>,
     pub start_new_instance: bool,
@@ -85,6 +95,7 @@ impl std::fmt::Debug for SettingsPatch {
             .field("wander", &self.wander)
             .field("do_not_disturb", &self.do_not_disturb)
             .field("gaze_mode", &self.gaze_mode)
+            .field("data_dir", &self.data_dir)
             .field("add_reminders", &self.add_reminders)
             .field("remove_reminder_ids", &self.remove_reminder_ids)
             .field("start_new_instance", &self.start_new_instance)

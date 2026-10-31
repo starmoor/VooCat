@@ -17,8 +17,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, GA_ROOTOWNER, GetAncestor, IDCANCEL, IDOK, IsDialogMessageW,
     IsWindow, IsWindowVisible, MSG, SW_HIDE, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER,
     SendMessageW, SetForegroundWindow, SetWindowPos, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE,
-    WNDCLASS_STYLES, WS_CAPTION, WS_CLIPCHILDREN, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPED,
-    WS_SYSMENU, WS_THICKFRAME,
+    WM_MOUSEWHEEL, WNDCLASS_STYLES, WS_CAPTION, WS_CLIPCHILDREN, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_OVERLAPPED, WS_SYSMENU, WS_THICKFRAME,
 };
 use windows::core::PCWSTR;
 
@@ -182,6 +182,8 @@ pub(super) struct DebugWindow {
     pub min_outer_h: i32,
     pub max_outer_h: i32,
     pub scroll_pos: i32,
+    pub wheel_rem: i32,
+    pane_cache: Option<paint::PaneBgCache>,
 }
 
 impl Drop for DebugWindow {
@@ -243,11 +245,15 @@ pub(crate) fn is_dialog_message(msg: &mut MSG) -> bool {
         return false;
     }
     let hwnd = HWND(raw as *mut core::ffi::c_void);
-    // SAFETY: 先确认句柄有效且可见，再转发对话框导航消息。
+    // SAFETY: 先确认句柄有效且可见，优先按光标位置路由滚轮，再转发对话框导航消息。
     unsafe {
-        IsWindow(Some(hwnd)).as_bool()
-            && IsWindowVisible(hwnd).as_bool()
-            && IsDialogMessageW(hwnd, msg).as_bool()
+        if !IsWindow(Some(hwnd)).as_bool() || !IsWindowVisible(hwnd).as_bool() {
+            return false;
+        }
+        if msg.message == WM_MOUSEWHEEL {
+            return scroll::intercept_wheel(hwnd, msg);
+        }
+        IsDialogMessageW(hwnd, msg).as_bool()
     }
 }
 
@@ -261,6 +267,7 @@ pub fn toggle() -> io::Result<()> {
                 win.visible = !win.visible;
                 if !win.visible {
                     win.dirty = [false; NUM_EDITS];
+                    win.wheel_rem = 0;
                 }
                 return Some((win.hwnd, win.visible));
             }
@@ -463,6 +470,8 @@ pub(super) unsafe fn rebuild_for_dpi(hwnd: HWND, new_dpi: i32, suggested: RECT) 
             w.min_outer_h = min_outer_h;
             w.max_outer_h = max_outer_h;
             w.scroll_pos = 0;
+            w.wheel_rem = 0;
+            w.pane_cache = None;
             w.dirty = prev_dirty;
             w.last_feedback_seq = None;
             w.last_log_seq = None;
@@ -564,6 +573,8 @@ fn create_window() -> io::Result<DebugWindow> {
             min_outer_h,
             max_outer_h,
             scroll_pos: 0,
+            wheel_rem: 0,
+            pane_cache: None,
         })
     }
 }

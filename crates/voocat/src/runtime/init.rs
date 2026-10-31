@@ -17,7 +17,10 @@ pub(super) fn bootstrap(opts: RunOptions) -> io::Result<Boot> {
             format!("id 只能含小写字母、数字与连字符：{}", opts.id),
         ));
     }
-    let dirs = AppDirs::detect()?;
+    // 启动早期先解析数据根目录并执行一次性旧目录迁移，确保字体（如 PingFang.ttc）在 UI 初始化前就位。
+    let resolved = AppDirs::resolve()?;
+    let migration = crate::data_dir::migrate_if_needed(&resolved);
+    let dirs = resolved.dirs.clone();
     dirs.ensure()?;
     let clock = Clock::new();
     let platform: Arc<dyn Platform> = Arc::from(crate::commands::default_platform());
@@ -29,6 +32,7 @@ pub(super) fn bootstrap(opts: RunOptions) -> io::Result<Boot> {
         local_day(platform.as_ref(), clock.unix()).dashed()
     ));
     let mut logger = Logger::to_file(LogLevel::Info, &log_path)?;
+    crate::data_dir::log_startup(&mut logger, &resolved, &migration);
     if cleanup.total() > 0 {
         logger.info(
             "run",
