@@ -177,6 +177,21 @@ fn second_pose_variants_render_unclipped_and_distinct_from_base() {
             PoseVariant::YawnBig,
             sample_preview_pose(Behavior::Yawn, ActionPayload::None, 0.70, 0.0, 1400, None),
         ),
+        (
+            "pet-nuzzle",
+            PoseVariant::PetNuzzle,
+            sample_preview_pose(Behavior::Nuzzle, ActionPayload::None, 0.65, 0.0, 0, None),
+        ),
+        (
+            "knead-bliss",
+            PoseVariant::KneadBliss,
+            sample_preview_pose(Behavior::Knead, ActionPayload::None, 0.80, 2.72, 0, None),
+        ),
+        (
+            "watch-crouch",
+            PoseVariant::WatchCrouch,
+            sample_preview_pose(Behavior::Watch, ActionPayload::None, 0.55, 0.0, 0, None),
+        ),
     ];
     for (name, variant, base_pose) in cases {
         let span = variant.default_span_secs();

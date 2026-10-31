@@ -372,14 +372,40 @@ mod tests {
         assert!(yawn_big.tongue_out >= 0.85);
         assert_eq!(yawn_base.tongue_out, 0.0);
 
-        for v in [
-            PoseVariant::StretchBow,
-            PoseVariant::SleepLoaf,
-            PoseVariant::YawnBig,
-        ] {
-            let from_nan = sample_pose_variant(v, f32::NAN);
-            let from_zero = sample_pose_variant(v, 0.0);
-            assert_eq!(from_nan, from_zero);
+        let nuzzle_base =
+            sample_preview_pose(Behavior::Nuzzle, ActionPayload::None, 0.65, 0.0, 0, None);
+        let pet_nuzzle = sample_pose_variant(PoseVariant::PetNuzzle, 0.65);
+        assert_eq!(pet_nuzzle.mode, BodyMode::Sit);
+        assert_ne!(pet_nuzzle.mode, nuzzle_base.mode);
+        assert!(pet_nuzzle.eye_open < 0.12 && pet_nuzzle.blush > 0.8);
+
+        let knead_base =
+            sample_preview_pose(Behavior::Knead, ActionPayload::None, 0.60, 2.0, 0, None);
+        let knead_bliss = sample_pose_variant(PoseVariant::KneadBliss, 0.60);
+        assert_eq!(knead_bliss.prop, Prop::Blanket);
+        assert!(knead_bliss.eye_open < 0.12 && knead_bliss.eye_open < knead_base.eye_open);
+        assert!(knead_bliss.paw_lift[0] > 6.0);
+
+        let watch_base =
+            sample_preview_pose(Behavior::Watch, ActionPayload::None, 0.55, 0.0, 0, None);
+        let watch_crouch = sample_pose_variant(PoseVariant::WatchCrouch, 0.55);
+        assert_eq!(watch_crouch.mode, BodyMode::Stand);
+        assert_ne!(watch_crouch.mode, watch_base.mode);
+        assert!(watch_crouch.pupil_scale > watch_base.pupil_scale);
+        assert!(watch_crouch.body_squash < 0.85 && watch_crouch.leg_dx[0] < 0.0);
+
+        for v in PoseVariant::ALL {
+            assert_eq!(
+                sample_pose_variant(v, f32::NAN),
+                sample_pose_variant(v, 0.0)
+            );
+            assert_eq!(sample_pose_variant(v, -2.5), sample_pose_variant(v, 0.0));
+            for step in 0..=8 {
+                let t = v.default_span_secs() * (step as f32) / 8.0;
+                let p = sample_pose_variant(v, t);
+                assert_eq!(p, p.sanitized(), "{v:?} t={t} 应满足合法数值范围");
+                assert!(p.body_dx.is_finite() && p.head_tilt.is_finite());
+            }
         }
     }
 }
