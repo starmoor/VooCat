@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 73 | 24308 | `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 102 | 36093 | `lib.rs` |
+| `voocat` | `crates/voocat/src/` | 73 | 24334 | `main.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 103 | 36291 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 7 | 2245 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 23 | 6983 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 9 | 1052 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 40 | 12117 | `lib.rs` |
-| `whisker-render` | `crates/whisker-render/src/` | 30 | 10808 | `lib.rs` |
-| `xtask` | `crates/xtask/src/` | 12 | 3414 | `main.rs` |
-| **合计** | - | **296** | **97020** | - |
+| `whisker-render` | `crates/whisker-render/src/` | 30 | 10960 | `lib.rs` |
+| `xtask` | `crates/xtask/src/` | 12 | 3438 | `main.rs` |
+| **合计** | - | **297** | **97420** | - |
 
 ## 源码索引
 
-### voocat（73 个文件，24308 行）
+### voocat（73 个文件，24334 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -42,7 +42,7 @@
 | `commands/pack/tests.rs` | mod 导入导出命令的单元测试，覆盖并发锁、回滚、覆盖与通知归类。 | 429 |
 | `commands/reminder.rs` | reminder：手动定时提醒的增删查。改完提醒正在跑的实例重读一遍，没在跑也不报错。 | 314 |
 | `commands/render.rs` | render：headless 把猫画成 PNG。不建窗口，SSH 会话里也能验渲染结果。 | 535 |
-| `commands/render/poses.rs` | `voocat render --pose` 的命名姿态表与多帧条带时长约定，核心动作直接复用 `whisker_core::behavior::sample_preview_pose`。 | 472 |
+| `commands/render/poses.rs` | `voocat render --pose` 的命名姿态表与多帧条带时长约定，核心动作直接复用 `whisker_core::behavior::sample_preview_pose`。 | 498 |
 | `commands/selftest.rs` | selftest：headless 自检，不建窗口。每项检查有名字、结果与细节，`--json` 给 AI 读。 | 150 |
 | `commands/settings.rs` | `voocat settings show\|set`：查看或修改音量、静音、漫步频率、窗顶地形、开机自启与大模型配置，并通知运行中的实例热重载。 | 232 |
 | `commands/usage.rs` | usage：读某一天的使用记录并汇总。默认今天。没有记录的日子按零算，不报错。 | 157 |
@@ -99,7 +99,7 @@
 | `settings/tests.rs` | 应用设置持久化、默认值回退、损坏隔离与 `apply_patch` 字段保留单元测试。 | 265 |
 | `usage_log.rs` | 使用记录的落盘与读回：按天一个 JSONL 文件，每行一个焦点时段。只有传感器中枢往里写。 | 326 |
 
-### whisker-core（102 个文件，36093 行）
+### whisker-core（103 个文件，36291 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -132,7 +132,8 @@
 | `behavior/pass.rs` | 遇高窗穿行实验模式：定义穿行/遮挡样式枚举与地面窗后穿行状态规划、跟踪和取消。 | 586 |
 | `behavior/peek.rs` | 窗后与屏幕边缘探头动作：在地面障碍窗或屏幕左右边缘触发躲藏、三段式滑入探头/停留/退回、姿态合成与调试直触。 | 577 |
 | `behavior/physical.rs` | 行为层的物理强制态（被拎起 `Held`、下落 `Drop`、跳跃 `Jump`）入口、支撑辅助与捂眼期间物理步进。 | 233 |
-| `behavior/poses.rs` | 行为状态机除发呆（`Idle`）外各行为的帧姿态合成。 | 592 |
+| `behavior/poses.rs` | 行为状态机除发呆（`Idle`）外各行为的帧姿态合成与预览采样入口。 | 385 |
+| `behavior/poses/actions.rs` | 高频复合行为的帧姿态合成辅助（扑跃、伸懒腰、舔毛、打哈欠、踩奶与下跳视差测距）。 | 265 |
 | `behavior/select.rs` | 行为层的同帧仲裁、待办请求消费、睡眠计划编排与加权自主调度。 | 596 |
 | `behavior/spec.rs` | 行为与动作的静态规格表、优先级、打断策略、身体通道位掩码与视线覆盖定义。 | 544 |
 | `behavior/spec_tests.rs` | 行为层 R9b 契约规格、计划队列、待办过期与全屏安静模式的单元测试。 | 146 |
@@ -162,7 +163,7 @@
 | `paths.rs` | 目录约定。环境变量 `VOOCAT_HOME` 可整体改道，测试与便携模式靠它。 | 153 |
 | `perceive.rs` | 感知状态机：把传感器事件攒成“现在是什么情况”。光标、输入活跃度、焦点时段、在场状态、电源。 | 541 |
 | `perceive/tests.rs` | 感知状态机：把传感器事件攒成“现在是什么情况”的单元测试。 | 477 |
-| `pose.rs` | Pose：猫的全部可动参数。动画就是随时间改这些数，画法只读它们。 | 426 |
+| `pose.rs` | Pose：猫的全部可动参数。动画就是随时间改这些数，画法只读它们。 | 566 |
 | `rig.rs` | 2D 主动布娃娃骨骼系统（Active Ragdoll）与惯性融合混合器，含 2-Bone IK 四肢与弹簧过渡。 | 357 |
 | `rig/blender.rs` | 2D 骨骼惯性融合混合器 `RigBlender` 与弹簧阻尼积分器。 | 579 |
 | `rig/ik.rs` | 2D 骨骼的 2-Bone 解析逆运动学（IK）、四肢与尾巴构建及几何插值辅助函数。 | 327 |
@@ -315,7 +316,7 @@
 | `window/pump.rs` | 宠物窗口的 Win32 消息过程、高精度帧定时器、消息泵与线程本地收件箱。 | 307 |
 | `window/surface.rs` | 宠物窗口的 Win32 窗口类注册、DIB 位图创建与 `Surface` trait 实现。 | 115 |
 
-### whisker-render（30 个文件，10808 行）
+### whisker-render（30 个文件，10960 行）
 
 > 路径前缀：`crates/whisker-render/src/`
 
@@ -327,10 +328,10 @@
 | `canvas/tests.rs` | 矢量画布缩放、裁剪与像素遮罩压暗的单元测试。 | 159 |
 | `cat.rs` | 默认猫的程序化骨骼画法。坐标是 192×192 的逻辑画布，猫朝右，朝左时整体镜像。 | 391 |
 | `cat/body.rs` | 默认猫的躯干包络、关节四肢、肉垫与四节点尾巴绘制。 | 431 |
-| `cat/breed_tests.rs` | 品种毛色图鉴、体型视觉缩放与年龄成长外观的零裁切与像素可区分测试。 | 147 |
+| `cat/breed_tests.rs` | 品种毛色图鉴、体型视觉缩放与年龄成长外观的零裁切与像素可区分测试。 | 206 |
 | `cat/coat.rs` | 品种毛色花纹绘制：为 8 种猫咪品种提供多类花纹与老年猫眉吻银霜细节。 | 309 |
-| `cat/fx.rs` | 默认猫的地面扬尘、项圈、晕眩漩涡眼/星环与连续张嘴绘制。 | 403 |
-| `cat/head.rs` | 默认猫的头部轮廓、双耳、捂眼肉垫、睡着符号与面部表情绘制。 | 587 |
+| `cat/fx.rs` | 默认猫的地面扬尘、项圈、晕眩漩涡眼/星环与连续张嘴绘制。 | 494 |
+| `cat/head.rs` | 默认猫的头部轮廓、双耳、捂眼肉垫、睡着符号与面部表情绘制。 | 589 |
 | `cat/panic.rs` | 惊恐炸毛剪影的背/腹/头顶毛刺、狂奔风火轮残影与惊呼面部特效绘制。 | 240 |
 | `cat/tests.rs` | 默认猫画法的单元测试。 | 585 |
 | `cat/turn.rs` | 连续 2.5D 错峰转身渲染：在头/躯干/尾偏航过渡期间以正面饱满轮廓衔接左右镜像稳态，避免过零瞬切。 | 589 |
@@ -352,7 +353,7 @@
 | `ui/primitives.rs` | macOS 15 风格 UI 基础矢量图元：柔和多层投影、外扩镂空投影、分组卡片、细分隔线、输入框描边与勾选符号。 | 195 |
 | `ui/tests.rs` | Windows 专属 UI 主题、控件渲染与弹出菜单排版单元测试（可在 macOS 离线执行）。 | 408 |
 
-### xtask（12 个文件，3414 行）
+### xtask（12 个文件，3438 行）
 
 > 路径前缀：`crates/xtask/src/`
 
@@ -365,7 +366,7 @@
 | `lint/tests.rs` | `xtask lint` 静态红线校验单元测试：覆盖全部 7 项规则的通过/拦截分支与词法边界。 | 254 |
 | `render.rs` | 内置资源摘要提取与 `docs/FILE_INDEX.md` Markdown 索引渲染。 | 277 |
 | `snapshots.rs` | 渲染视觉回归快照：批量调用 `voocat render` 生成代表性姿态帧，与基线 PNG 逐像素对比并输出差异掩码。 | 336 |
-| `snapshots/cases.rs` | 渲染视觉回归快照清单：覆盖基础站/坐/卧、R9e、R9f、头晕、气泡与探头裁剪等代表性帧。 | 171 |
+| `snapshots/cases.rs` | 渲染视觉回归快照清单：覆盖基础站/坐/卧、R9e、R9f、头晕、气泡与探头裁剪等代表性帧。 | 195 |
 | `snapshots/diff.rs` | 渲染快照逐像素差异统计、阈值判定与高亮差异掩码图生成。 | 110 |
 | `snapshots/png.rs` | 纯标准库 8 位 PNG 编解码器（支持 RFC 1951 DEFLATE 解压、PNG 滤波还原与无损存储块编码）。 | 558 |
 | `snapshots/tests.rs` | `xtask snapshots` 离线确定性单元测试：覆盖 PNG 编解码、像素差异判定、掩码生成与 CLI 参数校验。 | 152 |
