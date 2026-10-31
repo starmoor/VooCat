@@ -77,7 +77,8 @@ impl World {
         self.last_tick_at = Some(now);
         self.last_tick = now;
         let facing_left = self.anim.facing_left();
-        let depart = DepartState::new(now, reason.to_string(), facing_left);
+        let theme = crate::depart::DepartTheme::pick(self.behavior.local_hour(), self.seed ^ now.0);
+        let depart = DepartState::with_theme(now, reason.to_string(), facing_left, theme);
         self.stage_prop.set_direct(depart.stage_prop());
         self.depart = Some(depart);
         self.rig_blender.reset();

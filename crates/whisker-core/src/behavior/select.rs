@@ -356,7 +356,7 @@ impl BehaviorState {
         };
 
         let phase = self.day_phase();
-        let cfac = |a| super::modulate::circadian_action_factor(a, phase);
+        let cfac = |a| super::modulate::sleep_action_factor(a, ctx.needs.fatigue, phase);
         let variety = |b: Behavior| -> f32 {
             if ctx.use_fixed_action_weights {
                 1.0
@@ -519,7 +519,7 @@ impl BehaviorState {
             StepFail::Abort,
         );
         let sleep_step = PlanStep::new(Behavior::Sleep, ActionPayload::None, StepFail::Abort);
-        let yawn_pct = super::modulate::circadian_sleep_yawn_pct(self.day_phase());
+        let yawn_pct = super::modulate::sleep_yawn_pct(ctx.needs.fatigue, self.day_phase());
         let insert_yawn = ctx.needs.fatigue >= 75.0 || (self.next_rand() % 100) < yawn_pct;
 
         let sleep_in_place = |this: &mut Self, yawn: bool, step: PlanStep| {

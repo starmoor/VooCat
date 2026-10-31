@@ -430,5 +430,9 @@ fn catch_up_advances_stats_as_sleep() {
         elapsed_ms: 4 * 3_600_000,
     });
     assert!(w.needs().hunger > before, "睡四小时也会饿");
-    assert_eq!(w.needs().fatigue, 0.0);
+    let fatigue = w.needs().fatigue;
+    assert!(
+        fatigue > 0.0 && fatigue < 8.0,
+        "腺苷指数清除四小时后应显著下降并保留合理余量: {fatigue}"
+    );
 }

@@ -114,7 +114,9 @@ impl BehaviorState {
 
         let deadline = match next {
             Behavior::Sleep => {
-                self.sleep_budget_ms = SLEEP_MAX_MS / 2 + self.next_rand() % (SLEEP_MAX_MS / 2);
+                let r = self.next_rand();
+                self.sleep_budget_ms =
+                    modulate::roll_sleep_budget_ms(r, ctx.needs.fatigue, self.day_phase());
                 self.awake_ms = 0;
                 // 仅在地面入睡时更新窝；站在窗顶原地补觉不覆写 `self.nest`（见 TERRAIN_AND_JUMP.md §5.4）。
                 if ctx.support.is_none_or(|s| s.is_work_floor()) {

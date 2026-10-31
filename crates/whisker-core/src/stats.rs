@@ -184,6 +184,45 @@ const SLEEPING: &[RateRule] = &[
 
 /// 积分的最大步长。
 const MAX_STEP_MS: u64 = 5 * 60 * 1000;
+const ADENOSINE_ASYMPTOTE: f64 = 100.0;
+const ADENOSINE_WAKE_RATE_PER_HOUR: f64 = 0.095;
+const ADENOSINE_SLEEP_TAU_HOURS: f64 = 3.2;
+
+/// 腺苷（Process S）疲劳积累与睡眠清除的昼夜相位倍率。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AdenosineRates {
+    /// 清醒期间腺苷饱和积累倍率（默认 `1.0`，非有限值回退 `1.0`，钳制到 `[0.2, 4.0]`）。
+    pub awake_mult: f32,
+    /// 睡眠期间腺苷指数清除倍率（默认 `1.0`，非有限值回退 `1.0`，钳制到 `[0.2, 4.0]`）。
+    pub sleep_mult: f32,
+}
+
+impl AdenosineRates {
+    pub const NEUTRAL: Self = Self {
+        awake_mult: 1.0,
+        sleep_mult: 1.0,
+    };
+
+    fn sanitized(self) -> Self {
+        let fix = |v: f32| {
+            if v.is_finite() {
+                v.clamp(0.2, 4.0)
+            } else {
+                1.0
+            }
+        };
+        Self {
+            awake_mult: fix(self.awake_mult),
+            sleep_mult: fix(self.sleep_mult),
+        }
+    }
+}
+
+impl Default for AdenosineRates {
+    fn default() -> Self {
+        Self::NEUTRAL
+    }
+}
 
 /// 每个实例的基因，缩放对应变量的变化速度。1 是普通。
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -325,6 +364,42 @@ impl Stats {
             let step = remaining.min(MAX_STEP_MS);
             remaining -= step;
             self.step(state, step);
+        }
+    }
+
+    /// 按人类腺苷（Process S）机制推进 `dt_ms`：其余六项沿用既定速率，疲劳改为清醒饱和指数积累、
+    /// 睡眠指数清除（保留合理余量），并由 `rates` 注入昼夜相位倍率。
+    pub fn advance_adenosine(&mut self, state: BodyState, dt_ms: u64, rates: AdenosineRates) {
+        let rates = rates.sanitized();
+        let energy = if self.genes.energy.is_finite() {
+            f64::from(self.genes.energy.max(0.0))
+        } else {
+            1.0
+        };
+        let mut remaining = dt_ms.min(366 * 86_400_000);
+        while remaining > 0 {
+            let step = remaining.min(MAX_STEP_MS);
+            remaining -= step;
+            let before_fatigue = f64::from(self.get(Stat::Fatigue));
+            let before_weight = f64::from(self.get(Stat::Weight));
+            self.step(state, step);
+            let hours = step as f64 / 3_600_000.0;
+            let next_fatigue = match state {
+                BodyState::Awake => {
+                    let weight_mult = (1.0 + 0.5 * (before_weight - 50.0) / 50.0).clamp(0.5, 2.0);
+                    let r = ADENOSINE_WAKE_RATE_PER_HOUR
+                        * weight_mult
+                        * energy
+                        * f64::from(rates.awake_mult);
+                    ADENOSINE_ASYMPTOTE
+                        - (ADENOSINE_ASYMPTOTE - before_fatigue).max(0.0) * (-r * hours).exp()
+                }
+                BodyState::Sleeping => {
+                    let r = (energy * f64::from(rates.sleep_mult)) / ADENOSINE_SLEEP_TAU_HOURS;
+                    before_fatigue * (-r * hours).exp()
+                }
+            };
+            self.set(Stat::Fatigue, next_fatigue as f32);
         }
     }
 
