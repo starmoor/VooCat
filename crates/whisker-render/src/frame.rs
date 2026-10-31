@@ -152,15 +152,12 @@ impl Frame {
         }
     }
 
-    /// 还原普通 alpha 并编码为 PNG 字节流，供截图与命令行导出使用。
+    /// 编码为 PNG 字节流（`tiny_skia::Pixmap::encode_png` 内部会自动还原普通 alpha），供截图与命令行导出使用。
     pub fn encode_png(&self) -> std::io::Result<Vec<u8>> {
         let size = tiny_skia::IntSize::from_wh(self.width, self.height)
             .ok_or_else(|| std::io::Error::other("画面尺寸非法"))?;
         let pixmap = tiny_skia::Pixmap::from_vec(self.rgba.clone(), size)
             .ok_or_else(|| std::io::Error::other("画面尺寸非法"))?;
-        let straight = pixmap.take_demultiplied();
-        let pixmap = tiny_skia::Pixmap::from_vec(straight, size)
-            .ok_or_else(|| std::io::Error::other("画面还原失败"))?;
         pixmap
             .encode_png()
             .map_err(|e| std::io::Error::other(format!("PNG 编码失败：{e}")))
@@ -279,5 +276,31 @@ mod tests {
         assert_eq!(sd.opaque_bounds, Some([0, 0, 0, 0]));
         assert_eq!(sd.opaque_pixels, 1);
         assert_eq!(sd.total_pixels, 6);
+    }
+
+    #[test]
+    fn encode_png_does_not_double_demultiply_translucent_pixels() {
+        // 对应普通 alpha (20, 24, 30, 61) 与 (200, 184, 162, 116) 的预乘字节。
+        let frame = Frame {
+            width: 2,
+            height: 1,
+            rgba: vec![5, 6, 7, 61, 91, 84, 74, 116],
+        };
+        let png = frame.encode_png().expect("编码半透明帧失败");
+        let decoded = tiny_skia::Pixmap::decode_png(&png).expect("解码 PNG 失败");
+        for (got, want) in decoded.data().iter().zip(&frame.rgba) {
+            assert!(
+                got.abs_diff(*want) <= 1,
+                "预乘往返漂移：got={got}, want={want}"
+            );
+        }
+        let straight = decoded.take_demultiplied();
+        let expected_straight = [20u8, 24, 30, 61, 200, 184, 162, 116];
+        for (got, want) in straight.iter().zip(&expected_straight) {
+            assert!(
+                got.abs_diff(*want) <= 3,
+                "疑似二次解预乘泛白：got={got}, want={want}"
+            );
+        }
     }
 }

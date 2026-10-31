@@ -452,7 +452,10 @@ mod head_tests {
         }
         assert_eq!(w.behavior(), Behavior::Sleep, "{:?}", w.needs());
         let lying = w.head_center();
-        assert_eq!(lying.x - standing.x, 142 - 129);
+        assert_eq!(
+            lying.x - standing.x,
+            (crate::pose::HEAD_CENTER_LIE.0 - crate::pose::HEAD_CENTER.0) as i32
+        );
         assert_eq!(lying.y - standing.y, 88 - 69);
     }
 }

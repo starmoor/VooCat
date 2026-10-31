@@ -157,3 +157,25 @@ fn shadow_pixel_rect_tints_only_opaque_pixels_and_keeps_premultiplied() {
     assert_eq!(overlap.pixmap.data()[3], 61, "重叠矩形不应二次压暗");
     assert_eq!(overlap.pixmap.data()[7], 61);
 }
+
+#[test]
+fn outlined_union_translucent_has_no_overlap_seam() {
+    let mut cv = Canvas::new(40, 40, 1.0).unwrap();
+    let a = rounded_rect(4.0, 4.0, 26.0, 26.0, 0.0).unwrap();
+    let b = rounded_rect(14.0, 14.0, 36.0, 36.0, 0.0).unwrap();
+    let fill = Color::from_rgba8(255, 252, 244, 246);
+    let outline = Color::from_rgba8(74, 51, 36, 255);
+    cv.outlined_union(&[&a, &b], fill, outline, 2.0, Transform::identity());
+    let px = |x: usize, y: usize| -> [u8; 4] {
+        let i = (y * 40 + x) * 4;
+        cv.pixmap.data()[i..i + 4].try_into().unwrap()
+    };
+    let single = px(8, 8);
+    let overlap = px(20, 20);
+    let inner_edge = px(14, 20);
+    assert_eq!(single[3], 246);
+    assert_eq!(overlap, single, "重叠区不应叠色");
+    assert_eq!(inner_edge, single, "内部交界不应透出描边");
+    assert_eq!(px(3, 10)[3], 255, "外描边应保持不透明");
+    assert!(cv.scratch.is_some(), "应归还暂存层复用");
+}

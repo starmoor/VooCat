@@ -246,6 +246,9 @@ pub(super) fn draw_raised_thigh_stripes(
     look: &Look,
     body_t: Transform,
 ) {
+    if !matches!(look.pattern, CoatPattern::Tabby | CoatPattern::ClassicTabby) {
+        return;
+    }
     let h = leg.hip;
     let k = leg.knee;
     let (nx, ny) = perp_unit(h, k);
