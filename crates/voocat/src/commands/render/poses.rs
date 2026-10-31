@@ -23,6 +23,9 @@ pub(super) fn default_span_secs(name: &str) -> f32 {
         "groom" | "groom-hind" => 2.8,
         "yawn" => 1.4,
         "yawn-big" => PoseVariant::YawnBig.default_span_secs(),
+        "pet-nuzzle" => PoseVariant::PetNuzzle.default_span_secs(),
+        "knead-bliss" => PoseVariant::KneadBliss.default_span_secs(),
+        "watch-crouch" => PoseVariant::WatchCrouch.default_span_secs(),
         "struggle" => 1.1,
         "window-peek" => 2.0,
         "type" => 0.90,
@@ -380,11 +383,15 @@ pub(super) fn named_pose(name: &str, t_sec: Option<f32>) -> io::Result<Pose> {
             p.collar = Collar::FishTag;
             p
         }
-        "stretch-bow" | "sleep-loaf" | "yawn-big" => {
+        "stretch-bow" | "sleep-loaf" | "yawn-big" | "pet-nuzzle" | "knead-bliss"
+        | "watch-crouch" => {
             let variant = match name {
                 "stretch-bow" => PoseVariant::StretchBow,
                 "sleep-loaf" => PoseVariant::SleepLoaf,
-                _ => PoseVariant::YawnBig,
+                "yawn-big" => PoseVariant::YawnBig,
+                "pet-nuzzle" => PoseVariant::PetNuzzle,
+                "knead-bliss" => PoseVariant::KneadBliss,
+                _ => PoseVariant::WatchCrouch,
             };
             sample_pose_variant(
                 variant,
@@ -399,7 +406,7 @@ pub(super) fn named_pose(name: &str, t_sec: Option<f32>) -> io::Result<Pose> {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!(
-                    "未知姿态 {other}，可用：idle blink walk look flip squash cover peek window-peek sit lie sleep-loaf call calling stretch stretch-bow pounce drag held drop chase type knead eat drink yarn scratch panic panic-run landing landing-window collar struggle groom groom-hind yawn yawn-big dizzy depart depart-bed depart-box"
+                    "未知姿态 {other}，可用：idle blink walk look flip squash cover peek window-peek sit lie sleep-loaf call calling stretch stretch-bow pounce drag held drop chase watch-crouch type knead knead-bliss pet-nuzzle eat drink yarn scratch panic panic-run landing landing-window collar struggle groom groom-hind yawn yawn-big dizzy depart depart-bed depart-box"
                 ),
             ));
         }
@@ -489,6 +496,9 @@ mod tests {
             ("stretch-bow", PoseVariant::StretchBow),
             ("sleep-loaf", PoseVariant::SleepLoaf),
             ("yawn-big", PoseVariant::YawnBig),
+            ("pet-nuzzle", PoseVariant::PetNuzzle),
+            ("knead-bliss", PoseVariant::KneadBliss),
+            ("watch-crouch", PoseVariant::WatchCrouch),
         ] {
             let got = named_pose(name, None).unwrap();
             let want = sample_pose_variant(variant, variant.default_preview_t());

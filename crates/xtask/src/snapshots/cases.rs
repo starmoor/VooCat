@@ -192,4 +192,17 @@ pub(super) const CASES: &[SnapshotCase] = &[
         name: "yawn-big",
         render_args: &["--pose", "yawn-big", "--t", "0.80"],
     },
+    // ID-40 / ID-39：高频互动第二姿态变体（仰脸轻飞机耳蹭手、闭眼深踩奶、伏低翘臀盯鼠）
+    SnapshotCase {
+        name: "pet-nuzzle",
+        render_args: &["--pose", "pet-nuzzle", "--t", "0.65"],
+    },
+    SnapshotCase {
+        name: "knead-bliss",
+        render_args: &["--pose", "knead-bliss", "--t", "0.60"],
+    },
+    SnapshotCase {
+        name: "watch-crouch",
+        render_args: &["--pose", "watch-crouch", "--t", "0.55"],
+    },
 ];
