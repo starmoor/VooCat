@@ -96,6 +96,12 @@ pub struct Pose {
     pub fur_puff: f32,
     /// 脊柱弓背/塌腰程度（-1.0 塌腰压低胸口蓄力/伸懒腰，+1.0 弓背耸肩）。
     pub spine_arch: f32,
+    /// 脊柱动态拉伸（0.0 正常，1.0 拉长至 ~1.45× 并体积守恒收细，负值 -0.35..0.0 蓄力压实变宽）。
+    pub spine_stretch: f32,
+    /// 四肢动态伸长（0.0 正常，1.0 伸长至 ~1.40×，用于扑跃腾空、窜逃、伸懒腰、高跳够窗）。
+    pub limb_stretch: f32,
+    /// 脖颈动态拉长（0.0 正常，1.0 前伸拉长，用于窜出、探头、惊吓瞬间）。
+    pub neck_stretch: f32,
     /// 躯干俯仰角，单位度（正值前倾，负值后仰）。
     pub body_tilt: f32,
     /// 被拎起悬空的布娃娃放松程度（0 正常受力，1 完全悬空垂腿）。
@@ -203,6 +209,9 @@ impl Default for Pose {
             pupil_scale: 1.0,
             fur_puff: 0.0,
             spine_arch: 0.0,
+            spine_stretch: 0.0,
+            limb_stretch: 0.0,
+            neck_stretch: 0.0,
             body_tilt: 0.0,
             dangle: 0.0,
             ground_alpha: 0.0,
@@ -257,6 +266,9 @@ impl Pose {
         self.pupil_scale = fix(self.pupil_scale, fallback.pupil_scale);
         self.fur_puff = fix(self.fur_puff, fallback.fur_puff);
         self.spine_arch = fix(self.spine_arch, fallback.spine_arch);
+        self.spine_stretch = fix(self.spine_stretch, fallback.spine_stretch);
+        self.limb_stretch = fix(self.limb_stretch, fallback.limb_stretch);
+        self.neck_stretch = fix(self.neck_stretch, fallback.neck_stretch);
         self.body_tilt = fix(self.body_tilt, fallback.body_tilt);
         self.dangle = fix(self.dangle, fallback.dangle);
         self.ground_alpha = fix(self.ground_alpha, fallback.ground_alpha);
@@ -301,6 +313,9 @@ impl Pose {
         self.pupil_scale = clamp(self.pupil_scale, 0.28, 1.4);
         self.fur_puff = clamp(self.fur_puff, 0.0, 1.0);
         self.spine_arch = clamp(self.spine_arch, -1.0, 1.0);
+        self.spine_stretch = clamp(self.spine_stretch, -0.35, 1.0);
+        self.limb_stretch = clamp(self.limb_stretch, 0.0, 1.0);
+        self.neck_stretch = clamp(self.neck_stretch, 0.0, 1.0);
         self.body_tilt = clamp(self.body_tilt, -35.0, 35.0);
         self.dangle = clamp(self.dangle, 0.0, 1.0);
         self.ground_alpha = clamp(self.ground_alpha, 0.0, 1.0);
@@ -495,5 +510,30 @@ mod tests {
                 assert_eq!(p.sanitized(), p, "{variant:?} step={step} 不应发生偏移");
             }
         }
+    }
+
+    #[test]
+    fn sanitize_clamps_stretch_fields() {
+        let p = Pose {
+            spine_stretch: 3.0,
+            limb_stretch: -2.0,
+            neck_stretch: f32::NAN,
+            ..Pose::default()
+        }
+        .sanitized();
+        assert_eq!(p.spine_stretch, 1.0);
+        assert_eq!(p.limb_stretch, 0.0);
+        assert_eq!(p.neck_stretch, 0.0);
+
+        let compressed = Pose {
+            spine_stretch: -1.5,
+            limb_stretch: 2.5,
+            neck_stretch: 2.5,
+            ..Pose::default()
+        }
+        .sanitized();
+        assert_eq!(compressed.spine_stretch, -0.35);
+        assert_eq!(compressed.limb_stretch, 1.0);
+        assert_eq!(compressed.neck_stretch, 1.0);
     }
 }

@@ -46,6 +46,9 @@ pub struct RigPose {
     pub body_squash: f32,
     pub torso_belly_drop: f32,
     pub torso_back_arch: f32,
+    pub spine_stretch: f32,
+    pub limb_stretch: f32,
+    pub neck_stretch: f32,
     pub sit_blend: f32,
     pub lie_blend: f32,
     pub dangle: f32,
@@ -132,13 +135,14 @@ impl RigPose {
             sit_b,
             lie_b,
         ) = match p.mode {
+            // 站姿四肢基准长度温和增加 ~11%（抬高骨盆/腹部并微抬胸颈），保持躯干饱满与 192×192 零裁切。
             BodyMode::Stand => (
-                [64.0, 108.0],
-                [110.0, 104.0],
-                [118.0, 92.0],
-                [HEAD_CENTER.0, HEAD_CENTER.1],
-                134.0,
-                77.0,
+                [64.0, 104.0],
+                [110.0, 100.5],
+                [118.0, 89.5],
+                [HEAD_CENTER.0, HEAD_CENTER.1 - 1.0],
+                129.5,
+                74.5,
                 0.0,
                 0.0,
             ),
@@ -163,6 +167,28 @@ impl RigPose {
                 1.0,
             ),
         };
+
+        // 脊柱动态拉伸（~1.45×）与体积守恒（拉长收细、压实变宽），叠加脖颈前伸。
+        if p.spine_stretch.abs() > 1e-4 {
+            let spine_len = (1.0 + 0.45 * p.spine_stretch).max(0.65);
+            let vol_y = 1.0 / spine_len.sqrt();
+            let span_x = f32::max(chest[0] - pelvis[0], 28.0);
+            let delta_x = span_x * 0.45 * p.spine_stretch;
+            pelvis[0] -= delta_x * 0.56;
+            chest[0] += delta_x * 0.44;
+            neck[0] += delta_x * 0.44;
+            head[0] += delta_x * 0.44;
+            let mid_y = (back_arch + belly_drop) * 0.5;
+            let half_h = (belly_drop - back_arch) * 0.5 * vol_y;
+            back_arch = mid_y - half_h;
+            belly_drop = (mid_y + half_h).min(GROUND);
+        }
+        if p.neck_stretch > 1e-4 {
+            neck[0] += 3.0 * p.neck_stretch;
+            neck[1] -= 2.2 * p.neck_stretch;
+            head[0] += 6.5 * p.neck_stretch;
+            head[1] -= 5.0 * p.neck_stretch;
+        }
 
         // 脊柱弓背（>0）与塌腰压低前胸（<0，用于伸懒腰/蓄力扑）
         let arch = p.spine_arch;
@@ -258,6 +284,11 @@ impl RigPose {
         // 尾巴四节点
         let tail = build_tail(&p, squash_pt);
 
+        // 高拉长「窜（Dart）」区间：双耳气动紧贴脑后。
+        let dart = dart_intensity_of(p.spine_stretch, p.limb_stretch);
+        let ear_l = p.ear_l + (-32.0 - p.ear_l) * dart;
+        let ear_r = p.ear_r + (-24.0 - p.ear_r) * dart;
+
         Self {
             pelvis,
             chest,
@@ -269,13 +300,16 @@ impl RigPose {
                 + (belly_drop - BODY_PIVOT.1) * p.body_squash
                 + p.body_dy,
             torso_back_arch: BODY_PIVOT.1 + (back_arch - BODY_PIVOT.1) * p.body_squash + p.body_dy,
+            spine_stretch: p.spine_stretch,
+            limb_stretch: p.limb_stretch,
+            neck_stretch: p.neck_stretch,
             sit_blend: sit_b * (1.0 - d),
             lie_blend: lie_b * (1.0 - d),
             dangle: d,
             legs,
             tail,
-            ear_l: p.ear_l,
-            ear_r: p.ear_r,
+            ear_l,
+            ear_r,
             eye_open: p.eye_open,
             eye_l: p.eye_l,
             eye_r: p.eye_r,
@@ -351,6 +385,16 @@ impl RigPose {
         let x = CANVAS * 0.5 + (self.head[0] - CANVAS * 0.5) * self.head_yaw;
         (x, self.head[1])
     }
+
+    /// 高拉长「窜（Dart）」视觉强度（0.0..=1.0），驱动耳贴脑后、直尾拖后与速度线。
+    pub fn dart_intensity(&self) -> f32 {
+        dart_intensity_of(self.spine_stretch, self.limb_stretch)
+    }
+}
+
+pub(crate) fn dart_intensity_of(spine_stretch: f32, limb_stretch: f32) -> f32 {
+    let combined = spine_stretch.max(0.0) * 0.6 + limb_stretch.max(0.0) * 0.4;
+    ((combined - 0.35) / 0.65).clamp(0.0, 1.0)
 }
 
 #[cfg(test)]

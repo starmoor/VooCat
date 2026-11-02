@@ -175,6 +175,8 @@ pub fn draw_onboard_layer(
                 let t = props::Tag {
                     engrave: tag.engrave,
                     tilt: tag.tilt,
+                    erase: 1.0,
+                    dimmed: tag.dimmed,
                 };
                 props::draw_tag(cv, look, t, &tag.name, font, (SCENE_SIZE.0 / 2.0, 52.0));
             }
@@ -218,7 +220,26 @@ fn draw_package(cv: &mut Canvas, look: &Look, pkg: &PackageVisual, font: Option<
         .flatten()
         .map(|f| (f, "喵星寄"));
     let note = pkg.note.as_deref().zip(font).map(|(text, f)| (f, text));
-    props::draw_package(cv, look, p, label, note, (pkg.offset_x, CAT_TOP));
+    // 第三幕背景盒子（猫后偏左放置）适度缩放到 0.80 并按含翻板的完整宽度钳制横坐标，
+    // 确保盒子与翻板在 192×288 画布内完整显示，左侧与底部均零裁切。
+    let scale = if !pkg.in_front_of_cat && pkg.offset_x.abs() > 1.0 {
+        0.80
+    } else {
+        1.0
+    };
+    let open = if pkg.open.is_finite() {
+        pkg.open.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let scaled_half_w = (69.0 + 21.0 * open) * scale;
+    let max_shift = (SCENE_SIZE.0 * 0.5 - 3.0 - scaled_half_w).max(0.0);
+    let offset_x = if pkg.offset_x.is_finite() {
+        pkg.offset_x.clamp(-max_shift, max_shift)
+    } else {
+        0.0
+    };
+    props::draw_package_scaled(cv, look, p, label, note, (offset_x, CAT_TOP), scale);
 }
 
 fn draw_stage_prop(

@@ -16,6 +16,7 @@ pub(super) fn default_span_secs(name: &str) -> f32 {
     match name {
         "walk" => 0.85,
         "chase" => 0.60,
+        "dart" => 0.45,
         "stretch" => 2.2,
         "stretch-bow" => PoseVariant::StretchBow.default_span_secs(),
         "sleep-loaf" => PoseVariant::SleepLoaf.default_span_secs(),
@@ -404,6 +405,37 @@ pub(super) fn named_pose(name: &str, t_sec: Option<f32>) -> io::Result<Pose> {
                 t_sec.unwrap_or_else(|| variant.default_preview_t()),
             )
         }
+        "dart" => {
+            let phase = t_sec.map_or(0.0, |s| (s.max(0.0) * 14.0).sin());
+            Pose {
+                mode: BodyMode::Stand,
+                spine_stretch: 0.92,
+                limb_stretch: 0.95,
+                neck_stretch: 0.85,
+                spine_arch: -0.14,
+                body_tilt: 7.5,
+                body_squash: 1.06,
+                body_dy: -5.5 + phase * 2.0,
+                head_dx: 3.5,
+                head_dy: 1.5,
+                head_tilt: -3.5,
+                leg_dx: [
+                    12.0 + phase * 3.0,
+                    9.0 - phase * 2.5,
+                    -12.5 - phase * 3.0,
+                    -9.5 + phase * 2.5,
+                ],
+                leg_lift: [7.0, 4.0, 8.0, 5.0],
+                tail_lift: -6.0,
+                tail_wag: 8.0 * phase,
+                eye_open: 1.0,
+                pupil_scale: 1.28,
+                paw_spread: 0.65,
+                landing_dust: 0.55,
+                ground_alpha: 0.72,
+                ..Pose::default()
+            }
+        }
         "eat" | "drink" | "yarn" | "scratch" => {
             let kind = interactive_prop_kind(name).expect("已匹配互动道具");
             whisker_core::stage_prop::sample_interactive_prop(kind, t_sec.unwrap_or(0.45)).0
@@ -412,7 +444,7 @@ pub(super) fn named_pose(name: &str, t_sec: Option<f32>) -> io::Result<Pose> {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!(
-                    "未知姿态 {other}，可用：idle blink walk look flip squash cover peek window-peek sit lie sleep-loaf call calling stretch stretch-bow pounce drag held held-long drop chase watch-crouch greet-blink type type-sleepy knead knead-bliss pet-nuzzle eat drink yarn scratch panic panic-run landing landing-window collar struggle groom groom-hind yawn yawn-big dizzy depart depart-bed depart-box"
+                    "未知姿态 {other}，可用：idle blink walk look flip squash cover peek window-peek sit lie sleep-loaf call calling stretch stretch-bow pounce drag held held-long drop chase dart watch-crouch greet-blink type type-sleepy knead knead-bliss pet-nuzzle eat drink yarn scratch panic panic-run landing landing-window collar struggle groom groom-hind yawn yawn-big dizzy depart depart-bed depart-box"
                 ),
             ));
         }

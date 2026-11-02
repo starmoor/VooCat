@@ -23,6 +23,9 @@ pub(super) struct RigVel {
     pub(super) body_squash: f32,
     pub(super) torso_belly_drop: f32,
     pub(super) torso_back_arch: f32,
+    pub(super) spine_stretch: f32,
+    pub(super) limb_stretch: f32,
+    pub(super) neck_stretch: f32,
     pub(super) sit_blend: f32,
     pub(super) lie_blend: f32,
     pub(super) dangle: f32,
@@ -98,6 +101,30 @@ pub(super) fn integrate_body_and_limbs(
         g.w_body,
         dt,
     );
+    spring1(
+        &mut cur.spine_stretch,
+        &mut vel.spine_stretch,
+        target.spine_stretch,
+        g.w_body,
+        dt,
+    );
+    cur.spine_stretch = cur.spine_stretch.clamp(-0.35, 1.0);
+    spring1(
+        &mut cur.limb_stretch,
+        &mut vel.limb_stretch,
+        target.limb_stretch,
+        g.w_limb,
+        dt,
+    );
+    cur.limb_stretch = cur.limb_stretch.clamp(0.0, 1.0);
+    spring1(
+        &mut cur.neck_stretch,
+        &mut vel.neck_stretch,
+        target.neck_stretch,
+        g.w_head,
+        dt,
+    );
+    cur.neck_stretch = cur.neck_stretch.clamp(0.0, 1.0);
     spring1(
         &mut cur.sit_blend,
         &mut vel.sit_blend,
