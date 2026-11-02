@@ -130,7 +130,8 @@ impl Client {
             .build()
             .into();
         let quick_agent: Agent = base_config(proxy)
-            .timeout_global(Some(Duration::from_secs(30)))
+            .timeout_global(Some(Duration::from_secs(30).min(stream_time)))
+            .timeout_per_read(Some(read_timeout))
             .build()
             .into();
         Client {

@@ -9,13 +9,13 @@
 |---|---|---:|---:|---|
 | `voocat` | `crates/voocat/src/` | 78 | 26265 | `main.rs` |
 | `whisker-core` | `crates/whisker-core/src/` | 105 | 37203 | `lib.rs` |
-| `whisker-llm` | `crates/whisker-llm/src/` | 8 | 2544 | `lib.rs` |
+| `whisker-llm` | `crates/whisker-llm/src/` | 8 | 2545 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 23 | 7127 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 9 | 1063 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 41 | 12830 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 34 | 11843 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 12 | 3464 | `main.rs` |
-| **合计** | - | **310** | **102339** | - |
+| **合计** | - | **310** | **102340** | - |
 
 ## 源码索引
 
@@ -216,14 +216,14 @@
 | `world/tests/window_pass_dead_end.rs` | 窗后穿行无出口死胡同集群、默认值、退出露出与副窗跟踪的集成测试。 | 458 |
 | `world/tick.rs` | `World` 的单拍推进：更新开箱、捂眼、行为、朝向、注视、落地特效与骨骼惯性混合。 | 212 |
 
-### whisker-llm（8 个文件，2544 行）
+### whisker-llm（8 个文件，2545 行）
 
 > 路径前缀：`crates/whisker-llm/src/`
 
 | 文件 | 职责 | 行数 |
 |---|---|---:|
 | `lib.rs` | 大模型接入：OpenAI 兼容的 chat/completions，流式，带工具调用。预设 DeepSeek 与 GLM 两家。 | 11 |
-| `client.rs` | HTTP 客户端：发请求，读流，把增量交给回调。阻塞式，放在工作线程上跑。 | 517 |
+| `client.rs` | HTTP 客户端：发请求，读流，把增量交给回调。阻塞式，放在工作线程上跑。 | 518 |
 | `client/anthropic.rs` | Anthropic Messages API 适配：把通用消息/工具定义转成 `/v1/messages` 请求体，并解析流式 SSE 与非流式 JSON 响应。 | 388 |
 | `client/redact_tests.rs` | 错误正文先脱敏后截断与 URL 凭据脱敏的纯函数单元测试（不依赖回环网络）。 | 123 |
 | `client/tests.rs` | HTTP 客户端的测试：一段段假流，加上本机回环上的假服务。都不碰外网。 | 592 |
