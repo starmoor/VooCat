@@ -262,6 +262,7 @@ impl World {
     }
 
     /// 探头或窗后穿行时返回遮挡猫身体的窗口屏幕矩形（兼容旧访问器）。
+    #[cfg(test)]
     pub fn peek_occluder_rect(&self) -> Option<Rect> {
         self.window_occluder().map(|o| o.rect)
     }

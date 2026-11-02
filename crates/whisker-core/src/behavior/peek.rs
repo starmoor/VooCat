@@ -160,11 +160,6 @@ impl BehaviorState {
         }
     }
 
-    /// 当前正在探头依赖的窗口句柄（非窗后探头时为 `None`）。
-    pub fn peek_window_id(&self) -> Option<u64> {
-        self.peek_window().and_then(SurfaceId::window_id)
-    }
-
     /// 若当前正处于窗后探头，返回 `(遮挡窗口, 安全退回窗口 X)`。
     pub fn peek_restore_info(&self) -> Option<(SurfaceId, i32)> {
         match self.runner.active.payload {

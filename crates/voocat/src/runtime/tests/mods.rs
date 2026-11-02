@@ -559,3 +559,32 @@ fn a_disabled_mod_leaves_the_brains_tool_table_and_comes_back_after_reload() {
     assert!(app.tool_exists("cranky__fine"));
     clean(&root);
 }
+
+#[test]
+fn mod_speech_and_queue_respect_privacy_and_depart_gates() {
+    let (mut app, _rx) = app(monitors(), Point::new(0, 0), None);
+    let t = app.clock.mono();
+    app.world.handle(Event::PasswordFocus {
+        focused: true,
+        now: t,
+    });
+    app.say_from_mod("保密期排队".into(), "test");
+    assert!(app.world.speech(t).is_none());
+    assert_eq!(app.mods.queued_speech.len(), 1);
+    app.flush_mod_speech();
+    assert_eq!(app.mods.queued_speech.len(), 1);
+
+    app.world.handle(Event::PasswordFocus {
+        focused: false,
+        now: MonoMs(t.0 + 10),
+    });
+    app.world.handle(Event::Menu {
+        item: whisker_core::world::MENU_QUIT,
+        now: MonoMs(t.0 + 20),
+    });
+    assert!(app.world.is_departing());
+    app.say_from_mod("退出期丢弃".into(), "test");
+    assert_eq!(app.mods.queued_speech.len(), 1);
+    app.flush_mod_speech();
+    assert_eq!(app.mods.queued_speech.len(), 1);
+}

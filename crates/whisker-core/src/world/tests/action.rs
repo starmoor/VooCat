@@ -412,4 +412,72 @@ mod r9b_runner_tests {
         assert_ne!(w.behavior(), Behavior::Sleep);
         assert_eq!(w.cover_phase(), CoverPhase::Covering);
     }
+
+    #[test]
+    fn depart_clears_support_and_blocks_observe_jump_walk_debug() {
+        use crate::{
+            behavior::{Behavior, JumpRejectReason},
+            terrain::{BlockingWindow, SurfaceId, enclosing_blocking_window},
+            time::UnixMs,
+        };
+        let mut w = world();
+        let surf = SurfaceId::WindowTop { id: 9, pid: 1 };
+        w.support = Some(surf);
+        w.handle(Event::Menu {
+            item: MENU_QUIT,
+            now: MonoMs(100),
+        });
+        assert!(w.is_departing());
+        assert_eq!(w.support, None);
+        let age_before = w.age_months();
+        let fx = w.handle(Event::Observe {
+            now: UnixMs(10_000),
+            mono: MonoMs(5_000),
+            idle_ms: 0,
+            offset_secs: 0,
+        });
+        assert!(fx.is_empty());
+        assert_eq!(w.age_months(), age_before);
+        w.handle(Event::Windows(vec![super::super::terrain_jump::make_win(
+            9,
+            1,
+            Rect::new(200, 600, 300, 200),
+        )]));
+        assert!(
+            w.handle(Event::WindowTracked {
+                id: 9,
+                state: None,
+                now: MonoMs(5_050),
+            })
+            .is_empty()
+        );
+        assert_eq!(w.support, None);
+        assert_eq!(
+            w.request_jump_direction(true, MonoMs(5_100)),
+            Err(JumpRejectReason::Departing)
+        );
+        assert!(w.request_walk(1, MonoMs(5_200)).is_err());
+        assert!(
+            w.debug_trigger_behavior(Behavior::Stretch, MonoMs(5_300))
+                .is_err()
+        );
+
+        // B-P2-4: enclosing_blocking_window 与输入顺序无关，优先选最宽窗。
+        let narrow = BlockingWindow {
+            id: SurfaceId::WindowTop { id: 1, pid: 1 },
+            rect: Rect::new(200, 800, 100, 200),
+        };
+        let wide = BlockingWindow {
+            id: SurfaceId::WindowTop { id: 2, pid: 1 },
+            rect: Rect::new(100, 800, 300, 200),
+        };
+        assert_eq!(
+            enclosing_blocking_window(&[narrow, wide], 250, 1.0),
+            Some(wide)
+        );
+        assert_eq!(
+            enclosing_blocking_window(&[wide, narrow], 250, 1.0),
+            Some(wide)
+        );
+    }
 }

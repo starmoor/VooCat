@@ -73,6 +73,7 @@ impl World {
         let was_held = self.behavior.is_held();
         self.behavior.cancel_occlusion_in_place(now);
         self.behavior.cancel_physical(now);
+        self.clear_support();
         self.landing_fx_ms = None;
         self.last_tick_at = Some(now);
         self.last_tick = now;

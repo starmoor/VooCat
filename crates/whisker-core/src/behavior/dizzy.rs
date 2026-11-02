@@ -497,6 +497,7 @@ impl BehaviorState {
     ) {
         self.dizzy.advance_active(dt_clamped);
         let eligible = policy != AmbientPolicy::Quiet
+            && !ctx.do_not_disturb
             && ctx.perception.input_available
             && self.allows_cursor_orbit();
         if !eligible {

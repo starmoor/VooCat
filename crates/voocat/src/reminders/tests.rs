@@ -287,3 +287,16 @@ fn the_table_refuses_to_grow_past_the_cap() {
     assert_eq!(load(&path).unwrap().len(), MAX_REMINDERS);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn load_rejects_half_open_time_window() {
+    let path = temp_dir("half_window").with_extension("json");
+    let _ = std::fs::remove_file(&path);
+    let only_from = r#"[{"id":"r1","text":"hi","every_ms":60000,"from":"09:00","to":null}]"#;
+    std::fs::write(&path, only_from).unwrap();
+    assert_eq!(load(&path).unwrap_err().kind(), io::ErrorKind::InvalidData);
+    let only_to = r#"[{"id":"r2","text":"hi","every_ms":60000,"from":null,"to":"18:00"}]"#;
+    std::fs::write(&path, only_to).unwrap();
+    assert_eq!(load(&path).unwrap_err().kind(), io::ErrorKind::InvalidData);
+    let _ = std::fs::remove_file(&path);
+}

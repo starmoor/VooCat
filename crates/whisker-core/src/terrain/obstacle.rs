@@ -59,16 +59,32 @@ pub fn padded_blocker_x(rect: Rect, scale: f32) -> (i32, i32) {
 }
 
 /// 判断 `foot_x` 是否严格落在某个障碍窗外扩区间 `(left, right)` 内（贴边停住不算被包裹）。
+/// 多窗重叠时按最宽窗口优先（同宽再按左边界与窗口 ID）确定性选取，避免依赖输入顺序。
 pub fn enclosing_blocking_window(
     blockers: &[BlockingWindow],
     foot_x: i32,
     scale: f32,
 ) -> Option<BlockingWindow> {
     let s = safe_scale(scale);
-    blockers.iter().copied().find(|b| {
-        let (l, r) = padded_blocker_x(b.rect, s);
-        foot_x > l && foot_x < r
-    })
+    blockers
+        .iter()
+        .copied()
+        .filter(|b| {
+            let (l, r) = padded_blocker_x(b.rect, s);
+            foot_x > l && foot_x < r
+        })
+        .max_by_key(|b| {
+            let (wid, pid) = match b.id {
+                SurfaceId::WindowTop { id, pid } => (id, pid),
+                _ => (0, 0),
+            };
+            (
+                b.rect.w,
+                std::cmp::Reverse(b.rect.x),
+                std::cmp::Reverse(wid),
+                std::cmp::Reverse(pid),
+            )
+        })
 }
 
 /// 查找从 `from_foot_x` 水平移向 `to_foot_x` 时最先碰到的障碍窗及其贴边停驻 `foot_x`。

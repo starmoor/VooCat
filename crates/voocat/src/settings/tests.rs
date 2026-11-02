@@ -215,6 +215,8 @@ fn apply_patch_persists_llm_volume_autostart_and_reminders() {
     assert!(outcome.warnings.is_empty(), "{:?}", outcome.warnings);
     assert!(outcome.llm_changed);
     assert!(outcome.reminders_changed);
+    assert!(!outcome.data_dir_saved);
+    // 设置面板已移除眼神调试开关，patch.gaze_mode 不应覆盖磁盘/既有值。
     assert_eq!(
         load(&dirs).unwrap(),
         AppSettings {
@@ -223,7 +225,7 @@ fn apply_patch_persists_llm_volume_autostart_and_reminders() {
             wander: WanderFrequency::Off,
             window_terrain: false,
             do_not_disturb: true,
-            gaze_mode: GazeMode::Cursor,
+            gaze_mode: GazeMode::Action,
         }
     );
     assert!(platform.autostart_status().unwrap());
@@ -276,6 +278,7 @@ fn apply_patch_persists_llm_volume_autostart_and_reminders() {
         true,
     );
     assert!(!env_out.warnings.is_empty());
+    assert!(!env_out.data_dir_saved);
     assert!(!AppDirs::pointer_file_path(&exe_dir).exists());
 
     let dir_out = apply_patch_with_env(
@@ -287,6 +290,7 @@ fn apply_patch_persists_llm_volume_autostart_and_reminders() {
         false,
     );
     assert!(dir_out.warnings.is_empty(), "{:?}", dir_out.warnings);
+    assert!(dir_out.data_dir_saved);
     let view_after = build_view_with_env(
         &dirs,
         &platform,
@@ -316,6 +320,21 @@ fn apply_patch_persists_llm_volume_autostart_and_reminders() {
         .filter_map(Result::ok)
         .any(|e| e.file_name().to_string_lossy().contains("broken"));
     assert!(has_quarantine, "损坏的 settings.toml 应被隔离备份");
+
+    // 磁盘为 Cursor 时，即使 patch 传 Action 也不得被覆写。
+    save(
+        &dirs,
+        &AppSettings {
+            gaze_mode: GazeMode::Cursor,
+            ..AppSettings::default()
+        },
+    )
+    .unwrap();
+    let mut keep_patch = patch.clone();
+    keep_patch.gaze_mode = GazeMode::Action;
+    let kept = apply_patch(&dirs, &platform, &AppSettings::default(), &keep_patch);
+    assert_eq!(kept.settings.gaze_mode, GazeMode::Cursor);
+    assert_eq!(load(&dirs).unwrap().gaze_mode, GazeMode::Cursor);
 
     let _ = std::fs::remove_dir_all(&dirs.home);
 }

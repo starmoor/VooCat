@@ -398,7 +398,7 @@ pub fn export(id: Option<&str>, opts: &Opts, json: bool) -> io::Result<i32> {
 /// `export` 认过 id 之后的部分，对着 `mods_dir` 干活。拆开来是为了能对着临时目录测。
 pub(crate) fn export_from(mods_dir: &Path, id: &str, opts: &Opts, json: bool) -> io::Result<i32> {
     let dir = mods_dir.join(id);
-    if !dir.is_dir() {
+    if !std::fs::symlink_metadata(&dir).is_ok_and(|m| m.file_type().is_dir()) {
         return Err(io::Error::other(format!(
             "{} 不是一个 mod 目录",
             dir.display()

@@ -49,13 +49,19 @@ pub(super) const MAX_TOOL_CALLS_PER_REPLY: usize = 16;
 /// 控制请求进日志时最多抄这么多字。管道上的一行最长 64 KiB。
 const REQUEST_BRIEF_CHARS: usize = 120;
 
-/// 请求的开头一段，进日志用。
-fn brief(line: &str) -> String {
-    let mut out: String = line.chars().take(REQUEST_BRIEF_CHARS).collect();
-    if line.chars().nth(REQUEST_BRIEF_CHARS).is_some() {
-        out.push('…');
-    }
-    out
+/// 控制请求进日志前脱敏并截断，遮蔽 `sim-call` 的 `key` 字段及常见凭据。
+fn redact_control_line(brain: Option<&brain::Brain>, line: &str) -> String {
+    let masked = match serde_json::from_str::<serde_json::Value>(line) {
+        Ok(mut v)
+            if v.get("cmd").and_then(serde_json::Value::as_str) == Some("sim-call")
+                && v.get("key").is_some() =>
+        {
+            v["key"] = serde_json::Value::String("<redacted>".into());
+            v.to_string()
+        }
+        _ => line.to_string(),
+    };
+    brain::sanitize_log(brain, &masked, REQUEST_BRIEF_CHARS)
 }
 
 impl App {
@@ -191,7 +197,10 @@ impl App {
             {
                 self.logger.warn(
                     "control",
-                    &format!("控制请求已超时放弃，跳过执行：{}", brief(&request.line)),
+                    &format!(
+                        "控制请求已超时放弃，跳过执行：{}",
+                        redact_control_line(self.brain.as_ref(), &request.line)
+                    ),
                 );
                 continue;
             }
@@ -206,7 +215,7 @@ impl App {
                     "control",
                     &format!(
                         "控制请求办完了但没人收回复，命令行那边已经按超时回去：{}",
-                        brief(&request.line)
+                        redact_control_line(self.brain.as_ref(), &request.line)
                     ),
                 );
             }
@@ -220,6 +229,7 @@ impl App {
             && self.world.cover_phase() == CoverPhase::Off
             && !self.world.perception().password_focus
             && !self.world.is_onboarding()
+            && !self.world.is_departing()
     }
 
     /// 执行一个效果。失败会向上传，由主循环决定是忍还是退。
@@ -306,6 +316,8 @@ impl App {
                 }
                 if self.world.cover_phase() != CoverPhase::Off
                     || self.world.perception().password_focus
+                    || self.world.is_onboarding()
+                    || self.world.is_departing()
                 {
                     return Ok(());
                 }
@@ -483,6 +495,16 @@ impl App {
         for w in outcome.warnings {
             self.logger.warn("settings", &w);
         }
+        if outcome.data_dir_saved {
+            self.logger.info("settings", "数据目录已保存，重启后生效");
+            if !self.quick_chat_blocked() {
+                self.world
+                    .say("数据目录已保存，重启后生效", self.clock.mono(), 5000);
+            }
+        } else if patch.data_dir.is_some() && !self.quick_chat_blocked() {
+            self.world
+                .say("数据目录保存失败，请查看日志", self.clock.mono(), 5000);
+        }
         if outcome.llm_changed {
             self.reload_llm();
         }
@@ -496,13 +518,29 @@ impl App {
             self.start_new_instance();
         }
         let mut quit_self = false;
+        let mut peer_ids = Vec::new();
         for stop_id in &patch.stop_instance_ids {
             if stop_id == &self.id {
                 quit_self = true;
-            } else if let Err(e) = crate::instances::stop_instance(self.platform.as_ref(), stop_id)
+            } else {
+                peer_ids.push(stop_id.clone());
+            }
+        }
+        if !peer_ids.is_empty() {
+            let platform = std::sync::Arc::clone(&self.platform);
+            if let Err(e) = std::thread::Builder::new()
+                .name("voocat-stop-peers".into())
+                .spawn(move || {
+                    for stop_id in peer_ids {
+                        if let Err(e) = crate::instances::stop_instance(platform.as_ref(), &stop_id)
+                        {
+                            eprintln!("[voocat/settings] 停止实例 {stop_id} 失败：{e}");
+                        }
+                    }
+                })
             {
                 self.logger
-                    .warn("settings", &format!("停止实例 {stop_id} 失败：{e}"));
+                    .warn("settings", &format!("启动后台停止实例线程失败：{e}"));
             }
         }
         quit_self.then(|| Event::Quit {

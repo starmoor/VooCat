@@ -174,7 +174,13 @@ impl ModHost {
                 if name.starts_with('.') || name == "__MACOSX" {
                     continue;
                 }
-                if path.is_dir() {
+                let Ok(meta) = std::fs::symlink_metadata(&path) else {
+                    continue;
+                };
+                if meta.file_type().is_symlink() {
+                    continue;
+                }
+                if meta.file_type().is_dir() {
                     dirs.push(path);
                 } else if let Some(id) = name.strip_suffix(DISABLED_SUFFIX) {
                     self.paused.push(id.to_string());
@@ -276,6 +282,9 @@ impl ModHost {
                 )
             }
             Source::Disk(dir) => {
+                if !std::fs::symlink_metadata(dir).is_ok_and(|m| m.file_type().is_dir()) {
+                    return Err(format!("{} 不是真实的 mod 目录", dir.display()));
+                }
                 let manifest = crate::manifest::load(dir).map_err(|e| e.to_string())?;
                 let dir_name = file_name(dir);
                 if dir_name != manifest.id {
@@ -396,5 +405,53 @@ fn real_entry(parent: &Path, wanted: &str) -> Result<PathBuf, String> {
             parent.display()
         )),
         (None, None) => Err(format!("{} 里没有 {}", parent.display(), wanted)),
+    }
+}
+
+#[cfg(all(test, unix))]
+mod symlink_tests {
+    use std::path::PathBuf;
+
+    use crate::{HostFns, ModHost};
+
+    fn tmp_root(tag: &str) -> PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("whisker-mod-sym-{tag}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn load_all_and_check_reject_top_level_symlink_dir() {
+        let base = tmp_root("top");
+        let mods = base.join("mods");
+        let outside = base.join("outside");
+        std::fs::create_dir_all(&mods).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(
+            outside.join("mod.toml"),
+            "id = \"sym\"\nname = \"sym\"\nversion = \"0.1.0\"\n",
+        )
+        .unwrap();
+        std::fs::write(outside.join("init.lua"), "").unwrap();
+        let link = mods.join("sym");
+        std::os::unix::fs::symlink(&outside, &link).unwrap();
+
+        use std::rc::Rc;
+
+        let (host, reports) = ModHost::load(
+            mods,
+            Rc::new(HostFns {
+                state: Rc::new(|| serde_json::json!({})),
+                now_ms: Rc::new(|| 0),
+            }),
+        );
+        assert!(reports.is_empty(), "应忽略顶层符号链接：{reports:?}");
+        assert_eq!(host.active_count(), 0);
+
+        let err = ModHost::check(&link).unwrap_err();
+        assert!(err.contains("不是真实的 mod 目录"), "{err}");
+        let _ = std::fs::remove_dir_all(&base);
     }
 }

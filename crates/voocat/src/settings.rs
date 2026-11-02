@@ -260,6 +260,7 @@ pub struct ApplyOutcome {
     pub settings: AppSettings,
     pub llm_changed: bool,
     pub reminders_changed: bool,
+    pub data_dir_saved: bool,
     pub warnings: Vec<String>,
 }
 
@@ -316,7 +317,7 @@ fn apply_patch_with_env(
             wander: patch.wander,
             window_terrain: existing.window_terrain,
             do_not_disturb: patch.do_not_disturb,
-            gaze_mode: patch.gaze_mode,
+            gaze_mode: existing.gaze_mode,
         },
         ..Default::default()
     };
@@ -351,8 +352,9 @@ fn apply_patch_with_env(
                 .warnings
                 .push("当前受环境变量 VOOCAT_HOME 覆盖，未保存自定义数据目录".to_string());
         } else if let Some(exe) = exe_dir {
-            if let Err(e) = crate::data_dir::save_pointer(exe, raw_dir) {
-                outcome.warnings.push(format!("保存数据目录设置失败：{e}"));
+            match crate::data_dir::save_pointer(exe, raw_dir) {
+                Ok(_) => outcome.data_dir_saved = true,
+                Err(e) => outcome.warnings.push(format!("保存数据目录设置失败：{e}")),
             }
         } else {
             outcome

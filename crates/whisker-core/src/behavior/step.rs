@@ -299,7 +299,11 @@ impl BehaviorState {
                 self.runner.active.phase += dt * 18.0;
                 let (new, _) = step_toward(here, target, CHASE_SPEED * scale * dt);
                 let dist_to_cursor = (i64::from(desired_x) - i64::from(here.x)).abs() as f32;
-                if dist_to_cursor <= POUNCE_RANGE * scale {
+                let dy_to_cursor =
+                    (i64::from(cursor.y) - i64::from(head_y(ctx, HEAD_CENTER))).abs() as f32;
+                const POUNCE_RANGE_Y: f32 = 120.0;
+                if dist_to_cursor <= POUNCE_RANGE * scale && dy_to_cursor <= POUNCE_RANGE_Y * scale
+                {
                     (
                         none,
                         StepOutcome::Transition(PlanStep::new(

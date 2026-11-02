@@ -75,6 +75,15 @@ pub fn load(path: &Path) -> io::Result<Vec<ReminderEntry>> {
                 ));
             }
         }
+        if entry.from.is_some() != entry.to.is_some() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!(
+                    "提醒表读不出来：{} 的 from 与 to 必须同时填写或同时省略",
+                    entry.id
+                ),
+            ));
+        }
     }
     Ok(entries)
 }

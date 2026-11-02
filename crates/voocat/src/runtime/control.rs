@@ -214,30 +214,26 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
                 .ok()
                 .flatten()
                 .unwrap_or_else(|| app.world.head_center());
-            let outcome = feed_all(app, Event::DragStart { pos: start })
-                .and_then(|()| {
-                    let (dx, dy) = (i64::from(dx), i64::from(dy));
-                    for i in 1..=10 {
-                        feed_all(
-                            app,
-                            Event::DragDelta {
-                                dx: (dx * i / 10 - dx * (i - 1) / 10) as i32,
-                                dy: (dy * i / 10 - dy * (i - 1) / 10) as i32,
-                            },
-                        )?;
-                    }
-                    Ok(())
-                })
-                .and_then(|()| {
-                    if hold_ms == 0 {
+            let outcome = feed_all(app, Event::DragStart { pos: start }).and_then(|()| {
+                let (dx, dy) = (i64::from(dx), i64::from(dy));
+                for i in 1..=10 {
+                    let step = Event::DragDelta {
+                        dx: (dx * i / 10 - dx * (i - 1) / 10) as i32,
+                        dy: (dy * i / 10 - dy * (i - 1) / 10) as i32,
+                    };
+                    if let Err(e) = feed_all(app, step) {
                         app.pending_drag_release = None;
-                        feed_all(app, Event::DragEnd)
-                    } else {
-                        app.pending_drag_release =
-                            Some(MonoMs(app.clock.mono().0.saturating_add(hold_ms)));
-                        Ok(())
+                        let _ = feed_all(app, Event::DragEnd);
+                        return Err(e);
                     }
-                });
+                }
+                if hold_ms == 0 {
+                    app.pending_drag_release = None;
+                    return feed_all(app, Event::DragEnd);
+                }
+                app.pending_drag_release = Some(MonoMs(app.clock.mono().0.saturating_add(hold_ms)));
+                Ok(())
+            });
             match outcome {
                 Ok(()) if hold_ms > 0 => json!({
                     "ok": true,

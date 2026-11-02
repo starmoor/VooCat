@@ -145,6 +145,17 @@ impl Client {
         provider: &Provider,
         messages: &[Message],
         tools: &[ToolDef],
+        on_event: impl FnMut(StreamEvent) -> bool,
+    ) -> Result<ChatOutcome, LlmError> {
+        self.chat_with_agent(&self.stream_agent, provider, messages, tools, on_event)
+    }
+
+    fn chat_with_agent(
+        &self,
+        agent: &Agent,
+        provider: &Provider,
+        messages: &[Message],
+        tools: &[ToolDef],
         mut on_event: impl FnMut(StreamEvent) -> bool,
     ) -> Result<ChatOutcome, LlmError> {
         let is_anthropic = provider.is_anthropic_endpoint();
@@ -154,8 +165,7 @@ impl Client {
             build_openai_body(provider, messages, tools)
         };
         let key = provider.api_key.as_str();
-        let mut req = self
-            .stream_agent
+        let mut req = agent
             .post(provider.chat_url())
             .header("Authorization", format!("Bearer {key}"))
             .header("Accept", "text/event-stream");
@@ -296,7 +306,13 @@ impl Client {
     /// 最小的一句话测试：能不能连上、key 对不对、模型在不在。
     /// 收到第一片就停，不多花 token。所以 `content` 可能是空的，比如思考模型先吐的是推理。
     pub fn ping(&self, provider: &Provider) -> Result<ChatOutcome, LlmError> {
-        let outcome = self.chat(provider, &[Message::user("回复一个字：好")], &[], |_| false)?;
+        let outcome = self.chat_with_agent(
+            &self.quick_agent,
+            provider,
+            &[Message::user("回复一个字：好")],
+            &[],
+            |_| false,
+        )?;
         ping_ok(outcome, &provider.model)
     }
 }

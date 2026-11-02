@@ -172,11 +172,15 @@ fn password_focus_does_not_wake_a_sleeping_cat() {
     assert_eq!(w.cover_phase(), CoverPhase::Off);
     assert_eq!(w.pose(MonoMs(mono + 100)).cover_eyes, 0.0);
 
-    // 密码框仍聚焦期间如果猫醒了，下一拍立刻补上捂眼。
+    // 密码框仍聚焦期间，菜单照料也不得叫醒睡猫（B-P2-3）。
     w.handle(Event::Menu {
         item: 0,
         now: MonoMs(mono + 150),
     });
+    assert_eq!(w.behavior(), Behavior::Sleep);
+    assert_eq!(w.cover_phase(), CoverPhase::Off);
+    // 若因其他路径醒来，下一拍立刻补上捂眼。
+    w.wake_behavior(MonoMs(mono + 160));
     assert_ne!(w.behavior(), Behavior::Sleep);
     w.handle(Event::Tick {
         now: MonoMs(mono + 200),

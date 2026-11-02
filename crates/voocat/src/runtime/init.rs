@@ -289,6 +289,8 @@ pub(super) fn bootstrap(opts: RunOptions) -> io::Result<Boot> {
         sensors.map(|report| report.input).unwrap_or(false),
     )])?;
     app.relayout()?;
+    let init_hour = (app.local_now().0 / 3600) as u8;
+    app.feed(vec![Event::LocalHour { hour: init_hour }])?;
     app.load_saved(saved.as_ref(), opts.pos)?;
     for effect in app.world.set_do_not_disturb(app.settings.do_not_disturb) {
         app.execute(effect)?;

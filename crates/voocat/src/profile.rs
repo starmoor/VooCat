@@ -27,6 +27,46 @@ fn default_muscle() -> f32 {
     Needs::default().muscle
 }
 
+/// 兼容 v2 三维 `[temperament, affectionate, curious]` 与 v1 四维 `[lively, affectionate, curious, chill]`。
+fn deserialize_personality<'de, D>(deserializer: D) -> Result<Option<[f32; 3]>, D::Error>
+where
+    D: serde::Deserializer<'de>,
+{
+    let Some(raw) = Option::<Vec<f32>>::deserialize(deserializer)? else {
+        return Ok(None);
+    };
+    match raw.as_slice() {
+        &[temperament, affectionate, curious] => {
+            if temperament.is_finite() && affectionate.is_finite() && curious.is_finite() {
+                Ok(Some([temperament, affectionate, curious]))
+            } else {
+                Ok(None)
+            }
+        }
+        &[lively, affectionate, curious, chill] => {
+            if !lively.is_finite()
+                || !affectionate.is_finite()
+                || !curious.is_finite()
+                || !chill.is_finite()
+            {
+                return Ok(None);
+            }
+            let temperament = ((lively.clamp(0.0, 100.0) + (100.0 - chill.clamp(0.0, 100.0)))
+                * 0.5)
+                .clamp(0.0, 100.0);
+            Ok(Some([
+                temperament,
+                affectionate.clamp(0.0, 100.0),
+                curious.clamp(0.0, 100.0),
+            ]))
+        }
+        other => Err(serde::de::Error::invalid_length(
+            other.len(),
+            &"an array of length 3 or 4",
+        )),
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Profile {
     pub version: u32,
@@ -42,7 +82,7 @@ pub struct Profile {
     #[serde(default = "default_muscle")]
     pub muscle: f32,
     /// 性格三维 `[先天底色, 粘人, 好奇]`；实际活泼/慵懒由年龄与身体状态实时计算。
-    #[serde(default)]
+    #[serde(default, deserialize_with = "deserialize_personality")]
     pub personality: Option<[f32; 3]>,
     /// 年龄（月，无寿命死亡）。
     #[serde(default)]
@@ -282,5 +322,24 @@ mod cases {
             "a".repeat(MAX_NOTE_CHARS + 5),
         ]);
         assert_eq!(cleaned, vec!["喜欢喝温水".to_string()]);
+    }
+
+    #[test]
+    fn v1_four_element_personality_upgrades_and_invalid_lengths_fail() {
+        let path = temp_path("v1_upgrade");
+        let v1 = r#"{"version":1,"saved_at":123,"pos":[10,20],"nest":[30,40],"needs":[10,20,30,40,50],"personality":[80.0,65.0,70.0,20.0],"water_mark":null,"morning_done":null,"memory":["喜欢晒太阳"]}"#;
+        std::fs::write(&path, v1).unwrap();
+        let profile = load(&path).unwrap().unwrap();
+        assert_eq!(profile.personality, Some([80.0, 65.0, 70.0]));
+        assert_eq!(profile.memory, vec!["喜欢晒太阳".to_string()]);
+
+        let bad_len = r#"{"version":1,"saved_at":123,"pos":[10,20],"nest":[30,40],"needs":[10,20,30,40,50],"personality":[80.0,65.0],"water_mark":null,"morning_done":null}"#;
+        std::fs::write(&path, bad_len).unwrap();
+        assert_eq!(load(&path).unwrap_err().kind(), io::ErrorKind::InvalidData);
+
+        let bad_type = r#"{"version":1,"saved_at":123,"pos":[10,20],"nest":[30,40],"needs":[10,20,30,40,50],"personality":[80.0,null,70.0],"water_mark":null,"morning_done":null}"#;
+        std::fs::write(&path, bad_type).unwrap();
+        assert_eq!(load(&path).unwrap_err().kind(), io::ErrorKind::InvalidData);
+        let _ = std::fs::remove_file(&path);
     }
 }

@@ -213,6 +213,9 @@ impl World {
     ) -> Result<T, crate::behavior::JumpRejectReason> {
         use crate::behavior::JumpRejectReason;
         self.bump_mono(now);
+        if self.depart.is_some() {
+            return Err(JumpRejectReason::Departing);
+        }
         if self.onboard.is_some() {
             return Err(JumpRejectReason::Onboard);
         }
@@ -233,6 +236,9 @@ impl World {
     /// 供调试菜单调用：向指定水平方向（负左正右）走一段，完整复用地面防穿窗与免打扰裁剪逻辑。
     pub fn request_walk(&mut self, dir: i8, now: MonoMs) -> Result<i32, &'static str> {
         self.bump_mono(now);
+        if self.depart.is_some() {
+            return Err("退出演出期间无法走动");
+        }
         if self.onboard.is_some() {
             return Err("开箱流程中无法走动");
         }

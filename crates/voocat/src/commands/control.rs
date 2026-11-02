@@ -17,8 +17,8 @@ pub use terrain::dump_terrain;
 
 /// 没给 --id 时找这个实例。
 pub(crate) const DEFAULT_ID: &str = "cat-1";
-/// 等实例回话的上限。
-const TIMEOUT: Duration = Duration::from_secs(5);
+/// 等实例回话的上限，对齐控制通道客户端超时（覆盖服务端全链路 10.5 秒）。
+const TIMEOUT: Duration = whisker_platform::framing::CLIENT_TIMEOUT;
 /// 找不到运行中的实例。
 pub const EXIT_NOT_RUNNING: i32 = 4;
 

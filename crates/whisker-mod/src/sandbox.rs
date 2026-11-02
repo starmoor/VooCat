@@ -29,8 +29,50 @@ pub const TIME_MESSAGE: &str = "回调跑超过 100 毫秒，这次回调作废"
 const CALLBACK_TIME_LIMIT: Duration = Duration::from_millis(100);
 /// 表转 JSON 时的嵌套上限。
 const MAX_JSON_DEPTH: usize = 64;
+/// 表转 JSON 时展开后的最大节点总数，防共享 DAG（如 `t = {t, t}`）或超大表指数级膨胀。
+const MAX_JSON_NODES: usize = 4_096;
+/// 表转 JSON 时的字符串与键总字节硬上限（与 `MEMORY_LIMIT_KEY` 取较小值）。
+const MAX_JSON_BYTES: usize = 256 * 1024;
 /// 内存上限记在注册表的这个键下面。Rust 这边自己攒缓冲的函数靠它定上限，结果比 Lua 的上限还大，在 Lua 里也成不了串。
 pub(crate) const MEMORY_LIMIT_KEY: &str = "voocat_memory_limit";
+
+/// 表转 JSON 的节点与字节预算，在递归与遍历期间实时扣减。
+struct JsonBudget {
+    nodes_left: usize,
+    bytes_left: usize,
+}
+
+impl JsonBudget {
+    fn for_lua(lua: &Lua) -> Self {
+        let mem_cap = lua
+            .named_registry_value::<mlua::Integer>(MEMORY_LIMIT_KEY)
+            .ok()
+            .and_then(|v| usize::try_from(v).ok())
+            .unwrap_or(MAX_JSON_BYTES);
+        Self {
+            nodes_left: MAX_JSON_NODES,
+            bytes_left: mem_cap.min(MAX_JSON_BYTES),
+        }
+    }
+
+    fn take_node(&mut self) -> Result<(), LuaError> {
+        if self.nodes_left == 0 {
+            return Err(bad(format!("元素总数超过 {MAX_JSON_NODES} 个")));
+        }
+        self.nodes_left -= 1;
+        Ok(())
+    }
+
+    fn take_bytes(&mut self, len: usize) -> Result<(), LuaError> {
+        match self.bytes_left.checked_sub(len) {
+            Some(left) => {
+                self.bytes_left = left;
+                Ok(())
+            }
+            None => Err(bad("字符串与键总字节数超出预算")),
+        }
+    }
+}
 /// 内存上限的范围，与清单的夹取一致。
 const MIN_MEMORY_MB: u64 = 1;
 const MAX_MEMORY_MB: u64 = 32;
@@ -247,7 +289,9 @@ fn seal(lua: &Lua, budget: Rc<Allowance>) -> Result<(), LuaError> {
 /// 作者写错一个键只换来一句“要是一个对象”；非 UTF-8 的串、`0/0` 也各有各的去向。
 /// 这里逐条报清楚。递归按当前路径查环，同一张表被引用两次不算环。
 pub fn to_json(lua: &Lua, value: Value) -> Result<Json, LuaError> {
-    convert(lua, value, &mut HashSet::new(), 0)
+    let mut budget = JsonBudget::for_lua(lua);
+    budget.take_node()?;
+    convert(lua, value, &mut HashSet::new(), 0, &mut budget)
 }
 
 fn bad(what: impl AsRef<str>) -> LuaError {
@@ -259,6 +303,7 @@ fn convert(
     value: Value,
     path: &mut HashSet<*const std::ffi::c_void>,
     depth: usize,
+    budget: &mut JsonBudget,
 ) -> Result<Json, LuaError> {
     if depth > MAX_JSON_DEPTH {
         return Err(bad(format!("嵌套超过 {MAX_JSON_DEPTH} 层")));
@@ -271,16 +316,19 @@ fn convert(
             Some(number) => Json::Number(number),
             None => return Err(bad(format!("{f} 不是有限的数字"))),
         },
-        Value::String(text) => match text.to_str() {
-            Ok(text) => Json::String(text.to_owned()),
-            Err(_) => return Err(bad("字符串不是 UTF-8")),
-        },
+        Value::String(text) => {
+            budget.take_bytes(text.as_bytes().len())?;
+            match text.to_str() {
+                Ok(text) => Json::String(text.to_owned()),
+                Err(_) => return Err(bad("字符串不是 UTF-8")),
+            }
+        }
         Value::Table(table) => {
             let key = table.to_pointer();
             if !path.insert(key) {
                 return Err(bad("表里引用了它自己"));
             }
-            let json = table_json(lua, &table, path, depth);
+            let json = table_json(lua, &table, path, depth, budget);
             path.remove(&key);
             json?
         }
@@ -298,14 +346,24 @@ fn table_json(
     table: &Table,
     path: &mut HashSet<*const std::ffi::c_void>,
     depth: usize,
+    budget: &mut JsonBudget,
 ) -> Result<Json, LuaError> {
     // 先把键值对抄出来再递归：遍历期间 Lua 状态被这个迭代器占着，递归里再开一次会重入。
-    let pairs: Vec<(Value, Value)> = table.pairs::<Value, Value>().collect::<mlua::Result<_>>()?;
+    // 边迭代边扣节点与键字节预算，禁止无界 collect。
+    let mut pairs: Vec<(Value, Value)> = Vec::new();
+    for entry in table.pairs::<Value, Value>() {
+        let (key, value) = entry?;
+        budget.take_node()?;
+        if let Value::String(ref text) = key {
+            budget.take_bytes(text.as_bytes().len())?;
+        }
+        pairs.push((key, value));
+    }
     let mut items: Vec<Option<Json>> = Vec::new();
     let mut object = Map::new();
     let count = pairs.len();
     for (key, value) in pairs {
-        let json = convert(lua, value, path, depth + 1)?;
+        let json = convert(lua, value, path, depth + 1, budget)?;
         match key {
             Value::Integer(index) if index >= 1 => {
                 if !object.is_empty() {

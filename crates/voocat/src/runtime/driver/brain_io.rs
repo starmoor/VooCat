@@ -135,6 +135,9 @@ impl App {
             brain::Ask::React { fallback, .. } => {
                 self.logger
                     .warn("llm", &format!("大模型没回话，规则版的话已经说了：{err}"));
+                if self.quick_chat_blocked() {
+                    return;
+                }
                 if !self.llm_fail.should_announce_react(kind, now) {
                     return;
                 }
@@ -155,6 +158,9 @@ impl App {
             brain::Ask::Chat { .. } => {
                 self.logger
                     .warn("llm", &format!("大模型没回话，主人这句没答上：{err}"));
+                if self.quick_chat_blocked() {
+                    return;
+                }
                 let line = self.llm_fail.on_chat_failure(kind, now);
                 self.world
                     .say(line, now, crate::llm_fail::FAILURE_SPEECH_MS);
@@ -167,6 +173,13 @@ impl App {
         ask: brain::Ask,
         result: whisker_llm::ChatOutcome,
     ) {
+        if self.quick_chat_blocked() {
+            self.logger.info(
+                "llm",
+                "当前处于隐私、开箱或退出门控，跳过本轮大模型回复与工具调用",
+            );
+            return;
+        }
         let mut done: Vec<&str> = Vec::new();
         let skipped = result
             .tool_calls
@@ -201,6 +214,9 @@ impl App {
                     result.tool_calls.len()
                 ),
             );
+        }
+        if self.quick_chat_blocked() {
+            return;
         }
         let text = brain::clean_speech(&result.content);
         let now = self.clock.mono();
