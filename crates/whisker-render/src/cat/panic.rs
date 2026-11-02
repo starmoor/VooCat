@@ -167,7 +167,7 @@ pub(super) fn draw_spiky_head_fur(cv: &mut Canvas, rig: &RigPose, look: &Look, h
         fill: with_alpha(look.fur, alpha),
         edge: with_alpha(look.outline, alpha),
     };
-    let puff = rig.fur_puff * 2.4;
+    let puff = rig.fur_puff * 2.4 + rig.physique.cheek_chub;
     let tufts = [
         ((118.0, 35.0), (-0.28, -0.96), 7.2, 3.8),
         ((129.0, 34.0), (0.0, -1.0), 8.6, 4.2),
@@ -187,12 +187,12 @@ pub(super) fn draw_panic_run_fx(cv: &mut Canvas, rig: &RigPose, look: &Look, bod
     let a = (rig.panic_run * 210.0).clamp(0.0, 235.0) as u8;
     for cx in [70.0f32, 112.0] {
         if let Some(wheel) = canvas::oval(cx - 19.0, 125.0, cx + 19.0, 152.0) {
-            cv.stroke(&wheel, rgba(0xF0_A4_48, a), 3.4, body_t);
+            cv.stroke(&wheel, with_alpha(look.fur, a), 3.4, body_t);
         }
         if let Some(inner) = canvas::oval(cx - 13.0, 129.0, cx + 13.0, 148.0) {
             cv.stroke(
                 &inner,
-                rgba(0x8C_55_28, (a as f32 * 0.78) as u8),
+                with_alpha(look.stripe, (a as f32 * 0.78) as u8),
                 2.2,
                 body_t,
             );
@@ -206,12 +206,11 @@ pub(super) fn draw_panic_run_fx(cv: &mut Canvas, rig: &RigPose, look: &Look, bod
     if let Some(lines) = lines.finish() {
         cv.stroke(
             &lines,
-            rgba(0x47_30_22, (a as f32 * 0.8) as u8),
+            with_alpha(look.outline, (a as f32 * 0.8) as u8),
             2.2,
             body_t,
         );
     }
-    let _ = look;
 }
 
 /// 惊吓面部特效：复用连续张嘴绘制惊呼大嘴、惊吓眉与头顶电击射线。

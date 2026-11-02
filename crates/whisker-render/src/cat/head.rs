@@ -46,23 +46,8 @@ pub(super) fn draw_ear_tuft(cv: &mut Canvas, center: (f32, f32), look: &Look, t:
     }
 }
 
-/// 裁在头轮廓内的品种额纹、面罩与吻部奶油毛；`yaw` 为 1.0 时对应朝右稳态。
-pub(super) fn draw_head_markings(
-    cv: &mut Canvas,
-    head_contour: &Path,
-    head_t: Transform,
-    yaw: f32,
-    look: &Look,
-) {
-    coat::draw_breed_head_markings(cv, head_contour, head_t, yaw, look, 0.0);
-}
-
 /// 有机猫头轮廓：额头柔和微平，两侧面颊丰满带软萌颊毛感，下巴圆润收口。
-pub(super) fn head_contour_path(fur_puff: f32) -> Option<Path> {
-    head_contour_path_with_chub(fur_puff, 0.0)
-}
-
-fn head_contour_path_with_chub(fur_puff: f32, cheek_chub: f32) -> Option<Path> {
+pub(super) fn head_contour_path_with_chub(fur_puff: f32, cheek_chub: f32) -> Option<Path> {
     let puff = fur_puff * 2.4 + cheek_chub;
     let chin = (cheek_chub * 0.45).max(0.0);
     let mut pb = PathBuilder::new();

@@ -323,15 +323,25 @@ pub fn draw_rig_at(cv: &mut Canvas, rig: &RigPose, look: &Look, origin: (f32, f3
 pub(crate) fn finite_rig(mut r: RigPose) -> RigPose {
     let d = RigPose::default();
     let fix = |v: f32, def: f32| if v.is_finite() { v } else { def };
-    let fix2 = |a: [f32; 2], def: [f32; 2]| [fix(a[0], def[0]), fix(a[1], def[1])];
+    let fix2 = |a: [f32; 2], def: [f32; 2]| {
+        [
+            fix(a[0], def[0]).clamp(-512.0, 512.0),
+            fix(a[1], def[1]).clamp(-512.0, 512.0),
+        ]
+    };
+    let wrap_phase = |v: f32, def: f32| {
+        let v = fix(v, def);
+        let tau = std::f32::consts::TAU;
+        if v.abs() >= tau { v % tau } else { v }
+    };
     r.pelvis = fix2(r.pelvis, d.pelvis);
     r.chest = fix2(r.chest, d.chest);
     r.neck = fix2(r.neck, d.neck);
     r.head = fix2(r.head, d.head);
-    r.head_tilt = fix(r.head_tilt, d.head_tilt);
+    r.head_tilt = fix(r.head_tilt, d.head_tilt).clamp(-180.0, 180.0);
     r.body_squash = fix(r.body_squash, d.body_squash).clamp(0.5, 1.5);
-    r.torso_belly_drop = fix(r.torso_belly_drop, d.torso_belly_drop);
-    r.torso_back_arch = fix(r.torso_back_arch, d.torso_back_arch);
+    r.torso_belly_drop = fix(r.torso_belly_drop, d.torso_belly_drop).clamp(-512.0, 512.0);
+    r.torso_back_arch = fix(r.torso_back_arch, d.torso_back_arch).clamp(-512.0, 512.0);
     r.sit_blend = fix(r.sit_blend, d.sit_blend).clamp(0.0, 1.0);
     r.lie_blend = fix(r.lie_blend, d.lie_blend).clamp(0.0, 1.0);
     for i in 0..4 {
@@ -343,8 +353,8 @@ pub(crate) fn finite_rig(mut r: RigPose) -> RigPose {
         r.legs[i].pad_vis = fix(r.legs[i].pad_vis, d.legs[i].pad_vis).clamp(0.0, 1.0);
         r.tail[i] = fix2(r.tail[i], d.tail[i]);
     }
-    r.ear_l = fix(r.ear_l, d.ear_l);
-    r.ear_r = fix(r.ear_r, d.ear_r);
+    r.ear_l = fix(r.ear_l, d.ear_l).clamp(-90.0, 90.0);
+    r.ear_r = fix(r.ear_r, d.ear_r).clamp(-90.0, 90.0);
     r.eye_open = fix(r.eye_open, d.eye_open).clamp(0.0, 1.0);
     r.eye_l = fix(r.eye_l, d.eye_l).clamp(0.0, 1.0);
     r.eye_r = fix(r.eye_r, d.eye_r).clamp(0.0, 1.0);
@@ -354,7 +364,7 @@ pub(crate) fn finite_rig(mut r: RigPose) -> RigPose {
     r.pupil_scale = fix(r.pupil_scale, d.pupil_scale).clamp(0.28, 1.4);
     r.tongue_out = fix(r.tongue_out, d.tongue_out).clamp(0.0, 1.0);
     r.mouth_open = fix(r.mouth_open, d.mouth_open).clamp(0.0, 1.0);
-    r.lick_phase = fix(r.lick_phase, d.lick_phase);
+    r.lick_phase = wrap_phase(r.lick_phase, d.lick_phase);
     r.fur_puff = fix(r.fur_puff, d.fur_puff).clamp(0.0, 1.0);
     r.cover_eyes = fix(r.cover_eyes, d.cover_eyes).clamp(0.0, 1.0);
     r.cover_peek = fix(r.cover_peek, d.cover_peek).clamp(0.0, 1.0);
@@ -365,7 +375,7 @@ pub(crate) fn finite_rig(mut r: RigPose) -> RigPose {
     r.landing_dust = fix(r.landing_dust, d.landing_dust).clamp(0.0, 1.0);
     r.panic_run = fix(r.panic_run, d.panic_run).clamp(0.0, 1.0);
     r.dizzy = fix(r.dizzy, d.dizzy).clamp(0.0, 1.0);
-    r.dizzy_phase = fix(r.dizzy_phase, d.dizzy_phase);
+    r.dizzy_phase = wrap_phase(r.dizzy_phase, d.dizzy_phase);
     r.facing_scale = if r.facing_scale.is_finite() {
         r.facing_scale.clamp(-1.0, 1.0)
     } else if r.flip {

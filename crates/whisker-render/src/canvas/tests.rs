@@ -179,3 +179,21 @@ fn outlined_union_translucent_has_no_overlap_seam() {
     assert_eq!(px(3, 10)[3], 255, "外描边应保持不透明");
     assert!(cv.scratch.is_some(), "应归还暂存层复用");
 }
+
+#[test]
+fn canvas_clamps_scale_and_rejects_oversized_dimensions() {
+    assert_eq!(Canvas::new(100, 100, 0.1).unwrap().scale(), 0.25);
+    assert_eq!(Canvas::new(100, 100, 100.0).unwrap().scale(), 16.0);
+    for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, 0.0, -3.0] {
+        assert_eq!(Canvas::new(10, 10, bad).unwrap().scale(), 1.0);
+        assert_eq!(Canvas::new_pixels(10, 10, bad).unwrap().scale(), 1.0);
+    }
+    let huge_scale = Canvas::new(10, 20, 1e5).unwrap();
+    assert_eq!(huge_scale.pixel_size(), (160, 320));
+    assert!(Canvas::new(100_000, 100_000, 1.0).is_none());
+    assert!(Canvas::new(2_000, 100, 16.0).is_none());
+    assert!(Canvas::new(8_000, 8_000, 1.0).is_none());
+    assert!(Canvas::new_pixels(MAX_CANVAS_DIM + 1, 10, 1.0).is_none());
+    assert!(Canvas::new_pixels(8_000, 8_000, 1.0).is_none());
+    assert!(Canvas::new_pixels(16_384, 576, 2.0).is_some());
+}

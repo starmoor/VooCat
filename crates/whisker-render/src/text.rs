@@ -9,6 +9,12 @@ use tiny_skia::{Color, Pixmap, Transform};
 
 use crate::canvas::Canvas;
 
+/// 单次排版的逻辑字号上限，避免极大有限值触发超大栅格缓冲分配。
+const MAX_FONT_SIZE: f32 = 512.0;
+/// 单字形栅格化尺寸与像素上限（4M 像素，约 16 MiB `f32` 覆盖率缓冲）。
+const MAX_GLYPH_DIM: u32 = 2048;
+const MAX_GLYPH_PIXELS: usize = 4_194_304;
+
 enum FontData {
     /// 只读系统字体的内存映射（如微软雅黑 18.8 MB），按需换入并与他进程共享文件页。
     Mmap(Mmap),
@@ -132,10 +138,21 @@ pub fn layout(font: &Font, size: f32, text: &str, max_width: f32) -> Layout {
             ascent: 0.0,
         };
     }
+    let size = size.min(MAX_FONT_SIZE);
+    let max_width = if max_width.is_finite() {
+        max_width.max(0.0)
+    } else if max_width.is_infinite() && max_width.is_sign_negative() {
+        0.0
+    } else {
+        f32::INFINITY
+    };
     let face = font.font();
     let scaled = face.as_scaled(PxScale { x: size, y: size });
     let line_height = (scaled.ascent() - scaled.descent()) * 1.3;
-    let advance = |ch: char| scaled.h_advance(scaled.font.glyph_id(ch));
+    let advance = |ch: char| {
+        let w = scaled.h_advance(scaled.font.glyph_id(ch));
+        if w.is_finite() && w > 0.0 { w } else { 0.0 }
+    };
     let mut lines = Vec::new();
     for paragraph in text.split('\n') {
         wrap_paragraph(paragraph, max_width, advance, &mut lines);
@@ -144,7 +161,7 @@ pub fn layout(font: &Font, size: f32, text: &str, max_width: f32) -> Layout {
         .iter()
         .map(|line| line.chars().map(advance).sum::<f32>())
         .fold(0.0, f32::max)
-        .min(max_width.max(0.0));
+        .min(max_width);
     Layout {
         height: line_height * lines.len() as f32,
         lines,
@@ -240,6 +257,9 @@ pub fn draw_weighted(
     color: Color,
     embolden: f32,
 ) {
+    if !origin.0.is_finite() || !origin.1.is_finite() {
+        return;
+    }
     let s = if embolden.is_finite() && embolden > 0.01 {
         embolden.clamp(0.0, 1.0)
     } else {
@@ -334,13 +354,23 @@ fn for_each_glyph(
     scale: f32,
     mut emit: impl FnMut(i32, i32, u32, u32, &[f32]),
 ) {
-    if !layout.size.is_finite() || layout.size <= 0.0 || !scale.is_finite() || scale <= 0.0 {
+    if !layout.size.is_finite()
+        || layout.size <= 0.0
+        || !layout.ascent.is_finite()
+        || !layout.line_height.is_finite()
+        || !origin.0.is_finite()
+        || !origin.1.is_finite()
+        || !scale.is_finite()
+        || scale <= 0.0
+    {
         return;
     }
+    let size = layout.size.min(MAX_FONT_SIZE);
+    let scale = whisker_core::geom::safe_scale(scale);
     // 字形按像素尺寸栅格化，位置也换算到像素，缩小放大都清晰。
     let glyph_scale = PxScale {
-        x: layout.size * scale,
-        y: layout.size * scale,
+        x: size * scale,
+        y: size * scale,
     };
     let face = font.font();
     let scaled = face.as_scaled(glyph_scale);
@@ -358,13 +388,25 @@ fn for_each_glyph(
                 position: ab_glyph::point(x, baseline),
             }) {
                 let bounds = glyph.px_bounds();
+                if !bounds.min.x.is_finite()
+                    || !bounds.min.y.is_finite()
+                    || !bounds.max.x.is_finite()
+                    || !bounds.max.y.is_finite()
+                {
+                    x += scaled.h_advance(id);
+                    continue;
+                }
                 let width = bounds.width().ceil().max(0.0) as u32;
                 let height = bounds.height().ceil().max(0.0) as u32;
+                if width > MAX_GLYPH_DIM || height > MAX_GLYPH_DIM {
+                    x += scaled.h_advance(id);
+                    continue;
+                }
                 let Some(len) = (width as usize).checked_mul(height as usize) else {
                     x += scaled.h_advance(id);
                     continue;
                 };
-                if len > 0 {
+                if len > 0 && len <= MAX_GLYPH_PIXELS {
                     coverage.clear();
                     coverage.resize(len, 0.0);
                     glyph.draw(|gx, gy, c| {
@@ -390,205 +432,4 @@ fn for_each_glyph(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn where_text_lands_does_not_depend_on_its_size() {
-        // 回归：落位曾经多乘了一次字号，所有气泡里的字都飞出了气泡。
-        let Ok(font) = Font::load_system() else {
-            return;
-        };
-        let small = layout(&font, 6.0, "喵", 200.0);
-        let big = layout(&font, 24.0, "喵", 200.0);
-        let left = |laid: &Layout| {
-            let mut cv = Canvas::new(192, 192, 1.0).unwrap();
-            draw(&mut cv, &font, laid, (40.0, 100.0), Color::BLACK);
-            let (l, _, r, _) = cv.into_frame().opaque_bounds().unwrap();
-            (l, r)
-        };
-        // 同一个落位，字号只管字有多大。小字离左边近一点，大字的身位宽一点，左边界都在 40 附近。
-        let (sl, sr) = left(&small);
-        let (bl, br) = left(&big);
-        assert!((sl - 40).abs() <= 3 && (bl - 40).abs() <= 3, "{sl} {bl}");
-        assert!(br - bl > (sr - sl) * 2, "小 {sl}..{sr} 大 {bl}..{br}");
-    }
-
-    #[test]
-    fn transformed_text_follows_its_transform() {
-        let Ok(font) = Font::load_system() else {
-            return;
-        };
-        let laid = layout(&font, 14.0, "喵星寄", 200.0);
-        let bounds = |t: Transform| {
-            let mut cv = Canvas::new(192, 192, 2.0).unwrap();
-            draw_t(&mut cv, &font, &laid, (40.0, 60.0), Color::BLACK, t);
-            cv.into_frame().opaque_bounds().unwrap()
-        };
-        let plain = bounds(Transform::identity());
-        let moved = bounds(Transform::from_translate(9.0, 5.0));
-        // 平移的是逻辑坐标，画布放大两倍，像素上就是 18 和 10。
-        assert!(
-            (moved.0 - plain.0 - 18).abs() <= 1 && (moved.1 - plain.1 - 10).abs() <= 1,
-            "{plain:?} {moved:?}"
-        );
-        let zoomed = bounds(Transform::from_scale(2.0, 2.0));
-        // 绕原点放大两倍，离原点越远挪得越多，所以每个边界都是原来的两倍。
-        assert!(
-            (zoomed.0 - plain.0 * 2).abs() <= 2 && (zoomed.1 - plain.1 * 2).abs() <= 2,
-            "{plain:?} {zoomed:?}"
-        );
-    }
-
-    /// 改成逐字形之前的 `draw`，原样留着当对照。
-    fn draw_before_the_split(
-        cv: &mut Canvas,
-        font: &Font,
-        layout: &Layout,
-        origin: (f32, f32),
-        color: Color,
-    ) {
-        let s = cv.scale();
-        let scale = PxScale {
-            x: layout.size * s,
-            y: layout.size * s,
-        };
-        let face = font.font();
-        let scaled = face.as_scaled(scale);
-        let mut baseline = (origin.1 + layout.ascent) * s;
-        for line in &layout.lines {
-            let mut x = origin.0 * s;
-            for ch in line.chars() {
-                let id = scaled.font.glyph_id(ch);
-                if let Some(glyph) = scaled.font.outline_glyph(ab_glyph::Glyph {
-                    id,
-                    scale,
-                    position: ab_glyph::point(x, baseline),
-                }) {
-                    let bounds = glyph.px_bounds();
-                    let width = bounds.width().ceil().max(0.0) as u32;
-                    let height = bounds.height().ceil().max(0.0) as u32;
-                    let mut coverage = vec![0.0; (width * height) as usize];
-                    glyph.draw(|gx, gy, c| {
-                        if let Some(slot) =
-                            coverage.get_mut(gy as usize * width as usize + gx as usize)
-                        {
-                            *slot = c;
-                        }
-                    });
-                    cv.paint_coverage(
-                        bounds.min.x.floor() as i32,
-                        bounds.min.y.floor() as i32,
-                        width,
-                        height,
-                        &coverage,
-                        color,
-                    );
-                }
-                x += scaled.h_advance(id);
-            }
-            baseline += layout.line_height * s;
-        }
-    }
-
-    #[test]
-    fn draw_is_pixel_identical_to_before_the_split() {
-        let Ok(font) = Font::load_system() else {
-            return;
-        };
-        for (size, text, max_width) in [
-            (14.0, "喵星寄", 200.0),
-            (11.0, "今天天气不错，我们去公园吧。", 64.0),
-            (11.0, "hello  world\n second line ", 50.0),
-            (9.0, " ", 50.0),
-        ] {
-            let laid = layout(&font, size, text, max_width);
-            for (canvas_scale, origin, color) in [
-                (1.0, (40.0, 100.0), Color::BLACK),
-                (2.0, (12.3, 7.8), Color::from_rgba8(255, 240, 210, 200)),
-                (1.5, (-6.0, 60.0), Color::from_rgba8(122, 78, 18, 255)),
-            ] {
-                let render = |f: fn(&mut Canvas, &Font, &Layout, (f32, f32), Color)| {
-                    let mut cv = Canvas::new(192, 192, canvas_scale).unwrap();
-                    f(&mut cv, &font, &laid, origin, color);
-                    cv.into_frame().rgba
-                };
-                assert_eq!(
-                    render(draw),
-                    render(draw_before_the_split),
-                    "{text} {canvas_scale}"
-                );
-            }
-        }
-    }
-
-    #[test]
-    fn a_transform_that_is_not_finite_draws_nothing_and_does_not_panic() {
-        let Ok(font) = Font::load_system() else {
-            return;
-        };
-        let laid = layout(&font, 14.0, "喵", 200.0);
-        let mut cv = Canvas::new(64, 64, 2.0).unwrap();
-        draw_t(
-            &mut cv,
-            &font,
-            &laid,
-            (10.0, 10.0),
-            Color::BLACK,
-            Transform::from_translate(f32::NAN, f32::INFINITY),
-        );
-        assert!(cv.into_frame().opaque_bounds().is_none());
-    }
-
-    /// 测试环境不一定有中文字体，排版逻辑用假字宽验证。
-    fn fake_layout(text: &str, max_width: f32) -> Vec<String> {
-        let mut lines = Vec::new();
-        for paragraph in text.split('\n') {
-            wrap_paragraph(
-                paragraph,
-                max_width,
-                |c| if c == ' ' { 3.0 } else { 10.0 },
-                &mut lines,
-            );
-        }
-        lines
-    }
-
-    #[test]
-    fn cjk_breaks_anywhere_except_before_punctuation() {
-        assert_eq!(
-            fake_layout("今天天气不错我们去公园吧", 60.0),
-            vec!["今天天气不错", "我们去公园吧"]
-        );
-        // 句号不能打头，所以“吧”被一起带到下一行。
-        assert_eq!(
-            fake_layout("今天天气不错我们去公园吧。", 60.0),
-            vec!["今天天气不错", "我们去公园", "吧。"]
-        );
-    }
-
-    #[test]
-    fn latin_breaks_at_spaces() {
-        assert_eq!(
-            fake_layout("hello world foo", 95.0),
-            vec!["hello", "world foo"]
-        );
-        // 放不下一个词时才硬切。
-        assert_eq!(fake_layout("hello world", 50.0), vec!["hello", "world"]);
-        // 没有空格的长词硬切。
-        assert_eq!(
-            fake_layout("abcdefghij", 30.0),
-            vec!["abc", "def", "ghi", "j"]
-        );
-        // 连着几个空格时断在最后一个后面，行尾一个都不留。
-        assert_eq!(fake_layout("ab   cd", 20.0), vec!["ab", "cd"]);
-    }
-
-    #[test]
-    fn explicit_newlines_and_empty() {
-        assert_eq!(fake_layout("a\n\nb", 100.0), vec!["a", "", "b"]);
-        // 只有空格的段落与空段落一样算空行；`\r\n` 不留痕。
-        assert_eq!(fake_layout("a\n   \nb", 100.0), vec!["a", "", "b"]);
-        assert_eq!(fake_layout("a\r\nb", 100.0), vec!["a", "b"]);
-    }
-}
+mod tests;
