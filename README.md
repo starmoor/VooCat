@@ -1,6 +1,15 @@
-# VooCat
+<div align="center">
+
+<img src="docs/assets/logo.png" alt="VooCat" width="380" />
 
 会感知、有记忆、可扩展的轻量桌面宠物。纯 Rust 与原生 Win32 实现，不嵌入 WebView、不监听本地 TCP 端口，单个可执行文件即可便携运行。
+
+<img src="docs/assets/badge-rust.svg" alt="Rust 1.94 · Edition 2024" />
+<img src="docs/assets/badge-platform.svg" alt="Platform Native Win32" />
+<img src="docs/assets/badge-binary.svg" alt="Binary 7.77 MiB" />
+<img src="docs/assets/badge-mod.svg" alt="Mod Sandbox Lua 5.4" />
+
+</div>
 
 ## 为什么做 VooCat
 
