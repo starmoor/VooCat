@@ -175,8 +175,9 @@ pub fn draw_onboard_layer(
                 let t = props::Tag {
                     engrave: tag.engrave,
                     tilt: tag.tilt,
-                    erase: 1.0,
+                    erase: tag.erase,
                     dimmed: tag.dimmed,
+                    caret_on: tag.caret_on,
                 };
                 props::draw_tag(cv, look, t, &tag.name, font, (SCENE_SIZE.0 / 2.0, 52.0));
             }
