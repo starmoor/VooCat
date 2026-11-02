@@ -64,6 +64,8 @@ impl BehaviorState {
         terrain: &TerrainMap,
         scale: f32,
     ) -> Option<(Point, LandingEvent)> {
+        self.peek_roll = None;
+        self.peek_restore = None;
         self.window_pass = None;
         self.runner.clear_queue();
         self.pending_flavor = None;

@@ -233,11 +233,11 @@ impl Perception {
             let dt_ms = now.0.saturating_sub(at.0);
             if dt_ms > MAX_SPEED_SAMPLE_MS {
                 // 隔得太久：只换基准。
+            } else if dt_ms > 0 && distance_px(last, pos) > WARP_PX_PER_MS * dt_ms as f32 {
+                // 瞬移：只换基准。先于最小采样间隔判定，避免跨间隔瞬移拉高速度。
             } else if dt_ms >= MIN_SPEED_SAMPLE_MS {
                 let speed = distance_px(last, pos) * 1000.0 / dt_ms as f32;
                 self.cursor_speed += (speed - self.cursor_speed) * SPEED_SMOOTH;
-            } else if dt_ms > 0 && distance_px(last, pos) > WARP_PX_PER_MS * dt_ms as f32 {
-                // 瞬移：只换基准。
             } else {
                 // 同一毫秒里或者挨得太近：基准不动，下一段连着这一段一起量。
                 anchor = self.last_cursor;
@@ -537,5 +537,14 @@ mod distance_tests {
             Point::new(i32::MAX, i32::MAX),
         );
         assert!(d.is_finite() && d > 0.0);
+    }
+
+    #[test]
+    fn cursor_moved_filters_warp_even_above_min_sample_ms() {
+        let mut p = Perception::new();
+        p.cursor_moved(Point::new(0, 0), MonoMs(10));
+        // dt = 10ms >= MIN_SPEED_SAMPLE_MS(8), dist = 5000px > 200 * 10 = 2000px -> 瞬移应被过滤。
+        p.cursor_moved(Point::new(5000, 0), MonoMs(20));
+        assert_eq!(p.cursor_speed, 0.0);
     }
 }

@@ -408,6 +408,9 @@ impl World {
         now: MonoMs,
     ) -> Result<Vec<Effect>, &'static str> {
         self.bump_mono(now);
+        if self.depart.is_some() {
+            return Err("退出演出期间无法触发动作");
+        }
         if self.onboard.is_some() {
             return Err("开箱流程中无法触发动作");
         }

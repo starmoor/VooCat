@@ -360,3 +360,32 @@ fn null_in_json_is_nil_in_lua_not_a_userdata() {
     // 不给参数也一样，整份是 nil 时连 args 本身都不该是 userdata。
     assert!(host.call_tool("prober__probe", json!(null)).is_ok());
 }
+
+#[test]
+fn to_json_rejects_60_layer_shared_dag_and_huge_table_quickly() {
+    let sb = new_sandbox(Budget::default().instructions, Budget::default().memory_mb);
+    sb.arm();
+    let dag: mlua::Value = sb
+        .lua()
+        .load("local t = {1}; for _ = 1, 60 do t = {t, t} end; return t")
+        .eval()
+        .unwrap();
+    let err = to_json(sb.lua(), dag).unwrap_err().to_string();
+    assert!(err.contains("元素总数超过"), "{err}");
+
+    let wide: mlua::Value = sb
+        .lua()
+        .load("local t = {}; for i = 1, 5000 do t[i] = i end; return t")
+        .eval()
+        .unwrap();
+    let err = to_json(sb.lua(), wide).unwrap_err().to_string();
+    assert!(err.contains("元素总数超过"), "{err}");
+
+    let huge_str: mlua::Value = sb
+        .lua()
+        .load("local s = string.rep('a', 300000); return { k = s }")
+        .eval()
+        .unwrap();
+    let err = to_json(sb.lua(), huge_str).unwrap_err().to_string();
+    assert!(err.contains("字节数超出预算"), "{err}");
+}

@@ -210,7 +210,7 @@ fn eye_cover_covers_peeks_lowers_and_never_wakes_sleeping_cat() {
 fn look_vector_stays_gradual_within_updated_range() {
     let anchor = Point::new(1000, 600);
     // 旧半径(260, 200)处不再提前贴死眼角，新半径(320, 240)及以外才饱和。
-    let mid = look_vector(Point::new(1260, 800), anchor);
+    let mid = look_vector(Point::new(1260, 800), anchor, 1.0);
     assert!(
         mid.0 > 0.75 && mid.0 < 0.9,
         "260px 处水平应留有余量：{mid:?}"
@@ -219,5 +219,17 @@ fn look_vector_stays_gradual_within_updated_range() {
         mid.1 > 0.75 && mid.1 < 0.9,
         "200px 处垂直应留有余量：{mid:?}"
     );
-    assert_eq!(look_vector(Point::new(1380, 900), anchor), (1.0, 1.0));
+    assert_eq!(look_vector(Point::new(1380, 900), anchor, 1.0), (1.0, 1.0));
+    let scaled = look_vector(Point::new(1320, 840), anchor, 2.0);
+    assert!((scaled.0 - 0.5).abs() < 1e-4 && (scaled.1 - 0.5).abs() < 1e-4);
+}
+
+#[test]
+fn fixed_gaze_sanitizes_non_finite_and_clamps() {
+    let mut gaze = Gaze::new(7);
+    let mut input = base_input(0);
+    input.override_mode = GazeOverride::Fixed(f32::NAN, f32::INFINITY);
+    assert_eq!(gaze.tick(input), (0.0, 0.0));
+    input.override_mode = GazeOverride::Fixed(3.5, -2.0);
+    assert_eq!(gaze.tick(input), (1.0, -1.0));
 }

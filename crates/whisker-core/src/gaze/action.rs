@@ -144,7 +144,7 @@ impl Gaze {
         {
             self.target = GazeTarget::Cursor;
             self.action_initialized = false;
-            let want = look_vector(cursor, input.anchor);
+            let want = look_vector(cursor, input.anchor, s);
             self.current = lerp_pair(self.current, want, GAZE_SNAP_SMOOTH);
             return self.current;
         }

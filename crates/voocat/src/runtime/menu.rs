@@ -123,6 +123,10 @@ impl App {
             self.logger.info("menu", "开箱流程中忽略调试菜单操作");
             return Ok(());
         }
+        if self.world.is_departing() {
+            self.logger.info("menu", "退出演出期间忽略非核心菜单操作");
+            return Ok(());
+        }
         match action {
             ContextAction::Core(_) => unreachable!(),
             ContextAction::ToggleDnd => {
@@ -362,6 +366,7 @@ impl App {
 
     fn say_if_unmasked(&mut self, msg: String, now: MonoMs, ms: u64) {
         if self.world.is_onboarding()
+            || self.world.is_departing()
             || self.world.perception().password_focus
             || self.world.cover_phase() != whisker_core::gaze::CoverPhase::Off
         {

@@ -7,6 +7,7 @@ use serde_json::{Value as Json, json};
 use whisker_core::{
     behavior::Behavior,
     event::Event,
+    gaze::CoverPhase,
     mind::{Reason, SpeakTier},
     perceive::{Lifecycle, Presence, Signal},
     stats::Action,
@@ -35,7 +36,7 @@ pub(super) struct Mods {
     /// 最近一次装载里没装上的。装载报告只在那一下有，`mod list` 要一直看得到。
     failed: Vec<ModReport>,
     /// 猫正在说话时排队的 mod 的话，连带是谁让说的。
-    queued_speech: VecDeque<(String, String)>,
+    pub(super) queued_speech: VecDeque<(String, String)>,
     /// 上次同步给大模型时还在干活的 mod 数。变了说明有 mod 中途被停用，工具表要重同步。
     synced_active: usize,
 }
@@ -294,9 +295,20 @@ impl App {
             .filter(|text| !text.is_empty())
     }
 
+    fn is_mod_privacy_masked(&self) -> bool {
+        self.world.perception().password_focus || self.world.cover_phase() != CoverPhase::Off
+    }
+
+    fn is_mod_lifecycle_blocked(&self) -> bool {
+        self.world.is_onboarding() || self.world.is_departing()
+    }
+
     /// 内核交出一条信号，转给订阅了 signal 的 mod。
     pub(super) fn mod_signal(&mut self, signal: &Signal) {
-        if !self.mods.has_active() {
+        if !self.mods.has_active()
+            || self.is_mod_lifecycle_blocked()
+            || self.is_mod_privacy_masked()
+        {
             return;
         }
         self.refresh_mod_state();
@@ -309,7 +321,10 @@ impl App {
 
     /// 到点的定时器。隔一秒看一次。
     pub(super) fn mod_timers(&mut self, now: MonoMs) {
-        if !self.mods.has_active() {
+        if !self.mods.has_active()
+            || self.is_mod_lifecycle_blocked()
+            || self.is_mod_privacy_masked()
+        {
             return;
         }
         if now.0.saturating_sub(self.mods.last_timer_poll.0) < TIMER_POLL_MS {
@@ -412,13 +427,16 @@ impl App {
 
     /// mod 让猫说一句话。猫正在说话就排到它说完：定时器到点时气泡里多半是别的提醒，
     /// 顶掉它等于那句提醒只闪了一下。
-    fn say_from_mod(&mut self, text: String, source: &str) {
+    pub(super) fn say_from_mod(&mut self, text: String, source: &str) {
+        if self.is_mod_lifecycle_blocked() {
+            return;
+        }
         let text = super::brain::clean_speech(&text);
         if text.is_empty() {
             return;
         }
         let now = self.clock.mono();
-        if self.world.speech(now).is_none() {
+        if !self.is_mod_privacy_masked() && self.world.speech(now).is_none() {
             self.world.say(text, now, MOD_SPEECH_MS);
             return;
         }
@@ -434,10 +452,14 @@ impl App {
 
     /// 气泡空出来就把排队的 mod 的话按先后说出去。每拍调一次。
     pub(super) fn flush_mod_speech(&mut self) {
-        while self.world.speech(self.clock.mono()).is_none()
+        if self.is_mod_lifecycle_blocked() || self.is_mod_privacy_masked() {
+            return;
+        }
+        let now = self.clock.mono();
+        if self.world.speech(now).is_none()
             && let Some((text, _)) = self.mods.queued_speech.pop_front()
         {
-            self.world.say(text, self.clock.mono(), MOD_SPEECH_MS);
+            self.world.say(text, now, MOD_SPEECH_MS);
         }
     }
 }

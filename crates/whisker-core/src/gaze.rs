@@ -156,9 +156,20 @@ impl Gaze {
             } else {
                 GazeTarget::Rest
             };
-            self.current = (x, y);
+            let fx = if x.is_finite() {
+                x.clamp(-1.0, 1.0)
+            } else {
+                0.0
+            };
+            let fy = if y.is_finite() {
+                y.clamp(-1.0, 1.0)
+            } else {
+                0.0
+            };
+            self.current = (fx, fy);
             return self.current;
         }
+        let scale = crate::geom::safe_scale(input.scale);
 
         // 2. 显式外部目标（铭牌等）优先于行为层的同伴坐标与跳跃落点覆盖。
         if let Some(point) = self.external.or(match input.override_mode {
@@ -168,7 +179,7 @@ impl Gaze {
             self.reset_near_cursor();
             self.action_initialized = false;
             self.target = GazeTarget::External(point);
-            let want = look_vector(point, input.anchor);
+            let want = look_vector(point, input.anchor, scale);
             let smooth = if input.mode == GazeMode::Action {
                 GAZE_SNAP_SMOOTH
             } else {
@@ -187,7 +198,7 @@ impl Gaze {
         if matches!(input.override_mode, GazeOverride::LockCursor) {
             if let Some(cursor) = input.cursor {
                 self.target = GazeTarget::Cursor;
-                let want = look_vector(cursor, input.anchor);
+                let want = look_vector(cursor, input.anchor, scale);
                 self.current = lerp_pair(self.current, want, GAZE_SNAP_SMOOTH);
                 return self.current;
             }
@@ -207,7 +218,7 @@ impl Gaze {
 
         // 4. 光标突然快动：立刻看过去。
         let fast_cursor = input.input_available
-            && input.cursor_speed >= FAST_CURSOR_SPEED
+            && input.cursor_speed >= FAST_CURSOR_SPEED * scale
             && matches!(input.presence, Presence::Active | Presence::Idle);
         if fast_cursor
             && let Some(cursor) = input.cursor
@@ -219,7 +230,7 @@ impl Gaze {
             self.until = MonoMs(input.now.0.saturating_add(dur));
             self.snap_cooldown_until = MonoMs(input.now.0.saturating_add(SNAP_COOLDOWN_MS));
             self.initialized = true;
-            let want = look_vector(cursor, input.anchor);
+            let want = look_vector(cursor, input.anchor, scale);
             self.current = lerp_pair(self.current, want, GAZE_SNAP_SMOOTH);
             return self.current;
         }
@@ -296,11 +307,12 @@ impl Gaze {
     }
 
     fn resolve_vector(&self, input: &GazeInput) -> (f32, f32) {
+        let scale = crate::geom::safe_scale(input.scale);
         match self.target {
             GazeTarget::Rest => (0.0, 0.0),
             GazeTarget::Cursor => input
                 .cursor
-                .map(|c| look_vector(c, input.anchor))
+                .map(|c| look_vector(c, input.anchor, scale))
                 .unwrap_or((0.0, 0.0)),
             GazeTarget::ActiveWindow => input
                 .active_window
@@ -311,7 +323,7 @@ impl Gaze {
                     let cy =
                         r.y.saturating_add(r.h / 2)
                             .saturating_add((r.h as f32 * self.window_bias.1) as i32);
-                    look_vector(Point::new(cx, cy), input.anchor)
+                    look_vector(Point::new(cx, cy), input.anchor, scale)
                 })
                 .unwrap_or((0.0, 0.0)),
             GazeTarget::Ambient => self.ambient_dir,
@@ -319,7 +331,7 @@ impl Gaze {
                 let fwd = if input.facing_left { -0.18 } else { 0.18 };
                 (fwd, 0.0)
             }
-            GazeTarget::External(p) => look_vector(p, input.anchor),
+            GazeTarget::External(p) => look_vector(p, input.anchor, scale),
         }
     }
 
@@ -333,12 +345,13 @@ impl Gaze {
     }
 }
 
-fn look_vector(target: Point, anchor: Point) -> (f32, f32) {
+fn look_vector(target: Point, anchor: Point, scale: f32) -> (f32, f32) {
+    let s = crate::geom::safe_scale(scale);
     let dx = target.x as f32 - anchor.x as f32;
     let dy = target.y as f32 - anchor.y as f32;
     (
-        (dx / GAZE_RANGE_X).clamp(-1.0, 1.0),
-        (dy / GAZE_RANGE_Y).clamp(-1.0, 1.0),
+        (dx / (GAZE_RANGE_X * s)).clamp(-1.0, 1.0),
+        (dy / (GAZE_RANGE_Y * s)).clamp(-1.0, 1.0),
     )
 }
 

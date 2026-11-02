@@ -446,7 +446,7 @@ impl BehaviorState {
         }
 
         if self.current != Behavior::Walk && self.window_pass.is_some() {
-            self.refresh_sheltered_window_pass(ctx, false);
+            self.refresh_sheltered_window_pass(ctx, ctx.perception.password_focus);
         }
         // 步骤 2：消费单槽待办请求。
         self.drain_pending(now, ctx);

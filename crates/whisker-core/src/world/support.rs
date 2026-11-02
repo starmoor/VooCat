@@ -32,7 +32,11 @@ impl World {
             .support_rect
             .or_else(|| tracked_id.and_then(|id| self.terrain.window_rect_of(id)));
         let mut effects = self.sync_area_and_terrain(true, now);
-        if self.onboard.is_some() || !self.window_terrain || self.do_not_disturb {
+        if self.onboard.is_some()
+            || self.depart.is_some()
+            || !self.window_terrain
+            || self.do_not_disturb
+        {
             return effects;
         }
         self.refresh_window_occlusion(now);
@@ -68,7 +72,11 @@ impl World {
             return Vec::new();
         }
         self.bump_mono(now);
-        if !self.window_terrain || self.do_not_disturb || self.onboard.is_some() {
+        if !self.window_terrain
+            || self.do_not_disturb
+            || self.onboard.is_some()
+            || self.depart.is_some()
+        {
             return Vec::new();
         }
         // 1. 跳跃飞行中盯目标窗：原位更新供下一拍 `tick_jump` 决定继续、贴合或中断转 Drop。

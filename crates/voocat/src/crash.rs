@@ -128,9 +128,58 @@ pub fn sanitize_payload(s: &str, limit: usize) -> String {
     out
 }
 
-fn redact_secrets(input: &str) -> String {
+fn mask_url_userinfo(input: &str) -> String {
     let mut out = String::with_capacity(input.len());
-    let mut rest = input;
+    let mut cur = 0;
+    while let Some(rel) = input[cur..].find("://") {
+        let body = cur + rel + 3;
+        out.push_str(&input[cur..body]);
+        let mut at = None;
+        for (off, ch) in input[body..].char_indices() {
+            if ch == '@' {
+                at = Some(body + off);
+                continue;
+            }
+            if ch.is_whitespace()
+                || matches!(
+                    ch,
+                    '/' | '?' | '#' | '"' | '\'' | ')' | ',' | ';' | '<' | '>'
+                )
+            {
+                break;
+            }
+        }
+        if let Some(at_idx) = at
+            && at_idx > body
+        {
+            out.push_str("***");
+            cur = at_idx;
+        } else {
+            cur = body;
+        }
+    }
+    out.push_str(&input[cur..]);
+    out
+}
+
+fn zhipu_key_len(rest: &str) -> Option<usize> {
+    let bytes = rest.as_bytes();
+    let left = bytes.iter().take_while(|b| b.is_ascii_hexdigit()).count();
+    if left < 20 || bytes.get(left) != Some(&b'.') {
+        return None;
+    }
+    let right = bytes[left + 1..]
+        .iter()
+        .take_while(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
+        .count();
+    (right >= 8).then_some(left + 1 + right)
+}
+
+fn redact_secrets(input: &str) -> String {
+    let masked = mask_url_userinfo(input);
+    let mut out = String::with_capacity(masked.len());
+    let mut rest = masked.as_str();
+    let mut prev_boundary = true;
     while !rest.is_empty() {
         if let Some(after) = rest.strip_prefix("sk-") {
             let take = after
@@ -140,6 +189,7 @@ fn redact_secrets(input: &str) -> String {
             if take >= 8 {
                 out.push_str("sk-***");
                 rest = &after[take..];
+                prev_boundary = false;
                 continue;
             }
         }
@@ -151,13 +201,24 @@ fn redact_secrets(input: &str) -> String {
             if take >= 8 {
                 out.push_str("Bearer ***");
                 rest = &after[take..];
+                prev_boundary = false;
                 continue;
             }
+        }
+        if prev_boundary
+            && rest.as_bytes()[0].is_ascii_hexdigit()
+            && let Some(len) = zhipu_key_len(rest)
+        {
+            out.push_str("***");
+            rest = &rest[len..];
+            prev_boundary = false;
+            continue;
         }
         let Some(ch) = rest.chars().next() else {
             break;
         };
         out.push(ch);
+        prev_boundary = !(ch.is_ascii_alphanumeric() || ch == '_' || ch == '-');
         rest = &rest[ch.len_utf8()..];
     }
     out
@@ -437,5 +498,19 @@ mod tests {
         assert!(fresh_tmp.exists());
 
         let _ = fs::remove_dir_all(&dirs.home);
+    }
+
+    #[test]
+    fn redact_secrets_masks_userinfo_and_zhipu_keys() {
+        let scheme = "https";
+        let zhipu = "0123456789abcdef0123.AbCd_EfG-9";
+        let raw = format!("{scheme}://alice:s3cr3t@api.example.com/v1 err key={zhipu} ok=1");
+        let got = sanitize_payload(&raw, 400);
+        assert!(!got.contains("alice"), "{got}");
+        assert!(!got.contains("s3cr3t"), "{got}");
+        assert!(!got.contains(zhipu), "{got}");
+        assert!(got.contains("***@api.example.com/v1"), "{got}");
+        assert!(got.contains("key=***"), "{got}");
+        assert!(got.contains("ok=1"), "{got}");
     }
 }

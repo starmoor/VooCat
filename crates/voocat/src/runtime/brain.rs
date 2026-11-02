@@ -1,7 +1,7 @@
 //! 脑子：把现状交给大模型，决定说什么、做什么，并把结果经 channel 交回主循环。
 //! 工具就是猫的能力清单：猫自带一份，mod 登记的由运行时同步进来，大模型自动就会用。
 //! 没配大模型时运行时不会创建它。请求在工作线程里发，主循环从不为网络等待。
-//! 子模块导航：日志格式化与脱敏 `trace`、单元测试 `tests`。
+//! 子模块导航：内置工具清单 `tools`、日志格式化与脱敏 `trace`、单元测试 `tests`。
 
 use std::{
     collections::VecDeque,
@@ -19,8 +19,10 @@ use whisker_llm::{ChatOutcome, Client, Message, Provider, StreamEvent, ToolDef, 
 use super::context::{self, Persona};
 use whisker_mod::PersonaExtra;
 
+mod tools;
 mod trace;
 
+pub use tools::tool_defs;
 pub(super) use trace::BrainLog;
 
 /// 关于主人的长期记忆，存进实例档案。
@@ -122,6 +124,23 @@ pub(super) struct Job {
     pub(super) tools: Vec<ToolDef>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Lane {
+    Chat,
+    React,
+}
+
+struct LaneGuard {
+    lane: Lane,
+    tx: Sender<WorkerMsg>,
+}
+
+impl Drop for LaneGuard {
+    fn drop(&mut self) {
+        let _ = self.tx.send(WorkerMsg::Dead(self.lane));
+    }
+}
+
 enum WorkerMsg {
     Delta {
         id: u64,
@@ -131,6 +150,7 @@ enum WorkerMsg {
         id: u64,
         result: Result<ChatOutcome, LlmError>,
     },
+    Dead(Lane),
 }
 
 pub struct Brain {
@@ -143,8 +163,9 @@ pub struct Brain {
     /// 当前进行中的聊天流式增量缓冲与脏标记。
     chat_preview: Option<(u64, String)>,
     chat_preview_dirty: bool,
-    /// 工作线程没了。之后排不进任何问题，调用方据此换一句日志。
-    dead: bool,
+    /// 各泳道工作线程是否已退出（含 panic），防止单泳道死亡后 `pending` 永久卡死。
+    chat_dead: bool,
+    react_dead: bool,
     /// 脱敏后的模型名与私有凭据副本（仅用于日志打码，绝不输出）。
     model: String,
     api_key: String,
@@ -176,6 +197,7 @@ impl Brain {
         let (react_tx, react_rx) = mpsc::channel::<Job>();
         let (msg_tx, rx) = mpsc::channel::<WorkerMsg>();
         let spawn_lane = |name: &str,
+                          lane: Lane,
                           work_rx: Receiver<Job>,
                           stream_text: bool,
                           c: Client,
@@ -185,6 +207,10 @@ impl Brain {
             thread::Builder::new()
                 .name(name.into())
                 .spawn(move || {
+                    let _guard = LaneGuard {
+                        lane,
+                        tx: out.clone(),
+                    };
                     for job in work_rx {
                         let id = job.id;
                         let result = c.chat(&p, &job.messages, &job.tools, |ev| {
@@ -203,6 +229,7 @@ impl Brain {
         };
         spawn_lane(
             "voocat-brain-chat",
+            Lane::Chat,
             chat_rx,
             true,
             client.clone(),
@@ -211,6 +238,7 @@ impl Brain {
         )?;
         spawn_lane(
             "voocat-brain-react",
+            Lane::React,
             react_rx,
             false,
             client,
@@ -225,7 +253,8 @@ impl Brain {
             pending: Vec::new(),
             chat_preview: None,
             chat_preview_dirty: false,
-            dead: false,
+            chat_dead: false,
+            react_dead: false,
             model,
             api_key,
             logs: VecDeque::new(),
@@ -244,6 +273,14 @@ impl Brain {
         thread::Builder::new()
             .name("voocat-brain".into())
             .spawn(move || {
+                let _chat_guard = LaneGuard {
+                    lane: Lane::Chat,
+                    tx: msg_tx.clone(),
+                };
+                let _react_guard = LaneGuard {
+                    lane: Lane::React,
+                    tx: msg_tx.clone(),
+                };
                 for job in work_rx {
                     let id = job.id;
                     let mut on_delta = |chunk: &str| {
@@ -267,7 +304,8 @@ impl Brain {
             pending: Vec::new(),
             chat_preview: None,
             chat_preview_dirty: false,
-            dead: false,
+            chat_dead: false,
+            react_dead: false,
             model: "test".into(),
             api_key: String::new(),
             logs: VecDeque::new(),
@@ -288,10 +326,10 @@ impl Brain {
     /// 排一次提问。反应与聊天各只许一件在等：大模型慢的时候连来三件事，
     /// 排成一串会让几分钟前的话这时候才冒出来。返回有没有排进去。
     pub fn ask(&mut self, world: &World, local: LocalTime, ask: Ask) -> bool {
-        if self.dead {
+        let is_chat = matches!(ask, Ask::Chat { .. });
+        if (is_chat && self.chat_dead) || (!is_chat && self.react_dead) {
             return false;
         }
-        let is_chat = matches!(ask, Ask::Chat { .. });
         if self
             .pending
             .iter()
@@ -340,8 +378,10 @@ impl Brain {
         if sent {
             self.push_log(trace::format_req(id, &self.model, &ask, &self.api_key));
             self.pending.push((id, ask, Instant::now()));
+        } else if is_chat {
+            self.chat_dead = true;
         } else {
-            self.dead = true;
+            self.react_dead = true;
         }
         sent
     }
@@ -358,9 +398,9 @@ impl Brain {
         self.logs.drain(..).collect()
     }
 
-    /// 工作线程还在不在。没了之后 `ask` 一律排不进去。
+    /// 是否全部工作线程都已退出。
     pub fn is_dead(&self) -> bool {
-        self.dead
+        self.chat_dead && self.react_dead
     }
 
     /// 是否有正在进行中的主动聊天请求（不含后台反应）。
@@ -422,29 +462,45 @@ impl Brain {
                     ));
                     out.push(Outcome { ask, result });
                 }
+                Ok(WorkerMsg::Dead(lane)) => self.drain_dead_lane(lane, &mut out),
                 Err(mpsc::TryRecvError::Empty) => break,
                 Err(mpsc::TryRecvError::Disconnected) => {
-                    self.dead = true;
-                    self.chat_preview = None;
-                    self.chat_preview_dirty = false;
-                    let drained: Vec<_> = self.pending.drain(..).collect();
-                    for (id, ask, started) in drained {
-                        let result = Err(LlmError::Transport("大模型工作线程没了".into()));
-                        self.push_log(trace::format_resp(
-                            id,
-                            &self.model,
-                            &ask,
-                            started.elapsed().as_millis(),
-                            &result,
-                            &self.api_key,
-                        ));
-                        out.push(Outcome { ask, result });
-                    }
+                    self.drain_dead_lane(Lane::Chat, &mut out);
+                    self.drain_dead_lane(Lane::React, &mut out);
                     break;
                 }
             }
         }
         out
+    }
+
+    fn drain_dead_lane(&mut self, lane: Lane, out: &mut Vec<Outcome>) {
+        let is_chat = lane == Lane::Chat;
+        if is_chat {
+            self.chat_dead = true;
+            self.chat_preview = None;
+            self.chat_preview_dirty = false;
+        } else {
+            self.react_dead = true;
+        }
+        let mut i = 0;
+        while i < self.pending.len() {
+            if matches!(self.pending[i].1, Ask::Chat { .. }) == is_chat {
+                let (id, ask, started) = self.pending.swap_remove(i);
+                let result = Err(LlmError::Transport("大模型工作线程没了".into()));
+                self.push_log(trace::format_resp(
+                    id,
+                    &self.model,
+                    &ask,
+                    started.elapsed().as_millis(),
+                    &result,
+                    &self.api_key,
+                ));
+                out.push(Outcome { ask, result });
+            } else {
+                i += 1;
+            }
+        }
     }
 
     /// 记下一轮对话，下次聊天时带上。两边都按主人那句话的上限截：条数有上限而字数没有的话，
@@ -527,68 +583,7 @@ pub(super) fn sanitize_log(brain: Option<&Brain>, raw: &str, cap: usize) -> Stri
     trace::sanitize_plain(raw, secret, cap)
 }
 
-/// 猫自带的能力清单。描述写清楚什么时候用，大模型靠它决定调不调。
-/// 名单要与运行时的 `BUILTIN_TOOLS` 一致，有测试盯着。mod 登记的工具由运行时另行同步进脑子。
-pub fn tool_defs() -> Vec<ToolDef> {
-    vec![
-        ToolDef::function(
-            "stretch",
-            "伸一个懒腰。提醒主人起来活动时顺便做，自己舒服时也可以做。",
-            serde_json::json!({"type": "object", "properties": {}}),
-        ),
-        ToolDef::function(
-            "pounce",
-            "朝鼠标方向扑一下。调皮、兴奋或者想逗主人的时候用。",
-            serde_json::json!({"type": "object", "properties": {}}),
-        ),
-        ToolDef::function(
-            "drink",
-            "自己去喝一口水。提醒主人喝水时顺便自己也喝，口渴时也用。",
-            serde_json::json!({"type": "object", "properties": {}}),
-        ),
-        ToolDef::function(
-            "eat",
-            "自己去吃一口。饿的时候用。",
-            serde_json::json!({"type": "object", "properties": {}}),
-        ),
-        ToolDef::function(
-            "remember",
-            "记下关于主人的一件事，以后每次思考都会记得。只记观察到的、有用的事实，一句话。",
-            serde_json::json!({
-                "type": "object",
-                "properties": {
-                    "note": {"type": "string", "description": "要记住的事，一句话，比如“主人中午常吃外卖”"}
-                },
-                "required": ["note"]
-            }),
-        ),
-        ToolDef::function(
-            "forget",
-            "忘掉所有含某个词组的记忆。主人让你忘掉什么时用。",
-            serde_json::json!({
-                "type": "object",
-                "properties": {
-                    "needle": {"type": "string", "description": "词组，记忆里含它的都会被忘掉"}
-                },
-                "required": ["needle"]
-            }),
-        ),
-        ToolDef::function(
-            "set_reminder",
-            "给主人加一条定时提醒，到点你会替主人记着。主人让你提醒他什么时用。",
-            serde_json::json!({
-                "type": "object",
-                "properties": {
-                    "text": {"type": "string", "description": "到点要说的话"},
-                    "every_minutes": {"type": "integer", "description": "每隔多少分钟提醒一次"},
-                    "from": {"type": "string", "description": "只在某个时段提醒时的起点，形如 9:00；不限就不填"},
-                    "to": {"type": "string", "description": "时段的终点，形如 18:00；要和 from 一起给"}
-                },
-                "required": ["text", "every_minutes"]
-            }),
-        ),
-    ]
-}
-
+#[cfg(test)]
+mod lane_tests;
 #[cfg(test)]
 mod tests;

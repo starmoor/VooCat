@@ -178,6 +178,7 @@ pub fn set(opts: &Opts, json_mode: bool) -> io::Result<i32> {
         if let Some(api_key) = opts.get("api-key") {
             llm.api_key = Some(api_key.to_string());
         }
+        validate_llm_draft(&llm)?;
         Some(llm)
     } else {
         None
@@ -229,4 +230,30 @@ pub fn set(opts: &Opts, json_mode: bool) -> io::Result<i32> {
         );
     }
     Ok(0)
+}
+
+/// 在写入 `settings.toml` 或更新自启之前先校验 LLM 配置，避免半截落盘。
+fn validate_llm_draft(llm: &crate::llm_config::LlmConfig) -> io::Result<()> {
+    let provider = llm.provider.trim().to_ascii_lowercase();
+    if !provider.is_empty()
+        && !matches!(
+            provider.as_str(),
+            "glm" | "zhipu" | "bigmodel" | "deepseek" | "custom"
+        )
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!("不认识的服务商 {provider}，可用 glm、deepseek、custom"),
+        ));
+    }
+    if let Some(base) = llm
+        .base_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        whisker_llm::provider::parse_base_url(base)
+            .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
+    }
+    Ok(())
 }

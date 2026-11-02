@@ -19,6 +19,7 @@ const RECENT_SURFACE_PENALTY: f64 = 0.2;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum JumpRejectReason {
     Onboard,
+    Departing,
     DoNotDisturb,
     PrivacyCover,
     PhysicalActive,
@@ -33,8 +34,9 @@ pub enum JumpRejectReason {
 
 impl JumpRejectReason {
     /// 全部拒绝原因枚举，供契约测试与序列化核对。
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Onboard,
+        Self::Departing,
         Self::DoNotDisturb,
         Self::PrivacyCover,
         Self::PhysicalActive,
@@ -51,6 +53,7 @@ impl JumpRejectReason {
     pub const fn code(self) -> &'static str {
         match self {
             Self::Onboard => "onboard",
+            Self::Departing => "departing",
             Self::DoNotDisturb => "do_not_disturb",
             Self::PrivacyCover => "privacy_cover",
             Self::PhysicalActive => "physical_active",
@@ -68,6 +71,7 @@ impl JumpRejectReason {
     pub const fn message(self) -> &'static str {
         match self {
             Self::Onboard => "开箱流程中无法跳跃",
+            Self::Departing => "退出演出期间无法跳跃",
             Self::DoNotDisturb => "免打扰模式已开启，无法跳跃",
             Self::PrivacyCover => "捂眼或密码框聚焦期间无法跳跃",
             Self::PhysicalActive => "当前处于物理强制态，无法发起跳跃",

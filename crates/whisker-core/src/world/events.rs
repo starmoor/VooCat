@@ -159,7 +159,7 @@ impl World {
                 self.cover.tick(mono);
                 self.sync_password_cover(mono);
                 self.perception.tick(mono, now, idle_ms, &mut self.signals);
-                if self.onboard.is_some() {
+                if self.onboard.is_some() || self.depart.is_some() {
                     self.seen = self.signals.len();
                     return self.usage_effects();
                 }
@@ -240,7 +240,11 @@ impl World {
             Event::Windows(list) => self.handle_windows(list),
             Event::WindowTracked { id, state, now } => self.handle_window_tracked(id, state, now),
             Event::Action(action) => {
-                if self.onboard.is_none() && self.depart.is_none() {
+                if self.onboard.is_none()
+                    && self.depart.is_none()
+                    && !self.cover.is_active()
+                    && !self.perception.password_focus
+                {
                     self.stats.apply(action);
                     if let Some(now) = self.last_mono {
                         self.behavior.note_action(action, now);
@@ -288,17 +292,16 @@ impl World {
                 if self.depart.is_some() || self.onboard.is_some() {
                     return vec![];
                 }
-                // 被摸被喂的时候猫可能在睡，先叫醒再说。
                 if let Some(action) = MENU_ACTIONS.get(item).copied() {
-                    // 用事件带来的时刻。菜单可能开了好一会儿，拿上一拍的时刻当现在，
-                    // 气泡的截止时刻会落在菜单打开之前，那句话一帧都显示不出来。
-                    self.wake_behavior(now);
-                    self.behavior.note_action(action, now);
                     if self.cover.is_active() || self.perception.password_focus {
                         self.stats.apply(action);
+                        self.behavior.note_action(action, now);
                         self.sync_password_cover(now);
                         return vec![];
                     }
+                    // 被摸被喂的时候猫可能在睡，先叫醒再说；用事件带来的时刻避免气泡立刻过期。
+                    self.wake_behavior(now);
+                    self.behavior.note_action(action, now);
                     let effect = self.react(action);
                     return vec![effect];
                 }

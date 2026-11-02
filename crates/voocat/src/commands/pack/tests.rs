@@ -427,3 +427,20 @@ fn a_busy_loop_is_told_apart_from_a_lost_notification() {
     let err = io::Error::new(io::ErrorKind::NotFound, "找不到管道");
     assert_eq!(classify(Err(err)), Notified::NotRunning);
 }
+
+#[cfg(unix)]
+#[test]
+fn export_from_rejects_top_level_symlink_dir() {
+    let base = std::env::temp_dir().join(format!("voocat-pack-sym-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let mods = base.join("mods");
+    let target = base.join("outside");
+    std::fs::create_dir_all(&mods).unwrap();
+    std::fs::create_dir_all(&target).unwrap();
+    std::fs::write(target.join("mod.toml"), "id = \"sym\"\n").unwrap();
+    std::os::unix::fs::symlink(&target, mods.join("sym")).unwrap();
+    let opts = crate::cli::Opts::parse(&[], &[], &[]).unwrap();
+    let err = export_from(&mods, "sym", &opts, true).unwrap_err();
+    assert!(err.to_string().contains("不是一个 mod 目录"), "{err}");
+    let _ = std::fs::remove_dir_all(&base);
+}

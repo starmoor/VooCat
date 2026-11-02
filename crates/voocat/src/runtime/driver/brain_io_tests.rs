@@ -199,3 +199,133 @@ fn use_brain_reply_redacts_tool_and_skipped_react_logs() {
         assert!(!text.contains(bad), "leaked {bad} in {text}");
     }
 }
+
+#[test]
+fn brain_reply_failure_and_speak_respect_privacy_and_depart_gates() {
+    use crate::runtime::brain::{Ask, Brain, Memory};
+    use whisker_core::{
+        behavior::Behavior,
+        effect::Effect,
+        mind::{Reason, SpeakTier},
+        time::UnixMs,
+    };
+    use whisker_llm::{ChatOutcome, ToolCall, client::LlmError};
+
+    let (mut app, _rx) = rt_tests::app(rt_tests::monitors(), Point::new(0, 0), None);
+    app.brain = Some(Brain::fake(Memory::default(), |_| unreachable!()));
+    let t = app.clock.mono();
+    app.world
+        .debug_trigger_behavior(Behavior::Sleep, t)
+        .unwrap();
+    app.world.handle(Event::PasswordFocus {
+        focused: true,
+        now: t,
+    });
+
+    let make_outcome = || ChatOutcome {
+        content: "吵醒你".into(),
+        tool_calls: vec![ToolCall::new("t1", "remember", r#"{"note":"不应记住"}"#)],
+        ..ChatOutcome::default()
+    };
+    app.use_brain_reply(
+        Ask::Chat {
+            text: "在吗".into(),
+        },
+        make_outcome(),
+    );
+    assert!(app.world.speech(t).is_none());
+    assert_eq!(app.world.behavior(), Behavior::Sleep);
+    assert!(app.brain.as_ref().unwrap().memory.notes.is_empty());
+
+    app.handle_brain_failure(
+        Ask::Chat {
+            text: "在吗".into(),
+        },
+        &LlmError::Transport("boom".into()),
+    );
+    assert!(app.world.speech(t).is_none());
+    assert_eq!(app.world.behavior(), Behavior::Sleep);
+
+    app.world.handle(Event::PasswordFocus {
+        focused: false,
+        now: MonoMs(t.0 + 10),
+    });
+    app.world.handle(Event::Menu {
+        item: whisker_core::world::MENU_QUIT,
+        now: MonoMs(t.0 + 20),
+    });
+    assert!(app.world.is_departing());
+    assert!(!app.can_show_flavor(MonoMs(t.0 + 20)));
+    app.execute(Effect::Speak {
+        reason: Reason::Water,
+        text: "喝水".into(),
+        ms: 5000,
+    })
+    .unwrap();
+    assert_ne!(Reason::Water.speak_tier(), SpeakTier::Flavor);
+    assert!(app.world.speech(MonoMs(t.0 + 20)).is_none());
+    app.use_brain_reply(
+        Ask::Chat {
+            text: "拜拜".into(),
+        },
+        make_outcome(),
+    );
+    assert!(app.brain.as_ref().unwrap().memory.notes.is_empty());
+
+    // B-P1-3: Depart 期忽略非核心右键菜单操作（索引 0 为免打扰开关）。
+    struct PickMenu0;
+    impl Surface for PickMenu0 {
+        fn drain(&mut self) -> Vec<UiEvent> {
+            vec![]
+        }
+        fn rect(&self) -> std::io::Result<whisker_core::geom::Rect> {
+            Ok(whisker_core::geom::Rect::new(0, 0, 192, 288))
+        }
+        fn dpi_scale(&self) -> f32 {
+            1.0
+        }
+        fn snapshot(&self) -> std::io::Result<Frame> {
+            Err(std::io::Error::other("mock"))
+        }
+        fn pump(&mut self, _: u32) -> bool {
+            true
+        }
+        fn start_sensors(&mut self) -> std::io::Result<SensorReport> {
+            Err(std::io::Error::other("mock"))
+        }
+        fn present(&mut self, _: &Frame) -> std::io::Result<()> {
+            Ok(())
+        }
+        fn move_to(&mut self, _: Point) -> std::io::Result<()> {
+            Ok(())
+        }
+        fn set_click_through(&mut self, _: bool) -> std::io::Result<()> {
+            Ok(())
+        }
+        fn capture_mouse(&mut self, _: bool) {}
+        fn popup_menu(&mut self, _: &[&str]) -> std::io::Result<Option<usize>> {
+            Ok(Some(0))
+        }
+        fn rearm_sensors(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let dnd_before = app.settings.do_not_disturb;
+    app.surface = Some(Box::new(PickMenu0));
+    app.open_context_menu().unwrap();
+    assert_eq!(app.settings.do_not_disturb, dnd_before);
+
+    // B-P1-2: 读档补算前先注入 LocalHour，冷启动离线补算可按跨相位切片执行而非回退 NEUTRAL。
+    let mut profile = crate::profile::Profile::from_snapshot(
+        &app.world.snapshot(),
+        UnixMs(app.clock.unix().0.saturating_sub(6 * 3_600_000)),
+    );
+    profile.needs[2] = 50.0;
+    let (mut app_neutral, _) = rt_tests::app(rt_tests::monitors(), Point::new(0, 0), None);
+    app_neutral.load_saved(Some(&profile), None).unwrap();
+    assert_eq!(app_neutral.world.local_hour(), None);
+    let (mut app_phase, _) = rt_tests::app(rt_tests::monitors(), Point::new(0, 0), None);
+    app_phase.feed(vec![Event::LocalHour { hour: 2 }]).unwrap();
+    app_phase.load_saved(Some(&profile), None).unwrap();
+    assert_eq!(app_phase.world.local_hour(), Some(2));
+}

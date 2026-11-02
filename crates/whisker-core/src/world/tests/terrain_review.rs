@@ -253,20 +253,30 @@ fn menu_action_during_password_focus_wakes_silently_and_covers_immediately() {
     assert_eq!(w.behavior(), Behavior::Sleep);
     assert_eq!(w.cover_phase(), CoverPhase::Off);
 
+    // B-P2-3: 隐私门控早于 wake_behavior，密码框聚焦期间菜单照料不得唤醒睡猫或说话。
     let fx = w.handle(Event::Menu {
         item: 0,
         now: MonoMs(t + 100),
     });
-    assert_ne!(w.behavior(), Behavior::Sleep, "菜单照料仍应唤醒睡猫");
+    assert_eq!(
+        w.behavior(),
+        Behavior::Sleep,
+        "隐私门控期间菜单不得唤醒睡猫"
+    );
     assert!(
         !fx.iter().any(|e| matches!(e, Effect::Speak { .. })),
         "密码框聚焦期间菜单动作不得发出 Speak: {fx:?}"
     );
-    assert_eq!(
-        w.cover_phase(),
-        CoverPhase::Covering,
-        "唤醒后应同拍立即切入捂眼而非等待下一拍 Tick"
-    );
+    assert_eq!(w.cover_phase(), CoverPhase::Off);
+
+    // 已清醒状态下在密码框聚焦期间点选菜单，同样静音并保持捂眼。
+    w.wake_behavior(MonoMs(t + 120));
+    let fx_awake = w.handle(Event::Menu {
+        item: 0,
+        now: MonoMs(t + 140),
+    });
+    assert!(!fx_awake.iter().any(|e| matches!(e, Effect::Speak { .. })));
+    assert_eq!(w.cover_phase(), CoverPhase::Covering);
 }
 
 fn tracked(pid: u32, rect: Rect) -> crate::terrain::TrackedWindow {

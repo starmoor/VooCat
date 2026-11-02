@@ -172,14 +172,17 @@ impl App {
         self.sync_onboard_ui();
         // 心思在内核里已经读过信号。取出来转给订阅了 signal 的 mod；取走的只有心思看过的那一段，
         // 不取会越攒越多。开箱期间不派发给 mod。
-        let onboarding = self.world.is_onboarding();
+        let block_mods = self.world.is_onboarding()
+            || self.world.is_departing()
+            || self.world.perception().password_focus
+            || self.world.cover_phase() != whisker_core::gaze::CoverPhase::Off;
         for signal in self.world.take_signals() {
-            if !onboarding {
+            if !block_mods {
                 self.mod_signal(&signal);
             }
         }
         if ticked {
-            if !onboarding {
+            if !block_mods {
                 self.mod_timers(now);
                 self.flush_mod_speech();
             }
