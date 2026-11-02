@@ -8,8 +8,8 @@
 
 R9b、R9c 与 R9d 窗后探头/穿行已落地，动作系统已收敛为五层管线：
 
-- **主行为与类型安全负载**：`Behavior` 已拆分为 17 种语义态（含 `ChaseCursor`/`ChasePeer`、`Held`/`Drop`/`Groom`/`Yawn`、`Jump`、`Peek`），由静态 `BehaviorSpec` 与枚举负载 `ActionPayload` 承载，消除僵尸字段。
-- **双槽位微动作与权重调度**：`MicroRunner` 以帧率无关泊松竞争驱动 10 个内置微动作，主行为与微动作均接入 `Personality` 与 `Needs` 调制（开发期可由 `behavior/weights.rs` 开关锁定基准权重）。
+- **主行为与类型安全负载**：`Behavior` 已拆分为 18 种语义态（含 `ChaseCursor`/`ChasePeer`、`Held`/`Drop`/`Groom`/`Yawn`、`Jump`、`Peek`、`Knead`），由静态 `BehaviorSpec` 与枚举负载 `ActionPayload` 承载，消除僵尸字段。
+- **双槽位微动作与权重调度**：`MicroRunner` 以帧率无关泊松竞争驱动 11 个内置微动作，主行为与微动作均接入 `Personality` 与 `Needs` 调制（开发期可由 `behavior/weights.rs` 开关锁定基准权重）。
 - **单一推进点与单轨骨骼平滑**：`Observe`/`Tick` 收敛到单一 `ActionRunner::step_actions`（同 `mono` 不双倍步进），移除旧 `smoothed_pose`，统一由 `RigPose::from_pose -> RigBlender` 完成弹簧混合与 2.5D 错峰转身。
 - **仍待后续轮次扩展**：`Eat`/`Drink`/`Petted`/`Snack` 独立短动作表现（当前仅 `Stretch` 映射动画，其余保留数值与轻冲量）。
 
@@ -35,7 +35,7 @@ R9b、R9c 与 R9d 窗后探头/穿行已落地，动作系统已收敛为五层�
 | 困倦与睡眠周期 | 疲劳 ≥ 70 或清醒满预算（4–8min）→ 偶发打哈欠 `Yawn` → 走回窝 → `Sleep`（6–12min，或 ≥20s 且疲劳 < 8）→ 醒来 `Yawn`（可选）→ `Stretch` → `Idle` | 已有（缺 `Yawn`）/ R9b |
 | 自主理毛 `Groom` | 从 `Idle` 硬编码周期迁出；空闲、睡醒或饭后按权重触发，支持抹脸舔爪与竖腿舔毛两种样式，期间锁定朝向不跟光标转 | R9b |
 | 日常活物小细节 | 抖耳 `ear_twitch`、打喷嚏 `sneeze`、踩滑 `stumble`、回头盯尾巴 `tail_glance`、梦中抽爪 `dream_kick`、舔毛突然愣住 `groom_pause` | R9b |
-| 时段氛围微调 | 深夜（23:00–05:00）略增犯困与打哈欠权重、降低散步欲望；清晨醒来更易伸懒腰 | 规划 |
+| 时段氛围微调 | 深夜（23:00–05:00）略增犯困与打哈欠权重、降低散步欲望；清晨醒来更易伸懒腰 | 已落地（`ID-03`，`580d827`） |
 | 饥渴讨食 | 饥饿 ≥ 70 或口渴 ≥ 75 时由 `Mind` 喊人（已有）；同时降低主动追逐/跳窗欲望，后续可配轻微垂耳/抬头张望 | 已有（喊人）/ R9b（降权） |
 
 ### B. 键鼠与直接物理互动
@@ -72,7 +72,7 @@ R9b、R9c 与 R9d 窗后探头/穿行已落地，动作系统已收敛为五层�
 | 上跳/跨跳/下跳 | `Walk` 到起跳点 → `Jump`（蓄力→抛物线→落地缓冲）→ 落到目标窗顶或地面 | R9c |
 | 随窗移动与踩空 | 所在窗口平移时同步带猫走；窗口关闭/最小化/被盖/移出顶边后短暂宽限 → `Drop` | R9c |
 | 拖放吸附 | 拖到窗口上方松手直接落在该窗顶，而非半空悬停或直落底边 | R9c |
-| 躲窗后探头（US-9） | 藏在窗口背后边缘只探出头与前爪（需渲染裁剪或 Z 序控制，见 `TERRAIN_AND_JUMP.md` §9） | 规划（R9d） |
+| 躲窗后探头（US-9） | 藏在窗口背后边缘只探出头与前爪（需渲染裁剪或 Z 序控制，见 `TERRAIN_AND_JUMP.md` §9） | 已实现（含 `ID-37` 屏边探头） |
 
 ### E. 多猫社交
 
@@ -84,7 +84,7 @@ R9b、R9c 与 R9d 窗后探头/穿行已落地，动作系统已收敛为五层�
 
 ### F. 情绪、性格与数值调制
 
-- 复用 `stats::Personality` 的 4 个既有维度（`lively`、`affectionate`、`curious`、`chill`，范围 25–90，持久化于 `profile.json`），**不新增性格字段**。
+- 采用 `stats::Personality` 的 3 个先天维度（`temperament`、`affectionate`、`curious`，范围 25–90，持久化于 `profile.json` v2，`3720e92`）与实时动态活泼度 `effective_lively`（慵懒度为其补数）。
 - 过胖（`weight > 70`）略降走动/追逐权重与速度；疲惫（`fatigue > 55`）降低追逐/玩耍权重、提升 `Yawn` 权重；高开心提升 `tail_glance` 与 `held_curl` 权重；低开心提升 `scruff_struggle` 权重。
 
 ### G. 外部驱动与边界异常
@@ -202,6 +202,7 @@ Idle --[冷却已过 & 同屏 900px 内最近 peer]--> Greet(Peer { id, head }) 
 - **R9b 新增（4 个）**：`Held`、`Drop`、`Groom`、`Yawn`。
 - **R9c 新增（1 个，已实现）**：`Jump`（含 `Anticipation`/`Flight`/`Landing` 三阶段及连续多跳，见 `TERRAIN_AND_JUMP.md`）。
 - **R9d 新增（1 个，已实现）**：`Peek`（窗后探头）。
+- **R9f 新增（1 个，已实现）**：`Knead`（独立踩奶）。
 - **后续预留**：`Eat`、`Drink`、`Petted`。
 
 静态规格与类型安全负载定义在 `behavior/spec.rs` 与 `behavior/state.rs`（纯 `const`，零堆分配）：
@@ -246,7 +247,7 @@ Idle --[冷却已过 & 同屏 900px 内最近 peer]--> Greet(Peer { id, head }) 
 - **宿主切换处理**：当 `ActiveAction.behavior` 改变且不在活跃 `MicroAction` 的 `hosts` 中时，该槽位立即清除（因为 L4 的 `RigBlender` 会在数帧内通过弹簧平滑吸收骨骼变化，无需额外保留过期状态；若涉及 `eye_open` 等离散字段，则由新主动作立刻接管，避免“落地后还停在愣住”）。
 - **包络推进**：每拍按 `elapsed_ms` 计算 `w in [0.0, 1.0]`（`attack` 线性升、`hold` 保持 1、`release` 线性降），`apply(elapsed_ms, w, &mut pose)` 全部在 `Pose::sanitized()` 之前执行。
 
-**内置 10 个 `MicroAction` 清单（R9b 9 个 + R9d 新增 `ledge_dangle`，对齐 `MicroSpec`）**：
+**内置 11 个 `MicroAction` 清单（R9b 9 个 + R9d `ledge_dangle` + R9e `head_tilt`，对齐 `MicroSpec`）**：
 
 | ID | 槽位 | 宿主主行为 | 姿态叠加表现 | 伴随台词 |
 |---|---|---|---|---|
@@ -259,13 +260,14 @@ Idle --[冷却已过 & 同屏 900px 内最近 peer]--> Greet(Peer { id, head }) 
 | `dream_kick` | Expressive | `Sleep`（中段随机，≥30s） | 闭眼不唤醒，前爪/后腿或尾尖小幅抽动两下（约 0.7s） | 无 |
 | `keyboard_mash` | Expressive | `Type` | 敲键盘频率翻倍、双爪同时拍打、头跟着左右晃（约 1.2s） | 偶发 `type_mash` |
 | `groom_pause` | Expressive | `Groom`（中段随机，≥2s） | 举着前爪停在半空、瞪大圆眼盯向一侧呆住 1s 后继续舔 | 极低概率 `groom_pause` |
-| `ledge_dangle` | Detail | `Idle`, `Watch`（≥0.8s，站在 `WindowTop`、距安全边 ≤16px 且面向该侧） | 3 种变体：前爪悬空轻摆、探头下望（经 `gaze_override` 定向）、双爪交替轻拍（约 1.4s，离边即收） | 无 |
+| `ledge_dangle` | Detail | `Idle`, `Watch`（≥0.8s，站在 `WindowTop`、距安全边 ≤16px 且面向该侧） | R9e（`bad82f4`）重写为 3 种真实猫写生变体：窗边低头观察、上下点头视差测距（经 `gaze_override` 定向）、歪头打量（约 1.4s，离边即收） | 无 |
+| `head_tilt` | Detail | `Idle`, `Watch` | 通用发呆歪头与轻摆尾微动作（`MicroId::HeadTilt`，不依赖窗边条件） | 无 |
 
 ### 4.4 L3：并行子系统与 `SpeechGate`
 
 - **`Gaze` 统一接管**：在 `BehaviorState` 上提供 `gaze_override(&self, now: MonoMs) -> GazeOverride`，在 `MicroRunner` 上提供 `gaze_override(&self, facing_left: bool, hind_antenna: f32) -> Option<GazeOverride>`（`Auto` / `LockCursor` / `Point(Point)` / `Fixed(f32, f32)` / `Suppress`），取代 `gaze.rs` 里对 `Behavior::Sleep`/`Type`/`Chase`/`Pounce` 的硬编码 `match`。`Greet`/`ChasePeer`/`Nuzzle` 经 `Point(peer.head)` 复用，`tail_glance`、`groom_pause` 与 `Groom(HindLeg)` 经 `Fixed` 临时定向视线。
 - **`SpeechGate`（遵守 ADR-010）**：
-  - 在 `mind::Reason` 新增 `Flavor(FlavorReason)`，对应 `default-lines/init.lua` 的 10 个 key：`held_calm`、`held_struggle`、`dropped`、`sneeze`、`stumble`、`tail_glance`、`type_mash`、`groom_pause`、`groom`、`yawn`。
+  - 在 `mind::Reason` 新增 `Flavor(FlavorReason)`，对应 `default-lines/init.lua` 的 11 个 key：`held_calm`、`held_struggle`、`dropped`、`sneeze`、`stumble`、`tail_glance`、`type_mash`、`groom_pause`、`groom`、`yawn`、`dizzy`。
   - `Reason::speak_tier(&self) -> SpeakTier` 返回 `Urgent`（饿渴/手动提醒）、`Reaction`（问候/回来/久坐/喝水/摸头）或 `Flavor`（动作插曲）。
   - `Flavor` 发射闸门（全部满足才发 `Effect::Speak`）：当前无可见气泡 + 主人在场（`Presence::Active | Idle`，非锁屏/离开/断开） + 非 `Sleep` + 非 `cover.is_active()` + 非 `password_focus` + 非 `onboard` + 非 `Quiet` + 命中 `chance` + 通过该 `FlavorReason` 独立冷却（90–180s）与全局 `Flavor` 冷却（45s）。
   - 运行时 `driver.rs` 执行 `Effect::Speak` 时，若 `reason.speak_tier() == SpeakTier::Flavor`：**不调用 `brain.ask`（不送 LLM）**，仅交给 mod `speech` 钩子，**丢弃该钩子返回的全部副作用意图（如 `Say`/`Act`/`Remember`/`SetReminder`）**，并跳过 `MOD_REWRITE_MIN_MS`（5000ms）下限；调用钩子前后均经 `can_show_flavor` 确认无可见气泡、非睡眠、非捂眼、非密码框焦点且非开箱。
@@ -337,9 +339,9 @@ Idle --[冷却已过 & 同屏 900px 内最近 peer]--> Greet(Peer { id, head }) 
 
 ### 5.4 `Personality` 与 `Needs` 调制规则（R9b 温和基线）
 
-将每个性格维度归一化为 $z(v) = \operatorname{clamp}((v - 50.0) / 50.0, -1.0, 1.0)$。分项钳制：`f_personality` 钳制在 `[0.5, 1.8]`，`f_needs` 钳制在 `[0.3, 2.0]`，总乘积 `f_mod` 钳制在 `[0.25, 3.0]`，既保留表内全部调制系数又不致饿死行为：
+R9e（`3720e92`）起性格改为 3 维先天底色（`temperament`/`affectionate`/`curious`）加动态 `effective_lively`（慵懒度 `chill = 100 - effective_lively`，下表 `lively`/`chill` 均由该动态值归一化为 $z(v) = \operatorname{clamp}((v - 50.0) / 50.0, -1.0, 1.0)$）。分项钳制：`f_personality` 钳制在 `[0.5, 1.8]`，`f_needs` 钳制在 `[0.3, 2.0]`，总乘积 `f_mod` 钳制在 `[0.25, 3.0]`，既保留表内全部调制系数又不致饿死行为：
 
-| 目标行为 / 微动作 | `Personality` 调制 | `Needs` / 上下文调制 |
+| 目标行为 / 微动作 | `Personality` / 动态活泼度调制 | `Needs` / 上下文调制 |
 |---|---|---|
 | `Walk`（散步） / `Jump`（R9c） | `1.0 + 0.45*lively - 0.35*chill` | `fatigue > 60` × `0.4`；`weight > 70` × `0.7` |
 | `Groom` | `1.0 + 0.25*chill` | 刚完成 `Sleep`/`Eat`/`Drop` 后 60s 内 × `1.8`；`Pounce` 结束或落差 `> 180px` 后 10s 内 × `2.8` 且锁定 `FacePaw`（入 `Groom` 后清除） |
@@ -365,8 +367,8 @@ Idle --[冷却已过 & 同屏 900px 内最近 peer]--> Greet(Peer { id, head }) 
 2. **不把 `OnboardState` 与 `EyeCover` 并入 `Behavior`**：开箱是一次性带 Win32 输入窗的强编排流程，隐私捂眼是安全边界；独立存放最利于审计（例如保证密码框期间绝不发声、不敲键盘、不泄露）。
 3. **不把 Lua mod 放进 60fps 帧循环**：严格守住 ADR-010。mod 未来扩展动作的方式是：（a）通过 `voocat.act` 触发已登记的 `external_allowed` 行为名（R9b 可扩展 `groom`、`yawn`）；（b）通过 `speech` 钩子定制 `FlavorReason` 台词；（c）后续如需自定义动作，走数据化参数声明而非每帧回调 Lua。
 4. **R9b `Drop` 落点决策（解决与现状 `DROP_OFFSET_Y = 44.0` 的冲突）**：现有 `world.rs` 松手后仅下落 `44` 逻辑像素并停在半空，这与 R9b 验收（"自然回落到当前屏地面线"）及 R9c 窗顶落点矛盾。**统一决策**：R9b 废弃 `DROP_OFFSET_Y = 44.0`，`Drop` 一律落到当前屏 `floor_y`（R9c 扩展为“下方最近平台，含 `WorkFloor`”）；距地面 `<= round(4.0 * s)` 时直接进入落地缓冲（与 `TERRAIN_AND_JUMP.md` §6 对齐）。
-5. **不做道具淡入淡出与复杂表情混合（第一版）**：`prop`、`emotion` 继续在 `RigBlender` 中瞬切；若后续视觉需要，再在 `Pose` 加 `prop_alpha: f32`。
-6. **不升级 `profile.json` 格式**：`ActionRunner`、`MicroRunner` 与 `CooldownBook` 均为纯内存瞬态，重启后从 `Idle` 起步（位置、窝、数值、性格、记忆、提醒照旧恢复）。
+5. **道具淡入淡出与表情混合**：第一版保持瞬切；后续道具进退场已由 R9f `StageProp`（`2208c3d`）统一落地生命周期平滑过渡，`emotion` 仍保持瞬切。
+6. **运行态瞬态与档案版本**：`ActionRunner`、`MicroRunner` 与 `CooldownBook` 均为纯内存瞬态，重启后从 `Idle` 起步（位置、窝、数值、性格、记忆、提醒照旧恢复）；`profile.json` 已于 R9e（`3720e92`）升至 v2 以承接品种、年龄与 `temperament`。
 7. **不破坏 `mod` 现状与 `status --json`**：`voocat.state().behavior` 继续输出 `Behavior::label()` 中文名（`R9b` 仅新增 `"被拎起"`、`"下落"`、`"理毛"`、`"打哈欠"`，并将 `ChaseCursor`/`ChasePeer` 分别标为 `"追鼠标"`/`"追同伴"`）。
 
 ## 7. 模块布局（已落地，单文件 <= 600 行）
@@ -387,18 +389,24 @@ behavior/drop.rs        // Drop 空中重力积分、水平阻尼、单向窗顶
 behavior/jump.rs        // Jump 状态查询、手动/自主跳跃抽样与单跳/多跳路线编排
 behavior/jump_exec.rs   // Jump 起跳校验与蓄力/飞行/落地三阶段推进（含落点偏离转 Drop）
 behavior/jump_arc.rs    // 跳跃防往返记录（4 槽 LRU；JumpArc/solve_parabola/FALL_G 位于 terrain/arc.rs）
+behavior/jump_pose.rs   // 跳跃姿态曲线（蓄力/视差测距/飞行/落地）
+behavior/dizzy.rs       // 绕圈/剧烈甩动头晕状态与触发入口
 behavior/obstacle.rs    // 地面防穿窗阻挡、追逐钳制、免打扰入口与 route_query 构造
 behavior/pass.rs        // 不可跳高窗的窗后穿行/遮挡与多窗连穿快通道跟踪
-behavior/peek.rs        // 窗后探头（US-9）
-behavior/poses.rs       // 主动作 Pose 曲线（含 FacePaw/HindLeg 舔毛、Yawn、Held、Drop、Peek）
+behavior/peek.rs        // 窗后探头与屏边探头（US-9 / ID-37）
+behavior/poses.rs       // 主动作 Pose 曲线入口（含 poses/actions.rs 拆分与 FacePaw/HindLeg、Knead、Yawn、Held、Drop、Peek）
+pose/variants.rs        // 9 个扩展静态 PoseVariant 变体采样器（ID-40 前置）
 behavior/micro.rs       // MicroId、MicroRunner（双槽位泊松竞争与包络）
-behavior/micro_specs.rs // 10 个微动作的静态 MicroSpec 表与编译期索引校验
-behavior/micro_poses.rs // 10 个微动作的 Pose 叠加与覆写曲线
+behavior/micro_specs.rs // 11 个微动作的静态 MicroSpec 表与编译期索引校验
+behavior/micro_poses.rs // 11 个微动作的 Pose 叠加与覆写曲线
 behavior/wander.rs      // WanderFrequency 与落点抽样
 behavior/geom.rs        // 平滑插值、步态周期、局部视线翻转与亚像素步进（safe_scale/floor_y 位于 crate::geom）
 behavior/tests.rs       // 主行为与调度单元测试
 behavior/spec_tests.rs  // R9b 契约规格、计划队列、待办过期与全屏安静模式单元测试
 behavior/micro_tests.rs // 微动作、泊松帧率无关性、性格分布与审查回归测试
+behavior/micro_ledge_tests.rs // 窗边微动作回归测试
+behavior/dizzy_tests.rs // 头晕触发与恢复回归测试
+behavior/embarrass_tests.rs   // 尴尬理毛回归测试
 ```
 
 ## 8. 关键不变量与验证矩阵

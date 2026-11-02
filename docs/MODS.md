@@ -28,13 +28,15 @@ voocat.every(30, function()
 end)
 ```
 
+也可以直接用脚手架生成模板：`voocat mod init <id>` 会创建带清单与入口脚本的目录；需要编辑器校验清单时可运行 `voocat mod schema [--out 路径]`（仓库同时附带 `docs/mod.schema.json`）。
+
 先检查再装：`voocat mod check <文件夹>` 不起实例，把它装一遍，报出登记了什么，装不上就说出原因。只装这一个文件夹，旁边的 mod 不跑。
 
-然后把文件夹放进数据目录的 `mods` 里，Windows 上是 `%APPDATA%\VooCat\mods\`。对运行中的实例执行 `voocat mod reload` 就装上，或者重启实例。
+然后把文件夹放进数据目录的 `mods` 里，Windows 便携默认是 `<exe_dir>\data\mods\`（数据根目录按 `VOOCAT_HOME` → `data-dir.txt` → `<exe_dir>\data` → 旧用户目录回退顺序解析，首次启动会自动迁移旧目录数据）。对运行中的实例执行 `voocat mod reload` 就装上，或者重启实例。
 
 装上以后 `voocat mod list` 看实例里的样子，没装上的也在这里，带着原因。一个实例最多装 32 个 mod，多了的按目录名排序靠后不装，同样在这里带着原因。
 
-仓库的 `examples/mods/` 里有三个完整的例子：`night-owl` 定时催主人去睡，`polite-cat` 改喝水提醒的话、给大模型加一项本事，`shadow-cat` 换一身配色。
+仓库的 `examples/mods/` 里有 5 个完整的例子：`night-owl` 定时催主人去睡，`polite-cat` 改喝水提醒的话、给大模型加一项本事，`shadow-cat`、`winter-snow`、`summer-soda` 换一身配色。
 
 ## mod 能做什么
 

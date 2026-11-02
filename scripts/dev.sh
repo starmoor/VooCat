@@ -309,6 +309,9 @@ cmd_deploy() {
     esac
     shift
   done
+  if [ "$do_launch" = 1 ]; then
+    safe_id "$launch_id" || die "实例 id 只能含小写字母、数字与连字符，最多 40 个：$launch_id"
+  fi
   cmd_build "$build_flag"
   cmd_push
   if [ "$do_launch" = 1 ]; then
@@ -513,7 +516,7 @@ cmd_check() {
   cargo fmt --all -- --check
   cargo clippy -q --workspace --all-targets -- -D warnings
   # Windows 平台 crate 在 Mac 上是空的，必须对 Windows 目标再查一遍。
-  cargo clippy -q --target "$TARGET" --workspace -- -D warnings
+  cargo clippy -q --target "$TARGET" --workspace --all-targets -- -D warnings
   cargo test -q --workspace
   cargo run -q -p xtask -- index --check
   cargo run -q -p xtask -- lint

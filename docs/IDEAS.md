@@ -8,17 +8,14 @@
 
 | 编号 | 想法 | 优先级 | 工作量 | 涉及模块 / 说明 |
 |---|---|---|---|---|
-| ID-03 | 昼夜节律与作息偏好 | P2 | M | `whisker-core::behavior`、`mind.rs`；按本地时段轻度调制 `awake_budget_ms`、打哈欠频率与 `default-lines` 问候语气（深夜更易犯困、清晨更活泼），保持 `MonoMs`/`UnixMs` 边界清晰。 |
 | ID-04 | 番茄钟陪伴模式 | P2 | M | `whisker-core::mind`、`voocat`；可选 25/5 或 50/10 专注计时，专注期自动切入低打扰安静态（偶发抬头或陪敲键盘），休息点伸懒腰并弹轻量提醒。 |
 | ID-05 | 每日使用回顾小结 | P2 | M | `voocat::commands::usage`、`runtime::brain`；基于现有按天 JSONL 焦点记录，在傍晚或手动触发时生成一句有猫味的今日总结（无大模型时退回规则模板）。 |
 | ID-07 | 多猫传染性打哈欠与伸懒腰 | P3 | S | `whisker-core::event::PeerCat`、`behavior::select`；`PeerCat` 附带精简动作枚举或“刚打哈欠”标记，同屏 600px 内同伴在 2–5s 内提高 `Yawn`/`Stretch` 概率。 |
-| ID-30 | 退出演出可选主题（猫窝 / 纸箱 / 任意门） | P2 | S | 承接 R9f 默认小木门退出，扩展猫窝、纸箱等离场样式，或按时段自动切换（夜间钻猫窝、白天进小门）。 |
 | ID-31 | `Affect` 情绪全面联动行为权重与台词 | P2 | M | 承接 R9e 三元 `Affect` 接口，将 `fear`/`anger`/`joy` 接入行为权重调制、`FlavorReason` 情绪台词（如应激哈气、生闷气背对人、兴奋呼噜）与长期亲密度曲线。 |
-| ID-33 | 互动道具扩展包（饭碗、水碗、毛线球、猫抓板） | P2 | M | 复用 R9f `StageProp` 生命周期与三层渲染，在恢复隐藏的 5 个养成菜单动作时挂载对应道具与互动动画。 |
 | ID-36 | 开箱便签可编辑品种/年龄与趣味随机 | P3 | S | R9e 第一版「猫星寄出便签」以随机生成与清晰展示为主，后续可支持点击“换一张”或手动调整品种与年龄再开箱。 |
 | ID-38 | 扑空（`Pounce`）重做或按需精简 | P3 | S | 纯姿态层已于 `a8f2ab0`（经 `ce13dde` 合入）重做为低伏扭屁股蓄力 → 四爪离地腾空伸展 → 落地压扁缓冲（`pounce.png`）；水平位移、明确目标及无目标自主权重/精简待后续按需推进。 |
-| ID-39 | 真实猫行为写生细节库（如跳前上下点头测距） | P2 | S | 模仿真猫从高处跳下前通过头部上下微摆做视差测距等习性；因卡通猫头偏大，须收敛幅度与节奏。窗边微动作变体已由 `LedgeDangle` 重写（`bad82f4`，经 `9418608` 合入）兼顾，下跳蓄力与其他真实猫习性细节待续。 |
-| ID-40 | 响应与动作反馈丰富化计划（台词 ≥3 / 动作 ≥2 保底，支持 mod 叠加） | P1 | M | `crates/voocat/builtin/default-lines/init.lua`、`whisker-core::behavior`、`whisker-mod`；**① 文字响应丰富化**：每类状态/触发原因至少提供 **3 句或 3 组对话**（当前 `default-lines` 共 32 个台词池中有 21 个不足 3 句：基础 `lines` 13/21、时段 `phase_lines` 4/5、互动 `reactions` 4/6），并补齐「防连续重复」抽取与权重支持；**② 动作反馈丰富化**：每种交互/状态反馈设定至少 **2 种动作变体**作为保底最终目标（可由主行为、微动作组合或道具演出构成；当前 18 个主行为 + 11 个微动作，`care_behavior` 仅映射 `Stretch`）；**③ 可随 mod 补充**：新增内容须支持多 mod **池叠加（append）**而非仅先到覆盖，允许第三方/内置扩展包持续扩充台词池与动作反馈池（依赖 `ID-41` 池合并与内容包机制）。 |
+| ID-39 | 真实猫行为写生细节库（如跳前上下点头测距） | P2 | S | 模仿真猫从高处跳下前通过头部上下微摆做视差测距等习性；因卡通猫头偏大，须收敛幅度与节奏。窗边微动作变体已由 `LedgeDangle` 重写（`bad82f4`，经 `9418608` 合入）兼顾，下跳蓄力视差测距已于 `1609b4a` 合入，其他真实猫习性细节待续。 |
+| ID-40 | 响应与动作反馈丰富化计划（台词 ≥3 / 动作 ≥2 保底，支持 mod 叠加） | P1 | M | `crates/voocat/builtin/default-lines/init.lua`、`whisker-core::behavior`、`whisker-mod`；**① 文字响应丰富化**：每类状态/触发原因至少提供 **3 句或 3 组对话**（当前 `default-lines` 共 32 个台词池中有 21 个不足 3 句：基础 `lines` 13/21、时段 `phase_lines` 4/5、互动 `reactions` 4/6），并补齐「防连续重复」抽取与权重支持；**② 动作反馈丰富化**：每种交互/状态反馈设定至少 **2 种动作变体**作为保底最终目标（可由主行为、微动作组合或道具演出构成；当前 18 个主行为 + 11 个微动作，`care_behavior` 仅映射 `Stretch`；9 个 `PoseVariant` 静态姿态与快照已于 `a05606f`/`b794a00`/`aedc8c4` 前置落地，暂未接状态机）；**③ 可随 mod 补充**：新增内容须支持多 mod **池叠加（append）**而非仅先到覆盖，允许第三方/内置扩展包持续扩充台词池与动作反馈池（依赖 `ID-41` 池合并与内容包机制）。 |
 
 ## 记忆与大模型能力
 
@@ -39,7 +36,6 @@
 | 编号 | 想法 | 优先级 | 工作量 | 涉及模块 / 说明 |
 |---|---|---|---|---|
 | ID-14 | `voocat replay` 确定性事件录制与回放 | P2 | M | `voocat`、`whisker-core`；可选（默认关闭、脱敏）把 `Event` 序列与初始 `Snapshot`/种子录成 NDJSON，离线回放复现物理/状态机/隐私门控 bug；序列化 DTO 放 `voocat`（或可选 feature），守住 ADR-007 `whisker-core` 零依赖。 |
-| ID-15 | `xtask snapshots` 渲染视觉回归对比 | P1 | M | `crates/xtask`、`voocat render`；批量渲染核心姿态与气泡条带，对比基线 PNG 的像素差异并输出 diff 掩码图，快速捕捉 IK/骨骼/转身/裁剪回归。 |
 | ID-17 | `#[cfg(test)]` 确定性回放统计钩子 | P2 | S | `whisker-core::behavior`；在 `BehaviorState` 提供测试期计数快照（各主行为/微动作触发次数与 `Flavor` 命中率），让长时泊松分布与防乒乓测试直接断言而非反复解析日志。 |
 | ID-21 | `voocat doctor --json` 一键脱敏排障快照 | P2 | S | `voocat::commands`、`crash.rs`；汇总 `status`、`mod list`、脱敏后 `settings`/`llm`（严禁输出 API key 与原文路径/标题）、最近日志与崩溃报告尾部及会话/DPI 信息，输出单行 JSON（或复用 `flate2` 打 zip），方便单 exe 用户（ADR-011）排障。 |
 | ID-23 | 静态 SVG 地形诊断图导出 | P3 | S | `xtask` 或 `voocat` 调试命令；零新依赖输出叠加 `area`、`occluders`、`raw_l..raw_r`、`safe_l..safe_r`、`min_jump_y` 与 `area_bottom_limit` 的静态 SVG，快速排查顶空不足、未稳定、1px 遮挡或超出跳跃包络等原因。 |
@@ -57,14 +53,18 @@
 - **ID-02 扑空 / 高处摔落后尴尬理毛**：已在 `fa6f9fc` 落地（`crates/whisker-core/src/behavior.rs` 及 `step.rs`/`drop.rs`/`enter.rs`/`select.rs`/`weights.rs`），`Pounce` 结束或落差 `> 180px`（复用 `HIGH_DROP_LOGICAL_PX`）后 10s 内将 `Groom` 权重乘 `2.8` 并锁定 `FacePaw`，入 `Groom` 后清除标记。
 - **ID-20 `voocat render` 非透明包围盒与裁切自动诊断**：已在 `9097c3a` 落地（`crates/whisker-render/src/frame.rs` 新增 `FrameDiagnostics` 与 `Frame::diagnostics`，`crates/voocat/src/commands/render.rs` 在 `--json` 增报 `margins`/`clipped`/`is_clipped`/`opaque_pixels`/`total_pixels`/`fill_ratio`/`empty`/`bubble_overlap`）。
 - **ID-11 `voocat mod init` 脚手架与清单校验 Schema**：已在 `db0ece7` 落地（新增 `docs/mod.schema.json` Draft 2020-12 清单 Schema，并在 `crates/voocat/src/commands/mods.rs` 新增 `mod init <id>` 与 `mod schema`，校验 `--out` 目录名与 `id` 一致且拒绝未带 `--force` 覆盖非空目录，生成目录可直接通过 `mod check`）。
-- **ID-18 `render --pose` 复用内核采样器与多帧条带**：已在 `db0ece7` 落地（`crates/whisker-core/src/behavior/poses.rs` 暴露 `sample_preview_pose`，`crates/voocat/src/commands/render/poses.rs` 拆分姿态表并补齐跨 crate 锚点单测误差 `< 1e-3`，`crates/voocat/src/commands/render.rs` 支持 `--pose ... --frames N` 水平条带以及 R9d `--peek-clip` / `--occluder` / `--shadow-bg-luma`）。
+- **ID-18 `render --pose` 复用内核采样器与多帧条带**：已在 `db0ece7` 落地（`crates/whisker-core/src/behavior/poses.rs` 暴露 `sample_preview_pose`，`crates/voocat/src/commands/render/poses.rs` 拆分姿态表并补齐跨 crate 锚点单测误差 `< 1e-3`，`crates/voocat/src/commands/render.rs` 支持 `--pose ... --frames N` 水平条带以及 R9d `--peek-clip` / `--occluder`；原 `--shadow-bg-luma` 已于 `8a51195` 移除）。
 - **ID-19 `sim-drag --hold-ms` 与 `sim-micro` 注入命令**：已在 `db0ece7` 落地（`crates/whisker-core/src/behavior/micro.rs` 新增 `MicroId::as_str`/`parse` 与 `MicroRunner::force_start`，`crates/whisker-core/src/behavior/pass.rs` 校验宿主行为，`crates/voocat/src/runtime/control.rs` 与 `commands/control.rs` 接入 `--hold-ms` 定时补发 `DragEnd`、`sim-release` 提前松手与 `sim-micro <id>`）。
 - **ID-29 鼠标绕猫转圈触发头晕**：已在 `1fa34d3`、`868cb5e`（经 `e36833a` 合入）落地（新增 `crates/whisker-core/src/behavior/dizzy.rs` 与 `dizzy_tests.rs`，提供共享入口 `BehaviorState::trigger_dizzy` 供后续剧烈甩动反应复用，与 `enter.rs` 同步在 `Sleep`/`Jump`/`Peek` 及隐私捂眼下拦截/清理，接入 `FlavorReason::Dizzy` 与 `whisker-render::cat::fx` 漩涡眼/星环特效，支持 `voocat render --pose dizzy`），待 Windows 真机复测。
 - **ID-35 UI 浅色 / 深色主题跟随系统**：已在 `f2867ef`、`4b740df`（经 `2f1b822` 合入）落地（Windows 读取 `AppsUseLightTheme`、监听 `WM_SETTINGCHANGE(ImmersiveColorSet)` 热更新 `SEQUOIA_DARK`、DWM、自绘控件、菜单与 `DarkMode_Explorer` 滚动条/列表框），待 Windows 真机复测。
 - **ID-22 `voocat dump-terrain` 脱敏桌面地形快照录制**：已在 `090b91e`（经 `a9f8905` 合入）落地（新增 `crates/voocat/src/commands/control/terrain.rs` 与 `runtime/control/terrain.rs`，仅经运行中实例控制面按白名单剔除 `title`/`app`/路径导出兼容 `sim-windows --file` 的单行 JSON fixture，支持 `--out <路径|->`、`MAX_WINDOWS`/`MAX_LINE` 裁剪与 8 类目往返），待 Windows 真机复测。
 - **ID-06 按输入活跃度缩放 `KeyboardMash` 与 `HindLeg` 停顿**：已在 `bad82f4`（经 `9418608` 合入）落地（`crates/whisker-core/src/behavior/modulate.rs` 改为 `activity ∈ [0.25, 1.0]` 平滑 `smoothstep` 递增，`micro_poses.rs` 的 `GroomPause` 下放 `hind_antenna` 并保持 `>= 0.20` 不跨过 `0.15` 视线阈值），待 Windows 真机复测。
 - **ID-25 随窗平移轻度惯性稳身微姿**：已在 `b1535ec`（经 `9386457` 合入）落地（`crates/whisker-core/src/world/{support,pose,tick,terrain,helpers}.rs` 在 `follow_platform` 中按 DPI `scale` 归一化注入屏幕空间稳身脉冲 `platform_sway ∈ [-1.0, 1.0]`，叠加克制反向倾身/翘尾微姿并指数衰减回零，不触发 `Held`，睡眠/悬空/捂眼/失撑自动清零，附带 3 项回归测试），待 Windows 真机复测。
-- **ID-37 桌面/屏幕边缘探头**：已在 `73ffb35`（经 `e89d976` 合入）落地（`crates/whisker-core/src/behavior/{state,peek,step}.rs` 新增 `PeekAnchor::ScreenEdge`、`plan_screen_edge_peek` 与自主漫步抵边触发，探头窗口严格留在工作区内并通过 `body_dx = -PEEK_CUT_X * hold_w` 在画布边界自然裁切、不产生窗口遮挡矩形与 100ms 窗跟踪，空桌面调试直触自动回退至最近合法屏边，附带 4 项回归测试 `world/tests/screen_edge_peek.rs`），待 Windows 真机复测。
+- **ID-37 桌面/屏幕边缘探头**：已在 `73ffb35`（经 `e89d976` 合入）落地并于 `68a5cd8` 补齐左边缘探头对称回归（`crates/whisker-core/src/behavior/{state,peek,step}.rs` 新增 `PeekAnchor::ScreenEdge`、`plan_screen_edge_peek` 与自主漫步抵边触发，探头窗口严格留在工作区内并通过 `body_dx = -PEEK_CUT_X * hold_w` 在画布边界自然裁切、不产生窗口遮挡矩形与 100ms 窗跟踪，空桌面调试直触自动回退至最近合法屏边，附带回归测试 `world/tests/screen_edge_peek.rs`），待 Windows 真机复测。
 - **ID-08 桌面内联快捷聊天栏**：已在 `260eaef`（经 `6da9610` 合入）落地（新增 `crates/whisker-platform-win/src/chat_input.rs` 原生 Win32 可聚焦紧凑浮窗，复用 Sequoia 视觉原语、Per-Monitor DPI、热切主题/字体与中文输入法 `IsDialogMessageW` 转发；通过双击宠物身体或右键菜单「聊一句…」唤起，经 `driver/brain_io.rs` 复用 `Ask::Chat` 管线并在开箱/离场/隐私捂眼/密码焦点下门控收起），待 Windows 真机复测。
-- **ID-32 品种毛色图鉴、体型视觉缩放与年龄成长外观**：已在 `46ef1cb`（经 `6663b50` 合入）落地（新增 `crates/whisker-core/src/rig/physique.rs`、`crates/whisker-render/src/cat/coat.rs`、`breed_tests.rs` 及 4 张视觉快照基线，覆盖 8 种品种配色花纹预设、幼猫/成年/偏胖/偏瘦/老年比例曲线与 `voocat render --breed/--age-months/--weight` 参数，24/24 快照通过），待 Windows 真机复测。
+- **ID-32 品种毛色图鉴、体型视觉缩放与年龄成长外观**：已在 `46ef1cb`（经 `6663b50` 合入）落地并扩展至 8/8 品种 + `age-senior` + 体型（新增 `crates/whisker-core/src/rig/physique.rs`、`crates/whisker-render/src/cat/coat.rs`、`breed_tests.rs` 及视觉快照基线，当前 42/42 快照通过，暂缓实机接线），待 Windows 真机复测。
 - **ID-12 季节 / 节日示例 mod 配色包**：已在 `a8f2ab0`（经 `ce13dde` 合入）落地（新增 `examples/mods/winter-snow/` 与 `examples/mods/summer-soda/`，复用 `voocat.look` 8 色协议与 `speech` 钩子，在 `whisker-mod/src/host/gates.rs` 补齐 5 示例 mod 校验与排序覆盖/停用顺位测试），待 Windows 真机复测。
+- **ID-03 昼夜节律与作息偏好**：已在 `580d827` 落地基础时段调制并于 `68a5cd8` 补齐腺苷睡眠压力曲线，待 Windows 真机复测。
+- **ID-30 退出演出可选主题（猫窝 / 纸箱 / 任意门）**：已在 `1609b4a` 与 `68a5cd8` 落地（支持按时段/主题切换离场样式），待 Windows 真机复测。
+- **ID-33 互动道具扩展包（饭碗、水碗、毛线球、猫抓板）**：已在 `1da20f9` 落地（复用 R9f `StageProp` 生命周期与三层渲染），待 Windows 真机复测。
+- **ID-15 `xtask snapshots` 渲染视觉回归对比**：已在 `72113f5` 落地（批量渲染 42 组核心姿态/品种/道具/气泡基线 PNG 并校验零像素漂移）。

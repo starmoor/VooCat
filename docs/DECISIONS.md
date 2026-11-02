@@ -33,7 +33,7 @@
 
 ## ADR-004 大模型走 OpenAI 兼容接口
 
-`chat/completions` 加 `tools`，SSE 流式。预设 DeepSeek 与 GLM 两家的 base URL 与模型，base URL 可改，其他兼容服务也能接。HTTP 用 ureq 3 加 rustls（默认同时启用 `gzip`）；注意 `rustls 0.23` 默认加密后端为 `aws-lc-rs`（含少量 C/asm，已在 Mac 交叉编译与离线缓存中就绪），并非严格零 C 依赖。
+`chat/completions` 加 `tools`，SSE 流式。预设 DeepSeek 与 GLM 两家的 base URL 与模型，base URL 可改，其他兼容服务也能接；`whisker-llm/src/provider.rs` 亦已支持 Anthropic Messages 协议端点自动识别（`/anthropic` 或 `/v1/messages`，`506936f`）。HTTP 用 ureq 3 加 rustls（默认同时启用 `gzip`）；注意 `rustls 0.23` 默认加密后端为 `aws-lc-rs`（含少量 C/asm，已在 Mac 交叉编译与离线缓存中就绪），并非严格零 C 依赖。
 
 大模型看到的能力清单由注册表在运行时生成，不是写死的。
 
@@ -90,7 +90,7 @@ ADR-003 定了脚本语言，这里定边界。备选：把 Lua VM 塞进内核�
 
 备选：做安装器，把开箱流程做成安装向导。
 
-- 不做安装器。桌面宠物的用户预期是下载即用：一个 exe 放哪都能跑，数据跟着 `VOOCAT_HOME` 走，升级就是换文件。
+- 不做安装器。桌面宠物的用户预期是下载即用：一个 exe 放哪都能跑，数据目录解析优先级已更新为 `VOOCAT_HOME` > `data-dir.txt` > 程序旁 `data/` > 旧用户目录回退（`ae422b9`），升级就是换文件。
 - 开箱流程不靠安装器。它填的是应用数据，写路径的逻辑与运行时是同一套。免安装的用户没有安装器，照样要走。流程改了跟着 exe 发版就行。细节见 `docs/ONBOARDING.md`。
 - 开机自启由程序自己写当前用户下的 Run 注册表项来实现，不需要安装器，也不需要管理员权限。排在 R8。
 - 代码签名是另一件事。没签名的 exe 双击会弹 SmartScreen 警告，与有没有安装器无关。
