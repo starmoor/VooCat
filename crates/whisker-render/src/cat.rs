@@ -26,7 +26,7 @@ use body::{
 pub use coat::CoatPattern;
 use fx::{draw_collar_rig, draw_ground_fx};
 use head::draw_head_rig;
-use panic::{draw_panic_run_fx, draw_spiky_back_fur, draw_spiky_belly_fur};
+use panic::{draw_dart_fx, draw_panic_run_fx, draw_spiky_back_fur, draw_spiky_belly_fur};
 /// 逻辑画布边长。
 pub const CANVAS: u32 = 192;
 /// 描边线宽，逻辑像素。
@@ -171,9 +171,11 @@ pub fn draw_rig_at(cv: &mut Canvas, rig: &RigPose, look: &Look, origin: (f32, f3
     let draw_cat = |cv: &mut Canvas, origin: (f32, f32)| -> Option<()> {
         let body_t = cat_base.post_translate(origin.0, origin.1);
 
-        // 0.5 汤姆猫式惊恐狂奔速度线与风火轮尘烟
+        // 0.5 汤姆猫式惊恐狂奔风火轮，或高拉长「窜（Dart）」速度线与拖尾扬尘
         if rig.panic_run > 0.08 {
             draw_panic_run_fx(cv, &rig, look, body_t);
+        } else if rig.dart_intensity() > 0.08 {
+            draw_dart_fx(cv, &rig, look, body_t);
         }
 
         // 1. 尾巴（四节点有机贝塞尔；炸毛时变成蓬松瓶刷尾）
@@ -342,6 +344,9 @@ pub(crate) fn finite_rig(mut r: RigPose) -> RigPose {
     r.body_squash = fix(r.body_squash, d.body_squash).clamp(0.5, 1.5);
     r.torso_belly_drop = fix(r.torso_belly_drop, d.torso_belly_drop).clamp(-512.0, 512.0);
     r.torso_back_arch = fix(r.torso_back_arch, d.torso_back_arch).clamp(-512.0, 512.0);
+    r.spine_stretch = fix(r.spine_stretch, d.spine_stretch).clamp(-0.35, 1.0);
+    r.limb_stretch = fix(r.limb_stretch, d.limb_stretch).clamp(0.0, 1.0);
+    r.neck_stretch = fix(r.neck_stretch, d.neck_stretch).clamp(0.0, 1.0);
     r.sit_blend = fix(r.sit_blend, d.sit_blend).clamp(0.0, 1.0);
     r.lie_blend = fix(r.lie_blend, d.lie_blend).clamp(0.0, 1.0);
     for i in 0..4 {

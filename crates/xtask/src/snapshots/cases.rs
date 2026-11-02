@@ -218,4 +218,13 @@ pub(super) const CASES: &[SnapshotCase] = &[
         name: "held-long",
         render_args: &["--pose", "held-long", "--t", "0.70"],
     },
+    // R14：高拉伸「窜」动作与开箱第三幕（纸箱防裁切 + 鱼形铭牌刻字）
+    SnapshotCase {
+        name: "dart",
+        render_args: &["--pose", "dart"],
+    },
+    SnapshotCase {
+        name: "onboard-nameplate",
+        render_args: &["--prop", "onboard-nameplate"],
+    },
 ];

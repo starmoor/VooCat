@@ -31,7 +31,7 @@ const PROP_FRAMES: u32 = 6;
 /// 每一格的逻辑边长，与猫的那块画布一致。
 const CELL: f32 = 192.0;
 /// 预览的道具，帮助文字里也列着这份名单。
-const PROPS: &[&str] = &["package", "tag", "waves"];
+const PROPS: &[&str] = &["package", "tag", "tag-erase", "waves", "onboard-nameplate"];
 
 fn bad_input(msg: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, msg.into())
@@ -274,6 +274,9 @@ fn render_json(
 /// 把一个道具在一段动作里的样子并排画出来，用来在 Mac 上看效果。
 /// 不给 `--t` 就按 `--frames` 把 0 到 1 均匀切开，给了就只画那一刻。
 fn render_prop(opts: &Opts, prop: &str, scale: f32) -> io::Result<Frame> {
+    if prop == "onboard-nameplate" {
+        return render_onboard_nameplate(opts, scale);
+    }
     let times: Vec<f32> = match opts.get("t") {
         Some(t) => vec![parse_unit(t, "--t")?],
         None => {
@@ -296,12 +299,22 @@ fn render_prop(opts: &Opts, prop: &str, scale: f32) -> io::Result<Frame> {
                 props::draw_package(&mut cv, &look, package_at(*t), label, note, (ox, 0.0))
                     .ok_or_else(fail)?;
             }
-            "tag" => {
+            "tag" | "tag-erase" => {
                 let name = opts.get("name").unwrap_or("团子");
+                let tag = if prop == "tag-erase" {
+                    Tag {
+                        engrave: 1.0,
+                        tilt: -(*t * std::f32::consts::PI).sin() * 3.5,
+                        erase: *t,
+                        dimmed: false,
+                    }
+                } else {
+                    tag_at(*t)
+                };
                 props::draw_tag(
                     &mut cv,
                     &look,
-                    tag_at(*t),
+                    tag,
                     name,
                     font.as_ref(),
                     (ox + CELL / 2.0, CELL / 2.0),
@@ -323,6 +336,56 @@ fn render_prop(opts: &Opts, prop: &str, scale: f32) -> io::Result<Frame> {
         }
     }
     Ok(cv.into_frame())
+}
+
+/// 渲染开箱第三幕整窗（192×288）：猫后展开包裹 + 坐姿仰望小猫 + 鱼形铭牌直接刻字。
+fn render_onboard_nameplate(opts: &Opts, scale: f32) -> io::Result<Frame> {
+    use whisker_core::{
+        onboard::{OnboardVisual, PackageVisual, TagVisual},
+        pose::{BodyMode, Emotion},
+    };
+    let engrave = match opts.get("t") {
+        Some(t) => parse_unit(t, "--t")?,
+        None => 0.55,
+    };
+    let name = opts.get("name").unwrap_or("团子");
+    let look = parse_breed_look(opts)?;
+    let font = Font::load_system().ok();
+    let pose = Pose {
+        mode: BodyMode::Sit,
+        emotion: Emotion::Curious,
+        gaze_y: -0.75,
+        ear_l: 4.0,
+        ear_r: 4.0,
+        ..Pose::default()
+    };
+    let onboard = OnboardVisual {
+        show_cat: true,
+        package: Some(PackageVisual {
+            lift: 0.0,
+            squash: 1.0,
+            tilt: 0.0,
+            open: 1.0,
+            dust: 0.0,
+            offset_x: -36.0,
+            show_label: true,
+            note: Some("橘猫\n1岁".to_string()),
+            in_front_of_cat: false,
+        }),
+        tag: Some(TagVisual {
+            name: name.to_string(),
+            engrave,
+            tilt: if engrave < 1.0 {
+                (engrave * std::f32::consts::PI * 2.0).sin() * 4.0
+            } else {
+                0.0
+            },
+            dimmed: false,
+        }),
+        call: None,
+    };
+    let sc = scene::render_with_onboard(&pose, &look, None, Some(&onboard), font.as_ref(), scale)?;
+    Ok(sc.frame)
 }
 
 fn parse_unit(raw: &str, what: &str) -> io::Result<f32> {
@@ -406,6 +469,8 @@ fn tag_at(t: f32) -> Tag {
     Tag {
         engrave: t,
         tilt: (t * std::f32::consts::PI).sin() * 10.0,
+        erase: 1.0,
+        dimmed: false,
     }
 }
 

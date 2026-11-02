@@ -213,6 +213,41 @@ pub(super) fn draw_panic_run_fx(cv: &mut Canvas, rig: &RigPose, look: &Look, bod
     }
 }
 
+/// 高拉长「窜（Dart）」动感特效：机身后的水平速度线与后爪蹬地扬尘，呈现汤姆猫式飞窜张力。
+pub(super) fn draw_dart_fx(cv: &mut Canvas, rig: &RigPose, look: &Look, body_t: Transform) {
+    let dart = rig.dart_intensity();
+    if dart <= 0.08 {
+        return;
+    }
+    let line_a = (dart * 165.0).clamp(0.0, 185.0) as u8;
+    let hi_a = (dart * 125.0).clamp(0.0, 145.0) as u8;
+    let mut lines = PathBuilder::new();
+    for (x, y, len) in [(7.0, 74.0, 22.0), (4.0, 96.0, 28.0), (11.0, 118.0, 20.0)] {
+        let span = len * (0.55 + 0.45 * dart);
+        lines.move_to(x, y);
+        lines.line_to(x + span, y);
+    }
+    if let Some(lines) = lines.finish() {
+        cv.stroke(&lines, with_alpha(look.outline, line_a), 2.0, body_t);
+        cv.stroke(&lines, with_alpha(look.cream, hi_a), 1.0, body_t);
+    }
+
+    // 后爪蹬地拖尾扬尘（严格留在 192×192 安全边界内）
+    let dust_a = (dart * 160.0).clamp(0.0, 175.0) as u8;
+    let rim_a = (dart * 105.0).clamp(0.0, 120.0) as u8;
+    for (cx, cy, rx, ry) in [
+        (28.0, 146.5, 9.5, 5.2),
+        (16.0, 143.0, 6.2, 3.8),
+        (42.0, 148.0, 7.0, 4.0),
+    ] {
+        let s = 0.72 + 0.28 * dart;
+        if let Some(puff) = canvas::oval(cx - rx * s, cy - ry * s, cx + rx * s, cy + ry * s) {
+            cv.fill(&puff, rgba(0xEE_E2_CE, dust_a), body_t);
+            cv.stroke(&puff, rgba(0x9E_88_70, rim_a), 1.1, body_t);
+        }
+    }
+}
+
 /// 惊吓面部特效：复用连续张嘴绘制惊呼大嘴、惊吓眉与头顶电击射线。
 pub(super) fn draw_panic_face_fx(cv: &mut Canvas, rig: &RigPose, look: &Look, head_t: Transform) {
     fx::draw_open_mouth(cv, rig.mouth_open.max(0.82), look, head_t);

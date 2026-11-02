@@ -2,8 +2,7 @@
 //! 坐标是猫那块 192×192 的逻辑画布，
 //! 地面线与猫的脚底齐平。参数全由开箱的状态机给，这里只管画，越界的参数就地收拢，
 //! 落点也一样：不是有限数的落位回到原点，否则整帧悄悄画空。
-
-use std::f32::consts::TAU;
+//! 子模块导航：鱼形铭牌刻字与粒子特效 `tag`、天线星芒与信号波纹 `signal`。
 
 use tiny_skia::{Color, Path, PathBuilder, Transform};
 
@@ -120,16 +119,35 @@ pub fn draw_package(
     note: Option<(&Font, &str)>,
     origin: (f32, f32),
 ) -> Option<()> {
+    draw_package_scaled(cv, look, package, label, note, origin, 1.0)
+}
+
+/// 按指定缩放比例绕箱底中心 `(CX, GROUND)` 绘制包裹（用于第三幕背景盒子避免边缘裁切）。
+pub fn draw_package_scaled(
+    cv: &mut Canvas,
+    look: &Look,
+    package: Package,
+    label: Option<(&Font, &str)>,
+    note: Option<(&Font, &str)>,
+    origin: (f32, f32),
+    scale: f32,
+) -> Option<()> {
     let p = package.tidied();
     let origin = (finite(origin.0, 0.0), finite(origin.1, 0.0));
-    // 与猫同理：绕支点的动作先在箱子自己的坐标系里算完，最后才平移到落点。
-    // 压扁绕箱底的中心，抬起之后再晃，晃的支点跟着箱底走。
+    let scale = finite(scale, 1.0).clamp(0.4, 1.2);
+    // 与猫同理：绕支点的动作先在箱子自己的坐标系里算完，再按箱底中心缩放并平移到落点。
     let place = |local: Transform| {
-        local
+        let mut t = local
             .post_concat(canvas::squash_about((CX, GROUND), p.squash))
             .post_translate(0.0, -p.lift)
-            .post_concat(canvas::rotate_about((CX, GROUND - p.lift), p.tilt))
-            .post_translate(origin.0, origin.1)
+            .post_concat(canvas::rotate_about((CX, GROUND - p.lift), p.tilt));
+        if (scale - 1.0).abs() > 1e-4 {
+            t = t
+                .post_translate(-CX, -GROUND)
+                .post_scale(scale, scale)
+                .post_translate(CX, GROUND);
+        }
+        t.post_translate(origin.0, origin.1)
     };
     let whole = place(Transform::identity());
     let kraft = rgb(0xE6_AB_6B);
@@ -333,159 +351,8 @@ fn draw_paw(cv: &mut Canvas, at: (f32, f32), t: Transform) -> Option<()> {
     Some(())
 }
 
-/// 铭牌此刻的样子。刻了什么字另行传给画法，铭牌本身不带字符串。
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Tag {
-    /// 最后一个字砸进去的进度，0 刚落刀，1 刻好了。没有字时无所谓。
-    pub engrave: f32,
-    /// 绕牌心晃动的角度，度。
-    pub tilt: f32,
-}
-
-impl Default for Tag {
-    fn default() -> Self {
-        Tag {
-            engrave: 1.0,
-            tilt: 0.0,
-        }
-    }
-}
-
-/// 刻字区能刻多宽。八个中文字刚好刻满，两头还给环和鱼尾留着空。
-const TAG_TEXT_WIDTH: f32 = 96.0;
-/// 刻字的字号，字少时用这么大，字多了按格子的宽度缩。
-const TAG_TEXT_SIZE: f32 = 13.0;
-/// 铭牌最多刻这么多字，与开箱时名字的上限一致。多出来的不刻。
-pub const TAG_MAX_CHARS: usize = 8;
-/// 字形的视觉中心离基线多远，按字号的比例估。中文字身坐在基线上方。
-const GLYPH_CENTER: f32 = 0.38;
-
-/// 把鱼形铭牌画到画布上，牌心落在 `center`。`name` 是已经刻好的字，
-/// 最后一个字按 `engrave` 从大缩小砸进去，没刻完时迸几点金色碎屑。没有字体就只有一道刻槽。
-pub fn draw_tag(
-    cv: &mut Canvas,
-    look: &Look,
-    tag: Tag,
-    name: &str,
-    font: Option<&Font>,
-    center: (f32, f32),
-) -> Option<()> {
-    let engrave = unit01(tag.engrave);
-    let tilt = finite(tag.tilt, 0.0).clamp(-15.0, 15.0);
-    // 敲字瞬间牌身带轻微弹性缩放回弹
-    let bump = if engrave < 1.0 {
-        1.0 + 0.045 * (engrave * std::f32::consts::PI).sin()
-    } else {
-        1.0
-    };
-    let t = Transform::from_scale(bump, bump)
-        .post_concat(canvas::rotate_about((0.0, 0.0), tilt))
-        .post_translate(finite(center.0, 0.0), finite(center.1, 0.0));
-    let gold = rgb(0xF4_C5_4A);
-    let gold_deep = rgb(0xD8_9D_28);
-    let gold_hi = rgb(0xFF_F4_C2);
-
-    // 1. 缝线红皮项圈带 + 金属扣环
-    let collar = canvas::rounded_rect(64.0, -8.5, 92.0, 8.5, 4.5)?;
-    cv.outlined(&collar, rgb(0xD9_48_4F), look.outline, LINE * 0.72, t);
-    if let Some(stitch) = line((70.0, 0.0), (86.0, 0.0)) {
-        cv.stroke(&stitch, rgba(0xFF_E4_C8, 175), 1.4, t);
-    }
-    let ring = circle((58.5, 0.0), 5.6)?;
-    cv.outlined(&ring, gold_hi, look.outline, 2.2, t);
-    if let Some(hole) = circle((58.5, 0.0), 2.3) {
-        cv.fill(&hole, rgb(0x6B_4A_22), t);
-    }
-
-    // 2. 精致分叉小鱼尾 + 饱满圆润金属鱼身（带倒角高光、底部暖金暗面与内嵌刻线边框）
-    let mut tail_pb = PathBuilder::new();
-    tail_pb.move_to(-60.0, -3.0);
-    tail_pb.quad_to(-75.0, -17.0, -89.5, -12.5);
-    tail_pb.quad_to(-80.0, 0.0, -89.5, 12.5);
-    tail_pb.quad_to(-75.0, 17.0, -60.0, 3.0);
-    tail_pb.close();
-    let tail = tail_pb.finish()?;
-    let body = canvas::oval(-66.0, -25.5, 55.0, 25.5)?;
-    cv.outlined_union(&[&tail, &body], gold, look.outline, LINE, t);
-
-    // 鱼身立体倒角层次：底部暖金阴影 + 顶部抛光反光 + 优雅内框线 + 右侧小鱼眼浮雕
-    cv.clipped(&body, t, |layer| {
-        if let Some(rim_shade) = canvas::oval(-68.0, 11.0, 56.0, 32.0) {
-            layer.fill(&rim_shade, rgba(0xC9_8A_1D, 120), Transform::identity());
-        }
-        if let Some(gloss) = canvas::oval(-52.0, -22.5, 22.0, -11.5) {
-            layer.fill(&gloss, rgba(0xFF_FB_E0, 155), Transform::identity());
-        }
-        if let Some(inner_ring) = canvas::oval(-58.0, -19.5, 47.0, 19.5) {
-            layer.stroke(&inner_ring, gold_deep, 1.4, Transform::identity());
-        }
-        if let Some(eye) = circle((40.0, -4.5), 2.6) {
-            layer.fill(&eye, rgb(0x9E6816), Transform::identity());
-        }
-    });
-
-    let chars: Vec<char> = name
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(TAG_MAX_CHARS)
-        .collect();
-    let Some(font) = font.filter(|_| !chars.is_empty()) else {
-        // 空白时画一道柔和的铭刻基线
-        let groove = line((-46.0, 0.0), (30.0, 0.0))?;
-        cv.stroke(&groove, rgb(0xB9_83_2B), 1.4, t);
-        return Some(());
-    };
-    // 字多了就按格子的宽度缩字号，八个字刚好铺满刻字区（避开右侧小鱼眼）
-    let size = TAG_TEXT_SIZE.min((TAG_TEXT_WIDTH - 8.0) / chars.len() as f32);
-    let advance = |ch: char| text::layout(font, size, &ch.to_string(), f32::MAX).width;
-    let widths: Vec<f32> = chars.iter().map(|c| advance(*c)).collect();
-    let mut x = -widths.iter().sum::<f32>() / 2.0 - 4.0;
-    let ink = rgb(0x6E_44_0E);
-    for (i, ch) in chars.iter().enumerate() {
-        let width = widths[i];
-        let last = i + 1 == chars.len();
-        // 最后一字以干脆利落的落印弹跳刻入黄铜，并伴随四角星金光火花
-        let zoom = if last {
-            1.0 + 0.42 * (1.0 - engrave).powi(2)
-        } else {
-            1.0
-        };
-        let laid = text::layout(font, size * zoom, &ch.to_string(), f32::MAX);
-        let at = (
-            x + width * (1.0 - zoom) / 2.0,
-            GLYPH_CENTER * size * zoom - laid.ascent,
-        );
-        text::draw_t(
-            cv,
-            font,
-            &laid,
-            (at.0 + 0.6, at.1 + 1.0),
-            rgba(0xFF_F7_CC, 185),
-            t,
-        );
-        text::draw_t(cv, font, &laid, at, ink, t);
-        if last && engrave < 1.0 {
-            let heart = (x + width / 2.0, 0.0);
-            let fade = ((1.0 - engrave) * 255.0) as u8;
-            // 中心落印闪光光环
-            if let Some(ring) = circle(heart, 3.0 + 13.0 * engrave) {
-                cv.stroke(&ring, rgba(0xFF_F2_A6, (fade as f32 * 0.7) as u8), 1.8, t);
-            }
-            // 四角星金色刻刀火花
-            for n in 0..4 {
-                let angle = (n as f32 + 0.25) * TAU / 4.0;
-                let dist = 5.0 + 15.0 * engrave;
-                let sx = heart.0 + angle.cos() * dist;
-                let sy = heart.1 + angle.sin() * dist;
-                if let Some(star) = four_point_star(sx, sy, 3.2 * (1.0 - engrave), 0.35) {
-                    cv.fill(&star, rgba(0xFF_F2_A0, fade), t);
-                }
-            }
-        }
-        x += width;
-    }
-    Some(())
-}
+mod tag;
+pub use tag::{TAG_MAX_CHARS, Tag, draw_tag};
 
 /// 贴在箱面左下角的猫星寄出便签，展示品种与年龄；无字体时用两道短横线占位。
 fn draw_shipping_note(

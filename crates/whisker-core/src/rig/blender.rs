@@ -87,6 +87,9 @@ impl RigBlender {
             || v.facing_scale.abs() > 0.05
             || v.head_yaw.abs() > 0.05
             || v.tail_yaw.abs() > 0.05
+            || v.spine_stretch.abs() > 0.05
+            || v.limb_stretch.abs() > 0.05
+            || v.neck_stretch.abs() > 0.05
             || cur.dangle > 0.02
     }
 
@@ -245,5 +248,37 @@ mod nan_tests {
             "顺毛回落应明显慢于炸毛：down_val={down_val}"
         );
         assert!(1.0 - down_val < up_val * 0.65);
+    }
+
+    #[test]
+    fn stretch_fields_blend_smoothly_and_conserve_torso_volume() {
+        let base = RigPose::from_pose(&Pose::default());
+        let dart_pose = Pose {
+            spine_stretch: 0.9,
+            limb_stretch: 0.9,
+            neck_stretch: 0.8,
+            ..Pose::default()
+        };
+        let stretched = RigPose::from_pose(&dart_pose);
+        let base_span = (base.chest[0] - base.pelvis[0]).hypot(base.chest[1] - base.pelvis[1]);
+        let stretched_span = (stretched.chest[0] - stretched.pelvis[0])
+            .hypot(stretched.chest[1] - stretched.pelvis[1]);
+        assert!(
+            stretched_span > base_span * 1.25,
+            "脊柱应明显拉长：{stretched_span} vs {base_span}"
+        );
+        assert!(
+            stretched.torso_belly_drop < base.torso_belly_drop,
+            "体积守恒应使肚腩收细：{} vs {}",
+            stretched.torso_belly_drop,
+            base.torso_belly_drop
+        );
+        assert!(stretched.dart_intensity() > 0.7);
+
+        let mut b = RigBlender::new();
+        let _ = b.step(base, 16.0);
+        let mid = b.step(stretched, 16.0);
+        assert!(mid.spine_stretch > 0.0 && mid.spine_stretch < stretched.spine_stretch);
+        assert!(b.is_settling(), "拉伸过渡中应保持 is_settling");
     }
 }

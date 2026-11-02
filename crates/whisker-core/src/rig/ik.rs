@@ -42,10 +42,16 @@ pub(super) fn solve_2bone_ik(
 }
 
 pub(super) fn build_legs(p: &Pose, squash_pt: impl Fn([f32; 2]) -> [f32; 2]) -> [LegRig; 4] {
+    let limb_scale = 1.0 + 0.40 * p.limb_stretch;
+    let width_scale = 1.0 - 0.14 * p.limb_stretch;
+    let spine_delta = 46.0 * 0.45 * p.spine_stretch;
+    let spine_front = spine_delta * 0.44;
+    let spine_back = -spine_delta * 0.56;
     let mut legs = match p.mode {
         BodyMode::Stand => {
             let xs = [111.5, 105.5, 65.5, 79.5];
-            let hips_y = [108.0, 108.0, 110.0, 110.0];
+            // 基准站姿腿长温和加长 ~12%，配合 2-Bone IK 呈现自然猫腿屈膝弧度。
+            let hips_y = [103.5, 103.5, 105.5, 105.5];
             let arch = p.spine_arch;
             let tiptoe = ((arch - 0.45) / 0.40).clamp(0.0, 1.0)
                 * ((p.fur_puff - 0.55) / 0.45).clamp(0.0, 1.0);
@@ -54,8 +60,10 @@ pub(super) fn build_legs(p: &Pose, squash_pt: impl Fn([f32; 2]) -> [f32; 2]) -> 
                 let dx = p.leg_dx[i];
                 let lift = p.leg_lift[i];
                 let inward = if is_front { -4.0 } else { 4.0 } * tiptoe;
+                let spine_x = if is_front { spine_front } else { spine_back };
                 let mut hip = squash_pt([
                     xs[i]
+                        + spine_x
                         + inward
                         + if is_front && arch < 0.0 {
                             4.0 * (-arch)
@@ -78,18 +86,24 @@ pub(super) fn build_legs(p: &Pose, squash_pt: impl Fn([f32; 2]) -> [f32; 2]) -> 
                     );
                     hip = rotate_pt(hip, pivot, p.body_tilt);
                 }
+                let reach_x = if is_front {
+                    10.5 * p.limb_stretch
+                } else {
+                    -11.5 * p.limb_stretch
+                };
+                let stretch_lift = 4.0 * p.limb_stretch;
                 let paw = [
-                    xs[i] + inward * 0.65 + dx + p.body_dx,
-                    GROUND - 4.5 - lift + p.body_dy * 0.15,
+                    xs[i] + spine_x * 0.65 + reach_x + inward * 0.65 + dx + p.body_dx,
+                    GROUND - 4.5 - lift - stretch_lift + p.body_dy * 0.15,
                 ];
                 let bend = if is_front { -1.0 } else { 1.0 };
-                let bone = (19.5 + 3.8 * tiptoe) * p.body_squash.powf(0.75);
+                let bone = (21.85 + 3.8 * tiptoe) * p.body_squash.powf(0.75) * limb_scale;
                 let knee = solve_2bone_ik(hip, paw, bone, bone, bend);
                 LegRig {
                     hip,
                     knee,
                     paw,
-                    width: 15.0 - 2.2 * tiptoe,
+                    width: (15.0 - 2.2 * tiptoe) * width_scale,
                     paw_spread: p.paw_spread,
                     pad_vis: 0.0,
                 }
@@ -107,7 +121,7 @@ pub(super) fn build_legs(p: &Pose, squash_pt: impl Fn([f32; 2]) -> [f32; 2]) -> 
                 } else {
                     0.0
                 };
-                let rest_hip = squash_pt([119.0, 104.0]);
+                let rest_hip = squash_pt([119.0 + spine_front * 0.6, 101.0]);
                 let rest_paw = if typing {
                     [121.0 + p.body_dx + lift * 0.45, GROUND - 12.5 - lift]
                 } else if kneading {
@@ -116,9 +130,13 @@ pub(super) fn build_legs(p: &Pose, squash_pt: impl Fn([f32; 2]) -> [f32; 2]) -> 
                         GROUND - 6.8 - lift + press * 2.6,
                     ]
                 } else {
-                    [119.0 + p.body_dx + lift * 0.8, GROUND - 4.5 - lift]
+                    [
+                        119.0 + p.body_dx + lift * 0.8 + 6.0 * p.limb_stretch,
+                        GROUND - 4.5 - lift,
+                    ]
                 };
-                let rest_knee = solve_2bone_ik(rest_hip, rest_paw, 23.0, 23.0, -1.0);
+                let sit_bone = 25.5 * limb_scale;
+                let rest_knee = solve_2bone_ik(rest_hip, rest_paw, sit_bone, sit_bone, -1.0);
 
                 let ant_hip = squash_pt([112.0, 108.0]);
                 let ant_knee = squash_pt([104.0, 128.0]);
@@ -145,7 +163,7 @@ pub(super) fn build_legs(p: &Pose, squash_pt: impl Fn([f32; 2]) -> [f32; 2]) -> 
                 } else {
                     0.0
                 };
-                let rest_hip = squash_pt([137.0, 104.0]);
+                let rest_hip = squash_pt([137.0 + spine_front * 0.6, 101.0]);
                 let rest_paw = if typing {
                     [145.0 + p.body_dx + lift * 0.45, GROUND - 16.0 - lift]
                 } else if kneading {
@@ -154,9 +172,13 @@ pub(super) fn build_legs(p: &Pose, squash_pt: impl Fn([f32; 2]) -> [f32; 2]) -> 
                         GROUND - 8.2 - lift + press * 2.6,
                     ]
                 } else {
-                    [137.0 + p.body_dx + lift * 0.8, GROUND - 4.5 - lift]
+                    [
+                        137.0 + p.body_dx + lift * 0.8 + 6.0 * p.limb_stretch,
+                        GROUND - 4.5 - lift,
+                    ]
                 };
-                let rest_knee = solve_2bone_ik(rest_hip, rest_paw, 23.0, 23.0, -1.0);
+                let sit_bone = 25.5 * limb_scale;
+                let rest_knee = solve_2bone_ik(rest_hip, rest_paw, sit_bone, sit_bone, -1.0);
 
                 let ant_hip = squash_pt([140.0, 108.0]);
                 let ant_knee = squash_pt([149.0, 127.0]);
@@ -262,25 +284,26 @@ pub(super) fn build_legs(p: &Pose, squash_pt: impl Fn([f32; 2]) -> [f32; 2]) -> 
 
 pub(super) fn build_tail(p: &Pose, squash_pt: impl Fn([f32; 2]) -> [f32; 2]) -> [[f32; 2]; 4] {
     let wag = p.tail_wag.to_radians().sin();
+    let spine_back = -46.0 * 0.45 * p.spine_stretch * 0.56;
     let (root, c1, c2, tip) = match p.mode {
         BodyMode::Stand => (
-            [54.0, 110.0],
-            [28.0, 112.0],
-            [12.0, 88.0 - wag * 4.5],
-            [28.0, 62.0 - wag * 7.5],
+            [54.0 + spine_back, 105.5],
+            [28.0 + spine_back, 107.5],
+            [12.0 + spine_back, 83.5 - wag * 4.5],
+            [28.0 + spine_back, 57.5 - wag * 7.5],
         ),
         BodyMode::Sit => {
             let ant = p.hind_antenna;
             let rest = (
-                [78.0, 136.0],
-                [42.0, 144.0 + wag],
+                [78.0 + spine_back * 0.6, 136.0],
+                [42.0 + spine_back * 0.6, 144.0 + wag],
                 [148.0 + wag * 3.0, 147.0],
                 [168.0 + wag * 4.0, 138.0],
             );
             let groom = (
-                [72.0, 138.0],
-                [48.0, 144.0 + wag],
-                [26.0, 145.5 + wag],
+                [72.0 + spine_back * 0.6, 138.0],
+                [48.0 + spine_back * 0.6, 144.0 + wag],
+                [26.0 + spine_back * 0.6, 145.5 + wag],
                 [10.0, 140.0 + wag * 2.0],
             );
             (
@@ -291,8 +314,8 @@ pub(super) fn build_tail(p: &Pose, squash_pt: impl Fn([f32; 2]) -> [f32; 2]) -> 
             )
         }
         BodyMode::Lie => (
-            [50.0, 130.0],
-            [20.0, 138.0],
+            [50.0 + spine_back * 0.6, 130.0],
+            [20.0 + spine_back * 0.6, 138.0],
             [70.0, 143.0 + wag],
             [130.0, 145.0 + wag * 2.0],
         ),
@@ -310,6 +333,22 @@ pub(super) fn build_tail(p: &Pose, squash_pt: impl Fn([f32; 2]) -> [f32; 2]) -> 
     let mut c1 = place(c1);
     let mut c2 = place(c2);
     let mut tip = place(tip);
+
+    // 高拉长「窜（Dart）」区间：尾巴水平拉直拖在身后（钳制左边界防止出画布）。
+    let dart = dart_intensity_of(p.spine_stretch, p.limb_stretch);
+    if dart > 0.01 && p.dangle <= 0.15 {
+        c1 = lerp2(c1, [(root[0] - 15.0).max(16.0), root[1] - 1.5], dart);
+        c2 = lerp2(
+            c2,
+            [(root[0] - 29.0).max(11.0), root[1] - 2.5 + wag * 1.5],
+            dart,
+        );
+        tip = lerp2(
+            tip,
+            [(root[0] - 41.0).max(8.0), root[1] - 1.0 + wag * 2.5],
+            dart,
+        );
+    }
 
     // 被拎起悬空时尾巴放松下垂
     if p.dangle > 0.0 {
