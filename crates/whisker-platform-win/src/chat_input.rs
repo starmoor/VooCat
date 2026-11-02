@@ -1,4 +1,4 @@
-//! 桌面内联快捷聊天栏：原生 Win32 可聚焦紧凑浮窗，复用 Sequoia 视觉原语、Per-Monitor DPI 与中文输入法支持。
+//! 桌面内联快捷聊天栏：无边框气泡风可聚焦浮窗，呼应 `BubbleStyle` 视觉语言，支持中文输入法、深浅主题与 DPI 切换。
 
 mod view;
 
@@ -11,10 +11,12 @@ use std::{
 use whisker_core::geom::Point;
 use whisker_render::{
     frame::Frame,
-    ui::{InputSpec, controls::ButtonKind},
+    ui::{colorref, controls::ButtonKind},
 };
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, WPARAM};
-use windows::Win32::Graphics::Gdi::{HBRUSH, InvalidateRect};
+use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    CreateSolidBrush, DeleteObject, HBRUSH, HGDIOBJ, InvalidateRect,
+};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     EnableWindow, GetCapture, ReleaseCapture, SetFocus,
@@ -23,26 +25,25 @@ use windows::Win32::UI::WindowsAndMessaging::{
     BS_OWNERDRAW, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DestroyWindow, ES_AUTOHSCROLL,
     GA_ROOTOWNER, GetAncestor, GetForegroundWindow, IDOK, IsDialogMessageW, IsWindow, MSG,
     SW_SHOWNORMAL, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetWindowPos,
-    SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WS_CAPTION, WS_CHILD,
-    WS_CLIPCHILDREN, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP,
-    WS_VISIBLE,
+    SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WS_CHILD, WS_CLIPCHILDREN,
+    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_TABSTOP, WS_VISIBLE,
 };
 use windows::core::{PCWSTR, w};
 
 use crate::{
     to_io, to_wide,
     ui::{
-        ChildSpec, SurfaceRole, UiBrushes, UiFonts, apply_fonts_to_tree, apply_window_chrome,
-        clamp_to_work, dpi_for_point, init_common_controls, outer_size_for_client, scale_dpi,
-        set_cue_banner, spawn_child, theme,
+        ChildSpec, SurfaceRole, UiFonts, apply_fonts_to_tree, apply_window_chrome, clamp_to_work,
+        dpi_for_point, init_common_controls, outer_size_for_client, scale_dpi, set_cue_banner,
+        spawn_child, theme,
         widgets::{self, WidgetKind},
         work_area_for_point,
     },
 };
 
 const CLASS_NAME: PCWSTR = w!("VooCatQuickChatWindow");
-pub(super) const WIN_STYLE: WINDOW_STYLE =
-    WINDOW_STYLE(WS_OVERLAPPED.0 | WS_CAPTION.0 | WS_SYSMENU.0 | WS_CLIPCHILDREN.0);
+/// 无边框气泡浮窗：去掉原生标题栏与系统厚边框，圆角与柔和阴影由 DWM + 自绘气泡层提供。
+pub(super) const WIN_STYLE: WINDOW_STYLE = WINDOW_STYLE(WS_POPUP.0 | WS_CLIPCHILDREN.0);
 /// 故意不带 `WS_EX_NOACTIVATE`，保证键盘焦点与中文输入法选字正常；句柄经 `focus::is_own_window` 排除。
 pub(super) const WIN_EX_STYLE: WINDOW_EX_STYLE =
     WINDOW_EX_STYLE(WS_EX_TOPMOST.0 | WS_EX_TOOLWINDOW.0);
@@ -51,8 +52,8 @@ pub(super) const ID_CHAT_EDIT: i32 = 3101;
 const EM_SETLIMITTEXT: u32 = 0x00C5;
 const MAX_INPUT_CHARS: usize = 500;
 
-pub(super) const CLIENT_W: i32 = 364;
-pub(super) const CLIENT_H: i32 = 94;
+pub(super) const CLIENT_W: i32 = 332;
+pub(super) const CLIENT_H: i32 = 70;
 
 #[derive(Clone, Copy)]
 pub(super) struct Rect2(
@@ -66,21 +67,78 @@ impl Rect2 {
     pub(super) const fn edit_inner(self) -> Self {
         Self(self.0 + 7, self.1 + 5, self.2 - 14, self.3 - 10)
     }
-    pub(super) const fn to_input(self, focused: bool) -> InputSpec {
-        InputSpec::new(
-            self.0 as f32,
-            self.1 as f32,
-            self.2 as f32,
-            self.3 as f32,
-            focused,
-            true,
-        )
+}
+
+pub(super) const CHAT_INPUT: Rect2 = Rect2(14, 12, 238, 28);
+pub(super) const SEND_BTN: Rect2 = Rect2(258, 12, 60, 28);
+pub(super) const HINT_RECT: Rect2 = Rect2(16, 46, 300, 16);
+
+/// 呼应 `whisker-render::bubble::BubbleStyle` 的浅/深双套气泡色板。
+#[derive(Clone, Copy)]
+pub(super) struct BubblePalette {
+    pub(super) fill: [u8; 4],
+    pub(super) outline: [u8; 4],
+    pub(super) input_fill: [u8; 4],
+    pub(super) input_border: [u8; 4],
+    pub(super) focus_border: [u8; 4],
+    pub(super) text: [u8; 4],
+    pub(super) hint: [u8; 4],
+}
+
+pub(super) fn bubble_palette() -> BubblePalette {
+    if theme::is_dark() {
+        BubblePalette {
+            fill: [42, 37, 33, 238],
+            outline: [168, 134, 102, 185],
+            input_fill: [52, 46, 41, 255],
+            input_border: [120, 98, 78, 160],
+            focus_border: [224, 168, 112, 235],
+            text: [245, 238, 228, 255],
+            hint: [182, 168, 152, 255],
+        }
+    } else {
+        BubblePalette {
+            fill: [255, 252, 244, 244],
+            outline: [74, 51, 36, 220],
+            input_fill: [255, 254, 250, 255],
+            input_border: [188, 166, 142, 175],
+            focus_border: [196, 124, 64, 235],
+            text: [58, 42, 30, 255],
+            hint: [132, 108, 88, 255],
+        }
     }
 }
 
-pub(super) const CHAT_INPUT: Rect2 = Rect2(22, 24, 246, 28);
-pub(super) const SEND_BTN: Rect2 = Rect2(276, 24, 66, 28);
-pub(super) const HINT_RECT: Rect2 = Rect2(16, 70, 332, 18);
+pub(super) struct BubbleBrushes {
+    pub(super) fill: HBRUSH,
+    pub(super) input: HBRUSH,
+}
+
+impl BubbleBrushes {
+    pub(super) fn new() -> Self {
+        let p = bubble_palette();
+        // SAFETY: 创建独占实色 GDI 画刷，由 `Drop` 释放。
+        unsafe {
+            Self {
+                fill: CreateSolidBrush(COLORREF(colorref(p.fill))),
+                input: CreateSolidBrush(COLORREF(colorref(p.input_fill))),
+            }
+        }
+    }
+}
+
+impl Drop for BubbleBrushes {
+    fn drop(&mut self) {
+        for b in [self.fill, self.input] {
+            if !b.is_invalid() {
+                // SAFETY: 句柄归 `BubbleBrushes` 独占。
+                unsafe {
+                    let _ = DeleteObject(HGDIOBJ(b.0));
+                }
+            }
+        }
+    }
+}
 
 pub(super) static CHAT_HWND: AtomicIsize = AtomicIsize::new(0);
 
@@ -88,7 +146,7 @@ pub(super) struct ChatWindow {
     pub(super) hwnd: HWND,
     pub(super) dpi: i32,
     pub(super) fonts: UiFonts,
-    pub(super) brushes: UiBrushes,
+    pub(super) brushes: BubbleBrushes,
     pub(super) backdrop: Option<Frame>,
     previous_fg: HWND,
     pub(super) edit: HWND,
@@ -148,7 +206,7 @@ pub(crate) fn refresh_appearance(font_changed: bool) {
         if w.hwnd.is_invalid() {
             return None;
         }
-        w.brushes = UiBrushes::new();
+        w.brushes = BubbleBrushes::new();
         w.backdrop = None;
         let swap = font_changed.then(|| {
             let old_h = w.fonts.handles();
@@ -172,7 +230,7 @@ pub(crate) fn refresh_appearance(font_changed: bool) {
     }
 }
 
-/// 在宠物锚点附近打开或前置聚焦快捷聊天栏。
+/// 在宠物头顶附近打开或前置聚焦无边框气泡快捷聊天栏。
 pub fn open(anchor: Point, hint: &str) -> io::Result<()> {
     let existing = with_window_mut(|w| {
         // SAFETY: 仅查询句柄是否仍有效。
@@ -301,15 +359,21 @@ fn set_text(hwnd: HWND, text: &str) {
     }
 }
 
+/// 紧贴猫头上方（宠物逻辑画布 192×288 的气泡区下沿附近）落位，上方空间不足时放到猫下方。
 fn place_near_anchor(anchor: Point, ow: i32, oh: i32, dpi: i32) -> (i32, i32) {
     let work = work_area_for_point(anchor.x, anchor.y);
     let pet_w = scale_dpi(192, dpi);
     let pet_h = scale_dpi(288, dpi);
-    let gap = scale_dpi(10, dpi);
+    let cat_top = scale_dpi(96, dpi);
+    let gap = scale_dpi(8, dpi);
     let raw_x = anchor.x.saturating_add((pet_w - ow) / 2);
-    let above_y = anchor.y.saturating_sub(oh).saturating_sub(gap);
-    let raw_y = if above_y >= work.top + scale_dpi(8, dpi) {
-        above_y
+    let above_head = anchor
+        .y
+        .saturating_add(cat_top)
+        .saturating_sub(oh)
+        .saturating_sub(gap);
+    let raw_y = if above_head >= work.top + scale_dpi(8, dpi) {
+        above_head
     } else {
         anchor.y.saturating_add(pet_h).saturating_add(gap)
     };
@@ -349,7 +413,7 @@ fn create_window(anchor: Point, hint: &str, previous_fg: HWND) -> io::Result<Cha
         .map_err(to_io)?;
         apply_window_chrome(hwnd);
         let backdrop = theme::capture_blurred_backdrop(hwnd, dpi);
-        let (fonts, brushes) = (UiFonts::new(dpi), UiBrushes::new());
+        let (fonts, brushes) = (UiFonts::new(dpi), BubbleBrushes::new());
         let make = |class, text, style, r: Rect2, font, id| {
             spawn_child(
                 hwnd,
@@ -376,7 +440,7 @@ fn create_window(anchor: Point, hint: &str, previous_fg: HWND) -> io::Result<Cha
             fonts.body,
             ID_CHAT_EDIT,
         );
-        set_cue_banner(edit, "说点什么…");
+        set_cue_banner(edit, "跟猫说点什么…");
         SendMessageW(
             edit,
             EM_SETLIMITTEXT,

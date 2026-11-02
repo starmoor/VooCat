@@ -15,7 +15,7 @@ use crate::ui::{
 use super::*;
 
 pub(super) const CLIENT_W: i32 = 548;
-pub(super) const CLIENT_H: i32 = 698;
+pub(super) const CLIENT_H: i32 = 724;
 
 const SS_NOPREFIX_VAL: u32 = 0x0080;
 const SS_ENDELLIPSIS_VAL: u32 = 0x4000;
@@ -67,7 +67,7 @@ pub(super) const CARDS: [CardSpec; 4] = [
     CardSpec::new(16.0, 30.0, 516.0, 134.0),
     CardSpec::new(16.0, 194.0, 516.0, 190.0),
     CardSpec::new(16.0, 414.0, 516.0, 114.0),
-    CardSpec::new(16.0, 558.0, 516.0, 82.0),
+    CardSpec::new(16.0, 558.0, 516.0, 108.0),
 ];
 
 const fn div(x0: f32, x1: f32, y: f32) -> DividerSpec {
@@ -84,25 +84,27 @@ pub(super) const DIVIDERS: [DividerSpec; 6] = [
     div(30.0, 518.0, 240.0),
     div(30.0, 518.0, 282.0),
     div(30.0, 518.0, 322.0),
-    div(16.0, 532.0, 650.0),
+    div(16.0, 532.0, 676.0),
 ];
 
 const R_MODEL: BoxRect = br(70, 82, 140, 28);
 const R_BASE_URL: BoxRect = br(284, 82, 234, 28);
 const R_KEY: BoxRect = br(192, 126, 326, 28);
 const R_VOLUME: BoxRect = br(116, 204, 60, 28);
+const R_CAT_NAME: BoxRect = br(246, 287, 272, 28);
 const R_DATA_DIR: BoxRect = br(94, 328, 244, 28);
 const R_REM_LIST: BoxRect = br(30, 424, 394, 58);
 const R_REM_TEXT: BoxRect = br(30, 490, 204, 28);
 const R_REM_EVERY: BoxRect = br(258, 490, 46, 28);
 const R_REM_WINDOW: BoxRect = br(328, 490, 96, 28);
-const R_INST_LIST: BoxRect = br(30, 568, 394, 62);
+const R_INST_LIST: BoxRect = br(30, 568, 394, 88);
 
-pub(super) const INPUT_FRAMES: [(i32, BoxRect); 10] = [
+pub(super) const INPUT_FRAMES: [(i32, BoxRect); 11] = [
     (ID_LLM_MODEL, R_MODEL),
     (ID_LLM_BASE_URL, R_BASE_URL),
     (ID_LLM_KEY, R_KEY),
     (ID_VOLUME, R_VOLUME),
+    (ID_CAT_NAME, R_CAT_NAME),
     (ID_DATA_DIR, R_DATA_DIR),
     (ID_REM_LIST, R_REM_LIST),
     (ID_REM_TEXT, R_REM_TEXT),
@@ -139,6 +141,8 @@ const LAYOUT_TABLE: &[(i32, BoxRect, FontSlot)] = &[
     (ID_LBL_WANDER, br(30, 252, 64, 18), FontSlot::Body),
     (ID_WANDER, br(206, 248, 312, 26), FontSlot::Segmented),
     (ID_DND, br(30, 288, 118, 26), FontSlot::Body),
+    (ID_LBL_CAT_NAME, br(202, 292, 40, 18), FontSlot::Body),
+    (ID_CAT_NAME, R_CAT_NAME.edit_inner(), FontSlot::Body),
     (ID_LBL_DATA_DIR, br(30, 333, 60, 18), FontSlot::Body),
     (ID_DATA_DIR, R_DATA_DIR.edit_inner(), FontSlot::Body),
     (ID_DATA_DIR_OPEN, br(344, 328, 84, 28), FontSlot::Body),
@@ -155,10 +159,11 @@ const LAYOUT_TABLE: &[(i32, BoxRect, FontSlot)] = &[
     (ID_REM_ADD, br(434, 490, 84, 28), FontSlot::Body),
     (ID_SEC_INST, br(22, 538, 120, 18), FontSlot::Section),
     (ID_INST_LIST, R_INST_LIST.list_inner(), FontSlot::Body),
-    (ID_INST_NEW, br(434, 568, 84, 28), FontSlot::Body),
-    (ID_INST_STOP, br(434, 602, 84, 28), FontSlot::Body),
-    (ID_CANCEL, br(362, 660, 80, 28), FontSlot::Body),
-    (ID_SAVE, br(452, 660, 80, 28), FontSlot::Semibold),
+    (ID_INST_NEW, br(434, 568, 84, 26), FontSlot::Body),
+    (ID_INST_STOP, br(434, 599, 84, 26), FontSlot::Body),
+    (ID_INST_DEL, br(434, 630, 84, 26), FontSlot::Body),
+    (ID_CANCEL, br(362, 686, 80, 28), FontSlot::Body),
+    (ID_SAVE, br(452, 686, 80, 28), FontSlot::Semibold),
 ];
 
 /// 按当前设置视图生成数据目录行下方的初始提示文案。
@@ -412,6 +417,15 @@ pub(super) unsafe fn populate_controls(
             },
         );
         b.toggle(ID_DND, "免打扰", br(30, 288, 118, 26), view.do_not_disturb);
+        b.label(ID_LBL_CAT_NAME, "猫名", br(202, 292, 40, 18), false);
+        let cat_name = whisker_platform::settings::current_cat_name();
+        b.edit(
+            ID_CAT_NAME,
+            &cat_name,
+            R_CAT_NAME,
+            ES_AUTOHSCROLL as u32,
+            "给小猫起个名字（最多 8 字）",
+        );
 
         b.label(ID_LBL_DATA_DIR, "数据目录", br(30, 333, 60, 18), false);
         b.edit(
@@ -519,14 +533,21 @@ pub(super) unsafe fn populate_controls(
         let _ = b.button(
             ID_INST_NEW,
             "新开一只猫",
-            br(434, 568, 84, 28),
+            br(434, 568, 84, 26),
             ButtonKind::Secondary,
             SurfaceRole::Card,
         );
         let _ = b.button(
             ID_INST_STOP,
             "停止选中",
-            br(434, 602, 84, 28),
+            br(434, 599, 84, 26),
+            ButtonKind::Secondary,
+            SurfaceRole::Card,
+        );
+        let _ = b.button(
+            ID_INST_DEL,
+            "删除实例",
+            br(434, 630, 84, 26),
             ButtonKind::Destructive,
             SurfaceRole::Card,
         );
@@ -535,14 +556,14 @@ pub(super) unsafe fn populate_controls(
         let _ = b.button(
             ID_CANCEL,
             "取消",
-            br(362, 660, 80, 28),
+            br(362, 686, 80, 28),
             ButtonKind::Secondary,
             SurfaceRole::Window,
         );
         let _ = b.button(
             ID_SAVE,
             "保存",
-            br(452, 660, 80, 28),
+            br(452, 686, 80, 28),
             ButtonKind::Primary,
             SurfaceRole::Window,
         );

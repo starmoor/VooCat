@@ -233,6 +233,7 @@ pub(super) unsafe fn dialog_proc_inner(
                     with_active(|state| state.start_new_instance = true);
                 }
                 ID_INST_STOP => unsafe { handle_stop_instance(hwnd) },
+                ID_INST_DEL => unsafe { handle_delete_instance(hwnd) },
                 ID_SAVE => unsafe { handle_save(hwnd) },
                 ID_CANCEL => {
                     with_active(|state| state.done = true);
@@ -458,10 +459,10 @@ unsafe fn handle_stop_instance(hwnd: HWND) {
     }
     let idx = sel as usize;
     let removed = with_active(|state| {
-        if idx < state.instance_ids.len() {
-            let id = state.instance_ids.remove(idx);
-            if !state.stop_instance_ids.contains(&id) {
-                state.stop_instance_ids.push(id);
+        if idx < state.instances.len() {
+            let item = state.instances.remove(idx);
+            if !state.stop_instance_ids.contains(&item.id) {
+                state.stop_instance_ids.push(item.id);
             }
             true
         } else {
@@ -472,6 +473,88 @@ unsafe fn handle_stop_instance(hwnd: HWND) {
     if removed {
         unsafe {
             SendMessageW(list, LB_DELETESTRING_MSG, Some(WPARAM(idx)), None);
+        }
+    }
+}
+
+unsafe fn handle_delete_instance(hwnd: HWND) {
+    let Ok(list) = (unsafe { GetDlgItem(Some(hwnd), ID_INST_LIST) }) else {
+        return;
+    };
+    let sel = unsafe { SendMessageW(list, LB_GETCURSEL_MSG, None, None).0 };
+    if sel < 0 {
+        return;
+    }
+    let idx = sel as usize;
+    let Some((item, data_dir)) = with_active(|state| {
+        state
+            .instances
+            .get(idx)
+            .cloned()
+            .map(|it| (it, state.current_data_dir.clone()))
+    })
+    .flatten() else {
+        return;
+    };
+    if !whisker_core::paths::is_safe_id(&item.id) {
+        return;
+    }
+    let prompt = if item.is_self {
+        format!(
+            "确定删除当前正在运行的实例「{}」吗？\n\n将永久删除该实例的档案与日志，并退出当前实例。\n若这是最后一个实例，下次启动将自动进入开箱。",
+            item.id
+        )
+    } else {
+        format!(
+            "确定删除实例「{}」吗？\n\n将永久删除该实例的档案与日志，此操作不可恢复。",
+            item.id
+        )
+    };
+    let msg_w = to_wide(&prompt);
+    let title_w = to_wide("确认删除实例");
+    // SAFETY: 确认弹窗前已释放 ACTIVE 借用，防止模态消息循环重入借用冲突。
+    let choice = unsafe {
+        MessageBoxW(
+            Some(hwnd),
+            PCWSTR(msg_w.as_ptr()),
+            PCWSTR(title_w.as_ptr()),
+            MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2,
+        )
+    };
+    if choice != IDYES {
+        return;
+    }
+    if item.is_self {
+        whisker_platform::settings::push_delete_instance(item.id);
+        let _ = with_active(|state| state.done = true);
+        return;
+    }
+    if !item.running {
+        let inst_dir = Path::new(&data_dir).join("instances").join(&item.id);
+        let _ = std::fs::remove_dir_all(&inst_dir);
+        let peer = Path::new(&data_dir)
+            .join("shared")
+            .join("peers")
+            .join(format!("{}.json", item.id));
+        let _ = std::fs::remove_file(&peer);
+    } else {
+        whisker_platform::settings::push_delete_instance(item.id.clone());
+    }
+    let removed = with_active(|state| {
+        if let Some(pos) = state.instances.iter().position(|it| it.id == item.id) {
+            state.instances.remove(pos);
+            if item.running && !state.stop_instance_ids.contains(&item.id) {
+                state.stop_instance_ids.push(item.id.clone());
+            }
+            Some(pos)
+        } else {
+            None
+        }
+    })
+    .flatten();
+    if let Some(pos) = removed {
+        unsafe {
+            SendMessageW(list, LB_DELETESTRING_MSG, Some(WPARAM(pos)), None);
         }
     }
 }

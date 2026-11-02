@@ -1,4 +1,4 @@
-//! 首次开箱的原生 Win32 可聚焦输入浮窗：第三幕鱼形铭牌取名条、第四幕呼叫喵星表单。
+//! 首次开箱的原生 Win32 可聚焦输入浮窗：第三幕透明无边框铭牌 IME 焦点层、第四幕无边框圆角呼叫卡片。
 //! 故意不带 `WS_EX_NOACTIVATE`，保证中文输入法与键盘焦点可用，同时不影响宠物主窗的免抢焦点特性。
 //! 句柄同步登记到原子变量，供 `focus::foreground` 排除，避免把自家输入窗记入应用时长统计。
 //! 子模块导航：控件构建与布局 `controls`、自绘与消息处理 `handlers`。
@@ -11,19 +11,20 @@ use std::{
 use whisker_core::geom::Point;
 use whisker_platform::onboard::{OnboardUiAction, OnboardUiMode};
 use whisker_render::frame::Frame;
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::HBRUSH;
+use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{CreateSolidBrush, DeleteObject, HBRUSH, HGDIOBJ};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
+use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
 use windows::Win32::UI::WindowsAndMessaging::{
     BN_CLICKED, BS_OWNERDRAW, CBN_SELCHANGE, CS_HREDRAW, CS_VREDRAW, CreateWindowExW,
     DefWindowProcW, DestroyWindow, EN_CHANGE, EN_KILLFOCUS, EN_SETFOCUS, ES_AUTOHSCROLL,
     ES_PASSWORD, GA_ROOTOWNER, GetAncestor, GetWindowRect, IDCANCEL, IDOK, IsDialogMessageW,
-    IsWindow, MSG, SW_HIDE, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
-    SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND,
-    WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DPICHANGED, WM_DRAWITEM, WM_ERASEBKGND, WM_LBUTTONDOWN,
-    WM_NCDESTROY, WM_PAINT, WM_SETTINGCHANGE, WS_CAPTION, WS_CHILD, WS_CLIPCHILDREN,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_OVERLAPPED, WS_SYSMENU, WS_TABSTOP, WS_VISIBLE,
+    IsWindow, LWA_COLORKEY, MSG, SW_HIDE, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER,
+    SetForegroundWindow, SetLayeredWindowAttributes, SetWindowPos, SetWindowTextW, ShowWindow,
+    WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC,
+    WM_DPICHANGED, WM_DRAWITEM, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_NCDESTROY, WM_PAINT,
+    WM_SETTINGCHANGE, WS_CHILD, WS_CLIPCHILDREN, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_POPUP, WS_TABSTOP, WS_VISIBLE,
 };
 use windows::core::{PCWSTR, w};
 
@@ -41,9 +42,10 @@ use controls::{build_children, set_text};
 use handlers::wnd_proc;
 
 const CLASS_NAME: PCWSTR = w!("VooCatOnboardInputWindow");
-const WIN_STYLE: WINDOW_STYLE =
-    WINDOW_STYLE(WS_OVERLAPPED.0 | WS_CAPTION.0 | WS_SYSMENU.0 | WS_CLIPCHILDREN.0);
-const WIN_EX_STYLE: WINDOW_EX_STYLE = WINDOW_EX_STYLE(WS_EX_TOPMOST.0 | WS_EX_TOOLWINDOW.0);
+/// 无边框浮窗样式：第三幕配合色键透明露出鱼形铭牌，第四幕配合 DWM 圆角与毛玻璃背板。
+const WIN_STYLE: WINDOW_STYLE = WINDOW_STYLE(WS_POPUP.0 | WS_CLIPCHILDREN.0);
+/// 第三幕透明抠像色键（品红 RGB(255, 0, 255) -> COLORREF 0x00FF00FF）。
+const NAMEPLATE_COLOR_KEY: u32 = 0x00FF_00FF;
 
 const ID_NAME_EDIT: i32 = 3001;
 const ID_PLANET_SEG: i32 = 3010;
@@ -53,8 +55,10 @@ const ID_URL_EDIT: i32 = 3013;
 const ID_MODEL_EDIT: i32 = 3014;
 const ID_CALL_KEEP: i32 = 3016;
 
-const NAME_W: i32 = 344;
-const NAME_H: i32 = 138;
+/// 第三幕轻透明焦点层：水平对齐 192×288 宠物画布鱼形铭牌，底部仅留双紧凑按钮。
+const NAME_W: i32 = 196;
+const NAME_H: i32 = 104;
+/// 第四幕无边框圆角呼叫卡片尺寸。
 const CALL_W: i32 = 384;
 const CALL_H_PRESET: i32 = 188;
 const CALL_H_CUSTOM: i32 = 264;
@@ -67,11 +71,41 @@ enum ActiveKind {
     Call,
 }
 
+const fn win_ex_style(kind: ActiveKind) -> WINDOW_EX_STYLE {
+    match kind {
+        ActiveKind::Nameplate => {
+            WINDOW_EX_STYLE(WS_EX_TOPMOST.0 | WS_EX_TOOLWINDOW.0 | WS_EX_LAYERED.0)
+        }
+        ActiveKind::Call => WINDOW_EX_STYLE(WS_EX_TOPMOST.0 | WS_EX_TOOLWINDOW.0),
+    }
+}
+
+struct ColorKeyBrush(HBRUSH);
+
+impl ColorKeyBrush {
+    fn new() -> Self {
+        // SAFETY: 创建独占纯色画刷用于第三幕透明抠像底色，析构时释放。
+        Self(unsafe { CreateSolidBrush(COLORREF(NAMEPLATE_COLOR_KEY)) })
+    }
+}
+
+impl Drop for ColorKeyBrush {
+    fn drop(&mut self) {
+        if !self.0.is_invalid() {
+            // SAFETY: 句柄归本结构体独占。
+            unsafe {
+                let _ = DeleteObject(HGDIOBJ(self.0.0));
+            }
+        }
+    }
+}
+
 struct OnboardWindow {
     hwnd: HWND,
     dpi: i32,
     fonts: UiFonts,
     brushes: UiBrushes,
+    key_brush: ColorKeyBrush,
     backdrop: Option<Frame>,
     kind: ActiveKind,
     custom: bool,
@@ -198,7 +232,6 @@ pub fn destroy() {
         .flatten();
     ONBOARD_HWND.store(0, Ordering::Relaxed);
     if let Some(win) = old {
-        // 先销毁窗口与全部子控件，再随 `win` 析构释放字体与画刷，避免子控件引用悬空句柄。
         if !win.hwnd.is_invalid() {
             // SAFETY: 句柄由本线程创建并独占持有，且已从 thread_local 移出。
             unsafe {
@@ -209,12 +242,13 @@ pub fn destroy() {
     }
 }
 
-/// 按内核期望模式同步开箱输入窗（隐藏、第三幕取名或第四幕呼叫喵星）。
+/// 按内核期望模式同步开箱输入窗（隐藏、第三幕透明铭牌取名层或第四幕无边框呼叫卡片）。
 pub fn sync(mode: &OnboardUiMode) {
     match mode {
         OnboardUiMode::Hidden => destroy(),
         OnboardUiMode::Nameplate { hint, anchor } => {
             ensure_window(ActiveKind::Nameplate, *anchor);
+            let show_hint = !hint.is_empty() && hint != "点铭牌开始刻";
             let target = with_window_mut(|w| {
                 if w.last_hint == *hint {
                     None
@@ -225,7 +259,11 @@ pub fn sync(mode: &OnboardUiMode) {
             })
             .flatten();
             if let Some(label) = target {
-                set_text(label, hint);
+                set_text(label, if show_hint { hint } else { "" });
+                // SAFETY: 仅在出现校验警告时展示窄提示条，常态保持隐藏以免遮挡铭牌。
+                unsafe {
+                    let _ = ShowWindow(label, if show_hint { SW_SHOWNORMAL } else { SW_HIDE });
+                }
             }
         }
         OnboardUiMode::Call {
@@ -281,11 +319,18 @@ fn ensure_window(kind: ActiveKind, anchor: Point) {
     destroy();
     if let Some(win) = create_window(kind, anchor) {
         ONBOARD_HWND.store(win.hwnd.0 as isize, Ordering::Relaxed);
-        let hwnd = win.hwnd;
+        let (hwnd, focus_edit) = (
+            win.hwnd,
+            (kind == ActiveKind::Nameplate).then_some(win.name_edit),
+        );
         WINDOW.with(|cell| *cell.borrow_mut() = Some(win));
-        // SAFETY: 新建窗口句柄有效。
+        // SAFETY: 新建窗口句柄有效；第三幕打开即自动聚焦隐形 EDIT 以直接打字刻铭牌。
         unsafe {
             let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
+            if let Some(edit) = focus_edit {
+                let _ = SetForegroundWindow(hwnd);
+                let _ = SetFocus(Some(edit));
+            }
         }
     }
 }
@@ -304,17 +349,23 @@ fn register_class(hinst: HINSTANCE) -> bool {
     }
 }
 
-fn place_near_anchor(anchor: Point, ow: i32, oh: i32, dpi: i32) -> (i32, i32) {
+fn place_near_anchor(kind: ActiveKind, anchor: Point, ow: i32, oh: i32, dpi: i32) -> (i32, i32) {
     let work = work_area_for_point(anchor.x, anchor.y);
     let pet_w = scale_dpi(192, dpi);
     let pet_h = scale_dpi(288, dpi);
-    let gap = scale_dpi(12, dpi);
     let raw_x = anchor.x.saturating_add((pet_w - ow) / 2);
-    let above_y = anchor.y.saturating_sub(oh).saturating_sub(gap);
-    let raw_y = if above_y >= work.top + scale_dpi(8, dpi) {
-        above_y
-    } else {
-        anchor.y.saturating_add(pet_h).saturating_add(gap)
+    let raw_y = match kind {
+        // 第三幕直接对齐鱼形铭牌区 (96, 52)，按钮落在铭牌下沿、不遮挡下方纸箱。
+        ActiveKind::Nameplate => anchor.y.saturating_add(scale_dpi(18, dpi)),
+        ActiveKind::Call => {
+            let gap = scale_dpi(10, dpi);
+            let above = anchor.y.saturating_sub(oh).saturating_sub(gap);
+            if above >= work.top + scale_dpi(8, dpi) {
+                above
+            } else {
+                anchor.y.saturating_add(pet_h).saturating_add(gap)
+            }
+        }
     };
     clamp_to_work(raw_x, raw_y, ow, oh, work)
 }
@@ -322,9 +373,10 @@ fn place_near_anchor(anchor: Point, ow: i32, oh: i32, dpi: i32) -> (i32, i32) {
 fn create_window(kind: ActiveKind, anchor: Point) -> Option<OnboardWindow> {
     init_common_controls();
     let dpi = dpi_for_point(anchor.x, anchor.y);
+    let ex_style = win_ex_style(kind);
     let (cw, ch) = client_size(kind, false);
-    let (ow, oh) = outer_size_for_client(cw, ch, WIN_STYLE, WIN_EX_STYLE, dpi);
-    let (x, y) = place_near_anchor(anchor, ow, oh, dpi);
+    let (ow, oh) = outer_size_for_client(cw, ch, WIN_STYLE, ex_style, dpi);
+    let (x, y) = place_near_anchor(kind, anchor, ow, oh, dpi);
     let title = match kind {
         ActiveKind::Nameplate => "给小猫刻铭牌",
         ActiveKind::Call => "呼叫喵星",
@@ -337,7 +389,7 @@ fn create_window(kind: ActiveKind, anchor: Point) -> Option<OnboardWindow> {
             return None;
         }
         let hwnd = CreateWindowExW(
-            WIN_EX_STYLE,
+            ex_style,
             CLASS_NAME,
             PCWSTR(title_w.as_ptr()),
             WIN_STYLE,
@@ -351,13 +403,27 @@ fn create_window(kind: ActiveKind, anchor: Point) -> Option<OnboardWindow> {
             None,
         )
         .ok()?;
-        apply_window_chrome(hwnd);
-        let backdrop = theme::capture_blurred_backdrop(hwnd, dpi);
+        let backdrop = match kind {
+            ActiveKind::Nameplate => {
+                let _ = SetLayeredWindowAttributes(
+                    hwnd,
+                    COLORREF(NAMEPLATE_COLOR_KEY),
+                    0,
+                    LWA_COLORKEY,
+                );
+                None
+            }
+            ActiveKind::Call => {
+                apply_window_chrome(hwnd);
+                theme::capture_blurred_backdrop(hwnd, dpi)
+            }
+        };
         let mut win = OnboardWindow {
             hwnd,
             dpi,
             fonts: UiFonts::new(dpi),
             brushes: UiBrushes::new(),
+            key_brush: ColorKeyBrush::new(),
             backdrop,
             kind,
             custom: false,

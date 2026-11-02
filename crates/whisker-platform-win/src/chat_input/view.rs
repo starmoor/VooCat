@@ -1,43 +1,135 @@
-//! 桌面内联快捷聊天栏的面板绘制、焦点环、DPI 切换与窗口消息过程。
+//! 桌面内联快捷聊天栏的气泡风格自绘、焦点环、失焦自动收起与 DPI 切换。
 
 use std::sync::atomic::Ordering;
 
-use whisker_render::ui::{CardSpec, PanelSurface};
-use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::{HDC, InvalidateRect};
+use whisker_render::{frame::Frame, ui::colorref};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{
+    BeginPaint, EndPaint, HDC, InvalidateRect, PAINTSTRUCT, SetBkColor, SetTextColor,
+};
 use windows::Win32::UI::Controls::DRAWITEMSTRUCT;
 use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows::Win32::UI::WindowsAndMessaging::{
-    BN_CLICKED, DefWindowProcW, EN_KILLFOCUS, EN_SETFOCUS, IDCANCEL, IDOK, SWP_NOACTIVATE,
-    SWP_NOZORDER, SetWindowPos, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC,
-    WM_DPICHANGED, WM_DRAWITEM, WM_ERASEBKGND, WM_EXITSIZEMOVE, WM_LBUTTONDOWN, WM_MOVE,
-    WM_NCDESTROY, WM_PAINT, WM_SETTINGCHANGE,
+    BN_CLICKED, DefWindowProcW, EN_KILLFOCUS, EN_SETFOCUS, GetClientRect, IDCANCEL, IDOK,
+    PostMessageW, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos, WA_INACTIVE, WM_ACTIVATE, WM_CLOSE,
+    WM_COMMAND, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DPICHANGED, WM_DRAWITEM, WM_ERASEBKGND,
+    WM_EXITSIZEMOVE, WM_LBUTTONDOWN, WM_MOVE, WM_NCDESTROY, WM_PAINT, WM_SETTINGCHANGE,
 };
 
 use crate::ui::{
-    DM_GETDEFID, UiFonts, apply_window_chrome, ctlcolor_edit, ctlcolor_static, def_id_result,
-    invalidate_logical, move_child, outer_size_for_client, paint_panel_bg_with_backdrop, scale_dpi,
-    set_child_font, theme, widgets,
+    DM_GETDEFID, UiFonts, apply_window_chrome, blit_frame, ctlcolor_static, def_id_result,
+    dpi_scale, invalidate_logical, move_child, outer_size_for_client, scale_dpi, set_child_font,
+    theme, widgets,
 };
 
 use super::{
     CHAT_HWND, CHAT_INPUT, CLIENT_H, CLIENT_W, HINT_RECT, ID_CHAT_EDIT, SEND_BTN, SUBMISSIONS,
-    WIN_EX_STYLE, WIN_STYLE, WINDOW, destroy, with_window, with_window_mut,
+    WIN_EX_STYLE, WIN_STYLE, WINDOW, bubble_palette, destroy, with_window, with_window_mut,
 };
 
+/// 将源颜色按 alpha 混合到不透明目标像素上。
+fn blend_px(dst: &mut [u8], src: [u8; 4], extra_alpha: f32) {
+    let a = ((f32::from(src[3]) / 255.0) * extra_alpha).clamp(0.0, 1.0);
+    if a <= 0.001 {
+        return;
+    }
+    let inv = 1.0 - a;
+    dst[0] = (f32::from(src[0]) * a + f32::from(dst[0]) * inv).round() as u8;
+    dst[1] = (f32::from(src[1]) * a + f32::from(dst[1]) * inv).round() as u8;
+    dst[2] = (f32::from(src[2]) * a + f32::from(dst[2]) * inv).round() as u8;
+    dst[3] = 255;
+}
+
+/// 有符号圆角矩形距离函数（<= 0 在矩形内部）。
+fn rounded_rect_sdf(px: f32, py: f32, x: f32, y: f32, w: f32, h: f32, r: f32) -> f32 {
+    let cx = x + w * 0.5;
+    let cy = y + h * 0.5;
+    let qx = (px - cx).abs() - (w * 0.5 - r);
+    let qy = (py - cy).abs() - (h * 0.5 - r);
+    (qx.max(0.0).hypot(qy.max(0.0))) + qx.max(qy).min(0.0) - r
+}
+
+/// 渲染气泡风无边框面板背景：柔和模糊背板 + 暖色气泡填充 + 暖棕细描边 + 轻盈输入框描边。
+fn render_bubble_surface(
+    pw: u32,
+    ph: u32,
+    scale: f32,
+    focused: bool,
+    backdrop: Option<&Frame>,
+) -> Option<Frame> {
+    if pw == 0 || ph == 0 {
+        return None;
+    }
+    let p = bubble_palette();
+    let mut frame = Frame::empty(pw, ph);
+    let has_bg = backdrop.is_some_and(|b| b.width == pw && b.height == ph);
+    let (w, h) = (pw as f32, ph as f32);
+    let border_w = (2.0 * scale).max(1.5);
+    let radius = 10.0 * scale;
+    let ix = CHAT_INPUT.0 as f32 * scale;
+    let iy = CHAT_INPUT.1 as f32 * scale;
+    let iw = CHAT_INPUT.2 as f32 * scale;
+    let ih = CHAT_INPUT.3 as f32 * scale;
+    let ir = 8.0 * scale;
+    let in_stroke = if focused { 1.6 * scale } else { 1.0 * scale };
+    let in_border_col = if focused {
+        p.focus_border
+    } else {
+        p.input_border
+    };
+
+    for y in 0..ph {
+        for x in 0..pw {
+            let idx = ((y * pw + x) * 4) as usize;
+            let dst = &mut frame.rgba[idx..idx + 4];
+            if has_bg {
+                let bg = &backdrop.unwrap().rgba[idx..idx + 4];
+                dst.copy_from_slice(bg);
+                dst[3] = 255;
+            } else {
+                dst.copy_from_slice(&[p.fill[0], p.fill[1], p.fill[2], 255]);
+            }
+            blend_px(dst, p.fill, 1.0);
+            let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
+            let d_outer = rounded_rect_sdf(fx, fy, 1.0, 1.0, w - 2.0, h - 2.0, radius);
+            if d_outer > -border_w && d_outer <= 1.0 {
+                let cov = (1.0 - d_outer.max(0.0)).min((d_outer + border_w).clamp(0.0, 1.0));
+                blend_px(dst, p.outline, cov);
+            }
+            let d_in = rounded_rect_sdf(fx, fy, ix, iy, iw, ih, ir);
+            if d_in <= 0.5 {
+                let cov = (0.5 - d_in).clamp(0.0, 1.0);
+                blend_px(dst, p.input_fill, cov);
+            }
+            if d_in > -in_stroke && d_in <= 0.8 {
+                let cov = (0.8 - d_in.max(0.0)).min((d_in + in_stroke).clamp(0.0, 1.0));
+                blend_px(dst, in_border_col, cov);
+            }
+        }
+    }
+    Some(frame)
+}
+
 unsafe fn paint_window(hwnd: HWND) {
-    let _ = with_window(|w| {
-        let cards = [CardSpec::new(12.0, 10.0, 340.0, 56.0)];
-        let inputs = [CHAT_INPUT.to_input(w.focused)];
-        let surface = PanelSurface {
-            bg: theme::current().window_bg,
-            cards: &cards,
-            dividers: &[],
-            inputs: &inputs,
-        };
-        // SAFETY: `hwnd` 为当前 UI 线程快捷聊天栏，绘制回调不重入 `WINDOW`。
-        unsafe { paint_panel_bg_with_backdrop(hwnd, w.dpi, &surface, w.backdrop.as_ref()) };
-    });
+    let mut ps = PAINTSTRUCT::default();
+    let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
+    let mut rc = RECT::default();
+    if !hdc.is_invalid() && unsafe { GetClientRect(hwnd, &mut rc).is_ok() } {
+        let (pw, ph) = (
+            rc.right.saturating_sub(rc.left).max(0) as u32,
+            rc.bottom.saturating_sub(rc.top).max(0) as u32,
+        );
+        let frame = with_window(|w| {
+            render_bubble_surface(pw, ph, dpi_scale(w.dpi), w.focused, w.backdrop.as_ref())
+        })
+        .flatten();
+        if let Some(f) = frame {
+            unsafe { blit_frame(hdc, 0, 0, &f) };
+        }
+    }
+    unsafe {
+        let _ = EndPaint(hwnd, &ps);
+    }
 }
 
 unsafe fn handle_dpi_changed(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) {
@@ -157,17 +249,28 @@ pub(super) unsafe extern "system" fn wnd_proc(
         }
         WM_CTLCOLORSTATIC => {
             let hdc = HDC(wparam.0 as *mut core::ffi::c_void);
-            let t = theme::current();
-            with_window(|w| unsafe {
-                ctlcolor_static(hdc, t.text_secondary, t.window_bg, w.brushes.window_bg)
-            })
-            .unwrap_or_else(|| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
+            let p = bubble_palette();
+            with_window(|w| unsafe { ctlcolor_static(hdc, p.hint, p.fill, w.brushes.fill) })
+                .unwrap_or_else(|| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
         }
         WM_CTLCOLOREDIT => {
             let hdc = HDC(wparam.0 as *mut core::ffi::c_void);
-            let ctrl = HWND(lparam.0 as *mut core::ffi::c_void);
-            with_window(|w| unsafe { ctlcolor_edit(hdc, ctrl, &w.brushes) })
-                .unwrap_or_else(|| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
+            let p = bubble_palette();
+            with_window(|w| unsafe {
+                SetTextColor(hdc, COLORREF(colorref(p.text)));
+                SetBkColor(hdc, COLORREF(colorref(p.input_fill)));
+                LRESULT(w.brushes.input.0 as isize)
+            })
+            .unwrap_or_else(|| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
+        }
+        WM_ACTIVATE => {
+            // 点击气泡外失焦时异步收起，避免在 WM_ACTIVATE 内部重入销毁或干扰中文 IME 选字。
+            if (wparam.0 & 0xFFFF) == WA_INACTIVE as usize {
+                unsafe {
+                    let _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
+                }
+            }
+            LRESULT(0)
         }
         WM_LBUTTONDOWN => {
             let px = (lparam.0 & 0xFFFF) as i16 as i32;
