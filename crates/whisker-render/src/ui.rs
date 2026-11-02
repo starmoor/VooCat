@@ -268,10 +268,10 @@ pub(crate) fn rgba_color(rgba: [u8; 4]) -> Color {
     Color::from_rgba8(rgba[0], rgba[1], rgba[2], rgba[3])
 }
 
-/// 把逻辑缩放钳制为正有限值，与 `Canvas` 内部一致。
+/// 把逻辑缩放钳制到 `0.25..=16.0` 的正有限值，与 `whisker_core::geom::safe_scale` 对齐。
 pub(crate) fn safe_scale(scale: f32) -> f32 {
     if scale.is_finite() && scale > 0.0 {
-        scale
+        scale.clamp(0.25, 16.0)
     } else {
         1.0
     }

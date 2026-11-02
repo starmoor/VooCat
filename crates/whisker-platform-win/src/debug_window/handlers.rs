@@ -139,6 +139,7 @@ unsafe fn hide_window(hwnd: HWND) {
             win.visible = false;
             win.dirty = [false; NUM_EDITS];
             win.wheel_rem = 0;
+            win.pane_cache = None;
         }
     });
     // SAFETY: 释放 DEBUG_WIN 借用后再隐藏窗口。

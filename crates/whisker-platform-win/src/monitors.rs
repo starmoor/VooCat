@@ -32,21 +32,25 @@ unsafe extern "system" fn enum_proc(
     _rect: *mut RECT,
     data: LPARAM,
 ) -> BOOL {
-    // SAFETY: data 由 monitors() 构造，枚举期间 out 一直活着。
-    let out = unsafe { &mut *(data.0 as *mut Vec<Monitor>) };
-    let mut mi = MONITORINFO {
-        cbSize: size_of::<MONITORINFO>() as u32,
-        ..Default::default()
-    };
-    if unsafe { GetMonitorInfoW(hmonitor, &mut mi) }.as_bool() {
-        out.push(Monitor {
-            bounds: to_rect(mi.rcMonitor),
-            work: to_rect(mi.rcWork),
-            primary: mi.dwFlags & MONITORINFOF_PRIMARY != 0,
-        });
-    }
-    // 返回TRUE 继续枚举。
-    BOOL(1)
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        // SAFETY: data 由 monitors() 构造，枚举期间 out 一直活着。
+        let out = unsafe { &mut *(data.0 as *mut Vec<Monitor>) };
+        let mut mi = MONITORINFO {
+            cbSize: size_of::<MONITORINFO>() as u32,
+            ..Default::default()
+        };
+        // SAFETY: `hmonitor` 由 `EnumDisplayMonitors` 传入，`mi.cbSize` 已初始化。
+        if unsafe { GetMonitorInfoW(hmonitor, &mut mi) }.as_bool() {
+            out.push(Monitor {
+                bounds: to_rect(mi.rcMonitor),
+                work: to_rect(mi.rcWork),
+                primary: mi.dwFlags & MONITORINFOF_PRIMARY != 0,
+            });
+        }
+        // 返回 TRUE 继续枚举。
+        BOOL(1)
+    }))
+    .unwrap_or(BOOL(0))
 }
 
 fn to_rect(r: RECT) -> Rect {

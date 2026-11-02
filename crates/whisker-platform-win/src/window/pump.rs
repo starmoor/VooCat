@@ -231,6 +231,10 @@ pub fn pump(timeout_ms: u32) -> bool {
         wait_high_res(timeout_ms);
         let mut msg = MSG::default();
         while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
+            if msg.message == WM_QUIT {
+                let _ = QUIT.try_with(|q| q.set(true));
+                break;
+            }
             if crate::onboard_input::is_dialog_message(&mut msg)
                 || crate::debug_window::is_dialog_message(&mut msg)
                 || crate::chat_input::is_dialog_message(&mut msg)

@@ -64,52 +64,56 @@ pub fn take_move() -> Option<(i32, i32)> {
 }
 
 unsafe extern "system" fn mouse_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    if code == HC_ACTION as i32 {
-        // SAFETY: 低级鼠标钩子的 lParam 指向系统给的 MSLLHOOKSTRUCT，回调期间有效。
-        let info = unsafe { &*(lparam.0 as *const MSLLHOOKSTRUCT) };
-        // 程序注入的事件不算用户活动，免得自动化脚本把猫逗得团团转。
-        if info.flags & LLMHF_INJECTED == 0 {
-            let kind = match wparam.0 as u32 {
-                // 侧键按下去也是一次点击，掉进下面的兜底会被当成轻轻一动。
-                WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN => {
-                    MouseKind::Click
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if code == HC_ACTION as i32 {
+            // SAFETY: 低级鼠标钩子的 lParam 指向系统给的 MSLLHOOKSTRUCT，回调期间有效。
+            let info = unsafe { &*(lparam.0 as *const MSLLHOOKSTRUCT) };
+            // 程序注入的事件不算用户活动，免得自动化脚本把猫逗得团团转。
+            if info.flags & LLMHF_INJECTED == 0 {
+                let kind = match wparam.0 as u32 {
+                    // 侧键按下去也是一次点击，掉进下面的兜底会被当成轻轻一动。
+                    WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN => {
+                        MouseKind::Click
+                    }
+                    WM_MOUSEWHEEL => MouseKind::Wheel,
+                    _ => MouseKind::Move,
+                };
+                if kind == MouseKind::Move {
+                    let fresh = LATEST_MOVE
+                        .try_with(|slot| {
+                            let fresh = slot.get().is_none();
+                            slot.set(Some((info.pt.x, info.pt.y)));
+                            fresh
+                        })
+                        .unwrap_or(false);
+                    if fresh {
+                        crate::window::push(UiEvent::Mouse { kind, x: 0, y: 0 });
+                    }
+                } else {
+                    crate::window::push(UiEvent::Mouse {
+                        kind,
+                        x: info.pt.x,
+                        y: info.pt.y,
+                    });
                 }
-                WM_MOUSEWHEEL => MouseKind::Wheel,
-                _ => MouseKind::Move,
-            };
-            if kind == MouseKind::Move {
-                let fresh = LATEST_MOVE
-                    .try_with(|slot| {
-                        let fresh = slot.get().is_none();
-                        slot.set(Some((info.pt.x, info.pt.y)));
-                        fresh
-                    })
-                    .unwrap_or(false);
-                if fresh {
-                    crate::window::push(UiEvent::Mouse { kind, x: 0, y: 0 });
-                }
-            } else {
-                crate::window::push(UiEvent::Mouse {
-                    kind,
-                    x: info.pt.x,
-                    y: info.pt.y,
-                });
             }
         }
-    }
+    }));
     // SAFETY: 必须把事件交还钩子链，不交还会吞掉用户的输入。
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
 }
 
 unsafe extern "system" fn keyboard_proc(code: i32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    if code == HC_ACTION as i32 {
-        // SAFETY: 低级键盘钩子的 lParam 指向系统给的 KBDLLHOOKSTRUCT，回调期间有效。
-        let info = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
-        let injected = info.flags & LLKHF_INJECTED;
-        if injected.0 == 0 {
-            crate::window::push(UiEvent::Key);
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if code == HC_ACTION as i32 {
+            // SAFETY: 低级键盘钩子的 lParam 指向系统给的 KBDLLHOOKSTRUCT，回调期间有效。
+            let info = unsafe { &*(lparam.0 as *const KBDLLHOOKSTRUCT) };
+            let injected = info.flags & LLKHF_INJECTED;
+            if injected.0 == 0 {
+                crate::window::push(UiEvent::Key);
+            }
         }
-    }
+    }));
     // SAFETY: 同上，必须交还钩子链。
     unsafe { CallNextHookEx(None, code, wparam, lparam) }
 }

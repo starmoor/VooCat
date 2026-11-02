@@ -543,8 +543,22 @@ pub fn render_panel_bg_with_backdrop(
 }
 
 fn draw_top_highlight(cv: &mut Canvas, rect: UiRect, radius: f32, color: [u8; 4]) {
+    if !rect.x.is_finite()
+        || !rect.y.is_finite()
+        || !rect.w.is_finite()
+        || !rect.h.is_finite()
+        || rect.w < 3.0
+        || rect.h <= 0.0
+    {
+        return;
+    }
+    let r = if radius.is_finite() {
+        radius.max(0.0)
+    } else {
+        0.0
+    };
     let hl = hairline(cv.scale());
-    let inset = radius.min(rect.w * 0.25).max(1.5);
+    let inset = r.min(rect.w * 0.25).max(1.5);
     let y = rect.y + hl * 1.1;
     let mut pb = PathBuilder::new();
     pb.move_to(rect.x + inset, y);

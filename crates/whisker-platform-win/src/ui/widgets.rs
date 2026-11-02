@@ -47,22 +47,34 @@ struct CtrlVisual {
     checked: bool,
 }
 
-/// 为已创建的 `BS_OWNERDRAW` 按钮挂载自绘状态与悬停/点击子类过程。
+/// 为已创建的 `BS_OWNERDRAW` 按钮挂载自绘状态与悬停/点击子类过程（重复调用时原地更新，防泄漏与递归子类化）。
 pub(crate) unsafe fn attach_widget(hwnd: HWND, kind: WidgetKind, checked: bool) {
     if hwnd.is_invalid() {
         return;
     }
-    let state = Box::new(CtrlVisual {
-        kind,
-        prev_proc: None,
-        hovered: false,
-        pressed: false,
-        checked,
-    });
-    let ptr = Box::into_raw(state);
+    let target = widget_proc as *const () as isize;
+    // SAFETY: 仅在同一 UI 线程操作已校验非空的 `hwnd`。
     unsafe {
+        if GetWindowLongPtrW(hwnd, GWLP_WNDPROC) == target {
+            let raw = GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+            if raw != 0 {
+                let vis = &mut *(raw as *mut CtrlVisual);
+                vis.kind = kind;
+                vis.checked = checked;
+                let _ = InvalidateRect(Some(hwnd), None, false);
+                return;
+            }
+        }
+        let state = Box::new(CtrlVisual {
+            kind,
+            prev_proc: None,
+            hovered: false,
+            pressed: false,
+            checked,
+        });
+        let ptr = Box::into_raw(state);
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, ptr as isize);
-        let prev = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, widget_proc as *const () as isize);
+        let prev = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, target);
         (*ptr).prev_proc = std::mem::transmute::<isize, WNDPROC>(prev);
     }
 }
@@ -204,6 +216,14 @@ unsafe extern "system" fn widget_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        // SAFETY: 同一 UI 线程且参数由 Win32 消息派发传入。
+        unsafe { widget_proc_inner(hwnd, msg, wparam, lparam) }
+    }))
+    .unwrap_or(LRESULT(0))
+}
+
+unsafe fn widget_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     let raw = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) };
     if raw == 0 {
         return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };

@@ -235,12 +235,29 @@ unsafe fn paint(hwnd: HWND, st: &SegState) {
     }
 }
 
+/// 松开鼠标时根据按下记录与命中索引决定是否切换选中项。
+fn finish_click(pressed: Option<usize>, hit: Option<usize>, selected: usize) -> Option<usize> {
+    let idx = pressed?;
+    (Some(idx) == hit && idx != selected).then_some(idx)
+}
+
 unsafe extern "system" fn seg_proc(
     hwnd: HWND,
     msg: u32,
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        // SAFETY: 同一 UI 线程且参数由 Win32 消息派发传入。
+        unsafe { seg_proc_inner(hwnd, msg, wparam, lparam) }
+    }))
+    .unwrap_or_else(|_| {
+        // SAFETY: 捕获 panic 后交还默认窗口过程，避免跨 FFI 展开。
+        unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+    })
+}
+
+unsafe fn seg_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     let raw = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) };
     if raw == 0 {
         return unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) };
@@ -312,11 +329,16 @@ unsafe extern "system" fn seg_proc(
         WM_LBUTTONDOWN => {
             let x = (lparam.0 & 0xFFFF) as i16 as i32;
             let mut rc = RECT::default();
-            let _ = unsafe { GetClientRect(hwnd, &mut rc) };
+            // SAFETY: 同一 UI 线程；`SetFocus`/`SetCapture` 可能触发重入销毁，之后重新读取 `GWLP_USERDATA`。
             unsafe {
+                let _ = GetClientRect(hwnd, &mut rc);
                 let _ = SetFocus(Some(hwnd));
                 let _ = SetCapture(hwnd);
-                let st = &mut *(raw as *mut SegState);
+                let cur = GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+                if cur == 0 {
+                    return LRESULT(0);
+                }
+                let st = &mut *(cur as *mut SegState);
                 st.pressed = hit_index(x, rc.right, dpi_scale(st.dpi), st.labels.len());
                 let _ = InvalidateRect(Some(hwnd), None, false);
             }
@@ -325,28 +347,28 @@ unsafe extern "system" fn seg_proc(
         WM_LBUTTONUP => {
             let x = (lparam.0 & 0xFFFF) as i16 as i32;
             let mut rc = RECT::default();
-            let _ = unsafe { GetClientRect(hwnd, &mut rc) };
-            if unsafe { GetCapture() == hwnd } {
-                let _ = unsafe { ReleaseCapture() };
-            }
+            // SAFETY: 先在 `ReleaseCapture` 同步发送 `WM_CAPTURECHANGED` 前取出 `pressed`，释放捕获后再重读 `GWLP_USERDATA`。
             let changed = unsafe {
-                let st = &mut *(raw as *mut SegState);
-                let pressed = st.pressed.take();
-                let hit = hit_index(x, rc.right, dpi_scale(st.dpi), st.labels.len());
-                if let Some(idx) = pressed
-                    && Some(idx) == hit
-                    && idx != st.selected
-                {
-                    st.selected = idx;
-                    true
-                } else {
-                    false
+                let _ = GetClientRect(hwnd, &mut rc);
+                let pressed = (*(raw as *mut SegState)).pressed.take();
+                if GetCapture() == hwnd {
+                    let _ = ReleaseCapture();
                 }
-            };
-            unsafe {
+                let cur = GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+                if cur == 0 {
+                    return LRESULT(0);
+                }
+                let st = &mut *(cur as *mut SegState);
+                let hit = hit_index(x, rc.right, dpi_scale(st.dpi), st.labels.len());
+                let next = finish_click(pressed, hit, st.selected);
+                if let Some(idx) = next {
+                    st.selected = idx;
+                }
                 let _ = InvalidateRect(Some(hwnd), None, false);
-            }
+                next.is_some()
+            };
             if changed {
+                // SAFETY: 不再持有 `SegState` 引用，可安全向父窗口发送 `CBN_SELCHANGE`。
                 unsafe { notify_change(hwnd) };
             }
             LRESULT(0)
@@ -398,5 +420,19 @@ unsafe extern "system" fn seg_proc(
             LRESULT(0)
         }
         _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::finish_click;
+
+    #[test]
+    fn finish_click_commits_only_on_matching_new_segment() {
+        assert_eq!(finish_click(Some(1), Some(1), 0), Some(1));
+        assert_eq!(finish_click(Some(1), Some(1), 1), None);
+        assert_eq!(finish_click(Some(1), Some(0), 0), None);
+        assert_eq!(finish_click(None, Some(1), 0), None);
+        assert_eq!(finish_click(Some(1), None, 0), None);
     }
 }

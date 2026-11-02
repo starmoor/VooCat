@@ -30,7 +30,7 @@ pub(crate) const DEFAULT_FACE: &str = "Microsoft YaHei UI";
 pub(crate) const DEFAULT_WEIGHT: u16 = 400;
 
 const PINGFANG_SYSTEM_FAMILY: &str = "PingFang SC";
-const MAX_OWNED_FONT_BYTES: u64 = 128 * 1024 * 1024;
+const MAX_OWNED_FONT_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_CUSTOM_FONTS: usize = 64;
 const MAX_CUSTOM_SCAN_ENTRIES: usize = 512;
 

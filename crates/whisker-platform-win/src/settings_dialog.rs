@@ -80,8 +80,6 @@ const ID_LBL_VOLUME: i32 = 524;
 const ID_LBL_WANDER: i32 = 525;
 const ID_LBL_DATA_DIR: i32 = 526;
 
-const DATA_DIR_SAVED_HINT: &str = "新目录已保存，下次重启后生效；如要保留旧数据请退出后手动复制";
-
 static SETTINGS_HWND: AtomicIsize = AtomicIsize::new(0);
 
 enum ReminderSlot {
@@ -97,6 +95,7 @@ struct DialogState {
     done: bool,
     saved: Option<SettingsPatch>,
     gaze_mode: GazeMode,
+    initial_llm_provider: String,
     current_data_dir: String,
     initial_pending_data_dir: Option<String>,
     pending_data_dir: Option<String>,
@@ -213,6 +212,7 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
                 done: false,
                 saved: None,
                 gaze_mode: view.gaze_mode,
+                initial_llm_provider: view.llm_provider.clone(),
                 current_data_dir: view.data_dir.clone(),
                 initial_pending_data_dir: view.pending_data_dir.clone(),
                 pending_data_dir: None,
@@ -294,11 +294,6 @@ unsafe fn handle_save(hwnd: HWND) {
     let provider_idx = unsafe { GetDlgItem(Some(hwnd), ID_LLM_PROVIDER) }
         .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
         .unwrap_or(0);
-    let llm_provider = if provider_idx == 1 {
-        "deepseek".to_string()
-    } else {
-        "glm".to_string()
-    };
     let llm_model = unsafe { read_text(hwnd, ID_LLM_MODEL) };
     let llm_base_url = unsafe { read_text(hwnd, ID_LLM_BASE_URL) };
     let key = unsafe { read_text(hwnd, ID_LLM_KEY) };
@@ -319,7 +314,7 @@ unsafe fn handle_save(hwnd: HWND) {
         _ => WanderFrequency::Rare,
     };
 
-    let notify_data_dir = with_active(|state| {
+    let _ = with_active(|state| {
         let baseline = state
             .initial_pending_data_dir
             .as_deref()
@@ -332,7 +327,7 @@ unsafe fn handle_save(hwnd: HWND) {
         } else {
             None
         };
-        let changed = data_dir.is_some();
+        let llm_provider = resolve_provider(provider_idx, &state.initial_llm_provider);
         let add_reminders = std::mem::take(&mut state.reminders)
             .into_iter()
             .filter_map(|item| match item {
@@ -359,27 +354,51 @@ unsafe fn handle_save(hwnd: HWND) {
             stop_instance_ids: std::mem::take(&mut state.stop_instance_ids),
         });
         state.done = true;
-        changed
-    })
-    .unwrap_or(false);
+    });
+}
 
-    if notify_data_dir {
-        let msg = to_wide(DATA_DIR_SAVED_HINT);
-        let title = to_wide("VooCat 设置");
-        // SAFETY: ACTIVE 借用已释放，MessageBoxW 仅在本 UI 线程模态弹出提示。
-        unsafe {
-            let _ = MessageBoxW(
-                Some(hwnd),
-                PCWSTR(msg.as_ptr()),
-                PCWSTR(title.as_ptr()),
-                MB_OK | MB_ICONINFORMATION,
-            );
+pub(super) fn provider_index(provider: &str) -> usize {
+    if provider.eq_ignore_ascii_case("glm") {
+        0
+    } else if provider.eq_ignore_ascii_case("deepseek") {
+        1
+    } else {
+        2
+    }
+}
+
+fn resolve_provider(idx: usize, initial: &str) -> String {
+    match idx {
+        0 => "glm".to_string(),
+        1 => "deepseek".to_string(),
+        _ => {
+            let trimmed = initial.trim();
+            if !trimmed.is_empty()
+                && !trimmed.eq_ignore_ascii_case("glm")
+                && !trimmed.eq_ignore_ascii_case("deepseek")
+            {
+                trimmed.to_string()
+            } else {
+                "custom".to_string()
+            }
         }
     }
 }
 
+fn normalize_data_dir(s: &str) -> String {
+    let mut out = s.trim().replace('/', "\\");
+    while out.len() > 1 && out.ends_with('\\') {
+        let b = out.as_bytes();
+        if b.len() == 3 && b[0].is_ascii_alphabetic() && b[1] == b':' {
+            break;
+        }
+        out.pop();
+    }
+    out
+}
+
 pub(super) fn same_data_dir(a: &str, b: &str) -> bool {
-    a.trim().eq_ignore_ascii_case(b.trim())
+    normalize_data_dir(a).eq_ignore_ascii_case(&normalize_data_dir(b))
 }
 
 unsafe fn register_class(class: &[u16], inst: HINSTANCE) -> io::Result<()> {
@@ -391,5 +410,32 @@ unsafe fn register_class(class: &[u16], inst: HINSTANCE) -> io::Result<()> {
             Some(dialog_proc),
             HBRUSH::default(),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{provider_index, resolve_provider, same_data_dir};
+
+    #[test]
+    fn same_data_dir_normalizes_slashes_case_and_drive_root() {
+        assert!(same_data_dir(r" C:\Data\VooCat\ ", "c:/data/voocat"));
+        assert!(same_data_dir(r"C:\\", r"c:/"));
+        assert!(same_data_dir(r"D:\", r"d:\"));
+        assert!(!same_data_dir(r"C:\", r"C:\a"));
+        assert!(!same_data_dir(r"C:\a", r"D:\a"));
+    }
+
+    #[test]
+    fn provider_roundtrip_preserves_custom_and_unknown() {
+        assert_eq!(provider_index("glm"), 0);
+        assert_eq!(provider_index("DeepSeek"), 1);
+        assert_eq!(provider_index("custom"), 2);
+        assert_eq!(provider_index("openai-compat"), 2);
+        assert_eq!(resolve_provider(2, "custom"), "custom");
+        assert_eq!(resolve_provider(2, "openai-compat"), "openai-compat");
+        assert_eq!(resolve_provider(2, "glm"), "custom");
+        assert_eq!(resolve_provider(0, "custom"), "glm");
+        assert_eq!(resolve_provider(1, "custom"), "deepseek");
     }
 }

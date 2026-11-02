@@ -8,8 +8,7 @@ use windows::Win32::Graphics::Gdi::HFONT;
 use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 
 use crate::ui::{
-    ChildSpec, SurfaceRole, UiFonts, move_child, segmented, set_child_font, set_cue_banner,
-    spawn_child,
+    ChildSpec, SurfaceRole, move_child, segmented, set_child_font, set_cue_banner, spawn_child,
     widgets::{self, WidgetKind},
 };
 
@@ -322,14 +321,14 @@ pub(super) unsafe fn populate_controls(
             view.llm_enabled,
         );
         b.label(ID_LBL_PROVIDER, "服务商", br(202, 44, 48, 18), false);
-        let prov_idx = usize::from(view.llm_provider.eq_ignore_ascii_case("deepseek"));
+        let prov_idx = super::provider_index(&view.llm_provider);
         let _ = segmented::create_segmented(
             hwnd,
             inst,
             seg_fonts,
             dpi,
             &segmented::SegmentedSpec {
-                labels: &["智谱 GLM", "DeepSeek"],
+                labels: &["智谱 GLM", "DeepSeek", "自定义"],
                 selected: prov_idx,
                 bg: SurfaceRole::Card,
                 x: 254,
@@ -551,7 +550,7 @@ pub(super) unsafe fn populate_controls(
 }
 
 /// 在 `WM_DPICHANGED` 时按新 DPI 重排全部子控件并切换字体，保留所有已输入内容与选项。
-pub(super) unsafe fn apply_layout(hwnd: HWND, dpi: i32, fonts: &UiFonts) {
+pub(super) unsafe fn apply_layout(hwnd: HWND, dpi: i32, fonts: FontHandles) {
     for &(id, r, slot) in LAYOUT_TABLE {
         let Ok(ctrl) = (unsafe { GetDlgItem(Some(hwnd), id) }) else {
             continue;

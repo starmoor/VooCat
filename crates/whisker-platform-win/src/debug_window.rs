@@ -268,6 +268,7 @@ pub fn toggle() -> io::Result<()> {
                 if !win.visible {
                     win.dirty = [false; NUM_EDITS];
                     win.wheel_rem = 0;
+                    win.pane_cache = None;
                 }
                 return Some((win.hwnd, win.visible));
             }
@@ -393,6 +394,27 @@ fn outer_bounds(dpi: i32, work: RECT) -> (i32, i32, i32, i32) {
     (outer_w, outer_h, min_outer_h, max_outer_h)
 }
 
+/// 销毁调试窗口的 8 个顶层子控件（`scroll_pane` 会级联销毁其内部全部子控件）。
+unsafe fn destroy_top_ctrls(c: &CtrlSet) {
+    for h in [
+        c.scroll_pane,
+        c.log_hdr,
+        c.btn_log_clear,
+        c.btn_log_copy,
+        c.log_edit,
+        c.feedback,
+        c.btn_clear,
+        c.btn_apply,
+    ] {
+        if !h.is_invalid() {
+            // SAFETY: 句柄由本线程创建且已校验非空。
+            unsafe {
+                let _ = DestroyWindow(h);
+            }
+        }
+    }
+}
+
 /// 跨不同 DPI 显示器拖动时按新 DPI 重建字体与子控件，保留快照、未提交脏输入与相对滚动位置。
 pub(super) unsafe fn rebuild_for_dpi(hwnd: HWND, new_dpi: i32, suggested: RECT) {
     let prev = DEBUG_WIN
@@ -433,22 +455,6 @@ pub(super) unsafe fn rebuild_for_dpi(hwnd: HWND, new_dpi: i32, suggested: RECT) 
     let Ok(new_pane) = (unsafe { scroll::register_and_create_pane(hwnd, inst) }) else {
         return;
     };
-    for h in [
-        old_ctrls.scroll_pane,
-        old_ctrls.log_hdr,
-        old_ctrls.btn_log_clear,
-        old_ctrls.btn_log_copy,
-        old_ctrls.log_edit,
-        old_ctrls.feedback,
-        old_ctrls.btn_clear,
-        old_ctrls.btn_apply,
-    ] {
-        if !h.is_invalid() {
-            unsafe {
-                let _ = DestroyWindow(h);
-            }
-        }
-    }
     let work = work_area_for_point(suggested.left, suggested.top);
     let (outer_w, default_h, min_outer_h, max_outer_h) = outer_bounds(new_dpi, work);
     let suggested_h = suggested.bottom.saturating_sub(suggested.top);
@@ -458,11 +464,14 @@ pub(super) unsafe fn rebuild_for_dpi(hwnd: HWND, new_dpi: i32, suggested: RECT) 
         default_h
     };
     let next_fonts = UiFonts::new(new_dpi);
+    // SAFETY: 先构建新控件树并在下方先存入 `DEBUG_WIN`，避免旧 `ctrls` 处于已销毁悬空窗口期。
     let new_ctrls = unsafe { layout::build_controls(hwnd, new_pane, inst, &next_fonts, new_dpi) };
-    let old_fonts = DEBUG_WIN
+    let mut next_fonts = Some(next_fonts);
+    let swapped = DEBUG_WIN
         .try_with(|slot| {
             let mut g = slot.try_borrow_mut().ok()?;
             let w = g.as_mut()?;
+            let nf = next_fonts.take()?;
             w.dpi = new_dpi;
             w.ctrls = new_ctrls;
             w.focused_id = 0;
@@ -475,10 +484,18 @@ pub(super) unsafe fn rebuild_for_dpi(hwnd: HWND, new_dpi: i32, suggested: RECT) 
             w.dirty = prev_dirty;
             w.last_feedback_seq = None;
             w.last_log_seq = None;
-            Some(std::mem::replace(&mut w.fonts, next_fonts))
+            Some(std::mem::replace(&mut w.fonts, nf))
         })
         .ok()
         .flatten();
+    let Some(old_fonts) = swapped else {
+        // SAFETY: 提交失败，先销毁未挂接的新子控件再释放 `next_fonts`。
+        unsafe { destroy_top_ctrls(&new_ctrls) };
+        drop(next_fonts);
+        return;
+    };
+    // SAFETY: `w.ctrls` 与 `w.fonts` 已切换，此时先销毁旧子控件再释放 `old_fonts`。
+    unsafe { destroy_top_ctrls(&old_ctrls) };
     drop(old_fonts);
     unsafe {
         let _ = SetWindowPos(
