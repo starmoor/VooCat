@@ -99,6 +99,30 @@ impl JumpState {
     }
 }
 
+/// 扑跃三阶段生命周期：低伏蓄力扭屁股、腾空前扑、落地压扁缓冲。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PouncePhase {
+    Anticipation,
+    Flight,
+    Landing,
+}
+
+/// 扑跃运行时物理负载，由 `ActionPayload::Pounce` 持有。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PounceState {
+    pub phase: PouncePhase,
+    pub phase_ms: u64,
+    pub x: f32,
+    pub y: f32,
+    pub vx: f32,
+    pub vy: f32,
+    pub min_x: i32,
+    pub max_x: i32,
+    pub ground_y: i32,
+    pub surface: SurfaceId,
+    pub impact: f32,
+}
+
 /// 探头依附的边缘类型：普通悬浮窗边缘或显示器工作区左/右屏幕边缘。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PeekAnchor {
@@ -169,6 +193,7 @@ pub enum ActionPayload {
     },
     Jump(JumpState),
     Peek(PeekState),
+    Pounce(PounceState),
 }
 
 impl ActionPayload {
@@ -227,11 +252,14 @@ impl ActiveAction {
         }
     }
 
-    /// 当前动作是否依赖脚下支撑面（`Jump` 仅蓄力与落地缓冲依赖，`Drop` 仅落地缓冲依赖）。
+    /// 当前动作是否依赖脚下支撑面（`Jump`/`Pounce` 仅蓄力与落地缓冲依赖，`Drop` 仅落地缓冲依赖）。
     pub fn requires_support(&self) -> bool {
         match &self.payload {
             ActionPayload::Jump(j) => {
                 matches!(j.phase, JumpPhase::Anticipation | JumpPhase::Landing)
+            }
+            ActionPayload::Pounce(p) => {
+                matches!(p.phase, PouncePhase::Anticipation | PouncePhase::Landing)
             }
             ActionPayload::Drop { landing_ms, .. } => landing_ms.is_some(),
             _ => self.behavior.spec().support == SupportReq::GroundedOnly,

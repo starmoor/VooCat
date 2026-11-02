@@ -1,10 +1,22 @@
 //! 高频复合行为的帧姿态合成辅助（扑跃、伸懒腰、舔毛、打哈欠、踩奶与下跳视差测距）。
 
-use super::*;
+use super::{
+    state::{PouncePhase, PounceState},
+    *,
+};
 
-pub(super) fn apply_pounce(t: f32, pose: &mut Pose) {
+pub(super) fn apply_pounce(t: f32, pounce: Option<&PounceState>, pose: &mut Pose) {
     pose.mode = BodyMode::Stand;
-    let k = (t * 1000.0 / POUNCE_MS as f32).clamp(0.0, 1.0);
+    // 优先使用实时物理阶段进度；无负载预览采样（`ActionPayload::None`）回退按总时长比例。
+    let k = if let Some(p) = pounce {
+        match p.phase {
+            PouncePhase::Anticipation => ((p.phase_ms as f32 / 260.0).clamp(0.0, 1.0)) * 0.36,
+            PouncePhase::Flight => 0.36 + ((p.phase_ms as f32 / 380.0).clamp(0.0, 1.0)) * 0.40,
+            PouncePhase::Landing => 0.76 + ((p.phase_ms as f32 / 160.0).clamp(0.0, 1.0)) * 0.24,
+        }
+    } else {
+        (t * 1000.0 / POUNCE_MS as f32).clamp(0.0, 1.0)
+    };
     let (puff, spread) = if k < 0.36 {
         // 1. 低伏压身 + 扭屁股蓄力（butt wiggle）准备起跳
         let u = k / 0.36;

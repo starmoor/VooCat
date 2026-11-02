@@ -1,7 +1,10 @@
 //! 首次开箱五幕状态机的单元测试，覆盖流程流转、追逐安抚、暂停、重播与跳过。
 
 use super::*;
-use crate::onboard::flee::FLEE_MAX_DODGES;
+use crate::onboard::{
+    flee::FLEE_MAX_DODGES,
+    package::{PKG_AUTO_OPEN_MS, PKG_LAND_MS, PKG_SHAKE_PERIOD_MS},
+};
 
 fn area() -> Rect {
     Rect::new(0, 0, 1920, 1040)
@@ -61,20 +64,25 @@ fn full_five_act_flow_completes_with_dodge_and_nest() {
     let pkg = st.visual().package.unwrap();
     assert_eq!(pkg.note.as_deref(), Some("橘猫\n1岁半"));
 
-    // 第一幕结束 -> 进入第二幕惊逃（光标在左侧，猫朝右下角首次窜跳）。
-    let s = advance(&mut st, 0, 2800, Some(Point::new(100, 500)));
+    // 落地后不自动打开，等待点击；用户点击盒子后弹盖并按重力窜向右下角 -> 进入第二幕惊逃。
+    advance(&mut st, 0, PKG_LAND_MS + 200, Some(Point::new(100, 500)));
+    assert_eq!(st.act(), OnboardAct::Package);
+    assert!(st.package.is_waiting_click());
+    st.on_cat_click(area(), size());
+    let s = advance(&mut st, PKG_LAND_MS + 200, 1600, Some(Point::new(100, 500)));
     assert_eq!(st.act(), OnboardAct::Flee);
     assert_eq!(s.entered_act, Some(OnboardAct::Flee));
     assert_eq!(st.nest(), Point::new(1920 - 192, 1040 - 288));
 
-    // 首次窜跳落地后停在右下角。
-    advance(&mut st, 2800, 1600, Some(Point::new(100, 500)));
+    // 第二幕僵住结束后停在右下角戒备。
+    let mut t = PKG_LAND_MS + 1800;
+    advance(&mut st, t, 800, Some(Point::new(100, 500)));
+    t += 800;
     assert_eq!(st.speech(), Some("别、别过来……"));
 
     // 光标追着猫跑：前几次敏捷上蹿下跳躲避，跑累后靠近才安抚。
     let floor_y = area().bottom() - size().y;
     let mut saw_airborne = false;
-    let mut t = 4400u64;
     for _ in 0..80 {
         let c = cat_center(&st);
         t += 100;
@@ -339,4 +347,132 @@ fn call_act_raises_hind_antenna_and_drops_on_connect_or_skip() {
     let skip_pose = st_skip.pose(&Pose::default());
     assert_eq!(skip_pose.hind_antenna, 0.0);
     assert_eq!(skip_pose.tongue_out, 0.0);
+}
+
+#[test]
+fn package_waits_for_click_with_periodic_wiggle_and_opens_on_click() {
+    let (mut st, start_pos) = OnboardState::new(
+        OnboardAct::Package,
+        false,
+        String::new(),
+        String::new(),
+        area(),
+        size(),
+        MonoMs(0),
+    );
+    // 下落途中点击不提前开盖。
+    advance(&mut st, 0, 300, None);
+    st.on_cat_click(area(), size());
+    assert!(!st.visual().show_cat);
+    assert_eq!(st.visual().package.as_ref().unwrap().open, 0.0);
+
+    // 落地后进入等待点击状态，5 秒内不自动开箱，但每 1.8 秒周期轻晃。
+    let mut t = 300u64;
+    let mut saw_wiggle = false;
+    let mut saw_still = false;
+    for _ in 0..55 {
+        t += 100;
+        st.tick(MonoMs(t), Some(Point::new(100, 500)), area(), size(), 1.0);
+        if st.package.is_waiting_click() {
+            let pkg = st.visual().package.unwrap();
+            assert_eq!(pkg.open, 0.0);
+            assert!(!st.visual().show_cat);
+            if pkg.tilt.abs() > 1.0 {
+                saw_wiggle = true;
+            } else {
+                saw_still = true;
+            }
+        }
+    }
+    assert_eq!(st.act(), OnboardAct::Package);
+    assert!(st.package.is_waiting_click());
+    assert!(saw_wiggle && saw_still, "等待点击期间应周期轻晃并间歇静止");
+    const { assert!(PKG_SHAKE_PERIOD_MS >= 1_500 && PKG_SHAKE_PERIOD_MS <= 2_000) };
+
+    // 用户点击盒子：立刻弹盖，随后按 FALL_G 重力水平窜出并落地缓冲后切入 Flee。
+    st.on_cat_click(area(), size());
+    let floor_y = area().bottom() - size().y;
+    let mut saw_open = false;
+    let mut saw_dart_airborne = false;
+    let mut saw_dart_dx = false;
+    let mut saw_landing_dust = false;
+    for _ in 0..90 {
+        t += 16;
+        st.tick(MonoMs(t), Some(Point::new(100, 500)), area(), size(), 1.0);
+        if st.act() == OnboardAct::Flee {
+            break;
+        }
+        if let Some(pkg) = st.visual().package
+            && pkg.open > 0.5
+        {
+            saw_open = true;
+        }
+        if st.package.is_darting() {
+            if st.cur_pos().y < floor_y - 10 {
+                saw_dart_airborne = true;
+            }
+            if (st.cur_pos().x - start_pos.x).abs() > 200 {
+                saw_dart_dx = true;
+            }
+            if st.pose(&Pose::default()).landing_dust > 0.2 {
+                saw_landing_dust = true;
+            }
+        }
+    }
+    assert!(saw_open, "点击后应立即弹开盒盖");
+    assert!(saw_dart_airborne, "窜出过程应有 FALL_G 重力抛物线腾空");
+    assert!(saw_dart_dx, "窜出过程应产生真实水平位移");
+    assert!(saw_landing_dust, "窜出落地应触发缓冲扬尘");
+    assert_eq!(st.cur_pos().y, floor_y, "窜出结束后应精准落在地面线");
+    assert_eq!(st.act(), OnboardAct::Flee);
+}
+
+#[test]
+fn package_self_opens_after_15s_timeout_and_darts_with_gravity() {
+    let (mut st, start_pos) = OnboardState::new(
+        OnboardAct::Package,
+        false,
+        String::new(),
+        String::new(),
+        area(),
+        size(),
+        MonoMs(0),
+    );
+    // 落地后满 14.5 秒仍处于等待状态，未提前自开。
+    let before_timeout = PKG_LAND_MS + PKG_AUTO_OPEN_MS - 500;
+    advance(&mut st, 0, before_timeout, None);
+    assert_eq!(st.act(), OnboardAct::Package);
+    assert!(st.package.is_waiting_click());
+    assert!(!st.visual().show_cat);
+
+    // 超过 15 秒兜底：猫自行顶开盒盖并按重力窜出，不卡死。
+    let mut t = before_timeout;
+    let mut saw_self_open = false;
+    let mut saw_airborne = false;
+    let mut max_dx = 0i32;
+    let floor_y = area().bottom() - size().y;
+    for _ in 0..160 {
+        t += 16;
+        st.tick(MonoMs(t), None, area(), size(), 1.0);
+        if st.package.is_self_opened() {
+            saw_self_open = true;
+        }
+        if st.package.is_darting() {
+            if st.cur_pos().y < floor_y - 10 {
+                saw_airborne = true;
+            }
+            max_dx = max_dx.max((st.cur_pos().x - start_pos.x).abs());
+        }
+        if st.act() == OnboardAct::Flee {
+            break;
+        }
+    }
+    assert!(saw_self_open, "15 秒无人点击应触发猫自行掀盖");
+    assert!(saw_airborne, "自掀盖窜出应有重力腾空");
+    assert!(
+        max_dx > 200,
+        "自掀盖窜出应产生真实水平位移，max_dx={max_dx}"
+    );
+    assert_eq!(st.cur_pos().y, floor_y);
+    assert_eq!(st.act(), OnboardAct::Flee);
 }

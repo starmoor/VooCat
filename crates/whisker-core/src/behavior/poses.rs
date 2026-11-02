@@ -76,7 +76,13 @@ impl BehaviorState {
                 pose.fur_puff = 0.28;
                 pose.paw_spread = 0.55;
             }
-            Behavior::Pounce => actions::apply_pounce(t, pose),
+            Behavior::Pounce => {
+                let pounce = match &self.runner.active.payload {
+                    ActionPayload::Pounce(p) => Some(p),
+                    _ => None,
+                };
+                actions::apply_pounce(t, pounce, pose);
+            }
             Behavior::Watch => {
                 pose.mode = BodyMode::Sit;
                 pose.emotion = Emotion::Curious;

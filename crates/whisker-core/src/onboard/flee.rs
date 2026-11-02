@@ -1,4 +1,6 @@
-//! 第二幕惊逃与追逐逻辑：起初敏捷上蹿下跳躲避光标，随后逐渐减速喘气让用户捉住安抚。
+//! 第二幕惊逃与追逐逻辑：起初敏捷上蹿下跳躲避光标，随后逐渐减速喘气让用户捉住安抚（全腾空统一 `FALL_G` 重力积分）。
+
+use crate::terrain::FALL_G;
 
 use super::{Point, Rect, farthest_corner};
 
@@ -10,8 +12,7 @@ pub(super) const FLEE_AUTO_CALM_MS: u64 = 24_000;
 pub(super) const FLEE_MAX_DODGES: u8 = 4;
 /// 自僵住结束起满此时长后同样进入喘气可捉住状态。
 const FLEE_EXHAUST_MS: u64 = 14_000;
-/// 首次向最远底角窜逃的时长与抛物线弹跳高度（逻辑像素）。
-const INITIAL_DASH_MS: u64 = 900;
+/// 首次向最远底角窜逃的抛物线弹跳高度（逻辑像素）。
 const INITIAL_DASH_ARC: f32 = 84.0;
 /// 每次躲避的最小间隔，避免光标贴近时连帧瞬移。
 const DODGE_COOLDOWN_MS: u64 = 240;
@@ -19,44 +20,86 @@ const DODGE_COOLDOWN_MS: u64 = 240;
 const DODGE_TRIGGER_LOGICAL: f32 = 260.0;
 /// 喘气阶段触发安抚的光标距离，逻辑像素。
 const CALM_DISTANCE_LOGICAL: f32 = 240.0;
-/// 各次躲避的基础抛物线跳跃高度（逻辑像素），高低错落呈上蹿下跳。
+/// 各次躲避的基础弹跳高度（逻辑像素），高低错落呈上蹿下跳。
 const DODGE_ARCS: [f32; 4] = [240.0, 140.0, 195.0, 85.0];
+const MAX_FALL_VY: f32 = 1400.0;
 
 #[derive(Debug, Clone, Copy)]
 struct Hop {
-    start: Point,
-    end: Point,
+    x: f32,
+    y: f32,
+    vx: f32,
+    vy: f32,
+    vy0: f32,
+    floor_y: i32,
     arc_px: f32,
-    elapsed_ms: u64,
-    duration_ms: u64,
 }
 
 impl Hop {
-    fn progress(&self) -> f32 {
-        (self.elapsed_ms as f32 / self.duration_ms.max(1) as f32).clamp(0.0, 1.0)
+    fn launch(start: Point, end: Point, arc_px: f32, floor_y: i32, scale: f32) -> Self {
+        let g = FALL_G * scale;
+        let clamped_arc = arc_px.max(24.0 * scale);
+        let vy0 = -(2.0 * g * clamped_arc).sqrt().min(MAX_FALL_VY * scale);
+        let t_air = (2.0 * (-vy0) / g).max(0.22);
+        let vx = (end.x - start.x) as f32 / t_air;
+        Self {
+            x: start.x as f32,
+            y: start.y as f32,
+            vx,
+            vy: vy0,
+            vy0,
+            floor_y,
+            arc_px: clamped_arc,
+        }
     }
 
-    fn position(&self, min_y: i32, max_y: i32) -> Point {
-        let t = self.progress();
-        let ease = 1.0 - (1.0 - t).powi(2);
-        let nx = f64::from(self.start.x)
-            + (f64::from(self.end.x) - f64::from(self.start.x)) * f64::from(ease);
-        let base_y = f64::from(self.start.y)
-            + (f64::from(self.end.y) - f64::from(self.start.y)) * f64::from(t);
-        let arc = 4.0 * f64::from(t) * f64::from(1.0 - t) * f64::from(self.arc_px);
-        let ny = (base_y - arc).round() as i32;
-        Point::new(nx.round() as i32, ny.clamp(min_y, max_y))
+    fn step(
+        &mut self,
+        dt: u64,
+        min_x: i32,
+        max_x: i32,
+        min_y: i32,
+        floor_y: i32,
+        scale: f32,
+    ) -> (Point, bool) {
+        self.floor_y = floor_y;
+        let phys_dt = (dt as f32 / 1000.0).min(0.25);
+        let g = FALL_G * scale;
+        self.vy = (self.vy + g * phys_dt).clamp(-MAX_FALL_VY * scale, MAX_FALL_VY * scale);
+        let next_x = (self.x + self.vx * phys_dt).clamp(min_x as f32, max_x as f32);
+        if (next_x <= min_x as f32 && self.vx < 0.0) || (next_x >= max_x as f32 && self.vx > 0.0) {
+            self.vx = 0.0;
+        }
+        let mut next_y = self.y + self.vy * phys_dt;
+        if next_y < min_y as f32 {
+            next_y = min_y as f32;
+            if self.vy < 0.0 {
+                self.vy = 0.0;
+            }
+        }
+        self.x = next_x;
+        if self.vy >= 0.0 && next_y >= floor_y as f32 {
+            self.y = floor_y as f32;
+            self.vx = 0.0;
+            self.vy = 0.0;
+            return (Point::new(self.x.round() as i32, floor_y), true);
+        }
+        self.y = next_y;
+        (
+            Point::new(self.x.round() as i32, self.y.round() as i32),
+            false,
+        )
     }
 
     /// 当前腾空比例（0 在地面，1 在最高点）。
     fn air_ratio(&self) -> f32 {
-        let t = self.progress();
-        (4.0 * t * (1.0 - t)).clamp(0.0, 1.0)
+        let lift = (self.floor_y as f32 - self.y).max(0.0);
+        (lift / self.arc_px.max(1.0)).clamp(0.0, 1.0)
     }
 
     /// 竖直速度符号（>0 上升，<0 下落），用于轻微抬头/低头倾角。
     fn climb_sign(&self) -> f32 {
-        1.0 - 2.0 * self.progress()
+        (-self.vy / self.vy0.abs().max(1.0)).clamp(-1.0, 1.0)
     }
 }
 
@@ -146,37 +189,42 @@ impl FleeState {
         } else {
             1.0
         };
+        let min_x = ctx.area.x;
+        let max_x = ctx.area.right().saturating_sub(ctx.size.x).max(ctx.area.x);
         let min_y = ctx.area.y;
         let max_y = ctx.area.bottom().saturating_sub(ctx.size.y).max(ctx.area.y);
         let max_arc = (max_y - min_y).max(0) as f32;
 
-        // 僵住结束后立刻朝最远底角窜跳过去（不计入躲避次数）。
+        // 若尚未抵达最远底角，僵住结束后按统一重力弧线窜跳过去；若第一幕已窜到角落，直接进入戒备台词。
         if !self.started_dash {
             self.started_dash = true;
             let end = farthest_corner(ctx.area, ctx.size, ctx.cursor);
-            out.facing_left = Some(end.x < ctx.cur_pos.x);
-            self.hop = Some(Hop {
-                start: ctx.cur_pos,
-                end,
-                arc_px: (INITIAL_DASH_ARC * safe_scale).min(max_arc),
-                elapsed_ms: 0,
-                duration_ms: INITIAL_DASH_MS,
-            });
+            let corner_tol = (24.0 * safe_scale).round() as i32;
+            if (end.x - ctx.cur_pos.x).abs() > corner_tol {
+                out.facing_left = Some(end.x < ctx.cur_pos.x);
+                self.hop = Some(Hop::launch(
+                    ctx.cur_pos,
+                    end,
+                    (INITIAL_DASH_ARC * safe_scale).min(max_arc),
+                    max_y,
+                    safe_scale,
+                ));
+            } else {
+                out.speech = Some(self.land_line());
+            }
         }
 
         self.active_ms = self.active_ms.saturating_add(dt);
 
         if let Some(mut hop) = self.hop {
-            hop.elapsed_ms = hop.elapsed_ms.saturating_add(dt);
-            let next = if hop.elapsed_ms >= hop.duration_ms {
+            let (next, landed) = hop.step(dt, min_x, max_x, min_y, max_y, safe_scale);
+            if landed {
                 self.hop = None;
                 self.rest_ms = 0;
                 out.speech = Some(self.land_line());
-                hop.end
             } else {
                 self.hop = Some(hop);
-                hop.position(min_y, max_y)
-            };
+            }
             if next != ctx.cur_pos {
                 out.pos = Some(next);
             }
@@ -191,7 +239,7 @@ impl FleeState {
                 let trigger = f64::from(DODGE_TRIGGER_LOGICAL * safe_scale * (1.0 - 0.25 * tired));
                 if !self.is_exhausted() && self.rest_ms >= DODGE_COOLDOWN_MS && dist <= trigger {
                     let hop = self.plan_dodge(ctx, c, safe_scale, max_y, max_arc);
-                    out.facing_left = Some(hop.end.x < ctx.cur_pos.x);
+                    out.facing_left = Some(hop.vx < 0.0);
                     out.speech = Some(if self.dodges <= 2 {
                         "咪呀！别抓我！"
                     } else {
@@ -253,16 +301,15 @@ impl FleeState {
         } else {
             candidate
         };
-        let duration_ms = 620 + u64::from(self.dodges) * 190;
         let arc_px = (DODGE_ARCS[idx] * scale).min(max_arc);
         self.dodges = self.dodges.saturating_add(1);
-        Hop {
-            start: ctx.cur_pos,
-            end: Point::new(end_x, floor_y),
+        Hop::launch(
+            ctx.cur_pos,
+            Point::new(end_x, floor_y),
             arc_px,
-            elapsed_ms: 0,
-            duration_ms,
-        }
+            floor_y,
+            scale,
+        )
     }
 }
 
