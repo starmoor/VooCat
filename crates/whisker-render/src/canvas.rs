@@ -10,6 +10,22 @@ use tiny_skia::{
 
 use crate::frame::Frame;
 
+/// 单张画布允许的最大边长与总像素上限（32M 像素，约 128 MiB RGBA），防止极大有限值触发 OOM。
+const MAX_CANVAS_DIM: u32 = 16_384;
+const MAX_CANVAS_PIXELS: u64 = 33_554_432;
+
+fn checked_canvas_size(pw: u32, ph: u32) -> Option<(u32, u32)> {
+    let pw = pw.max(1);
+    let ph = ph.max(1);
+    if pw > MAX_CANVAS_DIM
+        || ph > MAX_CANVAS_DIM
+        || u64::from(pw) * u64::from(ph) > MAX_CANVAS_PIXELS
+    {
+        return None;
+    }
+    Some((pw, ph))
+}
+
 pub struct Canvas {
     pixmap: Pixmap,
     /// 逻辑坐标到像素的缩放。线宽与坐标都按它放大。
@@ -23,15 +39,15 @@ pub struct Canvas {
 }
 
 impl Canvas {
-    /// 建一张逻辑尺寸 `width × height` 的画布。缩放不是正的有限数时按 1 处理。
+    /// 建一张逻辑尺寸 `width × height` 的画布。缩放经 `safe_scale` 收拢至 `0.25..=16.0`；超出像素上限返回 `None`。
     pub fn new(width: u32, height: u32, scale: f32) -> Option<Canvas> {
-        let scale = if scale.is_finite() && scale > 0.0 {
-            scale
-        } else {
-            1.0
-        };
-        let pw = (width as f32 * scale).round().max(1.0) as u32;
-        let ph = (height as f32 * scale).round().max(1.0) as u32;
+        let scale = whisker_core::geom::safe_scale(scale);
+        let pw_f = (f64::from(width) * f64::from(scale)).round().max(1.0);
+        let ph_f = (f64::from(height) * f64::from(scale)).round().max(1.0);
+        if pw_f > f64::from(MAX_CANVAS_DIM) || ph_f > f64::from(MAX_CANVAS_DIM) {
+            return None;
+        }
+        let (pw, ph) = checked_canvas_size(pw_f as u32, ph_f as u32)?;
         Some(Canvas {
             pixmap: Pixmap::new(pw, ph)?,
             scale,
@@ -41,15 +57,12 @@ impl Canvas {
         })
     }
 
-    /// 建一张精确物理像素尺寸 `pw × ph` 的画布，保留逻辑缩放因子（避免非整数 DPI 下 1px 舍入误差）。
+    /// 建一张精确物理像素尺寸 `pw × ph` 的画布，保留经 `safe_scale` 收拢的逻辑缩放因子；超出上限返回 `None`。
     pub fn new_pixels(pw: u32, ph: u32, scale: f32) -> Option<Canvas> {
-        let scale = if scale.is_finite() && scale > 0.0 {
-            scale
-        } else {
-            1.0
-        };
+        let scale = whisker_core::geom::safe_scale(scale);
+        let (pw, ph) = checked_canvas_size(pw, ph)?;
         Some(Canvas {
-            pixmap: Pixmap::new(pw.max(1), ph.max(1))?,
+            pixmap: Pixmap::new(pw, ph)?,
             scale,
             view: Transform::identity(),
             scratch: None,

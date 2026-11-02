@@ -266,13 +266,29 @@ impl Pose {
         self.dizzy_phase = fix(self.dizzy_phase, fallback.dizzy_phase);
 
         let clamp = |v: f32, lo: f32, hi: f32| v.clamp(lo, hi);
+        let wrap_phase = |v: f32| {
+            let tau = std::f32::consts::TAU;
+            if v.abs() >= tau { v % tau } else { v }
+        };
+        self.body_dx = clamp(self.body_dx, -256.0, 256.0);
+        self.body_dy = clamp(self.body_dy, -256.0, 256.0);
         self.body_squash = clamp(self.body_squash, 0.5, 1.5);
+        self.head_dx = clamp(self.head_dx, -128.0, 128.0);
+        self.head_dy = clamp(self.head_dy, -128.0, 128.0);
+        self.head_tilt = clamp(self.head_tilt, -90.0, 90.0);
+        self.ear_l = clamp(self.ear_l, -90.0, 90.0);
+        self.ear_r = clamp(self.ear_r, -90.0, 90.0);
         self.eye_open = clamp(self.eye_open, 0.0, 1.0);
         self.eye_l = clamp(self.eye_l, 0.0, 1.0);
         self.eye_r = clamp(self.eye_r, 0.0, 1.0);
         self.gaze_x = clamp(self.gaze_x, -1.0, 1.0);
         self.gaze_y = clamp(self.gaze_y, -1.0, 1.0);
         self.blush = clamp(self.blush, 0.0, 1.0);
+        self.leg_dx = self.leg_dx.map(|v| clamp(v, -128.0, 128.0));
+        self.leg_lift = self.leg_lift.map(|v| clamp(v, -128.0, 128.0));
+        self.tail_lift = clamp(self.tail_lift, -120.0, 120.0);
+        self.tail_wag = clamp(self.tail_wag, -120.0, 120.0);
+        self.paw_lift = self.paw_lift.map(|v| clamp(v, -128.0, 128.0));
         self.cover_eyes = clamp(self.cover_eyes, 0.0, 1.0);
         self.cover_peek = clamp(self.cover_peek, 0.0, 1.0);
         self.face_groom = clamp(self.face_groom, 0.0, 1.0);
@@ -280,6 +296,7 @@ impl Pose {
         self.head_dip = clamp(self.head_dip, 0.0, 1.0);
         self.tongue_out = clamp(self.tongue_out, 0.0, 1.0);
         self.mouth_open = clamp(self.mouth_open, 0.0, 1.0);
+        self.lick_phase = wrap_phase(self.lick_phase);
         self.paw_spread = clamp(self.paw_spread, 0.0, 1.0);
         self.pupil_scale = clamp(self.pupil_scale, 0.28, 1.4);
         self.fur_puff = clamp(self.fur_puff, 0.0, 1.0);
@@ -290,6 +307,7 @@ impl Pose {
         self.landing_dust = clamp(self.landing_dust, 0.0, 1.0);
         self.panic_run = clamp(self.panic_run, 0.0, 1.0);
         self.dizzy = clamp(self.dizzy, 0.0, 1.0);
+        self.dizzy_phase = wrap_phase(self.dizzy_phase);
         self
     }
 }
@@ -427,5 +445,55 @@ mod tests {
         assert_eq!(p.body_squash, 1.0);
         assert_eq!(p.pupil_scale, 1.0);
         assert!(!p.flip);
+    }
+
+    #[test]
+    fn sanitize_clamps_all_kinematic_and_phase_fields() {
+        let tau = std::f32::consts::TAU;
+        let hi = Pose {
+            body_dx: 1e5,
+            body_dy: -1e5,
+            head_dx: 999.0,
+            head_dy: -999.0,
+            head_tilt: 500.0,
+            ear_l: 300.0,
+            ear_r: -300.0,
+            leg_dx: [500.0, -500.0, f32::NAN, f32::INFINITY],
+            leg_lift: [500.0, -500.0, f32::NEG_INFINITY, 10.0],
+            tail_lift: 400.0,
+            tail_wag: -400.0,
+            paw_lift: [999.0, -999.0],
+            lick_phase: 100.0,
+            dizzy_phase: -100.0,
+            ..Pose::default()
+        }
+        .sanitized();
+        assert_eq!((hi.body_dx, hi.body_dy), (256.0, -256.0));
+        assert_eq!((hi.head_dx, hi.head_dy), (128.0, -128.0));
+        assert_eq!((hi.head_tilt, hi.ear_l, hi.ear_r), (90.0, 90.0, -90.0));
+        assert_eq!(hi.leg_dx, [128.0, -128.0, 0.0, 0.0]);
+        assert_eq!(hi.leg_lift, [128.0, -128.0, 0.0, 10.0]);
+        assert_eq!((hi.tail_lift, hi.tail_wag), (120.0, -120.0));
+        assert_eq!(hi.paw_lift, [128.0, -128.0]);
+        assert!(hi.lick_phase.is_finite() && hi.lick_phase > 0.0 && hi.lick_phase < tau);
+        assert!(hi.dizzy_phase.is_finite() && hi.dizzy_phase < 0.0 && hi.dizzy_phase > -tau);
+
+        // 非有限相位归零，合法退场位移与全部变体采样零偏移。
+        let nan_phase = Pose {
+            lick_phase: f32::NAN,
+            dizzy_phase: f32::NEG_INFINITY,
+            body_dx: 172.0,
+            ..Pose::default()
+        }
+        .sanitized();
+        assert_eq!((nan_phase.lick_phase, nan_phase.dizzy_phase), (0.0, 0.0));
+        assert_eq!(nan_phase.body_dx, 172.0);
+        for variant in PoseVariant::ALL {
+            let span = variant.default_span_secs();
+            for step in 0..=8 {
+                let p = sample_pose_variant(variant, span * step as f32 / 8.0);
+                assert_eq!(p.sanitized(), p, "{variant:?} step={step} 不应发生偏移");
+            }
+        }
     }
 }
