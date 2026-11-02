@@ -44,6 +44,11 @@ pub(super) fn apply_pounce(t: f32, pounce: Option<&PounceState>, pose: &mut Pose
         let pre = 1.0 - smoothstep((u / 0.25).clamp(0.0, 1.0));
         let fl = 20.0 + 3.5 * (1.0 - u);
         pose.body_squash = 0.79 * pre + (1.0 - 0.04 * a) * (1.0 - pre);
+        if pounce.is_some() {
+            pose.spine_stretch = 0.72 * a;
+            pose.limb_stretch = 0.78 * a;
+            pose.neck_stretch = 0.45 * a;
+        }
         pose.body_dx = 1.5 - 2.5 * a;
         pose.body_dy = 7.5 * pre - 16.0 * a;
         pose.spine_arch = -0.45 * pre - 0.14 * a;

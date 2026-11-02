@@ -43,6 +43,9 @@ impl OnboardState {
                             p.spine_arch = 0.22 - 0.30 * climb.max(0.0);
                             p.body_tilt = 12.0 - climb * 16.0;
                             p.body_squash = 1.14;
+                            p.spine_stretch = 0.85;
+                            p.limb_stretch = 0.85;
+                            p.neck_stretch = 0.65;
                             p.body_dy = -6.0;
                             p.leg_dx = [
                                 18.0 + stride * 4.0,
@@ -115,6 +118,9 @@ impl OnboardState {
                     p.body_tilt = 10.0 - climb * 14.0 * air;
                     p.body_dy = -5.0 - (sec * freq).cos().abs() * 2.5;
                     p.body_squash = 1.10 + air * 0.06;
+                    p.spine_stretch = (0.38 + 0.34 * air) * (1.0 - 0.55 * tired);
+                    p.limb_stretch = (0.35 + 0.35 * air) * (1.0 - 0.50 * tired);
+                    p.neck_stretch = 0.25 * (1.0 - 0.50 * tired);
                     p.ear_l = -26.0 + 4.0 * tired;
                     p.ear_r = 23.0 - 4.0 * tired;
                     p.eye_open = 1.0;

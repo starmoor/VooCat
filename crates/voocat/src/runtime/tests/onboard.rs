@@ -92,9 +92,13 @@ fn full_five_act_flow_writes_persona_llm_and_progress() {
     assert_eq!(r["ok"], true, "{r}");
     assert_eq!(status::status(&app)["onboard"], "package");
 
-    // 2. 走完第一幕 -> 第二幕逃跑（光标在左侧，猫逃往右下角）。
+    // 2. 走完第一幕（包裹落地后点击开箱并窜出）-> 第二幕逃跑（光标在左侧，猫逃往右下角）。
     app.cursor_override = Some((Point::new(100, 500), MonoMs(u64::MAX)));
-    advance(&mut app, &rx, &mut last_tick, 2900);
+    advance(&mut app, &rx, &mut last_tick, 1200);
+    assert_eq!(status::status(&app)["onboard"], "package");
+    app.world
+        .handle(whisker_core::event::Event::DragStart { pos: app.world.pos });
+    advance(&mut app, &rx, &mut last_tick, 2600);
     assert_eq!(status::status(&app)["onboard"], "flee");
 
     // 逃到角落发抖，说「别、别过来……」。
