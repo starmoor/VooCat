@@ -1,6 +1,6 @@
 //! 首次开箱五幕状态机：纯内核逻辑，无 OS 依赖，按单调时钟确定性推进。
 //! 规格见 `docs/ONBOARDING.md`。
-//! 子模块导航：公开类型 `types`、落点布局 `layout`、惊逃追逐 `flee`、各幕姿态 `pose`。
+//! 子模块导航：公开类型 `types`、落点布局 `layout`、包裹开箱 `package`、惊逃追逐 `flee`、各幕姿态 `pose`。
 
 use crate::{
     geom::{Point, Rect},
@@ -10,17 +10,13 @@ use crate::{
 
 mod flee;
 mod layout;
+mod package;
 mod pose;
 mod types;
 use flee::{FLEE_FREEZE_MS, FleeCtx, FleeState};
 pub use layout::{box_home, farthest_corner, nearest_corner};
+use package::{PackagePhase, PackageState};
 pub use types::*;
-/// 第一幕纸箱各阶段时长，毫秒。
-const PKG_DROP_MS: u64 = 600;
-const PKG_LAND_MS: u64 = 900;
-const PKG_PAUSE_MS: u64 = 1400;
-const PKG_SHAKE_MS: u64 = 2200;
-const PKG_OPEN_MS: u64 = 2700;
 
 /// 第二幕安抚时长，毫秒。
 const CALM_LAND_MS: u64 = 250;
@@ -51,6 +47,8 @@ pub struct OnboardState {
     paused: bool,
     /// 当前幕已经过的有效毫秒数（不含暂停时间）。
     act_ms: u64,
+    /// 第一幕快递包裹与窜出子状态。
+    package: PackageState,
     /// 第二幕惊逃与追逐子状态。
     flee: FleeState,
     /// 第三、四幕距离上次交互的空闲毫秒数，满 3 分钟自动跳过。
@@ -118,6 +116,7 @@ impl OnboardState {
             replay,
             paused: false,
             act_ms: 0,
+            package: PackageState::default(),
             flee: FleeState::default(),
             idle_ms: 0,
             last_mono: Some(now),
@@ -190,11 +189,17 @@ impl OnboardState {
         );
     }
 
-    /// 用户在第二幕僵住结束后点了猫身上：立刻安抚。
+    /// 用户点击盒子或猫身上：第一幕落地等待时立刻弹盖窜出；第二幕僵住结束后立刻安抚。
     pub fn on_cat_click(&mut self, area: Rect, size: Point) -> OnboardStep {
         let mut step = OnboardStep::default();
-        if self.act == OnboardAct::Flee && self.act_ms >= FLEE_FREEZE_MS {
-            self.enter_act(OnboardAct::Calm, None, area, size, Some(&mut step));
+        match self.act {
+            OnboardAct::Package => {
+                self.package.on_click();
+            }
+            OnboardAct::Flee if self.act_ms >= FLEE_FREEZE_MS => {
+                self.enter_act(OnboardAct::Calm, None, area, size, Some(&mut step));
+            }
+            _ => {}
         }
         step
     }
@@ -349,7 +354,17 @@ impl OnboardState {
         let mut step = OnboardStep::default();
         match self.act {
             OnboardAct::Package => {
-                if self.act_ms >= PKG_OPEN_MS {
+                let pt = self
+                    .package
+                    .tick(dt, self.box_pos, cursor, area, size, scale);
+                if let Some(left) = pt.facing_left {
+                    self.facing_left = left;
+                }
+                if let Some(pos) = pt.pos {
+                    self.cur_pos = pos;
+                    step.move_to = Some(pos);
+                }
+                if pt.enter_flee {
                     self.enter_act(OnboardAct::Flee, cursor, area, size, Some(&mut step));
                 }
             }
@@ -537,6 +552,7 @@ impl OnboardState {
         }
         match act {
             OnboardAct::Package => {
+                self.package.reset();
                 self.cur_pos = self.box_pos;
                 self.move_start = self.box_pos;
                 self.speech = None;

@@ -15,31 +15,65 @@ impl OnboardState {
         let sec = self.act_ms as f32 / 1000.0;
         match self.act {
             OnboardAct::Package => {
-                // 开盖瞬间从箱子里惊恐炸毛蹦出来！
-                let pop = if self.act_ms >= PKG_SHAKE_MS {
-                    ((self.act_ms - PKG_SHAKE_MS) as f32 / (PKG_OPEN_MS - PKG_SHAKE_MS) as f32)
-                        .clamp(0.0, 1.0)
-                } else {
-                    0.0
-                };
                 p.mode = BodyMode::Stand;
                 p.emotion = Emotion::Panic;
                 p.fur_puff = 1.0;
-                p.spine_arch = 0.88 * pop;
-                p.body_squash = 0.85 + 0.35 * (pop * std::f32::consts::PI).sin();
-                p.body_dy = 14.0 * (1.0 - pop) - 22.0 * (pop * std::f32::consts::PI).sin();
                 p.ear_l = -26.0;
                 p.ear_r = 26.0;
                 p.eye_open = 1.0;
                 p.pupil_scale = 0.30;
-                p.mouth_open = 0.88 * pop;
                 p.paw_spread = 1.0;
-                p.tail_lift = 30.0;
-                p.ground_alpha = if self.act_ms >= PKG_DROP_MS {
-                    0.85
-                } else {
-                    0.0
-                };
+                match self.package.phase() {
+                    PackagePhase::Darting(d) => {
+                        if let Some(u) = self.package.dart_landing_progress() {
+                            // 窜出落地压扁缓冲并扬尘
+                            let c = (u * std::f32::consts::PI).sin().max(0.0);
+                            p.body_squash = 1.0 - 0.24 * c;
+                            p.body_dy = 7.0 * c;
+                            p.spine_arch = 0.55 + 0.30 * c;
+                            p.body_tilt = 7.0 * c;
+                            p.mouth_open = 0.72 * (1.0 - 0.4 * u);
+                            p.tail_lift = 24.0;
+                            p.ground_alpha = 0.85;
+                            p.landing_dust = (1.0 - u) * 0.85;
+                        } else {
+                            // 汤姆猫式低平飞扑窜出：前爪前伸、后腿后蹬、身体随竖直速度俯仰
+                            let climb = (-d.vy / 520.0).clamp(-1.0, 1.0);
+                            let stride = (sec * 36.0).sin();
+                            p.spine_arch = 0.22 - 0.30 * climb.max(0.0);
+                            p.body_tilt = 12.0 - climb * 16.0;
+                            p.body_squash = 1.14;
+                            p.body_dy = -6.0;
+                            p.leg_dx = [
+                                18.0 + stride * 4.0,
+                                15.0 - stride * 4.0,
+                                -17.0 - stride * 4.0,
+                                -14.0 + stride * 4.0,
+                            ];
+                            p.leg_lift = [16.0, 14.0, 15.0, 13.0];
+                            p.panic_run = 1.0;
+                            p.mouth_open = 0.88;
+                            p.tail_lift = 22.0;
+                            p.tail_wag = (sec * 28.0).sin() * 18.0;
+                            p.ground_alpha = 0.18;
+                        }
+                    }
+                    _ => {
+                        // 开盖瞬间在盒内缩身蹬腿蓄力 -> 惊恐炸毛弹起
+                        let pop = self.package.open_progress();
+                        p.spine_arch = 0.88 * pop;
+                        p.body_squash = 0.82 + 0.36 * (pop * std::f32::consts::PI).sin();
+                        p.body_dy = 14.0 * (1.0 - pop) - 18.0 * (pop * std::f32::consts::PI).sin();
+                        p.mouth_open = 0.88 * pop;
+                        p.tail_lift = 30.0;
+                        p.ground_alpha =
+                            if matches!(self.package.phase(), PackagePhase::Dropping { .. }) {
+                                0.0
+                            } else {
+                                0.85
+                            };
+                    }
+                }
             }
             OnboardAct::Flee => {
                 p.emotion = Emotion::Panic;
@@ -280,46 +314,10 @@ impl OnboardState {
         let sec = self.act_ms as f32 / 1000.0;
         match self.act {
             OnboardAct::Package => {
-                let (lift, squash, tilt, open, dust, show_cat) = if self.act_ms < PKG_DROP_MS {
-                    let t = self.act_ms as f32 / PKG_DROP_MS as f32;
-                    (1.0 - t * t, 1.0 + 0.08 * t, 0.0, 0.0, 0.0, false)
-                } else if self.act_ms < PKG_LAND_MS {
-                    let t = (self.act_ms - PKG_DROP_MS) as f32 / (PKG_LAND_MS - PKG_DROP_MS) as f32;
-                    let s = 1.0 - 0.30 * (t * std::f32::consts::PI).sin();
-                    let d = (t * std::f32::consts::PI).sin();
-                    (0.0, s, 0.0, 0.0, d, false)
-                } else if self.act_ms < PKG_PAUSE_MS {
-                    (0.0, 1.0, 0.0, 0.0, 0.0, false)
-                } else if self.act_ms < PKG_SHAKE_MS {
-                    let t =
-                        (self.act_ms - PKG_PAUSE_MS) as f32 / (PKG_SHAKE_MS - PKG_PAUSE_MS) as f32;
-                    // 越晃越剧烈，且箱子随内部冲撞轻微鼓胀
-                    let amp = 4.5 + 9.5 * t;
-                    let tilt = (t * 5.0 * std::f32::consts::PI).sin() * amp;
-                    let bulge = 1.0 + 0.08 * (t * 10.0 * std::f32::consts::PI).sin().abs() * t;
-                    (0.0, bulge, tilt, 0.0, 0.25 * t, false)
-                } else {
-                    let t =
-                        (self.act_ms - PKG_SHAKE_MS) as f32 / (PKG_OPEN_MS - PKG_SHAKE_MS) as f32;
-                    // 前 40% 盖子猛地弹开，同时猫惊恐炸毛从箱子里蹦出！
-                    let open = (t / 0.42).clamp(0.0, 1.0);
-                    let recoil = 1.0 - 0.14 * ((t * 2.0).min(1.0) * std::f32::consts::PI).sin();
-                    let dust = (1.0 - t).clamp(0.0, 1.0) * 0.9;
-                    (0.0, recoil, 0.0, open, dust, open >= 0.35)
-                };
+                let (show_cat, package) = self.package.visual(self.package_note());
                 OnboardVisual {
                     show_cat,
-                    package: Some(PackageVisual {
-                        lift,
-                        squash,
-                        tilt,
-                        open,
-                        dust,
-                        offset_x: 0.0,
-                        show_label: true,
-                        note: self.package_note(),
-                        in_front_of_cat: !show_cat,
-                    }),
+                    package,
                     tag: None,
                     call: None,
                 }

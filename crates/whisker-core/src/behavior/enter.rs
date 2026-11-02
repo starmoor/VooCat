@@ -2,7 +2,10 @@
 
 use crate::{mind::FlavorReason, perceive::Presence};
 
-use super::*;
+use super::{
+    state::{PouncePhase, PounceState},
+    *,
+};
 
 const GROOM_CUE: SpeechCue = SpeechCue {
     reason: FlavorReason::Groom,
@@ -135,7 +138,12 @@ impl BehaviorState {
                 // 扑过了这一轮就结束，想再追得重新看上它。
                 self.interest = 0.0;
                 self.near_cursor_ms = 0;
-                Some(MonoMs(now.0.saturating_add(POUNCE_MS)))
+                if !matches!(step.payload, ActionPayload::Pounce(_)) {
+                    step.payload = ActionPayload::Pounce(self.prepare_pounce_state(ctx));
+                }
+                // 正常 60fps 约 800ms 完成（260ms 蓄力 + ~378ms 重力腾空 + 160ms 落地缓冲）；
+                // 留 900ms 兜底截止，兼顾单测跨步推进。
+                Some(MonoMs(now.0.saturating_add(POUNCE_MS + 100)))
             }
             Behavior::Watch => Some(MonoMs(now.0.saturating_add(WATCH_MAX_MS))),
             Behavior::Type => {
@@ -319,5 +327,63 @@ impl BehaviorState {
             .cooldowns
             .mark_flavor_spoken(cue.reason, now, cue.cooldown_ms);
         Some(cue.reason)
+    }
+
+    /// 构造 `Behavior::Pounce` 物理负载：面向光标或当前朝向，夹紧至当前平台安全带与非障碍区间，按 `FALL_G` 起跳。
+    pub(super) fn prepare_pounce_state(&mut self, ctx: &Context) -> PounceState {
+        const POUNCE_LAUNCH_VY: f32 = -340.0;
+        const POUNCE_MIN_LEAP: f32 = 95.0;
+        const POUNCE_DEFAULT_LEAP: f32 = 135.0;
+        const POUNCE_MAX_LEAP: f32 = 185.0;
+
+        let s = safe_scale(ctx.scale);
+        let here = Point::new(ctx.window.x, ctx.window.y);
+        let (min_x, max_x, ground_y) = grounded_bounds(ctx);
+
+        let raw_target_x = if let Some(cursor) = ctx.perception.cursor {
+            let desired_x = cursor.x.saturating_sub((HEAD_CENTER.0 * s) as i32);
+            let delta = desired_x - here.x;
+            let dir = if delta != 0 {
+                self.facing_left = delta < 0;
+                if delta < 0 { -1.0 } else { 1.0 }
+            } else if self.facing_left {
+                -1.0
+            } else {
+                1.0
+            };
+            let leap = (delta.abs() as f32).clamp(POUNCE_MIN_LEAP * s, POUNCE_MAX_LEAP * s);
+            here.x.saturating_add((dir * leap).round() as i32)
+        } else {
+            let dir = if self.facing_left { -1.0 } else { 1.0 };
+            here.x
+                .saturating_add((dir * POUNCE_DEFAULT_LEAP * s).round() as i32)
+        };
+
+        let bounded_x = raw_target_x.clamp(min_x, max_x);
+        let (safe_target_x, _) = obstacle::clamp_floor_chase_x(here.x, bounded_x, ctx);
+        let (safe_min_x, safe_max_x) = if safe_target_x >= here.x {
+            (min_x, max_x.min(safe_target_x.max(here.x)))
+        } else {
+            (min_x.max(safe_target_x.min(here.x)), max_x)
+        };
+
+        let vy0 = POUNCE_LAUNCH_VY * s;
+        let t_air = (2.0 * (-vy0) / (FALL_G * s)).max(0.20);
+        let vx = (safe_target_x - here.x) as f32 / t_air;
+        let surface = ctx.support.unwrap_or_else(|| ctx.terrain.work_floor().id);
+
+        PounceState {
+            phase: PouncePhase::Anticipation,
+            phase_ms: 0,
+            x: here.x as f32,
+            y: here.y.min(ground_y) as f32,
+            vx,
+            vy: vy0,
+            min_x: safe_min_x.min(safe_max_x),
+            max_x: safe_max_x.max(safe_min_x),
+            ground_y,
+            surface,
+            impact: 0.0,
+        }
     }
 }
