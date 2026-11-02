@@ -17,6 +17,7 @@ pub mod paths;
 pub mod perceive;
 pub mod pose;
 pub mod rig;
+pub mod sound;
 pub mod stage_prop;
 pub mod stats;
 pub mod terrain;

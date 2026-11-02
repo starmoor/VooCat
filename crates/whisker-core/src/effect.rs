@@ -53,4 +53,10 @@ pub enum Effect {
         ms: u64,
         reason: crate::mind::Reason,
     },
+    /// 播放一条轻量语义音效；平台层结合全局音量、静音状态与异步播放后端执行，静默失败不阻塞主循环。
+    PlaySound {
+        cue: crate::sound::SoundCue,
+        /// 相对增益（0.0..=1.0），用于区分轻重反馈。
+        gain: f32,
+    },
 }

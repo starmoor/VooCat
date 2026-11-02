@@ -380,7 +380,9 @@ fn render_onboard_nameplate(opts: &Opts, scale: f32) -> io::Result<Frame> {
             } else {
                 0.0
             },
+            erase: 1.0,
             dimmed: false,
+            caret_on: true,
         }),
         call: None,
     };

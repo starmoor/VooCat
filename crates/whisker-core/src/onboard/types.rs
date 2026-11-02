@@ -104,7 +104,10 @@ pub struct TagVisual {
     pub name: String,
     pub engrave: f32,
     pub tilt: f32,
+    pub erase: f32,
     pub dimmed: bool,
+    /// 第三幕聚焦输入时按约 530ms 节拍闪动的光标可见态。
+    pub caret_on: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]

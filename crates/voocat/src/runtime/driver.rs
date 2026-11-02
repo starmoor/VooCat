@@ -376,6 +376,10 @@ impl App {
                     }
                 }
             }
+            Effect::PlaySound { cue, gain } => {
+                self.platform
+                    .play_sound(cue, gain, self.settings.volume, self.settings.muted);
+            }
         }
         Ok(())
     }

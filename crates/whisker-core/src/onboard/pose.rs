@@ -362,7 +362,9 @@ impl OnboardState {
                         },
                         engrave,
                         tilt,
+                        erase: 1.0,
                         dimmed: !self.name_focused,
+                        caret_on: self.name_focused && (self.act_ms / 530).is_multiple_of(2),
                     }),
                     call: None,
                 }

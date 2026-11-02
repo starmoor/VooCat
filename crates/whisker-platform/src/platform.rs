@@ -147,4 +147,17 @@ pub trait Platform: Send + Sync {
     fn drain_chat_input(&self) -> Vec<String> {
         Vec::new()
     }
+
+    /// 播放一条语义音效（异步不阻塞 UI；不支持音频的平台默认空操作）。
+    fn play_sound(
+        &self,
+        _cue: whisker_core::sound::SoundCue,
+        _gain: f32,
+        _volume: u8,
+        _muted: bool,
+    ) {
+    }
+
+    /// 将键盘与 IME 焦点拉回开箱第三幕铭牌输入层（解决点击透明区穿透后无法继续刻字的问题）。
+    fn focus_onboard_nameplate(&self) {}
 }
