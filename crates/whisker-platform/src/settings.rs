@@ -103,3 +103,80 @@ impl std::fmt::Debug for SettingsPatch {
             .finish()
     }
 }
+
+/// 设置面板扩展会话数据（猫名读写与删除实例请求），由运行时在打开前注入、关闭后取回，
+/// 保持 `SettingsView` / `SettingsPatch` 既有字段签名向后兼容。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SettingsExtras {
+    pub cat_name: String,
+    pub new_cat_name: Option<String>,
+    pub delete_instance_ids: Vec<String>,
+}
+
+static SESSION_EXTRAS: std::sync::Mutex<SettingsExtras> = std::sync::Mutex::new(SettingsExtras {
+    cat_name: String::new(),
+    new_cat_name: None,
+    delete_instance_ids: Vec::new(),
+});
+
+/// 打开设置面板前由运行时注入当前猫名并清空上一轮遗留扩展项。
+pub fn begin_session(cat_name: String) {
+    if let Ok(mut guard) = SESSION_EXTRAS.lock() {
+        *guard = SettingsExtras {
+            cat_name,
+            new_cat_name: None,
+            delete_instance_ids: Vec::new(),
+        };
+    }
+}
+
+/// 供平台设置面板读取当前猫名以初始化输入框。
+pub fn current_cat_name() -> String {
+    SESSION_EXTRAS
+        .lock()
+        .map(|g| g.cat_name.clone())
+        .unwrap_or_default()
+}
+
+/// 供平台设置面板在点“保存”时写回用户修改后的猫名。
+pub fn set_new_cat_name(name: Option<String>) {
+    if let Ok(mut guard) = SESSION_EXTRAS.lock() {
+        guard.new_cat_name = name;
+    }
+}
+
+/// 供平台设置面板在用户二次确认删除实例后登记待运行时处理的实例 ID（如当前实例或运行中实例）。
+pub fn push_delete_instance(id: String) {
+    if let Ok(mut guard) = SESSION_EXTRAS.lock()
+        && !guard.delete_instance_ids.contains(&id)
+    {
+        guard.delete_instance_ids.push(id);
+    }
+}
+
+/// 设置面板关闭后由运行时取走并重置本轮扩展会话数据。
+pub fn take_session() -> SettingsExtras {
+    SESSION_EXTRAS
+        .lock()
+        .map(|mut g| std::mem::take(&mut *g))
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_extras_session_roundtrip() {
+        begin_session("小胖".into());
+        assert_eq!(current_cat_name(), "小胖");
+        set_new_cat_name(Some("团子".into()));
+        push_delete_instance("cat-2".into());
+        push_delete_instance("cat-2".into());
+        let taken = take_session();
+        assert_eq!(taken.cat_name, "小胖");
+        assert_eq!(taken.new_cat_name.as_deref(), Some("团子"));
+        assert_eq!(taken.delete_instance_ids, vec!["cat-2".to_string()]);
+        assert_eq!(take_session(), SettingsExtras::default());
+    }
+}

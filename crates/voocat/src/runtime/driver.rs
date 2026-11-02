@@ -28,12 +28,8 @@ pub(super) use debug::DebugTerrainCache;
 mod onboard;
 mod settings;
 
-/// 动作类工具：改的是数值或行为。一轮回复里同一种只做一次，见 `use_brain_reply`。
 pub(super) const BODY_TOOLS: &[&str] = &["stretch", "pounce", "drink", "eat"];
-/// mod 改写的那句话至少挂这么久。规则版的反应话只有三秒，改长了的句子读不完。
 const MOD_REWRITE_MIN_MS: u64 = 5000;
-/// 猫自带的全部工具。名单要与 `run_tool` 的分支、`brain::tool_defs` 一致，有测试盯着。
-/// mod 登记的工具不在这里，名字带 `<mod id>__` 前缀的交给 mod。
 pub(super) const BUILTIN_TOOLS: &[&str] = &[
     "stretch",
     "pounce",
@@ -43,10 +39,7 @@ pub(super) const BUILTIN_TOOLS: &[&str] = &[
     "forget",
     "set_reminder",
 ];
-/// 一轮回复里最多执行这么多个工具。条数由模型给，一条流的上限是 4 MiB，不封顶的话发疯的服务端
-/// 能让主循环抢几万次提醒表的锁，猫在这期间一动不动。正常的回复只有零到三个。
 pub(super) const MAX_TOOL_CALLS_PER_REPLY: usize = 16;
-/// 控制请求进日志时最多抄这么多字。管道上的一行最长 64 KiB。
 const REQUEST_BRIEF_CHARS: usize = 120;
 
 /// 控制请求进日志前脱敏并截断，遮蔽 `sim-call` 的 `key` 字段及常见凭据。
@@ -106,8 +99,6 @@ impl App {
                     events.push(Event::DragEnd);
                 }
                 UiEvent::RightUp { .. } => {
-                    // 拖动中右键会弹出菜单，菜单的模态循环会抢走鼠标捕获，之后收不到左键松开，
-                    // 内核就一直停在拖动态。拖动中不弹菜单。
                     if self.drag_anchor.is_none() {
                         events.push(Event::MenuRequest);
                     }
@@ -158,16 +149,8 @@ impl App {
                     });
                 }
                 UiEvent::DisplayChanged => self.relayout_requested = true,
-                UiEvent::TrayMenu => {
-                    if let Some(ev) = self.open_tray_menu() {
-                        events.push(ev);
-                    }
-                }
-                UiEvent::OpenSettings => {
-                    if let Some(ev) = self.open_settings() {
-                        events.push(ev);
-                    }
-                }
+                UiEvent::TrayMenu => events.extend(self.open_tray_menu()),
+                UiEvent::OpenSettings => events.extend(self.open_settings()),
             }
         }
         self.push_drag_delta(&mut events, delta);
@@ -195,13 +178,9 @@ impl App {
                 )
                 .is_err()
             {
-                self.logger.warn(
-                    "control",
-                    &format!(
-                        "控制请求已超时放弃，跳过执行：{}",
-                        redact_control_line(self.brain.as_ref(), &request.line)
-                    ),
-                );
+                let brief = redact_control_line(self.brain.as_ref(), &request.line);
+                self.logger
+                    .warn("control", &format!("控制请求已超时放弃，跳过执行：{brief}"));
                 continue;
             }
             let reply = match control::parse(&request.line) {
@@ -209,14 +188,10 @@ impl App {
                 Err(message) => control::error(&message),
             };
             if request.reply.send(reply.to_string()).is_err() {
-                // 管道线程等满超时已经回过“主循环超时未回应”，这句没人收了。请求照样办过了，
-                // 留一句才对得上账：主循环被菜单或等锁卡住的那几秒里命令行看到的是失败，stop 其实已经生效。
+                let brief = redact_control_line(self.brain.as_ref(), &request.line);
                 self.logger.warn(
                     "control",
-                    &format!(
-                        "控制请求办完了但没人收回复，命令行那边已经按超时回去：{}",
-                        redact_control_line(self.brain.as_ref(), &request.line)
-                    ),
+                    &format!("控制请求办完了但没人收回复，命令行那边已经按超时回去：{brief}"),
                 );
             }
         }
@@ -321,12 +296,9 @@ impl App {
                 {
                     return Ok(());
                 }
-                // 规则版的话已经生效。先问一圈 mod，有改写就换掉屏幕上那句，下一帧上屏前就换完；
-                // 再把这件事交给大模型，它可能想再换个说法或顺手做点什么。它被告知的规则版的话是改写后的。
+                // 规则版的话已生效：先问 mod 改写（至少挂 5 秒），再交给大模型润色。
                 let text = match self.mod_speech(&reason, &text) {
                     Some(rewritten) => {
-                        // 改写的话可能比规则版长得多，规则版那句只有三秒时读不完。至少给五秒，
-                        // 与大模型换说法时同一个下限。
                         self.world.say(
                             rewritten.clone(),
                             self.clock.mono(),
@@ -336,10 +308,9 @@ impl App {
                     }
                     None => text,
                 };
-                // 本地时间要先取出来：它借的是整个 self，与借脑子的那一下冲突。
                 let local = self.local_now();
-                if let Some(brain) = self.brain.as_mut() {
-                    let asked = brain.ask(
+                if let Some(brain) = self.brain.as_mut()
+                    && !brain.ask(
                         &self.world,
                         local,
                         brain::Ask::React {
@@ -347,15 +318,13 @@ impl App {
                             fallback: text,
                             ms,
                         },
-                    );
-                    if !asked {
-                        if brain.is_dead() {
-                            self.logger.warn("llm", "大模型工作线程没了，这件事不问了");
-                        } else {
-                            // Info 不是 Debug：查“猫怎么没接话”时要看得见。
-                            self.logger
-                                .info("llm", "上一件同类的事还没想完，这件不问了");
-                        }
+                    )
+                {
+                    if brain.is_dead() {
+                        self.logger.warn("llm", "大模型工作线程没了，这件事不问了");
+                    } else {
+                        self.logger
+                            .info("llm", "上一件同类的事还没想完，这件不问了");
                     }
                 }
             }
@@ -424,16 +393,12 @@ impl App {
     fn open_tray_menu(&mut self) -> Option<Event> {
         const TRAY_ITEMS: &[&str] = &["调试面板…", "设置…", "新开一只猫", "退出 VooCat"];
         let opened = std::time::Instant::now();
-        let picked = match self.surface.as_mut() {
-            Some(surface) => match surface.popup_menu(TRAY_ITEMS) {
-                Ok(picked) => picked,
-                Err(e) => {
-                    self.logger.warn("run", &format!("弹出托盘菜单失败：{e}"));
-                    None
-                }
-            },
-            None => None,
-        };
+        let picked = self.surface.as_mut().and_then(|s| {
+            s.popup_menu(TRAY_ITEMS)
+                .map_err(|e| self.logger.warn("run", &format!("弹出托盘菜单失败：{e}")))
+                .ok()
+                .flatten()
+        });
         self.modal_time += opened.elapsed();
         match picked {
             Some(0) => {
@@ -453,7 +418,6 @@ impl App {
         }
     }
 
-    /// 拉起下一只未占用的宠物实例。
     fn start_new_instance(&mut self) {
         let next_id = crate::instances::next_instance_id(&self.dirs, Some(&self.id));
         match crate::instances::spawn_instance(&next_id) {
@@ -464,6 +428,31 @@ impl App {
         }
     }
 
+    fn remove_instance_dir(dirs: &whisker_core::paths::AppDirs, id: &str) -> io::Result<()> {
+        if !whisker_core::paths::is_safe_id(id) {
+            return Err(io::Error::new(io::ErrorKind::InvalidInput, "非法实例 ID"));
+        }
+        let dir = dirs.instance_dir(id);
+        if dir.exists() {
+            std::fs::remove_dir_all(&dir)?;
+        }
+        let _ = std::fs::remove_file(dirs.shared_dir().join("peers").join(format!("{id}.json")));
+        let any_left = std::fs::read_dir(dirs.home.join("instances"))
+            .into_iter()
+            .flatten()
+            .flatten()
+            .any(|e| {
+                e.path().is_dir()
+                    && e.file_name()
+                        .to_str()
+                        .is_some_and(whisker_core::paths::is_safe_id)
+            });
+        if !any_left {
+            let _ = std::fs::remove_file(dirs.config_dir().join("onboard.json"));
+        }
+        Ok(())
+    }
+
     /// 打开原生设置面板，保存后落盘并热重载。
     fn open_settings(&mut self) -> Option<Event> {
         let view = crate::settings::build_view(
@@ -472,17 +461,66 @@ impl App {
             &self.settings,
             &self.id,
         );
+        whisker_platform::settings::begin_session(self.persona.name.clone());
         let opened = std::time::Instant::now();
-        let patch = match self.platform.open_settings_dialog(&view) {
-            Ok(patch) => patch,
-            Err(e) => {
-                self.modal_time += opened.elapsed();
-                self.logger
-                    .warn("settings", &format!("打开设置面板失败：{e}"));
-                return None;
-            }
-        };
+        let patch_res = self.platform.open_settings_dialog(&view);
         self.modal_time += opened.elapsed();
+        let extras = whisker_platform::settings::take_session();
+        let patch = patch_res
+            .map_err(|e| {
+                self.logger
+                    .warn("settings", &format!("打开设置面板失败：{e}"))
+            })
+            .ok()?;
+        let mut del_self = false;
+        let mut del_peers = Vec::new();
+        for id in extras.delete_instance_ids {
+            if whisker_core::paths::is_safe_id(&id) {
+                if id == self.id {
+                    del_self = true;
+                } else {
+                    del_peers.push(id);
+                }
+            }
+        }
+        let mut quit_self = false;
+        let mut stop_peers = Vec::new();
+        for id in patch.iter().flat_map(|p| p.stop_instance_ids.iter()) {
+            if id == &self.id {
+                quit_self = true;
+            } else {
+                stop_peers.push(id.clone());
+            }
+        }
+        if !stop_peers.is_empty() || !del_peers.is_empty() {
+            let (platform, dirs) = (std::sync::Arc::clone(&self.platform), self.dirs.clone());
+            let _ = std::thread::Builder::new()
+                .name("voocat-peer-ops".into())
+                .spawn(move || {
+                    for id in stop_peers {
+                        let _ = crate::instances::stop_instance(platform.as_ref(), &id);
+                    }
+                    for id in del_peers {
+                        let _ = crate::instances::stop_instance(platform.as_ref(), &id);
+                        for _ in 0..5 {
+                            if Self::remove_instance_dir(&dirs, &id).is_ok() {
+                                break;
+                            }
+                            std::thread::sleep(std::time::Duration::from_millis(120));
+                        }
+                    }
+                });
+        }
+        if del_self {
+            self.logger =
+                whisker_core::logging::Logger::stderr(whisker_core::logging::LogLevel::Error);
+            self.profile_path = std::path::PathBuf::new();
+            let _ = Self::remove_instance_dir(&self.dirs, &self.id);
+            return Some(Event::RequestQuit {
+                reason: "设置面板删除当前实例".into(),
+                now: self.clock.mono(),
+            });
+        }
         let patch = patch?;
         let outcome = crate::settings::apply_patch(
             &self.dirs,
@@ -495,17 +533,37 @@ impl App {
         for w in outcome.warnings {
             self.logger.warn("settings", &w);
         }
-        if outcome.data_dir_saved {
-            self.logger.info("settings", "数据目录已保存，重启后生效");
-            if !self.quick_chat_blocked() {
-                self.world
-                    .say("数据目录已保存，重启后生效", self.clock.mono(), 5000);
+        if let Some(msg) = outcome
+            .data_dir_saved
+            .then_some("数据目录已保存，重启后生效")
+            .or_else(|| {
+                patch
+                    .data_dir
+                    .is_some()
+                    .then_some("数据目录保存失败，请查看日志")
+            })
+        {
+            if outcome.data_dir_saved {
+                self.logger.info("settings", msg);
             }
-        } else if patch.data_dir.is_some() && !self.quick_chat_blocked() {
-            self.world
-                .say("数据目录保存失败，请查看日志", self.clock.mono(), 5000);
+            if !self.quick_chat_blocked() {
+                self.world.say(msg, self.clock.mono(), 5000);
+            }
         }
-        if outcome.llm_changed {
+        let mut renamed = false;
+        if let Some(raw) = extras.new_cat_name.as_deref()
+            && let Ok(name) = crate::onboard::check_name(raw, self.font.as_ref())
+            && name != self.persona.name
+        {
+            if let Err(e) = crate::onboard::save_name(&self.dirs, &name) {
+                self.logger.warn("settings", &format!("保存猫名失败：{e}"));
+            } else {
+                self.persona.name = name;
+                self.sync_mod_context();
+                renamed = true;
+            }
+        }
+        if outcome.llm_changed || (renamed && self.brain.is_some()) {
             self.reload_llm();
         }
         if outcome.reminders_changed
@@ -517,40 +575,12 @@ impl App {
         if patch.start_new_instance {
             self.start_new_instance();
         }
-        let mut quit_self = false;
-        let mut peer_ids = Vec::new();
-        for stop_id in &patch.stop_instance_ids {
-            if stop_id == &self.id {
-                quit_self = true;
-            } else {
-                peer_ids.push(stop_id.clone());
-            }
-        }
-        if !peer_ids.is_empty() {
-            let platform = std::sync::Arc::clone(&self.platform);
-            if let Err(e) = std::thread::Builder::new()
-                .name("voocat-stop-peers".into())
-                .spawn(move || {
-                    for stop_id in peer_ids {
-                        if let Err(e) = crate::instances::stop_instance(platform.as_ref(), &stop_id)
-                        {
-                            eprintln!("[voocat/settings] 停止实例 {stop_id} 失败：{e}");
-                        }
-                    }
-                })
-            {
-                self.logger
-                    .warn("settings", &format!("启动后台停止实例线程失败：{e}"));
-            }
-        }
         quit_self.then(|| Event::Quit {
             reason: "设置面板停止实例".into(),
         })
     }
 
-    /// 这一轮主循环用得太久就把钩子重装一遍。低级键鼠钩子的回调跑在这个线程上，
-    /// 线程停顿超过系统的超时，Windows 会悄悄把钩子摘掉，不报错，猫从此收不到键鼠。
-    /// 菜单开着的时间不算：模态循环里消息照常派发，钩子照常被调。
+    /// 主循环单轮卡顿超时后重装低级键鼠钩子（扣除模态弹窗阻塞耗时）。
     pub(super) fn rearm_after_stall(&mut self, turn: std::time::Duration) {
         let busy = turn.saturating_sub(self.modal_time);
         if busy < super::STALL_WARN {
@@ -560,8 +590,8 @@ impl App {
             "run",
             &format!("主循环这一轮卡了 {} 毫秒", busy.as_millis()),
         );
-        if let Some(surface) = self.surface.as_mut()
-            && let Err(e) = surface.rearm_sensors()
+        if let Some(s) = self.surface.as_mut()
+            && let Err(e) = s.rearm_sensors()
         {
             self.logger
                 .warn("run", &format!("钩子重装失败，猫可能收不到键鼠：{e}"));

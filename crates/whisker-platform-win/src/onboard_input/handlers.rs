@@ -1,11 +1,15 @@
 //! 首次开箱输入浮窗的面板绘制、焦点环、DPI 切换与命令消息处理。
 
 use whisker_render::ui::{CardSpec, DividerSpec, PanelSurface};
-use windows::Win32::Graphics::Gdi::{HDC, InvalidateRect};
+use windows::Win32::Graphics::Gdi::{
+    BeginPaint, EndPaint, FillRect, HDC, InvalidateRect, PAINTSTRUCT, SetBkColor, SetTextColor,
+};
 use windows::Win32::UI::Controls::DRAWITEMSTRUCT;
-use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetFocus};
 use windows::Win32::UI::Shell::ShellExecuteW;
-use windows::Win32::UI::WindowsAndMessaging::{WM_EXITSIZEMOVE, WM_MOVE};
+use windows::Win32::UI::WindowsAndMessaging::{
+    GetClientRect, HTCAPTION, SendMessageW, WM_EXITSIZEMOVE, WM_MOVE, WM_NCLBUTTONDOWN,
+};
 
 use crate::ui::{
     DM_GETDEFID, ctlcolor_edit, ctlcolor_static, def_id_result, invalidate_logical,
@@ -13,8 +17,8 @@ use crate::ui::{
 };
 
 use super::controls::{
-    FontHandles, KEY_INPUT, MODEL_INPUT, NAME_INPUT, Rect2, URL_INPUT, apply_layout,
-    show_custom_fields, snapshot_handles,
+    FontHandles, KEY_INPUT, MODEL_INPUT, Rect2, URL_INPUT, apply_layout, show_custom_fields,
+    snapshot_handles,
 };
 use super::*;
 
@@ -50,7 +54,6 @@ fn open_console_url(sel: usize) {
 
 fn input_rect_for_id(id: i32) -> Option<Rect2> {
     match id {
-        ID_NAME_EDIT => Some(NAME_INPUT),
         ID_KEY_EDIT => Some(KEY_INPUT),
         ID_URL_EDIT => Some(URL_INPUT),
         ID_MODEL_EDIT => Some(MODEL_INPUT),
@@ -61,15 +64,18 @@ fn input_rect_for_id(id: i32) -> Option<Rect2> {
 unsafe fn paint_window(hwnd: HWND) {
     let _ = with_window(|w| match w.kind {
         ActiveKind::Nameplate => {
-            let cards = [CardSpec::new(14.0, 14.0, 316.0, 70.0)];
-            let inputs = [NAME_INPUT.to_input(w.focused_id == ID_NAME_EDIT)];
-            let surface = PanelSurface {
-                bg: theme::current().window_bg,
-                cards: &cards,
-                dividers: &[],
-                inputs: &inputs,
-            };
-            unsafe { paint_panel_bg_with_backdrop(hwnd, w.dpi, &surface, w.backdrop.as_ref()) };
+            // 第三幕整窗填充透明色键，让下层 pet-art 鱼形铭牌与敲击火花无遮挡透出。
+            let mut ps = PAINTSTRUCT::default();
+            let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
+            let mut rc = RECT::default();
+            if !hdc.is_invalid() && unsafe { GetClientRect(hwnd, &mut rc).is_ok() } {
+                unsafe {
+                    let _ = FillRect(hdc, &rc, w.key_brush.0);
+                }
+            }
+            unsafe {
+                let _ = EndPaint(hwnd, &ps);
+            }
         }
         ActiveKind::Call => {
             let cards = [CardSpec::new(
@@ -99,10 +105,10 @@ unsafe fn paint_window(hwnd: HWND) {
     });
 }
 
-unsafe fn handle_focus_click(lparam: LPARAM) {
+unsafe fn handle_focus_click(hwnd: HWND, lparam: LPARAM) {
     let px = (lparam.0 & 0xFFFF) as i16 as i32;
     let py = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
-    let hit = with_window(|w| {
+    let action = with_window(|w| {
         let hit_in = |r: Rect2| {
             px >= scale_dpi(r.x, w.dpi)
                 && px < scale_dpi(r.x + r.w, w.dpi)
@@ -110,18 +116,30 @@ unsafe fn handle_focus_click(lparam: LPARAM) {
                 && py < scale_dpi(r.y + r.h, w.dpi)
         };
         match w.kind {
-            ActiveKind::Nameplate => hit_in(NAME_INPUT).then_some(w.name_edit),
-            ActiveKind::Call if hit_in(KEY_INPUT) => Some(w.key_edit),
-            ActiveKind::Call if w.custom && hit_in(URL_INPUT) => Some(w.url_edit),
-            ActiveKind::Call if w.custom && hit_in(MODEL_INPUT) => Some(w.model_edit),
-            ActiveKind::Call => None,
+            ActiveKind::Nameplate => (Some(w.name_edit), false),
+            ActiveKind::Call if hit_in(KEY_INPUT) => (Some(w.key_edit), false),
+            ActiveKind::Call if w.custom && hit_in(URL_INPUT) => (Some(w.url_edit), false),
+            ActiveKind::Call if w.custom && hit_in(MODEL_INPUT) => (Some(w.model_edit), false),
+            ActiveKind::Call => (None, true),
         }
-    })
-    .flatten();
-    if let Some(edit) = hit {
-        unsafe {
+    });
+    match action {
+        Some((Some(edit), _)) => unsafe {
             let _ = SetFocus(Some(edit));
+        },
+        Some((None, true)) => {
+            // 第四幕无边框卡片空白区支持直接拖动微调位置。
+            unsafe {
+                let _ = ReleaseCapture();
+                SendMessageW(
+                    hwnd,
+                    WM_NCLBUTTONDOWN,
+                    Some(WPARAM(HTCAPTION as usize)),
+                    Some(LPARAM(0)),
+                );
+            }
         }
+        _ => {}
     }
 }
 
@@ -144,7 +162,7 @@ unsafe fn handle_dpi_changed(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) {
         return;
     };
     let (cw, ch) = client_size(handles.kind, handles.custom);
-    let (ow, oh) = outer_size_for_client(cw, ch, WIN_STYLE, WIN_EX_STYLE, new_dpi);
+    let (ow, oh) = outer_size_for_client(cw, ch, WIN_STYLE, win_ex_style(handles.kind), new_dpi);
     // SAFETY: 新字体已存入 `OnboardWindow`，待全部子控件切换完成后再释放 `old_fonts`。
     unsafe { apply_layout(&handles, new_dpi, Some(font_handles)) };
     drop(old_fonts);
@@ -158,7 +176,9 @@ unsafe fn handle_dpi_changed(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) {
             oh,
             SWP_NOZORDER | SWP_NOACTIVATE,
         );
-        theme::apply_window_chrome(hwnd);
+        if handles.kind == ActiveKind::Call {
+            theme::apply_window_chrome(hwnd);
+        }
         theme::apply_tree_control_themes(hwnd);
         let _ = InvalidateRect(Some(hwnd), None, false);
     }
@@ -191,10 +211,8 @@ pub(super) unsafe extern "system" fn wnd_proc(
             let ctrl = HWND(lparam.0 as *mut core::ffi::c_void);
             let t = theme::current();
             let style = with_window(|w| {
-                if ctrl == w.hint_label && w.kind == ActiveKind::Call {
+                if ctrl == w.hint_label {
                     (t.text_secondary, t.window_bg, w.brushes.window_bg)
-                } else if ctrl == w.hint_label {
-                    (t.text_secondary, t.card_bg, w.brushes.card_bg)
                 } else {
                     (t.text_primary, t.card_bg, w.brushes.card_bg)
                 }
@@ -206,11 +224,22 @@ pub(super) unsafe extern "system" fn wnd_proc(
         WM_CTLCOLOREDIT => {
             let hdc = HDC(wparam.0 as *mut core::ffi::c_void);
             let ctrl = HWND(lparam.0 as *mut core::ffi::c_void);
-            with_window(|w| unsafe { ctlcolor_edit(hdc, ctrl, &w.brushes) })
-                .unwrap_or_else(|| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
+            with_window(|w| {
+                if w.kind == ActiveKind::Nameplate && ctrl == w.name_edit {
+                    // 第三幕隐形 EDIT 使用透明色键背景与同色文字，仅保留焦点与 IME 候选框定位。
+                    unsafe {
+                        SetTextColor(hdc, COLORREF(NAMEPLATE_COLOR_KEY));
+                        SetBkColor(hdc, COLORREF(NAMEPLATE_COLOR_KEY));
+                    }
+                    LRESULT(w.key_brush.0.0 as isize)
+                } else {
+                    unsafe { ctlcolor_edit(hdc, ctrl, &w.brushes) }
+                }
+            })
+            .unwrap_or_else(|| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
         }
         WM_LBUTTONDOWN => {
-            unsafe { handle_focus_click(lparam) };
+            unsafe { handle_focus_click(hwnd, lparam) };
             LRESULT(0)
         }
         WM_DPICHANGED if lparam.0 != 0 => {
@@ -281,7 +310,7 @@ fn update_focus_ring(hwnd: HWND, id: i32, gained: bool) {
 }
 
 fn handle_command(hwnd: HWND, id: i32, code: u32) {
-    if matches!(id, ID_NAME_EDIT | ID_KEY_EDIT | ID_URL_EDIT | ID_MODEL_EDIT) {
+    if matches!(id, ID_KEY_EDIT | ID_URL_EDIT | ID_MODEL_EDIT) {
         if code == EN_SETFOCUS {
             update_focus_ring(hwnd, id, true);
         } else if code == EN_KILLFOCUS {
@@ -370,7 +399,8 @@ fn handle_planet_change(hwnd: HWND) {
             let mut wr = RECT::default();
             let _ = GetWindowRect(hwnd, &mut wr);
             let (cw, ch) = client_size(ActiveKind::Call, custom);
-            let (ow, oh) = outer_size_for_client(cw, ch, WIN_STYLE, WIN_EX_STYLE, dpi);
+            let (ow, oh) =
+                outer_size_for_client(cw, ch, WIN_STYLE, win_ex_style(ActiveKind::Call), dpi);
             let work = work_area_for_point(wr.left, wr.bottom);
             let (nx, ny) = clamp_to_work(wr.left, wr.bottom.saturating_sub(oh), ow, oh, work);
             let _ = SetWindowPos(hwnd, None, nx, ny, ow, oh, SWP_NOZORDER | SWP_NOACTIVATE);

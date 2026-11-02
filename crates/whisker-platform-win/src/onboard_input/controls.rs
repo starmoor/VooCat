@@ -1,4 +1,4 @@
-//! 首次开箱输入浮窗的 macOS 15 控件构建、DPI 重排与几何常量。
+//! 首次开箱输入浮窗的控件构建、DPI 重排与几何常量。
 
 use whisker_render::ui::{InputSpec, controls::ButtonKind};
 use windows::Win32::Graphics::Gdi::HFONT;
@@ -47,7 +47,12 @@ impl Rect2 {
     }
 }
 
-pub(super) const NAME_INPUT: Rect2 = Rect2::new(28, 46, 288, 28);
+/// 第三幕隐形 IME 锚定输入框：位于铭牌中心偏下，宽高极小以透明抠像隐身，仅承接键盘与中文候选框定位。
+pub(super) const NAME_IME_ANCHOR: Rect2 = Rect2::new(96, 52, 2, 18);
+pub(super) const NAME_HINT_RECT: Rect2 = Rect2::new(10, 50, 176, 16);
+pub(super) const NAME_SKIP_BTN: Rect2 = Rect2::new(12, 72, 82, 26);
+pub(super) const NAME_OK_BTN: Rect2 = Rect2::new(102, 72, 82, 26);
+
 pub(super) const KEY_INPUT: Rect2 = Rect2::new(74, 70, 282, 28);
 pub(super) const URL_INPUT: Rect2 = Rect2::new(74, 108, 282, 28);
 pub(super) const MODEL_INPUT: Rect2 = Rect2::new(74, 146, 282, 28);
@@ -139,32 +144,31 @@ pub(super) unsafe fn build_children(win: &mut OnboardWindow, hinst: HINSTANCE) {
     match win.kind {
         ActiveKind::Nameplate => {
             win.last_hint = "点铭牌开始刻".to_string();
-            let r = Rect2::new;
-            win.hint_label = unsafe {
-                spawn_label(
-                    win,
-                    hinst,
-                    win.fonts.caption,
-                    "点铭牌开始刻",
-                    r(28, 24, 288, 18),
-                )
+            win.hint_label =
+                unsafe { spawn_label(win, hinst, win.fonts.caption, "", NAME_HINT_RECT) };
+            unsafe {
+                let _ = ShowWindow(win.hint_label, SW_HIDE);
+            }
+            let ime_spec = ChildSpec {
+                class: "EDIT",
+                text: "",
+                style: WINDOW_STYLE(
+                    WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | ES_AUTOHSCROLL as u32,
+                ),
+                x: NAME_IME_ANCHOR.x,
+                y: NAME_IME_ANCHOR.y,
+                w: NAME_IME_ANCHOR.w,
+                h: NAME_IME_ANCHOR.h,
+                id: ID_NAME_EDIT,
             };
-            win.name_edit = unsafe {
-                spawn_edit(
-                    win,
-                    hinst,
-                    NAME_INPUT,
-                    ES_AUTOHSCROLL as u32,
-                    ID_NAME_EDIT,
-                    "给小猫起个名字",
-                )
-            };
+            win.name_edit =
+                unsafe { spawn_child(win.hwnd, hinst, win.fonts.body, win.dpi, &ime_spec) };
             win.name_skip = unsafe {
                 spawn_btn(
                     win,
                     hinst,
                     "先不取名",
-                    r(148, 98, 88, 28),
+                    NAME_SKIP_BTN,
                     IDCANCEL.0,
                     ButtonKind::Secondary,
                 )
@@ -174,7 +178,7 @@ pub(super) unsafe fn build_children(win: &mut OnboardWindow, hinst: HINSTANCE) {
                     win,
                     hinst,
                     "就是它",
-                    r(244, 98, 86, 28),
+                    NAME_OK_BTN,
                     IDOK.0,
                     ButtonKind::Primary,
                 )
@@ -361,10 +365,10 @@ pub(super) unsafe fn apply_layout(h: &ChildHandles, dpi: i32, fonts: Option<Font
     unsafe {
         match h.kind {
             ActiveKind::Nameplate => {
-                place(h.hint_label, dpi, r(28, 24, 288, 18), cap);
-                place(h.name_edit, dpi, NAME_INPUT.edit_inner(), body);
-                place(h.name_skip, dpi, r(148, 98, 88, 28), body);
-                place(h.name_ok, dpi, r(244, 98, 86, 28), semi);
+                place(h.hint_label, dpi, NAME_HINT_RECT, cap);
+                place(h.name_edit, dpi, NAME_IME_ANCHOR, body);
+                place(h.name_skip, dpi, NAME_SKIP_BTN, body);
+                place(h.name_ok, dpi, NAME_OK_BTN, semi);
             }
             ActiveKind::Call => {
                 place(h.planet_label, dpi, r(28, 28, 40, 18), body);
