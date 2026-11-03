@@ -303,10 +303,9 @@ fn render_prop(opts: &Opts, prop: &str, scale: f32) -> io::Result<Frame> {
                 let name = opts.get("name").unwrap_or("团子");
                 let tag = if prop == "tag-erase" {
                     Tag {
-                        engrave: 1.0,
                         tilt: -(*t * std::f32::consts::PI).sin() * 3.5,
                         erase: *t,
-                        dimmed: false,
+                        ..Tag::default()
                     }
                 } else {
                     tag_at(*t)
@@ -471,8 +470,7 @@ fn tag_at(t: f32) -> Tag {
     Tag {
         engrave: t,
         tilt: (t * std::f32::consts::PI).sin() * 10.0,
-        erase: 1.0,
-        dimmed: false,
+        ..Tag::default()
     }
 }
 
@@ -480,28 +478,25 @@ fn tag_at(t: f32) -> Tag {
 mod tests {
     use super::*;
 
+    const OPT_KEYS: &[&str] = &[
+        "out",
+        "scale",
+        "pose",
+        "say",
+        "bubble-kind",
+        "prop",
+        "frames",
+        "t",
+        "name",
+        "occluder",
+        "peek-clip",
+        "breed",
+        "age-months",
+        "weight",
+    ];
+
     fn opts(args: &[&str]) -> Opts {
-        Opts::parse(
-            args,
-            &[
-                "out",
-                "scale",
-                "pose",
-                "say",
-                "bubble-kind",
-                "prop",
-                "frames",
-                "t",
-                "name",
-                "occluder",
-                "peek-clip",
-                "breed",
-                "age-months",
-                "weight",
-            ],
-            &[],
-        )
-        .unwrap()
+        Opts::parse(args, OPT_KEYS, &[]).unwrap()
     }
 
     #[test]

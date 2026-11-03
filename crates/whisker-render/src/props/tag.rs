@@ -1,4 +1,4 @@
-//! 鱼形铭牌直接刻字、落字砸入金色碎屑与退格金属屑特效绘制（确定性时间参数驱动，无 OS 依赖）。
+//! 鱼形铭牌直接刻字、落字砸入金色碎屑、退格金属屑与可闪动输入光标绘制（确定性参数驱动，无 OS 依赖）。
 
 use std::f32::consts::{PI, TAU};
 
@@ -22,6 +22,8 @@ pub struct Tag {
     pub erase: f32,
     /// 未聚焦占位提示态（柔和浅刻文字）；聚焦刻字后为 `false`。
     pub dimmed: bool,
+    /// 刻字输入光标是否点亮（约 530ms 节拍闪动）；空名与有字时均位于刻槽横线上方。
+    pub caret_on: bool,
 }
 
 impl Default for Tag {
@@ -31,6 +33,7 @@ impl Default for Tag {
             tilt: 0.0,
             erase: 1.0,
             dimmed: false,
+            caret_on: true,
         }
     }
 }
@@ -43,10 +46,18 @@ const TAG_TEXT_SIZE: f32 = 13.0;
 pub const TAG_MAX_CHARS: usize = 8;
 /// 字形的视觉中心离基线多远，按字号的比例估。中文字身坐在基线上方。
 const GLYPH_CENTER: f32 = 0.38;
+/// 刻字中心相对牌心的纵向微调（略上移，给下方书写基线凹槽留出清晰呼吸感）。
+const TEXT_CENTER_Y: f32 = -1.6;
+/// 书写基线凹槽横线的纵向坐标：严格位于文字与光标下方，绝不穿透字形或光标。
+const GROOVE_Y: f32 = 7.6;
+/// 输入光标竖线的上/下端点（严格位于 `GROOVE_Y` 上方）。
+const CARET_TOP_Y: f32 = -8.0;
+const CARET_BOT_Y: f32 = 5.4;
 
 /// 把鱼形铭牌画到画布上，牌心落在 `center`。`name` 是已经刻好的字：
 /// - 新字按 `engrave` 从大缩小砸进铭牌，伴随牌身微抖、金色光环、星芒与金色碎屑；
-/// - 退格按 `erase` 在末尾处扬起一小片金属屑与轻抖。没有字体就只有一道刻槽。
+/// - 退格按 `erase` 在末尾处扬起一小片金属屑与轻抖；
+/// - 聚焦态下根据 `caret_on` 在基线横槽上方（空名居中、有字尾随）绘制闪动输入光标。
 pub fn draw_tag(
     cv: &mut Canvas,
     look: &Look,
@@ -121,11 +132,11 @@ pub fn draw_tag(
             layer.stroke(&inner_ring, gold_deep, 1.4, Transform::identity());
         }
         // 中央浅凹刻字铭牌槽（上缘暖暗影 + 下缘亮金倒角高光）
-        if let Some(slot) = canvas::rounded_rect(-50.0, -11.0, 34.0, 11.0, 5.5) {
+        if let Some(slot) = canvas::rounded_rect(-50.0, -11.5, 34.0, 11.5, 5.5) {
             layer.fill(&slot, rgba(0xD8_9D_28, 38), Transform::identity());
             layer.stroke(&slot, rgba(0xA66E16, 78), 1.0, Transform::identity());
         }
-        if let Some(bevel) = line((-44.0, 11.4), (28.0, 11.4)) {
+        if let Some(bevel) = line((-44.0, 11.8), (28.0, 11.8)) {
             layer.stroke(&bevel, rgba(0xFF_F7_D4, 155), 1.0, Transform::identity());
         }
         if let Some(eye) = circle((40.0, -4.5), 2.6) {
@@ -133,31 +144,48 @@ pub fn draw_tag(
         }
     });
 
+    // 3. 书写基线凹槽：始终位于文字与光标下方（y = GROOVE_Y），绝不横穿字形或光标。
+    let groove_col = if tag.dimmed {
+        rgba(0xB9_83_2B, 140)
+    } else {
+        rgba(0xA66E16, 175)
+    };
+    if let Some(groove) = line((-44.0, GROOVE_Y), (28.0, GROOVE_Y)) {
+        cv.stroke(&groove, groove_col, 1.25, t);
+    }
+
     let chars: Vec<char> = name
         .chars()
         .filter(|c| !c.is_control())
         .take(TAG_MAX_CHARS)
         .collect();
     let Some(font) = font.filter(|_| !chars.is_empty()) else {
-        // 空白或无字体时画一道柔和刻槽基线；聚焦空槽时显示刻刀光标，退格时照常播金属屑。
-        let groove = line((-46.0, 0.0), (30.0, 0.0))?;
-        cv.stroke(&groove, rgb(0xB9_83_2B), 1.4, t);
-        if !tag.dimmed
-            && let Some(caret) = line((-4.0, -6.5), (-4.0, 6.5))
-        {
-            cv.stroke(&caret, rgba(0x6E_44_0E, 190), 1.5, t);
+        if !tag.dimmed && tag.caret_on {
+            draw_caret(cv, -4.0, t);
         }
         if erase < 1.0 {
-            draw_erase_shavings(cv, (-4.0, 0.0), erase, t);
+            draw_erase_shavings(cv, (-4.0, TEXT_CENTER_Y), erase, t);
         }
         return Some(());
     };
 
-    // 字多了就按格子的宽度缩字号，八个字刚好铺满刻字区（避开右侧小鱼眼）
-    let size = TAG_TEXT_SIZE.min((TAG_TEXT_WIDTH - 8.0) / chars.len() as f32);
-    let advance = |ch: char| text::layout(font, size, &ch.to_string(), f32::MAX).width;
-    let widths: Vec<f32> = chars.iter().map(|c| advance(*c)).collect();
-    let mut x = -widths.iter().sum::<f32>() / 2.0 - 4.0;
+    // 字多了就按格子的宽度缩字号，八个字（含中英文与标点）刚好铺满刻字区（避开右侧小鱼眼）
+    let mut size = TAG_TEXT_SIZE.min((TAG_TEXT_WIDTH - 8.0) / chars.len() as f32);
+    let measure = |sz: f32| -> Vec<f32> {
+        chars
+            .iter()
+            .map(|c| text::layout(font, sz, &c.to_string(), f32::MAX).width)
+            .collect()
+    };
+    let mut widths = measure(size);
+    let total_w: f32 = widths.iter().sum();
+    let max_span = 72.0;
+    if total_w > max_span && total_w.is_finite() {
+        size = (size * (max_span / total_w)).max(7.5);
+        widths = measure(size);
+    }
+    let total_w: f32 = widths.iter().sum();
+    let mut x = -total_w / 2.0 - 4.0;
     let (ink, hi_ink) = if tag.dimmed {
         (rgba(0x8A_5B_1B, 175), rgba(0xFF_F7_CC, 130))
     } else {
@@ -177,19 +205,33 @@ pub fn draw_tag(
         let laid = text::layout(font, size * zoom, &ch.to_string(), f32::MAX);
         let at = (
             x + width * (1.0 - zoom) / 2.0,
-            GLYPH_CENTER * size * zoom - laid.ascent + slam_dy,
+            TEXT_CENTER_Y + GLYPH_CENTER * size * zoom - laid.ascent + slam_dy,
         );
         text::draw_t(cv, font, &laid, (at.0 + 0.6, at.1 + 1.0), hi_ink, t);
         text::draw_t(cv, font, &laid, at, ink, t);
         if last && !tag.dimmed && engrave < 1.0 {
-            draw_engrave_sparks(cv, (x + width / 2.0, 0.0), engrave, t);
+            draw_engrave_sparks(cv, (x + width / 2.0, TEXT_CENTER_Y), engrave, t);
         }
         x += width;
     }
+    if !tag.dimmed && tag.caret_on {
+        let caret_x = (x + 1.8).clamp(-44.0, 30.5);
+        draw_caret(cv, caret_x, t);
+    }
     if erase < 1.0 {
-        draw_erase_shavings(cv, ((x + 3.0).clamp(-42.0, 28.0), 0.0), erase, t);
+        draw_erase_shavings(cv, ((x + 3.0).clamp(-42.0, 28.0), TEXT_CENTER_Y), erase, t);
     }
     Some(())
+}
+
+/// 在基线横槽上方绘制柔和清晰的输入光标竖线（带微弱亮金描边保证对比度）。
+fn draw_caret(cv: &mut Canvas, x: f32, t: Transform) {
+    if let Some(hi) = line((x + 0.7, CARET_TOP_Y), (x + 0.7, CARET_BOT_Y)) {
+        cv.stroke(&hi, rgba(0xFF_F8_D2, 165), 1.3, t);
+    }
+    if let Some(caret) = line((x, CARET_TOP_Y), (x, CARET_BOT_Y)) {
+        cv.stroke(&caret, rgba(0x5E_37_08, 225), 1.5, t);
+    }
 }
 
 /// 新字砸入铭牌时的金色光环、四角星火花与飞溅金色碎屑粒子。
@@ -264,6 +306,91 @@ fn draw_erase_shavings(cv: &mut Canvas, origin: (f32, f32), erase: f32, t: Trans
                 rgba(0xD8_C4_96, fade)
             };
             cv.fill(&flake, col, t);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn render_tag(tag: Tag, name: &str, font: Option<&Font>) -> crate::frame::Frame {
+        let mut cv = Canvas::new(192, 192, 1.0).unwrap();
+        let look = Look::orange();
+        draw_tag(&mut cv, &look, tag, name, font, (96.0, 96.0)).unwrap();
+        cv.into_frame()
+    }
+
+    #[test]
+    fn caret_sits_strictly_above_baseline_groove_and_blinks_when_empty_or_named() {
+        const { assert!(CARET_BOT_Y < GROOVE_Y - 1.5) };
+        // 空名时光标闪烁应产生可见差异
+        let empty_on = render_tag(
+            Tag {
+                caret_on: true,
+                ..Tag::default()
+            },
+            "",
+            None,
+        );
+        let empty_off = render_tag(
+            Tag {
+                caret_on: false,
+                ..Tag::default()
+            },
+            "",
+            None,
+        );
+        assert_ne!(
+            empty_on.rgba, empty_off.rgba,
+            "空名时光标应随 caret_on 闪动"
+        );
+
+        let Ok(font) = Font::load_system() else {
+            return;
+        };
+        // 有字时光标仍应在末尾持续闪动
+        let named_on = render_tag(
+            Tag {
+                caret_on: true,
+                ..Tag::default()
+            },
+            "团子",
+            Some(&font),
+        );
+        let named_off = render_tag(
+            Tag {
+                caret_on: false,
+                ..Tag::default()
+            },
+            "团子",
+            Some(&font),
+        );
+        assert_ne!(named_on.rgba, named_off.rgba, "有字时光标应尾随字符闪动");
+    }
+
+    #[test]
+    fn punctuation_and_mixed_names_stay_inside_plate_bounds() {
+        let Ok(font) = Font::load_system() else {
+            return;
+        };
+        let blank = render_tag(
+            Tag {
+                caret_on: false,
+                ..Tag::default()
+            },
+            "",
+            None,
+        );
+        let (l, t, r, b) = blank.opaque_bounds().unwrap();
+        for sample in ["团·子-!?", "小橘_01。", "Cat,喵~", "一二三四五六七八"] {
+            let f = render_tag(Tag::default(), sample, Some(&font));
+            let (nl, nt, nr, nb) = f.opaque_bounds().unwrap();
+            assert!(
+                nl >= l && nt >= t && nr <= r && nb <= b,
+                "{sample} 越界：({nl},{nt},{nr},{nb}) vs ({l},{t},{r},{b})"
+            );
+            assert_ne!(f.rgba, blank.rgba, "{sample} 应清晰刻在铭牌上");
         }
     }
 }
