@@ -1,4 +1,4 @@
-//! 首次开箱的原生 Win32 可聚焦输入浮窗：第三幕透明无边框铭牌 IME 焦点层、第四幕 macOS 15 Sequoia Sheet 呼叫窗。
+//! 首次开箱的原生 Win32 可聚焦输入浮窗：第三幕透明无边框铭牌 IME 焦点层、第四幕 80% 磨砂真圆角现代输入浮窗。
 //! 故意不带 `WS_EX_NOACTIVATE`，保证中文输入法与键盘焦点可用，同时不影响宠物主窗的免抢焦点特性。
 //! 句柄同步登记到原子变量，供 `focus::foreground` 排除，避免把自家输入窗记入应用时长统计。
 //! 子模块导航：布局几何 `call_layout`、控件构建与布局 `controls`、自绘与消息处理 `handlers`。
@@ -10,11 +10,17 @@ use std::{
 
 use whisker_core::geom::Point;
 use whisker_platform::onboard::{OnboardUiAction, OnboardUiMode};
-use whisker_render::frame::Frame;
+use whisker_render::{
+    frame::Frame,
+    ui::{
+        colorref,
+        controls::{CALL_INPUT_DARK, CALL_INPUT_LIGHT},
+    },
+};
 use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateSolidBrush, DEFAULT_PITCH, DeleteObject,
-    FF_DONTCARE, HBRUSH, HFONT, HGDIOBJ, OUT_DEFAULT_PRECIS,
+    CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateRoundRectRgn, CreateSolidBrush, DEFAULT_PITCH,
+    DeleteObject, FF_DONTCARE, HBRUSH, HFONT, HGDIOBJ, OUT_DEFAULT_PRECIS, SetWindowRgn,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
@@ -23,11 +29,11 @@ use windows::Win32::UI::WindowsAndMessaging::{
     DefWindowProcW, DestroyWindow, EN_CHANGE, EN_KILLFOCUS, EN_SETFOCUS, ES_AUTOHSCROLL,
     ES_PASSWORD, GA_ROOTOWNER, GetAncestor, GetWindowRect, HideCaret, IDCANCEL, IDOK,
     IsDialogMessageW, IsWindow, LWA_COLORKEY, MSG, SW_HIDE, SW_SHOWNORMAL, SWP_NOACTIVATE,
-    SWP_NOZORDER, SetForegroundWindow, SetLayeredWindowAttributes, SetWindowPos, SetWindowTextW,
-    ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT,
-    WM_CTLCOLORSTATIC, WM_DPICHANGED, WM_DRAWITEM, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_NCDESTROY,
-    WM_PAINT, WM_SETTINGCHANGE, WS_CHILD, WS_CLIPCHILDREN, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_POPUP, WS_TABSTOP, WS_VISIBLE,
+    SWP_NOZORDER, SetForegroundWindow, SetLayeredWindowAttributes, SetWindowPos, ShowWindow,
+    WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC,
+    WM_DPICHANGED, WM_DRAWITEM, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_NCDESTROY, WM_PAINT,
+    WM_SETTINGCHANGE, WS_CHILD, WS_CLIPCHILDREN, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_POPUP, WS_TABSTOP, WS_VISIBLE,
 };
 use windows::core::{PCWSTR, w};
 
@@ -35,7 +41,7 @@ use crate::{
     to_wide,
     ui::{
         UiBrushes, UiFonts, apply_fonts_to_tree, apply_window_chrome, clamp_to_work, dpi_for_point,
-        fonts, init_common_controls, outer_size_for_client, scale_dpi, set_child_font, theme,
+        fonts, init_common_controls, invalidate_logical, outer_size_for_client, scale_dpi, theme,
         work_area_for_point,
     },
 };
@@ -43,12 +49,15 @@ use crate::{
 mod call_layout;
 mod controls;
 mod handlers;
-use call_layout::{CALL_H_CUSTOM, CALL_H_PRESET, CALL_W, NAME_H, NAME_W};
-use controls::{build_children, set_text};
+use call_layout::{
+    CALL_CORNER_RADIUS, CALL_H_CUSTOM, CALL_H_PRESET, CALL_W, NAME_H, NAME_W, call_footer,
+    nameplate_shows_hint,
+};
+use controls::build_children;
 use handlers::wnd_proc;
 
 const CLASS_NAME: PCWSTR = w!("VooCatOnboardInputWindow");
-/// 无边框浮窗样式：第三幕配合色键透明露出鱼形铭牌，第四幕配合 DWM 圆角与毛玻璃背板。
+/// 无边框浮窗样式：第三幕配合色键透明露出鱼形铭牌，第四幕配合真圆角裁切与 80% 磨砂背板。
 const WIN_STYLE: WINDOW_STYLE = WINDOW_STYLE(WS_POPUP.0 | WS_CLIPCHILDREN.0);
 /// 第三幕透明抠像色键（品红 RGB(255, 0, 255) -> COLORREF 0x00FF00FF）。
 const NAMEPLATE_COLOR_KEY: u32 = 0x00FF_00FF;
@@ -99,7 +108,36 @@ impl Drop for ColorKeyBrush {
     }
 }
 
-/// 第四幕 Sheet 主标题专用 17px Semibold 字体，随结构体释放自动销毁。
+/// 第四幕输入框专属纯色画刷，与 `render_frosted_call_bg` 的圆角输入框内部填色字节级一致。
+struct CallInputBrush(HBRUSH);
+
+impl CallInputBrush {
+    fn current_rgba() -> [u8; 4] {
+        if theme::is_dark() {
+            CALL_INPUT_DARK
+        } else {
+            CALL_INPUT_LIGHT
+        }
+    }
+
+    fn new() -> Self {
+        // SAFETY: 创建独占纯色画刷用于第四幕输入框 `WM_CTLCOLOREDIT`，析构时释放。
+        Self(unsafe { CreateSolidBrush(COLORREF(colorref(Self::current_rgba()))) })
+    }
+}
+
+impl Drop for CallInputBrush {
+    fn drop(&mut self) {
+        if !self.0.is_invalid() {
+            // SAFETY: 句柄归本结构体独占。
+            unsafe {
+                let _ = DeleteObject(HGDIOBJ(self.0.0));
+            }
+        }
+    }
+}
+
+/// 第四幕现代悬浮卡微标题专用 15px Semibold 字体，随结构体释放自动销毁。
 struct TitleFont(HFONT);
 
 impl TitleFont {
@@ -109,7 +147,7 @@ impl TitleFont {
         let h = unsafe {
             crate::create_font(
                 &face,
-                -scale_dpi(17, dpi),
+                -scale_dpi(15, dpi),
                 600,
                 OUT_DEFAULT_PRECIS,
                 CLIP_DEFAULT_PRECIS,
@@ -132,35 +170,46 @@ impl Drop for TitleFont {
     }
 }
 
+/// 为第四幕窗口施加真圆角区域裁切，确保 Windows 10/11 下四角干净圆润不露硬直角。
+pub(super) unsafe fn apply_call_round_region(hwnd: HWND, ow: i32, oh: i32, dpi: i32) {
+    if hwnd.is_invalid() || ow <= 0 || oh <= 0 {
+        return;
+    }
+    let dia = scale_dpi(CALL_CORNER_RADIUS, dpi).max(2) * 2;
+    // SAFETY: `SetWindowRgn` 成功后系统接管 `rgn` 生命周期；失败时立即释放防止 GDI 泄漏。
+    unsafe {
+        let rgn = CreateRoundRectRgn(0, 0, ow + 1, oh + 1, dia, dia);
+        if !rgn.is_invalid() && SetWindowRgn(hwnd, Some(rgn), true) == 0 {
+            let _ = DeleteObject(HGDIOBJ(rgn.0));
+        }
+    }
+}
+
 struct OnboardWindow {
     hwnd: HWND,
     dpi: i32,
     fonts: UiFonts,
     title_font: TitleFont,
     brushes: UiBrushes,
+    call_input_brush: CallInputBrush,
     key_brush: ColorKeyBrush,
     backdrop: Option<Frame>,
+    last_call_frame: Option<Frame>,
     kind: ActiveKind,
     custom: bool,
     focused_id: i32,
     last_hint: String,
     last_busy: bool,
     last_ask_keep: bool,
-    hint_label: HWND,
     // Act 3
     name_edit: HWND,
     name_ok: HWND,
     name_skip: HWND,
     // Act 4
-    title_label: HWND,
-    subtitle_label: HWND,
     planet_seg: HWND,
     console_btn: HWND,
-    key_label: HWND,
     key_edit: HWND,
-    url_label: HWND,
     url_edit: HWND,
-    model_label: HWND,
     model_edit: HWND,
     call_btn: HWND,
     keep_btn: HWND,
@@ -213,7 +262,8 @@ pub(crate) fn refresh_appearance(font_changed: bool) {
             return None;
         }
         w.brushes = UiBrushes::new();
-        w.backdrop = None;
+        w.call_input_brush = CallInputBrush::new();
+        w.last_call_frame = None;
         let swap = font_changed.then(|| {
             let old_h = w.fonts.handles();
             let next = UiFonts::new(w.dpi);
@@ -224,8 +274,6 @@ pub(crate) fn refresh_appearance(font_changed: bool) {
                 old_h,
                 new_h,
                 old_title,
-                w.title_label,
-                w.title_font.0,
             )
         });
         Some((w.hwnd, w.dpi, swap))
@@ -235,9 +283,8 @@ pub(crate) fn refresh_appearance(font_changed: bool) {
     };
     // SAFETY: 借用已释放，句柄为当前 UI 线程开箱输入窗。
     unsafe {
-        if let Some((old_fonts, old_h, new_h, old_title, title_label, new_title_h)) = swap {
+        if let Some((old_fonts, old_h, new_h, old_title)) = swap {
             apply_fonts_to_tree(hwnd, old_h, new_h, dpi);
-            set_child_font(title_label, new_title_h);
             drop(old_fonts);
             drop(old_title);
         }
@@ -316,29 +363,14 @@ pub fn destroy() {
     }
 }
 
-/// 按内核期望模式同步开箱输入窗（隐藏、第三幕透明铭牌取名层或第四幕 macOS 15 呼叫 Sheet）。
+/// 按内核期望模式同步开箱输入窗（隐藏、第三幕透明铭牌取名层或第四幕 80% 磨砂现代呼叫浮窗）。
 pub fn sync(mode: &OnboardUiMode) {
     match mode {
         OnboardUiMode::Hidden => destroy(),
         OnboardUiMode::Nameplate { hint, anchor } => {
             ensure_window(ActiveKind::Nameplate, *anchor);
-            let show_hint = !hint.is_empty() && hint != "点铭牌开始刻";
-            let target = with_window_mut(|w| {
-                if w.last_hint == *hint {
-                    None
-                } else {
-                    w.last_hint.clone_from(hint);
-                    Some(w.hint_label)
-                }
-            })
-            .flatten();
-            if let Some(label) = target {
-                set_text(label, if show_hint { hint } else { "" });
-                // SAFETY: 仅在出现校验警告时展示窄提示条，常态保持隐藏以免遮挡铭牌。
-                unsafe {
-                    let _ = ShowWindow(label, if show_hint { SW_SHOWNORMAL } else { SW_HIDE });
-                }
-            }
+            // 第三幕所有提示语均已由小猫头上卡通气泡承载，铭牌下方永不显示方形原生文字框。
+            let _ = nameplate_shows_hint(hint);
         }
         OnboardUiMode::Call {
             busy,
@@ -348,9 +380,9 @@ pub fn sync(mode: &OnboardUiMode) {
         } => {
             ensure_window(ActiveKind::Call, *anchor);
             let delta = with_window_mut(|w| {
-                let hint_h = if w.last_hint != *hint {
+                let hint_dirty = if w.last_hint != *hint {
                     w.last_hint.clone_from(hint);
-                    Some(w.hint_label)
+                    Some((w.hwnd, w.dpi, call_footer(w.custom).hint))
                 } else {
                     None
                 };
@@ -361,11 +393,12 @@ pub fn sync(mode: &OnboardUiMode) {
                 } else {
                     None
                 };
-                (hint_h, btns)
+                (hint_dirty, btns)
             });
-            if let Some((hint_h, btns)) = delta {
-                if let Some(label) = hint_h {
-                    set_text(label, hint);
+            if let Some((hint_dirty, btns)) = delta {
+                if let Some((hwnd, dpi, r)) = hint_dirty {
+                    // SAFETY: 状态提示由 `WM_PAINT` 直接绘制在 80% 磨砂画布上，局部失效即可无闪烁更新。
+                    unsafe { invalidate_logical(hwnd, dpi, r.x, r.y, r.w, r.h) };
                 }
                 if let Some((call_btn, keep_btn)) = btns {
                     // SAFETY: 控件句柄有效且无 RefCell 借用跨越 Win32 调用。
@@ -490,6 +523,7 @@ fn create_window(kind: ActiveKind, anchor: Point) -> Option<OnboardWindow> {
             }
             ActiveKind::Call => {
                 apply_window_chrome(hwnd);
+                apply_call_round_region(hwnd, ow, oh, dpi);
                 theme::capture_blurred_backdrop(hwnd, dpi)
             }
         };
@@ -499,27 +533,23 @@ fn create_window(kind: ActiveKind, anchor: Point) -> Option<OnboardWindow> {
             fonts: UiFonts::new(dpi),
             title_font: TitleFont::new(dpi),
             brushes: UiBrushes::new(),
+            call_input_brush: CallInputBrush::new(),
             key_brush: ColorKeyBrush::new(),
             backdrop,
+            last_call_frame: None,
             kind,
             custom: false,
             focused_id: 0,
             last_hint: String::new(),
             last_busy: false,
             last_ask_keep: false,
-            hint_label: HWND::default(),
             name_edit: HWND::default(),
             name_ok: HWND::default(),
             name_skip: HWND::default(),
-            title_label: HWND::default(),
-            subtitle_label: HWND::default(),
             planet_seg: HWND::default(),
             console_btn: HWND::default(),
-            key_label: HWND::default(),
             key_edit: HWND::default(),
-            url_label: HWND::default(),
             url_edit: HWND::default(),
-            model_label: HWND::default(),
             model_edit: HWND::default(),
             call_btn: HWND::default(),
             keep_btn: HWND::default(),

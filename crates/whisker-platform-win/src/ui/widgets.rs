@@ -42,11 +42,25 @@ const CARTOON_INK: [u8; 4] = [74, 44, 29, 255];
 /// 控件外观种类（语义底色在绘制时按当前主题解析，用于抗锯齿边缘融合）。
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum WidgetKind {
-    Push { kind: ButtonKind, bg: SurfaceRole },
-    Toggle { align: ToggleAlign, bg: SurfaceRole },
-    Checkbox { bg: SurfaceRole },
-    Cartoon { primary: bool, color_key: [u8; 4] },
-    Link { bg: SurfaceRole },
+    Push {
+        kind: ButtonKind,
+        bg: SurfaceRole,
+    },
+    Toggle {
+        align: ToggleAlign,
+        bg: SurfaceRole,
+    },
+    Checkbox {
+        bg: SurfaceRole,
+    },
+    Cartoon {
+        primary: bool,
+        color_key: [u8; 4],
+    },
+    /// 纯文字蓝色链接；`bg = None` 时由父窗口先行贴入磨砂背板切片以透出 80% 模糊底。
+    Link {
+        bg: Option<SurfaceRole>,
+    },
 }
 
 struct CtrlVisual {
@@ -273,11 +287,13 @@ pub(crate) unsafe fn draw_owner_item(dis: &DRAWITEMSTRUCT, dpi: i32) -> bool {
             )
         }
         WidgetKind::Link { bg } => {
-            let brush = unsafe { CreateSolidBrush(COLORREF(colorref(bg.color(t)))) };
-            if !brush.is_invalid() {
-                unsafe {
-                    let _ = FillRect(dis.hDC, &dis.rcItem, brush);
-                    let _ = DeleteObject(HGDIOBJ(brush.0));
+            if let Some(role) = bg {
+                let brush = unsafe { CreateSolidBrush(COLORREF(colorref(role.color(t)))) };
+                if !brush.is_invalid() {
+                    unsafe {
+                        let _ = FillRect(dis.hDC, &dis.rcItem, brush);
+                        let _ = DeleteObject(HGDIOBJ(brush.0));
+                    }
                 }
             }
             underline_link = state.hovered && !state.disabled;

@@ -1,24 +1,30 @@
 //! 首次开箱输入浮窗的面板绘制、焦点环、DPI 切换与命令消息处理。
 
-use whisker_render::ui::controls::render_macos_sheet_bg;
+use whisker_render::ui::{colorref, controls::render_frosted_call_bg};
+use windows::Win32::Foundation::POINT;
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, EndPaint, FillRect, HDC, InvalidateRect, PAINTSTRUCT, SetBkColor, SetTextColor,
+    BeginPaint, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DrawTextW,
+    EndPaint, FillRect, HDC, HFONT, HGDIOBJ, InvalidateRect, PAINTSTRUCT, ScreenToClient,
+    SelectObject, SetBkColor, SetBkMode, SetTextColor, TRANSPARENT,
 };
 use windows::Win32::UI::Controls::DRAWITEMSTRUCT;
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetFocus};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
     CallWindowProcW, GWLP_WNDPROC, GetClientRect, GetWindowLongPtrW, HTCAPTION, HideCaret,
-    SendMessageW, SetWindowLongPtrW, WM_CHAR, WM_EXITSIZEMOVE, WM_IME_COMPOSITION,
-    WM_IME_ENDCOMPOSITION, WM_KEYDOWN, WM_MOVE, WM_NCLBUTTONDOWN, WM_SETFOCUS, WNDPROC,
+    SW_SHOWNOACTIVATE, SendMessageW, SetWindowLongPtrW, WM_CHAR, WM_EXITSIZEMOVE,
+    WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION, WM_KEYDOWN, WM_NCLBUTTONDOWN, WM_SETFOCUS, WNDPROC,
 };
 
 use crate::ui::{
-    DM_GETDEFID, blit_frame, ctlcolor_edit, ctlcolor_static, def_id_result, dpi_scale,
-    invalidate_logical, segmented, theme, widgets,
+    DM_GETDEFID, blit_frame, ctlcolor_static, def_id_result, dpi_scale, invalidate_logical,
+    segmented, theme, widgets,
 };
 
-use super::call_layout::{CALL_BADGE, KEY_INPUT, MODEL_INPUT, Rect2, URL_INPUT};
+use super::call_layout::{
+    CALL_CORNER_RADIUS, CALL_INPUT_RADIUS, CALL_SPARK, CALL_TITLE, KEY_INPUT, MODEL_INPUT, Rect2,
+    URL_INPUT, call_footer,
+};
 use super::controls::{FontHandles, apply_layout, show_custom_fields, snapshot_handles};
 use super::*;
 
@@ -131,51 +137,124 @@ fn input_rect_for_id(id: i32) -> Option<Rect2> {
     }
 }
 
-unsafe fn paint_window(hwnd: HWND) {
-    let _ = with_window(|w| match w.kind {
-        ActiveKind::Nameplate => {
-            // 第三幕整窗填充透明色键，让下层 pet-art 鱼形铭牌与敲击火花无遮挡透出。
-            let mut ps = PAINTSTRUCT::default();
-            let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
-            let mut rc = RECT::default();
-            if !hdc.is_invalid() && unsafe { GetClientRect(hwnd, &mut rc).is_ok() } {
-                unsafe {
-                    let _ = FillRect(hdc, &rc, w.key_brush.0);
-                }
+unsafe fn draw_canvas_text(hdc: HDC, dpi: i32, r: Rect2, font: HFONT, color: [u8; 4], text: &str) {
+    if text.is_empty() {
+        return;
+    }
+    let mut wide: Vec<u16> = text.encode_utf16().collect();
+    let mut rc = RECT {
+        left: scale_dpi(r.x, dpi),
+        top: scale_dpi(r.y, dpi),
+        right: scale_dpi(r.x + r.w, dpi),
+        bottom: scale_dpi(r.y + r.h, dpi),
+    };
+    // SAFETY: `hdc` 处于当前 `BeginPaint`/`EndPaint` 期间，字体句柄在调用前还原。
+    unsafe {
+        let old = if !font.is_invalid() {
+            SelectObject(hdc, HGDIOBJ(font.0))
+        } else {
+            HGDIOBJ::default()
+        };
+        SetBkMode(hdc, TRANSPARENT);
+        SetTextColor(hdc, COLORREF(colorref(color)));
+        let _ = DrawTextW(
+            hdc,
+            &mut wide,
+            &mut rc,
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS,
+        );
+        if !old.is_invalid() {
+            SelectObject(hdc, old);
+        }
+    }
+}
+
+/// 将父窗口已渲染的 80% 磨砂背板精确切片贴到子控件 DC，避免纯文字链接出现不透明矩形块。
+unsafe fn blit_child_backdrop_slice(parent: HWND, child: HWND, hdc: HDC, frame: &Frame, rc: RECT) {
+    let pw = rc.right.saturating_sub(rc.left).max(0) as u32;
+    let ph = rc.bottom.saturating_sub(rc.top).max(0) as u32;
+    if pw == 0 || ph == 0 {
+        return;
+    }
+    let mut wr = RECT::default();
+    if unsafe { GetWindowRect(child, &mut wr).is_err() } {
+        return;
+    }
+    let mut pt = POINT {
+        x: wr.left,
+        y: wr.top,
+    };
+    if !unsafe { ScreenToClient(parent, &mut pt).as_bool() } {
+        return;
+    }
+    let mut slice = Frame::empty(pw, ph);
+    for row in 0..ph {
+        let sy = pt.y.saturating_add(row as i32);
+        if sy < 0 || sy as u32 >= frame.height {
+            continue;
+        }
+        let src_row = sy as usize * frame.width as usize;
+        let dst_row = row as usize * pw as usize;
+        for col in 0..pw {
+            let sx = pt.x.saturating_add(col as i32);
+            if sx < 0 || sx as u32 >= frame.width {
+                continue;
             }
-            unsafe {
-                let _ = EndPaint(hwnd, &ps);
+            let si = (src_row + sx as usize) * 4;
+            let di = (dst_row + col as usize) * 4;
+            slice.rgba[di..di + 4].copy_from_slice(&frame.rgba[si..si + 4]);
+        }
+    }
+    unsafe { blit_frame(hdc, rc.left, rc.top, &slice) };
+}
+
+unsafe fn paint_window(hwnd: HWND) {
+    let _ = with_window_mut(|w| {
+        let mut ps = PAINTSTRUCT::default();
+        let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
+        let mut rc = RECT::default();
+        if !hdc.is_invalid() && unsafe { GetClientRect(hwnd, &mut rc).is_ok() } {
+            match w.kind {
+                ActiveKind::Nameplate => unsafe {
+                    // 第三幕整窗填充透明色键，让下层 pet-art 鱼形铭牌与敲击火花无遮挡透出。
+                    let _ = FillRect(hdc, &rc, w.key_brush.0);
+                },
+                ActiveKind::Call => {
+                    let mut inputs = vec![KEY_INPUT.to_input(w.focused_id == ID_KEY_EDIT)];
+                    if w.custom {
+                        inputs.push(URL_INPUT.to_input(w.focused_id == ID_URL_EDIT));
+                        inputs.push(MODEL_INPUT.to_input(w.focused_id == ID_MODEL_EDIT));
+                    }
+                    let pw = rc.right.saturating_sub(rc.left).max(0) as u32;
+                    let ph = rc.bottom.saturating_sub(rc.top).max(0) as u32;
+                    let t = theme::current();
+                    if let Some(f) = render_frosted_call_bg(
+                        pw,
+                        ph,
+                        dpi_scale(w.dpi),
+                        t,
+                        &inputs,
+                        CALL_CORNER_RADIUS as f32,
+                        CALL_INPUT_RADIUS,
+                        CALL_SPARK,
+                        w.backdrop.as_ref(),
+                    ) {
+                        unsafe { blit_frame(hdc, 0, 0, &f) };
+                        w.last_call_frame = Some(f);
+                    }
+                    let (dpi, title_f, cap_f) = (w.dpi, w.title_font.0, w.fonts.caption);
+                    unsafe {
+                        draw_canvas_text(hdc, dpi, CALL_TITLE, title_f, t.text_primary, "呼叫喵星");
+                        if !w.last_hint.is_empty() {
+                            let hr = call_footer(w.custom).hint;
+                            draw_canvas_text(hdc, dpi, hr, cap_f, t.text_secondary, &w.last_hint);
+                        }
+                    }
+                }
             }
         }
-        ActiveKind::Call => {
-            let mut inputs = vec![KEY_INPUT.to_input(w.focused_id == ID_KEY_EDIT)];
-            if w.custom {
-                inputs.push(URL_INPUT.to_input(w.focused_id == ID_URL_EDIT));
-                inputs.push(MODEL_INPUT.to_input(w.focused_id == ID_MODEL_EDIT));
-            }
-            let mut ps = PAINTSTRUCT::default();
-            let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
-            let mut rc = RECT::default();
-            if !hdc.is_invalid() && unsafe { GetClientRect(hwnd, &mut rc).is_ok() } {
-                let (pw, ph) = (
-                    rc.right.saturating_sub(rc.left).max(0) as u32,
-                    rc.bottom.saturating_sub(rc.top).max(0) as u32,
-                );
-                if let Some(f) = render_macos_sheet_bg(
-                    pw,
-                    ph,
-                    dpi_scale(w.dpi),
-                    theme::current(),
-                    &inputs,
-                    CALL_BADGE,
-                    w.backdrop.as_ref(),
-                ) {
-                    unsafe { blit_frame(hdc, 0, 0, &f) };
-                }
-            }
-            unsafe {
-                let _ = EndPaint(hwnd, &ps);
-            }
+        unsafe {
+            let _ = EndPaint(hwnd, &ps);
         }
     });
 }
@@ -206,7 +285,7 @@ unsafe fn handle_focus_click(hwnd: HWND, lparam: LPARAM) {
             let _ = SetFocus(Some(edit));
         },
         Some((None, true)) => {
-            // 第四幕 Sheet 空白与标题区域支持直接拖动微调位置。
+            // 第四幕 80% 磨砂浮窗空白与标题区域支持直接拖动微调位置。
             unsafe {
                 let _ = ReleaseCapture();
                 SendMessageW(
@@ -228,14 +307,13 @@ unsafe fn handle_dpi_changed(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) {
     let next_fonts = UiFonts::new(new_dpi);
     let next_title = TitleFont::new(new_dpi);
     let font_handles = FontHandles {
-        title: next_title.0,
         body: next_fonts.body,
         semibold: next_fonts.semibold,
-        caption: next_fonts.caption,
     };
     let Some((handles, old_fonts, old_title)) = with_window_mut(|w| {
         w.dpi = new_dpi;
         w.backdrop = None;
+        w.last_call_frame = None;
         let old_f = std::mem::replace(&mut w.fonts, next_fonts);
         let old_t = std::mem::replace(&mut w.title_font, next_title);
         (snapshot_handles(w), old_f, old_t)
@@ -260,8 +338,30 @@ unsafe fn handle_dpi_changed(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) {
         );
         if handles.kind == ActiveKind::Call {
             theme::apply_window_chrome(hwnd);
+            apply_call_round_region(hwnd, ow, oh, new_dpi);
         }
         theme::apply_tree_control_themes(hwnd);
+        let _ = InvalidateRect(Some(hwnd), None, false);
+    }
+}
+
+/// 第四幕拖动或尺寸变更结束后短暂隐身重截背后桌面，刷新 80% 真实高斯模糊背板。
+unsafe fn refresh_call_backdrop(hwnd: HWND) {
+    let Some(dpi) = with_window(|w| (w.kind == ActiveKind::Call).then_some(w.dpi)).flatten() else {
+        return;
+    };
+    // SAFETY: 短暂隐藏当前无边框浮窗截取背后桌面后立即免抢焦点恢复显示。
+    let fresh = unsafe {
+        let _ = ShowWindow(hwnd, SW_HIDE);
+        let cap = theme::capture_blurred_backdrop(hwnd, dpi);
+        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        cap
+    };
+    let _ = with_window_mut(|w| {
+        w.backdrop = fresh;
+        w.last_call_frame = None;
+    });
+    unsafe {
         let _ = InvalidateRect(Some(hwnd), None, false);
     }
 }
@@ -280,8 +380,19 @@ pub(super) unsafe extern "system" fn wnd_proc(
         }
         DM_GETDEFID => def_id_result(IDOK.0),
         WM_DRAWITEM if lparam.0 != 0 => {
-            let dpi = with_window(|w| w.dpi).unwrap_or(96);
             let dis = unsafe { &*(lparam.0 as *const DRAWITEMSTRUCT) };
+            let dpi = with_window(|w| {
+                if w.kind == ActiveKind::Call
+                    && dis.hwndItem == w.console_btn
+                    && let Some(ref frame) = w.last_call_frame
+                {
+                    unsafe {
+                        blit_child_backdrop_slice(hwnd, dis.hwndItem, dis.hDC, frame, dis.rcItem);
+                    }
+                }
+                w.dpi
+            })
+            .unwrap_or(96);
             if unsafe { widgets::draw_owner_item(dis, dpi) } {
                 LRESULT(1)
             } else {
@@ -290,17 +401,8 @@ pub(super) unsafe extern "system" fn wnd_proc(
         }
         WM_CTLCOLORSTATIC => {
             let hdc = HDC(wparam.0 as *mut core::ffi::c_void);
-            let ctrl = HWND(lparam.0 as *mut core::ffi::c_void);
             let t = theme::current();
-            let style = with_window(|w| {
-                let fg = if ctrl == w.hint_label || ctrl == w.subtitle_label {
-                    t.text_secondary
-                } else {
-                    t.text_primary
-                };
-                (fg, t.window_bg, w.brushes.window_bg)
-            });
-            style
+            with_window(|w| (t.text_primary, t.window_bg, w.brushes.window_bg))
                 .map(|(fg, bg, br)| unsafe { ctlcolor_static(hdc, fg, bg, br) })
                 .unwrap_or_else(|| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
         }
@@ -316,7 +418,13 @@ pub(super) unsafe extern "system" fn wnd_proc(
                     }
                     LRESULT(w.key_brush.0.0 as isize)
                 } else {
-                    unsafe { ctlcolor_edit(hdc, ctrl, &w.brushes) }
+                    // 第四幕输入框底色与 `render_frosted_call_bg` 圆角内部填充 100% 字节级一致。
+                    let t = theme::current();
+                    unsafe {
+                        SetTextColor(hdc, COLORREF(colorref(t.text_primary)));
+                        SetBkColor(hdc, COLORREF(colorref(CallInputBrush::current_rgba())));
+                    }
+                    LRESULT(w.call_input_brush.0.0 as isize)
                 }
             })
             .unwrap_or_else(|| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
@@ -339,13 +447,8 @@ pub(super) unsafe extern "system" fn wnd_proc(
             handle_command(hwnd, id, code);
             LRESULT(0)
         }
-        WM_MOVE | WM_EXITSIZEMOVE => {
-            if with_window_mut(|w| w.backdrop.take().is_some()).unwrap_or(false) {
-                // SAFETY: 窗口移动或调整尺寸后旧模糊背板已失效，标记异步重绘。
-                unsafe {
-                    let _ = InvalidateRect(Some(hwnd), None, false);
-                }
-            }
+        WM_EXITSIZEMOVE => {
+            unsafe { refresh_call_backdrop(hwnd) };
             unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }
         WM_CLOSE => {
@@ -462,6 +565,7 @@ fn handle_planet_change(hwnd: HWND) {
         } else {
             w.custom = custom;
             w.backdrop = None;
+            w.last_call_frame = None;
             Some((w.dpi, snapshot_handles(w)))
         }
     })
@@ -470,12 +574,7 @@ fn handle_planet_change(hwnd: HWND) {
         unsafe {
             show_custom_fields(
                 handles.console_btn,
-                [
-                    handles.url_label,
-                    handles.url_edit,
-                    handles.model_label,
-                    handles.model_edit,
-                ],
+                [handles.url_edit, handles.model_edit],
                 custom,
             );
             apply_layout(&handles, dpi, None);
@@ -487,7 +586,8 @@ fn handle_planet_change(hwnd: HWND) {
             let work = work_area_for_point(wr.left, wr.bottom);
             let (nx, ny) = clamp_to_work(wr.left, wr.bottom.saturating_sub(oh), ow, oh, work);
             let _ = SetWindowPos(hwnd, None, nx, ny, ow, oh, SWP_NOZORDER | SWP_NOACTIVATE);
-            let _ = InvalidateRect(Some(hwnd), None, false);
+            apply_call_round_region(hwnd, ow, oh, dpi);
+            refresh_call_backdrop(hwnd);
         }
     }
 }
