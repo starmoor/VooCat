@@ -234,6 +234,7 @@ fn app_with_window(inbox: Vec<UiEvent>) -> (App, Receiver<ControlRequest>, Rc<Sc
 
 struct MockSettingsPlatform {
     autostart: AtomicBool,
+    focus_calls: std::sync::atomic::AtomicUsize,
     patch: std::sync::Mutex<Option<whisker_platform::settings::SettingsPatch>>,
 }
 
@@ -305,6 +306,9 @@ impl Platform for MockSettingsPlatform {
     ) -> io::Result<Option<whisker_platform::settings::SettingsPatch>> {
         Ok(self.patch.lock().unwrap().take())
     }
+    fn focus_onboard_nameplate(&self) {
+        self.focus_calls.fetch_add(1, Ordering::Relaxed);
+    }
 }
 
 #[test]
@@ -354,6 +358,7 @@ fn tray_menu_quit_exits_and_settings_dialog_applies_patch() {
     };
     let platform = Arc::new(MockSettingsPlatform {
         autostart: AtomicBool::new(false),
+        focus_calls: std::sync::atomic::AtomicUsize::new(0),
         patch: std::sync::Mutex::new(Some(patch)),
     });
     let (mut app_cfg, rx_cfg, _script_cfg) = app_with_window(vec![UiEvent::OpenSettings]);
@@ -548,4 +553,34 @@ fn settings_dialog_renames_cat_and_deletes_instances_safely() {
     assert!(app_r10.world.is_departing());
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn nameplate_click_refocuses_and_accepts_punctuation() {
+    let platform = Arc::new(MockSettingsPlatform {
+        autostart: AtomicBool::new(false),
+        focus_calls: std::sync::atomic::AtomicUsize::new(0),
+        patch: std::sync::Mutex::new(None),
+    });
+    let (mut app, rx, script) = app_with_window(vec![]);
+    app.platform = platform.clone();
+    let now = app.clock.mono();
+    app.feed(vec![Event::OnboardStart {
+        act: whisker_core::onboard::OnboardAct::Nameplate,
+        replay: false,
+        name: String::new(),
+        now,
+    }])
+    .unwrap();
+    script
+        .inbox
+        .borrow_mut()
+        .push_back(UiEvent::LeftDown { x: 96, y: 60 });
+    let mut tick = None;
+    app.step(&rx, &mut tick).unwrap();
+    assert_eq!(platform.focus_calls.load(Ordering::Relaxed), 1);
+
+    // 标点符号与中英文混排均能通过铭牌校验并同步给内核状态机。
+    app.submit_onboard_name("小·猫-1!", false).unwrap();
+    assert_eq!(app.world.onboard_ui().unwrap().name_text, "小·猫-1!");
 }

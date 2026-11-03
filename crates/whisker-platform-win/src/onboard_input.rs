@@ -224,6 +224,35 @@ pub fn drain_actions() -> Vec<OnboardUiAction> {
         .unwrap_or_default()
 }
 
+/// 第三幕铭牌输入窗口拉到前台并把键盘焦点与光标（置于文本末尾）切回 `name_edit`。
+pub fn focus_nameplate() {
+    const EM_SETSEL_MSG: u32 = 0x00B1;
+    let target = with_window(|w| {
+        (w.kind == ActiveKind::Nameplate && !w.hwnd.is_invalid() && !w.name_edit.is_invalid())
+            .then_some((w.hwnd, w.name_edit))
+    })
+    .flatten();
+    let Some((hwnd, edit)) = target else {
+        return;
+    };
+    // SAFETY: 句柄均由当前 UI 线程创建并确认有效，调用前已释放 RefCell 借用。
+    unsafe {
+        if !IsWindow(Some(hwnd)).as_bool() || !IsWindow(Some(edit)).as_bool() {
+            return;
+        }
+        let _ = SetForegroundWindow(hwnd);
+        let _ = SetFocus(Some(edit));
+        let len =
+            windows::Win32::UI::WindowsAndMessaging::GetWindowTextLengthW(edit).max(0) as usize;
+        windows::Win32::UI::WindowsAndMessaging::SendMessageW(
+            edit,
+            EM_SETSEL_MSG,
+            Some(WPARAM(len)),
+            Some(LPARAM(len as isize)),
+        );
+    }
+}
+
 /// 销毁开箱输入窗及关联字体/画刷资源（在宠物主窗关闭时调用）。
 pub fn destroy() {
     let old = WINDOW

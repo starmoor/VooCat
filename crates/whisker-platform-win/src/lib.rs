@@ -2,6 +2,7 @@
 //! 非 Windows 目标上整个 crate 为空，靠 cfg 隔离。
 #![cfg(windows)]
 
+mod audio;
 mod autostart;
 mod capture;
 mod chat_input;

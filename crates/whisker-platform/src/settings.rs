@@ -104,19 +104,25 @@ impl std::fmt::Debug for SettingsPatch {
     }
 }
 
-/// 设置面板扩展会话数据（猫名读写与删除实例请求），由运行时在打开前注入、关闭后取回，
+/// 设置面板扩展会话数据（猫名读写、按实例改名与删除实例请求），由运行时在打开前注入、关闭后取回，
 /// 保持 `SettingsView` / `SettingsPatch` 既有字段签名向后兼容。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct SettingsExtras {
     pub cat_name: String,
     pub new_cat_name: Option<String>,
     pub delete_instance_ids: Vec<String>,
+    /// 打开面板前由运行时注入的各实例当前猫名 `(instance_id, cat_name)`。
+    pub instance_names: Vec<(String, String)>,
+    /// 面板内在「实例管理」点「改名」后登记的 `(instance_id, new_cat_name)`。
+    pub renamed_instances: Vec<(String, String)>,
 }
 
 static SESSION_EXTRAS: std::sync::Mutex<SettingsExtras> = std::sync::Mutex::new(SettingsExtras {
     cat_name: String::new(),
     new_cat_name: None,
     delete_instance_ids: Vec::new(),
+    instance_names: Vec::new(),
+    renamed_instances: Vec::new(),
 });
 
 /// 打开设置面板前由运行时注入当前猫名并清空上一轮遗留扩展项。
@@ -126,7 +132,62 @@ pub fn begin_session(cat_name: String) {
             cat_name,
             new_cat_name: None,
             delete_instance_ids: Vec::new(),
+            instance_names: Vec::new(),
+            renamed_instances: Vec::new(),
         };
+    }
+}
+
+/// 打开设置面板前由运行时注入全部已知实例的当前猫名列表。
+pub fn set_instance_names(names: Vec<(String, String)>) {
+    if let Ok(mut guard) = SESSION_EXTRAS.lock() {
+        guard.instance_names = names;
+    }
+}
+
+/// 供平台设置面板读取指定实例的当前猫名。
+pub fn instance_cat_name(id: &str) -> Option<String> {
+    SESSION_EXTRAS.lock().ok().and_then(|g| {
+        g.instance_names
+            .iter()
+            .find(|(inst_id, _)| inst_id == id)
+            .map(|(_, name)| name.clone())
+    })
+}
+
+/// 供平台设置面板在「实例管理」改名后同步更新缓存并登记待运行时热更新的改名记录。
+pub fn set_instance_cat_name(id: String, name: String) {
+    if let Ok(mut guard) = SESSION_EXTRAS.lock() {
+        if let Some((_, existing)) = guard.instance_names.iter_mut().find(|(k, _)| *k == id) {
+            *existing = name.clone();
+        } else {
+            guard.instance_names.push((id.clone(), name.clone()));
+        }
+        if let Some((_, existing)) = guard.renamed_instances.iter_mut().find(|(k, _)| *k == id) {
+            *existing = name;
+        } else {
+            guard.renamed_instances.push((id, name));
+        }
+    }
+}
+
+/// 格式化「实例管理」列表项：`猫名 (实例ID) [当前/运行中/未运行]`，无猫名时回退 `实例ID [状态]`。
+pub fn format_instance_row(
+    id: &str,
+    cat_name: Option<&str>,
+    running: bool,
+    is_self: bool,
+) -> String {
+    let state = if is_self {
+        "当前"
+    } else if running {
+        "运行中"
+    } else {
+        "未运行"
+    };
+    match cat_name.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(name) => format!("{name} ({id}) [{state}]"),
+        None => format!("{id} [{state}]"),
     }
 }
 
@@ -169,7 +230,11 @@ mod tests {
     #[test]
     fn settings_extras_session_roundtrip() {
         begin_session("小胖".into());
+        set_instance_names(vec![("cat-1".into(), "小胖".into())]);
         assert_eq!(current_cat_name(), "小胖");
+        assert_eq!(instance_cat_name("cat-1").as_deref(), Some("小胖"));
+        set_instance_cat_name("cat-1".into(), "团子".into());
+        set_instance_cat_name("cat-2".into(), "橘子".into());
         set_new_cat_name(Some("团子".into()));
         push_delete_instance("cat-2".into());
         push_delete_instance("cat-2".into());
@@ -177,6 +242,33 @@ mod tests {
         assert_eq!(taken.cat_name, "小胖");
         assert_eq!(taken.new_cat_name.as_deref(), Some("团子"));
         assert_eq!(taken.delete_instance_ids, vec!["cat-2".to_string()]);
+        assert_eq!(
+            taken.renamed_instances,
+            vec![
+                ("cat-1".to_string(), "团子".to_string()),
+                ("cat-2".to_string(), "橘子".to_string()),
+            ]
+        );
         assert_eq!(take_session(), SettingsExtras::default());
+    }
+
+    #[test]
+    fn format_instance_row_covers_named_fallback_and_states() {
+        assert_eq!(
+            format_instance_row("cat-1", Some("团子"), true, true),
+            "团子 (cat-1) [当前]"
+        );
+        assert_eq!(
+            format_instance_row("cat-2", Some("橘子"), true, false),
+            "橘子 (cat-2) [运行中]"
+        );
+        assert_eq!(
+            format_instance_row("cat-3", Some("  "), false, false),
+            "cat-3 [未运行]"
+        );
+        assert_eq!(
+            format_instance_row("cat-4", None, false, false),
+            "cat-4 [未运行]"
+        );
     }
 }
