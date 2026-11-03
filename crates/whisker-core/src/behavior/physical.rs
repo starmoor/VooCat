@@ -164,6 +164,26 @@ impl BehaviorState {
         self.runner.active.requires_support()
     }
 
+    /// 当前是否处于 `Pounce` 腾空扑击段（供世界层触发起跳音效）。
+    pub fn is_pounce_in_flight(&self) -> bool {
+        matches!(
+            self.runner.active.payload,
+            ActionPayload::Pounce(p) if p.phase == PouncePhase::Flight
+        )
+    }
+
+    /// 当前是否正在播放打喷嚏微动作（供世界层触发 `SoundCue::Sneeze`）。
+    pub fn is_sneezing(&self) -> bool {
+        self.micros
+            .expressive_slot
+            .is_some_and(|m| m.id == MicroId::Sneeze)
+    }
+
+    /// 当前主动作相位（弧度），用于打字敲击等周期音效采样。
+    pub fn active_phase(&self) -> f32 {
+        self.runner.active.phase
+    }
+
     /// 随窗平移时同步偏移 `Walk` 目标点并夹回当前平台安全带。
     pub fn shift_walk_target(&mut self, dx: i32, min_win_x: i32, max_win_x: i32, win_y: i32) {
         if let ActionPayload::Walk { target, .. } = &mut self.runner.active.payload {

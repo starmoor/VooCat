@@ -15,7 +15,23 @@ impl World {
         }
     }
 
-    pub(super) fn apply_onboard_step(&mut self, step: OnboardStep) -> Vec<Effect> {
+    /// 经由 `SoundGate` 校验静默门控与冷却节流后产出 `Effect::PlaySound`。
+    pub(super) fn try_emit_sound(
+        &mut self,
+        cue: SoundCue,
+        gain: f32,
+        now: MonoMs,
+    ) -> Option<Effect> {
+        let ctx = SoundGateContext {
+            quiet: self.perception.has_fullscreen(),
+            do_not_disturb: self.do_not_disturb,
+            password_focus: self.perception.password_focus || self.cover.is_active(),
+            onboarding: self.onboard.is_some(),
+        };
+        self.sound_gate.try_emit(cue, gain, now, ctx)
+    }
+
+    pub(super) fn apply_onboard_step(&mut self, step: OnboardStep, now: MonoMs) -> Vec<Effect> {
         let mut effects = Vec::new();
         if let Some(act) = step.entered_act {
             self.apply_onboard_act_affect(act);
@@ -26,6 +42,11 @@ impl World {
                 self.pos = pos;
                 effects.push(Effect::MoveWindow { pos });
             }
+        }
+        if let Some((cue, gain)) = step.sound
+            && let Some(fx) = self.try_emit_sound(cue, gain, now)
+        {
+            effects.push(fx);
         }
         if let Some(name) = step.save_name {
             effects.push(Effect::OnboardSaveName { name });
@@ -177,6 +198,12 @@ impl World {
             self.pos = clamped;
             effects.push(Effect::MoveWindow { pos: clamped });
         }
+        let land_gain = (0.45 + 0.45 * landed.impact).clamp(0.35, 0.95);
+        if let Some(t) = now
+            && let Some(snd) = self.try_emit_sound(SoundCue::Land, land_gain, t)
+        {
+            effects.push(snd);
+        }
         if let Some(cue) = self.on_landing(landed)
             && let Some(t) = now
             && let Some(speak) = self.try_emit_flavor(cue, t)
@@ -255,6 +282,10 @@ impl World {
         let area = self.area();
         self.flush_peek_restore(&mut effects);
         let prev_behavior = self.behavior.current;
+        let was_jump_flight = self.behavior.is_jump_in_flight();
+        let was_pounce_flight = self.behavior.is_pounce_in_flight();
+        let was_sneezing = self.behavior.is_sneezing();
+        let prev_phase = self.behavior.active_phase();
         let cover_active = self.cover.is_active();
         let pwd_focus = self.perception.password_focus;
         self.behavior.set_live_cursor(self.cursor);
@@ -285,6 +316,10 @@ impl World {
             carried.and_then(|(owner, cue)| (owner == self.behavior.current).then_some(cue))
         });
         if let Some(landed) = out.landed {
+            let land_gain = (0.45 + 0.45 * landed.impact).clamp(0.35, 0.95);
+            if let Some(snd) = self.try_emit_sound(SoundCue::Land, land_gain, mono) {
+                effects.push(snd);
+            }
             flavor = self.on_landing(landed).or(flavor);
         } else if !self.behavior.requires_support() {
             self.clear_support();
@@ -292,6 +327,36 @@ impl World {
         if self.behavior.current == Behavior::Nuzzle && prev_behavior != Behavior::Nuzzle {
             self.stats.apply(Action::Pet);
             self.behavior.note_action(Action::Pet, mono);
+        }
+        let next_behavior = self.behavior.current;
+        let sound_event = if !was_jump_flight && self.behavior.is_jump_in_flight() {
+            Some((SoundCue::Jump, 0.75))
+        } else if !was_pounce_flight && self.behavior.is_pounce_in_flight() {
+            Some((SoundCue::Pounce, 0.85))
+        } else if !was_sneezing && self.behavior.is_sneezing() {
+            Some((SoundCue::Sneeze, 0.75))
+        } else if prev_behavior != Behavior::Yawn && next_behavior == Behavior::Yawn {
+            Some((SoundCue::Yawn, 0.65))
+        } else if prev_behavior != Behavior::Greet && next_behavior == Behavior::Greet {
+            Some((SoundCue::Chirp, 0.70))
+        } else if prev_behavior != Behavior::Watch && next_behavior == Behavior::Watch {
+            Some((SoundCue::Chirp, 0.55))
+        } else if prev_behavior != Behavior::Nuzzle && next_behavior == Behavior::Nuzzle {
+            Some((SoundCue::Purr, 0.65))
+        } else if next_behavior == Behavior::Knead {
+            Some((SoundCue::Purr, 0.55))
+        } else if next_behavior == Behavior::Type {
+            let next_phase = self.behavior.active_phase();
+            let prev_step = (prev_phase / std::f32::consts::PI).floor();
+            let next_step = (next_phase / std::f32::consts::PI).floor();
+            (next_step != prev_step).then_some((SoundCue::KeyTap, 0.35))
+        } else {
+            None
+        };
+        if let Some((cue, gain)) = sound_event
+            && let Some(snd) = self.try_emit_sound(cue, gain, mono)
+        {
+            effects.push(snd);
         }
         if prev_behavior.suppresses_password_cover() && !self.behavior.suppresses_password_cover() {
             self.sync_password_cover(mono);

@@ -18,7 +18,8 @@ impl World {
                         .as_mut()
                         .map(|ob| ob.on_cat_click(area, size))
                         .unwrap_or_default();
-                    return self.apply_onboard_step(step);
+                    let now = self.last_mono.unwrap_or(self.last_tick);
+                    return self.apply_onboard_step(step, now);
                 }
                 self.behavior.start_drag(self.last_mono);
                 self.stage_prop.interrupt();
@@ -203,6 +204,22 @@ impl World {
                             self.say(say.text.clone(), mono, say.ms);
                         }
                         let _ = self.behavior.take_flavor_cue();
+                        let mind_sound = match say.reason {
+                            Reason::Reminder { .. } | Reason::Water | Reason::WorkStreak { .. } => {
+                                Some((SoundCue::Chime, 0.75))
+                            }
+                            Reason::Morning
+                            | Reason::Returned { .. }
+                            | Reason::Resumed { .. }
+                            | Reason::Hungry
+                            | Reason::Thirsty => Some((SoundCue::Meow, 0.70)),
+                            _ => None,
+                        };
+                        if let Some((cue, gain)) = mind_sound
+                            && let Some(snd) = self.try_emit_sound(cue, gain, mono)
+                        {
+                            effects.push(snd);
+                        }
                         effects.push(Effect::Speak {
                             text: say.text,
                             ms: say.ms,
@@ -240,6 +257,7 @@ impl World {
             Event::Windows(list) => self.handle_windows(list),
             Event::WindowTracked { id, state, now } => self.handle_window_tracked(id, state, now),
             Event::Action(action) => {
+                let mut effects = Vec::new();
                 if self.onboard.is_none()
                     && self.depart.is_none()
                     && !self.cover.is_active()
@@ -248,9 +266,14 @@ impl World {
                     self.stats.apply(action);
                     if let Some(now) = self.last_mono {
                         self.behavior.note_action(action, now);
+                        if action == Action::Pet
+                            && let Some(snd) = self.try_emit_sound(SoundCue::Purr, 0.70, now)
+                        {
+                            effects.push(snd);
+                        }
                     }
                 }
-                vec![]
+                effects
             }
             Event::InputAvailable(available) => {
                 self.perception.input_available = available;
@@ -302,8 +325,17 @@ impl World {
                     // 被摸被喂的时候猫可能在睡，先叫醒再说；用事件带来的时刻避免气泡立刻过期。
                     self.wake_behavior(now);
                     self.behavior.note_action(action, now);
-                    let effect = self.react(action);
-                    return vec![effect];
+                    let mut effects = vec![self.react(action)];
+                    let (cue, gain) = match action {
+                        Action::Pet => (SoundCue::Purr, 0.70),
+                        Action::Play => (SoundCue::Chirp, 0.70),
+                        Action::Eat | Action::Drink | Action::Snack => (SoundCue::Meow, 0.65),
+                        Action::Stretch => (SoundCue::Yawn, 0.55),
+                    };
+                    if let Some(snd) = self.try_emit_sound(cue, gain, now) {
+                        effects.push(snd);
+                    }
+                    return effects;
                 }
                 vec![]
             }
@@ -320,9 +352,26 @@ impl World {
                     return vec![];
                 }
                 // 只放行短动作，不许从外面把猫塞进睡觉或追逐。
+                let prev = self.behavior.current;
                 self.perform_behavior(behavior, mono);
                 self.current_rig = None;
-                vec![]
+                let mut effects = Vec::new();
+                if self.behavior.current != prev {
+                    let cue = match self.behavior.current {
+                        Behavior::Yawn => Some((SoundCue::Yawn, 0.65)),
+                        Behavior::Greet => Some((SoundCue::Chirp, 0.70)),
+                        Behavior::Watch => Some((SoundCue::Chirp, 0.55)),
+                        Behavior::Nuzzle => Some((SoundCue::Purr, 0.65)),
+                        Behavior::Knead => Some((SoundCue::Purr, 0.55)),
+                        _ => None,
+                    };
+                    if let Some((c, g)) = cue
+                        && let Some(snd) = self.try_emit_sound(c, g, mono)
+                    {
+                        effects.push(snd);
+                    }
+                }
+                effects
             }
             Event::Peers(list) => {
                 self.peers = list;
@@ -387,7 +436,8 @@ impl World {
                     .as_mut()
                     .map(|ob| ob.handle_input(input, cursor, area, size))
                     .unwrap_or_default();
-                self.apply_onboard_step(step)
+                let now = self.last_mono.unwrap_or(self.last_tick);
+                self.apply_onboard_step(step, now)
             }
             Event::Quit { reason } => self.quit(&reason),
             Event::RequestQuit { reason, now } => {

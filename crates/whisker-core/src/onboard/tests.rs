@@ -476,3 +476,112 @@ fn package_self_opens_after_15s_timeout_and_darts_with_gravity() {
     assert_eq!(st.cur_pos().y, floor_y);
     assert_eq!(st.act(), OnboardAct::Flee);
 }
+
+#[test]
+fn nameplate_caret_blinks_every_530ms_and_resets_on_input() {
+    let (mut st, _) = OnboardState::new(
+        OnboardAct::Nameplate,
+        false,
+        String::new(),
+        String::new(),
+        area(),
+        size(),
+        MonoMs(0),
+    );
+    // 未聚焦时光标恒为 false。
+    assert!(!st.visual().tag.as_ref().unwrap().caret_on);
+    st.tick(MonoMs(200), None, area(), size(), 1.0);
+    assert!(!st.visual().tag.as_ref().unwrap().caret_on);
+
+    // 聚焦后立刻常亮，推进 500ms 仍亮，过 530ms 翻灭，过 1060ms 翻亮。
+    st.handle_input(OnboardInput::FocusNameplate, None, area(), size());
+    assert!(st.visual().tag.as_ref().unwrap().caret_on);
+    st.tick(MonoMs(700), None, area(), size(), 1.0);
+    assert!(st.visual().tag.as_ref().unwrap().caret_on);
+    st.tick(MonoMs(740), None, area(), size(), 1.0);
+    assert!(!st.visual().tag.as_ref().unwrap().caret_on);
+    advance(&mut st, 740, 530, None);
+    assert!(st.visual().tag.as_ref().unwrap().caret_on);
+
+    // 灭灯期敲字应立即重置光标计时，重新常亮至少 530ms。
+    advance(&mut st, 1270, 530, None);
+    assert!(!st.visual().tag.as_ref().unwrap().caret_on);
+    st.handle_input(
+        OnboardInput::SetNameText {
+            text: "小".into(),
+            error_line: None,
+        },
+        None,
+        area(),
+        size(),
+    );
+    assert!(st.visual().tag.as_ref().unwrap().caret_on);
+    advance(&mut st, 1800, 400, None);
+    assert!(st.visual().tag.as_ref().unwrap().caret_on);
+    advance(&mut st, 2200, 140, None);
+    assert!(!st.visual().tag.as_ref().unwrap().caret_on);
+}
+
+#[test]
+fn nameplate_erase_animation_preserves_punctuation_and_emits_sound_cues() {
+    let (mut st, _) = OnboardState::new(
+        OnboardAct::Nameplate,
+        false,
+        String::new(),
+        String::new(),
+        area(),
+        size(),
+        MonoMs(0),
+    );
+    st.handle_input(OnboardInput::FocusNameplate, None, area(), size());
+
+    // 输入带标点的名字，whisker-core 不得过滤标点，且发出 EngraveTick。
+    let add = st.handle_input(
+        OnboardInput::SetNameText {
+            text: "小橘·No.1!".into(),
+            error_line: None,
+        },
+        None,
+        area(),
+        size(),
+    );
+    assert_eq!(add.sound.map(|(c, _)| c), Some(SoundCue::EngraveTick));
+    assert_eq!(st.visual().tag.as_ref().unwrap().name, "小橘·No.1!");
+    assert_eq!(st.visual().tag.as_ref().unwrap().engrave, 0.0);
+
+    // 推完刻字动画后执行退格，触发 erase 动画（0.0 -> 1.0 over 160ms）并发出 EraseTick。
+    st.tick(MonoMs(300), None, area(), size(), 1.0);
+    assert_eq!(st.visual().tag.as_ref().unwrap().engrave, 1.0);
+
+    let del = st.handle_input(
+        OnboardInput::SetNameText {
+            text: "小橘·No.1".into(),
+            error_line: None,
+        },
+        None,
+        area(),
+        size(),
+    );
+    assert_eq!(del.sound.map(|(c, _)| c), Some(SoundCue::EraseTick));
+    assert_eq!(st.visual().tag.as_ref().unwrap().name, "小橘·No.1");
+    assert_eq!(st.visual().tag.as_ref().unwrap().erase, 0.0);
+
+    st.tick(MonoMs(380), None, area(), size(), 1.0);
+    let mid = st.visual().tag.unwrap();
+    assert!((mid.erase - 0.5).abs() < 0.05, "erase={}", mid.erase);
+    assert!(st.pose(&Pose::default()).ear_l < 4.0);
+
+    st.tick(MonoMs(480), None, area(), size(), 1.0);
+    assert_eq!(st.visual().tag.as_ref().unwrap().erase, 1.0);
+
+    // 确认名字发出 Chime。
+    let ok = st.handle_input(
+        OnboardInput::ConfirmName {
+            name: "小橘·No.1".into(),
+        },
+        None,
+        area(),
+        size(),
+    );
+    assert_eq!(ok.sound.map(|(c, _)| c), Some(SoundCue::Chime));
+}

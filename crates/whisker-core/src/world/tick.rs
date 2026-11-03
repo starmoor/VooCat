@@ -48,7 +48,7 @@ impl World {
                 .as_mut()
                 .map(|ob| ob.tick(now, cursor, area, size, scale))
                 .unwrap_or_default();
-            onboard_effects = self.apply_onboard_step(step);
+            onboard_effects = self.apply_onboard_step(step, now);
         }
         self.cover.tick(now);
         self.sync_password_cover(now);

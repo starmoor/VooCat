@@ -2,6 +2,7 @@
 
 use crate::{
     geom::{Point, Rect},
+    sound::SoundCue,
     terrain::FALL_G,
 };
 
@@ -56,6 +57,7 @@ pub(super) struct PackageTick {
     pub pos: Option<Point>,
     pub facing_left: Option<bool>,
     pub enter_flee: bool,
+    pub sound: Option<(SoundCue, f32)>,
 }
 
 /// 第一幕包裹与窜出状态机。
@@ -120,6 +122,7 @@ impl PackageState {
             pos: None,
             facing_left: None,
             enter_flee: false,
+            sound: None,
         };
         let s = if scale.is_finite() {
             scale.max(0.5)
@@ -133,19 +136,28 @@ impl PackageState {
 
         match &mut self.phase {
             PackagePhase::Dropping { elapsed_ms } => {
+                let prev = *elapsed_ms;
                 *elapsed_ms = elapsed_ms.saturating_add(dt);
+                if prev < PKG_DROP_MS && *elapsed_ms >= PKG_DROP_MS {
+                    out.sound = Some((SoundCue::Land, 0.72));
+                }
                 if *elapsed_ms >= PKG_LAND_MS {
                     let overflow = *elapsed_ms - PKG_LAND_MS;
                     self.phase = PackagePhase::WaitingClick { wait_ms: overflow };
                 }
             }
             PackagePhase::WaitingClick { wait_ms } => {
+                let prev = *wait_ms;
+                let prev_bucket = prev / PKG_SHAKE_PERIOD_MS;
                 *wait_ms = wait_ms.saturating_add(dt);
                 if *wait_ms >= PKG_AUTO_OPEN_MS {
                     self.phase = PackagePhase::Opening {
                         elapsed_ms: 0,
                         self_opened: true,
                     };
+                    out.sound = Some((SoundCue::BoxRustle, 0.85));
+                } else if prev == 0 || (*wait_ms / PKG_SHAKE_PERIOD_MS) > prev_bucket {
+                    out.sound = Some((SoundCue::BoxRustle, 0.62));
                 }
             }
             PackagePhase::Opening {
@@ -165,6 +177,7 @@ impl PackageState {
                     let dx = (target.x - box_pos.x) as f32;
                     let vx = (dx / t_air).clamp(-DART_MAX_VX * s, DART_MAX_VX * s);
                     out.facing_left = Some(target.x < box_pos.x);
+                    out.sound = Some((SoundCue::Pounce, 0.82));
                     self.phase = PackagePhase::Darting(DartState {
                         x: box_pos.x as f32,
                         y: floor_y as f32,
@@ -208,6 +221,7 @@ impl PackageState {
                     dart.vx = 0.0;
                     dart.vy = 0.0;
                     dart.landing_ms = Some(0);
+                    out.sound = Some((SoundCue::Land, 0.68));
                 } else {
                     dart.y = next_y;
                 }
