@@ -37,28 +37,37 @@ impl OnboardState {
                             p.ground_alpha = 0.85;
                             p.landing_dust = (1.0 - u) * 0.85;
                         } else {
-                            // 汤姆猫式低平飞扑窜出：前爪前伸、后腿后蹬、身体随竖直速度俯仰
+                            // 爆发式真猫窜出：上升仰身伸爪蹬腿、下降俯冲伸爪探地，滞空严禁带地面影子
                             let climb = (-d.vy / 520.0).clamp(-1.0, 1.0);
+                            let ascend = climb.max(0.0);
+                            let descend = (-climb).max(0.0);
+                            let apex = (1.0 - climb.abs()).max(0.0);
                             let stride = (sec * 36.0).sin();
-                            p.spine_arch = 0.22 - 0.30 * climb.max(0.0);
-                            p.body_tilt = 12.0 - climb * 16.0;
-                            p.body_squash = 1.14;
-                            p.spine_stretch = 0.85;
-                            p.limb_stretch = 0.85;
-                            p.neck_stretch = 0.65;
-                            p.body_dy = -6.0;
+                            p.spine_arch = -0.20 * ascend + 0.24 * apex - 0.12 * descend;
+                            p.body_tilt = -22.0 * ascend + 20.0 * descend;
+                            p.body_squash = 1.12 * ascend + 0.98 * apex + 1.04 * descend;
+                            p.spine_stretch = 0.85 * ascend + 0.30 * apex + 0.60 * descend;
+                            p.limb_stretch = 0.88 * ascend + 0.25 * apex + 0.70 * descend;
+                            p.neck_stretch = 0.60 * ascend + 0.20 * apex + 0.40 * descend;
+                            p.body_dy = -5.0 * ascend - 2.0 * apex + 1.5 * descend;
                             p.leg_dx = [
-                                18.0 + stride * 4.0,
-                                15.0 - stride * 4.0,
-                                -17.0 - stride * 4.0,
-                                -14.0 + stride * 4.0,
+                                20.0 + stride * 3.0,
+                                17.0 - stride * 3.0,
+                                -19.0 - stride * 3.0,
+                                -16.0 + stride * 3.0,
                             ];
-                            p.leg_lift = [16.0, 14.0, 15.0, 13.0];
+                            p.leg_lift = [
+                                18.0 * ascend + 8.0 * apex - 1.5 * descend,
+                                16.0 * ascend + 7.0 * apex - 1.0 * descend,
+                                13.0 * ascend + 8.0 * apex + 13.0 * descend,
+                                11.0 * ascend + 7.0 * apex + 11.0 * descend,
+                            ];
                             p.panic_run = 1.0;
                             p.mouth_open = 0.88;
-                            p.tail_lift = 22.0;
+                            p.tail_lift = -2.0 * ascend + 10.0 * apex + 22.0 * descend;
                             p.tail_wag = (sec * 28.0).sin() * 18.0;
-                            p.ground_alpha = 0.18;
+                            p.ground_alpha = 0.0;
+                            p.landing_dust = 0.0;
                         }
                     }
                     _ => {
@@ -98,40 +107,54 @@ impl OnboardState {
                     p.tail_lift = 32.0;
                     p.ground_alpha = 0.75;
                 } else if self.flee.is_moving() {
-                    // 炸毛窜跳躲避：随疲劳逐渐放慢步频与弓背，腾空时收起落地阴影
+                    // 炸毛窜跳躲避：随疲劳逐渐放慢步频与弓背，离地即零地面影子
                     let tired = self.flee.tired_ratio();
                     let air = self.flee.hop_air_ratio();
                     let climb = self.flee.hop_climb_sign();
+                    let ascend = climb.max(0.0);
+                    let descend = (-climb).max(0.0);
+                    let fresh = 1.0 - 0.45 * tired;
                     let freq = 34.0 - 14.0 * tired;
                     let stride = (sec * freq).sin();
                     p.mode = BodyMode::Stand;
-                    p.leg_dx = [stride * 11.5, -stride * 11.5, -stride * 11.0, stride * 11.0];
+                    p.leg_dx = [
+                        stride * 10.0 * (1.0 - air) + (18.0 * ascend + 16.0 * descend) * air,
+                        -stride * 10.0 * (1.0 - air) + (15.0 * ascend + 13.0 * descend) * air,
+                        -stride * 10.0 * (1.0 - air) - (18.0 * ascend + 11.0 * descend) * air,
+                        stride * 10.0 * (1.0 - air) - (15.0 * ascend + 9.0 * descend) * air,
+                    ];
                     p.leg_lift = [
-                        stride.max(0.0) * 9.0 + air * 4.0,
-                        (-stride).max(0.0) * 9.0 + air * 4.0,
-                        (-stride).max(0.0) * 8.0 + air * 3.0,
-                        stride.max(0.0) * 8.0 + air * 3.0,
+                        stride.max(0.0) * 8.0 * (1.0 - air) + (17.0 * ascend - 1.5 * descend) * air,
+                        (-stride).max(0.0) * 8.0 * (1.0 - air)
+                            + (15.0 * ascend - 1.0 * descend) * air,
+                        (-stride).max(0.0) * 7.0 * (1.0 - air)
+                            + (11.0 * ascend + 12.0 * descend) * air,
+                        stride.max(0.0) * 7.0 * (1.0 - air) + (9.0 * ascend + 10.0 * descend) * air,
                     ];
                     p.fur_puff = 1.0 - 0.18 * tired;
                     p.panic_run = 1.0 - 0.55 * tired;
-                    p.spine_arch = 0.65 - 0.22 * tired;
-                    p.body_tilt = 10.0 - climb * 14.0 * air;
-                    p.body_dy = -5.0 - (sec * freq).cos().abs() * 2.5;
-                    p.body_squash = 1.10 + air * 0.06;
-                    p.spine_stretch = (0.38 + 0.34 * air) * (1.0 - 0.55 * tired);
-                    p.limb_stretch = (0.35 + 0.35 * air) * (1.0 - 0.50 * tired);
-                    p.neck_stretch = 0.25 * (1.0 - 0.50 * tired);
+                    p.spine_arch = (0.55 - 0.22 * tired) * (1.0 - 0.65 * air) - 0.18 * ascend * air;
+                    p.body_tilt = (-22.0 * ascend + 19.0 * descend) * air + 6.0 * (1.0 - air);
+                    p.body_dy = -4.0 * air - (sec * freq).cos().abs() * 2.0 * (1.0 - air);
+                    p.body_squash = 1.06 + 0.08 * air;
+                    p.spine_stretch = (0.28 + 0.54 * air) * fresh;
+                    p.limb_stretch = (0.26 + 0.58 * air) * fresh;
+                    p.neck_stretch = (0.20 + 0.36 * air) * fresh;
                     p.ear_l = -26.0 + 4.0 * tired;
                     p.ear_r = 23.0 - 4.0 * tired;
                     p.eye_open = 1.0;
                     p.pupil_scale = 0.34;
                     p.mouth_open = 0.72 - 0.30 * tired;
                     p.paw_spread = 1.0;
-                    p.tail_lift = 24.0 - 6.0 * tired;
+                    p.tail_lift = (22.0 - 6.0 * tired) * (1.0 - ascend * air);
                     p.tail_wag = (sec * (24.0 - 8.0 * tired)).sin() * 18.0;
-                    p.ground_alpha = (0.70 * (1.0 - 0.75 * air)).clamp(0.15, 0.70);
-                    p.landing_dust = if air < 0.18 {
-                        0.5 * (1.0 - 0.5 * tired)
+                    p.ground_alpha = if air > 0.04 {
+                        0.0
+                    } else {
+                        (0.70 * (1.0 - air / 0.04)).clamp(0.0, 0.70)
+                    };
+                    p.landing_dust = if air <= 0.04 {
+                        0.5 * (1.0 - 0.5 * tired) * (1.0 - air / 0.04)
                     } else {
                         0.0
                     };

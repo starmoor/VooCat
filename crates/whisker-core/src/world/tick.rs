@@ -131,15 +131,31 @@ impl World {
                 let next_vx = prev_vx + (inst_vx - prev_vx) * vel_alpha;
                 let next_vy = prev_vy + (inst_vy - prev_vy) * vel_alpha;
                 self.win_vel = [next_vx, next_vy];
-                let deadzone = |v: f32| if v.abs() < 60.0 { 0.0 } else { v };
-                let raw_ax = deadzone(((next_vx - prev_vx) / dt).clamp(-1400.0, 1400.0));
-                let raw_ay = deadzone(((next_vy - prev_vy) / dt).clamp(-1400.0, 1400.0));
-                let accel_alpha = 1.0 - (-dt * 10.0).exp();
+                let deadzone = |v: f32| {
+                    let dz = if self.behavior.is_held() { 35.0 } else { 60.0 };
+                    if v.abs() < dz { 0.0 } else { v }
+                };
+                let max_accel = if self.behavior.is_held() {
+                    1800.0
+                } else {
+                    1400.0
+                };
+                let raw_ax = deadzone(((next_vx - prev_vx) / dt).clamp(-max_accel, max_accel));
+                let raw_ay = deadzone(((next_vy - prev_vy) / dt).clamp(-max_accel, max_accel));
+                let accel_alpha = 1.0 - (-dt * 12.0).exp();
                 self.win_accel[0] += (raw_ax - self.win_accel[0]) * accel_alpha;
                 self.win_accel[1] += (raw_ay - self.win_accel[1]) * accel_alpha;
-                // 拖拽悬空时惯性甩动柔和可控，平时走动时保持轻柔跟风。
-                let gain = if self.behavior.is_held() { 0.55 } else { 0.20 };
-                [self.win_accel[0] * gain, self.win_accel[1] * gain]
+                // 拎起拖拽时叠加「速度空气拖曳 + 急停/反向加速度」双分量，匀速横拖有持续后飘滞后、急停有清晰过冲回荡。
+                if self.behavior.is_held() {
+                    let drag_ax = (self.win_vel[0] * 1.35).clamp(-1200.0, 1200.0);
+                    let drag_ay = (self.win_vel[1] * 0.90).clamp(-900.0, 900.0);
+                    [
+                        (drag_ax + self.win_accel[0] * 0.85).clamp(-1800.0, 1800.0),
+                        (drag_ay + self.win_accel[1] * 0.70).clamp(-1800.0, 1800.0),
+                    ]
+                } else {
+                    [self.win_accel[0] * 0.20, self.win_accel[1] * 0.20]
+                }
             } else {
                 self.win_vel = [0.0, 0.0];
                 self.win_accel = [0.0, 0.0];

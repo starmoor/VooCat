@@ -89,6 +89,9 @@ fn full_five_act_flow_completes_with_dodge_and_nest() {
         let step = st.tick(MonoMs(t), Some(c), area(), size(), 1.0);
         if st.cur_pos().y < floor_y {
             saw_airborne = true;
+            if floor_y - st.cur_pos().y > 12 {
+                assert_eq!(st.pose(&Pose::default()).ground_alpha, 0.0);
+            }
         }
         if step.entered_act == Some(OnboardAct::Calm) {
             break;
@@ -410,6 +413,7 @@ fn package_waits_for_click_with_periodic_wiggle_and_opens_on_click() {
         if st.package.is_darting() {
             if st.cur_pos().y < floor_y - 10 {
                 saw_dart_airborne = true;
+                assert_eq!(st.pose(&Pose::default()).ground_alpha, 0.0);
             }
             if (st.cur_pos().x - start_pos.x).abs() > 200 {
                 saw_dart_dx = true;

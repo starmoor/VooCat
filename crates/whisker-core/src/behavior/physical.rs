@@ -172,6 +172,20 @@ impl BehaviorState {
         )
     }
 
+    /// 当前是否处于离地滞空状态（被拎起、自由坠落、跳跃飞行、扑跃腾空）；期间不得渲染地面接触影。
+    pub fn is_airborne(&self) -> bool {
+        self.is_held()
+            || matches!(
+                self.runner.active.payload,
+                ActionPayload::Drop {
+                    landing_ms: None,
+                    ..
+                }
+            )
+            || self.is_jump_in_flight()
+            || self.is_pounce_in_flight()
+    }
+
     /// 当前是否正在播放打喷嚏微动作（供世界层触发 `SoundCue::Sneeze`）。
     pub fn is_sneezing(&self) -> bool {
         self.micros

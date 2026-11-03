@@ -365,3 +365,98 @@ fn pounce_clamps_within_work_bounds_window_top_and_blockers() {
     }
     assert_eq!(w_blk.pos.y, floor_y);
 }
+
+#[test]
+fn airborne_jump_flight_has_zero_ground_shadow_even_with_active_landing_fx() {
+    use super::terrain_jump::{WORK, make_win};
+    let size = Point::new(192, 288);
+    let floor_y = WORK.y + WORK.h - size.y;
+    let mut w = World::new(Point::new(500, floor_y), size, WORK, 21);
+    w.handle(Event::Tick { now: MonoMs(0) });
+
+    let target = Rect::new(700, 820, 420, 220);
+    w.handle(Event::Windows(vec![make_win(2, 20, target)]));
+    w.handle(Event::Tick { now: MonoMs(100) });
+    w.request_jump_highest(MonoMs(120))
+        .expect("应可起跳至目标窗顶");
+
+    let mut now = 120u64;
+    let mut saw_flight = false;
+    for _ in 0..240 {
+        now += 16;
+        w.handle(Event::Tick { now: MonoMs(now) });
+        if w.behavior.is_jump_in_flight() {
+            // 即便残留上一跳的 landing_fx_ms，飞行态仍必须零地面影子与零扬尘。
+            w.landing_fx_ms = Some(100);
+            w.landing_impact = 0.8;
+            let pose = w.pose(MonoMs(now));
+            assert_eq!(pose.ground_alpha, 0.0, "JumpPhase::Flight 严禁地面影子");
+            assert_eq!(pose.landing_dust, 0.0, "JumpPhase::Flight 严禁扬尘");
+            saw_flight = true;
+            break;
+        }
+    }
+    assert!(saw_flight, "应进入跳跃飞行段");
+}
+
+#[test]
+fn steady_drag_produces_sustained_lag_and_sudden_stop_overshoots_then_settles() {
+    let work = Rect::new(0, 0, 1920, 1040);
+    let floor_y = work.y + work.h - 288;
+    let mut w = World::new(Point::new(200, floor_y), Point::new(192, 288), work, 33);
+    w.handle(Event::Tick { now: MonoMs(0) });
+    w.handle(Event::DragStart {
+        pos: Point::new(296, floor_y + 120),
+    });
+    // 先悬空静止站稳，记录静止垂腿参考基准。
+    w.handle(Event::DragDelta { dx: 0, dy: -220 });
+    let mut now = 0u64;
+    for _ in 0..45 {
+        now += 16;
+        w.handle(Event::Tick { now: MonoMs(now) });
+    }
+    let rest_rig = w.rig_pose(MonoMs(now));
+    let rest_paw_x = rest_rig.legs[0].paw[0];
+    let rest_tail_x = rest_rig.tail[3][0];
+
+    // 匀速向右拖拽 35 帧（~560ms）：加速度早已归零，速度拖曳分量仍应让四肢与尾巴持续向后（负 x）滞后。
+    for _ in 0..35 {
+        w.handle(Event::DragDelta { dx: 16, dy: 0 });
+        now += 16;
+        w.handle(Event::Tick { now: MonoMs(now) });
+    }
+    let steady_rig = w.rig_pose(MonoMs(now));
+    assert!(
+        steady_rig.legs[0].paw[0] < rest_paw_x - 1.5,
+        "匀速右拖时前爪应持续向左后方滞后：steady={} rest={}",
+        steady_rig.legs[0].paw[0],
+        rest_paw_x
+    );
+    assert!(
+        steady_rig.tail[3][0] < rest_tail_x - 2.0,
+        "匀速右拖时尾尖应持续向左后方滞后：steady={} rest={}",
+        steady_rig.tail[3][0],
+        rest_tail_x
+    );
+
+    // 突然急停（连续 30 帧无位移）：应出现向前（正 x）过冲越过静止基准，随后回荡收敛。
+    let mut max_paw_x = f32::NEG_INFINITY;
+    for _ in 0..30 {
+        now += 16;
+        w.handle(Event::Tick { now: MonoMs(now) });
+        max_paw_x = max_paw_x.max(w.rig_pose(MonoMs(now)).legs[0].paw[0]);
+    }
+    assert!(
+        max_paw_x > rest_paw_x + 0.8,
+        "急停应产生清晰向前过冲：max_paw_x={max_paw_x} rest={rest_paw_x}"
+    );
+
+    // 松手落地后正常收敛归稳。
+    w.handle(Event::DragEnd);
+    for _ in 0..90 {
+        now += 16;
+        w.handle(Event::Tick { now: MonoMs(now) });
+    }
+    assert_eq!(w.pos.y, floor_y);
+    assert!(w.rig_pose(MonoMs(now)).dangle < 0.05);
+}
