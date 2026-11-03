@@ -1,6 +1,6 @@
 //! 第二幕惊逃与追逐逻辑：起初敏捷上蹿下跳躲避光标，随后逐渐减速喘气让用户捉住安抚（全腾空统一 `FALL_G` 重力积分）。
 
-use crate::terrain::FALL_G;
+use crate::{sound::SoundCue, terrain::FALL_G};
 
 use super::{Point, Rect, farthest_corner};
 
@@ -119,6 +119,7 @@ pub(super) struct FleeTick {
     pub facing_left: Option<bool>,
     pub speech: Option<&'static str>,
     pub calm: bool,
+    pub sound: Option<(SoundCue, f32)>,
 }
 
 /// 第二幕逃跑子状态。
@@ -177,6 +178,7 @@ impl FleeState {
             facing_left: None,
             speech: None,
             calm: false,
+            sound: None,
         };
         if ctx.cursor.is_some() {
             self.had_cursor = true;
@@ -202,6 +204,7 @@ impl FleeState {
             let corner_tol = (24.0 * safe_scale).round() as i32;
             if (end.x - ctx.cur_pos.x).abs() > corner_tol {
                 out.facing_left = Some(end.x < ctx.cur_pos.x);
+                out.sound = Some((SoundCue::Jump, 0.72));
                 self.hop = Some(Hop::launch(
                     ctx.cur_pos,
                     end,
@@ -222,6 +225,7 @@ impl FleeState {
                 self.hop = None;
                 self.rest_ms = 0;
                 out.speech = Some(self.land_line());
+                out.sound = Some((SoundCue::Land, 0.65));
             } else {
                 self.hop = Some(hop);
             }
@@ -240,6 +244,7 @@ impl FleeState {
                 if !self.is_exhausted() && self.rest_ms >= DODGE_COOLDOWN_MS && dist <= trigger {
                     let hop = self.plan_dodge(ctx, c, safe_scale, max_y, max_arc);
                     out.facing_left = Some(hop.vx < 0.0);
+                    out.sound = Some((SoundCue::Chirp, 0.72));
                     out.speech = Some(if self.dodges <= 2 {
                         "咪呀！别抓我！"
                     } else {

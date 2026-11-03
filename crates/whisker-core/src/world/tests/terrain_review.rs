@@ -139,10 +139,13 @@ fn world_new_binds_work_floor_and_onboard_finish_calibrates_support() {
     });
     assert_eq!(w2.support(), None);
     w2.pos = Point::new(500, 200);
-    w2.apply_onboard_step(OnboardStep {
-        finished: true,
-        ..Default::default()
-    });
+    w2.apply_onboard_step(
+        OnboardStep {
+            finished: true,
+            ..Default::default()
+        },
+        MonoMs(0),
+    );
     assert_eq!(w2.behavior(), Behavior::Drop);
     assert!(!w2.behavior.requires_support());
     let mut t = 200u64;
@@ -160,10 +163,13 @@ fn world_new_binds_work_floor_and_onboard_finish_calibrates_support() {
         now: MonoMs(200),
     });
     w3.pos = Point::new(500, fy);
-    w3.apply_onboard_step(OnboardStep {
-        finished: true,
-        ..Default::default()
-    });
+    w3.apply_onboard_step(
+        OnboardStep {
+            finished: true,
+            ..Default::default()
+        },
+        MonoMs(0),
+    );
     assert_eq!(w3.support(), Some(SurfaceId::WorkFloor(0)));
 }
 

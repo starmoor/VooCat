@@ -24,6 +24,8 @@ mod ragdoll;
 #[cfg(test)]
 mod screen_edge_peek;
 #[cfg(test)]
+mod sound;
+#[cfg(test)]
 mod terrain_jump;
 #[cfg(test)]
 mod terrain_jump_edge;

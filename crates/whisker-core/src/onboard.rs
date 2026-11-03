@@ -1,20 +1,23 @@
 //! 首次开箱五幕状态机：纯内核逻辑，无 OS 依赖，按单调时钟确定性推进。
 //! 规格见 `docs/ONBOARDING.md`。
-//! 子模块导航：公开类型 `types`、落点布局 `layout`、包裹开箱 `package`、惊逃追逐 `flee`、各幕姿态 `pose`。
+//! 子模块导航：公开类型 `types`、落点布局 `layout`、包裹开箱 `package`、惊逃追逐 `flee`、铭牌输入 `nameplate`、各幕姿态 `pose`。
 
 use crate::{
     geom::{Point, Rect},
     pose::{BodyMode, Collar, Emotion, Pose, Prop},
+    sound::SoundCue,
     time::MonoMs,
 };
 
 mod flee;
 mod layout;
+mod nameplate;
 mod package;
 mod pose;
 mod types;
 use flee::{FLEE_FREEZE_MS, FleeCtx, FleeState};
 pub use layout::{box_home, farthest_corner, nearest_corner};
+use nameplate::NameplateState;
 use package::{PackagePhase, PackageState};
 pub use types::*;
 
@@ -33,9 +36,6 @@ const BEAT_PASSED_MS: u64 = 2000;
 const SETTLE_WALK_MS: u64 = 1500;
 const SETTLE_PEEK_MS: u64 = 4000;
 const SETTLE_STRETCH_MS: u64 = 5200;
-
-/// 铭牌刻字动画时长，毫秒。
-const ENGRAVE_ANIM_MS: u64 = 250;
 
 /// 开箱状态机。
 #[derive(Debug, Clone)]
@@ -69,12 +69,8 @@ pub struct OnboardState {
     shipping_note: String,
     /// 猫当前名字（未确认前为草稿或默认“团子”）。
     name: String,
-    /// 第三幕输入框当前文字。
-    name_draft: String,
-    /// 第三幕是否已激活输入。
-    name_focused: bool,
-    /// 第三幕最近一次敲字后的刻字动画进度（0..ENGRAVE_ANIM_MS）。
-    engrave_ms: u64,
+    /// 第三幕铭牌输入与动画子状态（草稿、聚焦、刻字/退格动画、530ms 光标闪动）。
+    nameplate: NameplateState,
     /// 第三、四幕确认/跳过后的短暂停留计时。
     outro_ms: Option<u64>,
     /// 第四幕是否正在后台探活。
@@ -127,9 +123,7 @@ impl OnboardState {
             facing_left: false,
             shipping_note,
             name,
-            name_draft: String::new(),
-            name_focused: false,
-            engrave_ms: ENGRAVE_ANIM_MS,
+            nameplate: NameplateState::default(),
             outro_ms: None,
             call_busy: false,
             call_ask_keep: false,
@@ -194,7 +188,9 @@ impl OnboardState {
         let mut step = OnboardStep::default();
         match self.act {
             OnboardAct::Package => {
-                self.package.on_click();
+                if self.package.on_click() {
+                    step.sound = Some((SoundCue::BoxRustle, 0.85));
+                }
             }
             OnboardAct::Flee if self.act_ms >= FLEE_FREEZE_MS => {
                 self.enter_act(OnboardAct::Calm, None, area, size, Some(&mut step));
@@ -220,7 +216,7 @@ impl OnboardState {
             }
             OnboardInput::FocusNameplate => {
                 if self.act == OnboardAct::Nameplate && self.outro_ms.is_none() {
-                    self.name_focused = true;
+                    self.nameplate.focus();
                     self.idle_ms = 0;
                     if self.speech.as_deref() == Some("点铭牌开始刻") {
                         self.speech = None;
@@ -229,12 +225,8 @@ impl OnboardState {
             }
             OnboardInput::SetNameText { text, error_line } => {
                 if self.act == OnboardAct::Nameplate && self.outro_ms.is_none() {
-                    self.name_focused = true;
                     self.idle_ms = 0;
-                    if error_line.is_none() && text != self.name_draft {
-                        self.name_draft = text;
-                        self.engrave_ms = 0;
-                    }
+                    step.sound = self.nameplate.set_text(text, error_line.is_some());
                     if let Some(line) = error_line {
                         self.speech = Some(line);
                     } else if self.speech.as_deref() == Some("点铭牌开始刻")
@@ -250,12 +242,11 @@ impl OnboardState {
                     let clean = name.trim();
                     if !clean.is_empty() {
                         self.name = clean.to_string();
-                        self.name_draft = clean.to_string();
-                        self.name_focused = true;
-                        self.engrave_ms = 0;
+                        self.nameplate.confirm(clean);
                         self.named = true;
                         self.speech = Some(format!("{}……是我吗？", self.name));
                         self.outro_ms = Some(0);
+                        step.sound = Some((SoundCue::Chime, 0.80));
                         if !self.replay {
                             step.save_name = Some(self.name.clone());
                             step.progress = Some(self.progress_flags(false));
@@ -298,6 +289,7 @@ impl OnboardState {
                         self.called = true;
                         self.call_ask_keep = false;
                         self.outro_ms = Some(0);
+                        step.sound = Some((SoundCue::Chime, 0.85));
                         if !self.replay {
                             step.save_llm = true;
                             step.progress = Some(self.progress_flags(false));
@@ -349,7 +341,10 @@ impl OnboardState {
             return OnboardStep::default();
         }
         self.act_ms = self.act_ms.saturating_add(dt);
-        self.engrave_ms = self.engrave_ms.saturating_add(dt).min(ENGRAVE_ANIM_MS);
+        self.nameplate.tick(
+            dt,
+            self.act == OnboardAct::Nameplate && self.outro_ms.is_none(),
+        );
 
         let mut step = OnboardStep::default();
         match self.act {
@@ -363,6 +358,9 @@ impl OnboardState {
                 if let Some(pos) = pt.pos {
                     self.cur_pos = pos;
                     step.move_to = Some(pos);
+                }
+                if pt.sound.is_some() {
+                    step.sound = pt.sound;
                 }
                 if pt.enter_flee {
                     self.enter_act(OnboardAct::Flee, cursor, area, size, Some(&mut step));
@@ -386,6 +384,9 @@ impl OnboardState {
                 }
                 if let Some(line) = ft.speech {
                     self.speech = Some(line.to_string());
+                }
+                if ft.sound.is_some() {
+                    step.sound = ft.sound;
                 }
                 if ft.calm {
                     self.enter_act(OnboardAct::Calm, cursor, area, size, Some(&mut step));
@@ -483,6 +484,7 @@ impl OnboardState {
                     if !self.replay {
                         step.progress = Some(self.progress_flags(true));
                     }
+                    step.sound = Some((SoundCue::Chime, 0.80));
                     step.finished = true;
                 }
             }
@@ -524,22 +526,13 @@ impl OnboardState {
         }
     }
 
-    fn progress_flags(&self, done: bool) -> OnboardProgressFlags {
-        OnboardProgressFlags {
-            calmed: self.calmed,
-            named: self.named,
-            called: self.called,
-            done,
-        }
-    }
-
     fn enter_act(
         &mut self,
         act: OnboardAct,
         cursor: Option<Point>,
         area: Rect,
         size: Point,
-        step: Option<&mut OnboardStep>,
+        mut step: Option<&mut OnboardStep>,
     ) {
         let prev = self.act;
         self.act = act;
@@ -547,7 +540,7 @@ impl OnboardState {
         self.idle_ms = 0;
         self.outro_ms = None;
         self.move_start = self.cur_pos;
-        if let Some(s) = step {
+        if let Some(s) = step.as_deref_mut() {
             s.entered_act = Some(act);
         }
         match act {
@@ -571,13 +564,15 @@ impl OnboardState {
                         farthest_corner(area, size, None)
                     };
                 }
+                if let Some(s) = step {
+                    s.sound = Some((SoundCue::Purr, 0.65));
+                }
                 self.speech = Some("……你不抓我吗？".to_string());
             }
             OnboardAct::Nameplate => {
                 self.cur_pos = self.box_pos;
                 self.move_start = self.box_pos;
-                self.name_focused = false;
-                self.name_draft.clear();
+                self.nameplate.reset();
                 self.speech = Some("点铭牌开始刻".to_string());
             }
             OnboardAct::Call => {

@@ -203,12 +203,7 @@ impl OnboardState {
                 p.mode = BodyMode::Sit;
                 p.gaze_x = 0.0;
                 p.gaze_y = -0.75;
-                let twitch = if self.engrave_ms < ENGRAVE_ANIM_MS {
-                    let t = self.engrave_ms as f32 / ENGRAVE_ANIM_MS as f32;
-                    (t * std::f32::consts::PI).sin() * 8.0
-                } else {
-                    0.0
-                };
+                let twitch = self.nameplate.ear_twitch();
                 p.ear_l = 4.0 + twitch;
                 p.ear_r = 4.0 - twitch * 0.5;
                 if self.outro_ms.is_some() && self.named {
@@ -334,41 +329,22 @@ impl OnboardState {
                 tag: None,
                 call: None,
             },
-            OnboardAct::Nameplate => {
-                let engrave = (self.engrave_ms as f32 / ENGRAVE_ANIM_MS as f32).clamp(0.0, 1.0);
-                let tilt = if engrave < 1.0 {
-                    (engrave * std::f32::consts::PI * 2.0).sin() * 4.0
-                } else {
-                    0.0
-                };
-                OnboardVisual {
-                    show_cat: true,
-                    package: Some(PackageVisual {
-                        lift: 0.0,
-                        squash: 1.0,
-                        tilt: 0.0,
-                        open: 1.0,
-                        dust: 0.0,
-                        offset_x: -36.0,
-                        show_label: true,
-                        note: self.package_note(),
-                        in_front_of_cat: false,
-                    }),
-                    tag: Some(TagVisual {
-                        name: if self.name_draft.is_empty() && !self.name_focused {
-                            "点铭牌开始刻".to_string()
-                        } else {
-                            self.name_draft.clone()
-                        },
-                        engrave,
-                        tilt,
-                        erase: 1.0,
-                        dimmed: !self.name_focused,
-                        caret_on: self.name_focused && (self.act_ms / 530).is_multiple_of(2),
-                    }),
-                    call: None,
-                }
-            }
+            OnboardAct::Nameplate => OnboardVisual {
+                show_cat: true,
+                package: Some(PackageVisual {
+                    lift: 0.0,
+                    squash: 1.0,
+                    tilt: 0.0,
+                    open: 1.0,
+                    dust: 0.0,
+                    offset_x: -36.0,
+                    show_label: true,
+                    note: self.package_note(),
+                    in_front_of_cat: false,
+                }),
+                tag: Some(self.nameplate.visual()),
+                call: None,
+            },
             OnboardAct::Call => OnboardVisual {
                 show_cat: true,
                 package: None,

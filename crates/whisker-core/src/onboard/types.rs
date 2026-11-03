@@ -132,18 +132,29 @@ impl OnboardState {
     /// 供平台层同步原生输入窗。
     pub fn ui_snapshot(&self) -> OnboardUiSnapshot {
         let hint = match self.act {
-            OnboardAct::Nameplate if self.name_focused => self.speech.clone().unwrap_or_default(),
+            OnboardAct::Nameplate if self.nameplate.is_focused() => {
+                self.speech.clone().unwrap_or_default()
+            }
             OnboardAct::Nameplate => "点铭牌开始刻".to_string(),
             OnboardAct::Call => self.speech.clone().unwrap_or_default(),
             _ => String::new(),
         };
         OnboardUiSnapshot {
             act: self.act,
-            name_text: self.name_draft.clone(),
-            name_focused: self.name_focused,
+            name_text: self.nameplate.draft().to_string(),
+            name_focused: self.nameplate.is_focused(),
             call_busy: self.call_busy,
             call_ask_keep: self.call_ask_keep,
             hint,
+        }
+    }
+
+    pub(super) fn progress_flags(&self, done: bool) -> OnboardProgressFlags {
+        OnboardProgressFlags {
+            calmed: self.calmed,
+            named: self.named,
+            called: self.called,
+            done,
         }
     }
 }
@@ -156,6 +167,7 @@ pub struct OnboardStep {
     pub save_name: Option<String>,
     pub save_llm: bool,
     pub entered_act: Option<OnboardAct>,
+    pub sound: Option<(crate::sound::SoundCue, f32)>,
     pub finished: bool,
 }
 

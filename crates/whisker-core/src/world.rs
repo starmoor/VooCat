@@ -21,6 +21,7 @@ use crate::{
     onboard::{OnboardAct, OnboardState, OnboardStep, OnboardUiSnapshot, OnboardVisual},
     perceive::{Lifecycle, MouseKind, Perception, Signal},
     pose::LandingSurface,
+    sound::{SoundCue, SoundGate, SoundGateContext},
     stage_prop::{PropKind, StageProp, StagePropState},
     stats::{Action, BodyState, Stats},
     terrain::{LostReason, SurfaceId, TerrainMap},
@@ -211,6 +212,8 @@ pub struct World {
     terrain_recheck: bool,
     /// 站在窗顶随窗水平平移时的屏幕空间稳身惯性脉冲（`[-1.0, 1.0]`，正值表示窗口右移、身体向左轻倾）。
     platform_sway: f32,
+    /// 声音事件防刷屏与静默总闸（纯确定性单调时钟驱动）。
+    sound_gate: SoundGate,
     /// 仅驻留内存的调试临时覆写与开发期固定开关（不写入 `Snapshot`）。
     debug: DebugOverrides,
 }
@@ -275,6 +278,7 @@ impl World {
             gaze_mode: GazeMode::default(),
             terrain_recheck: false,
             platform_sway: 0.0,
+            sound_gate: SoundGate::new(),
             debug: DebugOverrides::default(),
         };
         world.pos = world.clamped(pos);
