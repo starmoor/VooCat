@@ -134,6 +134,7 @@ impl OnboardState {
     /// 供平台层同步原生输入窗。
     pub fn ui_snapshot(&self) -> OnboardUiSnapshot {
         let hint = match self.act {
+            OnboardAct::Nameplate if self.outro_ms.is_some() => String::new(),
             OnboardAct::Nameplate if self.nameplate.is_focused() => {
                 self.speech.clone().unwrap_or_default()
             }

@@ -126,6 +126,7 @@ fn full_five_act_flow_completes_with_dodge_and_nest() {
     );
     assert_eq!(s.save_name.as_deref(), Some("小橘"));
     assert_eq!(st.speech(), Some("小橘……是我吗？"));
+    assert!(st.ui_snapshot().hint.is_empty());
 
     // 停留后进入第四幕呼叫喵星。
     advance(&mut st, t, 1700, None);
@@ -275,6 +276,7 @@ fn ask_keep_and_three_minute_idle_skip_work() {
     // 3 分钟无操作自动跳过取名。
     advance(&mut st, 0, IDLE_SKIP_MS, None);
     assert_eq!(st.speech(), Some("那……先叫我团子吧。"));
+    assert!(st.ui_snapshot().hint.is_empty());
     advance(&mut st, IDLE_SKIP_MS, 1700, None);
     assert_eq!(st.act(), OnboardAct::Call);
 
@@ -588,4 +590,6 @@ fn nameplate_erase_animation_preserves_punctuation_and_emits_sound_cues() {
         size(),
     );
     assert_eq!(ok.sound.map(|(c, _)| c), Some(SoundCue::Chime));
+    assert_eq!(st.speech(), Some("小橘·No.1……是我吗？"));
+    assert!(st.ui_snapshot().hint.is_empty());
 }

@@ -202,27 +202,40 @@ impl BehaviorState {
                     let u = (ms as f32 / DROP_LANDING_MS as f32).clamp(0.0, 1.0);
                     let cushion = (u * PI).sin() * impact.clamp(0.45, 1.0);
                     pose.dangle = 0.0;
-                    pose.body_squash = 1.0 - 0.22 * cushion;
-                    pose.body_dy = 5.0 * cushion;
+                    pose.body_squash = 1.0 - 0.24 * cushion;
+                    pose.spine_stretch = -0.16 * cushion;
+                    pose.body_dy = 6.0 * cushion;
                     pose.spine_arch = 0.24 * cushion;
                     pose.head_dy = 4.5 * cushion;
                     pose.ear_l = -10.0 * cushion;
                     pose.ear_r = 10.0 * cushion;
-                    pose.tail_lift = 10.0 * cushion;
-                    pose.paw_spread = 0.5 * cushion;
+                    pose.tail_lift = 12.0 * cushion;
+                    pose.paw_spread = 0.55 * cushion;
                 } else {
-                    pose.dangle = 0.72;
-                    pose.spine_arch = -0.15;
-                    pose.body_squash = 1.12;
-                    pose.body_dy = -3.0;
-                    pose.head_dy = -2.0;
+                    // 松手下落：立刻退出松垮布娃娃态，四肢主动前后外展张爪准备着陆，尾巴高举高频摆动找平衡。
+                    let balance = (t * 14.0).sin();
+                    let rudder = (t * 22.0).sin();
+                    pose.dangle = 0.0;
+                    pose.spine_arch = 0.22;
+                    pose.body_squash = 0.98;
+                    pose.body_tilt = 7.0 + balance * 3.5;
+                    pose.body_dy = -2.0;
+                    pose.head_dy = -1.0;
+                    pose.head_tilt = 4.0 - balance * 2.0;
+                    pose.gaze_y = 0.72;
+                    pose.leg_dx = [14.0, 11.5, -13.5, -11.0];
+                    pose.leg_lift = [2.5, 4.0, 5.5, 7.0];
+                    pose.limb_stretch = 0.45;
+                    pose.paw_spread = 0.92;
+                    pose.tail_lift = 36.0;
+                    pose.tail_wag = rudder * 48.0;
                     pose.eye_open = 1.0;
                     pose.ear_l = -18.0;
                     pose.ear_r = 18.0;
-                    pose.tail_lift = 24.0;
-                    pose.paw_spread = 0.8;
                     pose.pupil_scale = 1.28;
                     pose.emotion = Emotion::Curious;
+                    pose.ground_alpha = 0.0;
+                    pose.landing_dust = 0.0;
                 }
             }
             Behavior::Groom => {
@@ -442,5 +455,76 @@ mod tests {
                 assert!(p.body_dx.is_finite() && p.head_tilt.is_finite());
             }
         }
+    }
+
+    #[test]
+    fn drop_airborne_extends_limbs_and_wags_tail_for_balance_without_dangle() {
+        let held = sample_preview_pose(
+            Behavior::Held,
+            ActionPayload::Held { struggled: false },
+            0.2,
+            0.0,
+            0,
+            None,
+        );
+        assert_eq!(held.dangle, 1.0);
+
+        let drop_a = sample_preview_pose(
+            Behavior::Drop,
+            ActionPayload::Drop {
+                vx: 0.0,
+                vy: 180.0,
+                start_y: 400,
+                from_struggle: false,
+                landing_ms: None,
+                impact: 0.7,
+            },
+            0.05,
+            0.0,
+            0,
+            None,
+        );
+        let drop_b = sample_preview_pose(
+            Behavior::Drop,
+            ActionPayload::Drop {
+                vx: 0.0,
+                vy: 260.0,
+                start_y: 400,
+                from_struggle: false,
+                landing_ms: None,
+                impact: 0.7,
+            },
+            0.20,
+            0.0,
+            0,
+            None,
+        );
+        for p in [drop_a, drop_b] {
+            assert_eq!(p.dangle, 0.0);
+            assert!(p.leg_dx[0] > 10.0 && p.leg_dx[2] < -10.0);
+            assert!(p.paw_spread >= 0.85);
+            assert!(p.tail_lift >= 30.0);
+            assert_eq!(p.ground_alpha, 0.0);
+            assert_eq!(p, p.sanitized());
+        }
+        assert!((drop_a.tail_wag - drop_b.tail_wag).abs() > 20.0);
+
+        let land = sample_preview_pose(
+            Behavior::Drop,
+            ActionPayload::Drop {
+                vx: 0.0,
+                vy: 0.0,
+                start_y: 400,
+                from_struggle: false,
+                landing_ms: Some(DROP_LANDING_MS / 2),
+                impact: 0.85,
+            },
+            0.2,
+            0.0,
+            0,
+            None,
+        );
+        assert_eq!(land.dangle, 0.0);
+        assert!(land.body_squash < 0.85 && land.spine_stretch < -0.05);
     }
 }
