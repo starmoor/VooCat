@@ -1,6 +1,6 @@
-//! 首次开箱输入浮窗的控件构建、DPI 重排与几何常量。
+//! 首次开箱输入浮窗的控件构建与 DPI 重排。
 
-use whisker_render::ui::{InputSpec, controls::ButtonKind};
+use whisker_render::ui::controls::ButtonKind;
 use windows::Win32::Graphics::Gdi::HFONT;
 
 use crate::ui::{
@@ -8,54 +8,21 @@ use crate::ui::{
     widgets::{self, WidgetKind},
 };
 
+use super::call_layout::{
+    CALL_SEG, CALL_SUBTITLE, CALL_TITLE, CONSOLE_LINK, KEY_INPUT, KEY_LABEL, MODEL_INPUT,
+    MODEL_LABEL, NAME_HINT_RECT, NAME_IME_ANCHOR, NAME_OK_BTN, NAME_SKIP_BTN, Rect2, URL_INPUT,
+    URL_LABEL, call_footer,
+};
 use super::*;
 
 /// `OnboardWindow` 字体句柄的轻量快照，便于先写入状态再重排子控件。
 #[derive(Clone, Copy)]
 pub(super) struct FontHandles {
+    pub(super) title: HFONT,
     pub(super) body: HFONT,
     pub(super) semibold: HFONT,
     pub(super) caption: HFONT,
 }
-
-#[derive(Clone, Copy)]
-pub(super) struct Rect2 {
-    pub(super) x: i32,
-    pub(super) y: i32,
-    pub(super) w: i32,
-    pub(super) h: i32,
-}
-
-impl Rect2 {
-    pub(super) const fn new(x: i32, y: i32, w: i32, h: i32) -> Self {
-        Self { x, y, w, h }
-    }
-
-    const fn edit_inner(self) -> Self {
-        Self::new(self.x + 7, self.y + 5, self.w - 14, self.h - 10)
-    }
-
-    pub(super) const fn to_input(self, focused: bool) -> InputSpec {
-        InputSpec::new(
-            self.x as f32,
-            self.y as f32,
-            self.w as f32,
-            self.h as f32,
-            focused,
-            true,
-        )
-    }
-}
-
-/// 第三幕隐形 IME 锚定输入框：位于铭牌中心偏下，宽高极小以透明抠像隐身，仅承接键盘与中文候选框定位。
-pub(super) const NAME_IME_ANCHOR: Rect2 = Rect2::new(96, 52, 2, 18);
-pub(super) const NAME_HINT_RECT: Rect2 = Rect2::new(10, 50, 176, 16);
-pub(super) const NAME_SKIP_BTN: Rect2 = Rect2::new(12, 72, 82, 26);
-pub(super) const NAME_OK_BTN: Rect2 = Rect2::new(102, 72, 82, 26);
-
-pub(super) const KEY_INPUT: Rect2 = Rect2::new(74, 70, 282, 28);
-pub(super) const URL_INPUT: Rect2 = Rect2::new(74, 108, 282, 28);
-pub(super) const MODEL_INPUT: Rect2 = Rect2::new(74, 146, 282, 28);
 
 unsafe fn spawn_label(
     win: &OnboardWindow,
@@ -103,19 +70,15 @@ unsafe fn spawn_edit(
     h
 }
 
-unsafe fn spawn_btn(
+unsafe fn spawn_owner_btn(
     win: &OnboardWindow,
     hinst: HINSTANCE,
     text: &str,
     r: Rect2,
     id: i32,
-    kind: ButtonKind,
+    font: HFONT,
+    kind: WidgetKind,
 ) -> HWND {
-    let font = if matches!(kind, ButtonKind::Primary) {
-        win.fonts.semibold
-    } else {
-        win.fonts.body
-    };
     let spec = ChildSpec {
         class: "BUTTON",
         text,
@@ -128,16 +91,38 @@ unsafe fn spawn_btn(
     };
     let h = unsafe { spawn_child(win.hwnd, hinst, font, win.dpi, &spec) };
     unsafe {
-        widgets::attach_widget(
-            h,
+        widgets::attach_widget(h, kind, false);
+    }
+    h
+}
+
+unsafe fn spawn_push_btn(
+    win: &OnboardWindow,
+    hinst: HINSTANCE,
+    text: &str,
+    r: Rect2,
+    id: i32,
+    kind: ButtonKind,
+) -> HWND {
+    let font = if matches!(kind, ButtonKind::Primary) {
+        win.fonts.semibold
+    } else {
+        win.fonts.body
+    };
+    unsafe {
+        spawn_owner_btn(
+            win,
+            hinst,
+            text,
+            r,
+            id,
+            font,
             WidgetKind::Push {
                 kind,
                 bg: SurfaceRole::Window,
             },
-            false,
-        );
+        )
     }
-    h
 }
 
 pub(super) unsafe fn build_children(win: &mut OnboardWindow, hinst: HINSTANCE) {
@@ -167,23 +152,31 @@ pub(super) unsafe fn build_children(win: &mut OnboardWindow, hinst: HINSTANCE) {
                 handlers::subclass_name_edit(win.name_edit);
             }
             win.name_skip = unsafe {
-                spawn_btn(
+                spawn_owner_btn(
                     win,
                     hinst,
                     "先不取名",
                     NAME_SKIP_BTN,
                     IDCANCEL.0,
-                    ButtonKind::Secondary,
+                    win.fonts.semibold,
+                    WidgetKind::Cartoon {
+                        primary: false,
+                        color_key: NAMEPLATE_COLOR_KEY_RGBA,
+                    },
                 )
             };
             win.name_ok = unsafe {
-                spawn_btn(
+                spawn_owner_btn(
                     win,
                     hinst,
                     "就是它",
                     NAME_OK_BTN,
                     IDOK.0,
-                    ButtonKind::Primary,
+                    win.fonts.semibold,
+                    WidgetKind::Cartoon {
+                        primary: true,
+                        color_key: NAMEPLATE_COLOR_KEY_RGBA,
+                    },
                 )
             };
         }
@@ -192,9 +185,25 @@ pub(super) unsafe fn build_children(win: &mut OnboardWindow, hinst: HINSTANCE) {
 }
 
 unsafe fn build_call_children(win: &mut OnboardWindow, hinst: HINSTANCE) {
-    let r = Rect2::new;
     let body = win.fonts.body;
-    win.planet_label = unsafe { spawn_label(win, hinst, body, "星球", r(28, 28, 40, 18)) };
+    win.title_label = unsafe {
+        spawn_label(
+            win,
+            hinst,
+            win.title_font.0,
+            "呼叫喵星，接通大模型。",
+            CALL_TITLE,
+        )
+    };
+    win.subtitle_label = unsafe {
+        spawn_label(
+            win,
+            hinst,
+            body,
+            "填写 API Key 开启智能聊天，也可以先跳过稍后再配。",
+            CALL_SUBTITLE,
+        )
+    };
     win.planet_seg = unsafe {
         segmented::create_segmented(
             win.hwnd,
@@ -204,16 +213,16 @@ unsafe fn build_call_children(win: &mut OnboardWindow, hinst: HINSTANCE) {
             &segmented::SegmentedSpec {
                 labels: &["智谱 GLM", "DeepSeek", "自定义"],
                 selected: 0,
-                bg: SurfaceRole::Card,
-                x: 74,
-                y: 24,
-                w: 282,
-                h: 26,
+                bg: SurfaceRole::Window,
+                x: CALL_SEG.x,
+                y: CALL_SEG.y,
+                w: CALL_SEG.w,
+                h: CALL_SEG.h,
                 id: ID_PLANET_SEG,
             },
         )
     };
-    win.key_label = unsafe { spawn_label(win, hinst, body, "暗号", r(28, 75, 40, 18)) };
+    win.key_label = unsafe { spawn_label(win, hinst, body, "暗号", KEY_LABEL) };
     win.key_edit = unsafe {
         spawn_edit(
             win,
@@ -224,7 +233,7 @@ unsafe fn build_call_children(win: &mut OnboardWindow, hinst: HINSTANCE) {
             "粘贴 API Key",
         )
     };
-    win.url_label = unsafe { spawn_label(win, hinst, body, "地址", r(28, 113, 40, 18)) };
+    win.url_label = unsafe { spawn_label(win, hinst, body, "地址", URL_LABEL) };
     win.url_edit = unsafe {
         spawn_edit(
             win,
@@ -235,7 +244,7 @@ unsafe fn build_call_children(win: &mut OnboardWindow, hinst: HINSTANCE) {
             "https://...",
         )
     };
-    win.model_label = unsafe { spawn_label(win, hinst, body, "模型", r(28, 151, 40, 18)) };
+    win.model_label = unsafe { spawn_label(win, hinst, body, "模型", MODEL_LABEL) };
     win.model_edit = unsafe {
         spawn_edit(
             win,
@@ -246,45 +255,47 @@ unsafe fn build_call_children(win: &mut OnboardWindow, hinst: HINSTANCE) {
             "例如：gpt-4o-mini",
         )
     };
-    let cb = 112;
-    win.hint_label =
-        unsafe { spawn_label(win, hinst, win.fonts.caption, "", r(18, cb + 8, 348, 20)) };
+    let footer = call_footer(false);
     win.console_btn = unsafe {
-        spawn_btn(
+        spawn_owner_btn(
             win,
             hinst,
-            "还没有 key",
-            r(14, cb + 34, 88, 28),
+            "还没有 Key？前往控制台获取…",
+            CONSOLE_LINK,
             ID_CONSOLE_BTN,
-            ButtonKind::Subtle,
+            win.fonts.body,
+            WidgetKind::Link {
+                bg: SurfaceRole::Window,
+            },
         )
     };
+    win.hint_label = unsafe { spawn_label(win, hinst, win.fonts.caption, "", footer.hint) };
     win.keep_btn = unsafe {
-        spawn_btn(
+        spawn_push_btn(
             win,
             hinst,
             "先留着",
-            r(140, cb + 34, 66, 28),
+            footer.keep_btn,
             ID_CALL_KEEP,
             ButtonKind::Secondary,
         )
     };
     win.skip_btn = unsafe {
-        spawn_btn(
+        spawn_push_btn(
             win,
             hinst,
             "以后再说",
-            r(214, cb + 34, 78, 28),
+            footer.skip_btn,
             IDCANCEL.0,
             ButtonKind::Secondary,
         )
     };
     win.call_btn = unsafe {
-        spawn_btn(
+        spawn_push_btn(
             win,
             hinst,
             "呼叫",
-            r(300, cb + 34, 70, 28),
+            footer.call_btn,
             IDOK.0,
             ButtonKind::Primary,
         )
@@ -314,7 +325,8 @@ pub(super) struct ChildHandles {
     pub(super) name_edit: HWND,
     pub(super) name_ok: HWND,
     pub(super) name_skip: HWND,
-    pub(super) planet_label: HWND,
+    pub(super) title_label: HWND,
+    pub(super) subtitle_label: HWND,
     pub(super) planet_seg: HWND,
     pub(super) console_btn: HWND,
     pub(super) key_label: HWND,
@@ -336,7 +348,8 @@ pub(super) fn snapshot_handles(w: &OnboardWindow) -> ChildHandles {
         name_edit: w.name_edit,
         name_ok: w.name_ok,
         name_skip: w.name_skip,
-        planet_label: w.planet_label,
+        title_label: w.title_label,
+        subtitle_label: w.subtitle_label,
         planet_seg: w.planet_seg,
         console_btn: w.console_btn,
         key_label: w.key_label,
@@ -361,36 +374,44 @@ unsafe fn place(h: HWND, dpi: i32, r: Rect2, font: Option<HFONT>) {
 }
 
 pub(super) unsafe fn apply_layout(h: &ChildHandles, dpi: i32, fonts: Option<FontHandles>) {
+    let title = fonts.map(|f| f.title);
     let body = fonts.map(|f| f.body);
     let semi = fonts.map(|f| f.semibold);
     let cap = fonts.map(|f| f.caption);
-    let r = Rect2::new;
     unsafe {
         match h.kind {
             ActiveKind::Nameplate => {
                 place(h.hint_label, dpi, NAME_HINT_RECT, cap);
                 place(h.name_edit, dpi, NAME_IME_ANCHOR, body);
-                place(h.name_skip, dpi, NAME_SKIP_BTN, body);
+                place(h.name_skip, dpi, NAME_SKIP_BTN, semi);
                 place(h.name_ok, dpi, NAME_OK_BTN, semi);
             }
             ActiveKind::Call => {
-                place(h.planet_label, dpi, r(28, 28, 40, 18), body);
+                place(h.title_label, dpi, CALL_TITLE, title);
+                place(h.subtitle_label, dpi, CALL_SUBTITLE, body);
                 if let Some(f) = fonts {
                     segmented::update_style(h.planet_seg, (f.body, f.semibold), dpi);
                 }
-                move_child(h.planet_seg, dpi, 74, 24, 282, 26);
-                place(h.key_label, dpi, r(28, 75, 40, 18), body);
+                move_child(
+                    h.planet_seg,
+                    dpi,
+                    CALL_SEG.x,
+                    CALL_SEG.y,
+                    CALL_SEG.w,
+                    CALL_SEG.h,
+                );
+                place(h.key_label, dpi, KEY_LABEL, body);
                 place(h.key_edit, dpi, KEY_INPUT.edit_inner(), body);
-                place(h.url_label, dpi, r(28, 113, 40, 18), body);
+                place(h.url_label, dpi, URL_LABEL, body);
                 place(h.url_edit, dpi, URL_INPUT.edit_inner(), body);
-                place(h.model_label, dpi, r(28, 151, 40, 18), body);
+                place(h.model_label, dpi, MODEL_LABEL, body);
                 place(h.model_edit, dpi, MODEL_INPUT.edit_inner(), body);
-                let cb = if h.custom { 188 } else { 112 };
-                place(h.hint_label, dpi, r(18, cb + 8, 348, 20), cap);
-                place(h.console_btn, dpi, r(14, cb + 34, 88, 28), body);
-                place(h.keep_btn, dpi, r(140, cb + 34, 66, 28), body);
-                place(h.skip_btn, dpi, r(214, cb + 34, 78, 28), body);
-                place(h.call_btn, dpi, r(300, cb + 34, 70, 28), semi);
+                let footer = call_footer(h.custom);
+                place(h.console_btn, dpi, CONSOLE_LINK, body);
+                place(h.hint_label, dpi, footer.hint, cap);
+                place(h.keep_btn, dpi, footer.keep_btn, body);
+                place(h.skip_btn, dpi, footer.skip_btn, body);
+                place(h.call_btn, dpi, footer.call_btn, semi);
             }
         }
     }

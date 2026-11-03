@@ -1,4 +1,4 @@
-//! macOS 15 风格控件外观渲染：按钮、开关、紧凑复选框、分段控件与面板背景。
+//! macOS 15 风格控件外观渲染：按钮、开关、紧凑复选框、分段控件、面板背景与 Sheet 对话框底板。
 //! 所有控件均按精确物理像素输出预乘 RGBA，文字可由平台层 ClearType 叠加或直接自绘。
 
 use tiny_skia::{PathBuilder, Transform};
@@ -6,7 +6,7 @@ use tiny_skia::{PathBuilder, Transform};
 use crate::{canvas::Canvas, frame::Frame};
 
 use super::{
-    PanelSurface, Theme, UiRect, hairline,
+    InputSpec, PanelSurface, Theme, UiRect, hairline,
     primitives::{
         ShadowSpec, draw_bottom_shade, draw_card, draw_checkmark, draw_divider, draw_input_frame,
         draw_rounded_fill, draw_rounded_stroke, draw_soft_shadow,
@@ -61,10 +61,9 @@ pub const CHECKBOX_SIZE: f32 = 15.0;
 pub const fn button_text_color(theme: &Theme, kind: ButtonKind, state: ControlState) -> [u8; 4] {
     if state.disabled {
         return match kind {
-            ButtonKind::Primary => with_alpha(
-                theme.text_on_accent,
-                if theme.is_dark() { 185 } else { 225 },
-            ),
+            ButtonKind::Primary => {
+                with_alpha(theme.text_on_accent, pick(theme.is_dark(), 185, 225))
+            }
             _ => theme.text_disabled,
         };
     }
@@ -73,6 +72,75 @@ pub const fn button_text_color(theme: &Theme, kind: ButtonKind, state: ControlSt
         ButtonKind::Secondary => theme.text_primary,
         ButtonKind::Subtle => theme.accent,
         ButtonKind::Destructive => theme.destructive,
+    }
+}
+
+const fn pick<T: Copy>(dark: bool, d: T, l: T) -> T {
+    if dark { d } else { l }
+}
+
+const fn accent_fill(t: &Theme, s: ControlState) -> [u8; 4] {
+    if s.disabled {
+        t.accent_disabled
+    } else if s.pressed {
+        t.accent_pressed
+    } else if s.hovered {
+        t.accent_hover
+    } else {
+        t.accent
+    }
+}
+
+const fn btn_fill(t: &Theme, s: ControlState, dest: bool) -> [u8; 4] {
+    if s.disabled {
+        t.btn_disabled
+    } else if s.pressed {
+        if dest {
+            t.destructive_bg_pressed
+        } else {
+            t.btn_pressed
+        }
+    } else if s.hovered {
+        if dest {
+            t.destructive_bg_hover
+        } else {
+            t.btn_hover
+        }
+    } else {
+        t.btn_bg
+    }
+}
+
+fn shadow(cv: &mut Canvas, r: UiRect, rad: f32, layers: u32, spread: f32, oy: f32, alpha: f32) {
+    let spec = ShadowSpec {
+        layers,
+        spread,
+        offset_y: oy,
+        max_alpha: alpha,
+    };
+    draw_soft_shadow(cv, r, rad, spec);
+}
+
+fn fill_bg(
+    cv: &mut Canvas,
+    pw: u32,
+    ph: u32,
+    s: f32,
+    bg: [u8; 4],
+    alpha: u8,
+    back: Option<&Frame>,
+) {
+    if let Some(b) = back
+        && b.width == pw
+        && b.height == ph
+        && let Some(sz) = tiny_skia::IntSize::from_wh(pw, ph)
+        && let Some(pm) = tiny_skia::Pixmap::from_vec(b.rgba.clone(), sz)
+    {
+        cv.paste(&pm, 0.0, 0.0);
+        let full = UiRect::new(0.0, 0.0, pw as f32 / s, ph as f32 / s);
+        draw_rounded_fill(cv, full, 0.0, with_alpha(bg, alpha));
+    } else {
+        cv.fill_solid(rgba_color(bg));
     }
 }
 
@@ -89,91 +157,47 @@ pub fn render_button_frame(
     let s = safe_scale(scale);
     let mut cv = Canvas::new_pixels(pw, ph, s)?;
     cv.fill_solid(rgba_color(bg));
-    let w = pw as f32 / s;
-    let h = ph as f32 / s;
-    let margin = 1.0;
     let rect = UiRect::new(
-        margin,
-        margin,
-        (w - margin * 2.0).max(2.0),
-        (h - margin * 2.0).max(2.0),
+        1.0,
+        1.0,
+        (pw as f32 / s - 2.0).max(2.0),
+        (ph as f32 / s - 2.0).max(2.0),
     );
-    let rad = theme.radius_control.min(rect.h * 0.48);
-    let hl = hairline(s);
-    let dark = theme.is_dark();
-
+    let (rad, hl, dark) = (
+        theme.radius_control.min(rect.h * 0.48),
+        hairline(s),
+        theme.is_dark(),
+    );
     if state.focused && !state.disabled {
         let halo = UiRect::new(rect.x - 0.8, rect.y - 0.8, rect.w + 1.6, rect.h + 1.6);
         draw_rounded_stroke(&mut cv, halo, rad + 0.8, 1.8, theme.input_focus_ring);
     }
-
     match kind {
         ButtonKind::Primary => {
-            let fill = if state.disabled {
-                theme.accent_disabled
-            } else if state.pressed {
-                theme.accent_pressed
-            } else if state.hovered {
-                theme.accent_hover
-            } else {
-                theme.accent
-            };
             if !state.disabled && !state.pressed {
-                draw_soft_shadow(
-                    &mut cv,
-                    rect,
-                    rad,
-                    ShadowSpec {
-                        layers: 2,
-                        spread: 1.0,
-                        offset_y: 0.7,
-                        max_alpha: if dark { 0.28 } else { 0.14 },
-                    },
-                );
+                shadow(&mut cv, rect, rad, 2, 1.0, 0.7, pick(dark, 0.28, 0.14));
             }
-            draw_rounded_fill(&mut cv, rect, rad, fill);
+            draw_rounded_fill(&mut cv, rect, rad, accent_fill(theme, state));
             if !state.disabled {
-                let border = if dark {
-                    [255, 255, 255, 24]
-                } else {
-                    [0, 0, 0, 26]
-                };
+                let border = pick(dark, [255, 255, 255, 24], [0, 0, 0, 26]);
                 draw_rounded_stroke(&mut cv, rect, rad, hl, border);
-                draw_top_highlight(
-                    &mut cv,
-                    rect,
-                    rad,
-                    [255, 255, 255, if dark { 42 } else { 58 }],
-                );
+                draw_top_highlight(&mut cv, rect, rad, [255, 255, 255, pick(dark, 42, 58)]);
             }
         }
-        ButtonKind::Secondary => {
-            let fill = if state.disabled {
-                theme.btn_disabled
-            } else if state.pressed {
-                theme.btn_pressed
-            } else if state.hovered {
-                theme.btn_hover
-            } else {
-                theme.btn_bg
-            };
+        ButtonKind::Secondary | ButtonKind::Destructive => {
+            let dest = matches!(kind, ButtonKind::Destructive);
             if !state.disabled && !state.pressed {
-                draw_soft_shadow(
-                    &mut cv,
-                    rect,
-                    rad,
-                    ShadowSpec {
-                        layers: 2,
-                        spread: 0.8,
-                        offset_y: 0.5,
-                        max_alpha: if dark { 0.22 } else { 0.08 },
-                    },
-                );
+                shadow(&mut cv, rect, rad, 2, 0.8, 0.5, pick(dark, 0.22, 0.08));
             }
-            draw_rounded_fill(&mut cv, rect, rad, fill);
-            draw_rounded_stroke(&mut cv, rect, rad, hl, theme.btn_border);
+            draw_rounded_fill(&mut cv, rect, rad, btn_fill(theme, state, dest));
+            let border = if dest && !state.disabled && (state.hovered || state.pressed) {
+                theme.destructive_border
+            } else {
+                theme.btn_border
+            };
+            draw_rounded_stroke(&mut cv, rect, rad, hl, border);
             if !state.disabled && !state.pressed {
-                if dark {
+                if !dest && dark {
                     draw_top_highlight(&mut cv, rect, rad, [255, 255, 255, 20]);
                 }
                 draw_bottom_shade(&mut cv, rect, rad, theme.btn_border_bottom);
@@ -183,9 +207,9 @@ pub fn render_button_frame(
             let alpha = if state.disabled {
                 0
             } else if state.pressed {
-                if dark { 52 } else { 34 }
+                pick(dark, 52, 34)
             } else if state.hovered {
-                if dark { 28 } else { 18 }
+                pick(dark, 28, 18)
             } else {
                 0
             };
@@ -193,44 +217,7 @@ pub fn render_button_frame(
                 draw_rounded_fill(&mut cv, rect, rad, with_alpha(theme.accent, alpha));
             }
         }
-        ButtonKind::Destructive => {
-            let fill = if state.disabled {
-                theme.btn_disabled
-            } else if state.pressed {
-                theme.destructive_bg_pressed
-            } else if state.hovered {
-                theme.destructive_bg_hover
-            } else {
-                theme.btn_bg
-            };
-            if !state.disabled && !state.pressed {
-                draw_soft_shadow(
-                    &mut cv,
-                    rect,
-                    rad,
-                    ShadowSpec {
-                        layers: 2,
-                        spread: 0.8,
-                        offset_y: 0.5,
-                        max_alpha: if dark { 0.22 } else { 0.08 },
-                    },
-                );
-            }
-            draw_rounded_fill(&mut cv, rect, rad, fill);
-            let border = if state.disabled {
-                theme.btn_border
-            } else if state.hovered || state.pressed {
-                theme.destructive_border
-            } else {
-                theme.btn_border
-            };
-            draw_rounded_stroke(&mut cv, rect, rad, hl, border);
-            if !state.disabled && !state.pressed {
-                draw_bottom_shade(&mut cv, rect, rad, theme.btn_border_bottom);
-            }
-        }
     }
-
     Some(cv.into_frame())
 }
 
@@ -247,35 +234,23 @@ pub fn render_toggle_frame(
     let s = safe_scale(scale);
     let mut cv = Canvas::new_pixels(pw, ph, s)?;
     cv.fill_solid(rgba_color(bg));
-    let w = pw as f32 / s;
-    let h = ph as f32 / s;
-    let tw = TOGGLE_W.min((w - 2.0).max(20.0));
-    let th = TOGGLE_H.min((h - 2.0).max(14.0));
+    let (w, h) = (pw as f32 / s, ph as f32 / s);
+    let (tw, th) = (
+        TOGGLE_W.min((w - 2.0).max(20.0)),
+        TOGGLE_H.min((h - 2.0).max(14.0)),
+    );
     let tx = match align {
         ToggleAlign::Left => 1.0,
         ToggleAlign::Right => (w - tw - 1.5).max(1.0),
     };
-    let ty = (h - th) * 0.5;
+    let (ty, rad, hl, dark) = ((h - th) * 0.5, th * 0.5, hairline(s), theme.is_dark());
     let track = UiRect::new(tx, ty, tw, th);
-    let rad = th * 0.5;
-    let hl = hairline(s);
-    let dark = theme.is_dark();
-
     if state.focused && !state.disabled {
         let halo = UiRect::new(tx - 1.0, ty - 1.0, tw + 2.0, th + 2.0);
         draw_rounded_stroke(&mut cv, halo, rad + 1.0, 1.8, theme.input_focus_ring);
     }
-
     let track_color = if state.checked {
-        if state.disabled {
-            theme.accent_disabled
-        } else if state.pressed {
-            theme.accent_pressed
-        } else if state.hovered {
-            theme.accent_hover
-        } else {
-            theme.accent
-        }
+        accent_fill(theme, state)
     } else if state.disabled {
         theme.toggle_off_disabled
     } else if state.pressed || state.hovered {
@@ -284,38 +259,37 @@ pub fn render_toggle_frame(
         theme.toggle_off
     };
     draw_rounded_fill(&mut cv, track, rad, track_color);
-    let rim = if dark {
-        [255, 255, 255, 22]
-    } else {
-        [0, 0, 0, 22]
-    };
-    draw_rounded_stroke(&mut cv, track, rad, hl, rim);
+    draw_rounded_stroke(
+        &mut cv,
+        track,
+        rad,
+        hl,
+        pick(dark, [255, 255, 255, 22], [0, 0, 0, 22]),
+    );
 
     let pad = 2.0;
     let knob_d = (th - pad * 2.0).max(8.0);
-    let stretch = if state.pressed && !state.disabled {
-        2.0
-    } else {
-        0.0
-    };
-    let knob_w = (knob_d + stretch).min(tw - pad * 2.0);
+    let knob_w = (knob_d
+        + if state.pressed && !state.disabled {
+            2.0
+        } else {
+            0.0
+        })
+    .min(tw - pad * 2.0);
     let kx = if state.checked {
         tx + tw - pad - knob_w
     } else {
         tx + pad
     };
-    let ky = ty + (th - knob_d) * 0.5;
-    let knob = UiRect::new(kx, ky, knob_w, knob_d);
-    draw_soft_shadow(
+    let knob = UiRect::new(kx, ty + (th - knob_d) * 0.5, knob_w, knob_d);
+    shadow(
         &mut cv,
         knob,
         knob_d * 0.5,
-        ShadowSpec {
-            layers: 2,
-            spread: 1.0,
-            offset_y: 0.7,
-            max_alpha: if dark { 0.34 } else { 0.22 },
-        },
+        2,
+        1.0,
+        0.7,
+        pick(dark, 0.34, 0.22),
     );
     draw_rounded_fill(&mut cv, knob, knob_d * 0.5, theme.toggle_knob);
     Some(cv.into_frame())
@@ -335,33 +309,16 @@ pub fn render_checkbox_frame(
     cv.fill_solid(rgba_color(bg));
     let h = ph as f32 / s;
     let side = CHECKBOX_SIZE.min((h - 2.0).max(11.0));
-    let bx = 1.0;
-    let by = (h - side) * 0.5;
+    let (bx, by) = (1.0, (h - side) * 0.5);
     let box_rect = UiRect::new(bx, by, side, side);
-    let rad = theme.radius_checkbox.min(side * 0.35);
-    let hl = hairline(s);
-
+    let (rad, hl) = (theme.radius_checkbox.min(side * 0.35), hairline(s));
     if state.focused && !state.disabled {
         let halo = UiRect::new(bx - 0.9, by - 0.9, side + 1.8, side + 1.8);
         draw_rounded_stroke(&mut cv, halo, rad + 0.9, 1.6, theme.input_focus_ring);
     }
-
     if state.checked {
-        let fill = if state.disabled {
-            theme.accent_disabled
-        } else if state.pressed {
-            theme.accent_pressed
-        } else if state.hovered {
-            theme.accent_hover
-        } else {
-            theme.accent
-        };
-        draw_rounded_fill(&mut cv, box_rect, rad, fill);
-        let rim = if theme.is_dark() {
-            [255, 255, 255, 24]
-        } else {
-            [0, 0, 0, 22]
-        };
+        draw_rounded_fill(&mut cv, box_rect, rad, accent_fill(theme, state));
+        let rim = pick(theme.is_dark(), [255, 255, 255, 24], [0, 0, 0, 22]);
         draw_rounded_stroke(&mut cv, box_rect, rad, hl, rim);
         draw_checkmark(
             &mut cv,
@@ -372,19 +329,9 @@ pub fn render_checkbox_frame(
             theme.text_on_accent,
         );
     } else {
-        let fill = if state.disabled {
-            theme.btn_disabled
-        } else if state.pressed {
-            theme.btn_pressed
-        } else if state.hovered {
-            theme.btn_hover
-        } else {
-            theme.btn_bg
-        };
-        draw_rounded_fill(&mut cv, box_rect, rad, fill);
+        draw_rounded_fill(&mut cv, box_rect, rad, btn_fill(theme, state, false));
         draw_rounded_stroke(&mut cv, box_rect, rad, hl, theme.btn_border);
     }
-
     Some(cv.into_frame())
 }
 
@@ -401,31 +348,35 @@ pub fn render_segmented_frame(
     let mut cv = Canvas::new_pixels(pw, ph, s)?;
     cv.fill_solid(rgba_color(bg));
     let count = state.count.max(1);
-    let w = pw as f32 / s;
-    let h = ph as f32 / s;
-    let outer = UiRect::new(0.5, 0.5, (w - 1.0).max(4.0), (h - 1.0).max(4.0));
-    let rad = theme.radius_control.min(outer.h * 0.45);
-    let hl = hairline(s);
-    let dark = theme.is_dark();
-
+    let outer = UiRect::new(
+        0.5,
+        0.5,
+        (pw as f32 / s - 1.0).max(4.0),
+        (ph as f32 / s - 1.0).max(4.0),
+    );
+    let (rad, hl, dark) = (
+        theme.radius_control.min(outer.h * 0.45),
+        hairline(s),
+        theme.is_dark(),
+    );
     draw_rounded_fill(&mut cv, outer, rad, theme.seg_track);
-    let outer_rim = if dark {
-        [255, 255, 255, 16]
-    } else {
-        [0, 0, 0, 14]
-    };
-    draw_rounded_stroke(&mut cv, outer, rad, hl, outer_rim);
+    draw_rounded_stroke(
+        &mut cv,
+        outer,
+        rad,
+        hl,
+        pick(dark, [255, 255, 255, 16], [0, 0, 0, 14]),
+    );
     if state.focused && !state.disabled {
         draw_rounded_stroke(&mut cv, outer, rad, 1.5, theme.input_focus_ring);
     }
 
     let pad = 2.0;
-    let inner_w = (outer.w - pad * 2.0).max(1.0);
-    let inner_h = (outer.h - pad * 2.0).max(2.0);
-    let seg_w = inner_w / count as f32;
-    let sel = state.selected.min(count - 1);
-
-    // 未选中段之间的细竖线（紧邻选中胶囊两侧隐藏，符合 macOS 15 视觉规范）。
+    let (inner_w, inner_h) = (
+        (outer.w - pad * 2.0).max(1.0),
+        (outer.h - pad * 2.0).max(2.0),
+    );
+    let (seg_w, sel) = (inner_w / count as f32, state.selected.min(count - 1));
     for i in 1..count {
         if i == sel || i == sel + 1 {
             continue;
@@ -438,8 +389,6 @@ pub fn render_segmented_frame(
             cv.stroke(&path, rgba_color(theme.seg_sep), hl, Transform::identity());
         }
     }
-
-    // 悬停未选中段的轻柔底色提示。
     if !state.disabled
         && let Some(hov) = state.hovered
         && hov < count
@@ -453,8 +402,6 @@ pub fn render_segmented_frame(
         );
         draw_rounded_fill(&mut cv, hr, (rad - 1.5).max(2.0), theme.seg_hover);
     }
-
-    // 选中段悬浮胶囊。
     let thumb = UiRect::new(
         outer.x + pad + seg_w * sel as f32,
         outer.y + pad,
@@ -463,17 +410,7 @@ pub fn render_segmented_frame(
     );
     let thumb_r = (rad - 1.2).max(2.0);
     if !state.disabled {
-        draw_soft_shadow(
-            &mut cv,
-            thumb,
-            thumb_r,
-            ShadowSpec {
-                layers: 2,
-                spread: 1.0,
-                offset_y: 0.7,
-                max_alpha: if dark { 0.28 } else { 0.14 },
-            },
-        );
+        shadow(&mut cv, thumb, thumb_r, 2, 1.0, 0.7, pick(dark, 0.28, 0.14));
     }
     let thumb_fill = if state.pressed == Some(sel) && !state.disabled {
         theme.seg_thumb_pressed
@@ -483,16 +420,16 @@ pub fn render_segmented_frame(
         theme.seg_thumb
     };
     draw_rounded_fill(&mut cv, thumb, thumb_r, thumb_fill);
-    let thumb_rim = if dark {
-        [255, 255, 255, 28]
-    } else {
-        [0, 0, 0, 20]
-    };
-    draw_rounded_stroke(&mut cv, thumb, thumb_r, hl, thumb_rim);
+    draw_rounded_stroke(
+        &mut cv,
+        thumb,
+        thumb_r,
+        hl,
+        pick(dark, [255, 255, 255, 28], [0, 0, 0, 20]),
+    );
     if dark && !state.disabled {
         draw_top_highlight(&mut cv, thumb, thumb_r, [255, 255, 255, 22]);
     }
-
     Some(cv.into_frame())
 }
 
@@ -518,18 +455,7 @@ pub fn render_panel_bg_with_backdrop(
 ) -> Option<Frame> {
     let s = safe_scale(scale);
     let mut cv = Canvas::new_pixels(pw, ph, s)?;
-    if let Some(bg) = backdrop
-        && bg.width == pw
-        && bg.height == ph
-        && let Some(sz) = tiny_skia::IntSize::from_wh(pw, ph)
-        && let Some(pm) = tiny_skia::Pixmap::from_vec(bg.rgba.clone(), sz)
-    {
-        cv.paste(&pm, 0.0, 0.0);
-        let full = UiRect::new(0.0, 0.0, pw as f32 / s, ph as f32 / s);
-        draw_rounded_fill(&mut cv, full, 0.0, with_alpha(surface.bg, theme.menu_bg[3]));
-    } else {
-        cv.fill_solid(rgba_color(surface.bg));
-    }
+    fill_bg(&mut cv, pw, ph, s, surface.bg, theme.menu_bg[3], backdrop);
     for card in surface.cards {
         draw_card(&mut cv, card.rect, card.radius, theme);
     }
@@ -542,14 +468,98 @@ pub fn render_panel_bg_with_backdrop(
     Some(cv.into_frame())
 }
 
+/// 渲染 macOS 15 Sequoia 原生 Sheet 底板（单层面板 + 1px 外框 + 左侧 56×56 徽章 + 3px 蓝色聚焦光晕）。
+pub fn render_macos_sheet_bg(
+    pw: u32,
+    ph: u32,
+    scale: f32,
+    theme: &Theme,
+    inputs: &[InputSpec],
+    badge_rect: UiRect,
+    backdrop: Option<&Frame>,
+) -> Option<Frame> {
+    let s = safe_scale(scale);
+    let mut cv = Canvas::new_pixels(pw, ph, s)?;
+    let (dark, w, h) = (theme.is_dark(), pw as f32 / s, ph as f32 / s);
+    fill_bg(
+        &mut cv,
+        pw,
+        ph,
+        s,
+        theme.window_bg,
+        pick(dark, 224, 232),
+        backdrop,
+    );
+    let rim = pick(dark, [255, 255, 255, 28], [0, 0, 0, 26]);
+    let outer = UiRect::new(0.5, 0.5, (w - 1.0).max(2.0), (h - 1.0).max(2.0));
+    draw_rounded_stroke(&mut cv, outer, theme.radius_card, hairline(s), rim);
+    draw_sheet_badge(&mut cv, badge_rect, theme);
+    for input in inputs {
+        draw_input_frame(&mut cv, *input, theme);
+        if input.focused && input.enabled {
+            let r = input.rect;
+            let halo = UiRect::new(r.x - 1.5, r.y - 1.5, r.w + 3.0, r.h + 3.0);
+            let glow = pick(dark, [10, 132, 255, 112], [0, 122, 255, 107]);
+            draw_rounded_stroke(&mut cv, halo, theme.radius_input + 1.5, 3.0, glow);
+            draw_rounded_stroke(&mut cv, r, theme.radius_input, 1.0, theme.accent);
+        }
+    }
+    Some(cv.into_frame())
+}
+
+fn draw_sheet_badge(cv: &mut Canvas, r: UiRect, theme: &Theme) {
+    if r.w < 16.0 || r.h < 16.0 {
+        return;
+    }
+    let (dark, rad) = (theme.is_dark(), r.w * 0.24);
+    shadow(cv, r, rad, 3, 2.2, 2.0, pick(dark, 0.36, 0.16));
+    draw_rounded_fill(
+        cv,
+        r,
+        rad,
+        pick(dark, [224, 152, 46, 255], [246, 178, 66, 255]),
+    );
+    let sheen = UiRect::new(r.x + 1.5, r.y + 1.5, r.w - 3.0, r.h * 0.46);
+    draw_rounded_fill(cv, sheen, (rad - 1.5).max(4.0), [255, 224, 152, 95]);
+    draw_rounded_stroke(cv, r, rad, hairline(cv.scale()), [255, 255, 255, 105]);
+    let fg = [255, 252, 245, 255];
+    let pad = UiRect::new(r.x + r.w * 0.25, r.y + r.h * 0.50, r.w * 0.36, r.h * 0.28);
+    draw_rounded_fill(cv, pad, pad.h * 0.48, fg);
+    for (fx, fy, d) in [(0.23, 0.37, 0.13), (0.37, 0.30, 0.14), (0.52, 0.36, 0.13)] {
+        let s = r.w * d;
+        draw_rounded_fill(
+            cv,
+            UiRect::new(r.x + r.w * fx, r.y + r.h * fy, s, s),
+            s * 0.5,
+            fg,
+        );
+    }
+    for (x0, y0, cx, cy, x1, y1) in [
+        (0.62, 0.22, 0.74, 0.24, 0.78, 0.36),
+        (0.66, 0.14, 0.84, 0.18, 0.88, 0.36),
+    ] {
+        let mut pb = PathBuilder::new();
+        pb.move_to(r.x + r.w * x0, r.y + r.h * y0);
+        pb.quad_to(
+            r.x + r.w * cx,
+            r.y + r.h * cy,
+            r.x + r.w * x1,
+            r.y + r.h * y1,
+        );
+        if let Some(p) = pb.finish() {
+            cv.stroke(
+                &p,
+                rgba_color([255, 252, 245, 225]),
+                2.2,
+                Transform::identity(),
+            );
+        }
+    }
+}
+
 fn draw_top_highlight(cv: &mut Canvas, rect: UiRect, radius: f32, color: [u8; 4]) {
-    if !rect.x.is_finite()
-        || !rect.y.is_finite()
-        || !rect.w.is_finite()
-        || !rect.h.is_finite()
-        || rect.w < 3.0
-        || rect.h <= 0.0
-    {
+    let ok = rect.x.is_finite() && rect.y.is_finite() && rect.w.is_finite() && rect.h.is_finite();
+    if !ok || rect.w < 3.0 || rect.h <= 0.0 {
         return;
     }
     let r = if radius.is_finite() {
@@ -565,5 +575,22 @@ fn draw_top_highlight(cv: &mut Canvas, rect: UiRect, radius: f32, color: [u8; 4]
     pb.line_to(rect.right() - inset, y);
     if let Some(path) = pb.finish() {
         cv.stroke(&path, rgba_color(color), hl, Transform::identity());
+    }
+}
+
+#[cfg(test)]
+mod sheet_tests {
+    use super::*;
+    use crate::ui::{SEQUOIA, SEQUOIA_DARK};
+
+    #[test]
+    fn macos_sheet_renders_badge_and_halo() {
+        let input = [InputSpec::new(100.0, 120.0, 344.0, 30.0, true, true)];
+        let badge = UiRect::new(24.0, 24.0, 56.0, 56.0);
+        for theme in [&SEQUOIA, &SEQUOIA_DARK] {
+            let f = render_macos_sheet_bg(468, 250, 1.0, theme, &input, badge, None).unwrap();
+            let b = (52 * 468 + 52) * 4;
+            assert_ne!(&f.rgba[b..b + 3], &theme.window_bg[..3]);
+        }
     }
 }

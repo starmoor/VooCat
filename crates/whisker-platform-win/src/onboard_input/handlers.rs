@@ -1,6 +1,6 @@
 //! 首次开箱输入浮窗的面板绘制、焦点环、DPI 切换与命令消息处理。
 
-use whisker_render::ui::{CardSpec, DividerSpec, PanelSurface};
+use whisker_render::ui::controls::render_macos_sheet_bg;
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, EndPaint, FillRect, HDC, InvalidateRect, PAINTSTRUCT, SetBkColor, SetTextColor,
 };
@@ -14,14 +14,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::ui::{
-    DM_GETDEFID, ctlcolor_edit, ctlcolor_static, def_id_result, invalidate_logical,
-    paint_panel_bg_with_backdrop, segmented, theme, widgets,
+    DM_GETDEFID, blit_frame, ctlcolor_edit, ctlcolor_static, def_id_result, dpi_scale,
+    invalidate_logical, segmented, theme, widgets,
 };
 
-use super::controls::{
-    FontHandles, KEY_INPUT, MODEL_INPUT, Rect2, URL_INPUT, apply_layout, show_custom_fields,
-    snapshot_handles,
-};
+use super::call_layout::{CALL_BADGE, KEY_INPUT, MODEL_INPUT, Rect2, URL_INPUT};
+use super::controls::{FontHandles, apply_layout, show_custom_fields, snapshot_handles};
 use super::*;
 
 fn get_text(hwnd: HWND) -> String {
@@ -150,29 +148,34 @@ unsafe fn paint_window(hwnd: HWND) {
             }
         }
         ActiveKind::Call => {
-            let cards = [CardSpec::new(
-                14.0,
-                14.0,
-                356.0,
-                if w.custom { 174.0 } else { 98.0 },
-            )];
-            let dividers = [DividerSpec {
-                x0: 28.0,
-                x1: 356.0,
-                y: 60.0,
-            }];
             let mut inputs = vec![KEY_INPUT.to_input(w.focused_id == ID_KEY_EDIT)];
             if w.custom {
                 inputs.push(URL_INPUT.to_input(w.focused_id == ID_URL_EDIT));
                 inputs.push(MODEL_INPUT.to_input(w.focused_id == ID_MODEL_EDIT));
             }
-            let surface = PanelSurface {
-                bg: theme::current().window_bg,
-                cards: &cards,
-                dividers: &dividers,
-                inputs: &inputs,
-            };
-            unsafe { paint_panel_bg_with_backdrop(hwnd, w.dpi, &surface, w.backdrop.as_ref()) };
+            let mut ps = PAINTSTRUCT::default();
+            let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
+            let mut rc = RECT::default();
+            if !hdc.is_invalid() && unsafe { GetClientRect(hwnd, &mut rc).is_ok() } {
+                let (pw, ph) = (
+                    rc.right.saturating_sub(rc.left).max(0) as u32,
+                    rc.bottom.saturating_sub(rc.top).max(0) as u32,
+                );
+                if let Some(f) = render_macos_sheet_bg(
+                    pw,
+                    ph,
+                    dpi_scale(w.dpi),
+                    theme::current(),
+                    &inputs,
+                    CALL_BADGE,
+                    w.backdrop.as_ref(),
+                ) {
+                    unsafe { blit_frame(hdc, 0, 0, &f) };
+                }
+            }
+            unsafe {
+                let _ = EndPaint(hwnd, &ps);
+            }
         }
     });
 }
@@ -203,7 +206,7 @@ unsafe fn handle_focus_click(hwnd: HWND, lparam: LPARAM) {
             let _ = SetFocus(Some(edit));
         },
         Some((None, true)) => {
-            // 第四幕无边框卡片空白区支持直接拖动微调位置。
+            // 第四幕 Sheet 空白与标题区域支持直接拖动微调位置。
             unsafe {
                 let _ = ReleaseCapture();
                 SendMessageW(
@@ -223,24 +226,28 @@ unsafe fn handle_dpi_changed(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) {
     // SAFETY: `WM_DPICHANGED` 且已校验 `lparam != 0`，指向系统建议矩形。
     let suggested = unsafe { *(lparam.0 as *const RECT) };
     let next_fonts = UiFonts::new(new_dpi);
+    let next_title = TitleFont::new(new_dpi);
     let font_handles = FontHandles {
+        title: next_title.0,
         body: next_fonts.body,
         semibold: next_fonts.semibold,
         caption: next_fonts.caption,
     };
-    let Some((handles, old_fonts)) = with_window_mut(|w| {
+    let Some((handles, old_fonts, old_title)) = with_window_mut(|w| {
         w.dpi = new_dpi;
         w.backdrop = None;
-        let old = std::mem::replace(&mut w.fonts, next_fonts);
-        (snapshot_handles(w), old)
+        let old_f = std::mem::replace(&mut w.fonts, next_fonts);
+        let old_t = std::mem::replace(&mut w.title_font, next_title);
+        (snapshot_handles(w), old_f, old_t)
     }) else {
         return;
     };
     let (cw, ch) = client_size(handles.kind, handles.custom);
     let (ow, oh) = outer_size_for_client(cw, ch, WIN_STYLE, win_ex_style(handles.kind), new_dpi);
-    // SAFETY: 新字体已存入 `OnboardWindow`，待全部子控件切换完成后再释放 `old_fonts`。
+    // SAFETY: 新字体已存入 `OnboardWindow`，待全部子控件切换完成后再释放旧字体。
     unsafe { apply_layout(&handles, new_dpi, Some(font_handles)) };
     drop(old_fonts);
+    drop(old_title);
     unsafe {
         let _ = SetWindowPos(
             hwnd,
@@ -286,11 +293,12 @@ pub(super) unsafe extern "system" fn wnd_proc(
             let ctrl = HWND(lparam.0 as *mut core::ffi::c_void);
             let t = theme::current();
             let style = with_window(|w| {
-                if ctrl == w.hint_label {
-                    (t.text_secondary, t.window_bg, w.brushes.window_bg)
+                let fg = if ctrl == w.hint_label || ctrl == w.subtitle_label {
+                    t.text_secondary
                 } else {
-                    (t.text_primary, t.card_bg, w.brushes.card_bg)
-                }
+                    t.text_primary
+                };
+                (fg, t.window_bg, w.brushes.window_bg)
             });
             style
                 .map(|(fg, bg, br)| unsafe { ctlcolor_static(hdc, fg, bg, br) })
@@ -378,7 +386,7 @@ fn update_focus_ring(hwnd: HWND, id: i32, gained: bool) {
     if let Some((dpi, prev, next)) = changed {
         for target in [prev, next] {
             if let Some(r) = input_rect_for_id(target) {
-                unsafe { invalidate_logical(hwnd, dpi, r.x - 4, r.y - 4, r.w + 8, r.h + 8) };
+                unsafe { invalidate_logical(hwnd, dpi, r.x - 5, r.y - 5, r.w + 10, r.h + 10) };
             }
         }
     }
