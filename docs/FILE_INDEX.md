@@ -8,14 +8,14 @@
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
 | `voocat` | `crates/voocat/src/` | 78 | 26742 | `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 109 | 39769 | `lib.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 109 | 39902 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 8 | 2545 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 23 | 7127 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 11 | 1824 | `lib.rs` |
-| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 44 | 14164 | `lib.rs` |
-| `whisker-render` | `crates/whisker-render/src/` | 35 | 12330 | `lib.rs` |
+| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 44 | 14239 | `lib.rs` |
+| `whisker-render` | `crates/whisker-render/src/` | 35 | 12327 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 12 | 3473 | `main.rs` |
-| **合计** | - | **320** | **107974** | - |
+| **合计** | - | **320** | **108179** | - |
 
 ## 源码索引
 
@@ -104,7 +104,7 @@
 | `settings/tests.rs` | 应用设置持久化、默认值回退、损坏隔离与 `apply_patch` 字段保留单元测试。 | 340 |
 | `usage_log.rs` | 使用记录的落盘与读回：按天一个 JSONL 文件，每行一个焦点时段。只有传感器中枢往里写。 | 326 |
 
-### whisker-core（109 个文件，39769 行）
+### whisker-core（109 个文件，39902 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -137,7 +137,7 @@
 | `behavior/pass.rs` | 遇高窗穿行实验模式：定义穿行/遮挡样式枚举与地面窗后穿行状态规划、跟踪和取消。 | 586 |
 | `behavior/peek.rs` | 窗后与屏幕边缘探头动作：在地面障碍窗或屏幕左右边缘触发躲藏、三段式滑入探头/停留/退回、姿态合成与调试直触。 | 572 |
 | `behavior/physical.rs` | 行为层的物理强制态（被拎起 `Held`、下落 `Drop`、跳跃 `Jump`）入口、支撑辅助与捂眼期间物理步进。 | 423 |
-| `behavior/poses.rs` | 行为状态机除发呆（`Idle`）外各行为的帧姿态合成与预览采样入口。 | 446 |
+| `behavior/poses.rs` | 行为状态机除发呆（`Idle`）外各行为的帧姿态合成与预览采样入口。 | 530 |
 | `behavior/poses/actions.rs` | 高频复合行为的帧姿态合成辅助（扑跃、伸懒腰、舔毛、打哈欠、踩奶与下跳视差测距）。 | 282 |
 | `behavior/select.rs` | 行为层的同帧仲裁、待办请求消费、睡眠计划编排与加权自主调度。 | 596 |
 | `behavior/spec.rs` | 行为与动作的静态规格表、优先级、打断策略、身体通道位掩码与视线覆盖定义。 | 544 |
@@ -165,8 +165,8 @@
 | `onboard/nameplate.rs` | 开箱第三幕鱼形铭牌子状态：草稿文本、聚焦状态、刻字/退格动画进度与 530ms 光标闪动相位。 | 142 |
 | `onboard/package.rs` | 第一幕快递包裹子状态：空降落地、等待点击定时轻晃（15 秒超时自掀盖）与 `FALL_G` 重力窜出。 | 370 |
 | `onboard/pose.rs` | 首次开箱各幕的猫体姿态合成与道具视觉状态计算。 | 387 |
-| `onboard/tests.rs` | 首次开箱五幕状态机的单元测试，覆盖流程流转、追逐安抚、暂停、重播与跳过。 | 591 |
-| `onboard/types.rs` | 首次开箱五幕状态机的公开枚举、输入事件、视觉快照与步骤输出类型。 | 183 |
+| `onboard/tests.rs` | 首次开箱五幕状态机的单元测试，覆盖流程流转、追逐安抚、暂停、重播与跳过。 | 595 |
+| `onboard/types.rs` | 首次开箱五幕状态机的公开枚举、输入事件、视觉快照与步骤输出类型。 | 184 |
 | `paths.rs` | 目录约定与数据根目录解析。按 `VOOCAT_HOME`、程序旁指针文件 `data-dir.txt`、程序旁 `data/` 与旧用户目录的顺序定位。 | 553 |
 | `perceive.rs` | 感知状态机：把传感器事件攒成“现在是什么情况”。光标、输入活跃度、焦点时段、在场状态、电源。 | 550 |
 | `perceive/tests.rs` | 感知状态机：把传感器事件攒成“现在是什么情况”的单元测试。 | 477 |
@@ -209,7 +209,7 @@
 | `world/tests/jump_route.rs` | 跳下边缘避窗、体格跳跃包络、连续多跳路由与拖拽微抖阻尼回归测试。 | 395 |
 | `world/tests/mind.rs` | World 里与心思有关的测试：午饭时段的回来、久坐提醒、睡觉时被叫醒、说话的截断。 | 438 |
 | `world/tests/perception.rs` | World 里与感知有关的测试：在场切换、离开回来、焦点时段、工作累计。 | 134 |
-| `world/tests/ragdoll.rs` | `World` 骨骼惯性融合、动作中断平滑过渡与朝向约束的单元测试。 | 462 |
+| `world/tests/ragdoll.rs` | `World` 骨骼惯性融合、动作中断平滑过渡与朝向约束的单元测试。 | 506 |
 | `world/tests/screen_edge_peek.rs` | 桌面/屏幕边缘探头（ID-37）的几何朝向、画布滑入裁切、自主抵边触发、调试回退与打断回归测试。 | 299 |
 | `world/tests/sound.rs` | `World` 语义声音事件发出、静默门控（全屏/免打扰/密码框）与冷却节流单元测试。 | 241 |
 | `world/tests/terrain_jump.rs` | 窗口地形、双速随窗跟踪、跳跃抛物线与下落吸附的不变量测试（INV-T2、INV-T4..INV-T10 内核侧）。 | 533 |
@@ -283,7 +283,7 @@
 | `sound/dsp.rs` | 纯 Rust 零依赖轻量音频 DSP 原语：确定性噪声、一阶低通、二阶共振峰/带通滤波与去爆音归一化。 | 179 |
 | `surface.rs` | Surface：宠物窗口的抽象。运行时只认这个 trait，Windows 与 macOS 各自实现。 | 104 |
 
-### whisker-platform-win（44 个文件，14164 行）
+### whisker-platform-win（44 个文件，14239 行）
 
 > 路径前缀：`crates/whisker-platform-win/src/`
 
@@ -308,10 +308,10 @@
 | `locks.rs` | 命名互斥量：多个实例之间抢“唯一写者”这类角色。拿到的人独占，进程退出时系统自动释放。 | 50 |
 | `memory.rs` | 进程内存占用。给 status 与 selftest 报数，判断“内存占用低”靠它。 | 31 |
 | `monitors.rs` | 显示器：边界、工作区、哪块是主屏。坐标是物理像素，前提是进程已声明按显示器 DPI 感知。 | 58 |
-| `onboard_input.rs` | 首次开箱的原生 Win32 可聚焦输入浮窗：第三幕透明无边框铭牌 IME 焦点层、第四幕 macOS 15 Sequoia Sheet 呼叫窗。 | 532 |
-| `onboard_input/call_layout.rs` | 第四幕 macOS 15 Sequoia Sheet 双栏布局几何与纯单测。 | 128 |
-| `onboard_input/controls.rs` | 首次开箱输入浮窗的控件构建与 DPI 重排。 | 429 |
-| `onboard_input/handlers.rs` | 首次开箱输入浮窗的面板绘制、焦点环、DPI 切换与命令消息处理。 | 493 |
+| `onboard_input.rs` | 首次开箱的原生 Win32 可聚焦输入浮窗：第三幕透明无边框铭牌 IME 焦点层、第四幕 80% 磨砂真圆角现代输入浮窗。 | 562 |
+| `onboard_input/call_layout.rs` | 第三幕卡通铭牌与第四幕 80% 磨砂真圆角现代输入浮窗的布局几何与纯单测。 | 145 |
+| `onboard_input/controls.rs` | 首次开箱输入浮窗的控件构建与 DPI 重排。 | 341 |
+| `onboard_input/handlers.rs` | 首次开箱输入浮窗的面板绘制、焦点环、DPI 切换与命令消息处理。 | 593 |
 | `pipe.rs` | 实例控制管道：`\\.\pipe\voocat-<id>`，一行请求换一行回复，都以 `\n` 结尾。 | 393 |
 | `platform.rs` | WinPlatform：把会话、内存、时区、显示器、光标拼起来交给 Platform trait。 | 173 |
 | `security.rs` | 管道的安全描述符：只许本用户、SYSTEM 与管理员连上来。 | 120 |
@@ -329,12 +329,12 @@
 | `ui/segmented.rs` | macOS 15 风格自定义分段控件（`VooCatSegmented`）：凹槽轨道 + 悬浮白色选中胶囊。 | 438 |
 | `ui/sfnt.rs` | 纯 Rust 轻量 SFNT/TTC 字体 `name`/`OS/2` 表解析器，用于读取自定义字体族名并按简体中文与目标字重选择 TTC 字面索引。 | 488 |
 | `ui/theme.rs` | Windows 系统浅色/深色主题检测、注册表读取、`WM_SETTINGCHANGE` 监听与 `DarkMode_Explorer` 控件主题切换。 | 347 |
-| `ui/widgets.rs` | 自绘 `BS_OWNERDRAW` 控件子类化：将 Win32 按钮、开关、卡通贴纸按钮与纯文字链接渲染为对应风格并叠加 ClearType 文字。 | 541 |
+| `ui/widgets.rs` | 自绘 `BS_OWNERDRAW` 控件子类化：将 Win32 按钮、开关、卡通贴纸按钮与纯文字链接渲染为对应风格并叠加 ClearType 文字。 | 557 |
 | `window.rs` | 宠物窗口：分层、置顶、不进任务栏、不抢焦点的无边框窗口，逐像素 alpha 经 UpdateLayeredWindow 上屏。 | 478 |
 | `window/pump.rs` | 宠物窗口的 Win32 消息过程、高精度帧定时器、消息泵与线程本地收件箱。 | 311 |
 | `window/surface.rs` | 宠物窗口的 Win32 窗口类注册、DIB 位图创建与 `Surface` trait 实现。 | 115 |
 
-### whisker-render（35 个文件，12330 行）
+### whisker-render（35 个文件，12327 行）
 
 > 路径前缀：`crates/whisker-render/src/`
 
@@ -370,7 +370,7 @@
 | `text.rs` | 文字：用系统字体把一段话排成行再栅格化。逐字符排版，中文够用，不做连写与复杂断词。 | 435 |
 | `text/tests.rs` | 文字排版、折行与栅格化边界的单元测试。 | 282 |
 | `ui.rs` | Windows 专属 macOS 15 Sequoia 风格 UI 主题令牌与基础几何类型（仅 Windows 与单测编译，不随 macOS 产物链接）。 | 283 |
-| `ui/controls.rs` | macOS 15 风格控件外观渲染：按钮、开关、紧凑复选框、分段控件、面板背景与 Sheet 对话框底板。 | 596 |
+| `ui/controls.rs` | macOS 15 风格控件外观渲染：按钮、开关、紧凑复选框、分段控件、面板背景与 Sheet 对话框底板。 | 593 |
 | `ui/menu.rs` | macOS 15 风格自绘弹出菜单：排版、命中测试、屏幕工作区防溢出定位与逐像素 alpha 渲染。 | 579 |
 | `ui/menu/text_fit.rs` | 弹出菜单单行标签清洗与省略号二分裁切辅助。 | 43 |
 | `ui/primitives.rs` | macOS 15 风格 UI 基础矢量图元：柔和多层投影、外扩镂空投影、分组卡片、细分隔线、输入框描边与勾选符号。 | 235 |
