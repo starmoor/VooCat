@@ -68,6 +68,9 @@ impl App {
         for ui in surface.drain() {
             match ui {
                 UiEvent::LeftDown { x, y } => {
+                    if self.focus_nameplate_if_active(&mut events) {
+                        continue;
+                    }
                     self.drag_anchor = Some((x, y));
                     delta = None;
                     events.push(Event::DragStart {
@@ -75,6 +78,9 @@ impl App {
                     });
                 }
                 UiEvent::LeftDoubleClick { x, y } => {
+                    if self.focus_nameplate_if_active(&mut events) {
+                        continue;
+                    }
                     let screen_pos = Point::new(
                         self.world.pos.x.saturating_add(x),
                         self.world.pos.y.saturating_add(y),
@@ -432,31 +438,6 @@ impl App {
         }
     }
 
-    fn remove_instance_dir(dirs: &whisker_core::paths::AppDirs, id: &str) -> io::Result<()> {
-        if !whisker_core::paths::is_safe_id(id) {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "非法实例 ID"));
-        }
-        let dir = dirs.instance_dir(id);
-        if dir.exists() {
-            std::fs::remove_dir_all(&dir)?;
-        }
-        let _ = std::fs::remove_file(dirs.shared_dir().join("peers").join(format!("{id}.json")));
-        let any_left = std::fs::read_dir(dirs.home.join("instances"))
-            .into_iter()
-            .flatten()
-            .flatten()
-            .any(|e| {
-                e.path().is_dir()
-                    && e.file_name()
-                        .to_str()
-                        .is_some_and(whisker_core::paths::is_safe_id)
-            });
-        if !any_left {
-            let _ = std::fs::remove_file(dirs.config_dir().join("onboard.json"));
-        }
-        Ok(())
-    }
-
     /// 打开原生设置面板，保存后落盘并热重载。
     fn open_settings(&mut self) -> Option<Event> {
         let view = crate::settings::build_view(
@@ -466,6 +447,12 @@ impl App {
             &self.id,
         );
         whisker_platform::settings::begin_session(self.persona.name.clone());
+        whisker_platform::settings::set_instance_names(crate::settings::collect_instance_names(
+            &self.dirs,
+            &view.instances,
+            &self.id,
+            &self.persona.name,
+        ));
         let opened = std::time::Instant::now();
         let patch_res = self.platform.open_settings_dialog(&view);
         self.modal_time += opened.elapsed();
@@ -476,8 +463,8 @@ impl App {
                     .warn("settings", &format!("打开设置面板失败：{e}"))
             })
             .ok()?;
-        let mut del_self = false;
-        let mut del_peers = Vec::new();
+        let mut renamed_self = self.apply_instance_renames(&extras.renamed_instances);
+        let (mut del_self, mut del_peers) = (false, Vec::new());
         for id in extras.delete_instance_ids {
             if whisker_core::paths::is_safe_id(&id) {
                 if id == self.id {
@@ -487,8 +474,7 @@ impl App {
                 }
             }
         }
-        let mut quit_self = false;
-        let mut stop_peers = Vec::new();
+        let (mut quit_self, mut stop_peers) = (false, Vec::new());
         for id in patch.iter().flat_map(|p| p.stop_instance_ids.iter()) {
             if id == &self.id {
                 quit_self = true;
@@ -496,36 +482,23 @@ impl App {
                 stop_peers.push(id.clone());
             }
         }
-        if !stop_peers.is_empty() || !del_peers.is_empty() {
-            let (platform, dirs) = (std::sync::Arc::clone(&self.platform), self.dirs.clone());
-            let _ = std::thread::Builder::new()
-                .name("voocat-peer-ops".into())
-                .spawn(move || {
-                    for id in stop_peers {
-                        let _ = crate::instances::stop_instance(platform.as_ref(), &id);
-                    }
-                    for id in del_peers {
-                        let _ = crate::instances::stop_instance(platform.as_ref(), &id);
-                        for _ in 0..5 {
-                            if Self::remove_instance_dir(&dirs, &id).is_ok() {
-                                break;
-                            }
-                            std::thread::sleep(std::time::Duration::from_millis(120));
-                        }
-                    }
-                });
-        }
+        crate::settings::spawn_peer_ops(&self.platform, &self.dirs, stop_peers, del_peers);
         if del_self {
             self.logger =
                 whisker_core::logging::Logger::stderr(whisker_core::logging::LogLevel::Error);
             self.profile_path = std::path::PathBuf::new();
-            let _ = Self::remove_instance_dir(&self.dirs, &self.id);
+            let _ = crate::settings::remove_instance_dir(&self.dirs, &self.id);
             return Some(Event::RequestQuit {
                 reason: "设置面板删除当前实例".into(),
                 now: self.clock.mono(),
             });
         }
-        let patch = patch?;
+        let Some(patch) = patch else {
+            if renamed_self && self.brain.is_some() {
+                self.reload_llm();
+            }
+            return None;
+        };
         let outcome = crate::settings::apply_patch(
             &self.dirs,
             self.platform.as_ref(),
@@ -554,20 +527,10 @@ impl App {
                 self.world.say(msg, self.clock.mono(), 5000);
             }
         }
-        let mut renamed = false;
-        if let Some(raw) = extras.new_cat_name.as_deref()
-            && let Ok(name) = crate::onboard::check_name(raw, self.font.as_ref())
-            && name != self.persona.name
-        {
-            if let Err(e) = crate::onboard::save_name(&self.dirs, &name) {
-                self.logger.warn("settings", &format!("保存猫名失败：{e}"));
-            } else {
-                self.persona.name = name;
-                self.sync_mod_context();
-                renamed = true;
-            }
+        if let Some(raw) = extras.new_cat_name.as_deref() {
+            renamed_self |= self.apply_instance_renames(&[(self.id.clone(), raw.to_string())]);
         }
-        if outcome.llm_changed || (renamed && self.brain.is_some()) {
+        if outcome.llm_changed || (renamed_self && self.brain.is_some()) {
             self.reload_llm();
         }
         if outcome.reminders_changed
@@ -582,6 +545,26 @@ impl App {
         quit_self.then(|| Event::Quit {
             reason: "设置面板停止实例".into(),
         })
+    }
+
+    fn apply_instance_renames(&mut self, renames: &[(String, String)]) -> bool {
+        let mut renamed_self = false;
+        for (id, raw) in renames {
+            if let Ok(name) = crate::onboard::check_name(raw, self.font.as_ref()) {
+                let is_self = id == &self.id;
+                if let Err(e) =
+                    crate::settings::save_instance_cat_name(&self.dirs, id, &name, is_self)
+                {
+                    self.logger
+                        .warn("settings", &format!("保存实例猫名失败：{e}"));
+                } else if is_self && name != self.persona.name {
+                    self.persona.name = name;
+                    self.sync_mod_context();
+                    renamed_self = true;
+                }
+            }
+        }
+        renamed_self
     }
 
     /// 主循环单轮卡顿超时后重装低级键鼠钩子（扣除模态弹窗阻塞耗时）。

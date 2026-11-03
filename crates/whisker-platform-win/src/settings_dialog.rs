@@ -1,5 +1,5 @@
 //! 原生 Win32 设置面板：macOS 15 分组卡片风格，不嵌 WebView、不开端口，支持 Per-Monitor DPI。
-//! 子模块导航：控件布局与重排 `controls`、事件处理与重绘 `handlers`。
+//! 子模块导航：控件布局与重排 `controls`、事件处理与重绘 `handlers`、实例管理交互 `instances`。
 
 use std::{
     cell::RefCell,
@@ -25,6 +25,7 @@ use crate::{
 
 mod controls;
 mod handlers;
+mod instances;
 use controls::{CLIENT_H, CLIENT_W, populate_controls};
 use handlers::{dialog_proc, is_checked, read_text};
 
@@ -35,7 +36,9 @@ const WIN_EX_STYLE: WINDOW_EX_STYLE = WINDOW_EX_STYLE(WS_EX_TOPMOST.0);
 
 const BM_GETCHECK_MSG: u32 = 0x00F0;
 const LB_ADDSTRING_MSG: u32 = 0x0180;
+const LB_INSERTSTRING_MSG: u32 = 0x0181;
 const LB_DELETESTRING_MSG: u32 = 0x0182;
+const LB_SETCURSEL_MSG: u32 = 0x0186;
 const LB_GETCURSEL_MSG: u32 = 0x0188;
 const BST_CHECKED_VAL: usize = 1;
 
@@ -64,6 +67,7 @@ const ID_INST_LIST: i32 = 401;
 const ID_INST_NEW: i32 = 402;
 const ID_INST_STOP: i32 = 403;
 const ID_INST_DEL: i32 = 404;
+const ID_INST_RENAME: i32 = 405;
 /// 使用 Win32 标准 IDOK / IDCANCEL，配合 `DM_GETDEFID` 与 `IsDialogMessageW` 支持回车保存与 Esc 取消。
 const ID_SAVE: i32 = 1;
 const ID_CANCEL: i32 = 2;
@@ -98,7 +102,6 @@ struct DialogState {
     done: bool,
     saved: Option<SettingsPatch>,
     gaze_mode: GazeMode,
-    initial_cat_name: String,
     initial_llm_provider: String,
     current_data_dir: String,
     initial_pending_data_dir: Option<String>,
@@ -108,6 +111,7 @@ struct DialogState {
     reminders: Vec<ReminderSlot>,
     remove_reminder_ids: Vec<String>,
     instances: Vec<InstanceView>,
+    instance_names: std::collections::HashMap<String, String>,
     start_new_instance: bool,
     stop_instance_ids: Vec<String>,
 }
@@ -207,7 +211,15 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
         let instance = GetModuleHandleW(None).map_err(to_io)?;
         register_class(&class, HINSTANCE(instance.0))?;
 
-        let initial_cat_name = whisker_platform::settings::current_cat_name();
+        let instance_names: std::collections::HashMap<String, String> = view
+            .instances
+            .iter()
+            .filter_map(|it| {
+                whisker_platform::settings::instance_cat_name(&it.id)
+                    .filter(|n| !n.trim().is_empty())
+                    .map(|n| (it.id.clone(), n))
+            })
+            .collect();
         ACTIVE.with(|slot| {
             *slot.borrow_mut() = Some(DialogState {
                 dpi,
@@ -217,7 +229,6 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
                 done: false,
                 saved: None,
                 gaze_mode: view.gaze_mode,
-                initial_cat_name,
                 initial_llm_provider: view.llm_provider.clone(),
                 current_data_dir: view.data_dir.clone(),
                 initial_pending_data_dir: view.pending_data_dir.clone(),
@@ -231,6 +242,7 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
                     .collect(),
                 remove_reminder_ids: Vec::new(),
                 instances: view.instances.clone(),
+                instance_names,
                 start_new_instance: false,
                 stop_instance_ids: Vec::new(),
             });
@@ -319,12 +331,7 @@ unsafe fn handle_save(hwnd: HWND) {
         2 => WanderFrequency::Normal,
         _ => WanderFrequency::Rare,
     };
-    let cat_name = unsafe { read_text(hwnd, ID_CAT_NAME) };
-
     let _ = with_active(|state| {
-        if !cat_name.is_empty() && cat_name != state.initial_cat_name {
-            whisker_platform::settings::set_new_cat_name(Some(cat_name));
-        }
         let baseline = state
             .initial_pending_data_dir
             .as_deref()

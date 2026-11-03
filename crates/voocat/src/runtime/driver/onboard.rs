@@ -166,4 +166,20 @@ impl App {
             self.last_onboard_ui = desired;
         }
     }
+
+    /// 第三幕铭牌阶段点击宠物主窗时，把键盘焦点切回透明铭牌输入窗并通知状态机。
+    pub(super) fn focus_nameplate_if_active(&mut self, events: &mut Vec<Event>) -> bool {
+        if self
+            .world
+            .onboard_ui()
+            .is_some_and(|u| u.act == whisker_core::onboard::OnboardAct::Nameplate)
+        {
+            self.platform.focus_onboard_nameplate();
+            events.push(Event::OnboardInput {
+                input: whisker_core::onboard::OnboardInput::FocusNameplate,
+            });
+            return true;
+        }
+        false
+    }
 }

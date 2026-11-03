@@ -147,6 +147,14 @@ impl Platform for WinPlatform {
         crate::onboard_input::drain_actions()
     }
 
+    fn focus_onboard_nameplate(&self) {
+        crate::onboard_input::focus_nameplate();
+    }
+
+    fn play_sound(&self, cue: whisker_core::sound::SoundCue, gain: f32, volume: u8, muted: bool) {
+        crate::audio::play(cue, gain, volume, muted);
+    }
+
     fn open_chat_input(&self, anchor: Point, hint: &str) -> io::Result<()> {
         crate::chat_input::open(anchor, hint)
     }

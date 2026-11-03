@@ -124,6 +124,9 @@ unsafe fn handle_focus_click(hwnd: HWND, lparam: LPARAM) {
         }
     });
     match action {
+        Some((Some(_), _)) if with_window(|w| w.kind == ActiveKind::Nameplate).unwrap_or(false) => {
+            focus_nameplate();
+        }
         Some((Some(edit), _)) => unsafe {
             let _ = SetFocus(Some(edit));
         },
