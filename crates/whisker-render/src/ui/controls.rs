@@ -468,92 +468,81 @@ pub fn render_panel_bg_with_backdrop(
     Some(cv.into_frame())
 }
 
-/// 渲染 macOS 15 Sequoia 原生 Sheet 底板（单层面板 + 1px 外框 + 左侧 56×56 徽章 + 3px 蓝色聚焦光晕）。
-pub fn render_macos_sheet_bg(
+/// 第四幕 80% 半透明磨砂表层色与输入框纯色底（供平台层 `WM_CTLCOLOREDIT` 字节级对齐）。
+pub const CALL_FROST_LIGHT: [u8; 4] = [252, 250, 248, 204];
+pub const CALL_FROST_DARK: [u8; 4] = [34, 35, 40, 204];
+pub const CALL_INPUT_LIGHT: [u8; 4] = [255, 255, 255, 255];
+pub const CALL_INPUT_DARK: [u8; 4] = [37, 38, 43, 255];
+
+/// 渲染第四幕 80% 半透明高斯模糊真圆角现代输入浮窗底板（紧凑单栏，无「关于」大图标）。
+#[allow(clippy::too_many_arguments)]
+pub fn render_frosted_call_bg(
     pw: u32,
     ph: u32,
     scale: f32,
     theme: &Theme,
     inputs: &[InputSpec],
-    badge_rect: UiRect,
+    corner_radius: f32,
+    input_radius: f32,
+    spark_rect: UiRect,
     backdrop: Option<&Frame>,
 ) -> Option<Frame> {
     let s = safe_scale(scale);
     let mut cv = Canvas::new_pixels(pw, ph, s)?;
-    let (dark, w, h) = (theme.is_dark(), pw as f32 / s, ph as f32 / s);
-    fill_bg(
-        &mut cv,
-        pw,
-        ph,
-        s,
-        theme.window_bg,
-        pick(dark, 224, 232),
-        backdrop,
-    );
-    let rim = pick(dark, [255, 255, 255, 28], [0, 0, 0, 26]);
+    let (dark, w, h, hl) = (theme.is_dark(), pw as f32 / s, ph as f32 / s, hairline(s));
+    let frost = pick(dark, CALL_FROST_DARK, CALL_FROST_LIGHT);
+    fill_bg(&mut cv, pw, ph, s, frost, frost[3], backdrop);
     let outer = UiRect::new(0.5, 0.5, (w - 1.0).max(2.0), (h - 1.0).max(2.0));
-    draw_rounded_stroke(&mut cv, outer, theme.radius_card, hairline(s), rim);
-    draw_sheet_badge(&mut cv, badge_rect, theme);
+    let rim = pick(dark, [255, 255, 255, 40], [255, 255, 255, 190]);
+    draw_rounded_stroke(&mut cv, outer, corner_radius, hl, rim);
+    let edge = pick(dark, [0, 0, 0, 72], [0, 0, 0, 26]);
+    draw_rounded_stroke(&mut cv, outer, corner_radius, hl, edge);
+    draw_call_spark(&mut cv, spark_rect, dark);
+    let in_fill = pick(dark, CALL_INPUT_DARK, CALL_INPUT_LIGHT);
+    let in_rim = pick(dark, [255, 255, 255, 34], [0, 0, 0, 36]);
     for input in inputs {
-        draw_input_frame(&mut cv, *input, theme);
-        if input.focused && input.enabled {
-            let r = input.rect;
-            let halo = UiRect::new(r.x - 1.5, r.y - 1.5, r.w + 3.0, r.h + 3.0);
-            let glow = pick(dark, [10, 132, 255, 112], [0, 122, 255, 107]);
-            draw_rounded_stroke(&mut cv, halo, theme.radius_input + 1.5, 3.0, glow);
-            draw_rounded_stroke(&mut cv, r, theme.radius_input, 1.0, theme.accent);
+        let r = input.rect;
+        if r.w <= 4.0 || r.h <= 4.0 {
+            continue;
         }
+        let active = input.focused && input.enabled;
+        if active {
+            let halo = UiRect::new(r.x - 1.3, r.y - 1.3, r.w + 2.6, r.h + 2.6);
+            let glow = pick(dark, [10, 132, 255, 118], [0, 122, 255, 96]);
+            draw_rounded_stroke(&mut cv, halo, input_radius + 1.3, 2.5, glow);
+        }
+        draw_rounded_fill(&mut cv, r, input_radius, in_fill);
+        let (bw, bc) = if active {
+            (1.2, theme.accent)
+        } else {
+            (hl, in_rim)
+        };
+        draw_rounded_stroke(&mut cv, r, input_radius, bw, bc);
     }
     Some(cv.into_frame())
 }
 
-fn draw_sheet_badge(cv: &mut Canvas, r: UiRect, theme: &Theme) {
-    if r.w < 16.0 || r.h < 16.0 {
+fn draw_call_spark(cv: &mut Canvas, r: UiRect, dark: bool) {
+    let (x, y, w, h) = (r.x, r.y, r.w, r.h);
+    if w < 8.0 || h < 8.0 {
         return;
     }
-    let (dark, rad) = (theme.is_dark(), r.w * 0.24);
-    shadow(cv, r, rad, 3, 2.2, 2.0, pick(dark, 0.36, 0.16));
-    draw_rounded_fill(
-        cv,
-        r,
-        rad,
-        pick(dark, [224, 152, 46, 255], [246, 178, 66, 255]),
+    let d = w * 0.62;
+    let dot = UiRect::new(x + 1.0, y + 2.0, d, h * 0.62);
+    let amber = pick(dark, [242, 180, 76, 235], [246, 178, 66, 240]);
+    draw_rounded_fill(cv, dot, d * 0.5, amber);
+    let core = UiRect::new(
+        dot.x + d * 0.28,
+        dot.y + dot.h * 0.28,
+        d * 0.44,
+        dot.h * 0.44,
     );
-    let sheen = UiRect::new(r.x + 1.5, r.y + 1.5, r.w - 3.0, r.h * 0.46);
-    draw_rounded_fill(cv, sheen, (rad - 1.5).max(4.0), [255, 224, 152, 95]);
-    draw_rounded_stroke(cv, r, rad, hairline(cv.scale()), [255, 255, 255, 105]);
-    let fg = [255, 252, 245, 255];
-    let pad = UiRect::new(r.x + r.w * 0.25, r.y + r.h * 0.50, r.w * 0.36, r.h * 0.28);
-    draw_rounded_fill(cv, pad, pad.h * 0.48, fg);
-    for (fx, fy, d) in [(0.23, 0.37, 0.13), (0.37, 0.30, 0.14), (0.52, 0.36, 0.13)] {
-        let s = r.w * d;
-        draw_rounded_fill(
-            cv,
-            UiRect::new(r.x + r.w * fx, r.y + r.h * fy, s, s),
-            s * 0.5,
-            fg,
-        );
-    }
-    for (x0, y0, cx, cy, x1, y1) in [
-        (0.62, 0.22, 0.74, 0.24, 0.78, 0.36),
-        (0.66, 0.14, 0.84, 0.18, 0.88, 0.36),
-    ] {
-        let mut pb = PathBuilder::new();
-        pb.move_to(r.x + r.w * x0, r.y + r.h * y0);
-        pb.quad_to(
-            r.x + r.w * cx,
-            r.y + r.h * cy,
-            r.x + r.w * x1,
-            r.y + r.h * y1,
-        );
-        if let Some(p) = pb.finish() {
-            cv.stroke(
-                &p,
-                rgba_color([255, 252, 245, 225]),
-                2.2,
-                Transform::identity(),
-            );
-        }
+    draw_rounded_fill(cv, core, core.w * 0.5, [255, 252, 245, 230]);
+    let mut pb = PathBuilder::new();
+    pb.move_to(x + d, y + h * 0.12);
+    pb.quad_to(x + w * 0.92, y + h * 0.16, x + w * 0.94, y + h * 0.48);
+    if let Some(p) = pb.finish() {
+        cv.stroke(&p, rgba_color(amber), 1.6, Transform::identity());
     }
 }
 
@@ -579,18 +568,26 @@ fn draw_top_highlight(cv: &mut Canvas, rect: UiRect, radius: f32, color: [u8; 4]
 }
 
 #[cfg(test)]
-mod sheet_tests {
+mod frosted_call_tests {
     use super::*;
     use crate::ui::{SEQUOIA, SEQUOIA_DARK};
 
     #[test]
-    fn macos_sheet_renders_badge_and_halo() {
-        let input = [InputSpec::new(100.0, 120.0, 344.0, 30.0, true, true)];
-        let badge = UiRect::new(24.0, 24.0, 56.0, 56.0);
-        for theme in [&SEQUOIA, &SEQUOIA_DARK] {
-            let f = render_macos_sheet_bg(468, 250, 1.0, theme, &input, badge, None).unwrap();
-            let b = (52 * 468 + 52) * 4;
-            assert_ne!(&f.rgba[b..b + 3], &theme.window_bg[..3]);
+    fn frosted_call_blends_backdrop_at_80_percent_and_matches_input_fill() {
+        let mut back = Frame::empty(384, 192);
+        back.rgba
+            .chunks_exact_mut(4)
+            .for_each(|p| p.copy_from_slice(&[0, 180, 255, 255]));
+        let ins = [InputSpec::new(20.0, 82.0, 344.0, 34.0, true, true)];
+        let sp = UiRect::new(20.0, 17.0, 14.0, 14.0);
+        for (t, exp) in [
+            (&SEQUOIA, CALL_INPUT_LIGHT),
+            (&SEQUOIA_DARK, CALL_INPUT_DARK),
+        ] {
+            let f = render_frosted_call_bg(384, 192, 1.0, t, &ins, 14.0, 10.0, sp, Some(&back))
+                .unwrap();
+            assert_ne!(&f.rgba[(50 * 384 + 360) * 4..][..3], &t.window_bg[..3]);
+            assert_eq!(&f.rgba[(99 * 384 + 192) * 4..][..4], &exp);
         }
     }
 }
