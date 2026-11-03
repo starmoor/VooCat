@@ -136,44 +136,63 @@ impl RigBlender {
         let ax = -ax_screen * sign;
         let ay = -ay_screen;
         if ax.abs() > 1.0 || ay.abs() > 1.0 {
-            let inertia = if dangling { 0.34 } else { 0.14 };
+            let inertia = if dangling { 0.56 } else { 0.14 };
             self.vel.pelvis[0] += ax * inertia * 0.55 * dt;
             self.vel.pelvis[1] += ay * inertia * 0.45 * dt;
             self.vel.head[0] += ax * inertia * 0.25 * dt;
-            self.vel.head_tilt += (-ax * 0.018 * inertia).clamp(-140.0, 140.0) * dt;
+            self.vel.head_tilt += (-ax * 0.022 * inertia).clamp(-160.0, 160.0) * dt;
             for i in 0..4 {
-                let limb_gain = if dangling { 0.65 } else { 0.12 };
+                // 悬空布娃娃：后腿（legs[2..4]）更长更沉，惯性增益约为前爪（legs[0..2]）的 1.35×。
+                let limb_gain = if dangling {
+                    if i < 2 { 0.85 } else { 1.15 }
+                } else {
+                    0.12
+                };
                 self.vel.legs[i].paw[0] += ax * limb_gain * dt;
-                self.vel.legs[i].paw[1] += ay * limb_gain * 0.45 * dt;
-                self.vel.legs[i].knee[0] += ax * limb_gain * 0.55 * dt;
+                self.vel.legs[i].paw[1] += ay * limb_gain * 0.48 * dt;
+                self.vel.legs[i].knee[0] += ax * limb_gain * 0.58 * dt;
+                self.vel.legs[i].knee[1] += ay * limb_gain * 0.28 * dt;
             }
             for i in 1..4 {
-                let tail_gain = (i as f32) * if dangling { 0.28 } else { 0.14 };
+                // 尾巴 3 节按节次递增（1 → 2 → 3）放大惯性，形成鞭梢 S 形滞后。
+                let tail_gain = (i as f32) * if dangling { 0.42 } else { 0.14 };
                 self.vel.tail[i][0] += ax * tail_gain * dt;
-                self.vel.tail[i][1] += ay * tail_gain * 0.45 * dt;
+                self.vel.tail[i][1] += ay * tail_gain * 0.48 * dt;
             }
         }
 
-        // 可变刚度与阻尼：悬空拖拽时四肢和尾巴保持柔和摆荡并提高阻尼以抑制细碎抖动；正常时干脆不拖泥带水
-        let gains = SpringGains {
-            w_body: if dangling {
-                11.0
-            } else if sleeping {
-                10.0
-            } else {
-                15.0
-            },
-            w_head: if dangling { 14.5 } else { 19.0 },
-            w_limb: if dangling { 8.0 } else { 17.5 },
-            w_tail: if dangling {
-                6.5
-            } else if sleeping {
-                8.5
-            } else {
-                12.0
-            },
-            zeta_limb: if dangling { 0.78 } else { 1.0 },
-            zeta_tail: if dangling { 0.74 } else { 0.82 },
+        // 可变刚度与阻尼：悬空拖拽时按「躯干 → 前爪 → 后腿 → 尾节 1/2/3」逐级递减；正常地面态保持干脆利落。
+        let gains = if dangling {
+            SpringGains {
+                w_body: 9.5,
+                zeta_pelvis: 0.68,
+                w_head: 14.0,
+                w_limb: 6.2,
+                zeta_limb: 0.50,
+                front_knee: (7.2, 0.60),
+                front_paw: (5.6, 0.50),
+                hind_knee: (5.8, 0.54),
+                hind_paw: (4.4, 0.44),
+                tail_chain: [(6.5, 0.52), (4.8, 0.45), (3.5, 0.38)],
+                dangling: true,
+            }
+        } else {
+            let w_body = if sleeping { 10.0 } else { 15.0 };
+            let w_limb = 17.5;
+            let w_tail = if sleeping { 8.5 } else { 12.0 };
+            SpringGains {
+                w_body,
+                zeta_pelvis: 1.0,
+                w_head: 19.0,
+                w_limb,
+                zeta_limb: 1.0,
+                front_knee: (w_limb, 1.0),
+                front_paw: (w_limb, 1.0),
+                hind_knee: (w_limb, 1.0),
+                hind_paw: (w_limb, 1.0),
+                tail_chain: [(w_tail, 0.82), (w_tail, 0.82), (w_tail, 0.82)],
+                dangling: false,
+            }
         };
 
         integrate_body_and_limbs(&mut cur, &mut self.vel, &target, gains, dt);
@@ -280,5 +299,68 @@ mod nan_tests {
         let mid = b.step(stretched, 16.0);
         assert!(mid.spine_stretch > 0.0 && mid.spine_stretch < stretched.spine_stretch);
         assert!(b.is_settling(), "拉伸过渡中应保持 is_settling");
+    }
+
+    #[test]
+    fn dangling_chain_lag_hind_exceeds_front_and_tail_tip_trails_root() {
+        let held = RigPose::from_pose(&Pose {
+            dangle: 1.0,
+            ..Pose::default()
+        });
+        let mut b = RigBlender::new();
+        let _ = b.step(held, 16.0);
+
+        let mut max_front_lag = 0.0f32;
+        let mut max_hind_lag = 0.0f32;
+        let mut peak_t1_frame = 0usize;
+        let mut peak_t3_frame = 0usize;
+        let mut peak_t1_dx = 0.0f32;
+        let mut peak_t3_dx = 0.0f32;
+
+        // 注入 10 帧横向加速脉冲后急停，观察次级滞后与回荡。
+        for frame in 0..40 {
+            let accel = if frame < 10 {
+                [1400.0, 0.0]
+            } else {
+                [0.0, 0.0]
+            };
+            let out = b.step_with_forces(held, 16.0, accel);
+            for i in 0..4 {
+                assert!(out.legs[i].paw[0].is_finite() && out.legs[i].paw[1].is_finite());
+                assert!(out.legs[i].knee[0].is_finite() && out.legs[i].knee[1].is_finite());
+                let d = (out.legs[i].paw[0] - held.legs[i].paw[0])
+                    .hypot(out.legs[i].paw[1] - held.legs[i].paw[1]);
+                assert!(d <= 52.5, "腿部关节不应超过防脱节钳制上限：{d}");
+            }
+            let front_lag = (out.legs[0].paw[0] - held.legs[0].paw[0]).abs();
+            let hind_lag = (out.legs[2].paw[0] - held.legs[2].paw[0]).abs();
+            max_front_lag = max_front_lag.max(front_lag);
+            max_hind_lag = max_hind_lag.max(hind_lag);
+
+            let t1_dx = (out.tail[1][0] - held.tail[1][0]).abs();
+            let t3_dx = (out.tail[3][0] - held.tail[3][0]).abs();
+            if t1_dx > peak_t1_dx {
+                peak_t1_dx = t1_dx;
+                peak_t1_frame = frame;
+            }
+            if t3_dx > peak_t3_dx {
+                peak_t3_dx = t3_dx;
+                peak_t3_frame = frame;
+            }
+            assert!(out.tail[3][0].is_finite() && out.tail[3][1].is_finite());
+        }
+
+        assert!(
+            max_hind_lag > max_front_lag * 1.15,
+            "后腿滞后摆幅({max_hind_lag})应明显大于前爪({max_front_lag})"
+        );
+        assert!(
+            peak_t3_dx > peak_t1_dx * 1.5,
+            "尾尖摆幅({peak_t3_dx})应显著大于尾根第一节({peak_t1_dx})"
+        );
+        assert!(
+            peak_t3_frame > peak_t1_frame,
+            "尾尖峰值帧({peak_t3_frame})应晚于尾根第一节({peak_t1_frame})"
+        );
     }
 }

@@ -384,3 +384,57 @@ fn finite_rig_clamps_extremes_and_panic_fx_follows_look() {
         draw_fx(&Look::from_breed(Breed::BritishShorthair))
     );
 }
+
+#[test]
+fn airborne_jump_stretch_renders_clean_with_zero_ground_shadow() {
+    let look = Look::orange();
+    let phases = [
+        (
+            "crouch",
+            Pose {
+                spine_stretch: -0.24,
+                body_squash: 0.80,
+                body_dy: 6.0,
+                ground_alpha: 0.0,
+                ..Pose::default()
+            },
+        ),
+        (
+            "launch",
+            Pose {
+                spine_stretch: 0.80,
+                limb_stretch: 0.85,
+                neck_stretch: 0.55,
+                body_tilt: -26.0,
+                leg_dx: [22.0, 19.0, -22.0, -19.0],
+                leg_lift: [12.0, 10.0, 8.0, 6.0],
+                ground_alpha: 0.0,
+                ..Pose::default()
+            },
+        ),
+        (
+            "dive",
+            Pose {
+                spine_stretch: 0.65,
+                limb_stretch: 0.70,
+                body_tilt: 24.0,
+                leg_dx: [20.0, 17.0, -18.0, -15.0],
+                leg_lift: [6.0, 5.0, 10.0, 9.0],
+                ground_alpha: 0.0,
+                ..Pose::default()
+            },
+        ),
+    ];
+    for (label, pose) in phases {
+        let rig = RigPose::from_pose(&pose);
+        let f = render_rig(&rig, &look, 1.0).unwrap();
+        assert!(f.opaque_bounds().is_some(), "{label} 不应为空帧");
+        // ground_alpha <= 0.01 时，独立地面/阴影层必须完全透明（空中零影子残留）。
+        let mut fx_cv = Canvas::new(CANVAS, CANVAS, 1.0).unwrap();
+        fx::draw_ground_fx(&mut fx_cv, &rig, (0.0, 0.0));
+        assert!(
+            fx_cv.into_frame().opaque_bounds().is_none(),
+            "{label} ground_alpha=0.0 时地面与阴影层应完全为空"
+        );
+    }
+}

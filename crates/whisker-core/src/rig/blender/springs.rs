@@ -49,11 +49,18 @@ pub(super) struct RigVel {
 #[derive(Clone, Copy)]
 pub(super) struct SpringGains {
     pub(super) w_body: f32,
+    pub(super) zeta_pelvis: f32,
     pub(super) w_head: f32,
     pub(super) w_limb: f32,
-    pub(super) w_tail: f32,
     pub(super) zeta_limb: f32,
-    pub(super) zeta_tail: f32,
+    /// 四肢分级链式参数：前肢（`legs[0..2]`）与后肢（`legs[2..4]`）的膝/爪刚度与阻尼。
+    pub(super) front_knee: (f32, f32),
+    pub(super) front_paw: (f32, f32),
+    pub(super) hind_knee: (f32, f32),
+    pub(super) hind_paw: (f32, f32),
+    /// 尾巴三节（`tail[1..4]`）逐级递减的刚度与阻尼 `(omega, zeta)`。
+    pub(super) tail_chain: [(f32, f32); 3],
+    pub(super) dangling: bool,
 }
 
 pub(super) fn integrate_body_and_limbs(
@@ -63,11 +70,12 @@ pub(super) fn integrate_body_and_limbs(
     g: SpringGains,
     dt: f32,
 ) {
-    spring2(
+    damped_spring2(
         &mut cur.pelvis,
         &mut vel.pelvis,
         target.pelvis,
         g.w_body,
+        g.zeta_pelvis,
         dt,
     );
     spring2(&mut cur.chest, &mut vel.chest, target.chest, g.w_body, dt);
@@ -142,6 +150,9 @@ pub(super) fn integrate_body_and_limbs(
     spring1(&mut cur.dangle, &mut vel.dangle, target.dangle, 16.0, dt);
 
     for i in 0..4 {
+        let is_front = i < 2;
+        let (kw, kz) = if is_front { g.front_knee } else { g.hind_knee };
+        let (pw, pz) = if is_front { g.front_paw } else { g.hind_paw };
         let v = &mut vel.legs[i];
         spring2(
             &mut cur.legs[i].hip,
@@ -154,18 +165,28 @@ pub(super) fn integrate_body_and_limbs(
             &mut cur.legs[i].knee,
             &mut v.knee,
             target.legs[i].knee,
-            g.w_limb,
-            g.zeta_limb,
+            kw,
+            kz,
             dt,
         );
         damped_spring2(
             &mut cur.legs[i].paw,
             &mut v.paw,
             target.legs[i].paw,
-            g.w_limb,
-            g.zeta_limb,
+            pw,
+            pz,
             dt,
         );
+        // 悬空强甩时做极限位移钳制，既保留大幅布娃娃摆荡又防止关节拉断脱节。
+        if g.dangling {
+            clamp_offset(
+                &mut cur.legs[i].knee,
+                &mut v.knee,
+                target.legs[i].knee,
+                34.0,
+            );
+            clamp_offset(&mut cur.legs[i].paw, &mut v.paw, target.legs[i].paw, 52.0);
+        }
         spring1(
             &mut cur.legs[i].width,
             &mut v.width,
@@ -198,14 +219,41 @@ pub(super) fn integrate_body_and_limbs(
                 dt,
             );
         } else {
+            let (tw, tz) = g.tail_chain[i - 1];
             damped_spring2(
                 &mut cur.tail[i],
                 &mut vel.tail[i],
                 target.tail[i],
-                g.w_tail,
-                g.zeta_tail,
+                tw,
+                tz,
                 dt,
             );
+            if g.dangling {
+                let max_off = 22.0 + (i as f32) * 16.0;
+                clamp_offset(&mut cur.tail[i], &mut vel.tail[i], target.tail[i], max_off);
+            }
+        }
+    }
+    let _ = g.zeta_limb;
+}
+
+/// 限制关节偏离目标点的最大距离，避免强加速度脉冲下关节脱节或飞出画布。
+#[inline]
+fn clamp_offset(pt: &mut [f32; 2], v: &mut [f32; 2], target: [f32; 2], max_dist: f32) {
+    let dx = pt[0] - target[0];
+    let dy = pt[1] - target[1];
+    let d = dx.hypot(dy);
+    if d > max_dist && d.is_finite() {
+        let s = max_dist / d;
+        pt[0] = target[0] + dx * s;
+        pt[1] = target[1] + dy * s;
+        // 碰到边界时温和卸去法向外冲速度，避免回弹抖动
+        let nx = dx / d;
+        let ny = dy / d;
+        let vn = v[0] * nx + v[1] * ny;
+        if vn > 0.0 {
+            v[0] -= vn * nx * 0.6;
+            v[1] -= vn * ny * 0.6;
         }
     }
 }
