@@ -57,6 +57,13 @@ impl NameplateState {
         self.caret_ms = 0;
     }
 
+    /// 中文输入法拼音组合敲键：保持亮起与光标常亮，并返回轻刻字音效。
+    pub fn compose_tick(&mut self) -> (SoundCue, f32) {
+        self.focused = true;
+        self.caret_ms = 0;
+        (SoundCue::EngraveTick, 0.58)
+    }
+
     /// 更新铭牌草稿（保留全部合法字符含标点），区分刻字与退格动画，并返回对应语义音效。
     pub fn set_text(&mut self, text: String, has_error: bool) -> Option<(SoundCue, f32)> {
         self.focused = true;

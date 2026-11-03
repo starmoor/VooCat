@@ -15,6 +15,11 @@ impl App {
                         input: OnboardInput::FocusNameplate,
                     }])?;
                 }
+                OnboardUiAction::NameComposeTick => {
+                    self.feed(vec![Event::OnboardInput {
+                        input: OnboardInput::NameComposeTick,
+                    }])?;
+                }
                 OnboardUiAction::NameChanged(raw) => {
                     self.submit_onboard_name(&raw, false)?;
                 }

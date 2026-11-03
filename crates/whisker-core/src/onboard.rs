@@ -223,6 +223,12 @@ impl OnboardState {
                     }
                 }
             }
+            OnboardInput::NameComposeTick => {
+                if self.act == OnboardAct::Nameplate && self.outro_ms.is_none() {
+                    self.idle_ms = 0;
+                    step.sound = Some(self.nameplate.compose_tick());
+                }
+            }
             OnboardInput::SetNameText { text, error_line } => {
                 if self.act == OnboardAct::Nameplate && self.outro_ms.is_none() {
                     self.idle_ms = 0;

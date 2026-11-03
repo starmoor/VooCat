@@ -49,6 +49,8 @@ impl OnboardAct {
 pub enum OnboardInput {
     /// 点击或聚焦铭牌输入框，亮起铭牌。
     FocusNameplate,
+    /// 第三幕中文输入法拼音组合敲键（未上屏时的敲字反馈与光标重置）。
+    NameComposeTick,
     /// 第三幕铭牌文本变化。若校验不通过，调用方传入猫要说的提示语。
     SetNameText {
         text: String,

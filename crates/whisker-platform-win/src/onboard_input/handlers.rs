@@ -8,7 +8,9 @@ use windows::Win32::UI::Controls::DRAWITEMSTRUCT;
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetFocus};
 use windows::Win32::UI::Shell::ShellExecuteW;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetClientRect, HTCAPTION, SendMessageW, WM_EXITSIZEMOVE, WM_MOVE, WM_NCLBUTTONDOWN,
+    CallWindowProcW, GWLP_WNDPROC, GetClientRect, GetWindowLongPtrW, HTCAPTION, HideCaret,
+    SendMessageW, SetWindowLongPtrW, WM_CHAR, WM_EXITSIZEMOVE, WM_IME_COMPOSITION,
+    WM_IME_ENDCOMPOSITION, WM_KEYDOWN, WM_MOVE, WM_NCLBUTTONDOWN, WM_SETFOCUS, WNDPROC,
 };
 
 use crate::ui::{
@@ -27,8 +29,78 @@ fn get_text(hwnd: HWND) -> String {
     unsafe { crate::window_text(hwnd) }
 }
 
+static NAME_EDIT_ORIG_PROC: AtomicIsize = AtomicIsize::new(0);
+const GCS_COMPSTR: u32 = 0x0008;
+const GCS_RESULTSTR: u32 = 0x0800;
+
 fn push_action(action: OnboardUiAction) {
     let _ = ACTIONS.try_with(|q| q.try_borrow_mut().map(|mut g| g.push(action)));
+}
+
+pub(super) unsafe fn subclass_name_edit(hwnd: HWND) {
+    if hwnd.is_invalid() {
+        return;
+    }
+    let target = name_edit_proc as *const () as isize;
+    unsafe {
+        if GetWindowLongPtrW(hwnd, GWLP_WNDPROC) == target {
+            return;
+        }
+        let prev = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, target);
+        if prev != 0 {
+            NAME_EDIT_ORIG_PROC.store(prev, Ordering::Relaxed);
+        }
+    }
+}
+
+unsafe extern "system" fn name_edit_proc(
+    hwnd: HWND,
+    msg: u32,
+    wparam: WPARAM,
+    lparam: LPARAM,
+) -> LRESULT {
+    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        let prev = NAME_EDIT_ORIG_PROC.load(Ordering::Relaxed);
+        let orig: WNDPROC = if prev != 0 {
+            // SAFETY: prev 由 SetWindowLongPtrW(GWLP_WNDPROC) 返回的系统 EDIT 原始窗口过程地址。
+            Some(unsafe {
+                std::mem::transmute::<
+                    isize,
+                    unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT,
+                >(prev)
+            })
+        } else {
+            None
+        };
+        let out = if orig.is_some() {
+            unsafe { CallWindowProcW(orig, hwnd, msg, wparam, lparam) }
+        } else {
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        };
+        if matches!(
+            msg,
+            WM_SETFOCUS
+                | WM_PAINT
+                | WM_KEYDOWN
+                | WM_CHAR
+                | WM_IME_COMPOSITION
+                | WM_IME_ENDCOMPOSITION
+                | WM_LBUTTONDOWN
+        ) {
+            // 隐藏原生 EDIT 的 XOR 反转光标，避免在品红色键窗口上显露绿色竖线。
+            unsafe {
+                let _ = HideCaret(Some(hwnd));
+            }
+        }
+        if msg == WM_IME_COMPOSITION {
+            let flags = lparam.0 as u32;
+            if (flags & GCS_COMPSTR) != 0 && (flags & GCS_RESULTSTR) == 0 {
+                push_action(OnboardUiAction::NameComposeTick);
+            }
+        }
+        out
+    }));
+    res.unwrap_or_else(|_| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
 }
 
 fn open_console_url(sel: usize) {

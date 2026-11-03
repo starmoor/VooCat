@@ -18,13 +18,13 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
 use windows::Win32::UI::WindowsAndMessaging::{
     BN_CLICKED, BS_OWNERDRAW, CBN_SELCHANGE, CS_HREDRAW, CS_VREDRAW, CreateWindowExW,
     DefWindowProcW, DestroyWindow, EN_CHANGE, EN_KILLFOCUS, EN_SETFOCUS, ES_AUTOHSCROLL,
-    ES_PASSWORD, GA_ROOTOWNER, GetAncestor, GetWindowRect, IDCANCEL, IDOK, IsDialogMessageW,
-    IsWindow, LWA_COLORKEY, MSG, SW_HIDE, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER,
-    SetForegroundWindow, SetLayeredWindowAttributes, SetWindowPos, SetWindowTextW, ShowWindow,
-    WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC,
-    WM_DPICHANGED, WM_DRAWITEM, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_NCDESTROY, WM_PAINT,
-    WM_SETTINGCHANGE, WS_CHILD, WS_CLIPCHILDREN, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_POPUP, WS_TABSTOP, WS_VISIBLE,
+    ES_PASSWORD, GA_ROOTOWNER, GetAncestor, GetWindowRect, HideCaret, IDCANCEL, IDOK,
+    IsDialogMessageW, IsWindow, LWA_COLORKEY, MSG, SW_HIDE, SW_SHOWNORMAL, SWP_NOACTIVATE,
+    SWP_NOZORDER, SetForegroundWindow, SetLayeredWindowAttributes, SetWindowPos, SetWindowTextW,
+    ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT,
+    WM_CTLCOLORSTATIC, WM_DPICHANGED, WM_DRAWITEM, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_NCDESTROY,
+    WM_PAINT, WM_SETTINGCHANGE, WS_CHILD, WS_CLIPCHILDREN, WS_EX_LAYERED, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_POPUP, WS_TABSTOP, WS_VISIBLE,
 };
 use windows::core::{PCWSTR, w};
 
@@ -242,6 +242,7 @@ pub fn focus_nameplate() {
         }
         let _ = SetForegroundWindow(hwnd);
         let _ = SetFocus(Some(edit));
+        let _ = HideCaret(Some(edit));
         let len =
             windows::Win32::UI::WindowsAndMessaging::GetWindowTextLengthW(edit).max(0) as usize;
         windows::Win32::UI::WindowsAndMessaging::SendMessageW(
@@ -359,6 +360,7 @@ fn ensure_window(kind: ActiveKind, anchor: Point) {
             if let Some(edit) = focus_edit {
                 let _ = SetForegroundWindow(hwnd);
                 let _ = SetFocus(Some(edit));
+                let _ = HideCaret(Some(edit));
             }
         }
     }

@@ -163,6 +163,9 @@ pub(super) unsafe fn build_children(win: &mut OnboardWindow, hinst: HINSTANCE) {
             };
             win.name_edit =
                 unsafe { spawn_child(win.hwnd, hinst, win.fonts.body, win.dpi, &ime_spec) };
+            unsafe {
+                handlers::subclass_name_edit(win.name_edit);
+            }
             win.name_skip = unsafe {
                 spawn_btn(
                     win,
