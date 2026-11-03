@@ -81,7 +81,10 @@ impl World {
             pose.tail_lift += mag * 10.0;
             pose.tail_wag += local_lean * 8.0;
         }
-        if let Some(ms) = self.landing_fx_ms {
+        if self.behavior.is_airborne() {
+            pose.ground_alpha = 0.0;
+            pose.landing_dust = 0.0;
+        } else if let Some(ms) = self.landing_fx_ms {
             let t = ms as f32;
             pose.landing_surface = self.landing_fx_surface;
             match self.landing_fx_surface {
