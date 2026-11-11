@@ -282,6 +282,7 @@ impl BehaviorState {
                 activity: ctx.perception.activity as f32,
                 recent_pet_60s: recent_pet,
                 near_window_ledge,
+                affect: ctx.affect,
             },
             &mut self.runner.cooldowns,
         );

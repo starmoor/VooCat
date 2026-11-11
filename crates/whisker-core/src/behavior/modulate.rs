@@ -167,6 +167,28 @@ pub(super) fn ledge_dangle_mod(p: &Personality, lively: f32, near_window_ledge: 
     clamp_mod(fp, 1.5)
 }
 
+/// 三元情绪 `Affect` 对微动作触发频率的克制轻调制（平静态严格返回 `1.0`）。
+pub(super) fn micro_affect_factor(affect: crate::affect::Affect, id: super::MicroId) -> f32 {
+    let a = affect.sanitized();
+    if a.joy == 0.0 && a.fear == 0.0 && a.anger == 0.0 {
+        return 1.0;
+    }
+    let (j, f, g) = (a.joy, a.fear, a.anger);
+    let raw = match id {
+        super::MicroId::EarTwitch => 1.0 + 0.65 * f + 0.35 * g,
+        super::MicroId::HeadTilt => (1.0 + 0.55 * j) * (1.0 - 0.30 * f) * (1.0 - 0.35 * g),
+        super::MicroId::ScruffStruggle => 1.0 + 0.45 * f + 0.55 * g - 0.20 * j,
+        super::MicroId::HeldCurl => (1.0 + 0.35 * j) * (1.0 - 0.45 * f) * (1.0 - 0.55 * g),
+        super::MicroId::TailGlance => (1.0 + 0.30 * j) * (1.0 - 0.35 * f),
+        _ => 1.0,
+    };
+    if raw.is_finite() {
+        raw.clamp(0.35, 2.0)
+    } else {
+        1.0
+    }
+}
+
 /// 本地昼夜时段（由运行时按本地小时注入；未注入时默认 `Neutral` 保持旧单测完全兼容）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum DayPhase {

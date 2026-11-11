@@ -41,6 +41,7 @@ fn count_ledge_fires(near_window_ledge: bool, total_ms: u64) -> u32 {
             activity: 0.0,
             recent_pet_60s: false,
             near_window_ledge,
+            affect: crate::affect::Affect::default(),
         };
         let tick = runner.tick(&ctx, &mut cds);
         if tick.triggered_detail == Some(MicroId::LedgeDangle) {
@@ -80,6 +81,7 @@ fn ledge_dangle_clears_immediately_when_leaving_ledge() {
         activity: 0.0,
         recent_pet_60s: false,
         near_window_ledge: false,
+        affect: crate::affect::Affect::default(),
     };
     runner.tick(&ctx, &mut cds);
     assert!(runner.detail_slot.is_none());
@@ -113,6 +115,7 @@ fn make_ctx<'a>(
         use_fixed_action_weights: true,
         window_pass_mode: WindowPassMode::Block,
         allow_pass_without_exit: false,
+        affect: crate::affect::Affect::default(),
     }
 }
 
@@ -244,6 +247,7 @@ fn head_tilt_fires_away_from_ledge_and_stays_finite() {
             activity: 0.0,
             recent_pet_60s: false,
             near_window_ledge: false,
+            affect: crate::affect::Affect::default(),
         };
         let tick = runner.tick(&ctx, &mut cds);
         assert_ne!(tick.triggered_detail, Some(MicroId::LedgeDangle));

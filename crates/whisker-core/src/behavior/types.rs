@@ -141,4 +141,6 @@ pub struct Context<'a> {
     pub window_pass_mode: WindowPassMode,
     /// 对侧贴屏边无完整落脚空间时是否仍允许钻入窗后（仅内存）。
     pub allow_pass_without_exit: bool,
+    /// 当前三元非对称瞬时情绪（平静态为 `Affect::default()`）。
+    pub affect: crate::affect::Affect,
 }

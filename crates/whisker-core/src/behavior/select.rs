@@ -356,7 +356,10 @@ impl BehaviorState {
         };
 
         let phase = self.day_phase();
-        let cfac = |a| super::modulate::sleep_action_factor(a, ctx.needs.fatigue, phase);
+        let cfac = |a: super::AmbientAction| {
+            super::modulate::sleep_action_factor(a, ctx.needs.fatigue, phase)
+                * super::affect_weight_multiplier(ctx.affect, a.behavior())
+        };
         let variety = |b: Behavior| -> f32 {
             if ctx.use_fixed_action_weights {
                 1.0

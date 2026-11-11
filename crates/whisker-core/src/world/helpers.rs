@@ -181,6 +181,7 @@ impl World {
             use_fixed_action_weights,
             window_pass_mode,
             allow_pass_without_exit,
+            affect: self.affect,
         };
         f(&mut self.behavior, &ctx)
     }
