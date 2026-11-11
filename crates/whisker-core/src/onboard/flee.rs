@@ -1,4 +1,4 @@
-//! 第二幕惊逃与追逐逻辑：起初敏捷上蹿下跳躲避光标，随后逐渐减速喘气让用户捉住安抚（全腾空统一 `FALL_G` 重力积分）。
+//! 第二幕惊逃与追逐物理状态机：真猫蓄力 → 贴地加速狂奔与急刹滑停 + 限速抛物线躲避弹跳与落地缓冲（全腾空统一 `FALL_G` 重力积分）。
 
 use crate::{sound::SoundCue, terrain::FALL_G};
 
@@ -12,16 +12,34 @@ pub(super) const FLEE_AUTO_CALM_MS: u64 = 24_000;
 pub(super) const FLEE_MAX_DODGES: u8 = 4;
 /// 自僵住结束起满此时长后同样进入喘气可捉住状态。
 const FLEE_EXHAUST_MS: u64 = 14_000;
-/// 首次向最远底角窜逃的抛物线弹跳高度（逻辑像素）。
-const INITIAL_DASH_ARC: f32 = 84.0;
-/// 每次躲避的最小间隔，避免光标贴近时连帧瞬移。
-const DODGE_COOLDOWN_MS: u64 = 240;
+/// 每次躲避完成（含落地缓冲）后的最小恢复间隔，毫秒。
+const DODGE_COOLDOWN_MS: u64 = 220;
 /// 敏捷阶段触发躲避的光标距离，逻辑像素。
 const DODGE_TRIGGER_LOGICAL: f32 = 260.0;
 /// 喘气阶段触发安抚的光标距离，逻辑像素。
 const CALM_DISTANCE_LOGICAL: f32 = 240.0;
-/// 各次躲避的基础弹跳高度（逻辑像素），高低错落呈上蹿下跳。
-const DODGE_ARCS: [f32; 4] = [240.0, 140.0, 195.0, 85.0];
+
+/// 起跑/起跳前的蓄力时长，毫秒（杜绝静止一帧瞬发）。
+const CROUCH_SPRINT_MS: u64 = 110;
+const CROUCH_HOP_MS: u64 = 90;
+/// 落地压扁缓冲与余速轻滑时长，毫秒。
+const LAND_MS: u64 = 120;
+/// 急刹滑停时长下限与上限，毫秒。
+const SKID_MIN_MS: u64 = 150;
+const SKID_MAX_MS: u64 = 200;
+
+/// 贴地奔跑加速度与限速（逻辑像素/秒²、逻辑像素/秒）。
+const SPRINT_ACCEL_LOGICAL: f32 = 2000.0;
+const SPRINT_START_VX_LOGICAL: f32 = 150.0;
+const SPRINT_MAX_VX_FRESH: f32 = 580.0;
+const SPRINT_MAX_VX_TIRED: f32 = 280.0;
+/// 急刹高摩擦减速度（逻辑像素/秒²）。
+const SKID_DECEL_LOGICAL: f32 = 3200.0;
+/// 躲避抛物线水平初速度上限（逻辑像素/秒），严禁拿距离硬除滞空时间反算超音速。
+const MAX_HOP_VX_FRESH: f32 = 560.0;
+const MAX_HOP_VX_TIRED: f32 = 300.0;
+/// 各次躲避的克制弧高（逻辑像素，75–155 区间），由 `FALL_G` 自然决定滞空与落点。
+const DODGE_ARCS: [f32; 4] = [148.0, 112.0, 134.0, 82.0];
 const MAX_FALL_VY: f32 = 1400.0;
 
 #[derive(Debug, Clone, Copy)]
@@ -36,16 +54,16 @@ struct Hop {
 }
 
 impl Hop {
-    fn launch(start: Point, end: Point, arc_px: f32, floor_y: i32, scale: f32) -> Self {
+    /// 以限速水平初速 `vx` 与克制弧高 `arc_px` 发射真实抛物线（不反算超音速）。
+    fn launch_clamped(start: Point, vx: f32, arc_px: f32, floor_y: i32, scale: f32) -> Self {
         let g = FALL_G * scale;
         let clamped_arc = arc_px.max(24.0 * scale);
         let vy0 = -(2.0 * g * clamped_arc).sqrt().min(MAX_FALL_VY * scale);
-        let t_air = (2.0 * (-vy0) / g).max(0.22);
-        let vx = (end.x - start.x) as f32 / t_air;
+        let max_vx = MAX_HOP_VX_FRESH * scale;
         Self {
             x: start.x as f32,
             y: start.y as f32,
-            vx,
+            vx: vx.clamp(-max_vx, max_vx),
             vy: vy0,
             vy0,
             floor_y,
@@ -80,7 +98,6 @@ impl Hop {
         self.x = next_x;
         if self.vy >= 0.0 && next_y >= floor_y as f32 {
             self.y = floor_y as f32;
-            self.vx = 0.0;
             self.vy = 0.0;
             return (Point::new(self.x.round() as i32, floor_y), true);
         }
@@ -91,16 +108,62 @@ impl Hop {
         )
     }
 
-    /// 当前腾空比例（0 在地面，1 在最高点）。
     fn air_ratio(&self) -> f32 {
         let lift = (self.floor_y as f32 - self.y).max(0.0);
         (lift / self.arc_px.max(1.0)).clamp(0.0, 1.0)
     }
 
-    /// 竖直速度符号（>0 上升，<0 下落），用于轻微抬头/低头倾角。
     fn climb_sign(&self) -> f32 {
         (-self.vy / self.vy0.abs().max(1.0)).clamp(-1.0, 1.0)
     }
+}
+
+#[derive(Debug, Clone, Copy)]
+enum CrouchNext {
+    Sprint { target_x: i32, dir: f32 },
+    Hop { vx: f32, arc_px: f32 },
+}
+
+#[derive(Debug, Clone, Copy)]
+enum FleeMotion {
+    Crouch {
+        elapsed_ms: u64,
+        dur_ms: u64,
+        next: CrouchNext,
+    },
+    Sprint {
+        x: f32,
+        vx: f32,
+        dir: f32,
+        target_x: i32,
+        max_vx: f32,
+        stride_phase: f32,
+    },
+    Skid {
+        x: f32,
+        vx: f32,
+        v0_abs: f32,
+        elapsed_ms: u64,
+        dur_ms: u64,
+    },
+    Hop(Hop),
+    Land {
+        x: f32,
+        vx: f32,
+        elapsed_ms: u64,
+        dur_ms: u64,
+    },
+}
+
+/// 供 `pose.rs` 只读采样的第二幕运动子阶段视图。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(super) enum FleeMotionView {
+    Idle,
+    Crouch { progress: f32 },
+    Sprint { speed_ratio: f32, stride_phase: f32 },
+    Skid { progress: f32, intensity: f32 },
+    Hop { air: f32, climb: f32 },
+    Land { progress: f32 },
 }
 
 /// 推进第二幕惊逃所需的环境上下文。
@@ -130,7 +193,7 @@ pub(super) struct FleeState {
     rest_ms: u64,
     dodges: u8,
     had_cursor: bool,
-    hop: Option<Hop>,
+    motion: Option<FleeMotion>,
 }
 
 impl FleeState {
@@ -145,10 +208,6 @@ impl FleeState {
         self.had_cursor
     }
 
-    pub fn is_moving(&self) -> bool {
-        self.hop.is_some()
-    }
-
     pub fn is_exhausted(&self) -> bool {
         self.dodges >= FLEE_MAX_DODGES || self.active_ms >= FLEE_EXHAUST_MS
     }
@@ -159,12 +218,43 @@ impl FleeState {
         by_dodge.max(by_time).clamp(0.0, 1.0)
     }
 
-    pub fn hop_air_ratio(&self) -> f32 {
-        self.hop.map_or(0.0, |h| h.air_ratio())
-    }
-
-    pub fn hop_climb_sign(&self) -> f32 {
-        self.hop.map_or(0.0, |h| h.climb_sign())
+    pub fn motion_view(&self) -> FleeMotionView {
+        match self.motion {
+            None => FleeMotionView::Idle,
+            Some(FleeMotion::Crouch {
+                elapsed_ms, dur_ms, ..
+            }) => FleeMotionView::Crouch {
+                progress: (elapsed_ms as f32 / dur_ms.max(1) as f32).clamp(0.0, 1.0),
+            },
+            Some(FleeMotion::Sprint {
+                vx,
+                max_vx,
+                stride_phase,
+                ..
+            }) => FleeMotionView::Sprint {
+                speed_ratio: (vx.abs() / max_vx.max(1.0)).clamp(0.0, 1.0),
+                stride_phase,
+            },
+            Some(FleeMotion::Skid {
+                vx,
+                v0_abs,
+                elapsed_ms,
+                dur_ms,
+                ..
+            }) => FleeMotionView::Skid {
+                progress: (elapsed_ms as f32 / dur_ms.max(1) as f32).clamp(0.0, 1.0),
+                intensity: (vx.abs() / v0_abs.max(1.0)).clamp(0.0, 1.0),
+            },
+            Some(FleeMotion::Hop(h)) => FleeMotionView::Hop {
+                air: h.air_ratio(),
+                climb: h.climb_sign(),
+            },
+            Some(FleeMotion::Land {
+                elapsed_ms, dur_ms, ..
+            }) => FleeMotionView::Land {
+                progress: (elapsed_ms as f32 / dur_ms.max(1) as f32).clamp(0.0, 1.0),
+            },
+        }
     }
 
     #[cfg(test)]
@@ -186,7 +276,7 @@ impl FleeState {
         if act_ms < FLEE_FREEZE_MS {
             return out;
         }
-        let safe_scale = if ctx.scale.is_finite() {
+        let scale = if ctx.scale.is_finite() {
             ctx.scale.max(0.5)
         } else {
             1.0
@@ -194,24 +284,25 @@ impl FleeState {
         let min_x = ctx.area.x;
         let max_x = ctx.area.right().saturating_sub(ctx.size.x).max(ctx.area.x);
         let min_y = ctx.area.y;
-        let max_y = ctx.area.bottom().saturating_sub(ctx.size.y).max(ctx.area.y);
-        let max_arc = (max_y - min_y).max(0) as f32;
+        let floor_y = ctx.area.bottom().saturating_sub(ctx.size.y).max(ctx.area.y);
+        let max_arc = (floor_y - min_y).max(0) as f32;
 
-        // 若尚未抵达最远底角，僵住结束后按统一重力弧线窜跳过去；若第一幕已窜到角落，直接进入戒备台词。
+        // 若尚未抵达最远底角，僵住结束后先蓄力再贴地四足加速奔跑 + 急刹滑停；若已在角落，直接戒备。
         if !self.started_dash {
             self.started_dash = true;
             let end = farthest_corner(ctx.area, ctx.size, ctx.cursor);
-            let corner_tol = (24.0 * safe_scale).round() as i32;
+            let corner_tol = (24.0 * scale).round() as i32;
             if (end.x - ctx.cur_pos.x).abs() > corner_tol {
-                out.facing_left = Some(end.x < ctx.cur_pos.x);
-                out.sound = Some((SoundCue::Jump, 0.72));
-                self.hop = Some(Hop::launch(
-                    ctx.cur_pos,
-                    end,
-                    (INITIAL_DASH_ARC * safe_scale).min(max_arc),
-                    max_y,
-                    safe_scale,
-                ));
+                let dir = if end.x < ctx.cur_pos.x { -1.0 } else { 1.0 };
+                out.facing_left = Some(dir < 0.0);
+                self.motion = Some(FleeMotion::Crouch {
+                    elapsed_ms: 0,
+                    dur_ms: CROUCH_SPRINT_MS,
+                    next: CrouchNext::Sprint {
+                        target_x: end.x,
+                        dir,
+                    },
+                });
             } else {
                 out.speech = Some(self.land_line());
             }
@@ -219,51 +310,243 @@ impl FleeState {
 
         self.active_ms = self.active_ms.saturating_add(dt);
 
-        if let Some(mut hop) = self.hop {
-            let (next, landed) = hop.step(dt, min_x, max_x, min_y, max_y, safe_scale);
-            if landed {
-                self.hop = None;
-                self.rest_ms = 0;
-                out.speech = Some(self.land_line());
-                out.sound = Some((SoundCue::Land, 0.65));
-            } else {
-                self.hop = Some(hop);
-            }
-            if next != ctx.cur_pos {
-                out.pos = Some(next);
-            }
+        if let Some(motion) = self.motion {
+            self.step_motion(
+                motion,
+                dt,
+                ctx,
+                (min_x, max_x, min_y, floor_y),
+                scale,
+                &mut out,
+            );
         } else {
-            self.rest_ms = self.rest_ms.saturating_add(dt);
-            if self.is_exhausted() {
-                out.speech = Some("呼……跑不动了……");
-            }
-            if let Some(c) = ctx.cursor {
-                let dist = cursor_distance(ctx.cur_pos, ctx.size, c);
-                let tired = self.tired_ratio();
-                let trigger = f64::from(DODGE_TRIGGER_LOGICAL * safe_scale * (1.0 - 0.25 * tired));
-                if !self.is_exhausted() && self.rest_ms >= DODGE_COOLDOWN_MS && dist <= trigger {
-                    let hop = self.plan_dodge(ctx, c, safe_scale, max_y, max_arc);
-                    out.facing_left = Some(hop.vx < 0.0);
-                    out.sound = Some((SoundCue::Chirp, 0.72));
-                    out.speech = Some(if self.dodges <= 2 {
-                        "咪呀！别抓我！"
-                    } else {
-                        "呼……离我远点……"
-                    });
-                    self.hop = Some(hop);
-                    self.rest_ms = 0;
-                } else if self.is_exhausted()
-                    && dist <= f64::from(CALM_DISTANCE_LOGICAL * safe_scale)
-                {
-                    out.calm = true;
-                }
-            }
+            self.step_idle(dt, ctx, scale, max_arc, &mut out);
         }
 
         if self.active_ms >= FLEE_AUTO_CALM_MS {
             out.calm = true;
         }
         out
+    }
+
+    fn step_motion(
+        &mut self,
+        motion: FleeMotion,
+        dt: u64,
+        ctx: FleeCtx,
+        bounds: (i32, i32, i32, i32),
+        scale: f32,
+        out: &mut FleeTick,
+    ) {
+        let (min_x, max_x, min_y, floor_y) = bounds;
+        let phys_dt = (dt as f32 / 1000.0).min(0.25);
+        match motion {
+            FleeMotion::Crouch {
+                elapsed_ms,
+                dur_ms,
+                next,
+            } => {
+                let next_ms = elapsed_ms.saturating_add(dt);
+                if next_ms < dur_ms {
+                    self.motion = Some(FleeMotion::Crouch {
+                        elapsed_ms: next_ms,
+                        dur_ms,
+                        next,
+                    });
+                    return;
+                }
+                match next {
+                    CrouchNext::Sprint { target_x, dir } => {
+                        let max_vx = self.sprint_max_vx(scale);
+                        out.facing_left = Some(dir < 0.0);
+                        out.sound = Some((SoundCue::Jump, 0.58));
+                        self.motion = Some(FleeMotion::Sprint {
+                            x: ctx.cur_pos.x as f32,
+                            vx: dir * (SPRINT_START_VX_LOGICAL * scale).min(max_vx),
+                            dir,
+                            target_x,
+                            max_vx,
+                            stride_phase: 0.0,
+                        });
+                    }
+                    CrouchNext::Hop { vx, arc_px } => {
+                        out.facing_left = Some(vx < 0.0);
+                        out.sound = Some((SoundCue::Jump, 0.70));
+                        self.motion = Some(FleeMotion::Hop(Hop::launch_clamped(
+                            ctx.cur_pos,
+                            vx,
+                            arc_px,
+                            floor_y,
+                            scale,
+                        )));
+                    }
+                }
+            }
+            FleeMotion::Sprint {
+                mut x,
+                mut vx,
+                dir,
+                target_x,
+                max_vx,
+                mut stride_phase,
+            } => {
+                let accel = SPRINT_ACCEL_LOGICAL * scale;
+                vx = (vx + dir * accel * phys_dt).clamp(-max_vx, max_vx);
+                let step_x = x + vx * phys_dt;
+                let clamped_x = step_x.clamp(min_x as f32, max_x as f32);
+                let hit_edge = (clamped_x <= min_x as f32 && dir < 0.0)
+                    || (clamped_x >= max_x as f32 && dir > 0.0);
+                let dist_to_target = (target_x as f32 - clamped_x) * dir;
+                let brake_dist = (vx * vx) / (2.0 * SKID_DECEL_LOGICAL * scale) + 6.0 * scale;
+                stride_phase += (vx.abs() / (scale * 24.0)) * phys_dt;
+                x = clamped_x;
+                let next_pt = Point::new(x.round() as i32, floor_y);
+                if next_pt != ctx.cur_pos {
+                    out.pos = Some(next_pt);
+                }
+                if hit_edge || dist_to_target <= brake_dist {
+                    let v0 = vx.abs();
+                    if v0 > 60.0 * scale && !hit_edge {
+                        let dur_ms = ((v0 / (SKID_DECEL_LOGICAL * scale)) * 1000.0)
+                            .round()
+                            .clamp(SKID_MIN_MS as f32, SKID_MAX_MS as f32)
+                            as u64;
+                        self.motion = Some(FleeMotion::Skid {
+                            x,
+                            vx,
+                            v0_abs: v0,
+                            elapsed_ms: 0,
+                            dur_ms,
+                        });
+                    } else {
+                        self.motion = None;
+                        self.rest_ms = 0;
+                        out.speech = Some(self.land_line());
+                    }
+                } else {
+                    self.motion = Some(FleeMotion::Sprint {
+                        x,
+                        vx,
+                        dir,
+                        target_x,
+                        max_vx,
+                        stride_phase,
+                    });
+                }
+            }
+            FleeMotion::Skid {
+                mut x,
+                mut vx,
+                v0_abs,
+                elapsed_ms,
+                dur_ms,
+            } => {
+                let next_ms = elapsed_ms.saturating_add(dt);
+                let decel = v0_abs / (dur_ms.max(1) as f32 / 1000.0);
+                let sign = vx.signum();
+                let new_speed = (vx.abs() - decel * phys_dt).max(0.0);
+                let avg_vx = sign * 0.5 * (vx.abs() + new_speed);
+                x = (x + avg_vx * phys_dt).clamp(min_x as f32, max_x as f32);
+                vx = sign * new_speed;
+                let next_pt = Point::new(x.round() as i32, floor_y);
+                if next_pt != ctx.cur_pos {
+                    out.pos = Some(next_pt);
+                }
+                if next_ms >= dur_ms || new_speed < 4.0 * scale {
+                    self.motion = None;
+                    self.rest_ms = 0;
+                    out.speech = Some(self.land_line());
+                } else {
+                    self.motion = Some(FleeMotion::Skid {
+                        x,
+                        vx,
+                        v0_abs,
+                        elapsed_ms: next_ms,
+                        dur_ms,
+                    });
+                }
+            }
+            FleeMotion::Hop(mut hop) => {
+                let (next_pt, landed) = hop.step(dt, min_x, max_x, min_y, floor_y, scale);
+                if next_pt != ctx.cur_pos {
+                    out.pos = Some(next_pt);
+                }
+                if landed {
+                    out.sound = Some((SoundCue::Land, 0.65));
+                    out.speech = Some(self.land_line());
+                    self.motion = Some(FleeMotion::Land {
+                        x: hop.x,
+                        vx: hop.vx * 0.25,
+                        elapsed_ms: 0,
+                        dur_ms: LAND_MS,
+                    });
+                } else {
+                    self.motion = Some(FleeMotion::Hop(hop));
+                }
+            }
+            FleeMotion::Land {
+                mut x,
+                mut vx,
+                elapsed_ms,
+                dur_ms,
+            } => {
+                let next_ms = elapsed_ms.saturating_add(dt);
+                x = (x + vx * phys_dt).clamp(min_x as f32, max_x as f32);
+                vx *= (1.0 - phys_dt * 12.0).max(0.0);
+                let next_pt = Point::new(x.round() as i32, floor_y);
+                if next_pt != ctx.cur_pos {
+                    out.pos = Some(next_pt);
+                }
+                if next_ms >= dur_ms {
+                    self.motion = None;
+                    self.rest_ms = 0;
+                } else {
+                    self.motion = Some(FleeMotion::Land {
+                        x,
+                        vx,
+                        elapsed_ms: next_ms,
+                        dur_ms,
+                    });
+                }
+            }
+        }
+    }
+
+    fn step_idle(&mut self, dt: u64, ctx: FleeCtx, scale: f32, max_arc: f32, out: &mut FleeTick) {
+        self.rest_ms = self.rest_ms.saturating_add(dt);
+        if self.is_exhausted() {
+            out.speech = Some("呼……跑不动了……");
+        }
+        let Some(c) = ctx.cursor else {
+            return;
+        };
+        let dist = cursor_distance(ctx.cur_pos, ctx.size, c);
+        let tired = self.tired_ratio();
+        let trigger = f64::from(DODGE_TRIGGER_LOGICAL * scale * (1.0 - 0.25 * tired));
+        if !self.is_exhausted() && self.rest_ms >= DODGE_COOLDOWN_MS && dist <= trigger {
+            let (vx, arc_px) = self.plan_dodge(ctx, c, scale, max_arc);
+            out.facing_left = Some(vx < 0.0);
+            out.sound = Some((SoundCue::Chirp, 0.72));
+            out.speech = Some(if self.dodges <= 2 {
+                "咪呀！别抓我！"
+            } else {
+                "呼……离我远点……"
+            });
+            self.motion = Some(FleeMotion::Crouch {
+                elapsed_ms: 0,
+                dur_ms: CROUCH_HOP_MS,
+                next: CrouchNext::Hop { vx, arc_px },
+            });
+            self.rest_ms = 0;
+        } else if self.is_exhausted() && dist <= f64::from(CALM_DISTANCE_LOGICAL * scale) {
+            out.calm = true;
+        }
+    }
+
+    fn sprint_max_vx(&self, scale: f32) -> f32 {
+        let tired = self.tired_ratio();
+        let logical = SPRINT_MAX_VX_FRESH + (SPRINT_MAX_VX_TIRED - SPRINT_MAX_VX_FRESH) * tired;
+        logical * scale
     }
 
     fn land_line(&self) -> &'static str {
@@ -276,45 +559,29 @@ impl FleeState {
         }
     }
 
-    fn plan_dodge(
-        &mut self,
-        ctx: FleeCtx,
-        cursor: Point,
-        scale: f32,
-        floor_y: i32,
-        max_arc: f32,
-    ) -> Hop {
+    fn plan_dodge(&mut self, ctx: FleeCtx, cursor: Point, scale: f32, max_arc: f32) -> (f32, f32) {
         let idx = usize::from(self.dodges).min(DODGE_ARCS.len() - 1);
         let tired = self.tired_ratio();
+        let min_x = ctx.area.x;
         let max_x = ctx.area.right().saturating_sub(ctx.size.x).max(ctx.area.x);
         let cat_cx = i64::from(ctx.cur_pos.x) + i64::from(ctx.size.x) / 2;
-        let away_dir: f32 = if i64::from(cursor.x) >= cat_cx {
+        let mut dir: f32 = if i64::from(cursor.x) >= cat_cx {
             -1.0
         } else {
             1.0
         };
-        let reach = (540.0 * (1.0 - 0.56 * tired)).max(190.0) * scale;
-        let candidate = (ctx.cur_pos.x as f32 + away_dir * reach)
-            .round()
-            .clamp(ctx.area.x as f32, max_x as f32) as i32;
         // 已被逼到墙角退无可退时，越过光标反向跳向另一侧。
-        let min_step = (120.0 * scale) as i32;
-        let end_x = if (candidate - ctx.cur_pos.x).abs() < min_step && max_x > ctx.area.x {
-            (ctx.cur_pos.x as f32 - away_dir * reach * 1.15)
-                .round()
-                .clamp(ctx.area.x as f32, max_x as f32) as i32
-        } else {
-            candidate
-        };
+        let margin = (130.0 * scale) as i32;
+        if (dir < 0.0 && ctx.cur_pos.x - min_x < margin)
+            || (dir > 0.0 && max_x - ctx.cur_pos.x < margin)
+        {
+            dir = -dir;
+        }
+        let speed_logical = (MAX_HOP_VX_FRESH * (1.0 - 0.45 * tired)).max(MAX_HOP_VX_TIRED);
+        let vx = dir * speed_logical * scale;
         let arc_px = (DODGE_ARCS[idx] * scale).min(max_arc);
         self.dodges = self.dodges.saturating_add(1);
-        Hop::launch(
-            ctx.cur_pos,
-            Point::new(end_x, floor_y),
-            arc_px,
-            floor_y,
-            scale,
-        )
+        (vx, arc_px)
     }
 }
 
@@ -325,3 +592,7 @@ fn cursor_distance(pos: Point, size: Point, cursor: Point) -> f64 {
     let dy = (i64::from(cursor.y) - cy) as f64;
     dx.hypot(dy)
 }
+
+#[cfg(test)]
+#[path = "flee_tests.rs"]
+mod flee_tests;
