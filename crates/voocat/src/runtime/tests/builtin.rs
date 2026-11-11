@@ -125,6 +125,7 @@ fn reach_water_reminder(app: &mut App) {
 const LUNCH_LINES: &[&str] = &[
     "刚刚是吃饭去了吗？中午吃了什么呀？",
     "回来啦！午饭吃了什么好吃的？",
+    "午饭吃饱了吗？我闻着有点香呢。",
 ];
 const WATER_LINES: &[&str] = &[
     "主人，喝口水吧～",
@@ -203,33 +204,28 @@ fn without_the_bundled_lines_the_cat_only_acts() {
 fn every_reason_but_manual_reminders_gets_a_line() {
     // 内核的每一类原因都要有话接着，不能有哪一类是哑的。手动提醒的文字是主人写的，钩子不插嘴。
     let (mut app, _rx) = with_bundled();
+    let ret = |minutes, back| Reason::Returned { minutes, back };
+    let pet = |action| Reason::Petted { action };
     let reasons: Vec<(Reason, Vec<&str>)> = vec![
+        (ret(60, Back::Lunch), LUNCH_LINES.to_vec()),
         (
-            Reason::Returned {
-                minutes: 60,
-                back: Back::Lunch,
-            },
-            LUNCH_LINES.to_vec(),
+            ret(60, Back::Dinner),
+            vec![
+                "晚上好呀，是去吃晚饭了吗？",
+                "回来啦，晚饭吃了什么？",
+                "吃过晚饭回来啦，晚上陪我待会儿吧。",
+            ],
         ),
         (
-            Reason::Returned {
-                minutes: 60,
-                back: Back::Dinner,
-            },
-            vec!["晚上好呀，是去吃晚饭了吗？", "回来啦，晚饭吃了什么？"],
+            ret(300, Back::Long),
+            vec![
+                "可算回来了，我都睡了好几觉。",
+                "好久不见！你出去了好久呢。",
+                "你终于回来啦，我都在窗边等半天了。",
+            ],
         ),
         (
-            Reason::Returned {
-                minutes: 300,
-                back: Back::Long,
-            },
-            vec!["可算回来了，我都睡了好几觉。", "好久不见！你出去了好久呢。"],
-        ),
-        (
-            Reason::Returned {
-                minutes: 5,
-                back: Back::Short,
-            },
+            ret(5, Back::Short),
             vec!["你回来啦～", "咦，刚才去哪了？", "我守着电脑呢，你去哪了？"],
         ),
         (
@@ -242,7 +238,11 @@ fn every_reason_but_manual_reminders_gets_a_line() {
         ),
         (
             Reason::Resumed { minutes: 60 },
-            vec!["电脑醒啦，我也跟着醒了。", "刚跟着电脑睡了一觉，精神多了。"],
+            vec![
+                "电脑醒啦，我也跟着醒了。",
+                "刚跟着电脑睡了一觉，精神多了。",
+                "唔……屏幕亮了，伸个懒腰继续营业。",
+            ],
         ),
         (Reason::Water, WATER_LINES.to_vec()),
         (
@@ -255,38 +255,36 @@ fn every_reason_but_manual_reminders_gets_a_line() {
         ),
         (
             Reason::Hungry,
-            vec!["我肚子饿了，给我点吃的吧。", "喵……好饿，右键点我可以喂我。"],
-        ),
-        (Reason::Thirsty, vec!["我渴了，给我添点水吧。"]),
-        (
-            Reason::Petted {
-                action: Action::Pet,
-            },
-            PET_LINES.to_vec(),
+            vec![
+                "我肚子饿了，给我点吃的吧。",
+                "喵……好饿，右键点我可以喂我。",
+                "碗空啦，小肚子在咕噜咕噜叫呢。",
+            ],
         ),
         (
-            Reason::Petted {
-                action: Action::Eat,
-            },
+            Reason::Thirsty,
+            vec![
+                "我渴了，给我添点水吧。",
+                "喵……嗓子有点干，想喝口水。",
+                "水碗见底啦，帮我倒点新鲜水吧。",
+            ],
+        ),
+        (pet(Action::Pet), PET_LINES.to_vec()),
+        (
+            pet(Action::Eat),
             vec!["好吃！", "谢谢主人，我吃饱啦。", "喵呜，还想再吃一点。"],
         ),
         (
-            Reason::Petted {
-                action: Action::Drink,
-            },
-            vec!["咕嘟咕嘟……", "解渴！"],
+            pet(Action::Drink),
+            vec!["咕嘟咕嘟……", "解渴！", "凉凉的，好舒服喵～"],
         ),
         (
-            Reason::Petted {
-                action: Action::Play,
-            },
-            vec!["再来一次！", "好好玩，下次还玩。"],
+            pet(Action::Play),
+            vec!["再来一次！", "好好玩，下次还玩。", "抓到啦！这回合算我赢～"],
         ),
         (
-            Reason::Petted {
-                action: Action::Snack,
-            },
-            vec!["还有吗？", "零食最好吃了。"],
+            pet(Action::Snack),
+            vec!["还有吗？", "零食最好吃了。", "咔嚓咔嚓，再来一小块嘛～"],
         ),
     ];
     for (reason, pool) in &reasons {
@@ -307,17 +305,17 @@ fn every_reason_but_manual_reminders_gets_a_line() {
             pool.len()
         );
     }
-    // 摸头之外的未知动作有句兜底的。
-    assert_eq!(
-        app.mod_speech(
+    // 摸头之外的未知动作走 reactions.misc 兜底池。
+    let misc = ["喵～", "嗯？叫我呀？", "我在呢喵～"];
+    let fallback = app
+        .mod_speech(
             &Reason::Petted {
-                action: Action::Stretch
+                action: Action::Stretch,
             },
-            ""
+            "",
         )
-        .as_deref(),
-        Some("喵～")
-    );
+        .unwrap();
+    assert!(misc.contains(&fallback.as_str()), "misc={fallback}");
     // 主人写的提醒原样保留。
     let reminder = Reason::Reminder { id: "r1".into() };
     assert_eq!(app.mod_speech(&reminder, "看看远处"), None);
@@ -516,10 +514,15 @@ fn circadian_local_hour_injection_and_phase_lines() {
         "好困喵……主人还不睡吗？",
         "哈啊——夜深了，我也困得不行……",
     ];
-    let late_returned = ["这么晚才回来呀，早点休息喵～", "夜深啦，回来就快歇会儿吧。"];
+    let late_returned = [
+        "这么晚才回来呀，早点休息喵～",
+        "夜深啦，回来就快歇会儿吧。",
+        "大半夜回来辛苦啦，早点躺下哦。",
+    ];
     let late_streak = [
         "这么晚还一直盯着屏幕，快歇一会儿吧喵。",
         "夜深了，伸个懒腰早点睡哦～",
+        "很晚啦，明天再接着忙吧，眼睛会累的。",
     ];
     for _ in 0..20 {
         let y = app
@@ -550,6 +553,7 @@ fn circadian_local_hour_injection_and_phase_lines() {
     let dawn_morning = [
         "天刚亮呢……早安，再眯一会儿吗？",
         "起得好早呀，我还迷糊着呢～",
+        "清晨的空气好安静呀，早安喵。",
     ];
     for _ in 0..10 {
         let m = app.mod_speech(&Reason::Morning, "").unwrap();
@@ -561,7 +565,11 @@ fn circadian_local_hour_injection_and_phase_lines() {
     app.step(&rx, &mut last_tick).unwrap();
     assert_eq!(app.world.local_hour(), Some(9));
     assert_eq!(app.world.day_phase(), DayPhase::Morning);
-    let morning_returned = ["早安回来啦！今天精神满满喵～", "上午好呀，刚去忙什么啦？"];
+    let morning_returned = [
+        "早安回来啦！今天精神满满喵～",
+        "上午好呀，刚去忙什么啦？",
+        "上午回来啦，顺手伸个懒腰吧～",
+    ];
     for _ in 0..10 {
         let r = app
             .mod_speech(
