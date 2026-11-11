@@ -56,6 +56,12 @@ pub struct Pose {
     pub eye_open: f32,
     pub eye_l: f32,
     pub eye_r: f32,
+    /// 眉骨/上眼睑压迫程度（-1.0 好奇挑眉抬起上缘，0.0 中性，+1.0 压眉/上眼睑下压）。
+    pub brow_press: f32,
+    /// 眉眼倾斜角度（-1.0 委屈外垂八字眉，0.0 中性，+1.0 警觉/不满内压倒八眉）。
+    pub brow_tilt: f32,
+    /// 下眼睑上推程度（0.0 中性，1.0 开心眯眼笑或半睁不耐烦）。
+    pub lower_lid: f32,
     /// 视线方向，各分量取 -1 到 1，决定瞳孔偏移与头的微动。
     pub gaze_x: f32,
     pub gaze_y: f32,
@@ -188,6 +194,9 @@ impl Default for Pose {
             eye_open: 1.0,
             eye_l: 1.0,
             eye_r: 1.0,
+            brow_press: 0.0,
+            brow_tilt: 0.0,
+            lower_lid: 0.0,
             gaze_x: 0.0,
             gaze_y: 0.0,
             blush: 0.5,
@@ -246,6 +255,9 @@ impl Pose {
         self.eye_open = fix(self.eye_open, fallback.eye_open);
         self.eye_l = fix(self.eye_l, fallback.eye_l);
         self.eye_r = fix(self.eye_r, fallback.eye_r);
+        self.brow_press = fix(self.brow_press, fallback.brow_press);
+        self.brow_tilt = fix(self.brow_tilt, fallback.brow_tilt);
+        self.lower_lid = fix(self.lower_lid, fallback.lower_lid);
         self.gaze_x = fix(self.gaze_x, fallback.gaze_x);
         self.gaze_y = fix(self.gaze_y, fallback.gaze_y);
         self.blush = fix(self.blush, fallback.blush);
@@ -293,6 +305,9 @@ impl Pose {
         self.eye_open = clamp(self.eye_open, 0.0, 1.0);
         self.eye_l = clamp(self.eye_l, 0.0, 1.0);
         self.eye_r = clamp(self.eye_r, 0.0, 1.0);
+        self.brow_press = clamp(self.brow_press, -1.0, 1.0);
+        self.brow_tilt = clamp(self.brow_tilt, -1.0, 1.0);
+        self.lower_lid = clamp(self.lower_lid, 0.0, 1.0);
         self.gaze_x = clamp(self.gaze_x, -1.0, 1.0);
         self.gaze_y = clamp(self.gaze_y, -1.0, 1.0);
         self.blush = clamp(self.blush, 0.0, 1.0);

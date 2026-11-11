@@ -363,6 +363,9 @@ pub(crate) fn finite_rig(mut r: RigPose) -> RigPose {
     r.eye_open = fix(r.eye_open, d.eye_open).clamp(0.0, 1.0);
     r.eye_l = fix(r.eye_l, d.eye_l).clamp(0.0, 1.0);
     r.eye_r = fix(r.eye_r, d.eye_r).clamp(0.0, 1.0);
+    r.brow_press = fix(r.brow_press, d.brow_press).clamp(-1.0, 1.0);
+    r.brow_tilt = fix(r.brow_tilt, d.brow_tilt).clamp(-1.0, 1.0);
+    r.lower_lid = fix(r.lower_lid, d.lower_lid).clamp(0.0, 1.0);
     r.gaze_x = fix(r.gaze_x, d.gaze_x).clamp(-1.0, 1.0);
     r.gaze_y = fix(r.gaze_y, d.gaze_y).clamp(-1.0, 1.0);
     r.blush = fix(r.blush, d.blush).clamp(0.0, 1.0);
@@ -403,5 +406,7 @@ pub(crate) fn finite_rig(mut r: RigPose) -> RigPose {
 
 #[cfg(test)]
 mod breed_tests;
+#[cfg(test)]
+mod expression_tests;
 #[cfg(test)]
 mod tests;
