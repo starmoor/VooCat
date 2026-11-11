@@ -26,7 +26,8 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   sim-drag            测试用：模拟一次左键拖动，--dx --dy [--hold-ms 毫秒]
   sim-micro <id>      测试用：强制触发单个微动作，[--variant N] [--id 实例]
   sim-release         测试用：撤销光标注入并立刻松开悬空拖动
-  sim-say             测试用：让猫说一句话，--text [--ms]
+  sim-say             测试用：让猫说一句话，--text [--ms] [--kind passive|interactive|ack]
+  say <text>          让猫说一句话，[--kind passive|interactive|ack] [--ms 毫秒] [--id 实例]
   sim-action          测试用：喂食喝水玩耍摸头，--what eat|drink|play|snack|pet
   sim-focus           测试用：注入前台窗口，--exe --title [--secs 600]
   sim-idle            测试用：注入空闲时长，--ms [--secs]
@@ -534,9 +535,19 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
         ),
         Some("sim-say") => run_command(
             commands::control::sim_say,
-            &Opts::parse(&tail, &["id", "text", "ms"], &[])?,
+            &Opts::parse(&tail, &["id", "text", "ms", "kind"], &[])?,
             json,
         ),
+        Some("say") => {
+            let text = positional(&tail, 0);
+            let rest = if text.is_some() {
+                tail.get(1..).unwrap_or(&[])
+            } else {
+                &tail[..]
+            };
+            let opts = Opts::parse(rest, &["id", "text", "ms", "kind"], &[])?;
+            settle(commands::control::say(text, &opts, json), json)
+        },
         Some("sim-action") => run_command(
             commands::control::sim_action,
             &Opts::parse(&tail, &["id", "what"], &[])?,

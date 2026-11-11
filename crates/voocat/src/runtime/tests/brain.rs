@@ -297,7 +297,7 @@ fn set_reminder_tool_writes_the_file_and_reloads() {
     // 缺字段或时间写错都不落盘。
     assert_eq!(
         app.run_tool("set_reminder", Some(json!({"text": "x"}))),
-        "every_minutes 要在 5 到 1440 之间"
+        "every_minutes 要在 1 到 1440 之间"
     );
     assert!(
         app.run_tool(

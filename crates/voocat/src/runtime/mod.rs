@@ -18,7 +18,9 @@ mod status;
 mod worker;
 #[cfg(test)]
 use helpers::render;
-use helpers::{answer, default_pos, first_frame, local_day, monitor_of, render_rig};
+use helpers::{
+    answer, default_pos, first_frame, local_day, monitor_of, render_rig, render_rig_scene,
+};
 
 use std::{
     collections::VecDeque,
@@ -131,6 +133,8 @@ struct App {
     /// 用户用 --scale 钉死了缩放，之后不再跟显示器的 DPI。
     scale_pinned: bool,
     frame: Frame,
+    /// 当前帧气泡内可点击动作按钮在 `192×288` 逻辑画布内的命中矩形列表。
+    bubble_actions: Vec<whisker_render::bubble::BubbleHit>,
     logger: Logger,
     clock: Clock,
     monitors: Vec<Monitor>,

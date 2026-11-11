@@ -74,10 +74,11 @@ pub(super) enum Control {
     ReloadReminders,
     /// 重新读设置与大模型配置。命令行改完设置后调它。
     ReloadSettings,
-    /// 测试用：让猫说一句话。
+    /// 测试用：让猫说一句话（支持三档气泡）。
     SimSay {
         text: String,
         ms: u64,
+        kind: whisker_core::behavior::SpeechKind,
     },
     /// 测试用：对猫做一件事，喂食、喝水、玩耍、摸头。
     SimAction {
@@ -294,8 +295,8 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
             }
             Err(e) => error(&format!("设置读不出来：{e}")),
         },
-        Control::SimSay { text, ms } => {
-            app.world.say(text, app.clock.mono(), ms);
+        Control::SimSay { text, ms, kind } => {
+            app.world.say_with_kind(text, kind, app.clock.mono(), ms);
             json!({"ok": true})
         }
         Control::SimAction { action } => match feed_all(app, Event::Action(action)) {

@@ -310,7 +310,7 @@ impl BehaviorState {
         if quiet
             || !matches!(presence, Presence::Active | Presence::Idle)
             || self.current == Behavior::Sleep
-            || self.bubble.as_ref().is_some_and(|b| now <= b.until)
+            || self.bubble.as_ref().is_some_and(|b| b.is_active(now))
             || !self.runner.cooldowns.is_flavor_ready(cue.reason, now)
         {
             return None;
@@ -385,5 +385,39 @@ impl BehaviorState {
             surface,
             impact: 0.0,
         }
+    }
+
+    /// 说一句话（默认 `Passive`），`ms` 毫秒后自己收起。
+    pub fn say(&mut self, text: impl Into<String>, now: MonoMs, ms: u64) {
+        self.say_with_kind(text, SpeechKind::Passive, now, ms);
+    }
+
+    /// 按指定交互档位说一句话；`AckRequired` 常驻不自动过期。
+    pub fn say_with_kind(
+        &mut self,
+        text: impl Into<String>,
+        kind: SpeechKind,
+        now: MonoMs,
+        ms: u64,
+    ) {
+        let until = (kind != SpeechKind::AckRequired).then(|| MonoMs(now.0.saturating_add(ms)));
+        self.bubble = Some(Bubble {
+            text: text.into(),
+            until,
+            kind,
+        });
+    }
+
+    /// 立即收起当前气泡。
+    pub fn dismiss_bubble(&mut self) {
+        self.bubble = None;
+    }
+
+    /// 此刻该显示的话。过期的顺手清掉。
+    pub fn bubble(&mut self, now: MonoMs) -> Option<&str> {
+        if self.bubble.as_ref().is_some_and(|b| !b.is_active(now)) {
+            self.bubble = None;
+        }
+        self.bubble.as_ref().map(|b| b.text.as_str())
     }
 }

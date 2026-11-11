@@ -302,15 +302,33 @@ pub fn sim_session(opts: &Opts, json: bool) -> io::Result<i32> {
     finish(call(opts, request), json, |_| "已注入会话事件".to_string())
 }
 
-/// 测试用：让猫说一句话。
+/// 测试用：让猫说一句话（支持 `--kind passive|interactive|ack`）。
 pub fn sim_say(opts: &Opts, json: bool) -> io::Result<i32> {
-    let text = opts
-        .get("text")
+    say(None, opts, json)
+}
+
+/// 控制面 `voocat say <text> [--kind passive|interactive|ack]`（亦支持 `--text`）。
+pub fn say(positional_text: Option<&str>, opts: &Opts, json: bool) -> io::Result<i32> {
+    let text = positional_text
+        .or_else(|| opts.get("text"))
         .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "sim-say 需要 --text"))?;
     let mut request = json!({"cmd": "sim-say", "text": text});
     // 毫秒数写错了是用法错误，退出码该是 2，与 sim-cursor 一致。
     if let Some(ms) = opts.number::<u64>("ms").map_err(crate::cli::usage)? {
         request["ms"] = json!(ms);
+    }
+    if let Some(raw_kind) = opts.get("kind") {
+        let Some(parsed) = whisker_core::behavior::SpeechKind::parse(raw_kind) else {
+            return Err(crate::cli::usage(format!(
+                "--kind 只能是 passive、interactive 或 ack：{raw_kind}"
+            )));
+        };
+        let label = match parsed {
+            whisker_core::behavior::SpeechKind::Passive => "passive",
+            whisker_core::behavior::SpeechKind::Interactive => "interactive",
+            whisker_core::behavior::SpeechKind::AckRequired => "ack",
+        };
+        request["kind"] = json!(label);
     }
     finish(call(opts, request), json, |_| "已让它说话".to_string())
 }

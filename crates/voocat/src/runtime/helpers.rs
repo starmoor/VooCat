@@ -7,12 +7,38 @@ use super::*;
 /// 头部位置里带着气泡区的 96，只有整窗才对得上。
 #[cfg(test)]
 pub(super) fn render(app: &App, pose: &Pose) -> io::Result<Frame> {
-    render_rig(app, &whisker_core::rig::RigPose::from_pose(pose))
+    render_rig_scene(app, &whisker_core::rig::RigPose::from_pose(pose)).map(|s| s.frame)
 }
 
-/// 按连续骨骼姿态画一整窗：猫加上它此刻的话。
+fn to_bubble_kind(kind: whisker_core::behavior::SpeechKind) -> whisker_render::bubble::BubbleKind {
+    match kind {
+        whisker_core::behavior::SpeechKind::Passive => whisker_render::bubble::BubbleKind::Passive,
+        whisker_core::behavior::SpeechKind::Interactive => {
+            whisker_render::bubble::BubbleKind::Interactive
+        }
+        whisker_core::behavior::SpeechKind::AckRequired => {
+            whisker_render::bubble::BubbleKind::AckRequired
+        }
+    }
+}
+
+/// 按连续骨骼姿态画一整窗：猫加上它此刻的话（仅返回帧像素）。
 pub(super) fn render_rig(app: &App, rig: &whisker_core::rig::RigPose) -> io::Result<Frame> {
-    let speech = app.font.as_ref().and(app.world.speech(app.clock.mono()));
+    render_rig_scene(app, rig).map(|s| s.frame)
+}
+
+/// 按连续骨骼姿态画一整窗（含三档发言气泡与动作按钮命中区）。
+pub(super) fn render_rig_scene(
+    app: &App,
+    rig: &whisker_core::rig::RigPose,
+) -> io::Result<scene::Scene> {
+    let speech = app.font.as_ref().and_then(|_| {
+        app.world
+            .speech_bubble(app.clock.mono())
+            .map(|(text, kind)| {
+                whisker_render::bubble::SpeechBubble::new(text, to_bubble_kind(kind))
+            })
+    });
     let onboard = app.world.onboard_visual();
     let occluders: Vec<_> = app
         .world
@@ -28,7 +54,7 @@ pub(super) fn render_rig(app: &App, rig: &whisker_core::rig::RigPose) -> io::Res
             style: occ.style,
         })
         .collect();
-    scene::render_rig_with_onboard_and_occluders(
+    scene::render_rig_with_speech(
         rig,
         &app.look,
         speech,
@@ -37,7 +63,6 @@ pub(super) fn render_rig(app: &App, rig: &whisker_core::rig::RigPose) -> io::Res
         app.scale,
         &occluders,
     )
-    .map(|scene| scene.frame)
 }
 
 /// 开窗前的第一帧：默认姿态的猫站在整窗里，没有话，所以用不着字体。
@@ -293,8 +318,42 @@ impl App {
         local_parts(now, self.local_offset(self.clock.mono())).1
     }
 
-    /// 光标是否压在猫身上可点像素上（窗后遮挡矩形内一律视为穿透，避免淡影挡住点击）。
+    /// 光标是否命中当前帧气泡内的可点击动作按钮（如常驻提醒气泡的「知道了」按钮）。
+    pub(super) fn bubble_action_at(
+        &self,
+        cursor: Point,
+    ) -> Option<whisker_render::bubble::BubbleAction> {
+        if self.bubble_actions.is_empty() {
+            return None;
+        }
+        let scale = whisker_core::geom::safe_scale(self.scale);
+        let lx = cursor.x.saturating_sub(self.world.pos.x) as f32 / scale;
+        let ly = cursor.y.saturating_sub(self.world.pos.y) as f32 / scale;
+        self.bubble_actions
+            .iter()
+            .find(|hit| hit.rect.contains(lx, ly))
+            .map(|hit| hit.action)
+    }
+
+    /// 若窗口局部点击坐标命中常驻气泡确认按钮，则派发 `Event::BubbleAck` 并返回 `true`。
+    pub(super) fn try_ack_bubble_click(&self, x: i32, y: i32, events: &mut Vec<Event>) -> bool {
+        let screen_pos = Point::new(
+            self.world.pos.x.saturating_add(x),
+            self.world.pos.y.saturating_add(y),
+        );
+        if self.bubble_action_at(screen_pos) == Some(whisker_render::bubble::BubbleAction::Ack) {
+            events.push(Event::BubbleAck);
+            true
+        } else {
+            false
+        }
+    }
+
+    /// 光标是否压在猫身上可点像素或气泡动作按钮上（窗后遮挡矩形内一律视为穿透，气泡按钮优先）。
     pub(super) fn on_body(&self, cursor: Point) -> bool {
+        if self.bubble_action_at(cursor).is_some() {
+            return true;
+        }
         if self
             .world
             .window_occluders()

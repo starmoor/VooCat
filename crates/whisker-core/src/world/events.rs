@@ -201,7 +201,12 @@ impl World {
                         // 手动提醒的文字是主人写的，先照说。别的话内核不带，运行时拿着意图去问 mod 的 speech 钩子，
                         // 配了大模型时再由大模型接话。
                         if !say.text.is_empty() {
-                            self.say(say.text.clone(), mono, say.ms);
+                            let kind = if matches!(say.reason, Reason::Reminder { .. }) {
+                                crate::behavior::SpeechKind::AckRequired
+                            } else {
+                                crate::behavior::SpeechKind::Passive
+                            };
+                            self.say_with_kind(say.text.clone(), kind, mono, say.ms);
                         }
                         let _ = self.behavior.take_flavor_cue();
                         let mind_sound = match say.reason {
@@ -443,6 +448,13 @@ impl World {
             Event::RequestQuit { reason, now } => {
                 self.bump_mono(now);
                 self.request_quit(&reason, now)
+            }
+            Event::BubbleAck => {
+                if self.behavior.bubble.take().is_some() {
+                    vec![Effect::Present]
+                } else {
+                    vec![]
+                }
             }
         }
     }

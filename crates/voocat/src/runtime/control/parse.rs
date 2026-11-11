@@ -103,6 +103,14 @@ pub(in crate::runtime) fn parse(line: &str) -> Result<Control, String> {
                 .get("text")
                 .and_then(Value::as_str)
                 .ok_or("sim-say 需要 text")?;
+            let kind = match value.get("kind") {
+                None | Some(Value::Null) => whisker_core::behavior::SpeechKind::Passive,
+                Some(v) => {
+                    let raw = v.as_str().ok_or("sim-say 的 kind 必须是字符串")?;
+                    whisker_core::behavior::SpeechKind::parse(raw)
+                        .ok_or_else(|| format!("sim-say 的 kind 不认识：{raw:?}"))?
+                }
+            };
             Ok(Control::SimSay {
                 text: text.to_string(),
                 ms: value
@@ -110,6 +118,7 @@ pub(in crate::runtime) fn parse(line: &str) -> Result<Control, String> {
                     .and_then(Value::as_u64)
                     .unwrap_or(4000)
                     .min(600_000),
+                kind,
             })
         }
         "sim-action" => {

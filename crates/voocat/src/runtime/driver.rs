@@ -19,7 +19,7 @@ use whisker_platform::{
     surface::UiEvent,
 };
 
-use super::{App, ControlRequest, brain, control, render_rig};
+use super::{App, ControlRequest, brain, control, render_rig, render_rig_scene};
 
 mod brain_io;
 mod debug;
@@ -68,7 +68,9 @@ impl App {
         for ui in surface.drain() {
             match ui {
                 UiEvent::LeftDown { x, y } => {
-                    if self.focus_nameplate_if_active(&mut events) {
+                    if self.focus_nameplate_if_active(&mut events)
+                        || self.try_ack_bubble_click(x, y, &mut events)
+                    {
                         continue;
                     }
                     self.drag_anchor = Some((x, y));
@@ -78,7 +80,9 @@ impl App {
                     });
                 }
                 UiEvent::LeftDoubleClick { x, y } => {
-                    if self.focus_nameplate_if_active(&mut events) {
+                    if self.focus_nameplate_if_active(&mut events)
+                        || self.try_ack_bubble_click(x, y, &mut events)
+                    {
                         continue;
                     }
                     let screen_pos = Point::new(
@@ -261,7 +265,9 @@ impl App {
                     self.last_behavior = Some(behavior);
                 }
                 let rig = self.world.rig_pose(self.world.last_tick().unwrap_or(now));
-                self.frame = render_rig(self, &rig)?;
+                let rendered = render_rig_scene(self, &rig)?;
+                self.frame = rendered.frame;
+                self.bubble_actions = rendered.bubble_actions;
                 self.frames += 1;
                 self.fps_window_frames += 1;
                 let elapsed = now.0.saturating_sub(self.fps_window_start.0);
@@ -302,11 +308,17 @@ impl App {
                 {
                     return Ok(());
                 }
+                let kind = if matches!(reason, whisker_core::mind::Reason::Reminder { .. }) {
+                    whisker_core::behavior::SpeechKind::AckRequired
+                } else {
+                    whisker_core::behavior::SpeechKind::Passive
+                };
                 // 规则版的话已生效：先问 mod 改写（至少挂 5 秒），再交给大模型润色。
                 let text = match self.mod_speech(&reason, &text) {
                     Some(rewritten) => {
-                        self.world.say(
+                        self.world.say_with_kind(
                             rewritten.clone(),
+                            kind,
                             self.clock.mono(),
                             ms.max(MOD_REWRITE_MIN_MS),
                         );
