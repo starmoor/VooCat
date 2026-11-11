@@ -440,11 +440,33 @@ pub(super) fn named_pose(name: &str, t_sec: Option<f32>) -> io::Result<Pose> {
             let kind = interactive_prop_kind(name).expect("已匹配互动道具");
             whisker_core::stage_prop::sample_interactive_prop(kind, t_sec.unwrap_or(0.45)).0
         }
+        "expr-glare" => Pose {
+            brow_press: 0.58,
+            brow_tilt: 0.72,
+            ..Pose::default()
+        },
+        "expr-pout" => Pose {
+            brow_press: 0.28,
+            brow_tilt: -0.68,
+            ..Pose::default()
+        },
+        "expr-curious" => Pose {
+            emotion: Emotion::Curious,
+            head_tilt: 8.5,
+            brow_press: -0.55,
+            ..Pose::default()
+        },
+        "expr-squint" => Pose {
+            emotion: Emotion::Happy,
+            blush: 0.85,
+            lower_lid: 0.58,
+            ..Pose::default()
+        },
         other => {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!(
-                    "未知姿态 {other}，可用：idle blink walk look flip squash cover peek window-peek sit lie sleep-loaf call calling stretch stretch-bow pounce drag held held-long drop chase dart watch-crouch greet-blink type type-sleepy knead knead-bliss pet-nuzzle eat drink yarn scratch panic panic-run landing landing-window collar struggle groom groom-hind yawn yawn-big dizzy depart depart-bed depart-box"
+                    "未知姿态 {other}，可用：idle blink walk look flip squash cover peek window-peek sit lie sleep-loaf call calling stretch stretch-bow pounce drag held held-long drop chase dart watch-crouch greet-blink type type-sleepy knead knead-bliss pet-nuzzle eat drink yarn scratch panic panic-run landing landing-window collar struggle groom groom-hind yawn yawn-big dizzy depart depart-bed depart-box expr-glare expr-pout expr-curious expr-squint"
                 ),
             ));
         }
@@ -545,5 +567,17 @@ mod tests {
             let want = sample_pose_variant(variant, variant.default_preview_t());
             assert_eq!(got, want, "{name}");
         }
+    }
+
+    #[test]
+    fn expression_preview_presets_have_expected_signed_channels() {
+        let glare = named_pose("expr-glare", None).unwrap();
+        assert!(glare.brow_press > 0.4 && glare.brow_tilt > 0.5);
+        let pout = named_pose("expr-pout", None).unwrap();
+        assert!(pout.brow_press > 0.1 && pout.brow_tilt < -0.5);
+        let curious = named_pose("expr-curious", None).unwrap();
+        assert!(curious.brow_press < -0.3);
+        let squint = named_pose("expr-squint", None).unwrap();
+        assert!(squint.lower_lid > 0.4 && squint.emotion == Emotion::Happy);
     }
 }
