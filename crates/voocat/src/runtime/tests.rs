@@ -15,6 +15,7 @@ use super::*;
 mod brain;
 mod brain_rewrite;
 mod builtin;
+mod default_lines;
 mod flavor;
 mod llm_fail;
 mod loop_and_display;
