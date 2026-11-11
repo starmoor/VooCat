@@ -314,3 +314,46 @@ fn every_control_cmd_arm_round_trips_through_parse() {
         assert!(parse(payload).is_ok(), "{name} 往返解析失败：{payload}");
     }
 }
+
+#[test]
+fn sim_say_parses_and_applies_bubble_kind() {
+    use whisker_core::behavior::SpeechKind;
+
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-say","text":"吃药","kind":"ack"}"#),
+        Ok(Control::SimSay {
+            kind: SpeechKind::AckRequired,
+            ..
+        })
+    ));
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-say","text":"聊聊","kind":"interactive"}"#),
+        Ok(Control::SimSay {
+            kind: SpeechKind::Interactive,
+            ..
+        })
+    ));
+    assert!(
+        parse(r#"{"cmd":"sim-say","text":"喵","kind":"bogus"}"#)
+            .unwrap_err()
+            .contains("不认识")
+    );
+
+    let (mut app, _rx) = app(monitors(), Point::new(0, 0), None);
+    let reply = handle(
+        &mut app,
+        Control::SimSay {
+            text: "常驻提醒".into(),
+            ms: 1000,
+            kind: SpeechKind::AckRequired,
+        },
+    );
+    assert_eq!(reply["ok"], true, "{reply}");
+    let later = MonoMs(app.clock.mono().0.saturating_add(99_999_999));
+    assert_eq!(
+        app.world.speech_bubble(later),
+        Some(("常驻提醒", SpeechKind::AckRequired))
+    );
+    app.world.dismiss_bubble();
+    assert_eq!(app.world.speech_bubble(later), None);
+}

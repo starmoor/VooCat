@@ -138,6 +138,8 @@ pub enum Event {
     OnboardInput {
         input: crate::onboard::OnboardInput,
     },
+    /// 用户点击常驻提醒气泡上的确认按钮，立即收起当前气泡。
+    BubbleAck,
 }
 
 /// 同一桌面上的另一只猫，由运行时在场广播或管道通知送进内核。

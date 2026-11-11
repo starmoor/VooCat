@@ -69,7 +69,7 @@ pub use state::{
     JumpState, LandingEvent, MAX_PLAN_STEPS, PeekState, PlanStep, SpeechCue, StepFail, TickOutput,
     WalkPurpose,
 };
-pub use types::{Behavior, Bubble, Context, care_behavior};
+pub use types::{Behavior, Bubble, Context, SpeechKind, care_behavior};
 use wander::WANDER_RARE_MIN_MS;
 pub use wander::WanderFrequency;
 pub use weights::{
@@ -238,22 +238,6 @@ impl BehaviorState {
         self.wander.roll_delay(r)
     }
 
-    /// 说一句话，`ms` 毫秒后自己收起。
-    pub fn say(&mut self, text: impl Into<String>, now: MonoMs, ms: u64) {
-        self.bubble = Some(Bubble {
-            text: text.into(),
-            until: MonoMs(now.0.saturating_add(ms)),
-        });
-    }
-
-    /// 此刻该显示的话。过期的顺手清掉。
-    pub fn bubble(&mut self, now: MonoMs) -> Option<&str> {
-        if self.bubble.as_ref().is_some_and(|b| now > b.until) {
-            self.bubble = None;
-        }
-        self.bubble.as_ref().map(|b| b.text.as_str())
-    }
-
     /// 叫醒。睡着时坐起来发一会儿呆，别的行为不动。
     pub fn wake(&mut self, now: MonoMs, _ctx: &Context) {
         if self.current == Behavior::Sleep {
@@ -403,7 +387,7 @@ impl BehaviorState {
         }
 
         // 话还挂在头上的时候不起回窝的念头，防止刚叫醒下一拍又睡回。
-        let speaking = self.bubble.as_ref().is_some_and(|b| now <= b.until);
+        let speaking = self.bubble.as_ref().is_some_and(|b| b.is_active(now));
         let sleep_fatigue = modulate::circadian_sleep_fatigue_threshold(self.day_phase());
         self.wants_sleep = !speaking
             && (ctx.needs.fatigue >= sleep_fatigue

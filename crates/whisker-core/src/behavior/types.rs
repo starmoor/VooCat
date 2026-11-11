@@ -66,11 +66,42 @@ impl Behavior {
     }
 }
 
-/// 一句要说的话和它的截止时刻。
+/// 发言气泡的交互档位（对应决策 #12）。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum SpeechKind {
+    /// 默认自动消失的普通气泡。
+    #[default]
+    Passive,
+    /// 带克制可互动提示的气泡。
+    Interactive,
+    /// 需主人点击确认才收起的常驻提醒气泡。
+    AckRequired,
+}
+
+impl SpeechKind {
+    /// 解析命令行或控制协议中的气泡档位名称。
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "passive" => Some(Self::Passive),
+            "interactive" => Some(Self::Interactive),
+            "ack" | "ack-required" | "ack_required" => Some(Self::AckRequired),
+            _ => None,
+        }
+    }
+}
+
+/// 一句要说的话、交互档位与可选截止时刻（`AckRequired` 为 `None`，常驻不自动过期）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Bubble {
     pub text: String,
-    pub until: MonoMs,
+    pub until: Option<MonoMs>,
+    pub kind: SpeechKind,
+}
+
+impl Bubble {
+    pub fn is_active(&self, now: MonoMs) -> bool {
+        self.until.is_none_or(|until| now <= until)
+    }
 }
 
 /// 一拍里行为层需要知道的现状。

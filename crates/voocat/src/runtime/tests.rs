@@ -147,6 +147,7 @@ pub(super) fn app(
         scale: 1.0,
         scale_pinned: true,
         frame,
+        bubble_actions: Vec::new(),
         logger: Logger::stderr(LogLevel::Error),
         clock,
         monitors,

@@ -2,6 +2,41 @@
 
 use super::*;
 
+struct ToolRun {
+    name: String,
+    ok: bool,
+    note: String,
+}
+
+fn tool_only_reply(runs: &[ToolRun]) -> String {
+    if let Some(run) = runs.iter().find(|r| r.name == "set_reminder" && !r.ok) {
+        return format!("喵，提醒没设上：{}", run.note);
+    }
+    if runs.iter().any(|r| r.name == "set_reminder" && r.ok) {
+        return "好呀，记下啦，到点我叫你～".into();
+    }
+    if let Some(run) = runs.iter().find(|r| r.name == "remember" && !r.ok) {
+        return format!("喵，这个没记上：{}", run.note);
+    }
+    if runs.iter().any(|r| r.name == "remember" && r.ok) {
+        return "记在小本本上啦～".into();
+    }
+    if let Some(run) = runs.iter().find(|r| r.name == "forget") {
+        return if run.ok {
+            "忘掉啦～".into()
+        } else {
+            "喵，小本本里没找到这条呀～".into()
+        };
+    }
+    if runs.iter().any(|r| r.ok) {
+        return "好呀～".into();
+    }
+    match runs.first() {
+        Some(run) => format!("喵，这个没做成：{}", run.note),
+        None => "好呀～".into(),
+    }
+}
+
 impl App {
     /// 大模型的结果回来了：实时显示聊天流式预览，完成时执行工具并替换最终文案；失败按结果表说并控频。
     pub(in crate::runtime) fn poll_brain(&mut self) {
@@ -181,6 +216,7 @@ impl App {
             return;
         }
         let mut done: Vec<&str> = Vec::new();
+        let mut runs: Vec<ToolRun> = Vec::new();
         let skipped = result
             .tool_calls
             .len()
@@ -195,11 +231,16 @@ impl App {
             if body && !repeated {
                 done.push(name);
             }
-            let note = if repeated {
-                "这一轮已经做过，不重复".to_string()
+            let (ok, note) = if repeated {
+                (true, "这一轮已经做过，不重复".to_string())
             } else {
-                self.run_tool(name, call.arguments_json())
+                self.run_tool_outcome(name, call.arguments_json())
             };
+            runs.push(ToolRun {
+                name: name.to_string(),
+                ok,
+                note: note.clone(),
+            });
             let safe_name = brain::sanitize_log(self.brain.as_ref(), name, 64);
             let safe_args = brain::sanitize_log(self.brain.as_ref(), &call.function.arguments, 200);
             let safe_note = brain::sanitize_log(self.brain.as_ref(), &note, 160);
@@ -221,7 +262,12 @@ impl App {
         let text = brain::clean_speech(&result.content);
         let now = self.clock.mono();
         match ask {
-            brain::Ask::React { fallback, ms, .. } => {
+            brain::Ask::React {
+                reason,
+                fallback,
+                ms,
+                ..
+            } => {
                 let rule_line = fit_speech(fallback.trim());
                 let same_or_empty = text.is_empty() || fit_speech(&text) == rule_line;
                 if same_or_empty && !self.llm_fail.needs_recovery() {
@@ -250,22 +296,32 @@ impl App {
                     (None, false) => text,
                     (None, true) => return,
                 };
+                let kind = if matches!(reason, whisker_core::mind::Reason::Reminder { .. }) {
+                    whisker_core::behavior::SpeechKind::AckRequired
+                } else {
+                    whisker_core::behavior::SpeechKind::Passive
+                };
                 // 规则版的短话只有三秒，模型换的说法更长，又隔了几秒才到，至少给人五秒读完。
-                self.world.say(spoken, now, ms.max(5000));
+                self.world.say_with_kind(spoken, kind, now, ms.max(5000));
             }
             brain::Ask::Chat { text: user } => {
-                // 空文本且没调任何工具时不算有效恢复，不把“接通了”与“走神了”拼在一起。
+                // 空文本且没调任何工具时不算有效恢复，不把“接通了”与“走神了”拼在一起；
+                // 仅返回工具调用（tool_only）时按执行结果给出自然猫味确认/提示语，严禁错报走神。
                 if text.is_empty() {
-                    let reply = if !result.tool_calls.is_empty()
-                        && let Some(recovered) = self.llm_fail.on_success()
-                    {
-                        recovered.to_string()
+                    let (spoken, remembered) = if !runs.is_empty() {
+                        let reply = tool_only_reply(&runs);
+                        let spoken = match self.llm_fail.on_success() {
+                            Some(prefix) => format!("{prefix}{reply}"),
+                            None => reply.clone(),
+                        };
+                        (spoken, reply)
                     } else {
-                        "喵……我刚刚走神了。".to_string()
+                        let fallback = "喵……我刚刚走神了。".to_string();
+                        (fallback.clone(), fallback)
                     };
-                    self.world.say(reply.clone(), now, 6000);
+                    self.world.say(spoken, now, 6000);
                     if let Some(brain) = self.brain.as_mut() {
-                        brain.remember_turn(user, reply);
+                        brain.remember_turn(user, remembered);
                     }
                     return;
                 }
@@ -287,6 +343,10 @@ impl App {
         name: &str,
         args: Option<serde_json::Value>,
     ) -> String {
+        self.run_tool_outcome(name, args).1
+    }
+
+    fn run_tool_outcome(&mut self, name: &str, args: Option<serde_json::Value>) -> (bool, String) {
         use whisker_core::{behavior::Behavior, event::Event, stats::Action};
         let args = args.unwrap_or(serde_json::Value::Null);
         match name {
@@ -316,66 +376,76 @@ impl App {
                     _ => (vec![Event::Action(Action::Eat)], "吃了口"),
                 };
                 match self.feed(events) {
-                    Ok(()) => done.to_string(),
-                    Err(e) => format!("没做成：{e}"),
+                    Ok(()) => (true, done.to_string()),
+                    Err(e) => (false, format!("没做成：{e}")),
                 }
             }
             "remember" => {
                 let Some(note) = args.get("note").and_then(serde_json::Value::as_str) else {
-                    return "没给 note".into();
+                    return (false, "没给 note".into());
                 };
                 match self.brain.as_mut() {
                     Some(brain) => {
                         brain.memory.remember(note);
-                        format!("记下了，现在 {} 条", brain.memory.notes.len())
+                        (
+                            true,
+                            format!("记下了，现在 {} 条", brain.memory.notes.len()),
+                        )
                     }
-                    None => "没有脑子".into(),
+                    None => (false, "没有脑子".into()),
                 }
             }
             "forget" => {
                 let Some(needle) = args.get("needle").and_then(serde_json::Value::as_str) else {
-                    return "没给 needle".into();
+                    return (false, "没给 needle".into());
                 };
                 match self.brain.as_mut().map(|b| b.memory.forget(needle)) {
-                    Some(true) => "忘掉了".into(),
-                    Some(false) => "没有匹配的记忆".into(),
-                    None => "没有脑子".into(),
+                    Some(true) => (true, "忘掉了".into()),
+                    Some(false) => (false, "没有匹配的记忆".into()),
+                    None => (false, "没有脑子".into()),
                 }
             }
-            "set_reminder" => self.tool_set_reminder(&args),
+            "set_reminder" => self.tool_set_reminder_outcome(&args),
             // 带 mod 前缀的交给 mod，验参数、执行都是它的事。
             other => match self.mod_tool(other, args) {
-                Some(Ok(count)) => format!("{other} 交出 {count} 件事"),
-                Some(Err(e)) => format!("没做成：{e}"),
-                None => format!("不认识工具 {other}"),
+                Some(Ok(count)) => (true, format!("{other} 交出 {count} 件事")),
+                Some(Err(e)) => (false, format!("没做成：{e}")),
+                None => (false, format!("不认识工具 {other}")),
             },
         }
     }
 
-    /// 加一条定时提醒，写字盘在后台线程。参数逐个验，哪个不对说哪个。
+    /// 加一条定时提醒，写盘在后台线程。参数逐个验，哪个不对说哪个。
     /// mod 的 `voocat.set_reminder` 也走这里：沙箱那边验过一遍，边界上再验一遍不亏。
     pub(in crate::runtime) fn tool_set_reminder(&mut self, args: &serde_json::Value) -> String {
+        self.tool_set_reminder_outcome(args).1
+    }
+
+    fn tool_set_reminder_outcome(&mut self, args: &serde_json::Value) -> (bool, String) {
         let Some(text) = args
             .get("text")
             .and_then(serde_json::Value::as_str)
             .map(crate::reminders::clean_text)
             .filter(|t| !t.is_empty())
         else {
-            return "没给 text".into();
+            return (false, "没给 text".into());
         };
         // 写盘时超长的话会被截掉。这里先拦下，日志里才查得出这条提醒为什么短了一截。
         if text.chars().count() > crate::reminders::MAX_TEXT_CHARS {
-            return format!(
-                "text 太长了，最多 {} 个字",
-                crate::reminders::MAX_TEXT_CHARS
+            return (
+                false,
+                format!(
+                    "text 太长了，最多 {} 个字",
+                    crate::reminders::MAX_TEXT_CHARS
+                ),
             );
         }
         let Some(minutes) = args
             .get("every_minutes")
             .and_then(serde_json::Value::as_u64)
-            .filter(|m| (5..=60 * 24).contains(m))
+            .filter(|m| (1..=60 * 24).contains(m))
         else {
-            return "every_minutes 要在 5 到 1440 之间".into();
+            return (false, "every_minutes 要在 1 到 1440 之间".into());
         };
         let clock = |key: &str| -> Result<Option<u32>, String> {
             match args.get(key).and_then(serde_json::Value::as_str) {
@@ -387,8 +457,8 @@ impl App {
         };
         let (from, to) = match (clock("from"), clock("to")) {
             (Ok(f), Ok(t)) if f.is_some() == t.is_some() => (f, t),
-            (Err(m), _) | (_, Err(m)) => return m,
-            _ => return "from 与 to 要一起给，形如 9:00".into(),
+            (Err(m), _) | (_, Err(m)) => return (false, m),
+            _ => return (false, "from 与 to 要一起给，形如 9:00".into()),
         };
         // 读、改、写都在锁里，与命令行 reminder add 排队，谁也不盖掉谁。编号由 fresh_id 在锁里
         // 看着盘上的表来定：等锁最多 3 秒，放到后台线程，写好了 `poll_worker` 收尾。
@@ -400,9 +470,9 @@ impl App {
         };
         match self.worker.as_ref() {
             Some(worker) if worker.add_reminder(self.reminders_path.clone(), draft) => {
-                "提醒在后台写，写好了会重读提醒表".into()
+                (true, "提醒在后台写，写好了会重读提醒表".into())
             }
-            _ => "后台线程不在，提醒没写".into(),
+            _ => (false, "后台线程不在，提醒没写".into()),
         }
     }
 

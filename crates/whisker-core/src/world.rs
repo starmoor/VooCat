@@ -507,25 +507,48 @@ impl World {
 
     /// 让猫说一句话，`ms` 毫秒后收起。睡着时先坐起来：闭着眼说话不像话。
     pub fn say(&mut self, text: impl Into<String>, now: MonoMs, ms: u64) {
+        self.say_with_kind(text, crate::behavior::SpeechKind::Passive, now, ms);
+    }
+
+    /// 按指定交互档位让猫说一句话；`AckRequired` 常驻不自动收起，需点击确认或显式关闭。
+    pub fn say_with_kind(
+        &mut self,
+        text: impl Into<String>,
+        kind: crate::behavior::SpeechKind,
+        now: MonoMs,
+        ms: u64,
+    ) {
         let text: String = text.into();
         let cut = fit_speech(&text);
         self.wake_behavior(now);
-        self.behavior.say(cut, now, ms);
+        self.behavior.say_with_kind(cut, kind, now, ms);
     }
 
-    /// 此刻该显示的话。
-    pub fn speech(&self, now: MonoMs) -> Option<&str> {
+    /// 立即收起当前发言气泡。
+    pub fn dismiss_bubble(&mut self) {
+        self.behavior.dismiss_bubble();
+    }
+
+    /// 此刻该显示的话及交互档位。
+    pub fn speech_bubble(&self, now: MonoMs) -> Option<(&str, crate::behavior::SpeechKind)> {
         if self.depart.is_some() {
             return None;
         }
         if let Some(ob) = &self.onboard {
-            return ob.speech();
+            return ob
+                .speech()
+                .map(|text| (text, crate::behavior::SpeechKind::Passive));
         }
         self.behavior
             .bubble
             .as_ref()
-            .filter(|b| now <= b.until)
-            .map(|b| b.text.as_str())
+            .filter(|b| b.is_active(now))
+            .map(|b| (b.text.as_str(), b.kind))
+    }
+
+    /// 此刻该显示的话。
+    pub fn speech(&self, now: MonoMs) -> Option<&str> {
+        self.speech_bubble(now).map(|(text, _)| text)
     }
 
     pub fn handle(&mut self, event: Event) -> Vec<Effect> {
