@@ -236,15 +236,16 @@ unsafe fn paint_window(hwnd: HWND) {
                         &inputs,
                         CALL_CORNER_RADIUS as f32,
                         CALL_INPUT_RADIUS,
-                        CALL_SPARK,
                         w.backdrop.as_ref(),
                     ) {
                         unsafe { blit_frame(hdc, 0, 0, &f) };
                         w.last_call_frame = Some(f);
                     }
                     let (dpi, title_f, cap_f) = (w.dpi, w.title_font.0, w.fonts.caption);
+                    let tx = (CALL_SPARK.x as i32).min(KEY_INPUT.x);
+                    let tr = Rect2::new(tx, CALL_TITLE.y, KEY_INPUT.w, CALL_TITLE.h);
                     unsafe {
-                        draw_canvas_text(hdc, dpi, CALL_TITLE, title_f, t.text_primary, "呼叫喵星");
+                        draw_canvas_text(hdc, dpi, tr, title_f, t.text_primary, "呼叫喵星");
                         if !w.last_hint.is_empty() {
                             let hr = call_footer(w.custom).hint;
                             draw_canvas_text(hdc, dpi, hr, cap_f, t.text_secondary, &w.last_hint);

@@ -474,7 +474,7 @@ pub const CALL_FROST_DARK: [u8; 4] = [34, 35, 40, 204];
 pub const CALL_INPUT_LIGHT: [u8; 4] = [255, 255, 255, 255];
 pub const CALL_INPUT_DARK: [u8; 4] = [37, 38, 43, 255];
 
-/// 渲染第四幕 80% 半透明高斯模糊真圆角现代输入浮窗底板（紧凑单栏，无「关于」大图标）。
+/// 渲染 80% 半透明高斯模糊真圆角现代输入浮窗底板（供「呼叫喵星」与快捷聊天栏复用）。
 #[allow(clippy::too_many_arguments)]
 pub fn render_frosted_call_bg(
     pw: u32,
@@ -484,7 +484,6 @@ pub fn render_frosted_call_bg(
     inputs: &[InputSpec],
     corner_radius: f32,
     input_radius: f32,
-    spark_rect: UiRect,
     backdrop: Option<&Frame>,
 ) -> Option<Frame> {
     let s = safe_scale(scale);
@@ -497,7 +496,6 @@ pub fn render_frosted_call_bg(
     draw_rounded_stroke(&mut cv, outer, corner_radius, hl, rim);
     let edge = pick(dark, [0, 0, 0, 72], [0, 0, 0, 26]);
     draw_rounded_stroke(&mut cv, outer, corner_radius, hl, edge);
-    draw_call_spark(&mut cv, spark_rect, dark);
     let in_fill = pick(dark, CALL_INPUT_DARK, CALL_INPUT_LIGHT);
     let in_rim = pick(dark, [255, 255, 255, 34], [0, 0, 0, 36]);
     for input in inputs {
@@ -520,30 +518,6 @@ pub fn render_frosted_call_bg(
         draw_rounded_stroke(&mut cv, r, input_radius, bw, bc);
     }
     Some(cv.into_frame())
-}
-
-fn draw_call_spark(cv: &mut Canvas, r: UiRect, dark: bool) {
-    let (x, y, w, h) = (r.x, r.y, r.w, r.h);
-    if w < 8.0 || h < 8.0 {
-        return;
-    }
-    let d = w * 0.62;
-    let dot = UiRect::new(x + 1.0, y + 2.0, d, h * 0.62);
-    let amber = pick(dark, [242, 180, 76, 235], [246, 178, 66, 240]);
-    draw_rounded_fill(cv, dot, d * 0.5, amber);
-    let core = UiRect::new(
-        dot.x + d * 0.28,
-        dot.y + dot.h * 0.28,
-        d * 0.44,
-        dot.h * 0.44,
-    );
-    draw_rounded_fill(cv, core, core.w * 0.5, [255, 252, 245, 230]);
-    let mut pb = PathBuilder::new();
-    pb.move_to(x + d, y + h * 0.12);
-    pb.quad_to(x + w * 0.92, y + h * 0.16, x + w * 0.94, y + h * 0.48);
-    if let Some(p) = pb.finish() {
-        cv.stroke(&p, rgba_color(amber), 1.6, Transform::identity());
-    }
 }
 
 fn draw_top_highlight(cv: &mut Canvas, rect: UiRect, radius: f32, color: [u8; 4]) {
@@ -579,13 +553,12 @@ mod frosted_call_tests {
             .chunks_exact_mut(4)
             .for_each(|p| p.copy_from_slice(&[0, 180, 255, 255]));
         let ins = [InputSpec::new(20.0, 82.0, 344.0, 34.0, true, true)];
-        let sp = UiRect::new(20.0, 17.0, 14.0, 14.0);
         for (t, exp) in [
             (&SEQUOIA, CALL_INPUT_LIGHT),
             (&SEQUOIA_DARK, CALL_INPUT_DARK),
         ] {
-            let f = render_frosted_call_bg(384, 192, 1.0, t, &ins, 14.0, 10.0, sp, Some(&back))
-                .unwrap();
+            let f =
+                render_frosted_call_bg(384, 192, 1.0, t, &ins, 14.0, 10.0, Some(&back)).unwrap();
             assert_ne!(&f.rgba[(50 * 384 + 360) * 4..][..3], &t.window_bg[..3]);
             assert_eq!(&f.rgba[(99 * 384 + 192) * 4..][..4], &exp);
         }
