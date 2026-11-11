@@ -1,135 +1,131 @@
-//! 桌面内联快捷聊天栏的气泡风格自绘、焦点环、失焦自动收起与 DPI 切换。
+//! 桌面内联快捷聊天栏的 80% 磨砂毛玻璃自绘、焦点环、失焦自动收起与 DPI 切换。
 
 use std::sync::atomic::Ordering;
 
-use whisker_render::{frame::Frame, ui::colorref};
+use whisker_render::ui::{colorref, controls::render_frosted_call_bg};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, EndPaint, HDC, InvalidateRect, PAINTSTRUCT, SetBkColor, SetTextColor,
+    BeginPaint, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DrawTextW,
+    EndPaint, HDC, HFONT, HGDIOBJ, InvalidateRect, PAINTSTRUCT, SelectObject, SetBkColor,
+    SetBkMode, SetTextColor, TRANSPARENT,
 };
 use windows::Win32::UI::Controls::DRAWITEMSTRUCT;
-use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetFocus};
 use windows::Win32::UI::WindowsAndMessaging::{
-    BN_CLICKED, DefWindowProcW, EN_KILLFOCUS, EN_SETFOCUS, GetClientRect, IDCANCEL, IDOK,
-    PostMessageW, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos, WA_INACTIVE, WM_ACTIVATE, WM_CLOSE,
-    WM_COMMAND, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DPICHANGED, WM_DRAWITEM, WM_ERASEBKGND,
-    WM_EXITSIZEMOVE, WM_LBUTTONDOWN, WM_MOVE, WM_NCDESTROY, WM_PAINT, WM_SETTINGCHANGE,
+    BN_CLICKED, DefWindowProcW, EN_KILLFOCUS, EN_SETFOCUS, GetClientRect, HTCAPTION, IDCANCEL,
+    IDOK, PostMessageW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW,
+    SetWindowPos, ShowWindow, WA_INACTIVE, WM_ACTIVATE, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT,
+    WM_DPICHANGED, WM_DRAWITEM, WM_ERASEBKGND, WM_EXITSIZEMOVE, WM_LBUTTONDOWN, WM_NCDESTROY,
+    WM_NCLBUTTONDOWN, WM_PAINT, WM_SETTINGCHANGE,
 };
 
 use crate::ui::{
-    DM_GETDEFID, UiFonts, apply_window_chrome, blit_frame, ctlcolor_static, def_id_result,
-    dpi_scale, invalidate_logical, move_child, outer_size_for_client, scale_dpi, set_child_font,
-    theme, widgets,
+    DM_GETDEFID, UiFonts, apply_window_chrome, blit_frame, def_id_result, dpi_scale,
+    invalidate_logical, move_child, outer_size_for_client, scale_dpi, set_child_font, theme,
+    widgets,
 };
 
 use super::{
-    CHAT_HWND, CHAT_INPUT, CLIENT_H, CLIENT_W, HINT_RECT, ID_CHAT_EDIT, SEND_BTN, SUBMISSIONS,
-    WIN_EX_STYLE, WIN_STYLE, WINDOW, bubble_palette, destroy, with_window, with_window_mut,
+    CHAT_CORNER_RADIUS, CHAT_HWND, CHAT_INPUT, CHAT_INPUT_RADIUS, CLIENT_H, CLIENT_W,
+    ChatInputBrush, HINT_RECT, ID_CHAT_EDIT, Rect2, SEND_BTN, SUBMISSIONS, WIN_EX_STYLE, WIN_STYLE,
+    WINDOW, apply_chat_round_region, destroy, with_window, with_window_mut,
 };
 
-/// 将源颜色按 alpha 混合到不透明目标像素上。
-fn blend_px(dst: &mut [u8], src: [u8; 4], extra_alpha: f32) {
-    let a = ((f32::from(src[3]) / 255.0) * extra_alpha).clamp(0.0, 1.0);
-    if a <= 0.001 {
+unsafe fn draw_canvas_text(hdc: HDC, dpi: i32, r: Rect2, font: HFONT, color: [u8; 4], text: &str) {
+    if text.is_empty() {
         return;
     }
-    let inv = 1.0 - a;
-    dst[0] = (f32::from(src[0]) * a + f32::from(dst[0]) * inv).round() as u8;
-    dst[1] = (f32::from(src[1]) * a + f32::from(dst[1]) * inv).round() as u8;
-    dst[2] = (f32::from(src[2]) * a + f32::from(dst[2]) * inv).round() as u8;
-    dst[3] = 255;
-}
-
-/// 有符号圆角矩形距离函数（<= 0 在矩形内部）。
-fn rounded_rect_sdf(px: f32, py: f32, x: f32, y: f32, w: f32, h: f32, r: f32) -> f32 {
-    let cx = x + w * 0.5;
-    let cy = y + h * 0.5;
-    let qx = (px - cx).abs() - (w * 0.5 - r);
-    let qy = (py - cy).abs() - (h * 0.5 - r);
-    (qx.max(0.0).hypot(qy.max(0.0))) + qx.max(qy).min(0.0) - r
-}
-
-/// 渲染气泡风无边框面板背景：柔和模糊背板 + 暖色气泡填充 + 暖棕细描边 + 轻盈输入框描边。
-fn render_bubble_surface(
-    pw: u32,
-    ph: u32,
-    scale: f32,
-    focused: bool,
-    backdrop: Option<&Frame>,
-) -> Option<Frame> {
-    if pw == 0 || ph == 0 {
-        return None;
-    }
-    let p = bubble_palette();
-    let mut frame = Frame::empty(pw, ph);
-    let has_bg = backdrop.is_some_and(|b| b.width == pw && b.height == ph);
-    let (w, h) = (pw as f32, ph as f32);
-    let border_w = (2.0 * scale).max(1.5);
-    let radius = 10.0 * scale;
-    let ix = CHAT_INPUT.0 as f32 * scale;
-    let iy = CHAT_INPUT.1 as f32 * scale;
-    let iw = CHAT_INPUT.2 as f32 * scale;
-    let ih = CHAT_INPUT.3 as f32 * scale;
-    let ir = 8.0 * scale;
-    let in_stroke = if focused { 1.6 * scale } else { 1.0 * scale };
-    let in_border_col = if focused {
-        p.focus_border
-    } else {
-        p.input_border
+    let mut wide: Vec<u16> = text.encode_utf16().collect();
+    let mut rc = RECT {
+        left: scale_dpi(r.0, dpi),
+        top: scale_dpi(r.1, dpi),
+        right: scale_dpi(r.0 + r.2, dpi),
+        bottom: scale_dpi(r.1 + r.3, dpi),
     };
-
-    for y in 0..ph {
-        for x in 0..pw {
-            let idx = ((y * pw + x) * 4) as usize;
-            let dst = &mut frame.rgba[idx..idx + 4];
-            if has_bg {
-                let bg = &backdrop.unwrap().rgba[idx..idx + 4];
-                dst.copy_from_slice(bg);
-                dst[3] = 255;
-            } else {
-                dst.copy_from_slice(&[p.fill[0], p.fill[1], p.fill[2], 255]);
-            }
-            blend_px(dst, p.fill, 1.0);
-            let (fx, fy) = (x as f32 + 0.5, y as f32 + 0.5);
-            let d_outer = rounded_rect_sdf(fx, fy, 1.0, 1.0, w - 2.0, h - 2.0, radius);
-            if d_outer > -border_w && d_outer <= 1.0 {
-                let cov = (1.0 - d_outer.max(0.0)).min((d_outer + border_w).clamp(0.0, 1.0));
-                blend_px(dst, p.outline, cov);
-            }
-            let d_in = rounded_rect_sdf(fx, fy, ix, iy, iw, ih, ir);
-            if d_in <= 0.5 {
-                let cov = (0.5 - d_in).clamp(0.0, 1.0);
-                blend_px(dst, p.input_fill, cov);
-            }
-            if d_in > -in_stroke && d_in <= 0.8 {
-                let cov = (0.8 - d_in.max(0.0)).min((d_in + in_stroke).clamp(0.0, 1.0));
-                blend_px(dst, in_border_col, cov);
-            }
+    // SAFETY: `hdc` 处于 `BeginPaint`/`EndPaint` 期间，字体句柄在绘制后立即还原。
+    unsafe {
+        let old = if !font.is_invalid() {
+            SelectObject(hdc, HGDIOBJ(font.0))
+        } else {
+            HGDIOBJ::default()
+        };
+        SetBkMode(hdc, TRANSPARENT);
+        SetTextColor(hdc, COLORREF(colorref(color)));
+        let _ = DrawTextW(
+            hdc,
+            &mut wide,
+            &mut rc,
+            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS,
+        );
+        if !old.is_invalid() {
+            SelectObject(hdc, old);
         }
     }
-    Some(frame)
+}
+
+/// 短暂隐身重截背后桌面区域，刷新 80% 真实高斯模糊背板；期间屏蔽 `WM_ACTIVATE(WA_INACTIVE)` 防误关闭。
+pub(super) unsafe fn refresh_chat_backdrop(hwnd: HWND) {
+    let Some(dpi) = with_window_mut(|w| {
+        w.capturing_backdrop = true;
+        w.dpi
+    }) else {
+        return;
+    };
+    // SAFETY: 隐藏→截屏→免抢焦点恢复显示，均在当前 UI 线程执行。
+    let fresh = unsafe {
+        let _ = ShowWindow(hwnd, SW_HIDE);
+        let cap = theme::capture_blurred_backdrop(hwnd, dpi);
+        let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        cap
+    };
+    let _ = with_window_mut(|w| {
+        w.backdrop = fresh;
+        w.capturing_backdrop = false;
+    });
+    unsafe {
+        let _ = InvalidateRect(Some(hwnd), None, false);
+    }
 }
 
 unsafe fn paint_window(hwnd: HWND) {
-    let mut ps = PAINTSTRUCT::default();
-    let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
-    let mut rc = RECT::default();
-    if !hdc.is_invalid() && unsafe { GetClientRect(hwnd, &mut rc).is_ok() } {
-        let (pw, ph) = (
-            rc.right.saturating_sub(rc.left).max(0) as u32,
-            rc.bottom.saturating_sub(rc.top).max(0) as u32,
-        );
-        let frame = with_window(|w| {
-            render_bubble_surface(pw, ph, dpi_scale(w.dpi), w.focused, w.backdrop.as_ref())
-        })
-        .flatten();
-        if let Some(f) = frame {
-            unsafe { blit_frame(hdc, 0, 0, &f) };
+    let _ = with_window(|w| {
+        let mut ps = PAINTSTRUCT::default();
+        let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
+        let mut rc = RECT::default();
+        if !hdc.is_invalid() && unsafe { GetClientRect(hwnd, &mut rc).is_ok() } {
+            let pw = rc.right.saturating_sub(rc.left).max(0) as u32;
+            let ph = rc.bottom.saturating_sub(rc.top).max(0) as u32;
+            let t = theme::current();
+            let inputs = [CHAT_INPUT.to_input(w.focused)];
+            if let Some(f) = render_frosted_call_bg(
+                pw,
+                ph,
+                dpi_scale(w.dpi),
+                t,
+                &inputs,
+                CHAT_CORNER_RADIUS as f32,
+                CHAT_INPUT_RADIUS,
+                w.backdrop.as_ref(),
+            ) {
+                unsafe { blit_frame(hdc, 0, 0, &f) };
+            }
+            if !w.last_hint.is_empty() {
+                unsafe {
+                    draw_canvas_text(
+                        hdc,
+                        w.dpi,
+                        HINT_RECT,
+                        w.fonts.caption,
+                        t.text_secondary,
+                        &w.last_hint,
+                    );
+                }
+            }
         }
-    }
-    unsafe {
-        let _ = EndPaint(hwnd, &ps);
-    }
+        unsafe {
+            let _ = EndPaint(hwnd, &ps);
+        }
+    });
 }
 
 unsafe fn handle_dpi_changed(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) {
@@ -137,12 +133,12 @@ unsafe fn handle_dpi_changed(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) {
     // SAFETY: `WM_DPICHANGED` 且调用方已校验 `lparam != 0`，指向系统建议矩形。
     let suggested = unsafe { *(lparam.0 as *const RECT) };
     let next_fonts = UiFonts::new(new_dpi);
-    let (body, semibold, caption) = (next_fonts.body, next_fonts.semibold, next_fonts.caption);
-    let Some((edit, send_btn, hint_label, old_fonts)) = with_window_mut(|w| {
+    let (body, semibold) = (next_fonts.body, next_fonts.semibold);
+    let Some((edit, send_btn, old_fonts)) = with_window_mut(|w| {
         w.dpi = new_dpi;
         w.backdrop = None;
         let old = std::mem::replace(&mut w.fonts, next_fonts);
-        (w.edit, w.send_btn, w.hint_label, old)
+        (w.edit, w.send_btn, old)
     }) else {
         return;
     };
@@ -152,14 +148,13 @@ unsafe fn handle_dpi_changed(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) {
         for (h, r, f) in [
             (edit, CHAT_INPUT.edit_inner(), body),
             (send_btn, SEND_BTN, semibold),
-            (hint_label, HINT_RECT, caption),
         ] {
             set_child_font(h, f);
             move_child(h, new_dpi, r.0, r.1, r.2, r.3);
         }
     }
     drop(old_fonts);
-    // SAFETY: `WINDOW` 借用已释放，按建议矩形调整窗口并刷新外观。
+    // SAFETY: `WINDOW` 借用已释放，按建议矩形调整窗口、重设真圆角并刷新毛玻璃背板。
     unsafe {
         let _ = SetWindowPos(
             hwnd,
@@ -171,8 +166,9 @@ unsafe fn handle_dpi_changed(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) {
             SWP_NOZORDER | SWP_NOACTIVATE,
         );
         apply_window_chrome(hwnd);
+        apply_chat_round_region(hwnd, ow, oh, new_dpi);
         theme::apply_tree_control_themes(hwnd);
-        let _ = InvalidateRect(Some(hwnd), None, false);
+        refresh_chat_backdrop(hwnd);
     }
 }
 
@@ -184,15 +180,15 @@ fn update_focus_ring(hwnd: HWND, gained: bool) {
     })
     .flatten();
     if let Some(dpi) = changed {
-        // SAFETY: `hwnd` 为当前 UI 线程快捷聊天栏。
+        // SAFETY: `hwnd` 为当前 UI 线程快捷聊天栏，扩大 5px 覆盖聚焦柔蓝光晕。
         unsafe {
             invalidate_logical(
                 hwnd,
                 dpi,
-                CHAT_INPUT.0 - 4,
-                CHAT_INPUT.1 - 4,
-                CHAT_INPUT.2 + 8,
-                CHAT_INPUT.3 + 8,
+                CHAT_INPUT.0 - 5,
+                CHAT_INPUT.1 - 5,
+                CHAT_INPUT.2 + 10,
+                CHAT_INPUT.3 + 10,
             );
         }
     }
@@ -247,25 +243,22 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
             }
         }
-        WM_CTLCOLORSTATIC => {
-            let hdc = HDC(wparam.0 as *mut core::ffi::c_void);
-            let p = bubble_palette();
-            with_window(|w| unsafe { ctlcolor_static(hdc, p.hint, p.fill, w.brushes.fill) })
-                .unwrap_or_else(|| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
-        }
         WM_CTLCOLOREDIT => {
             let hdc = HDC(wparam.0 as *mut core::ffi::c_void);
-            let p = bubble_palette();
+            let t = theme::current();
             with_window(|w| unsafe {
-                SetTextColor(hdc, COLORREF(colorref(p.text)));
-                SetBkColor(hdc, COLORREF(colorref(p.input_fill)));
-                LRESULT(w.brushes.input.0 as isize)
+                // 输入框底色与 `render_frosted_call_bg` 圆角填充 100% 字节级一致，杜绝露边方块。
+                SetTextColor(hdc, COLORREF(colorref(t.text_primary)));
+                SetBkColor(hdc, COLORREF(colorref(ChatInputBrush::current_rgba())));
+                LRESULT(w.input_brush.0.0 as isize)
             })
             .unwrap_or_else(|| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
         }
         WM_ACTIVATE => {
-            // 点击气泡外失焦时异步收起，避免在 WM_ACTIVATE 内部重入销毁或干扰中文 IME 选字。
-            if (wparam.0 & 0xFFFF) == WA_INACTIVE as usize {
+            // 点击浮窗外失焦时异步收起；短暂隐身截取背后毛玻璃背板期间忽略失焦通知。
+            let inactive = (wparam.0 & 0xFFFF) == WA_INACTIVE as usize;
+            let capturing = with_window(|w| w.capturing_backdrop).unwrap_or(false);
+            if inactive && !capturing {
                 unsafe {
                     let _ = PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0));
                 }
@@ -288,16 +281,23 @@ pub(super) unsafe extern "system" fn wnd_proc(
                 unsafe {
                     let _ = SetFocus(Some(edit));
                 }
+            } else {
+                // 空白区支持直接拖动微调位置，释放后自动刷新背后毛玻璃。
+                unsafe {
+                    let _ = ReleaseCapture();
+                    SendMessageW(
+                        hwnd,
+                        WM_NCLBUTTONDOWN,
+                        Some(WPARAM(HTCAPTION as usize)),
+                        Some(LPARAM(0)),
+                    );
+                }
             }
             LRESULT(0)
         }
-        WM_MOVE | WM_EXITSIZEMOVE => {
-            if with_window_mut(|w| w.backdrop.take().is_some()).unwrap_or(false) {
-                // SAFETY: 窗口移动或调整尺寸后旧模糊背板已失效，标记异步重绘。
-                unsafe {
-                    let _ = InvalidateRect(Some(hwnd), None, false);
-                }
-            }
+        WM_EXITSIZEMOVE => {
+            // SAFETY: 拖动结束后重新截取背后桌面刷新 80% 高斯模糊背板。
+            unsafe { refresh_chat_backdrop(hwnd) };
             unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
         }
         WM_DPICHANGED if lparam.0 != 0 => {

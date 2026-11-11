@@ -1,4 +1,5 @@
-//! 桌面内联快捷聊天栏：无边框气泡风可聚焦浮窗，呼应 `BubbleStyle` 视觉语言，支持中文输入法、深浅主题与 DPI 切换。
+//! 桌面内联快捷聊天栏：80% 半透明高斯模糊真圆角现代浮窗，与「呼叫喵星」质感统一，
+//! 支持中文输入法、深浅主题热切、Per-Monitor DPI 与失焦自动收起。
 
 mod view;
 
@@ -11,11 +12,15 @@ use std::{
 use whisker_core::geom::Point;
 use whisker_render::{
     frame::Frame,
-    ui::{colorref, controls::ButtonKind},
+    ui::{
+        InputSpec, colorref,
+        controls::{ButtonKind, CALL_INPUT_DARK, CALL_INPUT_LIGHT},
+    },
 };
 use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    CreateSolidBrush, DeleteObject, HBRUSH, HGDIOBJ, InvalidateRect,
+    CreateRoundRectRgn, CreateSolidBrush, DeleteObject, HBRUSH, HGDIOBJ, InvalidateRect,
+    SetWindowRgn,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -23,10 +28,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     BS_OWNERDRAW, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DestroyWindow, ES_AUTOHSCROLL,
-    GA_ROOTOWNER, GetAncestor, GetForegroundWindow, IDOK, IsDialogMessageW, IsWindow, MSG,
+    GA_ROOTOWNER, GetAncestor, GetForegroundWindow, IDOK, IsDialogMessageW, IsWindow, MSG, SW_HIDE,
     SW_SHOWNORMAL, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetWindowPos,
-    SetWindowTextW, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WS_CHILD, WS_CLIPCHILDREN,
-    WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_TABSTOP, WS_VISIBLE,
+    ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WS_CHILD, WS_CLIPCHILDREN, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_POPUP, WS_TABSTOP, WS_VISIBLE,
 };
 use windows::core::{PCWSTR, w};
 
@@ -34,15 +39,15 @@ use crate::{
     to_io, to_wide,
     ui::{
         ChildSpec, SurfaceRole, UiFonts, apply_fonts_to_tree, apply_window_chrome, clamp_to_work,
-        dpi_for_point, init_common_controls, outer_size_for_client, scale_dpi, set_cue_banner,
-        spawn_child, theme,
+        dpi_for_point, init_common_controls, invalidate_logical, outer_size_for_client, scale_dpi,
+        set_cue_banner, spawn_child, theme,
         widgets::{self, WidgetKind},
         work_area_for_point,
     },
 };
 
 const CLASS_NAME: PCWSTR = w!("VooCatQuickChatWindow");
-/// 无边框气泡浮窗：去掉原生标题栏与系统厚边框，圆角与柔和阴影由 DWM + 自绘气泡层提供。
+/// 无边框 80% 磨砂浮窗：去原生标题栏与厚边框，真圆角由 `SetWindowRgn` + 磨砂描边共同完成。
 pub(super) const WIN_STYLE: WINDOW_STYLE = WINDOW_STYLE(WS_POPUP.0 | WS_CLIPCHILDREN.0);
 /// 故意不带 `WS_EX_NOACTIVATE`，保证键盘焦点与中文输入法选字正常；句柄经 `focus::is_own_window` 排除。
 pub(super) const WIN_EX_STYLE: WINDOW_EX_STYLE =
@@ -52,10 +57,13 @@ pub(super) const ID_CHAT_EDIT: i32 = 3101;
 const EM_SETLIMITTEXT: u32 = 0x00C5;
 const MAX_INPUT_CHARS: usize = 500;
 
-pub(super) const CLIENT_W: i32 = 332;
-pub(super) const CLIENT_H: i32 = 70;
+/// 与「呼叫喵星」统一的 14px 窗口逻辑圆角与 10px 输入框逻辑圆角。
+pub(super) const CLIENT_W: i32 = 356;
+pub(super) const CLIENT_H: i32 = 80;
+pub(super) const CHAT_CORNER_RADIUS: i32 = 14;
+pub(super) const CHAT_INPUT_RADIUS: f32 = 10.0;
 
-#[derive(Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Rect2(
     pub(super) i32,
     pub(super) i32,
@@ -64,78 +72,71 @@ pub(super) struct Rect2(
 );
 
 impl Rect2 {
+    /// 原生 `EDIT` 严格内缩于 10px 圆角输入框直边内区（左右各留 14px、上下各留 7px），杜绝矩形边角外露。
     pub(super) const fn edit_inner(self) -> Self {
-        Self(self.0 + 7, self.1 + 5, self.2 - 14, self.3 - 10)
+        Self(self.0 + 14, self.1 + 7, self.2 - 28, self.3 - 14)
+    }
+
+    pub(super) const fn to_input(self, focused: bool) -> InputSpec {
+        InputSpec::new(
+            self.0 as f32,
+            self.1 as f32,
+            self.2 as f32,
+            self.3 as f32,
+            focused,
+            true,
+        )
     }
 }
 
-pub(super) const CHAT_INPUT: Rect2 = Rect2(14, 12, 238, 28);
-pub(super) const SEND_BTN: Rect2 = Rect2(258, 12, 60, 28);
-pub(super) const HINT_RECT: Rect2 = Rect2(16, 46, 300, 16);
+pub(super) const CHAT_INPUT: Rect2 = Rect2(14, 14, 256, 34);
+pub(super) const SEND_BTN: Rect2 = Rect2(278, 16, 64, 30);
+pub(super) const HINT_RECT: Rect2 = Rect2(16, 54, 324, 18);
 
-/// 呼应 `whisker-render::bubble::BubbleStyle` 的浅/深双套气泡色板。
-#[derive(Clone, Copy)]
-pub(super) struct BubblePalette {
-    pub(super) fill: [u8; 4],
-    pub(super) outline: [u8; 4],
-    pub(super) input_fill: [u8; 4],
-    pub(super) input_border: [u8; 4],
-    pub(super) focus_border: [u8; 4],
-    pub(super) text: [u8; 4],
-    pub(super) hint: [u8; 4],
-}
+/// 与 `render_frosted_call_bg` 圆角输入框内部填充 100% 字节级一致的实色 GDI 画刷。
+pub(super) struct ChatInputBrush(pub(super) HBRUSH);
 
-pub(super) fn bubble_palette() -> BubblePalette {
-    if theme::is_dark() {
-        BubblePalette {
-            fill: [42, 37, 33, 238],
-            outline: [168, 134, 102, 185],
-            input_fill: [52, 46, 41, 255],
-            input_border: [120, 98, 78, 160],
-            focus_border: [224, 168, 112, 235],
-            text: [245, 238, 228, 255],
-            hint: [182, 168, 152, 255],
-        }
-    } else {
-        BubblePalette {
-            fill: [255, 252, 244, 244],
-            outline: [74, 51, 36, 220],
-            input_fill: [255, 254, 250, 255],
-            input_border: [188, 166, 142, 175],
-            focus_border: [196, 124, 64, 235],
-            text: [58, 42, 30, 255],
-            hint: [132, 108, 88, 255],
+impl ChatInputBrush {
+    pub(super) fn current_rgba() -> [u8; 4] {
+        if theme::is_dark() {
+            CALL_INPUT_DARK
+        } else {
+            CALL_INPUT_LIGHT
         }
     }
-}
 
-pub(super) struct BubbleBrushes {
-    pub(super) fill: HBRUSH,
-    pub(super) input: HBRUSH,
-}
-
-impl BubbleBrushes {
     pub(super) fn new() -> Self {
-        let p = bubble_palette();
-        // SAFETY: 创建独占实色 GDI 画刷，由 `Drop` 释放。
-        unsafe {
-            Self {
-                fill: CreateSolidBrush(COLORREF(colorref(p.fill))),
-                input: CreateSolidBrush(COLORREF(colorref(p.input_fill))),
+        // SAFETY: 创建独占实色画刷，由 `Drop` 释放。
+        Self(unsafe { CreateSolidBrush(COLORREF(colorref(Self::current_rgba()))) })
+    }
+}
+
+impl Drop for ChatInputBrush {
+    fn drop(&mut self) {
+        if !self.0.is_invalid() {
+            // SAFETY: 句柄归 `ChatInputBrush` 独占。
+            unsafe {
+                let _ = DeleteObject(HGDIOBJ(self.0.0));
             }
         }
     }
 }
 
-impl Drop for BubbleBrushes {
-    fn drop(&mut self) {
-        for b in [self.fill, self.input] {
-            if !b.is_invalid() {
-                // SAFETY: 句柄归 `BubbleBrushes` 独占。
-                unsafe {
-                    let _ = DeleteObject(HGDIOBJ(b.0));
-                }
-            }
+/// 按当前 DPI 为快捷聊天栏应用真圆角裁剪区域（与「呼叫喵星」同款 14px 逻辑圆角）。
+pub(super) unsafe fn apply_chat_round_region(hwnd: HWND, ow: i32, oh: i32, dpi: i32) {
+    let r = scale_dpi(CHAT_CORNER_RADIUS, dpi).max(4);
+    // SAFETY: `CreateRoundRectRgn` 创建的 HRGN 在 `SetWindowRgn` 成功后由系统接管。
+    unsafe {
+        let rgn = CreateRoundRectRgn(
+            0,
+            0,
+            ow.saturating_add(1),
+            oh.saturating_add(1),
+            r * 2,
+            r * 2,
+        );
+        if !rgn.is_invalid() && SetWindowRgn(hwnd, Some(rgn), true) == 0 {
+            let _ = DeleteObject(HGDIOBJ(rgn.0));
         }
     }
 }
@@ -146,15 +147,15 @@ pub(super) struct ChatWindow {
     pub(super) hwnd: HWND,
     pub(super) dpi: i32,
     pub(super) fonts: UiFonts,
-    pub(super) brushes: BubbleBrushes,
+    pub(super) input_brush: ChatInputBrush,
     pub(super) backdrop: Option<Frame>,
+    pub(super) capturing_backdrop: bool,
     previous_fg: HWND,
     pub(super) edit: HWND,
     pub(super) send_btn: HWND,
-    pub(super) hint_label: HWND,
     pub(super) focused: bool,
     pub(super) busy: bool,
-    last_hint: String,
+    pub(super) last_hint: String,
 }
 
 thread_local! {
@@ -200,13 +201,13 @@ pub(crate) fn is_dialog_message(msg: &mut MSG) -> bool {
     unsafe { IsWindow(Some(hwnd)).as_bool() && IsDialogMessageW(hwnd, msg).as_bool() }
 }
 
-/// 系统主题或 UI 字体切换时热更新当前打开的快捷聊天栏。
+/// 系统主题或 UI 字体切换时热更新当前打开的快捷聊天栏并重截背后毛玻璃背板。
 pub(crate) fn refresh_appearance(font_changed: bool) {
     let Some((hwnd, dpi, swap)) = with_window_mut(|w| {
         if w.hwnd.is_invalid() {
             return None;
         }
-        w.brushes = BubbleBrushes::new();
+        w.input_brush = ChatInputBrush::new();
         w.backdrop = None;
         let swap = font_changed.then(|| {
             let old_h = w.fonts.handles();
@@ -225,17 +226,20 @@ pub(crate) fn refresh_appearance(font_changed: bool) {
             apply_fonts_to_tree(hwnd, old_h, new_h, dpi);
             drop(old_fonts);
         }
+        apply_window_chrome(hwnd);
         theme::apply_tree_control_themes(hwnd);
+        view::refresh_chat_backdrop(hwnd);
         theme::redraw_window_tree(hwnd);
     }
 }
 
-/// 在宠物头顶附近打开或前置聚焦无边框气泡快捷聊天栏。
+/// 在宠物头顶附近打开或前置聚焦 80% 磨砂真圆角快捷聊天栏。
 pub fn open(anchor: Point, hint: &str) -> io::Result<()> {
     let existing = with_window_mut(|w| {
         // SAFETY: 仅查询句柄是否仍有效。
         if !w.hwnd.is_invalid() && unsafe { IsWindow(Some(w.hwnd)).as_bool() } {
             w.backdrop = None;
+            w.capturing_backdrop = true;
             Some((w.hwnd, w.edit, w.dpi))
         } else {
             None
@@ -245,9 +249,19 @@ pub fn open(anchor: Point, hint: &str) -> io::Result<()> {
     if let Some((hwnd, edit, dpi)) = existing {
         let (ow, oh) = outer_size_for_client(CLIENT_W, CLIENT_H, WIN_STYLE, WIN_EX_STYLE, dpi);
         let (x, y) = place_near_anchor(anchor, ow, oh, dpi);
+        // SAFETY: 先隐藏再挪位并截取背后桌面，防止抓到自身旧画面，期间屏蔽失焦自动收起。
+        let fresh = unsafe {
+            let _ = ShowWindow(hwnd, SW_HIDE);
+            let _ = SetWindowPos(hwnd, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+            apply_chat_round_region(hwnd, ow, oh, dpi);
+            theme::capture_blurred_backdrop(hwnd, dpi)
+        };
+        let _ = with_window_mut(|w| {
+            w.backdrop = fresh;
+            w.capturing_backdrop = false;
+        });
         // SAFETY: 窗口句柄有效且无 RefCell 借用跨越 Win32 调用。
         unsafe {
-            let _ = SetWindowPos(hwnd, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
             let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
             let _ = SetForegroundWindow(hwnd);
             let _ = SetFocus(Some(edit));
@@ -274,13 +288,13 @@ pub fn open(anchor: Point, hint: &str) -> io::Result<()> {
     Ok(())
 }
 
-/// 更新快捷聊天栏的发送按钮状态与底部提示文案。
+/// 更新快捷聊天栏的发送按钮状态与底部画布提示文案。
 pub fn update(busy: bool, hint: &str) {
     let delta = with_window_mut(|w| {
-        let hint_h = if w.last_hint != hint {
+        let hint_dirty = if w.last_hint != hint {
             w.last_hint.clear();
             w.last_hint.push_str(hint);
-            Some(w.hint_label)
+            Some((w.hwnd, w.dpi))
         } else {
             None
         };
@@ -290,11 +304,21 @@ pub fn update(busy: bool, hint: &str) {
         } else {
             None
         };
-        (hint_h, btn_h)
+        (hint_dirty, btn_h)
     });
-    if let Some((hint_h, btn_h)) = delta {
-        if let Some(label) = hint_h {
-            set_text(label, hint);
+    if let Some((hint_dirty, btn_h)) = delta {
+        if let Some((hwnd, dpi)) = hint_dirty {
+            // SAFETY: 局部失效底部画布提示区域，由 `WM_PAINT` 直接重绘于 80% 磨砂背板。
+            unsafe {
+                invalidate_logical(
+                    hwnd,
+                    dpi,
+                    HINT_RECT.0,
+                    HINT_RECT.1,
+                    HINT_RECT.2,
+                    HINT_RECT.3,
+                );
+            }
         }
         if let Some(btn) = btn_h {
             // SAFETY: 按钮句柄有效且无 RefCell 借用跨越 Win32 调用。
@@ -347,16 +371,6 @@ pub fn drain_submissions() -> Vec<String> {
                 .unwrap_or_default()
         })
         .unwrap_or_default()
-}
-
-fn set_text(hwnd: HWND, text: &str) {
-    if !hwnd.is_invalid() {
-        let wide = to_wide(text);
-        // SAFETY: 控件句柄有效，wide 以 0 结尾。
-        unsafe {
-            let _ = SetWindowTextW(hwnd, PCWSTR(wide.as_ptr()));
-        }
-    }
 }
 
 /// 紧贴猫头上方（宠物逻辑画布 192×288 的气泡区下沿附近）落位，上方空间不足时放到猫下方。
@@ -412,8 +426,9 @@ fn create_window(anchor: Point, hint: &str, previous_fg: HWND) -> io::Result<Cha
         )
         .map_err(to_io)?;
         apply_window_chrome(hwnd);
+        apply_chat_round_region(hwnd, ow, oh, dpi);
         let backdrop = theme::capture_blurred_backdrop(hwnd, dpi);
-        let (fonts, brushes) = (UiFonts::new(dpi), BubbleBrushes::new());
+        let (fonts, input_brush) = (UiFonts::new(dpi), ChatInputBrush::new());
         let make = |class, text, style, r: Rect2, font, id| {
             spawn_child(
                 hwnd,
@@ -459,32 +474,50 @@ fn create_window(anchor: Point, hint: &str, previous_fg: HWND) -> io::Result<Cha
             send_btn,
             WidgetKind::Push {
                 kind: ButtonKind::Primary,
-                bg: SurfaceRole::Card,
+                bg: SurfaceRole::Window,
             },
             false,
-        );
-        let hint_label = make(
-            "STATIC",
-            hint,
-            WS_CHILD.0 | WS_VISIBLE.0,
-            HINT_RECT,
-            fonts.caption,
-            0,
         );
         theme::apply_tree_control_themes(hwnd);
         Ok(ChatWindow {
             hwnd,
             dpi,
             fonts,
-            brushes,
+            input_brush,
             backdrop,
+            capturing_backdrop: false,
             previous_fg,
             edit,
             send_btn,
-            hint_label,
             focused: false,
             busy: false,
             last_hint: hint.to_string(),
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn overlaps(a: Rect2, b: Rect2) -> bool {
+        a.0 < b.0 + b.2 && b.0 < a.0 + a.2 && a.1 < b.1 + b.3 && b.1 < a.1 + a.3
+    }
+
+    #[test]
+    fn chat_layout_fits_and_clears_rounded_input_corners() {
+        assert!(!overlaps(CHAT_INPUT, SEND_BTN));
+        assert!(!overlaps(CHAT_INPUT, HINT_RECT));
+        assert!(!overlaps(SEND_BTN, HINT_RECT));
+        const {
+            assert!(SEND_BTN.0 + SEND_BTN.2 <= CLIENT_W - 14);
+            assert!(HINT_RECT.1 + HINT_RECT.3 <= CLIENT_H - 6);
+        }
+        let inner = CHAT_INPUT.edit_inner();
+        assert!(inner.0 - CHAT_INPUT.0 >= 12);
+        assert!((CHAT_INPUT.0 + CHAT_INPUT.2) - (inner.0 + inner.2) >= 12);
+        assert!(inner.1 - CHAT_INPUT.1 >= 6);
+        assert!((CHAT_INPUT.1 + CHAT_INPUT.3) - (inner.1 + inner.3) >= 6);
+        assert!(inner.2 >= 180 && inner.3 >= 18);
     }
 }
