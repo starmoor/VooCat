@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 78 | 26742 | `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 109 | 39902 | `lib.rs` |
+| `voocat` | `crates/voocat/src/` | 79 | 26940 | `main.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 109 | 40043 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 8 | 2545 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 23 | 7127 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 11 | 1824 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 44 | 14239 | `lib.rs` |
-| `whisker-render` | `crates/whisker-render/src/` | 35 | 12327 | `lib.rs` |
+| `whisker-render` | `crates/whisker-render/src/` | 36 | 12592 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 12 | 3473 | `main.rs` |
-| **合计** | - | **320** | **108179** | - |
+| **合计** | - | **322** | **108783** | - |
 
 ## 源码索引
 
-### voocat（78 个文件，26742 行）
+### voocat（79 个文件，26940 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -85,11 +85,12 @@
 | `runtime/peers.rs` | 同伴在场同步：把本实例的位置与朝向原子写入共享目录，并读取同机其他活着的猫。 | 268 |
 | `runtime/sensors.rs` | 感知接线：把平台的查询结果翻成内核事件。前台窗口、空闲时长、可见窗口快照都在这里。 | 365 |
 | `runtime/status.rs` | 状态查询：把实例此刻的样子拼成一份 JSON，`voocat status` 与排障都看它。 | 287 |
-| `runtime/tests.rs` | 运行时主循环的测试：假窗口配 headless 平台，搭出不碰 OS 的实例。 | 586 |
+| `runtime/tests.rs` | 运行时主循环的测试：假窗口配 headless 平台，搭出不碰 OS 的实例。 | 587 |
 | `runtime/tests/brain.rs` | 运行时里大模型这条线的测试：回话接上规则版的话、工具名单、请求失败时的表现、mod 改写的话怎么接上来。 | 540 |
 | `runtime/tests/brain_rewrite.rs` | 运行时大模型改写防覆盖与 mod speech 钩子替换时长的单元测试。 | 124 |
-| `runtime/tests/builtin.rs` | 默认台词这部分的测试：内置 mod 接上后猫按原因说话，停掉它猫就只剩动作，用户能用自己的版本盖掉它。 | 580 |
-| `runtime/tests/flavor.rs` | 动作风味台词（`Reason::Flavor`）的集成测试：覆盖全部台词池、跳过大模型、守卫门控与副作用丢弃。 | 306 |
+| `runtime/tests/builtin.rs` | 默认台词这部分的测试：内置 mod 接上后猫按原因说话，停掉它猫就只剩动作，用户能用自己的版本盖掉它。 | 588 |
+| `runtime/tests/default_lines.rs` | 内置 `default-lines/init.lua` 台词池完整性（全池 `>= 3` 句）与防连续重复抽取校验。 | 149 |
+| `runtime/tests/flavor.rs` | 动作风味台词（`Reason::Flavor`）的集成测试：覆盖全部台词池、跳过大模型、守卫门控与副作用丢弃。 | 346 |
 | `runtime/tests/llm_fail.rs` | 大模型失败时的基础回应集成测试：按原因说话、配置错一次、临时错一小时一次、恢复报接通、聊天按同表说。 | 295 |
 | `runtime/tests/loop_and_display.rs` | 运行时主循环、拖拽、显示器重排与整窗合成的单元测试。 | 474 |
 | `runtime/tests/mod_tools.rs` | 运行时里 mod 这条线的测试里工具这部分：`sim-tool`、工具名、意图翻成内核事件、mod 读到的现状快照。助手在 `mods.rs`。 | 278 |
@@ -104,7 +105,7 @@
 | `settings/tests.rs` | 应用设置持久化、默认值回退、损坏隔离与 `apply_patch` 字段保留单元测试。 | 340 |
 | `usage_log.rs` | 使用记录的落盘与读回：按天一个 JSONL 文件，每行一个焦点时段。只有传感器中枢往里写。 | 326 |
 
-### whisker-core（109 个文件，39902 行）
+### whisker-core（109 个文件，40043 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -170,14 +171,14 @@
 | `paths.rs` | 目录约定与数据根目录解析。按 `VOOCAT_HOME`、程序旁指针文件 `data-dir.txt`、程序旁 `data/` 与旧用户目录的顺序定位。 | 553 |
 | `perceive.rs` | 感知状态机：把传感器事件攒成“现在是什么情况”。光标、输入活跃度、焦点时段、在场状态、电源。 | 550 |
 | `perceive/tests.rs` | 感知状态机：把传感器事件攒成“现在是什么情况”的单元测试。 | 477 |
-| `pose.rs` | Pose：猫的全部可动参数。动画就是随时间改这些数，画法只读它们。 | 539 |
+| `pose.rs` | Pose：猫的全部可动参数。动画就是随时间改这些数，画法只读它们。 | 554 |
 | `pose/variants.rs` | `ID-40` / `ID-39` 高频动作的第二姿态变体采样（纯姿态层，供预览与后续随机变体池复用）。 | 355 |
-| `rig.rs` | 2D 主动布娃娃骨骼系统（Active Ragdoll）与惯性融合混合器，含 2-Bone IK 四肢与弹簧过渡。 | 401 |
-| `rig/blender.rs` | 2D 骨骼惯性融合混合器 `RigBlender` 与弹簧阻尼积分器。 | 366 |
+| `rig.rs` | 2D 主动布娃娃骨骼系统（Active Ragdoll）与惯性融合混合器，含 2-Bone IK 四肢与弹簧过渡。 | 407 |
+| `rig/blender.rs` | 2D 骨骼惯性融合混合器 `RigBlender` 与弹簧阻尼积分器。 | 394 |
 | `rig/blender/springs.rs` | `RigBlender` 的关节速度状态、刚度参数与临界/欠阻尼弹簧积分器。 | 402 |
 | `rig/ik.rs` | 2D 骨骼的 2-Bone 解析逆运动学（IK）、四肢与尾巴构建及几何插值辅助函数。 | 375 |
 | `rig/physique.rs` | 年龄成长外观与体型视觉缩放因子：由档案月龄 `age_months` 与肥胖值 `weight` 派生克制的骨骼/渲染比例。 | 170 |
-| `rig/tests.rs` | 2D 骨骼 IK 与 `RigBlender` 弹簧融合的单元测试。 | 148 |
+| `rig/tests.rs` | 2D 骨骼 IK 与 `RigBlender` 弹簧融合的单元测试。 | 240 |
 | `sound.rs` | 声音系统内核契约与防吵闹门控：纯语义音效提示枚举 `SoundCue` 与零依赖确定性 `SoundGate`。 | 320 |
 | `stage_prop.rs` | 统一互动舞台道具契约：定义道具种类、三层渲染锚点、生命周期阶段与借用/打断退场状态机。 | 575 |
 | `stats.rs` | 数值模型：饥饿、口渴、疲劳、肥胖、开心、健康、肌肉量七个变量，按小时速率积分，变量之间互相牵制。 | 579 |
@@ -334,7 +335,7 @@
 | `window/pump.rs` | 宠物窗口的 Win32 消息过程、高精度帧定时器、消息泵与线程本地收件箱。 | 311 |
 | `window/surface.rs` | 宠物窗口的 Win32 窗口类注册、DIB 位图创建与 `Surface` trait 实现。 | 115 |
 
-### whisker-render（35 个文件，12327 行）
+### whisker-render（36 个文件，12592 行）
 
 > 路径前缀：`crates/whisker-render/src/`
 
@@ -344,13 +345,14 @@
 | `bubble.rs` | 气泡：圆角对话框加一条指向猫的尾巴，里面排好文字。整块透明背景，画在猫的窗口里。 | 593 |
 | `canvas.rs` | Canvas：tiny-skia 的薄封装。统一线型、路径构造与裁剪，画法代码只管形状与颜色。 | 512 |
 | `canvas/tests.rs` | 矢量画布缩放、裁剪与像素遮罩压暗的单元测试。 | 199 |
-| `cat.rs` | 默认猫的程序化骨骼画法。坐标是 192×192 的逻辑画布，猫朝右，朝左时整体镜像。 | 407 |
+| `cat.rs` | 默认猫的程序化骨骼画法。坐标是 192×192 的逻辑画布，猫朝右，朝左时整体镜像。 | 412 |
 | `cat/body.rs` | 默认猫的躯干包络、关节四肢、肉垫与四节点尾巴绘制。 | 434 |
 | `cat/breed_tests.rs` | 品种毛色图鉴、体型视觉缩放与年龄成长外观的零裁切与像素可区分测试。 | 440 |
 | `cat/coat.rs` | 品种毛色花纹绘制：为 8 种猫咪品种提供多类花纹与老年猫眉吻银霜细节。 | 334 |
+| `cat/expression_tests.rs` | 连续眉眼通道（`brow_press` / `brow_tilt` / `lower_lid`）渲染与零回归测试。 | 140 |
 | `cat/fx.rs` | 默认猫的地面扬尘、项圈、晕眩漩涡眼/星环与连续张嘴绘制。 | 494 |
 | `cat/head.rs` | 默认猫的头部轮廓、双耳、捂眼肉垫、抹脸前爪与睡着符号绘制。 | 371 |
-| `cat/head/face.rs` | 默认猫的面部五官与表情绘制：三层猫眼、鼻头、情绪嘴型、粉色小舌头、腮红与胡须。 | 249 |
+| `cat/head/face.rs` | 默认猫的面部五官与表情绘制：三层猫眼、鼻头、情绪嘴型、粉色小舌头、腮红与胡须。 | 369 |
 | `cat/panic.rs` | 惊恐炸毛剪影的背/腹/头顶毛刺、狂奔风火轮残影与惊呼面部特效绘制。 | 274 |
 | `cat/tests.rs` | 默认猫画法的单元测试。 | 585 |
 | `cat/turn.rs` | 连续 2.5D 错峰转身渲染：在头/躯干/尾偏航过渡期间以正面饱满轮廓衔接左右镜像稳态，避免过零瞬切。 | 338 |
@@ -395,11 +397,11 @@
 | `snapshots/tests.rs` | `xtask snapshots` 离线确定性单元测试：覆盖 PNG 编解码、像素差异判定、掩码生成与 CLI 参数校验。 | 152 |
 | `tests.rs` | 仓库工具 `xtask` 单元测试：首行校验、模块树排序、资源摘要提取、转义、CRLF 拼接、符号链接跳过与参数解析。 | 183 |
 
-## 内置资源与样例（12 个文件，241 行）
+## 内置资源与样例（12 个文件，350 行）
 
 | 文件 | 说明 | 行数 |
 |---|---|---:|
-| `crates/voocat/builtin/default-lines/init.lua` | 默认台词。内核只说“现在想说什么类的话”，名字在 info.reason 里，话从这里挑。 | 99 |
+| `crates/voocat/builtin/default-lines/init.lua` | 默认台词。内核只说“现在想说什么类的话”，名字在 info.reason 里，话从这里挑。 | 208 |
 | `crates/voocat/builtin/default-lines/mod.toml` | 猫的默认台词。内核决定什么时候想说话、想说的是哪一类，这里决定具体说哪一句 | 6 |
 | `examples/mods/night-owl/init.lua` | 夜猫子：过了 23 点，每半小时催一次主人去睡。 | 15 |
 | `examples/mods/night-owl/mod.toml` | 深夜每半小时催主人去睡，顺便自己伸个懒腰 | 10 |
