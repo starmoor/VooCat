@@ -15,6 +15,7 @@ use springs::{RigVel, SpringGains, integrate_body_and_limbs, integrate_face_and_
 pub struct RigBlender {
     current: Option<RigPose>,
     vel: RigVel,
+    expr_settling: bool,
 }
 
 impl Default for RigBlender {
@@ -28,6 +29,7 @@ impl RigBlender {
         Self {
             current: None,
             vel: RigVel::default(),
+            expr_settling: false,
         }
     }
 
@@ -35,6 +37,7 @@ impl RigBlender {
     pub fn reset(&mut self) {
         self.current = None;
         self.vel = RigVel::default();
+        self.expr_settling = false;
     }
 
     /// 注入瞬时物理冲量（例如松手落地缓冲、扑落着地、被摸头弹一下）。
@@ -90,6 +93,7 @@ impl RigBlender {
             || v.spine_stretch.abs() > 0.05
             || v.limb_stretch.abs() > 0.05
             || v.neck_stretch.abs() > 0.05
+            || self.expr_settling
             || cur.dangle > 0.02
     }
 
@@ -109,11 +113,13 @@ impl RigBlender {
         if !dt_ms.is_finite() || dt_ms <= 0.0 || dt_ms >= 250.0 {
             self.current = Some(target);
             self.vel = RigVel::default();
+            self.expr_settling = false;
             return target;
         }
         let Some(mut cur) = self.current else {
             self.current = Some(target);
             self.vel = RigVel::default();
+            self.expr_settling = false;
             return target;
         };
 
@@ -197,6 +203,28 @@ impl RigBlender {
 
         integrate_body_and_limbs(&mut cur, &mut self.vel, &target, gains, dt);
         integrate_face_and_yaw(&mut cur, &mut self.vel, &target, gains, dt);
+
+        // 连续眉眼通道按帧率无关指数阻尼平滑过渡，避免动作切换时眉眼瞬间跳变；默认 0.0 零漂移。
+        let expr_alpha = 1.0 - (-18.0 * dt).exp();
+        let mut expr_moving = false;
+        let mut blend_expr = |c: f32, t: f32, lo: f32, hi: f32| -> f32 {
+            let t = if t.is_finite() { t.clamp(lo, hi) } else { 0.0 };
+            let c = if c.is_finite() { c.clamp(lo, hi) } else { 0.0 };
+            let diff = t - c;
+            if diff.abs() < 1e-4 {
+                t
+            } else {
+                let next = (c + diff * expr_alpha).clamp(lo, hi);
+                if (t - next).abs() > 2e-3 {
+                    expr_moving = true;
+                }
+                next
+            }
+        };
+        cur.brow_press = blend_expr(cur.brow_press, target.brow_press, -1.0, 1.0);
+        cur.brow_tilt = blend_expr(cur.brow_tilt, target.brow_tilt, -1.0, 1.0);
+        cur.lower_lid = blend_expr(cur.lower_lid, target.lower_lid, 0.0, 1.0);
+        self.expr_settling = expr_moving;
 
         // 眨眼、腮红、捂眼、舔毛相位与离散属性直接对齐目标，不拖泥带水。
         cur.eye_open = target.eye_open;
