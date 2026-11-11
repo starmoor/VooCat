@@ -80,6 +80,7 @@ pub(super) unsafe fn refresh_chat_backdrop(hwnd: HWND) {
     };
     let _ = with_window_mut(|w| {
         w.backdrop = fresh;
+        w.last_frame = None;
         w.capturing_backdrop = false;
     });
     unsafe {
@@ -88,7 +89,7 @@ pub(super) unsafe fn refresh_chat_backdrop(hwnd: HWND) {
 }
 
 unsafe fn paint_window(hwnd: HWND) {
-    let _ = with_window(|w| {
+    let _ = with_window_mut(|w| {
         let mut ps = PAINTSTRUCT::default();
         let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
         let mut rc = RECT::default();
@@ -108,6 +109,7 @@ unsafe fn paint_window(hwnd: HWND) {
                 w.backdrop.as_ref(),
             ) {
                 unsafe { blit_frame(hdc, 0, 0, &f) };
+                w.last_frame = Some(f);
             }
             if !w.last_hint.is_empty() {
                 unsafe {
@@ -137,6 +139,7 @@ unsafe fn handle_dpi_changed(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) {
     let Some((edit, send_btn, old_fonts)) = with_window_mut(|w| {
         w.dpi = new_dpi;
         w.backdrop = None;
+        w.last_frame = None;
         let old = std::mem::replace(&mut w.fonts, next_fonts);
         (w.edit, w.send_btn, old)
     }) else {
@@ -234,10 +237,13 @@ pub(super) unsafe extern "system" fn wnd_proc(
         }
         DM_GETDEFID => def_id_result(IDOK.0),
         WM_DRAWITEM if lparam.0 != 0 => {
-            let dpi = with_window(|w| w.dpi).unwrap_or(96);
             // SAFETY: `WM_DRAWITEM` 且 `lparam != 0`，指向系统提供的 `DRAWITEMSTRUCT`。
             let dis = unsafe { &*(lparam.0 as *const DRAWITEMSTRUCT) };
-            if unsafe { widgets::draw_owner_item(dis, dpi) } {
+            let handled = with_window(|w| unsafe {
+                widgets::draw_owner_item_with_backdrop(dis, w.dpi, hwnd, w.last_frame.as_ref())
+            })
+            .unwrap_or(false);
+            if handled {
                 LRESULT(1)
             } else {
                 unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }

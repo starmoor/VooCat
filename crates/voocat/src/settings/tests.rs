@@ -338,3 +338,67 @@ fn apply_patch_persists_llm_volume_autostart_and_reminders() {
 
     let _ = std::fs::remove_dir_all(&dirs.home);
 }
+
+#[test]
+fn apply_patch_supports_1min_daily_and_once_reminders() {
+    let dirs = temp_dirs("multi-rem");
+    let platform = FakeAutostartPlatform::new(false);
+    let patch = SettingsPatch {
+        llm_enabled: false,
+        llm_provider: "glm".into(),
+        llm_model: String::new(),
+        llm_base_url: String::new(),
+        llm_api_key: None,
+        volume: 80,
+        muted: false,
+        autostart: false,
+        wander: WanderFrequency::Rare,
+        do_not_disturb: false,
+        gaze_mode: GazeMode::Action,
+        data_dir: None,
+        add_reminders: vec![
+            NewReminder {
+                text: "一分钟喝水".into(),
+                every_minutes: 1,
+                from: None,
+                to: None,
+            },
+            whisker_platform::settings::new_daily_reminder("晨会".into(), "09:30".into()),
+            whisker_platform::settings::new_once_reminder(
+                "开会".into(),
+                "14:00".into(),
+                1_700_000_000_000,
+            ),
+        ],
+        remove_reminder_ids: vec![],
+        start_new_instance: false,
+        stop_instance_ids: vec![],
+    };
+    let out = apply_patch(&dirs, &platform, &AppSettings::default(), &patch);
+    assert!(out.warnings.is_empty(), "{:?}", out.warnings);
+    assert!(out.reminders_changed);
+
+    let rem_path = dirs.config_dir().join("reminders.json");
+    let saved = crate::reminders::load(&rem_path).unwrap();
+    assert_eq!(saved.len(), 3);
+    assert_eq!(saved[0].every_ms, 60_000);
+    assert_eq!(saved[1].from.as_deref(), Some("daily:09:30"));
+    assert_eq!(saved[2].every_ms, 1_700_000_000_000);
+    assert_eq!(saved[2].from.as_deref(), Some("once:14:00"));
+
+    let view = build_view_with_env(&dirs, &platform, &out.settings, "cat-1", None, false, true);
+    let rows: Vec<String> = view
+        .reminders
+        .iter()
+        .map(whisker_platform::settings::format_reminder_view_row)
+        .collect();
+    assert_eq!(
+        rows,
+        vec![
+            "[每1分] 一分钟喝水".to_string(),
+            "[每天 09:30] 晨会".to_string(),
+            "[单次 14:00] 开会".to_string(),
+        ]
+    );
+    let _ = std::fs::remove_dir_all(&dirs.home);
+}

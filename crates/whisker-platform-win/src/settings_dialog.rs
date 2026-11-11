@@ -1,5 +1,5 @@
 //! 原生 Win32 设置面板：macOS 15 分组卡片风格，不嵌 WebView、不开端口，支持 Per-Monitor DPI。
-//! 子模块导航：控件布局与重排 `controls`、事件处理与重绘 `handlers`、实例管理交互 `instances`。
+//! 子模块导航：控件布局与重排 `controls`、事件处理与重绘 `handlers`、实例管理交互 `instances`、多模式定时提醒 `reminders`。
 
 use std::{
     cell::RefCell,
@@ -26,6 +26,7 @@ use crate::{
 mod controls;
 mod handlers;
 mod instances;
+mod reminders;
 use controls::{CLIENT_H, CLIENT_W, populate_controls};
 use handlers::{dialog_proc, is_checked, read_text};
 
@@ -63,6 +64,8 @@ const ID_REM_EVERY: i32 = 303;
 const ID_REM_WINDOW: i32 = 304;
 const ID_REM_ADD: i32 = 305;
 const ID_REM_DEL: i32 = 306;
+const ID_REM_MODE: i32 = 307;
+const ID_REM_AT: i32 = 308;
 const ID_INST_LIST: i32 = 401;
 const ID_INST_NEW: i32 = 402;
 const ID_INST_STOP: i32 = 403;
@@ -108,6 +111,7 @@ struct DialogState {
     pending_data_dir: Option<String>,
     data_dir_overridden: bool,
     data_dir_writable: bool,
+    rem_mode: usize,
     reminders: Vec<ReminderSlot>,
     remove_reminder_ids: Vec<String>,
     instances: Vec<InstanceView>,
@@ -235,6 +239,7 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
                 pending_data_dir: None,
                 data_dir_overridden: view.data_dir_overridden,
                 data_dir_writable: view.data_dir_writable,
+                rem_mode: 0,
                 reminders: view
                     .reminders
                     .iter()

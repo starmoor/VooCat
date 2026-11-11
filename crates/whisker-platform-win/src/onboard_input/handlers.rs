@@ -1,11 +1,10 @@
 //! 首次开箱输入浮窗的面板绘制、焦点环、DPI 切换与命令消息处理。
 
 use whisker_render::ui::{colorref, controls::render_frosted_call_bg};
-use windows::Win32::Foundation::POINT;
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DrawTextW,
-    EndPaint, FillRect, HDC, HFONT, HGDIOBJ, InvalidateRect, PAINTSTRUCT, ScreenToClient,
-    SelectObject, SetBkColor, SetBkMode, SetTextColor, TRANSPARENT,
+    EndPaint, FillRect, HDC, HFONT, HGDIOBJ, InvalidateRect, PAINTSTRUCT, SelectObject, SetBkColor,
+    SetBkMode, SetTextColor, TRANSPARENT,
 };
 use windows::Win32::UI::Controls::DRAWITEMSTRUCT;
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetFocus};
@@ -167,45 +166,6 @@ unsafe fn draw_canvas_text(hdc: HDC, dpi: i32, r: Rect2, font: HFONT, color: [u8
             SelectObject(hdc, old);
         }
     }
-}
-
-/// 将父窗口已渲染的 80% 磨砂背板精确切片贴到子控件 DC，避免纯文字链接出现不透明矩形块。
-unsafe fn blit_child_backdrop_slice(parent: HWND, child: HWND, hdc: HDC, frame: &Frame, rc: RECT) {
-    let pw = rc.right.saturating_sub(rc.left).max(0) as u32;
-    let ph = rc.bottom.saturating_sub(rc.top).max(0) as u32;
-    if pw == 0 || ph == 0 {
-        return;
-    }
-    let mut wr = RECT::default();
-    if unsafe { GetWindowRect(child, &mut wr).is_err() } {
-        return;
-    }
-    let mut pt = POINT {
-        x: wr.left,
-        y: wr.top,
-    };
-    if !unsafe { ScreenToClient(parent, &mut pt).as_bool() } {
-        return;
-    }
-    let mut slice = Frame::empty(pw, ph);
-    for row in 0..ph {
-        let sy = pt.y.saturating_add(row as i32);
-        if sy < 0 || sy as u32 >= frame.height {
-            continue;
-        }
-        let src_row = sy as usize * frame.width as usize;
-        let dst_row = row as usize * pw as usize;
-        for col in 0..pw {
-            let sx = pt.x.saturating_add(col as i32);
-            if sx < 0 || sx as u32 >= frame.width {
-                continue;
-            }
-            let si = (src_row + sx as usize) * 4;
-            let di = (dst_row + col as usize) * 4;
-            slice.rgba[di..di + 4].copy_from_slice(&frame.rgba[si..si + 4]);
-        }
-    }
-    unsafe { blit_frame(hdc, rc.left, rc.top, &slice) };
 }
 
 unsafe fn paint_window(hwnd: HWND) {
@@ -382,19 +342,14 @@ pub(super) unsafe extern "system" fn wnd_proc(
         DM_GETDEFID => def_id_result(IDOK.0),
         WM_DRAWITEM if lparam.0 != 0 => {
             let dis = unsafe { &*(lparam.0 as *const DRAWITEMSTRUCT) };
-            let dpi = with_window(|w| {
-                if w.kind == ActiveKind::Call
-                    && dis.hwndItem == w.console_btn
-                    && let Some(ref frame) = w.last_call_frame
-                {
-                    unsafe {
-                        blit_child_backdrop_slice(hwnd, dis.hwndItem, dis.hDC, frame, dis.rcItem);
-                    }
-                }
-                w.dpi
+            let handled = with_window(|w| {
+                let frame = (w.kind == ActiveKind::Call)
+                    .then_some(w.last_call_frame.as_ref())
+                    .flatten();
+                unsafe { widgets::draw_owner_item_with_backdrop(dis, w.dpi, hwnd, frame) }
             })
-            .unwrap_or(96);
-            if unsafe { widgets::draw_owner_item(dis, dpi) } {
+            .unwrap_or(false);
+            if handled {
                 LRESULT(1)
             } else {
                 unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }

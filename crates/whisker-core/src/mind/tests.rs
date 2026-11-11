@@ -342,6 +342,89 @@ mod cases {
     }
 
     #[test]
+    fn daily_reminder_fires_once_per_day_and_skips_if_already_passed() {
+        let mut mind = settled();
+        mind.morning_done = Some(LocalDay(20_261_215));
+        mind.set_reminders(vec![Reminder::with_schedule(
+            "d1".into(),
+            "晨会".into(),
+            ReminderSchedule::Daily {
+                at_secs: 9 * 3600 + 30 * 60,
+            },
+        )]);
+        let before = ctx(
+            9 * 3_600_000 + 29 * 60_000,
+            9 * 3600 + 29 * 60,
+            Presence::Active,
+        );
+        mind.water_mark = Some(before.now);
+        assert!(mind.observe(&before, &[]).is_none());
+        let at = ctx(
+            9 * 3_600_000 + 30 * 60_000,
+            9 * 3600 + 30 * 60,
+            Presence::Active,
+        );
+        mind.water_mark = Some(at.now);
+        let say = mind.observe(&at, &[]).unwrap();
+        assert_eq!(say.text, "晨会");
+        assert_eq!(say.reason, Reason::Reminder { id: "d1".into() });
+        let later = ctx(10 * 3_600_000, 10 * 3600, Presence::Active);
+        mind.water_mark = Some(later.now);
+        assert!(mind.observe(&later, &[]).is_none());
+        let mut next_day = ctx(
+            33 * 3_600_000 + 30 * 60_000,
+            9 * 3600 + 30 * 60,
+            Presence::Active,
+        );
+        next_day.day = LocalDay(20_261_216);
+        mind.morning_done = Some(next_day.day);
+        mind.water_mark = Some(next_day.now);
+        assert_eq!(mind.observe(&next_day, &[]).unwrap().text, "晨会");
+
+        let mut mind2 = settled();
+        mind2.morning_done = Some(LocalDay(20_261_215));
+        mind2.set_reminders(vec![Reminder::with_schedule(
+            "d2".into(),
+            "喝茶".into(),
+            ReminderSchedule::Daily {
+                at_secs: 9 * 3600 + 30 * 60,
+            },
+        )]);
+        let afternoon = ctx(15 * 3_600_000, 15 * 3600, Presence::Active);
+        mind2.water_mark = Some(afternoon.now);
+        assert!(mind2.observe(&afternoon, &[]).is_none());
+        let mut tomorrow = ctx(39 * 3_600_000, 9 * 3600 + 30 * 60, Presence::Active);
+        tomorrow.day = LocalDay(20_261_216);
+        mind2.morning_done = Some(tomorrow.day);
+        mind2.water_mark = Some(tomorrow.now);
+        assert_eq!(mind2.observe(&tomorrow, &[]).unwrap().text, "喝茶");
+    }
+
+    #[test]
+    fn once_reminder_fires_exactly_once_and_marks_done() {
+        let mut mind = settled();
+        mind.morning_done = Some(LocalDay(20_261_215));
+        let target = 14 * 3_600_000 + 10 * 60_000;
+        mind.set_reminders(vec![Reminder::with_schedule(
+            "o1".into(),
+            "拿快递".into(),
+            ReminderSchedule::Once {
+                at_unix_ms: target,
+                done: false,
+            },
+        )]);
+        let early = ctx(target - 1_000, 14 * 3600 + 9 * 60, Presence::Active);
+        mind.water_mark = Some(early.now);
+        assert!(mind.observe(&early, &[]).is_none());
+        let due = ctx(target, 14 * 3600 + 10 * 60, Presence::Active);
+        mind.water_mark = Some(due.now);
+        assert_eq!(mind.observe(&due, &[]).unwrap().text, "拿快递");
+        let after = ctx(target + 3_600_000, 15 * 3600 + 10 * 60, Presence::Active);
+        mind.water_mark = Some(after.now);
+        assert!(mind.observe(&after, &[]).is_none());
+    }
+
+    #[test]
     fn action_labels_round_trip() {
         for a in [
             Action::Eat,
