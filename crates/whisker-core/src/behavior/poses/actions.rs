@@ -83,7 +83,42 @@ pub(super) fn apply_pounce(t: f32, pounce: Option<&PounceState>, pose: &mut Pose
     (pose.fur_puff, pose.paw_spread) = (puff, spread);
 }
 
-pub(super) fn apply_stretch(t: f32, pose: &mut Pose) {
+/// 将 `PoseVariant` 采样结果合入当前行为姿态，保留朝向、项圈与本地视线镜像映射。
+pub(super) fn apply_variant(variant: crate::pose::PoseVariant, t: f32, pose: &mut Pose) {
+    let flip = pose.flip;
+    let collar = pose.collar;
+    let mut v = crate::pose::sample_pose_variant(variant, t);
+    v.flip = flip;
+    v.collar = collar;
+    if v.gaze_x != 0.0 {
+        v.gaze_x = geom::local_to_pose_gaze_x(v.gaze_x, flip, 0.0);
+    }
+    *pose = v;
+}
+
+/// 被拎起第二变体（拉长面条猫）：保持高悬空无地面影，并叠加拖拽晃动响应。
+pub(super) fn apply_held_long(t: f32, shake: f32, pose: &mut Pose) {
+    apply_variant(crate::pose::PoseVariant::HeldLong, t, pose);
+    let shake = if shake.is_finite() {
+        shake.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    pose.ear_l -= 10.0 * shake;
+    pose.ear_r += 10.0 * shake;
+    pose.paw_spread = (pose.paw_spread + 0.6 * shake).clamp(0.0, 1.0);
+    pose.fur_puff = (pose.fur_puff + 0.45 * shake).clamp(0.0, 0.75);
+    pose.ground_alpha = 0.0;
+    pose.landing_dust = 0.0;
+    pose.cover_eyes = 0.0;
+    pose.cover_peek = 0.0;
+}
+
+pub(super) fn apply_stretch(t: f32, use_second: bool, pose: &mut Pose) {
+    if use_second {
+        apply_variant(crate::pose::PoseVariant::StretchBow, t, pose);
+        return;
+    }
     pose.mode = BodyMode::Stand;
     // 三段式经典猫咪瑜伽伸懒腰：前俯塌腰 -> 颤抖抻直绽开脚趾 -> 经典大弓背回弹。
     let k = (t * 1000.0 / STRETCH_MS as f32).clamp(0.0, 1.0);
@@ -137,7 +172,11 @@ pub(super) fn apply_stretch(t: f32, pose: &mut Pose) {
     pose.fur_puff = 0.3;
 }
 
-pub(super) fn apply_knead(t: f32, phase: f32, pose: &mut Pose) {
+pub(super) fn apply_knead(t: f32, phase: f32, use_second: bool, pose: &mut Pose) {
+    if use_second {
+        apply_variant(crate::pose::PoseVariant::KneadBliss, t, pose);
+        return;
+    }
     pose.mode = BodyMode::Sit;
     pose.prop = Prop::Blanket;
     // 慢节奏柔和踩奶：双爪交替轻抬轻按、按压爪肉垫微张、满足眯眼微晃脑袋。
@@ -234,7 +273,11 @@ pub(super) fn apply_groom(t: f32, total_s: f32, style: GroomStyle, pose: &mut Po
     }
 }
 
-pub(super) fn apply_yawn(t: f32, pose: &mut Pose) {
+pub(super) fn apply_yawn(t: f32, use_second: bool, pose: &mut Pose) {
+    if use_second {
+        apply_variant(crate::pose::PoseVariant::YawnBig, t, pose);
+        return;
+    }
     let k = (t * 1000.0 / YAWN_MS as f32).clamp(0.0, 1.0);
     let (env, tremble, extra_open) = if k < 0.30 {
         (smoothstep(k / 0.30), 0.0, 0.0)

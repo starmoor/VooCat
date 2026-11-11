@@ -8,11 +8,34 @@ mod actions;
 pub(super) use actions::{groom_fade_weight, groom_hind_antenna};
 
 impl BehaviorState {
+    /// 基于动作启动单调时刻的确定性 splitmix 哈希决定走主姿态还是第二姿态变体。
+    /// `started == None` 或 `MonoMs(0)`（含 `sample_preview_pose` 与既有快照）严格返回 `false`。
+    pub(super) fn use_second_variant(&self) -> bool {
+        let Some(started) = self.runner.active.started else {
+            return false;
+        };
+        if started.0 == 0 {
+            return false;
+        }
+        let mut x = started.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
+        x = (x ^ (x >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+        x = (x ^ (x >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
+        x ^= x >> 31;
+        (x & 1) == 1
+    }
+
     pub(super) fn apply_active_pose(&self, t: f32, pose: &mut Pose) {
         let phase = self.runner.active.phase;
+        let second = self.use_second_variant();
         match self.current {
             Behavior::Idle => {}
             Behavior::Sleep => {
+                if second {
+                    actions::apply_variant(crate::pose::PoseVariant::SleepLoaf, t, pose);
+                    pose.prop = Prop::Nest;
+                    pose.eye_open = 0.0;
+                    return;
+                }
                 pose.mode = BodyMode::Lie;
                 pose.emotion = Emotion::Sleepy;
                 pose.eye_open = 0.0;
@@ -84,6 +107,10 @@ impl BehaviorState {
                 actions::apply_pounce(t, pounce, pose);
             }
             Behavior::Watch => {
+                if second {
+                    actions::apply_variant(crate::pose::PoseVariant::WatchCrouch, t, pose);
+                    return;
+                }
                 pose.mode = BodyMode::Sit;
                 pose.emotion = Emotion::Curious;
                 // 警觉坐姿微前倾，双耳锁定声源，尾尖高频小幅轻甩。
@@ -100,6 +127,10 @@ impl BehaviorState {
                 pose.paw_spread = 0.2;
             }
             Behavior::Type => {
+                if second {
+                    actions::apply_variant(crate::pose::PoseVariant::TypeSleepy, t, pose);
+                    return;
+                }
                 pose.mode = BodyMode::Sit;
                 pose.prop = Prop::Keyboard;
                 // 认真敲键盘：微微前倾，双爪有节奏交替拍打倾斜键盘，头部随节奏轻点，偶尔抬眼瞟一眼屏幕。
@@ -118,8 +149,12 @@ impl BehaviorState {
                 pose.ear_r = 4.0 - phase.sin() * 2.5;
                 pose.tail_wag = (t * 3.2).sin() * 10.0;
             }
-            Behavior::Stretch => actions::apply_stretch(t, pose),
+            Behavior::Stretch => actions::apply_stretch(t, second, pose),
             Behavior::Greet => {
+                if second {
+                    actions::apply_variant(crate::pose::PoseVariant::GreetBlink, t, pose);
+                    return;
+                }
                 pose.mode = BodyMode::Stand;
                 pose.emotion = Emotion::Curious;
                 // 友好问候：直立微昂头、好奇歪头、高举问号尾、双耳前倾。
@@ -136,6 +171,11 @@ impl BehaviorState {
                 pose.fur_puff = 0.22;
             }
             Behavior::Nuzzle => {
+                if second {
+                    actions::apply_variant(crate::pose::PoseVariant::PetNuzzle, t, pose);
+                    pose.blush = 1.0;
+                    return;
+                }
                 pose.mode = BodyMode::Stand;
                 pose.emotion = Emotion::Happy;
                 // 亲昵贴贴：脸颊做 8 字形轻蹭、眯眼脸红、身体暖暖贴过去、高尾巴欢快摇摆。
@@ -157,6 +197,10 @@ impl BehaviorState {
                 pose.fur_puff = 0.32;
             }
             Behavior::Held => {
+                if second {
+                    actions::apply_held_long(t, self.drag_shake_intensity(), pose);
+                    return;
+                }
                 pose.mode = BodyMode::Stand;
                 pose.prop = Prop::None;
                 pose.dangle = 1.0;
@@ -250,7 +294,7 @@ impl BehaviorState {
             Behavior::Yawn => {
                 pose.mode = BodyMode::Sit;
                 pose.emotion = Emotion::Sleepy;
-                actions::apply_yawn(t, pose);
+                actions::apply_yawn(t, second, pose);
             }
             Behavior::Jump => {
                 pose.mode = BodyMode::Stand;
@@ -266,7 +310,7 @@ impl BehaviorState {
                 }
             }
             Behavior::Peek => self.apply_peek_pose(t, pose),
-            Behavior::Knead => actions::apply_knead(t, phase, pose),
+            Behavior::Knead => actions::apply_knead(t, phase, second, pose),
         }
     }
 }
@@ -309,6 +353,10 @@ pub fn sample_preview_pose(
     }
     pose
 }
+
+#[cfg(test)]
+#[path = "variant_tests.rs"]
+mod variant_tests;
 
 #[cfg(test)]
 mod tests {
