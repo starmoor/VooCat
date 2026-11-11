@@ -9,7 +9,7 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use whisker_core::mind::Reminder;
+use whisker_core::mind::{Reminder, ReminderSchedule};
 
 /// 提醒话的上限，字数。气泡只放得下几十个字，再长在列表里也读不完。
 pub const MAX_TEXT_CHARS: usize = 100;
@@ -22,27 +22,89 @@ pub(crate) const LOCK_WAIT: Duration = Duration::from_secs(3);
 pub(crate) const LOCK_STALE_AFTER: Duration = Duration::from_secs(30);
 const LOCK_POLL: Duration = Duration::from_millis(20);
 
-/// 存盘用的一条提醒。
+/// 存盘用的一条提醒（保持 5 字段结构与旧版 `reminders.json` 100% 向后兼容）。
+/// - 周期：`every_ms = N * 60_000`，`from`/`to` 为可选 `HH:MM` 时间窗；
+/// - 每天定点：`every_ms = 86_400_000`，`from = Some("daily:HH:MM")`，`to = Some("daily")`；
+/// - 单次定点：`every_ms = at_unix_ms`，`from = Some("once:<标签>")`，`to = Some("once" | "once:done")`。
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct ReminderEntry {
     pub id: String,
     pub text: String,
-    /// 间隔，毫秒。
+    /// 周期模式为间隔毫秒；单次定点模式为目标 `at_unix_ms`；每天定点为 1 天毫秒。
     pub every_ms: u64,
-    /// 只在这个本地时间段内提醒，`9:00` 这样的字符串。None 表示不限。
+    /// 周期模式为起始时刻；每天定点为 `daily:HH:MM`；单次定点为 `once:<标签>`。
     pub from: Option<String>,
+    /// 周期模式为结束时刻；每天定点为 `daily`；单次定点为 `once` / `once:done`。
     pub to: Option<String>,
 }
 
 impl ReminderEntry {
-    pub fn to_reminder(&self) -> Reminder {
-        Reminder {
-            id: self.id.clone(),
-            text: self.text.clone(),
+    /// 构造每天定点提醒条目。
+    pub fn new_daily(id: String, text: String, clock: String) -> Self {
+        Self {
+            id,
+            text,
+            every_ms: 86_400_000,
+            from: Some(format!("daily:{clock}")),
+            to: Some("daily".to_string()),
+        }
+    }
+
+    /// 构造单次定点提醒条目。
+    pub fn new_once(id: String, text: String, at_unix_ms: u64, label: String, done: bool) -> Self {
+        Self {
+            id,
+            text,
+            every_ms: at_unix_ms.max(1),
+            from: Some(format!("once:{label}")),
+            to: Some(if done { "once:done" } else { "once" }.to_string()),
+        }
+    }
+
+    /// 解析当前条目的调度模式。
+    pub fn schedule(&self) -> ReminderSchedule {
+        if let (Some(f), Some(t)) = (self.from.as_deref(), self.to.as_deref()) {
+            if let Some(clock) = f.strip_prefix("daily:")
+                && t == "daily"
+                && let Some(at_secs) = parse_clock(clock)
+            {
+                return ReminderSchedule::Daily { at_secs };
+            }
+            if f.starts_with("once:") && (t == "once" || t == "once:done") {
+                return ReminderSchedule::Once {
+                    at_unix_ms: self.every_ms,
+                    done: t == "once:done",
+                };
+            }
+        }
+        ReminderSchedule::Interval {
             every_ms: self.every_ms,
             from_secs: self.from.as_deref().and_then(parse_clock).unwrap_or(0),
             to_secs: self.to.as_deref().and_then(parse_clock).unwrap_or(0),
         }
+    }
+
+    /// 生成供 `ReminderView::window` 使用的展示编码字符串。
+    pub fn view_window(&self) -> Option<String> {
+        if let (Some(f), Some(t)) = (self.from.as_deref(), self.to.as_deref()) {
+            if f.starts_with("daily:") && t == "daily" {
+                return Some(f.to_string());
+            }
+            if let Some(label) = f.strip_prefix("once:") {
+                if t == "once:done" {
+                    return Some(format!("once-done:{label}"));
+                }
+                if t == "once" {
+                    return Some(format!("once:{label}"));
+                }
+            }
+            return Some(format!("{f}-{t}"));
+        }
+        None
+    }
+
+    pub fn to_reminder(&self) -> Reminder {
+        Reminder::with_schedule(self.id.clone(), self.text.clone(), self.schedule())
     }
 }
 
@@ -57,13 +119,27 @@ pub fn load(path: &Path) -> io::Result<Vec<ReminderEntry>> {
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("提醒表读不出来：{e}")))?;
     // 命令行加提醒时已经验过时刻，手改文件可能写坏。坏了就报出来，不悄悄当零点，否则提醒会在另一个时间段响。
     for entry in &entries {
-        // 间隔为零等于每拍都到点：内核按表的顺序取第一条到点的，它会独占猫的说话，喝水提醒再也轮不上。
-        // 命令行与工具都不收零，只有手改才会出现。
         if entry.every_ms == 0 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
                 format!("提醒表读不出来：{} 的 every_ms 是零", entry.id),
             ));
+        }
+        if let (Some(f), Some(t)) = (entry.from.as_deref(), entry.to.as_deref()) {
+            if let Some(clock) = f.strip_prefix("daily:")
+                && t == "daily"
+            {
+                if parse_clock(clock).is_none() {
+                    return Err(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        format!("提醒表读不出来：{} 的 daily 时刻非法：{clock}", entry.id),
+                    ));
+                }
+                continue;
+            }
+            if f.starts_with("once:") && (t == "once" || t == "once:done") {
+                continue;
+            }
         }
         for (name, clock) in [("from", &entry.from), ("to", &entry.to)] {
             if let Some(clock) = clock

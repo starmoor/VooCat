@@ -200,17 +200,9 @@ impl Reason {
     }
 }
 
-/// 用户手动设的定时提醒。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Reminder {
-    pub id: String,
-    pub text: String,
-    /// 每隔多久提醒一次，毫秒。
-    pub every_ms: u64,
-    /// 只在这个本地时间段内提醒，自零点起的秒数。首尾相等表示不限。
-    pub from_secs: u32,
-    pub to_secs: u32,
-}
+mod reminder;
+use reminder::DAILY_GRACE_SECS;
+pub use reminder::{Reminder, ReminderSchedule};
 
 /// 两句没人问的话之间的最短间隔，免得猫唠叨。
 const MIN_GAP_MS: u64 = 45_000;
@@ -239,6 +231,8 @@ const BEG_EVERY_MS: u64 = 10 * 60_000;
 pub struct Mind {
     reminders: Vec<Reminder>,
     last_fired: Vec<(String, UnixMs)>,
+    daily_fired: Vec<(String, LocalDay)>,
+    once_done: Vec<String>,
     last_said: Option<UnixMs>,
     last_beg: Option<UnixMs>,
     water_mark: Option<UnixMs>,
@@ -269,6 +263,8 @@ impl Mind {
         Mind {
             reminders: Vec::new(),
             last_fired: Vec::new(),
+            daily_fired: Vec::new(),
+            once_done: Vec::new(),
             last_said: None,
             last_beg: None,
             water_mark: None,
@@ -281,6 +277,10 @@ impl Mind {
     pub fn set_reminders(&mut self, reminders: Vec<Reminder>) {
         self.last_fired
             .retain(|(fired, _)| reminders.iter().any(|r| r.id == *fired));
+        self.daily_fired
+            .retain(|(fired, _)| reminders.iter().any(|r| r.id == *fired));
+        self.once_done
+            .retain(|done_id| reminders.iter().any(|r| r.id == *done_id));
         self.reminders = reminders;
     }
 
@@ -379,22 +379,55 @@ impl Mind {
             return self.greet_morning(ctx);
         }
         for i in 0..self.reminders.len() {
-            let reminder = &self.reminders[i];
-            if !in_window(ctx.local.0, (reminder.from_secs, reminder.to_secs)) {
-                continue;
-            }
-            let due = self
-                .last_fired
-                .iter()
-                .find(|(id, _)| *id == reminder.id)
-                .map(|(_, at)| now.0.saturating_sub(at.0) >= reminder.every_ms)
-                .unwrap_or(true);
-            if due {
-                let id = reminder.id.clone();
-                let text = reminder.text.clone();
-                self.mark(&id, now);
-                let reason = Reason::Reminder { id };
-                return Some(self.plain(&text, 6000, now, reason));
+            let sched = self.reminders[i].schedule();
+            let id = self.reminders[i].id.clone();
+            let text = self.reminders[i].text.clone();
+            match sched {
+                ReminderSchedule::Interval {
+                    every_ms,
+                    from_secs,
+                    to_secs,
+                } => {
+                    if every_ms == 0 || !in_window(ctx.local.0, (from_secs, to_secs)) {
+                        continue;
+                    }
+                    let due = self
+                        .last_fired
+                        .iter()
+                        .find(|(fid, _)| *fid == id)
+                        .map(|(_, at)| now.0.saturating_sub(at.0) >= every_ms)
+                        .unwrap_or(true);
+                    if due {
+                        self.mark(&id, now);
+                        return Some(self.plain(&text, 6000, now, Reason::Reminder { id }));
+                    }
+                }
+                ReminderSchedule::Daily { at_secs } => {
+                    let seen = self
+                        .daily_fired
+                        .iter()
+                        .find(|(fid, _)| *fid == id)
+                        .map(|(_, d)| *d);
+                    if seen == Some(ctx.day) || ctx.local.0 < at_secs {
+                        continue;
+                    }
+                    if seen.is_none() && ctx.local.0 >= at_secs.saturating_add(DAILY_GRACE_SECS) {
+                        self.mark_daily(&id, ctx.day);
+                        continue;
+                    }
+                    self.mark_daily(&id, ctx.day);
+                    return Some(self.plain(&text, 6000, now, Reason::Reminder { id }));
+                }
+                ReminderSchedule::Once { at_unix_ms, done } => {
+                    if done || at_unix_ms == 0 || self.once_done.iter().any(|d| d == &id) {
+                        continue;
+                    }
+                    if now.0 >= at_unix_ms {
+                        self.once_done.push(id.clone());
+                        self.reminders[i].from_secs = 1;
+                        return Some(self.plain(&text, 6000, now, Reason::Reminder { id }));
+                    }
+                }
             }
         }
         if self.water_due(now) {
@@ -477,6 +510,14 @@ impl Mind {
             slot.1 = now;
         } else {
             self.last_fired.push((id.to_string(), now));
+        }
+    }
+
+    fn mark_daily(&mut self, id: &str, day: LocalDay) {
+        if let Some(slot) = self.daily_fired.iter_mut().find(|(fired, _)| fired == id) {
+            slot.1 = day;
+        } else {
+            self.daily_fired.push((id.to_string(), day));
         }
     }
 }

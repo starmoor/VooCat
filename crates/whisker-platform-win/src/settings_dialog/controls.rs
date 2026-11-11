@@ -15,7 +15,7 @@ use crate::ui::{
 use super::*;
 
 pub(super) const CLIENT_W: i32 = 548;
-pub(super) const CLIENT_H: i32 = 754;
+pub(super) const CLIENT_H: i32 = 788;
 
 const SS_NOPREFIX_VAL: u32 = 0x0080;
 const SS_ENDELLIPSIS_VAL: u32 = 0x4000;
@@ -66,15 +66,15 @@ impl BoxRect {
 pub(super) const CARDS: [CardSpec; 4] = [
     CardSpec::new(16.0, 30.0, 516.0, 134.0),
     CardSpec::new(16.0, 194.0, 516.0, 184.0),
-    CardSpec::new(16.0, 408.0, 516.0, 114.0),
-    CardSpec::new(16.0, 552.0, 516.0, 144.0),
+    CardSpec::new(16.0, 408.0, 516.0, 148.0),
+    CardSpec::new(16.0, 586.0, 516.0, 144.0),
 ];
 
 const fn div(x0: f32, x1: f32, y: f32) -> DividerSpec {
     DividerSpec { x0, x1, y }
 }
 
-const fn br(x: i32, y: i32, w: i32, h: i32) -> BoxRect {
+pub(super) const fn br(x: i32, y: i32, w: i32, h: i32) -> BoxRect {
     BoxRect::new(x, y, w, h)
 }
 
@@ -84,7 +84,7 @@ pub(super) const DIVIDERS: [DividerSpec; 6] = [
     div(30.0, 518.0, 240.0),
     div(30.0, 518.0, 282.0),
     div(30.0, 518.0, 318.0),
-    div(16.0, 532.0, 706.0),
+    div(16.0, 532.0, 740.0),
 ];
 
 const R_MODEL: BoxRect = br(70, 82, 140, 28);
@@ -92,14 +92,15 @@ const R_BASE_URL: BoxRect = br(284, 82, 234, 28);
 const R_KEY: BoxRect = br(192, 126, 326, 28);
 const R_VOLUME: BoxRect = br(116, 204, 60, 28);
 const R_DATA_DIR: BoxRect = br(94, 324, 244, 28);
-const R_REM_LIST: BoxRect = br(30, 418, 394, 58);
-const R_REM_TEXT: BoxRect = br(30, 484, 204, 28);
-const R_REM_EVERY: BoxRect = br(258, 484, 46, 28);
-const R_REM_WINDOW: BoxRect = br(328, 484, 96, 28);
-const R_INST_LIST: BoxRect = br(30, 562, 394, 88);
-const R_CAT_NAME: BoxRect = br(74, 658, 350, 28);
+pub(super) const R_REM_LIST: BoxRect = br(30, 418, 394, 58);
+pub(super) const R_REM_TEXT: BoxRect = br(30, 518, 204, 28);
+pub(super) const R_REM_EVERY: BoxRect = br(258, 518, 46, 28);
+pub(super) const R_REM_WINDOW: BoxRect = br(328, 518, 96, 28);
+pub(super) const R_REM_AT: BoxRect = br(240, 518, 184, 28);
+const R_INST_LIST: BoxRect = br(30, 596, 394, 88);
+const R_CAT_NAME: BoxRect = br(74, 692, 350, 28);
 
-pub(super) const INPUT_FRAMES: [(i32, BoxRect); 11] = [
+pub(super) const INPUT_FRAMES: [(i32, BoxRect); 12] = [
     (ID_LLM_MODEL, R_MODEL),
     (ID_LLM_BASE_URL, R_BASE_URL),
     (ID_LLM_KEY, R_KEY),
@@ -109,9 +110,18 @@ pub(super) const INPUT_FRAMES: [(i32, BoxRect); 11] = [
     (ID_REM_TEXT, R_REM_TEXT),
     (ID_REM_EVERY, R_REM_EVERY),
     (ID_REM_WINDOW, R_REM_WINDOW),
+    (ID_REM_AT, R_REM_AT),
     (ID_INST_LIST, R_INST_LIST),
     (ID_CAT_NAME, R_CAT_NAME),
 ];
+
+pub(super) fn visible_input_frame(id: i32, rem_mode: usize) -> bool {
+    match id {
+        ID_REM_AT => rem_mode != 0,
+        ID_REM_EVERY | ID_REM_WINDOW => rem_mode == 0,
+        _ => true,
+    }
+}
 
 #[derive(Clone, Copy)]
 enum FontSlot {
@@ -149,22 +159,24 @@ const LAYOUT_TABLE: &[(i32, BoxRect, FontSlot)] = &[
     (ID_SEC_REM, br(22, 388, 120, 18), FontSlot::Section),
     (ID_REM_LIST, R_REM_LIST.list_inner(), FontSlot::Body),
     (ID_REM_DEL, br(434, 418, 84, 28), FontSlot::Body),
+    (ID_REM_MODE, br(30, 484, 240, 26), FontSlot::Segmented),
     (ID_REM_TEXT, R_REM_TEXT.edit_inner(), FontSlot::Body),
-    (ID_UNIT_EVERY, br(240, 489, 16, 18), FontSlot::Body),
+    (ID_UNIT_EVERY, br(240, 523, 16, 18), FontSlot::Body),
     (ID_REM_EVERY, R_REM_EVERY.edit_inner(), FontSlot::Body),
-    (ID_UNIT_MIN, br(308, 489, 16, 18), FontSlot::Body),
+    (ID_UNIT_MIN, br(308, 523, 16, 18), FontSlot::Body),
     (ID_REM_WINDOW, R_REM_WINDOW.edit_inner(), FontSlot::Body),
-    (ID_REM_ADD, br(434, 484, 84, 28), FontSlot::Body),
-    (ID_SEC_INST, br(22, 532, 120, 18), FontSlot::Section),
+    (ID_REM_AT, R_REM_AT.edit_inner(), FontSlot::Body),
+    (ID_REM_ADD, br(434, 518, 84, 28), FontSlot::Body),
+    (ID_SEC_INST, br(22, 566, 120, 18), FontSlot::Section),
     (ID_INST_LIST, R_INST_LIST.list_inner(), FontSlot::Body),
-    (ID_INST_NEW, br(434, 562, 84, 26), FontSlot::Body),
-    (ID_INST_STOP, br(434, 593, 84, 26), FontSlot::Body),
-    (ID_INST_DEL, br(434, 624, 84, 26), FontSlot::Body),
-    (ID_LBL_CAT_NAME, br(30, 663, 40, 18), FontSlot::Body),
+    (ID_INST_NEW, br(434, 596, 84, 26), FontSlot::Body),
+    (ID_INST_STOP, br(434, 627, 84, 26), FontSlot::Body),
+    (ID_INST_DEL, br(434, 658, 84, 26), FontSlot::Body),
+    (ID_LBL_CAT_NAME, br(30, 697, 40, 18), FontSlot::Body),
     (ID_CAT_NAME, R_CAT_NAME.edit_inner(), FontSlot::Body),
-    (ID_INST_RENAME, br(434, 658, 84, 28), FontSlot::Body),
-    (ID_CANCEL, br(362, 716, 80, 28), FontSlot::Body),
-    (ID_SAVE, br(452, 716, 80, 28), FontSlot::Semibold),
+    (ID_INST_RENAME, br(434, 692, 84, 28), FontSlot::Body),
+    (ID_CANCEL, br(362, 750, 80, 28), FontSlot::Body),
+    (ID_SAVE, br(452, 750, 80, 28), FontSlot::Semibold),
 ];
 
 /// 按当前设置视图生成数据目录行下方的初始提示文案。
@@ -180,11 +192,11 @@ pub(super) fn initial_data_dir_hint(view: &SettingsView) -> String {
     }
 }
 
-struct Builder {
-    hwnd: HWND,
-    inst: HINSTANCE,
-    dpi: i32,
-    fonts: FontHandles,
+pub(super) struct Builder {
+    pub(super) hwnd: HWND,
+    pub(super) inst: HINSTANCE,
+    pub(super) dpi: i32,
+    pub(super) fonts: FontHandles,
 }
 
 impl Builder {
@@ -204,7 +216,7 @@ impl Builder {
         }
     }
 
-    unsafe fn label(&self, id: i32, text: &str, r: BoxRect, section: bool) {
+    pub(super) unsafe fn label(&self, id: i32, text: &str, r: BoxRect, section: bool) {
         let font = if section {
             self.fonts.section
         } else {
@@ -213,7 +225,7 @@ impl Builder {
         unsafe { self.label_with(id, text, r, font, 0) };
     }
 
-    unsafe fn edit(&self, id: i32, text: &str, frame: BoxRect, extra: u32, cue: &str) {
+    pub(super) unsafe fn edit(&self, id: i32, text: &str, frame: BoxRect, extra: u32, cue: &str) {
         let inner = frame.edit_inner();
         let spec = ChildSpec {
             class: "EDIT",
@@ -255,7 +267,7 @@ impl Builder {
         }
     }
 
-    unsafe fn button(
+    pub(super) unsafe fn button(
         &self,
         id: i32,
         text: &str,
@@ -283,7 +295,7 @@ impl Builder {
         h
     }
 
-    unsafe fn listbox(&self, id: i32, frame: BoxRect) -> HWND {
+    pub(super) unsafe fn listbox(&self, id: i32, frame: BoxRect) -> HWND {
         let inner = frame.list_inner();
         let spec = ChildSpec {
             class: "LISTBOX",
@@ -454,55 +466,10 @@ pub(super) unsafe fn populate_controls(
         );
 
         // 3. 定时提醒
-        b.label(ID_SEC_REM, "定时提醒", br(22, 388, 120, 18), true);
-        let rem_list = b.listbox(ID_REM_LIST, R_REM_LIST);
-        for rem in &view.reminders {
-            let line = match &rem.window {
-                Some(win) => format!("{}  每 {} 分钟  ({})", rem.text, rem.every_minutes, win),
-                None => format!("{}  每 {} 分钟", rem.text, rem.every_minutes),
-            };
-            let w = to_wide(&line);
-            SendMessageW(
-                rem_list,
-                LB_ADDSTRING_MSG,
-                None,
-                Some(LPARAM(w.as_ptr() as isize)),
-            );
-        }
-        let _ = b.button(
-            ID_REM_DEL,
-            "删除选中",
-            br(434, 418, 84, 28),
-            ButtonKind::Destructive,
-            SurfaceRole::Card,
-        );
-        b.edit(
-            ID_REM_TEXT,
-            "",
-            R_REM_TEXT,
-            ES_AUTOHSCROLL as u32,
-            "提醒内容，如：喝口水",
-        );
-        b.label(ID_UNIT_EVERY, "每", br(240, 489, 16, 18), false);
-        b.edit(ID_REM_EVERY, "45", R_REM_EVERY, ES_NUMBER as u32, "");
-        b.label(ID_UNIT_MIN, "分", br(308, 489, 16, 18), false);
-        b.edit(
-            ID_REM_WINDOW,
-            "",
-            R_REM_WINDOW,
-            ES_AUTOHSCROLL as u32,
-            "09:00-18:00",
-        );
-        let _ = b.button(
-            ID_REM_ADD,
-            "添加",
-            br(434, 484, 84, 28),
-            ButtonKind::Secondary,
-            SurfaceRole::Card,
-        );
+        super::reminders::populate_reminders_card(&b, view);
 
         // 4. 实例管理
-        b.label(ID_SEC_INST, "实例管理", br(22, 532, 120, 18), true);
+        b.label(ID_SEC_INST, "实例管理", br(22, 566, 120, 18), true);
         let inst_list = b.listbox(ID_INST_LIST, R_INST_LIST);
         let default_idx = view.instances.iter().position(|it| it.is_self).unwrap_or(0);
         let mut default_name = String::new();
@@ -529,13 +496,13 @@ pub(super) unsafe fn populate_controls(
             SendMessageW(inst_list, LB_SETCURSEL_MSG, Some(WPARAM(default_idx)), None);
         }
         for (id, label, y, kind) in [
-            (ID_INST_NEW, "新开一只猫", 562, ButtonKind::Secondary),
-            (ID_INST_STOP, "停止选中", 593, ButtonKind::Secondary),
-            (ID_INST_DEL, "删除实例", 624, ButtonKind::Destructive),
+            (ID_INST_NEW, "新开一只猫", 596, ButtonKind::Secondary),
+            (ID_INST_STOP, "停止选中", 627, ButtonKind::Secondary),
+            (ID_INST_DEL, "删除实例", 658, ButtonKind::Destructive),
         ] {
             let _ = b.button(id, label, br(434, y, 84, 26), kind, SurfaceRole::Card);
         }
-        b.label(ID_LBL_CAT_NAME, "猫名", br(30, 663, 40, 18), false);
+        b.label(ID_LBL_CAT_NAME, "猫名", br(30, 697, 40, 18), false);
         b.edit(
             ID_CAT_NAME,
             &default_name,
@@ -546,7 +513,7 @@ pub(super) unsafe fn populate_controls(
         let _ = b.button(
             ID_INST_RENAME,
             "改名",
-            br(434, 658, 84, 28),
+            br(434, 692, 84, 28),
             ButtonKind::Secondary,
             SurfaceRole::Card,
         );
@@ -556,7 +523,7 @@ pub(super) unsafe fn populate_controls(
             (ID_CANCEL, "取消", 362, ButtonKind::Secondary),
             (ID_SAVE, "保存", 452, ButtonKind::Primary),
         ] {
-            let _ = b.button(id, label, br(x, 716, 80, 28), kind, SurfaceRole::Window);
+            let _ = b.button(id, label, br(x, 750, 80, 28), kind, SurfaceRole::Window);
         }
     }
 }

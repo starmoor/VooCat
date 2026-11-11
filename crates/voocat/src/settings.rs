@@ -215,10 +215,7 @@ fn build_view_with_env(
         .unwrap_or_default()
         .into_iter()
         .map(|entry| {
-            let window = match (entry.from, entry.to) {
-                (Some(f), Some(t)) => Some(format!("{f}-{t}")),
-                _ => None,
-            };
+            let window = entry.view_window();
             ReminderView {
                 id: entry.id,
                 text: entry.text,
@@ -371,26 +368,51 @@ fn apply_patch_with_env(
             }
             for item in &patch.add_reminders {
                 let text = crate::reminders::clean_text(&item.text);
-                if text.is_empty() || !(5..=1440).contains(&item.every_minutes) {
+                if text.is_empty() {
                     continue;
                 }
-                let (from, to) = match (&item.from, &item.to) {
-                    (Some(f), Some(t))
-                        if crate::reminders::parse_clock(f).is_some()
-                            && crate::reminders::parse_clock(t).is_some() =>
-                    {
-                        (Some(f.clone()), Some(t.clone()))
-                    }
-                    _ => (None, None),
-                };
                 let id = crate::reminders::fresh_id(entries);
-                entries.push(crate::reminders::ReminderEntry {
-                    id,
-                    text,
-                    every_ms: item.every_minutes * 60_000,
-                    from,
-                    to,
-                });
+                match whisker_platform::settings::parse_new_reminder_kind(item) {
+                    whisker_platform::settings::ReminderKind::Daily { at } => {
+                        if crate::reminders::parse_clock(&at).is_some() {
+                            entries.push(crate::reminders::ReminderEntry::new_daily(id, text, at));
+                        }
+                    }
+                    whisker_platform::settings::ReminderKind::Once {
+                        label,
+                        at_unix_ms,
+                        done,
+                    } => {
+                        if at_unix_ms > 0 {
+                            entries.push(crate::reminders::ReminderEntry::new_once(
+                                id, text, at_unix_ms, label, done,
+                            ));
+                        }
+                    }
+                    whisker_platform::settings::ReminderKind::Interval {
+                        every_minutes, ..
+                    } => {
+                        if !(1..=1440).contains(&every_minutes) {
+                            continue;
+                        }
+                        let (from, to) = match (&item.from, &item.to) {
+                            (Some(f), Some(t))
+                                if crate::reminders::parse_clock(f).is_some()
+                                    && crate::reminders::parse_clock(t).is_some() =>
+                            {
+                                (Some(f.clone()), Some(t.clone()))
+                            }
+                            _ => (None, None),
+                        };
+                        entries.push(crate::reminders::ReminderEntry {
+                            id,
+                            text,
+                            every_ms: every_minutes * 60_000,
+                            from,
+                            to,
+                        });
+                    }
+                }
             }
             Ok(())
         });

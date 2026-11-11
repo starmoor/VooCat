@@ -38,9 +38,9 @@ use windows::core::{PCWSTR, w};
 use crate::{
     to_io, to_wide,
     ui::{
-        ChildSpec, SurfaceRole, UiFonts, apply_fonts_to_tree, apply_window_chrome, clamp_to_work,
-        dpi_for_point, init_common_controls, invalidate_logical, outer_size_for_client, scale_dpi,
-        set_cue_banner, spawn_child, theme,
+        ChildSpec, UiFonts, apply_fonts_to_tree, apply_window_chrome, clamp_to_work, dpi_for_point,
+        init_common_controls, invalidate_logical, outer_size_for_client, scale_dpi, set_cue_banner,
+        spawn_child, theme,
         widgets::{self, WidgetKind},
         work_area_for_point,
     },
@@ -149,6 +149,7 @@ pub(super) struct ChatWindow {
     pub(super) fonts: UiFonts,
     pub(super) input_brush: ChatInputBrush,
     pub(super) backdrop: Option<Frame>,
+    pub(super) last_frame: Option<Frame>,
     pub(super) capturing_backdrop: bool,
     previous_fg: HWND,
     pub(super) edit: HWND,
@@ -209,6 +210,7 @@ pub(crate) fn refresh_appearance(font_changed: bool) {
         }
         w.input_brush = ChatInputBrush::new();
         w.backdrop = None;
+        w.last_frame = None;
         let swap = font_changed.then(|| {
             let old_h = w.fonts.handles();
             let next = UiFonts::new(w.dpi);
@@ -239,6 +241,7 @@ pub fn open(anchor: Point, hint: &str) -> io::Result<()> {
         // SAFETY: 仅查询句柄是否仍有效。
         if !w.hwnd.is_invalid() && unsafe { IsWindow(Some(w.hwnd)).as_bool() } {
             w.backdrop = None;
+            w.last_frame = None;
             w.capturing_backdrop = true;
             Some((w.hwnd, w.edit, w.dpi))
         } else {
@@ -258,6 +261,7 @@ pub fn open(anchor: Point, hint: &str) -> io::Result<()> {
         };
         let _ = with_window_mut(|w| {
             w.backdrop = fresh;
+            w.last_frame = None;
             w.capturing_backdrop = false;
         });
         // SAFETY: 窗口句柄有效且无 RefCell 借用跨越 Win32 调用。
@@ -472,9 +476,8 @@ fn create_window(anchor: Point, hint: &str, previous_fg: HWND) -> io::Result<Cha
         );
         widgets::attach_widget(
             send_btn,
-            WidgetKind::Push {
+            WidgetKind::FrostedPush {
                 kind: ButtonKind::Primary,
-                bg: SurfaceRole::Window,
             },
             false,
         );
@@ -485,6 +488,7 @@ fn create_window(anchor: Point, hint: &str, previous_fg: HWND) -> io::Result<Cha
             fonts,
             input_brush,
             backdrop,
+            last_frame: None,
             capturing_backdrop: false,
             previous_fg,
             edit,

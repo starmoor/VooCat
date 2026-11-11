@@ -24,11 +24,14 @@ use crate::ui::{
     invalidate_logical, paint_panel_bg, scale_dpi, theme, widgets,
 };
 
-use super::controls::{CARDS, DIVIDERS, FontHandles, INPUT_FRAMES, apply_layout};
+use super::controls::{
+    CARDS, DIVIDERS, FontHandles, INPUT_FRAMES, apply_layout, visible_input_frame,
+};
 use super::instances::{
     handle_delete_instance, handle_rename_instance, handle_stop_instance,
     sync_selected_instance_name,
 };
+use super::reminders::{handle_add_reminder, handle_remove_reminder, sync_mode_ui};
 use super::*;
 
 pub(super) unsafe extern "system" fn dialog_proc(
@@ -43,10 +46,15 @@ pub(super) unsafe extern "system" fn dialog_proc(
 }
 
 unsafe fn paint_dialog(hwnd: HWND) {
-    let Some((dpi, focused_id)) = with_active(|s| (s.dpi, s.focused_id)) else {
+    let Some((dpi, focused_id, rem_mode)) = with_active(|s| (s.dpi, s.focused_id, s.rem_mode))
+    else {
         return;
     };
-    let inputs = INPUT_FRAMES.map(|(id, r)| r.to_input(focused_id == id));
+    let inputs: Vec<_> = INPUT_FRAMES
+        .iter()
+        .filter(|&&(id, _)| visible_input_frame(id, rem_mode))
+        .map(|&(id, r)| r.to_input(focused_id == id))
+        .collect();
     let surface = PanelSurface {
         bg: theme::current().window_bg,
         cards: &CARDS,
@@ -118,10 +126,13 @@ fn update_focus_ring(hwnd: HWND, id: i32, gained: bool) {
 unsafe fn focus_clicked_input(hwnd: HWND, lparam: LPARAM) {
     let px = (lparam.0 & 0xFFFF) as i16 as i32;
     let py = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
-    let Some(dpi) = with_active(|s| s.dpi) else {
+    let Some((dpi, rem_mode)) = with_active(|s| (s.dpi, s.rem_mode)) else {
         return;
     };
     for &(id, r) in &INPUT_FRAMES {
+        if !visible_input_frame(id, rem_mode) {
+            continue;
+        }
         if px >= scale_dpi(r.x, dpi)
             && px < scale_dpi(r.x + r.w, dpi)
             && py >= scale_dpi(r.y, dpi)
@@ -209,6 +220,10 @@ pub(super) unsafe fn dialog_proc_inner(
         WM_COMMAND => {
             let id = (wparam.0 & 0xFFFF) as i32;
             let notify = ((wparam.0 >> 16) & 0xFFFF) as u32;
+            if id == ID_REM_MODE && notify == CBN_SELCHANGE {
+                unsafe { sync_mode_ui(hwnd) };
+                return LRESULT(0);
+            }
             if id == ID_REM_LIST || id == ID_INST_LIST {
                 if notify == LBN_SETFOCUS {
                     update_focus_ring(hwnd, id, true);
@@ -378,80 +393,6 @@ unsafe fn handle_change_data_dir(hwnd: HWND) {
         unsafe {
             let _ = SetWindowTextW(ctrl, PCWSTR(w.as_ptr()));
             let _ = InvalidateRect(Some(ctrl), None, true);
-        }
-    }
-}
-
-unsafe fn handle_add_reminder(hwnd: HWND) {
-    let text = unsafe { read_text(hwnd, ID_REM_TEXT) };
-    let every = unsafe { read_text(hwnd, ID_REM_EVERY) }
-        .parse::<u64>()
-        .unwrap_or(0);
-    if text.is_empty() || !(5..=1440).contains(&every) {
-        return;
-    }
-    let window = unsafe { read_text(hwnd, ID_REM_WINDOW) };
-    let (from, to) = match window.split_once('-') {
-        Some((a, b)) if !a.trim().is_empty() && !b.trim().is_empty() => {
-            (Some(a.trim().to_string()), Some(b.trim().to_string()))
-        }
-        _ => (None, None),
-    };
-    let display = if let (Some(f), Some(t)) = (&from, &to) {
-        format!("{text}  每 {every} 分钟  ({f}-{t})")
-    } else {
-        format!("{text}  每 {every} 分钟")
-    };
-    if let Ok(list) = unsafe { GetDlgItem(Some(hwnd), ID_REM_LIST) } {
-        let w = to_wide(&display);
-        unsafe {
-            SendMessageW(
-                list,
-                LB_ADDSTRING_MSG,
-                None,
-                Some(LPARAM(w.as_ptr() as isize)),
-            );
-        }
-    }
-    if let Ok(ctrl) = unsafe { GetDlgItem(Some(hwnd), ID_REM_TEXT) } {
-        let empty = to_wide("");
-        unsafe {
-            let _ = SetWindowTextW(ctrl, PCWSTR(empty.as_ptr()));
-        }
-    }
-    with_active(|state| {
-        state.reminders.push(ReminderSlot::Added(NewReminder {
-            text,
-            every_minutes: every,
-            from,
-            to,
-        }));
-    });
-}
-
-unsafe fn handle_remove_reminder(hwnd: HWND) {
-    let Ok(list) = (unsafe { GetDlgItem(Some(hwnd), ID_REM_LIST) }) else {
-        return;
-    };
-    let sel = unsafe { SendMessageW(list, LB_GETCURSEL_MSG, None, None).0 };
-    if sel < 0 {
-        return;
-    }
-    let idx = sel as usize;
-    let removed = with_active(|state| {
-        if idx < state.reminders.len() {
-            if let ReminderSlot::Existing(existing_id) = state.reminders.remove(idx) {
-                state.remove_reminder_ids.push(existing_id);
-            }
-            true
-        } else {
-            false
-        }
-    })
-    .unwrap_or(false);
-    if removed {
-        unsafe {
-            SendMessageW(list, LB_DELETESTRING_MSG, Some(WPARAM(idx)), None);
         }
     }
 }

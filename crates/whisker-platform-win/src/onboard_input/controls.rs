@@ -94,10 +94,7 @@ unsafe fn spawn_push_btn(
             r,
             id,
             font,
-            WidgetKind::Push {
-                kind,
-                bg: SurfaceRole::Window,
-            },
+            WidgetKind::FrostedPush { kind },
         )
     }
 }

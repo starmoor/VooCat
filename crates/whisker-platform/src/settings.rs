@@ -2,6 +2,23 @@
 
 use whisker_core::{behavior::WanderFrequency, gaze::GazeMode};
 
+/// 提醒调度语义分类（用于跨平台设置面板展示与解析）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ReminderKind {
+    Interval {
+        every_minutes: u64,
+        window: Option<String>,
+    },
+    Daily {
+        at: String,
+    },
+    Once {
+        label: String,
+        at_unix_ms: u64,
+        done: bool,
+    },
+}
+
 /// 设置面板里展示的一条手动提醒。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReminderView {
@@ -9,6 +26,105 @@ pub struct ReminderView {
     pub text: String,
     pub every_minutes: u64,
     pub window: Option<String>,
+}
+
+/// 构造「每天定点」新增提醒草稿（复用 `NewReminder` 既有字段，保持向后兼容）。
+pub fn new_daily_reminder(text: String, at_hhmm: String) -> NewReminder {
+    NewReminder {
+        text,
+        every_minutes: 1440,
+        from: Some(format!("daily:{at_hhmm}")),
+        to: Some("daily".to_string()),
+    }
+}
+
+/// 构造「单次定点」新增提醒草稿。
+pub fn new_once_reminder(text: String, label: String, at_unix_ms: u64) -> NewReminder {
+    NewReminder {
+        text,
+        every_minutes: 1,
+        from: Some(format!("once:{label}")),
+        to: Some(format!("once:{at_unix_ms}")),
+    }
+}
+
+/// 解析 `NewReminder` 对应的调度类型。
+pub fn parse_new_reminder_kind(rem: &NewReminder) -> ReminderKind {
+    if let (Some(f), Some(t)) = (rem.from.as_deref(), rem.to.as_deref()) {
+        if let Some(at) = f.strip_prefix("daily:")
+            && t == "daily"
+        {
+            return ReminderKind::Daily { at: at.to_string() };
+        }
+        if let Some(label) = f.strip_prefix("once:")
+            && let Some(ms_raw) = t.strip_prefix("once:")
+            && let Ok(at_unix_ms) = ms_raw.parse::<u64>()
+        {
+            return ReminderKind::Once {
+                label: label.to_string(),
+                at_unix_ms,
+                done: false,
+            };
+        }
+        return ReminderKind::Interval {
+            every_minutes: rem.every_minutes,
+            window: Some(format!("{f}-{t}")),
+        };
+    }
+    ReminderKind::Interval {
+        every_minutes: rem.every_minutes,
+        window: None,
+    }
+}
+
+/// 格式化提醒列表行：`[每30分] 喝口水`、`[每天 09:30] 晨会`、`[单次 14:00] 开会`。
+pub fn format_reminder_row(text: &str, kind: &ReminderKind) -> String {
+    match kind {
+        ReminderKind::Interval {
+            every_minutes,
+            window: Some(win),
+        } => format!("[每{every_minutes}分 {win}] {text}"),
+        ReminderKind::Interval {
+            every_minutes,
+            window: None,
+        } => format!("[每{every_minutes}分] {text}"),
+        ReminderKind::Daily { at } => format!("[每天 {at}] {text}"),
+        ReminderKind::Once { label, done, .. } => {
+            if *done {
+                format!("[单次 {label} 已完成] {text}")
+            } else {
+                format!("[单次 {label}] {text}")
+            }
+        }
+    }
+}
+
+/// 格式化设置面板既有提醒条目。
+pub fn format_reminder_view_row(rem: &ReminderView) -> String {
+    let kind = match rem.window.as_deref() {
+        Some(w) if w.starts_with("daily:") => ReminderKind::Daily {
+            at: w.trim_start_matches("daily:").to_string(),
+        },
+        Some(w) if w.starts_with("once-done:") => ReminderKind::Once {
+            label: w.trim_start_matches("once-done:").to_string(),
+            at_unix_ms: 0,
+            done: true,
+        },
+        Some(w) if w.starts_with("once:") => ReminderKind::Once {
+            label: w.trim_start_matches("once:").to_string(),
+            at_unix_ms: 0,
+            done: false,
+        },
+        Some(w) => ReminderKind::Interval {
+            every_minutes: rem.every_minutes,
+            window: Some(w.to_string()),
+        },
+        None => ReminderKind::Interval {
+            every_minutes: rem.every_minutes,
+            window: None,
+        },
+    };
+    format_reminder_row(&rem.text, &kind)
 }
 
 /// 设置面板里展示的一只实例。
@@ -269,6 +385,66 @@ mod tests {
         assert_eq!(
             format_instance_row("cat-4", None, false, false),
             "cat-4 [未运行]"
+        );
+    }
+
+    #[test]
+    fn reminder_kind_parse_and_format_all_modes() {
+        let interval = NewReminder {
+            text: "喝口水".into(),
+            every_minutes: 30,
+            from: None,
+            to: None,
+        };
+        assert_eq!(
+            format_reminder_row(&interval.text, &parse_new_reminder_kind(&interval)),
+            "[每30分] 喝口水"
+        );
+        let interval_win = NewReminder {
+            text: "站起来".into(),
+            every_minutes: 1,
+            from: Some("09:00".into()),
+            to: Some("18:00".into()),
+        };
+        assert_eq!(
+            format_reminder_row(&interval_win.text, &parse_new_reminder_kind(&interval_win)),
+            "[每1分 09:00-18:00] 站起来"
+        );
+        let daily = new_daily_reminder("晨会".into(), "09:30".into());
+        assert_eq!(
+            format_reminder_row(&daily.text, &parse_new_reminder_kind(&daily)),
+            "[每天 09:30] 晨会"
+        );
+        let once = new_once_reminder("开会".into(), "14:00".into(), 1_700_000_000_000);
+        assert_eq!(
+            parse_new_reminder_kind(&once),
+            ReminderKind::Once {
+                label: "14:00".into(),
+                at_unix_ms: 1_700_000_000_000,
+                done: false,
+            }
+        );
+        assert_eq!(
+            format_reminder_row(&once.text, &parse_new_reminder_kind(&once)),
+            "[单次 14:00] 开会"
+        );
+        assert_eq!(
+            format_reminder_view_row(&ReminderView {
+                id: "1".into(),
+                text: "晨会".into(),
+                every_minutes: 1440,
+                window: Some("daily:09:30".into()),
+            }),
+            "[每天 09:30] 晨会"
+        );
+        assert_eq!(
+            format_reminder_view_row(&ReminderView {
+                id: "2".into(),
+                text: "开会".into(),
+                every_minutes: 1,
+                window: Some("once-done:14:00".into()),
+            }),
+            "[单次 14:00 已完成] 开会"
         );
     }
 }

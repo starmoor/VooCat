@@ -13,11 +13,11 @@ use whisker_render::{
         primitives::{draw_rounded_fill, draw_rounded_stroke},
     },
 };
-use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     CreateSolidBrush, DT_CALCRECT, DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE,
-    DT_VCENTER, DeleteObject, DrawTextW, FillRect, HFONT, HGDIOBJ, InvalidateRect, SelectObject,
-    SetBkMode, SetTextColor, TRANSPARENT,
+    DT_VCENTER, DeleteObject, DrawTextW, FillRect, HFONT, HGDIOBJ, InvalidateRect, ScreenToClient,
+    SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
 };
 use windows::Win32::UI::Controls::{
     DRAWITEMSTRUCT, ODS_DISABLED, ODS_FOCUS, ODS_NOFOCUSRECT, ODS_SELECTED,
@@ -27,10 +27,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CallWindowProcW, DefWindowProcW, GWLP_USERDATA, GWLP_WNDPROC, GetClientRect, GetWindowLongPtrW,
-    IDC_HAND, LoadCursorW, SendMessageW, SetCursor, SetWindowLongPtrW, WM_CANCELMODE,
-    WM_CAPTURECHANGED, WM_ENABLE, WM_ERASEBKGND, WM_GETFONT, WM_KEYDOWN, WM_KEYUP, WM_KILLFOCUS,
-    WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCDESTROY, WM_SETCURSOR,
-    WM_SETFOCUS, WM_SETFONT, WM_SETTEXT, WNDPROC,
+    GetWindowRect, IDC_HAND, LoadCursorW, SendMessageW, SetCursor, SetWindowLongPtrW,
+    WM_CANCELMODE, WM_CAPTURECHANGED, WM_ENABLE, WM_ERASEBKGND, WM_GETFONT, WM_KEYDOWN, WM_KEYUP,
+    WM_KILLFOCUS, WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCDESTROY,
+    WM_SETCURSOR, WM_SETFOCUS, WM_SETFONT, WM_SETTEXT, WNDPROC,
 };
 
 use super::{SurfaceRole, WM_MOUSELEAVE_MSG, blit_frame, dpi_scale, scale_dpi, theme};
@@ -46,6 +46,10 @@ pub(crate) enum WidgetKind {
         kind: ButtonKind,
         bg: SurfaceRole,
     },
+    /// 毛玻璃浮窗透明外角按钮：将透明底按钮帧合成到父窗磨砂切片，消除四角直角底框。
+    FrostedPush {
+        kind: ButtonKind,
+    },
     Toggle {
         align: ToggleAlign,
         bg: SurfaceRole,
@@ -57,7 +61,7 @@ pub(crate) enum WidgetKind {
         primary: bool,
         color_key: [u8; 4],
     },
-    /// 纯文字蓝色链接；`bg = None` 时由父窗口先行贴入磨砂背板切片以透出 80% 模糊底。
+    /// 纯文字蓝色链接；`bg = None` 时贴入父窗磨砂切片透出 80% 模糊底。
     Link {
         bg: Option<SurfaceRole>,
     },
@@ -115,22 +119,20 @@ fn render_cartoon_button_frame(
         (false, false, false, false) => [255, 246, 226, 255],
     };
     draw_rounded_fill(&mut cv, body, rad, fill);
-    if !state.disabled {
-        let hi_inset = (rad * 0.55).max(5.0);
-        if body.w > hi_inset * 2.0 + 4.0 {
-            let hi = UiRect::new(
-                body.x + hi_inset,
-                body.y + 2.4,
-                body.w - hi_inset * 2.0,
-                2.0,
-            );
-            let hi_col = if primary {
-                [255, 252, 240, 165]
-            } else {
-                [255, 255, 255, 190]
-            };
-            draw_rounded_fill(&mut cv, hi, 1.0, hi_col);
-        }
+    let hi_inset = (rad * 0.55).max(5.0);
+    if !state.disabled && body.w > hi_inset * 2.0 + 4.0 {
+        let hi = UiRect::new(
+            body.x + hi_inset,
+            body.y + 2.4,
+            body.w - hi_inset * 2.0,
+            2.0,
+        );
+        let hi_col = if primary {
+            [255, 252, 240, 165]
+        } else {
+            [255, 255, 255, 190]
+        };
+        draw_rounded_fill(&mut cv, hi, 1.0, hi_col);
     }
     draw_rounded_stroke(&mut cv, body, rad, 2.0, CARTOON_INK);
 
@@ -182,8 +184,79 @@ pub(crate) unsafe fn attach_widget(hwnd: HWND, kind: WidgetKind, checked: bool) 
     }
 }
 
+/// 将预乘 RGBA 源帧按 Porter-Duff source-over 合成到不透明磨砂背板切片上。
+fn composite_premul_over(dst: &mut Frame, src: &Frame) {
+    if dst.width != src.width || dst.height != src.height {
+        return;
+    }
+    for (d, s) in dst.rgba.chunks_exact_mut(4).zip(src.rgba.chunks_exact(4)) {
+        let a = s[3];
+        if a == 0 {
+            continue;
+        }
+        if a == 255 {
+            d.copy_from_slice(s);
+            continue;
+        }
+        let inv = (255 - a) as u16;
+        for c in 0..3 {
+            d[c] = (s[c] as u16 + (d[c] as u16 * inv + 127) / 255).min(255) as u8;
+        }
+        d[3] = 255;
+    }
+}
+
+/// 从父窗 80% 磨砂整窗帧中按子控件客户区位置切出精确背板切片。
+unsafe fn slice_backdrop(
+    parent: HWND,
+    child: HWND,
+    frame: &Frame,
+    pw: u32,
+    ph: u32,
+) -> Option<Frame> {
+    if parent.is_invalid() || pw == 0 || ph == 0 {
+        return None;
+    }
+    let mut wr = RECT::default();
+    unsafe { GetWindowRect(child, &mut wr).ok()? };
+    let mut pt = POINT {
+        x: wr.left,
+        y: wr.top,
+    };
+    unsafe { ScreenToClient(parent, &mut pt).as_bool() }.then_some(())?;
+    let mut slice = Frame::empty(pw, ph);
+    for row in 0..ph {
+        let sy = pt.y.saturating_add(row as i32);
+        if sy < 0 || sy as u32 >= frame.height {
+            continue;
+        }
+        let (sr, dr) = (
+            sy as usize * frame.width as usize,
+            row as usize * pw as usize,
+        );
+        for col in 0..pw {
+            let sx = pt.x.saturating_add(col as i32);
+            if sx >= 0 && (sx as u32) < frame.width {
+                slice.rgba[(dr + col as usize) * 4..][..4]
+                    .copy_from_slice(&frame.rgba[(sr + sx as usize) * 4..][..4]);
+            }
+        }
+    }
+    Some(slice)
+}
+
 /// 在父窗口 `WM_DRAWITEM` 中绘制单个已挂载的 `BS_OWNERDRAW` 控件。
 pub(crate) unsafe fn draw_owner_item(dis: &DRAWITEMSTRUCT, dpi: i32) -> bool {
+    unsafe { draw_owner_item_with_backdrop(dis, dpi, HWND::default(), None) }
+}
+
+/// 在父窗口 `WM_DRAWITEM` 中绘制自绘控件，并为毛玻璃控件透明叠加父窗磨砂背板切片。
+pub(crate) unsafe fn draw_owner_item_with_backdrop(
+    dis: &DRAWITEMSTRUCT,
+    dpi: i32,
+    parent: HWND,
+    parent_frame: Option<&Frame>,
+) -> bool {
     let raw = unsafe { GetWindowLongPtrW(dis.hwndItem, GWLP_USERDATA) };
     if raw == 0 {
         return false;
@@ -206,65 +279,74 @@ pub(crate) unsafe fn draw_owner_item(dis: &DRAWITEMSTRUCT, dpi: i32) -> bool {
     if pw == 0 || ph == 0 {
         return true;
     }
-    let scale = dpi_scale(dpi);
-    let t = theme::current();
-    let mut text_rc = dis.rcItem;
-    let mut underline_link = false;
+    let (scale, t, mut text_rc, mut underline_link) =
+        (dpi_scale(dpi), theme::current(), dis.rcItem, false);
+    let center_fmt = DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS;
+    let left_fmt = DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS;
     let (fg, fmt) = match kind {
         WidgetKind::Push { kind, bg } => {
-            let bg_rgba = bg.color(t);
-            if let Some(frame) = render_button_frame(pw, ph, scale, bg_rgba, t, kind, state) {
-                unsafe { blit_frame(dis.hDC, dis.rcItem.left, dis.rcItem.top, &frame) };
+            if let Some(f) = render_button_frame(pw, ph, scale, bg.color(t), t, kind, state) {
+                unsafe { blit_frame(dis.hDC, dis.rcItem.left, dis.rcItem.top, &f) };
             }
             let pad = scale_dpi(6, dpi);
             text_rc.left += pad;
             text_rc.right -= pad;
-            (
-                button_text_color(t, kind, state),
-                DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS,
-            )
+            (button_text_color(t, kind, state), center_fmt)
+        }
+        WidgetKind::FrostedPush { kind } => {
+            let frame = if let Some(pf) = parent_frame
+                && let Some(mut s) = unsafe { slice_backdrop(parent, dis.hwndItem, pf, pw, ph) }
+            {
+                if let Some(b) = render_button_frame(pw, ph, scale, [0, 0, 0, 0], t, kind, state) {
+                    composite_premul_over(&mut s, &b);
+                }
+                Some(s)
+            } else {
+                render_button_frame(pw, ph, scale, SurfaceRole::Window.color(t), t, kind, state)
+            };
+            if let Some(f) = frame {
+                unsafe { blit_frame(dis.hDC, dis.rcItem.left, dis.rcItem.top, &f) };
+            }
+            let pad = scale_dpi(6, dpi);
+            text_rc.left += pad;
+            text_rc.right -= pad;
+            (button_text_color(t, kind, state), center_fmt)
         }
         WidgetKind::Toggle { align, bg } => {
-            let bg_rgba = bg.color(t);
-            if let Some(frame) = render_toggle_frame(pw, ph, scale, bg_rgba, t, align, state) {
-                unsafe { blit_frame(dis.hDC, dis.rcItem.left, dis.rcItem.top, &frame) };
+            if let Some(f) = render_toggle_frame(pw, ph, scale, bg.color(t), t, align, state) {
+                unsafe { blit_frame(dis.hDC, dis.rcItem.left, dis.rcItem.top, &f) };
             }
             let gap = scale_dpi(42, dpi);
             match align {
                 ToggleAlign::Left => text_rc.left += gap,
                 ToggleAlign::Right => text_rc.right -= gap,
             }
-            let color = if state.disabled {
-                t.text_disabled
-            } else {
-                t.text_primary
-            };
             (
-                color,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS,
+                if state.disabled {
+                    t.text_disabled
+                } else {
+                    t.text_primary
+                },
+                left_fmt,
             )
         }
         WidgetKind::Checkbox { bg } => {
-            let bg_rgba = bg.color(t);
-            if let Some(frame) = render_checkbox_frame(pw, ph, scale, bg_rgba, t, state) {
-                unsafe { blit_frame(dis.hDC, dis.rcItem.left, dis.rcItem.top, &frame) };
+            if let Some(f) = render_checkbox_frame(pw, ph, scale, bg.color(t), t, state) {
+                unsafe { blit_frame(dis.hDC, dis.rcItem.left, dis.rcItem.top, &f) };
             }
             text_rc.left += scale_dpi(21, dpi);
-            let color = if state.disabled {
-                t.text_disabled
-            } else {
-                t.text_primary
-            };
             (
-                color,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS,
+                if state.disabled {
+                    t.text_disabled
+                } else {
+                    t.text_primary
+                },
+                left_fmt,
             )
         }
         WidgetKind::Cartoon { primary, color_key } => {
-            if let Some(frame) =
-                render_cartoon_button_frame(pw, ph, scale, color_key, primary, state)
-            {
-                unsafe { blit_frame(dis.hDC, dis.rcItem.left, dis.rcItem.top, &frame) };
+            if let Some(f) = render_cartoon_button_frame(pw, ph, scale, color_key, primary, state) {
+                unsafe { blit_frame(dis.hDC, dis.rcItem.left, dis.rcItem.top, &f) };
             }
             let pad = scale_dpi(6, dpi);
             text_rc.left += pad;
@@ -276,14 +358,13 @@ pub(crate) unsafe fn draw_owner_item(dis: &DRAWITEMSTRUCT, dpi: i32) -> bool {
             };
             text_rc.top += shift;
             text_rc.bottom += shift;
-            let color = if state.disabled {
-                [134, 106, 90, 255]
-            } else {
-                CARTOON_INK
-            };
             (
-                color,
-                DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS,
+                if state.disabled {
+                    [134, 106, 90, 255]
+                } else {
+                    CARTOON_INK
+                },
+                center_fmt,
             )
         }
         WidgetKind::Link { bg } => {
@@ -295,21 +376,19 @@ pub(crate) unsafe fn draw_owner_item(dis: &DRAWITEMSTRUCT, dpi: i32) -> bool {
                         let _ = DeleteObject(HGDIOBJ(brush.0));
                     }
                 }
+            } else if let Some(pf) = parent_frame
+                && let Some(slice) = unsafe { slice_backdrop(parent, dis.hwndItem, pf, pw, ph) }
+            {
+                unsafe { blit_frame(dis.hDC, dis.rcItem.left, dis.rcItem.top, &slice) };
             }
             underline_link = state.hovered && !state.disabled;
-            let color = if state.disabled {
-                t.text_disabled
-            } else if state.pressed {
-                t.accent_pressed
-            } else if state.hovered {
-                t.accent_hover
-            } else {
-                t.accent
+            let color = match (state.disabled, state.pressed, state.hovered) {
+                (true, _, _) => t.text_disabled,
+                (_, true, _) => t.accent_pressed,
+                (_, _, true) => t.accent_hover,
+                _ => t.accent,
             };
-            (
-                color,
-                DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS,
-            )
+            (color, left_fmt)
         }
     };
 
@@ -366,26 +445,27 @@ fn is_toggleable(kind: WidgetKind) -> bool {
 }
 
 fn point_inside_client(hwnd: HWND, lparam: LPARAM) -> bool {
-    let x = (lparam.0 & 0xFFFF) as i16 as i32;
-    let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+    let (x, y) = (
+        (lparam.0 & 0xFFFF) as i16 as i32,
+        ((lparam.0 >> 16) & 0xFFFF) as i16 as i32,
+    );
     let mut rc = RECT::default();
-    if unsafe { GetClientRect(hwnd, &mut rc).is_err() } {
-        return false;
+    unsafe {
+        GetClientRect(hwnd, &mut rc).is_ok()
+            && x >= rc.left
+            && x < rc.right
+            && y >= rc.top
+            && y < rc.bottom
     }
-    x >= rc.left && x < rc.right && y >= rc.top && y < rc.bottom
 }
 
-unsafe fn call_prev(
-    prev: WNDPROC,
-    hwnd: HWND,
-    msg: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-) -> LRESULT {
-    if prev.is_some() {
-        unsafe { CallWindowProcW(prev, hwnd, msg, wparam, lparam) }
-    } else {
-        unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+unsafe fn call_prev(prev: WNDPROC, hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    unsafe {
+        if prev.is_some() {
+            CallWindowProcW(prev, hwnd, msg, wp, lp)
+        } else {
+            DefWindowProcW(hwnd, msg, wp, lp)
+        }
     }
 }
 
@@ -440,16 +520,7 @@ unsafe fn widget_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM
             LRESULT(0)
         }
         WM_MOUSEMOVE => {
-            let need_track = unsafe {
-                let vis = &mut *(raw as *mut CtrlVisual);
-                if !vis.hovered {
-                    vis.hovered = true;
-                    true
-                } else {
-                    false
-                }
-            };
-            if need_track {
+            if unsafe { !std::mem::replace(&mut (*(raw as *mut CtrlVisual)).hovered, true) } {
                 let mut tme = TRACKMOUSEEVENT {
                     cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
                     dwFlags: TME_LEAVE,
@@ -463,76 +534,44 @@ unsafe fn widget_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM
             }
             unsafe { call_prev(prev, hwnd, msg, wparam, lparam) }
         }
-        WM_MOUSELEAVE_MSG => {
+        WM_MOUSELEAVE_MSG => unsafe {
+            let vis = &mut *(raw as *mut CtrlVisual);
+            (vis.hovered, vis.pressed) = (false, false);
+            let _ = InvalidateRect(Some(hwnd), None, false);
+            call_prev(prev, hwnd, msg, wparam, lparam)
+        },
+        WM_LBUTTONDBLCLK => unsafe { widget_proc(hwnd, WM_LBUTTONDOWN, wparam, lparam) },
+        WM_LBUTTONDOWN | WM_KEYDOWN if msg == WM_LBUTTONDOWN || wparam.0 == VK_SPACE.0 as usize => unsafe {
+            (*(raw as *mut CtrlVisual)).pressed = true;
+            let _ = InvalidateRect(Some(hwnd), None, false);
+            call_prev(prev, hwnd, msg, wparam, lparam)
+        },
+        WM_LBUTTONUP | WM_KEYUP if msg == WM_LBUTTONUP || wparam.0 == VK_SPACE.0 as usize => {
+            let trigger = msg == WM_KEYUP
+                || (unsafe { GetCapture() == hwnd } && point_inside_client(hwnd, lparam));
             unsafe {
                 let vis = &mut *(raw as *mut CtrlVisual);
-                vis.hovered = false;
-                vis.pressed = false;
-                let _ = InvalidateRect(Some(hwnd), None, false);
-            }
-            unsafe { call_prev(prev, hwnd, msg, wparam, lparam) }
-        }
-        WM_LBUTTONDBLCLK => {
-            // `BUTTON` 默认带 `CS_DBLCLKS`，双击会吞掉第二次 `BN_CLICKED`，转为普通按下确保快速连点开关顺畅。
-            unsafe { widget_proc(hwnd, WM_LBUTTONDOWN, wparam, lparam) }
-        }
-        WM_LBUTTONDOWN => {
-            unsafe {
-                (*(raw as *mut CtrlVisual)).pressed = true;
-                let _ = InvalidateRect(Some(hwnd), None, false);
-            }
-            unsafe { call_prev(prev, hwnd, msg, wparam, lparam) }
-        }
-        WM_LBUTTONUP => {
-            let captured = unsafe { GetCapture() == hwnd };
-            let inside = point_inside_client(hwnd, lparam);
-            unsafe {
-                let vis = &mut *(raw as *mut CtrlVisual);
-                let was_pressed = vis.pressed;
-                vis.pressed = false;
-                if was_pressed && captured && inside && is_toggleable(vis.kind) {
+                if std::mem::replace(&mut vis.pressed, false) && trigger && is_toggleable(vis.kind)
+                {
                     vis.checked = !vis.checked;
                 }
                 let _ = InvalidateRect(Some(hwnd), None, false);
+                call_prev(prev, hwnd, msg, wparam, lparam)
             }
-            unsafe { call_prev(prev, hwnd, msg, wparam, lparam) }
         }
-        WM_KEYDOWN if wparam.0 == VK_SPACE.0 as usize => {
-            unsafe {
-                (*(raw as *mut CtrlVisual)).pressed = true;
-                let _ = InvalidateRect(Some(hwnd), None, false);
-            }
-            unsafe { call_prev(prev, hwnd, msg, wparam, lparam) }
-        }
-        WM_KEYUP if wparam.0 == VK_SPACE.0 as usize => {
-            unsafe {
-                let vis = &mut *(raw as *mut CtrlVisual);
-                let was_pressed = vis.pressed;
-                vis.pressed = false;
-                if was_pressed && is_toggleable(vis.kind) {
-                    vis.checked = !vis.checked;
-                }
-                let _ = InvalidateRect(Some(hwnd), None, false);
-            }
-            unsafe { call_prev(prev, hwnd, msg, wparam, lparam) }
-        }
-        WM_CAPTURECHANGED | WM_CANCELMODE => {
-            unsafe {
-                (*(raw as *mut CtrlVisual)).pressed = false;
-                let _ = InvalidateRect(Some(hwnd), None, false);
-            }
-            unsafe { call_prev(prev, hwnd, msg, wparam, lparam) }
-        }
-        WM_ENABLE | WM_SETFOCUS | WM_KILLFOCUS | WM_SETTEXT | WM_SETFONT => {
+        WM_CAPTURECHANGED | WM_CANCELMODE => unsafe {
+            (*(raw as *mut CtrlVisual)).pressed = false;
+            let _ = InvalidateRect(Some(hwnd), None, false);
+            call_prev(prev, hwnd, msg, wparam, lparam)
+        },
+        WM_ENABLE | WM_SETFOCUS | WM_KILLFOCUS | WM_SETTEXT | WM_SETFONT => unsafe {
             if msg == WM_KILLFOCUS {
-                unsafe { (*(raw as *mut CtrlVisual)).pressed = false };
+                (*(raw as *mut CtrlVisual)).pressed = false;
             }
-            let r = unsafe { call_prev(prev, hwnd, msg, wparam, lparam) };
-            unsafe {
-                let _ = InvalidateRect(Some(hwnd), None, false);
-            }
+            let r = call_prev(prev, hwnd, msg, wparam, lparam);
+            let _ = InvalidateRect(Some(hwnd), None, false);
             r
-        }
+        },
         _ => unsafe { call_prev(prev, hwnd, msg, wparam, lparam) },
     }
 }
