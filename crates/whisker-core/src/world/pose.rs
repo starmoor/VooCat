@@ -133,6 +133,8 @@ impl World {
                 }
                 CoverPhase::Lowering | CoverPhase::Off => {}
             }
+        } else {
+            self.apply_expression(&mut pose);
         }
         pose
     }

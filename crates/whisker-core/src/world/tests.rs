@@ -10,6 +10,8 @@ mod circadian;
 #[cfg(test)]
 mod debug_edit;
 #[cfg(test)]
+mod expression;
+#[cfg(test)]
 mod fuzz;
 #[cfg(test)]
 mod gaze;
