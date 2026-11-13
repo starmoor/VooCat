@@ -422,6 +422,8 @@ impl App {
     }
 
     fn tool_set_reminder_outcome(&mut self, args: &serde_json::Value) -> (bool, String) {
+        use crate::runtime::worker::{ReminderDraft, ReminderDraftSchedule};
+
         let Some(text) = args
             .get("text")
             .and_then(serde_json::Value::as_str)
@@ -440,34 +442,80 @@ impl App {
                 ),
             );
         }
-        let Some(minutes) = args
-            .get("every_minutes")
-            .and_then(serde_json::Value::as_u64)
-            .filter(|m| (1..=60 * 24).contains(m))
-        else {
-            return (false, "every_minutes 要在 1 到 1440 之间".into());
-        };
-        let clock = |key: &str| -> Result<Option<u32>, String> {
-            match args.get(key).and_then(serde_json::Value::as_str) {
-                None => Ok(None),
-                Some(text) => crate::reminders::parse_clock(text)
-                    .map(Some)
-                    .ok_or_else(|| format!("{key} 不是 9:00 这样的时间")),
+
+        let has = |k: &str| args.get(k).is_some_and(|v| !v.is_null());
+        let (has_in, has_daily, has_every) =
+            (has("in_minutes"), has("daily_at"), has("every_minutes"));
+        let has_window = has("from") || has("to");
+        if usize::from(has_in) + usize::from(has_daily) + usize::from(has_every) > 1 {
+            return (
+                false,
+                "in_minutes、daily_at、every_minutes 只能三选一".into(),
+            );
+        }
+
+        let schedule = if has_in {
+            if has_window {
+                return (false, "单次提醒不能同时设 from/to 时段".into());
+            }
+            let Some(mins) = args
+                .get("in_minutes")
+                .and_then(serde_json::Value::as_u64)
+                .filter(|m| (1..=60 * 24).contains(m))
+            else {
+                return (false, "in_minutes 要在 1 到 1440 之间".into());
+            };
+            let at_unix_ms = self.clock.unix().0.saturating_add(mins * 60_000);
+            let target_secs = ((u64::from(self.local_now().0) + mins * 60) % 86_400) as u32;
+            ReminderDraftSchedule::Once {
+                label: crate::reminders::format_clock(target_secs),
+                at_unix_ms,
+            }
+        } else if has_daily {
+            if has_window {
+                return (false, "每天定点提醒不能同时设 from/to 时段".into());
+            }
+            let Some(secs) = args
+                .get("daily_at")
+                .and_then(serde_json::Value::as_str)
+                .and_then(crate::reminders::parse_clock)
+            else {
+                return (false, "daily_at 不是 09:30 这样的时间".into());
+            };
+            ReminderDraftSchedule::Daily {
+                at_hhmm: crate::reminders::format_clock(secs),
+            }
+        } else {
+            let Some(minutes) = args
+                .get("every_minutes")
+                .and_then(serde_json::Value::as_u64)
+                .filter(|m| (1..=60 * 24).contains(m))
+            else {
+                return (false, "every_minutes 要在 1 到 1440 之间".into());
+            };
+            let clock = |key: &str| -> Result<Option<u32>, String> {
+                match args.get(key).and_then(serde_json::Value::as_str) {
+                    None => Ok(None),
+                    Some(raw) => crate::reminders::parse_clock(raw)
+                        .map(Some)
+                        .ok_or_else(|| format!("{key} 不是 9:00 这样的时间")),
+                }
+            };
+            let (from, to) = match (clock("from"), clock("to")) {
+                (Ok(f), Ok(t)) if f.is_some() == t.is_some() => (f, t),
+                (Err(m), _) | (_, Err(m)) => return (false, m),
+                _ => return (false, "from 与 to 要一起给，形如 9:00".into()),
+            };
+            ReminderDraftSchedule::Interval {
+                every_minutes: minutes,
+                from,
+                to,
             }
         };
-        let (from, to) = match (clock("from"), clock("to")) {
-            (Ok(f), Ok(t)) if f.is_some() == t.is_some() => (f, t),
-            (Err(m), _) | (_, Err(m)) => return (false, m),
-            _ => return (false, "from 与 to 要一起给，形如 9:00".into()),
-        };
+
         // 读、改、写都在锁里，与命令行 reminder add 排队，谁也不盖掉谁。编号由 fresh_id 在锁里
         // 看着盘上的表来定：等锁最多 3 秒，放到后台线程，写好了 `poll_worker` 收尾。
-        let draft = crate::runtime::worker::ReminderDraft {
-            text,
-            every_minutes: minutes,
-            from,
-            to,
-        };
+        let draft = ReminderDraft { text, schedule };
         match self.worker.as_ref() {
             Some(worker) if worker.add_reminder(self.reminders_path.clone(), draft) => {
                 (true, "提醒在后台写，写好了会重读提醒表".into())

@@ -293,6 +293,29 @@ fn tool_schema_is_well_formed() {
             }
         }
     }
+    // set_reminder 支持 in_minutes / daily_at / every_minutes 三选一，仅 text 必填。
+    let rem_schema = tools
+        .iter()
+        .find(|t| t.function.name == "set_reminder")
+        .unwrap()
+        .function
+        .parameters
+        .as_ref()
+        .unwrap();
+    for key in [
+        "text",
+        "in_minutes",
+        "daily_at",
+        "every_minutes",
+        "from",
+        "to",
+    ] {
+        assert!(
+            rem_schema["properties"].get(key).is_some(),
+            "缺少属性 {key}"
+        );
+    }
+    assert_eq!(rem_schema["required"], serde_json::json!(["text"]));
     // 整份清单能序列化成请求体。
     serde_json::to_string(&tools).unwrap();
 }
