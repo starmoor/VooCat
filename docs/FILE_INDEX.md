@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 80 | 28261 | `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 116 | 41789 | `lib.rs` |
+| `voocat` | `crates/voocat/src/` | 84 | 29023 | `main.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 117 | 42311 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 8 | 2545 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 23 | 7127 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 11 | 2000 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 45 | 14554 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 36 | 12565 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 12 | 3473 | `main.rs` |
-| **合计** | - | **331** | **112314** | - |
+| **合计** | - | **336** | **113598** | - |
 
 ## 源码索引
 
-### voocat（80 个文件，28261 行）
+### voocat（84 个文件，29023 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -27,8 +27,10 @@
 |---|---|---:|
 | `main.rs` | 产品入口：解析子命令、初始化目录与日志，然后把活交给各 whisker crate。业务不写在这里。 | 34 |
 | `builtin.rs` | 内置 mod：跟着 exe 一起发的默认内容。用户可以用同 id 的 mod 盖掉，也可以用 `voocat mod disable` 停掉。 | 31 |
-| `cli.rs` | 子命令解析与分发。手写而不用 clap：命令很少，省依赖，AI 也能一眼看完。 | 600 |
-| `cli/tests.rs` | 命令行子命令解析、选项校验与退出码约定单元测试。 | 569 |
+| `cli.rs` | 子命令解析与分发。手写而不用 clap：命令很少，省依赖，AI 也能一眼看完。 | 450 |
+| `cli/help.rs` | `voocat help` 输出的命令行帮助文本。 | 72 |
+| `cli/opts.rs` | 轻量命令行选项解析器：支持 `--key value` 与 `--flag`，不依赖外部参数解析库。 | 88 |
+| `cli/tests.rs` | 命令行子命令解析、选项校验与退出码约定单元测试。 | 573 |
 | `commands/mod.rs` | 子命令实现。每个命令一个文件，对外只有 `run`。 | 27 |
 | `commands/bench.rs` | bench：headless 性能剖析与 24 小时模拟稳定性压测。 | 561 |
 | `commands/control.rs` | status、stop、shot、frame 与 sim-*：命令行通过控制通道和运行中的实例对话。sim-* 是测试用的注入。协议见 `runtime::control`。 | 578 |
@@ -59,10 +61,12 @@
 | `reminders.rs` | 手动定时提醒：存成 JSON。命令行与实例里的大模型都会改它，改动一律在跨进程锁里读、改、写，不互相盖。 | 393 |
 | `reminders/tests.rs` | 手动定时提醒解析、格式化、上限约束与跨进程原子读写单元测试。 | 302 |
 | `runtime/mod.rs` | 实例运行时：主循环。窗口消息、控制通道、节拍翻成 Event 喂给内核，Effect 交给平台执行。 | 335 |
-| `runtime/brain.rs` | 脑子：把现状交给大模型，决定说什么、做什么，并把结果经 channel 交回主循环。 | 589 |
+| `runtime/brain.rs` | 脑子：把现状交给大模型，决定说什么、做什么，并把结果经 channel 交回主循环。 | 564 |
 | `runtime/brain/lane_tests.rs` | 双泳道单线程 panic 隔离与 `pending` 清理回归测试。 | 151 |
-| `runtime/brain/tests.rs` | 脑子的单元测试：记忆、同类只排一件、死了的工作线程、请求里带着什么、换下来的工具表、话的整理、聊天历史。 | 574 |
-| `runtime/brain/tools.rs` | 猫自带的大模型内置工具清单定义。 | 66 |
+| `runtime/brain/memory.rs` | 长期记忆（`ID-09`）：分级权重（核心事实 / 普通记录 / 周期摘要）、自动压缩合并与向后兼容读写。 | 400 |
+| `runtime/brain/memory_tests.rs` | 长期记忆分级权重、自动压缩与向后兼容读写单元测试（`ID-09`）。 | 167 |
+| `runtime/brain/tests.rs` | 脑子的单元测试：记忆、同类只排一件、死了的工作线程、请求里带着什么、换下来的工具表、话的整理、聊天历史。 | 597 |
+| `runtime/brain/tools.rs` | 猫自带的大模型内置工具清单定义。 | 68 |
 | `runtime/brain/trace.rs` | 大模型发言请求与响应的日志格式化与凭据脱敏辅助。 | 539 |
 | `runtime/context.rs` | 提示词：把猫的身份、现状与刚发生的事整理成给大模型的话。只做文字，不发请求。 | 499 |
 | `runtime/control.rs` | 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。 | 593 |
@@ -71,8 +75,8 @@
 | `runtime/control/terrain.rs` | 脱敏桌面地形快照导出（`dump-terrain`）：白名单裁剪窗口字段并确保控制回复不超单行帧上限。 | 305 |
 | `runtime/control/tests.rs` | 控制协议解析与分发的单元测试。 | 359 |
 | `runtime/driver.rs` | 驱动：窗口事件翻成内核事件，内核效果交给平台执行。运行时的“手脚”。 | 599 |
-| `runtime/driver/brain_io.rs` | 运行时大模型回包处理、工具调用与后台工作线程轮询方法。 | 540 |
-| `runtime/driver/brain_io_tests.rs` | 运行时大模型回包处理、快捷聊天门控与日志脱敏单元测试。 | 521 |
+| `runtime/driver/brain_io.rs` | 运行时大模型回包处理、工具调用与后台工作线程轮询方法。 | 588 |
+| `runtime/driver/brain_io_tests.rs` | 运行时大模型回包处理、快捷聊天门控与日志脱敏单元测试。 | 598 |
 | `runtime/driver/debug.rs` | 运行时调试面板的快照组装、4Hz 推送与双向编辑/动作触发轮询。 | 414 |
 | `runtime/driver/layout.rs` | 运行时显示器热插拔重排、档案读写与提醒重载驱动方法。 | 173 |
 | `runtime/driver/onboard.rs` | 运行时首次开箱输入窗轮询、提交与状态同步方法。 | 190 |
@@ -100,19 +104,19 @@
 | `runtime/tests/terrain.rs` | 运行时窗口地形与跳跃感知测试：双速事件顺序、密码框抢占与快通道降级（复查与穿透见 `terrain_recheck`）。 | 434 |
 | `runtime/tests/terrain_control.rs` | 运行时窗口地形控制与状态测试：`sim-windows`/`sim-jump` 解析校验、平台上限、状态字段与热重载。 | 585 |
 | `runtime/tests/terrain_recheck.rs` | 运行时窗口地形复查与命中测试：`terrain_recheck`、单调时钟同步与窗后阴影点击穿透。 | 181 |
-| `runtime/worker.rs` | 后台线程：会等锁的小事与网络探活放到这里做，主循环不等。结果经 channel 回主循环，由它决定怎么收尾。 | 152 |
+| `runtime/worker.rs` | 后台线程：会等锁的小事与网络探活放到这里做，主循环不等。结果经 channel 回主循环，由它决定怎么收尾。 | 208 |
 | `settings.rs` | 应用设置持久化与设置面板变更应用：`<数据根>/config/settings.toml`。 | 593 |
 | `settings/tests.rs` | 应用设置持久化、默认值回退、损坏隔离与 `apply_patch` 字段保留单元测试。 | 404 |
 | `usage_log.rs` | 使用记录的落盘与读回：按天一个 JSONL 文件，每行一个焦点时段。只有传感器中枢往里写。 | 326 |
 | `usage_summary.rs` | 每日使用回顾小结：按类目聚合焦点时段、产出克制自然的猫味规则小结，并提供脱敏后的 LLM 事实摘要。 | 501 |
 
-### whisker-core（116 个文件，41789 行）
+### whisker-core（117 个文件，42311 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
 | 文件 | 职责 | 行数 |
 |---|---|---:|
-| `lib.rs` | 引擎内核：事件/效果、几何、姿态、2D 骨骼、舞台道具、动画、行为、地形、注视、开箱、数值、情绪、心思、感知、软件分类、世界状态机与基础约定。 | 41 |
+| `lib.rs` | 引擎内核：事件/效果、几何、姿态、2D 骨骼、舞台道具、动画、行为、地形、注视、开箱、数值、情绪、心思、感知、软件分类、番茄钟、世界状态机与基础约定。 | 42 |
 | `affect.rs` | 三元非对称瞬时情绪：维护 `joy` / `fear` / `anger` 三通道的冲抵互斥与指数衰减。 | 182 |
 | `anim.rs` | 动画状态：呼吸、眨眼时间表、视线与朝向。走动、追逐这类动作在 behavior.rs，这里只管与行为无关的那一层。 | 311 |
 | `apps.rs` | 软件分类：可执行文件名与窗口标题到类目的规则表。只认进程名和标题关键词，不做猜测。 | 267 |
@@ -177,6 +181,7 @@
 | `paths.rs` | 目录约定与数据根目录解析。按 `VOOCAT_HOME`、程序旁指针文件 `data-dir.txt`、程序旁 `data/` 与旧用户目录的顺序定位。 | 553 |
 | `perceive.rs` | 感知状态机：把传感器事件攒成“现在是什么情况”。光标、输入活跃度、焦点时段、在场状态、电源。 | 550 |
 | `perceive/tests.rs` | 感知状态机：把传感器事件攒成“现在是什么情况”的单元测试。 | 477 |
+| `pomodoro.rs` | 番茄钟陪伴模式纯内核状态机：单调时钟驱动、零外部依赖、零 OS 调用。 | 521 |
 | `pose.rs` | Pose：猫的全部可动参数。动画就是随时间改这些数，画法只读它们。 | 554 |
 | `pose/variants.rs` | `ID-40` / `ID-39` 高频动作的第二姿态变体采样（纯姿态层，供预览与后续随机变体池复用）。 | 355 |
 | `rig.rs` | 2D 主动布娃娃骨骼系统（Active Ragdoll）与惯性融合混合器，含 2-Bone IK 四肢与弹簧过渡。 | 407 |
