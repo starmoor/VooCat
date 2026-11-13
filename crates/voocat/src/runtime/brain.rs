@@ -1,7 +1,7 @@
 //! 脑子：把现状交给大模型，决定说什么、做什么，并把结果经 channel 交回主循环。
 //! 工具就是猫的能力清单：猫自带一份，mod 登记的由运行时同步进来，大模型自动就会用。
 //! 没配大模型时运行时不会创建它。请求在工作线程里发，主循环从不为网络等待。
-//! 子模块导航：内置工具清单 `tools`、日志格式化与脱敏 `trace`、单元测试 `tests`。
+//! 子模块导航：长期记忆 `memory`、内置工具清单 `tools`、日志格式化与脱敏 `trace`、单元测试 `tests`。
 
 use std::{
     collections::VecDeque,
@@ -10,27 +10,22 @@ use std::{
     thread,
     time::Instant,
 };
-
-// 记忆条数的上限在档案那边定，写入与读回共用一套。
-use crate::profile::MAX_MEMORY_NOTES;
 use whisker_core::{mind::Reason, time::LocalTime, world::World};
 use whisker_llm::{ChatOutcome, Client, Message, Provider, StreamEvent, ToolDef, client::LlmError};
+
+#[cfg(test)]
+use crate::profile::MAX_MEMORY_NOTES;
 
 use super::context::{self, Persona};
 use whisker_mod::PersonaExtra;
 
+mod memory;
 mod tools;
 mod trace;
 
+pub use memory::Memory;
 pub use tools::tool_defs;
 pub(super) use trace::BrainLog;
-
-/// 关于主人的长期记忆，存进实例档案。
-#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
-pub struct Memory {
-    #[serde(default)]
-    pub notes: Vec<String>,
-}
 
 /// 聊天历史最多留这么多条，主人一句、猫一句各算一条。
 const HISTORY_CAP: usize = 12;
@@ -73,28 +68,6 @@ pub fn clean_speech(raw: &str) -> String {
         text = text[first.len_utf8()..text.len() - last.len_utf8()].trim();
     }
     crate::reminders::clean_text(text)
-}
-
-impl Memory {
-    pub fn remember(&mut self, note: &str) {
-        let Some(note) = crate::profile::clean_memory_note(note) else {
-            return;
-        };
-        if self.notes.contains(&note) {
-            return;
-        }
-        if self.notes.len() >= MAX_MEMORY_NOTES {
-            self.notes.remove(0);
-        }
-        self.notes.push(note);
-    }
-
-    /// 删掉所有含这个词组的记忆。返回删没删到。
-    pub fn forget(&mut self, needle: &str) -> bool {
-        let before = self.notes.len();
-        self.notes.retain(|n| !n.contains(needle));
-        self.notes.len() != before
-    }
 }
 
 /// 一次提问。
@@ -585,5 +558,7 @@ pub(super) fn sanitize_log(brain: Option<&Brain>, raw: &str, cap: usize) -> Stri
 
 #[cfg(test)]
 mod lane_tests;
+#[cfg(test)]
+mod memory_tests;
 #[cfg(test)]
 mod tests;
