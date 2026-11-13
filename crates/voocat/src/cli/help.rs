@@ -58,6 +58,7 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   pomodoro skip       跳过当前专注或休息阶段 [--id 实例]
   pomodoro stop       停止当前番茄钟 [--id 实例]
   pomodoro status     查看当前番茄钟状态 [--id 实例]
+  replay <file|->     离线确定性回放脱敏 NDJSON 事件流，[--steps N] [--no-check] | --sample <out.ndjson>
   render              headless 把猫画成 PNG，用来验渲染；--pose 姿态名 [--frames 1..12] [--t 秒] [--breed 品种] [--age-months 月龄] [--weight 肥胖值]；
                       --say 文字 [--bubble-kind passive|interactive|ack] 画带气泡整窗；--peek-clip left|right[:hide|shadow] 或 --occluder x,y,w,h[:hide|shadow]；
                       --prop package|tag|waves 画开箱道具，--name 铭牌上刻的字

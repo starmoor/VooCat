@@ -147,6 +147,14 @@ fn exit_codes_follow_the_contract() {
         &["pomodoro", "start", "--focus", "0", "--break", "5"],
         &["pomodoro", "start", "--focus", "200", "--break", "5"],
         &["pomodoro", "pause", "--preset", "25/5"],
+        &["replay"],
+        &["replay", "--sample"],
+        &["replay", "--sample", ""],
+        &["replay", "a.ndjson", "--sample", "b.ndjson"],
+        &["replay", "--sample", "b.ndjson", "--steps", "5"],
+        &["replay", "--sample", "b.ndjson", "--no-check"],
+        &["replay", "a.ndjson", "--steps", "abc"],
+        &["replay", "a.ndjson", "--nope"],
     ];
     // mod 的三个子命令：check 要给目录，list 与 reload 不收位置参数；sim-tool 要给名字。
     let mod_usage_errors: &[&[&str]] = &[
