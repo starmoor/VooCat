@@ -52,6 +52,12 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   instance list       列出已知与运行中的宠物实例
   instance start      拉起新实例，不给 --id 时自动分配下一个 cat-N
   instance stop       停止指定实例：--id 实例名
+  pomodoro start      开启番茄钟，默认 25/5；可选 --preset 25/5|50/10 或 --focus 分钟 --break 分钟 [--id 实例]
+  pomodoro pause      暂停当前番茄钟 [--id 实例]
+  pomodoro resume     恢复已暂停的番茄钟 [--id 实例]
+  pomodoro skip       跳过当前专注或休息阶段 [--id 实例]
+  pomodoro stop       停止当前番茄钟 [--id 实例]
+  pomodoro status     查看当前番茄钟状态 [--id 实例]
   render              headless 把猫画成 PNG，用来验渲染；--pose 姿态名 [--frames 1..12] [--t 秒] [--breed 品种] [--age-months 月龄] [--weight 肥胖值]；
                       --say 文字 [--bubble-kind passive|interactive|ack] 画带气泡整窗；--peek-clip left|right[:hide|shadow] 或 --occluder x,y,w,h[:hide|shadow]；
                       --prop package|tag|waves 画开箱道具，--name 铭牌上刻的字

@@ -334,6 +334,7 @@ pub(in crate::runtime) fn parse(line: &str) -> Result<Control, String> {
             };
             Ok(Control::SimMicro { id, variant })
         }
+        "pomodoro" => super::pomodoro::parse(&value),
         other => Err(format!("未知命令 {other:?}")),
     }
 }

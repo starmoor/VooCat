@@ -277,6 +277,7 @@ fn every_control_cmd_arm_round_trips_through_parse() {
         ("sim-text", r#"{"cmd":"sim-text","focus":true}"#),
         ("sim-call", r#"{"cmd":"sim-call","skip":true}"#),
         ("sim-micro", r#"{"cmd":"sim-micro","id":"ear_twitch"}"#),
+        ("pomodoro", r#"{"cmd":"pomodoro","action":"status"}"#),
     ];
 
     let src = include_str!("parse.rs");
@@ -356,4 +357,102 @@ fn sim_say_parses_and_applies_bubble_kind() {
     );
     app.world.dismiss_bubble();
     assert_eq!(app.world.speech_bubble(later), None);
+}
+
+#[test]
+fn pomodoro_control_contract_and_status_json_fields() {
+    use whisker_core::pomodoro::PomodoroConfig;
+
+    assert!(matches!(
+        parse(r#"{"cmd":"pomodoro","action":"start"}"#),
+        Ok(Control::Pomodoro(pomodoro::PomodoroAction::Start(
+            PomodoroConfig {
+                focus_mins: 25,
+                break_mins: 5,
+            }
+        )))
+    ));
+    assert!(matches!(
+        parse(r#"{"cmd":"pomodoro","action":"start","preset":"50/10"}"#),
+        Ok(Control::Pomodoro(pomodoro::PomodoroAction::Start(
+            PomodoroConfig {
+                focus_mins: 50,
+                break_mins: 10,
+            }
+        )))
+    ));
+    assert!(matches!(
+        parse(r#"{"cmd":"pomodoro","action":"start","focus_mins":15,"break_mins":3}"#),
+        Ok(Control::Pomodoro(pomodoro::PomodoroAction::Start(
+            PomodoroConfig {
+                focus_mins: 15,
+                break_mins: 3,
+            }
+        )))
+    ));
+    assert!(
+        parse(
+            r#"{"cmd":"pomodoro","action":"start","preset":"25/5","focus_mins":15,"break_mins":3}"#
+        )
+        .unwrap_err()
+        .contains("同时指定")
+    );
+    assert!(
+        parse(r#"{"cmd":"pomodoro","action":"start","focus_mins":15}"#)
+            .unwrap_err()
+            .contains("同时提供")
+    );
+    assert!(
+        parse(r#"{"cmd":"pomodoro","action":"start","preset":"99/9"}"#)
+            .unwrap_err()
+            .contains("25/5")
+    );
+    assert!(
+        parse(r#"{"cmd":"pomodoro","action":"bogus"}"#)
+            .unwrap_err()
+            .contains("不认识")
+    );
+
+    let (mut app, _rx) = app(monitors(), Point::new(0, 0), None);
+    let idle_status = handle(&mut app, Control::Status);
+    assert_eq!(idle_status["pomodoro"]["phase"], "idle");
+    assert_eq!(idle_status["pomodoro"]["paused"], false);
+    assert_eq!(idle_status["pomodoro"]["cycle"], 0);
+    assert_eq!(idle_status["pomodoro"]["completed_cycles"], 0);
+    assert_eq!(idle_status["pomodoro"]["remaining_ms"], 0);
+    assert_eq!(idle_status["pomodoro"]["remaining_label"], "00:00");
+    assert_eq!(idle_status["pomodoro"]["quiet_focus"], false);
+
+    let started = handle(
+        &mut app,
+        Control::Pomodoro(pomodoro::PomodoroAction::Start(PomodoroConfig::new(25, 5))),
+    );
+    assert_eq!(started["ok"], true, "{started}");
+    assert_eq!(started["pomodoro"]["phase"], "focus");
+    assert_eq!(started["pomodoro"]["cycle"], 1);
+    assert_eq!(started["pomodoro"]["remaining_label"], "25:00");
+    assert_eq!(started["pomodoro"]["quiet_focus"], true);
+
+    let paused = handle(&mut app, Control::Pomodoro(pomodoro::PomodoroAction::Pause));
+    assert_eq!(paused["pomodoro"]["paused"], true);
+    assert_eq!(paused["pomodoro"]["quiet_focus"], false);
+
+    let resumed = handle(
+        &mut app,
+        Control::Pomodoro(pomodoro::PomodoroAction::Resume),
+    );
+    assert_eq!(resumed["pomodoro"]["paused"], false);
+    assert_eq!(resumed["pomodoro"]["quiet_focus"], true);
+
+    let skipped = handle(&mut app, Control::Pomodoro(pomodoro::PomodoroAction::Skip));
+    assert_eq!(skipped["pomodoro"]["phase"], "break");
+    assert_eq!(skipped["pomodoro"]["quiet_focus"], false);
+
+    let status_during_break = handle(&mut app, Control::Status);
+    assert_eq!(status_during_break["pomodoro"]["phase"], "break");
+    assert_eq!(status_during_break["pomodoro"]["remaining_label"], "05:00");
+
+    let stopped = handle(&mut app, Control::Pomodoro(pomodoro::PomodoroAction::Stop));
+    assert_eq!(stopped["pomodoro"]["phase"], "idle");
+    assert_eq!(stopped["pomodoro"]["quiet_focus"], false);
 }

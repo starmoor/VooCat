@@ -135,6 +135,18 @@ fn exit_codes_follow_the_contract() {
         &["usage", "--summary", "--days", "99"],
         &["usage", "--date", "not-a-date"],
         &["usage", "--nope"],
+        &["pomodoro"],
+        &["pomodoro", "nope"],
+        &["pomodoro", "start", "--preset", "15/3"],
+        &[
+            "pomodoro", "start", "--preset", "25/5", "--focus", "20", "--break", "5",
+        ],
+        &["pomodoro", "start", "--preset", "50/10", "--focus", "20"],
+        &["pomodoro", "start", "--focus", "20"],
+        &["pomodoro", "start", "--break", "5"],
+        &["pomodoro", "start", "--focus", "0", "--break", "5"],
+        &["pomodoro", "start", "--focus", "200", "--break", "5"],
+        &["pomodoro", "pause", "--preset", "25/5"],
     ];
     // mod 的三个子命令：check 要给目录，list 与 reload 不收位置参数；sim-tool 要给名字。
     let mod_usage_errors: &[&[&str]] = &[

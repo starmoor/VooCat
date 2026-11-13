@@ -1,7 +1,7 @@
 //! 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。
 //! 请求形如 `{"cmd":"status"}`，回复一律带 `ok`，失败时带 `error`。
 //! `sim-` 开头的命令是测试用的注入入口，往后的事件回放测试也从这里进。
-//! 子模块导航：命令解析 `parse`、截屏与抓帧 `capture`、地形快照导出 `terrain`。
+//! 子模块导航：命令解析 `parse`、截屏与抓帧 `capture`、地形快照导出 `terrain`、番茄钟控制 `pomodoro`。
 
 use std::path::PathBuf;
 
@@ -19,6 +19,7 @@ use super::App;
 
 mod capture;
 mod parse;
+mod pomodoro;
 mod terrain;
 #[cfg(test)]
 mod tests;
@@ -161,6 +162,8 @@ pub(super) enum Control {
         id: whisker_core::behavior::MicroId,
         variant: Option<u8>,
     },
+    /// 番茄钟陪伴模式控制与查询。
+    Pomodoro(pomodoro::PomodoroAction),
 }
 
 /// 同伴位置管道注入条目的上限，防止恶意或异常重复 ping 无限增长。
@@ -199,7 +202,7 @@ fn onboard_reply(app: &mut App) -> Value {
 
 pub(super) fn handle(app: &mut App, control: Control) -> Value {
     match control {
-        Control::Status => super::status::status(app),
+        Control::Status => pomodoro::status_with_pomodoro(app),
         Control::Stop { reason } => stop(app, &reason),
         Control::Shot { path, padding } => shot(app, path, padding),
         Control::Frame { path } => frame(app, path),
@@ -577,6 +580,7 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
             Ok(()) => json!({"ok": true, "micro": id.as_str()}),
             Err(msg) => error(msg),
         },
+        Control::Pomodoro(action) => pomodoro::handle(app, action),
     }
 }
 

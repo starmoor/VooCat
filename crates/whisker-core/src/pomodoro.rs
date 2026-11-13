@@ -94,6 +94,26 @@ pub enum PomodoroPhase {
     Break,
 }
 
+impl PomodoroPhase {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Idle => "idle",
+            Self::Focus => "focus",
+            Self::Break => "break",
+        }
+    }
+}
+
+/// 驱动内核番茄钟状态机的控制命令。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PomodoroCommand {
+    Start(PomodoroConfig),
+    Pause,
+    Resume,
+    Skip,
+    Stop,
+}
+
 /// 状态机对外发出的阶段迁移事件。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PomodoroEvent {

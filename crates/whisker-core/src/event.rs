@@ -140,6 +140,8 @@ pub enum Event {
     },
     /// 用户点击常驻提醒气泡上的确认按钮，立即收起当前气泡。
     BubbleAck,
+    /// 番茄钟控制命令（开始、暂停、恢复、跳过、停止）。
+    Pomodoro(crate::pomodoro::PomodoroCommand),
 }
 
 /// 同一桌面上的另一只猫，由运行时在场广播或管道通知送进内核。
