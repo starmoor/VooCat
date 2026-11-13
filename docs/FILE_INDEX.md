@@ -7,7 +7,7 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 86 | 29429 | `main.rs` |
+| `voocat` | `crates/voocat/src/` | 90 | 30479 | `main.rs` |
 | `whisker-core` | `crates/whisker-core/src/` | 119 | 42676 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 8 | 2545 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 26 | 8063 | `lib.rs` |
@@ -15,22 +15,22 @@
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 45 | 14554 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 36 | 12565 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 12 | 3473 | `main.rs` |
-| **合计** | - | **343** | **115305** | - |
+| **合计** | - | **347** | **116355** | - |
 
 ## 源码索引
 
-### voocat（86 个文件，29429 行）
+### voocat（90 个文件，30479 行）
 
 > 路径前缀：`crates/voocat/src/`
 
 | 文件 | 职责 | 行数 |
 |---|---|---:|
-| `main.rs` | 产品入口：解析子命令、初始化目录与日志，然后把活交给各 whisker crate。业务不写在这里。 | 34 |
+| `main.rs` | 产品入口：解析子命令、初始化目录与日志，然后把活交给各 whisker crate。业务不写在这里。 | 35 |
 | `builtin.rs` | 内置 mod：跟着 exe 一起发的默认内容。用户可以用同 id 的 mod 盖掉，也可以用 `voocat mod disable` 停掉。 | 31 |
-| `cli.rs` | 子命令解析与分发。手写而不用 clap：命令很少，省依赖，AI 也能一眼看完。 | 486 |
-| `cli/help.rs` | `voocat help` 输出的命令行帮助文本。 | 78 |
+| `cli.rs` | 子命令解析与分发。手写而不用 clap：命令很少，省依赖，AI 也能一眼看完。 | 496 |
+| `cli/help.rs` | `voocat help` 输出的命令行帮助文本。 | 79 |
 | `cli/opts.rs` | 轻量命令行选项解析器：支持 `--key value` 与 `--flag`，不依赖外部参数解析库。 | 88 |
-| `cli/tests.rs` | 命令行子命令解析、选项校验与退出码约定单元测试。 | 585 |
+| `cli/tests.rs` | 命令行子命令解析、选项校验与退出码约定单元测试。 | 593 |
 | `commands/mod.rs` | 子命令实现。每个命令一个文件，对外只有 `run`。 | 27 |
 | `commands/bench.rs` | bench：headless 性能剖析与 24 小时模拟稳定性压测。 | 561 |
 | `commands/control.rs` | status、stop、shot、frame、pomodoro 与 sim-*：命令行通过控制通道和运行中的实例对话。sim-* 是测试用的注入。协议见 `runtime::control`。 | 583 |
@@ -61,6 +61,10 @@
 | `profile.rs` | 实例档案：每个实例自己的数值、性格、年龄、品种、位置与心思进度，存成 JSON。启动时读，运行中定期写。 | 345 |
 | `reminders.rs` | 手动定时提醒：存成 JSON。命令行与实例里的大模型都会改它，改动一律在跨进程锁里读、改、写，不互相盖。 | 393 |
 | `reminders/tests.rs` | 手动定时提醒解析、格式化、上限约束与跨进程原子读写单元测试。 | 302 |
+| `replay.rs` | 确定性事件录制格式与离线回放引擎，全部序列化 DTO 驻留 `voocat` 以守住内核零依赖。 | 85 |
+| `replay/dto.rs` | 脱敏 NDJSON 事件录制格式 DTO、受限写出器与内置多场景示例生成器。 | 326 |
+| `replay/runner.rs` | 确定性离线回放执行器与核心不变量校验器。 | 467 |
+| `replay/tests.rs` | `voocat replay` 脱敏录制、确定性回放、隐私门控与异常输入单元测试。 | 152 |
 | `runtime/mod.rs` | 实例运行时：主循环。窗口消息、控制通道、节拍翻成 Event 喂给内核，Effect 交给平台执行。 | 335 |
 | `runtime/brain.rs` | 脑子：把现状交给大模型，决定说什么、做什么，并把结果经 channel 交回主循环。 | 564 |
 | `runtime/brain/lane_tests.rs` | 双泳道单线程 panic 隔离与 `pending` 清理回归测试。 | 151 |
