@@ -152,6 +152,28 @@ fn render_cartoon_button_frame(
     Some(frame)
 }
 
+/// 查询已挂载 `BS_OWNERDRAW` 控件绑定的父表面语义底色（用于 `WM_CTLCOLORBTN` 对齐卡片或底板）。
+pub(crate) unsafe fn surface_role(hwnd: HWND) -> Option<SurfaceRole> {
+    if hwnd.is_invalid() {
+        return None;
+    }
+    let target = widget_proc as *const () as isize;
+    // SAFETY: 先校验窗口过程确为 `widget_proc`，确保 `GWLP_USERDATA` 指向本模块分配的 `CtrlVisual`。
+    unsafe {
+        if GetWindowLongPtrW(hwnd, GWLP_WNDPROC) != target {
+            return None;
+        }
+        let raw = GetWindowLongPtrW(hwnd, GWLP_USERDATA);
+        (raw != 0).then(|| match (*(raw as *const CtrlVisual)).kind {
+            WidgetKind::Push { bg, .. }
+            | WidgetKind::Toggle { bg, .. }
+            | WidgetKind::Checkbox { bg } => Some(bg),
+            WidgetKind::Link { bg } => bg,
+            WidgetKind::FrostedPush { .. } | WidgetKind::Cartoon { .. } => None,
+        })?
+    }
+}
+
 /// 为已创建的 `BS_OWNERDRAW` 按钮挂载自绘状态与悬停/点击子类过程（重复调用时原地更新，防泄漏与递归子类化）。
 pub(crate) unsafe fn attach_widget(hwnd: HWND, kind: WidgetKind, checked: bool) {
     if hwnd.is_invalid() {
@@ -164,20 +186,18 @@ pub(crate) unsafe fn attach_widget(hwnd: HWND, kind: WidgetKind, checked: bool) 
             let raw = GetWindowLongPtrW(hwnd, GWLP_USERDATA);
             if raw != 0 {
                 let vis = &mut *(raw as *mut CtrlVisual);
-                vis.kind = kind;
-                vis.checked = checked;
+                (vis.kind, vis.checked) = (kind, checked);
                 let _ = InvalidateRect(Some(hwnd), None, false);
                 return;
             }
         }
-        let state = Box::new(CtrlVisual {
+        let ptr = Box::into_raw(Box::new(CtrlVisual {
             kind,
             prev_proc: None,
             hovered: false,
             pressed: false,
             checked,
-        });
-        let ptr = Box::into_raw(state);
+        }));
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, ptr as isize);
         let prev = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, target);
         (*ptr).prev_proc = std::mem::transmute::<isize, WNDPROC>(prev);
@@ -190,19 +210,17 @@ fn composite_premul_over(dst: &mut Frame, src: &Frame) {
         return;
     }
     for (d, s) in dst.rgba.chunks_exact_mut(4).zip(src.rgba.chunks_exact(4)) {
-        let a = s[3];
-        if a == 0 {
-            continue;
+        match s[3] {
+            0 => continue,
+            255 => d.copy_from_slice(s),
+            a => {
+                let inv = (255 - a) as u16;
+                for c in 0..3 {
+                    d[c] = (s[c] as u16 + (d[c] as u16 * inv + 127) / 255).min(255) as u8;
+                }
+                d[3] = 255;
+            }
         }
-        if a == 255 {
-            d.copy_from_slice(s);
-            continue;
-        }
-        let inv = (255 - a) as u16;
-        for c in 0..3 {
-            d[c] = (s[c] as u16 + (d[c] as u16 * inv + 127) / 255).min(255) as u8;
-        }
-        d[3] = 255;
     }
 }
 
@@ -283,14 +301,18 @@ pub(crate) unsafe fn draw_owner_item_with_backdrop(
         (dpi_scale(dpi), theme::current(), dis.rcItem, false);
     let center_fmt = DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS;
     let left_fmt = DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS;
+    let text_fg = if state.disabled {
+        t.text_disabled
+    } else {
+        t.text_primary
+    };
     let (fg, fmt) = match kind {
         WidgetKind::Push { kind, bg } => {
             if let Some(f) = render_button_frame(pw, ph, scale, bg.color(t), t, kind, state) {
                 unsafe { blit_frame(dis.hDC, dis.rcItem.left, dis.rcItem.top, &f) };
             }
             let pad = scale_dpi(6, dpi);
-            text_rc.left += pad;
-            text_rc.right -= pad;
+            (text_rc.left, text_rc.right) = (text_rc.left + pad, text_rc.right - pad);
             (button_text_color(t, kind, state), center_fmt)
         }
         WidgetKind::FrostedPush { kind } => {
@@ -308,8 +330,7 @@ pub(crate) unsafe fn draw_owner_item_with_backdrop(
                 unsafe { blit_frame(dis.hDC, dis.rcItem.left, dis.rcItem.top, &f) };
             }
             let pad = scale_dpi(6, dpi);
-            text_rc.left += pad;
-            text_rc.right -= pad;
+            (text_rc.left, text_rc.right) = (text_rc.left + pad, text_rc.right - pad);
             (button_text_color(t, kind, state), center_fmt)
         }
         WidgetKind::Toggle { align, bg } => {
@@ -321,28 +342,14 @@ pub(crate) unsafe fn draw_owner_item_with_backdrop(
                 ToggleAlign::Left => text_rc.left += gap,
                 ToggleAlign::Right => text_rc.right -= gap,
             }
-            (
-                if state.disabled {
-                    t.text_disabled
-                } else {
-                    t.text_primary
-                },
-                left_fmt,
-            )
+            (text_fg, left_fmt)
         }
         WidgetKind::Checkbox { bg } => {
             if let Some(f) = render_checkbox_frame(pw, ph, scale, bg.color(t), t, state) {
                 unsafe { blit_frame(dis.hDC, dis.rcItem.left, dis.rcItem.top, &f) };
             }
             text_rc.left += scale_dpi(21, dpi);
-            (
-                if state.disabled {
-                    t.text_disabled
-                } else {
-                    t.text_primary
-                },
-                left_fmt,
-            )
+            (text_fg, left_fmt)
         }
         WidgetKind::Cartoon { primary, color_key } => {
             if let Some(f) = render_cartoon_button_frame(pw, ph, scale, color_key, primary, state) {
@@ -501,24 +508,19 @@ unsafe fn widget_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM
         WM_ERASEBKGND => LRESULT(1),
         WM_SETCURSOR if matches!(kind, WidgetKind::Link { .. }) => {
             if let Ok(cur) = unsafe { LoadCursorW(None, IDC_HAND) } {
-                unsafe {
-                    SetCursor(Some(cur));
-                }
+                unsafe { SetCursor(Some(cur)) };
                 return LRESULT(1);
             }
             unsafe { call_prev(prev, hwnd, msg, wparam, lparam) }
         }
         BM_GETCHECK_MSG => {
-            let checked = unsafe { (*(raw as *const CtrlVisual)).checked };
-            LRESULT(if checked { 1 } else { 0 })
+            LRESULT(usize::from(unsafe { (*(raw as *const CtrlVisual)).checked }) as isize)
         }
-        BM_SETCHECK_MSG => {
-            unsafe {
-                (*(raw as *mut CtrlVisual)).checked = wparam.0 != 0;
-                let _ = InvalidateRect(Some(hwnd), None, false);
-            }
+        BM_SETCHECK_MSG => unsafe {
+            (*(raw as *mut CtrlVisual)).checked = wparam.0 != 0;
+            let _ = InvalidateRect(Some(hwnd), None, false);
             LRESULT(0)
-        }
+        },
         WM_MOUSEMOVE => {
             if unsafe { !std::mem::replace(&mut (*(raw as *mut CtrlVisual)).hovered, true) } {
                 let mut tme = TRACKMOUSEEVENT {
