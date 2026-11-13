@@ -20,7 +20,11 @@ mod testkit;
 
 pub use api::{HostFns, PersonaExtra};
 pub use error::ModError;
-pub use host::{BundledMod, DISABLED_SUFFIX, MAX_MODS, ModHost, ModReport};
+pub use host::{
+    BundledMod, DISABLED_SUFFIX, MAX_MODS, MAX_POOLS_BYTES, MergedPools, ModHost, ModPools,
+    ModReport, OrderCandidate, OrderIssue, OrderPlan, PoolEntry, PoolLine, PoolMode, ReasonPool,
+    resolve_load_order,
+};
 pub use intent::{Action, Intent};
 pub use manifest::{Manifest, Permission};
 pub use pack::{PackError, PackLimits};

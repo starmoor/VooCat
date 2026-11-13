@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://voocat.local/schemas/mod.schema.json",
   "title": "VooCat mod.toml 清单",
-  "description": "描述 VooCat Lua mod 的身份、声明权限、入口脚本与沙箱资源预算（与 crates/whisker-mod/src/manifest.rs 保持一致）。",
+  "description": "描述 VooCat mod 的身份、声明权限、入口脚本、沙箱资源预算与 v2 编排元数据（与 crates/whisker-mod/src/manifest.rs 保持一致）。",
   "type": "object",
   "additionalProperties": false,
   "required": ["id", "name", "version"],
@@ -78,6 +78,62 @@
           "minimum": 1,
           "maximum": 32
         }
+      }
+    },
+    "api_version": {
+      "type": "integer",
+      "description": "清单协议版本：1（默认）或 2。",
+      "default": 1,
+      "enum": [1, 2]
+    },
+    "priority": {
+      "type": "integer",
+      "description": "加载优先级（值越大越先加载），默认 0，允许区间 -1000..=1000。",
+      "default": 0,
+      "minimum": -1000,
+      "maximum": 1000
+    },
+    "load_after": {
+      "type": "array",
+      "description": "拓扑排序提示：声明本 mod 应在所列 mod id 之后加载（不能包含自身，未安装目标会被宽容忽略）。",
+      "default": [],
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 2,
+        "maxLength": 32,
+        "pattern": "^[a-z][a-z0-9-]{1,31}$"
+      }
+    },
+    "conflicts": {
+      "type": "array",
+      "description": "冲突声明：若所列 mod id 同时启用则按优先级隔离后置冲突项（不能包含自身）。",
+      "default": [],
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "minLength": 2,
+        "maxLength": 32,
+        "pattern": "^[a-z][a-z0-9-]{1,31}$"
+      }
+    },
+    "capabilities": {
+      "type": "array",
+      "description": "可选能力标签白名单，声明该 mod 扩展的能力面。",
+      "default": [],
+      "uniqueItems": true,
+      "items": {
+        "type": "string",
+        "enum": [
+          "speech",
+          "look",
+          "pools",
+          "tools",
+          "timers",
+          "persona",
+          "signal",
+          "assets"
+        ]
       }
     }
   }
