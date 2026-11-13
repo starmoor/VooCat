@@ -478,6 +478,16 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
                     .into(),
             ),
         },
+        Some("replay") => {
+            let file = positional(&tail, 0);
+            let rest = if file.is_some() {
+                tail.get(1..).unwrap_or(&[])
+            } else {
+                &tail[..]
+            };
+            let opts = Opts::parse(rest, &["sample", "steps"], &["no-check"])?;
+            settle(crate::replay::cli_run(file, &opts, json), json)
+        }
         Some(other) => Err(format!("未知命令 {other}，见 voocat help")),
     }
 }
