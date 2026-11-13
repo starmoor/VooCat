@@ -10,14 +10,29 @@ use std::{
     time::Duration,
 };
 
+/// 待落盘提醒的调度方式（周期 / 每天定点 / 单次定点）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum ReminderDraftSchedule {
+    Interval {
+        every_minutes: u64,
+        /// 自零点起的秒数，要么都有要么都没有。
+        from: Option<u32>,
+        to: Option<u32>,
+    },
+    Daily {
+        at_hhmm: String,
+    },
+    Once {
+        label: String,
+        at_unix_ms: u64,
+    },
+}
+
 /// 一条还没落盘的提醒。字段已经在主循环上验过。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct ReminderDraft {
     pub text: String,
-    pub every_minutes: u64,
-    /// 自零点起的秒数，要么都有要么都没有。
-    pub from: Option<u32>,
-    pub to: Option<u32>,
+    pub schedule: ReminderDraftSchedule,
 }
 
 #[derive(Debug)]
@@ -93,13 +108,34 @@ impl Worker {
 fn add_reminder(path: &Path, draft: &ReminderDraft) -> Result<String, String> {
     crate::reminders::update(path, |entries| {
         let id = crate::reminders::fresh_id(entries);
-        entries.push(crate::reminders::ReminderEntry {
-            id: id.clone(),
-            text: draft.text.clone(),
-            every_ms: draft.every_minutes.saturating_mul(60_000),
-            from: draft.from.map(crate::reminders::format_clock),
-            to: draft.to.map(crate::reminders::format_clock),
-        });
+        let entry = match &draft.schedule {
+            ReminderDraftSchedule::Interval {
+                every_minutes,
+                from,
+                to,
+            } => crate::reminders::ReminderEntry {
+                id: id.clone(),
+                text: draft.text.clone(),
+                every_ms: every_minutes.saturating_mul(60_000),
+                from: from.map(crate::reminders::format_clock),
+                to: to.map(crate::reminders::format_clock),
+            },
+            ReminderDraftSchedule::Daily { at_hhmm } => crate::reminders::ReminderEntry::new_daily(
+                id.clone(),
+                draft.text.clone(),
+                at_hhmm.clone(),
+            ),
+            ReminderDraftSchedule::Once { label, at_unix_ms } => {
+                crate::reminders::ReminderEntry::new_once(
+                    id.clone(),
+                    draft.text.clone(),
+                    *at_unix_ms,
+                    label.clone(),
+                    false,
+                )
+            }
+        };
+        entries.push(entry);
         Ok::<_, io::Error>(id)
     })
     .map_err(|e| e.to_string())
@@ -122,31 +158,51 @@ mod tests {
         std::fs::create_dir_all(&dir).unwrap();
         let path = dir.join("reminders.json");
         let mut worker = Worker::spawn().unwrap();
-        assert!(worker.add_reminder(
-            path.clone(),
+        let drafts = [
             ReminderDraft {
                 text: "看看远处".into(),
-                every_minutes: 45,
-                from: Some(9 * 3600),
-                to: Some(18 * 3600),
+                schedule: ReminderDraftSchedule::Interval {
+                    every_minutes: 45,
+                    from: Some(9 * 3600),
+                    to: Some(18 * 3600),
+                },
             },
-        ));
+            ReminderDraft {
+                text: "晨会".into(),
+                schedule: ReminderDraftSchedule::Daily {
+                    at_hhmm: "09:30".into(),
+                },
+            },
+            ReminderDraft {
+                text: "拿外卖".into(),
+                schedule: ReminderDraftSchedule::Once {
+                    label: "12:05".into(),
+                    at_unix_ms: 1_700_000_060_000,
+                },
+            },
+        ];
+        for draft in drafts {
+            assert!(worker.add_reminder(path.clone(), draft));
+        }
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-        let done = loop {
-            if let Some(done) = worker.poll().into_iter().next() {
-                break done;
+        let mut ids = Vec::new();
+        while ids.len() < 3 {
+            for done in worker.poll() {
+                let SideDone::ReminderAdded(Ok(id)) = done else {
+                    panic!("该写成功");
+                };
+                ids.push(id);
             }
             assert!(std::time::Instant::now() < deadline, "后台线程没回话");
             std::thread::sleep(std::time::Duration::from_millis(5));
-        };
-        // 结果要能比较，这里只看是不是成功并带了编号。
-        let SideDone::ReminderAdded(Ok(id)) = done else {
-            panic!("该写成功");
-        };
+        }
         let entries = crate::reminders::load(&path).unwrap();
-        assert_eq!(entries.len(), 1);
-        assert_eq!(entries[0].id, id);
+        assert_eq!(entries.len(), 3);
+        assert_eq!(entries[0].id, ids[0]);
         assert_eq!(entries[0].from.as_deref(), Some("09:00"));
+        assert_eq!(entries[1].from.as_deref(), Some("daily:09:30"));
+        assert_eq!(entries[2].from.as_deref(), Some("once:12:05"));
+        assert_eq!(entries[2].every_ms, 1_700_000_060_000);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

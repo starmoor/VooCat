@@ -131,6 +131,10 @@ fn exit_codes_follow_the_contract() {
         &["bench", "--hours", "200"],
         &["bench", "--frames", "0"],
         &["bench", "--scale", "5"],
+        &["usage", "--summary", "--days", "0"],
+        &["usage", "--summary", "--days", "99"],
+        &["usage", "--date", "not-a-date"],
+        &["usage", "--nope"],
     ];
     // mod 的三个子命令：check 要给目录，list 与 reload 不收位置参数；sim-tool 要给名字。
     let mod_usage_errors: &[&[&str]] = &[

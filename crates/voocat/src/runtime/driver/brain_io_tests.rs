@@ -519,3 +519,80 @@ fn ack_required_bubble_persists_until_clicked_and_blocks_drag() {
         "BubbleAck 应立即收起常驻气泡"
     );
 }
+
+#[test]
+fn set_reminder_supports_in_minutes_daily_at_and_rejects_invalid_args() {
+    use crate::reminders::load as load_reminders;
+    use crate::runtime::brain::{Ask, Brain, Memory};
+    use whisker_core::mind::ReminderSchedule;
+    use whisker_llm::{ChatOutcome, ToolCall};
+
+    let dir = std::env::temp_dir().join(format!("voocat-set-reminder-r16-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let (mut app, _rx) = rt_tests::app(rt_tests::monitors(), Point::new(0, 0), None);
+    app.reminders_path = dir.join("reminders.json");
+    app.brain = Some(Brain::fake(Memory::default(), |_| unreachable!()));
+    let now = app.clock.mono();
+    let call = |app: &mut crate::runtime::App, args: &str| {
+        app.use_brain_reply(
+            Ask::Chat {
+                text: "提醒".into(),
+            },
+            ChatOutcome {
+                content: String::new(),
+                tool_calls: vec![ToolCall::new("t", "set_reminder", args)],
+                ..ChatOutcome::default()
+            },
+        );
+    };
+
+    // 1. 一次性 in_minutes -> Once；2. 每日固定点 daily_at -> Daily。
+    let unix_before = app.clock.unix().0;
+    call(&mut app, r#"{"text":"喝水","in_minutes":1}"#);
+    assert_eq!(app.world.speech(now), Some("好呀，记下啦，到点我叫你～"));
+    call(&mut app, r#"{"text":"站会","daily_at":"9:30"}"#);
+    assert_eq!(app.world.speech(now), Some("好呀，记下啦，到点我叫你～"));
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    let saved = loop {
+        app.poll_worker();
+        let list = load_reminders(&app.reminders_path).unwrap();
+        if list.len() == 2 {
+            break list;
+        }
+        assert!(std::time::Instant::now() < deadline, "后台写提醒超时");
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    };
+    match saved[0].schedule() {
+        ReminderSchedule::Once { at_unix_ms, done } => {
+            assert!(
+                !done && at_unix_ms >= unix_before + 60_000 && at_unix_ms <= unix_before + 65_000
+            );
+        }
+        other => panic!("expected Once, got {other:?}"),
+    }
+    assert_eq!(
+        saved[1].schedule(),
+        ReminderSchedule::Daily {
+            at_secs: 9 * 3600 + 30 * 60
+        }
+    );
+
+    // 3. 冲突/非法参数全部拒绝并如实反馈，不写入新条目。
+    for args in [
+        r#"{"text":"缺时间"}"#,
+        r#"{"text":"冲突","in_minutes":5,"every_minutes":10}"#,
+        r#"{"text":"冲突2","in_minutes":5,"daily_at":"09:00"}"#,
+        r#"{"text":"范围","in_minutes":0}"#,
+        r#"{"text":"范围2","in_minutes":1441}"#,
+        r#"{"text":"带窗口","in_minutes":5,"from":"9:00"}"#,
+        r#"{"text":"格式错","daily_at":"25:99"}"#,
+        r#"{"text":"每日带窗口","daily_at":"09:00","to":"18:00"}"#,
+    ] {
+        call(&mut app, args);
+        let line = app.world.speech(now).unwrap();
+        assert!(line.starts_with("喵，提醒没设上："), "{args} -> {line}");
+    }
+    assert_eq!(load_reminders(&app.reminders_path).unwrap().len(), 2);
+    let _ = std::fs::remove_dir_all(&dir);
+}
