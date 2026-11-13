@@ -1,5 +1,7 @@
-//! 装 mod：从 mods 目录与编进程序的内置清单读清单与入口脚本，管停用记号与个数上限。`voocat mod check` 也在这里。
+//! 装 mod：从 mods 目录与编进程序的内置清单读清单、可选 `pools.toml` 与入口脚本，经拓扑与优先级编排后装载。`voocat mod check` 也在这里。
 //! 装进来的 mod 与盘上的、内置的走同一条路，沙箱一样严。
+
+use std::collections::HashMap;
 
 use super::*;
 
@@ -24,6 +26,12 @@ pub struct BundledMod {
 /// 装在盘上的与内置的都认它。做成文件而不是一张配置表，是为了不用再管两个进程同时改那张表。
 pub const DISABLED_SUFFIX: &str = ".disabled";
 
+struct PreparedSource {
+    source: Source,
+    manifest: Manifest,
+    discovery_index: usize,
+}
+
 impl ModHost {
     /// 从 `root` 下的每个子目录装一个 mod，不装内置的。目录名必须等于清单里的 id。
     /// 返回宿主与每个 mod 的装载报告，报告只用来记日志，装不上几个都不算失败。
@@ -44,6 +52,8 @@ impl ModHost {
             bundled: bundled.to_vec(),
             paused: Vec::new(),
             mods: Vec::new(),
+            pools: MergedPools::new(),
+            pool_draw_seq: 0,
             unsaid: Vec::new(),
         };
         let reports = me.load_all();
@@ -89,9 +99,6 @@ impl ModHost {
             .file_name()
             .map(|n| n.to_string_lossy().to_string())
             .unwrap_or_default();
-        // 只装这一个。装整个上级目录的话，旁边别的 mod 的 init.lua 也会在“检查”时跑一遍。
-        // 目录名按磁盘上的真实写法找：大小写不敏感的文件系统上，用户敲错大小写也能对上，
-        // 对上之后照样拿真实写法去比清单里的 id，与实例装载时的判断一致。
         let real = real_entry(parent, &wanted)?;
         let mut me = ModHost {
             root: parent.to_path_buf(),
@@ -102,6 +109,8 @@ impl ModHost {
             bundled: Vec::new(),
             paused: Vec::new(),
             mods: Vec::new(),
+            pools: MergedPools::new(),
+            pool_draw_seq: 0,
             unsaid: Vec::new(),
         };
         me.load_one(&real)?;
@@ -111,8 +120,12 @@ impl ModHost {
             "id": module.manifest.id,
             "name": module.manifest.name,
             "version": module.manifest.version,
+            "api_version": module.manifest.api_version,
+            "priority": module.manifest.priority,
+            "capabilities": module.manifest.capabilities,
             "permissions": module.manifest.permissions,
             "budget": module.manifest.budget.clamped(),
+            "pools": me.pools.reason_count(),
             "tools": registration
                 .tools
                 .iter()
@@ -141,6 +154,8 @@ impl ModHost {
     fn load_all(&mut self) -> Vec<ModReport> {
         self.mods.clear();
         self.paused.clear();
+        self.pools.clear();
+        self.pool_draw_seq = 0;
         let mut reports = Vec::new();
         let entries = match std::fs::read_dir(&self.root) {
             Ok(entries) => Some(entries),
@@ -162,14 +177,11 @@ impl ModHost {
                 let entry = match entry {
                     Ok(entry) => entry,
                     Err(e) => {
-                        // 单独一条读不出来不拦别的 mod，但要留痕。不出声的话 mod 凭空少一个，查不出原因。
                         unreadable.get_or_insert(e);
                         continue;
                     }
                 };
                 let path = entry.path();
-                // 以点开头的目录与 macOS 压缩包带出来的 __MACOSX 不是 mod：id 不能以点或下划线开头，
-                // 把它们当 mod 报“没装上”只会淹掉真正的原因。导入到一半的暂存与换下来的旧版也是点开头。
                 let name = file_name(&path);
                 if name.starts_with('.') || name == "__MACOSX" {
                     continue;
@@ -194,12 +206,9 @@ impl ModHost {
                 message: format!("mods 目录里有条目读不出来：{e}"),
             });
         }
-        // 目录顺序按名字排，钩子的先后才稳定。装哪些不随读盘顺序变。
         dirs.sort();
         self.paused.sort();
         let paused = |id: &str| self.paused.iter().any(|paused| paused == id);
-        // 盘上的在前，内置的在后：speech 钩子是装在前面的说了算，用户自己放的 mod 该压过随程序发的那份。
-        // 内置的先留好位子：盘上的 mod 装满了也不该把默认台词挤掉，那会让猫突然不说话。
         let disk_cap = MAX_MODS.saturating_sub(self.bundled.len());
         let mut sources: Vec<Source> = Vec::new();
         for dir in dirs {
@@ -220,7 +229,6 @@ impl ModHost {
             sources.push(Source::Disk(dir));
         }
         for bundled in &self.bundled {
-            // 盘上有同 id 的目录，用盘上的那份。
             if sources
                 .iter()
                 .any(|source| matches!(source, Source::Disk(dir) if file_name(dir) == bundled.id))
@@ -232,19 +240,67 @@ impl ModHost {
             }
             sources.push(Source::Bundled(*bundled));
         }
-        for source in &sources {
-            let name = match source {
-                Source::Disk(dir) => file_name(dir),
-                Source::Bundled(bundled) => bundled.id.to_string(),
+
+        // 先解析清单再做拓扑 + 优先级编排；清单不合法的直接记录失败报告，不阻塞其余 mod。
+        let mut prepared_by_id: HashMap<String, PreparedSource> = HashMap::new();
+        let mut candidates: Vec<OrderCandidate> = Vec::new();
+        for (discovery_index, source) in sources.into_iter().enumerate() {
+            let fallback_name = source_name(&source);
+            match prepare_source(source, discovery_index) {
+                Ok(prep) => {
+                    if prepared_by_id.contains_key(&prep.manifest.id) {
+                        reports.push(ModReport {
+                            id: prep.manifest.id,
+                            ok: false,
+                            message: "同一个 id 装了两遍".into(),
+                        });
+                        continue;
+                    }
+                    candidates.push(OrderCandidate {
+                        id: prep.manifest.id.clone(),
+                        priority: prep.manifest.priority,
+                        load_after: prep.manifest.load_after.clone(),
+                        conflicts: prep.manifest.conflicts.clone(),
+                        bundled: matches!(prep.source, Source::Bundled(_)),
+                        discovery_index: prep.discovery_index,
+                    });
+                    prepared_by_id.insert(prep.manifest.id.clone(), prep);
+                }
+                Err(message) => reports.push(ModReport {
+                    id: fallback_name,
+                    ok: false,
+                    message,
+                }),
+            }
+        }
+
+        let plan = resolve_load_order(&candidates);
+        for skipped in plan.skipped {
+            reports.push(ModReport {
+                id: skipped.id,
+                ok: false,
+                message: skipped.message,
+            });
+        }
+        for warning in plan.warnings {
+            self.record_failure(ModError::config(format!(
+                "{}：{}",
+                warning.id, warning.message
+            )));
+        }
+
+        for id in plan.ordered {
+            let Some(prep) = prepared_by_id.remove(&id) else {
+                continue;
             };
-            match self.load_source(source) {
-                Ok(id) => reports.push(ModReport {
-                    id,
+            match self.load_prepared(prep) {
+                Ok(loaded_id) => reports.push(ModReport {
+                    id: loaded_id,
                     ok: true,
                     message: String::new(),
                 }),
                 Err(message) => reports.push(ModReport {
-                    id: name,
+                    id,
                     ok: false,
                     message,
                 }),
@@ -255,49 +311,33 @@ impl ModHost {
 
     /// 装盘上的一个 mod。`voocat mod check` 与装载都走它。
     fn load_one(&mut self, dir: &Path) -> Result<String, String> {
-        self.load_source(&Source::Disk(dir.to_path_buf()))
+        let prep = prepare_source(Source::Disk(dir.to_path_buf()), 0)?;
+        self.load_prepared(prep)
     }
 
-    /// 装一个 mod。盘上的从目录里读清单与入口脚本；内置的从编进程序的文本里读，没有素材目录。
-    /// 两类走同一条路，沙箱一样严。
-    fn load_source(&mut self, source: &Source) -> Result<String, String> {
-        let (manifest, entry, entry_name, asset_dir) = match source {
-            Source::Bundled(bundled) => {
-                let manifest =
-                    crate::Manifest::parse(bundled.manifest).map_err(|e| e.to_string())?;
-                if manifest.id != bundled.id {
-                    return Err(format!(
-                        "内置 mod 的 id 对不上：{} 写的是 {}",
-                        bundled.id, manifest.id
-                    ));
-                }
-                if manifest.entry != "init.lua" {
-                    return Err("内置 mod 的入口只能是 init.lua".to_string());
-                }
-                (
-                    manifest.clone(),
-                    bundled.entry.to_string(),
-                    manifest.entry,
-                    None,
-                )
-            }
+    /// 装一个已解析清单的 mod。盘上的从目录读可选 `pools.toml` 与入口脚本；内置的从内存读。
+    fn load_prepared(&mut self, prep: PreparedSource) -> Result<String, String> {
+        let manifest = prep.manifest;
+        let (entry, entry_name, asset_dir, mod_pools) = match &prep.source {
+            Source::Bundled(bundled) => (
+                bundled.entry.to_string(),
+                manifest.entry.clone(),
+                None,
+                None,
+            ),
             Source::Disk(dir) => {
-                if !std::fs::symlink_metadata(dir).is_ok_and(|m| m.file_type().is_dir()) {
-                    return Err(format!("{} 不是真实的 mod 目录", dir.display()));
-                }
-                let manifest = crate::manifest::load(dir).map_err(|e| e.to_string())?;
-                let dir_name = file_name(dir);
-                if dir_name != manifest.id {
-                    return Err(format!(
-                        "目录名 {dir_name} 与清单里的 id {} 不一致",
-                        manifest.id
-                    ));
-                }
+                let mod_pools = ModPools::load_optional(dir)?;
                 let entry_path = dir.join(&manifest.entry);
-                // 不跟链接、只认普通文件、先看大小，与清单和素材同一条规矩。
-                let entry = crate::manifest::read_small_text(&entry_path, MAX_ENTRY_BYTES, "")?;
-                let entry_name = manifest.entry.clone();
-                (manifest, entry, entry_name, Some(dir.clone()))
+                let entry = if mod_pools.is_some()
+                    && manifest.entry == "init.lua"
+                    && std::fs::symlink_metadata(&entry_path).is_err()
+                {
+                    // 零 Lua 声明式内容池 mod：提供了 pools.toml 且未写 init.lua 时直接空脚本通过。
+                    String::new()
+                } else {
+                    crate::manifest::read_small_text(&entry_path, MAX_ENTRY_BYTES, "")?
+                };
+                (entry, manifest.entry.clone(), Some(dir.clone()), mod_pools)
             }
         };
         if self.mods.iter().any(|m| m.manifest.id == manifest.id) {
@@ -310,7 +350,6 @@ impl ModHost {
                 let asset_dir = dir.clone();
                 Rc::new(move |name| crate::assets::read(&asset_dir, name))
             }
-            // 内置 mod 没有目录可读。要素材就把它做成装在盘上的 mod。
             None => Rc::new(|_| {
                 Err(io::Error::new(
                     io::ErrorKind::NotFound,
@@ -325,23 +364,27 @@ impl ModHost {
             read_asset,
         )
         .map_err(|e| format!("宿主接口装不上：{e}"))?;
-        sandbox.arm();
-        sandbox
-            .lua()
-            .load(&entry)
-            .set_name(entry_name.clone())
-            .set_mode(mlua::chunk::ChunkMode::Text)
-            .exec()
-            .map_err(|e| format!("{entry_name} 跑不起来：{}", describe(&e)))?;
-        // 登记期到此为止。之后回调里交出的意图才会被收。
+        if !entry.is_empty() {
+            sandbox.arm();
+            sandbox
+                .lua()
+                .load(&entry)
+                .set_name(entry_name.clone())
+                .set_mode(mlua::chunk::ChunkMode::Text)
+                .exec()
+                .map_err(|e| format!("{entry_name} 跑不起来：{}", describe(&e)))?;
+        }
         *state.session.borrow_mut() = Session {
             registering: false,
             intents: Vec::new(),
         };
         let id = manifest.id.clone();
+        if let Some(pools) = &mod_pools {
+            self.pools.merge_mod(&id, pools);
+        }
         self.mods.push(Mod {
             manifest,
-            bundled: matches!(source, Source::Bundled(_)),
+            bundled: matches!(prep.source, Source::Bundled(_)),
             sandbox,
             session: state.session,
             registration: state.registration,
@@ -362,11 +405,55 @@ impl ModHost {
     }
 }
 
+fn prepare_source(source: Source, discovery_index: usize) -> Result<PreparedSource, String> {
+    let manifest = match &source {
+        Source::Bundled(bundled) => {
+            let manifest = crate::Manifest::parse(bundled.manifest).map_err(|e| e.to_string())?;
+            if manifest.id != bundled.id {
+                return Err(format!(
+                    "内置 mod 的 id 对不上：{} 写的是 {}",
+                    bundled.id, manifest.id
+                ));
+            }
+            if manifest.entry != "init.lua" {
+                return Err("内置 mod 的入口只能是 init.lua".to_string());
+            }
+            manifest
+        }
+        Source::Disk(dir) => {
+            if !std::fs::symlink_metadata(dir).is_ok_and(|m| m.file_type().is_dir()) {
+                return Err(format!("{} 不是真实的 mod 目录", dir.display()));
+            }
+            let manifest = crate::manifest::load(dir).map_err(|e| e.to_string())?;
+            let dir_name = file_name(dir);
+            if dir_name != manifest.id {
+                return Err(format!(
+                    "目录名 {dir_name} 与清单里的 id {} 不一致",
+                    manifest.id
+                ));
+            }
+            manifest
+        }
+    };
+    Ok(PreparedSource {
+        source,
+        manifest,
+        discovery_index,
+    })
+}
+
 /// 一个 mod 的来处：盘上的目录，或者编进程序的文本。
 #[derive(Debug, Clone)]
 enum Source {
     Disk(PathBuf),
     Bundled(BundledMod),
+}
+
+fn source_name(source: &Source) -> String {
+    match source {
+        Source::Disk(dir) => file_name(dir),
+        Source::Bundled(bundled) => bundled.id.to_string(),
+    }
 }
 
 fn file_name(path: &Path) -> String {
@@ -384,7 +471,6 @@ fn real_entry(parent: &Path, wanted: &str) -> Result<PathBuf, String> {
     for entry in entries {
         let entry = match entry {
             Ok(entry) => entry,
-            // 跳过的那一条正好是目标的话，下面会报“里没有”，那是假话。
             Err(e) => {
                 unreadable.get_or_insert(e);
                 continue;

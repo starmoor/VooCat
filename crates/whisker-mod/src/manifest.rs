@@ -1,4 +1,4 @@
-//! `mod.toml`：一个 mod 的身份、权限与预算。字段写错、id 不合规都在这里拦下。
+//! `mod.toml`：一个 mod 的身份、权限、预算与 v2 编排元数据。字段写错、id 不合规都在这里拦下。
 
 use std::{io, path::Path};
 
@@ -55,6 +55,15 @@ impl Budget {
     }
 }
 
+/// 清单支持的 `capabilities` 声明白名单。
+pub const VALID_CAPABILITIES: &[&str] = &[
+    "speech", "look", "pools", "tools", "timers", "persona", "signal", "assets",
+];
+
+/// 清单允许的 `priority` 区间。
+pub const MIN_PRIORITY: i32 = -1000;
+pub const MAX_PRIORITY: i32 = 1000;
+
 #[derive(Debug, Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Manifest {
@@ -72,10 +81,29 @@ pub struct Manifest {
     pub entry: String,
     #[serde(default)]
     pub budget: Budget,
+    /// 清单协议版本，默认 1，目前支持 1 或 2。
+    #[serde(default = "default_api_version")]
+    pub api_version: u32,
+    /// 加载优先级，值越大越靠前，范围 `-1000..=1000`，默认 0。
+    #[serde(default)]
+    pub priority: i32,
+    /// 拓扑排序提示：声明本 mod 应在指定 id 之后加载。
+    #[serde(default)]
+    pub load_after: Vec<String>,
+    /// 冲突声明：若所列 id 同时启用则按优先级隔离冲突项。
+    #[serde(default)]
+    pub conflicts: Vec<String>,
+    /// 可选能力标签白名单，用于向宿主声明 mod 具备的能力面。
+    #[serde(default)]
+    pub capabilities: Vec<String>,
 }
 
 fn default_entry() -> String {
     "init.lua".into()
+}
+
+fn default_api_version() -> u32 {
+    1
 }
 
 impl Manifest {
@@ -108,18 +136,75 @@ impl Manifest {
                 self.entry
             )));
         }
+        if !matches!(self.api_version, 1 | 2) {
+            return Err(ModError::config(format!(
+                "api_version 只支持 1 或 2：{}",
+                self.api_version
+            )));
+        }
+        if !(MIN_PRIORITY..=MAX_PRIORITY).contains(&self.priority) {
+            return Err(ModError::config(format!(
+                "priority 超出允许范围（{MIN_PRIORITY}..={MAX_PRIORITY}）：{}",
+                self.priority
+            )));
+        }
         let mut permissions = self.permissions.clone();
         permissions.sort();
         permissions.dedup();
         if permissions.len() != self.permissions.len() {
             return Err(ModError::config("permissions 里有重复项"));
         }
+        validate_id_list(&self.load_after, &self.id, "load_after", "依赖自身")?;
+        validate_id_list(&self.conflicts, &self.id, "conflicts", "与自身冲突")?;
+        validate_capabilities(&self.capabilities)?;
         Ok(())
     }
 
     pub fn allows(&self, permission: Permission) -> bool {
         self.permissions.contains(&permission)
     }
+}
+
+fn validate_id_list(
+    items: &[String],
+    self_id: &str,
+    field: &str,
+    self_reason: &str,
+) -> Result<(), ModError> {
+    for item in items {
+        if !is_safe_id(item) {
+            return Err(ModError::config(format!("{field} 里的 id 不合规：{item}")));
+        }
+        if item == self_id {
+            return Err(ModError::config(format!(
+                "{field} 不能{self_reason}：{self_id}"
+            )));
+        }
+    }
+    let mut dedup: Vec<&str> = items.iter().map(String::as_str).collect();
+    dedup.sort_unstable();
+    dedup.dedup();
+    if dedup.len() != items.len() {
+        return Err(ModError::config(format!("{field} 里有重复项")));
+    }
+    Ok(())
+}
+
+fn validate_capabilities(caps: &[String]) -> Result<(), ModError> {
+    for cap in caps {
+        if !VALID_CAPABILITIES.contains(&cap.as_str()) {
+            return Err(ModError::config(format!(
+                "capabilities 里有不支持的标签：{cap}"
+            )));
+        }
+    }
+    let mut dedup: Vec<&str> = caps.iter().map(String::as_str).collect();
+    dedup.sort_unstable();
+    dedup.dedup();
+    if dedup.len() != caps.len() {
+        return Err(ModError::config("capabilities 里有重复项"));
+    }
+    Ok(())
 }
 
 /// 与实例 id 同一条规矩，另外 mod 的工具会以 `<id>__<工具名>` 出现在大模型面前，id 里不能有下划线才拆得回去。
@@ -309,5 +394,45 @@ permissions = ["speak", "reminders"]
         std::fs::write(dir.join("mod.toml"), FULL).unwrap();
         assert_eq!(load(&dir).unwrap().id, "night-owl");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn v1_defaults_and_v2_fields_parse_cleanly() {
+        let v1 = Manifest::parse(FULL).unwrap();
+        assert_eq!(v1.api_version, 1);
+        assert_eq!(v1.priority, 0);
+        assert!(v1.load_after.is_empty());
+        assert!(v1.conflicts.is_empty());
+        assert!(v1.capabilities.is_empty());
+
+        let v2_text = format!(
+            "{FULL}api_version = 2\npriority = 50\nload_after = [\"base-pack\"]\nconflicts = [\"rival-pack\"]\ncapabilities = [\"speech\", \"pools\"]\n"
+        );
+        let v2 = Manifest::parse(&v2_text).unwrap();
+        assert_eq!(v2.api_version, 2);
+        assert_eq!(v2.priority, 50);
+        assert_eq!(v2.load_after, vec!["base-pack"]);
+        assert_eq!(v2.conflicts, vec!["rival-pack"]);
+        assert_eq!(v2.capabilities, vec!["speech", "pools"]);
+    }
+
+    #[test]
+    fn v2_validation_rejects_bad_version_self_refs_and_unknown_caps() {
+        let bad = |extra: &str, needle: &str| {
+            let text = format!("{FULL}{extra}\n");
+            let err = Manifest::parse(&text).err().unwrap().to_string();
+            assert!(err.contains(needle), "{needle}: {err}");
+        };
+        bad("api_version = 3", "api_version");
+        bad("api_version = 0", "api_version");
+        bad("priority = 1001", "priority");
+        bad("priority = -1001", "priority");
+        bad("load_after = [\"night-owl\"]", "依赖自身");
+        bad("load_after = [\"Bad_Id\"]", "不合规");
+        bad("load_after = [\"alpha\", \"alpha\"]", "重复");
+        bad("conflicts = [\"night-owl\"]", "与自身冲突");
+        bad("conflicts = [\"alpha\", \"alpha\"]", "重复");
+        bad("capabilities = [\"unknown\"]", "不支持");
+        bad("capabilities = [\"speech\", \"speech\"]", "重复");
     }
 }

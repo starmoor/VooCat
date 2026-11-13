@@ -1,5 +1,5 @@
 //! 宿主：管 mod 的沙箱与登记结果，把工具调用、钩子、定时器派进去，把意图收出来。
-//! 装 mod 在 `load.rs`。装不上的 mod 只留一条报告，不拦别的 mod，更不拦实例。
+//! 子模块导航：装载 `load`、拓扑优先级编排 `order`、声明式台词池 `pools`。装不上的 mod 只留一条报告，不拦别的 mod，更不拦实例。
 
 use std::{
     cell::RefCell,
@@ -60,6 +60,10 @@ pub struct ModHost {
     /// 被记号文件停掉的 id，内置的与盘上的都在内。
     paused: Vec<String>,
     mods: Vec<Mod>,
+    /// 多 mod 声明式台词/反馈合并池。
+    pools: MergedPools,
+    /// 合并池顺序抽样步进计数，确保连续调用即使在同一毫秒内也不会卡住同一种子。
+    pool_draw_seq: u64,
     /// 钩子与定时器的回调出过的错，攒着等运行时取走去记日志。工具调用的错直接交给调用方，不进这里。
     unsaid: Vec<ModError>,
 }
@@ -76,12 +80,24 @@ impl ModHost {
             bundled: Vec::new(),
             paused: Vec::new(),
             mods: Vec::new(),
+            pools: MergedPools::new(),
+            pool_draw_seq: 0,
             unsaid: Vec::new(),
         }
     }
 
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// 只读查看当前合并后的声明式台词/反馈池。
+    pub fn pools(&self) -> &MergedPools {
+        &self.pools
+    }
+
+    /// 按给定种子从合并台词池中确定性抽样一条台词（自动防连续重复）。
+    pub fn sample_pooled_speech(&mut self, reason: &str, seed: u64) -> Option<String> {
+        self.pools.sample(reason, seed).map(|e| e.text.clone())
     }
 
     /// 取走钩子与定时器回调出过的错。运行时每进完一次 mod 调一回，取走去记日志，
@@ -151,15 +167,11 @@ impl ModHost {
                     describe(&e)
                 );
                 let mut message = reason.clone();
-                // Lua 5.4.9 在内存上限上报过一次内存不够之后，紧急回收就不再收走垃圾，直到有一次正常的 GC 步骤：
-                // 接下来的大块分配接着报内存不够，一次越线连成好几次失败。2026-12-15 实测，不挂钩子、不包装的
-                // 原味 mlua 也一样。这里已经不在 Lua 里跑，做一次完整回收是安全的。
                 if out_of_memory(&e)
                     && let Err(collected) = module.sandbox.lua().gc_collect()
                 {
                     message.push_str(&format!("；内存不够之后完整回收也失败了：{collected}"));
                 }
-                // 到线的那一次在报错里说清已经停用，日志里才找得到是哪一句把它停掉的。
                 if module.failures >= MAX_FAILURES && module.disabled.is_none() {
                     message.push_str(&format!(
                         "；连续出错 {MAX_FAILURES} 次，已停用，`voocat mod reload` 后恢复"
@@ -229,7 +241,7 @@ impl ModHost {
         .map(|(_, intents)| intents)
     }
 
-    /// 猫要说话之前问一圈。第一个交回字符串的钩子说了算，后面的不再改。
+    /// 猫要说话之前问一圈。第一个交回字符串的钩子说了算，后面的不再改；若无 Lua 钩子接管则从声明式台词池抽样。
     /// `detail` 是这一类话附带的字段，比如离开了多久，钩子按它挑话。
     pub fn on_speech(&mut self, reason: &str, text: &str, detail: Json) -> SpeechOutcome {
         let mut outcome = SpeechOutcome::default();
@@ -241,15 +253,12 @@ impl ModHost {
             let can_speak = self.mods[index].manifest.allows(Permission::Speak);
             let hooks: Vec<Function> = self.mods[index].registration.borrow().on_speech.clone();
             for hook in hooks {
-                // 前面那个钩子把它停用了，剩下的不再跑。
                 if self.mods[index].disabled.is_some() {
                     break;
                 }
                 let called = self.run(index, "钩子 speech", |sandbox| {
                     let arg = from_json(sandbox.lua(), &info)?;
                     let value = hook.call::<Value>(arg)?;
-                    // 交回一句新话等于让猫说话，与 voocat.say 一样要 speak。不查的话什么权限都不声明的 mod
-                    // 也能把任意一句话放进猫嘴里。
                     if !can_speak && let Value::String(text) = &value {
                         let line = text.to_str()?;
                         if !line.trim().is_empty() {
@@ -276,6 +285,12 @@ impl ModHost {
                     Err(error) => self.record_failure(error),
                 }
             }
+        }
+        if outcome.text.is_none() && !self.pools.entries(reason).is_empty() {
+            let seq = self.pool_draw_seq;
+            self.pool_draw_seq = seq.wrapping_add(1);
+            let seed = (self.host.now_ms)().wrapping_add(seq);
+            outcome.text = self.pools.sample(reason, seed).map(|e| e.text.clone());
         }
         outcome
     }
@@ -327,7 +342,6 @@ impl ModHost {
                         None
                     } else {
                         let period = timer.minutes.saturating_mul(60_000);
-                        // 先把下次时刻往后推再跑回调，回调出错也不会每拍都重试同一个定时器。
                         timer.next_at_ms = now_ms.saturating_add(period);
                         Some((timer.function.clone(), timer.minutes))
                     }
@@ -381,6 +395,9 @@ impl ModHost {
                     "id": m.manifest.id,
                     "name": m.manifest.name,
                     "version": m.manifest.version,
+                    "api_version": m.manifest.api_version,
+                    "priority": m.manifest.priority,
+                    "capabilities": m.manifest.capabilities,
                     "permissions": m.manifest.permissions,
                     "tools": registration.tools.len(),
                     "hooks": registration.on_speech.len() + registration.on_signal.len(),
@@ -422,8 +439,14 @@ fn describe(error: &mlua::Error) -> String {
 }
 
 mod load;
+mod order;
+mod pools;
 
 pub use load::{BundledMod, DISABLED_SUFFIX, MAX_MODS};
+pub use order::{OrderCandidate, OrderIssue, OrderPlan, resolve_load_order};
+pub use pools::{
+    MAX_POOLS_BYTES, MergedPools, ModPools, PoolEntry, PoolLine, PoolMode, ReasonPool,
+};
 
 #[cfg(test)]
 mod bundled;
@@ -433,3 +456,5 @@ mod cases;
 mod gates;
 #[cfg(test)]
 mod tools;
+#[cfg(test)]
+mod v2_cases;
