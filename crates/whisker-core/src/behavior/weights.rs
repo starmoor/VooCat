@@ -149,7 +149,10 @@ impl BehaviorState {
         let quiet = self.ambient_policy(ctx) == AmbientPolicy::Quiet;
         let dnd = ctx.do_not_disturb;
         let phase = self.day_phase();
-        let cfac = |a: AmbientAction| modulate::sleep_action_factor(a, ctx.needs.fatigue, phase);
+        let cfac = |a: AmbientAction| {
+            modulate::sleep_action_factor(a, ctx.needs.fatigue, phase)
+                * super::affect_weight_multiplier(ctx.affect, a.behavior())
+        };
         let variety = |b: Behavior| -> f32 {
             if ctx.use_fixed_action_weights {
                 1.0

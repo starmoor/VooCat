@@ -52,6 +52,7 @@ fn ctx<'a>(perception: &'a Perception, window: Rect) -> Context<'a> {
         use_fixed_action_weights: USE_FIXED_DEV_WEIGHTS,
         window_pass_mode: WindowPassMode::Block,
         allow_pass_without_exit: false,
+        affect: crate::affect::Affect::default(),
     }
 }
 

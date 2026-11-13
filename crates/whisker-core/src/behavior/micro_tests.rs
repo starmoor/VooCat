@@ -45,6 +45,7 @@ fn simulate_host(
             activity: 0.9,
             recent_pet_60s: recent_pet,
             near_window_ledge: true,
+            affect: crate::affect::Affect::default(),
         };
         let tick = runner.tick(&ctx, &mut cooldowns);
         if let Some(id) = tick.triggered_detail {
@@ -224,6 +225,7 @@ fn scruff_struggle_sets_held_struggled_and_dream_kick_never_wakes_sleep() {
         use_fixed_action_weights: super::USE_FIXED_DEV_WEIGHTS,
         window_pass_mode: super::WindowPassMode::Block,
         allow_pass_without_exit: false,
+        affect: crate::affect::Affect::default(),
     };
     b.start_drag(Some(MonoMs(0)));
     for i in 1..=400u64 {
@@ -460,6 +462,7 @@ fn subpixel_walk_accumulates_remainder_and_moves_at_low_scale() {
         use_fixed_action_weights: super::USE_FIXED_DEV_WEIGHTS,
         window_pass_mode: super::WindowPassMode::Block,
         allow_pass_without_exit: false,
+        affect: crate::affect::Affect::default(),
     };
     // scale=0.25, dt=16ms -> 单拍位移 85 * 0.25 * 0.016 = 0.34px < 0.5px。
     let c0 = ctx_at(x);
@@ -542,6 +545,7 @@ fn start_drag_clears_pending_quiet_blocks_interest_and_micro_clamps_dt() {
         use_fixed_action_weights: super::USE_FIXED_DEV_WEIGHTS,
         window_pass_mode: super::WindowPassMode::Block,
         allow_pass_without_exit: false,
+        affect: crate::affect::Affect::default(),
     };
     for i in 1..=30u64 {
         b.tick(MonoMs(200 + i * 50), 50, &c);
@@ -569,6 +573,7 @@ fn start_drag_clears_pending_quiet_blocks_interest_and_micro_clamps_dt() {
         activity: 0.0,
         recent_pet_60s: false,
         near_window_ledge: false,
+        affect: crate::affect::Affect::default(),
     };
     runner.tick(&mctx, &mut cds);
     assert_eq!(runner.expressive_slot.unwrap().elapsed_ms, 350);

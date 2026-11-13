@@ -217,6 +217,7 @@ pub(super) struct MicroContext<'a> {
     pub activity: f32,
     pub recent_pet_60s: bool,
     pub near_window_ledge: bool,
+    pub affect: crate::affect::Affect,
 }
 
 /// 单拍推进后新触发的微动作结果。
@@ -526,7 +527,7 @@ fn advance_slot(slot: &mut Option<ActiveMicro>, dt_ms: u64) {
 
 fn modulated_factor(id: MicroId, ctx: &MicroContext<'_>) -> f32 {
     let lively = ctx.personality.effective_lively(ctx.needs, ctx.age_months);
-    match id {
+    let base = match id {
         MicroId::ScruffStruggle => {
             modulate::scruff_struggle_mod(ctx.personality, lively, ctx.needs, ctx.recent_pet_60s)
         }
@@ -542,5 +543,6 @@ fn modulated_factor(id: MicroId, ctx: &MicroContext<'_>) -> f32 {
             modulate::ledge_dangle_mod(ctx.personality, lively, ctx.near_window_ledge)
         }
         _ => 1.0,
-    }
+    };
+    base * modulate::micro_affect_factor(ctx.affect, id)
 }

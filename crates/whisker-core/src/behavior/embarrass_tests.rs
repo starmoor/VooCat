@@ -40,6 +40,7 @@ fn base_ctx<'a>(
         use_fixed_action_weights: true,
         window_pass_mode: WindowPassMode::Block,
         allow_pass_without_exit: false,
+        affect: crate::affect::Affect::default(),
     }
 }
 
