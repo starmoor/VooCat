@@ -177,8 +177,11 @@ impl World {
                 let (action_fx, flavor_cue) = self.step_actions(mono);
                 effects.extend(action_fx);
                 self.sync_facing();
-                // 捂眼期间保持安静，不发提醒也不打断。
-                if !self.cover.is_active() && !self.perception.password_focus {
+                // 捂眼期间与番茄钟专注静默态保持安静，不发随机搭话也不打断。
+                if !self.cover.is_active()
+                    && !self.perception.password_focus
+                    && !self.pomodoro.is_quiet_focus()
+                {
                     // 心思看一遍这一拍攒下的信号与时间，要说话就把猫叫醒。只给它没看过的那一段：
                     // 没人取信号时连来两拍现状事件，同一个信号不会被回答两遍。
                     let (day, local) = local_parts(now, offset_secs);
@@ -456,6 +459,7 @@ impl World {
                     vec![]
                 }
             }
+            Event::Pomodoro(cmd) => self.handle_pomodoro_command(cmd),
         }
     }
 }

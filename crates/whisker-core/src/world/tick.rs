@@ -52,6 +52,7 @@ impl World {
         }
         self.cover.tick(now);
         self.sync_password_cover(now);
+        let pomodoro_effects = self.tick_pomodoro(now);
         let action_effects = if self.onboard.is_none() {
             let (mut fx, flavor) = self.step_actions(now);
             if let Some(cue) = flavor
@@ -205,6 +206,7 @@ impl World {
             self.current_rig = Some((now, blended_rig));
         }
         let mut effects = onboard_effects;
+        effects.extend(pomodoro_effects);
         effects.extend(action_effects);
         effects.extend(self.sync_click_through());
         effects.push(Effect::Present);

@@ -22,6 +22,8 @@ mod mind;
 #[cfg(test)]
 mod perception;
 #[cfg(test)]
+mod pomodoro;
+#[cfg(test)]
 mod ragdoll;
 #[cfg(test)]
 mod screen_edge_peek;

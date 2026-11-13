@@ -24,7 +24,7 @@ impl World {
     ) -> Option<Effect> {
         let ctx = SoundGateContext {
             quiet: self.perception.has_fullscreen(),
-            do_not_disturb: self.do_not_disturb,
+            do_not_disturb: self.do_not_disturb || self.pomodoro.is_quiet_focus(),
             password_focus: self.perception.password_focus || self.cover.is_active(),
             onboarding: self.onboard.is_some(),
         };
@@ -154,7 +154,12 @@ impl World {
         let now = self.last_mono.unwrap_or_default();
         let rect = Rect::new(self.pos.x, self.pos.y, self.size.x, self.size.y);
         let area = self.area();
-        let dnd_span = self.dnd_blank_span();
+        let quiet_focus = self.pomodoro.is_quiet_focus();
+        let dnd_span = if quiet_focus {
+            None
+        } else {
+            self.dnd_blank_span()
+        };
         let jump_envelope = self.effective_jump_envelope();
         let max_jump_hops = self.effective_max_jump_hops();
         let action_weights = self.effective_action_weights(now);
@@ -173,7 +178,7 @@ impl World {
             terrain: &self.terrain,
             support: self.support,
             window_terrain: self.window_terrain,
-            do_not_disturb: self.do_not_disturb,
+            do_not_disturb: self.do_not_disturb || quiet_focus,
             dnd_span,
             jump_envelope,
             max_jump_hops,
@@ -247,9 +252,13 @@ impl World {
         }
     }
 
-    /// 经由 `SpeechGate` 校验并发出 `Flavor` 说话意图（开箱、捂眼或密码框聚焦期间恒为静默）。
+    /// 经由 `SpeechGate` 校验并发出 `Flavor` 说话意图（开箱、捂眼、密码框聚焦或番茄钟专注静默期间恒为静默）。
     pub(super) fn try_emit_flavor(&mut self, cue: SpeechCue, now: MonoMs) -> Option<Effect> {
-        if self.onboard.is_some() || self.cover.is_active() || self.perception.password_focus {
+        if self.onboard.is_some()
+            || self.cover.is_active()
+            || self.perception.password_focus
+            || self.pomodoro.is_quiet_focus()
+        {
             return None;
         }
         let reason = self.behavior.try_flavor(

@@ -1,4 +1,5 @@
-//! status、stop、shot、frame 与 sim-*：命令行通过控制通道和运行中的实例对话。sim-* 是测试用的注入。协议见 `runtime::control`。
+//! status、stop、shot、frame、pomodoro 与 sim-*：命令行通过控制通道和运行中的实例对话。sim-* 是测试用的注入。协议见 `runtime::control`。
+//! 子模块导航：地形快照 `terrain`、番茄钟 `pomodoro`。
 
 use std::{
     fs::File,
@@ -12,7 +13,11 @@ use serde_json::{Value, json};
 
 use crate::cli::Opts;
 
+mod pomodoro;
 mod terrain;
+pub use pomodoro::{
+    pomodoro_pause, pomodoro_resume, pomodoro_skip, pomodoro_start, pomodoro_status, pomodoro_stop,
+};
 pub use terrain::dump_terrain;
 
 /// 没给 --id 时找这个实例。

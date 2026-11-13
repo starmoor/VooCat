@@ -442,6 +442,42 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
             &Opts::parse(&tail, &["id", "out", "padding"], &[])?,
             json,
         ),
+        Some("pomodoro") => match tail.first().copied() {
+            Some("start") => run_command(
+                commands::control::pomodoro_start,
+                &Opts::parse(&tail[1..], &["id", "preset", "focus", "break"], &[])?,
+                json,
+            ),
+            Some("pause") => run_command(
+                commands::control::pomodoro_pause,
+                &Opts::parse(&tail[1..], &["id"], &[])?,
+                json,
+            ),
+            Some("resume") => run_command(
+                commands::control::pomodoro_resume,
+                &Opts::parse(&tail[1..], &["id"], &[])?,
+                json,
+            ),
+            Some("skip") => run_command(
+                commands::control::pomodoro_skip,
+                &Opts::parse(&tail[1..], &["id"], &[])?,
+                json,
+            ),
+            Some("stop") => run_command(
+                commands::control::pomodoro_stop,
+                &Opts::parse(&tail[1..], &["id"], &[])?,
+                json,
+            ),
+            Some("status") => run_command(
+                commands::control::pomodoro_status,
+                &Opts::parse(&tail[1..], &["id"], &[])?,
+                json,
+            ),
+            _ => Err(
+                "用法：voocat pomodoro start [--preset 25/5|50/10 | --focus 分钟 --break 分钟] | pause | resume | skip | stop | status [--id 实例]"
+                    .into(),
+            ),
+        },
         Some(other) => Err(format!("未知命令 {other}，见 voocat help")),
     }
 }
