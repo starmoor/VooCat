@@ -10,12 +10,12 @@
 | `voocat` | `crates/voocat/src/` | 94 | 32219 | `main.rs` |
 | `whisker-core` | `crates/whisker-core/src/` | 119 | 42676 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 8 | 2545 | `lib.rs` |
-| `whisker-mod` | `crates/whisker-mod/src/` | 27 | 8708 | `lib.rs` |
+| `whisker-mod` | `crates/whisker-mod/src/` | 28 | 9045 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 11 | 2000 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 45 | 14767 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 38 | 13189 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 12 | 3473 | `main.rs` |
-| **合计** | - | **354** | **119577** | - |
+| **合计** | - | **355** | **119914** | - |
 
 ## 源码索引
 
@@ -261,21 +261,21 @@
 | `provider.rs` | 服务商预设与配置。支持 OpenAI 兼容与 Anthropic Messages 协议端点，按 `base_url` 自动识别并拼接。 | 439 |
 | `sse.rs` | SSE 流的解析：把一行行 `data:` 攒成文字、推理与工具调用。 | 307 |
 
-### whisker-mod（27 个文件，8708 行）
+### whisker-mod（28 个文件，9045 行）
 
 > 路径前缀：`crates/whisker-mod/src/`
 
 | 文件 | 职责 | 行数 |
 |---|---|---:|
-| `lib.rs` | mod 宿主：在隔离的 Lua 沙箱中加载 `mod.toml` 与 `init.lua` 并收集意图。 | 33 |
+| `lib.rs` | mod 宿主：在隔离的 Lua 沙箱中加载 `mod.toml` 与 `init.lua` 并收集意图。 | 38 |
 | `api.rs` | 宿主接口：mod 眼里的 `voocat` 表，登记类仅在 init.lua 有效，动作类逐个查权限。 | 544 |
 | `assets.rs` | 素材：mod 读自己目录里的文件。名字只能是文件名，不许带路径，大小有上限。 | 131 |
 | `error.rs` | mod 侧的错误：哪个 mod、出了什么事。装不上与跑出错分开，前者整个 mod 不加载。 | 60 |
-| `host.rs` | 宿主：管 mod 的沙箱与登记结果，把工具调用、钩子、定时器派进去，把意图收出来。 | 460 |
+| `host.rs` | 宿主：管 mod 的沙箱与登记结果，把工具调用、钩子、定时器派进去，把意图收出来。 | 494 |
 | `host/bundled.rs` | 内置 mod 的测试：从编进程序的文本里装、盘上的同 id 目录压过它、记号文件停用、个数上限留位子。 | 167 |
 | `host/cases.rs` | 宿主的测试：装 mod、调工具、钩子改话、定时器、跑飞与越权被拦。 | 597 |
 | `host/gates.rs` | 宿主的测试：登记数到上限就拒、mod 停用后说清楚、`mod check` 只装目标、隐藏目录不算 mod、`voocat.look` 是登记类的。 | 492 |
-| `host/load.rs` | 装 mod：从 mods 目录与编进程序的内置清单读清单、可选 `pools.toml` 与入口脚本，经拓扑与优先级编排后装载。`voocat mod check` 也在这里。 | 549 |
+| `host/load.rs` | 装 mod：从 mods 目录与编进程序的内置清单读清单、可选 `pools.toml` 与入口脚本，经拓扑与优先级编排后装载。`voocat mod check` 也在这里。 | 559 |
 | `host/order.rs` | 多 mod 拓扑与优先级编排：处理冲突隔离、`load_after` 拓扑排序、优先级稳定决胜与环路安全兜底。 | 234 |
 | `host/pools.rs` | 声明式台词/反馈池：从 mod 根目录读取可选 `pools.toml`（零 Lua 即可扩展内容），按加载顺序叠加/替换并支持权重与防连续重复抽样。 | 358 |
 | `host/tools.rs` | 宿主的工具与信号钩子的测试：名字与参数的规矩、停用后的报错、信号钩子收到的字段。 | 169 |
@@ -292,6 +292,7 @@
 | `pattern_fns.rs` | 模式函数：为 Lua 暴露 `string.find`、`match`、`gmatch`、`gsub` 兼容封装。 | 465 |
 | `sandbox.rs` | Lua 沙箱：白名单标准库、指令预算、墙钟上限。一个 mod 一个实例，全局表互相看不见。 | 446 |
 | `sandbox/cases.rs` | 沙箱的测试：读盘的函数不在、`__gc` 挂不上、`pcall` 循环绕不过预算、墙钟拦得住 C 函数循环、表转 JSON 的边界。 | 391 |
+| `sprites.rs` | 声明式序列帧清单 `sprites.toml` 与安全 PNG 资产读取：严守相对路径、禁符号链接、512 KiB 体积与 PNG 魔数校验。 | 288 |
 | `testkit.rs` | 测试公用的东西：带进程号与自增序号的临时 mods 目录、往里写 mod 与起宿主的助手、模式匹配的原味对照。 | 132 |
 | `tool.rs` | 工具：mod 登记给大模型用的能力。清单进大模型的工具表，调用回到 mod 的回调。 | 89 |
 
