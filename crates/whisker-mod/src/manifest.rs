@@ -57,7 +57,7 @@ impl Budget {
 
 /// 清单支持的 `capabilities` 声明白名单。
 pub const VALID_CAPABILITIES: &[&str] = &[
-    "speech", "look", "pools", "tools", "timers", "persona", "signal", "assets",
+    "speech", "look", "pools", "sprites", "tools", "timers", "persona", "signal", "assets",
 ];
 
 /// 清单允许的 `priority` 区间。

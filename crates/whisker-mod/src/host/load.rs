@@ -315,29 +315,37 @@ impl ModHost {
         self.load_prepared(prep)
     }
 
-    /// 装一个已解析清单的 mod。盘上的从目录读可选 `pools.toml` 与入口脚本；内置的从内存读。
+    /// 装一个已解析清单的 mod。盘上的从目录读可选 `pools.toml`、`sprites.toml` 与入口脚本；内置的从内存读。
     fn load_prepared(&mut self, prep: PreparedSource) -> Result<String, String> {
         let manifest = prep.manifest;
-        let (entry, entry_name, asset_dir, mod_pools) = match &prep.source {
+        let (entry, entry_name, asset_dir, mod_pools, mod_sprites) = match &prep.source {
             Source::Bundled(bundled) => (
                 bundled.entry.to_string(),
                 manifest.entry.clone(),
                 None,
                 None,
+                None,
             ),
             Source::Disk(dir) => {
                 let mod_pools = ModPools::load_optional(dir)?;
+                let mod_sprites = crate::sprites::SpritePackSpec::load_optional(dir)?;
                 let entry_path = dir.join(&manifest.entry);
-                let entry = if mod_pools.is_some()
+                let entry = if (mod_pools.is_some() || mod_sprites.is_some())
                     && manifest.entry == "init.lua"
                     && std::fs::symlink_metadata(&entry_path).is_err()
                 {
-                    // 零 Lua 声明式内容池 mod：提供了 pools.toml 且未写 init.lua 时直接空脚本通过。
+                    // 零 Lua 声明式内容包 mod：提供了 pools.toml 或 sprites.toml 且未写 init.lua 时直接空脚本通过。
                     String::new()
                 } else {
                     crate::manifest::read_small_text(&entry_path, MAX_ENTRY_BYTES, "")?
                 };
-                (entry, manifest.entry.clone(), Some(dir.clone()), mod_pools)
+                (
+                    entry,
+                    manifest.entry.clone(),
+                    Some(dir.clone()),
+                    mod_pools,
+                    mod_sprites,
+                )
             }
         };
         if self.mods.iter().any(|m| m.manifest.id == manifest.id) {
@@ -391,6 +399,8 @@ impl ModHost {
         self.mods.push(Mod {
             manifest,
             bundled: matches!(prep.source, Source::Bundled(_)),
+            dir: asset_dir,
+            sprites: mod_sprites,
             sandbox,
             session: state.session,
             registration: state.registration,

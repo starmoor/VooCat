@@ -44,6 +44,10 @@ struct Mod {
     manifest: Manifest,
     /// 随程序一起发的那份，不是从盘上装的。
     bundled: bool,
+    /// 盘上 mod 的根目录（内置 mod 为 `None`），供安全读取序列帧等只读资产。
+    dir: Option<PathBuf>,
+    /// 可选声明式序列帧清单 `sprites.toml`。
+    sprites: Option<crate::sprites::SpritePackSpec>,
     sandbox: Sandbox,
     session: Rc<RefCell<Session>>,
     registration: Rc<RefCell<Registration>>,
@@ -382,6 +386,36 @@ impl ModHost {
                 look.map(|look| (m.manifest.id.clone(), look))
             })
             .collect()
+    }
+
+    /// 各活跃 mod 声明的序列帧清单 `sprites.toml`，严格按 `ModHost` 编排后的加载顺序返回。
+    pub fn sprite_packs(&self) -> Vec<(String, &crate::sprites::SpritePackSpec)> {
+        self.mods
+            .iter()
+            .filter(|m| m.disabled.is_none())
+            .filter_map(|m| m.sprites.as_ref().map(|spec| (m.manifest.id.clone(), spec)))
+            .collect()
+    }
+
+    /// 按 mod id 与相对路径安全读取该 mod 目录下的序列帧 PNG 资产（拒绝穿越、符号链接、超 512 KiB 与非 PNG 魔数）。
+    pub fn read_sprite_png(&self, mod_id: &str, rel_path: &str) -> Result<Vec<u8>, ModError> {
+        let index = match self.active_index(mod_id) {
+            Some(index) => index,
+            None => {
+                return match self.mods.iter().find(|m| m.manifest.id == mod_id) {
+                    Some(module) => Err(ModError::disabled(
+                        mod_id,
+                        module.disabled.clone().unwrap_or_default(),
+                    )),
+                    None => Err(ModError::unknown(mod_id, "这个 mod")),
+                };
+            }
+        };
+        let dir = self.mods[index]
+            .dir
+            .as_deref()
+            .ok_or_else(|| ModError::config(format!("内置 mod {mod_id} 没有盘上序列帧资产目录")))?;
+        crate::sprites::read_sprite_png(dir, rel_path)
     }
 
     /// 给状态与 `voocat mod list` 看的清单。
