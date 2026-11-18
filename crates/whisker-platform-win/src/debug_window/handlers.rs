@@ -30,7 +30,7 @@ use super::{
     ID_CANCEL, ID_CLEAR, ID_DIRECT_EDIT_BASE, ID_FIX_ENV, ID_FIX_WEIGHTS, ID_LOG_CLEAR,
     ID_LOG_COPY, ID_LOG_EDIT, ID_OV_CHK_BASE, ID_OV_EDIT_BASE, ID_PASS_MODE, ID_PASS_NO_EXIT,
     ID_SET_GAZE, ID_SET_TERRAIN, ID_TRIGGER_BASE, NUM_DIRECT, NUM_EDITS, NUM_OVERRIDE,
-    NUM_TRIGGERS, OVERRIDE_LABELS, SYNCING, TRIGGERS, WM_COPY_MSG, is_checked,
+    NUM_TRIGGERS, OVERRIDE_LABELS, POMO_BTNS, SYNCING, TRIGGERS, WM_COPY_MSG, is_checked,
     layout::{scroll_edit_to_end, set_text_if_changed},
     paint, push_action, rebuild_for_dpi, scroll,
 };
@@ -291,6 +291,10 @@ unsafe fn handle_command(hwnd: HWND, id: i32, notify: u32) {
     if (ID_TRIGGER_BASE..ID_TRIGGER_BASE + NUM_TRIGGERS as i32).contains(&id) {
         let (_, trigger) = TRIGGERS[(id - ID_TRIGGER_BASE) as usize];
         push_action(DebugAction::Trigger(trigger));
+        return;
+    }
+    if let Some(&(_, _, _, _, action)) = POMO_BTNS.iter().find(|b| b.3 == id) {
+        push_action(action);
         return;
     }
     if SYNCING.try_with(|c| c.get()).unwrap_or(false) {

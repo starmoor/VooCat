@@ -1,8 +1,10 @@
 //! 运行时调试面板的快照组装、4Hz 推送与双向编辑/动作触发轮询。
 
 use whisker_core::{
+    event::Event,
     gaze::GazeMode,
     geom::Point,
+    pomodoro::{PomodoroCommand, PomodoroPhase, PomodoroPreset, PomodoroStatus},
     pose::BodyMode,
     terrain::{JumpEnvelope, SurfaceId},
     time::MonoMs,
@@ -12,7 +14,7 @@ use whisker_platform::debug::{
     AmbientSlotSnapshot, DebugAction, DebugSnapshot, DebugTrigger, OverrideField,
 };
 
-use super::*;
+use super::{brain::Memory, *};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct DebugTerrainKey {
@@ -53,6 +55,45 @@ fn ov(value: f32, computed: f32, raw: Option<f32>) -> OverrideField<f32> {
 
 /// 调试面板内置日志缓冲上限（行）。
 const DEBUG_LOG_CAP: usize = 120;
+
+/// 格式化番茄钟实时状态摘要（空闲 / 专注 / 暂停 / 休息）。
+pub(crate) fn format_pomodoro_summary(status: &PomodoroStatus) -> String {
+    if status.phase == PomodoroPhase::Idle {
+        return "空闲".to_string();
+    }
+    let label = if status.paused {
+        "暂停"
+    } else if status.phase == PomodoroPhase::Focus {
+        "专注"
+    } else {
+        "休息"
+    };
+    format!(
+        "{label} {}（第 {} 轮）",
+        status.remaining_label, status.cycle
+    )
+}
+
+/// 格式化长期记忆分级只读计数摘要（绝不输出任何记忆正文）。
+pub(crate) fn format_memory_summary(notes: &[String]) -> String {
+    let (mut core, mut routine, mut summary) = (0usize, 0usize, 0usize);
+    let core_tier = Memory::tier_of("[核心] ");
+    let summary_tier = Memory::tier_of("早期记忆摘要：");
+    for note in notes {
+        let tier = Memory::tier_of(note);
+        if tier == core_tier {
+            core += 1;
+        } else if tier == summary_tier {
+            summary += 1;
+        } else {
+            routine += 1;
+        }
+    }
+    format!(
+        "共 {} 条（核心 {core} / 普通 {routine} / 摘要 {summary}）",
+        notes.len()
+    )
+}
 
 impl App {
     /// 追加一条带本地时间戳 `[HH:MM:SS] [tag] msg` 的调试日志。
@@ -154,9 +195,38 @@ impl App {
                     self.debug_feedback_seq = self.debug_feedback_seq.saturating_add(1);
                     self.debug_feedback = Some((self.debug_feedback_seq, "已清空调试日志".into()));
                 }
+                DebugAction::PomodoroStart25 => {
+                    self.handle_debug_pomodoro(
+                        PomodoroCommand::Start(PomodoroPreset::Classic.to_config()),
+                        "番茄钟已开始（25/5）",
+                    )?;
+                }
+                DebugAction::PomodoroTogglePause => {
+                    let st = self.world.pomodoro_status(now);
+                    if st.phase == PomodoroPhase::Idle {
+                        self.set_debug_feedback("番茄钟未运行");
+                    } else if st.paused {
+                        self.handle_debug_pomodoro(PomodoroCommand::Resume, "番茄钟已继续")?;
+                    } else {
+                        self.handle_debug_pomodoro(PomodoroCommand::Pause, "番茄钟已暂停")?;
+                    }
+                }
+                DebugAction::PomodoroSkip => {
+                    self.handle_debug_pomodoro(PomodoroCommand::Skip, "番茄钟已跳过当前阶段")?;
+                }
+                DebugAction::PomodoroStop => {
+                    self.handle_debug_pomodoro(PomodoroCommand::Stop, "番茄钟已停止")?;
+                }
             }
         }
         self.maybe_update_debug_window(now, true);
+        Ok(())
+    }
+
+    fn handle_debug_pomodoro(&mut self, cmd: PomodoroCommand, feedback: &str) -> io::Result<()> {
+        self.feed(vec![Event::Pomodoro(cmd)])?;
+        self.logger.info("debug", feedback);
+        self.set_debug_feedback(feedback);
         Ok(())
     }
 
@@ -322,6 +392,14 @@ impl App {
         let perc = self.world.perception();
         let mem = self.platform.memory().ok();
         let affect = self.world.affect();
+        let pomodoro_summary = format_pomodoro_summary(&self.world.pomodoro_status(now));
+        let memory_notes = self
+            .brain
+            .as_ref()
+            .map_or(self.memory_without_brain.notes.as_slice(), |b| {
+                b.memory.notes.as_slice()
+            });
+        let memory_summary = format_memory_summary(memory_notes);
         let snap = DebugSnapshot {
             id: self.id.clone(),
             behavior: self.world.behavior().label().to_string(),
@@ -406,9 +484,55 @@ impl App {
             private_mb: mem
                 .as_ref()
                 .map(|m| m.private_bytes as f32 / (1024.0 * 1024.0)),
+            pomodoro_summary,
+            memory_summary,
             log: (self.debug_log_seq, self.debug_log_text.clone()),
             feedback: self.debug_feedback.clone(),
         };
         self.platform.update_debug_window(&snap);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use whisker_core::pomodoro::Pomodoro;
+
+    #[test]
+    fn pomodoro_summary_formats_idle_focus_paused_and_break() {
+        let mut p = Pomodoro::new();
+        assert_eq!(format_pomodoro_summary(&p.status(MonoMs(0))), "空闲");
+        p.start(PomodoroPreset::Classic, MonoMs(1_000));
+        assert_eq!(
+            format_pomodoro_summary(&p.status(MonoMs(49_000))),
+            "专注 24:12（第 1 轮）"
+        );
+        assert!(p.pause(MonoMs(1_000 + 6 * 60_000 + 55_000)));
+        assert_eq!(
+            format_pomodoro_summary(&p.status(MonoMs(999_999))),
+            "暂停 18:05（第 1 轮）"
+        );
+        assert!(p.resume(MonoMs(1_000_000)));
+        p.skip(MonoMs(1_000_000));
+        assert_eq!(
+            format_pomodoro_summary(&p.status(MonoMs(1_010_000))),
+            "休息 04:50（第 1 轮）"
+        );
+    }
+
+    #[test]
+    fn memory_summary_counts_tiers_without_leaking_note_text() {
+        let notes = vec![
+            "[核心] 叫我阿星".to_string(),
+            "喜欢喝乌龙茶".to_string(),
+            "今天下午写代码".to_string(),
+            "刚去倒了杯水".to_string(),
+            "早期记忆摘要：昨天去了公园".to_string(),
+        ];
+        let summary = format_memory_summary(&notes);
+        assert_eq!(summary, "共 5 条（核心 2 / 普通 2 / 摘要 1）");
+        for secret in ["阿星", "乌龙茶", "写代码", "倒了杯水", "公园"] {
+            assert!(!summary.contains(secret), "摘要不得泄露原文：{summary}");
+        }
     }
 }
