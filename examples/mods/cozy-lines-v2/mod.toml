@@ -1,0 +1,8 @@
+id = "cozy-lines-v2"
+name = "暖心台词包 v2"
+version = "0.1.0"
+description = "零 Lua 脚本的声明式 v2 示例扩展包，为常见互动与风味插曲叠加温暖克制的猫味台词"
+api_version = 2
+priority = 10
+load_after = ["default-lines"]
+capabilities = ["pools"]

@@ -1,0 +1,37 @@
+# 零 Lua 脚本的声明式 v2 内容扩展包示例（与 default-lines 叠载）。
+
+[petted]
+mode = "append"
+lines = [
+    "呼噜……手心暖烘烘的。",
+    { text = "尾巴轻轻勾住你指尖。", weight = 3 },
+    { text = "再顺着耳背摸两下嘛。", weight = 2 },
+]
+
+[morning]
+mode = "append"
+lines = [
+    "早安，今天的阳光刚好晒在键盘边。",
+    { text = "眯眼打个招呼，新的一天慢慢来。", weight = 2 },
+]
+
+[water]
+mode = "append"
+lines = [
+    "咕嘟，该抿一口温水润润嗓子啦。",
+    { text = "猫都去舔过水碗了，你也喝一口吧。", weight = 3 },
+]
+
+[held_calm]
+mode = "append"
+lines = [
+    "乖乖蜷在掌心，听你敲字的声音。",
+    { text = "这样托着很稳当，不乱动。", weight = 2 },
+]
+
+[yawn]
+mode = "append"
+lines = [
+    "哈欠……猫先替你伸个懒腰。",
+    { text = "眼皮有点沉，歇半分钟也没事。", weight = 2 },
+]
