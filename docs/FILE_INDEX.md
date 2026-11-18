@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 94 | 32219 | `main.rs` |
+| `voocat` | `crates/voocat/src/` | 94 | 32343 | `main.rs` |
 | `whisker-core` | `crates/whisker-core/src/` | 119 | 42676 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 8 | 2545 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 28 | 9045 | `lib.rs` |
-| `whisker-platform` | `crates/whisker-platform/src/` | 11 | 2000 | `lib.rs` |
+| `whisker-platform` | `crates/whisker-platform/src/` | 11 | 2025 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 45 | 14767 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 38 | 13189 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 12 | 3473 | `main.rs` |
-| **合计** | - | **355** | **119914** | - |
+| **合计** | - | **355** | **120063** | - |
 
 ## 源码索引
 
-### voocat（94 个文件，32219 行）
+### voocat（94 个文件，32343 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -86,7 +86,7 @@
 | `runtime/driver.rs` | 驱动：窗口事件翻成内核事件，内核效果交给平台执行。运行时的“手脚”。 | 599 |
 | `runtime/driver/brain_io.rs` | 运行时大模型回包处理、工具调用与后台工作线程轮询方法。 | 588 |
 | `runtime/driver/brain_io_tests.rs` | 运行时大模型回包处理、快捷聊天门控与日志脱敏单元测试。 | 598 |
-| `runtime/driver/debug.rs` | 运行时调试面板的快照组装、4Hz 推送与双向编辑/动作触发轮询。 | 414 |
+| `runtime/driver/debug.rs` | 运行时调试面板的快照组装、4Hz 推送与双向编辑/动作触发轮询。 | 538 |
 | `runtime/driver/layout.rs` | 运行时显示器热插拔重排、档案读写与提醒重载驱动方法。 | 173 |
 | `runtime/driver/onboard.rs` | 运行时首次开箱输入窗轮询、提交与状态同步方法。 | 190 |
 | `runtime/driver/settings.rs` | 运行时应用设置同步与设置/大模型配置热重载驱动方法。 | 90 |
@@ -296,14 +296,14 @@
 | `testkit.rs` | 测试公用的东西：带进程号与自增序号的临时 mods 目录、往里写 mod 与起宿主的助手、模式匹配的原味对照。 | 132 |
 | `tool.rs` | 工具：mod 登记给大模型用的能力。清单进大模型的工具表，调用回到 mod 的回调。 | 89 |
 
-### whisker-platform（11 个文件，2000 行）
+### whisker-platform（11 个文件，2025 行）
 
 > 路径前缀：`crates/whisker-platform/src/`
 
 | 文件 | 职责 | 行数 |
 |---|---|---:|
 | `lib.rs` | 平台抽象：内核、运行时与 OS 之间的契约。只放 trait 和纯数据类型，任何平台都能 headless 实现。 | 11 |
-| `debug.rs` | 原生实时数值调试窗口的数据快照与双向编辑/触发契约（临时覆写仅驻留内存，窗顶地形与眼神模式开关写入设置）。 | 136 |
+| `debug.rs` | 原生实时数值调试窗口的数据快照与双向编辑/触发契约（临时覆写仅驻留内存，窗顶地形与眼神模式开关写入设置）。 | 161 |
 | `framing.rs` | 控制通道成帧与超时约定：一行 JSON 请求换一行 JSON 回复，行尾是 `\n`。 | 220 |
 | `headless.rs` | Headless 平台：不碰 OS 的占位实现，给测试与非 Windows 目标用。 | 111 |
 | `info.rs` | 平台查到的事实：会话、内存、显示器、前台窗口、可见窗口快照、会话事件、感知器报告。 | 162 |
@@ -326,10 +326,10 @@
 | `capture.rs` | 屏幕截取：把屏幕上一块矩形抓成 Frame。会话没有连接显示设备时整屏抓取会失败，比如 RDP 断开后的会话。 | 118 |
 | `chat_input.rs` | 桌面内联快捷聊天栏：80% 半透明高斯模糊真圆角现代浮窗，与「呼叫喵星」质感统一。 | 527 |
 | `chat_input/view.rs` | 桌面内联快捷聊天栏的 80% 磨砂毛玻璃自绘、焦点环、失焦自动收起与 DPI 切换。 | 339 |
-| `debug_window.rs` | 原生 Win32 可编辑三栏实时数值调试窗口：macOS 15 卡片风格，支持基础数值编辑、复选框临时覆写、调试开关、门控概率只读显示与 18 项动作直触。 | 597 |
-| `debug_window/handlers.rs` | 调试窗口的消息过程、脏标记追踪、复选框即时生效、严格表单解析与动作直触分发。 | 586 |
-| `debug_window/layout.rs` | 调试窗口的三栏 DPI 缩放控件构建与受 `SYNCING` 保护的只读快照同步。 | 590 |
-| `debug_window/paint.rs` | 调试窗口的 macOS 15 分组卡片几何、离屏缓存滚动背景绘制、焦点环与控件着色辅助。 | 576 |
+| `debug_window.rs` | 原生 Win32 可编辑三栏实时数值调试窗口：macOS 15 卡片风格，支持基础数值编辑、复选框临时覆写、调试开关、门控概率只读显示与 18 项动作直触。 | 594 |
+| `debug_window/handlers.rs` | 调试窗口的消息过程、脏标记追踪、复选框即时生效、严格表单解析与动作直触分发。 | 590 |
+| `debug_window/layout.rs` | 调试窗口的三栏 DPI 缩放控件构建与受 `SYNCING` 保护的只读快照同步。 | 575 |
+| `debug_window/paint.rs` | 调试窗口的 macOS 15 分组卡片几何、离屏缓存滚动背景绘制、焦点环与控件着色辅助。 | 590 |
 | `debug_window/scroll.rs` | 调试窗口的垂直滚动子视口：管理滚动条范围、滚轮与拖动滚动、下拉框展开保护以及固定底栏重排。 | 497 |
 | `desktop.rs` | 可见顶层窗口的显式 Z 序快照与单窗瞬时状态查询，供单向平台地形、遮挡减法与快通道随窗跟踪使用。 | 226 |
 | `focus.rs` | 前台窗口与布局变化监测：用 WinEvent 钩子监听焦点切换、最小化、拖放结束与前台最大化/全屏变化，不轮询。 | 406 |
