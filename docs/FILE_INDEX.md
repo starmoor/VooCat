@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 90 | 30479 | `main.rs` |
+| `voocat` | `crates/voocat/src/` | 92 | 31282 | `main.rs` |
 | `whisker-core` | `crates/whisker-core/src/` | 119 | 42676 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 8 | 2545 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 26 | 8063 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 11 | 2000 | `lib.rs` |
-| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 45 | 14554 | `lib.rs` |
+| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 45 | 14767 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 36 | 12565 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 12 | 3473 | `main.rs` |
-| **合计** | - | **347** | **116355** | - |
+| **合计** | - | **349** | **117371** | - |
 
 ## 源码索引
 
-### voocat（90 个文件，30479 行）
+### voocat（92 个文件，31282 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -31,12 +31,14 @@
 | `cli/help.rs` | `voocat help` 输出的命令行帮助文本。 | 79 |
 | `cli/opts.rs` | 轻量命令行选项解析器：支持 `--key value` 与 `--flag`，不依赖外部参数解析库。 | 88 |
 | `cli/tests.rs` | 命令行子命令解析、选项校验与退出码约定单元测试。 | 593 |
-| `commands/mod.rs` | 子命令实现。每个命令一个文件，对外只有 `run`。 | 27 |
+| `commands/mod.rs` | 子命令实现。每个命令一个文件，对外只有 `run`。 | 29 |
 | `commands/bench.rs` | bench：headless 性能剖析与 24 小时模拟稳定性压测。 | 561 |
 | `commands/control.rs` | status、stop、shot、frame、pomodoro 与 sim-*：命令行通过控制通道和运行中的实例对话。sim-* 是测试用的注入。协议见 `runtime::control`。 | 583 |
 | `commands/control/pomodoro.rs` | `voocat pomodoro` 命令行子命令实现：校验预设/自定义互斥参数并通过控制通道驱动实例番茄钟。 | 113 |
 | `commands/control/terrain.rs` | `dump-terrain` 客户端命令与 `sim-windows --file` fixture 提取辅助函数。 | 132 |
 | `commands/control/tests.rs` | `commands::control` 的离线解析与文本格式化单元测试。 | 206 |
+| `commands/doctor/mod.rs` | 只读脱敏排障快照引擎：汇总版本、实例、设置摘要、大模型配置状态、mod 列表、数量统计与脱敏日志尾部。 | 571 |
+| `commands/doctor/redact.rs` | 排障快照脱敏器：清除 API 密钥、Bearer token、`api_key` 键值对、URL 凭证与用户主目录路径。 | 230 |
 | `commands/instance.rs` | `voocat instance list\|start\|stop`：列出已知与运行中的实例、拉起新猫或停止指定实例。 | 96 |
 | `commands/llm.rs` | llm：探活与看配置。chat：跟猫说一句话，回答出现在猫的气泡与日志里。 | 92 |
 | `commands/mod_switch.rs` | mod 的停用与启用：在 mods 目录里放或拿走一个记号文件，再让运行中的实例重载。 | 64 |
@@ -308,7 +310,7 @@
 | `sound/dsp.rs` | 纯 Rust 零依赖轻量音频 DSP 原语：确定性噪声、一阶低通、二阶共振峰/带通滤波与去爆音归一化。 | 179 |
 | `surface.rs` | Surface：宠物窗口的抽象。运行时只认这个 trait，Windows 与 macOS 各自实现。 | 104 |
 
-### whisker-platform-win（45 个文件，14554 行）
+### whisker-platform-win（45 个文件，14767 行）
 
 > 路径前缀：`crates/whisker-platform-win/src/`
 
@@ -323,7 +325,7 @@
 | `debug_window.rs` | 原生 Win32 可编辑三栏实时数值调试窗口：macOS 15 卡片风格，支持基础数值编辑、复选框临时覆写、调试开关、门控概率只读显示与 18 项动作直触。 | 597 |
 | `debug_window/handlers.rs` | 调试窗口的消息过程、脏标记追踪、复选框即时生效、严格表单解析与动作直触分发。 | 586 |
 | `debug_window/layout.rs` | 调试窗口的三栏 DPI 缩放控件构建与受 `SYNCING` 保护的只读快照同步。 | 590 |
-| `debug_window/paint.rs` | 调试窗口的 macOS 15 分组卡片几何、离屏缓存滚动背景绘制、焦点环与控件着色辅助。 | 531 |
+| `debug_window/paint.rs` | 调试窗口的 macOS 15 分组卡片几何、离屏缓存滚动背景绘制、焦点环与控件着色辅助。 | 576 |
 | `debug_window/scroll.rs` | 调试窗口的垂直滚动子视口：管理滚动条范围、滚轮与拖动滚动、下拉框展开保护以及固定底栏重排。 | 497 |
 | `desktop.rs` | 可见顶层窗口的显式 Z 序快照与单窗瞬时状态查询，供单向平台地形、遮挡减法与快通道随窗跟踪使用。 | 226 |
 | `focus.rs` | 前台窗口与布局变化监测：用 WinEvent 钩子监听焦点切换、最小化、拖放结束与前台最大化/全屏变化，不轮询。 | 406 |
@@ -342,8 +344,8 @@
 | `security.rs` | 管道的安全描述符：只许本用户、SYSTEM 与管理员连上来。 | 120 |
 | `session.rs` | 会话与权限：进程在哪个会话、是否在交互桌面、是否提权。SSH 会话里 interactive 为 false。 | 75 |
 | `settings_dialog.rs` | 原生 Win32 设置面板：macOS 15 分组卡片风格，不嵌 WebView、不开端口，支持 Per-Monitor DPI。 | 463 |
-| `settings_dialog/controls.rs` | 设置面板的 macOS 15 分组卡片布局、控件创建与 `WM_DPICHANGED` 重排表。 | 550 |
-| `settings_dialog/handlers.rs` | 设置面板的消息分发、自绘背景、焦点环、DPI 切换与提醒/实例/数据目录操作辅助函数。 | 398 |
+| `settings_dialog/controls.rs` | 设置面板的 macOS 15 分组卡片布局、控件创建与 `WM_DPICHANGED` 重排表。 | 592 |
+| `settings_dialog/handlers.rs` | 设置面板的消息分发、自绘背景、焦点环、DPI 切换与提醒/实例/数据目录操作辅助函数。 | 404 |
 | `settings_dialog/instances.rs` | 设置面板 Card 4「实例管理」交互逻辑：选中回填猫名、按实例改名、停止实例与安全删除。 | 268 |
 | `settings_dialog/reminders.rs` | 设置面板「定时提醒」多模式（周期 / 每天定点 / 单次定点）交互与时间解析。 | 367 |
 | `timezone.rs` | 本地时区：按给定墙钟时刻算偏移，夏令时交给系统，不自己维护时区表。 | 48 |
@@ -354,8 +356,8 @@
 | `ui/menu.rs` | macOS 15 风格自绘分层弹出菜单：替代复古 `TrackPopupMenuEx`，支持 Per-Monitor DPI、悬停胶囊与键盘导航。 | 507 |
 | `ui/segmented.rs` | macOS 15 风格自定义分段控件（`VooCatSegmented`）：凹槽轨道 + 悬浮白色选中胶囊。 | 438 |
 | `ui/sfnt.rs` | 纯 Rust 轻量 SFNT/TTC 字体 `name`/`OS/2` 表解析器，用于读取自定义字体族名并按简体中文与目标字重选择 TTC 字面索引。 | 488 |
-| `ui/theme.rs` | Windows 系统浅色/深色主题检测、注册表读取、`WM_SETTINGCHANGE` 监听与 `DarkMode_Explorer` 控件主题切换。 | 347 |
-| `ui/widgets.rs` | 自绘 `BS_OWNERDRAW` 控件子类化：将 Win32 按钮、开关、卡通贴纸按钮与纯文字链接渲染为对应风格并叠加 ClearType 文字。 | 596 |
+| `ui/theme.rs` | Windows 系统浅色/深色主题检测、注册表读取、`WM_SETTINGCHANGE` 监听与 `DarkMode_Explorer` 控件主题切换。 | 465 |
+| `ui/widgets.rs` | 自绘 `BS_OWNERDRAW` 控件子类化：将 Win32 按钮、开关、卡通贴纸按钮与纯文字链接渲染为对应风格并叠加 ClearType 文字。 | 598 |
 | `window.rs` | 宠物窗口：分层、置顶、不进任务栏、不抢焦点的无边框窗口，逐像素 alpha 经 UpdateLayeredWindow 上屏。 | 478 |
 | `window/pump.rs` | 宠物窗口的 Win32 消息过程、高精度帧定时器、消息泵与线程本地收件箱。 | 311 |
 | `window/surface.rs` | 宠物窗口的 Win32 窗口类注册、DIB 位图创建与 `Surface` trait 实现。 | 115 |
