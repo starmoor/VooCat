@@ -16,14 +16,15 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::UI::Controls::DRAWITEMSTRUCT;
 use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetClientRect, GetDlgCtrlID, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC,
+    GetClientRect, GetDlgCtrlID, WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX,
+    WM_CTLCOLORSTATIC,
 };
 
 use crate::{
     top_down_bgra_info,
     ui::{
-        UiBrushes, UiFonts, apply_fonts_to_tree, blit_frame, ctlcolor_edit, ctlcolor_listbox,
-        ctlcolor_static, dpi_scale, scale_dpi, theme, widgets,
+        SurfaceRole, UiBrushes, UiFonts, apply_fonts_to_tree, blit_frame, ctlcolor_btn,
+        ctlcolor_edit, ctlcolor_listbox, ctlcolor_static, dpi_scale, scale_dpi, theme, widgets,
     },
 };
 
@@ -437,7 +438,7 @@ fn with_brushes<R>(f: impl FnOnce(&UiBrushes) -> R) -> Option<R> {
         .flatten()
 }
 
-/// 统一处理 `WM_CTLCOLORSTATIC`、`WM_CTLCOLOREDIT` 与 `WM_CTLCOLORLISTBOX`。
+/// 统一处理 `WM_CTLCOLORSTATIC`、`WM_CTLCOLOREDIT`、`WM_CTLCOLORLISTBOX` 与 `WM_CTLCOLORBTN`。
 pub(super) unsafe fn handle_ctlcolor(
     msg: u32,
     wparam: usize,
@@ -450,6 +451,14 @@ pub(super) unsafe fn handle_ctlcolor(
         WM_CTLCOLORSTATIC => unsafe { handle_ctlcolor_static(hdc, ctrl, on_pane) },
         WM_CTLCOLOREDIT => with_brushes(|b| unsafe { ctlcolor_edit(hdc, ctrl, b) }),
         WM_CTLCOLORLISTBOX => with_brushes(|b| unsafe { ctlcolor_listbox(hdc, b) }),
+        WM_CTLCOLORBTN => {
+            let fallback = if on_pane {
+                SurfaceRole::Card
+            } else {
+                SurfaceRole::Window
+            };
+            with_brushes(|b| unsafe { ctlcolor_btn(ctrl, b, fallback) })
+        }
         _ => None,
     }
 }
@@ -525,6 +534,42 @@ pub(crate) fn refresh_appearance(font_changed: bool) {
                 None,
                 None,
                 RDW_INVALIDATE | RDW_ERASE | RDW_FRAME | RDW_ALLCHILDREN,
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn debug_pane_buttons_and_checkboxes_sit_inside_cards() {
+        for i in 0..super::super::NUM_TRIGGERS {
+            let col = (i % 3) as i32;
+            let row = (i / 3) as i32;
+            assert_eq!(
+                SurfaceRole::for_rect(
+                    (RX + col * 82) as f32,
+                    (40 + row * 29) as f32,
+                    78.0,
+                    25.0,
+                    &PANE_CARDS,
+                ),
+                SurfaceRole::Card,
+                "动作直触按钮 #{i} 必须落在卡片内"
+            );
+        }
+        for (x, y, w) in [
+            (MX, 40, 302),
+            (MX, 250, 302),
+            (MX, 436, 146),
+            (MX + 150, 436, 152),
+            (MX, 515, 302),
+        ] {
+            assert_eq!(
+                SurfaceRole::for_rect(x as f32, y as f32, w as f32, 21.0, &PANE_CARDS),
+                SurfaceRole::Card
             );
         }
     }

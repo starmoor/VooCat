@@ -548,3 +548,45 @@ pub(super) unsafe fn apply_layout(hwnd: HWND, dpi: i32, fonts: FontHandles) {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn settings_owner_draw_controls_match_card_and_window_surfaces() {
+        let card_ids = [
+            ID_LLM_ENABLED,
+            ID_LLM_PROVIDER,
+            ID_MUTED,
+            ID_AUTOSTART,
+            ID_WANDER,
+            ID_DND,
+            ID_DATA_DIR_OPEN,
+            ID_DATA_DIR_CHANGE,
+            ID_REM_DEL,
+            ID_REM_MODE,
+            ID_REM_ADD,
+            ID_INST_NEW,
+            ID_INST_STOP,
+            ID_INST_DEL,
+            ID_INST_RENAME,
+        ];
+        for id in card_ids {
+            let (_, r, _) = LAYOUT_TABLE.iter().find(|(cid, _, _)| *cid == id).unwrap();
+            assert_eq!(
+                SurfaceRole::for_rect(r.x as f32, r.y as f32, r.w as f32, r.h as f32, &CARDS),
+                SurfaceRole::Card,
+                "设置面板卡片控件 {id} 必须落在分组卡片内"
+            );
+        }
+        for id in [ID_CANCEL, ID_SAVE] {
+            let (_, r, _) = LAYOUT_TABLE.iter().find(|(cid, _, _)| *cid == id).unwrap();
+            assert_eq!(
+                SurfaceRole::for_rect(r.x as f32, r.y as f32, r.w as f32, r.h as f32, &CARDS),
+                SurfaceRole::Window,
+                "设置面板底栏按钮 {id} 必须落在窗口底板上"
+            );
+        }
+    }
+}

@@ -38,7 +38,7 @@ mod sfnt;
 pub(crate) mod theme;
 pub(crate) mod widgets;
 
-pub(crate) use theme::{SurfaceRole, apply_fonts_to_tree, apply_window_chrome};
+pub(crate) use theme::{SurfaceRole, apply_fonts_to_tree, apply_window_chrome, ctlcolor_btn};
 
 /// `DM_GETDEFID` 对话框默认按钮查询消息。
 pub(crate) const DM_GETDEFID: u32 = 0x0400;

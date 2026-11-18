@@ -20,8 +20,8 @@ use windows::Win32::UI::Shell::{
 use windows::core::w;
 
 use crate::ui::{
-    DM_GETDEFID, ctlcolor_edit, ctlcolor_listbox, ctlcolor_static, def_id_result,
-    invalidate_logical, paint_panel_bg, scale_dpi, theme, widgets,
+    DM_GETDEFID, SurfaceRole, ctlcolor_btn, ctlcolor_edit, ctlcolor_listbox, ctlcolor_static,
+    def_id_result, invalidate_logical, paint_panel_bg, scale_dpi, theme, widgets,
 };
 
 use super::controls::{
@@ -203,6 +203,12 @@ pub(super) unsafe fn dialog_proc_inner(
         WM_CTLCOLORLISTBOX => {
             let hdc = HDC(wparam.0 as *mut core::ffi::c_void);
             let res = with_active(|s| unsafe { ctlcolor_listbox(hdc, &s.brushes) });
+            res.unwrap_or_else(|| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
+        }
+        WM_CTLCOLORBTN => {
+            let ctrl = HWND(lparam.0 as *mut core::ffi::c_void);
+            let res =
+                with_active(|s| unsafe { ctlcolor_btn(ctrl, &s.brushes, SurfaceRole::Window) });
             res.unwrap_or_else(|| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
         }
         WM_LBUTTONDOWN => {

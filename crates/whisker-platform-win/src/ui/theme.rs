@@ -17,7 +17,8 @@ use windows::Win32::Graphics::Dwm::{
     DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
-    ClientToScreen, HFONT, RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME, RDW_INVALIDATE, RedrawWindow,
+    ClientToScreen, HBRUSH, HFONT, RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME, RDW_INVALIDATE,
+    RedrawWindow,
 };
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_READ, REG_DWORD, REG_VALUE_TYPE, RegCloseKey, RegOpenKeyExW,
@@ -46,6 +47,30 @@ impl SurfaceRole {
             Self::Window => t.window_bg,
             Self::Card => t.card_bg,
         }
+    }
+
+    pub(crate) const fn brush(self, brushes: &super::UiBrushes) -> HBRUSH {
+        match self {
+            Self::Window => brushes.window_bg,
+            Self::Card => brushes.card_bg,
+        }
+    }
+
+    /// 按控件逻辑矩形是否完整落在任一分组卡片内，推导其真实父表面色角色。
+    #[cfg(test)]
+    pub(crate) fn for_rect(
+        x: f32,
+        y: f32,
+        w: f32,
+        h: f32,
+        cards: &[whisker_render::ui::CardSpec],
+    ) -> Self {
+        let right = x + w;
+        let bottom = y + h;
+        let in_card = cards.iter().any(|c| {
+            x >= c.rect.x && y >= c.rect.y && right <= c.rect.right() && bottom <= c.rect.bottom()
+        });
+        if in_card { Self::Card } else { Self::Window }
     }
 }
 
@@ -344,4 +369,97 @@ unsafe extern "system" fn apply_font_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
         }
     });
     BOOL(1)
+}
+
+/// 统一处理 `WM_CTLCOLORBTN`：按自绘控件绑定的父表面角色返回精确底色画刷，避免系统默认灰底闪烁外直角。
+pub(crate) unsafe fn ctlcolor_btn(
+    ctrl: HWND,
+    brushes: &super::UiBrushes,
+    fallback: SurfaceRole,
+) -> windows::Win32::Foundation::LRESULT {
+    let role = unsafe { super::widgets::surface_role(ctrl) }.unwrap_or(fallback);
+    windows::Win32::Foundation::LRESULT(role.brush(brushes).0 as isize)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SurfaceRole;
+    use whisker_render::ui::{
+        CardSpec, SEQUOIA, SEQUOIA_DARK,
+        controls::{
+            ButtonKind, ControlState, SegmentedState, ToggleAlign, render_button_frame,
+            render_checkbox_frame, render_segmented_frame, render_toggle_frame,
+        },
+    };
+
+    #[test]
+    fn surface_role_resolves_card_vs_window_and_matches_control_corners() {
+        let cards = [CardSpec::new(16.0, 30.0, 516.0, 134.0)];
+        assert_eq!(
+            SurfaceRole::for_rect(30.0, 40.0, 136.0, 26.0, &cards),
+            SurfaceRole::Card
+        );
+        assert_eq!(
+            SurfaceRole::for_rect(452.0, 750.0, 80.0, 28.0, &cards),
+            SurfaceRole::Window
+        );
+        for t in [&SEQUOIA, &SEQUOIA_DARK] {
+            for role in [SurfaceRole::Card, SurfaceRole::Window] {
+                let bg = role.color(t);
+                for (pw, ph, scale) in [(84u32, 28u32, 1.0f32), (126, 42, 1.5)] {
+                    for kind in [
+                        ButtonKind::Primary,
+                        ButtonKind::Secondary,
+                        ButtonKind::Destructive,
+                    ] {
+                        let f = render_button_frame(
+                            pw,
+                            ph,
+                            scale,
+                            bg,
+                            t,
+                            kind,
+                            ControlState::default(),
+                        )
+                        .expect("button frame");
+                        assert_eq!(&f.rgba[0..4], &bg);
+                        assert_eq!(&f.rgba[((pw - 1) as usize * 4)..][..4], &bg);
+                        assert_eq!(&f.rgba[((ph - 1) as usize * pw as usize * 4)..][..4], &bg);
+                    }
+                    let tog = render_toggle_frame(
+                        pw,
+                        ph,
+                        scale,
+                        bg,
+                        t,
+                        ToggleAlign::Right,
+                        ControlState::default(),
+                    )
+                    .expect("toggle frame");
+                    assert_eq!(&tog.rgba[0..4], &bg);
+                    let chk = render_checkbox_frame(pw, ph, scale, bg, t, ControlState::default())
+                        .expect("checkbox frame");
+                    assert_eq!(&chk.rgba[0..4], &bg);
+                    let seg = render_segmented_frame(
+                        pw * 2,
+                        ph,
+                        scale,
+                        bg,
+                        t,
+                        SegmentedState {
+                            count: 3,
+                            selected: 0,
+                            hovered: None,
+                            pressed: None,
+                            focused: false,
+                            disabled: false,
+                        },
+                    )
+                    .expect("segmented frame");
+                    assert_eq!(&seg.rgba[0..4], &bg);
+                    assert_eq!(&seg.rgba[((pw * 2 - 1) as usize * 4)..][..4], &bg);
+                }
+            }
+        }
+    }
 }
