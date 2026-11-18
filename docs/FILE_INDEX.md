@@ -10,12 +10,12 @@
 | `voocat` | `crates/voocat/src/` | 93 | 31508 | `main.rs` |
 | `whisker-core` | `crates/whisker-core/src/` | 119 | 42676 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 8 | 2545 | `lib.rs` |
-| `whisker-mod` | `crates/whisker-mod/src/` | 27 | 8629 | `lib.rs` |
+| `whisker-mod` | `crates/whisker-mod/src/` | 27 | 8708 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 11 | 2000 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 45 | 14767 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 36 | 12565 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 12 | 3473 | `main.rs` |
-| **合计** | - | **351** | **118163** | - |
+| **合计** | - | **351** | **118242** | - |
 
 ## 源码索引
 
@@ -260,7 +260,7 @@
 | `provider.rs` | 服务商预设与配置。支持 OpenAI 兼容与 Anthropic Messages 协议端点，按 `base_url` 自动识别并拼接。 | 439 |
 | `sse.rs` | SSE 流的解析：把一行行 `data:` 攒成文字、推理与工具调用。 | 307 |
 
-### whisker-mod（27 个文件，8629 行）
+### whisker-mod（27 个文件，8708 行）
 
 > 路径前缀：`crates/whisker-mod/src/`
 
@@ -278,7 +278,7 @@
 | `host/order.rs` | 多 mod 拓扑与优先级编排：处理冲突隔离、`load_after` 拓扑排序、优先级稳定决胜与环路安全兜底。 | 234 |
 | `host/pools.rs` | 声明式台词/反馈池：从 mod 根目录读取可选 `pools.toml`（零 Lua 即可扩展内容），按加载顺序叠加/替换并支持权重与防连续重复抽样。 | 358 |
 | `host/tools.rs` | 宿主的工具与信号钩子的测试：名字与参数的规矩、停用后的报错、信号钩子收到的字段。 | 169 |
-| `host/v2_cases.rs` | Mod v2 编排与声明式台词池的宿主集成测试。 | 267 |
+| `host/v2_cases.rs` | Mod v2 编排与声明式台词池的宿主集成测试。 | 346 |
 | `intent.rs` | 意图：mod 想让猫做的事。运行时把它们翻成内核的 Event，mod 自己碰不到内核。 | 94 |
 | `kv.rs` | mod 私有持久化 KV 存储：按 `mod_id` 隔离，严守 ADR-003 容量与键值格式闸，支持原子落盘与无盘内存回退。 | 265 |
 | `manifest.rs` | `mod.toml`：一个 mod 的身份、权限、预算与 v2 编排元数据。字段写错、id 不合规都在这里拦下。 | 438 |
@@ -426,12 +426,14 @@
 | `snapshots/tests.rs` | `xtask snapshots` 离线确定性单元测试：覆盖 PNG 编解码、像素差异判定、掩码生成与 CLI 参数校验。 | 152 |
 | `tests.rs` | 仓库工具 `xtask` 单元测试：首行校验、模块树排序、资源摘要提取、转义、CRLF 拼接、符号链接跳过与参数解析。 | 183 |
 
-## 内置资源与样例（12 个文件，350 行）
+## 内置资源与样例（14 个文件，395 行）
 
 | 文件 | 说明 | 行数 |
 |---|---|---:|
 | `crates/voocat/builtin/default-lines/init.lua` | 默认台词。内核只说“现在想说什么类的话”，名字在 info.reason 里，话从这里挑。 | 208 |
 | `crates/voocat/builtin/default-lines/mod.toml` | 猫的默认台词。内核决定什么时候想说话、想说的是哪一类，这里决定具体说哪一句 | 6 |
+| `examples/mods/cozy-lines-v2/mod.toml` | 零 Lua 脚本的声明式 v2 示例扩展包，为常见互动与风味插曲叠加温暖克制的猫味台词 | 8 |
+| `examples/mods/cozy-lines-v2/pools.toml` | TOML 配置 | 37 |
 | `examples/mods/night-owl/init.lua` | 夜猫子：过了 23 点，每半小时催一次主人去睡。 | 15 |
 | `examples/mods/night-owl/mod.toml` | 深夜每半小时催主人去睡，顺便自己伸个懒腰 | 10 |
 | `examples/mods/polite-cat/init.lua` | 客气猫：三个常见用法。speech 钩子改写规则版的话，voocat.tool 给大模型加一项本事，voocat.persona 往人设里加一句。 | 24 |
