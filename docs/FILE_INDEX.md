@@ -13,9 +13,9 @@
 | `whisker-mod` | `crates/whisker-mod/src/` | 27 | 8708 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 11 | 2000 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 45 | 14767 | `lib.rs` |
-| `whisker-render` | `crates/whisker-render/src/` | 36 | 12565 | `lib.rs` |
+| `whisker-render` | `crates/whisker-render/src/` | 38 | 13189 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 12 | 3473 | `main.rs` |
-| **合计** | - | **352** | **118953** | - |
+| **合计** | - | **354** | **119577** | - |
 
 ## 源码索引
 
@@ -365,16 +365,16 @@
 | `window/pump.rs` | 宠物窗口的 Win32 消息过程、高精度帧定时器、消息泵与线程本地收件箱。 | 311 |
 | `window/surface.rs` | 宠物窗口的 Win32 窗口类注册、DIB 位图创建与 `Surface` trait 实现。 | 115 |
 
-### whisker-render（36 个文件，12565 行）
+### whisker-render（38 个文件，13189 行）
 
 > 路径前缀：`crates/whisker-render/src/`
 
 | 文件 | 职责 | 行数 |
 |---|---|---:|
-| `lib.rs` | 渲染：把姿态与文字画成预乘 RGBA 像素。纯计算，不碰 OS，headless 与各平台共用。 | 12 |
+| `lib.rs` | 渲染：把姿态与文字画成预乘 RGBA 像素。纯计算，不碰 OS，headless 与各平台共用。 | 13 |
 | `bubble.rs` | 气泡：圆角对话框加一条指向猫的尾巴，里面排好文字。整块透明背景，画在猫的窗口里。 | 593 |
-| `canvas.rs` | Canvas：tiny-skia 的薄封装。统一线型、路径构造与裁剪，画法代码只管形状与颜色。 | 512 |
-| `canvas/tests.rs` | 矢量画布缩放、裁剪与像素遮罩压暗的单元测试。 | 199 |
+| `canvas.rs` | Canvas：tiny-skia 的薄封装。统一线型、路径构造与裁剪，画法代码只管形状与颜色。 | 594 |
+| `canvas/tests.rs` | 矢量画布缩放、裁剪与像素遮罩压暗的单元测试。 | 272 |
 | `cat.rs` | 默认猫的程序化骨骼画法。坐标是 192×192 的逻辑画布，猫朝右，朝左时整体镜像。 | 412 |
 | `cat/body.rs` | 默认猫的躯干包络、关节四肢、肉垫与四节点尾巴绘制。 | 434 |
 | `cat/breed_tests.rs` | 品种毛色图鉴、体型视觉缩放与年龄成长外观的零裁切与像素可区分测试。 | 440 |
@@ -393,7 +393,9 @@
 | `props/signal.rs` | 第四幕呼叫喵星的天线发光四角星与同心圆信号波纹画法。 | 125 |
 | `props/tag.rs` | 鱼形铭牌直接刻字、落字砸入金色碎屑、退格金属屑与可闪动输入光标绘制（确定性参数驱动，无 OS 依赖）。 | 396 |
 | `props/tests.rs` | 开箱道具画法的单元测试，覆盖包裹、寄出便签、铭牌、天线星芒与信号波纹。 | 278 |
-| `scene.rs` | 整窗合成：上面 96 给气泡，下面 192 是猫。窗口的像素就是这里画出来的。 | 580 |
+| `scene.rs` | 整窗合成：上面 96 给气泡，下面 192 是猫。窗口的像素就是这里画出来的。 | 280 |
+| `scene/tests.rs` | 整窗合成、遮挡阴影与三档气泡命中区的单元测试。 | 358 |
+| `sprite_pack.rs` | PNG 序列帧形象包渲染原型：按行为键映射横向条带，支持相位取帧、水平镜像与安全预乘合成。 | 410 |
 | `stage_prop.rs` | 统一舞台道具渲染器：按 `BehindCat` / `Mid` / `InFrontOfCat` 三层绘制日常道具、互动道具与开箱道具。 | 508 |
 | `stage_prop/blanket.rs` | 踩奶软垫毛毯道具渲染：柔软折叠格纹毛毯、滚边缝线与随双爪按压实时下陷的凹痕。 | 110 |
 | `stage_prop/depart_themes.rs` | 退出演出可选主题（猫窝 `DepartBed`、瓦楞纸箱 `DepartBox`）的分层手绘渲染。 | 230 |
