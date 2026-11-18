@@ -7,6 +7,12 @@ use serde_json::{Value, json};
 
 use crate::cli::Opts;
 
+#[path = "mods_smoke.rs"]
+mod smoke;
+
+#[allow(unused_imports)]
+pub use smoke::{SmokeReport, run_check_with_smoke, smoke_check_dir};
+
 /// `voocat mod list`：运行中的实例装了哪些 mod，各自登记了多少工具与钩子，没装上的附原因。
 pub fn list(opts: &Opts, json: bool) -> io::Result<i32> {
     crate::commands::control::finish(
@@ -72,40 +78,12 @@ pub fn check(dir: Option<&str>, json: bool) -> io::Result<i32> {
             "mod check 要给一个 mod 目录",
         ));
     };
-    let dir = PathBuf::from(dir);
-    let found = (|| -> Result<Value, String> {
-        let dir =
-            std::fs::canonicalize(&dir).map_err(|e| format!("{} 找不到：{e}", dir.display()))?;
-        let report = whisker_mod::ModHost::check(&dir)?;
-        // 配色包在这里就验：键不认识、颜色写错，作者不用起实例就知道。
-        if let Some(look) = report.get("look").filter(|look| !look.is_null()) {
-            whisker_render::cat::Look::orange()
-                .with_overrides(look)
-                .map_err(|error| error.to_string())?;
-        }
-        Ok(report)
-    })();
-    match found {
-        Ok(report) => {
-            if json {
-                println!("{report}");
-            } else {
-                println!("{}", describe_check(&report));
-            }
-            Ok(0)
-        }
-        Err(message) => {
-            if json {
-                println!("{}", json!({"ok": false, "error": message}));
-                Ok(1)
-            } else {
-                // 不是用法错误：目录在、mod 本身有问题。退出码该是 1。
-                Ok(crate::cli::runtime_failure(
-                    &io::Error::other(message),
-                    false,
-                ))
-            }
-        }
+    match run_check_with_smoke(&PathBuf::from(dir), json, false) {
+        Ok(code) => Ok(code),
+        Err(message) => Ok(crate::cli::runtime_failure(
+            &io::Error::other(message),
+            false,
+        )),
     }
 }
 
