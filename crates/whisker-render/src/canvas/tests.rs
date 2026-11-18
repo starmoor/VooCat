@@ -197,3 +197,76 @@ fn canvas_clamps_scale_and_rejects_oversized_dimensions() {
     assert!(Canvas::new_pixels(8_000, 8_000, 1.0).is_none());
     assert!(Canvas::new_pixels(16_384, 576, 2.0).is_some());
 }
+
+#[test]
+fn shadow_style_dark_matches_legacy_and_neutral_halo_contrasts_on_black_and_white() {
+    let make_canvas = || {
+        let mut cv = Canvas::new(7, 7, 1.0).unwrap();
+        let data = cv.pixmap.data_mut();
+        // 中间 3×3 实心色块，四周留 2px 透明边以观察 1px 外轮廓。
+        for y in 2..=4 {
+            for x in 2..=4 {
+                let i = (y * 7 + x) * 4;
+                data[i..i + 4].copy_from_slice(&[240, 160, 40, 255]);
+            }
+        }
+        cv
+    };
+
+    let mut legacy = make_canvas();
+    legacy.shadow_pixel_rects(&[(0, 0, 7, 7)], 0.24);
+    let mut dark = make_canvas();
+    dark.shadow_pixel_rects_with_style(&[(0, 0, 7, 7)], 0.24, ShadowStyle::Dark);
+    assert_eq!(
+        legacy.into_frame().rgba,
+        dark.into_frame().rgba,
+        "ShadowStyle::Dark 必须与既有淡暗剪影完全一致"
+    );
+
+    let mut halo = make_canvas();
+    halo.shadow_pixel_rects_with_style(&[(0, 0, 7, 7)], 0.30, ShadowStyle::NeutralHalo);
+    let frame = halo.into_frame();
+
+    // 所有像素均须保持合法预乘（RGB <= A）且无溢出。
+    for px in frame.rgba.chunks_exact(4) {
+        assert!(
+            px[0] <= px[3] && px[1] <= px[3] && px[2] <= px[3],
+            "非法预乘像素：{px:?}"
+        );
+    }
+
+    let composite_luma = |px: [u8; 4], bg: f32| -> f32 {
+        let inv_a = 1.0 - f32::from(px[3]) / 255.0;
+        let r = f32::from(px[0]) + bg * inv_a;
+        let g = f32::from(px[1]) + bg * inv_a;
+        let b = f32::from(px[2]) + bg * inv_a;
+        0.2126 * r + 0.7152 * g + 0.0722 * b
+    };
+
+    let center = frame.pixel(3, 3).unwrap();
+    let rim = frame.pixel(1, 3).unwrap();
+    let far = frame.pixel(0, 0).unwrap();
+
+    // 1px 外轮廓点亮，远端透明像素保持清零。
+    assert!(
+        rim[3] > 0 && rim[3] <= 90,
+        "1px 淡色外轮廓 alpha 异常：{rim:?}"
+    );
+    assert_eq!(far, [0, 0, 0, 0], "轮廓外透明像素不应被染色");
+
+    // 纯黑底 (#000000) 上：中性灰躯干与 1px 外轮廓均具备明显可辨亮度差。
+    let center_on_black = composite_luma(center, 0.0);
+    let rim_on_black = composite_luma(rim, 0.0);
+    assert!(
+        center_on_black >= 30.0 && rim_on_black >= 60.0,
+        "纯黑底亮度差不足：center={center_on_black:.1}, rim={rim_on_black:.1}"
+    );
+
+    // 纯白底 (#FFFFFF) 上：中性灰躯干具备清晰可辨亮度差，且不会过重突兀。
+    let center_on_white = composite_luma(center, 255.0);
+    let diff_on_white = 255.0 - center_on_white;
+    assert!(
+        (25.0..=80.0).contains(&diff_on_white),
+        "纯白底对比度应在克制可辨区间：diff={diff_on_white:.1}"
+    );
+}
