@@ -8,7 +8,7 @@ use whisker_core::{
 };
 
 /// 可由复选框切换“计算值/临时调试覆写”的字段快照。
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct OverrideField<T> {
     /// 当前实际生效的值（未覆写时等于 `computed`）。
     pub value: T,
@@ -19,7 +19,7 @@ pub struct OverrideField<T> {
 }
 
 /// 单个自主日常候选动作的权重、门控与归一化概率快照。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct AmbientSlotSnapshot {
     pub label: String,
     pub weight: OverrideField<f32>,
@@ -71,10 +71,14 @@ pub enum DebugAction {
     SetWindowTerrain(bool),
     SetGazeAction(bool),
     ClearLog,
+    PomodoroStart25,
+    PomodoroTogglePause,
+    PomodoroSkip,
+    PomodoroStop,
 }
 
 /// 调试窗口展示用的完整只读快照。
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct DebugSnapshot {
     pub id: String,
     pub behavior: String,
@@ -131,6 +135,27 @@ pub struct DebugSnapshot {
     pub peers: usize,
     pub working_set_mb: Option<f32>,
     pub private_mb: Option<f32>,
+    pub pomodoro_summary: String,
+    pub memory_summary: String,
     pub log: (u64, String),
     pub feedback: Option<(u64, String)>,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn debug_snapshot_default_and_pomodoro_actions_are_compatible() {
+        let snap = DebugSnapshot::default();
+        assert!(snap.pomodoro_summary.is_empty());
+        assert!(snap.memory_summary.is_empty());
+        let actions = [
+            DebugAction::PomodoroStart25,
+            DebugAction::PomodoroTogglePause,
+            DebugAction::PomodoroSkip,
+            DebugAction::PomodoroStop,
+        ];
+        assert_eq!(actions.len(), 4);
+    }
 }

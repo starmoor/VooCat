@@ -48,7 +48,7 @@ const CLIENT_H_LOGICAL: i32 = 676;
 const MIN_CLIENT_H_LOGICAL: i32 = 360;
 pub(super) const LOG_H_LOGICAL: i32 = 116;
 pub(super) const FOOTER_H_LOGICAL: i32 = 48;
-pub(super) const CONTENT_H_LOGICAL: i32 = 632;
+pub(super) const CONTENT_H_LOGICAL: i32 = 736;
 
 pub(super) const WM_GETTEXTLENGTH_MSG: u32 = 0x000E;
 pub(super) const WM_COPY_MSG: u32 = 0x0301;
@@ -86,6 +86,18 @@ pub(super) const ID_DIRECT_EDIT_BASE: i32 = 4100;
 pub(super) const ID_OV_CHK_BASE: i32 = 4200;
 pub(super) const ID_OV_EDIT_BASE: i32 = 4300;
 pub(super) const ID_TRIGGER_BASE: i32 = 4400;
+pub(super) const ID_POMO_BASE: i32 = 4450;
+pub(super) const POMO_BTN_Y: i32 = 300;
+pub(super) const POMO_BTN_H: i32 = 25;
+pub(super) const POMO_BTNS: [(&str, i32, i32, i32, DebugAction); 4] = {
+    use DebugAction::*;
+    [
+        ("番茄 25/5", 644, 64, ID_POMO_BASE, PomodoroStart25),
+        ("暂停/继续", 712, 62, ID_POMO_BASE + 1, PomodoroTogglePause),
+        ("跳过", 778, 52, ID_POMO_BASE + 2, PomodoroSkip),
+        ("停止", 834, 52, ID_POMO_BASE + 3, PomodoroStop),
+    ]
+};
 
 pub(super) const DIRECT_LABELS: [&str; NUM_DIRECT] = [
     "饥饿",
@@ -156,6 +168,8 @@ pub(super) struct CtrlSet {
     pub set_gaze: HWND,
     pub pass_mode: HWND,
     pub pass_no_exit: HWND,
+    pub pomodoro_lbl: HWND,
+    pub memory_lbl: HWND,
     pub telemetry: HWND,
     pub log_hdr: HWND,
     pub log_edit: HWND,
@@ -371,27 +385,14 @@ pub fn destroy() {
 }
 
 fn outer_bounds(dpi: i32, work: RECT) -> (i32, i32, i32, i32) {
-    let (rw, rh) = outer_size_for_client(
-        CLIENT_W_LOGICAL,
-        CLIENT_H_LOGICAL,
-        DEBUG_STYLE,
-        DEBUG_EX_STYLE,
-        dpi,
+    let size = |h| outer_size_for_client(CLIENT_W_LOGICAL, h, DEBUG_STYLE, DEBUG_EX_STYLE, dpi);
+    let ((rw, rh), (_, mh)) = (size(CLIENT_H_LOGICAL), size(MIN_CLIENT_H_LOGICAL));
+    let (ww, wh) = (
+        (work.right - work.left).max(320),
+        (work.bottom - work.top).max(240),
     );
-    let (_, mh) = outer_size_for_client(
-        CLIENT_W_LOGICAL,
-        MIN_CLIENT_H_LOGICAL,
-        DEBUG_STYLE,
-        DEBUG_EX_STYLE,
-        dpi,
-    );
-    let work_w = (work.right - work.left).max(320);
-    let work_h = (work.bottom - work.top).max(240);
-    let outer_w = rw.min(work_w);
-    let outer_h = rh.min(work_h);
-    let min_outer_h = mh.min(work_h);
-    let max_outer_h = work_h.max(min_outer_h);
-    (outer_w, outer_h, min_outer_h, max_outer_h)
+    let min_h = mh.min(wh);
+    (rw.min(ww), rh.min(wh), min_h, wh.max(min_h))
 }
 
 /// 销毁调试窗口的 8 个顶层子控件（`scroll_pane` 会级联销毁其内部全部子控件）。
@@ -563,13 +564,9 @@ fn create_window() -> io::Result<DebugWindow> {
         .map_err(to_io)?;
         apply_window_chrome(hwnd);
 
-        let scroll_pane = match scroll::register_and_create_pane(hwnd, inst) {
-            Ok(pane) => pane,
-            Err(err) => {
-                let _ = DestroyWindow(hwnd);
-                return Err(err);
-            }
-        };
+        let scroll_pane = scroll::register_and_create_pane(hwnd, inst).inspect_err(|_| {
+            let _ = DestroyWindow(hwnd);
+        })?;
         let fonts = UiFonts::new(dpi);
         let brushes = UiBrushes::new();
         let ctrls = layout::build_controls(hwnd, scroll_pane, inst, &fonts, dpi);

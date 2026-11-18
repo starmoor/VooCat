@@ -55,7 +55,7 @@ pub(super) const LX: i32 = 20;
 pub(super) const MX: i32 = 312;
 pub(super) const RX: i32 = 644;
 
-const PANE_CARDS: [CardSpec; 9] = [
+const PANE_CARDS: [CardSpec; 10] = [
     CardSpec::new(10.0, 10.0, 282.0, 194.0),   // 基础数值
     CardSpec::new(10.0, 212.0, 282.0, 124.0),  // 性格
     CardSpec::new(10.0, 344.0, 282.0, 82.0),   // 计算值
@@ -64,7 +64,8 @@ const PANE_CARDS: [CardSpec; 9] = [
     CardSpec::new(302.0, 220.0, 322.0, 178.0), // 自主动作权重
     CardSpec::new(302.0, 406.0, 322.0, 134.0), // 调试开关与穿窗实验
     CardSpec::new(634.0, 10.0, 262.0, 208.0),  // 动作直触列表
-    CardSpec::new(634.0, 226.0, 262.0, 394.0), // 地形与运行遥测
+    CardSpec::new(634.0, 226.0, 262.0, 110.0), // 陪伴状态（番茄钟 / 记忆）
+    CardSpec::new(634.0, 344.0, 262.0, 382.0), // 地形与运行遥测
 ];
 
 const PANE_DIVIDERS: [DividerSpec; 1] = [DividerSpec {
@@ -570,6 +571,19 @@ mod tests {
             assert_eq!(
                 SurfaceRole::for_rect(x as f32, y as f32, w as f32, 21.0, &PANE_CARDS),
                 SurfaceRole::Card
+            );
+        }
+        for &(label, x, w, _, _) in &super::super::POMO_BTNS {
+            assert_eq!(
+                SurfaceRole::for_rect(
+                    x as f32,
+                    super::super::POMO_BTN_Y as f32,
+                    w as f32,
+                    super::super::POMO_BTN_H as f32,
+                    &PANE_CARDS
+                ),
+                SurfaceRole::Card,
+                "番茄钟按钮「{label}」必须落在 PANE_CARDS 卡片内"
             );
         }
     }

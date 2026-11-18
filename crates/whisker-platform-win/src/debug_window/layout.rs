@@ -27,7 +27,8 @@ use super::{
     ID_DIRECT_EDIT_BASE, ID_FEEDBACK, ID_FIX_ENV, ID_FIX_WEIGHTS, ID_HINT, ID_LEGEND, ID_LOG_CLEAR,
     ID_LOG_COPY, ID_LOG_EDIT, ID_LOG_HDR, ID_OV_CHK_BASE, ID_OV_EDIT_BASE, ID_PASS_MODE,
     ID_PASS_NO_EXIT, ID_SET_GAZE, ID_SET_TERRAIN, ID_TRIGGER_BASE, NUM_DIRECT, NUM_EDITS,
-    OVERRIDE_LABELS, SYNCING, TRIGGERS, WM_GETTEXTLENGTH_MSG, is_checked,
+    OVERRIDE_LABELS, POMO_BTN_H, POMO_BTN_Y, POMO_BTNS, SYNCING, TRIGGERS, WM_GETTEXTLENGTH_MSG,
+    is_checked,
     paint::{LRect, LX, MX, RX, direct_edit_rect, invalidate_pane_edit, override_edit_rect},
     scroll::is_combo_dropped,
 };
@@ -85,26 +86,13 @@ impl Builder {
     }
 
     unsafe fn header(&self, text: &str, x: i32, y: i32, w: i32, id: i32) -> HWND {
-        let flags = SS_NOPREFIX_VAL | SS_CENTERIMAGE_VAL;
-        unsafe {
-            self.ctrl(
-                self.bold,
-                "STATIC",
-                text,
-                flags,
-                LRect::new(x, y, w, 18),
-                id,
-            )
-        }
+        let f = SS_NOPREFIX_VAL | SS_CENTERIMAGE_VAL;
+        unsafe { self.ctrl(self.bold, "STATIC", text, f, LRect::new(x, y, w, 18), id) }
     }
 
     unsafe fn label(&self, text: &str, r: LRect, single: bool, id: i32) -> HWND {
-        let flags = if single {
-            SS_NOPREFIX_VAL | SS_CENTERIMAGE_VAL
-        } else {
-            SS_NOPREFIX_VAL
-        };
-        unsafe { self.ctrl(self.body, "STATIC", text, flags, r, id) }
+        let f = SS_NOPREFIX_VAL | if single { SS_CENTERIMAGE_VAL } else { 0 };
+        unsafe { self.ctrl(self.body, "STATIC", text, f, r, id) }
     }
 
     unsafe fn edit(&self, frame: LRect, id: i32, extra: u32) -> HWND {
@@ -113,26 +101,12 @@ impl Builder {
     }
 
     unsafe fn checkbox(&self, text: &str, x: i32, y: i32, w: i32, id: i32) -> HWND {
-        let style = WS_TABSTOP.0 | BS_OWNERDRAW as u32;
-        let h = unsafe {
-            self.ctrl(
-                self.body,
-                "BUTTON",
-                text,
-                style,
-                LRect::new(x, y, w, 21),
-                id,
-            )
+        let st = WS_TABSTOP.0 | BS_OWNERDRAW as u32;
+        let h = unsafe { self.ctrl(self.body, "BUTTON", text, st, LRect::new(x, y, w, 21), id) };
+        let kind = WidgetKind::Checkbox {
+            bg: SurfaceRole::Card,
         };
-        unsafe {
-            widgets::attach_widget(
-                h,
-                WidgetKind::Checkbox {
-                    bg: SurfaceRole::Card,
-                },
-                false,
-            )
-        };
+        unsafe { widgets::attach_widget(h, kind, false) };
         h
     }
 
@@ -308,8 +282,20 @@ pub(super) unsafe fn build_controls(
                 SurfaceRole::Card,
             );
         }
-        b.header("地形与运行遥测", RX, 234, 242, 0);
-        c.telemetry = b.label("", lr(RX, 256, 242, 356), false, 0);
+        b.header("陪伴状态（番茄钟 / 记忆）", RX, 234, 242, 0);
+        c.pomodoro_lbl = b.label("番茄钟：空闲", lr(RX, 256, 242, 18), true, 0);
+        c.memory_lbl = b.label("记忆：共 0 条", lr(RX, 276, 242, 18), true, 0);
+        for &(label, x, w, id, _) in &POMO_BTNS {
+            let _ = b.button(
+                label,
+                lr(x, POMO_BTN_Y, w, POMO_BTN_H),
+                id,
+                ButtonKind::Secondary,
+                SurfaceRole::Card,
+            );
+        }
+        b.header("地形与运行遥测", RX, 352, 242, 0);
+        c.telemetry = b.label("", lr(RX, 374, 242, 344), false, 0);
 
         // 固定日志区与底栏（位置由 scroll 模块在 WM_SIZE 维护）
         c.log_hdr = footer.header("运行与动作日志", 12, 518, 220, ID_LOG_HDR);
@@ -534,6 +520,8 @@ pub(super) unsafe fn sync_controls(
             );
         }
 
+        set_text_if_changed(c.pomodoro_lbl, &format!("番茄钟：{}", s.pomodoro_summary));
+        set_text_if_changed(c.memory_lbl, &format!("记忆：{}", s.memory_summary));
         set_text_if_changed(c.telemetry, &format_telemetry(s));
         if update_feedback {
             let msg = s.feedback.as_ref().map_or("", |(_, t)| t.as_str());
@@ -562,29 +550,26 @@ fn format_telemetry(s: &DebugSnapshot) -> String {
         (Some(ws), Some(pv)) => format!("{ws:.1} / {pv:.1} MB"),
         _ => "—".to_string(),
     };
-    let age_text = whisker_core::stats::format_age(s.age_months);
+    let age = whisker_core::stats::format_age(s.age_months);
     let [aj, af, aa] = s.affect;
+    let (id, breed, al) = (&s.id, &s.breed_label, &s.affect_label);
+    let (beh, mode, fps, sc) = (&s.behavior, &s.mode, s.fps, s.scale);
+    let ((fx, fy), sup, sy, wp, my) = (
+        s.foot,
+        &s.support_label,
+        s.support_y,
+        s.window_platforms,
+        s.min_jump_y,
+    );
+    let (wt, dnd, gm, pres, wm) = (
+        on_off(s.window_terrain),
+        on_off(s.do_not_disturb),
+        &s.gaze_mode,
+        &s.presence,
+        s.work_minutes,
+    );
+    let (cov, peers) = (&s.cover_phase, s.peers);
     format!(
-        "实例：{id}（{breed} · {age_text}）\r\n情绪：{al} J{aj:.2} F{af:.2} A{aa:.2}\r\n行为：{beh}（{mode}）\r\nFPS：{fps:.1}  缩放：{sc:.2}x\r\n脚底：({fx}, {fy})\r\n支撑：{sup} (y={sy})\r\n窗台数：{wp}\r\n顶空下界：min_y={my}\r\n最高可达：{highest}\r\n最近不可达：{nearest}\r\n地形：{wt}  免打扰：{dnd}\r\n眼神：{gm}\r\n在场：{pres}  工作：{wm}m\r\n前景：{focus}\r\n捂眼：{cov}  同伴：{peers}\r\n内存：{mem}",
-        id = s.id,
-        breed = s.breed_label,
-        al = s.affect_label,
-        beh = s.behavior,
-        mode = s.mode,
-        fps = s.fps,
-        sc = s.scale,
-        fx = s.foot.0,
-        fy = s.foot.1,
-        sup = s.support_label,
-        sy = s.support_y,
-        wp = s.window_platforms,
-        my = s.min_jump_y,
-        wt = on_off(s.window_terrain),
-        dnd = on_off(s.do_not_disturb),
-        gm = s.gaze_mode,
-        pres = s.presence,
-        wm = s.work_minutes,
-        cov = s.cover_phase,
-        peers = s.peers,
+        "实例：{id}（{breed} · {age}）\r\n情绪：{al} J{aj:.2} F{af:.2} A{aa:.2}\r\n行为：{beh}（{mode}）\r\nFPS：{fps:.1}  缩放：{sc:.2}x\r\n脚底：({fx}, {fy})\r\n支撑：{sup} (y={sy})\r\n窗台数：{wp}\r\n顶空下界：min_y={my}\r\n最高可达：{highest}\r\n最近不可达：{nearest}\r\n地形：{wt}  免打扰：{dnd}\r\n眼神：{gm}\r\n在场：{pres}  工作：{wm}m\r\n前景：{focus}\r\n捂眼：{cov}  同伴：{peers}\r\n内存：{mem}"
     )
 }
