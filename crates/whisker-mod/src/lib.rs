@@ -14,6 +14,7 @@ pub mod pack;
 pub mod pattern;
 pub mod pattern_fns;
 pub mod sandbox;
+pub mod sprites;
 pub mod tool;
 
 #[cfg(test)]
@@ -30,4 +31,8 @@ pub use intent::{Action, Intent, SpeechKindTag, VALID_MICRO_IDS, normalize_micro
 pub use kv::{KvStore, MAX_KV_FILE_BYTES, MAX_KV_KEY_BYTES, MAX_KV_KEYS, MAX_KV_VALUE_BYTES};
 pub use manifest::{Manifest, Permission};
 pub use pack::{PackError, PackLimits};
+pub use sprites::{
+    MAX_SPRITE_FPS, MAX_SPRITE_FRAMES, MAX_SPRITE_PNG_BYTES, MAX_SPRITE_STRIPS,
+    MAX_SPRITES_MANIFEST_BYTES, PNG_MAGIC, SpritePackSpec, SpriteStripSpec,
+};
 pub use tool::{NAME_SEPARATOR, Tool};
