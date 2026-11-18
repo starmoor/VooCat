@@ -21,14 +21,64 @@ impl Action {
     }
 }
 
+/// mod 侧可选的三档气泡交互模式，与内核 `SpeechKind` 一一对应。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum SpeechKindTag {
+    #[default]
+    Passive,
+    Interactive,
+    Ack,
+}
+
+impl SpeechKindTag {
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "passive" => Some(Self::Passive),
+            "interactive" => Some(Self::Interactive),
+            "ack" | "ack-required" | "ack_required" => Some(Self::Ack),
+            _ => None,
+        }
+    }
+}
+
+/// 允许 mod 通过 `voocat.micro(id)` 触发的微动作白名单（与 `whisker_core::behavior::MicroId` 一致）。
+pub const VALID_MICRO_IDS: &[&str] = &[
+    "ear_twitch",
+    "scruff_struggle",
+    "held_curl",
+    "sneeze",
+    "stumble",
+    "tail_glance",
+    "dream_kick",
+    "keyboard_mash",
+    "groom_pause",
+    "ledge_dangle",
+    "head_tilt",
+];
+
+/// 校验并归一化微动作名（兼容大小写与连字符）。
+pub fn normalize_micro_id(raw: &str) -> Option<&'static str> {
+    let key = raw.trim().to_ascii_lowercase().replace('-', "_");
+    VALID_MICRO_IDS.iter().copied().find(|&id| id == key)
+}
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum Intent {
-    /// 说一句话。截断与时长由内核定。
+    /// 说一句话（默认普通气泡）。截断与时长由内核定。
     Say {
         text: String,
     },
+    /// 以指定交互档位说一句话（`passive` / `interactive` / `ack`）。
+    SayWithKind {
+        text: String,
+        kind: SpeechKindTag,
+    },
     Act {
         action: Action,
+    },
+    /// 触发白名单内的单个微动作。
+    Micro {
+        id: String,
     },
     /// 加一条定时提醒。时间是从零点起的秒数，`from` 与 `to` 要么都有要么都没有。
     SetReminder {

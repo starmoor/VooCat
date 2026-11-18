@@ -5,17 +5,23 @@ use std::{cell::RefCell, collections::VecDeque, path::PathBuf, rc::Rc};
 
 use serde_json::{Value as Json, json};
 use whisker_core::{
-    behavior::Behavior,
+    behavior::{Behavior, MicroId, SpeechKind},
     event::Event,
     gaze::CoverPhase,
     mind::{Reason, SpeakTier},
-    perceive::{Lifecycle, Presence, Signal},
+    perceive::Signal,
     stats::Action,
     time::{Clock, MonoMs},
 };
 use whisker_llm::ToolDef;
 use whisker_mod::{HostFns, Intent, ModError, ModHost, ModReport, NAME_SEPARATOR, PersonaExtra};
 use whisker_render::cat::Look;
+
+mod mapping;
+use mapping::{
+    behavior_key, map_speech_kind, pomodoro_phase_key, presence_key, reason_detail, signal_detail,
+    speech_duration_ms, surface_key,
+};
 
 use super::App;
 
@@ -35,8 +41,8 @@ pub(super) struct Mods {
     last_timer_poll: MonoMs,
     /// 最近一次装载里没装上的。装载报告只在那一下有，`mod list` 要一直看得到。
     failed: Vec<ModReport>,
-    /// 猫正在说话时排队的 mod 的话，连带是谁让说的。
-    pub(super) queued_speech: VecDeque<(String, String)>,
+    /// 猫正在说话时排队的 mod 的话，连带气泡档位与来源。
+    pub(super) queued_speech: VecDeque<(String, SpeechKind, String)>,
     /// 上次同步给大模型时还在干活的 mod 数。变了说明有 mod 中途被停用，工具表要重同步。
     synced_active: usize,
 }
@@ -96,7 +102,7 @@ impl Mods {
     pub(super) fn queued(&self) -> Vec<String> {
         self.queued_speech
             .iter()
-            .map(|(text, _)| text.clone())
+            .map(|(text, _, _)| text.clone())
             .collect()
     }
 
@@ -122,7 +128,6 @@ impl Mods {
     pub(super) fn reload(&mut self) -> Vec<ModReport> {
         let reports = self.host.reload();
         self.failed = failures(&reports);
-        // 排着的话是旧的那批 mod 让说的，mod 换过了就不该再说出来。
         self.queued_speech.clear();
         reports
     }
@@ -199,8 +204,6 @@ impl App {
         brain.set_mod_context(self.mods.tool_defs(), self.mods.persona_extras());
     }
 
-    /// 还在干活的 mod 数变了就重同步。mod 连续出错被停用后，它的工具要从工具表里走，
-    /// 不然模型还看得见、调了只换来一句报错。
     fn sync_mods_if_disabled_changed(&mut self) {
         if self.mods.host.active_count() != self.mods.synced_active {
             self.sync_mod_context();
@@ -234,18 +237,25 @@ impl App {
         }
     }
 
-    /// 刷一份给 mod 看的现状。每次进 mod 之前调，mod 读到的是进之前那一刻。
-    fn refresh_mod_state(&mut self) {
+    /// 刷一份给 mod 看的只读现状快照（严禁透传原始窗口标题与可执行文件路径）。
+    pub(super) fn refresh_mod_state(&mut self) {
         let p = self.world.perception();
         let n = self.world.needs();
+        let a = self.world.affect();
+        let breed = self.world.breed();
+        let age = (self.world.age_months() * 10.0).round() / 10.0;
+        let lively = (self.world.effective_lively() * 10.0).round() / 10.0;
+        let pomo = self.world.pomodoro_status(self.clock.mono());
         let focus = p
             .focus
             .as_ref()
             .map(|f| json!({"app": f.app, "category": f.category.label()}));
         let local = self.local_now().0;
+        let behavior = self.world.behavior();
         *self.mods.state.borrow_mut() = json!({
             "presence": presence_key(p.presence),
-            "behavior": self.world.behavior().label(),
+            "behavior": behavior.label(),
+            "behavior_key": behavior_key(behavior),
             // 不叫 local：那是 Lua 的关键字，mod 里写不出 state.local。
             "local_time": format!("{:02}:{:02}", local / 3600, local % 3600 / 60),
             "day_phase": self.world.day_phase().as_str(),
@@ -255,6 +265,23 @@ impl App {
                 "fatigue": n.fatigue,
                 "weight": n.weight,
                 "happiness": n.happiness,
+            },
+            "affect": {
+                "joy": (a.joy * 1000.0).round() / 1000.0,
+                "fear": (a.fear * 1000.0).round() / 1000.0,
+                "anger": (a.anger * 1000.0).round() / 1000.0,
+            },
+            "profile": {
+                "breed": breed.as_str(),
+                "age_months": age,
+                "effective_lively": lively,
+            },
+            "surface": surface_key(self.world.support()),
+            "do_not_disturb": self.settings.do_not_disturb,
+            "pomodoro": {
+                "phase": pomodoro_phase_key(pomo.phase),
+                "paused": pomo.paused,
+                "quiet_focus": pomo.quiet_focus,
             },
             "mood": self.world.mood(),
             "focus": focus,
@@ -269,10 +296,7 @@ impl App {
             return None;
         }
         self.refresh_mod_state();
-        let mut detail = reason_detail(reason);
-        if let Some(map) = detail.as_object_mut() {
-            map.insert("day_phase".into(), json!(self.world.day_phase().as_str()));
-        }
+        let detail = self.speech_detail(reason);
         let outcome = self.mods.host.on_speech(reason.key(), text, detail);
         self.note_mod_failures();
         self.sync_mods_if_disabled_changed();
@@ -293,6 +317,31 @@ impl App {
             .text
             .map(|text| super::brain::clean_speech(&text))
             .filter(|text| !text.is_empty())
+    }
+
+    /// 构造传给 `on_speech` 的只读脱敏 `detail`；`Flavor` 额外补充脱敏微上下文（零标题/路径）。
+    fn speech_detail(&self, reason: &Reason) -> Json {
+        let mut detail = reason_detail(reason);
+        if let Some(map) = detail.as_object_mut() {
+            map.insert("day_phase".into(), json!(self.world.day_phase().as_str()));
+            if matches!(reason, Reason::Flavor(_)) {
+                let focus_category = self
+                    .world
+                    .perception()
+                    .focus
+                    .as_ref()
+                    .map(|f| f.category.label());
+                let pomo = self.world.pomodoro_status(self.clock.mono());
+                map.insert("focus_category".into(), json!(focus_category));
+                map.insert("work_minutes".into(), json!(self.world.work_ms() / 60_000));
+                map.insert("surface".into(), json!(surface_key(self.world.support())));
+                map.insert(
+                    "pomodoro_phase".into(),
+                    json!(pomodoro_phase_key(pomo.phase)),
+                );
+            }
+        }
+        detail
     }
 
     fn is_mod_privacy_masked(&self) -> bool {
@@ -359,24 +408,26 @@ impl App {
         }
     }
 
-    /// 把宿主攒下的回调错误记进日志。进完一次 mod 调一回，钩子出错才不会悄悄没了。
     fn note_mod_failures(&mut self) {
         for error in self.mods.host.take_failures() {
             self.logger.warn("mod", &error.to_string());
         }
     }
 
-    /// 这个名字是不是一个调得到的工具：猫自带的，或者哪个装着的 mod 登记过的。
-    /// 停用的 mod 也算数：让它走到 mod 那条路上，报出来的是“已停用”和原因，不是“不认识”。
     pub(super) fn tool_exists(&self, name: &str) -> bool {
         super::driver::BUILTIN_TOOLS.contains(&name) || self.mods.host.owns_tool(name)
     }
 
-    /// 把 mod 交出的意图翻成内核事件。一条失败只记日志，后面的照做。
+    /// 把 mod 交出的意图翻成内核事件或受控动作。一条失败只记日志，后面的照做。
     pub(super) fn apply_mod_intents(&mut self, source: &str, intents: Vec<Intent>) {
         for intent in intents {
             match intent {
-                Intent::Say { text } => self.say_from_mod(text, source),
+                Intent::Say { text } => {
+                    self.say_from_mod_with_kind(text, SpeechKind::Passive, source);
+                }
+                Intent::SayWithKind { text, kind } => {
+                    self.say_from_mod_with_kind(text, map_speech_kind(kind), source);
+                }
                 Intent::Act { action } => {
                     let now = self.clock.mono();
                     let events = match action {
@@ -397,6 +448,25 @@ impl App {
                     if let Err(e) = self.feed(events) {
                         self.logger
                             .warn("mod", &format!("{source} 的动作没做成：{e}"));
+                    }
+                }
+                Intent::Micro { id } => {
+                    if self.is_mod_lifecycle_blocked() || self.is_mod_privacy_masked() {
+                        continue;
+                    }
+                    match MicroId::parse(&id) {
+                        Some(micro_id) => {
+                            if let Err(reason) = self.world.force_micro(micro_id, None) {
+                                self.logger.info(
+                                    "mod",
+                                    &format!("{source} 的微动作 {id} 未触发：{reason}"),
+                                );
+                            }
+                        }
+                        None => {
+                            self.logger
+                                .warn("mod", &format!("{source} 的微动作 {id} 不在白名单中"));
+                        }
                     }
                 }
                 Intent::SetReminder {
@@ -425,9 +495,14 @@ impl App {
         }
     }
 
-    /// mod 让猫说一句话。猫正在说话就排到它说完：定时器到点时气泡里多半是别的提醒，
-    /// 顶掉它等于那句提醒只闪了一下。
+    /// mod 让猫说一句话（默认普通档位，测试辅助）。
+    #[cfg(test)]
     pub(super) fn say_from_mod(&mut self, text: String, source: &str) {
+        self.say_from_mod_with_kind(text, SpeechKind::Passive, source);
+    }
+
+    /// mod 让猫以指定交互档位说一句话；受生命周期/隐私捂眼门控与排队上限保护，不顶掉正在说的气泡。
+    pub(super) fn say_from_mod_with_kind(&mut self, text: String, kind: SpeechKind, source: &str) {
         if self.is_mod_lifecycle_blocked() {
             return;
         }
@@ -437,7 +512,8 @@ impl App {
         }
         let now = self.clock.mono();
         if !self.is_mod_privacy_masked() && self.world.speech(now).is_none() {
-            self.world.say(text, now, MOD_SPEECH_MS);
+            self.world
+                .say_with_kind(text, kind, now, speech_duration_ms(kind));
             return;
         }
         if self.mods.queued_speech.len() >= SPEECH_QUEUE_CAP {
@@ -447,7 +523,7 @@ impl App {
         }
         self.mods
             .queued_speech
-            .push_back((text, source.to_string()));
+            .push_back((text, kind, source.to_string()));
     }
 
     /// 气泡空出来就把排队的 mod 的话按先后说出去。每拍调一次。
@@ -457,82 +533,11 @@ impl App {
         }
         let now = self.clock.mono();
         if self.world.speech(now).is_none()
-            && let Some((text, _)) = self.mods.queued_speech.pop_front()
+            && let Some((text, kind, _)) = self.mods.queued_speech.pop_front()
         {
-            self.world.say(text, now, MOD_SPEECH_MS);
+            self.world
+                .say_with_kind(text, kind, now, speech_duration_ms(kind));
         }
-    }
-}
-
-/// 这一类话附带的字段，给钩子挑话用：离开了多久、哪一条提醒、主人做了什么。
-fn reason_detail(reason: &Reason) -> Json {
-    match reason {
-        Reason::Returned { minutes, .. } | Reason::Resumed { minutes, .. } => {
-            json!({"minutes": minutes})
-        }
-        Reason::WorkStreak { minutes } => json!({"minutes": minutes}),
-        Reason::Reminder { id } => json!({"id": id}),
-        Reason::Petted { action } => json!({"action": action_key(*action)}),
-        Reason::Water | Reason::Morning | Reason::Hungry | Reason::Thirsty | Reason::Flavor(_) => {
-            json!({})
-        }
-    }
-}
-
-fn action_key(action: Action) -> &'static str {
-    match action {
-        Action::Eat => "eat",
-        Action::Drink => "drink",
-        Action::Play => "play",
-        Action::Snack => "snack",
-        Action::Pet => "pet",
-        Action::Stretch => "stretch",
-    }
-}
-
-fn presence_key(presence: Presence) -> &'static str {
-    match presence {
-        Presence::Active => "active",
-        Presence::Idle => "idle",
-        Presence::Away => "away",
-        Presence::Locked => "locked",
-        Presence::Disconnected => "disconnected",
-    }
-}
-
-/// 信号给 mod 看的名字与字段。
-fn signal_detail(signal: &Signal) -> (&'static str, Json) {
-    match signal {
-        Signal::PresenceChanged { from, to } => (
-            "presence",
-            json!({"from": presence_key(*from), "to": presence_key(*to)}),
-        ),
-        Signal::Returned(away) => (
-            "returned",
-            json!({"minutes": away.back.0.saturating_sub(away.left.0) / 60_000}),
-        ),
-        Signal::FocusCategoryChanged { from, to } => (
-            "focus",
-            json!({
-                "from": from.map(|c| c.label()),
-                "to": to.label(),
-            }),
-        ),
-        Signal::WorkStreak(minutes) => ("work_streak", json!({"minutes": minutes})),
-        Signal::Resumed { slept_ms } => ("resumed", json!({"minutes": slept_ms / 60_000})),
-        Signal::Booted => ("booted", json!({})),
-        Signal::Session(event) => (
-            "session",
-            json!({"event": match event {
-                Lifecycle::Lock => "lock",
-                Lifecycle::Unlock => "unlock",
-                Lifecycle::RemoteConnect => "connect",
-                Lifecycle::RemoteDisconnect => "disconnect",
-                Lifecycle::Suspend => "suspend",
-                Lifecycle::Resume => "resume",
-                Lifecycle::Boot => "boot",
-            }}),
-        ),
     }
 }
 
