@@ -102,3 +102,166 @@ fn zero_lua_declarative_pools_merge_and_sample_via_host() {
     assert!(host.sample_pooled_speech("petted", 42).is_some());
     assert!(host.sample_pooled_speech("nonexistent", 42).is_none());
 }
+
+#[test]
+fn lua_kv_persists_isolates_and_enforces_limits() {
+    let fx = fixture();
+    fx.add(
+        "kv-a",
+        "permissions = [\"speak\"]\n",
+        r##"
+        voocat.tool {
+            name = "write",
+            description = "写 KV",
+            run = function(args)
+                voocat.kv.set(args.k, args.v)
+                local got = voocat.kv.get(args.k)
+                local keys = voocat.kv.keys()
+                voocat.say(got .. "#" .. tostring(#keys))
+            end
+        }
+        voocat.tool {
+            name = "read",
+            description = "读 KV",
+            run = function(args)
+                local got = voocat.kv.get(args.k)
+                voocat.say(got or "nil")
+            end
+        }
+        voocat.tool {
+            name = "del",
+            description = "删 KV",
+            run = function(args)
+                local removed = voocat.kv.delete(args.k)
+                voocat.say(tostring(removed))
+            end
+        }
+        "##,
+    );
+    fx.add(
+        "kv-b",
+        "permissions = [\"speak\"]\n",
+        r#"
+        voocat.tool {
+            name = "read",
+            description = "读 KV",
+            run = function(args)
+                local got = voocat.kv.get(args.k)
+                voocat.say(got or "empty")
+            end
+        }
+        "#,
+    );
+
+    let (mut host, reports) = make_host(&fx.root);
+    assert!(reports.iter().all(|r| r.ok), "{reports:?}");
+
+    let intents = host
+        .call_tool("kv-a__write", json!({"k": "mood.last", "v": "happy"}))
+        .unwrap();
+    assert_eq!(
+        intents,
+        vec![Intent::Say {
+            text: "happy#1".into()
+        }]
+    );
+
+    // kv-b 读不到 kv-a 的私有键。
+    let other = host
+        .call_tool("kv-b__read", json!({"k": "mood.last"}))
+        .unwrap();
+    assert_eq!(
+        other,
+        vec![Intent::Say {
+            text: "empty".into()
+        }]
+    );
+
+    // 非法 key 拦截并报清晰错误。
+    let err = host
+        .call_tool("kv-a__write", json!({"k": "../escape", "v": "x"}))
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("仅允许"), "{err}");
+
+    // 重载宿主后 kv-a 仍能从 .kv/kv-a.json 回读。
+    let (mut host2, _) = make_host(&fx.root);
+    let persisted = host2
+        .call_tool("kv-a__read", json!({"k": "mood.last"}))
+        .unwrap();
+    assert_eq!(
+        persisted,
+        vec![Intent::Say {
+            text: "happy".into()
+        }]
+    );
+
+    // 删除后返回 true 且再次读取为 nil。
+    let del = host2
+        .call_tool("kv-a__del", json!({"k": "mood.last"}))
+        .unwrap();
+    assert_eq!(
+        del,
+        vec![Intent::Say {
+            text: "true".into()
+        }]
+    );
+    let after = host2
+        .call_tool("kv-a__read", json!({"k": "mood.last"}))
+        .unwrap();
+    assert_eq!(after, vec![Intent::Say { text: "nil".into() }]);
+}
+
+#[test]
+fn lua_say_with_kind_and_micro_whitelist() {
+    let fx = fixture();
+    fx.add(
+        "outlet",
+        "permissions = [\"speak\", \"act\"]\n",
+        r#"
+        voocat.tool {
+            name = "ack",
+            description = "常驻提醒",
+            run = function()
+                voocat.say("喝口水吧", "ack")
+                voocat.say("点我试试", "interactive")
+                voocat.micro("ear-twitch")
+            end
+        }
+        voocat.tool {
+            name = "bad_micro",
+            description = "非法微动作",
+            run = function()
+                voocat.micro("not_a_real_micro")
+            end
+        }
+        "#,
+    );
+
+    let (mut host, reports) = make_host(&fx.root);
+    assert!(reports.iter().all(|r| r.ok), "{reports:?}");
+
+    let intents = host.call_tool("outlet__ack", json!({})).unwrap();
+    assert_eq!(
+        intents,
+        vec![
+            Intent::SayWithKind {
+                text: "喝口水吧".into(),
+                kind: crate::SpeechKindTag::Ack,
+            },
+            Intent::SayWithKind {
+                text: "点我试试".into(),
+                kind: crate::SpeechKindTag::Interactive,
+            },
+            Intent::Micro {
+                id: "ear_twitch".into(),
+            },
+        ]
+    );
+
+    let err = host
+        .call_tool("outlet__bad_micro", json!({}))
+        .unwrap_err()
+        .to_string();
+    assert!(err.contains("不认识微动作"), "{err}");
+}

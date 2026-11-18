@@ -357,11 +357,17 @@ impl ModHost {
                 ))
             }),
         };
+        let kv = if matches!(prep.source, Source::Bundled(_)) {
+            crate::kv::KvStore::in_memory()
+        } else {
+            crate::kv::KvStore::open(Some(&self.root), &manifest.id)
+        };
         let state = install(
             sandbox.lua(),
             manifest.permissions.clone(),
             Rc::clone(&self.host),
             read_asset,
+            Rc::new(RefCell::new(kv)),
         )
         .map_err(|e| format!("宿主接口装不上：{e}"))?;
         if !entry.is_empty() {

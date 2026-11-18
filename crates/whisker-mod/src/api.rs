@@ -4,7 +4,8 @@
 use std::{cell::RefCell, io, rc::Rc};
 
 use crate::{
-    intent::{Action, Intent},
+    intent::{Action, Intent, SpeechKindTag, normalize_micro_id},
+    kv::KvStore,
     manifest::Permission,
     sandbox::{from_json, to_json},
     tool::{MAX_INTENTS_PER_CALL, spec_from_value},
@@ -85,6 +86,8 @@ struct Shared {
     host: Rc<HostFns>,
     /// 读这个 mod 自己目录下的素材。
     read_asset: AssetReader,
+    /// 该 mod 专属的私有持久化 KV 存储。
+    kv: Rc<RefCell<KvStore>>,
 }
 
 impl Shared {
@@ -92,7 +95,6 @@ impl Shared {
         if self.permissions.contains(&permission) {
             return Ok(());
         }
-        // 把权限名写进报错，作者照着补 mod.toml 就行，不用翻文档。
         Err(LuaError::RuntimeError(format!(
             "越权：mod.toml 的 permissions 里没有 {}",
             permission_name(permission)
@@ -158,6 +160,7 @@ pub fn install(
     permissions: Vec<Permission>,
     host: Rc<HostFns>,
     read_asset: AssetReader,
+    kv: Rc<RefCell<KvStore>>,
 ) -> Result<ModState, LuaError> {
     let session = Rc::new(RefCell::new(Session {
         registering: true,
@@ -170,6 +173,7 @@ pub fn install(
         registration: Rc::clone(&registration),
         host: Rc::clone(&host),
         read_asset,
+        kv,
     });
     let api = lua.create_table()?;
     api.raw_set(
@@ -181,7 +185,6 @@ pub fn install(
                 let run: Function = table
                     .get("run")
                     .map_err(|_| LuaError::RuntimeError("voocat.tool 要给 run 函数".into()))?;
-                // 不能整表转 JSON：里面有个函数，转到它就报错。
                 let json = serde_json::json!({
                     "name": field_json(lua, &table, "name")?,
                     "description": field_json(lua, &table, "description")?,
@@ -306,7 +309,6 @@ pub fn install(
         lua.create_function({
             let shared = Rc::clone(&shared);
             move |lua, table: Table| {
-                // 与 tool、on、every 一样是登记类的：只在 init.lua 里调，查权限不查登记期。
                 shared.during_init("voocat.look")?;
                 shared.permit(Permission::Appearance)?;
                 let json = to_json(lua, Value::Table(table))?;
@@ -319,7 +321,7 @@ pub fn install(
         "say",
         lua.create_function({
             let shared = Rc::clone(&shared);
-            move |_, text: String| {
+            move |_, (text, kind): (String, Option<String>)| {
                 shared.begin(Permission::Speak)?;
                 let text = text.trim();
                 if text.is_empty() || text.chars().count() > 200 {
@@ -327,9 +329,22 @@ pub fn install(
                         "voocat.say 的话要有内容，最多 200 个字".into(),
                     ));
                 }
-                shared.push(Intent::Say {
-                    text: text.to_string(),
-                })
+                match kind {
+                    None => shared.push(Intent::Say {
+                        text: text.to_string(),
+                    }),
+                    Some(raw_kind) => {
+                        let kind = SpeechKindTag::parse(&raw_kind).ok_or_else(|| {
+                            LuaError::RuntimeError(format!(
+                                "voocat.say 不认识气泡档位 {raw_kind:?}，可用 passive、interactive、ack"
+                            ))
+                        })?;
+                        shared.push(Intent::SayWithKind {
+                            text: text.to_string(),
+                            kind,
+                        })
+                    }
+                }
             }
         })?,
     )?;
@@ -345,6 +360,21 @@ pub fn install(
                     ))
                 })?;
                 shared.push(Intent::Act { action })
+            }
+        })?,
+    )?;
+    api.raw_set(
+        "micro",
+        lua.create_function({
+            let shared = Rc::clone(&shared);
+            move |_, name: String| {
+                shared.begin(Permission::Act)?;
+                let id = normalize_micro_id(&name).ok_or_else(|| {
+                    LuaError::RuntimeError(format!(
+                        "voocat.micro 不认识微动作 {name:?}，请使用内置微动作白名单"
+                    ))
+                })?;
+                shared.push(Intent::Micro { id: id.to_string() })
             }
         })?,
     )?;
@@ -399,11 +429,61 @@ pub fn install(
             }
         })?,
     )?;
+    api.raw_set("kv", build_kv_table(lua, Rc::clone(&shared.kv))?)?;
     lua.globals().raw_set("voocat", api)?;
     Ok(ModState {
         session,
         registration,
     })
+}
+
+fn build_kv_table(lua: &Lua, kv: Rc<RefCell<KvStore>>) -> Result<Table, LuaError> {
+    let tbl = lua.create_table()?;
+    tbl.raw_set(
+        "get",
+        lua.create_function({
+            let kv = Rc::clone(&kv);
+            move |_, key: String| {
+                kv.borrow()
+                    .get(&key)
+                    .map(|opt| opt.map(str::to_string))
+                    .map_err(LuaError::RuntimeError)
+            }
+        })?,
+    )?;
+    tbl.raw_set(
+        "set",
+        lua.create_function({
+            let kv = Rc::clone(&kv);
+            move |_, (key, value): (String, String)| {
+                kv.borrow_mut()
+                    .set(&key, &value)
+                    .map_err(LuaError::RuntimeError)
+            }
+        })?,
+    )?;
+    tbl.raw_set(
+        "delete",
+        lua.create_function({
+            let kv = Rc::clone(&kv);
+            move |_, key: String| kv.borrow_mut().delete(&key).map_err(LuaError::RuntimeError)
+        })?,
+    )?;
+    tbl.raw_set(
+        "keys",
+        lua.create_function({
+            let kv = Rc::clone(&kv);
+            move |lua, ()| {
+                let keys = kv.borrow().keys();
+                let out = lua.create_table()?;
+                for (i, k) in keys.into_iter().enumerate() {
+                    out.raw_set(i + 1, k)?;
+                }
+                Ok(out)
+            }
+        })?,
+    )?;
+    Ok(tbl)
 }
 
 /// 表里一个字段的 JSON 值，没写就是 null。

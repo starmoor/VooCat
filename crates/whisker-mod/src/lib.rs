@@ -8,6 +8,7 @@ pub mod assets;
 pub mod error;
 pub mod host;
 pub mod intent;
+pub mod kv;
 pub mod manifest;
 pub mod pack;
 pub mod pattern;
@@ -25,7 +26,8 @@ pub use host::{
     ModReport, OrderCandidate, OrderIssue, OrderPlan, PoolEntry, PoolLine, PoolMode, ReasonPool,
     resolve_load_order,
 };
-pub use intent::{Action, Intent};
+pub use intent::{Action, Intent, SpeechKindTag, VALID_MICRO_IDS, normalize_micro_id};
+pub use kv::{KvStore, MAX_KV_FILE_BYTES, MAX_KV_KEY_BYTES, MAX_KV_KEYS, MAX_KV_VALUE_BYTES};
 pub use manifest::{Manifest, Permission};
 pub use pack::{PackError, PackLimits};
 pub use tool::{NAME_SEPARATOR, Tool};
