@@ -20,9 +20,13 @@ use whisker_render::{cat::Look, sprite_pack::SpritePack};
 mod mapping;
 mod sprites;
 use mapping::{
-    behavior_key, map_speech_kind, pomodoro_phase_key, presence_key, reason_detail, signal_detail,
+    map_speech_kind, pomodoro_phase_key, presence_key, reason_detail, signal_detail,
     speech_duration_ms, surface_key,
 };
+
+pub(super) fn behavior_key(behavior: Behavior) -> &'static str {
+    mapping::behavior_key(behavior)
+}
 
 use super::App;
 
@@ -146,13 +150,11 @@ impl Mods {
     }
 
     /// 当前启用的声明式 PNG 序列帧形象包（未启用或全部解码失败时为 `None`，回落矢量骨架）。
-    #[allow(dead_code)]
     pub(super) fn sprite_pack(&self) -> Option<&SpritePack> {
         self.sprite_pack.as_ref().map(|(_, pack)| pack)
     }
 
     /// 当前序列帧形象包的来源 mod id。
-    #[allow(dead_code)]
     pub(super) fn sprite_pack_mod_id(&self) -> Option<&str> {
         self.sprite_pack.as_ref().map(|(id, _)| id.as_str())
     }
