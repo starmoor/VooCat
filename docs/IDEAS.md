@@ -8,11 +8,10 @@
 
 | 编号 | 想法 | 优先级 | 工作量 | 涉及模块 / 说明 |
 |---|---|---|---|---|
-| ID-07 | 多猫传染性打哈欠与伸懒腰 | P3 | S | `whisker-core::event::PeerCat`、`behavior::select`；`PeerCat` 附带精简动作枚举或“刚打哈欠”标记，同屏 600px 内同伴在 2–5s 内提高 `Yawn`/`Stretch` 概率。 |
 | ID-36 | 开箱便签可编辑品种/年龄与趣味随机 | P3 | S | R9e 第一版「猫星寄出便签」以随机生成与清晰展示为主，后续可支持点击“换一张”或手动调整品种与年龄再开箱。 |
 | ID-38 | 扑空（`Pounce`）重做或按需精简 | P3 | S | 纯姿态层已于 `a8f2ab0`（经 `ce13dde` 合入）重做为低伏扭屁股蓄力 → 四爪离地腾空伸展 → 落地压扁缓冲（`pounce.png`）；水平位移、明确目标及无目标自主权重/精简待后续按需推进。 |
 | ID-39 | 真实猫行为写生细节库（如跳前上下点头测距） | P2 | S | 模仿真猫从高处跳下前通过头部上下微摆做视差测距等习性；因卡通猫头偏大，须收敛幅度与节奏。窗边微动作变体已由 `LedgeDangle` 重写（`bad82f4`，经 `9418608` 合入）兼顾，下跳蓄力视差测距已于 `1609b4a` 合入，其他真实猫习性细节待续。 |
-| ID-40 | 响应与动作反馈丰富化计划（台词 ≥3 / 动作 ≥2 保底，支持 mod 叠加） | P1 | M | `crates/voocat/builtin/default-lines/init.lua`、`whisker-core::behavior`、`whisker-mod`；**① 文字响应丰富化**：每类状态/触发原因至少提供 **3 句或 3 组对话**（当前 `default-lines` 共 32 个台词池中有 21 个不足 3 句：基础 `lines` 13/21、时段 `phase_lines` 4/5、互动 `reactions` 4/6），并补齐「防连续重复」抽取与权重支持；**② 动作反馈丰富化**：每种交互/状态反馈设定至少 **2 种动作变体**作为保底最终目标（可由主行为、微动作组合或道具演出构成；当前 18 个主行为 + 11 个微动作，`care_behavior` 仅映射 `Stretch`；9 个 `PoseVariant` 静态姿态与快照已于 `a05606f`/`b794a00`/`aedc8c4` 前置落地，暂未接状态机）；**③ 可随 mod 补充**：新增内容须支持多 mod **池叠加（append）**而非仅先到覆盖，允许第三方/内置扩展包持续扩充台词池与动作反馈池（已具备 `ID-41` 池合并与声明式内容包底座）。 |
+| ID-40 | 响应与动作反馈丰富化计划（台词 ≥3 / 动作 ≥2 保底，支持 mod 叠加） | P1 | M | `crates/voocat/builtin/default-lines/init.lua`、`whisker-core::behavior`、`whisker-mod`；**① 文字响应丰富化（基础已达标）**：经 R29 盘点确认，`default-lines/init.lua` 全部 **32/32 个台词池已 ≥3 句**（`lines` 21 池共 65 句、`phase_lines` 5 池共 15 句、`reactions` 6 池共 18 句，合计 98 句，0 池不足 3 句），且已实现按池防连续重复抽取 `pick_no_repeat`；后续可按需补权重或扩展池。**② 动作反馈丰富化**：每种交互/状态反馈设定至少 **2 种动作变体**作为保底最终目标（可由主行为、微动作组合或道具演出构成；当前 18 个主行为 + 11 个微动作，`care_behavior` 仅映射 `Stretch`；9 个 `PoseVariant` 静态姿态与快照已于 `a05606f`/`b794a00`/`aedc8c4` 前置落地，暂未接状态机）；**③ 可随 mod 补充**：新增内容须支持多 mod **池叠加（append）**而非仅先到覆盖，允许第三方/内置扩展包持续扩充台词池与动作反馈池（已具备 `ID-41` 池合并与声明式内容包底座）。 |
 
 ## 记忆与大模型能力
 
@@ -24,10 +23,7 @@
 
 ## 工程质量、调试与 AI 协作友好度
 
-| 编号 | 想法 | 优先级 | 工作量 | 涉及模块 / 说明 |
-|---|---|---|---|---|
-| ID-17 | `#[cfg(test)]` 确定性回放统计钩子 | P2 | S | `whisker-core::behavior`；在 `BehaviorState` 提供测试期计数快照（各主行为/微动作触发次数与 `Flavor` 命中率），让长时泊松分布与防乒乓测试直接断言而非反复解析日志。 |
-| ID-23 | 静态 SVG 地形诊断图导出 | P3 | S | `xtask` 或 `voocat` 调试命令；零新依赖输出叠加 `area`、`occluders`、`raw_l..raw_r`、`safe_l..safe_r`、`min_jump_y` 与 `area_bottom_limit` 的静态 SVG，快速排查顶空不足、未稳定、1px 遮挡或超出跳跃包络等原因。 |
+> 近期候选条目（`ID-17`、`ID-23`）均已落地并归档至下方「已吸收（留档参考）」。
 
 ## 已吸收（留档参考）
 
@@ -67,3 +63,6 @@
 - **ID-34 窗后阴影可选 `ShadowStyle::NeutralHalo` 零采样中性灰描边**：已落地（`crates/whisker-render/src/canvas.rs` 与 `crates/whisker-render/src/scene.rs`），在保持默认 `ShadowStyle::Dark` 44/44 视觉快照 0-diff 的同时新增固定中性灰 + 1px 微亮外轮廓选项，待 Windows 真机复测。
 - **ID-41 Mod 系统 v2 编排、声明式内容包与扩展面**：已落地（`crates/whisker-mod/src/host/order.rs`、`crates/whisker-mod/src/host/pools.rs`、`crates/whisker-mod/src/kv.rs`、`crates/voocat/src/runtime/mods.rs`、`docs/MODS.md` 与零 Lua 官方示例 `examples/mods/cozy-lines-v2/`），覆盖清单 v2 编排、声明式 `pools.toml`、私有持久化 `voocat.kv`、三档气泡与 `voocat.micro` 受控出口，待 Windows 真机复测。
 - **ID-42 层次化表情系统 v1/v2**：已落地（`crates/whisker-core/src/world/expression.rs` 与 `crates/whisker-render/src/cat/head/face.rs`），统一眼神、瞳孔、眉眼压迫、下眼睑与耳位/胡须连续微表情通道并与情绪状态叠乘，待 Windows 真机复测。
+- **ID-17 `#[cfg(test)]` 确定性回放统计钩子**：已在 R18 `15e3a0f`（经 `a313a69` 合入）落地（在 `BehaviorState` 提供测试期行为/微动作计数快照与长时回归测试）。
+- **ID-23 静态 SVG 地形诊断图导出**：已在 R18 `15e3a0f`（经 `a313a69` 合入）落地零依赖静态 SVG 地形诊断图导出（`voocat dump-terrain --from-file --svg`），待 Windows 真机复测。
+- **ID-07 多猫传染性打哈欠与伸懒腰**：核心已在 R19 `efd908d`（经 `e9f5449` 合入）落地（`PeerAction`、`Event::PeerAction`、`behavior/contagion.rs` 与 `contagion_tests.rs`，600px、2–5s 窗、90s 冷却防连锁）；运行时广播接线 `world-window` R20 进行中，待 Windows 真机复测。
