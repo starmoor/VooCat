@@ -385,6 +385,17 @@ impl World {
                 self.peers = list;
                 vec![]
             }
+            Event::PeerAction { id, action, now } => {
+                self.bump_mono(now);
+                if self.depart.is_none()
+                    && self.onboard.is_none()
+                    && !self.cover.is_active()
+                    && !self.perception.password_focus
+                {
+                    self.behavior.note_peer_action(&id, action, now);
+                }
+                vec![]
+            }
             Event::Reminders(list) => {
                 self.mind.set_reminders(list);
                 vec![]

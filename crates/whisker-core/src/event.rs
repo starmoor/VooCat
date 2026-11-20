@@ -127,6 +127,12 @@ pub enum Event {
     },
     /// 同一桌面上其他活着实例的快照。
     Peers(Vec<PeerCat>),
+    /// 同伴猫刚发起的可传染动作（打哈欠/伸懒腰），独立于 `PeerCat` 结构体以保持跨 crate 兼容。
+    PeerAction {
+        id: String,
+        action: PeerAction,
+        now: MonoMs,
+    },
     /// 启动或重播首次开箱流程。
     OnboardStart {
         act: crate::onboard::OnboardAct,
@@ -142,6 +148,31 @@ pub enum Event {
     BubbleAck,
     /// 番茄钟控制命令（开始、暂停、恢复、跳过、停止）。
     Pomodoro(crate::pomodoro::PomodoroCommand),
+}
+
+/// 可在同屏同伴猫之间传染的轻动作标记。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PeerAction {
+    Yawn,
+    Stretch,
+}
+
+impl PeerAction {
+    /// 若本机行为属于可传染动作，则返回对应枚举。
+    pub fn from_behavior(behavior: crate::behavior::Behavior) -> Option<Self> {
+        match behavior {
+            crate::behavior::Behavior::Yawn => Some(Self::Yawn),
+            crate::behavior::Behavior::Stretch => Some(Self::Stretch),
+            _ => None,
+        }
+    }
+
+    pub fn behavior(self) -> crate::behavior::Behavior {
+        match self {
+            Self::Yawn => crate::behavior::Behavior::Yawn,
+            Self::Stretch => crate::behavior::Behavior::Stretch,
+        }
+    }
 }
 
 /// 同一桌面上的另一只猫，由运行时在场广播或管道通知送进内核。
