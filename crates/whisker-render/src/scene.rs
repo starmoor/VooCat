@@ -29,6 +29,14 @@ pub const SHADOW_NEUTRAL_ALPHA: f32 = 0.30;
 
 pub use crate::canvas::ShadowStyle;
 
+/// 运行时序列帧形象包叠加参数（命中行为键时替代矢量猫体绘制，未命中时回落矢量骨架）。
+#[derive(Debug, Clone, Copy)]
+pub struct SpriteOverlay<'a> {
+    pub pack: &'a crate::sprite_pack::SpritePack,
+    pub behavior_key: &'a str,
+    pub phase: f32,
+}
+
 /// 画好的整窗。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Scene {
@@ -164,6 +172,32 @@ pub fn render_rig_with_speech_and_shadow(
     occluders: &[WindowOccluder],
     shadow_style: ShadowStyle,
 ) -> io::Result<Scene> {
+    render_rig_with_sprite(
+        rig,
+        look,
+        speech,
+        onboard,
+        font,
+        scale,
+        occluders,
+        shadow_style,
+        None,
+    )
+}
+
+/// 按连续骨骼姿态画一整窗，支持可选 `SpriteOverlay` 序列帧替换（未命中行为键时 100% 回落矢量骨架）。
+#[allow(clippy::too_many_arguments)]
+pub fn render_rig_with_sprite(
+    rig: &RigPose,
+    look: &Look,
+    speech: Option<SpeechBubble<'_>>,
+    onboard: Option<&OnboardVisual>,
+    font: Option<&Font>,
+    scale: f32,
+    occluders: &[WindowOccluder],
+    shadow_style: ShadowStyle,
+    sprite: Option<SpriteOverlay<'_>>,
+) -> io::Result<Scene> {
     let rig = cat::finite_rig(*rig);
     let rig = &rig;
     let (w, h) = (SCENE_SIZE.0 as u32, SCENE_SIZE.1 as u32);
@@ -174,8 +208,28 @@ pub fn render_rig_with_speech_and_shadow(
 
     let show_cat = onboard.is_none_or(|ob| ob.show_cat);
     if show_cat {
-        cat::draw_rig_at(&mut cv, rig, look, (0.0, CAT_TOP))
-            .ok_or_else(|| io::Error::other("猫没画出来"))?;
+        let mut drew_sprite = false;
+        if let Some(ov) = sprite {
+            let cat_w = cv.pixel_size().0;
+            let cat_h = ((SCENE_SIZE.1 - CAT_TOP) * cv.scale()).round().max(1.0) as u32;
+            let mut cat_frame = crate::frame::Frame::empty(cat_w, cat_h);
+            if ov.pack.blit_onto(
+                ov.behavior_key,
+                ov.phase,
+                rig.facing_scale < 0.0,
+                &mut cat_frame,
+            ) && let Some(size_px) =
+                tiny_skia::IntSize::from_wh(cat_frame.width, cat_frame.height)
+                && let Some(pixmap) = tiny_skia::Pixmap::from_vec(cat_frame.rgba, size_px)
+            {
+                cv.paste(&pixmap, 0.0, CAT_TOP);
+                drew_sprite = true;
+            }
+        }
+        if !drew_sprite {
+            cat::draw_rig_at(&mut cv, rig, look, (0.0, CAT_TOP))
+                .ok_or_else(|| io::Error::other("猫没画出来"))?;
+        }
     }
     if !occluders.is_empty() {
         let mut shadows = Vec::new();

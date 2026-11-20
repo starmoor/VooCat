@@ -54,7 +54,18 @@ pub(super) fn render_rig_scene(
             style: occ.style,
         })
         .collect();
-    scene::render_rig_with_speech_and_shadow(
+    let use_sprite = onboard.is_none()
+        && !app.world.is_departing()
+        && app.world.cover_phase() == whisker_core::gaze::CoverPhase::Off;
+    let sprite = use_sprite
+        .then(|| app.mods.sprite_pack())
+        .flatten()
+        .map(|pack| scene::SpriteOverlay {
+            pack,
+            behavior_key: mods::behavior_key(app.world.behavior()),
+            phase: (app.clock.mono().0 % 1000) as f32 / 1000.0,
+        });
+    scene::render_rig_with_sprite(
         rig,
         &app.look,
         speech,
@@ -63,6 +74,7 @@ pub(super) fn render_rig_scene(
         app.scale,
         &occluders,
         crate::settings::shadow_style_to_render(app.settings.shadow_style),
+        sprite,
     )
 }
 

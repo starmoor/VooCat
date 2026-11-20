@@ -407,4 +407,60 @@ mod tests {
         assert!(pack.blit_onto("idle", 0.0, false, &mut tiny));
         assert!(tiny.rgba.iter().all(|&b| b == 0));
     }
+
+    #[test]
+    fn scene_uses_sprite_when_matched_and_falls_back_to_vector_otherwise() {
+        let mut pack = SpritePack::new();
+        pack.insert("idle", two_frame_strip());
+        let rig = whisker_core::rig::RigPose::from_pose(&whisker_core::pose::Pose::default());
+        let look = crate::cat::Look::orange();
+
+        let vector = crate::scene::render_rig_with_sprite(
+            &rig,
+            &look,
+            None,
+            None,
+            None,
+            1.0,
+            &[],
+            crate::scene::ShadowStyle::Dark,
+            None,
+        )
+        .unwrap();
+        let matched = crate::scene::render_rig_with_sprite(
+            &rig,
+            &look,
+            None,
+            None,
+            None,
+            1.0,
+            &[],
+            crate::scene::ShadowStyle::Dark,
+            Some(crate::scene::SpriteOverlay {
+                pack: &pack,
+                behavior_key: "idle",
+                phase: 0.25,
+            }),
+        )
+        .unwrap();
+        let unmatched = crate::scene::render_rig_with_sprite(
+            &rig,
+            &look,
+            None,
+            None,
+            None,
+            1.0,
+            &[],
+            crate::scene::ShadowStyle::Dark,
+            Some(crate::scene::SpriteOverlay {
+                pack: &pack,
+                behavior_key: "sleep",
+                phase: 0.25,
+            }),
+        )
+        .unwrap();
+
+        assert_ne!(matched.frame.rgba, vector.frame.rgba);
+        assert_eq!(unmatched.frame.rgba, vector.frame.rgba);
+    }
 }
