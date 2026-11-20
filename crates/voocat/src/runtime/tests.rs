@@ -347,6 +347,7 @@ fn tray_menu_quit_exits_and_settings_dialog_applies_patch() {
         wander: whisker_core::behavior::WanderFrequency::Off,
         do_not_disturb: false,
         gaze_mode: whisker_core::gaze::GazeMode::Action,
+        shadow_style: whisker_platform::settings::ShadowStyleSetting::Dark,
         data_dir: None,
         add_reminders: vec![whisker_platform::settings::NewReminder {
             text: "站起来走走".into(),
@@ -397,6 +398,7 @@ fn tray_menu_quit_exits_and_settings_dialog_applies_patch() {
             window_terrain: false,
             do_not_disturb: false,
             gaze_mode: whisker_core::gaze::GazeMode::Action,
+            shadow_style: whisker_platform::settings::ShadowStyleSetting::Dark,
         },
     )
     .unwrap();
@@ -514,6 +516,7 @@ fn settings_dialog_renames_cat_and_deletes_instances_safely() {
                     wander: whisker_core::behavior::WanderFrequency::Normal,
                     do_not_disturb: false,
                     gaze_mode: whisker_core::gaze::GazeMode::Action,
+                    shadow_style: whisker_platform::settings::ShadowStyleSetting::Dark,
                     data_dir: None,
                     add_reminders: vec![],
                     remove_reminder_ids: vec![],

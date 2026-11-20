@@ -9,6 +9,7 @@ use whisker_core::{
     gaze::GazeMode,
     paths::{AppDirs, current_exe_dir, display_path, probe_dir_writable},
 };
+pub use whisker_platform::settings::ShadowStyleSetting;
 use whisker_platform::{
     platform::Platform,
     settings::{ReminderView, SettingsPatch, SettingsView},
@@ -44,6 +45,31 @@ mod gaze_mode_serde {
     }
 }
 
+mod shadow_style_serde {
+    use serde::{Deserialize, Deserializer, Serializer, de::Error as _};
+    use whisker_platform::settings::ShadowStyleSetting;
+
+    pub fn serialize<S: Serializer>(v: &ShadowStyleSetting, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(v.as_str())
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<ShadowStyleSetting, D::Error> {
+        let raw = String::deserialize(d)?;
+        ShadowStyleSetting::parse(&raw)
+            .ok_or_else(|| D::Error::custom(format!("shadow_style 只认 dark|neutral_halo：{raw}")))
+    }
+}
+
+/// 将设置层的 `ShadowStyleSetting` 映射到渲染层的 `ShadowStyle`。
+pub const fn shadow_style_to_render(
+    style: ShadowStyleSetting,
+) -> whisker_render::scene::ShadowStyle {
+    match style {
+        ShadowStyleSetting::Dark => whisker_render::scene::ShadowStyle::Dark,
+        ShadowStyleSetting::NeutralHalo => whisker_render::scene::ShadowStyle::NeutralHalo,
+    }
+}
+
 /// `settings.toml` 的内容。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -62,6 +88,9 @@ pub struct AppSettings {
     /// 眼神驱动模式：action | cursor（调试开关，默认 action）。
     #[serde(with = "gaze_mode_serde")]
     pub gaze_mode: GazeMode,
+    /// 窗后阴影样式：dark | neutral_halo（旧配置缺省为 dark，兼容既有快照）。
+    #[serde(with = "shadow_style_serde")]
+    pub shadow_style: ShadowStyleSetting,
 }
 
 impl Default for AppSettings {
@@ -73,6 +102,7 @@ impl Default for AppSettings {
             window_terrain: true,
             do_not_disturb: false,
             gaze_mode: GazeMode::default(),
+            shadow_style: ShadowStyleSetting::default(),
         }
     }
 }
@@ -242,6 +272,7 @@ fn build_view_with_env(
         wander: current_settings.wander,
         do_not_disturb: current_settings.do_not_disturb,
         gaze_mode: current_settings.gaze_mode,
+        shadow_style: current_settings.shadow_style,
         data_dir: dirs.home.to_string_lossy().into_owned(),
         data_dir_overridden,
         data_dir_writable,
@@ -315,6 +346,7 @@ fn apply_patch_with_env(
             window_terrain: existing.window_terrain,
             do_not_disturb: patch.do_not_disturb,
             gaze_mode: existing.gaze_mode,
+            shadow_style: patch.shadow_style,
         },
         ..Default::default()
     };
@@ -555,39 +587,3 @@ pub fn spawn_peer_ops(
 
 #[cfg(test)]
 mod tests;
-
-#[cfg(test)]
-mod instance_name_tests {
-    use super::*;
-
-    #[test]
-    fn per_instance_cat_name_roundtrip_preserves_traits_and_guards_id() {
-        let dir = std::env::temp_dir().join(format!("voocat-r11-inst-name-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        let dirs = AppDirs { home: dir.clone() };
-        dirs.ensure().unwrap();
-        let cfg = dirs.instance_dir("cat-2").join("config");
-        std::fs::create_dir_all(&cfg).unwrap();
-        std::fs::write(
-            cfg.join("persona.toml"),
-            "name = \"旧名\"\ntraits = \"粘人\"\n",
-        )
-        .unwrap();
-
-        assert_eq!(load_instance_cat_name(&dirs, "cat-2", None), "旧名");
-        assert_eq!(load_instance_cat_name(&dirs, "cat-1", Some("小橘")), "小橘");
-        assert!(save_instance_cat_name(&dirs, "../bad", "猫", false).is_err());
-
-        save_instance_cat_name(&dirs, "cat-2", "橘子", false).unwrap();
-        let peer_toml = std::fs::read_to_string(cfg.join("persona.toml")).unwrap();
-        assert!(peer_toml.contains("橘子") && peer_toml.contains("粘人"));
-        assert_eq!(load_instance_cat_name(&dirs, "cat-2", None), "橘子");
-
-        save_instance_cat_name(&dirs, "cat-1", "团子", true).unwrap();
-        assert_eq!(load_instance_cat_name(&dirs, "cat-1", None), "团子");
-        let global_toml = std::fs::read_to_string(dirs.config_dir().join("persona.toml")).unwrap();
-        assert!(global_toml.contains("团子"));
-
-        let _ = std::fs::remove_dir_all(&dir);
-    }
-}

@@ -54,7 +54,7 @@ pub(super) fn render_rig_scene(
             style: occ.style,
         })
         .collect();
-    scene::render_rig_with_speech(
+    scene::render_rig_with_speech_and_shadow(
         rig,
         &app.look,
         speech,
@@ -62,6 +62,7 @@ pub(super) fn render_rig_scene(
         app.font.as_ref(),
         app.scale,
         &occluders,
+        crate::settings::shadow_style_to_render(app.settings.shadow_style),
     )
 }
 

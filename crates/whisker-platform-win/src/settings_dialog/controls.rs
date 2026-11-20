@@ -97,8 +97,8 @@ pub(super) const R_REM_TEXT: BoxRect = br(30, 518, 204, 28);
 pub(super) const R_REM_EVERY: BoxRect = br(258, 518, 46, 28);
 pub(super) const R_REM_WINDOW: BoxRect = br(328, 518, 96, 28);
 pub(super) const R_REM_AT: BoxRect = br(240, 518, 184, 28);
-const R_INST_LIST: BoxRect = br(30, 596, 394, 88);
-const R_CAT_NAME: BoxRect = br(74, 692, 350, 28);
+pub(super) const R_INST_LIST: BoxRect = br(30, 596, 394, 88);
+pub(super) const R_CAT_NAME: BoxRect = br(74, 692, 350, 28);
 
 pub(super) const INPUT_FRAMES: [(i32, BoxRect); 12] = [
     (ID_LLM_MODEL, R_MODEL),
@@ -151,6 +151,8 @@ const LAYOUT_TABLE: &[(i32, BoxRect, FontSlot)] = &[
     (ID_LBL_WANDER, br(30, 252, 64, 18), FontSlot::Body),
     (ID_WANDER, br(206, 248, 312, 26), FontSlot::Segmented),
     (ID_DND, br(30, 287, 118, 26), FontSlot::Body),
+    (ID_LBL_SHADOW_STYLE, br(202, 291, 60, 18), FontSlot::Body),
+    (ID_SHADOW_STYLE, br(266, 287, 252, 26), FontSlot::Segmented),
     (ID_LBL_DATA_DIR, br(30, 329, 60, 18), FontSlot::Body),
     (ID_DATA_DIR, R_DATA_DIR.edit_inner(), FontSlot::Body),
     (ID_DATA_DIR_OPEN, br(344, 324, 84, 28), FontSlot::Body),
@@ -430,6 +432,26 @@ pub(super) unsafe fn populate_controls(
             },
         );
         b.toggle(ID_DND, "免打扰", br(30, 287, 118, 26), view.do_not_disturb);
+        b.label(ID_LBL_SHADOW_STYLE, "窗后阴影", br(202, 291, 60, 18), false);
+        let shadow_idx = usize::from(
+            view.shadow_style == whisker_platform::settings::ShadowStyleSetting::NeutralHalo,
+        );
+        let _ = segmented::create_segmented(
+            hwnd,
+            inst,
+            seg_fonts,
+            dpi,
+            &segmented::SegmentedSpec {
+                labels: &["经典暗影", "高对比描边"],
+                selected: shadow_idx,
+                bg: SurfaceRole::Card,
+                x: 266,
+                y: 287,
+                w: 252,
+                h: 26,
+                id: ID_SHADOW_STYLE,
+            },
+        );
         b.label(ID_LBL_DATA_DIR, "数据目录", br(30, 329, 60, 18), false);
         b.edit(
             ID_DATA_DIR,
@@ -469,54 +491,7 @@ pub(super) unsafe fn populate_controls(
         super::reminders::populate_reminders_card(&b, view);
 
         // 4. 实例管理
-        b.label(ID_SEC_INST, "实例管理", br(22, 566, 120, 18), true);
-        let inst_list = b.listbox(ID_INST_LIST, R_INST_LIST);
-        let default_idx = view.instances.iter().position(|it| it.is_self).unwrap_or(0);
-        let mut default_name = String::new();
-        for (i, item) in view.instances.iter().enumerate() {
-            let cat = whisker_platform::settings::instance_cat_name(&item.id);
-            if i == default_idx {
-                default_name = cat.clone().unwrap_or_default();
-            }
-            let line = whisker_platform::settings::format_instance_row(
-                &item.id,
-                cat.as_deref(),
-                item.running,
-                item.is_self,
-            );
-            let w = to_wide(&line);
-            SendMessageW(
-                inst_list,
-                LB_ADDSTRING_MSG,
-                None,
-                Some(LPARAM(w.as_ptr() as isize)),
-            );
-        }
-        if !view.instances.is_empty() {
-            SendMessageW(inst_list, LB_SETCURSEL_MSG, Some(WPARAM(default_idx)), None);
-        }
-        for (id, label, y, kind) in [
-            (ID_INST_NEW, "新开一只猫", 596, ButtonKind::Secondary),
-            (ID_INST_STOP, "停止选中", 627, ButtonKind::Secondary),
-            (ID_INST_DEL, "删除实例", 658, ButtonKind::Destructive),
-        ] {
-            let _ = b.button(id, label, br(434, y, 84, 26), kind, SurfaceRole::Card);
-        }
-        b.label(ID_LBL_CAT_NAME, "猫名", br(30, 697, 40, 18), false);
-        b.edit(
-            ID_CAT_NAME,
-            &default_name,
-            R_CAT_NAME,
-            ES_AUTOHSCROLL as u32,
-            "选中实例后输入新猫名（最多 8 字）",
-        );
-        let _ = b.button(
-            ID_INST_RENAME,
-            "改名",
-            br(434, 692, 84, 28),
-            ButtonKind::Secondary,
-            SurfaceRole::Card,
-        );
+        super::instances::populate_instances_card(&b, view);
 
         // 底部操作栏
         for (id, label, x, kind) in [
@@ -562,6 +537,7 @@ mod tests {
             ID_AUTOSTART,
             ID_WANDER,
             ID_DND,
+            ID_SHADOW_STYLE,
             ID_DATA_DIR_OPEN,
             ID_DATA_DIR_CHANGE,
             ID_REM_DEL,
