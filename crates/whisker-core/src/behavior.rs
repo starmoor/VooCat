@@ -1,7 +1,7 @@
 //! 行为层：决定猫此刻在做什么、往哪走、摆什么姿势，是规则版的行为层。
 //! 输入是感知现状、数值与时间，输出是行为、窗口该挪到哪、这一帧的姿态、气泡与待门控 `Flavor` 台词提示。
 //! mod 与大模型在它上面加东西，不是替掉它。
-//! 子模块导航：类型 `types`、契约 `spec`、状态 `state`、进入 `enter`、步进 `step`、仲裁 `select`、调制 `modulate`、权重与调试 `weights`、情绪权重 `affect_weights`、游走 `wander`、探头 `peek`、避障 `obstacle`、穿行 `pass`、视线 `gaze`、几何 `geom`、物理 `physical`/`drop`/`jump`/`jump_exec`/`jump_arc`、姿态 `poses`/`jump_pose`、微动作 `micro`/`micro_specs`/`micro_poses`、晕眩 `dizzy`、测试统计 `stats`。
+//! 子模块导航：类型 `types`、契约 `spec`、状态 `state`、进入 `enter`、步进 `step`、仲裁 `select`、调制 `modulate`、权重与调试 `weights`、情绪权重 `affect_weights`、游走 `wander`、探头 `peek`、避障 `obstacle`、穿行 `pass`、视线 `gaze`、几何 `geom`、物理 `physical`/`drop`/`jump`/`jump_exec`/`jump_arc`、姿态 `poses`/`jump_pose`、微动作 `micro`/`micro_specs`/`micro_poses`、传染 `contagion`、晕眩 `dizzy`、测试统计 `stats`。
 
 use std::f32::consts::{PI, TAU};
 
@@ -16,6 +16,7 @@ use crate::{
 };
 
 mod affect_weights;
+mod contagion;
 mod dizzy;
 mod drop;
 mod enter;
@@ -140,6 +141,7 @@ pub struct BehaviorState {
     pub(super) runner: ActionRunner,
     /// 双槽位过程微动作运行时（独立 RNG 流与通道互斥）。
     pub(super) micros: MicroRunner,
+    contagion: contagion::ContagionState,
     dizzy: dizzy::DizzyState,
     live_cursor: Option<Point>,
     /// 对鼠标的兴趣，0 到 1，满了就去追。
@@ -194,6 +196,7 @@ impl BehaviorState {
             current: Behavior::Idle,
             runner: ActionRunner::new(),
             micros: MicroRunner::new(seed),
+            contagion: contagion::ContagionState::default(),
             dizzy: dizzy::DizzyState::new(),
             live_cursor: None,
             interest: 0.0,
@@ -449,10 +452,13 @@ impl BehaviorState {
         // 步骤 2：消费单槽待办请求。
         self.drain_pending(now, ctx);
 
-        // 步骤 3–5：若当前为 Idle，先做选择；切入新动作后立刻推进首帧位移与朝向。
+        // 步骤 3–5：若当前为 Idle，先检查同伴传染与选择；切入新动作后立刻推进首帧位移与朝向。
         if self.current == Behavior::Idle {
-            let expired = self.runner.active.is_expired(now);
-            self.select_next(now, ctx, expired);
+            self.tick_contagion(now, ctx, policy);
+            if self.current == Behavior::Idle {
+                let expired = self.runner.active.is_expired(now);
+                self.select_next(now, ctx, expired);
+            }
             if self.current != Behavior::Idle {
                 let (out, outcome) = self.tick_active(now, dt_clamped, ctx, policy, true);
                 match outcome {
@@ -552,11 +558,6 @@ impl BehaviorState {
         crate::next_unit_f64(&mut self.rng)
     }
 
-    /// 是否正处于扑空或高落差落地后的尴尬理毛短窗（10 秒内）。
-    pub(super) fn recent_embarrassed(&self, now: MonoMs) -> bool {
-        modulate::within_ms(self.last_embarrassed_at, now, EMBARRASS_GROOM_WINDOW_MS)
-    }
-
     /// `Groom` 在自主候选池中的综合权重系数（`roll_ambient` 与 `ambient_pool_status` 共用）。
     pub(super) fn groom_weight_factor(&self, now: MonoMs, ctx: &Context) -> f32 {
         let variety = if ctx.use_fixed_action_weights {
@@ -570,14 +571,6 @@ impl BehaviorState {
             1.0
         };
         variety * boost
-    }
-
-    pub(super) fn roll_groom_style_at(&mut self, now: MonoMs) -> GroomStyle {
-        if self.recent_embarrassed(now) || self.next_rand() % 100 < 55 {
-            GroomStyle::FacePaw
-        } else {
-            GroomStyle::HindLeg
-        }
     }
 }
 

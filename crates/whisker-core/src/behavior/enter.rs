@@ -440,4 +440,17 @@ impl BehaviorState {
         }
         self.bubble.as_ref().map(|b| b.text.as_str())
     }
+
+    /// 是否正处于扑空或高落差落地后的尴尬理毛短窗（10 秒内）。
+    pub(super) fn recent_embarrassed(&self, now: MonoMs) -> bool {
+        modulate::within_ms(self.last_embarrassed_at, now, EMBARRASS_GROOM_WINDOW_MS)
+    }
+
+    pub(super) fn roll_groom_style_at(&mut self, now: MonoMs) -> GroomStyle {
+        if self.recent_embarrassed(now) || self.next_rand() % 100 < 55 {
+            GroomStyle::FacePaw
+        } else {
+            GroomStyle::HindLeg
+        }
+    }
 }

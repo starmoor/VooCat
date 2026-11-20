@@ -180,6 +180,11 @@ impl World {
         &self.peers
     }
 
+    /// 导出本机当前可传染动作（仅枚举状态，不含标题或路径）。
+    pub fn own_peer_action(&self) -> Option<crate::event::PeerAction> {
+        crate::event::PeerAction::from_behavior(self.behavior.current)
+    }
+
     /// 此刻的注视目标种类。
     pub fn gaze_target(&self) -> GazeTarget {
         self.gaze.target()
