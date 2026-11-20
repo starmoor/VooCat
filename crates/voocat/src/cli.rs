@@ -434,7 +434,7 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
         ),
         Some("dump-terrain") => run_command(
             commands::control::dump_terrain,
-            &Opts::parse(&tail, &["id", "out"], &[])?,
+            &Opts::parse(&tail, &["id", "out", "from-file", "svg"], &[])?,
             json,
         ),
         Some("shot") => run_command(

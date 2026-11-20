@@ -24,7 +24,11 @@ impl BehaviorState {
             on_fail: StepFail::Abort,
             payload: ActionPayload::Held { struggled: false },
         };
+        #[cfg(test)]
+        let prev = self.current;
         self.current = Behavior::Held;
+        #[cfg(test)]
+        self.stats.record_behavior(prev, Behavior::Held);
         self.micros.sync_host(Behavior::Held);
         self.dizzy.reset_orbit();
         self.dizzy.reset_shake();
@@ -116,7 +120,11 @@ impl BehaviorState {
                     impact,
                 },
             };
+            #[cfg(test)]
+            let prev = self.current;
             self.current = Behavior::Drop;
+            #[cfg(test)]
+            self.stats.record_behavior(prev, Behavior::Drop);
             self.micros.sync_host(Behavior::Drop);
             Some((
                 land_win,
@@ -143,7 +151,11 @@ impl BehaviorState {
                     impact: 0.0,
                 },
             };
+            #[cfg(test)]
+            let prev = self.current;
             self.current = Behavior::Drop;
+            #[cfg(test)]
+            self.stats.record_behavior(prev, Behavior::Drop);
             self.micros.sync_host(Behavior::Drop);
             None
         }

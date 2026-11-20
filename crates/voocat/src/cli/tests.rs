@@ -53,37 +53,18 @@ fn exit_codes_follow_the_contract() {
     // 没有实例可问记 4。headless 平台与 Windows 一样报 NotFound。
     #[cfg(not(windows))]
     {
-        assert_eq!(dispatch(&["status".into()]).unwrap(), 4);
-        assert_eq!(dispatch(&["--json".into(), "status".into()]).unwrap(), 4);
-        assert_eq!(
-            dispatch(&["sim-windows".into(), "--windows".into(), "[]".into()]).unwrap(),
-            4
-        );
-        assert_eq!(
-            dispatch(&[
-                "--json".into(),
-                "sim-windows".into(),
-                "--windows".into(),
-                "[]".into()
-            ])
-            .unwrap(),
-            4
-        );
-        assert_eq!(
-            dispatch(&["sim-windows".into(), "--clear".into(), "--json".into()]).unwrap(),
-            4
-        );
-        assert_eq!(dispatch(&["dump-terrain".into()]).unwrap(), 4);
-        assert_eq!(
-            dispatch(&[
-                "dump-terrain".into(),
-                "--out".into(),
-                "-".into(),
-                "--json".into()
-            ])
-            .unwrap(),
-            4
-        );
+        for args in [
+            &["status"][..],
+            &["--json", "status"],
+            &["sim-windows", "--windows", "[]"],
+            &["--json", "sim-windows", "--windows", "[]"],
+            &["sim-windows", "--clear", "--json"],
+            &["dump-terrain"],
+            &["dump-terrain", "--out", "-", "--json"],
+        ] {
+            let v: Vec<String> = args.iter().map(|s| s.to_string()).collect();
+            assert_eq!(dispatch(&v).unwrap(), 4, "{args:?}");
+        }
     }
     // --json 放在子命令前后都认。
     assert_eq!(dispatch(&["version".into(), "--json".into()]).unwrap(), 0);
@@ -101,6 +82,19 @@ fn exit_codes_follow_the_contract() {
         &["dump-terrain", "--out"],
         &["dump-terrain", "--out", ""],
         &["dump-terrain", "--out", "   "],
+        &["dump-terrain", "--from-file", "a"],
+        &["dump-terrain", "--svg", "b"],
+        &[
+            "dump-terrain",
+            "--from-file",
+            "a",
+            "--svg",
+            "b",
+            "--out",
+            "c",
+        ],
+        &["dump-terrain", "--from-file", " ", "--svg", "b"],
+        &["dump-terrain", "--from-file", "a", "--svg", ""],
         &["dump-terrain", "--nope"],
         &["sim-jump", "--target", "abc"],
         &["sim-session", "--what", "lock", "--ago-ms", "-1"],

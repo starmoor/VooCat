@@ -11,7 +11,7 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   stop                让运行中的实例退出
   shot                让实例截一张自己周围的屏幕并存成 PNG
   frame               让实例把自己窗口合成后的样子存成 PNG
-  dump-terrain        导出脱敏桌面地形快照，[--out <路径|->] [--id 实例]
+  dump-terrain        导出脱敏桌面地形快照，[--out <路径|->] [--id 实例] | --from-file <fixture.json|-> --svg <out.svg|->
   sim-cursor          测试用：注入光标位置，--x --y [--secs]
   sim-drag            测试用：模拟一次左键拖动，--dx --dy [--hold-ms 毫秒]
   sim-micro <id>      测试用：强制触发单个微动作，[--variant N] [--id 实例]
