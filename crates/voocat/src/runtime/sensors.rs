@@ -65,8 +65,15 @@ impl App {
             .is_none_or(|last| mono.0.saturating_sub(last.0) >= super::peers::PEER_SYNC_MS)
         {
             self.last_peer_sync = Some(mono);
-            let peers = self.sync_peers(mono);
+            let (peers, actions) = self.sync_peers(mono);
             events.push(Event::Peers(peers));
+            for (id, action) in actions {
+                events.push(Event::PeerAction {
+                    id,
+                    action,
+                    now: mono,
+                });
+            }
         }
         // 先同步单调时钟（仅向前推进，不影响 dt），避免前移的 `Windows` 拿到过期的 `last_mono` 绕过稳定门控。
         self.world.note_mono(mono);
@@ -168,16 +175,24 @@ impl App {
         });
     }
 
-    /// 写入本实例在场心跳并读取合并后的同伴列表。
-    pub(super) fn sync_peers(&mut self, mono: MonoMs) -> Vec<whisker_core::event::PeerCat> {
+    /// 写入本实例在场心跳（含可传染动作）并读取合并后的同伴列表及动作事件。
+    pub(super) fn sync_peers(
+        &mut self,
+        mono: MonoMs,
+    ) -> (
+        Vec<whisker_core::event::PeerCat>,
+        Vec<(String, whisker_core::event::PeerAction)>,
+    ) {
         let dir = self.dirs.shared_dir().join("peers");
         let pose = self.world.pose(mono);
+        let action = self.world.own_peer_action();
         match super::peers::write_presence(
             &dir,
             &self.id,
             self.world.pos,
             self.world.head_center(),
             pose.flip,
+            action,
             self.clock.unix(),
         ) {
             Ok(()) => self.peer_warned = false,
@@ -189,13 +204,21 @@ impl App {
                 }
             }
         }
-        self.merged_peers(mono)
+        let (mut peers, actions) =
+            super::peers::read_peers_with_actions(&dir, &self.id, self.clock.unix());
+        self.merge_peer_pings(&mut peers, mono);
+        (peers, actions)
     }
 
     /// 合并共享目录里的在场同伴与尚未过期的管道通知，按 id 去重排序。
     pub(super) fn merged_peers(&mut self, mono: MonoMs) -> Vec<whisker_core::event::PeerCat> {
         let dir = self.dirs.shared_dir().join("peers");
         let mut peers = super::peers::read_peers(&dir, &self.id, self.clock.unix());
+        self.merge_peer_pings(&mut peers, mono);
+        peers
+    }
+
+    fn merge_peer_pings(&mut self, peers: &mut Vec<whisker_core::event::PeerCat>, mono: MonoMs) {
         self.peer_pings.retain(|(_, until)| mono <= *until);
         for (ping, _) in &self.peer_pings {
             if let Some(existing) = peers.iter_mut().find(|p| p.id == ping.id) {
@@ -205,7 +228,6 @@ impl App {
             }
         }
         peers.sort_by(|a, b| a.id.cmp(&b.id));
-        peers
     }
 
     /// 本地时区偏移。测试注入优先：把本地时间挪到别的时间段。
