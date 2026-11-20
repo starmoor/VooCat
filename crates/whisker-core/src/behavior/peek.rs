@@ -189,9 +189,13 @@ impl BehaviorState {
         self.peek_roll = None;
         self.peek_restore = None;
         if self.current == Behavior::Peek {
+            #[cfg(test)]
+            let prev = self.current;
             self.runner.clear_queue();
             self.runner.active = ActiveAction::idle(now, MonoMs(now.0.saturating_add(IDLE_MIN_MS)));
             self.current = Behavior::Idle;
+            #[cfg(test)]
+            self.stats.record_behavior(prev, Behavior::Idle);
             self.micros.sync_host(Behavior::Idle);
         }
     }

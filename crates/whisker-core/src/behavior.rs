@@ -1,7 +1,7 @@
 //! 行为层：决定猫此刻在做什么、往哪走、摆什么姿势，是规则版的行为层。
 //! 输入是感知现状、数值与时间，输出是行为、窗口该挪到哪、这一帧的姿态、气泡与待门控 `Flavor` 台词提示。
 //! mod 与大模型在它上面加东西，不是替掉它。
-//! 子模块导航：类型 `types`、契约 `spec`、状态 `state`、进入 `enter`、步进 `step`、仲裁 `select`、调制 `modulate`、权重与调试 `weights`、情绪权重 `affect_weights`、游走 `wander`、探头 `peek`、避障 `obstacle`、穿行 `pass`、视线 `gaze`、几何 `geom`、物理 `physical`/`drop`/`jump`/`jump_exec`/`jump_arc`、姿态 `poses`/`jump_pose`、微动作 `micro`/`micro_specs`/`micro_poses`、晕眩 `dizzy`。
+//! 子模块导航：类型 `types`、契约 `spec`、状态 `state`、进入 `enter`、步进 `step`、仲裁 `select`、调制 `modulate`、权重与调试 `weights`、情绪权重 `affect_weights`、游走 `wander`、探头 `peek`、避障 `obstacle`、穿行 `pass`、视线 `gaze`、几何 `geom`、物理 `physical`/`drop`/`jump`/`jump_exec`/`jump_arc`、姿态 `poses`/`jump_pose`、微动作 `micro`/`micro_specs`/`micro_poses`、晕眩 `dizzy`、测试统计 `stats`。
 
 use std::f32::consts::{PI, TAU};
 
@@ -37,6 +37,8 @@ mod poses;
 mod select;
 pub mod spec;
 pub mod state;
+#[cfg(test)]
+mod stats;
 mod step;
 mod types;
 mod wander;
@@ -71,6 +73,8 @@ pub use state::{
     JumpState, LandingEvent, MAX_PLAN_STEPS, PeekState, PlanStep, SpeechCue, StepFail, TickOutput,
     WalkPurpose,
 };
+#[cfg(test)]
+pub use stats::BehaviorStats;
 pub use types::{Behavior, Bubble, Context, SpeechKind, care_behavior};
 use wander::WANDER_RARE_MIN_MS;
 pub use wander::WanderFrequency;
@@ -178,6 +182,8 @@ pub struct BehaviorState {
     pass_reject: Option<&'static str>,
     pub(super) walk_stop_reason: Option<&'static str>,
     route_cache: Option<obstacle::BlockerRouteCache>,
+    #[cfg(test)]
+    pub(super) stats: stats::BehaviorStats,
     rng: u64,
 }
 
@@ -215,6 +221,8 @@ impl BehaviorState {
             pass_reject: None,
             walk_stop_reason: None,
             route_cache: None,
+            #[cfg(test)]
+            stats: stats::BehaviorStats::default(),
             rng: seed | 1,
         };
         state.awake_budget_ms = AWAKE_BUDGET_MS / 2 + state.next_rand() % (AWAKE_BUDGET_MS / 2);
@@ -264,7 +272,11 @@ impl BehaviorState {
         self.runner.clear_queue();
         self.clear_micros();
         self.runner.active = ActiveAction::idle(now, MonoMs(now.0.saturating_add(IDLE_MIN_MS)));
+        #[cfg(test)]
+        let prev = self.current;
         self.current = Behavior::Idle;
+        #[cfg(test)]
+        self.stats.record_behavior(prev, Behavior::Idle);
         self.wander_idle_ms = 0;
         self.interest = 0.0;
         self.near_cursor_ms = 0;
@@ -579,5 +591,7 @@ mod micro_ledge_tests;
 mod micro_tests;
 #[cfg(test)]
 mod spec_tests;
+#[cfg(test)]
+mod stats_tests;
 #[cfg(test)]
 mod tests;

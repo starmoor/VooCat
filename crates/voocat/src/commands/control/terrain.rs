@@ -121,8 +121,58 @@ pub(super) fn emit_dump(
     }
 }
 
-/// 导出运行中实例的脱敏桌面地形快照（兼容 `sim-windows --file`）。
+fn dump_svg_from_file(from_path: &str, svg_path: &str, json_mode: bool) -> io::Result<i32> {
+    let (_, raw) = super::load_sim_windows_json(Some(from_path), None)?;
+    let parsed: Value = serde_json::from_str(&raw)
+        .map_err(|e| crate::cli::usage(format!("--from-file 不是合法 JSON：{e}")))?;
+    let rendered = super::terrain_svg::render_fixture_svg(&parsed)?;
+    if svg_path == "-" {
+        print!("{}", rendered.svg);
+        return Ok(0);
+    }
+    if let Err(e) = std::fs::write(svg_path, &rendered.svg)
+        .map_err(|e| io::Error::new(e.kind(), format!("写不出 --svg {svg_path}：{e}")))
+    {
+        return Ok(crate::cli::runtime_failure(&e, json_mode));
+    }
+    if json_mode {
+        println!(
+            "{}",
+            json!({
+                "ok": true,
+                "path": display_path(Path::new(svg_path)),
+                "windows": rendered.windows,
+                "occluders": rendered.occluders,
+                "platforms": rendered.platforms,
+                "bytes": rendered.svg.len(),
+            })
+        );
+    } else {
+        println!(
+            "已导出静态 SVG 地形诊断图：{svg_path}（{} 个窗口，{} 个平台）",
+            rendered.windows, rendered.platforms
+        );
+    }
+    Ok(0)
+}
+
+/// 导出运行中实例的脱敏桌面地形快照（兼容 `sim-windows --file`），或离线将 fixture 转为静态 SVG。
 pub fn dump_terrain(opts: &Opts, json: bool) -> io::Result<i32> {
+    let from_file = super::terrain_svg::parse_svg_path(opts.get("from-file"), "--from-file")?;
+    let svg_out = super::terrain_svg::parse_svg_path(opts.get("svg"), "--svg")?;
+    if from_file.is_some() || svg_out.is_some() {
+        let (Some(from_path), Some(svg_path)) = (from_file, svg_out) else {
+            return Err(crate::cli::usage(
+                "用法：voocat dump-terrain --from-file <fixture.json|-> --svg <out.svg|->".into(),
+            ));
+        };
+        if opts.get("out").is_some() || opts.get("id").is_some() {
+            return Err(crate::cli::usage(
+                "--from-file/--svg 离线模式不能与 --out 或 --id 同用".into(),
+            ));
+        }
+        return dump_svg_from_file(from_path, svg_path, json);
+    }
     let out_path = parse_out_path(opts.get("out"))?;
     let (code, stdout) = emit_dump(call(opts, json!({"cmd": "dump-terrain"})), out_path, json);
     if let Some(line) = stdout {

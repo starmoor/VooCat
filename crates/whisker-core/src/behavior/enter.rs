@@ -63,9 +63,13 @@ impl BehaviorState {
         } else {
             IDLE_MIN_MS + self.next_rand() % IDLE_MAX_EXTRA_MS
         };
+        #[cfg(test)]
+        let prev = self.current;
         let deadline = MonoMs(now.0.saturating_add(idle_wait));
         self.runner.active = ActiveAction::idle(now, deadline);
         self.current = Behavior::Idle;
+        #[cfg(test)]
+        self.stats.record_behavior(prev, Behavior::Idle);
         self.pending_flavor = None;
         self.micros.sync_host(Behavior::Idle);
         if !preserve_wander {
@@ -241,6 +245,8 @@ impl BehaviorState {
             Behavior::Idle => unreachable!("handled above"),
         };
 
+        #[cfg(test)]
+        let prev = self.current;
         self.runner.active = ActiveAction {
             behavior: next,
             started: Some(now),
@@ -250,6 +256,8 @@ impl BehaviorState {
             payload: step.payload,
         };
         self.current = next;
+        #[cfg(test)]
+        self.stats.record_behavior(prev, next);
         self.micros.sync_host(next);
     }
 
@@ -286,6 +294,15 @@ impl BehaviorState {
             },
             &mut self.runner.cooldowns,
         );
+        #[cfg(test)]
+        {
+            if let Some(id) = tick.triggered_detail {
+                self.stats.record_micro(id);
+            }
+            if let Some(id) = tick.triggered_expressive {
+                self.stats.record_micro(id);
+            }
+        }
         if tick.triggered_expressive == Some(MicroId::ScruffStruggle)
             && let ActionPayload::Held { struggled } = &mut self.runner.active.payload
         {
@@ -327,6 +344,8 @@ impl BehaviorState {
         self.runner
             .cooldowns
             .mark_flavor_spoken(cue.reason, now, cue.cooldown_ms);
+        #[cfg(test)]
+        self.stats.record_flavor(cue.reason);
         Some(cue.reason)
     }
 
