@@ -77,13 +77,21 @@ pub struct DoctorCounts {
 
 /// 采集只读脱敏排障快照；缺文件或空目录时安全降级、绝不 panic。
 pub fn collect_doctor_report(dirs: &AppDirs, instance: Option<&str>) -> DoctorReport {
+    collect_doctor_report_with(dirs, instance, crate::llm_config::has_configured_key)
+}
+
+fn collect_doctor_report_with(
+    dirs: &AppDirs,
+    instance: Option<&str>,
+    has_key: impl FnOnce(&crate::llm_config::LlmConfig) -> bool,
+) -> DoctorReport {
     DoctorReport {
         version: env!("CARGO_PKG_VERSION").to_string(),
         os: std::env::consts::OS.to_string(),
         arch: std::env::consts::ARCH.to_string(),
         instances: collect_instances(dirs, instance),
         settings: collect_settings(dirs),
-        llm: collect_llm(dirs),
+        llm: collect_llm_with(dirs, has_key),
         mods: collect_mods(dirs),
         counts: collect_counts(dirs, instance),
         recent_log_tail: collect_recent_log_tail(dirs, instance),
@@ -224,7 +232,10 @@ fn collect_settings(dirs: &AppDirs) -> DoctorSettings {
     }
 }
 
-fn collect_llm(dirs: &AppDirs) -> DoctorLlm {
+fn collect_llm_with(
+    dirs: &AppDirs,
+    has_key: impl FnOnce(&crate::llm_config::LlmConfig) -> bool,
+) -> DoctorLlm {
     let Ok(raw) = crate::llm_config::load_raw(dirs) else {
         return DoctorLlm {
             configured: false,
@@ -234,7 +245,7 @@ fn collect_llm(dirs: &AppDirs) -> DoctorLlm {
             base_url: None,
         };
     };
-    let configured = crate::llm_config::has_configured_key(&raw);
+    let configured = has_key(&raw);
     let enabled = raw.enabled.unwrap_or(true);
     let provider = {
         let p = raw.provider.trim();
@@ -423,149 +434,4 @@ fn collect_latest_crash_tail(dirs: &AppDirs, instance: Option<&str>) -> Option<V
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn temp_dirs(tag: &str) -> (PathBuf, AppDirs) {
-        let root = std::env::temp_dir().join(format!(
-            "voocat-doctor-{tag}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| d.as_nanos())
-        ));
-        let _ = fs::remove_dir_all(&root);
-        let dirs = AppDirs { home: root.clone() };
-        (root, dirs)
-    }
-
-    #[test]
-    fn empty_directory_produces_valid_report_without_panicking() {
-        let (root, dirs) = temp_dirs("empty");
-        let report = collect_doctor_report(&dirs, None);
-        assert_eq!(report.version, env!("CARGO_PKG_VERSION"));
-        assert_eq!(report.os, std::env::consts::OS);
-        assert_eq!(report.arch, std::env::consts::ARCH);
-        assert!(!report.llm.configured);
-        assert_eq!(report.counts.reminders, 0);
-        assert_eq!(report.counts.memory_notes, 0);
-        assert_eq!(report.counts.usage_log_days, 0);
-        assert!(report.recent_log_tail.is_empty());
-        assert!(report.latest_crash_tail.is_none());
-        let json = serde_json::to_string(&report).expect("json serialize");
-        assert!(!json.contains('\n'));
-        assert!(json.contains("\"latest_crash_tail\":null"));
-        let _ = fs::remove_dir_all(&root);
-    }
-
-    #[test]
-    fn redacts_secrets_paths_and_omits_memory_and_reminder_text() {
-        let (root, dirs) = temp_dirs("redact");
-        fs::create_dir_all(dirs.config_dir()).unwrap();
-        fs::create_dir_all(dirs.instance_logs_dir("default")).unwrap();
-        fs::create_dir_all(dirs.home.join("logs")).unwrap();
-        fs::create_dir_all(dirs.mods_dir().join("custom-cat")).unwrap();
-        fs::create_dir_all(dirs.shared_dir()).unwrap();
-        fs::write(
-            dirs.mods_dir()
-                .join(format!("default-lines{}", whisker_mod::DISABLED_SUFFIX)),
-            "",
-        )
-        .unwrap();
-
-        let fake_url = concat!(
-            "http",
-            "s://alice:topsecret@",
-            "127.0.0.1:8443/v1/chat?token=Bearer+secret"
-        );
-        let llm_toml = format!(
-            "enabled = true\nprovider = \"custom\"\nmodel = \"test-model\"\napi_key = \"sk-123456\"\nbase_url = \"{fake_url}\"\n"
-        );
-        fs::write(dirs.config_dir().join("llm.toml"), llm_toml).unwrap();
-        fs::write(
-            dirs.config_dir().join("reminders.json"),
-            r#"[{"id":"r1","text":"绝密提醒内容-不要泄露","every_ms":1800000,"from":null,"to":null}]"#,
-        )
-        .unwrap();
-        fs::write(
-            dirs.instance_dir("default").join("profile.json"),
-            r#"{"version":2,"saved_at":1,"pos":[0,0],"nest":[0,0],"needs":[10,10,10,10,80],"water_mark":null,"morning_done":null,"memory":["主人私人记忆原文-绝不输出","另一条私密记忆"]}"#,
-        )
-        .unwrap();
-        fs::write(
-            dirs.shared_dir().join("usage-2026-12-17.jsonl"),
-            "{\"ts\":1}\n",
-        )
-        .unwrap();
-
-        let mut log_lines = Vec::new();
-        for idx in 1..=25 {
-            log_lines.push(format!(
-                "line {idx}: key=sk-123456 auth=Bearer secret api_key=my_raw_secret win=C:\\Users\\alice\\AppData\\VooCat mac=/Users/bob/Library/VooCat"
-            ));
-        }
-        fs::write(
-            dirs.instance_logs_dir("default").join("2026-12-17.log"),
-            log_lines.join("\n"),
-        )
-        .unwrap();
-        fs::write(
-            dirs.home.join("logs").join("crash-20261217-010000.log"),
-            "panic at C:\\Users\\alice\\src\\main.rs with Bearer secret and sk-123456\n",
-        )
-        .unwrap();
-
-        let report = collect_doctor_report(&dirs, Some("default"));
-        assert!(report.llm.configured);
-        assert_eq!(
-            report.llm.base_url.as_deref(),
-            Some(concat!("http", "s://127.0.0.1:8443"))
-        );
-        assert_eq!(report.counts.reminders, 1);
-        assert_eq!(report.counts.memory_notes, 2);
-        assert_eq!(report.counts.usage_log_days, 1);
-        assert_eq!(report.recent_log_tail.len(), TAIL_LIMIT);
-        assert!(report.latest_crash_tail.is_some());
-        assert!(
-            report
-                .mods
-                .iter()
-                .any(|m| m.id == "custom-cat" && m.status == "enabled")
-        );
-        assert!(
-            report
-                .mods
-                .iter()
-                .any(|m| m.id == "default-lines" && m.status == "disabled")
-        );
-
-        let json = render_report(&report, true).expect("json serialize");
-        let human = render_report(&report, false).expect("human render");
-        assert!(!json.contains('\n'), "JSON 必须为单行");
-        assert!(human.contains("VooCat Doctor v"));
-        for forbidden in [
-            "sk-123456",
-            "Bearer secret",
-            "my_raw_secret",
-            "topsecret",
-            "api_key",
-            "C:\\Users\\alice",
-            "alice",
-            "/Users/bob",
-            "bob",
-            "绝密提醒内容",
-            "主人私人记忆原文",
-            "另一条私密记忆",
-        ] {
-            assert!(!json.contains(forbidden), "JSON 泄露敏感片段 `{forbidden}`");
-            assert!(!human.contains(forbidden), "文本泄露敏感片段 `{forbidden}`");
-        }
-
-        let out_file = root.join("nested").join("doctor.json");
-        write_output(&json, Some(out_file.to_str().unwrap())).expect("atomic write");
-        let saved = fs::read_to_string(&out_file).unwrap();
-        assert_eq!(saved.trim_end(), json);
-
-        let _ = fs::remove_dir_all(&root);
-    }
-}
+mod tests;
