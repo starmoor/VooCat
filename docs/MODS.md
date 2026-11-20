@@ -38,7 +38,7 @@ end)
 
 装上以后 `voocat mod list` 看实例里的样子，没装上的也在这里，带着原因。一个实例最多装 32 个 mod，多了的按目录名排序靠后不装，同样在这里带着原因。
 
-仓库的 `examples/mods/` 里有 6 个完整的例子：`night-owl` 定时催主人去睡，`polite-cat` 改喝水提醒的话、给大模型加一项本事，`shadow-cat`、`winter-snow`、`summer-soda` 换一身配色，`cozy-lines-v2` 演示零 Lua 脚本的声明式 v2 台词扩展包。
+仓库的 `examples/mods/` 里有 7 个完整的例子：`night-owl` 定时催主人去睡，`polite-cat` 改喝水提醒的话、给大模型加一项本事，`shadow-cat`、`winter-snow`、`summer-soda` 换一身配色，`cozy-lines-v2` 演示零 Lua 脚本的声明式 v2 台词扩展包，`pixel-cat-v2` 演示零 Lua 脚本的声明式 PNG 序列帧形象包。
 
 ## mod 能做什么
 
@@ -76,7 +76,7 @@ mod 碰不到猫的内部状态，也碰不到系统。它能做的是三件事�
 | `priority` | | 加载优先级，范围 `-1000..=1000`，默认 `0`，数值越大越靠前 |
 | `load_after` | | 拓扑排序提示：声明本 mod 应在指定 id 列表之后加载；不能依赖自身或重复 |
 | `conflicts` | | 冲突声明：声明与哪些 id 互斥；不能与自身冲突或重复 |
-| `capabilities` | | 可选能力标签白名单，允许项：`speech`、`look`、`pools`、`tools`、`timers`、`persona`、`signal`、`assets` |
+| `capabilities` | | 可选能力标签白名单，允许项：`speech`、`look`、`pools`、`sprites`、`tools`、`timers`、`persona`、`signal`、`assets` |
 
 写错的字段名会直接报错，不会被悄悄忽略。省略 v2 字段的旧清单默认按 `api_version = 1`、`priority = 0`、`load_after = []`、`conflicts = []`、`capabilities = []` 解析，与 v1 行为保持完全一致。
 
@@ -111,6 +111,23 @@ lines = ["早安，今天也慢慢来。"]
 - **权重与防连续重复**：宿主按加载顺序合并各 mod 的 `pools.toml`；抽样时按权重确定性抽取，候选条目 `>= 2` 条时自动跳过上一条以避免连续重复。
 - **与 Lua 钩子协同**：在 `speech` 触发时，Lua `speech` 钩子优先执行；若无钩子改写，再回落到合并后的声明式台词池。
 - **资源边界**：`pools.toml` 上限 **128 KiB**（不跟符号链接）；单个 mod 最多 **64** 个原因键；每个原因键最多 **256** 条台词。
+
+## 声明式序列帧形象包 `sprites.toml`（Mod v2）
+
+想用自定义 PNG 横向序列帧替换特定行为的外观、又不想写 Lua 脚本时，可在 mod 根目录放一份 `sprites.toml` 并在 `mod.toml` 中声明 `capabilities = ["sprites"]`（完整零 Lua 示例见 `examples/mods/pixel-cat-v2/`）：
+
+```toml
+[idle]
+file = "assets/idle.png"
+frames = 2
+fps = 4
+anchor_x = 0
+anchor_y = 0
+```
+
+- **字段说明**：按英文行为键分节（允许 `[a-z0-9_-]`，如 `idle`、`walk`、`sleep`）；`file` 为相对本 mod 目录的 `.png` 路径；`frames` 为横向帧数（`1..=64`，整图宽度须能被 `frames` 整除）；`fps` 为帧率（`1..=60`，默认 `8`）；`anchor_x` / `anchor_y` 为相对画布中心的像素偏移（默认 `0`）。
+- **优雅回落**：未在 `sprites.toml` 中覆盖的行为自动回落至现有矢量骨架渲染；单条条带读取或解码失败仅记录非致命告警，不阻塞实例启动。
+- **安全与资源闸**：`sprites.toml` 上限 **64 KiB**；单 mod 最多 **16** 条条带；严格校验相对路径（禁止 `..`、绝对路径、盘符、反斜杠与符号链接）；单张 PNG 体积上限 **512 KiB**、校验 8 字节 PNG 文件头魔数 `\x89PNG\r\n\x1a\n`；解码后单条带宽高 `<= 4096` 且总 RGBA 像素内存 `<= 4 MiB`。
 
 ## 权限
 

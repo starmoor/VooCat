@@ -1,0 +1,7 @@
+id = "pixel-cat-v2"
+name = "像素小橘猫 v2"
+version = "0.1.0"
+description = "零 Lua 脚本的声明式 PNG 序列帧示例包，演示 idle 2 帧横向条带与未覆盖行为自动回落矢量骨架"
+api_version = 2
+priority = 10
+capabilities = ["sprites"]
