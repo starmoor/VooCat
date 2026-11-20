@@ -34,7 +34,7 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   mod schema          输出或导出 mod.toml JSON Schema（Draft 2020-12），[--out 路径]
   mod list            列出实例装了的 mod，没装上的附原因，--id 选实例
   mod reload          让实例重读 mods 目录，--id 选实例
-  mod check <目录>    不起实例，把一个 mod 目录装一遍，报出它登记的工具、钩子与定时器
+  mod check <目录>    不起实例，把一个 mod 目录装一遍，报出它登记的工具、钩子与定时器；[--smoke] 在隔离沙箱跑离线冒烟
   mod import <zip>    装一个 mod 包，--force 换掉同 id 的旧版，装完让运行中的实例重载
   mod export <id>     把装着的 mod 打成 zip，--out 给路径，不给是当前目录下的 <id>.zip；已经有了要 --force 才盖
   mod disable <id>    停用一个 mod，内置的也行；实例在跑的话顺手重载
@@ -44,7 +44,7 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   llm ping            探活：读大模型配置，发一句最短的话
   chat                跟猫说一句话，--text 话；回答出现在猫的气泡与日志里
   reminder list       列出手动定时提醒
-  reminder add        加一条：--text 话 --every 45m [--from 9:00 --to 18:00]
+  reminder add        加一条：--text 话 (--every 45m [--from 9:00 --to 18:00] | --daily 09:30 | --in 15m | --once 时间)
   reminder remove     删一条：--id 提醒编号，形如 r123
                       加完删完通知实例重读提醒，实例用 --instance 选，默认 cat-1
   settings show       查看当前音量、漫步频率、窗顶地形、免打扰、眼神模式、开机自启与大模型配置
@@ -62,6 +62,7 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   render              headless 把猫画成 PNG，用来验渲染；--pose 姿态名 [--frames 1..12] [--t 秒] [--breed 品种] [--age-months 月龄] [--weight 肥胖值]；
                       --say 文字 [--bubble-kind passive|interactive|ack] 画带气泡整窗；--peek-clip left|right[:hide|shadow] 或 --occluder x,y,w,h[:hide|shadow]；
                       --prop package|tag|waves 画开箱道具，--name 铭牌上刻的字
+  doctor              导出只读脱敏排障快照，[--id 实例] [--out <路径|->]
   selftest            headless 自检，不建窗口
   bench               headless 24 小时模拟稳定性压测与单帧渲染耗时剖析，--hours --frames --scale
   version             打印版本

@@ -3,7 +3,6 @@
 
 pub mod bench;
 pub mod control;
-#[allow(dead_code)] // cli.rs 接线留待下轮，本轮先行落地 doctor 模块与单测。
 pub mod doctor;
 pub mod instance;
 pub mod llm;

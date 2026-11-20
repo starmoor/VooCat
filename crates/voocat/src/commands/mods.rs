@@ -69,16 +69,16 @@ pub fn reload(opts: &Opts, json: bool) -> io::Result<i32> {
     )
 }
 
-/// `voocat mod check <目录>`：把这个目录当 mod 装一遍，报出它登记的工具、钩子与定时器。
-/// 不起实例、不联网，装不上就说清是清单、入口脚本还是沙箱拦的。装不上退出码是 1。
-pub fn check(dir: Option<&str>, json: bool) -> io::Result<i32> {
+/// `voocat mod check <目录> [--smoke]`：把这个目录当 mod 装一遍，报出它登记的工具、钩子与定时器；
+/// 加 `--smoke` 时在隔离沙箱内跑一遍离线冒烟。不起实例、不联网。装不上或冒烟失败退出码是 1。
+pub fn check(dir: Option<&str>, json: bool, smoke: bool) -> io::Result<i32> {
     let Some(dir) = dir else {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "mod check 要给一个 mod 目录",
         ));
     };
-    match run_check_with_smoke(&PathBuf::from(dir), json, false) {
+    match run_check_with_smoke(&PathBuf::from(dir), json, smoke) {
         Ok(code) => Ok(code),
         Err(message) => Ok(crate::cli::runtime_failure(
             &io::Error::other(message),

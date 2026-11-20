@@ -133,7 +133,9 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
                 commands::reminder::add,
                 &Opts::parse(
                     &tail[1..],
-                    &["text", "every", "from", "to", "instance"],
+                    &[
+                        "text", "every", "from", "to", "daily", "in", "once", "instance",
+                    ],
                     &[],
                 )?,
                 json,
@@ -143,7 +145,10 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
                 &Opts::parse(&tail[1..], &["id", "instance"], &[])?,
                 json,
             ),
-            _ => Err("用法：voocat reminder list | add --text 话 --every 45m [--from 9:00 --to 18:00] | remove --id 编号".into()),
+            _ => Err(
+                "用法：voocat reminder list | add --text 话 (--every 45m [--from 9:00 --to 18:00] | --daily 09:30 | --in 15m | --once 时间) [--instance 实例] | remove --id 编号"
+                    .into(),
+            ),
         },
         Some("settings") => match tail.first().copied() {
             Some("show") => run_command(
@@ -224,8 +229,8 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
             // 目录是位置参数，跟在 check 后面。
             Some("check") => {
                 let dir = positional(&tail, 1);
-                Opts::parse(tail.get(2..).unwrap_or(&[]), &[], &[])?;
-                settle(commands::mods::check(dir, json), json)
+                let opts = Opts::parse(tail.get(2..).unwrap_or(&[]), &[], &["smoke"])?;
+                settle(commands::mods::check(dir, json, opts.has("smoke")), json)
             }
             // zip 文件与 id 是位置参数，跟在子命令后面。实例用 --id 选，与 list、reload 一致。
             Some("import") => {
@@ -249,7 +254,7 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
                 settle(commands::mod_switch::enable(id, &opts, json), json)
             }
             _ => Err(
-                "用法：voocat mod init <id> | schema [--out 路径] | list | reload | check <目录> | import <zip> [--force] | export <id> [--out 路径] [--force] | disable <id> | enable <id>"
+                "用法：voocat mod init <id> | schema [--out 路径] | list | reload | check <目录> [--smoke] | import <zip> [--force] | export <id> [--out 路径] [--force] | disable <id> | enable <id>"
                     .into(),
             ),
         },
@@ -268,6 +273,14 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
             &Opts::parse(&tail, &["day", "date", "days"], &["summary"])?,
             json,
         ),
+        Some("doctor") => {
+            let opts = Opts::parse(&tail, &["id", "out"], &[])?;
+            settle(
+                commands::doctor::run(json, opts.get("id"), opts.get("out"))
+                    .map_err(io::Error::other),
+                json,
+            )
+        }
         Some("selftest") => {
             // selftest 不收选项，多出来的参数是用法错误，不能悄悄跑成功。
             Opts::parse(&tail, &[], &[])?;
@@ -492,5 +505,7 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
     }
 }
 
+#[cfg(test)]
+mod r21_tests;
 #[cfg(test)]
 mod tests;
