@@ -1,0 +1,8 @@
+# 零 Lua 脚本的声明式 PNG 序列帧示例包：仅覆盖 idle，其余行为自动回落矢量骨架。
+
+[idle]
+file = "assets/idle.png"
+frames = 2
+fps = 4
+anchor_x = 0
+anchor_y = 0

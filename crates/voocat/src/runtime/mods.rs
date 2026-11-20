@@ -1,5 +1,5 @@
 //! mod 接线：把猫的现状递给 mod，把 mod 交出的意图翻成内核的 Event。
-//! mod 自己碰不到内核，这条路是它影响猫的唯一通道。
+//! 子模块导航：键值映射 `mapping`、声明式序列帧形象包桥接 `sprites`。mod 自己碰不到内核，这条路是它影响猫的唯一通道。
 
 use std::{cell::RefCell, collections::VecDeque, path::PathBuf, rc::Rc};
 
@@ -15,9 +15,10 @@ use whisker_core::{
 };
 use whisker_llm::ToolDef;
 use whisker_mod::{HostFns, Intent, ModError, ModHost, ModReport, NAME_SEPARATOR, PersonaExtra};
-use whisker_render::cat::Look;
+use whisker_render::{cat::Look, sprite_pack::SpritePack};
 
 mod mapping;
+mod sprites;
 use mapping::{
     behavior_key, map_speech_kind, pomodoro_phase_key, presence_key, reason_detail, signal_detail,
     speech_duration_ms, surface_key,
@@ -45,6 +46,10 @@ pub(super) struct Mods {
     pub(super) queued_speech: VecDeque<(String, SpeechKind, String)>,
     /// 上次同步给大模型时还在干活的 mod 数。变了说明有 mod 中途被停用，工具表要重同步。
     synced_active: usize,
+    /// 缓存的声明式 PNG 序列帧形象包（来源 mod id + 已解码 `SpritePack`）。
+    sprite_pack: Option<(String, SpritePack)>,
+    /// 最近一次加载/重载序列帧形象包产生的非致命告警，供日志输出。
+    sprite_warnings: Vec<String>,
 }
 
 impl Mods {
@@ -84,6 +89,7 @@ impl Mods {
             bundled,
         );
         let failed = failures(&reports);
+        let (sprite_pack, sprite_warnings) = sprites::load_sprite_pack(&host);
         (
             Mods {
                 host,
@@ -92,6 +98,8 @@ impl Mods {
                 failed,
                 queued_speech: VecDeque::new(),
                 synced_active: 0,
+                sprite_pack,
+                sprite_warnings,
             },
             reports,
         )
@@ -122,6 +130,8 @@ impl Mods {
             failed: Vec::new(),
             queued_speech: VecDeque::new(),
             synced_active: 0,
+            sprite_pack: None,
+            sprite_warnings: Vec::new(),
         }
     }
 
@@ -129,7 +139,27 @@ impl Mods {
         let reports = self.host.reload();
         self.failed = failures(&reports);
         self.queued_speech.clear();
+        let (sprite_pack, sprite_warnings) = sprites::load_sprite_pack(&self.host);
+        self.sprite_pack = sprite_pack;
+        self.sprite_warnings = sprite_warnings;
         reports
+    }
+
+    /// 当前启用的声明式 PNG 序列帧形象包（未启用或全部解码失败时为 `None`，回落矢量骨架）。
+    #[allow(dead_code)]
+    pub(super) fn sprite_pack(&self) -> Option<&SpritePack> {
+        self.sprite_pack.as_ref().map(|(_, pack)| pack)
+    }
+
+    /// 当前序列帧形象包的来源 mod id。
+    #[allow(dead_code)]
+    pub(super) fn sprite_pack_mod_id(&self) -> Option<&str> {
+        self.sprite_pack.as_ref().map(|(id, _)| id.as_str())
+    }
+
+    /// 取走最近一次加载/重载序列帧形象包产生的非致命告警。
+    pub(super) fn take_sprite_warnings(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.sprite_warnings)
     }
 
     /// 第一个交了配色且用得上的 mod 说了算。用不上的记一句，mod 照常用。
@@ -225,7 +255,7 @@ impl App {
         };
     }
 
-    /// 装载报告逐条进日志。
+    /// 装载报告逐条进日志（含序列帧形象包装载结果与非致命告警）。
     pub(super) fn note_mod_reports(&mut self, reports: &[ModReport]) {
         for report in reports {
             if report.ok {
@@ -234,6 +264,13 @@ impl App {
                 self.logger
                     .warn("mod", &format!("{} 没装上：{}", report.id, report.message));
             }
+        }
+        for warning in self.mods.take_sprite_warnings() {
+            self.logger.warn("mod", &warning);
+        }
+        if let Some(mod_id) = self.mods.sprite_pack_mod_id() {
+            self.logger
+                .info("mod", &format!("序列帧形象包用 mod {mod_id} 的"));
         }
     }
 
