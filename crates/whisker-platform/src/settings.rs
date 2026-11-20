@@ -2,6 +2,43 @@
 
 use whisker_core::{behavior::WanderFrequency, gaze::GazeMode};
 
+/// 窗后阴影样式配置（对应 `whisker_render::scene::ShadowStyle`）。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum ShadowStyleSetting {
+    /// 经典暗影（默认，与既有视觉快照逐像素一致）。
+    #[default]
+    Dark,
+    /// 中性灰高对比描边，提高深色/纯黑窗口下猫影辨识度。
+    NeutralHalo,
+}
+
+impl ShadowStyleSetting {
+    /// 序列化与 CLI 使用的小写标识。
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Dark => "dark",
+            Self::NeutralHalo => "neutral_halo",
+        }
+    }
+
+    /// 解析配置文件或命令行参数（忽略首尾空白与 ASCII 大小写）。
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "dark" => Some(Self::Dark),
+            "neutral_halo" => Some(Self::NeutralHalo),
+            _ => None,
+        }
+    }
+
+    /// 面向用户的中文展示标签。
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Dark => "经典暗影",
+            Self::NeutralHalo => "高对比描边",
+        }
+    }
+}
+
 /// 提醒调度语义分类（用于跨平台设置面板展示与解析）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReminderKind {
@@ -150,6 +187,7 @@ pub struct SettingsView {
     pub wander: WanderFrequency,
     pub do_not_disturb: bool,
     pub gaze_mode: GazeMode,
+    pub shadow_style: ShadowStyleSetting,
     /// 当前运行生效的数据根目录路径（只读展示与「打开文件夹」目标）。
     pub data_dir: String,
     /// 是否因非空 `VOOCAT_HOME` 环境变量覆盖而禁用更改按钮。
@@ -186,6 +224,7 @@ pub struct SettingsPatch {
     pub wander: WanderFrequency,
     pub do_not_disturb: bool,
     pub gaze_mode: GazeMode,
+    pub shadow_style: ShadowStyleSetting,
     /// `Some` 时更新程序旁 `data-dir.txt` 指针文件（下次重启生效，不搬移运行中目录）。
     pub data_dir: Option<String>,
     pub add_reminders: Vec<NewReminder>,
@@ -211,6 +250,7 @@ impl std::fmt::Debug for SettingsPatch {
             .field("wander", &self.wander)
             .field("do_not_disturb", &self.do_not_disturb)
             .field("gaze_mode", &self.gaze_mode)
+            .field("shadow_style", &self.shadow_style)
             .field("data_dir", &self.data_dir)
             .field("add_reminders", &self.add_reminders)
             .field("remove_reminder_ids", &self.remove_reminder_ids)

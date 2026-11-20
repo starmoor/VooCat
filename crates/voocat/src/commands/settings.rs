@@ -43,6 +43,7 @@ pub fn show(_opts: &Opts, json_mode: bool) -> io::Result<i32> {
                 "window_terrain": app_settings.window_terrain,
                 "do_not_disturb": app_settings.do_not_disturb,
                 "gaze_mode": app_settings.gaze_mode.as_str(),
+                "shadow_style": app_settings.shadow_style.as_str(),
                 "autostart": autostart,
                 "llm": {
                     "enabled": llm_enabled,
@@ -55,7 +56,7 @@ pub fn show(_opts: &Opts, json_mode: bool) -> io::Result<i32> {
         );
     } else {
         println!(
-            "音量：{}%{}  自主散步：{}  窗顶地形：{}  免打扰：{}  眼神：{}  开机自启：{}",
+            "音量：{}%{}  自主散步：{}  窗顶地形：{}  免打扰：{}  眼神：{}  阴影：{}  开机自启：{}",
             app_settings.volume,
             if app_settings.muted {
                 "（静音）"
@@ -74,6 +75,7 @@ pub fn show(_opts: &Opts, json_mode: bool) -> io::Result<i32> {
                 "关"
             },
             app_settings.gaze_mode.label(),
+            app_settings.shadow_style.label(),
             if autostart { "开" } else { "关" }
         );
         println!(
@@ -138,6 +140,10 @@ pub fn set(opts: &Opts, json_mode: bool) -> io::Result<i32> {
             .ok_or_else(|| usage(format!("--gaze-mode 只认 action|cursor：{raw}")))?;
         settings_dirty = true;
     }
+    if let Some(raw) = opts.get("shadow-style") {
+        app_settings.shadow_style = parse_shadow_style(raw)?;
+        settings_dirty = true;
+    }
 
     let mut autostart_changed = None;
     if let Some(raw) = opts.get("autostart") {
@@ -156,7 +162,7 @@ pub fn set(opts: &Opts, json_mode: bool) -> io::Result<i32> {
 
     if !settings_dirty && autostart_changed.is_none() && !llm_fields_given {
         return Err(usage(
-            "至少给一个要改的选项：--volume --muted --wander --window-terrain --dnd --gaze-mode --autostart --llm-enabled --provider --model --base-url --api-key".into(),
+            "至少给一个要改的选项：--volume --muted --wander --window-terrain --dnd --gaze-mode --shadow-style --autostart --llm-enabled --provider --model --base-url --api-key".into(),
         ));
     }
 
@@ -215,6 +221,7 @@ pub fn set(opts: &Opts, json_mode: bool) -> io::Result<i32> {
                 "window_terrain": app_settings.window_terrain,
                 "do_not_disturb": app_settings.do_not_disturb,
                 "gaze_mode": app_settings.gaze_mode.as_str(),
+                "shadow_style": app_settings.shadow_style.as_str(),
                 "autostart": autostart_changed.unwrap_or_else(|| platform.autostart_status().unwrap_or(false)),
                 "notified": notified,
             })
@@ -256,4 +263,30 @@ fn validate_llm_draft(llm: &crate::llm_config::LlmConfig) -> io::Result<()> {
             .map_err(|message| io::Error::new(io::ErrorKind::InvalidInput, message))?;
     }
     Ok(())
+}
+
+fn parse_shadow_style(raw: &str) -> io::Result<crate::settings::ShadowStyleSetting> {
+    crate::settings::ShadowStyleSetting::parse(raw)
+        .ok_or_else(|| usage(format!("--shadow-style 只认 dark|neutral_halo：{raw}")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::parse_shadow_style;
+    use crate::settings::ShadowStyleSetting;
+
+    #[test]
+    fn parse_shadow_style_accepts_known_and_rejects_invalid() {
+        assert_eq!(
+            parse_shadow_style("dark").unwrap(),
+            ShadowStyleSetting::Dark
+        );
+        assert_eq!(
+            parse_shadow_style(" Neutral_Halo ").unwrap(),
+            ShadowStyleSetting::NeutralHalo
+        );
+        let err = parse_shadow_style("glow").unwrap_err();
+        assert!(err.to_string().contains("shadow-style"));
+        assert!(err.to_string().contains("dark|neutral_halo"));
+    }
 }

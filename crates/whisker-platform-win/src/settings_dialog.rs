@@ -58,6 +58,7 @@ const ID_DATA_DIR: i32 = 207;
 const ID_DATA_DIR_OPEN: i32 = 208;
 const ID_DATA_DIR_CHANGE: i32 = 209;
 const ID_DATA_DIR_HINT: i32 = 210;
+const ID_SHADOW_STYLE: i32 = 211;
 const ID_REM_LIST: i32 = 301;
 const ID_REM_TEXT: i32 = 302;
 const ID_REM_EVERY: i32 = 303;
@@ -89,6 +90,7 @@ const ID_LBL_VOLUME: i32 = 524;
 const ID_LBL_WANDER: i32 = 525;
 const ID_LBL_DATA_DIR: i32 = 526;
 const ID_LBL_CAT_NAME: i32 = 527;
+const ID_LBL_SHADOW_STYLE: i32 = 528;
 
 static SETTINGS_HWND: AtomicIsize = AtomicIsize::new(0);
 
@@ -336,6 +338,14 @@ unsafe fn handle_save(hwnd: HWND) {
         2 => WanderFrequency::Normal,
         _ => WanderFrequency::Rare,
     };
+    let shadow_idx = unsafe { GetDlgItem(Some(hwnd), ID_SHADOW_STYLE) }
+        .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
+        .unwrap_or(0);
+    let shadow_style = if shadow_idx == 1 {
+        whisker_platform::settings::ShadowStyleSetting::NeutralHalo
+    } else {
+        whisker_platform::settings::ShadowStyleSetting::Dark
+    };
     let _ = with_active(|state| {
         let baseline = state
             .initial_pending_data_dir
@@ -369,6 +379,7 @@ unsafe fn handle_save(hwnd: HWND) {
             wander,
             do_not_disturb,
             gaze_mode: state.gaze_mode,
+            shadow_style,
             data_dir,
             add_reminders,
             remove_reminder_ids: std::mem::take(&mut state.remove_reminder_ids),
