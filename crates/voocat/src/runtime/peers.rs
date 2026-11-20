@@ -10,7 +10,12 @@ use std::{
 };
 
 use serde::{Deserialize, Serialize};
-use whisker_core::{event::PeerCat, geom::Point, paths::is_safe_id, time::UnixMs};
+use whisker_core::{
+    event::{PeerAction, PeerCat},
+    geom::Point,
+    paths::is_safe_id,
+    time::UnixMs,
+};
 
 /// 在场心跳的写入与扫描间隔，毫秒。
 pub(super) const PEER_SYNC_MS: u64 = 1_000;
@@ -33,6 +38,24 @@ struct PresenceFile {
     head_y: i32,
     facing_left: bool,
     updated_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    action: Option<String>,
+}
+
+fn encode_action(action: Option<PeerAction>) -> Option<String> {
+    match action {
+        Some(PeerAction::Yawn) => Some("yawn".to_string()),
+        Some(PeerAction::Stretch) => Some("stretch".to_string()),
+        None => None,
+    }
+}
+
+fn decode_action(raw: Option<&str>) -> Option<PeerAction> {
+    match raw {
+        Some("yawn") => Some(PeerAction::Yawn),
+        Some("stretch") => Some(PeerAction::Stretch),
+        _ => None,
+    }
 }
 
 fn presence_path(dir: &Path, id: &str) -> PathBuf {
@@ -46,6 +69,7 @@ pub(super) fn write_presence(
     pos: Point,
     head: Point,
     facing_left: bool,
+    action: Option<PeerAction>,
     now: UnixMs,
 ) -> io::Result<()> {
     static NEXT_TMP: AtomicU64 = AtomicU64::new(0);
@@ -65,6 +89,7 @@ pub(super) fn write_presence(
         head_y: head.y,
         facing_left,
         updated_ms: now.0,
+        action: encode_action(action),
     };
     let bytes = serde_json::to_vec(&record).map_err(io::Error::other)?;
     let target = presence_path(dir, id);
@@ -159,12 +184,17 @@ pub(crate) fn fresh_peer_ids(
     active
 }
 
-/// 读取共享目录里其他活着的同伴猫，跳过自己与超时心跳，清理久远残留文件，按 id 排序。
-pub(super) fn read_peers(dir: &Path, self_id: &str, now: UnixMs) -> Vec<PeerCat> {
+/// 读取共享目录里其他活着的同伴猫及其有效动作标记，跳过自己与超时心跳，清理久远残留文件，按 id 排序。
+pub(super) fn read_peers_with_actions(
+    dir: &Path,
+    self_id: &str,
+    now: UnixMs,
+) -> (Vec<PeerCat>, Vec<(String, PeerAction)>) {
     let Ok(entries) = fs::read_dir(dir) else {
-        return Vec::new();
+        return (Vec::new(), Vec::new());
     };
     let mut peers = Vec::new();
+    let mut actions = Vec::new();
     for entry in entries.flatten() {
         let path = entry.path();
         if path.extension().and_then(|ext| ext.to_str()) != Some("json") {
@@ -184,6 +214,9 @@ pub(super) fn read_peers(dir: &Path, self_id: &str, now: UnixMs) -> Vec<PeerCat>
             }
             continue;
         }
+        if let Some(action) = decode_action(record.action.as_deref()) {
+            actions.push((record.id.clone(), action));
+        }
         peers.push(PeerCat {
             id: record.id,
             pos: Point::new(record.x, record.y),
@@ -192,7 +225,13 @@ pub(super) fn read_peers(dir: &Path, self_id: &str, now: UnixMs) -> Vec<PeerCat>
         });
     }
     peers.sort_by(|a, b| a.id.cmp(&b.id));
-    peers
+    actions.sort_by(|a, b| a.0.cmp(&b.0));
+    (peers, actions)
+}
+
+/// 读取共享目录里其他活着的同伴猫，跳过自己与超时心跳，清理久远残留文件，按 id 排序。
+pub(super) fn read_peers(dir: &Path, self_id: &str, now: UnixMs) -> Vec<PeerCat> {
+    read_peers_with_actions(dir, self_id, now).0
 }
 
 #[cfg(test)]
@@ -215,6 +254,7 @@ mod tests {
             Point::new(100, 700),
             Point::new(229, 865),
             false,
+            Some(PeerAction::Stretch),
             UnixMs(100_000),
         )
         .unwrap();
@@ -224,6 +264,7 @@ mod tests {
             Point::new(500, 700),
             Point::new(563, 865),
             true,
+            None,
             UnixMs(102_000),
         )
         .unwrap();
@@ -234,6 +275,7 @@ mod tests {
             Point::new(900, 700),
             Point::new(963, 865),
             false,
+            Some(PeerAction::Yawn),
             UnixMs(90_000),
         )
         .unwrap();
@@ -244,6 +286,7 @@ mod tests {
             Point::new(900, 700),
             Point::new(963, 865),
             false,
+            None,
             UnixMs(10_000),
         )
         .unwrap();
@@ -251,17 +294,101 @@ mod tests {
         fs::write(dir.join("broken.json"), b"{bad").unwrap();
         fs::write(dir.join("cat-c.123.0.tmp"), b"{}").unwrap();
 
-        let peers = read_peers(&dir, "cat-a", UnixMs(103_000));
+        let (peers, actions) = read_peers_with_actions(&dir, "cat-a", UnixMs(103_000));
         assert_eq!(peers.len(), 1);
         assert_eq!(peers[0].id, "cat-b");
         assert_eq!(peers[0].pos, Point::new(500, 700));
         assert_eq!(peers[0].head, Point::new(563, 865));
         assert!(peers[0].facing_left);
+        assert!(actions.is_empty());
         assert!(dir.join("cat-stale.json").exists());
         assert!(!dir.join("cat-orphan.json").exists());
 
         remove_presence(&dir, "cat-b");
         assert!(read_peers(&dir, "cat-a", UnixMs(103_000)).is_empty());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn action_roundtrip_legacy_compat_invalid_and_stale_filtered() {
+        let dir = scratch("actions");
+        write_presence(
+            &dir,
+            "cat-self",
+            Point::new(100, 700),
+            Point::new(200, 800),
+            false,
+            Some(PeerAction::Yawn),
+            UnixMs(200_000),
+        )
+        .unwrap();
+        write_presence(
+            &dir,
+            "cat-yawn",
+            Point::new(300, 700),
+            Point::new(400, 800),
+            false,
+            Some(PeerAction::Yawn),
+            UnixMs(200_000),
+        )
+        .unwrap();
+        write_presence(
+            &dir,
+            "cat-stretch",
+            Point::new(500, 700),
+            Point::new(600, 800),
+            true,
+            Some(PeerAction::Stretch),
+            UnixMs(200_000),
+        )
+        .unwrap();
+        // 过期同伴即使带合法动作也不应透传。
+        write_presence(
+            &dir,
+            "cat-stale",
+            Point::new(700, 700),
+            Point::new(800, 800),
+            false,
+            Some(PeerAction::Yawn),
+            UnixMs(190_000),
+        )
+        .unwrap();
+        // 旧版 JSON 缺少 action 字段仍须正常读取。
+        fs::write(
+            dir.join("cat-legacy.json"),
+            r#"{"id":"cat-legacy","pid":1,"x":50,"y":60,"head_x":70,"head_y":80,"facing_left":false,"updated_ms":200000}"#,
+        )
+        .unwrap();
+        // 非法 action 字符串须安全忽略，但不丢弃同伴在场信息。
+        fs::write(
+            dir.join("cat-invalid.json"),
+            r#"{"id":"cat-invalid","pid":2,"x":50,"y":60,"head_x":70,"head_y":80,"facing_left":false,"updated_ms":200000,"action":"dance"}"#,
+        )
+        .unwrap();
+
+        let (peers, actions) = read_peers_with_actions(&dir, "cat-self", UnixMs(201_000));
+        assert_eq!(peers.len(), 4);
+        assert_eq!(
+            actions,
+            vec![
+                ("cat-stretch".to_string(), PeerAction::Stretch),
+                ("cat-yawn".to_string(), PeerAction::Yawn),
+            ]
+        );
+        // None 时 skip_serializing_if 不写出 action 键。
+        write_presence(
+            &dir,
+            "cat-none",
+            Point::new(0, 0),
+            Point::new(0, 0),
+            false,
+            None,
+            UnixMs(201_000),
+        )
+        .unwrap();
+        let raw_none = fs::read_to_string(dir.join("cat-none.json")).unwrap();
+        assert!(!raw_none.contains("\"action\""));
 
         let _ = fs::remove_dir_all(&dir);
     }
