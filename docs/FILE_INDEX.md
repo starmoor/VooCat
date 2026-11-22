@@ -8,14 +8,14 @@
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
 | `voocat` | `crates/voocat/src/` | 100 | 33476 | `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 125 | 43783 | `lib.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 127 | 43813 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 8 | 2545 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 30 | 9058 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 11 | 2065 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 47 | 14843 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 38 | 13299 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 12 | 3473 | `main.rs` |
-| **合计** | - | **371** | **122542** | - |
+| **合计** | - | **373** | **122572** | - |
 
 ## 源码索引
 
@@ -126,7 +126,7 @@
 | `usage_log.rs` | 使用记录的落盘与读回：按天一个 JSONL 文件，每行一个焦点时段。只有传感器中枢往里写。 | 326 |
 | `usage_summary.rs` | 每日使用回顾小结：按类目聚合焦点时段、产出克制自然的猫味规则小结，并提供脱敏后的 LLM 事实摘要。 | 501 |
 
-### whisker-core（125 个文件，43783 行）
+### whisker-core（127 个文件，43813 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -191,14 +191,16 @@
 | `mind.rs` | 心思：规则版的提醒与问候。看信号、时间与数值，决定要不要叫醒猫、想说哪一类话。 | 537 |
 | `mind/reminder.rs` | 手动定时提醒的调度模式定义（周期 / 每天定点 / 单次定点）。 | 75 |
 | `mind/tests.rs` | 心思的单元测试：每条规则什么时候想说话、说的是哪一类、什么时候不说。 | 444 |
-| `onboard.rs` | 首次开箱五幕状态机：纯内核逻辑，无 OS 依赖，按单调时钟确定性推进。 | 599 |
-| `onboard/flee.rs` | 第二幕惊逃与追逐物理状态机：真猫蓄力 → 贴地加速狂奔与急刹滑停 + 限速抛物线躲避弹跳与落地缓冲（全腾空统一 `FALL_G` 重力积分）。 | 598 |
+| `onboard.rs` | 首次开箱五幕状态机：纯内核逻辑，无 OS 依赖，按单调时钟确定性推进。 | 417 |
+| `onboard/flee.rs` | 第二幕惊逃与追逐物理状态机：真猫蓄力 → 贴地加速狂奔与急刹滑停 + 限速抛物线躲避弹跳与落地缓冲（全腾空统一 `FALL_G` 重力积分）。 | 239 |
+| `onboard/flee/motion.rs` | 第二幕惊逃的运动子阶段定义、抛物线重力积分与贴地奔跑/急刹/落地缓冲推进。 | 374 |
 | `onboard/flee_tests.rs` | 开箱第二幕「惊逃乱窜」真实猫物理不变量单元测试（速度上限、蓄力/奔跑/急刹/弹跳/落地阶段与零空中阴影）。 | 161 |
 | `onboard/layout.rs` | 首次开箱的纸箱落点与逃跑角落定位。 | 41 |
 | `onboard/nameplate.rs` | 开箱第三幕鱼形铭牌子状态：草稿文本、聚焦状态、刻字/退格动画进度与 530ms 光标闪动相位。 | 142 |
 | `onboard/package.rs` | 第一幕快递包裹子状态：空降落地、等待点击定时轻晃（15 秒超时自掀盖）与 `FALL_G` 重力窜出。 | 370 |
 | `onboard/pose.rs` | 首次开箱各幕的猫体姿态合成与道具视觉状态计算。 | 491 |
 | `onboard/tests.rs` | 首次开箱五幕状态机的单元测试，覆盖流程流转、追逐安抚、暂停、重播与跳过。 | 595 |
+| `onboard/tick.rs` | 开箱五幕状态机的单调时钟步进与位置线性插值。 | 197 |
 | `onboard/types.rs` | 首次开箱五幕状态机的公开枚举、输入事件、视觉快照与步骤输出类型。 | 184 |
 | `paths.rs` | 目录约定与数据根目录解析。按 `VOOCAT_HOME`、程序旁指针文件 `data-dir.txt`、程序旁 `data/` 与旧用户目录的顺序定位。 | 553 |
 | `perceive.rs` | 感知状态机：把传感器事件攒成“现在是什么情况”。光标、输入活跃度、焦点时段、在场状态、电源。 | 550 |
