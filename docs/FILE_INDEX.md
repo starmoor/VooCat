@@ -7,7 +7,7 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 98 | 33463 | `main.rs` |
+| `voocat` | `crates/voocat/src/` | 100 | 33476 | `main.rs` |
 | `whisker-core` | `crates/whisker-core/src/` | 125 | 43783 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 8 | 2545 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 30 | 9058 | `lib.rs` |
@@ -15,11 +15,11 @@
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 47 | 14843 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 38 | 13299 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 12 | 3473 | `main.rs` |
-| **合计** | - | **369** | **122529** | - |
+| **合计** | - | **371** | **122542** | - |
 
 ## 源码索引
 
-### voocat（98 个文件，33463 行）
+### voocat（100 个文件，33476 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -86,10 +86,12 @@
 | `runtime/control/pomodoro.rs` | 番茄钟控制协议解析、执行与状态 JSON 序列化。 | 130 |
 | `runtime/control/terrain.rs` | 脱敏桌面地形快照导出（`dump-terrain`）：白名单裁剪窗口字段并确保控制回复不超单行帧上限。 | 305 |
 | `runtime/control/tests.rs` | 控制协议解析与分发的单元测试。 | 458 |
-| `runtime/driver.rs` | 驱动：窗口事件翻成内核事件，内核效果交给平台执行。运行时的“手脚”。 | 599 |
+| `runtime/driver.rs` | 驱动：窗口事件翻成内核事件，内核效果交给平台执行。运行时的“手脚”。 | 238 |
 | `runtime/driver/brain_io.rs` | 运行时大模型回包处理、工具调用与后台工作线程轮询方法。 | 588 |
 | `runtime/driver/brain_io_tests.rs` | 运行时大模型回包处理、快捷聊天门控与日志脱敏单元测试。 | 598 |
 | `runtime/driver/debug.rs` | 运行时调试面板的快照组装、4Hz 推送与双向编辑/动作触发轮询。 | 538 |
+| `runtime/driver/dialogs.rs` | 调试面板切换、托盘右键菜单、原生设置面板与实例重命名收口。 | 182 |
+| `runtime/driver/effects.rs` | 内核效果执行：窗口移动、渲染呈帧、语音插曲润色、开箱落盘与提示音播放。 | 192 |
 | `runtime/driver/layout.rs` | 运行时显示器热插拔重排、档案读写与提醒重载驱动方法。 | 173 |
 | `runtime/driver/onboard.rs` | 运行时首次开箱输入窗轮询、提交与状态同步方法。 | 190 |
 | `runtime/driver/settings.rs` | 运行时应用设置同步与设置/大模型配置热重载驱动方法。 | 91 |
