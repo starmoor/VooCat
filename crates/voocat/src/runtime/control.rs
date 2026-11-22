@@ -1,7 +1,7 @@
 //! 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。
 //! 请求形如 `{"cmd":"status"}`，回复一律带 `ok`，失败时带 `error`。
 //! `sim-` 开头的命令是测试用的注入入口，往后的事件回放测试也从这里进。
-//! 子模块导航：命令解析 `parse`、截屏与抓帧 `capture`、地形快照导出 `terrain`、番茄钟控制 `pomodoro`。
+//! 子模块导航：命令解析 `parse`、截屏与抓帧 `capture`、地形快照导出 `terrain`、番茄钟控制 `pomodoro`、测试注入与开箱模拟 `sim`。
 
 use std::path::PathBuf;
 
@@ -11,7 +11,6 @@ use whisker_core::{
     geom::Point,
     perceive::{Lifecycle, WindowInfo},
     stats::Action,
-    terrain::{JumpKind, SurfaceId},
     time::MonoMs,
 };
 
@@ -20,6 +19,7 @@ use super::App;
 mod capture;
 mod parse;
 mod pomodoro;
+mod sim;
 mod terrain;
 #[cfg(test)]
 mod tests;
@@ -166,9 +166,6 @@ pub(super) enum Control {
     Pomodoro(pomodoro::PomodoroAction),
 }
 
-/// 同伴位置管道注入条目的上限，防止恶意或异常重复 ping 无限增长。
-const MAX_PEER_PINGS: usize = 64;
-
 pub(super) fn error(message: &str) -> Value {
     json!({ "ok": false, "error": message })
 }
@@ -191,15 +188,6 @@ fn feed_all(app: &mut App, event: Event) -> Result<(), String> {
     }
 }
 
-fn onboard_reply(app: &mut App) -> Value {
-    app.sync_onboard_ui();
-    json!({
-        "ok": true,
-        "onboard": app.world.onboard_act().map(whisker_core::onboard::OnboardAct::as_str),
-        "speech": app.world.speech(app.clock.mono()),
-    })
-}
-
 pub(super) fn handle(app: &mut App, control: Control) -> Value {
     match control {
         Control::Status => pomodoro::status_with_pomodoro(app),
@@ -212,43 +200,7 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
             app.cursor_override = Some((pos, override_until(app, secs)));
             json!({"ok": true, "until_ms": until_ms})
         }
-        Control::SimDrag { dx, dy, hold_ms } => {
-            let start = app
-                .polled_cursor()
-                .ok()
-                .flatten()
-                .unwrap_or_else(|| app.world.head_center());
-            let outcome = feed_all(app, Event::DragStart { pos: start }).and_then(|()| {
-                let (dx, dy) = (i64::from(dx), i64::from(dy));
-                for i in 1..=10 {
-                    let step = Event::DragDelta {
-                        dx: (dx * i / 10 - dx * (i - 1) / 10) as i32,
-                        dy: (dy * i / 10 - dy * (i - 1) / 10) as i32,
-                    };
-                    if let Err(e) = feed_all(app, step) {
-                        app.pending_drag_release = None;
-                        let _ = feed_all(app, Event::DragEnd);
-                        return Err(e);
-                    }
-                }
-                if hold_ms == 0 {
-                    app.pending_drag_release = None;
-                    return feed_all(app, Event::DragEnd);
-                }
-                app.pending_drag_release = Some(MonoMs(app.clock.mono().0.saturating_add(hold_ms)));
-                Ok(())
-            });
-            match outcome {
-                Ok(()) if hold_ms > 0 => json!({
-                    "ok": true,
-                    "x": app.world.pos.x,
-                    "y": app.world.pos.y,
-                    "holding_ms": hold_ms
-                }),
-                Ok(()) => json!({"ok": true, "x": app.world.pos.x, "y": app.world.pos.y}),
-                Err(e) => error(&format!("模拟拖动出错：{e}")),
-            }
-        }
+        Control::SimDrag { dx, dy, hold_ms } => sim::sim_drag(app, dx, dy, hold_ms),
         Control::SimRelease => {
             app.cursor_override = None;
             if app.pending_drag_release.take().is_some()
@@ -377,117 +329,15 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
                 }),
             }
         }
-        Control::SimWindows { windows: None } => {
-            app.windows_override = None;
-            app.reset_fast_poll();
-            let _ = app.world.take_terrain_recheck();
-            let now = app.clock.mono();
-            app.world.note_mono(now);
-            let refreshed = match app.snapshot() {
-                Ok(list) => {
-                    app.snapshot_warned = false;
-                    app.pending_real_snapshot = false;
-                    app.last_snapshot = now;
-                    if let Err(e) = feed_all(app, Event::Windows(list)) {
-                        return error(&format!("恢复真实窗口快照出错：{e}"));
-                    }
-                    true
-                }
-                Err(e) => {
-                    app.pending_real_snapshot = true;
-                    app.focus_dirty = true;
-                    app.logger
-                        .warn("control", &format!("清除窗口注入后刷新快照失败：{e}"));
-                    false
-                }
-            };
-            json!({"ok": true, "cleared": true, "refreshed": refreshed})
-        }
-        Control::SimWindows {
-            windows: Some(list),
-        } => {
-            let count = list.len();
-            app.windows_override = Some(list.clone());
-            app.pending_real_snapshot = false;
-            app.reset_fast_poll();
-            let _ = app.world.take_terrain_recheck();
-            let now = app.clock.mono();
-            app.last_snapshot = now;
-            app.world.note_mono(now);
-            match feed_all(app, Event::Windows(list)) {
-                Err(e) => error(&format!("注入窗口列表出错：{e}")),
-                Ok(()) => json!({"ok": true, "count": count, "cleared": false}),
-            }
-        }
-        Control::SimJump { target } => {
-            let now = app.clock.mono();
-            match app.world.request_jump_route(target, now) {
-                Ok(route) => {
-                    app.reset_fast_poll();
-                    let first = route.first();
-                    let final_leg = route.last();
-                    let kind = match first.kind {
-                        JumpKind::JumpUp => "up",
-                        JumpKind::HopAcross => "hop",
-                        JumpKind::JumpDown => "down",
-                    };
-                    let (target_label, target_window) = match final_leg.target {
-                        SurfaceId::WorkFloor(idx) => (format!("work_floor:{idx}"), None),
-                        SurfaceId::WindowTop { id, .. } => (format!("window:{id}"), Some(id)),
-                    };
-                    json!({
-                        "ok": true,
-                        "kind": kind,
-                        "target_label": target_label,
-                        "target_window": target_window,
-                        "target_seg": final_leg.target_seg,
-                        "takeoff_x": first.takeoff_x,
-                        "land_x": final_leg.land_x,
-                        "land_y": final_leg.land_y,
-                        "hops": route.len(),
-                        "first_land_x": first.land_x,
-                        "first_land_y": first.land_y,
-                    })
-                }
-                Err(reason) => json!({
-                    "ok": false,
-                    "error": reason.message(),
-                    "reason": reason.code(),
-                }),
-            }
-        }
+        Control::SimWindows { windows } => sim::sim_windows(app, windows),
+        Control::SimJump { target } => sim::sim_jump(app, target),
         Control::PeerPing {
             id,
             pos,
             head,
             facing_left,
             secs,
-        } => {
-            let now = app.clock.mono();
-            let until = MonoMs(now.0.saturating_add(secs.saturating_mul(1000)));
-            if id != app.id {
-                app.peer_pings.retain(|(p, exp)| now <= *exp && p.id != id);
-                if app.peer_pings.len() >= MAX_PEER_PINGS {
-                    app.peer_pings.remove(0);
-                }
-                app.peer_pings.push((
-                    whisker_core::event::PeerCat {
-                        id,
-                        pos,
-                        head,
-                        facing_left,
-                    },
-                    until,
-                ));
-            }
-            let peers = app.merged_peers(now);
-            let count = peers.len();
-            if let Err(e) = app.feed(vec![Event::Peers(peers)]) {
-                app.logger
-                    .warn("control", &format!("更新同伴列表失败：{e}"));
-            }
-            json!({"ok": true, "peers": count})
-        }
+        } => sim::peer_ping(app, id, pos, head, facing_left, secs),
         Control::SimSession { what, ago_ms } => match feed_all(
             app,
             Event::Lifecycle {
@@ -498,50 +348,13 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
             Err(e) => error(&format!("注入会话事件出错：{e}")),
             Ok(()) => json!({"ok": true}),
         },
-        Control::SimOnboard { act, replay } => {
-            let now = app.clock.mono();
-            let ev = if replay.is_some() || !app.world.is_onboarding() {
-                app.pending_onboard_call = None;
-                Event::OnboardStart {
-                    act,
-                    replay: replay.unwrap_or(false),
-                    name: app.persona.name.clone(),
-                    now,
-                }
-            } else {
-                Event::OnboardInput {
-                    input: whisker_core::onboard::OnboardInput::JumpAct(act),
-                }
-            };
-            if let Err(e) = app.feed(vec![ev]) {
-                return error(&format!("切换开箱幕次出错：{e}"));
-            }
-            onboard_reply(app)
-        }
+        Control::SimOnboard { act, replay } => sim::sim_onboard(app, act, replay),
         Control::SimText {
             text,
             confirm,
             skip,
             focus,
-        } => {
-            let res = if skip {
-                app.feed(vec![Event::OnboardInput {
-                    input: whisker_core::onboard::OnboardInput::SkipName,
-                }])
-            } else if let Some(text) = text {
-                app.submit_onboard_name(&text, confirm)
-            } else if focus {
-                app.feed(vec![Event::OnboardInput {
-                    input: whisker_core::onboard::OnboardInput::FocusNameplate,
-                }])
-            } else {
-                Ok(())
-            };
-            if let Err(e) = res {
-                return error(&format!("注入铭牌输入出错：{e}"));
-            }
-            onboard_reply(app)
-        }
+        } => sim::sim_text(app, text, confirm, skip, focus),
         Control::SimCall {
             planet,
             key,
@@ -549,33 +362,7 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
             model,
             keep,
             skip,
-        } => {
-            let res = if skip {
-                app.pending_onboard_call = None;
-                app.feed(vec![Event::OnboardInput {
-                    input: whisker_core::onboard::OnboardInput::CallSkip,
-                }])
-            } else if keep {
-                app.feed(vec![Event::OnboardInput {
-                    input: whisker_core::onboard::OnboardInput::CallKeep,
-                }])
-            } else {
-                let raw_planet = planet.as_deref().unwrap_or("glm");
-                let Some(parsed) = crate::onboard::Planet::parse(raw_planet) else {
-                    return error(&format!("sim-call 的 planet 不认识：{raw_planet}"));
-                };
-                app.submit_onboard_call(crate::onboard::Call {
-                    planet: parsed,
-                    key,
-                    base_url,
-                    model,
-                })
-            };
-            if let Err(e) = res {
-                return error(&format!("注入呼叫喵星出错：{e}"));
-            }
-            onboard_reply(app)
-        }
+        } => sim::sim_call(app, planet, key, base_url, model, keep, skip),
         Control::SimMicro { id, variant } => match app.world.force_micro(id, variant) {
             Ok(()) => json!({"ok": true, "micro": id.as_str()}),
             Err(msg) => error(msg),
