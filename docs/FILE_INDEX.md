@@ -13,9 +13,9 @@
 | `whisker-mod` | `crates/whisker-mod/src/` | 30 | 9058 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 11 | 2065 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 47 | 14843 | `lib.rs` |
-| `whisker-render` | `crates/whisker-render/src/` | 38 | 13299 | `lib.rs` |
+| `whisker-render` | `crates/whisker-render/src/` | 41 | 13319 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 12 | 3473 | `main.rs` |
-| **合计** | - | **373** | **122572** | - |
+| **合计** | - | **376** | **122592** | - |
 
 ## 源码索引
 
@@ -384,15 +384,18 @@
 | `window/pump.rs` | 宠物窗口的 Win32 消息过程、高精度帧定时器、消息泵与线程本地收件箱。 | 311 |
 | `window/surface.rs` | 宠物窗口的 Win32 窗口类注册、DIB 位图创建与 `Surface` trait 实现。 | 115 |
 
-### whisker-render（38 个文件，13299 行）
+### whisker-render（41 个文件，13319 行）
 
 > 路径前缀：`crates/whisker-render/src/`
 
 | 文件 | 职责 | 行数 |
 |---|---|---:|
 | `lib.rs` | 渲染：把姿态与文字画成预乘 RGBA 像素。纯计算，不碰 OS，headless 与各平台共用。 | 13 |
-| `bubble.rs` | 气泡：圆角对话框加一条指向猫的尾巴，里面排好文字。整块透明背景，画在猫的窗口里。 | 593 |
-| `canvas.rs` | Canvas：tiny-skia 的薄封装。统一线型、路径构造与裁剪，画法代码只管形状与颜色。 | 594 |
+| `bubble.rs` | 气泡：圆角对话框加一条指向猫的尾巴，里面排好文字。整块透明背景，画在猫的窗口里。 | 361 |
+| `bubble/layout.rs` | 气泡排版：负责样式归一化、文本折行截断、交互档位尺寸测量与自适应字号挑选。 | 158 |
+| `bubble/tests.rs` | 气泡档位解析、矩形命中与渲染回归测试。 | 83 |
+| `canvas.rs` | Canvas：tiny-skia 的薄封装。统一线型、路径构造与裁剪，画法代码只管形状与颜色。 | 431 |
+| `canvas/shadow.rs` | 窗后遮挡与阴影渲染：处理像素矩形清零、淡暗剪影与中性灰微光外轮廓。 | 174 |
 | `canvas/tests.rs` | 矢量画布缩放、裁剪与像素遮罩压暗的单元测试。 | 272 |
 | `cat.rs` | 默认猫的程序化骨骼画法。坐标是 192×192 的逻辑画布，猫朝右，朝左时整体镜像。 | 412 |
 | `cat/body.rs` | 默认猫的躯干包络、关节四肢、肉垫与四节点尾巴绘制。 | 434 |
