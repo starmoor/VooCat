@@ -197,9 +197,7 @@ impl World {
                         if let Some(action) = say.with {
                             self.stats.apply(action);
                             self.behavior.note_action(action, mono);
-                            if let Some(behavior) = care_behavior(action) {
-                                self.perform_behavior(behavior, mono);
-                            }
+                            self.apply_care_reaction(action, mono);
                         }
                         // 手动提醒的文字是主人写的，先照说。别的话内核不带，运行时拿着意图去问 mod 的 speech 钩子，
                         // 配了大模型时再由大模型接话。
@@ -272,6 +270,10 @@ impl World {
                     && !self.perception.password_focus
                 {
                     self.stats.apply(action);
+                    if self.stats.needs().fatigue < 75.0 {
+                        let reaction_now = self.last_mono.unwrap_or(self.last_tick);
+                        self.apply_care_reaction(action, reaction_now);
+                    }
                     if let Some(now) = self.last_mono {
                         self.behavior.note_action(action, now);
                         if action == Action::Pet
@@ -334,6 +336,7 @@ impl World {
                     self.wake_behavior(now);
                     self.behavior.note_action(action, now);
                     let mut effects = vec![self.react(action)];
+                    self.apply_care_reaction(action, now);
                     let (cue, gain) = match action {
                         Action::Pet => (SoundCue::Purr, 0.70),
                         Action::Play => (SoundCue::Chirp, 0.70),

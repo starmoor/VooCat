@@ -74,9 +74,7 @@ impl World {
                 );
                 self.stats.apply(Action::Stretch);
                 self.behavior.note_action(Action::Stretch, now);
-                if let Some(behavior) = care_behavior(Action::Stretch) {
-                    self.perform_behavior(behavior, now);
-                }
+                self.apply_care_reaction(Action::Stretch, now);
                 let mut effects = Vec::new();
                 if let Some(snd) = self.try_emit_sound(SoundCue::Chime, 0.70, now) {
                     effects.push(snd);

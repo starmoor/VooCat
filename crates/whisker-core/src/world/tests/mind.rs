@@ -101,8 +101,10 @@ fn stretch_reminder_wakes_a_sleeping_cat() {
             now: UnixMs(now),
         });
         let effects = observe(&mut w, now, mono, 0);
-        if speak_of(&effects).is_some() {
-            woken_at = Some((i, w.behavior(), speak_of(&effects).cloned()));
+        if let Some(reason) = speak_of(&effects)
+            && !matches!(reason, crate::mind::Reason::Flavor(_))
+        {
+            woken_at = Some((i, w.behavior(), Some(reason.clone())));
             break;
         }
     }

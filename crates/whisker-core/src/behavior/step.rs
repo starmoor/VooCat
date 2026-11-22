@@ -101,7 +101,7 @@ impl BehaviorState {
                 }
             }
             Behavior::Watch => {
-                if quiet || ctx.do_not_disturb || expired {
+                if quiet || ctx.do_not_disturb || self.wants_sleep || expired {
                     (none, StepOutcome::Done)
                 } else if self.interest >= 1.0 && ctx.perception.input_available {
                     (

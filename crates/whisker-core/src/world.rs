@@ -9,7 +9,7 @@ use crate::{
     apps::AppInfo,
     behavior::{
         Behavior, BehaviorState, Context as BehaviorContext, FLAVOR_SPEECH_MS, FrameRateTier,
-        LandingEvent, SpeechCue, care_behavior, clamp_point, home_nest,
+        LandingEvent, SpeechCue, care_reaction, clamp_point, home_nest,
     },
     depart::DepartState,
     effect::Effect,
