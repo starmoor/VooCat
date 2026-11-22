@@ -65,4 +65,4 @@
 - **ID-42 层次化表情系统 v1/v2**：已落地（`crates/whisker-core/src/world/expression.rs` 与 `crates/whisker-render/src/cat/head/face.rs`），统一眼神、瞳孔、眉眼压迫、下眼睑与耳位/胡须连续微表情通道并与情绪状态叠乘，待 Windows 真机复测。
 - **ID-17 `#[cfg(test)]` 确定性回放统计钩子**：已在 R18 `15e3a0f`（经 `a313a69` 合入）落地（在 `BehaviorState` 提供测试期行为/微动作计数快照与长时回归测试）。
 - **ID-23 静态 SVG 地形诊断图导出**：已在 R18 `15e3a0f`（经 `a313a69` 合入）落地零依赖静态 SVG 地形诊断图导出（`voocat dump-terrain --from-file --svg`），待 Windows 真机复测。
-- **ID-07 多猫传染性打哈欠与伸懒腰**：核心已在 R19 `efd908d`（经 `e9f5449` 合入）落地（`PeerAction`、`Event::PeerAction`、`behavior/contagion.rs` 与 `contagion_tests.rs`，600px、2–5s 窗、90s 冷却防连锁）；运行时广播接线 `world-window` R20 进行中，待 Windows 真机复测。
+- **ID-07 多猫传染性打哈欠与伸懒腰**：核心已在 R19 `efd908d`（经 `e9f5449` 合入）落地（`PeerAction`、`Event::PeerAction`、`behavior/contagion.rs` 与 `contagion_tests.rs`，600px、2–5s 窗、90s 冷却防连锁）；运行时广播接线已在 R20 `6e3f9d4`（经 `07964d2` 合入）闭环，待 Windows 真机复测。
