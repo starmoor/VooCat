@@ -7,7 +7,7 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 100 | 33476 | `main.rs` |
+| `voocat` | `crates/voocat/src/` | 103 | 33551 | `main.rs` |
 | `whisker-core` | `crates/whisker-core/src/` | 127 | 43813 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 8 | 2545 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 30 | 9058 | `lib.rs` |
@@ -15,11 +15,11 @@
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 47 | 14843 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 41 | 13319 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 12 | 3473 | `main.rs` |
-| **合计** | - | **376** | **122592** | - |
+| **合计** | - | **379** | **122667** | - |
 
 ## 源码索引
 
-### voocat（100 个文件，33476 行）
+### voocat（103 个文件，33551 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -80,15 +80,18 @@
 | `runtime/brain/tools.rs` | 猫自带的大模型内置工具清单定义。 | 68 |
 | `runtime/brain/trace.rs` | 大模型发言请求与响应的日志格式化与凭据脱敏辅助。 | 539 |
 | `runtime/context.rs` | 提示词：把猫的身份、现状与刚发生的事整理成给大模型的话。只做文字，不发请求。 | 499 |
-| `runtime/control.rs` | 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。 | 597 |
+| `runtime/control.rs` | 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。 | 384 |
 | `runtime/control/capture.rs` | 控制通道的截图与窗口抓帧命令（`shot`/`frame`）及矩形裁剪辅助函数。 | 82 |
 | `runtime/control/parse.rs` | 控制协议 JSON 行命令解析器，将请求文本反序列化为 `Control` 枚举。 | 450 |
 | `runtime/control/pomodoro.rs` | 番茄钟控制协议解析、执行与状态 JSON 序列化。 | 130 |
+| `runtime/control/sim.rs` | 控制协议测试注入与开箱模拟处理：拖动、窗口列表、连续跳跃、同伴广播与开箱交互。 | 262 |
 | `runtime/control/terrain.rs` | 脱敏桌面地形快照导出（`dump-terrain`）：白名单裁剪窗口字段并确保控制回复不超单行帧上限。 | 305 |
 | `runtime/control/tests.rs` | 控制协议解析与分发的单元测试。 | 458 |
 | `runtime/driver.rs` | 驱动：窗口事件翻成内核事件，内核效果交给平台执行。运行时的“手脚”。 | 238 |
-| `runtime/driver/brain_io.rs` | 运行时大模型回包处理、工具调用与后台工作线程轮询方法。 | 588 |
-| `runtime/driver/brain_io_tests.rs` | 运行时大模型回包处理、快捷聊天门控与日志脱敏单元测试。 | 598 |
+| `runtime/driver/brain_io.rs` | 运行时大模型回包处理、快捷聊天门控与失败恢复。 | 315 |
+| `runtime/driver/brain_io/tool_tests.rs` | 大模型仅工具回复、常驻确认气泡与定时提醒参数校验单元测试。 | 277 |
+| `runtime/driver/brain_io/tools.rs` | 大模型与 mod 共用的内置工具分派、定时提醒落盘参数校验与后台线程收尾。 | 289 |
+| `runtime/driver/brain_io_tests.rs` | 运行时大模型回包处理、快捷聊天门控与日志脱敏单元测试。 | 331 |
 | `runtime/driver/debug.rs` | 运行时调试面板的快照组装、4Hz 推送与双向编辑/动作触发轮询。 | 538 |
 | `runtime/driver/dialogs.rs` | 调试面板切换、托盘右键菜单、原生设置面板与实例重命名收口。 | 182 |
 | `runtime/driver/effects.rs` | 内核效果执行：窗口移动、渲染呈帧、语音插曲润色、开箱落盘与提示音播放。 | 192 |
