@@ -1,6 +1,6 @@
 //! 原生 Win32 可编辑三栏实时数值调试窗口：macOS 15 卡片风格，支持基础数值编辑、复选框临时覆写、调试开关、门控概率只读显示与 18 项动作直触。
 //! 故意不带 `WS_EX_NOACTIVATE` 以支持键盘焦点与中文输入法，句柄登记到原子变量供 `focus::foreground` 排除。
-//! 子模块导航：控件布局与快照同步 `layout`、卡片自绘与着色 `paint`、消息处理与表单解析 `handlers`、垂直滚动视口 `scroll`。
+//! 子模块导航：窗口创建与 DPI 重建 `lifecycle`、控件布局与快照同步 `layout`、卡片自绘与着色 `paint`、消息处理与表单解析 `handlers`、垂直滚动视口 `scroll`。
 
 use std::{
     cell::{Cell, RefCell},
@@ -9,33 +9,24 @@ use std::{
 };
 
 use whisker_platform::debug::{DebugAction, DebugSnapshot, DebugTrigger};
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::{HBRUSH, InvalidateRect};
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::GetFocus;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, GA_ROOTOWNER, GetAncestor, IDCANCEL, IDOK, IsDialogMessageW,
-    IsWindow, IsWindowVisible, MSG, SW_HIDE, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER,
-    SendMessageW, SetForegroundWindow, SetWindowPos, ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE,
-    WM_MOUSEWHEEL, WNDCLASS_STYLES, WS_CAPTION, WS_CLIPCHILDREN, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_OVERLAPPED, WS_SYSMENU, WS_THICKFRAME,
+    DestroyWindow, GA_ROOTOWNER, GetAncestor, IDCANCEL, IDOK, IsDialogMessageW, IsWindow,
+    IsWindowVisible, MSG, SW_HIDE, SW_SHOWNORMAL, SendMessageW, SetForegroundWindow, ShowWindow,
+    WINDOW_EX_STYLE, WINDOW_STYLE, WM_MOUSEWHEEL, WS_CAPTION, WS_CLIPCHILDREN, WS_EX_TOOLWINDOW,
+    WS_EX_TOPMOST, WS_OVERLAPPED, WS_SYSMENU, WS_THICKFRAME,
 };
-use windows::core::PCWSTR;
 
-use crate::{
-    to_io, to_wide,
-    ui::{
-        UiBrushes, UiFonts, apply_window_chrome, cursor_dpi_and_work, init_common_controls,
-        outer_size_for_client, scale_dpi, work_area_for_point,
-    },
-    window_text,
-};
+use crate::ui::{UiBrushes, UiFonts};
 
 mod handlers;
 mod layout;
+mod lifecycle;
 mod paint;
 mod scroll;
 
+use lifecycle::rebuild_for_dpi;
 pub(crate) use paint::refresh_appearance;
 
 const DEBUG_CLASS: &str = "VooCatDebugWindow";
@@ -306,7 +297,7 @@ pub fn toggle() -> io::Result<()> {
         return Ok(());
     }
 
-    let win = create_window()?;
+    let win = lifecycle::create_window()?;
     let hwnd = win.hwnd;
     DEBUG_HWND.store(hwnd.0 as isize, Ordering::Relaxed);
     DEBUG_WIN.with(|slot| *slot.borrow_mut() = Some(win));
@@ -382,213 +373,4 @@ pub fn destroy() {
         .flatten();
     DEBUG_HWND.store(0, Ordering::Relaxed);
     drop(win);
-}
-
-fn outer_bounds(dpi: i32, work: RECT) -> (i32, i32, i32, i32) {
-    let size = |h| outer_size_for_client(CLIENT_W_LOGICAL, h, DEBUG_STYLE, DEBUG_EX_STYLE, dpi);
-    let ((rw, rh), (_, mh)) = (size(CLIENT_H_LOGICAL), size(MIN_CLIENT_H_LOGICAL));
-    let (ww, wh) = (
-        (work.right - work.left).max(320),
-        (work.bottom - work.top).max(240),
-    );
-    let min_h = mh.min(wh);
-    (rw.min(ww), rh.min(wh), min_h, wh.max(min_h))
-}
-
-/// 销毁调试窗口的 8 个顶层子控件（`scroll_pane` 会级联销毁其内部全部子控件）。
-unsafe fn destroy_top_ctrls(c: &CtrlSet) {
-    for h in [
-        c.scroll_pane,
-        c.log_hdr,
-        c.btn_log_clear,
-        c.btn_log_copy,
-        c.log_edit,
-        c.feedback,
-        c.btn_clear,
-        c.btn_apply,
-    ] {
-        if !h.is_invalid() {
-            // SAFETY: 句柄由本线程创建且已校验非空。
-            unsafe {
-                let _ = DestroyWindow(h);
-            }
-        }
-    }
-}
-
-/// 跨不同 DPI 显示器拖动时按新 DPI 重建字体与子控件，保留快照、未提交脏输入与相对滚动位置。
-pub(super) unsafe fn rebuild_for_dpi(hwnd: HWND, new_dpi: i32, suggested: RECT) {
-    let prev = DEBUG_WIN
-        .try_with(|slot| {
-            let g = slot.try_borrow().ok()?;
-            let w = g.as_ref()?;
-            if w.dpi == new_dpi {
-                return None;
-            }
-            Some((w.ctrls, w.dpi, w.scroll_pos, w.dirty, w.snapshot.clone()))
-        })
-        .ok()
-        .flatten();
-    let Some((old_ctrls, old_dpi, old_pos, prev_dirty, prev_snap)) = prev else {
-        return;
-    };
-    let old_max = unsafe { scroll::max_scroll(old_ctrls.scroll_pane, old_dpi) };
-    let ratio = if old_max > 0 {
-        (old_pos as f32 / old_max as f32).clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
-    let mut dirty_texts: Vec<(usize, String)> = Vec::new();
-    for (i, &is_dirty) in prev_dirty.iter().enumerate() {
-        if is_dirty {
-            let h = if i < NUM_DIRECT {
-                old_ctrls.direct_edits[i]
-            } else {
-                old_ctrls.ov_edits[i - NUM_DIRECT]
-            };
-            dirty_texts.push((i, unsafe { window_text(h) }));
-        }
-    }
-    let Ok(module) = (unsafe { GetModuleHandleW(None) }) else {
-        return;
-    };
-    let inst = HINSTANCE(module.0);
-    let Ok(new_pane) = (unsafe { scroll::register_and_create_pane(hwnd, inst) }) else {
-        return;
-    };
-    let work = work_area_for_point(suggested.left, suggested.top);
-    let (outer_w, default_h, min_outer_h, max_outer_h) = outer_bounds(new_dpi, work);
-    let suggested_h = suggested.bottom.saturating_sub(suggested.top);
-    let target_h = if suggested_h >= min_outer_h {
-        suggested_h.min(max_outer_h)
-    } else {
-        default_h
-    };
-    let next_fonts = UiFonts::new(new_dpi);
-    // SAFETY: 先构建新控件树并在下方先存入 `DEBUG_WIN`，避免旧 `ctrls` 处于已销毁悬空窗口期。
-    let new_ctrls = unsafe { layout::build_controls(hwnd, new_pane, inst, &next_fonts, new_dpi) };
-    let mut next_fonts = Some(next_fonts);
-    let swapped = DEBUG_WIN
-        .try_with(|slot| {
-            let mut g = slot.try_borrow_mut().ok()?;
-            let w = g.as_mut()?;
-            let nf = next_fonts.take()?;
-            w.dpi = new_dpi;
-            w.ctrls = new_ctrls;
-            w.focused_id = 0;
-            w.outer_w = outer_w;
-            w.min_outer_h = min_outer_h;
-            w.max_outer_h = max_outer_h;
-            w.scroll_pos = 0;
-            w.wheel_rem = 0;
-            w.pane_cache = None;
-            w.dirty = prev_dirty;
-            w.last_feedback_seq = None;
-            w.last_log_seq = None;
-            Some(std::mem::replace(&mut w.fonts, nf))
-        })
-        .ok()
-        .flatten();
-    let Some(old_fonts) = swapped else {
-        // SAFETY: 提交失败，先销毁未挂接的新子控件再释放 `next_fonts`。
-        unsafe { destroy_top_ctrls(&new_ctrls) };
-        drop(next_fonts);
-        return;
-    };
-    // SAFETY: `w.ctrls` 与 `w.fonts` 已切换，此时先销毁旧子控件再释放 `old_fonts`。
-    unsafe { destroy_top_ctrls(&old_ctrls) };
-    drop(old_fonts);
-    unsafe {
-        let _ = SetWindowPos(
-            hwnd,
-            None,
-            suggested.left,
-            suggested.top,
-            outer_w,
-            target_h,
-            SWP_NOZORDER | SWP_NOACTIVATE,
-        );
-        apply_window_chrome(hwnd);
-        scroll::init_layout(hwnd, &new_ctrls, new_dpi);
-        let new_max = scroll::max_scroll(new_pane, new_dpi);
-        scroll::set_scroll_pos(new_pane, (ratio * new_max as f32).round() as i32);
-        if let Some(snap) = prev_snap.as_ref() {
-            let clean = [false; NUM_EDITS];
-            layout::sync_controls(&new_ctrls, snap, &clean, HWND::default(), true, true);
-        }
-        for (i, text) in dirty_texts {
-            let h = if i < NUM_DIRECT {
-                new_ctrls.direct_edits[i]
-            } else {
-                new_ctrls.ov_edits[i - NUM_DIRECT]
-            };
-            layout::set_text_guarded(h, &text);
-        }
-        let _ = InvalidateRect(Some(hwnd), None, false);
-        let _ = InvalidateRect(Some(new_pane), None, false);
-    }
-}
-
-fn create_window() -> io::Result<DebugWindow> {
-    init_common_controls();
-    let class = to_wide(DEBUG_CLASS);
-    let title = to_wide("VooCat 实时数值调试");
-    let (dpi, work) = cursor_dpi_and_work();
-    let (outer_w, outer_h, min_outer_h, max_outer_h) = outer_bounds(dpi, work);
-    let x = (work.right - outer_w - scale_dpi(20, dpi)).max(work.left);
-    let y = (work.top + scale_dpi(32, dpi)).min((work.bottom - outer_h).max(work.top));
-    // SAFETY: 窗口类与字体在失败路径上成对释放，句柄仅在主 UI 线程使用。
-    unsafe {
-        let inst = HINSTANCE(GetModuleHandleW(None).map_err(to_io)?.0);
-        crate::register_window_class(
-            PCWSTR(class.as_ptr()),
-            inst,
-            WNDCLASS_STYLES(0),
-            Some(handlers::wndproc),
-            HBRUSH::default(),
-        )?;
-        let hwnd = CreateWindowExW(
-            DEBUG_EX_STYLE,
-            PCWSTR(class.as_ptr()),
-            PCWSTR(title.as_ptr()),
-            DEBUG_STYLE,
-            x,
-            y,
-            outer_w,
-            outer_h,
-            None,
-            None,
-            Some(inst),
-            None,
-        )
-        .map_err(to_io)?;
-        apply_window_chrome(hwnd);
-
-        let scroll_pane = scroll::register_and_create_pane(hwnd, inst).inspect_err(|_| {
-            let _ = DestroyWindow(hwnd);
-        })?;
-        let fonts = UiFonts::new(dpi);
-        let brushes = UiBrushes::new();
-        let ctrls = layout::build_controls(hwnd, scroll_pane, inst, &fonts, dpi);
-        scroll::init_layout(hwnd, &ctrls, dpi);
-        Ok(DebugWindow {
-            hwnd,
-            fonts,
-            brushes,
-            focused_id: 0,
-            ctrls,
-            visible: true,
-            dirty: [false; NUM_EDITS],
-            snapshot: None,
-            last_feedback_seq: None,
-            last_log_seq: None,
-            dpi,
-            outer_w,
-            min_outer_h,
-            max_outer_h,
-            scroll_pos: 0,
-            wheel_rem: 0,
-            pane_cache: None,
-        })
-    }
 }
