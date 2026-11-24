@@ -1,7 +1,7 @@
 //! 行为层：决定猫此刻在做什么、往哪走、摆什么姿势，是规则版的行为层。
 //! 输入是感知现状、数值与时间，输出是行为、窗口该挪到哪、这一帧的姿态、气泡与待门控 `Flavor` 台词提示。
 //! mod 与大模型在它上面加东西，不是替掉它。
-//! 子模块导航：类型 `types`、契约 `spec`、状态 `state`、进入 `enter`、步进 `step`、仲裁 `select`、调制 `modulate`、权重与调试 `weights`、情绪权重 `affect_weights`、游走 `wander`、探头 `peek`、避障 `obstacle`、穿行 `pass`、视线 `gaze`、几何 `geom`、物理 `physical`/`drop`/`jump`/`jump_exec`/`jump_arc`、姿态 `poses`/`jump_pose`、微动作 `micro`/`micro_specs`/`micro_poses`、传染 `contagion`、晕眩 `dizzy`、测试统计 `stats`。
+//! 子模块导航：类型 `types`、照顾变体 `care`、契约 `spec`、状态 `state`、进入 `enter`、步进 `step`、仲裁 `select`、调制 `modulate`、权重与调试 `weights`、情绪权重 `affect_weights`、游走 `wander`、探头 `peek`、避障 `obstacle`、穿行 `pass`、视线 `gaze`、几何 `geom`、物理 `physical`/`drop`/`jump`/`jump_exec`/`jump_arc`、姿态 `poses`/`jump_pose`、微动作 `micro`/`micro_specs`/`micro_poses`、传染 `contagion`、晕眩 `dizzy`、测试统计 `stats`。
 
 use std::f32::consts::{PI, TAU};
 
@@ -16,6 +16,7 @@ use crate::{
 };
 
 mod affect_weights;
+mod care;
 mod contagion;
 mod dizzy;
 mod drop;
@@ -48,6 +49,7 @@ use crate::geom::safe_scale;
 pub(super) use crate::terrain::FALL_G;
 pub use crate::terrain::solve_parabola;
 pub use affect_weights::{AFFECT_MULT_MAX, AFFECT_MULT_MIN, affect_weight_multiplier};
+pub use care::{CareReaction, care_reaction};
 pub use dizzy::{DIZZY_DEFAULT_MS, sample_preview_dizzy};
 pub use geom::{clamp_point, floor_y, home_nest};
 use geom::{
@@ -264,9 +266,9 @@ impl BehaviorState {
         self.submit_external(behavior, now, ctx);
     }
 
-    /// 输密码捂眼时立刻停下当前活动并保持安静；睡觉、被拎起、下落与跳跃不被中断。
+    /// 输密码捂眼时立刻停下当前活动并保持安静；睡觉、被拎起、下落、跳跃与扑跃腾空不被中断。
     pub fn stop_for_privacy(&mut self, now: MonoMs) {
-        if self.current.suppresses_password_cover() {
+        if self.suppresses_password_cover() {
             return;
         }
         self.record_peek_exit_if_needed();
@@ -312,7 +314,7 @@ impl BehaviorState {
     }
 
     pub fn suppresses_password_cover(&self) -> bool {
-        self.current.suppresses_password_cover()
+        self.current.suppresses_password_cover() || self.is_pounce_in_flight()
     }
 
     /// 当前是否正在回窝行走。
@@ -576,6 +578,8 @@ impl BehaviorState {
 
 #[cfg(test)]
 mod affect_weights_tests;
+#[cfg(test)]
+mod care_tests;
 #[cfg(test)]
 mod embarrass_tests;
 #[cfg(test)]

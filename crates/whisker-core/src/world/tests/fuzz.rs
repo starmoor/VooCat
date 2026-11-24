@@ -82,7 +82,11 @@ fn assert_pose_finite(pose: &Pose, seed: u64, step: usize) {
 }
 
 fn assert_grounded(w: &World, seed: u64, step: usize, last_event: &str) {
-    if w.is_onboarding() || w.behavior().is_physical() || w.support_lost() {
+    if w.is_onboarding()
+        || w.behavior().is_physical()
+        || w.behavior.is_pounce_in_flight()
+        || w.support_lost()
+    {
         return;
     }
     let rect = w.rect();

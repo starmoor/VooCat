@@ -368,7 +368,9 @@ impl World {
         {
             effects.push(snd);
         }
-        if prev_behavior.suppresses_password_cover() && !self.behavior.suppresses_password_cover() {
+        if (prev_behavior.suppresses_password_cover() || was_pounce_flight)
+            && !self.behavior.suppresses_password_cover()
+        {
             self.sync_password_cover(mono);
         }
         if self.cover.is_active() || self.perception.password_focus || self.onboard.is_some() {
@@ -392,6 +394,32 @@ impl World {
 
     pub(super) fn perform_behavior(&mut self, target: Behavior, now: MonoMs) {
         self.with_behavior(|behavior, ctx| behavior.perform(target, now, ctx));
+    }
+
+    /// 触发照顾互动动作对应的多变体行为/微动作反馈（受开箱、退场、捂眼、失撑宽限与物理态保护）。
+    pub(super) fn apply_care_reaction(&mut self, action: Action, now: MonoMs) {
+        if self.onboard.is_some()
+            || self.depart.is_some()
+            || self.cover.is_active()
+            || self.perception.password_focus
+            || self.behavior.is_physical()
+            || self.support_lost.is_some()
+        {
+            return;
+        }
+        let reaction = care_reaction(action, now, self.affect, self.personality);
+        self.with_behavior(|behavior, ctx| behavior.apply_care_reaction(reaction, now, ctx));
+        self.current_rig = None;
+    }
+
+    #[cfg(test)]
+    pub(crate) fn active_micro_ids(
+        &self,
+    ) -> (
+        Option<crate::behavior::MicroId>,
+        Option<crate::behavior::MicroId>,
+    ) {
+        self.behavior.active_micro_ids()
     }
 
     /// 朝向只有一个事实源：发呆与盯着鼠标时是动画层跟着光标转出来的方向，行为层拿它算头的位置；
