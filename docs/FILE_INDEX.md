@@ -10,12 +10,12 @@
 | `voocat` | `crates/voocat/src/` | 112 | 33664 | `main.rs` |
 | `whisker-core` | `crates/whisker-core/src/` | 132 | 44321 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 8 | 2545 | `lib.rs` |
-| `whisker-mod` | `crates/whisker-mod/src/` | 32 | 9096 | `lib.rs` |
+| `whisker-mod` | `crates/whisker-mod/src/` | 33 | 9118 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 11 | 2065 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 51 | 14915 | `lib.rs` |
-| `whisker-render` | `crates/whisker-render/src/` | 47 | 13367 | `lib.rs` |
+| `whisker-render` | `crates/whisker-render/src/` | 49 | 13388 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 12 | 3473 | `main.rs` |
-| **合计** | - | **405** | **123446** | - |
+| **合计** | - | **408** | **123489** | - |
 
 ## 源码索引
 
@@ -292,7 +292,7 @@
 | `provider.rs` | 服务商预设与配置。支持 OpenAI 兼容与 Anthropic Messages 协议端点，按 `base_url` 自动识别并拼接。 | 439 |
 | `sse.rs` | SSE 流的解析：把一行行 `data:` 攒成文字、推理与工具调用。 | 307 |
 
-### whisker-mod（32 个文件，9096 行）
+### whisker-mod（33 个文件，9118 行）
 
 > 路径前缀：`crates/whisker-mod/src/`
 
@@ -322,8 +322,9 @@
 | `pack/tests.rs` | mod 包的测试：打包与解包来回、别处做的 zip 也认、危险的路径与超限都被拦下，而且拦下时盘上不留东西。 | 419 |
 | `pack/tests/validation.rs` | mod 包上限校验、损坏归档回滚、重复与冲突路径、符号链接及清单定位的单元测试。 | 225 |
 | `pack/zip.rs` | 标准单卷 zip 容器的字节读写、CRC32 校验与条目解压。 | 346 |
-| `pattern.rs` | Lua 模式匹配的 Rust 实现，带步数上限以防病态回溯卡死主循环。 | 539 |
+| `pattern.rs` | Lua 模式匹配的 Rust 实现，带步数上限以防病态回溯卡死主循环。 | 378 |
 | `pattern/cases.rs` | 模式匹配的测试：与 Lua 自带的 C 实现逐例对照返回值与报错，另验步数上限把病态模式截住。 | 356 |
+| `pattern/classes.rs` | Lua 模式字符类解析、括号字符集匹配、配对查找与字面子串查找。 | 183 |
 | `pattern_fns.rs` | 模式函数：为 Lua 暴露 `string.find`、`match`、`gmatch`、`gsub` 兼容封装。 | 465 |
 | `sandbox.rs` | Lua 沙箱：白名单标准库、指令预算、墙钟上限。一个 mod 一个实例，全局表互相看不见。 | 446 |
 | `sandbox/cases.rs` | 沙箱的测试：读盘的函数不在、`__gc` 挂不上、`pcall` 循环绕不过预算、墙钟拦得住 C 函数循环、表转 JSON 的边界。 | 391 |
@@ -407,7 +408,7 @@
 | `window/pump.rs` | 宠物窗口的 Win32 消息过程、高精度帧定时器、消息泵与线程本地收件箱。 | 311 |
 | `window/surface.rs` | 宠物窗口的 Win32 窗口类注册、DIB 位图创建与 `Surface` trait 实现。 | 115 |
 
-### whisker-render（47 个文件，13367 行）
+### whisker-render（49 个文件，13388 行）
 
 > 路径前缀：`crates/whisker-render/src/`
 
@@ -425,7 +426,8 @@
 | `cat/breed_tests.rs` | 品种毛色图鉴、体型视觉缩放与年龄成长外观的零裁切与像素可区分测试。 | 440 |
 | `cat/coat.rs` | 品种毛色花纹绘制：为 8 种猫咪品种提供多类花纹与老年猫眉吻银霜细节。 | 334 |
 | `cat/expression_tests.rs` | 连续眉眼通道（`brow_press` / `brow_tilt` / `lower_lid`）渲染与零回归测试。 | 140 |
-| `cat/fx.rs` | 默认猫的地面扬尘、项圈、晕眩漩涡眼/星环与连续张嘴绘制。 | 494 |
+| `cat/fx.rs` | 默认猫的地面扬尘、项圈、晕眩漩涡眼/星环与连续张嘴绘制。 | 336 |
+| `cat/fx/mouth.rs` | 默认猫连续张嘴与卷舌绘制：柔和猫唇上沿、口腔、小虎牙与大哈欠卷舌。 | 167 |
 | `cat/head.rs` | 默认猫的头部轮廓、双耳、捂眼肉垫、抹脸前爪与睡着符号绘制。 | 371 |
 | `cat/head/face.rs` | 默认猫的面部五官与表情绘制：三层猫眼、鼻头、情绪嘴型、粉色小舌头、腮红与胡须。 | 369 |
 | `cat/panic.rs` | 惊恐炸毛剪影的背/腹/头顶毛刺、狂奔风火轮残影与惊呼面部特效绘制。 | 274 |
@@ -443,11 +445,12 @@
 | `scene.rs` | 整窗合成：上面 96 给气泡，下面 192 是猫。窗口的像素就是这里画出来的。 | 334 |
 | `scene/tests.rs` | 整窗合成、遮挡阴影与三档气泡命中区的单元测试。 | 358 |
 | `sprite_pack.rs` | PNG 序列帧形象包渲染原型：按行为键映射横向条带，支持相位取帧、水平镜像与安全预乘合成。 | 466 |
-| `stage_prop.rs` | 统一舞台道具渲染器：按 `BehindCat` / `Mid` / `InFrontOfCat` 三层绘制日常道具、互动道具与开箱道具。 | 508 |
+| `stage_prop.rs` | 统一舞台道具渲染器：按 `BehindCat` / `Mid` / `InFrontOfCat` 三层绘制日常道具、互动道具与开箱道具。 | 223 |
 | `stage_prop/blanket.rs` | 踩奶软垫毛毯道具渲染：柔软折叠格纹毛毯、滚边缝线与随双爪按压实时下陷的凹痕。 | 110 |
 | `stage_prop/depart_themes.rs` | 退出演出可选主题（猫窝 `DepartBed`、瓦楞纸箱 `DepartBox`）的分层手绘渲染。 | 230 |
 | `stage_prop/door.rs` | 退出演出小木门道具渲染：外框与暖色门内景画在 `BehindCat`，门扇与右门框压在 `InFrontOfCat` 遮住裁切缝。 | 168 |
 | `stage_prop/interactive.rs` | 互动道具扩展包（饭碗 `FoodBowl`、水碗 `WaterBowl`、毛线球 `YarnBall`、猫抓板 `ScratchPost`）的分层手绘渲染。 | 286 |
+| `stage_prop/keyboard.rs` | 敲键盘舞台道具：倾斜透视木质小桌沿与 4 排错位键帽机械键盘渲染。 | 297 |
 | `text.rs` | 文字：用系统字体把一段话排成行再栅格化。逐字符排版，中文够用，不做连写与复杂断词。 | 435 |
 | `text/tests.rs` | 文字排版、折行与栅格化边界的单元测试。 | 282 |
 | `ui.rs` | Windows 专属 macOS 15 Sequoia 风格 UI 主题令牌与基础几何类型（仅 Windows 与单测编译，不随 macOS 产物链接）。 | 283 |
