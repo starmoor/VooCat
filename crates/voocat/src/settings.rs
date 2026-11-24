@@ -1,5 +1,6 @@
 //! 应用设置持久化与设置面板变更应用：`<数据根>/config/settings.toml`。
 //! 管理音量、静音、漫步频率与窗顶地形开关，并在保存设置面板时统一协调大模型配置、提醒表、开机自启与实例动作。
+//! 子模块导航：面板快照与提醒补丁 `settings/view.rs`、多实例管理 `settings/instances.rs`。
 
 use std::{io, path::Path};
 
@@ -7,13 +8,22 @@ use serde::{Deserialize, Serialize};
 use whisker_core::{
     behavior::WanderFrequency,
     gaze::GazeMode,
-    paths::{AppDirs, current_exe_dir, display_path, probe_dir_writable},
+    paths::{AppDirs, current_exe_dir, display_path},
 };
 pub use whisker_platform::settings::ShadowStyleSetting;
-use whisker_platform::{
-    platform::Platform,
-    settings::{ReminderView, SettingsPatch, SettingsView},
+use whisker_platform::{platform::Platform, settings::SettingsPatch};
+
+mod instances;
+mod view;
+
+#[cfg(test)]
+use instances::load_instance_cat_name;
+pub use instances::{
+    collect_instance_names, remove_instance_dir, save_instance_cat_name, spawn_peer_ops,
 };
+pub use view::build_view;
+#[cfg(test)]
+use view::build_view_with_env;
 
 mod wander_serde {
     use serde::{Deserialize, Deserializer, Serializer, de::Error as _};
@@ -201,87 +211,6 @@ pub fn save(dirs: &AppDirs, settings: &AppSettings) -> io::Result<()> {
     atomic_write(&path, body.as_bytes())
 }
 
-/// 组装设置面板需要的完整当前状态快照。
-pub fn build_view(
-    dirs: &AppDirs,
-    platform: &dyn Platform,
-    current_settings: &AppSettings,
-    current_id: &str,
-) -> SettingsView {
-    let env_override = AppDirs::is_env_override();
-    let exe_dir = (!env_override).then(current_exe_dir).flatten();
-    let exe_writable = exe_dir.as_deref().is_some_and(probe_dir_writable);
-    build_view_with_env(
-        dirs,
-        platform,
-        current_settings,
-        current_id,
-        exe_dir.as_deref(),
-        env_override,
-        exe_writable,
-    )
-}
-
-fn build_view_with_env(
-    dirs: &AppDirs,
-    platform: &dyn Platform,
-    current_settings: &AppSettings,
-    current_id: &str,
-    exe_dir: Option<&Path>,
-    data_dir_overridden: bool,
-    data_dir_writable: bool,
-) -> SettingsView {
-    let raw_llm = crate::llm_config::load_raw(dirs).unwrap_or_default();
-    let llm_has_key = crate::llm_config::has_configured_key(&raw_llm);
-    let llm_enabled = raw_llm.enabled.unwrap_or(llm_has_key);
-    let llm_provider = if raw_llm.provider.trim().is_empty() {
-        "glm".to_string()
-    } else {
-        raw_llm.provider.clone()
-    };
-    let autostart = platform.autostart_status().unwrap_or(false);
-    let reminders_path = dirs.config_dir().join("reminders.json");
-    let reminders = crate::reminders::load(&reminders_path)
-        .unwrap_or_default()
-        .into_iter()
-        .map(|entry| {
-            let window = entry.view_window();
-            ReminderView {
-                id: entry.id,
-                text: entry.text,
-                every_minutes: (entry.every_ms / 60_000).max(1),
-                window,
-            }
-        })
-        .collect();
-    let instances = crate::instances::list_instances(dirs, Some(current_id));
-    let pending_data_dir = if data_dir_overridden {
-        None
-    } else {
-        exe_dir.and_then(|exe| crate::data_dir::pending_pointer(exe, &dirs.home))
-    };
-    SettingsView {
-        llm_enabled,
-        llm_provider,
-        llm_model: raw_llm.model.unwrap_or_default(),
-        llm_base_url: raw_llm.base_url.unwrap_or_default(),
-        llm_has_key,
-        volume: current_settings.volume,
-        muted: current_settings.muted,
-        autostart,
-        wander: current_settings.wander,
-        do_not_disturb: current_settings.do_not_disturb,
-        gaze_mode: current_settings.gaze_mode,
-        shadow_style: current_settings.shadow_style,
-        data_dir: dirs.home.to_string_lossy().into_owned(),
-        data_dir_overridden,
-        data_dir_writable,
-        pending_data_dir,
-        reminders,
-        instances,
-    }
-}
-
 /// 设置面板变更应用后的汇总结果。
 #[derive(Debug, Default)]
 pub struct ApplyOutcome {
@@ -393,196 +322,13 @@ fn apply_patch_with_env(
     }
 
     if !patch.add_reminders.is_empty() || !patch.remove_reminder_ids.is_empty() {
-        let reminders_path = dirs.config_dir().join("reminders.json");
-        let res = crate::reminders::update(&reminders_path, |entries| {
-            if !patch.remove_reminder_ids.is_empty() {
-                entries.retain(|e| !patch.remove_reminder_ids.iter().any(|id| id == &e.id));
-            }
-            for item in &patch.add_reminders {
-                let text = crate::reminders::clean_text(&item.text);
-                if text.is_empty() {
-                    continue;
-                }
-                let id = crate::reminders::fresh_id(entries);
-                match whisker_platform::settings::parse_new_reminder_kind(item) {
-                    whisker_platform::settings::ReminderKind::Daily { at } => {
-                        if crate::reminders::parse_clock(&at).is_some() {
-                            entries.push(crate::reminders::ReminderEntry::new_daily(id, text, at));
-                        }
-                    }
-                    whisker_platform::settings::ReminderKind::Once {
-                        label,
-                        at_unix_ms,
-                        done,
-                    } => {
-                        if at_unix_ms > 0 {
-                            entries.push(crate::reminders::ReminderEntry::new_once(
-                                id, text, at_unix_ms, label, done,
-                            ));
-                        }
-                    }
-                    whisker_platform::settings::ReminderKind::Interval {
-                        every_minutes, ..
-                    } => {
-                        if !(1..=1440).contains(&every_minutes) {
-                            continue;
-                        }
-                        let (from, to) = match (&item.from, &item.to) {
-                            (Some(f), Some(t))
-                                if crate::reminders::parse_clock(f).is_some()
-                                    && crate::reminders::parse_clock(t).is_some() =>
-                            {
-                                (Some(f.clone()), Some(t.clone()))
-                            }
-                            _ => (None, None),
-                        };
-                        entries.push(crate::reminders::ReminderEntry {
-                            id,
-                            text,
-                            every_ms: every_minutes * 60_000,
-                            from,
-                            to,
-                        });
-                    }
-                }
-            }
-            Ok(())
-        });
-        match res {
+        match view::apply_reminders_patch(dirs, patch) {
             Ok(()) => outcome.reminders_changed = true,
-            Err(e) => outcome.warnings.push(format!("更新定时提醒失败：{e}")),
+            Err(w) => outcome.warnings.push(w),
         }
     }
 
     outcome
-}
-
-/// 读取指定实例 `instances/<id>/config/persona.toml` 中的猫名；无独立配置时对当前实例回退内存名。
-pub fn load_instance_cat_name(
-    dirs: &AppDirs,
-    id: &str,
-    fallback_self_name: Option<&str>,
-) -> String {
-    if !whisker_core::paths::is_safe_id(id) {
-        return String::new();
-    }
-    let path = dirs.instance_dir(id).join("config").join("persona.toml");
-    if let Ok(text) = std::fs::read_to_string(&path)
-        && let Ok(table) = text.parse::<toml::Table>()
-        && let Some(name) = table.get("name").and_then(toml::Value::as_str)
-    {
-        let trimmed = name.trim();
-        if !trimmed.is_empty() {
-            return trimmed.to_string();
-        }
-    }
-    fallback_self_name
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
-        .unwrap_or_default()
-        .to_string()
-}
-
-/// 汇总设置面板「实例管理」需要的 `(instance_id, cat_name)` 映射。
-pub fn collect_instance_names(
-    dirs: &AppDirs,
-    instances: &[whisker_platform::settings::InstanceView],
-    self_id: &str,
-    self_name: &str,
-) -> Vec<(String, String)> {
-    instances
-        .iter()
-        .map(|it| {
-            let fallback = (it.id == self_id).then_some(self_name);
-            let name = load_instance_cat_name(dirs, &it.id, fallback);
-            (it.id.clone(), name)
-        })
-        .collect()
-}
-
-/// 原子更新指定实例 `instances/<id>/config/persona.toml` 的 `name`（保留 `traits`）；
-/// 修改当前实例时同步写入全局 `config/persona.toml` 以与启动加载保持一致。
-pub fn save_instance_cat_name(
-    dirs: &AppDirs,
-    id: &str,
-    name: &str,
-    is_self: bool,
-) -> io::Result<()> {
-    if !whisker_core::paths::is_safe_id(id) {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "非法实例 ID"));
-    }
-    let trimmed = name.trim();
-    if trimmed.is_empty() {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "猫名不能为空"));
-    }
-    let path = dirs.instance_dir(id).join("config").join("persona.toml");
-    let mut table = match std::fs::read_to_string(&path) {
-        Ok(text) => text.parse::<toml::Table>().unwrap_or_default(),
-        Err(_) => toml::Table::new(),
-    };
-    table.insert("name".into(), toml::Value::String(trimmed.to_string()));
-    let body = toml::to_string_pretty(&table)
-        .map_err(|e| io::Error::other(format!("序列化实例 persona.toml 失败：{e}")))?;
-    atomic_write(&path, body.as_bytes())?;
-    if is_self {
-        crate::onboard::save_name(dirs, trimmed)?;
-    }
-    Ok(())
-}
-
-/// 删除指定实例的档案目录与同伴心跳；若全部实例均已清空则移除开箱进度标记。
-pub fn remove_instance_dir(dirs: &AppDirs, id: &str) -> io::Result<()> {
-    if !whisker_core::paths::is_safe_id(id) {
-        return Err(io::Error::new(io::ErrorKind::InvalidInput, "非法实例 ID"));
-    }
-    let dir = dirs.instance_dir(id);
-    if dir.exists() {
-        std::fs::remove_dir_all(&dir)?;
-    }
-    let _ = std::fs::remove_file(dirs.shared_dir().join("peers").join(format!("{id}.json")));
-    let any_left = std::fs::read_dir(dirs.home.join("instances"))
-        .into_iter()
-        .flatten()
-        .flatten()
-        .any(|e| {
-            e.path().is_dir()
-                && e.file_name()
-                    .to_str()
-                    .is_some_and(whisker_core::paths::is_safe_id)
-        });
-    if !any_left {
-        let _ = std::fs::remove_file(dirs.config_dir().join("onboard.json"));
-    }
-    Ok(())
-}
-
-/// 异步执行跨实例停止与目录删除操作，避免阻塞设置面板关闭后的 UI 主循环。
-pub fn spawn_peer_ops(
-    platform: &std::sync::Arc<dyn Platform>,
-    dirs: &AppDirs,
-    stop_peers: Vec<String>,
-    del_peers: Vec<String>,
-) {
-    if stop_peers.is_empty() && del_peers.is_empty() {
-        return;
-    }
-    let (platform, dirs) = (std::sync::Arc::clone(platform), dirs.clone());
-    let _ = std::thread::Builder::new()
-        .name("voocat-peer-ops".into())
-        .spawn(move || {
-            for id in stop_peers {
-                let _ = crate::instances::stop_instance(platform.as_ref(), &id);
-            }
-            for id in del_peers {
-                let _ = crate::instances::stop_instance(platform.as_ref(), &id);
-                for _ in 0..5 {
-                    if remove_instance_dir(&dirs, &id).is_ok() {
-                        break;
-                    }
-                    std::thread::sleep(std::time::Duration::from_millis(120));
-                }
-            }
-        });
 }
 
 #[cfg(test)]
