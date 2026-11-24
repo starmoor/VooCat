@@ -203,6 +203,13 @@ fn body_tools_run_once_per_reply() {
     ];
     app.use_brain_reply(react(), outcome("", tools));
     assert_eq!(app.world.needs().thirst, 0.0);
+    let text = std::fs::read_to_string(&log).unwrap_or_default();
+    assert!(text.contains("drink {} 喝了口"), "{text}");
+    assert!(text.contains("stretch {} 伸了个懒腰"), "{text}");
+    // 前一轮 `eat` 可能触发了带最小驻留时长（800ms）的照顾反馈行为，推进一拍后待办 `Stretch` 立刻生效。
+    let next_now = MonoMs(app.clock.mono().0.saturating_add(900));
+    app.world
+        .handle(whisker_core::event::Event::Tick { now: next_now });
     assert_eq!(
         app.world.behavior(),
         whisker_core::behavior::Behavior::Stretch
