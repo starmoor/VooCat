@@ -1,0 +1,168 @@
+//! 道具预览与开箱第三幕铭牌渲染：支持包裹、铭牌刻字/擦除、信号波与整窗铭牌预览。
+
+use std::io;
+
+use whisker_core::pose::Pose;
+use whisker_render::{
+    canvas::Canvas,
+    cat::Look,
+    frame::Frame,
+    props::{self, Package, Tag},
+    scene,
+    text::Font,
+};
+
+use crate::cli::Opts;
+
+use super::{bad_input, parse_breed_look, parse_frames, parse_unit};
+
+/// 道具预览默认的格数。
+const PROP_FRAMES: u32 = 6;
+/// 每一格的逻辑边长，与猫的那块画布一致。
+const CELL: f32 = 192.0;
+/// 预览的道具，帮助文字里也列着这份名单。
+const PROPS: &[&str] = &["package", "tag", "tag-erase", "waves", "onboard-nameplate"];
+
+/// 把一个道具在一段动作里的样子并排画出来，用来在 Mac 上看效果。
+/// 不给 `--t` 就按 `--frames` 把 0 到 1 均匀切开，给了就只画那一刻。
+pub(super) fn render_prop(opts: &Opts, prop: &str, scale: f32) -> io::Result<Frame> {
+    if prop == "onboard-nameplate" {
+        return render_onboard_nameplate(opts, scale);
+    }
+    let times: Vec<f32> = match opts.get("t") {
+        Some(t) => vec![parse_unit(t, "--t")?],
+        None => {
+            let frames = parse_frames(opts, PROP_FRAMES)?;
+            (0..frames).map(|i| i as f32 / frames as f32).collect()
+        }
+    };
+    let look = Look::orange();
+    let font = Font::load_system().ok();
+    let width = u32::try_from(times.len()).unwrap_or(1) * CELL as u32;
+    let mut cv =
+        Canvas::new(width, CELL as u32, scale).ok_or_else(|| io::Error::other("画布尺寸非法"))?;
+    for (i, t) in times.iter().enumerate() {
+        let ox = i as f32 * CELL;
+        let fail = || io::Error::other("道具没画出来");
+        match prop {
+            "package" => {
+                let label = font.as_ref().map(|font| (font, "喵星寄"));
+                let note = font.as_ref().map(|font| (font, "橘猫\n1岁"));
+                props::draw_package(&mut cv, &look, package_at(*t), label, note, (ox, 0.0))
+                    .ok_or_else(fail)?;
+            }
+            "tag" | "tag-erase" => {
+                let name = opts.get("name").unwrap_or("团子");
+                let tag = if prop == "tag-erase" {
+                    Tag {
+                        tilt: -(*t * std::f32::consts::PI).sin() * 3.5,
+                        erase: *t,
+                        ..Tag::default()
+                    }
+                } else {
+                    tag_at(*t)
+                };
+                props::draw_tag(
+                    &mut cv,
+                    &look,
+                    tag,
+                    name,
+                    font.as_ref(),
+                    (ox + CELL / 2.0, CELL / 2.0),
+                )
+                .ok_or_else(fail)?;
+            }
+            "waves" => {
+                let tip = (ox + CELL / 2.0, 150.0);
+                props::draw_antenna_star(&mut cv, &look, tip, *t, *t, *t > 0.25)
+                    .ok_or_else(fail)?;
+                props::draw_waves(&mut cv, (tip.0, tip.1 - 4.0), *t, *t).ok_or_else(fail)?;
+            }
+            other => {
+                return Err(bad_input(format!(
+                    "未知道具 {other}，可用：{}",
+                    PROPS.join(" ")
+                )));
+            }
+        }
+    }
+    Ok(cv.into_frame())
+}
+
+/// 渲染开箱第三幕整窗（192×288）：猫后展开包裹 + 坐姿仰望小猫 + 鱼形铭牌直接刻字。
+fn render_onboard_nameplate(opts: &Opts, scale: f32) -> io::Result<Frame> {
+    use whisker_core::{
+        onboard::{OnboardVisual, PackageVisual, TagVisual},
+        pose::{BodyMode, Emotion},
+    };
+    let engrave = match opts.get("t") {
+        Some(t) => parse_unit(t, "--t")?,
+        None => 0.55,
+    };
+    let name = opts.get("name").unwrap_or("团子");
+    let look = parse_breed_look(opts)?;
+    let font = Font::load_system().ok();
+    let pose = Pose {
+        mode: BodyMode::Sit,
+        emotion: Emotion::Curious,
+        gaze_y: -0.75,
+        ear_l: 4.0,
+        ear_r: 4.0,
+        ..Pose::default()
+    };
+    let onboard = OnboardVisual {
+        show_cat: true,
+        package: Some(PackageVisual {
+            lift: 0.0,
+            squash: 1.0,
+            tilt: 0.0,
+            open: 1.0,
+            dust: 0.0,
+            offset_x: -36.0,
+            show_label: true,
+            note: Some("橘猫\n1岁".to_string()),
+            in_front_of_cat: false,
+        }),
+        tag: Some(TagVisual {
+            name: name.to_string(),
+            engrave,
+            tilt: if engrave < 1.0 {
+                (engrave * std::f32::consts::PI * 2.0).sin() * 4.0
+            } else {
+                0.0
+            },
+            erase: 1.0,
+            dimmed: false,
+            caret_on: true,
+        }),
+        call: None,
+    };
+    let sc = scene::render_with_onboard(&pose, &look, None, Some(&onboard), font.as_ref(), scale)?;
+    Ok(sc.frame)
+}
+
+fn package_at(t: f32) -> Package {
+    let mut p = Package::default();
+    if t < 0.35 {
+        let left = 1.0 - t / 0.35;
+        p.lift = 150.0 * left * left;
+    } else if t < 0.52 {
+        let k = (t - 0.35) / 0.17;
+        p.squash = 1.0 - 0.28 * (k * std::f32::consts::PI).sin();
+        p.dust = 1.0 - k;
+    } else if t < 0.78 {
+        let k = (t - 0.52) / 0.26;
+        p.tilt = (k * std::f32::consts::TAU * 2.0).sin() * 7.0 * (1.0 - k);
+    } else {
+        p.open = (t - 0.78) / 0.22;
+    }
+    p
+}
+
+fn tag_at(t: f32) -> Tag {
+    Tag {
+        engrave: t,
+        tilt: (t * std::f32::consts::PI).sin() * 10.0,
+        ..Tag::default()
+    }
+}

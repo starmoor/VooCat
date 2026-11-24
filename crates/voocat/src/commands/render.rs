@@ -1,5 +1,5 @@
 //! render：headless 把猫画成 PNG。不建窗口，SSH 会话里也能验渲染结果。
-//! 子模块导航：命名姿态与内核采样封装见 `render/poses.rs`。
+//! 子模块导航：命名姿态与内核采样见 `render/poses.rs`，道具与铭牌预览见 `render/props.rs`。
 
 use std::{io, path::PathBuf};
 
@@ -14,10 +14,8 @@ use whisker_core::{
 };
 use whisker_render::{
     bubble::{BubbleKind, SpeechBubble},
-    canvas::Canvas,
     cat::{self, Look},
     frame::{Frame, FrameDiagnostics},
-    props::{self, Package, Tag},
     scene,
     text::Font,
 };
@@ -25,13 +23,9 @@ use whisker_render::{
 use crate::{cli::Opts, pngutil::write_png};
 
 mod poses;
-
-/// 道具预览默认的格数。
-const PROP_FRAMES: u32 = 6;
-/// 每一格的逻辑边长，与猫的那块画布一致。
-const CELL: f32 = 192.0;
-/// 预览的道具，帮助文字里也列着这份名单。
-const PROPS: &[&str] = &["package", "tag", "tag-erase", "waves", "onboard-nameplate"];
+mod props;
+#[cfg(test)]
+mod tests;
 
 fn bad_input(msg: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, msg.into())
@@ -41,7 +35,7 @@ pub fn run(opts: &Opts, json: bool) -> io::Result<i32> {
     let out = PathBuf::from(opts.get("out").unwrap_or("voocat-render.png"));
     let scale = opts.scale().map_err(crate::cli::usage)?.unwrap_or(2.0);
     let (frame, bubble_overlap) = match opts.get("prop") {
-        Some(prop) => (render_prop(opts, prop, scale)?, None),
+        Some(prop) => (props::render_prop(opts, prop, scale)?, None),
         None => render_cat(opts, scale)?,
     };
     write_png(&frame, &out)?;
@@ -271,124 +265,6 @@ fn render_json(
     })
 }
 
-/// 把一个道具在一段动作里的样子并排画出来，用来在 Mac 上看效果。
-/// 不给 `--t` 就按 `--frames` 把 0 到 1 均匀切开，给了就只画那一刻。
-fn render_prop(opts: &Opts, prop: &str, scale: f32) -> io::Result<Frame> {
-    if prop == "onboard-nameplate" {
-        return render_onboard_nameplate(opts, scale);
-    }
-    let times: Vec<f32> = match opts.get("t") {
-        Some(t) => vec![parse_unit(t, "--t")?],
-        None => {
-            let frames = parse_frames(opts, PROP_FRAMES)?;
-            (0..frames).map(|i| i as f32 / frames as f32).collect()
-        }
-    };
-    let look = Look::orange();
-    let font = Font::load_system().ok();
-    let width = u32::try_from(times.len()).unwrap_or(1) * CELL as u32;
-    let mut cv =
-        Canvas::new(width, CELL as u32, scale).ok_or_else(|| io::Error::other("画布尺寸非法"))?;
-    for (i, t) in times.iter().enumerate() {
-        let ox = i as f32 * CELL;
-        let fail = || io::Error::other("道具没画出来");
-        match prop {
-            "package" => {
-                let label = font.as_ref().map(|font| (font, "喵星寄"));
-                let note = font.as_ref().map(|font| (font, "橘猫\n1岁"));
-                props::draw_package(&mut cv, &look, package_at(*t), label, note, (ox, 0.0))
-                    .ok_or_else(fail)?;
-            }
-            "tag" | "tag-erase" => {
-                let name = opts.get("name").unwrap_or("团子");
-                let tag = if prop == "tag-erase" {
-                    Tag {
-                        tilt: -(*t * std::f32::consts::PI).sin() * 3.5,
-                        erase: *t,
-                        ..Tag::default()
-                    }
-                } else {
-                    tag_at(*t)
-                };
-                props::draw_tag(
-                    &mut cv,
-                    &look,
-                    tag,
-                    name,
-                    font.as_ref(),
-                    (ox + CELL / 2.0, CELL / 2.0),
-                )
-                .ok_or_else(fail)?;
-            }
-            "waves" => {
-                let tip = (ox + CELL / 2.0, 150.0);
-                props::draw_antenna_star(&mut cv, &look, tip, *t, *t, *t > 0.25)
-                    .ok_or_else(fail)?;
-                props::draw_waves(&mut cv, (tip.0, tip.1 - 4.0), *t, *t).ok_or_else(fail)?;
-            }
-            other => {
-                return Err(bad_input(format!(
-                    "未知道具 {other}，可用：{}",
-                    PROPS.join(" ")
-                )));
-            }
-        }
-    }
-    Ok(cv.into_frame())
-}
-
-/// 渲染开箱第三幕整窗（192×288）：猫后展开包裹 + 坐姿仰望小猫 + 鱼形铭牌直接刻字。
-fn render_onboard_nameplate(opts: &Opts, scale: f32) -> io::Result<Frame> {
-    use whisker_core::{
-        onboard::{OnboardVisual, PackageVisual, TagVisual},
-        pose::{BodyMode, Emotion},
-    };
-    let engrave = match opts.get("t") {
-        Some(t) => parse_unit(t, "--t")?,
-        None => 0.55,
-    };
-    let name = opts.get("name").unwrap_or("团子");
-    let look = parse_breed_look(opts)?;
-    let font = Font::load_system().ok();
-    let pose = Pose {
-        mode: BodyMode::Sit,
-        emotion: Emotion::Curious,
-        gaze_y: -0.75,
-        ear_l: 4.0,
-        ear_r: 4.0,
-        ..Pose::default()
-    };
-    let onboard = OnboardVisual {
-        show_cat: true,
-        package: Some(PackageVisual {
-            lift: 0.0,
-            squash: 1.0,
-            tilt: 0.0,
-            open: 1.0,
-            dust: 0.0,
-            offset_x: -36.0,
-            show_label: true,
-            note: Some("橘猫\n1岁".to_string()),
-            in_front_of_cat: false,
-        }),
-        tag: Some(TagVisual {
-            name: name.to_string(),
-            engrave,
-            tilt: if engrave < 1.0 {
-                (engrave * std::f32::consts::PI * 2.0).sin() * 4.0
-            } else {
-                0.0
-            },
-            erase: 1.0,
-            dimmed: false,
-            caret_on: true,
-        }),
-        call: None,
-    };
-    let sc = scene::render_with_onboard(&pose, &look, None, Some(&onboard), font.as_ref(), scale)?;
-    Ok(sc.frame)
-}
-
 fn parse_unit(raw: &str, what: &str) -> io::Result<f32> {
     raw.parse::<f32>()
         .ok()
@@ -446,152 +322,4 @@ fn parse_nonneg(raw: &str, what: &str) -> io::Result<f32> {
         .ok()
         .filter(|v| v.is_finite() && *v >= 0.0 && *v <= 60.0)
         .ok_or_else(|| bad_input(format!("{what} 要是 0 到 60 之间的数")))
-}
-
-fn package_at(t: f32) -> Package {
-    let mut p = Package::default();
-    if t < 0.35 {
-        let left = 1.0 - t / 0.35;
-        p.lift = 150.0 * left * left;
-    } else if t < 0.52 {
-        let k = (t - 0.35) / 0.17;
-        p.squash = 1.0 - 0.28 * (k * std::f32::consts::PI).sin();
-        p.dust = 1.0 - k;
-    } else if t < 0.78 {
-        let k = (t - 0.52) / 0.26;
-        p.tilt = (k * std::f32::consts::TAU * 2.0).sin() * 7.0 * (1.0 - k);
-    } else {
-        p.open = (t - 0.78) / 0.22;
-    }
-    p
-}
-
-fn tag_at(t: f32) -> Tag {
-    Tag {
-        engrave: t,
-        tilt: (t * std::f32::consts::PI).sin() * 10.0,
-        ..Tag::default()
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    const OPT_KEYS: &[&str] = &[
-        "out",
-        "scale",
-        "pose",
-        "say",
-        "bubble-kind",
-        "prop",
-        "frames",
-        "t",
-        "name",
-        "occluder",
-        "peek-clip",
-        "breed",
-        "age-months",
-        "weight",
-    ];
-
-    fn opts(args: &[&str]) -> Opts {
-        Opts::parse(args, OPT_KEYS, &[]).unwrap()
-    }
-
-    #[test]
-    fn render_json_reports_diagnostics_and_bubble_overlap() {
-        let mut frame = Frame::empty(10, 8);
-        frame.rgba[(2 * 10 + 1) * 4 + 3] = 255;
-        frame.rgba[(5 * 10 + 9) * 4 + 3] = 255;
-        let v = render_json(
-            std::path::Path::new("out.png"),
-            frame.width,
-            frame.height,
-            frame.diagnostics(),
-            Some(bubble_overlaps_cat(Some((96.0, CAT_TOP + 2.0)))),
-        );
-        assert_eq!(v["ok"], true);
-        assert_eq!(v["opaque_bounds"], json!([1, 2, 9, 5]));
-        assert_eq!(v["is_clipped"], true);
-        assert_eq!(v["bubble_overlap"], true);
-        assert!(!bubble_overlaps_cat(Some((96.0, CAT_TOP))));
-    }
-
-    #[test]
-    fn headless_peek_clip_and_fixed_shadow_and_strip() {
-        let (plain, _) = render_cat(
-            &opts(&["--pose", "window-peek", "--occluder", "0,0,1,1"]),
-            1.0,
-        )
-        .unwrap();
-        let (clipped, _) = render_cat(&opts(&["--peek-clip", "right"]), 1.0).unwrap();
-        assert_eq!((clipped.width, clipped.height), (192, 288));
-        let cut = PEEK_CUT_X as usize;
-        // 被窗遮挡的左侧猫身区域应全部清零。
-        for y in (CAT_TOP as usize)..288 {
-            for x in 0..cut {
-                assert_eq!(clipped.rgba[(y * 192 + x) * 4 + 3], 0);
-            }
-        }
-        // 右侧探出的头部应保持与未裁剪一致且非空。
-        let mut exposed = 0usize;
-        for y in (CAT_TOP as usize)..220 {
-            for x in cut..192 {
-                let i = (y * 192 + x) * 4;
-                assert_eq!(&clipped.rgba[i..i + 4], &plain.rgba[i..i + 4]);
-                if clipped.rgba[i + 3] > 0 {
-                    exposed += 1;
-                }
-            }
-        }
-        assert!(exposed > 100, "探头露出像素过少：{exposed}");
-
-        // 固定暗影剪影在被遮挡躯干处应呈半透明暗色。
-        let (shadowed, _) = render_cat(&opts(&["--peek-clip", "right:shadow"]), 1.0).unwrap();
-        let mut shaded = 0usize;
-        for y in (CAT_TOP as usize)..288 {
-            for x in 0..cut {
-                let a = shadowed.rgba[(y * 192 + x) * 4 + 3];
-                if a > 0 {
-                    assert!(a < 120, "固定穿窗阴影 alpha 过高：{a}");
-                    shaded += 1;
-                }
-            }
-        }
-        assert!(shaded > 100, "固定穿窗阴影像素过少：{shaded}");
-
-        // 多帧条带应输出 4 倍宽度。
-        let (strip, _) = render_cat(&opts(&["--pose", "walk", "--frames", "4"]), 1.0).unwrap();
-        assert_eq!((strip.width, strip.height), (192 * 4, 192));
-    }
-
-    #[test]
-    fn peek_clip_and_occluder_validate_usage() {
-        assert!(render_cat(&opts(&["--peek-clip", "up"]), 1.0).is_err());
-        assert!(render_cat(&opts(&["--occluder", "1,2,3"]), 1.0).is_err());
-        assert!(render_cat(&opts(&["--occluder", "0,0,0,10"]), 1.0).is_err());
-        assert!(
-            render_cat(
-                &opts(&["--peek-clip", "left", "--occluder", "0,0,10,10"]),
-                1.0
-            )
-            .is_err()
-        );
-        assert!(
-            render_cat(
-                &opts(&["--pose", "walk", "--frames", "4", "--t", "0.2"]),
-                1.0
-            )
-            .is_err()
-        );
-        assert!(render_cat(&opts(&["--breed", "alien"]), 1.0).is_err());
-        assert!(render_cat(&opts(&["--age-months", "1"]), 1.0).is_err());
-        assert!(render_cat(&opts(&["--weight", "150"]), 1.0).is_err());
-        assert!(render_cat(&opts(&["--bubble-kind", "ack"]), 1.0).is_err());
-        assert!(render_cat(&opts(&["--say", "喵", "--bubble-kind", "loud"]), 1.0).is_err());
-        let (calico, _) = render_cat(&opts(&["--breed", "calico", "--weight", "90"]), 1.0).unwrap();
-        let (base, _) = render_cat(&opts(&[]), 1.0).unwrap();
-        assert_ne!(calico.rgba, base.rgba);
-    }
 }
