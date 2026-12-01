@@ -10,12 +10,12 @@
 | `voocat` | `crates/voocat/src/` | 116 | 33713 | `main.rs` |
 | `whisker-core` | `crates/whisker-core/src/` | 139 | 44368 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 11 | 2578 | `lib.rs` |
-| `whisker-mod` | `crates/whisker-mod/src/` | 33 | 9118 | `lib.rs` |
+| `whisker-mod` | `crates/whisker-mod/src/` | 36 | 9148 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 11 | 2065 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 51 | 14915 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 49 | 13388 | `lib.rs` |
-| `xtask` | `crates/xtask/src/` | 12 | 3473 | `main.rs` |
-| **合计** | - | **422** | **123618** | - |
+| `xtask` | `crates/xtask/src/` | 13 | 3480 | `main.rs` |
+| **合计** | - | **426** | **123655** | - |
 
 ## 源码索引
 
@@ -306,7 +306,7 @@
 | `provider.rs` | 服务商预设与配置。支持 OpenAI 兼容与 Anthropic Messages 协议端点，按 `base_url` 自动识别并拼接。 | 439 |
 | `sse.rs` | SSE 流的解析：把一行行 `data:` 攒成文字、推理与工具调用。 | 307 |
 
-### whisker-mod（33 个文件，9118 行）
+### whisker-mod（36 个文件，9148 行）
 
 > 路径前缀：`crates/whisker-mod/src/`
 
@@ -317,16 +317,19 @@
 | `api/actions.rs` | 沙箱运行期动作与查询接口：绑定 say、act、micro、set_reminder、remember、state、read 与私有 kv。 | 229 |
 | `assets.rs` | 素材：mod 读自己目录里的文件。名字只能是文件名，不许带路径，大小有上限。 | 131 |
 | `error.rs` | mod 侧的错误：哪个 mod、出了什么事。装不上与跑出错分开，前者整个 mod 不加载。 | 60 |
-| `host.rs` | 宿主：管 mod 的沙箱与登记结果，把工具调用、钩子、定时器派进去，把意图收出来。 | 494 |
+| `host.rs` | 宿主：管 mod 的沙箱与登记结果，把工具调用、钩子、定时器派进去，把意图收出来。 | 352 |
 | `host/bundled.rs` | 内置 mod 的测试：从编进程序的文本里装、盘上的同 id 目录压过它、记号文件停用、个数上限留位子。 | 167 |
 | `host/cases.rs` | 宿主的测试：装 mod、调工具、预算拦截与危险库隔离。 | 230 |
 | `host/cases/lifecycle.rs` | 宿主的生命周期与扩展测试：加载报错、钩子改话、定时器、状态素材、热重载与校验。 | 306 |
 | `host/cases/security.rs` | 宿主的文件安全测试：拒绝符号链接清单/入口脚本与阻塞型命名管道。 | 74 |
-| `host/gates.rs` | 宿主的测试：登记数到上限就拒、mod 停用后说清楚、`mod check` 只装目标、隐藏目录不算 mod、`voocat.look` 是登记类的。 | 492 |
+| `host/gates.rs` | 宿主的测试：登记数到上限就拒、mod 停用后说清楚、`mod check` 只装目标、隐藏目录不算 mod、`voocat.look` 是登记类的。 | 5 |
+| `host/gates/check_and_look.rs` | 宿主单模检查、隐藏目录过滤、配色权限与多配色包顺位加载测试。 | 209 |
+| `host/gates/limits.rs` | 宿主登记上限、连续失败熔断、内存回收与语音越权门禁测试。 | 293 |
 | `host/load.rs` | 装 mod：从 mods 目录与编进程序的内置清单读清单、可选 `pools.toml` 与入口脚本，经拓扑与优先级编排后装载。`voocat mod check` 也在这里。 | 422 |
 | `host/load/source.rs` | Mod 来源发现与清单预检：区分盘上目录与内置文本、大小写回退路径解析及符号链接隔离测试。 | 152 |
 | `host/order.rs` | 多 mod 拓扑与优先级编排：处理冲突隔离、`load_after` 拓扑排序、优先级稳定决胜与环路安全兜底。 | 234 |
 | `host/pools.rs` | 声明式台词/反馈池：从 mod 根目录读取可选 `pools.toml`（零 Lua 即可扩展内容），按加载顺序叠加/替换并支持权重与防连续重复抽样。 | 358 |
+| `host/query.rs` | 宿主只读查询、外观与序列帧资产汇总及状态摘要构建。 | 157 |
 | `host/tools.rs` | 宿主的工具与信号钩子的测试：名字与参数的规矩、停用后的报错、信号钩子收到的字段。 | 169 |
 | `host/v2_cases.rs` | Mod v2 编排与声明式台词池的宿主集成测试。 | 346 |
 | `intent.rs` | 意图：mod 想让猫做的事。运行时把它们翻成内核的 Event，mod 自己碰不到内核。 | 94 |
@@ -478,7 +481,7 @@
 | `ui/tests/controls.rs` | UI 主题配色、控件尺寸渲染、字体加载隔离与投影基元边界单元测试。 | 228 |
 | `ui/tests/menu.rs` | 弹出菜单排版、命中测试、工作区定位与高斯模糊背板单元测试。 | 347 |
 
-### xtask（12 个文件，3473 行）
+### xtask（13 个文件，3480 行）
 
 > 路径前缀：`crates/xtask/src/`
 
@@ -493,7 +496,8 @@
 | `snapshots.rs` | 渲染视觉回归快照：批量调用 `voocat render` 生成代表性姿态帧，与基线 PNG 逐像素对比并输出差异掩码。 | 336 |
 | `snapshots/cases.rs` | 渲染视觉回归快照清单：覆盖基础站/坐/卧、R9e、R9f、头晕、气泡与探头裁剪等代表性帧。 | 230 |
 | `snapshots/diff.rs` | 渲染快照逐像素差异统计、阈值判定与高亮差异掩码图生成。 | 110 |
-| `snapshots/png.rs` | 纯标准库 8 位 PNG 编解码器（支持 RFC 1951 DEFLATE 解压、PNG 滤波还原与无损存储块编码）。 | 558 |
+| `snapshots/png.rs` | 纯标准库 8 位 PNG 编解码器（支持 RFC 1951 DEFLATE 解压、PNG 滤波还原与无损存储块编码）。 | 280 |
+| `snapshots/png/deflate.rs` | 纯标准库 RFC 1951 DEFLATE 解压、zlib 解包与 Adler32 校验辅助。 | 285 |
 | `snapshots/tests.rs` | `xtask snapshots` 离线确定性单元测试：覆盖 PNG 编解码、像素差异判定、掩码生成与 CLI 参数校验。 | 152 |
 | `tests.rs` | 仓库工具 `xtask` 单元测试：首行校验、模块树排序、资源摘要提取、转义、CRLF 拼接、符号链接跳过与参数解析。 | 183 |
 
