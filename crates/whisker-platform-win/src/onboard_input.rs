@@ -1,7 +1,7 @@
 //! 首次开箱的原生 Win32 可聚焦输入浮窗：第三幕透明无边框铭牌 IME 焦点层、第四幕 80% 磨砂真圆角现代输入浮窗。
 //! 故意不带 `WS_EX_NOACTIVATE`，保证中文输入法与键盘焦点可用，同时不影响宠物主窗的免抢焦点特性。
 //! 句柄同步登记到原子变量，供 `focus::foreground` 排除，避免把自家输入窗记入应用时长统计。
-//! 子模块导航：布局几何 `call_layout`、控件构建与布局 `controls`、自绘与消息处理 `handlers`。
+//! 子模块导航：布局几何 `call_layout`、控件构建与布局 `controls`、自绘与消息处理 `handlers`、窗口创建与 GDI 资源 `window`。
 
 use std::{
     cell::RefCell,
@@ -10,26 +10,14 @@ use std::{
 
 use whisker_core::geom::Point;
 use whisker_platform::onboard::{OnboardUiAction, OnboardUiMode};
-use whisker_render::{
-    frame::Frame,
-    ui::{
-        colorref,
-        controls::{CALL_INPUT_DARK, CALL_INPUT_LIGHT},
-    },
-};
+use whisker_render::frame::Frame;
 use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::{
-    CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateRoundRectRgn, CreateSolidBrush, DEFAULT_PITCH,
-    DeleteObject, FF_DONTCARE, HBRUSH, HFONT, HGDIOBJ, OUT_DEFAULT_PRECIS, SetWindowRgn,
-};
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
 use windows::Win32::UI::WindowsAndMessaging::{
-    BN_CLICKED, BS_OWNERDRAW, CBN_SELCHANGE, CS_HREDRAW, CS_VREDRAW, CreateWindowExW,
-    DefWindowProcW, DestroyWindow, EN_CHANGE, EN_KILLFOCUS, EN_SETFOCUS, ES_AUTOHSCROLL,
-    ES_PASSWORD, GA_ROOTOWNER, GetAncestor, GetWindowRect, HideCaret, IDCANCEL, IDOK,
-    IsDialogMessageW, IsWindow, LWA_COLORKEY, MSG, SW_HIDE, SW_SHOWNORMAL, SWP_NOACTIVATE,
-    SWP_NOZORDER, SetForegroundWindow, SetLayeredWindowAttributes, SetWindowPos, ShowWindow,
+    BN_CLICKED, BS_OWNERDRAW, CBN_SELCHANGE, DefWindowProcW, DestroyWindow, EN_CHANGE,
+    EN_KILLFOCUS, EN_SETFOCUS, ES_AUTOHSCROLL, ES_PASSWORD, GA_ROOTOWNER, GetAncestor,
+    GetWindowRect, HideCaret, IDCANCEL, IDOK, IsDialogMessageW, IsWindow, MSG, SW_HIDE,
+    SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow,
     WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC,
     WM_DPICHANGED, WM_DRAWITEM, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_NCDESTROY, WM_PAINT,
     WM_SETTINGCHANGE, WS_CHILD, WS_CLIPCHILDREN, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
@@ -40,21 +28,19 @@ use windows::core::{PCWSTR, w};
 use crate::{
     to_wide,
     ui::{
-        UiBrushes, UiFonts, apply_fonts_to_tree, apply_window_chrome, clamp_to_work, dpi_for_point,
-        fonts, init_common_controls, invalidate_logical, outer_size_for_client, scale_dpi, theme,
-        work_area_for_point,
+        UiBrushes, UiFonts, apply_fonts_to_tree, clamp_to_work, invalidate_logical,
+        outer_size_for_client, scale_dpi, theme, work_area_for_point,
     },
 };
 
 mod call_layout;
 mod controls;
 mod handlers;
+mod window;
 use call_layout::{
-    CALL_CORNER_RADIUS, CALL_H_CUSTOM, CALL_H_PRESET, CALL_W, NAME_H, NAME_W, call_footer,
-    nameplate_shows_hint,
+    CALL_H_CUSTOM, CALL_H_PRESET, CALL_W, NAME_H, NAME_W, call_footer, nameplate_shows_hint,
 };
-use controls::build_children;
-use handlers::wnd_proc;
+use window::{CallInputBrush, ColorKeyBrush, TitleFont, apply_call_round_region, create_window};
 
 const CLASS_NAME: PCWSTR = w!("VooCatOnboardInputWindow");
 /// 无边框浮窗样式：第三幕配合色键透明露出鱼形铭牌，第四幕配合真圆角裁切与 80% 磨砂背板。
@@ -85,103 +71,6 @@ const fn win_ex_style(kind: ActiveKind) -> WINDOW_EX_STYLE {
             WINDOW_EX_STYLE(WS_EX_TOPMOST.0 | WS_EX_TOOLWINDOW.0 | WS_EX_LAYERED.0)
         }
         ActiveKind::Call => WINDOW_EX_STYLE(WS_EX_TOPMOST.0 | WS_EX_TOOLWINDOW.0),
-    }
-}
-
-struct ColorKeyBrush(HBRUSH);
-
-impl ColorKeyBrush {
-    fn new() -> Self {
-        // SAFETY: 创建独占纯色画刷用于第三幕透明抠像底色，析构时释放。
-        Self(unsafe { CreateSolidBrush(COLORREF(NAMEPLATE_COLOR_KEY)) })
-    }
-}
-
-impl Drop for ColorKeyBrush {
-    fn drop(&mut self) {
-        if !self.0.is_invalid() {
-            // SAFETY: 句柄归本结构体独占。
-            unsafe {
-                let _ = DeleteObject(HGDIOBJ(self.0.0));
-            }
-        }
-    }
-}
-
-/// 第四幕输入框专属纯色画刷，与 `render_frosted_call_bg` 的圆角输入框内部填色字节级一致。
-struct CallInputBrush(HBRUSH);
-
-impl CallInputBrush {
-    fn current_rgba() -> [u8; 4] {
-        if theme::is_dark() {
-            CALL_INPUT_DARK
-        } else {
-            CALL_INPUT_LIGHT
-        }
-    }
-
-    fn new() -> Self {
-        // SAFETY: 创建独占纯色画刷用于第四幕输入框 `WM_CTLCOLOREDIT`，析构时释放。
-        Self(unsafe { CreateSolidBrush(COLORREF(colorref(Self::current_rgba()))) })
-    }
-}
-
-impl Drop for CallInputBrush {
-    fn drop(&mut self) {
-        if !self.0.is_invalid() {
-            // SAFETY: 句柄归本结构体独占。
-            unsafe {
-                let _ = DeleteObject(HGDIOBJ(self.0.0));
-            }
-        }
-    }
-}
-
-/// 第四幕现代悬浮卡微标题专用 15px Semibold 字体，随结构体释放自动销毁。
-struct TitleFont(HFONT);
-
-impl TitleFont {
-    fn new(dpi: i32) -> Self {
-        let face = fonts::active_face();
-        // SAFETY: 句柄由本结构体独占管理。
-        let h = unsafe {
-            crate::create_font(
-                &face,
-                -scale_dpi(15, dpi),
-                600,
-                OUT_DEFAULT_PRECIS,
-                CLIP_DEFAULT_PRECIS,
-                CLEARTYPE_QUALITY,
-                DEFAULT_PITCH.0 as u32 | FF_DONTCARE.0 as u32,
-            )
-        };
-        Self(h)
-    }
-}
-
-impl Drop for TitleFont {
-    fn drop(&mut self) {
-        if !self.0.is_invalid() {
-            // SAFETY: 句柄归本结构体独占。
-            unsafe {
-                let _ = DeleteObject(HGDIOBJ(self.0.0));
-            }
-        }
-    }
-}
-
-/// 为第四幕窗口施加真圆角区域裁切，确保 Windows 10/11 下四角干净圆润不露硬直角。
-pub(super) unsafe fn apply_call_round_region(hwnd: HWND, ow: i32, oh: i32, dpi: i32) {
-    if hwnd.is_invalid() || ow <= 0 || oh <= 0 {
-        return;
-    }
-    let dia = scale_dpi(CALL_CORNER_RADIUS, dpi).max(2) * 2;
-    // SAFETY: `SetWindowRgn` 成功后系统接管 `rgn` 生命周期；失败时立即释放防止 GDI 泄漏。
-    unsafe {
-        let rgn = CreateRoundRectRgn(0, 0, ow + 1, oh + 1, dia, dia);
-        if !rgn.is_invalid() && SetWindowRgn(hwnd, Some(rgn), true) == 0 {
-            let _ = DeleteObject(HGDIOBJ(rgn.0));
-        }
     }
 }
 
@@ -440,123 +329,5 @@ fn ensure_window(kind: ActiveKind, anchor: Point) {
                 let _ = HideCaret(Some(edit));
             }
         }
-    }
-}
-
-fn register_class(hinst: HINSTANCE) -> bool {
-    // SAFETY: 标准 Win32 窗口类注册，背景由 `WM_PAINT` 完整填充。
-    unsafe {
-        crate::register_window_class(
-            CLASS_NAME,
-            hinst,
-            CS_HREDRAW | CS_VREDRAW,
-            Some(wnd_proc),
-            HBRUSH::default(),
-        )
-        .is_ok()
-    }
-}
-
-fn place_near_anchor(kind: ActiveKind, anchor: Point, ow: i32, oh: i32, dpi: i32) -> (i32, i32) {
-    let work = work_area_for_point(anchor.x, anchor.y);
-    let pet_w = scale_dpi(192, dpi);
-    let pet_h = scale_dpi(288, dpi);
-    let raw_x = anchor.x.saturating_add((pet_w - ow) / 2);
-    let raw_y = match kind {
-        // 第三幕直接对齐鱼形铭牌区 (96, 52)，按钮落在铭牌下沿、不遮挡下方纸箱。
-        ActiveKind::Nameplate => anchor.y.saturating_add(scale_dpi(18, dpi)),
-        ActiveKind::Call => {
-            let gap = scale_dpi(12, dpi);
-            let above = anchor.y.saturating_sub(oh).saturating_sub(gap);
-            if above >= work.top + scale_dpi(8, dpi) {
-                above
-            } else {
-                anchor.y.saturating_add(pet_h).saturating_add(gap)
-            }
-        }
-    };
-    clamp_to_work(raw_x, raw_y, ow, oh, work)
-}
-
-fn create_window(kind: ActiveKind, anchor: Point) -> Option<OnboardWindow> {
-    init_common_controls();
-    let dpi = dpi_for_point(anchor.x, anchor.y);
-    let ex_style = win_ex_style(kind);
-    let (cw, ch) = client_size(kind, false);
-    let (ow, oh) = outer_size_for_client(cw, ch, WIN_STYLE, ex_style, dpi);
-    let (x, y) = place_near_anchor(kind, anchor, ow, oh, dpi);
-    let title = match kind {
-        ActiveKind::Nameplate => "给小猫刻铭牌",
-        ActiveKind::Call => "呼叫喵星",
-    };
-    let title_w = to_wide(title);
-    // SAFETY: Win32 控件创建都在当前 UI 线程执行。
-    unsafe {
-        let hinst: HINSTANCE = GetModuleHandleW(None).ok()?.into();
-        if !register_class(hinst) {
-            return None;
-        }
-        let hwnd = CreateWindowExW(
-            ex_style,
-            CLASS_NAME,
-            PCWSTR(title_w.as_ptr()),
-            WIN_STYLE,
-            x,
-            y,
-            ow,
-            oh,
-            None,
-            None,
-            Some(hinst),
-            None,
-        )
-        .ok()?;
-        let backdrop = match kind {
-            ActiveKind::Nameplate => {
-                let _ = SetLayeredWindowAttributes(
-                    hwnd,
-                    COLORREF(NAMEPLATE_COLOR_KEY),
-                    0,
-                    LWA_COLORKEY,
-                );
-                None
-            }
-            ActiveKind::Call => {
-                apply_window_chrome(hwnd);
-                apply_call_round_region(hwnd, ow, oh, dpi);
-                theme::capture_blurred_backdrop(hwnd, dpi)
-            }
-        };
-        let mut win = OnboardWindow {
-            hwnd,
-            dpi,
-            fonts: UiFonts::new(dpi),
-            title_font: TitleFont::new(dpi),
-            brushes: UiBrushes::new(),
-            call_input_brush: CallInputBrush::new(),
-            key_brush: ColorKeyBrush::new(),
-            backdrop,
-            last_call_frame: None,
-            kind,
-            custom: false,
-            focused_id: 0,
-            last_hint: String::new(),
-            last_busy: false,
-            last_ask_keep: false,
-            name_edit: HWND::default(),
-            name_ok: HWND::default(),
-            name_skip: HWND::default(),
-            planet_seg: HWND::default(),
-            console_btn: HWND::default(),
-            key_edit: HWND::default(),
-            url_edit: HWND::default(),
-            model_edit: HWND::default(),
-            call_btn: HWND::default(),
-            keep_btn: HWND::default(),
-            skip_btn: HWND::default(),
-        };
-        build_children(&mut win, hinst);
-        theme::apply_tree_control_themes(hwnd);
-        Some(win)
     }
 }
