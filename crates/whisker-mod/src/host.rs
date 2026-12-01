@@ -1,5 +1,5 @@
 //! 宿主：管 mod 的沙箱与登记结果，把工具调用、钩子、定时器派进去，把意图收出来。
-//! 子模块导航：装载 `load`、拓扑优先级编排 `order`、声明式台词池 `pools`。装不上的 mod 只留一条报告，不拦别的 mod，更不拦实例。
+//! 子模块导航：装载 `load`、拓扑优先级编排 `order`、声明式台词池 `pools`、只读查询与摘要 `query`。装不上的 mod 只留一条报告，不拦别的 mod，更不拦实例。
 
 use std::{
     cell::RefCell,
@@ -12,12 +12,12 @@ use mlua::{Function, Value};
 use serde_json::{Value as Json, json};
 
 use crate::{
-    api::{AssetReader, HostFns, PersonaExtra, Registration, Session, install},
+    api::{AssetReader, HostFns, Registration, Session, install},
     error::ModError,
     intent::Intent,
     manifest::{Manifest, Permission},
     sandbox::{Sandbox, from_json},
-    tool::{NAME_SEPARATOR, Tool},
+    tool::NAME_SEPARATOR,
 };
 
 /// 连续出错这么多次就把 mod 停到下次重载。偶尔错一次不该让整只 mod 下线，所以平安跑完一次就清零。
@@ -90,15 +90,6 @@ impl ModHost {
         }
     }
 
-    pub fn root(&self) -> &Path {
-        &self.root
-    }
-
-    /// 只读查看当前合并后的声明式台词/反馈池。
-    pub fn pools(&self) -> &MergedPools {
-        &self.pools
-    }
-
     /// 按给定种子从合并台词池中确定性抽样一条台词（自动防连续重复）。
     pub fn sample_pooled_speech(&mut self, reason: &str, seed: u64) -> Option<String> {
         self.pools.sample(reason, seed).map(|e| e.text.clone())
@@ -115,38 +106,6 @@ impl ModHost {
             self.unsaid.remove(0);
         }
         self.unsaid.push(error);
-    }
-
-    /// 有没有装着这个 id 的 mod。停用的也算：它的工具调不到，报错要说是它停了，不是不认识。
-    pub fn owns(&self, mod_id: &str) -> bool {
-        self.mods.iter().any(|m| m.manifest.id == mod_id)
-    }
-
-    /// 这个带前缀的名字是不是哪个装着的 mod 登记过的工具。停用的 mod 也算：调它的工具时报“已停用”，不报“不认识”。
-    pub fn owns_tool(&self, full_name: &str) -> bool {
-        let Some((mod_id, name)) = full_name.split_once(NAME_SEPARATOR) else {
-            return false;
-        };
-        self.mods.iter().any(|m| {
-            m.manifest.id == mod_id
-                && m.registration
-                    .borrow()
-                    .tools
-                    .iter()
-                    .any(|(spec, _)| spec.name == name)
-        })
-    }
-
-    /// 装了几个还在干活的 mod。
-    pub fn active_count(&self) -> usize {
-        self.mods.iter().filter(|m| m.disabled.is_none()).count()
-    }
-
-    /// 还在干活的 mod 的下标。停用的与没有的都不算。
-    fn active_index(&self, mod_id: &str) -> Option<usize> {
-        self.mods
-            .iter()
-            .position(|m| m.manifest.id == mod_id && m.disabled.is_none())
     }
 
     /// 在某个 mod 的沙箱里跑一次回调。意图在回调平安跑完后才交出去，中途出错就全丢。
@@ -190,30 +149,11 @@ impl ModHost {
         Ok((value, intents))
     }
 
-    /// 所有活跃 mod 登记的工具，名字带 mod 前缀。
-    pub fn tools(&self) -> Vec<Tool> {
-        self.mods
-            .iter()
-            .filter(|m| m.disabled.is_none())
-            .flat_map(|m| {
-                let registration = m.registration.borrow();
-                registration
-                    .tools
-                    .iter()
-                    .map(|(spec, _)| Tool {
-                        mod_id: m.manifest.id.clone(),
-                        spec: spec.clone(),
-                    })
-                    .collect::<Vec<_>>()
-            })
-            .collect()
-    }
-
     /// 大模型调了一个 mod 的工具。`full_name` 是 `<mod id>__<工具名>`。
     /// 没给参数时传进去一张空表：模型省掉 `arguments` 是常事，工具体里 `args.x` 不该因此报错。
     pub fn call_tool(&mut self, full_name: &str, args: Json) -> Result<Vec<Intent>, ModError> {
         let (mod_id, name) = full_name
-            .split_once(crate::tool::NAME_SEPARATOR)
+            .split_once(NAME_SEPARATOR)
             .ok_or_else(|| ModError::unknown(full_name, "这样的名字，工具名要带 mod 前缀"))?;
         let index = match self.active_index(mod_id) {
             Some(index) => index,
@@ -366,89 +306,6 @@ impl ModHost {
         }
         out
     }
-
-    /// 各 mod 往系统提示词里加的话，按装载顺序。
-    pub fn persona_extras(&self) -> Vec<PersonaExtra> {
-        self.mods
-            .iter()
-            .filter(|m| m.disabled.is_none())
-            .flat_map(|m| m.registration.borrow().persona.clone())
-            .collect()
-    }
-
-    /// 各 mod 的形象配色覆盖。返回 mod id 与它的 `look` 表。
-    pub fn look_overrides(&self) -> Vec<(String, Json)> {
-        self.mods
-            .iter()
-            .filter(|m| m.disabled.is_none())
-            .filter_map(|m| {
-                let look = m.registration.borrow().look.clone();
-                look.map(|look| (m.manifest.id.clone(), look))
-            })
-            .collect()
-    }
-
-    /// 各活跃 mod 声明的序列帧清单 `sprites.toml`，严格按 `ModHost` 编排后的加载顺序返回。
-    pub fn sprite_packs(&self) -> Vec<(String, &crate::sprites::SpritePackSpec)> {
-        self.mods
-            .iter()
-            .filter(|m| m.disabled.is_none())
-            .filter_map(|m| m.sprites.as_ref().map(|spec| (m.manifest.id.clone(), spec)))
-            .collect()
-    }
-
-    /// 按 mod id 与相对路径安全读取该 mod 目录下的序列帧 PNG 资产（拒绝穿越、符号链接、超 512 KiB 与非 PNG 魔数）。
-    pub fn read_sprite_png(&self, mod_id: &str, rel_path: &str) -> Result<Vec<u8>, ModError> {
-        let index = match self.active_index(mod_id) {
-            Some(index) => index,
-            None => {
-                return match self.mods.iter().find(|m| m.manifest.id == mod_id) {
-                    Some(module) => Err(ModError::disabled(
-                        mod_id,
-                        module.disabled.clone().unwrap_or_default(),
-                    )),
-                    None => Err(ModError::unknown(mod_id, "这个 mod")),
-                };
-            }
-        };
-        let dir = self.mods[index]
-            .dir
-            .as_deref()
-            .ok_or_else(|| ModError::config(format!("内置 mod {mod_id} 没有盘上序列帧资产目录")))?;
-        crate::sprites::read_sprite_png(dir, rel_path)
-    }
-
-    /// 给状态与 `voocat mod list` 看的清单。
-    pub fn summary(&self) -> Json {
-        let mods: Vec<Json> = self
-            .mods
-            .iter()
-            .map(|m| {
-                let registration = m.registration.borrow();
-                json!({
-                    "id": m.manifest.id,
-                    "name": m.manifest.name,
-                    "version": m.manifest.version,
-                    "api_version": m.manifest.api_version,
-                    "priority": m.manifest.priority,
-                    "capabilities": m.manifest.capabilities,
-                    "permissions": m.manifest.permissions,
-                    "tools": registration.tools.len(),
-                    "hooks": registration.on_speech.len() + registration.on_signal.len(),
-                    "timers": registration.timers.len(),
-                    "bundled": m.bundled,
-                    "failures": m.failures,
-                    "disabled": m.disabled,
-                })
-            })
-            .collect();
-        json!({
-            "root": self.root,
-            "mods": mods,
-            "paused": self.paused,
-            "bundled": self.bundled_ids(),
-        })
-    }
 }
 
 /// 这次回调是不是因为内存不够才失败的。错从 Lua 函数里穿过 Rust 这层回来时会被再包一层。
@@ -475,6 +332,7 @@ fn describe(error: &mlua::Error) -> String {
 mod load;
 mod order;
 mod pools;
+mod query;
 
 pub use load::{BundledMod, DISABLED_SUFFIX, MAX_MODS};
 pub use order::{OrderCandidate, OrderIssue, OrderPlan, resolve_load_order};
