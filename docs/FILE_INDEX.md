@@ -7,7 +7,7 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 112 | 33664 | `main.rs` |
+| `voocat` | `crates/voocat/src/` | 116 | 33713 | `main.rs` |
 | `whisker-core` | `crates/whisker-core/src/` | 136 | 44359 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 11 | 2578 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 33 | 9118 | `lib.rs` |
@@ -15,11 +15,11 @@
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 51 | 14915 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 49 | 13388 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 12 | 3473 | `main.rs` |
-| **合计** | - | **415** | **123560** | - |
+| **合计** | - | **419** | **123609** | - |
 
 ## 源码索引
 
-### voocat（112 个文件，33664 行）
+### voocat（116 个文件，33713 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -35,8 +35,9 @@
 | `cli/tests/static_checks.rs` | 命令行静态一致性检查单元测试：全局选项冲突、USAGE/dispatch 同步与控制命令覆盖率。 | 363 |
 | `commands/mod.rs` | 子命令实现。每个命令一个文件，对外只有 `run`。 | 28 |
 | `commands/bench.rs` | bench：headless 性能剖析与 24 小时模拟稳定性压测。 | 561 |
-| `commands/control.rs` | status、stop、shot、frame、pomodoro 与 sim-*：命令行通过控制通道和运行中的实例对话。sim-* 是测试用的注入。协议见 `runtime::control`。 | 584 |
+| `commands/control.rs` | status、stop、shot、frame、pomodoro 与 sim-*：命令行通过控制通道和运行中的实例对话。sim-* 是测试用的注入。协议见 `runtime::control`。 | 211 |
 | `commands/control/pomodoro.rs` | `voocat pomodoro` 命令行子命令实现：校验预设/自定义互斥参数并通过控制通道驱动实例番茄钟。 | 113 |
+| `commands/control/sim.rs` | `sim-*` 与 `say` 控制命令：向运行中的实例注入光标、拖动、微动作、前台窗口、时间、会话、窗口列表、跳跃与开箱交互。 | 387 |
 | `commands/control/terrain.rs` | `dump-terrain` 客户端命令与 `sim-windows --file` fixture 提取辅助函数。 | 182 |
 | `commands/control/terrain_svg.rs` | 零依赖静态 SVG 地形诊断图渲染器（纯字符串拼装，不含窗口标题或可执行路径）。 | 452 |
 | `commands/control/tests.rs` | `commands::control` 的离线解析与文本格式化单元测试。 | 206 |
@@ -54,14 +55,17 @@
 | `commands/reminder/schedule.rs` | reminder 三模式调度参数解析：支持周期（Interval）、每天定点（Daily）与单次定点（Once）。 | 180 |
 | `commands/reminder/tests.rs` | reminder 子命令单元测试：通知结果文案、参数校验与三模式增删查回环。 | 126 |
 | `commands/render.rs` | render：headless 把猫画成 PNG。不建窗口，SSH 会话里也能验渲染结果。 | 325 |
-| `commands/render/poses.rs` | `voocat render --pose` 的命名姿态表与多帧条带时长约定，核心动作直接复用 `whisker_core::behavior::sample_preview_pose`。 | 583 |
+| `commands/render/poses.rs` | `voocat render --pose` 的命名姿态表与多帧条带时长约定，核心动作直接复用 `whisker_core::behavior::sample_preview_pose`。 | 293 |
+| `commands/render/poses/presets.rs` | `voocat render --pose` 的静态与手工编排预设姿态表（含基础表情、惊吓、落地与疾冲姿态）。 | 198 |
+| `commands/render/poses/tests.rs` | `voocat render --pose` 命名姿态表单元测试：核心采样器对齐与表情通道符号校验。 | 109 |
 | `commands/render/props.rs` | 道具预览与开箱第三幕铭牌渲染：支持包裹、铭牌刻字/擦除、信号波与整窗铭牌预览。 | 168 |
 | `commands/render/tests.rs` | headless 渲染命令单元测试：诊断 JSON、探头裁剪与参数校验。 | 120 |
 | `commands/selftest.rs` | selftest：headless 自检，不建窗口。每项检查有名字、结果与细节，`--json` 给 AI 读。 | 150 |
 | `commands/settings.rs` | `voocat settings show\|set`：查看或修改音量、静音、漫步频率、窗顶地形、开机自启与大模型配置，并通知运行中的实例热重载。 | 292 |
 | `commands/usage.rs` | usage：读某一天（或最近多天）的使用记录并汇总，支持 `--summary` 产出脱敏猫味回顾小结。默认今天。没有记录的日子按零算，不报错。 | 361 |
 | `crash.rs` | 崩溃报告与启动自检清理：捕获未处理 panic 写脱敏报告，启动时清理过期日志、崩溃记录与孤儿临时文件。 | 516 |
-| `data_dir.rs` | 数据目录启动自动迁移与自定义路径指针文件管理。 | 579 |
+| `data_dir.rs` | 数据目录启动自动迁移与自定义路径指针文件管理。 | 395 |
+| `data_dir/fs_ops.rs` | 数据目录迁移的文件树无覆盖复制、空目录判断与跨平台路径归一化/重叠检测辅助。 | 202 |
 | `data_dir/tests.rs` | 数据目录自动迁移、并发锁与路径边界单元测试。 | 343 |
 | `instances.rs` | 多实例管理：列出已知与运行中的猫、分配新编号、拉起新实例与通过控制管道停止实例。 | 177 |
 | `llm_config.rs` | 大模型配置：`<数据根>/config/llm.toml`。没写配置但环境里有 key 时按预设自动启用。 | 359 |
