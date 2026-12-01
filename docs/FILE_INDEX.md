@@ -9,13 +9,13 @@
 |---|---|---:|---:|---|
 | `voocat` | `crates/voocat/src/` | 112 | 33664 | `main.rs` |
 | `whisker-core` | `crates/whisker-core/src/` | 136 | 44359 | `lib.rs` |
-| `whisker-llm` | `crates/whisker-llm/src/` | 8 | 2545 | `lib.rs` |
+| `whisker-llm` | `crates/whisker-llm/src/` | 11 | 2578 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 33 | 9118 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 11 | 2065 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 51 | 14915 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 49 | 13388 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 12 | 3473 | `main.rs` |
-| **合计** | - | **412** | **123527** | - |
+| **合计** | - | **415** | **123560** | - |
 
 ## 源码索引
 
@@ -281,17 +281,20 @@
 | `world/tests/window_pass_dead_end.rs` | 窗后穿行无出口死胡同集群、默认值、退出露出与副窗跟踪的集成测试。 | 458 |
 | `world/tick.rs` | `World` 的单拍推进：更新开箱、捂眼、行为、朝向、注视、落地特效与骨骼惯性混合。 | 230 |
 
-### whisker-llm（8 个文件，2545 行）
+### whisker-llm（11 个文件，2578 行）
 
 > 路径前缀：`crates/whisker-llm/src/`
 
 | 文件 | 职责 | 行数 |
 |---|---|---:|
 | `lib.rs` | 大模型接入：OpenAI 兼容的 chat/completions，流式，带工具调用。预设 DeepSeek 与 GLM 两家。 | 11 |
-| `client.rs` | HTTP 客户端：发请求，读流，把增量交给回调。阻塞式，放在工作线程上跑。 | 518 |
+| `client.rs` | HTTP 客户端：发请求，读流，把增量交给回调。阻塞式，放在工作线程上跑。 | 352 |
 | `client/anthropic.rs` | Anthropic Messages API 适配：把通用消息/工具定义转成 `/v1/messages` 请求体，并解析流式 SSE 与非流式 JSON 响应。 | 388 |
 | `client/redact_tests.rs` | 错误正文先脱敏后截断与 URL 凭据脱敏的纯函数单元测试（不依赖回环网络）。 | 123 |
-| `client/tests.rs` | HTTP 客户端的测试：一段段假流，加上本机回环上的假服务。都不碰外网。 | 592 |
+| `client/stream_io.rs` | HTTP 流式读取、非 SSE 响应兜底与错误正文脱敏截断辅助。 | 184 |
+| `client/tests.rs` | HTTP 客户端的测试：一段段假流，加上本机回环上的假服务。都不碰外网。 | 5 |
+| `client/tests/loopback.rs` | HTTP 客户端本机回环假服务、超时截断、密钥脱敏与可选真机联网测试。 | 347 |
+| `client/tests/stream.rs` | HTTP 客户端纯内存流读取、非 SSE 兜底与 Anthropic 响应解析单元测试。 | 255 |
 | `message.rs` | 对话消息与工具定义。字段名与 OpenAI 的格式一致，序列化后直接进请求体。 | 167 |
 | `provider.rs` | 服务商预设与配置。支持 OpenAI 兼容与 Anthropic Messages 协议端点，按 `base_url` 自动识别并拼接。 | 439 |
 | `sse.rs` | SSE 流的解析：把一行行 `data:` 攒成文字、推理与工具调用。 | 307 |
