@@ -8,14 +8,14 @@
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
 | `voocat` | `crates/voocat/src/` | 112 | 33664 | `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 132 | 44321 | `lib.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 136 | 44359 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 8 | 2545 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 33 | 9118 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 11 | 2065 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 51 | 14915 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 49 | 13388 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 12 | 3473 | `main.rs` |
-| **合计** | - | **408** | **123489** | - |
+| **合计** | - | **412** | **123527** | - |
 
 ## 源码索引
 
@@ -138,7 +138,7 @@
 | `usage_log.rs` | 使用记录的落盘与读回：按天一个 JSONL 文件，每行一个焦点时段。只有传感器中枢往里写。 | 326 |
 | `usage_summary.rs` | 每日使用回顾小结：按类目聚合焦点时段、产出克制自然的猫味规则小结，并提供脱敏后的 LLM 事实摘要。 | 501 |
 
-### whisker-core（132 个文件，44321 行）
+### whisker-core（136 个文件，44359 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -176,7 +176,8 @@
 | `behavior/obstacle.rs` | 地面行走/追逐的窗口障碍避让、路由查询构造与免打扰模式切换处理。 | 504 |
 | `behavior/pass.rs` | 遇高窗穿行实验模式：定义穿行/遮挡样式枚举与地面窗后穿行几何规划辅助。 | 267 |
 | `behavior/pass/runtime.rs` | 地面窗后穿行与遮挡停驻的运行时查询、复核、启动、取消与截止时长延长。 | 342 |
-| `behavior/peek.rs` | 窗后与屏幕边缘探头动作：在地面障碍窗或屏幕左右边缘触发躲藏、三段式滑入探头/停留/退回、姿态合成与调试直触。 | 576 |
+| `behavior/peek.rs` | 窗后与屏幕边缘探头动作：定义探头几何规划、自主概率抽样与状态进入准备。 | 310 |
+| `behavior/peek/step.rs` | 探头动作的调试直触、三段式滑入/停留/退回推进与写生姿态合成。 | 283 |
 | `behavior/physical.rs` | 行为层的物理强制态（被拎起 `Held`、下落 `Drop`、跳跃 `Jump`）入口、支撑辅助与捂眼期间物理步进。 | 435 |
 | `behavior/poses.rs` | 行为状态机除发呆（`Idle`）外各行为的帧姿态合成与预览采样入口。 | 578 |
 | `behavior/poses/actions.rs` | 高频复合行为的帧姿态合成辅助（扑跃、伸懒腰、舔毛、打哈欠、踩奶与下跳视差测距）。 | 325 |
@@ -231,9 +232,12 @@
 | `rig/physique.rs` | 年龄成长外观与体型视觉缩放因子：由档案月龄 `age_months` 与肥胖值 `weight` 派生克制的骨骼/渲染比例。 | 170 |
 | `rig/tests.rs` | 2D 骨骼 IK 与 `RigBlender` 弹簧融合的单元测试。 | 240 |
 | `sound.rs` | 声音系统内核契约与防吵闹门控：纯语义音效提示枚举 `SoundCue` 与零依赖确定性 `SoundGate`。 | 320 |
-| `stage_prop.rs` | 统一互动舞台道具契约：定义道具种类、三层渲染锚点、生命周期阶段与借用/打断退场状态机。 | 575 |
-| `stats.rs` | 数值模型：饥饿、口渴、疲劳、肥胖、开心、健康、肌肉量七个变量，按小时速率积分，变量之间互相牵制。 | 579 |
+| `stage_prop.rs` | 统一互动舞台道具契约：定义道具种类、三层渲染锚点、生命周期阶段与借用/打断退场状态机。 | 374 |
+| `stage_prop/sample.rs` | 互动扩展舞台道具（饭碗、水碗、毛线球、猫抓板）的真实猫写生姿态与驱动参数采样。 | 132 |
+| `stage_prop/tests.rs` | 舞台道具生命周期状态机与互动扩展道具写生姿态采样单元测试。 | 79 |
+| `stats.rs` | 数值模型：饥饿、口渴、疲劳、肥胖、开心、健康、肌肉量七个变量，按小时速率积分，变量之间互相牵制。 | 425 |
 | `stats/profile.rs` | 猫的先天底色、品种、年龄与动态活泼度计算（无寿命死亡）。 | 261 |
+| `stats/rules.rs` | 数值演化速率表（清醒/睡眠规则）与腺苷（Process S）疲劳昼夜相位倍率定义。 | 165 |
 | `stats/tests.rs` | 数值模型：七个变量按小时速率积分及互相牵制的单元测试。 | 298 |
 | `terrain.rs` | 窗口地形与单向平台管线：坐标换算、自顶向下水平区间减法遮挡、稳定门控、下落吸附扫描与单跳/多跳跳跃规划。 | 534 |
 | `terrain/arc.rs` | 跳跃抛物线求解：重标定重力精确 `f64` 抛物线与安全时间钳制。 | 112 |
