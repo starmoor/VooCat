@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 116 | 33713 | `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 139 | 44368 | `lib.rs` |
+| `voocat` | `crates/voocat/src/` | 122 | 33800 | `main.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 144 | 44380 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 11 | 2578 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 36 | 9148 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 11 | 2065 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 54 | 14963 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 49 | 13388 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 13 | 3480 | `main.rs` |
-| **合计** | - | **429** | **123703** | - |
+| **合计** | - | **440** | **123802** | - |
 
 ## 源码索引
 
-### voocat（116 个文件，33713 行）
+### voocat（122 个文件，33800 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -122,17 +122,23 @@
 | `runtime/tests.rs` | 运行时主循环的测试：假窗口配 headless 平台，搭出不碰 OS 的实例。 | 591 |
 | `runtime/tests/brain.rs` | 运行时里大模型这条线的测试：回话接上规则版的话、工具名单、请求失败时的表现、mod 改写的话怎么接上来。 | 547 |
 | `runtime/tests/brain_rewrite.rs` | 运行时大模型改写防覆盖与 mod speech 钩子替换时长的单元测试。 | 124 |
-| `runtime/tests/builtin.rs` | 默认台词这部分的测试：内置 mod 接上后猫按原因说话，停掉它猫就只剩动作，用户能用自己的版本盖掉它。 | 588 |
+| `runtime/tests/builtin.rs` | 默认台词这部分的测试：内置 mod 接上后猫按原因说话，停掉它猫就只剩动作，用户能用自己的版本盖掉它。 | 129 |
+| `runtime/tests/builtin/lines.rs` | 默认台词内置 mod 的原因覆盖、无台词静默与菜单摸头即时说话测试。 | 229 |
+| `runtime/tests/builtin/look_and_phase.rs` | 默认台词停用覆盖、配色包换色容错、重载清队列与昼夜时段语气测试。 | 265 |
 | `runtime/tests/default_lines.rs` | 内置 `default-lines/init.lua` 台词池完整性（全池 `>= 3` 句）与防连续重复抽取校验。 | 149 |
 | `runtime/tests/flavor.rs` | 动作风味台词（`Reason::Flavor`）的集成测试：覆盖全部台词池、跳过大模型、守卫门控与副作用丢弃。 | 346 |
 | `runtime/tests/llm_fail.rs` | 大模型失败时的基础回应集成测试：按原因说话、配置错一次、临时错一小时一次、恢复报接通、聊天按同表说。 | 295 |
 | `runtime/tests/loop_and_display.rs` | 运行时主循环、拖拽、显示器重排与整窗合成的单元测试。 | 474 |
 | `runtime/tests/mod_tools.rs` | 运行时里 mod 这条线的测试里工具这部分：`sim-tool`、工具名、意图翻成内核事件、mod 读到的现状快照。助手在 `mods.rs`。 | 278 |
-| `runtime/tests/mods.rs` | 运行时里 mod 这条线的测试里钩子、装载、说话排队、`mod list` 与 `reload` 这部分。 | 590 |
+| `runtime/tests/mods.rs` | 运行时里 mod 这条线的测试里钩子、装载、说话排队、`mod list` 与 `reload` 这部分。 | 74 |
+| `runtime/tests/mods/hooks.rs` | 运行时 mod 说话钩子、信号派发、定时器与说话排队测试。 | 275 |
+| `runtime/tests/mods/lifecycle.rs` | 运行时 mod 装载、重载、错误日志、熔断停用与隐私退场门控测试。 | 271 |
 | `runtime/tests/onboard.rs` | 首次开箱运行时集成测试：用本地假 HTTP 服务与控制命令跑通五幕、错误表、续跑与重播。 | 315 |
 | `runtime/tests/peers.rs` | 多实例传感器中枢选举、故障接任与同伴发现的单元测试。 | 161 |
 | `runtime/tests/terrain.rs` | 运行时窗口地形与跳跃感知测试：双速事件顺序、密码框抢占与快通道降级（复查与穿透见 `terrain_recheck`）。 | 434 |
-| `runtime/tests/terrain_control.rs` | 运行时窗口地形控制与状态测试：`sim-windows`/`sim-jump` 解析校验、平台上限、状态字段与热重载。 | 585 |
+| `runtime/tests/terrain_control.rs` | 运行时窗口地形控制与状态测试：`sim-windows`/`sim-jump` 解析校验、平台上限、状态字段与热重载。 | 5 |
+| `runtime/tests/terrain_control/sim_commands.rs` | 运行时 `sim-windows` 与 `sim-jump` 解析校验、覆盖切换、平台上限与设置热重载测试。 | 325 |
+| `runtime/tests/terrain_control/tracking_and_dump.rs` | 运行时支撑宽限期、快通道追踪、菜单门控、跳跃拒绝原因与脱敏地形导出测试。 | 277 |
 | `runtime/tests/terrain_recheck.rs` | 运行时窗口地形复查与命中测试：`terrain_recheck`、单调时钟同步与窗后阴影点击穿透。 | 181 |
 | `runtime/worker.rs` | 后台线程：会等锁的小事与网络探活放到这里做，主循环不等。结果经 channel 回主循环，由它决定怎么收尾。 | 208 |
 | `settings.rs` | 应用设置持久化与设置面板变更应用：`<数据根>/config/settings.toml`。 | 335 |
@@ -142,7 +148,7 @@
 | `usage_log.rs` | 使用记录的落盘与读回：按天一个 JSONL 文件，每行一个焦点时段。只有传感器中枢往里写。 | 326 |
 | `usage_summary.rs` | 每日使用回顾小结：按类目聚合焦点时段、产出克制自然的猫味规则小结，并提供脱敏后的 LLM 事实摘要。 | 501 |
 
-### whisker-core（139 个文件，44368 行）
+### whisker-core（144 个文件，44380 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -201,7 +207,9 @@
 | `behavior/variant_tests.rs` | `ID-40` 第二步：9 个高频动作确定性双变体接入与 `started_at = MonoMs(0)` 零回归单元测试。 | 137 |
 | `behavior/wander.rs` | 自主散步频率配置、等待时长抽样与目标落点计算。 | 90 |
 | `behavior/weights.rs` | 自主日常动作候选池的权重接口、门控状态诊断与调试直触入口。 | 349 |
-| `depart.rs` | 退出演出状态机（`Depart`）：点托盘/窗口退出时播放约 1.35s 的离场动画（支持小木门、猫窝、纸箱三种主题），并设 2.0s 硬超时兜底。 | 543 |
+| `depart.rs` | 退出演出状态机（`Depart`）：点托盘/窗口退出时播放约 1.35s 的离场动画（支持小木门、猫窝、纸箱三种主题），并设 2.0s 硬超时兜底。 | 280 |
+| `depart/poses.rs` | 退出离场演出的三套主题（小木门、猫窝、瓦楞纸箱）逐帧姿态采样。 | 151 |
+| `depart/tests.rs` | 退出离场演出阶段步进、多主题抽样与硬超时单元测试。 | 121 |
 | `effect.rs` | 内核输出效果。内核不碰 OS，想做什么都通过 Effect 交给平台层执行，headless 测试里只断言效果。 | 62 |
 | `event.rs` | 内核输入事件。平台层、IO 线程、mod、大模型的一切输入都归一成 Event，内核只吃这一种。 | 187 |
 | `gaze.rs` | 分段注视与输密码捂眼状态机：控制视线节奏、多目标权重、快速光标捕捉，以及密码框聚焦时的捂眼与偷瞄。 | 366 |
@@ -224,12 +232,15 @@
 | `onboard/tests.rs` | 首次开箱五幕状态机的单元测试，覆盖流程流转、追逐安抚、暂停、重播与跳过。 | 595 |
 | `onboard/tick.rs` | 开箱五幕状态机的单调时钟步进与位置线性插值。 | 197 |
 | `onboard/types.rs` | 首次开箱五幕状态机的公开枚举、输入事件、视觉快照与步骤输出类型。 | 184 |
-| `paths.rs` | 目录约定与数据根目录解析。按 `VOOCAT_HOME`、程序旁指针文件 `data-dir.txt`、程序旁 `data/` 与旧用户目录的顺序定位。 | 553 |
+| `paths.rs` | 目录约定与数据根目录解析。按 `VOOCAT_HOME`、程序旁指针文件 `data-dir.txt`、程序旁 `data/` 与旧用户目录的顺序定位。 | 408 |
+| `paths/tests.rs` | 目录解析优先级、指针文件校验与只读回退单元测试。 | 142 |
 | `perceive.rs` | 感知状态机：把传感器事件攒成“现在是什么情况”。光标、输入活跃度、焦点时段、在场状态、电源。 | 295 |
 | `perceive/state.rs` | 感知状态机运行时推演：焦点时段确认、在场状态迁移、工作刻度累计、会话生命周期与窗口快照匹配。 | 263 |
 | `perceive/tests.rs` | 感知状态机：把传感器事件攒成“现在是什么情况”的单元测试。 | 477 |
 | `pomodoro.rs` | 番茄钟陪伴模式纯内核状态机：单调时钟驱动、零外部依赖、零 OS 调用。 | 541 |
-| `pose.rs` | Pose：猫的全部可动参数。动画就是随时间改这些数，画法只读它们。 | 554 |
+| `pose.rs` | Pose：猫的全部可动参数。动画就是随时间改这些数，画法只读它们。 | 242 |
+| `pose/sanitize.rs` | `Pose` 有限值净化、越界夹取与竖腿舔毛节律生成器。 | 194 |
+| `pose/tests.rs` | `Pose` 参数净化、越界夹取与变体零偏移单元测试。 | 124 |
 | `pose/variants.rs` | `ID-40` / `ID-39` 高频动作的第二姿态变体采样（纯姿态层，供预览与后续随机变体池复用）。 | 355 |
 | `rig.rs` | 2D 主动布娃娃骨骼系统（Active Ragdoll）与惯性融合混合器，含 2-Bone IK 四肢与弹簧过渡。 | 407 |
 | `rig/blender.rs` | 2D 骨骼惯性融合混合器 `RigBlender` 与弹簧阻尼积分器。 | 394 |
