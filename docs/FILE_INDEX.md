@@ -7,7 +7,7 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 127 | 33860 | `main.rs` |
+| `voocat` | `crates/voocat/src/` | 130 | 33876 | `main.rs` |
 | `whisker-core` | `crates/whisker-core/src/` | 147 | 44398 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 11 | 2578 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 36 | 9148 | `lib.rs` |
@@ -15,11 +15,11 @@
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 55 | 14975 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 49 | 13388 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 13 | 3480 | `main.rs` |
-| **合计** | - | **449** | **123892** | - |
+| **合计** | - | **452** | **123908** | - |
 
 ## 源码索引
 
-### voocat（127 个文件，33860 行）
+### voocat（130 个文件，33876 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -64,7 +64,8 @@
 | `commands/selftest.rs` | selftest：headless 自检，不建窗口。每项检查有名字、结果与细节，`--json` 给 AI 读。 | 150 |
 | `commands/settings.rs` | `voocat settings show\|set`：查看或修改音量、静音、漫步频率、窗顶地形、开机自启与大模型配置，并通知运行中的实例热重载。 | 292 |
 | `commands/usage.rs` | usage：读某一天（或最近多天）的使用记录并汇总，支持 `--summary` 产出脱敏猫味回顾小结。默认今天。没有记录的日子按零算，不报错。 | 361 |
-| `crash.rs` | 崩溃报告与启动自检清理：捕获未处理 panic 写脱敏报告，启动时清理过期日志、崩溃记录与孤儿临时文件。 | 516 |
+| `crash.rs` | 崩溃报告与启动自检清理：捕获未处理 panic 写脱敏报告，启动时清理过期日志、崩溃记录与孤儿临时文件。 | 387 |
+| `crash/tests.rs` | 崩溃报告脱敏、落盘、损坏配置隔离与过期文件清理的单元测试。 | 130 |
 | `data_dir.rs` | 数据目录启动自动迁移与自定义路径指针文件管理。 | 395 |
 | `data_dir/fs_ops.rs` | 数据目录迁移的文件树无覆盖复制、空目录判断与跨平台路径归一化/重叠检测辅助。 | 202 |
 | `data_dir/tests.rs` | 数据目录自动迁移、并发锁与路径边界单元测试。 | 343 |
@@ -72,7 +73,8 @@
 | `llm_config.rs` | 大模型配置：`<数据根>/config/llm.toml`。没写配置但环境里有 key 时按预设自动启用。 | 359 |
 | `llm_config/tests.rs` | 大模型配置加载、环境变量预设回退与密钥校验单元测试。 | 233 |
 | `llm_fail.rs` | 大模型失败时的基础回应：把错误归类成与开箱第四幕共用的猫的话，并控制播报频率与恢复提示。 | 386 |
-| `onboard.rs` | 首次开箱的纯逻辑：名字校验、暗号校验、进度持久化、呼叫喵星结果归类与配置写盘。 | 528 |
+| `onboard.rs` | 首次开箱的纯逻辑：名字校验、暗号校验、进度持久化、呼叫喵星结果归类与配置写盘。 | 340 |
+| `onboard/tests.rs` | 首次开箱纯逻辑的单元测试：名字与暗号校验、探活结果归类与配置进度往返。 | 189 |
 | `pngutil.rs` | PNG 输出：通过 `whisker_render::frame::Frame::encode_png` 还原普通 alpha 并原子落盘。 | 10 |
 | `profile.rs` | 实例档案：每个实例自己的数值、性格、年龄、品种、位置与心思进度，存成 JSON。启动时读，运行中定期写。 | 345 |
 | `reminders.rs` | 手动定时提醒：存成 JSON。命令行与实例里的大模型都会改它，改动一律在跨进程锁里读、改、写，不互相盖。 | 393 |
@@ -104,7 +106,8 @@
 | `runtime/driver/brain_io/tool_tests.rs` | 大模型仅工具回复、常驻确认气泡与定时提醒参数校验单元测试。 | 277 |
 | `runtime/driver/brain_io/tools.rs` | 大模型与 mod 共用的内置工具分派、定时提醒落盘参数校验与后台线程收尾。 | 289 |
 | `runtime/driver/brain_io_tests.rs` | 运行时大模型回包处理、快捷聊天门控与日志脱敏单元测试。 | 331 |
-| `runtime/driver/debug.rs` | 运行时调试面板的快照组装、4Hz 推送与双向编辑/动作触发轮询。 | 538 |
+| `runtime/driver/debug.rs` | 运行时调试面板的快照组装、4Hz 推送与双向编辑/动作触发轮询。 | 318 |
+| `runtime/driver/debug/snapshot.rs` | 调试面板 4Hz 快照组装与地形诊断摘要单槽缓存。 | 234 |
 | `runtime/driver/dialogs.rs` | 调试面板切换、托盘右键菜单、原生设置面板与实例重命名收口。 | 182 |
 | `runtime/driver/effects.rs` | 内核效果执行：窗口移动、渲染呈帧、语音插曲润色、开箱落盘与提示音播放。 | 192 |
 | `runtime/driver/layout.rs` | 运行时显示器热插拔重排、档案读写与提醒重载驱动方法。 | 173 |
