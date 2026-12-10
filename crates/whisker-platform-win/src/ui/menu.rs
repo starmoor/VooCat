@@ -1,5 +1,8 @@
 //! macOS 15 风格自绘分层弹出菜单：替代复古 `TrackPopupMenuEx`，支持 Per-Monitor DPI、悬停胶囊与键盘导航。
 //! 句柄同步登记到原子变量，供 `focus::foreground` 排除，避免把弹出菜单记入应用使用时长。
+//! 子模块导航：消息与键鼠交互过程 `wndproc`。
+
+mod wndproc;
 
 use std::{
     cell::RefCell,
@@ -14,22 +17,19 @@ use whisker_render::{
         MenuItem, MenuLayout, MenuRender, MenuStyle, blur_backdrop, parse_items, render_menu,
     },
 };
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, WPARAM};
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     DeleteDC, DeleteObject, HBITMAP, HBRUSH, HDC, HGDIOBJ, SelectObject,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetCapture, ReleaseCapture, SetCapture, SetFocus, VK_DOWN, VK_END, VK_ESCAPE, VK_HOME,
-    VK_RETURN, VK_SPACE, VK_UP,
+    GetCapture, ReleaseCapture, SetCapture, SetFocus,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetCursorPos,
-    GetForegroundWindow, GetMessageW, MSG, PostMessageW, PostQuitMessage, SW_SHOW,
-    SetForegroundWindow, ShowWindow, TranslateMessage, WA_INACTIVE, WM_ACTIVATE, WM_CANCELMODE,
-    WM_CAPTURECHANGED, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN,
-    WM_MOUSEMOVE, WM_NULL, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETTINGCHANGE, WNDCLASS_STYLES,
-    WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    CreateWindowExW, DestroyWindow, DispatchMessageW, GetCursorPos, GetForegroundWindow,
+    GetMessageW, MSG, PostMessageW, PostQuitMessage, SW_SHOW, SetForegroundWindow, ShowWindow,
+    TranslateMessage, WM_NULL, WNDCLASS_STYLES, WS_EX_LAYERED, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_POPUP,
 };
 use windows::core::PCWSTR;
 
@@ -72,21 +72,21 @@ struct OwnedItem {
     enabled: bool,
 }
 
-struct MenuState {
+pub(super) struct MenuState {
     hwnd: HWND,
     mem_dc: HDC,
     bits: *mut core::ffi::c_void,
     items: Vec<OwnedItem>,
-    layout: MenuLayout,
+    pub(super) layout: MenuLayout,
     style: MenuStyle,
-    scale: f32,
+    pub(super) scale: f32,
     backdrop: Option<Frame>,
-    hovered: Option<usize>,
-    pressed: Option<usize>,
-    picked: Option<usize>,
-    done: bool,
-    armed: bool,
-    needs_redraw: bool,
+    pub(super) hovered: Option<usize>,
+    pub(super) pressed: Option<usize>,
+    pub(super) picked: Option<usize>,
+    pub(super) done: bool,
+    pub(super) armed: bool,
+    pub(super) needs_redraw: bool,
 }
 
 impl MenuState {
@@ -131,7 +131,7 @@ thread_local! {
     static ACTIVE_MENU: RefCell<Option<MenuState>> = const { RefCell::new(None) };
 }
 
-fn with_menu<R>(f: impl FnOnce(&mut MenuState) -> R) -> Option<R> {
+pub(super) fn with_menu<R>(f: impl FnOnce(&mut MenuState) -> R) -> Option<R> {
     ACTIVE_MENU
         .try_with(|slot| {
             slot.try_borrow_mut()
@@ -257,7 +257,7 @@ pub(crate) fn popup(owner: HWND, raw_items: &[&str]) -> io::Result<Option<Option
             PCWSTR(class.as_ptr()),
             HINSTANCE(inst.0),
             WNDCLASS_STYLES(0),
-            Some(menu_wndproc),
+            Some(wndproc::menu_wndproc),
             HBRUSH::default(),
         )?;
         let previous_fg = GetForegroundWindow();
@@ -336,142 +336,6 @@ pub(crate) fn popup(owner: HWND, raw_items: &[&str]) -> io::Result<Option<Option
         }
         let picked = ACTIVE_MENU.with(|slot| slot.borrow().as_ref().and_then(|m| m.picked));
         Ok(Some(picked))
-    }
-}
-
-unsafe extern "system" fn menu_wndproc(
-    hwnd: HWND,
-    msg: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-) -> LRESULT {
-    std::panic::catch_unwind(|| unsafe { menu_wndproc_inner(hwnd, msg, wparam, lparam) })
-        .unwrap_or_else(|_| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
-}
-
-unsafe fn menu_wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    let client_logical = |scale: f32| {
-        let px = (lparam.0 & 0xFFFF) as u16 as i16 as f32;
-        let py = ((lparam.0 >> 16) & 0xFFFF) as u16 as i16 as f32;
-        (px / scale, py / scale)
-    };
-    match msg {
-        WM_MOUSEMOVE => {
-            with_menu(|m| {
-                let (lx, ly) = client_logical(m.scale);
-                let hit = m.layout.hit_test(lx, ly);
-                if hit != m.hovered {
-                    m.hovered = hit;
-                    m.needs_redraw = true;
-                }
-            });
-            LRESULT(0)
-        }
-        WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN => {
-            with_menu(|m| {
-                let (lx, ly) = client_logical(m.scale);
-                if !m.layout.panel.contains(lx, ly) {
-                    m.done = true;
-                    return;
-                }
-                if msg == WM_MBUTTONDOWN {
-                    return;
-                }
-                let hit = m.layout.hit_test(lx, ly);
-                if hit.is_some() {
-                    m.hovered = hit;
-                    m.pressed = hit;
-                    m.needs_redraw = true;
-                }
-            });
-            LRESULT(0)
-        }
-        WM_LBUTTONUP | WM_RBUTTONUP => {
-            with_menu(|m| {
-                let (lx, ly) = client_logical(m.scale);
-                let hit = m.layout.hit_test(lx, ly);
-                if let Some(pressed) = m.pressed.take() {
-                    if hit == Some(pressed) {
-                        m.picked = Some(pressed);
-                        m.done = true;
-                    } else {
-                        m.hovered = hit;
-                        m.needs_redraw = true;
-                    }
-                }
-            });
-            LRESULT(0)
-        }
-        WM_KEYDOWN => {
-            let vk = (wparam.0 & 0xFFFF) as u16;
-            with_menu(|m| match vk {
-                v if v == VK_ESCAPE.0 => m.done = true,
-                v if v == VK_RETURN.0 || v == VK_SPACE.0 => {
-                    if let Some(idx) = m.hovered {
-                        m.picked = Some(idx);
-                        m.done = true;
-                    }
-                }
-                v if v == VK_DOWN.0 => {
-                    m.hovered = m.layout.step_enabled(m.hovered, 1);
-                    m.needs_redraw = true;
-                }
-                v if v == VK_UP.0 => {
-                    m.hovered = m.layout.step_enabled(m.hovered, -1);
-                    m.needs_redraw = true;
-                }
-                v if v == VK_HOME.0 => {
-                    m.hovered = m.layout.first_enabled();
-                    m.needs_redraw = true;
-                }
-                v if v == VK_END.0 => {
-                    m.hovered = m.layout.last_enabled();
-                    m.needs_redraw = true;
-                }
-                _ => {}
-            });
-            LRESULT(0)
-        }
-        WM_ACTIVATE if (wparam.0 & 0xFFFF) as u32 == WA_INACTIVE => {
-            with_menu(|m| {
-                if m.armed {
-                    m.done = true;
-                }
-            });
-            LRESULT(0)
-        }
-        WM_CAPTURECHANGED => {
-            let next = HWND(lparam.0 as *mut core::ffi::c_void);
-            if next != hwnd {
-                with_menu(|m| {
-                    if m.armed {
-                        m.done = true;
-                    }
-                });
-            }
-            LRESULT(0)
-        }
-        WM_KILLFOCUS => {
-            let next = HWND(wparam.0 as *mut core::ffi::c_void);
-            if next != hwnd {
-                with_menu(|m| {
-                    if m.armed {
-                        m.done = true;
-                    }
-                });
-            }
-            LRESULT(0)
-        }
-        WM_SETTINGCHANGE if theme::is_immersive_color_change(lparam) => {
-            theme::sync_system_theme();
-            refresh_appearance();
-            LRESULT(0)
-        }
-        WM_CANCELMODE => {
-            with_menu(|m| m.done = true);
-            LRESULT(0)
-        }
-        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
     }
 }
 

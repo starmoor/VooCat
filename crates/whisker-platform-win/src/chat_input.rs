@@ -1,6 +1,8 @@
 //! 桌面内联快捷聊天栏：80% 半透明高斯模糊真圆角现代浮窗，与「呼叫喵星」质感统一。
 //! 支持中文输入法、深浅主题热切、Per-Monitor DPI 与失焦自动收起。
+//! 子模块导航：窗口创建 `create`、绘制与消息过程 `view`、几何布局测试 `tests`。
 
+mod create;
 mod view;
 
 use std::{
@@ -14,39 +16,29 @@ use whisker_render::{
     frame::Frame,
     ui::{
         InputSpec, colorref,
-        controls::{ButtonKind, CALL_INPUT_DARK, CALL_INPUT_LIGHT},
+        controls::{CALL_INPUT_DARK, CALL_INPUT_LIGHT},
     },
 };
-use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HWND};
 use windows::Win32::Graphics::Gdi::{
     CreateRoundRectRgn, CreateSolidBrush, DeleteObject, HBRUSH, HGDIOBJ, InvalidateRect,
     SetWindowRgn,
 };
-use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     EnableWindow, GetCapture, ReleaseCapture, SetFocus,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    BS_OWNERDRAW, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DestroyWindow, ES_AUTOHSCROLL,
-    GA_ROOTOWNER, GetAncestor, GetForegroundWindow, IDOK, IsDialogMessageW, IsWindow, MSG, SW_HIDE,
-    SW_SHOWNORMAL, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetWindowPos,
-    ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WS_CHILD, WS_CLIPCHILDREN, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_POPUP, WS_TABSTOP, WS_VISIBLE,
-};
-use windows::core::{PCWSTR, w};
-
-use crate::{
-    to_io, to_wide,
-    ui::{
-        ChildSpec, UiFonts, apply_fonts_to_tree, apply_window_chrome, clamp_to_work, dpi_for_point,
-        init_common_controls, invalidate_logical, outer_size_for_client, scale_dpi, set_cue_banner,
-        spawn_child, theme,
-        widgets::{self, WidgetKind},
-        work_area_for_point,
-    },
+    DestroyWindow, GA_ROOTOWNER, GetAncestor, GetForegroundWindow, IsDialogMessageW, IsWindow, MSG,
+    SW_HIDE, SW_SHOWNORMAL, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos,
+    ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WS_CLIPCHILDREN, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_POPUP,
 };
 
-const CLASS_NAME: PCWSTR = w!("VooCatQuickChatWindow");
+use crate::ui::{
+    UiFonts, apply_fonts_to_tree, apply_window_chrome, clamp_to_work, invalidate_logical,
+    outer_size_for_client, scale_dpi, theme, work_area_for_point,
+};
+
 /// 无边框 80% 磨砂浮窗：去原生标题栏与厚边框，真圆角由 `SetWindowRgn` + 磨砂描边共同完成。
 pub(super) const WIN_STYLE: WINDOW_STYLE = WINDOW_STYLE(WS_POPUP.0 | WS_CLIPCHILDREN.0);
 /// 故意不带 `WS_EX_NOACTIVATE`，保证键盘焦点与中文输入法选字正常；句柄经 `focus::is_own_window` 排除。
@@ -54,8 +46,6 @@ pub(super) const WIN_EX_STYLE: WINDOW_EX_STYLE =
     WINDOW_EX_STYLE(WS_EX_TOPMOST.0 | WS_EX_TOOLWINDOW.0);
 
 pub(super) const ID_CHAT_EDIT: i32 = 3101;
-const EM_SETLIMITTEXT: u32 = 0x00C5;
-const MAX_INPUT_CHARS: usize = 500;
 
 /// 与「呼叫喵星」统一的 14px 窗口逻辑圆角与 10px 输入框逻辑圆角。
 pub(super) const CLIENT_W: i32 = 356;
@@ -151,7 +141,7 @@ pub(super) struct ChatWindow {
     pub(super) backdrop: Option<Frame>,
     pub(super) last_frame: Option<Frame>,
     pub(super) capturing_backdrop: bool,
-    previous_fg: HWND,
+    pub(super) previous_fg: HWND,
     pub(super) edit: HWND,
     pub(super) send_btn: HWND,
     pub(super) focused: bool,
@@ -279,7 +269,7 @@ pub fn open(anchor: Point, hint: &str) -> io::Result<()> {
     let own = prev.is_invalid() || is_chat_window(prev) || prev == crate::window::pet_hwnd();
     let prev_fg = if own { HWND::default() } else { prev };
     destroy();
-    let win = create_window(anchor, hint, prev_fg)?;
+    let win = create::create_window(anchor, hint, prev_fg)?;
     let (hwnd, edit) = (win.hwnd, win.edit);
     CHAT_HWND.store(hwnd.0 as isize, Ordering::Relaxed);
     WINDOW.with(|cell| *cell.borrow_mut() = Some(win));
@@ -378,7 +368,7 @@ pub fn drain_submissions() -> Vec<String> {
 }
 
 /// 紧贴猫头上方（宠物逻辑画布 192×288 的气泡区下沿附近）落位，上方空间不足时放到猫下方。
-fn place_near_anchor(anchor: Point, ow: i32, oh: i32, dpi: i32) -> (i32, i32) {
+pub(super) fn place_near_anchor(anchor: Point, ow: i32, oh: i32, dpi: i32) -> (i32, i32) {
     let work = work_area_for_point(anchor.x, anchor.y);
     let pet_w = scale_dpi(192, dpi);
     let pet_h = scale_dpi(288, dpi);
@@ -398,130 +388,5 @@ fn place_near_anchor(anchor: Point, ow: i32, oh: i32, dpi: i32) -> (i32, i32) {
     clamp_to_work(raw_x, raw_y, ow, oh, work)
 }
 
-fn create_window(anchor: Point, hint: &str, previous_fg: HWND) -> io::Result<ChatWindow> {
-    init_common_controls();
-    let dpi = dpi_for_point(anchor.x, anchor.y);
-    let (ow, oh) = outer_size_for_client(CLIENT_W, CLIENT_H, WIN_STYLE, WIN_EX_STYLE, dpi);
-    let (x, y) = place_near_anchor(anchor, ow, oh, dpi);
-    let title_w = to_wide("聊一句");
-    // SAFETY: 全部 Win32 窗口与子控件均在当前 UI 线程创建。
-    unsafe {
-        let hinst: HINSTANCE = GetModuleHandleW(None).map_err(to_io)?.into();
-        crate::register_window_class(
-            CLASS_NAME,
-            hinst,
-            CS_HREDRAW | CS_VREDRAW,
-            Some(view::wnd_proc),
-            HBRUSH::default(),
-        )?;
-        let hwnd = CreateWindowExW(
-            WIN_EX_STYLE,
-            CLASS_NAME,
-            PCWSTR(title_w.as_ptr()),
-            WIN_STYLE,
-            x,
-            y,
-            ow,
-            oh,
-            None,
-            None,
-            Some(hinst),
-            None,
-        )
-        .map_err(to_io)?;
-        apply_window_chrome(hwnd);
-        apply_chat_round_region(hwnd, ow, oh, dpi);
-        let backdrop = theme::capture_blurred_backdrop(hwnd, dpi);
-        let (fonts, input_brush) = (UiFonts::new(dpi), ChatInputBrush::new());
-        let make = |class, text, style, r: Rect2, font, id| {
-            spawn_child(
-                hwnd,
-                hinst,
-                font,
-                dpi,
-                &ChildSpec {
-                    class,
-                    text,
-                    style: WINDOW_STYLE(style),
-                    x: r.0,
-                    y: r.1,
-                    w: r.2,
-                    h: r.3,
-                    id,
-                },
-            )
-        };
-        let edit = make(
-            "EDIT",
-            "",
-            WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | ES_AUTOHSCROLL as u32,
-            CHAT_INPUT.edit_inner(),
-            fonts.body,
-            ID_CHAT_EDIT,
-        );
-        set_cue_banner(edit, "跟猫说点什么…");
-        SendMessageW(
-            edit,
-            EM_SETLIMITTEXT,
-            Some(WPARAM(MAX_INPUT_CHARS)),
-            Some(LPARAM(0)),
-        );
-        let send_btn = make(
-            "BUTTON",
-            "发送",
-            WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | BS_OWNERDRAW as u32,
-            SEND_BTN,
-            fonts.semibold,
-            IDOK.0,
-        );
-        widgets::attach_widget(
-            send_btn,
-            WidgetKind::FrostedPush {
-                kind: ButtonKind::Primary,
-            },
-            false,
-        );
-        theme::apply_tree_control_themes(hwnd);
-        Ok(ChatWindow {
-            hwnd,
-            dpi,
-            fonts,
-            input_brush,
-            backdrop,
-            last_frame: None,
-            capturing_backdrop: false,
-            previous_fg,
-            edit,
-            send_btn,
-            focused: false,
-            busy: false,
-            last_hint: hint.to_string(),
-        })
-    }
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn overlaps(a: Rect2, b: Rect2) -> bool {
-        a.0 < b.0 + b.2 && b.0 < a.0 + a.2 && a.1 < b.1 + b.3 && b.1 < a.1 + a.3
-    }
-
-    #[test]
-    fn chat_layout_fits_and_clears_rounded_input_corners() {
-        assert!(!overlaps(CHAT_INPUT, SEND_BTN));
-        assert!(!overlaps(CHAT_INPUT, HINT_RECT));
-        assert!(!overlaps(SEND_BTN, HINT_RECT));
-        const {
-            assert!(SEND_BTN.0 + SEND_BTN.2 <= CLIENT_W - 14);
-            assert!(HINT_RECT.1 + HINT_RECT.3 <= CLIENT_H - 6);
-        }
-        let inner = CHAT_INPUT.edit_inner();
-        assert!(inner.0 - CHAT_INPUT.0 >= 12);
-        assert!((CHAT_INPUT.0 + CHAT_INPUT.2) - (inner.0 + inner.2) >= 12);
-        assert!(inner.1 - CHAT_INPUT.1 >= 6);
-        assert!((CHAT_INPUT.1 + CHAT_INPUT.3) - (inner.1 + inner.3) >= 6);
-        assert!(inner.2 >= 180 && inner.3 >= 18);
-    }
-}
+mod tests;
