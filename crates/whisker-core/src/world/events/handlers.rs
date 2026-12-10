@@ -1,0 +1,192 @@
+//! `World::handle` 的观察节拍、菜单与开箱启动事件处理器。
+
+use super::super::*;
+
+impl World {
+    pub(super) fn handle_observe(
+        &mut self,
+        now: UnixMs,
+        mono: MonoMs,
+        idle_ms: u64,
+        offset_secs: i32,
+    ) -> Vec<Effect> {
+        self.last_now = Some(now);
+        self.bump_mono(mono);
+        let dt = self
+            .last_observe
+            .map(|last| mono.0.saturating_sub(last.0))
+            .unwrap_or(0)
+            .min(5000);
+        if self.last_observe.is_none_or(|prev| mono >= prev) {
+            self.last_observe = Some(mono);
+        }
+        self.cover.tick(mono);
+        self.sync_password_cover(mono);
+        self.perception.tick(mono, now, idle_ms, &mut self.signals);
+        if self.onboard.is_some() || self.depart.is_some() {
+            self.seen = self.signals.len();
+            return self.usage_effects();
+        }
+        // 睡觉时按睡觉的速率演化数值。
+        let body = if self.behavior.current == Behavior::Sleep {
+            BodyState::Sleeping
+        } else {
+            BodyState::Awake
+        };
+        self.stats
+            .advance_adenosine(body, dt, self.behavior.adenosine_rates());
+        self.age_months = crate::stats::advance_age(self.age_months, dt);
+        let mut effects = self.usage_effects();
+        let (action_fx, flavor_cue) = self.step_actions(mono);
+        effects.extend(action_fx);
+        self.sync_facing();
+        // 捂眼期间与番茄钟专注静默态保持安静，不发随机搭话也不打断。
+        if !self.cover.is_active()
+            && !self.perception.password_focus
+            && !self.pomodoro.is_quiet_focus()
+        {
+            // 心思看一遍这一拍攒下的信号与时间，要说话就把猫叫醒。只给它没看过的那一段：
+            // 没人取信号时连来两拍现状事件，同一个信号不会被回答两遍。
+            let (day, local) = local_parts(now, offset_secs);
+            let mind_ctx = MindContext {
+                now,
+                day,
+                local,
+                presence: self.perception.presence,
+                needs: self.stats.needs(),
+            };
+            if let Some(say) = self.mind.observe(&mind_ctx, &self.signals[self.seen..]) {
+                self.wake_behavior(mono);
+                if let Some(action) = say.with {
+                    self.stats.apply(action);
+                    self.behavior.note_action(action, mono);
+                    self.apply_care_reaction(action, mono);
+                }
+                // 手动提醒的文字是主人写的，先照说。别的话内核不带，运行时拿着意图去问 mod 的 speech 钩子，
+                // 配了大模型时再由大模型接话。
+                if !say.text.is_empty() {
+                    let kind = if matches!(say.reason, Reason::Reminder { .. }) {
+                        crate::behavior::SpeechKind::AckRequired
+                    } else {
+                        crate::behavior::SpeechKind::Passive
+                    };
+                    self.say_with_kind(say.text.clone(), kind, mono, say.ms);
+                }
+                let _ = self.behavior.take_flavor_cue();
+                let mind_sound = match say.reason {
+                    Reason::Reminder { .. } | Reason::Water | Reason::WorkStreak { .. } => {
+                        Some((SoundCue::Chime, 0.75))
+                    }
+                    Reason::Morning
+                    | Reason::Returned { .. }
+                    | Reason::Resumed { .. }
+                    | Reason::Hungry
+                    | Reason::Thirsty => Some((SoundCue::Meow, 0.70)),
+                    _ => None,
+                };
+                if let Some((cue, gain)) = mind_sound
+                    && let Some(snd) = self.try_emit_sound(cue, gain, mono)
+                {
+                    effects.push(snd);
+                }
+                effects.push(Effect::Speak {
+                    text: say.text,
+                    ms: say.ms,
+                    reason: say.reason,
+                });
+            } else if let Some(cue) = flavor_cue
+                && let Some(speak) = self.try_emit_flavor(cue, mono)
+            {
+                effects.push(speak);
+            }
+        }
+        self.sync_external_gaze();
+        self.seen = self.signals.len();
+        effects
+    }
+
+    pub(super) fn handle_menu(&mut self, item: usize, now: MonoMs) -> Vec<Effect> {
+        self.bump_mono(now);
+        if item == MENU_DEBUG {
+            return vec![Effect::ShowDebug];
+        }
+        if item == MENU_REPLAY_ONBOARD {
+            if self.onboard.as_ref().is_some_and(|ob| !ob.is_replay()) {
+                return vec![];
+            }
+            return vec![Effect::ReplayOnboard];
+        }
+        if item == MENU_SETTINGS {
+            return vec![Effect::ShowSettings];
+        }
+        if item == MENU_QUIT {
+            return self.request_quit("menu", now);
+        }
+        if self.depart.is_some() || self.onboard.is_some() {
+            return vec![];
+        }
+        if let Some(action) = MENU_ACTIONS.get(item).copied() {
+            if self.cover.is_active() || self.perception.password_focus {
+                self.stats.apply(action);
+                self.behavior.note_action(action, now);
+                self.sync_password_cover(now);
+                return vec![];
+            }
+            // 被摸被喂的时候猫可能在睡，先叫醒再说；用事件带来的时刻避免气泡立刻过期。
+            self.wake_behavior(now);
+            self.behavior.note_action(action, now);
+            let mut effects = vec![self.react(action)];
+            self.apply_care_reaction(action, now);
+            let (cue, gain) = match action {
+                Action::Pet => (SoundCue::Purr, 0.70),
+                Action::Play => (SoundCue::Chirp, 0.70),
+                Action::Eat | Action::Drink | Action::Snack => (SoundCue::Meow, 0.65),
+                Action::Stretch => (SoundCue::Yawn, 0.55),
+            };
+            if let Some(snd) = self.try_emit_sound(cue, gain, now) {
+                effects.push(snd);
+            }
+            return effects;
+        }
+        vec![]
+    }
+
+    pub(super) fn handle_onboard_start(
+        &mut self,
+        act: crate::onboard::OnboardAct,
+        replay: bool,
+        name: String,
+        now: MonoMs,
+    ) -> Vec<Effect> {
+        self.bump_mono(now);
+        let was_held = self.behavior.is_held();
+        self.behavior.cancel_occlusion_in_place(now);
+        self.behavior.cancel_physical(now);
+        self.clear_support();
+        self.terrain_recheck = false;
+        self.behavior.clear_recent_surfaces();
+        let area = self.area();
+        let size = self.size;
+        let note = format!(
+            "{}\n{}",
+            self.breed.short_label(),
+            crate::stats::format_age(self.age_months)
+        );
+        let (st, pos) = OnboardState::new(act, replay, name, note, area, size, now);
+        self.pos = self.clamped(pos);
+        self.reset_motion();
+        self.onboard = Some(st);
+        self.apply_onboard_act_affect(act);
+        self.last_tick_at = None;
+        self.behavior.reset_clock();
+        self.stage_prop.clear();
+        self.rig_blender.reset();
+        self.current_rig = None;
+        let mut effects = Vec::with_capacity(2);
+        if was_held {
+            effects.push(Effect::CaptureMouse { on: false });
+        }
+        effects.push(Effect::MoveWindow { pos: self.pos });
+        effects
+    }
+}
