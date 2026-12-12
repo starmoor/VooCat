@@ -1,6 +1,13 @@
 //! 默认猫的躯干包络、关节四肢、肉垫与四节点尾巴绘制。
+//!
+//! 子模块导航：肉垫与白袜细节 `paw`，四节点尾巴采样与绘制 `tail`。
 
 use super::*;
+
+mod paw;
+mod tail;
+pub(super) use paw::draw_articulated_paw;
+pub(super) use tail::{draw_tail_rig, sample_cubic_tail};
 
 /// 统一脊椎包络躯干：根据 `pelvis`、`chest`、`torso_back_arch`、`torso_belly_drop` 与
 /// `sit_blend`/`lie_blend` 连续生成，站/坐/趴以及任意过渡中间态都有饱满流畅的轮廓。
@@ -265,170 +272,4 @@ pub(super) fn draw_raised_thigh_stripes(
             }
         }
     });
-}
-
-/// 爪尖细节：奶油色白袜 + 趾缝；若脚掌朝向镜头（高举天线腿或摊在地的另一只后爪），
-/// 画出饱满粉色掌心肉垫与四颗圆润小肉球。
-pub(super) fn draw_articulated_paw(cv: &mut Canvas, leg: &LegRig, look: &Look, t: Transform) {
-    let p = leg.paw;
-    let (ux, uy) = norm2(p[0] - leg.knee[0], p[1] - leg.knee[1]);
-    let (nx, ny) = (-uy, ux);
-
-    if leg.pad_vis > 0.15 {
-        // 脚掌朝向镜头：奶油色毛绒白爪严丝合缝收在描边内，再画粉色大肉垫 + 4 颗圆肉球
-        let raised = (leg.hip[1] - p[1]) > 40.0;
-        let r = if raised {
-            7.8 + 0.5 * leg.paw_spread
-        } else {
-            leg.width * 0.36
-        };
-        let cx = p[0] + ux * (if raised { 0.6 } else { -0.8 });
-        let cy = p[1] + uy * (if raised { 0.6 } else { -0.8 });
-        if let Some(mitten) = canvas::oval(cx - r, cy - r * 0.96, cx + r, cy + r * 0.92) {
-            cv.fill(&mitten, look.cream, t);
-        }
-
-        let alpha = (leg.pad_vis * 250.0).clamp(0.0, 255.0) as u8;
-        let pad_color = with_alpha(look.pink, alpha);
-        let pad_hi = Color::from_rgba8(255, 226, 224, (alpha as f32 * 0.6) as u8);
-        let scale = if raised { 0.92 } else { 0.68 };
-
-        // 掌心大肉垫
-        let mx = cx - ux * (1.2 * scale);
-        let my = cy - uy * (1.2 * scale);
-        if let Some(main_pad) = canvas::oval(
-            mx - 3.8 * scale,
-            my - 3.0 * scale,
-            mx + 3.8 * scale,
-            my + 3.2 * scale,
-        ) {
-            cv.fill(&main_pad, pad_color, t);
-        }
-        if let Some(hi) = PathBuilder::from_circle(mx - 1.0 * scale, my - 0.8 * scale, 1.0 * scale)
-        {
-            cv.fill(&hi, pad_hi, t);
-        }
-
-        // 四颗扇形排列的粉色小肉球（沿爪尖方向展开）
-        let beans = [
-            (-4.6, 1.8, 1.45),
-            (-1.6, 4.0, 1.65),
-            (1.6, 4.0, 1.65),
-            (4.6, 1.8, 1.45),
-        ];
-        for (lat, fwd, br) in beans {
-            let bx = cx + nx * (lat * scale) + ux * (fwd * scale);
-            let by = cy + ny * (lat * scale) + uy * (fwd * scale);
-            if let Some(bean) = PathBuilder::from_circle(bx, by, br * scale) {
-                cv.fill(&bean, pad_color, t);
-            }
-        }
-        return;
-    }
-
-    let spread = leg.paw_spread;
-    let r = leg.width * (0.38 + 0.14 * spread);
-    if let Some(mitten) = canvas::oval(p[0] - r, p[1] - r * 0.9, p[0] + r, p[1] + r * 0.72) {
-        cv.fill(&mitten, look.cream, t);
-    }
-    let mut toes = PathBuilder::new();
-    let dx = 2.6 + 2.1 * spread;
-    let splay = if spread > 0.72 { 1.6 } else { 0.0 };
-    let sides: &[f32] = if spread > 0.72 {
-        &[-1.0, 0.0, 1.0]
-    } else {
-        &[-1.0, 1.0]
-    };
-    for &side in sides {
-        let bx = p[0] + nx * side * dx;
-        let by = p[1] + ny * side * dx;
-        toes.move_to(bx - ux * 3.0, by - uy * 3.0);
-        toes.line_to(
-            bx + ux * 2.4 + nx * side * splay,
-            by + uy * 2.4 + ny * side * splay,
-        );
-    }
-    if let Some(toes) = toes.finish() {
-        cv.stroke(&toes, look.outline, 1.35, t);
-    }
-}
-
-/// 在三次贝塞尔尾巴曲线上采样位置与单位法线。
-pub(super) fn sample_cubic_tail(t: &[[f32; 2]; 4], u: f32) -> ([f32; 2], (f32, f32)) {
-    let m = 1.0 - u;
-    let m2 = m * m;
-    let u2 = u * u;
-    let x = m2 * m * t[0][0] + 3.0 * m2 * u * t[1][0] + 3.0 * m * u2 * t[2][0] + u2 * u * t[3][0];
-    let y = m2 * m * t[0][1] + 3.0 * m2 * u * t[1][1] + 3.0 * m * u2 * t[2][1] + u2 * u * t[3][1];
-    let dx = 3.0 * m2 * (t[1][0] - t[0][0])
-        + 6.0 * m * u * (t[2][0] - t[1][0])
-        + 3.0 * u2 * (t[3][0] - t[2][0]);
-    let dy = 3.0 * m2 * (t[1][1] - t[0][1])
-        + 6.0 * m * u * (t[2][1] - t[1][1])
-        + 3.0 * u2 * (t[3][1] - t[2][1]);
-    let (tx, ty) = norm2(dx, dy);
-    ([x, y], (-ty, tx))
-}
-
-/// 四节点蓬松尾巴：外轮廓描边 + 主毛色 + 尾梢深色虎斑；炸毛时变成蓬松炸刺的瓶刷尾。
-pub(super) fn draw_tail_rig(
-    cv: &mut Canvas,
-    rig: &RigPose,
-    look: &Look,
-    body_t: Transform,
-) -> Option<()> {
-    let t = rig.tail;
-    let mut tb = PathBuilder::new();
-    tb.move_to(t[0][0], t[0][1]);
-    tb.cubic_to(t[1][0], t[1][1], t[2][0], t[2][1], t[3][0], t[3][1]);
-    let tail = tb.finish()?;
-    let width = 11.8 + rig.fur_puff * 5.2;
-
-    // 炸毛瓶刷尾毛刺：沿真实贝塞尔曲线采样，先描外轮廓再与尾身无缝融合，绝不浮空穿帮
-    let mut tail_spikes: Vec<Path> = Vec::new();
-    let mut spike_alpha = 0u8;
-    if rig.fur_puff > 0.50 {
-        let u_puff = ((rig.fur_puff - 0.50) / 0.50).clamp(0.0, 1.0);
-        let spike_amp = u_puff * u_puff * (3.0 - 2.0 * u_puff);
-        let fade = (spike_amp * 3.0).clamp(0.0, 1.0);
-        if fade > 0.01 {
-            spike_alpha = (255.0 * fade) as u8;
-            let edge_col = with_alpha(look.outline, spike_alpha);
-            for (idx, u) in [0.28f32, 0.50, 0.72, 0.90].into_iter().enumerate() {
-                let (pt, (nx, ny)) = sample_cubic_tail(&t, u);
-                let (tx, ty) = (ny, -nx);
-                let reach = width * 0.48 + (7.5 + (idx % 2) as f32 * 2.0) * spike_amp;
-                for side in [-1.0f32, 1.0] {
-                    let mut sb = PathBuilder::new();
-                    sb.move_to(pt[0] - tx * 4.5, pt[1] - ty * 4.5);
-                    sb.line_to(
-                        pt[0] + nx * side * reach - tx * 2.0,
-                        pt[1] + ny * side * reach - ty * 2.0,
-                    );
-                    sb.line_to(pt[0] + tx * 4.5, pt[1] + ty * 4.5);
-                    sb.close();
-                    if let Some(sp) = sb.finish() {
-                        cv.stroke(&sp, edge_col, LINE * 1.4, body_t);
-                        tail_spikes.push(sp);
-                    }
-                }
-            }
-        }
-    }
-
-    cv.stroke(&tail, look.outline, width + 5.6, body_t);
-    let spike_fur = with_alpha(look.fur, spike_alpha);
-    for sp in &tail_spikes {
-        cv.fill(sp, spike_fur, body_t);
-    }
-    cv.stroke(&tail, look.fur, width, body_t);
-
-    let mut tip = PathBuilder::new();
-    let (mx, my) = ((t[2][0] + t[3][0]) * 0.5, (t[2][1] + t[3][1]) * 0.5);
-    tip.move_to(mx, my);
-    tip.line_to(t[3][0], t[3][1]);
-    if let Some(tip) = tip.finish() {
-        cv.stroke(&tip, coat::tail_tip_color(look), width - 0.3, body_t);
-    }
-    Some(())
 }
