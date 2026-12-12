@@ -1,7 +1,6 @@
 //! Windows 字体注册表扫描、系统字体目录规范化校验与族名匹配打分辅助。
 
 use std::{
-    collections::HashMap,
     env,
     ffi::OsString,
     fs,
@@ -9,16 +8,16 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use windows::Win32::Foundation::{ERROR_MORE_DATA, HWND, LPARAM};
-use windows::Win32::Graphics::Gdi::{
-    DEFAULT_CHARSET, EnumFontFamiliesExW, GetDC, LOGFONTW, ReleaseDC, TEXTMETRICW,
-};
+use windows::Win32::Foundation::ERROR_MORE_DATA;
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_READ, REG_EXPAND_SZ, REG_SZ, REG_VALUE_TYPE,
     RegCloseKey, RegEnumValueW, RegOpenKeyExW,
 };
 use windows::Win32::System::SystemInformation::GetSystemWindowsDirectoryW;
 use windows::core::{PCWSTR, PWSTR, w};
+
+mod gdi;
+pub(super) use gdi::{enum_installed_families, pick_newly_registered_face, resolve_gdi_face};
 
 const FONTS_REG_KEY: PCWSTR = w!("SOFTWARE\\Microsoft\\Windows NT\\CurrentVersion\\Fonts");
 
@@ -307,159 +306,5 @@ pub(super) fn synthetic_embolden(weight: u16, exact_matched: bool) -> f32 {
     }
 }
 
-/// 枚举当前 GDI 可见字体族名，键为 ASCII 小写名，值为原始族名。
-pub(super) fn enum_installed_families() -> HashMap<String, String> {
-    let mut out: HashMap<String, String> = HashMap::new();
-    // SAFETY: `GetDC(None)` 返回屏幕 DC，回调仅同步写入栈上 `out`，随后成对 `ReleaseDC`。
-    unsafe {
-        let hdc = GetDC(Some(HWND::default()));
-        if !hdc.is_invalid() {
-            let lf = LOGFONTW {
-                lfCharSet: DEFAULT_CHARSET,
-                ..Default::default()
-            };
-            let ptr = (&mut out as *mut HashMap<String, String>) as isize;
-            let _ = EnumFontFamiliesExW(hdc, &lf, Some(enum_font_cb), LPARAM(ptr), 0);
-            let _ = ReleaseDC(Some(HWND::default()), hdc);
-        }
-    }
-    out
-}
-
-pub(super) fn resolve_gdi_face(installed: &HashMap<String, String>, face: &str) -> Option<String> {
-    let key = face.to_ascii_lowercase();
-    if let Some(exact) = installed.get(&key) {
-        return Some(exact.clone());
-    }
-    let trimmed = key.trim_start_matches('.');
-    if trimmed != key
-        && let Some(exact) = installed.get(trimmed)
-    {
-        return Some(exact.clone());
-    }
-    installed
-        .iter()
-        .find(|(k, _)| k.starts_with(&key) || k.trim_start_matches('.') == trimmed)
-        .map(|(_, v)| v.clone())
-}
-
-unsafe extern "system" fn enum_font_cb(
-    lpelfe: *const LOGFONTW,
-    _lpntme: *const TEXTMETRICW,
-    _font_type: u32,
-    lparam: LPARAM,
-) -> i32 {
-    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        if lpelfe.is_null() || lparam.0 == 0 {
-            return 1;
-        }
-        // SAFETY: `EnumFontFamiliesExW` 保证 `lpelfe` 有效，且 `lparam` 指向同步调用栈上的 `HashMap`。
-        let lf = unsafe { &*lpelfe };
-        // SAFETY: 回调期间独占访问调用栈上的 `HashMap`。
-        let out = unsafe { &mut *(lparam.0 as *mut HashMap<String, String>) };
-        let len = lf
-            .lfFaceName
-            .iter()
-            .position(|&c| c == 0)
-            .unwrap_or(lf.lfFaceName.len());
-        let name = String::from_utf16_lossy(&lf.lfFaceName[..len]);
-        if !name.is_empty() && !name.starts_with('@') {
-            out.entry(name.to_ascii_lowercase()).or_insert(name);
-        }
-        1
-    }))
-    .unwrap_or(0)
-}
-
-/// 从 `AddFontResourceExW` 新增的 GDI 族名里挑出最适合的简体/主族名（用于中文系统本地化名称兜底）。
-pub(super) fn pick_newly_registered_face(
-    before: &HashMap<String, String>,
-    after: &HashMap<String, String>,
-) -> Option<String> {
-    after
-        .iter()
-        .filter(|(k, _)| !before.contains_key(*k))
-        .max_by_key(|(low, raw)| {
-            let mut score = 0i32;
-            if raw.starts_with('.') {
-                score -= 200;
-            }
-            if low.contains(" sc") || raw.ends_with("-简") || raw.contains("简体") {
-                score += 100;
-            }
-            if raw.ends_with("-繁") || low.contains(" tc") || low.contains(" hk") {
-                score -= 60;
-            }
-            (score, std::cmp::Reverse(raw.len()))
-        })
-        .map(|(_, raw)| raw.clone())
-}
-
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn score_prefers_requested_weight_and_matches_ttc_compound() {
-        let regular =
-            score_font_name_for_weight("noto sans sc", "Noto Sans SC Regular (TrueType)", 400)
-                .unwrap();
-        let bold_for_reg =
-            score_font_name_for_weight("noto sans sc", "Noto Sans SC Bold (TrueType)", 400)
-                .unwrap();
-        let bold_for_bold =
-            score_font_name_for_weight("noto sans sc", "Noto Sans SC Bold (TrueType)", 700)
-                .unwrap();
-        let reg_for_bold =
-            score_font_name_for_weight("noto sans sc", "Noto Sans SC Regular (TrueType)", 700)
-                .unwrap();
-        assert!(regular.0 > bold_for_reg.0 && regular.1);
-        assert!(bold_for_bold.0 > reg_for_bold.0 && bold_for_bold.1 && !reg_for_bold.1);
-
-        let msyh_light = score_font_name_for_weight(
-            "microsoft yahei ui",
-            "Microsoft YaHei Light & Microsoft YaHei UI Light (TrueType)",
-            300,
-        )
-        .unwrap();
-        let msyh_bold = score_font_name_for_weight(
-            "microsoft yahei ui",
-            "Microsoft YaHei Bold & Microsoft YaHei UI Bold (TrueType)",
-            700,
-        )
-        .unwrap();
-        assert_eq!(msyh_light, (100, true));
-        assert_eq!(msyh_bold, (100, true));
-
-        let deng_bold =
-            score_font_name_for_weight("dengxian", "DengXian Bold (TrueType)", 700).unwrap();
-        assert_eq!(deng_bold, (100, true));
-
-        assert!(
-            score_font_name_for_weight("noto sans sc", "Noto Sans SCExtra (TrueType)", 400)
-                .is_none()
-        );
-    }
-
-    #[test]
-    fn supported_ext_filters_non_fonts() {
-        assert!(is_supported_font_ext(Path::new("MiSans.TTF")));
-        assert!(is_supported_font_ext(Path::new("NotoSansCJK.ttc")));
-        assert!(is_supported_font_ext(Path::new("IBMPlex.otf")));
-        assert!(!is_supported_font_ext(Path::new("readme.txt")));
-    }
-
-    #[test]
-    fn pick_newly_registered_face_prefers_sc_over_tc_and_dot_names() {
-        let mut before = std::collections::HashMap::new();
-        before.insert("microsoft yahei ui".into(), "Microsoft YaHei UI".into());
-        let mut after = before.clone();
-        after.insert(".sf ns".into(), ".SF NS".into());
-        after.insert("苹方-繁".into(), "苹方-繁".into());
-        after.insert("苹方-简".into(), "苹方-简".into());
-        assert_eq!(
-            pick_newly_registered_face(&before, &after).as_deref(),
-            Some("苹方-简")
-        );
-    }
-}
+mod tests;
