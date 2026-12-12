@@ -3,31 +3,25 @@
 
 use std::mem::size_of;
 
-use whisker_render::ui::{
-    colorref,
-    controls::{SegmentedState, render_segmented_frame},
-};
-use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::{
-    BeginPaint, DT_CENTER, DT_END_ELLIPSIS, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DrawTextW,
-    EndPaint, HBRUSH, HFONT, HGDIOBJ, InvalidateRect, PAINTSTRUCT, SelectObject, SetBkMode,
-    SetTextColor, TRANSPARENT,
-};
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{HBRUSH, HFONT, InvalidateRect};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetCapture, IsWindowEnabled, ReleaseCapture, SetCapture, SetFocus, TME_LEAVE, TRACKMOUSEEVENT,
-    TrackMouseEvent, VK_DOWN, VK_END, VK_HOME, VK_LEFT, VK_RIGHT, VK_UP,
+    GetCapture, ReleaseCapture, SetCapture, SetFocus, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
+    VK_DOWN, VK_END, VK_HOME, VK_LEFT, VK_RIGHT, VK_UP,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    CB_GETCURSEL, CB_SETCURSEL, CBN_SELCHANGE, CreateWindowExW, DLGC_WANTARROWS, DefWindowProcW,
-    GWLP_USERDATA, GetClientRect, GetDlgCtrlID, GetParent, GetWindowLongPtrW, HMENU, SendMessageW,
-    SetWindowLongPtrW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CAPTURECHANGED, WM_COMMAND, WM_ENABLE,
-    WM_ERASEBKGND, WM_GETDLGCODE, WM_KEYDOWN, WM_KILLFOCUS, WM_LBUTTONDOWN, WM_LBUTTONUP,
-    WM_MOUSEMOVE, WM_NCDESTROY, WM_PAINT, WM_SETFOCUS, WNDCLASS_STYLES, WS_CHILD, WS_TABSTOP,
-    WS_VISIBLE,
+    CB_GETCURSEL, CB_SETCURSEL, CreateWindowExW, DLGC_WANTARROWS, DefWindowProcW, GWLP_USERDATA,
+    GetClientRect, GetWindowLongPtrW, HMENU, SendMessageW, SetWindowLongPtrW, WINDOW_EX_STYLE,
+    WINDOW_STYLE, WM_CAPTURECHANGED, WM_ENABLE, WM_ERASEBKGND, WM_GETDLGCODE, WM_KEYDOWN,
+    WM_KILLFOCUS, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEMOVE, WM_NCDESTROY, WM_PAINT, WM_SETFOCUS,
+    WNDCLASS_STYLES, WS_CHILD, WS_TABSTOP, WS_VISIBLE,
 };
 use windows::core::{PCWSTR, w};
 
-use super::{SurfaceRole, WM_MOUSELEAVE_MSG, blit_frame, dpi_scale, scale_dpi, theme};
+use super::{SurfaceRole, WM_MOUSELEAVE_MSG, dpi_scale, scale_dpi};
+
+mod paint;
+use paint::{hit_index, notify_change, paint};
 
 pub(crate) const CLASS_NAME_STR: &str = "VooCatSegmented";
 const CLASS_NAME: PCWSTR = w!("VooCatSegmented");
@@ -133,105 +127,6 @@ pub(crate) unsafe fn update_style(hwnd: HWND, fonts: (HFONT, HFONT), dpi: i32) {
             st.dpi = dpi.max(96);
             let _ = InvalidateRect(Some(hwnd), None, false);
         }
-    }
-}
-
-fn hit_index(x: i32, width: i32, scale: f32, count: usize) -> Option<usize> {
-    if count == 0 || width <= 0 {
-        return None;
-    }
-    let pad = 2.5 * scale;
-    let inner = (width as f32 - pad * 2.0).max(1.0);
-    let rel = x as f32 - pad;
-    if rel < 0.0 || rel >= inner {
-        return None;
-    }
-    Some(((rel / (inner / count as f32)) as usize).min(count - 1))
-}
-
-unsafe fn notify_change(hwnd: HWND) {
-    let Ok(parent) = (unsafe { GetParent(hwnd) }) else {
-        return;
-    };
-    let id = unsafe { GetDlgCtrlID(hwnd) } as usize & 0xFFFF;
-    let wp = WPARAM(((CBN_SELCHANGE as usize) << 16) | id);
-    unsafe {
-        SendMessageW(parent, WM_COMMAND, Some(wp), Some(LPARAM(hwnd.0 as isize)));
-    }
-}
-
-unsafe fn paint(hwnd: HWND, st: &SegState) {
-    let mut ps = PAINTSTRUCT::default();
-    let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
-    if !hdc.is_invalid() {
-        let mut rc = RECT::default();
-        if unsafe { GetClientRect(hwnd, &mut rc).is_ok() } {
-            let pw = rc.right.saturating_sub(rc.left).max(0) as u32;
-            let ph = rc.bottom.saturating_sub(rc.top).max(0) as u32;
-            let scale = dpi_scale(st.dpi);
-            let disabled = unsafe { !IsWindowEnabled(hwnd).as_bool() };
-            let count = st.labels.len().max(1);
-            let render_state = SegmentedState {
-                count,
-                selected: st.selected.min(count - 1),
-                hovered: st.hovered,
-                pressed: st.pressed,
-                focused: st.focused,
-                disabled,
-            };
-            let t = theme::current();
-            let bg_rgba = st.bg.color(t);
-            if let Some(frame) = render_segmented_frame(pw, ph, scale, bg_rgba, t, render_state) {
-                unsafe { blit_frame(hdc, 0, 0, &frame) };
-            }
-            let pad = 2.5 * scale;
-            let inner_w = (pw as f32 - pad * 2.0).max(1.0);
-            let seg_w = inner_w / count as f32;
-            let fg = if disabled {
-                t.text_disabled
-            } else {
-                t.text_primary
-            };
-            unsafe {
-                SetBkMode(hdc, TRANSPARENT);
-                SetTextColor(hdc, COLORREF(colorref(fg)));
-            }
-            let mut prev_font = HGDIOBJ::default();
-            for (i, label) in st.labels.iter().enumerate() {
-                let font = if i == render_state.selected {
-                    st.font_selected
-                } else {
-                    st.font_normal
-                };
-                if !font.is_invalid() {
-                    let old = unsafe { SelectObject(hdc, HGDIOBJ(font.0)) };
-                    if prev_font.is_invalid() {
-                        prev_font = old;
-                    }
-                }
-                let mut seg_rc = RECT {
-                    left: (pad + seg_w * i as f32).round() as i32 + scale_dpi(4, st.dpi),
-                    top: 0,
-                    right: (pad + seg_w * (i + 1) as f32).round() as i32 - scale_dpi(4, st.dpi),
-                    bottom: ph as i32,
-                };
-                let mut wide: Vec<u16> = label.encode_utf16().collect();
-                unsafe {
-                    let _ = DrawTextW(
-                        hdc,
-                        &mut wide,
-                        &mut seg_rc,
-                        DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS,
-                    );
-                }
-            }
-            if !prev_font.is_invalid() {
-                unsafe { SelectObject(hdc, prev_font) };
-            }
-        }
-    }
-    unsafe {
-        let _ = EndPaint(hwnd, &ps);
     }
 }
 
