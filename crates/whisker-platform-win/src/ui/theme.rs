@@ -11,14 +11,13 @@ use whisker_render::{
     frame::Frame,
     ui::{Theme, colorref, menu::blur_backdrop},
 };
-use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Dwm::{
     DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE,
     DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
-    ClientToScreen, HBRUSH, HFONT, RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME, RDW_INVALIDATE,
-    RedrawWindow,
+    ClientToScreen, HBRUSH, RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME, RDW_INVALIDATE, RedrawWindow,
 };
 use windows::Win32::System::Registry::{
     HKEY, HKEY_CURRENT_USER, KEY_READ, REG_DWORD, REG_VALUE_TYPE, RegCloseKey, RegOpenKeyExW,
@@ -27,12 +26,12 @@ use windows::Win32::System::Registry::{
 use windows::Win32::UI::Controls::{COMBOBOXINFO, GetComboBoxInfo, SetWindowTheme};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, GWL_STYLE, GetClassNameW, GetClientRect, GetWindowLongPtrW, SWP_FRAMECHANGED,
-    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SetWindowPos, WM_GETFONT,
-    WM_SETFONT, WS_VSCROLL,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos, WS_VSCROLL,
 };
 use windows::core::{BOOL, PCWSTR, w};
 
-use super::segmented;
+mod fonts;
+pub(crate) use fonts::apply_fonts_to_tree;
 
 /// 自绘控件所在面板语义底色（绘制时按当前浅/深主题解析）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -314,63 +313,6 @@ pub(crate) unsafe fn redraw_window_tree(hwnd: HWND) {
     }
 }
 
-struct FontSwap {
-    old: [HFONT; 4],
-    new: [HFONT; 4],
-    dpi: i32,
-}
-
-/// 将子控件树中引用 `old` 槽位的 `HFONT` 替换为对应 `new` 槽位（调用方须在之后再释放旧 `UiFonts`）。
-pub(crate) unsafe fn apply_fonts_to_tree(root: HWND, old: [HFONT; 4], new: [HFONT; 4], dpi: i32) {
-    if root.is_invalid() {
-        return;
-    }
-    let swap = FontSwap { old, new, dpi };
-    let ptr = (&swap as *const FontSwap) as isize;
-    // SAFETY: 回调捕获 panic，且 `swap` 在同步枚举期间保持有效。
-    unsafe {
-        let _ = EnumChildWindows(Some(root), Some(apply_font_cb), LPARAM(ptr));
-    }
-}
-
-unsafe extern "system" fn apply_font_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
-    if lparam.0 == 0 {
-        return BOOL(1);
-    }
-    let _ = std::panic::catch_unwind(|| unsafe {
-        let swap = &*(lparam.0 as *const FontSwap);
-        let mut buf = [0u16; 48];
-        let len = GetClassNameW(hwnd, &mut buf).max(0) as usize;
-        if len == segmented::CLASS_NAME_STR.len()
-            && buf[..len]
-                .iter()
-                .zip(segmented::CLASS_NAME_STR.bytes())
-                .all(|(&u, b)| u == u16::from(b))
-        {
-            segmented::update_style(hwnd, (swap.new[0], swap.new[1]), swap.dpi);
-            return;
-        }
-        let cur = SendMessageW(hwnd, WM_GETFONT, None, None).0 as isize;
-        if cur != 0
-            && let Some(idx) = swap
-                .old
-                .iter()
-                .position(|f| !f.is_invalid() && f.0 as isize == cur)
-        {
-            let next = swap.new[idx];
-            if !next.is_invalid() {
-                SendMessageW(
-                    hwnd,
-                    WM_SETFONT,
-                    Some(WPARAM(next.0 as usize)),
-                    Some(LPARAM(0)),
-                );
-            }
-        }
-    });
-    BOOL(1)
-}
-
 /// 统一处理 `WM_CTLCOLORBTN`：按自绘控件绑定的父表面角色返回精确底色画刷，避免系统默认灰底闪烁外直角。
 pub(crate) unsafe fn ctlcolor_btn(
     ctrl: HWND,
@@ -382,84 +324,4 @@ pub(crate) unsafe fn ctlcolor_btn(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::SurfaceRole;
-    use whisker_render::ui::{
-        CardSpec, SEQUOIA, SEQUOIA_DARK,
-        controls::{
-            ButtonKind, ControlState, SegmentedState, ToggleAlign, render_button_frame,
-            render_checkbox_frame, render_segmented_frame, render_toggle_frame,
-        },
-    };
-
-    #[test]
-    fn surface_role_resolves_card_vs_window_and_matches_control_corners() {
-        let cards = [CardSpec::new(16.0, 30.0, 516.0, 134.0)];
-        assert_eq!(
-            SurfaceRole::for_rect(30.0, 40.0, 136.0, 26.0, &cards),
-            SurfaceRole::Card
-        );
-        assert_eq!(
-            SurfaceRole::for_rect(452.0, 750.0, 80.0, 28.0, &cards),
-            SurfaceRole::Window
-        );
-        for t in [&SEQUOIA, &SEQUOIA_DARK] {
-            for role in [SurfaceRole::Card, SurfaceRole::Window] {
-                let bg = role.color(t);
-                for (pw, ph, scale) in [(84u32, 28u32, 1.0f32), (126, 42, 1.5)] {
-                    for kind in [
-                        ButtonKind::Primary,
-                        ButtonKind::Secondary,
-                        ButtonKind::Destructive,
-                    ] {
-                        let f = render_button_frame(
-                            pw,
-                            ph,
-                            scale,
-                            bg,
-                            t,
-                            kind,
-                            ControlState::default(),
-                        )
-                        .expect("button frame");
-                        assert_eq!(&f.rgba[0..4], &bg);
-                        assert_eq!(&f.rgba[((pw - 1) as usize * 4)..][..4], &bg);
-                        assert_eq!(&f.rgba[((ph - 1) as usize * pw as usize * 4)..][..4], &bg);
-                    }
-                    let tog = render_toggle_frame(
-                        pw,
-                        ph,
-                        scale,
-                        bg,
-                        t,
-                        ToggleAlign::Right,
-                        ControlState::default(),
-                    )
-                    .expect("toggle frame");
-                    assert_eq!(&tog.rgba[0..4], &bg);
-                    let chk = render_checkbox_frame(pw, ph, scale, bg, t, ControlState::default())
-                        .expect("checkbox frame");
-                    assert_eq!(&chk.rgba[0..4], &bg);
-                    let seg = render_segmented_frame(
-                        pw * 2,
-                        ph,
-                        scale,
-                        bg,
-                        t,
-                        SegmentedState {
-                            count: 3,
-                            selected: 0,
-                            hovered: None,
-                            pressed: None,
-                            focused: false,
-                            disabled: false,
-                        },
-                    )
-                    .expect("segmented frame");
-                    assert_eq!(&seg.rgba[0..4], &bg);
-                    assert_eq!(&seg.rgba[((pw * 2 - 1) as usize * 4)..][..4], &bg);
-                }
-            }
-        }
-    }
-}
+mod tests;

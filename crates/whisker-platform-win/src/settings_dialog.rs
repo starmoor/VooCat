@@ -1,5 +1,5 @@
 //! 原生 Win32 设置面板：macOS 15 分组卡片风格，不嵌 WebView、不开端口，支持 Per-Monitor DPI。
-//! 子模块导航：控件布局与重排 `controls`、事件处理与重绘 `handlers`、实例管理交互 `instances`、多模式定时提醒 `reminders`。
+//! 子模块导航：控件布局与重排 `controls`、事件处理与重绘 `handlers`、实例管理交互 `instances`、多模式定时提醒 `reminders`、保存与归一化 `save`。
 
 use std::{
     cell::RefCell,
@@ -19,7 +19,7 @@ use crate::{
     to_io, to_wide,
     ui::{
         UiBrushes, UiFonts, apply_fonts_to_tree, apply_window_chrome, center_in_work,
-        cursor_dpi_and_work, init_common_controls, outer_size_for_client, segmented, theme,
+        cursor_dpi_and_work, init_common_controls, outer_size_for_client, theme,
     },
 };
 
@@ -27,8 +27,11 @@ mod controls;
 mod handlers;
 mod instances;
 mod reminders;
+mod save;
 use controls::{CLIENT_H, CLIENT_W, populate_controls};
 use handlers::{dialog_proc, is_checked, read_text};
+use save::handle_save;
+pub(super) use save::{provider_index, same_data_dir};
 
 const DIALOG_CLASS: &str = "VooCatSettingsDialog";
 const WIN_STYLE: WINDOW_STYLE =
@@ -314,126 +317,6 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
     }
 }
 
-unsafe fn handle_save(hwnd: HWND) {
-    let llm_enabled = unsafe { is_checked(hwnd, ID_LLM_ENABLED) };
-    let provider_idx = unsafe { GetDlgItem(Some(hwnd), ID_LLM_PROVIDER) }
-        .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
-        .unwrap_or(0);
-    let llm_model = unsafe { read_text(hwnd, ID_LLM_MODEL) };
-    let llm_base_url = unsafe { read_text(hwnd, ID_LLM_BASE_URL) };
-    let key = unsafe { read_text(hwnd, ID_LLM_KEY) };
-    let llm_api_key = (!key.is_empty()).then_some(key);
-    let volume = unsafe { read_text(hwnd, ID_VOLUME) }
-        .parse::<u16>()
-        .unwrap_or(80)
-        .min(100) as u8;
-    let muted = unsafe { is_checked(hwnd, ID_MUTED) };
-    let autostart = unsafe { is_checked(hwnd, ID_AUTOSTART) };
-    let do_not_disturb = unsafe { is_checked(hwnd, ID_DND) };
-    let wander_idx = unsafe { GetDlgItem(Some(hwnd), ID_WANDER) }
-        .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
-        .unwrap_or(1);
-    let wander = match wander_idx {
-        0 => WanderFrequency::Off,
-        2 => WanderFrequency::Normal,
-        _ => WanderFrequency::Rare,
-    };
-    let shadow_idx = unsafe { GetDlgItem(Some(hwnd), ID_SHADOW_STYLE) }
-        .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
-        .unwrap_or(0);
-    let shadow_style = if shadow_idx == 1 {
-        whisker_platform::settings::ShadowStyleSetting::NeutralHalo
-    } else {
-        whisker_platform::settings::ShadowStyleSetting::Dark
-    };
-    let _ = with_active(|state| {
-        let baseline = state
-            .initial_pending_data_dir
-            .as_deref()
-            .unwrap_or(&state.current_data_dir);
-        let data_dir = if !state.data_dir_overridden && state.data_dir_writable {
-            state
-                .pending_data_dir
-                .take()
-                .filter(|p| !p.trim().is_empty() && !same_data_dir(p, baseline))
-        } else {
-            None
-        };
-        let llm_provider = resolve_provider(provider_idx, &state.initial_llm_provider);
-        let add_reminders = std::mem::take(&mut state.reminders)
-            .into_iter()
-            .filter_map(|item| match item {
-                ReminderSlot::Added(rem) => Some(rem),
-                ReminderSlot::Existing(_) => None,
-            })
-            .collect();
-        state.saved = Some(SettingsPatch {
-            llm_enabled,
-            llm_provider,
-            llm_model,
-            llm_base_url,
-            llm_api_key,
-            volume,
-            muted,
-            autostart,
-            wander,
-            do_not_disturb,
-            gaze_mode: state.gaze_mode,
-            shadow_style,
-            data_dir,
-            add_reminders,
-            remove_reminder_ids: std::mem::take(&mut state.remove_reminder_ids),
-            start_new_instance: state.start_new_instance,
-            stop_instance_ids: std::mem::take(&mut state.stop_instance_ids),
-        });
-        state.done = true;
-    });
-}
-
-pub(super) fn provider_index(provider: &str) -> usize {
-    if provider.eq_ignore_ascii_case("glm") {
-        0
-    } else if provider.eq_ignore_ascii_case("deepseek") {
-        1
-    } else {
-        2
-    }
-}
-
-fn resolve_provider(idx: usize, initial: &str) -> String {
-    match idx {
-        0 => "glm".to_string(),
-        1 => "deepseek".to_string(),
-        _ => {
-            let trimmed = initial.trim();
-            if !trimmed.is_empty()
-                && !trimmed.eq_ignore_ascii_case("glm")
-                && !trimmed.eq_ignore_ascii_case("deepseek")
-            {
-                trimmed.to_string()
-            } else {
-                "custom".to_string()
-            }
-        }
-    }
-}
-
-fn normalize_data_dir(s: &str) -> String {
-    let mut out = s.trim().replace('/', "\\");
-    while out.len() > 1 && out.ends_with('\\') {
-        let b = out.as_bytes();
-        if b.len() == 3 && b[0].is_ascii_alphabetic() && b[1] == b':' {
-            break;
-        }
-        out.pop();
-    }
-    out
-}
-
-pub(super) fn same_data_dir(a: &str, b: &str) -> bool {
-    normalize_data_dir(a).eq_ignore_ascii_case(&normalize_data_dir(b))
-}
-
 unsafe fn register_class(class: &[u16], inst: HINSTANCE) -> io::Result<()> {
     unsafe {
         crate::register_window_class(
@@ -443,32 +326,5 @@ unsafe fn register_class(class: &[u16], inst: HINSTANCE) -> io::Result<()> {
             Some(dialog_proc),
             HBRUSH::default(),
         )
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{provider_index, resolve_provider, same_data_dir};
-
-    #[test]
-    fn same_data_dir_normalizes_slashes_case_and_drive_root() {
-        assert!(same_data_dir(r" C:\Data\VooCat\ ", "c:/data/voocat"));
-        assert!(same_data_dir(r"C:\\", r"c:/"));
-        assert!(same_data_dir(r"D:\", r"d:\"));
-        assert!(!same_data_dir(r"C:\", r"C:\a"));
-        assert!(!same_data_dir(r"C:\a", r"D:\a"));
-    }
-
-    #[test]
-    fn provider_roundtrip_preserves_custom_and_unknown() {
-        assert_eq!(provider_index("glm"), 0);
-        assert_eq!(provider_index("DeepSeek"), 1);
-        assert_eq!(provider_index("custom"), 2);
-        assert_eq!(provider_index("openai-compat"), 2);
-        assert_eq!(resolve_provider(2, "custom"), "custom");
-        assert_eq!(resolve_provider(2, "openai-compat"), "openai-compat");
-        assert_eq!(resolve_provider(2, "glm"), "custom");
-        assert_eq!(resolve_provider(0, "custom"), "glm");
-        assert_eq!(resolve_provider(1, "custom"), "deepseek");
     }
 }
