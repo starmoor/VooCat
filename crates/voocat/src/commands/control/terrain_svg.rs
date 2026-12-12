@@ -4,14 +4,15 @@ use std::io;
 
 use serde_json::Value;
 use whisker_core::{
-    apps::Category,
-    geom::{Point, Rect, floor_y, safe_scale},
-    perceive::WindowInfo,
+    geom::{Point, Rect, floor_y},
     terrain::{
         MIN_STEP_HEIGHT, SurfaceId, TerrainMap, foot_off_y, scale_px, windows_before_backdrop,
     },
     time::MonoMs,
 };
+
+mod fixture;
+use fixture::parse_fixture;
 
 const DEFAULT_WORK: Rect = Rect::new(0, 0, 1920, 1040);
 const DEFAULT_WIN_W: i32 = 192;
@@ -67,117 +68,6 @@ fn fmt_num(v: f64) -> io::Result<String> {
     } else {
         Ok(format!("{rounded:.2}"))
     }
-}
-
-fn parse_rect_obj(val: &Value, label: &str) -> io::Result<Rect> {
-    let obj = val
-        .as_object()
-        .ok_or_else(|| crate::cli::usage(format!("{label} 必须是含 x/y/w/h 的对象")))?;
-    let get_i32 = |k: &str| -> io::Result<i32> {
-        obj.get(k)
-            .and_then(Value::as_i64)
-            .and_then(|n| i32::try_from(n).ok())
-            .ok_or_else(|| crate::cli::usage(format!("{label}.{k} 必须是合法整数")))
-    };
-    let (x, y, w, h) = (get_i32("x")?, get_i32("y")?, get_i32("w")?, get_i32("h")?);
-    if w <= 0 || h <= 0 {
-        return Err(crate::cli::usage(format!("{label} 宽高必须为正整数")));
-    }
-    Ok(Rect::new(x, y, w, h))
-}
-
-fn parse_category(val: Option<&Value>) -> Category {
-    match val.and_then(Value::as_str).unwrap_or("") {
-        "工作" | "work" | "Work" => Category::Work,
-        "聊天" | "chat" | "Chat" | "comms" | "Comms" => Category::Comms,
-        "影音" | "media" | "Media" => Category::Media,
-        "浏览" | "browser" | "Browser" => Category::Browser,
-        _ => Category::Other,
-    }
-}
-
-fn parse_window_entry(val: &Value, idx: usize) -> io::Result<WindowInfo> {
-    let obj = val
-        .as_object()
-        .ok_or_else(|| crate::cli::usage(format!("windows[{idx}] 必须是 JSON 对象")))?;
-    let id = obj
-        .get("id")
-        .and_then(Value::as_u64)
-        .filter(|&n| n > 0)
-        .ok_or_else(|| crate::cli::usage(format!("windows[{idx}].id 必须是正整数")))?;
-    let pid = obj
-        .get("pid")
-        .and_then(Value::as_u64)
-        .and_then(|n| u32::try_from(n).ok())
-        .unwrap_or(1);
-    let rect = match obj.get("rect") {
-        Some(r) => parse_rect_obj(r, &format!("windows[{idx}].rect"))?,
-        None => parse_rect_obj(val, &format!("windows[{idx}]"))?,
-    };
-    let minimized = obj
-        .get("minimized")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
-    let fullscreen = !minimized
-        && obj
-            .get("fullscreen")
-            .and_then(Value::as_bool)
-            .unwrap_or(false);
-    Ok(WindowInfo {
-        id,
-        pid,
-        rect,
-        // 严格丢弃任何可能传入的标题/可执行名，SVG 诊断图仅含脱敏几何。
-        title: String::new(),
-        app: String::new(),
-        category: parse_category(obj.get("category")),
-        minimized,
-        fullscreen,
-    })
-}
-
-fn parse_fixture(parsed: &Value) -> io::Result<(Rect, f32, Vec<WindowInfo>, Option<String>)> {
-    if let Some(arr) = parsed.as_array() {
-        let mut wins = Vec::with_capacity(arr.len());
-        for (i, item) in arr.iter().enumerate() {
-            wins.push(parse_window_entry(item, i)?);
-        }
-        return Ok((DEFAULT_WORK, 1.0, wins, None));
-    }
-    let obj = parsed.as_object().ok_or_else(|| {
-        crate::cli::usage("fixture 必须是窗口数组或 dump-terrain 快照对象".into())
-    })?;
-    let scale = match obj.get("scale") {
-        None => 1.0,
-        Some(v) => {
-            let s = v
-                .as_f64()
-                .ok_or_else(|| crate::cli::usage("fixture.scale 必须是数值".into()))?;
-            if !s.is_finite() || s <= 0.0 || s > 8.0 {
-                return Err(crate::cli::usage(format!(
-                    "fixture.scale 超出有效范围：{s}"
-                )));
-            }
-            safe_scale(s as f32)
-        }
-    };
-    let work = match obj.get("work") {
-        Some(v) => parse_rect_obj(v, "fixture.work")?,
-        None => DEFAULT_WORK,
-    };
-    let arr = obj
-        .get("windows")
-        .and_then(Value::as_array)
-        .ok_or_else(|| crate::cli::usage("fixture 缺少 windows 数组".into()))?;
-    let mut wins = Vec::with_capacity(arr.len());
-    for (i, item) in arr.iter().enumerate() {
-        wins.push(parse_window_entry(item, i)?);
-    }
-    let source = obj
-        .get("source")
-        .and_then(Value::as_str)
-        .map(ToOwned::to_owned);
-    Ok((work, scale, wins, source))
 }
 
 /// 将 `dump-terrain` 或 `sim-windows` JSON fixture 渲染为零依赖静态 SVG 地形诊断图。
@@ -375,78 +265,4 @@ pub(super) fn render_fixture_svg(parsed: &Value) -> io::Result<SvgSummary> {
 }
 
 #[cfg(test)]
-mod tests {
-    use serde_json::json;
-
-    use super::*;
-
-    #[test]
-    fn empty_desktop_renders_valid_svg_with_required_layers() {
-        let fixture = json!({
-            "schema_version": 1,
-            "source": "live",
-            "scale": 1.0,
-            "work": {"x": 0, "y": 0, "w": 1920, "h": 1040},
-            "windows": []
-        });
-        let res = render_fixture_svg(&fixture).unwrap();
-        assert_eq!(res.windows, 0);
-        assert_eq!(res.occluders, 0);
-        assert_eq!(res.platforms, 1);
-        assert!(res.svg.starts_with("<svg "), "{}", res.svg);
-        assert!(res.svg.trim_end().ends_with("</svg>"));
-        for marker in [
-            r#"id="area""#,
-            r#"id="bottom-limit""#,
-            r#"id="occluders""#,
-            r#"id="raw""#,
-            r#"id="safe""#,
-            "work_floor:0",
-            "min_jump_y=",
-        ] {
-            assert!(res.svg.contains(marker), "缺少 {marker}：{}", res.svg);
-        }
-        assert!(!res.svg.contains("NaN") && !res.svg.contains("inf"));
-    }
-
-    #[test]
-    fn multi_window_occlusion_and_bottom_limit_render_cleanly() {
-        let fixture = json!({
-            "scale": 1.0,
-            "work": {"x": 0, "y": 0, "w": 1920, "h": 1040},
-            "windows": [
-                {"id": 10, "pid": 1, "rect": {"x": 600, "y": 500, "w": 220, "h": 400}, "title": "SECRET_TITLE", "app": "secret.exe"},
-                {"id": 11, "pid": 2, "rect": {"x": 300, "y": 560, "w": 900, "h": 400}},
-                {"id": 12, "pid": 3, "rect": {"x": 100, "y": 1030, "w": 400, "h": 200}}
-            ]
-        });
-        let res = render_fixture_svg(&fixture).unwrap();
-        assert_eq!(res.windows, 3);
-        assert_eq!(res.occluders, 3);
-        assert!(res.platforms >= 3, "{}", res.svg);
-        assert!(res.svg.contains("win:10#0"));
-        assert!(res.svg.contains("win:11#0"));
-        assert!(res.svg.contains("bottom-limit"));
-        assert!(!res.svg.contains("SECRET_TITLE"));
-        assert!(!res.svg.contains("secret.exe"));
-    }
-
-    #[test]
-    fn xml_escaping_and_invalid_inputs_are_handled() {
-        let fixture = json!({
-            "source": r#"<bad & "quoted" 'src'>"#,
-            "windows": []
-        });
-        let res = render_fixture_svg(&fixture).unwrap();
-        assert!(
-            res.svg
-                .contains("&lt;bad &amp; &quot;quoted&quot; &apos;src&apos;&gt;")
-        );
-        assert!(!res.svg.contains(r#"<bad & "quoted""#));
-        assert!(render_fixture_svg(&json!({"scale": 0, "windows": []})).is_err());
-        assert!(render_fixture_svg(&json!({"scale": -1.0, "windows": []})).is_err());
-        assert!(render_fixture_svg(&json!({})).is_err());
-        assert!(parse_svg_path(Some("   "), "--svg").is_err());
-        assert_eq!(parse_svg_path(Some("-"), "--svg").unwrap(), Some("-"));
-    }
-}
+mod tests;
