@@ -1,9 +1,15 @@
 //! 桌面内联快捷聊天栏：80% 半透明高斯模糊真圆角现代浮窗，与「呼叫喵星」质感统一。
 //! 支持中文输入法、深浅主题热切、Per-Monitor DPI 与失焦自动收起。
-//! 子模块导航：窗口创建 `create`、绘制与消息过程 `view`、几何布局测试 `tests`。
+//! 子模块导航：几何布局与画刷 `layout`、窗口创建 `create`、绘制与消息过程 `view`、几何布局测试 `tests`。
 
 mod create;
+mod layout;
 mod view;
+
+use layout::{
+    CHAT_INPUT, ChatInputBrush, HINT_RECT, Rect2, SEND_BTN, apply_chat_round_region,
+    place_near_anchor,
+};
 
 use std::{
     cell::RefCell,
@@ -12,18 +18,9 @@ use std::{
 };
 
 use whisker_core::geom::Point;
-use whisker_render::{
-    frame::Frame,
-    ui::{
-        InputSpec, colorref,
-        controls::{CALL_INPUT_DARK, CALL_INPUT_LIGHT},
-    },
-};
-use windows::Win32::Foundation::{COLORREF, HWND};
-use windows::Win32::Graphics::Gdi::{
-    CreateRoundRectRgn, CreateSolidBrush, DeleteObject, HBRUSH, HGDIOBJ, InvalidateRect,
-    SetWindowRgn,
-};
+use whisker_render::frame::Frame;
+use windows::Win32::Foundation::HWND;
+use windows::Win32::Graphics::Gdi::InvalidateRect;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     EnableWindow, GetCapture, ReleaseCapture, SetFocus,
 };
@@ -35,8 +32,8 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::ui::{
-    UiFonts, apply_fonts_to_tree, apply_window_chrome, clamp_to_work, invalidate_logical,
-    outer_size_for_client, scale_dpi, theme, work_area_for_point,
+    UiFonts, apply_fonts_to_tree, apply_window_chrome, invalidate_logical, outer_size_for_client,
+    theme,
 };
 
 /// 无边框 80% 磨砂浮窗：去原生标题栏与厚边框，真圆角由 `SetWindowRgn` + 磨砂描边共同完成。
@@ -52,84 +49,6 @@ pub(super) const CLIENT_W: i32 = 356;
 pub(super) const CLIENT_H: i32 = 80;
 pub(super) const CHAT_CORNER_RADIUS: i32 = 14;
 pub(super) const CHAT_INPUT_RADIUS: f32 = 10.0;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Rect2(
-    pub(super) i32,
-    pub(super) i32,
-    pub(super) i32,
-    pub(super) i32,
-);
-
-impl Rect2 {
-    /// 原生 `EDIT` 严格内缩于 10px 圆角输入框直边内区（左右各留 14px、上下各留 7px），杜绝矩形边角外露。
-    pub(super) const fn edit_inner(self) -> Self {
-        Self(self.0 + 14, self.1 + 7, self.2 - 28, self.3 - 14)
-    }
-
-    pub(super) const fn to_input(self, focused: bool) -> InputSpec {
-        InputSpec::new(
-            self.0 as f32,
-            self.1 as f32,
-            self.2 as f32,
-            self.3 as f32,
-            focused,
-            true,
-        )
-    }
-}
-
-pub(super) const CHAT_INPUT: Rect2 = Rect2(14, 14, 256, 34);
-pub(super) const SEND_BTN: Rect2 = Rect2(278, 16, 64, 30);
-pub(super) const HINT_RECT: Rect2 = Rect2(16, 54, 324, 18);
-
-/// 与 `render_frosted_call_bg` 圆角输入框内部填充 100% 字节级一致的实色 GDI 画刷。
-pub(super) struct ChatInputBrush(pub(super) HBRUSH);
-
-impl ChatInputBrush {
-    pub(super) fn current_rgba() -> [u8; 4] {
-        if theme::is_dark() {
-            CALL_INPUT_DARK
-        } else {
-            CALL_INPUT_LIGHT
-        }
-    }
-
-    pub(super) fn new() -> Self {
-        // SAFETY: 创建独占实色画刷，由 `Drop` 释放。
-        Self(unsafe { CreateSolidBrush(COLORREF(colorref(Self::current_rgba()))) })
-    }
-}
-
-impl Drop for ChatInputBrush {
-    fn drop(&mut self) {
-        if !self.0.is_invalid() {
-            // SAFETY: 句柄归 `ChatInputBrush` 独占。
-            unsafe {
-                let _ = DeleteObject(HGDIOBJ(self.0.0));
-            }
-        }
-    }
-}
-
-/// 按当前 DPI 为快捷聊天栏应用真圆角裁剪区域（与「呼叫喵星」同款 14px 逻辑圆角）。
-pub(super) unsafe fn apply_chat_round_region(hwnd: HWND, ow: i32, oh: i32, dpi: i32) {
-    let r = scale_dpi(CHAT_CORNER_RADIUS, dpi).max(4);
-    // SAFETY: `CreateRoundRectRgn` 创建的 HRGN 在 `SetWindowRgn` 成功后由系统接管。
-    unsafe {
-        let rgn = CreateRoundRectRgn(
-            0,
-            0,
-            ow.saturating_add(1),
-            oh.saturating_add(1),
-            r * 2,
-            r * 2,
-        );
-        if !rgn.is_invalid() && SetWindowRgn(hwnd, Some(rgn), true) == 0 {
-            let _ = DeleteObject(HGDIOBJ(rgn.0));
-        }
-    }
-}
 
 pub(super) static CHAT_HWND: AtomicIsize = AtomicIsize::new(0);
 
@@ -365,27 +284,6 @@ pub fn drain_submissions() -> Vec<String> {
                 .unwrap_or_default()
         })
         .unwrap_or_default()
-}
-
-/// 紧贴猫头上方（宠物逻辑画布 192×288 的气泡区下沿附近）落位，上方空间不足时放到猫下方。
-pub(super) fn place_near_anchor(anchor: Point, ow: i32, oh: i32, dpi: i32) -> (i32, i32) {
-    let work = work_area_for_point(anchor.x, anchor.y);
-    let pet_w = scale_dpi(192, dpi);
-    let pet_h = scale_dpi(288, dpi);
-    let cat_top = scale_dpi(96, dpi);
-    let gap = scale_dpi(8, dpi);
-    let raw_x = anchor.x.saturating_add((pet_w - ow) / 2);
-    let above_head = anchor
-        .y
-        .saturating_add(cat_top)
-        .saturating_sub(oh)
-        .saturating_sub(gap);
-    let raw_y = if above_head >= work.top + scale_dpi(8, dpi) {
-        above_head
-    } else {
-        anchor.y.saturating_add(pet_h).saturating_add(gap)
-    };
-    clamp_to_work(raw_x, raw_y, ow, oh, work)
 }
 
 #[cfg(test)]

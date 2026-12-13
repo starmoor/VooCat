@@ -1,18 +1,14 @@
 //! 首次开箱输入浮窗的面板绘制、焦点环、DPI 切换与命令消息处理。
-//! 子模块导航：命令分派与服务商切换 `commands`。
+//! 子模块导航：命令分派与服务商切换 `commands`、铭牌输入框子类化与画布文字 `name_edit`。
 
 use whisker_render::ui::{colorref, controls::render_frosted_call_bg};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DrawTextW,
-    EndPaint, FillRect, HDC, HFONT, HGDIOBJ, InvalidateRect, PAINTSTRUCT, SelectObject, SetBkColor,
-    SetBkMode, SetTextColor, TRANSPARENT,
+    BeginPaint, EndPaint, FillRect, HDC, InvalidateRect, PAINTSTRUCT, SetBkColor, SetTextColor,
 };
 use windows::Win32::UI::Controls::DRAWITEMSTRUCT;
 use windows::Win32::UI::Input::KeyboardAndMouse::{ReleaseCapture, SetFocus};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CallWindowProcW, GWLP_WNDPROC, GetClientRect, GetWindowLongPtrW, HTCAPTION, HideCaret,
-    SW_SHOWNOACTIVATE, SendMessageW, SetWindowLongPtrW, WM_CHAR, WM_EXITSIZEMOVE,
-    WM_IME_COMPOSITION, WM_IME_ENDCOMPOSITION, WM_KEYDOWN, WM_NCLBUTTONDOWN, WM_SETFOCUS, WNDPROC,
+    GetClientRect, HTCAPTION, SW_SHOWNOACTIVATE, SendMessageW, WM_EXITSIZEMOVE, WM_NCLBUTTONDOWN,
 };
 
 use crate::ui::{
@@ -27,109 +23,10 @@ use super::controls::{FontHandles, apply_layout, snapshot_handles};
 use super::*;
 
 mod commands;
+mod name_edit;
 use commands::{handle_command, push_action};
-
-static NAME_EDIT_ORIG_PROC: AtomicIsize = AtomicIsize::new(0);
-const GCS_COMPSTR: u32 = 0x0008;
-const GCS_RESULTSTR: u32 = 0x0800;
-
-pub(super) unsafe fn subclass_name_edit(hwnd: HWND) {
-    if hwnd.is_invalid() {
-        return;
-    }
-    let target = name_edit_proc as *const () as isize;
-    unsafe {
-        if GetWindowLongPtrW(hwnd, GWLP_WNDPROC) == target {
-            return;
-        }
-        let prev = SetWindowLongPtrW(hwnd, GWLP_WNDPROC, target);
-        if prev != 0 {
-            NAME_EDIT_ORIG_PROC.store(prev, Ordering::Relaxed);
-        }
-    }
-}
-
-unsafe extern "system" fn name_edit_proc(
-    hwnd: HWND,
-    msg: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-) -> LRESULT {
-    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        let prev = NAME_EDIT_ORIG_PROC.load(Ordering::Relaxed);
-        let orig: WNDPROC = if prev != 0 {
-            // SAFETY: prev 由 SetWindowLongPtrW(GWLP_WNDPROC) 返回的系统 EDIT 原始窗口过程地址。
-            Some(unsafe {
-                std::mem::transmute::<
-                    isize,
-                    unsafe extern "system" fn(HWND, u32, WPARAM, LPARAM) -> LRESULT,
-                >(prev)
-            })
-        } else {
-            None
-        };
-        let out = if orig.is_some() {
-            unsafe { CallWindowProcW(orig, hwnd, msg, wparam, lparam) }
-        } else {
-            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
-        };
-        if matches!(
-            msg,
-            WM_SETFOCUS
-                | WM_PAINT
-                | WM_KEYDOWN
-                | WM_CHAR
-                | WM_IME_COMPOSITION
-                | WM_IME_ENDCOMPOSITION
-                | WM_LBUTTONDOWN
-        ) {
-            // 隐藏原生 EDIT 的 XOR 反转光标，避免在品红色键窗口上显露绿色竖线。
-            unsafe {
-                let _ = HideCaret(Some(hwnd));
-            }
-        }
-        if msg == WM_IME_COMPOSITION {
-            let flags = lparam.0 as u32;
-            if (flags & GCS_COMPSTR) != 0 && (flags & GCS_RESULTSTR) == 0 {
-                push_action(OnboardUiAction::NameComposeTick);
-            }
-        }
-        out
-    }));
-    res.unwrap_or_else(|_| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
-}
-
-unsafe fn draw_canvas_text(hdc: HDC, dpi: i32, r: Rect2, font: HFONT, color: [u8; 4], text: &str) {
-    if text.is_empty() {
-        return;
-    }
-    let mut wide: Vec<u16> = text.encode_utf16().collect();
-    let mut rc = RECT {
-        left: scale_dpi(r.x, dpi),
-        top: scale_dpi(r.y, dpi),
-        right: scale_dpi(r.x + r.w, dpi),
-        bottom: scale_dpi(r.y + r.h, dpi),
-    };
-    // SAFETY: `hdc` 处于当前 `BeginPaint`/`EndPaint` 期间，字体句柄在调用前还原。
-    unsafe {
-        let old = if !font.is_invalid() {
-            SelectObject(hdc, HGDIOBJ(font.0))
-        } else {
-            HGDIOBJ::default()
-        };
-        SetBkMode(hdc, TRANSPARENT);
-        SetTextColor(hdc, COLORREF(colorref(color)));
-        let _ = DrawTextW(
-            hdc,
-            &mut wide,
-            &mut rc,
-            DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS,
-        );
-        if !old.is_invalid() {
-            SelectObject(hdc, old);
-        }
-    }
-}
+use name_edit::draw_canvas_text;
+pub(super) use name_edit::subclass_name_edit;
 
 unsafe fn paint_window(hwnd: HWND) {
     let _ = with_window_mut(|w| {
