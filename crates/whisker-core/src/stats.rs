@@ -1,6 +1,6 @@
 //! 数值模型：饥饿、口渴、疲劳、肥胖、开心、健康、肌肉量七个变量，按小时速率积分，变量之间互相牵制。
 //! 规则是数据不是代码，mod 可以改速率与增删变量。每个实例有自己的基因系数与性格维度，所以各不相同。
-//! 子模块导航：速率与腺苷规则 `rules`、品种年龄与性格 `profile`。
+//! 子模块导航：速率与腺苷规则 `rules`、品种年龄与性格 `profile`、互动动作与增量 `action`。
 
 /// 七个生理与状态变量。顺序固定，数组按它排。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -63,7 +63,14 @@ pub enum BodyState {
     Sleeping,
 }
 
+mod action;
+mod profile;
 mod rules;
+pub use action::{Action, Delta};
+pub use profile::{
+    BREEDS, Breed, DEFAULT_AGE_MONTHS, MAX_AGE_MONTHS, MIN_AGE_MONTHS, Personality, advance_age,
+    age_from_seed, format_age, sanitize_age,
+};
 use rules::{
     ADENOSINE_ASYMPTOTE, ADENOSINE_SLEEP_TAU_HOURS, ADENOSINE_WAKE_RATE_PER_HOUR, AWAKE,
     MAX_STEP_MS, SLEEPING,
@@ -110,13 +117,6 @@ impl Genes {
     }
 }
 
-/// 一次动作带来的即时变化。喂食、喝水、玩耍都用它。
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Delta {
-    pub stat: Stat,
-    pub amount: f32,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Needs {
     pub hunger: f32,
@@ -151,12 +151,6 @@ impl Needs {
     }
 }
 
-mod profile;
-pub use profile::{
-    BREEDS, Breed, DEFAULT_AGE_MONTHS, MAX_AGE_MONTHS, MIN_AGE_MONTHS, Personality, advance_age,
-    age_from_seed, format_age, sanitize_age,
-};
-
 /// 一套数值与它的演化规则。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Stats {
@@ -190,7 +184,7 @@ impl Stats {
         self.values[Self::index(stat)]
     }
 
-    fn set(&mut self, stat: Stat, value: f32) {
+    pub(super) fn set(&mut self, stat: Stat, value: f32) {
         let i = Self::index(stat);
         self.values[i] = clamp(value);
     }
@@ -268,52 +262,6 @@ impl Stats {
         }
     }
 
-    /// 套用一次动作。喂食在很饿时增重少，不饿还喂就长胖；玩耍与伸懒腰锻炼肌肉量。
-    pub fn apply(&mut self, action: Action) {
-        match action {
-            Action::Eat => {
-                let was_hungry = self.get(Stat::Hunger);
-                self.set(Stat::Hunger, was_hungry - 45.0);
-                let gain = if was_hungry < 20.0 { 5.0 } else { 1.5 };
-                self.set(Stat::Weight, self.get(Stat::Weight) + gain);
-                self.set(Stat::Happiness, self.get(Stat::Happiness) + 6.0);
-                let health_delta = if was_hungry < 20.0 { -0.5 } else { 1.5 };
-                self.set(Stat::Health, self.get(Stat::Health) + health_delta);
-            }
-            Action::Drink => {
-                self.set(Stat::Thirst, self.get(Stat::Thirst) - 55.0);
-                self.set(Stat::Happiness, self.get(Stat::Happiness) + 2.0);
-                self.set(Stat::Health, self.get(Stat::Health) + 1.0);
-            }
-            Action::Play => {
-                self.set(Stat::Happiness, self.get(Stat::Happiness) + 18.0);
-                self.set(Stat::Fatigue, self.get(Stat::Fatigue) + 9.0);
-                self.set(Stat::Hunger, self.get(Stat::Hunger) + 6.0);
-                self.set(Stat::Thirst, self.get(Stat::Thirst) + 7.0);
-                self.set(Stat::Weight, self.get(Stat::Weight) - 1.0);
-                self.set(Stat::Muscle, self.get(Stat::Muscle) + 2.5);
-                self.set(Stat::Health, self.get(Stat::Health) + 1.2);
-            }
-            Action::Snack => {
-                self.set(Stat::Hunger, self.get(Stat::Hunger) - 12.0);
-                self.set(Stat::Weight, self.get(Stat::Weight) + 2.5);
-                self.set(Stat::Happiness, self.get(Stat::Happiness) + 10.0);
-                self.set(Stat::Health, self.get(Stat::Health) - 0.5);
-            }
-            Action::Pet => {
-                self.set(Stat::Happiness, self.get(Stat::Happiness) + 5.0);
-                self.set(Stat::Health, self.get(Stat::Health) + 0.4);
-            }
-            // 伸懒腰解一点乏，也开心一点、顺手舒展肌肉。
-            Action::Stretch => {
-                self.set(Stat::Happiness, self.get(Stat::Happiness) + 4.0);
-                self.set(Stat::Fatigue, self.get(Stat::Fatigue) - 5.0);
-                self.set(Stat::Muscle, self.get(Stat::Muscle) + 0.8);
-                self.set(Stat::Health, self.get(Stat::Health) + 0.6);
-            }
-        }
-    }
-
     /// 直接把全部数值设成给定的样子，载入存档用。越界的会被收进范围。
     pub fn restore_needs(&mut self, needs: Needs) {
         for (stat, value) in [
@@ -365,27 +313,6 @@ impl Stats {
     }
 }
 
-/// 用户或行为层能对宠物做的事。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Action {
-    Eat,
-    Drink,
-    Play,
-    Snack,
-    Pet,
-    /// 猫自己伸个懒腰，提醒主人起来走走时用。
-    Stretch,
-}
-
-/// 多套一组通用增量，留给 mod 定义的动作。
-impl Stats {
-    pub fn apply_deltas(&mut self, deltas: &[Delta]) {
-        for d in deltas {
-            self.set(d.stat, self.get(d.stat) + d.amount);
-        }
-    }
-}
-
 pub(super) fn clamp(v: f32) -> f32 {
     if v.is_nan() {
         50.0
@@ -396,30 +323,3 @@ pub(super) fn clamp(v: f32) -> f32 {
 
 #[cfg(test)]
 mod tests;
-
-impl Action {
-    /// 右键菜单里显示的名字。
-    pub fn label(self) -> &'static str {
-        match self {
-            Action::Eat => "喂食",
-            Action::Drink => "喂水",
-            Action::Play => "玩一会儿",
-            Action::Snack => "给零食",
-            Action::Pet => "摸摸头",
-            Action::Stretch => "伸懒腰",
-        }
-    }
-
-    /// 从菜单下标换回动作。顺序与 `label` 的列举顺序无关，调用方自己维护表。
-    pub fn from_label(label: &str) -> Option<Action> {
-        [
-            Action::Eat,
-            Action::Drink,
-            Action::Play,
-            Action::Snack,
-            Action::Pet,
-        ]
-        .into_iter()
-        .find(|a| a.label() == label)
-    }
-}
