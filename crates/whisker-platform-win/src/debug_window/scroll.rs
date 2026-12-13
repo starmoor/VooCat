@@ -1,4 +1,6 @@
 //! 调试窗口的垂直滚动子视口：管理滚动条范围、滚轮与拖动滚动、下拉框展开保护以及固定底栏重排。
+//!
+//! 子模块导航：视口布局重排 `layout`，滚轮拦截与余数累加 `wheel`。
 
 use std::{io, mem::size_of};
 
@@ -7,12 +9,12 @@ use windows::Win32::Graphics::Gdi::{HBRUSH, InvalidateRect};
 use windows::Win32::UI::Controls::SetScrollInfo;
 use windows::Win32::UI::WindowsAndMessaging::{
     CB_GETDROPPEDSTATE, CreateWindowExW, DefWindowProcW, GetClientRect, GetParent, GetScrollInfo,
-    GetWindowRect, MSG, SB_BOTTOM, SB_LINEDOWN, SB_LINEUP, SB_PAGEDOWN, SB_PAGEUP,
-    SB_THUMBPOSITION, SB_THUMBTRACK, SB_TOP, SB_VERT, SCROLLBAR_COMMAND, SCROLLINFO, SIF_ALL,
-    SIF_POS, SW_INVALIDATE, SW_SCROLLCHILDREN, ScrollWindowEx, SendMessageW, WM_COMMAND,
-    WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DRAWITEM,
-    WM_ERASEBKGND, WM_MOUSEWHEEL, WM_PAINT, WM_VSCROLL, WNDCLASS_STYLES, WS_CHILD, WS_CLIPCHILDREN,
-    WS_EX_CONTROLPARENT, WS_VISIBLE, WS_VSCROLL,
+    SB_BOTTOM, SB_LINEDOWN, SB_LINEUP, SB_PAGEDOWN, SB_PAGEUP, SB_THUMBPOSITION, SB_THUMBTRACK,
+    SB_TOP, SB_VERT, SCROLLBAR_COMMAND, SCROLLINFO, SIF_ALL, SIF_POS, SW_INVALIDATE,
+    SW_SCROLLCHILDREN, ScrollWindowEx, SendMessageW, WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLOREDIT,
+    WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DRAWITEM, WM_ERASEBKGND, WM_MOUSEWHEEL, WM_PAINT,
+    WM_VSCROLL, WNDCLASS_STYLES, WS_CHILD, WS_CLIPCHILDREN, WS_EX_CONTROLPARENT, WS_VISIBLE,
+    WS_VSCROLL,
 };
 use windows::core::PCWSTR;
 
@@ -22,10 +24,12 @@ use super::{CONTENT_H_LOGICAL, CtrlSet, DEBUG_WIN, FOOTER_H_LOGICAL, LOG_H_LOGIC
 
 const SCROLL_CLASS: &str = "VooCatDebugScrollPane";
 const LINE_STEP_LOGICAL: i32 = 28;
-const WHEEL_DELTA_UNITS: i64 = 120;
 
 mod layout;
+mod wheel;
 use layout::{LayoutParams, apply_layout};
+use wheel::set_wheel_rem;
+pub(super) use wheel::{handle_wheel, intercept_wheel};
 
 /// 注册并创建承载三栏控件的垂直滚动子视口（带 `WS_EX_CONTROLPARENT` 以保持 Tab/Enter/Esc 导航）。
 pub(super) unsafe fn register_and_create_pane(parent: HWND, inst: HINSTANCE) -> io::Result<HWND> {
@@ -127,112 +131,6 @@ pub(super) unsafe fn init_layout(hwnd: HWND, ctrls: &CtrlSet, dpi: i32) {
         new_pos: 0,
     };
     unsafe { apply_layout(&p, ctrls) };
-}
-
-/// 累加高分辨率/远程滚轮的亚像素余数：不足 1px 返回 `0` 不触发重绘，方向反转时清零余数。
-fn accumulate_wheel_step(rem: i32, delta: i32, line: i32) -> (i32, i32) {
-    if delta == 0 || line <= 0 {
-        return (0, rem);
-    }
-    let numer = -i64::from(delta) * 3 * i64::from(line);
-    let base = if rem != 0 && (rem > 0) == (numer > 0) {
-        i64::from(rem)
-    } else {
-        0
-    };
-    let total = base.saturating_add(numer);
-    let step = (total / WHEEL_DELTA_UNITS).clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
-    let next_rem = (total % WHEEL_DELTA_UNITS) as i32;
-    (step, next_rem)
-}
-
-fn cursor_in_window(hwnd: HWND, lparam: LPARAM) -> bool {
-    if hwnd.is_invalid() {
-        return false;
-    }
-    let mut rc = RECT::default();
-    if unsafe { GetWindowRect(hwnd, &mut rc) }.is_err() {
-        return false;
-    }
-    let x = (lparam.0 & 0xFFFF) as i16 as i32;
-    let y = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
-    x >= rc.left && x < rc.right && y >= rc.top && y < rc.bottom
-}
-
-fn set_wheel_rem(rem: i32) {
-    let _ = DEBUG_WIN.try_with(|slot| {
-        if let Ok(mut g) = slot.try_borrow_mut()
-            && let Some(w) = g.as_mut()
-        {
-            w.wheel_rem = rem;
-        }
-    });
-}
-
-/// 在主消息泵分发前按光标命中拦截调试窗滚轮：悬停在 `log_edit` 时交给日志框，否则滚外层视口。
-pub(super) unsafe fn intercept_wheel(host: HWND, msg: &mut MSG) -> bool {
-    if !super::is_debug_window(msg.hwnd) || !cursor_in_window(host, msg.lParam) {
-        return false;
-    }
-    let handles = DEBUG_WIN
-        .try_with(|slot| {
-            let g = slot.try_borrow().ok()?;
-            let w = g.as_ref()?;
-            Some((w.ctrls.pass_mode, w.ctrls.log_edit))
-        })
-        .ok()
-        .flatten();
-    let Some((pass_mode, log_edit)) = handles else {
-        return false;
-    };
-    if unsafe { is_combo_dropped(pass_mode) } {
-        return false;
-    }
-    if cursor_in_window(log_edit, msg.lParam) {
-        msg.hwnd = log_edit;
-        return false;
-    }
-    unsafe { handle_wheel(msg.wParam, msg.lParam) }
-}
-
-/// 响应鼠标滚轮；下拉列表展开或光标悬停在日志框内时返回 `false` 交给默认过程处理。
-pub(super) unsafe fn handle_wheel(wparam: WPARAM, lparam: LPARAM) -> bool {
-    let state = DEBUG_WIN
-        .try_with(|slot| {
-            let g = slot.try_borrow().ok()?;
-            let w = g.as_ref()?;
-            Some((
-                w.ctrls.scroll_pane,
-                w.ctrls.pass_mode,
-                w.ctrls.log_edit,
-                w.dpi,
-                w.scroll_pos,
-                w.wheel_rem,
-            ))
-        })
-        .ok()
-        .flatten();
-    let Some((pane, pass_mode, log_edit, dpi, old_pos, old_rem)) = state else {
-        return false;
-    };
-    if pane.is_invalid()
-        || unsafe { is_combo_dropped(pass_mode) }
-        || cursor_in_window(log_edit, lparam)
-    {
-        return false;
-    }
-    let delta = ((wparam.0 >> 16) as u16) as i16 as i32;
-    if delta == 0 {
-        return true;
-    }
-    let line = scale_dpi(LINE_STEP_LOGICAL, dpi).max(1);
-    let (step, next_rem) = accumulate_wheel_step(old_rem, delta, line);
-    set_wheel_rem(next_rem);
-    if step == 0 {
-        return true;
-    }
-    unsafe { set_scroll_pos(pane, old_pos.saturating_add(step)) };
-    true
 }
 
 unsafe fn client_size(hwnd: HWND) -> (i32, i32) {
@@ -375,24 +273,4 @@ unsafe extern "system" fn pane_wndproc(
         _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
     })
     .unwrap_or_else(|_| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::accumulate_wheel_step;
-
-    #[test]
-    fn wheel_remainder_accumulates_and_resets_on_reverse() {
-        // 标准一格（120）滚动 3 行 = 84px，无余数。
-        assert_eq!(accumulate_wheel_step(0, -120, 28), (84, 0));
-        assert_eq!(accumulate_wheel_step(0, 120, 28), (-84, 0));
-        // 微小增量不足 1px 时返回 0 且保留余数，第二次跨过 120 后输出 1px。
-        let (s1, r1) = accumulate_wheel_step(0, 1, 28);
-        assert_eq!((s1, r1), (0, -84));
-        let (s2, r2) = accumulate_wheel_step(r1, 1, 28);
-        assert_eq!((s2, r2), (-1, -48));
-        // 方向反转时先清零旧余数再累加。
-        assert_eq!(accumulate_wheel_step(r2, -1, 28), (0, 84));
-        assert_eq!(accumulate_wheel_step(r2, 0, 28), (0, r2));
-    }
 }
