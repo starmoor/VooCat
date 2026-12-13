@@ -1,12 +1,12 @@
 //! 数据目录启动自动迁移与自定义路径指针文件管理。
-//! 子模块导航：无覆盖复制与路径归一化 `fs_ops`、单元测试 `tests`。
+//! 子模块导航：无覆盖复制与路径归一化 `fs_ops`、迁移文件锁 `lock`、单元测试 `tests`。
 
+#[cfg(test)]
+use std::thread;
 use std::{
-    fs::{self, OpenOptions},
-    io::{self, Write as _},
+    fs, io,
     path::{Path, PathBuf},
-    thread,
-    time::{Duration, Instant, SystemTime},
+    time::Duration,
 };
 
 use whisker_core::{
@@ -18,6 +18,9 @@ use whisker_core::{
 };
 
 mod fs_ops;
+mod lock;
+
+use lock::{LOCK_STALE_AFTER, LOCK_WAIT_TIMEOUT, MIGRATE_LOCK_FILE, MigrateLock, is_plain_dir};
 
 use fs_ops::{copy_tree_no_overwrite, dir_is_empty, paths_overlap, same_path};
 #[cfg(test)]
@@ -27,10 +30,6 @@ use fs_ops::{normalize_best_effort, paths_overlap_windows};
 pub const KNOWN_ENTRIES: &[&str] = &["config", "instances", "mods", "shared", "fonts"];
 /// 首次迁移前允许目标目录预先存在的空已知子目录（含崩溃日志目录 `logs`）。
 const ALLOWED_EMPTY_SUBDIRS: &[&str] = &["config", "instances", "mods", "shared", "fonts", "logs"];
-const MIGRATE_LOCK_FILE: &str = ".voocat-migrate.lock";
-const LOCK_STALE_AFTER: Duration = Duration::from_secs(30);
-const LOCK_WAIT_TIMEOUT: Duration = Duration::from_millis(2500);
-const LOCK_POLL_INTERVAL: Duration = Duration::from_millis(50);
 
 /// 旧数据目录向程序旁 `data/` 一次性迁移的执行报告。
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -140,86 +139,6 @@ pub fn save_pointer(exe_dir: &Path, raw: &str) -> io::Result<PathBuf> {
     let body = format!("{trimmed}\n");
     crate::settings::atomic_write(&AppDirs::pointer_file_path(exe_dir), body.as_bytes())?;
     Ok(parsed)
-}
-
-struct MigrateLock(PathBuf);
-
-enum LockTry {
-    Acquired,
-    Busy,
-    StaleRemoved,
-}
-
-impl MigrateLock {
-    fn acquire(target: &Path, wait: Duration, stale: Duration) -> Result<Option<Self>, String> {
-        let primary = target
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .map(|p| p.join(MIGRATE_LOCK_FILE));
-        let fallback = target.join(MIGRATE_LOCK_FILE);
-        let lock_err =
-            |p: &Path, e: io::Error| format!("创建迁移锁失败（{}）：{e}", display_path(p));
-        let lock_path = match primary {
-            Some(p) => match try_create_lock(&p, stale) {
-                Ok(LockTry::Acquired) => return Ok(Some(Self(p))),
-                Ok(LockTry::Busy | LockTry::StaleRemoved) => p,
-                Err(e) if e.kind() == io::ErrorKind::PermissionDenied && is_plain_dir(target) => {
-                    fallback
-                }
-                Err(e) => return Err(lock_err(&p, e)),
-            },
-            None => fallback,
-        };
-        let deadline = Instant::now() + wait;
-        let mut stale_retries = 0u8;
-        loop {
-            match try_create_lock(&lock_path, stale) {
-                Ok(LockTry::Acquired) => return Ok(Some(Self(lock_path))),
-                Ok(LockTry::StaleRemoved) if stale_retries < 2 => stale_retries += 1,
-                Ok(LockTry::Busy | LockTry::StaleRemoved) => {
-                    let now = Instant::now();
-                    if now >= deadline {
-                        return Ok(None);
-                    }
-                    thread::sleep(LOCK_POLL_INTERVAL.min(deadline.saturating_duration_since(now)));
-                }
-                Err(e) => return Err(lock_err(&lock_path, e)),
-            }
-        }
-    }
-}
-
-impl Drop for MigrateLock {
-    fn drop(&mut self) {
-        let _ = fs::remove_file(&self.0);
-    }
-}
-
-fn is_plain_dir(path: &Path) -> bool {
-    fs::symlink_metadata(path).is_ok_and(|m| m.file_type().is_dir())
-}
-
-fn try_create_lock(path: &Path, stale_after: Duration) -> io::Result<LockTry> {
-    match OpenOptions::new().write(true).create_new(true).open(path) {
-        Ok(mut f) => {
-            let _ = writeln!(f, "pid={}", std::process::id());
-            Ok(LockTry::Acquired)
-        }
-        Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-            let stale = fs::symlink_metadata(path)
-                .ok()
-                .filter(|m| m.file_type().is_file())
-                .and_then(|m| m.modified().ok())
-                .and_then(|t| SystemTime::now().duration_since(t).ok())
-                .is_some_and(|age| age > stale_after);
-            if stale && fs::remove_file(path).is_ok() {
-                Ok(LockTry::StaleRemoved)
-            } else {
-                Ok(LockTry::Busy)
-            }
-        }
-        Err(e) => Err(e),
-    }
 }
 
 fn target_ready_for_migration(target: &Path) -> Result<bool, String> {
