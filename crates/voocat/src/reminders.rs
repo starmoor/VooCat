@@ -1,26 +1,25 @@
 //! 手动定时提醒：存成 JSON。命令行与实例里的大模型都会改它，改动一律在跨进程锁里读、改、写，不互相盖。
 //! 这里带的跨进程文件锁是通用的，`voocat mod import` 也拿它排队。
+//!
+//! 子模块导航：跨进程文件锁 `lock`。
 
-use std::{
-    io::{self, Write as _},
-    path::{Path, PathBuf},
-    thread,
-    time::{Duration, Instant, SystemTime},
-};
+use std::{io, path::Path, time::SystemTime};
 
 use serde::{Deserialize, Serialize};
 use whisker_core::mind::{Reminder, ReminderSchedule};
+
+mod lock;
+#[cfg(test)]
+pub(crate) use lock::LOCK_STALE_AFTER;
+pub(crate) use lock::{LOCK_WAIT, acquire_lock};
+#[cfg(test)]
+use std::{path::PathBuf, thread, time::Duration};
 
 /// 提醒话的上限，字数。气泡只放得下几十个字，再长在列表里也读不完。
 pub const MAX_TEXT_CHARS: usize = 100;
 /// 提醒表的条数上限。实例里的大模型与 mod 都能往里加，不封顶的话一个 mod 每分钟能加几十条，表只增不减，
 /// 每一拍心思都要把整张表过一遍。
 pub const MAX_REMINDERS: usize = 200;
-/// 等锁的上限。持锁的一圈只是读写一个小文件，正常几毫秒。
-pub(crate) const LOCK_WAIT: Duration = Duration::from_secs(3);
-/// 锁文件放了这么久还在，算拿着它的进程死掉了。
-pub(crate) const LOCK_STALE_AFTER: Duration = Duration::from_secs(30);
-const LOCK_POLL: Duration = Duration::from_millis(20);
 
 /// 存盘用的一条提醒（保持 5 字段结构与旧版 `reminders.json` 100% 向后兼容）。
 /// - 周期：`every_ms = N * 60_000`，`from`/`to` 为可选 `HH:MM` 时间窗；
@@ -204,92 +203,6 @@ fn write(path: &Path, entries: &[ReminderEntry]) -> io::Result<()> {
     let text =
         serde_json::to_string_pretty(&entries).map_err(|e| io::Error::other(e.to_string()))?;
     crate::settings::atomic_write(path, text.as_bytes())
-}
-
-/// 提醒表的跨进程锁：同目录下的 `reminders.lock`，原子地建得出文件就是拿到了。
-#[derive(Debug)]
-pub(crate) struct Lock(PathBuf);
-
-impl Drop for Lock {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
-}
-
-/// 拿锁，最多等 `wait`。拿锁的进程死掉会留下文件，所以文件放了太久就当成死的清掉。
-pub(crate) fn acquire_lock(path: &Path, wait: Duration) -> io::Result<Lock> {
-    let lock_path = path.with_extension("lock");
-    let deadline = Instant::now() + wait;
-    loop {
-        match std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&lock_path)
-        {
-            Ok(mut file) => {
-                // 留一行是谁、什么时候拿的，锁出问题时给人看。
-                let stamp = SystemTime::now()
-                    .duration_since(SystemTime::UNIX_EPOCH)
-                    .map(|d| d.as_millis())
-                    .unwrap_or(0);
-                // 没写成就把锁放掉再报，不然留下一个锁文件拦住后面的人。
-                if let Err(e) = writeln!(file, "{} {stamp}", std::process::id()) {
-                    drop(file);
-                    let _ = std::fs::remove_file(&lock_path);
-                    return Err(e);
-                }
-                return Ok(Lock(lock_path));
-            }
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => break_if_stale(&lock_path),
-            Err(e) => return Err(e),
-        }
-        if Instant::now() >= deadline {
-            return Err(io::Error::new(
-                io::ErrorKind::WouldBlock,
-                format!(
-                    "{} 被别的进程占着，等了 {} 毫秒没放",
-                    lock_path.display(),
-                    wait.as_millis()
-                ),
-            ));
-        }
-        thread::sleep(LOCK_POLL);
-    }
-}
-
-/// 锁文件太老就清掉。改名是原子的：几个等待者同时判定过期，只有一个改得动，
-/// 其余的发现文件没了，回去重试时要么拿到锁，要么撞上新持有者。
-/// 改完再对一下文件的修改时刻，改走的若不是刚才看到的那个旧锁，说明中间有人刚拿到，原样放回去。
-fn break_if_stale(lock_path: &Path) {
-    let Ok(modified) = std::fs::metadata(lock_path).and_then(|meta| meta.modified()) else {
-        return;
-    };
-    // 修改时刻在未来（系统时间被往回调过）不算老。
-    let Ok(age) = modified.elapsed() else {
-        return;
-    };
-    if age < LOCK_STALE_AFTER {
-        return;
-    }
-    let junk = lock_path.with_extension(format!(
-        "lock.old-{}-{}",
-        std::process::id(),
-        SystemTime::now()
-            .duration_since(SystemTime::UNIX_EPOCH)
-            .map(|d| d.as_nanos())
-            .unwrap_or(0)
-    ));
-    if std::fs::rename(lock_path, &junk).is_err() {
-        return;
-    }
-    let still_the_old_one = std::fs::metadata(&junk)
-        .and_then(|meta| meta.modified())
-        .is_ok_and(|seen| seen == modified);
-    if still_the_old_one {
-        let _ = std::fs::remove_file(&junk);
-    } else {
-        let _ = std::fs::rename(&junk, lock_path);
-    }
 }
 
 /// 给新提醒起一个没用过的编号：时间戳的低几位，同一秒内连加几条就再加个序号。
