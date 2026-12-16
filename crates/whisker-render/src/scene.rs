@@ -8,6 +8,7 @@ use whisker_core::{
     pose::{CAT_TOP, Pose, SCENE_SIZE},
     rig::RigPose,
     stage_prop::PropLayer,
+    terrain::FOOT_Y,
 };
 
 use crate::{
@@ -24,8 +25,8 @@ const BUBBLE_MARGIN: f32 = 6.0;
 const BUBBLE_GAP: f32 = 4.0;
 /// 窗后阴影穿行模式下的默认轮廓透明度倍率（约 24%，模拟窗帘后淡影）。
 pub const SHADOW_OCCLUDER_ALPHA: f32 = 0.24;
-/// 窗后阴影中性灰描边样式（`ShadowStyle::NeutralHalo`）的默认透明度倍率。
-pub const SHADOW_NEUTRAL_ALPHA: f32 = 0.30;
+/// 窗后阴影「深体浅边」样式（`ShadowStyle::NeutralHalo`）的主体默认透明度倍率。
+pub const SHADOW_NEUTRAL_ALPHA: f32 = 0.26;
 
 pub use crate::canvas::ShadowStyle;
 
@@ -210,13 +211,17 @@ pub fn render_rig_with_sprite(
     if show_cat {
         let mut drew_sprite = false;
         if let Some(ov) = sprite {
+            let dpi = cv.scale();
             let cat_w = cv.pixel_size().0;
-            let cat_h = ((SCENE_SIZE.1 - CAT_TOP) * cv.scale()).round().max(1.0) as u32;
+            let cat_h = ((SCENE_SIZE.1 - CAT_TOP) * dpi).round().max(1.0) as u32;
             let mut cat_frame = crate::frame::Frame::empty(cat_w, cat_h);
-            if ov.pack.blit_onto(
+            let baseline_y = (FOOT_Y - CAT_TOP).max(1.0);
+            if ov.pack.blit_onto_scaled(
                 ov.behavior_key,
                 ov.phase,
                 rig.facing_scale < 0.0,
+                dpi,
+                baseline_y,
                 &mut cat_frame,
             ) && let Some(size_px) =
                 tiny_skia::IntSize::from_wh(cat_frame.width, cat_frame.height)
@@ -248,7 +253,8 @@ pub fn render_rig_with_sprite(
                 ShadowStyle::Dark => SHADOW_OCCLUDER_ALPHA,
                 ShadowStyle::NeutralHalo => SHADOW_NEUTRAL_ALPHA,
             };
-            cv.shadow_pixel_rects_with_style(&shadows, alpha, shadow_style);
+            let dpi = cv.scale();
+            cv.shadow_pixel_rects_with_style_and_scale(&shadows, alpha, shadow_style, dpi);
         }
     }
 

@@ -54,6 +54,8 @@ pub(super) struct Mods {
     sprite_pack: Option<(String, SpritePack)>,
     /// 最近一次加载/重载序列帧形象包产生的非致命告警，供日志输出。
     sprite_warnings: Vec<String>,
+    /// 最近一次加载/重载检测到已启用外部 mod 目录消失时产生的告警。
+    missing_warnings: Vec<String>,
 }
 
 impl Mods {
@@ -94,6 +96,7 @@ impl Mods {
         );
         let failed = failures(&reports);
         let (sprite_pack, sprite_warnings) = sprites::load_sprite_pack(&host);
+        let missing_warnings = collect_missing_warnings(&host);
         (
             Mods {
                 host,
@@ -104,6 +107,7 @@ impl Mods {
                 synced_active: 0,
                 sprite_pack,
                 sprite_warnings,
+                missing_warnings,
             },
             reports,
         )
@@ -136,6 +140,7 @@ impl Mods {
             synced_active: 0,
             sprite_pack: None,
             sprite_warnings: Vec::new(),
+            missing_warnings: Vec::new(),
         }
     }
 
@@ -146,6 +151,7 @@ impl Mods {
         let (sprite_pack, sprite_warnings) = sprites::load_sprite_pack(&self.host);
         self.sprite_pack = sprite_pack;
         self.sprite_warnings = sprite_warnings;
+        self.missing_warnings = collect_missing_warnings(&self.host);
         reports
     }
 
@@ -162,6 +168,11 @@ impl Mods {
     /// 取走最近一次加载/重载序列帧形象包产生的非致命告警。
     pub(super) fn take_sprite_warnings(&mut self) -> Vec<String> {
         std::mem::take(&mut self.sprite_warnings)
+    }
+
+    /// 取走最近一次加载/重载检测到的外部 mod 缺失告警。
+    pub(super) fn take_missing_warnings(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.missing_warnings)
     }
 
     /// 第一个交了配色且用得上的 mod 说了算。用不上的记一句，mod 照常用。
@@ -226,6 +237,16 @@ fn failures(reports: &[ModReport]) -> Vec<ModReport> {
         .collect()
 }
 
+fn collect_missing_warnings(host: &ModHost) -> Vec<String> {
+    match host.sync_known_enabled() {
+        Ok(missing) => missing
+            .into_iter()
+            .map(|id| format!("已启用的外部 mod {id} 目录已不存在（且无 .disabled 记号），疑似被外部移除；已从已知列表清除"))
+            .collect(),
+        Err(e) => vec![format!("同步已知外部 mod 列表失败：{e}")],
+    }
+}
+
 impl App {
     /// mod 装完、重载后，或者有 mod 中途被停用后，把工具与人设同步给大模型。没配大模型就只记下活跃数。
     pub(super) fn sync_mod_context(&mut self) {
@@ -268,6 +289,9 @@ impl App {
             }
         }
         for warning in self.mods.take_sprite_warnings() {
+            self.logger.warn("mod", &warning);
+        }
+        for warning in self.mods.take_missing_warnings() {
             self.logger.warn("mod", &warning);
         }
         if let Some(mod_id) = self.mods.sprite_pack_mod_id() {

@@ -329,3 +329,50 @@ fn brain_reply_failure_and_speak_respect_privacy_and_depart_gates() {
     app_phase.load_saved(Some(&profile), None).unwrap();
     assert_eq!(app_phase.world.local_hour(), Some(2));
 }
+
+#[test]
+fn poll_brain_records_token_usage_in_isolated_dir() {
+    use std::time::{Duration, Instant};
+
+    use serde_json::json;
+    use whisker_llm::ChatOutcome;
+
+    use crate::runtime::brain::{Ask, Brain, Memory, token_usage};
+
+    let home = std::env::temp_dir().join(format!("voocat-brain-usage-test-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&home);
+    let (mut app, _rx) = rt_tests::app(rt_tests::monitors(), Point::new(0, 0), None);
+    app.dirs = whisker_core::paths::AppDirs { home: home.clone() };
+    app.brain = Some(Brain::fake(Memory::default(), |_| {
+        Ok(ChatOutcome {
+            content: "喵".into(),
+            usage: Some(json!({
+                "prompt_tokens": 90,
+                "completion_tokens": 15,
+                "prompt_tokens_details": {"cached_tokens": 40}
+            })),
+            ..ChatOutcome::default()
+        })
+    }));
+    let local = app.local_now();
+    assert!(
+        app.brain
+            .as_mut()
+            .unwrap()
+            .ask(&app.world, local, Ask::Chat { text: "嗨".into() },)
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let file = token_usage::path(&app.dirs);
+    while !file.exists() && Instant::now() < deadline {
+        app.poll_brain();
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    let summary = token_usage::load_summary(&app.dirs);
+    assert_eq!(summary.total.requests, 1);
+    assert_eq!(summary.total.input_tokens, 90);
+    assert_eq!(summary.total.output_tokens, 15);
+    assert_eq!(summary.total.cache_read_tokens, 40);
+    assert_eq!(summary.by_provider[0].key, "test");
+    assert_eq!(summary.by_model[0].key, "test");
+    let _ = std::fs::remove_dir_all(&home);
+}

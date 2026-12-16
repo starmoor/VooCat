@@ -66,6 +66,7 @@ fn dual_brain(
         chat_preview_dirty: false,
         chat_dead: false,
         react_dead: false,
+        provider_name: "test".into(),
         model: "test".into(),
         api_key: String::new(),
         logs: VecDeque::new(),

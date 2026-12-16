@@ -60,10 +60,13 @@ pub(super) fn render_rig_scene(
     let sprite = use_sprite
         .then(|| app.mods.sprite_pack())
         .flatten()
-        .map(|pack| scene::SpriteOverlay {
-            pack,
-            behavior_key: mods::behavior_key(app.world.behavior()),
-            phase: (app.clock.mono().0 % 1000) as f32 / 1000.0,
+        .map(|pack| {
+            let behavior_key = mods::behavior_key(app.world.behavior());
+            scene::SpriteOverlay {
+                pack,
+                behavior_key,
+                phase: pack.phase_at(behavior_key, app.clock.mono().0),
+            }
         });
     scene::render_rig_with_sprite(
         rig,

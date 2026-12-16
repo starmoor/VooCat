@@ -40,7 +40,7 @@ pub(super) fn load_sprite_pack(host: &ModHost) -> (Option<(String, SpritePack)>,
                 strip_spec.frames,
                 (strip_spec.anchor_x, strip_spec.anchor_y),
             ) {
-                Ok(strip) => pack.insert(behavior_key.clone(), strip),
+                Ok(strip) => pack.insert(behavior_key.clone(), strip.with_fps(strip_spec.fps)),
                 Err(error) => warnings.push(format!(
                     "mod {mod_id} 的序列帧 {behavior_key}（{}）解码失败：{error}",
                     strip_spec.file
@@ -99,6 +99,7 @@ mod tests {
         assert!(warnings.is_empty(), "官方示例不应产生告警：{warnings:?}");
         let (mod_id, pack) = loaded.expect("应成功加载官方 pixel-cat-v2 序列帧包");
         assert_eq!(mod_id, "pixel-cat-v2");
+        assert_eq!(pack.get("idle").map(|s| s.fps()), Some(4));
 
         // 已覆盖的 idle 行为成功绘制非透明像素。
         let mut frame = Frame::empty(64, 64);

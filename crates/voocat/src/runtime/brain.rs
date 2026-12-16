@@ -1,7 +1,7 @@
 //! 脑子：把现状交给大模型，决定说什么、做什么，并把结果经 channel 交回主循环。
 //! 工具就是猫的能力清单：猫自带一份，mod 登记的由运行时同步进来，大模型自动就会用。
 //! 没配大模型时运行时不会创建它。请求在工作线程里发，主循环从不为网络等待。
-//! 子模块导航：长期记忆 `memory`、内置工具清单 `tools`、日志格式化与脱敏 `trace`、工作线程泳道 `worker`、单元测试 `tests`。
+//! 子模块导航：长期记忆 `memory`、token 用量统计 `token_usage`、内置工具清单 `tools`、日志格式化与脱敏 `trace`、工作线程泳道 `worker`、单元测试 `tests`。
 
 use std::{
     collections::VecDeque,
@@ -20,6 +20,7 @@ use super::context::{self, Persona};
 use whisker_mod::PersonaExtra;
 
 mod memory;
+pub mod token_usage;
 mod tools;
 mod trace;
 mod worker;
@@ -114,7 +115,8 @@ pub struct Brain {
     /// 各泳道工作线程是否已退出（含 panic），防止单泳道死亡后 `pending` 永久卡死。
     chat_dead: bool,
     react_dead: bool,
-    /// 脱敏后的模型名与私有凭据副本（仅用于日志打码，绝不输出）。
+    /// 脱敏后的服务商名、模型名与私有凭据副本（仅用于日志与用量统计，绝不输出凭据）。
+    provider_name: String,
     model: String,
     api_key: String,
     /// 待同步到运行日志与调试窗日志区的有界记录队列。
@@ -207,6 +209,16 @@ impl Brain {
     /// 取走待同步到运行日志与调试窗日志区的请求/响应记录。
     pub(super) fn take_logs(&mut self) -> Vec<BrainLog> {
         self.logs.drain(..).collect()
+    }
+
+    /// 脱敏后的服务商名称（用于 token 用量统计）。
+    pub(in crate::runtime) fn provider_name(&self) -> &str {
+        &self.provider_name
+    }
+
+    /// 脱敏后的模型名称（用于 token 用量统计）。
+    pub(in crate::runtime) fn model_name(&self) -> &str {
+        &self.model
     }
 
     /// 是否全部工作线程都已退出。

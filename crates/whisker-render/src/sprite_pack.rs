@@ -1,4 +1,4 @@
-//! PNG 序列帧形象包渲染原型：按行为键映射横向条带，支持相位取帧、水平镜像与安全预乘合成。
+//! PNG 序列帧形象包渲染：按行为键映射横向条带，支持帧率驱动相位、DPI 最近邻放大、脚底贴地对齐、水平镜像与安全预乘合成。
 
 use std::{collections::BTreeMap, fmt};
 
@@ -10,6 +10,23 @@ pub const MAX_STRIP_DIM: u32 = 4096;
 pub const MAX_STRIP_BYTES: usize = 4 * 1024 * 1024;
 /// 单条序列帧允许的最大帧数。
 pub const MAX_FRAMES_PER_STRIP: u32 = 64;
+/// 未显式指定或非法帧率时的默认播放帧率（帧/秒）。
+pub const DEFAULT_SPRITE_FPS: u32 = 8;
+/// 允许的最大播放帧率上限（帧/秒）。
+pub const MAX_SPRITE_FPS: u32 = 60;
+/// 场景猫体区域内序列帧的默认目标逻辑尺寸（宽与高上限，逻辑像素），与 `192×288` 矢量猫体量及像素风整数倍放大对齐。
+pub const DEFAULT_SPRITE_LOGICAL_SIZE: f32 = 128.0;
+/// 判定为像素风/小尺寸精灵图的边长阈值；放大倍率 `>= 2` 时取整数倍避免像素格不均。
+const PIXEL_ART_SNAP_MAX_DIM: u32 = 64;
+
+/// 将 `fps` 规范化到 `1..=MAX_SPRITE_FPS`（`0` 回退至 `DEFAULT_SPRITE_FPS`）。
+pub fn normalize_fps(fps: u32) -> u32 {
+    if fps == 0 {
+        DEFAULT_SPRITE_FPS
+    } else {
+        fps.min(MAX_SPRITE_FPS)
+    }
+}
 
 /// 序列帧形象包校验或解码失败原因。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -29,7 +46,7 @@ impl fmt::Display for SpriteError {
 
 impl std::error::Error for SpriteError {}
 
-/// 单帧预乘 RGBA8888 序列帧及其锚点偏移（相对目标画布中心）。
+/// 单帧预乘 RGBA8888 序列帧及其锚点偏移（逻辑像素，相对水平居中与脚底基线）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpriteFrame {
     pub width: u32,
@@ -66,14 +83,15 @@ impl SpriteFrame {
     }
 }
 
-/// 横向序列帧条带：按归一化相位 `phase ∈ [0.0, 1.0]` 确定性取帧。
+/// 横向序列帧条带：按归一化相位 `phase ∈ [0.0, 1.0]` 或 `fps` 确定性取帧。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpriteStrip {
     frames: Vec<SpriteFrame>,
+    fps: u32,
 }
 
 impl SpriteStrip {
-    /// 从已预乘 RGBA8888 横向条带切分出多帧，严格执行尺寸与 4 MiB 内存边界校验。
+    /// 从已预乘 RGBA8888 横向条带切分出多帧，严格执行尺寸与 4 MiB 内存边界校验（默认 `DEFAULT_SPRITE_FPS`）。
     pub fn from_horizontal_rgba(
         strip_width: u32,
         strip_height: u32,
@@ -125,7 +143,10 @@ impl SpriteStrip {
                 rgba: buf,
             });
         }
-        Ok(Self { frames })
+        Ok(Self {
+            frames,
+            fps: DEFAULT_SPRITE_FPS,
+        })
     }
 
     /// 从 PNG 字节流解码横向序列帧条带（复用 `tiny-skia` 预乘解码，零新增依赖）。
@@ -150,8 +171,31 @@ impl SpriteStrip {
         )
     }
 
+    /// 设置播放帧率（自动规范化至 `1..=MAX_SPRITE_FPS`）。
+    pub fn with_fps(mut self, fps: u32) -> Self {
+        self.fps = normalize_fps(fps);
+        self
+    }
+
+    /// 返回当前规范化后的播放帧率（帧/秒）。
+    pub fn fps(&self) -> u32 {
+        self.fps
+    }
+
     pub fn frame_count(&self) -> usize {
         self.frames.len()
+    }
+
+    /// 按单调毫秒时间戳与 `fps` 计算循环归一化相位 `[0.0, 1.0)`（整数运算避免长时漂移与溢出）。
+    pub fn phase_at(&self, elapsed_ms: u64) -> f32 {
+        let count = self.frames.len() as u64;
+        if count <= 1 {
+            return 0.0;
+        }
+        let fps = u64::from(normalize_fps(self.fps));
+        let period_ticks = u128::from(count) * 1000;
+        let ticks = (u128::from(elapsed_ms) * u128::from(fps)) % period_ticks;
+        (ticks as f64 / period_ticks as f64) as f32
     }
 
     /// 按归一化相位 `phase ∈ [0.0, 1.0]` 确定性计算帧索引；非有限值回退到 `0`。
@@ -199,13 +243,76 @@ impl SpritePack {
         self.strips.is_empty()
     }
 
-    /// 将对应行为键与相位的序列帧居中安全预乘合成到 `dst`。
+    /// 按行为键与单调毫秒时间戳计算循环相位；未覆盖该行为键时返回 `0.0`。
+    pub fn phase_at(&self, behavior_key: &str, elapsed_ms: u64) -> f32 {
+        self.strips
+            .get(behavior_key)
+            .map_or(0.0, |strip| strip.phase_at(elapsed_ms))
+    }
+
+    /// 将对应行为键与相位的序列帧按目标画布尺寸最近邻缩放并底部对齐合成到 `dst`。
     /// 未覆盖该行为键或目标缓冲异常时返回 `false`，由调用方优雅回落至现有矢量骨架。
     pub fn blit_onto(
         &self,
         behavior_key: &str,
         phase: f32,
         facing_left: bool,
+        dst: &mut Frame,
+    ) -> bool {
+        self.blit_inner(
+            behavior_key,
+            phase,
+            facing_left,
+            1.0,
+            dst.width as f32,
+            dst.height as f32,
+            dst.height as f32,
+            dst,
+        )
+    }
+
+    /// 按 DPI 缩放与逻辑脚底基线将序列帧最近邻合成到 `dst`（场景猫体区域使用 `FOOT_Y - CAT_TOP`）。
+    /// 未覆盖该行为键或目标缓冲异常时返回 `false`，由调用方回落至矢量骨架。
+    pub fn blit_onto_scaled(
+        &self,
+        behavior_key: &str,
+        phase: f32,
+        facing_left: bool,
+        scale: f32,
+        baseline_y_logical: f32,
+        dst: &mut Frame,
+    ) -> bool {
+        let s = whisker_core::geom::safe_scale(scale);
+        let baseline_px = if baseline_y_logical.is_finite() && baseline_y_logical > 0.0 {
+            (baseline_y_logical * s).round().min(dst.height as f32)
+        } else {
+            dst.height as f32
+        };
+        let target_px = DEFAULT_SPRITE_LOGICAL_SIZE * s;
+        let max_w = target_px.min(dst.width as f32).max(1.0);
+        let max_h = target_px.min(baseline_px).max(1.0);
+        self.blit_inner(
+            behavior_key,
+            phase,
+            facing_left,
+            s,
+            max_w,
+            max_h,
+            baseline_px,
+            dst,
+        )
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn blit_inner(
+        &self,
+        behavior_key: &str,
+        phase: f32,
+        facing_left: bool,
+        anchor_scale: f32,
+        max_w_px: f32,
+        max_h_px: f32,
+        baseline_px: f32,
         dst: &mut Frame,
     ) -> bool {
         let Some(strip) = self.strips.get(behavior_key) else {
@@ -222,14 +329,22 @@ impl SpritePack {
         }
 
         let frame = strip.frame_at(phase);
-        let fit_scale = (dst.width as f32 / frame.width as f32)
-            .min(dst.height as f32 / frame.height as f32)
-            .min(1.0);
+        let raw_scale = (max_w_px / frame.width as f32).min(max_h_px / frame.height as f32);
+        let fit_scale = if raw_scale >= 2.0
+            && frame.width <= PIXEL_ART_SNAP_MAX_DIM
+            && frame.height <= PIXEL_ART_SNAP_MAX_DIM
+        {
+            raw_scale.floor()
+        } else {
+            raw_scale
+        };
         let draw_w = ((frame.width as f32 * fit_scale).round() as u32).max(1);
         let draw_h = ((frame.height as f32 * fit_scale).round() as u32).max(1);
 
-        let origin_x = (i64::from(dst.width) - i64::from(draw_w)) / 2 + i64::from(frame.anchor_x);
-        let origin_y = (i64::from(dst.height) - i64::from(draw_h)) / 2 + i64::from(frame.anchor_y);
+        let anchor_x_px = (frame.anchor_x as f32 * anchor_scale).round() as i64;
+        let anchor_y_px = (frame.anchor_y as f32 * anchor_scale).round() as i64;
+        let origin_x = (i64::from(dst.width) - i64::from(draw_w)) / 2 + anchor_x_px;
+        let origin_y = baseline_px.round() as i64 - i64::from(draw_h) + anchor_y_px;
         let dst_w = i64::from(dst.width);
         let dst_h = i64::from(dst.height);
 

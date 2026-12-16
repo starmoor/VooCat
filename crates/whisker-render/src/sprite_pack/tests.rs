@@ -155,3 +155,44 @@ fn scene_uses_sprite_when_matched_and_falls_back_to_vector_otherwise() {
     assert_ne!(matched.frame.rgba, vector.frame.rgba);
     assert_eq!(unmatched.frame.rgba, vector.frame.rgba);
 }
+
+#[test]
+fn small_sprite_upscales_with_dpi_and_aligns_to_foot_baseline() {
+    let solid = vec![255u8; 16 * 16 * 4];
+    let strip = SpriteStrip::from_horizontal_rgba(16, 16, 16, 1, (0, 0), &solid).unwrap();
+    let mut pack = SpritePack::new();
+    pack.insert("idle", strip);
+
+    let mut frame_1x = Frame::empty(192, 192);
+    assert!(pack.blit_onto_scaled("idle", 0.0, false, 1.0, 150.0, &mut frame_1x));
+    let (l1, t1, r1, b1) = frame_1x.opaque_bounds().unwrap();
+    assert_eq!((r1 - l1 + 1, b1 - t1 + 1, b1), (128, 128, 149));
+
+    let mut frame_2x = Frame::empty(384, 384);
+    assert!(pack.blit_onto_scaled("idle", 0.0, false, 2.0, 150.0, &mut frame_2x));
+    let (l2, t2, r2, b2) = frame_2x.opaque_bounds().unwrap();
+    assert_eq!((r2 - l2 + 1, b2 - t2 + 1, b2), (256, 256, 299));
+}
+
+#[test]
+fn strip_fps_drives_phase_and_normalizes_invalid_values() {
+    assert_eq!(normalize_fps(0), DEFAULT_SPRITE_FPS);
+    assert_eq!(normalize_fps(4), 4);
+    assert_eq!(normalize_fps(999), MAX_SPRITE_FPS);
+
+    let solid = vec![255u8; 32 * 16 * 4];
+    let strip = SpriteStrip::from_horizontal_rgba(32, 16, 16, 2, (0, 0), &solid)
+        .unwrap()
+        .with_fps(4);
+    assert_eq!(strip.fps(), 4);
+    assert_eq!(strip.frame_index(strip.phase_at(0)), 0);
+    assert_eq!(strip.frame_index(strip.phase_at(249)), 0);
+    assert_eq!(strip.frame_index(strip.phase_at(250)), 1);
+    assert_eq!(strip.frame_index(strip.phase_at(499)), 1);
+    assert_eq!(strip.frame_index(strip.phase_at(500)), 0);
+
+    let mut pack = SpritePack::new();
+    pack.insert("idle", strip);
+    assert_eq!(pack.phase_at("missing", 250), 0.0);
+    assert!((pack.phase_at("idle", 250) - 0.5).abs() < 1e-5);
+}
