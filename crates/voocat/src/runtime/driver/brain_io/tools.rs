@@ -283,6 +283,9 @@ impl App {
                             .warn("onboard", &format!("处理探活结果出错：{e}"));
                     }
                 }
+                crate::runtime::worker::SideDone::ModelsListed { req_id, result } => {
+                    self.finish_onboard_models(req_id, result);
+                }
             }
         }
     }

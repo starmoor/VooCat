@@ -2,6 +2,16 @@
 
 use whisker_core::geom::Point;
 
+/// 第四幕呼叫喵星表单的模型列表异步获取状态快照。
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct OnboardModelsState {
+    /// 每次状态变更单调递增的修订号，避免平台层用旧快照覆盖刚发起的请求或切换状态。
+    pub seq: u64,
+    pub loading: bool,
+    pub models: Vec<String>,
+    pub hint: String,
+}
+
 /// 平台层开箱输入窗当前应该显示什么模式。
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub enum OnboardUiMode {
@@ -19,6 +29,7 @@ pub enum OnboardUiMode {
         ask_keep: bool,
         hint: String,
         anchor: Point,
+        models: OnboardModelsState,
     },
 }
 
@@ -36,6 +47,14 @@ pub enum OnboardUiAction {
         base_url: String,
         model: String,
     },
+    /// 在第四幕点击「获取」按钮，按当前表单参数在后台拉取模型列表。
+    CallFetchModels {
+        planet: String,
+        key: String,
+        base_url: String,
+    },
+    /// 在第四幕切换供应商分段控件，用于清理旧的候选模型列表并作废在途请求。
+    CallPlanetChanged,
     CallKeep,
     CallSkip,
 }
@@ -60,6 +79,15 @@ impl std::fmt::Debug for OnboardUiAction {
                 .field("base_url", base_url)
                 .field("model", model)
                 .finish(),
+            OnboardUiAction::CallFetchModels {
+                planet, base_url, ..
+            } => f
+                .debug_struct("CallFetchModels")
+                .field("planet", planet)
+                .field("key", &"<隐去>")
+                .field("base_url", base_url)
+                .finish(),
+            OnboardUiAction::CallPlanetChanged => f.write_str("CallPlanetChanged"),
             OnboardUiAction::CallKeep => f.write_str("CallKeep"),
             OnboardUiAction::CallSkip => f.write_str("CallSkip"),
         }

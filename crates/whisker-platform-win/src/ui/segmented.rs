@@ -3,6 +3,7 @@
 
 use std::mem::size_of;
 
+use whisker_render::frame::Frame;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{HBRUSH, HFONT, InvalidateRect};
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -45,6 +46,7 @@ struct SegState {
     pressed: Option<usize>,
     focused: bool,
     bg: SurfaceRole,
+    backdrop_slice: Option<Frame>,
     font_normal: HFONT,
     font_selected: HFONT,
     dpi: i32,
@@ -75,6 +77,7 @@ pub(crate) unsafe fn create_segmented(
         pressed: None,
         focused: false,
         bg: spec.bg,
+        backdrop_slice: None,
         font_normal: fonts.0,
         font_selected: fonts.1,
         dpi: dpi.max(96),
@@ -103,6 +106,29 @@ pub(crate) unsafe fn create_segmented(
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(state) as isize);
     }
     hwnd
+}
+
+/// 为分段控件更新父窗磨砂背板切片（尺寸与像素内容未变化时不触发重绘，避免重绘循环）。
+pub(crate) unsafe fn set_backdrop(hwnd: HWND, slice: Option<Frame>) {
+    if hwnd.is_invalid() {
+        return;
+    }
+    let raw = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) };
+    if raw == 0 {
+        return;
+    }
+    unsafe {
+        let st = &mut *(raw as *mut SegState);
+        let same = match (&st.backdrop_slice, &slice) {
+            (None, None) => true,
+            (Some(a), Some(b)) => a.width == b.width && a.height == b.height && a.rgba == b.rgba,
+            _ => false,
+        };
+        if !same {
+            st.backdrop_slice = slice;
+            let _ = InvalidateRect(Some(hwnd), None, false);
+        }
+    }
 }
 
 /// 读取当前选中段索引。

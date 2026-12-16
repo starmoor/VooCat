@@ -82,17 +82,18 @@ pub(super) const fn br(x: i32, y: i32, w: i32, h: i32) -> BoxRect {
 }
 
 pub(super) const DIVIDERS: [DividerSpec; 6] = [
-    div(30.0, 518.0, 74.0),
-    div(30.0, 518.0, 118.0),
+    div(30.0, 518.0, 67.0),
+    div(30.0, 518.0, 122.0),
     div(30.0, 518.0, 240.0),
     div(30.0, 518.0, 282.0),
     div(30.0, 518.0, 318.0),
     div(16.0, 532.0, 740.0),
 ];
 
-const R_MODEL: BoxRect = br(70, 82, 140, 28);
-const R_BASE_URL: BoxRect = br(284, 82, 234, 28);
-const R_KEY: BoxRect = br(192, 126, 326, 28);
+pub(super) const R_MODEL: BoxRect = br(90, 72, 318, 28);
+pub(super) const R_MODEL_PICK: BoxRect = br(414, 72, 28, 28);
+const R_BASE_URL: BoxRect = br(90, 128, 184, 28);
+const R_KEY: BoxRect = br(348, 128, 170, 28);
 const R_VOLUME: BoxRect = br(116, 204, 60, 28);
 const R_DATA_DIR: BoxRect = br(94, 324, 244, 28);
 pub(super) const R_REM_LIST: BoxRect = br(30, 418, 394, 58);
@@ -137,14 +138,17 @@ enum FontSlot {
 
 const LAYOUT_TABLE: &[(i32, BoxRect, FontSlot)] = &[
     (ID_SEC_LLM, br(22, 10, 120, 18), FontSlot::Section),
-    (ID_LLM_ENABLED, br(30, 40, 136, 26), FontSlot::Body),
-    (ID_LBL_PROVIDER, br(202, 44, 48, 18), FontSlot::Body),
-    (ID_LLM_PROVIDER, br(254, 40, 264, 26), FontSlot::Segmented),
-    (ID_LBL_MODEL, br(30, 87, 36, 18), FontSlot::Body),
+    (ID_LLM_ENABLED, br(30, 36, 136, 26), FontSlot::Body),
+    (ID_LBL_PROVIDER, br(202, 40, 48, 18), FontSlot::Body),
+    (ID_LLM_PROVIDER, br(254, 36, 264, 26), FontSlot::Segmented),
+    (ID_LBL_MODEL, br(30, 77, 56, 18), FontSlot::Body),
     (ID_LLM_MODEL, R_MODEL.edit_inner(), FontSlot::Body),
-    (ID_LBL_BASE_URL, br(224, 87, 56, 18), FontSlot::Body),
+    (ID_LLM_MODEL_PICK, R_MODEL_PICK, FontSlot::Body),
+    (ID_LLM_MODEL_FETCH, br(448, 72, 70, 28), FontSlot::Body),
+    (ID_LLM_MODEL_HINT, br(90, 102, 428, 16), FontSlot::Caption),
+    (ID_LBL_BASE_URL, br(30, 133, 56, 18), FontSlot::Body),
     (ID_LLM_BASE_URL, R_BASE_URL.edit_inner(), FontSlot::Body),
-    (ID_LBL_KEY, br(30, 131, 158, 18), FontSlot::Body),
+    (ID_LBL_KEY, br(286, 133, 58, 18), FontSlot::Body),
     (ID_LLM_KEY, R_KEY.edit_inner(), FontSlot::Body),
     (ID_SEC_GENERAL, br(22, 174, 120, 18), FontSlot::Section),
     (ID_LBL_VOLUME, br(30, 209, 82, 18), FontSlot::Body),
@@ -337,6 +341,8 @@ mod tests {
         let card_ids = [
             ID_LLM_ENABLED,
             ID_LLM_PROVIDER,
+            ID_LLM_MODEL_PICK,
+            ID_LLM_MODEL_FETCH,
             ID_MUTED,
             ID_AUTOSTART,
             ID_WANDER,

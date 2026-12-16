@@ -56,7 +56,7 @@ pub(super) const fn nameplate_shows_hint(_hint: &str) -> bool {
 
 /// 第四幕 80% 磨砂真圆角现代输入浮窗尺寸与单栏布局常量（宽 384px，逻辑圆角 14px）。
 pub(super) const CALL_W: i32 = 384;
-pub(super) const CALL_H_PRESET: i32 = 192;
+pub(super) const CALL_H_PRESET: i32 = 234;
 pub(super) const CALL_H_CUSTOM: i32 = 276;
 pub(super) const CALL_CORNER_RADIUS: i32 = 14;
 pub(super) const CALL_INPUT_RADIUS: f32 = 10.0;
@@ -67,7 +67,23 @@ pub(super) const CALL_SEG: Rect2 = Rect2::new(20, 44, 344, 28);
 
 pub(super) const KEY_INPUT: Rect2 = Rect2::new(20, 82, 344, 34);
 pub(super) const URL_INPUT: Rect2 = Rect2::new(20, 124, 344, 34);
-pub(super) const MODEL_INPUT: Rect2 = Rect2::new(20, 166, 344, 34);
+
+/// 第四幕模型输入行（输入框 + 下拉选择按钮 + 「获取」按钮），在预设与自定义模式下均可见。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct ModelRowLayout {
+    pub(super) input: Rect2,
+    pub(super) pick_btn: Rect2,
+    pub(super) fetch_btn: Rect2,
+}
+
+pub(super) const fn model_row(custom: bool) -> ModelRowLayout {
+    let y = if custom { 166 } else { 124 };
+    ModelRowLayout {
+        input: Rect2::new(20, y, 232, 34),
+        pick_btn: Rect2::new(258, y + 2, 30, 30),
+        fetch_btn: Rect2::new(294, y + 2, 70, 30),
+    }
+}
 
 /// 第四幕随预设/自定义模式动态变化的底部区域布局。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -80,7 +96,7 @@ pub(super) struct CallFooterLayout {
 }
 
 pub(super) const fn call_footer(custom: bool) -> CallFooterLayout {
-    let hint_y = if custom { 206 } else { 122 };
+    let hint_y = if custom { 206 } else { 164 };
     let btn_y = hint_y + 24;
     CallFooterLayout {
         hint: Rect2::new(20, hint_y, 344, 18),
@@ -102,9 +118,13 @@ mod tests {
     #[test]
     fn call_preset_and_custom_layouts_fit_without_overlap() {
         for (custom, total_h) in [(false, CALL_H_PRESET), (true, CALL_H_CUSTOM)] {
+            let m = model_row(custom);
             let f = call_footer(custom);
+            assert!(m.fetch_btn.right() <= CALL_W - 20);
             assert!(f.call_btn.right() <= CALL_W - 20);
             assert!(f.call_btn.bottom() <= total_h - 16);
+            assert!(!overlaps(m.input, m.pick_btn));
+            assert!(!overlaps(m.pick_btn, m.fetch_btn));
             assert!(!overlaps(f.console_link, f.keep_btn));
             assert!(!overlaps(f.keep_btn, f.skip_btn));
             assert!(!overlaps(f.skip_btn, f.call_btn));
@@ -112,18 +132,23 @@ mod tests {
             assert!(!overlaps(CALL_SEG, KEY_INPUT));
             if custom {
                 assert!(!overlaps(KEY_INPUT, URL_INPUT));
-                assert!(!overlaps(URL_INPUT, MODEL_INPUT));
-                assert!(!overlaps(MODEL_INPUT, f.hint));
+                assert!(!overlaps(URL_INPUT, m.input));
             } else {
-                assert!(!overlaps(KEY_INPUT, f.hint));
+                assert!(!overlaps(KEY_INPUT, m.input));
             }
+            assert!(!overlaps(m.input, f.hint));
             assert!(!overlaps(f.hint, f.call_btn));
         }
     }
 
     #[test]
     fn call_input_inner_inset_clears_rounded_corners() {
-        for outer in [KEY_INPUT, URL_INPUT, MODEL_INPUT] {
+        for outer in [
+            KEY_INPUT,
+            URL_INPUT,
+            model_row(false).input,
+            model_row(true).input,
+        ] {
             let inner = outer.edit_inner();
             assert!(inner.x - outer.x >= 12);
             assert!(outer.right() - inner.right() >= 12);

@@ -44,7 +44,7 @@ pub(super) fn build_view_with_env(
     let llm_has_key = crate::llm_config::has_configured_key(&raw_llm);
     let llm_enabled = raw_llm.enabled.unwrap_or(llm_has_key);
     let llm_provider = if raw_llm.provider.trim().is_empty() {
-        "glm".to_string()
+        "deepseek".to_string()
     } else {
         raw_llm.provider.clone()
     };

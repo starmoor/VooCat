@@ -1,6 +1,6 @@
 //! 设置面板的消息分发、自绘背景、焦点环、DPI 切换与提醒/实例/数据目录操作辅助函数。
 //!
-//! 子模块导航：数据目录打开与选择 `data_dir`。
+//! 子模块导航：数据目录打开与选择 `data_dir`、模型列表获取与选择 `models`。
 
 use whisker_render::ui::{PanelSurface, colorref};
 use windows::Win32::Foundation::COLORREF;
@@ -26,7 +26,11 @@ use super::reminders::{handle_add_reminder, handle_remove_reminder, sync_mode_ui
 use super::*;
 
 mod data_dir;
+mod models;
 use data_dir::{handle_change_data_dir, handle_open_data_dir};
+pub(super) use models::{
+    clear_results as clear_model_results, model_cue_for_provider, url_cue_for_provider,
+};
 
 pub(super) unsafe extern "system" fn dialog_proc(
     hwnd: HWND,
@@ -179,7 +183,11 @@ pub(super) unsafe fn dialog_proc_inner(
                 }
                 let (fg, bg, brush) = if (ID_SEC_LLM..=ID_SEC_INST).contains(&id) {
                     (t.text_secondary, t.window_bg, s.brushes.window_bg)
-                } else if id == ID_UNIT_EVERY || id == ID_UNIT_MIN || id == ID_DATA_DIR_HINT {
+                } else if id == ID_UNIT_EVERY
+                    || id == ID_UNIT_MIN
+                    || id == ID_DATA_DIR_HINT
+                    || id == ID_LLM_MODEL_HINT
+                {
                     (t.text_secondary, t.card_bg, s.brushes.card_bg)
                 } else {
                     (t.text_primary, t.card_bg, s.brushes.card_bg)
@@ -217,9 +225,17 @@ pub(super) unsafe fn dialog_proc_inner(
             theme::sync_system_theme();
             LRESULT(0)
         }
+        WM_MODELS_DONE => {
+            unsafe { models::handle_models_done(hwnd) };
+            LRESULT(0)
+        }
         WM_COMMAND => {
             let id = (wparam.0 & 0xFFFF) as i32;
             let notify = ((wparam.0 >> 16) & 0xFFFF) as u32;
+            if id == ID_LLM_PROVIDER && notify == CBN_SELCHANGE {
+                unsafe { models::handle_provider_change(hwnd) };
+                return LRESULT(0);
+            }
             if id == ID_REM_MODE && notify == CBN_SELCHANGE {
                 unsafe { sync_mode_ui(hwnd) };
                 return LRESULT(0);
@@ -246,6 +262,8 @@ pub(super) unsafe fn dialog_proc_inner(
                 return LRESULT(0);
             }
             match id {
+                ID_LLM_MODEL_FETCH => unsafe { models::handle_fetch_models(hwnd) },
+                ID_LLM_MODEL_PICK => unsafe { models::handle_pick_model(hwnd) },
                 ID_DATA_DIR_OPEN => unsafe { handle_open_data_dir(hwnd) },
                 ID_DATA_DIR_CHANGE => unsafe { handle_change_data_dir(hwnd) },
                 ID_REM_ADD => unsafe { handle_add_reminder(hwnd) },

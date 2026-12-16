@@ -89,25 +89,38 @@ pub(super) unsafe fn handle_save(hwnd: HWND) {
     });
 }
 
+fn is_glm_alias(s: &str) -> bool {
+    s.eq_ignore_ascii_case("glm")
+        || s.eq_ignore_ascii_case("zhipu")
+        || s.eq_ignore_ascii_case("bigmodel")
+}
+
 pub(in super::super) fn provider_index(provider: &str) -> usize {
-    if provider.eq_ignore_ascii_case("glm") {
+    let trimmed = provider.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("deepseek") {
         0
-    } else if provider.eq_ignore_ascii_case("deepseek") {
+    } else if is_glm_alias(trimmed) {
         1
     } else {
         2
     }
 }
 
-fn resolve_provider(idx: usize, initial: &str) -> String {
+pub(in super::super) fn resolve_provider(idx: usize, initial: &str) -> String {
+    let trimmed = initial.trim();
     match idx {
-        0 => "glm".to_string(),
-        1 => "deepseek".to_string(),
+        0 => "deepseek".to_string(),
+        1 => {
+            if trimmed.eq_ignore_ascii_case("zhipu") || trimmed.eq_ignore_ascii_case("bigmodel") {
+                trimmed.to_string()
+            } else {
+                "glm".to_string()
+            }
+        }
         _ => {
-            let trimmed = initial.trim();
             if !trimmed.is_empty()
-                && !trimmed.eq_ignore_ascii_case("glm")
                 && !trimmed.eq_ignore_ascii_case("deepseek")
+                && !is_glm_alias(trimmed)
             {
                 trimmed.to_string()
             } else {
@@ -148,14 +161,21 @@ mod tests {
 
     #[test]
     fn provider_roundtrip_preserves_custom_and_unknown() {
-        assert_eq!(provider_index("glm"), 0);
-        assert_eq!(provider_index("DeepSeek"), 1);
+        assert_eq!(provider_index(""), 0);
+        assert_eq!(provider_index("DeepSeek"), 0);
+        assert_eq!(provider_index("glm"), 1);
+        assert_eq!(provider_index("zhipu"), 1);
+        assert_eq!(provider_index("BigModel"), 1);
         assert_eq!(provider_index("custom"), 2);
         assert_eq!(provider_index("openai-compat"), 2);
         assert_eq!(resolve_provider(2, "custom"), "custom");
         assert_eq!(resolve_provider(2, "openai-compat"), "openai-compat");
+        assert_eq!(resolve_provider(2, "deepseek"), "custom");
         assert_eq!(resolve_provider(2, "glm"), "custom");
-        assert_eq!(resolve_provider(0, "custom"), "glm");
-        assert_eq!(resolve_provider(1, "custom"), "deepseek");
+        assert_eq!(resolve_provider(2, "zhipu"), "custom");
+        assert_eq!(resolve_provider(0, "custom"), "deepseek");
+        assert_eq!(resolve_provider(1, "custom"), "glm");
+        assert_eq!(resolve_provider(1, "zhipu"), "zhipu");
+        assert_eq!(resolve_provider(1, "BigModel"), "BigModel");
     }
 }

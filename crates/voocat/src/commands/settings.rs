@@ -250,7 +250,7 @@ fn validate_llm_draft(llm: &crate::llm_config::LlmConfig) -> io::Result<()> {
     {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            format!("不认识的服务商 {provider}，可用 glm、deepseek、custom"),
+            format!("不认识的服务商 {provider}，可用 deepseek、glm、custom"),
         ));
     }
     if let Some(base) = llm

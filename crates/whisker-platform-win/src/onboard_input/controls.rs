@@ -2,6 +2,7 @@
 
 use whisker_render::ui::controls::ButtonKind;
 use windows::Win32::Graphics::Gdi::HFONT;
+use windows::Win32::UI::WindowsAndMessaging::SetWindowTextW;
 
 use crate::ui::{
     ChildSpec, SurfaceRole, move_child, segmented, set_child_font, set_cue_banner, spawn_child,
@@ -9,8 +10,8 @@ use crate::ui::{
 };
 
 use super::call_layout::{
-    CALL_SEG, KEY_INPUT, MODEL_INPUT, NAME_IME_ANCHOR, NAME_OK_BTN, NAME_SKIP_BTN, Rect2,
-    URL_INPUT, call_footer,
+    CALL_SEG, KEY_INPUT, NAME_IME_ANCHOR, NAME_OK_BTN, NAME_SKIP_BTN, Rect2, URL_INPUT,
+    call_footer, model_row,
 };
 use super::*;
 
@@ -153,6 +154,35 @@ pub(super) unsafe fn build_children(win: &mut OnboardWindow, hinst: HINSTANCE) {
     }
 }
 
+pub(super) const fn model_cue_for_planet(sel: usize) -> &'static str {
+    match sel {
+        0 => "模型（默认 deepseek-flash）",
+        1 => "模型（默认 glm-5.4）",
+        _ => "模型名（例如 gpt-4o-mini）",
+    }
+}
+
+pub(super) unsafe fn sync_model_buttons(
+    pick_btn: HWND,
+    fetch_btn: HWND,
+    fetch_disabled: bool,
+    loading: bool,
+    has_models: bool,
+) {
+    if !fetch_btn.is_invalid() {
+        let label = to_wide(if loading { "获取中…" } else { "获取" });
+        unsafe {
+            let _ = SetWindowTextW(fetch_btn, PCWSTR(label.as_ptr()));
+            let _ = EnableWindow(fetch_btn, !fetch_disabled);
+        }
+    }
+    if !pick_btn.is_invalid() {
+        unsafe {
+            let _ = EnableWindow(pick_btn, has_models && !loading);
+        }
+    }
+}
+
 unsafe fn build_call_children(win: &mut OnboardWindow, hinst: HINSTANCE) {
     // 第四幕标题与状态提示均直接绘于 WM_PAINT 磨砂画布，不创建原生 STATIC 以免出现不透明方块。
     win.planet_seg = unsafe {
@@ -162,7 +192,7 @@ unsafe fn build_call_children(win: &mut OnboardWindow, hinst: HINSTANCE) {
             (win.fonts.body, win.fonts.semibold),
             win.dpi,
             &segmented::SegmentedSpec {
-                labels: &["智谱 GLM", "DeepSeek", "自定义"],
+                labels: &["DeepSeek", "智谱 GLM", "自定义"],
                 selected: 0,
                 bg: SurfaceRole::Window,
                 x: CALL_SEG.x,
@@ -193,14 +223,35 @@ unsafe fn build_call_children(win: &mut OnboardWindow, hinst: HINSTANCE) {
             "接口地址（https://...）",
         )
     };
+    let mrow = model_row(false);
     win.model_edit = unsafe {
         spawn_edit(
             win,
             hinst,
-            MODEL_INPUT,
+            mrow.input,
             ES_AUTOHSCROLL as u32,
             ID_MODEL_EDIT,
-            "模型名（例如 gpt-4o-mini）",
+            model_cue_for_planet(0),
+        )
+    };
+    win.model_pick_btn = unsafe {
+        spawn_push_btn(
+            win,
+            hinst,
+            "▾",
+            mrow.pick_btn,
+            ID_MODEL_PICK_BTN,
+            ButtonKind::Secondary,
+        )
+    };
+    win.model_fetch_btn = unsafe {
+        spawn_push_btn(
+            win,
+            hinst,
+            "获取",
+            mrow.fetch_btn,
+            ID_MODEL_FETCH_BTN,
+            ButtonKind::Secondary,
         )
     };
     let footer = call_footer(false);
@@ -247,15 +298,14 @@ unsafe fn build_call_children(win: &mut OnboardWindow, hinst: HINSTANCE) {
     };
     unsafe {
         let _ = ShowWindow(win.keep_btn, SW_HIDE);
-        show_custom_fields(win.console_btn, [win.url_edit, win.model_edit], false);
+        show_custom_fields(win.console_btn, win.url_edit, false);
+        sync_model_buttons(win.model_pick_btn, win.model_fetch_btn, false, false, false);
     }
 }
 
-pub(super) unsafe fn show_custom_fields(console_btn: HWND, fields: [HWND; 2], show: bool) {
+pub(super) unsafe fn show_custom_fields(console_btn: HWND, url_edit: HWND, show: bool) {
     let cmd = if show { SW_SHOWNORMAL } else { SW_HIDE };
-    for h in fields {
-        let _ = unsafe { ShowWindow(h, cmd) };
-    }
+    let _ = unsafe { ShowWindow(url_edit, cmd) };
     let _ = unsafe { ShowWindow(console_btn, if show { SW_HIDE } else { SW_SHOWNORMAL }) };
 }
 
@@ -270,6 +320,8 @@ pub(super) struct ChildHandles {
     pub(super) key_edit: HWND,
     pub(super) url_edit: HWND,
     pub(super) model_edit: HWND,
+    pub(super) model_pick_btn: HWND,
+    pub(super) model_fetch_btn: HWND,
     pub(super) call_btn: HWND,
     pub(super) keep_btn: HWND,
     pub(super) skip_btn: HWND,
@@ -287,6 +339,8 @@ pub(super) fn snapshot_handles(w: &OnboardWindow) -> ChildHandles {
         key_edit: w.key_edit,
         url_edit: w.url_edit,
         model_edit: w.model_edit,
+        model_pick_btn: w.model_pick_btn,
+        model_fetch_btn: w.model_fetch_btn,
         call_btn: w.call_btn,
         keep_btn: w.keep_btn,
         skip_btn: w.skip_btn,
@@ -326,7 +380,10 @@ pub(super) unsafe fn apply_layout(h: &ChildHandles, dpi: i32, fonts: Option<Font
                 );
                 place(h.key_edit, dpi, KEY_INPUT.edit_inner(), body);
                 place(h.url_edit, dpi, URL_INPUT.edit_inner(), body);
-                place(h.model_edit, dpi, MODEL_INPUT.edit_inner(), body);
+                let mrow = model_row(h.custom);
+                place(h.model_edit, dpi, mrow.input.edit_inner(), body);
+                place(h.model_pick_btn, dpi, mrow.pick_btn, body);
+                place(h.model_fetch_btn, dpi, mrow.fetch_btn, body);
                 let footer = call_footer(h.custom);
                 place(h.console_btn, dpi, footer.console_link, body);
                 place(h.keep_btn, dpi, footer.keep_btn, body);

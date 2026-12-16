@@ -165,6 +165,7 @@ pub struct Call {
     pub key: String,
     /// 只有 `Planet::Custom` 用得上。
     pub base_url: String,
+    /// 预设星球留空时沿用默认模型。
     pub model: String,
 }
 
@@ -187,14 +188,28 @@ impl Call {
     /// 本地校验并转成可以直接发探活请求的 `Provider`；不合法时返回猫要说的话。
     pub fn to_provider(&self) -> Result<Provider, &'static str> {
         let key = check_key(&self.key).map_err(|p| p.line())?;
+        let override_model = (!self.model.trim().is_empty())
+            .then(|| check_model(&self.model).map_err(|_| CallFailure::MissingModel.line()))
+            .transpose()?;
         match self.planet {
-            Planet::Glm => Ok(Provider::glm(key)),
-            Planet::DeepSeek => Ok(Provider::deepseek(key)),
+            Planet::Glm => {
+                let mut provider = Provider::glm(key);
+                if let Some(model) = override_model {
+                    provider.model = model;
+                }
+                Ok(provider)
+            }
+            Planet::DeepSeek => {
+                let mut provider = Provider::deepseek(key);
+                if let Some(model) = override_model {
+                    provider.model = model;
+                }
+                Ok(provider)
+            }
             Planet::Custom => {
                 let base =
                     check_base_url(&self.base_url).map_err(|_| CallFailure::BadUrl.line())?;
-                let model =
-                    check_model(&self.model).map_err(|_| CallFailure::MissingModel.line())?;
+                let model = override_model.ok_or_else(|| CallFailure::MissingModel.line())?;
                 Ok(Provider {
                     name: "custom".into(),
                     base_url: base,
@@ -312,6 +327,11 @@ pub fn save_llm(dirs: &AppDirs, call: &Call) -> io::Result<()> {
             "base_url".into(),
             toml::Value::String(check_base_url(&call.base_url).map_err(|m| invalid(&m))?),
         );
+        table.insert(
+            "model".into(),
+            toml::Value::String(check_model(&call.model).map_err(|m| invalid(&m))?),
+        );
+    } else if !call.model.trim().is_empty() {
         table.insert(
             "model".into(),
             toml::Value::String(check_model(&call.model).map_err(|m| invalid(&m))?),
