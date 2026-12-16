@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 149 | 33811 | `main.rs` |
+| `voocat` | `crates/voocat/src/` | 150 | 34383 | `main.rs` |
 | `whisker-core` | `crates/whisker-core/src/` | 192 | 44687 | `lib.rs` |
-| `whisker-llm` | `crates/whisker-llm/src/` | 12 | 2579 | `lib.rs` |
-| `whisker-mod` | `crates/whisker-mod/src/` | 38 | 9173 | `lib.rs` |
+| `whisker-llm` | `crates/whisker-llm/src/` | 13 | 3007 | `lib.rs` |
+| `whisker-mod` | `crates/whisker-mod/src/` | 39 | 9435 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 14 | 2084 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 75 | 15225 | `lib.rs` |
-| `whisker-render` | `crates/whisker-render/src/` | 60 | 13493 | `lib.rs` |
+| `whisker-render` | `crates/whisker-render/src/` | 60 | 13809 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 13 | 3480 | `main.rs` |
-| **合计** | - | **553** | **124532** | - |
+| **合计** | - | **556** | **126110** | - |
 
 ## 源码索引
 
-### voocat（149 个文件，33811 行）
+### voocat（150 个文件，34383 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -95,17 +95,18 @@
 | `replay/runner/convert.rs` | 离线回放记录到内核 `World` 与 `Event` 的校验与转换。 | 200 |
 | `replay/tests.rs` | `voocat replay` 脱敏录制、确定性回放、隐私门控与异常输入单元测试。 | 152 |
 | `runtime/mod.rs` | 实例运行时：主循环。窗口消息、控制通道、节拍翻成 Event 喂给内核，Effect 交给平台执行。 | 335 |
-| `runtime/brain.rs` | 脑子：把现状交给大模型，决定说什么、做什么，并把结果经 channel 交回主循环。 | 367 |
-| `runtime/brain/lane_tests.rs` | 双泳道单线程 panic 隔离与 `pending` 清理回归测试。 | 151 |
+| `runtime/brain.rs` | 脑子：把现状交给大模型，决定说什么、做什么，并把结果经 channel 交回主循环。 | 379 |
+| `runtime/brain/lane_tests.rs` | 双泳道单线程 panic 隔离与 `pending` 清理回归测试。 | 152 |
 | `runtime/brain/memory.rs` | 长期记忆（`ID-09`）：分级权重（核心事实 / 普通记录 / 周期摘要）、自动压缩合并与向后兼容读写。 | 400 |
 | `runtime/brain/memory_tests.rs` | 长期记忆分级权重、自动压缩与向后兼容读写单元测试（`ID-09`）。 | 167 |
 | `runtime/brain/tests.rs` | 脑子的单元测试：记忆、同类只排一件、死了的工作线程、请求里带着什么、话的整理与聊天历史。 | 271 |
 | `runtime/brain/tests/trace_and_tools.rs` | 脑子的工具表、mod 工具替换、聊天流式预览与日志脱敏/落盘单元测试。 | 335 |
+| `runtime/brain/token_usage.rs` | 运行时 token 用量轻量持久化与只读汇总查询（按总量、按日、按服务商、按模型）。 | 397 |
 | `runtime/brain/tools.rs` | 猫自带的大模型内置工具清单定义。 | 68 |
 | `runtime/brain/trace.rs` | 大模型发言请求与响应的日志格式化与凭据脱敏辅助。 | 150 |
 | `runtime/brain/trace/redact.rs` | 凭据脱敏与单行日志截断辅助：对密钥、Bearer/Basic 头、URL userinfo 与独立令牌先脱敏再按字边界截断。 | 301 |
 | `runtime/brain/trace/tests.rs` | 大模型日志格式化与凭据脱敏单元测试。 | 96 |
-| `runtime/brain/worker.rs` | 大脑双泳道后台工作线程（聊天与反应）启动、存活守卫与测试用离线假实现。 | 221 |
+| `runtime/brain/worker.rs` | 大脑双泳道后台工作线程（聊天与反应）启动、存活守卫与测试用离线假实现。 | 224 |
 | `runtime/context.rs` | 提示词：把猫的身份、现状与刚发生的事整理成给大模型的话。只做文字，不发请求。 | 293 |
 | `runtime/context/tests.rs` | 提示词拼装、人设读取与窗口标题隐私边界单元测试。 | 207 |
 | `runtime/control.rs` | 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。 | 384 |
@@ -118,10 +119,10 @@
 | `runtime/control/tests.rs` | 控制协议解析与分发的单元测试。 | 245 |
 | `runtime/control/tests/commands.rs` | 控制命令全分支往返解析、气泡类型与番茄钟状态契约单元测试。 | 218 |
 | `runtime/driver.rs` | 驱动：窗口事件翻成内核事件，内核效果交给平台执行。运行时的“手脚”。 | 238 |
-| `runtime/driver/brain_io.rs` | 运行时大模型回包处理、快捷聊天门控与失败恢复。 | 315 |
+| `runtime/driver/brain_io.rs` | 运行时大模型回包处理、快捷聊天门控与失败恢复。 | 348 |
 | `runtime/driver/brain_io/tool_tests.rs` | 大模型仅工具回复、常驻确认气泡与定时提醒参数校验单元测试。 | 277 |
 | `runtime/driver/brain_io/tools.rs` | 大模型与 mod 共用的内置工具分派、定时提醒落盘参数校验与后台线程收尾。 | 289 |
-| `runtime/driver/brain_io_tests.rs` | 运行时大模型回包处理、快捷聊天门控与日志脱敏单元测试。 | 331 |
+| `runtime/driver/brain_io_tests.rs` | 运行时大模型回包处理、快捷聊天门控与日志脱敏单元测试。 | 378 |
 | `runtime/driver/debug.rs` | 运行时调试面板的快照组装、4Hz 推送与双向编辑/动作触发轮询。 | 318 |
 | `runtime/driver/debug/snapshot.rs` | 调试面板 4Hz 快照组装与地形诊断摘要单槽缓存。 | 234 |
 | `runtime/driver/dialogs.rs` | 调试面板切换、托盘右键菜单、原生设置面板与实例重命名收口。 | 182 |
@@ -129,13 +130,13 @@
 | `runtime/driver/layout.rs` | 运行时显示器热插拔重排、档案读写与提醒重载驱动方法。 | 173 |
 | `runtime/driver/onboard.rs` | 运行时首次开箱输入窗轮询、提交与状态同步方法。 | 190 |
 | `runtime/driver/settings.rs` | 运行时应用设置同步与设置/大模型配置热重载驱动方法。 | 91 |
-| `runtime/helpers.rs` | 运行时辅助函数与 `App` 单轮步进、渲染和持久化收口方法。 | 383 |
+| `runtime/helpers.rs` | 运行时辅助函数与 `App` 单轮步进、渲染和持久化收口方法。 | 386 |
 | `runtime/init.rs` | 实例运行时启动引导：日志清理、控制通道监听、存档/配置/mod/大模型加载与开箱触发。 | 382 |
 | `runtime/menu.rs` | 宠物右键上下文菜单构建与调试选项分发（当前验证期暂隐藏喂食等照顾项）。 | 486 |
-| `runtime/mods.rs` | mod 接线：把猫的现状递给 mod，把 mod 交出的意图翻成内核的 Event。 | 351 |
+| `runtime/mods.rs` | mod 接线：把猫的现状递给 mod，把 mod 交出的意图翻成内核的 Event。 | 375 |
 | `runtime/mods/intents.rs` | mod 钩子派发、工具路由、意图落地与气泡排队刷新。 | 264 |
 | `runtime/mods/mapping.rs` | mod 接线键值映射：把内核枚举、事件原因与信号稳定地翻成 mod 可读的脱敏键值与 JSON 片段。 | 141 |
-| `runtime/mods/sprites.rs` | 运行时序列帧形象包桥接：将 `whisker-mod` 编排好的 `sprites.toml` 与 PNG 资产解码为 `whisker-render::sprite_pack::SpritePack`。 | 148 |
+| `runtime/mods/sprites.rs` | 运行时序列帧形象包桥接：将 `whisker-mod` 编排好的 `sprites.toml` 与 PNG 资产解码为 `whisker-render::sprite_pack::SpritePack`。 | 149 |
 | `runtime/mods/tests.rs` | 运行时 mod 接线层的事件与原因键值映射单元测试。 | 174 |
 | `runtime/peers.rs` | 同伴在场同步：把本实例的位置与朝向原子写入共享目录，并读取同机其他活着的猫。 | 395 |
 | `runtime/sensors.rs` | 感知接线：把平台的查询结果翻成内核事件。前台窗口、空闲时长、可见窗口快照都在这里。 | 387 |
@@ -156,7 +157,7 @@
 | `runtime/tests/mod_tools.rs` | 运行时里 mod 这条线的测试里工具这部分：`sim-tool`、工具名、意图翻成内核事件、mod 读到的现状快照。助手在 `mods.rs`。 | 278 |
 | `runtime/tests/mods.rs` | 运行时里 mod 这条线的测试里钩子、装载、说话排队、`mod list` 与 `reload` 这部分。 | 74 |
 | `runtime/tests/mods/hooks.rs` | 运行时 mod 说话钩子、信号派发、定时器与说话排队测试。 | 275 |
-| `runtime/tests/mods/lifecycle.rs` | 运行时 mod 装载、重载、错误日志、熔断停用与隐私退场门控测试。 | 271 |
+| `runtime/tests/mods/lifecycle.rs` | 运行时 mod 装载、重载、错误日志、熔断停用与隐私退场门控测试。 | 322 |
 | `runtime/tests/onboard.rs` | 首次开箱运行时集成测试：用本地假 HTTP 服务与控制命令跑通五幕、错误表、续跑与重播。 | 315 |
 | `runtime/tests/peers.rs` | 多实例传感器中枢选举、故障接任与同伴发现的单元测试。 | 161 |
 | `runtime/tests/settings_dialog.rs` | 运行时托盘退出、设置弹窗应用补丁、改猫名删实例与开箱铭牌聚焦测试。 | 361 |
@@ -374,26 +375,27 @@
 | `world/tests/window_pass_dead_end/backdrop.rs` | 全屏与最大化背景墙遮挡、探头取消、跨屏独立与回弹跳过的集成测试。 | 259 |
 | `world/tick.rs` | `World` 的单拍推进：更新开箱、捂眼、行为、朝向、注视、落地特效与骨骼惯性混合。 | 230 |
 
-### whisker-llm（12 个文件，2579 行）
+### whisker-llm（13 个文件，3007 行）
 
 > 路径前缀：`crates/whisker-llm/src/`
 
 | 文件 | 职责 | 行数 |
 |---|---|---:|
-| `lib.rs` | 大模型接入：OpenAI 兼容的 chat/completions，流式，带工具调用。预设 DeepSeek 与 GLM 两家。 | 11 |
-| `client.rs` | HTTP 客户端：发请求，读流，把增量交给回调。阻塞式，放在工作线程上跑。 | 352 |
-| `client/anthropic.rs` | Anthropic Messages API 适配：把通用消息/工具定义转成 `/v1/messages` 请求体，并解析流式 SSE 与非流式 JSON 响应。 | 388 |
+| `lib.rs` | 大模型接入：OpenAI 兼容的 chat/completions，流式，带工具调用。预设 DeepSeek 与 GLM 两家。 | 14 |
+| `client.rs` | HTTP 客户端：发请求，读流，把增量交给回调。阻塞式，放在工作线程上跑。 | 440 |
+| `client/anthropic.rs` | Anthropic Messages API 适配：把通用消息/工具定义转成 `/v1/messages` 请求体，并解析流式 SSE 与非流式 JSON 响应。 | 414 |
 | `client/redact_tests.rs` | 错误正文先脱敏后截断与 URL 凭据脱敏的纯函数单元测试（不依赖回环网络）。 | 123 |
 | `client/stream_io.rs` | HTTP 流式读取、非 SSE 响应兜底与错误正文脱敏截断辅助。 | 184 |
 | `client/tests.rs` | HTTP 客户端的测试：一段段假流，加上本机回环上的假服务。都不碰外网。 | 5 |
 | `client/tests/loopback.rs` | HTTP 客户端本机回环假服务、超时截断、密钥脱敏与可选真机联网测试。 | 347 |
-| `client/tests/stream.rs` | HTTP 客户端纯内存流读取、非 SSE 兜底与 Anthropic 响应解析单元测试。 | 255 |
+| `client/tests/stream.rs` | HTTP 客户端纯内存流读取、非 SSE 兜底与 Anthropic 响应解析单元测试。 | 365 |
 | `message.rs` | 对话消息与工具定义。字段名与 OpenAI 的格式一致，序列化后直接进请求体。 | 167 |
 | `provider.rs` | 服务商预设与配置。支持 OpenAI 兼容与 Anthropic Messages 协议端点，按 `base_url` 自动识别并拼接。 | 306 |
 | `provider/tests.rs` | 服务商端点拼接、预设匹配、基址校验与 URL 凭据脱敏单元测试。 | 134 |
 | `sse.rs` | SSE 流的解析：把一行行 `data:` 攒成文字、推理与工具调用。 | 307 |
+| `usage.rs` | 结构化大模型 token 用量解析与汇总（兼容 OpenAI、DeepSeek 与 Anthropic 字段）。 | 201 |
 
-### whisker-mod（38 个文件，9173 行）
+### whisker-mod（39 个文件，9435 行）
 
 > 路径前缀：`crates/whisker-mod/src/`
 
@@ -412,7 +414,8 @@
 | `host/gates.rs` | 宿主的测试：登记数到上限就拒、mod 停用后说清楚、`mod check` 只装目标、隐藏目录不算 mod、`voocat.look` 是登记类的。 | 5 |
 | `host/gates/check_and_look.rs` | 宿主单模检查、隐藏目录过滤、配色权限与多配色包顺位加载测试。 | 209 |
 | `host/gates/limits.rs` | 宿主登记上限、连续失败熔断、内存回收与语音越权门禁测试。 | 293 |
-| `host/load.rs` | 装 mod：从 mods 目录与编进程序的内置清单读清单、可选 `pools.toml` 与入口脚本，经拓扑与优先级编排后装载。`voocat mod check` 也在这里。 | 422 |
+| `host/load.rs` | 装 mod：从 mods 目录与编进程序的内置清单读清单、可选 `pools.toml` 与入口脚本，经拓扑与优先级编排后装载。`voocat mod check` 也在这里。 | 440 |
+| `host/load/known.rs` | 记录已知已启用的外部（非内置）mod 列表，用于在外部目录被手动移除时发出一次性告警。 | 244 |
 | `host/load/source.rs` | Mod 来源发现与清单预检：区分盘上目录与内置文本、大小写回退路径解析及符号链接隔离测试。 | 152 |
 | `host/order.rs` | 多 mod 拓扑与优先级编排：处理冲突隔离、`load_after` 拓扑排序、优先级稳定决胜与环路安全兜底。 | 234 |
 | `host/pools.rs` | 声明式台词/反馈池：从 mod 根目录读取可选 `pools.toml`（零 Lua 即可扩展内容），按加载顺序叠加/替换并支持权重与防连续重复抽样。 | 358 |
@@ -541,7 +544,7 @@
 | `window/sensors.rs` | 宠物窗口全局输入钩子、前台窗口监听与会话通知的线程本地生命周期管理。 | 74 |
 | `window/surface.rs` | 宠物窗口的 Win32 窗口类注册、DIB 位图创建与 `Surface` trait 实现。 | 115 |
 
-### whisker-render（60 个文件，13493 行）
+### whisker-render（60 个文件，13809 行）
 
 > 路径前缀：`crates/whisker-render/src/`
 
@@ -553,7 +556,7 @@
 | `bubble/tests.rs` | 气泡档位解析、矩形命中与渲染回归测试。 | 83 |
 | `canvas.rs` | Canvas：tiny-skia 的薄封装。统一线型、路径构造与裁剪，画法代码只管形状与颜色。 | 359 |
 | `canvas/geom.rs` | 常用矢量路径构造（椭圆、圆角矩形、圆角三角形）与支点几何变换。 | 77 |
-| `canvas/shadow.rs` | 窗后遮挡与阴影渲染：处理像素矩形清零、淡暗剪影与中性灰微光外轮廓。 | 174 |
+| `canvas/shadow.rs` | 窗后遮挡与阴影渲染：处理像素矩形清零、淡暗剪影与「深体浅边」双层高对比轮廓。 | 328 |
 | `canvas/tests.rs` | 矢量画布缩放、裁剪与像素遮罩压暗的单元测试。 | 272 |
 | `cat.rs` | 默认猫的程序化骨骼画法。坐标是 192×192 的逻辑画布，猫朝右，朝左时整体镜像。 | 332 |
 | `cat/body.rs` | 默认猫的躯干包络、关节四肢、肉垫与四节点尾巴绘制。 | 275 |
@@ -582,10 +585,10 @@
 | `props/tag.rs` | 鱼形铭牌直接刻字、落字砸入金色碎屑、退格金属屑与可闪动输入光标绘制（确定性参数驱动，无 OS 依赖）。 | 315 |
 | `props/tag/fx.rs` | 鱼形铭牌的输入光标、落字金色火花碎屑与退格金属屑特效绘制。 | 98 |
 | `props/tests.rs` | 开箱道具画法的单元测试，覆盖包裹、寄出便签、铭牌、天线星芒与信号波纹。 | 278 |
-| `scene.rs` | 整窗合成：上面 96 给气泡，下面 192 是猫。窗口的像素就是这里画出来的。 | 334 |
+| `scene.rs` | 整窗合成：上面 96 给气泡，下面 192 是猫。窗口的像素就是这里画出来的。 | 340 |
 | `scene/tests.rs` | 整窗合成、遮挡阴影与三档气泡命中区的单元测试。 | 358 |
-| `sprite_pack.rs` | PNG 序列帧形象包渲染原型：按行为键映射横向条带，支持相位取帧、水平镜像与安全预乘合成。 | 303 |
-| `sprite_pack/tests.rs` | PNG 序列帧形象包的单元测试（切片、镜像、边界校验与场景回退）。 | 157 |
+| `sprite_pack.rs` | PNG 序列帧形象包渲染：按行为键映射横向条带，支持帧率驱动相位、DPI 最近邻放大、脚底贴地对齐、水平镜像与安全预乘合成。 | 418 |
+| `sprite_pack/tests.rs` | PNG 序列帧形象包的单元测试（切片、镜像、边界校验与场景回退）。 | 198 |
 | `stage_prop.rs` | 统一舞台道具渲染器：按 `BehindCat` / `Mid` / `InFrontOfCat` 三层绘制日常道具、互动道具与开箱道具。 | 223 |
 | `stage_prop/blanket.rs` | 踩奶软垫毛毯道具渲染：柔软折叠格纹毛毯、滚边缝线与随双爪按压实时下陷的凹痕。 | 110 |
 | `stage_prop/depart_themes.rs` | 退出演出可选主题（猫窝 `DepartBed`、瓦楞纸箱 `DepartBox`）的分层手绘渲染。 | 230 |
