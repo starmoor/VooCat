@@ -103,10 +103,12 @@ fn full_five_act_flow_completes_with_dodge_and_nest() {
     assert_eq!(st.act(), OnboardAct::Calm);
     assert_eq!(st.speech(), Some("……你不抓我吗？"));
 
-    // 安抚后走回箱边 -> 进入第三幕，包裹仍带寄出便签。
-    let s = advance(&mut st, t, 3100, None);
-    t += 3100;
+    // 安抚后原地停下 -> 进入第三幕，包裹仍带寄出便签。
+    let calm_x = st.cur_pos().x;
+    let s = advance(&mut st, t, CALM_LOOK_MS, None);
+    t += CALM_LOOK_MS;
     assert_eq!(st.act(), OnboardAct::Nameplate);
+    assert_eq!(st.cur_pos(), Point::new(calm_x, floor_y));
     assert!(s.progress.unwrap().calmed);
     assert!(st.visual().tag.as_ref().unwrap().dimmed);
     assert_eq!(

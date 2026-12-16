@@ -26,7 +26,6 @@ pub use types::*;
 /// 第二幕安抚时长，毫秒。
 const CALM_LAND_MS: u64 = 250;
 const CALM_LOOK_MS: u64 = 1500;
-const CALM_WALK_MS: u64 = 3000;
 
 /// 第三、四幕三分钟无操作自动跳过，毫秒。
 pub const IDLE_SKIP_MS: u64 = 180_000;
@@ -246,8 +245,15 @@ impl OnboardState {
                 self.speech = Some("……你不抓我吗？".to_string());
             }
             OnboardAct::Nameplate => {
-                self.cur_pos = self.box_pos;
-                self.move_start = self.box_pos;
+                let clamped =
+                    layout::clamp_pos(area, size, Point::new(self.cur_pos.x, self.box_pos.y));
+                if clamped != self.cur_pos {
+                    self.cur_pos = clamped;
+                    if let Some(s) = step {
+                        s.move_to = Some(clamped);
+                    }
+                }
+                self.move_start = self.cur_pos;
                 self.nameplate.reset();
                 self.speech = Some("点铭牌开始刻".to_string());
             }

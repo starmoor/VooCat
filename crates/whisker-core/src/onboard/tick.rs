@@ -7,8 +7,8 @@ use crate::{
 };
 
 use super::{
-    BEAT_PASSED_MS, BEAT_SHORT_MS, CALM_LAND_MS, CALM_LOOK_MS, CALM_WALK_MS, FleeCtx, IDLE_SKIP_MS,
-    OnboardAct, OnboardState, OnboardStep, SETTLE_PEEK_MS, SETTLE_STRETCH_MS, SETTLE_WALK_MS,
+    BEAT_PASSED_MS, BEAT_SHORT_MS, CALM_LAND_MS, CALM_LOOK_MS, FleeCtx, IDLE_SKIP_MS, OnboardAct,
+    OnboardState, OnboardStep, SETTLE_PEEK_MS, SETTLE_STRETCH_MS, SETTLE_WALK_MS, layout,
 };
 
 impl OnboardState {
@@ -83,34 +83,41 @@ impl OnboardState {
                 }
             }
             OnboardAct::Calm => {
+                let ground_y = self.box_pos.y;
                 if self.act_ms < CALM_LOOK_MS {
-                    if self.move_start.y < self.box_pos.y {
+                    if self.move_start.y < ground_y {
                         let u = (self.act_ms as f32 / CALM_LAND_MS as f32).clamp(0.0, 1.0);
                         let ny = f64::from(self.move_start.y)
-                            + f64::from(self.box_pos.y - self.move_start.y) * f64::from(u * u);
-                        let next = Point::new(self.move_start.x, ny.round() as i32);
+                            + f64::from(ground_y - self.move_start.y) * f64::from(u * u);
+                        let land_x = layout::clamp_x(area, size, self.move_start.x);
+                        self.move_start.x = land_x;
+                        let next = Point::new(land_x, ny.round() as i32);
                         if next != self.cur_pos {
                             self.cur_pos = next;
                             step.move_to = Some(next);
                         }
                         if u >= 1.0 {
-                            self.move_start.y = self.box_pos.y;
+                            self.move_start.y = ground_y;
+                        }
+                    } else {
+                        let next =
+                            Point::new(layout::clamp_x(area, size, self.cur_pos.x), ground_y);
+                        if next != self.cur_pos {
+                            self.cur_pos = next;
+                            self.move_start = next;
+                            step.move_to = Some(next);
                         }
                     }
                     if let Some(c) = cursor {
                         self.facing_left = c.x < self.cur_pos.x + size.x / 2;
                     }
-                } else if self.act_ms < CALM_WALK_MS {
-                    self.move_start.y = self.box_pos.y;
-                    self.facing_left = self.box_pos.x < self.move_start.x;
-                    let t =
-                        (self.act_ms - CALM_LOOK_MS) as f32 / (CALM_WALK_MS - CALM_LOOK_MS) as f32;
-                    self.move_lerp(self.box_pos, t, &mut step);
                 } else {
-                    if self.cur_pos != self.box_pos {
-                        self.cur_pos = self.box_pos;
-                        step.move_to = Some(self.box_pos);
+                    let next = Point::new(layout::clamp_x(area, size, self.cur_pos.x), ground_y);
+                    if next != self.cur_pos {
+                        self.cur_pos = next;
+                        step.move_to = Some(next);
                     }
+                    self.move_start = next;
                     self.calmed = true;
                     if !self.replay {
                         step.progress = Some(self.progress_flags(false));
