@@ -18,7 +18,10 @@ impl App {
         for outcome in outcomes {
             chat_done |= matches!(outcome.ask, brain::Ask::Chat { .. });
             match outcome.result {
-                Ok(result) => self.use_brain_reply(outcome.ask, result),
+                Ok(result) => {
+                    self.record_token_usage(&result);
+                    self.use_brain_reply(outcome.ask, result);
+                }
                 Err(e) => self.handle_brain_failure(outcome.ask, &e),
             }
         }
@@ -34,6 +37,36 @@ impl App {
         }
         self.poll_quick_chat();
         self.flush_brain_logs();
+    }
+
+    fn record_token_usage(&mut self, result: &whisker_llm::ChatOutcome) {
+        let Some(usage) = result.token_usage().filter(|u| !u.is_empty()) else {
+            return;
+        };
+        let (provider, model) = self.brain.as_ref().map_or_else(
+            || ("unknown".to_string(), "unknown".to_string()),
+            |b| (b.provider_name().to_string(), b.model_name().to_string()),
+        );
+        let day = whisker_core::time::local_parts(
+            self.clock.unix(),
+            self.local_offset(self.clock.mono()),
+        )
+        .0;
+        match brain::token_usage::record(&self.dirs, day, &provider, &model, usage) {
+            Ok(()) => self.logger.info(
+                "llm",
+                &format!(
+                    "token 用量 provider={provider} model={model} in={} out={} cache_read={} cache_write={}",
+                    usage.input_tokens,
+                    usage.output_tokens,
+                    usage.cache_read_tokens,
+                    usage.cache_write_tokens,
+                ),
+            ),
+            Err(e) => self
+                .logger
+                .warn("llm", &format!("记录 token 用量失败：{e}")),
+        }
     }
 
     fn flush_brain_logs(&mut self) {

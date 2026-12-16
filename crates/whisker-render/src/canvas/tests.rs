@@ -249,17 +249,17 @@ fn shadow_style_dark_matches_legacy_and_neutral_halo_contrasts_on_black_and_whit
 
     // 1px 外轮廓点亮，远端透明像素保持清零。
     assert!(
-        rim[3] > 0 && rim[3] <= 90,
+        rim[3] > 0 && rim[3] <= 110,
         "1px 淡色外轮廓 alpha 异常：{rim:?}"
     );
     assert_eq!(far, [0, 0, 0, 0], "轮廓外透明像素不应被染色");
 
-    // 纯黑底 (#000000) 上：中性灰躯干与 1px 外轮廓均具备明显可辨亮度差。
+    // 纯黑底 (#000000) 上：深体浅边方案保持深色躯干与清晰浅色外轮廓。
     let center_on_black = composite_luma(center, 0.0);
     let rim_on_black = composite_luma(rim, 0.0);
     assert!(
-        center_on_black >= 30.0 && rim_on_black >= 60.0,
-        "纯黑底亮度差不足：center={center_on_black:.1}, rim={rim_on_black:.1}"
+        center_on_black < 20.0 && rim_on_black >= 60.0,
+        "纯黑底深体浅边对比度异常：center={center_on_black:.1}, rim={rim_on_black:.1}"
     );
 
     // 纯白底 (#FFFFFF) 上：中性灰躯干具备清晰可辨亮度差，且不会过重突兀。

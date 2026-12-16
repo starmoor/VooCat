@@ -53,6 +53,13 @@ pub struct ChatOutcome {
     pub usage: Option<Value>,
 }
 
+impl ChatOutcome {
+    /// 将原始 `usage` JSON 提取为结构化 token 用量。
+    pub fn token_usage(&self) -> Option<crate::TokenUsage> {
+        self.usage.as_ref().and_then(crate::TokenUsage::from_value)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Client {
     /// 聊天用的：每次读各有超时，另外给整条流一个宽松的总上限兜底。
@@ -159,11 +166,27 @@ impl Client {
         mut on_event: impl FnMut(StreamEvent) -> bool,
     ) -> Result<ChatOutcome, LlmError> {
         let is_anthropic = provider.is_anthropic_endpoint();
-        let body = if is_anthropic {
-            build_anthropic_body(provider, messages, tools)
-        } else {
-            build_openai_body(provider, messages, tools)
-        };
+        run_with_stream_options_fallback(
+            |include_usage| {
+                if is_anthropic {
+                    (build_anthropic_body(provider, messages, tools), false)
+                } else {
+                    build_openai_body_with_usage(provider, messages, tools, include_usage)
+                }
+            },
+            |body, emit| self.send_chat_once(agent, provider, is_anthropic, body, emit),
+            &mut on_event,
+        )
+    }
+
+    fn send_chat_once(
+        &self,
+        agent: &Agent,
+        provider: &Provider,
+        is_anthropic: bool,
+        body: &Value,
+        on_event: &mut dyn FnMut(StreamEvent) -> bool,
+    ) -> Result<ChatOutcome, LlmError> {
         let key = provider.api_key.as_str();
         let mut req = agent
             .post(provider.chat_url())
@@ -175,7 +198,7 @@ impl Client {
                 .header("anthropic-version", "2023-06-01");
         }
         let mut response = req
-            .send_json(&body)
+            .send_json(body)
             .map_err(|e| LlmError::from(e).redacted(key))?;
         let status = response.status().as_u16();
         if !(200..300).contains(&status) {
@@ -186,9 +209,9 @@ impl Client {
         }
         let reader = BufReader::new(response.body_mut().as_reader());
         let res = if is_anthropic {
-            self.read_anthropic_stream_with_key(reader, key, &mut on_event)
+            self.read_anthropic_stream_with_key(reader, key, on_event)
         } else {
-            self.read_stream_with_key(reader, key, &mut on_event)
+            self.read_stream_with_key(reader, key, on_event)
         };
         res.map_err(|e| e.redacted(key))
     }
@@ -317,22 +340,87 @@ impl Client {
     }
 }
 
-/// 构建 OpenAI 兼容协议请求体，自动为智谱 GLM 系列注入低延迟默认思考参数（用户 `extra` 优先）。
+/// 构建 OpenAI 兼容协议请求体，默认注入低延迟思考参数与流式 `stream_options.include_usage`（用户 `extra` 优先）。
+#[cfg(test)]
 pub(crate) fn build_openai_body(
     provider: &Provider,
     messages: &[Message],
     tools: &[ToolDef],
 ) -> Value {
+    build_openai_body_with_usage(provider, messages, tools, true).0
+}
+
+/// 构建 OpenAI 兼容请求体并返回是否由本函数自动注入了 `stream_options`。
+fn build_openai_body_with_usage(
+    provider: &Provider,
+    messages: &[Message],
+    tools: &[ToolDef],
+    include_stream_usage: bool,
+) -> (Value, bool) {
     let mut b = json!({"model": provider.model, "messages": messages, "stream": true});
     if !tools.is_empty() {
         b["tools"] = json!(tools);
         b["tool_choice"] = Value::String("auto".into());
     }
     provider.apply_default_latency_params(&mut b);
+    let mut auto_injected = false;
+    if include_stream_usage && !provider.extra.contains_key("stream_options") {
+        b["stream_options"] = json!({"include_usage": true});
+        auto_injected = true;
+    }
     for (k, v) in &provider.extra {
         b[k] = v.clone();
     }
-    b
+    if auto_injected && b.get("stream").and_then(Value::as_bool) != Some(true) {
+        if let Some(obj) = b.as_object_mut() {
+            obj.remove("stream_options");
+        }
+        auto_injected = false;
+    }
+    (b, auto_injected)
+}
+
+/// 若自动注入的 `stream_options` 在吐出任何增量前被服务端拒绝，则去掉该字段重试一次。
+pub(crate) fn run_with_stream_options_fallback(
+    build_body: impl Fn(bool) -> (Value, bool),
+    mut send_once: impl FnMut(
+        &Value,
+        &mut dyn FnMut(StreamEvent) -> bool,
+    ) -> Result<ChatOutcome, LlmError>,
+    on_event: &mut dyn FnMut(StreamEvent) -> bool,
+) -> Result<ChatOutcome, LlmError> {
+    let (body, auto_injected) = build_body(true);
+    let mut emitted = false;
+    let mut wrapped = |ev: StreamEvent| {
+        emitted = true;
+        on_event(ev)
+    };
+    let first = send_once(&body, &mut wrapped);
+    if auto_injected
+        && let Err(ref err) = first
+        && should_retry_without_stream_options(err, emitted)
+    {
+        let (fallback, _) = build_body(false);
+        return send_once(&fallback, on_event);
+    }
+    first
+}
+
+pub(crate) fn should_retry_without_stream_options(err: &LlmError, emitted: bool) -> bool {
+    if emitted {
+        return false;
+    }
+    match err {
+        LlmError::Status(400 | 422, msg) | LlmError::Stream(msg) => {
+            is_unsupported_stream_options_error(msg)
+        }
+        _ => false,
+    }
+}
+
+pub(crate) fn is_unsupported_stream_options_error(msg: &str) -> bool {
+    let lower = msg.to_ascii_lowercase();
+    lower.contains("stream_options") || lower.contains("include_usage")
 }
 
 /// 两个 agent 共用的底子：非 2xx 不当错误抛，好把服务端的说明读出来。

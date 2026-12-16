@@ -165,7 +165,7 @@ impl Client {
                 "error" => return Err(LlmError::Stream(extract_error_redacted(payload, key))),
                 "message_start" => {
                     if let Some(u) = v.pointer("/message/usage").filter(|u| !u.is_null()) {
-                        out.usage = Some(u.clone());
+                        merge_usage(&mut out.usage, u);
                     }
                 }
                 "content_block_start" => {
@@ -247,7 +247,7 @@ impl Client {
                         out.finish_reason = r.into();
                     }
                     if let Some(u) = v.get("usage").filter(|u| !u.is_null()) {
-                        out.usage = Some(u.clone());
+                        merge_usage(&mut out.usage, u);
                     }
                 }
                 "message_stop" => break,
@@ -343,6 +343,32 @@ fn finish_non_sse_anthropic(
         )));
     }
     Ok(out)
+}
+
+/// 合并 Anthropic 流式事件中的 `usage` 字段，保留已有非空键并忽略 `null` 值。
+fn merge_usage(slot: &mut Option<Value>, incoming: &Value) {
+    let Some(incoming_obj) = incoming.as_object() else {
+        return;
+    };
+    match slot.as_mut().and_then(Value::as_object_mut) {
+        Some(existing) => {
+            for (k, v) in incoming_obj {
+                if !v.is_null() {
+                    existing.insert(k.clone(), v.clone());
+                }
+            }
+        }
+        None => {
+            let filtered: serde_json::Map<String, Value> = incoming_obj
+                .iter()
+                .filter(|(_, v)| !v.is_null())
+                .map(|(k, v)| (k.clone(), v.clone()))
+                .collect();
+            if !filtered.is_empty() {
+                *slot = Some(Value::Object(filtered));
+            }
+        }
+    }
 }
 
 #[cfg(test)]

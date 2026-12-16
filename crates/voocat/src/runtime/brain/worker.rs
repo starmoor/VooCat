@@ -55,6 +55,7 @@ impl Brain {
         persona: Persona,
     ) -> io::Result<Brain> {
         let api_key = provider.api_key.clone();
+        let provider_name = trace::sanitize_model(&provider.name, &api_key);
         let model = trace::sanitize_model(&provider.model, &api_key);
         let (chat_tx, chat_rx) = mpsc::channel::<Job>();
         let (react_tx, react_rx) = mpsc::channel::<Job>();
@@ -118,6 +119,7 @@ impl Brain {
             chat_preview_dirty: false,
             chat_dead: false,
             react_dead: false,
+            provider_name,
             model,
             api_key,
             logs: VecDeque::new(),
@@ -173,6 +175,7 @@ impl Brain {
             chat_preview_dirty: false,
             chat_dead: false,
             react_dead: false,
+            provider_name: "test".into(),
             model: "test".into(),
             api_key: String::new(),
             logs: VecDeque::new(),

@@ -1,8 +1,9 @@
 //! 装 mod：从 mods 目录与编进程序的内置清单读清单、可选 `pools.toml` 与入口脚本，经拓扑与优先级编排后装载。`voocat mod check` 也在这里。
 //! 装进来的 mod 与盘上的、内置的走同一条路，沙箱一样严。
 //!
-//! 子模块导航：来源发现与清单预检 `source`。
+//! 子模块导航：已知外部 mod 追踪 `known`、来源发现与清单预检 `source`。
 
+mod known;
 mod source;
 
 use std::collections::HashMap;
@@ -149,6 +150,23 @@ impl ModHost {
     /// 重新读盘。重载后各 mod 的定时器从头计时，连续出错计数清零。
     pub fn reload(&mut self) -> Vec<ModReport> {
         self.load_all()
+    }
+
+    /// 同步已知已启用外部（非内置）mod 列表，返回目录已外部删除且无 `.disabled` 记号的 mod id。
+    /// 供运行时在启动与重载后调用；`ModHost::load` 本身不落盘，以免只读测试污染仓库目录。
+    pub fn sync_known_enabled(&self) -> io::Result<Vec<String>> {
+        let loaded_external: Vec<String> = self
+            .mods
+            .iter()
+            .filter(|m| !m.bundled)
+            .map(|m| m.manifest.id.clone())
+            .collect();
+        known::sync_known_enabled(&self.root, &loaded_external, &self.paused)
+    }
+
+    /// 从已知已启用外部 mod 记录中移除指定 id，供正常卸载流程调用以避免后续误报。
+    pub fn forget_known_enabled(mods_root: &Path, id: &str) -> io::Result<()> {
+        known::forget_known_enabled(mods_root, id)
     }
 
     fn load_all(&mut self) -> Vec<ModReport> {
