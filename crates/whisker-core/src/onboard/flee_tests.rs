@@ -159,3 +159,97 @@ fn dodge_hops_respect_speed_cap_zero_air_shadow_and_land_cushion() {
     assert!(calmed, "4 次躲避跑累后靠近光标应能成功安抚");
     assert_eq!(st.cur_pos().y, floor_y);
 }
+
+#[test]
+fn calm_after_flee_enters_nameplate_in_place_and_lands_vertically_when_airborne() {
+    let area = Rect::new(0, 0, 1920, 1040);
+    let size = Point::new(192, 288);
+    let floor_y = area.bottom() - size.y;
+    let home = crate::onboard::box_home(area, size);
+
+    // 1) 躲避停在偏离 box_pos 的右侧角落后安抚：全程保持坐姿且留在原地进入 Nameplate。
+    let (mut st, _) = OnboardState::new(
+        OnboardAct::Flee,
+        false,
+        String::new(),
+        String::new(),
+        area,
+        size,
+        MonoMs(0),
+    );
+    let mut t = 0u64;
+    for _ in 0..160 {
+        t += 16;
+        st.tick(MonoMs(t), Some(Point::new(100, 500)), area, size, 1.0);
+    }
+    let stopped = st.cur_pos();
+    assert!(
+        (stopped.x - home.x).abs() > 200,
+        "猫应停在偏离 box_pos 的位置，stopped={stopped:?} home={home:?}"
+    );
+    assert_eq!(
+        st.on_cat_click(area, size).entered_act,
+        Some(OnboardAct::Calm)
+    );
+
+    for _ in 0..20 {
+        t += 100;
+        st.tick(MonoMs(t), None, area, size, 1.0);
+        if st.act() == OnboardAct::Calm {
+            assert_eq!(st.cur_pos(), stopped, "安抚阶段不得向 box_pos 走回");
+            assert_eq!(st.pose(&Pose::default()).mode, crate::pose::BodyMode::Sit);
+        } else {
+            break;
+        }
+    }
+    assert_eq!(st.act(), OnboardAct::Nameplate);
+    assert_eq!(st.cur_pos(), stopped);
+    assert_ne!(st.cur_pos(), home);
+
+    // 2) 空中弹跳时被点击安抚：应竖直落地并在原地 X 进入 Nameplate，不跳回 box_pos。
+    let (mut st_air, _) = OnboardState::new(
+        OnboardAct::Flee,
+        false,
+        String::new(),
+        String::new(),
+        area,
+        size,
+        MonoMs(0),
+    );
+    let mut ta = 0u64;
+    for _ in 0..160 {
+        ta += 16;
+        st_air.tick(MonoMs(ta), Some(Point::new(100, 500)), area, size, 1.0);
+    }
+    let mut caught_air = None;
+    for _ in 0..120 {
+        ta += 16;
+        let cur = st_air.cur_pos();
+        let chase = Point::new(cur.x + size.x / 2, cur.y + size.y * 2 / 3);
+        st_air.tick(MonoMs(ta), Some(chase), area, size, 1.0);
+        if matches!(st_air.flee.motion_view(), FleeMotionView::Hop { .. })
+            && st_air.cur_pos().y < floor_y - 10
+            && (st_air.cur_pos().x - home.x).abs() > 100
+        {
+            caught_air = Some(st_air.cur_pos());
+            assert_eq!(
+                st_air.on_cat_click(area, size).entered_act,
+                Some(OnboardAct::Calm)
+            );
+            break;
+        }
+    }
+    let air_pos = caught_air.expect("应在偏离 box_pos 的腾空瞬间触发安抚");
+    let expected = Point::new(air_pos.x, floor_y);
+    for _ in 0..20 {
+        ta += 100;
+        st_air.tick(MonoMs(ta), None, area, size, 1.0);
+        assert_eq!(st_air.cur_pos().x, air_pos.x, "竖直落地期间 X 不得偏移");
+        if st_air.act() == OnboardAct::Nameplate {
+            break;
+        }
+    }
+    assert_eq!(st_air.act(), OnboardAct::Nameplate);
+    assert_eq!(st_air.cur_pos(), expected);
+    assert_ne!(st_air.cur_pos(), home);
+}

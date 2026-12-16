@@ -93,41 +93,28 @@ impl OnboardState {
             OnboardAct::Flee => flee_pose::apply_flee_pose(self, &mut p, sec),
             OnboardAct::Calm => {
                 p.emotion = Emotion::Curious;
-                if self.act_ms < CALM_LOOK_MS {
-                    // 分阶段顺毛：收嘴 -> 落腿收弓背 -> 舒耳 -> 顺毛（再叠合 RigBlender 慢弹簧）。
-                    let u = (self.act_ms as f32 / CALM_LOOK_MS as f32).clamp(0.0, 1.0);
-                    let smooth = |x: f32| {
-                        let c = x.clamp(0.0, 1.0);
-                        c * c * (3.0 - 2.0 * c)
-                    };
-                    let s_mouth = smooth(u / 0.30);
-                    let s_leg = smooth((u - 0.15) / 0.40);
-                    let s_ear = smooth((u - 0.30) / 0.45);
-                    let s_fur = smooth((u - 0.40) / 0.60);
-                    let lerp = |a: f32, b: f32, s: f32| a + (b - a) * s;
-                    p.mode = BodyMode::Sit;
-                    p.mouth_open = lerp(0.68, 0.0, s_mouth);
-                    p.spine_arch = lerp(0.42, 0.0, s_leg);
-                    p.paw_spread = lerp(0.85, 0.0, s_leg);
-                    p.body_squash = lerp(0.90, 1.0, s_leg);
-                    p.ear_l = lerp(-22.0, 4.0, s_ear);
-                    p.ear_r = lerp(22.0, -4.0, s_ear);
-                    p.head_tilt = lerp(0.0, 7.0, s_ear);
-                    p.pupil_scale = lerp(0.38, 1.15, s_ear);
-                    p.fur_puff = lerp(0.78, 0.0, s_fur);
-                    p.tail_lift = lerp(-10.0, 0.0, s_fur);
-                } else {
-                    p.mode = BodyMode::Stand;
-                    let stride = (sec * 10.0).sin();
-                    p.leg_dx = [stride * 5.0, -stride * 5.0, -stride * 5.0, stride * 5.0];
-                    p.leg_lift = [
-                        stride.max(0.0) * 3.5,
-                        (-stride).max(0.0) * 3.5,
-                        (-stride).max(0.0) * 3.0,
-                        stride.max(0.0) * 3.0,
-                    ];
-                    p.head_dy = 4.0;
-                }
+                // 分阶段顺毛：收嘴 -> 落腿收弓背 -> 舒耳 -> 顺毛（再叠合 RigBlender 慢弹簧）。
+                let u = (self.act_ms as f32 / CALM_LOOK_MS as f32).clamp(0.0, 1.0);
+                let smooth = |x: f32| {
+                    let c = x.clamp(0.0, 1.0);
+                    c * c * (3.0 - 2.0 * c)
+                };
+                let s_mouth = smooth(u / 0.30);
+                let s_leg = smooth((u - 0.15) / 0.40);
+                let s_ear = smooth((u - 0.30) / 0.45);
+                let s_fur = smooth((u - 0.40) / 0.60);
+                let lerp = |a: f32, b: f32, s: f32| a + (b - a) * s;
+                p.mode = BodyMode::Sit;
+                p.mouth_open = lerp(0.68, 0.0, s_mouth);
+                p.spine_arch = lerp(0.42, 0.0, s_leg);
+                p.paw_spread = lerp(0.85, 0.0, s_leg);
+                p.body_squash = lerp(0.90, 1.0, s_leg);
+                p.ear_l = lerp(-22.0, 4.0, s_ear);
+                p.ear_r = lerp(22.0, -4.0, s_ear);
+                p.head_tilt = lerp(0.0, 7.0, s_ear);
+                p.pupil_scale = lerp(0.38, 1.15, s_ear);
+                p.fur_puff = lerp(0.78, 0.0, s_fur);
+                p.tail_lift = lerp(-10.0, 0.0, s_fur);
             }
             OnboardAct::Nameplate => {
                 p.mode = BodyMode::Sit;
