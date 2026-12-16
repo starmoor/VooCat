@@ -4,7 +4,7 @@
 use std::{
     cell::RefCell,
     io,
-    sync::atomic::{AtomicIsize, Ordering},
+    sync::atomic::{AtomicIsize, AtomicU64, Ordering},
 };
 
 use whisker_core::{behavior::WanderFrequency, gaze::GazeMode};
@@ -31,7 +31,7 @@ mod save;
 use controls::{CLIENT_H, CLIENT_W, populate_controls};
 use handlers::{dialog_proc, is_checked, read_text};
 use save::handle_save;
-pub(super) use save::{provider_index, same_data_dir};
+pub(super) use save::{provider_index, resolve_provider, same_data_dir};
 
 const DIALOG_CLASS: &str = "VooCatSettingsDialog";
 const WIN_STYLE: WINDOW_STYLE =
@@ -45,12 +45,16 @@ const LB_DELETESTRING_MSG: u32 = 0x0182;
 const LB_SETCURSEL_MSG: u32 = 0x0186;
 const LB_GETCURSEL_MSG: u32 = 0x0188;
 const BST_CHECKED_VAL: usize = 1;
+const WM_MODELS_DONE: u32 = WM_APP + 10;
 
 const ID_LLM_ENABLED: i32 = 101;
 const ID_LLM_PROVIDER: i32 = 102;
 const ID_LLM_MODEL: i32 = 103;
 const ID_LLM_BASE_URL: i32 = 104;
 const ID_LLM_KEY: i32 = 105;
+const ID_LLM_MODEL_PICK: i32 = 106;
+const ID_LLM_MODEL_FETCH: i32 = 107;
+const ID_LLM_MODEL_HINT: i32 = 108;
 const ID_VOLUME: i32 = 201;
 const ID_MUTED: i32 = 202;
 const ID_AUTOSTART: i32 = 203;
@@ -96,6 +100,7 @@ const ID_LBL_CAT_NAME: i32 = 527;
 const ID_LBL_SHADOW_STYLE: i32 = 528;
 
 static SETTINGS_HWND: AtomicIsize = AtomicIsize::new(0);
+static NEXT_SESSION_ID: AtomicU64 = AtomicU64::new(1);
 
 enum ReminderSlot {
     Existing(String),
@@ -103,6 +108,7 @@ enum ReminderSlot {
 }
 
 struct DialogState {
+    session_id: u64,
     dpi: i32,
     fonts: UiFonts,
     brushes: UiBrushes,
@@ -111,6 +117,10 @@ struct DialogState {
     saved: Option<SettingsPatch>,
     gaze_mode: GazeMode,
     initial_llm_provider: String,
+    provider_sel: usize,
+    model_fetch_seq: u64,
+    model_fetching: bool,
+    models: Vec<String>,
     current_data_dir: String,
     initial_pending_data_dir: Option<String>,
     pending_data_dir: Option<String>,
@@ -190,7 +200,8 @@ struct DialogGuard {
 
 impl Drop for DialogGuard {
     fn drop(&mut self) {
-        SETTINGS_HWND.store(0, Ordering::Relaxed);
+        SETTINGS_HWND.store(0, Ordering::Release);
+        handlers::clear_model_results();
         if !self.hwnd.is_invalid() {
             // SAFETY: 句柄由本线程创建并独占持有。
             unsafe {
@@ -209,6 +220,8 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
         return Ok(None);
     }
     init_common_controls();
+    handlers::clear_model_results();
+    let session_id = NEXT_SESSION_ID.fetch_add(1, Ordering::Relaxed);
     let class = to_wide(DIALOG_CLASS);
     let title = to_wide("VooCat 设置");
     let (dpi, work) = cursor_dpi_and_work();
@@ -229,8 +242,10 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
                     .map(|n| (it.id.clone(), n))
             })
             .collect();
+        let prov_sel = provider_index(&view.llm_provider);
         ACTIVE.with(|slot| {
             *slot.borrow_mut() = Some(DialogState {
+                session_id,
                 dpi,
                 fonts: UiFonts::new(dpi),
                 brushes: UiBrushes::new(),
@@ -239,6 +254,10 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
                 saved: None,
                 gaze_mode: view.gaze_mode,
                 initial_llm_provider: view.llm_provider.clone(),
+                provider_sel: prov_sel,
+                model_fetch_seq: 0,
+                model_fetching: false,
+                models: Vec::new(),
                 current_data_dir: view.data_dir.clone(),
                 initial_pending_data_dir: view.pending_data_dir.clone(),
                 pending_data_dir: None,
@@ -277,7 +296,7 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
         )
         .map_err(to_io)?;
         guard.hwnd = hwnd;
-        SETTINGS_HWND.store(hwnd.0 as isize, Ordering::Relaxed);
+        SETTINGS_HWND.store(hwnd.0 as isize, Ordering::Release);
         apply_window_chrome(hwnd);
 
         let fonts_copy = ACTIVE.with(|slot| {

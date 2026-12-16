@@ -243,6 +243,12 @@ struct App {
     pending_onboard_call: Option<(u64, crate::onboard::Call)>,
     /// 下一个开箱探活请求序号，用于过滤过期异步回包。
     next_onboard_ping_id: u64,
+    /// 首次开箱第四幕正在拉取模型列表的请求序号。
+    pending_onboard_models_id: Option<u64>,
+    /// 下一个开箱模型列表请求序号，用于过滤过期异步回包。
+    next_onboard_models_id: u64,
+    /// 首次开箱第四幕模型列表的当前状态快照。
+    onboard_models: whisker_platform::onboard::OnboardModelsState,
     /// 上一次同步给平台层开箱输入窗的模式，避免每帧重复刷 Win32 控件。
     last_onboard_ui: whisker_platform::onboard::OnboardUiMode,
 }

@@ -5,6 +5,19 @@ use super::*;
 #[test]
 fn settings_extras_session_roundtrip() {
     begin_session("小胖".into());
+    assert!(model_fetcher().is_none());
+    let fetcher: ModelListFetcher = std::sync::Arc::new(|req| {
+        assert!(!format!("{req:?}").contains("sk-secret"));
+        Ok(vec![format!("{}-m1", req.provider)])
+    });
+    set_model_fetcher(Some(fetcher));
+    let got = model_fetcher().expect("应读到已注入回调")(ModelListRequest {
+        provider: "deepseek".into(),
+        base_url: String::new(),
+        api_key: "sk-secret".into(),
+    })
+    .unwrap();
+    assert_eq!(got, vec!["deepseek-m1".to_string()]);
     set_instance_names(vec![("cat-1".into(), "小胖".into())]);
     assert_eq!(current_cat_name(), "小胖");
     assert_eq!(instance_cat_name("cat-1").as_deref(), Some("小胖"));
@@ -25,6 +38,7 @@ fn settings_extras_session_roundtrip() {
         ]
     );
     assert_eq!(take_session(), SettingsExtras::default());
+    assert!(model_fetcher().is_none());
 }
 
 #[test]

@@ -185,5 +185,34 @@ fn saving_a_name_and_llm_and_progress_round_trip() {
     };
     p.save(&dirs).unwrap();
     assert_eq!(Progress::load(&dirs), p);
+
+    // 预设星球填写模型名时覆盖默认模型；留空时保持默认且不写入 model 字段。
+    let ds_custom = Call {
+        planet: Planet::DeepSeek,
+        key: "sk-ds".into(),
+        base_url: String::new(),
+        model: " deepseek-reasoner ".into(),
+    };
+    assert_eq!(ds_custom.to_provider().unwrap().model, "deepseek-reasoner");
+    save_llm(&dirs, &ds_custom).unwrap();
+    let loaded_ds = crate::llm_config::load(&dirs).unwrap().unwrap();
+    assert_eq!(loaded_ds.provider.name, "deepseek");
+    assert_eq!(loaded_ds.provider.model, "deepseek-reasoner");
+
+    let glm_default = Call {
+        planet: Planet::Glm,
+        key: "sk-glm".into(),
+        base_url: String::new(),
+        model: "  ".into(),
+    };
+    assert_eq!(
+        glm_default.to_provider().unwrap().model,
+        whisker_llm::provider::GLM_DEFAULT_MODEL
+    );
+    save_llm(&dirs, &glm_default).unwrap();
+    let raw_glm = crate::llm_config::load_raw(&dirs).unwrap();
+    assert_eq!(raw_glm.provider, "glm");
+    assert_eq!(raw_glm.model, None);
+
     let _ = std::fs::remove_dir_all(&dirs.home);
 }

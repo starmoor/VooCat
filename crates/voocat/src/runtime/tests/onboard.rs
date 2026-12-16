@@ -313,3 +313,68 @@ fn replay_from_menu_never_overwrites_existing_configs() {
 
     let _ = std::fs::remove_dir_all(&dirs.home);
 }
+
+#[test]
+fn act4_models_fetch_runs_async_dedups_and_drops_stale_results() {
+    let dirs = scratch("act4-models");
+    let (mut app, rx) = app(monitors(), Point::new(0, 0), None);
+    app.dirs = dirs.clone();
+    let mut last_tick = None;
+    send_cmd(&mut app, r#"{"cmd":"sim-onboard","act":"call"}"#);
+
+    // 缺少密钥或自定义地址时立即给出中文提示，不发起后台请求。
+    app.start_onboard_models_fetch("deepseek", "  ", "");
+    assert!(!app.onboard_models.loading);
+    assert!(app.onboard_models.hint.contains("API 密钥"));
+    assert_eq!(app.pending_onboard_models_id, None);
+    app.start_onboard_models_fetch("custom", "sk-1", " ");
+    assert!(app.onboard_models.hint.contains("接口地址"));
+
+    // 成功拉取：去重、去空、排序，且进行中重复点击会被忽略。
+    let body = r#"{"data":[{"id":"m-b"},{"id":"m-a"},{"id":"m-a"},{"id":"  "}]}"#;
+    let base_ok = spawn_mock_llm("200 OK", "application/json", body);
+    app.start_onboard_models_fetch("custom", "sk-1", &base_ok);
+    let first_id = app.pending_onboard_models_id.expect("应已入队");
+    assert!(app.onboard_models.loading);
+    app.start_onboard_models_fetch("custom", "sk-1", &base_ok);
+    assert_eq!(app.pending_onboard_models_id, Some(first_id));
+
+    // 过期请求序号回包被丢弃，不影响在途请求。
+    app.finish_onboard_models(first_id.wrapping_add(99), Ok(vec!["stale".into()]));
+    assert!(app.onboard_models.loading);
+    assert!(app.onboard_models.models.is_empty());
+
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while app.onboard_models.loading && std::time::Instant::now() < deadline {
+        app.step(&rx, &mut last_tick).unwrap();
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(!app.onboard_models.loading);
+    assert_eq!(app.onboard_models.models, vec!["m-a", "m-b"]);
+    assert!(app.onboard_models.hint.contains('2'));
+
+    // 切换供应商（reset_onboard_models）清空旧候选并作废在途序号。
+    app.reset_onboard_models();
+    assert!(app.onboard_models.models.is_empty());
+    assert!(app.onboard_models.hint.is_empty());
+    app.finish_onboard_models(first_id, Ok(vec!["late".into()]));
+    assert!(app.onboard_models.models.is_empty());
+
+    // 404 返回不支持获取模型列表提示。
+    let base_404 = spawn_mock_llm("404 Not Found", "application/json", "{}");
+    app.start_onboard_models_fetch("custom", "sk-1", &base_404);
+    let deadline = std::time::Instant::now() + Duration::from_secs(5);
+    while app.onboard_models.loading && std::time::Instant::now() < deadline {
+        app.step(&rx, &mut last_tick).unwrap();
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(app.onboard_models.hint.contains("不支持"));
+
+    // sim-call 未指定 planet 时走 deepseek（无后台线程时不触发真实外网请求）。
+    app.worker = None;
+    let r = send_cmd(&mut app, r#"{"cmd":"sim-call","key":"sk-ds"}"#);
+    assert_eq!(r["ok"], true, "{r}");
+    assert_eq!(r["speech"], "后台线程不在，呼叫发不出去");
+
+    let _ = std::fs::remove_dir_all(&dirs.home);
+}

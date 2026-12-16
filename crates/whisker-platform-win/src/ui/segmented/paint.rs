@@ -1,8 +1,11 @@
 //! 自定义分段控件的 GDI 像素帧绘制、命中索引计算与父窗口变更通知。
 
-use whisker_render::ui::{
-    colorref,
-    controls::{SegmentedState, render_segmented_frame},
+use whisker_render::{
+    frame::Frame,
+    ui::{
+        colorref,
+        controls::{SegmentedState, render_segmented_frame},
+    },
 };
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
@@ -14,7 +17,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CBN_SELCHANGE, GetClientRect, GetDlgCtrlID, GetParent, SendMessageW, WM_COMMAND,
 };
 
-use super::super::{blit_frame, dpi_scale, scale_dpi, theme};
+use super::super::{blit_frame, dpi_scale, scale_dpi, theme, widgets::composite_premul_over};
 use super::SegState;
 
 pub(super) fn hit_index(x: i32, width: i32, scale: f32, count: usize) -> Option<usize> {
@@ -61,8 +64,26 @@ pub(super) unsafe fn paint(hwnd: HWND, st: &SegState) {
                 disabled,
             };
             let t = theme::current();
-            let bg_rgba = st.bg.color(t);
-            if let Some(frame) = render_segmented_frame(pw, ph, scale, bg_rgba, t, render_state) {
+            let frame = if let Some(slice) = st
+                .backdrop_slice
+                .as_ref()
+                .filter(|s| s.width == pw && s.height == ph)
+            {
+                let mut dst = Frame {
+                    width: slice.width,
+                    height: slice.height,
+                    rgba: slice.rgba.clone(),
+                };
+                if let Some(fg_frame) =
+                    render_segmented_frame(pw, ph, scale, [0, 0, 0, 0], t, render_state)
+                {
+                    composite_premul_over(&mut dst, &fg_frame);
+                }
+                Some(dst)
+            } else {
+                render_segmented_frame(pw, ph, scale, st.bg.color(t), t, render_state)
+            };
+            if let Some(frame) = frame {
                 unsafe { blit_frame(hdc, 0, 0, &frame) };
             }
             let pad = 2.5 * scale;

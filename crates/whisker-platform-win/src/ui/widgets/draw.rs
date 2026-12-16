@@ -28,7 +28,7 @@ use super::{CtrlVisual, WidgetKind};
 use crate::ui::{SurfaceRole, blit_frame, dpi_scale, scale_dpi, theme};
 
 /// 将预乘 RGBA 源帧按 Porter-Duff source-over 合成到不透明磨砂背板切片上。
-fn composite_premul_over(dst: &mut Frame, src: &Frame) {
+pub(crate) fn composite_premul_over(dst: &mut Frame, src: &Frame) {
     if dst.width != src.width || dst.height != src.height {
         return;
     }
@@ -48,7 +48,7 @@ fn composite_premul_over(dst: &mut Frame, src: &Frame) {
 }
 
 /// 从父窗 80% 磨砂整窗帧中按子控件客户区位置切出精确背板切片。
-unsafe fn slice_backdrop(
+pub(crate) unsafe fn slice_backdrop(
     parent: HWND,
     child: HWND,
     frame: &Frame,

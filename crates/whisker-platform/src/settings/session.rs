@@ -1,4 +1,28 @@
-//! 设置面板的扩展会话数据：猫名读写、按实例改名与删除实例请求暂存。
+//! 设置面板的扩展会话数据：猫名读写、按实例改名、删除实例请求暂存与模型列表拉取回调。
+
+use std::sync::{Arc, Mutex};
+
+/// 设置面板向运行时请求拉取可用模型列表时的表单参数。
+#[derive(Clone, PartialEq, Eq)]
+pub struct ModelListRequest {
+    pub provider: String,
+    pub base_url: String,
+    pub api_key: String,
+}
+
+impl std::fmt::Debug for ModelListRequest {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ModelListRequest")
+            .field("provider", &self.provider)
+            .field("base_url", &self.base_url)
+            .field("api_key", &"<隐去>")
+            .finish()
+    }
+}
+
+/// 供设置面板在后台线程调用的模型列表拉取回调（打开面板前由运行时注入、关闭后清空）。
+pub type ModelListFetcher =
+    Arc<dyn Fn(ModelListRequest) -> Result<Vec<String>, String> + Send + Sync>;
 
 /// 设置面板扩展会话数据（猫名读写、按实例改名与删除实例请求），由运行时在打开前注入、关闭后取回，
 /// 保持 `SettingsView` / `SettingsPatch` 既有字段签名向后兼容。
@@ -13,7 +37,7 @@ pub struct SettingsExtras {
     pub renamed_instances: Vec<(String, String)>,
 }
 
-static SESSION_EXTRAS: std::sync::Mutex<SettingsExtras> = std::sync::Mutex::new(SettingsExtras {
+static SESSION_EXTRAS: Mutex<SettingsExtras> = Mutex::new(SettingsExtras {
     cat_name: String::new(),
     new_cat_name: None,
     delete_instance_ids: Vec::new(),
@@ -21,7 +45,9 @@ static SESSION_EXTRAS: std::sync::Mutex<SettingsExtras> = std::sync::Mutex::new(
     renamed_instances: Vec::new(),
 });
 
-/// 打开设置面板前由运行时注入当前猫名并清空上一轮遗留扩展项。
+static MODEL_FETCHER: Mutex<Option<ModelListFetcher>> = Mutex::new(None);
+
+/// 打开设置面板前由运行时注入当前猫名并清空上一轮遗留扩展项与回调。
 pub fn begin_session(cat_name: String) {
     if let Ok(mut guard) = SESSION_EXTRAS.lock() {
         *guard = SettingsExtras {
@@ -32,6 +58,19 @@ pub fn begin_session(cat_name: String) {
             renamed_instances: Vec::new(),
         };
     }
+    set_model_fetcher(None);
+}
+
+/// 注入或清除设置面板使用的模型列表拉取回调。
+pub fn set_model_fetcher(fetcher: Option<ModelListFetcher>) {
+    if let Ok(mut guard) = MODEL_FETCHER.lock() {
+        *guard = fetcher;
+    }
+}
+
+/// 读取当前会话注入的模型列表拉取回调（克隆 `Arc` 后立即释放锁，可在后台线程安全调用）。
+pub fn model_fetcher() -> Option<ModelListFetcher> {
+    MODEL_FETCHER.lock().ok().and_then(|g| g.clone())
 }
 
 /// 打开设置面板前由运行时注入全部已知实例的当前猫名列表。
@@ -111,8 +150,9 @@ pub fn push_delete_instance(id: String) {
     }
 }
 
-/// 设置面板关闭后由运行时取走并重置本轮扩展会话数据。
+/// 设置面板关闭后由运行时取走并重置本轮扩展会话数据，同时清除模型列表拉取回调。
 pub fn take_session() -> SettingsExtras {
+    set_model_fetcher(None);
     SESSION_EXTRAS
         .lock()
         .map(|mut g| std::mem::take(&mut *g))

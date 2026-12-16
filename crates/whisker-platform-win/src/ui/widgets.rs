@@ -20,7 +20,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WNDPROC,
 };
 
-pub(crate) use draw::draw_owner_item_with_backdrop;
+pub(crate) use draw::{composite_premul_over, draw_owner_item_with_backdrop, slice_backdrop};
 
 use super::{SurfaceRole, WM_MOUSELEAVE_MSG};
 

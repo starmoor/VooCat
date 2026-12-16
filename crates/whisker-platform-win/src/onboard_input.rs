@@ -56,6 +56,8 @@ const ID_KEY_EDIT: i32 = 3012;
 const ID_URL_EDIT: i32 = 3013;
 const ID_MODEL_EDIT: i32 = 3014;
 const ID_CALL_KEEP: i32 = 3016;
+const ID_MODEL_PICK_BTN: i32 = 3017;
+const ID_MODEL_FETCH_BTN: i32 = 3018;
 
 static ONBOARD_HWND: AtomicIsize = AtomicIsize::new(0);
 
@@ -85,11 +87,16 @@ struct OnboardWindow {
     backdrop: Option<Frame>,
     last_call_frame: Option<Frame>,
     kind: ActiveKind,
+    planet_sel: usize,
     custom: bool,
     focused_id: i32,
     last_hint: String,
     last_busy: bool,
     last_ask_keep: bool,
+    last_models_seq: u64,
+    models_loading: bool,
+    models: Vec<String>,
+    model_hint: String,
     // Act 3
     name_edit: HWND,
     name_ok: HWND,
@@ -100,6 +107,8 @@ struct OnboardWindow {
     key_edit: HWND,
     url_edit: HWND,
     model_edit: HWND,
+    model_pick_btn: HWND,
+    model_fetch_btn: HWND,
     call_btn: HWND,
     keep_btn: HWND,
     skip_btn: HWND,
@@ -266,36 +275,63 @@ pub fn sync(mode: &OnboardUiMode) {
             ask_keep,
             hint,
             anchor,
+            models,
         } => {
             ensure_window(ActiveKind::Call, *anchor);
             let delta = with_window_mut(|w| {
-                let hint_dirty = if w.last_hint != *hint {
+                let mut hint_dirty = None;
+                if w.last_hint != *hint {
                     w.last_hint.clone_from(hint);
-                    Some((w.hwnd, w.dpi, call_footer(w.custom).hint))
-                } else {
-                    None
-                };
+                    w.model_hint.clear();
+                    hint_dirty = Some((w.hwnd, w.dpi, call_footer(w.custom).hint));
+                }
+                let mut models_btns = None;
+                if models.seq != w.last_models_seq {
+                    w.last_models_seq = models.seq;
+                    w.models_loading = models.loading;
+                    w.models.clone_from(&models.models);
+                    w.model_hint.clone_from(&models.hint);
+                    hint_dirty = Some((w.hwnd, w.dpi, call_footer(w.custom).hint));
+                    models_btns = Some((
+                        w.model_pick_btn,
+                        w.model_fetch_btn,
+                        w.models_loading,
+                        !w.models.is_empty(),
+                    ));
+                }
                 let btns = if w.last_busy != *busy || w.last_ask_keep != *ask_keep {
                     w.last_busy = *busy;
                     w.last_ask_keep = *ask_keep;
-                    Some((w.call_btn, w.keep_btn))
+                    Some((w.call_btn, w.keep_btn, w.model_fetch_btn, w.models_loading))
                 } else {
                     None
                 };
-                (hint_dirty, btns)
+                (hint_dirty, btns, models_btns)
             });
-            if let Some((hint_dirty, btns)) = delta {
+            if let Some((hint_dirty, btns, models_btns)) = delta {
                 if let Some((hwnd, dpi, r)) = hint_dirty {
                     // SAFETY: 状态提示由 `WM_PAINT` 直接绘制在 80% 磨砂画布上，局部失效即可无闪烁更新。
                     unsafe { invalidate_logical(hwnd, dpi, r.x, r.y, r.w, r.h) };
                 }
-                if let Some((call_btn, keep_btn)) = btns {
+                if let Some((call_btn, keep_btn, fetch_btn, loading)) = btns {
                     // SAFETY: 控件句柄有效且无 RefCell 借用跨越 Win32 调用。
                     unsafe {
                         let _ = EnableWindow(call_btn, !*busy);
                         let _ =
                             ShowWindow(keep_btn, if *ask_keep { SW_SHOWNORMAL } else { SW_HIDE });
                         let _ = EnableWindow(keep_btn, *ask_keep && !*busy);
+                        let _ = EnableWindow(fetch_btn, !*busy && !loading);
+                    }
+                }
+                if let Some((pick_btn, fetch_btn, loading, has_models)) = models_btns {
+                    unsafe {
+                        controls::sync_model_buttons(
+                            pick_btn,
+                            fetch_btn,
+                            loading || *busy,
+                            loading,
+                            has_models,
+                        );
                     }
                 }
             }

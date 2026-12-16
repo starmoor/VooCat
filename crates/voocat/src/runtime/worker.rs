@@ -44,6 +44,11 @@ pub(super) enum SideDone {
         req_id: u64,
         result: Result<(), whisker_llm::client::LlmError>,
     },
+    /// 首次开箱第四幕后台拉取模型列表的结果（附带请求序号防过期结果串台）。
+    ModelsListed {
+        req_id: u64,
+        result: Result<Vec<String>, String>,
+    },
 }
 
 enum Job {
@@ -52,6 +57,10 @@ enum Job {
         draft: ReminderDraft,
     },
     PingLlm {
+        req_id: u64,
+        provider: whisker_llm::Provider,
+    },
+    ListModels {
         req_id: u64,
         provider: whisker_llm::Provider,
     },
@@ -78,6 +87,10 @@ impl Worker {
                             req_id,
                             result: ping_llm(&provider),
                         },
+                        Job::ListModels { req_id, provider } => SideDone::ModelsListed {
+                            req_id,
+                            result: crate::llm_config::fetch_models(&provider),
+                        },
                     };
                     if done_tx.send(done).is_err() {
                         break;
@@ -96,6 +109,11 @@ impl Worker {
     /// 交一件开箱第四幕探活的活，不在主循环里等网络。
     pub(super) fn ping_llm(&self, req_id: u64, provider: whisker_llm::Provider) -> bool {
         self.tx.send(Job::PingLlm { req_id, provider }).is_ok()
+    }
+
+    /// 交一件开箱第四幕拉取模型列表的活，不在主循环里等网络。
+    pub(super) fn list_models(&self, req_id: u64, provider: whisker_llm::Provider) -> bool {
+        self.tx.send(Job::ListModels { req_id, provider }).is_ok()
     }
 
     /// 取回已经做完的。主循环每拍调一次。

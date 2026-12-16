@@ -6,9 +6,9 @@ use whisker_core::{behavior::WanderFrequency, gaze::GazeMode};
 
 mod session;
 pub use session::{
-    SettingsExtras, begin_session, current_cat_name, format_instance_row, instance_cat_name,
-    push_delete_instance, set_instance_cat_name, set_instance_names, set_new_cat_name,
-    take_session,
+    ModelListFetcher, ModelListRequest, SettingsExtras, begin_session, current_cat_name,
+    format_instance_row, instance_cat_name, model_fetcher, push_delete_instance,
+    set_instance_cat_name, set_instance_names, set_model_fetcher, set_new_cat_name, take_session,
 };
 
 /// 窗后阴影样式配置（对应 `whisker_render::scene::ShadowStyle`）。

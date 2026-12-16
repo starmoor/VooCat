@@ -182,6 +182,7 @@ pub(super) fn sim_onboard(
     let now = app.clock.mono();
     let ev = if replay.is_some() || !app.world.is_onboarding() {
         app.pending_onboard_call = None;
+        app.reset_onboard_models();
         Event::OnboardStart {
             act,
             replay: replay.unwrap_or(false),
@@ -236,6 +237,7 @@ pub(super) fn sim_call(
 ) -> Value {
     let res = if skip {
         app.pending_onboard_call = None;
+        app.reset_onboard_models();
         app.feed(vec![Event::OnboardInput {
             input: whisker_core::onboard::OnboardInput::CallSkip,
         }])
@@ -244,7 +246,7 @@ pub(super) fn sim_call(
             input: whisker_core::onboard::OnboardInput::CallKeep,
         }])
     } else {
-        let raw_planet = planet.as_deref().unwrap_or("glm");
+        let raw_planet = planet.as_deref().unwrap_or("deepseek");
         let Some(parsed) = crate::onboard::Planet::parse(raw_planet) else {
             return error(&format!("sim-call 的 planet 不认识：{raw_planet}"));
         };

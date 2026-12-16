@@ -155,6 +155,16 @@ fn settings_round_trip_and_validation() {
 fn apply_patch_persists_llm_volume_autostart_and_reminders() {
     let dirs = temp_dirs("patch");
     let platform = FakeAutostartPlatform::new(false);
+    let empty_view = build_view_with_env(
+        &dirs,
+        &platform,
+        &AppSettings::default(),
+        "cat-1",
+        None,
+        false,
+        true,
+    );
+    assert_eq!(empty_view.llm_provider, "deepseek");
     // 预先关闭窗顶地形，验证设置面板保存其他字段时不会将其静默重置为 true。
     save(
         &dirs,

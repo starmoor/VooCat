@@ -1,5 +1,7 @@
 //! 调试面板切换、托盘右键菜单、原生设置面板与实例重命名收口。
 
+use std::sync::Arc;
+
 use super::*;
 
 impl App {
@@ -66,6 +68,15 @@ impl App {
             &self.id,
             &self.persona.name,
         ));
+        let dirs_for_models = self.dirs.clone();
+        whisker_platform::settings::set_model_fetcher(Some(Arc::new(move |req| {
+            crate::llm_config::fetch_models_for_query(
+                Some(&dirs_for_models),
+                &req.provider,
+                &req.base_url,
+                &req.api_key,
+            )
+        })));
         let opened = std::time::Instant::now();
         let patch_res = self.platform.open_settings_dialog(&view);
         self.modal_time += opened.elapsed();

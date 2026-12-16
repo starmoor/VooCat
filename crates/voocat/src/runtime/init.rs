@@ -276,6 +276,9 @@ pub(super) fn bootstrap(opts: RunOptions) -> io::Result<Boot> {
         pipe_death,
         pending_onboard_call: None,
         next_onboard_ping_id: 1,
+        pending_onboard_models_id: None,
+        next_onboard_models_id: 1,
+        onboard_models: whisker_platform::onboard::OnboardModelsState::default(),
         last_onboard_ui: whisker_platform::onboard::OnboardUiMode::Hidden,
     };
     app.world.note_mono(started);

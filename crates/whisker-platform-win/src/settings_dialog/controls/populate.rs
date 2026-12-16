@@ -7,8 +7,8 @@ use crate::ui::{SurfaceRole, segmented};
 
 use super::super::*;
 use super::{
-    Builder, ES_READONLY_VAL, FontHandles, R_BASE_URL, R_DATA_DIR, R_KEY, R_MODEL, R_VOLUME,
-    SS_ENDELLIPSIS_VAL, SS_NOPREFIX_VAL, br,
+    Builder, ES_READONLY_VAL, FontHandles, R_BASE_URL, R_DATA_DIR, R_KEY, R_MODEL, R_MODEL_PICK,
+    R_VOLUME, SS_ENDELLIPSIS_VAL, SS_NOPREFIX_VAL, br,
 };
 
 /// 按当前设置视图生成数据目录行下方的初始提示文案。
@@ -44,10 +44,10 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
         b.toggle(
             ID_LLM_ENABLED,
             "启用大模型",
-            br(30, 40, 136, 26),
+            br(30, 36, 136, 26),
             view.llm_enabled,
         );
-        b.label(ID_LBL_PROVIDER, "服务商", br(202, 44, 48, 18), false);
+        b.label(ID_LBL_PROVIDER, "服务商", br(202, 40, 48, 18), false);
         let prov_idx = super::super::provider_index(&view.llm_provider);
         let _ = segmented::create_segmented(
             hwnd,
@@ -55,38 +55,60 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
             seg_fonts,
             dpi,
             &segmented::SegmentedSpec {
-                labels: &["智谱 GLM", "DeepSeek", "自定义"],
+                labels: &["DeepSeek", "智谱 GLM", "自定义"],
                 selected: prov_idx,
                 bg: SurfaceRole::Card,
                 x: 254,
-                y: 40,
+                y: 36,
                 w: 264,
                 h: 26,
                 id: ID_LLM_PROVIDER,
             },
         );
-        b.label(ID_LBL_MODEL, "模型", br(30, 87, 36, 18), false);
+        b.label(ID_LBL_MODEL, "模型", br(30, 77, 56, 18), false);
         b.edit(
             ID_LLM_MODEL,
             &view.llm_model,
             R_MODEL,
             ES_AUTOHSCROLL as u32,
-            "",
+            super::super::handlers::model_cue_for_provider(prov_idx),
         );
-        b.label(ID_LBL_BASE_URL, "接口地址", br(224, 87, 56, 18), false);
+        let pick_btn = b.button(
+            ID_LLM_MODEL_PICK,
+            "▾",
+            R_MODEL_PICK,
+            ButtonKind::Secondary,
+            SurfaceRole::Card,
+        );
+        let _ = EnableWindow(pick_btn, false);
+        let _ = b.button(
+            ID_LLM_MODEL_FETCH,
+            "获取",
+            br(448, 72, 70, 28),
+            ButtonKind::Secondary,
+            SurfaceRole::Card,
+        );
+        b.label_with(
+            ID_LLM_MODEL_HINT,
+            "",
+            br(90, 102, 428, 16),
+            fonts.caption,
+            SS_NOPREFIX_VAL | SS_ENDELLIPSIS_VAL,
+        );
+        b.label(ID_LBL_BASE_URL, "接口地址", br(30, 133, 56, 18), false);
         b.edit(
             ID_LLM_BASE_URL,
             &view.llm_base_url,
             R_BASE_URL,
             ES_AUTOHSCROLL as u32,
-            "",
+            super::super::handlers::url_cue_for_provider(prov_idx),
         );
         let (key_label, key_cue) = if view.llm_has_key {
-            ("新密钥（留空保留原密钥）", "留空保留原密钥")
+            ("新密钥", "留空保留原密钥")
         } else {
             ("API 密钥", "粘贴 API 密钥")
         };
-        b.label(ID_LBL_KEY, key_label, br(30, 131, 158, 18), false);
+        b.label(ID_LBL_KEY, key_label, br(286, 133, 58, 18), false);
         b.edit(
             ID_LLM_KEY,
             "",

@@ -7,13 +7,18 @@ use serde::{Deserialize, Serialize};
 use whisker_core::paths::{AppDirs, display_path};
 use whisker_llm::{Provider, provider::parse_base_url, redact_url_for_display};
 
+mod models;
+#[cfg(test)]
+pub use models::format_list_models_error;
+pub use models::{fetch_models, fetch_models_for_query, resolve_models_provider};
+
 /// `llm.toml` 的内容。字段不全时按预设补。
 #[derive(Clone, Default, Deserialize, Serialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct LlmConfig {
     /// 写 false 就完全不调大模型，规则版兜底。不写当作 true。
     pub enabled: Option<bool>,
-    /// `glm`、`deepseek` 或 `custom`。
+    /// `deepseek`、`glm` 或 `custom`。
     pub provider: String,
     pub model: Option<String>,
     pub api_key: Option<String>,
@@ -189,13 +194,13 @@ fn resolve(
     if provider.is_empty() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            "llm.toml 没写 provider，可用 glm、deepseek、custom",
+            "llm.toml 没写 provider，可用 deepseek、glm、custom",
         ));
     }
     if !is_known_provider(&provider) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
-            format!("不认识的服务商 {provider}，可用 glm、deepseek、custom"),
+            format!("不认识的服务商 {provider}，可用 deepseek、glm、custom"),
         ));
     }
     let key = non_empty(config.api_key)
@@ -286,7 +291,7 @@ pub fn has_configured_key(raw: &LlmConfig) -> bool {
     }
     let provider = raw.provider.trim().to_ascii_lowercase();
     if provider.is_empty() {
-        env_key("glm").is_some() || env_key("deepseek").is_some()
+        env_key("deepseek").is_some() || env_key("glm").is_some()
     } else {
         env_key(&provider).is_some()
     }
@@ -301,12 +306,12 @@ pub fn save(dirs: &AppDirs, input: &LlmConfig, keep_existing_key: bool) -> io::R
         if !is_known_provider(&provider) {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                format!("不认识的服务商 {provider}，可用 glm、deepseek、custom"),
+                format!("不认识的服务商 {provider}，可用 deepseek、glm、custom"),
             ));
         }
         next.provider = provider;
     } else if next.enabled != Some(false) {
-        next.provider = "glm".to_string();
+        next.provider = "deepseek".to_string();
     }
     next.model = non_empty(next.model);
     next.base_url = match non_empty(next.base_url) {
@@ -328,9 +333,9 @@ pub fn save(dirs: &AppDirs, input: &LlmConfig, keep_existing_key: bool) -> io::R
     crate::settings::atomic_write(&path, body.as_bytes())
 }
 
-/// 没有配置文件时：环境里有哪家的 key 就用哪家，GLM 优先。
+/// 没有配置文件时：环境里有哪家的 key 就用哪家，DeepSeek 优先。
 fn from_env(key_of: impl Fn(&str) -> Option<String>) -> Option<Llm> {
-    ["glm", "deepseek"].into_iter().find_map(|name| {
+    ["deepseek", "glm"].into_iter().find_map(|name| {
         let key = key_of(name)?;
         Some(Llm {
             provider: Provider::preset(name, &key)?,
@@ -339,7 +344,7 @@ fn from_env(key_of: impl Fn(&str) -> Option<String>) -> Option<Llm> {
     })
 }
 
-fn non_empty(text: Option<String>) -> Option<String> {
+pub(super) fn non_empty(text: Option<String>) -> Option<String> {
     text.map(|t| t.trim().to_string()).filter(|t| !t.is_empty())
 }
 
@@ -351,7 +356,7 @@ fn env_key_name(provider: &str) -> &'static str {
     }
 }
 
-fn env_key(provider: &str) -> Option<String> {
+pub(super) fn env_key(provider: &str) -> Option<String> {
     non_empty(std::env::var(env_key_name(provider)).ok())
 }
 
