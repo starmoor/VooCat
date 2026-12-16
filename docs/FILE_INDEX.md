@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 147 | 33783 | `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 189 | 44432 | `lib.rs` |
+| `voocat` | `crates/voocat/src/` | 149 | 33811 | `main.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 192 | 44448 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 12 | 2579 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 38 | 9173 | `lib.rs` |
-| `whisker-platform` | `crates/whisker-platform/src/` | 13 | 2074 | `lib.rs` |
+| `whisker-platform` | `crates/whisker-platform/src/` | 14 | 2084 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 75 | 15225 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 60 | 13493 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 13 | 3480 | `main.rs` |
-| **合计** | - | **547** | **124239** | - |
+| **合计** | - | **553** | **124293** | - |
 
 ## 源码索引
 
-### voocat（147 个文件，33783 行）
+### voocat（149 个文件，33811 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -71,10 +71,12 @@
 | `commands/selftest.rs` | selftest：headless 自检，不建窗口。每项检查有名字、结果与细节，`--json` 给 AI 读。 | 150 |
 | `commands/settings.rs` | `voocat settings show\|set`：查看或修改音量、静音、漫步频率、窗顶地形、开机自启与大模型配置，并通知运行中的实例热重载。 | 292 |
 | `commands/usage.rs` | usage：读某一天（或最近多天）的使用记录并汇总，支持 `--summary` 产出脱敏猫味回顾小结。默认今天。没有记录的日子按零算，不报错。 | 361 |
-| `crash.rs` | 崩溃报告与启动自检清理：捕获未处理 panic 写脱敏报告，启动时清理过期日志、崩溃记录与孤儿临时文件。 | 387 |
+| `crash.rs` | 崩溃报告与启动自检清理：捕获未处理 panic 写脱敏报告，启动时清理过期日志、崩溃记录与孤儿临时文件。 | 265 |
+| `crash/redact.rs` | 崩溃报告正文的提取、控制字符转义、密钥脱敏与长度截断。 | 131 |
 | `crash/tests.rs` | 崩溃报告脱敏、落盘、损坏配置隔离与过期文件清理的单元测试。 | 130 |
-| `data_dir.rs` | 数据目录启动自动迁移与自定义路径指针文件管理。 | 395 |
+| `data_dir.rs` | 数据目录启动自动迁移与自定义路径指针文件管理。 | 314 |
 | `data_dir/fs_ops.rs` | 数据目录迁移的文件树无覆盖复制、空目录判断与跨平台路径归一化/重叠检测辅助。 | 202 |
+| `data_dir/lock.rs` | 数据目录自动迁移的跨实例文件锁、过期锁清理与目录存在性辅助函数。 | 100 |
 | `data_dir/tests.rs` | 数据目录自动迁移、并发锁与路径边界单元测试。 | 343 |
 | `instances.rs` | 多实例管理：列出已知与运行中的猫、分配新编号、拉起新实例与通过控制管道停止实例。 | 177 |
 | `llm_config.rs` | 大模型配置：`<数据根>/config/llm.toml`。没写配置但环境里有 key 时按预设自动启用。 | 359 |
@@ -173,7 +175,7 @@
 | `usage_summary.rs` | 每日使用回顾小结：按类目聚合焦点时段、产出克制自然的猫味规则小结，并提供脱敏后的 LLM 事实摘要。 | 344 |
 | `usage_summary/tests.rs` | 每日使用回顾小结与隐私脱敏单元测试。 | 158 |
 
-### whisker-core（189 个文件，44432 行）
+### whisker-core（192 个文件，44448 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -291,9 +293,10 @@
 | `pose/tests.rs` | `Pose` 参数净化、越界夹取与变体零偏移单元测试。 | 124 |
 | `pose/variants.rs` | `ID-40` / `ID-39` 高频动作的第二姿态变体采样（纯姿态层，供预览与后续随机变体池复用）。 | 355 |
 | `rig.rs` | 2D 主动布娃娃骨骼系统（Active Ragdoll）与惯性融合混合器，含 2-Bone IK 四肢与弹簧过渡。 | 272 |
-| `rig/blender.rs` | 2D 骨骼惯性融合混合器 `RigBlender` 与弹簧阻尼积分器。 | 394 |
+| `rig/blender.rs` | 2D 骨骼惯性融合混合器 `RigBlender` 与弹簧阻尼积分器。 | 256 |
 | `rig/blender/springs.rs` | `RigBlender` 的关节速度状态、刚度参数与临界/欠阻尼弹簧积分器。 | 264 |
 | `rig/blender/springs/face_and_math.rs` | `RigBlender` 的面部/朝向通道积分与基础临界/欠阻尼弹簧数学。 | 147 |
+| `rig/blender/tests.rs` | `RigBlender` 的非有限值防御、炸毛阻尼曲线、拉伸体积守恒与悬空链式滞后单元测试。 | 138 |
 | `rig/ik.rs` | 2D 骨骼的 2-Bone 解析逆运动学（IK）、四肢与尾巴构建及几何插值辅助函数。 | 375 |
 | `rig/physique.rs` | 年龄成长外观与体型视觉缩放因子：由档案月龄 `age_months` 与肥胖值 `weight` 派生克制的骨骼/渲染比例。 | 170 |
 | `rig/tests.rs` | 2D 骨骼 IK 与 `RigBlender` 弹簧融合的单元测试。 | 240 |
@@ -336,7 +339,8 @@
 | `world/tests.rs` | World：内核状态机的单元测试入口。 | 49 |
 | `world/tests/action.rs` | World 层动作系统不变量测试（单一步进、单调时钟与拖拽隐私）。 | 235 |
 | `world/tests/action/lifecycle_and_privacy.rs` | World 层动作系统不变量测试（拖拽、开箱、节拍保真、隐私捂眼与退出拦截）。 | 257 |
-| `world/tests/action_flavor.rs` | World 层动作风味台词（`Flavor`）门控、冷却与同拍仲裁测试。 | 399 |
+| `world/tests/action_flavor.rs` | World 层动作风味台词（`Flavor`）门控、冷却与同拍仲裁测试。 | 290 |
+| `world/tests/action_flavor/landing_and_perform.rs` | World 层动作风味台词（`Flavor`）的高落差落地提示与 `Perform` 同拍衔接测试。 | 116 |
 | `world/tests/circadian.rs` | ID-03 昼夜节律与作息偏好回归测试。 | 250 |
 | `world/tests/circadian/adenosine.rs` | 腺苷睡眠压力累积、离线追赶切片、哈欠/预算调制与退出主题选择的回归测试。 | 230 |
 | `world/tests/debug_edit.rs` | 内核调试覆写、跳跃包络/权重接口、门控诊断、最高窗失败原因与动作直触的单元测试。 | 264 |
@@ -344,7 +348,8 @@
 | `world/tests/expression.rs` | 运行时连续眉眼通道（`Affect` 与行为状态机联动）的单元测试。 | 180 |
 | `world/tests/fuzz.rs` | 确定性种子化状态机不变量 Fuzz 测试：随机交错窗口、布局、DPI、隐私、菜单、倒退时钟与拖拽事件。 | 363 |
 | `world/tests/gaze.rs` | World 里的分段注视与输密码捂眼测试：节奏、外部目标接口、转身解耦、捂眼停手偷瞄与不叫醒睡猫。 | 189 |
-| `world/tests/jump_route.rs` | 跳下边缘避窗、体格跳跃包络、连续多跳路由与拖拽微抖阻尼回归测试。 | 395 |
+| `world/tests/jump_route.rs` | 跳下边缘避窗、体格跳跃包络与连续多跳路由回归测试。 | 230 |
+| `world/tests/jump_route/routing_and_jitter.rs` | 跳跃路由的垫脚窗绕障、拖拽微抖阻尼、空路线拒收与方向选窗回归测试。 | 174 |
 | `world/tests/mind.rs` | World 里与心思有关的测试：午饭时段的回来、久坐提醒、睡觉时被叫醒、说话的截断。 | 264 |
 | `world/tests/mind/signals_and_menu.rs` | World 心思的信号防重、菜单边界、快照往返与离线追赶单元测试。 | 182 |
 | `world/tests/perception.rs` | World 里与感知有关的测试：在场切换、离开回来、焦点时段、工作累计。 | 134 |
@@ -433,7 +438,7 @@
 | `testkit.rs` | 测试公用的东西：带进程号与自增序号的临时 mods 目录、往里写 mod 与起宿主的助手、模式匹配的原味对照。 | 132 |
 | `tool.rs` | 工具：mod 登记给大模型用的能力。清单进大模型的工具表，调用回到 mod 的回调。 | 89 |
 
-### whisker-platform（13 个文件，2074 行）
+### whisker-platform（14 个文件，2084 行）
 
 > 路径前缀：`crates/whisker-platform/src/`
 
@@ -446,7 +451,8 @@
 | `info.rs` | 平台查到的事实：会话、内存、显示器、前台窗口、可见窗口快照、会话事件、感知器报告。 | 162 |
 | `onboard.rs` | 首次开箱的平台交互窗抽象：第三幕取名输入框、第四幕呼叫喵星表单，不碰 OS 类型。 | 67 |
 | `platform.rs` | Platform trait。内核与运行时只通过它拿事实、下命令，拿到的都是纯数据，失败走 io::Error。 | 163 |
-| `settings.rs` | 设置面板的数据契约：运行时组装当前视图交给平台层展示，用户确认后把改动交回运行时落盘。 | 383 |
+| `settings.rs` | 设置面板的数据契约：运行时组装当前视图交给平台层展示，用户确认后把改动交回运行时落盘。 | 273 |
+| `settings/session.rs` | 设置面板的扩展会话数据：猫名读写、按实例改名与删除实例请求暂存。 | 120 |
 | `settings/tests.rs` | 设置面板数据契约、提醒模式格式化与会话扩展单元测试。 | 108 |
 | `sound.rs` | 跨平台程序化音频合成器（22050Hz 16-bit 单声道 PCM，零外部依赖）。 | 288 |
 | `sound/dsp.rs` | 纯 Rust 零依赖轻量音频 DSP 原语：确定性噪声、一阶低通、二阶共振峰/带通滤波与去爆音归一化。 | 179 |
