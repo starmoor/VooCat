@@ -1,4 +1,4 @@
-//! 19 个内置过程微动作的姿态叠加入口与公共插值工具（所有旋转角单位均为度）。
+//! 20 个内置过程微动作的姿态叠加入口与公共插值工具（所有旋转角单位均为度）。
 //! 子模块导航：基础轻细节组见 `micro_poses/detail.rs`，ID-39 轻细节组见 `micro_poses/id39.rs`，显著插曲组见 `micro_poses/expressive.rs`。
 
 use crate::pose::Pose;
@@ -30,7 +30,7 @@ pub(super) fn hold_progress(active: ActiveMicro) -> Option<f32> {
     (ms >= a && ms < a + h).then(|| ((ms - a) / h).clamp(0.0, 1.0))
 }
 
-/// 19 个内置微动作的姿态曲线（所有旋转角单位为度）。
+/// 20 个内置微动作的姿态曲线（所有旋转角单位为度）。
 pub(super) fn apply_micro(active: ActiveMicro, pose: &mut Pose) {
     let w = active.weight();
     if w <= 0.0 || !w.is_finite() {
@@ -59,7 +59,8 @@ pub(super) fn apply_micro(active: ActiveMicro, pose: &mut Pose) {
         | MicroId::NoseLick
         | MicroId::BackRipple
         | MicroId::LoafTuck
-        | MicroId::WhiskerSplay => id39::apply(active, w, pose),
+        | MicroId::WhiskerSplay
+        | MicroId::ChirpChatter => id39::apply(active, w, pose),
     }
 }
 

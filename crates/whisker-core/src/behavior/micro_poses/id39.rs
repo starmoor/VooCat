@@ -1,4 +1,4 @@
-//! ID-39 轻细节微动作（`TailWrap`/`NoseLick`/`BackRipple`/`LoafTuck`/`WhiskerSplay`）的姿态叠加曲线。
+//! ID-39 轻细节微动作（`TailWrap`/`NoseLick`/`BackRipple`/`LoafTuck`/`WhiskerSplay`/`ChirpChatter`）的姿态叠加曲线。
 
 use std::f32::consts::{PI, TAU};
 
@@ -208,6 +208,32 @@ pub(super) fn apply(active: ActiveMicro, w: f32, pose: &mut Pose) {
             pose.brow_press = (fin(pose.brow_press, 0.0) + brow * splay).clamp(-1.0, 1.0);
             let base_open = fin(pose.eye_open, 1.0).clamp(0.0, 1.0);
             pose.eye_open = lerp(base_open, base_open.min(eye_cap), splay);
+        }
+        // 看鸟咔哒/颤颚低鸣：仰头盯窗微颤、双耳紧前竖、瞳孔凝视聚焦与短促咔哒开合（3 种 smoothstep 变体）。
+        MicroId::ChirpChatter => {
+            let env_s = smoothstep01(w);
+            let hold_p = hold_progress(active);
+            let (cycles, hdx, hdy_base, tilt, neck, el, er, pup, brow, jaw_amp) =
+                match active.variant % 3 {
+                    0 => (
+                        3.5f32, 1.8f32, -2.6f32, -2.4f32, 0.14f32, 7.2f32, -7.2f32, 0.18f32,
+                        -0.18f32, 0.24f32,
+                    ),
+                    1 => (4.5, 1.4, -3.2, 2.8, 0.16, 7.8, -6.6, 0.20, -0.20, 0.26),
+                    _ => (3.0, 2.2, -2.2, -3.4, 0.12, 6.6, -7.6, 0.16, -0.16, 0.22),
+                };
+            let chatter = hold_p.map_or(0.0, |p| (p * TAU * cycles).sin().abs() * (1.0 - 0.25 * p));
+            pose.head_dx = fin(pose.head_dx, 0.0) + (hdx + 0.35 * chatter) * env_s;
+            pose.head_dy = fin(pose.head_dy, 0.0) + (hdy_base - 0.85 * chatter) * env_s;
+            pose.head_tilt = fin(pose.head_tilt, 0.0) + (tilt + 0.8 * chatter) * env_s;
+            pose.neck_stretch = (fin(pose.neck_stretch, 0.0) + neck * env_s).clamp(0.0, 1.0);
+            pose.ear_l = fin(pose.ear_l, 0.0) + el * env_s;
+            pose.ear_r = fin(pose.ear_r, 0.0) + er * env_s;
+            pose.pupil_scale = (fin(pose.pupil_scale, 1.0) + pup * env_s).clamp(0.5, 1.36);
+            pose.brow_press = (fin(pose.brow_press, 0.0) + brow * env_s).clamp(-1.0, 1.0);
+            let base_mouth = fin(pose.mouth_open, 0.0).clamp(0.0, 1.0);
+            let target_mouth = ((0.06 + jaw_amp * chatter) * env_s).clamp(0.0, 0.40);
+            pose.mouth_open = base_mouth.max(target_mouth).clamp(0.0, 1.0);
         }
         _ => {}
     }
