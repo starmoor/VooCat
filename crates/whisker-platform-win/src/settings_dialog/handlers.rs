@@ -22,7 +22,7 @@ use super::instances::{
     handle_delete_instance, handle_rename_instance, handle_stop_instance,
     sync_selected_instance_name,
 };
-use super::reminders::{handle_add_reminder, handle_remove_reminder, sync_mode_ui};
+use super::reminders::{clear_rem_hint, handle_add_reminder, handle_remove_reminder, sync_mode_ui};
 use super::*;
 
 mod data_dir;
@@ -187,6 +187,8 @@ pub(super) unsafe fn dialog_proc_inner(
                 }
                 let (fg, bg, brush) = if (ID_SEC_LLM..=ID_SEC_TOKEN).contains(&id) {
                     (t.text_secondary, t.window_bg, s.brushes.window_bg)
+                } else if id == ID_REM_HINT {
+                    (t.destructive, t.card_bg, s.brushes.card_bg)
                 } else if id == ID_UNIT_EVERY
                     || id == ID_UNIT_MIN
                     || id == ID_DATA_DIR_HINT
@@ -267,6 +269,10 @@ pub(super) unsafe fn dialog_proc_inner(
                     update_focus_ring(hwnd, id, true);
                 } else if notify == EN_KILLFOCUS {
                     update_focus_ring(hwnd, id, false);
+                } else if notify == EN_CHANGE
+                    && matches!(id, ID_REM_TEXT | ID_REM_EVERY | ID_REM_WINDOW | ID_REM_AT)
+                {
+                    unsafe { clear_rem_hint(hwnd) };
                 }
                 return LRESULT(0);
             }

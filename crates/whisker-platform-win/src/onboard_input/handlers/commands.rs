@@ -158,16 +158,10 @@ pub(super) fn handle_command(hwnd: HWND, id: i32, code: u32) {
 }
 
 fn handle_pick_breed(hwnd: HWND) {
-    let snap = with_window(|w| {
-        (w.kind == ActiveKind::Package).then_some((
-            w.dpi,
-            w.note_breed_idx,
-            w.note_age_tenths,
-            w.note_breed_btn,
-        ))
-    })
-    .flatten();
-    let Some((dpi, cur_idx, age_tenths, btn)) = snap else {
+    let snap =
+        with_window(|w| (w.kind == ActiveKind::Package).then_some((w.dpi, w.note_breed_idx)))
+            .flatten();
+    let Some((dpi, cur_idx)) = snap else {
         return;
     };
     let mut tl = POINT {
@@ -195,13 +189,22 @@ fn handle_pick_breed(hwnd: HWND) {
         && let Some(breed) = BREEDS.get(idx).copied()
     {
         let btn_text = breed_button_label(breed.short_label(), idx);
-        let _ = with_window_mut(|w| {
+        // 模态弹窗期间窗口可能已切幕、销毁或同步新月龄，返回后重新校验阶段并读取最新按钮句柄与月龄。
+        let applied = with_window_mut(|w| {
+            if w.kind != ActiveKind::Package {
+                return None;
+            }
             w.note_breed_idx = idx;
             w.note_breed_label.clone_from(&btn_text);
-        });
+            Some((w.note_breed_btn, w.note_age_tenths))
+        })
+        .flatten();
+        let Some((btn, age_tenths)) = applied else {
+            return;
+        };
         if !btn.is_invalid() {
             let wide = to_wide(&btn_text);
-            // SAFETY: 句柄有效且已释放 `RefCell` 借用。
+            // SAFETY: `with_window_mut` 已返回，调用 Win32 前 `RefCell` 借用已释放；`btn` 为当前 `Package` 幕最新句柄。
             unsafe {
                 let _ = SetWindowTextW(btn, PCWSTR(wide.as_ptr()));
                 let _ = InvalidateRect(Some(btn), None, false);
