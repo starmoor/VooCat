@@ -26,7 +26,7 @@ pub enum BubbleKind {
     Passive,
     /// 带克制可互动提示的气泡（整个 `bubble_rect` 可作为点击入口）。
     Interactive,
-    /// 需点击确认才消失的提醒气泡（底部内置「知道了」胶囊按钮，命中区域在 `actions` 中）。
+    /// 需点击确认才消失的提醒气泡（底部内置「知道了」胶囊按钮，可选并排次按钮，命中区域在 `actions` 中）。
     AckRequired,
 }
 
@@ -47,11 +47,23 @@ impl BubbleKind {
 pub struct SpeechBubble<'a> {
     pub text: &'a str,
     pub kind: BubbleKind,
+    /// 仅在 `BubbleKind::AckRequired` 生效的可选次按钮文案（如 `"稍后10分"`）。
+    pub snooze_label: Option<&'a str>,
 }
 
 impl<'a> SpeechBubble<'a> {
     pub const fn new(text: &'a str, kind: BubbleKind) -> Self {
-        Self { text, kind }
+        Self {
+            text,
+            kind,
+            snooze_label: None,
+        }
+    }
+
+    /// 为 `AckRequired` 提醒气泡附加并排次按钮（例如 `"稍后10分"`）。
+    pub const fn with_snooze(mut self, label: &'a str) -> Self {
+        self.snooze_label = Some(label);
+        self
     }
 }
 
@@ -93,6 +105,15 @@ impl BubbleRect {
             && inner.bottom() <= self.bottom()
     }
 
+    pub fn intersects(self, other: Self) -> bool {
+        !self.is_empty()
+            && !other.is_empty()
+            && self.x < other.right()
+            && other.x < self.right()
+            && self.y < other.bottom()
+            && other.y < self.bottom()
+    }
+
     pub const fn translated(self, dx: f32, dy: f32) -> Self {
         Self {
             x: self.x + dx,
@@ -108,6 +129,8 @@ impl BubbleRect {
 pub enum BubbleAction {
     /// 点击「知道了」确认按钮，关闭需确认的提醒气泡。
     Ack,
+    /// 点击「稍后10分」等次按钮，延迟提醒并关闭当前气泡。
+    Snooze,
 }
 
 /// 气泡内单个可点击动作控件的命中区域。
@@ -191,6 +214,19 @@ pub fn render_with_kind(
     render_with_kind_bounded(text, font, font_size, max_width, scale, style, kind, None)
 }
 
+/// 按 `SpeechBubble`（含交互档位与可选次按钮文案）生成气泡。
+/// 当 `snooze_label` 为 `None` 时与 `render_with_kind` 像素 100% 一致。
+pub fn render_speech(
+    msg: SpeechBubble<'_>,
+    font: &Font,
+    font_size: f32,
+    max_width: f32,
+    scale: f32,
+    style: &BubbleStyle,
+) -> io::Result<Bubble> {
+    render_speech_bounded(msg, font, font_size, max_width, scale, style, None)
+}
+
 /// 与 `render_with_kind` 相同，但允许为 `AckRequired` 指定逻辑总高上限以保证底部确认按钮留在画布内。
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn render_with_kind_bounded(
@@ -203,8 +239,39 @@ pub(crate) fn render_with_kind_bounded(
     kind: BubbleKind,
     max_height: Option<f32>,
 ) -> io::Result<Bubble> {
+    render_speech_bounded(
+        SpeechBubble::new(text, kind),
+        font,
+        font_size,
+        max_width,
+        scale,
+        style,
+        max_height,
+    )
+}
+
+/// 与 `render_speech` 相同，但允许为 `AckRequired` 指定逻辑总高上限以保证底部按钮留在画布内。
+#[allow(clippy::too_many_arguments)]
+pub fn render_speech_bounded(
+    msg: SpeechBubble<'_>,
+    font: &Font,
+    font_size: f32,
+    max_width: f32,
+    scale: f32,
+    style: &BubbleStyle,
+    max_height: Option<f32>,
+) -> io::Result<Bubble> {
     let style = &layout::sanitize_style(style);
-    let m = layout::measure(text, font, font_size, max_width, style, kind, max_height);
+    let m = layout::measure(
+        msg.text,
+        font,
+        font_size,
+        max_width,
+        style,
+        msg.kind,
+        msg.snooze_label,
+        max_height,
+    );
     let mut cv = Canvas::new(m.width as u32, m.height as u32, scale)
         .ok_or_else(|| io::Error::other("气泡尺寸非法"))?;
     let outline_w = m.width - style.line;
@@ -235,12 +302,12 @@ pub(crate) fn render_with_kind_bounded(
     } else {
         std::slice::from_ref(&body_ref)
     };
-    let (fill, outline) = palette_for_kind(style, kind);
+    let (fill, outline) = palette_for_kind(style, msg.kind);
     cv.outlined_union(shapes, fill, outline, style.line, Transform::identity());
     text::draw(&mut cv, font, &m.text_layout, m.text_origin, style.text);
 
     let mut actions = Vec::new();
-    match kind {
+    match msg.kind {
         BubbleKind::Passive => {}
         BubbleKind::Interactive => {
             draw_interactive_chevron(
@@ -258,6 +325,13 @@ pub(crate) fn render_with_kind_bounded(
                 actions.push(BubbleHit {
                     action: BubbleAction::Ack,
                     rect: btn_rect,
+                });
+            }
+            if let (Some(snz_rect), Some(snz_layout)) = (m.snooze_rect, &m.snooze_layout) {
+                draw_snooze_button(&mut cv, font, snz_rect, snz_layout);
+                actions.push(BubbleHit {
+                    action: BubbleAction::Snooze,
+                    rect: snz_rect,
                 });
             }
         }
@@ -321,28 +395,50 @@ fn draw_ack_dot(cv: &mut Canvas, cx: f32, cy: f32) {
     }
 }
 
-/// 在需确认提醒气泡底部绘制暖棕橘胶囊按钮与居中文案。
-fn draw_ack_button(cv: &mut Canvas, font: &Font, rect: BubbleRect, label: &text::Layout) {
+/// 在需确认提醒气泡底部绘制胶囊按钮与居中文案（主按钮与次按钮共用几何逻辑）。
+fn draw_pill_button(
+    cv: &mut Canvas,
+    font: &Font,
+    rect: BubbleRect,
+    label: &text::Layout,
+    fill: Color,
+    outline: Color,
+    text_color: Color,
+) {
     if let Some(pill) =
         canvas::rounded_rect(rect.x, rect.y, rect.right(), rect.bottom(), rect.h * 0.5)
     {
-        cv.outlined(
-            &pill,
-            Color::from_rgba8(184, 84, 30, 255),
-            Color::from_rgba8(138, 60, 18, 170),
-            1.0,
-            Transform::identity(),
-        );
+        cv.outlined(&pill, fill, outline, 1.0, Transform::identity());
     }
     let glyph_h = label.line_height / 1.3;
     let tx = rect.x + (rect.w - label.width) * 0.5;
     let ty = rect.y + (rect.h - glyph_h) * 0.5 - 0.5;
-    text::draw(
+    text::draw(cv, font, label, (tx, ty), text_color);
+}
+
+/// 在需确认提醒气泡底部绘制暖棕橘主胶囊按钮（「知道了」）。
+fn draw_ack_button(cv: &mut Canvas, font: &Font, rect: BubbleRect, label: &text::Layout) {
+    draw_pill_button(
         cv,
         font,
+        rect,
         label,
-        (tx, ty),
+        Color::from_rgba8(184, 84, 30, 255),
+        Color::from_rgba8(138, 60, 18, 170),
         Color::from_rgba8(255, 253, 249, 255),
+    );
+}
+
+/// 在需确认提醒气泡底部绘制柔和暖米色次胶囊按钮（如「稍后10分」）。
+fn draw_snooze_button(cv: &mut Canvas, font: &Font, rect: BubbleRect, label: &text::Layout) {
+    draw_pill_button(
+        cv,
+        font,
+        rect,
+        label,
+        Color::from_rgba8(255, 252, 244, 255),
+        Color::from_rgba8(178, 86, 34, 210),
+        Color::from_rgba8(138, 60, 18, 255),
     );
 }
 

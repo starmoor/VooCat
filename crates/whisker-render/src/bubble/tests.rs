@@ -21,6 +21,8 @@ fn bubble_kind_parse_and_rect_helpers() {
     assert!(outer.contains(50.0, 55.0) && !outer.contains(110.0, 55.0));
     assert!(outer.contains_rect(inner));
     assert!(!outer.contains_rect(BubbleRect::new(0.0, 0.0, 0.0, 10.0)));
+    assert!(outer.intersects(inner));
+    assert!(!inner.intersects(BubbleRect::new(94.0, 50.0, 40.0, 20.0)));
     assert_eq!(
         inner.translated(4.0, -5.0),
         BubbleRect::new(30.0, 45.0, 68.0, 20.0)
@@ -68,6 +70,7 @@ fn passive_matches_render_and_three_kinds_are_distinct() {
         &bad_s,
         BubbleKind::Passive,
         None,
+        None,
     );
     assert!(mw.width.is_finite() && mw.width >= 0.0 && mw.height == mw.body_height);
     let wb = render("喵", &font, 13.0, 120.0, 1.0, &bad).unwrap();
@@ -80,4 +83,116 @@ fn passive_matches_render_and_three_kinds_are_distinct() {
     let k = BubbleKind::AckRequired;
     let cap = render_with_kind_bounded(&long, &font, 11.0, 160.0, 1.0, &s, k, Some(180.0)).unwrap();
     assert!(cap.height <= 180.0 && cap.actions[0].rect.bottom() <= cap.body_height);
+}
+
+#[test]
+fn ack_required_dual_buttons_layout_and_hit_testing() {
+    let Ok(font) = Font::load_system() else {
+        return;
+    };
+    let s = BubbleStyle::default();
+    let text = "到点吃药啦，记得喝温水";
+
+    // 未提供 snooze_label（或仅空白）时，render_speech 与 render_with_kind 完全像素一致。
+    let single =
+        render_with_kind(text, &font, 13.0, 160.0, 1.0, &s, BubbleKind::AckRequired).unwrap();
+    let via_speech_none = render_speech(
+        SpeechBubble::new(text, BubbleKind::AckRequired),
+        &font,
+        13.0,
+        160.0,
+        1.0,
+        &s,
+    )
+    .unwrap();
+    let via_speech_blank = render_speech(
+        SpeechBubble::new(text, BubbleKind::AckRequired).with_snooze("   "),
+        &font,
+        13.0,
+        160.0,
+        1.0,
+        &s,
+    )
+    .unwrap();
+    assert_eq!(single, via_speech_none);
+    assert_eq!(single, via_speech_blank);
+
+    // Passive / Interactive 即使附带 snooze_label 也忽略，不渲染按钮。
+    let passive_ignored = render_speech(
+        SpeechBubble::new(text, BubbleKind::Passive).with_snooze("稍后10分"),
+        &font,
+        13.0,
+        160.0,
+        1.0,
+        &s,
+    )
+    .unwrap();
+    assert!(passive_ignored.actions.is_empty());
+
+    // AckRequired + "稍后10分" 返回独立互不重叠的 Ack / Snooze 双命中区，且都在气泡与画布内。
+    let dual = render_speech(
+        SpeechBubble::new(text, BubbleKind::AckRequired).with_snooze("稍后10分"),
+        &font,
+        13.0,
+        160.0,
+        1.0,
+        &s,
+    )
+    .unwrap();
+    assert_ne!(dual.frame.rgba, single.frame.rgba);
+    assert_eq!(dual.actions.len(), 2);
+    assert_eq!(dual.actions[0].action, BubbleAction::Ack);
+    assert_eq!(dual.actions[1].action, BubbleAction::Snooze);
+
+    let ack_r = dual.actions[0].rect;
+    let snz_r = dual.actions[1].rect;
+    let body_bounds = BubbleRect::new(0.0, 0.0, dual.width, dual.body_height);
+    let canvas_bounds =
+        BubbleRect::new(0.0, 0.0, dual.frame.width as f32, dual.frame.height as f32);
+    assert!(body_bounds.contains_rect(ack_r));
+    assert!(body_bounds.contains_rect(snz_r));
+    assert!(canvas_bounds.contains_rect(ack_r));
+    assert!(canvas_bounds.contains_rect(snz_r));
+    assert!(!ack_r.intersects(snz_r));
+    assert!(ack_r.right() < snz_r.x, "两按钮之间应留清晰间距");
+
+    // 命中测试精准区分 Ack / Snooze 与按钮间缝隙。
+    let hit_at = |x: f32, y: f32| {
+        dual.actions
+            .iter()
+            .find(|h| h.rect.contains(x, y))
+            .map(|h| h.action)
+    };
+    assert_eq!(
+        hit_at(ack_r.x + ack_r.w * 0.5, ack_r.y + ack_r.h * 0.5),
+        Some(BubbleAction::Ack)
+    );
+    assert_eq!(
+        hit_at(snz_r.x + snz_r.w * 0.5, snz_r.y + snz_r.h * 0.5),
+        Some(BubbleAction::Snooze)
+    );
+    assert_eq!(
+        hit_at((ack_r.right() + snz_r.x) * 0.5, ack_r.y + ack_r.h * 0.5),
+        None
+    );
+
+    // 窄宽与超长文案封顶下双按钮仍不重叠且保留在气泡与画布内。
+    let long = "记得按时吃药喝温水，".repeat(30);
+    let bounded = render_speech_bounded(
+        SpeechBubble::new(&long, BubbleKind::AckRequired).with_snooze("稍后10分钟再提醒"),
+        &font,
+        11.0,
+        120.0,
+        1.0,
+        &s,
+        Some(180.0),
+    )
+    .unwrap();
+    assert!(bounded.height <= 180.0);
+    assert_eq!(bounded.actions.len(), 2);
+    let b_ack = bounded.actions[0].rect;
+    let b_snz = bounded.actions[1].rect;
+    let b_body = BubbleRect::new(0.0, 0.0, bounded.width, bounded.body_height);
+    assert!(b_body.contains_rect(b_ack) && b_body.contains_rect(b_snz));
+    assert!(!b_ack.intersects(b_snz));
 }
