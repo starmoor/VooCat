@@ -1,4 +1,4 @@
-//! 14 个内置过程微动作的姿态叠加曲线（所有旋转角单位均为度）。
+//! 15 个内置过程微动作的姿态叠加曲线（所有旋转角单位均为度）。
 
 use std::f32::consts::{PI, TAU};
 
@@ -13,7 +13,7 @@ fn lerp(a: f32, b: f32, w: f32) -> f32 {
     a + (b - a) * w
 }
 
-/// 14 个内置微动作的姿态曲线（所有旋转角单位为度）。
+/// 15 个内置微动作的姿态曲线（所有旋转角单位为度）。
 pub(super) fn apply_micro(active: ActiveMicro, pose: &mut Pose) {
     let w = active.weight();
     if w <= 0.0 || !w.is_finite() {
@@ -338,6 +338,51 @@ pub(super) fn apply_micro(active: ActiveMicro, pose: &mut Pose) {
             pose.head_tilt = fin(pose.head_tilt, 0.0) + tilt_deg * press;
             let base_open = fin(pose.eye_open, 1.0).clamp(0.0, 1.0);
             pose.eye_open = lerp(base_open, base_open.min(0.78), press);
+        }
+        // 坐姿卷尾收爪：从容贴身卷尾、短暂停留微翘尾尖再舒展，3 种自然放松变体。
+        MicroId::TailWrap => {
+            let s = w.clamp(0.0, 1.0);
+            let wrap = s * s * (3.0 - 2.0 * s);
+            let fin = |v: f32, d: f32| if v.is_finite() { v } else { d };
+            let env = active.id.spec().envelope;
+            let a = env.attack_ms as f32;
+            let h = (env.hold_ms as f32).max(1.0);
+            let ms = active.elapsed_ms as f32;
+            let hold_p = if ms >= a && ms < a + h {
+                Some(((ms - a) / h).clamp(0.0, 1.0))
+            } else {
+                None
+            };
+            let (lift_deg, wag_deg, squash_d, arch_d, ear_relax, head_dy_d, head_tilt_d) =
+                match active.variant % 3 {
+                    0 => (
+                        -16.0f32, -24.0f32, -0.04f32, 0.08f32, 2.0f32, 0.0f32, 0.0f32,
+                    ),
+                    1 => {
+                        let tap = hold_p
+                            .map_or(0.0, |p| (p * TAU * 2.0).sin().max(0.0) * (1.0 - 0.35 * p));
+                        (
+                            -14.0 + 4.5 * tap,
+                            -22.0 + 6.5 * tap,
+                            -0.03,
+                            0.06,
+                            1.5,
+                            0.0,
+                            0.0,
+                        )
+                    }
+                    _ => (-15.0, -20.0, -0.04, 0.07, 2.8, 1.6, 2.2),
+                };
+            pose.tail_lift = fin(pose.tail_lift, 0.0) + lift_deg * wrap;
+            pose.tail_wag = fin(pose.tail_wag, 0.0) + wag_deg * wrap;
+            pose.body_squash = fin(pose.body_squash, 1.0) + squash_d * wrap;
+            pose.spine_arch = fin(pose.spine_arch, 0.0) + arch_d * wrap;
+            pose.ear_l = fin(pose.ear_l, 0.0) - ear_relax * wrap;
+            pose.ear_r = fin(pose.ear_r, 0.0) + ear_relax * wrap;
+            if head_dy_d != 0.0 || head_tilt_d != 0.0 {
+                pose.head_dy = fin(pose.head_dy, 0.0) + head_dy_d * wrap;
+                pose.head_tilt = fin(pose.head_tilt, 0.0) + head_tilt_d * wrap;
+            }
         }
     }
 }
