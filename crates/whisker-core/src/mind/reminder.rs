@@ -20,6 +20,8 @@ pub enum ReminderSchedule {
 pub(super) const DAILY_MARKER: u32 = u32::MAX;
 pub(super) const ONCE_MARKER: u32 = u32::MAX - 1;
 pub(super) const DAILY_GRACE_SECS: u32 = 60;
+/// 单次定点提醒错过后的补弹宽限上限（7 天，与已完成单次提醒的自动清理保留窗口对齐）。
+pub const ONCE_CATCHUP_GRACE_MS: u64 = 7 * 24 * 60 * 60 * 1000;
 
 /// 用户手动设的定时提醒（兼容既有 5 字段布局，并携带可选持久化触发基线与调度开关）。
 #[derive(Debug, Clone, PartialEq, Eq)]
