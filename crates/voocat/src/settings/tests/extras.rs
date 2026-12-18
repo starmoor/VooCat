@@ -26,6 +26,7 @@ fn apply_patch_supports_1min_daily_and_once_reminders() {
                 every_minutes: 1,
                 from: None,
                 to: None,
+                weekdays: None,
             },
             whisker_platform::settings::new_daily_reminder("晨会".into(), "09:30".into()),
             whisker_platform::settings::new_once_reminder(
@@ -35,6 +36,8 @@ fn apply_patch_supports_1min_daily_and_once_reminders() {
             ),
         ],
         remove_reminder_ids: vec![],
+        set_reminder_enabled: vec![],
+        prune_done_reminders: false,
         start_new_instance: false,
         stop_instance_ids: vec![],
     };
@@ -50,7 +53,19 @@ fn apply_patch_supports_1min_daily_and_once_reminders() {
     assert_eq!(saved[2].every_ms, 1_700_000_000_000);
     assert_eq!(saved[2].from.as_deref(), Some("once:14:00"));
 
-    let view = build_view_with_env(&dirs, &platform, &out.settings, "cat-1", None, false, true);
+    // 1_700_000_000_000 为 2023-11-14 22:13:20 UTC；取同日早 1 小时以验证动态本地标签。
+    let view = build_view_at(
+        &dirs,
+        &platform,
+        &out.settings,
+        "cat-1",
+        ViewEnv {
+            exe_dir: None,
+            data_dir_overridden: false,
+            data_dir_writable: true,
+        },
+        (1_700_000_000_000 - 3_600_000, 0),
+    );
     let rows: Vec<String> = view
         .reminders
         .iter()
@@ -61,7 +76,7 @@ fn apply_patch_supports_1min_daily_and_once_reminders() {
         vec![
             "[每1分] 一分钟喝水".to_string(),
             "[每天 09:30] 晨会".to_string(),
-            "[单次 14:00] 开会".to_string(),
+            "[单次 今天 22:13] 开会".to_string(),
         ]
     );
     let _ = std::fs::remove_dir_all(&dirs.home);

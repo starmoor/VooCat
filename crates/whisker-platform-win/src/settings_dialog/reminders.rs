@@ -1,11 +1,12 @@
 //! 设置面板「定时提醒」多模式（周期 / 每天定点 / 单次定点）交互与时间解析。
+//! 子模块导航：单元测试 `tests`。
 
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use whisker_core::time::UnixMs;
 use whisker_platform::settings::{
-    NewReminder, SettingsView, format_reminder_row, format_reminder_view_row, new_daily_reminder,
-    new_once_reminder, parse_new_reminder_kind,
+    NewReminder, SettingsView, format_reminder_new_row, format_reminder_view_row,
+    new_daily_reminder, new_once_reminder, parse_weekdays_input,
 };
 use whisker_render::ui::controls::ButtonKind;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
@@ -19,17 +20,18 @@ use windows::core::PCWSTR;
 use crate::{
     timezone::local_offset_secs,
     to_wide,
-    ui::{SurfaceRole, invalidate_logical, segmented, set_cue_banner},
+    ui::{SurfaceRole, invalidate_logical, move_child, segmented, set_cue_banner},
 };
 
 use super::controls::{
-    Builder, R_REM_AT, R_REM_EVERY, R_REM_HINT, R_REM_LIST, R_REM_TEXT, R_REM_WINDOW,
-    SS_ENDELLIPSIS_VAL, SS_NOPREFIX_VAL, br,
+    Builder, R_REM_AT, R_REM_DAYS, R_REM_DEL, R_REM_EVERY, R_REM_HINT, R_REM_LIST, R_REM_PRUNE,
+    R_REM_TEXT, R_REM_TOGGLE, R_REM_WINDOW, SS_ENDELLIPSIS_VAL, SS_NOPREFIX_VAL, br, rem_at_frame,
 };
 use super::{
-    ID_REM_ADD, ID_REM_AT, ID_REM_DEL, ID_REM_EVERY, ID_REM_HINT, ID_REM_LIST, ID_REM_MODE,
-    ID_REM_TEXT, ID_REM_WINDOW, ID_SEC_REM, ID_UNIT_EVERY, ID_UNIT_MIN, LB_ADDSTRING_MSG,
-    LB_DELETESTRING_MSG, LB_GETCURSEL_MSG, ReminderSlot, read_text, with_active,
+    ID_REM_ADD, ID_REM_AT, ID_REM_DAYS, ID_REM_DEL, ID_REM_EVERY, ID_REM_HINT, ID_REM_LIST,
+    ID_REM_MODE, ID_REM_PRUNE, ID_REM_TEXT, ID_REM_TOGGLE, ID_REM_WINDOW, ID_SEC_REM,
+    ID_UNIT_EVERY, ID_UNIT_MIN, LB_ADDSTRING_MSG, LB_DELETESTRING_MSG, LB_GETCURSEL_MSG,
+    LB_INSERTSTRING_MSG, LB_SETCURSEL_MSG, ReminderSlot, read_text, with_active,
 };
 
 pub(super) const REM_MODE_INTERVAL: usize = 0;
@@ -102,10 +104,12 @@ pub(super) fn resolve_once_target(
 }
 
 /// 校验并构造新增提醒条目；非法输入返回面向用户的中文提示，提醒文本统一 `trim()`。
+#[allow(clippy::too_many_arguments)]
 pub(super) fn validate_new_reminder(
     mode: usize,
     text: &str,
     at_raw: &str,
+    days_raw: &str,
     every_raw: &str,
     window_raw: &str,
     now_unix_ms: u64,
@@ -120,10 +124,18 @@ pub(super) fn validate_new_reminder(
             let Some((h, m)) = parse_hhmm(at_raw) else {
                 return Err("请输入每天时间，如 09:30");
             };
-            Ok(new_daily_reminder(
-                text.to_string(),
-                format!("{h:02}:{m:02}"),
-            ))
+            let days_trimmed = days_raw.trim();
+            let weekdays = if days_trimmed.is_empty() {
+                None
+            } else {
+                let parsed = parse_weekdays_input(days_trimmed)
+                    .map_err(|_| "星期格式如 工作日、1,3,5、mon-fri")?;
+                (!parsed.is_empty()).then_some(parsed)
+            };
+            Ok(
+                new_daily_reminder(text.to_string(), format!("{h:02}:{m:02}"))
+                    .with_weekdays(weekdays),
+            )
         }
         REM_MODE_ONCE => {
             let Some((label, at_unix_ms)) = resolve_once_target(at_raw, now_unix_ms, offset_secs)
@@ -157,17 +169,24 @@ pub(super) fn validate_new_reminder(
                 every_minutes: every,
                 from,
                 to,
+                weekdays: None,
             })
         }
     }
 }
 
-/// 更新提醒区域的校验提示标签并重绘（调用前须确保未持有 `ACTIVE` 借用）。
-unsafe fn set_rem_hint(hwnd: HWND, text: &str) {
+/// 更新提醒区域的提示标签文本与强调态并重绘（调用前须确保未持有 `ACTIVE` 借用）。
+unsafe fn set_rem_hint(hwnd: HWND, text: &str, is_error: bool) {
+    let color_changed = with_active(|s| {
+        let prev = s.rem_hint_is_error;
+        s.rem_hint_is_error = is_error;
+        prev != is_error
+    })
+    .unwrap_or(false);
     let Ok(ctrl) = (unsafe { GetDlgItem(Some(hwnd), ID_REM_HINT) }) else {
         return;
     };
-    if unsafe { crate::window_text(ctrl) } == text {
+    if !color_changed && unsafe { crate::window_text(ctrl) } == text {
         return;
     }
     let wide = to_wide(text);
@@ -180,7 +199,7 @@ unsafe fn set_rem_hint(hwnd: HWND, text: &str) {
 
 /// 清空提醒区域的校验提示标签（调用前须确保未持有 `ACTIVE` 借用）。
 pub(super) unsafe fn clear_rem_hint(hwnd: HWND) {
-    unsafe { set_rem_hint(hwnd, "") };
+    unsafe { set_rem_hint(hwnd, "", false) };
 }
 
 /// 创建「定时提醒」分组卡片内的列表、模式切换分段控件与输入控件。
@@ -188,6 +207,13 @@ pub(super) unsafe fn populate_reminders_card(b: &Builder, view: &SettingsView) {
     let seg_fonts = (b.fonts.body, b.fonts.semibold);
     unsafe {
         b.label(ID_SEC_REM, "定时提醒", br(22, 388, 120, 18), true);
+        let _ = b.button(
+            ID_REM_PRUNE,
+            "清理已完成",
+            R_REM_PRUNE,
+            ButtonKind::Secondary,
+            SurfaceRole::Window,
+        );
         let rem_list = b.listbox(ID_REM_LIST, R_REM_LIST);
         for rem in &view.reminders {
             let line = format_reminder_view_row(rem);
@@ -201,9 +227,16 @@ pub(super) unsafe fn populate_reminders_card(b: &Builder, view: &SettingsView) {
         }
         let _ = b.button(
             ID_REM_DEL,
-            "删除选中",
-            br(434, 418, 84, 28),
+            "删除",
+            R_REM_DEL,
             ButtonKind::Destructive,
+            SurfaceRole::Card,
+        );
+        let _ = b.button(
+            ID_REM_TOGGLE,
+            "停用/启用",
+            R_REM_TOGGLE,
+            ButtonKind::Secondary,
             SurfaceRole::Card,
         );
         let _ = segmented::create_segmented(
@@ -246,15 +279,19 @@ pub(super) unsafe fn populate_reminders_card(b: &Builder, view: &SettingsView) {
             ES_AUTOHSCROLL as u32,
             "09:00-18:00",
         );
-        b.edit(
-            ID_REM_AT,
-            "",
-            R_REM_AT,
-            ES_AUTOHSCROLL as u32,
-            "每天时间，如 09:30",
-        );
+        b.edit(ID_REM_AT, "", R_REM_AT, ES_AUTOHSCROLL as u32, "09:30");
         if let Ok(at_ctrl) = GetDlgItem(Some(b.hwnd), ID_REM_AT) {
             let _ = ShowWindow(at_ctrl, SW_HIDE);
+        }
+        b.edit(
+            ID_REM_DAYS,
+            "",
+            R_REM_DAYS,
+            ES_AUTOHSCROLL as u32,
+            "每天/工作日/1,3,5",
+        );
+        if let Ok(days_ctrl) = GetDlgItem(Some(b.hwnd), ID_REM_DAYS) {
+            let _ = ShowWindow(days_ctrl, SW_HIDE);
         }
         let _ = b.button(
             ID_REM_ADD,
@@ -287,6 +324,11 @@ pub(super) unsafe fn sync_mode_ui(hwnd: HWND) {
     } else {
         SW_SHOW
     };
+    let show_days = if mode == REM_MODE_DAILY {
+        SW_SHOW
+    } else {
+        SW_HIDE
+    };
     for id in [ID_UNIT_EVERY, ID_REM_EVERY, ID_UNIT_MIN, ID_REM_WINDOW] {
         if let Ok(ctrl) = unsafe { GetDlgItem(Some(hwnd), id) } {
             unsafe {
@@ -295,14 +337,21 @@ pub(super) unsafe fn sync_mode_ui(hwnd: HWND) {
         }
     }
     if let Ok(at_ctrl) = unsafe { GetDlgItem(Some(hwnd), ID_REM_AT) } {
+        let inner = rem_at_frame(mode).edit_inner();
         let cue = if mode == REM_MODE_DAILY {
-            "每天时间，如 09:30"
+            "09:30"
         } else {
             "14:30 或 30m（N分钟后）"
         };
         unsafe {
+            move_child(at_ctrl, dpi, inner.x, inner.y, inner.w, inner.h);
             set_cue_banner(at_ctrl, cue);
             let _ = ShowWindow(at_ctrl, show_at);
+        }
+    }
+    if let Ok(days_ctrl) = unsafe { GetDlgItem(Some(hwnd), ID_REM_DAYS) } {
+        unsafe {
+            let _ = ShowWindow(days_ctrl, show_days);
         }
     }
     unsafe {
@@ -316,15 +365,24 @@ pub(super) unsafe fn handle_add_reminder(hwnd: HWND) {
     let mode = unsafe { GetDlgItem(Some(hwnd), ID_REM_MODE) }
         .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
         .unwrap_or(REM_MODE_INTERVAL);
-    let (at_raw, every_raw, window_raw) = if mode == REM_MODE_INTERVAL {
+    let (at_raw, days_raw, every_raw, window_raw) = if mode == REM_MODE_INTERVAL {
         (
+            String::new(),
             String::new(),
             unsafe { read_text(hwnd, ID_REM_EVERY) },
             unsafe { read_text(hwnd, ID_REM_WINDOW) },
         )
+    } else if mode == REM_MODE_DAILY {
+        (
+            unsafe { read_text(hwnd, ID_REM_AT) },
+            unsafe { read_text(hwnd, ID_REM_DAYS) },
+            String::new(),
+            String::new(),
+        )
     } else {
         (
             unsafe { read_text(hwnd, ID_REM_AT) },
+            String::new(),
             String::new(),
             String::new(),
         )
@@ -339,6 +397,7 @@ pub(super) unsafe fn handle_add_reminder(hwnd: HWND) {
         mode,
         &text,
         &at_raw,
+        &days_raw,
         &every_raw,
         &window_raw,
         now_ms,
@@ -346,13 +405,13 @@ pub(super) unsafe fn handle_add_reminder(hwnd: HWND) {
     ) {
         Ok(rem) => rem,
         Err(msg) => {
-            unsafe { set_rem_hint(hwnd, msg) };
+            unsafe { set_rem_hint(hwnd, msg, true) };
             return;
         }
     };
     unsafe { clear_rem_hint(hwnd) };
 
-    let display = format_reminder_row(&rem.text, &parse_new_reminder_kind(&rem));
+    let display = format_reminder_new_row(&rem);
     if let Ok(list) = unsafe { GetDlgItem(Some(hwnd), ID_REM_LIST) } {
         let w = to_wide(&display);
         unsafe {
@@ -377,6 +436,13 @@ pub(super) unsafe fn handle_add_reminder(hwnd: HWND) {
             let _ = SetWindowTextW(ctrl, PCWSTR(empty.as_ptr()));
         }
     }
+    if mode == REM_MODE_DAILY
+        && let Ok(ctrl) = unsafe { GetDlgItem(Some(hwnd), ID_REM_DAYS) }
+    {
+        unsafe {
+            let _ = SetWindowTextW(ctrl, PCWSTR(empty.as_ptr()));
+        }
+    }
     with_active(|state| {
         state.reminders.push(ReminderSlot::Added(rem));
     });
@@ -393,8 +459,11 @@ pub(super) unsafe fn handle_remove_reminder(hwnd: HWND) {
     let idx = sel as usize;
     let removed = with_active(|state| {
         if idx < state.reminders.len() {
-            if let ReminderSlot::Existing(existing_id) = state.reminders.remove(idx) {
-                state.remove_reminder_ids.push(existing_id);
+            if let ReminderSlot::Existing(view) = state.reminders.remove(idx) {
+                if !state.remove_reminder_ids.iter().any(|id| id == &view.id) {
+                    state.remove_reminder_ids.push(view.id.clone());
+                }
+                state.set_reminder_enabled.retain(|(id, _)| id != &view.id);
             }
             true
         } else {
@@ -410,109 +479,114 @@ pub(super) unsafe fn handle_remove_reminder(hwnd: HWND) {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{
-        REM_MODE_DAILY, REM_MODE_INTERVAL, REM_MODE_ONCE, parse_hhmm, parse_once_minutes,
-        resolve_once_target, validate_new_reminder,
+enum ToggleOutcome {
+    Updated(String),
+    Done,
+    Unsaved,
+    None,
+}
+
+/// 切换选中已有未完成提醒的启停状态并即时刷新列表行文案（点保存落盘）。
+pub(super) unsafe fn handle_toggle_reminder(hwnd: HWND) {
+    let Ok(list) = (unsafe { GetDlgItem(Some(hwnd), ID_REM_LIST) }) else {
+        return;
     };
-
-    #[test]
-    fn parse_hhmm_accepts_ascii_and_fullwidth_colon() {
-        assert_eq!(parse_hhmm("9:05"), Some((9, 5)));
-        assert_eq!(parse_hhmm("09：30"), Some((9, 30)));
-        assert_eq!(parse_hhmm("24:00"), None);
-        assert_eq!(parse_hhmm("12:60"), None);
-        assert_eq!(parse_hhmm("abc"), None);
+    let sel = unsafe { SendMessageW(list, LB_GETCURSEL_MSG, None, None).0 };
+    if sel < 0 {
+        return;
     }
-
-    #[test]
-    fn parse_once_minutes_accepts_common_suffixes() {
-        assert_eq!(parse_once_minutes("15"), Some(15));
-        assert_eq!(parse_once_minutes("30m"), Some(30));
-        assert_eq!(parse_once_minutes("10分钟后"), Some(10));
-        assert_eq!(parse_once_minutes("0"), None);
-        assert_eq!(parse_once_minutes("abc"), None);
-    }
-
-    #[test]
-    fn resolve_once_target_handles_future_past_and_relative_minutes() {
-        // UTC 10:00:00 (offset 0)
-        let now_ms = 10 * 3600 * 1000;
-        let (lbl_fut, ms_fut) = resolve_once_target("14:30", now_ms, 0).unwrap();
-        assert_eq!(lbl_fut, "14:30");
-        assert_eq!(ms_fut, now_ms + (4 * 3600 + 30 * 60) * 1000);
-
-        let (lbl_past, ms_past) = resolve_once_target("09:00", now_ms, 0).unwrap();
-        assert_eq!(lbl_past, "明天 09:00");
-        assert_eq!(ms_past, now_ms + 23 * 3600 * 1000);
-
-        let (lbl_rel, ms_rel) = resolve_once_target("30m", now_ms, 0).unwrap();
-        assert_eq!(lbl_rel, "10:30");
-        assert_eq!(ms_rel, now_ms + 30 * 60_000);
-    }
-
-    #[test]
-    fn validate_new_reminder_rejects_empty_and_trims_text() {
-        let err = validate_new_reminder(REM_MODE_INTERVAL, "   ", "", "30", "", 0, 0).unwrap_err();
-        assert!(err.contains("提醒内容"));
-        let rem = validate_new_reminder(REM_MODE_INTERVAL, "  喝口水 \t", "", "45", "", 0, 0)
-            .expect("应接受合法周期提醒");
-        assert_eq!(rem.text, "喝口水");
-        assert_eq!(rem.every_minutes, 45);
-        assert_eq!((rem.from, rem.to), (None, None));
-    }
-
-    #[test]
-    fn validate_new_reminder_checks_daily_and_once_modes() {
-        let daily = validate_new_reminder(REM_MODE_DAILY, " 晨会 ", "9：05", "", "", 0, 0).unwrap();
-        assert_eq!(daily.text, "晨会");
-        assert_eq!(daily.from.as_deref(), Some("daily:09:05"));
-        assert_eq!(daily.to.as_deref(), Some("daily"));
-        assert!(validate_new_reminder(REM_MODE_DAILY, "晨会", "", "", "", 0, 0).is_err());
-        assert!(validate_new_reminder(REM_MODE_DAILY, "晨会", "24:00", "", "", 0, 0).is_err());
-
-        let now_ms = 10 * 3600 * 1000;
-        let once_at = validate_new_reminder(REM_MODE_ONCE, "开会", "14:30", "", "", now_ms, 0)
-            .expect("应接受 HH:MM");
-        assert_eq!(once_at.from.as_deref(), Some("once:14:30"));
-        let once_rel = validate_new_reminder(REM_MODE_ONCE, "开会", "30m", "", "", now_ms, 0)
-            .expect("应接受 30m");
-        assert_eq!(once_rel.from.as_deref(), Some("once:10:30"));
-        assert_eq!(
-            once_rel.to.as_deref(),
-            Some(format!("once:{}", now_ms + 30 * 60_000)).as_deref()
-        );
-        assert!(validate_new_reminder(REM_MODE_ONCE, "开会", "10080m", "", "", now_ms, 0).is_ok());
-        assert!(validate_new_reminder(REM_MODE_ONCE, "开会", "0m", "", "", now_ms, 0).is_err());
-        assert!(validate_new_reminder(REM_MODE_ONCE, "开会", "10081m", "", "", now_ms, 0).is_err());
-        assert!(validate_new_reminder(REM_MODE_ONCE, "开会", "bad", "", "", now_ms, 0).is_err());
-    }
-
-    #[test]
-    fn validate_new_reminder_checks_interval_and_window() {
-        assert!(validate_new_reminder(REM_MODE_INTERVAL, "喝水", "", "1", "", 0, 0).is_ok());
-        assert!(validate_new_reminder(REM_MODE_INTERVAL, "喝水", "", "1440", "   ", 0, 0).is_ok());
-        assert!(validate_new_reminder(REM_MODE_INTERVAL, "喝水", "", "0", "", 0, 0).is_err());
-        assert!(validate_new_reminder(REM_MODE_INTERVAL, "喝水", "", "1441", "", 0, 0).is_err());
-        assert!(validate_new_reminder(REM_MODE_INTERVAL, "喝水", "", "abc", "", 0, 0).is_err());
-
-        let ok_win =
-            validate_new_reminder(REM_MODE_INTERVAL, "喝水", "", "30", "9：00-18:05", 0, 0)
-                .expect("应接受兼容中文冒号的合法时段窗");
-        assert_eq!(ok_win.from.as_deref(), Some("09:00"));
-        assert_eq!(ok_win.to.as_deref(), Some("18:05"));
-
-        for bad in [
-            "abc",
-            "25:00-09:00",
-            "09:00-24:00",
-            "09:00-",
-            "09:00-12:00-18:00",
-        ] {
-            let err =
-                validate_new_reminder(REM_MODE_INTERVAL, "喝水", "", "30", bad, 0, 0).unwrap_err();
-            assert!(err.contains("09:00-18:00"), "非法时段 {bad} 应返回格式提示");
+    let idx = sel as usize;
+    let outcome = with_active(|state| match state.reminders.get_mut(idx) {
+        Some(ReminderSlot::Existing(view)) if view.done => ToggleOutcome::Done,
+        Some(ReminderSlot::Existing(view)) => {
+            view.enabled = !view.enabled;
+            if let Some(entry) = state
+                .set_reminder_enabled
+                .iter_mut()
+                .find(|(id, _)| id == &view.id)
+            {
+                entry.1 = view.enabled;
+            } else {
+                state
+                    .set_reminder_enabled
+                    .push((view.id.clone(), view.enabled));
+            }
+            ToggleOutcome::Updated(format_reminder_view_row(view))
         }
+        Some(ReminderSlot::Added(_)) => ToggleOutcome::Unsaved,
+        None => ToggleOutcome::None,
+    })
+    .unwrap_or(ToggleOutcome::None);
+    match outcome {
+        ToggleOutcome::Updated(line) => {
+            let w = to_wide(&line);
+            unsafe {
+                SendMessageW(list, LB_DELETESTRING_MSG, Some(WPARAM(idx)), None);
+                SendMessageW(
+                    list,
+                    LB_INSERTSTRING_MSG,
+                    Some(WPARAM(idx)),
+                    Some(LPARAM(w.as_ptr() as isize)),
+                );
+                SendMessageW(list, LB_SETCURSEL_MSG, Some(WPARAM(idx)), None);
+                clear_rem_hint(hwnd);
+            }
+        }
+        ToggleOutcome::Done => unsafe {
+            set_rem_hint(hwnd, "已完成提醒无需启停", false);
+        },
+        ToggleOutcome::Unsaved => unsafe {
+            set_rem_hint(hwnd, "新增提醒请先点保存后再启停", false);
+        },
+        ToggleOutcome::None => {}
     }
 }
+
+/// 从列表中移除全部已完成已有提醒并标记待保存清理。
+pub(super) unsafe fn handle_prune_done_reminders(hwnd: HWND) {
+    let done_indices = with_active(|state| {
+        let mut indices = Vec::new();
+        let mut ids = Vec::new();
+        for (idx, slot) in state.reminders.iter().enumerate() {
+            if let ReminderSlot::Existing(view) = slot
+                && view.done
+            {
+                indices.push(idx);
+                ids.push(view.id.clone());
+            }
+        }
+        if indices.is_empty() {
+            return Vec::new();
+        }
+        for &idx in indices.iter().rev() {
+            state.reminders.remove(idx);
+        }
+        state.remove_reminder_ids.retain(|id| !ids.contains(id));
+        state
+            .set_reminder_enabled
+            .retain(|(id, _)| !ids.contains(id));
+        state.prune_done_reminders = true;
+        indices
+    })
+    .unwrap_or_default();
+    if done_indices.is_empty() {
+        unsafe {
+            set_rem_hint(hwnd, "当前没有已完成提醒", false);
+        }
+        return;
+    }
+    if let Ok(list) = unsafe { GetDlgItem(Some(hwnd), ID_REM_LIST) } {
+        for &idx in done_indices.iter().rev() {
+            unsafe {
+                SendMessageW(list, LB_DELETESTRING_MSG, Some(WPARAM(idx)), None);
+            }
+        }
+    }
+    let msg = format!("已移除 {} 条已完成（点保存生效）", done_indices.len());
+    unsafe {
+        set_rem_hint(hwnd, &msg, false);
+    }
+}
+
+#[cfg(test)]
+mod tests;

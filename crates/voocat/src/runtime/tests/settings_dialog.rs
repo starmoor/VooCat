@@ -128,8 +128,11 @@ fn tray_menu_quit_exits_and_settings_dialog_applies_patch() {
             every_minutes: 30,
             from: None,
             to: None,
+            weekdays: None,
         }],
         remove_reminder_ids: vec![],
+        set_reminder_enabled: vec![],
+        prune_done_reminders: false,
         start_new_instance: false,
         stop_instance_ids: vec![],
     };
@@ -295,6 +298,8 @@ fn settings_dialog_renames_cat_and_deletes_instances_safely() {
                     data_dir: None,
                     add_reminders: vec![],
                     remove_reminder_ids: vec![],
+                    set_reminder_enabled: vec![],
+                    prune_done_reminders: false,
                     start_new_instance: false,
                     stop_instance_ids: vec![],
                 }))

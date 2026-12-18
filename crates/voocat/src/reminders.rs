@@ -176,6 +176,22 @@ impl ReminderEntry {
         None
     }
 
+    /// 按给定本地时刻与时区偏移生成 `ReminderView::window`：单次提醒用 `format_once_label` 动态生成标签。
+    pub fn view_window_at(&self, now_unix_ms: u64, offset_secs: i32) -> Option<String> {
+        if let (Some(f), Some(t)) = (self.from.as_deref(), self.to.as_deref())
+            && f.starts_with("once:")
+            && (t == "once" || t == "once:done")
+        {
+            let label = format_once_label(self.every_ms, now_unix_ms, offset_secs);
+            return Some(if t == "once:done" {
+                format!("once-done:{label}")
+            } else {
+                format!("once:{label}")
+            });
+        }
+        self.view_window()
+    }
+
     pub fn to_reminder(&self) -> Reminder {
         Reminder::with_schedule(self.id.clone(), self.text.clone(), self.schedule())
             .with_state(

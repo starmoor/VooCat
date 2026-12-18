@@ -430,3 +430,65 @@ fn format_once_label_handles_today_tomorrow_same_year_and_cross_year() {
         "明天 00:30"
     );
 }
+
+#[test]
+fn view_window_at_formats_once_dynamically_and_preserves_other_modes() {
+    let offset = 8 * 3600;
+    let day = whisker_core::time::days_from_civil(2026, 12, 18) as u64;
+    let ms = |d: u64, h: u64, m: u64| ((d * 86_400 + h * 3600 + m * 60) - 8 * 3600) * 1_000;
+    let now = ms(day, 10, 0);
+
+    let today = ReminderEntry::new_once(
+        "o1".into(),
+        "开会".into(),
+        ms(day, 14, 30),
+        "旧".into(),
+        false,
+    );
+    assert_eq!(
+        today.view_window_at(now, offset).as_deref(),
+        Some("once:今天 14:30")
+    );
+
+    let tomorrow = ReminderEntry::new_once(
+        "o2".into(),
+        "体检".into(),
+        ms(day + 1, 9, 5),
+        "旧".into(),
+        false,
+    );
+    assert_eq!(
+        tomorrow.view_window_at(now, offset).as_deref(),
+        Some("once:明天 09:05")
+    );
+
+    let later = ReminderEntry::new_once(
+        "o3".into(),
+        "汇报".into(),
+        ms(day + 5, 18, 0),
+        "旧".into(),
+        true,
+    );
+    assert_eq!(
+        later.view_window_at(now, offset).as_deref(),
+        Some("once-done:12-23 18:00")
+    );
+
+    let daily = ReminderEntry::new_daily("d1".into(), "晨会".into(), "09:30".into());
+    assert_eq!(
+        daily.view_window_at(now, offset).as_deref(),
+        Some("daily:09:30")
+    );
+
+    let interval = ReminderEntry::new_interval(
+        "i1".into(),
+        "喝水".into(),
+        30 * 60_000,
+        Some("09:00".into()),
+        Some("18:00".into()),
+    );
+    assert_eq!(
+        interval.view_window_at(now, offset).as_deref(),
+        Some("09:00-18:00")
+    );
+}

@@ -8,7 +8,9 @@ use std::{
 };
 
 use whisker_core::{behavior::WanderFrequency, gaze::GazeMode};
-use whisker_platform::settings::{InstanceView, NewReminder, SettingsPatch, SettingsView};
+use whisker_platform::settings::{
+    InstanceView, NewReminder, ReminderView, SettingsPatch, SettingsView,
+};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::HBRUSH;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
@@ -76,6 +78,9 @@ const ID_REM_DEL: i32 = 306;
 const ID_REM_MODE: i32 = 307;
 const ID_REM_AT: i32 = 308;
 const ID_REM_HINT: i32 = 309;
+const ID_REM_TOGGLE: i32 = 310;
+const ID_REM_PRUNE: i32 = 311;
+const ID_REM_DAYS: i32 = 312;
 const ID_INST_LIST: i32 = 401;
 const ID_INST_NEW: i32 = 402;
 const ID_INST_STOP: i32 = 403;
@@ -116,7 +121,7 @@ static SETTINGS_HWND: AtomicIsize = AtomicIsize::new(0);
 static NEXT_SESSION_ID: AtomicU64 = AtomicU64::new(1);
 
 enum ReminderSlot {
-    Existing(String),
+    Existing(ReminderView),
     Added(NewReminder),
 }
 
@@ -140,8 +145,11 @@ struct DialogState {
     data_dir_overridden: bool,
     data_dir_writable: bool,
     rem_mode: usize,
+    rem_hint_is_error: bool,
     reminders: Vec<ReminderSlot>,
     remove_reminder_ids: Vec<String>,
+    set_reminder_enabled: Vec<(String, bool)>,
+    prune_done_reminders: bool,
     instances: Vec<InstanceView>,
     instance_names: std::collections::HashMap<String, String>,
     start_new_instance: bool,
@@ -313,12 +321,16 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
                 data_dir_overridden: view.data_dir_overridden,
                 data_dir_writable: view.data_dir_writable,
                 rem_mode: 0,
+                rem_hint_is_error: false,
                 reminders: view
                     .reminders
                     .iter()
-                    .map(|r| ReminderSlot::Existing(r.id.clone()))
+                    .cloned()
+                    .map(ReminderSlot::Existing)
                     .collect(),
                 remove_reminder_ids: Vec::new(),
+                set_reminder_enabled: Vec::new(),
+                prune_done_reminders: false,
                 instances: view.instances.clone(),
                 instance_names,
                 start_new_instance: false,

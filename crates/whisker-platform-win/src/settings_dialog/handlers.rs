@@ -16,13 +16,17 @@ use crate::ui::{
 };
 
 use super::controls::{
-    CARDS, DIVIDERS, FontHandles, INPUT_FRAMES, apply_layout, visible_input_frame,
+    CARDS, DIVIDERS, FontHandles, INPUT_FRAMES, apply_layout, input_frame_for_mode,
+    visible_input_frame,
 };
 use super::instances::{
     handle_delete_instance, handle_rename_instance, handle_stop_instance,
     sync_selected_instance_name,
 };
-use super::reminders::{clear_rem_hint, handle_add_reminder, handle_remove_reminder, sync_mode_ui};
+use super::reminders::{
+    clear_rem_hint, handle_add_reminder, handle_prune_done_reminders, handle_remove_reminder,
+    handle_toggle_reminder, sync_mode_ui,
+};
 use super::*;
 
 mod data_dir;
@@ -55,7 +59,7 @@ unsafe fn paint_dialog(hwnd: HWND) {
     let inputs: Vec<_> = INPUT_FRAMES
         .iter()
         .filter(|&&(id, _)| visible_input_frame(id, rem_mode))
-        .map(|&(id, r)| r.to_input(focused_id == id))
+        .map(|&(id, r)| input_frame_for_mode(id, r, rem_mode).to_input(focused_id == id))
         .collect();
     let surface = PanelSurface {
         bg: theme::current().window_bg,
@@ -76,14 +80,14 @@ unsafe fn handle_dpi_changed(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) {
         section: next_fonts.section,
         caption: next_fonts.caption,
     };
-    let Some(old_fonts) = with_active(|s| {
+    let Some((old_fonts, rem_mode)) = with_active(|s| {
         s.dpi = new_dpi;
-        std::mem::replace(&mut s.fonts, next_fonts)
+        (std::mem::replace(&mut s.fonts, next_fonts), s.rem_mode)
     }) else {
         return;
     };
     // SAFETY: 新字体已存入 `DialogState`，所有子控件切换完成后再释放 `old_fonts`。
-    unsafe { apply_layout(hwnd, new_dpi, handles) };
+    unsafe { apply_layout(hwnd, new_dpi, handles, rem_mode) };
     drop(old_fonts);
     let (ow, oh) = outer_size_for_client(CLIENT_W, CLIENT_H, WIN_STYLE, WIN_EX_STYLE, new_dpi);
     unsafe {
@@ -113,12 +117,13 @@ fn update_focus_ring(hwnd: HWND, id: i32, gained: bool) {
             prev
         };
         s.focused_id = next;
-        (prev != next).then_some((s.dpi, prev, next))
+        (prev != next).then_some((s.dpi, s.rem_mode, prev, next))
     })
     .flatten();
-    if let Some((dpi, prev, next)) = changed {
+    if let Some((dpi, rem_mode, prev, next)) = changed {
         for target in [prev, next] {
-            if let Some((_, r)) = INPUT_FRAMES.iter().find(|&&(fid, _)| fid == target) {
+            if let Some((_, base_r)) = INPUT_FRAMES.iter().find(|&&(fid, _)| fid == target) {
+                let r = input_frame_for_mode(target, *base_r, rem_mode);
                 unsafe { invalidate_logical(hwnd, dpi, r.x - 4, r.y - 4, r.w + 8, r.h + 8) };
             }
         }
@@ -131,10 +136,11 @@ unsafe fn focus_clicked_input(hwnd: HWND, lparam: LPARAM) {
     let Some((dpi, rem_mode)) = with_active(|s| (s.dpi, s.rem_mode)) else {
         return;
     };
-    for &(id, r) in &INPUT_FRAMES {
+    for &(id, base_r) in &INPUT_FRAMES {
         if !visible_input_frame(id, rem_mode) {
             continue;
         }
+        let r = input_frame_for_mode(id, base_r, rem_mode);
         if px >= scale_dpi(r.x, dpi)
             && px < scale_dpi(r.x + r.w, dpi)
             && py >= scale_dpi(r.y, dpi)
@@ -188,7 +194,12 @@ pub(super) unsafe fn dialog_proc_inner(
                 let (fg, bg, brush) = if (ID_SEC_LLM..=ID_SEC_TOKEN).contains(&id) {
                     (t.text_secondary, t.window_bg, s.brushes.window_bg)
                 } else if id == ID_REM_HINT {
-                    (t.destructive, t.card_bg, s.brushes.card_bg)
+                    let fg = if s.rem_hint_is_error {
+                        t.destructive
+                    } else {
+                        t.text_secondary
+                    };
+                    (fg, t.card_bg, s.brushes.card_bg)
                 } else if id == ID_UNIT_EVERY
                     || id == ID_UNIT_MIN
                     || id == ID_DATA_DIR_HINT
@@ -270,7 +281,10 @@ pub(super) unsafe fn dialog_proc_inner(
                 } else if notify == EN_KILLFOCUS {
                     update_focus_ring(hwnd, id, false);
                 } else if notify == EN_CHANGE
-                    && matches!(id, ID_REM_TEXT | ID_REM_EVERY | ID_REM_WINDOW | ID_REM_AT)
+                    && matches!(
+                        id,
+                        ID_REM_TEXT | ID_REM_EVERY | ID_REM_WINDOW | ID_REM_AT | ID_REM_DAYS
+                    )
                 {
                     unsafe { clear_rem_hint(hwnd) };
                 }
@@ -286,6 +300,8 @@ pub(super) unsafe fn dialog_proc_inner(
                 ID_DATA_DIR_CHANGE => unsafe { handle_change_data_dir(hwnd) },
                 ID_REM_ADD => unsafe { handle_add_reminder(hwnd) },
                 ID_REM_DEL => unsafe { handle_remove_reminder(hwnd) },
+                ID_REM_TOGGLE => unsafe { handle_toggle_reminder(hwnd) },
+                ID_REM_PRUNE => unsafe { handle_prune_done_reminders(hwnd) },
                 ID_INST_NEW => {
                     with_active(|state| state.start_new_instance = true);
                 }
