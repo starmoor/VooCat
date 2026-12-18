@@ -1,4 +1,4 @@
-//! 12 个内置过程微动作的姿态叠加曲线（所有旋转角单位均为度）。
+//! 13 个内置过程微动作的姿态叠加曲线（所有旋转角单位均为度）。
 
 use std::f32::consts::{PI, TAU};
 
@@ -13,7 +13,7 @@ fn lerp(a: f32, b: f32, w: f32) -> f32 {
     a + (b - a) * w
 }
 
-/// 12 个内置微动作的姿态曲线（所有旋转角单位为度）。
+/// 13 个内置微动作的姿态曲线（所有旋转角单位为度）。
 pub(super) fn apply_micro(active: ActiveMicro, pose: &mut Pose) {
     let w = active.weight();
     if w <= 0.0 || !w.is_finite() {
@@ -268,6 +268,43 @@ pub(super) fn apply_micro(active: ActiveMicro, pose: &mut Pose) {
             pose.head_tilt += 1.5 * tilt_dir * close;
             pose.ear_l -= 3.0 * close;
             pose.ear_r += 3.0 * close;
+        }
+        // 轻甩单爪：抬起单侧前爪在 hold 段做 2.5–3 次干脆利落的衰减轻抖，伴随微低头瞄爪与轻微重心后移。
+        MicroId::PawShake => {
+            let s = w.clamp(0.0, 1.0);
+            let lift_env = s * s * (3.0 - 2.0 * s);
+            let paw = (active.variant & 1) as usize;
+            let side = if paw == 0 { 1.0f32 } else { -1.0f32 };
+            let env = active.id.spec().envelope;
+            let a = env.attack_ms as f32;
+            let h = (env.hold_ms as f32).max(1.0);
+            let ms = active.elapsed_ms as f32;
+            let flick = if ms >= a && ms < a + h {
+                let p = ((ms - a) / h).clamp(0.0, 1.0);
+                let damp = 1.0 - 0.55 * p;
+                let cycles = if active.variant % 4 < 2 { 2.5 } else { 3.0 };
+                (p * TAU * cycles).sin() * damp
+            } else {
+                0.0
+            };
+            let lift_delta = ((7.5 + 3.2 * flick.abs()) * lift_env).max(0.0);
+            let dx_delta = (3.2 + 4.4 * flick) * lift_env;
+            // 坐姿由 paw_lift 驱动、站姿由 leg_lift/leg_dx 驱动，二者在 ik.rs 互斥读取，不重复叠加。
+            pose.paw_lift[paw] += lift_delta;
+            pose.leg_lift[paw] += lift_delta;
+            pose.leg_dx[paw] += dx_delta;
+            let base_spread = if pose.paw_spread.is_finite() {
+                pose.paw_spread.clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
+            pose.paw_spread =
+                (base_spread + (0.35 * flick.abs() + 0.08) * lift_env).clamp(0.0, 1.0);
+            pose.body_dx -= 1.2 * lift_env;
+            pose.body_tilt -= 2.2 * lift_env;
+            pose.head_dx += 1.4 * lift_env;
+            pose.head_dy += 2.2 * lift_env;
+            pose.head_tilt += (3.8 * side + 1.0 * flick) * lift_env;
         }
     }
 }
