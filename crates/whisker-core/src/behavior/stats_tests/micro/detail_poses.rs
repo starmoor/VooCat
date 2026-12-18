@@ -16,8 +16,14 @@ fn ear_flatten_parse_spec_quiet_affect_and_pose() {
             channels: ChannelMask::EARS
                 .union(ChannelMask::HEAD)
                 .union(ChannelMask::EYES),
-            allow: &[Behavior::Idle, Behavior::Watch, Behavior::Walk],
-            forbid: &[Behavior::Sleep, Behavior::Held, Behavior::Groom],
+            allow: &[
+                Behavior::Idle,
+                Behavior::Watch,
+                Behavior::Walk,
+                Behavior::Knead,
+                Behavior::Groom,
+            ],
+            forbid: &[Behavior::Sleep, Behavior::Held, Behavior::Drop],
             seed: 53,
         },
     );

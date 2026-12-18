@@ -1,4 +1,4 @@
-//! ID-39 轻细节微动作（`TailWrap`/`NoseLick`/`BackRipple`/`LoafTuck`/`WhiskerSplay`/`ChirpChatter`/`CheekRub`/`TailTipFlick`）的姿态叠加曲线。
+//! ID-39 轻细节微动作（`TailWrap`/`NoseLick`/`BackRipple`/`LoafTuck`/`WhiskerSplay`/`ChirpChatter`/`CheekRub`/`TailTipFlick`/`EarSwivel`）的姿态叠加曲线。
 
 use std::f32::consts::{PI, TAU};
 
@@ -272,6 +272,36 @@ pub(super) fn apply(active: ActiveMicro, w: f32, pose: &mut Pose) {
             };
             pose.tail_lift = fin(pose.tail_lift, 0.0) + lift_deg * env_s;
             pose.tail_wag = fin(pose.tail_wag, 0.0) + wag_deg * env_s;
+        }
+        // 听声转耳/雷达耳：单耳或双耳交替外转定向寻声，伴随克制轻微转头（仅改 EARS|HEAD 通道，3 种变体）。
+        MicroId::EarSwivel => {
+            let env_s = smoothstep01(w);
+            let hold_p = hold_progress(active);
+            let win = hold_p.map_or(0.0, |p| (p * PI).sin());
+            let (el_deg, er_deg, tilt_deg, hdx) = match active.variant % 3 {
+                0 => (
+                    -(14.0f32 + 4.0 * win),
+                    2.4f32,
+                    -(3.0f32 + 0.8 * win),
+                    -1.1f32,
+                ),
+                1 => (-2.4, 14.5 + 4.0 * win, 3.2 + 0.8 * win, 1.1),
+                _ => {
+                    let alt = hold_p.map_or(0.0, |p| (p * TAU).sin());
+                    let left_scan = alt.max(0.0);
+                    let right_scan = (-alt).max(0.0);
+                    (
+                        -(10.0 + 7.5 * left_scan),
+                        10.0 + 7.5 * right_scan,
+                        -2.8 * alt,
+                        -0.9 * alt,
+                    )
+                }
+            };
+            pose.ear_l = fin(pose.ear_l, 0.0) + el_deg * env_s;
+            pose.ear_r = fin(pose.ear_r, 0.0) + er_deg * env_s;
+            pose.head_tilt = fin(pose.head_tilt, 0.0) + tilt_deg * env_s;
+            pose.head_dx = fin(pose.head_dx, 0.0) + hdx * env_s;
         }
         _ => {}
     }

@@ -55,7 +55,9 @@ pub(super) const EAR_FLATTEN: MicroSpec = MicroSpec {
     group: MicroGroup::Detail,
     hosts: BehaviorMask::of(Behavior::Idle)
         .union(BehaviorMask::of(Behavior::Watch))
-        .union(BehaviorMask::of(Behavior::Walk)),
+        .union(BehaviorMask::of(Behavior::Walk))
+        .union(BehaviorMask::of(Behavior::Knead))
+        .union(BehaviorMask::of(Behavior::Groom)),
     min_host_elapsed_ms: 1000,
     channels: ChannelMask::EARS
         .union(ChannelMask::HEAD)
@@ -227,6 +229,26 @@ pub(super) const TAIL_TIP_FLICK: MicroSpec = MicroSpec {
         attack_ms: 110,
         hold_ms: 340,
         release_ms: 230,
+    },
+    blend: BlendMode::Additive,
+    speech: None,
+    allow_in_quiet: true,
+};
+
+pub(super) const EAR_SWIVEL: MicroSpec = MicroSpec {
+    id: MicroId::EarSwivel,
+    group: MicroGroup::Detail,
+    hosts: BehaviorMask::of(Behavior::Idle)
+        .union(BehaviorMask::of(Behavior::Watch))
+        .union(BehaviorMask::of(Behavior::Sleep)),
+    min_host_elapsed_ms: 1000,
+    channels: ChannelMask::EARS.union(ChannelMask::HEAD),
+    base_rate_per_sec: 0.045,
+    cooldown_ms: 14_000,
+    envelope: Envelope {
+        attack_ms: 140,
+        hold_ms: 520,
+        release_ms: 220,
     },
     blend: BlendMode::Additive,
     speech: None,

@@ -36,7 +36,7 @@ fn apply(id: MicroId, elapsed_ms: u64, variant: u8, pose: &mut Pose) {
 fn quiet_fires(seed: u64, target: MicroId) -> u32 {
     let (mut runner, mut cds) = (MicroRunner::new(seed), CooldownBook::new());
     let (p, n, mut fires, mut now) = (Personality::default(), Needs::default(), 0u32, 0u64);
-    while now < 300_000 {
+    while now < 600_000 {
         now += 100;
         let ctx = MicroContext {
             host: Behavior::Idle,
@@ -75,7 +75,7 @@ struct DetailSpecExpect<'a> {
 fn assert_detail_spec(id: MicroId, exp: &DetailSpecExpect<'_>) -> u64 {
     assert_eq!(
         (MICRO_COUNT, MicroId::ALL[exp.idx], id.index()),
-        (22, id, exp.idx)
+        (23, id, exp.idx)
     );
     assert_eq!(id.as_str(), exp.key);
     let hyphen = exp.key.replace('_', "-");
@@ -119,7 +119,7 @@ fn assert_positive_affect(id: MicroId) {
 
 #[test]
 fn micro_all_includes_slow_blink_and_paw_shake_with_roundtrip() {
-    assert_eq!(MicroId::ALL.len(), 22);
+    assert_eq!(MicroId::ALL.len(), 23);
     for (idx, id) in MicroId::ALL.iter().enumerate() {
         assert_eq!(id.index(), idx);
         assert_eq!(MicroId::parse(id.as_str()), Some(*id));
@@ -136,6 +136,7 @@ fn micro_all_includes_slow_blink_and_paw_shake_with_roundtrip() {
         MicroId::ChirpChatter,
         MicroId::CheekRub,
         MicroId::TailTipFlick,
+        MicroId::EarSwivel,
     ] {
         assert!(MicroId::ALL.contains(&id));
     }

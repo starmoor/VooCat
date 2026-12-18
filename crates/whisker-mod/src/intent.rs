@@ -65,6 +65,7 @@ pub const VALID_MICRO_IDS: &[&str] = &[
     "chirp_chatter",
     "cheek_rub",
     "tail_tip_flick",
+    "ear_swivel",
 ];
 
 /// 校验并归一化微动作名（兼容大小写与连字符）。
@@ -111,7 +112,7 @@ mod tests {
 
     #[test]
     fn valid_micro_ids_includes_slow_blink_and_normalizes_all() {
-        assert_eq!(VALID_MICRO_IDS.len(), 22);
+        assert_eq!(VALID_MICRO_IDS.len(), 23);
         let unique: HashSet<&str> = VALID_MICRO_IDS.iter().copied().collect();
         assert_eq!(
             unique.len(),
@@ -129,6 +130,7 @@ mod tests {
         assert!(VALID_MICRO_IDS.contains(&"chirp_chatter"));
         assert!(VALID_MICRO_IDS.contains(&"cheek_rub"));
         assert!(VALID_MICRO_IDS.contains(&"tail_tip_flick"));
+        assert!(VALID_MICRO_IDS.contains(&"ear_swivel"));
         for &id in VALID_MICRO_IDS {
             assert_eq!(normalize_micro_id(id), Some(id));
             let hyphen = id.replace('_', "-").to_ascii_uppercase();
@@ -170,6 +172,9 @@ mod tests {
             normalize_micro_id(" TAIL_TIP_FLICK "),
             Some("tail_tip_flick")
         );
+        assert_eq!(normalize_micro_id("ear_swivel"), Some("ear_swivel"));
+        assert_eq!(normalize_micro_id("ear-swivel"), Some("ear_swivel"));
+        assert_eq!(normalize_micro_id(" EAR_SWIVEL "), Some("ear_swivel"));
         assert_eq!(normalize_micro_id("unknown_micro"), None);
     }
 }
