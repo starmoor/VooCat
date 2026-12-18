@@ -1,0 +1,95 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-windows:
+    name: Build & Publish Windows Release
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install MinGW-w64 & zip
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends mingw-w64 zip
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-gnu
+
+      - name: Build voocat.exe (x86_64-pc-windows-gnu)
+        env:
+          CARGO_TERM_COLOR: always
+          CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER: x86_64-w64-mingw32-gcc
+          CC_x86_64_pc_windows_gnu: x86_64-w64-mingw32-gcc
+          AR_x86_64_pc_windows_gnu: x86_64-w64-mingw32-ar
+        run: |
+          cargo build --release --target x86_64-pc-windows-gnu -p voocat
+          mkdir -p dist
+          cp target/x86_64-pc-windows-gnu/release/voocat.exe dist/voocat.exe
+
+      - name: Verify PE subsystem & embedded resources
+        run: |
+          x86_64-w64-mingw32-objdump -p dist/voocat.exe | grep -E "Subsystem|DLL Name:"
+          x86_64-w64-mingw32-objdump -p dist/voocat.exe | grep -q "Windows GUI"
+          x86_64-w64-mingw32-objdump -h dist/voocat.exe | grep -q "\.rsrc"
+          if x86_64-w64-mingw32-objdump -p dist/voocat.exe | grep -qiE "libgcc|libwinpthread|libstdc\+\+|vcruntime"; then
+            echo "Unexpected non-system DLL dependency detected" >&2
+            exit 1
+          fi
+
+      - name: Package portable zip & checksums
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          VER="${TAG#v}"
+          NAME="voocat-${VER}-windows-x86_64"
+          STAGE="$(mktemp -d)"
+          mkdir -p "${STAGE}/${NAME}"
+          cp dist/voocat.exe "${STAGE}/${NAME}/voocat.exe"
+          cp README.md "${STAGE}/${NAME}/README.md"
+          (cd "${STAGE}" && zip -q -r "${GITHUB_WORKSPACE}/dist/${NAME}.zip" "${NAME}")
+          rm -rf "${STAGE}"
+          (cd dist && sha256sum "${NAME}.zip" voocat.exe > "${NAME}.sha256")
+          echo "PKG_NAME=${NAME}" >> "${GITHUB_ENV}"
+          ls -lh dist/
+          cat "dist/${NAME}.sha256"
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          FLAGS=(--verify-tag --generate-notes --title "VooCat ${TAG}")
+          if [[ "${TAG}" == *-* ]]; then
+            FLAGS+=(--prerelease)
+          fi
+          NOTES="$(cat <<'EOF'
+          ## 下载与使用（Windows 10/11 x64）
+
+          - 直接下载下方 `voocat.exe`（或下载 `voocat-*-windows-x86_64.zip` 解压）后**双击即可运行**，免安装、无黑窗、数据默认保存在本机。
+          - 首次双击若弹出 Windows SmartScreen 提示（当前版本尚未购买代码签名证书），点击 **「更多信息」→「仍要运行」** 即可。
+          - 不配置 API Key 也可完整离线使用；如需聊天与工具调用，可在首次开箱或右键 **设置** 中填写大模型配置。
+
+          ## Download & Quick Start (Windows 10/11 x64)
+
+          - Download `voocat.exe` directly (or extract `voocat-*-windows-x86_64.zip`) and **double-click to run**. Portable single binary, no installer, no console window, all data stays local.
+          - Because this build is currently unsigned, Windows SmartScreen may warn on first launch—click **More info → Run anyway**.
+          - Works fully offline without an API key; configure an LLM provider anytime during onboarding or in right-click **Settings**.
+          EOF
+          )"
+          gh release create "${TAG}" \
+            "dist/${PKG_NAME}.zip" \
+            "dist/${PKG_NAME}.sha256" \
+            "dist/voocat.exe" \
+            "${FLAGS[@]}" \
+            --notes "${NOTES}"
