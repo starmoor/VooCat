@@ -1,5 +1,6 @@
 //! Windows 平台实现：窗口与消息泵、显示器、光标、控制管道、截屏、会话、内存、时区。
 //! 非 Windows 目标上整个 crate 为空，靠 cfg 隔离。
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
 #![cfg(windows)]
 
 mod audio;
