@@ -19,6 +19,17 @@ fn aff(joy: f32, fear: f32, anger: f32) -> Affect {
     Affect { joy, fear, anger }
 }
 
+fn apply(id: MicroId, elapsed_ms: u64, variant: u8, pose: &mut Pose) {
+    apply_micro(
+        ActiveMicro {
+            id,
+            elapsed_ms,
+            variant,
+        },
+        pose,
+    );
+}
+
 fn quiet_fires(seed: u64, target: MicroId) -> u32 {
     let (mut runner, mut cds) = (MicroRunner::new(seed), CooldownBook::new());
     let (p, n, mut fires, mut now) = (Personality::default(), Needs::default(), 0u32, 0u64);
@@ -45,9 +56,67 @@ fn quiet_fires(seed: u64, target: MicroId) -> u32 {
     fires
 }
 
+struct DetailSpecExpect<'a> {
+    idx: usize,
+    key: &'a str,
+    min_host_ms: u64,
+    cooldown_ms: u64,
+    rate: f32,
+    env: (u32, u32, u32),
+    channels: ChannelMask,
+    allow: &'a [Behavior],
+    forbid: &'a [Behavior],
+    seed: u64,
+}
+
+fn assert_detail_spec(id: MicroId, exp: &DetailSpecExpect<'_>) -> u64 {
+    assert_eq!(
+        (MICRO_COUNT, MicroId::ALL[exp.idx], id.index()),
+        (16, id, exp.idx)
+    );
+    assert_eq!(id.as_str(), exp.key);
+    let hyphen = exp.key.replace('_', "-");
+    let upper = format!(" {} ", exp.key.to_ascii_uppercase());
+    for raw in [exp.key, hyphen.as_str(), upper.as_str()] {
+        assert_eq!(MicroId::parse(raw), Some(id));
+    }
+    let spec = id.spec();
+    assert_eq!(
+        (spec.group, spec.blend),
+        (MicroGroup::Detail, BlendMode::Additive)
+    );
+    assert!(spec.speech.is_none() && spec.allow_in_quiet);
+    assert_eq!(
+        (spec.min_host_elapsed_ms, spec.cooldown_ms),
+        (exp.min_host_ms, exp.cooldown_ms)
+    );
+    assert!((spec.base_rate_per_sec - exp.rate).abs() < 1e-6);
+    let e = spec.envelope;
+    assert_eq!((e.attack_ms, e.hold_ms, e.release_ms), exp.env);
+    assert_eq!(spec.channels, exp.channels);
+    assert!(exp.allow.iter().all(|&h| spec.hosts.contains(h)));
+    assert!(exp.forbid.iter().all(|&h| !spec.hosts.contains(h)));
+    assert!(
+        quiet_fires(exp.seed, id) >= 1,
+        "安静模式下 {id:?} 应允许正常触发"
+    );
+    e.total_ms()
+}
+
+fn assert_positive_affect(id: MicroId) {
+    let calm = modulate::micro_affect_factor(Affect::default(), id);
+    let joy = modulate::micro_affect_factor(aff(0.9, 0.0, 0.0), id);
+    let fear = modulate::micro_affect_factor(aff(0.0, 0.8, 0.0), id);
+    let anger = modulate::micro_affect_factor(aff(0.0, 0.0, 0.8), id);
+    assert_eq!(calm, 1.0);
+    assert!(
+        joy > calm && joy <= 2.0 && (0.35..calm).contains(&fear) && (0.35..calm).contains(&anger)
+    );
+}
+
 #[test]
 fn micro_all_includes_slow_blink_and_paw_shake_with_roundtrip() {
-    assert_eq!(MicroId::ALL.len(), 15);
+    assert_eq!(MicroId::ALL.len(), 16);
     for (idx, id) in MicroId::ALL.iter().enumerate() {
         assert_eq!(id.index(), idx);
         assert_eq!(MicroId::parse(id.as_str()), Some(*id));
@@ -57,10 +126,10 @@ fn micro_all_includes_slow_blink_and_paw_shake_with_roundtrip() {
         MicroId::PawShake,
         MicroId::EarFlatten,
         MicroId::TailWrap,
+        MicroId::NoseLick,
     ] {
         assert!(MicroId::ALL.contains(&id));
     }
-
     let (happy, tense) = (aff(0.8, 0.0, 0.0), aff(0.0, 1.0, 1.0));
     for id in [MicroId::SlowBlink, MicroId::PawShake] {
         let f_happy = modulate::micro_affect_factor(happy, id);
@@ -72,95 +141,45 @@ fn micro_all_includes_slow_blink_and_paw_shake_with_roundtrip() {
 
 #[test]
 fn paw_shake_parse_spec_hosts_quiet_and_affect() {
-    assert_eq!(
-        (MICRO_COUNT, MicroId::ALL[12], MicroId::PawShake.index()),
-        (15, MicroId::PawShake, 12)
+    assert_detail_spec(
+        MicroId::PawShake,
+        &DetailSpecExpect {
+            idx: 12,
+            key: "paw_shake",
+            min_host_ms: 1500,
+            cooldown_ms: 15_000,
+            rate: 0.04,
+            env: (100, 420, 160),
+            channels: ChannelMask::PAWS
+                .union(ChannelMask::HEAD)
+                .union(ChannelMask::BODY),
+            allow: &[Behavior::Idle, Behavior::Watch, Behavior::Groom],
+            forbid: &[Behavior::Walk, Behavior::Sleep, Behavior::Held],
+            seed: 41,
+        },
     );
-    assert_eq!(MicroId::PawShake.as_str(), "paw_shake");
-    for raw in ["paw_shake", "paw-shake", " PAW_SHAKE "] {
-        assert_eq!(MicroId::parse(raw), Some(MicroId::PawShake));
-    }
-
-    let spec = MicroId::PawShake.spec();
-    assert_eq!(
-        (spec.group, spec.blend),
-        (MicroGroup::Detail, BlendMode::Additive)
-    );
-    assert!(spec.speech.is_none() && spec.allow_in_quiet);
-    assert_eq!((spec.min_host_elapsed_ms, spec.cooldown_ms), (1500, 15_000));
-    assert!((spec.base_rate_per_sec - 0.04).abs() < 1e-6);
-    let e = spec.envelope;
-    assert_eq!((e.attack_ms, e.hold_ms, e.release_ms), (100, 420, 160));
-    assert_eq!(
-        spec.channels,
-        ChannelMask::PAWS
-            .union(ChannelMask::HEAD)
-            .union(ChannelMask::BODY)
-    );
-    for h in [Behavior::Idle, Behavior::Watch, Behavior::Groom] {
-        assert!(spec.hosts.contains(h));
-    }
-    for h in [Behavior::Walk, Behavior::Sleep, Behavior::Held] {
-        assert!(!spec.hosts.contains(h));
-    }
-
-    assert!(
-        quiet_fires(41, MicroId::PawShake) >= 1,
-        "安静模式下 PawShake 应允许正常触发"
-    );
-
-    let calm = modulate::micro_affect_factor(Affect::default(), MicroId::PawShake);
-    let joy = modulate::micro_affect_factor(aff(0.9, 0.0, 0.0), MicroId::PawShake);
-    let fear = modulate::micro_affect_factor(aff(0.0, 0.8, 0.0), MicroId::PawShake);
-    let anger = modulate::micro_affect_factor(aff(0.0, 0.0, 0.8), MicroId::PawShake);
-    assert_eq!(calm, 1.0);
-    assert!(joy > 1.0 && joy <= 2.0, "joy={joy}");
-    assert!((0.35..1.0).contains(&fear), "fear={fear}");
-    assert!((0.35..1.0).contains(&anger), "anger={anger}");
+    assert_positive_affect(MicroId::PawShake);
 }
 
 #[test]
 fn ear_flatten_parse_spec_quiet_affect_and_pose() {
-    assert_eq!(
-        (MICRO_COUNT, MicroId::ALL[13], MicroId::EarFlatten.index()),
-        (15, MicroId::EarFlatten, 13)
+    let total = assert_detail_spec(
+        MicroId::EarFlatten,
+        &DetailSpecExpect {
+            idx: 13,
+            key: "ear_flatten",
+            min_host_ms: 1000,
+            cooldown_ms: 15_000,
+            rate: 0.035,
+            env: (140, 520, 260),
+            channels: ChannelMask::EARS
+                .union(ChannelMask::HEAD)
+                .union(ChannelMask::EYES),
+            allow: &[Behavior::Idle, Behavior::Watch, Behavior::Walk],
+            forbid: &[Behavior::Sleep, Behavior::Held, Behavior::Groom],
+            seed: 53,
+        },
     );
-    assert_eq!(MicroId::EarFlatten.as_str(), "ear_flatten");
-    for raw in ["ear_flatten", "ear-flatten", " EAR_FLATTEN "] {
-        assert_eq!(MicroId::parse(raw), Some(MicroId::EarFlatten));
-    }
-    let spec = MicroId::EarFlatten.spec();
-    assert_eq!(
-        (spec.group, spec.blend),
-        (MicroGroup::Detail, BlendMode::Additive)
-    );
-    assert!(spec.speech.is_none() && spec.allow_in_quiet);
-    assert_eq!((spec.min_host_elapsed_ms, spec.cooldown_ms), (1000, 15_000));
-    assert!((spec.base_rate_per_sec - 0.035).abs() < 1e-6);
-    let e = spec.envelope;
-    assert_eq!((e.attack_ms, e.hold_ms, e.release_ms), (140, 520, 260));
-    assert_eq!(
-        spec.channels,
-        ChannelMask::EARS
-            .union(ChannelMask::HEAD)
-            .union(ChannelMask::EYES)
-    );
-    assert!(
-        [Behavior::Idle, Behavior::Watch, Behavior::Walk]
-            .into_iter()
-            .all(|h| spec.hosts.contains(h))
-    );
-    assert!(
-        [Behavior::Sleep, Behavior::Held, Behavior::Groom]
-            .into_iter()
-            .all(|h| !spec.hosts.contains(h))
-    );
-
-    assert!(
-        quiet_fires(53, MicroId::EarFlatten) >= 1,
-        "安静模式下 EarFlatten 应允许正常触发"
-    );
-
     let calm = modulate::micro_affect_factor(Affect::default(), MicroId::EarFlatten);
     let fear = modulate::micro_affect_factor(aff(0.0, 0.8, 0.0), MicroId::EarFlatten);
     let anger = modulate::micro_affect_factor(aff(0.0, 0.0, 0.8), MicroId::EarFlatten);
@@ -170,7 +189,6 @@ fn ear_flatten_parse_spec_quiet_affect_and_pose() {
     assert!(fear > calm && fear <= 2.0 && anger > calm && anger <= 2.0);
     assert!(max_tense <= 2.0 && max_tense >= fear && (0.35..calm).contains(&joy));
 
-    let total = e.total_ms();
     for variant in 0..3u8 {
         let base = Pose {
             eye_open: 1.0,
@@ -178,14 +196,7 @@ fn ear_flatten_parse_spec_quiet_affect_and_pose() {
         };
         for elapsed_ms in (0..=total).step_by(20).chain([u64::MAX]) {
             let mut pose = base;
-            apply_micro(
-                ActiveMicro {
-                    id: MicroId::EarFlatten,
-                    elapsed_ms,
-                    variant,
-                },
-                &mut pose,
-            );
+            apply(MicroId::EarFlatten, elapsed_ms, variant, &mut pose);
             assert!(pose.ear_l.is_finite() && pose.ear_r.is_finite() && pose.head_dy.is_finite());
             assert!(pose.head_tilt.is_finite() && (0.0..=1.0).contains(&pose.eye_open));
             assert_eq!(
@@ -208,14 +219,7 @@ fn ear_flatten_parse_spec_quiet_affect_and_pose() {
         eye_open: 0.4,
         ..Pose::default()
     };
-    apply_micro(
-        ActiveMicro {
-            id: MicroId::EarFlatten,
-            elapsed_ms: 300,
-            variant: 0,
-        },
-        &mut squint,
-    );
+    apply(MicroId::EarFlatten, 300, 0, &mut squint);
     assert!((squint.eye_open - 0.4).abs() < 1e-6);
     let mut nan_p = Pose {
         ear_l: f32::NAN,
@@ -225,76 +229,38 @@ fn ear_flatten_parse_spec_quiet_affect_and_pose() {
         eye_open: f32::NAN,
         ..Pose::default()
     };
-    apply_micro(
-        ActiveMicro {
-            id: MicroId::EarFlatten,
-            elapsed_ms: 300,
-            variant: 1,
-        },
-        &mut nan_p,
-    );
+    apply(MicroId::EarFlatten, 300, 1, &mut nan_p);
     assert!(nan_p.ear_l.is_finite() && nan_p.ear_r.is_finite() && nan_p.head_dy.is_finite());
     assert!(nan_p.head_tilt.is_finite() && (0.0..=1.0).contains(&nan_p.eye_open));
 }
 
 #[test]
 fn tail_wrap_parse_spec_hosts_quiet_affect_and_pose() {
-    assert_eq!(
-        (MICRO_COUNT, MicroId::ALL[14], MicroId::TailWrap.index()),
-        (15, MicroId::TailWrap, 14)
+    let total = assert_detail_spec(
+        MicroId::TailWrap,
+        &DetailSpecExpect {
+            idx: 14,
+            key: "tail_wrap",
+            min_host_ms: 1500,
+            cooldown_ms: 18_000,
+            rate: 0.045,
+            env: (260, 900, 280),
+            channels: ChannelMask::TAIL
+                .union(ChannelMask::BODY)
+                .union(ChannelMask::HEAD)
+                .union(ChannelMask::EARS),
+            allow: &[Behavior::Idle, Behavior::Watch],
+            forbid: &[
+                Behavior::Walk,
+                Behavior::Sleep,
+                Behavior::Held,
+                Behavior::Groom,
+            ],
+            seed: 67,
+        },
     );
-    assert_eq!(MicroId::TailWrap.as_str(), "tail_wrap");
-    for raw in ["tail_wrap", "tail-wrap", " TAIL_WRAP "] {
-        assert_eq!(MicroId::parse(raw), Some(MicroId::TailWrap));
-    }
-    let spec = MicroId::TailWrap.spec();
-    assert_eq!(
-        (spec.group, spec.blend),
-        (MicroGroup::Detail, BlendMode::Additive)
-    );
-    assert!(spec.speech.is_none() && spec.allow_in_quiet);
-    assert_eq!((spec.min_host_elapsed_ms, spec.cooldown_ms), (1500, 18_000));
-    assert!((spec.base_rate_per_sec - 0.045).abs() < 1e-6);
-    let e = spec.envelope;
-    assert_eq!((e.attack_ms, e.hold_ms, e.release_ms), (260, 900, 280));
-    assert_eq!(
-        spec.channels,
-        ChannelMask::TAIL
-            .union(ChannelMask::BODY)
-            .union(ChannelMask::HEAD)
-            .union(ChannelMask::EARS)
-    );
-    assert!(
-        [Behavior::Idle, Behavior::Watch]
-            .into_iter()
-            .all(|h| spec.hosts.contains(h))
-    );
-    assert!(
-        [
-            Behavior::Walk,
-            Behavior::Sleep,
-            Behavior::Held,
-            Behavior::Groom
-        ]
-        .into_iter()
-        .all(|h| !spec.hosts.contains(h))
-    );
+    assert_positive_affect(MicroId::TailWrap);
 
-    assert!(
-        quiet_fires(67, MicroId::TailWrap) >= 1,
-        "安静模式下 TailWrap 应允许正常触发"
-    );
-
-    let calm = modulate::micro_affect_factor(Affect::default(), MicroId::TailWrap);
-    let joy = modulate::micro_affect_factor(aff(0.9, 0.0, 0.0), MicroId::TailWrap);
-    let fear = modulate::micro_affect_factor(aff(0.0, 0.8, 0.0), MicroId::TailWrap);
-    let anger = modulate::micro_affect_factor(aff(0.0, 0.0, 0.8), MicroId::TailWrap);
-    assert_eq!(calm, 1.0);
-    assert!(
-        joy > calm && joy <= 2.0 && (0.35..calm).contains(&fear) && (0.35..calm).contains(&anger)
-    );
-
-    let total = e.total_ms();
     for variant in 0..3u8 {
         let base = Pose {
             eye_open: 1.0,
@@ -302,14 +268,7 @@ fn tail_wrap_parse_spec_hosts_quiet_affect_and_pose() {
         };
         for elapsed_ms in (0..=total).step_by(30).chain([u64::MAX]) {
             let mut pose = base;
-            apply_micro(
-                ActiveMicro {
-                    id: MicroId::TailWrap,
-                    elapsed_ms,
-                    variant,
-                },
-                &mut pose,
-            );
+            apply(MicroId::TailWrap, elapsed_ms, variant, &mut pose);
             assert!(
                 pose.tail_lift.is_finite()
                     && pose.tail_wag.is_finite()
@@ -349,18 +308,91 @@ fn tail_wrap_parse_spec_hosts_quiet_affect_and_pose() {
         head_tilt: f32::NAN,
         ..Pose::default()
     };
-    apply_micro(
-        ActiveMicro {
-            id: MicroId::TailWrap,
-            elapsed_ms: 500,
-            variant: 2,
-        },
-        &mut nan_p,
-    );
+    apply(MicroId::TailWrap, 500, 2, &mut nan_p);
     assert!(
         nan_p.tail_lift.is_finite()
             && nan_p.tail_wag.is_finite()
             && nan_p.body_squash.is_finite()
             && nan_p.head_dy.is_finite()
+    );
+}
+
+#[test]
+fn nose_lick_parse_spec_hosts_quiet_affect_and_pose() {
+    let total = assert_detail_spec(
+        MicroId::NoseLick,
+        &DetailSpecExpect {
+            idx: 15,
+            key: "nose_lick",
+            min_host_ms: 1200,
+            cooldown_ms: 14_000,
+            rate: 0.04,
+            env: (90, 260, 130),
+            channels: ChannelMask::HEAD
+                .union(ChannelMask::EYES)
+                .union(ChannelMask::EARS),
+            allow: &[Behavior::Idle, Behavior::Watch, Behavior::Groom],
+            forbid: &[Behavior::Walk, Behavior::Sleep, Behavior::Held],
+            seed: 79,
+        },
+    );
+    assert!(
+        MicroId::NoseLick
+            .spec()
+            .channels
+            .intersects(MicroId::GroomPause.spec().channels)
+    );
+    assert_positive_affect(MicroId::NoseLick);
+
+    for variant in 0..3u8 {
+        let base = Pose {
+            eye_open: 1.0,
+            ..Pose::default()
+        };
+        let mut peak_tongue = 0.0f32;
+        for elapsed_ms in (0..=total).step_by(20).chain([u64::MAX]) {
+            let mut p = base;
+            apply(MicroId::NoseLick, elapsed_ms, variant, &mut p);
+            assert!(p.tongue_out.is_finite() && (0.0..=0.72).contains(&p.tongue_out));
+            assert!(
+                p.head_dy.is_finite()
+                    && p.head_tilt.is_finite()
+                    && p.ear_l.is_finite()
+                    && p.ear_r.is_finite()
+            );
+            assert!((0.0..=1.0).contains(&p.eye_open) && p.paw_lift == base.paw_lift);
+            if elapsed_ms == 0 || elapsed_ms >= total {
+                assert_eq!((p.tongue_out, p.eye_open), (0.0, 1.0));
+            } else if (90..350).contains(&elapsed_ms) {
+                peak_tongue = peak_tongue.max(p.tongue_out);
+                assert!(
+                    p.eye_open < 1.0
+                        && p.eye_open >= 0.77
+                        && p.ear_l < base.ear_l
+                        && p.ear_r > base.ear_r
+                );
+            }
+        }
+        assert!(
+            peak_tongue > 0.40 && peak_tongue <= 0.65,
+            "variant={variant} peak={peak_tongue}"
+        );
+    }
+    let mut nan_p = Pose {
+        tongue_out: f32::NAN,
+        head_dy: f32::INFINITY,
+        head_tilt: f32::NAN,
+        ear_l: f32::NAN,
+        ear_r: f32::NEG_INFINITY,
+        eye_open: f32::NAN,
+        ..Pose::default()
+    };
+    apply(MicroId::NoseLick, 200, 1, &mut nan_p);
+    assert!(
+        nan_p.tongue_out.is_finite()
+            && nan_p.head_dy.is_finite()
+            && nan_p.head_tilt.is_finite()
+            && nan_p.ear_l.is_finite()
+            && (0.0..=1.0).contains(&nan_p.eye_open)
     );
 }
