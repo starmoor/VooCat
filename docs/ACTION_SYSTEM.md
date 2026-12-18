@@ -50,7 +50,7 @@ R9b、R9c 与 R9d 窗后探头/穿行已落地，动作系统已收敛为五层�
 | 剧烈甩动反应 | 拖拽加速度持续超阈值时提高挣扎权重、触发短暂炸毛/晕眩微动作并注入恐惧脉冲（`ShakeTracker` / `step_drag_shake` 复用 `BehaviorState::trigger_dizzy` 与 12s 冷却，`world/tick.rs` 在计算 `raw_pose` 前结算加速度并挂接 `AffectChannel::Fear`） | 已落地（`c059913`，合入 `62a7a2e`，待 Windows 真机复测） |
 | 松手放下 `Drop` | 进入 `Drop` 受重力落到支撑面（R9b 为 `floor_y`，R9c 为下方最近平台），触地压扁缓冲 + 扬尘；高落差或挣扎后偶发 `dropped` 台词 | R9b / R9c |
 | 照顾互动短动作 | 右键菜单或 LLM/mod 的喂食/喂水/零食/玩耍/摸头：在改数值与说话之外，映射到独立短动作（`Eat`/`Drink`/`Petted`/`Snack`） | 规划（R9b 保留冲量并预留映射） |
-| 轻戳摸头 / 连续狂点 | 区分短按点击（无明显位移）与拖拽：单点触发摸头呼噜；短时间连续狂点触发烦躁微动作或小幅躲开 | 规划 |
+| 轻戳摸头 / 连续狂点 | 区分短按点击（无明显位移）与拖拽：`runtime/driver.rs` 按 `6.0` 逻辑像素缩放阈值延后 `DragStart` 并保开箱/双击/右键兼容，短按发 `Event::Poke { annoyed, now }`；单点复用 `Action::Pet` 抚摸反应与 `SoundCue::Purr`（`0.70`）；`1800ms` 内第 3 次起触发烦躁（`AffectChannel::Anger +0.35`、非睡眠下 `MicroId::EarFlatten` 与 `SoundCue::Chirp` `0.55`） | 已落地（`d639407`，合入 `2f59119`，待 Windows 真机复测） |
 
 ### C. 电脑上下文与环境感知
 
