@@ -14,7 +14,10 @@ use whisker_core::{
 };
 use whisker_platform::debug::{DebugAction, DebugTrigger};
 
-use super::{brain::Memory, *};
+use super::{
+    brain::{Memory, MemoryTier},
+    *,
+};
 
 /// 调试面板内置日志缓冲上限（行）。
 const DEBUG_LOG_CAP: usize = 120;
@@ -40,16 +43,11 @@ pub(crate) fn format_pomodoro_summary(status: &PomodoroStatus) -> String {
 /// 格式化长期记忆分级只读计数摘要（绝不输出任何记忆正文）。
 pub(crate) fn format_memory_summary(notes: &[String]) -> String {
     let (mut core, mut routine, mut summary) = (0usize, 0usize, 0usize);
-    let core_tier = Memory::tier_of("[核心] ");
-    let summary_tier = Memory::tier_of("早期记忆摘要：");
     for note in notes {
-        let tier = Memory::tier_of(note);
-        if tier == core_tier {
-            core += 1;
-        } else if tier == summary_tier {
-            summary += 1;
-        } else {
-            routine += 1;
+        match Memory::tier_of(note) {
+            MemoryTier::Core => core += 1,
+            MemoryTier::Routine => routine += 1,
+            MemoryTier::Summary => summary += 1,
         }
     }
     format!(

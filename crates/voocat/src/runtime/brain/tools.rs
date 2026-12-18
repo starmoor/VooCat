@@ -32,7 +32,8 @@ pub fn tool_defs() -> Vec<ToolDef> {
             serde_json::json!({
                 "type": "object",
                 "properties": {
-                    "note": {"type": "string", "description": "要记住的事，一句话，比如“主人中午常吃外卖”"}
+                    "note": {"type": "string", "description": "要记住的事，一句话，比如“主人中午常吃外卖”"},
+                    "core": {"type": "boolean", "description": "可选：设为 true 时显式标记为压缩时不会丢弃的高权重核心事实（如称呼、过敏、重要偏好）"}
                 },
                 "required": ["note"]
             }),
