@@ -144,6 +144,7 @@ pub fn run_soak(hours: u64) -> SoakReport {
                 pos: Point::new(1400, 720),
                 head: Point::new(1520, 880),
                 facing_left: false,
+                sleeping: false,
             }]));
         } else if step % 10_800 == 600 {
             let _ = world.handle(Event::Peers(Vec::new()));

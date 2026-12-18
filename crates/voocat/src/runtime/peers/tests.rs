@@ -1,4 +1,4 @@
-//! 同伴在场同步单元测试：心跳读写、过期过滤、孤儿清理与动作字段往返。
+//! 同伴在场同步单元测试：心跳读写、过期过滤、孤儿清理、动作与睡眠字段往返。
 
 use super::*;
 
@@ -7,6 +7,13 @@ fn scratch(tag: &str) -> PathBuf {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     dir
+}
+
+fn awake(action: Option<PeerAction>) -> PresenceStatus {
+    PresenceStatus {
+        action,
+        sleeping: false,
+    }
 }
 
 #[test]
@@ -18,7 +25,7 @@ fn writes_reads_filters_stale_and_cleans_orphans() {
         Point::new(100, 700),
         Point::new(229, 865),
         false,
-        Some(PeerAction::Stretch),
+        awake(Some(PeerAction::Stretch)),
         UnixMs(100_000),
     )
     .unwrap();
@@ -28,7 +35,7 @@ fn writes_reads_filters_stale_and_cleans_orphans() {
         Point::new(500, 700),
         Point::new(563, 865),
         true,
-        None,
+        awake(None),
         UnixMs(102_000),
     )
     .unwrap();
@@ -39,7 +46,7 @@ fn writes_reads_filters_stale_and_cleans_orphans() {
         Point::new(900, 700),
         Point::new(963, 865),
         false,
-        Some(PeerAction::Yawn),
+        awake(Some(PeerAction::Yawn)),
         UnixMs(90_000),
     )
     .unwrap();
@@ -50,7 +57,7 @@ fn writes_reads_filters_stale_and_cleans_orphans() {
         Point::new(900, 700),
         Point::new(963, 865),
         false,
-        None,
+        awake(None),
         UnixMs(10_000),
     )
     .unwrap();
@@ -83,7 +90,7 @@ fn action_roundtrip_legacy_compat_invalid_and_stale_filtered() {
         Point::new(100, 700),
         Point::new(200, 800),
         false,
-        Some(PeerAction::Yawn),
+        awake(Some(PeerAction::Yawn)),
         UnixMs(200_000),
     )
     .unwrap();
@@ -93,7 +100,7 @@ fn action_roundtrip_legacy_compat_invalid_and_stale_filtered() {
         Point::new(300, 700),
         Point::new(400, 800),
         false,
-        Some(PeerAction::Yawn),
+        awake(Some(PeerAction::Yawn)),
         UnixMs(200_000),
     )
     .unwrap();
@@ -103,7 +110,7 @@ fn action_roundtrip_legacy_compat_invalid_and_stale_filtered() {
         Point::new(500, 700),
         Point::new(600, 800),
         true,
-        Some(PeerAction::Stretch),
+        awake(Some(PeerAction::Stretch)),
         UnixMs(200_000),
     )
     .unwrap();
@@ -114,7 +121,7 @@ fn action_roundtrip_legacy_compat_invalid_and_stale_filtered() {
         Point::new(700, 700),
         Point::new(800, 800),
         false,
-        Some(PeerAction::Yawn),
+        awake(Some(PeerAction::Yawn)),
         UnixMs(190_000),
     )
     .unwrap();
@@ -147,12 +154,60 @@ fn action_roundtrip_legacy_compat_invalid_and_stale_filtered() {
         Point::new(0, 0),
         Point::new(0, 0),
         false,
-        None,
+        awake(None),
         UnixMs(201_000),
     )
     .unwrap();
     let raw_none = fs::read_to_string(dir.join("cat-none.json")).unwrap();
     assert!(!raw_none.contains("\"action\""));
+
+    let _ = fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn sleeping_field_legacy_compat_omits_false_and_roundtrips_true() {
+    let dir = scratch("sleeping");
+    // 旧版 JSON 缺少 sleeping 字段时默认反序列化为 false。
+    fs::write(
+        dir.join("cat-legacy.json"),
+        r#"{"id":"cat-legacy","pid":1,"x":10,"y":20,"head_x":30,"head_y":40,"facing_left":false,"updated_ms":300000}"#,
+    )
+    .unwrap();
+    // sleeping: false 时序列化不含 "sleeping" 键。
+    write_presence(
+        &dir,
+        "cat-awake",
+        Point::new(100, 200),
+        Point::new(150, 250),
+        false,
+        PresenceStatus::default(),
+        UnixMs(300_000),
+    )
+    .unwrap();
+    let raw_awake = fs::read_to_string(dir.join("cat-awake.json")).unwrap();
+    assert!(!raw_awake.contains("\"sleeping\""), "{raw_awake}");
+    // sleeping: true 读写往返保持 true。
+    write_presence(
+        &dir,
+        "cat-sleep",
+        Point::new(300, 200),
+        Point::new(350, 250),
+        true,
+        PresenceStatus {
+            action: None,
+            sleeping: true,
+        },
+        UnixMs(300_000),
+    )
+    .unwrap();
+    let raw_sleep = fs::read_to_string(dir.join("cat-sleep.json")).unwrap();
+    assert!(raw_sleep.contains("\"sleeping\":true"), "{raw_sleep}");
+
+    let peers = read_peers(&dir, "cat-self", UnixMs(301_000));
+    let by_id = |id: &str| peers.iter().find(|p| p.id == id).unwrap().sleeping;
+    assert!(!by_id("cat-legacy"));
+    assert!(!by_id("cat-awake"));
+    assert!(by_id("cat-sleep"));
 
     let _ = fs::remove_dir_all(&dir);
 }

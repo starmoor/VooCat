@@ -161,6 +161,7 @@ pub(super) fn peer_ping(
                 pos,
                 head,
                 facing_left,
+                sleeping: false,
             },
             until,
         ));
