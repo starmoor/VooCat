@@ -1,4 +1,4 @@
-//! 11 个内置过程微动作的姿态叠加曲线（所有旋转角单位均为度）。
+//! 12 个内置过程微动作的姿态叠加曲线（所有旋转角单位均为度）。
 
 use std::f32::consts::{PI, TAU};
 
@@ -13,7 +13,7 @@ fn lerp(a: f32, b: f32, w: f32) -> f32 {
     a + (b - a) * w
 }
 
-/// 11 个内置微动作的姿态曲线（所有旋转角单位为度）。
+/// 12 个内置微动作的姿态曲线（所有旋转角单位为度）。
 pub(super) fn apply_micro(active: ActiveMicro, pose: &mut Pose) {
     let w = active.weight();
     if w <= 0.0 || !w.is_finite() {
@@ -249,6 +249,26 @@ pub(super) fn apply_micro(active: ActiveMicro, pose: &mut Pose) {
                 pose.tail_wag += sway * 12.0;
             }
         },
+        // 慢眨眼（猫之吻）：平滑慢闭—短停—慢睁，伴随极轻颔首与双耳放松外展。
+        MicroId::SlowBlink => {
+            let s = w.clamp(0.0, 1.0);
+            let close = s * s * (3.0 - 2.0 * s);
+            let base_open = if pose.eye_open.is_finite() {
+                pose.eye_open.clamp(0.0, 1.0)
+            } else {
+                1.0
+            };
+            pose.eye_open = lerp(base_open, 0.0, close);
+            let tilt_dir = match active.variant % 3 {
+                0 => 1.0,
+                1 => -1.0,
+                _ => 0.0,
+            };
+            pose.head_dy += 1.2 * close;
+            pose.head_tilt += 1.5 * tilt_dir * close;
+            pose.ear_l -= 3.0 * close;
+            pose.ear_r += 3.0 * close;
+        }
     }
 }
 

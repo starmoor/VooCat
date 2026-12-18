@@ -207,6 +207,7 @@ fn long_run_active_micro_distribution_no_starvation_or_spam() {
         MicroId::Sneeze,
         MicroId::TailGlance,
         MicroId::HeadTilt,
+        MicroId::SlowBlink,
     ] {
         let count = snap.micro_count(id);
         assert!(
@@ -225,4 +226,29 @@ fn long_run_active_micro_distribution_no_starvation_or_spam() {
     assert!(snap.behavior_count(Behavior::Groom) > 0);
     assert!(snap.behavior_count(Behavior::Yawn) > 0);
     assert!(snap.total_flavor_hits() > 0);
+}
+
+#[test]
+fn micro_all_includes_slow_blink_with_roundtrip_and_affect_bounds() {
+    assert_eq!(MicroId::ALL.len(), 12);
+    for (idx, id) in MicroId::ALL.iter().enumerate() {
+        assert_eq!(id.index(), idx);
+        assert_eq!(MicroId::parse(id.as_str()), Some(*id));
+    }
+    assert!(MicroId::ALL.contains(&MicroId::SlowBlink));
+
+    let happy = Affect {
+        joy: 0.8,
+        fear: 0.0,
+        anger: 0.0,
+    };
+    let tense = Affect {
+        joy: 0.0,
+        fear: 1.0,
+        anger: 1.0,
+    };
+    let f_happy = modulate::micro_affect_factor(happy, MicroId::SlowBlink);
+    let f_tense = modulate::micro_affect_factor(tense, MicroId::SlowBlink);
+    assert!(f_happy > 1.0 && f_happy <= 2.0);
+    assert!((0.35..1.0).contains(&f_tense));
 }
