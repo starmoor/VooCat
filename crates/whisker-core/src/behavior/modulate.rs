@@ -186,6 +186,7 @@ pub(super) fn micro_affect_factor(affect: crate::affect::Affect, id: super::Micr
     let raw = match id {
         super::MicroId::EarTwitch => 1.0 + 0.65 * f + 0.35 * g,
         super::MicroId::HeadTilt => (1.0 + 0.55 * j) * (1.0 - 0.30 * f) * (1.0 - 0.35 * g),
+        super::MicroId::SlowBlink => (1.0 + 0.50 * j) * (1.0 - 0.40 * f) * (1.0 - 0.40 * g),
         super::MicroId::ScruffStruggle => 1.0 + 0.45 * f + 0.55 * g - 0.20 * j,
         super::MicroId::HeldCurl => (1.0 + 0.35 * j) * (1.0 - 0.45 * f) * (1.0 - 0.55 * g),
         super::MicroId::TailGlance => (1.0 + 0.30 * j) * (1.0 - 0.35 * f),

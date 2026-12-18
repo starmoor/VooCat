@@ -13,11 +13,11 @@ use super::super::{
 };
 
 /// 内置微动作总数，与 `MicroId::index()` 一一对应。
-pub const MICRO_COUNT: usize = 11;
+pub const MICRO_COUNT: usize = 12;
 /// 微动作槽位组数（`Detail` 与 `Expressive`）。
 pub const MICRO_GROUP_COUNT: usize = 2;
 
-/// 内置 11 个过程微动作标识。
+/// 内置 12 个过程微动作标识。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum MicroId {
     EarTwitch,
@@ -31,6 +31,7 @@ pub enum MicroId {
     GroomPause,
     LedgeDangle,
     HeadTilt,
+    SlowBlink,
 }
 
 impl MicroId {
@@ -47,6 +48,7 @@ impl MicroId {
         MicroId::GroomPause,
         MicroId::LedgeDangle,
         MicroId::HeadTilt,
+        MicroId::SlowBlink,
     ];
 
     /// 紧凑数组下标。
@@ -63,6 +65,7 @@ impl MicroId {
             MicroId::GroomPause => 8,
             MicroId::LedgeDangle => 9,
             MicroId::HeadTilt => 10,
+            MicroId::SlowBlink => 11,
         }
     }
 
@@ -85,6 +88,7 @@ impl MicroId {
             MicroId::GroomPause => "groom_pause",
             MicroId::LedgeDangle => "ledge_dangle",
             MicroId::HeadTilt => "head_tilt",
+            MicroId::SlowBlink => "slow_blink",
         }
     }
 
