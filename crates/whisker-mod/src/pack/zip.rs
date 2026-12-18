@@ -1,8 +1,15 @@
-//! 标准单卷 zip 容器的字节读写、CRC32 校验与条目解压。
+//! 标准单卷 zip 容器的目录读取、CRC32 校验与条目解压。
+//! 子模块导航：条目名与 Unicode 路径解码 `name`、归档写入 `write`。
 
-use std::io::{Read, Write};
+use std::io::Read;
 
 use super::*;
+
+mod name;
+mod write;
+
+use name::decode_entry_name;
+pub(super) use write::write_archive;
 
 pub(super) const LOCAL_SIG: u32 = 0x0403_4b50;
 pub(super) const CENTRAL_SIG: u32 = 0x0201_4b50;
@@ -17,91 +24,6 @@ pub(super) const FLAG_UTF8: u16 = 0x0800;
 pub(super) const FLAG_ENCRYPTED: u16 = 0x0001;
 pub(super) const METHOD_STORE: u16 = 0;
 pub(super) const METHOD_DEFLATE: u16 = 8;
-/// APPNOTE Info-ZIP Unicode Path Extra Field 的头部标识（小端）。
-const EXTRA_UNICODE_PATH: u16 = 0x7075;
-/// Info-ZIP Unicode Path Extra Field 规范版本号。
-const UNICODE_PATH_VERSION: u8 = 1;
-
-fn zip_u32(n: usize) -> Result<u32> {
-    u32::try_from(n)
-        .ok()
-        .filter(|&v| v < u32::MAX)
-        .ok_or_else(|| PackError::Unsafe("压缩包超过标准 zip 上限，不支持 zip64".into()))
-}
-
-pub(super) fn write_archive(entries: &[(String, Vec<u8>)]) -> Result<Vec<u8>> {
-    let entry_count = u16::try_from(entries.len())
-        .ok()
-        .filter(|&n| n < u16::MAX)
-        .ok_or_else(|| PackError::Unsafe("压缩包文件数超过标准 zip 上限，不支持 zip64".into()))?;
-    let mut out = Vec::new();
-    let mut central = Vec::new();
-    for (name, content) in entries {
-        let name = name.as_bytes();
-        let name_len = u16::try_from(name.len())
-            .map_err(|_| PackError::Unsafe("压缩包里的路径名超过标准 zip 上限".into()))?;
-        let crc = crc32(content);
-        // 小脚本压不小多少，压完反而更大或压缩出错都原样存，避免空 Vec 被误当成更小的压缩结果。
-        let mut encoder =
-            flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::fast());
-        let deflated = encoder
-            .write_all(content)
-            .and_then(|()| encoder.finish())
-            .ok();
-        let (method, stored): (u16, &[u8]) = match deflated.as_deref() {
-            Some(deflate) if deflate.len() < content.len() => (METHOD_DEFLATE, deflate),
-            _ => (METHOD_STORE, content),
-        };
-        let offset = zip_u32(out.len())?;
-        let stored_len = zip_u32(stored.len())?;
-        let plain_len = zip_u32(content.len())?;
-        put32(&mut out, LOCAL_SIG);
-        put16(&mut out, 20);
-        put16(&mut out, FLAG_UTF8);
-        put16(&mut out, method);
-        // 时间与日期：1980-01-01 00:00，日期字段里日是 1，所以是 0x21。
-        put16(&mut out, 0);
-        put16(&mut out, 0x21);
-        put32(&mut out, crc);
-        put32(&mut out, stored_len);
-        put32(&mut out, plain_len);
-        put16(&mut out, name_len);
-        put16(&mut out, 0);
-        out.extend_from_slice(name);
-        out.extend_from_slice(stored);
-
-        put32(&mut central, CENTRAL_SIG);
-        put16(&mut central, 20);
-        put16(&mut central, 20);
-        put16(&mut central, FLAG_UTF8);
-        put16(&mut central, method);
-        put16(&mut central, 0);
-        put16(&mut central, 0x21);
-        put32(&mut central, crc);
-        put32(&mut central, stored_len);
-        put32(&mut central, plain_len);
-        put16(&mut central, name_len);
-        put16(&mut central, 0);
-        put16(&mut central, 0);
-        put16(&mut central, 0);
-        put16(&mut central, 0);
-        put32(&mut central, 0);
-        put32(&mut central, offset);
-        central.extend_from_slice(name);
-    }
-    let central_offset = zip_u32(out.len())?;
-    let central_len = zip_u32(central.len())?;
-    out.extend_from_slice(&central);
-    put32(&mut out, EOCD_SIG);
-    put16(&mut out, 0);
-    put16(&mut out, 0);
-    put16(&mut out, entry_count);
-    put16(&mut out, entry_count);
-    put32(&mut out, central_len);
-    put32(&mut out, central_offset);
-    put16(&mut out, 0);
-    Ok(out)
-}
 
 pub(super) fn crc32(data: &[u8]) -> u32 {
     let mut crc = flate2::Crc::new();
@@ -305,47 +227,6 @@ pub(super) fn read_entries(bytes: &[u8], limits: PackLimits) -> Result<Vec<Entry
         });
     }
     Ok(out)
-}
-
-/// 解码中央目录文件名：优先按 UTF-8 解析；失败时回退解析 Info-ZIP `0x7075` Unicode 路径扩展字段。
-/// 解码结果仍会交回 `pack::unpack` 执行 `separators` 与 `check_name` 路径安全门禁。
-fn decode_entry_name(raw_name: &[u8], extra: &[u8]) -> Result<String> {
-    if let Ok(name) = std::str::from_utf8(raw_name) {
-        return Ok(name.to_string());
-    }
-    if let Some(name) = parse_unicode_path(raw_name, extra) {
-        return Ok(name);
-    }
-    Err(PackError::Archive(
-        "压缩包里的文件名不是 UTF-8（且未找到有效的 0x7075 Unicode 路径扩展字段），请改用 UTF-8 文件名重新压缩或使用 `voocat mod export` 打包".into(),
-    ))
-}
-
-fn parse_unicode_path(raw_name: &[u8], extra: &[u8]) -> Option<String> {
-    let raw_crc = crc32(raw_name);
-    let mut pos = 0usize;
-    while let Some(header_end) = pos.checked_add(4) {
-        if header_end > extra.len() {
-            break;
-        }
-        let header_id = get16(extra, pos)?;
-        let data_size = get16(extra, pos + 2)? as usize;
-        let data_end = header_end.checked_add(data_size)?;
-        if data_end > extra.len() {
-            break;
-        }
-        if header_id == EXTRA_UNICODE_PATH {
-            let data = &extra[header_end..data_end];
-            if data.len() >= 5
-                && data[0] == UNICODE_PATH_VERSION
-                && u32::from_le_bytes([data[1], data[2], data[3], data[4]]) == raw_crc
-            {
-                return std::str::from_utf8(&data[5..]).ok().map(str::to_string);
-            }
-        }
-        pos = data_end;
-    }
-    None
 }
 
 /// 解开一个条目的数据并核对校验和。
