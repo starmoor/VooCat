@@ -201,3 +201,33 @@ fn double_click_right_click_onboarding_and_gates_preserved() {
     ));
     assert!(app.drag_active && ignored(&mut app, false));
 }
+
+#[test]
+fn double_click_clears_poke_window_before_subsequent_clicks() {
+    let plat = Arc::new(ChatCount(AtomicUsize::new(0)));
+    let (mut app, _rx, script) = app_with_window(vec![]);
+    app.platform = plat.clone();
+    let (bx, by) = (0..app.frame.height as i32)
+        .flat_map(|y| (0..app.frame.width as i32).map(move |x| (x, y)))
+        .find(|&(x, y)| app.on_body(Point::new(x, y)))
+        .unwrap();
+
+    // 模拟真实双击序：首击 LeftDown/LeftUp 记入 poke_times，随后 LeftDoubleClick 清空窗口。
+    assert!(is_poke(&click_at(&mut app, &script, 1_000, (0, 0)), false));
+    assert_eq!(app.poke_times.len(), 1);
+    app.clock = Clock::new().aged(MonoMs(1_150));
+    push(
+        &script,
+        [
+            UiEvent::LeftDoubleClick { x: bx, y: by },
+            UiEvent::LeftUp { x: bx, y: by },
+        ],
+    );
+    assert!(app.collect_ui().is_empty() && plat.0.load(Ordering::Relaxed) == 1);
+    assert!(app.poke_times.is_empty());
+
+    // 紧接着在 1800ms 窗口内 2 次轻戳均不触发 annoyed，第 3 次才触发。
+    assert!(is_poke(&click_at(&mut app, &script, 1_400, (0, 0)), false));
+    assert!(is_poke(&click_at(&mut app, &script, 1_700, (0, 0)), false));
+    assert!(is_poke(&click_at(&mut app, &script, 2_000, (0, 0)), true));
+}

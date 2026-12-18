@@ -96,6 +96,7 @@ impl App {
                     }
                 }
                 UiEvent::LeftDoubleClick { x, y } => {
+                    self.poke_times.clear();
                     if self.focus_nameplate_if_active(&mut events)
                         || self.try_ack_bubble_click(x, y, &mut events)
                     {

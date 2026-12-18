@@ -90,7 +90,7 @@ pub fn care_reaction(
                 _ => CareReaction {
                     behavior: None,
                     follow_up: None,
-                    micro: Some(MicroId::HeadTilt),
+                    micro: Some(MicroId::SlowBlink),
                     variant: 2,
                 },
             }
@@ -111,7 +111,7 @@ pub fn care_reaction(
             _ => CareReaction {
                 behavior: Some(Behavior::Watch),
                 follow_up: None,
-                micro: Some(MicroId::HeadTilt),
+                micro: Some(MicroId::ChirpChatter),
                 variant: 2,
             },
         },
@@ -119,7 +119,7 @@ pub fn care_reaction(
             0 => CareReaction {
                 behavior: Some(Behavior::Groom),
                 follow_up: None,
-                micro: None,
+                micro: Some(MicroId::NoseLick),
                 variant: 0,
             },
             1 => CareReaction {
@@ -139,13 +139,13 @@ pub fn care_reaction(
             0 => CareReaction {
                 behavior: Some(Behavior::Groom),
                 follow_up: None,
-                micro: None,
+                micro: Some(MicroId::NoseLick),
                 variant: 0,
             },
             1 => CareReaction {
                 behavior: None,
                 follow_up: None,
-                micro: Some(MicroId::EarTwitch),
+                micro: Some(MicroId::NoseLick),
                 variant: 1,
             },
             _ => CareReaction {
@@ -204,6 +204,8 @@ impl BehaviorState {
                 && self.current == behavior
                 && follow.spec().external_allowed
             {
+                // 避免连续触发带衔接动作的照顾指令时向计划队列重复堆积同一后续短动作。
+                self.runner.plan.clear();
                 let _ = self.runner.plan.push(PlanStep::new(
                     follow,
                     ActionPayload::None,
