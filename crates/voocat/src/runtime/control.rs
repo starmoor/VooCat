@@ -221,7 +221,7 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
             let local = app.local_now();
             let Some(brain) = app.brain.as_mut() else {
                 return error(
-                    "没配大模型，猫只会按模板说话。写 config/llm.toml，或设 ZHIPU_API_KEY、DEEPSEEK_API_KEY",
+                    "没配大模型，猫只会按模板说话。写 config/llm.toml，或设 DEEPSEEK_API_KEY、ZHIPU_API_KEY",
                 );
             };
             let queued = brain.ask(&app.world, local, super::brain::Ask::Chat { text });

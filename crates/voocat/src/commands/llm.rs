@@ -18,7 +18,7 @@ pub fn ping(json: bool) -> io::Result<i32> {
             }
             crate::llm_config::Choice::Missing => {
                 return Err(
-                    "没配大模型：写 config/llm.toml，或设环境变量 ZHIPU_API_KEY、DEEPSEEK_API_KEY"
+                    "没配大模型：写 config/llm.toml，或设环境变量 DEEPSEEK_API_KEY、ZHIPU_API_KEY"
                         .to_string(),
                 );
             }

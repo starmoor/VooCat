@@ -166,10 +166,18 @@ fn exit_codes_follow_the_contract() {
         &["mod", "import", "x.zip", "--nope"],
         &["mod", "disable"],
         &["mod", "enable", ".."],
+        &["mod", "remove"],
+        &["mod", "remove", "--id", "cat-2"],
+        &["mod", "remove", "--nope"],
+        &["mod", "remove", ".."],
+        &["mod", "remove", "../escape"],
+        &["mod", "remove", "x", "extra"],
+        &["mod", "remove", "x", "--nope"],
         // mod 的子命令选实例只用 --id，与 status、mod list 一致。--instance 是提醒那边的叫法。
         &["mod", "import", "x.zip", "--instance", "cat-2"],
         &["mod", "disable", "x", "--instance", "cat-2"],
         &["mod", "enable", "x", "--instance", "cat-2"],
+        &["mod", "remove", "x", "--instance", "cat-2"],
         &["sim-tool"],
         &["sim-tool", "--name", "x", "--args", "not json"],
         &["sim-tool", "--name", "x", "--args", "[1]"],
@@ -227,4 +235,35 @@ fn exit_codes_follow_the_contract() {
     assert_eq!(dump_out.get("out"), Some("-"));
     let err_empty = dispatch(&["dump-terrain".into(), "--out".into(), "".into()]).unwrap_err();
     assert!(err_empty.contains("不能为空"), "{err_empty}");
+
+    // mod remove 合法参数形态与内置 mod 拒绝（内置 mod 在触盘前拦截，退出码为 1）。
+    assert_eq!(
+        dispatch(&["mod".into(), "remove".into(), "default-lines".into()]).unwrap(),
+        1
+    );
+    assert_eq!(
+        dispatch(&[
+            "mod".into(),
+            "remove".into(),
+            "default-lines".into(),
+            "--id".into(),
+            "cat-2".into(),
+            "--json".into(),
+        ])
+        .unwrap(),
+        1
+    );
+    let mod_usage = dispatch(&["mod".into(), "nope".into()]).unwrap_err();
+    assert!(mod_usage.contains("remove <id>"), "{mod_usage}");
+
+    // DeepSeek 优先的供应商提示顺序。
+    let settings_usage = dispatch(&["settings".into(), "nope".into()]).unwrap_err();
+    assert!(
+        settings_usage.contains("[--provider deepseek|glm|custom]"),
+        "{settings_usage}"
+    );
+    assert!(USAGE.contains("mod remove <id>"));
+    assert!(USAGE.contains("[--planet deepseek|glm|custom]"));
+    assert!(USAGE.contains("--provider deepseek|glm|custom"));
+    assert!(!USAGE.contains("glm|deepseek"));
 }
