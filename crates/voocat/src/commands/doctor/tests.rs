@@ -205,3 +205,36 @@ fn doctor_json_redacts_fake_secrets_and_survives_missing_config_and_logs() {
     }
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn redact_line_handles_utf8_and_edge_boundaries() {
+    assert_eq!(redact::redact_line(""), "");
+    assert_eq!(redact::redact_line("你好世界🐱🚀"), "你好世界🐱🚀");
+
+    // 大写 "Bearer " 长度 >= 8 字节时先由 crash::sanitize_payload 整段掩码；
+    // 小写 "bearer " 走 doctor::redact_bearer，在中文字符边界处精准停下。
+    assert_eq!(
+        redact::redact_line("auth=Bearer abc中文"),
+        "auth=Bearer ***"
+    );
+    assert_eq!(
+        redact::redact_line("auth=bearer abc中文"),
+        "auth=Bearer <redacted>中文"
+    );
+    assert_eq!(redact::redact_line("auth=Bearer "), "auth=Bearer ");
+    assert_eq!(redact::redact_line("key=sk-123"), "key=sk-123");
+    assert_eq!(
+        redact::redact_line("key=sk-abcd中文"),
+        "key=sk-<redacted>中文"
+    );
+    assert_eq!(redact::redact_line("api_key=秘密,ok"), "<redacted>,ok");
+    assert_eq!(redact::redact_line("api_key=\"秘密值\""), "<redacted>");
+
+    assert_eq!(
+        redact::redact_line(r"C:\Users\张三\app"),
+        r"<USER_HOME>\app"
+    );
+    assert_eq!(redact::redact_line("/Users/张三/app"), "<USER_HOME>/app");
+    assert_eq!(redact::redact_line("/home/李四/data"), "<USER_HOME>/data");
+    assert_eq!(redact::redact_line("/users/"), "/users/");
+}
