@@ -82,7 +82,7 @@ fn set_reminder_tool_writes_the_file_and_reloads() {
     // 缺字段或时间写错都不落盘。
     assert_eq!(
         app.run_tool("set_reminder", Some(json!({"text": "x"}))),
-        "every_minutes 要在 1 到 1440 之间"
+        "请提供 in_minutes、at、daily_at 或 every_minutes 之一"
     );
     assert!(
         app.run_tool(
@@ -280,13 +280,28 @@ fn every_builtin_tool_reaches_its_own_branch() {
     use super::super::super::driver::{BODY_TOOLS, BUILTIN_TOOLS};
     // 三处名单要一致：脑子发给大模型的、tool_exists 认的、run_tool 接得住的。
     // 前两处另有测试盯着，这里盯第三处：往名单里加了名字却忘了写分支，大模型调它只会得到“不认识”。
+    assert_eq!(BUILTIN_TOOLS.len(), 9);
+    assert_eq!(
+        BUILTIN_TOOLS,
+        &[
+            "stretch",
+            "pounce",
+            "drink",
+            "eat",
+            "remember",
+            "forget",
+            "set_reminder",
+            "list_reminders",
+            "cancel_reminder",
+        ]
+    );
     for name in BODY_TOOLS {
         assert!(BUILTIN_TOOLS.contains(name), "{name} 不在自带名单里");
     }
     let (mut app, _rx, _script) = app_with_window(vec![]);
     app.brain = Some(Brain::fake(Memory::default(), |_| unreachable!()));
     for name in BUILTIN_TOOLS {
-        // 空参数调过去：每个自带的工具都要落到自己的分支，报的是参数不对，不是不认识。
+        // 空参数调过去：每个自带的工具都要落到自己的分支，报的是参数不对或正常查询，不是不认识。
         let note = app.run_tool(name, Some(json!({})));
         assert!(!note.starts_with("不认识工具"), "{name}: {note}");
     }

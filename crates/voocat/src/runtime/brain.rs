@@ -126,6 +126,8 @@ pub struct Brain {
     /// mod 登记的工具与人设补充。装完与重载后由运行时同步，见 `set_mod_context`。
     mod_tools: Vec<ToolDef>,
     persona_extras: Vec<PersonaExtra>,
+    /// 待触发且已启用提醒的有界简要摘要，由运行时在加载/重载时刷新。
+    reminders_summary: String,
     history: Vec<Message>,
 }
 
@@ -134,6 +136,11 @@ impl Brain {
     pub fn set_mod_context(&mut self, tools: Vec<ToolDef>, extras: Vec<PersonaExtra>) {
         self.mod_tools = tools;
         self.persona_extras = extras;
+    }
+
+    /// 更新注入系统提示词的待触发提醒摘要（空字符串表示当前无有效提醒）。
+    pub fn set_reminders_summary(&mut self, summary: String) {
+        self.reminders_summary = summary;
     }
 
     /// 排一次提问。反应与聊天各只许一件在等：大模型慢的时候连来三件事，
@@ -158,6 +165,7 @@ impl Brain {
             &self.persona,
             local,
             &self.persona_extras,
+            &self.reminders_summary,
         ))];
         match &ask {
             Ask::React {

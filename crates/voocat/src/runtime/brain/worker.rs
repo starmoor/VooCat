@@ -127,6 +127,7 @@ impl Brain {
             persona,
             mod_tools: Vec::new(),
             persona_extras: Vec::new(),
+            reminders_summary: String::new(),
             history: Vec::new(),
         })
     }
@@ -183,6 +184,7 @@ impl Brain {
             persona,
             mod_tools: Vec::new(),
             persona_extras: Vec::new(),
+            reminders_summary: String::new(),
             history: Vec::new(),
         })
     }

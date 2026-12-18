@@ -108,7 +108,14 @@ fn system_prompt_contains_identity_and_needs() {
     let memory = Memory {
         notes: vec!["主人爱喝咖啡".into()],
     };
-    let text = system_prompt(&w, &memory, &Persona::default(), LocalTime(13 * 3600), &[]);
+    let text = system_prompt(
+        &w,
+        &memory,
+        &Persona::default(),
+        LocalTime(13 * 3600),
+        &[],
+        "",
+    );
     assert!(text.contains("团子"));
     assert!(text.contains("13:00"));
     assert!(text.contains("主人爱喝咖啡"));
@@ -139,6 +146,7 @@ fn the_prompt_names_the_app_but_never_the_window_title() {
         &Persona::default(),
         LocalTime(13 * 3600),
         &[],
+        "",
     );
     // 软件名与类目在，测试才有意义。
     assert!(text.contains("正在用 浏览器"), "{text}");
@@ -184,6 +192,7 @@ fn mod_persona_extras_are_folded_into_the_prompt() {
         &Persona::default(),
         LocalTime(13 * 3600),
         &extras,
+        "",
     );
     // 性格并进原来那一句，风格单起一节。空的不留痕迹。
     assert!(
@@ -201,6 +210,7 @@ fn mod_persona_extras_are_folded_into_the_prompt() {
         &Persona::default(),
         LocalTime(13 * 3600),
         &[],
+        "",
     );
     assert!(!plain.contains("## 说话风格"));
     assert!(!plain.contains("## \n"));
@@ -232,6 +242,7 @@ fn system_prompt_orders_memory_by_tier_and_respects_budget() {
         &Persona::default(),
         LocalTime(13 * 3600),
         &[],
+        "",
     );
     let section = text
         .split_once("## 你对主人的了解\n")
@@ -262,6 +273,7 @@ fn system_prompt_orders_memory_by_tier_and_respects_budget() {
         &Persona::default(),
         LocalTime(13 * 3600),
         &[],
+        "",
     );
     let big_section = big_text
         .split_once("## 你对主人的了解\n")
@@ -275,4 +287,84 @@ fn system_prompt_orders_memory_by_tier_and_respects_budget() {
     );
     assert!(big_section.contains(&core_a), "{big_section}");
     assert!(big_section.contains(&core_b), "{big_section}");
+}
+
+#[test]
+fn format_reminders_summary_filters_caps_and_injects_into_prompt() {
+    let offset = 8 * 3600;
+    // 2026-12-18 10:00:00 +08:00。
+    let day = whisker_core::time::days_from_civil(2026, 12, 18) as u64;
+    let now_ms = (day * 86_400 + 2 * 3600) * 1_000;
+    assert_eq!(format_reminders_summary(&[], now_ms, offset, 8), "");
+
+    let mut disabled = ReminderEntry::new_daily("r-off".into(), "勿显".into(), "08:00".into());
+    disabled.enabled = false;
+    let done = ReminderEntry::new_once(
+        "r-done".into(),
+        "已完成".into(),
+        now_ms,
+        "10:00".into(),
+        true,
+    );
+    let mut entries = vec![
+        disabled,
+        done,
+        ReminderEntry::new_daily("r1".into(), "站会".into(), "09:30".into())
+            .with_weekdays(Some(vec![1, 2, 3, 4, 5])),
+        ReminderEntry::new_once(
+            "r2".into(),
+            "开会".into(),
+            now_ms + 30 * 60_000,
+            "10:30".into(),
+            false,
+        ),
+    ];
+    assert_eq!(format_reminders_summary(&entries, now_ms, offset, 0), "");
+    let small = format_reminders_summary(&entries, now_ms, offset, REMINDERS_SUMMARY_LIMIT);
+    assert!(small.contains("[r1] 工作日 09:30 站会"), "{small}");
+    assert!(small.contains("[r2] 今天 10:30 开会"), "{small}");
+    assert!(
+        !small.contains("r-off") && !small.contains("r-done"),
+        "{small}"
+    );
+    assert!(!small.contains("等共"), "{small}");
+
+    for i in 3..=10 {
+        entries.push(ReminderEntry::new_interval(
+            format!("r{i}"),
+            format!("喝水{i}"),
+            30 * 60_000,
+            None,
+            None,
+        ));
+    }
+    let capped = format_reminders_summary(&entries, now_ms, offset, REMINDERS_SUMMARY_LIMIT);
+    assert!(capped.contains("[r8] 每30分钟 喝水8"), "{capped}");
+    assert!(!capped.contains("[r9]"), "{capped}");
+    assert!(capped.contains("等共 10 条"), "{capped}");
+
+    let w = World::new(
+        whisker_core::geom::Point::new(0, 752),
+        whisker_core::geom::Point::new(192, 288),
+        whisker_core::geom::Rect::new(0, 0, 1920, 1040),
+        1,
+    );
+    let plain = system_prompt(
+        &w,
+        &Memory::default(),
+        &Persona::default(),
+        LocalTime(36_000),
+        &[],
+        "",
+    );
+    assert!(!plain.contains("当前有效提醒"), "{plain}");
+    let with_rem = system_prompt(
+        &w,
+        &Memory::default(),
+        &Persona::default(),
+        LocalTime(36_000),
+        &[],
+        &small,
+    );
+    assert_eq!(with_rem, format!("{plain}\n## 当前有效提醒\n{small}"));
 }

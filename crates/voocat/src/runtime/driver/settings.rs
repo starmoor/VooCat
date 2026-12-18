@@ -69,6 +69,7 @@ impl App {
                             .info("settings", &format!("大模型已热重载：{described}"));
                         self.brain = Some(brain);
                         self.sync_mod_context();
+                        self.refresh_reminders_summary();
                     }
                     Err(e) => {
                         self.logger

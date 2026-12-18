@@ -145,8 +145,14 @@ fn body_tools_run_once_per_reply() {
 fn echoing_the_cut_rule_line_is_not_said_again() {
     let (mut app, _rx, _script) = app_with_window(vec![]);
     app.brain = Some(Brain::fake(Memory::default(), |_| unreachable!()));
-    // 手动提醒可以很长，屏幕上只显示截断的那句。规则版的早说完了。
+    // 手动提醒可以很长，屏幕上只显示截断的那句。规则版的早说完了；R46 起提醒改写要求对应提醒仍在活跃态。
     let long = "喵".repeat(60);
+    app.active_reminder = Some(crate::runtime::driver::PendingReminder {
+        id: "r1".into(),
+        text: long.clone(),
+        ms: 6000,
+        fired_persisted: true,
+    });
     let ask = Ask::React {
         reason: Reason::Reminder { id: "r1".into() },
         fallback: long.clone(),
