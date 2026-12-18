@@ -30,7 +30,7 @@ R9b、R9c 与 R9d 窗后探头/穿行已落地，动作系统已收敛为五层�
 
 | 场景 | 期望表现与核心要求 | 阶段 |
 |---|---|---|
-| 待机姿演变 | 刚停下 `Stand`，静待约 5s 后自然转为 `Sit`；极长时间无打扰或安静模式下可偶发 `Lie` | 已有（站→坐）/ 规划（趴） |
+| 待机姿演变 | 刚停下 `Stand`，静待 5s 后自然转为 `Sit`；连续无打扰待机超过 120s（安静模式 `AmbientPolicy::Quiet` 下超过 45s）转为 `Lie`（`last_ambient_quiet` + `idle_body_mode` 与 `body_mode`/`pose`/`head_center` 单源一致，退出安静模式在 ≤120s 时回落 `Sit`，离开 `Idle` 再进入时重置） | 已落地（`1fbad74`，合入 `c542f90`，待 Windows 真机复测） |
 | 自主散步 | 受 `WanderFrequency`（`Off` / 默认 `Rare` 45–90s / `Normal` 9–16s）控制，不与敲键盘周期互相拖慢 | 已有 |
 | 困倦与睡眠周期 | 疲劳 ≥ 70 或清醒满预算（4–8min）→ 偶发打哈欠 `Yawn` → 走回窝 → `Sleep`（6–12min，或 ≥20s 且疲劳 < 8）→ 醒来 `Yawn`（可选）→ `Stretch` → `Idle` | 已有（缺 `Yawn`）/ R9b |
 | 自主理毛 `Groom` | 从 `Idle` 硬编码周期迁出；空闲、睡醒或饭后按权重触发，支持抹脸舔爪与竖腿舔毛两种样式，期间锁定朝向不跟光标转 | R9b |
