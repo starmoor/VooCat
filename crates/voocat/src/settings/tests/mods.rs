@@ -183,6 +183,35 @@ fn uninstall_rejects_bundled_bad_ids_and_symlink_and_cleans_markers() {
         );
     }
 
+    // 调用方额外注入的 bundled_ids 仍会被拒绝且不删目录。
+    let extra_dir = write_valid_mod(&mods_dir, "extra-bundled", "快照内置", "1.0.0");
+    let extra_bundled = vec!["default-lines".to_string(), "extra-bundled".to_string()];
+    let extra_err = uninstall(&mods_dir, "extra-bundled", &extra_bundled).unwrap_err();
+    assert!(extra_err.contains("内置"), "{extra_err}");
+    assert!(extra_dir.is_dir());
+
+    // 即使调用方传入空 bundled_ids，底层 remove_from 仍会拦截真内置 Mod。
+    let shadow_builtin = write_valid_mod(&mods_dir, "default-lines", "冒充内置", "1.0.0");
+    let empty_err = uninstall(&mods_dir, "default-lines", &[]).unwrap_err();
+    assert!(empty_err.contains("内置"), "{empty_err}");
+    assert!(shadow_builtin.is_dir());
+
+    // 与 remove_from 一致：forget_known_enabled 失败时不得误删目标目录。
+    #[cfg(unix)]
+    {
+        let guard_dir = write_valid_mod(&mods_dir, "guard-mod", "守护", "1.0.0");
+        let outside_known = root.join("outside-known.json");
+        fs::write(&outside_known, r#"{"known":["guard-mod"]}"#).unwrap();
+        let _ = fs::remove_file(&known_path);
+        std::os::unix::fs::symlink(&outside_known, &known_path).unwrap();
+        let fail_err = uninstall(&mods_dir, "guard-mod", &bundled).unwrap_err();
+        assert!(fail_err.contains("清理已知启用记录失败"), "{fail_err}");
+        assert!(
+            guard_dir.join("mod.toml").is_file(),
+            "已知记录清理失败时不得删除目录"
+        );
+    }
+
     let _ = fs::remove_dir_all(&root);
 }
 

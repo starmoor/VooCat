@@ -41,7 +41,7 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   mod enable <id>     恢复一个停用着的 mod
   mod remove <id>     卸载一个外部 mod 并清理状态记录（不能卸载内置 mod）；实例在跑的话顺手重载
                       import、disable、enable、remove 跟 list、reload 一样，实例用 --id 选，默认 cat-1
-  usage               读某一天（或最近多天）的使用记录汇总，[--day/--date YYYY-MM-DD] [--summary [--days 1..31]]，默认今天
+  usage               读某一天（或最近多天）的使用记录汇总，[--day/--date YYYY-MM-DD] [--summary [--days 1..31] | --tokens]，默认今天
   llm ping            探活：读大模型配置，发一句最短的话
   chat                跟猫说一句话，--text 话；回答出现在猫的气泡与日志里
   reminder list       列出手动定时提醒

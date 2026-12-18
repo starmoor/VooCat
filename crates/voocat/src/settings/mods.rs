@@ -206,32 +206,20 @@ pub fn set_disabled(mods_dir: &Path, id: &str, disabled: bool) -> Result<(), Str
         .map_err(|e| format!("更新 Mod {id} 状态失败：{e}"))
 }
 
-/// 安全卸载外部 Mod：拒绝内置 Mod、非法 ID 与符号链接；删除目录后清理已知启用记录与残留停用标记。
+/// 安全卸载外部 Mod：先校验 ID 与调用方传入的内置清单，再复用 `commands::mod_switch::remove_from`
+/// 按「清理已知启用记录 → 删除目录 → 清理停用标记」顺序移除并拒绝符号链接与内置 Mod。
 pub fn uninstall(mods_dir: &Path, id: &str, bundled_ids: &[String]) -> Result<(), String> {
     validate_mod_id(id)?;
     if bundled_ids.iter().any(|b| b == id) {
         return Err(format!("内置 Mod「{id}」不允许卸载，可选择禁用"));
     }
-    let target = mods_dir.join(id);
-    let meta = fs::symlink_metadata(&target).map_err(|e| {
+    crate::commands::mod_switch::remove_from(mods_dir, id).map_err(|e| {
         if e.kind() == std::io::ErrorKind::NotFound {
             format!("找不到外部 Mod「{id}」，可能已移除")
         } else {
-            format!("读取 Mod「{id}」目录失败：{e}")
+            e.to_string()
         }
-    })?;
-    if meta.file_type().is_symlink() {
-        return Err(format!("拒绝卸载符号链接：{id}"));
-    }
-    if !meta.file_type().is_dir() {
-        return Err(format!("目标「{id}」不是 Mod 目录"));
-    }
-    fs::remove_dir_all(&target).map_err(|e| format!("删除 Mod「{id}」目录失败：{e}"))?;
-    ModHost::forget_known_enabled(mods_dir, id)
-        .map_err(|e| format!("清理 Mod「{id}」已知启用记录失败：{e}"))?;
-    ModHost::set_disabled(mods_dir, id, false)
-        .map_err(|e| format!("清理 Mod「{id}」停用标记失败：{e}"))?;
-    Ok(())
+    })
 }
 
 /// 读取本地 `.zip` 并复用 `commands::pack::install` 导入；同 ID 冲突且未指定覆盖时返回 `Ok(Err(msg))`。
