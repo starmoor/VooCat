@@ -89,16 +89,21 @@ impl BehaviorState {
                 self.select_next(now, ctx, expired);
             }
             if self.current != Behavior::Idle {
+                let prev = self.current;
                 let (out, outcome) = self.tick_active(now, dt_clamped, ctx, policy, true);
                 match outcome {
                     StepOutcome::Transition(step) => self.enter_step(step, now, ctx),
                     StepOutcome::Continue => self.tick_micros(now, dt_clamped, ctx, policy),
-                    StepOutcome::Done => self.advance_plan_or_select(now, ctx),
+                    StepOutcome::Done => {
+                        self.advance_plan_or_select(now, ctx);
+                        self.maybe_tilt_after_pounce_miss(prev, now, ctx);
+                    }
                     StepOutcome::Failed => {
                         if self.runner.active.on_fail == StepFail::Abort {
                             self.runner.plan.clear();
                         }
                         self.enter_idle(now);
+                        self.maybe_tilt_after_pounce_miss(prev, now, ctx);
                     }
                 }
                 return out;
@@ -107,6 +112,7 @@ impl BehaviorState {
             return TickOutput::default();
         }
 
+        let prev = self.current;
         let (out, outcome) = self.tick_active(now, dt_clamped, ctx, policy, false);
         match outcome {
             StepOutcome::Continue => {
@@ -118,6 +124,7 @@ impl BehaviorState {
             }
             StepOutcome::Done => {
                 self.advance_plan_or_select(now, ctx);
+                self.maybe_tilt_after_pounce_miss(prev, now, ctx);
             }
             StepOutcome::Failed => {
                 if self.runner.active.on_fail == StepFail::Abort {
@@ -127,6 +134,18 @@ impl BehaviorState {
             }
         }
         out
+    }
+
+    /// `Pounce` 扑空退回 `Idle` 后，非隐私捂眼且非全屏静默时触发一次歪头微动作。
+    fn maybe_tilt_after_pounce_miss(&mut self, prev: Behavior, now: MonoMs, ctx: &Context) {
+        if prev == Behavior::Pounce
+            && self.current == Behavior::Idle
+            && self.last_embarrassed_at == Some(now)
+            && !ctx.perception.password_focus
+            && !ctx.perception.has_fullscreen()
+        {
+            let _ = self.force_micro(MicroId::HeadTilt, None);
+        }
     }
 
     /// 此刻的身体形态。发呆超过 5 秒就坐下，与 `pose` 里的画法一致。

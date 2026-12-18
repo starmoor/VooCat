@@ -13,6 +13,7 @@ const POUNCE_MAX_PHYS_DT: f32 = 0.25;
 const POUNCE_MIN_IMPACT: f32 = 0.30;
 const POUNCE_EXPIRED_MIN_IMPACT: f32 = 0.35;
 const POUNCE_MAX_IMPACT: f32 = 0.85;
+pub(in crate::behavior) const POUNCE_HIT_RADIUS: f32 = 96.0;
 
 fn finite_or(v: f32, fallback: f32) -> f32 {
     if v.is_finite() { v } else { fallback }
@@ -76,9 +77,18 @@ fn clamp_pounce_x(p: &PounceState) -> i32 {
     (p.x.clamp(p.min_x as f32, p.max_x as f32).round() as i32).clamp(p.min_x, p.max_x)
 }
 
+fn pounce_hit_cursor(ctx: &Context, land_win: Point, scale: f32) -> bool {
+    let cx = land_win.x.saturating_add(ctx.window.w / 2) as f32;
+    let cy = land_win.y.saturating_add(ctx.window.h / 2) as f32;
+    ctx.perception.cursor.is_some_and(|c| {
+        let d = (c.x as f32 - cx).hypot(c.y as f32 - cy);
+        d.is_finite() && d <= POUNCE_HIT_RADIUS * scale
+    })
+}
+
 impl BehaviorState {
-    fn complete_pounce(&mut self, now: MonoMs) {
-        self.last_embarrassed_at = Some(now);
+    fn complete_pounce(&mut self, now: MonoMs, hit: bool) {
+        self.last_embarrassed_at = (!hit).then_some(now);
         self.runner
             .cooldowns
             .mark_action_completed(Behavior::Pounce, now);
@@ -94,7 +104,12 @@ impl BehaviorState {
     ) -> (TickOutput, StepOutcome) {
         let ActionPayload::Pounce(mut p) = self.runner.active.payload else {
             if expired {
-                self.complete_pounce(now);
+                let hit = pounce_hit_cursor(
+                    ctx,
+                    Point::new(ctx.window.x, ctx.window.y),
+                    safe_scale(ctx.scale),
+                );
+                self.complete_pounce(now, hit);
                 return (TickOutput::default(), StepOutcome::Done);
             }
             return (TickOutput::default(), StepOutcome::Continue);
@@ -126,7 +141,7 @@ impl BehaviorState {
             p.vy = 0.0;
             p.phase = PouncePhase::Landing;
             self.runner.active.payload = ActionPayload::Pounce(p);
-            self.complete_pounce(now);
+            self.complete_pounce(now, pounce_hit_cursor(ctx, land_win, s));
             return (
                 TickOutput {
                     move_to: (land_win != Point::new(ctx.window.x, ctx.window.y))
@@ -211,7 +226,8 @@ impl BehaviorState {
             PouncePhase::Landing => {
                 p.phase_ms = p.phase_ms.saturating_add(dt_clamped);
                 if p.phase_ms >= POUNCE_LANDING_MS {
-                    self.complete_pounce(now);
+                    let land_win = Point::new(p.x.round() as i32, p.y.round() as i32);
+                    self.complete_pounce(now, pounce_hit_cursor(ctx, land_win, s));
                     self.runner.active.payload = ActionPayload::Pounce(p);
                     return (out, StepOutcome::Done);
                 }
