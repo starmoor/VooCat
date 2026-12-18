@@ -105,3 +105,19 @@ ADR-003 定了脚本语言，这里定边界。备选：把 Lua VM 塞进内核�
 - **单向平台 + 按需双速跟踪**：窗口地形将可见顶层窗口顶边建模为单向平台，保持 `192×288` 整窗与 `WS_EX_TOPMOST`；在 1-hop 单跳底座上扩展为单屏 `MAX_PLATFORMS = 64` 固定容量 Dijkstra 连续多跳（默认 `MAX_JUMP_HOPS = 4`，调试上限 `6`），用精确保顶点钳制时长抛物线避免顶边裁剪与 `NaN`；空闲保持 3000ms 全量快照，仅在跟踪窗口非空时以 100ms 查询 `Platform::window_rect`，规避全局 `EVENT_OBJECT_LOCATIONCHANGE` 消息风暴。
 - **US-9 躲窗后探头与穿行（R9d）**：采用保持 `TOPMOST` + `Canvas` 局部裁剪方案（`behavior/peek.rs`、`behavior/pass.rs` 与 `whisker-render/src/scene.rs` 裁剪），而非动态降 Z 序。
 - **代价与后续演进**：暂不支持跨屏/无界全局寻路、侧壁攀爬与 mod 自定义帧级骨骼曲线；若未来需要数据化自定义动作，可在 `Pose` 参数层补充声明式曲线格式，不破坏既有 Event/Effect 契约。详见 `docs/ACTION_SYSTEM.md` 与 `docs/TERRAIN_AND_JUMP.md`。
+
+## ADR-013 提醒系统拆分「规则」与「实例状态」，按轻量闹铃语义演进
+
+背景：2026-12-18 Windows 实测与全链路排查发现，既有实现把三种调度语义与执行状态混在 `reminders.json` 的 5 个字段及纯内存集合中（`crates/whisker-core/src/mind.rs` 的 `once_done`、`last_fired`、`daily_fired` 与 `crates/voocat/src/profile.rs` 未保存的触发记录），导致单次提醒确认后重启必重弹、`Event::BubbleAck` 与提醒 ID 脱钩、周期/每日触发重启失准、退出未等待后台 `Worker` 落盘，以及大模型晚到改写复活已确认提醒或被普通发言/密码框捂眼吞没。
+
+备选：（1）在既有 5 字段与内存集合上零散打补丁，仅把 `once_done` 塞进 `profile.json`；（2）引入 SQLite 与完整日程引擎（RRULE、农历、日历视图、ICS 同步）。前者无法解决多实例共享状态与三类提醒截然不同的错过策略，后者违背 ADR-005 且超出桌宠定位。
+
+- **规则与实例状态分离**：将「规则」（`id`、`text`、调度模式、二期 `enabled` 开关）与「某一次到点触发的实例状态」（由唯一实例键或 `scheduled_at_ms` 标识，独立走 `pending → showing/queued → acked/skipped`）拆开。确认只消费该次实例，不误伤周期规则；未确认即退出时，下次仅补该未消费实例。
+- **三类调度与错过策略（misfire）**：
+  - **单次（`Once`）**：按绝对墙钟 `at_unix_ms` 触发；默认点击「知道了」才算完成并落盘 `to = "once:done"`，未确认前退出则下次启动补弹一次（后续可按需加宽限上限避免陈年积压）；已完成条目默认保留 7 天后自动清理，防止长期占满 `MAX_REMINDERS = 200`。
+  - **固定周期（`Interval`）**：按相对间隔 `every_ms` 与可选本地时段窗触发；错过不补账，确认后（或首次/重启缺失基线、系统时钟回拨 `last_fired_ms > now` 时）从当前时刻起算下一个间隔，不再缺省一开机即响。
+  - **日历重复（`Daily` / 二期扩展 `Weekly`）**：按本地墙钟 `HH:MM` 与重复日判定（而非固定加 `86_400_000 ms`，避免跨时区与夏令时漂移）；在 `reminders.json` 持久化当日完成记录（如 `last_fired_day`）防同日重弹，跨天或超过宽限窗则跳过等待下一次。
+- **向后兼容的存储与契约（ADR-005 / ADR-010）**：状态随共享的 `reminders.json` 落盘而非拆入各实例 `profile.json`，保持既有 5 字段数组与 `to = "once" | "once:done"` 向后兼容；一期通过可选字段（缺省省略，如 `last_fired_ms`、`last_fired_day`、`done_at_ms`，预留 `snooze_until_ms`）零迁移扩展，继续经 `reminders::update` 跨进程锁原子读写，保持 Lua mod `voocat.set_reminder` 与 `voocat.on("speech", ...)` 契约不变。
+- **气泡确认绑定与防吞没**：常驻 `AckRequired` 提醒气泡绑定对应提醒 ID，运行时维护待确认队列（`pending_reminders`）。点击「知道了」仅确认当前 ID 并自动弹出下一条；`crates/voocat/src/runtime/driver/brain_io.rs` 的大模型晚到改写仅在该 ID 仍为当前活跃气泡时生效，失败回退不再以 `Passive` 覆盖 `AckRequired` 提醒；快捷聊天或 `crates/whisker-core/src/behavior/api.rs::stop_for_privacy` 捂眼打断时将未确认提醒暂存回队首，结束后恢复。
+- **可靠落盘与多实例防重响（ADR-006）**：`crates/voocat/src/runtime/worker.rs` 持有后台线程句柄，退出前关闭任务通道并有界等待（约 2 秒）完成落盘；多实例复用既有 `USAGE_HUB_LOCK` 选举角色，默认仅由中枢实例触发提醒，并在提醒变更后通知其余在线实例重载，避免多猫齐响。
+- **分期边界与代价**：一期（R13a，随 Batch 7 优先落地）完成上述持久化、队列防吞、退出等待落盘、7 天清理与多实例中枢触发；二期（R13b，排入 `docs/ROADMAP.md` 后续计划）补齐工作日/每周重复、`enabled` 开关、稍后提醒（Snooze）、大模型查看/取消提醒与单次绝对时间点、CLI 时区与动态展示标签统一，以及设置页输入校验提示与「清理已完成」按钮。明确不做复杂 RRULE、农历、日历视图、ICS 同步、多级提前提醒与参与者/地点字段。
