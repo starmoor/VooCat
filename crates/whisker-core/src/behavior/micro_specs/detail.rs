@@ -214,3 +214,21 @@ pub(super) const CHEEK_RUB: MicroSpec = MicroSpec {
     speech: None,
     allow_in_quiet: true,
 };
+
+pub(super) const TAIL_TIP_FLICK: MicroSpec = MicroSpec {
+    id: MicroId::TailTipFlick,
+    group: MicroGroup::Detail,
+    hosts: BehaviorMask::of(Behavior::Idle).union(BehaviorMask::of(Behavior::Watch)),
+    min_host_elapsed_ms: 1200,
+    channels: ChannelMask::TAIL,
+    base_rate_per_sec: 0.05,
+    cooldown_ms: 12_000,
+    envelope: Envelope {
+        attack_ms: 110,
+        hold_ms: 340,
+        release_ms: 230,
+    },
+    blend: BlendMode::Additive,
+    speech: None,
+    allow_in_quiet: true,
+};
