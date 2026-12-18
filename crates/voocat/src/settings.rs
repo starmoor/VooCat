@@ -25,7 +25,7 @@ pub use instances::{
 };
 pub use view::build_view;
 #[cfg(test)]
-use view::build_view_with_env;
+use view::{ViewEnv, build_view_at, build_view_with_env};
 
 mod wander_serde {
     use serde::{Deserialize, Deserializer, Serializer, de::Error as _};
@@ -323,7 +323,11 @@ fn apply_patch_with_env(
         }
     }
 
-    if !patch.add_reminders.is_empty() || !patch.remove_reminder_ids.is_empty() {
+    if !patch.add_reminders.is_empty()
+        || !patch.remove_reminder_ids.is_empty()
+        || !patch.set_reminder_enabled.is_empty()
+        || patch.prune_done_reminders
+    {
         match view::apply_reminders_patch(dirs, patch) {
             Ok(()) => outcome.reminders_changed = true,
             Err(w) => outcome.warnings.push(w),

@@ -46,7 +46,7 @@ impl BoxRect {
         Self { x, y, w, h }
     }
 
-    const fn edit_inner(self) -> Self {
+    pub(super) const fn edit_inner(self) -> Self {
         Self::new(self.x + 7, self.y + 5, self.w - 14, self.h - 10)
     }
 
@@ -99,16 +99,21 @@ const R_KEY: BoxRect = br(348, 128, 170, 28);
 const R_VOLUME: BoxRect = br(116, 204, 60, 28);
 const R_DATA_DIR: BoxRect = br(94, 324, 244, 28);
 pub(super) const R_REM_LIST: BoxRect = br(30, 418, 394, 58);
+pub(super) const R_REM_DEL: BoxRect = br(434, 418, 84, 26);
+pub(super) const R_REM_TOGGLE: BoxRect = br(434, 448, 84, 26);
+pub(super) const R_REM_PRUNE: BoxRect = br(426, 381, 92, 24);
 pub(super) const R_REM_HINT: BoxRect = br(278, 488, 240, 18);
 pub(super) const R_REM_TEXT: BoxRect = br(30, 518, 204, 28);
 pub(super) const R_REM_EVERY: BoxRect = br(258, 518, 46, 28);
 pub(super) const R_REM_WINDOW: BoxRect = br(328, 518, 96, 28);
 pub(super) const R_REM_AT: BoxRect = br(240, 518, 184, 28);
+pub(super) const R_REM_AT_DAILY: BoxRect = br(240, 518, 72, 28);
+pub(super) const R_REM_DAYS: BoxRect = br(318, 518, 106, 28);
 pub(super) const R_INST_LIST: BoxRect = br(30, 596, 394, 88);
 pub(super) const R_CAT_NAME: BoxRect = br(74, 692, 350, 28);
 pub(super) const R_MOD_LIST: BoxRect = br(562, 42, 332, 312);
 
-pub(super) const INPUT_FRAMES: [(i32, BoxRect); 13] = [
+pub(super) const INPUT_FRAMES: [(i32, BoxRect); 14] = [
     (ID_LLM_MODEL, R_MODEL),
     (ID_LLM_BASE_URL, R_BASE_URL),
     (ID_LLM_KEY, R_KEY),
@@ -119,14 +124,34 @@ pub(super) const INPUT_FRAMES: [(i32, BoxRect); 13] = [
     (ID_REM_EVERY, R_REM_EVERY),
     (ID_REM_WINDOW, R_REM_WINDOW),
     (ID_REM_AT, R_REM_AT),
+    (ID_REM_DAYS, R_REM_DAYS),
     (ID_INST_LIST, R_INST_LIST),
     (ID_CAT_NAME, R_CAT_NAME),
     (ID_MOD_LIST, R_MOD_LIST),
 ];
 
+/// 根据当前提醒模式返回 `ID_REM_AT` 的逻辑外框（每天模式让位给 `ID_REM_DAYS`）。
+pub(super) const fn rem_at_frame(rem_mode: usize) -> BoxRect {
+    if rem_mode == 1 {
+        R_REM_AT_DAILY
+    } else {
+        R_REM_AT
+    }
+}
+
+/// 返回给定输入框在当前提醒模式下的逻辑外框。
+pub(super) const fn input_frame_for_mode(id: i32, default: BoxRect, rem_mode: usize) -> BoxRect {
+    if id == ID_REM_AT {
+        rem_at_frame(rem_mode)
+    } else {
+        default
+    }
+}
+
 pub(super) fn visible_input_frame(id: i32, rem_mode: usize) -> bool {
     match id {
         ID_REM_AT => rem_mode != 0,
+        ID_REM_DAYS => rem_mode == 1,
         ID_REM_EVERY | ID_REM_WINDOW => rem_mode == 0,
         _ => true,
     }
@@ -171,8 +196,10 @@ const LAYOUT_TABLE: &[(i32, BoxRect, FontSlot)] = &[
     (ID_DATA_DIR_CHANGE, br(434, 324, 84, 28), FontSlot::Body),
     (ID_DATA_DIR_HINT, br(30, 355, 488, 18), FontSlot::Caption),
     (ID_SEC_REM, br(22, 388, 120, 18), FontSlot::Section),
+    (ID_REM_PRUNE, R_REM_PRUNE, FontSlot::Body),
     (ID_REM_LIST, R_REM_LIST.list_inner(), FontSlot::Body),
-    (ID_REM_DEL, br(434, 418, 84, 28), FontSlot::Body),
+    (ID_REM_DEL, R_REM_DEL, FontSlot::Body),
+    (ID_REM_TOGGLE, R_REM_TOGGLE, FontSlot::Body),
     (ID_REM_MODE, br(30, 484, 240, 26), FontSlot::Segmented),
     (ID_REM_HINT, R_REM_HINT, FontSlot::Caption),
     (ID_REM_TEXT, R_REM_TEXT.edit_inner(), FontSlot::Body),
@@ -181,6 +208,7 @@ const LAYOUT_TABLE: &[(i32, BoxRect, FontSlot)] = &[
     (ID_UNIT_MIN, br(308, 523, 16, 18), FontSlot::Body),
     (ID_REM_WINDOW, R_REM_WINDOW.edit_inner(), FontSlot::Body),
     (ID_REM_AT, R_REM_AT.edit_inner(), FontSlot::Body),
+    (ID_REM_DAYS, R_REM_DAYS.edit_inner(), FontSlot::Body),
     (ID_REM_ADD, br(434, 518, 84, 28), FontSlot::Body),
     (ID_SEC_INST, br(22, 566, 120, 18), FontSlot::Section),
     (ID_INST_LIST, R_INST_LIST.list_inner(), FontSlot::Body),
@@ -335,9 +363,14 @@ impl Builder {
     }
 }
 
-/// 在 `WM_DPICHANGED` 时按新 DPI 重排全部子控件并切换字体，保留所有已输入内容与选项。
-pub(super) unsafe fn apply_layout(hwnd: HWND, dpi: i32, fonts: FontHandles) {
-    for &(id, r, slot) in LAYOUT_TABLE {
+/// 在 `WM_DPICHANGED` 时按新 DPI 与当前提醒模式重排全部子控件并切换字体，保留所有已输入内容与选项。
+pub(super) unsafe fn apply_layout(hwnd: HWND, dpi: i32, fonts: FontHandles, rem_mode: usize) {
+    for &(id, base_r, slot) in LAYOUT_TABLE {
+        let r = if id == ID_REM_AT {
+            rem_at_frame(rem_mode).edit_inner()
+        } else {
+            base_r
+        };
         let Ok(ctrl) = (unsafe { GetDlgItem(Some(hwnd), id) }) else {
             continue;
         };
@@ -375,6 +408,7 @@ mod tests {
             ID_DATA_DIR_OPEN,
             ID_DATA_DIR_CHANGE,
             ID_REM_DEL,
+            ID_REM_TOGGLE,
             ID_REM_MODE,
             ID_REM_ADD,
             ID_INST_NEW,
@@ -395,12 +429,12 @@ mod tests {
                 "设置面板卡片控件 {id} 必须落在分组卡片内"
             );
         }
-        for id in [ID_CANCEL, ID_SAVE] {
+        for id in [ID_REM_PRUNE, ID_CANCEL, ID_SAVE] {
             let (_, r, _) = LAYOUT_TABLE.iter().find(|(cid, _, _)| *cid == id).unwrap();
             assert_eq!(
                 SurfaceRole::for_rect(r.x as f32, r.y as f32, r.w as f32, r.h as f32, &CARDS),
                 SurfaceRole::Window,
-                "设置面板底栏按钮 {id} 必须落在窗口底板上"
+                "设置面板窗口底板按钮 {id} 必须落在窗口底板上"
             );
         }
     }
@@ -409,39 +443,74 @@ mod tests {
         a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
     }
 
-    #[test]
-    fn reminder_hint_fits_card_and_avoids_overlaps() {
-        let rem_card = CARDS[2].rect;
-        let (_, hint, _) = LAYOUT_TABLE
-            .iter()
-            .find(|(cid, _, _)| *cid == ID_REM_HINT)
-            .expect("LAYOUT_TABLE 缺少 ID_REM_HINT");
-        assert_eq!((hint.x, hint.y, hint.w, hint.h), (278, 488, 240, 18));
-        assert!(hint.x as f32 >= rem_card.x);
-        assert!((hint.x + hint.w) as f32 <= rem_card.right());
-        assert!(hint.y as f32 >= rem_card.y);
-        assert!((hint.y + hint.h) as f32 <= rem_card.bottom());
-        assert_eq!(
-            SurfaceRole::for_rect(
-                hint.x as f32,
-                hint.y as f32,
-                hint.w as f32,
-                hint.h as f32,
-                &CARDS
-            ),
-            SurfaceRole::Card
-        );
-        for &(id, r, _) in LAYOUT_TABLE {
-            if id == ID_REM_HINT {
-                continue;
-            }
-            assert!(!rects_overlap(*hint, r), "ID_REM_HINT 与控件 {id} 重叠");
+    fn visible_in_mode(id: i32, rem_mode: usize) -> bool {
+        match id {
+            ID_UNIT_EVERY | ID_UNIT_MIN => rem_mode == 0,
+            _ => visible_input_frame(id, rem_mode),
         }
-        for &(id, r) in &INPUT_FRAMES {
-            assert!(
-                !rects_overlap(*hint, r),
-                "ID_REM_HINT 与输入框外框 {id} 重叠"
+    }
+
+    #[test]
+    fn reminder_controls_fit_surfaces_and_avoid_overlaps() {
+        let rem_card = CARDS[2].rect;
+        for id in [ID_REM_HINT, ID_REM_TOGGLE, ID_REM_DEL] {
+            let (_, r, _) = LAYOUT_TABLE.iter().find(|(cid, _, _)| *cid == id).unwrap();
+            assert!(r.x as f32 >= rem_card.x && (r.x + r.w) as f32 <= rem_card.right());
+            assert!(r.y as f32 >= rem_card.y && (r.y + r.h) as f32 <= rem_card.bottom());
+        }
+        let (_, prune, _) = LAYOUT_TABLE
+            .iter()
+            .find(|(cid, _, _)| *cid == ID_REM_PRUNE)
+            .unwrap();
+        assert_eq!((prune.x, prune.y, prune.w, prune.h), (426, 381, 92, 24));
+        for card in &CARDS {
+            let cr = br(
+                card.rect.x as i32,
+                card.rect.y as i32,
+                card.rect.w as i32,
+                card.rect.h as i32,
             );
+            assert!(!rects_overlap(*prune, cr), "ID_REM_PRUNE 不得侵入分组卡片");
+        }
+        for rem_mode in 0..=2 {
+            let visible_layout: Vec<(i32, BoxRect)> = LAYOUT_TABLE
+                .iter()
+                .filter(|&&(id, _, _)| visible_in_mode(id, rem_mode))
+                .map(|&(id, r, _)| {
+                    let r = if id == ID_REM_AT {
+                        rem_at_frame(rem_mode).edit_inner()
+                    } else {
+                        r
+                    };
+                    (id, r)
+                })
+                .collect();
+            let visible_frames: Vec<(i32, BoxRect)> = INPUT_FRAMES
+                .iter()
+                .filter(|&&(id, _)| visible_input_frame(id, rem_mode))
+                .map(|&(id, r)| (id, input_frame_for_mode(id, r, rem_mode)))
+                .collect();
+            for target in [ID_REM_HINT, ID_REM_TOGGLE, ID_REM_PRUNE, ID_REM_DAYS] {
+                let Some(&(_, tr)) = visible_layout.iter().find(|&&(id, _)| id == target) else {
+                    continue;
+                };
+                for &(id, r) in &visible_layout {
+                    if id != target {
+                        assert!(
+                            !rects_overlap(tr, r),
+                            "mode={rem_mode}: 控件 {target} 与 {id} 重叠"
+                        );
+                    }
+                }
+                for &(id, r) in &visible_frames {
+                    if id != target {
+                        assert!(
+                            !rects_overlap(tr, r),
+                            "mode={rem_mode}: 控件 {target} 与外框 {id} 重叠"
+                        );
+                    }
+                }
+            }
         }
     }
 }

@@ -82,6 +82,8 @@ pub(super) unsafe fn handle_save(hwnd: HWND) {
             data_dir,
             add_reminders,
             remove_reminder_ids: std::mem::take(&mut state.remove_reminder_ids),
+            set_reminder_enabled: std::mem::take(&mut state.set_reminder_enabled),
+            prune_done_reminders: state.prune_done_reminders,
             start_new_instance: state.start_new_instance,
             stop_instance_ids: std::mem::take(&mut state.stop_instance_ids),
         });
