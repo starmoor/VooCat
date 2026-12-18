@@ -17,6 +17,10 @@ pub(super) const FLAG_UTF8: u16 = 0x0800;
 pub(super) const FLAG_ENCRYPTED: u16 = 0x0001;
 pub(super) const METHOD_STORE: u16 = 0;
 pub(super) const METHOD_DEFLATE: u16 = 8;
+/// APPNOTE Info-ZIP Unicode Path Extra Field 的头部标识（小端）。
+const EXTRA_UNICODE_PATH: u16 = 0x7075;
+/// Info-ZIP Unicode Path Extra Field 规范版本号。
+const UNICODE_PATH_VERSION: u8 = 1;
 
 fn zip_u32(n: usize) -> Result<u32> {
     u32::try_from(n)
@@ -240,14 +244,14 @@ pub(super) fn read_entries(bytes: &[u8], limits: PackLimits) -> Result<Vec<Entry
         let name_end = name_at
             .checked_add(name_len as usize)
             .ok_or_else(bad_entry)?;
-        let next = name_end
+        let extra_end = name_end
             .checked_add(extra_len as usize)
-            .and_then(|n| n.checked_add(comment_len as usize))
+            .ok_or_else(bad_entry)?;
+        let next = extra_end
+            .checked_add(comment_len as usize)
             .filter(|&n| n <= central.len())
             .ok_or_else(bad_entry)?;
-        let name = std::str::from_utf8(&central[name_at..name_end])
-            .map_err(|_| PackError::Archive("压缩包里的文件名不是 UTF-8".into()))?
-            .to_string();
+        let name = decode_entry_name(&central[name_at..name_end], &central[name_end..extra_end])?;
         if flags & FLAG_ENCRYPTED != 0 {
             return Err(simple("是加密的"));
         }
@@ -301,6 +305,47 @@ pub(super) fn read_entries(bytes: &[u8], limits: PackLimits) -> Result<Vec<Entry
         });
     }
     Ok(out)
+}
+
+/// 解码中央目录文件名：优先按 UTF-8 解析；失败时回退解析 Info-ZIP `0x7075` Unicode 路径扩展字段。
+/// 解码结果仍会交回 `pack::unpack` 执行 `separators` 与 `check_name` 路径安全门禁。
+fn decode_entry_name(raw_name: &[u8], extra: &[u8]) -> Result<String> {
+    if let Ok(name) = std::str::from_utf8(raw_name) {
+        return Ok(name.to_string());
+    }
+    if let Some(name) = parse_unicode_path(raw_name, extra) {
+        return Ok(name);
+    }
+    Err(PackError::Archive(
+        "压缩包里的文件名不是 UTF-8（且未找到有效的 0x7075 Unicode 路径扩展字段），请改用 UTF-8 文件名重新压缩或使用 `voocat mod export` 打包".into(),
+    ))
+}
+
+fn parse_unicode_path(raw_name: &[u8], extra: &[u8]) -> Option<String> {
+    let raw_crc = crc32(raw_name);
+    let mut pos = 0usize;
+    while let Some(header_end) = pos.checked_add(4) {
+        if header_end > extra.len() {
+            break;
+        }
+        let header_id = get16(extra, pos)?;
+        let data_size = get16(extra, pos + 2)? as usize;
+        let data_end = header_end.checked_add(data_size)?;
+        if data_end > extra.len() {
+            break;
+        }
+        if header_id == EXTRA_UNICODE_PATH {
+            let data = &extra[header_end..data_end];
+            if data.len() >= 5
+                && data[0] == UNICODE_PATH_VERSION
+                && u32::from_le_bytes([data[1], data[2], data[3], data[4]]) == raw_crc
+            {
+                return std::str::from_utf8(&data[5..]).ok().map(str::to_string);
+            }
+        }
+        pos = data_end;
+    }
+    None
 }
 
 /// 解开一个条目的数据并核对校验和。
