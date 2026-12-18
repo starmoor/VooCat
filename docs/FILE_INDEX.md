@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 195 | 42649 | `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 210 | 48149 | `lib.rs` |
+| `voocat` | `crates/voocat/src/` | 199 | 42683 | `main.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 215 | 48199 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 15 | 3041 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 49 | 10175 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 17 | 2885 | `lib.rs` |
-| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 95 | 18886 | `lib.rs` |
-| `whisker-render` | `crates/whisker-render/src/` | 66 | 14690 | `lib.rs` |
+| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 97 | 18897 | `lib.rs` |
+| `whisker-render` | `crates/whisker-render/src/` | 67 | 14695 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 15 | 3499 | `main.rs` |
-| **合计** | - | **662** | **143974** | - |
+| **合计** | - | **674** | **144074** | - |
 
 ## 源码索引
 
-### voocat（195 个文件，42649 行）
+### voocat（199 个文件，42683 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -59,7 +59,8 @@
 | `commands/mods/tests.rs` | `voocat mod` 与 `sim-tool` 命令的格式化、参数校验及脚手架单元测试。 | 186 |
 | `commands/mods_smoke.rs` | `mod check --smoke` 离线冒烟测试引擎：在隔离沙箱中加载目标 mod 并依次触发常见 speech、signal 与定时器回调。 | 264 |
 | `commands/mods_smoke/stage.rs` | 离线冒烟测试的临时隔离目录复制（含文件数/体积上限）与脱敏模拟快照。 | 118 |
-| `commands/mods_smoke/tests.rs` | `mods_smoke` 离线冒烟引擎的单元测试（正常 mod、抛错熔断、越权拦截与死循环预算保护）。 | 378 |
+| `commands/mods_smoke/tests.rs` | `mods_smoke` 离线冒烟引擎的单元测试（正常 mod、抛错熔断、越权拦截与死循环预算保护）。 | 178 |
+| `commands/mods_smoke/tests/sprites.rs` | `mods_smoke` 官方示例全量冒烟、序列帧损坏拦截与检查输出描述单元测试。 | 206 |
 | `commands/pack.rs` | mod 包的导入与导出：把别人发来的 zip 装进 mods 目录，把装着的 mod 打成 zip 发给别人。 | 242 |
 | `commands/pack/cli.rs` | mod 包导出落盘、运行中实例重载通知以及 `voocat mod import` / `export` 命令行入口。 | 205 |
 | `commands/pack/tests.rs` | mod 导入导出命令的单元测试，覆盖并发锁、回滚、覆盖与通知归类。 | 287 |
@@ -124,7 +125,8 @@
 | `runtime/brain/trace/tests.rs` | 大模型日志格式化与凭据脱敏单元测试。 | 96 |
 | `runtime/brain/worker.rs` | 大脑双泳道后台工作线程（聊天与反应）启动、存活守卫与测试用离线假实现。 | 226 |
 | `runtime/context.rs` | 提示词：把猫的身份、现状与刚发生的事整理成给大模型的话。只做文字，不发请求。 | 352 |
-| `runtime/context/tests.rs` | 提示词拼装、人设读取与窗口标题隐私边界单元测试。 | 370 |
+| `runtime/context/tests.rs` | 提示词拼装、人设读取与窗口标题隐私边界单元测试。 | 171 |
+| `runtime/context/tests/prompt_sections.rs` | 系统提示词中的 mod 人设补充、记忆分级预算与提醒摘要注入单元测试。 | 204 |
 | `runtime/control.rs` | 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。 | 176 |
 | `runtime/control/capture.rs` | 控制通道的截图与窗口抓帧命令（`shot`/`frame`）及矩形裁剪辅助函数。 | 82 |
 | `runtime/control/handle.rs` | 控制指令派发与事件投递：将解析后的 `Control` 分发给 `App` 各子系统并返回 JSON 回复。 | 223 |
@@ -142,7 +144,8 @@
 | `runtime/driver/brain_io/tool_tests/reminders.rs` | 大模型定时提醒工具（set_reminder / list_reminders / cancel_reminder）参数校验与落盘单测。 | 325 |
 | `runtime/driver/brain_io/tools.rs` | 大模型与 mod 共用的内置工具分派、工具兜底话术与后台线程收尾（提醒类工具见 `reminders` 子模块）。 | 257 |
 | `runtime/driver/brain_io/tools/reminders.rs` | 大模型定时提醒工具（set_reminder / list_reminders / cancel_reminder）与绝对时间点解析。 | 278 |
-| `runtime/driver/brain_io_tests.rs` | 运行时大模型回包处理、快捷聊天门控与日志脱敏单元测试。 | 378 |
+| `runtime/driver/brain_io_tests.rs` | 运行时大模型回包处理、快捷聊天门控与日志脱敏单元测试。 | 146 |
+| `runtime/driver/brain_io_tests/gates_and_usage.rs` | 大模型回包脱敏、隐私/离场门控与 token 用量落盘单元测试。 | 243 |
 | `runtime/driver/debug.rs` | 运行时调试面板的快照组装、4Hz 推送与双向编辑/动作触发轮询。 | 345 |
 | `runtime/driver/debug/cli.rs` | 调试窗口常用 CLI 快捷命令派发：内存态指令复用 `control::handle`，外部/IO 指令在后台线程异步执行。 | 313 |
 | `runtime/driver/debug/cli/process.rs` | 调试窗口 CLI 快捷命令标签映射、外部子命令参数构造与子进程执行辅助。 | 172 |
@@ -210,7 +213,8 @@
 | `runtime/worker/tests.rs` | 后台工作线程队列、慢网探活隔离与提醒落盘清理的单元测试。 | 237 |
 | `settings.rs` | 应用设置持久化与设置面板变更应用：`<数据根>/config/settings.toml`。 | 341 |
 | `settings/instances.rs` | 设置面板多实例管理辅助：实例猫名读写、目录清理与异步停止/删除。 | 136 |
-| `settings/mods.rs` | 设置面板 Mod 加载列表的读取、启用/禁用、重载校验、安全卸载与 `.zip` 导入辅助。 | 372 |
+| `settings/mods.rs` | 设置面板 Mod 加载列表的读取、启用/禁用、重载校验、安全卸载与 `.zip` 导入辅助。 | 260 |
+| `settings/mods/action.rs` | 设置面板 Mod 动作分发与运行时错误缓存清理实现。 | 124 |
 | `settings/tests.rs` | 应用设置持久化、默认值回退、损坏隔离与 `apply_patch` 提醒启停/清理单元测试。 | 290 |
 | `settings/tests/extras.rs` | 设置模块扩展单元测试：多模式提醒、阴影样式往返与按实例猫名读写。 | 152 |
 | `settings/tests/mods.rs` | 设置面板 Mod 列表、安全卸载、`.zip` 导入冲突处理与 Token 用量映射单元测试。 | 360 |
@@ -221,7 +225,7 @@
 | `usage_summary.rs` | 每日使用回顾小结：按类目聚合焦点时段、产出克制自然的猫味规则小结，并提供脱敏后的 LLM 事实摘要。 | 343 |
 | `usage_summary/tests.rs` | 每日使用回顾小结与隐私脱敏单元测试。 | 158 |
 
-### whisker-core（210 个文件，48149 行）
+### whisker-core（215 个文件，48199 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -272,8 +276,9 @@
 | `behavior/micro_tests/poses_and_walk.rs` | 微动作数值健壮性（INV-A10）、梦中踢腿 IK、镜像视线符号与亚像素行走回归测试。 | 285 |
 | `behavior/modulate.rs` | 性格（`Personality`）、动态活泼度与数值（`Needs`）对行为及微动作权重的温和调制函数。 | 330 |
 | `behavior/modulate/circadian.rs` | 昼夜节律时段与腺苷睡眠压力曲线调制函数。 | 189 |
-| `behavior/obstacle.rs` | 地面行走/追逐的窗口障碍避让、路由查询构造与免打扰模式切换处理。 | 372 |
+| `behavior/obstacle.rs` | 地面行走/追逐的窗口障碍避让、路由查询构造与免打扰模式切换处理。 | 221 |
 | `behavior/obstacle/control.rs` | 地面行为的免打扰中断、调试菜单定向行走与窗缘跳离控制。 | 145 |
+| `behavior/obstacle/query.rs` | 障碍避让的路由查询构造、多跳规划单槽缓存与地面追逐水平夹紧。 | 173 |
 | `behavior/pass.rs` | 遇高窗穿行实验模式：定义穿行/遮挡样式枚举与地面窗后穿行几何规划辅助。 | 267 |
 | `behavior/pass/runtime.rs` | 地面窗后穿行与遮挡停驻的运行时查询、复核、启动、取消与截止时长延长。 | 342 |
 | `behavior/peek.rs` | 窗后与屏幕边缘探头动作：定义探头几何规划、自主概率抽样与状态进入准备。 | 310 |
@@ -325,7 +330,8 @@
 | `mind/tests/reminders/modes.rs` | 心思的每天/单次/星期过滤与稍后提醒（snooze）调度模式单元测试。 | 288 |
 | `onboard.rs` | 首次开箱五幕状态机：纯内核逻辑，无 OS 依赖，按单调时钟确定性推进。 | 289 |
 | `onboard/flee.rs` | 第二幕惊逃与追逐物理状态机：真猫蓄力 → 贴地加速狂奔与急刹滑停 + 限速抛物线躲避弹跳与落地缓冲（全腾空统一 `FALL_G` 重力积分）。 | 239 |
-| `onboard/flee/motion.rs` | 第二幕惊逃的运动子阶段定义、抛物线重力积分与贴地奔跑/急刹/落地缓冲推进。 | 374 |
+| `onboard/flee/motion.rs` | 第二幕惊逃的运动子阶段定义、抛物线重力积分与姿态只读采样视图。 | 194 |
+| `onboard/flee/motion/step.rs` | 第二幕惊逃各运动子阶段（蓄力、奔跑、急刹、跳跃与落地缓冲）的逐帧积分推进。 | 193 |
 | `onboard/flee_tests.rs` | 开箱第二幕「惊逃乱窜」真实猫物理不变量单元测试（速度上限、蓄力/奔跑/急刹/弹跳/落地阶段与零空中阴影）。 | 255 |
 | `onboard/input.rs` | 首次开箱的外部输入分发：便签随机与编辑、铭牌刻字与确认、大模型探活呼叫结果、跳过与跳幕。 | 196 |
 | `onboard/layout.rs` | 首次开箱的纸箱落点与逃跑角落定位。 | 53 |
@@ -335,7 +341,8 @@
 | `onboard/pose.rs` | 首次开箱各幕的猫体姿态合成与道具视觉状态计算。 | 281 |
 | `onboard/pose/flee_pose.rs` | 开箱第二幕（惊慌逃跑）各运动子阶段的猫体姿态合成。 | 205 |
 | `onboard/tests.rs` | 首次开箱五幕状态机的单元测试，覆盖流程流转、追逐安抚、暂停、重播与跳过。 | 360 |
-| `onboard/tests/package_and_nameplate.rs` | 开箱包裹点击与超时自开、名牌光标闪烁与刻字擦除音效单元测试。 | 377 |
+| `onboard/tests/package_and_nameplate.rs` | 开箱包裹点击与超时自开、名牌光标闪烁与刻字擦除音效单元测试。 | 181 |
+| `onboard/tests/package_and_nameplate/nameplate.rs` | 名牌刻字擦除动画音效、直入定位与工作区左右边缘钳制回归测试。 | 200 |
 | `onboard/tests/package_and_nameplate/shipping_note.rs` | 开箱第一幕猫星寄出便签的手动编辑、随机换一张与越界夹紧单元测试。 | 197 |
 | `onboard/tick.rs` | 开箱五幕状态机的单调时钟步进与位置线性插值。 | 204 |
 | `onboard/types.rs` | 首次开箱五幕状态机的公开枚举、输入事件、视觉快照与步骤输出类型。 | 199 |
@@ -364,8 +371,9 @@
 | `rig/tests.rs` | 2D 骨骼 IK 与 `RigBlender` 弹簧融合的单元测试。 | 240 |
 | `rig/types.rs` | 2D 猫骨骼类型定义（`LegRig`、`RigPose`）与坐标/状态查询辅助方法。 | 142 |
 | `sound.rs` | 声音系统内核契约与防吵闹门控：纯语义音效提示枚举 `SoundCue` 与零依赖确定性 `SoundGate`。 | 320 |
-| `stage_prop.rs` | 统一互动舞台道具契约：定义道具种类、三层渲染锚点、生命周期阶段与借用/打断退场状态机。 | 374 |
+| `stage_prop.rs` | 统一互动舞台道具契约：定义道具种类、三层渲染锚点、生命周期阶段与借用/打断退场状态机。 | 217 |
 | `stage_prop/sample.rs` | 互动扩展舞台道具（饭碗、水碗、毛线球、猫抓板）的真实猫写生姿态与驱动参数采样。 | 132 |
+| `stage_prop/state.rs` | 舞台道具生命周期推进状态机：管理借用入场、稳态驱动、打断退场与切换衔接。 | 162 |
 | `stage_prop/tests.rs` | 舞台道具生命周期状态机与互动扩展道具写生姿态采样单元测试。 | 79 |
 | `stats.rs` | 数值模型：饥饿、口渴、疲劳、肥胖、开心、健康、肌肉量七个变量，按小时速率积分，变量之间互相牵制。 | 325 |
 | `stats/action.rs` | 宠物的互动动作枚举、菜单标签映射与单次/批量数值增量应用。 | 104 |
@@ -429,7 +437,8 @@
 | `world/tests/terrain_jump_edge/gates_and_restore.rs` | 快通道恢复、单调时钟护栏、主动下跳、斜向扫掠、自主跳跃门控与存档地面线对齐回归测试。 | 305 |
 | `world/tests/terrain_review.rs` | Part 6 全体审查回归测试：宽限期行走冻结、下落缓冲复位、初始/开箱支撑校准、边界助跑与隐私菜单静音。 | 288 |
 | `world/tests/terrain_review/sway.rs` | 随窗平移稳身脉冲回归测试：朝向反向倾身、DPI 归一化衰减与睡姿/捂眼/失撑清零。 | 250 |
-| `world/tests/window_core.rs` | `World` 窗口多屏夹取、点击穿透、拖拽、帧间隔、朝向与菜单退出核心单元测试。 | 377 |
+| `world/tests/window_core.rs` | `World` 窗口多屏夹取、点击穿透、拖拽、帧间隔、朝向与菜单退出核心单元测试。 | 174 |
+| `world/tests/window_core/timing_and_facing.rs` | `World` 帧间隔、唤醒上限、朝向随光标/行走保持与菜单退出单元测试。 | 209 |
 | `world/tests/window_obstacle.rs` | 免打扰模式、地面窗口避障起跳、跳跃落点注视与窗顶轻落特效的集成测试。 | 343 |
 | `world/tests/window_obstacle/peek_edge.rs` | 回窝遇窗入睡、窗顶边缘定向跳离与窗后探头遮挡集成测试。 | 261 |
 | `world/tests/window_pass.rs` | 窗顶地形关闭放行与遇高窗穿行实验模式（阻挡、窗前过、窗后隐藏、窗后阴影）的集成测试。 | 306 |
@@ -540,7 +549,7 @@
 | `sound/foley.rs` | 轻柔 Foley 拟物音与提醒风铃合成（触键、纸箱摩擦、铭牌刻字/退格与双音风铃）。 | 117 |
 | `surface.rs` | Surface：宠物窗口的抽象。运行时只认这个 trait，Windows 与 macOS 各自实现。 | 104 |
 
-### whisker-platform-win（95 个文件，18886 行）
+### whisker-platform-win（97 个文件，18897 行）
 
 > 路径前缀：`crates/whisker-platform-win/src/`
 
@@ -620,7 +629,9 @@
 | `ui/fonts/registry.rs` | Windows 字体注册表扫描、系统字体目录规范化校验与族名匹配打分辅助。 | 310 |
 | `ui/fonts/registry/gdi.rs` | GDI 已安装字体族名枚举、族名匹配与新增注册字面择优逻辑。 | 99 |
 | `ui/fonts/registry/tests.rs` | 字体注册表匹配打分、扩展名过滤与新增字面择优单元测试。 | 62 |
-| `ui/menu.rs` | macOS 15 风格自绘分层弹出菜单：替代复古 `TrackPopupMenuEx`，支持 Per-Monitor DPI、悬停胶囊与键盘导航。 | 371 |
+| `ui/menu.rs` | macOS 15 风格自绘分层弹出菜单：替代复古 `TrackPopupMenuEx`，支持 Per-Monitor DPI、悬停胶囊与键盘导航。 | 297 |
+| `ui/menu/guard.rs` | 弹出菜单生命周期守卫：退出消息循环时成对释放捕获、窗口、DIB 资源并恢复前景焦点。 | 56 |
+| `ui/menu/tests.rs` | 自绘弹出菜单字体读取重入安全性与渲染单元测试。 | 29 |
 | `ui/menu/wndproc.rs` | 自绘分层弹出菜单窗口过程：处理鼠标悬停点击、键盘导航、失焦收起与系统主题热切。 | 149 |
 | `ui/model_picker.rs` | 可滚动的模型候选下拉弹窗：供呼叫喵星与设置面板复用，支持长列表滚轮/滚动条、键盘确认与深浅主题。 | 290 |
 | `ui/model_picker/wndproc.rs` | 模型候选下拉弹窗与内嵌列表框的 Win32 窗口过程及子类化回调。 | 158 |
@@ -642,7 +653,7 @@
 | `window/sensors.rs` | 宠物窗口全局输入钩子、前台窗口监听与会话通知的线程本地生命周期管理。 | 74 |
 | `window/surface.rs` | 宠物窗口的 Win32 窗口类注册、DIB 位图创建与 `Surface` trait 实现。 | 115 |
 
-### whisker-render（66 个文件，14690 行）
+### whisker-render（67 个文件，14695 行）
 
 > 路径前缀：`crates/whisker-render/src/`
 
@@ -668,8 +679,9 @@
 | `cat/expression_tests.rs` | 连续眉眼通道（`brow_press` / `brow_tilt` / `lower_lid`）渲染与零回归测试。 | 140 |
 | `cat/fx.rs` | 默认猫的地面扬尘、项圈、晕眩漩涡眼/星环与连续张嘴绘制。 | 336 |
 | `cat/fx/mouth.rs` | 默认猫连续张嘴与卷舌绘制：柔和猫唇上沿、口腔、小虎牙与大哈欠卷舌。 | 167 |
-| `cat/head.rs` | 默认猫的头部轮廓、双耳、捂眼肉垫、抹脸前爪与睡着符号绘制。 | 371 |
+| `cat/head.rs` | 默认猫的头部轮廓、双耳、捂眼肉垫、抹脸前爪与睡着符号绘制。 | 226 |
 | `cat/head/face.rs` | 默认猫的面部五官与表情绘制：三层猫眼、鼻头、情绪嘴型、粉色小舌头、腮红与胡须。 | 369 |
+| `cat/head/paws.rs` | 默认猫的捂眼双前爪与坐姿抹脸舔爪前臂绘制。 | 150 |
 | `cat/panic.rs` | 惊恐炸毛剪影的背/腹/头顶毛刺、狂奔风火轮残影与惊呼面部特效绘制。 | 274 |
 | `cat/sanitize.rs` | 骨骼姿态有限值与合理区间收拢，防止非有限值或越界参数污染绘制路径。 | 85 |
 | `cat/tests.rs` | 默认猫画法的单元测试。 | 6 |
