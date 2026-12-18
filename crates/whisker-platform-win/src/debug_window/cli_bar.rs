@@ -72,6 +72,8 @@ const MICRO_IDS: [&str; 11] = [
 ];
 
 const R_SAY_EDIT: LRect = LRect::new(20, 795, 140, 22);
+const R_SAY_KIND_COMBO: LRect = LRect::new(164, 795, 70, 22);
+const R_MICRO_COMBO: LRect = LRect::new(314, 795, 126, 22);
 const R_INST_EDIT: LRect = LRect::new(528, 795, 114, 22);
 const R_REPLAY_EDIT: LRect = LRect::new(78, 823, 636, 22);
 
@@ -197,7 +199,7 @@ pub(super) unsafe fn build_cli_bar(
             "COMBOBOX",
             "",
             CBS_DROPDOWNLIST as u32 | WS_TABSTOP.0 | WS_VSCROLL.0,
-            LRect::new(164, 795, 70, 120),
+            R_SAY_KIND_COMBO.with_height(120),
             ID_CLI_SAY_KIND_COMBO,
         );
         for &(label, _) in &SAY_KINDS {
@@ -227,7 +229,7 @@ pub(super) unsafe fn build_cli_bar(
             "COMBOBOX",
             "",
             CBS_DROPDOWNLIST as u32 | WS_TABSTOP.0 | WS_VSCROLL.0,
-            LRect::new(314, 795, 126, 180),
+            R_MICRO_COMBO.with_height(180),
             ID_CLI_MICRO_COMBO,
         );
         for micro in MICRO_IDS {
@@ -369,20 +371,24 @@ pub(super) unsafe fn handle_click(id: i32) -> bool {
                 DebugCliCommand::InstanceStop { id: inst_id }
             }
             ID_CLI_REPLAY_BROWSE => {
-                let target = DEBUG_WIN
-                    .try_with(|slot| {
-                        let g = slot.try_borrow().ok()?;
-                        let w = g.as_ref()?;
-                        Some((w.hwnd, w.ctrls.cli_replay_edit))
-                    })
+                let owner = DEBUG_WIN
+                    .try_with(|slot| slot.try_borrow().ok()?.as_ref().map(|w| w.hwnd))
                     .ok()
                     .flatten();
-                let Some((owner, _)) = target else {
+                let Some(owner) = owner else {
                     return true;
                 };
                 // SAFETY: 已释放 DEBUG_WIN 借用，模态文件选择框可安全重入消息循环。
                 if let Some(picked) = unsafe {
-                    file_dialog::pick_open_file(owner, "选择录制回放文件（.ndjson）", "ndjson")
+                    file_dialog::pick_open_file(
+                        owner,
+                        "选择录制回放文件（.ndjson）",
+                        "ndjson",
+                        &[
+                            ("录制回放文件 (*.ndjson)", "*.ndjson"),
+                            ("所有文件 (*.*)", "*.*"),
+                        ],
+                    )
                 } {
                     if !file_dialog::has_extension(&picked, "ndjson") {
                         let (m, t) = (
@@ -448,6 +454,51 @@ mod tests {
             assert!(e.w > 0 && e.h > 0, "输入框 {eid} 宽高必须为正");
             for &(la, a) in &CLI_BUTTON_RECTS {
                 assert!(!overlaps(a, e), "按钮「{la}」与输入框 {eid} 重叠");
+            }
+        }
+    }
+
+    #[test]
+    fn cli_bar_simple_buttons_match_rect_table() {
+        assert_eq!(
+            CLI_BUTTON_RECTS[..SIMPLE_BTNS.len()].len(),
+            SIMPLE_BTNS.len()
+        );
+        for (&(label, x, w), &(r_label, r)) in SIMPLE_BTNS.iter().zip(&CLI_BUTTON_RECTS) {
+            assert_eq!(r_label, label);
+            assert_eq!(r.x, x, "按钮「{label}」x 坐标漂移");
+            assert_eq!(r.y, 766, "按钮「{label}」y 坐标漂移");
+            assert_eq!(r.w, w, "按钮「{label}」宽度漂移");
+            assert_eq!(r.h, 24, "按钮「{label}」高度漂移");
+        }
+    }
+
+    #[test]
+    fn cli_bar_edits_have_unique_ids_and_do_not_overlap() {
+        for (i, &(id_a, a)) in CLI_EDIT_RECTS.iter().enumerate() {
+            for &(id_b, b) in &CLI_EDIT_RECTS[i + 1..] {
+                assert_ne!(id_a, id_b, "输入框控件 ID 重复：{id_a}");
+                assert!(!overlaps(a, b), "输入框 {id_a} 与 {id_b} 重叠");
+            }
+        }
+    }
+
+    #[test]
+    fn cli_bar_combos_are_valid_and_do_not_overlap() {
+        let combos = [
+            ("sim-say 档位", R_SAY_KIND_COMBO),
+            ("sim-micro 动作", R_MICRO_COMBO),
+        ];
+        for (i, &(la, a)) in combos.iter().enumerate() {
+            assert!(a.w > 0 && a.h > 0, "下拉「{la}」宽高必须为正");
+            for &(lb, b) in &combos[i + 1..] {
+                assert!(!overlaps(a, b), "下拉「{la}」与「{lb}」重叠");
+            }
+            for &(btn, r) in &CLI_BUTTON_RECTS {
+                assert!(!overlaps(a, r), "下拉「{la}」与按钮「{btn}」重叠");
+            }
+            for &(eid, r) in &CLI_EDIT_RECTS {
+                assert!(!overlaps(a, r), "下拉「{la}」与输入框 {eid} 重叠");
             }
         }
     }

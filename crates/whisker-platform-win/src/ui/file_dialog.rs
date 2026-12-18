@@ -8,8 +8,8 @@ use windows::Win32::System::Com::{
     CoInitializeEx, CoTaskMemFree, CoUninitialize,
 };
 use windows::Win32::UI::Shell::{
-    FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST, FileOpenDialog, IFileOpenDialog,
-    SIGDN_FILESYSPATH,
+    Common::COMDLG_FILTERSPEC, FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST,
+    FileOpenDialog, IFileOpenDialog, SIGDN_FILESYSPATH,
 };
 use windows::core::PCWSTR;
 
@@ -24,12 +24,33 @@ impl Drop for ComGuard {
     }
 }
 
+/// 裁剪文件过滤项首尾空白并跳过 `label` 或 `pattern` 为空的条目，避免向 Win32 传入空 `PCWSTR`。
+fn normalize_filter_pairs<'a>(filters: &[(&'a str, &'a str)]) -> Vec<(&'a str, &'a str)> {
+    filters
+        .iter()
+        .filter_map(|&(label, pattern)| {
+            let l = label.trim();
+            let p = pattern.trim();
+            (!l.is_empty() && !p.is_empty()).then_some((l, p))
+        })
+        .collect()
+}
+
 /// 打开系统原生单文件选择框并返回选中的文件系统路径（取消或初始化失败返回 `None`）。
 ///
-/// 当前根 `Cargo.toml` 未启用 `Win32_UI_Shell_Common`，不调用 `SetFileTypes`；
-/// 调用方需在返回后配合 [`has_extension`] 校验扩展名。
-pub(crate) unsafe fn pick_open_file(owner: HWND, title: &str, default_ext: &str) -> Option<String> {
-    // SAFETY: 初始化单线程套间并用 `ComGuard` 兜底；COM 接口均在 `_com` 之后声明，按逆序先于 `CoUninitialize` 释放。
+/// 非空 `filters` 会经 `SetFileTypes` 与 `SetFileTypeIndex(1)` 注册为原生过滤下拉；
+/// 因用户仍可切换至「所有文件」选择其他后缀，调用方应在返回后继续配合 [`has_extension`] 校验。
+pub(crate) unsafe fn pick_open_file(
+    owner: HWND,
+    title: &str,
+    default_ext: &str,
+    filters: &[(&str, &str)],
+) -> Option<String> {
+    let wide_pairs: Vec<(Vec<u16>, Vec<u16>)> = normalize_filter_pairs(filters)
+        .into_iter()
+        .map(|(l, p)| (to_wide(l), to_wide(p)))
+        .collect();
+    // SAFETY: 初始化单线程套间并用 `ComGuard` 兜底；COM 接口均在 `_com` 与 `wide_pairs` 之后声明，按逆序先释放。
     unsafe {
         if CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE).is_err() {
             return None;
@@ -43,6 +64,18 @@ pub(crate) unsafe fn pick_open_file(owner: HWND, title: &str, default_ext: &str)
             .ok()?;
         let title_w = to_wide(title);
         let _ = dialog.SetTitle(PCWSTR(title_w.as_ptr()));
+        if !wide_pairs.is_empty() {
+            let specs: Vec<COMDLG_FILTERSPEC> = wide_pairs
+                .iter()
+                .map(|(l, p)| COMDLG_FILTERSPEC {
+                    pszName: PCWSTR(l.as_ptr()),
+                    pszSpec: PCWSTR(p.as_ptr()),
+                })
+                .collect();
+            if dialog.SetFileTypes(&specs).is_ok() {
+                let _ = dialog.SetFileTypeIndex(1);
+            }
+        }
         let ext_clean = default_ext.trim().trim_start_matches('.');
         if !ext_clean.is_empty() {
             let ext_w = to_wide(ext_clean);
@@ -71,7 +104,7 @@ pub(crate) fn has_extension(path: &str, ext: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::has_extension;
+    use super::{has_extension, normalize_filter_pairs};
 
     #[test]
     fn has_extension_matches_case_insensitively_and_rejects_invalid() {
@@ -83,5 +116,22 @@ mod tests {
         assert!(!has_extension("pack.", "zip"));
         assert!(!has_extension("pack.zip", ""));
         assert!(!has_extension("pack.zip", "."));
+    }
+
+    #[test]
+    fn normalize_filter_pairs_trims_and_skips_empty_entries() {
+        assert!(normalize_filter_pairs(&[]).is_empty());
+        let got = normalize_filter_pairs(&[
+            ("Mod 压缩包 (*.zip)", "*.zip"),
+            ("  所有文件 (*.*)  ", "  *.*  "),
+            ("", "*.ndjson"),
+            ("   ", "*.ndjson"),
+            ("空模式", ""),
+            ("空白模式", "   "),
+        ]);
+        assert_eq!(
+            got,
+            vec![("Mod 压缩包 (*.zip)", "*.zip"), ("所有文件 (*.*)", "*.*"),]
+        );
     }
 }

@@ -340,8 +340,14 @@ pub(super) unsafe fn handle_import(hwnd: HWND) {
         return;
     }
     // SAFETY: 未持有 ACTIVE 借用，模态文件选择框可安全重入消息循环。
-    let Some(picked) = (unsafe { pick_open_file(hwnd, "选择 Mod 压缩包（.zip）", "zip") })
-    else {
+    let Some(picked) = (unsafe {
+        pick_open_file(
+            hwnd,
+            "选择 Mod 压缩包（.zip）",
+            "zip",
+            &[("Mod 压缩包 (*.zip)", "*.zip"), ("所有文件 (*.*)", "*.*")],
+        )
+    }) else {
         return;
     };
     if !has_extension(&picked, "zip") {

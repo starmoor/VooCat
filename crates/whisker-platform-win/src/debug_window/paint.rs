@@ -40,6 +40,10 @@ impl LRect {
     pub(super) const fn edit_inner(self) -> Self {
         Self::new(self.x + 4, self.y + 2, self.w - 8, self.h - 4)
     }
+
+    pub(super) const fn with_height(self, h: i32) -> Self {
+        Self { h, ..self }
+    }
 }
 
 pub(super) const LX: i32 = 20;
@@ -282,6 +286,13 @@ mod tests {
                 SurfaceRole::for_rect(r.x as f32, r.y as f32, r.w as f32, r.h as f32, &PANE_CARDS),
                 SurfaceRole::Card,
                 "CLI 快捷按钮「{label}」必须落在 PANE_CARDS 卡片内"
+            );
+        }
+        for &(id, r) in &super::super::cli_bar::CLI_EDIT_RECTS {
+            assert_eq!(
+                SurfaceRole::for_rect(r.x as f32, r.y as f32, r.w as f32, r.h as f32, &PANE_CARDS),
+                SurfaceRole::Card,
+                "CLI 输入框 {id} 必须落在 PANE_CARDS 卡片内"
             );
         }
     }
