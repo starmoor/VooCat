@@ -174,3 +174,23 @@ pub(super) const WHISKER_SPLAY: MicroSpec = MicroSpec {
     speech: None,
     allow_in_quiet: true,
 };
+
+pub(super) const CHIRP_CHATTER: MicroSpec = MicroSpec {
+    id: MicroId::ChirpChatter,
+    group: MicroGroup::Detail,
+    hosts: BehaviorMask::of(Behavior::Watch).union(BehaviorMask::of(Behavior::Idle)),
+    min_host_elapsed_ms: 1400,
+    channels: ChannelMask::HEAD
+        .union(ChannelMask::EARS)
+        .union(ChannelMask::EYES),
+    base_rate_per_sec: 0.035,
+    cooldown_ms: 17_000,
+    envelope: Envelope {
+        attack_ms: 120,
+        hold_ms: 600,
+        release_ms: 180,
+    },
+    blend: BlendMode::Additive,
+    speech: None,
+    allow_in_quiet: true,
+};
