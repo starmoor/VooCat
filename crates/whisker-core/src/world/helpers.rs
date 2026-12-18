@@ -36,6 +36,10 @@ impl World {
 
     pub(super) fn apply_onboard_step(&mut self, step: OnboardStep, now: MonoMs) -> Vec<Effect> {
         let mut effects = Vec::new();
+        if let Some(meta) = step.note_meta {
+            self.breed = meta.breed;
+            self.age_months = crate::stats::sanitize_age(meta.age_months);
+        }
         if let Some(act) = step.entered_act {
             self.apply_onboard_act_affect(act);
         }
@@ -367,5 +371,56 @@ mod helper_tests {
         let a = Rect::new(i32::MIN, i32::MIN, 10, 10);
         let b = Rect::new(i32::MAX - 10, i32::MAX - 10, 10, 10);
         assert_eq!(overlap(a, b), 0);
+    }
+
+    #[test]
+    fn onboard_note_meta_syncs_world_and_skips_replay() {
+        use crate::{
+            onboard::{OnboardAct, OnboardInput},
+            stats::{Breed, MAX_AGE_MONTHS, age_from_seed},
+        };
+        let work = Rect::new(0, 0, 1920, 1040);
+        let mut world = World::new(Point::new(100, 100), Point::new(192, 288), work, 1);
+        world.handle(Event::OnboardStart {
+            act: OnboardAct::Package,
+            replay: false,
+            name: String::new(),
+            now: MonoMs(0),
+        });
+        world.handle(Event::OnboardInput {
+            input: OnboardInput::SetNoteMeta {
+                breed: Breed::Ragdoll,
+                age_months: 999.0,
+            },
+        });
+        assert_eq!(world.breed(), Breed::Ragdoll);
+        assert_eq!(world.age_months(), MAX_AGE_MONTHS);
+
+        world.handle(Event::OnboardInput {
+            input: OnboardInput::ShuffleNote { seed: 7 },
+        });
+        let expected_breed = Breed::from_seed(7);
+        let expected_age = age_from_seed(7);
+        assert_eq!(world.breed(), expected_breed);
+        assert_eq!(world.age_months(), expected_age);
+
+        // 重播模式下修改便签不得覆盖 World 既有品种与月龄。
+        world.handle(Event::OnboardStart {
+            act: OnboardAct::Package,
+            replay: true,
+            name: String::new(),
+            now: MonoMs(100),
+        });
+        world.handle(Event::OnboardInput {
+            input: OnboardInput::SetNoteMeta {
+                breed: Breed::Siamese,
+                age_months: 6.0,
+            },
+        });
+        world.handle(Event::OnboardInput {
+            input: OnboardInput::ShuffleNote { seed: 99 },
+        });
+        assert_eq!(world.breed(), expected_breed);
+        assert_eq!(world.age_months(), expected_age);
     }
 }

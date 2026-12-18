@@ -1,9 +1,10 @@
-//! 首次开箱的外部输入分发：铭牌刻字与确认、大模型探活呼叫结果、跳过与跳幕。
+//! 首次开箱的外部输入分发：便签随机与编辑、铭牌刻字与确认、大模型探活呼叫结果、跳过与跳幕。
 
-use super::{OnboardAct, OnboardInput, OnboardState, OnboardStep};
+use super::{OnboardAct, OnboardInput, OnboardNoteMeta, OnboardState, OnboardStep};
 use crate::{
     geom::{Point, Rect},
     sound::SoundCue,
+    stats::{Breed, age_from_seed, sanitize_age},
 };
 
 impl OnboardState {
@@ -17,6 +18,17 @@ impl OnboardState {
     ) -> OnboardStep {
         let mut step = OnboardStep::default();
         match input {
+            OnboardInput::ShuffleNote { seed } => {
+                if self.act == OnboardAct::Package && self.package.can_edit_note() {
+                    let (breed, age_months) = self.pick_shuffled_note(seed);
+                    self.apply_note_meta(breed, age_months, &mut step);
+                }
+            }
+            OnboardInput::SetNoteMeta { breed, age_months } => {
+                if self.act == OnboardAct::Package && self.package.can_edit_note() {
+                    self.apply_note_meta(breed, age_months, &mut step);
+                }
+            }
             OnboardInput::JumpAct(target) => {
                 self.enter_act(target, cursor, area, size, Some(&mut step));
                 step.move_to = Some(self.cur_pos);
@@ -133,6 +145,32 @@ impl OnboardState {
             }
         }
         step
+    }
+
+    fn pick_shuffled_note(&self, seed: u64) -> (Breed, f32) {
+        // 优先直接按种子确定性映射；若恰好与当前便签相同，顺延最多 8 步避免「换一张」无变化。
+        for offset in 0..8u64 {
+            let s = seed.wrapping_add(offset);
+            let breed = Breed::from_seed(s);
+            let age = age_from_seed(s);
+            if self.shipping_note.is_empty()
+                || super::format_shipping_note(breed, age) != self.shipping_note
+            {
+                return (breed, age);
+            }
+        }
+        let fallback = seed.wrapping_add(8);
+        (Breed::from_seed(fallback), age_from_seed(fallback))
+    }
+
+    fn apply_note_meta(&mut self, breed: Breed, age_months: f32, step: &mut OnboardStep) {
+        let age_months = sanitize_age(age_months);
+        self.shipping_note = super::format_shipping_note(breed, age_months);
+        self.package.trigger_note_wiggle();
+        step.sound = Some((SoundCue::BoxRustle, 0.55));
+        if !self.replay {
+            step.note_meta = Some(OnboardNoteMeta { breed, age_months });
+        }
     }
 
     pub(super) fn finish_name_skip(&mut self, step: &mut OnboardStep) {
