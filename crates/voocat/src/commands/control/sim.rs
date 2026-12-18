@@ -63,7 +63,7 @@ pub fn sim_drag(opts: &Opts, json: bool) -> io::Result<i32> {
 pub fn sim_micro(id: Option<&str>, opts: &Opts, json: bool) -> io::Result<i32> {
     let Some(raw) = id else {
         return Err(crate::cli::usage(
-            "用法：voocat sim-micro <ear_twitch|scruff_struggle|held_curl|sneeze|stumble|tail_glance|dream_kick|keyboard_mash|groom_pause|ledge_dangle|head_tilt|slow_blink|paw_shake|ear_flatten|tail_wrap|nose_lick|back_ripple|loaf_tuck> [--variant N] [--id 实例]"
+            "用法：voocat sim-micro <ear_twitch|scruff_struggle|held_curl|sneeze|stumble|tail_glance|dream_kick|keyboard_mash|groom_pause|ledge_dangle|head_tilt|slow_blink|paw_shake|ear_flatten|tail_wrap|nose_lick|back_ripple|loaf_tuck|whisker_splay> [--variant N] [--id 实例]"
                 .into(),
         ));
     };

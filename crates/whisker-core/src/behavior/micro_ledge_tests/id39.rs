@@ -39,7 +39,7 @@ fn assert_id39_spec(
     channels: ChannelMask,
     seed: u64,
 ) -> u64 {
-    assert_eq!((MICRO_COUNT, MicroId::ALL[idx], id.index()), (18, id, idx));
+    assert_eq!((MICRO_COUNT, MicroId::ALL[idx], id.index()), (19, id, idx));
     assert_eq!(id.as_str(), key);
     let hyphen = key.replace('_', "-");
     let upper = format!(" {} ", key.to_ascii_uppercase());

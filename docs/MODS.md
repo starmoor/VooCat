@@ -189,8 +189,8 @@ voocat.read("icon.png")               -- 读本 mod 目录里的文件，返回�
 ### 受控气泡档位与微动作白名单（Mod v2）
 
 - **`voocat.say(text[, kind])`**：省略第二参数或传 `"passive"` 为普通短暂气泡；传 `"interactive"` 为交互气泡；传 `"ack"` 为需点击确认的常驻气泡（对应内核 `SpeechKind::AckRequired`）。所有档位均受引导期/离场期门控、隐私捂眼期延后与最多排 4 句的不覆盖队列保护，绝不顶掉正在显示的气泡。
-- **`voocat.micro(id)`**：需要 `act` 权限，仅接受白名单内的微动作 id（支持下划线或连字符写法，如 `"ear_twitch"` 或 `"ear-twitch"`），不在白名单直接报错；在引导期、离场期或隐私捂眼期间自动静默跳过。白名单共 18 项：
-  `ear_twitch`、`scruff_struggle`、`held_curl`、`sneeze`、`stumble`、`tail_glance`、`dream_kick`、`keyboard_mash`、`groom_pause`、`ledge_dangle`、`head_tilt`、`slow_blink`、`paw_shake`、`ear_flatten`、`tail_wrap`、`nose_lick`、`back_ripple`、`loaf_tuck`。
+- **`voocat.micro(id)`**：需要 `act` 权限，仅接受白名单内的微动作 id（支持下划线或连字符写法，如 `"ear_twitch"` 或 `"ear-twitch"`），不在白名单直接报错；在引导期、离场期或隐私捂眼期间自动静默跳过。白名单共 19 项：
+  `ear_twitch`、`scruff_struggle`、`held_curl`、`sneeze`、`stumble`、`tail_glance`、`dream_kick`、`keyboard_mash`、`groom_pause`、`ledge_dangle`、`head_tilt`、`slow_blink`、`paw_shake`、`ear_flatten`、`tail_wrap`、`nose_lick`、`back_ripple`、`loaf_tuck`、`whisker_splay`。
 
 ### 私有持久化存储 `voocat.kv`（Mod v2）
 
