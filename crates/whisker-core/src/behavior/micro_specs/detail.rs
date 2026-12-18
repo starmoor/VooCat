@@ -254,3 +254,21 @@ pub(super) const EAR_SWIVEL: MicroSpec = MicroSpec {
     speech: None,
     allow_in_quiet: true,
 };
+
+pub(super) const PAW_TUCK_SHIFT: MicroSpec = MicroSpec {
+    id: MicroId::PawTuckShift,
+    group: MicroGroup::Detail,
+    hosts: BehaviorMask::of(Behavior::Idle).union(BehaviorMask::of(Behavior::Sleep)),
+    min_host_elapsed_ms: 1500,
+    channels: ChannelMask::PAWS.union(ChannelMask::BODY),
+    base_rate_per_sec: 0.04,
+    cooldown_ms: 18_000,
+    envelope: Envelope {
+        attack_ms: 180,
+        hold_ms: 560,
+        release_ms: 240,
+    },
+    blend: BlendMode::Additive,
+    speech: None,
+    allow_in_quiet: true,
+};
