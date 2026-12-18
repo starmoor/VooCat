@@ -1,15 +1,33 @@
 //! 运行时首次开箱输入窗轮询、提交与状态同步方法。
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use super::*;
+
+/// 第一幕「换一张」单调递增序号，确保同一毫秒内连点也能生成不同随机种子。
+static NOTE_SHUFFLE_SEQ: AtomicU64 = AtomicU64::new(0);
 
 impl App {
     /// 把平台开箱输入窗的动作转成内核输入。
     pub(in crate::runtime) fn poll_onboard_ui(&mut self) -> io::Result<()> {
         use whisker_core::onboard::OnboardInput;
-        use whisker_platform::onboard::OnboardUiAction;
+        use whisker_platform::onboard::{OnboardUiAction, age_tenths_to_months};
         let actions = self.platform.drain_onboard_ui_actions();
         for action in actions {
             match action {
+                OnboardUiAction::NoteShuffle => {
+                    let seq = NOTE_SHUFFLE_SEQ.fetch_add(1, Ordering::Relaxed);
+                    let seed = self.clock.mono().0.wrapping_mul(0x9E37_79B9_7F4A_7C15)
+                        ^ seq.wrapping_add(1).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+                    self.feed_note_meta_input(OnboardInput::ShuffleNote { seed })?;
+                }
+                OnboardUiAction::NoteSet { breed, age_tenths } => {
+                    let Some(breed) = whisker_core::stats::Breed::parse(&breed) else {
+                        continue;
+                    };
+                    let age_months = age_tenths_to_months(age_tenths);
+                    self.feed_note_meta_input(OnboardInput::SetNoteMeta { breed, age_months })?;
+                }
                 OnboardUiAction::NameFocus => {
                     self.feed(vec![Event::OnboardInput {
                         input: OnboardInput::FocusNameplate,
@@ -75,6 +93,22 @@ impl App {
                     }])?;
                 }
             }
+        }
+        Ok(())
+    }
+
+    /// 派发第一幕便签变更事件；仅当 `World` 品种或月龄实际变化时落盘（重播模式内核不改动 `World`）。
+    fn feed_note_meta_input(
+        &mut self,
+        input: whisker_core::onboard::OnboardInput,
+    ) -> io::Result<()> {
+        let prev_breed = self.world.breed();
+        let prev_age = self.world.age_months();
+        self.feed(vec![Event::OnboardInput { input }])?;
+        if self.world.breed() != prev_breed
+            || self.world.age_months().to_bits() != prev_age.to_bits()
+        {
+            self.save_profile();
         }
         Ok(())
     }
@@ -254,7 +288,7 @@ impl App {
     /// 把内核开箱 UI 快照同步到平台层输入窗，状态没变就不重刷。
     pub(in crate::runtime) fn sync_onboard_ui(&mut self) {
         use whisker_core::onboard::OnboardAct;
-        use whisker_platform::onboard::OnboardUiMode;
+        use whisker_platform::onboard::{OnboardUiMode, age_months_to_tenths};
         if !self.world.is_onboarding() {
             self.pending_onboard_call = None;
         }
@@ -266,6 +300,15 @@ impl App {
             self.reset_onboard_models();
         }
         let desired = match self.world.onboard_ui() {
+            Some(snap) if snap.act == OnboardAct::Package && snap.can_edit_note => {
+                let breed = self.world.breed();
+                OnboardUiMode::Package {
+                    breed: breed.as_str().to_string(),
+                    breed_label: breed.short_label().to_string(),
+                    age_tenths: age_months_to_tenths(self.world.age_months()),
+                    anchor: self.world.pos,
+                }
+            }
             Some(snap) if snap.act == OnboardAct::Nameplate => OnboardUiMode::Nameplate {
                 hint: snap.hint,
                 anchor: self.world.pos,
