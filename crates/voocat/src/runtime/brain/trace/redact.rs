@@ -183,11 +183,9 @@ fn mask_url_userinfo(s: &str) -> String {
 }
 
 fn mask_auth_and_kv(s: &str) -> String {
-    let bytes = s.as_bytes();
     let mut out = String::with_capacity(s.len());
     let mut i = 0;
-    while i < bytes.len() {
-        let ch = s[i..].chars().next().unwrap();
+    while let Some(ch) = s[i..].chars().next() {
         if !is_word_boundary_before(s, i) || !ch.is_ascii_alphabetic() {
             out.push(ch);
             i += ch.len_utf8();
@@ -266,8 +264,7 @@ fn mask_standalone_tokens(s: &str) -> String {
     let bytes = s.as_bytes();
     let mut out = String::with_capacity(s.len());
     let mut i = 0;
-    while i < bytes.len() {
-        let ch = s[i..].chars().next().unwrap();
+    while let Some(ch) = s[i..].chars().next() {
         if !bytes[i].is_ascii() || !is_token_byte(bytes[i]) || !is_word_boundary_before(s, i) {
             out.push(ch);
             i += ch.len_utf8();
