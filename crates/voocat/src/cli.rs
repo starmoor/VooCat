@@ -59,7 +59,7 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
         Some("settings") => match tail.first().copied() {
             Some("show") => run_command(commands::settings::show, &Opts::parse(&tail[1..], &[], &[])?, json),
             Some("set") => run_command(commands::settings::set, &Opts::parse(&tail[1..], SETTINGS_SET_VALUES, &[])?, json),
-            _ => Err("用法：voocat settings show | set [--volume 0..100] [--muted on|off] [--wander off|rare|normal] [--window-terrain on|off] [--dnd on|off] [--gaze-mode action|cursor] [--autostart on|off] [--llm-enabled on|off] [--provider glm|deepseek|custom] [--model 名] [--base-url 地址] [--api-key 密钥] [--id 实例]".into()),
+            _ => Err("用法：voocat settings show | set [--volume 0..100] [--muted on|off] [--wander off|rare|normal] [--window-terrain on|off] [--dnd on|off] [--gaze-mode action|cursor] [--autostart on|off] [--llm-enabled on|off] [--provider deepseek|glm|custom] [--model 名] [--base-url 地址] [--api-key 密钥] [--id 实例]".into()),
         },
         Some("instance") => match tail.first().copied() {
             Some("list") => run_command(commands::instance::list, &Opts::parse(&tail[1..], &[], &[])?, json),
@@ -110,7 +110,13 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
                 let opts = Opts::parse(tail.get(2..).unwrap_or(&[]), &["id"], &[])?;
                 settle(commands::mod_switch::enable(id, &opts, json), json)
             }
-            _ => Err("用法：voocat mod init <id> | schema [--out 路径] | list | reload | check <目录> [--smoke] | import <zip> [--force] | export <id> [--out 路径] [--force] | disable <id> | enable <id>".into()),
+            Some("remove") => {
+                let id = positional(&tail, 1);
+                let rest = if id.is_some() { tail.get(2..).unwrap_or(&[]) } else { &tail[1..] };
+                let opts = Opts::parse(rest, &["id"], &[])?;
+                settle(commands::mod_switch::remove(id, &opts, json), json)
+            }
+            _ => Err("用法：voocat mod init <id> | schema [--out 路径] | list | reload | check <目录> [--smoke] | import <zip> [--force] | export <id> [--out 路径] [--force] | disable <id> | enable <id> | remove <id>".into()),
         },
         Some("sim-tool") => run_command(commands::mods::sim_tool, &Opts::parse(&tail, &["id", "name", "args"], &[])?, json),
         Some("chat") => run_command(commands::llm::chat, &Opts::parse(&tail, &["id", "text"], &[])?, json),
