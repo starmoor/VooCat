@@ -194,3 +194,82 @@ fn world_guards_suppress_care_reaction_during_onboard_password_and_held() {
     assert_eq!(w_held.behavior(), Behavior::Held);
     assert_eq!(w_held.active_micro_ids(), (None, None));
 }
+
+#[test]
+fn care_reaction_sanitizes_extreme_affect_and_personality_bounds() {
+    let weird_affect = Affect {
+        joy: f32::NAN,
+        fear: f32::INFINITY,
+        anger: f32::NEG_INFINITY,
+    };
+    let weird_personality = Personality {
+        curious: f32::NAN,
+        affectionate: 999.0,
+        temperament: -50.0,
+    };
+    for action in ALL_ACTIONS {
+        let r1 = care_reaction(action, MonoMs(u64::MAX), weird_affect, weird_personality);
+        let r2 = care_reaction(action, MonoMs(u64::MAX), weird_affect, weird_personality);
+        assert_eq!(r1, r2, "{action:?} 极端输入下应保持确定性");
+        if let Some(b) = r1.behavior {
+            assert!(b.spec().external_allowed);
+        }
+        if let Some(m) = r1.micro {
+            assert!(
+                m.spec()
+                    .hosts
+                    .contains(r1.behavior.unwrap_or(Behavior::Idle))
+            );
+        }
+    }
+
+    // 高愉悦偶数时刻 Pet 固定优先触发踩奶变体。
+    let high_joy = Affect {
+        joy: 0.85,
+        fear: 0.0,
+        anger: 0.0,
+    };
+    let pet = care_reaction(Action::Pet, MonoMs(2_000), high_joy, Personality::default());
+    assert_eq!(pet.behavior, Some(Behavior::Knead));
+    assert_eq!(pet.variant, 0);
+}
+
+#[test]
+fn all_six_actions_execute_end_to_end_in_world_and_cover_distinct_feedback() {
+    for action in ALL_ACTIONS {
+        let mut w = make_world();
+        let (t, reaction) = find_time_for_reaction(action, w.affect(), w.personality(), |r| {
+            r.behavior.is_some() || r.micro.is_some()
+        });
+        w.handle(Event::Tick { now: t });
+        w.handle(Event::Action(action));
+        if let Some(b) = reaction.behavior {
+            assert_eq!(w.behavior(), b, "{action:?} 应切入预期短动作 {b:?}");
+        } else {
+            assert_eq!(
+                w.behavior(),
+                Behavior::Idle,
+                "{action:?} 纯微动作不应破坏待机"
+            );
+        }
+        if let Some(m) = reaction.micro {
+            let (d, e) = w.active_micro_ids();
+            assert!(
+                d == Some(m) || e == Some(m),
+                "{action:?} 应激活预期微动作 {m:?}，实际 ({d:?}, {e:?})"
+            );
+        }
+    }
+
+    // Stretch 的 follow_up(Yawn) 变体连续触发两次也不应抛出异常，且保持 Stretch 状态。
+    let mut w = make_world();
+    let (t_follow, r_follow) =
+        find_time_for_reaction(Action::Stretch, w.affect(), w.personality(), |r| {
+            r.follow_up == Some(Behavior::Yawn)
+        });
+    assert_eq!(r_follow.behavior, Some(Behavior::Stretch));
+    w.handle(Event::Tick { now: t_follow });
+    w.handle(Event::Action(Action::Stretch));
+    w.handle(Event::Action(Action::Stretch));
+    assert_eq!(w.behavior(), Behavior::Stretch);
+}
