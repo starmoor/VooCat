@@ -105,49 +105,80 @@ impl BehaviorState {
 
         let s = safe_scale(ctx.scale);
         let here = Point::new(ctx.window.x, ctx.window.y);
-        let (min_x, max_x, ground_y) = grounded_bounds(ctx);
+        let work_min_x = ctx.work.x;
+        let work_max_x = ctx
+            .work
+            .right()
+            .saturating_sub(ctx.window.w.max(0))
+            .max(work_min_x);
+        let work_floor_y = floor_y(&ctx.work, &ctx.window);
 
-        let raw_target_x = if let Some(cursor) = ctx.perception.cursor {
+        let (raw_min_x, raw_max_x, raw_ground_y) = grounded_bounds(ctx);
+        let min_x = raw_min_x.clamp(work_min_x, work_max_x);
+        let max_x = raw_max_x.max(raw_min_x).clamp(min_x, work_max_x);
+        let ground_y = raw_ground_y.clamp(ctx.work.y, work_floor_y);
+        let start_x = here.x.clamp(min_x, max_x);
+        let start_y = here.y.clamp(ctx.work.y, ground_y);
+
+        let (dir, raw_target_x) = if let Some(cursor) = ctx.perception.cursor {
             let desired_x = cursor.x.saturating_sub((HEAD_CENTER.0 * s) as i32);
-            let delta = desired_x - here.x;
-            let dir = if delta != 0 {
+            let delta = i64::from(desired_x) - i64::from(start_x);
+            if delta != 0 {
                 self.facing_left = delta < 0;
-                if delta < 0 { -1.0 } else { 1.0 }
-            } else if self.facing_left {
-                -1.0
-            } else {
-                1.0
-            };
-            let leap = (delta.abs() as f32).clamp(POUNCE_MIN_LEAP * s, POUNCE_MAX_LEAP * s);
-            here.x.saturating_add((dir * leap).round() as i32)
+            }
+            let dir = if self.facing_left { -1.0_f32 } else { 1.0_f32 };
+            let leap =
+                (delta.unsigned_abs() as f32).clamp(POUNCE_MIN_LEAP * s, POUNCE_MAX_LEAP * s);
+            let target = start_x.saturating_add((dir * leap).round() as i32);
+            (dir, target)
         } else {
-            let dir = if self.facing_left { -1.0 } else { 1.0 };
-            here.x
-                .saturating_add((dir * POUNCE_DEFAULT_LEAP * s).round() as i32)
+            let dir = if self.facing_left { -1.0_f32 } else { 1.0_f32 };
+            let target = start_x.saturating_add((dir * POUNCE_DEFAULT_LEAP * s).round() as i32);
+            (dir, target)
         };
 
         let bounded_x = raw_target_x.clamp(min_x, max_x);
-        let (safe_target_x, _) = obstacle::clamp_floor_chase_x(here.x, bounded_x, ctx);
-        let (safe_min_x, safe_max_x) = if safe_target_x >= here.x {
-            (min_x, max_x.min(safe_target_x.max(here.x)))
+        let (obs_target_x, _) = obstacle::clamp_floor_chase_x(start_x, bounded_x, ctx);
+        let safe_target_x = if bounded_x >= start_x {
+            obs_target_x.clamp(start_x, bounded_x)
         } else {
-            (min_x.max(safe_target_x.min(here.x)), max_x)
+            obs_target_x.clamp(bounded_x, start_x)
+        };
+        let (safe_min_x, safe_max_x) = if dir >= 0.0 {
+            (min_x, safe_target_x)
+        } else {
+            (safe_target_x, max_x)
         };
 
         let vy0 = POUNCE_LAUNCH_VY * s;
-        let t_air = (2.0 * (-vy0) / (FALL_G * s)).max(0.20);
-        let vx = (safe_target_x - here.x) as f32 / t_air;
+        let vy = if vy0.is_finite() {
+            vy0
+        } else {
+            POUNCE_LAUNCH_VY
+        };
+        let t_air = (2.0 * (-vy) / (FALL_G * s)).max(0.20);
+        let dx = (i64::from(safe_target_x) - i64::from(start_x)) as f32;
+        let raw_vx = if t_air.is_finite() && t_air > 0.0 {
+            dx / t_air
+        } else {
+            0.0
+        };
+        let vx = if raw_vx.is_finite() && raw_vx != 0.0 {
+            raw_vx
+        } else {
+            0.0
+        };
         let surface = ctx.support.unwrap_or_else(|| ctx.terrain.work_floor().id);
 
         PounceState {
             phase: PouncePhase::Anticipation,
             phase_ms: 0,
-            x: here.x as f32,
-            y: here.y.min(ground_y) as f32,
+            x: start_x as f32,
+            y: start_y as f32,
             vx,
-            vy: vy0,
-            min_x: safe_min_x.min(safe_max_x),
-            max_x: safe_max_x.max(safe_min_x),
+            vy,
+            min_x: safe_min_x,
+            max_x: safe_max_x,
             ground_y,
             surface,
             impact: 0.0,
