@@ -7,9 +7,15 @@ use windows::Win32::UI::WindowsAndMessaging::{SendMessageW, SetWindowTextW};
 
 use crate::ui::{invalidate_logical, model_picker, segmented, set_cue_banner};
 
+use whisker_core::stats::BREEDS;
+
 use super::super::call_layout::{KEY_INPUT, Rect2, URL_INPUT, call_footer, model_row};
 use super::super::controls::{
     apply_layout, model_cue_for_planet, show_custom_fields, snapshot_handles, sync_model_buttons,
+};
+use super::super::note_layout::{
+    NOTE_AGE_INPUT, NOTE_BREED_BTN, breed_button_label, format_age_tenths, parse_age_tenths,
+    parse_age_tenths_clamped,
 };
 use super::super::*;
 use super::refresh_call_backdrop;
@@ -55,6 +61,7 @@ fn open_console_url(sel: usize) {
 
 fn input_rect_for_id(id: i32, custom: bool) -> Option<Rect2> {
     match id {
+        ID_NOTE_AGE_EDIT => Some(NOTE_AGE_INPUT),
         ID_KEY_EDIT => Some(KEY_INPUT),
         ID_URL_EDIT => Some(URL_INPUT),
         ID_MODEL_EDIT => Some(model_row(custom).input),
@@ -86,7 +93,10 @@ fn update_focus_ring(hwnd: HWND, id: i32, gained: bool) {
 }
 
 pub(super) fn handle_command(hwnd: HWND, id: i32, code: u32) {
-    if matches!(id, ID_KEY_EDIT | ID_URL_EDIT | ID_MODEL_EDIT) {
+    if matches!(
+        id,
+        ID_NOTE_AGE_EDIT | ID_KEY_EDIT | ID_URL_EDIT | ID_MODEL_EDIT
+    ) {
         if code == EN_SETFOCUS {
             update_focus_ring(hwnd, id, true);
         } else if code == EN_KILLFOCUS {
@@ -122,13 +132,18 @@ pub(super) fn handle_command(hwnd: HWND, id: i32, code: u32) {
                     });
                 }
             }
+            Some(ActiveKind::Package) => handle_note_age_blur(),
             None => {}
         },
         x if x == IDCANCEL.0 && code == BN_CLICKED => match kind {
             Some(ActiveKind::Nameplate) => push_action(OnboardUiAction::NameSkip),
             Some(ActiveKind::Call) => push_action(OnboardUiAction::CallSkip),
-            None => {}
+            Some(ActiveKind::Package) | None => {}
         },
+        ID_NOTE_SHUFFLE_BTN if code == BN_CLICKED => push_action(OnboardUiAction::NoteShuffle),
+        ID_NOTE_BREED_BTN if code == BN_CLICKED => handle_pick_breed(hwnd),
+        ID_NOTE_AGE_EDIT if code == EN_CHANGE => handle_note_age_change(),
+        ID_NOTE_AGE_EDIT if code == EN_KILLFOCUS => handle_note_age_blur(),
         ID_PLANET_SEG if code == CBN_SELCHANGE => handle_planet_change(hwnd),
         ID_MODEL_FETCH_BTN if code == BN_CLICKED => handle_fetch_models(hwnd),
         ID_MODEL_PICK_BTN if code == BN_CLICKED => handle_pick_model(hwnd),
@@ -139,6 +154,122 @@ pub(super) fn handle_command(hwnd: HWND, id: i32, code: u32) {
         }
         ID_CALL_KEEP if code == BN_CLICKED => push_action(OnboardUiAction::CallKeep),
         _ => {}
+    }
+}
+
+fn handle_pick_breed(hwnd: HWND) {
+    let snap = with_window(|w| {
+        (w.kind == ActiveKind::Package).then_some((
+            w.dpi,
+            w.note_breed_idx,
+            w.note_age_tenths,
+            w.note_breed_btn,
+        ))
+    })
+    .flatten();
+    let Some((dpi, cur_idx, age_tenths, btn)) = snap else {
+        return;
+    };
+    let mut tl = POINT {
+        x: scale_dpi(NOTE_BREED_BTN.x, dpi),
+        y: scale_dpi(NOTE_BREED_BTN.y, dpi),
+    };
+    let mut br = POINT {
+        x: scale_dpi(NOTE_BREED_BTN.x + NOTE_BREED_BTN.w, dpi),
+        y: scale_dpi(NOTE_BREED_BTN.y + NOTE_BREED_BTN.h, dpi),
+    };
+    // SAFETY: `hwnd` 为当前 UI 线程有效浮窗句柄。
+    unsafe {
+        let _ = ClientToScreen(hwnd, &mut tl);
+        let _ = ClientToScreen(hwnd, &mut br);
+    }
+    let anchor = RECT {
+        left: tl.x,
+        top: tl.y,
+        right: br.x,
+        bottom: br.y,
+    };
+    let labels: Vec<String> = BREEDS.iter().map(|b| b.short_label().to_string()).collect();
+    let current = labels.get(cur_idx).map(String::as_str).unwrap_or("");
+    if let Some(idx) = model_picker::popup(hwnd, anchor, &labels, current)
+        && let Some(breed) = BREEDS.get(idx).copied()
+    {
+        let btn_text = breed_button_label(breed.short_label(), idx);
+        let _ = with_window_mut(|w| {
+            w.note_breed_idx = idx;
+            w.note_breed_label.clone_from(&btn_text);
+        });
+        if !btn.is_invalid() {
+            let wide = to_wide(&btn_text);
+            // SAFETY: 句柄有效且已释放 `RefCell` 借用。
+            unsafe {
+                let _ = SetWindowTextW(btn, PCWSTR(wide.as_ptr()));
+                let _ = InvalidateRect(Some(btn), None, false);
+            }
+        }
+        push_action(OnboardUiAction::NoteSet {
+            breed: breed.as_str().to_string(),
+            age_tenths,
+        });
+    }
+}
+
+fn handle_note_age_change() {
+    let snap = with_window(|w| {
+        (w.kind == ActiveKind::Package && !w.note_syncing_age).then_some((
+            w.note_age_edit,
+            w.note_breed_idx,
+            w.note_age_tenths,
+        ))
+    })
+    .flatten();
+    let Some((edit, breed_idx, cur_tenths)) = snap else {
+        return;
+    };
+    if edit.is_invalid() {
+        return;
+    }
+    let text = get_text(edit);
+    if let Some(tenths) = parse_age_tenths(&text)
+        && tenths != cur_tenths
+    {
+        let _ = with_window_mut(|w| w.note_age_tenths = tenths);
+        let breed = BREEDS.get(breed_idx).copied().unwrap_or_default();
+        push_action(OnboardUiAction::NoteSet {
+            breed: breed.as_str().to_string(),
+            age_tenths: tenths,
+        });
+    }
+}
+
+fn handle_note_age_blur() {
+    let snap = with_window(|w| {
+        (w.kind == ActiveKind::Package && !w.note_syncing_age).then_some((
+            w.note_age_edit,
+            w.note_breed_idx,
+            w.note_age_tenths,
+        ))
+    })
+    .flatten();
+    let Some((edit, breed_idx, cur_tenths)) = snap else {
+        return;
+    };
+    if edit.is_invalid() {
+        return;
+    }
+    let text = get_text(edit);
+    let target = parse_age_tenths_clamped(&text).unwrap_or(cur_tenths);
+    if target != cur_tenths {
+        let _ = with_window_mut(|w| w.note_age_tenths = target);
+        let breed = BREEDS.get(breed_idx).copied().unwrap_or_default();
+        push_action(OnboardUiAction::NoteSet {
+            breed: breed.as_str().to_string(),
+            age_tenths: target,
+        });
+    }
+    let formatted = format_age_tenths(target);
+    if text.trim() != formatted {
+        set_note_age_text(edit, &formatted);
     }
 }
 

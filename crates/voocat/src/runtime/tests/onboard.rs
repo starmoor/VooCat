@@ -378,3 +378,174 @@ fn act4_models_fetch_runs_async_dedups_and_drops_stale_results() {
 
     let _ = std::fs::remove_dir_all(&dirs.home);
 }
+
+#[derive(Default)]
+struct RecordingOnboardPlatform {
+    synced: std::sync::Mutex<Vec<whisker_platform::onboard::OnboardUiMode>>,
+    actions: std::sync::Mutex<Vec<whisker_platform::onboard::OnboardUiAction>>,
+}
+
+impl RecordingOnboardPlatform {
+    fn last_mode(&self) -> Option<whisker_platform::onboard::OnboardUiMode> {
+        self.synced.lock().unwrap().last().cloned()
+    }
+    fn push(&self, action: whisker_platform::onboard::OnboardUiAction) {
+        self.actions.lock().unwrap().push(action);
+    }
+}
+
+macro_rules! fwd_headless {
+    ($(fn $name:ident(&self $(, $arg:ident : $ty:ty)*) -> $ret:ty;)*) => {
+        $(fn $name(&self $(, $arg: $ty)*) -> $ret {
+            whisker_platform::headless::HeadlessPlatform.$name($($arg),*)
+        })*
+    };
+}
+
+impl whisker_platform::platform::Platform for RecordingOnboardPlatform {
+    fn name(&self) -> &'static str {
+        "recording-onboard"
+    }
+    fwd_headless! {
+        fn session(&self) -> std::io::Result<whisker_platform::info::SessionInfo>;
+        fn memory(&self) -> std::io::Result<whisker_platform::info::MemoryInfo>;
+        fn local_offset_secs(&self, unix: whisker_core::time::UnixMs) -> i32;
+        fn monitors(&self) -> std::io::Result<Vec<whisker_platform::info::Monitor>>;
+        fn cursor_pos(&self) -> std::io::Result<Point>;
+        fn open_surface(&self, pos: Point, size: Point) -> std::io::Result<Box<dyn whisker_platform::surface::Surface>>;
+        fn open_control(&self, id: &str) -> std::io::Result<Box<dyn whisker_platform::platform::ControlListener>>;
+        fn control_request(&self, id: &str, line: &str) -> std::io::Result<String>;
+        fn capture_region(&self, region: whisker_core::geom::Rect) -> std::io::Result<whisker_render::frame::Frame>;
+        fn left_button_down(&self) -> std::io::Result<bool>;
+        fn foreground(&self) -> std::io::Result<Option<whisker_platform::info::ForegroundInfo>>;
+        fn focused_is_password(&self) -> std::io::Result<bool>;
+        fn visible_windows(&self) -> std::io::Result<Vec<whisker_platform::info::RawWindow>>;
+        fn last_input_ms(&self) -> std::io::Result<u64>;
+        fn boot_time(&self) -> std::io::Result<whisker_core::time::UnixMs>;
+        fn try_lock(&self, name: &str) -> std::io::Result<Option<Box<dyn whisker_platform::platform::NamedLock>>>;
+    }
+    fn sync_onboard_ui(&self, mode: &whisker_platform::onboard::OnboardUiMode) {
+        self.synced.lock().unwrap().push(mode.clone());
+    }
+    fn drain_onboard_ui_actions(&self) -> Vec<whisker_platform::onboard::OnboardUiAction> {
+        std::mem::take(&mut *self.actions.lock().unwrap())
+    }
+}
+
+#[test]
+fn act1_note_ui_syncs_mode_saves_profile_and_protects_replay() {
+    use std::sync::Arc;
+    use whisker_core::{event::Event, stats::Breed};
+    use whisker_platform::onboard::{OnboardUiAction, OnboardUiMode, age_months_to_tenths};
+
+    let dirs = scratch("note-ui");
+    let (mut app, rx) = app(monitors(), Point::new(0, 0), None);
+    let plat = Arc::new(RecordingOnboardPlatform::default());
+    app.dirs = dirs.clone();
+    app.profile_path = dirs.home.join("profile.json");
+    app.worker = None;
+    app.platform = Arc::clone(&plat) as Arc<dyn whisker_platform::platform::Platform>;
+    let mut last_tick = None;
+
+    // 1. 第一幕 Dropping / WaitingClick 阶段下发 OnboardUiMode::Package。
+    send_cmd(&mut app, r#"{"cmd":"sim-onboard","act":"package"}"#);
+    assert!(matches!(
+        plat.last_mode(),
+        Some(OnboardUiMode::Package { .. })
+    ));
+    advance(&mut app, &rx, &mut last_tick, 1200);
+    assert!(matches!(
+        plat.last_mode(),
+        Some(OnboardUiMode::Package { .. })
+    ));
+
+    // 2. 非法品种被安全忽略，不改 World 也不落盘。
+    let (init_breed, init_age) = (app.world.breed(), app.world.age_months());
+    plat.push(OnboardUiAction::NoteSet {
+        breed: "unknown_cat".into(),
+        age_tenths: 100,
+    });
+    app.poll_onboard_ui().unwrap();
+    app.sync_onboard_ui();
+    assert_eq!(app.world.breed(), init_breed);
+    assert_eq!(app.world.age_months().to_bits(), init_age.to_bits());
+    assert!(!app.profile_path.exists());
+
+    // 3. 合法 NoteSet 更新 World、同步平台模式并保存档案。
+    plat.push(OnboardUiAction::NoteSet {
+        breed: "ragdoll".into(),
+        age_tenths: 185,
+    });
+    app.poll_onboard_ui().unwrap();
+    app.sync_onboard_ui();
+    assert_eq!(app.world.breed(), Breed::Ragdoll);
+    assert_eq!(age_months_to_tenths(app.world.age_months()), 185);
+    assert!(matches!(
+        plat.last_mode(),
+        Some(OnboardUiMode::Package { ref breed, ref breed_label, age_tenths: 185, .. })
+            if breed == "ragdoll" && breed_label == "布偶猫"
+    ));
+    let saved = crate::profile::load(&app.profile_path).unwrap().unwrap();
+    assert_eq!(saved.breed.as_deref(), Some("ragdoll"));
+    assert_eq!(saved.age_months, Some(18.5));
+
+    // 4. 同毫秒连点 NoteShuffle 产生不同结果并持续落盘。
+    plat.push(OnboardUiAction::NoteShuffle);
+    app.poll_onboard_ui().unwrap();
+    let after1 = (
+        app.world.breed(),
+        age_months_to_tenths(app.world.age_months()),
+    );
+    plat.push(OnboardUiAction::NoteShuffle);
+    app.poll_onboard_ui().unwrap();
+    app.sync_onboard_ui();
+    let after2 = (
+        app.world.breed(),
+        age_months_to_tenths(app.world.age_months()),
+    );
+    assert_ne!(after1, (Breed::Ragdoll, 185));
+    assert_ne!(after2, after1);
+    let saved2 = crate::profile::load(&app.profile_path).unwrap().unwrap();
+    assert_eq!(saved2.breed.as_deref(), Some(after2.0.as_str()));
+    assert_eq!(age_months_to_tenths(saved2.age_months.unwrap()), after2.1);
+
+    // 5. 点击进入 Opening 或跳至 Settle 时悬浮条自动切回 Hidden。
+    app.world.handle(Event::DragStart { pos: app.world.pos });
+    app.sync_onboard_ui();
+    assert_eq!(plat.last_mode(), Some(OnboardUiMode::Hidden));
+    send_cmd(&mut app, r#"{"cmd":"sim-onboard","act":"settle"}"#);
+    assert_eq!(plat.last_mode(), Some(OnboardUiMode::Hidden));
+
+    // 6. 重播模式仍展示便签条，但修改与随机均不覆盖 World 或档案文件。
+    let raw_before = std::fs::read(&app.profile_path).unwrap();
+    let now = app.clock.mono();
+    app.feed(vec![Event::OnboardStart {
+        act: OnboardAct::Package,
+        replay: true,
+        name: String::new(),
+        now,
+    }])
+    .unwrap();
+    app.sync_onboard_ui();
+    assert!(matches!(
+        plat.last_mode(),
+        Some(OnboardUiMode::Package { .. })
+    ));
+    plat.push(OnboardUiAction::NoteSet {
+        breed: "siamese".into(),
+        age_tenths: 60,
+    });
+    plat.push(OnboardUiAction::NoteShuffle);
+    app.poll_onboard_ui().unwrap();
+    app.sync_onboard_ui();
+    assert_eq!(
+        (
+            app.world.breed(),
+            age_months_to_tenths(app.world.age_months())
+        ),
+        after2
+    );
+    assert_eq!(std::fs::read(&app.profile_path).unwrap(), raw_before);
+
+    let _ = std::fs::remove_dir_all(&dirs.home);
+}

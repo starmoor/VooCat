@@ -13,6 +13,7 @@ use super::call_layout::{
     CALL_SEG, KEY_INPUT, NAME_IME_ANCHOR, NAME_OK_BTN, NAME_SKIP_BTN, Rect2, URL_INPUT,
     call_footer, model_row,
 };
+use super::note_layout::{NOTE_AGE_INPUT, NOTE_BREED_BTN, NOTE_SHUFFLE_BTN};
 use super::*;
 
 /// `OnboardWindow` 字体句柄的轻量快照，便于先写入状态再重排子控件。
@@ -102,6 +103,7 @@ unsafe fn spawn_push_btn(
 
 pub(super) unsafe fn build_children(win: &mut OnboardWindow, hinst: HINSTANCE) {
     match win.kind {
+        ActiveKind::Package => unsafe { build_note_children(win, hinst) },
         ActiveKind::Nameplate => {
             // 第三幕仅保留隐形 IME 焦点层与底部双卡通贴纸按钮，绝不创建下方方形原生提示框。
             let ime_spec = ChildSpec {
@@ -152,6 +154,39 @@ pub(super) unsafe fn build_children(win: &mut OnboardWindow, hinst: HINSTANCE) {
         }
         ActiveKind::Call => unsafe { build_call_children(win, hinst) },
     }
+}
+
+unsafe fn build_note_children(win: &mut OnboardWindow, hinst: HINSTANCE) {
+    win.note_breed_btn = unsafe {
+        spawn_push_btn(
+            win,
+            hinst,
+            "橘猫 ▾",
+            NOTE_BREED_BTN,
+            ID_NOTE_BREED_BTN,
+            ButtonKind::Secondary,
+        )
+    };
+    win.note_age_edit = unsafe {
+        spawn_edit(
+            win,
+            hinst,
+            NOTE_AGE_INPUT,
+            ES_AUTOHSCROLL as u32,
+            ID_NOTE_AGE_EDIT,
+            "2–360",
+        )
+    };
+    win.note_shuffle_btn = unsafe {
+        spawn_push_btn(
+            win,
+            hinst,
+            "换一张",
+            NOTE_SHUFFLE_BTN,
+            ID_NOTE_SHUFFLE_BTN,
+            ButtonKind::Primary,
+        )
+    };
 }
 
 pub(super) const fn model_cue_for_planet(sel: usize) -> &'static str {
@@ -312,6 +347,9 @@ pub(super) unsafe fn show_custom_fields(console_btn: HWND, url_edit: HWND, show:
 pub(super) struct ChildHandles {
     pub(super) kind: ActiveKind,
     pub(super) custom: bool,
+    pub(super) note_breed_btn: HWND,
+    pub(super) note_age_edit: HWND,
+    pub(super) note_shuffle_btn: HWND,
     pub(super) name_edit: HWND,
     pub(super) name_ok: HWND,
     pub(super) name_skip: HWND,
@@ -331,6 +369,9 @@ pub(super) fn snapshot_handles(w: &OnboardWindow) -> ChildHandles {
     ChildHandles {
         kind: w.kind,
         custom: w.custom,
+        note_breed_btn: w.note_breed_btn,
+        note_age_edit: w.note_age_edit,
+        note_shuffle_btn: w.note_shuffle_btn,
         name_edit: w.name_edit,
         name_ok: w.name_ok,
         name_skip: w.name_skip,
@@ -361,6 +402,11 @@ pub(super) unsafe fn apply_layout(h: &ChildHandles, dpi: i32, fonts: Option<Font
     let semi = fonts.map(|f| f.semibold);
     unsafe {
         match h.kind {
+            ActiveKind::Package => {
+                place(h.note_breed_btn, dpi, NOTE_BREED_BTN, body);
+                place(h.note_age_edit, dpi, NOTE_AGE_INPUT.edit_inner(), body);
+                place(h.note_shuffle_btn, dpi, NOTE_SHUFFLE_BTN, semi);
+            }
             ActiveKind::Nameplate => {
                 place(h.name_edit, dpi, NAME_IME_ANCHOR, body);
                 place(h.name_skip, dpi, NAME_SKIP_BTN, semi);

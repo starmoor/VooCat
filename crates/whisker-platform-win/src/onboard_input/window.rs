@@ -149,7 +149,7 @@ fn place_near_anchor(kind: ActiveKind, anchor: Point, ow: i32, oh: i32, dpi: i32
     let raw_y = match kind {
         // 第三幕直接对齐鱼形铭牌区 (96, 52)，按钮落在铭牌下沿、不遮挡下方纸箱。
         ActiveKind::Nameplate => anchor.y.saturating_add(scale_dpi(18, dpi)),
-        ActiveKind::Call => {
+        ActiveKind::Package | ActiveKind::Call => {
             let gap = scale_dpi(12, dpi);
             let above = anchor.y.saturating_sub(oh).saturating_sub(gap);
             if above >= work.top + scale_dpi(8, dpi) {
@@ -170,6 +170,7 @@ pub(super) fn create_window(kind: ActiveKind, anchor: Point) -> Option<OnboardWi
     let (ow, oh) = outer_size_for_client(cw, ch, WIN_STYLE, ex_style, dpi);
     let (x, y) = place_near_anchor(kind, anchor, ow, oh, dpi);
     let title = match kind {
+        ActiveKind::Package => "猫星寄出便签",
         ActiveKind::Nameplate => "给小猫刻铭牌",
         ActiveKind::Call => "呼叫喵星",
     };
@@ -205,7 +206,7 @@ pub(super) fn create_window(kind: ActiveKind, anchor: Point) -> Option<OnboardWi
                 );
                 None
             }
-            ActiveKind::Call => {
+            ActiveKind::Package | ActiveKind::Call => {
                 apply_window_chrome(hwnd);
                 apply_call_round_region(hwnd, ow, oh, dpi);
                 theme::capture_blurred_backdrop(hwnd, dpi)
@@ -232,6 +233,13 @@ pub(super) fn create_window(kind: ActiveKind, anchor: Point) -> Option<OnboardWi
             models_loading: false,
             models: Vec::new(),
             model_hint: String::new(),
+            note_breed_idx: 0,
+            note_age_tenths: 0,
+            note_breed_label: String::new(),
+            note_syncing_age: false,
+            note_breed_btn: HWND::default(),
+            note_age_edit: HWND::default(),
+            note_shuffle_btn: HWND::default(),
             name_edit: HWND::default(),
             name_ok: HWND::default(),
             name_skip: HWND::default(),

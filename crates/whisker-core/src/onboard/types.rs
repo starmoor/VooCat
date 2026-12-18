@@ -127,6 +127,8 @@ pub struct CallVisual {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OnboardUiSnapshot {
     pub act: OnboardAct,
+    /// 第一幕是否处于允许编辑寄出便签的阶段（仅 `Dropping` / `WaitingClick`）。
+    pub can_edit_note: bool,
     pub name_text: String,
     pub name_focused: bool,
     pub call_busy: bool,
@@ -148,6 +150,7 @@ impl OnboardState {
         };
         OnboardUiSnapshot {
             act: self.act,
+            can_edit_note: self.act == OnboardAct::Package && self.package.can_edit_note(),
             name_text: self.nameplate.draft().to_string(),
             name_focused: self.nameplate.is_focused(),
             call_busy: self.call_busy,
