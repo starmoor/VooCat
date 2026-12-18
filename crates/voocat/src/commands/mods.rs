@@ -359,9 +359,8 @@ mod tests {
         assert_eq!(sprites_report["id"], "my-sprites");
         assert_eq!(sprites_report["api_version"], 2);
         let png_bytes = std::fs::read(sprites_dir.join("assets").join("idle.png")).unwrap();
-        let strip =
-            whisker_render::sprite_pack::SpriteStrip::from_png_bytes(&png_bytes, 16, 2, (0, 0))
-                .unwrap();
+        let strip = whisker_render::sprite_pack::SpriteStrip::from_png_strip(&png_bytes, 2, (0, 0))
+            .unwrap();
         assert_eq!(strip.frame_count(), 2);
         assert_eq!(
             (strip.frame_at(0.0).width, strip.frame_at(0.0).height),
@@ -379,6 +378,24 @@ mod tests {
         let err = init(Some("bad-tpl"), &bad_tpl_opts, false).unwrap_err();
         assert_eq!(err.kind(), io::ErrorKind::InvalidInput, "{err}");
         assert!(!bad_tpl_dir.exists());
+
+        // 三种模板生成的目录均应通过离线冒烟校验，且 sprites 静态报告包含序列帧摘要。
+        for (label, target) in [
+            ("lua", &dir),
+            ("pools", &pools_dir),
+            ("sprites", &sprites_dir),
+        ] {
+            let smoke_report = smoke::smoke_check_dir(target);
+            assert!(
+                smoke_report.ok
+                    && smoke_report.failures.is_empty()
+                    && !smoke_report.disabled_during_smoke,
+                "{label} 离线冒烟失败：{smoke_report:?}"
+            );
+        }
+        let (_, static_report) = smoke::check_static(&sprites_dir).unwrap();
+        let desc = format::describe_check(&static_report);
+        assert!(desc.contains("序列帧 idle（2 帧 @ 4 fps）"), "{desc}");
 
         let _ = std::fs::remove_dir_all(&root);
     }

@@ -1,6 +1,8 @@
 //! 长期记忆（`ID-09`）：分级权重（核心事实 / 普通记录 / 周期摘要）、自动压缩合并与向后兼容读写。
 
-use std::{collections::HashSet, io, path::Path};
+use std::collections::HashSet;
+#[cfg(test)]
+use std::{io, path::Path};
 
 use crate::profile::{MAX_MEMORY_NOTES, MAX_NOTE_CHARS, clean_memory_note};
 
@@ -75,7 +77,7 @@ impl Memory {
     pub(crate) const CORE_TAG: &'static str = CORE_PREFIX;
 
     /// 从指定路径读取 `memory.json`；文件不存在返回 `Ok(None)`，兼容旧版仅含 `notes` 的 JSON。
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn load(path: &Path) -> io::Result<Option<Self>> {
         let text = match std::fs::read_to_string(path) {
             Ok(text) => text,
@@ -95,7 +97,7 @@ impl Memory {
     }
 
     /// 原子保存为格式化 JSON。
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn save(&self, path: &Path) -> io::Result<()> {
         let text = serde_json::to_string_pretty(self)
             .map_err(|e| io::Error::other(format!("记忆序列化失败：{e}")))?;
@@ -103,7 +105,7 @@ impl Memory {
     }
 
     /// 返回当前全部记忆条目切片。
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn notes(&self) -> &[String] {
         &self.notes
     }
@@ -155,7 +157,6 @@ impl Memory {
     }
 
     /// 显式以高权重核心事实记下一条记忆（压缩时永不丢弃或合并）。
-    #[allow(dead_code)]
     pub fn remember_core(&mut self, note: &str) {
         let Some(clean) = clean_memory_note(note) else {
             return;
@@ -194,7 +195,7 @@ impl Memory {
     }
 
     /// 按默认预算执行幂等分级压缩：核心事实 100% 保留，最老一批普通记录合并为周期摘要。
-    #[allow(dead_code)]
+    #[cfg(test)]
     pub fn compact(&mut self) -> bool {
         self.compact_with_limits(COMPACT_SOFT_CAP, PROMPT_CHAR_BUDGET)
     }

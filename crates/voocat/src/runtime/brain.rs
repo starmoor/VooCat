@@ -25,7 +25,7 @@ mod tools;
 mod trace;
 mod worker;
 
-pub use memory::Memory;
+pub use memory::{Memory, MemoryTier};
 pub use tools::tool_defs;
 pub(super) use trace::BrainLog;
 #[cfg(test)]

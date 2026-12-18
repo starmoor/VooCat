@@ -275,3 +275,62 @@ fn set_reminder_supports_in_minutes_daily_at_and_rejects_invalid_args() {
     assert_eq!(load_reminders(&app.reminders_path).unwrap().len(), 2);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn remember_tool_handles_core_flag_and_non_bool_fallback() {
+    use crate::runtime::brain::{Ask, Brain, Memory, MemoryTier, tool_defs};
+    use serde_json::json;
+    use whisker_llm::{ChatOutcome, ToolCall};
+
+    let defs = tool_defs();
+    let remember_def = defs
+        .iter()
+        .find(|d| d.function.name == "remember")
+        .expect("应包含 remember 工具");
+    let params = remember_def
+        .function
+        .parameters
+        .as_ref()
+        .expect("remember 工具应有 parameters");
+    assert_eq!(params["properties"]["core"]["type"], json!("boolean"));
+    assert_eq!(params["required"], json!(["note"]));
+
+    let (mut app, _rx) = rt_tests::app(rt_tests::monitors(), Point::new(0, 0), None);
+    app.brain = Some(Brain::fake(Memory::default(), |_| unreachable!()));
+    let now = app.clock.mono();
+    let mut invoke = |args: &str| {
+        app.use_brain_reply(
+            Ask::Chat {
+                text: "记住这条".into(),
+            },
+            ChatOutcome {
+                content: String::new(),
+                tool_calls: vec![ToolCall::new("m", "remember", args)],
+                ..ChatOutcome::default()
+            },
+        );
+        assert_eq!(app.world.speech(now), Some("记在小本本上啦～"), "{args}");
+    };
+
+    // 使用不含核心信号词的中性句子，验证分级完全由 `core` 字段决定。
+    invoke(r#"{"note":"书桌左边放着一盆绿植","core":true}"#);
+    invoke(r#"{"note":"昨晚窗外飘了一会儿云","core":false}"#);
+    invoke(r#"{"note":"上午在窗边晒了会儿太阳"}"#);
+    invoke(r#"{"note":"下午桌角放了杯温白水","core":"yes"}"#);
+
+    let notes = app.brain.as_ref().unwrap().memory.notes();
+    assert_eq!(notes.len(), 4, "{notes:?}");
+    let tier_of_substr = |needle: &str| {
+        let entry = notes
+            .iter()
+            .find(|n| n.contains(needle))
+            .unwrap_or_else(|| {
+                panic!("缺少条目 {needle:?}：{notes:?}");
+            });
+        Memory::tier_of(entry)
+    };
+    assert_eq!(tier_of_substr("一盆绿植"), MemoryTier::Core);
+    assert_eq!(tier_of_substr("飘了一会儿云"), MemoryTier::Routine);
+    assert_eq!(tier_of_substr("晒了会儿太阳"), MemoryTier::Routine);
+    assert_eq!(tier_of_substr("温白水"), MemoryTier::Routine);
+}

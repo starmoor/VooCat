@@ -89,9 +89,17 @@ impl App {
                 let Some(note) = args.get("note").and_then(serde_json::Value::as_str) else {
                     return (false, "没给 note".into());
                 };
+                let is_core = args
+                    .get("core")
+                    .and_then(serde_json::Value::as_bool)
+                    .unwrap_or(false);
                 match self.brain.as_mut() {
                     Some(brain) => {
-                        brain.memory.remember(note);
+                        if is_core {
+                            brain.memory.remember_core(note);
+                        } else {
+                            brain.memory.remember(note);
+                        }
                         (
                             true,
                             format!("记下了，现在 {} 条", brain.memory.notes.len()),
