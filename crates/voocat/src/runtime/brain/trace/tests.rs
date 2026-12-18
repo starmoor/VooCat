@@ -94,3 +94,30 @@ fn sanitize_covers_prefixed_keys_escaped_json_tools_and_utf8() {
         log.message
     );
 }
+
+#[test]
+fn sanitize_handles_empty_utf8_boundaries_and_truncated_kv() {
+    assert_eq!(sanitize_plain("", "", 64), "");
+    assert_eq!(sanitize("", "", 64), "");
+    let pure_utf8 = "喵喵🐾今天心情真不错";
+    assert_eq!(sanitize_plain(pure_utf8, "", 64), pure_utf8);
+
+    // 中文/标点紧邻 Authorization、api_key 与独立 token 时均视为合法词边界并完整脱敏。
+    let adjacent =
+        "请看Authorization: Bearer tok-cn-1，密钥api_key=kv-cn-2；还有sk-cn-token-12345🐾";
+    let out = sanitize_plain(adjacent, "", 200);
+    for bad in ["tok-cn-1", "kv-cn-2", "sk-cn-token-12345"] {
+        assert!(!out.contains(bad), "leaked {bad} in {out}");
+    }
+    assert!(out.contains("请看") && out.contains("🐾"), "{out}");
+
+    // 短/截断键值与长 token 混合文本不 panic，也不泄露长 token。
+    let mixed = "api_key=  token: bearer sk-short 词 sk-longsecret999999999999 结尾";
+    let out_mixed = sanitize_plain(mixed, "", 200);
+    assert!(!out_mixed.contains("longsecret"), "{out_mixed}");
+    assert!(out_mixed.contains("结尾"), "{out_mixed}");
+    assert_eq!(sanitize_plain("sk-short", "", 64), "sk-short");
+    for cap in 0..mixed.chars().count() {
+        let _ = sanitize_plain(mixed, "longsecret", cap);
+    }
+}
