@@ -203,6 +203,7 @@ pub(super) fn create_window() -> io::Result<DebugWindow> {
         )
         .map_err(to_io)?;
         apply_window_chrome(hwnd);
+        crate::settings_dialog::apply_app_icon(hwnd, inst);
 
         let scroll_pane = scroll::register_and_create_pane(hwnd, inst).inspect_err(|_| {
             let _ = DestroyWindow(hwnd);

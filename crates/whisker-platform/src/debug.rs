@@ -68,7 +68,8 @@ pub enum DebugCliCommand {
     Doctor,
     UsageSummary,
     DumpTerrain,
-    SimSay { text: String },
+    DumpTerrainSvg,
+    SimSay { text: String, kind: String },
     SimOnboardReplay,
     SimMicro { id: String },
     ModReload,
@@ -175,7 +176,11 @@ mod tests {
             DebugAction::RunCli(DebugCliCommand::Doctor),
             DebugAction::RunCli(DebugCliCommand::UsageSummary),
             DebugAction::RunCli(DebugCliCommand::DumpTerrain),
-            DebugAction::RunCli(DebugCliCommand::SimSay { text: "喵".into() }),
+            DebugAction::RunCli(DebugCliCommand::DumpTerrainSvg),
+            DebugAction::RunCli(DebugCliCommand::SimSay {
+                text: "喵".into(),
+                kind: "passive".into(),
+            }),
             DebugAction::RunCli(DebugCliCommand::SimOnboardReplay),
             DebugAction::RunCli(DebugCliCommand::SimMicro {
                 id: "ear_twitch".into(),
@@ -188,6 +193,6 @@ mod tests {
                 path: "sample.ndjson".into(),
             }),
         ];
-        assert_eq!(actions.len(), 15);
+        assert_eq!(actions.len(), 16);
     }
 }

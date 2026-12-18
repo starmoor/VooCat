@@ -103,6 +103,7 @@ fn build_cli_args_covers_external_commands_and_rejects_invalid_inputs() {
         ["replay", "rec.ndjson"]
     );
     assert!(App::debug_cli_args_for_test(&DebugCliCommand::ModReload, "cat-9").is_err());
+    assert!(App::debug_cli_args_for_test(&DebugCliCommand::DumpTerrainSvg, "cat-9").is_err());
 }
 
 #[test]
@@ -110,16 +111,33 @@ fn in_memory_cli_commands_update_feedback_and_log() {
     let (mut app, _rx) = app(monitors(), Point::new(0, 0), None);
     app.id = unique_id("mem");
 
+    for kind in ["passive", "interactive", "ack", "  "] {
+        app.dispatch_debug_cli_for_test(
+            DebugCliCommand::SimSay {
+                text: format!("测试说话-{kind}"),
+                kind: kind.into(),
+            },
+            |_, _| unreachable!("内存态命令不应触发后台 runner"),
+        );
+        assert!(
+            app.debug_feedback
+                .as_ref()
+                .is_some_and(|(_, s)| s.contains("CLI 完成：sim-say")),
+            "kind={kind:?}, feedback={:?}",
+            app.debug_feedback
+        );
+    }
     app.dispatch_debug_cli_for_test(
         DebugCliCommand::SimSay {
-            text: "测试说话".into(),
+            text: "非法档位".into(),
+            kind: "bogus".into(),
         },
-        |_, _| unreachable!("内存态命令不应触发后台 runner"),
+        |_, _| unreachable!(),
     );
     assert!(
         app.debug_feedback
             .as_ref()
-            .is_some_and(|(_, s)| s.contains("CLI 完成：sim-say")),
+            .is_some_and(|(_, s)| s.contains("CLI 失败：sim-say")),
         "{:?}",
         app.debug_feedback
     );
@@ -263,4 +281,112 @@ fn async_cli_dispatch_is_non_blocking_dedups_and_truncates_output() {
         app.debug_feedback
     );
     assert!(app.debug_log_text.contains("连接被拒绝"));
+}
+
+#[test]
+fn dump_terrain_svg_dispatches_async_path_dedups_and_reports_errors() {
+    let (mut app, _rx) = app(monitors(), Point::new(0, 0), None);
+    app.id = "../bad".into();
+    app.dispatch_debug_cli_for_test(DebugCliCommand::DumpTerrainSvg, |_, _| {
+        unreachable!("非法实例 ID 不应启动后台 runner")
+    });
+    assert!(
+        app.debug_feedback
+            .as_ref()
+            .is_some_and(|(_, s)| s.contains("CLI 失败：dump-terrain --svg")),
+        "{:?}",
+        app.debug_feedback
+    );
+
+    let id = unique_id("svg");
+    app.id = id.clone();
+    let expected_path = app.dirs.home.join("logs").join(format!("terrain-{id}.svg"));
+    let expected_str = expected_path.to_string_lossy().into_owned();
+    let expected_display = whisker_core::paths::display_path(&expected_path);
+
+    let (tx, rx) = mpsc::channel::<Result<String, String>>();
+    let (args_tx, args_rx) = mpsc::channel::<Vec<String>>();
+    app.dispatch_debug_cli_for_test(DebugCliCommand::DumpTerrainSvg, move |args, _dirs| {
+        let _ = args_tx.send(args);
+        rx.recv().unwrap_or_else(|_| Err("channel closed".into()))
+    });
+    let seen = args_rx
+        .recv_timeout(Duration::from_secs(2))
+        .expect("SVG 导出后台线程应已启动");
+    assert_eq!(
+        seen,
+        vec![
+            "dump-terrain",
+            "--from-file",
+            "-",
+            "--svg",
+            expected_str.as_str()
+        ]
+    );
+    // 执行期间重复触发应被去重。
+    app.dispatch_debug_cli_for_test(DebugCliCommand::DumpTerrainSvg, |_, _| {
+        panic!("去重后不应重复启动 SVG runner")
+    });
+    assert!(
+        app.debug_feedback
+            .as_ref()
+            .is_some_and(|(_, s)| s.contains("正在后台执行")),
+        "{:?}",
+        app.debug_feedback
+    );
+
+    tx.send(Ok("完成（无输出）".into())).unwrap();
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
+        app.poll_debug_window().unwrap();
+        if app
+            .debug_feedback
+            .as_ref()
+            .is_some_and(|(_, s)| s.contains("CLI 完成：dump-terrain --svg"))
+        {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        app.debug_feedback
+            .as_ref()
+            .is_some_and(|(_, s)| s.contains("CLI 完成：dump-terrain --svg")),
+        "{:?}",
+        app.debug_feedback
+    );
+    assert!(
+        app.debug_log_text.contains(&expected_display),
+        "{}",
+        app.debug_log_text
+    );
+
+    // 失败时回填错误信息。
+    app.dispatch_debug_cli_for_test(DebugCliCommand::DumpTerrainSvg, |_, _| {
+        Err("SVG 渲染失败".into())
+    });
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
+        app.poll_debug_window().unwrap();
+        if app
+            .debug_feedback
+            .as_ref()
+            .is_some_and(|(_, s)| s.contains("CLI 失败：dump-terrain --svg"))
+        {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        app.debug_feedback
+            .as_ref()
+            .is_some_and(|(_, s)| s.contains("CLI 失败：dump-terrain --svg")),
+        "{:?}",
+        app.debug_feedback
+    );
+    assert!(
+        app.debug_log_text.contains("SVG 渲染失败"),
+        "{}",
+        app.debug_log_text
+    );
 }

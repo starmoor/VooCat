@@ -57,14 +57,23 @@ pub(in crate::debug_window) unsafe fn intercept_wheel(host: HWND, msg: &mut MSG)
         .try_with(|slot| {
             let g = slot.try_borrow().ok()?;
             let w = g.as_ref()?;
-            Some((w.ctrls.pass_mode, w.ctrls.cli_micro_combo, w.ctrls.log_edit))
+            Some((
+                w.ctrls.pass_mode,
+                w.ctrls.cli_say_kind_combo,
+                w.ctrls.cli_micro_combo,
+                w.ctrls.log_edit,
+            ))
         })
         .ok()
         .flatten();
-    let Some((pass_mode, cli_micro_combo, log_edit)) = handles else {
+    let Some((pass_mode, cli_say_kind_combo, cli_micro_combo, log_edit)) = handles else {
         return false;
     };
-    if unsafe { is_combo_dropped(pass_mode) || is_combo_dropped(cli_micro_combo) } {
+    if unsafe {
+        is_combo_dropped(pass_mode)
+            || is_combo_dropped(cli_say_kind_combo)
+            || is_combo_dropped(cli_micro_combo)
+    } {
         return false;
     }
     if cursor_in_window(log_edit, msg.lParam) {
@@ -83,6 +92,7 @@ pub(in crate::debug_window) unsafe fn handle_wheel(wparam: WPARAM, lparam: LPARA
             Some((
                 w.ctrls.scroll_pane,
                 w.ctrls.pass_mode,
+                w.ctrls.cli_say_kind_combo,
                 w.ctrls.cli_micro_combo,
                 w.ctrls.log_edit,
                 w.dpi,
@@ -92,11 +102,25 @@ pub(in crate::debug_window) unsafe fn handle_wheel(wparam: WPARAM, lparam: LPARA
         })
         .ok()
         .flatten();
-    let Some((pane, pass_mode, cli_micro_combo, log_edit, dpi, old_pos, old_rem)) = state else {
+    let Some((
+        pane,
+        pass_mode,
+        cli_say_kind_combo,
+        cli_micro_combo,
+        log_edit,
+        dpi,
+        old_pos,
+        old_rem,
+    )) = state
+    else {
         return false;
     };
     if pane.is_invalid()
-        || unsafe { is_combo_dropped(pass_mode) || is_combo_dropped(cli_micro_combo) }
+        || unsafe {
+            is_combo_dropped(pass_mode)
+                || is_combo_dropped(cli_say_kind_combo)
+                || is_combo_dropped(cli_micro_combo)
+        }
         || cursor_in_window(log_edit, lparam)
     {
         return false;

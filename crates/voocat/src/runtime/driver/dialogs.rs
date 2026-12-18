@@ -91,6 +91,7 @@ impl App {
             crate::settings::mods::list_mods(&mods_dir, &snapshot, crate::builtin::all(), false);
         whisker_platform::settings::set_initial_mods(initial_mods);
         let shared_snapshot = Arc::new(Mutex::new(snapshot));
+        let session_token = whisker_platform::settings::current_session_token();
         whisker_platform::settings::set_mod_handler(Some(Arc::new(move |action| {
             let mut guard = shared_snapshot.lock().unwrap_or_else(|e| e.into_inner());
             let (outcome, dirty) = crate::settings::mods::handle_action(
@@ -100,7 +101,7 @@ impl App {
                 action,
             )?;
             if dirty {
-                whisker_platform::settings::mark_mods_reload_requested();
+                let _ = whisker_platform::settings::mark_mods_reload_requested_for(session_token);
             }
             Ok(outcome)
         })));

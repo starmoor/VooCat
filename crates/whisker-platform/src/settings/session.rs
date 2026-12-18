@@ -41,13 +41,23 @@ pub struct SettingsExtras {
     pub mods_reload_requested: bool,
 }
 
-static SESSION_EXTRAS: Mutex<SettingsExtras> = Mutex::new(SettingsExtras {
-    cat_name: String::new(),
-    new_cat_name: None,
-    delete_instance_ids: Vec::new(),
-    instance_names: Vec::new(),
-    renamed_instances: Vec::new(),
-    mods_reload_requested: false,
+struct SessionState {
+    next_token: u64,
+    active_token: u64,
+    extras: SettingsExtras,
+}
+
+static SESSION_EXTRAS: Mutex<SessionState> = Mutex::new(SessionState {
+    next_token: 0,
+    active_token: 0,
+    extras: SettingsExtras {
+        cat_name: String::new(),
+        new_cat_name: None,
+        delete_instance_ids: Vec::new(),
+        instance_names: Vec::new(),
+        renamed_instances: Vec::new(),
+        mods_reload_requested: false,
+    },
 });
 
 static MODEL_FETCHER: Mutex<Option<ModelListFetcher>> = Mutex::new(None);
@@ -58,7 +68,10 @@ static TOKEN_USAGE_LOADER: Mutex<Option<TokenUsageLoader>> = Mutex::new(None);
 /// 打开设置面板前由运行时注入当前猫名并清空上一轮遗留扩展项与回调。
 pub fn begin_session(cat_name: String) {
     if let Ok(mut guard) = SESSION_EXTRAS.lock() {
-        *guard = SettingsExtras {
+        let next = guard.next_token.wrapping_add(1).max(1);
+        guard.next_token = next;
+        guard.active_token = next;
+        guard.extras = SettingsExtras {
             cat_name,
             new_cat_name: None,
             delete_instance_ids: Vec::new(),
@@ -109,11 +122,32 @@ pub fn mod_handler() -> Option<ModHandler> {
     MOD_HANDLER.lock().ok().and_then(|g| g.clone())
 }
 
+/// 返回当前活跃设置会话的单调递增令牌；无活跃会话时返回 `0`。
+pub fn current_session_token() -> u64 {
+    SESSION_EXTRAS.lock().map(|g| g.active_token).unwrap_or(0)
+}
+
+/// 仅当 `token` 非零且等于当前活跃设置会话令牌时，标记关闭面板后需要重载运行态 Mod。
+pub fn mark_mods_reload_requested_for(token: u64) -> bool {
+    if token == 0 {
+        return false;
+    }
+    SESSION_EXTRAS
+        .lock()
+        .map(|mut guard| {
+            if guard.active_token == token {
+                guard.extras.mods_reload_requested = true;
+                true
+            } else {
+                false
+            }
+        })
+        .unwrap_or(false)
+}
+
 /// 标记本轮设置会话期间已修改过 Mod 状态，关闭面板后需要重载运行态 Mod。
 pub fn mark_mods_reload_requested() {
-    if let Ok(mut guard) = SESSION_EXTRAS.lock() {
-        guard.mods_reload_requested = true;
-    }
+    let _ = mark_mods_reload_requested_for(current_session_token());
 }
 
 /// 注入或清除设置面板使用的 Token 用量统计加载回调。
@@ -131,14 +165,15 @@ pub fn token_usage_loader() -> Option<TokenUsageLoader> {
 /// 打开设置面板前由运行时注入全部已知实例的当前猫名列表。
 pub fn set_instance_names(names: Vec<(String, String)>) {
     if let Ok(mut guard) = SESSION_EXTRAS.lock() {
-        guard.instance_names = names;
+        guard.extras.instance_names = names;
     }
 }
 
 /// 供平台设置面板读取指定实例的当前猫名。
 pub fn instance_cat_name(id: &str) -> Option<String> {
     SESSION_EXTRAS.lock().ok().and_then(|g| {
-        g.instance_names
+        g.extras
+            .instance_names
             .iter()
             .find(|(inst_id, _)| inst_id == id)
             .map(|(_, name)| name.clone())
@@ -148,15 +183,25 @@ pub fn instance_cat_name(id: &str) -> Option<String> {
 /// 供平台设置面板在「实例管理」改名后同步更新缓存并登记待运行时热更新的改名记录。
 pub fn set_instance_cat_name(id: String, name: String) {
     if let Ok(mut guard) = SESSION_EXTRAS.lock() {
-        if let Some((_, existing)) = guard.instance_names.iter_mut().find(|(k, _)| *k == id) {
+        if let Some((_, existing)) = guard
+            .extras
+            .instance_names
+            .iter_mut()
+            .find(|(k, _)| *k == id)
+        {
             *existing = name.clone();
         } else {
-            guard.instance_names.push((id.clone(), name.clone()));
+            guard.extras.instance_names.push((id.clone(), name.clone()));
         }
-        if let Some((_, existing)) = guard.renamed_instances.iter_mut().find(|(k, _)| *k == id) {
+        if let Some((_, existing)) = guard
+            .extras
+            .renamed_instances
+            .iter_mut()
+            .find(|(k, _)| *k == id)
+        {
             *existing = name;
         } else {
-            guard.renamed_instances.push((id, name));
+            guard.extras.renamed_instances.push((id, name));
         }
     }
 }
@@ -185,23 +230,23 @@ pub fn format_instance_row(
 pub fn current_cat_name() -> String {
     SESSION_EXTRAS
         .lock()
-        .map(|g| g.cat_name.clone())
+        .map(|g| g.extras.cat_name.clone())
         .unwrap_or_default()
 }
 
 /// 供平台设置面板在点“保存”时写回用户修改后的猫名。
 pub fn set_new_cat_name(name: Option<String>) {
     if let Ok(mut guard) = SESSION_EXTRAS.lock() {
-        guard.new_cat_name = name;
+        guard.extras.new_cat_name = name;
     }
 }
 
 /// 供平台设置面板在用户二次确认删除实例后登记待运行时处理的实例 ID（如当前实例或运行中实例）。
 pub fn push_delete_instance(id: String) {
     if let Ok(mut guard) = SESSION_EXTRAS.lock()
-        && !guard.delete_instance_ids.contains(&id)
+        && !guard.extras.delete_instance_ids.contains(&id)
     {
-        guard.delete_instance_ids.push(id);
+        guard.extras.delete_instance_ids.push(id);
     }
 }
 
@@ -213,6 +258,9 @@ pub fn take_session() -> SettingsExtras {
     set_token_usage_loader(None);
     SESSION_EXTRAS
         .lock()
-        .map(|mut g| std::mem::take(&mut *g))
+        .map(|mut g| {
+            g.active_token = 0;
+            std::mem::take(&mut g.extras)
+        })
         .unwrap_or_default()
 }

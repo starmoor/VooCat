@@ -164,6 +164,7 @@ pub(super) struct CtrlSet {
     pub memory_lbl: HWND,
     pub telemetry: HWND,
     pub cli_say_edit: HWND,
+    pub cli_say_kind_combo: HWND,
     pub cli_micro_combo: HWND,
     pub cli_inst_edit: HWND,
     pub cli_replay_edit: HWND,
