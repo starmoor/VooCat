@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 171 | 42379 | `main.rs` |
+| `voocat` | `crates/voocat/src/` | 172 | 42384 | `main.rs` |
 | `whisker-core` | `crates/whisker-core/src/` | 194 | 46861 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 13 | 3007 | `lib.rs` |
-| `whisker-mod` | `crates/whisker-mod/src/` | 40 | 10065 | `lib.rs` |
+| `whisker-mod` | `crates/whisker-mod/src/` | 41 | 10070 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 16 | 2878 | `lib.rs` |
-| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 84 | 18739 | `lib.rs` |
+| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 85 | 18758 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 60 | 14636 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 13 | 3480 | `main.rs` |
-| **合计** | - | **591** | **142045** | - |
+| **合计** | - | **594** | **142074** | - |
 
 ## 源码索引
 
-### voocat（171 个文件，42379 行）
+### voocat（172 个文件，42384 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -188,9 +188,10 @@
 | `settings.rs` | 应用设置持久化与设置面板变更应用：`<数据根>/config/settings.toml`。 | 341 |
 | `settings/instances.rs` | 设置面板多实例管理辅助：实例猫名读写、目录清理与异步停止/删除。 | 136 |
 | `settings/mods.rs` | 设置面板 Mod 加载列表的读取、启用/禁用、重载校验、安全卸载与 `.zip` 导入辅助。 | 372 |
-| `settings/tests.rs` | 应用设置持久化、默认值回退、损坏隔离与 `apply_patch` 字段保留单元测试。 | 512 |
+| `settings/tests.rs` | 应用设置持久化、默认值回退、损坏隔离与 `apply_patch` 提醒启停/清理单元测试。 | 290 |
 | `settings/tests/extras.rs` | 设置模块扩展单元测试：多模式提醒、阴影样式往返与按实例猫名读写。 | 152 |
 | `settings/tests/mods.rs` | 设置面板 Mod 列表、安全卸载、`.zip` 导入冲突处理与 Token 用量映射单元测试。 | 360 |
+| `settings/tests/patch.rs` | `apply_patch` 全量字段持久化、数据目录切换与损坏配置隔离单元测试。 | 227 |
 | `settings/token_usage.rs` | 设置面板 Token 用量统计映射：复用 `runtime::token_usage`，保持四项计数独立不混淆。 | 47 |
 | `settings/view.rs` | 设置面板快照组装与提醒表变更落盘辅助。 | 198 |
 | `usage_log.rs` | 使用记录的落盘与读回：按天一个 JSONL 文件，每行一个焦点时段。只有传感器中枢往里写。 | 326 |
@@ -418,7 +419,7 @@
 | `sse.rs` | SSE 流的解析：把一行行 `data:` 攒成文字、推理与工具调用。 | 307 |
 | `usage.rs` | 结构化大模型 token 用量解析与汇总（兼容 OpenAI、DeepSeek 与 Anthropic 字段）。 | 201 |
 
-### whisker-mod（40 个文件，10065 行）
+### whisker-mod（41 个文件，10070 行）
 
 > 路径前缀：`crates/whisker-mod/src/`
 
@@ -450,7 +451,8 @@
 | `kv.rs` | mod 私有持久化 KV 存储：按 `mod_id` 隔离，严守 ADR-003 容量与键值格式闸，支持原子落盘与无盘内存回退。 | 265 |
 | `manifest.rs` | `mod.toml`：一个 mod 的身份、权限、预算与 v2 编排元数据。字段写错、id 不合规都在这里拦下。 | 438 |
 | `pack.rs` | mod 包：一个 mod 目录打成 zip，或者把 zip 解开成文件。 | 363 |
-| `pack/tests.rs` | mod 包的测试：打包与解包来回、别处做的 zip 也认、危险的路径与超限都被拦下，而且拦下时盘上不留东西。 | 559 |
+| `pack/tests.rs` | mod 包的测试：打包与解包来回、别处做的 zip 也认、危险的路径与超限都被拦下，而且拦下时盘上不留东西。 | 276 |
+| `pack/tests/safety_and_unicode.rs` | mod 包路径安全门禁、反斜杠兼容、异常归档拦截与 0x7075 Unicode 路径测试。 | 288 |
 | `pack/tests/validation.rs` | mod 包上限校验、损坏归档回滚、重复与冲突路径、符号链接及清单定位的单元测试。 | 225 |
 | `pack/zip.rs` | 标准单卷 zip 容器的字节读写、CRC32 校验与条目解压。 | 391 |
 | `pattern.rs` | Lua 模式匹配的 Rust 实现，带步数上限以防病态回溯卡死主循环。 | 378 |
@@ -488,7 +490,7 @@
 | `sound/foley.rs` | 轻柔 Foley 拟物音与提醒风铃合成（触键、纸箱摩擦、铭牌刻字/退格与双音风铃）。 | 117 |
 | `surface.rs` | Surface：宠物窗口的抽象。运行时只认这个 trait，Windows 与 macOS 各自实现。 | 104 |
 
-### whisker-platform-win（84 个文件，18739 行）
+### whisker-platform-win（85 个文件，18758 行）
 
 > 路径前缀：`crates/whisker-platform-win/src/`
 
@@ -539,7 +541,8 @@
 | `security.rs` | 管道的安全描述符：只许本用户、SYSTEM 与管理员连上来。 | 120 |
 | `session.rs` | 会话与权限：进程在哪个会话、是否在交互桌面、是否提权。SSH 会话里 interactive 为 false。 | 75 |
 | `settings_dialog.rs` | 原生 Win32 设置面板：macOS 15 分组卡片风格，不嵌 WebView、不开端口，支持 Per-Monitor DPI。 | 415 |
-| `settings_dialog/controls.rs` | 设置面板的 macOS 15 分组卡片布局、控件创建与 `WM_DPICHANGED` 重排表。 | 516 |
+| `settings_dialog/controls.rs` | 设置面板的 macOS 15 分组卡片布局、控件创建与 `WM_DPICHANGED` 重排表。 | 290 |
+| `settings_dialog/controls/layout.rs` | 设置面板子控件 `WM_DPICHANGED` 重排表、DPI 布局刷新与防重叠单元测试。 | 245 |
 | `settings_dialog/controls/populate.rs` | 设置面板各分组卡片控件填充与数据目录初始提示文案生成。 | 239 |
 | `settings_dialog/handlers.rs` | 设置面板的消息分发、自绘背景、焦点环、DPI 切换与提醒/实例/数据目录操作辅助函数。 | 344 |
 | `settings_dialog/handlers/data_dir.rs` | 设置面板的数据目录打开与系统文件夹选择对话框操作。 | 127 |
