@@ -1,4 +1,7 @@
-//! HTTP 客户端本机回环假服务、超时截断、密钥脱敏与可选真机联网测试。
+//! HTTP 客户端本机回环假服务、超时截断与密钥脱敏测试。
+//! 子模块导航：可选真机联网与 Anthropic 端点回环测试 live_and_anthropic。
+
+mod live_and_anthropic;
 
 use std::{
     io::{Read, Write},
@@ -9,14 +12,14 @@ use std::{
 
 use super::super::*;
 
-fn client() -> Client {
+pub(super) fn client() -> Client {
     Client::new(Duration::from_secs(5)).unwrap()
 }
 
 // 下面几项连的是本机回环上的一个假服务：不碰外网，也不走环境变量里的代理。
 
 /// 起一个只接一次连接的假服务：读完请求，按 `script` 回话，回完关连接。返回它的基址。
-fn serve(script: impl FnOnce(&mut TcpStream, &[u8]) + Send + 'static) -> String {
+pub(super) fn serve(script: impl FnOnce(&mut TcpStream, &[u8]) + Send + 'static) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let base = format!("http://127.0.0.1:{}", listener.local_addr().unwrap().port());
     thread::spawn(move || {
@@ -59,7 +62,7 @@ fn drain_request(stream: &mut TcpStream) -> Vec<u8> {
 }
 
 /// 回一段流式响应的头：不报长度，关连接才算完，与真实服务商的 SSE 一样。
-fn start_stream(stream: &mut TcpStream) {
+pub(super) fn start_stream(stream: &mut TcpStream) {
     let _ = stream.write_all(
         b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nConnection: close\r\n\r\n",
     );
@@ -69,7 +72,7 @@ const MEOW: &str =
     "data: {\"choices\":[{\"delta\":{\"content\":\"喵\"},\"finish_reason\":null}]}\n\n";
 
 /// 连本机的客户端：不走代理，读超时与整条流的上限都给短的。
-fn local(read_timeout: Duration, stream_time: Duration) -> Client {
+pub(super) fn local(read_timeout: Duration, stream_time: Duration) -> Client {
     Client::build(read_timeout, stream_time, None)
 }
 
@@ -246,102 +249,4 @@ fn a_huge_error_body_is_not_read_to_the_end() {
         "错误正文没限长，读了 {:?}",
         started.elapsed()
     );
-}
-
-/// 真连一次 DeepSeek。需要环境变量 DEEPSEEK_API_KEY，默认不跑。
-#[test]
-#[ignore]
-fn live_deepseek_tool_call() {
-    let key = std::env::var("DEEPSEEK_API_KEY").expect("DEEPSEEK_API_KEY");
-    let mut provider = Provider::deepseek(key);
-    if let Ok(model) = std::env::var("DEEPSEEK_MODEL") {
-        provider.model = model;
-    }
-    let tools = [ToolDef::function(
-        "drink_water",
-        "提醒主人喝水",
-        json!({"type":"object","properties":{"sips":{"type":"integer","description":"喝几口"}},"required":["sips"]}),
-    )];
-    let mut events = Vec::new();
-    let outcome = client()
-        .chat(
-            &provider,
-            &[
-                Message::system("你是一只猫。需要主人做事时调用工具。"),
-                Message::user("我该喝水了吗？"),
-            ],
-            &tools,
-            |e| {
-                events.push(e);
-                true
-            },
-        )
-        .unwrap();
-    eprintln!(
-        "deepseek finish={} content={:?} reasoning={} chars tools={:?}",
-        outcome.finish_reason,
-        outcome.content,
-        outcome.reasoning.chars().count(),
-        outcome.tool_calls
-    );
-    assert!(!outcome.tool_calls.is_empty() || !outcome.content.is_empty());
-}
-
-/// 真连一次 GLM。需要环境变量 ZHIPU_API_KEY，默认不跑。
-#[test]
-#[ignore]
-fn live_glm_tool_call() {
-    let key = std::env::var("ZHIPU_API_KEY").expect("ZHIPU_API_KEY");
-    let mut provider = Provider::glm(key);
-    if let Ok(model) = std::env::var("ZHIPU_MODEL") {
-        provider.model = model;
-    }
-    let tools = [ToolDef::function(
-        "drink_water",
-        "提醒主人喝水",
-        json!({"type":"object","properties":{"sips":{"type":"integer","description":"喝几口"}},"required":["sips"]}),
-    )];
-    let outcome = client().ping(&provider).unwrap();
-    eprintln!("glm ping content={:?}", outcome.content);
-    let outcome = client()
-        .chat(
-            &provider,
-            &[
-                Message::system("你是一只猫。需要主人做事时调用工具。"),
-                Message::user("我该喝水了吗？"),
-            ],
-            &tools,
-            |_| true,
-        )
-        .unwrap();
-    eprintln!(
-        "glm finish={} content={:?} tools={:?}",
-        outcome.finish_reason, outcome.content, outcome.tool_calls
-    );
-    assert!(!outcome.tool_calls.is_empty() || !outcome.content.is_empty());
-}
-
-#[test]
-fn anthropic_endpoint_hits_v1_messages_with_headers() {
-    let base = serve(|stream, req| {
-        let text = String::from_utf8_lossy(req);
-        assert!(
-            text.starts_with("POST /api/anthropic/v1/messages "),
-            "{text}"
-        );
-        let lower = text.to_ascii_lowercase();
-        assert!(lower.contains("x-api-key: sk-anth-123"), "{text}");
-        assert!(lower.contains("anthropic-version: 2023-06-01"), "{text}");
-        assert!(!text.contains("tool_stream"), "{text}");
-        start_stream(stream);
-        let _ = stream.write_all(
-            b"data: {\"type\":\"content_block_delta\",\"index\":0,\"delta\":{\"type\":\"text_delta\",\"text\":\"\xE5\x96\xB5\"}}\n\ndata: {\"type\":\"message_stop\"}\n\n",
-        );
-    });
-    let mut provider = Provider::glm("sk-anth-123");
-    provider.base_url = format!("{base}/api/anthropic");
-    let out = local(Duration::from_secs(5), Duration::from_secs(10))
-        .chat(&provider, &[Message::user("在吗")], &[], |_| true)
-        .unwrap();
-    assert_eq!(out.content, "喵");
 }
