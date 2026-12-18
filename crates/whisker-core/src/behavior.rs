@@ -188,6 +188,8 @@ pub struct BehaviorState {
     pass_reject: Option<&'static str>,
     pub(super) walk_stop_reason: Option<&'static str>,
     route_cache: Option<obstacle::BlockerRouteCache>,
+    /// 最近一拍 `tick` 判定是否处于 `AmbientPolicy::Quiet`（供 `body_mode` 与 `pose` 单源读取）。
+    pub(super) last_ambient_quiet: bool,
     #[cfg(test)]
     pub(super) stats: stats::BehaviorStats,
     rng: u64,
@@ -228,6 +230,7 @@ impl BehaviorState {
             pass_reject: None,
             walk_stop_reason: None,
             route_cache: None,
+            last_ambient_quiet: false,
             #[cfg(test)]
             stats: stats::BehaviorStats::default(),
             rng: seed | 1,

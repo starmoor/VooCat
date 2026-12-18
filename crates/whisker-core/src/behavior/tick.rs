@@ -2,6 +2,13 @@
 
 use super::*;
 
+/// 连续无打扰待机从 `Stand` 转为 `Sit` 的阈值（秒）。
+const IDLE_SIT_AFTER_SECS: f32 = 5.0;
+/// 常规模式下连续无打扰待机从 `Sit` 转为 `Lie` 的阈值（秒）。
+const IDLE_LIE_AFTER_SECS: f32 = 120.0;
+/// 安静模式（`AmbientPolicy::Quiet`）下连续无打扰待机从 `Sit` 转为 `Lie` 的阈值（秒）。
+const IDLE_LIE_QUIET_SECS: f32 = 45.0;
+
 impl BehaviorState {
     /// 按显式 `dt_ms` 推进一拍。返回窗口新位置与落地事件。
     pub fn tick(&mut self, now: MonoMs, dt_ms: u64, ctx: &Context) -> TickOutput {
@@ -41,6 +48,7 @@ impl BehaviorState {
 
         // 光标互动兴趣：安静模式下不攒兴趣；常规下需先在互动区内停留满阈值且晃动够快。
         let policy = self.ambient_policy(ctx);
+        self.last_ambient_quiet = policy == AmbientPolicy::Quiet;
         self.tick_dizzy(now, dt_clamped, ctx, policy);
         let head = self.body_mode(now).head_center();
         let scale = safe_scale(ctx.scale);
@@ -148,9 +156,25 @@ impl BehaviorState {
         }
     }
 
-    /// 此刻的身体形态。发呆超过 5 秒就坐下，与 `pose` 里的画法一致。
-    pub fn body_mode(&self, now: MonoMs) -> BodyMode {
+    /// 按连续待机时长与最近一拍安静策略计算 `Idle` 身体形态（`Stand → Sit → Lie`）。
+    fn idle_body_mode(&self, now: MonoMs) -> BodyMode {
         let t = self.runner.active.elapsed_ms(now) as f32 / 1000.0;
+        let lie_after = if self.last_ambient_quiet {
+            IDLE_LIE_QUIET_SECS
+        } else {
+            IDLE_LIE_AFTER_SECS
+        };
+        if t > lie_after {
+            BodyMode::Lie
+        } else if t > IDLE_SIT_AFTER_SECS {
+            BodyMode::Sit
+        } else {
+            BodyMode::Stand
+        }
+    }
+
+    /// 此刻的身体形态。待机按 `Stand → Sit (5s) → Lie (120s / 安静模式 45s)` 演变，与 `pose` 里的画法一致。
+    pub fn body_mode(&self, now: MonoMs) -> BodyMode {
         match self.current {
             Behavior::Sleep => BodyMode::Lie,
             Behavior::Watch
@@ -158,7 +182,7 @@ impl BehaviorState {
             | Behavior::Groom
             | Behavior::Yawn
             | Behavior::Knead => BodyMode::Sit,
-            Behavior::Idle if t > 5.0 => BodyMode::Sit,
+            Behavior::Idle => self.idle_body_mode(now),
             _ => BodyMode::Stand,
         }
     }
@@ -179,11 +203,7 @@ impl BehaviorState {
         pose.prop = Prop::None;
         match self.current {
             Behavior::Idle => {
-                pose.mode = if t > 5.0 {
-                    BodyMode::Sit
-                } else {
-                    BodyMode::Stand
-                };
+                pose.mode = self.idle_body_mode(now);
                 let breathe = (t * 1.4).sin();
                 pose.spine_arch = 0.04 * breathe;
                 pose.tail_wag = (t * 1.5).sin() * 14.0 + (t * 0.6).cos() * 4.0;
