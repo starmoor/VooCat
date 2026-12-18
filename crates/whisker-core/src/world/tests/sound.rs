@@ -219,6 +219,8 @@ fn world_emits_pet_type_yawn_land_and_reminder_sounds_with_cooldowns() {
         from_secs: 0,
         to_secs: 86_400,
         text: "起来活动一下".into(),
+        last_fired_ms: Some(due_unix.0),
+        last_fired_day: None,
     }]));
     // 第一次 Observe 锚定提醒起点（可能先说早上好），10 分钟后第二次 Observe 触发到点提醒。
     let _ = w.handle(Event::Observe {

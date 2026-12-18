@@ -247,7 +247,10 @@ impl App {
             match done {
                 crate::runtime::worker::SideDone::ReminderAdded(Ok(id)) => {
                     let note = match self.reload_reminders() {
-                        Ok(()) => format!("加了一条提醒 {id}"),
+                        Ok(()) => {
+                            self.broadcast_reload_reminders();
+                            format!("加了一条提醒 {id}")
+                        }
                         Err(e) => format!("提醒 {id} 存下了但重读失败：{e}"),
                     };
                     self.logger.info("tool", &format!("set_reminder {note}"));
@@ -256,6 +259,21 @@ impl App {
                     self.logger
                         .warn("tool", &format!("set_reminder 没写进去：{e}"));
                 }
+                crate::runtime::worker::SideDone::ReminderUpdated {
+                    id,
+                    changed,
+                    result,
+                } => match result {
+                    Ok(()) => {
+                        if changed {
+                            self.broadcast_reload_reminders();
+                        }
+                    }
+                    Err(e) => {
+                        self.logger
+                            .warn("reminder", &format!("提醒 {id} 状态落盘失败：{e}"));
+                    }
+                },
                 crate::runtime::worker::SideDone::LlmPinged { req_id, result } => {
                     let matched = self
                         .pending_onboard_call

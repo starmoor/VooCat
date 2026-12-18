@@ -6,9 +6,11 @@ use std::{
     io,
     path::{Path, PathBuf},
     sync::mpsc::{self, Receiver, Sender},
-    thread,
-    time::Duration,
+    thread::{self, JoinHandle},
+    time::{Duration, Instant},
 };
+
+use whisker_core::time::LocalDay;
 
 /// 待落盘提醒的调度方式（周期 / 每天定点 / 单次定点）。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -39,6 +41,12 @@ pub(super) struct ReminderDraft {
 pub(super) enum SideDone {
     /// 后台加提醒的结果，成功时带回新编号。
     ReminderAdded(Result<String, String>),
+    /// 后台更新提醒状态（确认/触发/7天清理）的结果。
+    ReminderUpdated {
+        id: String,
+        changed: bool,
+        result: Result<(), String>,
+    },
     /// 首次开箱第四幕探活的结果（附带请求序号防过期结果串台）。
     LlmPinged {
         req_id: u64,
@@ -56,6 +64,19 @@ enum Job {
         path: PathBuf,
         draft: ReminderDraft,
     },
+    AckReminder {
+        path: PathBuf,
+        id: String,
+        now_unix_ms: u64,
+        local_day: LocalDay,
+    },
+    MarkReminderFired {
+        path: PathBuf,
+        id: String,
+        fired_ms: u64,
+        fired_day: LocalDay,
+        now_unix_ms: u64,
+    },
     PingLlm {
         req_id: u64,
         provider: whisker_llm::Provider,
@@ -67,21 +88,69 @@ enum Job {
 }
 
 pub(super) struct Worker {
-    tx: Sender<Job>,
+    tx: Option<Sender<Job>>,
     rx: Receiver<SideDone>,
+    handle: Option<JoinHandle<()>>,
 }
 
 impl Worker {
     pub(super) fn spawn() -> io::Result<Worker> {
         let (tx, jobs) = mpsc::channel::<Job>();
         let (done_tx, rx) = mpsc::channel::<SideDone>();
-        thread::Builder::new()
+        let handle = thread::Builder::new()
             .name("voocat-worker".into())
             .spawn(move || {
                 for job in jobs {
                     let done = match job {
                         Job::AddReminder { path, draft } => {
                             SideDone::ReminderAdded(add_reminder(&path, &draft))
+                        }
+                        Job::AckReminder {
+                            path,
+                            id,
+                            now_unix_ms,
+                            local_day,
+                        } => {
+                            let res = ack_reminder_file(&path, &id, now_unix_ms, local_day);
+                            match res {
+                                Ok(changed) => SideDone::ReminderUpdated {
+                                    id,
+                                    changed,
+                                    result: Ok(()),
+                                },
+                                Err(e) => SideDone::ReminderUpdated {
+                                    id,
+                                    changed: false,
+                                    result: Err(e),
+                                },
+                            }
+                        }
+                        Job::MarkReminderFired {
+                            path,
+                            id,
+                            fired_ms,
+                            fired_day,
+                            now_unix_ms,
+                        } => {
+                            let res = mark_reminder_fired_file(
+                                &path,
+                                &id,
+                                fired_ms,
+                                fired_day,
+                                now_unix_ms,
+                            );
+                            match res {
+                                Ok(changed) => SideDone::ReminderUpdated {
+                                    id,
+                                    changed,
+                                    result: Ok(()),
+                                },
+                                Err(e) => SideDone::ReminderUpdated {
+                                    id,
+                                    changed: false,
+                                    result: Err(e),
+                                },
+                            }
                         }
                         Job::PingLlm { req_id, provider } => SideDone::LlmPinged {
                             req_id,
@@ -98,27 +167,87 @@ impl Worker {
                 }
             })
             .map_err(|e| io::Error::other(format!("起后台线程失败：{e}")))?;
-        Ok(Worker { tx, rx })
+        Ok(Worker {
+            tx: Some(tx),
+            rx,
+            handle: Some(handle),
+        })
+    }
+
+    fn send(&self, job: Job) -> bool {
+        self.tx.as_ref().is_some_and(|tx| tx.send(job).is_ok())
     }
 
     /// 交一件加提醒的活。线程没了就交不进去，返回 false，调用方据此报“没写”。
     pub(super) fn add_reminder(&self, path: PathBuf, draft: ReminderDraft) -> bool {
-        self.tx.send(Job::AddReminder { path, draft }).is_ok()
+        self.send(Job::AddReminder { path, draft })
+    }
+
+    /// 交一件确认提醒（含单次定点标为 `once:done` 与 7 天清理）的活。
+    pub(super) fn ack_reminder(
+        &self,
+        path: PathBuf,
+        id: String,
+        now_unix_ms: u64,
+        local_day: LocalDay,
+    ) -> bool {
+        self.send(Job::AckReminder {
+            path,
+            id,
+            now_unix_ms,
+            local_day,
+        })
+    }
+
+    /// 交一件记录提醒已触发基线（含 7 天清理）的活。
+    pub(super) fn mark_reminder_fired(
+        &self,
+        path: PathBuf,
+        id: String,
+        fired_ms: u64,
+        fired_day: LocalDay,
+        now_unix_ms: u64,
+    ) -> bool {
+        self.send(Job::MarkReminderFired {
+            path,
+            id,
+            fired_ms,
+            fired_day,
+            now_unix_ms,
+        })
     }
 
     /// 交一件开箱第四幕探活的活，不在主循环里等网络。
     pub(super) fn ping_llm(&self, req_id: u64, provider: whisker_llm::Provider) -> bool {
-        self.tx.send(Job::PingLlm { req_id, provider }).is_ok()
+        self.send(Job::PingLlm { req_id, provider })
     }
 
     /// 交一件开箱第四幕拉取模型列表的活，不在主循环里等网络。
     pub(super) fn list_models(&self, req_id: u64, provider: whisker_llm::Provider) -> bool {
-        self.tx.send(Job::ListModels { req_id, provider }).is_ok()
+        self.send(Job::ListModels { req_id, provider })
     }
 
     /// 取回已经做完的。主循环每拍调一次。
     pub(super) fn poll(&mut self) -> Vec<SideDone> {
         self.rx.try_iter().collect()
+    }
+
+    /// 退出前优雅停机：关闭任务通道并有限时等待后台线程把在途写盘收尾。
+    /// 返回 `true` 表示线程已干净退出，`false` 表示超时放弃等待。
+    pub(super) fn shutdown(&mut self, timeout: Duration) -> bool {
+        drop(self.tx.take());
+        let Some(handle) = self.handle.take() else {
+            return true;
+        };
+        let deadline = Instant::now() + timeout;
+        while !handle.is_finished() {
+            if Instant::now() >= deadline {
+                return false;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        let _ = handle.join();
+        true
     }
 }
 
@@ -131,13 +260,13 @@ fn add_reminder(path: &Path, draft: &ReminderDraft) -> Result<String, String> {
                 every_minutes,
                 from,
                 to,
-            } => crate::reminders::ReminderEntry {
-                id: id.clone(),
-                text: draft.text.clone(),
-                every_ms: every_minutes.saturating_mul(60_000),
-                from: from.map(crate::reminders::format_clock),
-                to: to.map(crate::reminders::format_clock),
-            },
+            } => crate::reminders::ReminderEntry::new_interval(
+                id.clone(),
+                draft.text.clone(),
+                every_minutes.saturating_mul(60_000),
+                from.map(crate::reminders::format_clock),
+                to.map(crate::reminders::format_clock),
+            ),
             ReminderDraftSchedule::Daily { at_hhmm } => crate::reminders::ReminderEntry::new_daily(
                 id.clone(),
                 draft.text.clone(),
@@ -155,6 +284,62 @@ fn add_reminder(path: &Path, draft: &ReminderDraft) -> Result<String, String> {
         };
         entries.push(entry);
         Ok::<_, io::Error>(id)
+    })
+    .map_err(|e| e.to_string())
+}
+
+fn ack_reminder_file(
+    path: &Path,
+    id: &str,
+    now_unix_ms: u64,
+    local_day: LocalDay,
+) -> Result<bool, String> {
+    crate::reminders::update(path, |entries| {
+        let mut changed = false;
+        let day_str = crate::reminders::format_local_day(local_day);
+        if let Some(entry) = entries.iter_mut().find(|e| e.id == id) {
+            if entry.to.as_deref() == Some("once") {
+                entry.to = Some("once:done".to_string());
+                entry.done_at_ms = Some(now_unix_ms);
+                changed = true;
+            }
+            if entry.last_fired_ms != Some(now_unix_ms) {
+                entry.last_fired_ms = Some(now_unix_ms);
+                changed = true;
+            }
+            if entry.last_fired_day.as_deref() != Some(day_str.as_str()) {
+                entry.last_fired_day = Some(day_str);
+                changed = true;
+            }
+        }
+        changed |= crate::reminders::prune_done_once(entries, now_unix_ms);
+        Ok::<_, io::Error>(changed)
+    })
+    .map_err(|e| e.to_string())
+}
+
+fn mark_reminder_fired_file(
+    path: &Path,
+    id: &str,
+    fired_ms: u64,
+    fired_day: LocalDay,
+    now_unix_ms: u64,
+) -> Result<bool, String> {
+    crate::reminders::update(path, |entries| {
+        let mut changed = false;
+        let day_str = crate::reminders::format_local_day(fired_day);
+        if let Some(entry) = entries.iter_mut().find(|e| e.id == id) {
+            if entry.last_fired_ms != Some(fired_ms) {
+                entry.last_fired_ms = Some(fired_ms);
+                changed = true;
+            }
+            if entry.last_fired_day.as_deref() != Some(day_str.as_str()) {
+                entry.last_fired_day = Some(day_str);
+                changed = true;
+            }
+        }
+        changed |= crate::reminders::prune_done_once(entries, now_unix_ms);
+        Ok::<_, io::Error>(changed)
     })
     .map_err(|e| e.to_string())
 }
@@ -221,6 +406,40 @@ mod tests {
         assert_eq!(entries[1].from.as_deref(), Some("daily:09:30"));
         assert_eq!(entries[2].from.as_deref(), Some("once:12:05"));
         assert_eq!(entries[2].every_ms, 1_700_000_060_000);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn shutdown_waits_for_in_flight_ack_write() {
+        let dir = std::env::temp_dir().join(format!("voocat-worker-flush-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("reminders.json");
+        crate::reminders::update(&path, |entries| {
+            entries.push(crate::reminders::ReminderEntry::new_once(
+                "r1".into(),
+                "关窗".into(),
+                1_700_000_000_000,
+                "20:00".into(),
+                false,
+            ));
+            Ok(())
+        })
+        .unwrap();
+        let mut worker = Worker::spawn().unwrap();
+        assert!(worker.ack_reminder(
+            path.clone(),
+            "r1".into(),
+            1_700_000_060_000,
+            LocalDay(20261218)
+        ));
+        assert!(
+            worker.shutdown(Duration::from_secs(2)),
+            "shutdown 应等待写盘收尾"
+        );
+        let entries = crate::reminders::load(&path).unwrap();
+        assert_eq!(entries[0].to.as_deref(), Some("once:done"));
+        assert_eq!(entries[0].done_at_ms, Some(1_700_000_060_000));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

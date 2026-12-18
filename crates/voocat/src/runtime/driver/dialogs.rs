@@ -197,11 +197,13 @@ impl App {
         if outcome.llm_changed || (renamed_self && self.brain.is_some()) {
             self.reload_llm();
         }
-        if outcome.reminders_changed
-            && let Err(e) = self.reload_reminders()
-        {
-            self.logger
-                .warn("settings", &format!("重读提醒表失败：{e}"));
+        if outcome.reminders_changed {
+            match self.reload_reminders() {
+                Ok(()) => self.broadcast_reload_reminders(),
+                Err(e) => self
+                    .logger
+                    .warn("settings", &format!("重读提醒表失败：{e}")),
+            }
         }
         if patch.start_new_instance {
             self.start_new_instance();

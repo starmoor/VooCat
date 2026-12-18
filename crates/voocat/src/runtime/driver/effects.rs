@@ -96,6 +96,13 @@ impl App {
                 {
                     return Ok(());
                 }
+                if let whisker_core::mind::Reason::Reminder { id } = &reason {
+                    self.persist_reminder_fired(id);
+                    let shown = self.queue_or_show_reminder(id.clone(), text.clone(), ms);
+                    if !shown {
+                        return Ok(());
+                    }
+                }
                 let kind = if matches!(reason, whisker_core::mind::Reason::Reminder { .. }) {
                     whisker_core::behavior::SpeechKind::AckRequired
                 } else {
@@ -104,12 +111,20 @@ impl App {
                 // 规则版的话已生效：先问 mod 改写（至少挂 5 秒），再交给大模型润色。
                 let text = match self.mod_speech(&reason, &text) {
                     Some(rewritten) => {
-                        self.world.say_with_kind(
-                            rewritten.clone(),
-                            kind,
-                            self.clock.mono(),
-                            ms.max(MOD_REWRITE_MIN_MS),
-                        );
+                        if let whisker_core::mind::Reason::Reminder { id } = &reason {
+                            self.world.say_reminder(
+                                id.clone(),
+                                rewritten.clone(),
+                                self.clock.mono(),
+                            );
+                        } else {
+                            self.world.say_with_kind(
+                                rewritten.clone(),
+                                kind,
+                                self.clock.mono(),
+                                ms.max(MOD_REWRITE_MIN_MS),
+                            );
+                        }
                         rewritten
                     }
                     None => text,

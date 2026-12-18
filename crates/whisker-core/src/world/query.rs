@@ -1,6 +1,7 @@
 //! `World` 的公开只读查询、存档快照与恢复、数值情绪访问以及气泡发言接口。
 
 use super::*;
+use crate::time::LocalDay;
 
 impl World {
     /// 感知状态，只读。行为层与认知层从这里拿“现在是什么情况”。
@@ -213,9 +214,44 @@ impl World {
         self.behavior.say_with_kind(cut, kind, now, ms);
     }
 
+    /// 说一条绑定提醒 ID 的常驻确认气泡。
+    pub fn say_reminder(&mut self, id: impl Into<String>, text: impl Into<String>, now: MonoMs) {
+        let text: String = text.into();
+        let cut = fit_speech(&text);
+        self.wake_behavior(now);
+        self.behavior.say_reminder(id, cut, now);
+    }
+
     /// 立即收起当前发言气泡。
     pub fn dismiss_bubble(&mut self) {
         self.behavior.dismiss_bubble();
+    }
+
+    /// 设置本实例是否触发手动定时提醒（多实例运行时仅中枢为 `true`）。
+    pub fn set_reminders_enabled(&mut self, enabled: bool) {
+        self.mind.set_reminders_enabled(enabled);
+    }
+
+    /// 标记指定提醒已被用户确认完成；单次提醒仅在此刻才标为 `done`。
+    pub fn ack_reminder(&mut self, id: &str, now: UnixMs, day: LocalDay) {
+        self.mind.ack_reminder(id, now, day);
+    }
+
+    /// 同步指定提醒的触发基线。
+    pub fn mark_reminder_fired(&mut self, id: &str, now: UnixMs, day: LocalDay) {
+        self.mind.mark_reminder_fired(id, now, day);
+    }
+
+    /// 当前活跃气泡绑定的提醒 ID（非提醒气泡返回 `None`）。
+    pub fn bubble_reminder_id(&self, now: MonoMs) -> Option<&str> {
+        if self.depart.is_some() || self.onboard.is_some() {
+            return None;
+        }
+        self.behavior
+            .bubble
+            .as_ref()
+            .filter(|b| b.is_active(now))
+            .and_then(|b| b.reminder_id.as_deref())
     }
 
     /// 此刻该显示的话及交互档位。

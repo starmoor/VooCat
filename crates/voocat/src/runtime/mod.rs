@@ -250,6 +250,10 @@ struct App {
     next_onboard_models_id: u64,
     /// 首次开箱第四幕模型列表的当前状态快照。
     onboard_models: whisker_platform::onboard::OnboardModelsState,
+    /// 当前正展示中的常驻提醒 ID（仅在未确认前持有）。
+    active_reminder_id: Option<String>,
+    /// 被当前活跃提醒、快捷聊天或隐私遮罩临时挂起的待展示提醒队列。
+    pending_reminders: VecDeque<driver::PendingReminder>,
     /// 上一次同步给平台层开箱输入窗的模式，避免每帧重复刷 Win32 控件。
     last_onboard_ui: whisker_platform::onboard::OnboardUiMode,
 }
@@ -331,6 +335,13 @@ pub fn run(opts: RunOptions) -> io::Result<i32> {
     // 先放开请求通道。退出前这 200 毫秒里再来的请求，管道线程立刻回“实例正在退出”；
     // 不放的话它排进一条再没人读的队列，命令行干等到断连，报出来的是“没有回应”。
     drop(control_rx);
+    // 退出前等待后台线程把在途提醒确认/基线写盘收尾。
+    if let Some(worker) = app.worker.as_mut()
+        && !worker.shutdown(Duration::from_secs(2))
+    {
+        app.logger
+            .warn("run", "退出时后台线程未在 2 秒内收尾，放弃等待");
+    }
     // 控制通道的回复由管道线程写，进程一退它可能还没写完，命令行会误以为实例没回应。稍等一下。
     if !headless {
         thread::sleep(CONTROL_FLUSH_WAIT);

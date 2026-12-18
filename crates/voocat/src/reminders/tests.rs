@@ -1,4 +1,4 @@
-//! 手动定时提醒解析、格式化、上限约束与跨进程原子读写单元测试。
+//! 手动定时提醒解析、格式化、上限约束、7 天清理与跨进程原子读写单元测试。
 
 use super::*;
 
@@ -7,13 +7,7 @@ fn temp_dir(tag: &str) -> PathBuf {
 }
 
 fn entry(id: &str, text: &str) -> ReminderEntry {
-    ReminderEntry {
-        id: id.into(),
-        text: text.into(),
-        every_ms: 3_600_000,
-        from: None,
-        to: None,
-    }
+    ReminderEntry::new_interval(id.into(), text.into(), 3_600_000, None, None)
 }
 
 #[test]
@@ -108,19 +102,22 @@ fn entries_round_trip() {
     let _ = std::fs::remove_dir_all(&dir);
     let path = dir.join("reminders.json");
     assert!(load(&path).unwrap().is_empty());
-    let entries = vec![ReminderEntry {
-        id: "r1".into(),
-        text: "看看远处".into(),
-        every_ms: 3_600_000,
-        from: Some("9:00".into()),
-        to: Some("18:00".into()),
-    }];
+    let entries = vec![ReminderEntry::new_interval(
+        "r1".into(),
+        "看看远处".into(),
+        3_600_000,
+        Some("9:00".into()),
+        Some("18:00".into()),
+    )];
     update(&path, |list| {
         list.extend(entries.iter().cloned());
         Ok(())
     })
     .unwrap();
     assert_eq!(load(&path).unwrap(), entries);
+    let raw = std::fs::read_to_string(&path).unwrap();
+    assert!(!raw.contains("last_fired_ms"), "空状态字段不应写出");
+    assert!(!raw.contains("done_at_ms"), "空状态字段不应写出");
     let reminder = entries[0].to_reminder();
     assert_eq!(
         (reminder.from_secs, reminder.to_secs),
@@ -139,6 +136,44 @@ fn entries_round_trip() {
     assert_eq!(load(&path).unwrap(), entries);
     assert!(!path.with_extension("lock").exists());
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn prune_done_once_backfills_legacy_and_removes_after_7_days() {
+    let now = 10 * 86_400_000;
+    let mut legacy =
+        ReminderEntry::new_once("r-legacy".into(), "旧".into(), 1000, "10:00".into(), true);
+    let mut fresh =
+        ReminderEntry::new_once("r-fresh".into(), "新".into(), 1000, "10:00".into(), true);
+    fresh.done_at_ms = Some(now - 6 * 86_400_000);
+    let mut old = ReminderEntry::new_once("r-old".into(), "老".into(), 1000, "10:00".into(), true);
+    old.done_at_ms = Some(now - DONE_ONCE_RETENTION_MS);
+    let active =
+        ReminderEntry::new_once("r-open".into(), "未完".into(), 1000, "10:00".into(), false);
+
+    let mut entries = vec![legacy.clone(), fresh, old, active];
+    assert!(prune_done_once(&mut entries, now));
+    assert_eq!(entries.len(), 3, "超过 7 天的 once:done 应被清理");
+    let backfilled = entries.iter().find(|e| e.id == "r-legacy").unwrap();
+    assert_eq!(
+        backfilled.done_at_ms,
+        Some(now),
+        "旧版缺少 done_at_ms 应回填暂留"
+    );
+    assert!(entries.iter().any(|e| e.id == "r-fresh"));
+    assert!(entries.iter().any(|e| e.id == "r-open"));
+    legacy.done_at_ms = Some(now);
+    assert!(!prune_done_once(&mut entries, now));
+}
+
+#[test]
+fn parse_and_format_local_day_round_trip() {
+    let day = LocalDay(20_261_218);
+    let s = format_local_day(day);
+    assert_eq!(s, "2026-12-18");
+    assert_eq!(parse_local_day(&s), Some(day));
+    assert_eq!(parse_local_day("2026-13-01"), None);
+    assert_eq!(parse_local_day("bad"), None);
 }
 
 #[test]

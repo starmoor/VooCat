@@ -42,9 +42,13 @@ const BEG_EVERY_MS: u64 = 10 * 60_000;
 #[derive(Debug, Clone)]
 pub struct Mind {
     reminders: Vec<Reminder>,
+    /// 是否允许本实例触发手动定时提醒（多实例运行时仅中枢为 `true`）。
+    reminders_enabled: bool,
     last_fired: Vec<(String, UnixMs)>,
     daily_fired: Vec<(String, LocalDay)>,
     once_done: Vec<String>,
+    /// 本次会话已弹出、尚未收到用户确认的单次提醒（会话内防重弹，重启后可补弹）。
+    pending_once: Vec<String>,
     last_said: Option<UnixMs>,
     last_beg: Option<UnixMs>,
     water_mark: Option<UnixMs>,
@@ -74,9 +78,11 @@ impl Mind {
     pub fn new() -> Mind {
         Mind {
             reminders: Vec::new(),
+            reminders_enabled: true,
             last_fired: Vec::new(),
             daily_fired: Vec::new(),
             once_done: Vec::new(),
+            pending_once: Vec::new(),
             last_said: None,
             last_beg: None,
             water_mark: None,
@@ -84,8 +90,17 @@ impl Mind {
         }
     }
 
+    /// 设置本实例是否触发手动定时提醒（非中枢实例设为 `false`，避免多猫齐响）。
+    pub fn set_reminders_enabled(&mut self, enabled: bool) {
+        self.reminders_enabled = enabled;
+    }
+
+    pub fn reminders_enabled(&self) -> bool {
+        self.reminders_enabled
+    }
+
     /// 换掉手动设的定时提醒。已经不在表里的，上次触发的时刻跟着丢掉：大模型会隔三差五
-    /// 加一条，删掉的那些要是还留着，这张表只增不减。
+    /// 加一条，删掉的那些要是还留着，这张表只增不减。同时吸收盘上带来的持久化触发基线。
     pub fn set_reminders(&mut self, reminders: Vec<Reminder>) {
         self.last_fired
             .retain(|(fired, _)| reminders.iter().any(|r| r.id == *fired));
@@ -93,7 +108,61 @@ impl Mind {
             .retain(|(fired, _)| reminders.iter().any(|r| r.id == *fired));
         self.once_done
             .retain(|done_id| reminders.iter().any(|r| r.id == *done_id));
+        self.pending_once
+            .retain(|pid| reminders.iter().any(|r| r.id == *pid));
+        for r in &reminders {
+            if let Some(ms) = r.last_fired_ms {
+                match self.last_fired.iter_mut().find(|(id, _)| id == &r.id) {
+                    Some(slot) if ms > slot.1.0 => slot.1 = UnixMs(ms),
+                    Some(_) => {}
+                    None => self.last_fired.push((r.id.clone(), UnixMs(ms))),
+                }
+            }
+            if let Some(day) = r.last_fired_day {
+                match self.daily_fired.iter_mut().find(|(id, _)| id == &r.id) {
+                    Some(slot) if day > slot.1 => slot.1 = day,
+                    Some(_) => {}
+                    None => self.daily_fired.push((r.id.clone(), day)),
+                }
+            }
+            if matches!(r.schedule(), ReminderSchedule::Once { done: true, .. }) {
+                self.pending_once.retain(|pid| pid != &r.id);
+                if !self.once_done.iter().any(|d| d == &r.id) {
+                    self.once_done.push(r.id.clone());
+                }
+            }
+        }
         self.reminders = reminders;
+    }
+
+    /// 标记指定提醒已被用户点击「知道了」确认完成；单次提醒仅在此刻才标 `done`。
+    pub fn ack_reminder(&mut self, id: &str, now: UnixMs, day: LocalDay) {
+        self.pending_once.retain(|pid| pid != id);
+        let Some(r) = self.reminders.iter_mut().find(|r| r.id == id) else {
+            return;
+        };
+        match r.schedule() {
+            ReminderSchedule::Once { .. } => {
+                r.from_secs = 1;
+                if !self.once_done.iter().any(|d| d == id) {
+                    self.once_done.push(id.to_string());
+                }
+            }
+            ReminderSchedule::Interval { .. } => {
+                r.last_fired_ms = Some(now.0);
+                self.mark(id, now);
+            }
+            ReminderSchedule::Daily { .. } => {
+                r.last_fired_day = Some(day);
+                self.mark_daily(id, day);
+            }
+        }
+    }
+
+    /// 同步一次提醒触发基线（如外部重载/测试用）。
+    pub fn mark_reminder_fired(&mut self, id: &str, now: UnixMs, day: LocalDay) {
+        self.mark(id, now);
+        self.mark_daily(id, day);
     }
 
     /// 上次说喝水提醒的时刻与今天说没说过早上好。存档时带走，换版本重启这类短暂的离开
@@ -190,54 +259,65 @@ impl Mind {
         if self.morning_done != Some(ctx.day) && in_window(ctx.local.0, MORNING) {
             return self.greet_morning(ctx);
         }
-        for i in 0..self.reminders.len() {
-            let sched = self.reminders[i].schedule();
-            let id = self.reminders[i].id.clone();
-            let text = self.reminders[i].text.clone();
-            match sched {
-                ReminderSchedule::Interval {
-                    every_ms,
-                    from_secs,
-                    to_secs,
-                } => {
-                    if every_ms == 0 || !in_window(ctx.local.0, (from_secs, to_secs)) {
-                        continue;
+        if self.reminders_enabled {
+            for i in 0..self.reminders.len() {
+                let sched = self.reminders[i].schedule();
+                let id = self.reminders[i].id.clone();
+                let text = self.reminders[i].text.clone();
+                match sched {
+                    ReminderSchedule::Interval {
+                        every_ms,
+                        from_secs,
+                        to_secs,
+                    } => {
+                        if every_ms == 0 || !in_window(ctx.local.0, (from_secs, to_secs)) {
+                            continue;
+                        }
+                        let last = self
+                            .last_fired
+                            .iter()
+                            .find(|(fid, _)| *fid == id)
+                            .map(|(_, at)| *at);
+                        // 首次启动无基线，或系统时钟回拨（last > now）：以 now 起算下一个间隔，不一开机即响。
+                        let Some(at) = last.filter(|at| *at <= now) else {
+                            self.mark(&id, now);
+                            continue;
+                        };
+                        if now.0.saturating_sub(at.0) >= every_ms {
+                            self.mark(&id, now);
+                            return Some(self.plain(&text, 6000, now, Reason::Reminder { id }));
+                        }
                     }
-                    let due = self
-                        .last_fired
-                        .iter()
-                        .find(|(fid, _)| *fid == id)
-                        .map(|(_, at)| now.0.saturating_sub(at.0) >= every_ms)
-                        .unwrap_or(true);
-                    if due {
-                        self.mark(&id, now);
-                        return Some(self.plain(&text, 6000, now, Reason::Reminder { id }));
-                    }
-                }
-                ReminderSchedule::Daily { at_secs } => {
-                    let seen = self
-                        .daily_fired
-                        .iter()
-                        .find(|(fid, _)| *fid == id)
-                        .map(|(_, d)| *d);
-                    if seen == Some(ctx.day) || ctx.local.0 < at_secs {
-                        continue;
-                    }
-                    if seen.is_none() && ctx.local.0 >= at_secs.saturating_add(DAILY_GRACE_SECS) {
+                    ReminderSchedule::Daily { at_secs } => {
+                        let seen = self
+                            .daily_fired
+                            .iter()
+                            .find(|(fid, _)| *fid == id)
+                            .map(|(_, d)| *d);
+                        if seen == Some(ctx.day) || ctx.local.0 < at_secs {
+                            continue;
+                        }
+                        if seen.is_none() && ctx.local.0 >= at_secs.saturating_add(DAILY_GRACE_SECS)
+                        {
+                            self.mark_daily(&id, ctx.day);
+                            continue;
+                        }
                         self.mark_daily(&id, ctx.day);
-                        continue;
-                    }
-                    self.mark_daily(&id, ctx.day);
-                    return Some(self.plain(&text, 6000, now, Reason::Reminder { id }));
-                }
-                ReminderSchedule::Once { at_unix_ms, done } => {
-                    if done || at_unix_ms == 0 || self.once_done.iter().any(|d| d == &id) {
-                        continue;
-                    }
-                    if now.0 >= at_unix_ms {
-                        self.once_done.push(id.clone());
-                        self.reminders[i].from_secs = 1;
                         return Some(self.plain(&text, 6000, now, Reason::Reminder { id }));
+                    }
+                    ReminderSchedule::Once { at_unix_ms, done } => {
+                        if done
+                            || at_unix_ms == 0
+                            || self.once_done.iter().any(|d| d == &id)
+                            || self.pending_once.iter().any(|d| d == &id)
+                        {
+                            continue;
+                        }
+                        if now.0 >= at_unix_ms {
+                            // 仅加入会话级待确认集合防重弹；真正落盘 `once:done` 留到用户点击「知道了」。
+                            self.pending_once.push(id.clone());
+                            return Some(self.plain(&text, 6000, now, Reason::Reminder { id }));
+                        }
                     }
                 }
             }

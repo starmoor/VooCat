@@ -90,12 +90,13 @@ impl SpeechKind {
     }
 }
 
-/// 一句要说的话、交互档位与可选截止时刻（`AckRequired` 为 `None`，常驻不自动过期）。
+/// 一句要说的话、交互档位、可选截止时刻与可选关联提醒 ID（`AckRequired` 为 `None`，常驻不自动过期）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Bubble {
     pub text: String,
     pub until: Option<MonoMs>,
     pub kind: SpeechKind,
+    pub reminder_id: Option<String>,
 }
 
 impl Bubble {

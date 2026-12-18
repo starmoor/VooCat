@@ -154,6 +154,7 @@ impl App {
             );
             if queued {
                 self.logger.info("chat", "已提交桌面快捷聊天输入");
+                self.park_active_reminder();
                 self.world.say("…", self.clock.mono(), 15_000);
                 self.platform.close_chat_input();
             } else {
@@ -179,6 +180,14 @@ impl App {
                     return;
                 }
                 let rule_line = fit_speech(fallback.trim());
+                if matches!(
+                    self.world.speech_bubble(now),
+                    Some((_, whisker_core::behavior::SpeechKind::AckRequired))
+                ) {
+                    self.logger
+                        .info("llm", "当前是常驻确认气泡，跳过大模型失败提示覆盖");
+                    return;
+                }
                 if self
                     .world
                     .speech(now)
@@ -197,6 +206,20 @@ impl App {
                     .warn("llm", &format!("大模型没回话，主人这句没答上：{err}"));
                 if self.quick_chat_blocked() {
                     return;
+                }
+                if matches!(
+                    self.world.speech_bubble(now),
+                    Some((_, whisker_core::behavior::SpeechKind::AckRequired))
+                ) {
+                    self.park_active_reminder();
+                    if matches!(
+                        self.world.speech_bubble(now),
+                        Some((_, whisker_core::behavior::SpeechKind::AckRequired))
+                    ) {
+                        self.logger
+                            .info("llm", "当前是非提醒常驻确认气泡，聊天失败不覆盖");
+                        return;
+                    }
                 }
                 let line = self.llm_fail.on_chat_failure(kind, now);
                 self.world
@@ -270,6 +293,14 @@ impl App {
                 ms,
                 ..
             } => {
+                // 提醒改写晚到时，若用户已经点掉确认或切到其他气泡，严禁重新挂起旧提醒。
+                if let whisker_core::mind::Reason::Reminder { id } = &reason
+                    && self.active_reminder_id.as_deref() != Some(id.as_str())
+                {
+                    self.logger
+                        .info("llm", "提醒已确认或被挂起，丢弃晚到的大模型改写");
+                    return;
+                }
                 let rule_line = fit_speech(fallback.trim());
                 let same_or_empty = text.is_empty() || fit_speech(&text) == rule_line;
                 if same_or_empty && !self.llm_fail.needs_recovery() {
@@ -298,17 +329,22 @@ impl App {
                     (None, false) => text,
                     (None, true) => return,
                 };
-                let kind = if matches!(reason, whisker_core::mind::Reason::Reminder { .. }) {
-                    whisker_core::behavior::SpeechKind::AckRequired
+                if let whisker_core::mind::Reason::Reminder { id } = reason {
+                    self.world.say_reminder(id, spoken, now);
                 } else {
-                    whisker_core::behavior::SpeechKind::Passive
-                };
-                // 规则版的短话只有三秒，模型换的说法更长，又隔了几秒才到，至少给人五秒读完。
-                self.world.say_with_kind(spoken, kind, now, ms.max(5000));
+                    // 规则版的短话只有三秒，模型换的说法更长，又隔了几秒才到，至少给人五秒读完。
+                    self.world.say_with_kind(
+                        spoken,
+                        whisker_core::behavior::SpeechKind::Passive,
+                        now,
+                        ms.max(5000),
+                    );
+                }
             }
             brain::Ask::Chat { text: user } => {
                 // 空文本且没调任何工具时不算有效恢复，不把“接通了”与“走神了”拼在一起；
                 // 仅返回工具调用（tool_only）时按执行结果给出自然猫味确认/提示语，严禁错报走神。
+                self.park_active_reminder();
                 if text.is_empty() {
                     let (spoken, remembered) = if !runs.is_empty() {
                         let reply = tool_only_reply(&runs);

@@ -218,13 +218,9 @@ pub fn add_with_schedule(
     reminders::update(path, |entries| {
         let id = reminders::fresh_id(entries);
         let entry = match schedule {
-            AddSchedule::Interval { every_ms, from, to } => ReminderEntry {
-                id,
-                text,
-                every_ms,
-                from,
-                to,
-            },
+            AddSchedule::Interval { every_ms, from, to } => {
+                ReminderEntry::new_interval(id, text, every_ms, from, to)
+            }
             AddSchedule::Daily { clock } => ReminderEntry::new_daily(id, text, clock),
             AddSchedule::Once { at_unix_ms, label } => {
                 ReminderEntry::new_once(id, text, at_unix_ms, label, false)
