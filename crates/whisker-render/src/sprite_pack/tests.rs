@@ -292,3 +292,122 @@ fn pixel_cat_v2_idle_asset_renders_scaled_foot_aligned_and_animates_at_4fps() {
         "fps=4 时 500ms 应循环回第 1 帧"
     );
 }
+
+#[test]
+fn from_png_strip_and_ihdr_precheck_validate_before_decode() {
+    fn fake_png_ihdr(chunk_len: u32, chunk_type: &[u8; 4], width: u32, height: u32) -> Vec<u8> {
+        let mut buf = Vec::with_capacity(32);
+        buf.extend_from_slice(&[137, 80, 78, 71, 13, 10, 26, 10]);
+        buf.extend_from_slice(&chunk_len.to_be_bytes());
+        buf.extend_from_slice(chunk_type);
+        buf.extend_from_slice(&width.to_be_bytes());
+        buf.extend_from_slice(&height.to_be_bytes());
+        buf.extend_from_slice(&[8, 6, 0, 0, 0]);
+        buf
+    }
+
+    // 正常解码官方 pixel-cat-v2/assets/idle.png（32×16，2 帧）。
+    let png_path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../examples/mods/pixel-cat-v2/assets/idle.png");
+    let png_bytes = std::fs::read(&png_path)
+        .unwrap_or_else(|e| panic!("读取 {} 失败：{e}", png_path.display()));
+    let strip = SpriteStrip::from_png_strip(&png_bytes, 2, (1, -2)).unwrap();
+    assert_eq!(strip.frame_count(), 2);
+    let f0 = strip.frame_at(0.0);
+    assert_eq!(
+        (f0.width, f0.height, f0.anchor_x, f0.anchor_y),
+        (16, 16, 1, -2)
+    );
+
+    // frame_count 为 0 或超上限被拒。
+    assert!(SpriteStrip::from_png_strip(&png_bytes, 0, (0, 0)).is_err());
+    assert!(SpriteStrip::from_png_strip(&png_bytes, MAX_FRAMES_PER_STRIP + 1, (0, 0)).is_err());
+
+    // 宽度不能被 frame_count 整除被拒，且错误信息含宽度与帧数。
+    let err = SpriteStrip::from_png_strip(&png_bytes, 3, (0, 0))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err.contains("32") && err.contains("3") && err.contains("整除"),
+        "{err}"
+    );
+
+    // IHDR 超 MAX_STRIP_DIM（无有效 zlib 载荷）在解码前即被拒。
+    let too_wide = fake_png_ihdr(13, b"IHDR", MAX_STRIP_DIM + 1, 1);
+    let err_wide = SpriteStrip::from_png_strip(&too_wide, 1, (0, 0))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err_wide.contains("超过上限") && !err_wide.contains("PNG 解码失败"),
+        "{err_wide}"
+    );
+    let err_wide_raw = SpriteStrip::from_png_bytes(&too_wide, MAX_STRIP_DIM + 1, 1, (0, 0))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err_wide_raw.contains("超过上限") && !err_wide_raw.contains("PNG 解码失败"),
+        "{err_wide_raw}"
+    );
+    let too_tall = fake_png_ihdr(13, b"IHDR", 1, MAX_STRIP_DIM + 1);
+    assert!(
+        SpriteStrip::from_png_strip(&too_tall, 1, (0, 0))
+            .unwrap_err()
+            .to_string()
+            .contains("超过上限")
+    );
+
+    // IHDR 边长在上限内但解码字节超 MAX_STRIP_BYTES（2048×2048×4 = 16 MiB）在解码前即被拒。
+    let bomb = fake_png_ihdr(13, b"IHDR", 2048, 2048);
+    let err_bomb = SpriteStrip::from_png_strip(&bomb, 1, (0, 0))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err_bomb.contains("超过上限") && !err_bomb.contains("PNG 解码失败"),
+        "{err_bomb}"
+    );
+    let err_bomb_raw = SpriteStrip::from_png_bytes(&bomb, 2048, 1, (0, 0))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        err_bomb_raw.contains("超过上限") && !err_bomb_raw.contains("PNG 解码失败"),
+        "{err_bomb_raw}"
+    );
+
+    // 空数据、截断 PNG 头、非 PNG 魔数、异常 IHDR 长度或类型均被拒。
+    assert!(
+        SpriteStrip::from_png_strip(&[], 1, (0, 0))
+            .unwrap_err()
+            .to_string()
+            .contains("为空")
+    );
+    assert!(
+        SpriteStrip::from_png_strip(&[137, 80, 78, 71], 1, (0, 0))
+            .unwrap_err()
+            .to_string()
+            .contains("不完整")
+    );
+    assert!(
+        SpriteStrip::from_png_strip(&png_bytes[..20], 1, (0, 0))
+            .unwrap_err()
+            .to_string()
+            .contains("不完整")
+    );
+    assert!(
+        SpriteStrip::from_png_strip(b"not-a-png-at-all-1234567890", 1, (0, 0))
+            .unwrap_err()
+            .to_string()
+            .contains("魔数")
+    );
+    assert!(
+        SpriteStrip::from_png_strip(&fake_png_ihdr(12, b"IHDR", 16, 16), 1, (0, 0))
+            .unwrap_err()
+            .to_string()
+            .contains("IHDR")
+    );
+    assert!(
+        SpriteStrip::from_png_strip(&fake_png_ihdr(13, b"tEXt", 16, 16), 1, (0, 0))
+            .unwrap_err()
+            .to_string()
+            .contains("IHDR")
+    );
+}

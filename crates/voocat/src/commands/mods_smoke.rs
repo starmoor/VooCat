@@ -32,7 +32,7 @@ pub struct SmokeReport {
     pub disabled_during_smoke: bool,
 }
 
-/// 静态校验目标 mod 目录（规范化路径、`ModHost::check` 与 `look` 配色合法性）。
+/// 静态校验目标 mod 目录（规范化路径、`ModHost::check`、`look` 配色与 `sprites.toml` 真实 PNG 解码）。
 pub(super) fn check_static(dir: &Path) -> Result<(PathBuf, Json), String> {
     let canonical = fs::canonicalize(dir).map_err(|e| format!("{} 找不到：{e}", dir.display()))?;
     let report = ModHost::check(&canonical)?;
@@ -40,6 +40,18 @@ pub(super) fn check_static(dir: &Path) -> Result<(PathBuf, Json), String> {
         whisker_render::cat::Look::orange()
             .with_overrides(look)
             .map_err(|error| error.to_string())?;
+    }
+    if let Some(spec) = whisker_mod::sprites::SpritePackSpec::load_optional(&canonical)? {
+        for (key, strip) in &spec.strips {
+            let bytes = whisker_mod::sprites::read_sprite_png(&canonical, &strip.file)
+                .map_err(|e| format!("序列帧 {key}（{}）校验失败：{e}", strip.file))?;
+            whisker_render::sprite_pack::SpriteStrip::from_png_strip(
+                &bytes,
+                strip.frames,
+                (strip.anchor_x, strip.anchor_y),
+            )
+            .map_err(|e| format!("序列帧 {key}（{}）校验失败：{e}", strip.file))?;
+        }
     }
     Ok((canonical, report))
 }

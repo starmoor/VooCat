@@ -111,5 +111,21 @@ pub(super) fn describe_check(report: &Value) -> String {
     if !timers.is_empty() {
         lines.push(format!("定时器 {} 分钟", timers.join("、")));
     }
+    let sprites: Vec<String> = report["sprites"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|s| {
+            format!(
+                "{}（{} 帧 @ {} fps）",
+                s["key"].as_str().unwrap_or_default(),
+                s["frames"].as_u64().unwrap_or(0),
+                s["fps"].as_u64().unwrap_or(0),
+            )
+        })
+        .collect();
+    if !sprites.is_empty() {
+        lines.push(format!("序列帧 {}", sprites.join("、")));
+    }
     lines.join("\n")
 }
