@@ -1,4 +1,4 @@
-//! 15 个内置过程微动作的姿态叠加曲线（所有旋转角单位均为度）。
+//! 16 个内置过程微动作的姿态叠加曲线（所有旋转角单位均为度）。
 
 use std::f32::consts::{PI, TAU};
 
@@ -13,7 +13,7 @@ fn lerp(a: f32, b: f32, w: f32) -> f32 {
     a + (b - a) * w
 }
 
-/// 15 个内置微动作的姿态曲线（所有旋转角单位为度）。
+/// 16 个内置微动作的姿态曲线（所有旋转角单位为度）。
 pub(super) fn apply_micro(active: ActiveMicro, pose: &mut Pose) {
     let w = active.weight();
     if w <= 0.0 || !w.is_finite() {
@@ -383,6 +383,46 @@ pub(super) fn apply_micro(active: ActiveMicro, pose: &mut Pose) {
                 pose.head_dy = fin(pose.head_dy, 0.0) + head_dy_d * wrap;
                 pose.head_tilt = fin(pose.head_tilt, 0.0) + head_tilt_d * wrap;
             }
+        }
+        // 轻舔鼻头：tongue_out 短促探出再收回，伴轻微低头/歪头、短促微眯眼与耳尖轻动（3 种克制变体）。
+        MicroId::NoseLick => {
+            let s = w.clamp(0.0, 1.0);
+            let env_s = s * s * (3.0 - 2.0 * s);
+            let fin = |v: f32, d: f32| if v.is_finite() { v } else { d };
+            let env = active.id.spec().envelope;
+            let a = env.attack_ms as f32;
+            let h = (env.hold_ms as f32).max(1.0);
+            let ms = active.elapsed_ms as f32;
+            let hold_p = if ms >= a && ms < a + h {
+                Some(((ms - a) / h).clamp(0.0, 1.0))
+            } else {
+                None
+            };
+            let (tongue_wave, head_dy_d, head_tilt_d, ear_d, squint_cap) = match active.variant % 3
+            {
+                0 => {
+                    let flick = hold_p.map_or(0.0, |p| (p * PI).sin());
+                    (0.14 + 0.42 * flick, 1.2f32, 2.0f32, 2.0f32, 0.80f32)
+                }
+                1 => {
+                    let flick = hold_p.map_or(0.0, |p| 0.5 - 0.5 * (p * TAU * 2.0).cos());
+                    (0.10 + 0.42 * flick, 1.5, -2.4, 2.6, 0.78)
+                }
+                _ => {
+                    let p = hold_p.unwrap_or(0.0);
+                    let flick = hold_p.map_or(0.0, |q| (q * PI).sin());
+                    (0.12 + 0.36 * flick, 0.8 - 1.2 * p, 1.4, 1.8, 0.84)
+                }
+            };
+            let base_tongue = fin(pose.tongue_out, 0.0).clamp(0.0, 1.0);
+            let target_tongue = (tongue_wave * env_s).clamp(0.0, 0.72);
+            pose.tongue_out = base_tongue.max(target_tongue).clamp(0.0, 1.0);
+            pose.head_dy = fin(pose.head_dy, 0.0) + head_dy_d * env_s;
+            pose.head_tilt = fin(pose.head_tilt, 0.0) + head_tilt_d * env_s;
+            pose.ear_l = fin(pose.ear_l, 0.0) - ear_d * env_s;
+            pose.ear_r = fin(pose.ear_r, 0.0) + ear_d * env_s;
+            let base_open = fin(pose.eye_open, 1.0).clamp(0.0, 1.0);
+            pose.eye_open = lerp(base_open, base_open.min(squint_cap), env_s);
         }
     }
 }
