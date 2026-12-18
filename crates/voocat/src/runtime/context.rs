@@ -2,12 +2,14 @@
 
 use whisker_core::{
     behavior::Behavior,
-    mind::{Back, FlavorReason, Reason},
+    mind::{Back, FlavorReason, Reason, ReminderSchedule},
     perceive::Presence,
     stats::Action,
     time::LocalTime,
     world::World,
 };
+
+use crate::reminders::{self, ReminderEntry};
 
 use super::brain::Memory;
 use whisker_mod::PersonaExtra;
@@ -71,6 +73,64 @@ pub fn load_persona(path: &std::path::Path) -> (Persona, Option<String>) {
 
 /// 一句话的上限。气泡按内核的截断来，提示词里说的字数得是同一个数。
 pub const MAX_SPEECH_CHARS: usize = whisker_core::world::MAX_SPEECH_CHARS;
+/// 注入系统提示词的待触发提醒默认上限，避免提醒过多撑大上下文。
+pub const REMINDERS_SUMMARY_LIMIT: usize = 8;
+
+/// 将单条提醒格式化为简明一行：`[id] 时间/重复 文本`。
+pub(super) fn format_reminder_line(entry: &ReminderEntry, now_ms: u64, offset_secs: i32) -> String {
+    let text = reminders::clean_text(&entry.text);
+    match entry.schedule() {
+        ReminderSchedule::Daily { at_secs } => {
+            let repeat = reminders::format_weekdays(entry.weekdays.as_deref().unwrap_or(&[]));
+            format!(
+                "[{}] {repeat} {} {text}",
+                entry.id,
+                reminders::format_clock(at_secs)
+            )
+        }
+        ReminderSchedule::Once { at_unix_ms, .. } => {
+            let when = reminders::format_once_label(at_unix_ms, now_ms, offset_secs);
+            format!("[{}] {when} {text}", entry.id)
+        }
+        ReminderSchedule::Interval { every_ms, .. } => {
+            let mins = (every_ms / 60_000).max(1);
+            match (entry.from.as_deref(), entry.to.as_deref()) {
+                (Some(from), Some(to)) => {
+                    format!("[{}] 每{mins}分钟({from}-{to}) {text}", entry.id)
+                }
+                _ => format!("[{}] 每{mins}分钟 {text}", entry.id),
+            }
+        }
+    }
+}
+
+/// 生成注入系统提示词的待触发提醒摘要：仅收录已启用且非 `once:done` 的条目，最多 `limit` 条，超出附「等共 N 条」。
+pub fn format_reminders_summary(
+    entries: &[ReminderEntry],
+    now_ms: u64,
+    offset_secs: i32,
+    limit: usize,
+) -> String {
+    if limit == 0 {
+        return String::new();
+    }
+    let active: Vec<&ReminderEntry> = entries
+        .iter()
+        .filter(|e| e.enabled && e.to.as_deref() != Some("once:done"))
+        .collect();
+    if active.is_empty() {
+        return String::new();
+    }
+    let mut lines: Vec<String> = active
+        .iter()
+        .take(limit)
+        .map(|e| format!("- {}", format_reminder_line(e, now_ms, offset_secs)))
+        .collect();
+    if active.len() > limit {
+        lines.push(format!("- 等共 {} 条", active.len()));
+    }
+    lines.join("\n")
+}
 
 fn clock(local: LocalTime) -> String {
     crate::reminders::format_clock(local.0)
@@ -149,6 +209,7 @@ pub fn system_prompt(
     persona: &Persona,
     local: LocalTime,
     extras: &[PersonaExtra],
+    reminders_summary: &str,
 ) -> String {
     let p = world.perception();
     let n = world.needs();
@@ -164,6 +225,12 @@ pub fn system_prompt(
     } else {
         format!("## 说话风格\n{styles}\n")
     };
+    let reminders_trimmed = reminders_summary.trim();
+    let reminders_section = if reminders_trimmed.is_empty() {
+        String::new()
+    } else {
+        format!("\n## 当前有效提醒\n{reminders_trimmed}")
+    };
     format!(
         "你是一只橘猫，名字叫{name}，住在主人的电脑桌面上。{traits}。\n\
 你是一只猫，不是助手：想到什么说什么，话短，口语，用猫的口气；一次不超过 {max} 个字；不列清单，不解释自己是程序或设定。\n\
@@ -175,7 +242,7 @@ pub fn system_prompt(
 - 你的状态：饥饿{hunger}，口渴{thirst}，疲劳{fatigue}，开心{happy}，整体{mood}。\n\
 - 你正在{behavior}。\n\
 ## 你对主人的了解\n\
-{notes}",
+{notes}{reminders_section}",
         name = persona.name,
         traits = extra_traits(persona, extras),
         max = MAX_SPEECH_CHARS,
@@ -191,6 +258,7 @@ pub fn system_prompt(
         mood = mood_text(world.mood()),
         behavior = behavior_text(world.behavior()),
         notes = notes,
+        reminders_section = reminders_section,
     )
 }
 

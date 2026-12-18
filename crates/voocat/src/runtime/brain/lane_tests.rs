@@ -74,6 +74,7 @@ fn dual_brain(
         persona: Persona::default(),
         mod_tools: Vec::new(),
         persona_extras: Vec::new(),
+        reminders_summary: String::new(),
         history: Vec::new(),
     }
 }

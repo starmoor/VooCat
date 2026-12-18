@@ -358,6 +358,40 @@ impl App {
         local_parts(now, self.local_offset(self.clock.mono())).1
     }
 
+    /// 按给定提醒条目刷新大模型上下文中的待触发提醒摘要。
+    pub(in crate::runtime) fn sync_reminders_summary(
+        &mut self,
+        entries: &[crate::reminders::ReminderEntry],
+    ) {
+        if self.brain.is_none() {
+            return;
+        }
+        let now_ms = self.clock.unix().0;
+        let offset_secs = self.local_offset(self.clock.mono());
+        let summary = context::format_reminders_summary(
+            entries,
+            now_ms,
+            offset_secs,
+            context::REMINDERS_SUMMARY_LIMIT,
+        );
+        if let Some(brain) = self.brain.as_mut() {
+            brain.set_reminders_summary(summary);
+        }
+    }
+
+    /// 从磁盘重读提醒表并刷新大模型上下文中的待触发提醒摘要（读取失败时保留旧值）。
+    pub(in crate::runtime) fn refresh_reminders_summary(&mut self) {
+        if self.brain.is_none() {
+            return;
+        }
+        match crate::reminders::load(&self.reminders_path) {
+            Ok(entries) => self.sync_reminders_summary(&entries),
+            Err(e) => self
+                .logger
+                .warn("reminder", &format!("刷新提醒摘要失败，沿用旧值：{e}")),
+        }
+    }
+
     /// 光标是否命中当前帧气泡内的可点击动作按钮（如常驻提醒气泡的「知道了」按钮）。
     pub(super) fn bubble_action_at(
         &self,

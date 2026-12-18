@@ -8,12 +8,58 @@ pub(super) struct ToolRun {
     pub(super) note: String,
 }
 
+/// 解析 `set_reminder.at` 单次绝对时间点：支持 `YYYY-MM-DD HH:MM`（按本地时区）或当天 `HH:MM`（今日已过则顺延明日）。
+pub(super) fn parse_at_spec(
+    raw: &str,
+    now_ms: u64,
+    offset_secs: i32,
+) -> Result<(u64, String), String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("at 不能为空，应为 YYYY-MM-DD HH:MM 或 09:30".into());
+    }
+    if trimmed.contains([' ', 'T']) {
+        return crate::commands::reminder::parse_once_spec(trimmed, now_ms, offset_secs)
+            .map_err(|_| format!("at 格式不对：{raw}，应为 YYYY-MM-DD HH:MM 或 09:30"));
+    }
+    let Some(target_secs) = crate::reminders::parse_clock(trimmed) else {
+        return Err(format!(
+            "at 格式不对：{raw}，应为 YYYY-MM-DD HH:MM 或 09:30"
+        ));
+    };
+    let (now_day, now_time) =
+        whisker_core::time::local_parts(whisker_core::time::UnixMs(now_ms), offset_secs);
+    let target_days = now_day.epoch_days() + i64::from(target_secs <= now_time.0);
+    let utc_secs = target_days
+        .checked_mul(86_400)
+        .and_then(|d| d.checked_add(i64::from(target_secs)))
+        .and_then(|local| local.checked_sub(i64::from(offset_secs)))
+        .ok_or_else(|| "at 时间超出可表示范围".to_string())?;
+    let at_unix_ms = u64::try_from(utc_secs)
+        .ok()
+        .and_then(|s| s.checked_mul(1_000))
+        .ok_or_else(|| "at 时间超出可表示范围".to_string())?;
+    Ok((at_unix_ms, crate::reminders::format_clock(target_secs)))
+}
+
 pub(super) fn tool_only_reply(runs: &[ToolRun]) -> String {
     if let Some(run) = runs.iter().find(|r| r.name == "set_reminder" && !r.ok) {
         return format!("喵，提醒没设上：{}", run.note);
     }
     if runs.iter().any(|r| r.name == "set_reminder" && r.ok) {
         return "好呀，记下啦，到点我叫你～".into();
+    }
+    if let Some(run) = runs.iter().find(|r| r.name == "cancel_reminder" && !r.ok) {
+        return format!("喵，提醒没取消掉：{}", run.note);
+    }
+    if runs.iter().any(|r| r.name == "cancel_reminder" && r.ok) {
+        return "好呀，帮主人取消掉啦～".into();
+    }
+    if let Some(run) = runs.iter().find(|r| r.name == "list_reminders" && !r.ok) {
+        return format!("喵，提醒清单没查到：{}", run.note);
+    }
+    if let Some(run) = runs.iter().find(|r| r.name == "list_reminders" && r.ok) {
+        return format!("喵，{}", run.note);
     }
     if let Some(run) = runs.iter().find(|r| r.name == "remember" && !r.ok) {
         return format!("喵，这个没记上：{}", run.note);
@@ -119,6 +165,8 @@ impl App {
                 }
             }
             "set_reminder" => self.tool_set_reminder_outcome(&args),
+            "list_reminders" => self.tool_list_reminders_outcome(&args),
+            "cancel_reminder" => self.tool_cancel_reminder_outcome(&args),
             // 带 mod 前缀的交给 mod，验参数、执行都是它的事。
             other => match self.mod_tool(other, args) {
                 Some(Ok(count)) => (true, format!("{other} 交出 {count} 件事")),
@@ -157,14 +205,32 @@ impl App {
         }
 
         let has = |k: &str| args.get(k).is_some_and(|v| !v.is_null());
-        let (has_in, has_daily, has_every) =
-            (has("in_minutes"), has("daily_at"), has("every_minutes"));
+        let (has_in, has_at, has_daily, has_every) = (
+            has("in_minutes"),
+            has("at"),
+            has("daily_at"),
+            has("every_minutes"),
+        );
         let has_window = has("from") || has("to");
-        if usize::from(has_in) + usize::from(has_daily) + usize::from(has_every) > 1 {
+        let has_weekdays = has("weekdays");
+        let mode_count = usize::from(has_in)
+            + usize::from(has_at)
+            + usize::from(has_daily)
+            + usize::from(has_every);
+        if mode_count > 1 {
             return (
                 false,
-                "in_minutes、daily_at、every_minutes 只能三选一".into(),
+                "in_minutes、at、daily_at、every_minutes 只能四选一".into(),
             );
+        }
+        if mode_count == 0 {
+            return (
+                false,
+                "请提供 in_minutes、at、daily_at 或 every_minutes 之一".into(),
+            );
+        }
+        if has_weekdays && !has_daily {
+            return (false, "weekdays 仅能配合 daily_at 使用".into());
         }
 
         let schedule = if has_in {
@@ -184,6 +250,23 @@ impl App {
                 label: crate::reminders::format_clock(target_secs),
                 at_unix_ms,
             }
+        } else if has_at {
+            if has_window {
+                return (false, "单次提醒不能同时设 from/to 时段".into());
+            }
+            let Some(raw) = args.get("at").and_then(serde_json::Value::as_str) else {
+                return (
+                    false,
+                    "at 应为 YYYY-MM-DD HH:MM 或 09:30 格式的字符串".into(),
+                );
+            };
+            let now_ms = self.clock.unix().0;
+            let offset_secs = self.local_offset(self.clock.mono());
+            let (at_unix_ms, label) = match parse_at_spec(raw, now_ms, offset_secs) {
+                Ok(parsed) => parsed,
+                Err(msg) => return (false, msg),
+            };
+            ReminderDraftSchedule::Once { label, at_unix_ms }
         } else if has_daily {
             if has_window {
                 return (false, "每天定点提醒不能同时设 from/to 时段".into());
@@ -195,8 +278,24 @@ impl App {
             else {
                 return (false, "daily_at 不是 09:30 这样的时间".into());
             };
+            let weekdays = if has_weekdays {
+                let Some(raw) = args.get("weekdays").and_then(serde_json::Value::as_str) else {
+                    return (
+                        false,
+                        "weekdays 应为字符串，如 weekdays、1,3,5 或 mon-fri".into(),
+                    );
+                };
+                let parsed = match crate::reminders::parse_weekdays(raw) {
+                    Ok(days) => days,
+                    Err(err) => return (false, err.replace("--weekdays", "weekdays")),
+                };
+                crate::reminders::normalize_weekdays(&parsed)
+            } else {
+                None
+            };
             ReminderDraftSchedule::Daily {
                 at_hhmm: crate::reminders::format_clock(secs),
+                weekdays,
             }
         } else {
             let Some(minutes) = args
@@ -237,6 +336,82 @@ impl App {
         }
     }
 
+    fn tool_list_reminders_outcome(&self, args: &serde_json::Value) -> (bool, String) {
+        const LIST_TOOL_CAP: usize = 30;
+        let include_done = args
+            .get("include_done")
+            .and_then(serde_json::Value::as_bool)
+            .unwrap_or(false);
+        let entries = match crate::reminders::load(&self.reminders_path) {
+            Ok(entries) => entries,
+            Err(e) => return (false, format!("读提醒表失败：{e}")),
+        };
+        let is_done = |e: &crate::reminders::ReminderEntry| {
+            matches!(
+                e.schedule(),
+                whisker_core::mind::ReminderSchedule::Once { done: true, .. }
+            )
+        };
+        let filtered: Vec<_> = entries
+            .iter()
+            .filter(|e| include_done || !is_done(e))
+            .collect();
+        if filtered.is_empty() {
+            return if !entries.is_empty() && !include_done {
+                (
+                    true,
+                    format!("当前没有待触发提醒（另有 {} 条已完成）", entries.len()),
+                )
+            } else {
+                (true, "当前没有任何提醒".into())
+            };
+        }
+        let now_ms = self.clock.unix().0;
+        let offset_secs = self.local_offset(self.clock.mono());
+        let total = filtered.len();
+        let items: Vec<String> = filtered
+            .into_iter()
+            .take(LIST_TOOL_CAP)
+            .map(|e| {
+                let mut line =
+                    crate::runtime::context::format_reminder_line(e, now_ms, offset_secs);
+                if is_done(e) {
+                    line.push_str("（已完成）");
+                }
+                if !e.enabled {
+                    line.push_str("（已停用）");
+                }
+                line
+            })
+            .collect();
+        let header = if total > LIST_TOOL_CAP {
+            format!("共 {total} 条（仅显示前 {LIST_TOOL_CAP} 条）")
+        } else {
+            format!("共 {total} 条")
+        };
+        (true, format!("{header}：{}", items.join("；")))
+    }
+
+    fn tool_cancel_reminder_outcome(&mut self, args: &serde_json::Value) -> (bool, String) {
+        let Some(id) = args
+            .get("id")
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+        else {
+            return (false, "没给提醒编号 id".into());
+        };
+        if !id.starts_with('r') || id.len() < 2 || id.chars().any(char::is_whitespace) {
+            return (false, format!("提醒编号 id 格式不对：{id}，应形如 r1"));
+        }
+        match self.worker.as_ref() {
+            Some(worker) if worker.remove_reminder(self.reminders_path.clone(), id.to_string()) => {
+                (true, format!("正在后台取消提醒 {id}，删好了会重读提醒表"))
+            }
+            _ => (false, "后台线程不在，提醒没取消".into()),
+        }
+    }
+
     /// 后台线程做完的活收尾。主循环每拍调一次。
     pub(in crate::runtime) fn poll_worker(&mut self) {
         let outcomes = match self.worker.as_mut() {
@@ -259,6 +434,30 @@ impl App {
                     self.logger
                         .warn("tool", &format!("set_reminder 没写进去：{e}"));
                 }
+                crate::runtime::worker::SideDone::ReminderRemoved {
+                    id,
+                    removed,
+                    result,
+                } => match result {
+                    Ok(()) if removed => {
+                        let note = match self.reload_reminders() {
+                            Ok(()) => {
+                                self.broadcast_reload_reminders();
+                                format!("已取消提醒 {id}")
+                            }
+                            Err(e) => format!("提醒 {id} 已删但重读失败：{e}"),
+                        };
+                        self.logger.info("tool", &format!("cancel_reminder {note}"));
+                    }
+                    Ok(()) => {
+                        self.logger
+                            .info("tool", &format!("cancel_reminder 未找到编号为 {id} 的提醒"));
+                    }
+                    Err(e) => {
+                        self.logger
+                            .warn("tool", &format!("cancel_reminder 删除 {id} 失败：{e}"));
+                    }
+                },
                 crate::runtime::worker::SideDone::ReminderUpdated {
                     id,
                     changed,
@@ -266,6 +465,7 @@ impl App {
                 } => match result {
                     Ok(()) => {
                         if changed {
+                            self.refresh_reminders_summary();
                             self.broadcast_reload_reminders();
                         }
                     }

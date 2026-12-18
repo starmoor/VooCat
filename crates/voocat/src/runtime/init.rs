@@ -302,10 +302,14 @@ pub(super) fn bootstrap(opts: RunOptions) -> io::Result<Boot> {
         app.execute(effect)?;
     }
     // 提醒表坏了不该拦住一只猫。记一笔，先不带提醒跑，主人改好文件后 reminder add 会通知重读。
-    if let Err(e) = app.reload_reminders() {
-        app.logger
-            .warn("run", &format!("先不带提醒运行，提醒表的问题在这里：{e}"));
-    }
+    let reminders_loaded = match app.reload_reminders() {
+        Ok(()) => true,
+        Err(e) => {
+            app.logger
+                .warn("run", &format!("先不带提醒运行，提醒表的问题在这里：{e}"));
+            false
+        }
+    };
     // 大模型与记忆都从档案和配置里来。没配大模型时记忆留着，配上就用。
     let persona_path = app.dirs.config_dir().join("persona.toml");
     let (persona, persona_warning) = context::load_persona(&persona_path);
@@ -356,8 +360,11 @@ pub(super) fn bootstrap(opts: RunOptions) -> io::Result<Boot> {
             app.memory_without_brain = memory;
         }
     }
-    // mod 的工具与人设进脑子。没配大模型时这步什么都不做。
+    // mod 的工具与人设以及待触发提醒摘要进脑子。没配大模型时这两步什么都不做。
     app.sync_mod_context();
+    if reminders_loaded {
+        app.refresh_reminders_summary();
+    }
     // 首次运行或上次开箱没走完时进入开箱状态机（headless 跳过，测试可通过 sim-onboard 显式进入）。
     if !opts.headless {
         let progress = crate::onboard::Progress::load(&app.dirs);

@@ -166,6 +166,7 @@ impl App {
     pub(in crate::runtime) fn reload_reminders(&mut self) -> io::Result<()> {
         let entries = crate::reminders::load(&self.reminders_path)?;
         let list: Vec<_> = entries.iter().map(|e| e.to_reminder()).collect();
+        self.sync_reminders_summary(&entries);
         self.logger
             .info("run", &format!("载入 {} 条手动提醒", list.len()));
         self.feed(vec![Event::Reminders(list)])

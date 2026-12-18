@@ -15,7 +15,9 @@ fn tool_schema_is_well_formed() {
             "eat",
             "remember",
             "forget",
-            "set_reminder"
+            "set_reminder",
+            "list_reminders",
+            "cancel_reminder"
         ]
     );
     for tool in &tools {
@@ -28,7 +30,7 @@ fn tool_schema_is_well_formed() {
             }
         }
     }
-    // set_reminder 支持 in_minutes / daily_at / every_minutes 三选一，仅 text 必填。
+    // set_reminder 支持 in_minutes / at / daily_at / every_minutes 四选一，仅 text 必填。
     let rem_schema = tools
         .iter()
         .find(|t| t.function.name == "set_reminder")
@@ -40,7 +42,9 @@ fn tool_schema_is_well_formed() {
     for key in [
         "text",
         "in_minutes",
+        "at",
         "daily_at",
+        "weekdays",
         "every_minutes",
         "from",
         "to",
@@ -51,6 +55,31 @@ fn tool_schema_is_well_formed() {
         );
     }
     assert_eq!(rem_schema["required"], serde_json::json!(["text"]));
+    let list_schema = tools
+        .iter()
+        .find(|t| t.function.name == "list_reminders")
+        .unwrap()
+        .function
+        .parameters
+        .as_ref()
+        .unwrap();
+    assert_eq!(
+        list_schema["properties"]["include_done"]["type"],
+        serde_json::json!("boolean")
+    );
+    let cancel_schema = tools
+        .iter()
+        .find(|t| t.function.name == "cancel_reminder")
+        .unwrap()
+        .function
+        .parameters
+        .as_ref()
+        .unwrap();
+    assert_eq!(
+        cancel_schema["properties"]["id"]["type"],
+        serde_json::json!("string")
+    );
+    assert_eq!(cancel_schema["required"], serde_json::json!(["id"]));
     // 整份清单能序列化成请求体。
     serde_json::to_string(&tools).unwrap();
 }

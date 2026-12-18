@@ -22,7 +22,7 @@ use crate::{
 
 mod schedule;
 
-pub use schedule::{AddSchedule, parse_schedule_from_opts};
+pub use schedule::{AddSchedule, parse_once_spec, parse_schedule_from_opts};
 
 fn bad_input(msg: impl Into<String>) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, msg.into())
@@ -71,6 +71,7 @@ fn finish(
 enum Notified {
     Reloaded,
     NotRunning,
+    Skipped,
     Failed(String),
 }
 
@@ -79,6 +80,7 @@ impl Notified {
         match self {
             Notified::Reloaded => "reloaded",
             Notified::NotRunning => "not_running",
+            Notified::Skipped => "skipped",
             Notified::Failed(_) => "failed",
         }
     }
@@ -87,6 +89,7 @@ impl Notified {
         match self {
             Notified::Reloaded => "，实例已重读".to_string(),
             Notified::NotRunning => "，实例没在跑，下次启动时读入".to_string(),
+            Notified::Skipped => String::new(),
             Notified::Failed(e) => format!("，但没通知到实例：{e}，重启实例后生效"),
         }
     }
@@ -343,6 +346,26 @@ fn set_entry_enabled(path: &Path, id: &str, enabled: bool) -> io::Result<Option<
     })
 }
 
+fn build_toggle_response(
+    id: &str,
+    enabled: bool,
+    changed: bool,
+    notify: impl FnOnce() -> Notified,
+) -> (Value, String) {
+    let notified = if changed { notify() } else { Notified::Skipped };
+    let (value, hint) = note_notify(
+        json!({"ok": true, "id": id, "enabled": enabled, "changed": changed}),
+        &notified,
+    );
+    let verb = if enabled { "启用" } else { "停用" };
+    let summary = if changed {
+        format!("已{verb}提醒 {id}{hint}")
+    } else {
+        format!("提醒 {id} 原本已是{verb}状态")
+    };
+    (value, summary)
+}
+
 fn toggle_enabled(opts: &Opts, json: bool, enabled: bool) -> io::Result<i32> {
     let sub = if enabled { "enable" } else { "disable" };
     let id = require_reminder_id(opts, sub)?;
@@ -352,19 +375,8 @@ fn toggle_enabled(opts: &Opts, json: bool, enabled: bool) -> io::Result<i32> {
             format!("没有编号为 {id} 的提醒"),
         ));
     };
-    let notified = notify_running(opts);
-    let (value, hint) = note_notify(
-        json!({"ok": true, "id": id, "enabled": enabled, "changed": changed}),
-        &notified,
-    );
-    let verb = if enabled { "启用" } else { "停用" };
-    finish(Ok(value), json, |_| {
-        if changed {
-            format!("已{verb}提醒 {id}{hint}")
-        } else {
-            format!("提醒 {id} 原本已是{verb}状态{hint}")
-        }
-    })
+    let (value, summary) = build_toggle_response(id, enabled, changed, || notify_running(opts));
+    finish(Ok(value), json, |_| summary.clone())
 }
 
 pub fn enable(opts: &Opts, json: bool) -> io::Result<i32> {
@@ -387,21 +399,33 @@ fn prune_entries(path: &Path, all_done: bool, now_unix_ms: u64) -> io::Result<us
     })
 }
 
-pub fn prune(opts: &Opts, json: bool) -> io::Result<i32> {
-    let all_done = opts.has("all-done");
-    let removed = prune_entries(&reminders_path()?, all_done, now_unix_ms())?;
-    let notified = notify_running(opts);
+fn build_prune_response(
+    removed: usize,
+    all_done: bool,
+    notify: impl FnOnce() -> Notified,
+) -> (Value, String) {
+    let notified = if removed > 0 {
+        notify()
+    } else {
+        Notified::Skipped
+    };
     let (value, hint) = note_notify(
         json!({"ok": true, "removed": removed, "all_done": all_done}),
         &notified,
     );
-    finish(Ok(value), json, |_| {
-        if removed == 0 {
-            format!("没有需要清理的已完成单次提醒{hint}")
-        } else {
-            format!("已清理 {removed} 条已完成单次提醒{hint}")
-        }
-    })
+    let summary = if removed == 0 {
+        "没有需要清理的已完成单次提醒".to_string()
+    } else {
+        format!("已清理 {removed} 条已完成单次提醒{hint}")
+    };
+    (value, summary)
+}
+
+pub fn prune(opts: &Opts, json: bool) -> io::Result<i32> {
+    let all_done = opts.has("all-done");
+    let removed = prune_entries(&reminders_path()?, all_done, now_unix_ms())?;
+    let (value, summary) = build_prune_response(removed, all_done, || notify_running(opts));
+    finish(Ok(value), json, |_| summary.clone())
 }
 
 #[cfg(test)]

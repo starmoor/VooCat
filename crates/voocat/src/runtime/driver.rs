@@ -41,6 +41,8 @@ pub(super) const BUILTIN_TOOLS: &[&str] = &[
     "remember",
     "forget",
     "set_reminder",
+    "list_reminders",
+    "cancel_reminder",
 ];
 pub(super) const MAX_TOOL_CALLS_PER_REPLY: usize = 16;
 const REQUEST_BRIEF_CHARS: usize = 120;

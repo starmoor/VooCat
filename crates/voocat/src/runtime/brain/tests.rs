@@ -156,6 +156,27 @@ fn the_request_carries_memory_persona_situation_and_tools() {
     assert!(job.messages[1].content.contains("回来啦"));
     let names: Vec<_> = job.tools.iter().map(|t| t.function.name.as_str()).collect();
     assert!(names.contains(&"set_reminder"));
+    assert!(names.contains(&"list_reminders"));
+    assert!(names.contains(&"cancel_reminder"));
+    assert!(!system.contains("当前有效提醒"), "{system}");
+
+    brain.set_reminders_summary("- [r1] 工作日 09:30 站会".into());
+    assert!(brain.ask(
+        &world(),
+        LocalTime(13 * 3600),
+        Ask::Chat {
+            text: "有哪些提醒".into()
+        }
+    ));
+    wait_outcomes(&mut brain);
+    let job2 = seen_rx
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .unwrap();
+    let system2 = job2.messages[0].content.as_str();
+    assert!(
+        system2.contains("## 当前有效提醒\n- [r1] 工作日 09:30 站会"),
+        "{system2}"
+    );
 }
 
 #[test]

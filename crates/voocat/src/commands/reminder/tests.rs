@@ -210,3 +210,54 @@ fn enable_disable_and_prune_respect_retention_and_all_done() {
     assert_eq!(ids, vec!["r3"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn noop_toggle_and_prune_skip_notify_and_keep_json_fields() {
+    let mut called = 0usize;
+    let (v, msg) = build_toggle_response("r1", true, false, || {
+        called += 1;
+        Notified::Reloaded
+    });
+    assert_eq!(called, 0, "changed == false 时不应通知实例");
+    assert_eq!(
+        v,
+        json!({"ok": true, "id": "r1", "enabled": true, "changed": false, "notified": "skipped"})
+    );
+    assert_eq!(msg, "提醒 r1 原本已是启用状态");
+
+    let (v_off, msg_off) = build_toggle_response("r1", false, false, || {
+        called += 1;
+        Notified::Reloaded
+    });
+    assert_eq!(called, 0);
+    assert_eq!(v_off["enabled"], false);
+    assert_eq!(msg_off, "提醒 r1 原本已是停用状态");
+
+    let (v_chg, msg_chg) = build_toggle_response("r1", false, true, || {
+        called += 1;
+        Notified::Reloaded
+    });
+    assert_eq!(called, 1);
+    assert_eq!(v_chg["notified"], "reloaded");
+    assert!(msg_chg.contains("已停用提醒 r1") && msg_chg.contains("已重读"));
+
+    let (vp, mp) = build_prune_response(0, true, || {
+        called += 1;
+        Notified::Reloaded
+    });
+    assert_eq!(called, 1, "removed == 0 时不应通知实例");
+    assert_eq!(
+        vp,
+        json!({"ok": true, "removed": 0, "all_done": true, "notified": "skipped"})
+    );
+    assert_eq!(mp, "没有需要清理的已完成单次提醒");
+
+    let (vp2, mp2) = build_prune_response(2, false, || {
+        called += 1;
+        Notified::NotRunning
+    });
+    assert_eq!(called, 2);
+    assert_eq!(vp2["removed"], 2);
+    assert_eq!(vp2["notified"], "not_running");
+    assert!(mp2.contains("已清理 2 条"));
+}
