@@ -134,13 +134,13 @@ pub(super) fn apply_reminders_patch(dirs: &AppDirs, patch: &SettingsPatch) -> Re
                         }
                         _ => (None, None),
                     };
-                    entries.push(crate::reminders::ReminderEntry {
+                    entries.push(crate::reminders::ReminderEntry::new_interval(
                         id,
                         text,
-                        every_ms: every_minutes * 60_000,
+                        every_minutes * 60_000,
                         from,
                         to,
-                    });
+                    ));
                 }
             }
         }

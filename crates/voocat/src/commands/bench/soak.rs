@@ -40,6 +40,8 @@ pub fn run_soak(hours: u64) -> SoakReport {
         every_ms: 45 * 60_000,
         from_secs: 9 * 3600,
         to_secs: 18 * 3600,
+        last_fired_ms: None,
+        last_fired_day: None,
     }]));
 
     let apps: &[(&str, &str, Category)] = &[

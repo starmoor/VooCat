@@ -1,5 +1,5 @@
 //! 驱动：窗口事件翻成内核事件，内核效果交给平台执行。运行时的“手脚”。
-//! 子模块导航：大模型回包 `brain_io`、调试面板 `debug`、弹窗与菜单 `dialogs`、效果执行 `effects`、显示器与档案 `layout`、开箱输入窗 `onboard`、设置与大模型热重载 `settings`。
+//! 子模块导航：大模型回包 `brain_io`、调试面板 `debug`、弹窗与菜单 `dialogs`、效果执行 `effects`、显示器与档案 `layout`、开箱输入窗 `onboard`、提醒队列 `reminders`、设置与大模型热重载 `settings`。
 
 use std::{io, sync::mpsc::Receiver};
 
@@ -28,6 +28,8 @@ mod effects;
 mod layout;
 pub(super) use debug::DebugTerrainCache;
 mod onboard;
+mod reminders;
+pub(super) use reminders::PendingReminder;
 mod settings;
 
 pub(super) const BODY_TOOLS: &[&str] = &["stretch", "pounce", "drink", "eat"];

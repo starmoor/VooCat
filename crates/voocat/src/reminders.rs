@@ -6,7 +6,10 @@
 use std::{io, path::Path, time::SystemTime};
 
 use serde::{Deserialize, Serialize};
-use whisker_core::mind::{Reminder, ReminderSchedule};
+use whisker_core::{
+    mind::{Reminder, ReminderSchedule},
+    time::LocalDay,
+};
 
 mod lock;
 #[cfg(test)]
@@ -20,8 +23,10 @@ pub const MAX_TEXT_CHARS: usize = 100;
 /// 提醒表的条数上限。实例里的大模型与 mod 都能往里加，不封顶的话一个 mod 每分钟能加几十条，表只增不减，
 /// 每一拍心思都要把整张表过一遍。
 pub const MAX_REMINDERS: usize = 200;
+/// 已确认的单次定点提醒（`once:done`）在落盘维护时的保留时长（7 天）。
+pub const DONE_ONCE_RETENTION_MS: u64 = 7 * 86_400_000;
 
-/// 存盘用的一条提醒（保持 5 字段结构与旧版 `reminders.json` 100% 向后兼容）。
+/// 存盘用的一条提醒（基础 5 字段与旧版 `reminders.json` 100% 向后兼容；新增状态字段均为可选且为空时省略）。
 /// - 周期：`every_ms = N * 60_000`，`from`/`to` 为可选 `HH:MM` 时间窗；
 /// - 每天定点：`every_ms = 86_400_000`，`from = Some("daily:HH:MM")`，`to = Some("daily")`；
 /// - 单次定点：`every_ms = at_unix_ms`，`from = Some("once:<标签>")`，`to = Some("once" | "once:done")`。
@@ -35,9 +40,42 @@ pub struct ReminderEntry {
     pub from: Option<String>,
     /// 周期模式为结束时刻；每天定点为 `daily`；单次定点为 `once` / `once:done`。
     pub to: Option<String>,
+    /// 上次触发的 Unix 毫秒时间戳（可选，仅在已触发/建基线后写入）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_fired_ms: Option<u64>,
+    /// 上次触发的本地日期 `YYYY-MM-DD`（用于每天定点跨重启同日去重）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_fired_day: Option<String>,
+    /// 单次定点确认完成的 Unix 毫秒时间戳（用于 7 天自动清理）。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub done_at_ms: Option<u64>,
+    /// 预留：稍后提醒到期时间戳。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub snooze_until_ms: Option<u64>,
 }
 
 impl ReminderEntry {
+    /// 构造周期提醒条目（新增可选状态字段默认为 `None`）。
+    pub fn new_interval(
+        id: String,
+        text: String,
+        every_ms: u64,
+        from: Option<String>,
+        to: Option<String>,
+    ) -> Self {
+        Self {
+            id,
+            text,
+            every_ms,
+            from,
+            to,
+            last_fired_ms: None,
+            last_fired_day: None,
+            done_at_ms: None,
+            snooze_until_ms: None,
+        }
+    }
+
     /// 构造每天定点提醒条目。
     pub fn new_daily(id: String, text: String, clock: String) -> Self {
         Self {
@@ -46,6 +84,10 @@ impl ReminderEntry {
             every_ms: 86_400_000,
             from: Some(format!("daily:{clock}")),
             to: Some("daily".to_string()),
+            last_fired_ms: None,
+            last_fired_day: None,
+            done_at_ms: None,
+            snooze_until_ms: None,
         }
     }
 
@@ -57,6 +99,10 @@ impl ReminderEntry {
             every_ms: at_unix_ms.max(1),
             from: Some(format!("once:{label}")),
             to: Some(if done { "once:done" } else { "once" }.to_string()),
+            last_fired_ms: None,
+            last_fired_day: None,
+            done_at_ms: None,
+            snooze_until_ms: None,
         }
     }
 
@@ -103,8 +149,55 @@ impl ReminderEntry {
     }
 
     pub fn to_reminder(&self) -> Reminder {
-        Reminder::with_schedule(self.id.clone(), self.text.clone(), self.schedule())
+        Reminder::with_schedule(self.id.clone(), self.text.clone(), self.schedule()).with_state(
+            self.last_fired_ms,
+            self.last_fired_day.as_deref().and_then(parse_local_day),
+        )
     }
+}
+
+/// 将 `LocalDay` 格式化为 `"YYYY-MM-DD"`。
+pub fn format_local_day(day: LocalDay) -> String {
+    day.dashed()
+}
+
+/// 将 `"YYYY-MM-DD"` 解析为 `LocalDay`；格式不合法时返回 `None`。
+pub fn parse_local_day(text: &str) -> Option<LocalDay> {
+    let mut parts = text.trim().split('-');
+    let y: u32 = parts.next()?.parse().ok()?;
+    let m: u32 = parts.next()?.parse().ok()?;
+    let d: u32 = parts.next()?.parse().ok()?;
+    if parts.next().is_some() || !(1..=12).contains(&m) || !(1..=31).contains(&d) || y > 9999 {
+        return None;
+    }
+    Some(LocalDay(y * 10_000 + m * 100 + d))
+}
+
+/// 自动清理超过 7 天的 `once:done` 条目；对旧版缺少 `done_at_ms` 的 `once:done` 回填当前时间并暂留。
+/// 返回 `true` 表示表有改动需要落盘。
+pub fn prune_done_once(entries: &mut Vec<ReminderEntry>, now_unix_ms: u64) -> bool {
+    let mut changed = false;
+    entries.retain_mut(|e| {
+        if e.to.as_deref() != Some("once:done") {
+            return true;
+        }
+        match e.done_at_ms {
+            None => {
+                e.done_at_ms = Some(now_unix_ms);
+                changed = true;
+                true
+            }
+            Some(done_at) => {
+                if now_unix_ms.saturating_sub(done_at) >= DONE_ONCE_RETENTION_MS {
+                    changed = true;
+                    false
+                } else {
+                    true
+                }
+            }
+        }
+    });
+    changed
 }
 
 /// 读提醒表。文件不存在当作空表。只读不锁：写的人是整份改名换上去的，读到的要么是旧的要么是新的。

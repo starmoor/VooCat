@@ -189,13 +189,23 @@ fn apply_patch_persists_llm_volume_autostart_and_reminders() {
     .unwrap();
     let rem_path = dirs.config_dir().join("reminders.json");
     crate::reminders::update(&rem_path, |entries| {
-        entries.push(crate::reminders::ReminderEntry {
-            id: "r1".into(),
-            text: "旧提醒".into(),
-            every_ms: 30 * 60_000,
-            from: None,
-            to: None,
-        });
+        entries.push(crate::reminders::ReminderEntry::new_interval(
+            "r1".into(),
+            "旧提醒".into(),
+            30 * 60_000,
+            None,
+            None,
+        ));
+        let mut keep = crate::reminders::ReminderEntry::new_interval(
+            "r-keep".into(),
+            "保留状态".into(),
+            60 * 60_000,
+            None,
+            None,
+        );
+        keep.last_fired_ms = Some(1_700_000_000_000);
+        keep.last_fired_day = Some("2026-12-18".into());
+        entries.push(keep);
         Ok(())
     })
     .unwrap();
@@ -250,10 +260,13 @@ fn apply_patch_persists_llm_volume_autostart_and_reminders() {
     assert_eq!(raw_llm.api_key.as_deref(), Some("sk-old-secret"));
 
     let rems = crate::reminders::load(&rem_path).unwrap();
-    assert_eq!(rems.len(), 1);
-    assert_eq!(rems[0].text, "喝口水");
-    assert_eq!(rems[0].every_ms, 45 * 60_000);
-    assert_eq!(rems[0].from.as_deref(), Some("09:00"));
+    assert_eq!(rems.len(), 2);
+    let kept = rems.iter().find(|r| r.id == "r-keep").unwrap();
+    assert_eq!(kept.last_fired_ms, Some(1_700_000_000_000));
+    assert_eq!(kept.last_fired_day.as_deref(), Some("2026-12-18"));
+    let added = rems.iter().find(|r| r.text == "喝口水").unwrap();
+    assert_eq!(added.every_ms, 45 * 60_000);
+    assert_eq!(added.from.as_deref(), Some("09:00"));
 
     let exe_dir = dirs.home.join("exe");
     std::fs::create_dir_all(&exe_dir).unwrap();
@@ -274,7 +287,7 @@ fn apply_patch_persists_llm_volume_autostart_and_reminders() {
     assert!(!view.data_dir_overridden);
     assert!(view.data_dir_writable);
     assert_eq!(view.pending_data_dir, None);
-    assert_eq!(view.reminders.len(), 1);
+    assert_eq!(view.reminders.len(), 2);
     assert_eq!(view.instances.len(), 1);
 
     // 切换数据目录仅更新指针文件，并在重启前通过 pending_data_dir 反映；环境变量覆盖时拒绝写入。

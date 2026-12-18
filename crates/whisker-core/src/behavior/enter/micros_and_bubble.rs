@@ -198,11 +198,28 @@ impl BehaviorState {
         now: MonoMs,
         ms: u64,
     ) {
+        self.say_with_kind_and_reminder(text, kind, now, ms, None);
+    }
+
+    /// 说一条绑定提醒 ID 的常驻确认气泡。
+    pub fn say_reminder(&mut self, id: impl Into<String>, text: impl Into<String>, now: MonoMs) {
+        self.say_with_kind_and_reminder(text, SpeechKind::AckRequired, now, 0, Some(id.into()));
+    }
+
+    fn say_with_kind_and_reminder(
+        &mut self,
+        text: impl Into<String>,
+        kind: SpeechKind,
+        now: MonoMs,
+        ms: u64,
+        reminder_id: Option<String>,
+    ) {
         let until = (kind != SpeechKind::AckRequired).then(|| MonoMs(now.0.saturating_add(ms)));
         self.bubble = Some(Bubble {
             text: text.into(),
             until,
             kind,
+            reminder_id,
         });
     }
 

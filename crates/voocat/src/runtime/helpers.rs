@@ -200,6 +200,7 @@ impl App {
             *last_tick = Some(now);
         }
         self.feed(events)?;
+        self.maybe_restore_pending_reminder();
         if let Some(msg) = self.world.take_pass_reject() {
             self.logger.info("debug", msg);
             self.set_debug_feedback_tagged("walk", msg);
@@ -235,8 +236,22 @@ impl App {
     /// 把一批事件依次喂给内核，逐个执行效果。
     pub(super) fn feed(&mut self, events: Vec<Event>) -> io::Result<()> {
         for event in events {
+            let is_ack = matches!(event, Event::BubbleAck);
+            let acked_id = is_ack
+                .then(|| {
+                    self.world
+                        .bubble_reminder_id(self.clock.mono())
+                        .map(str::to_string)
+                })
+                .flatten();
+            if matches!(event, Event::PasswordFocus { focused: true, .. }) {
+                self.park_active_reminder();
+            }
             for effect in self.world.handle(event) {
                 self.execute(effect)?;
+            }
+            if is_ack {
+                self.on_bubble_ack(acked_id.as_deref());
             }
         }
         Ok(())
@@ -246,6 +261,7 @@ impl App {
     /// 记录目录打不开时立刻放锁，让别的实例有机会接手。
     pub(super) fn try_become_hub(&mut self, takeover: bool) -> bool {
         if self.usage_lock.is_some() {
+            self.world.set_reminders_enabled(true);
             return true;
         }
         match self.platform.try_lock(USAGE_HUB_LOCK) {
@@ -273,11 +289,17 @@ impl App {
                         self.usage_lock = Some(lock);
                         self.usage_log = Some(log);
                         self.hub_retry_ms = HUB_ELECT_MS;
+                        self.world.set_reminders_enabled(true);
+                        if takeover && let Err(e) = self.reload_reminders() {
+                            self.logger
+                                .warn("run", &format!("接任中枢后重读提醒表失败：{e}"));
+                        }
                         true
                     }
                     Err(e) => {
                         self.logger.warn("run", &format!("使用记录目录打不开：{e}"));
                         drop(lock);
+                        self.world.set_reminders_enabled(false);
                         self.hub_retry_ms =
                             self.hub_retry_ms.saturating_mul(2).min(HUB_ELECT_MAX_MS);
                         false
@@ -285,6 +307,7 @@ impl App {
                 }
             }
             Ok(None) => {
+                self.world.set_reminders_enabled(false);
                 if !takeover {
                     self.logger
                         .info("run", "使用记录由别的实例负责写，本实例只算不写");
@@ -293,6 +316,7 @@ impl App {
                 false
             }
             Err(e) => {
+                self.world.set_reminders_enabled(false);
                 if !takeover {
                     self.logger
                         .warn("run", &format!("抢不到记录使用时间的锁：{e}"));
