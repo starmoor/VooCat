@@ -14,7 +14,7 @@ mod reason;
 mod reminder;
 mod schedule;
 pub use reason::{Back, FLAVOR_COUNT, FlavorReason, Reason, Say, SpeakTier};
-pub use reminder::{Reminder, ReminderSchedule};
+pub use reminder::{ONCE_CATCHUP_GRACE_MS, Reminder, ReminderSchedule};
 
 /// 两句没人问的话之间的最短间隔，免得猫唠叨。
 const MIN_GAP_MS: u64 = 45_000;
