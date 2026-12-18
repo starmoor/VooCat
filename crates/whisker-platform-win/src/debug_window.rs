@@ -1,6 +1,6 @@
 //! 原生 Win32 可编辑三栏实时数值调试窗口：macOS 15 卡片风格，支持基础数值编辑、复选框临时覆写、调试开关、门控概率只读显示与 18 项动作直触。
 //! 故意不带 `WS_EX_NOACTIVATE` 以支持键盘焦点与中文输入法，句柄登记到原子变量供 `focus::foreground` 排除。
-//! 子模块导航：窗口创建与 DPI 重建 `lifecycle`、控件布局与快照同步 `layout`、卡片自绘与着色 `paint`、消息处理与表单解析 `handlers`、垂直滚动视口 `scroll`、CLI 快捷入口 `cli_bar`。
+//! 子模块导航：静态常量与动作表 `spec`、窗口创建与 DPI 重建 `lifecycle`、控件布局与快照同步 `layout`、卡片自绘与着色 `paint`、消息处理与表单解析 `handlers`、垂直滚动视口 `scroll`、CLI 快捷入口 `cli_bar`。
 
 use std::{
     cell::{Cell, RefCell},
@@ -8,14 +8,14 @@ use std::{
     sync::atomic::{AtomicIsize, Ordering},
 };
 
-use whisker_platform::debug::{DebugAction, DebugSnapshot, DebugTrigger};
+use whisker_platform::debug::{DebugAction, DebugSnapshot};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::GetFocus;
 use windows::Win32::UI::WindowsAndMessaging::{
-    DestroyWindow, GA_ROOTOWNER, GetAncestor, IDCANCEL, IDOK, IsDialogMessageW, IsWindow,
-    IsWindowVisible, MSG, SW_HIDE, SW_SHOWNORMAL, SendMessageW, SetForegroundWindow, ShowWindow,
-    WINDOW_EX_STYLE, WINDOW_STYLE, WM_MOUSEWHEEL, WS_CAPTION, WS_CLIPCHILDREN, WS_EX_TOOLWINDOW,
-    WS_EX_TOPMOST, WS_OVERLAPPED, WS_SYSMENU, WS_THICKFRAME,
+    DestroyWindow, GA_ROOTOWNER, GetAncestor, IsDialogMessageW, IsWindow, IsWindowVisible, MSG,
+    SW_HIDE, SW_SHOWNORMAL, SendMessageW, SetForegroundWindow, ShowWindow, WINDOW_EX_STYLE,
+    WINDOW_STYLE, WM_MOUSEWHEEL, WS_CAPTION, WS_CLIPCHILDREN, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_OVERLAPPED, WS_SYSMENU, WS_THICKFRAME,
 };
 
 use crate::ui::{UiBrushes, UiFonts};
@@ -26,6 +26,8 @@ mod layout;
 mod lifecycle;
 mod paint;
 mod scroll;
+mod spec;
+use spec::*;
 
 use lifecycle::rebuild_for_dpi;
 pub(crate) use paint::refresh_appearance;
@@ -38,113 +40,6 @@ const DEBUG_EX_STYLE: WINDOW_EX_STYLE = WINDOW_EX_STYLE(WS_EX_TOPMOST.0 | WS_EX_
 const CLIENT_W_LOGICAL: i32 = 924;
 const CLIENT_H_LOGICAL: i32 = 676;
 const MIN_CLIENT_H_LOGICAL: i32 = 360;
-pub(super) const LOG_H_LOGICAL: i32 = 116;
-pub(super) const FOOTER_H_LOGICAL: i32 = 48;
-pub(super) const CONTENT_H_LOGICAL: i32 = 868;
-
-pub(super) const WM_GETTEXTLENGTH_MSG: u32 = 0x000E;
-pub(super) const WM_COPY_MSG: u32 = 0x0301;
-pub(super) const BM_GETCHECK_MSG: u32 = 0x00F0;
-pub(super) const BM_SETCHECK_MSG: u32 = 0x00F1;
-pub(super) const BST_CHECKED_VAL: usize = 1;
-pub(super) const EM_SETSEL_MSG: u32 = 0x00B1;
-pub(super) const EM_SCROLLCARET_MSG: u32 = 0x00B7;
-pub(super) const CB_ADDSTRING_MSG: u32 = 0x0143;
-pub(super) const CB_GETCURSEL_MSG: u32 = 0x0147;
-pub(super) const CB_SETCURSEL_MSG: u32 = 0x014E;
-
-pub(super) const NUM_DIRECT: usize = 14;
-pub(super) const NUM_OVERRIDE: usize = 13;
-pub(super) const NUM_EDITS: usize = NUM_DIRECT + NUM_OVERRIDE;
-pub(super) const NUM_TRIGGERS: usize = 18;
-
-pub(super) const ID_APPLY: i32 = IDOK.0;
-pub(super) const ID_CANCEL: i32 = IDCANCEL.0;
-pub(super) const ID_CLEAR: i32 = 4001;
-pub(super) const ID_FIX_ENV: i32 = 4010;
-pub(super) const ID_FIX_WEIGHTS: i32 = 4011;
-pub(super) const ID_SET_TERRAIN: i32 = 4012;
-pub(super) const ID_SET_GAZE: i32 = 4013;
-pub(super) const ID_PASS_MODE: i32 = 4014;
-pub(super) const ID_PASS_NO_EXIT: i32 = 4015;
-pub(super) const ID_LOG_EDIT: i32 = 4020;
-pub(super) const ID_LOG_CLEAR: i32 = 4021;
-pub(super) const ID_LOG_COPY: i32 = 4022;
-pub(super) const ID_LOG_HDR: i32 = 4023;
-pub(super) const ID_FEEDBACK: i32 = 4024;
-pub(super) const ID_HINT: i32 = 4025;
-pub(super) const ID_LEGEND: i32 = 4026;
-pub(super) const ID_DIRECT_EDIT_BASE: i32 = 4100;
-pub(super) const ID_OV_CHK_BASE: i32 = 4200;
-pub(super) const ID_OV_EDIT_BASE: i32 = 4300;
-pub(super) const ID_TRIGGER_BASE: i32 = 4400;
-pub(super) const ID_POMO_BASE: i32 = 4450;
-pub(super) const POMO_BTN_Y: i32 = 300;
-pub(super) const POMO_BTN_H: i32 = 25;
-pub(super) const POMO_BTNS: [(&str, i32, i32, i32, DebugAction); 4] = {
-    use DebugAction::*;
-    [
-        ("番茄 25/5", 644, 64, ID_POMO_BASE, PomodoroStart25),
-        ("暂停/继续", 712, 62, ID_POMO_BASE + 1, PomodoroTogglePause),
-        ("跳过", 778, 52, ID_POMO_BASE + 2, PomodoroSkip),
-        ("停止", 834, 52, ID_POMO_BASE + 3, PomodoroStop),
-    ]
-};
-
-pub(super) const DIRECT_LABELS: [&str; NUM_DIRECT] = [
-    "饥饿",
-    "口渴",
-    "疲劳",
-    "肥胖",
-    "健康",
-    "肌肉量",
-    "开心",
-    "先天底色",
-    "粘人",
-    "好奇",
-    "年龄(月)",
-    "窗口 X",
-    "窗口 Y",
-    "最大连跳",
-];
-
-pub(super) const OVERRIDE_LABELS: [&str; NUM_OVERRIDE] = [
-    "体重 kg",
-    "情绪",
-    "上跳最高 Y",
-    "上跳最远 DX",
-    "平跳最小 DX",
-    "平跳最大 DX",
-    "下跳最高 Y",
-    "下跳最远 DX",
-    "散步",
-    "跳窗",
-    "理毛",
-    "打哈欠",
-    "发呆",
-];
-
-pub(super) const TRIGGERS: [(&str, DebugTrigger); NUM_TRIGGERS] = [
-    ("往左走", DebugTrigger::WalkLeft),
-    ("往右走", DebugTrigger::WalkRight),
-    ("跳上", DebugTrigger::JumpUp),
-    ("跳下", DebugTrigger::JumpDown),
-    ("连跳最高", DebugTrigger::JumpHighest),
-    ("跳回地面", DebugTrigger::JumpFloor),
-    ("探头", DebugTrigger::Peek),
-    ("理毛", DebugTrigger::Groom),
-    ("打哈欠", DebugTrigger::Yawn),
-    ("伸懒腰", DebugTrigger::Stretch),
-    ("敲键盘", DebugTrigger::Type),
-    ("踩奶", DebugTrigger::Knead),
-    ("扑一下", DebugTrigger::Pounce),
-    ("盯鼠标", DebugTrigger::Watch),
-    ("睡觉", DebugTrigger::Sleep),
-    ("发呆", DebugTrigger::Idle),
-    ("清冷却", DebugTrigger::ClearCooldowns),
-    ("刷新地形", DebugTrigger::RefreshTerrain),
-];
-
 /// 可按值复制的控件句柄集合，便于释放 `RefCell` 借用后再调用 Win32 API。
 #[derive(Clone, Copy, Default)]
 pub(super) struct CtrlSet {
