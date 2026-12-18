@@ -54,6 +54,7 @@ pub const VALID_MICRO_IDS: &[&str] = &[
     "groom_pause",
     "ledge_dangle",
     "head_tilt",
+    "slow_blink",
 ];
 
 /// 校验并归一化微动作名（兼容大小写与连字符）。
@@ -91,4 +92,31 @@ pub enum Intent {
     Remember {
         note: String,
     },
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::HashSet;
+
+    #[test]
+    fn valid_micro_ids_includes_slow_blink_and_normalizes_all() {
+        assert_eq!(VALID_MICRO_IDS.len(), 12);
+        let unique: HashSet<&str> = VALID_MICRO_IDS.iter().copied().collect();
+        assert_eq!(
+            unique.len(),
+            VALID_MICRO_IDS.len(),
+            "微动作白名单存在重复项"
+        );
+        assert!(VALID_MICRO_IDS.contains(&"slow_blink"));
+        for &id in VALID_MICRO_IDS {
+            assert_eq!(normalize_micro_id(id), Some(id));
+            let hyphen = id.replace('_', "-").to_ascii_uppercase();
+            assert_eq!(normalize_micro_id(&format!("  {hyphen} ")), Some(id));
+        }
+        assert_eq!(normalize_micro_id("slow_blink"), Some("slow_blink"));
+        assert_eq!(normalize_micro_id("slow-blink"), Some("slow_blink"));
+        assert_eq!(normalize_micro_id(" SLOW_BLINK "), Some("slow_blink"));
+        assert_eq!(normalize_micro_id("unknown_micro"), None);
+    }
 }
