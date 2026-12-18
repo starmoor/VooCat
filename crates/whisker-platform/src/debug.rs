@@ -62,8 +62,24 @@ pub struct DebugEdit {
     pub overrides: DebugOverrides,
 }
 
+/// 调试窗口触发的常用 CLI 快捷命令（由运行时按内存态直调或后台异步执行）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DebugCliCommand {
+    Doctor,
+    UsageSummary,
+    DumpTerrain,
+    SimSay { text: String },
+    SimOnboardReplay,
+    SimMicro { id: String },
+    ModReload,
+    InstanceStart { id: String },
+    InstanceStop { id: String },
+    LlmPing,
+    Replay { path: String },
+}
+
 /// 平台调试窗口回传给运行时的用户操作。
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum DebugAction {
     Apply(DebugEdit),
     ClearOverrides,
@@ -75,6 +91,7 @@ pub enum DebugAction {
     PomodoroTogglePause,
     PomodoroSkip,
     PomodoroStop,
+    RunCli(DebugCliCommand),
 }
 
 /// 调试窗口展示用的完整只读快照。
@@ -155,7 +172,22 @@ mod tests {
             DebugAction::PomodoroTogglePause,
             DebugAction::PomodoroSkip,
             DebugAction::PomodoroStop,
+            DebugAction::RunCli(DebugCliCommand::Doctor),
+            DebugAction::RunCli(DebugCliCommand::UsageSummary),
+            DebugAction::RunCli(DebugCliCommand::DumpTerrain),
+            DebugAction::RunCli(DebugCliCommand::SimSay { text: "喵".into() }),
+            DebugAction::RunCli(DebugCliCommand::SimOnboardReplay),
+            DebugAction::RunCli(DebugCliCommand::SimMicro {
+                id: "ear_twitch".into(),
+            }),
+            DebugAction::RunCli(DebugCliCommand::ModReload),
+            DebugAction::RunCli(DebugCliCommand::InstanceStart { id: String::new() }),
+            DebugAction::RunCli(DebugCliCommand::InstanceStop { id: "cat-1".into() }),
+            DebugAction::RunCli(DebugCliCommand::LlmPing),
+            DebugAction::RunCli(DebugCliCommand::Replay {
+                path: "sample.ndjson".into(),
+            }),
         ];
-        assert_eq!(actions.len(), 4);
+        assert_eq!(actions.len(), 15);
     }
 }

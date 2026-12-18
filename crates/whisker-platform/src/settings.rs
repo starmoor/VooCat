@@ -1,14 +1,23 @@
 //! 设置面板的数据契约：运行时组装当前视图交给平台层展示，用户确认后把改动交回运行时落盘。
 //!
-//! 子模块导航：会话扩展数据与实例猫名读写 `session`、单元测试 `tests`。
+//! 子模块导航：Mod 列表契约 `mods`、Token 用量契约 `token_usage`、会话扩展数据与回调 `session`、单元测试 `tests`。
 
 use whisker_core::{behavior::WanderFrequency, gaze::GazeMode};
 
+mod mods;
 mod session;
+mod token_usage;
+pub use mods::{ModAction, ModActionOutcome, ModEntryView, ModHandler, format_mod_row};
 pub use session::{
     ModelListFetcher, ModelListRequest, SettingsExtras, begin_session, current_cat_name,
-    format_instance_row, instance_cat_name, model_fetcher, push_delete_instance,
-    set_instance_cat_name, set_instance_names, set_model_fetcher, set_new_cat_name, take_session,
+    format_instance_row, initial_mods, instance_cat_name, mark_mods_reload_requested, mod_handler,
+    model_fetcher, push_delete_instance, set_initial_mods, set_instance_cat_name,
+    set_instance_names, set_mod_handler, set_model_fetcher, set_new_cat_name,
+    set_token_usage_loader, take_session, token_usage_loader,
+};
+pub use token_usage::{
+    TokenUsageBucketView, TokenUsageCounts, TokenUsageLoader, TokenUsageView,
+    format_token_usage_text,
 };
 
 /// 窗后阴影样式配置（对应 `whisker_render::scene::ShadowStyle`）。

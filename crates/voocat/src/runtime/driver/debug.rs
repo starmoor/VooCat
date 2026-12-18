@@ -1,6 +1,7 @@
 //! 运行时调试面板的快照组装、4Hz 推送与双向编辑/动作触发轮询。
-//! 子模块导航：调试快照组装与地形摘要缓存 `snapshot`。
+//! 子模块导航：调试快照组装与地形摘要缓存 `snapshot`、CLI 快捷命令派发 `cli`。
 
+mod cli;
 mod snapshot;
 pub(in crate::runtime) use snapshot::DebugTerrainCache;
 
@@ -90,10 +91,35 @@ impl App {
         self.set_debug_feedback_tagged("debug", text);
     }
 
+    #[cfg(test)]
+    pub(in crate::runtime) fn debug_cli_args_for_test(
+        cmd: &whisker_platform::debug::DebugCliCommand,
+        current_id: &str,
+    ) -> Result<Vec<String>, String> {
+        cli::build_cli_args(cmd, current_id)
+    }
+
+    #[cfg(test)]
+    pub(in crate::runtime) fn dispatch_debug_cli_for_test<F>(
+        &mut self,
+        cmd: whisker_platform::debug::DebugCliCommand,
+        runner: F,
+    ) where
+        F: FnOnce(Vec<String>, whisker_core::paths::AppDirs) -> Result<String, String>
+            + Send
+            + 'static,
+    {
+        cli::dispatch_with_runner(self, cmd, runner);
+    }
+
     /// 轮询调试窗口回传的编辑、清除覆写、动作直触与持久化调试开关指令。
     pub(in crate::runtime) fn poll_debug_window(&mut self) -> io::Result<()> {
+        let cli_updated = cli::drain_results(self);
         let actions = self.platform.drain_debug_actions();
         if actions.is_empty() {
+            if cli_updated {
+                self.maybe_update_debug_window(self.clock.mono(), true);
+            }
             return Ok(());
         }
         let now = self.clock.mono();
@@ -178,6 +204,9 @@ impl App {
                 }
                 DebugAction::PomodoroStop => {
                     self.handle_debug_pomodoro(PomodoroCommand::Stop, "番茄钟已停止")?;
+                }
+                DebugAction::RunCli(cmd) => {
+                    cli::dispatch(self, cmd);
                 }
             }
         }

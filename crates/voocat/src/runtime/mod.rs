@@ -3,6 +3,7 @@
 //! 子模块导航：启动引导 `init`、事件驱动 `driver`、感知 `sensors`、控制协议 `control`、状态 `status`、菜单 `menu`、大模型 `brain`/`context`、mod 接线 `mods`、同伴 `peers`、后台线程 `worker`、单轮收口 `helpers`。
 
 mod brain;
+pub(crate) use brain::token_usage;
 mod context;
 mod control;
 pub(crate) use control::{LOOP_NO_ANSWER, MAX_CHAT_CHARS};

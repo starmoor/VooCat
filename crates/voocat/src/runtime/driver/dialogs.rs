@@ -1,6 +1,6 @@
 //! 调试面板切换、托盘右键菜单、原生设置面板与实例重命名收口。
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 
 use super::*;
 
@@ -77,10 +77,49 @@ impl App {
                 &req.api_key,
             )
         })));
+        let mods_dir = self.dirs.mods_dir();
+        let snapshot = crate::settings::mods::ModHostSnapshot {
+            bundled_ids: self
+                .mods
+                .bundled_ids()
+                .into_iter()
+                .map(str::to_string)
+                .collect(),
+            summary: self.mods.summary(),
+        };
+        let initial_mods =
+            crate::settings::mods::list_mods(&mods_dir, &snapshot, crate::builtin::all(), false);
+        whisker_platform::settings::set_initial_mods(initial_mods);
+        let shared_snapshot = Arc::new(Mutex::new(snapshot));
+        whisker_platform::settings::set_mod_handler(Some(Arc::new(move |action| {
+            let mut guard = shared_snapshot.lock().unwrap_or_else(|e| e.into_inner());
+            let (outcome, dirty) = crate::settings::mods::handle_action(
+                &mods_dir,
+                &mut guard,
+                crate::builtin::all(),
+                action,
+            )?;
+            if dirty {
+                whisker_platform::settings::mark_mods_reload_requested();
+            }
+            Ok(outcome)
+        })));
+        let dirs_for_tokens = self.dirs.clone();
+        let clock_for_tokens = self.clock.clone();
+        let platform_for_tokens = Arc::clone(&self.platform);
+        whisker_platform::settings::set_token_usage_loader(Some(Arc::new(move || {
+            let unix = clock_for_tokens.unix();
+            let offset = platform_for_tokens.local_offset_secs(unix);
+            let (day, _) = whisker_core::time::local_parts(unix, offset);
+            crate::settings::token_usage::load_view(&dirs_for_tokens, day)
+        })));
         let opened = std::time::Instant::now();
         let patch_res = self.platform.open_settings_dialog(&view);
         self.modal_time += opened.elapsed();
         let extras = whisker_platform::settings::take_session();
+        if extras.mods_reload_requested {
+            let _ = self.reload_mods();
+        }
         let patch = patch_res
             .map_err(|e| {
                 self.logger

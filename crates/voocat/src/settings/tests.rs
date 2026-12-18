@@ -354,3 +354,4 @@ fn apply_patch_persists_llm_volume_autostart_and_reminders() {
 }
 
 mod extras;
+mod mods;

@@ -286,8 +286,11 @@ unsafe fn handle_command(hwnd: HWND, id: i32, notify: u32) {
         push_action(DebugAction::Trigger(trigger));
         return;
     }
-    if let Some(&(_, _, _, _, action)) = POMO_BTNS.iter().find(|b| b.3 == id) {
-        push_action(action);
+    if let Some((_, _, _, _, action)) = POMO_BTNS.iter().find(|b| b.3 == id) {
+        push_action(action.clone());
+        return;
+    }
+    if unsafe { super::cli_bar::handle_click(id) } {
         return;
     }
     if SYNCING.try_with(|c| c.get()).unwrap_or(false) {

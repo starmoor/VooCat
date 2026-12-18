@@ -46,7 +46,7 @@ pub(super) const LX: i32 = 20;
 pub(super) const MX: i32 = 312;
 pub(super) const RX: i32 = 644;
 
-const PANE_CARDS: [CardSpec; 10] = [
+const PANE_CARDS: [CardSpec; 11] = [
     CardSpec::new(10.0, 10.0, 282.0, 194.0),   // 基础数值
     CardSpec::new(10.0, 212.0, 282.0, 124.0),  // 性格
     CardSpec::new(10.0, 344.0, 282.0, 82.0),   // 计算值
@@ -57,6 +57,7 @@ const PANE_CARDS: [CardSpec; 10] = [
     CardSpec::new(634.0, 10.0, 262.0, 208.0),  // 动作直触列表
     CardSpec::new(634.0, 226.0, 262.0, 110.0), // 陪伴状态（番茄钟 / 记忆）
     CardSpec::new(634.0, 344.0, 262.0, 382.0), // 地形与运行遥测
+    CardSpec::new(10.0, 734.0, 886.0, 122.0),  // 常用 CLI 快捷入口
 ];
 
 const PANE_DIVIDERS: [DividerSpec; 1] = [DividerSpec {
@@ -93,6 +94,8 @@ pub(super) unsafe fn invalidate_pane_edit(id: i32) {
         direct_edit_rect((id - ID_DIRECT_EDIT_BASE) as usize)
     } else if (ID_OV_EDIT_BASE..ID_OV_EDIT_BASE + NUM_OVERRIDE as i32).contains(&id) {
         override_edit_rect((id - ID_OV_EDIT_BASE) as usize)
+    } else if let Some(r) = super::cli_bar::cli_edit_rect(id) {
+        r
     } else {
         return;
     };
@@ -272,6 +275,13 @@ mod tests {
                 ),
                 SurfaceRole::Card,
                 "番茄钟按钮「{label}」必须落在 PANE_CARDS 卡片内"
+            );
+        }
+        for &(label, r) in &super::super::cli_bar::CLI_BUTTON_RECTS {
+            assert_eq!(
+                SurfaceRole::for_rect(r.x as f32, r.y as f32, r.w as f32, r.h as f32, &PANE_CARDS),
+                SurfaceRole::Card,
+                "CLI 快捷按钮「{label}」必须落在 PANE_CARDS 卡片内"
             );
         }
     }
