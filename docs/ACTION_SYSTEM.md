@@ -44,7 +44,7 @@ R9b、R9c 与 R9d 窗后探头/穿行已落地，动作系统已收敛为五层�
 |---|---|---|
 | 远端/路过光标 | 超出 220 逻辑 px 或停留不足 1200ms 时只由 `Gaze` 动眼，不转身、不涨追逐兴趣 | 已有 |
 | 近端停留互动 | 220 逻辑 px 内、越过 36px 中心死区、停留满 1200ms 后错峰转身（1500ms 冷却）；快速晃动（> 140 逻辑 px/s）涨兴趣 → `Watch` → `ChaseCursor` → `Pounce` | 已有 |
-| 扑空/扑后收尾 | `Pounce` 结束清零兴趣与停留，避免立刻二次追逐；按落点窗口中心到光标距离与 `POUNCE_HIT_RADIUS * scale`（96 逻辑 px）区分命中（清除 `last_embarrassed_at`）与扑空（记录尴尬时间戳，返回 `Idle` 且非密码框/非全屏时触发 `HeadTilt` 歪头反馈） | 已落地（`R69`，待 Windows 真机复测） |
+| 扑空/扑后收尾 | `Pounce` 结束清零兴趣与停留，避免立刻二次追逐；按落点窗口中心到光标距离与 `POUNCE_HIT_RADIUS * scale`（96 逻辑 px）区分命中（清除 `last_embarrassed_at`）与扑空（记录尴尬时间戳，返回 `Idle` 且非密码框/非全屏时触发 `HeadTilt` 歪头反馈） | 已落地（`47c4a2b`，合入 `06bfaab`，待 Windows 真机复测） |
 | 拎颈拖拽 `Held` | 左键拖动进入一等主行为 `Held`：后颈悬空、四肢微蜷、随窗口加速度轻晃；不渲染人手；允许打断任意日常态（含 `Sleep`） | R9b |
 | 被拎过程插曲 | 拎起 0.6s+ 偶发 `scruff_struggle`（抓挠蹬腿扭身）；0.8s+ 偶发 `held_curl`（乖乖缩团）；受开心/疲劳/性格调制 | R9b |
 | 剧烈甩动反应 | 拖拽加速度持续超阈值时提高挣扎权重、触发短暂炸毛/晕眩微动作并注入恐惧脉冲（`ShakeTracker` / `step_drag_shake` 复用 `BehaviorState::trigger_dizzy` 与 12s 冷却，`world/tick.rs` 在计算 `raw_pose` 前结算加速度并挂接 `AffectChannel::Fear`） | 已落地（`c059913`，合入 `62a7a2e`，待 Windows 真机复测） |
@@ -60,7 +60,7 @@ R9b、R9c 与 R9d 窗后探头/穿行已落地，动作系统已收敛为五层�
 | 输密码隐私捂眼 | 前台为密码框且未睡着时停下当前活动、双爪捂眼、暂停注视与气泡；失焦偷瞄 0.9s 后放爪 0.26s；睡着不叫醒 | 已有 |
 | 全屏低打扰 `Quiet` | `Perception::has_fullscreen()` 为真（全屏视频/游戏）时，抑制自主散步、追鼠标、跳窗与 `Flavor` 台词，仅保留呼吸/眨眼/轻抖耳与犯困睡眠 | R9b（门控）/ R9c（禁跳窗） |
 | 久坐/喝水提醒 | `Mind` 发出提醒时唤醒睡猫并触发配套动作（久坐 `Stretch`、喝水未来 `Drink`）；说话期间抑制 `wants_sleep` 防第二拍睡回 | 已有 |
-| 离开/回来/午晚饭 | `Signal::Returned` / `Resumed` / `Morning` 触发问候，后续可伴随一次短 `Greet`/`Yawn` | 已有（说话）/ 规划 |
+| 离开/回来/午晚饭 | `Signal::Returned` / `Resumed` / `Morning` 触发问候，并在无 `say.with` 且非全屏/物理态/捂眼/失撑时伴随短动作：`Morning`/`Resumed` 在 `Idle`/`Watch` 下触发 `Yawn`（当拍消费 `YAWN_CUE`），`Returned` 触发 `MicroId::SlowBlink`（`Behavior::Greet` 为同伴专属且 `external_allowed: false`） | 已落地（`61f1197`，合入 `25338e7`，待 Windows 真机复测） |
 | 锁屏/断开/休眠 | 暂停主动行为与注视扫视；唤醒时按 `CatchUp` 补算离线睡眠数值（上限 8h），`dt` 钳制防瞬移 | 已有 |
 | 阅读/会议静默 | `Category::Reading` 或 `Media`（非全屏）时降低自主散步（×`0.50`）与跳跃（×`0.40`）权重并抑制自主敲键盘（显式 `Perform(Type)` 不变）；会议期间静默 | 已落地（阅读/影音低打扰，`ff612cb`，合入 `777615c`，待 Windows 真机复测）/ 规划（会议静默） |
 
@@ -80,7 +80,7 @@ R9b、R9c 与 R9d 窗后探头/穿行已落地，动作系统已收敛为五层�
 |---|---|---|
 | 发现→对看→追近→蹭蹭 | 同屏 900 逻辑 px 内发现同伴 → `Greet`（1.6s）→ 够近 `Nuzzle`（2.2s），否则 `ChasePeer` → `Nuzzle`，25s 冷却 | 已有（R9b 拆分 `ChasePeer`） |
 | 目标中途消失 | 同伴退出、跨屏或被拖到不可达高度 → 干净回退 `Idle` + 冷却 | 已有 |
-| 伴睡不打扰 / 打哈欠传染 | 广播同伴行为标签（扩展 `PeerCat`），同伴在 `Sleep` 时不触发 `Nuzzle`；近处同伴 `Yawn` 时提高自身 `Yawn` 权重 | 规划 |
+| 伴睡不打扰 / 打哈欠传染 | `PeerCat.sleeping` 与 `PresenceFile`（`serde(default)` 兼容旧心跳）透传睡眠态，`nearest_peer`/`find_peer`/`Nuzzle`/`contagion` 过滤睡着同伴；近处同伴 `Yawn`/`Stretch` 经 `behavior/contagion.rs` 触发传染 | 已落地（伴睡不打扰 `f8cb075`，合入 `ab2f41b`，待 Windows 真机复测） |
 
 ### F. 情绪、性格与数值调制
 

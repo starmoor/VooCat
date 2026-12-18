@@ -130,10 +130,13 @@ impl World {
         }
         match reason {
             Reason::Morning | Reason::Resumed { .. } => {
-                let prev = self.behavior.current;
-                self.perform_behavior(Behavior::Yawn, mono);
-                if self.behavior.current != prev {
-                    self.current_rig = None;
+                // 仅在待机或注视时伴随打哈欠，避免正在睡前打哈欠时排队连打两次。
+                if matches!(self.behavior.current, Behavior::Idle | Behavior::Watch) {
+                    let prev = self.behavior.current;
+                    self.perform_behavior(Behavior::Yawn, mono);
+                    if self.behavior.current != prev {
+                        self.current_rig = None;
+                    }
                 }
             }
             Reason::Returned { .. } => {

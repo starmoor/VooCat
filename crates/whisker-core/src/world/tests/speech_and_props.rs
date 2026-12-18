@@ -13,8 +13,10 @@ fn head_center_follows_body_mode() {
         head_offset: Point::new(129, 165),
         scale: 1.0,
     });
+    // 15:00 CST，避开 05:00–11:00 早安问候窗触发的伴随打哈欠。
+    let base_ms = 7 * 3_600_000;
     w.handle(Event::Observe {
-        now: UnixMs(0),
+        now: UnixMs(base_ms),
         mono: MonoMs(0),
         idle_ms: 0,
         offset_secs: 8 * 3600,
@@ -27,7 +29,7 @@ fn head_center_follows_body_mode() {
             let _ = w.handle(Event::Action(crate::stats::Action::Play));
         }
         let _ = w.handle(Event::Observe {
-            now: UnixMs(i * 1000),
+            now: UnixMs(base_ms + i * 1000),
             mono: MonoMs(i * 1000),
             idle_ms: 0,
             offset_secs: 8 * 3600,

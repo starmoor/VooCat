@@ -2,6 +2,8 @@
 //! 子模块导航：扑跃物理步进 `pounce`。
 
 mod pounce;
+#[cfg(test)]
+pub(super) use pounce::POUNCE_HIT_RADIUS;
 
 use crate::terrain::{TerrainMap, foot_to_win, win_to_foot};
 

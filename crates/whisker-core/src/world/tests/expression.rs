@@ -39,9 +39,9 @@ fn affect_impulses_drive_signed_expression_channels_and_decay_back_to_zero() {
         angry.brow_tilt
     );
 
-    // 2. 长时间无事件推进 Observe 后 Affect 指数衰减归零，眉眼随之回零。
+    // 2. 长时间无事件推进 Observe 后 Affect 指数衰减归零，眉眼随之回零（15:00 CST，避开早安窗）。
     w.handle(Event::Observe {
-        now: UnixMs(0),
+        now: UnixMs(7 * 3_600_000),
         mono: MonoMs(16),
         idle_ms: 0,
         offset_secs: 8 * 3600,

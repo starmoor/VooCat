@@ -15,7 +15,7 @@ use super::{
     HIGH_DROP_LOGICAL_PX, IDLE_MIN_MS, MicroId, PlanStep, StepFail, WindowPassMode,
 };
 
-const HIT_RADIUS: f32 = 96.0;
+use super::physical::POUNCE_HIT_RADIUS as HIT_RADIUS;
 
 fn base_ctx<'a>(
     perception: &'a Perception,

@@ -114,7 +114,10 @@ fn reload_feeds_the_brain_the_new_tools_and_persona() {
     let root = mods_dir("reload");
     let (mut app, _rx) = app_with_mods(&root);
     app.brain = Some(Brain::fake(Memory::default(), |_| unreachable!()));
-    assert_eq!(app.brain.as_ref().unwrap().tool_names().len(), 7);
+    assert_eq!(
+        app.brain.as_ref().unwrap().tool_names().len(),
+        crate::runtime::driver::BUILTIN_TOOLS.len()
+    );
     write_mod(
         &root,
         "later",
