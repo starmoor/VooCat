@@ -46,6 +46,12 @@ pub(super) const BUILTIN_TOOLS: &[&str] = &[
 ];
 pub(super) const MAX_TOOL_CALLS_PER_REPLY: usize = 16;
 const REQUEST_BRIEF_CHARS: usize = 120;
+/// 区分短按轻戳与拖拽的逻辑像素阈值。
+const DRAG_THRESHOLD_PX: f32 = 6.0;
+/// 判定连续狂点烦躁的滑动时间窗（毫秒）。
+const POKE_WINDOW_MS: u64 = 1_800;
+/// 时间窗内触发烦躁反馈所需的短按次数。
+const POKE_ANNOYED_COUNT: usize = 3;
 
 /// 控制请求进日志前脱敏并截断，遮蔽 `sim-call` 的 `key` 字段及常见凭据。
 fn redact_control_line(brain: Option<&brain::Brain>, line: &str) -> String {
@@ -80,9 +86,14 @@ impl App {
                     }
                     self.drag_anchor = Some((x, y));
                     delta = None;
-                    events.push(Event::DragStart {
-                        pos: Point::new(x, y),
-                    });
+                    if self.world.is_onboarding() {
+                        self.drag_active = true;
+                        events.push(Event::DragStart {
+                            pos: Point::new(x, y),
+                        });
+                    } else {
+                        self.drag_active = false;
+                    }
                 }
                 UiEvent::LeftDoubleClick { x, y } => {
                     if self.focus_nameplate_if_active(&mut events)
@@ -101,6 +112,7 @@ impl App {
                         self.open_quick_chat();
                     } else {
                         self.drag_anchor = Some((x, y));
+                        self.drag_active = true;
                         delta = None;
                         events.push(Event::DragStart {
                             pos: Point::new(x, y),
@@ -110,8 +122,24 @@ impl App {
                 UiEvent::Cursor { x, y } => delta = Some((x, y)),
                 UiEvent::LeftUp { .. } => {
                     self.push_drag_delta(&mut events, delta);
-                    self.drag_anchor = None;
-                    events.push(Event::DragEnd);
+                    delta = None;
+                    if self.drag_active {
+                        self.drag_anchor = None;
+                        self.drag_active = false;
+                        events.push(Event::DragEnd);
+                    } else if self.drag_anchor.take().is_some() {
+                        let now = self.clock.mono();
+                        while self
+                            .poke_times
+                            .front()
+                            .is_some_and(|&t| t > now || now.0.saturating_sub(t.0) > POKE_WINDOW_MS)
+                        {
+                            self.poke_times.pop_front();
+                        }
+                        self.poke_times.push_back(now);
+                        let annoyed = self.poke_times.len() >= POKE_ANNOYED_COUNT;
+                        events.push(Event::Poke { annoyed, now });
+                    }
                 }
                 UiEvent::RightUp { .. } => {
                     if self.drag_anchor.is_none() {
@@ -172,12 +200,21 @@ impl App {
         events
     }
 
-    pub(super) fn push_drag_delta(&self, events: &mut Vec<Event>, delta: Option<(i32, i32)>) {
+    pub(super) fn push_drag_delta(&mut self, events: &mut Vec<Event>, delta: Option<(i32, i32)>) {
         if let (Some(anchor), Some((x, y))) = (self.drag_anchor, delta) {
-            events.push(Event::DragDelta {
-                dx: x.saturating_sub(anchor.0),
-                dy: y.saturating_sub(anchor.1),
-            });
+            let dx = x.saturating_sub(anchor.0);
+            let dy = y.saturating_sub(anchor.1);
+            if !self.drag_active {
+                let threshold = (DRAG_THRESHOLD_PX * self.scale.max(0.5)).round() as i32;
+                if dx.saturating_abs().max(dy.saturating_abs()) < threshold {
+                    return;
+                }
+                self.drag_active = true;
+                events.push(Event::DragStart {
+                    pos: Point::new(anchor.0, anchor.1),
+                });
+            }
+            events.push(Event::DragDelta { dx, dy });
         }
     }
 

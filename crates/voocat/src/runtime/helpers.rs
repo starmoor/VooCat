@@ -68,8 +68,12 @@ impl App {
         }
         // 抓不到窗口外的松开事件时，靠左键状态发现已经松手，否则内核会一直停在拖动态。
         if self.drag_anchor.is_some() && !matches!(self.platform.left_button_down(), Ok(true)) {
+            let was_active = self.drag_active;
             self.drag_anchor = None;
-            self.feed(vec![Event::DragEnd])?;
+            self.drag_active = false;
+            if was_active {
+                self.feed(vec![Event::DragEnd])?;
+            }
         }
         // 控制请求或窗口消息已经要退出了，不再多轮询、多画一帧。
         if self.exit_code.is_some() {

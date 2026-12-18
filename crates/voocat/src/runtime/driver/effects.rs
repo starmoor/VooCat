@@ -31,6 +31,7 @@ impl App {
             Effect::CaptureMouse { on } => {
                 if !on {
                     self.drag_anchor = None;
+                    self.drag_active = false;
                 }
                 if let Some(surface) = self.surface.as_mut() {
                     surface.capture_mouse(on);
