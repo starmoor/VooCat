@@ -1,0 +1,160 @@
+//! 显著插曲组（`MicroGroup::Expressive`）微动作的姿态叠加与覆写曲线。
+
+use std::f32::consts::PI;
+
+use crate::pose::{Emotion, Pose};
+
+use super::{
+    super::{
+        geom::local_to_pose_gaze_x,
+        micro::{ActiveMicro, MicroId},
+    },
+    lerp,
+};
+
+pub(super) fn apply(active: ActiveMicro, w: f32, u: f32, t: f32, pose: &mut Pose) {
+    match active.id {
+        MicroId::ScruffStruggle => {
+            let claw = (t * 13.0).sin();
+            let kick = (t * 11.0 + 0.9).sin();
+            let twist = (t * 8.0).sin();
+            pose.ear_l = lerp(pose.ear_l, -28.0 + claw * 3.5, w);
+            pose.ear_r = lerp(pose.ear_r, 24.0 - claw * 3.5, w);
+            pose.body_dx = lerp(pose.body_dx, twist * 3.0, w);
+            pose.body_tilt = lerp(pose.body_tilt, twist * 8.0, w);
+            pose.spine_arch = lerp(pose.spine_arch, 0.25 + 0.14 * twist.abs(), w);
+            pose.dangle = lerp(pose.dangle, 0.35, w);
+            pose.head_tilt = lerp(pose.head_tilt, -twist * 8.5, w);
+            pose.leg_dx[0] = lerp(pose.leg_dx[0], 4.8 + claw * 5.0, w);
+            pose.leg_dx[1] = lerp(pose.leg_dx[1], 4.8 - claw * 5.0, w);
+            pose.leg_lift[0] = lerp(pose.leg_lift[0], 4.0 + claw.max(0.0) * 5.0, w);
+            pose.leg_lift[1] = lerp(pose.leg_lift[1], 4.0 + (-claw).max(0.0) * 5.0, w);
+            pose.leg_dx[2] = lerp(pose.leg_dx[2], -2.6 + kick * 5.5, w);
+            pose.leg_dx[3] = lerp(pose.leg_dx[3], -2.6 - kick * 5.5, w);
+            pose.leg_lift[2] = lerp(pose.leg_lift[2], kick.max(0.0) * 4.5, w);
+            pose.leg_lift[3] = lerp(pose.leg_lift[3], (-kick).max(0.0) * 4.5, w);
+            pose.paw_spread = pose.paw_spread.max(0.92 * w);
+            pose.blush = lerp(pose.blush, 0.78, w);
+            pose.fur_puff = lerp(pose.fur_puff, 0.52, w);
+            pose.tail_lift = lerp(pose.tail_lift, 14.0, w);
+            pose.tail_wag = lerp(pose.tail_wag, twist * 24.0, w);
+        }
+        MicroId::HeldCurl => {
+            pose.dangle = lerp(pose.dangle, 0.22, w);
+            pose.spine_arch = lerp(pose.spine_arch, 0.42, w);
+            pose.body_squash = lerp(pose.body_squash, 0.88, w);
+            pose.leg_dx = [
+                lerp(pose.leg_dx[0], -3.5, w),
+                lerp(pose.leg_dx[1], -2.8, w),
+                lerp(pose.leg_dx[2], 4.0, w),
+                lerp(pose.leg_dx[3], 3.2, w),
+            ];
+            pose.leg_lift = [
+                lerp(pose.leg_lift[0], 5.0, w),
+                lerp(pose.leg_lift[1], 4.5, w),
+                lerp(pose.leg_lift[2], 4.5, w),
+                lerp(pose.leg_lift[3], 4.0, w),
+            ];
+            pose.tail_lift = lerp(pose.tail_lift, -18.0, w);
+            pose.tail_wag = lerp(pose.tail_wag, -32.0, w);
+            if active.variant & 1 == 0 {
+                pose.eye_open = lerp(pose.eye_open, 0.36, w);
+            } else {
+                pose.eye_open = lerp(pose.eye_open, 1.0, w);
+                pose.pupil_scale = lerp(pose.pupil_scale, 1.24, w);
+            }
+        }
+        MicroId::Sneeze => {
+            let ms = active.elapsed_ms as f32;
+            if ms < 250.0 {
+                let a = (ms / 250.0).clamp(0.0, 1.0);
+                pose.head_tilt -= 16.0 * a;
+                pose.head_dy -= 2.5 * a;
+                pose.body_squash += 0.06 * a;
+                pose.eye_open = lerp(pose.eye_open, 0.12, a);
+            } else if ms < 450.0 {
+                let b = ((ms - 250.0) / 200.0).clamp(0.0, 1.0);
+                let peak = (b * PI).sin().max(0.5);
+                pose.head_tilt += 22.0 * peak;
+                pose.head_dy += 4.5 * peak;
+                pose.body_squash -= 0.16 * peak;
+                pose.body_tilt += 6.0 * peak;
+                pose.eye_open = 0.0;
+            } else {
+                let r = ((ms - 450.0) / 350.0).clamp(0.0, 1.0);
+                let damp = 1.0 - r;
+                pose.head_tilt += (r * PI * 6.0).sin() * 14.0 * damp;
+                pose.eye_open = lerp(0.25, pose.eye_open, r);
+            }
+        }
+        MicroId::Stumble => {
+            pose.body_tilt += 11.0 * w;
+            pose.body_squash -= 0.14 * w;
+            pose.body_dy += 3.5 * w;
+            let slip = (u * PI * 3.0).sin() * w;
+            pose.leg_dx[0] += 4.0 * slip;
+            pose.leg_dx[1] -= 3.5 * slip;
+            pose.leg_lift[2] += 3.5 * w;
+            pose.tail_lift += 26.0 * w;
+            pose.tail_wag += (u * PI * 4.0).sin() * 18.0 * w;
+        }
+        MicroId::TailGlance => {
+            pose.head_tilt -= 16.0 * w;
+            pose.head_dx -= 3.5 * w;
+            pose.tail_lift += 16.0 * w;
+            pose.tail_wag += (u * PI * 3.0).sin() * 24.0 * w;
+            if w > 0.15 {
+                pose.gaze_x = local_to_pose_gaze_x(-0.88, pose.flip, pose.hind_antenna);
+                pose.gaze_y = 0.35;
+            }
+        }
+        MicroId::DreamKick => {
+            let pulse = (u * PI * 4.0).sin().max(0.0) * w;
+            match active.variant % 3 {
+                0 => {
+                    pose.leg_dx[0] += 3.2 * pulse;
+                    pose.leg_lift[1] += 2.6 * pulse;
+                }
+                1 => {
+                    pose.leg_dx[2] += 3.8 * pulse;
+                    pose.leg_lift[3] += 2.8 * pulse;
+                }
+                _ => {
+                    pose.tail_wag += (u * PI * 4.0).sin() * 16.0 * w;
+                }
+            }
+        }
+        MicroId::KeyboardMash => {
+            let beat = (t * 28.0).sin();
+            let slam = beat.abs() * w;
+            pose.paw_lift[0] += 3.5 * w + 4.5 * slam;
+            pose.paw_lift[1] += 3.5 * w + 4.5 * slam;
+            pose.head_tilt += (t * 16.0).sin() * 8.5 * w;
+            pose.head_dy += slam * 1.5;
+            pose.paw_spread = (pose.paw_spread + 0.25 * w).clamp(0.0, 1.0);
+        }
+        MicroId::GroomPause => {
+            pose.paw_lift[0] = lerp(pose.paw_lift[0], 11.0, w);
+            pose.tongue_out = lerp(pose.tongue_out, 0.0, w);
+            // 竖腿舔毛停顿时略微放松下放后腿避免像定格，但保持 >= 0.20 不跨过 0.15 的视线符号阈值。
+            if pose.hind_antenna > 0.20 {
+                let lowered = (pose.hind_antenna * 0.72).max(0.20);
+                pose.hind_antenna = lerp(pose.hind_antenna, lowered, w);
+            }
+            pose.head_dip = lerp(pose.head_dip, 0.0, w);
+            pose.head_dx = lerp(pose.head_dx, 2.0, w);
+            pose.head_dy = lerp(pose.head_dy, -0.8, w);
+            pose.head_tilt = lerp(pose.head_tilt, -7.0, w);
+            pose.eye_open = lerp(pose.eye_open, 1.0, w);
+            pose.pupil_scale = lerp(pose.pupil_scale, 1.24, w);
+            if w > 0.15 {
+                pose.gaze_x = local_to_pose_gaze_x(0.82, pose.flip, pose.hind_antenna);
+                pose.gaze_y = -0.10;
+            }
+            if w > 0.3 {
+                pose.emotion = Emotion::Curious;
+            }
+        }
+        _ => {}
+    }
+}
