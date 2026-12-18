@@ -4,7 +4,12 @@ use super::{
     terrain_jump::{WORK, make_win},
     *,
 };
-use crate::{apps::Category, mind::Reminder, onboard::OnboardInput, sound::SoundCue};
+use crate::{
+    apps::Category,
+    mind::{Reminder, ReminderSchedule},
+    onboard::OnboardInput,
+    sound::SoundCue,
+};
 
 fn sound_cues(effects: &[Effect]) -> Vec<SoundCue> {
     effects
@@ -213,15 +218,18 @@ fn world_emits_pet_type_yawn_land_and_reminder_sounds_with_cooldowns() {
         pid: 10,
         now: due_unix,
     });
-    w.handle(Event::Reminders(vec![Reminder {
-        id: "r1".into(),
-        every_ms: 1_000,
-        from_secs: 0,
-        to_secs: 86_400,
-        text: "起来活动一下".into(),
-        last_fired_ms: Some(due_unix.0),
-        last_fired_day: None,
-    }]));
+    w.handle(Event::Reminders(vec![
+        Reminder::with_schedule(
+            "r1".into(),
+            "起来活动一下".into(),
+            ReminderSchedule::Interval {
+                every_ms: 1_000,
+                from_secs: 0,
+                to_secs: 86_400,
+            },
+        )
+        .with_state(Some(due_unix.0), None),
+    ]));
     // 第一次 Observe 锚定提醒起点（可能先说早上好），10 分钟后第二次 Observe 触发到点提醒。
     let _ = w.handle(Event::Observe {
         now: due_unix,

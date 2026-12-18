@@ -1,4 +1,4 @@
-//! reminder：手动定时提醒的增删查，支持周期（Interval）、每天定点（Daily）与单次定点（Once）三种模式。
+//! reminder：手动定时提醒的增删查、启停与清理，支持周期（Interval）、每天/按周定点（Daily）与单次定点（Once）。
 //! 改完提醒正在跑的实例重读一遍，没在跑也不报错。
 //! 子模块导航：三模式调度参数解析 `schedule`、子命令单测 `tests`。
 
@@ -9,11 +9,14 @@ use std::{
 };
 
 use serde_json::{Value, json};
-use whisker_core::{mind::ReminderSchedule, paths::AppDirs};
+use whisker_core::{mind::ReminderSchedule, paths::AppDirs, time::UnixMs};
 
 use crate::{
     cli::Opts,
-    commands::control::{DEFAULT_ID, ReloadStatus, notify_reload},
+    commands::{
+        control::{DEFAULT_ID, ReloadStatus, notify_reload},
+        default_platform,
+    },
     reminders::{self, ReminderEntry},
 };
 
@@ -33,6 +36,10 @@ fn now_unix_ms() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| u64::try_from(d.as_millis()).unwrap_or(u64::MAX))
+}
+
+fn local_offset_secs(unix_ms: u64) -> i32 {
+    default_platform().local_offset_secs(UnixMs(unix_ms))
 }
 
 fn finish(
@@ -102,28 +109,44 @@ fn note_notify(mut value: Value, notified: &Notified) -> (Value, String) {
     (value, notified.hint())
 }
 
-/// 将单条提醒序列化为向后兼容的 JSON（保留既有 5 字段并补充 `mode` 与结构化字段）。
-pub fn entry_to_json(e: &ReminderEntry) -> Value {
+/// 将单条提醒序列化为向后兼容的 JSON（保留既有 5 字段并补充 `enabled`、`weekdays`、`when` 与 `mode`）。
+pub fn entry_to_json(e: &ReminderEntry, now_ms: u64, offset_secs: i32) -> Value {
     let mut obj = json!({
         "id": e.id,
         "text": e.text,
         "every_ms": e.every_ms,
         "from": e.from,
         "to": e.to,
+        "enabled": e.enabled,
+        "weekdays": e.weekdays,
     });
     match e.schedule() {
         ReminderSchedule::Interval { every_ms, .. } => {
+            let mins = every_ms / 60_000;
+            let when = match (e.from.as_deref(), e.to.as_deref()) {
+                (Some(from), Some(to)) => format!("每 {mins} 分钟 {from}-{to}"),
+                _ => format!("每 {mins} 分钟"),
+            };
             obj["mode"] = json!("interval");
-            obj["every_minutes"] = json!(every_ms / 60_000);
+            obj["every_minutes"] = json!(mins);
+            obj["when"] = json!(when);
         }
         ReminderSchedule::Daily { at_secs } => {
+            let clock = reminders::format_clock(at_secs);
+            let repeat = reminders::format_weekdays(e.weekdays.as_deref().unwrap_or(&[]));
             obj["mode"] = json!("daily");
-            obj["at"] = json!(reminders::format_clock(at_secs));
+            obj["at"] = json!(clock);
+            obj["when"] = json!(format!("{repeat} {clock}"));
         }
         ReminderSchedule::Once { at_unix_ms, done } => {
             obj["mode"] = json!("once");
             obj["at_unix_ms"] = json!(at_unix_ms);
             obj["label"] = json!(once_label(e));
+            obj["when"] = json!(reminders::format_once_label(
+                at_unix_ms,
+                now_ms,
+                offset_secs
+            ));
             obj["fired"] = json!(done);
         }
     }
@@ -139,27 +162,31 @@ fn once_label(e: &ReminderEntry) -> String {
         .unwrap_or_else(|| format!("unix:{}", e.every_ms))
 }
 
-/// 将提醒列表格式化为 `--json` 负载（兼容原有结构）。
-pub fn format_list_json(entries: &[ReminderEntry]) -> Value {
+/// 将提醒列表格式化为 `--json` 负载（兼容原有结构，单次 `when` 按给定本地时区动态生成）。
+pub fn format_list_json_at(entries: &[ReminderEntry], now_ms: u64, offset_secs: i32) -> Value {
     json!({
         "ok": true,
-        "reminders": entries.iter().map(entry_to_json).collect::<Vec<_>>(),
+        "reminders": entries
+            .iter()
+            .map(|e| entry_to_json(e, now_ms, offset_secs))
+            .collect::<Vec<_>>(),
     })
 }
 
-/// 将提醒列表格式化为人类可读文本，清晰区分周期 / 每天定点 / 单次定点。
-pub fn format_list_human(entries: &[ReminderEntry]) -> String {
+/// 将提醒列表格式化为人类可读文本，清晰区分周期 / 每天按周定点 / 单次动态标签与停用状态。
+pub fn format_list_human_at(entries: &[ReminderEntry], now_ms: u64, offset_secs: i32) -> String {
     if entries.is_empty() {
         return "还没有手动提醒。用 voocat reminder add --text 话 --every 45m 加一条。".to_string();
     }
     entries
         .iter()
-        .map(format_entry_human)
+        .map(|e| format_entry_human(e, now_ms, offset_secs))
         .collect::<Vec<_>>()
         .join("\n")
 }
 
-fn format_entry_human(e: &ReminderEntry) -> String {
+fn format_entry_human(e: &ReminderEntry, now_ms: u64, offset_secs: i32) -> String {
+    let disabled = if e.enabled { "" } else { "（已停用）" };
     match e.schedule() {
         ReminderSchedule::Interval { every_ms, .. } => {
             let window = match (e.from.as_deref(), e.to.as_deref()) {
@@ -167,31 +194,37 @@ fn format_entry_human(e: &ReminderEntry) -> String {
                 _ => String::new(),
             };
             format!(
-                "{}  每 {} 分钟  {}{window}",
+                "{}  每 {} 分钟  {}{window}{disabled}",
                 e.id,
                 every_ms / 60_000,
                 e.text
             )
         }
         ReminderSchedule::Daily { at_secs } => {
+            let repeat = reminders::format_weekdays(e.weekdays.as_deref().unwrap_or(&[]));
             format!(
-                "{}  每天 {}  {}",
+                "{}  {repeat} {}  {}{disabled}",
                 e.id,
                 reminders::format_clock(at_secs),
                 e.text
             )
         }
-        ReminderSchedule::Once { done, .. } => {
+        ReminderSchedule::Once { at_unix_ms, done } => {
             let state = if done { "已触发" } else { "待触发" };
-            format!("{}  单次 {}（{state}）  {}", e.id, once_label(e), e.text)
+            let when = reminders::format_once_label(at_unix_ms, now_ms, offset_secs);
+            format!("{}  单次 {when}（{state}）  {}{disabled}", e.id, e.text)
         }
     }
 }
 
 pub fn list(_opts: &Opts, json: bool) -> io::Result<i32> {
     let entries = reminders::load(&reminders_path()?)?;
-    let value = format_list_json(&entries);
-    finish(Ok(value), json, |_| format_list_human(&entries))
+    let now_ms = now_unix_ms();
+    let offset_secs = local_offset_secs(now_ms);
+    let value = format_list_json_at(&entries, now_ms, offset_secs);
+    finish(Ok(value), json, |_| {
+        format_list_human_at(&entries, now_ms, offset_secs)
+    })
 }
 
 fn validate_text(raw: &str) -> io::Result<String> {
@@ -221,7 +254,9 @@ pub fn add_with_schedule(
             AddSchedule::Interval { every_ms, from, to } => {
                 ReminderEntry::new_interval(id, text, every_ms, from, to)
             }
-            AddSchedule::Daily { clock } => ReminderEntry::new_daily(id, text, clock),
+            AddSchedule::Daily { clock, weekdays } => {
+                ReminderEntry::new_daily(id, text, clock).with_weekdays(weekdays)
+            }
             AddSchedule::Once { at_unix_ms, label } => {
                 ReminderEntry::new_once(id, text, at_unix_ms, label, false)
             }
@@ -236,22 +271,44 @@ pub fn add(opts: &Opts, json: bool) -> io::Result<i32> {
         .get("text")
         .ok_or_else(|| bad_input("reminder add 需要 --text"))?;
     let text = validate_text(raw)?;
-    let schedule = parse_schedule_from_opts(opts, now_unix_ms())?;
+    let now_ms = now_unix_ms();
+    let offset_secs = local_offset_secs(now_ms);
+    let schedule = parse_schedule_from_opts(opts, now_ms, offset_secs)?;
     let entry = add_with_schedule(&reminders_path()?, &text, schedule)?;
     let id = entry.id.clone();
     let desc = match entry.schedule() {
         ReminderSchedule::Interval { every_ms, .. } => format!("每 {} 分钟", every_ms / 60_000),
-        ReminderSchedule::Daily { at_secs } => format!("每天 {}", reminders::format_clock(at_secs)),
-        ReminderSchedule::Once { .. } => format!("单次 {}", once_label(&entry)),
+        ReminderSchedule::Daily { at_secs } => {
+            let repeat = reminders::format_weekdays(entry.weekdays.as_deref().unwrap_or(&[]));
+            format!("{repeat} {}", reminders::format_clock(at_secs))
+        }
+        ReminderSchedule::Once { at_unix_ms, .. } => {
+            format!(
+                "单次 {}",
+                reminders::format_once_label(at_unix_ms, now_ms, offset_secs)
+            )
+        }
     };
     let notified = notify_running(opts);
     let (value, hint) = note_notify(
-        json!({"ok": true, "added": entry_to_json(&entry)}),
+        json!({"ok": true, "added": entry_to_json(&entry, now_ms, offset_secs)}),
         &notified,
     );
     finish(Ok(value), json, |_| {
         format!("已加提醒 {id}：{text}，{desc}{hint}")
     })
+}
+
+fn require_reminder_id<'a>(opts: &'a Opts, sub: &str) -> io::Result<&'a str> {
+    let id = opts
+        .get("id")
+        .ok_or_else(|| bad_input(format!("reminder {sub} 需要 --id，是提醒编号，形如 r123")))?;
+    if !id.starts_with('r') {
+        return Err(bad_input(format!(
+            "--id 是提醒编号，形如 r123，不是实例：{id}；要选实例用 --instance"
+        )));
+    }
+    Ok(id)
 }
 
 fn remove_entry(path: &Path, id: &str) -> io::Result<bool> {
@@ -263,14 +320,7 @@ fn remove_entry(path: &Path, id: &str) -> io::Result<bool> {
 }
 
 pub fn remove(opts: &Opts, json: bool) -> io::Result<i32> {
-    let id = opts
-        .get("id")
-        .ok_or_else(|| bad_input("reminder remove 需要 --id，是提醒编号，形如 r123"))?;
-    if !id.starts_with('r') {
-        return Err(bad_input(format!(
-            "--id 是提醒编号，形如 r123，不是实例：{id}；要选实例用 --instance"
-        )));
-    }
+    let id = require_reminder_id(opts, "remove")?;
     if !remove_entry(&reminders_path()?, id)? {
         return Err(io::Error::new(
             io::ErrorKind::NotFound,
@@ -280,6 +330,78 @@ pub fn remove(opts: &Opts, json: bool) -> io::Result<i32> {
     let notified = notify_running(opts);
     let (value, hint) = note_notify(json!({"ok": true, "removed": id}), &notified);
     finish(Ok(value), json, |_| format!("已删提醒 {id}{hint}"))
+}
+
+fn set_entry_enabled(path: &Path, id: &str, enabled: bool) -> io::Result<Option<bool>> {
+    reminders::update(path, |entries| {
+        let Some(entry) = entries.iter_mut().find(|e| e.id == id) else {
+            return Ok(None);
+        };
+        let changed = entry.enabled != enabled;
+        entry.enabled = enabled;
+        Ok(Some(changed))
+    })
+}
+
+fn toggle_enabled(opts: &Opts, json: bool, enabled: bool) -> io::Result<i32> {
+    let sub = if enabled { "enable" } else { "disable" };
+    let id = require_reminder_id(opts, sub)?;
+    let Some(changed) = set_entry_enabled(&reminders_path()?, id, enabled)? else {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            format!("没有编号为 {id} 的提醒"),
+        ));
+    };
+    let notified = notify_running(opts);
+    let (value, hint) = note_notify(
+        json!({"ok": true, "id": id, "enabled": enabled, "changed": changed}),
+        &notified,
+    );
+    let verb = if enabled { "启用" } else { "停用" };
+    finish(Ok(value), json, |_| {
+        if changed {
+            format!("已{verb}提醒 {id}{hint}")
+        } else {
+            format!("提醒 {id} 原本已是{verb}状态{hint}")
+        }
+    })
+}
+
+pub fn enable(opts: &Opts, json: bool) -> io::Result<i32> {
+    toggle_enabled(opts, json, true)
+}
+
+pub fn disable(opts: &Opts, json: bool) -> io::Result<i32> {
+    toggle_enabled(opts, json, false)
+}
+
+fn prune_entries(path: &Path, all_done: bool, now_unix_ms: u64) -> io::Result<usize> {
+    reminders::update(path, |entries| {
+        let before = entries.len();
+        if all_done {
+            entries.retain(|e| e.to.as_deref() != Some("once:done"));
+        } else {
+            let _ = reminders::prune_done_once(entries, now_unix_ms);
+        }
+        Ok(before.saturating_sub(entries.len()))
+    })
+}
+
+pub fn prune(opts: &Opts, json: bool) -> io::Result<i32> {
+    let all_done = opts.has("all-done");
+    let removed = prune_entries(&reminders_path()?, all_done, now_unix_ms())?;
+    let notified = notify_running(opts);
+    let (value, hint) = note_notify(
+        json!({"ok": true, "removed": removed, "all_done": all_done}),
+        &notified,
+    );
+    finish(Ok(value), json, |_| {
+        if removed == 0 {
+            format!("没有需要清理的已完成单次提醒{hint}")
+        } else {
+            format!("已清理 {removed} 条已完成单次提醒{hint}")
+        }
+    })
 }
 
 #[cfg(test)]

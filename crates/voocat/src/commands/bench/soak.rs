@@ -7,7 +7,7 @@ use whisker_core::{
     effect::Effect,
     event::{Event, PeerCat},
     geom::{Point, Rect},
-    mind::Reminder,
+    mind::{Reminder, ReminderSchedule},
     perceive::Lifecycle,
     stats::Action,
     time::{MonoMs, UnixMs},
@@ -34,15 +34,15 @@ pub fn run_soak(hours: u64) -> SoakReport {
     let mut world = World::new(init_pos, size, work, 0x566F_6F43_6174_0009);
 
     world.handle(Event::InputAvailable(true));
-    world.handle(Event::Reminders(vec![Reminder {
-        id: "r-water".into(),
-        text: "喝口水".into(),
-        every_ms: 45 * 60_000,
-        from_secs: 9 * 3600,
-        to_secs: 18 * 3600,
-        last_fired_ms: None,
-        last_fired_day: None,
-    }]));
+    world.handle(Event::Reminders(vec![Reminder::with_schedule(
+        "r-water".into(),
+        "喝口水".into(),
+        ReminderSchedule::Interval {
+            every_ms: 45 * 60_000,
+            from_secs: 9 * 3600,
+            to_secs: 18 * 3600,
+        },
+    )]));
 
     let apps: &[(&str, &str, Category)] = &[
         ("VS Code", "VooCat - Visual Studio Code", Category::Work),

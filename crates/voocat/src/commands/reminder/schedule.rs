@@ -2,6 +2,8 @@
 
 use std::io;
 
+use whisker_core::time::days_from_civil;
+
 use crate::{cli::Opts, reminders};
 
 use super::bad_input;
@@ -16,6 +18,7 @@ pub enum AddSchedule {
     },
     Daily {
         clock: String,
+        weekdays: Option<Vec<u8>>,
     },
     Once {
         at_unix_ms: u64,
@@ -23,9 +26,13 @@ pub enum AddSchedule {
     },
 }
 
-/// 解析三模式调度参数（`--every`、`--daily HH:MM`、`--in <时长>`、`--once <时长或时间点>`），
-/// 保持既有 `--every [--from --to]` 行为 100% 向后兼容。
-pub fn parse_schedule_from_opts(opts: &Opts, now_ms: u64) -> io::Result<AddSchedule> {
+/// 解析三模式调度参数（`--every`、`--daily HH:MM [--weekdays ...]`、`--in <时长>`、`--once <时长或时间点>`），
+/// 保持既有 `--every [--from --to]` 行为 100% 向后兼容，绝对时间按 `offset_secs` 本地时区解析。
+pub fn parse_schedule_from_opts(
+    opts: &Opts,
+    now_ms: u64,
+    offset_secs: i32,
+) -> io::Result<AddSchedule> {
     let (every, daily, once_in, once_at) = (
         opts.get("every"),
         opts.get("daily"),
@@ -33,6 +40,7 @@ pub fn parse_schedule_from_opts(opts: &Opts, now_ms: u64) -> io::Result<AddSched
         opts.get("once"),
     );
     let (from_raw, to_raw) = (opts.get("from"), opts.get("to"));
+    let weekdays_raw = opts.get("weekdays");
     let mode_count = usize::from(every.is_some())
         + usize::from(daily.is_some())
         + usize::from(once_in.is_some())
@@ -46,6 +54,9 @@ pub fn parse_schedule_from_opts(opts: &Opts, now_ms: u64) -> io::Result<AddSched
         return Err(bad_input("--every、--daily、--in、--once 只能四选一"));
     }
 
+    if weekdays_raw.is_some() && daily.is_none() {
+        return Err(bad_input("--weekdays 仅能配合 --daily 使用"));
+    }
     if let Some(every) = every {
         let every_ms = reminders::parse_duration(every)
             .ok_or_else(|| bad_input(format!("--every 的值不对：{every}，可以写 45m、2h")))?;
@@ -68,15 +79,24 @@ pub fn parse_schedule_from_opts(opts: &Opts, now_ms: u64) -> io::Result<AddSched
         return Err(bad_input("--from 与 --to 仅能配合 --every 使用"));
     }
     if let Some(daily) = daily {
+        let weekdays = match weekdays_raw {
+            None => None,
+            Some(raw) => {
+                let parsed = reminders::parse_weekdays(raw).map_err(bad_input)?;
+                reminders::normalize_weekdays(&parsed)
+            }
+        };
         return Ok(AddSchedule::Daily {
             clock: parse_daily_clock(daily)?,
+            weekdays,
         });
     }
     if let Some(raw_in) = once_in {
         let (at_unix_ms, label) = parse_once_in(raw_in, now_ms)?;
         return Ok(AddSchedule::Once { at_unix_ms, label });
     }
-    let (at_unix_ms, label) = parse_once_spec(once_at.expect("mode_count == 1"), now_ms)?;
+    let (at_unix_ms, label) =
+        parse_once_spec(once_at.expect("mode_count == 1"), now_ms, offset_secs)?;
     Ok(AddSchedule::Once { at_unix_ms, label })
 }
 
@@ -104,8 +124,8 @@ pub fn parse_once_in(raw: &str, now_ms: u64) -> io::Result<(u64, String)> {
     Ok((at_unix_ms, format!("{}分钟后", delta_ms / 60_000)))
 }
 
-/// 解析单次提醒时间点：支持相对时长（`+15m`/`15m`）、`YYYY-MM-DD HH:MM`（UTC）或毫秒时间戳。
-pub fn parse_once_spec(raw: &str, now_ms: u64) -> io::Result<(u64, String)> {
+/// 解析单次提醒时间点：支持相对时长（`+15m`/`15m`）、`YYYY-MM-DD HH:MM`（按 `offset_secs` 本地时区）或毫秒时间戳。
+pub fn parse_once_spec(raw: &str, now_ms: u64, offset_secs: i32) -> io::Result<(u64, String)> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return Err(bad_input(
@@ -127,12 +147,13 @@ pub fn parse_once_spec(raw: &str, now_ms: u64) -> io::Result<(u64, String)> {
     if let Some((date_part, time_part)) =
         trimmed.split_once(' ').or_else(|| trimmed.split_once('T'))
     {
-        let ts = parse_ymd_hm_utc(date_part.trim(), time_part.trim()).ok_or_else(|| {
+        let (ts, norm_time) = parse_ymd_hm_local(date_part.trim(), time_part.trim(), offset_secs)
+            .ok_or_else(|| {
             bad_input(format!(
                 "--once 的日期时间格式不对：{raw}，应为 YYYY-MM-DD HH:MM"
             ))
         })?;
-        return Ok((ts, format!("{} {}", date_part.trim(), time_part.trim())));
+        return Ok((ts, format!("{} {norm_time}", date_part.trim())));
     }
     if let Some(delta_ms) = reminders::parse_duration(trimmed) {
         let at_unix_ms = now_ms
@@ -145,7 +166,7 @@ pub fn parse_once_spec(raw: &str, now_ms: u64) -> io::Result<(u64, String)> {
     )))
 }
 
-fn parse_ymd_hm_utc(date: &str, time: &str) -> Option<u64> {
+fn parse_ymd_hm_local(date: &str, time: &str, offset_secs: i32) -> Option<(u64, String)> {
     let mut parts = date.split('-');
     let year: i64 = parts.next()?.parse().ok()?;
     let month: u32 = parts.next()?.parse().ok()?;
@@ -164,17 +185,12 @@ fn parse_ymd_hm_utc(date: &str, time: &str) -> Option<u64> {
     if day == 0 || day > max_day {
         return None;
     }
-    let time_secs = u64::from(reminders::parse_clock(time)?);
-    let y = year - i64::from(month <= 2);
-    let era = y.div_euclid(400);
-    let yoe = y.rem_euclid(400);
-    let m = i64::from(month);
-    let doy = (153 * (m + if m > 2 { -3 } else { 9 }) + 2) / 5 + i64::from(day) - 1;
-    let days = era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468;
-    (days >= 0).then(|| {
-        (days as u64)
-            .checked_mul(86_400)?
-            .checked_add(time_secs)?
-            .checked_mul(1_000)
-    })?
+    let time_secs = reminders::parse_clock(time)?;
+    let days = days_from_civil(year, month, day);
+    let local_secs = days
+        .checked_mul(86_400)?
+        .checked_add(i64::from(time_secs))?;
+    let utc_secs = local_secs.checked_sub(i64::from(offset_secs))?;
+    let utc_ms = (utc_secs >= 0).then(|| (utc_secs as u64).checked_mul(1_000))??;
+    Some((utc_ms, reminders::format_clock(time_secs)))
 }

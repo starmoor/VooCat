@@ -91,7 +91,7 @@ pub(super) fn build_view_with_env(
     }
 }
 
-/// 按设置面板提交的增删清单更新 `<数据根>/config/reminders.json`。
+/// 按设置面板提交的增删清单更新 `<数据根>/config/reminders.json`（未删除项保留既有 `enabled`、`weekdays`、`snooze_until_ms` 及触发状态）。
 pub(super) fn apply_reminders_patch(dirs: &AppDirs, patch: &SettingsPatch) -> Result<(), String> {
     let reminders_path = dirs.config_dir().join("reminders.json");
     crate::reminders::update(&reminders_path, |entries| {

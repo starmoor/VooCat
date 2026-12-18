@@ -5,15 +5,15 @@ use super::*;
 #[test]
 fn manual_reminder_respects_window_and_interval() {
     let mut mind = settled();
-    mind.set_reminders(vec![Reminder {
-        id: "r1".into(),
-        text: "看看远处".into(),
-        every_ms: 3_600_000,
-        from_secs: 9 * 3600,
-        to_secs: 18 * 3600,
-        last_fired_ms: None,
-        last_fired_day: None,
-    }]);
+    mind.set_reminders(vec![Reminder::with_schedule(
+        "r1".into(),
+        "看看远处".into(),
+        ReminderSchedule::Interval {
+            every_ms: 3_600_000,
+            from_secs: 9 * 3600,
+            to_secs: 18 * 3600,
+        },
+    )]);
     let evening = ctx(20 * 3_600_000, 20 * 3600, Presence::Active);
     mind.water_mark = Some(evening.now);
     assert!(mind.observe(&evening, &[]).is_none(), "窗外不提醒");
@@ -82,14 +82,16 @@ fn marks_survive_save_and_restore() {
 #[test]
 fn removed_reminders_lose_their_fired_mark() {
     let mut mind = Mind::new();
-    let reminder = |id: &str| Reminder {
-        id: id.into(),
-        text: "看看远处".into(),
-        every_ms: 3_600_000,
-        from_secs: 0,
-        to_secs: 0,
-        last_fired_ms: None,
-        last_fired_day: None,
+    let reminder = |id: &str| {
+        Reminder::with_schedule(
+            id.into(),
+            "看看远处".into(),
+            ReminderSchedule::Interval {
+                every_ms: 3_600_000,
+                from_secs: 0,
+                to_secs: 0,
+            },
+        )
     };
     mind.set_reminders(vec![reminder("r1"), reminder("r2")]);
     mind.mark("r1", UnixMs(1_000));
@@ -261,6 +263,144 @@ fn reminders_disabled_skips_manual_reminders() {
     assert!(mind.observe(&c, &[]).is_none(), "非主控实例不触发手动提醒");
     mind.set_reminders_enabled(true);
     assert_eq!(mind.observe(&c, &[]).unwrap().text, "站起来");
+}
+
+#[test]
+fn disabled_and_weekdays_filter_reminders() {
+    let mut mind = settled();
+    mind.set_reminders(vec![
+        Reminder::with_schedule(
+            "off".into(),
+            "已停用".into(),
+            ReminderSchedule::Once {
+                at_unix_ms: 1_000,
+                done: false,
+            },
+        )
+        .with_enabled(false),
+        Reminder::with_schedule(
+            "wd".into(),
+            "工作日站会".into(),
+            ReminderSchedule::Daily { at_secs: 9 * 3600 },
+        )
+        .with_weekdays(Some(&[1, 2, 3, 4, 5])),
+        Reminder::with_schedule(
+            "once-sat".into(),
+            "单次忽略星期".into(),
+            ReminderSchedule::Once {
+                at_unix_ms: 50 * 3_600_000,
+                done: false,
+            },
+        )
+        .with_weekdays(Some(&[1])),
+    ]);
+    // 2026-12-18 为周五（5），2026-12-19 为周六（6），2026-12-20 为周日（7），2026-12-21 为周一（1）。
+    for (ymd, hour_base, expect) in [
+        (20_261_218, 10u64, Some("工作日站会")),
+        (20_261_219, 34, None),
+        (20_261_220, 58, Some("单次忽略星期")),
+        (20_261_221, 82, Some("工作日站会")),
+    ] {
+        let mut c = ctx(hour_base * 3_600_000, 9 * 3600, Presence::Active);
+        c.day = LocalDay(ymd);
+        mind.morning_done = Some(c.day);
+        mind.water_mark = Some(c.now);
+        let got = mind.observe(&c, &[]).map(|s| s.text);
+        assert_eq!(got.as_deref(), expect, "ymd={ymd}");
+    }
+}
+
+#[test]
+fn snooze_defers_fires_past_grace_and_clears_on_ack() {
+    let mut mind = settled();
+    let day = LocalDay(20_261_218);
+    let snooze_at = 10 * 3_600_000;
+    let daily = || {
+        Reminder::with_schedule(
+            "d1".into(),
+            "晨会".into(),
+            ReminderSchedule::Daily { at_secs: 9 * 3600 },
+        )
+        .with_snooze_until(Some(snooze_at))
+    };
+    mind.set_reminders(vec![daily()]);
+    mind.morning_done = Some(day);
+
+    // 原定 09:00 已被暂缓至 10:00，09:00 与 09:59 均不触发。
+    for (ms, secs) in [
+        (9 * 3_600_000, 9 * 3600),
+        (snooze_at - 60_000, 9 * 3600 + 3540),
+    ] {
+        let mut c = ctx(ms, secs, Presence::Active);
+        c.day = day;
+        mind.water_mark = Some(c.now);
+        assert!(mind.observe(&c, &[]).is_none());
+    }
+
+    // 10:00 已过 60s 宽限窗，仍应补弹这一次稍后提醒；同会话未确认前不重复触发。
+    let mut due = ctx(snooze_at, 10 * 3600, Presence::Active);
+    due.day = day;
+    mind.water_mark = Some(due.now);
+    assert_eq!(mind.observe(&due, &[]).unwrap().text, "晨会");
+    // 重读相同 snooze_until_ms 保留会话去重，不重复响。
+    mind.set_reminders(vec![daily()]);
+    let mut again = ctx(
+        snooze_at + MIN_GAP_MS + 1_000,
+        10 * 3600 + 60,
+        Presence::Active,
+    );
+    again.day = day;
+    mind.water_mark = Some(again.now);
+    assert!(mind.observe(&again, &[]).is_none());
+
+    // ack 后清除 snooze_until_ms；即使盘上尚未落盘的旧快照重载也不会重弹，刷新为新稍后时间后会再次到点触发。
+    mind.ack_reminder("d1", again.now, day);
+    assert_eq!(mind.reminders[0].snooze_until_ms, None);
+    mind.set_reminders(vec![daily()]);
+    let mut stale = ctx(
+        again.now.0 + MIN_GAP_MS + 1_000,
+        10 * 3600 + 120,
+        Presence::Active,
+    );
+    stale.day = day;
+    mind.water_mark = Some(stale.now);
+    assert!(mind.observe(&stale, &[]).is_none());
+    let snooze_2 = snooze_at + 600_000;
+    mind.set_reminders(vec![daily().with_snooze_until(Some(snooze_2))]);
+    assert_eq!(mind.reminders[0].snooze_until_ms, Some(snooze_2));
+    let mut due2 = ctx(snooze_2, 10 * 3600 + 600, Presence::Active);
+    due2.day = day;
+    mind.water_mark = Some(due2.now);
+    assert_eq!(mind.observe(&due2, &[]).unwrap().text, "晨会");
+
+    // Once 提醒在 snooze 期间暂缓，到点后仍受 pending_once 与 once_done 约束。
+    let once_target = snooze_2 + 60_000;
+    let once_snooze = once_target + 300_000;
+    mind.set_reminders(vec![
+        Reminder::with_schedule(
+            "o1".into(),
+            "回电话".into(),
+            ReminderSchedule::Once {
+                at_unix_ms: once_target,
+                done: false,
+            },
+        )
+        .with_snooze_until(Some(once_snooze)),
+    ]);
+    let mut mid = ctx(once_target + 60_000, 10 * 3600 + 720, Presence::Active);
+    mid.day = day;
+    mind.water_mark = Some(mid.now);
+    assert!(mind.observe(&mid, &[]).is_none());
+    let mut hit = ctx(once_snooze, 10 * 3600 + 960, Presence::Active);
+    hit.day = day;
+    mind.water_mark = Some(hit.now);
+    assert_eq!(mind.observe(&hit, &[]).unwrap().text, "回电话");
+    mind.ack_reminder("o1", hit.now, day);
+    assert_eq!(mind.reminders[0].snooze_until_ms, None);
+    let mut later = ctx(once_snooze + 600_000, 10 * 3600 + 1560, Presence::Active);
+    later.day = day;
+    mind.water_mark = Some(later.now);
+    assert!(mind.observe(&later, &[]).is_none());
 }
 
 #[test]

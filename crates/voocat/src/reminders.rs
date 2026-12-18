@@ -1,7 +1,7 @@
 //! 手动定时提醒：存成 JSON。命令行与实例里的大模型都会改它，改动一律在跨进程锁里读、改、写，不互相盖。
 //! 这里带的跨进程文件锁是通用的，`voocat mod import` 也拿它排队。
 //!
-//! 子模块导航：跨进程文件锁 `lock`。
+//! 子模块导航：星期解析与动态标签 `format`、跨进程文件锁 `lock`。
 
 use std::{io, path::Path, time::SystemTime};
 
@@ -11,7 +11,9 @@ use whisker_core::{
     time::LocalDay,
 };
 
+mod format;
 mod lock;
+pub use format::{format_once_label, format_weekdays, normalize_weekdays, parse_weekdays};
 #[cfg(test)]
 pub(crate) use lock::LOCK_STALE_AFTER;
 pub(crate) use lock::{LOCK_WAIT, acquire_lock};
@@ -49,9 +51,23 @@ pub struct ReminderEntry {
     /// 单次定点确认完成的 Unix 毫秒时间戳（用于 7 天自动清理）。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub done_at_ms: Option<u64>,
-    /// 预留：稍后提醒到期时间戳。
+    /// 稍后提醒到期 Unix 毫秒时间戳。
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub snooze_until_ms: Option<u64>,
+    /// 是否启用该提醒；缺省为 `true`，为 `true` 时序列化省略以兼容旧版 JSON。
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub enabled: bool,
+    /// 可选重复星期列表（ISO `1..=7`，`1` = 周一、`7` = 周日），仅对 `daily` 生效。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub weekdays: Option<Vec<u8>>,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+fn is_true(v: &bool) -> bool {
+    *v
 }
 
 impl ReminderEntry {
@@ -73,6 +89,8 @@ impl ReminderEntry {
             last_fired_day: None,
             done_at_ms: None,
             snooze_until_ms: None,
+            enabled: true,
+            weekdays: None,
         }
     }
 
@@ -88,6 +106,8 @@ impl ReminderEntry {
             last_fired_day: None,
             done_at_ms: None,
             snooze_until_ms: None,
+            enabled: true,
+            weekdays: None,
         }
     }
 
@@ -103,7 +123,15 @@ impl ReminderEntry {
             last_fired_day: None,
             done_at_ms: None,
             snooze_until_ms: None,
+            enabled: true,
+            weekdays: None,
         }
+    }
+
+    /// 附加并规范化重复星期列表（仅保留 `1..=7`，排序去重，为空置 `None`）。
+    pub fn with_weekdays(mut self, weekdays: Option<Vec<u8>>) -> Self {
+        self.weekdays = weekdays.as_deref().and_then(normalize_weekdays);
+        self
     }
 
     /// 解析当前条目的调度模式。
@@ -149,10 +177,14 @@ impl ReminderEntry {
     }
 
     pub fn to_reminder(&self) -> Reminder {
-        Reminder::with_schedule(self.id.clone(), self.text.clone(), self.schedule()).with_state(
-            self.last_fired_ms,
-            self.last_fired_day.as_deref().and_then(parse_local_day),
-        )
+        Reminder::with_schedule(self.id.clone(), self.text.clone(), self.schedule())
+            .with_state(
+                self.last_fired_ms,
+                self.last_fired_day.as_deref().and_then(parse_local_day),
+            )
+            .with_enabled(self.enabled)
+            .with_weekdays(self.weekdays.as_deref())
+            .with_snooze_until(self.snooze_until_ms)
     }
 }
 
@@ -207,10 +239,11 @@ pub fn load(path: &Path) -> io::Result<Vec<ReminderEntry>> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
         Err(e) => return Err(e),
     };
-    let entries: Vec<ReminderEntry> = serde_json::from_str(&text)
+    let mut entries: Vec<ReminderEntry> = serde_json::from_str(&text)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("提醒表读不出来：{e}")))?;
     // 命令行加提醒时已经验过时刻，手改文件可能写坏。坏了就报出来，不悄悄当零点，否则提醒会在另一个时间段响。
-    for entry in &entries {
+    for entry in &mut entries {
+        entry.weekdays = entry.weekdays.as_deref().and_then(normalize_weekdays);
         if entry.every_ms == 0 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -290,6 +323,7 @@ fn write(path: &Path, entries: &[ReminderEntry]) -> io::Result<()> {
         .iter()
         .map(|e| ReminderEntry {
             text: clamp_text(&e.text),
+            weekdays: e.weekdays.as_deref().and_then(normalize_weekdays),
             ..e.clone()
         })
         .collect();
