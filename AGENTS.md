@@ -12,7 +12,7 @@
 |---|---|---|
 | 猫的外观、耳朵、脸、特效、变换 | `crates/whisker-render/src/cat.rs`、`canvas.rs`、`scene.rs`、`look.rs` | `cargo test -p whisker-render` |
 | 2D 骨骼、IK、弹簧惯性、姿态字段 | `crates/whisker-core/src/rig.rs`、`rig/{ik,blender}.rs`、`pose.rs` | `cargo test -p whisker-core` |
-| 行为状态机（17 种：含 `Held`/`Drop`/`Jump`/`Groom`/`Yawn`/`Peek`、`ChaseCursor`/`ChasePeer`） | `crates/whisker-core/src/behavior.rs`、`behavior/{types,spec,state,select,enter,step,gaze,physical,drop,jump,jump_exec,jump_arc,obstacle,pass,peek,poses,micro,micro_specs,micro_poses,modulate,wander,weights,geom,tests,spec_tests,micro_tests}.rs` | `cargo test -p whisker-core behavior` |
+| 行为状态机（18 种：含 `Held`/`Drop`/`Jump`/`Groom`/`Yawn`/`Peek`/`Knead`、`ChaseCursor`/`ChasePeer`） | `crates/whisker-core/src/behavior.rs`、`behavior/{types,spec,state,select,enter,step,gaze,physical,drop,jump,jump_exec,jump_arc,obstacle,pass,peek,poses,micro,micro_specs,micro_poses,modulate,wander,weights,geom,tests,spec_tests,micro_tests}.rs` | `cargo test -p whisker-core behavior` |
 | 动作系统设计（R9b：`Held`/`Drop`/`MicroAction`） | `docs/ACTION_SYSTEM.md` | R9b 已实现（见 `behavior/` 与 `default-lines`） |
 | 跳跃与窗口地形设计（R9c/R9d） | `docs/TERRAIN_AND_JUMP.md` | R9c 已实现、R9d 推进中（见 `terrain.rs`、`terrain/*.rs`、`behavior/{jump,jump_exec,jump_arc,obstacle,pass,peek}.rs`、`world/{terrain,support}.rs`） |
 | 创意与候选任务队列 | `docs/IDEAS.md` | 纯文档（按需追加，不代表已排期） |
@@ -26,7 +26,7 @@
 | 控制管道与 `sim-*` 测试注入命令（含 `sim-windows`/`sim-jump`） | `crates/voocat/src/commands/control.rs`、`runtime/control.rs`、`control/{capture,parse}.rs`、`runtime/tests/terrain_control.rs`、`whisker-platform/src/framing.rs`、`whisker-platform-win/src/pipe.rs` | `cargo test -p whisker-platform && cargo test -p voocat --bin voocat cli::tests` |
 | 命令行子命令与 headless 出图/压测 | `crates/voocat/src/cli.rs`、`cli/tests.rs`、`crates/voocat/src/commands/` | `cargo test -p voocat --bin voocat` |
 | Windows 窗口、DPI/多屏、托盘、钩子 | `crates/whisker-platform-win/src/window.rs`、`window/{pump,surface}.rs`、`desktop.rs`、`monitors.rs`、`tray.rs`、`hooks.rs`、`platform.rs` | `cargo check --target x86_64-pc-windows-gnu -p voocat` |
-| Win32 原生辅助窗（暂为 96-DPI） | `crates/whisker-platform-win/src/settings_dialog.rs`、`settings_dialog/{controls,handlers}.rs`、`debug_window.rs`、`debug_window/{handlers,layout,scroll}.rs`、`onboard_input.rs`、`onboard_input/controls.rs` | `cargo check --target x86_64-pc-windows-gnu -p voocat` |
+| Win32 原生辅助窗（Per-Monitor DPI / `WM_DPICHANGED`） | `crates/whisker-platform-win/src/settings_dialog.rs`、`settings_dialog/{controls,handlers}.rs`、`debug_window.rs`、`debug_window/{handlers,layout,scroll}.rs`、`onboard_input.rs`、`onboard_input/controls.rs`、`chat_input.rs`、`chat_input/{create,layout,view}.rs` | `cargo check --target x86_64-pc-windows-gnu -p voocat` |
 | 文件索引与架构红线校验 | `crates/xtask/src/{main,render,lint}.rs`、`lint/{docs,scan,tests}.rs`、`docs/FILE_INDEX.md` | `cargo run -p xtask -- index --check && cargo run -p xtask -- lint` |
 
 ## 改 A 必改 B（隐式耦合）
@@ -70,7 +70,7 @@ scripts/dev.sh put <local> <remote>
 ### 本地与沙箱速查
 
 - `voocat` 是纯二进制 crate，单跑测试写 `cargo test -p voocat --bin voocat`，不要写 `--lib`。
-- 有 10 个测试绑定 `127.0.0.1:0` 本地回环端口：`voocat` 的 `runtime::tests::onboard::*`（3 项）与 `whisker-llm` 的 `client::tests::*`（7 项）。离线沙箱里会报 `PermissionDenied`，需在允许本地网络时补跑确认。
+- 有 13 个默认测试绑定 `127.0.0.1:0` 本地回环端口：`voocat` 的 `runtime::tests::onboard::*`（4 项）、`runtime::tests::settings_dialog::instance_and_fetcher::*`（1 项）与 `whisker-llm` 的 `client::tests::loopback::*`（8 项；同文件另含 2 项 `#[ignore]` 远端联调测试）。离线沙箱里会报 `PermissionDenied`，需在允许本地网络时补跑确认。
 - 搜索代码时限定 `crates/`、`docs/`、`scripts/`，不要全仓递归扫描 `target/`。
 - Mac 交叉编译的 `x86_64-w64-mingw32-gcc` 与 `rg`（`dev.sh ps` 依赖）在 `/opt/homebrew/bin`。若运行在重置了 `HOME` 的沙箱里，需显式传入 `HOME`、`RUSTUP_HOME`、`CARGO_HOME` 与 `PATH`，避免 `cargo`、`git commit` 或 `ssh win` 找不到配置。
 

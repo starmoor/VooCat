@@ -54,8 +54,8 @@
 ## 3. 控制协议
 
 - 命名管道 `\\.\pipe\voocat-<id>`，一行 JSON 请求换一行 JSON 回复。第一个建出管道的实例独占这个 id，所以同 id 只能起一个实例。
-- 正式命令有 status、stop、shot、frame、chat、reload-reminders、reload-settings、mod-list、mod-reload、peer-ping。命令行还有 reminder list|add|remove、settings show|set、instance list|start|stop、llm ping、mod check|import|export|disable|enable、render、bench 与 selftest。管道上的命令定义在 `runtime/control.rs`（解析在 `control/parse.rs`，截屏与抓帧在 `control/capture.rs`），独立命令在 `commands/` 下。
-- 测试命令都以 `sim-` 开头，往运行时注入事件：sim-cursor、sim-drag、sim-release、sim-focus、sim-idle、sim-session、sim-clock、sim-password、sim-windows、sim-jump、sim-say、sim-action、sim-onboard、sim-text、sim-call。sim-tool 调一个工具，走大模型调工具的同一条路。命令行帮助里有每个的参数。事件回放测试也从这里进。
+- 正式管道命令有 status、stop、shot、frame、dump-terrain、chat、pomodoro、reload-reminders、snooze-reminder、reload-settings、mod-list、mod-reload、peer-ping。命令行还有 run、say、pomodoro start|pause|resume|skip|stop|status、reminder list|add|remove|enable|disable|prune、settings show|set、instance list|start|stop、llm ping、mod init|schema|list|reload|check|import|export|disable|enable|remove、usage、doctor、replay、render、bench、selftest、version 与 help。管道上的命令定义在 `runtime/control.rs`（解析在 `control/parse.rs`，截屏与抓帧在 `control/capture.rs`），独立命令在 `commands/` 下。
+- 测试命令都以 `sim-` 开头，往运行时注入事件：sim-cursor、sim-drag、sim-release、sim-micro、sim-focus、sim-idle、sim-session、sim-clock、sim-password、sim-windows、sim-jump、sim-say、sim-action、sim-onboard、sim-text、sim-call。sim-tool 调一个工具，走大模型调工具的同一条路。命令行帮助里有每个的参数。事件回放测试也从这里进。
 - 猫说了什么、换了什么行为、调了什么工具都记进实例日志，target 依次是 `say`、`behavior`、`tool`；大模型没回话的原因 target 是 `llm`。气泡只停几秒，轮询状态看不到，复盘要看日志。
 - 从 SSH 的 session 0 可以直接连交互会话里实例的管道。
 
@@ -86,9 +86,9 @@
 
 行为层在内核里，`whisker-core/src/behavior.rs` 及其子模块（`types`、`spec`、`state`、`select`、`modulate`、`enter`、`step`、`gaze`、`physical`、`drop`、`jump`、`jump_exec`、`jump_arc`、`obstacle`、`pass`、`peek`、`poses`、`micro`、`micro_specs`、`micro_poses`、`wander`、`weights`、`geom`），窗口地形管线位于 `whisker-core/src/terrain.rs`（含 `terrain/{types,arc,obstacle,path,query}.rs`）。输入是感知现状、数值与时间，输出是行为、窗口该挪到哪、这一帧的姿态、视线覆写和风味台词提示（`Flavor`）。
 
-- 行为有睡（`Sleep`）、发呆（`Idle`）、走动（`Walk`）、盯着鼠标（`Watch`）、追鼠标（`ChaseCursor`）、追同伴（`ChasePeer`）、扑（`Pounce`）、敲键盘（`Type`）、伸懒腰（`Stretch`）、打招呼（`Greet`）、蹭蹭（`Nuzzle`）、被拎起（`Held`）、下落（`Drop`）、跳跃（`Jump`）、理毛（`Groom`）、打哈欠（`Yawn`）、窗后探头（`Peek`），共 17 种。累了或醒够随机预算就回窝，猫没耐心。一觉最多睡 6 到 12 分钟。话还挂在头上的时候不起回窝的念头，累坏的猫被叫醒后不会第二拍又睡着。
+- 行为有睡（`Sleep`）、发呆（`Idle`）、走动（`Walk`）、盯着鼠标（`Watch`）、追鼠标（`ChaseCursor`）、追同伴（`ChasePeer`）、扑（`Pounce`）、敲键盘（`Type`）、伸懒腰（`Stretch`）、打招呼（`Greet`）、蹭蹭（`Nuzzle`）、被拎起（`Held`）、下落（`Drop`）、跳跃（`Jump`）、理毛（`Groom`）、打哈欠（`Yawn`）、窗后探头（`Peek`）、踩奶（`Knead`），共 18 种。累了或醒够随机预算就回窝，猫没耐心。一觉最多睡 6 到 12 分钟。话还挂在头上的时候不起回窝的念头，累坏的猫被叫醒后不会第二拍又睡着。
 - 双槽位过程微动作在 `MicroRunner`（`behavior/micro.rs`、`micro_specs.rs`、`micro_poses.rs`）：`detail_slot` 与 `expressive_slot` 通道互斥，内置 20 个微动作（`scruff_struggle`、`held_curl`、`ear_twitch`、`sneeze`、`stumble`、`tail_glance`、`dream_kick`、`keyboard_mash`、`groom_pause`、`ledge_dangle`、`head_tilt`、`slow_blink`、`paw_shake`、`ear_flatten`、`tail_wrap`、`nose_lick`、`back_ripple`、`loaf_tuck`、`whisker_splay`、`chirp_chatter`），采用帧率无关的泊松竞争公式 `-expm1(-Λ*dt)` 并受 `Personality` 与 `Needs` 调制。
-- 动作风味台词（`Reason::Flavor`）经 `SpeechGate` 与运行时 `driver.rs::can_show_flavor` 门控（不顶掉气泡、不唤醒睡猫、捂眼/密码框焦点/开箱/全屏低打扰下抑制），10 组台词池位于内置 mod `default-lines`，跳过大模型、不套用 5 秒改写最小时长，并丢弃钩子返回的全部副作用意图。
+- 动作风味台词（`Reason::Flavor`）经 `SpeechGate` 与运行时 `driver.rs::can_show_flavor` 门控（不顶掉气泡、不唤醒睡猫、捂眼/密码框焦点/开箱/全屏低打扰下抑制），对应 `FlavorReason` 的 11 组风味台词池（含 `dizzy`）位于内置 mod `default-lines`（该 mod 共 32 组 / 98 条：`lines` 21 组含 11 组风味与 10 组日常、`phase_lines` 5 组、`reactions` 6 组），跳过大模型、不套用 5 秒改写最小时长，并丢弃钩子返回的全部副作用意图。
 - 窗口地形、连续多跳与窗后互动（R9c/R9d，见 `docs/TERRAIN_AND_JUMP.md`）：仅将当前工作区内可见顶层窗口的上边缘建模为单向平台（自顶向下水平区间减法去遮挡、`WorkFloor` 恒保留），支持最多 4 跳（调试面板上限 6 跳）精确抛物线 `Jump` 与拖放连续防隧穿 `Drop` 吸附、地面防穿窗与绕行、窗后探头 `Peek` 与不可跳高窗的窗后穿行（`behavior/pass.rs` + `Canvas` 局部裁剪）；双速随窗跟踪（慢通道 3 秒重建、快通道 100 毫秒单窗查询，窗后穿行态 50 毫秒）配合 `pid` 校验、400 逻辑像素瞬移护栏与 240 毫秒/2 次失撑宽限，并由 `settings.window_terrain`（默认 `true`）、`settings.do_not_disturb`（默认 `false`，锚定地面空白区）与 `settings.gaze_mode`（默认 `action`）控制。
 - 地面线与夹取按窗口所在的那块屏算，`World::area` 给出它；所有屏工作区的并集只是拖动时的活动范围。各屏高度不同时按并集算，猫在矮屏上游走会走到屏幕下沿外面。窗口换了屏，窝搬到新屏的右下角。
 - 菜单与外部动作带着发生的时刻进内核。菜单开着的时候不走节拍，拿上一拍的时刻当现在，气泡的截止时刻会落在菜单打开之前。
@@ -115,13 +115,13 @@
 - 只有主人在时才按时间提醒。提醒到了会把睡着的猫叫醒。
 - 解锁与远程连接等于回来。走的时刻是最后一次输入、锁屏或远程断开里最早的那个边界：人已经不在时又锁屏或断开，沿用更早的时刻，中间人没有回来过。离开不到一分钟不打招呼。午饭与晚饭时段回来问吃了什么，出去三小时以上说好久不见。
 - 早上好一天一次，只在 5 点到 11 点说，排在喝水提醒前面。电脑重启与睡眠唤醒都有信号，睡眠唤醒超过半小时才提一句。
-- 右键菜单有摸头、喂食、喂水、玩一会儿、给零食、调试面板、再看一次开箱、设置、退出（共 9 项，定义在 `world.rs` 的 `MENU_ACTIONS` 与 `MENU_*` 常量）。前五项改数值并让猫说一句开心话。
+- 内核右键菜单定义在 `world.rs` 的 `MENU_ITEMS`（共 9 项：前 5 项为 `MENU_ACTIONS`，即摸摸头、喂食、喂水、玩一会儿、给零食，改数值并让猫说一句开心话；后 4 项为 `MENU_*` 常量，即调试面板、再看一次开箱、设置、退出）。运行时由 `runtime/menu.rs` 的 `build_context_menu` 按当前设置实际组装菜单，在转发后 4 项内核入口外，另追加免打扰（固定空白区）、散步频率与「聊一句…」（`ContextAction::QuickChat`）等运行时项；当前验证期临时隐藏前 5 项 `MENU_ACTIONS` 并穿插 6 项避障/跳跃/状态调试项。
 - 实例档案在 `<数据根>/instances/<id>/profile.json`，存数值、位置、窝、心思进度与关于主人的记忆。每 30 秒与退出时写，先写临时文件再改名。启动时读回，离线时间猫当成睡了一觉补算，最多八小时；电脑重启过就补一个开机信号。运行中睡眠唤醒也补算，一拍的 dt 最多算五秒，不补的话睡一夜数值不动。坏档案改名成 `.broken` 后照常启动。
 - 手动提醒在 `<数据根>/config/reminders.json`，命令行改完会通知运行中的实例重读。
 
 ## 7. 大模型
 
-接入点在运行时，内核不知道有没有大模型。`whisker-llm` 是 OpenAI 兼容的流式对话与工具调用，预设 DeepSeek 与 GLM。
+接入点在运行时，内核不知道有没有大模型。`whisker-llm` 支持 OpenAI 兼容与 Anthropic Messages 协议的流式对话与工具调用（按 `base_url` 自动识别，如含 `/anthropic` 或以 `/v1/messages`、`/messages` 结尾），预设 DeepSeek 与 GLM。
 
 - 内核只产出说话意图 `Effect::Speak { text, ms, reason }`：`reason` 说明想说的是哪一类；`text` 只有手动提醒才有内容，是主人写的那句，而且内核已经说了。运行时先问 mod 的 speech 钩子要话，再决定要不要让大模型接着说。
 - 配了大模型：`runtime/brain.rs` 把身份、此刻的现状、对主人的了解、刚发生的事与能力清单发出去。大模型回了不同的话就换掉气泡，回了和钩子给的一样的话不重复说；回了空就只当它做过事。请求失败时按 `llm_fail.rs` 里与开箱第四幕共用的结果表说话：配置类错误每次启动说一次，临时类错误每小时最多说一次，其余只记日志，聊天失败一律按同表回答；说过失败后第一次成功补一句接通了。
@@ -129,8 +129,8 @@
 - speech 钩子给的话就是大模型被告知的那句。大模型的换说法晚到时，气泡里正说着别的就不换，宁可不说；气泡里还是钩子给的那句，或者已经收了，才换。被拦下的那句主人看不到，只记进实例日志的 `llm` 行，不另找机会补说。
 - 大模型的话经 `clean_speech` 整理成一句：去掉成对包住整句的引号，换行并成空格，再交给 `World::say` 截到 48 字。
 - 请求在工作线程里发，结果经 channel 回主循环，工作线程不碰内核。反应与聊天各只许一件在等：大模型慢的时候连来几件事，排成一串会让几分钟前的话这时候才冒出来。
-- 能力清单就是工具表 `brain::tool_defs`：伸懒腰、扑、喝、吃、记事、忘事、加提醒。描述里写清楚什么时候用，大模型靠它决定调不调。工具经 `run_tool` 执行，动作走内核的 `Event::Perform` 与 `Event::Action`，不绕过内核。伸懒腰、扑、喝、吃一轮回复里同一种只做一次，一轮回复最多做 16 个工具调用，模型看不到工具结果，拦下的只记日志。猫自带的工具名单在 `driver::BUILTIN_TOOLS`，mod 登记的工具由运行时同步进脑子，见第 8 节。
-- 配置在 `<数据根>/config/llm.toml`：`provider`、`model`、`api_key`、`base_url`、`enabled`，写错字段名直接报错。没有配置文件时看环境变量 `ZHIPU_API_KEY`、`DEEPSEEK_API_KEY`，GLM 优先。`enabled = false` 压过环境变量。key 不进日志：`Provider` 的 Debug 是手写的，错误消息里的 key 也换成占位符。
+- 能力清单就是工具表 `brain::tool_defs`（共 9 项内置工具）：伸懒腰（`stretch`）、扑（`pounce`）、喝（`drink`）、吃（`eat`）、记事（`remember`）、忘事（`forget`）、加提醒（`set_reminder`）、查提醒（`list_reminders`）、取消提醒（`cancel_reminder`）。描述里写清楚什么时候用，大模型靠它决定调不调。工具经 `run_tool` 执行，动作走内核的 `Event::Perform` 与 `Event::Action`，不绕过内核。伸懒腰、扑、喝、吃一轮回复里同一种只做一次，一轮回复最多做 16 个工具调用（`MAX_TOOL_CALLS_PER_REPLY`），模型看不到工具结果，拦下的只记日志。猫自带的工具名单在 `driver::BUILTIN_TOOLS`，mod 登记的工具由运行时同步进脑子，见第 8 节。
+- 配置在 `<数据根>/config/llm.toml`：`provider`、`model`、`api_key`、`base_url`、`enabled`，写错字段名直接报错。没有配置文件时仅检查环境变量 `DEEPSEEK_API_KEY` 与 `ZHIPU_API_KEY`，**DeepSeek 优先**（不读取 `ANTHROPIC_API_KEY` 或 `OPENAI_API_KEY`；仅当 `llm.toml` 指定 `provider = "custom"` 且未填 `api_key` 时，按 `env_key_name` 回退读取 `API_KEY`）。`enabled = false` 压过环境变量。key 不进日志：`Provider` 的 Debug 是手写的，错误消息里的 key 也换成占位符。
 - 人设在 `<数据根>/config/persona.toml`：`name`、`traits`。不写用默认的“团子”。
 - 关于主人的记忆是实例档案里的 `memory`，最多 60 条、单条 200 字，读回时也按这个收，每次思考都整份带进提示词。`status` 里叫 `llm.notes`，同一份 JSON 顶上的 `memory` 是进程的内存占用。没配大模型时记忆也存在，配上就能用。聊天历史只留在内存里，最近 12 条，每条最多 500 字，退出即忘。
 - 发出去的只有软件名与类目，窗口标题不进提示词。主人说的话最多 500 字，超了管道上就报错。
@@ -180,7 +180,7 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 - 前台进程的路径按 pid 缓存 60 秒。pid 会被新进程复用，一直记着会把新进程的窗口记在旧程序名下。只过了交叉编译的 clippy，Windows 上未实测。
 - 断开的 RDP 会话里感知器照样装得上，`GetLastInputInfo` 也读得到，只是没有输入可收；`GetCursorPos` 读不到。验证感知逻辑用 `sim-focus`、`sim-idle`、`sim-session` 注入。
 - 枚举桌面窗口要排除被 DWM 隐藏的与工具窗口，否则名册里全是看不见的东西。
-- DPI 与 RDP：`monitors::monitors()` 入口必须先调 `window::init_dpi()` 开启 Per-Monitor V2，否则枚举早于建窗时会拿到虚拟化逻辑坐标。`WM_SETTINGCHANGE`（`SPI_SETWORKAREA`）以及 `SessionEvent::RemoteConnect` / `Unlock` / `Resume` 都会触发重新布局；跨不同 DPI 显示器拖拽时，`driver::follow_monitor` 按新旧倍率等比换算 `drag_anchor`。三个原生 Win32 辅助窗（`settings_dialog.rs`、`debug_window.rs`、`onboard_input.rs`）目前仍使用 96-DPI 硬编码像素尺寸。
+- DPI 与 RDP：`monitors::monitors()` 入口必须先调 `window::init_dpi()` 开启 Per-Monitor V2，否则枚举早于建窗时会拿到虚拟化逻辑坐标。`WM_SETTINGCHANGE`（`SPI_SETWORKAREA`）以及 `SessionEvent::RemoteConnect` / `Unlock` / `Resume` 都会触发重新布局；跨不同 DPI 显示器拖拽时，`driver::follow_monitor` 按新旧倍率等比换算 `drag_anchor`。四个原生 Win32 辅助窗（`settings_dialog.rs`、`debug_window.rs`、`onboard_input.rs`、`chat_input.rs`）均已接入 Per-Monitor DPI 缩放（按 `cursor_dpi_and_work` 或 `dpi_for_point` 结合 `outer_size_for_client` / `scale_dpi` / `UiFonts` 计算初始尺寸与字体）并处理 `WM_DPICHANGED` 动态重排或重建布局。
 
 ### 渲染
 
@@ -201,7 +201,7 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 - 帧与轮询是两回事。`ms_until_wake` 取“到下一帧”与“轮询间隔”里更早的，`tick_due` 才决定要不要推进节拍；窗口消息与轮询会把主循环提前叫醒，那时只更新状态，不多画帧。
 - 控制管道显式设安全描述符，只放行本用户、SYSTEM 与管理员。默认描述符放行所有账户。
 - 控制管道成帧逻辑在 `whisker-platform::framing`（可跨平台测试），Windows 侧 `whisker-platform-win::pipe` 在 R7 已改为重叠 IO（`FILE_FLAG_OVERLAPPED`），等连接、读请求、写回复与客户端整轮均带超时（`SERVER_CONNECT_TIMEOUT` / `SERVER_READ_TIMEOUT` / `SERVER_WRITE_TIMEOUT` / `CLIENT_TIMEOUT`），非完成路径会先 `CancelIoEx` 再释放栈上 `OVERLAPPED`。
-- 单元测试中 `voocat` 的 `runtime::tests::onboard::*`（3 项）与 `whisker-llm` 的 `client::tests::*`（7 项）会绑定 `127.0.0.1:0` 本地回环假服务，离线沙箱会报 `PermissionDenied`，需允许本地网络后再验。
+- 单元测试中共有 13 项默认测试会绑定 `127.0.0.1:0` 本地回环假服务：`voocat` 的 `runtime::tests::onboard::*`（4 项）、`runtime::tests::settings_dialog::instance_and_fetcher::*`（1 项）与 `whisker-llm` 的 `client::tests::loopback::*`（8 项；同文件另含 2 项 `#[ignore]` 远端联调测试），离线沙箱会报 `PermissionDenied`，需允许本地网络后再验。
 - 退出前等 200 毫秒，让管道线程把最后一句回复写完。退出前先放开请求通道，最后这 200 毫秒里来的请求立刻收到“实例正在退出”。
 - 控制管道的线程只在出错时退出，退出前把原因写进共享的一格，主循环下一拍记一条 error。以前只往 stderr 写一句，经计划任务投出去的实例没人看 stderr，之后 `status`、`stop` 从此连不上却查不出原因。
 - 请求办完了回复却送不出去，记一条 warn。未认领的超时请求已通过原子 CAS（`REQ_PENDING -> REQ_ABANDONED`）标为作废并跳过；仅已认领且超过 4 秒（含 500 毫秒宽限）的请求无法取消，办完后只留痕。
