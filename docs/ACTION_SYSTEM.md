@@ -9,7 +9,7 @@
 R9b、R9c 与 R9d 窗后探头/穿行已落地，动作系统已收敛为五层管线：
 
 - **主行为与类型安全负载**：`Behavior` 已拆分为 18 种语义态（含 `ChaseCursor`/`ChasePeer`、`Held`/`Drop`/`Groom`/`Yawn`、`Jump`、`Peek`、`Knead`），由静态 `BehaviorSpec` 与枚举负载 `ActionPayload` 承载，消除僵尸字段。
-- **双槽位微动作与权重调度**：`MicroRunner` 以帧率无关泊松竞争驱动 14 个内置微动作，主行为与微动作均接入 `Personality` 与 `Needs` 调制（开发期可由 `behavior/weights.rs` 开关锁定基准权重）。
+- **双槽位微动作与权重调度**：`MicroRunner` 以帧率无关泊松竞争驱动 15 个内置微动作，主行为与微动作均接入 `Personality` 与 `Needs` 调制（开发期可由 `behavior/weights.rs` 开关锁定基准权重）。
 - **单一推进点与单轨骨骼平滑**：`Observe`/`Tick` 收敛到单一 `ActionRunner::step_actions`（同 `mono` 不双倍步进），移除旧 `smoothed_pose`，统一由 `RigPose::from_pose -> RigBlender` 完成弹簧混合与 2.5D 错峰转身。
 - **仍待后续轮次扩展**：`Eat`/`Drink`/`Petted`/`Snack` 独立短动作表现（当前仅 `Stretch` 映射动画，其余保留数值与轻冲量）。
 
@@ -237,7 +237,7 @@ Idle --[冷却已过 & 同屏 900px 内最近 peer]--> Greet(Peer { id, head }) 
 
 把微动作分为两组、对应**两个独立槽位**，避免高频轻细节（抖耳朵）挡住或打断显著插曲（打喷嚏、挣扎）：
 
-- `detail_slot`（`MicroGroup::Detail`）：`ear_twitch`、`ledge_dangle`、`head_tilt`、`slow_blink`、`paw_shake`、`ear_flatten`（全局冷却 1.2s）。
+- `detail_slot`（`MicroGroup::Detail`）：`ear_twitch`、`ledge_dangle`、`head_tilt`、`slow_blink`、`paw_shake`、`ear_flatten`、`tail_wrap`（全局冷却 1.2s）。
 - `expressive_slot`（`MicroGroup::Expressive`）：`scruff_struggle`、`held_curl`、`sneeze`、`stumble`、`tail_glance`、`dream_kick`、`keyboard_mash`、`groom_pause`（全局冷却 4.0s；`Held` 下的 `scruff_struggle`/`held_curl` 使用较短组冷却 1.8s，避免刚拎起太久无反应）。
 
 两槽位同时激活时，新微动作必须满足 `(new.channels & other_slot.channels) == 0`，保证不会互相写花同一部位（例如 `groom_pause` 占 `EYES|PAWS|HEAD` 时，`ear_twitch` 仍可占 `EARS`）。
@@ -247,7 +247,7 @@ Idle --[冷却已过 & 同屏 900px 内最近 peer]--> Greet(Peer { id, head }) 
 - **宿主切换处理**：当 `ActiveAction.behavior` 改变且不在活跃 `MicroAction` 的 `hosts` 中时，该槽位立即清除（因为 L4 的 `RigBlender` 会在数帧内通过弹簧平滑吸收骨骼变化，无需额外保留过期状态；若涉及 `eye_open` 等离散字段，则由新主动作立刻接管，避免“落地后还停在愣住”）。
 - **包络推进**：每拍按 `elapsed_ms` 计算 `w in [0.0, 1.0]`（`attack` 线性升、`hold` 保持 1、`release` 线性降），`apply(elapsed_ms, w, &mut pose)` 全部在 `Pose::sanitized()` 之前执行。
 
-**内置 14 个 `MicroAction` 清单（R9b 9 个 + R9d `ledge_dangle` + R9e `head_tilt` + ID-39 `slow_blink`/`paw_shake`/`ear_flatten`，对齐 `MicroSpec`）**：
+**内置 15 个 `MicroAction` 清单（R9b 9 个 + R9d `ledge_dangle` + R9e `head_tilt` + ID-39 `slow_blink`/`paw_shake`/`ear_flatten`/`tail_wrap`，对齐 `MicroSpec`）**：
 
 | ID | 槽位 | 宿主主行为 | 姿态叠加表现 | 伴随台词 |
 |---|---|---|---|---|
@@ -265,6 +265,7 @@ Idle --[冷却已过 & 同屏 900px 内最近 peer]--> Greet(Peer { id, head }) 
 | `slow_blink` | Detail | `Idle`, `Watch`, `Groom`（≥1.5s，安静模式 `allow_in_quiet: true`） | 慢眨眼/猫之吻（`MicroId::SlowBlink`，通道 `EYES \| HEAD \| EARS`，`base_rate_per_sec = 0.045`，冷却 `14s`，包络 `420/320/460 ms`，`Additive`）：经 smoothstep 平滑慢闭—短停—慢睁，伴随极轻颔首（`head_dy += 1.2`）、三变体微歪头（`head_tilt` `±1.5`/`0`）与双耳放松外展（`ear_l -3.0` / `ear_r +3.0`） | 无 |
 | `paw_shake` | Detail | `Idle`, `Watch`, `Groom`（≥1.5s，安静模式 `allow_in_quiet: true`） | 轻甩单爪（`MicroId::PawShake`，通道 `PAWS \| HEAD \| BODY`，`base_rate_per_sec = 0.04`，冷却 `15s`，包络 `100/420/160 ms`，`Additive`）：smoothstep 包络抬起单侧前爪（`variant & 1` 选前近/前远），`hold` 段做 `2.5`/`3.0` 次衰减轻抖（`damp = 1.0 - 0.55 * p`），抬爪 `paw_lift`/`leg_lift` `+7.5`（抖动叠加 `+3.2 * \|flick\|`，不穿地）、前摆 `leg_dx` `+3.2 + 4.4 * flick`、脚趾轻张 `paw_spread`（钳制 `[0.0, 1.0]`），伴随轻微重心后移（`body_dx -1.2`、`body_tilt -2.2`）与微低头瞄爪（`head_dx +1.4`、`head_dy +2.2`、`head_tilt` `±3.8 + flick`） | 无 |
 | `ear_flatten` | Detail | `Idle`, `Watch`, `Walk`（≥1.0s，安静模式 `allow_in_quiet: true`） | 飞机耳（`MicroId::EarFlatten`，通道 `EARS \| HEAD \| EYES`，`base_rate_per_sec = 0.035`，冷却 `15s`，包络 `140/520/260 ms`，`Additive`）：smoothstep 包络对称外压双耳（左耳 `-spread` 逆时针、右耳 `+spread` 顺时针），3 变体 `(flatten_deg, tilt_deg, dip_px)` 为 `(22.0, 0.0, 2.0)` / `(26.0, 2.8, 2.4)` / `(20.0, -2.6, 1.8)`，`hold` 末段 35%（`p >= 0.65`）叠加衰减微颤 `sin(q * TAU * 1.5) * (1.0 - q) * 2.2`，并轻微眯眼 `lerp(base_open, min(base_open, 0.78), press)`（不反常睁大，非有限输入回退默认值） | 无 |
+| `tail_wrap` | Detail | `Idle`, `Watch`（≥1.5s，安静模式 `allow_in_quiet: true`） | 坐姿卷尾收爪（`MicroId::TailWrap`，通道 `TAIL \| BODY \| HEAD \| EARS`，`base_rate_per_sec = 0.045`，冷却 `18s`，包络 `260/900/280 ms`，`Additive`）：smoothstep 包络贴身卷尾并轻弓背放松，3 变体覆盖紧凑贴身卷尾、卷尾配尾尖两下轻点与卷尾兼轻微低头放松（全部非有限输入安全回退） | 无 |
 
 ### 4.4 L3：并行子系统与 `SpeechGate`
 
@@ -358,6 +359,7 @@ R9e（`3720e92`）起性格改为 3 维先天底色（`temperament`/`affectionat
 | `slow_blink` | 无额外性格调制（基线 `1.0`） | 仅接入 `Affect` 情绪因子 `micro_affect_factor`：`(1.0 + 0.50 * j) * (1.0 - 0.40 * f) * (1.0 - 0.40 * g)`（`j`/`f`/`g` 对应 `joy`/`fear`/`anger`，平静态严格 `1.0`，钳制 `[0.35, 2.0]`） |
 | `paw_shake` | 无额外性格调制（基线 `1.0`） | 仅接入 `Affect` 情绪因子 `micro_affect_factor`：`(1.0 + 0.25 * j) * (1.0 - 0.35 * f) * (1.0 - 0.25 * g)`（`j`/`f`/`g` 对应 `joy`/`fear`/`anger`，平静态严格 `1.0`，钳制 `[0.35, 2.0]`） |
 | `ear_flatten` | 无额外性格调制（基线 `1.0`） | 仅接入 `Affect` 情绪因子 `micro_affect_factor`：`(1.0 + 0.55 * f + 0.50 * g) * (1.0 - 0.30 * j)`（`j`/`f`/`g` 对应 `joy`/`fear`/`anger`，平静态严格 `1.0`，钳制 `[0.35, 2.0]`） |
+| `tail_wrap` | 无额外性格调制（基线 `1.0`） | 仅接入 `Affect` 情绪因子 `micro_affect_factor`：`(1.0 + 0.45 * j) * (1.0 - 0.40 * f) * (1.0 - 0.45 * g)`（`j`/`f`/`g` 对应 `joy`/`fear`/`anger`，平静态严格 `1.0`，钳制 `[0.35, 2.0]`） |
 | `ChaseCursor` / `Jump`（R9c） | `1.0 + 0.30*lively` | `hunger >= 70` 或 `thirst >= 75` × `0.6` |
 
 ### 5.5 统一 `stats::Action` 与 `Behavior` 的映射
@@ -403,8 +405,8 @@ behavior/peek.rs        // 窗后探头与屏边探头（US-9 / ID-37）
 behavior/poses.rs       // 主动作 Pose 曲线入口（含 poses/actions.rs 拆分与 FacePaw/HindLeg、Knead、Yawn、Held、Drop、Peek）
 pose/variants.rs        // 9 个扩展静态 PoseVariant 变体采样器（ID-40 前置）
 behavior/micro.rs       // MicroId、MicroRunner（双槽位泊松竞争与包络）
-behavior/micro_specs.rs // 14 个微动作的静态 MicroSpec 表与编译期索引校验
-behavior/micro_poses.rs // 14 个微动作的 Pose 叠加与覆写曲线
+behavior/micro_specs.rs // 15 个微动作的静态 MicroSpec 表与编译期索引校验
+behavior/micro_poses.rs // 15 个微动作的 Pose 叠加与覆写曲线
 behavior/wander.rs      // WanderFrequency 与落点抽样
 behavior/geom.rs        // 平滑插值、步态周期、局部视线翻转与亚像素步进（safe_scale/floor_y 位于 crate::geom）
 behavior/tests.rs       // 主行为与调度单元测试
