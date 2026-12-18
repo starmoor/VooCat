@@ -1,4 +1,4 @@
-//! ID-39 轻细节微动作（`TailWrap`/`NoseLick`/`BackRipple`/`LoafTuck`/`WhiskerSplay`/`ChirpChatter`）的姿态叠加曲线。
+//! ID-39 轻细节微动作（`TailWrap`/`NoseLick`/`BackRipple`/`LoafTuck`/`WhiskerSplay`/`ChirpChatter`/`CheekRub`）的姿态叠加曲线。
 
 use std::f32::consts::{PI, TAU};
 
@@ -234,6 +234,26 @@ pub(super) fn apply(active: ActiveMicro, w: f32, pose: &mut Pose) {
             let base_mouth = fin(pose.mouth_open, 0.0).clamp(0.0, 1.0);
             let target_mouth = ((0.06 + jaw_amp * chatter) * env_s).clamp(0.0, 0.40);
             pose.mouth_open = base_mouth.max(target_mouth).clamp(0.0, 1.0);
+        }
+        // 蹭颊：满足亲近时轻歪头侧移微低头、惬意眯眼与双耳微舒，hold 段做克制平滑往复轻蹭（3 种变体）。
+        MicroId::CheekRub => {
+            let env_s = smoothstep01(w);
+            let (side, cycles, hdx, hdy, tilt, el, er, eye_cap) = match active.variant % 3 {
+                0 => (
+                    1.0f32, 1.5f32, 2.6f32, 2.0f32, 7.5f32, -3.8f32, 5.2f32, 0.28f32,
+                ),
+                1 => (-1.0, 1.5, -2.6, 2.1, -7.8, -5.2, 3.8, 0.26),
+                _ => (1.0, 2.0, 2.9, 2.4, 8.4, -4.2, 5.6, 0.24),
+            };
+            let rub =
+                hold_progress(active).map_or(0.0, |p| (p * TAU * cycles).sin() * (p * PI).sin());
+            pose.head_dx = fin(pose.head_dx, 0.0) + (hdx + side * 0.9 * rub) * env_s;
+            pose.head_dy = fin(pose.head_dy, 0.0) + (hdy - 0.55 * rub) * env_s;
+            pose.head_tilt = fin(pose.head_tilt, 0.0) + (tilt + side * 2.2 * rub) * env_s;
+            pose.ear_l = fin(pose.ear_l, 0.0) + el * env_s;
+            pose.ear_r = fin(pose.ear_r, 0.0) + er * env_s;
+            let base_open = fin(pose.eye_open, 1.0).clamp(0.0, 1.0);
+            pose.eye_open = lerp(base_open, base_open.min(eye_cap), env_s);
         }
         _ => {}
     }

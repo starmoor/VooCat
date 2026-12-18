@@ -194,3 +194,23 @@ pub(super) const CHIRP_CHATTER: MicroSpec = MicroSpec {
     speech: None,
     allow_in_quiet: true,
 };
+
+pub(super) const CHEEK_RUB: MicroSpec = MicroSpec {
+    id: MicroId::CheekRub,
+    group: MicroGroup::Detail,
+    hosts: BehaviorMask::of(Behavior::Idle).union(BehaviorMask::of(Behavior::Watch)),
+    min_host_elapsed_ms: 1500,
+    channels: ChannelMask::HEAD
+        .union(ChannelMask::EARS)
+        .union(ChannelMask::EYES),
+    base_rate_per_sec: 0.035,
+    cooldown_ms: 18_000,
+    envelope: Envelope {
+        attack_ms: 200,
+        hold_ms: 680,
+        release_ms: 240,
+    },
+    blend: BlendMode::Additive,
+    speech: None,
+    allow_in_quiet: true,
+};
