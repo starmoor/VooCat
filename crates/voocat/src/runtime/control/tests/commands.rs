@@ -15,6 +15,10 @@ fn every_control_cmd_arm_round_trips_through_parse() {
         ("sim-drag", r#"{"cmd":"sim-drag","dx":5,"dy":-3}"#),
         ("sim-release", r#"{"cmd":"sim-release"}"#),
         ("reload-reminders", r#"{"cmd":"reload-reminders"}"#),
+        (
+            "snooze-reminder",
+            r#"{"cmd":"snooze-reminder","minutes":10}"#,
+        ),
         ("reload-settings", r#"{"cmd":"reload-settings"}"#),
         ("chat", r#"{"cmd":"chat","text":"你好"}"#),
         ("sim-say", r#"{"cmd":"sim-say","text":"喵"}"#),
