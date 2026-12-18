@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 175 | 42417 | `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 196 | 46971 | `lib.rs` |
+| `voocat` | `crates/voocat/src/` | 176 | 42432 | `main.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 197 | 46990 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 13 | 3007 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 42 | 10087 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 16 | 2878 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 88 | 18801 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 61 | 14642 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 13 | 3480 | `main.rs` |
-| **合计** | - | **604** | **142283** | - |
+| **合计** | - | **606** | **142317** | - |
 
 ## 源码索引
 
-### voocat（175 个文件，42417 行）
+### voocat（176 个文件，42432 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -90,9 +90,10 @@
 | `onboard/tests.rs` | 首次开箱纯逻辑的单元测试：名字与暗号校验、探活结果归类与配置进度往返。 | 218 |
 | `pngutil.rs` | PNG 输出：通过 `whisker_render::frame::Frame::encode_png` 还原普通 alpha 并原子落盘。 | 10 |
 | `profile.rs` | 实例档案：每个实例自己的数值、性格、年龄、品种、位置与心思进度，存成 JSON。启动时读，运行中定期写。 | 345 |
-| `reminders.rs` | 手动定时提醒：存成 JSON。命令行与实例里的大模型都会改它，改动一律在跨进程锁里读、改、写，不互相盖。 | 449 |
+| `reminders.rs` | 手动定时提醒：存成 JSON。命令行与实例里的大模型都会改它，改动一律在跨进程锁里读、改、写，不互相盖。 | 313 |
 | `reminders/format.rs` | 提醒星期规范化、解析、中文格式化与单次提醒动态展示标签纯函数。 | 50 |
 | `reminders/lock.rs` | 提醒表与 `voocat mod import` 共用的跨进程文件锁及过期锁清理。 | 100 |
+| `reminders/store.rs` | 手动定时提醒 JSON 表的校验读取、跨进程加锁原子更新、7 天清理与新编号生成。 | 151 |
 | `reminders/tests.rs` | 手动定时提醒落盘校验、上限约束、7 天清理与跨进程原子读写单元测试。 | 267 |
 | `reminders/tests/format.rs` | 手动定时提醒时长、时钟、重复日、本地日期与单次标签解析格式化单元测试。 | 232 |
 | `replay.rs` | 确定性事件录制格式与离线回放引擎，全部序列化 DTO 驻留 `voocat` 以守住内核零依赖。 | 85 |
@@ -201,7 +202,7 @@
 | `usage_summary.rs` | 每日使用回顾小结：按类目聚合焦点时段、产出克制自然的猫味规则小结，并提供脱敏后的 LLM 事实摘要。 | 343 |
 | `usage_summary/tests.rs` | 每日使用回顾小结与隐私脱敏单元测试。 | 158 |
 
-### whisker-core（196 个文件，46971 行）
+### whisker-core（197 个文件，46990 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -288,9 +289,10 @@
 | `gaze/tests.rs` | 分段注视与输密码捂眼状态机单元测试。 | 235 |
 | `geom.rs` | 几何：整数像素的点与矩形。内核与平台层共用的纯数据，坐标都是屏幕物理像素。 | 127 |
 | `logging.rs` | 日志：JSON 行，同时写 stderr 与日志文件。带 target 字段，AI 用一条命令就能按模块过滤。 | 152 |
-| `mind.rs` | 心思：规则版的提醒与问候。看信号、时间与数值，决定要不要叫醒猫、想说哪一类话。 | 499 |
+| `mind.rs` | 心思：规则版的提醒与问候。看信号、时间与数值，决定要不要叫醒猫、想说哪一类话。 | 281 |
 | `mind/reason.rs` | 心思的说话意图与原因定义：原因键名、插曲台词枚举与优先级档位。 | 194 |
 | `mind/reminder.rs` | 手动定时提醒的调度模式定义（周期 / 每天定点 / 单次定点）。 | 135 |
+| `mind/schedule.rs` | 心思的手动定时提醒状态同步、确认/稍后状态更新与每拍触发调度。 | 237 |
 | `mind/tests.rs` | 心思的单元测试：每条规则什么时候想说话、说的是哪一类、什么时候不说。 | 246 |
 | `mind/tests/reminders.rs` | 心思的手动与日程提醒单元测试：时间窗、饥饿、时钟回拨、存档与动作标签往返。 | 422 |
 | `onboard.rs` | 首次开箱五幕状态机：纯内核逻辑，无 OS 依赖，按单调时钟确定性推进。 | 289 |
