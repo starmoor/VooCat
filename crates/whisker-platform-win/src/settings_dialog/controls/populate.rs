@@ -222,10 +222,16 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
         // 4. 实例管理
         super::super::instances::populate_instances_card(&b, view);
 
+        // 5. Mod 管理
+        super::super::handlers::populate_mods_card(&b);
+
+        // 6. Token 用量
+        super::super::handlers::populate_token_usage_card(&b);
+
         // 底部操作栏
         for (id, label, x, kind) in [
-            (ID_CANCEL, "取消", 362, ButtonKind::Secondary),
-            (ID_SAVE, "保存", 452, ButtonKind::Primary),
+            (ID_CANCEL, "取消", 738, ButtonKind::Secondary),
+            (ID_SAVE, "保存", 828, ButtonKind::Primary),
         ] {
             let _ = b.button(id, label, br(x, 750, 80, 28), kind, SurfaceRole::Window);
         }

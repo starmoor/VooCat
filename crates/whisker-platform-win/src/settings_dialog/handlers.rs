@@ -1,6 +1,6 @@
 //! 设置面板的消息分发、自绘背景、焦点环、DPI 切换与提醒/实例/数据目录操作辅助函数。
 //!
-//! 子模块导航：数据目录打开与选择 `data_dir`、模型列表获取与选择 `models`。
+//! 子模块导航：数据目录打开与选择 `data_dir`、模型列表获取与选择 `models`、Mod 管理 `mods`、Token 用量展示 `token_usage`。
 
 use whisker_render::ui::{PanelSurface, colorref};
 use windows::Win32::Foundation::COLORREF;
@@ -27,10 +27,14 @@ use super::*;
 
 mod data_dir;
 mod models;
+mod mods;
+mod token_usage;
 use data_dir::{handle_change_data_dir, handle_open_data_dir};
 pub(super) use models::{
     clear_results as clear_model_results, model_cue_for_provider, url_cue_for_provider,
 };
+pub(super) use mods::{clear_results as clear_mod_results, populate_mods_card};
+pub(super) use token_usage::populate_token_usage_card;
 
 pub(super) unsafe extern "system" fn dialog_proc(
     hwnd: HWND,
@@ -181,12 +185,14 @@ pub(super) unsafe fn dialog_proc_inner(
                     }
                     return LRESULT(s.brushes.input_bg.0 as isize);
                 }
-                let (fg, bg, brush) = if (ID_SEC_LLM..=ID_SEC_INST).contains(&id) {
+                let (fg, bg, brush) = if (ID_SEC_LLM..=ID_SEC_TOKEN).contains(&id) {
                     (t.text_secondary, t.window_bg, s.brushes.window_bg)
                 } else if id == ID_UNIT_EVERY
                     || id == ID_UNIT_MIN
                     || id == ID_DATA_DIR_HINT
                     || id == ID_LLM_MODEL_HINT
+                    || id == ID_MOD_HINT
+                    || id == ID_TOKEN_NOTE
                 {
                     (t.text_secondary, t.card_bg, s.brushes.card_bg)
                 } else {
@@ -229,6 +235,10 @@ pub(super) unsafe fn dialog_proc_inner(
             unsafe { models::handle_models_done(hwnd) };
             LRESULT(0)
         }
+        WM_MODS_DONE => {
+            unsafe { mods::handle_mods_done(hwnd) };
+            LRESULT(0)
+        }
         WM_COMMAND => {
             let id = (wparam.0 & 0xFFFF) as i32;
             let notify = ((wparam.0 >> 16) & 0xFFFF) as u32;
@@ -240,13 +250,15 @@ pub(super) unsafe fn dialog_proc_inner(
                 unsafe { sync_mode_ui(hwnd) };
                 return LRESULT(0);
             }
-            if id == ID_REM_LIST || id == ID_INST_LIST {
+            if id == ID_REM_LIST || id == ID_INST_LIST || id == ID_MOD_LIST {
                 if notify == LBN_SETFOCUS {
                     update_focus_ring(hwnd, id, true);
                 } else if notify == LBN_KILLFOCUS {
                     update_focus_ring(hwnd, id, false);
                 } else if id == ID_INST_LIST && notify == LBN_SELCHANGE {
                     unsafe { sync_selected_instance_name(hwnd) };
+                } else if id == ID_MOD_LIST && notify == LBN_SELCHANGE {
+                    unsafe { mods::sync_selection(hwnd) };
                 }
                 return LRESULT(0);
             }
@@ -274,6 +286,11 @@ pub(super) unsafe fn dialog_proc_inner(
                 ID_INST_STOP => unsafe { handle_stop_instance(hwnd) },
                 ID_INST_DEL => unsafe { handle_delete_instance(hwnd) },
                 ID_INST_RENAME => unsafe { handle_rename_instance(hwnd) },
+                ID_MOD_TOGGLE => unsafe { mods::handle_toggle(hwnd) },
+                ID_MOD_RELOAD => unsafe { mods::handle_reload(hwnd) },
+                ID_MOD_IMPORT => unsafe { mods::handle_import(hwnd) },
+                ID_MOD_UNINSTALL => unsafe { mods::handle_uninstall(hwnd) },
+                ID_TOKEN_REFRESH => unsafe { token_usage::handle_refresh(hwnd) },
                 ID_SAVE => unsafe { handle_save(hwnd) },
                 ID_CANCEL => {
                     with_active(|state| state.done = true);

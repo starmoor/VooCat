@@ -5,7 +5,7 @@ use whisker_platform::{headless::HeadlessPlatform, surface::UiEvent};
 use super::*;
 
 /// 串行化访问全局设置面板会话状态（`SESSION_EXTRAS` / `MODEL_FETCHER`）的测试。
-static SETTINGS_SESSION_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+pub(super) static SETTINGS_SESSION_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 struct MockSettingsPlatform {
     autostart: AtomicBool,

@@ -272,7 +272,8 @@ pub(super) unsafe fn build_controls(
         b.header("陪伴状态（番茄钟 / 记忆）", RX, 234, 242, 0);
         c.pomodoro_lbl = b.label("番茄钟：空闲", lr(RX, 256, 242, 18), true, 0);
         c.memory_lbl = b.label("记忆：共 0 条", lr(RX, 276, 242, 18), true, 0);
-        for &(label, x, w, id, _) in &POMO_BTNS {
+        for (label, x, w, id, _) in &POMO_BTNS {
+            let (label, x, w, id) = (*label, *x, *w, *id);
             let _ = b.button(
                 label,
                 lr(x, POMO_BTN_Y, w, POMO_BTN_H),
@@ -283,6 +284,9 @@ pub(super) unsafe fn build_controls(
         }
         b.header("地形与运行遥测", RX, 352, 242, 0);
         c.telemetry = b.label("", lr(RX, 374, 242, 344), false, 0);
+
+        // 底部全宽卡片：常用 CLI 快捷入口
+        super::cli_bar::build_cli_bar(pane, inst, fonts, dpi, &mut c);
 
         // 固定日志区与底栏（位置由 scroll 模块在 WM_SIZE 维护）
         c.log_hdr = footer.header("运行与动作日志", 12, 518, 220, ID_LOG_HDR);

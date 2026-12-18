@@ -1,6 +1,6 @@
 //! 应用设置持久化与设置面板变更应用：`<数据根>/config/settings.toml`。
 //! 管理音量、静音、漫步频率与窗顶地形开关，并在保存设置面板时统一协调大模型配置、提醒表、开机自启与实例动作。
-//! 子模块导航：面板快照与提醒补丁 `settings/view.rs`、多实例管理 `settings/instances.rs`。
+//! 子模块导航：面板快照与提醒补丁 `settings/view.rs`、多实例管理 `settings/instances.rs`、Mod 列表与操作 `settings/mods.rs`、Token 用量映射 `settings/token_usage.rs`。
 
 use std::{io, path::Path};
 
@@ -14,6 +14,8 @@ pub use whisker_platform::settings::ShadowStyleSetting;
 use whisker_platform::{platform::Platform, settings::SettingsPatch};
 
 mod instances;
+pub mod mods;
+pub mod token_usage;
 mod view;
 
 #[cfg(test)]

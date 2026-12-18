@@ -1,6 +1,8 @@
-//! 设置面板的扩展会话数据：猫名读写、按实例改名、删除实例请求暂存与模型列表拉取回调。
+//! 设置面板的扩展会话数据：猫名读写、按实例改名、删除实例请求暂存、模型列表拉取、Mod 管理与 Token 用量回调。
 
 use std::sync::{Arc, Mutex};
+
+use super::{ModEntryView, ModHandler, TokenUsageLoader};
 
 /// 设置面板向运行时请求拉取可用模型列表时的表单参数。
 #[derive(Clone, PartialEq, Eq)]
@@ -35,6 +37,8 @@ pub struct SettingsExtras {
     pub instance_names: Vec<(String, String)>,
     /// 面板内在「实例管理」点「改名」后登记的 `(instance_id, new_cat_name)`。
     pub renamed_instances: Vec<(String, String)>,
+    /// 面板打开期间是否触发过 Mod 启停、重载、卸载或导入（关闭后需重载运行态 Mod）。
+    pub mods_reload_requested: bool,
 }
 
 static SESSION_EXTRAS: Mutex<SettingsExtras> = Mutex::new(SettingsExtras {
@@ -43,9 +47,13 @@ static SESSION_EXTRAS: Mutex<SettingsExtras> = Mutex::new(SettingsExtras {
     delete_instance_ids: Vec::new(),
     instance_names: Vec::new(),
     renamed_instances: Vec::new(),
+    mods_reload_requested: false,
 });
 
 static MODEL_FETCHER: Mutex<Option<ModelListFetcher>> = Mutex::new(None);
+static INITIAL_MODS: Mutex<Vec<ModEntryView>> = Mutex::new(Vec::new());
+static MOD_HANDLER: Mutex<Option<ModHandler>> = Mutex::new(None);
+static TOKEN_USAGE_LOADER: Mutex<Option<TokenUsageLoader>> = Mutex::new(None);
 
 /// 打开设置面板前由运行时注入当前猫名并清空上一轮遗留扩展项与回调。
 pub fn begin_session(cat_name: String) {
@@ -56,9 +64,13 @@ pub fn begin_session(cat_name: String) {
             delete_instance_ids: Vec::new(),
             instance_names: Vec::new(),
             renamed_instances: Vec::new(),
+            mods_reload_requested: false,
         };
     }
     set_model_fetcher(None);
+    set_initial_mods(Vec::new());
+    set_mod_handler(None);
+    set_token_usage_loader(None);
 }
 
 /// 注入或清除设置面板使用的模型列表拉取回调。
@@ -71,6 +83,49 @@ pub fn set_model_fetcher(fetcher: Option<ModelListFetcher>) {
 /// 读取当前会话注入的模型列表拉取回调（克隆 `Arc` 后立即释放锁，可在后台线程安全调用）。
 pub fn model_fetcher() -> Option<ModelListFetcher> {
     MODEL_FETCHER.lock().ok().and_then(|g| g.clone())
+}
+
+/// 注入打开设置面板时首帧展示的 Mod 列表快照。
+pub fn set_initial_mods(mods: Vec<ModEntryView>) {
+    if let Ok(mut guard) = INITIAL_MODS.lock() {
+        *guard = mods;
+    }
+}
+
+/// 读取当前会话注入的初始 Mod 列表快照。
+pub fn initial_mods() -> Vec<ModEntryView> {
+    INITIAL_MODS.lock().map(|g| g.clone()).unwrap_or_default()
+}
+
+/// 注入或清除设置面板使用的 Mod 管理回调。
+pub fn set_mod_handler(handler: Option<ModHandler>) {
+    if let Ok(mut guard) = MOD_HANDLER.lock() {
+        *guard = handler;
+    }
+}
+
+/// 读取当前会话注入的 Mod 管理回调（克隆 `Arc` 后立即释放锁，可在后台线程安全调用）。
+pub fn mod_handler() -> Option<ModHandler> {
+    MOD_HANDLER.lock().ok().and_then(|g| g.clone())
+}
+
+/// 标记本轮设置会话期间已修改过 Mod 状态，关闭面板后需要重载运行态 Mod。
+pub fn mark_mods_reload_requested() {
+    if let Ok(mut guard) = SESSION_EXTRAS.lock() {
+        guard.mods_reload_requested = true;
+    }
+}
+
+/// 注入或清除设置面板使用的 Token 用量统计加载回调。
+pub fn set_token_usage_loader(loader: Option<TokenUsageLoader>) {
+    if let Ok(mut guard) = TOKEN_USAGE_LOADER.lock() {
+        *guard = loader;
+    }
+}
+
+/// 读取当前会话注入的 Token 用量统计加载回调。
+pub fn token_usage_loader() -> Option<TokenUsageLoader> {
+    TOKEN_USAGE_LOADER.lock().ok().and_then(|g| g.clone())
 }
 
 /// 打开设置面板前由运行时注入全部已知实例的当前猫名列表。
@@ -150,9 +205,12 @@ pub fn push_delete_instance(id: String) {
     }
 }
 
-/// 设置面板关闭后由运行时取走并重置本轮扩展会话数据，同时清除模型列表拉取回调。
+/// 设置面板关闭后由运行时取走并重置本轮扩展会话数据，同时清除全部会话回调与快照。
 pub fn take_session() -> SettingsExtras {
     set_model_fetcher(None);
+    set_initial_mods(Vec::new());
+    set_mod_handler(None);
+    set_token_usage_loader(None);
     SESSION_EXTRAS
         .lock()
         .map(|mut g| std::mem::take(&mut *g))

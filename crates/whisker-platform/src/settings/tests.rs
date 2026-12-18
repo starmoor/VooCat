@@ -2,8 +2,11 @@
 
 use super::*;
 
+static SESSION_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[test]
 fn settings_extras_session_roundtrip() {
+    let _guard = SESSION_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     begin_session("小胖".into());
     assert!(model_fetcher().is_none());
     let fetcher: ModelListFetcher = std::sync::Arc::new(|req| {
@@ -119,4 +122,87 @@ fn reminder_kind_parse_and_format_all_modes() {
         }),
         "[单次 14:00 已完成] 开会"
     );
+}
+
+#[test]
+fn mod_row_token_usage_and_session_callbacks_roundtrip() {
+    let _guard = SESSION_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    begin_session("团子".into());
+    assert!(mod_handler().is_none());
+    assert!(token_usage_loader().is_none());
+    assert!(initial_mods().is_empty());
+
+    let entry = ModEntryView {
+        id: "default-lines".into(),
+        name: "默认台词".into(),
+        version: "0.1.0".into(),
+        bundled: true,
+        enabled: true,
+        error: None,
+    };
+    assert_eq!(
+        format_mod_row(&entry),
+        "默认台词 (default-lines) v0.1.0 [内置 · 已启用]"
+    );
+    set_initial_mods(vec![entry]);
+    assert_eq!(initial_mods().len(), 1);
+
+    set_mod_handler(Some(std::sync::Arc::new(|_| {
+        Ok(ModActionOutcome {
+            mods: Vec::new(),
+            message: "ok".into(),
+            conflict: false,
+        })
+    })));
+    assert!(mod_handler().is_some());
+    mark_mods_reload_requested();
+
+    let view = TokenUsageView {
+        day_label: "2026-12-18".into(),
+        today: TokenUsageCounts {
+            requests: 2,
+            input_tokens: 100,
+            output_tokens: 40,
+            cache_read_tokens: 30,
+            cache_write_tokens: 10,
+        },
+        total: TokenUsageCounts {
+            requests: 5,
+            input_tokens: 500,
+            output_tokens: 120,
+            cache_read_tokens: 80,
+            cache_write_tokens: 20,
+        },
+        by_provider: vec![TokenUsageBucketView {
+            key: "deepseek".into(),
+            counts: TokenUsageCounts {
+                requests: 5,
+                input_tokens: 500,
+                output_tokens: 120,
+                cache_read_tokens: 80,
+                cache_write_tokens: 20,
+            },
+        }],
+        by_model: Vec::new(),
+    };
+    assert_eq!(view.today.io_total(), 140);
+    let text = format_token_usage_text(&view);
+    assert!(text.contains("in+out 140"), "{text}");
+    assert!(text.contains("in 100  out 40"), "{text}");
+    assert!(text.contains("cache_read 30  cache_write 10"), "{text}");
+    assert!(
+        text.contains("deepseek · 5次 | in 500 / out 120 / cr 80 / cw 20"),
+        "{text}"
+    );
+    assert!(text.contains("按模型：暂无记录"), "{text}");
+
+    let v_clone = view.clone();
+    set_token_usage_loader(Some(std::sync::Arc::new(move || v_clone.clone())));
+    assert_eq!(token_usage_loader().unwrap()(), view);
+
+    let extras = take_session();
+    assert!(extras.mods_reload_requested);
+    assert!(mod_handler().is_none());
+    assert!(token_usage_loader().is_none());
+    assert!(initial_mods().is_empty());
 }

@@ -17,10 +17,10 @@ use super::*;
 mod populate;
 pub(in crate::settings_dialog) use populate::populate_controls;
 
-pub(super) const CLIENT_W: i32 = 548;
+pub(super) const CLIENT_W: i32 = 924;
 pub(super) const CLIENT_H: i32 = 788;
 
-const SS_NOPREFIX_VAL: u32 = 0x0080;
+pub(super) const SS_NOPREFIX_VAL: u32 = 0x0080;
 const SS_ENDELLIPSIS_VAL: u32 = 0x4000;
 const ES_READONLY_VAL: u32 = 0x0800;
 
@@ -66,11 +66,13 @@ impl BoxRect {
     }
 }
 
-pub(super) const CARDS: [CardSpec; 4] = [
+pub(super) const CARDS: [CardSpec; 6] = [
     CardSpec::new(16.0, 30.0, 516.0, 134.0),
     CardSpec::new(16.0, 194.0, 516.0, 184.0),
     CardSpec::new(16.0, 408.0, 516.0, 148.0),
     CardSpec::new(16.0, 586.0, 516.0, 144.0),
+    CardSpec::new(548.0, 30.0, 360.0, 412.0),
+    CardSpec::new(548.0, 472.0, 360.0, 258.0),
 ];
 
 const fn div(x0: f32, x1: f32, y: f32) -> DividerSpec {
@@ -87,7 +89,7 @@ pub(super) const DIVIDERS: [DividerSpec; 6] = [
     div(30.0, 518.0, 240.0),
     div(30.0, 518.0, 282.0),
     div(30.0, 518.0, 318.0),
-    div(16.0, 532.0, 740.0),
+    div(16.0, 908.0, 740.0),
 ];
 
 pub(super) const R_MODEL: BoxRect = br(90, 72, 318, 28);
@@ -103,8 +105,9 @@ pub(super) const R_REM_WINDOW: BoxRect = br(328, 518, 96, 28);
 pub(super) const R_REM_AT: BoxRect = br(240, 518, 184, 28);
 pub(super) const R_INST_LIST: BoxRect = br(30, 596, 394, 88);
 pub(super) const R_CAT_NAME: BoxRect = br(74, 692, 350, 28);
+pub(super) const R_MOD_LIST: BoxRect = br(562, 42, 332, 312);
 
-pub(super) const INPUT_FRAMES: [(i32, BoxRect); 12] = [
+pub(super) const INPUT_FRAMES: [(i32, BoxRect); 13] = [
     (ID_LLM_MODEL, R_MODEL),
     (ID_LLM_BASE_URL, R_BASE_URL),
     (ID_LLM_KEY, R_KEY),
@@ -117,6 +120,7 @@ pub(super) const INPUT_FRAMES: [(i32, BoxRect); 12] = [
     (ID_REM_AT, R_REM_AT),
     (ID_INST_LIST, R_INST_LIST),
     (ID_CAT_NAME, R_CAT_NAME),
+    (ID_MOD_LIST, R_MOD_LIST),
 ];
 
 pub(super) fn visible_input_frame(id: i32, rem_mode: usize) -> bool {
@@ -184,8 +188,19 @@ const LAYOUT_TABLE: &[(i32, BoxRect, FontSlot)] = &[
     (ID_LBL_CAT_NAME, br(30, 697, 40, 18), FontSlot::Body),
     (ID_CAT_NAME, R_CAT_NAME.edit_inner(), FontSlot::Body),
     (ID_INST_RENAME, br(434, 692, 84, 28), FontSlot::Body),
-    (ID_CANCEL, br(362, 750, 80, 28), FontSlot::Body),
-    (ID_SAVE, br(452, 750, 80, 28), FontSlot::Semibold),
+    (ID_SEC_MODS, br(554, 10, 160, 18), FontSlot::Section),
+    (ID_MOD_LIST, R_MOD_LIST.list_inner(), FontSlot::Body),
+    (ID_MOD_HINT, br(562, 360, 332, 36), FontSlot::Caption),
+    (ID_MOD_TOGGLE, br(562, 402, 82, 28), FontSlot::Body),
+    (ID_MOD_RELOAD, br(650, 402, 68, 28), FontSlot::Body),
+    (ID_MOD_IMPORT, br(724, 402, 90, 28), FontSlot::Body),
+    (ID_MOD_UNINSTALL, br(820, 402, 74, 28), FontSlot::Body),
+    (ID_SEC_TOKEN, br(554, 452, 160, 18), FontSlot::Section),
+    (ID_TOKEN_NOTE, br(562, 485, 264, 18), FontSlot::Caption),
+    (ID_TOKEN_REFRESH, br(832, 482, 62, 24), FontSlot::Body),
+    (ID_TOKEN_TEXT, br(562, 512, 332, 206), FontSlot::Caption),
+    (ID_CANCEL, br(738, 750, 80, 28), FontSlot::Body),
+    (ID_SAVE, br(828, 750, 80, 28), FontSlot::Semibold),
 ];
 
 pub(super) struct Builder {
@@ -196,7 +211,14 @@ pub(super) struct Builder {
 }
 
 impl Builder {
-    unsafe fn label_with(&self, id: i32, text: &str, r: BoxRect, font: HFONT, extra: u32) {
+    pub(super) unsafe fn label_with(
+        &self,
+        id: i32,
+        text: &str,
+        r: BoxRect,
+        font: HFONT,
+        extra: u32,
+    ) {
         let spec = ChildSpec {
             class: "STATIC",
             text,
@@ -357,6 +379,11 @@ mod tests {
             ID_INST_STOP,
             ID_INST_DEL,
             ID_INST_RENAME,
+            ID_MOD_TOGGLE,
+            ID_MOD_RELOAD,
+            ID_MOD_IMPORT,
+            ID_MOD_UNINSTALL,
+            ID_TOKEN_REFRESH,
         ];
         for id in card_ids {
             let (_, r, _) = LAYOUT_TABLE.iter().find(|(cid, _, _)| *cid == id).unwrap();

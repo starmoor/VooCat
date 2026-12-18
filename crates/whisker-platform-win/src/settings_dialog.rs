@@ -46,6 +46,7 @@ const LB_SETCURSEL_MSG: u32 = 0x0186;
 const LB_GETCURSEL_MSG: u32 = 0x0188;
 const BST_CHECKED_VAL: usize = 1;
 const WM_MODELS_DONE: u32 = WM_APP + 10;
+const WM_MODS_DONE: u32 = WM_APP + 11;
 
 const ID_LLM_ENABLED: i32 = 101;
 const ID_LLM_PROVIDER: i32 = 102;
@@ -87,6 +88,17 @@ const ID_SEC_LLM: i32 = 500;
 const ID_SEC_GENERAL: i32 = 501;
 const ID_SEC_REM: i32 = 502;
 const ID_SEC_INST: i32 = 503;
+const ID_SEC_MODS: i32 = 504;
+const ID_SEC_TOKEN: i32 = 505;
+const ID_MOD_LIST: i32 = 601;
+const ID_MOD_HINT: i32 = 602;
+const ID_MOD_TOGGLE: i32 = 603;
+const ID_MOD_RELOAD: i32 = 604;
+const ID_MOD_IMPORT: i32 = 605;
+const ID_MOD_UNINSTALL: i32 = 606;
+const ID_TOKEN_NOTE: i32 = 701;
+const ID_TOKEN_REFRESH: i32 = 702;
+const ID_TOKEN_TEXT: i32 = 703;
 const ID_UNIT_EVERY: i32 = 510;
 const ID_UNIT_MIN: i32 = 511;
 const ID_LBL_PROVIDER: i32 = 520;
@@ -133,6 +145,10 @@ struct DialogState {
     instance_names: std::collections::HashMap<String, String>,
     start_new_instance: bool,
     stop_instance_ids: Vec<String>,
+    mods: Vec<whisker_platform::settings::ModEntryView>,
+    mod_seq: u64,
+    mod_busy: bool,
+    pending_import_zip: Option<String>,
 }
 
 thread_local! {
@@ -202,6 +218,7 @@ impl Drop for DialogGuard {
     fn drop(&mut self) {
         SETTINGS_HWND.store(0, Ordering::Release);
         handlers::clear_model_results();
+        handlers::clear_mod_results();
         if !self.hwnd.is_invalid() {
             // SAFETY: 句柄由本线程创建并独占持有。
             unsafe {
@@ -221,6 +238,7 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
     }
     init_common_controls();
     handlers::clear_model_results();
+    handlers::clear_mod_results();
     let session_id = NEXT_SESSION_ID.fetch_add(1, Ordering::Relaxed);
     let class = to_wide(DIALOG_CLASS);
     let title = to_wide("VooCat 设置");
@@ -274,6 +292,10 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
                 instance_names,
                 start_new_instance: false,
                 stop_instance_ids: Vec::new(),
+                mods: whisker_platform::settings::initial_mods(),
+                mod_seq: 0,
+                mod_busy: false,
+                pending_import_zip: None,
             });
         });
         let mut guard = DialogGuard {

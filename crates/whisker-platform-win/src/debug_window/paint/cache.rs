@@ -98,10 +98,12 @@ impl PaneBgCache {
 pub(super) fn is_pane_edit_id(id: i32) -> bool {
     (ID_DIRECT_EDIT_BASE..ID_DIRECT_EDIT_BASE + NUM_DIRECT as i32).contains(&id)
         || (ID_OV_EDIT_BASE..ID_OV_EDIT_BASE + NUM_OVERRIDE as i32).contains(&id)
+        || super::super::cli_bar::is_cli_edit_id(id)
 }
 
 pub(super) fn render_pane_frame(key: PaneCacheKey) -> Option<Frame> {
-    let mut inputs = Vec::with_capacity(NUM_DIRECT + NUM_OVERRIDE);
+    let cli_edits = super::super::cli_bar::CLI_EDIT_RECTS;
+    let mut inputs = Vec::with_capacity(NUM_DIRECT + NUM_OVERRIDE + cli_edits.len());
     for i in 0..NUM_DIRECT {
         let r = direct_edit_rect(i);
         inputs.push(InputSpec::new(
@@ -123,6 +125,16 @@ pub(super) fn render_pane_frame(key: PaneCacheKey) -> Option<Frame> {
             r.h as f32,
             key.focused_id == ID_OV_EDIT_BASE + oi as i32,
             enabled,
+        ));
+    }
+    for (id, r) in cli_edits {
+        inputs.push(InputSpec::new(
+            r.x as f32,
+            r.y as f32,
+            r.w as f32,
+            r.h as f32,
+            key.focused_id == id,
+            true,
         ));
     }
     let t = theme::current();

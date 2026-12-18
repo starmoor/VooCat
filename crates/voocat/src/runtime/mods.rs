@@ -227,6 +227,11 @@ impl Mods {
     pub(super) fn active_count(&self) -> usize {
         self.host.active_count()
     }
+
+    /// 返回随程序编入的内置 mod 标识列表。
+    pub(super) fn bundled_ids(&self) -> Vec<&'static str> {
+        self.host.bundled_ids()
+    }
 }
 
 fn failures(reports: &[ModReport]) -> Vec<ModReport> {
@@ -261,6 +266,15 @@ impl App {
         if self.mods.host.active_count() != self.mods.synced_active {
             self.sync_mod_context();
         }
+    }
+
+    /// 重载全部 mod，并同步日志报告、大模型工具/人设上下文与配色。
+    pub(super) fn reload_mods(&mut self) -> Vec<ModReport> {
+        let reports = self.mods.reload();
+        self.note_mod_reports(&reports);
+        self.sync_mod_context();
+        self.apply_mod_look();
+        reports
     }
 
     /// 把 mod 交的配色换到猫身上。装完与重载后调，下一帧就按新配色画。
