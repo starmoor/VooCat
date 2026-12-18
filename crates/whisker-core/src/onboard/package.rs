@@ -14,6 +14,8 @@ pub(super) const PKG_LAND_MS: u64 = 850;
 /// 落地等待点击时的周期轻晃间隔（1.8 秒）与单次双晃时长（0.52 秒）。
 pub(super) const PKG_SHAKE_PERIOD_MS: u64 = 1_800;
 const PKG_SHAKE_BURST_MS: u64 = 520;
+/// 切换便签时的单次轻晃反馈时长，毫秒（不重置 15 秒自掀盖计时）。
+pub(super) const PKG_NOTE_WIGGLE_MS: u64 = 280;
 /// 落地后无人点击满 15 秒，猫从盒内顶开盖子自行窜出。
 pub(super) const PKG_AUTO_OPEN_MS: u64 = 15_000;
 /// 点击弹盖与猫自行顶盖的开盖时长，毫秒。
@@ -64,15 +66,43 @@ pub(super) struct PackageTick {
 #[derive(Debug, Clone, Default)]
 pub(super) struct PackageState {
     phase: PackagePhase,
+    /// 便签切换触发的短轻晃已走毫秒数；独立于 `phase` 计时，不影响 15 秒自掀盖。
+    note_wiggle_ms: Option<u64>,
 }
 
 impl PackageState {
     pub fn reset(&mut self) {
         self.phase = PackagePhase::Dropping { elapsed_ms: 0 };
+        self.note_wiggle_ms = None;
     }
 
     pub fn phase(&self) -> PackagePhase {
         self.phase
+    }
+
+    /// 是否处于允许编辑或切换寄出便签的阶段（仅下落与等待点击）。
+    pub fn can_edit_note(&self) -> bool {
+        matches!(
+            self.phase,
+            PackagePhase::Dropping { .. } | PackagePhase::WaitingClick { .. }
+        )
+    }
+
+    /// 便签切换时触发一次轻晃反馈，不改动下落或 15 秒等待点击计时。
+    pub fn trigger_note_wiggle(&mut self) {
+        if self.can_edit_note() {
+            self.note_wiggle_ms = Some(0);
+        }
+    }
+
+    fn note_wiggle_offset(&self) -> (f32, f32, f32) {
+        let Some(ms) = self.note_wiggle_ms else {
+            return (0.0, 0.0, 0.0);
+        };
+        let u = (ms as f32 / PKG_NOTE_WIGGLE_MS as f32).clamp(0.0, 1.0);
+        let env = (u * std::f32::consts::PI).sin();
+        let wave = (u * 2.0 * std::f32::consts::PI).sin();
+        (0.03 * wave.abs() * env, wave * 5.5 * env, 0.10 * env)
     }
 
     /// 落地等待期间被用户点击：立刻弹开盒盖准备窜出。
@@ -82,6 +112,7 @@ impl PackageState {
                 elapsed_ms: 0,
                 self_opened: false,
             };
+            self.note_wiggle_ms = None;
             true
         } else {
             false
@@ -155,6 +186,7 @@ impl PackageState {
                         elapsed_ms: 0,
                         self_opened: true,
                     };
+                    self.note_wiggle_ms = None;
                     out.sound = Some((SoundCue::BoxRustle, 0.85));
                 } else if prev == 0 || (*wait_ms / PKG_SHAKE_PERIOD_MS) > prev_bucket {
                     out.sound = Some((SoundCue::BoxRustle, 0.62));
@@ -228,11 +260,18 @@ impl PackageState {
                 out.pos = Some(Point::new(dart.x.round() as i32, dart.y.round() as i32));
             }
         }
+        if let Some(ms) = self.note_wiggle_ms.as_mut() {
+            *ms = ms.saturating_add(dt);
+            if *ms >= PKG_NOTE_WIGGLE_MS {
+                self.note_wiggle_ms = None;
+            }
+        }
         out
     }
 
     /// 计算第一幕包裹道具渲染参数与猫体可见性。
     pub fn visual(&self, note: Option<String>) -> (bool, Option<PackageVisual>) {
+        let (w_bulge, w_tilt, w_dust) = self.note_wiggle_offset();
         match self.phase {
             PackagePhase::Dropping { elapsed_ms } => {
                 let (lift, squash, dust) = if elapsed_ms < PKG_DROP_MS {
@@ -242,14 +281,14 @@ impl PackageState {
                     let t = (elapsed_ms - PKG_DROP_MS) as f32 / (PKG_LAND_MS - PKG_DROP_MS) as f32;
                     let s = 1.0 - 0.30 * (t * std::f32::consts::PI).sin();
                     let d = (t * std::f32::consts::PI).sin();
-                    (0.0, s, d)
+                    (0.0, s, d.max(w_dust))
                 };
                 (
                     false,
                     Some(PackageVisual {
                         lift,
-                        squash,
-                        tilt: 0.0,
+                        squash: squash + w_bulge,
+                        tilt: w_tilt,
                         open: 0.0,
                         dust,
                         offset_x: 0.0,
@@ -275,10 +314,10 @@ impl PackageState {
                     false,
                     Some(PackageVisual {
                         lift: 0.0,
-                        squash,
-                        tilt,
+                        squash: squash + w_bulge,
+                        tilt: tilt + w_tilt,
                         open: 0.0,
-                        dust,
+                        dust: dust.max(w_dust),
                         offset_x: 0.0,
                         show_label: true,
                         note,

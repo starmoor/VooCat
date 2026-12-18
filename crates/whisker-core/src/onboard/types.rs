@@ -45,8 +45,12 @@ impl OnboardAct {
 }
 
 /// 外部输入到开箱状态机的动作（来自 Win32 输入框、点击或 `sim-*` 控制命令）。
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum OnboardInput {
+    /// 第一幕便签「换一张」：按给定种子确定性随机切换品种与年龄。
+    ShuffleNote { seed: u64 },
+    /// 第一幕手动指定便签上的品种与年龄（月龄经 `sanitize_age` 归一化）。
+    SetNoteMeta { breed: Breed, age_months: f32 },
     /// 点击或聚焦铭牌输入框，亮起铭牌。
     FocusNameplate,
     /// 第三幕中文输入法拼音组合敲键（未上屏时的敲字反馈与光标重置）。
@@ -162,11 +166,19 @@ impl OnboardState {
     }
 }
 
+/// 第一幕便签变更后同步回 `World` 的品种与归一化月龄。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct OnboardNoteMeta {
+    pub breed: Breed,
+    pub age_months: f32,
+}
+
 /// 一次开箱推进产生的外部动作。
 #[derive(Debug, Default)]
 pub struct OnboardStep {
     pub move_to: Option<Point>,
     pub progress: Option<OnboardProgressFlags>,
+    pub note_meta: Option<OnboardNoteMeta>,
     pub save_name: Option<String>,
     pub save_llm: bool,
     pub entered_act: Option<OnboardAct>,

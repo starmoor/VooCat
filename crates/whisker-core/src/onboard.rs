@@ -6,6 +6,7 @@ use crate::{
     geom::{Point, Rect},
     pose::{BodyMode, Collar, Emotion, Pose, Prop},
     sound::SoundCue,
+    stats::{Breed, format_age, sanitize_age},
     time::MonoMs,
 };
 
@@ -37,6 +38,15 @@ const BEAT_PASSED_MS: u64 = 2000;
 const SETTLE_WALK_MS: u64 = 1500;
 const SETTLE_PEEK_MS: u64 = 4000;
 const SETTLE_STRETCH_MS: u64 = 5200;
+
+/// 按箱面便签的两行约定格式化品种与归一化月龄。
+pub fn format_shipping_note(breed: Breed, age_months: f32) -> String {
+    format!(
+        "{}\n{}",
+        breed.short_label(),
+        format_age(sanitize_age(age_months))
+    )
+}
 
 /// 开箱状态机。
 #[derive(Debug, Clone)]
@@ -166,6 +176,10 @@ impl OnboardState {
 
     pub fn speech(&self) -> Option<&str> {
         self.speech.as_deref()
+    }
+
+    pub fn shipping_note(&self) -> &str {
+        &self.shipping_note
     }
 
     pub fn set_paused(&mut self, paused: bool, now: MonoMs) {
