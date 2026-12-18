@@ -335,3 +335,98 @@ fn load_rejects_half_open_time_window() {
     assert_eq!(load(&path).unwrap_err().kind(), io::ErrorKind::InvalidData);
     let _ = std::fs::remove_file(&path);
 }
+
+#[test]
+fn legacy_json_compat_and_default_fields_omitted() {
+    let legacy = r#"{"id":"r1","text":"喝水","every_ms":60000,"from":null,"to":null}"#;
+    let parsed: ReminderEntry = serde_json::from_str(legacy).unwrap();
+    assert!(parsed.enabled);
+    assert_eq!(parsed.weekdays, None);
+    let dumped = serde_json::to_string(&parsed).unwrap();
+    assert!(!dumped.contains("enabled"), "默认 true 应省略：{dumped}");
+    assert!(!dumped.contains("weekdays"), "空 weekdays 应省略：{dumped}");
+
+    let mut custom = ReminderEntry::new_daily("r2".into(), "晨会".into(), "09:30".into())
+        .with_weekdays(Some(vec![5, 1, 3, 1, 0, 9]));
+    custom.enabled = false;
+    custom.snooze_until_ms = Some(1_800_000_000_000);
+    let raw = serde_json::to_string(&custom).unwrap();
+    assert!(raw.contains("\"enabled\":false"), "{raw}");
+    assert!(raw.contains("\"weekdays\":[1,3,5]"), "{raw}");
+    let core = custom.to_reminder();
+    assert!(!core.enabled);
+    assert_eq!(core.weekdays, Some(0b001_0101));
+    assert_eq!(core.snooze_until_ms, Some(1_800_000_000_000));
+}
+
+#[test]
+fn weekdays_normalize_parse_and_format() {
+    assert_eq!(normalize_weekdays(&[]), None);
+    assert_eq!(normalize_weekdays(&[0, 8, 9]), None);
+    assert_eq!(normalize_weekdays(&[5, 2, 5, 1]), Some(vec![1, 2, 5]));
+    assert_eq!(
+        normalize_weekdays(&[7, 6, 5, 4, 3, 2, 1]),
+        Some(vec![1, 2, 3, 4, 5, 6, 7])
+    );
+
+    assert_eq!(parse_weekdays("weekdays").unwrap(), vec![1, 2, 3, 4, 5]);
+    assert_eq!(parse_weekdays("workdays").unwrap(), vec![1, 2, 3, 4, 5]);
+    assert_eq!(parse_weekdays("工作日").unwrap(), vec![1, 2, 3, 4, 5]);
+    assert_eq!(parse_weekdays("weekend").unwrap(), vec![6, 7]);
+    assert_eq!(parse_weekdays("周末").unwrap(), vec![6, 7]);
+    assert_eq!(parse_weekdays("daily").unwrap(), Vec::<u8>::new());
+    assert_eq!(parse_weekdays("每天").unwrap(), Vec::<u8>::new());
+    assert_eq!(parse_weekdays("1,3,5").unwrap(), vec![1, 3, 5]);
+    assert_eq!(parse_weekdays("Mon,Wed,Fri").unwrap(), vec![1, 3, 5]);
+    assert_eq!(parse_weekdays("mon-fri").unwrap(), vec![1, 2, 3, 4, 5]);
+    assert_eq!(parse_weekdays("1-5,7").unwrap(), vec![1, 2, 3, 4, 5, 7]);
+    for bad in ["", "  ", "0", "8", "5-1", "1,,3", "1-3-5", "funday"] {
+        assert!(parse_weekdays(bad).is_err(), "应拒绝：{bad}");
+    }
+
+    assert_eq!(format_weekdays(&[]), "每天");
+    assert_eq!(format_weekdays(&[1, 2, 3, 4, 5, 6, 7]), "每天");
+    assert_eq!(format_weekdays(&[1, 2, 3, 4, 5]), "工作日");
+    assert_eq!(format_weekdays(&[6, 7]), "周末");
+    assert_eq!(format_weekdays(&[5, 1, 3]), "周一、三、五");
+}
+
+#[test]
+fn format_once_label_handles_today_tomorrow_same_year_and_cross_year() {
+    let offset = 8 * 3600;
+    // 2026-12-18 10:00:00 +08:00 = 2026-12-18 02:00:00 UTC。
+    let day_2026_12_18 = whisker_core::time::days_from_civil(2026, 12, 18) as u64;
+    let ms = |days: u64, h: u64, m: u64| ((days * 86_400 + h * 3600 + m * 60) - 8 * 3600) * 1_000;
+    let now = ms(day_2026_12_18, 10, 0);
+    assert_eq!(
+        format_once_label(ms(day_2026_12_18, 14, 30), now, offset),
+        "今天 14:30"
+    );
+    assert_eq!(
+        format_once_label(ms(day_2026_12_18 + 1, 9, 5), now, offset),
+        "明天 09:05"
+    );
+    assert_eq!(
+        format_once_label(ms(day_2026_12_18 - 1, 20, 0), now, offset),
+        "12-17 20:00"
+    );
+    assert_eq!(
+        format_once_label(ms(day_2026_12_18 + 5, 18, 0), now, offset),
+        "12-23 18:00"
+    );
+    let day_2027_01_05 = whisker_core::time::days_from_civil(2027, 1, 5) as u64;
+    assert_eq!(
+        format_once_label(ms(day_2027_01_05, 8, 15), now, offset),
+        "2027-01-05 08:15"
+    );
+    // 12-31 看 01-01 仍是「明天」。
+    let day_2026_12_31 = whisker_core::time::days_from_civil(2026, 12, 31) as u64;
+    assert_eq!(
+        format_once_label(
+            ms(day_2026_12_31 + 1, 0, 30),
+            ms(day_2026_12_31, 23, 0),
+            offset
+        ),
+        "明天 00:30"
+    );
+}

@@ -45,9 +45,12 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   llm ping            探活：读大模型配置，发一句最短的话
   chat                跟猫说一句话，--text 话；回答出现在猫的气泡与日志里
   reminder list       列出手动定时提醒
-  reminder add        加一条：--text 话 (--every 45m [--from 9:00 --to 18:00] | --daily 09:30 | --in 15m | --once 时间)
+  reminder add        加一条：--text 话 (--every 45m [--from 9:00 --to 18:00] | --daily 09:30 [--weekdays 星期] | --in 15m | --once 时间)
   reminder remove     删一条：--id 提醒编号，形如 r123
-                      加完删完通知实例重读提醒，实例用 --instance 选，默认 cat-1
+  reminder enable     启用一条：--id 提醒编号
+  reminder disable    停用一条：--id 提醒编号
+  reminder prune      清理已完成单次提醒，[--all-done] 清理全部已完成
+                      变更后通知实例重读提醒，实例用 --instance 选，默认 cat-1
   settings show       查看当前音量、漫步频率、窗顶地形、免打扰、眼神模式、开机自启与大模型配置
   settings set        修改设置：--volume 0..100 --muted on|off --wander off|rare|normal --window-terrain on|off --dnd on|off --gaze-mode action|cursor --autostart on|off --llm-enabled on|off --provider deepseek|glm|custom --model 名 --base-url 地址 --api-key 密钥 [--id 实例]
   instance list       列出已知与运行中的宠物实例

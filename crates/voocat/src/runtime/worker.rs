@@ -253,7 +253,13 @@ impl Worker {
 
 /// 读、改、写都在锁里，与命令行 `reminder add` 排队。编号由 `fresh_id` 在锁里看着盘上的表来定。
 fn add_reminder(path: &Path, draft: &ReminderDraft) -> Result<String, String> {
+    add_reminder_at(path, draft, crate::crash::unix_ms_now())
+}
+
+/// 在给定当前时间下新增提醒并顺手清理超期 `once:done` 条目（先清理再追加，避免过期条目占满上限）。
+fn add_reminder_at(path: &Path, draft: &ReminderDraft, now_unix_ms: u64) -> Result<String, String> {
     crate::reminders::update(path, |entries| {
+        let _ = crate::reminders::prune_done_once(entries, now_unix_ms);
         let id = crate::reminders::fresh_id(entries);
         let entry = match &draft.schedule {
             ReminderDraftSchedule::Interval {
@@ -301,6 +307,9 @@ fn ack_reminder_file(
             if entry.to.as_deref() == Some("once") {
                 entry.to = Some("once:done".to_string());
                 entry.done_at_ms = Some(now_unix_ms);
+                changed = true;
+            }
+            if entry.snooze_until_ms.take().is_some() {
                 changed = true;
             }
             if entry.last_fired_ms != Some(now_unix_ms) {
@@ -440,6 +449,57 @@ mod tests {
         let entries = crate::reminders::load(&path).unwrap();
         assert_eq!(entries[0].to.as_deref(), Some("once:done"));
         assert_eq!(entries[0].done_at_ms, Some(1_700_000_060_000));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn add_reminder_at_prunes_expired_and_ack_clears_snooze() {
+        let dir = std::env::temp_dir().join(format!("voocat-worker-prune-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("reminders.json");
+        let now = 20 * 86_400_000u64;
+        crate::reminders::update(&path, |entries| {
+            let mut expired = crate::reminders::ReminderEntry::new_once(
+                "r-old".into(),
+                "旧单次".into(),
+                1_000,
+                "09:00".into(),
+                true,
+            );
+            expired.done_at_ms = Some(now - crate::reminders::DONE_ONCE_RETENTION_MS);
+            let mut snoozed = crate::reminders::ReminderEntry::new_daily(
+                "r-snooze".into(),
+                "吃药".into(),
+                "12:00".into(),
+            );
+            snoozed.snooze_until_ms = Some(now + 600_000);
+            entries.extend([expired, snoozed]);
+            Ok(())
+        })
+        .unwrap();
+        let added_id = add_reminder_at(
+            &path,
+            &ReminderDraft {
+                text: "新提醒".into(),
+                schedule: ReminderDraftSchedule::Daily {
+                    at_hhmm: "18:00".into(),
+                },
+            },
+            now,
+        )
+        .unwrap();
+        let after_add = crate::reminders::load(&path).unwrap();
+        assert!(
+            !after_add.iter().any(|e| e.id == "r-old"),
+            "超期条目应被清理"
+        );
+        assert!(after_add.iter().any(|e| e.id == added_id));
+
+        assert!(ack_reminder_file(&path, "r-snooze", now, LocalDay(20_261_218)).unwrap());
+        let after_ack = crate::reminders::load(&path).unwrap();
+        let item = after_ack.iter().find(|e| e.id == "r-snooze").unwrap();
+        assert_eq!(item.snooze_until_ms, None);
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

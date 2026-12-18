@@ -35,6 +35,17 @@ impl LocalDay {
             self.0 % 100
         )
     }
+
+    /// 换算成自 `1970-01-01` 起的天数（可用于跨月/跨年日期差计算）。
+    pub fn epoch_days(self) -> i64 {
+        days_from_civil(i64::from(self.0 / 10_000), self.0 / 100 % 100, self.0 % 100)
+    }
+
+    /// 返回 ISO 星期编号（`1` = 周一、`7` = 周日）。
+    pub fn weekday(self) -> u8 {
+        // 1970-01-01（epoch_days = 0）为周四（ISO 4）。
+        ((self.epoch_days() + 3).rem_euclid(7) + 1) as u8
+    }
 }
 
 /// 本地时刻，自本地零点起的秒数，范围 0..86400。早上、午饭点这类时间语义全靠它。
@@ -57,6 +68,16 @@ pub fn local_parts(unix: UnixMs, offset_secs: i32) -> (LocalDay, LocalTime) {
         LocalDay(y.clamp(0, 9999) as u32 * 10_000 + m * 100 + d),
         LocalTime(tod as u32),
     )
+}
+
+/// 公历年月日换算成自 `1970-01-01` 起的天数。Howard Hinnant 的 `days_from_civil`。
+pub fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
+    let y = y - i64::from(m <= 2);
+    let era = y.div_euclid(400);
+    let yoe = y.rem_euclid(400);
+    let m = i64::from(m);
+    let doy = (153 * (if m > 2 { m - 3 } else { m + 9 }) + 2) / 5 + i64::from(d) - 1;
+    era * 146_097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719_468
 }
 
 /// 自 1970-01-01 起的天数换算成公历年月日。Howard Hinnant 的 `civil_from_days`。
@@ -153,6 +174,29 @@ mod tests {
         let b = c.unix();
         assert!(b >= a);
         assert!(c.mono() <= c.mono());
+    }
+
+    #[test]
+    fn local_day_weekday_matches_iso_and_leap_days() {
+        let cases = [
+            (19_691_228, 7),
+            (19_691_231, 3),
+            (19_700_101, 4),
+            (19_700_105, 1),
+            (20_000_229, 2),
+            (20_240_229, 4),
+            (20_261_218, 5),
+            (20_261_219, 6),
+            (20_261_220, 7),
+            (20_261_221, 1),
+        ];
+        for (ymd, expected) in cases {
+            assert_eq!(LocalDay(ymd).weekday(), expected, "ymd={ymd}");
+        }
+        assert_eq!(
+            LocalDay(20_261_231).epoch_days() + 1,
+            LocalDay(20_270_101).epoch_days()
+        );
     }
 }
 

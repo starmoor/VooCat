@@ -205,6 +205,9 @@ fn apply_patch_persists_llm_volume_autostart_and_reminders() {
         );
         keep.last_fired_ms = Some(1_700_000_000_000);
         keep.last_fired_day = Some("2026-12-18".into());
+        keep.enabled = false;
+        keep.weekdays = Some(vec![1, 3, 5]);
+        keep.snooze_until_ms = Some(1_700_000_600_000);
         entries.push(keep);
         Ok(())
     })
@@ -264,6 +267,9 @@ fn apply_patch_persists_llm_volume_autostart_and_reminders() {
     let kept = rems.iter().find(|r| r.id == "r-keep").unwrap();
     assert_eq!(kept.last_fired_ms, Some(1_700_000_000_000));
     assert_eq!(kept.last_fired_day.as_deref(), Some("2026-12-18"));
+    assert!(!kept.enabled);
+    assert_eq!(kept.weekdays, Some(vec![1, 3, 5]));
+    assert_eq!(kept.snooze_until_ms, Some(1_700_000_600_000));
     let added = rems.iter().find(|r| r.text == "喝口水").unwrap();
     assert_eq!(added.every_ms, 45 * 60_000);
     assert_eq!(added.from.as_deref(), Some("09:00"));

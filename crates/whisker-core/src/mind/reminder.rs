@@ -21,7 +21,7 @@ pub(super) const DAILY_MARKER: u32 = u32::MAX;
 pub(super) const ONCE_MARKER: u32 = u32::MAX - 1;
 pub(super) const DAILY_GRACE_SECS: u32 = 60;
 
-/// 用户手动设的定时提醒（兼容既有 5 字段布局，并携带可选持久化触发基线）。
+/// 用户手动设的定时提醒（兼容既有 5 字段布局，并携带可选持久化触发基线与调度开关）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reminder {
     pub id: String,
@@ -36,10 +36,17 @@ pub struct Reminder {
     pub last_fired_ms: Option<u64>,
     /// 上次触发或确认的本地日期（每日提醒防宽限窗内重启同日重弹）。
     pub last_fired_day: Option<LocalDay>,
+    /// 是否启用该提醒；为 `false` 时 `Mind` 跳过触发。
+    pub enabled: bool,
+    /// 重复星期位掩码（位 `d - 1` 对应 ISO 星期 `d` ∈ `1..=7`，`1` = 周一、`7` = 周日）。
+    /// `None` 或 `Some(0)` 表示每天触发；**仅对 `Daily` 生效**，`Once` 与 `Interval` 忽略。
+    pub weekdays: Option<u8>,
+    /// 稍后提醒到期墙钟毫秒：`now < u` 时暂缓触发，`now >= u` 时允许补弹一次，确认后清除。
+    pub snooze_until_ms: Option<u64>,
 }
 
 impl Reminder {
-    /// 按调度模式构造提醒。
+    /// 按调度模式构造提醒（默认启用、不限星期、无稍后提醒）。
     pub fn with_schedule(id: String, text: String, schedule: ReminderSchedule) -> Self {
         let (every_ms, from_secs, to_secs) = match schedule {
             ReminderSchedule::Interval {
@@ -60,6 +67,9 @@ impl Reminder {
             to_secs,
             last_fired_ms: None,
             last_fired_day: None,
+            enabled: true,
+            weekdays: None,
+            snooze_until_ms: None,
         }
     }
 
@@ -72,6 +82,37 @@ impl Reminder {
         self.last_fired_ms = last_fired_ms;
         self.last_fired_day = last_fired_day;
         self
+    }
+
+    /// 设置是否启用该提醒。
+    pub fn with_enabled(mut self, enabled: bool) -> Self {
+        self.enabled = enabled;
+        self
+    }
+
+    /// 设置重复星期集合（ISO `1..=7`）；`None` 或过滤后为空时按每天触发，仅对 `Daily` 生效。
+    pub fn with_weekdays(mut self, weekdays: Option<&[u8]>) -> Self {
+        let mask = weekdays.map_or(0u8, |days| {
+            days.iter()
+                .filter(|&&d| (1..=7).contains(&d))
+                .fold(0u8, |acc, &d| acc | (1u8 << (d - 1)))
+        });
+        self.weekdays = (mask != 0).then_some(mask);
+        self
+    }
+
+    /// 设置稍后提醒到期墙钟毫秒（`Some(0)` 视为未设置）。
+    pub fn with_snooze_until(mut self, snooze_until_ms: Option<u64>) -> Self {
+        self.snooze_until_ms = snooze_until_ms.filter(|&ms| ms > 0);
+        self
+    }
+
+    /// 检查给定 ISO 星期（`1..=7`）是否命中重复星期集合（`None` 或 `Some(0)` 恒返回 `true`）。
+    pub(super) fn matches_weekday(&self, weekday: u8) -> bool {
+        match self.weekdays.filter(|&m| m != 0) {
+            None => true,
+            Some(mask) => (1..=7).contains(&weekday) && (mask & (1u8 << (weekday - 1))) != 0,
+        }
     }
 
     /// 解析当前提醒的调度模式。

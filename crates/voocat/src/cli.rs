@@ -54,7 +54,10 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
             Some("list") => run_command(commands::reminder::list, &Opts::parse(&tail[1..], &[], &[])?, json),
             Some("add") => run_command(commands::reminder::add, &Opts::parse(&tail[1..], REMINDER_ADD_VALUES, &[])?, json),
             Some("remove") => run_command(commands::reminder::remove, &Opts::parse(&tail[1..], &["id", "instance"], &[])?, json),
-            _ => Err("用法：voocat reminder list | add --text 话 (--every 45m [--from 9:00 --to 18:00] | --daily 09:30 | --in 15m | --once 时间) [--instance 实例] | remove --id 编号".into()),
+            Some("enable") => run_command(commands::reminder::enable, &Opts::parse(&tail[1..], &["id", "instance"], &[])?, json),
+            Some("disable") => run_command(commands::reminder::disable, &Opts::parse(&tail[1..], &["id", "instance"], &[])?, json),
+            Some("prune") => run_command(commands::reminder::prune, &Opts::parse(&tail[1..], &["instance"], &["all-done"])?, json),
+            _ => Err("用法：voocat reminder list | add --text 话 (--every 45m [--from 9:00 --to 18:00] | --daily 09:30 [--weekdays 星期] | --in 15m | --once 时间) [--instance 实例] | remove --id 编号 | enable --id 编号 | disable --id 编号 | prune [--all-done]".into()),
         },
         Some("settings") => match tail.first().copied() {
             Some("show") => run_command(commands::settings::show, &Opts::parse(&tail[1..], &[], &[])?, json),

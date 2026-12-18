@@ -49,6 +49,8 @@ pub struct Mind {
     once_done: Vec<String>,
     /// 本次会话已弹出、尚未收到用户确认的单次提醒（会话内防重弹，重启后可补弹）。
     pending_once: Vec<String>,
+    /// 本次会话已到点弹出、尚未确认的稍后提醒 `(id, snooze_until_ms)`（防同会话重复补弹）。
+    pending_snooze: Vec<(String, u64)>,
     last_said: Option<UnixMs>,
     last_beg: Option<UnixMs>,
     water_mark: Option<UnixMs>,
@@ -83,6 +85,7 @@ impl Mind {
             daily_fired: Vec::new(),
             once_done: Vec::new(),
             pending_once: Vec::new(),
+            pending_snooze: Vec::new(),
             last_said: None,
             last_beg: None,
             water_mark: None,
@@ -110,6 +113,12 @@ impl Mind {
             .retain(|done_id| reminders.iter().any(|r| r.id == *done_id));
         self.pending_once
             .retain(|pid| reminders.iter().any(|r| r.id == *pid));
+        // 仅当盘上仍保留相同 `snooze_until_ms` 时沿用待确认记录；更新或清除后同步刷新。
+        self.pending_snooze.retain(|(pid, until)| {
+            reminders
+                .iter()
+                .any(|r| r.id == *pid && r.snooze_until_ms == Some(*until))
+        });
         for r in &reminders {
             if let Some(ms) = r.last_fired_ms {
                 match self.last_fired.iter_mut().find(|(id, _)| id == &r.id) {
@@ -135,12 +144,23 @@ impl Mind {
         self.reminders = reminders;
     }
 
-    /// 标记指定提醒已被用户点击「知道了」确认完成；单次提醒仅在此刻才标 `done`。
+    /// 标记指定提醒已被用户点击「知道了」确认完成；单次提醒仅在此刻才标 `done`，并清除稍后提醒。
     pub fn ack_reminder(&mut self, id: &str, now: UnixMs, day: LocalDay) {
         self.pending_once.retain(|pid| pid != id);
         let Some(r) = self.reminders.iter_mut().find(|r| r.id == id) else {
+            self.pending_snooze.retain(|(pid, _)| pid != id);
             return;
         };
+        // 保留已确认的 `(id, until)` 直到 `set_reminders` 见到盘上值清除或更新，防止异步落盘前的旧快照重弹。
+        if let Some(until) = r.snooze_until_ms.take()
+            && until > 0
+            && !self
+                .pending_snooze
+                .iter()
+                .any(|(pid, u)| pid == id && *u == until)
+        {
+            self.pending_snooze.push((id.to_string(), until));
+        }
         match r.schedule() {
             ReminderSchedule::Once { .. } => {
                 r.from_secs = 1;
@@ -261,16 +281,39 @@ impl Mind {
         }
         if self.reminders_enabled {
             for i in 0..self.reminders.len() {
+                if !self.reminders[i].enabled {
+                    continue;
+                }
+                let snooze = self.reminders[i].snooze_until_ms.filter(|&u| u > 0);
+                if snooze.is_some_and(|until| now.0 < until) {
+                    continue;
+                }
                 let sched = self.reminders[i].schedule();
                 let id = self.reminders[i].id.clone();
                 let text = self.reminders[i].text.clone();
+                let matches_day = self.reminders[i].matches_weekday(ctx.day.weekday());
+                let snooze_due = snooze.filter(|until| {
+                    now.0 >= *until
+                        && !self
+                            .pending_snooze
+                            .iter()
+                            .any(|(pid, u)| pid == &id && u == until)
+                });
                 match sched {
                     ReminderSchedule::Interval {
                         every_ms,
                         from_secs,
                         to_secs,
                     } => {
-                        if every_ms == 0 || !in_window(ctx.local.0, (from_secs, to_secs)) {
+                        if every_ms == 0 {
+                            continue;
+                        }
+                        if let Some(until) = snooze_due {
+                            self.pending_snooze.push((id.clone(), until));
+                            self.mark(&id, now);
+                            return Some(self.plain(&text, 6000, now, Reason::Reminder { id }));
+                        }
+                        if !in_window(ctx.local.0, (from_secs, to_secs)) {
                             continue;
                         }
                         let last = self
@@ -289,6 +332,16 @@ impl Mind {
                         }
                     }
                     ReminderSchedule::Daily { at_secs } => {
+                        if let Some(until) = snooze_due {
+                            self.pending_snooze.push((id.clone(), until));
+                            if ctx.local.0 >= at_secs {
+                                self.mark_daily(&id, ctx.day);
+                            }
+                            return Some(self.plain(&text, 6000, now, Reason::Reminder { id }));
+                        }
+                        if !matches_day {
+                            continue;
+                        }
                         let seen = self
                             .daily_fired
                             .iter()
@@ -313,7 +366,10 @@ impl Mind {
                         {
                             continue;
                         }
-                        if now.0 >= at_unix_ms {
+                        if snooze_due.is_some() || now.0 >= at_unix_ms {
+                            if let Some(until) = snooze_due {
+                                self.pending_snooze.push((id.clone(), until));
+                            }
                             // 仅加入会话级待确认集合防重弹；真正落盘 `once:done` 留到用户点击「知道了」。
                             self.pending_once.push(id.clone());
                             return Some(self.plain(&text, 6000, now, Reason::Reminder { id }));

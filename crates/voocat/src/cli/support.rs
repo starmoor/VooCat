@@ -13,7 +13,7 @@ const MAX_DURATION_SECS: f64 = 1.0e9;
 pub(super) const RUN_VALUES: &[&str] = &["id", "scale", "x", "y", "duration"];
 pub(super) const RUN_FLAGS: &[&str] = &["headless"];
 pub(super) const REMINDER_ADD_VALUES: &[&str] = &[
-    "text", "every", "from", "to", "daily", "in", "once", "instance",
+    "text", "every", "from", "to", "daily", "weekdays", "in", "once", "instance",
 ];
 pub(super) const SETTINGS_SET_VALUES: &[&str] = &[
     "id",
