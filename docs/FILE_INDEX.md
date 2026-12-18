@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 199 | 42825 | `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 224 | 50470 | `lib.rs` |
+| `voocat` | `crates/voocat/src/` | 200 | 43079 | `main.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 225 | 50597 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 15 | 3043 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 49 | 10190 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 17 | 2887 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 97 | 18900 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 67 | 14697 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 15 | 3499 | `main.rs` |
-| **合计** | - | **683** | **146511** | - |
+| **合计** | - | **685** | **146892** | - |
 
 ## 源码索引
 
-### voocat（199 个文件，42825 行）
+### voocat（200 个文件，43079 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -108,7 +108,7 @@
 | `replay/runner.rs` | 确定性离线回放执行器与核心不变量校验器。 | 271 |
 | `replay/runner/convert.rs` | 离线回放记录到内核 `World` 与 `Event` 的校验与转换。 | 200 |
 | `replay/tests.rs` | `voocat replay` 脱敏录制、确定性回放、隐私门控与异常输入单元测试。 | 152 |
-| `runtime/mod.rs` | 实例运行时：主循环。窗口消息、控制通道、节拍翻成 Event 喂给内核，Effect 交给平台执行。 | 353 |
+| `runtime/mod.rs` | 实例运行时：主循环。窗口消息、控制通道、节拍翻成 Event 喂给内核，Effect 交给平台执行。 | 357 |
 | `runtime/brain.rs` | 脑子：把现状交给大模型，决定说什么、做什么，并把结果经 channel 交回主循环。 | 267 |
 | `runtime/brain/lane_tests.rs` | 双泳道单线程 panic 隔离与 `pending` 清理回归测试。 | 153 |
 | `runtime/brain/memory.rs` | 长期记忆（`ID-09`）：分级权重（核心事实 / 普通记录 / 周期摘要）、自动压缩合并与向后兼容读写。 | 174 |
@@ -137,7 +137,7 @@
 | `runtime/control/terrain.rs` | 脱敏桌面地形快照导出（`dump-terrain`）：白名单裁剪窗口字段并确保控制回复不超单行帧上限。 | 305 |
 | `runtime/control/tests.rs` | 控制协议解析与分发的单元测试。 | 245 |
 | `runtime/control/tests/commands.rs` | 控制命令全分支往返解析、气泡类型与番茄钟状态契约单元测试。 | 222 |
-| `runtime/driver.rs` | 驱动：窗口事件翻成内核事件，内核效果交给平台执行。运行时的“手脚”。 | 242 |
+| `runtime/driver.rs` | 驱动：窗口事件翻成内核事件，内核效果交给平台执行。运行时的“手脚”。 | 279 |
 | `runtime/driver/brain_io.rs` | 运行时大模型回包处理、快捷聊天门控与失败恢复。 | 254 |
 | `runtime/driver/brain_io/quick_chat.rs` | 桌面内联快捷聊天栏门控与轮询，以及大模型调用失败时的回应与控频处理。 | 149 |
 | `runtime/driver/brain_io/tool_tests.rs` | 大模型仅工具回复、常驻确认气泡与记忆分级工具单元测试。 | 217 |
@@ -151,14 +151,14 @@
 | `runtime/driver/debug/cli/process.rs` | 调试窗口 CLI 快捷命令标签映射、外部子命令参数构造与子进程执行辅助。 | 172 |
 | `runtime/driver/debug/snapshot.rs` | 调试面板 4Hz 快照组装与地形诊断摘要单槽缓存。 | 234 |
 | `runtime/driver/dialogs.rs` | 调试面板切换、托盘右键菜单、原生设置面板与实例重命名收口。 | 235 |
-| `runtime/driver/effects.rs` | 内核效果执行：窗口移动、渲染呈帧、语音插曲润色、开箱落盘与提示音播放。 | 207 |
+| `runtime/driver/effects.rs` | 内核效果执行：窗口移动、渲染呈帧、语音插曲润色、开箱落盘与提示音播放。 | 208 |
 | `runtime/driver/layout.rs` | 运行时显示器热插拔重排、档案读写与提醒重载驱动方法。 | 174 |
 | `runtime/driver/onboard.rs` | 运行时首次开箱输入窗轮询、提交与状态同步方法。 | 346 |
 | `runtime/driver/reminders.rs` | 运行时提醒气泡队列、确认回写、隐私/聊天让位恢复与多实例重载广播。 | 276 |
 | `runtime/driver/settings.rs` | 运行时应用设置同步与设置/大模型配置热重载驱动方法。 | 92 |
-| `runtime/helpers.rs` | 运行时辅助函数与 `App` 单轮步进、中枢锁与持久化收口方法（渲染组装、定位与气泡点击见 `helpers/render.rs`）。 | 301 |
+| `runtime/helpers.rs` | 运行时辅助函数与 `App` 单轮步进、中枢锁与持久化收口方法（渲染组装、定位与气泡点击见 `helpers/render.rs`）。 | 305 |
 | `runtime/helpers/render.rs` | 运行时整窗渲染组装、窗口定位与常驻气泡动作按钮命中点击辅助。 | 179 |
-| `runtime/init.rs` | 实例运行时启动引导：日志清理、控制通道监听、存档/配置/mod/大模型加载与开箱触发。 | 302 |
+| `runtime/init.rs` | 实例运行时启动引导：日志清理、控制通道监听、存档/配置/mod/大模型加载与开箱触发。 | 304 |
 | `runtime/init/post_boot.rs` | 启动后装配：应用设置、传感器中枢竞选、mod/档案/提醒/人设/大模型加载与开箱触发。 | 119 |
 | `runtime/menu.rs` | 宠物右键上下文菜单构建与调试选项分发（当前验证期暂隐藏喂食等照顾项）。 | 486 |
 | `runtime/mods.rs` | mod 接线：把猫的现状递给 mod，把 mod 交出的意图翻成内核的 Event。 | 256 |
@@ -173,7 +173,7 @@
 | `runtime/sensors/tests.rs` | 感知层基础辅助（全屏覆盖判定与忽略进程匹配）单元测试。 | 25 |
 | `runtime/sensors/windows.rs` | 感知层的窗口快照与 100ms 快通道跟踪轮询辅助。 | 121 |
 | `runtime/status.rs` | 状态查询：把实例此刻的样子拼成一份 JSON，`voocat status` 与排障都看它。 | 287 |
-| `runtime/tests.rs` | 运行时主循环的测试：假窗口配 headless 平台，搭出不碰 OS 的实例。 | 244 |
+| `runtime/tests.rs` | 运行时主循环的测试：假窗口配 headless 平台，搭出不碰 OS 的实例。 | 247 |
 | `runtime/tests/brain.rs` | 运行时里大模型这条线的测试：回话接上规则版的话、工具名单、请求失败时的表现、mod 改写的话怎么接上来。 | 74 |
 | `runtime/tests/brain/replies.rs` | 运行时大模型回话衔接、失败限频提示、身体工具单轮限次与记忆持久化测试。 | 205 |
 | `runtime/tests/brain/tools_and_control.rs` | 运行时内置工具校验、批量截断、提醒后台写盘与控制通道日志测试。 | 308 |
@@ -195,6 +195,7 @@
 | `runtime/tests/onboard.rs` | 首次开箱运行时集成测试：用本地假 HTTP 服务与控制命令跑通五幕、错误表、续跑与重播。 | 318 |
 | `runtime/tests/onboard/models_and_note.rs` | 开箱第四幕异步拉取模型列表与第一幕便签条同步/落盘集成测试。 | 244 |
 | `runtime/tests/peers.rs` | 多实例传感器中枢选举、故障接任与同伴发现的单元测试。 | 161 |
+| `runtime/tests/poke.rs` | 运行时短按轻戳、连续狂点烦躁与拖拽阈值分离的回归测试。 | 203 |
 | `runtime/tests/reminders.rs` | 运行时提醒气泡队列、非提醒确认互不干扰与大模型改写/流式预览挂起恢复单元测试。 | 355 |
 | `runtime/tests/reminders/snooze.rs` | 运行时提醒开箱/退场/隐私门控、稍后提醒写盘广播、跨重启不提前重弹与气泡按钮点击全链路回归测试。 | 346 |
 | `runtime/tests/settings_dialog.rs` | 运行时托盘退出、设置弹窗应用补丁、改猫名删实例与开箱铭牌聚焦测试。 | 228 |
@@ -225,7 +226,7 @@
 | `usage_summary.rs` | 每日使用回顾小结：按类目聚合焦点时段、产出克制自然的猫味规则小结，并提供脱敏后的 LLM 事实摘要。 | 343 |
 | `usage_summary/tests.rs` | 每日使用回顾小结与隐私脱敏单元测试。 | 158 |
 
-### whisker-core（224 个文件，50470 行）
+### whisker-core（225 个文件，50597 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -320,7 +321,7 @@
 | `depart/poses.rs` | 退出离场演出的三套主题（小木门、猫窝、瓦楞纸箱）逐帧姿态采样。 | 151 |
 | `depart/tests.rs` | 退出离场演出阶段步进、多主题抽样与硬超时单元测试。 | 121 |
 | `effect.rs` | 内核输出效果。内核不碰 OS，想做什么都通过 Effect 交给平台层执行，headless 测试里只断言效果。 | 62 |
-| `event.rs` | 内核输入事件。平台层、IO 线程、mod、大模型的一切输入都归一成 Event，内核只吃这一种。 | 189 |
+| `event.rs` | 内核输入事件。平台层、IO 线程、mod、大模型的一切输入都归一成 Event，内核只吃这一种。 | 194 |
 | `gaze.rs` | 分段注视与输密码捂眼状态机：控制视线节奏、多目标权重、快速光标捕捉，以及密码框聚焦时的捂眼与偷瞄。 | 366 |
 | `gaze/action.rs` | 动作配合眼神模式：近距光标迟滞与静止脱敏、动作默认视线与前向轻扫视。 | 277 |
 | `gaze/cover.rs` | 输密码时的双爪捂眼、爪缝偷瞄与放爪状态机。 | 136 |
@@ -403,8 +404,9 @@
 | `world.rs` | World：内核状态机。收 Event 出 Effect，单线程，不碰 OS。 | 337 |
 | `world/debug.rs` | 内核调试覆写状态、开发期固定开关默认值与参数快照查询。 | 252 |
 | `world/debug/apply.rs` | 内核调试的地形高度差诊断摘要、临时补丁应用、冷却清空与动画动作直触。 | 197 |
-| `world/events.rs` | `World::handle` 除节拍与光标外其余输入事件的分发处理。 | 313 |
+| `world/events.rs` | `World::handle` 除节拍与光标外其余输入事件的分发处理。 | 315 |
 | `world/events/handlers.rs` | `World::handle` 的观察节拍、菜单与开箱启动事件处理器。 | 235 |
+| `world/events/poke.rs` | `World::handle` 的轻戳摸头与连续狂点烦躁事件处理器。 | 120 |
 | `world/expression.rs` | 运行时表情混合器：将三元瞬时情绪 `Affect`、当前主行为、微动作、疲劳与饥渴状态 | 218 |
 | `world/helpers.rs` | `World` 的开箱步骤应用、声音门控、退出编排、朝向/注视/穿透同步与工作区夹紧辅助函数。 | 306 |
 | `world/helpers/geometry.rs` | 窗口所在屏幕区域选择、矩形重叠面积、气泡文案裁剪与相关辅助单元测试。 | 126 |
