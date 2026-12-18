@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 164 | 41889 | `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 193 | 46702 | `lib.rs` |
+| `voocat` | `crates/voocat/src/` | 165 | 42219 | `main.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 193 | 46721 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 13 | 3007 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 40 | 10060 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 16 | 2878 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 84 | 18738 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 60 | 14566 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 13 | 3480 | `main.rs` |
-| **合计** | - | **583** | **141320** | - |
+| **合计** | - | **584** | **141669** | - |
 
 ## 源码索引
 
-### voocat（164 个文件，41889 行）
+### voocat（165 个文件，42219 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -114,9 +114,9 @@
 | `runtime/brain/worker.rs` | 大脑双泳道后台工作线程（聊天与反应）启动、存活守卫与测试用离线假实现。 | 226 |
 | `runtime/context.rs` | 提示词：把猫的身份、现状与刚发生的事整理成给大模型的话。只做文字，不发请求。 | 352 |
 | `runtime/context/tests.rs` | 提示词拼装、人设读取与窗口标题隐私边界单元测试。 | 370 |
-| `runtime/control.rs` | 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。 | 384 |
+| `runtime/control.rs` | 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。 | 392 |
 | `runtime/control/capture.rs` | 控制通道的截图与窗口抓帧命令（`shot`/`frame`）及矩形裁剪辅助函数。 | 82 |
-| `runtime/control/parse.rs` | 控制协议 JSON 行命令解析器，将请求文本反序列化为 `Control` 枚举。 | 333 |
+| `runtime/control/parse.rs` | 控制协议 JSON 行命令解析器，将请求文本反序列化为 `Control` 枚举。 | 340 |
 | `runtime/control/parse/windows.rs` | 控制协议 `sim-windows` 窗口列表解析与边界校验。 | 123 |
 | `runtime/control/pomodoro.rs` | 番茄钟控制协议解析、执行与状态 JSON 序列化。 | 130 |
 | `runtime/control/sim.rs` | 控制协议测试注入与开箱模拟处理：拖动、窗口列表、连续跳跃、同伴广播与开箱交互。 | 264 |
@@ -126,7 +126,7 @@
 | `runtime/driver.rs` | 驱动：窗口事件翻成内核事件，内核效果交给平台执行。运行时的“手脚”。 | 242 |
 | `runtime/driver/brain_io.rs` | 运行时大模型回包处理、快捷聊天门控与失败恢复。 | 393 |
 | `runtime/driver/brain_io/tool_tests.rs` | 大模型仅工具回复、常驻确认气泡与定时提醒参数校验单元测试。 | 534 |
-| `runtime/driver/brain_io/tools.rs` | 大模型与 mod 共用的内置工具分派、定时提醒落盘参数校验与后台线程收尾。 | 518 |
+| `runtime/driver/brain_io/tools.rs` | 大模型与 mod 共用的内置工具分派、定时提醒落盘参数校验与后台线程收尾。 | 523 |
 | `runtime/driver/brain_io_tests.rs` | 运行时大模型回包处理、快捷聊天门控与日志脱敏单元测试。 | 378 |
 | `runtime/driver/debug.rs` | 运行时调试面板的快照组装、4Hz 推送与双向编辑/动作触发轮询。 | 345 |
 | `runtime/driver/debug/cli.rs` | 调试窗口常用 CLI 快捷命令派发：内存态指令复用 `control::handle`，外部/IO 指令在后台线程异步执行。 | 469 |
@@ -135,7 +135,7 @@
 | `runtime/driver/effects.rs` | 内核效果执行：窗口移动、渲染呈帧、语音插曲润色、开箱落盘与提示音播放。 | 207 |
 | `runtime/driver/layout.rs` | 运行时显示器热插拔重排、档案读写与提醒重载驱动方法。 | 174 |
 | `runtime/driver/onboard.rs` | 运行时首次开箱输入窗轮询、提交与状态同步方法。 | 346 |
-| `runtime/driver/reminders.rs` | 运行时提醒气泡队列、确认回写、隐私/聊天让位恢复与多实例重载广播。 | 201 |
+| `runtime/driver/reminders.rs` | 运行时提醒气泡队列、确认回写、隐私/聊天让位恢复与多实例重载广播。 | 276 |
 | `runtime/driver/settings.rs` | 运行时应用设置同步与设置/大模型配置热重载驱动方法。 | 92 |
 | `runtime/helpers.rs` | 运行时辅助函数与 `App` 单轮步进、渲染和持久化收口方法。 | 444 |
 | `runtime/init.rs` | 实例运行时启动引导：日志清理、控制通道监听、存档/配置/mod/大模型加载与开箱触发。 | 394 |
@@ -168,7 +168,7 @@
 | `runtime/tests/mods/lifecycle.rs` | 运行时 mod 装载、重载、错误日志、熔断停用与隐私退场门控测试。 | 322 |
 | `runtime/tests/onboard.rs` | 首次开箱运行时集成测试：用本地假 HTTP 服务与控制命令跑通五幕、错误表、续跑与重播。 | 551 |
 | `runtime/tests/peers.rs` | 多实例传感器中枢选举、故障接任与同伴发现的单元测试。 | 161 |
-| `runtime/tests/reminders.rs` | 运行时提醒气泡队列、晚到改写防复活、隐私/聊天/流式预览挂起恢复与门控排队单元测试。 | 533 |
+| `runtime/tests/reminders.rs` | 运行时提醒气泡队列、晚到改写防复活、隐私/聊天/流式预览挂起恢复与门控排队单元测试。 | 593 |
 | `runtime/tests/settings_dialog.rs` | 运行时托盘退出、设置弹窗应用补丁、改猫名删实例与开箱铭牌聚焦测试。 | 523 |
 | `runtime/tests/settings_mods.rs` | 运行时打开设置面板时 Mod 回调、Token 用量加载器注入与取消关闭后的 Mod 重载测试。 | 295 |
 | `runtime/tests/terrain.rs` | 运行时窗口地形与跳跃感知测试：双速事件顺序、密码框抢占与快通道降级（复查与穿透见 `terrain_recheck`）。 | 434 |
@@ -176,8 +176,9 @@
 | `runtime/tests/terrain_control/sim_commands.rs` | 运行时 `sim-windows` 与 `sim-jump` 解析校验、覆盖切换、平台上限与设置热重载测试。 | 325 |
 | `runtime/tests/terrain_control/tracking_and_dump.rs` | 运行时支撑宽限期、快通道追踪、菜单门控、跳跃拒绝原因与脱敏地形导出测试。 | 277 |
 | `runtime/tests/terrain_recheck.rs` | 运行时窗口地形复查与命中测试：`terrain_recheck`、单调时钟同步与窗后阴影点击穿透。 | 181 |
-| `runtime/worker.rs` | 后台线程：会等锁的小事与网络探活放到这里做，主循环不等。结果经 channel 回主循环，由它决定怎么收尾。 | 450 |
-| `runtime/worker/reminders.rs` | 后台线程提醒落盘辅助：在跨进程文件锁内完成新增、确认、触发基线记录与按编号删除。 | 126 |
+| `runtime/worker.rs` | 后台线程：本地提醒表等锁写盘留在专用 `voocat-worker` 队列，耗时的开箱网络探活拆离到独立分离线程。 | 549 |
+| `runtime/worker/probe.rs` | 后台开箱网络探测分离通道：将耗时的 LLM 探活与模型列表拉取独立于本地提醒写盘队列运行，避免阻塞退出收尾。 | 51 |
+| `runtime/worker/reminders.rs` | 后台线程提醒落盘辅助：在跨进程文件锁内完成新增、确认、触发基线记录与按编号删除。 | 151 |
 | `settings.rs` | 应用设置持久化与设置面板变更应用：`<数据根>/config/settings.toml`。 | 341 |
 | `settings/instances.rs` | 设置面板多实例管理辅助：实例猫名读写、目录清理与异步停止/删除。 | 136 |
 | `settings/mods.rs` | 设置面板 Mod 加载列表的读取、启用/禁用、重载校验、安全卸载与 `.zip` 导入辅助。 | 372 |
@@ -190,7 +191,7 @@
 | `usage_summary.rs` | 每日使用回顾小结：按类目聚合焦点时段、产出克制自然的猫味规则小结，并提供脱敏后的 LLM 事实摘要。 | 343 |
 | `usage_summary/tests.rs` | 每日使用回顾小结与隐私脱敏单元测试。 | 158 |
 
-### whisker-core（193 个文件，46702 行）
+### whisker-core（193 个文件，46721 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -276,7 +277,7 @@
 | `gaze/tests.rs` | 分段注视与输密码捂眼状态机单元测试。 | 235 |
 | `geom.rs` | 几何：整数像素的点与矩形。内核与平台层共用的纯数据，坐标都是屏幕物理像素。 | 127 |
 | `logging.rs` | 日志：JSON 行，同时写 stderr 与日志文件。带 target 字段，AI 用一条命令就能按模块过滤。 | 152 |
-| `mind.rs` | 心思：规则版的提醒与问候。看信号、时间与数值，决定要不要叫醒猫、想说哪一类话。 | 485 |
+| `mind.rs` | 心思：规则版的提醒与问候。看信号、时间与数值，决定要不要叫醒猫、想说哪一类话。 | 499 |
 | `mind/reason.rs` | 心思的说话意图与原因定义：原因键名、插曲台词枚举与优先级档位。 | 194 |
 | `mind/reminder.rs` | 手动定时提醒的调度模式定义（周期 / 每天定点 / 单次定点）。 | 135 |
 | `mind/tests.rs` | 心思的单元测试：每条规则什么时候想说话、说的是哪一类、什么时候不说。 | 246 |
@@ -348,7 +349,7 @@
 | `world/helpers/step.rs` | `World` 的动作单调步进、即时落盘与落地特效、风味台词门控及照顾变体触发辅助函数。 | 243 |
 | `world/pomodoro.rs` | 番茄钟陪伴模式在 `World` 中的接入：状态查询、命令分发、阶段切换反馈与休息伸懒腰气泡。 | 104 |
 | `world/pose.rs` | `World` 的帧率节拍调度、原始目标姿态与 2D 骨骼输出及只读状态访问器。 | 299 |
-| `world/query.rs` | `World` 的公开只读查询、存档快照与恢复、数值情绪访问以及气泡发言接口。 | 278 |
+| `world/query.rs` | `World` 的公开只读查询、存档快照与恢复、数值情绪访问以及气泡发言接口。 | 283 |
 | `world/support.rs` | `World` 的窗顶支撑跟踪、失撑宽限隔离与恢复校准。 | 308 |
 | `world/support/loss_and_sway.rs` | `World` 的随窗平移稳身惯性、失撑宽限状态机与恢复后支撑校准。 | 174 |
 | `world/terrain.rs` | `World` 的窗口地形开关、跳跃/行走命令、慢通道重建与布局复位。 | 364 |
