@@ -143,6 +143,10 @@ struct App {
     monitor: usize,
     /// 拖动起点在窗口内的坐标。
     drag_anchor: Option<(i32, i32)>,
+    /// 是否已跨过拖动阈值并真正发出 `Event::DragStart`。
+    drag_active: bool,
+    /// 近期短按轻戳的单调时间戳队列。
+    poke_times: VecDeque<MonoMs>,
     /// 光标查询失败已经报过一次。
     cursor_warned: bool,
     /// 空闲时长查询失败已经报过一次。

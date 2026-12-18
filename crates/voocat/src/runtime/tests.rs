@@ -24,6 +24,7 @@ mod mod_tools;
 mod mods;
 mod onboard;
 mod peers;
+mod poke;
 mod reminders;
 mod settings_dialog;
 mod settings_mods;
@@ -157,6 +158,8 @@ pub(super) fn app(
         monitors,
         monitor: 0,
         drag_anchor: None,
+        drag_active: false,
+        poke_times: VecDeque::new(),
         cursor_warned: false,
         idle_warned: false,
         snapshot_warned: false,

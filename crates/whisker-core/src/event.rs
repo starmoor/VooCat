@@ -31,6 +31,11 @@ pub enum Event {
         dy: i32,
     },
     DragEnd,
+    /// 用户短按轻戳猫身：`annoyed = false` 为温和摸头，`true` 为短时间连续狂点。
+    Poke {
+        annoyed: bool,
+        now: MonoMs,
+    },
     /// 布局变了：窗口尺寸、可活动范围、头部中心在窗口内的位置。
     Layout {
         size: Point,

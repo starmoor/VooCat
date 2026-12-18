@@ -1,7 +1,8 @@
 //! `World::handle` 除节拍与光标外其余输入事件的分发处理。
-//! 子模块导航：观察节拍、菜单与开箱启动处理 `handlers`。
+//! 子模块导航：观察节拍、菜单与开箱启动处理 `handlers`、轻戳与连续狂点处理 `poke`。
 
 mod handlers;
+mod poke;
 
 use super::*;
 
@@ -307,6 +308,7 @@ impl World {
                     vec![]
                 }
             }
+            Event::Poke { annoyed, now } => self.handle_poke(annoyed, now),
             Event::Pomodoro(cmd) => self.handle_pomodoro_command(cmd),
         }
     }

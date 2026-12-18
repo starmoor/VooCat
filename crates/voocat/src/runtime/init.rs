@@ -219,6 +219,8 @@ pub(super) fn bootstrap(opts: RunOptions) -> io::Result<Boot> {
         clock,
         monitors,
         drag_anchor: None,
+        drag_active: false,
+        poke_times: VecDeque::new(),
         cursor_warned: false,
         idle_warned: false,
         snapshot_warned: false,
