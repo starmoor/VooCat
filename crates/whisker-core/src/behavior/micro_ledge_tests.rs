@@ -1,5 +1,5 @@
 //! 窗边低头观察/测距微动作（`MicroId::LedgeDangle`）与发呆歪头（`HeadTilt`）门控、边距换算与姿态有限性测试。
-//! 子模块导航：慢眨眼与轻甩单爪包络及情绪回归见 `micro_ledge_tests/detail.rs`。
+//! 子模块导航：慢眨眼与轻甩单爪回归见 `micro_ledge_tests/detail.rs`，ID-39 背毛轻颤与揣手收爪回归见 `micro_ledge_tests/id39.rs`。
 
 use crate::{
     apps::Category,
@@ -22,6 +22,7 @@ use super::{
 };
 
 mod detail;
+mod id39;
 
 fn count_ledge_fires(near_window_ledge: bool, total_ms: u64) -> u32 {
     let mut runner = MicroRunner::new(7);
@@ -277,174 +278,4 @@ fn head_tilt_fires_away_from_ledge_and_stays_finite() {
                 || (pose.tail_wag - base.tail_wag).abs() > 0.5
         );
     }
-}
-
-#[test]
-fn back_ripple_parse_spec_quiet_affect_and_pose() {
-    use crate::affect::Affect;
-    assert_eq!(
-        (MICRO_COUNT, MicroId::ALL[16], MicroId::BackRipple.index()),
-        (17, MicroId::BackRipple, 16)
-    );
-    assert_eq!(MicroId::BackRipple.as_str(), "back_ripple");
-    for raw in ["back_ripple", "back-ripple", " BACK_RIPPLE "] {
-        assert_eq!(MicroId::parse(raw), Some(MicroId::BackRipple));
-    }
-    let s = MicroId::BackRipple.spec();
-    assert_eq!(
-        (s.group, s.blend),
-        (MicroGroup::Detail, BlendMode::Additive)
-    );
-    assert!(s.speech.is_none() && s.allow_in_quiet);
-    assert_eq!((s.min_host_elapsed_ms, s.cooldown_ms), (1500, 16_000));
-    assert!((s.base_rate_per_sec - 0.035).abs() < 1e-6);
-    assert_eq!(
-        (
-            s.envelope.attack_ms,
-            s.envelope.hold_ms,
-            s.envelope.release_ms
-        ),
-        (70, 280, 110)
-    );
-    assert_eq!(
-        s.channels,
-        ChannelMask::BODY
-            .union(ChannelMask::EARS)
-            .union(ChannelMask::TAIL)
-    );
-    assert!(
-        [Behavior::Idle, Behavior::Watch]
-            .iter()
-            .all(|&h| s.hosts.contains(h))
-    );
-    assert!(
-        [
-            Behavior::Walk,
-            Behavior::Sleep,
-            Behavior::Held,
-            Behavior::Groom
-        ]
-        .iter()
-        .all(|&h| !s.hosts.contains(h))
-    );
-
-    let aff = |joy, fear, anger| {
-        modulate::micro_affect_factor(Affect { joy, fear, anger }, MicroId::BackRipple)
-    };
-    let (calm, fear, anger, joy) = (
-        aff(0.0, 0.0, 0.0),
-        aff(0.0, 0.8, 0.0),
-        aff(0.0, 0.0, 0.8),
-        aff(0.9, 0.0, 0.0),
-    );
-    assert_eq!(calm, 1.0);
-    assert!(
-        fear > calm && fear <= 2.0 && anger > calm && anger <= 2.0 && (0.35..calm).contains(&joy)
-    );
-
-    let (mut runner, mut cds) = (MicroRunner::new(97), CooldownBook::new());
-    let (p, n, mut fires, mut now) = (Personality::default(), Needs::default(), 0u32, 0u64);
-    while now < 300_000 {
-        now += 100;
-        let ctx = MicroContext {
-            host: Behavior::Idle,
-            host_elapsed_ms: now + 5_000,
-            now: MonoMs(now),
-            dt_ms: 100,
-            policy: AmbientPolicy::Quiet,
-            personality: &p,
-            needs: &n,
-            age_months: 12.0,
-            activity: 0.0,
-            recent_pet_60s: false,
-            near_window_ledge: false,
-            affect: Affect::default(),
-        };
-        if runner.tick(&ctx, &mut cds).triggered_detail == Some(MicroId::BackRipple) {
-            fires += 1;
-        }
-    }
-    assert!(fires >= 1, "安静模式下 BackRipple 应允许正常触发");
-
-    let total = s.envelope.total_ms();
-    for variant in 0..3u8 {
-        let base = Pose {
-            eye_open: 1.0,
-            ..Pose::default()
-        };
-        let (mut peak_puff, mut peak_arch) = (0.0f32, 0.0f32);
-        for elapsed_ms in (0..=total).step_by(20).chain([u64::MAX]) {
-            let mut pose = base;
-            apply_micro(
-                ActiveMicro {
-                    id: MicroId::BackRipple,
-                    elapsed_ms,
-                    variant,
-                },
-                &mut pose,
-            );
-            assert!(
-                pose.spine_arch.is_finite()
-                    && pose.fur_puff.is_finite()
-                    && pose.ear_l.is_finite()
-                    && pose.ear_r.is_finite()
-                    && pose.tail_wag.is_finite()
-            );
-            assert!(
-                (0.0..=0.22).contains(&pose.fur_puff),
-                "variant={variant} fur_puff={}",
-                pose.fur_puff
-            );
-            assert_eq!(
-                (pose.eye_open, pose.head_dy, pose.paw_lift),
-                (base.eye_open, base.head_dy, base.paw_lift)
-            );
-            if elapsed_ms == 0 || elapsed_ms >= total {
-                assert_eq!(
-                    (
-                        pose.spine_arch,
-                        pose.fur_puff,
-                        pose.ear_l,
-                        pose.ear_r,
-                        pose.tail_wag
-                    ),
-                    (
-                        base.spine_arch,
-                        base.fur_puff,
-                        base.ear_l,
-                        base.ear_r,
-                        base.tail_wag
-                    )
-                );
-            } else if (70..350).contains(&elapsed_ms) {
-                peak_puff = peak_puff.max(pose.fur_puff);
-                peak_arch = peak_arch.max(pose.spine_arch - base.spine_arch);
-                assert!(pose.ear_l < base.ear_l && pose.ear_r > base.ear_r);
-            }
-        }
-        assert!(peak_puff > 0.08 && peak_puff <= 0.22 && peak_arch > 0.06);
-    }
-    let mut nan_p = Pose {
-        spine_arch: f32::NAN,
-        fur_puff: f32::INFINITY,
-        ear_l: f32::NAN,
-        ear_r: f32::NEG_INFINITY,
-        tail_wag: f32::NAN,
-        ..Pose::default()
-    };
-    apply_micro(
-        ActiveMicro {
-            id: MicroId::BackRipple,
-            elapsed_ms: 180,
-            variant: 1,
-        },
-        &mut nan_p,
-    );
-    assert!(
-        nan_p.spine_arch.is_finite()
-            && (0.0..=1.0).contains(&nan_p.fur_puff)
-            && nan_p.ear_l.is_finite()
-            && nan_p.ear_r.is_finite()
-            && nan_p.tail_wag.is_finite()
-    );
 }

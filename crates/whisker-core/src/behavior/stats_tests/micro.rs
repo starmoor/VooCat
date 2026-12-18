@@ -72,7 +72,7 @@ struct DetailSpecExpect<'a> {
 fn assert_detail_spec(id: MicroId, exp: &DetailSpecExpect<'_>) -> u64 {
     assert_eq!(
         (MICRO_COUNT, MicroId::ALL[exp.idx], id.index()),
-        (17, id, exp.idx)
+        (18, id, exp.idx)
     );
     assert_eq!(id.as_str(), exp.key);
     let hyphen = exp.key.replace('_', "-");
@@ -116,7 +116,7 @@ fn assert_positive_affect(id: MicroId) {
 
 #[test]
 fn micro_all_includes_slow_blink_and_paw_shake_with_roundtrip() {
-    assert_eq!(MicroId::ALL.len(), 17);
+    assert_eq!(MicroId::ALL.len(), 18);
     for (idx, id) in MicroId::ALL.iter().enumerate() {
         assert_eq!(id.index(), idx);
         assert_eq!(MicroId::parse(id.as_str()), Some(*id));
@@ -128,6 +128,7 @@ fn micro_all_includes_slow_blink_and_paw_shake_with_roundtrip() {
         MicroId::TailWrap,
         MicroId::NoseLick,
         MicroId::BackRipple,
+        MicroId::LoafTuck,
     ] {
         assert!(MicroId::ALL.contains(&id));
     }

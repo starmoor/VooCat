@@ -1,4 +1,4 @@
-//! 轻细节组（`MicroGroup::Detail`）微动作的姿态叠加曲线（含 `BackRipple` 3 种变体）。
+//! 轻细节组（`MicroGroup::Detail`）微动作的姿态叠加曲线（含 `BackRipple` 与 `LoafTuck` 3 种变体）。
 
 use std::f32::consts::{PI, TAU};
 
@@ -272,6 +272,40 @@ pub(super) fn apply(active: ActiveMicro, w: f32, u: f32, pose: &mut Pose) {
             pose.ear_l = fin(pose.ear_l, 0.0) - ear_d * env_s;
             pose.ear_r = fin(pose.ear_r, 0.0) + ear_d * env_s;
             pose.tail_wag = fin(pose.tail_wag, 0.0) + tail_d * env_s;
+        }
+        // 揣手收爪：双前爪往胸前轻收聚拢、身躯略微压低放松、双耳微舒，3 种自然舒适变体。
+        MicroId::LoafTuck => {
+            let tuck = smoothstep01(w);
+            let settle = hold_progress(active).map_or(0.0, |p| (p * PI).sin());
+            let (dx0, dx1, lift0, lift1, squash_d, dy_d, arch_d, ear_d) = match active.variant % 3 {
+                0 => (
+                    -4.0f32, -3.8f32, 2.6f32, 2.4f32, -0.07f32, 2.2f32, 0.09f32, 2.4f32,
+                ),
+                1 => (
+                    -4.4,
+                    -3.4,
+                    3.0,
+                    2.2,
+                    -(0.06 + 0.02 * settle),
+                    2.0 + 0.6 * settle,
+                    0.08 + 0.02 * settle,
+                    2.8,
+                ),
+                _ => (-3.6, -4.2, 2.4, 2.8, -0.08, 2.6, 0.11, 3.2),
+            };
+            pose.leg_dx[0] = fin(pose.leg_dx[0], 0.0) + dx0 * tuck;
+            pose.leg_dx[1] = fin(pose.leg_dx[1], 0.0) + dx1 * tuck;
+            pose.leg_lift[0] = (fin(pose.leg_lift[0], 0.0) + lift0 * tuck).max(0.0);
+            pose.leg_lift[1] = (fin(pose.leg_lift[1], 0.0) + lift1 * tuck).max(0.0);
+            pose.paw_lift[0] = (fin(pose.paw_lift[0], 0.0) + lift0 * tuck).max(0.0);
+            pose.paw_lift[1] = (fin(pose.paw_lift[1], 0.0) + lift1 * tuck).max(0.0);
+            let base_spread = fin(pose.paw_spread, 0.0).clamp(0.0, 1.0);
+            pose.paw_spread = lerp(base_spread, 0.0, tuck).clamp(0.0, 1.0);
+            pose.body_squash = (fin(pose.body_squash, 1.0) + squash_d * tuck).max(0.65);
+            pose.body_dy = fin(pose.body_dy, 0.0) + dy_d * tuck;
+            pose.spine_arch = fin(pose.spine_arch, 0.0) + arch_d * tuck;
+            pose.ear_l = fin(pose.ear_l, 0.0) - ear_d * tuck;
+            pose.ear_r = fin(pose.ear_r, 0.0) + ear_d * tuck;
         }
         _ => {}
     }
