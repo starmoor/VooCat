@@ -7,6 +7,7 @@ use crate::{
 
 use super::{
     Behavior, BehaviorState, Context, WanderFrequency, modulate,
+    select::focus_ambient_factor,
     spec::AmbientPolicy,
     state::{ActionPayload, PlanStep, StepFail},
 };
@@ -177,7 +178,12 @@ impl BehaviorState {
                     } else {
                         (
                             true,
-                            sanitize_weight(ctx.action_weights.walk * variety(b) * cfac(action)),
+                            sanitize_weight(
+                                ctx.action_weights.walk
+                                    * variety(b)
+                                    * cfac(action)
+                                    * focus_ambient_factor(ctx, action),
+                            ),
                             String::new(),
                         )
                     }
@@ -204,7 +210,12 @@ impl BehaviorState {
                     } else {
                         (
                             true,
-                            sanitize_weight(ctx.action_weights.jump * variety(b) * cfac(action)),
+                            sanitize_weight(
+                                ctx.action_weights.jump
+                                    * variety(b)
+                                    * cfac(action)
+                                    * focus_ambient_factor(ctx, action),
+                            ),
                             String::new(),
                         )
                     }

@@ -2,6 +2,7 @@
 //! 子模块导航：自主候选与睡眠计划 `ambient`。
 
 mod ambient;
+pub(super) use ambient::focus_ambient_factor;
 #[cfg(test)]
 mod focus_quiet_tests;
 

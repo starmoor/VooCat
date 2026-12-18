@@ -26,7 +26,7 @@ pub(super) fn is_passive_focus(ctx: &Context) -> bool {
 }
 
 /// 非全屏阅读/影音场景下对 `Walk`/`Jump` 的自主权重因子；其余动作与类目恒为 `1.0`。
-pub(super) fn focus_ambient_factor(ctx: &Context, action: AmbientAction) -> f32 {
+pub(in super::super) fn focus_ambient_factor(ctx: &Context, action: AmbientAction) -> f32 {
     match (is_passive_focus(ctx), action) {
         (true, AmbientAction::Walk) => 0.50,
         (true, AmbientAction::Jump) => 0.40,
