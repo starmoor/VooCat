@@ -1,5 +1,5 @@
 //! 窗边低头观察/测距微动作（`MicroId::LedgeDangle`）与发呆歪头（`HeadTilt`）门控、边距换算与姿态有限性测试。
-//! 子模块导航：慢眨眼与轻甩单爪回归见 `micro_ledge_tests/detail.rs`，ID-39 背毛轻颤与揣手收爪回归见 `micro_ledge_tests/id39.rs`。
+//! 子模块导航：慢眨眼与轻甩单爪回归见 `micro_ledge_tests/detail.rs`，背毛轻颤与揣手收爪回归见 `micro_ledge_tests/id39.rs`，探嗅张须回归见 `micro_ledge_tests/whisker.rs`。
 
 use crate::{
     apps::Category,
@@ -23,6 +23,7 @@ use super::{
 
 mod detail;
 mod id39;
+mod whisker;
 
 fn count_ledge_fires(near_window_ledge: bool, total_ms: u64) -> u32 {
     let mut runner = MicroRunner::new(7);

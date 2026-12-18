@@ -61,6 +61,7 @@ pub const VALID_MICRO_IDS: &[&str] = &[
     "nose_lick",
     "back_ripple",
     "loaf_tuck",
+    "whisker_splay",
 ];
 
 /// 校验并归一化微动作名（兼容大小写与连字符）。
@@ -107,7 +108,7 @@ mod tests {
 
     #[test]
     fn valid_micro_ids_includes_slow_blink_and_normalizes_all() {
-        assert_eq!(VALID_MICRO_IDS.len(), 18);
+        assert_eq!(VALID_MICRO_IDS.len(), 19);
         let unique: HashSet<&str> = VALID_MICRO_IDS.iter().copied().collect();
         assert_eq!(
             unique.len(),
@@ -121,6 +122,7 @@ mod tests {
         assert!(VALID_MICRO_IDS.contains(&"nose_lick"));
         assert!(VALID_MICRO_IDS.contains(&"back_ripple"));
         assert!(VALID_MICRO_IDS.contains(&"loaf_tuck"));
+        assert!(VALID_MICRO_IDS.contains(&"whisker_splay"));
         for &id in VALID_MICRO_IDS {
             assert_eq!(normalize_micro_id(id), Some(id));
             let hyphen = id.replace('_', "-").to_ascii_uppercase();
@@ -147,6 +149,9 @@ mod tests {
         assert_eq!(normalize_micro_id("loaf_tuck"), Some("loaf_tuck"));
         assert_eq!(normalize_micro_id("loaf-tuck"), Some("loaf_tuck"));
         assert_eq!(normalize_micro_id(" LOAF_TUCK "), Some("loaf_tuck"));
+        assert_eq!(normalize_micro_id("whisker_splay"), Some("whisker_splay"));
+        assert_eq!(normalize_micro_id("whisker-splay"), Some("whisker_splay"));
+        assert_eq!(normalize_micro_id(" WHISKER_SPLAY "), Some("whisker_splay"));
         assert_eq!(normalize_micro_id("unknown_micro"), None);
     }
 }
