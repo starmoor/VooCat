@@ -1,11 +1,13 @@
 //! 行为层的自主日常候选抽样、多样性调制、回窝睡眠计划编排与安静策略判定。
 
+use crate::apps::Category;
 use crate::terrain::{plan_jump_route_to_with_max_hops, win_to_foot};
 
 use super::super::{
-    Behavior, BehaviorState, Context, MonoMs, Point, WanderFrequency, clamp_point,
+    AmbientAction, Behavior, BehaviorState, Context, MonoMs, Point, WanderFrequency,
+    affect_weight_multiplier, clamp_point,
     geom::try_current_platform,
-    modulate::{VARIETY_PENALTY, VARIETY_WINDOW_MS, within_ms},
+    modulate::{VARIETY_PENALTY, VARIETY_WINDOW_MS, sleep_action_factor, within_ms},
     obstacle,
     spec::AmbientPolicy,
     state::{ActionPayload, PlanStep, StepFail, WalkPurpose},
@@ -16,6 +18,21 @@ const WANDER_RETRY_MIN_MS: u64 = 4000;
 const WANDER_RETRY_MAX_MS: u64 = 12_000;
 /// 刚完成睡觉/进食/落地后的理毛加权窗口（毫秒）。
 const GROOM_BOOST_WINDOW_MS: u64 = 60_000;
+
+/// 当前台非全屏焦点处于阅读或影音类目时返回 `true`。
+pub(super) fn is_passive_focus(ctx: &Context) -> bool {
+    let cat = ctx.perception.focus.as_ref().map(|f| f.category);
+    !ctx.perception.has_fullscreen() && matches!(cat, Some(Category::Reading | Category::Media))
+}
+
+/// 非全屏阅读/影音场景下对 `Walk`/`Jump` 的自主权重因子；其余动作与类目恒为 `1.0`。
+pub(super) fn focus_ambient_factor(ctx: &Context, action: AmbientAction) -> f32 {
+    match (is_passive_focus(ctx), action) {
+        (true, AmbientAction::Walk) => 0.50,
+        (true, AmbientAction::Jump) => 0.40,
+        _ => 1.0,
+    }
+}
 
 impl BehaviorState {
     /// 在自主日常候选池 `{Walk(Wander), Jump, Groom, Yawn, Idle}` 中按调制权重抽样。
@@ -30,12 +47,8 @@ impl BehaviorState {
         let mut count = 0usize;
         let mut total = 0.0f64;
         let mut push = |behavior: Behavior, score: f32| {
-            let w = if score.is_finite() && score > 0.0 {
-                f64::from(score)
-            } else {
-                0.0
-            };
-            if w > 0.0 && count < candidates.len() {
+            if score.is_finite() && score > 0.0 && count < candidates.len() {
+                let w = f64::from(score);
                 candidates[count] = (behavior, w);
                 count += 1;
                 total += w;
@@ -43,10 +56,11 @@ impl BehaviorState {
         };
 
         let phase = self.day_phase();
-        let cfac = |a: super::super::AmbientAction| {
-            super::super::modulate::sleep_action_factor(a, ctx.needs.fatigue, phase)
-                * super::super::affect_weight_multiplier(ctx.affect, a.behavior())
+        let cfac = |a: AmbientAction| {
+            sleep_action_factor(a, ctx.needs.fatigue, phase)
+                * affect_weight_multiplier(ctx.affect, a.behavior())
         };
+        let ffac = |a: AmbientAction| focus_ambient_factor(ctx, a);
         let variety = |b: Behavior| -> f32 {
             if ctx.use_fixed_action_weights {
                 1.0
@@ -56,12 +70,9 @@ impl BehaviorState {
         };
         let can_dnd_walk = !ctx.do_not_disturb || ctx.dnd_span.is_some();
         if wander_due && !quiet && can_dnd_walk && self.wander != WanderFrequency::Off {
-            push(
-                Behavior::Walk,
-                ctx.action_weights.walk
-                    * variety(Behavior::Walk)
-                    * cfac(super::super::AmbientAction::Walk),
-            );
+            let a = AmbientAction::Walk;
+            let w = ctx.action_weights.walk * variety(Behavior::Walk);
+            push(Behavior::Walk, w * cfac(a) * ffac(a));
         }
         let jump_cands = if !quiet
             && !ctx.do_not_disturb
@@ -75,36 +86,25 @@ impl BehaviorState {
             Vec::new()
         };
         if !jump_cands.is_empty() {
-            push(
-                Behavior::Jump,
-                ctx.action_weights.jump
-                    * variety(Behavior::Jump)
-                    * cfac(super::super::AmbientAction::Jump),
-            );
+            let a = AmbientAction::Jump;
+            let w = ctx.action_weights.jump * variety(Behavior::Jump);
+            push(Behavior::Jump, w * cfac(a) * ffac(a));
         }
         if (!quiet || Behavior::Groom.spec().allow_in_quiet)
             && self.runner.cooldowns.is_action_ready(Behavior::Groom, now)
         {
-            push(
-                Behavior::Groom,
-                ctx.action_weights.groom
-                    * self.groom_weight_factor(now, ctx)
-                    * cfac(super::super::AmbientAction::Groom),
-            );
+            let w = ctx.action_weights.groom * self.groom_weight_factor(now, ctx);
+            push(Behavior::Groom, w * cfac(AmbientAction::Groom));
         }
         if (!quiet || Behavior::Yawn.spec().allow_in_quiet)
             && self.runner.cooldowns.is_action_ready(Behavior::Yawn, now)
         {
-            push(
-                Behavior::Yawn,
-                ctx.action_weights.yawn
-                    * variety(Behavior::Yawn)
-                    * cfac(super::super::AmbientAction::Yawn),
-            );
+            let w = ctx.action_weights.yawn * variety(Behavior::Yawn);
+            push(Behavior::Yawn, w * cfac(AmbientAction::Yawn));
         }
         push(
             Behavior::Idle,
-            ctx.action_weights.idle * cfac(super::super::AmbientAction::Idle),
+            ctx.action_weights.idle * cfac(AmbientAction::Idle),
         );
 
         let chosen = if count == 0 || total <= 0.0 {

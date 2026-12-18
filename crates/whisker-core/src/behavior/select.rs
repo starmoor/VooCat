@@ -2,6 +2,8 @@
 //! 子模块导航：自主候选与睡眠计划 `ambient`。
 
 mod ambient;
+#[cfg(test)]
+mod focus_quiet_tests;
 
 use super::{
     Behavior, BehaviorState, Context, IDLE_MAX_EXTRA_MS, IDLE_MIN_MS, MonoMs, TYPE_MIN_ACTIVE_MS,
@@ -292,6 +294,7 @@ impl BehaviorState {
             return;
         }
         if !quiet
+            && !ambient::is_passive_focus(ctx)
             && self.active_ms >= TYPE_MIN_ACTIVE_MS
             && self.runner.cooldowns.is_action_ready(Behavior::Type, now)
             && idle_expired
