@@ -7,7 +7,7 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 199 | 42683 | `main.rs` |
+| `voocat` | `crates/voocat/src/` | 199 | 42750 | `main.rs` |
 | `whisker-core` | `crates/whisker-core/src/` | 215 | 48199 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 15 | 3041 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 49 | 10175 | `lib.rs` |
@@ -15,11 +15,11 @@
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 97 | 18897 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 67 | 14695 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 15 | 3499 | `main.rs` |
-| **合计** | - | **674** | **144074** | - |
+| **合计** | - | **674** | **144141** | - |
 
 ## 源码索引
 
-### voocat（199 个文件，42683 行）
+### voocat（199 个文件，42750 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -48,8 +48,8 @@
 | `commands/control/tests.rs` | `commands::control` 的离线解析与文本格式化单元测试。 | 206 |
 | `commands/doctor/mod.rs` | 只读脱敏排障快照引擎：汇总版本、实例、设置摘要、大模型配置状态、mod 列表、数量统计与脱敏日志尾部。 | 211 |
 | `commands/doctor/collect.rs` | 只读脱敏排障快照的数据采集辅助：实例、设置、大模型配置、Mod 状态、数量统计与脱敏日志尾部。 | 248 |
-| `commands/doctor/redact.rs` | 排障快照脱敏器：清除 API 密钥、Bearer token、`api_key` 键值对、URL 凭证与用户主目录路径。 | 230 |
-| `commands/doctor/tests.rs` | 排障快照脱敏与环境变量隔离单元测试。 | 207 |
+| `commands/doctor/redact.rs` | 排障快照脱敏器：清除 API 密钥、Bearer token、`api_key` 键值对、URL 凭证与用户主目录路径。 | 240 |
+| `commands/doctor/tests.rs` | 排障快照脱敏与环境变量隔离单元测试。 | 240 |
 | `commands/instance.rs` | `voocat instance list\|start\|stop`：列出已知与运行中的实例、拉起新猫或停止指定实例。 | 96 |
 | `commands/llm.rs` | llm：探活与看配置。chat：跟猫说一句话，回答出现在猫的气泡与日志里。 | 92 |
 | `commands/mod_switch.rs` | mod 的停用、启用与卸载：在 mods 目录里放或拿走记号文件，或安全移除外部 mod 目录，再让运行中的实例重载。 | 327 |
@@ -121,8 +121,8 @@
 | `runtime/brain/token_usage/tests.rs` | token 用量持久化与只读汇总查询单元测试。 | 113 |
 | `runtime/brain/tools.rs` | 猫自带的大模型内置工具清单定义。 | 92 |
 | `runtime/brain/trace.rs` | 大模型发言请求与响应的日志格式化与凭据脱敏辅助。 | 150 |
-| `runtime/brain/trace/redact.rs` | 凭据脱敏与单行日志截断辅助：对密钥、Bearer/Basic 头、URL userinfo 与独立令牌先脱敏再按字边界截断。 | 301 |
-| `runtime/brain/trace/tests.rs` | 大模型日志格式化与凭据脱敏单元测试。 | 96 |
+| `runtime/brain/trace/redact.rs` | 凭据脱敏与单行日志截断辅助：对密钥、Bearer/Basic 头、URL userinfo 与独立令牌先脱敏再按字边界截断。 | 298 |
+| `runtime/brain/trace/tests.rs` | 大模型日志格式化与凭据脱敏单元测试。 | 123 |
 | `runtime/brain/worker.rs` | 大脑双泳道后台工作线程（聊天与反应）启动、存活守卫与测试用离线假实现。 | 226 |
 | `runtime/context.rs` | 提示词：把猫的身份、现状与刚发生的事整理成给大模型的话。只做文字，不发请求。 | 352 |
 | `runtime/context/tests.rs` | 提示词拼装、人设读取与窗口标题隐私边界单元测试。 | 171 |
@@ -453,7 +453,7 @@
 
 | 文件 | 职责 | 行数 |
 |---|---|---:|
-| `lib.rs` | 大模型接入：OpenAI 兼容的 chat/completions，流式，带工具调用。预设 DeepSeek 与 GLM 两家。 | 14 |
+| `lib.rs` | 大模型接入：支持 OpenAI 兼容与 Anthropic Messages 协议，流式，带工具调用；预设 DeepSeek 与 GLM 两家。 | 14 |
 | `client.rs` | HTTP 客户端：发请求，读流，把增量交给回调。阻塞式，放在工作线程上跑。 | 277 |
 | `client/anthropic.rs` | Anthropic Messages API 适配：把通用消息/工具定义转成 `/v1/messages` 请求体，流式与非流式解析见 `stream`。 | 141 |
 | `client/anthropic/stream.rs` | Anthropic Messages SSE 流式与非流式 JSON 响应解析及用量合并辅助。 | 283 |
