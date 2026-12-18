@@ -60,6 +60,7 @@ fn label_of(cmd: &DebugCliCommand) -> &'static str {
     match cmd {
         DebugCliCommand::Doctor => "doctor",
         DebugCliCommand::UsageSummary => "usage --summary",
+        DebugCliCommand::UsageTokens => "usage --tokens",
         DebugCliCommand::DumpTerrain => "dump-terrain",
         DebugCliCommand::DumpTerrainSvg => "dump-terrain --svg",
         DebugCliCommand::SimSay { .. } => "sim-say",
@@ -81,6 +82,7 @@ pub(super) fn build_cli_args(
     match cmd {
         DebugCliCommand::Doctor => Ok(vec!["doctor".into(), "--id".into(), current_id.into()]),
         DebugCliCommand::UsageSummary => Ok(vec!["usage".into(), "--summary".into()]),
+        DebugCliCommand::UsageTokens => Ok(vec!["usage".into(), "--tokens".into()]),
         DebugCliCommand::InstanceStart { id } => {
             let trimmed = id.trim();
             if trimmed.is_empty() {
