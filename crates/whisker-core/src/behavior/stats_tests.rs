@@ -208,6 +208,7 @@ fn long_run_active_micro_distribution_no_starvation_or_spam() {
         MicroId::TailGlance,
         MicroId::HeadTilt,
         MicroId::SlowBlink,
+        MicroId::PawShake,
     ] {
         let count = snap.micro_count(id);
         assert!(
@@ -229,13 +230,14 @@ fn long_run_active_micro_distribution_no_starvation_or_spam() {
 }
 
 #[test]
-fn micro_all_includes_slow_blink_with_roundtrip_and_affect_bounds() {
-    assert_eq!(MicroId::ALL.len(), 12);
+fn micro_all_includes_slow_blink_and_paw_shake_with_roundtrip() {
+    assert_eq!(MicroId::ALL.len(), 13);
     for (idx, id) in MicroId::ALL.iter().enumerate() {
         assert_eq!(id.index(), idx);
         assert_eq!(MicroId::parse(id.as_str()), Some(*id));
     }
     assert!(MicroId::ALL.contains(&MicroId::SlowBlink));
+    assert!(MicroId::ALL.contains(&MicroId::PawShake));
 
     let happy = Affect {
         joy: 0.8,
@@ -247,8 +249,110 @@ fn micro_all_includes_slow_blink_with_roundtrip_and_affect_bounds() {
         fear: 1.0,
         anger: 1.0,
     };
-    let f_happy = modulate::micro_affect_factor(happy, MicroId::SlowBlink);
-    let f_tense = modulate::micro_affect_factor(tense, MicroId::SlowBlink);
-    assert!(f_happy > 1.0 && f_happy <= 2.0);
-    assert!((0.35..1.0).contains(&f_tense));
+    for id in [MicroId::SlowBlink, MicroId::PawShake] {
+        let f_happy = modulate::micro_affect_factor(happy, id);
+        let f_tense = modulate::micro_affect_factor(tense, id);
+        assert!(f_happy > 1.0 && f_happy <= 2.0, "{id:?} happy={f_happy}");
+        assert!((0.35..1.0).contains(&f_tense), "{id:?} tense={f_tense}");
+    }
+}
+
+#[test]
+fn paw_shake_parse_spec_hosts_quiet_and_affect() {
+    use super::{
+        micro::{BlendMode, MICRO_COUNT, MicroContext, MicroGroup, MicroRunner},
+        spec::{AmbientPolicy, ChannelMask},
+        state::CooldownBook,
+    };
+
+    assert_eq!(MICRO_COUNT, 13);
+    assert_eq!(MicroId::ALL[12], MicroId::PawShake);
+    assert_eq!(MicroId::PawShake.index(), 12);
+    assert_eq!(MicroId::PawShake.as_str(), "paw_shake");
+    assert_eq!(MicroId::parse("paw_shake"), Some(MicroId::PawShake));
+    assert_eq!(MicroId::parse("paw-shake"), Some(MicroId::PawShake));
+    assert_eq!(MicroId::parse(" PAW_SHAKE "), Some(MicroId::PawShake));
+
+    let spec = MicroId::PawShake.spec();
+    assert_eq!(spec.group, MicroGroup::Detail);
+    assert_eq!(spec.blend, BlendMode::Additive);
+    assert!(spec.speech.is_none() && spec.allow_in_quiet);
+    assert_eq!(spec.min_host_elapsed_ms, 1500);
+    assert_eq!(spec.cooldown_ms, 15_000);
+    assert!((spec.base_rate_per_sec - 0.04).abs() < 1e-6);
+    assert_eq!(
+        (
+            spec.envelope.attack_ms,
+            spec.envelope.hold_ms,
+            spec.envelope.release_ms
+        ),
+        (100, 420, 160)
+    );
+    assert_eq!(
+        spec.channels,
+        ChannelMask::PAWS
+            .union(ChannelMask::HEAD)
+            .union(ChannelMask::BODY)
+    );
+    for h in [Behavior::Idle, Behavior::Watch, Behavior::Groom] {
+        assert!(spec.hosts.contains(h));
+    }
+    for h in [Behavior::Walk, Behavior::Sleep, Behavior::Held] {
+        assert!(!spec.hosts.contains(h));
+    }
+
+    let mut runner = MicroRunner::new(41);
+    let mut cds = CooldownBook::new();
+    let p = Personality::default();
+    let n = Needs::default();
+    let mut fires = 0u32;
+    let mut now = 0u64;
+    while now < 300_000 {
+        now += 100;
+        let ctx = MicroContext {
+            host: Behavior::Idle,
+            host_elapsed_ms: now + 5_000,
+            now: MonoMs(now),
+            dt_ms: 100,
+            policy: AmbientPolicy::Quiet,
+            personality: &p,
+            needs: &n,
+            age_months: 12.0,
+            activity: 0.0,
+            recent_pet_60s: false,
+            near_window_ledge: false,
+            affect: Affect::default(),
+        };
+        if runner.tick(&ctx, &mut cds).triggered_detail == Some(MicroId::PawShake) {
+            fires += 1;
+        }
+    }
+    assert!(fires >= 1, "安静模式下 PawShake 应允许正常触发");
+
+    let calm = modulate::micro_affect_factor(Affect::default(), MicroId::PawShake);
+    let joy = modulate::micro_affect_factor(
+        Affect {
+            joy: 0.9,
+            ..Affect::default()
+        },
+        MicroId::PawShake,
+    );
+    let fear = modulate::micro_affect_factor(
+        Affect {
+            fear: 0.8,
+            ..Affect::default()
+        },
+        MicroId::PawShake,
+    );
+    let anger = modulate::micro_affect_factor(
+        Affect {
+            anger: 0.8,
+            ..Affect::default()
+        },
+        MicroId::PawShake,
+    );
+    assert_eq!(calm, 1.0);
+    assert!(joy > 1.0 && joy <= 2.0, "joy={joy}");
+    assert!((0.35..1.0).contains(&fear), "fear={fear}");
+    assert!((0.35..1.0).contains(&anger), "anger={anger}");
 }

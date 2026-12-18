@@ -282,8 +282,8 @@ fn slow_blink_parse_spec_envelope_and_pose_stay_smooth_and_bounded() {
         spec::ChannelMask,
     };
 
-    assert_eq!(MICRO_COUNT, 12);
-    assert_eq!(MicroId::ALL.len(), 12);
+    assert_eq!(MICRO_COUNT, 13);
+    assert_eq!(MicroId::ALL.len(), 13);
     assert_eq!(MicroId::ALL[11], MicroId::SlowBlink);
     assert_eq!(MicroId::SlowBlink.index(), 11);
     assert_eq!(MicroId::SlowBlink.as_str(), "slow_blink");
@@ -436,4 +436,61 @@ fn slow_blink_allowed_in_quiet_and_modulated_by_affect() {
     assert!(joy > 1.0 && joy <= 2.0, "joy={joy}");
     assert!((0.35..1.0).contains(&fear), "fear={fear}");
     assert!((0.35..1.0).contains(&anger), "anger={anger}");
+}
+
+#[test]
+fn paw_shake_envelope_and_oscillation_stay_bounded() {
+    let total = MicroId::PawShake.spec().envelope.total_ms();
+    for variant in 0..4u8 {
+        let paw = (variant & 1) as usize;
+        let other = 1 - paw;
+        let base = Pose::default();
+        let mut peak_lift = 0.0f32;
+        let (mut min_dx, mut max_dx) = (f32::INFINITY, f32::NEG_INFINITY);
+        for elapsed_ms in (0..=total).step_by(20).chain([u64::MAX]) {
+            let mut pose = base;
+            let active = ActiveMicro {
+                id: MicroId::PawShake,
+                elapsed_ms,
+                variant,
+            };
+            apply_micro(active, &mut pose);
+            let finite = pose.paw_lift[paw].is_finite()
+                && pose.leg_lift[paw].is_finite()
+                && pose.leg_dx[paw].is_finite()
+                && pose.head_tilt.is_finite()
+                && pose.body_tilt.is_finite();
+            assert!(finite && (0.0..=1.0).contains(&pose.paw_spread));
+            assert!(pose.paw_lift[paw] >= base.paw_lift[paw]);
+            assert!(pose.leg_lift[paw] >= base.leg_lift[paw]);
+            assert_eq!(pose.paw_lift[other], base.paw_lift[other]);
+            assert_eq!(pose.leg_lift[other], base.leg_lift[other]);
+            assert_eq!(pose.leg_lift[2..], base.leg_lift[2..]);
+            assert_eq!(pose.ear_l, base.ear_l);
+            assert_eq!(pose.ear_r, base.ear_r);
+            if elapsed_ms == 0 || elapsed_ms >= total {
+                assert_eq!(pose.paw_lift[paw], base.paw_lift[paw]);
+                assert_eq!(pose.leg_dx[paw], base.leg_dx[paw]);
+            } else if (100..520).contains(&elapsed_ms) {
+                peak_lift = peak_lift.max(pose.paw_lift[paw] - base.paw_lift[paw]);
+                let dx = pose.leg_dx[paw] - base.leg_dx[paw];
+                min_dx = min_dx.min(dx);
+                max_dx = max_dx.max(dx);
+            }
+        }
+        assert!(peak_lift > 8.5 && peak_lift <= 11.0);
+        assert!(min_dx < 1.5 && max_dx > 5.0);
+    }
+
+    let mut nan_pose = Pose {
+        paw_spread: f32::NAN,
+        ..Pose::default()
+    };
+    let active = ActiveMicro {
+        id: MicroId::PawShake,
+        elapsed_ms: 200,
+        variant: 0,
+    };
+    apply_micro(active, &mut nan_pose);
+    assert!(nan_pose.paw_spread.is_finite());
 }

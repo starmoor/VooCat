@@ -55,6 +55,7 @@ pub const VALID_MICRO_IDS: &[&str] = &[
     "ledge_dangle",
     "head_tilt",
     "slow_blink",
+    "paw_shake",
 ];
 
 /// 校验并归一化微动作名（兼容大小写与连字符）。
@@ -101,7 +102,7 @@ mod tests {
 
     #[test]
     fn valid_micro_ids_includes_slow_blink_and_normalizes_all() {
-        assert_eq!(VALID_MICRO_IDS.len(), 12);
+        assert_eq!(VALID_MICRO_IDS.len(), 13);
         let unique: HashSet<&str> = VALID_MICRO_IDS.iter().copied().collect();
         assert_eq!(
             unique.len(),
@@ -109,6 +110,7 @@ mod tests {
             "微动作白名单存在重复项"
         );
         assert!(VALID_MICRO_IDS.contains(&"slow_blink"));
+        assert!(VALID_MICRO_IDS.contains(&"paw_shake"));
         for &id in VALID_MICRO_IDS {
             assert_eq!(normalize_micro_id(id), Some(id));
             let hyphen = id.replace('_', "-").to_ascii_uppercase();
@@ -117,6 +119,9 @@ mod tests {
         assert_eq!(normalize_micro_id("slow_blink"), Some("slow_blink"));
         assert_eq!(normalize_micro_id("slow-blink"), Some("slow_blink"));
         assert_eq!(normalize_micro_id(" SLOW_BLINK "), Some("slow_blink"));
+        assert_eq!(normalize_micro_id("paw_shake"), Some("paw_shake"));
+        assert_eq!(normalize_micro_id("paw-shake"), Some("paw_shake"));
+        assert_eq!(normalize_micro_id(" PAW_SHAKE "), Some("paw_shake"));
         assert_eq!(normalize_micro_id("unknown_micro"), None);
     }
 }
