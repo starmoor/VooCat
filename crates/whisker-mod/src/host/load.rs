@@ -117,6 +117,25 @@ impl ModHost {
         me.load_one(&real)?;
         let module = &me.mods[0];
         let registration = module.registration.borrow();
+        let sprites: Vec<Json> = module
+            .sprites
+            .as_ref()
+            .map(|spec| {
+                spec.strips
+                    .iter()
+                    .map(|(key, strip)| {
+                        json!({
+                            "key": key,
+                            "file": strip.file,
+                            "frames": strip.frames,
+                            "fps": strip.fps,
+                            "anchor_x": strip.anchor_x,
+                            "anchor_y": strip.anchor_y,
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         Ok(json!({
             "id": module.manifest.id,
             "name": module.manifest.name,
@@ -127,6 +146,7 @@ impl ModHost {
             "permissions": module.manifest.permissions,
             "budget": module.manifest.budget.clamped(),
             "pools": me.pools.reason_count(),
+            "sprites": sprites,
             "tools": registration
                 .tools
                 .iter()
@@ -311,7 +331,7 @@ impl ModHost {
             let Some(prep) = prepared_by_id.remove(&id) else {
                 continue;
             };
-            match self.load_prepared(prep) {
+            match self.load_prepared(prep, true) {
                 Ok(loaded_id) => reports.push(ModReport {
                     id: loaded_id,
                     ok: true,
@@ -327,14 +347,14 @@ impl ModHost {
         reports
     }
 
-    /// 装盘上的一个 mod。`voocat mod check` 与装载都走它。
+    /// 只读装盘上的一个 mod（供 `voocat mod check` 使用，KV 仅走内存避免污染上级目录）。
     fn load_one(&mut self, dir: &Path) -> Result<String, String> {
         let prep = prepare_source(Source::Disk(dir.to_path_buf()), 0)?;
-        self.load_prepared(prep)
+        self.load_prepared(prep, false)
     }
 
     /// 装一个已解析清单的 mod。盘上的从目录读可选 `pools.toml`、`sprites.toml` 与入口脚本；内置的从内存读。
-    fn load_prepared(&mut self, prep: PreparedSource) -> Result<String, String> {
+    fn load_prepared(&mut self, prep: PreparedSource, persist_kv: bool) -> Result<String, String> {
         let manifest = prep.manifest;
         let (entry, entry_name, asset_dir, mod_pools, mod_sprites) = match &prep.source {
             Source::Bundled(bundled) => (
@@ -383,7 +403,7 @@ impl ModHost {
                 ))
             }),
         };
-        let kv = if matches!(prep.source, Source::Bundled(_)) {
+        let kv = if !persist_kv || matches!(prep.source, Source::Bundled(_)) {
             crate::kv::KvStore::in_memory()
         } else {
             crate::kv::KvStore::open(Some(&self.root), &manifest.id)

@@ -307,5 +307,28 @@ fn all_official_example_mods_load_check_and_match_schema() {
         let info = ModHost::check(&dir)
             .unwrap_or_else(|e| panic!("示例 mod {id} ModHost::check 失败：{e}"));
         assert_eq!(info["id"], Value::String(id.clone()));
+        let sprites = info["sprites"]
+            .as_array()
+            .unwrap_or_else(|| panic!("示例 mod {id} 缺少 sprites 数组：{info}"));
+        if id == "pixel-cat-v2" {
+            let idle = sprites
+                .iter()
+                .find(|item| item["key"] == "idle")
+                .unwrap_or_else(|| panic!("pixel-cat-v2 的 sprites 缺少 idle：{sprites:?}"));
+            assert_eq!(idle["file"], "assets/idle.png");
+            assert_eq!(idle["frames"], 2);
+            assert_eq!(idle["fps"], 4);
+            assert_eq!(idle["anchor_x"], 0);
+            assert_eq!(idle["anchor_y"], 0);
+        } else if id == "cozy-lines-v2" {
+            assert!(
+                sprites.is_empty(),
+                "cozy-lines-v2 不应含 sprites：{sprites:?}"
+            );
+            assert!(
+                info["pools"].as_u64().unwrap_or(0) > 0,
+                "cozy-lines-v2 的 pools 应大于 0：{info}"
+            );
+        }
     }
 }

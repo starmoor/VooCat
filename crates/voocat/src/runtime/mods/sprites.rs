@@ -19,24 +19,8 @@ pub(super) fn load_sprite_pack(host: &ModHost) -> (Option<(String, SpritePack)>,
                     continue;
                 }
             };
-            let Some(strip_width) = png_ihdr_width(&bytes) else {
-                warnings.push(format!(
-                    "mod {mod_id} 的序列帧 {behavior_key}（{}）PNG 头不完整，已跳过",
-                    strip_spec.file
-                ));
-                continue;
-            };
-            if strip_width == 0 || strip_width % strip_spec.frames != 0 {
-                warnings.push(format!(
-                    "mod {mod_id} 的序列帧 {behavior_key}（{}）宽度 {strip_width} 不能被 frames={} 整除，已跳过",
-                    strip_spec.file, strip_spec.frames
-                ));
-                continue;
-            }
-            let frame_width = strip_width / strip_spec.frames;
-            match SpriteStrip::from_png_bytes(
+            match SpriteStrip::from_png_strip(
                 &bytes,
-                frame_width,
                 strip_spec.frames,
                 (strip_spec.anchor_x, strip_spec.anchor_y),
             ) {
@@ -52,16 +36,6 @@ pub(super) fn load_sprite_pack(host: &ModHost) -> (Option<(String, SpritePack)>,
         }
     }
     (None, warnings)
-}
-
-/// 从标准 PNG IHDR 块（字节 12..20）读取图像宽度。
-fn png_ihdr_width(bytes: &[u8]) -> Option<u32> {
-    if bytes.len() < 24 || &bytes[12..16] != b"IHDR" {
-        return None;
-    }
-    Some(u32::from_be_bytes([
-        bytes[16], bytes[17], bytes[18], bytes[19],
-    ]))
 }
 
 #[cfg(test)]

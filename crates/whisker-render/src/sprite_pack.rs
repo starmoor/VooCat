@@ -18,6 +18,10 @@ pub const MAX_SPRITE_FPS: u32 = 60;
 pub const DEFAULT_SPRITE_LOGICAL_SIZE: f32 = 128.0;
 /// 判定为像素风/小尺寸精灵图的边长阈值；放大倍率 `>= 2` 时取整数倍避免像素格不均。
 const PIXEL_ART_SNAP_MAX_DIM: u32 = 64;
+/// 标准 8 字节 PNG 文件头魔数。
+const PNG_MAGIC: [u8; 8] = [137, 80, 78, 71, 13, 10, 26, 10];
+/// 读取 PNG 魔数与 IHDR 宽高所需的最小前缀字节数（8 魔数 + 4 长度 + 4 类型 + 8 宽高）。
+const PNG_IHDR_MIN_BYTES: usize = 24;
 
 /// 将 `fps` 规范化到 `1..=MAX_SPRITE_FPS`（`0` 回退至 `DEFAULT_SPRITE_FPS`）。
 pub fn normalize_fps(fps: u32) -> u32 {
@@ -149,16 +153,14 @@ impl SpriteStrip {
         })
     }
 
-    /// 从 PNG 字节流解码横向序列帧条带（复用 `tiny-skia` 预乘解码，零新增依赖）。
+    /// 从 PNG 字节流解码横向序列帧条带（解码前先做 IHDR 尺寸预检防解压炸弹，复用 `tiny-skia` 预乘解码，零新增依赖）。
     pub fn from_png_bytes(
         png_bytes: &[u8],
         frame_width: u32,
         frame_count: u32,
         anchor: (i32, i32),
     ) -> Result<Self, SpriteError> {
-        if png_bytes.is_empty() {
-            return Err(SpriteError::new("PNG 数据为空"));
-        }
+        parse_png_ihdr_dims(png_bytes)?;
         let pixmap = tiny_skia::Pixmap::decode_png(png_bytes)
             .map_err(|e| SpriteError::new(format!("PNG 解码失败：{e}")))?;
         Self::from_horizontal_rgba(
@@ -169,6 +171,26 @@ impl SpriteStrip {
             anchor,
             pixmap.data(),
         )
+    }
+
+    /// 从 PNG 字节流按帧数自动切分横向序列帧条带（先验帧数与 IHDR 尺寸/整除性，再复用 `from_png_bytes` 解码）。
+    pub fn from_png_strip(
+        png_bytes: &[u8],
+        frame_count: u32,
+        anchor: (i32, i32),
+    ) -> Result<Self, SpriteError> {
+        if frame_count == 0 || frame_count > MAX_FRAMES_PER_STRIP {
+            return Err(SpriteError::new(format!(
+                "序列帧参数非法：frame_count={frame_count}（允许 1..={MAX_FRAMES_PER_STRIP}）"
+            )));
+        }
+        let (width, _) = parse_png_ihdr_dims(png_bytes)?;
+        if width % frame_count != 0 {
+            return Err(SpriteError::new(format!(
+                "条带宽度 {width} 不能被 frames={frame_count} 整除"
+            )));
+        }
+        Self::from_png_bytes(png_bytes, width / frame_count, frame_count, anchor)
     }
 
     /// 设置播放帧率（自动规范化至 `1..=MAX_SPRITE_FPS`）。
@@ -391,6 +413,28 @@ impl SpritePack {
         }
         true
     }
+}
+
+/// 预检 PNG 魔数与首块 `IHDR` 宽高，并在解码前通过 `checked_rgba_bytes` 拦截解压内存炸弹。
+fn parse_png_ihdr_dims(png_bytes: &[u8]) -> Result<(u32, u32), SpriteError> {
+    if png_bytes.is_empty() {
+        return Err(SpriteError::new("PNG 数据为空"));
+    }
+    let magic_len = png_bytes.len().min(PNG_MAGIC.len());
+    if png_bytes[..magic_len] != PNG_MAGIC[..magic_len] {
+        return Err(SpriteError::new("不是合法 PNG（文件头魔数不匹配）"));
+    }
+    if png_bytes.len() < PNG_IHDR_MIN_BYTES {
+        return Err(SpriteError::new("PNG 头不完整（不足 24 字节）"));
+    }
+    let chunk_len = u32::from_be_bytes([png_bytes[8], png_bytes[9], png_bytes[10], png_bytes[11]]);
+    if chunk_len != 13 || &png_bytes[12..16] != b"IHDR" {
+        return Err(SpriteError::new("PNG 首块不是合法 IHDR 块"));
+    }
+    let width = u32::from_be_bytes([png_bytes[16], png_bytes[17], png_bytes[18], png_bytes[19]]);
+    let height = u32::from_be_bytes([png_bytes[20], png_bytes[21], png_bytes[22], png_bytes[23]]);
+    checked_rgba_bytes(width, height)?;
+    Ok((width, height))
 }
 
 fn checked_rgba_bytes(width: u32, height: u32) -> Result<usize, SpriteError> {
