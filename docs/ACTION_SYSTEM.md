@@ -44,7 +44,7 @@ R9b、R9c 与 R9d 窗后探头/穿行已落地，动作系统已收敛为五层�
 |---|---|---|
 | 远端/路过光标 | 超出 220 逻辑 px 或停留不足 1200ms 时只由 `Gaze` 动眼，不转身、不涨追逐兴趣 | 已有 |
 | 近端停留互动 | 220 逻辑 px 内、越过 36px 中心死区、停留满 1200ms 后错峰转身（1500ms 冷却）；快速晃动（> 140 逻辑 px/s）涨兴趣 → `Watch` → `ChaseCursor` → `Pounce` | 已有 |
-| 扑空/扑后收尾 | `Pounce` 结束清零兴趣与停留，避免立刻二次追逐；后续可区分靠近命中与扑空歪头 | 已有 / 规划 |
+| 扑空/扑后收尾 | `Pounce` 结束清零兴趣与停留，避免立刻二次追逐；按落点窗口中心到光标距离与 `POUNCE_HIT_RADIUS * scale`（96 逻辑 px）区分命中（清除 `last_embarrassed_at`）与扑空（记录尴尬时间戳，返回 `Idle` 且非密码框/非全屏时触发 `HeadTilt` 歪头反馈） | 已落地（`R69`，待 Windows 真机复测） |
 | 拎颈拖拽 `Held` | 左键拖动进入一等主行为 `Held`：后颈悬空、四肢微蜷、随窗口加速度轻晃；不渲染人手；允许打断任意日常态（含 `Sleep`） | R9b |
 | 被拎过程插曲 | 拎起 0.6s+ 偶发 `scruff_struggle`（抓挠蹬腿扭身）；0.8s+ 偶发 `held_curl`（乖乖缩团）；受开心/疲劳/性格调制 | R9b |
 | 剧烈甩动反应 | 拖拽加速度持续超阈值时提高挣扎权重、触发短暂炸毛/晕眩微动作并注入恐惧脉冲（`ShakeTracker` / `step_drag_shake` 复用 `BehaviorState::trigger_dizzy` 与 12s 冷却，`world/tick.rs` 在计算 `raw_pose` 前结算加速度并挂接 `AffectChannel::Fear`） | 已落地（`c059913`，合入 `62a7a2e`，待 Windows 真机复测） |
