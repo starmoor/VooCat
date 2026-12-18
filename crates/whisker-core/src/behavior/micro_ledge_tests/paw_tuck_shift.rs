@@ -8,7 +8,7 @@ use super::*;
 fn paw_tuck_shift_parse_spec_quiet_affect_and_pose() {
     assert_eq!(
         (MICRO_COUNT, MicroId::ALL[23], MicroId::PawTuckShift.index()),
-        (24, MicroId::PawTuckShift, 23)
+        (25, MicroId::PawTuckShift, 23)
     );
     assert_eq!(MicroId::PawTuckShift.as_str(), "paw_tuck_shift");
     for raw in ["paw_tuck_shift", "paw-tuck-shift", " PAW_TUCK_SHIFT "] {

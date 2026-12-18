@@ -272,3 +272,21 @@ pub(super) const PAW_TUCK_SHIFT: MicroSpec = MicroSpec {
     speech: None,
     allow_in_quiet: true,
 };
+
+pub(super) const CHIN_STRETCH: MicroSpec = MicroSpec {
+    id: MicroId::ChinStretch,
+    group: MicroGroup::Detail,
+    hosts: BehaviorMask::of(Behavior::Idle).union(BehaviorMask::of(Behavior::Watch)),
+    min_host_elapsed_ms: 1500,
+    channels: ChannelMask::HEAD.union(ChannelMask::BODY),
+    base_rate_per_sec: 0.04,
+    cooldown_ms: 18_000,
+    envelope: Envelope {
+        attack_ms: 240,
+        hold_ms: 680,
+        release_ms: 280,
+    },
+    blend: BlendMode::Additive,
+    speech: None,
+    allow_in_quiet: true,
+};
