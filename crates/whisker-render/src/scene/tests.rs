@@ -356,3 +356,75 @@ fn three_bubble_kinds_report_hit_rects_inside_scene() {
     let btn = long_ack.bubble_actions[0].rect;
     assert!(lr.contains_rect(btn) && btn.bottom() <= SCENE_SIZE.1);
 }
+
+#[test]
+fn ack_bubble_with_snooze_reports_both_hit_rects_inside_scene() {
+    let Ok(font) = Font::load_system() else {
+        return;
+    };
+    let rig = RigPose::from_pose(&Pose::default());
+    let look = Look::orange();
+
+    // 未携带 snooze_label 时，render_rig_with_speech 与旧接口 100% 像素一致且仅返回 Ack 命中区。
+    let single_via_kind = render_rig_with_bubble_kind(
+        &rig,
+        &look,
+        Some("到点喝水啦"),
+        BubbleKind::AckRequired,
+        Some(&font),
+        1.0,
+    )
+    .unwrap();
+    let single_via_speech = render_rig_with_speech(
+        &rig,
+        &look,
+        Some(SpeechBubble::new("到点喝水啦", BubbleKind::AckRequired)),
+        None,
+        Some(&font),
+        1.0,
+        &[],
+    )
+    .unwrap();
+    assert_eq!(single_via_kind.frame.rgba, single_via_speech.frame.rgba);
+    assert_eq!(single_via_speech.bubble_actions.len(), 1);
+    assert_eq!(
+        single_via_speech.bubble_actions[0].action,
+        bubble::BubbleAction::Ack
+    );
+
+    // 携带 snooze_label 时，scene 同时透传 Ack 与 Snooze 两个不重叠命中区且落在画布内。
+    let dual = render_rig_with_speech(
+        &rig,
+        &look,
+        Some(SpeechBubble::new("到点喝水啦", BubbleKind::AckRequired).with_snooze("稍后10分")),
+        None,
+        Some(&font),
+        1.0,
+        &[],
+    )
+    .unwrap();
+    assert_ne!(dual.frame.rgba, single_via_speech.frame.rgba);
+    let br = dual.bubble_rect.unwrap();
+    assert!(
+        br.x >= 0.0 && br.right() <= SCENE_SIZE.0 && br.y >= 0.0 && br.bottom() <= SCENE_SIZE.1
+    );
+    assert_eq!(dual.bubble_actions.len(), 2);
+    let ack = dual
+        .bubble_actions
+        .iter()
+        .find(|hit| hit.action == bubble::BubbleAction::Ack)
+        .expect("应包含 Ack 按钮");
+    let snooze = dual
+        .bubble_actions
+        .iter()
+        .find(|hit| hit.action == bubble::BubbleAction::Snooze)
+        .expect("应包含 Snooze 按钮");
+    assert!(br.contains_rect(ack.rect));
+    assert!(br.contains_rect(snooze.rect));
+    assert!(ack.rect.bottom() <= SCENE_SIZE.1 && snooze.rect.bottom() <= SCENE_SIZE.1);
+    let disjoint = ack.rect.right() <= snooze.rect.x
+        || snooze.rect.right() <= ack.rect.x
+        || ack.rect.bottom() <= snooze.rect.y
+        || snooze.rect.bottom() <= ack.rect.y;
+    assert!(disjoint, "Ack 与 Snooze 命中区不应重叠");
+}
