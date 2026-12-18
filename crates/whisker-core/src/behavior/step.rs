@@ -279,17 +279,18 @@ impl BehaviorState {
                     self.update_peer_head(peer_head);
                     self.facing_left = peer_head.x < ctx.window.center().x;
                 }
-                if expired {
-                    self.runner
-                        .cooldowns
-                        .set_peer_cooldown(now, PEER_COOLDOWN_MS);
-                    self.runner
-                        .cooldowns
-                        .mark_action_completed(Behavior::Nuzzle, now);
-                    (none, StepOutcome::Done)
-                } else {
-                    (none, StepOutcome::Continue)
+                let pid = self.runner.active.peer().map(|(id, _)| id);
+                let asleep =
+                    pid.is_some_and(|id| ctx.peers.iter().any(|p| p.id == id && p.sleeping));
+                if asleep || expired {
+                    let cd = &mut self.runner.cooldowns;
+                    cd.set_peer_cooldown(now, PEER_COOLDOWN_MS);
+                    if !asleep {
+                        cd.mark_action_completed(Behavior::Nuzzle, now);
+                    }
+                    return (none, StepOutcome::Done);
                 }
+                (none, StepOutcome::Continue)
             }
         }
     }
@@ -302,6 +303,8 @@ impl BehaviorState {
 
     pub(super) fn find_peer<'a>(&self, ctx: &Context<'a>) -> Option<&'a PeerCat> {
         let (id, _) = self.runner.active.peer()?;
-        ctx.peers.iter().find(|peer| peer.id == id)
+        ctx.peers
+            .iter()
+            .find(|peer| peer.id == id && !peer.sleeping)
     }
 }

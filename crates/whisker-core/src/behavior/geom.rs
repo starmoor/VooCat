@@ -66,7 +66,9 @@ pub(super) fn nearest_peer<'a>(ctx: &Context<'a>) -> Option<&'a PeerCat> {
     let me = ctx.window.center();
     ctx.peers
         .iter()
-        .filter(|peer| ctx.work.contains(peer.head) || ctx.work.contains(peer.pos))
+        .filter(|peer| {
+            !peer.sleeping && (ctx.work.contains(peer.head) || ctx.work.contains(peer.pos))
+        })
         .filter_map(|peer| {
             let dist = (peer.head.x as f32 - me.x as f32).hypot(peer.head.y as f32 - me.y as f32);
             (dist <= max_dist).then_some((dist, peer))

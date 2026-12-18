@@ -191,7 +191,10 @@ impl App {
             self.world.pos,
             self.world.head_center(),
             pose.flip,
-            action,
+            super::peers::PresenceStatus {
+                action,
+                sleeping: self.world.behavior() == whisker_core::behavior::Behavior::Sleep,
+            },
             self.clock.unix(),
         ) {
             Ok(()) => self.peer_warned = false,

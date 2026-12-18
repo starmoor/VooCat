@@ -44,6 +44,15 @@ struct PresenceFile {
     updated_ms: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     action: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    sleeping: bool,
+}
+
+/// 在场心跳附带的轻量状态标记（避免 `write_presence` 参数过多）。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct PresenceStatus {
+    pub action: Option<PeerAction>,
+    pub sleeping: bool,
 }
 
 fn encode_action(action: Option<PeerAction>) -> Option<String> {
@@ -73,7 +82,7 @@ pub(super) fn write_presence(
     pos: Point,
     head: Point,
     facing_left: bool,
-    action: Option<PeerAction>,
+    status: PresenceStatus,
     now: UnixMs,
 ) -> io::Result<()> {
     static NEXT_TMP: AtomicU64 = AtomicU64::new(0);
@@ -93,7 +102,8 @@ pub(super) fn write_presence(
         head_y: head.y,
         facing_left,
         updated_ms: now.0,
-        action: encode_action(action),
+        action: encode_action(status.action),
+        sleeping: status.sleeping,
     };
     let bytes = serde_json::to_vec(&record).map_err(io::Error::other)?;
     let target = presence_path(dir, id);
@@ -226,6 +236,7 @@ pub(super) fn read_peers_with_actions(
             pos: Point::new(record.x, record.y),
             head: Point::new(record.head_x, record.head_y),
             facing_left: record.facing_left,
+            sleeping: record.sleeping,
         });
     }
     peers.sort_by(|a, b| a.id.cmp(&b.id));

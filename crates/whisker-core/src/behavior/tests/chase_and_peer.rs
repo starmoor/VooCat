@@ -199,6 +199,7 @@ fn peer_cat_triggers_greet_chase_nuzzle_and_cooldown() {
         pos: Point::new(720, 752),
         head: Point::new(785, 917),
         facing_left: true,
+        sleeping: false,
     };
     world.handle(crate::event::Event::Peers(vec![peer.clone()]));
 

@@ -91,12 +91,15 @@ fn peer_in_range(peer_id: &str, ctx: &Context) -> bool {
     let max_dist = CONTAGION_RANGE * safe_scale(ctx.scale);
     let me = ctx.window.center();
     ctx.peers.iter().any(|peer| {
-        peer.id == peer_id && (ctx.work.contains(peer.head) || ctx.work.contains(peer.pos)) && {
-            let dx = peer.head.x as f32 - me.x as f32;
-            let dy = peer.head.y as f32 - me.y as f32;
-            let dist = dx.hypot(dy);
-            dist.is_finite() && dist <= max_dist
-        }
+        !peer.sleeping
+            && peer.id == peer_id
+            && (ctx.work.contains(peer.head) || ctx.work.contains(peer.pos))
+            && {
+                let dx = peer.head.x as f32 - me.x as f32;
+                let dy = peer.head.y as f32 - me.y as f32;
+                let dist = dx.hypot(dy);
+                dist.is_finite() && dist <= max_dist
+            }
     })
 }
 

@@ -28,6 +28,7 @@ fn make_peer(id: &str, head_x: i32, head_y: i32) -> PeerCat {
         pos: Point::new(head_x - 96, head_y - 160),
         head: Point::new(head_x, head_y),
         facing_left: false,
+        sleeping: false,
     }
 }
 
@@ -239,4 +240,29 @@ fn world_event_peer_action_and_own_export_roundtrip() {
         }
     }
     assert!(saw_yawn, "World 应在 2–5s 窗内触发传染打哈欠并对外导出");
+}
+
+#[test]
+fn sleeping_peer_within_range_does_not_trigger_contagion() {
+    let work = test_work();
+    let win = test_window(400, 752);
+    let mut terrain = TerrainMap::default();
+    terrain.rebuild(0, work, win, 1.0, &[], MonoMs(0));
+    let perception = active_perception();
+    let me = win.center();
+    let mut peer = make_peer("cat-sleep", me.x + 250, me.y);
+    peer.sleeping = true;
+    let peers = [peer];
+    let t0 = MonoMs(10_000);
+
+    for action in [PeerAction::Yawn, PeerAction::Stretch] {
+        let mut state = BehaviorState::new(Point::new(win.x, win.y), 0x5566_7788);
+        state.note_peer_action("cat-sleep", action, t0);
+        let ctx = make_ctx(&perception, &terrain, win, &peers, false);
+        for step in (0..=6_000).step_by(500) {
+            state.tick_contagion(MonoMs(t0.0 + step), &ctx, AmbientPolicy::Normal);
+            assert_eq!(state.contagion_pending(), None);
+            assert_eq!(state.current, Behavior::Idle);
+        }
+    }
 }

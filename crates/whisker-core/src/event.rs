@@ -184,4 +184,6 @@ pub struct PeerCat {
     /// 头部中心在屏幕上的位置，物理像素。
     pub head: Point,
     pub facing_left: bool,
+    /// 同伴猫当前是否正在睡觉（用于伴睡不打扰）。
+    pub sleeping: bool,
 }
