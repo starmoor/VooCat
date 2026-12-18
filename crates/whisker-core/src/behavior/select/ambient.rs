@@ -22,7 +22,7 @@ const GROOM_BOOST_WINDOW_MS: u64 = 60_000;
 /// 当前台非全屏焦点处于阅读或影音类目时返回 `true`。
 pub(super) fn is_passive_focus(ctx: &Context) -> bool {
     let cat = ctx.perception.focus.as_ref().map(|f| f.category);
-    !ctx.perception.has_fullscreen() && matches!(cat, Some(Category::Reading | Category::Media))
+    !ctx.perception.is_quiet() && matches!(cat, Some(Category::Reading | Category::Media))
 }
 
 /// 非全屏阅读/影音场景下对 `Walk`/`Jump` 的自主权重因子；其余动作与类目恒为 `1.0`。
@@ -277,7 +277,7 @@ impl BehaviorState {
     }
 
     pub(in super::super) fn ambient_policy(&self, ctx: &Context) -> AmbientPolicy {
-        if ctx.perception.has_fullscreen() {
+        if ctx.perception.is_quiet() {
             AmbientPolicy::Quiet
         } else {
             AmbientPolicy::Normal

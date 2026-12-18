@@ -260,4 +260,18 @@ impl Perception {
     pub fn has_fullscreen(&self) -> bool {
         self.windows.iter().any(|w| w.fullscreen && !w.minimized)
     }
+
+    /// 是否存在可见、非最小化且处于会议进行中的非系统窗口。
+    pub fn in_meeting(&self) -> bool {
+        self.windows.iter().any(|w| {
+            !w.minimized
+                && w.category != Category::System
+                && crate::apps::is_meeting_window(&w.app, &w.title)
+        })
+    }
+
+    /// 当前是否应进入静默策略（全屏应用覆盖或会议进行中）。
+    pub fn is_quiet(&self) -> bool {
+        self.has_fullscreen() || self.in_meeting()
+    }
 }
