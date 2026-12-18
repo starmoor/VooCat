@@ -61,6 +61,8 @@ impl World {
                     self.stats.apply(action);
                     self.behavior.note_action(action, mono);
                     self.apply_care_reaction(action, mono);
+                } else {
+                    self.apply_greeting_action(&say.reason, mono);
                 }
                 // 手动提醒的文字是主人写的，先照说。别的话内核不带，运行时拿着意图去问 mod 的 speech 钩子，
                 // 配了大模型时再由大模型接话。
@@ -112,6 +114,39 @@ impl World {
         self.sync_external_gaze();
         self.seen = self.signals.len();
         effects
+    }
+
+    /// 问候类说话意图不带照顾动作时附带一次克制的短动作反应（受物理态、全屏、隐私与失撑门控保护）。
+    fn apply_greeting_action(&mut self, reason: &Reason, mono: MonoMs) {
+        if self.onboard.is_some()
+            || self.depart.is_some()
+            || self.cover.is_active()
+            || self.perception.password_focus
+            || self.perception.has_fullscreen()
+            || self.behavior.is_physical()
+            || self.support_lost.is_some()
+        {
+            return;
+        }
+        match reason {
+            Reason::Morning | Reason::Resumed { .. } => {
+                let prev = self.behavior.current;
+                self.perform_behavior(Behavior::Yawn, mono);
+                if self.behavior.current != prev {
+                    self.current_rig = None;
+                }
+            }
+            Reason::Returned { .. } => {
+                if self
+                    .behavior
+                    .force_micro(crate::behavior::MicroId::SlowBlink, None)
+                    .is_ok()
+                {
+                    self.current_rig = None;
+                }
+            }
+            _ => {}
+        }
     }
 
     pub(super) fn handle_menu(&mut self, item: usize, now: MonoMs) -> Vec<Effect> {
