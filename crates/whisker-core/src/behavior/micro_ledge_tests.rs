@@ -1,5 +1,5 @@
 //! 窗边低头观察/测距微动作（`MicroId::LedgeDangle`）与发呆歪头（`HeadTilt`）门控、边距换算与姿态有限性测试。
-//! 子模块导航：慢眨眼与轻甩单爪回归见 `micro_ledge_tests/detail.rs`，背毛轻颤与揣手收爪回归见 `micro_ledge_tests/id39.rs`，探嗅张须回归见 `micro_ledge_tests/whisker.rs`，看鸟咔哒回归见 `micro_ledge_tests/chirp.rs`。
+//! 子模块导航：慢眨眼与轻甩单爪回归见 `micro_ledge_tests/detail.rs`，背毛轻颤与揣手收爪回归见 `micro_ledge_tests/id39.rs`，探嗅张须回归见 `micro_ledge_tests/whisker.rs`，看鸟咔哒回归见 `micro_ledge_tests/chirp.rs`，蹭颊回归见 `micro_ledge_tests/cheek_rub.rs`。
 
 use crate::{
     apps::Category,
@@ -21,6 +21,7 @@ use super::{
     state::CooldownBook,
 };
 
+mod cheek_rub;
 mod chirp;
 mod detail;
 mod id39;

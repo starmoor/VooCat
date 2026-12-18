@@ -1,4 +1,4 @@
-//! 20 个内置过程微动作的静态只读规格表（槽位分组、宿主掩码、通道与触发率）。
+//! 21 个内置过程微动作的静态只读规格表（槽位分组、宿主掩码、通道与触发率）。
 //! 子模块导航：ID-39 扩展的轻细节组微动作规格常量见 `micro_specs/detail.rs`。
 
 use crate::mind::FlavorReason;
@@ -269,6 +269,7 @@ pub(super) const SPECS: [MicroSpec; MICRO_COUNT] = [
     detail::LOAF_TUCK,
     detail::WHISKER_SPLAY,
     detail::CHIRP_CHATTER,
+    detail::CHEEK_RUB,
 ];
 
 const _: () = {
