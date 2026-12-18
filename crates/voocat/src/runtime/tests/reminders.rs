@@ -26,8 +26,33 @@ fn scratch_dir(tag: &str) -> PathBuf {
 
 fn afternoon_offset(unix: UnixMs) -> i32 {
     let (_, local) = local_parts(unix, 0);
-    let want = 15 * 3600;
-    ((want as i64 - i64::from(local.0)).rem_euclid(86_400)) as i32
+    ((15 * 3600i64 - i64::from(local.0)).rem_euclid(86_400)) as i32
+}
+
+fn focus_editor(inst: &mut App, now: UnixMs) {
+    inst.feed(vec![Event::Focus {
+        exe: "code.exe".into(),
+        title: "editor".into(),
+        category: Category::Work,
+        rect: None,
+        pid: 1,
+        now,
+    }])
+    .unwrap();
+}
+
+fn observe_at(inst: &mut App, now: UnixMs, mono: MonoMs, offset_secs: i32) {
+    inst.feed(vec![Event::Observe {
+        now,
+        mono,
+        idle_ms: 0,
+        offset_secs,
+    }])
+    .unwrap();
+}
+
+fn active_id(inst: &App) -> Option<&str> {
+    inst.active_reminder.as_ref().map(|r| r.id.as_str())
 }
 
 #[test]
@@ -58,55 +83,27 @@ fn reminder_queue_via_observe_keeps_r1_until_ack_and_restores_misshown() {
     .unwrap();
     app.reminders_path = path.clone();
     app.reload_reminders().unwrap();
-    app.feed(vec![Event::Focus {
-        exe: "code.exe".into(),
-        title: "editor".into(),
-        category: Category::Work,
-        rect: None,
-        pid: 1,
-        now: t1,
-    }])
-    .unwrap();
-
-    // 经 World::Event::Observe 触发 r1。
+    focus_editor(&mut app, t1);
     let m1 = app.clock.mono();
-    app.feed(vec![Event::Observe {
-        now: t1,
-        mono: m1,
-        idle_ms: 0,
-        offset_secs: offset,
-    }])
-    .unwrap();
+    observe_at(&mut app, t1, m1, offset);
     assert_eq!(
         app.world.speech_bubble(m1),
         Some(("喝水", SpeechKind::AckRequired))
     );
     assert_eq!(app.world.bubble_reminder_id(m1), Some("r1"));
-    assert_eq!(
-        app.active_reminder.as_ref().map(|r| r.id.as_str()),
-        Some("r1")
-    );
+    assert_eq!(active_id(&app), Some("r1"));
     assert!(app.active_reminder.as_ref().unwrap().fired_persisted);
 
     // 60 秒后 r2 经 Event::Observe 触发：World 侧不得覆盖 r1，r2 入队等待。
     app.clock = app.clock.clone().aged(MonoMs(60_000));
     let m2 = app.clock.mono();
-    app.feed(vec![Event::Observe {
-        now: t2,
-        mono: m2,
-        idle_ms: 0,
-        offset_secs: offset,
-    }])
-    .unwrap();
+    observe_at(&mut app, t2, m2, offset);
     assert_eq!(
         app.world.speech_bubble(m2),
         Some(("喝水", SpeechKind::AckRequired))
     );
     assert_eq!(app.world.bubble_reminder_id(m2), Some("r1"));
-    assert_eq!(
-        app.active_reminder.as_ref().map(|r| r.id.as_str()),
-        Some("r1")
-    );
+    assert_eq!(active_id(&app), Some("r1"));
     assert_eq!(app.pending_reminders.len(), 1);
     assert_eq!(app.pending_reminders[0].id, "r2");
     assert!(!app.pending_reminders[0].fired_persisted);
@@ -128,10 +125,7 @@ fn reminder_queue_via_observe_keeps_r1_until_ack_and_restores_misshown() {
 
     // 确认 r1 后仅消费 r1 并自动展示 r2。
     app.feed(vec![Event::BubbleAck]).unwrap();
-    assert_eq!(
-        app.active_reminder.as_ref().map(|r| r.id.as_str()),
-        Some("r2")
-    );
+    assert_eq!(active_id(&app), Some("r2"));
     assert!(app.active_reminder.as_ref().unwrap().fired_persisted);
     assert_eq!(
         app.world.speech_bubble(m2),
@@ -530,4 +524,70 @@ fn non_hub_gating_disables_manual_reminders_until_enabled() {
     if became {
         assert!(app.usage_lock.is_some());
     }
+}
+
+#[test]
+fn snooze_active_reminder_persists_broadcasts_and_defers_across_restart() {
+    let dir = scratch_dir("snooze-core");
+    let path = dir.join("reminders.json");
+    let (mut inst, _rx) = super::app(monitors(), Point::new(0, 0), None);
+    let t1 = inst.clock.unix();
+    let offset = afternoon_offset(t1);
+    let entry = crate::reminders::ReminderEntry::new_once(
+        "r1".into(),
+        "吃药".into(),
+        t1.0,
+        "15:00".into(),
+        false,
+    );
+    crate::reminders::update(&path, |e| {
+        e.push(entry);
+        Ok(())
+    })
+    .unwrap();
+    inst.reminders_path = path.clone();
+    inst.reload_reminders().unwrap();
+    focus_editor(&mut inst, t1);
+    let m1 = inst.clock.mono();
+    observe_at(&mut inst, t1, m1, offset);
+    assert_eq!(active_id(&inst), Some("r1"));
+
+    // 先等首次触发基线落盘完成，再测稍后 10 分钟（清常驻气泡、同步 Mind、写盘、重读并广播）。
+    let wait_bcast = |a: &mut App| {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while a.take_reload_broadcasts() == 0 {
+            a.poll_worker();
+            assert!(Instant::now() < deadline, "等待后台写盘与广播超时");
+            thread::sleep(Duration::from_millis(5));
+        }
+    };
+    wait_bcast(&mut inst);
+    let snooze_until = inst.clock.unix().0 + 600_000;
+    assert!(inst.snooze_active_reminder(600_000));
+    assert!(inst.active_reminder.is_none());
+    assert!(inst.world.speech(m1).is_none());
+    wait_bcast(&mut inst);
+    let saved = crate::reminders::load(&path).unwrap();
+    assert_eq!(saved[0].to.as_deref(), Some("once"));
+    let until = saved[0].snooze_until_ms.expect("应落盘 snooze_until_ms");
+    assert!(until >= snooze_until && until <= snooze_until + 5_000);
+
+    // 同会话内：到期前不重弹，到期后重新弹出。
+    let (mid, due) = (UnixMs(until - 60_000), UnixMs(until));
+    observe_at(&mut inst, mid, MonoMs(m1.0 + 300_000), offset);
+    assert!(inst.active_reminder.is_none());
+    observe_at(&mut inst, due, MonoMs(m1.0 + 600_000), offset);
+    assert_eq!(active_id(&inst), Some("r1"));
+
+    // 跨重启：新实例加载盘上 snooze_until_ms，到期前不提前重弹，到期后再弹出。
+    let (mut restarted, _rx2) = super::app(monitors(), Point::new(0, 0), None);
+    restarted.reminders_path = path.clone();
+    restarted.reload_reminders().unwrap();
+    focus_editor(&mut restarted, mid);
+    let m2 = restarted.clock.mono();
+    observe_at(&mut restarted, mid, m2, offset);
+    assert!(restarted.active_reminder.is_none());
+    observe_at(&mut restarted, due, MonoMs(m2.0 + 300_000), offset);
+    assert_eq!(active_id(&restarted), Some("r1"));
+    let _ = std::fs::remove_dir_all(&dir);
 }

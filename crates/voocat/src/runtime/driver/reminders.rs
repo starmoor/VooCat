@@ -177,8 +177,74 @@ impl App {
         }
     }
 
+    /// 稍后提醒当前活跃提醒：收起常驻气泡、同步 `Mind` 待确认状态并派发后台写盘。
+    pub(in crate::runtime) fn snooze_active_reminder(&mut self, snooze_ms: u64) -> bool {
+        if snooze_ms == 0 {
+            return false;
+        }
+        let Some(active) = self.active_reminder.take() else {
+            return false;
+        };
+        let now_mono = self.clock.mono();
+        let snooze_until_ms = self.clock.unix().0.saturating_add(snooze_ms);
+        if self.world.bubble_reminder_id(now_mono) == Some(active.id.as_str()) {
+            self.world.dismiss_bubble();
+        }
+        self.world.snooze_reminder(&active.id, snooze_until_ms);
+        if let Some(worker) = self.worker.as_ref() {
+            if !worker.snooze_reminder(
+                self.reminders_path.clone(),
+                active.id.clone(),
+                snooze_until_ms,
+            ) {
+                self.logger.warn(
+                    "reminder",
+                    &format!("后台线程不在，提醒 {} 稍后提醒未落盘", active.id),
+                );
+            }
+        } else {
+            self.logger.warn(
+                "reminder",
+                &format!("无后台线程，提醒 {} 稍后提醒未落盘", active.id),
+            );
+        }
+        self.maybe_restore_pending_reminder();
+        true
+    }
+
+    /// 后台稍后提醒落盘完成后的主循环收尾：重读提醒表并广播给其他存活实例。
+    pub(in crate::runtime) fn on_reminder_snoozed(
+        &mut self,
+        id: String,
+        changed: bool,
+        result: Result<(), String>,
+    ) {
+        match result {
+            Ok(()) if changed => match self.reload_reminders() {
+                Ok(()) => {
+                    self.broadcast_reload_reminders();
+                    self.logger
+                        .info("reminder", &format!("提醒 {id} 已稍后提醒并重读提醒表"));
+                }
+                Err(e) => {
+                    self.logger.warn(
+                        "reminder",
+                        &format!("提醒 {id} 稍后提醒已落盘但重读失败：{e}"),
+                    );
+                }
+            },
+            Ok(()) => {}
+            Err(e) => {
+                self.logger
+                    .warn("reminder", &format!("提醒 {id} 稍后提醒落盘失败：{e}"));
+            }
+        }
+    }
+
     /// 异步非阻塞通知其他存活实例重读提醒表（跳过自己，忽略未运行）。
     pub(in crate::runtime) fn broadcast_reload_reminders(&self) {
+        #[cfg(test)]
+        RELOAD_BROADCASTS.with(|c| c.set(c.get() + 1));
         let peers_dir = self.dirs.shared_dir().join("peers");
         let peers: Vec<String> =
             crate::runtime::fresh_peer_ids(&peers_dir, self.clock.unix().0, PEER_STALE_MS)
@@ -198,4 +264,13 @@ impl App {
                 }
             });
     }
+    #[cfg(test)]
+    pub(in crate::runtime) fn take_reload_broadcasts(&self) -> usize {
+        RELOAD_BROADCASTS.with(|c| c.replace(0))
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    static RELOAD_BROADCASTS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }

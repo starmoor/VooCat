@@ -124,3 +124,28 @@ pub(super) fn remove_reminder_file(path: &Path, id: &str) -> Result<bool, String
     })
     .map_err(|e| e.to_string())
 }
+
+/// 在跨进程文件锁内原子写入稍后提醒截止时刻；未找到、已 `once:done` 或时间无效时返回 `false`。
+pub(super) fn snooze_reminder_file(
+    path: &Path,
+    id: &str,
+    snooze_until_ms: u64,
+) -> Result<bool, String> {
+    if snooze_until_ms == 0 {
+        return Ok(false);
+    }
+    crate::reminders::update(path, |entries| {
+        let Some(entry) = entries.iter_mut().find(|e| e.id == id) else {
+            return Ok::<_, io::Error>(false);
+        };
+        if entry.to.as_deref() == Some("once:done") {
+            return Ok(false);
+        }
+        if entry.snooze_until_ms == Some(snooze_until_ms) {
+            return Ok(false);
+        }
+        entry.snooze_until_ms = Some(snooze_until_ms);
+        Ok(true)
+    })
+    .map_err(|e| e.to_string())
+}

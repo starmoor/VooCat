@@ -185,6 +185,20 @@ impl Mind {
         self.mark_daily(id, day);
     }
 
+    /// 同步稍后提醒截止时刻并清理当前会话待确认去重，确保到达新时刻后能在同会话内再次触发。
+    pub fn snooze_reminder(&mut self, id: &str, snooze_until_ms: u64) {
+        if snooze_until_ms == 0 {
+            return;
+        }
+        self.pending_once.retain(|pid| pid != id);
+        self.pending_snooze.retain(|(pid, _)| pid != id);
+        if let Some(r) = self.reminders.iter_mut().find(|r| r.id == id)
+            && !matches!(r.schedule(), ReminderSchedule::Once { done: true, .. })
+        {
+            r.snooze_until_ms = Some(snooze_until_ms);
+        }
+    }
+
     /// 上次说喝水提醒的时刻与今天说没说过早上好。存档时带走，换版本重启这类短暂的离开
     /// 不会一上来就催；离线久了由 `back_from_sleep` 把它清掉。
     pub fn marks(&self) -> (Option<UnixMs>, Option<LocalDay>) {
