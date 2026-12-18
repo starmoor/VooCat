@@ -1,7 +1,6 @@
 //! 设置面板右栏「Mod 管理」卡片：列表展示、启停、重载、安全卸载与 `.zip` 导入（后台线程异步执行）。
 
 use std::{
-    path::Path,
     sync::{Mutex, atomic::Ordering},
     thread,
 };
@@ -12,22 +11,20 @@ use whisker_platform::settings::{
 use whisker_render::ui::controls::ButtonKind;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::Graphics::Gdi::InvalidateRect;
-use windows::Win32::System::Com::{
-    CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoCreateInstance,
-    CoInitializeEx, CoTaskMemFree, CoUninitialize,
-};
 use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
-use windows::Win32::UI::Shell::{
-    FOS_FILEMUSTEXIST, FOS_FORCEFILESYSTEM, FOS_PATHMUSTEXIST, FileOpenDialog, IFileOpenDialog,
-    SIGDN_FILESYSPATH,
-};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetDlgItem, IDYES, MB_DEFBUTTON2, MB_ICONQUESTION, MB_ICONWARNING, MB_OK, MB_YESNO,
     MessageBoxW, PostMessageW, SendMessageW, SetWindowTextW,
 };
-use windows::core::{PCWSTR, w};
+use windows::core::PCWSTR;
 
-use crate::{to_wide, ui::SurfaceRole};
+use crate::{
+    to_wide,
+    ui::{
+        SurfaceRole,
+        file_dialog::{has_extension, pick_open_file},
+    },
+};
 
 use super::super::controls::{Builder, R_MOD_LIST, SS_NOPREFIX_VAL, br};
 use super::super::{
@@ -50,15 +47,6 @@ static LATEST_MOD_RESULT: Mutex<Option<ModJobResult>> = Mutex::new(None);
 pub(in crate::settings_dialog) fn clear_results() {
     if let Ok(mut guard) = LATEST_MOD_RESULT.lock() {
         *guard = None;
-    }
-}
-
-struct ComGuard;
-
-impl Drop for ComGuard {
-    fn drop(&mut self) {
-        // SAFETY: 仅在对应 CoInitializeEx 返回成功时构造，且晚于全部 COM 接口析构。
-        unsafe { CoUninitialize() };
     }
 }
 
@@ -347,44 +335,16 @@ pub(super) unsafe fn handle_uninstall(hwnd: HWND) {
     unsafe { start_action(hwnd, ModAction::Uninstall { id: entry.id }, &busy, None) };
 }
 
-unsafe fn pick_zip_file(owner: HWND) -> Option<String> {
-    // SAFETY: 初始化单线程套间并用 ComGuard 兜底，COM 接口均在 _com 之前释放。
-    unsafe {
-        if CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE).is_err() {
-            return None;
-        }
-        let _com = ComGuard;
-        let dialog: IFileOpenDialog =
-            CoCreateInstance(&FileOpenDialog, None, CLSCTX_INPROC_SERVER).ok()?;
-        let opts = dialog.GetOptions().ok()?;
-        dialog
-            .SetOptions(opts | FOS_FORCEFILESYSTEM | FOS_FILEMUSTEXIST | FOS_PATHMUSTEXIST)
-            .ok()?;
-        let title = to_wide("选择 Mod 压缩包（.zip）");
-        let _ = dialog.SetTitle(PCWSTR(title.as_ptr()));
-        let _ = dialog.SetDefaultExtension(w!("zip"));
-        dialog.Show(Some(owner)).ok()?;
-        let item = dialog.GetResult().ok()?;
-        let raw = item.GetDisplayName(SIGDN_FILESYSPATH).ok()?;
-        let text = raw.to_string().ok();
-        CoTaskMemFree(Some(raw.0.cast()));
-        text.map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
-    }
-}
-
 pub(super) unsafe fn handle_import(hwnd: HWND) {
     if with_active(|s| s.mod_busy).unwrap_or(true) {
         return;
     }
     // SAFETY: 未持有 ACTIVE 借用，模态文件选择框可安全重入消息循环。
-    let Some(picked) = (unsafe { pick_zip_file(hwnd) }) else {
+    let Some(picked) = (unsafe { pick_open_file(hwnd, "选择 Mod 压缩包（.zip）", "zip") })
+    else {
         return;
     };
-    let is_zip = Path::new(&picked)
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("zip"));
-    if !is_zip {
+    if !has_extension(&picked, "zip") {
         let (m, t) = (
             to_wide("请选择 .zip 格式的 Mod 压缩包。"),
             to_wide("无法导入"),

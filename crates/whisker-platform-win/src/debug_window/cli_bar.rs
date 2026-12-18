@@ -5,14 +5,15 @@ use whisker_render::ui::controls::ButtonKind;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, WPARAM};
 use windows::Win32::Graphics::Gdi::HFONT;
 use windows::Win32::UI::WindowsAndMessaging::{
-    BS_OWNERDRAW, CBS_DROPDOWNLIST, ES_AUTOHSCROLL, SendMessageW, WINDOW_STYLE, WS_CHILD,
-    WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    BS_OWNERDRAW, CBS_DROPDOWNLIST, ES_AUTOHSCROLL, MB_ICONWARNING, MB_OK, MessageBoxW,
+    SendMessageW, SetWindowTextW, WINDOW_STYLE, WS_CHILD, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
 };
+use windows::core::PCWSTR;
 
 use crate::{
     to_wide,
     ui::{
-        ChildSpec, SurfaceRole, UiFonts, set_cue_banner, spawn_child,
+        ChildSpec, SurfaceRole, UiFonts, file_dialog, set_cue_banner, spawn_child,
         widgets::{self, WidgetKind},
     },
 };
@@ -36,8 +37,9 @@ pub(super) const ID_CLI_INST_STOP: i32 = 4526;
 pub(super) const ID_CLI_REPLAY_EDIT: i32 = 4527;
 pub(super) const ID_CLI_REPLAY_BTN: i32 = 4528;
 pub(super) const ID_CLI_SAY_KIND_COMBO: i32 = 4529;
+pub(super) const ID_CLI_REPLAY_BROWSE: i32 = 4530;
 
-const SIMPLE_BTNS: [(&str, i32, i32); 7] = [
+const SIMPLE_BTNS: [(&str, i32, i32); 8] = [
     ("doctor", 20, 76),
     ("usage --summary", 102, 124),
     ("dump-terrain", 232, 102),
@@ -45,6 +47,7 @@ const SIMPLE_BTNS: [(&str, i32, i32); 7] = [
     ("mod reload", 426, 92),
     ("llm ping", 524, 80),
     ("sim-onboard --replay", 610, 146),
+    ("usage --tokens", 762, 124),
 ];
 
 const SAY_KINDS: [(&str, &str); 3] = [
@@ -70,7 +73,7 @@ const MICRO_IDS: [&str; 11] = [
 
 const R_SAY_EDIT: LRect = LRect::new(20, 795, 140, 22);
 const R_INST_EDIT: LRect = LRect::new(528, 795, 114, 22);
-const R_REPLAY_EDIT: LRect = LRect::new(78, 823, 710, 22);
+const R_REPLAY_EDIT: LRect = LRect::new(78, 823, 636, 22);
 
 /// Card 10 中需要绘制圆角描边与焦点环的 3 个输入框逻辑外框。
 pub(super) const CLI_EDIT_RECTS: [(i32, LRect); 3] = [
@@ -80,7 +83,7 @@ pub(super) const CLI_EDIT_RECTS: [(i32, LRect); 3] = [
 ];
 
 #[cfg(test)]
-pub(super) const CLI_BUTTON_RECTS: [(&str, LRect); 12] = [
+pub(super) const CLI_BUTTON_RECTS: [(&str, LRect); 14] = [
     ("doctor", LRect::new(20, 766, 76, 24)),
     ("usage --summary", LRect::new(102, 766, 124, 24)),
     ("dump-terrain", LRect::new(232, 766, 102, 24)),
@@ -88,10 +91,12 @@ pub(super) const CLI_BUTTON_RECTS: [(&str, LRect); 12] = [
     ("mod reload", LRect::new(426, 766, 92, 24)),
     ("llm ping", LRect::new(524, 766, 80, 24)),
     ("sim-onboard --replay", LRect::new(610, 766, 146, 24)),
+    ("usage --tokens", LRect::new(762, 766, 124, 24)),
     ("sim-say", LRect::new(238, 794, 68, 24)),
     ("sim-micro", LRect::new(444, 794, 76, 24)),
     ("instance start", LRect::new(646, 794, 96, 24)),
     ("instance stop", LRect::new(746, 794, 96, 24)),
+    ("浏览…", LRect::new(718, 822, 70, 24)),
     ("replay", LRect::new(792, 822, 94, 24)),
 ];
 
@@ -271,6 +276,12 @@ pub(super) unsafe fn build_cli_bar(
         );
         ctx.btn(
             body,
+            "浏览…",
+            LRect::new(718, 822, 70, 24),
+            ID_CLI_REPLAY_BROWSE,
+        );
+        ctx.btn(
+            body,
             "replay",
             LRect::new(792, 822, 94, 24),
             ID_CLI_REPLAY_BTN,
@@ -305,6 +316,7 @@ pub(super) unsafe fn handle_click(id: i32) -> bool {
         4 => DebugCliCommand::ModReload,
         5 => DebugCliCommand::LlmPing,
         6 => DebugCliCommand::SimOnboardReplay,
+        7 => DebugCliCommand::UsageTokens,
         _ => match id {
             ID_CLI_SAY_BTN => {
                 let (text, kind_idx) = cli_handles()
@@ -356,6 +368,46 @@ pub(super) unsafe fn handle_click(id: i32) -> bool {
                     .to_string();
                 DebugCliCommand::InstanceStop { id: inst_id }
             }
+            ID_CLI_REPLAY_BROWSE => {
+                let target = DEBUG_WIN
+                    .try_with(|slot| {
+                        let g = slot.try_borrow().ok()?;
+                        let w = g.as_ref()?;
+                        Some((w.hwnd, w.ctrls.cli_replay_edit))
+                    })
+                    .ok()
+                    .flatten();
+                let Some((owner, _)) = target else {
+                    return true;
+                };
+                // SAFETY: 已释放 DEBUG_WIN 借用，模态文件选择框可安全重入消息循环。
+                if let Some(picked) = unsafe {
+                    file_dialog::pick_open_file(owner, "选择录制回放文件（.ndjson）", "ndjson")
+                } {
+                    if !file_dialog::has_extension(&picked, "ndjson") {
+                        let (m, t) = (
+                            to_wide("请选择 .ndjson 格式的录制回放文件。"),
+                            to_wide("无法选择"),
+                        );
+                        unsafe {
+                            MessageBoxW(
+                                (!owner.is_invalid()).then_some(owner),
+                                PCWSTR(m.as_ptr()),
+                                PCWSTR(t.as_ptr()),
+                                MB_OK | MB_ICONWARNING,
+                            );
+                        }
+                    } else if let Some(edit) = cli_handles().map(|(_, _, _, _, h)| h)
+                        && !edit.is_invalid()
+                    {
+                        let wide = to_wide(&picked);
+                        unsafe {
+                            let _ = SetWindowTextW(edit, PCWSTR(wide.as_ptr()));
+                        }
+                    }
+                }
+                return true;
+            }
             ID_CLI_REPLAY_BTN => {
                 let path = cli_handles()
                     .map(|(_, _, _, _, h)| unsafe { crate::window_text(h) })
@@ -369,4 +421,34 @@ pub(super) unsafe fn handle_click(id: i32) -> bool {
     };
     push_action(DebugAction::RunCli(cmd));
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn overlaps(a: LRect, b: LRect) -> bool {
+        a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h
+    }
+
+    #[test]
+    fn cli_bar_buttons_do_not_overlap_each_other() {
+        assert_eq!(CLI_BUTTON_RECTS.len(), 14);
+        for (i, &(la, a)) in CLI_BUTTON_RECTS.iter().enumerate() {
+            assert!(a.w > 0 && a.h > 0, "按钮「{la}」宽高必须为正");
+            for &(lb, b) in &CLI_BUTTON_RECTS[i + 1..] {
+                assert!(!overlaps(a, b), "按钮「{la}」与「{lb}」重叠");
+            }
+        }
+    }
+
+    #[test]
+    fn cli_bar_buttons_and_edits_do_not_overlap() {
+        for &(eid, e) in &CLI_EDIT_RECTS {
+            assert!(e.w > 0 && e.h > 0, "输入框 {eid} 宽高必须为正");
+            for &(la, a) in &CLI_BUTTON_RECTS {
+                assert!(!overlaps(a, e), "按钮「{la}」与输入框 {eid} 重叠");
+            }
+        }
+    }
 }

@@ -67,6 +67,7 @@ pub struct DebugEdit {
 pub enum DebugCliCommand {
     Doctor,
     UsageSummary,
+    UsageTokens,
     DumpTerrain,
     DumpTerrainSvg,
     SimSay { text: String, kind: String },
@@ -175,6 +176,7 @@ mod tests {
             DebugAction::PomodoroStop,
             DebugAction::RunCli(DebugCliCommand::Doctor),
             DebugAction::RunCli(DebugCliCommand::UsageSummary),
+            DebugAction::RunCli(DebugCliCommand::UsageTokens),
             DebugAction::RunCli(DebugCliCommand::DumpTerrain),
             DebugAction::RunCli(DebugCliCommand::DumpTerrainSvg),
             DebugAction::RunCli(DebugCliCommand::SimSay {
@@ -193,6 +195,6 @@ mod tests {
                 path: "sample.ndjson".into(),
             }),
         ];
-        assert_eq!(actions.len(), 16);
+        assert_eq!(actions.len(), 17);
     }
 }

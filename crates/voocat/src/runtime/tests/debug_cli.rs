@@ -32,6 +32,10 @@ fn build_cli_args_covers_external_commands_and_rejects_invalid_inputs() {
         ["usage", "--summary"]
     );
     assert_eq!(
+        App::debug_cli_args_for_test(&DebugCliCommand::UsageTokens, "cat-9").unwrap(),
+        ["usage", "--tokens"]
+    );
+    assert_eq!(
         App::debug_cli_args_for_test(&DebugCliCommand::InstanceStart { id: "  ".into() }, "cat-9")
             .unwrap(),
         ["instance", "start"]
@@ -281,6 +285,40 @@ fn async_cli_dispatch_is_non_blocking_dedups_and_truncates_output() {
         app.debug_feedback
     );
     assert!(app.debug_log_text.contains("连接被拒绝"));
+
+    // usage --tokens 应以异步子命令派发并回填输出。
+    let (tok_tx, tok_rx) = mpsc::channel::<Vec<String>>();
+    app.dispatch_debug_cli_for_test(DebugCliCommand::UsageTokens, move |args, _dirs| {
+        let _ = tok_tx.send(args);
+        Ok("in 120 / out 30 / cr 45 / cw 12".into())
+    });
+    assert_eq!(
+        tok_rx.recv_timeout(Duration::from_secs(2)).unwrap(),
+        vec!["usage", "--tokens"]
+    );
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while Instant::now() < deadline {
+        app.poll_debug_window().unwrap();
+        if app
+            .debug_feedback
+            .as_ref()
+            .is_some_and(|(_, s)| s.contains("CLI 完成：usage --tokens"))
+        {
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    assert!(
+        app.debug_feedback
+            .as_ref()
+            .is_some_and(|(_, s)| s.contains("CLI 完成：usage --tokens")),
+        "{:?}",
+        app.debug_feedback
+    );
+    assert!(
+        app.debug_log_text
+            .contains("in 120 / out 30 / cr 45 / cw 12")
+    );
 }
 
 #[test]
