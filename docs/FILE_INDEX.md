@@ -10,12 +10,12 @@
 | `voocat` | `crates/voocat/src/` | 175 | 42417 | `main.rs` |
 | `whisker-core` | `crates/whisker-core/src/` | 196 | 46971 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 13 | 3007 | `lib.rs` |
-| `whisker-mod` | `crates/whisker-mod/src/` | 41 | 10075 | `lib.rs` |
+| `whisker-mod` | `crates/whisker-mod/src/` | 42 | 10087 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 16 | 2878 | `lib.rs` |
-| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 86 | 18777 | `lib.rs` |
+| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 88 | 18801 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 61 | 14642 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 13 | 3480 | `main.rs` |
-| **合计** | - | **601** | **142247** | - |
+| **合计** | - | **604** | **142283** | - |
 
 ## 源码索引
 
@@ -424,7 +424,7 @@
 | `sse.rs` | SSE 流的解析：把一行行 `data:` 攒成文字、推理与工具调用。 | 307 |
 | `usage.rs` | 结构化大模型 token 用量解析与汇总（兼容 OpenAI、DeepSeek 与 Anthropic 字段）。 | 201 |
 
-### whisker-mod（41 个文件，10075 行）
+### whisker-mod（42 个文件，10087 行）
 
 > 路径前缀：`crates/whisker-mod/src/`
 
@@ -444,7 +444,8 @@
 | `host/gates/check_and_look.rs` | 宿主单模检查、隐藏目录过滤、配色权限与多配色包顺位加载测试。 | 209 |
 | `host/gates/examples_schema.rs` | 官方示例 mod 全量加载检查与 `docs/mod.schema.json` 清单约束对齐回归测试。 | 381 |
 | `host/gates/limits.rs` | 宿主登记上限、连续失败熔断、内存回收与语音越权门禁测试。 | 293 |
-| `host/load.rs` | 装 mod：从 mods 目录与编进程序的内置清单读清单、可选 `pools.toml` 与入口脚本，经拓扑与优先级编排后装载。`voocat mod check` 也在这里。 | 460 |
+| `host/load.rs` | 装 mod：从 mods 目录与编进程序的内置清单读清单、可选 `pools.toml` 与入口脚本，经拓扑与优先级编排后装载。`voocat mod check` 也在这里。 | 276 |
+| `host/load/instantiate.rs` | 单个 mod 沙箱实例化、`pools.toml`/`sprites.toml` 加载与 `voocat mod check` 离线检验。 | 196 |
 | `host/load/known.rs` | 记录已知已启用的外部（非内置）mod 列表，用于在外部目录被手动移除时发出一次性告警。 | 244 |
 | `host/load/source.rs` | Mod 来源发现与清单预检：区分盘上目录与内置文本、大小写回退路径解析及符号链接隔离测试。 | 152 |
 | `host/order.rs` | 多 mod 拓扑与优先级编排：处理冲突隔离、`load_after` 拓扑排序、优先级稳定决胜与环路安全兜底。 | 234 |
@@ -495,7 +496,7 @@
 | `sound/foley.rs` | 轻柔 Foley 拟物音与提醒风铃合成（触键、纸箱摩擦、铭牌刻字/退格与双音风铃）。 | 117 |
 | `surface.rs` | Surface：宠物窗口的抽象。运行时只认这个 trait，Windows 与 macOS 各自实现。 | 104 |
 
-### whisker-platform-win（86 个文件，18777 行）
+### whisker-platform-win（88 个文件，18801 行）
 
 > 路径前缀：`crates/whisker-platform-win/src/`
 
@@ -533,13 +534,15 @@
 | `locks.rs` | 命名互斥量：多个实例之间抢“唯一写者”这类角色。拿到的人独占，进程退出时系统自动释放。 | 50 |
 | `memory.rs` | 进程内存占用。给 status 与 selftest 报数，判断“内存占用低”靠它。 | 31 |
 | `monitors.rs` | 显示器：边界、工作区、哪块是主屏。坐标是物理像素，前提是进程已声明按显示器 DPI 感知。 | 58 |
-| `onboard_input.rs` | 首次开箱的原生 Win32 可聚焦输入浮窗：第一幕便签编辑条、第三幕透明无边框铭牌 IME 焦点层、第四幕 80% 磨砂真圆角现代输入浮窗。 | 461 |
+| `onboard_input.rs` | 首次开箱的原生 Win32 可聚焦输入浮窗：第一幕便签编辑条、第三幕透明无边框铭牌 IME 焦点层、第四幕 80% 磨砂真圆角现代输入浮窗。 | 287 |
 | `onboard_input/call_layout.rs` | 第三幕卡通铭牌与第四幕 80% 磨砂真圆角现代输入浮窗的布局几何与纯单测。 | 170 |
-| `onboard_input/controls.rs` | 首次开箱输入浮窗的控件构建与 DPI 重排。 | 441 |
+| `onboard_input/controls.rs` | 首次开箱输入浮窗的控件构建与 DPI 重排。 | 290 |
+| `onboard_input/controls/call.rs` | 首次开箱第四幕（呼叫）浮窗控件创建、自定义字段显隐与模型按钮状态同步。 | 169 |
 | `onboard_input/handlers.rs` | 首次开箱输入浮窗的面板绘制、焦点环、DPI 切换与命令消息处理。 | 393 |
 | `onboard_input/handlers/commands.rs` | 首次开箱输入浮窗的命令分派、焦点环更新、服务商切换与外链打开。 | 423 |
 | `onboard_input/handlers/name_edit.rs` | 第三幕铭牌隐形输入框子类化（隐藏原生光标与上报 IME 组合击键）及画布文字绘制辅助。 | 129 |
 | `onboard_input/note_layout.rs` | 第一幕「猫星寄出便签」紧凑悬浮条的布局几何与月龄解析工具。 | 119 |
+| `onboard_input/sync.rs` | 首次开箱输入浮窗的状态同步、窗口拉起与第一幕月龄输入框防回环更新。 | 180 |
 | `onboard_input/window.rs` | 开箱输入浮窗的 GDI 资源封装、真圆角裁切、锚点定位与 Win32 窗口创建。 | 261 |
 | `pipe.rs` | 实例控制管道：`\\.\pipe\voocat-<id>`，一行请求换一行回复，都以 `\n` 结尾。 | 168 |
 | `pipe/stream.rs` | 命名管道的单次重叠 IO 事件封装、超时等待与带整段截止时间的双工字节流。 | 250 |
