@@ -1,5 +1,5 @@
-//! 25 个内置过程微动作的姿态叠加入口与公共插值工具（所有旋转角单位均为度）。
-//! 子模块导航：基础轻细节组见 `micro_poses/detail.rs`，ID-39 轻细节组见 `micro_poses/id39.rs` 与 `micro_poses/id39_extra.rs`，显著插曲组见 `micro_poses/expressive.rs`。
+//! 26 个内置过程微动作的姿态叠加入口与公共插值工具（所有旋转角单位均为度）。
+//! 子模块导航：基础轻细节组见 `micro_poses/detail.rs`，ID-39 轻细节组见 `micro_poses/id39.rs`、`micro_poses/id39_extra.rs` 与 `micro_poses/id39_more.rs`，显著插曲组见 `micro_poses/expressive.rs`。
 
 use crate::pose::Pose;
 
@@ -9,6 +9,7 @@ mod detail;
 mod expressive;
 mod id39;
 mod id39_extra;
+mod id39_more;
 
 pub(super) fn lerp(a: f32, b: f32, w: f32) -> f32 {
     a + (b - a) * w
@@ -31,7 +32,7 @@ pub(super) fn hold_progress(active: ActiveMicro) -> Option<f32> {
     (ms >= a && ms < a + h).then(|| ((ms - a) / h).clamp(0.0, 1.0))
 }
 
-/// 25 个内置微动作的姿态曲线（所有旋转角单位为度）。
+/// 26 个内置微动作的姿态曲线（所有旋转角单位为度）。
 pub(super) fn apply_micro(active: ActiveMicro, pose: &mut Pose) {
     let w = active.weight();
     if w <= 0.0 || !w.is_finite() {
@@ -59,13 +60,14 @@ pub(super) fn apply_micro(active: ActiveMicro, pose: &mut Pose) {
         MicroId::TailWrap | MicroId::NoseLick | MicroId::BackRipple | MicroId::LoafTuck => {
             id39::apply(active, w, pose)
         }
-        MicroId::WhiskerSplay
-        | MicroId::ChirpChatter
-        | MicroId::CheekRub
-        | MicroId::TailTipFlick
+        MicroId::WhiskerSplay | MicroId::ChirpChatter | MicroId::CheekRub => {
+            id39_extra::apply(active, w, pose)
+        }
+        MicroId::TailTipFlick
         | MicroId::EarSwivel
         | MicroId::PawTuckShift
-        | MicroId::ChinStretch => id39_extra::apply(active, w, pose),
+        | MicroId::ChinStretch
+        | MicroId::NoseTwitch => id39_more::apply(active, w, pose),
     }
 }
 

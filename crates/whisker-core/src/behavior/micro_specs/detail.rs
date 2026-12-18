@@ -290,3 +290,21 @@ pub(super) const CHIN_STRETCH: MicroSpec = MicroSpec {
     speech: None,
     allow_in_quiet: true,
 };
+
+pub(super) const NOSE_TWITCH: MicroSpec = MicroSpec {
+    id: MicroId::NoseTwitch,
+    group: MicroGroup::Detail,
+    hosts: BehaviorMask::of(Behavior::Idle).union(BehaviorMask::of(Behavior::Watch)),
+    min_host_elapsed_ms: 1400,
+    channels: ChannelMask::HEAD,
+    base_rate_per_sec: 0.045,
+    cooldown_ms: 16_000,
+    envelope: Envelope {
+        attack_ms: 180,
+        hold_ms: 540,
+        release_ms: 220,
+    },
+    blend: BlendMode::Additive,
+    speech: None,
+    allow_in_quiet: true,
+};

@@ -8,7 +8,7 @@ use super::*;
 fn chirp_chatter_parse_spec_quiet_affect_and_pose() {
     assert_eq!(
         (MICRO_COUNT, MicroId::ALL[19], MicroId::ChirpChatter.index()),
-        (25, MicroId::ChirpChatter, 19)
+        (26, MicroId::ChirpChatter, 19)
     );
     assert_eq!(MicroId::ChirpChatter.as_str(), "chirp_chatter");
     for raw in ["chirp_chatter", "chirp-chatter", " CHIRP_CHATTER "] {

@@ -1,5 +1,5 @@
 //! 窗边低头观察/测距微动作（`MicroId::LedgeDangle`）与发呆歪头（`HeadTilt`）门控、边距换算与姿态有限性测试。
-//! 子模块导航：慢眨眼与轻甩单爪回归见 `micro_ledge_tests/detail.rs`，背毛轻颤与揣手收爪回归见 `micro_ledge_tests/id39.rs`，探嗅张须回归见 `micro_ledge_tests/whisker.rs`，看鸟咔哒回归见 `micro_ledge_tests/chirp.rs`，蹭颊回归见 `micro_ledge_tests/cheek_rub.rs`，尾尖轻勾回归见 `micro_ledge_tests/tail_tip_flick.rs`，听声转耳回归见 `micro_ledge_tests/ear_swivel.rs`，换爪重垫回归见 `micro_ledge_tests/paw_tuck_shift.rs`，抬头舒颈回归见 `micro_ledge_tests/chin_stretch.rs`。
+//! 子模块导航：慢眨眼与轻甩单爪回归见 `micro_ledge_tests/detail.rs`，背毛轻颤与揣手收爪回归见 `micro_ledge_tests/id39.rs`，探嗅张须回归见 `micro_ledge_tests/whisker.rs`，看鸟咔哒回归见 `micro_ledge_tests/chirp.rs`，蹭颊回归见 `micro_ledge_tests/cheek_rub.rs`，尾尖轻勾回归见 `micro_ledge_tests/tail_tip_flick.rs`，听声转耳回归见 `micro_ledge_tests/ear_swivel.rs`，换爪重垫回归见 `micro_ledge_tests/paw_tuck_shift.rs`，抬头舒颈回归见 `micro_ledge_tests/chin_stretch.rs`，轻耸鼻尖回归见 `micro_ledge_tests/nose_twitch.rs`。
 
 use crate::{
     apps::Category,
@@ -27,6 +27,7 @@ mod chirp;
 mod detail;
 mod ear_swivel;
 mod id39;
+mod nose_twitch;
 mod paw_tuck_shift;
 mod tail_tip_flick;
 mod whisker;
