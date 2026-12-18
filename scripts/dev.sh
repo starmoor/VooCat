@@ -273,8 +273,8 @@ cmd_run() {
   local quoted=()
   local a
   for a in "$@"; do quoted+=("$(pw_quote "$a")"); done
-  # pwsh 自己的退出码不跟原生命令走，必须显式 exit $LASTEXITCODE，否则 3、4 都到不了 Mac。
-  local line="& $(pw_quote "$WIN_DIR_PS\\voocat.exe") ${quoted[*]:-}; exit \$LASTEXITCODE"
+  # windows_subsystem=windows 在 pwsh 下直接调用不会阻塞；经管道透传既可等待退出并保留 $LASTEXITCODE，也不混入 stderr。
+  local line="[Console]::OutputEncoding = [Text.Encoding]::UTF8; \$OutputEncoding = [Text.Encoding]::UTF8; & $(pw_quote "$WIN_DIR_PS\\voocat.exe") ${quoted[*]:-} | Write-Output; exit \$LASTEXITCODE"
   # 只读命令在 ssh 没收尾时重试一次，无害。会改状态的命令不重试，免得做两遍。
   # 只认 124：实例没在跑是 4，连不上是 255，这些重试一遍还是同一个结果，白等一轮还报一句不实的“没收尾”。
   # mod list 只发一条查询；reload、disable 这些会改状态，不在此列。
@@ -420,7 +420,7 @@ launch_script() {
     "Start-ScheduledTask -TaskName \"VooCat-\$id\"" \
     'Start-Sleep -Seconds 2' \
     "\"task: \" + (Get-ScheduledTask -TaskName \"VooCat-\$id\").State" \
-    '& $exe status --id $id --json'
+    '& $exe status --id $id --json | Write-Output'
 }
 
 kill_script() {
@@ -430,7 +430,7 @@ kill_script() {
     "\$ErrorActionPreference = 'Continue'" \
     "\$exe = '$WIN_DIR_PS\\voocat.exe'" \
     "\$id = '$id'" \
-    '& $exe stop --id $id --json' \
+    '& $exe stop --id $id --json | Write-Output' \
     'Start-Sleep -Seconds 1' \
     'Stop-ScheduledTask -TaskName "VooCat-$id" -ErrorAction SilentlyContinue' \
     'Unregister-ScheduledTask -TaskName "VooCat-$id" -Confirm:$false -ErrorAction SilentlyContinue' \

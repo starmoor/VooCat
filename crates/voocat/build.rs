@@ -1,9 +1,10 @@
-//! Windows 目标构建脚本：将 ComCtl32 v6 与 Per-Monitor V2 DPI 应用程序清单嵌入 `voocat.exe`。
+//! Windows 目标构建脚本：将应用图标以及 ComCtl32 v6 / Per-Monitor V2 DPI 清单嵌入 `voocat.exe`。
 
 use std::{env, path::PathBuf, process::Command};
 
 fn main() {
     println!("cargo:rerun-if-changed=voocat.rc");
+    println!("cargo:rerun-if-changed=voocat.ico");
     println!("cargo:rerun-if-changed=voocat.manifest");
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;

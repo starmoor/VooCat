@@ -7,7 +7,7 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 151 | 35126 | `main.rs` |
+| `voocat` | `crates/voocat/src/` | 151 | 35224 | `main.rs` |
 | `whisker-core` | `crates/whisker-core/src/` | 192 | 44687 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 13 | 3007 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 39 | 9435 | `lib.rs` |
@@ -15,17 +15,17 @@
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 77 | 16368 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 60 | 13809 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 13 | 3480 | `main.rs` |
-| **合计** | - | **559** | **128078** | - |
+| **合计** | - | **559** | **128176** | - |
 
 ## 源码索引
 
-### voocat（151 个文件，35126 行）
+### voocat（151 个文件，35224 行）
 
 > 路径前缀：`crates/voocat/src/`
 
 | 文件 | 职责 | 行数 |
 |---|---|---:|
-| `main.rs` | 产品入口：解析子命令、初始化目录与日志，然后把活交给各 whisker crate。业务不写在这里。 | 35 |
+| `main.rs` | 产品入口：解析子命令、初始化目录与日志，然后把活交给各 whisker crate。业务不写在这里。 | 133 |
 | `builtin.rs` | 内置 mod：跟着 exe 一起发的默认内容。用户可以用同 id 的 mod 盖掉，也可以用 `voocat mod disable` 停掉。 | 31 |
 | `cli.rs` | 子命令解析与分发。手写而不用 clap：命令很少，省依赖，AI 也能一眼看完。 | 200 |
 | `cli/help.rs` | `voocat help` 输出的命令行帮助文本。 | 80 |
