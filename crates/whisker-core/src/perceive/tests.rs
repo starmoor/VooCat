@@ -1,4 +1,5 @@
 //! 感知状态机：把传感器事件攒成“现在是什么情况”的单元测试。
+//! 子模块导航：焦点段与光标采样单测 `spans_and_cursor`、会议静默单测 `meeting_quiet`。
 use super::*;
 
 fn app(name: &str, category: Category) -> AppInfo {
@@ -8,6 +9,8 @@ fn app(name: &str, category: Category) -> AppInfo {
     }
 }
 
+#[cfg(test)]
+mod meeting_quiet;
 #[cfg(test)]
 mod spans_and_cursor;
 

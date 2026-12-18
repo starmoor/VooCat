@@ -1,5 +1,6 @@
 //! 软件分类：可执行文件名与窗口标题到类目的规则表。只认进程名和标题关键词，不做猜测。
 //! 浏览器类先按进程名认出来，再看标题细分到视频、阅读、通讯，分不出来就留在浏览器。
+//! 子模块导航：进程名分类规则表 `table`、会议进行中窗口判定 `meeting`。
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Category {
@@ -57,8 +58,10 @@ impl Category {
 }
 
 /// 一次分类的结果。
+mod meeting;
 mod table;
 
+pub use meeting::is_meeting_window;
 use table::RULES;
 
 #[derive(Debug, Clone, PartialEq, Eq)]

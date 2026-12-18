@@ -150,7 +150,7 @@ impl BehaviorState {
             && self.current == Behavior::Idle
             && self.last_embarrassed_at == Some(now)
             && !ctx.perception.password_focus
-            && !ctx.perception.has_fullscreen()
+            && !ctx.perception.is_quiet()
         {
             let _ = self.force_micro(MicroId::HeadTilt, None);
         }

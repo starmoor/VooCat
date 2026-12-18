@@ -122,7 +122,7 @@ impl World {
             || self.depart.is_some()
             || self.cover.is_active()
             || self.perception.password_focus
-            || self.perception.has_fullscreen()
+            || self.perception.is_quiet()
             || self.behavior.is_physical()
             || self.support_lost.is_some()
         {

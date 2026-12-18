@@ -81,7 +81,7 @@ impl World {
             cue,
             now,
             self.perception.presence,
-            self.perception.has_fullscreen(),
+            self.perception.is_quiet(),
         )?;
         Some(Effect::Speak {
             text: String::new(),

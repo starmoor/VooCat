@@ -29,7 +29,7 @@ impl World {
         now: MonoMs,
     ) -> Option<Effect> {
         let ctx = SoundGateContext {
-            quiet: self.perception.has_fullscreen(),
+            quiet: self.perception.is_quiet(),
             do_not_disturb: self.do_not_disturb || self.pomodoro.is_quiet_focus(),
             password_focus: self.perception.password_focus || self.cover.is_active(),
             onboarding: self.onboard.is_some(),
