@@ -1,4 +1,5 @@
 //! 18 个内置过程微动作的静态只读规格表（槽位分组、宿主掩码、通道与触发率）。
+//! 子模块导航：ID-39 扩展的轻细节组微动作规格常量见 `micro_specs/detail.rs`。
 
 use crate::mind::FlavorReason;
 
@@ -8,6 +9,8 @@ use super::{
     spec::{BehaviorMask, ChannelMask},
     state::SpeechCue,
 };
+
+mod detail;
 
 pub(super) const SPECS: [MicroSpec; MICRO_COUNT] = [
     MicroSpec {
@@ -257,148 +260,13 @@ pub(super) const SPECS: [MicroSpec; MICRO_COUNT] = [
         speech: None,
         allow_in_quiet: true,
     },
-    MicroSpec {
-        id: MicroId::SlowBlink,
-        group: MicroGroup::Detail,
-        hosts: BehaviorMask::of(Behavior::Idle)
-            .union(BehaviorMask::of(Behavior::Watch))
-            .union(BehaviorMask::of(Behavior::Groom)),
-        min_host_elapsed_ms: 1500,
-        channels: ChannelMask::EYES
-            .union(ChannelMask::HEAD)
-            .union(ChannelMask::EARS),
-        base_rate_per_sec: 0.045,
-        cooldown_ms: 14_000,
-        envelope: Envelope {
-            attack_ms: 420,
-            hold_ms: 320,
-            release_ms: 460,
-        },
-        blend: BlendMode::Additive,
-        speech: None,
-        allow_in_quiet: true,
-    },
-    MicroSpec {
-        id: MicroId::PawShake,
-        group: MicroGroup::Detail,
-        hosts: BehaviorMask::of(Behavior::Idle)
-            .union(BehaviorMask::of(Behavior::Watch))
-            .union(BehaviorMask::of(Behavior::Groom)),
-        min_host_elapsed_ms: 1500,
-        channels: ChannelMask::PAWS
-            .union(ChannelMask::HEAD)
-            .union(ChannelMask::BODY),
-        base_rate_per_sec: 0.04,
-        cooldown_ms: 15_000,
-        envelope: Envelope {
-            attack_ms: 100,
-            hold_ms: 420,
-            release_ms: 160,
-        },
-        blend: BlendMode::Additive,
-        speech: None,
-        allow_in_quiet: true,
-    },
-    MicroSpec {
-        id: MicroId::EarFlatten,
-        group: MicroGroup::Detail,
-        hosts: BehaviorMask::of(Behavior::Idle)
-            .union(BehaviorMask::of(Behavior::Watch))
-            .union(BehaviorMask::of(Behavior::Walk)),
-        min_host_elapsed_ms: 1000,
-        channels: ChannelMask::EARS
-            .union(ChannelMask::HEAD)
-            .union(ChannelMask::EYES),
-        base_rate_per_sec: 0.035,
-        cooldown_ms: 15_000,
-        envelope: Envelope {
-            attack_ms: 140,
-            hold_ms: 520,
-            release_ms: 260,
-        },
-        blend: BlendMode::Additive,
-        speech: None,
-        allow_in_quiet: true,
-    },
-    MicroSpec {
-        id: MicroId::TailWrap,
-        group: MicroGroup::Detail,
-        hosts: BehaviorMask::of(Behavior::Idle).union(BehaviorMask::of(Behavior::Watch)),
-        min_host_elapsed_ms: 1500,
-        channels: ChannelMask::TAIL
-            .union(ChannelMask::BODY)
-            .union(ChannelMask::HEAD)
-            .union(ChannelMask::EARS),
-        base_rate_per_sec: 0.045,
-        cooldown_ms: 18_000,
-        envelope: Envelope {
-            attack_ms: 260,
-            hold_ms: 900,
-            release_ms: 280,
-        },
-        blend: BlendMode::Additive,
-        speech: None,
-        allow_in_quiet: true,
-    },
-    MicroSpec {
-        id: MicroId::NoseLick,
-        group: MicroGroup::Detail,
-        hosts: BehaviorMask::of(Behavior::Idle)
-            .union(BehaviorMask::of(Behavior::Watch))
-            .union(BehaviorMask::of(Behavior::Groom)),
-        min_host_elapsed_ms: 1200,
-        channels: ChannelMask::HEAD
-            .union(ChannelMask::EYES)
-            .union(ChannelMask::EARS),
-        base_rate_per_sec: 0.04,
-        cooldown_ms: 14_000,
-        envelope: Envelope {
-            attack_ms: 90,
-            hold_ms: 260,
-            release_ms: 130,
-        },
-        blend: BlendMode::Additive,
-        speech: None,
-        allow_in_quiet: true,
-    },
-    MicroSpec {
-        id: MicroId::BackRipple,
-        group: MicroGroup::Detail,
-        hosts: BehaviorMask::of(Behavior::Idle).union(BehaviorMask::of(Behavior::Watch)),
-        min_host_elapsed_ms: 1500,
-        channels: ChannelMask::BODY
-            .union(ChannelMask::EARS)
-            .union(ChannelMask::TAIL),
-        base_rate_per_sec: 0.035,
-        cooldown_ms: 16_000,
-        envelope: Envelope {
-            attack_ms: 70,
-            hold_ms: 280,
-            release_ms: 110,
-        },
-        blend: BlendMode::Additive,
-        speech: None,
-        allow_in_quiet: true,
-    },
-    MicroSpec {
-        id: MicroId::LoafTuck,
-        group: MicroGroup::Detail,
-        hosts: BehaviorMask::of(Behavior::Idle).union(BehaviorMask::of(Behavior::Watch)),
-        min_host_elapsed_ms: 1500,
-        channels: ChannelMask::PAWS
-            .union(ChannelMask::BODY)
-            .union(ChannelMask::EARS),
-        base_rate_per_sec: 0.04,
-        cooldown_ms: 18_000,
-        envelope: Envelope {
-            attack_ms: 320,
-            hold_ms: 960,
-            release_ms: 320,
-        },
-        blend: BlendMode::Additive,
-        speech: None,
-        allow_in_quiet: true,
-    },
+    detail::SLOW_BLINK,
+    detail::PAW_SHAKE,
+    detail::EAR_FLATTEN,
+    detail::TAIL_WRAP,
+    detail::NOSE_LICK,
+    detail::BACK_RIPPLE,
+    detail::LOAF_TUCK,
 ];
 
 const _: () = {
