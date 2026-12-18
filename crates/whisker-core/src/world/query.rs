@@ -242,6 +242,11 @@ impl World {
         self.mind.mark_reminder_fired(id, now, day);
     }
 
+    /// 同步指定提醒的稍后提醒截止时刻与待确认状态。
+    pub fn snooze_reminder(&mut self, id: &str, snooze_until_ms: u64) {
+        self.mind.snooze_reminder(id, snooze_until_ms);
+    }
+
     /// 当前活跃气泡绑定的提醒 ID（非提醒气泡返回 `None`）。
     pub fn bubble_reminder_id(&self, now: MonoMs) -> Option<&str> {
         if self.depart.is_some() || self.onboard.is_some() {

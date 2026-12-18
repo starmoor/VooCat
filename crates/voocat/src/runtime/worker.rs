@@ -1,7 +1,6 @@
-//! 后台线程：会等锁的小事与网络探活放到这里做，主循环不等。结果经 channel 回主循环，由它决定怎么收尾。
-//! 提醒表的跨进程锁最多等 3 秒，开箱第四幕的探活可能等网络十来秒；等在主循环上猫会僵住，
-//! 低级键鼠钩子的回调也跑在那个线程上，停顿超过系统的超时钩子会被悄悄摘掉。
-//! 子模块导航：提醒落盘辅助 `reminders`。
+//! 后台线程：本地提醒表等锁写盘留在专用 `voocat-worker` 队列，耗时的开箱网络探活拆离到独立分离线程。
+//! 提醒表的跨进程锁最多等 3 秒，开箱第四幕的探活可能等网络十来秒；拆离后主循环不僵住，退出收尾 `shutdown(2s)` 也不会被慢网探测队头阻塞。
+//! 子模块导航：开箱网络探测分离通道 `probe`，提醒落盘辅助 `reminders`。
 
 use std::{
     io,
@@ -13,10 +12,14 @@ use std::{
 
 use whisker_core::time::LocalDay;
 
+mod probe;
 mod reminders;
+use reminders::{
+    ack_reminder_file, add_reminder, mark_reminder_fired_file, remove_reminder_file,
+    snooze_reminder_file,
+};
 #[cfg(test)]
-use reminders::add_reminder_at;
-use reminders::{ack_reminder_file, add_reminder, mark_reminder_fired_file, remove_reminder_file};
+use reminders::{add_reminder_at, snooze_reminder_file as snooze_reminder_at};
 
 /// 待落盘提醒的调度方式（周期 / 每天定点 / 单次定点）。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -60,6 +63,12 @@ pub(super) enum SideDone {
         changed: bool,
         result: Result<(), String>,
     },
+    /// 后台写入稍后提醒截止时刻的结果。
+    ReminderSnoozed {
+        id: String,
+        changed: bool,
+        result: Result<(), String>,
+    },
     /// 首次开箱第四幕探活的结果（附带请求序号防过期结果串台）。
     LlmPinged {
         req_id: u64,
@@ -94,18 +103,16 @@ enum Job {
         fired_day: LocalDay,
         now_unix_ms: u64,
     },
-    PingLlm {
-        req_id: u64,
-        provider: whisker_llm::Provider,
-    },
-    ListModels {
-        req_id: u64,
-        provider: whisker_llm::Provider,
+    SnoozeReminder {
+        path: PathBuf,
+        id: String,
+        snooze_until_ms: u64,
     },
 }
 
 pub(super) struct Worker {
     tx: Option<Sender<Job>>,
+    done_tx: Sender<SideDone>,
     rx: Receiver<SideDone>,
     handle: Option<JoinHandle<()>>,
 }
@@ -114,6 +121,7 @@ impl Worker {
     pub(super) fn spawn() -> io::Result<Worker> {
         let (tx, jobs) = mpsc::channel::<Job>();
         let (done_tx, rx) = mpsc::channel::<SideDone>();
+        let worker_done_tx = done_tx.clone();
         let handle = thread::Builder::new()
             .name("voocat-worker".into())
             .spawn(move || {
@@ -183,16 +191,24 @@ impl Worker {
                                 },
                             }
                         }
-                        Job::PingLlm { req_id, provider } => SideDone::LlmPinged {
-                            req_id,
-                            result: ping_llm(&provider),
-                        },
-                        Job::ListModels { req_id, provider } => SideDone::ModelsListed {
-                            req_id,
-                            result: crate::llm_config::fetch_models(&provider),
+                        Job::SnoozeReminder {
+                            path,
+                            id,
+                            snooze_until_ms,
+                        } => match snooze_reminder_file(&path, &id, snooze_until_ms) {
+                            Ok(changed) => SideDone::ReminderSnoozed {
+                                id,
+                                changed,
+                                result: Ok(()),
+                            },
+                            Err(e) => SideDone::ReminderSnoozed {
+                                id,
+                                changed: false,
+                                result: Err(e),
+                            },
                         },
                     };
-                    if done_tx.send(done).is_err() {
+                    if worker_done_tx.send(done).is_err() {
                         break;
                     }
                 }
@@ -200,6 +216,7 @@ impl Worker {
             .map_err(|e| io::Error::other(format!("起后台线程失败：{e}")))?;
         Ok(Worker {
             tx: Some(tx),
+            done_tx,
             rx,
             handle: Some(handle),
         })
@@ -253,14 +270,23 @@ impl Worker {
         })
     }
 
-    /// 交一件开箱第四幕探活的活，不在主循环里等网络。
-    pub(super) fn ping_llm(&self, req_id: u64, provider: whisker_llm::Provider) -> bool {
-        self.send(Job::PingLlm { req_id, provider })
+    /// 交一件写入稍后提醒截止时刻的活。线程没了返回 false。
+    pub(super) fn snooze_reminder(&self, path: PathBuf, id: String, snooze_until_ms: u64) -> bool {
+        self.send(Job::SnoozeReminder {
+            path,
+            id,
+            snooze_until_ms,
+        })
     }
 
-    /// 交一件开箱第四幕拉取模型列表的活，不在主循环里等网络。
+    /// 交一件开箱第四幕探活的活（走独立分离线程，不阻塞本地提醒队列与停机）。
+    pub(super) fn ping_llm(&self, req_id: u64, provider: whisker_llm::Provider) -> bool {
+        self.tx.is_some() && probe::spawn_ping_llm(self.done_tx.clone(), req_id, provider)
+    }
+
+    /// 交一件开箱第四幕拉取模型列表的活（走独立分离线程，不阻塞本地提醒队列与停机）。
     pub(super) fn list_models(&self, req_id: u64, provider: whisker_llm::Provider) -> bool {
-        self.send(Job::ListModels { req_id, provider })
+        self.tx.is_some() && probe::spawn_list_models(self.done_tx.clone(), req_id, provider)
     }
 
     /// 取回已经做完的。主循环每拍调一次。
@@ -268,7 +294,7 @@ impl Worker {
         self.rx.try_iter().collect()
     }
 
-    /// 退出前优雅停机：关闭任务通道并有限时等待后台线程把在途写盘收尾。
+    /// 退出前优雅停机：关闭本地写盘队列并有限时等待 `voocat-worker` 收尾（不等待已拆离的慢网探测线程）。
     /// 返回 `true` 表示线程已干净退出，`false` 表示超时放弃等待。
     pub(super) fn shutdown(&mut self, timeout: Duration) -> bool {
         drop(self.tx.take());
@@ -285,12 +311,6 @@ impl Worker {
         let _ = handle.join();
         true
     }
-}
-
-fn ping_llm(provider: &whisker_llm::Provider) -> Result<(), whisker_llm::client::LlmError> {
-    let client = whisker_llm::Client::new(Duration::from_secs(15))?;
-    client.ping(provider)?;
-    Ok(())
 }
 
 #[cfg(test)]
@@ -389,6 +409,72 @@ mod tests {
     }
 
     #[test]
+    fn slow_probe_does_not_block_reminder_write_or_shutdown() {
+        let dir = std::env::temp_dir().join(format!("voocat-worker-probe-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("reminders.json");
+        let mut worker = Worker::spawn().unwrap();
+
+        let (started_tx, started_rx) = mpsc::channel::<()>();
+        let (release_tx, release_rx) = mpsc::channel::<()>();
+        assert!(probe::spawn_probe_task(
+            worker.done_tx.clone(),
+            "voocat-probe-slow-test",
+            move || {
+                let _ = started_tx.send(());
+                let _ = release_rx.recv();
+                SideDone::ModelsListed {
+                    req_id: 7,
+                    result: Ok(vec!["demo".into()]),
+                }
+            },
+        ));
+        started_rx.recv_timeout(Duration::from_secs(2)).unwrap();
+
+        // 慢网探测尚未返回时，提醒新增与稍后提醒写盘应立即可完成，且 shutdown(2s) 不超时。
+        assert!(worker.add_reminder(
+            path.clone(),
+            ReminderDraft {
+                text: "伸展".into(),
+                schedule: ReminderDraftSchedule::Once {
+                    label: "16:00".into(),
+                    at_unix_ms: 1_700_000_000_000,
+                },
+            },
+        ));
+        let deadline = Instant::now() + Duration::from_secs(1);
+        let mut added_id = None;
+        while added_id.is_none() {
+            for done in worker.poll() {
+                if let SideDone::ReminderAdded(Ok(id)) = done {
+                    added_id = Some(id);
+                }
+            }
+            assert!(Instant::now() < deadline, "慢网探测不应阻塞提醒落盘");
+            thread::sleep(Duration::from_millis(5));
+        }
+        let id = added_id.unwrap();
+        assert!(worker.snooze_reminder(path.clone(), id.clone(), 1_700_000_600_000));
+        let t0 = Instant::now();
+        assert!(
+            worker.shutdown(Duration::from_secs(2)),
+            "慢网探测未返回时 shutdown(2s) 仍应快速成功"
+        );
+        assert!(
+            t0.elapsed() < Duration::from_secs(1),
+            "shutdown 不应被慢网探测拖慢"
+        );
+        let entries = crate::reminders::load(&path).unwrap();
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].id, id);
+        assert_eq!(entries[0].snooze_until_ms, Some(1_700_000_600_000));
+
+        drop(release_tx);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn add_reminder_at_prunes_expired_and_ack_clears_snooze() {
         let dir = std::env::temp_dir().join(format!("voocat-worker-prune-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
@@ -404,13 +490,20 @@ mod tests {
                 true,
             );
             expired.done_at_ms = Some(now - crate::reminders::DONE_ONCE_RETENTION_MS);
+            let done_recent = crate::reminders::ReminderEntry::new_once(
+                "r-done".into(),
+                "刚完成".into(),
+                2_000,
+                "10:00".into(),
+                true,
+            );
             let mut snoozed = crate::reminders::ReminderEntry::new_daily(
                 "r-snooze".into(),
                 "吃药".into(),
                 "12:00".into(),
             );
             snoozed.snooze_until_ms = Some(now + 600_000);
-            entries.extend([expired, snoozed]);
+            entries.extend([expired, done_recent, snoozed]);
             Ok(())
         })
         .unwrap();
@@ -432,6 +525,12 @@ mod tests {
             "超期条目应被清理"
         );
         assert!(after_add.iter().any(|e| e.id == added_id));
+
+        assert!(!snooze_reminder_at(&path, "r-missing", now + 600_000).unwrap());
+        assert!(!snooze_reminder_at(&path, "r-done", now + 600_000).unwrap());
+        assert!(!snooze_reminder_at(&path, &added_id, 0).unwrap());
+        assert!(snooze_reminder_at(&path, &added_id, now + 600_000).unwrap());
+        assert!(!snooze_reminder_at(&path, &added_id, now + 600_000).unwrap());
 
         assert!(ack_reminder_file(&path, "r-snooze", now, LocalDay(20_261_218)).unwrap());
         let after_ack = crate::reminders::load(&path).unwrap();

@@ -77,6 +77,13 @@ pub(in crate::runtime) fn parse(line: &str) -> Result<Control, String> {
         }
         "sim-release" => Ok(Control::SimRelease),
         "reload-reminders" => Ok(Control::ReloadReminders),
+        "snooze-reminder" => Ok(Control::SnoozeReminder {
+            minutes: value
+                .get("minutes")
+                .and_then(Value::as_u64)
+                .unwrap_or(10)
+                .clamp(1, 24 * 60),
+        }),
         "reload-settings" => Ok(Control::ReloadSettings),
         "chat" => {
             let text = value

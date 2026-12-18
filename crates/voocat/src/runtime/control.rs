@@ -73,6 +73,10 @@ pub(super) enum Control {
     },
     /// 重新读提醒表。命令行改完提醒后调它。
     ReloadReminders,
+    /// 稍后提醒当前活跃提醒。
+    SnoozeReminder {
+        minutes: u64,
+    },
     /// 重新读设置与大模型配置。命令行改完设置后调它。
     ReloadSettings,
     /// 测试用：让猫说一句话（支持三档气泡）。
@@ -235,6 +239,10 @@ pub(super) fn handle(app: &mut App, control: Control) -> Value {
             Ok(()) => json!({"ok": true}),
             Err(e) => error(&format!("提醒表读不出来：{e}")),
         },
+        Control::SnoozeReminder { minutes } => {
+            let snoozed = app.snooze_active_reminder(minutes.saturating_mul(60_000));
+            json!({"ok": true, "snoozed": snoozed, "minutes": minutes})
+        }
         Control::ReloadSettings => match app.reload_settings() {
             Ok(()) => {
                 app.reload_llm();

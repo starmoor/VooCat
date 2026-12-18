@@ -474,6 +474,11 @@ impl App {
                             .warn("reminder", &format!("提醒 {id} 状态落盘失败：{e}"));
                     }
                 },
+                crate::runtime::worker::SideDone::ReminderSnoozed {
+                    id,
+                    changed,
+                    result,
+                } => self.on_reminder_snoozed(id, changed, result),
                 crate::runtime::worker::SideDone::LlmPinged { req_id, result } => {
                     let matched = self
                         .pending_onboard_call
