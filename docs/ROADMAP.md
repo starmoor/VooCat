@@ -20,7 +20,7 @@
 | R10 | macOS 移植：核心与 mod 零改动，补齐 `whisker-platform-mac`（透明置顶窗、状态栏、权限引导、窗口枚举） | 未开始 | 使用 macOS 原生 AppKit 组件（原生菜单、毛玻璃、SF Pro/苹方、深浅色与 IME），不复用 R9g 的软件自绘 UI。 |
 | R11 | 长期陪伴与记忆增强：桌面内联快捷聊天栏、长期记忆分级压缩、每日使用回顾小结、昼夜节律与番茄钟陪伴模式 | 进行中 | 候选细项见 `docs/IDEAS.md`（ID-03/04/05/08/09；已合入 `ID-08` 内联聊天栏 `6da9610`、`ID-03` 昼夜节律/腺苷 `580d827`+`68a5cd8`、`ID-04` 番茄钟状态与调试快捷按钮、`ID-09` 长期记忆分层只读摘要 `197d60f` 及 R15–R18 配套收口；Batch 3/4 补齐 `usage --tokens`（`ab360bc`）、记忆分级预算与 `usage --summary --llm`（`dbb6447`），待 Windows 真机复测）。 |
 | R12 | 形象包、内容丰富化与工程生态：Mod v2 扩展性编排、台词/动作反馈丰富化计划（支持 mod 叠加）、`mod init` 与冒烟测试、PNG/声明式动作包扩展、`xtask snapshots`/`lint` 与确定性事件回放 | 进行中 | 候选细项见 `docs/IDEAS.md`（ID-12–17、ID-40、ID-41；已合入 `ID-16` `03b8407`、`ID-11`/`ID-18` `db0ece7`、`ID-12` `ce13dde`、`ID-15` `72113f5`、`ID-40` 9 个 `PoseVariant` 与视觉快照、R21–R27 Mod v2 扩展与运行时 `SpritePack` 桥接 `98eb05b`（含 `examples/mods/pixel-cat-v2/` 与 `docs/MODS.md` 同步）、`ID-17` 行为统计测试钩子与 `ID-23` 静态 SVG 地形诊断图 `a313a69`；R28 接入运行时序列帧渲染；Batch 3/4 合入 zip `0x7075` 与示例 Schema/像素回归（`dd62497`）、外部 mod 卸载去重与 MSVC 资源嵌入（`ab360bc`）、`mod init --template lua|pools|sprites`（`dbb6447`），以及 `SpriteStrip::from_png_strip` IHDR 预检、`mod check --smoke` 真实 PNG 校验与全量离线冒烟回归（`1f21e84`），待 Windows 真机复测）。 |
-| R13 | 提醒系统可靠性加固与闹铃式演进（ADR-013）：一期修复持久化/确认绑定/防吞气泡/退出落盘/多实例防重响；二期补齐闹铃级重复日、开关、大模型管理与交互一致性 | 进行中 | 已于 `docs/DECISIONS.md` ADR-013 定稿设计契约与默认规则；R13a（一期）已于 `0c00535` 落地；R13b-1 调度与 CLI 底座（`8dd77e0`）、R13b-2a 大模型工具与待触发摘要（`9ab5d8b`）及 R13b-2b 设置页启停/重复日/清理已完成（`522edce`）均已落地（待 Windows 真机复测），仅余「稍后提醒」气泡按钮交互收口。 |
+| R13 | 提醒系统可靠性加固与闹铃式演进（ADR-013）：一期修复持久化/确认绑定/防吞气泡/退出落盘/多实例防重响；二期补齐闹铃级重复日、开关、大模型管理与交互一致性 | 完成 | 已于 `docs/DECISIONS.md` ADR-013 定稿设计契约与默认规则；R13a（一期 `0c00535`）与 R13b（二期：R13b-1 调度与 CLI `8dd77e0`、R13b-2a 大模型工具与待触发摘要 `9ab5d8b`、R13b-2b 设置页启停/重复日/清理已完成 `522edce`、R13b-3 气泡「稍后10分」按钮与全链路持久化 `b8a7c11`/`da7fbaa`/`eef8374`）已全部落地（待 Windows 真机复测）。 |
 
 ## 活跃轮次验收详情
 
@@ -149,7 +149,7 @@
   - 周期提醒缺省从当前时刻起算下一个间隔，并对 `last_fired_ms > now` 做系统时钟回拨重置；每日提醒持久化当日完成记录防止宽限窗内重启重弹。
   - 常驻 `AckRequired` 提醒气泡绑定提醒 ID 并接入待确认队列；大模型晚到改写仅在对应 ID 仍活跃时生效，失败回退不覆盖 `AckRequired` 提醒；快捷聊天与密码框捂眼打断时暂存未确认提醒并在结束后恢复。
   - 后台 `Worker` 保存线程句柄，退出前有界等待落盘完成；多实例复用中枢角色（`USAGE_HUB_LOCK`）仅由中枢实例触发提醒，并在变更后通知其余在线实例重载。
-- **R13b 二期（进行中：R13b-1 `8dd77e0`、R13b-2a `9ab5d8b`、R13b-2b `522edce` 已落地，待 Windows 真机复测）**：
-  - 工作日 / 每周重复（`weekdays`）、单条 `enabled` 开关与 `snooze_until_ms` 核心调度已落地（`8dd77e0`）；设置页启停/重复日/清理已完成已落地（`522edce`），仅余气泡「稍后提醒」交互按钮待续。
+- **R13b 二期（已落地：R13b-1 `8dd77e0`、R13b-2a `9ab5d8b`、R13b-2b `522edce`、R13b-3 `b8a7c11`/`da7fbaa`/`eef8374`，待 Windows 真机复测）**：
+  - 工作日 / 每周重复（`weekdays`）、单条 `enabled` 开关与 `snooze_until_ms` 核心调度已落地（`8dd77e0`）；设置页启停/重复日/清理已完成已落地（`522edce`）；气泡并排「稍后10分」按钮与全链路写盘/队列推进/多实例广播已于 R13b-3（`b8a7c11`/`da7fbaa`/`eef8374`）闭环。
   - 大模型工具补齐 `list_reminders` / `cancel_reminder`、`set_reminder` 绝对时间点 `at` 与 `weekdays`，并将待触发提醒摘要带入上下文（`9ab5d8b`）。
   - CLI 本地时区统一与 `enable`/`disable`/`prune`、单次提醒按 `at_unix_ms` 动态格式化已落地（`8dd77e0`）；设置页非法输入可见提示（`a7b5d8b`）与「清理已完成」按钮（`522edce`）已落地。
