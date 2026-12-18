@@ -8,14 +8,14 @@
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
 | `voocat` | `crates/voocat/src/` | 182 | 42531 | `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 199 | 47257 | `lib.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 200 | 47480 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 14 | 3031 | `lib.rs` |
-| `whisker-mod` | `crates/whisker-mod/src/` | 43 | 10093 | `lib.rs` |
+| `whisker-mod` | `crates/whisker-mod/src/` | 43 | 10098 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 17 | 2885 | `lib.rs` |
-| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 90 | 18828 | `lib.rs` |
+| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 90 | 18829 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 64 | 14677 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 13 | 3480 | `main.rs` |
-| **合计** | - | **622** | **142782** | - |
+| **合计** | - | **623** | **143011** | - |
 
 ## 源码索引
 
@@ -208,7 +208,7 @@
 | `usage_summary.rs` | 每日使用回顾小结：按类目聚合焦点时段、产出克制自然的猫味规则小结，并提供脱敏后的 LLM 事实摘要。 | 343 |
 | `usage_summary/tests.rs` | 每日使用回顾小结与隐私脱敏单元测试。 | 158 |
 
-### whisker-core（199 个文件，47257 行）
+### whisker-core（200 个文件，47480 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -243,16 +243,17 @@
 | `behavior/jump_exec.rs` | 跳跃起跳校验与蓄力、飞行、落地三阶段状态推进。 | 309 |
 | `behavior/jump_pose.rs` | 跳跃四段真猫生物力学帧姿态合成：蓄力下蹲 -> 蹬地窜起 -> 过顶微收 -> 俯冲伸爪落地缓冲。 | 207 |
 | `behavior/micro.rs` | 双槽位过程微动作运行时：精确竞争泊松采样、三段包络、通道互斥与槽位调度。 | 349 |
-| `behavior/micro/types.rs` | 过程微动作核心类型、枚举标识、三段包络、只读规格与活跃槽位定义。 | 240 |
-| `behavior/micro_ledge_tests.rs` | 窗边低头观察/测距微动作（`MicroId::LedgeDangle`）与发呆歪头（`HeadTilt`）门控、边距换算与姿态有限性测试。 | 450 |
+| `behavior/micro/types.rs` | 过程微动作核心类型、枚举标识、三段包络、只读规格与活跃槽位定义。 | 244 |
+| `behavior/micro_ledge_tests.rs` | 窗边低头观察/测距微动作（`MicroId::LedgeDangle`）与发呆歪头（`HeadTilt`）门控、边距换算与姿态有限性测试。 | 281 |
 | `behavior/micro_ledge_tests/detail.rs` | 慢眨眼（`SlowBlink`）与轻甩单爪（`PawShake`）包络、安静模式与边界回归测试。 | 223 |
-| `behavior/micro_poses.rs` | 17 个内置过程微动作的姿态叠加入口与公共插值工具（所有旋转角单位均为度）。 | 93 |
-| `behavior/micro_poses/detail.rs` | 轻细节组（`MicroGroup::Detail`）微动作的姿态叠加曲线（含 `BackRipple` 3 种变体）。 | 278 |
+| `behavior/micro_ledge_tests/id39.rs` | ID-39 真实猫写生微动作（`BackRipple` 与 `LoafTuck`）规格、安静模式、情绪调制与姿态边界回归测试。 | 332 |
+| `behavior/micro_poses.rs` | 18 个内置过程微动作的姿态叠加入口与公共插值工具（所有旋转角单位均为度）。 | 94 |
+| `behavior/micro_poses/detail.rs` | 轻细节组（`MicroGroup::Detail`）微动作的姿态叠加曲线（含 `BackRipple` 与 `LoafTuck` 3 种变体）。 | 312 |
 | `behavior/micro_poses/expressive.rs` | 显著插曲组（`MicroGroup::Expressive`）微动作的姿态叠加与覆写曲线。 | 160 |
-| `behavior/micro_specs.rs` | 17 个内置过程微动作的静态只读规格表（槽位分组、宿主掩码、通道与触发率）。 | 392 |
+| `behavior/micro_specs.rs` | 18 个内置过程微动作的静态只读规格表（槽位分组、宿主掩码、通道与触发率）。 | 411 |
 | `behavior/micro_tests.rs` | 微动作运行时单元测试：帧率无关性（INV-A1）、通道互斥（INV-A5）、调制单调性（INV-A8）与数值健壮性（INV-A10）。 | 307 |
 | `behavior/micro_tests/poses_and_walk.rs` | 微动作数值健壮性（INV-A10）、梦中踢腿 IK、镜像视线符号与亚像素行走回归测试。 | 285 |
-| `behavior/modulate.rs` | 性格（`Personality`）、动态活泼度与数值（`Needs`）对行为及微动作权重的温和调制函数。 | 327 |
+| `behavior/modulate.rs` | 性格（`Personality`）、动态活泼度与数值（`Needs`）对行为及微动作权重的温和调制函数。 | 328 |
 | `behavior/modulate/circadian.rs` | 昼夜节律时段与腺苷睡眠压力曲线调制函数。 | 189 |
 | `behavior/obstacle.rs` | 地面行走/追逐的窗口障碍避让、路由查询构造与免打扰模式切换处理。 | 372 |
 | `behavior/obstacle/control.rs` | 地面行为的免打扰中断、调试菜单定向行走与窗缘跳离控制。 | 145 |
@@ -276,7 +277,7 @@
 | `behavior/stats.rs` | 仅测试编译的行为状态机与微动作确定性统计钩子（零运行期开销）。 | 120 |
 | `behavior/stats_tests.rs` | 行为与微动作统计钩子的基础计数与长时确定性泊松分布回归测试。 | 232 |
 | `behavior/stats_tests/focus_and_stability.rs` | 行为统计的长时防 ping-pong 抖动与安静聚焦/番茄钟零打扰回归测试。 | 220 |
-| `behavior/stats_tests/micro.rs` | 微动作全集往返、规格门控、情绪调制与姿态边界回归测试。 | 399 |
+| `behavior/stats_tests/micro.rs` | 微动作全集往返、规格门控、情绪调制与姿态边界回归测试。 | 400 |
 | `behavior/step.rs` | 行为状态机的活跃动作单拍推进与同伴猫查找。 | 307 |
 | `behavior/step/walk.rs` | 行为状态机中 `Walk` 动作的单拍避障、穿行与步进推进。 | 159 |
 | `behavior/tests.rs` | 行为层：决定猫此刻在做什么、往哪走、摆什么姿势的单元测试。 | 251 |
@@ -435,7 +436,7 @@
 | `sse.rs` | SSE 流的解析：把一行行 `data:` 攒成文字、推理与工具调用。 | 307 |
 | `usage.rs` | 结构化大模型 token 用量解析与汇总（兼容 OpenAI、DeepSeek 与 Anthropic 字段）。 | 201 |
 
-### whisker-mod（43 个文件，10093 行）
+### whisker-mod（43 个文件，10098 行）
 
 > 路径前缀：`crates/whisker-mod/src/`
 
@@ -464,7 +465,7 @@
 | `host/query.rs` | 宿主只读查询、外观与序列帧资产汇总及状态摘要构建。 | 157 |
 | `host/tools.rs` | 宿主的工具与信号钩子的测试：名字与参数的规矩、停用后的报错、信号钩子收到的字段。 | 169 |
 | `host/v2_cases.rs` | Mod v2 编排与声明式台词池的宿主集成测试。 | 346 |
-| `intent.rs` | 意图：mod 想让猫做的事。运行时把它们翻成内核的 Event，mod 自己碰不到内核。 | 147 |
+| `intent.rs` | 意图：mod 想让猫做的事。运行时把它们翻成内核的 Event，mod 自己碰不到内核。 | 152 |
 | `kv.rs` | mod 私有持久化 KV 存储：按 `mod_id` 隔离，严守 ADR-003 容量与键值格式闸，支持原子落盘与无盘内存回退。 | 265 |
 | `manifest.rs` | `mod.toml`：一个 mod 的身份、权限、预算与 v2 编排元数据。字段写错、id 不合规都在这里拦下。 | 299 |
 | `manifest/cases.rs` | `mod.toml` 清单解析、预算夹紧、大小拒收与 v2 字段校验单元测试。 | 140 |
@@ -509,7 +510,7 @@
 | `sound/foley.rs` | 轻柔 Foley 拟物音与提醒风铃合成（触键、纸箱摩擦、铭牌刻字/退格与双音风铃）。 | 117 |
 | `surface.rs` | Surface：宠物窗口的抽象。运行时只认这个 trait，Windows 与 macOS 各自实现。 | 104 |
 
-### whisker-platform-win（90 个文件，18828 行）
+### whisker-platform-win（90 个文件，18829 行）
 
 > 路径前缀：`crates/whisker-platform-win/src/`
 
@@ -526,7 +527,7 @@
 | `chat_input/view.rs` | 桌面内联快捷聊天栏的 80% 磨砂毛玻璃自绘、焦点环、失焦自动收起与 DPI 切换。 | 339 |
 | `debug_window.rs` | 原生 Win32 可编辑三栏实时数值调试窗口：macOS 15 卡片风格，支持基础数值编辑、复选框临时覆写、调试开关、门控概率只读显示与 18 项动作直触。 | 382 |
 | `debug_window/cli_bar.rs` | 调试窗口底部全宽卡片（Card 10）：常用 CLI 快捷入口控件构建与点击派发。 | 359 |
-| `debug_window/cli_bar/catalog.rs` | 调试窗口 Card 10 控件 ID、快捷命令/微动作目录表、逻辑几何与防重叠单测。 | 170 |
+| `debug_window/cli_bar/catalog.rs` | 调试窗口 Card 10 控件 ID、快捷命令/微动作目录表、逻辑几何与防重叠单测。 | 171 |
 | `debug_window/handlers.rs` | 调试窗口的消息过程、脏标记追踪、焦点环联动与命令分发。 | 334 |
 | `debug_window/handlers/form.rs` | 调试窗口的严格表单解析、复选框即时生效与覆写参数提交逻辑。 | 273 |
 | `debug_window/layout.rs` | 调试窗口的三栏 DPI 缩放控件构建与受 `SYNCING` 保护的只读快照同步。 | 339 |
