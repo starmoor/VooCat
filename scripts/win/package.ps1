@@ -15,10 +15,28 @@ if ($cargoToml -notmatch '(?ms)^\[workspace\.package\].*?^\s*version\s*=\s*"([^"
 }
 $ver = $Matches[1]
 
+if (-not (Get-Command cargo -ErrorAction SilentlyContinue)) {
+  throw 'cargo not found in PATH. Install Rust (https://rustup.rs) and retry.'
+}
+
 Write-Host "Building VooCat $ver (release)..."
-cargo build --release -p voocat
-if ($LASTEXITCODE -ne 0) {
-  throw "cargo build failed with exit code $LASTEXITCODE"
+$buildFailed = $false
+try {
+  cargo build --release -p voocat
+  if ($LASTEXITCODE -ne 0) {
+    $buildFailed = $true
+  }
+} catch {
+  $buildFailed = $true
+  Write-Host $_.Exception.Message -ForegroundColor Red
+}
+if ($buildFailed) {
+  Write-Host 'Build failed. If Windows resource compilation failed (rc.exe / llvm-rc missing):' -ForegroundColor Yellow
+  Write-Host '  1. Install Windows 10/11 SDK (provides rc.exe) via Visual Studio Installer, or' -ForegroundColor Yellow
+  Write-Host '  2. Set the RC environment variable to the full path of rc.exe or llvm-rc, or' -ForegroundColor Yellow
+  Write-Host '  3. Switch to the x86_64-pc-windows-gnu target (with x86_64-w64-mingw32-windres).' -ForegroundColor Yellow
+  $exitCode = if ($LASTEXITCODE) { $LASTEXITCODE } else { 1 }
+  throw "cargo build failed with exit code $exitCode"
 }
 
 $targetDir = if ($env:CARGO_TARGET_DIR) { $env:CARGO_TARGET_DIR } else { Join-Path $root 'target' }

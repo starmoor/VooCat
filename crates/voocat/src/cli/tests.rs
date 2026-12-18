@@ -131,6 +131,10 @@ fn exit_codes_follow_the_contract() {
         &["usage", "--summary", "--days", "0"],
         &["usage", "--summary", "--days", "99"],
         &["usage", "--date", "not-a-date"],
+        &["usage", "--tokens", "--summary"],
+        &["usage", "--tokens", "--days", "7"],
+        &["usage", "--tokens", "--summary", "--days", "7"],
+        &["usage", "--tokens", "--date", "not-a-date"],
         &["usage", "--nope"],
         &["pomodoro"],
         &["pomodoro", "nope"],
@@ -263,7 +267,16 @@ fn exit_codes_follow_the_contract() {
         "{settings_usage}"
     );
     assert!(USAGE.contains("mod remove <id>"));
+    assert!(USAGE.contains("--tokens"));
     assert!(USAGE.contains("[--planet deepseek|glm|custom]"));
     assert!(USAGE.contains("--provider deepseek|glm|custom"));
     assert!(!USAGE.contains("glm|deepseek"));
+    let tok_opts = Opts::parse(
+        &["--tokens", "--day", "2026-12-18"],
+        &["day", "date", "days"],
+        &["summary", "tokens"],
+    )
+    .unwrap();
+    assert!(tok_opts.has("tokens"));
+    assert_eq!(tok_opts.get("day"), Some("2026-12-18"));
 }

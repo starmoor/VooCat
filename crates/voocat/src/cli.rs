@@ -120,7 +120,7 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
         },
         Some("sim-tool") => run_command(commands::mods::sim_tool, &Opts::parse(&tail, &["id", "name", "args"], &[])?, json),
         Some("chat") => run_command(commands::llm::chat, &Opts::parse(&tail, &["id", "text"], &[])?, json),
-        Some("usage") => run_command(commands::usage::run, &Opts::parse(&tail, &["day", "date", "days"], &["summary"])?, json),
+        Some("usage") => run_command(commands::usage::run, &Opts::parse(&tail, &["day", "date", "days"], &["summary", "tokens"])?, json),
         Some("doctor") => {
             let opts = Opts::parse(&tail, &["id", "out"], &[])?;
             settle(commands::doctor::run(json, opts.get("id"), opts.get("out")).map_err(io::Error::other), json)

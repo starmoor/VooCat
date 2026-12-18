@@ -69,10 +69,12 @@ pub(crate) fn remove_from(mods_dir: &Path, id: &str) -> io::Result<()> {
         ));
     }
     // 先移除已知启用记录，避免删除瞬间并发重载误报“已启用外部 mod 丢失”。
-    whisker_mod::ModHost::forget_known_enabled(mods_dir, id)?;
+    whisker_mod::ModHost::forget_known_enabled(mods_dir, id)
+        .map_err(|e| io::Error::new(e.kind(), format!("清理已知启用记录失败：{e}")))?;
     fs::remove_dir_all(&target)
         .map_err(|e| io::Error::new(e.kind(), format!("删除 {} 失败：{e}", target.display())))?;
-    whisker_mod::ModHost::set_disabled(mods_dir, id, false)?;
+    whisker_mod::ModHost::set_disabled(mods_dir, id, false)
+        .map_err(|e| io::Error::new(e.kind(), format!("清理停用标记失败：{e}")))?;
     Ok(())
 }
 
@@ -280,5 +282,46 @@ mod tests {
         assert!(reloaded.sync_known_enabled().unwrap().is_empty());
 
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn remove_keeps_target_dir_when_forget_known_enabled_fails() {
+        use std::os::unix::fs::{PermissionsExt as _, symlink};
+
+        let base = temp_dir("forget-fail");
+        let root = base.join("mods");
+        fs::create_dir_all(&root).unwrap();
+        write_minimal_mod(&root, "guard-mod");
+        let outside = base.join("known.json");
+        fs::write(&outside, "{\"known\":[\"guard-mod\"]}").unwrap();
+        let known = root.join(".known-enabled-mods.json");
+        symlink(&outside, &known).unwrap();
+
+        let err = remove_from(&root, "guard-mod").unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidData, "{err}");
+        assert!(err.to_string().contains("清理已知启用记录失败"), "{err}");
+        assert!(root.join("guard-mod").join("mod.toml").is_file());
+        fs::remove_file(&known).unwrap();
+
+        // 目录只读导致原子写回失败时，同样不得删掉目标目录（root 用户可忽略只读位时跳过）。
+        let (host, reports) = whisker_mod::ModHost::load(&root, host_fns());
+        assert!(reports.iter().all(|r| r.ok), "{reports:?}");
+        assert!(host.sync_known_enabled().unwrap().is_empty());
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o555)).unwrap();
+        let probe = root.join(".write-probe");
+        let readonly_enforced = fs::write(&probe, b"").is_err();
+        let _ = fs::remove_file(&probe);
+        if readonly_enforced {
+            let ro_err = remove_from(&root, "guard-mod").unwrap_err();
+            assert!(
+                ro_err.to_string().contains("清理已知启用记录失败"),
+                "{ro_err}"
+            );
+            assert!(root.join("guard-mod").join("mod.toml").is_file());
+        }
+        fs::set_permissions(&root, fs::Permissions::from_mode(0o755)).unwrap();
+
+        let _ = fs::remove_dir_all(&base);
     }
 }
