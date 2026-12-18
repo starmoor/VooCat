@@ -77,7 +77,7 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
             Some("init") => {
                 let id = positional(&tail, 1);
                 let rest = if id.is_some() { tail.get(2..).unwrap_or(&[]) } else { &tail[1..] };
-                let opts = Opts::parse(rest, &["out", "name", "author"], &["force"])?;
+                let opts = Opts::parse(rest, &["out", "name", "author", "template"], &["force"])?;
                 settle(commands::mods::init(id, &opts, json), json)
             }
             Some("schema") => run_command(commands::mods::schema, &Opts::parse(&tail[1..], &["out"], &[])?, json),
@@ -116,11 +116,11 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
                 let opts = Opts::parse(rest, &["id"], &[])?;
                 settle(commands::mod_switch::remove(id, &opts, json), json)
             }
-            _ => Err("用法：voocat mod init <id> | schema [--out 路径] | list | reload | check <目录> [--smoke] | import <zip> [--force] | export <id> [--out 路径] [--force] | disable <id> | enable <id> | remove <id>".into()),
+            _ => Err("用法：voocat mod init <id> [--template lua|pools|sprites] | schema [--out 路径] | list | reload | check <目录> [--smoke] | import <zip> [--force] | export <id> [--out 路径] [--force] | disable <id> | enable <id> | remove <id>".into()),
         },
         Some("sim-tool") => run_command(commands::mods::sim_tool, &Opts::parse(&tail, &["id", "name", "args"], &[])?, json),
         Some("chat") => run_command(commands::llm::chat, &Opts::parse(&tail, &["id", "text"], &[])?, json),
-        Some("usage") => run_command(commands::usage::run, &Opts::parse(&tail, &["day", "date", "days"], &["summary", "tokens"])?, json),
+        Some("usage") => run_command(commands::usage::run, &Opts::parse(&tail, &["day", "date", "days"], &["summary", "tokens", "llm"])?, json),
         Some("doctor") => {
             let opts = Opts::parse(&tail, &["id", "out"], &[])?;
             settle(commands::doctor::run(json, opts.get("id"), opts.get("out")).map_err(io::Error::other), json)

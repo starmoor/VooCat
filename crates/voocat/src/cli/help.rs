@@ -30,7 +30,7 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   sim-text            测试用：向第三幕铭牌注入输入，[--text 字] [--confirm] [--focus] [--skip]
   sim-call            测试用：向第四幕呼叫喵星注入提交，[--planet deepseek|glm|custom] [--key 密钥] [--base-url 地址] [--model 模型] [--keep] [--skip]
   sim-tool            测试用：调一个工具，走大模型调用的同一条路，--name 名 [--args JSON]，--id 选实例
-  mod init <id>       生成最小 mod 脚手架目录（mod.toml 与 init.lua），[--out 目录] [--name 名] [--author 作者] [--force]
+  mod init <id>       生成最小 mod 脚手架目录，[--template lua|pools|sprites]（默认 lua）[--out 目录] [--name 名] [--author 作者] [--force]
   mod schema          输出或导出 mod.toml JSON Schema（Draft 2020-12），[--out 路径]
   mod list            列出实例装了的 mod，没装上的附原因，--id 选实例
   mod reload          让实例重读 mods 目录，--id 选实例
@@ -41,7 +41,7 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   mod enable <id>     恢复一个停用着的 mod
   mod remove <id>     卸载一个外部 mod 并清理状态记录（不能卸载内置 mod）；实例在跑的话顺手重载
                       import、disable、enable、remove 跟 list、reload 一样，实例用 --id 选，默认 cat-1
-  usage               读某一天（或最近多天）的使用记录汇总，[--day/--date YYYY-MM-DD] [--summary [--days 1..31] | --tokens]，默认今天
+  usage               读某一天（或最近多天）的使用记录汇总，[--day/--date YYYY-MM-DD] [--summary [--days 1..31] [--llm] | --tokens]，默认今天
   llm ping            探活：读大模型配置，发一句最短的话
   chat                跟猫说一句话，--text 话；回答出现在猫的气泡与日志里
   reminder list       列出手动定时提醒

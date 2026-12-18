@@ -40,7 +40,6 @@ pub struct UsageTotals {
 
 impl UsageTotals {
     /// 输入与输出 token 总和。
-    #[allow(dead_code)]
     pub fn total_tokens(&self) -> u64 {
         self.input_tokens.saturating_add(self.output_tokens)
     }
@@ -71,7 +70,6 @@ impl UsageTotals {
 }
 
 /// 按单个维度键分组的汇总条目（供设置页或只读查询展示）。
-#[allow(dead_code)]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct UsageBucket {
     pub key: String,
@@ -79,7 +77,6 @@ pub struct UsageBucket {
 }
 
 /// 只读 token 用量汇总视图。
-#[allow(dead_code)]
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TokenUsageSummary {
     pub total: UsageTotals,
@@ -93,7 +90,6 @@ pub struct TokenUsageSummary {
 
 impl TokenUsageSummary {
     /// 查询指定本地日期的累计用量；无记录时返回全零。
-    #[allow(dead_code)]
     pub fn today(&self, day: LocalDay) -> UsageTotals {
         let key = day.dashed();
         self.by_day
@@ -175,13 +171,11 @@ pub fn record_at(
 }
 
 /// 从默认共享目录读取 token 用量汇总；缺失或损坏时返回全零默认汇总，绝不阻塞启动。
-#[allow(dead_code)]
 pub fn load_summary(dirs: &AppDirs) -> TokenUsageSummary {
     load_summary_from(&path(dirs))
 }
 
 /// 从指定路径读取 token 用量汇总；缺失、超限、符号链接或损坏时返回全零默认汇总。
-#[allow(dead_code)]
 pub fn load_summary_from(file: &Path) -> TokenUsageSummary {
     let store = load_store_tolerant(file);
     let mut day_map: BTreeMap<String, UsageTotals> = BTreeMap::new();

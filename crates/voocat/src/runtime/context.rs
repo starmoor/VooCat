@@ -157,16 +157,7 @@ pub fn system_prompt(
         .as_ref()
         .map(|f| format!("正在用 {}（{}）", f.app, f.category.label()))
         .unwrap_or_else(|| "没在用什么东西".into());
-    let notes = if memory.notes.is_empty() {
-        "还不了解主人，留心观察。".to_string()
-    } else {
-        memory
-            .notes
-            .iter()
-            .map(|note| format!("- {note}"))
-            .collect::<Vec<_>>()
-            .join("\n")
-    };
+    let notes = memory.prompt_block();
     let styles = extra_styles(extras);
     let style_section = if styles.is_empty() {
         String::new()

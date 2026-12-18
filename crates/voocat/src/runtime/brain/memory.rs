@@ -64,6 +64,16 @@ pub struct Memory {
 }
 
 impl Memory {
+    /// 提示词记忆块字符预算上限（供外部子模块单测引用，不改变 `brain.rs` 可见性）。
+    #[cfg(test)]
+    pub(crate) const PROMPT_BUDGET: usize = PROMPT_CHAR_BUDGET;
+    /// 周期摘要条目统一前缀。
+    #[cfg(test)]
+    pub(crate) const SUMMARY_TAG: &'static str = SUMMARY_PREFIX;
+    /// 核心事实条目统一前缀。
+    #[cfg(test)]
+    pub(crate) const CORE_TAG: &'static str = CORE_PREFIX;
+
     /// 从指定路径读取 `memory.json`；文件不存在返回 `Ok(None)`，兼容旧版仅含 `notes` 的 JSON。
     #[allow(dead_code)]
     pub fn load(path: &Path) -> io::Result<Option<Self>> {
@@ -232,7 +242,6 @@ impl Memory {
     }
 
     /// 生成给系统提示词使用的有界记忆块：优先核心事实，其次最近普通记录，再补周期摘要。
-    #[allow(dead_code)]
     pub fn prompt_block(&self) -> String {
         if self.notes.is_empty() {
             return "还不了解主人，留心观察。".to_string();

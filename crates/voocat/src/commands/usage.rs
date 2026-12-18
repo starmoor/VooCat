@@ -17,29 +17,32 @@ use crate::{
     usage_summary,
 };
 
+mod llm;
+
 const MAX_SUMMARY_DAYS: u32 = 31;
 
 pub fn run(opts: &Opts, json: bool) -> io::Result<i32> {
+    check_usage_opts(opts)?;
     if opts.has("tokens") {
-        check_tokens_opts(opts)?;
         let explicit_day = opts
             .get("day")
             .or_else(|| opts.get("date"))
             .map(parse_day)
             .transpose()?;
         let dirs = AppDirs::detect()?;
-        let today = match explicit_day {
-            Some(day) => day,
-            None => now_local().0,
-        };
-        let output = render_tokens_from(&token_usage::path(&dirs), opts, json, today)?;
-        println!("{output}");
+        let today = explicit_day.unwrap_or_else(|| now_local().0);
+        println!(
+            "{}",
+            render_tokens_from(&token_usage::path(&dirs), opts, json, today)?
+        );
         return Ok(0);
     }
     let dirs = AppDirs::detect()?;
     let log = UsageLog::open(dirs.shared_dir().join("usage"))?;
     let (today, offset_secs) = now_local();
-    let output = render(&log, opts, json, today, offset_secs)?;
+    let output = render_with(&log, opts, json, today, offset_secs, |recap| {
+        llm::polish_for_dirs(&dirs, recap, today)
+    })?;
     println!("{output}");
     Ok(0)
 }
@@ -51,6 +54,7 @@ fn now_local() -> (LocalDay, i32) {
     (local_parts(now, offset_secs).0, offset_secs)
 }
 
+#[cfg(test)]
 fn render(
     log: &UsageLog,
     opts: &Opts,
@@ -58,22 +62,43 @@ fn render(
     today: LocalDay,
     offset_secs: i32,
 ) -> io::Result<String> {
+    render_with(log, opts, json, today, offset_secs, |_| {
+        llm::PolishMeta::rule("未启用")
+    })
+}
+
+fn render_with(
+    log: &UsageLog,
+    opts: &Opts,
+    json: bool,
+    today: LocalDay,
+    offset_secs: i32,
+    polish: impl FnOnce(&mut usage_summary::DailyRecap) -> llm::PolishMeta,
+) -> io::Result<String> {
+    check_usage_opts(opts)?;
     let day = resolve_day(opts, today)?;
 
     if opts.has("summary") {
         let days = parse_days(opts)?;
         let (spans, bad, label) = read_span_window(log, day, days)?;
-        let recap = if days == 1 {
+        let mut recap = if days == 1 {
             usage_summary::summarize_day(day, &spans, offset_secs)
         } else {
             usage_summary::summarize_with_label(label, &spans, offset_secs)
         };
+        let llm_meta = opts.has("llm").then(|| polish(&mut recap));
         if json {
             let mut value = serde_json::to_value(&recap)
                 .map_err(|e| io::Error::other(format!("序列化使用回顾失败：{e}")))?;
             if let Some(obj) = value.as_object_mut() {
                 obj.insert("ok".into(), json!(true));
                 obj.insert("bad_lines".into(), json!(bad));
+                if let Some(meta) = llm_meta {
+                    obj.insert("source".into(), json!(meta.source));
+                    if let Some(reason) = meta.fallback_reason {
+                        obj.insert("fallback_reason".into(), json!(reason));
+                    }
+                }
             }
             return Ok(value.to_string());
         }
@@ -135,10 +160,20 @@ fn render(
     }
 }
 
+fn check_usage_opts(opts: &Opts) -> io::Result<()> {
+    if opts.has("tokens") {
+        check_tokens_opts(opts)?;
+    }
+    if opts.has("llm") && !opts.has("summary") {
+        return Err(crate::cli::usage("--llm 必须与 --summary 同时使用".into()));
+    }
+    Ok(())
+}
+
 fn check_tokens_opts(opts: &Opts) -> io::Result<()> {
-    if opts.has("summary") || opts.get("days").is_some() {
+    if opts.has("summary") || opts.get("days").is_some() || opts.has("llm") {
         return Err(crate::cli::usage(
-            "--tokens 不能与 --summary 或 --days 同时使用".to_string(),
+            "--tokens 不能与 --summary、--days 或 --llm 同时使用".into(),
         ));
     }
     Ok(())

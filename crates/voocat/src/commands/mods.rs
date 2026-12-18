@@ -1,6 +1,6 @@
 //! mod 命令：列出与重载运行中实例的 mod；不起实例也能检查一个 mod 目录，给 mod 作者用。
 //! `sim-tool` 也在这里：它调的多半是 mod 登记的工具，走的是大模型调用的同一条路。
-//! 子模块导航：输出格式化 `format`、离线冒烟测试 `smoke`。
+//! 子模块导航：输出格式化 `format`、离线冒烟测试 `smoke`、脚手架模板 `templates`。
 
 use std::{io, path::PathBuf};
 
@@ -12,6 +12,8 @@ use crate::cli::Opts;
 mod format;
 #[path = "mods_smoke.rs"]
 mod smoke;
+#[path = "mods/templates.rs"]
+mod templates;
 
 use format::{describe_check, describe_failed, describe_mods, describe_paused};
 #[allow(unused_imports)]
@@ -94,11 +96,11 @@ pub fn check(dir: Option<&str>, json: bool, smoke: bool) -> io::Result<i32> {
 /// 嵌入的 `mod.toml` JSON Schema（与 `crates/whisker-mod/src/manifest.rs` 单一真相源同步）。
 pub(crate) const MOD_SCHEMA_JSON: &str = include_str!("../../../../docs/mod.schema.json");
 
-/// `voocat mod init <id>`：在目标目录生成可直接通过 `mod check` 的最小 mod 脚手架（`mod.toml` 与 `init.lua`）。
+/// `voocat mod init <id>`：在目标目录生成可直接通过 `mod check` 的最小 mod 脚手架（`lua` / `pools` / `sprites`）。
 pub fn init(id: Option<&str>, opts: &Opts, json: bool) -> io::Result<i32> {
     let Some(id) = id else {
         return Err(crate::cli::usage(
-            "用法：voocat mod init <id> [--out 目录] [--name 名称] [--author 作者] [--force]"
+            "用法：voocat mod init <id> [--template lua|pools|sprites] [--out 目录] [--name 名称] [--author 作者] [--force]"
                 .into(),
         ));
     };
@@ -107,6 +109,7 @@ pub fn init(id: Option<&str>, opts: &Opts, json: bool) -> io::Result<i32> {
             "mod id 不合法：{id}（需为小写字母开头、仅含小写字母/数字/连字符，2 到 32 个字符）"
         )));
     }
+    let template = templates::Template::parse(opts.get("template"))?;
     let name = opts
         .get("name")
         .map(str::trim)
@@ -137,57 +140,24 @@ pub fn init(id: Option<&str>, opts: &Opts, json: bool) -> io::Result<i32> {
     }
     std::fs::create_dir_all(&dir)
         .map_err(|e| io::Error::new(e.kind(), format!("建不了目录 {}：{e}", dir.display())))?;
-    let esc = |s: &str| {
-        s.replace('\\', "\\\\")
-            .replace('"', "\\\"")
-            .replace('\r', "")
-            .replace('\n', "\\n")
-    };
-    let manifest = format!(
-        "# yaml-language-server / Even Better TOML 可指向仓库 docs/mod.schema.json（或运行 voocat mod schema）\n\
-         id = \"{id}\"\n\
-         name = \"{name}\"\n\
-         version = \"0.1.0\"\n\
-         description = \"最小 VooCat mod 模板\"\n\
-         author = \"{author}\"\n\
-         permissions = [\"speak\", \"state\"]\n\
-         \n\
-         [budget]\n\
-         instructions = 300000\n\
-         memory_mb = 4\n",
-        id = id,
-        name = esc(name),
-        author = esc(author),
-    );
-    let script = format!(
-        "-- {id}：VooCat mod 入口脚本。开发完成后可用 `voocat mod check .` 离线检查。\n\
-         -- 可用权限：speak / act / reminders / memory / state / assets / appearance\n\
-         \n\
-         voocat.every(60, function()\n\
-             local state = voocat.state()\n\
-             if state.presence == \"active\" then\n\
-                 voocat.say(\"喵~ {name} 正在值班！\")\n\
-             end\n\
-         end)\n",
-        id = id,
-        name = esc(name),
-    );
-    std::fs::write(dir.join("mod.toml"), manifest)?;
-    std::fs::write(dir.join("init.lua"), script)?;
+    let files = templates::write(template, &dir, id, name, author)?;
     if json {
         println!(
             "{}",
             json!({
                 "ok": true,
                 "id": id,
+                "template": template.as_str(),
                 "dir": whisker_core::paths::display_path(&dir),
-                "files": ["mod.toml", "init.lua"]
+                "files": files
             })
         );
     } else {
         println!(
-            "已生成 mod 模板：{}\n下一步：运行 voocat mod check {}",
+            "已生成 mod 模板（{}）：{}\n文件：{}\n下一步：运行 voocat mod check {}",
+            template.as_str(),
             dir.display(),
+            files.join("、"),
             dir.display()
         );
     }
@@ -346,6 +316,70 @@ mod tests {
         assert_eq!(report["id"], "hello-cat");
         // 非空目录未加 --force 应拒绝覆盖。
         assert!(init(Some("hello-cat"), &opts, false).is_err());
+
+        // v2 pools 零 Lua 模板应通过 ModHost::check 且不生成 init.lua。
+        let pools_dir = root.join("my-pools");
+        let pools_opts = Opts::parse(
+            &[
+                "--out",
+                pools_dir.to_str().unwrap(),
+                "--template",
+                "pools",
+                "--author",
+                "QA",
+            ],
+            &["out", "name", "author", "template"],
+            &["force"],
+        )
+        .unwrap();
+        assert_eq!(init(Some("my-pools"), &pools_opts, false).unwrap(), 0);
+        assert!(pools_dir.join("pools.toml").is_file());
+        assert!(!pools_dir.join("init.lua").exists());
+        let pools_report = whisker_mod::ModHost::check(&pools_dir).unwrap();
+        assert_eq!(pools_report["id"], "my-pools");
+        assert_eq!(pools_report["api_version"], 2);
+
+        // v2 sprites 零 Lua 模板应通过 ModHost::check，且 assets/idle.png 可解码为 2 帧 16×16。
+        let sprites_dir = root.join("my-sprites");
+        let sprites_opts = Opts::parse(
+            &[
+                "--out",
+                sprites_dir.to_str().unwrap(),
+                "--template",
+                "sprites",
+            ],
+            &["out", "name", "author", "template"],
+            &["force"],
+        )
+        .unwrap();
+        assert_eq!(init(Some("my-sprites"), &sprites_opts, false).unwrap(), 0);
+        assert!(sprites_dir.join("sprites.toml").is_file());
+        assert!(!sprites_dir.join("init.lua").exists());
+        let sprites_report = whisker_mod::ModHost::check(&sprites_dir).unwrap();
+        assert_eq!(sprites_report["id"], "my-sprites");
+        assert_eq!(sprites_report["api_version"], 2);
+        let png_bytes = std::fs::read(sprites_dir.join("assets").join("idle.png")).unwrap();
+        let strip =
+            whisker_render::sprite_pack::SpriteStrip::from_png_bytes(&png_bytes, 16, 2, (0, 0))
+                .unwrap();
+        assert_eq!(strip.frame_count(), 2);
+        assert_eq!(
+            (strip.frame_at(0.0).width, strip.frame_at(0.0).height),
+            (16, 16)
+        );
+
+        // 未知 --template 应返回 InvalidInput（退出码 2）。
+        let bad_tpl_dir = root.join("bad-tpl");
+        let bad_tpl_opts = Opts::parse(
+            &["--out", bad_tpl_dir.to_str().unwrap(), "--template", "nope"],
+            &["out", "name", "author", "template"],
+            &["force"],
+        )
+        .unwrap();
+        let err = init(Some("bad-tpl"), &bad_tpl_opts, false).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::InvalidInput, "{err}");
+        assert!(!bad_tpl_dir.exists());
+
         let _ = std::fs::remove_dir_all(&root);
     }
 }
