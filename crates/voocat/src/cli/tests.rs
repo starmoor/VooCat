@@ -135,7 +135,12 @@ fn exit_codes_follow_the_contract() {
         &["usage", "--tokens", "--days", "7"],
         &["usage", "--tokens", "--summary", "--days", "7"],
         &["usage", "--tokens", "--date", "not-a-date"],
+        &["usage", "--llm"],
+        &["usage", "--llm", "--date", "2026-12-18"],
+        &["usage", "--tokens", "--llm"],
+        &["usage", "--tokens", "--summary", "--llm"],
         &["usage", "--nope"],
+        &["mod", "init", "demo-cat", "--template", "unknown"],
         &["pomodoro"],
         &["pomodoro", "nope"],
         &["pomodoro", "start", "--preset", "15/3"],
@@ -267,16 +272,32 @@ fn exit_codes_follow_the_contract() {
         "{settings_usage}"
     );
     assert!(USAGE.contains("mod remove <id>"));
+    assert!(USAGE.contains("--template lua|pools|sprites"));
     assert!(USAGE.contains("--tokens"));
+    assert!(USAGE.contains("--llm"));
     assert!(USAGE.contains("[--planet deepseek|glm|custom]"));
     assert!(USAGE.contains("--provider deepseek|glm|custom"));
     assert!(!USAGE.contains("glm|deepseek"));
     let tok_opts = Opts::parse(
         &["--tokens", "--day", "2026-12-18"],
         &["day", "date", "days"],
-        &["summary", "tokens"],
+        &["summary", "tokens", "llm"],
     )
     .unwrap();
     assert!(tok_opts.has("tokens"));
     assert_eq!(tok_opts.get("day"), Some("2026-12-18"));
+    let llm_opts = Opts::parse(
+        &["--summary", "--llm"],
+        &["day", "date", "days"],
+        &["summary", "tokens", "llm"],
+    )
+    .unwrap();
+    assert!(llm_opts.has("summary") && llm_opts.has("llm"));
+    let init_opts = Opts::parse(
+        &["--template", "sprites"],
+        &["out", "name", "author", "template"],
+        &["force"],
+    )
+    .unwrap();
+    assert_eq!(init_opts.get("template"), Some("sprites"));
 }

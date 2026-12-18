@@ -204,4 +204,75 @@ fn mod_persona_extras_are_folded_into_the_prompt() {
     );
     assert!(!plain.contains("## 说话风格"));
     assert!(!plain.contains("## \n"));
+    assert!(plain.contains("## 你对主人的了解\n还不了解主人，留心观察。"));
+}
+
+#[test]
+fn system_prompt_orders_memory_by_tier_and_respects_budget() {
+    let w = World::new(
+        whisker_core::geom::Point::new(0, 752),
+        whisker_core::geom::Point::new(192, 288),
+        whisker_core::geom::Rect::new(0, 0, 1920, 1040),
+        1,
+    );
+    let summary_note = format!("{}上周三连续整理了归档目录", Memory::SUMMARY_TAG);
+    let routine_note = "今天下午窗外飘了点小雨".to_string();
+    let core_note = format!("{}主人叫阿明，对花生严重过敏", Memory::CORE_TAG);
+    // 故意按 Summary → Routine → Core 倒序放入，验证系统提示词改为 Core → Routine → Summary。
+    let ordered_mem = Memory {
+        notes: vec![
+            summary_note.clone(),
+            routine_note.clone(),
+            core_note.clone(),
+        ],
+    };
+    let text = system_prompt(
+        &w,
+        &ordered_mem,
+        &Persona::default(),
+        LocalTime(13 * 3600),
+        &[],
+    );
+    let section = text
+        .split_once("## 你对主人的了解\n")
+        .expect("应包含记忆段落")
+        .1;
+    let p_core = section.find(&core_note).expect("应保留核心事实");
+    let p_routine = section.find(&routine_note).expect("应包含普通记录");
+    let p_summary = section.find(&summary_note).expect("应包含周期摘要");
+    assert!(p_core < p_routine && p_routine < p_summary, "{section}");
+
+    // 超长记忆列表下必须遵守 PROMPT_CHAR_BUDGET，且绝不丢失核心事实。
+    let core_a = format!("{}主人称呼为阿明", Memory::CORE_TAG);
+    let core_b = "主人对海鲜和坚果过敏".to_string();
+    let mut notes = vec![format!(
+        "{}很早以前的周期记录汇总内容占位符",
+        Memory::SUMMARY_TAG
+    )];
+    for i in 0..80 {
+        notes.push(format!(
+            "第{i:03}条日常观察记录：在桌面附近停留并观察屏幕变化"
+        ));
+    }
+    notes.push(core_a.clone());
+    notes.push(core_b.clone());
+    let big_text = system_prompt(
+        &w,
+        &Memory { notes },
+        &Persona::default(),
+        LocalTime(13 * 3600),
+        &[],
+    );
+    let big_section = big_text
+        .split_once("## 你对主人的了解\n")
+        .expect("应包含记忆段落")
+        .1;
+    assert!(
+        big_section.chars().count() <= Memory::PROMPT_BUDGET,
+        "记忆段超出预算：{} > {}",
+        big_section.chars().count(),
+        Memory::PROMPT_BUDGET
+    );
+    assert!(big_section.contains(&core_a), "{big_section}");
+    assert!(big_section.contains(&core_b), "{big_section}");
 }

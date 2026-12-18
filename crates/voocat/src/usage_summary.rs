@@ -134,8 +134,7 @@ pub fn summarize_with_label(
     }
 }
 
-/// 生成给未来大模型口吻润色用的脱敏事实摘要（仅日期、类目与分钟数，零标题/路径）。
-#[allow(dead_code)]
+/// 生成给大模型口吻润色用的脱敏事实摘要（仅日期、类目与分钟数，零标题/路径）。
 pub fn llm_fact_brief(recap: &DailyRecap) -> String {
     if recap.total_minutes == 0 {
         return format!("日期：{}；总活跃：0 分钟；无有效使用记录。", recap.date);
