@@ -1,4 +1,4 @@
-//! 13 个内置过程微动作的姿态叠加曲线（所有旋转角单位均为度）。
+//! 14 个内置过程微动作的姿态叠加曲线（所有旋转角单位均为度）。
 
 use std::f32::consts::{PI, TAU};
 
@@ -13,7 +13,7 @@ fn lerp(a: f32, b: f32, w: f32) -> f32 {
     a + (b - a) * w
 }
 
-/// 13 个内置微动作的姿态曲线（所有旋转角单位为度）。
+/// 14 个内置微动作的姿态曲线（所有旋转角单位为度）。
 pub(super) fn apply_micro(active: ActiveMicro, pose: &mut Pose) {
     let w = active.weight();
     if w <= 0.0 || !w.is_finite() {
@@ -305,6 +305,39 @@ pub(super) fn apply_micro(active: ActiveMicro, pose: &mut Pose) {
             pose.head_dx += 1.4 * lift_env;
             pose.head_dy += 2.2 * lift_env;
             pose.head_tilt += (3.8 * side + 1.0 * flick) * lift_env;
+        }
+        // 飞机耳：双耳对称向两侧外压贴平（左耳负角逆时针、右耳正角顺时针），伴随微缩颈、轻微偏头与极轻眯眼。
+        MicroId::EarFlatten => {
+            let s = w.clamp(0.0, 1.0);
+            let press = s * s * (3.0 - 2.0 * s);
+            let (flatten_deg, tilt_deg, dip_px) = match active.variant % 3 {
+                0 => (22.0f32, 0.0f32, 2.0f32),
+                1 => (26.0, 2.8, 2.4),
+                _ => (20.0, -2.6, 1.8),
+            };
+            let env = active.id.spec().envelope;
+            let a = env.attack_ms as f32;
+            let h = (env.hold_ms as f32).max(1.0);
+            let ms = active.elapsed_ms as f32;
+            let jitter = if ms >= a && ms < a + h {
+                let p = ((ms - a) / h).clamp(0.0, 1.0);
+                if p >= 0.65 {
+                    let q = ((p - 0.65) / 0.35).clamp(0.0, 1.0);
+                    (q * TAU * 1.5).sin() * (1.0 - q) * 2.2
+                } else {
+                    0.0
+                }
+            } else {
+                0.0
+            };
+            let spread = (flatten_deg + jitter) * press;
+            let fin = |v: f32, d: f32| if v.is_finite() { v } else { d };
+            pose.ear_l = fin(pose.ear_l, 0.0) - spread;
+            pose.ear_r = fin(pose.ear_r, 0.0) + spread;
+            pose.head_dy = fin(pose.head_dy, 0.0) + dip_px * press;
+            pose.head_tilt = fin(pose.head_tilt, 0.0) + tilt_deg * press;
+            let base_open = fin(pose.eye_open, 1.0).clamp(0.0, 1.0);
+            pose.eye_open = lerp(base_open, base_open.min(0.78), press);
         }
     }
 }
