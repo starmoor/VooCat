@@ -319,9 +319,7 @@ fn fit_bubble(msg: SpeechBubble<'_>, font: &Font, scale: f32) -> io::Result<Fitt
     let budget = CAT_TOP - BUBBLE_GAP - BUBBLE_MARGIN;
     let size = bubble::fit_font_size(msg.text, font, max_width, budget, &style, msg.kind);
     let max_h = (msg.kind == bubble::BubbleKind::AckRequired).then_some(SCENE_SIZE.1);
-    let b = bubble::render_with_kind_bounded(
-        msg.text, font, size, max_width, scale, &style, msg.kind, max_h,
-    )?;
+    let b = bubble::render_speech_bounded(msg, font, size, max_width, scale, &style, max_h)?;
     let size_px = tiny_skia::IntSize::from_wh(b.frame.width, b.frame.height)
         .ok_or_else(|| io::Error::other("气泡尺寸非法"))?;
     let pixmap = tiny_skia::Pixmap::from_vec(b.frame.rgba, size_px)

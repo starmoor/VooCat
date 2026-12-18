@@ -32,12 +32,18 @@ pub(super) fn render_rig_scene(
     app: &App,
     rig: &whisker_core::rig::RigPose,
 ) -> io::Result<scene::Scene> {
+    let now = app.clock.mono();
     let speech = app.font.as_ref().and_then(|_| {
-        app.world
-            .speech_bubble(app.clock.mono())
-            .map(|(text, kind)| {
-                whisker_render::bubble::SpeechBubble::new(text, to_bubble_kind(kind))
-            })
+        app.world.speech_bubble(now).map(|(text, kind)| {
+            let mut bubble = whisker_render::bubble::SpeechBubble::new(text, to_bubble_kind(kind));
+            if kind == whisker_core::behavior::SpeechKind::AckRequired
+                && app.active_reminder.is_some()
+                && app.world.bubble_reminder_id(now).is_some()
+            {
+                bubble = bubble.with_snooze("稍后10分");
+            }
+            bubble
+        })
     });
     let onboard = app.world.onboard_visual();
     let occluders: Vec<_> = app
@@ -409,17 +415,29 @@ impl App {
             .map(|hit| hit.action)
     }
 
-    /// 若窗口局部点击坐标命中常驻气泡确认按钮，则派发 `Event::BubbleAck` 并返回 `true`。
-    pub(super) fn try_ack_bubble_click(&self, x: i32, y: i32, events: &mut Vec<Event>) -> bool {
+    /// 若窗口局部点击坐标命中常驻气泡动作按钮：命中「知道了」派发 `Event::BubbleAck`，
+    /// 命中「稍后10分」则执行稍后 10 分钟提醒并记录日志，均清空当前命中区并返回 `true` 拦截拖拽。
+    pub(super) fn try_ack_bubble_click(&mut self, x: i32, y: i32, events: &mut Vec<Event>) -> bool {
+        const SNOOZE_MS: u64 = 10 * 60 * 1000;
         let screen_pos = Point::new(
             self.world.pos.x.saturating_add(x),
             self.world.pos.y.saturating_add(y),
         );
-        if self.bubble_action_at(screen_pos) == Some(whisker_render::bubble::BubbleAction::Ack) {
-            events.push(Event::BubbleAck);
-            true
-        } else {
-            false
+        match self.bubble_action_at(screen_pos) {
+            Some(whisker_render::bubble::BubbleAction::Ack) => {
+                self.bubble_actions.clear();
+                events.push(Event::BubbleAck);
+                true
+            }
+            Some(whisker_render::bubble::BubbleAction::Snooze) => {
+                self.bubble_actions.clear();
+                if self.snooze_active_reminder(SNOOZE_MS) {
+                    self.logger
+                        .info("reminder", "用户点击气泡按钮：稍后 10 分钟再提醒");
+                }
+                true
+            }
+            None => false,
         }
     }
 

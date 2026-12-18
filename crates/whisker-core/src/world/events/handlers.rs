@@ -176,11 +176,7 @@ impl World {
         self.behavior.clear_recent_surfaces();
         let area = self.area();
         let size = self.size;
-        let note = format!(
-            "{}\n{}",
-            self.breed.short_label(),
-            crate::stats::format_age(self.age_months)
-        );
+        let note = crate::onboard::format_shipping_note(self.breed, self.age_months);
         let (st, pos) = OnboardState::new(act, replay, name, note, area, size, now);
         self.pos = self.clamped(pos);
         self.reset_motion();
