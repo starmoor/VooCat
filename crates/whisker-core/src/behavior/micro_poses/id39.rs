@@ -1,4 +1,4 @@
-//! ID-39 轻细节微动作（`TailWrap`/`NoseLick`/`BackRipple`/`LoafTuck`/`WhiskerSplay`/`ChirpChatter`/`CheekRub`）的姿态叠加曲线。
+//! ID-39 轻细节微动作（`TailWrap`/`NoseLick`/`BackRipple`/`LoafTuck`/`WhiskerSplay`/`ChirpChatter`/`CheekRub`/`TailTipFlick`）的姿态叠加曲线。
 
 use std::f32::consts::{PI, TAU};
 
@@ -254,6 +254,24 @@ pub(super) fn apply(active: ActiveMicro, w: f32, pose: &mut Pose) {
             pose.ear_r = fin(pose.ear_r, 0.0) + er * env_s;
             let base_open = fin(pose.eye_open, 1.0).clamp(0.0, 1.0);
             pose.eye_open = lerp(base_open, base_open.min(eye_cap), env_s);
+        }
+        // 尾尖轻勾：静坐或观察时尾尖克制轻提轻勾、短暂微停或二次轻抖再慢回落（仅改 TAIL 通道，3 种左右/幅度变体）。
+        MicroId::TailTipFlick => {
+            let env_s = smoothstep01(w);
+            let hold_p = hold_progress(active);
+            let win = hold_p.map_or(0.0, |p| (p * PI).sin());
+            let (wag_deg, lift_deg) = match active.variant % 3 {
+                0 => (11.5f32 + 4.5 * win, 4.5f32 + 2.0 * win),
+                1 => (-(12.5 + 5.0 * win), 5.0 + 2.2 * win),
+                _ => {
+                    let bounce = hold_p.map_or(0.0, |p| {
+                        (p * TAU * 1.5).sin().abs() * (1.0 - 0.35 * p) * win
+                    });
+                    (9.0 + 6.0 * bounce, 3.8 + 2.6 * bounce)
+                }
+            };
+            pose.tail_lift = fin(pose.tail_lift, 0.0) + lift_deg * env_s;
+            pose.tail_wag = fin(pose.tail_wag, 0.0) + wag_deg * env_s;
         }
         _ => {}
     }
