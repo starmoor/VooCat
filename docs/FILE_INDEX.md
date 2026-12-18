@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 160 | 38846 | `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 192 | 45709 | `lib.rs` |
+| `voocat` | `crates/voocat/src/` | 160 | 39060 | `main.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 192 | 45712 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 13 | 3007 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 40 | 10050 | `lib.rs` |
-| `whisker-platform` | `crates/whisker-platform/src/` | 16 | 2631 | `lib.rs` |
-| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 81 | 17687 | `lib.rs` |
+| `whisker-platform` | `crates/whisker-platform/src/` | 16 | 2671 | `lib.rs` |
+| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 82 | 18139 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 60 | 14304 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 13 | 3480 | `main.rs` |
-| **合计** | - | **575** | **135714** | - |
+| **合计** | - | **576** | **136423** | - |
 
 ## 源码索引
 
-### voocat（160 个文件，38846 行）
+### voocat（160 个文件，39060 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -133,7 +133,7 @@
 | `runtime/driver/dialogs.rs` | 调试面板切换、托盘右键菜单、原生设置面板与实例重命名收口。 | 233 |
 | `runtime/driver/effects.rs` | 内核效果执行：窗口移动、渲染呈帧、语音插曲润色、开箱落盘与提示音播放。 | 192 |
 | `runtime/driver/layout.rs` | 运行时显示器热插拔重排、档案读写与提醒重载驱动方法。 | 173 |
-| `runtime/driver/onboard.rs` | 运行时首次开箱输入窗轮询、提交与状态同步方法。 | 303 |
+| `runtime/driver/onboard.rs` | 运行时首次开箱输入窗轮询、提交与状态同步方法。 | 346 |
 | `runtime/driver/settings.rs` | 运行时应用设置同步与设置/大模型配置热重载驱动方法。 | 91 |
 | `runtime/helpers.rs` | 运行时辅助函数与 `App` 单轮步进、渲染和持久化收口方法。 | 386 |
 | `runtime/init.rs` | 实例运行时启动引导：日志清理、控制通道监听、存档/配置/mod/大模型加载与开箱触发。 | 385 |
@@ -164,7 +164,7 @@
 | `runtime/tests/mods.rs` | 运行时里 mod 这条线的测试里钩子、装载、说话排队、`mod list` 与 `reload` 这部分。 | 74 |
 | `runtime/tests/mods/hooks.rs` | 运行时 mod 说话钩子、信号派发、定时器与说话排队测试。 | 275 |
 | `runtime/tests/mods/lifecycle.rs` | 运行时 mod 装载、重载、错误日志、熔断停用与隐私退场门控测试。 | 322 |
-| `runtime/tests/onboard.rs` | 首次开箱运行时集成测试：用本地假 HTTP 服务与控制命令跑通五幕、错误表、续跑与重播。 | 380 |
+| `runtime/tests/onboard.rs` | 首次开箱运行时集成测试：用本地假 HTTP 服务与控制命令跑通五幕、错误表、续跑与重播。 | 551 |
 | `runtime/tests/peers.rs` | 多实例传感器中枢选举、故障接任与同伴发现的单元测试。 | 161 |
 | `runtime/tests/settings_dialog.rs` | 运行时托盘退出、设置弹窗应用补丁、改猫名删实例与开箱铭牌聚焦测试。 | 518 |
 | `runtime/tests/settings_mods.rs` | 运行时打开设置面板时 Mod 回调、Token 用量加载器注入与取消关闭后的 Mod 重载测试。 | 295 |
@@ -186,7 +186,7 @@
 | `usage_summary.rs` | 每日使用回顾小结：按类目聚合焦点时段、产出克制自然的猫味规则小结，并提供脱敏后的 LLM 事实摘要。 | 343 |
 | `usage_summary/tests.rs` | 每日使用回顾小结与隐私脱敏单元测试。 | 158 |
 
-### whisker-core（192 个文件，45709 行）
+### whisker-core（192 个文件，45712 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -289,7 +289,7 @@
 | `onboard/tests.rs` | 首次开箱五幕状态机的单元测试，覆盖流程流转、追逐安抚、暂停、重播与跳过。 | 360 |
 | `onboard/tests/package_and_nameplate.rs` | 开箱包裹点击与超时自开、名牌光标闪烁与刻字擦除音效单元测试。 | 568 |
 | `onboard/tick.rs` | 开箱五幕状态机的单调时钟步进与位置线性插值。 | 204 |
-| `onboard/types.rs` | 首次开箱五幕状态机的公开枚举、输入事件、视觉快照与步骤输出类型。 | 196 |
+| `onboard/types.rs` | 首次开箱五幕状态机的公开枚举、输入事件、视觉快照与步骤输出类型。 | 199 |
 | `paths.rs` | 目录约定与数据根目录解析。按 `VOOCAT_HOME`、程序旁指针文件 `data-dir.txt`、程序旁 `data/` 与旧用户目录的顺序定位。 | 300 |
 | `paths/pointer.rs` | 数据目录指针文件 `data-dir.txt` 解析、旧默认路径计算与目录可写性探测。 | 124 |
 | `paths/tests.rs` | 目录解析优先级、指针文件校验与只读回退单元测试。 | 142 |
@@ -452,7 +452,7 @@
 | `testkit.rs` | 测试公用的东西：带进程号与自增序号的临时 mods 目录、往里写 mod 与起宿主的助手、模式匹配的原味对照。 | 132 |
 | `tool.rs` | 工具：mod 登记给大模型用的能力。清单进大模型的工具表，调用回到 mod 的回调。 | 89 |
 
-### whisker-platform（16 个文件，2631 行）
+### whisker-platform（16 个文件，2671 行）
 
 > 路径前缀：`crates/whisker-platform/src/`
 
@@ -463,7 +463,7 @@
 | `framing.rs` | 控制通道成帧与超时约定：一行 JSON 请求换一行 JSON 回复，行尾是 `\n`。 | 220 |
 | `headless.rs` | Headless 平台：不碰 OS 的占位实现，给测试与非 Windows 目标用。 | 111 |
 | `info.rs` | 平台查到的事实：会话、内存、显示器、前台窗口、可见窗口快照、会话事件、感知器报告。 | 162 |
-| `onboard.rs` | 首次开箱的平台交互窗抽象：第三幕取名输入框、第四幕呼叫喵星表单，不碰 OS 类型。 | 95 |
+| `onboard.rs` | 首次开箱的平台交互窗抽象：第一幕便签编辑条、第三幕取名输入框、第四幕呼叫喵星表单，不碰 OS 类型。 | 135 |
 | `platform.rs` | Platform trait。内核与运行时只通过它拿事实、下命令，拿到的都是纯数据，失败走 io::Error。 | 163 |
 | `settings.rs` | 设置面板的数据契约：运行时组装当前视图交给平台层展示，用户确认后把改动交回运行时落盘。 | 283 |
 | `settings/mods.rs` | 设置面板 Mod 加载列表的数据契约、操作请求枚举与列表行格式化辅助。 | 85 |
@@ -475,7 +475,7 @@
 | `sound/foley.rs` | 轻柔 Foley 拟物音与提醒风铃合成（触键、纸箱摩擦、铭牌刻字/退格与双音风铃）。 | 117 |
 | `surface.rs` | Surface：宠物窗口的抽象。运行时只认这个 trait，Windows 与 macOS 各自实现。 | 104 |
 
-### whisker-platform-win（81 个文件，17687 行）
+### whisker-platform-win（82 个文件，18139 行）
 
 > 路径前缀：`crates/whisker-platform-win/src/`
 
@@ -512,13 +512,14 @@
 | `locks.rs` | 命名互斥量：多个实例之间抢“唯一写者”这类角色。拿到的人独占，进程退出时系统自动释放。 | 50 |
 | `memory.rs` | 进程内存占用。给 status 与 selftest 报数，判断“内存占用低”靠它。 | 31 |
 | `monitors.rs` | 显示器：边界、工作区、哪块是主屏。坐标是物理像素，前提是进程已声明按显示器 DPI 感知。 | 58 |
-| `onboard_input.rs` | 首次开箱的原生 Win32 可聚焦输入浮窗：第三幕透明无边框铭牌 IME 焦点层、第四幕 80% 磨砂真圆角现代输入浮窗。 | 369 |
+| `onboard_input.rs` | 首次开箱的原生 Win32 可聚焦输入浮窗：第一幕便签编辑条、第三幕透明无边框铭牌 IME 焦点层、第四幕 80% 磨砂真圆角现代输入浮窗。 | 461 |
 | `onboard_input/call_layout.rs` | 第三幕卡通铭牌与第四幕 80% 磨砂真圆角现代输入浮窗的布局几何与纯单测。 | 170 |
-| `onboard_input/controls.rs` | 首次开箱输入浮窗的控件构建与 DPI 重排。 | 395 |
-| `onboard_input/handlers.rs` | 首次开箱输入浮窗的面板绘制、焦点环、DPI 切换与命令消息处理。 | 337 |
-| `onboard_input/handlers/commands.rs` | 首次开箱输入浮窗的命令分派、焦点环更新、服务商切换与外链打开。 | 289 |
+| `onboard_input/controls.rs` | 首次开箱输入浮窗的控件构建与 DPI 重排。 | 441 |
+| `onboard_input/handlers.rs` | 首次开箱输入浮窗的面板绘制、焦点环、DPI 切换与命令消息处理。 | 393 |
+| `onboard_input/handlers/commands.rs` | 首次开箱输入浮窗的命令分派、焦点环更新、服务商切换与外链打开。 | 420 |
 | `onboard_input/handlers/name_edit.rs` | 第三幕铭牌隐形输入框子类化（隐藏原生光标与上报 IME 组合击键）及画布文字绘制辅助。 | 129 |
-| `onboard_input/window.rs` | 开箱输入浮窗的 GDI 资源封装、真圆角裁切、锚点定位与 Win32 窗口创建。 | 253 |
+| `onboard_input/note_layout.rs` | 第一幕「猫星寄出便签」紧凑悬浮条的布局几何与月龄解析工具。 | 119 |
+| `onboard_input/window.rs` | 开箱输入浮窗的 GDI 资源封装、真圆角裁切、锚点定位与 Win32 窗口创建。 | 261 |
 | `pipe.rs` | 实例控制管道：`\\.\pipe\voocat-<id>`，一行请求换一行回复，都以 `\n` 结尾。 | 168 |
 | `pipe/stream.rs` | 命名管道的单次重叠 IO 事件封装、超时等待与带整段截止时间的双工字节流。 | 250 |
 | `platform.rs` | WinPlatform：把会话、内存、时区、显示器、光标拼起来交给 Platform trait。 | 173 |
