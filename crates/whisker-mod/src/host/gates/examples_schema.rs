@@ -304,8 +304,44 @@ fn all_official_example_mods_load_check_and_match_schema() {
             m.budget.memory_mb
         );
 
+        if EXPECTED_EXAMPLES.contains(&id.as_str()) {
+            if dir.join("sprites.toml").is_file() {
+                assert!(
+                    m.capabilities.iter().any(|c| c == "sprites"),
+                    "示例 mod {id} 含 sprites.toml 但未在 capabilities 声明 \"sprites\""
+                );
+            }
+            if dir.join("pools.toml").is_file() {
+                assert!(
+                    m.capabilities.iter().any(|c| c == "pools"),
+                    "示例 mod {id} 含 pools.toml 但未在 capabilities 声明 \"pools\""
+                );
+            }
+        }
+
         let info = ModHost::check(&dir)
             .unwrap_or_else(|e| panic!("示例 mod {id} ModHost::check 失败：{e}"));
+        const REQUIRED_CHECK_KEYS: &[&str] = &[
+            "id",
+            "name",
+            "version",
+            "api_version",
+            "capabilities",
+            "pools",
+            "sprites",
+            "tools",
+            "hooks",
+            "timers",
+        ];
+        let obj = info
+            .as_object()
+            .unwrap_or_else(|| panic!("示例 mod {id} ModHost::check 应返回 JSON 对象：{info}"));
+        for key in REQUIRED_CHECK_KEYS {
+            assert!(
+                obj.contains_key(*key),
+                "示例 mod {id} ModHost::check 缺少顶层键 {key:?}：{info}"
+            );
+        }
         assert_eq!(info["id"], Value::String(id.clone()));
         let sprites = info["sprites"]
             .as_array()
@@ -330,5 +366,16 @@ fn all_official_example_mods_load_check_and_match_schema() {
                 "cozy-lines-v2 的 pools 应大于 0：{info}"
             );
         }
+    }
+
+    let mods_doc_path = repo_path("docs/MODS.md");
+    let mods_doc = fs::read_to_string(&mods_doc_path)
+        .unwrap_or_else(|e| panic!("读取 {} 失败：{e}", mods_doc_path.display()));
+    for expected in EXPECTED_EXAMPLES {
+        let token = format!("`{expected}`");
+        assert!(
+            mods_doc.contains(&token),
+            "docs/MODS.md 缺少官方示例 {token} 的说明"
+        );
     }
 }

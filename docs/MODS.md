@@ -30,9 +30,9 @@ end)
 
 如果只想叠加台词、不想写 Lua，可以直接用 Mod v2 声明式内容包（`mod.toml` + `pools.toml`，无需 `init.lua`），详见下文「声明式台词池 `pools.toml`」与仓库示例 `examples/mods/cozy-lines-v2/`。
 
-也可以直接用脚手架生成模板：`voocat mod init <id>` 会创建带清单与入口脚本的目录；需要编辑器校验清单时可运行 `voocat mod schema [--out 路径]`（仓库同时附带 `docs/mod.schema.json`）。
+也可以直接用脚手架生成模板：`voocat mod init <id> [--template lua|pools|sprites]`（默认 `lua`，创建带清单与入口脚本的 v1 目录；`pools` 与 `sprites` 为零 Lua 的 Mod v2 模板，其中 `sprites` 附带 `32×16` 两帧占位 `assets/idle.png`）；需要编辑器校验清单时可运行 `voocat mod schema [--out 路径]`（仓库同时附带 `docs/mod.schema.json`）。
 
-先检查再装：`voocat mod check <文件夹>` 不起实例，把它装一遍，报出登记了什么，装不上就说出原因。只装这一个文件夹，旁边的 mod 不跑。
+先检查再装：`voocat mod check <文件夹> [--smoke]` 不起实例，把它装一遍，报出登记了什么，装不上就说出原因（只装这一个文件夹，旁边的 mod 不跑）。若包含 `sprites.toml`，会同步执行真实 PNG 序列帧解码校验，并在非空时额外输出 `序列帧 <key>（<frames> 帧 @ <fps> fps）`；加上 `--smoke` 会在临时隔离目录内用脱敏模拟快照运行离线冒烟（依次触发 speech、signal 与定时器回调）。只读检查期间 `voocat.kv` 仅走内存，不会向源目录或上级目录落盘 `.kv/`。
 
 然后把文件夹放进数据目录的 `mods` 里，Windows 便携默认是 `<exe_dir>\data\mods\`（数据根目录按 `VOOCAT_HOME` → `data-dir.txt` → `<exe_dir>\data` → 旧用户目录回退顺序解析，首次启动会自动迁移旧目录数据）。对运行中的实例执行 `voocat mod reload` 就装上，或者重启实例。
 
@@ -127,7 +127,7 @@ anchor_y = 0
 
 - **字段说明**：按英文行为键分节（允许 `[a-z0-9_-]`，如 `idle`、`walk`、`sleep`）；`file` 为相对本 mod 目录的 `.png` 路径；`frames` 为横向帧数（`1..=64`，整图宽度须能被 `frames` 整除）；`fps` 为帧率（`1..=60`，默认 `8`）；`anchor_x` / `anchor_y` 为相对画布中心的像素偏移（默认 `0`）。
 - **优雅回落**：未在 `sprites.toml` 中覆盖的行为自动回落至现有矢量骨架渲染；单条条带读取或解码失败仅记录非致命告警，不阻塞实例启动。
-- **安全与资源闸**：`sprites.toml` 上限 **64 KiB**；单 mod 最多 **16** 条条带；严格校验相对路径（禁止 `..`、绝对路径、盘符、反斜杠与符号链接）；单张 PNG 体积上限 **512 KiB**、校验 8 字节 PNG 文件头魔数 `\x89PNG\r\n\x1a\n`；解码后单条带宽高 `<= 4096` 且总 RGBA 像素内存 `<= 4 MiB`。
+- **安全与资源闸**：`sprites.toml` 上限 **64 KiB**；单 mod 最多 **16** 条条带；严格校验相对路径（禁止 `..`、绝对路径、盘符、反斜杠与符号链接）；单张 PNG 体积上限 **512 KiB**；PNG 解码前先校验 8 字节文件头魔数 `\x89PNG\r\n\x1a\n` 与紧随其后的首块 `IHDR`（长度 13）宽高，并通过字节预算预检拦截宽高超 **4096** 或总 RGBA 像素内存超 **4 MiB** 的解压内存炸弹，再校验整图宽度能被 `frames` 整除。
 
 ## 权限
 
@@ -327,6 +327,7 @@ mod 跑在自己的 Lua 5.4 里，一个 mod 一个 Lua VM，全局表互相看�
 - 装完当场验一遍。装不上的会撤回：新装到哪就删到哪，换掉的那个旧版原样放回。
 - 上次装到一半进程没了，旧版留在 `.replaced-` 开头的目录里。下次装同一个 id 时它先被放回去。
 - 包最多 64 MB，里面最多 200 个文件，单个解开最大 4 MB，全部加起来最大 16 MB。压缩包里往外爬的路径、绝对路径、符号链接、Windows 的设备名，一律拒收，盘上不留东西。路径里的反斜杠当成目录分隔符，Windows PowerShell 5.1 的 `Compress-Archive` 打出来的包就是这么写的。
+- `.zip` 导入在中央目录文件名不是合法 UTF-8 时，支持回退解析 Info-ZIP `0x7075` Unicode Path Extra Field（校验 `version == 1` 与原始字节 CRC-32），解码后的路径仍须完整通过上述路径安全门禁，零绕过。
 - 实例在跑的话，装完顺手重载。实例用 `--id` 选，不给是 `cat-1`，`disable`、`enable` 一样。
 
 也可以手动把文件夹打成 zip 发给别人，对方解压进 `mods` 目录。`voocat mod list` 能看到就是装上了。
