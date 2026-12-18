@@ -1,4 +1,4 @@
-//! ID-39 扩展轻细节微动作（`WhiskerSplay`/`ChirpChatter`/`CheekRub`/`TailTipFlick`/`EarSwivel`/`PawTuckShift`）的姿态叠加曲线。
+//! ID-39 扩展轻细节微动作（`WhiskerSplay`/`ChirpChatter`/`CheekRub`/`TailTipFlick`/`EarSwivel`/`PawTuckShift`/`ChinStretch`）的姿态叠加曲线。
 
 use std::f32::consts::{PI, TAU};
 
@@ -210,6 +210,55 @@ pub(super) fn apply(active: ActiveMicro, w: f32, pose: &mut Pose) {
             pose.body_dy = fin(pose.body_dy, 0.0) + dy_d * env_s;
             pose.body_squash = (fin(pose.body_squash, 1.0) + squash_d * env_s).max(0.65);
             pose.body_tilt = fin(pose.body_tilt, 0.0) + tilt_d * env_s;
+        }
+        // 抬头舒颈/伸下巴：温和仰头拉长颈线并轻舒胸背，hold 段自然微扬/轻侧仰（仅改 HEAD|BODY 通道，3 种变体）。
+        MicroId::ChinStretch => {
+            let env_s = smoothstep01(w);
+            let hold_p = hold_progress(active);
+            let win = hold_p.map_or(0.0, |p| (p * PI).sin());
+            let (hdx, hdy, tilt, neck, bdy, squash_d, btilt, arch) = match active.variant % 3 {
+                0 => (
+                    1.6f32 + 0.4 * win,
+                    -(2.8f32 + 0.8 * win),
+                    -(5.5f32 + 1.5 * win),
+                    0.20f32 + 0.05 * win,
+                    -1.0f32,
+                    0.035f32,
+                    -2.0f32,
+                    -0.06f32,
+                ),
+                1 => (
+                    1.2 + 0.3 * win,
+                    -(2.5 + 0.7 * win),
+                    6.2 + 1.6 * win,
+                    0.18 + 0.05 * win,
+                    -0.8,
+                    0.03,
+                    -1.6,
+                    -0.05,
+                ),
+                _ => {
+                    let sway = hold_p.map_or(0.0, |p| (p * TAU).sin() * win);
+                    (
+                        2.0 + 0.4 * win,
+                        -(3.1 + 0.6 * win),
+                        -(6.0 + 1.8 * sway),
+                        0.22 + 0.05 * win,
+                        -1.2,
+                        0.04,
+                        -2.4,
+                        -0.07,
+                    )
+                }
+            };
+            pose.head_dx = fin(pose.head_dx, 0.0) + hdx * env_s;
+            pose.head_dy = fin(pose.head_dy, 0.0) + hdy * env_s;
+            pose.head_tilt = fin(pose.head_tilt, 0.0) + tilt * env_s;
+            pose.neck_stretch = (fin(pose.neck_stretch, 0.0) + neck * env_s).clamp(0.0, 1.0);
+            pose.body_dy = fin(pose.body_dy, 0.0) + bdy * env_s;
+            pose.body_squash = (fin(pose.body_squash, 1.0) + squash_d * env_s).clamp(0.65, 1.30);
+            pose.body_tilt = fin(pose.body_tilt, 0.0) + btilt * env_s;
+            pose.spine_arch = (fin(pose.spine_arch, 0.0) + arch * env_s).clamp(-1.0, 1.0);
         }
         _ => {}
     }

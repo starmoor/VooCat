@@ -8,7 +8,7 @@ use super::*;
 fn whisker_splay_parse_spec_quiet_affect_and_pose() {
     assert_eq!(
         (MICRO_COUNT, MicroId::ALL[18], MicroId::WhiskerSplay.index()),
-        (24, MicroId::WhiskerSplay, 18)
+        (25, MicroId::WhiskerSplay, 18)
     );
     assert_eq!(MicroId::WhiskerSplay.as_str(), "whisker_splay");
     for raw in ["whisker_splay", "whisker-splay", " WHISKER_SPLAY "] {

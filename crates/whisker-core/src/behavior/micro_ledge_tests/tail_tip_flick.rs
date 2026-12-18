@@ -8,7 +8,7 @@ use super::*;
 fn tail_tip_flick_parse_spec_mutex_affect_and_quiet() {
     assert_eq!(
         (MICRO_COUNT, MicroId::ALL[21], MicroId::TailTipFlick.index()),
-        (24, MicroId::TailTipFlick, 21)
+        (25, MicroId::TailTipFlick, 21)
     );
     assert_eq!(MicroId::TailTipFlick.as_str(), "tail_tip_flick");
     for raw in ["tail_tip_flick", "tail-tip-flick", " TAIL_TIP_FLICK "] {
