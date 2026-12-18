@@ -188,6 +188,7 @@ pub(super) fn micro_affect_factor(affect: crate::affect::Affect, id: super::Micr
         super::MicroId::HeadTilt => (1.0 + 0.55 * j) * (1.0 - 0.30 * f) * (1.0 - 0.35 * g),
         super::MicroId::SlowBlink => (1.0 + 0.50 * j) * (1.0 - 0.40 * f) * (1.0 - 0.40 * g),
         super::MicroId::PawShake => (1.0 + 0.25 * j) * (1.0 - 0.35 * f) * (1.0 - 0.25 * g),
+        super::MicroId::EarFlatten => (1.0 + 0.55 * f + 0.50 * g) * (1.0 - 0.30 * j),
         super::MicroId::ScruffStruggle => 1.0 + 0.45 * f + 0.55 * g - 0.20 * j,
         super::MicroId::HeldCurl => (1.0 + 0.35 * j) * (1.0 - 0.45 * f) * (1.0 - 0.55 * g),
         super::MicroId::TailGlance => (1.0 + 0.30 * j) * (1.0 - 0.35 * f),
