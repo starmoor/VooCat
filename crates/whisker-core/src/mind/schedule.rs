@@ -4,7 +4,7 @@ use crate::time::{LocalDay, UnixMs};
 
 use super::{
     Mind, MindContext, Reason, Reminder, ReminderSchedule, Say, in_window,
-    reminder::DAILY_GRACE_SECS,
+    reminder::{DAILY_GRACE_SECS, ONCE_CATCHUP_GRACE_MS},
 };
 
 impl Mind {
@@ -24,8 +24,30 @@ impl Mind {
             .retain(|(fired, _)| reminders.iter().any(|r| r.id == *fired));
         self.daily_fired
             .retain(|(fired, _)| reminders.iter().any(|r| r.id == *fired));
-        self.once_done
-            .retain(|done_id| reminders.iter().any(|r| r.id == *done_id));
+        let prev = &self.reminders;
+        self.once_done.retain(|done_id| {
+            reminders.iter().any(|r| {
+                if r.id != *done_id {
+                    return false;
+                }
+                // 同 id 单次提醒改期为未完成的新时刻时清除旧去重；同时间旧快照仍保留。
+                if let ReminderSchedule::Once {
+                    at_unix_ms: new_at,
+                    done: false,
+                } = r.schedule()
+                    && prev.iter().any(|old| {
+                        old.id == *done_id
+                            && matches!(
+                                old.schedule(),
+                                ReminderSchedule::Once { at_unix_ms, .. } if at_unix_ms != new_at
+                            )
+                    })
+                {
+                    return false;
+                }
+                true
+            })
+        });
         self.pending_once
             .retain(|pid| reminders.iter().any(|r| r.id == *pid));
         // 仅当盘上仍保留相同 `snooze_until_ms` 时沿用待确认记录；更新或清除后同步刷新。
@@ -111,6 +133,7 @@ impl Mind {
             && !matches!(r.schedule(), ReminderSchedule::Once { done: true, .. })
         {
             r.snooze_until_ms = Some(snooze_until_ms);
+            self.once_done.retain(|did| did != id);
         }
     }
 
@@ -205,14 +228,18 @@ impl Mind {
                     {
                         continue;
                     }
-                    if snooze_due.is_some() || now.0 >= at_unix_ms {
-                        if let Some(until) = snooze_due {
-                            self.pending_snooze.push((id.clone(), until));
-                        }
-                        // 仅加入会话级待确认集合防重弹；真正落盘 `once:done` 留到用户点击「知道了」。
-                        self.pending_once.push(id.clone());
-                        return Some(self.plain(&text, 6000, now, Reason::Reminder { id }));
+                    if let Some(until) = snooze_due {
+                        self.pending_snooze.push((id.clone(), until));
+                    } else if now.0 < at_unix_ms {
+                        continue;
+                    } else if now.0.saturating_sub(at_unix_ms) > ONCE_CATCHUP_GRACE_MS {
+                        // 超过陈年补弹宽限：仅本会话静默跳过，不改写或删除盘上记录。
+                        self.once_done.push(id);
+                        continue;
                     }
+                    // 仅加入会话级待确认集合防重弹；真正落盘 `once:done` 留到用户点击「知道了」。
+                    self.pending_once.push(id.clone());
+                    return Some(self.plain(&text, 6000, now, Reason::Reminder { id }));
                 }
             }
         }

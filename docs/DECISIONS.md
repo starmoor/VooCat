@@ -114,7 +114,7 @@ ADR-003 定了脚本语言，这里定边界。备选：把 Lua VM 塞进内核�
 
 - **规则与实例状态分离**：将「规则」（`id`、`text`、调度模式、二期 `enabled` 开关）与「某一次到点触发的实例状态」（由唯一实例键或 `scheduled_at_ms` 标识，独立走 `pending → showing/queued → acked/skipped`）拆开。确认只消费该次实例，不误伤周期规则；未确认即退出时，下次仅补该未消费实例。
 - **三类调度与错过策略（misfire）**：
-  - **单次（`Once`）**：按绝对墙钟 `at_unix_ms` 触发；默认点击「知道了」才算完成并落盘 `to = "once:done"`，未确认前退出则下次启动补弹一次（后续可按需加宽限上限避免陈年积压）；已完成条目默认保留 7 天后自动清理，防止长期占满 `MAX_REMINDERS = 200`。
+  - **单次（`Once`）**：按绝对墙钟 `at_unix_ms` 触发；默认点击「知道了」才算完成并落盘 `to = "once:done"`，未确认前退出则下次启动补弹一次（已落地 `ONCE_CATCHUP_GRACE_MS = 7 天` 宽限上限：超期未确认且无有效稍后提醒时本会话静默跳过、不删除盘上记录，待 Windows 真机复测）；已完成条目默认保留 7 天后自动清理，防止长期占满 `MAX_REMINDERS = 200`。
   - **固定周期（`Interval`）**：按相对间隔 `every_ms` 与可选本地时段窗触发；错过不补账，确认后（或首次/重启缺失基线、系统时钟回拨 `last_fired_ms > now` 时）从当前时刻起算下一个间隔，不再缺省一开机即响。
   - **日历重复（`Daily` / 二期扩展 `Weekly`）**：按本地墙钟 `HH:MM` 与重复日判定（而非固定加 `86_400_000 ms`，避免跨时区与夏令时漂移）；在 `reminders.json` 持久化当日完成记录（如 `last_fired_day`）防同日重弹，跨天或超过宽限窗则跳过等待下一次。
 - **向后兼容的存储与契约（ADR-005 / ADR-010）**：状态随共享的 `reminders.json` 落盘而非拆入各实例 `profile.json`，保持既有 5 字段数组与 `to = "once" | "once:done"` 向后兼容；一期通过可选字段（缺省省略，如 `last_fired_ms`、`last_fired_day`、`done_at_ms`，预留 `snooze_until_ms`）零迁移扩展，继续经 `reminders::update` 跨进程锁原子读写，保持 Lua mod `voocat.set_reminder` 与 `voocat.on("speech", ...)` 契约不变。
