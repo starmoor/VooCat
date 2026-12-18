@@ -270,3 +270,134 @@ fn shadow_style_dark_matches_legacy_and_neutral_halo_contrasts_on_black_and_whit
         "纯白底对比度应在克制可辨区间：diff={diff_on_white:.1}"
     );
 }
+
+#[test]
+fn neutral_halo_1x_and_2x_have_dark_body_light_rim_and_differ_from_dark() {
+    use whisker_core::{
+        behavior::{OccluderStyle, WindowOccluder},
+        geom::Rect,
+        pose::Pose,
+        rig::RigPose,
+    };
+
+    let unpremul_luma = |px: [u8; 4]| -> f32 {
+        let a = f32::from(px[3]);
+        (0.2126 * f32::from(px[0]) + 0.7152 * f32::from(px[1]) + 0.0722 * f32::from(px[2])) * 255.0
+            / a
+    };
+    let classify = |frame: &Frame| -> (usize, usize) {
+        let (mut dark_body, mut light_rim) = (0usize, 0usize);
+        for chunk in frame.rgba.chunks_exact(4) {
+            let px = [chunk[0], chunk[1], chunk[2], chunk[3]];
+            assert!(
+                px[0] <= px[3] && px[1] <= px[3] && px[2] <= px[3],
+                "非法预乘像素：{px:?}"
+            );
+            if px[3] == 0 {
+                continue;
+            }
+            let luma = unpremul_luma(px);
+            if luma < 60.0 {
+                dark_body += 1;
+            } else if luma > 200.0 {
+                light_rim += 1;
+            }
+        }
+        (dark_body, light_rim)
+    };
+
+    let render_square = |scale: f32, style: ShadowStyle| -> Frame {
+        let s = scale as usize;
+        let mut cv = Canvas::new(16, 16, scale).unwrap();
+        let (pw, ph) = cv.pixel_size();
+        let data = cv.pixmap.data_mut();
+        for y in (4 * s)..(12 * s) {
+            for x in (4 * s)..(12 * s) {
+                let i = (y * pw as usize + x) * 4;
+                data[i..i + 4].copy_from_slice(&[240, 160, 40, 255]);
+            }
+        }
+        cv.shadow_pixel_rects_with_style(&[(0, 0, pw as i32, ph as i32)], 0.26, style);
+        cv.into_frame()
+    };
+
+    let (dark_1x, halo_1x) = (
+        render_square(1.0, ShadowStyle::Dark),
+        render_square(1.0, ShadowStyle::NeutralHalo),
+    );
+    let (dark_2x, halo_2x) = (
+        render_square(2.0, ShadowStyle::Dark),
+        render_square(2.0, ShadowStyle::NeutralHalo),
+    );
+    assert_eq!(classify(&dark_1x).1, 0, "Dark 模式不应产生浅色外轮廓");
+    assert_eq!(classify(&dark_2x).1, 0, "Dark 模式 2x 不应产生浅色外轮廓");
+    let (body_1x, rim_1x) = classify(&halo_1x);
+    let (body_2x, rim_2x) = classify(&halo_2x);
+    assert!(
+        body_1x == 64 && rim_1x > 0,
+        "1x 应同时含深色主体与浅色外轮廓"
+    );
+    assert!(
+        body_2x == 256 && rim_2x > rim_1x * 2,
+        "2x DPI 外轮廓应随缩放加粗：rim_1x={rim_1x}, rim_2x={rim_2x}"
+    );
+    assert!(unpremul_luma(halo_1x.pixel(3, 8).unwrap()) > 200.0);
+    assert_eq!(halo_1x.pixel(2, 8).unwrap(), [0, 0, 0, 0]);
+    assert!(unpremul_luma(halo_2x.pixel(6, 16).unwrap()) > 200.0);
+    assert_eq!(halo_2x.pixel(5, 16).unwrap(), [0, 0, 0, 0]);
+    assert_ne!(halo_1x.rgba, dark_1x.rgba);
+    assert_ne!(halo_2x.rgba, dark_2x.rgba);
+
+    // 端到端场景路径（经 scene.rs 透传 DPI）：全遮挡下 1x/2x 均存在深体与浅边且与 Dark 明显区分。
+    let rig = RigPose::from_pose(&Pose::default());
+    let look = crate::cat::Look::orange();
+    for scale in [1.0f32, 2.0f32] {
+        let occ = [WindowOccluder {
+            rect: Rect::new(0, 0, (400.0 * scale) as i32, (400.0 * scale) as i32),
+            style: OccluderStyle::Shadow,
+        }];
+        let d = crate::scene::render_rig_with_speech_and_shadow(
+            &rig,
+            &look,
+            None,
+            None,
+            None,
+            scale,
+            &occ,
+            ShadowStyle::Dark,
+        )
+        .unwrap();
+        let h = crate::scene::render_rig_with_speech_and_shadow(
+            &rig,
+            &look,
+            None,
+            None,
+            None,
+            scale,
+            &occ,
+            ShadowStyle::NeutralHalo,
+        )
+        .unwrap();
+        let (db, dr) = classify(&d.frame);
+        let (hb, hr) = classify(&h.frame);
+        assert!(
+            db > 0 && dr == 0,
+            "scene Dark scale={scale}: db={db}, dr={dr}"
+        );
+        assert!(
+            hb > 0 && hr > 0,
+            "scene NeutralHalo scale={scale}: hb={hb}, hr={hr}"
+        );
+        let diff_px = d
+            .frame
+            .rgba
+            .chunks_exact(4)
+            .zip(h.frame.rgba.chunks_exact(4))
+            .filter(|(a, b)| a != b)
+            .count();
+        assert!(
+            diff_px > hb,
+            "scene scale={scale} 差异像素应大于主体像素：{diff_px} <= {hb}"
+        );
+    }
+}
