@@ -2,6 +2,8 @@
 //! 纯 Rust 的 HTTP 与 TLS，不拖 C 依赖。阻塞式，由调用方放到工作线程上跑。
 //! 子模块导航：客户端 `client`、消息结构 `message`、服务商配置 `provider`、流式解析 `sse`、token 用量 `usage`。
 
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
+
 pub mod client;
 pub mod message;
 pub mod provider;

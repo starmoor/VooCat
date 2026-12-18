@@ -3,6 +3,8 @@
 //! 把它登记的工具、钩子、定时器记下来，回调交出的意图交给运行时去执行。
 //! 不碰 OS，不认识内核与窗口：mod 想做什么只能说成意图，由运行时翻成 Event。
 
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
+
 pub mod api;
 pub mod assets;
 pub mod error;

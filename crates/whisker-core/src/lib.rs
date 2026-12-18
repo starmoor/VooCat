@@ -1,6 +1,8 @@
 //! 引擎内核：事件/效果、几何、姿态、2D 骨骼、舞台道具、动画、行为、地形、注视、开箱、数值、情绪、心思、感知、软件分类、番茄钟、世界状态机与基础约定。
 //! 不碰 OS，headless 可测。所有会变的状态都在 `world::World` 里，单线程访问。
 
+#![cfg_attr(not(test), deny(clippy::unwrap_used))]
+
 pub mod affect;
 pub mod anim;
 pub mod apps;
