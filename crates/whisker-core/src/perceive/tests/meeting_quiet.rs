@@ -148,11 +148,11 @@ fn meeting_window_suppresses_ambient_sound_and_flavor_end_to_end() {
         now: UnixMs(1_000),
     });
 
-    // ambient_policy 为 Quiet：Walk 与 Jump 均被拦下；抚摸不发出 PlaySound。
+    // ambient_policy 为 Quiet：Walk 与 Jump 均被拦下且精确报“会议静默”；抚摸不发出 PlaySound。
     for action in [AmbientAction::Walk, AmbientAction::Jump] {
         assert_eq!(
             slot_of(&w, MonoMs(1_000), action),
-            (false, "全屏安静".into())
+            (false, "会议静默".into())
         );
     }
     let fx = w.handle(Event::Menu {
@@ -161,13 +161,27 @@ fn meeting_window_suppresses_ambient_sound_and_flavor_end_to_end() {
     });
     assert_eq!(first_sound(&fx), None);
 
+    // 全屏与会议并存时报“全屏/会议”；仅全屏时报“全屏安静”。
+    let mut fs = win(11, "mpv.exe", "Movie", Category::Media, false);
+    fs.fullscreen = true;
+    w.handle(Event::Windows(vec![meeting.clone(), fs.clone()]));
+    assert_eq!(
+        slot_of(&w, MonoMs(5_500), AmbientAction::Walk),
+        (false, "全屏/会议".into())
+    );
+    w.handle(Event::Windows(vec![fs]));
+    assert_eq!(
+        slot_of(&w, MonoMs(5_600), AmbientAction::Walk),
+        (false, "全屏安静".into())
+    );
+
     // 最小化会议窗后立即恢复发声与 Walk 门控。
     let mut minimized = meeting.clone();
     minimized.minimized = true;
     w.handle(Event::Windows(vec![minimized]));
     assert_ne!(
         slot_of(&w, MonoMs(6_000), AmbientAction::Walk).1,
-        "全屏安静"
+        "会议静默"
     );
     let fx_after = w.handle(Event::Menu {
         item: 0,
@@ -207,4 +221,60 @@ fn meeting_window_suppresses_ambient_sound_and_flavor_end_to_end() {
         behavior.try_flavor(cue, MonoMs(20_000), Presence::Active, p.is_quiet()),
         Some(FlavorReason::Dropped)
     );
+}
+
+#[test]
+fn zero_weight_ambient_slot_is_ineligible_with_none_pct() {
+    use crate::behavior::{ActionWeights, Context as BehaviorContext};
+    use crate::stats::{Needs, Personality};
+    use crate::terrain::TerrainMap;
+
+    let behavior = BehaviorState::new(Point::new(500, 752), 9);
+    let perception = Perception::new();
+    let win_rect = Rect::new(500, 752, 192, 288);
+    let terrain = TerrainMap::new(0, WORK, win_rect, 1.0);
+    let ctx = BehaviorContext {
+        perception: &perception,
+        needs: Needs::default(),
+        personality: Personality::default(),
+        age_months: 6.0,
+        window: Rect::new(500, 752, 192, 288),
+        work: WORK,
+        scale: 1.0,
+        peers: &[],
+        terrain: &terrain,
+        support: None,
+        window_terrain: false,
+        do_not_disturb: false,
+        dnd_span: None,
+        jump_envelope: Default::default(),
+        max_jump_hops: 1,
+        action_weights: ActionWeights {
+            walk: 0.0,
+            jump: 0.0,
+            groom: 0.0,
+            yawn: 0.0,
+            idle: 0.0,
+        },
+        use_fixed_action_weights: true,
+        window_pass_mode: Default::default(),
+        allow_pass_without_exit: false,
+        affect: Default::default(),
+    };
+    let pool = behavior.ambient_pool_status(MonoMs(1_000), &ctx);
+    for slot in &pool.slots {
+        if slot.action == AmbientAction::Idle {
+            // 与 roll_ambient 兜底一致：全零权重时 Idle = 100%。
+            assert!(slot.eligible);
+            assert_eq!(slot.pct, Some(100.0));
+        } else {
+            assert!(!slot.eligible, "{:?} 权重为 0 时不应 eligible", slot.action);
+            assert_eq!(
+                slot.pct, None,
+                "{:?} 权重为 0 时 pct 应为 None",
+                slot.action
+            );
+            assert_eq!(slot.effective_weight, 0.0);
+        }
+    }
 }

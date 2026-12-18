@@ -144,7 +144,7 @@ impl BehaviorState {
         out
     }
 
-    /// `Pounce` 扑空退回 `Idle` 后，非隐私捂眼且非全屏静默时触发一次歪头微动作。
+    /// `Pounce` 扑空退回 `Idle` 后，非隐私捂眼且非静默（全屏或会议）时触发一次歪头微动作。
     fn maybe_tilt_after_pounce_miss(&mut self, prev: Behavior, now: MonoMs, ctx: &Context) {
         if prev == Behavior::Pounce
             && self.current == Behavior::Idle
