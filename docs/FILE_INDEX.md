@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 173 | 42400 | `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 194 | 46959 | `lib.rs` |
+| `voocat` | `crates/voocat/src/` | 175 | 42417 | `main.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 196 | 46971 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 13 | 3007 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 41 | 10075 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 16 | 2878 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 86 | 18777 | `lib.rs` |
-| `whisker-render` | `crates/whisker-render/src/` | 60 | 14636 | `lib.rs` |
+| `whisker-render` | `crates/whisker-render/src/` | 61 | 14642 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 13 | 3480 | `main.rs` |
-| **合计** | - | **596** | **142212** | - |
+| **合计** | - | **601** | **142247** | - |
 
 ## 源码索引
 
-### voocat（173 个文件，42400 行）
+### voocat（175 个文件，42417 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -93,7 +93,8 @@
 | `reminders.rs` | 手动定时提醒：存成 JSON。命令行与实例里的大模型都会改它，改动一律在跨进程锁里读、改、写，不互相盖。 | 449 |
 | `reminders/format.rs` | 提醒星期规范化、解析、中文格式化与单次提醒动态展示标签纯函数。 | 50 |
 | `reminders/lock.rs` | 提醒表与 `voocat mod import` 共用的跨进程文件锁及过期锁清理。 | 100 |
-| `reminders/tests.rs` | 手动定时提醒解析、格式化、上限约束、7 天清理与跨进程原子读写单元测试。 | 494 |
+| `reminders/tests.rs` | 手动定时提醒落盘校验、上限约束、7 天清理与跨进程原子读写单元测试。 | 267 |
+| `reminders/tests/format.rs` | 手动定时提醒时长、时钟、重复日、本地日期与单次标签解析格式化单元测试。 | 232 |
 | `replay.rs` | 确定性事件录制格式与离线回放引擎，全部序列化 DTO 驻留 `voocat` 以守住内核零依赖。 | 85 |
 | `replay/dto.rs` | 脱敏 NDJSON 事件录制格式 DTO、受限写出器与内置多场景示例生成器。 | 326 |
 | `replay/runner.rs` | 确定性离线回放执行器与核心不变量校验器。 | 271 |
@@ -127,7 +128,8 @@
 | `runtime/driver/brain_io.rs` | 运行时大模型回包处理、快捷聊天门控与失败恢复。 | 393 |
 | `runtime/driver/brain_io/tool_tests.rs` | 大模型仅工具回复、常驻确认气泡与记忆分级工具单元测试。 | 217 |
 | `runtime/driver/brain_io/tool_tests/reminders.rs` | 大模型定时提醒工具（set_reminder / list_reminders / cancel_reminder）参数校验与落盘单测。 | 325 |
-| `runtime/driver/brain_io/tools.rs` | 大模型与 mod 共用的内置工具分派、定时提醒落盘参数校验与后台线程收尾。 | 523 |
+| `runtime/driver/brain_io/tools.rs` | 大模型与 mod 共用的内置工具分派、工具兜底话术与后台线程收尾（提醒类工具见 `reminders` 子模块）。 | 257 |
+| `runtime/driver/brain_io/tools/reminders.rs` | 大模型定时提醒工具（set_reminder / list_reminders / cancel_reminder）与绝对时间点解析。 | 278 |
 | `runtime/driver/brain_io_tests.rs` | 运行时大模型回包处理、快捷聊天门控与日志脱敏单元测试。 | 378 |
 | `runtime/driver/debug.rs` | 运行时调试面板的快照组装、4Hz 推送与双向编辑/动作触发轮询。 | 345 |
 | `runtime/driver/debug/cli.rs` | 调试窗口常用 CLI 快捷命令派发：内存态指令复用 `control::handle`，外部/IO 指令在后台线程异步执行。 | 313 |
@@ -199,7 +201,7 @@
 | `usage_summary.rs` | 每日使用回顾小结：按类目聚合焦点时段、产出克制自然的猫味规则小结，并提供脱敏后的 LLM 事实摘要。 | 343 |
 | `usage_summary/tests.rs` | 每日使用回顾小结与隐私脱敏单元测试。 | 158 |
 
-### whisker-core（194 个文件，46959 行）
+### whisker-core（196 个文件，46971 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -235,7 +237,8 @@
 | `behavior/jump_pose.rs` | 跳跃四段真猫生物力学帧姿态合成：蓄力下蹲 -> 蹬地窜起 -> 过顶微收 -> 俯冲伸爪落地缓冲。 | 207 |
 | `behavior/micro.rs` | 双槽位过程微动作运行时：精确竞争泊松采样、三段包络、通道互斥与槽位调度。 | 349 |
 | `behavior/micro/types.rs` | 过程微动作核心类型、枚举标识、三段包络、只读规格与活跃槽位定义。 | 236 |
-| `behavior/micro_ledge_tests.rs` | 窗边低头观察/测距微动作（`MicroId::LedgeDangle`）门控、边距换算与姿态有限性测试。 | 496 |
+| `behavior/micro_ledge_tests.rs` | 窗边低头观察/测距微动作（`MicroId::LedgeDangle`）与发呆歪头（`HeadTilt`）门控、边距换算与姿态有限性测试。 | 279 |
+| `behavior/micro_ledge_tests/detail.rs` | 慢眨眼（`SlowBlink`）与轻甩单爪（`PawShake`）包络、安静模式与边界回归测试。 | 223 |
 | `behavior/micro_poses.rs` | 16 个内置过程微动作的姿态叠加曲线（所有旋转角单位均为度）。 | 460 |
 | `behavior/micro_specs.rs` | 16 个内置过程微动作的静态只读规格表（槽位分组、宿主掩码、通道与触发率）。 | 373 |
 | `behavior/micro_tests.rs` | 微动作运行时单元测试：帧率无关性（INV-A1）、通道互斥（INV-A5）、调制单调性（INV-A8）与数值健壮性（INV-A10）。 | 307 |
@@ -381,7 +384,8 @@
 | `world/tests/perception.rs` | World 里与感知有关的测试：在场切换、离开回来、焦点时段、工作累计。 | 134 |
 | `world/tests/pomodoro.rs` | 番茄钟陪伴模式在 `World` 中的低打扰静默、休息伸懒腰气泡、隐私/开箱保护与控制闭环单测。 | 216 |
 | `world/tests/ragdoll.rs` | `World` 骨骼惯性融合、动作中断平滑过渡与朝向约束的单元测试。 | 306 |
-| `world/tests/ragdoll/pounce.rs` | 扑跃物理位移、边界阻挡夹取与跳跃飞行态零地面影子回归测试。 | 547 |
+| `world/tests/ragdoll/pounce.rs` | 扑跃物理位移、边界阻挡夹取与跳跃飞行态零地面影子回归测试。 | 310 |
+| `world/tests/ragdoll/pounce/guards.rs` | 扑跃目标朝向、边缘零速阻挡、极端输入与超时收尾边界守卫回归测试。 | 243 |
 | `world/tests/screen_edge_peek.rs` | 桌面/屏幕边缘探头（ID-37）的几何朝向、画布滑入裁切、自主抵边触发、调试回退与打断回归测试。 | 299 |
 | `world/tests/sound.rs` | `World` 语义声音事件发出、静默门控（全屏/免打扰/密码框）与冷却节流单元测试。 | 251 |
 | `world/tests/speech_and_props.rs` | `World` 头部基准联动、气泡截断、舞台道具生命周期与踩奶行为单元测试。 | 141 |
@@ -584,7 +588,7 @@
 | `window/sensors.rs` | 宠物窗口全局输入钩子、前台窗口监听与会话通知的线程本地生命周期管理。 | 74 |
 | `window/surface.rs` | 宠物窗口的 Win32 窗口类注册、DIB 位图创建与 `Surface` trait 实现。 | 115 |
 
-### whisker-render（60 个文件，14636 行）
+### whisker-render（61 个文件，14642 行）
 
 > 路径前缀：`crates/whisker-render/src/`
 
@@ -628,7 +632,8 @@
 | `scene.rs` | 整窗合成：上面 96 给气泡，下面 192 是猫。窗口的像素就是这里画出来的。 | 338 |
 | `scene/tests.rs` | 整窗合成、遮挡阴影与三档气泡命中区的单元测试。 | 430 |
 | `sprite_pack.rs` | PNG 序列帧形象包渲染：按行为键映射横向条带，支持帧率驱动相位、DPI 最近邻放大、脚底贴地对齐、水平镜像与安全预乘合成。 | 462 |
-| `sprite_pack/tests.rs` | PNG 序列帧形象包的单元测试（切片、镜像、边界校验与场景回退）。 | 518 |
+| `sprite_pack/tests.rs` | PNG 序列帧形象包的单元测试（切片、镜像、缩放基线与场景回退）。 | 297 |
+| `sprite_pack/tests/png_bounds.rs` | PNG 序列帧 IHDR 预检、非有限相位与极端尺寸边界回归测试。 | 227 |
 | `stage_prop.rs` | 统一舞台道具渲染器：按 `BehindCat` / `Mid` / `InFrontOfCat` 三层绘制日常道具、互动道具与开箱道具。 | 223 |
 | `stage_prop/blanket.rs` | 踩奶软垫毛毯道具渲染：柔软折叠格纹毛毯、滚边缝线与随双爪按压实时下陷的凹痕。 | 110 |
 | `stage_prop/depart_themes.rs` | 退出演出可选主题（猫窝 `DepartBed`、瓦楞纸箱 `DepartBox`）的分层手绘渲染。 | 230 |
