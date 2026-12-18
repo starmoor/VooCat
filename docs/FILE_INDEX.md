@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 167 | 42243 | `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 194 | 46727 | `lib.rs` |
+| `voocat` | `crates/voocat/src/` | 168 | 42369 | `main.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 194 | 46723 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 13 | 3007 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 40 | 10060 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 16 | 2878 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 84 | 18738 | `lib.rs` |
-| `whisker-render` | `crates/whisker-render/src/` | 60 | 14566 | `lib.rs` |
+| `whisker-render` | `crates/whisker-render/src/` | 60 | 14636 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 13 | 3480 | `main.rs` |
-| **合计** | - | **587** | **141699** | - |
+| **合计** | - | **588** | **141891** | - |
 
 ## 源码索引
 
-### voocat（167 个文件，42243 行）
+### voocat（168 个文件，42369 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -137,7 +137,7 @@
 | `runtime/driver/onboard.rs` | 运行时首次开箱输入窗轮询、提交与状态同步方法。 | 346 |
 | `runtime/driver/reminders.rs` | 运行时提醒气泡队列、确认回写、隐私/聊天让位恢复与多实例重载广播。 | 276 |
 | `runtime/driver/settings.rs` | 运行时应用设置同步与设置/大模型配置热重载驱动方法。 | 92 |
-| `runtime/helpers.rs` | 运行时辅助函数与 `App` 单轮步进、渲染和持久化收口方法。 | 444 |
+| `runtime/helpers.rs` | 运行时辅助函数与 `App` 单轮步进、渲染和持久化收口方法。 | 462 |
 | `runtime/init.rs` | 实例运行时启动引导：日志清理、控制通道监听、存档/配置/mod/大模型加载与开箱触发。 | 394 |
 | `runtime/menu.rs` | 宠物右键上下文菜单构建与调试选项分发（当前验证期暂隐藏喂食等照顾项）。 | 486 |
 | `runtime/mods.rs` | mod 接线：把猫的现状递给 mod，把 mod 交出的意图翻成内核的 Event。 | 389 |
@@ -169,7 +169,8 @@
 | `runtime/tests/onboard.rs` | 首次开箱运行时集成测试：用本地假 HTTP 服务与控制命令跑通五幕、错误表、续跑与重播。 | 318 |
 | `runtime/tests/onboard/models_and_note.rs` | 开箱第四幕异步拉取模型列表与第一幕便签条同步/落盘集成测试。 | 244 |
 | `runtime/tests/peers.rs` | 多实例传感器中枢选举、故障接任与同伴发现的单元测试。 | 161 |
-| `runtime/tests/reminders.rs` | 运行时提醒气泡队列、晚到改写防复活、隐私/聊天/流式预览挂起恢复与门控排队单元测试。 | 593 |
+| `runtime/tests/reminders.rs` | 运行时提醒气泡队列、非提醒确认互不干扰与大模型改写/流式预览挂起恢复单元测试。 | 355 |
+| `runtime/tests/reminders/snooze.rs` | 运行时提醒开箱/退场/隐私门控、稍后提醒写盘广播、跨重启不提前重弹与气泡按钮点击全链路回归测试。 | 346 |
 | `runtime/tests/settings_dialog.rs` | 运行时托盘退出、设置弹窗应用补丁、改猫名删实例与开箱铭牌聚焦测试。 | 228 |
 | `runtime/tests/settings_dialog/instance_and_fetcher.rs` | 设置弹窗改猫名、安全删除实例与模型列表拉取回调注入集成测试。 | 304 |
 | `runtime/tests/settings_mods.rs` | 运行时打开设置面板时 Mod 回调、Token 用量加载器注入与取消关闭后的 Mod 重载测试。 | 295 |
@@ -193,7 +194,7 @@
 | `usage_summary.rs` | 每日使用回顾小结：按类目聚合焦点时段、产出克制自然的猫味规则小结，并提供脱敏后的 LLM 事实摘要。 | 343 |
 | `usage_summary/tests.rs` | 每日使用回顾小结与隐私脱敏单元测试。 | 158 |
 
-### whisker-core（194 个文件，46727 行）
+### whisker-core（194 个文件，46723 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -346,7 +347,7 @@
 | `world/debug.rs` | 内核调试覆写状态、开发期固定开关默认值与参数快照查询。 | 252 |
 | `world/debug/apply.rs` | 内核调试的地形高度差诊断摘要、临时补丁应用、冷却清空与动画动作直触。 | 197 |
 | `world/events.rs` | `World::handle` 除节拍与光标外其余输入事件的分发处理。 | 313 |
-| `world/events/handlers.rs` | `World::handle` 的观察节拍、菜单与开箱启动事件处理器。 | 201 |
+| `world/events/handlers.rs` | `World::handle` 的观察节拍、菜单与开箱启动事件处理器。 | 197 |
 | `world/expression.rs` | 运行时表情混合器：将三元瞬时情绪 `Affect`、当前主行为、微动作与疲劳状态 | 166 |
 | `world/helpers.rs` | `World` 的开箱步骤应用、声音门控、退出编排、朝向/注视/穿透同步、工作区选择与气泡裁剪辅助函数。 | 426 |
 | `world/helpers/step.rs` | `World` 的动作单调步进、即时落盘与落地特效、风味台词门控及照顾变体触发辅助函数。 | 243 |
@@ -575,7 +576,7 @@
 | `window/sensors.rs` | 宠物窗口全局输入钩子、前台窗口监听与会话通知的线程本地生命周期管理。 | 74 |
 | `window/surface.rs` | 宠物窗口的 Win32 窗口类注册、DIB 位图创建与 `Surface` trait 实现。 | 115 |
 
-### whisker-render（60 个文件，14566 行）
+### whisker-render（60 个文件，14636 行）
 
 > 路径前缀：`crates/whisker-render/src/`
 
@@ -616,8 +617,8 @@
 | `props/tag.rs` | 鱼形铭牌直接刻字、落字砸入金色碎屑、退格金属屑与可闪动输入光标绘制（确定性参数驱动，无 OS 依赖）。 | 315 |
 | `props/tag/fx.rs` | 鱼形铭牌的输入光标、落字金色火花碎屑与退格金属屑特效绘制。 | 98 |
 | `props/tests.rs` | 开箱道具画法的单元测试，覆盖包裹、寄出便签、铭牌、天线星芒与信号波纹。 | 278 |
-| `scene.rs` | 整窗合成：上面 96 给气泡，下面 192 是猫。窗口的像素就是这里画出来的。 | 340 |
-| `scene/tests.rs` | 整窗合成、遮挡阴影与三档气泡命中区的单元测试。 | 358 |
+| `scene.rs` | 整窗合成：上面 96 给气泡，下面 192 是猫。窗口的像素就是这里画出来的。 | 338 |
+| `scene/tests.rs` | 整窗合成、遮挡阴影与三档气泡命中区的单元测试。 | 430 |
 | `sprite_pack.rs` | PNG 序列帧形象包渲染：按行为键映射横向条带，支持帧率驱动相位、DPI 最近邻放大、脚底贴地对齐、水平镜像与安全预乘合成。 | 462 |
 | `sprite_pack/tests.rs` | PNG 序列帧形象包的单元测试（切片、镜像、边界校验与场景回退）。 | 518 |
 | `stage_prop.rs` | 统一舞台道具渲染器：按 `BehindCat` / `Mid` / `InFrontOfCat` 三层绘制日常道具、互动道具与开箱道具。 | 223 |
