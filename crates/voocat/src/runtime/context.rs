@@ -1,10 +1,7 @@
 //! 提示词：把猫的身份、现状与刚发生的事整理成给大模型的话。只做文字，不发请求。
 
 use whisker_core::{
-    behavior::Behavior,
-    mind::{Back, FlavorReason, Reason, ReminderSchedule},
-    perceive::Presence,
-    stats::Action,
+    mind::{Back, Reason, ReminderSchedule},
     time::LocalTime,
     world::World,
 };
@@ -13,6 +10,14 @@ use crate::reminders::{self, ReminderEntry};
 
 use super::brain::Memory;
 use whisker_mod::PersonaExtra;
+
+mod format;
+use format::{
+    behavior_text, clock, day_part, extra_styles, extra_traits, flavor_text, mood_text, need_text,
+    pet_text, presence_text,
+};
+#[cfg(test)]
+use whisker_core::{behavior::Behavior, stats::Action};
 
 /// 猫的人设。名字与性格写在 `config/persona.toml`，不写就用默认。
 #[derive(Debug, Clone, PartialEq)]
@@ -132,76 +137,6 @@ pub fn format_reminders_summary(
     lines.join("\n")
 }
 
-fn clock(local: LocalTime) -> String {
-    crate::reminders::format_clock(local.0)
-}
-
-fn day_part(local: LocalTime) -> &'static str {
-    match local.0 / 3600 {
-        5..=8 => "清晨",
-        9..=11 => "上午",
-        12..=13 => "中午",
-        14..=17 => "下午",
-        18..=20 => "傍晚",
-        21..=23 => "晚上",
-        _ => "深夜",
-    }
-}
-
-fn presence_text(presence: Presence) -> &'static str {
-    match presence {
-        Presence::Active => "在电脑前",
-        Presence::Idle => "在电脑前但有一会儿没动了",
-        Presence::Away => "离开了",
-        Presence::Locked => "锁屏了",
-        Presence::Disconnected => "断开了远程桌面",
-    }
-}
-
-fn mood_text(mood: f32) -> &'static str {
-    if mood > 0.5 {
-        "很开心"
-    } else if mood > 0.0 {
-        "心情不错"
-    } else if mood > -0.5 {
-        "有点蔫"
-    } else {
-        "很难受"
-    }
-}
-
-fn need_text(value: f32) -> &'static str {
-    match value as u32 {
-        0..=20 => "很好",
-        21..=45 => "还行",
-        46..=70 => "有点难受",
-        _ => "很难受",
-    }
-}
-
-/// mod 往人设里加的性格与说话风格，并进提示词。每项在沙箱里已经限过长度。
-fn extra_traits(persona: &Persona, extras: &[PersonaExtra]) -> String {
-    let mut traits = vec![persona.traits.clone()];
-    traits.extend(
-        extras
-            .iter()
-            .map(|extra| extra.traits.trim())
-            .filter(|traits| !traits.is_empty())
-            .map(str::to_string),
-    );
-    traits.join("，")
-}
-
-fn extra_styles(extras: &[PersonaExtra]) -> String {
-    extras
-        .iter()
-        .map(|extra| extra.style.trim())
-        .filter(|style| !style.is_empty())
-        .map(|style| format!("- {style}"))
-        .collect::<Vec<_>>()
-        .join("\n")
-}
-
 /// 系统提示词：身份、此刻的情况、对主人的了解、能做的事。
 pub fn system_prompt(
     world: &World,
@@ -262,29 +197,6 @@ pub fn system_prompt(
     )
 }
 
-fn behavior_text(behavior: Behavior) -> &'static str {
-    match behavior {
-        Behavior::Sleep => "趴在窝里打盹",
-        Behavior::Idle => "坐着发呆",
-        Behavior::Walk => "在桌面上走动",
-        Behavior::Watch => "盯着鼠标看",
-        Behavior::ChaseCursor => "追着鼠标跑",
-        Behavior::ChasePeer => "追着同伴跑",
-        Behavior::Pounce => "扑向鼠标",
-        Behavior::Type => "敲小键盘",
-        Behavior::Stretch => "伸懒腰",
-        Behavior::Greet => "跟同伴对看",
-        Behavior::Nuzzle => "跟同伴蹭蹭",
-        Behavior::Held => "被拎在半空",
-        Behavior::Drop => "往下落",
-        Behavior::Groom => "理毛",
-        Behavior::Yawn => "打哈欠",
-        Behavior::Jump => "在窗口间跳跃",
-        Behavior::Peek => "躲在窗口后面探头偷看",
-        Behavior::Knead => "在软垫上踩奶",
-    }
-}
-
 /// 刚发生了什么。`fallback` 是规则版原本要说的话，可以是空的。
 pub fn situation(reason: &Reason, fallback: &str) -> String {
     let happened = match reason {
@@ -319,33 +231,6 @@ pub fn situation(reason: &Reason, fallback: &str) -> String {
         )
     };
     format!("{happened}\n{rule_line}")
-}
-
-fn flavor_text(flavor: FlavorReason) -> &'static str {
-    match flavor {
-        FlavorReason::HeldCalm => "被主人拎在半空，安静团着。",
-        FlavorReason::HeldStruggle => "被主人拎在半空，正扑腾挣扎。",
-        FlavorReason::Dropped => "从半空落回地面了。",
-        FlavorReason::Sneeze => "刚刚打了个喷嚏。",
-        FlavorReason::Stumble => "走路时差点绊了一下。",
-        FlavorReason::TailGlance => "回头盯了一眼自己的尾巴。",
-        FlavorReason::TypeMash => "正兴奋地疯狂拍小键盘。",
-        FlavorReason::GroomPause => "理毛理到一半突然呆住发愣。",
-        FlavorReason::Groom => "开始自己打理毛毛。",
-        FlavorReason::Yawn => "打了个大哈欠。",
-        FlavorReason::Dizzy => "刚才被转得有点晕乎乎的。",
-    }
-}
-
-fn pet_text(action: Action) -> &'static str {
-    match action {
-        Action::Pet => "摸了摸你",
-        Action::Eat => "喂了你吃的",
-        Action::Drink => "喂了你水",
-        Action::Play => "陪你要了一会儿",
-        Action::Snack => "给了你零食",
-        Action::Stretch => "看着你伸了个懒腰",
-    }
 }
 
 #[cfg(test)]
