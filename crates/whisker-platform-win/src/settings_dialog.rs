@@ -75,6 +75,7 @@ const ID_REM_ADD: i32 = 305;
 const ID_REM_DEL: i32 = 306;
 const ID_REM_MODE: i32 = 307;
 const ID_REM_AT: i32 = 308;
+const ID_REM_HINT: i32 = 309;
 const ID_INST_LIST: i32 = 401;
 const ID_INST_NEW: i32 = 402;
 const ID_INST_STOP: i32 = 403;

@@ -21,7 +21,7 @@ pub(super) const CLIENT_W: i32 = 924;
 pub(super) const CLIENT_H: i32 = 788;
 
 pub(super) const SS_NOPREFIX_VAL: u32 = 0x0080;
-const SS_ENDELLIPSIS_VAL: u32 = 0x4000;
+pub(super) const SS_ENDELLIPSIS_VAL: u32 = 0x4000;
 const ES_READONLY_VAL: u32 = 0x0800;
 
 /// `DialogState` 中字体句柄的轻量借用快照，避免创建控件时持有 `RefCell` 借用。
@@ -99,6 +99,7 @@ const R_KEY: BoxRect = br(348, 128, 170, 28);
 const R_VOLUME: BoxRect = br(116, 204, 60, 28);
 const R_DATA_DIR: BoxRect = br(94, 324, 244, 28);
 pub(super) const R_REM_LIST: BoxRect = br(30, 418, 394, 58);
+pub(super) const R_REM_HINT: BoxRect = br(278, 488, 240, 18);
 pub(super) const R_REM_TEXT: BoxRect = br(30, 518, 204, 28);
 pub(super) const R_REM_EVERY: BoxRect = br(258, 518, 46, 28);
 pub(super) const R_REM_WINDOW: BoxRect = br(328, 518, 96, 28);
@@ -173,6 +174,7 @@ const LAYOUT_TABLE: &[(i32, BoxRect, FontSlot)] = &[
     (ID_REM_LIST, R_REM_LIST.list_inner(), FontSlot::Body),
     (ID_REM_DEL, br(434, 418, 84, 28), FontSlot::Body),
     (ID_REM_MODE, br(30, 484, 240, 26), FontSlot::Segmented),
+    (ID_REM_HINT, R_REM_HINT, FontSlot::Caption),
     (ID_REM_TEXT, R_REM_TEXT.edit_inner(), FontSlot::Body),
     (ID_UNIT_EVERY, br(240, 523, 16, 18), FontSlot::Body),
     (ID_REM_EVERY, R_REM_EVERY.edit_inner(), FontSlot::Body),
@@ -399,6 +401,46 @@ mod tests {
                 SurfaceRole::for_rect(r.x as f32, r.y as f32, r.w as f32, r.h as f32, &CARDS),
                 SurfaceRole::Window,
                 "设置面板底栏按钮 {id} 必须落在窗口底板上"
+            );
+        }
+    }
+
+    fn rects_overlap(a: BoxRect, b: BoxRect) -> bool {
+        a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
+    }
+
+    #[test]
+    fn reminder_hint_fits_card_and_avoids_overlaps() {
+        let rem_card = CARDS[2].rect;
+        let (_, hint, _) = LAYOUT_TABLE
+            .iter()
+            .find(|(cid, _, _)| *cid == ID_REM_HINT)
+            .expect("LAYOUT_TABLE 缺少 ID_REM_HINT");
+        assert_eq!((hint.x, hint.y, hint.w, hint.h), (278, 488, 240, 18));
+        assert!(hint.x as f32 >= rem_card.x);
+        assert!((hint.x + hint.w) as f32 <= rem_card.right());
+        assert!(hint.y as f32 >= rem_card.y);
+        assert!((hint.y + hint.h) as f32 <= rem_card.bottom());
+        assert_eq!(
+            SurfaceRole::for_rect(
+                hint.x as f32,
+                hint.y as f32,
+                hint.w as f32,
+                hint.h as f32,
+                &CARDS
+            ),
+            SurfaceRole::Card
+        );
+        for &(id, r, _) in LAYOUT_TABLE {
+            if id == ID_REM_HINT {
+                continue;
+            }
+            assert!(!rects_overlap(*hint, r), "ID_REM_HINT 与控件 {id} 重叠");
+        }
+        for &(id, r) in &INPUT_FRAMES {
+            assert!(
+                !rects_overlap(*hint, r),
+                "ID_REM_HINT 与输入框外框 {id} 重叠"
             );
         }
     }
