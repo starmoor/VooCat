@@ -1,10 +1,11 @@
 //! World 里与心思有关的测试：午饭时段的回来、久坐提醒、睡觉时被叫醒、说话的截断。
-//! 子模块导航：信号防重、菜单边界与离线追赶用例 `signals_and_menu`。
+//! 子模块导航：信号防重、菜单边界与离线追赶用例 `signals_and_menu`，问候短动作与门控用例 `greeting_action`。
 //! 话不在内核里，这里看的是说话意图 `Effect::Speak` 带的原因，与顺手做的动作。
 
 use super::*;
 use crate::perceive::Lifecycle;
 
+mod greeting_action;
 mod signals_and_menu;
 
 fn world() -> World {
