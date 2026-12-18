@@ -8,14 +8,14 @@
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
 | `voocat` | `crates/voocat/src/` | 160 | 38846 | `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 192 | 44687 | `lib.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 192 | 44922 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 13 | 3007 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 40 | 10022 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 16 | 2631 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 81 | 17686 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 60 | 14304 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 13 | 3480 | `main.rs` |
-| **合计** | - | **575** | **134663** | - |
+| **合计** | - | **575** | **134898** | - |
 
 ## 源码索引
 
@@ -186,7 +186,7 @@
 | `usage_summary.rs` | 每日使用回顾小结：按类目聚合焦点时段、产出克制自然的猫味规则小结，并提供脱敏后的 LLM 事实摘要。 | 343 |
 | `usage_summary/tests.rs` | 每日使用回顾小结与隐私脱敏单元测试。 | 158 |
 
-### whisker-core（192 个文件，44687 行）
+### whisker-core（192 个文件，44922 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -221,13 +221,13 @@
 | `behavior/jump_exec.rs` | 跳跃起跳校验与蓄力、飞行、落地三阶段状态推进。 | 309 |
 | `behavior/jump_pose.rs` | 跳跃四段真猫生物力学帧姿态合成：蓄力下蹲 -> 蹬地窜起 -> 过顶微收 -> 俯冲伸爪落地缓冲。 | 207 |
 | `behavior/micro.rs` | 双槽位过程微动作运行时：精确竞争泊松采样、三段包络、通道互斥与槽位调度。 | 349 |
-| `behavior/micro/types.rs` | 过程微动作核心类型、枚举标识、三段包络、只读规格与活跃槽位定义。 | 216 |
-| `behavior/micro_ledge_tests.rs` | 窗边低头观察/测距微动作（`MicroId::LedgeDangle`）门控、边距换算与姿态有限性测试。 | 276 |
-| `behavior/micro_poses.rs` | 11 个内置过程微动作的姿态叠加曲线（所有旋转角单位均为度）。 | 285 |
-| `behavior/micro_specs.rs` | 11 个内置过程微动作的静态只读规格表（槽位分组、宿主掩码、通道与触发率）。 | 269 |
+| `behavior/micro/types.rs` | 过程微动作核心类型、枚举标识、三段包络、只读规格与活跃槽位定义。 | 220 |
+| `behavior/micro_ledge_tests.rs` | 窗边低头观察/测距微动作（`MicroId::LedgeDangle`）门控、边距换算与姿态有限性测试。 | 439 |
+| `behavior/micro_poses.rs` | 12 个内置过程微动作的姿态叠加曲线（所有旋转角单位均为度）。 | 305 |
+| `behavior/micro_specs.rs` | 12 个内置过程微动作的静态只读规格表（槽位分组、宿主掩码、通道与触发率）。 | 290 |
 | `behavior/micro_tests.rs` | 微动作运行时单元测试：帧率无关性（INV-A1）、通道互斥（INV-A5）、调制单调性（INV-A8）与数值健壮性（INV-A10）。 | 307 |
 | `behavior/micro_tests/poses_and_walk.rs` | 微动作数值健壮性（INV-A10）、梦中踢腿 IK、镜像视线符号与亚像素行走回归测试。 | 285 |
-| `behavior/modulate.rs` | 性格（`Personality`）、动态活泼度与数值（`Needs`）对行为及微动作权重的温和调制函数。 | 316 |
+| `behavior/modulate.rs` | 性格（`Personality`）、动态活泼度与数值（`Needs`）对行为及微动作权重的温和调制函数。 | 317 |
 | `behavior/modulate/circadian.rs` | 昼夜节律时段与腺苷睡眠压力曲线调制函数。 | 189 |
 | `behavior/obstacle.rs` | 地面行走/追逐的窗口障碍避让、路由查询构造与免打扰模式切换处理。 | 372 |
 | `behavior/obstacle/control.rs` | 地面行为的免打扰中断、调试菜单定向行走与窗缘跳离控制。 | 145 |
@@ -249,7 +249,7 @@
 | `behavior/state/action.rs` | 活动动作实例、定长环形动作计划与单槽待办请求。 | 242 |
 | `behavior/state/cooldown.rs` | 零堆分配定长冷却账本、单拍步进结果与动作运行器。 | 174 |
 | `behavior/stats.rs` | 仅测试编译的行为状态机与微动作确定性统计钩子（零运行期开销）。 | 120 |
-| `behavior/stats_tests.rs` | 行为与微动作统计钩子的基础计数与长时确定性泊松分布回归测试。 | 228 |
+| `behavior/stats_tests.rs` | 行为与微动作统计钩子的基础计数与长时确定性泊松分布回归测试。 | 254 |
 | `behavior/stats_tests/focus_and_stability.rs` | 行为统计的长时防 ping-pong 抖动与安静聚焦/番茄钟零打扰回归测试。 | 220 |
 | `behavior/step.rs` | 行为状态机的活跃动作单拍推进与同伴猫查找。 | 307 |
 | `behavior/step/walk.rs` | 行为状态机中 `Walk` 动作的单拍避障、穿行与步进推进。 | 159 |
