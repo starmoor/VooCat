@@ -1,7 +1,8 @@
 //! macOS 15 风格自绘分层弹出菜单：替代复古 `TrackPopupMenuEx`，支持 Per-Monitor DPI、悬停胶囊与键盘导航。
 //! 句柄同步登记到原子变量，供 `focus::foreground` 排除，避免把弹出菜单记入应用使用时长。
-//! 子模块导航：消息与键鼠交互过程 `wndproc`。
+//! 子模块导航：弹出窗口句柄守卫 `guard`、消息与键鼠交互过程 `wndproc`。
 
+mod guard;
 mod wndproc;
 
 use std::{
@@ -10,6 +11,7 @@ use std::{
     sync::atomic::{AtomicIsize, Ordering},
 };
 
+use guard::MenuGuard;
 use whisker_core::geom::Rect;
 use whisker_render::{
     frame::Frame,
@@ -18,13 +20,9 @@ use whisker_render::{
     },
 };
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, POINT, WPARAM};
-use windows::Win32::Graphics::Gdi::{
-    DeleteDC, DeleteObject, HBITMAP, HBRUSH, HDC, HGDIOBJ, SelectObject,
-};
+use windows::Win32::Graphics::Gdi::{HBRUSH, HDC};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::Input::KeyboardAndMouse::{
-    GetCapture, ReleaseCapture, SetCapture, SetFocus,
-};
+use windows::Win32::UI::Input::KeyboardAndMouse::{SetCapture, SetFocus};
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DestroyWindow, DispatchMessageW, GetCursorPos, GetForegroundWindow,
     GetMessageW, MSG, PostMessageW, PostQuitMessage, SW_SHOW, SetForegroundWindow, ShowWindow,
@@ -140,50 +138,6 @@ pub(super) fn with_menu<R>(f: impl FnOnce(&mut MenuState) -> R) -> Option<R> {
         })
         .ok()
         .flatten()
-}
-
-struct MenuGuard {
-    hwnd: HWND,
-    mem_dc: HDC,
-    bitmap: HBITMAP,
-    old_bitmap: HGDIOBJ,
-    owner: HWND,
-    previous_fg: HWND,
-}
-
-impl Drop for MenuGuard {
-    fn drop(&mut self) {
-        let _ = ACTIVE_MENU.try_with(|slot| {
-            let _ = slot.try_borrow_mut().map(|mut g| g.take());
-        });
-        MENU_HWND.store(0, Ordering::Relaxed);
-        // SAFETY: 所有句柄均由 popup() 在主 UI 线程创建并独占持有。
-        unsafe {
-            if !self.hwnd.is_invalid() && GetCapture() == self.hwnd {
-                let _ = ReleaseCapture();
-            }
-            if !self.hwnd.is_invalid() {
-                let _ = DestroyWindow(self.hwnd);
-            }
-            if !self.mem_dc.is_invalid() {
-                SelectObject(self.mem_dc, self.old_bitmap);
-                if !self.bitmap.is_invalid() {
-                    let _ = DeleteObject(HGDIOBJ(self.bitmap.0));
-                }
-                let _ = DeleteDC(self.mem_dc);
-            }
-            if !self.owner.is_invalid() {
-                let _ = PostMessageW(Some(self.owner), WM_NULL, WPARAM(0), LPARAM(0));
-            }
-            let fg = GetForegroundWindow();
-            if !self.previous_fg.is_invalid()
-                && self.previous_fg != self.owner
-                && (fg == self.owner || fg == self.hwnd)
-            {
-                let _ = SetForegroundWindow(self.previous_fg);
-            }
-        }
-    }
 }
 
 /// 在光标处弹出 macOS 15 风格菜单。系统字体不可用时返回 `Ok(None)` 并由调用方决定是否回退原生菜单。
@@ -340,32 +294,4 @@ pub(crate) fn popup(owner: HWND, raw_items: &[&str]) -> io::Result<Option<Option
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn with_ui_font_allows_reading_font_state_and_rendering_menu_without_panic() {
-        let parsed = parse_items(&["聊一句…", "-", "[x] 静音", "退出"]);
-        let style = MenuStyle::default();
-        let cur_theme = theme::current();
-        let emb_outer = super::super::fonts::menu_embolden();
-        let _ = with_ui_font(|font| {
-            // 即使回调内再次读取 FONT_MGR 只读访问器也不得触发 RefCell 重入 panic。
-            let emb_inner = super::super::fonts::menu_embolden();
-            assert_eq!(emb_outer, emb_inner);
-            assert!(!super::super::fonts::active_face().is_empty());
-            assert!(super::super::fonts::active_weight() >= 300);
-            let layout = MenuLayout::compute_with_style(&parsed, font, style);
-            let opts = MenuRender {
-                hovered: Some(0),
-                pressed: None,
-                scale: 1.5,
-                theme: cur_theme,
-                style,
-                embolden: emb_inner,
-                backdrop: None,
-            };
-            assert!(render_menu(&parsed, &layout, font, opts).is_some());
-        });
-    }
-}
+mod tests;
