@@ -8,7 +8,7 @@ use super::*;
 fn ear_swivel_parse_spec_quiet_affect_and_pose() {
     assert_eq!(
         (MICRO_COUNT, MicroId::ALL[22], MicroId::EarSwivel.index()),
-        (25, MicroId::EarSwivel, 22)
+        (26, MicroId::EarSwivel, 22)
     );
     assert_eq!(MicroId::EarSwivel.as_str(), "ear_swivel");
     for raw in ["ear_swivel", "ear-swivel", " EAR_SWIVEL "] {
