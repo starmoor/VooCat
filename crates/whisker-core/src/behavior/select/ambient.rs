@@ -19,13 +19,13 @@ const WANDER_RETRY_MAX_MS: u64 = 12_000;
 /// 刚完成睡觉/进食/落地后的理毛加权窗口（毫秒）。
 const GROOM_BOOST_WINDOW_MS: u64 = 60_000;
 
-/// 当前台非全屏焦点处于阅读或影音类目时返回 `true`。
+/// 当前台非静默（全屏或会议）焦点处于阅读或影音类目时返回 `true`。
 pub(super) fn is_passive_focus(ctx: &Context) -> bool {
     let cat = ctx.perception.focus.as_ref().map(|f| f.category);
     !ctx.perception.is_quiet() && matches!(cat, Some(Category::Reading | Category::Media))
 }
 
-/// 非全屏阅读/影音场景下对 `Walk`/`Jump` 的自主权重因子；其余动作与类目恒为 `1.0`。
+/// 非静默（全屏或会议）阅读/影音场景下对 `Walk`/`Jump` 的自主权重因子；其余动作与类目恒为 `1.0`。
 pub(in super::super) fn focus_ambient_factor(ctx: &Context, action: AmbientAction) -> f32 {
     match (is_passive_focus(ctx), action) {
         (true, AmbientAction::Walk) => 0.50,

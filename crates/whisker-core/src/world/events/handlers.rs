@@ -116,7 +116,7 @@ impl World {
         effects
     }
 
-    /// 问候类说话意图不带照顾动作时附带一次克制的短动作反应（受物理态、全屏、隐私与失撑门控保护）。
+    /// 问候类说话意图不带照顾动作时附带一次克制的短动作反应（受物理态、静默（全屏或会议）、隐私与失撑门控保护）。
     fn apply_greeting_action(&mut self, reason: &Reason, mono: MonoMs) {
         if self.onboard.is_some()
             || self.depart.is_some()

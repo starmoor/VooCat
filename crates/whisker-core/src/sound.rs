@@ -134,7 +134,7 @@ const _: () = {
 /// 声音门控判定所需的当前环境上下文。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct SoundGateContext {
-    /// 是否处于专注/全屏静音策略（`AmbientPolicy::Quiet`）。
+    /// 是否处于静默（全屏或会议）策略（`AmbientPolicy::Quiet`）。
     pub quiet: bool,
     /// 是否开启勿扰模式。
     pub do_not_disturb: bool,

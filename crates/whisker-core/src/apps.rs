@@ -57,13 +57,13 @@ impl Category {
     }
 }
 
-/// 一次分类的结果。
 mod meeting;
 mod table;
 
 pub use meeting::is_meeting_window;
 use table::RULES;
 
+/// 一次分类的结果。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppInfo {
     /// 给人看的名字。规则表没有的就是去掉扩展名的进程名。
