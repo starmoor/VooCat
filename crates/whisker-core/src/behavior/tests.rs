@@ -1,8 +1,10 @@
 //! 行为层：决定猫此刻在做什么、往哪走、摆什么姿势的单元测试。
-//! 子模块导航：追逐与同伴互动单测 `chase_and_peer`、伴睡不打扰单测 `peer_sleep`。
+//! 子模块导航：追逐与同伴互动单测 `chase_and_peer`、伴睡不打扰单测 `peer_sleep`、待机姿演变单测 `idle_lie`。
 
 #[cfg(test)]
 mod chase_and_peer;
+#[cfg(test)]
+mod idle_lie;
 #[cfg(test)]
 mod peer_sleep;
 
