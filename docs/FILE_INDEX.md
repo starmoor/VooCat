@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 165 | 42219 | `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 193 | 46721 | `lib.rs` |
+| `voocat` | `crates/voocat/src/` | 167 | 42243 | `main.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 194 | 46727 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 13 | 3007 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 40 | 10060 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 16 | 2878 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 84 | 18738 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 60 | 14566 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 13 | 3480 | `main.rs` |
-| **合计** | - | **584** | **141669** | - |
+| **合计** | - | **587** | **141699** | - |
 
 ## 源码索引
 
-### voocat（165 个文件，42219 行）
+### voocat（167 个文件，42243 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -122,7 +122,7 @@
 | `runtime/control/sim.rs` | 控制协议测试注入与开箱模拟处理：拖动、窗口列表、连续跳跃、同伴广播与开箱交互。 | 264 |
 | `runtime/control/terrain.rs` | 脱敏桌面地形快照导出（`dump-terrain`）：白名单裁剪窗口字段并确保控制回复不超单行帧上限。 | 305 |
 | `runtime/control/tests.rs` | 控制协议解析与分发的单元测试。 | 245 |
-| `runtime/control/tests/commands.rs` | 控制命令全分支往返解析、气泡类型与番茄钟状态契约单元测试。 | 218 |
+| `runtime/control/tests/commands.rs` | 控制命令全分支往返解析、气泡类型与番茄钟状态契约单元测试。 | 222 |
 | `runtime/driver.rs` | 驱动：窗口事件翻成内核事件，内核效果交给平台执行。运行时的“手脚”。 | 242 |
 | `runtime/driver/brain_io.rs` | 运行时大模型回包处理、快捷聊天门控与失败恢复。 | 393 |
 | `runtime/driver/brain_io/tool_tests.rs` | 大模型仅工具回复、常驻确认气泡与定时提醒参数校验单元测试。 | 534 |
@@ -166,10 +166,12 @@
 | `runtime/tests/mods.rs` | 运行时里 mod 这条线的测试里钩子、装载、说话排队、`mod list` 与 `reload` 这部分。 | 74 |
 | `runtime/tests/mods/hooks.rs` | 运行时 mod 说话钩子、信号派发、定时器与说话排队测试。 | 275 |
 | `runtime/tests/mods/lifecycle.rs` | 运行时 mod 装载、重载、错误日志、熔断停用与隐私退场门控测试。 | 322 |
-| `runtime/tests/onboard.rs` | 首次开箱运行时集成测试：用本地假 HTTP 服务与控制命令跑通五幕、错误表、续跑与重播。 | 551 |
+| `runtime/tests/onboard.rs` | 首次开箱运行时集成测试：用本地假 HTTP 服务与控制命令跑通五幕、错误表、续跑与重播。 | 318 |
+| `runtime/tests/onboard/models_and_note.rs` | 开箱第四幕异步拉取模型列表与第一幕便签条同步/落盘集成测试。 | 244 |
 | `runtime/tests/peers.rs` | 多实例传感器中枢选举、故障接任与同伴发现的单元测试。 | 161 |
 | `runtime/tests/reminders.rs` | 运行时提醒气泡队列、晚到改写防复活、隐私/聊天/流式预览挂起恢复与门控排队单元测试。 | 593 |
-| `runtime/tests/settings_dialog.rs` | 运行时托盘退出、设置弹窗应用补丁、改猫名删实例与开箱铭牌聚焦测试。 | 523 |
+| `runtime/tests/settings_dialog.rs` | 运行时托盘退出、设置弹窗应用补丁、改猫名删实例与开箱铭牌聚焦测试。 | 228 |
+| `runtime/tests/settings_dialog/instance_and_fetcher.rs` | 设置弹窗改猫名、安全删除实例与模型列表拉取回调注入集成测试。 | 304 |
 | `runtime/tests/settings_mods.rs` | 运行时打开设置面板时 Mod 回调、Token 用量加载器注入与取消关闭后的 Mod 重载测试。 | 295 |
 | `runtime/tests/terrain.rs` | 运行时窗口地形与跳跃感知测试：双速事件顺序、密码框抢占与快通道降级（复查与穿透见 `terrain_recheck`）。 | 434 |
 | `runtime/tests/terrain_control.rs` | 运行时窗口地形控制与状态测试：`sim-windows`/`sim-jump` 解析校验、平台上限、状态字段与热重载。 | 5 |
@@ -191,7 +193,7 @@
 | `usage_summary.rs` | 每日使用回顾小结：按类目聚合焦点时段、产出克制自然的猫味规则小结，并提供脱敏后的 LLM 事实摘要。 | 343 |
 | `usage_summary/tests.rs` | 每日使用回顾小结与隐私脱敏单元测试。 | 158 |
 
-### whisker-core（193 个文件，46721 行）
+### whisker-core（194 个文件，46727 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -293,7 +295,8 @@
 | `onboard/pose.rs` | 首次开箱各幕的猫体姿态合成与道具视觉状态计算。 | 281 |
 | `onboard/pose/flee_pose.rs` | 开箱第二幕（惊慌逃跑）各运动子阶段的猫体姿态合成。 | 205 |
 | `onboard/tests.rs` | 首次开箱五幕状态机的单元测试，覆盖流程流转、追逐安抚、暂停、重播与跳过。 | 360 |
-| `onboard/tests/package_and_nameplate.rs` | 开箱包裹点击与超时自开、名牌光标闪烁与刻字擦除音效单元测试。 | 568 |
+| `onboard/tests/package_and_nameplate.rs` | 开箱包裹点击与超时自开、名牌光标闪烁与刻字擦除音效单元测试。 | 377 |
+| `onboard/tests/package_and_nameplate/shipping_note.rs` | 开箱第一幕猫星寄出便签的手动编辑、随机换一张与越界夹紧单元测试。 | 197 |
 | `onboard/tick.rs` | 开箱五幕状态机的单调时钟步进与位置线性插值。 | 204 |
 | `onboard/types.rs` | 首次开箱五幕状态机的公开枚举、输入事件、视觉快照与步骤输出类型。 | 199 |
 | `paths.rs` | 目录约定与数据根目录解析。按 `VOOCAT_HOME`、程序旁指针文件 `data-dir.txt`、程序旁 `data/` 与旧用户目录的顺序定位。 | 300 |
