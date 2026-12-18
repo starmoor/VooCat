@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 178 | 42472 | `main.rs` |
+| `voocat` | `crates/voocat/src/` | 180 | 42501 | `main.rs` |
 | `whisker-core` | `crates/whisker-core/src/` | 199 | 47257 | `lib.rs` |
-| `whisker-llm` | `crates/whisker-llm/src/` | 13 | 3007 | `lib.rs` |
+| `whisker-llm` | `crates/whisker-llm/src/` | 14 | 3031 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 43 | 10093 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 16 | 2878 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 90 | 18828 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 64 | 14677 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 13 | 3480 | `main.rs` |
-| **合计** | - | **616** | **142692** | - |
+| **合计** | - | **619** | **142745** | - |
 
 ## 源码索引
 
-### voocat（178 个文件，42472 行）
+### voocat（180 个文件，42501 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -61,7 +61,8 @@
 | `commands/pack.rs` | mod 包的导入与导出：把别人发来的 zip 装进 mods 目录，把装着的 mod 打成 zip 发给别人。 | 425 |
 | `commands/pack/tests.rs` | mod 导入导出命令的单元测试，覆盖并发锁、回滚、覆盖与通知归类。 | 287 |
 | `commands/pack/tests/export_and_notify.rs` | mod 导入导出命令的导出覆盖、非法 id 拒绝、实例通知归类与符号链接拦截测试。 | 165 |
-| `commands/reminder.rs` | reminder：手动定时提醒的增删查、启停与清理，支持周期（Interval）、每天/按周定点（Daily）与单次定点（Once）。 | 432 |
+| `commands/reminder.rs` | reminder：手动定时提醒的增删查、启停与清理，支持周期（Interval）、每天/按周定点（Daily）与单次定点（Once）。 | 266 |
+| `commands/reminder/format.rs` | 手动定时提醒 CLI 的输出格式化（JSON / 人类可读列表）与实例重读通知状态辅助。 | 177 |
 | `commands/reminder/schedule.rs` | reminder 三模式调度参数解析：支持周期（Interval）、每天定点（Daily）与单次定点（Once）。 | 196 |
 | `commands/reminder/tests.rs` | reminder 子命令单元测试：通知结果文案、参数校验与三模式增删查回环。 | 263 |
 | `commands/render.rs` | render：headless 把猫画成 PNG。不建窗口，SSH 会话里也能验渲染结果。 | 325 |
@@ -181,7 +182,8 @@
 | `runtime/tests/settings_dialog.rs` | 运行时托盘退出、设置弹窗应用补丁、改猫名删实例与开箱铭牌聚焦测试。 | 228 |
 | `runtime/tests/settings_dialog/instance_and_fetcher.rs` | 设置弹窗改猫名、安全删除实例与模型列表拉取回调注入集成测试。 | 304 |
 | `runtime/tests/settings_mods.rs` | 运行时打开设置面板时 Mod 回调、Token 用量加载器注入与取消关闭后的 Mod 重载测试。 | 295 |
-| `runtime/tests/terrain.rs` | 运行时窗口地形与跳跃感知测试：双速事件顺序、密码框抢占与快通道降级（复查与穿透见 `terrain_recheck`）。 | 434 |
+| `runtime/tests/terrain.rs` | 运行时窗口地形与跳跃感知测试：双速事件顺序、密码框抢占与快通道降级（复查与穿透见 `terrain_recheck`）。 | 286 |
+| `runtime/tests/terrain/mock.rs` | 窗口地形与跳跃感知测试共用的模拟平台、窗体构造与拖拽落窗辅助。 | 166 |
 | `runtime/tests/terrain_control.rs` | 运行时窗口地形控制与状态测试：`sim-windows`/`sim-jump` 解析校验、平台上限、状态字段与热重载。 | 5 |
 | `runtime/tests/terrain_control/sim_commands.rs` | 运行时 `sim-windows` 与 `sim-jump` 解析校验、覆盖切换、平台上限与设置热重载测试。 | 325 |
 | `runtime/tests/terrain_control/tracking_and_dump.rs` | 运行时支撑宽限期、快通道追踪、菜单门控、跳跃拒绝原因与脱敏地形导出测试。 | 277 |
@@ -410,15 +412,16 @@
 | `world/tests/window_pass_dead_end/backdrop.rs` | 全屏与最大化背景墙遮挡、探头取消、跨屏独立与回弹跳过的集成测试。 | 259 |
 | `world/tick.rs` | `World` 的单拍推进：更新开箱、捂眼、行为、朝向、注视、落地特效与骨骼惯性混合。 | 230 |
 
-### whisker-llm（13 个文件，3007 行）
+### whisker-llm（14 个文件，3031 行）
 
 > 路径前缀：`crates/whisker-llm/src/`
 
 | 文件 | 职责 | 行数 |
 |---|---|---:|
 | `lib.rs` | 大模型接入：OpenAI 兼容的 chat/completions，流式，带工具调用。预设 DeepSeek 与 GLM 两家。 | 14 |
-| `client.rs` | HTTP 客户端：发请求，读流，把增量交给回调。阻塞式，放在工作线程上跑。 | 440 |
+| `client.rs` | HTTP 客户端：发请求，读流，把增量交给回调。阻塞式，放在工作线程上跑。 | 277 |
 | `client/anthropic.rs` | Anthropic Messages API 适配：把通用消息/工具定义转成 `/v1/messages` 请求体，并解析流式 SSE 与非流式 JSON 响应。 | 414 |
+| `client/openai.rs` | OpenAI 兼容请求体构建、`stream_options` 回退策略、SSE 流读取与基础 HTTP 客户端配置。 | 187 |
 | `client/redact_tests.rs` | 错误正文先脱敏后截断与 URL 凭据脱敏的纯函数单元测试（不依赖回环网络）。 | 123 |
 | `client/stream_io.rs` | HTTP 流式读取、非 SSE 响应兜底与错误正文脱敏截断辅助。 | 184 |
 | `client/tests.rs` | HTTP 客户端的测试：一段段假流，加上本机回环上的假服务。都不碰外网。 | 5 |
