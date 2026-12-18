@@ -2,7 +2,9 @@
 
 use std::{
     collections::HashSet,
-    process::Command,
+    io::Write,
+    path::Path,
+    process::{Command, Stdio},
     sync::{Mutex, OnceLock},
     thread,
 };
@@ -59,6 +61,7 @@ fn label_of(cmd: &DebugCliCommand) -> &'static str {
         DebugCliCommand::Doctor => "doctor",
         DebugCliCommand::UsageSummary => "usage --summary",
         DebugCliCommand::DumpTerrain => "dump-terrain",
+        DebugCliCommand::DumpTerrainSvg => "dump-terrain --svg",
         DebugCliCommand::SimSay { .. } => "sim-say",
         DebugCliCommand::SimOnboardReplay => "sim-onboard --replay",
         DebugCliCommand::SimMicro { .. } => "sim-micro",
@@ -126,6 +129,17 @@ pub(super) fn build_cli_args(
 }
 
 fn run_current_exe(args: &[String], dirs: &AppDirs) -> Result<String, String> {
+    run_current_exe_with_stdin(args, dirs, None)
+}
+
+fn run_current_exe_with_stdin(
+    args: &[String],
+    dirs: &AppDirs,
+    stdin_input: Option<(&Path, &str)>,
+) -> Result<String, String> {
+    if let Some((ensure_dir, _)) = stdin_input {
+        std::fs::create_dir_all(ensure_dir).map_err(|e| format!("创建输出目录失败：{e}"))?;
+    }
     let exe = std::env::current_exe().map_err(|e| format!("无法定位当前程序：{e}"))?;
     let mut proc_cmd = Command::new(exe);
     proc_cmd.args(args).env("VOOCAT_HOME", &dirs.home);
@@ -134,9 +148,26 @@ fn run_current_exe(args: &[String], dirs: &AppDirs) -> Result<String, String> {
         use std::os::windows::process::CommandExt as _;
         proc_cmd.creation_flags(CREATE_NO_WINDOW);
     }
-    let out = proc_cmd
-        .output()
-        .map_err(|e| format!("启动子命令失败：{e}"))?;
+    let mut stdin_err = None;
+    let out = if let Some((_, payload)) = stdin_input {
+        proc_cmd
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = proc_cmd
+            .spawn()
+            .map_err(|e| format!("启动子命令失败：{e}"))?;
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin_err = stdin.write_all(payload.as_bytes()).err();
+        }
+        child
+            .wait_with_output()
+            .map_err(|e| format!("等待子命令失败：{e}"))?
+    } else {
+        proc_cmd
+            .output()
+            .map_err(|e| format!("启动子命令失败：{e}"))?
+    };
     let stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
     let stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
     let combined = match (stdout.is_empty(), stderr.is_empty()) {
@@ -146,6 +177,9 @@ fn run_current_exe(args: &[String], dirs: &AppDirs) -> Result<String, String> {
         (true, true) => String::new(),
     };
     if out.status.success() {
+        if let Some(err) = stdin_err {
+            return Err(format!("发送标准输入失败：{err}"));
+        }
         Ok(if combined.is_empty() {
             "完成（无输出）".to_string()
         } else {
@@ -290,20 +324,92 @@ where
     dispatch_inner(app, cmd, Some(Box::new(runner)));
 }
 
+fn format_svg_result(res: Result<String, String>, display_out: &str) -> Result<String, String> {
+    res.map(|text| {
+        if text.contains(display_out) {
+            text
+        } else if text == "完成（无输出）" {
+            format!("已保存：{display_out}")
+        } else {
+            format!("已保存：{display_out}\n{text}")
+        }
+    })
+}
+
+fn dispatch_dump_terrain_svg(
+    app: &mut App,
+    label: &'static str,
+    custom_runner: Option<BoxedRunner>,
+) {
+    if !is_safe_id(&app.id) {
+        push_output_lines(app, label, false, &format!("实例 ID 不合法：{}", app.id));
+        return;
+    }
+    let mut reply = control::handle(app, control::Control::DumpTerrain);
+    if reply["ok"].as_bool() != Some(true) {
+        let err = reply["error"]
+            .as_str()
+            .unwrap_or("导出地形失败")
+            .to_string();
+        push_output_lines(app, label, false, &err);
+        return;
+    }
+    if let Some(map) = reply.as_object_mut() {
+        map.remove("ok");
+    }
+    let dirs = app.dirs.clone();
+    let logs_dir = dirs.home.join("logs");
+    let out_path = logs_dir.join(format!("terrain-{}.svg", app.id));
+    let args = vec![
+        "dump-terrain".into(),
+        "--from-file".into(),
+        "-".into(),
+        "--svg".into(),
+        out_path.to_string_lossy().into_owned(),
+    ];
+    let payload = reply.to_string();
+    let display_out = whisker_core::paths::display_path(&out_path);
+    if let Some(runner) = custom_runner {
+        spawn_async(app, label, move || {
+            format_svg_result(runner(args, dirs), &display_out)
+        });
+    } else {
+        spawn_async(app, label, move || {
+            format_svg_result(
+                run_current_exe_with_stdin(&args, &dirs, Some((&logs_dir, &payload))),
+                &display_out,
+            )
+        });
+    }
+}
+
 fn dispatch_inner(app: &mut App, cmd: DebugCliCommand, custom_runner: Option<BoxedRunner>) {
     let label = label_of(&cmd);
     match &cmd {
         DebugCliCommand::DumpTerrain => {
             handle_in_memory(app, label, json!({"cmd": "dump-terrain"}));
         }
-        DebugCliCommand::SimSay { text } => {
+        DebugCliCommand::DumpTerrainSvg => {
+            dispatch_dump_terrain_svg(app, label, custom_runner);
+        }
+        DebugCliCommand::SimSay { text, kind } => {
             let trimmed = text.trim();
             let chosen = if trimmed.is_empty() {
                 DEFAULT_SIM_SAY
             } else {
                 trimmed
             };
-            handle_in_memory(app, label, json!({"cmd": "sim-say", "text": chosen}));
+            let kind_trimmed = kind.trim();
+            let chosen_kind = if kind_trimmed.is_empty() {
+                "passive"
+            } else {
+                kind_trimmed
+            };
+            handle_in_memory(
+                app,
+                label,
+                json!({"cmd": "sim-say", "text": chosen, "kind": chosen_kind}),
+            );
         }
         DebugCliCommand::SimOnboardReplay => {
             handle_in_memory(app, label, json!({"cmd": "sim-onboard", "replay": true}));

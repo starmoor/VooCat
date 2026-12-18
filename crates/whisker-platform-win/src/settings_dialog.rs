@@ -179,6 +179,36 @@ pub(crate) fn is_settings_window(hwnd: HWND) -> bool {
     unsafe { GetAncestor(hwnd, GA_ROOTOWNER) }.0 as isize == raw
 }
 
+/// 为顶层窗口加载并绑定内嵌资源图标（ID `1`）；宿主无图标资源时安静保留系统默认图标。
+pub(crate) unsafe fn apply_app_icon(hwnd: HWND, inst: HINSTANCE) {
+    const ICON_RES: PCWSTR = PCWSTR(core::ptr::without_provenance(1));
+    let load_and_set =
+        |kind: u32, cx_metric: SYSTEM_METRICS_INDEX, cy_metric: SYSTEM_METRICS_INDEX| {
+            // SAFETY: `inst` 为当前进程模块句柄，`LR_SHARED` 由系统缓存并管理生命周期，不得手动 DestroyIcon。
+            unsafe {
+                let cx = GetSystemMetrics(cx_metric);
+                let cy = GetSystemMetrics(cy_metric);
+                let (w, h, flags) = if cx > 0 && cy > 0 {
+                    (cx, cy, LR_SHARED)
+                } else {
+                    (0, 0, LR_DEFAULTSIZE | LR_SHARED)
+                };
+                if let Ok(handle) = LoadImageW(Some(inst), ICON_RES, IMAGE_ICON, w, h, flags)
+                    && !handle.is_invalid()
+                {
+                    let _ = SendMessageW(
+                        hwnd,
+                        WM_SETICON,
+                        Some(WPARAM(kind as usize)),
+                        Some(LPARAM(handle.0 as isize)),
+                    );
+                }
+            }
+        };
+    load_and_set(ICON_SMALL, SM_CXSMICON, SM_CYSMICON);
+    load_and_set(ICON_BIG, SM_CXICON, SM_CYICON);
+}
+
 /// 系统主题或 UI 字体切换时热更新当前打开的设置面板。
 pub(crate) fn refresh_appearance(font_changed: bool) {
     let raw = SETTINGS_HWND.load(Ordering::Relaxed);
@@ -320,6 +350,7 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
         guard.hwnd = hwnd;
         SETTINGS_HWND.store(hwnd.0 as isize, Ordering::Release);
         apply_window_chrome(hwnd);
+        apply_app_icon(hwnd, HINSTANCE(instance.0));
 
         let fonts_copy = ACTIVE.with(|slot| {
             slot.borrow().as_ref().map(|s| controls::FontHandles {

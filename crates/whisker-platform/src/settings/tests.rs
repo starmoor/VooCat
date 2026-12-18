@@ -202,7 +202,39 @@ fn mod_row_token_usage_and_session_callbacks_roundtrip() {
 
     let extras = take_session();
     assert!(extras.mods_reload_requested);
+    assert_eq!(current_session_token(), 0);
     assert!(mod_handler().is_none());
     assert!(token_usage_loader().is_none());
     assert!(initial_mods().is_empty());
+}
+
+#[test]
+fn session_token_ignores_stale_mod_reload_after_close_and_reopen() {
+    let _guard = SESSION_TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    let _ = take_session();
+    assert_eq!(current_session_token(), 0);
+    assert!(!mark_mods_reload_requested_for(0));
+    mark_mods_reload_requested();
+    assert!(!take_session().mods_reload_requested);
+
+    begin_session("一号".into());
+    let t1 = current_session_token();
+    assert_ne!(t1, 0);
+    assert!(!mark_mods_reload_requested_for(t1.wrapping_add(99)));
+    assert!(mark_mods_reload_requested_for(t1));
+    assert!(take_session().mods_reload_requested);
+    assert_eq!(current_session_token(), 0);
+
+    // 关闭后旧令牌不得再次置位。
+    assert!(!mark_mods_reload_requested_for(t1));
+    assert!(!take_session().mods_reload_requested);
+
+    // 开启新会话后，旧令牌仍应被忽略，不得污染新会话。
+    begin_session("二号".into());
+    let t2 = current_session_token();
+    assert!(t2 != 0 && t2 != t1);
+    assert!(!mark_mods_reload_requested_for(t1));
+    let extras2 = take_session();
+    assert_eq!(extras2.cat_name, "二号");
+    assert!(!extras2.mods_reload_requested);
 }
