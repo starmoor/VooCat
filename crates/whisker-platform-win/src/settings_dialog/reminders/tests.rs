@@ -126,3 +126,74 @@ fn validate_new_reminder_checks_interval_and_window() {
         assert!(err.contains("09:00-18:00"), "非法时段 {bad} 应返回格式提示");
     }
 }
+
+#[test]
+fn mode_switch_ignores_stale_fields_and_recovers_after_clear_refill() {
+    use super::super::controls::{rem_at_frame, visible_input_frame};
+    use super::super::{ID_REM_AT, ID_REM_DAYS, ID_REM_EVERY, ID_REM_WINDOW};
+
+    let now_ms = 10 * 3600 * 1000;
+
+    // 1. 连续切换 周期 -> 每天定点 -> 单次定点 -> 周期 时，各模式可见控件与时间框宽度互不串扰。
+    assert!(visible_input_frame(ID_REM_EVERY, REM_MODE_INTERVAL));
+    assert!(visible_input_frame(ID_REM_WINDOW, REM_MODE_INTERVAL));
+    assert!(!visible_input_frame(ID_REM_AT, REM_MODE_INTERVAL));
+    assert!(!visible_input_frame(ID_REM_DAYS, REM_MODE_INTERVAL));
+
+    assert!(visible_input_frame(ID_REM_AT, REM_MODE_DAILY));
+    assert!(visible_input_frame(ID_REM_DAYS, REM_MODE_DAILY));
+    assert!(!visible_input_frame(ID_REM_EVERY, REM_MODE_DAILY));
+    assert!(rem_at_frame(REM_MODE_DAILY).w < rem_at_frame(REM_MODE_ONCE).w);
+
+    assert!(visible_input_frame(ID_REM_AT, REM_MODE_ONCE));
+    assert!(!visible_input_frame(ID_REM_DAYS, REM_MODE_ONCE));
+
+    // 2. 切模式时残留的跨模式字段不会污染结果；先非法失败再清空重填可正常通过。
+    assert!(
+        validate_new_reminder(REM_MODE_DAILY, "站会", "bad", "bad-day", "0", "bad", 0, 0).is_err()
+    );
+    let daily = validate_new_reminder(
+        REM_MODE_DAILY,
+        "站会",
+        "09:30",
+        "1,3,5",
+        "invalid-every",
+        "invalid-window",
+        0,
+        0,
+    )
+    .expect("每天模式应忽略周期模式残留字段");
+    assert_eq!(daily.from.as_deref(), Some("daily:09:30"));
+    assert_eq!(daily.weekdays, Some(vec![1, 3, 5]));
+
+    let once = validate_new_reminder(
+        REM_MODE_ONCE,
+        "交报告",
+        "45m",
+        "bad-day",
+        "0",
+        "bad-window",
+        now_ms,
+        0,
+    )
+    .expect("单次模式应忽略星期与周期残留字段");
+    assert_eq!(once.from.as_deref(), Some("once:10:45"));
+    assert_eq!(once.weekdays, None);
+
+    let interval = validate_new_reminder(
+        REM_MODE_INTERVAL,
+        "活动颈椎",
+        "bad-at",
+        "bad-day",
+        "60",
+        "",
+        now_ms,
+        0,
+    )
+    .expect("切回周期并清空时段后应忽略定点残留字段");
+    assert_eq!(interval.every_minutes, 60);
+    assert_eq!(
+        (interval.from, interval.to, interval.weekdays),
+        (None, None, None)
+    );
+}
