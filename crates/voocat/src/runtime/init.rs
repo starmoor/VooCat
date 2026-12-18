@@ -279,7 +279,7 @@ pub(super) fn bootstrap(opts: RunOptions) -> io::Result<Boot> {
         pending_onboard_models_id: None,
         next_onboard_models_id: 1,
         onboard_models: whisker_platform::onboard::OnboardModelsState::default(),
-        active_reminder_id: None,
+        active_reminder: None,
         pending_reminders: VecDeque::new(),
         last_onboard_ui: whisker_platform::onboard::OnboardUiMode::Hidden,
     };

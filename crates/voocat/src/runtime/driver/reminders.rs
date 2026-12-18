@@ -2,7 +2,10 @@
 
 use std::thread;
 
-use whisker_core::time::local_parts;
+use whisker_core::{
+    behavior::SpeechKind,
+    time::{MonoMs, local_parts},
+};
 
 use super::*;
 use crate::commands::control::{ReloadStatus, notify_reload};
@@ -14,87 +17,147 @@ pub(in crate::runtime) struct PendingReminder {
     pub id: String,
     pub text: String,
     pub ms: u64,
+    pub fired_persisted: bool,
 }
 
 impl App {
-    /// 展示提醒或排队：若当前无活跃提醒且未被隐私/开箱/离场拦截，立即挂常驻确认气泡；否则入队。
+    /// 当前气泡是否处于 `AckRequired` 常驻确认档位。
+    pub(super) fn has_ack_required_bubble(&self, now: MonoMs) -> bool {
+        matches!(
+            self.world.speech_bubble(now),
+            Some((_, SpeechKind::AckRequired))
+        )
+    }
+
+    /// 当某条提醒本次不展示时，若 `World` 侧已误挂它的气泡，恢复活跃提醒或清理。
+    pub(super) fn restore_or_clear_misshown_reminder(&mut self, id: &str, now: MonoMs) {
+        if self.active_reminder.as_ref().is_some_and(|r| r.id == id)
+            || self.world.bubble_reminder_id(now) != Some(id)
+        {
+            return;
+        }
+        if let Some(active) = self.active_reminder.as_ref() {
+            self.world
+                .say_reminder(active.id.clone(), active.text.clone(), now);
+        } else {
+            self.world.dismiss_bubble();
+        }
+    }
+
+    /// 实际挂出一条提醒气泡，并在首次展示时落盘一次触发基线（暂存恢复不重复写）。
+    fn show_pending_reminder(&mut self, mut item: PendingReminder, now: MonoMs) {
+        if !item.fired_persisted {
+            self.persist_reminder_fired(&item.id);
+            item.fired_persisted = true;
+        }
+        self.world
+            .say_reminder(item.id.clone(), item.text.clone(), now);
+        self.active_reminder = Some(item);
+    }
+
+    /// 展示提醒或排队：若当前无活跃提醒、无其他 `AckRequired` 且未被门控拦截，立即挂常驻确认气泡；否则入队。
     pub(in crate::runtime) fn queue_or_show_reminder(
         &mut self,
         id: String,
         text: String,
         ms: u64,
     ) -> bool {
-        if self.active_reminder_id.as_deref() == Some(id.as_str())
-            || self.pending_reminders.iter().any(|p| p.id == id)
-        {
+        let now = self.clock.mono();
+        if self.active_reminder.as_ref().is_some_and(|r| r.id == id) {
             return false;
         }
-        if self.quick_chat_blocked() || self.active_reminder_id.is_some() {
+        if self.pending_reminders.iter().any(|p| p.id == id) {
+            self.restore_or_clear_misshown_reminder(&id, now);
+            return false;
+        }
+        let has_other_ack = self.has_ack_required_bubble(now)
+            && self.world.bubble_reminder_id(now) != Some(id.as_str());
+        if self.quick_chat_blocked() || self.active_reminder.is_some() || has_other_ack {
             self.pending_reminders.push_back(PendingReminder {
+                id: id.clone(),
+                text,
+                ms: ms.max(5000),
+                fired_persisted: false,
+            });
+            self.restore_or_clear_misshown_reminder(&id, now);
+            return false;
+        }
+        self.show_pending_reminder(
+            PendingReminder {
                 id,
                 text,
                 ms: ms.max(5000),
-            });
-            return false;
-        }
-        self.active_reminder_id = Some(id.clone());
-        self.world.say_reminder(id, text, self.clock.mono());
+                fired_persisted: false,
+            },
+            now,
+        );
         true
     }
 
-    /// 收到 `Event::BubbleAck` 后收口活跃提醒：仅处理绑定提醒 ID 的气泡，避免误伤番茄钟等确认气泡。
-    pub(in crate::runtime) fn on_bubble_ack(&mut self) {
-        let Some(id) = self.active_reminder_id.take() else {
+    /// 收到 `Event::BubbleAck` 后收口活跃提醒：仅当被关掉的气泡 `reminder_id` 匹配活跃提醒时才消费落盘。
+    pub(in crate::runtime) fn on_bubble_ack(&mut self, acked_id: Option<&str>) {
+        let matched = acked_id.is_some_and(|id| {
+            self.active_reminder
+                .as_ref()
+                .is_some_and(|active| active.id == id)
+        });
+        if matched {
+            if let Some(active) = self.active_reminder.take() {
+                let id = active.id;
+                let unix = self.clock.unix();
+                let day = local_parts(unix, self.local_offset(self.clock.mono())).0;
+                self.world.ack_reminder(&id, unix, day);
+                if let Some(worker) = self.worker.as_ref() {
+                    if !worker.ack_reminder(self.reminders_path.clone(), id.clone(), unix.0, day) {
+                        self.logger
+                            .warn("reminder", &format!("后台线程不在，提醒 {id} 确认未落盘"));
+                    }
+                } else {
+                    self.logger
+                        .warn("reminder", &format!("无后台线程，提醒 {id} 确认未落盘"));
+                }
+            }
+            self.maybe_restore_pending_reminder();
             return;
-        };
-        let unix = self.clock.unix();
-        let day = local_parts(unix, self.local_offset(self.clock.mono())).0;
-        self.world.ack_reminder(&id, unix, day);
-        if let Some(worker) = self.worker.as_ref() {
-            if !worker.ack_reminder(self.reminders_path.clone(), id.clone(), unix.0, day) {
-                self.logger
-                    .warn("reminder", &format!("后台线程不在，提醒 {id} 确认未落盘"));
+        }
+        // 非匹配确认（如番茄钟等非提醒 AckRequired）：保留 active_reminder；若气泡已空则立即补挂回。
+        let now = self.clock.mono();
+        if let Some(active) = self.active_reminder.as_ref() {
+            if !self.quick_chat_blocked() && self.world.speech(now).is_none() {
+                self.world
+                    .say_reminder(active.id.clone(), active.text.clone(), now);
             }
         } else {
-            self.logger
-                .warn("reminder", &format!("无后台线程，提醒 {id} 确认未落盘"));
+            self.maybe_restore_pending_reminder();
         }
-        self.maybe_restore_pending_reminder();
     }
 
-    /// 把当前未确认的提醒气泡暂存回队首，避免被快捷聊天或隐私遮罩顶掉后丢失。
+    /// 把当前未确认的提醒气泡暂存回队首，直接使用缓存文案，仅在当前气泡确属该提醒时才收起。
     pub(in crate::runtime) fn park_active_reminder(&mut self) {
-        let Some(id) = self.active_reminder_id.take() else {
+        let Some(active) = self.active_reminder.take() else {
             return;
         };
         let now = self.clock.mono();
-        let text = self
-            .world
-            .speech(now)
-            .map(str::to_string)
-            .unwrap_or_default();
-        if !text.is_empty() && !self.pending_reminders.iter().any(|p| p.id == id) {
-            self.pending_reminders.push_front(PendingReminder {
-                id,
-                text,
-                ms: 10_000,
-            });
+        let id = active.id.clone();
+        if !active.text.is_empty() && !self.pending_reminders.iter().any(|p| p.id == id) {
+            self.pending_reminders.push_front(active);
         }
-        self.world.dismiss_bubble();
+        if self.world.bubble_reminder_id(now) == Some(id.as_str()) {
+            self.world.dismiss_bubble();
+        }
     }
 
     /// 当门控解除、无活跃提醒且气泡为空时，自动恢复队首挂起的提醒。
     pub(in crate::runtime) fn maybe_restore_pending_reminder(&mut self) {
+        let now = self.clock.mono();
         if self.quick_chat_blocked()
-            || self.active_reminder_id.is_some()
-            || self.world.speech(self.clock.mono()).is_some()
+            || self.active_reminder.is_some()
+            || self.world.speech(now).is_some()
         {
             return;
         }
         if let Some(next) = self.pending_reminders.pop_front() {
-            self.active_reminder_id = Some(next.id.clone());
-            self.world
-                .say_reminder(next.id, next.text, self.clock.mono());
+            self.show_pending_reminder(next, now);
         }
     }
 

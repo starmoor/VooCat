@@ -64,7 +64,12 @@ impl World {
                 }
                 // 手动提醒的文字是主人写的，先照说。别的话内核不带，运行时拿着意图去问 mod 的 speech 钩子，
                 // 配了大模型时再由大模型接话。
-                if !say.text.is_empty() {
+                if !say.text.is_empty()
+                    && !matches!(
+                        self.speech_bubble(mono),
+                        Some((_, crate::behavior::SpeechKind::AckRequired))
+                    )
+                {
                     if let Reason::Reminder { id } = &say.reason {
                         self.say_reminder(id.clone(), say.text.clone(), mono);
                     } else {

@@ -29,7 +29,11 @@ impl App {
             && let Some(text) = preview
             && !self.quick_chat_blocked()
         {
-            self.world.say(text, self.clock.mono(), 6000);
+            let now = self.clock.mono();
+            self.park_active_reminder();
+            if !self.has_ack_required_bubble(now) {
+                self.world.say(text, now, 6000);
+            }
         }
         if chat_done {
             let (busy, hint) = self.quick_chat_status();
@@ -180,10 +184,7 @@ impl App {
                     return;
                 }
                 let rule_line = fit_speech(fallback.trim());
-                if matches!(
-                    self.world.speech_bubble(now),
-                    Some((_, whisker_core::behavior::SpeechKind::AckRequired))
-                ) {
+                if self.active_reminder.is_some() || self.has_ack_required_bubble(now) {
                     self.logger
                         .info("llm", "当前是常驻确认气泡，跳过大模型失败提示覆盖");
                     return;
@@ -207,19 +208,11 @@ impl App {
                 if self.quick_chat_blocked() {
                     return;
                 }
-                if matches!(
-                    self.world.speech_bubble(now),
-                    Some((_, whisker_core::behavior::SpeechKind::AckRequired))
-                ) {
-                    self.park_active_reminder();
-                    if matches!(
-                        self.world.speech_bubble(now),
-                        Some((_, whisker_core::behavior::SpeechKind::AckRequired))
-                    ) {
-                        self.logger
-                            .info("llm", "当前是非提醒常驻确认气泡，聊天失败不覆盖");
-                        return;
-                    }
+                self.park_active_reminder();
+                if self.has_ack_required_bubble(now) {
+                    self.logger
+                        .info("llm", "当前是非提醒常驻确认气泡，聊天失败不覆盖");
+                    return;
                 }
                 let line = self.llm_fail.on_chat_failure(kind, now);
                 self.world
@@ -294,11 +287,22 @@ impl App {
                 ..
             } => {
                 // 提醒改写晚到时，若用户已经点掉确认或切到其他气泡，严禁重新挂起旧提醒。
-                if let whisker_core::mind::Reason::Reminder { id } = &reason
-                    && self.active_reminder_id.as_deref() != Some(id.as_str())
-                {
+                if let whisker_core::mind::Reason::Reminder { id } = &reason {
+                    if self.active_reminder.as_ref().map(|r| r.id.as_str()) != Some(id.as_str()) {
+                        self.logger
+                            .info("llm", "提醒已确认或被挂起，丢弃晚到的大模型改写");
+                        return;
+                    }
+                    if self.has_ack_required_bubble(now)
+                        && self.world.bubble_reminder_id(now) != Some(id.as_str())
+                    {
+                        self.logger
+                            .info("llm", "当前是其他常驻确认气泡，跳过提醒改写覆盖");
+                        return;
+                    }
+                } else if self.active_reminder.is_some() || self.has_ack_required_bubble(now) {
                     self.logger
-                        .info("llm", "提醒已确认或被挂起，丢弃晚到的大模型改写");
+                        .info("llm", "当前存在活跃提醒或常驻确认气泡，跳过非提醒改写");
                     return;
                 }
                 let rule_line = fit_speech(fallback.trim());
@@ -330,6 +334,11 @@ impl App {
                     (None, true) => return,
                 };
                 if let whisker_core::mind::Reason::Reminder { id } = reason {
+                    if let Some(active) = self.active_reminder.as_mut()
+                        && active.id == id
+                    {
+                        active.text = spoken.clone();
+                    }
                     self.world.say_reminder(id, spoken, now);
                 } else {
                     // 规则版的短话只有三秒，模型换的说法更长，又隔了几秒才到，至少给人五秒读完。

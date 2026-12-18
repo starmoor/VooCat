@@ -237,6 +237,13 @@ impl App {
     pub(super) fn feed(&mut self, events: Vec<Event>) -> io::Result<()> {
         for event in events {
             let is_ack = matches!(event, Event::BubbleAck);
+            let acked_id = is_ack
+                .then(|| {
+                    self.world
+                        .bubble_reminder_id(self.clock.mono())
+                        .map(str::to_string)
+                })
+                .flatten();
             if matches!(event, Event::PasswordFocus { focused: true, .. }) {
                 self.park_active_reminder();
             }
@@ -244,7 +251,7 @@ impl App {
                 self.execute(effect)?;
             }
             if is_ack {
-                self.on_bubble_ack();
+                self.on_bubble_ack(acked_id.as_deref());
             }
         }
         Ok(())

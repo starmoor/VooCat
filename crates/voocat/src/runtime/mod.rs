@@ -250,8 +250,8 @@ struct App {
     next_onboard_models_id: u64,
     /// 首次开箱第四幕模型列表的当前状态快照。
     onboard_models: whisker_platform::onboard::OnboardModelsState,
-    /// 当前正展示中的常驻提醒 ID（仅在未确认前持有）。
-    active_reminder_id: Option<String>,
+    /// 当前正展示中的常驻提醒（仅在未确认前持有，保存最新改写文案与是否已落盘触发基线）。
+    active_reminder: Option<driver::PendingReminder>,
     /// 被当前活跃提醒、快捷聊天或隐私遮罩临时挂起的待展示提醒队列。
     pending_reminders: VecDeque<driver::PendingReminder>,
     /// 上一次同步给平台层开箱输入窗的模式，避免每帧重复刷 Win32 控件。

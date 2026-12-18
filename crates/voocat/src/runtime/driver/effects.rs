@@ -89,39 +89,39 @@ impl App {
                     }
                     return Ok(());
                 }
-                if self.world.cover_phase() != CoverPhase::Off
+                if let whisker_core::mind::Reason::Reminder { id } = &reason {
+                    if self.world.is_departing() || self.exit_code.is_some() {
+                        self.restore_or_clear_misshown_reminder(id, self.clock.mono());
+                        return Ok(());
+                    }
+                    if !self.queue_or_show_reminder(id.clone(), text.clone(), ms) {
+                        return Ok(());
+                    }
+                } else if self.world.cover_phase() != CoverPhase::Off
                     || self.world.perception().password_focus
                     || self.world.is_onboarding()
                     || self.world.is_departing()
                 {
                     return Ok(());
                 }
-                if let whisker_core::mind::Reason::Reminder { id } = &reason {
-                    self.persist_reminder_fired(id);
-                    let shown = self.queue_or_show_reminder(id.clone(), text.clone(), ms);
-                    if !shown {
-                        return Ok(());
-                    }
-                }
-                let kind = if matches!(reason, whisker_core::mind::Reason::Reminder { .. }) {
-                    whisker_core::behavior::SpeechKind::AckRequired
-                } else {
-                    whisker_core::behavior::SpeechKind::Passive
-                };
                 // 规则版的话已生效：先问 mod 改写（至少挂 5 秒），再交给大模型润色。
                 let text = match self.mod_speech(&reason, &text) {
                     Some(rewritten) => {
+                        let now = self.clock.mono();
                         if let whisker_core::mind::Reason::Reminder { id } = &reason {
-                            self.world.say_reminder(
-                                id.clone(),
-                                rewritten.clone(),
-                                self.clock.mono(),
-                            );
-                        } else {
+                            if let Some(active) = self.active_reminder.as_mut()
+                                && active.id == *id
+                            {
+                                active.text = rewritten.clone();
+                            }
+                            self.world.say_reminder(id.clone(), rewritten.clone(), now);
+                        } else if self.active_reminder.is_none()
+                            && !self.has_ack_required_bubble(now)
+                        {
                             self.world.say_with_kind(
                                 rewritten.clone(),
-                                kind,
-                                self.clock.mono(),
+                                whisker_core::behavior::SpeechKind::Passive,
+                                now,
                                 ms.max(MOD_REWRITE_MIN_MS),
                             );
                         }
