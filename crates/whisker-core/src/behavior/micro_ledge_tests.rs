@@ -1,5 +1,5 @@
 //! 窗边低头观察/测距微动作（`MicroId::LedgeDangle`）与发呆歪头（`HeadTilt`）门控、边距换算与姿态有限性测试。
-//! 子模块导航：慢眨眼与轻甩单爪回归见 `micro_ledge_tests/detail.rs`，背毛轻颤与揣手收爪回归见 `micro_ledge_tests/id39.rs`，探嗅张须回归见 `micro_ledge_tests/whisker.rs`，看鸟咔哒回归见 `micro_ledge_tests/chirp.rs`，蹭颊回归见 `micro_ledge_tests/cheek_rub.rs`，尾尖轻勾回归见 `micro_ledge_tests/tail_tip_flick.rs`，听声转耳回归见 `micro_ledge_tests/ear_swivel.rs`，换爪重垫回归见 `micro_ledge_tests/paw_tuck_shift.rs`，抬头舒颈回归见 `micro_ledge_tests/chin_stretch.rs`，轻耸鼻尖回归见 `micro_ledge_tests/nose_twitch.rs`，轻舒肩胛回归见 `micro_ledge_tests/shoulder_roll.rs`。
+//! 子模块导航：慢眨眼与轻甩单爪回归见 `micro_ledge_tests/detail.rs`，背毛轻颤与揣手收爪回归见 `micro_ledge_tests/id39.rs`，探嗅张须回归见 `micro_ledge_tests/whisker.rs`，看鸟咔哒回归见 `micro_ledge_tests/chirp.rs`，蹭颊回归见 `micro_ledge_tests/cheek_rub.rs`，尾尖轻勾回归见 `micro_ledge_tests/tail_tip_flick.rs`，听声转耳回归见 `micro_ledge_tests/ear_swivel.rs`，换爪重垫回归见 `micro_ledge_tests/paw_tuck_shift.rs`，抬头舒颈回归见 `micro_ledge_tests/chin_stretch.rs`，轻耸鼻尖回归见 `micro_ledge_tests/nose_twitch.rs`，轻舒肩胛回归见 `micro_ledge_tests/shoulder_roll.rs`，窗缘姿态与发呆歪头回归见 `micro_ledge_tests/head_tilt.rs`。
 
 use crate::{
     apps::Category,
@@ -26,6 +26,7 @@ mod chin_stretch;
 mod chirp;
 mod detail;
 mod ear_swivel;
+mod head_tilt;
 mod id39;
 mod nose_twitch;
 mod paw_tuck_shift;
@@ -197,94 +198,4 @@ fn is_near_window_ledge_checks_work_floor_and_scaled_margin() {
     let mid_ctx = make_ctx(&perception, &terrain, work, mid, scale, Some(plat.id));
     assert!(!is_near_window_ledge(&mid_ctx, true));
     assert!(!is_near_window_ledge(&mid_ctx, false));
-}
-
-#[test]
-fn ledge_dangle_poses_modify_pose_and_stay_finite() {
-    let mut runner = MicroRunner::new(1);
-    for variant in 0..3 {
-        let base = Pose::default();
-        let mut pose = base;
-        let active = ActiveMicro {
-            id: MicroId::LedgeDangle,
-            elapsed_ms: 500,
-            variant,
-        };
-        apply_micro(active, &mut pose);
-        assert!(pose.head_dx > base.head_dx && pose.head_dy > base.head_dy);
-        assert!(pose.body_tilt > base.body_tilt && pose.head_dip == base.head_dip);
-        assert!(pose.head_tilt.is_finite() && pose.tail_wag.is_finite());
-        assert_eq!(pose.gaze_y, base.gaze_y, "视线应统一走 gaze_override");
-        runner.detail_slot = Some(active);
-        assert!(matches!(
-            runner.gaze_override(false, 0.0),
-            Some(crate::gaze::GazeOverride::Fixed(_, y)) if y > 0.5
-        ));
-    }
-    // 变体 1 上下点头测距应在中段产生明显的垂直起伏。
-    let sample_dy = |elapsed_ms| {
-        let mut p = Pose::default();
-        apply_micro(
-            ActiveMicro {
-                id: MicroId::LedgeDangle,
-                elapsed_ms,
-                variant: 1,
-            },
-            &mut p,
-        );
-        p.head_dy
-    };
-    assert!((sample_dy(560) - sample_dy(840)).abs() > 2.5);
-}
-
-#[test]
-fn head_tilt_fires_away_from_ledge_and_stays_finite() {
-    assert_eq!(MicroId::parse("head_tilt"), Some(MicroId::HeadTilt));
-    let mut runner = MicroRunner::new(19);
-    let mut cds = CooldownBook::new();
-    let p = Personality::default();
-    let n = Needs::default();
-    let mut fires = 0;
-    let mut now = 0;
-    while now < 60_000 {
-        now += 100;
-        let ctx = MicroContext {
-            host: Behavior::Idle,
-            host_elapsed_ms: now + 5_000,
-            now: MonoMs(now),
-            dt_ms: 100,
-            policy: AmbientPolicy::Normal,
-            personality: &p,
-            needs: &n,
-
-            age_months: 12.0,
-            activity: 0.0,
-            recent_pet_60s: false,
-            near_window_ledge: false,
-            affect: crate::affect::Affect::default(),
-        };
-        let tick = runner.tick(&ctx, &mut cds);
-        assert_ne!(tick.triggered_detail, Some(MicroId::LedgeDangle));
-        if tick.triggered_detail == Some(MicroId::HeadTilt) {
-            fires += 1;
-        }
-    }
-    assert!(fires >= 1, "离开窗缘后发呆歪头微动作应能正常触发");
-    for variant in 0..3 {
-        let base = Pose::default();
-        let mut pose = base;
-        apply_micro(
-            ActiveMicro {
-                id: MicroId::HeadTilt,
-                elapsed_ms: 480,
-                variant,
-            },
-            &mut pose,
-        );
-        assert!(pose.head_tilt.is_finite() && pose.tail_wag.is_finite());
-        assert!(
-            (pose.head_tilt - base.head_tilt).abs() > 0.5
-                || (pose.tail_wag - base.tail_wag).abs() > 0.5
-        );
-    }
 }
