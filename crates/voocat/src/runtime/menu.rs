@@ -33,8 +33,10 @@ pub(super) enum ContextAction {
     DailyReview,
     ToggleLaser,
     TogglePeekBox,
+    ToggleYarnBall,
     FeedFish,
     FeedTube,
+    StickyNotes,
     PetProfile,
     QuickChat,
     WalkLeft,
@@ -54,12 +56,13 @@ pub(super) fn check_label(checked: bool, label: &str) -> String {
     }
 }
 
-/// 按当前设置、番茄钟实时状态、激光红点与钻纸箱开关组装右键菜单文案与动作映射；`None` 对应 `"-"` 分隔线或纯状态展示项。
+/// 按当前设置、番茄钟实时状态、激光红点、钻纸箱与毛线球开关组装右键菜单文案与动作映射；`None` 对应 `"-"` 分隔线或纯状态展示项。
 pub(super) fn build_context_menu(
     settings: &AppSettings,
     pomodoro: &PomodoroStatus,
     laser_active: bool,
     peek_box_active: bool,
+    yarn_active: bool,
 ) -> Vec<(String, Option<ContextAction>)> {
     let mut items = vec![
         (
@@ -78,6 +81,7 @@ pub(super) fn build_context_menu(
         pomodoro,
         laser_active,
         peek_box_active,
+        yarn_active,
     );
     items.extend([
         ("-".to_string(), None),
@@ -126,7 +130,7 @@ pub(super) fn next_wander(cur: WanderFrequency) -> WanderFrequency {
 #[cfg(test)]
 pub(super) fn index_of(action: ContextAction) -> usize {
     let idle = whisker_core::pomodoro::Pomodoro::default().status(MonoMs(0));
-    build_context_menu(&AppSettings::default(), &idle, false, false)
+    build_context_menu(&AppSettings::default(), &idle, false, false, false)
         .iter()
         .position(|(_, act)| *act == Some(action))
         .expect("菜单项必须存在")
@@ -141,6 +145,7 @@ impl App {
             &pomodoro,
             self.world.laser_active(),
             self.world.peek_box_active(),
+            self.world.yarn_visual_state().is_some(),
         );
         let labels: Vec<&str> = entries.iter().map(|(text, _)| text.as_str()).collect();
         let opened = std::time::Instant::now();
@@ -179,8 +184,10 @@ impl App {
             | ContextAction::DailyReview
             | ContextAction::ToggleLaser
             | ContextAction::TogglePeekBox
+            | ContextAction::ToggleYarnBall
             | ContextAction::FeedFish
             | ContextAction::FeedTube
+            | ContextAction::StickyNotes
             | ContextAction::PetProfile => unreachable!(),
             ContextAction::ToggleDnd => {
                 let _ = self.refresh_windows_for_menu(now);

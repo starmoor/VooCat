@@ -23,6 +23,7 @@ mod platform;
 mod security;
 mod session;
 mod settings_dialog;
+pub mod sticky_notes_window;
 mod timezone;
 mod tray;
 mod ui;
