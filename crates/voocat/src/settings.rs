@@ -77,6 +77,100 @@ mod shadow_style_serde {
     }
 }
 
+/// 伴随白噪音持久化配置模式：`off | purr | rain | sunbeam | auto`。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum AmbientSoundSetting {
+    #[default]
+    Off,
+    Purr,
+    Rain,
+    Sunbeam,
+    Auto,
+}
+
+impl AmbientSoundSetting {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Purr => "purr",
+            Self::Rain => "rain",
+            Self::Sunbeam => "sunbeam",
+            Self::Auto => "auto",
+        }
+    }
+
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim() {
+            "off" => Some(Self::Off),
+            "purr" => Some(Self::Purr),
+            "rain" => Some(Self::Rain),
+            "sunbeam" => Some(Self::Sunbeam),
+            "auto" => Some(Self::Auto),
+            _ => None,
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Off => "关",
+            Self::Purr => "呼噜",
+            Self::Rain => "细雨",
+            Self::Sunbeam => "暖阳",
+            Self::Auto => "随天气",
+        }
+    }
+
+    pub const fn next(self) -> Self {
+        match self {
+            Self::Off => Self::Purr,
+            Self::Purr => Self::Rain,
+            Self::Rain => Self::Sunbeam,
+            Self::Sunbeam => Self::Auto,
+            Self::Auto => Self::Off,
+        }
+    }
+
+    /// 按当前桌面微天气解析实际应合成的伴随环境音类型。
+    pub const fn resolve_kind(
+        self,
+        weather: whisker_core::event::WeatherKind,
+    ) -> whisker_platform::sound::AmbientSoundKind {
+        use whisker_core::event::WeatherKind;
+        use whisker_platform::sound::AmbientSoundKind;
+        match self {
+            Self::Off => AmbientSoundKind::Off,
+            Self::Purr => AmbientSoundKind::Purr,
+            Self::Rain => AmbientSoundKind::Rain,
+            Self::Sunbeam => AmbientSoundKind::Sunbeam,
+            Self::Auto => match weather {
+                WeatherKind::Clear => AmbientSoundKind::Off,
+                WeatherKind::Sunbeam => AmbientSoundKind::Sunbeam,
+                WeatherKind::Rain => AmbientSoundKind::Rain,
+                WeatherKind::Snow | WeatherKind::Leaves => AmbientSoundKind::Purr,
+            },
+        }
+    }
+}
+
+mod ambient_sound_serde {
+    use serde::{Deserialize, Deserializer, Serializer, de::Error as _};
+
+    use super::AmbientSoundSetting;
+
+    pub fn serialize<S: Serializer>(v: &AmbientSoundSetting, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(v.as_str())
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<AmbientSoundSetting, D::Error> {
+        let raw = String::deserialize(d)?;
+        AmbientSoundSetting::parse(&raw).ok_or_else(|| {
+            D::Error::custom(format!(
+                "ambient_sound 只认 off|purr|rain|sunbeam|auto：{raw}"
+            ))
+        })
+    }
+}
+
 /// 将设置层的 `ShadowStyleSetting` 映射到渲染层的 `ShadowStyle`。
 pub const fn shadow_style_to_render(
     style: ShadowStyleSetting,
@@ -167,6 +261,9 @@ pub struct AppSettings {
     /// 对话性格倾向：话痨度（0..=100，默认 50）。
     #[serde(default = "default_personality_chattiness")]
     pub personality_chattiness: u8,
+    /// 伴随白噪音模式：off | purr | rain | sunbeam | auto（默认 off）。
+    #[serde(default, with = "ambient_sound_serde")]
+    pub ambient_sound: AmbientSoundSetting,
 }
 
 impl Default for AppSettings {
@@ -184,6 +281,7 @@ impl Default for AppSettings {
             personality_clinginess: DEFAULT_PERSONALITY_CLINGINESS,
             personality_tsundere: DEFAULT_PERSONALITY_TSUNDERE,
             personality_chattiness: DEFAULT_PERSONALITY_CHATTINESS,
+            ambient_sound: AmbientSoundSetting::Off,
         }
     }
 }

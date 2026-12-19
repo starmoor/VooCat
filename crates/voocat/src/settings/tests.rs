@@ -122,12 +122,13 @@ fn settings_round_trip_and_validation() {
         personality_clinginess: 78,
         personality_tsundere: 15,
         personality_chattiness: 88,
+        ambient_sound: AmbientSoundSetting::Rain,
     };
     assert_eq!(updated.effective_volume(), 0);
     save(&dirs, &updated).unwrap();
     assert_eq!(load(&dirs).unwrap(), updated);
 
-    // 旧版 settings.toml 缺少新字段时应兼容默认值（含番茄钟 25/5 与性格倾向 50/30/50）。
+    // 旧版 settings.toml 缺少新字段时应兼容默认值（含番茄钟 25/5、性格倾向 50/30/50 与伴随音 off）。
     std::fs::write(path(&dirs), "volume = 50\nmuted = false\n").unwrap();
     let legacy = load(&dirs).unwrap();
     assert_eq!(legacy.wander, WanderFrequency::Rare);
@@ -139,6 +140,7 @@ fn settings_round_trip_and_validation() {
     assert_eq!(legacy.personality_clinginess, 50);
     assert_eq!(legacy.personality_tsundere, 30);
     assert_eq!(legacy.personality_chattiness, 50);
+    assert_eq!(legacy.ambient_sound, AmbientSoundSetting::Off);
 
     // 超界番茄钟时长与性格倾向数值在读盘与落盘时均安全钳制。
     std::fs::write(
@@ -171,10 +173,12 @@ fn settings_round_trip_and_validation() {
     assert_eq!(reloaded.personality_tsundere, 100);
     assert_eq!(reloaded.personality_chattiness, 100);
 
-    // 非法 wander / gaze_mode 值应报错。
+    // 非法 wander / gaze_mode / ambient_sound 值应报错。
     std::fs::write(path(&dirs), "wander = \"fast\"\n").unwrap();
     assert_eq!(load(&dirs).unwrap_err().kind(), io::ErrorKind::InvalidData);
     std::fs::write(path(&dirs), "gaze_mode = \"weird\"\n").unwrap();
+    assert_eq!(load(&dirs).unwrap_err().kind(), io::ErrorKind::InvalidData);
+    std::fs::write(path(&dirs), "ambient_sound = \"thunder\"\n").unwrap();
     assert_eq!(load(&dirs).unwrap_err().kind(), io::ErrorKind::InvalidData);
 
     let bad = AppSettings {

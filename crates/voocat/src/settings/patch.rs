@@ -77,6 +77,7 @@ pub(super) fn apply_patch_with_env(
             personality_clinginess: existing.personality_clinginess,
             personality_tsundere: existing.personality_tsundere,
             personality_chattiness: existing.personality_chattiness,
+            ambient_sound: existing.ambient_sound,
         },
         ..Default::default()
     };
