@@ -1,19 +1,19 @@
 //! bench：headless 性能剖析与 24 小时模拟稳定性压测。
 //! 不建窗口、不连网络，验证长时间推进无 panic、队列有界、姿态与数值有限，并测单帧渲染耗时。
-//! 子模块导航：24 小时虚拟长跑压测与不变量校验 `soak`。
+//! 子模块导航：24 小时虚拟长跑压测与不变量校验 `soak`，单帧渲染耗时基准 `render`。
 
-use std::{hint::black_box, io, time::Instant};
+use std::io;
 
 use serde_json::json;
-use whisker_core::pose::{BodyMode, Pose};
-use whisker_render::{cat::Look, scene, text::Font};
 
 use crate::{
     cli::{Opts, usage},
     commands::default_platform,
 };
 
+mod render;
 mod soak;
+pub use render::run_render_bench;
 pub use soak::run_soak;
 
 const DEFAULT_HOURS: u64 = 24;
@@ -22,8 +22,6 @@ const DEFAULT_FRAMES: usize = 120;
 const MAX_FRAMES: usize = 2000;
 const MIN_SCALE: f32 = 0.25;
 const MAX_BENCH_SCALE: f32 = 4.0;
-/// 渲染基准热身帧数，避免首帧字形/分配器冷启动扭曲 P95/Max。
-const WARMUP_FRAMES: usize = 2;
 
 /// 虚拟长跑压测结果。
 #[derive(Debug, Clone)]
@@ -170,103 +168,6 @@ pub fn run(opts: &Opts, json_out: bool) -> io::Result<i32> {
     }
 
     Ok(if ok { 0 } else { 1 })
-}
-
-/// 基准渲染一组代表性姿态与气泡，先热身再统计单帧耗时分布。
-pub fn run_render_bench(frames: usize, scale: f32) -> io::Result<RenderReport> {
-    let look = Look::orange();
-    let font = Font::load_system().ok();
-    let cases: [(Pose, Option<&str>); 5] = [
-        (Pose::default(), None),
-        (
-            Pose {
-                mode: BodyMode::Stand,
-                leg_dx: [6.0, -6.0, -5.0, 5.0],
-                leg_lift: [3.0, 0.0, 0.0, 3.0],
-                ..Pose::default()
-            },
-            None,
-        ),
-        (
-            Pose {
-                mode: BodyMode::Lie,
-                eye_open: 0.0,
-                ..Pose::default()
-            },
-            None,
-        ),
-        (
-            Pose {
-                mode: BodyMode::Sit,
-                cover_eyes: 1.0,
-                cover_peek: 0.0,
-                eye_open: 0.0,
-                ..Pose::default()
-            },
-            None,
-        ),
-        (
-            Pose {
-                mode: BodyMode::Sit,
-                ..Pose::default()
-            },
-            Some("喝口水吧，已经连续工作一会儿了！"),
-        ),
-    ];
-
-    for i in 0..WARMUP_FRAMES {
-        let (pose, speech) = &cases[i % cases.len()];
-        let speech = font.as_ref().and(*speech);
-        let warmed = scene::render(pose, &look, speech, font.as_ref(), scale)
-            .map_err(|e| io::Error::other(format!("bench 热身渲染失败：{e}")))?;
-        black_box(&warmed.frame.rgba);
-    }
-
-    let mut samples_ms = Vec::with_capacity(frames);
-    let mut width = 0;
-    let mut height = 0;
-    for i in 0..frames {
-        let (pose, speech) = &cases[i % cases.len()];
-        let speech = font.as_ref().and(*speech);
-        let t0 = Instant::now();
-        let rendered = scene::render(pose, &look, speech, font.as_ref(), scale)
-            .map_err(|e| io::Error::other(format!("bench 渲染失败：{e}")))?;
-        black_box(&rendered.frame.rgba);
-        let ms = t0.elapsed().as_secs_f64() * 1_000.0;
-        width = rendered.frame.width;
-        height = rendered.frame.height;
-        samples_ms.push(ms);
-    }
-    samples_ms.sort_by(|a, b| a.total_cmp(b));
-    let sum: f64 = samples_ms.iter().sum();
-    let avg_ms = if samples_ms.is_empty() {
-        0.0
-    } else {
-        sum / samples_ms.len() as f64
-    };
-    let p50_ms = percentile(&samples_ms, 0.50);
-    let p95_ms = percentile(&samples_ms, 0.95);
-    let max_ms = *samples_ms.last().unwrap_or(&0.0);
-
-    Ok(RenderReport {
-        frames,
-        scale,
-        width,
-        height,
-        font_loaded: font.is_some(),
-        avg_ms,
-        p50_ms,
-        p95_ms,
-        max_ms,
-    })
-}
-
-fn percentile(sorted: &[f64], p: f64) -> f64 {
-    if sorted.is_empty() {
-        return 0.0;
-    }
-    let idx = ((sorted.len() - 1) as f64 * p).round() as usize;
-    sorted[idx.min(sorted.len() - 1)]
 }
 
 fn round3(v: f64) -> f64 {
