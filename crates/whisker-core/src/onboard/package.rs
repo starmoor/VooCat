@@ -1,14 +1,14 @@
 //! 第一幕快递包裹子状态：空降落地、等待点击定时轻晃（15 秒超时自掀盖）与 `FALL_G` 重力窜出。
-//! 子模块导航：包裹渲染参数计算 `visual`。
+//! 子模块导航：窜出物理积分 `dart`，包裹渲染参数计算 `visual`。
 
 use crate::{
     geom::{Point, Rect},
     sound::SoundCue,
-    terrain::FALL_G,
 };
 
 use super::{PackageVisual, farthest_corner};
 
+mod dart;
 mod visual;
 
 /// 包裹下落与落地回弹时长，毫秒。
@@ -26,10 +26,6 @@ const PKG_CLICK_OPEN_MS: u64 = 380;
 const PKG_SELF_OPEN_MS: u64 = 560;
 /// 窜出落地缓冲时长，毫秒。
 const DART_LANDING_MS: u64 = 180;
-/// 窜出起跳竖直初速度（逻辑像素/秒，低平快弧线）与最大水平/下落速度。
-const DART_LAUNCH_VY: f32 = -520.0;
-const DART_MAX_VX: f32 = 1500.0;
-const MAX_FALL_VY: f32 = 1400.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(super) struct DartState {
@@ -163,9 +159,6 @@ impl PackageState {
         } else {
             1.0
         };
-        let min_x = area.x;
-        let max_x = area.right().saturating_sub(size.x).max(area.x);
-        let min_y = area.y;
         let floor_y = area.bottom().saturating_sub(size.y).max(area.y);
 
         match &mut self.phase {
@@ -206,61 +199,16 @@ impl PackageState {
                     PKG_CLICK_OPEN_MS
                 };
                 if *elapsed_ms >= dur {
-                    let target = farthest_corner(area, size, cursor);
-                    let vy0 = DART_LAUNCH_VY * s;
-                    let t_air = (2.0 * (-vy0) / (FALL_G * s)).max(0.25);
-                    let dx = (target.x - box_pos.x) as f32;
-                    let vx = (dx / t_air).clamp(-DART_MAX_VX * s, DART_MAX_VX * s);
-                    out.facing_left = Some(target.x < box_pos.x);
-                    out.sound = Some((SoundCue::Pounce, 0.82));
-                    self.phase = PackagePhase::Darting(DartState {
-                        x: box_pos.x as f32,
-                        y: floor_y as f32,
-                        vx,
-                        vy: vy0,
-                        floor_y,
-                        target_x: target.x,
-                        landing_ms: None,
-                        elapsed_ms: 0,
-                    });
+                    self.phase = PackagePhase::Darting(dart::launch_dart(
+                        box_pos, floor_y, cursor, area, size, s, &mut out,
+                    ));
                 }
             }
             PackagePhase::Darting(dart) => {
-                dart.elapsed_ms = dart.elapsed_ms.saturating_add(dt);
-                dart.floor_y = floor_y;
-                if let Some(ms) = dart.landing_ms.as_mut() {
-                    *ms = ms.saturating_add(dt);
-                    if *ms >= DART_LANDING_MS {
-                        out.enter_flee = true;
-                    }
+                dart::step_dart(dart, dt, area, size, s, &mut out);
+                if dart.landing_ms.is_some() {
                     return out;
                 }
-                let phys_dt = (dt as f32 / 1000.0).min(0.25);
-                dart.vy = (dart.vy + FALL_G * s * phys_dt).clamp(-MAX_FALL_VY * s, MAX_FALL_VY * s);
-                let next_x = (dart.x + dart.vx * phys_dt).clamp(min_x as f32, max_x as f32);
-                if (next_x <= min_x as f32 && dart.vx < 0.0)
-                    || (next_x >= max_x as f32 && dart.vx > 0.0)
-                {
-                    dart.vx = 0.0;
-                }
-                let mut next_y = dart.y + dart.vy * phys_dt;
-                if next_y < min_y as f32 {
-                    next_y = min_y as f32;
-                    if dart.vy < 0.0 {
-                        dart.vy = 0.0;
-                    }
-                }
-                dart.x = next_x;
-                if dart.vy >= 0.0 && next_y >= floor_y as f32 {
-                    dart.y = floor_y as f32;
-                    dart.vx = 0.0;
-                    dart.vy = 0.0;
-                    dart.landing_ms = Some(0);
-                    out.sound = Some((SoundCue::Land, 0.68));
-                } else {
-                    dart.y = next_y;
-                }
-                out.pos = Some(Point::new(dart.x.round() as i32, dart.y.round() as i32));
             }
         }
         if let Some(ms) = self.note_wiggle_ms.as_mut() {
