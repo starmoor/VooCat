@@ -66,11 +66,43 @@ pub struct WeatherOverlay {
     pub style: cat::WeatherFxStyle,
 }
 
+/// 整窗场景内叠加的地面「踩踩肉垫印」淡出微特效参数（绘制在猫身下层地面区，不遮挡猫脸与气泡）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PawprintsOverlay {
+    pub style: cat::PawprintsStyle,
+}
+
+/// 整窗场景内叠加的桌面「暖绒猫窝」分层渲染参数（后壁绘于猫身下层，前缘护边绘于猫身前层、气泡之下）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CozyNestOverlay {
+    pub style: cat::CozyNestStyle,
+}
+
 /// 整窗场景内叠加的环境互动微特效参数（晒太阳暖光斑位于猫身下层，猫抓板木屑动线位于猫身前层、气泡之下）。
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct ActivityOverlay {
     pub sunbath: Option<cat::SunbathGlowStyle>,
     pub scratch: Option<cat::ScratchSparksStyle>,
+}
+
+/// 扩展版环境互动叠加槽位（在 `ActivityOverlay` 基础上补齐地面肉垫印与双层暖绒猫窝，保持既有构造兼容）。
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ExtendedActivityOverlay {
+    pub sunbath: Option<cat::SunbathGlowStyle>,
+    pub scratch: Option<cat::ScratchSparksStyle>,
+    pub pawprints: Option<PawprintsOverlay>,
+    pub cozy_nest: Option<CozyNestOverlay>,
+}
+
+impl From<ActivityOverlay> for ExtendedActivityOverlay {
+    fn from(base: ActivityOverlay) -> Self {
+        Self {
+            sunbath: base.sunbath,
+            scratch: base.scratch,
+            pawprints: None,
+            cozy_nest: None,
+        }
+    }
 }
 
 /// 画好的整窗。
@@ -394,6 +426,42 @@ pub fn render_rig_with_all_overlays(
     weather: Option<WeatherOverlay>,
     activity: Option<ActivityOverlay>,
 ) -> io::Result<Scene> {
+    render_rig_with_extended_overlays(
+        rig,
+        look,
+        speech,
+        onboard,
+        font,
+        scale,
+        occluders,
+        shadow_style,
+        sprite,
+        laser,
+        ambient,
+        yarn,
+        weather,
+        activity.map(Into::into),
+    )
+}
+
+/// 按连续骨骼姿态画一整窗，支持扩展环境互动叠加（晒太阳光斑、地面肉垫印、前后双层暖绒猫窝与猫抓板木屑）。
+#[allow(clippy::too_many_arguments)]
+pub fn render_rig_with_extended_overlays(
+    rig: &RigPose,
+    look: &Look,
+    speech: Option<SpeechBubble<'_>>,
+    onboard: Option<&OnboardVisual>,
+    font: Option<&Font>,
+    scale: f32,
+    occluders: &[WindowOccluder],
+    shadow_style: ShadowStyle,
+    sprite: Option<SpriteOverlay<'_>>,
+    laser: Option<LaserOverlay>,
+    ambient: Option<AmbientOverlay>,
+    yarn: Option<YarnOverlay>,
+    weather: Option<WeatherOverlay>,
+    activity: Option<ExtendedActivityOverlay>,
+) -> io::Result<Scene> {
     let rig = cat::finite_rig(*rig);
     let rig = &rig;
     let (w, h) = (SCENE_SIZE.0 as u32, SCENE_SIZE.1 as u32);
@@ -403,6 +471,12 @@ pub fn render_rig_with_all_overlays(
     }
     if let Some(sunbath) = activity.and_then(|a| a.sunbath) {
         cat::draw_sunbath_glow(&mut cv, sunbath, (0.0, CAT_TOP));
+    }
+    if let Some(pawprints) = activity.and_then(|a| a.pawprints) {
+        cat::draw_pawprints(&mut cv, pawprints.style, (0.0, CAT_TOP));
+    }
+    if let Some(nest) = activity.and_then(|a| a.cozy_nest) {
+        cat::draw_cozy_nest_back(&mut cv, nest.style, (0.0, CAT_TOP));
     }
 
     let show_cat = onboard.is_none_or(|ob| ob.show_cat);
@@ -414,6 +488,9 @@ pub fn render_rig_with_all_overlays(
 
     if let Some(ob) = onboard {
         stage_prop::draw_onboard_layer(&mut cv, look, rig, ob, font, PropLayer::InFrontOfCat);
+    }
+    if let Some(nest) = activity.and_then(|a| a.cozy_nest) {
+        cat::draw_cozy_nest_front(&mut cv, nest.style, (0.0, CAT_TOP));
     }
 
     // 前景可拨动滚动毛线球叠加层（带安全区裁剪与防 NaN 守卫，绝不侵入气泡区）
