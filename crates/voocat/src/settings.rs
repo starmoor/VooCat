@@ -1,6 +1,6 @@
 //! 应用设置持久化与设置面板变更应用：`<数据根>/config/settings.toml`。
 //! 管理音量、静音、漫步频率与窗顶地形开关，并在保存设置面板时统一协调大模型配置、提醒表、开机自启与实例动作。
-//! 子模块导航：面板快照与提醒补丁 `settings/view.rs`、配置补丁应用 `settings/patch.rs`、多实例管理 `settings/instances.rs`、Mod 列表与操作 `settings/mods.rs`、Token 用量映射 `settings/token_usage.rs`。
+//! 子模块导航：面板快照与提醒补丁 `settings/view.rs`、配置补丁应用 `settings/patch.rs`、多实例管理 `settings/instances.rs`、Mod 列表与操作 `settings/mods.rs`、下班与午休作息守护 `settings/off_work.rs`、Token 用量映射 `settings/token_usage.rs`。
 
 use std::io;
 
@@ -14,9 +14,12 @@ pub use whisker_platform::settings::ShadowStyleSetting;
 
 mod instances;
 pub mod mods;
+pub mod off_work;
 mod patch;
 pub mod token_usage;
 mod view;
+
+pub use off_work::{OffWorkGate, OffWorkGuard, normalize_hhmm};
 
 #[cfg(test)]
 use instances::load_instance_cat_name;
@@ -188,6 +191,49 @@ pub const DEFAULT_POMODORO_BREAK_MINS: u16 = 5;
 pub const DEFAULT_PERSONALITY_CLINGINESS: u8 = 50;
 pub const DEFAULT_PERSONALITY_TSUNDERE: u8 = 30;
 pub const DEFAULT_PERSONALITY_CHATTINESS: u8 = 50;
+/// 伴随白噪音音量默认百分比与安全范围（10..=100）。
+pub const DEFAULT_AMBIENT_VOLUME: u8 = 60;
+pub const MIN_AMBIENT_VOLUME: u8 = 10;
+pub const MAX_AMBIENT_VOLUME: u8 = 100;
+
+const fn default_ambient_volume() -> u8 {
+    DEFAULT_AMBIENT_VOLUME
+}
+
+/// 将伴随白噪音音量安全钳制到 `10..=100`。
+pub const fn clamp_ambient_volume(vol: u8) -> u8 {
+    if vol < MIN_AMBIENT_VOLUME {
+        MIN_AMBIENT_VOLUME
+    } else if vol > MAX_AMBIENT_VOLUME {
+        MAX_AMBIENT_VOLUME
+    } else {
+        vol
+    }
+}
+
+/// 将伴随白噪音音量映射为右键菜单轻档位标签（低 / 中 / 高）。
+pub const fn ambient_volume_preset_label(vol: u8) -> &'static str {
+    let v = clamp_ambient_volume(vol);
+    if v <= 45 {
+        "低"
+    } else if v <= 72 {
+        "中"
+    } else {
+        "高"
+    }
+}
+
+/// 按 `35% -> 60% -> 85% -> 35%` 顺序循环切换伴随白噪音音量档位。
+pub const fn next_ambient_volume_preset(vol: u8) -> u8 {
+    let v = clamp_ambient_volume(vol);
+    if v <= 45 {
+        60
+    } else if v <= 72 {
+        85
+    } else {
+        35
+    }
+}
 
 const fn default_pomodoro_focus_mins() -> u16 {
     DEFAULT_POMODORO_FOCUS_MINS
@@ -264,6 +310,15 @@ pub struct AppSettings {
     /// 伴随白噪音模式：off | purr | rain | sunbeam | auto（默认 off）。
     #[serde(default, with = "ambient_sound_serde")]
     pub ambient_sound: AmbientSoundSetting,
+    /// 伴随白噪音相对音量百分比（10..=100，默认 60）。
+    #[serde(default = "default_ambient_volume")]
+    pub ambient_volume: u8,
+    /// 是否在番茄钟专注期自动开启伴随白噪音、休息或结束时自动停播（默认 false）。
+    #[serde(default)]
+    pub ambient_follow_pomodoro: bool,
+    /// 下班或午休催收工目标时间（严格 `HH:MM`，合法 `00:00..=23:59`，默认 None）。
+    #[serde(default)]
+    pub off_work_hhmm: Option<String>,
 }
 
 impl Default for AppSettings {
@@ -282,6 +337,9 @@ impl Default for AppSettings {
             personality_tsundere: DEFAULT_PERSONALITY_TSUNDERE,
             personality_chattiness: DEFAULT_PERSONALITY_CHATTINESS,
             ambient_sound: AmbientSoundSetting::Off,
+            ambient_volume: DEFAULT_AMBIENT_VOLUME,
+            ambient_follow_pomodoro: false,
+            off_work_hhmm: None,
         }
     }
 }
@@ -335,6 +393,22 @@ pub fn load(dirs: &AppDirs) -> io::Result<AppSettings> {
     parsed.personality_clinginess = clamp_personality_trait(parsed.personality_clinginess);
     parsed.personality_tsundere = clamp_personality_trait(parsed.personality_tsundere);
     parsed.personality_chattiness = clamp_personality_trait(parsed.personality_chattiness);
+    parsed.ambient_volume = clamp_ambient_volume(parsed.ambient_volume);
+    if let Some(raw) = parsed.off_work_hhmm.as_deref() {
+        if raw.trim().is_empty() {
+            parsed.off_work_hhmm = None;
+        } else if let Some(norm) = normalize_hhmm(raw) {
+            parsed.off_work_hhmm = Some(norm);
+        } else {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!(
+                    "{} 的 off_work_hhmm 格式须为 HH:MM（00:00..=23:59）：{raw}",
+                    display_path(&path)
+                ),
+            ));
+        }
+    }
     Ok(parsed)
 }
 
@@ -394,6 +468,19 @@ pub fn save(dirs: &AppDirs, settings: &AppSettings) -> io::Result<()> {
     normalized.personality_clinginess = clamp_personality_trait(normalized.personality_clinginess);
     normalized.personality_tsundere = clamp_personality_trait(normalized.personality_tsundere);
     normalized.personality_chattiness = clamp_personality_trait(normalized.personality_chattiness);
+    normalized.ambient_volume = clamp_ambient_volume(normalized.ambient_volume);
+    if let Some(raw) = normalized.off_work_hhmm.as_deref() {
+        if raw.trim().is_empty() {
+            normalized.off_work_hhmm = None;
+        } else if let Some(norm) = normalize_hhmm(raw) {
+            normalized.off_work_hhmm = Some(norm);
+        } else {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("off_work_hhmm 格式须为 HH:MM（00:00..=23:59）：{raw}"),
+            ));
+        }
+    }
     let body = toml::to_string_pretty(&normalized)
         .map_err(|e| io::Error::other(format!("序列化 settings.toml 失败：{e}")))?;
     atomic_write(&path, body.as_bytes())

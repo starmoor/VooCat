@@ -1,4 +1,4 @@
-//! 运行时伴随环境音循环驱动（ID-58）：按 `App::active_ambient_sound()` 增量同步播放器状态，仅在目标声景变化时切换或停播，静默态与退出时立刻静音。
+//! 运行时伴随环境音循环驱动（ID-58 / ID-66）：按 `App::active_ambient_sound()` 与相对音量增量同步播放器状态，支持番茄钟自动联动与音量变更重合成，静默态与退出时立刻静音。
 
 use std::{
     collections::HashMap,
@@ -6,7 +6,8 @@ use std::{
 };
 
 use whisker_platform::sound::{
-    AmbientPlayer, AmbientSoundKind, SAMPLE_RATE, SystemAmbientPlayer, synthesize_ambient_loop,
+    AmbientPlayer, AmbientSoundKind, SAMPLE_RATE, SystemAmbientPlayer,
+    synthesize_ambient_loop_with_volume,
 };
 
 use super::App;
@@ -14,11 +15,12 @@ use super::App;
 /// 单段可无缝循环的环境音合成时长（毫秒），兼顾首播响应速度与听感自然度。
 pub(super) const AMBIENT_LOOP_DURATION_MS: u32 = 2_400;
 
-/// 增量式伴随环境音控制器：仅在目标声景变化时驱动底层播放器，并按声景缓存 WAV 字节流避免重复合成。
+/// 增量式伴随环境音控制器：仅在目标声景或音量变化时驱动底层播放器，并按 `(声景, 音量)` 缓存 WAV 字节流避免重复合成。
 pub(in crate::runtime) struct AmbientAudioController<P: AmbientPlayer> {
     player: P,
     playing: AmbientSoundKind,
-    wav_cache: HashMap<AmbientSoundKind, Vec<u8>>,
+    playing_volume: u8,
+    wav_cache: HashMap<(AmbientSoundKind, u8), Vec<u8>>,
 }
 
 impl<P: AmbientPlayer> AmbientAudioController<P> {
@@ -26,41 +28,60 @@ impl<P: AmbientPlayer> AmbientAudioController<P> {
         Self {
             player,
             playing: AmbientSoundKind::Off,
+            playing_volume: 0,
             wav_cache: HashMap::new(),
         }
     }
 
-    /// 增量同步到目标声景；若目标未变化则返回 `false` 且不触发任何播放器调用。
-    pub(in crate::runtime) fn sync(&mut self, target: AmbientSoundKind) -> bool {
-        if self.playing == target {
+    /// 增量同步到目标声景与音量百分比（`0..=100`）；若均未变化则返回 `false` 且不触发任何播放器调用。
+    pub(in crate::runtime) fn sync(&mut self, target: AmbientSoundKind, volume_pct: u8) -> bool {
+        let clamped_vol = volume_pct.min(100);
+        let (next_kind, next_vol) = if target == AmbientSoundKind::Off || clamped_vol == 0 {
+            (AmbientSoundKind::Off, 0)
+        } else {
+            (target, clamped_vol)
+        };
+        if self.playing == next_kind && self.playing_volume == next_vol {
             return false;
         }
-        if target == AmbientSoundKind::Off {
+        if next_kind == AmbientSoundKind::Off {
             self.player.stop();
             self.playing = AmbientSoundKind::Off;
+            self.playing_volume = 0;
             return true;
         }
         let wav = self
             .wav_cache
-            .entry(target)
+            .entry((next_kind, next_vol))
             .or_insert_with(|| {
-                synthesize_ambient_loop(target, SAMPLE_RATE, AMBIENT_LOOP_DURATION_MS)
-                    .to_wav_bytes()
+                synthesize_ambient_loop_with_volume(
+                    next_kind,
+                    SAMPLE_RATE,
+                    AMBIENT_LOOP_DURATION_MS,
+                    next_vol,
+                )
+                .to_wav_bytes()
             })
             .clone();
-        self.player.play_loop(target, wav);
-        self.playing = target;
+        self.player.play_loop(next_kind, wav);
+        self.playing = next_kind;
+        self.playing_volume = next_vol;
         true
     }
 
     /// 立刻停止播放并复位状态。
     pub(super) fn stop(&mut self) {
-        self.sync(AmbientSoundKind::Off);
+        self.sync(AmbientSoundKind::Off, 0);
     }
 
     #[cfg(test)]
     pub(super) fn playing(&self) -> AmbientSoundKind {
         self.playing
+    }
+
+    #[cfg(test)]
+    pub(super) fn playing_volume(&self) -> u8 {
+        self.playing_volume
     }
 
     #[cfg(test)]
@@ -71,6 +92,7 @@ impl<P: AmbientPlayer> AmbientAudioController<P> {
 
 static AMBIENT_CONTROLLER: OnceLock<Mutex<AmbientAudioController<SystemAmbientPlayer>>> =
     OnceLock::new();
+static OFF_WORK_GUARD: OnceLock<Mutex<crate::settings::OffWorkGuard>> = OnceLock::new();
 
 fn global_controller() -> &'static Mutex<AmbientAudioController<SystemAmbientPlayer>> {
     AMBIENT_CONTROLLER
@@ -78,13 +100,57 @@ fn global_controller() -> &'static Mutex<AmbientAudioController<SystemAmbientPla
 }
 
 impl App {
-    /// 按当前运行期设置、天气与全部静默门控增量同步伴随环境音播放器；状态变更时返回 `true`。
-    pub(in crate::runtime) fn sync_ambient_audio(&self) -> bool {
+    /// 计算当前伴随环境音实际生效音量百分比（叠加全局音量与 `ambient_volume`，静默态返回 0）。
+    pub(in crate::runtime) fn effective_ambient_volume(&self) -> u8 {
+        let master = self.settings.effective_volume();
+        if master == 0 || self.active_ambient_sound() == AmbientSoundKind::Off {
+            return 0;
+        }
+        let amb = crate::settings::clamp_ambient_volume(self.settings.ambient_volume);
+        let scaled = (u16::from(master) * u16::from(amb)) / 100;
+        scaled.clamp(1, 100) as u8
+    }
+
+    /// 按当前运行期设置、番茄钟阶段、天气与全部静默门控增量同步伴随环境音播放器，并巡检下班/午休催收工窗口。
+    pub(in crate::runtime) fn sync_ambient_audio(&mut self) -> bool {
         let target = self.active_ambient_sound();
-        let mut ctrl = global_controller()
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner());
-        ctrl.sync(target)
+        let vol = self.effective_ambient_volume();
+        let changed = {
+            let mut ctrl = global_controller()
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            ctrl.sync(target, vol)
+        };
+        self.poll_off_work_ritual();
+        changed
+    }
+
+    /// 巡检下班/午休催收工窗口：仅在配置了 `off_work_hhmm` 且未处静默门控时每日单次弹出温柔猫味提示。
+    fn poll_off_work_ritual(&mut self) {
+        let Some(target) = self.settings.off_work_hhmm.as_deref() else {
+            return;
+        };
+        let now = self.clock.mono();
+        let offset = self.local_offset(now);
+        let (day, tod) = whisker_core::time::local_parts(self.clock.unix(), offset);
+        let hour = (tod.0 / 3600) as u8;
+        let minute = ((tod.0 % 3600) / 60) as u8;
+        let perc = self.world.perception();
+        let gate = crate::settings::OffWorkGate {
+            fullscreen: perc.has_fullscreen(),
+            password_focus: perc.password_focus,
+            do_not_disturb: self.settings.do_not_disturb,
+        };
+        let line = {
+            let mut guard = OFF_WORK_GUARD
+                .get_or_init(|| Mutex::new(crate::settings::OffWorkGuard::new()))
+                .lock()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            guard.check(Some(target), day, hour, minute, gate)
+        };
+        if let Some(msg) = line {
+            self.say_if_unmasked(msg.to_string(), now, 5200);
+        }
     }
 
     /// 立刻停播当前伴随环境音循环（用于窗口关闭、系统关机等退出路径）。
@@ -106,29 +172,33 @@ mod tests {
     use super::*;
 
     #[test]
-    fn controller_deduplicates_identical_states_and_switches_cleanly() {
+    fn controller_deduplicates_identical_states_and_resyncs_on_volume_change() {
         let mut ctrl = AmbientAudioController::new(RecordingAmbientPlayer::default());
         assert_eq!(ctrl.playing(), AmbientSoundKind::Off);
+        assert_eq!(ctrl.playing_volume(), 0);
 
         // 初始即为 Off，重复同步 Off 不触发底层调用。
-        assert!(!ctrl.sync(AmbientSoundKind::Off));
+        assert!(!ctrl.sync(AmbientSoundKind::Off, 60));
         assert!(ctrl.player().events().is_empty());
 
-        // 首次切到 Rain 触发合成与播放；连续同状态同步全部去重。
-        assert!(ctrl.sync(AmbientSoundKind::Rain));
-        assert!(!ctrl.sync(AmbientSoundKind::Rain));
-        assert!(!ctrl.sync(AmbientSoundKind::Rain));
+        // 首次切到 Rain@60% 触发合成与播放；连续同状态同音量同步全部去重。
+        assert!(ctrl.sync(AmbientSoundKind::Rain, 60));
+        assert!(!ctrl.sync(AmbientSoundKind::Rain, 60));
         assert_eq!(ctrl.playing(), AmbientSoundKind::Rain);
+        assert_eq!(ctrl.playing_volume(), 60);
 
-        // 切到 Sunbeam 仅触发一次新 Play；切回 Rain 复用缓存并触发一次 Play。
-        assert!(ctrl.sync(AmbientSoundKind::Sunbeam));
-        assert!(ctrl.sync(AmbientSoundKind::Rain));
-        assert_eq!(ctrl.player().events().len(), 3);
+        // 仅音量变化（60% -> 85%）应触发重新合成与平滑切换。
+        assert!(ctrl.sync(AmbientSoundKind::Rain, 85));
+        assert!(!ctrl.sync(AmbientSoundKind::Rain, 85));
+        assert_eq!(ctrl.playing_volume(), 85);
 
-        // 停播仅触发一次 Stop；重复停播不产生多余调用。
-        assert!(ctrl.sync(AmbientSoundKind::Off));
-        assert!(!ctrl.sync(AmbientSoundKind::Off));
+        // 切到 Sunbeam@35% 触发一次新 Play；音量归零立刻停播。
+        assert!(ctrl.sync(AmbientSoundKind::Sunbeam, 35));
+        assert!(ctrl.sync(AmbientSoundKind::Sunbeam, 0));
+        assert!(!ctrl.sync(AmbientSoundKind::Off, 0));
         assert_eq!(ctrl.playing(), AmbientSoundKind::Off);
+        assert_eq!(ctrl.playing_volume(), 0);
+
         assert_eq!(ctrl.player().events().len(), 4);
         assert!(matches!(
             ctrl.player().events()[0],
@@ -140,14 +210,14 @@ mod tests {
         assert!(matches!(
             ctrl.player().events()[1],
             AmbientPlayerEvent::Play {
-                kind: AmbientSoundKind::Sunbeam,
+                kind: AmbientSoundKind::Rain,
                 wav_len
             } if wav_len > 44
         ));
         assert!(matches!(
             ctrl.player().events()[2],
             AmbientPlayerEvent::Play {
-                kind: AmbientSoundKind::Rain,
+                kind: AmbientSoundKind::Sunbeam,
                 wav_len
             } if wav_len > 44
         ));
@@ -160,17 +230,15 @@ mod tests {
         let auto = AmbientSoundSetting::Auto;
 
         // Auto 模式下随天气 Rain -> Sunbeam -> Snow(呼噜) -> Leaves(仍呼噜去重) -> Clear(停播) 平滑切换。
-        assert!(ctrl.sync(auto.resolve_kind(WeatherKind::Rain)));
+        assert!(ctrl.sync(auto.resolve_kind(WeatherKind::Rain), 60));
         assert_eq!(ctrl.playing(), AmbientSoundKind::Rain);
-        assert!(ctrl.sync(auto.resolve_kind(WeatherKind::Sunbeam)));
+        assert!(ctrl.sync(auto.resolve_kind(WeatherKind::Sunbeam), 60));
         assert_eq!(ctrl.playing(), AmbientSoundKind::Sunbeam);
-        assert!(ctrl.sync(auto.resolve_kind(WeatherKind::Snow)));
+        assert!(ctrl.sync(auto.resolve_kind(WeatherKind::Snow), 60));
         assert_eq!(ctrl.playing(), AmbientSoundKind::Purr);
-        // 落叶与飘雪在 Auto 下均解析为呼噜，不应重复触发播放。
-        assert!(!ctrl.sync(auto.resolve_kind(WeatherKind::Leaves)));
+        assert!(!ctrl.sync(auto.resolve_kind(WeatherKind::Leaves), 60));
 
-        // 放晴或进入静音/全屏/密码框等静默态（目标变为 Off）时立刻停播。
-        assert!(ctrl.sync(auto.resolve_kind(WeatherKind::Clear)));
+        assert!(ctrl.sync(auto.resolve_kind(WeatherKind::Clear), 60));
         assert_eq!(ctrl.playing(), AmbientSoundKind::Off);
         assert_eq!(
             ctrl.player().events().last(),

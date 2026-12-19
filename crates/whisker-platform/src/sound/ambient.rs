@@ -96,18 +96,29 @@ impl RateLp {
     }
 }
 
-/// 纯数学合成指定类型与时长的可无缝循环伴随环境音（首尾交叉淡入淡出防咔哒声，峰值安全限幅防爆音）。
+/// 纯数学合成指定类型与时长的可无缝循环伴随环境音（满音量 100%，首尾交叉淡入淡出防咔哒声，峰值安全限幅防爆音）。
 pub fn synthesize_ambient_loop(
     kind: AmbientSoundKind,
     sample_rate_hz: u32,
     duration_ms: u32,
+) -> AmbientLoop {
+    synthesize_ambient_loop_with_volume(kind, sample_rate_hz, duration_ms, 100)
+}
+
+/// 纯数学合成指定类型、时长与音量百分比（`0..=100`）的可无缝循环伴随环境音（安全限幅防爆音）。
+pub fn synthesize_ambient_loop_with_volume(
+    kind: AmbientSoundKind,
+    sample_rate_hz: u32,
+    duration_ms: u32,
+    volume_pct: u8,
 ) -> AmbientLoop {
     let sr_hz = if sample_rate_hz == 0 {
         SAMPLE_RATE
     } else {
         sample_rate_hz.clamp(8_000, 48_000)
     };
-    if kind == AmbientSoundKind::Off {
+    let clamped_vol = volume_pct.min(100);
+    if kind == AmbientSoundKind::Off || clamped_vol == 0 {
         return AmbientLoop {
             kind,
             sample_rate_hz: sr_hz,
@@ -137,12 +148,13 @@ pub fn synthesize_ambient_loop(
         looped[i] = looped[i] * fade_in + raw[n + i] * fade_out;
     }
 
-    let target_peak = match kind {
+    let base_peak = match kind {
         AmbientSoundKind::Off => 0.0,
         AmbientSoundKind::Purr => 0.42,
         AmbientSoundKind::Rain => 0.36,
         AmbientSoundKind::Sunbeam => 0.24,
     };
+    let target_peak = base_peak * (f32::from(clamped_vol) / 100.0);
     let pcm = finalize_ambient_pcm(&mut looped, target_peak);
     AmbientLoop {
         kind,
@@ -222,7 +234,7 @@ fn finalize_ambient_pcm(buf: &mut [f32], target_peak: f32) -> Vec<i16> {
         *s -= mean;
     }
     let peak = buf.iter().fold(0.0f32, |m, &s| m.max(s.abs()));
-    let safe_peak = target_peak.clamp(0.10, 0.55);
+    let safe_peak = target_peak.clamp(0.0, 0.55);
     let scale = if peak > 1e-6 {
         (safe_peak * i16::MAX as f32) / peak
     } else {
@@ -297,6 +309,39 @@ mod tests {
             let data_size = u32::from_le_bytes([wav[40], wav[41], wav[42], wav[43]]) as usize;
             assert_eq!(data_size, loop_a.pcm.len() * 2);
             assert_eq!(wav.len(), 44 + data_size);
+        }
+    }
+
+    #[test]
+    fn ambient_volume_scaling_is_strictly_monotonic_and_bounded() {
+        let max_allowed_peak = (0.56 * i16::MAX as f32) as i32;
+        for kind in [
+            AmbientSoundKind::Purr,
+            AmbientSoundKind::Rain,
+            AmbientSoundKind::Sunbeam,
+        ] {
+            let zero = synthesize_ambient_loop_with_volume(kind, SAMPLE_RATE, 400, 0);
+            assert!(zero.pcm.is_empty());
+
+            let mut prev_peak = 0i32;
+            for vol in [10u8, 35, 60, 85, 100] {
+                let seg = synthesize_ambient_loop_with_volume(kind, SAMPLE_RATE, 400, vol);
+                let peak = seg
+                    .pcm
+                    .iter()
+                    .map(|&s| i32::from(s).abs())
+                    .max()
+                    .unwrap_or(0);
+                assert!(
+                    peak > prev_peak,
+                    "{kind:?} 音量 {vol}% 峰值应严格高于前档：peak={peak} prev={prev_peak}"
+                );
+                assert!(
+                    peak <= max_allowed_peak,
+                    "{kind:?} 音量 {vol}% 峰值超限：{peak} > {max_allowed_peak}"
+                );
+                prev_peak = peak;
+            }
         }
     }
 }

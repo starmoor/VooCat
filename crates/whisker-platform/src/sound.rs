@@ -11,7 +11,9 @@ pub mod ambient_player;
 mod dsp;
 mod foley;
 
-pub use ambient::{AmbientLoop, AmbientSoundKind, synthesize_ambient_loop};
+pub use ambient::{
+    AmbientLoop, AmbientSoundKind, synthesize_ambient_loop, synthesize_ambient_loop_with_volume,
+};
 pub use ambient_player::{
     AmbientPlayer, AmbientPlayerEvent, RecordingAmbientPlayer, SystemAmbientPlayer,
 };

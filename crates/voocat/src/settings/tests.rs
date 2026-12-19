@@ -123,6 +123,9 @@ fn settings_round_trip_and_validation() {
         personality_tsundere: 15,
         personality_chattiness: 88,
         ambient_sound: AmbientSoundSetting::Rain,
+        ambient_volume: 85,
+        ambient_follow_pomodoro: true,
+        off_work_hhmm: Some("18:30".into()),
     };
     assert_eq!(updated.effective_volume(), 0);
     save(&dirs, &updated).unwrap();
@@ -141,6 +144,9 @@ fn settings_round_trip_and_validation() {
     assert_eq!(legacy.personality_tsundere, 30);
     assert_eq!(legacy.personality_chattiness, 50);
     assert_eq!(legacy.ambient_sound, AmbientSoundSetting::Off);
+    assert_eq!(legacy.ambient_volume, DEFAULT_AMBIENT_VOLUME);
+    assert!(!legacy.ambient_follow_pomodoro);
+    assert_eq!(legacy.off_work_hhmm, None);
 
     // 超界番茄钟时长与性格倾向数值在读盘与落盘时均安全钳制。
     std::fs::write(
@@ -180,6 +186,33 @@ fn settings_round_trip_and_validation() {
     assert_eq!(load(&dirs).unwrap_err().kind(), io::ErrorKind::InvalidData);
     std::fs::write(path(&dirs), "ambient_sound = \"thunder\"\n").unwrap();
     assert_eq!(load(&dirs).unwrap_err().kind(), io::ErrorKind::InvalidData);
+
+    // 伴随白噪音音量钳制到 10..=100，off_work_hhmm 严格校验 HH:MM。
+    std::fs::write(
+        path(&dirs),
+        "ambient_volume = 3\noff_work_hhmm = \"18:00\"\n",
+    )
+    .unwrap();
+    let r104 = load(&dirs).unwrap();
+    assert_eq!(r104.ambient_volume, 10);
+    assert_eq!(r104.off_work_hhmm.as_deref(), Some("18:00"));
+
+    std::fs::write(path(&dirs), "ambient_volume = 250\n").unwrap();
+    assert_eq!(load(&dirs).unwrap().ambient_volume, 100);
+
+    std::fs::write(path(&dirs), "off_work_hhmm = \"25:00\"\n").unwrap();
+    assert_eq!(load(&dirs).unwrap_err().kind(), io::ErrorKind::InvalidData);
+    std::fs::write(path(&dirs), "off_work_hhmm = \"9:30\"\n").unwrap();
+    assert_eq!(load(&dirs).unwrap_err().kind(), io::ErrorKind::InvalidData);
+
+    let bad_off_work = AppSettings {
+        off_work_hhmm: Some("18:60".into()),
+        ..AppSettings::default()
+    };
+    assert_eq!(
+        save(&dirs, &bad_off_work).unwrap_err().kind(),
+        io::ErrorKind::InvalidInput
+    );
 
     let bad = AppSettings {
         volume: 101,

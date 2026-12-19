@@ -271,6 +271,11 @@ fn hides_care_actions_and_reflects_checkmarks() {
         ("踩踩屏幕", menu::ContextAction::TriggerPawprints),
         ("桌面微天气：晴", menu::ContextAction::CycleWeather),
         ("伴随白噪音：关", menu::ContextAction::CycleAmbientSound),
+        ("白噪音音量：中", menu::ContextAction::CycleAmbientVolume),
+        (
+            "专注自动伴随音",
+            menu::ContextAction::ToggleAmbientFollowPomodoro,
+        ),
         ("喂小鱼干", menu::ContextAction::FeedFish),
         ("喂猫条", menu::ContextAction::FeedTube),
         ("拍一张贴纸", menu::ContextAction::ExportSticker),
@@ -286,6 +291,8 @@ fn hides_care_actions_and_reflects_checkmarks() {
     }
 
     settings.do_not_disturb = true;
+    settings.ambient_volume = 85;
+    settings.ambient_follow_pomodoro = true;
     let flipped = menu::build_context_menu(
         &settings,
         &idle,
@@ -308,6 +315,11 @@ fn hides_care_actions_and_reflects_checkmarks() {
         ("[x] 猫抓板解压", menu::ContextAction::ToggleScratch),
         ("收回小猫窝", menu::ContextAction::ToggleNest),
         ("桌面微天气：细雨", menu::ContextAction::CycleWeather),
+        ("白噪音音量：高", menu::ContextAction::CycleAmbientVolume),
+        (
+            "[x] 专注自动伴随音",
+            menu::ContextAction::ToggleAmbientFollowPomodoro,
+        ),
     ] {
         assert!(
             flipped.iter().any(|(t, a)| t == label && *a == Some(act)),
