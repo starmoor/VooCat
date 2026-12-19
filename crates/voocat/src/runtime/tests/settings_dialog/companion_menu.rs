@@ -8,10 +8,7 @@ fn pick_companion_action(app: &mut App, script: &Script, target: menu::ContextAc
     let idx = menu::build_context_menu(
         &app.settings,
         &st,
-        app.world.laser_active(),
-        app.world.peek_box_active(),
-        app.world.yarn_visual_state().is_some(),
-        app.world.weather_kind(),
+        menu::CompanionMenuState::from_world(&app.world),
     )
     .iter()
     .position(|(_, act)| *act == Some(target))
@@ -389,4 +386,81 @@ fn context_menu_cycles_micro_weather_and_respects_privacy_gate() {
         app.world.speech(app.clock.mono()).is_none(),
         "密码框聚焦期间不得弹出微天气气泡"
     );
+}
+
+#[test]
+fn context_menu_routes_env_acts_real_milestone_badges_and_sticker_export_gate() {
+    let _guard = SETTINGS_SESSION_TEST_LOCK.lock().unwrap();
+    let dir = std::env::temp_dir().join(format!("voocat-r101-menu-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let dirs = AppDirs { home: dir.clone() };
+    dirs.ensure().unwrap();
+
+    let (mut app, _rx, script) = app_with_window(vec![]);
+    app.dirs = dirs.clone();
+
+    // 1. 晒太阳打盹与猫抓板解压右键切换 + 停止。
+    assert!(!app.world.env_act_status().sunbath_active);
+    pick_companion_action(&mut app, &script, menu::ContextAction::ToggleSunbath);
+    assert!(app.world.env_act_status().sunbath_active);
+    pick_companion_action(&mut app, &script, menu::ContextAction::ToggleSunbath);
+    assert!(!app.world.env_act_status().sunbath_active);
+
+    pick_companion_action(&mut app, &script, menu::ContextAction::ToggleScratch);
+    assert!(app.world.env_act_status().scratch_active);
+    pick_companion_action(&mut app, &script, menu::ContextAction::ToggleScratch);
+    assert!(!app.world.env_act_status().scratch_active);
+    pick_companion_action(&mut app, &script, menu::ContextAction::FeedFish);
+
+    // 2. 打开「我的猫咪…」校验真实 MilestoneSnapshot 派生的互动徽章。
+    let seen_badges = Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let seen_clone = Arc::clone(&seen_badges);
+    whisker_platform::pet_profile::set_dialog_opener(Some(Arc::new(move |view| {
+        *seen_clone.lock().unwrap() = view.badges.clone();
+        Ok(None)
+    })));
+    pick_companion_action(&mut app, &script, menu::ContextAction::PetProfile);
+    whisker_platform::pet_profile::set_dialog_opener(None);
+    let badges = seen_badges.lock().unwrap().clone();
+    for expected in ["暖阳打盹王", "抓板解压官", "零食鉴赏家"] {
+        assert!(
+            badges.iter().any(|b| b == expected),
+            "缺少真实里程碑徽章 {expected}：{badges:?}"
+        );
+    }
+
+    // 3. 右键「拍一张贴纸」：正常态导出 384×384 透明 PNG 并轻声提示；密码框门控下静默拦截。
+    pick_companion_action(&mut app, &script, menu::ContextAction::ExportSticker);
+    let stickers_dir = dirs.home.join("stickers");
+    let files: Vec<_> = std::fs::read_dir(&stickers_dir)
+        .expect("stickers 目录应已自动创建")
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .collect();
+    assert_eq!(files.len(), 1, "应导出 1 张贴纸 PNG");
+    let bytes = std::fs::read(&files[0]).unwrap();
+    assert_eq!(&bytes[..8], b"\x89PNG\r\n\x1a\n");
+    let w = u32::from_be_bytes([bytes[16], bytes[17], bytes[18], bytes[19]]);
+    let h = u32::from_be_bytes([bytes[20], bytes[21], bytes[22], bytes[23]]);
+    assert_eq!((w, h), (384, 384));
+    let msg = app
+        .world
+        .speech(app.clock.mono())
+        .expect("导出成功后应提示")
+        .to_string();
+    assert!(msg.contains("stickers"), "贴纸提示文案异常：{msg}");
+
+    let now = app.clock.mono();
+    app.world.dismiss_bubble();
+    app.feed(vec![Event::PasswordFocus { focused: true, now }])
+        .unwrap();
+    pick_companion_action(&mut app, &script, menu::ContextAction::ExportSticker);
+    let count_after_gate = std::fs::read_dir(&stickers_dir).unwrap().count();
+    assert_eq!(count_after_gate, 1, "密码框门控期间不得导出贴纸");
+    assert!(
+        app.world.speech(app.clock.mono()).is_none(),
+        "密码框门控期间不得弹气泡"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
 }

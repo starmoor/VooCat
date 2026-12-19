@@ -242,7 +242,7 @@ fn hides_care_actions_and_reflects_checkmarks() {
     let mut settings = crate::settings::AppSettings::default();
     let idle = Pomodoro::default().status(MonoMs(0));
     let default_items =
-        menu::build_context_menu(&settings, &idle, false, false, false, WeatherKind::Clear);
+        menu::build_context_menu(&settings, &idle, menu::CompanionMenuState::default());
     for hidden in ["摸摸头", "喂食", "喂水", "玩一会儿", "给零食"] {
         assert!(
             default_items.iter().all(|(text, _)| !text.contains(hidden)),
@@ -257,80 +257,56 @@ fn hides_care_actions_and_reflects_checkmarks() {
     }
     assert_eq!(default_items[0].0, "免打扰（固定空白区）");
     assert!(default_items[1].0.starts_with("散步频率："));
-    assert!(
-        default_items
-            .iter()
-            .any(|(t, a)| t == "开始番茄钟（25/5）"
-                && *a == Some(menu::ContextAction::PomodoroStart))
-    );
-    assert!(
-        default_items
-            .iter()
-            .any(|(t, a)| t == "今日回顾" && *a == Some(menu::ContextAction::DailyReview))
-    );
-    assert!(
-        default_items
-            .iter()
-            .any(|(t, a)| t == "逗猫模式（激光红点）"
-                && *a == Some(menu::ContextAction::ToggleLaser))
-    );
-    assert!(
-        default_items
-            .iter()
-            .any(|(t, a)| t == "钻纸箱躲猫猫" && *a == Some(menu::ContextAction::TogglePeekBox))
-    );
-    assert!(
-        default_items
-            .iter()
-            .any(|(t, a)| t == "丢毛线球" && *a == Some(menu::ContextAction::ToggleYarnBall))
-    );
-    assert!(
-        default_items
-            .iter()
-            .any(|(t, a)| t == "桌面微天气：晴" && *a == Some(menu::ContextAction::CycleWeather))
-    );
-    assert!(
-        default_items
-            .iter()
-            .any(|(t, a)| t == "喂小鱼干" && *a == Some(menu::ContextAction::FeedFish))
-    );
-    assert!(
-        default_items
-            .iter()
-            .any(|(t, a)| t == "喂猫条" && *a == Some(menu::ContextAction::FeedTube))
-    );
-    assert!(
-        default_items
-            .iter()
-            .any(|(t, a)| t == "今日便签…" && *a == Some(menu::ContextAction::StickyNotes))
-    );
-    assert!(
-        default_items
-            .iter()
-            .any(|(t, a)| t == "我的猫咪…" && *a == Some(menu::ContextAction::PetProfile))
-    );
+    for (label, act) in [
+        ("开始番茄钟（25/5）", menu::ContextAction::PomodoroStart),
+        ("今日回顾", menu::ContextAction::DailyReview),
+        ("逗猫模式（激光红点）", menu::ContextAction::ToggleLaser),
+        ("钻纸箱躲猫猫", menu::ContextAction::TogglePeekBox),
+        ("丢毛线球", menu::ContextAction::ToggleYarnBall),
+        ("晒太阳打盹", menu::ContextAction::ToggleSunbath),
+        ("猫抓板解压", menu::ContextAction::ToggleScratch),
+        ("桌面微天气：晴", menu::ContextAction::CycleWeather),
+        ("喂小鱼干", menu::ContextAction::FeedFish),
+        ("喂猫条", menu::ContextAction::FeedTube),
+        ("拍一张贴纸", menu::ContextAction::ExportSticker),
+        ("今日便签…", menu::ContextAction::StickyNotes),
+        ("我的猫咪…", menu::ContextAction::PetProfile),
+    ] {
+        assert!(
+            default_items
+                .iter()
+                .any(|(t, a)| t == label && *a == Some(act)),
+            "缺少右键菜单项：{label}"
+        );
+    }
 
     settings.do_not_disturb = true;
-    let flipped = menu::build_context_menu(&settings, &idle, true, true, true, WeatherKind::Rain);
+    let flipped = menu::build_context_menu(
+        &settings,
+        &idle,
+        menu::CompanionMenuState {
+            laser_active: true,
+            peek_box_active: true,
+            yarn_active: true,
+            sunbath_active: true,
+            scratch_active: true,
+            weather: WeatherKind::Rain,
+        },
+    );
     assert_eq!(flipped[0].0, "[x] 免打扰（固定空白区）");
-    assert!(
-        flipped.iter().any(|(t, a)| t == "[x] 逗猫模式（激光红点）"
-            && *a == Some(menu::ContextAction::ToggleLaser))
-    );
-    assert!(
-        flipped.iter().any(|(t, a)| t == "[x] 钻纸箱躲猫猫"
-            && *a == Some(menu::ContextAction::TogglePeekBox))
-    );
-    assert!(
-        flipped
-            .iter()
-            .any(|(t, a)| t == "[x] 丢毛线球" && *a == Some(menu::ContextAction::ToggleYarnBall))
-    );
-    assert!(
-        flipped
-            .iter()
-            .any(|(t, a)| t == "桌面微天气：细雨" && *a == Some(menu::ContextAction::CycleWeather))
-    );
+    for (label, act) in [
+        ("[x] 逗猫模式（激光红点）", menu::ContextAction::ToggleLaser),
+        ("[x] 钻纸箱躲猫猫", menu::ContextAction::TogglePeekBox),
+        ("[x] 丢毛线球", menu::ContextAction::ToggleYarnBall),
+        ("[x] 晒太阳打盹", menu::ContextAction::ToggleSunbath),
+        ("[x] 猫抓板解压", menu::ContextAction::ToggleScratch),
+        ("桌面微天气：细雨", menu::ContextAction::CycleWeather),
+    ] {
+        assert!(
+            flipped.iter().any(|(t, a)| t == label && *a == Some(act)),
+            "缺少激活态菜单项：{label}"
+        );
+    }
 }
 
 #[test]
@@ -352,15 +328,12 @@ fn cycles_wander_frequency_in_order() {
 
 #[test]
 fn includes_quick_chat_before_debug_panel() {
-    use whisker_core::{event::WeatherKind, pomodoro::Pomodoro};
+    use whisker_core::pomodoro::Pomodoro;
     let idle = Pomodoro::default().status(MonoMs(0));
     let items = menu::build_context_menu(
         &crate::settings::AppSettings::default(),
         &idle,
-        false,
-        false,
-        false,
-        WeatherKind::Clear,
+        menu::CompanionMenuState::default(),
     );
     let chat_idx = items
         .iter()
@@ -375,10 +348,7 @@ fn includes_quick_chat_before_debug_panel() {
 
 #[test]
 fn pomodoro_menu_tracks_custom_durations_and_active_phases() {
-    use whisker_core::{
-        event::WeatherKind,
-        pomodoro::{Pomodoro, PomodoroConfig},
-    };
+    use whisker_core::pomodoro::{Pomodoro, PomodoroConfig};
 
     let settings = crate::settings::AppSettings {
         pomodoro_focus_mins: 45,
@@ -389,10 +359,7 @@ fn pomodoro_menu_tracks_custom_durations_and_active_phases() {
     let idle_items = menu::build_context_menu(
         &settings,
         &pomo.status(MonoMs(0)),
-        false,
-        false,
-        false,
-        WeatherKind::Clear,
+        menu::CompanionMenuState::default(),
     );
     assert!(idle_items.iter().any(|(t, _)| t == "开始番茄钟（45/10）"));
 
@@ -400,10 +367,7 @@ fn pomodoro_menu_tracks_custom_durations_and_active_phases() {
     let focus_items = menu::build_context_menu(
         &settings,
         &pomo.status(MonoMs(48_000)),
-        false,
-        false,
-        false,
-        WeatherKind::Clear,
+        menu::CompanionMenuState::default(),
     );
     assert!(
         focus_items
@@ -430,10 +394,7 @@ fn pomodoro_menu_tracks_custom_durations_and_active_phases() {
     let paused_items = menu::build_context_menu(
         &settings,
         &pomo.status(MonoMs(90_000)),
-        false,
-        false,
-        false,
-        WeatherKind::Clear,
+        menu::CompanionMenuState::default(),
     );
     assert!(
         paused_items
@@ -450,10 +411,7 @@ fn pomodoro_menu_tracks_custom_durations_and_active_phases() {
     let break_items = menu::build_context_menu(
         &settings,
         &pomo.status(MonoMs(100_000)),
-        false,
-        false,
-        false,
-        WeatherKind::Clear,
+        menu::CompanionMenuState::default(),
     );
     assert!(break_items.iter().any(|(t, _)| t == "番茄钟：休息中 04:50"));
 }
@@ -479,10 +437,7 @@ fn context_menu_pomodoro_and_daily_review_respect_gates() {
         let idx = menu::build_context_menu(
             &app.settings,
             &st,
-            app.world.laser_active(),
-            app.world.peek_box_active(),
-            app.world.yarn_visual_state().is_some(),
-            app.world.weather_kind(),
+            menu::CompanionMenuState::from_world(&app.world),
         )
         .iter()
         .position(|(_, act)| *act == Some(target))

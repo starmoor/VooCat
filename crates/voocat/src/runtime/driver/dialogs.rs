@@ -244,11 +244,13 @@ impl App {
         let memories = self.current_memory_notes();
         let has_today_focus =
             !today_summary.contains("打了个盹") && !today_summary.contains("还没翻到使用记录");
+        let milestones = self.world.milestone_snapshot();
         let badges = whisker_platform::pet_profile::derive_achievement_badges(
             companion_days,
             needs.happiness,
             memories.len(),
             has_today_focus,
+            milestones,
         );
         let view = whisker_platform::pet_profile::PetProfileView {
             name: self.persona.name.clone(),

@@ -11,7 +11,7 @@ use whisker_core::{
 
 use crate::settings::AppSettings;
 
-use super::{App, ContextAction, check_label};
+use super::{App, CompanionMenuState, ContextAction, check_label};
 
 /// 将微天气枚举映射为右键菜单展示标签。
 pub(in crate::runtime) const fn weather_label(kind: WeatherKind) -> &'static str {
@@ -35,15 +35,12 @@ pub(in crate::runtime) const fn next_weather(cur: WeatherKind) -> WeatherKind {
     }
 }
 
-/// 追加番茄钟、今日回顾、逗猫激光红点、钻纸箱躲猫猫、丢毛线球、桌面微天气、投喂零食、今日便签与「我的猫咪…」菜单项。
+/// 追加番茄钟、今日回顾、互动玩具、环境演出、桌面微天气、投喂零食、拍贴纸、今日便签与「我的猫咪…」菜单项。
 pub(super) fn append_companion_items(
     items: &mut Vec<(String, Option<ContextAction>)>,
     settings: &AppSettings,
     pomodoro: &PomodoroStatus,
-    laser_active: bool,
-    peek_box_active: bool,
-    yarn_active: bool,
-    weather: WeatherKind,
+    state: CompanionMenuState,
 ) {
     match pomodoro.phase {
         PomodoroPhase::Idle => {
@@ -54,7 +51,7 @@ pub(super) fn append_companion_items(
             ));
         }
         PomodoroPhase::Focus | PomodoroPhase::Break => {
-            let state = if pomodoro.paused {
+            let phase_state = if pomodoro.paused {
                 "已暂停"
             } else if pomodoro.phase == PomodoroPhase::Focus {
                 "专注中"
@@ -62,7 +59,7 @@ pub(super) fn append_companion_items(
                 "休息中"
             };
             items.push((
-                format!("番茄钟：{state} {}", pomodoro.remaining_label),
+                format!("番茄钟：{phase_state} {}", pomodoro.remaining_label),
                 None,
             ));
             if pomodoro.paused {
@@ -82,23 +79,32 @@ pub(super) fn append_companion_items(
     }
     items.push(("今日回顾".to_string(), Some(ContextAction::DailyReview)));
     items.push((
-        check_label(laser_active, "逗猫模式（激光红点）"),
+        check_label(state.laser_active, "逗猫模式（激光红点）"),
         Some(ContextAction::ToggleLaser),
     ));
     items.push((
-        check_label(peek_box_active, "钻纸箱躲猫猫"),
+        check_label(state.peek_box_active, "钻纸箱躲猫猫"),
         Some(ContextAction::TogglePeekBox),
     ));
     items.push((
-        check_label(yarn_active, "丢毛线球"),
+        check_label(state.yarn_active, "丢毛线球"),
         Some(ContextAction::ToggleYarnBall),
     ));
     items.push((
-        format!("桌面微天气：{}", weather_label(weather)),
+        check_label(state.sunbath_active, "晒太阳打盹"),
+        Some(ContextAction::ToggleSunbath),
+    ));
+    items.push((
+        check_label(state.scratch_active, "猫抓板解压"),
+        Some(ContextAction::ToggleScratch),
+    ));
+    items.push((
+        format!("桌面微天气：{}", weather_label(state.weather)),
         Some(ContextAction::CycleWeather),
     ));
     items.push(("喂小鱼干".to_string(), Some(ContextAction::FeedFish)));
     items.push(("喂猫条".to_string(), Some(ContextAction::FeedTube)));
+    items.push(("拍一张贴纸".to_string(), Some(ContextAction::ExportSticker)));
     items.push(("今日便签…".to_string(), Some(ContextAction::StickyNotes)));
     items.push(("我的猫咪…".to_string(), Some(ContextAction::PetProfile)));
 }
@@ -217,6 +223,38 @@ impl App {
                 };
                 self.say_menu_note(msg.to_string(), now, 2800);
             }
+            ContextAction::ToggleSunbath => {
+                let active = self.world.env_act_status().sunbath_active;
+                self.world.note_mono(now);
+                if active {
+                    self.feed(vec![Event::StopEnvAct])?;
+                    self.say_menu_note("伸个懒腰，晒完太阳啦".to_string(), now, 2600);
+                } else {
+                    self.feed(vec![Event::Sunbath])?;
+                    let msg = if self.world.env_act_status().sunbath_active {
+                        "窗边好暖和，眯一会儿晒太阳"
+                    } else {
+                        "当前处于免打扰或专注门控，暂时不能晒太阳"
+                    };
+                    self.say_menu_note(msg.to_string(), now, 2800);
+                }
+            }
+            ContextAction::ToggleScratch => {
+                let active = self.world.env_act_status().scratch_active;
+                self.world.note_mono(now);
+                if active {
+                    self.feed(vec![Event::StopEnvAct])?;
+                    self.say_menu_note("收爪啦，猫抓板放回原位".to_string(), now, 2600);
+                } else {
+                    self.feed(vec![Event::ScratchBreak])?;
+                    let msg = if self.world.env_act_status().scratch_active {
+                        "嚓嚓嚓，挠两下猫抓板解解压"
+                    } else {
+                        "当前处于免打扰或专注门控，暂时不能挠猫抓板"
+                    };
+                    self.say_menu_note(msg.to_string(), now, 2800);
+                }
+            }
             ContextAction::CycleWeather => {
                 let next = next_weather(self.world.weather_kind());
                 self.world.note_mono(now);
@@ -232,6 +270,19 @@ impl App {
             }
             ContextAction::FeedFish => self.trigger_feed_treat(TreatKind::Fish, now)?,
             ContextAction::FeedTube => self.trigger_feed_treat(TreatKind::Tube, now)?,
+            ContextAction::ExportSticker => match self.export_transparent_sticker(now) {
+                Ok(Some(path)) => {
+                    self.logger
+                        .info("sticker", &format!("已导出透明贴纸：{}", path.display()));
+                    self.say_menu_note("咔嚓！贴纸已保存到 stickers 文件夹".to_string(), now, 3200);
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    self.logger
+                        .warn("sticker", &format!("导出透明贴纸失败：{e}"));
+                    self.say_menu_note("贴纸保存失败，请稍后再试".to_string(), now, 3200);
+                }
+            },
             ContextAction::StickyNotes => self.open_sticky_notes(),
             ContextAction::PetProfile => self.open_pet_profile(),
             _ => return Ok(false),

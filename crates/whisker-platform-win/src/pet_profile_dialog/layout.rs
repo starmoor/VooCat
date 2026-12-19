@@ -309,23 +309,11 @@ pub(super) unsafe fn populate_controls(
     let st_wrap = WS_CHILD.0 | WS_VISIBLE.0 | SS_NOPREFIX_VAL;
     let edit_style = WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | ES_AUTOHSCROLL as u32;
     let btn_style = WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | BS_OWNERDRAW as u32;
+    let add_label =
+        |text: &str, r: BoxRect, font: HFONT, id: i32| make("STATIC", text, st_line, r, font, id);
 
-    make(
-        "STATIC",
-        "基本档案",
-        st_line,
-        LAYOUT_SPECS[0].1,
-        fonts.section,
-        ID_SEC_BASE,
-    );
-    make(
-        "STATIC",
-        "名字",
-        st_line,
-        LAYOUT_SPECS[1].1,
-        fonts.body,
-        ID_LBL_NAME,
-    );
+    add_label("基本档案", LAYOUT_SPECS[0].1, fonts.section, ID_SEC_BASE);
+    add_label("名字", LAYOUT_SPECS[1].1, fonts.body, ID_LBL_NAME);
     let name_edit = make(
         "EDIT",
         &view.name,
@@ -344,14 +332,7 @@ pub(super) unsafe fn populate_controls(
         );
     }
 
-    make(
-        "STATIC",
-        "品种",
-        st_line,
-        LAYOUT_SPECS[3].1,
-        fonts.body,
-        ID_LBL_BREED,
-    );
+    add_label("品种", LAYOUT_SPECS[3].1, fonts.body, ID_LBL_BREED);
     let combo = make(
         "COMBOBOX",
         "",
@@ -380,14 +361,7 @@ pub(super) unsafe fn populate_controls(
         );
     }
 
-    make(
-        "STATIC",
-        "猫龄(月)",
-        st_line,
-        LAYOUT_SPECS[5].1,
-        fonts.body,
-        ID_LBL_AGE,
-    );
+    add_label("猫龄(月)", LAYOUT_SPECS[5].1, fonts.body, ID_LBL_AGE);
     let age_text = format_age_input(view.age_months);
     let age_edit = make(
         "EDIT",
@@ -402,49 +376,9 @@ pub(super) unsafe fn populate_controls(
         SendMessageW(age_edit, EM_SETLIMITTEXT, Some(WPARAM(8)), Some(LPARAM(0)));
     }
     let stage_text = format_age_with_stage(view.age_months);
-    make(
-        "STATIC",
-        &stage_text,
-        st_line,
-        R_STAGE,
-        fonts.caption,
-        ID_STAGE_LABEL,
-    );
+    add_label(&stage_text, R_STAGE, fonts.caption, ID_STAGE_LABEL);
 
-    make(
-        "STATIC",
-        "成长与陪伴",
-        st_line,
-        LAYOUT_SPECS[8].1,
-        fonts.section,
-        ID_SEC_GROWTH,
-    );
-    make(
-        "STATIC",
-        "性格体型",
-        st_line,
-        LAYOUT_SPECS[9].1,
-        fonts.caption,
-        ID_LBL_TRAIT,
-    );
     let trait_val = format!("{} · {}", view.personality_label, view.body_shape);
-    make(
-        "STATIC",
-        &trait_val,
-        st_line,
-        LAYOUT_SPECS[10].1,
-        fonts.body,
-        ID_VAL_TRAIT,
-    );
-
-    make(
-        "STATIC",
-        "当前心情",
-        st_line,
-        LAYOUT_SPECS[11].1,
-        fonts.caption,
-        ID_LBL_MOOD,
-    );
     let mood_val = format!(
         "{}（喜{}% / 惊{}% / 怒{}%）",
         view.mood_summary,
@@ -452,52 +386,28 @@ pub(super) unsafe fn populate_controls(
         (view.affect.fear.clamp(0.0, 1.0) * 100.0).round() as u32,
         (view.affect.anger.clamp(0.0, 1.0) * 100.0).round() as u32
     );
-    make(
-        "STATIC",
-        &mood_val,
-        st_line,
-        LAYOUT_SPECS[12].1,
-        fonts.body,
-        ID_VAL_MOOD,
-    );
-
-    make(
-        "STATIC",
-        "陪伴天数",
-        st_line,
-        LAYOUT_SPECS[13].1,
-        fonts.caption,
-        ID_LBL_DAYS,
-    );
     let days_val = format!(
         "已相伴 {} 天 · {}",
         view.companion_days, view.intimacy_stage
     );
-    make(
-        "STATIC",
-        &days_val,
-        st_line,
-        LAYOUT_SPECS[14].1,
-        fonts.semibold,
-        ID_VAL_DAYS,
-    );
-    make(
-        "STATIC",
-        &view.intimacy_note,
-        st_line,
-        LAYOUT_SPECS[15].1,
-        fonts.caption,
-        ID_VAL_DAYS_NOTE,
-    );
-
-    make(
-        "STATIC",
-        "今日记录",
-        st_line,
-        LAYOUT_SPECS[16].1,
-        fonts.caption,
-        ID_LBL_TODAY,
-    );
+    for (text, idx, font, id) in [
+        ("成长与陪伴", 8, fonts.section, ID_SEC_GROWTH),
+        ("性格体型", 9, fonts.caption, ID_LBL_TRAIT),
+        (trait_val.as_str(), 10, fonts.body, ID_VAL_TRAIT),
+        ("当前心情", 11, fonts.caption, ID_LBL_MOOD),
+        (mood_val.as_str(), 12, fonts.body, ID_VAL_MOOD),
+        ("陪伴天数", 13, fonts.caption, ID_LBL_DAYS),
+        (days_val.as_str(), 14, fonts.semibold, ID_VAL_DAYS),
+        (
+            view.intimacy_note.as_str(),
+            15,
+            fonts.caption,
+            ID_VAL_DAYS_NOTE,
+        ),
+        ("今日记录", 16, fonts.caption, ID_LBL_TODAY),
+    ] {
+        add_label(text, LAYOUT_SPECS[idx].1, font, id);
+    }
     make(
         "STATIC",
         &view.today_summary,
@@ -509,8 +419,7 @@ pub(super) unsafe fn populate_controls(
 
     unsafe { super::personality::populate_personality_card(hwnd, inst, dpi, fonts, view) };
     unsafe { super::memory::populate_memory_card(hwnd, inst, dpi, fonts, view) };
-
-    make("STATIC", "", st_line, R_HINT, fonts.caption, ID_HINT_LABEL);
+    add_label("", R_HINT, fonts.caption, ID_HINT_LABEL);
 
     let cancel_btn = make(
         "BUTTON", "取消", btn_style, R_CANCEL, fonts.body, IDCANCEL.0,
