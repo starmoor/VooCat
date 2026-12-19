@@ -77,6 +77,11 @@ pub(super) fn append_companion_items(
             items.push(("结束番茄钟".to_string(), Some(ContextAction::PomodoroStop)));
         }
     }
+    let quick_timer_label = match state.quick_timer_remaining_mins {
+        Some(mins) => format!("取消喝水歇眼闹钟（剩 {mins} 分钟）"),
+        None => "喝水歇眼闹钟（15 分钟）".to_string(),
+    };
+    items.push((quick_timer_label, Some(ContextAction::ToggleQuickTimer)));
     items.push(("今日回顾".to_string(), Some(ContextAction::DailyReview)));
     items.push(("本周陪伴周报".to_string(), Some(ContextAction::WeeklyRecap)));
     items.push((
@@ -112,6 +117,13 @@ pub(super) fn append_companion_items(
     items.push((
         format!("桌面微天气：{}", weather_label(state.weather)),
         Some(ContextAction::CycleWeather),
+    ));
+    items.push((
+        format!(
+            "小配饰：{}",
+            crate::settings::accessory_menu_label(settings.accessory_kind())
+        ),
+        Some(ContextAction::CycleAccessory),
     ));
     items.push((
         format!("伴随白噪音：{}", settings.ambient_sound.label()),
@@ -197,6 +209,23 @@ impl App {
                 self.feed(vec![Event::Pomodoro(PomodoroCommand::Stop)])?;
                 self.sync_ambient_audio();
                 self.say_menu_note("番茄钟已结束，辛苦啦".to_string(), now, 2800);
+            }
+            ContextAction::ToggleQuickTimer => {
+                self.world.note_mono(now);
+                if self.world.quick_timer_status(now).active {
+                    self.feed(vec![Event::CancelQuickTimer])?;
+                    self.say_menu_note("喝水歇眼闹钟已取消".to_string(), now, 2600);
+                } else {
+                    self.feed(vec![Event::StartQuickTimer {
+                        minutes: 15,
+                        label: "喝口水歇歇眼~".to_string(),
+                    }])?;
+                    self.say_menu_note(
+                        "喝水歇眼闹钟已定好：15 分钟后提醒你喝口水歇歇眼".to_string(),
+                        now,
+                        3000,
+                    );
+                }
             }
             ContextAction::DailyReview => self.show_daily_review(now),
             ContextAction::WeeklyRecap => self.show_weekly_recap(now),
@@ -327,6 +356,17 @@ impl App {
                     WeatherKind::Leaves => "窗外飘过几片暖色落叶",
                 };
                 self.say_menu_note(msg.to_string(), now, 2800);
+            }
+            ContextAction::CycleAccessory => {
+                let next = crate::settings::next_accessory(self.settings.accessory_kind());
+                self.mutate_setting(|s| s.accessory = next.as_str().to_string());
+                self.look.accessory = next;
+                let msg = if next == whisker_render::AccessoryKind::None {
+                    "摘下小配饰啦，恢复清爽小猫".to_string()
+                } else {
+                    format!("戴上「{}」啦，好看吗喵", next.label_zh())
+                };
+                self.say_menu_note(msg, now, 2800);
             }
             ContextAction::CycleAmbientSound => {
                 self.mutate_setting(|s| s.ambient_sound = s.ambient_sound.next());
@@ -468,9 +508,17 @@ impl App {
             }
         }
         let milestones = self.world.milestone_snapshot();
+        let pedometer = self.world.pedometer_snapshot();
         let recap: crate::usage_summary::WeeklyRecap =
             crate::usage_summary::summarize_week("近7天".to_string(), &spans, milestones, offset);
-        let text = crate::usage_summary::format_weekly_recap(&recap);
+        let mut text = crate::usage_summary::format_weekly_recap(&recap);
+        if let Some(pedo) = crate::usage_summary::WeeklyRecap::pedometer_highlight(
+            pedometer.steps_today,
+            pedometer.window_jumps_today,
+        ) {
+            text.push(' ');
+            text.push_str(&pedo);
+        }
         self.say_menu_note(text, now, 6200);
     }
 

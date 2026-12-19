@@ -1,5 +1,5 @@
 //! 运行时托盘退出、设置弹窗应用补丁、改猫名删实例与开箱铭牌聚焦测试。
-//! 子模块导航：改猫名删实例与拉取回调 `instance_and_fetcher`；激光/躲猫猫菜单与长期记忆卡 `companion_menu`；小猫窝、踩踩屏幕菜单与伴随白噪音运行期同步 `nest_and_ambient`。
+//! 子模块导航：改猫名删实例与拉取回调 `instance_and_fetcher`；激光/躲猫猫菜单与长期记忆卡 `companion_menu`；小猫窝、踩踩屏幕菜单与伴随白噪音运行期同步 `nest_and_ambient`；小配饰切换、步数展示与喝水歇眼闹钟 `r105_companion`。
 
 use whisker_platform::{headless::HeadlessPlatform, surface::UiEvent};
 
@@ -8,6 +8,7 @@ use super::*;
 mod companion_menu;
 mod instance_and_fetcher;
 mod nest_and_ambient;
+mod r105_companion;
 
 /// 串行化访问全局设置面板会话状态（`SESSION_EXTRAS` / `MODEL_FETCHER`）的测试。
 pub(super) static SETTINGS_SESSION_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -260,6 +261,10 @@ fn hides_care_actions_and_reflects_checkmarks() {
     assert!(default_items[1].0.starts_with("散步频率："));
     for (label, act) in [
         ("开始番茄钟（25/5）", menu::ContextAction::PomodoroStart),
+        (
+            "喝水歇眼闹钟（15 分钟）",
+            menu::ContextAction::ToggleQuickTimer,
+        ),
         ("今日回顾", menu::ContextAction::DailyReview),
         ("本周陪伴周报", menu::ContextAction::WeeklyRecap),
         ("逗猫模式（激光红点）", menu::ContextAction::ToggleLaser),
@@ -270,6 +275,7 @@ fn hides_care_actions_and_reflects_checkmarks() {
         ("放置小猫窝", menu::ContextAction::ToggleNest),
         ("踩踩屏幕", menu::ContextAction::TriggerPawprints),
         ("桌面微天气：晴", menu::ContextAction::CycleWeather),
+        ("小配饰：无", menu::ContextAction::CycleAccessory),
         ("伴随白噪音：关", menu::ContextAction::CycleAmbientSound),
         ("白噪音音量：中", menu::ContextAction::CycleAmbientVolume),
         (
@@ -293,6 +299,7 @@ fn hides_care_actions_and_reflects_checkmarks() {
     settings.do_not_disturb = true;
     settings.ambient_volume = 85;
     settings.ambient_follow_pomodoro = true;
+    settings.accessory = "bowtie".into();
     let flipped = menu::build_context_menu(
         &settings,
         &idle,
@@ -304,10 +311,15 @@ fn hides_care_actions_and_reflects_checkmarks() {
             scratch_active: true,
             nest_placed: true,
             weather: WeatherKind::Rain,
+            quick_timer_remaining_mins: Some(12),
         },
     );
     assert_eq!(flipped[0].0, "[x] 免打扰（固定空白区）");
     for (label, act) in [
+        (
+            "取消喝水歇眼闹钟（剩 12 分钟）",
+            menu::ContextAction::ToggleQuickTimer,
+        ),
         ("[x] 逗猫模式（激光红点）", menu::ContextAction::ToggleLaser),
         ("[x] 钻纸箱躲猫猫", menu::ContextAction::TogglePeekBox),
         ("[x] 丢毛线球", menu::ContextAction::ToggleYarnBall),
@@ -315,6 +327,7 @@ fn hides_care_actions_and_reflects_checkmarks() {
         ("[x] 猫抓板解压", menu::ContextAction::ToggleScratch),
         ("收回小猫窝", menu::ContextAction::ToggleNest),
         ("桌面微天气：细雨", menu::ContextAction::CycleWeather),
+        ("小配饰：酒红领结", menu::ContextAction::CycleAccessory),
         ("白噪音音量：高", menu::ContextAction::CycleAmbientVolume),
         (
             "[x] 专注自动伴随音",

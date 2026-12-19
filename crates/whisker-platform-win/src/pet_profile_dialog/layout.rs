@@ -408,9 +408,16 @@ pub(super) unsafe fn populate_controls(
     ] {
         add_label(text, LAYOUT_SPECS[idx].1, font, id);
     }
+    let today_with_pedometer = if view.pedometer_summary.trim().is_empty() {
+        view.today_summary.clone()
+    } else if view.today_summary.trim().is_empty() {
+        view.pedometer_summary.clone()
+    } else {
+        format!("{}\n{}", view.today_summary, view.pedometer_summary)
+    };
     make(
         "STATIC",
-        &view.today_summary,
+        &today_with_pedometer,
         st_wrap,
         LAYOUT_SPECS[17].1,
         fonts.body,

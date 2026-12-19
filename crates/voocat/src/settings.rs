@@ -195,9 +195,47 @@ pub const DEFAULT_PERSONALITY_CHATTINESS: u8 = 50;
 pub const DEFAULT_AMBIENT_VOLUME: u8 = 60;
 pub const MIN_AMBIENT_VOLUME: u8 = 10;
 pub const MAX_AMBIENT_VOLUME: u8 = 100;
+/// 默认小配饰配置值（无配饰）。
+pub const DEFAULT_ACCESSORY: &str = "none";
 
 const fn default_ambient_volume() -> u8 {
     DEFAULT_AMBIENT_VOLUME
+}
+
+fn default_accessory() -> String {
+    DEFAULT_ACCESSORY.to_string()
+}
+
+/// 严格解析持久化配饰键名：`none | bowtie | scarf | straw-hat | star-clip`。
+pub fn parse_accessory(raw: &str) -> Option<whisker_render::AccessoryKind> {
+    match raw.trim() {
+        "none" => Some(whisker_render::AccessoryKind::None),
+        "bowtie" => Some(whisker_render::AccessoryKind::Bowtie),
+        "scarf" => Some(whisker_render::AccessoryKind::Scarf),
+        "straw-hat" => Some(whisker_render::AccessoryKind::StrawHat),
+        "star-clip" => Some(whisker_render::AccessoryKind::StarClip),
+        _ => None,
+    }
+}
+
+/// 按 `无 → 酒红领结 → 暖冬围巾 → 夏日草帽 → 星光发夹 → 无` 顺序循环切换配饰。
+pub const fn next_accessory(cur: whisker_render::AccessoryKind) -> whisker_render::AccessoryKind {
+    use whisker_render::AccessoryKind;
+    match cur {
+        AccessoryKind::None => AccessoryKind::Bowtie,
+        AccessoryKind::Bowtie => AccessoryKind::Scarf,
+        AccessoryKind::Scarf => AccessoryKind::StrawHat,
+        AccessoryKind::StrawHat => AccessoryKind::StarClip,
+        AccessoryKind::StarClip => AccessoryKind::None,
+    }
+}
+
+/// 将配饰枚举映射为右键菜单项短文案。
+pub const fn accessory_menu_label(kind: whisker_render::AccessoryKind) -> &'static str {
+    match kind {
+        whisker_render::AccessoryKind::None => "无",
+        other => other.label_zh(),
+    }
 }
 
 /// 将伴随白噪音音量安全钳制到 `10..=100`。
@@ -319,6 +357,9 @@ pub struct AppSettings {
     /// 下班或午休催收工目标时间（严格 `HH:MM`，合法 `00:00..=23:59`，默认 None）。
     #[serde(default)]
     pub off_work_hhmm: Option<String>,
+    /// 小配饰：none | bowtie | scarf | straw-hat | star-clip（默认 none）。
+    #[serde(default = "default_accessory")]
+    pub accessory: String,
 }
 
 impl Default for AppSettings {
@@ -340,6 +381,7 @@ impl Default for AppSettings {
             ambient_volume: DEFAULT_AMBIENT_VOLUME,
             ambient_follow_pomodoro: false,
             off_work_hhmm: None,
+            accessory: DEFAULT_ACCESSORY.to_string(),
         }
     }
 }
@@ -356,6 +398,11 @@ impl AppSettings {
             self.pomodoro_focus_mins,
             self.pomodoro_break_mins,
         )
+    }
+
+    /// 解析当前持久化的小配饰枚举（异常值安全回退为无配饰）。
+    pub fn accessory_kind(&self) -> whisker_render::AccessoryKind {
+        parse_accessory(&self.accessory).unwrap_or(whisker_render::AccessoryKind::None)
     }
 }
 
@@ -408,6 +455,18 @@ pub fn load(dirs: &AppDirs) -> io::Result<AppSettings> {
                 ),
             ));
         }
+    }
+    if let Some(kind) = parse_accessory(&parsed.accessory) {
+        parsed.accessory = kind.as_str().to_string();
+    } else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!(
+                "{} 的 accessory 只认 none|bowtie|scarf|straw-hat|star-clip：{}",
+                display_path(&path),
+                parsed.accessory
+            ),
+        ));
     }
     Ok(parsed)
 }
@@ -480,6 +539,17 @@ pub fn save(dirs: &AppDirs, settings: &AppSettings) -> io::Result<()> {
                 format!("off_work_hhmm 格式须为 HH:MM（00:00..=23:59）：{raw}"),
             ));
         }
+    }
+    if let Some(kind) = parse_accessory(&normalized.accessory) {
+        normalized.accessory = kind.as_str().to_string();
+    } else {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            format!(
+                "accessory 只认 none|bowtie|scarf|straw-hat|star-clip：{}",
+                normalized.accessory
+            ),
+        ));
     }
     let body = toml::to_string_pretty(&normalized)
         .map_err(|e| io::Error::other(format!("序列化 settings.toml 失败：{e}")))?;

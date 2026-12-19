@@ -245,6 +245,11 @@ impl App {
         let has_today_focus =
             !today_summary.contains("打了个盹") && !today_summary.contains("还没翻到使用记录");
         let milestones = self.world.milestone_snapshot();
+        let pedometer = self.world.pedometer_snapshot();
+        let pedometer_summary = whisker_platform::pet_profile::format_pedometer_summary(
+            pedometer.steps_today,
+            pedometer.window_jumps_today,
+        );
         let badges = whisker_platform::pet_profile::derive_achievement_badges(
             companion_days,
             needs.happiness,
@@ -267,6 +272,7 @@ impl App {
             intimacy_stage: stage.to_string(),
             intimacy_note: note.to_string(),
             today_summary,
+            pedometer_summary,
             badges,
             personality_clinginess: self.settings.personality_clinginess,
             personality_tsundere: self.settings.personality_tsundere,
