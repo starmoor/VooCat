@@ -66,6 +66,13 @@ pub struct WeatherOverlay {
     pub style: cat::WeatherFxStyle,
 }
 
+/// 整窗场景内叠加的环境互动微特效参数（晒太阳暖光斑位于猫身下层，猫抓板木屑动线位于猫身前层、气泡之下）。
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ActivityOverlay {
+    pub sunbath: Option<cat::SunbathGlowStyle>,
+    pub scratch: Option<cat::ScratchSparksStyle>,
+}
+
 /// 画好的整窗。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Scene {
@@ -351,12 +358,51 @@ pub fn render_rig_with_weather_and_overlays(
     yarn: Option<YarnOverlay>,
     weather: Option<WeatherOverlay>,
 ) -> io::Result<Scene> {
+    render_rig_with_all_overlays(
+        rig,
+        look,
+        speech,
+        onboard,
+        font,
+        scale,
+        occluders,
+        shadow_style,
+        sprite,
+        laser,
+        ambient,
+        yarn,
+        weather,
+        None,
+    )
+}
+
+/// 按连续骨骼姿态画一整窗，支持全量叠加槽位（含晒太阳暖光斑与猫抓板木屑动线；`activity = None` 时与既有路径完全一致）。
+#[allow(clippy::too_many_arguments)]
+pub fn render_rig_with_all_overlays(
+    rig: &RigPose,
+    look: &Look,
+    speech: Option<SpeechBubble<'_>>,
+    onboard: Option<&OnboardVisual>,
+    font: Option<&Font>,
+    scale: f32,
+    occluders: &[WindowOccluder],
+    shadow_style: ShadowStyle,
+    sprite: Option<SpriteOverlay<'_>>,
+    laser: Option<LaserOverlay>,
+    ambient: Option<AmbientOverlay>,
+    yarn: Option<YarnOverlay>,
+    weather: Option<WeatherOverlay>,
+    activity: Option<ActivityOverlay>,
+) -> io::Result<Scene> {
     let rig = cat::finite_rig(*rig);
     let rig = &rig;
     let (w, h) = (SCENE_SIZE.0 as u32, SCENE_SIZE.1 as u32);
     let mut cv = Canvas::new(w, h, scale).ok_or_else(|| io::Error::other("窗口尺寸非法"))?;
     if let Some(ob) = onboard {
         stage_prop::draw_onboard_layer(&mut cv, look, rig, ob, font, PropLayer::BehindCat);
+    }
+    if let Some(sunbath) = activity.and_then(|a| a.sunbath) {
+        cat::draw_sunbath_glow(&mut cv, sunbath, (0.0, CAT_TOP));
     }
 
     let show_cat = onboard.is_none_or(|ob| ob.show_cat);
@@ -375,12 +421,15 @@ pub fn render_rig_with_weather_and_overlays(
         draw_yarn_overlay_in_safe_zone(&mut cv, look, yarn_ov);
     }
 
-    // 氛围粒子与微天气视觉层均合成在猫身安全区、气泡之下
+    // 氛围粒子、微天气与猫抓板木屑动线均合成在猫身安全区、气泡之下
     if let Some(amb) = ambient {
         cat::draw_ambient_fx(&mut cv, amb.style, (0.0, CAT_TOP));
     }
     if let Some(w_ov) = weather {
         cat::draw_weather_fx(&mut cv, w_ov.style, (0.0, CAT_TOP));
+    }
+    if let Some(scratch) = activity.and_then(|a| a.scratch) {
+        cat::draw_scratch_sparks(&mut cv, scratch, (0.0, CAT_TOP));
     }
 
     if let Some(ov) = laser {
