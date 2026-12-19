@@ -84,7 +84,8 @@ pub(in crate::runtime) fn render_rig_scene(
         .world
         .yarn_visual_state()
         .and_then(|vis| yarn_overlay_from_world(&vis, app.world.pos, app.scale));
-    scene::render_rig_with_scene_overlays(
+    let weather = weather_overlay_from_world(&app.world, now);
+    scene::render_rig_with_weather_and_overlays(
         rig,
         &app.look,
         speech,
@@ -97,6 +98,7 @@ pub(in crate::runtime) fn render_rig_scene(
         laser,
         ambient,
         yarn,
+        weather,
     )
 }
 
@@ -158,6 +160,42 @@ fn ambient_overlay_from_state(
     let mut style = AmbientFxStyle::new(kind, phase).with_anchor(anchor);
     style.intensity = intensity;
     Some(scene::AmbientOverlay { style })
+}
+
+/// 直接消费内核 `World::weather_visual_state(now)`，将桌面微天气映射为场景安全区叠层参数。
+fn weather_overlay_from_world(
+    world: &whisker_core::world::World,
+    now: MonoMs,
+) -> Option<scene::WeatherOverlay> {
+    world
+        .weather_visual_state(now)
+        .and_then(weather_overlay_from_state)
+}
+
+/// 将内核只读 `WeatherVisualState` 换算为渲染层 `WeatherOverlay`（含全量有限值与晴天静默守卫）。
+fn weather_overlay_from_state(
+    state: whisker_core::world::WeatherVisualState,
+) -> Option<scene::WeatherOverlay> {
+    use whisker_core::event::WeatherKind;
+    use whisker_render::cat::{WeatherFxKind, WeatherFxStyle};
+
+    if !state.intensity.is_finite() || !state.phase_secs.is_finite() {
+        return None;
+    }
+    let intensity = state.intensity.clamp(0.0, 1.0);
+    if intensity <= 0.005 {
+        return None;
+    }
+    let (kind, period_sec) = match state.kind {
+        WeatherKind::Clear => return None,
+        WeatherKind::Sunbeam => (WeatherFxKind::Sunbeam, 5.6),
+        WeatherKind::Rain => (WeatherFxKind::Rain, 1.4),
+        WeatherKind::Snow => (WeatherFxKind::Snow, 4.8),
+        WeatherKind::Leaves => (WeatherFxKind::Leaves, 4.2),
+    };
+    let phase = (state.phase_secs / period_sec).rem_euclid(1.0);
+    let style = WeatherFxStyle::new(kind, phase).with_intensity(intensity);
+    Some(scene::WeatherOverlay { style })
 }
 
 /// 将 `World::laser_visual_state()` 的屏幕逻辑坐标换算为 `192×288` 整窗逻辑画布叠加参数。
@@ -471,5 +509,70 @@ mod tests {
         ] {
             assert!(yarn_overlay_from_world(&culled, Point::new(200, 100), 2.0).is_none());
         }
+    }
+
+    #[test]
+    fn weather_overlay_maps_all_four_kinds_and_respects_silent_gates() {
+        use whisker_core::event::WeatherKind;
+        use whisker_core::world::WeatherVisualState;
+        use whisker_render::cat::WeatherFxKind;
+
+        for (core_kind, fx_kind) in [
+            (WeatherKind::Sunbeam, WeatherFxKind::Sunbeam),
+            (WeatherKind::Rain, WeatherFxKind::Rain),
+            (WeatherKind::Snow, WeatherFxKind::Snow),
+            (WeatherKind::Leaves, WeatherFxKind::Leaves),
+        ] {
+            let ov = weather_overlay_from_state(WeatherVisualState {
+                kind: core_kind,
+                intensity: 0.72,
+                phase_secs: 2.3,
+            })
+            .unwrap();
+            assert_eq!(ov.style.kind, fx_kind);
+            assert!((ov.style.intensity - 0.72).abs() < 1e-5);
+            assert!((0.0..1.0).contains(&ov.style.phase));
+        }
+
+        for bad in [
+            WeatherVisualState {
+                kind: WeatherKind::Clear,
+                intensity: 1.0,
+                phase_secs: 1.0,
+            },
+            WeatherVisualState {
+                kind: WeatherKind::Rain,
+                intensity: f32::NAN,
+                phase_secs: 1.0,
+            },
+            WeatherVisualState {
+                kind: WeatherKind::Snow,
+                intensity: 0.0,
+                phase_secs: 1.0,
+            },
+            WeatherVisualState {
+                kind: WeatherKind::Leaves,
+                intensity: 0.8,
+                phase_secs: f32::INFINITY,
+            },
+        ] {
+            assert!(weather_overlay_from_state(bad).is_none());
+        }
+
+        let mut world = whisker_core::world::World::new(
+            Point::new(0, 0),
+            Point::new(192, 288),
+            Rect::new(0, 0, 1280, 800),
+            9,
+        );
+        assert!(weather_overlay_from_world(&world, MonoMs(1_000)).is_none());
+        world.handle(Event::Weather(WeatherKind::Rain));
+        let rain = weather_overlay_from_world(&world, MonoMs(1_500)).unwrap();
+        assert_eq!(rain.style.kind, WeatherFxKind::Rain);
+        world.set_do_not_disturb(true);
+        assert!(weather_overlay_from_world(&world, MonoMs(1_600)).is_none());
+        world.set_do_not_disturb(false);
+        world.handle(Event::Weather(WeatherKind::Clear));
+        assert!(weather_overlay_from_world(&world, MonoMs(1_700)).is_none());
     }
 }

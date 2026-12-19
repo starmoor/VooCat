@@ -296,4 +296,13 @@ pub(super) const CASES: &[SnapshotCase] = &[
         name: "weather-leaves",
         render_args: &["--prop", "weather-leaves", "--t", "0.35"],
     },
+    // Batch 57 / R101：ID-51 暖阳微天气与 ID-54 午后晒太阳光斑
+    SnapshotCase {
+        name: "weather-sunbeam",
+        render_args: &["--prop", "weather-sunbeam", "--t", "0.35"],
+    },
+    SnapshotCase {
+        name: "sunbath-glow",
+        render_args: &["--prop", "sunbath-glow", "--t", "0.35"],
+    },
 ];
