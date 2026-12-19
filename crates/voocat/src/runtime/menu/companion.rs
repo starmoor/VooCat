@@ -1,9 +1,9 @@
-//! 右键菜单中的陪伴与日常交互项（番茄钟、今日回顾、逗猫激光红点与「我的猫咪」档案入口）。
+//! 右键菜单中的陪伴与日常交互项（番茄钟、今日回顾、逗猫激光红点、钻纸箱躲猫猫与「我的猫咪」档案入口）。
 
 use std::io;
 
 use whisker_core::{
-    event::Event,
+    event::{Event, PeekBoxCommand},
     pomodoro::{PomodoroCommand, PomodoroPhase, PomodoroStatus},
     time::{MonoMs, local_parts},
 };
@@ -12,12 +12,13 @@ use crate::settings::AppSettings;
 
 use super::{App, ContextAction, check_label};
 
-/// 追加番茄钟、今日回顾、逗猫模式（激光红点）与「我的猫咪…」菜单项。
+/// 追加番茄钟、今日回顾、逗猫模式（激光红点）、钻纸箱躲猫猫与「我的猫咪…」菜单项。
 pub(super) fn append_companion_items(
     items: &mut Vec<(String, Option<ContextAction>)>,
     settings: &AppSettings,
     pomodoro: &PomodoroStatus,
     laser_active: bool,
+    peek_box_active: bool,
 ) {
     match pomodoro.phase {
         PomodoroPhase::Idle => {
@@ -59,11 +60,15 @@ pub(super) fn append_companion_items(
         check_label(laser_active, "逗猫模式（激光红点）"),
         Some(ContextAction::ToggleLaser),
     ));
+    items.push((
+        check_label(peek_box_active, "钻纸箱躲猫猫"),
+        Some(ContextAction::TogglePeekBox),
+    ));
     items.push(("我的猫咪…".to_string(), Some(ContextAction::PetProfile)));
 }
 
 impl App {
-    /// 执行番茄钟、今日回顾、逗猫激光红点与「我的猫咪…」动作；未命中则返回 `Ok(false)`。
+    /// 执行番茄钟、今日回顾、逗猫激光红点、钻纸箱躲猫猫与「我的猫咪…」动作；未命中则返回 `Ok(false)`。
     pub(super) fn handle_companion_action(
         &mut self,
         action: ContextAction,
@@ -133,6 +138,26 @@ impl App {
                     }
                 } else {
                     "收起激光红点啦"
+                };
+                self.say_menu_note(msg.to_string(), now, 2800);
+            }
+            ContextAction::TogglePeekBox => {
+                let want = !self.world.peek_box_active();
+                self.world.note_mono(now);
+                let cmd = if want {
+                    PeekBoxCommand::Start
+                } else {
+                    PeekBoxCommand::Stop
+                };
+                self.feed(vec![Event::PeekBox(cmd)])?;
+                let msg = if want {
+                    if self.world.peek_box_active() {
+                        "钻进纸箱啦，戳戳箱子看看我"
+                    } else {
+                        "当前处于免打扰、逗猫或专注门控，暂时不能钻纸箱"
+                    }
+                } else {
+                    "从纸箱里出来啦"
                 };
                 self.say_menu_note(msg.to_string(), now, 2800);
             }
