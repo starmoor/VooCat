@@ -274,4 +274,13 @@ pub(super) const CASES: &[SnapshotCase] = &[
         name: "yarn-roll",
         render_args: &["--prop", "yarn-roll", "--t", "0.45"],
     },
+    // Batch 55 / R99：ID-49 高速弹跳毛线球与多猫贴贴打盹氛围视觉
+    SnapshotCase {
+        name: "yarn-roll-bounce",
+        render_args: &["--prop", "yarn-roll-bounce", "--t", "0.35"],
+    },
+    SnapshotCase {
+        name: "social-cuddle",
+        render_args: &["--prop", "social-cuddle", "--t", "0.40"],
+    },
 ];

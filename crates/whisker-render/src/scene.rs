@@ -54,6 +54,12 @@ pub struct AmbientOverlay {
     pub style: cat::AmbientFxStyle,
 }
 
+/// 整窗场景内叠加的可拨动滚动毛线球参数（坐标为 `192×288` 整窗逻辑画布坐标，绘制在前景道具层）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct YarnOverlay {
+    pub style: stage_prop::RollingYarnStyle,
+}
+
 /// 画好的整窗。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Scene {
@@ -273,6 +279,38 @@ pub fn render_rig_with_overlays(
     laser: Option<LaserOverlay>,
     ambient: Option<AmbientOverlay>,
 ) -> io::Result<Scene> {
+    render_rig_with_scene_overlays(
+        rig,
+        look,
+        speech,
+        onboard,
+        font,
+        scale,
+        occluders,
+        shadow_style,
+        sprite,
+        laser,
+        ambient,
+        None,
+    )
+}
+
+/// 按连续骨骼姿态画一整窗，支持序列帧、激光、氛围粒子与前景滚动毛线球全量叠加槽位（`yarn = None` 时与既有路径完全一致）。
+#[allow(clippy::too_many_arguments)]
+pub fn render_rig_with_scene_overlays(
+    rig: &RigPose,
+    look: &Look,
+    speech: Option<SpeechBubble<'_>>,
+    onboard: Option<&OnboardVisual>,
+    font: Option<&Font>,
+    scale: f32,
+    occluders: &[WindowOccluder],
+    shadow_style: ShadowStyle,
+    sprite: Option<SpriteOverlay<'_>>,
+    laser: Option<LaserOverlay>,
+    ambient: Option<AmbientOverlay>,
+    yarn: Option<YarnOverlay>,
+) -> io::Result<Scene> {
     let rig = cat::finite_rig(*rig);
     let rig = &rig;
     let (w, h) = (SCENE_SIZE.0 as u32, SCENE_SIZE.1 as u32);
@@ -290,6 +328,11 @@ pub fn render_rig_with_overlays(
 
     if let Some(ob) = onboard {
         stage_prop::draw_onboard_layer(&mut cv, look, rig, ob, font, PropLayer::InFrontOfCat);
+    }
+
+    // 前景可拨动滚动毛线球叠加层（带安全区裁剪与防 NaN 守卫，绝不侵入气泡区）
+    if let Some(yarn_ov) = yarn {
+        draw_yarn_overlay_in_safe_zone(&mut cv, look, yarn_ov);
     }
 
     // 氛围粒子合成在猫身氛围层、气泡之下，锚点已在猫画布安全区内防侵入气泡区
@@ -313,6 +356,22 @@ pub fn render_rig_with_overlays(
         bubble_rect: placed.rect,
         bubble_actions: placed.actions,
     })
+}
+
+fn draw_yarn_overlay_in_safe_zone(cv: &mut Canvas, look: &Look, overlay: YarnOverlay) {
+    let style = overlay.style;
+    let (cx, cy) = style.center;
+    if !cx.is_finite() || !cy.is_finite() || !style.radius.is_finite() || style.radius <= 0.5 {
+        return;
+    }
+    let pad = style.radius.clamp(6.0, 32.0) * 3.5;
+    let in_safe_zone = cx >= -pad
+        && cx <= SCENE_SIZE.0 + pad
+        && cy >= CAT_TOP - pad * 0.25
+        && cy <= SCENE_SIZE.1 + pad;
+    if in_safe_zone {
+        stage_prop::draw_rolling_yarn_ball(cv, look, style, (0.0, 0.0));
+    }
 }
 
 #[cfg(test)]
