@@ -1,5 +1,5 @@
 //! 原生 Win32 设置面板：macOS 15 分组卡片风格，不嵌 WebView、不开端口，支持 Per-Monitor DPI。
-//! 子模块导航：控件布局与重排 `controls`、事件处理与重绘 `handlers`、实例管理交互 `instances`、多模式定时提醒 `reminders`、保存与归一化 `save`、窗口生命周期与外观刷新 `window`。
+//! 子模块导航：控件布局与重排 `controls`、事件处理与重绘 `handlers`、控件 ID 与消息常量 `ids`、实例管理交互 `instances`、多模式定时提醒 `reminders`、保存与归一化 `save`、窗口生命周期与外观刷新 `window`。
 
 use std::{
     cell::RefCell,
@@ -26,98 +26,18 @@ use crate::{
 
 mod controls;
 mod handlers;
+mod ids;
 mod instances;
 mod reminders;
 mod save;
 mod window;
 use controls::{CLIENT_H, CLIENT_W, populate_controls};
 use handlers::{is_checked, read_text};
+use ids::*;
 use save::handle_save;
 pub(super) use save::{provider_index, resolve_provider, same_data_dir};
 use window::{DialogGuard, register_class};
 pub(crate) use window::{apply_app_icon, is_settings_window, refresh_appearance};
-
-const DIALOG_CLASS: &str = "VooCatSettingsDialog";
-const WIN_STYLE: WINDOW_STYLE =
-    WINDOW_STYLE(WS_OVERLAPPED.0 | WS_CAPTION.0 | WS_SYSMENU.0 | WS_CLIPCHILDREN.0);
-const WIN_EX_STYLE: WINDOW_EX_STYLE = WINDOW_EX_STYLE(WS_EX_TOPMOST.0);
-
-const BM_GETCHECK_MSG: u32 = 0x00F0;
-const LB_ADDSTRING_MSG: u32 = 0x0180;
-const LB_INSERTSTRING_MSG: u32 = 0x0181;
-const LB_DELETESTRING_MSG: u32 = 0x0182;
-const LB_SETCURSEL_MSG: u32 = 0x0186;
-const LB_GETCURSEL_MSG: u32 = 0x0188;
-const BST_CHECKED_VAL: usize = 1;
-const WM_MODELS_DONE: u32 = WM_APP + 10;
-const WM_MODS_DONE: u32 = WM_APP + 11;
-
-const ID_LLM_ENABLED: i32 = 101;
-const ID_LLM_PROVIDER: i32 = 102;
-const ID_LLM_MODEL: i32 = 103;
-const ID_LLM_BASE_URL: i32 = 104;
-const ID_LLM_KEY: i32 = 105;
-const ID_LLM_MODEL_PICK: i32 = 106;
-const ID_LLM_MODEL_FETCH: i32 = 107;
-const ID_LLM_MODEL_HINT: i32 = 108;
-const ID_VOLUME: i32 = 201;
-const ID_MUTED: i32 = 202;
-const ID_AUTOSTART: i32 = 203;
-const ID_WANDER: i32 = 204;
-const ID_DND: i32 = 205;
-const ID_CAT_NAME: i32 = 206;
-const ID_DATA_DIR: i32 = 207;
-const ID_DATA_DIR_OPEN: i32 = 208;
-const ID_DATA_DIR_CHANGE: i32 = 209;
-const ID_DATA_DIR_HINT: i32 = 210;
-const ID_SHADOW_STYLE: i32 = 211;
-const ID_REM_LIST: i32 = 301;
-const ID_REM_TEXT: i32 = 302;
-const ID_REM_EVERY: i32 = 303;
-const ID_REM_WINDOW: i32 = 304;
-const ID_REM_ADD: i32 = 305;
-const ID_REM_DEL: i32 = 306;
-const ID_REM_MODE: i32 = 307;
-const ID_REM_AT: i32 = 308;
-const ID_REM_HINT: i32 = 309;
-const ID_REM_TOGGLE: i32 = 310;
-const ID_REM_PRUNE: i32 = 311;
-const ID_REM_DAYS: i32 = 312;
-const ID_INST_LIST: i32 = 401;
-const ID_INST_NEW: i32 = 402;
-const ID_INST_STOP: i32 = 403;
-const ID_INST_DEL: i32 = 404;
-const ID_INST_RENAME: i32 = 405;
-/// 使用 Win32 标准 IDOK / IDCANCEL，配合 `DM_GETDEFID` 与 `IsDialogMessageW` 支持回车保存与 Esc 取消。
-const ID_SAVE: i32 = 1;
-const ID_CANCEL: i32 = 2;
-
-const ID_SEC_LLM: i32 = 500;
-const ID_SEC_GENERAL: i32 = 501;
-const ID_SEC_REM: i32 = 502;
-const ID_SEC_INST: i32 = 503;
-const ID_SEC_MODS: i32 = 504;
-const ID_SEC_TOKEN: i32 = 505;
-const ID_MOD_LIST: i32 = 601;
-const ID_MOD_HINT: i32 = 602;
-const ID_MOD_TOGGLE: i32 = 603;
-const ID_MOD_RELOAD: i32 = 604;
-const ID_MOD_IMPORT: i32 = 605;
-const ID_MOD_UNINSTALL: i32 = 606;
-const ID_TOKEN_NOTE: i32 = 701;
-const ID_TOKEN_REFRESH: i32 = 702;
-const ID_TOKEN_TEXT: i32 = 703;
-const ID_UNIT_EVERY: i32 = 510;
-const ID_UNIT_MIN: i32 = 511;
-const ID_LBL_PROVIDER: i32 = 520;
-const ID_LBL_MODEL: i32 = 521;
-const ID_LBL_BASE_URL: i32 = 522;
-const ID_LBL_KEY: i32 = 523;
-const ID_LBL_VOLUME: i32 = 524;
-const ID_LBL_WANDER: i32 = 525;
-const ID_LBL_DATA_DIR: i32 = 526;
-const ID_LBL_CAT_NAME: i32 = 527;
-const ID_LBL_SHADOW_STYLE: i32 = 528;
 
 static SETTINGS_HWND: AtomicIsize = AtomicIsize::new(0);
 static NEXT_SESSION_ID: AtomicU64 = AtomicU64::new(1);
