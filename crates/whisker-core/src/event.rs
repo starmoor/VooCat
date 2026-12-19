@@ -161,6 +161,8 @@ pub enum Event {
     FeedTreat(TreatKind),
     /// 可拨动桌面毛线球控制命令。
     YarnBall(YarnCommand),
+    /// 桌面微天气氛围切换（纯本地零联网）。
+    Weather(WeatherKind),
 }
 
 /// 「钻纸箱躲猫猫」互动控制命令。
@@ -204,6 +206,47 @@ pub enum YarnCommand {
     Flick { vx: f32 },
     /// 立即安全收起毛线球。
     Stop,
+}
+
+/// 桌面微天气氛围种类（纯本地手工切换，零联网）。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum WeatherKind {
+    /// 晴朗无氛围叠加。
+    #[default]
+    Clear,
+    /// 暖阳斜照光束。
+    Sunbeam,
+    /// 细雨窗景。
+    Rain,
+    /// 轻柔飘雪。
+    Snow,
+    /// 秋风落叶。
+    Leaves,
+}
+
+impl WeatherKind {
+    /// 稳定协议字符串标签（`clear|sunbeam|rain|snow|leaves`）。
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            WeatherKind::Clear => "clear",
+            WeatherKind::Sunbeam => "sunbeam",
+            WeatherKind::Rain => "rain",
+            WeatherKind::Snow => "snow",
+            WeatherKind::Leaves => "leaves",
+        }
+    }
+
+    /// 从命令行或控制协议字符串解析微天气种类。
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "clear" => Some(WeatherKind::Clear),
+            "sunbeam" => Some(WeatherKind::Sunbeam),
+            "rain" => Some(WeatherKind::Rain),
+            "snow" => Some(WeatherKind::Snow),
+            "leaves" => Some(WeatherKind::Leaves),
+            _ => None,
+        }
+    }
 }
 
 /// 可在同屏同伴猫之间传染或近距离触发的轻社交互动标记。

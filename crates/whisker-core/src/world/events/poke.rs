@@ -27,6 +27,14 @@ impl World {
         }
         let mut effects = Vec::new();
         if !annoyed {
+            if let Some(pos) = self.cursor
+                && self.on_body
+            {
+                let zone = classify_pet_zone(pos, self.rect(), self.behavior.facing_left);
+                if zone.is_sensitive() {
+                    return self.try_trigger_sensitive_protest(zone, now);
+                }
+            }
             self.stats.apply(Action::Pet);
             if self.stats.needs().fatigue < 75.0 {
                 self.apply_care_reaction(Action::Pet, now);

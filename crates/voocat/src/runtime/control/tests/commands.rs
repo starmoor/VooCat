@@ -49,6 +49,7 @@ fn every_control_cmd_arm_round_trips_through_parse() {
         ),
         ("sim-treat", r#"{"cmd":"sim-treat","action":"status"}"#),
         ("sim-yarn", r#"{"cmd":"sim-yarn","action":"status"}"#),
+        ("sim-weather", r#"{"cmd":"sim-weather","action":"status"}"#),
     ];
 
     let src = include_str!("../parse.rs");
@@ -312,4 +313,74 @@ fn sim_yarn_control_contract_spawns_flicks_stops_and_reports_status() {
     let stopped = handle(&mut app, Control::SimYarn(yarn::YarnAction::Stop));
     assert_eq!(stopped["ok"], true, "{stopped}");
     assert_eq!(stopped["yarn"]["active"], false);
+}
+
+#[test]
+fn sim_weather_control_contract_switches_modes_and_reports_status() {
+    use whisker_core::event::WeatherKind;
+
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-weather","action":"rain"}"#),
+        Ok(Control::SimWeather(weather::WeatherAction::Set(
+            WeatherKind::Rain
+        )))
+    ));
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-weather","action":"snow"}"#),
+        Ok(Control::SimWeather(weather::WeatherAction::Set(
+            WeatherKind::Snow
+        )))
+    ));
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-weather","action":"leaves"}"#),
+        Ok(Control::SimWeather(weather::WeatherAction::Set(
+            WeatherKind::Leaves
+        )))
+    ));
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-weather","action":"sunbeam"}"#),
+        Ok(Control::SimWeather(weather::WeatherAction::Set(
+            WeatherKind::Sunbeam
+        )))
+    ));
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-weather","action":"clear"}"#),
+        Ok(Control::SimWeather(weather::WeatherAction::Set(
+            WeatherKind::Clear
+        )))
+    ));
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-weather","action":"status"}"#),
+        Ok(Control::SimWeather(weather::WeatherAction::Status))
+    ));
+    assert!(
+        parse(r#"{"cmd":"sim-weather","action":"storm"}"#)
+            .unwrap_err()
+            .contains("不认识")
+    );
+
+    let (mut app, _rx) = app(monitors(), Point::new(0, 0), None);
+    let init = handle(
+        &mut app,
+        Control::SimWeather(weather::WeatherAction::Status),
+    );
+    assert_eq!(init["ok"], true, "{init}");
+    assert_eq!(init["weather"]["kind"], "clear");
+    assert_eq!(init["weather"]["active"], false);
+
+    let rain = handle(
+        &mut app,
+        Control::SimWeather(weather::WeatherAction::Set(WeatherKind::Rain)),
+    );
+    assert_eq!(rain["ok"], true, "{rain}");
+    assert_eq!(rain["weather"]["kind"], "rain");
+    assert_eq!(rain["weather"]["active"], true);
+
+    let cleared = handle(
+        &mut app,
+        Control::SimWeather(weather::WeatherAction::Set(WeatherKind::Clear)),
+    );
+    assert_eq!(cleared["ok"], true, "{cleared}");
+    assert_eq!(cleared["weather"]["kind"], "clear");
+    assert_eq!(cleared["weather"]["active"], false);
 }

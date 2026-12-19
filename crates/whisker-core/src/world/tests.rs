@@ -28,6 +28,8 @@ mod peek_box;
 #[cfg(test)]
 mod perception;
 #[cfg(test)]
+mod petting_and_weather;
+#[cfg(test)]
 mod pomodoro;
 #[cfg(test)]
 mod ragdoll;

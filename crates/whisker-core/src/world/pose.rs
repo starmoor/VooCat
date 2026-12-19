@@ -19,6 +19,7 @@ impl World {
             || self.peek_box.is_active()
             || self.treat.is_active()
             || self.yarn.is_active()
+            || self.weather.is_fading_in()
             || self.platform_sway.abs() >= super::support::PLATFORM_SWAY_EPS
         {
             ANIM_FRAME_MS
@@ -148,6 +149,7 @@ impl World {
             }
         } else {
             self.apply_expression(&mut pose);
+            self.apply_petting_pose(&mut pose);
         }
         pose
     }

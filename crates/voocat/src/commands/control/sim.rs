@@ -354,3 +354,36 @@ pub fn sim_yarn(action: Option<&str>, opts: &Opts, json: bool) -> io::Result<i32
         )
     })
 }
+
+/// 测试用：切换或查询桌面微天气氛围状态机。
+pub fn sim_weather(action: Option<&str>, opts: &Opts, json: bool) -> io::Result<i32> {
+    let verb = match action {
+        Some("clear") => "clear",
+        Some("sunbeam") => "sunbeam",
+        Some("rain") => "rain",
+        Some("snow") => "snow",
+        Some("leaves") => "leaves",
+        Some("status") => "status",
+        _ => {
+            return Err(crate::cli::usage(
+                "用法：voocat sim-weather clear|sunbeam|rain|snow|leaves|status [--id 实例]".into(),
+            ));
+        }
+    };
+    finish(
+        call(opts, json!({"cmd": "sim-weather", "action": verb})),
+        json,
+        |v| {
+            let w = &v["weather"];
+            let kind = w["kind"].as_str().unwrap_or("clear");
+            let active = w["active"].as_bool().unwrap_or(false);
+            let intensity = w["intensity"].as_f64().unwrap_or(0.0);
+            let suppressed = w["suppressed"].as_bool().unwrap_or(false);
+            format!(
+                "桌面微天气 {kind}（{}，强度 {intensity:.2}{}）",
+                if active { "显示中" } else { "静默" },
+                if suppressed { "，门控压制" } else { "" }
+            )
+        },
+    )
+}
