@@ -54,6 +54,7 @@ const PROPS: &[&str] = &[
     "bubble-warm-note",
     "bubble-starlight",
     "moonlight-sit",
+    "water-bowl-lapping",
 ];
 
 /// 把一个道具在一段动作里的样子并排画出来，用来在 Mac 上看效果。
@@ -79,6 +80,9 @@ pub(super) fn render_prop(opts: &Opts, prop: &str, scale: f32) -> io::Result<Fra
     }
     if prop == "moonlight-sit" {
         return render_moonlight_sit_scene(opts, scale);
+    }
+    if prop == "water-bowl-lapping" {
+        return render_water_bowl_lapping_scene(opts, scale);
     }
     let times: Vec<f32> = match opts.get("t") {
         Some(t) => vec![parse_unit(t, "--t")?],
@@ -478,4 +482,57 @@ fn render_moonlight_sit_scene(opts: &Opts, scale: f32) -> io::Result<Frame> {
     let mut frame = cat::render(&pose, &look, scale).ok_or_else(|| io::Error::other("渲染失败"))?;
     whisker_render::apply_moonlight_tint(&mut frame, 0.65);
     Ok(frame)
+}
+
+/// 渲染桌面小水碗舔水整窗预览（192×288）：前倾坐姿小猫配陶瓷水碗、清透涟漪与轻溅水珠。
+fn render_water_bowl_lapping_scene(opts: &Opts, scale: f32) -> io::Result<Frame> {
+    use whisker_core::{
+        pose::{BodyMode, Collar, Emotion},
+        rig::RigPose,
+    };
+    let phase = match opts.get("t") {
+        Some(t) => parse_unit(t, "--t")?,
+        None => 0.35,
+    };
+    let look = parse_breed_look(opts)?;
+    let pose = Pose {
+        mode: BodyMode::Sit,
+        emotion: Emotion::Happy,
+        eye_open: 0.32,
+        head_dx: 8.0,
+        head_dy: 10.0,
+        head_tilt: 12.0,
+        gaze_x: 0.55,
+        gaze_y: 0.72,
+        ear_l: 2.0,
+        ear_r: 3.0,
+        tail_lift: 4.0,
+        tail_wag: 8.0,
+        collar: Collar::FishTag,
+        ..Pose::default()
+    };
+    let rig = RigPose::from_pose(&pose);
+    let bowl =
+        scene::WaterBowlOverlay::new(scene::WaterBowlVisualPhase::Lapping, (38.0, 0.0), phase);
+    let activity = scene::ExtendedActivityOverlay {
+        water_bowl: Some(bowl),
+        ..scene::ExtendedActivityOverlay::default()
+    };
+    let sc = scene::render_rig_with_extended_overlays(
+        &rig,
+        &look,
+        None,
+        None,
+        None,
+        scale,
+        &[],
+        scene::ShadowStyle::Dark,
+        None,
+        None,
+        None,
+        None,
+        None,
+        Some(activity),
+    )?;
+    Ok(sc.frame)
 }
