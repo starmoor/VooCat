@@ -332,6 +332,8 @@ mod tests {
             sunbath_sessions: 1,
             scratch_sessions: 1,
             pomodoro_completed: 2,
+            drink_checkins: 0,
+            todo_clears: 0,
         };
         let veteran = derive_achievement_badges(35, 85.0, 4, true, full_ms);
         for expected in [
