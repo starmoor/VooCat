@@ -48,6 +48,7 @@ fn every_control_cmd_arm_round_trips_through_parse() {
             r#"{"cmd":"sim-peek-box","action":"status"}"#,
         ),
         ("sim-treat", r#"{"cmd":"sim-treat","action":"status"}"#),
+        ("sim-yarn", r#"{"cmd":"sim-yarn","action":"status"}"#),
     ];
 
     let src = include_str!("../parse.rs");
@@ -265,4 +266,50 @@ fn sim_treat_control_contract_feeds_fish_tube_and_reports_status() {
     assert_eq!(tube["treat"]["active"], true);
     assert_eq!(tube["treat"]["kind"], "tube");
     assert_eq!(tube["treat"]["fed_count"], 2);
+}
+
+#[test]
+fn sim_yarn_control_contract_spawns_flicks_stops_and_reports_status() {
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-yarn","action":"spawn"}"#),
+        Ok(Control::SimYarn(yarn::YarnAction::Spawn))
+    ));
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-yarn","action":"flick","vx":-420.5}"#),
+        Ok(Control::SimYarn(yarn::YarnAction::Flick { vx: Some(v) })) if (v + 420.5).abs() < 1e-3
+    ));
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-yarn","action":"stop"}"#),
+        Ok(Control::SimYarn(yarn::YarnAction::Stop))
+    ));
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-yarn","action":"status"}"#),
+        Ok(Control::SimYarn(yarn::YarnAction::Status))
+    ));
+    assert!(
+        parse(r#"{"cmd":"sim-yarn","action":"bogus"}"#)
+            .unwrap_err()
+            .contains("不认识")
+    );
+
+    let (mut app, _rx) = app(monitors(), Point::new(0, 0), None);
+    let init = handle(&mut app, Control::SimYarn(yarn::YarnAction::Status));
+    assert_eq!(init["ok"], true, "{init}");
+    assert_eq!(init["yarn"]["active"], false);
+
+    let spawned = handle(&mut app, Control::SimYarn(yarn::YarnAction::Spawn));
+    assert_eq!(spawned["ok"], true, "{spawned}");
+    assert_eq!(spawned["yarn"]["active"], true);
+
+    let flicked = handle(
+        &mut app,
+        Control::SimYarn(yarn::YarnAction::Flick { vx: Some(480.0) }),
+    );
+    assert_eq!(flicked["ok"], true, "{flicked}");
+    assert_eq!(flicked["yarn"]["active"], true);
+    assert!((flicked["yarn"]["vx"].as_f64().unwrap_or(0.0) - 480.0).abs() < 1e-3);
+
+    let stopped = handle(&mut app, Control::SimYarn(yarn::YarnAction::Stop));
+    assert_eq!(stopped["ok"], true, "{stopped}");
+    assert_eq!(stopped["yarn"]["active"], false);
 }

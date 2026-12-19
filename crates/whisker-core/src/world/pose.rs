@@ -18,6 +18,7 @@ impl World {
             || self.laser.is_animating()
             || self.peek_box.is_active()
             || self.treat.is_active()
+            || self.yarn.is_active()
             || self.platform_sway.abs() >= super::support::PLATFORM_SWAY_EPS
         {
             ANIM_FRAME_MS

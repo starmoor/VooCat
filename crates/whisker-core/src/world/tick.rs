@@ -56,6 +56,7 @@ impl World {
         let mut laser_effects = self.tick_laser_pre_step(now, facing_dt_ms);
         let peek_box_effects = self.tick_peek_box(now, facing_dt_ms);
         let treat_effects = self.tick_treat(now, facing_dt_ms);
+        let yarn_effects = self.tick_yarn_ball(now, facing_dt_ms);
         let action_effects =
             if self.onboard.is_none() && !self.peek_box_active() && !self.treat_active() {
                 let (mut fx, flavor) = self.step_actions(now);
@@ -221,6 +222,7 @@ impl World {
         effects.extend(laser_effects);
         effects.extend(peek_box_effects);
         effects.extend(treat_effects);
+        effects.extend(yarn_effects);
         effects.extend(action_effects);
         effects.extend(self.sync_click_through());
         effects.push(Effect::Present);

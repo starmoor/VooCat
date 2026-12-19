@@ -183,6 +183,7 @@ impl World {
         if self.peek_box.active {
             return vec![Effect::Present];
         }
+        self.exit_yarn_safely();
         let budget = self.peek_box.roll_hide_budget(self.seed);
         self.peek_box.active = true;
         self.peek_box.stage = PeekBoxStage::Hide;

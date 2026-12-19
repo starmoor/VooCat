@@ -148,6 +148,9 @@ impl World {
         if self.peek_box_active() {
             self.exit_peek_box_safely();
         }
+        if self.yarn_active() {
+            self.exit_yarn_safely();
+        }
         let duration = TreatState::duration_for(kind);
         self.treat.active = Some(kind);
         self.treat.elapsed_ms = 0;

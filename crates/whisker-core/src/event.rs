@@ -159,6 +159,8 @@ pub enum Event {
     PeekBox(PeekBoxCommand),
     /// 投喂交互零食（小鱼干 / 猫条）。
     FeedTreat(TreatKind),
+    /// 可拨动桌面毛线球控制命令。
+    YarnBall(YarnCommand),
 }
 
 /// 「钻纸箱躲猫猫」互动控制命令。
@@ -193,27 +195,55 @@ impl TreatKind {
     }
 }
 
-/// 可在同屏同伴猫之间传染的轻动作标记。
+/// 可拨动桌面毛线球控制命令。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum YarnCommand {
+    /// 在猫身侧地面生成并轻推一个毛线球。
+    Spawn,
+    /// 以指定水平初速度（逻辑像素/秒，正右负左）拨动毛线球。
+    Flick { vx: f32 },
+    /// 立即安全收起毛线球。
+    Stop,
+}
+
+/// 可在同屏同伴猫之间传染或近距离触发的轻社交互动标记。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PeerAction {
     Yawn,
     Stretch,
+    /// 近距离凑近轻嗅打招呼。
+    Sniff,
+    /// 近距离轻快追逐嬉戏。
+    PlayChase,
+    /// 近距离贴贴伴睡打盹。
+    CuddleNap,
 }
 
 impl PeerAction {
-    /// 若本机行为属于可传染动作，则返回对应枚举。
+    /// 若本机行为属于可传染或近距离社交动作，则返回对应枚举。
     pub fn from_behavior(behavior: crate::behavior::Behavior) -> Option<Self> {
         match behavior {
             crate::behavior::Behavior::Yawn => Some(Self::Yawn),
             crate::behavior::Behavior::Stretch => Some(Self::Stretch),
+            crate::behavior::Behavior::Nuzzle => Some(Self::Sniff),
+            crate::behavior::Behavior::ChasePeer => Some(Self::PlayChase),
+            crate::behavior::Behavior::Sleep => Some(Self::CuddleNap),
             _ => None,
         }
+    }
+
+    /// 是否属于近距离多猫社交互动（适用更紧凑距离门控与独立社交冷却）。
+    pub const fn is_close_social(self) -> bool {
+        matches!(self, Self::Sniff | Self::PlayChase | Self::CuddleNap)
     }
 
     pub fn behavior(self) -> crate::behavior::Behavior {
         match self {
             Self::Yawn => crate::behavior::Behavior::Yawn,
             Self::Stretch => crate::behavior::Behavior::Stretch,
+            Self::Sniff => crate::behavior::Behavior::Nuzzle,
+            Self::PlayChase => crate::behavior::Behavior::ChasePeer,
+            Self::CuddleNap => crate::behavior::Behavior::Sleep,
         }
     }
 }

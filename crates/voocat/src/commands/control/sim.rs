@@ -315,3 +315,42 @@ pub fn sim_treat(action: Option<&str>, opts: &Opts, json: bool) -> io::Result<i3
         },
     )
 }
+
+/// 测试用：控制或查询桌面可拨动毛线球状态机。
+pub fn sim_yarn(action: Option<&str>, opts: &Opts, json: bool) -> io::Result<i32> {
+    let verb = match action {
+        Some("spawn") => "spawn",
+        Some("flick") => "flick",
+        Some("stop") => "stop",
+        Some("status") => "status",
+        _ => {
+            return Err(crate::cli::usage(
+                "用法：voocat sim-yarn spawn|flick|stop|status [--vx 速度] [--id 实例]".into(),
+            ));
+        }
+    };
+    let mut req = json!({"cmd": "sim-yarn", "action": verb});
+    if verb == "flick"
+        && let Some(raw_vx) = opts.get("vx")
+    {
+        let vx: f64 = raw_vx
+            .parse()
+            .map_err(|_| crate::cli::usage(format!("--vx 应为数字：{raw_vx}")))?;
+        if !vx.is_finite() {
+            return Err(crate::cli::usage(format!("--vx 应为有限数字：{raw_vx}")));
+        }
+        req["vx"] = json!(vx);
+    }
+    finish(call(opts, req), json, |v| {
+        let y = &v["yarn"];
+        let active = y["active"].as_bool().unwrap_or(false);
+        let x = y["x"].as_f64().unwrap_or(0.0);
+        let vx = y["vx"].as_f64().unwrap_or(0.0);
+        let bats = y["bat_count"].as_u64().unwrap_or(0);
+        let bounces = y["bounce_count"].as_u64().unwrap_or(0);
+        format!(
+            "桌面毛线球 {}（x={x:.0}，vx={vx:.0}，拍击 {bats} 次，反弹 {bounces} 次）",
+            if active { "滚动中" } else { "未激活" }
+        )
+    })
+}
