@@ -12,6 +12,7 @@ use whisker_render::{
     frame::Frame,
     props::{self, Package, Tag},
     scene,
+    stage_prop::{RollingYarnStyle, draw_rolling_yarn_ball},
     text::Font,
 };
 
@@ -35,6 +36,7 @@ const PROPS: &[&str] = &[
     "ambient-happy-hearts",
     "ambient-night-moon",
     "ambient-morning-glow",
+    "yarn-roll",
 ];
 
 /// 把一个道具在一段动作里的样子并排画出来，用来在 Mac 上看效果。
@@ -117,6 +119,18 @@ pub(super) fn render_prop(opts: &Opts, prop: &str, scale: f32) -> io::Result<Fra
                 };
                 let style = AmbientFxStyle::new(kind, *t).with_anchor((96.0, 96.0));
                 draw_ambient_fx(&mut cv, style, (ox, 0.0));
+            }
+            "yarn-roll" => {
+                let p = t.clamp(0.0, 1.0);
+                let cx = 78.0 + 42.0 * p;
+                let bounce_wave = (p * std::f32::consts::PI * 2.0).sin();
+                let lift = bounce_wave.max(0.0) * 6.0;
+                let squash = (-bounce_wave).max(0.0) * 0.42;
+                let style =
+                    RollingYarnStyle::new((cx, 122.0 - lift), p * std::f32::consts::TAU * 1.4)
+                        .with_velocity(0.72)
+                        .with_bounce(squash, lift);
+                draw_rolling_yarn_ball(&mut cv, &look, style, (ox, 0.0));
             }
             other => {
                 return Err(bad_input(format!(

@@ -79,7 +79,8 @@ pub(in crate::runtime) fn render_rig_scene(
         });
     let laser_vis = app.world.laser_visual_state();
     let laser = laser_overlay_from_world(&laser_vis, app.world.pos, app.scale);
-    scene::render_rig_with_sprite_and_laser(
+    let ambient = ambient_overlay_from_world(&app.world, onboard.is_some(), laser.is_some(), now.0);
+    scene::render_rig_with_overlays(
         rig,
         &app.look,
         speech,
@@ -90,7 +91,94 @@ pub(in crate::runtime) fn render_rig_scene(
         crate::settings::shadow_style_to_render(app.settings.shadow_style),
         sprite,
         laser,
+        ambient,
     )
+}
+
+/// 实机氛围情绪粒子门控输入（便于离线单测完整覆盖各类静默条件与安全区边界）。
+#[derive(Debug, Clone, Copy)]
+struct AmbientGateInput {
+    behavior: whisker_core::behavior::Behavior,
+    joy: f32,
+    onboarding: bool,
+    departing: bool,
+    privacy_cover: bool,
+    do_not_disturb: bool,
+    laser_active: bool,
+    peek_box_active: bool,
+    now_ms: u64,
+}
+
+/// 按当前世界状态与静默门控决定是否叠加氛围情绪粒子（开箱/离场/隐私遮罩/免打扰/激光/躲猫猫时静默关闭）。
+fn ambient_overlay_from_world(
+    world: &whisker_core::world::World,
+    onboarding: bool,
+    laser_active: bool,
+    now_ms: u64,
+) -> Option<scene::AmbientOverlay> {
+    select_ambient_overlay(AmbientGateInput {
+        behavior: world.behavior(),
+        joy: world.affect().sanitized().joy,
+        onboarding,
+        departing: world.is_departing(),
+        privacy_cover: world.cover_phase() != whisker_core::gaze::CoverPhase::Off,
+        do_not_disturb: world.do_not_disturb(),
+        laser_active: laser_active || world.laser_visual_state().active,
+        peek_box_active: world.peek_box_active(),
+        now_ms,
+    })
+}
+
+fn select_ambient_overlay(input: AmbientGateInput) -> Option<scene::AmbientOverlay> {
+    use whisker_core::behavior::Behavior;
+    use whisker_render::cat::{AmbientFxStyle, AmbientKind};
+
+    if input.onboarding
+        || input.departing
+        || input.privacy_cover
+        || input.do_not_disturb
+        || input.laser_active
+        || input.peek_box_active
+    {
+        return None;
+    }
+
+    let joy = if input.joy.is_finite() {
+        input.joy.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+
+    if input.behavior == Behavior::Sleep {
+        let phase = (input.now_ms % 3600) as f32 / 3600.0;
+        let mut style =
+            AmbientFxStyle::new(AmbientKind::SleepZzz, phase).with_anchor((148.0, 46.0));
+        style.intensity = 0.85;
+        return Some(scene::AmbientOverlay { style });
+    }
+
+    let happy_play = matches!(
+        input.behavior,
+        Behavior::Knead | Behavior::Nuzzle | Behavior::Greet
+    ) || (joy >= 0.45
+        && matches!(
+            input.behavior,
+            Behavior::Idle
+                | Behavior::Watch
+                | Behavior::ChaseCursor
+                | Behavior::Pounce
+                | Behavior::Stretch
+        ));
+
+    if happy_play {
+        let phase = (input.now_ms % 2600) as f32 / 2600.0;
+        let mut style =
+            AmbientFxStyle::new(AmbientKind::HappyHearts, phase).with_anchor((148.0, 42.0));
+        style.intensity = (0.68 + 0.28 * joy).clamp(0.68, 0.96);
+        return Some(scene::AmbientOverlay { style });
+    }
+
+    None
 }
 
 /// 将 `World::laser_visual_state()` 的屏幕逻辑坐标换算为 `192×288` 整窗逻辑画布叠加参数。
@@ -301,5 +389,87 @@ mod tests {
             ..empty_laser()
         };
         assert!(laser_overlay_from_world(&far, Point::new(200, 100), 2.0).is_none());
+    }
+
+    #[test]
+    fn ambient_overlay_respects_silent_gates_and_safe_zone() {
+        use whisker_core::behavior::Behavior;
+        use whisker_render::cat::AmbientKind;
+
+        let base = AmbientGateInput {
+            behavior: Behavior::Sleep,
+            joy: 0.0,
+            onboarding: false,
+            departing: false,
+            privacy_cover: false,
+            do_not_disturb: false,
+            laser_active: false,
+            peek_box_active: false,
+            now_ms: 900,
+        };
+
+        // 睡眠态映射 SleepZzz，锚点位于猫画布安全区（y >= 24，绝不侵入气泡区）
+        let sleep = select_ambient_overlay(base).unwrap();
+        assert_eq!(sleep.style.kind, AmbientKind::SleepZzz);
+        assert!(sleep.style.anchor.1 >= 24.0 && sleep.style.anchor.0 <= 164.0);
+
+        // 踩奶与高喜悦玩耍映射 HappyHearts
+        let knead = select_ambient_overlay(AmbientGateInput {
+            behavior: Behavior::Knead,
+            joy: 0.2,
+            ..base
+        })
+        .unwrap();
+        assert_eq!(knead.style.kind, AmbientKind::HappyHearts);
+        assert!(knead.style.anchor.1 >= 24.0);
+
+        let joyful_play = select_ambient_overlay(AmbientGateInput {
+            behavior: Behavior::Idle,
+            joy: 0.72,
+            ..base
+        })
+        .unwrap();
+        assert_eq!(joyful_play.style.kind, AmbientKind::HappyHearts);
+
+        // 普通低喜悦待机静默关闭
+        assert!(
+            select_ambient_overlay(AmbientGateInput {
+                behavior: Behavior::Idle,
+                joy: 0.1,
+                ..base
+            })
+            .is_none()
+        );
+
+        // 6 类静默门控（开箱/离场/隐私遮罩/免打扰/激光/躲猫猫）均强制关闭
+        let silenced = [
+            AmbientGateInput {
+                onboarding: true,
+                ..base
+            },
+            AmbientGateInput {
+                departing: true,
+                ..base
+            },
+            AmbientGateInput {
+                privacy_cover: true,
+                ..base
+            },
+            AmbientGateInput {
+                do_not_disturb: true,
+                ..base
+            },
+            AmbientGateInput {
+                laser_active: true,
+                ..base
+            },
+            AmbientGateInput {
+                peek_box_active: true,
+                ..base
+            },
+        ];
+        for case in silenced {
+            assert!(select_ambient_overlay(case).is_none());
+        }
     }
 }

@@ -1,5 +1,5 @@
 //! 统一舞台道具渲染器：按 `BehindCat` / `Mid` / `InFrontOfCat` 三层绘制日常道具、互动道具与开箱道具。
-//! 子模块导航：踩奶软垫 `blanket`、退出小木门 `door`、猫窝与纸箱退场 `depart_themes`、互动扩展道具 `interactive`、敲键盘桌台 `keyboard`、钻纸箱躲猫猫 `peek_box`、零食投喂 `treat`。
+//! 子模块导航：踩奶软垫 `blanket`、退出小木门 `door`、猫窝与纸箱退场 `depart_themes`、互动扩展道具 `interactive`、敲键盘桌台 `keyboard`、钻纸箱躲猫猫 `peek_box`、零食投喂 `treat`、滚动毛线球 `yarn_roll`。
 
 mod blanket;
 mod depart_themes;
@@ -8,6 +8,9 @@ mod interactive;
 mod keyboard;
 mod peek_box;
 mod treat;
+mod yarn_roll;
+
+pub use yarn_roll::{RollingYarnStyle, draw_rolling_yarn_ball};
 
 use tiny_skia::Transform;
 use whisker_core::{

@@ -48,6 +48,12 @@ pub struct LaserOverlay {
     pub dust: Option<cat::PounceDustStyle>,
 }
 
+/// 整窗场景内叠加的氛围情绪粒子参数（锚点位于 `192×192` 猫逻辑画布安全区，合成在猫身氛围层、气泡之下）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AmbientOverlay {
+    pub style: cat::AmbientFxStyle,
+}
+
 /// 画好的整窗。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Scene {
@@ -237,6 +243,36 @@ pub fn render_rig_with_sprite_and_laser(
     sprite: Option<SpriteOverlay<'_>>,
     laser: Option<LaserOverlay>,
 ) -> io::Result<Scene> {
+    render_rig_with_overlays(
+        rig,
+        look,
+        speech,
+        onboard,
+        font,
+        scale,
+        occluders,
+        shadow_style,
+        sprite,
+        laser,
+        None,
+    )
+}
+
+/// 按连续骨骼姿态画一整窗，支持可选序列帧替换、激光叠加与氛围情绪粒子叠加（`ambient = None` 时与既有路径完全一致）。
+#[allow(clippy::too_many_arguments)]
+pub fn render_rig_with_overlays(
+    rig: &RigPose,
+    look: &Look,
+    speech: Option<SpeechBubble<'_>>,
+    onboard: Option<&OnboardVisual>,
+    font: Option<&Font>,
+    scale: f32,
+    occluders: &[WindowOccluder],
+    shadow_style: ShadowStyle,
+    sprite: Option<SpriteOverlay<'_>>,
+    laser: Option<LaserOverlay>,
+    ambient: Option<AmbientOverlay>,
+) -> io::Result<Scene> {
     let rig = cat::finite_rig(*rig);
     let rig = &rig;
     let (w, h) = (SCENE_SIZE.0 as u32, SCENE_SIZE.1 as u32);
@@ -254,6 +290,11 @@ pub fn render_rig_with_sprite_and_laser(
 
     if let Some(ob) = onboard {
         stage_prop::draw_onboard_layer(&mut cv, look, rig, ob, font, PropLayer::InFrontOfCat);
+    }
+
+    // 氛围粒子合成在猫身氛围层、气泡之下，锚点已在猫画布安全区内防侵入气泡区
+    if let Some(amb) = ambient {
+        cat::draw_ambient_fx(&mut cv, amb.style, (0.0, CAT_TOP));
     }
 
     if let Some(ov) = laser {
