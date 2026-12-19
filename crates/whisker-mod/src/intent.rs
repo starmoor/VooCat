@@ -69,6 +69,7 @@ pub const VALID_MICRO_IDS: &[&str] = &[
     "paw_tuck_shift",
     "chin_stretch",
     "nose_twitch",
+    "shoulder_roll",
 ];
 
 /// 校验并归一化微动作名（兼容大小写与连字符）。
@@ -115,7 +116,7 @@ mod tests {
 
     #[test]
     fn valid_micro_ids_includes_slow_blink_and_normalizes_all() {
-        assert_eq!(VALID_MICRO_IDS.len(), 26);
+        assert_eq!(VALID_MICRO_IDS.len(), 27);
         let unique: HashSet<&str> = VALID_MICRO_IDS.iter().copied().collect();
         assert_eq!(
             unique.len(),
@@ -137,6 +138,7 @@ mod tests {
         assert!(VALID_MICRO_IDS.contains(&"paw_tuck_shift"));
         assert!(VALID_MICRO_IDS.contains(&"chin_stretch"));
         assert!(VALID_MICRO_IDS.contains(&"nose_twitch"));
+        assert!(VALID_MICRO_IDS.contains(&"shoulder_roll"));
         for &id in VALID_MICRO_IDS {
             assert_eq!(normalize_micro_id(id), Some(id));
             let hyphen = id.replace('_', "-").to_ascii_uppercase();
@@ -193,6 +195,9 @@ mod tests {
         assert_eq!(normalize_micro_id("nose_twitch"), Some("nose_twitch"));
         assert_eq!(normalize_micro_id("nose-twitch"), Some("nose_twitch"));
         assert_eq!(normalize_micro_id(" NOSE_TWITCH "), Some("nose_twitch"));
+        assert_eq!(normalize_micro_id("shoulder_roll"), Some("shoulder_roll"));
+        assert_eq!(normalize_micro_id("shoulder-roll"), Some("shoulder_roll"));
+        assert_eq!(normalize_micro_id(" SHOULDER_ROLL "), Some("shoulder_roll"));
         assert_eq!(normalize_micro_id("unknown_micro"), None);
     }
 }

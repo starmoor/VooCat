@@ -8,7 +8,7 @@ use super::*;
 fn cheek_rub_parse_spec_mutex_affect_and_quiet() {
     assert_eq!(
         (MICRO_COUNT, MicroId::ALL[20], MicroId::CheekRub.index()),
-        (26, MicroId::CheekRub, 20)
+        (27, MicroId::CheekRub, 20)
     );
     assert_eq!(MicroId::CheekRub.as_str(), "cheek_rub");
     for raw in ["cheek_rub", "cheek-rub", " CHEEK_RUB "] {

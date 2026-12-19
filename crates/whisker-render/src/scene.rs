@@ -1,4 +1,5 @@
 //! 整窗合成：上面 96 给气泡，下面 192 是猫。窗口的像素就是这里画出来的。
+//! 子模块导航：气泡字号自适应、定位与贴片辅助见 `scene/bubble.rs`。
 
 use std::io;
 
@@ -12,17 +13,17 @@ use whisker_core::{
 };
 
 use crate::{
-    bubble::{self, BubbleHit, BubbleKind, BubbleRect, BubbleStyle, SpeechBubble},
+    bubble::{BubbleHit, BubbleKind, BubbleRect, SpeechBubble},
     canvas::Canvas,
     cat::{self, Look},
     stage_prop,
     text::Font,
 };
 
-/// 气泡留白与最大宽度，逻辑像素。宽度留出两侧，气泡才不会顶到窗口边。
-const BUBBLE_MARGIN: f32 = 6.0;
-/// 气泡与猫耳朵之间的空隙。
-const BUBBLE_GAP: f32 = 4.0;
+mod bubble;
+#[cfg(test)]
+use bubble::{BUBBLE_MARGIN, bubble_top};
+
 /// 窗后阴影穿行模式下的默认轮廓透明度倍率（约 24%，模拟窗帘后淡影）。
 pub const SHADOW_OCCLUDER_ALPHA: f32 = 0.24;
 /// 窗后阴影「深体浅边」样式（`ShadowStyle::NeutralHalo`）的主体默认透明度倍率。
@@ -262,75 +263,12 @@ pub fn render_rig_with_sprite(
         stage_prop::draw_onboard_layer(&mut cv, look, rig, ob, font, PropLayer::InFrontOfCat);
     }
 
-    // 第三幕鱼形铭牌占着气泡区，只有出错提示或确认话术才叠加气泡，避免把铭牌盖住。
-    let suppress_hint = onboard
-        .and_then(|ob| ob.tag.as_ref())
-        .is_some_and(|tag| tag.dimmed && speech.is_some_and(|s| s.text == "点铭牌开始刻"));
-    let (mut bubble_tail, mut bubble_rect, mut bubble_actions) = (None, None, Vec::new());
-    if !suppress_hint
-        && let Some((msg, font)) = speech.filter(|s| !s.text.trim().is_empty()).zip(font)
-    {
-        let bubble = fit_bubble(msg, font, scale)?;
-        let head_x = rig.head_in_canvas().0;
-        let max_x = (SCENE_SIZE.0 - bubble.width - BUBBLE_MARGIN).max(BUBBLE_MARGIN);
-        let x = (head_x - bubble.width / 2.0).clamp(BUBBLE_MARGIN, max_x);
-        let y = bubble_top(bubble.height);
-        cv.paste(&bubble.pixmap, x, y);
-        bubble_tail = Some((x + bubble.tail.0, y + bubble.tail.1));
-        bubble_rect = Some(BubbleRect::new(x, y, bubble.width, bubble.body_height));
-        bubble_actions = bubble
-            .actions
-            .into_iter()
-            .map(|hit| BubbleHit {
-                action: hit.action,
-                rect: hit.rect.translated(x, y),
-            })
-            .collect();
-    }
+    let placed = bubble::place_bubble(&mut cv, rig, speech, onboard, font, scale)?;
     Ok(Scene {
         frame: cv.into_frame(),
-        bubble_tail,
-        bubble_rect,
-        bubble_actions,
-    })
-}
-
-/// 气泡顶边的纵坐标。排得下就与猫耳朵之间留一道缝；最矮字号还排不下就贴着窗口顶，
-/// 宁可盖住猫，也不能让开头几行被窗口上边裁掉。
-fn bubble_top(height: f32) -> f32 {
-    (CAT_TOP - BUBBLE_GAP - height).max(0.0)
-}
-
-/// 画好的气泡，带着能直接贴上画布的像素与动作命中区。
-struct FittedBubble {
-    pixmap: tiny_skia::Pixmap,
-    width: f32,
-    height: f32,
-    body_height: f32,
-    tail: (f32, f32),
-    actions: Vec<BubbleHit>,
-}
-
-/// 先按正常字号排，气泡高过预留空间就缩一号再排。
-fn fit_bubble(msg: SpeechBubble<'_>, font: &Font, scale: f32) -> io::Result<FittedBubble> {
-    // 文字区宽度要扣掉窗口两侧留白和气泡自己的内边距，气泡整体才塞得进窗口。
-    let style = BubbleStyle::default();
-    let max_width = SCENE_SIZE.0 - BUBBLE_MARGIN * 2.0 - style.padding * 2.0;
-    let budget = CAT_TOP - BUBBLE_GAP - BUBBLE_MARGIN;
-    let size = bubble::fit_font_size(msg.text, font, max_width, budget, &style, msg.kind);
-    let max_h = (msg.kind == bubble::BubbleKind::AckRequired).then_some(SCENE_SIZE.1);
-    let b = bubble::render_speech_bounded(msg, font, size, max_width, scale, &style, max_h)?;
-    let size_px = tiny_skia::IntSize::from_wh(b.frame.width, b.frame.height)
-        .ok_or_else(|| io::Error::other("气泡尺寸非法"))?;
-    let pixmap = tiny_skia::Pixmap::from_vec(b.frame.rgba, size_px)
-        .ok_or_else(|| io::Error::other("气泡尺寸非法"))?;
-    Ok(FittedBubble {
-        pixmap,
-        width: b.width,
-        height: b.height,
-        body_height: b.body_height,
-        tail: b.tail,
-        actions: b.actions,
+        bubble_tail: placed.tail,
+        bubble_rect: placed.rect,
+        bubble_actions: placed.actions,
     })
 }
 

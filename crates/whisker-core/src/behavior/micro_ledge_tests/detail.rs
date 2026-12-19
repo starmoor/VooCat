@@ -9,8 +9,8 @@ fn slow_blink_parse_spec_envelope_and_pose_stay_smooth_and_bounded() {
         spec::ChannelMask,
     };
 
-    assert_eq!(MICRO_COUNT, 26);
-    assert_eq!(MicroId::ALL.len(), 26);
+    assert_eq!(MICRO_COUNT, 27);
+    assert_eq!(MicroId::ALL.len(), 27);
     assert_eq!(MicroId::ALL[11], MicroId::SlowBlink);
     assert_eq!(MicroId::SlowBlink.index(), 11);
     assert_eq!(MicroId::SlowBlink.as_str(), "slow_blink");

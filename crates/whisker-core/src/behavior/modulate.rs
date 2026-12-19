@@ -201,6 +201,7 @@ pub(super) fn micro_affect_factor(affect: crate::affect::Affect, id: super::Micr
         super::MicroId::PawTuckShift => (1.0 + 0.45 * j) * (1.0 - 0.45 * f) * (1.0 - 0.40 * g),
         super::MicroId::ChinStretch => (1.0 + 0.45 * j) * (1.0 - 0.45 * f) * (1.0 - 0.40 * g),
         super::MicroId::NoseTwitch => (1.0 + 0.40 * j) * (1.0 - 0.35 * f) * (1.0 - 0.35 * g),
+        super::MicroId::ShoulderRoll => (1.0 + 0.45 * j) * (1.0 - 0.45 * f) * (1.0 - 0.40 * g),
         super::MicroId::ScruffStruggle => 1.0 + 0.45 * f + 0.55 * g - 0.20 * j,
         super::MicroId::HeldCurl => (1.0 + 0.35 * j) * (1.0 - 0.45 * f) * (1.0 - 0.55 * g),
         super::MicroId::TailGlance => (1.0 + 0.30 * j) * (1.0 - 0.35 * f),

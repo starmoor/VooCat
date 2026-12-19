@@ -308,3 +308,21 @@ pub(super) const NOSE_TWITCH: MicroSpec = MicroSpec {
     speech: None,
     allow_in_quiet: true,
 };
+
+pub(super) const SHOULDER_ROLL: MicroSpec = MicroSpec {
+    id: MicroId::ShoulderRoll,
+    group: MicroGroup::Detail,
+    hosts: BehaviorMask::of(Behavior::Idle).union(BehaviorMask::of(Behavior::Watch)),
+    min_host_elapsed_ms: 1600,
+    channels: ChannelMask::BODY.union(ChannelMask::HEAD),
+    base_rate_per_sec: 0.035,
+    cooldown_ms: 20_000,
+    envelope: Envelope {
+        attack_ms: 240,
+        hold_ms: 640,
+        release_ms: 260,
+    },
+    blend: BlendMode::Additive,
+    speech: None,
+    allow_in_quiet: true,
+};

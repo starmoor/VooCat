@@ -8,7 +8,7 @@ use super::*;
 fn chin_stretch_parse_spec_quiet_affect_and_pose() {
     assert_eq!(
         (MICRO_COUNT, MicroId::ALL[24], MicroId::ChinStretch.index()),
-        (26, MicroId::ChinStretch, 24)
+        (27, MicroId::ChinStretch, 24)
     );
     assert_eq!(MicroId::ChinStretch.as_str(), "chin_stretch");
     for raw in ["chin_stretch", "chin-stretch", " CHIN_STRETCH "] {

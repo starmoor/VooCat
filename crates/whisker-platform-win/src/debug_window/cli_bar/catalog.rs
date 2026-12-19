@@ -33,7 +33,7 @@ pub(super) const SAY_KINDS: [(&str, &str); 3] = [
 ];
 
 /// 与 `whisker_core::behavior::MicroId` 对齐的微动作白名单。
-pub(super) const MICRO_IDS: [&str; 26] = [
+pub(super) const MICRO_IDS: [&str; 27] = [
     "ear_twitch",
     "scruff_struggle",
     "held_curl",
@@ -60,6 +60,7 @@ pub(super) const MICRO_IDS: [&str; 26] = [
     "paw_tuck_shift",
     "chin_stretch",
     "nose_twitch",
+    "shoulder_roll",
 ];
 
 pub(super) const R_SAY_EDIT: LRect = LRect::new(20, 795, 140, 22);
