@@ -17,6 +17,7 @@ mod locks;
 mod memory;
 mod monitors;
 mod onboard_input;
+pub mod pet_profile_dialog;
 mod pipe;
 mod platform;
 mod security;

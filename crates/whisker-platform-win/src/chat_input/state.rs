@@ -5,6 +5,7 @@ use std::{
     sync::atomic::{AtomicIsize, Ordering},
 };
 
+use whisker_platform::chat_history::ChatHistory;
 use whisker_render::frame::Frame;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -36,6 +37,38 @@ pub(super) struct ChatWindow {
 thread_local! {
     pub(super) static WINDOW: RefCell<Option<ChatWindow>> = const { RefCell::new(None) };
     pub(super) static SUBMISSIONS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    pub(super) static HISTORY: RefCell<ChatHistory> = RefCell::new(ChatHistory::default());
+}
+
+pub(super) fn record_history(text: &str) {
+    let _ = HISTORY.try_with(|h| {
+        if let Ok(mut g) = h.try_borrow_mut() {
+            g.push(text);
+        }
+    });
+}
+
+pub(super) fn reset_history_cursor() {
+    let _ = HISTORY.try_with(|h| {
+        if let Ok(mut g) = h.try_borrow_mut() {
+            g.reset_cursor();
+        }
+    });
+}
+
+pub(super) fn step_history(up: bool, current: &str) -> Option<String> {
+    HISTORY
+        .try_with(|h| {
+            h.try_borrow_mut().ok().and_then(|mut g| {
+                if up {
+                    g.step_older(current)
+                } else {
+                    g.step_newer()
+                }
+            })
+        })
+        .ok()
+        .flatten()
 }
 
 pub(super) fn with_window<R>(f: impl FnOnce(&ChatWindow) -> R) -> Option<R> {

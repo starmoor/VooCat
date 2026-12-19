@@ -1,4 +1,7 @@
 //! 宠物右键上下文菜单构建与调试选项分发（当前验证期暂隐藏喂食等照顾项）。
+//! 子模块导航：陪伴与日常交互项（番茄钟、今日回顾、逗猫激光红点、我的猫咪）`companion`。
+
+mod companion;
 
 use std::io;
 
@@ -6,9 +9,9 @@ use whisker_core::{
     behavior::{Behavior, WanderFrequency},
     event::Event,
     gaze::GazeMode,
-    pomodoro::{PomodoroCommand, PomodoroPhase, PomodoroStatus},
+    pomodoro::PomodoroStatus,
     terrain::SurfaceId,
-    time::{MonoMs, local_parts},
+    time::MonoMs,
     world::{MENU_DEBUG, MENU_QUIT, MENU_REPLAY_ONBOARD, MENU_SETTINGS},
 };
 
@@ -28,6 +31,8 @@ pub(super) enum ContextAction {
     PomodoroSkip,
     PomodoroStop,
     DailyReview,
+    ToggleLaser,
+    PetProfile,
     QuickChat,
     WalkLeft,
     WalkRight,
@@ -38,7 +43,7 @@ pub(super) enum ContextAction {
     Core(usize),
 }
 
-fn check_label(checked: bool, label: &str) -> String {
+pub(super) fn check_label(checked: bool, label: &str) -> String {
     if checked {
         format!("[x] {label}")
     } else {
@@ -46,10 +51,11 @@ fn check_label(checked: bool, label: &str) -> String {
     }
 }
 
-/// 按当前设置与番茄钟实时状态组装右键菜单文案与动作映射；`None` 对应 `"-"` 分隔线或纯状态展示项。
+/// 按当前设置、番茄钟实时状态与激光红点开关组装右键菜单文案与动作映射；`None` 对应 `"-"` 分隔线或纯状态展示项。
 pub(super) fn build_context_menu(
     settings: &AppSettings,
     pomodoro: &PomodoroStatus,
+    laser_active: bool,
 ) -> Vec<(String, Option<ContextAction>)> {
     let mut items = vec![
         (
@@ -62,42 +68,7 @@ pub(super) fn build_context_menu(
         ),
         ("-".to_string(), None),
     ];
-    match pomodoro.phase {
-        PomodoroPhase::Idle => {
-            let cfg = settings.pomodoro_config();
-            items.push((
-                format!("开始番茄钟（{}/{}）", cfg.focus_mins, cfg.break_mins),
-                Some(ContextAction::PomodoroStart),
-            ));
-        }
-        PomodoroPhase::Focus | PomodoroPhase::Break => {
-            let state = if pomodoro.paused {
-                "已暂停"
-            } else if pomodoro.phase == PomodoroPhase::Focus {
-                "专注中"
-            } else {
-                "休息中"
-            };
-            items.push((
-                format!("番茄钟：{state} {}", pomodoro.remaining_label),
-                None,
-            ));
-            if pomodoro.paused {
-                items.push((
-                    "恢复番茄钟".to_string(),
-                    Some(ContextAction::PomodoroResume),
-                ));
-            } else {
-                items.push(("暂停番茄钟".to_string(), Some(ContextAction::PomodoroPause)));
-            }
-            items.push((
-                "跳过当前阶段".to_string(),
-                Some(ContextAction::PomodoroSkip),
-            ));
-            items.push(("结束番茄钟".to_string(), Some(ContextAction::PomodoroStop)));
-        }
-    }
-    items.push(("今日回顾".to_string(), Some(ContextAction::DailyReview)));
+    companion::append_companion_items(&mut items, settings, pomodoro, laser_active);
     items.extend([
         ("-".to_string(), None),
         (
@@ -145,7 +116,7 @@ pub(super) fn next_wander(cur: WanderFrequency) -> WanderFrequency {
 #[cfg(test)]
 pub(super) fn index_of(action: ContextAction) -> usize {
     let idle = whisker_core::pomodoro::Pomodoro::default().status(MonoMs(0));
-    build_context_menu(&AppSettings::default(), &idle)
+    build_context_menu(&AppSettings::default(), &idle, false)
         .iter()
         .position(|(_, act)| *act == Some(action))
         .expect("菜单项必须存在")
@@ -155,7 +126,7 @@ impl App {
     /// 弹出宠物右键调试菜单并执行对应动作。
     pub(super) fn open_context_menu(&mut self) -> io::Result<()> {
         let pomodoro = self.world.pomodoro_status(self.clock.mono());
-        let entries = build_context_menu(&self.settings, &pomodoro);
+        let entries = build_context_menu(&self.settings, &pomodoro, self.world.laser_active());
         let labels: Vec<&str> = entries.iter().map(|(text, _)| text.as_str()).collect();
         let opened = std::time::Instant::now();
         let picked = match self.surface.as_mut() {
@@ -179,8 +150,20 @@ impl App {
             self.logger.info("menu", "退出演出期间忽略非核心菜单操作");
             return Ok(());
         }
+        if self.handle_companion_action(action, now)? {
+            self.maybe_update_debug_window(now, true);
+            return Ok(());
+        }
         match action {
-            ContextAction::Core(_) => unreachable!(),
+            ContextAction::Core(_)
+            | ContextAction::PomodoroStart
+            | ContextAction::PomodoroPause
+            | ContextAction::PomodoroResume
+            | ContextAction::PomodoroSkip
+            | ContextAction::PomodoroStop
+            | ContextAction::DailyReview
+            | ContextAction::ToggleLaser
+            | ContextAction::PetProfile => unreachable!(),
             ContextAction::ToggleDnd => {
                 let _ = self.refresh_windows_for_menu(now);
                 self.mutate_setting(|s| s.do_not_disturb = !s.do_not_disturb);
@@ -203,57 +186,6 @@ impl App {
                 let msg = format!("散步频率：{}", self.settings.wander.label());
                 self.say_menu_note(msg, now, 2600);
             }
-            ContextAction::PomodoroStart => {
-                let cfg = self.settings.pomodoro_config();
-                self.world.note_mono(now);
-                self.feed(vec![Event::Pomodoro(PomodoroCommand::Start(cfg))])?;
-                self.say_menu_note(
-                    format!("番茄钟开始：专注 {} 分钟，我安静陪你", cfg.focus_mins),
-                    now,
-                    3200,
-                );
-            }
-            ContextAction::PomodoroPause => {
-                self.world.note_mono(now);
-                self.feed(vec![Event::Pomodoro(PomodoroCommand::Pause)])?;
-                let st = self.world.pomodoro_status(now);
-                self.say_menu_note(
-                    format!("番茄钟已暂停，还剩 {}", st.remaining_label),
-                    now,
-                    2800,
-                );
-            }
-            ContextAction::PomodoroResume => {
-                self.world.note_mono(now);
-                self.feed(vec![Event::Pomodoro(PomodoroCommand::Resume)])?;
-                let st = self.world.pomodoro_status(now);
-                self.say_menu_note(
-                    format!("继续番茄钟，还剩 {}", st.remaining_label),
-                    now,
-                    2800,
-                );
-            }
-            ContextAction::PomodoroSkip => {
-                self.world.note_mono(now);
-                self.feed(vec![Event::Pomodoro(PomodoroCommand::Skip)])?;
-                let st = self.world.pomodoro_status(now);
-                let phase = if st.phase == PomodoroPhase::Break {
-                    "休息"
-                } else {
-                    "专注"
-                };
-                self.say_menu_note(
-                    format!("切到{phase}阶段（{}）", st.remaining_label),
-                    now,
-                    3000,
-                );
-            }
-            ContextAction::PomodoroStop => {
-                self.world.note_mono(now);
-                self.feed(vec![Event::Pomodoro(PomodoroCommand::Stop)])?;
-                self.say_menu_note("番茄钟已结束，辛苦啦".to_string(), now, 2800);
-            }
-            ContextAction::DailyReview => self.show_daily_review(now),
             ContextAction::QuickChat => self.open_quick_chat(),
             ContextAction::WalkLeft => {
                 if let Err(msg) = self.trigger_walk(-1, now) {
@@ -467,7 +399,7 @@ impl App {
         }
     }
 
-    fn say_if_unmasked(&mut self, msg: String, now: MonoMs, ms: u64) {
+    pub(super) fn say_if_unmasked(&mut self, msg: String, now: MonoMs, ms: u64) {
         if self.world.is_onboarding()
             || self.world.is_departing()
             || self.world.perception().password_focus
@@ -478,34 +410,9 @@ impl App {
         self.world.say(msg, now, ms);
     }
 
-    fn say_menu_note(&mut self, msg: String, now: MonoMs, ms: u64) {
+    pub(super) fn say_menu_note(&mut self, msg: String, now: MonoMs, ms: u64) {
         self.logger.info("menu", &msg);
         self.say_if_unmasked(msg, now, ms);
-    }
-
-    /// 聚合当天已落盘的匿名化专注记录，通过宠物气泡展示简短猫咪口吻的今日回顾。
-    fn show_daily_review(&mut self, now: MonoMs) {
-        let offset = self.local_offset(now);
-        let (day, _) = local_parts(self.clock.unix(), offset);
-        let spans = if let Some(log) = &self.usage_log {
-            log.read(day).map(|(s, _)| s)
-        } else {
-            let dir = self.dirs.shared_dir().join("usage");
-            if dir.exists() {
-                crate::usage_log::UsageLog::open(dir).and_then(|log| log.read(day).map(|(s, _)| s))
-            } else {
-                Ok(Vec::new())
-            }
-        };
-        let msg = match spans {
-            Ok(list) => crate::usage_summary::summarize_day(day, &list, offset).headline,
-            Err(e) => {
-                self.logger
-                    .warn("menu", &format!("读取今日使用记录失败：{e}"));
-                "今天还没翻到使用记录，晚点再帮你看看。".to_string()
-            }
-        };
-        self.say_menu_note(msg, now, 5200);
     }
 
     /// 非注入状态下立刻刷新一次真实窗口快照，返回是否成功（注入模式下直接返回 `true`）。

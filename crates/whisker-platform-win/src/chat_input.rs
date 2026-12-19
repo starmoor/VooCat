@@ -83,6 +83,7 @@ pub(crate) fn refresh_appearance(font_changed: bool) {
 
 /// 在宠物头顶附近打开或前置聚焦 80% 磨砂真圆角快捷聊天栏。
 pub fn open(anchor: Point, hint: &str) -> io::Result<()> {
+    state::reset_history_cursor();
     let existing = with_window_mut(|w| {
         // SAFETY: 仅查询句柄是否仍有效。
         if !w.hwnd.is_invalid() && unsafe { IsWindow(Some(w.hwnd)).as_bool() } {
@@ -181,6 +182,7 @@ pub fn update(busy: bool, hint: &str) {
 
 /// 关闭并销毁快捷聊天栏及关联资源，并归还关闭前的前台窗口避免影响桌面拖动。
 pub fn destroy() {
+    state::reset_history_cursor();
     let old = WINDOW
         .try_with(|cell| cell.try_borrow_mut().ok().and_then(|mut g| g.take()))
         .ok()

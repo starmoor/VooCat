@@ -1,0 +1,225 @@
+//! 「我的猫咪」档案与成长卡片的跨平台视图/补丁结构、展示文案换算与测试覆写钩子。
+
+use std::{
+    io,
+    sync::{Arc, Mutex},
+};
+
+use whisker_core::{
+    affect::Affect,
+    stats::{Breed, MAX_AGE_MONTHS, MIN_AGE_MONTHS, format_age, sanitize_age},
+};
+
+/// 打开「我的猫咪」档案弹窗时传入的只读视图快照。
+#[derive(Debug, Clone, PartialEq)]
+pub struct PetProfileView {
+    pub name: String,
+    pub breed: Breed,
+    pub age_months: f32,
+    pub body_shape: String,
+    pub personality_label: String,
+    pub mood_summary: String,
+    pub affect: Affect,
+    pub companion_days: u32,
+    pub intimacy_stage: String,
+    pub intimacy_note: String,
+    pub today_summary: String,
+}
+
+/// 用户在「我的猫咪」档案卡片点击保存后回传的变更补丁。
+#[derive(Debug, Clone, PartialEq)]
+pub struct PetProfilePatch {
+    pub name: String,
+    pub breed: Breed,
+    pub age_months: f32,
+}
+
+/// 供离线单元测试注入的档案弹窗处理回调（生产环境为空，走原生平台实现）。
+pub type PetProfileDialogOpener =
+    Arc<dyn Fn(&PetProfileView) -> io::Result<Option<PetProfilePatch>> + Send + Sync>;
+
+static DIALOG_OPENER: Mutex<Option<PetProfileDialogOpener>> = Mutex::new(None);
+
+/// 设置或清空「我的猫咪」档案弹窗的测试覆写回调。
+pub fn set_dialog_opener(opener: Option<PetProfileDialogOpener>) {
+    *DIALOG_OPENER.lock().unwrap_or_else(|e| e.into_inner()) = opener;
+}
+
+/// 若注册了测试覆写回调则直接调用并返回 `Some(result)`，否则返回 `None` 交由平台原生弹窗处理。
+pub fn try_open_with_override(
+    view: &PetProfileView,
+) -> Option<io::Result<Option<PetProfilePatch>>> {
+    let opener = DIALOG_OPENER
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    opener.map(|f| f(view))
+}
+
+/// 将体重数值（`0..=100`）映射为简洁体型描述。
+pub fn body_shape_label(weight: f32) -> &'static str {
+    let w = if weight.is_finite() { weight } else { 50.0 };
+    if w < 30.0 {
+        "偏瘦苗条"
+    } else if w < 62.0 {
+        "匀称轻盈"
+    } else if w < 80.0 {
+        "圆润软糯"
+    } else {
+        "胖乎乎毛团"
+    }
+}
+
+/// 将猫龄（月）映射为成长阶段标签。
+pub fn age_stage_label(age_months: f32) -> &'static str {
+    let m = sanitize_age(age_months);
+    if m < 6.0 {
+        "小奶猫"
+    } else if m < 12.0 {
+        "少年猫"
+    } else if m < 84.0 {
+        "成年猫"
+    } else {
+        "资深老猫"
+    }
+}
+
+/// 组合月龄格式化与成长阶段文案（如 `"1岁2个月 · 成年猫"`）。
+pub fn format_age_with_stage(age_months: f32) -> String {
+    let m = sanitize_age(age_months);
+    format!("{} · {}", format_age(m), age_stage_label(m))
+}
+
+/// 将核心三情绪与综合心情分数（`-1.0..=1.0`）汇总为简短状态文案。
+pub fn mood_summary(mood: f32, affect: Affect) -> String {
+    let m = if mood.is_finite() {
+        mood.clamp(-1.0, 1.0)
+    } else {
+        0.0
+    };
+    let tone = if m >= 0.45 {
+        "状态很舒展"
+    } else if m >= 0.05 {
+        "安稳放松"
+    } else if m >= -0.35 {
+        "有点犯懒"
+    } else {
+        "情绪略紧绷"
+    };
+    format!("{} · {tone}", affect.label())
+}
+
+/// 按累计陪伴天数与当前愉悦度给出亲密阶段与一句克制说明。
+pub fn intimacy_milestone(companion_days: u32, happiness: f32) -> (&'static str, &'static str) {
+    let happy = if happiness.is_finite() {
+        happiness
+    } else {
+        50.0
+    };
+    if companion_days >= 100 {
+        ("百年老友", "彼此的桌面节奏已经默契十足")
+    } else if companion_days >= 30 {
+        ("铁杆搭子", "每天开机都会安心守在你手边")
+    } else if companion_days >= 7 {
+        ("熟络伙伴", "已经记住你常待的窗口与作息")
+    } else if companion_days >= 3 || happy >= 75.0 {
+        ("渐渐亲近", "愿意主动凑过来蹭一蹭屏幕")
+    } else {
+        ("初来乍到", "正在熟悉你的桌面和键盘声音")
+    }
+}
+
+/// 解析并校验用户输入的猫龄月数（支持整数或一位小数，范围 `2..=360` 个月）。
+pub fn parse_age_months(raw: &str) -> Result<f32, &'static str> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err("请填写猫龄（月）");
+    }
+    let val: f32 = trimmed.parse().map_err(|_| "猫龄需填写数字（月）")?;
+    if !val.is_finite() || !(MIN_AGE_MONTHS..=MAX_AGE_MONTHS).contains(&val) {
+        return Err("猫龄需在 2 到 360 个月之间");
+    }
+    Ok((val * 10.0).round() / 10.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maps_body_shape_and_age_stage() {
+        assert_eq!(body_shape_label(22.0), "偏瘦苗条");
+        assert_eq!(body_shape_label(50.0), "匀称轻盈");
+        assert_eq!(body_shape_label(72.0), "圆润软糯");
+        assert_eq!(body_shape_label(88.0), "胖乎乎毛团");
+        assert_eq!(age_stage_label(4.0), "小奶猫");
+        assert_eq!(age_stage_label(9.0), "少年猫");
+        assert_eq!(age_stage_label(18.0), "成年猫");
+        assert_eq!(age_stage_label(96.0), "资深老猫");
+        assert!(format_age_with_stage(14.0).contains("成年猫"));
+    }
+
+    #[test]
+    fn formats_mood_and_intimacy_milestones() {
+        let calm = mood_summary(0.2, Affect::default());
+        assert_eq!(calm, "平静 · 安稳放松");
+        let happy = mood_summary(
+            0.7,
+            Affect {
+                joy: 0.8,
+                fear: 0.0,
+                anger: 0.0,
+            },
+        );
+        assert_eq!(happy, "开心 · 状态很舒展");
+        assert_eq!(intimacy_milestone(1, 50.0).0, "初来乍到");
+        assert_eq!(intimacy_milestone(4, 50.0).0, "渐渐亲近");
+        assert_eq!(intimacy_milestone(10, 60.0).0, "熟络伙伴");
+        assert_eq!(intimacy_milestone(35, 60.0).0, "铁杆搭子");
+        assert_eq!(intimacy_milestone(120, 60.0).0, "百年老友");
+    }
+
+    #[test]
+    fn validates_age_months_input() {
+        assert_eq!(parse_age_months("12"), Ok(12.0));
+        assert_eq!(parse_age_months(" 6.5 "), Ok(6.5));
+        assert!(parse_age_months("").is_err());
+        assert!(parse_age_months("abc").is_err());
+        assert!(parse_age_months("1").is_err());
+        assert!(parse_age_months("361").is_err());
+        assert!(parse_age_months("NaN").is_err());
+    }
+
+    #[test]
+    fn dialog_opener_override_round_trips() {
+        let view = PetProfileView {
+            name: "橘橘".into(),
+            breed: Breed::OrangeTabby,
+            age_months: 12.0,
+            body_shape: "匀称轻盈".into(),
+            personality_label: "温顺黏人".into(),
+            mood_summary: "平静 · 安稳放松".into(),
+            affect: Affect::default(),
+            companion_days: 5,
+            intimacy_stage: "渐渐亲近".into(),
+            intimacy_note: "愿意主动凑过来蹭一蹭屏幕".into(),
+            today_summary: "今天一起安静待了 45 分钟".into(),
+        };
+        set_dialog_opener(Some(Arc::new(|v| {
+            Ok(Some(PetProfilePatch {
+                name: format!("{}二号", v.name),
+                breed: Breed::Ragdoll,
+                age_months: 18.0,
+            }))
+        })));
+        let res = try_open_with_override(&view)
+            .expect("已注入覆写回调")
+            .expect("回调不应失败")
+            .expect("应返回补丁");
+        set_dialog_opener(None);
+        assert_eq!(res.name, "橘橘二号");
+        assert_eq!(res.breed, Breed::Ragdoll);
+        assert_eq!(res.age_months, 18.0);
+        assert!(try_open_with_override(&view).is_none());
+    }
+}

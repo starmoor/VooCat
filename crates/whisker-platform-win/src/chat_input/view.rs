@@ -62,6 +62,7 @@ fn handle_command(hwnd: HWND, id: i32, code: u32) {
             let text = unsafe { crate::window_text(edit) };
             let trimmed = text.trim();
             if !trimmed.is_empty() {
+                super::state::record_history(trimmed);
                 let _ = SUBMISSIONS
                     .try_with(|q| q.try_borrow_mut().map(|mut g| g.push(trimmed.to_string())));
             }
