@@ -205,6 +205,8 @@ pub(super) enum Control {
     SimDrink,
     /// 触发「今日便签全清庆贺联动」并返回里程碑计数。
     SimTodoClear,
+    /// 一键复位猫窝与小水碗桌面锚点到主工作区右下安全区。
+    SimResetProps,
 }
 
 pub(super) fn error(message: &str) -> Value {

@@ -207,3 +207,35 @@ fn todo_all_cleared_celebrates_and_obeys_silence_gates() {
     assert!(qfx.is_empty());
     assert_eq!(quiet.milestone_snapshot().todo_clears, 0);
 }
+
+#[test]
+fn reset_prop_anchors_recovers_extreme_and_zero_size_work_areas() {
+    let mut w = make_world(2026_1030);
+    // 模拟极端离屏猫窝锚点
+    w.handle(Event::PlaceNest(Some(99_999)));
+    let snap = w.reset_prop_anchors();
+    assert!(snap.nest_anchor_x >= snap.work_area.x);
+    assert!(snap.nest_anchor_x <= snap.work_area.x + snap.work_area.w);
+    assert!(snap.water_bowl_anchor.x >= snap.work_area.x);
+    assert!(snap.water_bowl_anchor.x < snap.nest_anchor_x);
+    assert_eq!(w.water_bowl_anchor(), Some(snap.water_bowl_anchor));
+    let wb = w.water_bowl_snapshot();
+    assert!(wb.bowl_offset_px.0.is_finite() && wb.bowl_offset_px.1.is_finite());
+    assert!(wb.ripple_phase.is_finite() && (0.0..=1.0).contains(&wb.ripple_phase));
+
+    // 模拟零尺寸工作区：零 panic、零 NaN、锚点安全收敛
+    let mut tiny = World::new(
+        Point::new(0, 0),
+        Point::new(200, 200),
+        Rect::new(0, 0, 0, 0),
+        2026_1031,
+    );
+    tiny.handle(Event::PlaceNest(Some(-5_000)));
+    let tsnap = tiny.reset_prop_anchors();
+    assert_eq!(tsnap.work_area, Rect::new(0, 0, 0, 0));
+    assert_eq!(tsnap.nest_anchor_x, 0);
+    assert_eq!(tsnap.water_bowl_anchor, Point::new(0, 0));
+    let twb = tiny.water_bowl_snapshot();
+    assert!(twb.bowl_offset_px.0.is_finite() && twb.bowl_offset_px.1.is_finite());
+    assert!(twb.ripple_phase.is_finite());
+}

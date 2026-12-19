@@ -27,3 +27,28 @@ fn sim_drink_and_todo_clear_contract_round_trips() {
     assert_eq!(todo["milestones"]["drink_checkins"], 1);
     assert_eq!(todo["pawprints_active"], true);
 }
+
+#[test]
+fn sim_reset_props_round_trips_and_returns_clamped_anchors() {
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-reset-props"}"#),
+        Ok(Control::SimResetProps)
+    ));
+
+    let (mut app, _rx) = app(monitors(), Point::new(0, 0), None);
+    let _ = handle(
+        &mut app,
+        Control::SimNest(nest_pawprints::NestAction::Place(Some(99_999))),
+    );
+    let reply = handle(&mut app, Control::SimResetProps);
+    assert_eq!(reply["ok"], true, "{reply}");
+    let anchors = &reply["anchors"];
+    let wa = &anchors["work_area"];
+    let wx = wa["x"].as_i64().unwrap_or(0);
+    let ww = wa["w"].as_i64().unwrap_or(0);
+    let nx = anchors["nest_anchor_x"].as_i64().unwrap_or(-1);
+    let bx = anchors["water_bowl_x"].as_i64().unwrap_or(-1);
+    assert!(nx >= wx && nx <= wx + ww, "nest_anchor_x 越界: {reply}");
+    assert!(bx >= wx && bx <= wx + ww, "water_bowl_x 越界: {reply}");
+    assert_ne!(nx, bx, "猫窝与小水碗不应重叠: {reply}");
+}

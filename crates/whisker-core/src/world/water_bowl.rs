@@ -59,6 +59,15 @@ pub struct WaterBowlSnapshot {
     pub streak_active: bool,
 }
 
+/// 桌面道具（猫窝与小水碗）一键复位后的锚点快照（ID-73）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PropAnchorsSnapshot {
+    pub nest_anchor_x: i32,
+    pub nest_placed: bool,
+    pub water_bowl_anchor: Point,
+    pub work_area: Rect,
+}
+
 /// `World` 内部持有的小水碗状态（仅驻留内存，不写入 `Snapshot`）。
 #[derive(Debug, Clone, Default)]
 pub(super) struct WaterBowlState {
@@ -69,6 +78,7 @@ pub(super) struct WaterBowlState {
     drinks_today: u32,
     last_drink_at: Option<MonoMs>,
     facing_left: bool,
+    anchor: Option<Point>,
 }
 
 impl WaterBowlState {
@@ -102,12 +112,23 @@ impl WaterBowlState {
         let streak_active = self
             .last_drink_at
             .is_some_and(|t| now.0.saturating_sub(t.0) <= WATER_BOWL_STREAK_WINDOW_MS);
+        let ripple_phase = if self.ripple_phase.is_finite() {
+            self.ripple_phase.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        let raw_dx: f32 = dir * 38.0;
+        let dx = if raw_dx.is_finite() {
+            raw_dx.clamp(-240.0, 240.0)
+        } else {
+            0.0
+        };
         WaterBowlSnapshot {
             phase: self.phase,
             active: self.is_active(),
             elapsed_ms: self.elapsed_ms,
-            bowl_offset_px: (dir * 38.0, 0.0),
-            ripple_phase: self.ripple_phase,
+            bowl_offset_px: (dx, 0.0),
+            ripple_phase,
             drinks_today: self.drinks_today,
             streak_active,
         }
@@ -162,6 +183,42 @@ impl World {
     /// 同步本地自然日以跨日清零 `drinks_today`。
     pub(super) fn sync_water_bowl_day(&mut self, day: LocalDay) {
         self.water_bowl.sync_day(day);
+    }
+
+    /// 查询最近一次复位写入的小水碗物理锚点。
+    pub fn water_bowl_anchor(&self) -> Option<Point> {
+        self.water_bowl.anchor
+    }
+
+    /// 一键将猫窝与小水碗锚点安全归位到当前主工作区右下安全区（互不重叠，零 panic / 零 NaN，ID-73）。
+    pub fn reset_prop_anchors(&mut self) -> PropAnchorsSnapshot {
+        let area = self.area();
+        let safe_w = area.w.max(0);
+        let safe_h = area.h.max(0);
+        let min_x = area.x;
+        let max_nest_x = area
+            .x
+            .saturating_add(safe_w.saturating_sub(self.size.x.max(0)))
+            .max(min_x);
+        let nest_target_x = max_nest_x.saturating_sub(48).clamp(min_x, max_nest_x);
+        let nest_anchor_x = self.reset_nest_anchor_to(nest_target_x);
+
+        let max_point_x = area.x.saturating_add(safe_w.saturating_sub(1)).max(min_x);
+        let gap = (self.size.x.max(0) / 2).max(64);
+        let bowl_x = nest_anchor_x.saturating_sub(gap).clamp(min_x, max_point_x);
+        let bowl_y = area.y.saturating_add(safe_h.saturating_sub(1)).max(area.y);
+        let bowl_anchor = Point::new(bowl_x, bowl_y);
+        self.water_bowl.anchor = Some(bowl_anchor);
+        self.water_bowl.ripple_phase = 0.0;
+        if self.water_bowl_blocked() {
+            self.exit_water_bowl_safely();
+        }
+        PropAnchorsSnapshot {
+            nest_anchor_x,
+            nest_placed: self.nest_status().placed,
+            water_bowl_anchor: bowl_anchor,
+            work_area: Rect::new(area.x, area.y, safe_w, safe_h),
+        }
     }
 
     /// 安全收起桌面小水碗状态。

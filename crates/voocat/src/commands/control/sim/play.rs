@@ -239,3 +239,14 @@ pub fn sim_todo_clear(opts: &Opts, json: bool) -> io::Result<i32> {
         format!("便签全清庆贺已触发（累计全清 {clears} 次，喝水打卡 {drinks} 次）")
     })
 }
+
+/// 测试用：一键复位猫窝与小水碗桌面锚点到当前主工作区右下安全区。
+pub fn sim_reset_props(opts: &Opts, json: bool) -> io::Result<i32> {
+    finish(call(opts, json!({"cmd": "sim-reset-props"})), json, |v| {
+        let a = &v["anchors"];
+        let nx = a["nest_anchor_x"].as_i64().unwrap_or(0);
+        let bx = a["water_bowl_x"].as_i64().unwrap_or(0);
+        let by = a["water_bowl_y"].as_i64().unwrap_or(0);
+        format!("已复位道具锚点（猫窝 x={nx}，小水碗 ({bx}, {by})）")
+    })
+}

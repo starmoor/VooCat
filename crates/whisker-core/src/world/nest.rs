@@ -143,6 +143,14 @@ impl World {
         }
     }
 
+    /// 将猫窝锚点一键复位到指定横坐标（经工作区钳位），优雅离窝但不强行隐藏已摆放猫窝。
+    pub(super) fn reset_nest_anchor_to(&mut self, x: i32) -> i32 {
+        let clamped = self.clamp_nest_anchor_x(Some(x));
+        self.leave_nest_gracefully();
+        self.nest.anchor_x = clamped;
+        clamped
+    }
+
     /// 处理 `Event::PlaceNest(Option<i32>)`：在安全位置摆放猫窝锚点。
     pub(super) fn handle_place_nest(&mut self, x: Option<i32>) -> Vec<Effect> {
         let anchor_x = self.clamp_nest_anchor_x(x);
