@@ -8,6 +8,7 @@ use whisker_core::stage_prop::{PropKind, PropLayer};
 
 use crate::stage_prop;
 
+use super::accessory::{AccessoryKind, draw_neck_accessory};
 use super::body::{draw_articulated_paw, draw_tail_rig, leg_capsule_path};
 use super::coat::{self, CoatPattern};
 use super::fx::{draw_collar_rig, draw_ground_fx};
@@ -129,8 +130,8 @@ pub(super) fn draw_turning_cat(
         }
     }
 
-    // 6. 项圈随颈部与头部偏航平滑居中。
-    if rig.collar != Collar::None {
+    // 6. 项圈与颈部配饰随颈部与头部偏航平滑居中。
+    if rig.collar != Collar::None || look.accessory != AccessoryKind::None {
         draw_turning_collar(cv, rig, &ts, look, cat_t);
     }
 
@@ -234,5 +235,10 @@ fn draw_turning_collar(
     let mut scratch = *rig;
     scratch.neck = [neck_x + charm_bias, rig.neck[1] + ts.lift_y];
     scratch.head = [head_x + charm_bias, rig.head[1] + ts.lift_y];
-    draw_collar_rig(cv, &scratch, look, origin_t);
+    if rig.collar != Collar::None {
+        draw_collar_rig(cv, &scratch, look, origin_t);
+    }
+    if look.accessory != AccessoryKind::None {
+        draw_neck_accessory(cv, &scratch, look, origin_t);
+    }
 }

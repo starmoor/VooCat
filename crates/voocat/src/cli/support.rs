@@ -43,6 +43,7 @@ pub(super) const RENDER_VALUES: &[&str] = &[
     "occluder",
     "peek-clip",
     "breed",
+    "accessory",
     "age-months",
     "weight",
 ];

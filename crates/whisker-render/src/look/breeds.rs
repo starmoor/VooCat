@@ -2,7 +2,7 @@
 
 use whisker_core::stats::Breed;
 
-use crate::cat::{CoatPattern, Look, rgb};
+use crate::cat::{AccessoryKind, CoatPattern, Look, rgb};
 
 impl Look {
     /// 按 `Breed` 品种返回专属手绘毛色预设与花纹模式（`OrangeTabby` 与 `Look::orange()` 严格一致）。
@@ -20,6 +20,7 @@ impl Look {
                 blush: rgb(0xF6_AE_AA),
                 pattern: CoatPattern::Bicolor,
                 patch: rgb(0x2E_30_38),
+                accessory: AccessoryKind::None,
             },
             Breed::Calico => Look {
                 fur: rgb(0xFA_F4_EC),
@@ -32,6 +33,7 @@ impl Look {
                 blush: rgb(0xF6_A4_9E),
                 pattern: CoatPattern::Calico,
                 patch: rgb(0x36_32_34),
+                accessory: AccessoryKind::None,
             },
             Breed::DragonLi => Look {
                 fur: rgb(0xA4_94_7E),
@@ -44,6 +46,7 @@ impl Look {
                 blush: rgb(0xE9_9E_96),
                 pattern: CoatPattern::Tabby,
                 patch: rgb(0x4E_42_36),
+                accessory: AccessoryKind::None,
             },
             Breed::BritishShorthair => Look {
                 fur: rgb(0x8E_9B_AC),
@@ -56,6 +59,7 @@ impl Look {
                 blush: rgb(0xE2_A4_AE),
                 pattern: CoatPattern::Solid,
                 patch: rgb(0x72_80_92),
+                accessory: AccessoryKind::None,
             },
             Breed::Ragdoll => Look {
                 fur: rgb(0xF6_EF_E6),
@@ -68,6 +72,7 @@ impl Look {
                 blush: rgb(0xF4_B2_B8),
                 pattern: CoatPattern::Colorpoint,
                 patch: rgb(0x8E_75_65),
+                accessory: AccessoryKind::None,
             },
             Breed::Siamese => Look {
                 fur: rgb(0xEF_E2_CE),
@@ -80,6 +85,7 @@ impl Look {
                 blush: rgb(0xE6_A2_9B),
                 pattern: CoatPattern::Siamese,
                 patch: rgb(0x5C_45_38),
+                accessory: AccessoryKind::None,
             },
             Breed::AmericanShorthair => Look {
                 fur: rgb(0xC8_CD_D4),
@@ -92,6 +98,7 @@ impl Look {
                 blush: rgb(0xF2_A8_AE),
                 pattern: CoatPattern::ClassicTabby,
                 patch: rgb(0x525964),
+                accessory: AccessoryKind::None,
             },
         }
     }

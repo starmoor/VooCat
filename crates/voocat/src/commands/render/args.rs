@@ -9,7 +9,10 @@ use whisker_core::{
     rig::{DEFAULT_WEIGHT, Physique},
     stats::{BREEDS, Breed, DEFAULT_AGE_MONTHS, MAX_AGE_MONTHS, MIN_AGE_MONTHS},
 };
-use whisker_render::{bubble::BubbleKind, cat::Look};
+use whisker_render::{
+    bubble::BubbleKind,
+    cat::{ACCESSORIES, AccessoryKind, Look},
+};
 
 use crate::cli::Opts;
 
@@ -110,13 +113,21 @@ pub(super) fn parse_bubble_kind(opts: &Opts, has_speech: bool) -> io::Result<Bub
 }
 
 pub(super) fn parse_breed_look(opts: &Opts) -> io::Result<Look> {
-    match opts.get("breed") {
-        None => Ok(Look::orange()),
+    let look = match opts.get("breed") {
+        None => Look::orange(),
         Some(raw) => Breed::parse(raw).map(Look::from_breed).ok_or_else(|| {
             let names: Vec<&str> = BREEDS.iter().map(|b| b.as_str()).collect();
             bad_input(format!("未知品种 {raw}，可用：{}", names.join(" ")))
-        }),
-    }
+        })?,
+    };
+    let accessory = match opts.get("accessory") {
+        None => AccessoryKind::None,
+        Some(raw) => AccessoryKind::parse_str(raw).ok_or_else(|| {
+            let names: Vec<&str> = ACCESSORIES.iter().map(|a| a.as_str()).collect();
+            bad_input(format!("未知配饰 {raw}，可用：{}", names.join(" ")))
+        })?,
+    };
+    Ok(look.with_accessory(accessory))
 }
 
 pub(super) fn parse_physique(opts: &Opts) -> io::Result<Physique> {

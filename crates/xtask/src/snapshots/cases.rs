@@ -328,4 +328,17 @@ pub(super) const CASES: &[SnapshotCase] = &[
         name: "cozy-nest-sunbeam",
         render_args: &["--prop", "cozy-nest-sunbeam", "--t", "0.35"],
     },
+    // Batch 61 / R105：ID-63 纯向量小配饰与季节头饰（酒红领结、暖冬围巾、耳侧星光发夹）
+    SnapshotCase {
+        name: "accessory-bowtie",
+        render_args: &["--pose", "sit", "--accessory", "bowtie"],
+    },
+    SnapshotCase {
+        name: "accessory-scarf",
+        render_args: &["--pose", "sit", "--accessory", "scarf"],
+    },
+    SnapshotCase {
+        name: "accessory-star-clip",
+        render_args: &["--pose", "sit", "--accessory", "star-clip"],
+    },
 ];

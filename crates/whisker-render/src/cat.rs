@@ -1,7 +1,7 @@
 //! 默认猫的程序化骨骼画法。坐标是 192×192 的逻辑画布，猫朝右，朝左时整体镜像。
 //! 统一基于 `RigPose` 的 2D 骨骼关节绘制：连续脊椎包络躯干、两段式关节四肢（含肉垫与张开脚趾）、
 //! 四节点蓬松尾巴、三层猫眼与动态舔毛小舌头。mod 换形象时改 Look 的配色，或另写一个 draw。
-//! 子模块导航：画布与配色 `look`、躯干与四肢 `body`、品种毛色花纹 `coat`、头部与表情 `head`、道具与特效 `fx`、惊恐炸毛 `panic`、2.5D 错峰转身 `turn`、姿态收拢 `sanitize`。
+//! 子模块导航：画布与配色 `look`、躯干与四肢 `body`、品种毛色花纹 `coat`、头部与表情 `head`、道具与特效 `fx`、小配饰与头饰 `accessory`、惊恐炸毛 `panic`、2.5D 错峰转身 `turn`、姿态收拢 `sanitize`。
 
 use tiny_skia::{Color, Path, PathBuilder, Rect, Transform};
 use whisker_core::depart::{DOOR_CAT_HIDDEN_PELVIS_X, DOOR_CLIP_X};
@@ -13,6 +13,7 @@ use crate::canvas::{self, Canvas};
 use crate::frame::Frame;
 use crate::stage_prop;
 
+mod accessory;
 mod body;
 mod coat;
 mod fx;
@@ -21,6 +22,7 @@ mod look;
 mod panic;
 mod sanitize;
 mod turn;
+pub use accessory::{ACCESSORIES, AccessoryKind};
 use body::{
     draw_articulated_paw, draw_far_legs_rig, draw_raised_thigh_stripes, draw_tail_rig,
     draw_torso_markings, leg_capsule_path, torso_envelope_path,
@@ -225,9 +227,12 @@ pub fn draw_rig_at(cv: &mut Canvas, rig: &RigPose, look: &Look, origin: (f32, f3
             draw_spiky_belly_fur(cv, &rig, look, body_t);
         }
 
-        // 7.5 脖子上的装饰品/项圈（不渲染文字，纯精致饰品模型，可未来扩展更换）
+        // 7.5 脖子上的装饰品/项圈与颈部小配饰（领结/围巾，位于下巴下方自然贴合颈胸）
         if rig.collar != Collar::None {
             draw_collar_rig(cv, &rig, look, body_t);
+        }
+        if look.accessory != AccessoryKind::None {
+            accessory::draw_neck_accessory(cv, &rig, look, body_t);
         }
 
         // 8. 头部（耳朵、软萌颊毛轮廓、三层猫眼、情绪表情、小鼻头、微笑/惊呼嘴与动态舌头）
