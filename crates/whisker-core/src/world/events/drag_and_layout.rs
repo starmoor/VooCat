@@ -21,6 +21,7 @@ impl World {
         self.exit_laser_safely(true);
         self.exit_peek_box_safely();
         self.exit_treat_safely();
+        self.exit_yarn_safely();
         self.behavior.start_drag(self.last_mono);
         self.stage_prop.interrupt();
         self.affect

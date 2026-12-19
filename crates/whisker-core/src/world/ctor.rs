@@ -68,6 +68,7 @@ impl World {
             laser: laser::LaserState::new(),
             peek_box: peek_box::PeekBoxState::new(),
             treat: treat::TreatState::new(),
+            yarn: yarn_ball::YarnBallState::new(),
         };
         world.pos = world.clamped(pos);
         world.prev_pos = world.pos;

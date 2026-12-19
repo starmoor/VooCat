@@ -230,6 +230,7 @@ impl World {
             return Vec::new();
         }
         self.exit_peek_box_safely();
+        self.exit_yarn_safely();
         if !self.laser.active {
             self.laser.reset_session(false);
             self.laser.active = true;

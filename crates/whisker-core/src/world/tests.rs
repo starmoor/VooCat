@@ -53,3 +53,5 @@ mod window_obstacle;
 mod window_pass;
 #[cfg(test)]
 mod window_pass_dead_end;
+#[cfg(test)]
+mod yarn_and_social;

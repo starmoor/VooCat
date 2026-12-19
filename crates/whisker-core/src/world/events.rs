@@ -93,6 +93,9 @@ impl World {
                 if self.treat_blocked() {
                     self.exit_treat_safely();
                 }
+                if self.yarn_blocked() {
+                    self.exit_yarn_safely();
+                }
                 effects
             }
             Event::WindowTracked { id, state, now } => self.handle_window_tracked(id, state, now),
@@ -130,6 +133,7 @@ impl World {
                     self.exit_laser_safely(true);
                     self.exit_peek_box_safely();
                     self.exit_treat_safely();
+                    self.exit_yarn_safely();
                 }
                 let suppressed = self.behavior.suppresses_password_cover();
                 let mut effects = Vec::new();
@@ -189,6 +193,8 @@ impl World {
                     && self.onboard.is_none()
                     && !self.cover.is_active()
                     && !self.perception.password_focus
+                    && !self.do_not_disturb
+                    && !self.pomodoro.is_quiet_focus()
                 {
                     self.behavior.note_peer_action(&id, action, now);
                 }
@@ -216,6 +222,7 @@ impl World {
                 self.exit_laser_safely(true);
                 self.exit_peek_box_safely();
                 self.exit_treat_safely();
+                self.exit_yarn_safely();
                 self.handle_onboard_start(act, replay, name, now)
             }
             Event::OnboardInput { input } => {
@@ -234,6 +241,7 @@ impl World {
                 self.exit_laser_safely(true);
                 self.exit_peek_box_safely();
                 self.exit_treat_safely();
+                self.exit_yarn_safely();
                 self.quit(&reason)
             }
             Event::RequestQuit { reason, now } => {
@@ -241,6 +249,7 @@ impl World {
                 self.exit_laser_safely(true);
                 self.exit_peek_box_safely();
                 self.exit_treat_safely();
+                self.exit_yarn_safely();
                 self.request_quit(&reason, now)
             }
             Event::BubbleAck => {
@@ -255,6 +264,7 @@ impl World {
             Event::LaserMode(enabled) => self.set_laser_mode(enabled),
             Event::PeekBox(cmd) => self.handle_peek_box_command(cmd),
             Event::FeedTreat(kind) => self.handle_feed_treat(kind),
+            Event::YarnBall(cmd) => self.handle_yarn_command(cmd),
         }
     }
 }

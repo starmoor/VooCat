@@ -59,6 +59,9 @@ fn encode_action(action: Option<PeerAction>) -> Option<String> {
     match action {
         Some(PeerAction::Yawn) => Some("yawn".to_string()),
         Some(PeerAction::Stretch) => Some("stretch".to_string()),
+        Some(PeerAction::Sniff) => Some("sniff".to_string()),
+        Some(PeerAction::PlayChase) => Some("play_chase".to_string()),
+        Some(PeerAction::CuddleNap) => Some("cuddle_nap".to_string()),
         None => None,
     }
 }
@@ -67,6 +70,9 @@ fn decode_action(raw: Option<&str>) -> Option<PeerAction> {
     match raw {
         Some("yawn") => Some(PeerAction::Yawn),
         Some("stretch") => Some(PeerAction::Stretch),
+        Some("sniff") => Some(PeerAction::Sniff),
+        Some("play_chase") => Some(PeerAction::PlayChase),
+        Some("cuddle_nap") => Some(PeerAction::CuddleNap),
         _ => None,
     }
 }

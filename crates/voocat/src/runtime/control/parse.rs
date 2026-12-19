@@ -226,6 +226,7 @@ pub(in crate::runtime) fn parse(line: &str) -> Result<Control, String> {
         "sim-laser" => super::laser::parse(&value),
         "sim-peek-box" => super::peek_box::parse(&value),
         "sim-treat" => super::treat::parse(&value),
+        "sim-yarn" => super::yarn::parse(&value),
         other => Err(format!("未知命令 {other:?}")),
     }
 }
