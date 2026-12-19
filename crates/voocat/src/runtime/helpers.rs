@@ -1,10 +1,11 @@
 //! 运行时辅助函数与 `App` 单轮步进收口方法。
-//! 子模块导航：传感器中枢与提醒摘要 `hub`，渲染组装、定位与气泡点击 `render`，透明贴纸导出 `sticker`。
+//! 子模块导航：传感器中枢与提醒摘要 `hub`，渲染组装、定位与气泡点击 `render`，场景叠层状态映射 `render_overlays`，透明贴纸导出 `sticker`。
 
 use super::*;
 
 mod hub;
 mod render;
+mod render_overlays;
 mod sticker;
 #[cfg(test)]
 pub(super) use render::render;

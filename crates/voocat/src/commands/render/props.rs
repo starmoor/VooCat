@@ -50,6 +50,7 @@ const PROPS: &[&str] = &[
     "pawprints",
     "cozy-nest",
     "cozy-nest-empty",
+    "cozy-nest-sunbeam",
 ];
 
 /// 把一个道具在一段动作里的样子并排画出来，用来在 Mac 上看效果。
@@ -62,7 +63,10 @@ pub(super) fn render_prop(opts: &Opts, prop: &str, scale: f32) -> io::Result<Fra
         return render_social_cuddle(opts, scale);
     }
     if prop == "cozy-nest" {
-        return render_cozy_nest_scene(opts, scale);
+        return render_cozy_nest_scene(opts, scale, false);
+    }
+    if prop == "cozy-nest-sunbeam" {
+        return render_cozy_nest_scene(opts, scale, true);
     }
     let times: Vec<f32> = match opts.get("t") {
         Some(t) => vec![parse_unit(t, "--t")?],
@@ -294,8 +298,8 @@ fn render_social_cuddle(opts: &Opts, scale: f32) -> io::Result<Frame> {
     Ok(sc.frame)
 }
 
-/// 渲染暖绒猫窝整窗预览（192×288）：后壁在猫身后、前缘软垫与小鱼骨织唛包裹蜷睡小猫底部。
-fn render_cozy_nest_scene(opts: &Opts, scale: f32) -> io::Result<Frame> {
+/// 渲染暖绒猫窝整窗预览（192×288）：后壁在猫身后、前缘软垫与小鱼骨织唛包裹蜷睡小猫底部，可选叠下午后暖阳。
+fn render_cozy_nest_scene(opts: &Opts, scale: f32, with_sunbeam: bool) -> io::Result<Frame> {
     use whisker_core::{
         pose::{BodyMode, Collar, Emotion},
         rig::RigPose,
@@ -322,9 +326,13 @@ fn render_cozy_nest_scene(opts: &Opts, scale: f32) -> io::Result<Frame> {
     let rig = RigPose::from_pose(&pose);
     let nest = CozyNestStyle::new().with_occupied(true).with_breath(phase);
     let activity = scene::ExtendedActivityOverlay {
+        sunbath: with_sunbeam.then(|| SunbathGlowStyle::new(phase).with_intensity(0.76)),
         cozy_nest: Some(scene::CozyNestOverlay { style: nest }),
         ..scene::ExtendedActivityOverlay::default()
     };
+    let weather = with_sunbeam.then(|| scene::WeatherOverlay {
+        style: WeatherFxStyle::new(WeatherFxKind::Sunbeam, phase).with_intensity(0.68),
+    });
     let sc = scene::render_rig_with_extended_overlays(
         &rig,
         &look,
@@ -338,7 +346,7 @@ fn render_cozy_nest_scene(opts: &Opts, scale: f32) -> io::Result<Frame> {
         None,
         None,
         None,
-        None,
+        weather,
         Some(activity),
     )?;
     Ok(sc.frame)
