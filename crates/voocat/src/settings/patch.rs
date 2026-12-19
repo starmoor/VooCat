@@ -81,6 +81,7 @@ pub(super) fn apply_patch_with_env(
             ambient_volume: existing.ambient_volume,
             ambient_follow_pomodoro: existing.ambient_follow_pomodoro,
             off_work_hhmm: existing.off_work_hhmm,
+            accessory: existing.accessory,
         },
         ..Default::default()
     };

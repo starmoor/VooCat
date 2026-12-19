@@ -30,6 +30,7 @@ pub(super) enum ContextAction {
     PomodoroResume,
     PomodoroSkip,
     PomodoroStop,
+    ToggleQuickTimer,
     DailyReview,
     WeeklyRecap,
     ToggleLaser,
@@ -40,6 +41,7 @@ pub(super) enum ContextAction {
     ToggleNest,
     TriggerPawprints,
     CycleWeather,
+    CycleAccessory,
     CycleAmbientSound,
     CycleAmbientVolume,
     ToggleAmbientFollowPomodoro,
@@ -68,11 +70,24 @@ pub(super) struct CompanionMenuState {
     pub(super) scratch_active: bool,
     pub(super) nest_placed: bool,
     pub(super) weather: WeatherKind,
+    pub(super) quick_timer_remaining_mins: Option<u16>,
 }
 
 impl CompanionMenuState {
+    #[cfg(test)]
     pub(super) fn from_world(world: &whisker_core::world::World) -> Self {
+        Self::from_world_at(world, MonoMs(0))
+    }
+
+    pub(super) fn from_world_at(world: &whisker_core::world::World, now: MonoMs) -> Self {
         let env = world.env_act_status();
+        let qt = world.quick_timer_status(now);
+        let quick_timer_remaining_mins = qt.active.then(|| {
+            qt.remaining_ms
+                .div_ceil(60_000)
+                .max(1)
+                .min(u64::from(u16::MAX)) as u16
+        });
         Self {
             laser_active: world.laser_active(),
             peek_box_active: world.peek_box_active(),
@@ -81,6 +96,7 @@ impl CompanionMenuState {
             scratch_active: env.scratch_active,
             nest_placed: world.nest_status().placed,
             weather: world.weather_kind(),
+            quick_timer_remaining_mins,
         }
     }
 }
@@ -171,11 +187,12 @@ pub(super) fn index_of(action: ContextAction) -> usize {
 impl App {
     /// 弹出宠物右键调试菜单并执行对应动作。
     pub(super) fn open_context_menu(&mut self) -> io::Result<()> {
-        let pomodoro = self.world.pomodoro_status(self.clock.mono());
+        let menu_now = self.clock.mono();
+        let pomodoro = self.world.pomodoro_status(menu_now);
         let entries = build_context_menu(
             &self.settings,
             &pomodoro,
-            CompanionMenuState::from_world(&self.world),
+            CompanionMenuState::from_world_at(&self.world, menu_now),
         );
         let labels: Vec<&str> = entries.iter().map(|(text, _)| text.as_str()).collect();
         let opened = std::time::Instant::now();
@@ -211,6 +228,7 @@ impl App {
             | ContextAction::PomodoroResume
             | ContextAction::PomodoroSkip
             | ContextAction::PomodoroStop
+            | ContextAction::ToggleQuickTimer
             | ContextAction::DailyReview
             | ContextAction::WeeklyRecap
             | ContextAction::ToggleLaser
@@ -221,6 +239,7 @@ impl App {
             | ContextAction::ToggleNest
             | ContextAction::TriggerPawprints
             | ContextAction::CycleWeather
+            | ContextAction::CycleAccessory
             | ContextAction::CycleAmbientSound
             | ContextAction::CycleAmbientVolume
             | ContextAction::ToggleAmbientFollowPomodoro

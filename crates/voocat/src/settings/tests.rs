@@ -126,6 +126,7 @@ fn settings_round_trip_and_validation() {
         ambient_volume: 85,
         ambient_follow_pomodoro: true,
         off_work_hhmm: Some("18:30".into()),
+        accessory: "straw-hat".into(),
     };
     assert_eq!(updated.effective_volume(), 0);
     save(&dirs, &updated).unwrap();
@@ -147,6 +148,8 @@ fn settings_round_trip_and_validation() {
     assert_eq!(legacy.ambient_volume, DEFAULT_AMBIENT_VOLUME);
     assert!(!legacy.ambient_follow_pomodoro);
     assert_eq!(legacy.off_work_hhmm, None);
+    assert_eq!(legacy.accessory, DEFAULT_ACCESSORY);
+    assert_eq!(legacy.accessory_kind(), whisker_render::AccessoryKind::None);
 
     // 超界番茄钟时长与性格倾向数值在读盘与落盘时均安全钳制。
     std::fs::write(
@@ -211,6 +214,18 @@ fn settings_round_trip_and_validation() {
     };
     assert_eq!(
         save(&dirs, &bad_off_work).unwrap_err().kind(),
+        io::ErrorKind::InvalidInput
+    );
+
+    // 非法 accessory 值在读盘与落盘时均严格报错。
+    std::fs::write(path(&dirs), "accessory = \"crown\"\n").unwrap();
+    assert_eq!(load(&dirs).unwrap_err().kind(), io::ErrorKind::InvalidData);
+    let bad_acc = AppSettings {
+        accessory: "crown".into(),
+        ..AppSettings::default()
+    };
+    assert_eq!(
+        save(&dirs, &bad_acc).unwrap_err().kind(),
         io::ErrorKind::InvalidInput
     );
 

@@ -79,6 +79,24 @@ pub fn format_weekly_recap(recap: &WeeklyRecap) -> String {
     )
 }
 
+/// 生成脱敏后的今日猫步数短句（纯数值，绝不含原始窗口标题、应用名或路径）；零步零跳时返回 `None`。
+pub fn format_pedometer_highlight(steps_today: u32, window_jumps_today: u32) -> Option<String> {
+    if steps_today == 0 && window_jumps_today == 0 {
+        None
+    } else {
+        Some(format!(
+            "今天巡逻了 {steps_today} 步、跳窗 {window_jumps_today} 次。"
+        ))
+    }
+}
+
+impl WeeklyRecap {
+    /// 生成脱敏后的今日猫步数短句供周报气泡附加（零标题/应用名/路径）。
+    pub fn pedometer_highlight(steps_today: u32, window_jumps_today: u32) -> Option<String> {
+        format_pedometer_highlight(steps_today, window_jumps_today)
+    }
+}
+
 fn pick_milestone_highlight(m: MilestoneSnapshot) -> Option<String> {
     let candidates: [(u32, String); 8] = [
         (
@@ -210,5 +228,8 @@ mod tests {
             8 * 3600,
         );
         assert!(format_weekly_recap(&with_ms).contains("3次零食"));
+        assert!(WeeklyRecap::pedometer_highlight(0, 0).is_none());
+        let pedo = WeeklyRecap::pedometer_highlight(128, 3).unwrap();
+        assert_eq!(pedo, "今天巡逻了 128 步、跳窗 3 次。");
     }
 }

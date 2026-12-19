@@ -25,6 +25,8 @@ pub struct PetProfileView {
     pub intimacy_stage: String,
     pub intimacy_note: String,
     pub today_summary: String,
+    /// 今日桌面步数计摘要（如 `"今日巡逻 128 步 · 跳窗 3 次"`）。
+    pub pedometer_summary: String,
     /// 已解锁的成就徽章名称列表（由陪伴天数、亲密度、显式记忆与今日专注等真实数据派生）。
     pub badges: Vec<String>,
     /// 对话性格倾向：粘人度（0..=100）。
@@ -250,6 +252,11 @@ pub fn format_badges_summary(badges: &[String]) -> String {
     }
 }
 
+/// 将今日猫步数与跳窗次数格式化为「我的猫咪」档案卡片中的单行摘要。
+pub fn format_pedometer_summary(steps_today: u32, window_jumps_today: u32) -> String {
+    format!("今日巡逻 {steps_today} 步 · 跳窗 {window_jumps_today} 次")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -366,6 +373,7 @@ mod tests {
             intimacy_stage: "渐渐亲近".into(),
             intimacy_note: "愿意主动凑过来蹭一蹭屏幕".into(),
             today_summary: "今天一起安静待了 45 分钟".into(),
+            pedometer_summary: format_pedometer_summary(128, 3),
             badges: vec!["初遇同行".into(), "专注搭子".into()],
             personality_clinginess: 65,
             personality_tsundere: 25,
@@ -398,5 +406,10 @@ mod tests {
         assert_eq!(res.add_memories, vec!["周末爱睡懒觉"]);
         assert_eq!(res.remove_memories, vec!["喜欢热拿铁"]);
         assert!(try_open_with_override(&view).is_none());
+        assert_eq!(
+            format_pedometer_summary(128, 3),
+            "今日巡逻 128 步 · 跳窗 3 次"
+        );
+        assert_eq!(format_pedometer_summary(0, 0), "今日巡逻 0 步 · 跳窗 0 次");
     }
 }
