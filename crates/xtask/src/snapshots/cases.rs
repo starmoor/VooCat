@@ -323,4 +323,9 @@ pub(super) const CASES: &[SnapshotCase] = &[
         name: "cozy-nest-empty",
         render_args: &["--prop", "cozy-nest-empty", "--t", "0.0"],
     },
+    // Batch 60 / R104：暖绒猫窝 + 午后暖阳多层实机合成基线
+    SnapshotCase {
+        name: "cozy-nest-sunbeam",
+        render_args: &["--prop", "cozy-nest-sunbeam", "--t", "0.35"],
+    },
 ];
