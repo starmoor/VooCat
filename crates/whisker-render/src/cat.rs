@@ -1,7 +1,7 @@
 //! 默认猫的程序化骨骼画法。坐标是 192×192 的逻辑画布，猫朝右，朝左时整体镜像。
 //! 统一基于 `RigPose` 的 2D 骨骼关节绘制：连续脊椎包络躯干、两段式关节四肢（含肉垫与张开脚趾）、
 //! 四节点蓬松尾巴、三层猫眼与动态舔毛小舌头。mod 换形象时改 Look 的配色，或另写一个 draw。
-//! 子模块导航：躯干与四肢 `body`、品种毛色花纹 `coat`、头部与表情 `head`、道具与特效 `fx`、惊恐炸毛 `panic`、2.5D 错峰转身 `turn`、姿态收拢 `sanitize`。
+//! 子模块导航：画布与配色 `look`、躯干与四肢 `body`、品种毛色花纹 `coat`、头部与表情 `head`、道具与特效 `fx`、惊恐炸毛 `panic`、2.5D 错峰转身 `turn`、姿态收拢 `sanitize`。
 
 use tiny_skia::{Color, Path, PathBuilder, Rect, Transform};
 use whisker_core::depart::{DOOR_CAT_HIDDEN_PELVIS_X, DOOR_CLIP_X};
@@ -17,6 +17,7 @@ mod body;
 mod coat;
 mod fx;
 mod head;
+mod look;
 mod panic;
 mod sanitize;
 mod turn;
@@ -27,70 +28,10 @@ use body::{
 pub use coat::CoatPattern;
 use fx::{draw_collar_rig, draw_ground_fx};
 use head::draw_head_rig;
+pub use look::{CANVAS, Look};
+pub(crate) use look::{LINE, PUPIL_RGBA, rgb, rgba, with_alpha};
 use panic::{draw_dart_fx, draw_panic_run_fx, draw_spiky_back_fur, draw_spiky_belly_fur};
 pub(crate) use sanitize::finite_rig;
-/// 逻辑画布边长。
-pub const CANVAS: u32 = 192;
-/// 描边线宽，逻辑像素。
-pub(crate) const LINE: f32 = 2.8;
-/// 瞳孔恒为纯黑，不随虹膜配色变成金黄或其他浅色。
-pub(crate) const PUPIL_RGBA: [u8; 4] = [0x16, 0x12, 0x12, 255];
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Look {
-    pub fur: Color,
-    pub stripe: Color,
-    /// 远侧两条腿的毛色，比主体深一档。
-    pub far: Color,
-    pub cream: Color,
-    pub outline: Color,
-    pub pink: Color,
-    /// 虹膜颜色（围绕纯黑瞳孔的一圈色环）。
-    pub eye: Color,
-    pub blush: Color,
-    /// 品种毛色花纹模式（默认 `CoatPattern::Tabby`）。
-    pub pattern: CoatPattern,
-    /// 三花等双斑块品种的第二主斑色。
-    pub patch: Color,
-}
-
-impl Default for Look {
-    fn default() -> Self {
-        Self::orange()
-    }
-}
-
-impl Look {
-    /// 橘猫：暖橘毛色配琥珀色虹膜与纯黑瞳孔。
-    pub fn orange() -> Look {
-        Look {
-            fur: rgb(0xF7_B0_55),
-            stripe: rgb(0xDC_86_34),
-            far: rgb(0xE1_96_44),
-            cream: rgb(0xFF_EE_D4),
-            outline: rgb(0x47_30_22),
-            pink: rgb(0xF5_A3_9B),
-            eye: rgb(0xD6_8C_2F),
-            blush: rgb(0xF7_A0_9A),
-            pattern: CoatPattern::Tabby,
-            patch: rgb(0xDC_86_34),
-        }
-    }
-}
-
-pub(crate) fn rgb(hex: u32) -> Color {
-    Color::from_rgba8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8, 255)
-}
-
-pub(crate) fn rgba(hex: u32, alpha: u8) -> Color {
-    Color::from_rgba8((hex >> 16) as u8, (hex >> 8) as u8, hex as u8, alpha)
-}
-
-/// 保留 RGB 分量，替换颜色的 alpha 通道（0..=255）。
-pub(crate) fn with_alpha(color: Color, alpha: u8) -> Color {
-    let ch = |v: f32| (v * 255.0).round().clamp(0.0, 255.0) as u8;
-    Color::from_rgba8(ch(color.red()), ch(color.green()), ch(color.blue()), alpha)
-}
 
 /// 按抽象姿态画一只猫，返回像素尺寸的帧。缩放不是正数时按 1 处理。
 pub fn render(pose: &Pose, look: &Look, scale: f32) -> Option<Frame> {
