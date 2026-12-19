@@ -8,14 +8,14 @@
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
 | `voocat` | `crates/voocat/src/` | 232 | 43425 | `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 265 | 52775 | `lib.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 267 | 52799 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 19 | 3065 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 56 | 10276 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 17 | 2887 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 112 | 19092 | `lib.rs` |
-| `whisker-render` | `crates/whisker-render/src/` | 83 | 14882 | `lib.rs` |
+| `whisker-render` | `crates/whisker-render/src/` | 84 | 14883 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 18 | 3529 | `main.rs` |
-| **合计** | - | **802** | **149931** | - |
+| **合计** | - | **805** | **149956** | - |
 
 ## 源码索引
 
@@ -258,7 +258,7 @@
 | `usage_summary/format.rs` | 每日使用回顾小结的文案生成、终端格式化与脱敏 LLM 事实摘要拼装。 | 129 |
 | `usage_summary/tests.rs` | 每日使用回顾小结与隐私脱敏单元测试。 | 158 |
 
-### whisker-core（265 个文件，52775 行）
+### whisker-core（267 个文件，52799 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -279,7 +279,8 @@
 | `behavior/care_tests.rs` | 照顾互动多变体解析与 `World` 端安全边界单元测试。 | 275 |
 | `behavior/contagion.rs` | 同伴动作传染状态机：同屏 600 逻辑 px 内同伴打哈欠或伸懒腰时，在 2–5 秒窗内触发同款动作，并带冷却防无限乒乓连锁。 | 175 |
 | `behavior/contagion_tests.rs` | 同伴传染性打哈欠与伸懒腰的确定性单元测试。 | 268 |
-| `behavior/dizzy.rs` | 可复用晕眩反应状态机与近距光标绕头转圈检测（供 `ID-29` 与后续剧烈甩动反应共用）。 | 306 |
+| `behavior/dizzy.rs` | 可复用晕眩反应状态机与近距光标绕头转圈检测（供 `ID-29` 与后续剧烈甩动反应共用）。 | 232 |
+| `behavior/dizzy/curve.rs` | 晕眩包络与姿态曲线：管理淡入淡出强度、相位推进、姿态叠加及无状态预览采样。 | 84 |
 | `behavior/dizzy/trackers.rs` | 晕眩触发检测器：近距光标绕头转圈累积与拖拽剧烈甩动能量追踪。 | 227 |
 | `behavior/dizzy_tests.rs` | 晕眩状态机与近距光标绕头转圈检测单元测试。 | 266 |
 | `behavior/dizzy_tests/hooks_and_shake_tests.rs` | 晕眩共享触发钩子、隐私捂眼清除、极端坐标防护与剧烈拖拽甩动触发测试。 | 193 |
@@ -320,7 +321,8 @@
 | `behavior/micro_specs.rs` | 27 个内置过程微动作的静态只读规格表（槽位分组、宿主掩码、通道与触发率）。 | 288 |
 | `behavior/micro_specs/detail.rs` | ID-39 扩展的轻细节组（`MicroGroup::Detail`）微动作静态规格常量。 | 240 |
 | `behavior/micro_specs/detail/rest.rs` | ID-39 扩展轻细节组（`MicroGroup::Detail`）其余五项微动作静态规格常量。 | 99 |
-| `behavior/micro_tests.rs` | 微动作运行时单元测试：帧率无关性（INV-A1）、通道互斥（INV-A5）、调制单调性（INV-A8）与数值健壮性（INV-A10）。 | 307 |
+| `behavior/micro_tests.rs` | 微动作运行时单元测试：帧率无关性（INV-A1）、通道互斥（INV-A5）、调制单调性（INV-A8）与数值健壮性（INV-A10）。 | 191 |
+| `behavior/micro_tests/modulation.rs` | 微动作挣扎与调制单调性测试：验证 `ScruffStruggle`、`DreamKick` 互斥及 `INV-A8` 边界。 | 130 |
 | `behavior/micro_tests/poses_and_walk.rs` | 微动作数值健壮性（INV-A10）、梦中踢腿 IK、镜像视线符号与亚像素行走回归测试。 | 285 |
 | `behavior/modulate.rs` | 性格（`Personality`）、动态活泼度与数值（`Needs`）对行为及微动作权重的温和调制函数。 | 221 |
 | `behavior/modulate/circadian.rs` | 昼夜节律时段与腺苷睡眠压力曲线调制函数。 | 189 |
@@ -762,7 +764,7 @@
 | `window/sensors.rs` | 宠物窗口全局输入钩子、前台窗口监听与会话通知的线程本地生命周期管理。 | 74 |
 | `window/surface.rs` | 宠物窗口的 Win32 窗口类注册、DIB 位图创建与 `Surface` trait 实现。 | 115 |
 
-### whisker-render（83 个文件，14882 行）
+### whisker-render（84 个文件，14883 行）
 
 > 路径前缀：`crates/whisker-render/src/`
 
@@ -807,7 +809,8 @@
 | `cat/turn/geom.rs` | 2.5D 错峰转身渲染的状态计算、躯干与四肢投影、耳廓对齐及几何插值辅助。 | 227 |
 | `cat/turn/geom/ear.rs` | 2.5D 转身耳廓四边形表示：支持由耳廓规格构造、镜像、插值、枢轴与路径生成。 | 92 |
 | `cat/turn/head.rs` | 转身过渡期间的头部、双耳、花纹与五官连续投影绘制。 | 114 |
-| `frame.rs` | Frame：一块预乘 alpha 的 RGBA 像素，内核与平台层之间搬运画面的唯一格式。 | 306 |
+| `frame.rs` | Frame：一块预乘 alpha 的 RGBA 像素，内核与平台层之间搬运画面的唯一格式。 | 168 |
+| `frame/tests.rs` | Frame 单元测试：BGRA 交换、命中测试、包围盒、裁切诊断与预乘 PNG 往返编码。 | 139 |
 | `look.rs` | 配色包：把 mod 用 `voocat.look` 交来的一张表合进猫的配色。 | 273 |
 | `look/breeds.rs` | 按 `Breed` 品种提供专属手绘毛色预设与花纹模式表。 | 98 |
 | `props.rs` | 开箱道具的画法：包裹与寄出便签、铭牌、天线星芒与信号波纹。 | 239 |
