@@ -155,6 +155,21 @@ pub enum Event {
     Pomodoro(crate::pomodoro::PomodoroCommand),
     /// 开关激光红点逗猫模式（`true` 开启，`false` 优雅退出）。
     LaserMode(bool),
+    /// 「钻纸箱躲猫猫」互动控制命令。
+    PeekBox(PeekBoxCommand),
+}
+
+/// 「钻纸箱躲猫猫」互动控制命令。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PeekBoxCommand {
+    /// 开始钻进纸箱躲藏。
+    Start,
+    /// 在躲藏态下触发一次箱口探爪拍人。
+    Swat,
+    /// 立即触发惊喜蹦出并退场。
+    Pop,
+    /// 立即安全停止并退场纸箱。
+    Stop,
 }
 
 /// 可在同屏同伴猫之间传染的轻动作标记。
