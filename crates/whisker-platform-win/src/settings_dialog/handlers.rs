@@ -1,24 +1,17 @@
 //! 设置面板的消息分发、自绘背景、焦点环、DPI 切换与提醒/实例/数据目录操作辅助函数。
-//!
-//! 子模块导航：数据目录打开与选择 `data_dir`、模型列表获取与选择 `models`、Mod 管理 `mods`、Token 用量展示 `token_usage`。
+//! 子模块导航：数据目录打开与选择 `data_dir`、模型列表获取与选择 `models`、Mod 管理 `mods`、自绘焦点环与 DPI 切换 `paint_and_dpi`、Token 用量展示 `token_usage`。
 
-use whisker_render::ui::{PanelSurface, colorref};
+use whisker_render::ui::colorref;
 use windows::Win32::Foundation::COLORREF;
-use windows::Win32::Graphics::Gdi::{
-    HDC, InvalidateRect, OPAQUE, SetBkColor, SetBkMode, SetTextColor,
-};
+use windows::Win32::Graphics::Gdi::{HDC, OPAQUE, SetBkColor, SetBkMode, SetTextColor};
 use windows::Win32::UI::Controls::DRAWITEMSTRUCT;
-use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 
 use crate::ui::{
     DM_GETDEFID, SurfaceRole, ctlcolor_btn, ctlcolor_edit, ctlcolor_listbox, ctlcolor_static,
-    def_id_result, invalidate_logical, paint_panel_bg, scale_dpi, theme, widgets,
+    def_id_result, theme, widgets,
 };
 
-use super::controls::{
-    CARDS, DIVIDERS, FontHandles, INPUT_FRAMES, apply_layout, input_frame_for_mode,
-    visible_input_frame,
-};
+use super::controls::INPUT_FRAMES;
 use super::instances::{
     handle_delete_instance, handle_rename_instance, handle_stop_instance,
     sync_selected_instance_name,
@@ -32,12 +25,14 @@ use super::*;
 mod data_dir;
 mod models;
 mod mods;
+mod paint_and_dpi;
 mod token_usage;
 use data_dir::{handle_change_data_dir, handle_open_data_dir};
 pub(super) use models::{
     clear_results as clear_model_results, model_cue_for_provider, url_cue_for_provider,
 };
 pub(super) use mods::{clear_results as clear_mod_results, populate_mods_card};
+use paint_and_dpi::{focus_clicked_input, handle_dpi_changed, paint_dialog, update_focus_ring};
 pub(super) use token_usage::populate_token_usage_card;
 
 pub(super) unsafe extern "system" fn dialog_proc(
@@ -49,110 +44,6 @@ pub(super) unsafe extern "system" fn dialog_proc(
     // 拦截任何意外 panic，绝不让 unwinding 穿过 Win32 extern "system" 边界。
     std::panic::catch_unwind(|| unsafe { dialog_proc_inner(hwnd, msg, wparam, lparam) })
         .unwrap_or_else(|_| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
-}
-
-unsafe fn paint_dialog(hwnd: HWND) {
-    let Some((dpi, focused_id, rem_mode)) = with_active(|s| (s.dpi, s.focused_id, s.rem_mode))
-    else {
-        return;
-    };
-    let inputs: Vec<_> = INPUT_FRAMES
-        .iter()
-        .filter(|&&(id, _)| visible_input_frame(id, rem_mode))
-        .map(|&(id, r)| input_frame_for_mode(id, r, rem_mode).to_input(focused_id == id))
-        .collect();
-    let surface = PanelSurface {
-        bg: theme::current().window_bg,
-        cards: &CARDS,
-        dividers: &DIVIDERS,
-        inputs: &inputs,
-    };
-    unsafe { paint_panel_bg(hwnd, dpi, &surface) };
-}
-
-unsafe fn handle_dpi_changed(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) {
-    let new_dpi = (wparam.0 & 0xFFFF).max(96) as i32;
-    let suggested = unsafe { *(lparam.0 as *const RECT) };
-    let next_fonts = UiFonts::new(new_dpi);
-    let handles = FontHandles {
-        body: next_fonts.body,
-        semibold: next_fonts.semibold,
-        section: next_fonts.section,
-        caption: next_fonts.caption,
-    };
-    let Some((old_fonts, rem_mode)) = with_active(|s| {
-        s.dpi = new_dpi;
-        (std::mem::replace(&mut s.fonts, next_fonts), s.rem_mode)
-    }) else {
-        return;
-    };
-    // SAFETY: 新字体已存入 `DialogState`，所有子控件切换完成后再释放 `old_fonts`。
-    unsafe { apply_layout(hwnd, new_dpi, handles, rem_mode) };
-    drop(old_fonts);
-    let (ow, oh) = outer_size_for_client(CLIENT_W, CLIENT_H, WIN_STYLE, WIN_EX_STYLE, new_dpi);
-    unsafe {
-        let _ = SetWindowPos(
-            hwnd,
-            None,
-            suggested.left,
-            suggested.top,
-            ow,
-            oh,
-            SWP_NOZORDER | SWP_NOACTIVATE,
-        );
-        theme::apply_window_chrome(hwnd);
-        theme::apply_tree_control_themes(hwnd);
-        let _ = InvalidateRect(Some(hwnd), None, false);
-    }
-}
-
-fn update_focus_ring(hwnd: HWND, id: i32, gained: bool) {
-    let changed = with_active(|s| {
-        let prev = s.focused_id;
-        let next = if gained {
-            id
-        } else if prev == id {
-            0
-        } else {
-            prev
-        };
-        s.focused_id = next;
-        (prev != next).then_some((s.dpi, s.rem_mode, prev, next))
-    })
-    .flatten();
-    if let Some((dpi, rem_mode, prev, next)) = changed {
-        for target in [prev, next] {
-            if let Some((_, base_r)) = INPUT_FRAMES.iter().find(|&&(fid, _)| fid == target) {
-                let r = input_frame_for_mode(target, *base_r, rem_mode);
-                unsafe { invalidate_logical(hwnd, dpi, r.x - 4, r.y - 4, r.w + 8, r.h + 8) };
-            }
-        }
-    }
-}
-
-unsafe fn focus_clicked_input(hwnd: HWND, lparam: LPARAM) {
-    let px = (lparam.0 & 0xFFFF) as i16 as i32;
-    let py = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
-    let Some((dpi, rem_mode)) = with_active(|s| (s.dpi, s.rem_mode)) else {
-        return;
-    };
-    for &(id, base_r) in &INPUT_FRAMES {
-        if !visible_input_frame(id, rem_mode) {
-            continue;
-        }
-        let r = input_frame_for_mode(id, base_r, rem_mode);
-        if px >= scale_dpi(r.x, dpi)
-            && px < scale_dpi(r.x + r.w, dpi)
-            && py >= scale_dpi(r.y, dpi)
-            && py < scale_dpi(r.y + r.h, dpi)
-            && let Ok(ctrl) = unsafe { GetDlgItem(Some(hwnd), id) }
-        {
-            unsafe {
-                let _ = SetFocus(Some(ctrl));
-            }
-            break;
-        }
-    }
 }
 
 pub(super) unsafe fn dialog_proc_inner(
