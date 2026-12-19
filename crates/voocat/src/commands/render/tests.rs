@@ -15,6 +15,7 @@ const OPT_KEYS: &[&str] = &[
     "occluder",
     "peek-clip",
     "breed",
+    "accessory",
     "age-months",
     "weight",
 ];
@@ -114,7 +115,16 @@ fn peek_clip_and_occluder_validate_usage() {
     assert!(render_cat(&opts(&["--weight", "150"]), 1.0).is_err());
     assert!(render_cat(&opts(&["--bubble-kind", "ack"]), 1.0).is_err());
     assert!(render_cat(&opts(&["--say", "喵", "--bubble-kind", "loud"]), 1.0).is_err());
+    assert!(render_cat(&opts(&["--accessory", "crown"]), 1.0).is_err());
     let (calico, _) = render_cat(&opts(&["--breed", "calico", "--weight", "90"]), 1.0).unwrap();
     let (base, _) = render_cat(&opts(&[]), 1.0).unwrap();
     assert_ne!(calico.rgba, base.rgba);
+    for acc in ["bowtie", "scarf", "straw-hat", "star-clip"] {
+        let (with_acc, _) = render_cat(&opts(&["--pose", "sit", "--accessory", acc]), 1.0).unwrap();
+        let diag = with_acc.diagnostics();
+        assert!(!diag.empty && !diag.is_clipped, "{acc} 渲染异常：{diag:?}");
+        assert_ne!(with_acc.rgba, base.rgba, "{acc} 应产生可见变化");
+    }
+    let (none_acc, _) = render_cat(&opts(&["--accessory", "none"]), 1.0).unwrap();
+    assert_eq!(none_acc.rgba, base.rgba);
 }

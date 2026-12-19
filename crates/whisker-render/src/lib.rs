@@ -14,3 +14,5 @@ pub mod stage_prop;
 pub mod sticker;
 pub mod text;
 pub mod ui;
+
+pub use cat::AccessoryKind;

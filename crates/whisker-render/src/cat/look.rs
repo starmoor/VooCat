@@ -2,7 +2,7 @@
 
 use tiny_skia::Color;
 
-use super::CoatPattern;
+use super::{AccessoryKind, CoatPattern};
 
 /// 逻辑画布边长。
 pub const CANVAS: u32 = 192;
@@ -27,6 +27,8 @@ pub struct Look {
     pub pattern: CoatPattern,
     /// 三花等双斑块品种的第二主斑色。
     pub patch: Color,
+    /// 可选小配饰 / 季节头饰（默认 `AccessoryKind::None`）。
+    pub accessory: AccessoryKind,
 }
 
 impl Default for Look {
@@ -49,7 +51,14 @@ impl Look {
             blush: rgb(0xF7_A0_9A),
             pattern: CoatPattern::Tabby,
             patch: rgb(0xDC_86_34),
+            accessory: AccessoryKind::None,
         }
+    }
+
+    /// 附加或切换小配饰 / 季节头饰（不改变既有毛色与品种）。
+    pub const fn with_accessory(mut self, accessory: AccessoryKind) -> Self {
+        self.accessory = accessory;
+        self
     }
 }
 

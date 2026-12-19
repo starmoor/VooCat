@@ -209,6 +209,9 @@ pub(super) fn draw_head_rig(
         && rig.tongue_out > 0.05
         && rig.mouth_open <= 0.08;
     draw_face_rig(cv, rig, look, head_t, !defer_tongue)?;
+    if look.accessory != AccessoryKind::None {
+        accessory::draw_head_accessory(cv, rig, look, head_t);
+    }
     if rig.cover_eyes > 0.05 {
         draw_cover_paws_rig(cv, rig, look, head_local, origin)?;
     } else if rig.face_groom > 0.05 {
