@@ -77,6 +77,8 @@ fn apply_patch_persists_llm_volume_autostart_and_reminders() {
         do_not_disturb: true,
         gaze_mode: GazeMode::Cursor,
         shadow_style: ShadowStyleSetting::NeutralHalo,
+        pomodoro_focus_mins: 45,
+        pomodoro_break_mins: 10,
         data_dir: None,
         add_reminders: vec![NewReminder {
             text: "喝口水".into(),
@@ -107,6 +109,8 @@ fn apply_patch_persists_llm_volume_autostart_and_reminders() {
             do_not_disturb: true,
             gaze_mode: GazeMode::Action,
             shadow_style: ShadowStyleSetting::NeutralHalo,
+            pomodoro_focus_mins: 45,
+            pomodoro_break_mins: 10,
         }
     );
     assert!(platform.autostart_status().unwrap());
@@ -143,6 +147,8 @@ fn apply_patch_persists_llm_volume_autostart_and_reminders() {
     assert!(view.autostart);
     assert_eq!(view.volume, 55);
     assert_eq!(view.wander, WanderFrequency::Off);
+    assert_eq!(view.pomodoro_focus_mins, 45);
+    assert_eq!(view.pomodoro_break_mins, 10);
     assert_eq!(view.data_dir, dirs.home.to_string_lossy());
     assert!(!view.data_dir_overridden);
     assert!(view.data_dir_writable);

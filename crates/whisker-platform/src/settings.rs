@@ -88,6 +88,10 @@ pub struct SettingsView {
     pub do_not_disturb: bool,
     pub gaze_mode: GazeMode,
     pub shadow_style: ShadowStyleSetting,
+    /// 番茄钟专注时长（分钟，默认 25，范围 1..=180）。
+    pub pomodoro_focus_mins: u16,
+    /// 番茄钟休息时长（分钟，默认 5，范围 1..=180）。
+    pub pomodoro_break_mins: u16,
     /// 当前运行生效的数据根目录路径（只读展示与「打开文件夹」目标）。
     pub data_dir: String,
     /// 是否因非空 `VOOCAT_HOME` 环境变量覆盖而禁用更改按钮。
@@ -116,6 +120,8 @@ pub struct SettingsPatch {
     pub do_not_disturb: bool,
     pub gaze_mode: GazeMode,
     pub shadow_style: ShadowStyleSetting,
+    pub pomodoro_focus_mins: u16,
+    pub pomodoro_break_mins: u16,
     /// `Some` 时更新程序旁 `data-dir.txt` 指针文件（下次重启生效，不搬移运行中目录）。
     pub data_dir: Option<String>,
     pub add_reminders: Vec<NewReminder>,
@@ -146,6 +152,8 @@ impl std::fmt::Debug for SettingsPatch {
             .field("do_not_disturb", &self.do_not_disturb)
             .field("gaze_mode", &self.gaze_mode)
             .field("shadow_style", &self.shadow_style)
+            .field("pomodoro_focus_mins", &self.pomodoro_focus_mins)
+            .field("pomodoro_break_mins", &self.pomodoro_break_mins)
             .field("data_dir", &self.data_dir)
             .field("add_reminders", &self.add_reminders)
             .field("remove_reminder_ids", &self.remove_reminder_ids)

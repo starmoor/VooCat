@@ -82,7 +82,7 @@ pub(super) unsafe fn dialog_proc_inner(
                     }
                     return LRESULT(s.brushes.input_bg.0 as isize);
                 }
-                let (fg, bg, brush) = if (ID_SEC_LLM..=ID_SEC_TOKEN).contains(&id) {
+                let (fg, bg, brush) = if (ID_SEC_LLM..=ID_SEC_POMODORO).contains(&id) {
                     (t.text_secondary, t.window_bg, s.brushes.window_bg)
                 } else if id == ID_REM_HINT {
                     let fg = if s.rem_hint_is_error {
@@ -93,6 +93,9 @@ pub(super) unsafe fn dialog_proc_inner(
                     (fg, t.card_bg, s.brushes.card_bg)
                 } else if id == ID_UNIT_EVERY
                     || id == ID_UNIT_MIN
+                    || id == ID_UNIT_POMO_FOCUS
+                    || id == ID_UNIT_POMO_BREAK
+                    || id == ID_POMO_HINT
                     || id == ID_DATA_DIR_HINT
                     || id == ID_LLM_MODEL_HINT
                     || id == ID_MOD_HINT

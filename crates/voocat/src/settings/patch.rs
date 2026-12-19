@@ -72,6 +72,8 @@ pub(super) fn apply_patch_with_env(
             do_not_disturb: patch.do_not_disturb,
             gaze_mode: existing.gaze_mode,
             shadow_style: patch.shadow_style,
+            pomodoro_focus_mins: super::clamp_pomodoro_minutes(patch.pomodoro_focus_mins),
+            pomodoro_break_mins: super::clamp_pomodoro_minutes(patch.pomodoro_break_mins),
         },
         ..Default::default()
     };

@@ -19,6 +19,8 @@ fn apply_patch_supports_1min_daily_and_once_reminders() {
         do_not_disturb: false,
         gaze_mode: GazeMode::Action,
         shadow_style: ShadowStyleSetting::Dark,
+        pomodoro_focus_mins: 25,
+        pomodoro_break_mins: 5,
         data_dir: None,
         add_reminders: vec![
             NewReminder {

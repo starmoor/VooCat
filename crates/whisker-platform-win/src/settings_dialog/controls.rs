@@ -62,13 +62,14 @@ impl BoxRect {
     }
 }
 
-pub(super) const CARDS: [CardSpec; 6] = [
+pub(super) const CARDS: [CardSpec; 7] = [
     CardSpec::new(16.0, 30.0, 516.0, 134.0),
     CardSpec::new(16.0, 194.0, 516.0, 184.0),
     CardSpec::new(16.0, 408.0, 516.0, 148.0),
     CardSpec::new(16.0, 586.0, 516.0, 144.0),
     CardSpec::new(548.0, 30.0, 360.0, 412.0),
-    CardSpec::new(548.0, 472.0, 360.0, 258.0),
+    CardSpec::new(548.0, 472.0, 360.0, 178.0),
+    CardSpec::new(548.0, 680.0, 360.0, 50.0),
 ];
 
 const fn div(x0: f32, x1: f32, y: f32) -> DividerSpec {
@@ -108,8 +109,10 @@ pub(super) const R_REM_DAYS: BoxRect = br(318, 518, 106, 28);
 pub(super) const R_INST_LIST: BoxRect = br(30, 596, 394, 88);
 pub(super) const R_CAT_NAME: BoxRect = br(74, 692, 350, 28);
 pub(super) const R_MOD_LIST: BoxRect = br(562, 42, 332, 312);
+pub(super) const R_POMO_FOCUS: BoxRect = br(598, 691, 56, 28);
+pub(super) const R_POMO_BREAK: BoxRect = br(750, 691, 56, 28);
 
-pub(super) const INPUT_FRAMES: [(i32, BoxRect); 14] = [
+pub(super) const INPUT_FRAMES: [(i32, BoxRect); 16] = [
     (ID_LLM_MODEL, R_MODEL),
     (ID_LLM_BASE_URL, R_BASE_URL),
     (ID_LLM_KEY, R_KEY),
@@ -124,6 +127,8 @@ pub(super) const INPUT_FRAMES: [(i32, BoxRect); 14] = [
     (ID_INST_LIST, R_INST_LIST),
     (ID_CAT_NAME, R_CAT_NAME),
     (ID_MOD_LIST, R_MOD_LIST),
+    (ID_POMO_FOCUS, R_POMO_FOCUS),
+    (ID_POMO_BREAK, R_POMO_BREAK),
 ];
 
 /// 根据当前提醒模式返回 `ID_REM_AT` 的逻辑外框（每天模式让位给 `ID_REM_DAYS`）。
