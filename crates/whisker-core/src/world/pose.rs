@@ -21,6 +21,8 @@ impl World {
             || self.yarn.is_active()
             || self.weather.is_fading_in()
             || self.env_act.scratch_active()
+            || self.pawprints.is_active()
+            || self.nest.is_animating()
             || self.platform_sway.abs() >= super::support::PLATFORM_SWAY_EPS
         {
             ANIM_FRAME_MS
@@ -155,6 +157,7 @@ impl World {
             self.apply_expression(&mut pose);
             self.apply_petting_pose(&mut pose);
             self.apply_sunbath_pose(&mut pose);
+            self.apply_nest_pose(&mut pose);
         }
         pose
     }

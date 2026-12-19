@@ -77,6 +77,7 @@ impl World {
             self.rig_blender.reset();
             self.current_rig = None;
             self.calibrate_support_after_restore();
+            self.maybe_auto_pawprints(now, true);
         }
         effects
     }

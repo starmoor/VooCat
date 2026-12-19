@@ -26,6 +26,8 @@ mod laser;
 #[cfg(test)]
 mod mind;
 #[cfg(test)]
+mod pawprints_and_nest;
+#[cfg(test)]
 mod peek_box;
 #[cfg(test)]
 mod perception;

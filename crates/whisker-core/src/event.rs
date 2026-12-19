@@ -169,6 +169,14 @@ pub enum Event {
     ScratchBreak,
     /// 立即安全停止当前晒太阳或猫抓板环境互动。
     StopEnvAct,
+    /// 显式触发「踩踩肉垫印」轻互动动画（2.4s）。
+    Pawprints,
+    /// 在工作区指定 X 坐标（`None` 时默认工作区右下安全位）摆放桌面猫窝小基地。
+    PlaceNest(Option<i32>),
+    /// 收回桌面猫窝小基地。
+    RemoveNest,
+    /// 引导猫咪前往已摆放的猫窝并进入暖窝蜷睡态。
+    NapInNest,
 }
 
 /// 「钻纸箱躲猫猫」互动控制命令。

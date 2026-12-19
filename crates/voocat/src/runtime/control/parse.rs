@@ -229,6 +229,8 @@ pub(in crate::runtime) fn parse(line: &str) -> Result<Control, String> {
         "sim-yarn" => super::yarn::parse(&value),
         "sim-weather" => super::weather::parse(&value),
         "sim-env" => super::env_act::parse(&value),
+        "sim-nest" => super::nest_pawprints::parse_nest(&value),
+        "sim-pawprints" => Ok(Control::SimPawprints),
         other => Err(format!("未知命令 {other:?}")),
     }
 }

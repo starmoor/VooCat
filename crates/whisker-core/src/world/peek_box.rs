@@ -196,6 +196,7 @@ impl World {
         self.exit_treat_safely();
         self.exit_yarn_safely();
         self.exit_env_act_safely();
+        self.leave_nest_gracefully();
         let budget = self.peek_box.roll_hide_budget(self.seed);
         self.peek_box.active = true;
         self.peek_box.stage = PeekBoxStage::Hide;
