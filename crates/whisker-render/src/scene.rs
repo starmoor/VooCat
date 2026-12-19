@@ -1,5 +1,5 @@
 //! 整窗合成：上面 96 给气泡，下面 192 是猫。窗口的像素就是这里画出来的。
-//! 子模块导航：气泡字号自适应、定位与贴片辅助见 `scene/bubble.rs`；序列帧替换叠加层与窗口局部遮挡应用见 `scene/layers.rs`。
+//! 子模块导航：气泡字号自适应、定位与贴片辅助见 `scene/bubble.rs`；序列帧替换叠加层与窗口局部遮挡应用见 `scene/layers.rs`；桌面小水碗视觉原语见 `scene/water_bowl.rs`。
 
 use std::io;
 
@@ -21,8 +21,10 @@ use crate::{
 
 mod bubble;
 mod layers;
+mod water_bowl;
 #[cfg(test)]
 use bubble::{BUBBLE_MARGIN, bubble_top};
+pub use water_bowl::{WaterBowlOverlay, WaterBowlVisualPhase};
 #[cfg(test)]
 use whisker_core::behavior::OccluderStyle;
 
@@ -85,13 +87,14 @@ pub struct ActivityOverlay {
     pub scratch: Option<cat::ScratchSparksStyle>,
 }
 
-/// 扩展版环境互动叠加槽位（在 `ActivityOverlay` 基础上补齐地面肉垫印与双层暖绒猫窝，保持既有构造兼容）。
+/// 扩展版环境互动叠加槽位（在 `ActivityOverlay` 基础上补齐地面肉垫印、双层暖绒猫窝与桌面小水碗，保持既有构造兼容）。
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct ExtendedActivityOverlay {
     pub sunbath: Option<cat::SunbathGlowStyle>,
     pub scratch: Option<cat::ScratchSparksStyle>,
     pub pawprints: Option<PawprintsOverlay>,
     pub cozy_nest: Option<CozyNestOverlay>,
+    pub water_bowl: Option<WaterBowlOverlay>,
 }
 
 impl From<ActivityOverlay> for ExtendedActivityOverlay {
@@ -101,6 +104,7 @@ impl From<ActivityOverlay> for ExtendedActivityOverlay {
             scratch: base.scratch,
             pawprints: None,
             cozy_nest: None,
+            water_bowl: None,
         }
     }
 }
@@ -491,6 +495,9 @@ pub fn render_rig_with_extended_overlays(
     }
     if let Some(nest) = activity.and_then(|a| a.cozy_nest) {
         cat::draw_cozy_nest_front(&mut cv, nest.style, (0.0, CAT_TOP));
+    }
+    if let Some(bowl) = activity.and_then(|a| a.water_bowl) {
+        water_bowl::draw_water_bowl(&mut cv, bowl, (0.0, CAT_TOP));
     }
 
     // 前景可拨动滚动毛线球叠加层（带安全区裁剪与防 NaN 守卫，绝不侵入气泡区）

@@ -1,4 +1,4 @@
-//! 运行时场景只读叠层映射辅助：将内核激光、氛围、毛线球、微天气、晒太阳、抓板、肉垫爪印与暖绒猫窝状态映射为渲染叠加参数。
+//! 运行时场景只读叠层映射辅助：将内核激光、氛围、毛线球、微天气、晒太阳、抓板、肉垫爪印、暖绒猫窝与桌面小水碗状态映射为渲染叠加参数。
 
 use whisker_core::{
     event::WeatherKind,
@@ -9,7 +9,7 @@ use whisker_core::{
     stage_prop::{PropKind, PropPhase},
     world::{
         AmbientMoodKind, AmbientMoodState, LaserVisualState, NestStatus, PawprintsVisualState,
-        WeatherVisualState, World, YarnVisualState,
+        WaterBowlPhase, WaterBowlSnapshot, WeatherVisualState, World, YarnVisualState,
     },
 };
 use whisker_render::{
@@ -111,7 +111,7 @@ fn weather_overlay_from_state(state: WeatherVisualState) -> Option<scene::Weathe
     })
 }
 
-/// 汇总晒太阳、猫抓板木屑、地面肉垫爪印与双层暖绒猫窝四项环境互动叠层。
+/// 汇总晒太阳、猫抓板木屑、地面肉垫爪印、双层暖绒猫窝与桌面小水碗五项环境互动叠层。
 pub(super) fn extended_activity_overlay_from_world(
     world: &World,
     rig: &RigPose,
@@ -125,13 +125,19 @@ pub(super) fn extended_activity_overlay_from_world(
     let scratch = scratch_overlay_from_world(world, rig, now);
     let pawprints = pawprints_overlay_from_world(world, now);
     let cozy_nest = cozy_nest_overlay_from_world(world, now, scale);
-    (sunbath.is_some() || scratch.is_some() || pawprints.is_some() || cozy_nest.is_some())
-        .then_some(scene::ExtendedActivityOverlay {
-            sunbath,
-            scratch,
-            pawprints,
-            cozy_nest,
-        })
+    let water_bowl = water_bowl_overlay_from_world(world);
+    (sunbath.is_some()
+        || scratch.is_some()
+        || pawprints.is_some()
+        || cozy_nest.is_some()
+        || water_bowl.is_some())
+    .then_some(scene::ExtendedActivityOverlay {
+        sunbath,
+        scratch,
+        pawprints,
+        cozy_nest,
+        water_bowl,
+    })
 }
 
 fn sunbath_overlay_from_intensity(raw_intensity: f32, now: MonoMs) -> Option<SunbathGlowStyle> {
@@ -242,6 +248,33 @@ fn cozy_nest_overlay_from_status(
         .with_occupied(false)
         .with_center(((96.0 + dx).clamp(52.0, 140.0), 140.0));
     Some(scene::CozyNestOverlay { style })
+}
+
+/// 消费 `World::water_bowl_snapshot()`，将桌面小水碗互动状态映射为场景叠加参数。
+fn water_bowl_overlay_from_world(world: &World) -> Option<scene::WaterBowlOverlay> {
+    if world.do_not_disturb() || world.cover_phase() != CoverPhase::Off {
+        return None;
+    }
+    water_bowl_overlay_from_snapshot(world.water_bowl_snapshot())
+}
+
+fn water_bowl_overlay_from_snapshot(snap: WaterBowlSnapshot) -> Option<scene::WaterBowlOverlay> {
+    if !snap.active {
+        return None;
+    }
+    let phase = match snap.phase {
+        WaterBowlPhase::Hidden => return None,
+        WaterBowlPhase::Approaching => scene::WaterBowlVisualPhase::Approaching,
+        WaterBowlPhase::Lapping => scene::WaterBowlVisualPhase::Lapping,
+        WaterBowlPhase::Praising => scene::WaterBowlVisualPhase::Praising,
+    };
+    let (dx, dy) = snap.bowl_offset_px;
+    if !dx.is_finite() || !dy.is_finite() || !snap.ripple_phase.is_finite() {
+        return None;
+    }
+    let offset = (dx.clamp(-52.0, 52.0), dy.clamp(-24.0, 14.0));
+    let ripple = snap.ripple_phase.rem_euclid(1.0);
+    Some(scene::WaterBowlOverlay::new(phase, offset, ripple))
 }
 
 /// 将 `World::laser_visual_state()` 的屏幕逻辑坐标换算为 `192×288` 整窗逻辑画布叠加参数。

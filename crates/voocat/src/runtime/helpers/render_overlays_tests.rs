@@ -277,3 +277,69 @@ fn look_with_accessory_maps_valid_names_and_falls_back_safely() {
     let styled = look_with_accessory(&base, "straw-hat");
     assert_eq!((styled.fur, styled.pattern), (base.fur, base.pattern));
 }
+
+#[test]
+fn water_bowl_overlay_maps_phases_clamps_coords_and_guards_hidden() {
+    let snap = |active, phase, offset, ripple| WaterBowlSnapshot {
+        phase,
+        active,
+        elapsed_ms: 500,
+        bowl_offset_px: offset,
+        ripple_phase: ripple,
+        drinks_today: 2,
+        streak_active: true,
+    };
+
+    assert!(
+        water_bowl_overlay_from_snapshot(snap(false, WaterBowlPhase::Hidden, (38.0, 0.0), 0.0))
+            .is_none()
+    );
+    assert!(
+        water_bowl_overlay_from_snapshot(snap(true, WaterBowlPhase::Hidden, (38.0, 0.0), 0.0))
+            .is_none()
+    );
+    assert!(
+        water_bowl_overlay_from_snapshot(snap(false, WaterBowlPhase::Lapping, (38.0, 0.0), 0.4))
+            .is_none()
+    );
+    assert!(
+        water_bowl_overlay_from_snapshot(snap(true, WaterBowlPhase::Lapping, (f32::NAN, 0.0), 0.3))
+            .is_none()
+    );
+    assert!(
+        water_bowl_overlay_from_snapshot(snap(
+            true,
+            WaterBowlPhase::Praising,
+            (38.0, 0.0),
+            f32::INFINITY
+        ))
+        .is_none()
+    );
+
+    let lap =
+        water_bowl_overlay_from_snapshot(snap(true, WaterBowlPhase::Lapping, (120.0, -80.0), 1.35))
+            .unwrap();
+    assert_eq!(lap.phase, scene::WaterBowlVisualPhase::Lapping);
+    assert_eq!(lap.offset_px, (52.0, -24.0));
+    assert!((lap.ripple_phase - 0.35).abs() < 1e-5);
+
+    let praise =
+        water_bowl_overlay_from_snapshot(snap(true, WaterBowlPhase::Praising, (-90.0, 40.0), -0.2))
+            .unwrap();
+    assert_eq!(praise.phase, scene::WaterBowlVisualPhase::Praising);
+    assert_eq!(praise.offset_px, (-52.0, 14.0));
+    assert!((praise.ripple_phase - 0.8).abs() < 1e-5);
+
+    // 真实 World 链路：触发 DrinkTogether 后立即可见，勿扰开启即静默
+    let idle_rig = RigPose::from_pose(&Pose::default());
+    let mut world = test_world(29);
+    assert!(water_bowl_overlay_from_world(&world).is_none());
+    world.handle(Event::DrinkTogether);
+    let active_ov =
+        extended_activity_overlay_from_world(&world, &idle_rig, MonoMs(2_000), 1.0).unwrap();
+    let bowl = active_ov.water_bowl.unwrap();
+    assert_eq!(bowl.phase, scene::WaterBowlVisualPhase::Approaching);
+    assert!(bowl.offset_px.0.abs() <= 52.0);
+    world.set_do_not_disturb(true);
+    assert!(water_bowl_overlay_from_world(&world).is_none());
+}

@@ -366,4 +366,9 @@ pub(super) const CASES: &[SnapshotCase] = &[
         name: "bubble-starlight",
         render_args: &["--prop", "bubble-starlight"],
     },
+    // Batch 64 / R108：ID-68 桌面小水碗舔水叠加层基线
+    SnapshotCase {
+        name: "water-bowl-lapping",
+        render_args: &["--prop", "water-bowl-lapping", "--t", "0.35"],
+    },
 ];
