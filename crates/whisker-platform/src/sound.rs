@@ -1,16 +1,20 @@
 //! 跨平台程序化音频合成器（22050Hz 16-bit 单声道 PCM，零外部依赖）。
 //! 为全部 14 种 `SoundCue` 合成克制、温暖、治愈的桌宠拟猫声与轻柔 Foley，供 Windows / macOS 平台后端共用。
-//! 子模块导航：轻量滤波器、噪声源与去爆音归一化见 `sound/dsp.rs`；轻柔 Foley 与提示音合成见 `sound/foley.rs`；纯程序化伴随环境音合成见 `sound/ambient.rs`。
+//! 子模块导航：轻量滤波器、噪声源与去爆音归一化见 `sound/dsp.rs`；轻柔 Foley 与提示音合成见 `sound/foley.rs`；纯程序化伴随环境音合成见 `sound/ambient.rs`；跨平台伴随环境音循环播放器见 `sound/ambient_player.rs`。
 
 use std::f32::consts::{PI, TAU};
 
 use whisker_core::sound::SoundCue;
 
 pub mod ambient;
+pub mod ambient_player;
 mod dsp;
 mod foley;
 
 pub use ambient::{AmbientLoop, AmbientSoundKind, synthesize_ambient_loop};
+pub use ambient_player::{
+    AmbientPlayer, AmbientPlayerEvent, RecordingAmbientPlayer, SystemAmbientPlayer,
+};
 
 use foley::{synth_box_rustle, synth_chime, synth_engrave_tick, synth_erase_tick, synth_key_tap};
 

@@ -99,6 +99,16 @@ pub(super) fn append_companion_items(
         check_label(state.scratch_active, "猫抓板解压"),
         Some(ContextAction::ToggleScratch),
     ));
+    let nest_label = if state.nest_placed {
+        "收回小猫窝"
+    } else {
+        "放置小猫窝"
+    };
+    items.push((nest_label.to_string(), Some(ContextAction::ToggleNest)));
+    items.push((
+        "踩踩屏幕".to_string(),
+        Some(ContextAction::TriggerPawprints),
+    ));
     items.push((
         format!("桌面微天气：{}", weather_label(state.weather)),
         Some(ContextAction::CycleWeather),
@@ -261,10 +271,38 @@ impl App {
                     self.say_menu_note(msg.to_string(), now, 2800);
                 }
             }
+            ContextAction::ToggleNest => {
+                let placed = self.world.nest_status().placed;
+                self.world.note_mono(now);
+                if placed {
+                    self.feed(vec![Event::RemoveNest])?;
+                    self.say_menu_note("把小猫窝先收起来啦".to_string(), now, 2600);
+                } else {
+                    self.feed(vec![Event::PlaceNest(None)])?;
+                    let msg = if self.world.nest_status().placed {
+                        "小猫窝摆好啦，累了就进去蜷一会儿"
+                    } else {
+                        "当前处于专注或静默门控，暂时不能放小猫窝"
+                    };
+                    self.say_menu_note(msg.to_string(), now, 2800);
+                }
+            }
+            ContextAction::TriggerPawprints => {
+                let before = self.world.pawprints_trigger_count();
+                self.world.note_mono(now);
+                self.feed(vec![Event::Pawprints])?;
+                let msg = if self.world.pawprints_trigger_count() > before {
+                    "啪嗒啪嗒，在屏幕上踩几串小肉垫梅花印"
+                } else {
+                    "当前处于免打扰或专注门控，暂时不踩屏幕啦"
+                };
+                self.say_menu_note(msg.to_string(), now, 2600);
+            }
             ContextAction::CycleWeather => {
                 let next = next_weather(self.world.weather_kind());
                 self.world.note_mono(now);
                 self.feed(vec![Event::Weather(next)])?;
+                self.sync_ambient_audio();
                 let msg = match next {
                     WeatherKind::Clear => "窗外放晴啦，收起桌面微天气",
                     WeatherKind::Sunbeam => "窗边洒下一束暖阳晴光",
@@ -276,6 +314,7 @@ impl App {
             }
             ContextAction::CycleAmbientSound => {
                 self.mutate_setting(|s| s.ambient_sound = s.ambient_sound.next());
+                self.sync_ambient_audio();
                 let setting = self.settings.ambient_sound;
                 let effective = self.active_ambient_sound();
                 let msg = if setting == crate::settings::AmbientSoundSetting::Off {
@@ -286,11 +325,6 @@ impl App {
                         setting.label()
                     )
                 } else {
-                    let _loop_preview = whisker_platform::sound::synthesize_ambient_loop(
-                        effective,
-                        whisker_platform::sound::SAMPLE_RATE,
-                        1200,
-                    );
                     format!("伴随白噪音：{}（柔和轻音伴随中）", setting.label())
                 };
                 self.say_menu_note(msg, now, 3000);

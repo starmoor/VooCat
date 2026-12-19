@@ -1,5 +1,5 @@
 //! 运行时托盘退出、设置弹窗应用补丁、改猫名删实例与开箱铭牌聚焦测试。
-//! 子模块导航：改猫名删实例与拉取回调 `instance_and_fetcher`；激光/躲猫猫菜单与长期记忆卡 `companion_menu`。
+//! 子模块导航：改猫名删实例与拉取回调 `instance_and_fetcher`；激光/躲猫猫菜单与长期记忆卡 `companion_menu`；小猫窝、踩踩屏幕菜单与伴随白噪音运行期同步 `nest_and_ambient`。
 
 use whisker_platform::{headless::HeadlessPlatform, surface::UiEvent};
 
@@ -7,6 +7,7 @@ use super::*;
 
 mod companion_menu;
 mod instance_and_fetcher;
+mod nest_and_ambient;
 
 /// 串行化访问全局设置面板会话状态（`SESSION_EXTRAS` / `MODEL_FETCHER`）的测试。
 pub(super) static SETTINGS_SESSION_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -266,6 +267,8 @@ fn hides_care_actions_and_reflects_checkmarks() {
         ("丢毛线球", menu::ContextAction::ToggleYarnBall),
         ("晒太阳打盹", menu::ContextAction::ToggleSunbath),
         ("猫抓板解压", menu::ContextAction::ToggleScratch),
+        ("放置小猫窝", menu::ContextAction::ToggleNest),
+        ("踩踩屏幕", menu::ContextAction::TriggerPawprints),
         ("桌面微天气：晴", menu::ContextAction::CycleWeather),
         ("伴随白噪音：关", menu::ContextAction::CycleAmbientSound),
         ("喂小鱼干", menu::ContextAction::FeedFish),
@@ -292,6 +295,7 @@ fn hides_care_actions_and_reflects_checkmarks() {
             yarn_active: true,
             sunbath_active: true,
             scratch_active: true,
+            nest_placed: true,
             weather: WeatherKind::Rain,
         },
     );
@@ -302,6 +306,7 @@ fn hides_care_actions_and_reflects_checkmarks() {
         ("[x] 丢毛线球", menu::ContextAction::ToggleYarnBall),
         ("[x] 晒太阳打盹", menu::ContextAction::ToggleSunbath),
         ("[x] 猫抓板解压", menu::ContextAction::ToggleScratch),
+        ("收回小猫窝", menu::ContextAction::ToggleNest),
         ("桌面微天气：细雨", menu::ContextAction::CycleWeather),
     ] {
         assert!(
