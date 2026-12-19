@@ -7,7 +7,7 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 214 | 43260 | `main.rs` |
+| `voocat` | `crates/voocat/src/` | 217 | 43273 | `main.rs` |
 | `whisker-core` | `crates/whisker-core/src/` | 241 | 52565 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 17 | 3060 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 54 | 10254 | `lib.rs` |
@@ -15,11 +15,11 @@
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 102 | 18971 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 73 | 14792 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 15 | 3499 | `main.rs` |
-| **合计** | - | **733** | **149288** | - |
+| **合计** | - | **736** | **149301** | - |
 
 ## 源码索引
 
-### voocat（214 个文件，43260 行）
+### voocat（217 个文件，43273 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -88,7 +88,8 @@
 | `data_dir.rs` | 数据目录启动自动迁移与自定义路径指针文件管理。 | 314 |
 | `data_dir/fs_ops.rs` | 数据目录迁移的文件树无覆盖复制、空目录判断与跨平台路径归一化/重叠检测辅助。 | 202 |
 | `data_dir/lock.rs` | 数据目录自动迁移的跨实例文件锁、过期锁清理与目录存在性辅助函数。 | 100 |
-| `data_dir/tests.rs` | 数据目录自动迁移、并发锁与路径边界单元测试。 | 343 |
+| `data_dir/tests.rs` | 数据目录自动迁移、并发锁与路径边界单元测试。 | 173 |
+| `data_dir/tests/edge_cases.rs` | 数据目录指针读写、目录边界跳过、并发迁移锁与路径重叠检测单元测试。 | 175 |
 | `instances.rs` | 多实例管理：列出已知与运行中的猫、分配新编号、拉起新实例与通过控制管道停止实例。 | 177 |
 | `llm_config.rs` | 大模型配置：`<数据根>/config/llm.toml`。没写配置但环境里有 key 时按预设自动启用。 | 265 |
 | `llm_config/models.rs` | 大模型可用列表查询与表单参数解析，供首次开箱与设置面板在后台线程复用。 | 173 |
@@ -101,7 +102,8 @@
 | `onboard/store.rs` | 首次开箱进度持久化以及猫名（`persona.toml`）、大模型配置（`llm.toml`）原子写盘。 | 106 |
 | `onboard/tests.rs` | 首次开箱纯逻辑的单元测试：名字与暗号校验、探活结果归类与配置进度往返。 | 218 |
 | `pngutil.rs` | PNG 输出：通过 `whisker_render::frame::Frame::encode_png` 还原普通 alpha 并原子落盘。 | 10 |
-| `profile.rs` | 实例档案：每个实例自己的数值、性格、年龄、品种、位置与心思进度，存成 JSON。启动时读，运行中定期写。 | 345 |
+| `profile.rs` | 实例档案：每个实例自己的数值、性格、年龄、品种、位置与心思进度，存成 JSON。启动时读，运行中定期写。 | 210 |
+| `profile/cases.rs` | 实例档案的读写 round-trip、损坏保留、记忆清洗与 v1 性格升级单元测试。 | 136 |
 | `reminders.rs` | 手动定时提醒：存成 JSON。命令行与实例里的大模型都会改它，改动一律在跨进程锁里读、改、写，不互相盖。 | 313 |
 | `reminders/format.rs` | 提醒星期规范化、解析、中文格式化与单次提醒动态展示标签纯函数。 | 50 |
 | `reminders/lock.rs` | 提醒表与 `voocat mod import` 共用的跨进程文件锁及过期锁清理。 | 100 |
@@ -237,7 +239,8 @@
 | `settings/token_usage.rs` | 设置面板 Token 用量统计映射：复用 `runtime::token_usage`，保持四项计数独立不混淆。 | 47 |
 | `settings/view.rs` | 设置面板快照组装与提醒表变更落盘辅助。 | 198 |
 | `usage_log.rs` | 使用记录的落盘与读回：按天一个 JSONL 文件，每行一个焦点时段。只有传感器中枢往里写。 | 326 |
-| `usage_summary.rs` | 每日使用回顾小结：按类目聚合焦点时段、产出克制自然的猫味规则小结，并提供脱敏后的 LLM 事实摘要。 | 343 |
+| `usage_summary.rs` | 每日使用回顾小结：按类目聚合焦点时段、产出克制自然的猫味规则小结，并提供脱敏后的 LLM 事实摘要。 | 221 |
+| `usage_summary/format.rs` | 每日使用回顾小结的文案生成、终端格式化与脱敏 LLM 事实摘要拼装。 | 129 |
 | `usage_summary/tests.rs` | 每日使用回顾小结与隐私脱敏单元测试。 | 158 |
 
 ### whisker-core（241 个文件，52565 行）
