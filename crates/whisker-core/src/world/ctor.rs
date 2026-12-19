@@ -69,6 +69,8 @@ impl World {
             peek_box: peek_box::PeekBoxState::new(),
             treat: treat::TreatState::new(),
             yarn: yarn_ball::YarnBallState::new(),
+            petting: petting::PettingState::new(),
+            weather: weather::WeatherState::new(),
         };
         world.pos = world.clamped(pos);
         world.prev_pos = world.pos;
@@ -108,6 +110,7 @@ impl World {
             Event::Cursor { pos, on_body } => {
                 self.cursor = Some(pos);
                 self.on_body = on_body;
+                self.note_petting_cursor(pos, on_body);
                 self.sync_facing();
                 self.sync_click_through()
             }

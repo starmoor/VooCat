@@ -265,6 +265,7 @@ impl World {
             Event::PeekBox(cmd) => self.handle_peek_box_command(cmd),
             Event::FeedTreat(kind) => self.handle_feed_treat(kind),
             Event::YarnBall(cmd) => self.handle_yarn_command(cmd),
+            Event::Weather(kind) => self.handle_weather_command(kind),
         }
     }
 }
