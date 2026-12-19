@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 219 | 43306 | `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 247 | 52607 | `lib.rs` |
+| `voocat` | `crates/voocat/src/` | 220 | 43308 | `main.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 249 | 52623 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 17 | 3060 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 55 | 10270 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 17 | 2887 | `lib.rs` |
-| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 105 | 19010 | `lib.rs` |
-| `whisker-render` | `crates/whisker-render/src/` | 75 | 14816 | `lib.rs` |
+| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 108 | 19049 | `lib.rs` |
+| `whisker-render` | `crates/whisker-render/src/` | 78 | 14843 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 16 | 3511 | `main.rs` |
-| **合计** | - | **751** | **149467** | - |
+| **合计** | - | **760** | **149551** | - |
 
 ## 源码索引
 
-### voocat（219 个文件，43306 行）
+### voocat（220 个文件，43308 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -240,12 +240,13 @@
 | `settings/tests/patch.rs` | `apply_patch` 全量字段持久化、数据目录切换与损坏配置隔离单元测试。 | 227 |
 | `settings/token_usage.rs` | 设置面板 Token 用量统计映射：复用 `runtime::token_usage`，保持四项计数独立不混淆。 | 47 |
 | `settings/view.rs` | 设置面板快照组装与提醒表变更落盘辅助。 | 198 |
-| `usage_log.rs` | 使用记录的落盘与读回：按天一个 JSONL 文件，每行一个焦点时段。只有传感器中枢往里写。 | 326 |
+| `usage_log.rs` | 使用记录的落盘与读回：按天一个 JSONL 文件，每行一个焦点时段。只有传感器中枢往里写。 | 173 |
+| `usage_log/tests.rs` | 使用记录落盘、跨午夜滚动、坏行容错、旧文件清理与文件名日期解析测试。 | 155 |
 | `usage_summary.rs` | 每日使用回顾小结：按类目聚合焦点时段、产出克制自然的猫味规则小结，并提供脱敏后的 LLM 事实摘要。 | 221 |
 | `usage_summary/format.rs` | 每日使用回顾小结的文案生成、终端格式化与脱敏 LLM 事实摘要拼装。 | 129 |
 | `usage_summary/tests.rs` | 每日使用回顾小结与隐私脱敏单元测试。 | 158 |
 
-### whisker-core（247 个文件，52607 行）
+### whisker-core（249 个文件，52623 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -289,7 +290,8 @@
 | `behavior/micro_ledge_tests/chirp.rs` | ID-39 看鸟咔哒/颤颚低鸣（`ChirpChatter`）微动作规格、安静模式、情绪调制与姿态边界回归测试。 | 228 |
 | `behavior/micro_ledge_tests/detail.rs` | 慢眨眼（`SlowBlink`）与轻甩单爪（`PawShake`）包络、安静模式与边界回归测试。 | 223 |
 | `behavior/micro_ledge_tests/ear_swivel.rs` | ID-39 听声转耳/雷达耳（`EarSwivel`）微动作规格、Quiet 门控、通道互斥、情绪调制与姿态边界回归测试。 | 229 |
-| `behavior/micro_ledge_tests/id39.rs` | ID-39 真实猫写生微动作（`BackRipple` 与 `LoafTuck`）规格、安静模式、情绪调制与姿态边界回归测试。 | 332 |
+| `behavior/micro_ledge_tests/id39.rs` | ID-39 真实猫写生微动作（`BackRipple` 与 `LoafTuck`）规格、安静模式、情绪调制与姿态边界回归测试。 | 188 |
+| `behavior/micro_ledge_tests/id39/loaf_tuck.rs` | ID-39 真实猫写生微动作 `LoafTuck` 规格、安静模式、情绪调制与姿态边界回归测试。 | 149 |
 | `behavior/micro_ledge_tests/nose_twitch.rs` | ID-39 轻耸鼻尖/嗅空气微颤（`NoseTwitch`）微动作规格、Quiet 门控、通道互斥、情绪调制与姿态边界回归测试。 | 257 |
 | `behavior/micro_ledge_tests/paw_tuck_shift.rs` | ID-39 换爪重垫/卧姿微调（`PawTuckShift`）微动作规格、Quiet 门控、通道互斥、情绪调制与姿态边界回归测试。 | 273 |
 | `behavior/micro_ledge_tests/shoulder_roll.rs` | ID-39 轻舒肩胛/前胸微展（`ShoulderRoll`）微动作规格、Quiet 门控、通道互斥、情绪调制与姿态边界回归测试。 | 265 |
@@ -302,7 +304,8 @@
 | `behavior/micro_poses/id39_extra.rs` | ID-39 扩展轻细节微动作中段（`WhiskerSplay`/`ChirpChatter`/`CheekRub`）的姿态叠加曲线。 | 112 |
 | `behavior/micro_poses/id39_more.rs` | ID-39 扩展轻细节微动作后段（`TailTipFlick`/`EarSwivel`/`PawTuckShift`/`ChinStretch`/`NoseTwitch`/`ShoulderRoll`）的姿态叠加曲线。 | 239 |
 | `behavior/micro_specs.rs` | 27 个内置过程微动作的静态只读规格表（槽位分组、宿主掩码、通道与触发率）。 | 288 |
-| `behavior/micro_specs/detail.rs` | ID-39 扩展的轻细节组（`MicroGroup::Detail`）微动作静态规格常量。 | 328 |
+| `behavior/micro_specs/detail.rs` | ID-39 扩展的轻细节组（`MicroGroup::Detail`）微动作静态规格常量。 | 240 |
+| `behavior/micro_specs/detail/rest.rs` | ID-39 扩展轻细节组（`MicroGroup::Detail`）其余五项微动作静态规格常量。 | 99 |
 | `behavior/micro_tests.rs` | 微动作运行时单元测试：帧率无关性（INV-A1）、通道互斥（INV-A5）、调制单调性（INV-A8）与数值健壮性（INV-A10）。 | 307 |
 | `behavior/micro_tests/poses_and_walk.rs` | 微动作数值健壮性（INV-A10）、梦中踢腿 IK、镜像视线符号与亚像素行走回归测试。 | 285 |
 | `behavior/modulate.rs` | 性格（`Personality`）、动态活泼度与数值（`Needs`）对行为及微动作权重的温和调制函数。 | 221 |
@@ -609,7 +612,7 @@
 | `sound/foley.rs` | 轻柔 Foley 拟物音与提醒风铃合成（触键、纸箱摩擦、铭牌刻字/退格与双音风铃）。 | 117 |
 | `surface.rs` | Surface：宠物窗口的抽象。运行时只认这个 trait，Windows 与 macOS 各自实现。 | 104 |
 
-### whisker-platform-win（105 个文件，19010 行）
+### whisker-platform-win（108 个文件，19049 行）
 
 > 路径前缀：`crates/whisker-platform-win/src/`
 
@@ -629,8 +632,9 @@
 | `debug_window/cli_bar.rs` | 调试窗口底部全宽卡片（Card 10）：常用 CLI 快捷入口控件构建与点击派发。 | 221 |
 | `debug_window/cli_bar/actions.rs` | 调试窗口 Card 10「常用 CLI 快捷入口」按钮点击派发与回放文件选择。 | 154 |
 | `debug_window/cli_bar/catalog.rs` | 调试窗口 Card 10 控件 ID、快捷命令/微动作目录表、逻辑几何与防重叠单测。 | 180 |
-| `debug_window/handlers.rs` | 调试窗口的消息过程、脏标记追踪、焦点环联动与命令分发。 | 334 |
+| `debug_window/handlers.rs` | 调试窗口的消息过程、脏标记追踪、焦点环联动与命令分发。 | 244 |
 | `debug_window/handlers/form.rs` | 调试窗口的严格表单解析、复选框即时生效与覆写参数提交逻辑。 | 273 |
+| `debug_window/handlers/state.rs` | 调试窗口的隐藏重置、快照读取、脏标记追踪与编辑框焦点环联动。 | 100 |
 | `debug_window/layout.rs` | 调试窗口的三栏 DPI 缩放控件构建与受 `SYNCING` 保护的只读快照同步。 | 253 |
 | `debug_window/layout/builder.rs` | 调试窗口的 DPI 缩放子控件构建器，统一封装标签、输入框、复选框与自绘按钮创建。 | 98 |
 | `debug_window/layout/sync.rs` | 调试窗口的受 `SYNCING` 保护只读快照同步与地形遥测文本格式化。 | 256 |
@@ -679,7 +683,8 @@
 | `settings_dialog/handlers/mods/actions.rs` | 设置面板「Mod 管理」异步动作派发、确认弹窗与后台结果回填。 | 265 |
 | `settings_dialog/handlers/paint_and_dpi.rs` | 设置面板的自绘背景、焦点环更新、点击聚焦输入框与 `WM_DPICHANGED` 重排逻辑。 | 123 |
 | `settings_dialog/handlers/token_usage.rs` | 设置面板右栏「Token 用量」卡片：按今日/累计及分项展示 `in / out / cache_read / cache_write`。 | 61 |
-| `settings_dialog/instances.rs` | 设置面板 Card 4「实例管理」交互逻辑：选中回填猫名、按实例改名、停止实例与安全删除。 | 328 |
+| `settings_dialog/instances.rs` | 设置面板 Card 4「实例管理」交互逻辑：选中回填猫名、按实例改名、停止实例与安全删除。 | 204 |
+| `settings_dialog/instances/rename.rs` | 设置面板实例改名逻辑：猫名校验、按实例写回 `persona.toml` 与列表行刷新。 | 135 |
 | `settings_dialog/reminders.rs` | 设置面板「定时提醒」多模式（周期 / 每天定点 / 单次定点）交互与时间解析。 | 225 |
 | `settings_dialog/reminders/actions.rs` | 设置面板「定时提醒」卡片的添加、删除、启停与清理已完成按钮响应处理。 | 256 |
 | `settings_dialog/reminders/parse.rs` | 设置面板「定时提醒」的时间解析、单次目标推算与新增提醒参数校验。 | 139 |
@@ -708,7 +713,8 @@
 | `ui/sfnt/parse.rs` | SFNT/TTC 二进制目录偏移与 `name`/`OS/2` 表解析实现。 | 163 |
 | `ui/sfnt/tests.rs` | SFNT/TTC 字体解析与简体中文/字重优先选择单元测试。 | 107 |
 | `ui/surface.rs` | Windows UI 表面绘制与显示器几何辅助：Per-Monitor DPI 换算、目标显示器工作区与 GDI/分层窗口贴图。 | 280 |
-| `ui/theme.rs` | Windows 系统浅色/深色主题检测、注册表读取、`WM_SETTINGCHANGE` 监听与 `DarkMode_Explorer` 控件主题切换。 | 327 |
+| `ui/theme.rs` | Windows 系统浅色/深色主题检测、注册表读取与 `WM_SETTINGCHANGE` 监听。 | 177 |
+| `ui/theme/controls.rs` | Windows 主题外观应用：DWM 标题栏沉浸配色、控件 `DarkMode_Explorer` 主题、磨砂背板采集与底色画刷分发。 | 168 |
 | `ui/theme/fonts.rs` | 子控件树字体热替换：按槽位更新标准控件与分段控件的 `HFONT`。 | 67 |
 | `ui/theme/tests.rs` | 主题表面角色判定与自绘控件圆角边角一致性单元测试。 | 74 |
 | `ui/widgets.rs` | 自绘 `BS_OWNERDRAW` 控件子类化：将 Win32 按钮、开关、卡通贴纸按钮与纯文字链接渲染为对应风格并叠加 ClearType 文字。 | 255 |
@@ -721,7 +727,7 @@
 | `window/sensors.rs` | 宠物窗口全局输入钩子、前台窗口监听与会话通知的线程本地生命周期管理。 | 74 |
 | `window/surface.rs` | 宠物窗口的 Win32 窗口类注册、DIB 位图创建与 `Surface` trait 实现。 | 115 |
 
-### whisker-render（75 个文件，14816 行）
+### whisker-render（78 个文件，14843 行）
 
 > 路径前缀：`crates/whisker-render/src/`
 
@@ -738,13 +744,14 @@
 | `canvas/shadow.rs` | 窗后遮挡与阴影渲染：处理像素矩形清零、淡暗剪影与「深体浅边」双层高对比轮廓。 | 328 |
 | `canvas/tests.rs` | 矢量画布缩放、裁剪与路径描边的单元测试。 | 173 |
 | `canvas/tests/shadow.rs` | 像素遮罩压暗与 `ShadowStyle::NeutralHalo`（1x/2x DPI 及端到端场景）的单元测试。 | 236 |
-| `cat.rs` | 默认猫的程序化骨骼画法。坐标是 192×192 的逻辑画布，猫朝右，朝左时整体镜像。 | 332 |
+| `cat.rs` | 默认猫的程序化骨骼画法。坐标是 192×192 的逻辑画布，猫朝右，朝左时整体镜像。 | 273 |
 | `cat/body.rs` | 默认猫的躯干包络、关节四肢、肉垫与四节点尾巴绘制。 | 275 |
 | `cat/body/paw.rs` | 默认猫爪尖细节绘制：奶油色白袜、趾缝线条与粉色掌心肉垫/小肉球。 | 95 |
 | `cat/body/tail.rs` | 默认猫四节点蓬松尾巴与炸毛瓶刷尾的曲线采样与绘制。 | 84 |
 | `cat/breed_tests.rs` | 品种毛色图鉴、体型视觉缩放与年龄成长外观的零裁切与像素可区分测试。 | 246 |
 | `cat/breed_tests/turning_and_fx_tests.rs` | 转身渲染保持毛色体型、极值夹紧、惊吓风火轮配色与腾空零影子残留测试。 | 200 |
-| `cat/coat.rs` | 品种毛色花纹绘制：为 8 种猫咪品种提供多类花纹与老年猫眉吻银霜细节。 | 334 |
+| `cat/coat.rs` | 品种毛色花纹绘制：为 8 种猫咪品种提供多类花纹与老年猫眉吻银霜细节。 | 208 |
+| `cat/coat/head.rs` | 品种头部额纹、面罩、斑块与老年猫眉吻银霜绘制。 | 137 |
 | `cat/expression_tests.rs` | 连续眉眼通道（`brow_press` / `brow_tilt` / `lower_lid`）渲染与零回归测试。 | 140 |
 | `cat/fx.rs` | 默认猫的地面扬尘、项圈、晕眩漩涡眼/星环与连续张嘴绘制。 | 170 |
 | `cat/fx/dizzy.rs` | 默认猫晕眩状态的漩涡眼与头顶星环特效绘制。 | 176 |
@@ -753,10 +760,12 @@
 | `cat/head/face.rs` | 默认猫的面部五官与表情绘制：三层猫眼、鼻头、情绪嘴型、粉色小舌头、腮红与胡须。 | 264 |
 | `cat/head/face/lids.rs` | 连续眉眼通道渲染：毛色上眼睑压眉/倾斜遮盖、好奇挑眉弧线与毛色下眼睑上推。 | 110 |
 | `cat/head/paws.rs` | 默认猫的捂眼双前爪与坐姿抹脸舔爪前臂绘制。 | 150 |
+| `cat/look.rs` | 默认猫的逻辑画布常量、基础配色结构体 `Look` 与颜色辅助函数。 | 68 |
 | `cat/panic.rs` | 惊恐炸毛剪影的背/腹/头顶毛刺、狂奔风火轮残影与惊呼面部特效绘制。 | 274 |
 | `cat/sanitize.rs` | 骨骼姿态有限值与合理区间收拢，防止非有限值或越界参数污染绘制路径。 | 85 |
 | `cat/tests.rs` | 默认猫画法的单元测试。 | 6 |
-| `cat/tests/pose.rs` | 默认猫基础姿态、左右镜像、视线跟随、非有限数兜底与错峰转身单元测试。 | 330 |
+| `cat/tests/pose.rs` | 默认猫基础姿态、左右镜像、视线跟随与非有限数兜底单元测试。 | 222 |
+| `cat/tests/pose/turn.rs` | 默认猫错峰转身连续性与跨零视线锁定单元测试。 | 115 |
 | `cat/tests/scenes.rs` | 默认猫晕眩特效、坐姿动作、惊吓剪影、退场主题与互动道具边界单元测试。 | 253 |
 | `cat/turn.rs` | 连续 2.5D 错峰转身渲染：在头/躯干/尾偏航过渡期间以正面饱满轮廓衔接左右镜像稳态，避免过零瞬切。 | 238 |
 | `cat/turn/geom.rs` | 2.5D 错峰转身渲染的状态计算、躯干与四肢投影、耳廓对齐及几何插值辅助。 | 310 |
