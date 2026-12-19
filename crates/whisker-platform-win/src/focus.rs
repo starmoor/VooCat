@@ -1,38 +1,28 @@
 //! 前台窗口与布局变化监测：用 WinEvent 钩子监听焦点切换、最小化、拖放结束与前台最大化/全屏变化，不轮询。
 //!
-//! 子模块导航：后台 UIA 密码框检测 `uia`。
+//! 子模块导航：后台 UIA 密码框检测 `uia`、前台查询与进程路径缓存 `paths`。
 
+mod paths;
 mod uia;
+pub use paths::foreground;
+pub(crate) use paths::process_path;
 pub use uia::focused_is_password;
 
-use std::{
-    cell::{Cell, RefCell},
-    collections::HashMap,
-    io,
-    mem::size_of,
-};
+use std::{cell::Cell, io, mem::size_of};
 
-use whisker_core::geom::Rect;
-use whisker_platform::info::ForegroundInfo;
 use whisker_platform::surface::UiEvent;
-use windows::Win32::Foundation::{CloseHandle, HWND, RECT};
+use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromWindow,
-};
-use windows::Win32::System::SystemInformation::GetTickCount64;
-use windows::Win32::System::Threading::{
-    OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
 };
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook, UnhookWinEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
     CHILDID_SELF, EVENT_OBJECT_LOCATIONCHANGE, EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_MINIMIZEEND,
     EVENT_SYSTEM_MINIMIZESTART, EVENT_SYSTEM_MOVESIZEEND, GetForegroundWindow, GetWindowRect,
-    GetWindowThreadProcessId, IsZoomed, OBJID_WINDOW, WINEVENT_OUTOFCONTEXT,
-    WINEVENT_SKIPOWNPROCESS,
+    IsZoomed, OBJID_WINDOW, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
 };
-use windows::core::PWSTR;
 
-use crate::{rect_from_win32, window, window_text};
+use crate::window;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct ForegroundGeometry {
@@ -43,17 +33,9 @@ struct ForegroundGeometry {
 }
 
 thread_local! {
-    /// 进程 id 到可执行文件路径，连同记下它的滴答数。同一个进程的窗口会反复切换，别每次都开进程句柄。
-    static PATHS: RefCell<HashMap<u32, (String, u64)>> = RefCell::new(HashMap::new());
     /// 最近一次见到的前台窗口最大化/铺满状态，用于门控高频 `EVENT_OBJECT_LOCATIONCHANGE`。
     static LAST_FG_GEOM: Cell<Option<ForegroundGeometry>> = const { Cell::new(None) };
 }
-
-/// 路径缓存的上限，超过就整表清空。
-const PATH_CACHE_MAX: usize = 256;
-/// 一条路径最多信这么久，毫秒。进程退出后系统会把它的 pid 发给新来的进程，
-/// 一直信下去，那个新程序的窗口就全记在原来那个程序名下。过期重查，记错的时间有上限。
-const PATH_CACHE_TTL_MS: u64 = 60_000;
 
 pub struct ForegroundHook(Vec<HWINEVENTHOOK>);
 
@@ -113,7 +95,7 @@ impl Drop for ForegroundHook {
     }
 }
 
-fn is_own_window(hwnd: HWND) -> bool {
+pub(super) fn is_own_window(hwnd: HWND) -> bool {
     window::is_pet_window(hwnd)
         || crate::ui::menu::is_menu_window(hwnd)
         || crate::onboard_input::is_onboard_window(hwnd)
@@ -213,78 +195,6 @@ unsafe fn handle_win_event(event: u32, hwnd: HWND, object: i32, child: i32) {
             }
         }
         _ => {}
-    }
-}
-
-/// 当前前台窗口。没有前台窗口，前台是宠物窗口自己，或者读不到它属于哪个进程时返回 None。
-pub fn foreground() -> Option<ForegroundInfo> {
-    // SAFETY: 取前台窗口句柄并查它所属进程，都是只读查询。
-    unsafe {
-        let hwnd = GetForegroundWindow();
-        // 弹菜单或聚焦自家开箱输入窗/设置窗/调试窗时，不是主人换了应用，按没有前台处理，不记入时长统计。
-        if hwnd.is_invalid() || is_own_window(hwnd) {
-            return None;
-        }
-        let mut pid = 0u32;
-        GetWindowThreadProcessId(hwnd, Some(&mut pid));
-        if pid == 0 {
-            return None;
-        }
-        Some(ForegroundInfo {
-            exe_path: process_path(pid)?,
-            title: window_text(hwnd),
-            pid,
-            rect: window_rect(hwnd),
-        })
-    }
-}
-
-/// 某个进程的可执行文件路径。查不到返回 None，比如系统进程没有权限。
-pub(crate) fn process_path(pid: u32) -> Option<String> {
-    // SAFETY: 只读系统滴答数。
-    let now = unsafe { GetTickCount64() };
-    let cached = PATHS.with(|cache| {
-        cache
-            .borrow()
-            .get(&pid)
-            .filter(|(_, at)| now.saturating_sub(*at) < PATH_CACHE_TTL_MS)
-            .map(|(path, _)| path.clone())
-    });
-    if let Some(path) = cached {
-        return Some(path);
-    }
-    // SAFETY: 进程句柄在本块内打开并关闭，缓冲区是本栈帧的。
-    let path = unsafe {
-        let handle = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
-        let mut buf = [0u16; 1024];
-        let mut len = buf.len() as u32;
-        let queried = QueryFullProcessImageNameW(
-            handle,
-            PROCESS_NAME_WIN32,
-            PWSTR(buf.as_mut_ptr()),
-            &mut len,
-        );
-        let _ = CloseHandle(handle);
-        queried.ok()?;
-        String::from_utf16_lossy(&buf[..(len as usize).min(buf.len())])
-    };
-    PATHS.with(|cache| {
-        let mut cache = cache.borrow_mut();
-        if cache.len() >= PATH_CACHE_MAX {
-            cache.clear();
-        }
-        cache.insert(pid, (path.clone(), now));
-    });
-    Some(path)
-}
-
-fn window_rect(hwnd: HWND) -> Option<Rect> {
-    // SAFETY: GetWindowRect 只读窗口外框，不向目标进程发消息。
-    unsafe {
-        let mut r = RECT::default();
-        GetWindowRect(hwnd, &mut r).ok()?;
-        let rect = rect_from_win32(r);
-        (rect.w > 0 && rect.h > 0).then_some(rect)
     }
 }
 
