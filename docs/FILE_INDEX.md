@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 248 | 43569 | `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 286 | 52973 | `lib.rs` |
-| `whisker-llm` | `crates/whisker-llm/src/` | 19 | 3065 | `lib.rs` |
+| `voocat` | `crates/voocat/src/` | 249 | 43580 | `main.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 290 | 53014 | `lib.rs` |
+| `whisker-llm` | `crates/whisker-llm/src/` | 20 | 3076 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 60 | 10293 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 19 | 2893 | `lib.rs` |
-| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 120 | 19195 | `lib.rs` |
-| `whisker-render` | `crates/whisker-render/src/` | 88 | 14915 | `lib.rs` |
-| `xtask` | `crates/xtask/src/` | 19 | 3535 | `main.rs` |
-| **合计** | - | **859** | **150438** | - |
+| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 121 | 19210 | `lib.rs` |
+| `whisker-render` | `crates/whisker-render/src/` | 89 | 14922 | `lib.rs` |
+| `xtask` | `crates/xtask/src/` | 20 | 3545 | `main.rs` |
+| **合计** | - | **868** | **150533** | - |
 
 ## 源码索引
 
-### voocat（248 个文件，43569 行）
+### voocat（249 个文件，43580 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -243,7 +243,8 @@
 | `runtime/tests/settings_dialog/instance_and_fetcher/model_fetcher.rs` | 设置弹窗模型列表拉取回调注入与已保存密钥复用集成测试。 | 158 |
 | `runtime/tests/settings_mods.rs` | 运行时打开设置面板时 Mod 回调、Token 用量加载器注入与取消关闭后的 Mod 重载测试；令牌隔离用例见 `stale_token`。 | 231 |
 | `runtime/tests/settings_mods/stale_token.rs` | 设置面板关闭后旧 Mod 会话回调不得污染新会话的令牌隔离测试。 | 77 |
-| `runtime/tests/terrain.rs` | 运行时窗口地形与跳跃感知测试：双速事件顺序、密码框抢占与快通道降级（复查与穿透见 `terrain_recheck`）。 | 286 |
+| `runtime/tests/terrain.rs` | 运行时窗口地形与跳跃感知测试：双速事件顺序、密码框抢占与快通道降级（复查与穿透见 `terrain_recheck`）。 | 110 |
+| `runtime/tests/terrain/fast_poll.rs` | 快通道窗口矩形轮询节流、目标切换即时轮询与禁用跳过回归测试。 | 187 |
 | `runtime/tests/terrain/mock.rs` | 窗口地形与跳跃感知测试共用的模拟平台、窗体构造与拖拽落窗辅助。 | 166 |
 | `runtime/tests/terrain_control.rs` | 运行时窗口地形控制与状态测试：`sim-windows`/`sim-jump` 解析校验、平台上限、状态字段与热重载。 | 5 |
 | `runtime/tests/terrain_control/sim_commands.rs` | 运行时 `sim-windows` 与 `sim-jump` 解析校验、覆盖切换、平台上限与设置热重载测试。 | 255 |
@@ -274,7 +275,7 @@
 | `usage_summary/format.rs` | 每日使用回顾小结的文案生成、终端格式化与脱敏 LLM 事实摘要拼装。 | 129 |
 | `usage_summary/tests.rs` | 每日使用回顾小结与隐私脱敏单元测试。 | 158 |
 
-### whisker-core（286 个文件，52973 行）
+### whisker-core（290 个文件，53014 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -301,7 +302,8 @@
 | `behavior/dizzy_tests.rs` | 晕眩状态机与近距光标绕头转圈检测单元测试。 | 266 |
 | `behavior/dizzy_tests/hooks_and_shake_tests.rs` | 晕眩共享触发钩子、隐私捂眼清除、极端坐标防护与剧烈拖拽甩动触发测试。 | 193 |
 | `behavior/drop.rs` | 下落（`Drop`）物理推进：重力积分、水平阻尼、连续单向防隧穿平台扫描与落地缓冲。 | 131 |
-| `behavior/embarrass_tests.rs` | 扑空与高落差落地后的尴尬理毛（`Groom(FacePaw)`）短窗加权与过期测试。 | 285 |
+| `behavior/embarrass_tests.rs` | 扑空与高落差落地后的尴尬理毛（`Groom(FacePaw)`）短窗加权与过期测试。 | 188 |
+| `behavior/embarrass_tests/pounce_cases.rs` | 扑击命中、扑空尴尬与全屏/密码框抑制歪头（`HeadTilt`）回归测试。 | 109 |
 | `behavior/enter.rs` | 行为状态机的状态进入、微动作推进与待门控风味台词触发。 | 262 |
 | `behavior/enter/micros_and_bubble.rs` | 微动作双槽推进、扑击负载准备、风味台词门控与气泡管理。 | 251 |
 | `behavior/gaze.rs` | 行为层向注视状态机输出的视线覆盖、被挡抬头与动作视线提示。 | 108 |
@@ -342,7 +344,8 @@
 | `behavior/micro_specs/extra.rs` | 过程微动作扩展规格常量：睡梦踢腿、踩键盘、舔毛停顿、沿边悬垂与歪头观察。 | 115 |
 | `behavior/micro_tests.rs` | 微动作运行时单元测试：帧率无关性（INV-A1）、通道互斥（INV-A5）、调制单调性（INV-A8）与数值健壮性（INV-A10）。 | 191 |
 | `behavior/micro_tests/modulation.rs` | 微动作挣扎与调制单调性测试：验证 `ScruffStruggle`、`DreamKick` 互斥及 `INV-A8` 边界。 | 130 |
-| `behavior/micro_tests/poses_and_walk.rs` | 微动作数值健壮性（INV-A10）、梦中踢腿 IK、镜像视线符号与亚像素行走回归测试。 | 285 |
+| `behavior/micro_tests/poses_and_walk.rs` | 微动作数值健壮性（INV-A10）、梦中踢腿 IK、镜像视线符号与亚像素行走回归测试。 | 194 |
+| `behavior/micro_tests/poses_and_walk/drag_and_dt.rs` | 拎起清理待办、静默模式兴趣抑制与微动作单拍 `dt_ms` 钳制测试。 | 100 |
 | `behavior/modulate.rs` | 性格（`Personality`）、动态活泼度与数值（`Needs`）对行为及微动作权重的温和调制函数。 | 221 |
 | `behavior/modulate/circadian.rs` | 昼夜节律时段与腺苷睡眠压力曲线调制函数。 | 189 |
 | `behavior/modulate/state.rs` | 行为状态机的昼夜节律访问器、清醒预算计算、离线腺苷补算及调制单测。 | 120 |
@@ -354,7 +357,8 @@
 | `behavior/pass/runtime/refresh.rs` | 窗后穿行与停驻遮挡的实时复核：窗口快照变化、模式切换及行进中动态并入/退出的状态维护。 | 172 |
 | `behavior/peek.rs` | 窗后与屏幕边缘探头动作：定义探头几何规划、自主概率抽样与状态进入准备。 | 245 |
 | `behavior/peek/roll.rs` | 探头动作的自主概率抽样：靠近障碍窗或屏幕左右边缘时决定是否触发探头。 | 75 |
-| `behavior/peek/step.rs` | 探头动作的调试直触、三段式滑入/停留/退回推进与写生姿态合成。 | 283 |
+| `behavior/peek/step.rs` | 探头动作的调试直触、三段式滑入/停留/退回推进与写生姿态合成。 | 176 |
+| `behavior/peek/step/debug_trigger.rs` | 探头动作的调试面板直触入口：选取附近合法窗口边缘或屏幕左右边缘并排入行走/探头计划。 | 120 |
 | `behavior/physical.rs` | 行为层的物理强制态（被拎起 `Held`、下落 `Drop`、跳跃 `Jump`）入口、支撑辅助与捂眼期间物理步进。 | 129 |
 | `behavior/physical/drag_drop.rs` | 拎起 `Held` 与下落 `Drop` 物理入口：处理左键拎起、松手初速夹限、失撑跌落与平台吸附。 | 163 |
 | `behavior/physical/pounce.rs` | 行为层 `Pounce` 扑跃的三阶段物理步进（蓄力扭屁股、腾空前扑、落地压扁缓冲）。 | 239 |
@@ -509,7 +513,8 @@
 | `world/pomodoro.rs` | 番茄钟陪伴模式在 `World` 中的接入：状态查询、命令分发、阶段切换反馈与休息伸懒腰气泡。 | 104 |
 | `world/pose.rs` | `World` 的帧率节拍调度与原始目标姿态计算。 | 148 |
 | `world/pose/accessors.rs` | `World` 的骨骼输出、遮挡查询、微动作触发与只读状态访问器。 | 158 |
-| `world/query.rs` | `World` 的公开只读查询、存档快照与恢复、数值情绪访问以及气泡发言接口。 | 283 |
+| `world/query.rs` | `World` 的公开只读查询、存档快照与恢复以及数值情绪访问接口（发言与提醒见 `speech`）。 | 198 |
+| `world/query/speech.rs` | `World` 的气泡发言、提醒确认/延后同步与活跃气泡只读查询接口。 | 92 |
 | `world/support.rs` | `World` 的窗顶支撑跟踪、失撑宽限隔离与恢复校准。 | 198 |
 | `world/support/follow.rs` | 支撑窗瞬移护栏、局部遮挡裁空判定与随窗跟随平移逻辑。 | 119 |
 | `world/support/loss_and_sway.rs` | `World` 的随窗平移稳身惯性、失撑宽限状态机与恢复后支撑校准。 | 174 |
@@ -567,7 +572,7 @@
 | `world/tests/window_pass_dead_end/backdrop.rs` | 全屏与最大化背景墙遮挡、探头取消、跨屏独立与回弹跳过的集成测试。 | 259 |
 | `world/tick.rs` | `World` 的单拍推进：更新开箱、捂眼、行为、朝向、注视、落地特效与骨骼惯性混合。 | 230 |
 
-### whisker-llm（19 个文件，3065 行）
+### whisker-llm（20 个文件，3076 行）
 
 > 路径前缀：`crates/whisker-llm/src/`
 
@@ -576,7 +581,8 @@
 | `lib.rs` | 大模型接入：支持 OpenAI 兼容与 Anthropic Messages 协议，流式，带工具调用；预设 DeepSeek 与 GLM 两家。 | 16 |
 | `client.rs` | HTTP 客户端：发请求，读流，把增量交给回调。阻塞式，放在工作线程上跑。 | 277 |
 | `client/anthropic.rs` | Anthropic Messages API 适配：把通用消息/工具定义转成 `/v1/messages` 请求体，流式与非流式解析见 `stream`。 | 141 |
-| `client/anthropic/stream.rs` | Anthropic Messages SSE 流式与非流式 JSON 响应解析及用量合并辅助。 | 283 |
+| `client/anthropic/stream.rs` | Anthropic Messages SSE 流式与非流式 JSON 响应解析及用量合并辅助。 | 165 |
+| `client/anthropic/stream/non_sse.rs` | Anthropic Messages 非流式 JSON 响应解析、文本事件分发与用量合并辅助。 | 129 |
 | `client/openai.rs` | OpenAI 兼容请求体构建、`stream_options` 回退策略、SSE 流读取与基础 HTTP 客户端配置。 | 187 |
 | `client/redact_tests.rs` | 错误正文先脱敏后截断与 URL 凭据脱敏的纯函数单元测试（不依赖回环网络）。 | 123 |
 | `client/stream_io.rs` | HTTP 流式读取、非 SSE 响应兜底与错误正文脱敏截断辅助。 | 184 |
@@ -686,7 +692,7 @@
 | `sound/tests.rs` | 13 种程序化音效 PCM 工程指标（时长、确定性、峰值、RMS、起止归零与互异性）测试。 | 63 |
 | `surface.rs` | Surface：宠物窗口的抽象。运行时只认这个 trait，Windows 与 macOS 各自实现。 | 104 |
 
-### whisker-platform-win（120 个文件，19195 行）
+### whisker-platform-win（121 个文件，19210 行）
 
 > 路径前缀：`crates/whisker-platform-win/src/`
 
@@ -758,7 +764,8 @@
 | `settings_dialog/controls/populate.rs` | 设置面板各分组卡片控件填充与数据目录初始提示文案生成。 | 239 |
 | `settings_dialog/handlers.rs` | 设置面板的消息分发、自绘背景、焦点环、DPI 切换与提醒/实例/数据目录操作辅助函数。 | 235 |
 | `settings_dialog/handlers/data_dir.rs` | 设置面板的数据目录打开与系统文件夹选择对话框操作。 | 127 |
-| `settings_dialog/handlers/models.rs` | 设置面板大模型列表的后台线程异步拉取、序号防串台、供应商切换清理与下拉选择交互。 | 283 |
+| `settings_dialog/handlers/models.rs` | 设置面板大模型列表的后台线程异步拉取、序号防串台、供应商切换清理与下拉选择交互。 | 229 |
+| `settings_dialog/handlers/models/state.rs` | 设置面板模型列表异步拉取的回传槽、输入框占位文案与控件状态辅助。 | 69 |
 | `settings_dialog/handlers/mods.rs` | 设置面板右栏「Mod 管理」卡片：列表展示、选择状态与按钮同步。 | 186 |
 | `settings_dialog/handlers/mods/actions.rs` | 设置面板「Mod 管理」异步动作派发、确认弹窗与后台结果回填。 | 265 |
 | `settings_dialog/handlers/paint_and_dpi.rs` | 设置面板的自绘背景、焦点环更新、点击聚焦输入框与 `WM_DPICHANGED` 重排逻辑。 | 123 |
@@ -813,7 +820,7 @@
 | `window/sensors.rs` | 宠物窗口全局输入钩子、前台窗口监听与会话通知的线程本地生命周期管理。 | 74 |
 | `window/surface.rs` | 宠物窗口的 Win32 窗口类注册、DIB 位图创建与 `Surface` trait 实现。 | 115 |
 
-### whisker-render（88 个文件，14915 行）
+### whisker-render（89 个文件，14922 行）
 
 > 路径前缀：`crates/whisker-render/src/`
 
@@ -892,11 +899,12 @@
 | `text.rs` | 文字：用系统字体把一段话排成行再栅格化。逐字符排版，中文够用，不做连写与复杂断词。 | 253 |
 | `text/draw.rs` | 文字栅格化绘制：常规与合成加粗文本绘制、变换绘制及逐字形覆盖率采样。 | 196 |
 | `text/tests.rs` | 文字排版、折行与栅格化边界的单元测试。 | 282 |
-| `ui.rs` | Windows 专属 macOS 15 Sequoia 风格 UI 主题令牌与基础几何类型（仅 Windows 与单测编译，不随 macOS 产物链接）。 | 283 |
+| `ui.rs` | Windows 专属 macOS 15 Sequoia 风格 UI 主题令牌与基础几何类型（仅 Windows 与单测编译，不随 macOS 产物链接）。 | 179 |
 | `ui/controls.rs` | macOS 15 风格控件外观渲染：按钮、开关、紧凑复选框、分段控件、面板背景与 Sheet 对话框底板。 | 240 |
 | `ui/controls/panel.rs` | 面板与磨砂浮窗底板渲染：窗口分组卡片背景、模糊背板合成与现代输入浮窗底板。 | 147 |
 | `ui/controls/segmented.rs` | macOS 15 风格分段控件底板渲染：凹槽轨道、悬浮选中胶囊与细竖分隔线。 | 110 |
 | `ui/controls/toggles.rs` | macOS 15 风格开关与紧凑复选框控件底板渲染。 | 127 |
+| `ui/geometry.rs` | Sequoia UI 基础几何描述类型、颜色转换与像素缩放辅助。 | 111 |
 | `ui/menu.rs` | macOS 15 风格自绘弹出菜单：排版、命中测试、屏幕工作区防溢出定位与逐像素 alpha 渲染。 | 224 |
 | `ui/menu/backdrop.rs` | 弹出菜单高斯模糊背板：两趟可分离高斯模糊与降采样/双线性上采样。 | 143 |
 | `ui/menu/render.rs` | macOS 15 风格弹出菜单逐像素渲染：镂空投影、磨砂背板、分隔线、胶囊选中态与文本绘制。 | 161 |
@@ -908,7 +916,7 @@
 | `ui/tests/menu.rs` | 弹出菜单排版、命中测试、工作区定位与高斯模糊背板单元测试。 | 203 |
 | `ui/tests/menu/render.rs` | 弹出菜单高斯模糊背板裁剪、禁用项绘制与超长标签截断回归测试。 | 157 |
 
-### xtask（19 个文件，3535 行）
+### xtask（20 个文件，3545 行）
 
 > 路径前缀：`crates/xtask/src/`
 
@@ -930,7 +938,8 @@
 | `snapshots/compare.rs` | 视觉回归快照逐张对比与差异掩码输出。 | 128 |
 | `snapshots/diff.rs` | 渲染快照逐像素差异统计、阈值判定与高亮差异掩码图生成。 | 110 |
 | `snapshots/png.rs` | 纯标准库 8 位 PNG 编解码器（支持 RFC 1951 DEFLATE 解压、PNG 滤波还原与无损存储块编码）。 | 280 |
-| `snapshots/png/deflate.rs` | 纯标准库 RFC 1951 DEFLATE 解压、zlib 解包与 Adler32 校验辅助。 | 285 |
+| `snapshots/png/deflate.rs` | 纯标准库 RFC 1951 DEFLATE 解压、zlib 解包与 Adler32 校验辅助。 | 181 |
+| `snapshots/png/deflate/huffman.rs` | RFC 1951 Huffman 树构建、解码以及固定与动态码表读取。 | 114 |
 | `snapshots/tests.rs` | `xtask snapshots` 离线确定性单元测试：覆盖 PNG 编解码、像素差异判定、掩码生成与 CLI 参数校验。 | 152 |
 | `tests.rs` | 仓库工具 `xtask` 单元测试：首行校验、模块树排序、资源摘要提取、转义、CRLF 拼接、符号链接跳过与参数解析。 | 183 |
 
