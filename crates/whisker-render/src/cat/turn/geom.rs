@@ -1,18 +1,18 @@
 //! 2.5D 错峰转身渲染的状态计算、躯干与四肢投影、耳廓对齐及几何插值辅助。
 
+mod ear;
+
 use std::f32::consts::PI;
 
 use tiny_skia::{Color, Path, PathBuilder};
-use whisker_core::pose::HEAD_CENTER;
 use whisker_core::rig::{LegRig, RigPose};
 
+pub(super) use self::ear::EarQuad;
 use super::super::CANVAS;
 use super::super::body::{TorsoCubics, torso_envelope_cubics};
-use super::super::head::{EarSpec, midpoint};
 
 const CANVAS_F: f32 = CANVAS as f32;
 pub(super) const CX: f32 = CANVAS_F * 0.5;
-const HEAD_MIRROR_X: f32 = HEAD_CENTER.0 * 2.0;
 
 #[derive(Clone, Copy)]
 pub(super) struct TurnState {
@@ -58,84 +58,6 @@ impl TurnState {
 pub(super) struct ProjectedLeg {
     pub(super) rig: LegRig,
     pub(super) depth: f32,
-}
-
-#[derive(Clone, Copy)]
-pub(super) struct EarQuad {
-    outer_base: (f32, f32),
-    outer_mid: (f32, f32),
-    tip: (f32, f32),
-    inner_mid: (f32, f32),
-    inner_base: (f32, f32),
-}
-
-impl EarQuad {
-    pub(super) fn from_spec((a, b, tip, outward): EarSpec, a_is_outer: bool) -> Self {
-        let mid_a = (
-            (a.0 + tip.0) * 0.5 + outward * 4.5,
-            (a.1 + tip.1) * 0.5 - 2.0,
-        );
-        let mid_b = (
-            (b.0 + tip.0) * 0.5 - outward * 1.5,
-            (b.1 + tip.1) * 0.5 - 3.5,
-        );
-        if a_is_outer {
-            Self {
-                outer_base: a,
-                outer_mid: mid_a,
-                tip,
-                inner_mid: mid_b,
-                inner_base: b,
-            }
-        } else {
-            Self {
-                outer_base: b,
-                outer_mid: mid_b,
-                tip,
-                inner_mid: mid_a,
-                inner_base: a,
-            }
-        }
-    }
-
-    pub(super) fn mirror(self) -> Self {
-        let mx = |p: (f32, f32)| (HEAD_MIRROR_X - p.0, p.1);
-        Self {
-            outer_base: mx(self.outer_base),
-            outer_mid: mx(self.outer_mid),
-            tip: mx(self.tip),
-            inner_mid: mx(self.inner_mid),
-            inner_base: mx(self.inner_base),
-        }
-    }
-
-    pub(super) fn lerp(self, other: Self, t: f32) -> Self {
-        Self {
-            outer_base: lerp_pair(self.outer_base, other.outer_base, t),
-            outer_mid: lerp_pair(self.outer_mid, other.outer_mid, t),
-            tip: lerp_pair(self.tip, other.tip, t),
-            inner_mid: lerp_pair(self.inner_mid, other.inner_mid, t),
-            inner_base: lerp_pair(self.inner_base, other.inner_base, t),
-        }
-    }
-
-    pub(super) fn pivot(self) -> (f32, f32) {
-        midpoint(self.outer_base, self.inner_base)
-    }
-
-    pub(super) fn to_path(self) -> Option<Path> {
-        let mut pb = PathBuilder::new();
-        pb.move_to(self.outer_base.0, self.outer_base.1);
-        pb.quad_to(self.outer_mid.0, self.outer_mid.1, self.tip.0, self.tip.1);
-        pb.quad_to(
-            self.inner_mid.0,
-            self.inner_mid.1,
-            self.inner_base.0,
-            self.inner_base.1,
-        );
-        pb.close();
-        pb.finish()
-    }
 }
 
 pub(super) fn project_legs(rig: &RigPose, ts: &TurnState, hide_far: bool) -> [ProjectedLeg; 4] {
@@ -274,11 +196,6 @@ pub(super) fn lerp(a: f32, b: f32, t: f32) -> f32 {
 #[inline]
 fn lerp2(a: [f32; 2], b: [f32; 2], t: f32) -> [f32; 2] {
     [lerp(a[0], b[0], t), lerp(a[1], b[1], t)]
-}
-
-#[inline]
-fn lerp_pair(a: (f32, f32), b: (f32, f32), t: f32) -> (f32, f32) {
-    (lerp(a.0, b.0, t), lerp(a.1, b.1, t))
 }
 
 fn mirror_leg(mut leg: LegRig) -> LegRig {

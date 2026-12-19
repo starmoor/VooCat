@@ -1,6 +1,7 @@
 //! 窗后与屏幕边缘探头动作：定义探头几何规划、自主概率抽样与状态进入准备。
-//! 子模块导航：调试触发、单拍推进与姿态合成 `step`。
+//! 子模块导航：自主概率抽样 `roll`，调试触发、单拍推进与姿态合成 `step`。
 
+mod roll;
 mod step;
 
 use crate::{
@@ -23,14 +24,6 @@ const PEEK_MIN_DUR_MS: u64 = 3600;
 const PEEK_DUR_EXTRA_MS: u64 = 1200;
 /// 朝右站立时窗口边缘对应的逻辑裁剪横坐标（`x < 112` 的躯干与四肢藏入窗后，`x >= 112` 的头耳露出）。
 pub const PEEK_CUT_X: f32 = 112.0;
-/// 遇到可跳障碍窗时触发探头的百分比概率（`0..=100`）。
-const PEEK_CHANCE_REACHABLE: u64 = 35;
-/// 遇到不可跳障碍窗时触发探头的百分比概率（`0..=100`）。
-const PEEK_CHANCE_BLOCKED: u64 = 50;
-/// 自主漫步贴近屏幕左右边缘时触发探头的百分比概率（`0..=100`）。
-const PEEK_CHANCE_SCREEN_EDGE: u64 = 30;
-/// 判定当前窗口已贴近屏幕左右边缘的容差（逻辑像素）。
-const PEEK_SCREEN_EDGE_TOL: f32 = 8.0;
 /// 允许藏身的最小窗口宽度（逻辑像素）。
 const PEEK_MIN_WIN_W: f32 = 100.0;
 /// 窗口顶边至少高于地面脚线的逻辑像素，确保能遮住躯干与尾巴。
@@ -201,64 +194,6 @@ impl BehaviorState {
             self.stats.record_behavior(prev, Behavior::Idle);
             self.micros.sync_host(Behavior::Idle);
         }
-    }
-
-    /// 在地面自由漫步靠近同一障碍窗时只掷一次探头概率，命中且几何合法时返回计划。
-    pub(super) fn try_roll_peek_at_blocker(
-        &mut self,
-        blocker: crate::terrain::BlockingWindow,
-        from_left: bool,
-        reachable: bool,
-        now: MonoMs,
-        ctx: &Context,
-    ) -> Option<PeekState> {
-        if self.ambient_policy(ctx) == AmbientPolicy::Quiet {
-            return None;
-        }
-        let plan = plan_peek_for_window(blocker.rect, blocker.id, from_left, ctx)?;
-        let decided = match self.peek_roll {
-            Some((id, yes)) if id == blocker.id => yes,
-            _ => {
-                let ready = self.runner.cooldowns.is_action_ready(Behavior::Peek, now);
-                let yes = if ready {
-                    let chance = if reachable {
-                        PEEK_CHANCE_REACHABLE
-                    } else {
-                        PEEK_CHANCE_BLOCKED
-                    };
-                    (self.next_rand() % 100) < chance
-                } else {
-                    false
-                };
-                self.peek_roll = Some((blocker.id, yes));
-                yes
-            }
-        };
-        decided.then_some(plan)
-    }
-
-    /// 地面自由漫步到达屏幕左右边缘时按概率触发一次屏幕边缘探头。
-    pub(super) fn try_roll_screen_edge_peek(
-        &mut self,
-        now: MonoMs,
-        ctx: &Context,
-    ) -> Option<PeekState> {
-        if self.ambient_policy(ctx) == AmbientPolicy::Quiet
-            || !self.runner.cooldowns.is_action_ready(Behavior::Peek, now)
-        {
-            return None;
-        }
-        let (min_x, max_x, _) = grounded_bounds(ctx);
-        let tol = i64::from(scale_px(PEEK_SCREEN_EDGE_TOL, safe_scale(ctx.scale)));
-        let left = if (i64::from(ctx.window.x) - i64::from(min_x)).abs() <= tol {
-            true
-        } else if (i64::from(ctx.window.x) - i64::from(max_x)).abs() <= tol {
-            false
-        } else {
-            return None;
-        };
-        let plan = plan_screen_edge_peek(left, ctx)?;
-        ((self.next_rand() % 100) < PEEK_CHANCE_SCREEN_EDGE).then_some(plan)
     }
 
     /// 立即切入探头动作，清空旧计划与待办。
