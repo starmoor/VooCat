@@ -19,7 +19,7 @@ use crate::{
 };
 
 pub(super) const CLIENT_W: i32 = 460;
-pub(super) const CLIENT_H: i32 = 654;
+pub(super) const CLIENT_H: i32 = 696;
 
 pub(super) const ID_NAME_EDIT: i32 = 4101;
 pub(super) const ID_BREED_COMBO: i32 = 4102;
@@ -31,6 +31,9 @@ pub(super) const ID_MEM_INPUT: i32 = 4107;
 pub(super) const ID_MEM_ADD: i32 = 4108;
 pub(super) const ID_MEM_DEL: i32 = 4109;
 pub(super) const ID_MEM_COUNT: i32 = 4110;
+pub(super) const ID_EDIT_CLING: i32 = 4111;
+pub(super) const ID_EDIT_TSUN: i32 = 4112;
+pub(super) const ID_EDIT_CHAT: i32 = 4113;
 
 const ID_SEC_BASE: i32 = 4120;
 const ID_LBL_NAME: i32 = 4121;
@@ -47,6 +50,12 @@ const ID_VAL_DAYS_NOTE: i32 = 4131;
 const ID_LBL_TODAY: i32 = 4132;
 const ID_VAL_TODAY: i32 = 4133;
 pub(super) const ID_SEC_MEMORY: i32 = 4134;
+pub(super) const ID_LBL_BADGES: i32 = 4135;
+pub(super) const ID_VAL_BADGES: i32 = 4136;
+pub(super) const ID_SEC_PERSONALITY: i32 = 4137;
+pub(super) const ID_LBL_CLING: i32 = 4138;
+pub(super) const ID_LBL_TSUN: i32 = 4139;
+pub(super) const ID_LBL_CHAT: i32 = 4140;
 
 const CB_ADDSTRING: u32 = 0x0143;
 const CB_SETCURSEL: u32 = 0x014E;
@@ -91,91 +100,118 @@ impl BoxRect {
     }
 }
 
-pub(super) const CARDS: [CardSpec; 3] = [
-    CardSpec::new(16.0, 32.0, 428.0, 148.0),
-    CardSpec::new(16.0, 206.0, 428.0, 196.0),
-    CardSpec::new(16.0, 428.0, 428.0, 160.0),
+pub(super) const CARDS: [CardSpec; 4] = [
+    CardSpec::new(16.0, 28.0, 428.0, 140.0),
+    CardSpec::new(16.0, 194.0, 428.0, 198.0),
+    CardSpec::new(16.0, 418.0, 428.0, 48.0),
+    CardSpec::new(16.0, 492.0, 428.0, 146.0),
 ];
 
-pub(super) const DIVIDERS: [DividerSpec; 7] = [
+pub(super) const DIVIDERS: [DividerSpec; 8] = [
     DividerSpec {
         x0: 30.0,
         x1: 430.0,
-        y: 82.0,
+        y: 74.0,
     },
     DividerSpec {
         x0: 30.0,
         x1: 430.0,
-        y: 130.0,
+        y: 120.0,
     },
     DividerSpec {
         x0: 30.0,
         x1: 430.0,
-        y: 248.0,
+        y: 230.0,
     },
     DividerSpec {
         x0: 30.0,
         x1: 430.0,
-        y: 286.0,
+        y: 264.0,
     },
     DividerSpec {
         x0: 30.0,
         x1: 430.0,
-        y: 342.0,
+        y: 314.0,
     },
     DividerSpec {
         x0: 30.0,
         x1: 430.0,
-        y: 520.0,
+        y: 358.0,
+    },
+    DividerSpec {
+        x0: 30.0,
+        x1: 430.0,
+        y: 574.0,
     },
     DividerSpec {
         x0: 16.0,
         x1: 444.0,
-        y: 600.0,
+        y: 648.0,
     },
 ];
 
-pub(super) const R_NAME: BoxRect = BoxRect::new(104, 44, 324, 28);
+pub(super) const R_NAME: BoxRect = BoxRect::new(104, 38, 324, 26);
 #[cfg(test)]
-const R_BREED: BoxRect = BoxRect::new(104, 92, 324, 26);
-pub(super) const R_AGE: BoxRect = BoxRect::new(104, 140, 74, 28);
-pub(super) const R_STAGE: BoxRect = BoxRect::new(188, 145, 240, 20);
-pub(super) const R_SEC_MEMORY: BoxRect = BoxRect::new(20, 408, 220, 18);
-pub(super) const R_MEM_LIST: BoxRect = BoxRect::new(30, 438, 400, 74);
-pub(super) const R_MEM_INPUT: BoxRect = BoxRect::new(30, 530, 230, 28);
-pub(super) const R_MEM_ADD: BoxRect = BoxRect::new(268, 530, 68, 28);
-pub(super) const R_MEM_DEL: BoxRect = BoxRect::new(344, 530, 86, 28);
-pub(super) const R_MEM_COUNT: BoxRect = BoxRect::new(30, 564, 400, 18);
-pub(super) const R_HINT: BoxRect = BoxRect::new(16, 614, 236, 20);
-pub(super) const R_CANCEL: BoxRect = BoxRect::new(262, 610, 86, 28);
-pub(super) const R_SAVE: BoxRect = BoxRect::new(358, 610, 86, 28);
+const R_BREED: BoxRect = BoxRect::new(104, 84, 324, 26);
+pub(super) const R_AGE: BoxRect = BoxRect::new(104, 130, 74, 26);
+pub(super) const R_STAGE: BoxRect = BoxRect::new(188, 134, 240, 18);
+pub(super) const R_LBL_BADGES: BoxRect = BoxRect::new(30, 366, 72, 18);
+pub(super) const R_VAL_BADGES: BoxRect = BoxRect::new(106, 366, 322, 18);
+pub(super) const R_SEC_PERSONALITY: BoxRect = BoxRect::new(20, 398, 240, 18);
+pub(super) const R_LBL_CLING: BoxRect = BoxRect::new(30, 433, 36, 18);
+pub(super) const R_CLING: BoxRect = BoxRect::new(70, 428, 56, 28);
+pub(super) const R_LBL_TSUN: BoxRect = BoxRect::new(162, 433, 36, 18);
+pub(super) const R_TSUN: BoxRect = BoxRect::new(202, 428, 56, 28);
+pub(super) const R_LBL_CHAT: BoxRect = BoxRect::new(294, 433, 36, 18);
+pub(super) const R_CHAT: BoxRect = BoxRect::new(334, 428, 56, 28);
+pub(super) const R_SEC_MEMORY: BoxRect = BoxRect::new(20, 472, 220, 18);
+pub(super) const R_MEM_LIST: BoxRect = BoxRect::new(30, 500, 400, 66);
+pub(super) const R_MEM_INPUT: BoxRect = BoxRect::new(30, 582, 230, 26);
+pub(super) const R_MEM_ADD: BoxRect = BoxRect::new(268, 582, 68, 26);
+pub(super) const R_MEM_DEL: BoxRect = BoxRect::new(344, 582, 86, 26);
+pub(super) const R_MEM_COUNT: BoxRect = BoxRect::new(30, 614, 400, 18);
+pub(super) const R_HINT: BoxRect = BoxRect::new(16, 660, 236, 20);
+pub(super) const R_CANCEL: BoxRect = BoxRect::new(262, 656, 86, 28);
+pub(super) const R_SAVE: BoxRect = BoxRect::new(358, 656, 86, 28);
 
-pub(super) const INPUT_FRAMES: [(i32, BoxRect); 4] = [
+pub(super) const INPUT_FRAMES: [(i32, BoxRect); 7] = [
     (ID_NAME_EDIT, R_NAME),
     (ID_AGE_EDIT, R_AGE),
+    (ID_EDIT_CLING, R_CLING),
+    (ID_EDIT_TSUN, R_TSUN),
+    (ID_EDIT_CHAT, R_CHAT),
     (ID_MEM_LIST, R_MEM_LIST),
     (ID_MEM_INPUT, R_MEM_INPUT),
 ];
 
-const LAYOUT_SPECS: [(i32, BoxRect); 26] = [
-    (ID_SEC_BASE, BoxRect::new(20, 12, 200, 18)),
-    (ID_LBL_NAME, BoxRect::new(30, 49, 68, 20)),
+const LAYOUT_SPECS: [(i32, BoxRect); 35] = [
+    (ID_SEC_BASE, BoxRect::new(20, 8, 200, 18)),
+    (ID_LBL_NAME, BoxRect::new(30, 42, 68, 18)),
     (ID_NAME_EDIT, R_NAME.edit_inner()),
-    (ID_LBL_BREED, BoxRect::new(30, 96, 68, 20)),
-    (ID_BREED_COMBO, BoxRect::new(104, 92, 324, 220)),
-    (ID_LBL_AGE, BoxRect::new(30, 145, 70, 20)),
+    (ID_LBL_BREED, BoxRect::new(30, 88, 68, 18)),
+    (ID_BREED_COMBO, BoxRect::new(104, 84, 324, 220)),
+    (ID_LBL_AGE, BoxRect::new(30, 134, 70, 18)),
     (ID_AGE_EDIT, R_AGE.edit_inner()),
     (ID_STAGE_LABEL, R_STAGE),
-    (ID_SEC_GROWTH, BoxRect::new(20, 186, 200, 18)),
-    (ID_LBL_TRAIT, BoxRect::new(30, 218, 72, 20)),
-    (ID_VAL_TRAIT, BoxRect::new(106, 218, 322, 20)),
-    (ID_LBL_MOOD, BoxRect::new(30, 257, 72, 20)),
-    (ID_VAL_MOOD, BoxRect::new(106, 257, 322, 20)),
-    (ID_LBL_DAYS, BoxRect::new(30, 295, 72, 20)),
-    (ID_VAL_DAYS, BoxRect::new(106, 295, 322, 20)),
-    (ID_VAL_DAYS_NOTE, BoxRect::new(106, 317, 322, 18)),
-    (ID_LBL_TODAY, BoxRect::new(30, 352, 72, 20)),
-    (ID_VAL_TODAY, BoxRect::new(106, 352, 322, 40)),
+    (ID_SEC_GROWTH, BoxRect::new(20, 174, 200, 18)),
+    (ID_LBL_TRAIT, BoxRect::new(30, 204, 72, 18)),
+    (ID_VAL_TRAIT, BoxRect::new(106, 204, 322, 18)),
+    (ID_LBL_MOOD, BoxRect::new(30, 238, 72, 18)),
+    (ID_VAL_MOOD, BoxRect::new(106, 238, 322, 18)),
+    (ID_LBL_DAYS, BoxRect::new(30, 272, 72, 18)),
+    (ID_VAL_DAYS, BoxRect::new(106, 272, 322, 18)),
+    (ID_VAL_DAYS_NOTE, BoxRect::new(106, 292, 322, 16)),
+    (ID_LBL_TODAY, BoxRect::new(30, 322, 72, 18)),
+    (ID_VAL_TODAY, BoxRect::new(106, 322, 322, 30)),
+    (ID_LBL_BADGES, R_LBL_BADGES),
+    (ID_VAL_BADGES, R_VAL_BADGES),
+    (ID_SEC_PERSONALITY, R_SEC_PERSONALITY),
+    (ID_LBL_CLING, R_LBL_CLING),
+    (ID_EDIT_CLING, R_CLING.edit_inner()),
+    (ID_LBL_TSUN, R_LBL_TSUN),
+    (ID_EDIT_TSUN, R_TSUN.edit_inner()),
+    (ID_LBL_CHAT, R_LBL_CHAT),
+    (ID_EDIT_CHAT, R_CHAT.edit_inner()),
     (ID_SEC_MEMORY, R_SEC_MEMORY),
     (ID_MEM_LIST, R_MEM_LIST.list_inner()),
     (ID_MEM_INPUT, R_MEM_INPUT.edit_inner()),
@@ -197,7 +233,7 @@ pub(super) struct FontHandles {
 pub(super) fn is_window_bg_static(id: i32) -> bool {
     matches!(
         id,
-        ID_SEC_BASE | ID_SEC_GROWTH | ID_SEC_MEMORY | ID_HINT_LABEL
+        ID_SEC_BASE | ID_SEC_GROWTH | ID_SEC_PERSONALITY | ID_SEC_MEMORY | ID_HINT_LABEL
     )
 }
 
@@ -206,6 +242,7 @@ pub(super) fn is_secondary_static(id: i32) -> bool {
         id,
         ID_SEC_BASE
             | ID_SEC_GROWTH
+            | ID_SEC_PERSONALITY
             | ID_SEC_MEMORY
             | ID_STAGE_LABEL
             | ID_VAL_DAYS_NOTE
@@ -213,6 +250,10 @@ pub(super) fn is_secondary_static(id: i32) -> bool {
             | ID_LBL_MOOD
             | ID_LBL_DAYS
             | ID_LBL_TODAY
+            | ID_LBL_BADGES
+            | ID_LBL_CLING
+            | ID_LBL_TSUN
+            | ID_LBL_CHAT
             | ID_MEM_COUNT
     )
 }
@@ -466,6 +507,7 @@ pub(super) unsafe fn populate_controls(
         ID_VAL_TODAY,
     );
 
+    unsafe { super::personality::populate_personality_card(hwnd, inst, dpi, fonts, view) };
     unsafe { super::memory::populate_memory_card(hwnd, inst, dpi, fonts, view) };
 
     make("STATIC", "", st_line, R_HINT, fonts.caption, ID_HINT_LABEL);
@@ -525,6 +567,9 @@ mod tests {
                     ID_MEM_INPUT => R_MEM_INPUT,
                     ID_NAME_EDIT => R_NAME,
                     ID_AGE_EDIT => R_AGE,
+                    ID_EDIT_CLING => R_CLING,
+                    ID_EDIT_TSUN => R_TSUN,
+                    ID_EDIT_CHAT => R_CHAT,
                     _ => r,
                 };
                 (id, closed)

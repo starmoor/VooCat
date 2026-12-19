@@ -208,3 +208,68 @@ fn mood_chat_respects_cooldown_quiet_gates_and_offline_fallback() {
     assert!(calm_night.contains("夜里") && calm_night.contains("别太紧绷"));
     app.reset_mood_chat_state();
 }
+
+#[test]
+fn personality_traits_modulate_mood_chat_cooldown_and_tone() {
+    use crate::runtime::driver::brain_io::{
+        MOOD_CHAT_COOLDOWN_MS, compose_offline_mood_chat_with_personality, mood_chat_cooldown_ms,
+        personality_tone_cue,
+    };
+    use whisker_core::affect::Affect;
+
+    // 1. 话痨度调制冷却时长：默认 50 为 45 分钟，高话痨缩短至 25 分钟，低话痨延长至 65 分钟。
+    assert_eq!(mood_chat_cooldown_ms(50), MOOD_CHAT_COOLDOWN_MS);
+    assert_eq!(mood_chat_cooldown_ms(100), 25 * 60 * 1_000);
+    assert_eq!(mood_chat_cooldown_ms(0), 65 * 60 * 1_000);
+    assert!(mood_chat_cooldown_ms(90) < mood_chat_cooldown_ms(50));
+    assert!(mood_chat_cooldown_ms(10) > mood_chat_cooldown_ms(50));
+
+    // 2. 语气提示词：中性返回 None，偏向高值/低值实时产出对应提示。
+    assert!(personality_tone_cue(50, 30, 50).is_none());
+    let tsundere_cue = personality_tone_cue(50, 80, 50).expect("高傲娇度应产出提示词");
+    assert!(tsundere_cue.contains("傲娇"), "{tsundere_cue}");
+    let clingy_chatty = personality_tone_cue(85, 20, 85).expect("高粘人高话痨应产出提示词");
+    assert!(
+        clingy_chatty.contains("粘人") && clingy_chatty.contains("健谈"),
+        "{clingy_chatty}"
+    );
+
+    // 3. 离线规则句按傲娇度 / 粘人度 / 话痨度实时区分语气，并在运行时按高话痨度提前触发。
+    let tsun_line = compose_offline_mood_chat_with_personality(
+        Affect::default(),
+        0.5,
+        15,
+        "",
+        None,
+        50,
+        80,
+        50,
+    );
+    assert!(tsun_line.contains("哼"), "{tsun_line}");
+    let cling_line = compose_offline_mood_chat_with_personality(
+        Affect::default(),
+        0.5,
+        15,
+        "",
+        None,
+        85,
+        20,
+        80,
+    );
+    assert!(
+        cling_line.contains("蹭蹭") && cling_line.contains("多聊两句"),
+        "{cling_line}"
+    );
+
+    let (mut app, _) = rt_tests::app(rt_tests::monitors(), Point::new(120, 240), None);
+    app.reset_mood_chat_state();
+    app.settings.personality_chattiness = 100;
+    app.settings.personality_tsundere = 80;
+    let fast_cd = mood_chat_cooldown_ms(100);
+    assert!(app.poll_mood_chat_at(MonoMs(fast_cd - 1)).is_none());
+    let spoken = app
+        .poll_mood_chat_at(MonoMs(fast_cd))
+        .expect("高话痨度应在 25 分钟后提前触发主动闲聊");
+    assert!(spoken.spoken.contains("哼"), "{}", spoken.spoken);
+    app.reset_mood_chat_state();
+}

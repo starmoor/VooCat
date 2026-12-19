@@ -7,7 +7,7 @@ use std::io;
 
 use whisker_core::{
     behavior::{Behavior, WanderFrequency},
-    event::Event,
+    event::{Event, WeatherKind},
     gaze::GazeMode,
     pomodoro::PomodoroStatus,
     terrain::SurfaceId,
@@ -34,6 +34,7 @@ pub(super) enum ContextAction {
     ToggleLaser,
     TogglePeekBox,
     ToggleYarnBall,
+    CycleWeather,
     FeedFish,
     FeedTube,
     StickyNotes,
@@ -56,13 +57,14 @@ pub(super) fn check_label(checked: bool, label: &str) -> String {
     }
 }
 
-/// 按当前设置、番茄钟实时状态、激光红点、钻纸箱与毛线球开关组装右键菜单文案与动作映射；`None` 对应 `"-"` 分隔线或纯状态展示项。
+/// 按当前设置、番茄钟实时状态、激光红点、钻纸箱、毛线球开关与微天气状态组装右键菜单文案与动作映射；`None` 对应 `"-"` 分隔线或纯状态展示项。
 pub(super) fn build_context_menu(
     settings: &AppSettings,
     pomodoro: &PomodoroStatus,
     laser_active: bool,
     peek_box_active: bool,
     yarn_active: bool,
+    weather: WeatherKind,
 ) -> Vec<(String, Option<ContextAction>)> {
     let mut items = vec![
         (
@@ -82,6 +84,7 @@ pub(super) fn build_context_menu(
         laser_active,
         peek_box_active,
         yarn_active,
+        weather,
     );
     items.extend([
         ("-".to_string(), None),
@@ -130,10 +133,17 @@ pub(super) fn next_wander(cur: WanderFrequency) -> WanderFrequency {
 #[cfg(test)]
 pub(super) fn index_of(action: ContextAction) -> usize {
     let idle = whisker_core::pomodoro::Pomodoro::default().status(MonoMs(0));
-    build_context_menu(&AppSettings::default(), &idle, false, false, false)
-        .iter()
-        .position(|(_, act)| *act == Some(action))
-        .expect("菜单项必须存在")
+    build_context_menu(
+        &AppSettings::default(),
+        &idle,
+        false,
+        false,
+        false,
+        WeatherKind::Clear,
+    )
+    .iter()
+    .position(|(_, act)| *act == Some(action))
+    .expect("菜单项必须存在")
 }
 
 impl App {
@@ -146,6 +156,7 @@ impl App {
             self.world.laser_active(),
             self.world.peek_box_active(),
             self.world.yarn_visual_state().is_some(),
+            self.world.weather_kind(),
         );
         let labels: Vec<&str> = entries.iter().map(|(text, _)| text.as_str()).collect();
         let opened = std::time::Instant::now();
@@ -185,6 +196,7 @@ impl App {
             | ContextAction::ToggleLaser
             | ContextAction::TogglePeekBox
             | ContextAction::ToggleYarnBall
+            | ContextAction::CycleWeather
             | ContextAction::FeedFish
             | ContextAction::FeedTube
             | ContextAction::StickyNotes

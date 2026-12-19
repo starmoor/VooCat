@@ -233,13 +233,23 @@ impl App {
         renamed_self
     }
 
-    /// 打开「我的猫咪」档案与成长卡片弹窗，保存后同步更新猫名、品种、猫龄、显式长期记忆并落盘。
+    /// 打开「我的猫咪」档案与成长卡片弹窗，保存后同步更新猫名、品种、猫龄、性格倾向与显式长期记忆并落盘。
     pub(in crate::runtime) fn open_pet_profile(&mut self) {
         let now = self.clock.mono();
         let companion_days = self.estimate_companion_days(now);
         let needs = self.world.needs();
         let (stage, note) =
             whisker_platform::pet_profile::intimacy_milestone(companion_days, needs.happiness);
+        let today_summary = self.today_review_headline(now);
+        let memories = self.current_memory_notes();
+        let has_today_focus =
+            !today_summary.contains("打了个盹") && !today_summary.contains("还没翻到使用记录");
+        let badges = whisker_platform::pet_profile::derive_achievement_badges(
+            companion_days,
+            needs.happiness,
+            memories.len(),
+            has_today_focus,
+        );
         let view = whisker_platform::pet_profile::PetProfileView {
             name: self.persona.name.clone(),
             breed: self.world.breed(),
@@ -254,8 +264,12 @@ impl App {
             companion_days,
             intimacy_stage: stage.to_string(),
             intimacy_note: note.to_string(),
-            today_summary: self.today_review_headline(now),
-            memories: self.current_memory_notes(),
+            today_summary,
+            badges,
+            personality_clinginess: self.settings.personality_clinginess,
+            personality_tsundere: self.settings.personality_tsundere,
+            personality_chattiness: self.settings.personality_chattiness,
+            memories,
         };
         let opened = std::time::Instant::now();
         let res = match whisker_platform::pet_profile::try_open_with_override(&view) {
@@ -282,6 +296,19 @@ impl App {
             snap.age_months = next_age;
             self.world.restore(snap);
         }
+        let next_cling = crate::settings::clamp_personality_trait(patch.personality_clinginess);
+        let next_tsun = crate::settings::clamp_personality_trait(patch.personality_tsundere);
+        let next_chat = crate::settings::clamp_personality_trait(patch.personality_chattiness);
+        let personality_changed = next_cling != self.settings.personality_clinginess
+            || next_tsun != self.settings.personality_tsundere
+            || next_chat != self.settings.personality_chattiness;
+        if personality_changed {
+            self.mutate_setting(|s| {
+                s.personality_clinginess = next_cling;
+                s.personality_tsundere = next_tsun;
+                s.personality_chattiness = next_chat;
+            });
+        }
         let memory_changed = self.apply_memory_patch(&patch.add_memories, &patch.remove_memories);
         if stats_changed || memory_changed {
             self.save_profile();
@@ -289,10 +316,14 @@ impl App {
         if renamed && self.brain.is_some() {
             self.reload_llm();
         }
-        if renamed || stats_changed || memory_changed {
+        if renamed || stats_changed || memory_changed || personality_changed {
             let after = self.clock.mono();
             if !self.quick_chat_blocked() {
-                let msg = if !renamed && !stats_changed && memory_changed {
+                let msg = if !renamed && !stats_changed && !memory_changed && personality_changed {
+                    format!(
+                        "对话性格已更新：粘人 {next_cling} / 傲娇 {next_tsun} / 话痨 {next_chat}"
+                    )
+                } else if !renamed && !stats_changed && memory_changed {
                     format!(
                         "记事本已更新，现在记住 {} 件事啦",
                         self.current_memory_notes().len()

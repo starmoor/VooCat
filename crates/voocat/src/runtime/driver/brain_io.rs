@@ -7,7 +7,10 @@ mod mood_chat;
 mod quick_chat;
 mod tools;
 #[cfg(test)]
-pub(in crate::runtime) use mood_chat::{MOOD_CHAT_COOLDOWN_MS, compose_offline_mood_chat};
+pub(in crate::runtime) use mood_chat::{
+    MOOD_CHAT_COOLDOWN_MS, compose_offline_mood_chat, compose_offline_mood_chat_with_personality,
+    mood_chat_cooldown_ms, personality_tone_cue,
+};
 use tools::{ToolRun, tool_only_reply};
 
 impl App {
