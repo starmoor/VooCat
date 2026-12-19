@@ -11,5 +11,6 @@ pub mod props;
 pub mod scene;
 pub mod sprite_pack;
 pub mod stage_prop;
+pub mod sticker;
 pub mod text;
 pub mod ui;
