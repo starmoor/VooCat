@@ -137,3 +137,30 @@ fn encode_png_does_not_double_demultiply_translucent_pixels() {
         );
     }
 }
+
+#[test]
+fn moonlight_tint_preserves_alpha_noop_and_softens_highlights() {
+    let orig = Frame {
+        width: 2,
+        height: 1,
+        rgba: vec![0, 0, 0, 0, 250, 240, 220, 255],
+    };
+    for s in [0.0, -0.5, f32::NAN, f32::NEG_INFINITY] {
+        let mut f = orig.clone();
+        apply_moonlight_tint(&mut f, s);
+        assert_eq!(f.rgba, orig.rgba, "strength={s} 应严格保持原像素");
+    }
+    let mut tinted = orig.clone();
+    apply_moonlight_tint(&mut tinted, 0.75);
+    assert_eq!(&tinted.rgba[0..4], &[0, 0, 0, 0]);
+    assert_eq!(tinted.rgba[7], 255);
+    assert!(tinted.rgba[4] < orig.rgba[4]);
+    assert!(tinted.rgba[5] < orig.rgba[5]);
+    assert!(tinted.rgba[6] <= orig.rgba[6]);
+    for px in tinted.rgba.chunks_exact(4) {
+        assert!(px[0] <= px[3] && px[1] <= px[3] && px[2] <= px[3]);
+    }
+    let mut maxed = orig.clone();
+    apply_moonlight_tint(&mut maxed, 9.0);
+    assert!(maxed.rgba[4] > 180 && maxed.rgba[6] > 200);
+}

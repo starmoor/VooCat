@@ -1,4 +1,4 @@
-//! 气泡主体轮廓、尾巴、互动箭头、提醒圆点与胶囊按钮的矢量绘制实现。
+//! 气泡主体轮廓、尾巴、互动箭头、提醒圆点、微边框皮肤与胶囊按钮的矢量绘制实现。
 
 use std::io;
 
@@ -10,11 +10,13 @@ use crate::{
 };
 
 use super::{
-    Bubble, BubbleAction, BubbleHit, BubbleKind, BubbleRect, BubbleStyle, SpeechBubble, layout,
+    Bubble, BubbleAction, BubbleHit, BubbleKind, BubbleRect, BubbleSkin, BubbleStyle, SpeechBubble,
+    layout,
 };
 
-/// 根据排版测量结果绘制完整气泡、文本与可选动作按钮并返回命中区。
-pub(super) fn paint_bubble(
+/// 根据排版测量结果与皮肤绘制完整气泡、文本与可选动作按钮并返回命中区。
+#[allow(clippy::too_many_arguments)]
+pub(super) fn paint_bubble_with_skin(
     msg: SpeechBubble<'_>,
     font: &Font,
     font_size: f32,
@@ -22,6 +24,7 @@ pub(super) fn paint_bubble(
     scale: f32,
     style: &BubbleStyle,
     max_height: Option<f32>,
+    skin: BubbleSkin,
 ) -> io::Result<Bubble> {
     let style = &layout::sanitize_style(style);
     let m = layout::measure(
@@ -64,9 +67,10 @@ pub(super) fn paint_bubble(
     } else {
         std::slice::from_ref(&body_ref)
     };
-    let (fill, outline) = palette_for_kind(style, msg.kind);
+    let (fill, outline, text_color) = palette_for_skin_and_kind(style, msg.kind, skin);
     cv.outlined_union(shapes, fill, outline, style.line, Transform::identity());
-    text::draw(&mut cv, font, &m.text_layout, m.text_origin, style.text);
+    draw_skin_accents(&mut cv, skin, style, m.width, m.body_height);
+    text::draw(&mut cv, font, &m.text_layout, m.text_origin, text_color);
 
     let mut actions = Vec::new();
     match msg.kind {
@@ -109,17 +113,93 @@ pub(super) fn paint_bubble(
     })
 }
 
-fn palette_for_kind(style: &BubbleStyle, kind: BubbleKind) -> (Color, Color) {
-    match kind {
-        BubbleKind::Passive => (style.fill, style.outline),
-        BubbleKind::Interactive => (
-            Color::from_rgba8(255, 251, 240, 255),
-            Color::from_rgba8(116, 76, 46, 255),
+fn palette_for_skin_and_kind(
+    style: &BubbleStyle,
+    kind: BubbleKind,
+    skin: BubbleSkin,
+) -> (Color, Color, Color) {
+    match skin {
+        BubbleSkin::Default => match kind {
+            BubbleKind::Passive => (style.fill, style.outline, style.text),
+            BubbleKind::Interactive => (
+                Color::from_rgba8(255, 251, 240, 255),
+                Color::from_rgba8(116, 76, 46, 255),
+                style.text,
+            ),
+            BubbleKind::AckRequired => (
+                Color::from_rgba8(255, 247, 230, 255),
+                Color::from_rgba8(178, 86, 34, 255),
+                style.text,
+            ),
+        },
+        BubbleSkin::WarmNote => (
+            Color::from_rgba8(255, 245, 224, 250),
+            Color::from_rgba8(146, 102, 62, 255),
+            Color::from_rgba8(74, 51, 36, 255),
         ),
-        BubbleKind::AckRequired => (
-            Color::from_rgba8(255, 247, 230, 255),
-            Color::from_rgba8(178, 86, 34, 255),
+        BubbleSkin::Starlight => (
+            Color::from_rgba8(38, 46, 74, 244),
+            Color::from_rgba8(148, 166, 212, 255),
+            Color::from_rgba8(236, 240, 250, 255),
         ),
+    }
+}
+
+/// 在暖杏便签或星夜微光气泡边角绘制克制微纹理装饰；默认皮肤严格无额外绘制。
+fn draw_skin_accents(cv: &mut Canvas, skin: BubbleSkin, style: &BubbleStyle, w: f32, body_h: f32) {
+    match skin {
+        BubbleSkin::Default => {}
+        BubbleSkin::WarmNote => {
+            // 左上角柔和胶带条与极细底边纸纹线
+            let tape_x = style.line + 6.0;
+            let tape_y = style.line + 2.0;
+            if let Some(tape) =
+                canvas::rounded_rect(tape_x, tape_y, tape_x + 15.0, tape_y + 4.2, 2.0)
+            {
+                cv.fill(
+                    &tape,
+                    Color::from_rgba8(232, 198, 146, 165),
+                    Transform::identity(),
+                );
+            }
+            let mut rule = PathBuilder::new();
+            rule.move_to(style.padding, body_h - style.line - 3.6);
+            rule.line_to(w - style.padding, body_h - style.line - 3.6);
+            if let Some(rule) = rule.finish() {
+                cv.stroke(
+                    &rule,
+                    Color::from_rgba8(196, 158, 114, 72),
+                    1.0,
+                    Transform::identity(),
+                );
+            }
+        }
+        BubbleSkin::Starlight => {
+            // 右上角微淡星芒与左上角小星尘点（紧贴内角留白区，避免触碰文字）
+            let sx = w - style.line - 6.8;
+            let sy = style.line + 6.2;
+            draw_sparkle(cv, sx, sy, 2.8, Color::from_rgba8(252, 232, 168, 220));
+            if let Some(dot) = PathBuilder::from_circle(style.line + 6.0, style.line + 5.8, 1.2) {
+                cv.fill(
+                    &dot,
+                    Color::from_rgba8(186, 206, 248, 175),
+                    Transform::identity(),
+                );
+            }
+        }
+    }
+}
+
+fn draw_sparkle(cv: &mut Canvas, cx: f32, cy: f32, r: f32, color: Color) {
+    let mut pb = PathBuilder::new();
+    pb.move_to(cx, cy - r);
+    pb.quad_to(cx, cy, cx + r, cy);
+    pb.quad_to(cx, cy, cx, cy + r);
+    pb.quad_to(cx, cy, cx - r, cy);
+    pb.quad_to(cx, cy, cx, cy - r);
+    pb.close();
+    if let Some(path) = pb.finish() {
+        cv.fill(&path, color, Transform::identity());
     }
 }
 

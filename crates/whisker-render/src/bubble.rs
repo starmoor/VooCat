@@ -39,6 +39,39 @@ impl BubbleKind {
     }
 }
 
+/// 气泡微边框皮肤（ID-70）。默认为纯白云朵气泡，与既有像素严格一致。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum BubbleSkin {
+    /// 默认纯白云朵气泡（与既有渲染 0-diff）。
+    #[default]
+    Default,
+    /// 暖杏纸感便签皮肤：米杏底色、暖棕细边与左上角极克制折角/胶带微细节。
+    WarmNote,
+    /// 星夜微光皮肤：深靛蓝柔和底色、星尘银白文字与右上角微淡星芒点缀。
+    Starlight,
+}
+
+impl BubbleSkin {
+    /// 稳定字符串标识（供 CLI 与配置使用）。
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Default => "default",
+            Self::WarmNote => "warm-note",
+            Self::Starlight => "starlight",
+        }
+    }
+}
+
+/// 解析气泡皮肤名称（忽略前后空白与大小写，兼容连字符与下划线）。
+pub fn parse_bubble_skin(raw: &str) -> Option<BubbleSkin> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "" | "default" | "cloud" => Some(BubbleSkin::Default),
+        "warm-note" | "warm_note" | "warmnote" | "note" => Some(BubbleSkin::WarmNote),
+        "starlight" | "star" | "night" => Some(BubbleSkin::Starlight),
+        _ => None,
+    }
+}
+
 /// 一条待渲染的发言气泡内容与交互档位。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SpeechBubble<'a> {
@@ -258,5 +291,45 @@ pub fn render_speech_bounded(
     style: &BubbleStyle,
     max_height: Option<f32>,
 ) -> io::Result<Bubble> {
-    paint::paint_bubble(msg, font, font_size, max_width, scale, style, max_height)
+    render_speech_bounded_with_skin(
+        msg,
+        font,
+        font_size,
+        max_width,
+        scale,
+        style,
+        max_height,
+        BubbleSkin::Default,
+    )
+}
+
+/// 按指定皮肤渲染气泡（`BubbleSkin::Default` 与既有 `render_speech` 严格 0-diff）。
+#[allow(clippy::too_many_arguments)]
+pub fn render_speech_with_skin(
+    msg: SpeechBubble<'_>,
+    font: &Font,
+    font_size: f32,
+    max_width: f32,
+    scale: f32,
+    style: &BubbleStyle,
+    skin: BubbleSkin,
+) -> io::Result<Bubble> {
+    render_speech_bounded_with_skin(msg, font, font_size, max_width, scale, style, None, skin)
+}
+
+/// 按指定皮肤与可选高度上限渲染气泡。
+#[allow(clippy::too_many_arguments)]
+pub fn render_speech_bounded_with_skin(
+    msg: SpeechBubble<'_>,
+    font: &Font,
+    font_size: f32,
+    max_width: f32,
+    scale: f32,
+    style: &BubbleStyle,
+    max_height: Option<f32>,
+    skin: BubbleSkin,
+) -> io::Result<Bubble> {
+    paint::paint_bubble_with_skin(
+        msg, font, font_size, max_width, scale, style, max_height, skin,
+    )
 }

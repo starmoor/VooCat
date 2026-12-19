@@ -357,4 +357,13 @@ pub(super) const CASES: &[SnapshotCase] = &[
             "bowtie",
         ],
     },
+    // Batch 63 / R107：ID-70 气泡微边框皮肤与 ID-72 深夜护眼月光柔化预览基线
+    SnapshotCase {
+        name: "bubble-warm-note",
+        render_args: &["--prop", "bubble-warm-note"],
+    },
+    SnapshotCase {
+        name: "bubble-starlight",
+        render_args: &["--prop", "bubble-starlight"],
+    },
 ];
