@@ -11,6 +11,7 @@ fn pick_companion_action(app: &mut App, script: &Script, target: menu::ContextAc
         app.world.laser_active(),
         app.world.peek_box_active(),
         app.world.yarn_visual_state().is_some(),
+        app.world.weather_kind(),
     )
     .iter()
     .position(|(_, act)| *act == Some(target))
@@ -82,10 +83,21 @@ fn context_menu_toggles_laser_peek_box_and_persists_pet_profile_memories() {
     whisker_platform::pet_profile::set_dialog_opener(Some(Arc::new(move |view| {
         seen_days_clone.store(view.companion_days, Ordering::Relaxed);
         assert!(view.memories.is_empty());
+        assert!(
+            view.badges.iter().any(|b| b == "初遇同行"),
+            "{:?}",
+            view.badges
+        );
+        assert_eq!(view.personality_clinginess, 50);
+        assert_eq!(view.personality_tsundere, 30);
+        assert_eq!(view.personality_chattiness, 50);
         Ok(Some(whisker_platform::pet_profile::PetProfilePatch {
             name: "糯米团".into(),
             breed: whisker_core::stats::Breed::Ragdoll,
             age_months: 24.0,
+            personality_clinginess: 82,
+            personality_tsundere: 15,
+            personality_chattiness: 76,
             add_memories: vec!["喜欢热拿铁".into(), "讨厌香菜".into()],
             remove_memories: vec![],
         }))
@@ -118,16 +130,30 @@ fn context_menu_toggles_laser_peek_box_and_persists_pet_profile_memories() {
         .expect("persona.toml 应已落盘");
     assert!(saved_persona.contains("糯米团"));
 
-    // 4. 再次打开「我的猫咪…」：读取已有记忆，删一条、加一条，校验内存与 profile.json 同步更新。
+    assert_eq!(app.settings.personality_clinginess, 82);
+    assert_eq!(app.settings.personality_tsundere, 15);
+    assert_eq!(app.settings.personality_chattiness, 76);
+    let saved_settings = crate::settings::load(&dirs).unwrap();
+    assert_eq!(saved_settings.personality_clinginess, 82);
+    assert_eq!(saved_settings.personality_tsundere, 15);
+    assert_eq!(saved_settings.personality_chattiness, 76);
+
+    // 4. 再次打开「我的猫咪…」：读取已有记忆与性格值，删一条、加一条，校验内存与 profile.json 同步更新。
     whisker_platform::pet_profile::set_dialog_opener(Some(Arc::new(|view| {
         assert_eq!(
             view.memories,
             vec!["喜欢热拿铁".to_string(), "讨厌香菜".to_string()]
         );
+        assert_eq!(view.personality_clinginess, 82);
+        assert_eq!(view.personality_tsundere, 15);
+        assert_eq!(view.personality_chattiness, 76);
         Ok(Some(whisker_platform::pet_profile::PetProfilePatch {
             name: view.name.clone(),
             breed: view.breed,
             age_months: view.age_months,
+            personality_clinginess: view.personality_clinginess,
+            personality_tsundere: view.personality_tsundere,
+            personality_chattiness: view.personality_chattiness,
             add_memories: vec!["周末爱晒太阳".into()],
             remove_memories: vec!["讨厌香菜".into()],
         }))
@@ -325,4 +351,42 @@ fn context_menu_toggles_yarn_ball_and_persists_sticky_notes_with_celebration() {
     );
 
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn context_menu_cycles_micro_weather_and_respects_privacy_gate() {
+    use whisker_core::event::WeatherKind;
+
+    let (mut app, _rx, script) = app_with_window(vec![]);
+    assert_eq!(app.world.weather_kind(), WeatherKind::Clear);
+
+    let expected = [
+        (WeatherKind::Sunbeam, "晴光"),
+        (WeatherKind::Rain, "细雨"),
+        (WeatherKind::Snow, "雪花"),
+        (WeatherKind::Leaves, "落叶"),
+        (WeatherKind::Clear, "放晴"),
+    ];
+    for (want_kind, keyword) in expected {
+        pick_companion_action(&mut app, &script, menu::ContextAction::CycleWeather);
+        assert_eq!(app.world.weather_kind(), want_kind);
+        let bubble = app
+            .world
+            .speech(app.clock.mono())
+            .expect("切换桌面微天气应展示克制气泡")
+            .to_string();
+        assert!(bubble.contains(keyword), "微天气气泡文案异常：{bubble}");
+    }
+
+    // 密码框聚焦门控下仍可切回状态但不得弹气泡。
+    let now = app.clock.mono();
+    app.world.dismiss_bubble();
+    app.feed(vec![Event::PasswordFocus { focused: true, now }])
+        .unwrap();
+    pick_companion_action(&mut app, &script, menu::ContextAction::CycleWeather);
+    assert_eq!(app.world.weather_kind(), WeatherKind::Sunbeam);
+    assert!(
+        app.world.speech(app.clock.mono()).is_none(),
+        "密码框聚焦期间不得弹出微天气气泡"
+    );
 }

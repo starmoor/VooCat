@@ -111,6 +111,7 @@ fn apply_patch_persists_llm_volume_autostart_and_reminders() {
             shadow_style: ShadowStyleSetting::NeutralHalo,
             pomodoro_focus_mins: 45,
             pomodoro_break_mins: 10,
+            ..AppSettings::default()
         }
     );
     assert!(platform.autostart_status().unwrap());

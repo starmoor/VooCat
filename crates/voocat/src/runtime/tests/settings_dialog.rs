@@ -186,6 +186,7 @@ fn tray_menu_quit_exits_and_settings_dialog_applies_patch() {
             shadow_style: whisker_platform::settings::ShadowStyleSetting::Dark,
             pomodoro_focus_mins: 30,
             pomodoro_break_mins: 6,
+            ..crate::settings::AppSettings::default()
         },
     )
     .unwrap();
@@ -236,11 +237,12 @@ fn nameplate_click_refocuses_and_accepts_punctuation() {
 
 #[test]
 fn hides_care_actions_and_reflects_checkmarks() {
-    use whisker_core::pomodoro::Pomodoro;
+    use whisker_core::{event::WeatherKind, pomodoro::Pomodoro};
 
     let mut settings = crate::settings::AppSettings::default();
     let idle = Pomodoro::default().status(MonoMs(0));
-    let default_items = menu::build_context_menu(&settings, &idle, false, false, false);
+    let default_items =
+        menu::build_context_menu(&settings, &idle, false, false, false, WeatherKind::Clear);
     for hidden in ["摸摸头", "喂食", "喂水", "玩一会儿", "给零食"] {
         assert!(
             default_items.iter().all(|(text, _)| !text.contains(hidden)),
@@ -285,6 +287,11 @@ fn hides_care_actions_and_reflects_checkmarks() {
     assert!(
         default_items
             .iter()
+            .any(|(t, a)| t == "桌面微天气：晴" && *a == Some(menu::ContextAction::CycleWeather))
+    );
+    assert!(
+        default_items
+            .iter()
             .any(|(t, a)| t == "喂小鱼干" && *a == Some(menu::ContextAction::FeedFish))
     );
     assert!(
@@ -304,7 +311,7 @@ fn hides_care_actions_and_reflects_checkmarks() {
     );
 
     settings.do_not_disturb = true;
-    let flipped = menu::build_context_menu(&settings, &idle, true, true, true);
+    let flipped = menu::build_context_menu(&settings, &idle, true, true, true, WeatherKind::Rain);
     assert_eq!(flipped[0].0, "[x] 免打扰（固定空白区）");
     assert!(
         flipped.iter().any(|(t, a)| t == "[x] 逗猫模式（激光红点）"
@@ -318,6 +325,11 @@ fn hides_care_actions_and_reflects_checkmarks() {
         flipped
             .iter()
             .any(|(t, a)| t == "[x] 丢毛线球" && *a == Some(menu::ContextAction::ToggleYarnBall))
+    );
+    assert!(
+        flipped
+            .iter()
+            .any(|(t, a)| t == "桌面微天气：细雨" && *a == Some(menu::ContextAction::CycleWeather))
     );
 }
 
@@ -340,7 +352,7 @@ fn cycles_wander_frequency_in_order() {
 
 #[test]
 fn includes_quick_chat_before_debug_panel() {
-    use whisker_core::pomodoro::Pomodoro;
+    use whisker_core::{event::WeatherKind, pomodoro::Pomodoro};
     let idle = Pomodoro::default().status(MonoMs(0));
     let items = menu::build_context_menu(
         &crate::settings::AppSettings::default(),
@@ -348,6 +360,7 @@ fn includes_quick_chat_before_debug_panel() {
         false,
         false,
         false,
+        WeatherKind::Clear,
     );
     let chat_idx = items
         .iter()
@@ -362,7 +375,10 @@ fn includes_quick_chat_before_debug_panel() {
 
 #[test]
 fn pomodoro_menu_tracks_custom_durations_and_active_phases() {
-    use whisker_core::pomodoro::{Pomodoro, PomodoroConfig};
+    use whisker_core::{
+        event::WeatherKind,
+        pomodoro::{Pomodoro, PomodoroConfig},
+    };
 
     let settings = crate::settings::AppSettings {
         pomodoro_focus_mins: 45,
@@ -370,13 +386,25 @@ fn pomodoro_menu_tracks_custom_durations_and_active_phases() {
         ..crate::settings::AppSettings::default()
     };
     let mut pomo = Pomodoro::default();
-    let idle_items =
-        menu::build_context_menu(&settings, &pomo.status(MonoMs(0)), false, false, false);
+    let idle_items = menu::build_context_menu(
+        &settings,
+        &pomo.status(MonoMs(0)),
+        false,
+        false,
+        false,
+        WeatherKind::Clear,
+    );
     assert!(idle_items.iter().any(|(t, _)| t == "开始番茄钟（45/10）"));
 
     pomo.start(PomodoroConfig::new(25, 5), MonoMs(0));
-    let focus_items =
-        menu::build_context_menu(&settings, &pomo.status(MonoMs(48_000)), false, false, false);
+    let focus_items = menu::build_context_menu(
+        &settings,
+        &pomo.status(MonoMs(48_000)),
+        false,
+        false,
+        false,
+        WeatherKind::Clear,
+    );
     assert!(
         focus_items
             .iter()
@@ -399,8 +427,14 @@ fn pomodoro_menu_tracks_custom_durations_and_active_phases() {
     );
 
     assert!(pomo.pause(MonoMs(48_000)));
-    let paused_items =
-        menu::build_context_menu(&settings, &pomo.status(MonoMs(90_000)), false, false, false);
+    let paused_items = menu::build_context_menu(
+        &settings,
+        &pomo.status(MonoMs(90_000)),
+        false,
+        false,
+        false,
+        WeatherKind::Clear,
+    );
     assert!(
         paused_items
             .iter()
@@ -419,6 +453,7 @@ fn pomodoro_menu_tracks_custom_durations_and_active_phases() {
         false,
         false,
         false,
+        WeatherKind::Clear,
     );
     assert!(break_items.iter().any(|(t, _)| t == "番茄钟：休息中 04:50"));
 }
@@ -447,6 +482,7 @@ fn context_menu_pomodoro_and_daily_review_respect_gates() {
             app.world.laser_active(),
             app.world.peek_box_active(),
             app.world.yarn_visual_state().is_some(),
+            app.world.weather_kind(),
         )
         .iter()
         .position(|(_, act)| *act == Some(target))

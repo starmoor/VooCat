@@ -119,12 +119,15 @@ fn settings_round_trip_and_validation() {
         shadow_style: ShadowStyleSetting::NeutralHalo,
         pomodoro_focus_mins: 50,
         pomodoro_break_mins: 10,
+        personality_clinginess: 78,
+        personality_tsundere: 15,
+        personality_chattiness: 88,
     };
     assert_eq!(updated.effective_volume(), 0);
     save(&dirs, &updated).unwrap();
     assert_eq!(load(&dirs).unwrap(), updated);
 
-    // 旧版 settings.toml 缺少新字段时应兼容默认值（含番茄钟 25/5）。
+    // 旧版 settings.toml 缺少新字段时应兼容默认值（含番茄钟 25/5 与性格倾向 50/30/50）。
     std::fs::write(path(&dirs), "volume = 50\nmuted = false\n").unwrap();
     let legacy = load(&dirs).unwrap();
     assert_eq!(legacy.wander, WanderFrequency::Rare);
@@ -133,21 +136,30 @@ fn settings_round_trip_and_validation() {
     assert_eq!(legacy.gaze_mode, GazeMode::Action);
     assert_eq!(legacy.pomodoro_focus_mins, 25);
     assert_eq!(legacy.pomodoro_break_mins, 5);
+    assert_eq!(legacy.personality_clinginess, 50);
+    assert_eq!(legacy.personality_tsundere, 30);
+    assert_eq!(legacy.personality_chattiness, 50);
 
-    // 超界番茄钟时长在读盘与落盘时均安全钳制到 1..=180。
+    // 超界番茄钟时长与性格倾向数值在读盘与落盘时均安全钳制。
     std::fs::write(
         path(&dirs),
-        "pomodoro_focus_mins = 0\npomodoro_break_mins = 999\n",
+        "pomodoro_focus_mins = 0\npomodoro_break_mins = 999\npersonality_clinginess = 180\npersonality_tsundere = 250\npersonality_chattiness = 120\n",
     )
     .unwrap();
     let clamped = load(&dirs).unwrap();
     assert_eq!(clamped.pomodoro_focus_mins, 1);
     assert_eq!(clamped.pomodoro_break_mins, 180);
+    assert_eq!(clamped.personality_clinginess, 100);
+    assert_eq!(clamped.personality_tsundere, 100);
+    assert_eq!(clamped.personality_chattiness, 100);
     save(
         &dirs,
         &AppSettings {
             pomodoro_focus_mins: 300,
             pomodoro_break_mins: 0,
+            personality_clinginess: 140,
+            personality_tsundere: 105,
+            personality_chattiness: 200,
             ..AppSettings::default()
         },
     )
@@ -155,6 +167,9 @@ fn settings_round_trip_and_validation() {
     let reloaded = load(&dirs).unwrap();
     assert_eq!(reloaded.pomodoro_focus_mins, 180);
     assert_eq!(reloaded.pomodoro_break_mins, 1);
+    assert_eq!(reloaded.personality_clinginess, 100);
+    assert_eq!(reloaded.personality_tsundere, 100);
+    assert_eq!(reloaded.personality_chattiness, 100);
 
     // 非法 wander / gaze_mode 值应报错。
     std::fs::write(path(&dirs), "wander = \"fast\"\n").unwrap();

@@ -3,7 +3,7 @@
 use std::io;
 
 use whisker_core::{
-    event::{Event, PeekBoxCommand, TreatKind, YarnCommand},
+    event::{Event, PeekBoxCommand, TreatKind, WeatherKind, YarnCommand},
     gaze::CoverPhase,
     pomodoro::{PomodoroCommand, PomodoroPhase, PomodoroStatus},
     time::{MonoMs, local_parts},
@@ -13,7 +13,29 @@ use crate::settings::AppSettings;
 
 use super::{App, ContextAction, check_label};
 
-/// 追加番茄钟、今日回顾、逗猫激光红点、钻纸箱躲猫猫、丢毛线球、投喂零食、今日便签与「我的猫咪…」菜单项。
+/// 将微天气枚举映射为右键菜单展示标签。
+pub(in crate::runtime) const fn weather_label(kind: WeatherKind) -> &'static str {
+    match kind {
+        WeatherKind::Clear => "晴",
+        WeatherKind::Sunbeam => "晴光",
+        WeatherKind::Rain => "细雨",
+        WeatherKind::Snow => "飘雪",
+        WeatherKind::Leaves => "落叶",
+    }
+}
+
+/// 按 `Clear → Sunbeam → Rain → Snow → Leaves → Clear` 顺序循环切换微天气。
+pub(in crate::runtime) const fn next_weather(cur: WeatherKind) -> WeatherKind {
+    match cur {
+        WeatherKind::Clear => WeatherKind::Sunbeam,
+        WeatherKind::Sunbeam => WeatherKind::Rain,
+        WeatherKind::Rain => WeatherKind::Snow,
+        WeatherKind::Snow => WeatherKind::Leaves,
+        WeatherKind::Leaves => WeatherKind::Clear,
+    }
+}
+
+/// 追加番茄钟、今日回顾、逗猫激光红点、钻纸箱躲猫猫、丢毛线球、桌面微天气、投喂零食、今日便签与「我的猫咪…」菜单项。
 pub(super) fn append_companion_items(
     items: &mut Vec<(String, Option<ContextAction>)>,
     settings: &AppSettings,
@@ -21,6 +43,7 @@ pub(super) fn append_companion_items(
     laser_active: bool,
     peek_box_active: bool,
     yarn_active: bool,
+    weather: WeatherKind,
 ) {
     match pomodoro.phase {
         PomodoroPhase::Idle => {
@@ -69,6 +92,10 @@ pub(super) fn append_companion_items(
     items.push((
         check_label(yarn_active, "丢毛线球"),
         Some(ContextAction::ToggleYarnBall),
+    ));
+    items.push((
+        format!("桌面微天气：{}", weather_label(weather)),
+        Some(ContextAction::CycleWeather),
     ));
     items.push(("喂小鱼干".to_string(), Some(ContextAction::FeedFish)));
     items.push(("喂猫条".to_string(), Some(ContextAction::FeedTube)));
@@ -187,6 +214,19 @@ impl App {
                     }
                 } else {
                     "收起毛线球啦"
+                };
+                self.say_menu_note(msg.to_string(), now, 2800);
+            }
+            ContextAction::CycleWeather => {
+                let next = next_weather(self.world.weather_kind());
+                self.world.note_mono(now);
+                self.feed(vec![Event::Weather(next)])?;
+                let msg = match next {
+                    WeatherKind::Clear => "窗外放晴啦，收起桌面微天气",
+                    WeatherKind::Sunbeam => "窗边洒下一束暖阳晴光",
+                    WeatherKind::Rain => "窗外下起一阵安静的小细雨",
+                    WeatherKind::Snow => "桌面飘起轻柔的小雪花",
+                    WeatherKind::Leaves => "窗外飘过几片暖色落叶",
                 };
                 self.say_menu_note(msg.to_string(), now, 2800);
             }

@@ -24,6 +24,14 @@ pub struct PetProfileView {
     pub intimacy_stage: String,
     pub intimacy_note: String,
     pub today_summary: String,
+    /// 已解锁的成就徽章名称列表（由陪伴天数、亲密度、显式记忆与今日专注等真实数据派生）。
+    pub badges: Vec<String>,
+    /// 对话性格倾向：粘人度（0..=100）。
+    pub personality_clinginess: u8,
+    /// 对话性格倾向：傲娇度（0..=100）。
+    pub personality_tsundere: u8,
+    /// 对话性格倾向：话痨度（0..=100）。
+    pub personality_chattiness: u8,
     /// 当前已持久化的显式长期记忆列表（可读原文本）。
     pub memories: Vec<String>,
 }
@@ -34,6 +42,12 @@ pub struct PetProfilePatch {
     pub name: String,
     pub breed: Breed,
     pub age_months: f32,
+    /// 对话性格倾向：粘人度（0..=100）。
+    pub personality_clinginess: u8,
+    /// 对话性格倾向：傲娇度（0..=100）。
+    pub personality_tsundere: u8,
+    /// 对话性格倾向：话痨度（0..=100）。
+    pub personality_chattiness: u8,
     /// 本次在档案卡片中新增的显式长期记忆条目。
     pub add_memories: Vec<String>,
     /// 本次在档案卡片中移除的既有显式长期记忆原文。
@@ -162,6 +176,64 @@ pub fn parse_age_months(raw: &str) -> Result<f32, &'static str> {
     Ok((val * 10.0).round() / 10.0)
 }
 
+/// 解析并校验性格倾向数值输入（`0..=100` 整数）。
+pub fn parse_personality_trait(raw: &str, label: &str) -> Result<u8, String> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return Err(format!("请填写{label}（0-100）"));
+    }
+    let val: u16 = trimmed
+        .parse()
+        .map_err(|_| format!("{label}需填写 0 到 100 的整数"))?;
+    if val > 100 {
+        return Err(format!("{label}需在 0 到 100 之间"));
+    }
+    Ok(val as u8)
+}
+
+/// 按陪伴天数、当前愉悦度、显式记忆条数与今日专注记录派生已解锁的成就徽章列表。
+pub fn derive_achievement_badges(
+    companion_days: u32,
+    happiness: f32,
+    memory_count: usize,
+    has_today_focus: bool,
+) -> Vec<String> {
+    let mut badges = Vec::new();
+    if companion_days >= 1 {
+        badges.push("初遇同行".to_string());
+    }
+    if companion_days >= 7 {
+        badges.push("七日相伴".to_string());
+    }
+    if companion_days >= 30 {
+        badges.push("满月挚友".to_string());
+    }
+    if memory_count >= 3 {
+        badges.push("记忆收藏家".to_string());
+    }
+    if has_today_focus {
+        badges.push("专注搭子".to_string());
+    }
+    let happy = if happiness.is_finite() {
+        happiness
+    } else {
+        0.0
+    };
+    if happy >= 80.0 {
+        badges.push("心意相通".to_string());
+    }
+    badges
+}
+
+/// 将已解锁成就徽章列表格式化为单行摘要文案。
+pub fn format_badges_summary(badges: &[String]) -> String {
+    if badges.is_empty() {
+        "尚未解锁徽章，多陪陪我就能点亮哦".to_string()
+    } else {
+        format!("已解锁 {} 枚：{}", badges.len(), badges.join(" · "))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -219,6 +291,33 @@ mod tests {
     }
 
     #[test]
+    fn derives_achievement_badges_and_parses_personality_traits() {
+        let starter = derive_achievement_badges(1, 50.0, 0, false);
+        assert_eq!(starter, vec!["初遇同行"]);
+        assert!(format_badges_summary(&starter).contains("已解锁 1 枚"));
+        assert!(format_badges_summary(&[]).contains("尚未解锁"));
+
+        let veteran = derive_achievement_badges(35, 85.0, 4, true);
+        for expected in [
+            "初遇同行",
+            "七日相伴",
+            "满月挚友",
+            "记忆收藏家",
+            "专注搭子",
+            "心意相通",
+        ] {
+            assert!(veteran.iter().any(|b| b == expected), "{veteran:?}");
+        }
+
+        assert_eq!(parse_personality_trait(" 75 ", "粘人度"), Ok(75));
+        assert_eq!(parse_personality_trait("0", "傲娇度"), Ok(0));
+        assert_eq!(parse_personality_trait("100", "话痨度"), Ok(100));
+        assert!(parse_personality_trait("", "粘人度").is_err());
+        assert!(parse_personality_trait("101", "傲娇度").is_err());
+        assert!(parse_personality_trait("-1", "话痨度").is_err());
+    }
+
+    #[test]
     fn dialog_opener_override_round_trips() {
         let view = PetProfileView {
             name: "橘橘".into(),
@@ -232,6 +331,10 @@ mod tests {
             intimacy_stage: "渐渐亲近".into(),
             intimacy_note: "愿意主动凑过来蹭一蹭屏幕".into(),
             today_summary: "今天一起安静待了 45 分钟".into(),
+            badges: vec!["初遇同行".into(), "专注搭子".into()],
+            personality_clinginess: 65,
+            personality_tsundere: 25,
+            personality_chattiness: 70,
             memories: vec!["喜欢热拿铁".into()],
         };
         set_dialog_opener(Some(Arc::new(|v| {
@@ -239,6 +342,9 @@ mod tests {
                 name: format!("{}二号", v.name),
                 breed: Breed::Ragdoll,
                 age_months: 18.0,
+                personality_clinginess: 80,
+                personality_tsundere: 15,
+                personality_chattiness: 60,
                 add_memories: vec!["周末爱睡懒觉".into()],
                 remove_memories: v.memories.clone(),
             }))
@@ -251,6 +357,9 @@ mod tests {
         assert_eq!(res.name, "橘橘二号");
         assert_eq!(res.breed, Breed::Ragdoll);
         assert_eq!(res.age_months, 18.0);
+        assert_eq!(res.personality_clinginess, 80);
+        assert_eq!(res.personality_tsundere, 15);
+        assert_eq!(res.personality_chattiness, 60);
         assert_eq!(res.add_memories, vec!["周末爱睡懒觉"]);
         assert_eq!(res.remove_memories, vec!["喜欢热拿铁"]);
         assert!(try_open_with_override(&view).is_none());

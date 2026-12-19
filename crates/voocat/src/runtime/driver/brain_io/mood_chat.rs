@@ -14,7 +14,8 @@ use whisker_core::{
 
 use super::*;
 
-/// 情绪感知主动闲聊最短冷却时长（毫秒，45 分钟）。
+/// 情绪感知主动闲聊默认冷却时长（毫秒，45 分钟；供离线单测基线校验）。
+#[cfg(test)]
 pub(in crate::runtime) const MOOD_CHAT_COOLDOWN_MS: u64 = 45 * 60 * 1_000;
 /// 闲聊气泡默认展示时长（毫秒）。
 const MOOD_CHAT_BUBBLE_MS: u64 = 5_800;
@@ -44,13 +45,14 @@ impl App {
         if !self.mood_chat_allowed(now) {
             return None;
         }
+        let cooldown_ms = mood_chat_cooldown_ms(self.settings.personality_chattiness);
         {
             let map = mood_chat_last().lock().unwrap_or_else(|e| e.into_inner());
             if let Some(&prev) = map.get(&self.id) {
-                if now.0.saturating_sub(prev.0) < MOOD_CHAT_COOLDOWN_MS {
+                if now.0.saturating_sub(prev.0) < cooldown_ms {
                     return None;
                 }
-            } else if now.0 < MOOD_CHAT_COOLDOWN_MS {
+            } else if now.0 < cooldown_ms {
                 return None;
             }
         }
@@ -62,13 +64,23 @@ impl App {
         let mood = self.world.mood();
         let today_summary = self.today_review_headline(now);
         let top_memory = self.pick_highlight_memory();
-        let fallback = compose_offline_mood_chat(
+        let clinginess = self.settings.personality_clinginess;
+        let tsundere = self.settings.personality_tsundere;
+        let chattiness = self.settings.personality_chattiness;
+        let fallback = compose_offline_mood_chat_with_personality(
             affect,
             mood,
             local_hour,
             &today_summary,
             top_memory.as_deref(),
+            clinginess,
+            tsundere,
+            chattiness,
         );
+        let llm_fallback = match personality_tone_cue(clinginess, tsundere, chattiness) {
+            Some(cue) => format!("{fallback}（{cue}）"),
+            None => fallback.clone(),
+        };
 
         self.world.say_with_kind(
             fallback.clone(),
@@ -82,7 +94,7 @@ impl App {
                 local_time,
                 brain::Ask::React {
                     reason: Reason::Water,
-                    fallback: fallback.clone(),
+                    fallback: llm_fallback,
                     ms: MOOD_CHAT_BUBBLE_MS,
                 },
             )
@@ -135,13 +147,68 @@ impl App {
     }
 }
 
-/// 离线或未配置大模型时的优雅降级规则句：结合情绪、时段、今日专注与高权重记忆生成简短暖心话。
+/// 按话痨度（`0..=100`）实时调制主动闲聊冷却时长：默认 50 对应 45 分钟，越高越活跃（最短 25 分钟），越低越安静（最长 65 分钟）。
+pub(in crate::runtime) const fn mood_chat_cooldown_ms(chattiness: u8) -> u64 {
+    let clamped = if chattiness > 100 { 100 } else { chattiness } as u64;
+    let mins = 65 - (clamped * 40) / 100;
+    mins * 60 * 1_000
+}
+
+/// 按粘人度、傲娇度、话痨度生成给大模型的简短语气提示；三项均在中性区间时返回 `None`。
+pub(in crate::runtime) fn personality_tone_cue(
+    clinginess: u8,
+    tsundere: u8,
+    chattiness: u8,
+) -> Option<String> {
+    let mut cues: Vec<&'static str> = Vec::new();
+    if clinginess >= 70 {
+        cues.push("温柔粘人、喜欢撒娇亲近");
+    } else if clinginess <= 25 {
+        cues.push("保持独立克制、不刻意黏人");
+    }
+    if tsundere >= 65 {
+        cues.push("带点口是心非的傲娇感，嘴硬心软");
+    }
+    if chattiness >= 70 {
+        cues.push("活泼健谈、乐于多聊两句");
+    } else if chattiness <= 25 {
+        cues.push("言简意赅、惜字如金");
+    }
+    (!cues.is_empty()).then(|| format!("语气偏好：{}", cues.join("；")))
+}
+
+/// 离线或未配置大模型时的优雅降级规则句（默认中性性格参数，供离线单测调用）。
+#[cfg(test)]
 pub(in crate::runtime) fn compose_offline_mood_chat(
     affect: Affect,
     mood: f32,
     local_hour: u8,
     today_summary: &str,
     highlight_memory: Option<&str>,
+) -> String {
+    compose_offline_mood_chat_with_personality(
+        affect,
+        mood,
+        local_hour,
+        today_summary,
+        highlight_memory,
+        crate::settings::DEFAULT_PERSONALITY_CLINGINESS,
+        crate::settings::DEFAULT_PERSONALITY_TSUNDERE,
+        crate::settings::DEFAULT_PERSONALITY_CHATTINESS,
+    )
+}
+
+/// 结合三项性格倾向（粘人度 / 傲娇度 / 话痨度）的离线规则闲聊句生成。
+#[allow(clippy::too_many_arguments)]
+pub(in crate::runtime) fn compose_offline_mood_chat_with_personality(
+    affect: Affect,
+    mood: f32,
+    local_hour: u8,
+    today_summary: &str,
+    highlight_memory: Option<&str>,
+    clinginess: u8,
+    tsundere: u8,
+    chattiness: u8,
 ) -> String {
     let time_lead = match local_hour {
         5..=10 => "早上的光线暖洋洋的，",
@@ -154,6 +221,12 @@ pub(in crate::runtime) fn compose_offline_mood_chat(
         "刚刚有点炸毛，深呼吸顺顺毛就好啦。"
     } else if affect.fear >= 0.45 {
         "别太紧绷啦，我乖乖蹲在桌角陪着你。"
+    } else if tsundere >= 65 {
+        "哼，我才不是特意盯着你，只是顺便提醒你歇会儿。"
+    } else if clinginess >= 70 {
+        "好想蹭蹭你的手背，忙完记得摸摸我呀喵。"
+    } else if chattiness <= 20 {
+        "歇会儿，喝口温水。"
     } else if affect.joy >= 0.5 || mood >= 0.72 {
         "今天心情亮晶晶的，和你窝在一起真舒服喵。"
     } else if mood <= 0.35 {
@@ -161,14 +234,19 @@ pub(in crate::runtime) fn compose_offline_mood_chat(
     } else {
         "忙完这一小段记得喝口温水呀。"
     };
+    let tail = if chattiness >= 75 && tsundere < 65 {
+        "待会儿有空和我多聊两句嘛！"
+    } else {
+        ""
+    };
     if let Some(mem) = highlight_memory
         .map(str::trim)
         .filter(|s| !s.is_empty() && s.chars().count() <= 18)
     {
-        return format!("{time_lead}忽然想起「{mem}」，{mood_line}");
+        return format!("{time_lead}忽然想起「{mem}」，{mood_line}{tail}");
     }
     if today_summary.contains("工作") || today_summary.contains("专注") {
-        return format!("{time_lead}今天专注得好认真，{mood_line}");
+        return format!("{time_lead}今天专注得好认真，{mood_line}{tail}");
     }
-    format!("{time_lead}{mood_line}")
+    format!("{time_lead}{mood_line}{tail}")
 }

@@ -90,6 +90,10 @@ pub const fn shadow_style_to_render(
 /// 默认番茄钟专注与休息分钟数（经典 25/5 方案）。
 pub const DEFAULT_POMODORO_FOCUS_MINS: u16 = 25;
 pub const DEFAULT_POMODORO_BREAK_MINS: u16 = 5;
+/// 对话性格倾向默认值（粘人度 / 傲娇度 / 话痨度，范围 0..=100）。
+pub const DEFAULT_PERSONALITY_CLINGINESS: u8 = 50;
+pub const DEFAULT_PERSONALITY_TSUNDERE: u8 = 30;
+pub const DEFAULT_PERSONALITY_CHATTINESS: u8 = 50;
 
 const fn default_pomodoro_focus_mins() -> u16 {
     DEFAULT_POMODORO_FOCUS_MINS
@@ -97,6 +101,23 @@ const fn default_pomodoro_focus_mins() -> u16 {
 
 const fn default_pomodoro_break_mins() -> u16 {
     DEFAULT_POMODORO_BREAK_MINS
+}
+
+const fn default_personality_clinginess() -> u8 {
+    DEFAULT_PERSONALITY_CLINGINESS
+}
+
+const fn default_personality_tsundere() -> u8 {
+    DEFAULT_PERSONALITY_TSUNDERE
+}
+
+const fn default_personality_chattiness() -> u8 {
+    DEFAULT_PERSONALITY_CHATTINESS
+}
+
+/// 将性格倾向数值安全钳制到 `0..=100`。
+pub const fn clamp_personality_trait(val: u8) -> u8 {
+    if val > 100 { 100 } else { val }
 }
 
 /// 将番茄钟分钟数安全钳制到核心允许范围（`1..=180`）。
@@ -137,6 +158,15 @@ pub struct AppSettings {
     /// 番茄钟休息时长（分钟，默认 5，读盘/落盘均钳制在 1..=180）。
     #[serde(default = "default_pomodoro_break_mins")]
     pub pomodoro_break_mins: u16,
+    /// 对话性格倾向：粘人度（0..=100，默认 50）。
+    #[serde(default = "default_personality_clinginess")]
+    pub personality_clinginess: u8,
+    /// 对话性格倾向：傲娇度（0..=100，默认 30）。
+    #[serde(default = "default_personality_tsundere")]
+    pub personality_tsundere: u8,
+    /// 对话性格倾向：话痨度（0..=100，默认 50）。
+    #[serde(default = "default_personality_chattiness")]
+    pub personality_chattiness: u8,
 }
 
 impl Default for AppSettings {
@@ -151,6 +181,9 @@ impl Default for AppSettings {
             shadow_style: ShadowStyleSetting::default(),
             pomodoro_focus_mins: DEFAULT_POMODORO_FOCUS_MINS,
             pomodoro_break_mins: DEFAULT_POMODORO_BREAK_MINS,
+            personality_clinginess: DEFAULT_PERSONALITY_CLINGINESS,
+            personality_tsundere: DEFAULT_PERSONALITY_TSUNDERE,
+            personality_chattiness: DEFAULT_PERSONALITY_CHATTINESS,
         }
     }
 }
@@ -201,6 +234,9 @@ pub fn load(dirs: &AppDirs) -> io::Result<AppSettings> {
     }
     parsed.pomodoro_focus_mins = clamp_pomodoro_minutes(parsed.pomodoro_focus_mins);
     parsed.pomodoro_break_mins = clamp_pomodoro_minutes(parsed.pomodoro_break_mins);
+    parsed.personality_clinginess = clamp_personality_trait(parsed.personality_clinginess);
+    parsed.personality_tsundere = clamp_personality_trait(parsed.personality_tsundere);
+    parsed.personality_chattiness = clamp_personality_trait(parsed.personality_chattiness);
     Ok(parsed)
 }
 
@@ -257,6 +293,9 @@ pub fn save(dirs: &AppDirs, settings: &AppSettings) -> io::Result<()> {
     let mut normalized = settings.clone();
     normalized.pomodoro_focus_mins = clamp_pomodoro_minutes(normalized.pomodoro_focus_mins);
     normalized.pomodoro_break_mins = clamp_pomodoro_minutes(normalized.pomodoro_break_mins);
+    normalized.personality_clinginess = clamp_personality_trait(normalized.personality_clinginess);
+    normalized.personality_tsundere = clamp_personality_trait(normalized.personality_tsundere);
+    normalized.personality_chattiness = clamp_personality_trait(normalized.personality_chattiness);
     let body = toml::to_string_pretty(&normalized)
         .map_err(|e| io::Error::other(format!("序列化 settings.toml 失败：{e}")))?;
     atomic_write(&path, body.as_bytes())

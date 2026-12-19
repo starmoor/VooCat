@@ -1,14 +1,16 @@
-//! 「我的猫咪」原生 Win32 档案与成长卡片弹窗：macOS 15 分组卡片风格，支持编辑猫名/品种/月龄、管理显式记忆、Per-Monitor DPI 与深浅主题热切。
-//! 子模块导航：分组卡片几何布局与控件填充 `layout`；显式记忆卡片与编辑器 `memory`。
+//! 「我的猫咪」原生 Win32 档案与成长卡片弹窗：macOS 15 分组卡片风格，支持编辑猫名/品种/月龄、调整性格倾向、管理显式记忆、Per-Monitor DPI 与深浅主题热切。
+//! 子模块导航：分组卡片几何布局与控件填充 `layout`；显式记忆卡片与编辑器 `memory`；对话性格倾向卡片 `personality`。
 
 mod layout;
 mod memory;
+mod personality;
 
 use std::{cell::RefCell, io};
 
 use whisker_core::stats::BREEDS;
 use whisker_platform::pet_profile::{
     PetProfilePatch, PetProfileView, format_age_with_stage, parse_age_months,
+    parse_personality_trait,
 };
 use whisker_render::ui::PanelSurface;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
@@ -38,10 +40,10 @@ use crate::{
 };
 
 use layout::{
-    CARDS, CLIENT_H, CLIENT_W, DIVIDERS, FontHandles, ID_AGE_EDIT, ID_BREED_COMBO, ID_HINT_LABEL,
-    ID_MEM_ADD, ID_MEM_COUNT, ID_MEM_DEL, ID_MEM_INPUT, ID_MEM_LIST, ID_NAME_EDIT, ID_STAGE_LABEL,
-    INPUT_FRAMES, LB_ADDSTRING, LB_DELETESTRING, LB_GETCURSEL, LB_SETCURSEL, apply_layout,
-    format_memory_count, populate_controls,
+    CARDS, CLIENT_H, CLIENT_W, DIVIDERS, FontHandles, ID_AGE_EDIT, ID_BREED_COMBO, ID_EDIT_CHAT,
+    ID_EDIT_CLING, ID_EDIT_TSUN, ID_HINT_LABEL, ID_MEM_ADD, ID_MEM_COUNT, ID_MEM_DEL, ID_MEM_INPUT,
+    ID_MEM_LIST, ID_NAME_EDIT, ID_STAGE_LABEL, INPUT_FRAMES, LB_ADDSTRING, LB_DELETESTRING,
+    LB_GETCURSEL, LB_SETCURSEL, apply_layout, format_memory_count, populate_controls,
 };
 
 const DIALOG_CLASS: &str = "VooCatPetProfileDialog";
@@ -94,23 +96,33 @@ fn with_active<R>(f: impl FnOnce(&mut ProfileDialogState) -> R) -> Option<R> {
 }
 
 /// 校验并构造「我的猫咪」档案保存补丁（纯逻辑，供弹窗与离线单测共用）。
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn validate_profile_patch(
     raw_name: &str,
     breed_idx: usize,
     raw_age: &str,
+    raw_clinginess: &str,
+    raw_tsundere: &str,
+    raw_chattiness: &str,
     add_memories: Vec<String>,
     remove_memories: Vec<String>,
-) -> Result<PetProfilePatch, &'static str> {
+) -> Result<PetProfilePatch, String> {
     let name = raw_name.trim();
     if name.is_empty() {
-        return Err("请填写猫咪名字");
+        return Err("请填写猫咪名字".to_string());
     }
-    let age_months = parse_age_months(raw_age)?;
+    let age_months = parse_age_months(raw_age).map_err(str::to_string)?;
+    let personality_clinginess = parse_personality_trait(raw_clinginess, "粘人度")?;
+    let personality_tsundere = parse_personality_trait(raw_tsundere, "傲娇度")?;
+    let personality_chattiness = parse_personality_trait(raw_chattiness, "话痨度")?;
     let breed = BREEDS.get(breed_idx).copied().unwrap_or(BREEDS[0]);
     Ok(PetProfilePatch {
         name: name.to_string(),
         breed,
         age_months,
+        personality_clinginess,
+        personality_tsundere,
+        personality_chattiness,
         add_memories,
         remove_memories,
     })
@@ -332,11 +344,29 @@ unsafe fn handle_save(hwnd: HWND) {
             .unwrap_or(0)
             .max(0) as usize
     };
+    let raw_cling = unsafe {
+        GetDlgItem(Some(hwnd), ID_EDIT_CLING)
+            .map(|h| crate::window_text(h))
+            .unwrap_or_default()
+    };
+    let raw_tsun = unsafe {
+        GetDlgItem(Some(hwnd), ID_EDIT_TSUN)
+            .map(|h| crate::window_text(h))
+            .unwrap_or_default()
+    };
+    let raw_chat = unsafe {
+        GetDlgItem(Some(hwnd), ID_EDIT_CHAT)
+            .map(|h| crate::window_text(h))
+            .unwrap_or_default()
+    };
     let (add_memories, remove_memories) = with_active(|s| s.memories.edits()).unwrap_or_default();
     match validate_profile_patch(
         &raw_name,
         breed_idx,
         &raw_age,
+        &raw_cling,
+        &raw_tsun,
+        &raw_chat,
         add_memories,
         remove_memories,
     ) {
@@ -347,7 +377,7 @@ unsafe fn handle_save(hwnd: HWND) {
             });
         }
         Err(err) => unsafe {
-            set_hint(hwnd, err, true);
+            set_hint(hwnd, &err, true);
         },
     }
 }
@@ -473,8 +503,15 @@ unsafe extern "system" fn wnd_proc(
             if id == ID_AGE_EDIT && code == EN_CHANGE {
                 unsafe { refresh_stage_preview(hwnd) };
             }
-            let focus_changed = (matches!(id, ID_NAME_EDIT | ID_AGE_EDIT | ID_MEM_INPUT)
-                && matches!(code, EN_SETFOCUS | EN_KILLFOCUS))
+            let focus_changed = (matches!(
+                id,
+                ID_NAME_EDIT
+                    | ID_AGE_EDIT
+                    | ID_EDIT_CLING
+                    | ID_EDIT_TSUN
+                    | ID_EDIT_CHAT
+                    | ID_MEM_INPUT
+            ) && matches!(code, EN_SETFOCUS | EN_KILLFOCUS))
                 || (id == ID_MEM_LIST && matches!(code, LBN_SETFOCUS | LBN_KILLFOCUS));
             if focus_changed {
                 let gained = matches!(code, EN_SETFOCUS | LBN_SETFOCUS);
@@ -520,6 +557,9 @@ mod tests {
             "  小橘  ",
             5,
             "18",
+            "70",
+            "20",
+            "85",
             vec!["喜欢晒太阳".into()],
             vec!["旧习惯".into()],
         )
@@ -527,11 +567,22 @@ mod tests {
         assert_eq!(patch.name, "小橘");
         assert_eq!(patch.breed, Breed::Ragdoll);
         assert_eq!(patch.age_months, 18.0);
+        assert_eq!(patch.personality_clinginess, 70);
+        assert_eq!(patch.personality_tsundere, 20);
+        assert_eq!(patch.personality_chattiness, 85);
         assert_eq!(patch.add_memories, vec!["喜欢晒太阳"]);
         assert_eq!(patch.remove_memories, vec!["旧习惯"]);
 
-        assert!(validate_profile_patch("   ", 0, "12", vec![], vec![]).is_err());
-        assert!(validate_profile_patch("小橘", 0, "0", vec![], vec![]).is_err());
-        assert!(validate_profile_patch("小橘", 0, "abc", vec![], vec![]).is_err());
+        assert!(validate_profile_patch("   ", 0, "12", "50", "30", "50", vec![], vec![]).is_err());
+        assert!(validate_profile_patch("小橘", 0, "0", "50", "30", "50", vec![], vec![]).is_err());
+        assert!(
+            validate_profile_patch("小橘", 0, "abc", "50", "30", "50", vec![], vec![]).is_err()
+        );
+        assert!(
+            validate_profile_patch("小橘", 0, "12", "101", "30", "50", vec![], vec![]).is_err()
+        );
+        assert!(
+            validate_profile_patch("小橘", 0, "12", "50", "abc", "50", vec![], vec![]).is_err()
+        );
     }
 }

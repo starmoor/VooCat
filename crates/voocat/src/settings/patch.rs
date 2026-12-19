@@ -74,6 +74,9 @@ pub(super) fn apply_patch_with_env(
             shadow_style: patch.shadow_style,
             pomodoro_focus_mins: super::clamp_pomodoro_minutes(patch.pomodoro_focus_mins),
             pomodoro_break_mins: super::clamp_pomodoro_minutes(patch.pomodoro_break_mins),
+            personality_clinginess: existing.personality_clinginess,
+            personality_tsundere: existing.personality_tsundere,
+            personality_chattiness: existing.personality_chattiness,
         },
         ..Default::default()
     };
