@@ -37,6 +37,8 @@ const PROPS: &[&str] = &[
     "ambient-night-moon",
     "ambient-morning-glow",
     "yarn-roll",
+    "yarn-roll-bounce",
+    "social-cuddle",
 ];
 
 /// 把一个道具在一段动作里的样子并排画出来，用来在 Mac 上看效果。
@@ -44,6 +46,9 @@ const PROPS: &[&str] = &[
 pub(super) fn render_prop(opts: &Opts, prop: &str, scale: f32) -> io::Result<Frame> {
     if prop == "onboard-nameplate" {
         return render_onboard_nameplate(opts, scale);
+    }
+    if prop == "social-cuddle" {
+        return render_social_cuddle(opts, scale);
     }
     let times: Vec<f32> = match opts.get("t") {
         Some(t) => vec![parse_unit(t, "--t")?],
@@ -132,6 +137,16 @@ pub(super) fn render_prop(opts: &Opts, prop: &str, scale: f32) -> io::Result<Fra
                         .with_bounce(squash, lift);
                 draw_rolling_yarn_ball(&mut cv, &look, style, (ox, 0.0));
             }
+            "yarn-roll-bounce" => {
+                let p = t.clamp(0.0, 1.0);
+                let cx = 96.0 + 28.0 * p;
+                let squash = (0.72 - (p - 0.35).abs() * 1.2).clamp(0.25, 0.78);
+                let style =
+                    RollingYarnStyle::new((cx, 128.0), 1.4 + p * std::f32::consts::TAU * 2.2)
+                        .with_velocity(0.95)
+                        .with_bounce(squash, 0.0);
+                draw_rolling_yarn_ball(&mut cv, &look, style, (ox, 0.0));
+            }
             other => {
                 return Err(bad_input(format!(
                     "未知道具 {other}，可用：{}",
@@ -192,6 +207,53 @@ fn render_onboard_nameplate(opts: &Opts, scale: f32) -> io::Result<Frame> {
         call: None,
     };
     let sc = scene::render_with_onboard(&pose, &look, None, Some(&onboard), font.as_ref(), scale)?;
+    Ok(sc.frame)
+}
+
+/// 渲染多猫贴贴打盹微表情与柔和暖心氛围粒子整窗预览（192×288）。
+fn render_social_cuddle(opts: &Opts, scale: f32) -> io::Result<Frame> {
+    use whisker_core::{
+        pose::{BodyMode, Collar, Emotion},
+        rig::RigPose,
+    };
+    let phase = match opts.get("t") {
+        Some(t) => parse_unit(t, "--t")?,
+        None => 0.40,
+    };
+    let look = parse_breed_look(opts)?;
+    let pose = Pose {
+        mode: BodyMode::Lie,
+        emotion: Emotion::Happy,
+        eye_open: 0.14,
+        head_dx: -4.0,
+        head_dy: 2.0,
+        head_tilt: -6.5,
+        ear_l: -6.0,
+        ear_r: -4.0,
+        tail_lift: -4.0,
+        tail_wag: 14.0,
+        collar: Collar::FishTag,
+        ..Pose::default()
+    };
+    let rig = RigPose::from_pose(&pose);
+    let mut ambient_style =
+        AmbientFxStyle::new(AmbientKind::HappyHearts, phase).with_anchor((138.0, 32.0));
+    ambient_style.intensity = 0.88;
+    let sc = scene::render_rig_with_overlays(
+        &rig,
+        &look,
+        None,
+        None,
+        None,
+        scale,
+        &[],
+        scene::ShadowStyle::Dark,
+        None,
+        None,
+        Some(scene::AmbientOverlay {
+            style: ambient_style,
+        }),
+    )?;
     Ok(sc.frame)
 }
 

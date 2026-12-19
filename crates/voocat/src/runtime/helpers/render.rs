@@ -79,7 +79,7 @@ pub(in crate::runtime) fn render_rig_scene(
         });
     let laser_vis = app.world.laser_visual_state();
     let laser = laser_overlay_from_world(&laser_vis, app.world.pos, app.scale);
-    let ambient = ambient_overlay_from_world(&app.world, onboard.is_some(), laser.is_some(), now.0);
+    let ambient = ambient_overlay_from_world(&app.world, now);
     scene::render_rig_with_overlays(
         rig,
         &app.look,
@@ -95,90 +95,40 @@ pub(in crate::runtime) fn render_rig_scene(
     )
 }
 
-/// 实机氛围情绪粒子门控输入（便于离线单测完整覆盖各类静默条件与安全区边界）。
-#[derive(Debug, Clone, Copy)]
-struct AmbientGateInput {
-    behavior: whisker_core::behavior::Behavior,
-    joy: f32,
-    onboarding: bool,
-    departing: bool,
-    privacy_cover: bool,
-    do_not_disturb: bool,
-    laser_active: bool,
-    peek_box_active: bool,
-    now_ms: u64,
-}
-
-/// 按当前世界状态与静默门控决定是否叠加氛围情绪粒子（开箱/离场/隐私遮罩/免打扰/激光/躲猫猫时静默关闭）。
+/// 直接消费内核 `World::ambient_mood_state(now)`，将全天候 4 种氛围状态映射为场景安全区粒子叠加参数。
 fn ambient_overlay_from_world(
     world: &whisker_core::world::World,
-    onboarding: bool,
-    laser_active: bool,
-    now_ms: u64,
+    now: MonoMs,
 ) -> Option<scene::AmbientOverlay> {
-    select_ambient_overlay(AmbientGateInput {
-        behavior: world.behavior(),
-        joy: world.affect().sanitized().joy,
-        onboarding,
-        departing: world.is_departing(),
-        privacy_cover: world.cover_phase() != whisker_core::gaze::CoverPhase::Off,
-        do_not_disturb: world.do_not_disturb(),
-        laser_active: laser_active || world.laser_visual_state().active,
-        peek_box_active: world.peek_box_active(),
-        now_ms,
-    })
+    world
+        .ambient_mood_state(now)
+        .and_then(ambient_overlay_from_state)
 }
 
-fn select_ambient_overlay(input: AmbientGateInput) -> Option<scene::AmbientOverlay> {
-    use whisker_core::behavior::Behavior;
+/// 将内核只读 `AmbientMoodState` 换算为渲染层 `AmbientOverlay`（含全量有限值守卫与安全区锚点）。
+fn ambient_overlay_from_state(
+    state: whisker_core::world::AmbientMoodState,
+) -> Option<scene::AmbientOverlay> {
+    use whisker_core::world::AmbientMoodKind;
     use whisker_render::cat::{AmbientFxStyle, AmbientKind};
 
-    if input.onboarding
-        || input.departing
-        || input.privacy_cover
-        || input.do_not_disturb
-        || input.laser_active
-        || input.peek_box_active
-    {
+    if !state.intensity.is_finite() || !state.phase_sec.is_finite() {
         return None;
     }
-
-    let joy = if input.joy.is_finite() {
-        input.joy.clamp(0.0, 1.0)
-    } else {
-        0.0
+    let intensity = state.intensity.clamp(0.0, 1.0);
+    if intensity <= 0.005 {
+        return None;
+    }
+    let (kind, period_sec, anchor) = match state.kind {
+        AmbientMoodKind::SleepZzz => (AmbientKind::SleepZzz, 3.6, (148.0, 46.0)),
+        AmbientMoodKind::HappyHearts => (AmbientKind::HappyHearts, 2.6, (148.0, 42.0)),
+        AmbientMoodKind::NightMoon => (AmbientKind::NightMoon, 5.2, (150.0, 38.0)),
+        AmbientMoodKind::MorningGlow => (AmbientKind::MorningGlow, 4.4, (146.0, 44.0)),
     };
-
-    if input.behavior == Behavior::Sleep {
-        let phase = (input.now_ms % 3600) as f32 / 3600.0;
-        let mut style =
-            AmbientFxStyle::new(AmbientKind::SleepZzz, phase).with_anchor((148.0, 46.0));
-        style.intensity = 0.85;
-        return Some(scene::AmbientOverlay { style });
-    }
-
-    let happy_play = matches!(
-        input.behavior,
-        Behavior::Knead | Behavior::Nuzzle | Behavior::Greet
-    ) || (joy >= 0.45
-        && matches!(
-            input.behavior,
-            Behavior::Idle
-                | Behavior::Watch
-                | Behavior::ChaseCursor
-                | Behavior::Pounce
-                | Behavior::Stretch
-        ));
-
-    if happy_play {
-        let phase = (input.now_ms % 2600) as f32 / 2600.0;
-        let mut style =
-            AmbientFxStyle::new(AmbientKind::HappyHearts, phase).with_anchor((148.0, 42.0));
-        style.intensity = (0.68 + 0.28 * joy).clamp(0.68, 0.96);
-        return Some(scene::AmbientOverlay { style });
-    }
-
-    None
+    let phase = (state.phase_sec / period_sec).rem_euclid(1.0);
+    let mut style = AmbientFxStyle::new(kind, phase).with_anchor(anchor);
+    style.intensity = intensity;
+    Some(scene::AmbientOverlay { style })
 }
 
 /// 将 `World::laser_visual_state()` 的屏幕逻辑坐标换算为 `192×288` 整窗逻辑画布叠加参数。
@@ -392,84 +342,66 @@ mod tests {
     }
 
     #[test]
-    fn ambient_overlay_respects_silent_gates_and_safe_zone() {
-        use whisker_core::behavior::Behavior;
+    fn ambient_overlay_maps_all_four_core_kinds_and_guards_invalid_states() {
+        use whisker_core::world::{AmbientMoodKind, AmbientMoodState};
         use whisker_render::cat::AmbientKind;
 
-        let base = AmbientGateInput {
-            behavior: Behavior::Sleep,
-            joy: 0.0,
-            onboarding: false,
-            departing: false,
-            privacy_cover: false,
-            do_not_disturb: false,
-            laser_active: false,
-            peek_box_active: false,
-            now_ms: 900,
-        };
-
-        // 睡眠态映射 SleepZzz，锚点位于猫画布安全区（y >= 24，绝不侵入气泡区）
-        let sleep = select_ambient_overlay(base).unwrap();
-        assert_eq!(sleep.style.kind, AmbientKind::SleepZzz);
-        assert!(sleep.style.anchor.1 >= 24.0 && sleep.style.anchor.0 <= 164.0);
-
-        // 踩奶与高喜悦玩耍映射 HappyHearts
-        let knead = select_ambient_overlay(AmbientGateInput {
-            behavior: Behavior::Knead,
-            joy: 0.2,
-            ..base
-        })
-        .unwrap();
-        assert_eq!(knead.style.kind, AmbientKind::HappyHearts);
-        assert!(knead.style.anchor.1 >= 24.0);
-
-        let joyful_play = select_ambient_overlay(AmbientGateInput {
-            behavior: Behavior::Idle,
-            joy: 0.72,
-            ..base
-        })
-        .unwrap();
-        assert_eq!(joyful_play.style.kind, AmbientKind::HappyHearts);
-
-        // 普通低喜悦待机静默关闭
-        assert!(
-            select_ambient_overlay(AmbientGateInput {
-                behavior: Behavior::Idle,
-                joy: 0.1,
-                ..base
-            })
-            .is_none()
-        );
-
-        // 6 类静默门控（开箱/离场/隐私遮罩/免打扰/激光/躲猫猫）均强制关闭
-        let silenced = [
-            AmbientGateInput {
-                onboarding: true,
-                ..base
-            },
-            AmbientGateInput {
-                departing: true,
-                ..base
-            },
-            AmbientGateInput {
-                privacy_cover: true,
-                ..base
-            },
-            AmbientGateInput {
-                do_not_disturb: true,
-                ..base
-            },
-            AmbientGateInput {
-                laser_active: true,
-                ..base
-            },
-            AmbientGateInput {
-                peek_box_active: true,
-                ..base
-            },
+        let cases = [
+            (AmbientMoodKind::SleepZzz, AmbientKind::SleepZzz, 0.85),
+            (AmbientMoodKind::HappyHearts, AmbientKind::HappyHearts, 0.90),
+            (AmbientMoodKind::NightMoon, AmbientKind::NightMoon, 0.42),
+            (AmbientMoodKind::MorningGlow, AmbientKind::MorningGlow, 0.50),
         ];
-        for case in silenced {
-            assert!(select_ambient_overlay(case).is_none());
+        for (core_kind, render_kind, intensity) in cases {
+            let ov = ambient_overlay_from_state(AmbientMoodState {
+                kind: core_kind,
+                intensity,
+                phase_sec: 1.8,
+            })
+            .unwrap();
+            assert_eq!(ov.style.kind, render_kind);
+            assert!((ov.style.intensity - intensity).abs() < 1e-5);
+            assert!((0.0..1.0).contains(&ov.style.phase));
+            assert!(
+                ov.style.anchor.1 >= 24.0 && ov.style.anchor.0 <= 164.0,
+                "锚点必须留在猫画布安全区内"
+            );
         }
+
+        // 非有限值或零强度应安全静默
+        for bad in [
+            AmbientMoodState {
+                kind: AmbientMoodKind::NightMoon,
+                intensity: f32::NAN,
+                phase_sec: 1.0,
+            },
+            AmbientMoodState {
+                kind: AmbientMoodKind::MorningGlow,
+                intensity: 0.0,
+                phase_sec: 1.0,
+            },
+            AmbientMoodState {
+                kind: AmbientMoodKind::SleepZzz,
+                intensity: 0.8,
+                phase_sec: f32::INFINITY,
+            },
+        ] {
+            assert!(ambient_overlay_from_state(bad).is_none());
+        }
+
+        // 与真实 World 联调：高喜悦触发 HappyHearts，开启勿扰后严格静默关闭
+        let mut world = whisker_core::world::World::new(
+            Point::new(0, 0),
+            Point::new(192, 288),
+            Rect::new(0, 0, 1280, 800),
+            7,
+        );
+        world.apply_affect_impulse(whisker_core::affect::AffectChannel::Joy, 0.8);
+        let happy = ambient_overlay_from_world(&world, MonoMs(1_500)).unwrap();
+        assert_eq!(happy.style.kind, AmbientKind::HappyHearts);
+        assert!(happy.style.anchor.1 >= 24.0);
+
+        world.set_do_not_disturb(true);
+        assert!(ambient_overlay_from_world(&world, MonoMs(1_600)).is_none());
     }
 }

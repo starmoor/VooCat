@@ -182,3 +182,70 @@ fn onboard_props_render_distinct_frames_for_package_tag_and_call() {
     .unwrap();
     assert_ne!(call.frame.rgba, plain.frame.rgba);
 }
+
+#[test]
+fn yarn_overlay_renders_in_safe_zone_and_guards_offscreen_or_nan() {
+    let rig = RigPose::from_pose(&Pose::default());
+    let look = Look::orange();
+    let plain = render_rig_with_scene_overlays(
+        &rig,
+        &look,
+        None,
+        None,
+        None,
+        1.0,
+        &[],
+        ShadowStyle::Dark,
+        None,
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+
+    // 有效前景滚动毛线球应产生可见叠加像素，且不侵入上方气泡区
+    let with_yarn = render_rig_with_scene_overlays(
+        &rig,
+        &look,
+        None,
+        None,
+        None,
+        1.0,
+        &[],
+        ShadowStyle::Dark,
+        None,
+        None,
+        None,
+        Some(YarnOverlay {
+            style: stage_prop::RollingYarnStyle::new((142.0, CAT_TOP + 136.0), 1.2)
+                .with_velocity(0.75)
+                .with_bounce(0.4, 0.0),
+        }),
+    )
+    .unwrap();
+    assert_ne!(with_yarn.frame.rgba, plain.frame.rgba);
+
+    // 越界（上方气泡区）或 NaN 坐标应被安全跳过，与默认路径零差异
+    for invalid in [
+        stage_prop::RollingYarnStyle::new((96.0, 12.0), 0.5),
+        stage_prop::RollingYarnStyle::new((f32::NAN, CAT_TOP + 130.0), 0.5),
+        stage_prop::RollingYarnStyle::new((999.0, CAT_TOP + 130.0), 0.5),
+    ] {
+        let guarded = render_rig_with_scene_overlays(
+            &rig,
+            &look,
+            None,
+            None,
+            None,
+            1.0,
+            &[],
+            ShadowStyle::Dark,
+            None,
+            None,
+            None,
+            Some(YarnOverlay { style: invalid }),
+        )
+        .unwrap();
+        assert_eq!(guarded.frame.rgba, plain.frame.rgba);
+    }
+}
