@@ -1,0 +1,132 @@
+//! 设置面板变更补丁应用：汇总设置、大模型配置、开机自启、数据目录指针与提醒增删结果。
+
+use std::{io, path::Path};
+
+use whisker_core::paths::{AppDirs, current_exe_dir};
+use whisker_platform::{platform::Platform, settings::SettingsPatch};
+
+use super::{AppSettings, load, path, save, view};
+
+/// 设置面板变更应用后的汇总结果。
+#[derive(Debug, Default)]
+pub struct ApplyOutcome {
+    pub settings: AppSettings,
+    pub llm_changed: bool,
+    pub reminders_changed: bool,
+    pub data_dir_saved: bool,
+    pub warnings: Vec<String>,
+}
+
+/// 把设置面板返回的变更集落盘，返回需要运行时热重载或执行的后续信号。
+/// 单项失败记进 warnings，不阻止其余已确认项生效。
+pub fn apply_patch(
+    dirs: &AppDirs,
+    platform: &dyn Platform,
+    current: &AppSettings,
+    patch: &SettingsPatch,
+) -> ApplyOutcome {
+    let env_override = patch.data_dir.is_some() && AppDirs::is_env_override();
+    let exe_dir = (patch.data_dir.is_some() && !env_override)
+        .then(current_exe_dir)
+        .flatten();
+    apply_patch_with_env(
+        dirs,
+        platform,
+        current,
+        patch,
+        exe_dir.as_deref(),
+        env_override,
+    )
+}
+
+pub(super) fn apply_patch_with_env(
+    dirs: &AppDirs,
+    platform: &dyn Platform,
+    current: &AppSettings,
+    patch: &SettingsPatch,
+    exe_dir: Option<&Path>,
+    env_override: bool,
+) -> ApplyOutcome {
+    let mut load_warning = None;
+    let existing = match load(dirs) {
+        Ok(s) => s,
+        Err(e) => {
+            let kept = if e.kind() == io::ErrorKind::InvalidData {
+                let msg = crate::crash::quarantine_broken(&path(dirs));
+                format!("；{msg}")
+            } else {
+                String::new()
+            };
+            load_warning = Some(format!(
+                "读取既有设置失败，窗顶地形沿用当前内存值：{e}{kept}"
+            ));
+            current.clone()
+        }
+    };
+    let mut outcome = ApplyOutcome {
+        settings: AppSettings {
+            volume: patch.volume.min(100),
+            muted: patch.muted,
+            wander: patch.wander,
+            window_terrain: existing.window_terrain,
+            do_not_disturb: patch.do_not_disturb,
+            gaze_mode: existing.gaze_mode,
+            shadow_style: patch.shadow_style,
+        },
+        ..Default::default()
+    };
+    if let Some(w) = load_warning {
+        outcome.warnings.push(w);
+    }
+
+    if let Err(e) = save(dirs, &outcome.settings) {
+        outcome.warnings.push(format!("保存应用设置失败：{e}"));
+    }
+
+    let llm_cfg = crate::llm_config::LlmConfig {
+        enabled: Some(patch.llm_enabled),
+        provider: patch.llm_provider.clone(),
+        model: (!patch.llm_model.trim().is_empty()).then(|| patch.llm_model.trim().to_string()),
+        api_key: patch.llm_api_key.clone(),
+        base_url: (!patch.llm_base_url.trim().is_empty())
+            .then(|| patch.llm_base_url.trim().to_string()),
+    };
+    match crate::llm_config::save(dirs, &llm_cfg, true) {
+        Ok(()) => outcome.llm_changed = true,
+        Err(e) => outcome.warnings.push(format!("保存大模型配置失败：{e}")),
+    }
+
+    if let Err(e) = platform.set_autostart(patch.autostart) {
+        outcome.warnings.push(format!("更新开机自启失败：{e}"));
+    }
+
+    if let Some(raw_dir) = patch.data_dir.as_deref() {
+        if env_override {
+            outcome
+                .warnings
+                .push("当前受环境变量 VOOCAT_HOME 覆盖，未保存自定义数据目录".to_string());
+        } else if let Some(exe) = exe_dir {
+            match crate::data_dir::save_pointer(exe, raw_dir) {
+                Ok(_) => outcome.data_dir_saved = true,
+                Err(e) => outcome.warnings.push(format!("保存数据目录设置失败：{e}")),
+            }
+        } else {
+            outcome
+                .warnings
+                .push("无法定位程序所在目录，未保存自定义数据目录".to_string());
+        }
+    }
+
+    if !patch.add_reminders.is_empty()
+        || !patch.remove_reminder_ids.is_empty()
+        || !patch.set_reminder_enabled.is_empty()
+        || patch.prune_done_reminders
+    {
+        match view::apply_reminders_patch(dirs, patch) {
+            Ok(()) => outcome.reminders_changed = true,
+            Err(w) => outcome.warnings.push(w),
+        }
+    }
+
+    outcome
+}
