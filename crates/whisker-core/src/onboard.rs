@@ -1,6 +1,6 @@
 //! 首次开箱五幕状态机：纯内核逻辑，无 OS 依赖，按单调时钟确定性推进。
 //! 规格见 `docs/ONBOARDING.md`。
-//! 子模块导航：公开类型 `types`、落点布局 `layout`、包裹开箱 `package`、惊逃追逐 `flee`、铭牌输入 `nameplate`、外部输入 `input`、时钟步进 `tick`、各幕姿态 `pose`。
+//! 子模块导航：公开类型 `types`、落点布局 `layout`、包裹开箱 `package`、惊逃追逐 `flee`、铭牌输入 `nameplate`、入幕初始化 `enter`、外部输入 `input`、时钟步进 `tick`、各幕姿态 `pose`。
 
 use crate::{
     geom::{Point, Rect},
@@ -10,6 +10,7 @@ use crate::{
     time::MonoMs,
 };
 
+mod enter;
 mod flee;
 mod input;
 mod layout;
@@ -213,75 +214,6 @@ impl OnboardState {
             _ => {}
         }
         step
-    }
-
-    fn enter_act(
-        &mut self,
-        act: OnboardAct,
-        cursor: Option<Point>,
-        area: Rect,
-        size: Point,
-        mut step: Option<&mut OnboardStep>,
-    ) {
-        let prev = self.act;
-        self.act = act;
-        self.act_ms = 0;
-        self.idle_ms = 0;
-        self.outro_ms = None;
-        self.move_start = self.cur_pos;
-        if let Some(s) = step.as_deref_mut() {
-            s.entered_act = Some(act);
-        }
-        match act {
-            OnboardAct::Package => {
-                self.package.reset();
-                self.cur_pos = self.box_pos;
-                self.move_start = self.box_pos;
-                self.speech = None;
-            }
-            OnboardAct::Flee => {
-                self.flee.reset(cursor);
-                self.nest = farthest_corner(area, size, cursor);
-                self.facing_left = self.nest.x < self.cur_pos.x;
-                self.speech = None;
-            }
-            OnboardAct::Calm => {
-                if prev == OnboardAct::Flee {
-                    self.nest = if self.flee.had_cursor() {
-                        nearest_corner(area, size, self.cur_pos)
-                    } else {
-                        farthest_corner(area, size, None)
-                    };
-                }
-                if let Some(s) = step {
-                    s.sound = Some((SoundCue::Purr, 0.65));
-                }
-                self.speech = Some("……你不抓我吗？".to_string());
-            }
-            OnboardAct::Nameplate => {
-                let clamped =
-                    layout::clamp_pos(area, size, Point::new(self.cur_pos.x, self.box_pos.y));
-                if clamped != self.cur_pos {
-                    self.cur_pos = clamped;
-                    if let Some(s) = step {
-                        s.move_to = Some(clamped);
-                    }
-                }
-                self.move_start = self.cur_pos;
-                self.nameplate.reset();
-                self.speech = Some("点铭牌开始刻".to_string());
-            }
-            OnboardAct::Call => {
-                self.call_busy = false;
-                self.call_ask_keep = false;
-                self.signal = 0.0;
-                self.speech = Some("喵星……听不见……".to_string());
-            }
-            OnboardAct::Settle => {
-                self.facing_left = self.nest.x < self.cur_pos.x;
-                self.speech = None;
-            }
-        }
     }
 }
 
