@@ -232,4 +232,136 @@ impl App {
         }
         renamed_self
     }
+
+    /// 打开「我的猫咪」档案与成长卡片弹窗，保存后同步更新猫名、品种、猫龄并落盘。
+    pub(in crate::runtime) fn open_pet_profile(&mut self) {
+        let now = self.clock.mono();
+        let companion_days = self.estimate_companion_days(now);
+        let needs = self.world.needs();
+        let (stage, note) =
+            whisker_platform::pet_profile::intimacy_milestone(companion_days, needs.happiness);
+        let view = whisker_platform::pet_profile::PetProfileView {
+            name: self.persona.name.clone(),
+            breed: self.world.breed(),
+            age_months: self.world.age_months(),
+            body_shape: whisker_platform::pet_profile::body_shape_label(needs.weight).to_string(),
+            personality_label: self.world.personality_label().to_string(),
+            mood_summary: whisker_platform::pet_profile::mood_summary(
+                self.world.mood(),
+                self.world.affect(),
+            ),
+            affect: self.world.affect(),
+            companion_days,
+            intimacy_stage: stage.to_string(),
+            intimacy_note: note.to_string(),
+            today_summary: self.today_review_headline(now),
+        };
+        let opened = std::time::Instant::now();
+        let res = match whisker_platform::pet_profile::try_open_with_override(&view) {
+            Some(r) => r,
+            None => open_native_pet_profile(&view),
+        };
+        self.modal_time += opened.elapsed();
+        let patch = match res {
+            Ok(Some(p)) => p,
+            Ok(None) => return,
+            Err(e) => {
+                self.logger
+                    .warn("profile", &format!("打开我的猫咪档案失败：{e}"));
+                return;
+            }
+        };
+        let renamed = self.apply_instance_renames(&[(self.id.clone(), patch.name)]);
+        let next_age = whisker_core::stats::sanitize_age(patch.age_months);
+        let mut snap = self.world.snapshot();
+        let stats_changed =
+            snap.breed != patch.breed || (snap.age_months - next_age).abs() > f32::EPSILON;
+        if stats_changed {
+            snap.breed = patch.breed;
+            snap.age_months = next_age;
+            self.world.restore(snap);
+            self.save_profile();
+        }
+        if renamed && self.brain.is_some() {
+            self.reload_llm();
+        }
+        if renamed || stats_changed {
+            let after = self.clock.mono();
+            if !self.quick_chat_blocked() {
+                self.world.say(
+                    format!(
+                        "档案已更新：{}（{} · {}）",
+                        self.persona.name,
+                        self.world.breed().short_label(),
+                        whisker_core::stats::format_age(self.world.age_months())
+                    ),
+                    after,
+                    3600,
+                );
+            }
+        }
+    }
+
+    /// 估算累计陪伴天数：优先取最早的匿名使用日志日期到今日（含当天），无日志时回退档案文件时间或 1 天。
+    fn estimate_companion_days(&mut self, now: whisker_core::time::MonoMs) -> u32 {
+        let offset = self.local_offset(now);
+        let (today, _) = whisker_core::time::local_parts(self.clock.unix(), offset);
+        let today_day = i64::from(today.0);
+        let usage_dir = self.dirs.shared_dir().join("usage");
+        let earliest = std::fs::read_dir(&usage_dir)
+            .ok()
+            .into_iter()
+            .flatten()
+            .filter_map(|e| e.ok())
+            .filter_map(|e| {
+                let name = e.file_name();
+                let stem = name.to_str()?.strip_suffix(".jsonl")?;
+                parse_ymd_days(stem)
+            })
+            .min();
+        if let Some(first_day) = earliest {
+            return (today_day.saturating_sub(first_day) + 1).max(1) as u32;
+        }
+        if let Ok(meta) = std::fs::metadata(&self.profile_path)
+            && let Ok(ts) = meta.created().or_else(|_| meta.modified())
+            && let Ok(dur) = ts.duration_since(std::time::UNIX_EPOCH)
+        {
+            let first_ms = whisker_core::time::UnixMs(dur.as_millis() as u64);
+            let (first_day, _) = whisker_core::time::local_parts(first_ms, offset);
+            return (today_day.saturating_sub(i64::from(first_day.0)) + 1).max(1) as u32;
+        }
+        1
+    }
+}
+
+fn parse_ymd_days(stem: &str) -> Option<i64> {
+    let mut parts = stem.split('-');
+    let y: i64 = parts.next()?.parse().ok()?;
+    let m: u32 = parts.next()?.parse().ok()?;
+    let d: u32 = parts.next()?.parse().ok()?;
+    if parts.next().is_some() || !(1..=12).contains(&m) || !(1..=31).contains(&d) {
+        return None;
+    }
+    // Howard Hinnant civil-from-days 逆算法，与 `whisker_core::time::local_parts` 同以 1970-01-01 为 0。
+    let y = y - i64::from(m <= 2);
+    let era = y.div_euclid(400);
+    let yoe = (y - era * 400) as u64;
+    let mp = u64::from(if m > 2 { m - 3 } else { m + 9 });
+    let doy = (153 * mp + 2) / 5 + u64::from(d) - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    Some(era * 146_097 + doe as i64 - 719_468)
+}
+
+#[cfg(windows)]
+fn open_native_pet_profile(
+    view: &whisker_platform::pet_profile::PetProfileView,
+) -> io::Result<Option<whisker_platform::pet_profile::PetProfilePatch>> {
+    whisker_platform_win::pet_profile_dialog::show(view)
+}
+
+#[cfg(not(windows))]
+fn open_native_pet_profile(
+    _view: &whisker_platform::pet_profile::PetProfileView,
+) -> io::Result<Option<whisker_platform::pet_profile::PetProfilePatch>> {
+    Ok(None)
 }

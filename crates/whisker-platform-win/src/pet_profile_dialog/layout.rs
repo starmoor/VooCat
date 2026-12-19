@@ -1,0 +1,497 @@
+//! 「我的猫咪」档案与成长卡片的 macOS 15 分组卡片逻辑布局、子控件创建与 DPI 重排。
+
+use whisker_core::stats::{BREEDS, Breed};
+use whisker_platform::pet_profile::{PetProfileView, format_age_with_stage};
+use whisker_render::ui::{CardSpec, DividerSpec, InputSpec, controls::ButtonKind};
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, WPARAM};
+use windows::Win32::Graphics::Gdi::HFONT;
+use windows::Win32::UI::WindowsAndMessaging::{
+    BS_OWNERDRAW, CBS_DROPDOWNLIST, ES_AUTOHSCROLL, GetDlgItem, IDCANCEL, IDOK, SendMessageW,
+    WINDOW_STYLE, WS_CHILD, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+};
+
+use crate::{
+    to_wide,
+    ui::{
+        ChildSpec, SurfaceRole, move_child, set_cue_banner, spawn_child,
+        widgets::{self, WidgetKind},
+    },
+};
+
+pub(super) const CLIENT_W: i32 = 460;
+pub(super) const CLIENT_H: i32 = 470;
+
+pub(super) const ID_NAME_EDIT: i32 = 4101;
+pub(super) const ID_BREED_COMBO: i32 = 4102;
+pub(super) const ID_AGE_EDIT: i32 = 4103;
+pub(super) const ID_STAGE_LABEL: i32 = 4104;
+pub(super) const ID_HINT_LABEL: i32 = 4105;
+
+const ID_SEC_BASE: i32 = 4120;
+const ID_LBL_NAME: i32 = 4121;
+const ID_LBL_BREED: i32 = 4122;
+const ID_LBL_AGE: i32 = 4123;
+const ID_SEC_GROWTH: i32 = 4124;
+const ID_LBL_TRAIT: i32 = 4125;
+const ID_VAL_TRAIT: i32 = 4126;
+const ID_LBL_MOOD: i32 = 4127;
+const ID_VAL_MOOD: i32 = 4128;
+const ID_LBL_DAYS: i32 = 4129;
+const ID_VAL_DAYS: i32 = 4130;
+const ID_VAL_DAYS_NOTE: i32 = 4131;
+const ID_LBL_TODAY: i32 = 4132;
+const ID_VAL_TODAY: i32 = 4133;
+
+const CB_ADDSTRING: u32 = 0x0143;
+const CB_SETCURSEL: u32 = 0x014E;
+const EM_SETLIMITTEXT: u32 = 0x00C5;
+const SS_NOPREFIX_VAL: u32 = 0x0080;
+const SS_ENDELLIPSIS_VAL: u32 = 0x4000;
+
+#[derive(Clone, Copy)]
+pub(super) struct BoxRect {
+    pub(super) x: i32,
+    pub(super) y: i32,
+    pub(super) w: i32,
+    pub(super) h: i32,
+}
+
+impl BoxRect {
+    const fn new(x: i32, y: i32, w: i32, h: i32) -> Self {
+        Self { x, y, w, h }
+    }
+
+    pub(super) const fn edit_inner(self) -> Self {
+        Self::new(self.x + 7, self.y + 5, self.w - 14, self.h - 10)
+    }
+
+    pub(super) const fn to_input(self, focused: bool) -> InputSpec {
+        InputSpec::new(
+            self.x as f32,
+            self.y as f32,
+            self.w as f32,
+            self.h as f32,
+            focused,
+            true,
+        )
+    }
+}
+
+pub(super) const CARDS: [CardSpec; 2] = [
+    CardSpec::new(16.0, 32.0, 428.0, 148.0),
+    CardSpec::new(16.0, 206.0, 428.0, 196.0),
+];
+
+pub(super) const DIVIDERS: [DividerSpec; 6] = [
+    DividerSpec {
+        x0: 30.0,
+        x1: 430.0,
+        y: 82.0,
+    },
+    DividerSpec {
+        x0: 30.0,
+        x1: 430.0,
+        y: 130.0,
+    },
+    DividerSpec {
+        x0: 30.0,
+        x1: 430.0,
+        y: 248.0,
+    },
+    DividerSpec {
+        x0: 30.0,
+        x1: 430.0,
+        y: 286.0,
+    },
+    DividerSpec {
+        x0: 30.0,
+        x1: 430.0,
+        y: 342.0,
+    },
+    DividerSpec {
+        x0: 16.0,
+        x1: 444.0,
+        y: 414.0,
+    },
+];
+
+pub(super) const R_NAME: BoxRect = BoxRect::new(104, 44, 324, 28);
+#[cfg(test)]
+const R_BREED: BoxRect = BoxRect::new(104, 92, 324, 26);
+pub(super) const R_AGE: BoxRect = BoxRect::new(104, 140, 74, 28);
+pub(super) const R_STAGE: BoxRect = BoxRect::new(188, 145, 240, 20);
+pub(super) const R_HINT: BoxRect = BoxRect::new(16, 428, 236, 20);
+pub(super) const R_CANCEL: BoxRect = BoxRect::new(262, 424, 86, 28);
+pub(super) const R_SAVE: BoxRect = BoxRect::new(358, 424, 86, 28);
+
+pub(super) const INPUT_FRAMES: [(i32, BoxRect); 2] = [(ID_NAME_EDIT, R_NAME), (ID_AGE_EDIT, R_AGE)];
+
+const LAYOUT_SPECS: [(i32, BoxRect); 20] = [
+    (ID_SEC_BASE, BoxRect::new(20, 12, 200, 18)),
+    (ID_LBL_NAME, BoxRect::new(30, 49, 68, 20)),
+    (ID_NAME_EDIT, R_NAME.edit_inner()),
+    (ID_LBL_BREED, BoxRect::new(30, 96, 68, 20)),
+    (ID_BREED_COMBO, BoxRect::new(104, 92, 324, 220)),
+    (ID_LBL_AGE, BoxRect::new(30, 145, 70, 20)),
+    (ID_AGE_EDIT, R_AGE.edit_inner()),
+    (ID_STAGE_LABEL, R_STAGE),
+    (ID_SEC_GROWTH, BoxRect::new(20, 186, 200, 18)),
+    (ID_LBL_TRAIT, BoxRect::new(30, 218, 72, 20)),
+    (ID_VAL_TRAIT, BoxRect::new(106, 218, 322, 20)),
+    (ID_LBL_MOOD, BoxRect::new(30, 257, 72, 20)),
+    (ID_VAL_MOOD, BoxRect::new(106, 257, 322, 20)),
+    (ID_LBL_DAYS, BoxRect::new(30, 295, 72, 20)),
+    (ID_VAL_DAYS, BoxRect::new(106, 295, 322, 20)),
+    (ID_VAL_DAYS_NOTE, BoxRect::new(106, 317, 322, 18)),
+    (ID_LBL_TODAY, BoxRect::new(30, 352, 72, 20)),
+    (ID_VAL_TODAY, BoxRect::new(106, 352, 322, 40)),
+    (ID_HINT_LABEL, R_HINT),
+    (IDCANCEL.0, R_CANCEL),
+];
+
+#[derive(Clone, Copy)]
+pub(super) struct FontHandles {
+    pub(super) body: HFONT,
+    pub(super) semibold: HFONT,
+    pub(super) section: HFONT,
+    pub(super) caption: HFONT,
+}
+
+pub(super) fn is_window_bg_static(id: i32) -> bool {
+    matches!(id, ID_SEC_BASE | ID_SEC_GROWTH | ID_HINT_LABEL)
+}
+
+pub(super) fn is_secondary_static(id: i32) -> bool {
+    matches!(
+        id,
+        ID_SEC_BASE
+            | ID_SEC_GROWTH
+            | ID_STAGE_LABEL
+            | ID_VAL_DAYS_NOTE
+            | ID_LBL_TRAIT
+            | ID_LBL_MOOD
+            | ID_LBL_DAYS
+            | ID_LBL_TODAY
+    )
+}
+
+pub(super) fn format_age_input(age_months: f32) -> String {
+    let rounded = (age_months * 10.0).round() / 10.0;
+    if (rounded.fract()).abs() < 0.05 {
+        format!("{}", rounded.round() as i32)
+    } else {
+        format!("{rounded:.1}")
+    }
+}
+
+pub(super) fn breed_index(breed: Breed) -> usize {
+    BREEDS.iter().position(|b| *b == breed).unwrap_or(0)
+}
+
+/// 在模态弹窗内创建基本档案编辑区、只读成长卡片与底部操作按钮。
+pub(super) unsafe fn populate_controls(
+    hwnd: HWND,
+    inst: HINSTANCE,
+    dpi: i32,
+    fonts: FontHandles,
+    view: &PetProfileView,
+) {
+    let make = |class, text: &str, style: u32, r: BoxRect, font: HFONT, id: i32| unsafe {
+        spawn_child(
+            hwnd,
+            inst,
+            font,
+            dpi,
+            &ChildSpec {
+                class,
+                text,
+                style: WINDOW_STYLE(style),
+                x: r.x,
+                y: r.y,
+                w: r.w,
+                h: r.h,
+                id,
+            },
+        )
+    };
+    let st_line = WS_CHILD.0 | WS_VISIBLE.0 | SS_NOPREFIX_VAL | SS_ENDELLIPSIS_VAL;
+    let st_wrap = WS_CHILD.0 | WS_VISIBLE.0 | SS_NOPREFIX_VAL;
+    let edit_style = WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | ES_AUTOHSCROLL as u32;
+
+    make(
+        "STATIC",
+        "基本档案",
+        st_line,
+        LAYOUT_SPECS[0].1,
+        fonts.section,
+        ID_SEC_BASE,
+    );
+    make(
+        "STATIC",
+        "名字",
+        st_line,
+        LAYOUT_SPECS[1].1,
+        fonts.body,
+        ID_LBL_NAME,
+    );
+    let name_edit = make(
+        "EDIT",
+        &view.name,
+        edit_style,
+        R_NAME.edit_inner(),
+        fonts.body,
+        ID_NAME_EDIT,
+    );
+    unsafe {
+        set_cue_banner(name_edit, "给猫咪起个名字");
+        SendMessageW(
+            name_edit,
+            EM_SETLIMITTEXT,
+            Some(WPARAM(24)),
+            Some(LPARAM(0)),
+        );
+    }
+
+    make(
+        "STATIC",
+        "品种",
+        st_line,
+        LAYOUT_SPECS[3].1,
+        fonts.body,
+        ID_LBL_BREED,
+    );
+    let combo = make(
+        "COMBOBOX",
+        "",
+        WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | WS_VSCROLL.0 | CBS_DROPDOWNLIST as u32,
+        LAYOUT_SPECS[4].1,
+        fonts.body,
+        ID_BREED_COMBO,
+    );
+    for b in BREEDS {
+        let wide = to_wide(b.label());
+        unsafe {
+            SendMessageW(
+                combo,
+                CB_ADDSTRING,
+                Some(WPARAM(0)),
+                Some(LPARAM(wide.as_ptr() as isize)),
+            );
+        }
+    }
+    unsafe {
+        SendMessageW(
+            combo,
+            CB_SETCURSEL,
+            Some(WPARAM(breed_index(view.breed))),
+            Some(LPARAM(0)),
+        );
+    }
+
+    make(
+        "STATIC",
+        "猫龄(月)",
+        st_line,
+        LAYOUT_SPECS[5].1,
+        fonts.body,
+        ID_LBL_AGE,
+    );
+    let age_text = format_age_input(view.age_months);
+    let age_edit = make(
+        "EDIT",
+        &age_text,
+        edit_style,
+        R_AGE.edit_inner(),
+        fonts.body,
+        ID_AGE_EDIT,
+    );
+    unsafe {
+        set_cue_banner(age_edit, "2-360");
+        SendMessageW(age_edit, EM_SETLIMITTEXT, Some(WPARAM(8)), Some(LPARAM(0)));
+    }
+    let stage_text = format_age_with_stage(view.age_months);
+    make(
+        "STATIC",
+        &stage_text,
+        st_line,
+        R_STAGE,
+        fonts.caption,
+        ID_STAGE_LABEL,
+    );
+
+    make(
+        "STATIC",
+        "成长与陪伴",
+        st_line,
+        LAYOUT_SPECS[8].1,
+        fonts.section,
+        ID_SEC_GROWTH,
+    );
+    make(
+        "STATIC",
+        "性格体型",
+        st_line,
+        LAYOUT_SPECS[9].1,
+        fonts.caption,
+        ID_LBL_TRAIT,
+    );
+    let trait_val = format!("{} · {}", view.personality_label, view.body_shape);
+    make(
+        "STATIC",
+        &trait_val,
+        st_line,
+        LAYOUT_SPECS[10].1,
+        fonts.body,
+        ID_VAL_TRAIT,
+    );
+
+    make(
+        "STATIC",
+        "当前心情",
+        st_line,
+        LAYOUT_SPECS[11].1,
+        fonts.caption,
+        ID_LBL_MOOD,
+    );
+    let mood_val = format!(
+        "{}（喜{}% / 惊{}% / 怒{}%）",
+        view.mood_summary,
+        (view.affect.joy.clamp(0.0, 1.0) * 100.0).round() as u32,
+        (view.affect.fear.clamp(0.0, 1.0) * 100.0).round() as u32,
+        (view.affect.anger.clamp(0.0, 1.0) * 100.0).round() as u32
+    );
+    make(
+        "STATIC",
+        &mood_val,
+        st_line,
+        LAYOUT_SPECS[12].1,
+        fonts.body,
+        ID_VAL_MOOD,
+    );
+
+    make(
+        "STATIC",
+        "陪伴天数",
+        st_line,
+        LAYOUT_SPECS[13].1,
+        fonts.caption,
+        ID_LBL_DAYS,
+    );
+    let days_val = format!(
+        "已相伴 {} 天 · {}",
+        view.companion_days, view.intimacy_stage
+    );
+    make(
+        "STATIC",
+        &days_val,
+        st_line,
+        LAYOUT_SPECS[14].1,
+        fonts.semibold,
+        ID_VAL_DAYS,
+    );
+    make(
+        "STATIC",
+        &view.intimacy_note,
+        st_line,
+        LAYOUT_SPECS[15].1,
+        fonts.caption,
+        ID_VAL_DAYS_NOTE,
+    );
+
+    make(
+        "STATIC",
+        "今日记录",
+        st_line,
+        LAYOUT_SPECS[16].1,
+        fonts.caption,
+        ID_LBL_TODAY,
+    );
+    make(
+        "STATIC",
+        &view.today_summary,
+        st_wrap,
+        LAYOUT_SPECS[17].1,
+        fonts.body,
+        ID_VAL_TODAY,
+    );
+
+    make("STATIC", "", st_line, R_HINT, fonts.caption, ID_HINT_LABEL);
+
+    let btn_style = WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | BS_OWNERDRAW as u32;
+    let cancel_btn = make(
+        "BUTTON", "取消", btn_style, R_CANCEL, fonts.body, IDCANCEL.0,
+    );
+    let save_btn = make("BUTTON", "保存", btn_style, R_SAVE, fonts.semibold, IDOK.0);
+    unsafe {
+        widgets::attach_widget(
+            cancel_btn,
+            WidgetKind::Push {
+                kind: ButtonKind::Secondary,
+                bg: SurfaceRole::Window,
+            },
+            false,
+        );
+        widgets::attach_widget(
+            save_btn,
+            WidgetKind::Push {
+                kind: ButtonKind::Primary,
+                bg: SurfaceRole::Window,
+            },
+            false,
+        );
+    }
+}
+
+/// DPI 变化时按逻辑表重排全部子控件位置与尺寸。
+pub(super) unsafe fn apply_layout(hwnd: HWND, dpi: i32) {
+    for &(id, r) in &LAYOUT_SPECS {
+        if let Ok(child) = unsafe { GetDlgItem(Some(hwnd), id) } {
+            unsafe { move_child(child, dpi, r.x, r.y, r.w, r.h) };
+        }
+    }
+    if let Ok(save_btn) = unsafe { GetDlgItem(Some(hwnd), IDOK.0) } {
+        unsafe { move_child(save_btn, dpi, R_SAVE.x, R_SAVE.y, R_SAVE.w, R_SAVE.h) };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn overlaps(a: BoxRect, b: BoxRect) -> bool {
+        a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
+    }
+
+    #[test]
+    fn profile_dialog_controls_do_not_overlap_and_stay_within_client() {
+        let mut rects: Vec<(i32, BoxRect)> = LAYOUT_SPECS
+            .iter()
+            .map(|&(id, r)| {
+                // 下拉框的 220px 高度包含展开列表区，静态占用按闭合高度校验。
+                let closed = if id == ID_BREED_COMBO { R_BREED } else { r };
+                (id, closed)
+            })
+            .collect();
+        rects.push((IDOK.0, R_SAVE));
+        for &(id, r) in &rects {
+            assert!(
+                r.x >= 0 && r.y >= 0 && r.x + r.w <= CLIENT_W && r.y + r.h <= CLIENT_H,
+                "控件 {id} 超出客户端边界：({},{},{},{})",
+                r.x,
+                r.y,
+                r.w,
+                r.h
+            );
+        }
+        for i in 0..rects.len() {
+            for j in (i + 1)..rects.len() {
+                assert!(
+                    !overlaps(rects[i].1, rects[j].1),
+                    "控件 {} 与 {} 发生重叠",
+                    rects[i].0,
+                    rects[j].0
+                );
+            }
+        }
+    }
+}

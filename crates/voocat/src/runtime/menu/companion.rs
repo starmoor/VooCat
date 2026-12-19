@@ -1,0 +1,174 @@
+//! 右键菜单中的陪伴与日常交互项（番茄钟、今日回顾、逗猫激光红点与「我的猫咪」档案入口）。
+
+use std::io;
+
+use whisker_core::{
+    event::Event,
+    pomodoro::{PomodoroCommand, PomodoroPhase, PomodoroStatus},
+    time::{MonoMs, local_parts},
+};
+
+use crate::settings::AppSettings;
+
+use super::{App, ContextAction, check_label};
+
+/// 追加番茄钟、今日回顾、逗猫模式（激光红点）与「我的猫咪…」菜单项。
+pub(super) fn append_companion_items(
+    items: &mut Vec<(String, Option<ContextAction>)>,
+    settings: &AppSettings,
+    pomodoro: &PomodoroStatus,
+    laser_active: bool,
+) {
+    match pomodoro.phase {
+        PomodoroPhase::Idle => {
+            let cfg = settings.pomodoro_config();
+            items.push((
+                format!("开始番茄钟（{}/{}）", cfg.focus_mins, cfg.break_mins),
+                Some(ContextAction::PomodoroStart),
+            ));
+        }
+        PomodoroPhase::Focus | PomodoroPhase::Break => {
+            let state = if pomodoro.paused {
+                "已暂停"
+            } else if pomodoro.phase == PomodoroPhase::Focus {
+                "专注中"
+            } else {
+                "休息中"
+            };
+            items.push((
+                format!("番茄钟：{state} {}", pomodoro.remaining_label),
+                None,
+            ));
+            if pomodoro.paused {
+                items.push((
+                    "恢复番茄钟".to_string(),
+                    Some(ContextAction::PomodoroResume),
+                ));
+            } else {
+                items.push(("暂停番茄钟".to_string(), Some(ContextAction::PomodoroPause)));
+            }
+            items.push((
+                "跳过当前阶段".to_string(),
+                Some(ContextAction::PomodoroSkip),
+            ));
+            items.push(("结束番茄钟".to_string(), Some(ContextAction::PomodoroStop)));
+        }
+    }
+    items.push(("今日回顾".to_string(), Some(ContextAction::DailyReview)));
+    items.push((
+        check_label(laser_active, "逗猫模式（激光红点）"),
+        Some(ContextAction::ToggleLaser),
+    ));
+    items.push(("我的猫咪…".to_string(), Some(ContextAction::PetProfile)));
+}
+
+impl App {
+    /// 执行番茄钟、今日回顾、逗猫激光红点与「我的猫咪…」动作；未命中则返回 `Ok(false)`。
+    pub(super) fn handle_companion_action(
+        &mut self,
+        action: ContextAction,
+        now: MonoMs,
+    ) -> io::Result<bool> {
+        match action {
+            ContextAction::PomodoroStart => {
+                let cfg = self.settings.pomodoro_config();
+                self.world.note_mono(now);
+                self.feed(vec![Event::Pomodoro(PomodoroCommand::Start(cfg))])?;
+                self.say_menu_note(
+                    format!("番茄钟开始：专注 {} 分钟，我安静陪你", cfg.focus_mins),
+                    now,
+                    3200,
+                );
+            }
+            ContextAction::PomodoroPause => {
+                self.world.note_mono(now);
+                self.feed(vec![Event::Pomodoro(PomodoroCommand::Pause)])?;
+                let st = self.world.pomodoro_status(now);
+                self.say_menu_note(
+                    format!("番茄钟已暂停，还剩 {}", st.remaining_label),
+                    now,
+                    2800,
+                );
+            }
+            ContextAction::PomodoroResume => {
+                self.world.note_mono(now);
+                self.feed(vec![Event::Pomodoro(PomodoroCommand::Resume)])?;
+                let st = self.world.pomodoro_status(now);
+                self.say_menu_note(
+                    format!("继续番茄钟，还剩 {}", st.remaining_label),
+                    now,
+                    2800,
+                );
+            }
+            ContextAction::PomodoroSkip => {
+                self.world.note_mono(now);
+                self.feed(vec![Event::Pomodoro(PomodoroCommand::Skip)])?;
+                let st = self.world.pomodoro_status(now);
+                let phase = if st.phase == PomodoroPhase::Break {
+                    "休息"
+                } else {
+                    "专注"
+                };
+                self.say_menu_note(
+                    format!("切到{phase}阶段（{}）", st.remaining_label),
+                    now,
+                    3000,
+                );
+            }
+            ContextAction::PomodoroStop => {
+                self.world.note_mono(now);
+                self.feed(vec![Event::Pomodoro(PomodoroCommand::Stop)])?;
+                self.say_menu_note("番茄钟已结束，辛苦啦".to_string(), now, 2800);
+            }
+            ContextAction::DailyReview => self.show_daily_review(now),
+            ContextAction::ToggleLaser => {
+                let want = !self.world.laser_active();
+                self.world.note_mono(now);
+                self.feed(vec![Event::LaserMode(want)])?;
+                let msg = if want {
+                    if self.world.laser_active() {
+                        "激光红点已开，晃晃鼠标逗我玩吧"
+                    } else {
+                        "当前处于免打扰或专注门控，暂时不能开激光红点"
+                    }
+                } else {
+                    "收起激光红点啦"
+                };
+                self.say_menu_note(msg.to_string(), now, 2800);
+            }
+            ContextAction::PetProfile => self.open_pet_profile(),
+            _ => return Ok(false),
+        }
+        Ok(true)
+    }
+
+    /// 聚合当天已落盘的匿名化专注记录，通过宠物气泡展示简短猫咪口吻的今日回顾。
+    fn show_daily_review(&mut self, now: MonoMs) {
+        let msg = self.today_review_headline(now);
+        self.say_menu_note(msg, now, 5200);
+    }
+
+    /// 读取今日使用记录并返回简短猫咪口吻摘要，供今日回顾气泡与「我的猫咪」成长卡片共用。
+    pub(in crate::runtime) fn today_review_headline(&mut self, now: MonoMs) -> String {
+        let offset = self.local_offset(now);
+        let (day, _) = local_parts(self.clock.unix(), offset);
+        let spans = if let Some(log) = &self.usage_log {
+            log.read(day).map(|(s, _)| s)
+        } else {
+            let dir = self.dirs.shared_dir().join("usage");
+            if dir.exists() {
+                crate::usage_log::UsageLog::open(dir).and_then(|log| log.read(day).map(|(s, _)| s))
+            } else {
+                Ok(Vec::new())
+            }
+        };
+        match spans {
+            Ok(list) => crate::usage_summary::summarize_day(day, &list, offset).headline,
+            Err(e) => {
+                self.logger
+                    .warn("menu", &format!("读取今日使用记录失败：{e}"));
+                "今天还没翻到使用记录，晚点再帮你看看。".to_string()
+            }
+        }
+    }
+}
