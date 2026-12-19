@@ -8,7 +8,7 @@ use super::*;
 fn nose_twitch_parse_spec_quiet_affect_and_pose() {
     assert_eq!(
         (MICRO_COUNT, MicroId::ALL[25], MicroId::NoseTwitch.index()),
-        (26, MicroId::NoseTwitch, 25)
+        (27, MicroId::NoseTwitch, 25)
     );
     assert_eq!(MicroId::NoseTwitch.as_str(), "nose_twitch");
     for raw in ["nose_twitch", "nose-twitch", " NOSE_TWITCH "] {
