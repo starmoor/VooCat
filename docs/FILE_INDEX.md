@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 217 | 43273 | `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 241 | 52565 | `lib.rs` |
+| `voocat` | `crates/voocat/src/` | 219 | 43306 | `main.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 244 | 52583 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 17 | 3060 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 54 | 10254 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 17 | 2887 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 102 | 18971 | `lib.rs` |
-| `whisker-render` | `crates/whisker-render/src/` | 73 | 14792 | `lib.rs` |
+| `whisker-render` | `crates/whisker-render/src/` | 74 | 14806 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 15 | 3499 | `main.rs` |
-| **合计** | - | **736** | **149301** | - |
+| **合计** | - | **742** | **149366** | - |
 
 ## 源码索引
 
-### voocat（217 个文件，43273 行）
+### voocat（219 个文件，43306 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -139,7 +139,8 @@
 | `runtime/control.rs` | 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。 | 176 |
 | `runtime/control/capture.rs` | 控制通道的截图与窗口抓帧命令（`shot`/`frame`）及矩形裁剪辅助函数。 | 82 |
 | `runtime/control/handle.rs` | 控制指令派发与事件投递：将解析后的 `Control` 分发给 `App` 各子系统并返回 JSON 回复。 | 223 |
-| `runtime/control/parse.rs` | 控制协议 JSON 行命令解析器，将请求文本反序列化为 `Control` 枚举。 | 340 |
+| `runtime/control/parse.rs` | 控制协议 JSON 行命令解析器，将请求文本反序列化为 `Control` 枚举。 | 228 |
+| `runtime/control/parse/sim.rs` | 控制协议的模拟、同伴与开箱引导命令解析（`sim-jump`、`peer-ping`、`sim-onboard`、`sim-text`、`sim-call`、`sim-micro`）。 | 132 |
 | `runtime/control/parse/windows.rs` | 控制协议 `sim-windows` 窗口列表解析与边界校验。 | 123 |
 | `runtime/control/pomodoro.rs` | 番茄钟控制协议解析、执行与状态 JSON 序列化。 | 130 |
 | `runtime/control/sim.rs` | 控制协议测试注入与开箱模拟处理：拖动、窗口列表、连续跳跃、同伴广播与开箱交互。 | 265 |
@@ -227,10 +228,11 @@
 | `runtime/worker/probe.rs` | 后台开箱网络探测分离通道：将耗时的 LLM 探活与模型列表拉取独立于本地提醒写盘队列运行，避免阻塞退出收尾。 | 51 |
 | `runtime/worker/reminders.rs` | 后台线程提醒落盘辅助：在跨进程文件锁内完成新增、确认、触发基线记录与按编号删除。 | 151 |
 | `runtime/worker/tests.rs` | 后台工作线程队列、慢网探活隔离与提醒落盘清理的单元测试。 | 237 |
-| `settings.rs` | 应用设置持久化与设置面板变更应用：`<数据根>/config/settings.toml`。 | 341 |
+| `settings.rs` | 应用设置持久化与设置面板变更应用：`<数据根>/config/settings.toml`。 | 222 |
 | `settings/instances.rs` | 设置面板多实例管理辅助：实例猫名读写、目录清理与异步停止/删除。 | 136 |
 | `settings/mods.rs` | 设置面板 Mod 加载列表的读取、启用/禁用、重载校验、安全卸载与 `.zip` 导入辅助。 | 260 |
 | `settings/mods/action.rs` | 设置面板 Mod 动作分发与运行时错误缓存清理实现。 | 124 |
+| `settings/patch.rs` | 设置面板变更补丁应用：汇总设置、大模型配置、开机自启、数据目录指针与提醒增删结果。 | 132 |
 | `settings/tests.rs` | 应用设置持久化、默认值回退、损坏隔离与 `apply_patch` 提醒启停/清理单元测试。 | 290 |
 | `settings/tests/extras.rs` | 设置模块扩展单元测试：多模式提醒、阴影样式往返与按实例猫名读写。 | 152 |
 | `settings/tests/mods.rs` | 设置面板 Mod 列表、安全卸载、`.zip` 导入冲突处理与 Token 用量映射单元测试。 | 212 |
@@ -243,7 +245,7 @@
 | `usage_summary/format.rs` | 每日使用回顾小结的文案生成、终端格式化与脱敏 LLM 事实摘要拼装。 | 129 |
 | `usage_summary/tests.rs` | 每日使用回顾小结与隐私脱敏单元测试。 | 158 |
 
-### whisker-core（241 个文件，52565 行）
+### whisker-core（244 个文件，52583 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -309,7 +311,8 @@
 | `behavior/obstacle/control.rs` | 地面行为的免打扰中断、调试菜单定向行走与窗缘跳离控制。 | 145 |
 | `behavior/obstacle/query.rs` | 障碍避让的路由查询构造、多跳规划单槽缓存与地面追逐水平夹紧。 | 173 |
 | `behavior/pass.rs` | 遇高窗穿行实验模式：定义穿行/遮挡样式枚举与地面窗后穿行几何规划辅助。 | 267 |
-| `behavior/pass/runtime.rs` | 地面窗后穿行与遮挡停驻的运行时查询、复核、启动、取消与截止时长延长。 | 342 |
+| `behavior/pass/runtime.rs` | 地面窗后穿行与遮挡停驻的运行时查询、启动、取消与截止时长延长。 | 178 |
+| `behavior/pass/runtime/refresh.rs` | 窗后穿行与停驻遮挡的实时复核：窗口快照变化、模式切换及行进中动态并入/退出的状态维护。 | 172 |
 | `behavior/peek.rs` | 窗后与屏幕边缘探头动作：定义探头几何规划、自主概率抽样与状态进入准备。 | 310 |
 | `behavior/peek/step.rs` | 探头动作的调试直触、三段式滑入/停留/退回推进与写生姿态合成。 | 283 |
 | `behavior/physical.rs` | 行为层的物理强制态（被拎起 `Held`、下落 `Drop`、跳跃 `Jump`）入口、支撑辅助与捂眼期间物理步进。 | 286 |
@@ -420,7 +423,7 @@
 | `stats/profile.rs` | 猫的先天底色、品种、年龄与动态活泼度计算（无寿命死亡）。 | 261 |
 | `stats/rules.rs` | 数值演化速率表（清醒/睡眠规则）与腺苷（Process S）疲劳昼夜相位倍率定义。 | 165 |
 | `stats/tests.rs` | 数值模型：七个变量按小时速率积分及互相牵制的单元测试。 | 298 |
-| `terrain.rs` | 窗口地形与单向平台管线：坐标换算、自顶向下水平区间减法遮挡、稳定门控、下落吸附扫描与单跳/多跳跳跃规划。 | 342 |
+| `terrain.rs` | 窗口地形与单向平台管线：坐标换算、自顶向下水平区间减法遮挡、稳定门控、下落吸附扫描与单跳/多跳跳跃规划。 | 239 |
 | `terrain/arc.rs` | 跳跃抛物线求解：重标定重力精确 `f64` 抛物线与安全时间钳制。 | 112 |
 | `terrain/build.rs` | 地形平台构建与窗口几何辅助：区间减法遮挡、稳定锚点判定与背景墙过滤。 | 208 |
 | `terrain/obstacle.rs` | 地面窗口障碍检测、免打扰空白活动带计算与窗外起跳/跳下边缘候选重映射。 | 263 |
@@ -429,6 +432,7 @@
 | `terrain/query.rs` | 地形查询：稳定门控判定、下落起落瞬时吸附、连续单向防隧穿扫描与跳跃包络可达候选规划。 | 355 |
 | `terrain/tests.rs` | 地形管线单元测试：无悬空无裁顶（INV-T1）、遮挡减法（INV-T3）、稳定门控（INV-T9）、有界上限（INV-T10）、跳跃规划与快通道同步。 | 309 |
 | `terrain/tests/jumps_and_sync.rs` | 跳跃可达性分类、快通道同步、落地扫掠边界与全屏背景墙截断单元测试。 | 292 |
+| `terrain/tracked.rs` | 窗口地形快通道跟踪更新：复用最近一次慢通道遮挡栈对单个已跟踪窗口进行重裁与原位平台更新。 | 109 |
 | `terrain/types.rs` | 地形与跳跃管线的基础常量、坐标换算函数与核心数据结构。 | 194 |
 | `time.rs` | 时间约定：内核只认两种毫秒数，进程内单调时钟和墙钟。间隔与超时用前者，落盘和时间语义用后者。 | 213 |
 | `usage.rs` | 使用记录的汇总：把一天的焦点时段按类目与软件加总，给 status、提醒与认知识别用。 | 107 |
@@ -483,7 +487,8 @@
 | `world/tests/terrain_review/sway.rs` | 随窗平移稳身脉冲回归测试：朝向反向倾身、DPI 归一化衰减与睡姿/捂眼/失撑清零。 | 250 |
 | `world/tests/window_core.rs` | `World` 窗口多屏夹取、点击穿透、拖拽、帧间隔、朝向与菜单退出核心单元测试。 | 174 |
 | `world/tests/window_core/timing_and_facing.rs` | `World` 帧间隔、唤醒上限、朝向随光标/行走保持与菜单退出单元测试。 | 209 |
-| `world/tests/window_obstacle.rs` | 免打扰模式、地面窗口避障起跳、跳跃落点注视与窗顶轻落特效的集成测试。 | 343 |
+| `world/tests/window_obstacle.rs` | 免打扰模式、地面窗口避障起跳、跳跃落点注视与窗顶轻落特效的集成测试。 | 223 |
+| `world/tests/window_obstacle/floor_walk.rs` | 地面行走遇窗避障起跳、不可跳高窗边缘停驻抬头、追鼠标避障与回窝原地入睡测试。 | 124 |
 | `world/tests/window_obstacle/peek_edge.rs` | 回窝遇窗入睡、窗顶边缘定向跳离与窗后探头遮挡集成测试。 | 261 |
 | `world/tests/window_pass.rs` | 窗顶地形关闭放行与遇高窗穿行实验模式（阻挡、窗前过、窗后隐藏、窗后阴影）的集成测试。 | 306 |
 | `world/tests/window_pass/edge_cases.rs` | 窗后穿行的边界场景：右缘左移、相邻连穿、途中折返、贴边拒绝与阻挡原因提示。 | 175 |
@@ -709,7 +714,7 @@
 | `window/sensors.rs` | 宠物窗口全局输入钩子、前台窗口监听与会话通知的线程本地生命周期管理。 | 74 |
 | `window/surface.rs` | 宠物窗口的 Win32 窗口类注册、DIB 位图创建与 `Surface` trait 实现。 | 115 |
 
-### whisker-render（73 个文件，14792 行）
+### whisker-render（74 个文件，14806 行）
 
 > 路径前缀：`crates/whisker-render/src/`
 
@@ -745,8 +750,9 @@
 | `cat/tests.rs` | 默认猫画法的单元测试。 | 6 |
 | `cat/tests/pose.rs` | 默认猫基础姿态、左右镜像、视线跟随、非有限数兜底与错峰转身单元测试。 | 330 |
 | `cat/tests/scenes.rs` | 默认猫晕眩特效、坐姿动作、惊吓剪影、退场主题与互动道具边界单元测试。 | 253 |
-| `cat/turn.rs` | 连续 2.5D 错峰转身渲染：在头/躯干/尾偏航过渡期间以正面饱满轮廓衔接左右镜像稳态，避免过零瞬切。 | 338 |
+| `cat/turn.rs` | 连续 2.5D 错峰转身渲染：在头/躯干/尾偏航过渡期间以正面饱满轮廓衔接左右镜像稳态，避免过零瞬切。 | 238 |
 | `cat/turn/geom.rs` | 2.5D 错峰转身渲染的状态计算、躯干与四肢投影、耳廓对齐及几何插值辅助。 | 310 |
+| `cat/turn/head.rs` | 转身过渡期间的头部、双耳、花纹与五官连续投影绘制。 | 114 |
 | `frame.rs` | Frame：一块预乘 alpha 的 RGBA 像素，内核与平台层之间搬运画面的唯一格式。 | 306 |
 | `look.rs` | 配色包：把 mod 用 `voocat.look` 交来的一张表合进猫的配色。 | 273 |
 | `look/breeds.rs` | 按 `Breed` 品种提供专属手绘毛色预设与花纹模式表。 | 98 |
