@@ -2,7 +2,7 @@
 //! 管窗口不跑出工作区、透明处点击穿透、拖动、呼吸眨眼与看向光标；
 //! R2 起还养着一个感知状态机，把传感器事件攒成“现在是什么情况”；
 //! R3 起由 `Observe` 推进数值与心思，并由 `Observe`/`Tick` 共享的单调水位入口推进动作与微动作层。
-//! 子模块导航：构造与事件入口 `ctor`、事件分发 `events`、只读查询与存档发言接口 `query`、调试覆写与诊断 `debug`、运行时表情混合 `expression`、辅助步进与裁剪 `helpers`、激光红点逗猫 `laser`、钻纸箱躲猫猫 `peek_box`、零食交互投喂 `treat`、可拨动毛线球 `yarn_ball`、摸头呼噜与敏感区 `petting`、微天气状态机 `weather`、晒太阳与猫抓板解压 `sunbath_scratch`、踩踩肉垫印 `pawprints`、桌面猫窝小基地 `nest`、多猫同屏小剧场 `peer_skit`、每日猫步计步器 `pedometer`、快捷倒计时 `quick_timer`、运行期里程碑快照 `milestones`、氛围情绪粒子推导 `ambient_mood`、纪念日与久坐深夜关怀 `care_nudge`、番茄钟陪伴模式 `pomodoro`、帧率与姿态合成 `pose`、窗口地形与布局复位 `terrain`、窗顶支撑跟踪与失撑恢复 `support`、单拍推进 `tick`。
+//! 子模块导航：构造与事件入口 `ctor`、事件分发 `events`、只读查询与存档发言接口 `query`、调试覆写与诊断 `debug`、运行时表情混合 `expression`、辅助步进与裁剪 `helpers`、激光红点逗猫 `laser`、钻纸箱躲猫猫 `peek_box`、零食交互投喂 `treat`、可拨动毛线球 `yarn_ball`、摸头呼噜与敏感区 `petting`、微天气状态机 `weather`、晒太阳与猫抓板解压 `sunbath_scratch`、踩踩肉垫印 `pawprints`、桌面猫窝小基地 `nest`、多猫同屏小剧场 `peer_skit`、每日猫步计步器 `pedometer`、快捷倒计时 `quick_timer`、桌面小水碗与喝水打卡 `water_bowl`、运行期里程碑快照 `milestones`、氛围情绪粒子推导 `ambient_mood`、纪念日与久坐深夜关怀 `care_nudge`、番茄钟陪伴模式 `pomodoro`、帧率与姿态合成 `pose`、窗口地形与布局复位 `terrain`、窗顶支撑跟踪与失撑恢复 `support`、单拍推进 `tick`。
 
 use crate::{
     anim::Anim,
@@ -53,6 +53,7 @@ mod support;
 mod terrain;
 mod tick;
 mod treat;
+mod water_bowl;
 mod weather;
 mod yarn_ball;
 pub use ambient_mood::{AmbientMoodKind, AmbientMoodState};
@@ -69,7 +70,7 @@ pub use laser::{
     LASER_STALK_NEAR_PX, LASER_STALK_STILL_TRIGGER_MS, LASER_TRAIL_MAX, LASER_WIGGLE_MS,
     LaserDustFx, LaserPhase, LaserTrailPoint, LaserVisualState,
 };
-pub use milestones::MilestoneSnapshot;
+pub use milestones::{MilestoneSnapshot, TODO_CLEAR_SPEAK_TEXT};
 pub use nest::{
     NEST_ARRIVE_TOLERANCE_PX, NEST_AUTO_IDLE_MS, NEST_COZY_RAMP_MS, NEST_RECOVERY_INTERVAL_MS,
     NestStatus,
@@ -102,6 +103,10 @@ pub use sunbath_scratch::{
 pub use treat::{
     TREAT_AFTERGLOW_MS, TREAT_FISH_DURATION_MS, TREAT_MUNCH_INTERVAL_MS, TREAT_TUBE_DURATION_MS,
     TreatStatus,
+};
+pub use water_bowl::{
+    WATER_BOWL_APPROACH_MS, WATER_BOWL_LAP_MS, WATER_BOWL_PRAISE_MS, WATER_BOWL_STREAK_WINDOW_MS,
+    WaterBowlPhase, WaterBowlSnapshot,
 };
 pub use weather::{WEATHER_FADE_IN_MS, WEATHER_REACTION_COOLDOWN_MS, WeatherVisualState};
 pub use yarn_ball::{
@@ -315,6 +320,8 @@ pub struct World {
     pedometer: pedometer::PedometerState,
     /// 快捷喝水/歇眼倒计时状态机（仅驻留内存，不写入 `Snapshot`）。
     quick_timer: quick_timer::QuickTimerState,
+    /// 「桌面小水碗 / 一起喝水打卡」状态机（仅驻留内存，不写入 `Snapshot`）。
+    water_bowl: water_bowl::WaterBowlState,
 }
 
 #[cfg(test)]

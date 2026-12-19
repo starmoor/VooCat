@@ -1,0 +1,252 @@
+//! 「桌面小水碗 / 一起喝水打卡」纯内核状态机（ID-68）：走到碗边轻舔补水、抬头夸赞主人补水、6 类静默门控与互斥保护、跨日归零及只读快照导出。
+
+use crate::{affect::AffectChannel, behavior::DayPhase, time::LocalDay};
+
+use super::*;
+
+/// 走近小水碗阶段时长（毫秒）。
+pub const WATER_BOWL_APPROACH_MS: u64 = 650;
+/// 低头轻舔喝水阶段时长（毫秒）。
+pub const WATER_BOWL_LAP_MS: u64 = 2_200;
+/// 抬头夸赞主人补水阶段时长（毫秒）。
+pub const WATER_BOWL_PRAISE_MS: u64 = 2_400;
+/// 连续喝水打卡状态保持窗口（毫秒，4 小时）。
+pub const WATER_BOWL_STREAK_WINDOW_MS: u64 = 4 * 3_600_000;
+/// 喝水打卡完成时的规则夸赞文案（轮换，温暖不腻）。
+const WATER_BOWL_PRAISE_LINES: &[&str] = &[
+    "吨吨吨，主人也快喝一口水呀~",
+    "补水打卡成功！今天一起多喝水~",
+    "咕嘟咕嘟，润润嗓子继续加油~",
+];
+/// 喝水夸赞气泡展示时长（毫秒）。
+const WATER_BOWL_SPEAK_MS: u64 = 4_500;
+
+/// 桌面小水碗互动阶段。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum WaterBowlPhase {
+    #[default]
+    Hidden,
+    Approaching,
+    Lapping,
+    Praising,
+}
+
+impl WaterBowlPhase {
+    /// 稳定协议字符串标签（`hidden|approaching|lapping|praising`）。
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Hidden => "hidden",
+            Self::Approaching => "approaching",
+            Self::Lapping => "lapping",
+            Self::Praising => "praising",
+        }
+    }
+}
+
+/// 供 `pet-art`、`win-ui` 与控制面直连的只读小水碗状态快照。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WaterBowlSnapshot {
+    pub phase: WaterBowlPhase,
+    pub active: bool,
+    pub elapsed_ms: u64,
+    /// 小水碗相对猫咪窗口中心底部的逻辑像素偏移 `(dx, dy)`。
+    pub bowl_offset_px: (f32, f32),
+    /// 水波纹归一化相位（`0.0..=1.0`）。
+    pub ripple_phase: f32,
+    /// 今日喝水打卡次数。
+    pub drinks_today: u32,
+    /// 是否处于连续喝水打卡窗口内。
+    pub streak_active: bool,
+}
+
+/// `World` 内部持有的小水碗状态（仅驻留内存，不写入 `Snapshot`）。
+#[derive(Debug, Clone, Default)]
+pub(super) struct WaterBowlState {
+    phase: WaterBowlPhase,
+    elapsed_ms: u64,
+    ripple_phase: f32,
+    day: Option<LocalDay>,
+    drinks_today: u32,
+    last_drink_at: Option<MonoMs>,
+    facing_left: bool,
+}
+
+impl WaterBowlState {
+    pub(super) fn new() -> Self {
+        Self::default()
+    }
+
+    pub(super) fn is_active(&self) -> bool {
+        self.phase != WaterBowlPhase::Hidden
+    }
+
+    pub(super) fn sync_day(&mut self, day: LocalDay) {
+        match self.day {
+            None => self.day = Some(day),
+            Some(prev) if day.0 > prev.0 => {
+                self.drinks_today = 0;
+                self.day = Some(day);
+            }
+            Some(_) => {}
+        }
+    }
+
+    fn reset_active(&mut self) {
+        self.phase = WaterBowlPhase::Hidden;
+        self.elapsed_ms = 0;
+        self.ripple_phase = 0.0;
+    }
+
+    fn snapshot(&self, now: MonoMs) -> WaterBowlSnapshot {
+        let dir = if self.facing_left { -1.0 } else { 1.0 };
+        let streak_active = self
+            .last_drink_at
+            .is_some_and(|t| now.0.saturating_sub(t.0) <= WATER_BOWL_STREAK_WINDOW_MS);
+        WaterBowlSnapshot {
+            phase: self.phase,
+            active: self.is_active(),
+            elapsed_ms: self.elapsed_ms,
+            bowl_offset_px: (dir * 38.0, 0.0),
+            ripple_phase: self.ripple_phase,
+            drinks_today: self.drinks_today,
+            streak_active,
+        }
+    }
+}
+
+impl World {
+    /// 导出只读桌面小水碗状态快照（命中静默门控时 `active` 立即返回 `false`）。
+    pub fn water_bowl_snapshot(&self) -> WaterBowlSnapshot {
+        let now = self.last_mono.unwrap_or(self.last_tick);
+        let mut snap = self.water_bowl.snapshot(now);
+        if self.water_bowl_blocked() {
+            snap.active = false;
+            snap.phase = WaterBowlPhase::Hidden;
+            snap.ripple_phase = 0.0;
+        }
+        snap
+    }
+
+    /// 供 `quick_timer` 等喝水提醒联动的只读判断：当前是否允许安全发起一起喝水打卡。
+    pub fn can_drink_together(&self) -> bool {
+        !self.water_bowl_blocked() && !self.water_bowl_excluded()
+    }
+
+    /// 6 类静默门控：全屏免打扰、密码框/捂眼、专注期、夜间深度睡眠、引导/退场及拎起态。
+    pub(super) fn water_bowl_blocked(&self) -> bool {
+        let night_deep_sleep =
+            self.behavior.current == Behavior::Sleep && self.day_phase() == DayPhase::LateNight;
+        self.perception.has_fullscreen()
+            || self.perception.password_focus
+            || self.cover.is_active()
+            || self.do_not_disturb
+            || self.pomodoro.is_quiet_focus()
+            || self.onboard.is_some()
+            || self.depart.is_some()
+            || self.behavior.is_held()
+            || night_deep_sleep
+    }
+
+    /// 其他独占演出活跃时主动让位，不强行抢占。
+    fn water_bowl_excluded(&self) -> bool {
+        self.yarn_active()
+            || self.sunbath_active()
+            || self.scratch_break_active()
+            || self.nest_occupied()
+            || self.peer_skit_active()
+            || self.laser_active()
+            || self.peek_box_active()
+            || self.treat_active()
+    }
+
+    /// 同步本地自然日以跨日清零 `drinks_today`。
+    pub(super) fn sync_water_bowl_day(&mut self, day: LocalDay) {
+        self.water_bowl.sync_day(day);
+    }
+
+    /// 安全收起桌面小水碗状态。
+    pub(super) fn exit_water_bowl_safely(&mut self) {
+        self.water_bowl.reset_active();
+    }
+
+    /// 处理 `Event::DrinkTogether`：启动一次小水碗喝水打卡并递增今日与累计里程碑计数。
+    pub(super) fn handle_drink_together(&mut self) -> Vec<Effect> {
+        if self.water_bowl_blocked() || self.water_bowl_excluded() {
+            return Vec::new();
+        }
+        let now = self.last_mono.unwrap_or(self.last_tick);
+        self.wake_behavior(now);
+        self.water_bowl.phase = WaterBowlPhase::Approaching;
+        self.water_bowl.elapsed_ms = 0;
+        self.water_bowl.ripple_phase = 0.0;
+        self.water_bowl.facing_left = self.behavior.facing_left;
+        self.water_bowl.drinks_today = self.water_bowl.drinks_today.saturating_add(1);
+        self.water_bowl.last_drink_at = Some(now);
+        self.milestones.note_drink_checkin();
+        self.stats.apply(Action::Drink);
+        self.affect.apply_impulse(AffectChannel::Joy, 0.14);
+        vec![Effect::Present]
+    }
+
+    /// 每拍推进小水碗状态机与水波纹相位，在舔水转夸赞时输出轻快补水鼓励。
+    pub(super) fn tick_water_bowl(&mut self, now: MonoMs, dt_ms: u64) -> Vec<Effect> {
+        if !self.water_bowl.is_active() {
+            return Vec::new();
+        }
+        if self.water_bowl_blocked() {
+            self.exit_water_bowl_safely();
+            return Vec::new();
+        }
+        self.water_bowl.elapsed_ms = self.water_bowl.elapsed_ms.saturating_add(dt_ms);
+        match self.water_bowl.phase {
+            WaterBowlPhase::Hidden => Vec::new(),
+            WaterBowlPhase::Approaching => {
+                if self.water_bowl.elapsed_ms >= WATER_BOWL_APPROACH_MS {
+                    self.water_bowl.phase = WaterBowlPhase::Lapping;
+                    self.water_bowl.elapsed_ms = 0;
+                    self.water_bowl.ripple_phase = 0.0;
+                }
+                Vec::new()
+            }
+            WaterBowlPhase::Lapping => {
+                let speed = 1.0 / 900.0;
+                self.water_bowl.ripple_phase =
+                    (self.water_bowl.ripple_phase + dt_ms as f32 * speed).fract();
+                if self.water_bowl.elapsed_ms >= WATER_BOWL_LAP_MS {
+                    self.water_bowl.phase = WaterBowlPhase::Praising;
+                    self.water_bowl.elapsed_ms = 0;
+                    self.water_bowl.ripple_phase = 0.0;
+                    let idx = (self.water_bowl.drinks_today as usize).saturating_sub(1)
+                        % WATER_BOWL_PRAISE_LINES.len();
+                    let text = WATER_BOWL_PRAISE_LINES[idx].to_string();
+                    self.say_with_kind(
+                        text.clone(),
+                        crate::behavior::SpeechKind::Passive,
+                        now,
+                        WATER_BOWL_SPEAK_MS,
+                    );
+                    self.affect.apply_impulse(AffectChannel::Joy, 0.12);
+                    let mut effects = Vec::with_capacity(3);
+                    if let Some(snd) = self.try_emit_sound(SoundCue::Chirp, 0.72, now) {
+                        effects.push(snd);
+                    }
+                    effects.push(Effect::Speak {
+                        text,
+                        ms: WATER_BOWL_SPEAK_MS,
+                        reason: Reason::Water,
+                    });
+                    effects.push(Effect::Present);
+                    return effects;
+                }
+                Vec::new()
+            }
+            WaterBowlPhase::Praising => {
+                if self.water_bowl.elapsed_ms >= WATER_BOWL_PRAISE_MS {
+                    self.exit_water_bowl_safely();
+                    return vec![Effect::Present];
+                }
+                Vec::new()
+            }
+        }
+    }
+}

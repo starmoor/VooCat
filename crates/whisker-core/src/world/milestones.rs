@@ -1,6 +1,13 @@
-//! 纯内核运行期互动里程碑计数与只读快照（ID-55）：汇总激光、纸箱、投喂、毛线球、呼噜、晒太阳、抓板与番茄钟累计次数。
+//! 纯内核运行期互动里程碑计数与只读快照（ID-55 / ID-71）：汇总激光、纸箱、投喂、毛线球、呼噜、晒太阳、抓板、番茄钟、喝水打卡与今日便签全清累计次数，并处理便签全清庆贺联动。
+
+use crate::affect::AffectChannel;
 
 use super::*;
+
+/// 今日便签全清庆贺文案。
+pub const TODO_CLEAR_SPEAK_TEXT: &str = "今日待办全清啦，超棒！歇口气奖励自己一下~";
+/// 今日便签全清庆贺气泡时长（毫秒）。
+const TODO_CLEAR_SPEAK_MS: u64 = 5_000;
 
 /// 供上层成就徽章与控制面读取的只读运行期互动里程碑快照。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -21,6 +28,10 @@ pub struct MilestoneSnapshot {
     pub scratch_sessions: u32,
     /// 番茄钟已完成专注轮次累计次数。
     pub pomodoro_completed: u32,
+    /// 累计一起喝水打卡次数（ID-71）。
+    pub drink_checkins: u64,
+    /// 累计今日便签全清次数（ID-71）。
+    pub todo_clears: u64,
 }
 
 /// `World` 内部持有的单调递增互动计数（跨会话不因单次道具重置或停止番茄钟而清零）。
@@ -30,6 +41,8 @@ pub(super) struct MilestoneCounters {
     peek_box_swats: u32,
     yarn_bats: u32,
     pomodoro_completed: u32,
+    drink_checkins: u64,
+    todo_clears: u64,
 }
 
 impl MilestoneCounters {
@@ -39,6 +52,8 @@ impl MilestoneCounters {
             peek_box_swats: 0,
             yarn_bats: 0,
             pomodoro_completed: 0,
+            drink_checkins: 0,
+            todo_clears: 0,
         }
     }
 
@@ -57,6 +72,14 @@ impl MilestoneCounters {
     pub(super) fn note_pomodoro_completed(&mut self) {
         self.pomodoro_completed = self.pomodoro_completed.saturating_add(1);
     }
+
+    pub(super) fn note_drink_checkin(&mut self) {
+        self.drink_checkins = self.drink_checkins.saturating_add(1);
+    }
+
+    pub(super) fn note_todo_clear(&mut self) {
+        self.todo_clears = self.todo_clears.saturating_add(1);
+    }
 }
 
 impl World {
@@ -71,6 +94,46 @@ impl World {
             sunbath_sessions: self.env_act.sunbath_sessions(),
             scratch_sessions: self.env_act.scratch_sessions(),
             pomodoro_completed: self.milestones.pomodoro_completed,
+            drink_checkins: self.milestones.drink_checkins,
+            todo_clears: self.milestones.todo_clears,
         }
+    }
+
+    /// 处理 `Event::TodoAllCleared`：受静默/隐私门控约束，庆贺今日便签全清（肉垫印 + 欢快弹跳 + 祝贺气泡）。
+    pub(super) fn handle_todo_all_cleared(&mut self) -> Vec<Effect> {
+        if self.perception.has_fullscreen()
+            || self.perception.password_focus
+            || self.cover.is_active()
+            || self.do_not_disturb
+            || self.pomodoro.is_quiet_focus()
+            || self.onboard.is_some()
+            || self.depart.is_some()
+        {
+            return Vec::new();
+        }
+        let now = self.last_mono.unwrap_or(self.last_tick);
+        self.milestones.note_todo_clear();
+        self.affect.apply_impulse(AffectChannel::Joy, 0.25);
+        self.rig_blender.apply_impulse(0.0, 130.0, 10.0);
+        let mut effects = self.handle_pawprints_trigger();
+        let text = TODO_CLEAR_SPEAK_TEXT.to_string();
+        self.say_with_kind(
+            text.clone(),
+            crate::behavior::SpeechKind::Passive,
+            now,
+            TODO_CLEAR_SPEAK_MS,
+        );
+        if let Some(snd) = self.try_emit_sound(SoundCue::Chirp, 0.78, now) {
+            effects.push(snd);
+        }
+        effects.push(Effect::Speak {
+            text,
+            ms: TODO_CLEAR_SPEAK_MS,
+            reason: Reason::Petted {
+                action: Action::Play,
+            },
+        });
+        effects.push(Effect::Present);
+        effects
     }
 }

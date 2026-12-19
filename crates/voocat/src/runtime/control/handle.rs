@@ -5,7 +5,7 @@ use whisker_core::{event::Event, time::MonoMs};
 
 use super::{
     App, Control, dump_terrain, env_act, error, frame, laser, nest_pawprints, peek_box, peer_skit,
-    pomodoro, shot, sim, timer_pedometer, treat, weather, yarn,
+    pomodoro, shot, sim, timer_pedometer, treat, water_bowl_todo, weather, yarn,
 };
 
 fn override_until(app: &App, secs: u64) -> MonoMs {
@@ -221,6 +221,8 @@ pub(in crate::runtime) fn handle(app: &mut App, control: Control) -> Value {
         Control::SimSkit(action) => peer_skit::handle(app, action),
         Control::SimTimer(action) => timer_pedometer::handle_timer(app, action),
         Control::SimPedometer => timer_pedometer::handle_pedometer(app),
+        Control::SimDrink => water_bowl_todo::handle_drink(app),
+        Control::SimTodoClear => water_bowl_todo::handle_todo_clear(app),
     }
 }
 
