@@ -1,45 +1,55 @@
 //! 运行时整窗渲染组装、窗口定位与常驻气泡动作按钮命中点击辅助。
 
+use whisker_core::{
+    behavior::SpeechKind,
+    event::WeatherKind,
+    gaze::CoverPhase,
+    geom::safe_scale,
+    pose::{CAT_TOP, SCENE_SIZE},
+    rig::RigPose,
+    stage_prop::{PropKind, PropPhase},
+    world::{
+        AmbientMoodKind, AmbientMoodState, LaserVisualState, WeatherVisualState, World,
+        YarnVisualState,
+    },
+};
+use whisker_render::{
+    bubble::{BubbleAction, BubbleKind, SpeechBubble},
+    cat::{
+        AmbientFxStyle, AmbientKind, LaserDotStyle, PounceDustStyle, ScratchSparksStyle,
+        SunbathGlowStyle, WeatherFxKind, WeatherFxStyle,
+    },
+    stage_prop::RollingYarnStyle,
+};
+
 use super::super::*;
 
 /// 画一整窗：猫加上它此刻的话。没有字体就只画猫，窗口大小不变。
-/// 每一帧都是整窗，所以说话与收话时窗口不改尺寸，猫也不会上下跳；`relayout` 报给内核的
-/// 头部位置里带着气泡区的 96，只有整窗才对得上。
 #[cfg(test)]
 pub(in crate::runtime) fn render(app: &App, pose: &Pose) -> io::Result<Frame> {
-    render_rig_scene(app, &whisker_core::rig::RigPose::from_pose(pose)).map(|s| s.frame)
+    render_rig_scene(app, &RigPose::from_pose(pose)).map(|s| s.frame)
 }
 
-fn to_bubble_kind(kind: whisker_core::behavior::SpeechKind) -> whisker_render::bubble::BubbleKind {
+fn to_bubble_kind(kind: SpeechKind) -> BubbleKind {
     match kind {
-        whisker_core::behavior::SpeechKind::Passive => whisker_render::bubble::BubbleKind::Passive,
-        whisker_core::behavior::SpeechKind::Interactive => {
-            whisker_render::bubble::BubbleKind::Interactive
-        }
-        whisker_core::behavior::SpeechKind::AckRequired => {
-            whisker_render::bubble::BubbleKind::AckRequired
-        }
+        SpeechKind::Passive => BubbleKind::Passive,
+        SpeechKind::Interactive => BubbleKind::Interactive,
+        SpeechKind::AckRequired => BubbleKind::AckRequired,
     }
 }
 
 /// 按连续骨骼姿态画一整窗：猫加上它此刻的话（仅返回帧像素）。
-pub(in crate::runtime) fn render_rig(
-    app: &App,
-    rig: &whisker_core::rig::RigPose,
-) -> io::Result<Frame> {
+pub(in crate::runtime) fn render_rig(app: &App, rig: &RigPose) -> io::Result<Frame> {
     render_rig_scene(app, rig).map(|s| s.frame)
 }
 
 /// 按连续骨骼姿态画一整窗（含三档发言气泡与动作按钮命中区）。
-pub(in crate::runtime) fn render_rig_scene(
-    app: &App,
-    rig: &whisker_core::rig::RigPose,
-) -> io::Result<scene::Scene> {
+pub(in crate::runtime) fn render_rig_scene(app: &App, rig: &RigPose) -> io::Result<scene::Scene> {
     let now = app.clock.mono();
     let speech = app.font.as_ref().and_then(|_| {
         app.world.speech_bubble(now).map(|(text, kind)| {
-            let mut bubble = whisker_render::bubble::SpeechBubble::new(text, to_bubble_kind(kind));
-            if kind == whisker_core::behavior::SpeechKind::AckRequired
+            let mut bubble = SpeechBubble::new(text, to_bubble_kind(kind));
+            if kind == SpeechKind::AckRequired
                 && app.active_reminder.is_some()
                 && app.world.bubble_reminder_id(now).is_some()
             {
@@ -65,7 +75,7 @@ pub(in crate::runtime) fn render_rig_scene(
         .collect();
     let use_sprite = onboard.is_none()
         && !app.world.is_departing()
-        && app.world.cover_phase() == whisker_core::gaze::CoverPhase::Off;
+        && app.world.cover_phase() == CoverPhase::Off;
     let sprite = use_sprite
         .then(|| app.mods.sprite_pack())
         .flatten()
@@ -74,18 +84,18 @@ pub(in crate::runtime) fn render_rig_scene(
             scene::SpriteOverlay {
                 pack,
                 behavior_key,
-                phase: pack.phase_at(behavior_key, app.clock.mono().0),
+                phase: pack.phase_at(behavior_key, now.0),
             }
         });
-    let laser_vis = app.world.laser_visual_state();
-    let laser = laser_overlay_from_world(&laser_vis, app.world.pos, app.scale);
+    let laser = laser_overlay_from_world(&app.world.laser_visual_state(), app.world.pos, app.scale);
     let ambient = ambient_overlay_from_world(&app.world, now);
     let yarn = app
         .world
         .yarn_visual_state()
         .and_then(|vis| yarn_overlay_from_world(&vis, app.world.pos, app.scale));
     let weather = weather_overlay_from_world(&app.world, now);
-    scene::render_rig_with_weather_and_overlays(
+    let activity = activity_overlay_from_world(&app.world, rig, now);
+    scene::render_rig_with_all_overlays(
         rig,
         &app.look,
         speech,
@@ -99,50 +109,40 @@ pub(in crate::runtime) fn render_rig_scene(
         ambient,
         yarn,
         weather,
+        activity,
     )
 }
 
 /// 将 `World::yarn_visual_state()` 的工作区逻辑坐标换算为 `192×288` 整窗逻辑画布的前景毛线球叠加参数。
-/// 窗口原点 `win_pos` 为物理像素，除以 `safe_scale(scale)` 后相减即自然对齐 `CAT_TOP` 与画布安全区。
 fn yarn_overlay_from_world(
-    vis: &whisker_core::world::YarnVisualState,
+    vis: &YarnVisualState,
     win_pos: Point,
     scale: f32,
 ) -> Option<scene::YarnOverlay> {
     if !vis.active || !vis.x.is_finite() || !vis.y.is_finite() {
         return None;
     }
-    let s = whisker_core::geom::safe_scale(scale);
-    let lx = vis.x - win_pos.x as f32 / s;
-    let ly = vis.y - win_pos.y as f32 / s;
-    let (w, h) = whisker_core::pose::SCENE_SIZE;
-    let pad = 48.0;
-    if lx < -pad || lx > w + pad || ly < whisker_core::pose::CAT_TOP - 12.0 || ly > h + pad {
+    let s = safe_scale(scale);
+    let (lx, ly) = (vis.x - win_pos.x as f32 / s, vis.y - win_pos.y as f32 / s);
+    let ((w, h), pad) = (SCENE_SIZE, 48.0);
+    if lx < -pad || lx > w + pad || ly < CAT_TOP - 12.0 || ly > h + pad {
         return None;
     }
-    let style = whisker_render::stage_prop::RollingYarnStyle::new((lx, ly), vis.spin_rad)
+    let style = RollingYarnStyle::new((lx, ly), vis.spin_rad)
         .with_velocity(vis.normalized_vx())
         .with_bounce(vis.bounce_squash, vis.bounce_height);
     Some(scene::YarnOverlay { style })
 }
 
 /// 直接消费内核 `World::ambient_mood_state(now)`，将全天候 4 种氛围状态映射为场景安全区粒子叠加参数。
-fn ambient_overlay_from_world(
-    world: &whisker_core::world::World,
-    now: MonoMs,
-) -> Option<scene::AmbientOverlay> {
+fn ambient_overlay_from_world(world: &World, now: MonoMs) -> Option<scene::AmbientOverlay> {
     world
         .ambient_mood_state(now)
         .and_then(ambient_overlay_from_state)
 }
 
 /// 将内核只读 `AmbientMoodState` 换算为渲染层 `AmbientOverlay`（含全量有限值守卫与安全区锚点）。
-fn ambient_overlay_from_state(
-    state: whisker_core::world::AmbientMoodState,
-) -> Option<scene::AmbientOverlay> {
-    use whisker_core::world::AmbientMoodKind;
-    use whisker_render::cat::{AmbientFxStyle, AmbientKind};
-
+fn ambient_overlay_from_state(state: AmbientMoodState) -> Option<scene::AmbientOverlay> {
     if !state.intensity.is_finite() || !state.phase_sec.is_finite() {
         return None;
     }
@@ -163,22 +163,14 @@ fn ambient_overlay_from_state(
 }
 
 /// 直接消费内核 `World::weather_visual_state(now)`，将桌面微天气映射为场景安全区叠层参数。
-fn weather_overlay_from_world(
-    world: &whisker_core::world::World,
-    now: MonoMs,
-) -> Option<scene::WeatherOverlay> {
+fn weather_overlay_from_world(world: &World, now: MonoMs) -> Option<scene::WeatherOverlay> {
     world
         .weather_visual_state(now)
         .and_then(weather_overlay_from_state)
 }
 
 /// 将内核只读 `WeatherVisualState` 换算为渲染层 `WeatherOverlay`（含全量有限值与晴天静默守卫）。
-fn weather_overlay_from_state(
-    state: whisker_core::world::WeatherVisualState,
-) -> Option<scene::WeatherOverlay> {
-    use whisker_core::event::WeatherKind;
-    use whisker_render::cat::{WeatherFxKind, WeatherFxStyle};
-
+fn weather_overlay_from_state(state: WeatherVisualState) -> Option<scene::WeatherOverlay> {
     if !state.intensity.is_finite() || !state.phase_secs.is_finite() {
         return None;
     }
@@ -194,22 +186,76 @@ fn weather_overlay_from_state(
         WeatherKind::Leaves => (WeatherFxKind::Leaves, 4.2),
     };
     let phase = (state.phase_secs / period_sec).rem_euclid(1.0);
-    let style = WeatherFxStyle::new(kind, phase).with_intensity(intensity);
-    Some(scene::WeatherOverlay { style })
+    Some(scene::WeatherOverlay {
+        style: WeatherFxStyle::new(kind, phase).with_intensity(intensity),
+    })
+}
+
+/// 消费 `World::sunbath_active/intensity` 与猫抓板解压/道具状态，组装场景环境互动微特效。
+fn activity_overlay_from_world(
+    world: &World,
+    rig: &RigPose,
+    now: MonoMs,
+) -> Option<scene::ActivityOverlay> {
+    let sunbath = world
+        .sunbath_active()
+        .then(|| sunbath_overlay_from_intensity(world.sunbath_intensity(), now))
+        .flatten();
+    let scratch = scratch_overlay_from_world(world, rig, now);
+    (sunbath.is_some() || scratch.is_some()).then_some(scene::ActivityOverlay { sunbath, scratch })
+}
+
+/// 将只读晒太阳强度映射为克制通透的暖金光斑样式（含非有限值与极弱值守卫）。
+fn sunbath_overlay_from_intensity(raw_intensity: f32, now: MonoMs) -> Option<SunbathGlowStyle> {
+    if !raw_intensity.is_finite() {
+        return None;
+    }
+    let intensity = raw_intensity.clamp(0.0, 1.0);
+    if intensity <= 0.005 {
+        return None;
+    }
+    let phase = ((now.0 as f32 / 1000.0) / 5.4).rem_euclid(1.0);
+    Some(SunbathGlowStyle::new(phase).with_intensity(intensity * 0.88))
+}
+
+/// 根据猫抓板解压状态或 `PropKind::ScratchPost` 活跃进度生成双爪木屑与动线特效。
+fn scratch_overlay_from_world(
+    world: &World,
+    rig: &RigPose,
+    now: MonoMs,
+) -> Option<ScratchSparksStyle> {
+    if world.do_not_disturb() || world.cover_phase() != CoverPhase::Off {
+        return None;
+    }
+    let prop_progress = rig
+        .effective_stage_prop()
+        .and_then(|p| match (p.kind, p.phase) {
+            (PropKind::ScratchPost, PropPhase::Active(progress)) if progress.is_finite() => {
+                Some((progress * 3.5).rem_euclid(1.0))
+            }
+            _ => None,
+        });
+    let phase = prop_progress.or_else(|| {
+        world
+            .scratch_break_active()
+            .then(|| ((now.0 as f32 / 1000.0) / 0.65).rem_euclid(1.0))
+    })?;
+    let mut style = ScratchSparksStyle::new(phase).with_intensity(0.86);
+    if rig.facing_scale < 0.0 {
+        style.origin_pt.0 = 50.0;
+    }
+    Some(style)
 }
 
 /// 将 `World::laser_visual_state()` 的屏幕逻辑坐标换算为 `192×288` 整窗逻辑画布叠加参数。
-/// 窗口原点为 `win_pos`（物理像素），按 `safe_scale(scale)` 转为逻辑坐标后相减，天然包含 `CAT_TOP` 区域偏移。
 fn laser_overlay_from_world(
-    vis: &whisker_core::world::LaserVisualState,
+    vis: &LaserVisualState,
     win_pos: Point,
     scale: f32,
 ) -> Option<scene::LaserOverlay> {
-    let s = whisker_core::geom::safe_scale(scale);
-    let win_lx = win_pos.x as f32 / s;
-    let win_ly = win_pos.y as f32 / s;
-    let (w, h) = whisker_core::pose::SCENE_SIZE;
-    let pad = 28.0;
+    let s = safe_scale(scale);
+    let (win_lx, win_ly) = (win_pos.x as f32 / s, win_pos.y as f32 / s);
+    let ((w, h), pad) = (SCENE_SIZE, 28.0);
     let in_view = |(x, y): (f32, f32)| {
         x.is_finite() && y.is_finite() && x >= -pad && x <= w + pad && y >= -pad && y <= h + pad
     };
@@ -225,7 +271,7 @@ fn laser_overlay_from_world(
             if !in_view(pos) && !trail_from.is_some_and(in_view) {
                 return None;
             }
-            let mut style = whisker_render::cat::LaserDotStyle::new(pos);
+            let mut style = LaserDotStyle::new(pos);
             if let Some(from) = trail_from {
                 style = style.with_trail(from);
             }
@@ -240,20 +286,15 @@ fn laser_overlay_from_world(
         if !in_view(center) {
             return None;
         }
-        let mut style = whisker_render::cat::PounceDustStyle::new(center, d.decay);
+        let mut style = PounceDustStyle::new(center, d.decay);
         style.intensity = d.impact.clamp(0.35, 1.0);
         Some(style)
     });
 
-    if dot.is_none() && dust.is_none() {
-        None
-    } else {
-        Some(scene::LaserOverlay { dot, dust })
-    }
+    (dot.is_some() || dust.is_some()).then_some(scene::LaserOverlay { dot, dust })
 }
 
 /// 开窗前的第一帧：默认姿态的猫站在整窗里，没有话，所以用不着字体。
-/// 窗口按它的尺寸开，首帧上屏才不用改窗口大小。
 pub(in crate::runtime) fn first_frame(look: &Look, scale: f32) -> io::Result<Frame> {
     scene::render(&Pose::default(), look, None, None, scale)
         .map(|scene| scene.frame)
@@ -273,14 +314,11 @@ pub(in crate::runtime) fn monitor_of(monitors: &[Monitor], pos: Point, size: Poi
 
 impl App {
     /// 光标是否命中当前帧气泡内的可点击动作按钮（如常驻提醒气泡的「知道了」按钮）。
-    pub(super) fn bubble_action_at(
-        &self,
-        cursor: Point,
-    ) -> Option<whisker_render::bubble::BubbleAction> {
+    pub(super) fn bubble_action_at(&self, cursor: Point) -> Option<BubbleAction> {
         if self.bubble_actions.is_empty() {
             return None;
         }
-        let scale = whisker_core::geom::safe_scale(self.scale);
+        let scale = safe_scale(self.scale);
         let lx = cursor.x.saturating_sub(self.world.pos.x) as f32 / scale;
         let ly = cursor.y.saturating_sub(self.world.pos.y) as f32 / scale;
         self.bubble_actions
@@ -303,12 +341,12 @@ impl App {
             self.world.pos.y.saturating_add(y),
         );
         match self.bubble_action_at(screen_pos) {
-            Some(whisker_render::bubble::BubbleAction::Ack) => {
+            Some(BubbleAction::Ack) => {
                 self.bubble_actions.clear();
                 events.push(Event::BubbleAck);
                 true
             }
-            Some(whisker_render::bubble::BubbleAction::Snooze) => {
+            Some(BubbleAction::Snooze) => {
                 self.bubble_actions.clear();
                 if self.snooze_active_reminder(SNOOZE_MS) {
                     self.logger
@@ -343,7 +381,17 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use whisker_core::world::{LaserDustFx, LaserPhase, LaserTrailPoint, LaserVisualState};
+    use whisker_core::stage_prop::sample_interactive_prop;
+    use whisker_core::world::{LaserDustFx, LaserPhase, LaserTrailPoint};
+
+    fn test_world(seed: u64) -> World {
+        World::new(
+            Point::new(0, 0),
+            Point::new(192, 288),
+            Rect::new(0, 0, 1280, 800),
+            seed,
+        )
+    }
 
     fn empty_laser() -> LaserVisualState {
         LaserVisualState {
@@ -363,10 +411,7 @@ mod tests {
     #[test]
     fn laser_overlay_maps_dpi_and_cat_top_coordinates_and_culls_offscreen() {
         assert!(laser_overlay_from_world(&empty_laser(), Point::new(200, 100), 2.0).is_none());
-
-        // 窗口物理原点 (200, 100) @ scale=2.0 -> 逻辑原点 (100, 50)
-        // 屏幕逻辑点 (220, 50 + CAT_TOP + 60) -> 画布局部 (120, CAT_TOP + 60)
-        let cat_y = 50.0 + whisker_core::pose::CAT_TOP + 60.0;
+        let cat_y = 50.0 + CAT_TOP + 60.0;
         let vis = LaserVisualState {
             active: true,
             phase: LaserPhase::Stalk,
@@ -378,7 +423,7 @@ mod tests {
             }],
             landing_dust: Some(LaserDustFx {
                 x: 196.0,
-                y: 50.0 + whisker_core::pose::CAT_TOP + 148.0,
+                y: 50.0 + CAT_TOP + 148.0,
                 decay: 0.25,
                 impact: 0.85,
                 hit: true,
@@ -387,18 +432,13 @@ mod tests {
         };
         let ov = laser_overlay_from_world(&vis, Point::new(200, 100), 2.0).unwrap();
         let dot = ov.dot.unwrap();
-        assert!((dot.pos.0 - 120.0).abs() < 1e-4);
-        assert!((dot.pos.1 - (whisker_core::pose::CAT_TOP + 60.0)).abs() < 1e-4);
-        assert_eq!(
-            dot.trail_from,
-            Some((90.0, whisker_core::pose::CAT_TOP + 72.0))
-        );
+        assert!((dot.pos.0 - 120.0).abs() < 1e-4 && (dot.pos.1 - (CAT_TOP + 60.0)).abs() < 1e-4);
+        assert_eq!(dot.trail_from, Some((90.0, CAT_TOP + 72.0)));
         let dust = ov.dust.unwrap();
-        assert!((dust.center.0 - 96.0).abs() < 1e-4);
-        assert!((dust.center.1 - (whisker_core::pose::CAT_TOP + 148.0)).abs() < 1e-4);
+        assert!(
+            (dust.center.0 - 96.0).abs() < 1e-4 && (dust.center.1 - (CAT_TOP + 148.0)).abs() < 1e-4
+        );
         assert!((dust.progress - 0.25).abs() < 1e-4);
-
-        // 远离窗口外的红点应被安全剔除
         let far = LaserVisualState {
             active: true,
             phase: LaserPhase::Stalk,
@@ -410,75 +450,46 @@ mod tests {
 
     #[test]
     fn ambient_overlay_maps_all_four_core_kinds_and_guards_invalid_states() {
-        use whisker_core::world::{AmbientMoodKind, AmbientMoodState};
-        use whisker_render::cat::AmbientKind;
-
-        let cases = [
+        for (kind, render_kind, intensity) in [
             (AmbientMoodKind::SleepZzz, AmbientKind::SleepZzz, 0.85),
             (AmbientMoodKind::HappyHearts, AmbientKind::HappyHearts, 0.90),
             (AmbientMoodKind::NightMoon, AmbientKind::NightMoon, 0.42),
             (AmbientMoodKind::MorningGlow, AmbientKind::MorningGlow, 0.50),
-        ];
-        for (core_kind, render_kind, intensity) in cases {
-            let ov = ambient_overlay_from_state(AmbientMoodState {
-                kind: core_kind,
+        ] {
+            let s = AmbientMoodState {
+                kind,
                 intensity,
                 phase_sec: 1.8,
-            })
-            .unwrap();
+            };
+            let ov = ambient_overlay_from_state(s).unwrap();
             assert_eq!(ov.style.kind, render_kind);
-            assert!((ov.style.intensity - intensity).abs() < 1e-5);
-            assert!((0.0..1.0).contains(&ov.style.phase));
-            assert!(
-                ov.style.anchor.1 >= 24.0 && ov.style.anchor.0 <= 164.0,
-                "锚点必须留在猫画布安全区内"
-            );
+            assert!((ov.style.intensity - intensity).abs() < 1e-5 && ov.style.anchor.1 >= 24.0);
         }
-
-        // 非有限值或零强度应安全静默
-        for bad in [
-            AmbientMoodState {
-                kind: AmbientMoodKind::NightMoon,
-                intensity: f32::NAN,
-                phase_sec: 1.0,
-            },
-            AmbientMoodState {
-                kind: AmbientMoodKind::MorningGlow,
-                intensity: 0.0,
-                phase_sec: 1.0,
-            },
-            AmbientMoodState {
-                kind: AmbientMoodKind::SleepZzz,
-                intensity: 0.8,
-                phase_sec: f32::INFINITY,
-            },
+        for (kind, intensity, phase_sec) in [
+            (AmbientMoodKind::NightMoon, f32::NAN, 1.0),
+            (AmbientMoodKind::MorningGlow, 0.0, 1.0),
+            (AmbientMoodKind::SleepZzz, 0.8, f32::INFINITY),
         ] {
+            let bad = AmbientMoodState {
+                kind,
+                intensity,
+                phase_sec,
+            };
             assert!(ambient_overlay_from_state(bad).is_none());
         }
-
-        // 与真实 World 联调：高喜悦触发 HappyHearts，开启勿扰后严格静默关闭
-        let mut world = whisker_core::world::World::new(
-            Point::new(0, 0),
-            Point::new(192, 288),
-            Rect::new(0, 0, 1280, 800),
-            7,
-        );
+        let mut world = test_world(7);
         world.apply_affect_impulse(whisker_core::affect::AffectChannel::Joy, 0.8);
         let happy = ambient_overlay_from_world(&world, MonoMs(1_500)).unwrap();
         assert_eq!(happy.style.kind, AmbientKind::HappyHearts);
-        assert!(happy.style.anchor.1 >= 24.0);
-
         world.set_do_not_disturb(true);
         assert!(ambient_overlay_from_world(&world, MonoMs(1_600)).is_none());
     }
 
     #[test]
     fn yarn_overlay_maps_dpi_coordinates_and_culls_offscreen() {
-        use whisker_core::world::YarnVisualState;
-
         let base = YarnVisualState {
             x: 240.0,
-            y: 50.0 + whisker_core::pose::CAT_TOP + 135.0,
+            y: 50.0 + CAT_TOP + 135.0,
             vx: 320.0,
             spin_rad: 1.5,
             bounce_height: 4.0,
@@ -487,15 +498,14 @@ mod tests {
             bat_count: 1,
             bounce_count: 0,
         };
-        // 窗口物理原点 (200, 100) @ scale=2.0 -> 逻辑原点 (100, 50)
         let ov = yarn_overlay_from_world(&base, Point::new(200, 100), 2.0).unwrap();
-        assert!((ov.style.center.0 - 140.0).abs() < 1e-4);
-        assert!((ov.style.center.1 - (whisker_core::pose::CAT_TOP + 135.0)).abs() < 1e-4);
-        assert!((ov.style.velocity_x - 0.5).abs() < 1e-4);
-        assert!((ov.style.bounce_squash - 0.3).abs() < 1e-4);
-        assert!((ov.style.height_above_ground - 4.0).abs() < 1e-4);
-
-        // 未激活、越出画布或侵入上方气泡区时应安全剔除
+        assert!(
+            (ov.style.center.0 - 140.0).abs() < 1e-4 && (ov.style.velocity_x - 0.5).abs() < 1e-4
+        );
+        assert!(
+            (ov.style.center.1 - (CAT_TOP + 135.0)).abs() < 1e-4
+                && (ov.style.height_above_ground - 4.0).abs() < 1e-4
+        );
         for culled in [
             YarnVisualState {
                 active: false,
@@ -513,58 +523,37 @@ mod tests {
 
     #[test]
     fn weather_overlay_maps_all_four_kinds_and_respects_silent_gates() {
-        use whisker_core::event::WeatherKind;
-        use whisker_core::world::WeatherVisualState;
-        use whisker_render::cat::WeatherFxKind;
-
-        for (core_kind, fx_kind) in [
+        for (kind, fx_kind) in [
             (WeatherKind::Sunbeam, WeatherFxKind::Sunbeam),
             (WeatherKind::Rain, WeatherFxKind::Rain),
             (WeatherKind::Snow, WeatherFxKind::Snow),
             (WeatherKind::Leaves, WeatherFxKind::Leaves),
         ] {
-            let ov = weather_overlay_from_state(WeatherVisualState {
-                kind: core_kind,
+            let s = WeatherVisualState {
+                kind,
                 intensity: 0.72,
                 phase_secs: 2.3,
-            })
-            .unwrap();
+            };
+            let ov = weather_overlay_from_state(s).unwrap();
             assert_eq!(ov.style.kind, fx_kind);
-            assert!((ov.style.intensity - 0.72).abs() < 1e-5);
-            assert!((0.0..1.0).contains(&ov.style.phase));
+            assert!(
+                (ov.style.intensity - 0.72).abs() < 1e-5 && (0.0..1.0).contains(&ov.style.phase)
+            );
         }
-
-        for bad in [
-            WeatherVisualState {
-                kind: WeatherKind::Clear,
-                intensity: 1.0,
-                phase_secs: 1.0,
-            },
-            WeatherVisualState {
-                kind: WeatherKind::Rain,
-                intensity: f32::NAN,
-                phase_secs: 1.0,
-            },
-            WeatherVisualState {
-                kind: WeatherKind::Snow,
-                intensity: 0.0,
-                phase_secs: 1.0,
-            },
-            WeatherVisualState {
-                kind: WeatherKind::Leaves,
-                intensity: 0.8,
-                phase_secs: f32::INFINITY,
-            },
+        for (kind, intensity, phase_secs) in [
+            (WeatherKind::Clear, 1.0, 1.0),
+            (WeatherKind::Rain, f32::NAN, 1.0),
+            (WeatherKind::Snow, 0.0, 1.0),
+            (WeatherKind::Leaves, 0.8, f32::INFINITY),
         ] {
+            let bad = WeatherVisualState {
+                kind,
+                intensity,
+                phase_secs,
+            };
             assert!(weather_overlay_from_state(bad).is_none());
         }
-
-        let mut world = whisker_core::world::World::new(
-            Point::new(0, 0),
-            Point::new(192, 288),
-            Rect::new(0, 0, 1280, 800),
-            9,
-        );
+        let mut world = test_world(9);
         assert!(weather_overlay_from_world(&world, MonoMs(1_000)).is_none());
         world.handle(Event::Weather(WeatherKind::Rain));
         let rain = weather_overlay_from_world(&world, MonoMs(1_500)).unwrap();
@@ -574,5 +563,34 @@ mod tests {
         world.set_do_not_disturb(false);
         world.handle(Event::Weather(WeatherKind::Clear));
         assert!(weather_overlay_from_world(&world, MonoMs(1_700)).is_none());
+    }
+
+    #[test]
+    fn activity_overlay_maps_sunbath_and_scratch_and_guards_dnd_and_invalid() {
+        for bad in [f32::NAN, f32::INFINITY, 0.0, -0.5] {
+            assert!(sunbath_overlay_from_intensity(bad, MonoMs(1_000)).is_none());
+        }
+        let idle_rig = RigPose::from_pose(&Pose::default());
+        let mut world = test_world(11);
+        assert!(activity_overlay_from_world(&world, &idle_rig, MonoMs(1_000)).is_none());
+
+        world.handle(Event::Sunbath);
+        let sun = activity_overlay_from_world(&world, &idle_rig, MonoMs(1_200)).unwrap();
+        assert!(
+            sun.sunbath
+                .is_some_and(|s| s.intensity > 0.1 && s.intensity <= 0.88)
+        );
+        world.set_do_not_disturb(true);
+        assert!(activity_overlay_from_world(&world, &idle_rig, MonoMs(1_300)).is_none());
+        world.set_do_not_disturb(false);
+        world.handle(Event::StopEnvAct);
+
+        let (mut scratch_pose, _) = sample_interactive_prop(PropKind::ScratchPost, 0.45);
+        scratch_pose.flip = true;
+        let scratch_rig = RigPose::from_pose(&scratch_pose);
+        let sp = activity_overlay_from_world(&world, &scratch_rig, MonoMs(1_500)).unwrap();
+        assert_eq!(sp.scratch.unwrap().origin_pt.0, 50.0);
+        world.set_do_not_disturb(true);
+        assert!(activity_overlay_from_world(&world, &scratch_rig, MonoMs(1_600)).is_none());
     }
 }

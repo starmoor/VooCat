@@ -1,11 +1,12 @@
-//! 默认猫的地面扬尘、项圈、晕眩漩涡眼/星环、连续张嘴、激光红点/扑击尘土、氛围情绪粒子、桌面微天气与晒太阳/抓板微特效绘制。
+//! 默认猫的地面扬尘、项圈、晕眩漩涡眼/星环、连续张嘴、激光红点/扑击尘土、氛围情绪粒子、桌面微天气、晒太阳/抓板与肉垫爪印微特效绘制。
 //!
-//! 子模块导航：连续张嘴与卷舌绘制 `mouth`，晕眩漩涡眼与星环绘制 `dizzy`，激光红点与扑击尘土原语 `laser_dust`，克制氛围情绪粒子 `ambient`，桌面微天气视觉层 `weather`，晒太阳光斑与抓板木屑 `sunbath`。
+//! 子模块导航：连续张嘴与卷舌绘制 `mouth`，晕眩漩涡眼与星环绘制 `dizzy`，激光红点与扑击尘土原语 `laser_dust`，克制氛围情绪粒子 `ambient`，桌面微天气视觉层 `weather`，晒太阳光斑与抓板木屑 `sunbath`，踩踩肉垫爪印 `pawprints`。
 
 mod ambient;
 mod dizzy;
 mod laser_dust;
 mod mouth;
+mod pawprints;
 mod sunbath;
 mod weather;
 
@@ -15,6 +16,7 @@ pub use ambient::{AmbientFxStyle, AmbientKind, draw_ambient_fx};
 pub(super) use dizzy::{draw_dizzy_eye, draw_dizzy_fx};
 pub use laser_dust::{LaserDotStyle, PounceDustStyle, draw_laser_dot, draw_pounce_dust};
 pub(super) use mouth::{draw_open_mouth, draw_open_mouth_with_tongue};
+pub use pawprints::{PawprintPalette, PawprintsStyle, draw_pawprints};
 pub use sunbath::{ScratchSparksStyle, SunbathGlowStyle, draw_scratch_sparks, draw_sunbath_glow};
 pub use weather::{WeatherFxKind, WeatherFxStyle, draw_weather_fx};
 

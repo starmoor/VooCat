@@ -6,9 +6,10 @@ use whisker_core::pose::Pose;
 use whisker_render::{
     canvas::Canvas,
     cat::{
-        AmbientFxStyle, AmbientKind, LaserDotStyle, Look, PounceDustStyle, ScratchSparksStyle,
-        SunbathGlowStyle, WeatherFxKind, WeatherFxStyle, draw_ambient_fx, draw_laser_dot,
-        draw_pounce_dust, draw_scratch_sparks, draw_sunbath_glow, draw_weather_fx,
+        AmbientFxStyle, AmbientKind, LaserDotStyle, Look, PawprintsStyle, PounceDustStyle,
+        ScratchSparksStyle, SunbathGlowStyle, WeatherFxKind, WeatherFxStyle, draw_ambient_fx,
+        draw_laser_dot, draw_pawprints, draw_pounce_dust, draw_scratch_sparks, draw_sunbath_glow,
+        draw_weather_fx,
     },
     frame::Frame,
     props::{self, Package, Tag},
@@ -46,6 +47,7 @@ const PROPS: &[&str] = &[
     "weather-leaves",
     "sunbath-glow",
     "scratch-sparks",
+    "pawprints",
 ];
 
 /// 把一个道具在一段动作里的样子并排画出来，用来在 Mac 上看效果。
@@ -168,6 +170,9 @@ pub(super) fn render_prop(opts: &Opts, prop: &str, scale: f32) -> io::Result<Fra
             }
             "scratch-sparks" => {
                 draw_scratch_sparks(&mut cv, ScratchSparksStyle::new(*t), (ox, 0.0));
+            }
+            "pawprints" => {
+                draw_pawprints(&mut cv, PawprintsStyle::new(*t), (ox, 0.0));
             }
             other => {
                 return Err(bad_input(format!(

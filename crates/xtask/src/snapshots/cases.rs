@@ -305,4 +305,13 @@ pub(super) const CASES: &[SnapshotCase] = &[
         name: "sunbath-glow",
         render_args: &["--prop", "sunbath-glow", "--t", "0.35"],
     },
+    // Batch 58 / R102：ID-54 抓板木屑与 ID-59 踩踩肉垫印
+    SnapshotCase {
+        name: "scratch-sparks",
+        render_args: &["--prop", "scratch-sparks", "--t", "0.35"],
+    },
+    SnapshotCase {
+        name: "pawprints",
+        render_args: &["--prop", "pawprints", "--t", "0.45"],
+    },
 ];
