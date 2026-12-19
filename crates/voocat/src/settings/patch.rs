@@ -78,6 +78,9 @@ pub(super) fn apply_patch_with_env(
             personality_tsundere: existing.personality_tsundere,
             personality_chattiness: existing.personality_chattiness,
             ambient_sound: existing.ambient_sound,
+            ambient_volume: existing.ambient_volume,
+            ambient_follow_pomodoro: existing.ambient_follow_pomodoro,
+            off_work_hhmm: existing.off_work_hhmm,
         },
         ..Default::default()
     };

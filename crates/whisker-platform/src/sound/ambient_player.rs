@@ -18,6 +18,28 @@ pub trait AmbientPlayer {
     fn play_loop(&mut self, kind: AmbientSoundKind, wav_bytes: Vec<u8>);
     /// 立刻停止当前循环播放并释放占用的内存缓冲。
     fn stop(&mut self);
+
+    /// 按音量百分比（`0..=100`）即时合成并循环播放；静音或 `Off` 时立刻停播。
+    fn play_ambient_with_volume(
+        &mut self,
+        kind: AmbientSoundKind,
+        sample_rate_hz: u32,
+        duration_ms: u32,
+        volume_pct: u8,
+    ) {
+        if kind == AmbientSoundKind::Off || volume_pct == 0 {
+            self.stop();
+            return;
+        }
+        let wav = super::ambient::synthesize_ambient_loop_with_volume(
+            kind,
+            sample_rate_hz,
+            duration_ms,
+            volume_pct,
+        )
+        .to_wav_bytes();
+        self.play_loop(kind, wav);
+    }
 }
 
 /// 测试用无副作用录制播放器：记录全部 `Play`/`Stop` 调用而不访问真实音频设备。

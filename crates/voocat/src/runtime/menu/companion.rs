@@ -117,6 +117,17 @@ pub(super) fn append_companion_items(
         format!("伴随白噪音：{}", settings.ambient_sound.label()),
         Some(ContextAction::CycleAmbientSound),
     ));
+    items.push((
+        format!(
+            "白噪音音量：{}",
+            crate::settings::ambient_volume_preset_label(settings.ambient_volume)
+        ),
+        Some(ContextAction::CycleAmbientVolume),
+    ));
+    items.push((
+        check_label(settings.ambient_follow_pomodoro, "专注自动伴随音"),
+        Some(ContextAction::ToggleAmbientFollowPomodoro),
+    ));
     items.push(("喂小鱼干".to_string(), Some(ContextAction::FeedFish)));
     items.push(("喂猫条".to_string(), Some(ContextAction::FeedTube)));
     items.push(("拍一张贴纸".to_string(), Some(ContextAction::ExportSticker)));
@@ -136,6 +147,7 @@ impl App {
                 let cfg = self.settings.pomodoro_config();
                 self.world.note_mono(now);
                 self.feed(vec![Event::Pomodoro(PomodoroCommand::Start(cfg))])?;
+                self.sync_ambient_audio();
                 self.say_menu_note(
                     format!("番茄钟开始：专注 {} 分钟，我安静陪你", cfg.focus_mins),
                     now,
@@ -145,6 +157,7 @@ impl App {
             ContextAction::PomodoroPause => {
                 self.world.note_mono(now);
                 self.feed(vec![Event::Pomodoro(PomodoroCommand::Pause)])?;
+                self.sync_ambient_audio();
                 let st = self.world.pomodoro_status(now);
                 self.say_menu_note(
                     format!("番茄钟已暂停，还剩 {}", st.remaining_label),
@@ -155,6 +168,7 @@ impl App {
             ContextAction::PomodoroResume => {
                 self.world.note_mono(now);
                 self.feed(vec![Event::Pomodoro(PomodoroCommand::Resume)])?;
+                self.sync_ambient_audio();
                 let st = self.world.pomodoro_status(now);
                 self.say_menu_note(
                     format!("继续番茄钟，还剩 {}", st.remaining_label),
@@ -165,6 +179,7 @@ impl App {
             ContextAction::PomodoroSkip => {
                 self.world.note_mono(now);
                 self.feed(vec![Event::Pomodoro(PomodoroCommand::Skip)])?;
+                self.sync_ambient_audio();
                 let st = self.world.pomodoro_status(now);
                 let phase = if st.phase == PomodoroPhase::Break {
                     "休息"
@@ -180,6 +195,7 @@ impl App {
             ContextAction::PomodoroStop => {
                 self.world.note_mono(now);
                 self.feed(vec![Event::Pomodoro(PomodoroCommand::Stop)])?;
+                self.sync_ambient_audio();
                 self.say_menu_note("番茄钟已结束，辛苦啦".to_string(), now, 2800);
             }
             ContextAction::DailyReview => self.show_daily_review(now),
@@ -329,6 +345,26 @@ impl App {
                 };
                 self.say_menu_note(msg, now, 3000);
             }
+            ContextAction::CycleAmbientVolume => {
+                self.mutate_setting(|s| {
+                    s.ambient_volume =
+                        crate::settings::next_ambient_volume_preset(s.ambient_volume);
+                });
+                self.sync_ambient_audio();
+                let vol = self.settings.ambient_volume;
+                let label = crate::settings::ambient_volume_preset_label(vol);
+                self.say_menu_note(format!("白噪音音量：{label}（{vol}%）"), now, 2600);
+            }
+            ContextAction::ToggleAmbientFollowPomodoro => {
+                self.mutate_setting(|s| s.ambient_follow_pomodoro = !s.ambient_follow_pomodoro);
+                self.sync_ambient_audio();
+                let msg = if self.settings.ambient_follow_pomodoro {
+                    "专注自动伴随音已开：番茄钟专注时自动轻声陪你"
+                } else {
+                    "专注自动伴随音已关"
+                };
+                self.say_menu_note(msg.to_string(), now, 2800);
+            }
             ContextAction::FeedFish => self.trigger_feed_treat(TreatKind::Fish, now)?,
             ContextAction::FeedTube => self.trigger_feed_treat(TreatKind::Tube, now)?,
             ContextAction::ExportSticker => match self.export_transparent_sticker(now) {
@@ -364,7 +400,8 @@ impl App {
         self.feed(vec![Event::FeedTreat(kind)])
     }
 
-    /// 计算当前实际可发声的伴随环境音类型：静音、免打扰、开箱、退场、全屏、密码框与隐私捂眼下严格返回 `Off`。
+    /// 计算当前实际可发声的伴随环境音类型：静音、免打扰、开箱、退场、全屏、密码框与隐私捂眼下严格返回 `Off`；
+    /// 开启「专注自动伴随音」时，仅番茄钟专注期发声（若原设为 `Off` 则默认使用 `Purr`），休息/暂停/未开启番茄钟时自动停播。
     pub(in crate::runtime) fn active_ambient_sound(
         &self,
     ) -> whisker_platform::sound::AmbientSoundKind {
@@ -380,9 +417,24 @@ impl App {
         {
             return AmbientSoundKind::Off;
         }
-        self.settings
+        let configured = self
+            .settings
             .ambient_sound
-            .resolve_kind(self.world.weather_kind())
+            .resolve_kind(self.world.weather_kind());
+        if self.settings.ambient_follow_pomodoro {
+            let pomo = self.world.pomodoro_status(self.clock.mono());
+            if pomo.phase == PomodoroPhase::Focus && !pomo.paused {
+                if configured == AmbientSoundKind::Off {
+                    AmbientSoundKind::Purr
+                } else {
+                    configured
+                }
+            } else {
+                AmbientSoundKind::Off
+            }
+        } else {
+            configured
+        }
     }
 
     /// 聚合当天已落盘的匿名化专注记录，通过宠物气泡展示简短猫咪口吻的今日回顾。

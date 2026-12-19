@@ -1,6 +1,12 @@
-//! 右键菜单「放置/收回小猫窝」「踩踩屏幕」与伴随白噪音运行期同步、静默门控单测（R103）。
+//! 右键菜单「放置/收回小猫窝」「踩踩屏幕」、伴随白噪音音量微调与番茄钟自动联动单测（R103 / R104）。
 
-use whisker_core::{apps::Category, event::WeatherKind, geom::Rect, perceive::WindowInfo};
+use whisker_core::{
+    apps::Category,
+    event::WeatherKind,
+    geom::Rect,
+    perceive::WindowInfo,
+    pomodoro::{PomodoroCommand, PomodoroConfig},
+};
 use whisker_platform::sound::{AmbientPlayerEvent, AmbientSoundKind, RecordingAmbientPlayer};
 
 use crate::settings::AmbientSoundSetting;
@@ -99,19 +105,20 @@ fn runtime_ambient_audio_syncs_auto_weather_and_stops_on_silent_gates() {
     let (mut app, _rx, _script) = app_with_window(vec![]);
     app.settings.muted = false;
     app.settings.volume = 80;
+    app.settings.ambient_volume = 60;
     app.settings.do_not_disturb = false;
     app.settings.ambient_sound = AmbientSoundSetting::Auto;
     let now = app.clock.mono();
 
     let mut ctrl = driver::AmbientAudioController::new(RecordingAmbientPlayer::default());
 
-    // Auto + Rain -> Rain；同目标声景重复同步完全去重。
+    // Auto + Rain -> Rain；同目标声景与音量重复同步完全去重。
     app.feed(vec![Event::Weather(WeatherKind::Rain)]).unwrap();
     assert_eq!(app.active_ambient_sound(), AmbientSoundKind::Rain);
-    assert!(ctrl.sync(app.active_ambient_sound()));
+    assert!(ctrl.sync(app.active_ambient_sound(), app.effective_ambient_volume()));
     assert!(
-        !ctrl.sync(app.active_ambient_sound()),
-        "同目标声景重复同步应去重"
+        !ctrl.sync(app.active_ambient_sound(), app.effective_ambient_volume()),
+        "同目标声景与音量重复同步应去重"
     );
 
     // 切到 Sunbeam -> Sunbeam。
@@ -119,16 +126,22 @@ fn runtime_ambient_audio_syncs_auto_weather_and_stops_on_silent_gates() {
         .unwrap();
     assert_eq!(app.active_ambient_sound(), AmbientSoundKind::Sunbeam);
     assert!(
-        ctrl.sync(app.active_ambient_sound()),
+        ctrl.sync(app.active_ambient_sound(), app.effective_ambient_volume()),
         "天气切换后应触发增量切歌"
     );
 
     // 静音立即切回 Off 并停播。
     app.settings.muted = true;
     assert_eq!(app.active_ambient_sound(), AmbientSoundKind::Off);
-    assert!(ctrl.sync(app.active_ambient_sound()), "静音应立即停播");
+    assert!(
+        ctrl.sync(app.active_ambient_sound(), app.effective_ambient_volume()),
+        "静音应立即停播"
+    );
     app.settings.muted = false;
-    assert!(ctrl.sync(app.active_ambient_sound()), "取消静音应恢复播放");
+    assert!(
+        ctrl.sync(app.active_ambient_sound(), app.effective_ambient_volume()),
+        "取消静音应恢复播放"
+    );
 
     // 全屏立即停播。
     app.feed(vec![Event::Windows(vec![WindowInfo {
@@ -144,20 +157,20 @@ fn runtime_ambient_audio_syncs_auto_weather_and_stops_on_silent_gates() {
     .unwrap();
     assert_eq!(app.active_ambient_sound(), AmbientSoundKind::Off);
     assert!(
-        ctrl.sync(app.active_ambient_sound()),
+        ctrl.sync(app.active_ambient_sound(), app.effective_ambient_volume()),
         "全屏应用激活时应立即停播"
     );
 
     // 退出全屏恢复后，密码框聚焦再次立刻停播。
     app.feed(vec![Event::Windows(vec![])]).unwrap();
     assert_eq!(app.active_ambient_sound(), AmbientSoundKind::Sunbeam);
-    assert!(ctrl.sync(app.active_ambient_sound()));
+    assert!(ctrl.sync(app.active_ambient_sound(), app.effective_ambient_volume()));
 
     app.feed(vec![Event::PasswordFocus { focused: true, now }])
         .unwrap();
     assert_eq!(app.active_ambient_sound(), AmbientSoundKind::Off);
     assert!(
-        ctrl.sync(app.active_ambient_sound()),
+        ctrl.sync(app.active_ambient_sound(), app.effective_ambient_volume()),
         "密码框聚焦时应立即停播"
     );
 
@@ -195,7 +208,88 @@ fn runtime_ambient_audio_syncs_auto_weather_and_stops_on_silent_gates() {
     ));
     assert_eq!(events[6], AmbientPlayerEvent::Stop);
 
-    // 顺带验证运行期全局桥接调用安全无 panic。
     let _ = app.sync_ambient_audio();
     app.stop_ambient_audio();
+}
+
+#[test]
+fn pomodoro_auto_ambient_and_volume_menu_sync() {
+    let dir = std::env::temp_dir().join(format!("voocat-r104-menu-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let dirs = AppDirs { home: dir.clone() };
+    dirs.ensure().unwrap();
+
+    let (mut app, _rx, script) = app_with_window(vec![]);
+    app.dirs = dirs;
+    app.settings.muted = false;
+    app.settings.volume = 100;
+    app.settings.ambient_volume = 60;
+    app.settings.ambient_sound = AmbientSoundSetting::Off;
+    app.settings.ambient_follow_pomodoro = false;
+
+    let pick_action = |app: &mut App, target: menu::ContextAction| {
+        let st = app.world.pomodoro_status(app.clock.mono());
+        let idx = menu::build_context_menu(
+            &app.settings,
+            &st,
+            menu::CompanionMenuState::from_world(&app.world),
+        )
+        .iter()
+        .position(|(_, act)| *act == Some(target))
+        .expect("菜单项必须存在");
+        script.menu_choice.set(Some(idx));
+        app.open_context_menu().unwrap();
+    };
+
+    // 1. 右键切换「白噪音音量」应在 60% -> 85% -> 35% -> 60% 循环。
+    pick_action(&mut app, menu::ContextAction::CycleAmbientVolume);
+    assert_eq!(app.settings.ambient_volume, 85);
+    pick_action(&mut app, menu::ContextAction::CycleAmbientVolume);
+    assert_eq!(app.settings.ambient_volume, 35);
+    pick_action(&mut app, menu::ContextAction::CycleAmbientVolume);
+    assert_eq!(app.settings.ambient_volume, 60);
+
+    // 2. 开启「专注自动伴随音」：番茄钟空闲时不发声，启动专注后默认用 Purr，进休息/停止后立刻停播。
+    pick_action(&mut app, menu::ContextAction::ToggleAmbientFollowPomodoro);
+    assert!(app.settings.ambient_follow_pomodoro);
+    assert_eq!(app.active_ambient_sound(), AmbientSoundKind::Off);
+
+    let mut ctrl = driver::AmbientAudioController::new(RecordingAmbientPlayer::default());
+    let now = app.clock.mono();
+    app.world.note_mono(now);
+    app.feed(vec![Event::Pomodoro(PomodoroCommand::Start(
+        PomodoroConfig::new(25, 5),
+    ))])
+    .unwrap();
+    assert_eq!(app.active_ambient_sound(), AmbientSoundKind::Purr);
+    assert!(ctrl.sync(app.active_ambient_sound(), app.effective_ambient_volume()));
+
+    // 专注期间调整音量应触发重同步。
+    pick_action(&mut app, menu::ContextAction::CycleAmbientVolume);
+    assert_eq!(app.settings.ambient_volume, 85);
+    assert!(ctrl.sync(app.active_ambient_sound(), app.effective_ambient_volume()));
+
+    // 跳过至休息期立刻停播。
+    app.feed(vec![Event::Pomodoro(PomodoroCommand::Skip)])
+        .unwrap();
+    assert_eq!(app.active_ambient_sound(), AmbientSoundKind::Off);
+    assert!(ctrl.sync(app.active_ambient_sound(), app.effective_ambient_volume()));
+
+    // 切回专注期并设置 Rain，应按 Rain 发声；静音仍严格停播。
+    app.settings.ambient_sound = AmbientSoundSetting::Rain;
+    app.feed(vec![Event::Pomodoro(PomodoroCommand::Skip)])
+        .unwrap();
+    assert_eq!(app.active_ambient_sound(), AmbientSoundKind::Rain);
+    assert!(ctrl.sync(app.active_ambient_sound(), app.effective_ambient_volume()));
+
+    app.settings.muted = true;
+    assert_eq!(app.active_ambient_sound(), AmbientSoundKind::Off);
+    assert!(ctrl.sync(app.active_ambient_sound(), app.effective_ambient_volume()));
+
+    app.settings.muted = false;
+    app.feed(vec![Event::Pomodoro(PomodoroCommand::Stop)])
+        .unwrap();
+    assert_eq!(app.active_ambient_sound(), AmbientSoundKind::Off);
+    app.stop_ambient_audio();
+    let _ = std::fs::remove_dir_all(&dir);
 }

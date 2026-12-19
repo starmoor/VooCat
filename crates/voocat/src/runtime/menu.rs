@@ -41,6 +41,8 @@ pub(super) enum ContextAction {
     TriggerPawprints,
     CycleWeather,
     CycleAmbientSound,
+    CycleAmbientVolume,
+    ToggleAmbientFollowPomodoro,
     FeedFish,
     FeedTube,
     ExportSticker,
@@ -220,6 +222,8 @@ impl App {
             | ContextAction::TriggerPawprints
             | ContextAction::CycleWeather
             | ContextAction::CycleAmbientSound
+            | ContextAction::CycleAmbientVolume
+            | ContextAction::ToggleAmbientFollowPomodoro
             | ContextAction::FeedFish
             | ContextAction::FeedTube
             | ContextAction::ExportSticker
