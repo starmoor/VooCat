@@ -212,6 +212,15 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
             let opts = Opts::parse(rest, &["id"], &[])?;
             settle(commands::control::sim_skit(action, &opts, json), json)
         }
+        Some("sim-timer") => {
+            let action = positional(&tail, 0);
+            let minutes = if action == Some("start") { positional(&tail, 1) } else { None };
+            let skip = usize::from(action.is_some()) + usize::from(minutes.is_some());
+            let rest = tail.get(skip..).unwrap_or(&[]);
+            let opts = Opts::parse(rest, &["id", "label"], &[])?;
+            settle(commands::control::sim_timer(action, minutes, &opts, json), json)
+        }
+        Some("sim-pedometer") => run_command(commands::control::sim_pedometer, &Opts::parse(&tail, &["id"], &[])?, json),
         Some("sim-windows") => run_command(commands::control::sim_windows, &Opts::parse(&tail, &["id", "windows", "file"], &["clear"])?, json),
         Some("sim-jump") => run_command(commands::control::sim_jump, &Opts::parse(&tail, &["id", "target"], &[])?, json),
         Some("sim-session") => run_command(commands::control::sim_session, &Opts::parse(&tail, &["id", "what", "ago-ms"], &[])?, json),

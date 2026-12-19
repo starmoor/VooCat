@@ -496,3 +496,68 @@ pub fn sim_skit(action: Option<&str>, opts: &Opts, json: bool) -> io::Result<i32
         },
     )
 }
+
+/// 测试用：控制或查询快捷喝水/歇眼倒计时状态机。
+pub fn sim_timer(
+    action: Option<&str>,
+    minutes_arg: Option<&str>,
+    opts: &Opts,
+    json: bool,
+) -> io::Result<i32> {
+    let req = match action {
+        Some("start") => {
+            let raw_mins = minutes_arg.ok_or_else(|| {
+                crate::cli::usage(
+                    "用法：voocat sim-timer start <分钟 1..=180> [--label 文案] [--id 实例]".into(),
+                )
+            })?;
+            let mins: u16 = raw_mins
+                .parse()
+                .map_err(|_| crate::cli::usage(format!("分钟数应为 1..=180 整数：{raw_mins}")))?;
+            if !(whisker_core::world::QUICK_TIMER_MIN_MINUTES
+                ..=whisker_core::world::QUICK_TIMER_MAX_MINUTES)
+                .contains(&mins)
+            {
+                return Err(crate::cli::usage(format!(
+                    "分钟数必须在 1..=180 之间：{mins}"
+                )));
+            }
+            let mut r = json!({"cmd": "sim-timer", "action": "start", "minutes": mins});
+            if let Some(label) = opts.get("label") {
+                r["label"] = json!(label);
+            }
+            r
+        }
+        Some("cancel") => json!({"cmd": "sim-timer", "action": "cancel"}),
+        Some("status") => json!({"cmd": "sim-timer", "action": "status"}),
+        _ => {
+            return Err(crate::cli::usage(
+                "用法：voocat sim-timer start <分钟> [--label 文案] | cancel | status [--id 实例]"
+                    .into(),
+            ));
+        }
+    };
+    finish(call(opts, req), json, |v| {
+        let t = &v["timer"];
+        let active = t["active"].as_bool().unwrap_or(false);
+        let rem = t["remaining_ms"].as_u64().unwrap_or(0);
+        let label = t["label"].as_str().unwrap_or("");
+        let done = t["completed_count"].as_u64().unwrap_or(0);
+        format!(
+            "快捷倒计时 {}（剩余 {}s，文案 {label:?}，累计完成 {done} 次）",
+            if active { "计时中" } else { "空闲" },
+            rem / 1000
+        )
+    })
+}
+
+/// 测试用：查询每日猫步计步器与窗顶跳跃里程碑快照。
+pub fn sim_pedometer(opts: &Opts, json: bool) -> io::Result<i32> {
+    finish(call(opts, json!({"cmd": "sim-pedometer"})), json, |v| {
+        let p = &v["pedometer"];
+        let steps = p["steps_today"].as_u64().unwrap_or(0);
+        let jumps = p["window_jumps_today"].as_u64().unwrap_or(0);
+        let dist = p["distance_px_today"].as_u64().unwrap_or(0);
+        format!("今日猫步 {steps} 步（里程 {dist}px，跳上窗顶 {jumps} 次）")
+    })
+}
