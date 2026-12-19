@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 259 | 45329 | `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 306 | 56482 | `lib.rs` |
+| `voocat` | `crates/voocat/src/` | 262 | 46088 | `main.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 308 | 57448 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 21 | 3083 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 63 | 10344 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 20 | 3380 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 128 | 20838 | `lib.rs` |
-| `whisker-render` | `crates/whisker-render/src/` | 98 | 16611 | `lib.rs` |
-| `xtask` | `crates/xtask/src/` | 22 | 3610 | `main.rs` |
-| **合计** | - | **917** | **159677** | - |
+| `whisker-render` | `crates/whisker-render/src/` | 98 | 16737 | `lib.rs` |
+| `xtask` | `crates/xtask/src/` | 22 | 3619 | `main.rs` |
+| **合计** | - | **922** | **161537** | - |
 
 ## 源码索引
 
-### voocat（259 个文件，45329 行）
+### voocat（262 个文件，46088 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -27,8 +27,8 @@
 |---|---|---:|
 | `main.rs` | 产品入口：解析子命令、初始化目录与日志，然后把活交给各 whisker crate。业务不写在这里。 | 134 |
 | `builtin.rs` | 内置 mod：跟着 exe 一起发的默认内容。用户可以用同 id 的 mod 盖掉，也可以用 `voocat mod disable` 停掉。 | 31 |
-| `cli.rs` | 子命令解析与分发。手写而不用 clap：命令很少，省依赖，AI 也能一眼看完。 | 227 |
-| `cli/help.rs` | `voocat help` 输出的命令行帮助文本。 | 87 |
+| `cli.rs` | 子命令解析与分发。手写而不用 clap：命令很少，省依赖，AI 也能一眼看完。 | 233 |
+| `cli/help.rs` | `voocat help` 输出的命令行帮助文本。 | 88 |
 | `cli/opts.rs` | 轻量命令行选项解析器：支持 `--key value` 与 `--flag`，不依赖外部参数解析库。 | 88 |
 | `cli/r21_tests.rs` | R21 接线的 CLI 参数解析、帮助文案与错误分支测试。 | 79 |
 | `cli/support.rs` | 命令行分发的选项解析辅助、退出码收敛与子命令选项表定义。 | 120 |
@@ -42,7 +42,7 @@
 | `commands/bench/soak.rs` | bench 命令的 24 小时确定性虚拟长跑压测与状态不变量校验。 | 273 |
 | `commands/control.rs` | status、stop、shot、frame、pomodoro 与 sim-*：命令行通过控制通道和运行中的实例对话。sim-* 是测试用的注入。协议见 `runtime::control`。 | 212 |
 | `commands/control/pomodoro.rs` | `voocat pomodoro` 命令行子命令实现：校验预设/自定义互斥参数并通过控制通道驱动实例番茄钟。 | 113 |
-| `commands/control/sim.rs` | `sim-*` 与 `say` 控制命令：向运行中的实例注入光标、拖动、微动作、前台窗口、时间、会话与对话交互。 | 317 |
+| `commands/control/sim.rs` | `sim-*` 与 `say` 控制命令：向运行中的实例注入光标、拖动、微动作、前台窗口、时间、会话与对话交互。 | 356 |
 | `commands/control/sim/world.rs` | 窗口地形注入、跳跃与开箱交互（`sim-windows`/`sim-jump`/`sim-onboard`/`sim-text`/`sim-call`）控制命令实现。 | 190 |
 | `commands/control/terrain.rs` | `dump-terrain` 客户端命令与 `sim-windows --file` fixture 提取辅助函数。 | 182 |
 | `commands/control/terrain_svg.rs` | 零依赖静态 SVG 地形诊断图渲染器（纯字符串拼装，不含窗口标题或可执行路径）。 | 268 |
@@ -80,7 +80,7 @@
 | `commands/render/poses/meta.rs` | 命名姿态元数据：默认多帧条带采样时长、退出演出主题与互动扩展道具映射。 | 77 |
 | `commands/render/poses/presets.rs` | `voocat render --pose` 的静态与手工编排预设姿态表（含基础表情、惊吓、落地与疾冲姿态）。 | 198 |
 | `commands/render/poses/tests.rs` | `voocat render --pose` 命名姿态表单元测试：核心采样器对齐与表情通道符号校验。 | 109 |
-| `commands/render/props.rs` | 道具预览与开箱第三幕铭牌渲染：支持包裹、铭牌刻字/擦除、信号波与整窗铭牌预览。 | 222 |
+| `commands/render/props.rs` | 道具预览与开箱第三幕铭牌渲染：支持包裹、铭牌刻字/擦除、信号波与整窗铭牌预览。 | 284 |
 | `commands/render/tests.rs` | headless 渲染命令单元测试：诊断 JSON、探头裁剪与参数校验。 | 120 |
 | `commands/selftest.rs` | selftest：headless 自检，不建窗口。每项检查有名字、结果与细节，`--json` 给 AI 读。 | 150 |
 | `commands/settings.rs` | `voocat settings show\|set`：查看或修改音量、静音、漫步频率、窗顶地形、开机自启与大模型配置，并通知运行中的实例热重载。 | 235 |
@@ -150,11 +150,11 @@
 | `runtime/context/format.rs` | 运行时系统提示词的状态、时段、行为、互动与短事件中文文案映射。 | 128 |
 | `runtime/context/tests.rs` | 提示词拼装、人设读取与窗口标题隐私边界单元测试。 | 171 |
 | `runtime/context/tests/prompt_sections.rs` | 系统提示词中的 mod 人设补充、记忆分级预算与提醒摘要注入单元测试。 | 204 |
-| `runtime/control.rs` | 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。 | 185 |
+| `runtime/control.rs` | 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。 | 188 |
 | `runtime/control/capture.rs` | 控制通道的截图与窗口抓帧命令（`shot`/`frame`）及矩形裁剪辅助函数。 | 82 |
-| `runtime/control/handle.rs` | 控制指令派发与事件投递：将解析后的 `Control` 分发给 `App` 各子系统并返回 JSON 回复。 | 228 |
+| `runtime/control/handle.rs` | 控制指令派发与事件投递：将解析后的 `Control` 分发给 `App` 各子系统并返回 JSON 回复。 | 229 |
 | `runtime/control/laser.rs` | 激光红点逗猫控制协议解析与执行（`sim-laser on\|off\|status`）。 | 68 |
-| `runtime/control/parse.rs` | 控制协议 JSON 行命令解析器，将请求文本反序列化为 `Control` 枚举。 | 231 |
+| `runtime/control/parse.rs` | 控制协议 JSON 行命令解析器，将请求文本反序列化为 `Control` 枚举。 | 232 |
 | `runtime/control/parse/sim.rs` | 控制协议的模拟、同伴与开箱引导命令解析（`sim-jump`、`peer-ping`、`sim-onboard`、`sim-text`、`sim-call`、`sim-micro`）。 | 132 |
 | `runtime/control/parse/windows.rs` | 控制协议 `sim-windows` 窗口列表解析与边界校验。 | 123 |
 | `runtime/control/peek_box.rs` | 「钻纸箱躲猫猫」控制协议解析与执行（`sim-peek-box start\|swat\|pop\|stop\|status`）。 | 54 |
@@ -163,10 +163,12 @@
 | `runtime/control/terrain.rs` | 脱敏桌面地形快照导出（`dump-terrain`）：白名单裁剪窗口字段并确保控制回复不超单行帧上限。 | 103 |
 | `runtime/control/terrain/tests.rs` | 脱敏地形快照导出白名单裁剪、单行上限与分类往返测试。 | 203 |
 | `runtime/control/tests.rs` | 控制协议解析与分发的单元测试。 | 346 |
-| `runtime/control/tests/commands.rs` | 控制命令全分支往返解析、气泡类型与番茄钟状态契约单元测试。 | 268 |
+| `runtime/control/tests/commands.rs` | 控制命令全分支往返解析、气泡类型与番茄钟状态契约单元测试。 | 315 |
 | `runtime/control/treat.rs` | 小鱼干 / 猫条交互投喂控制协议解析与执行（`sim-treat fish\|tube\|status`）。 | 48 |
+| `runtime/control/yarn.rs` | 可拨动桌面毛线球控制协议解析与执行（`sim-yarn spawn\|flick\|stop\|status [--vx <值>]`）。 | 84 |
 | `runtime/driver.rs` | 驱动：窗口事件翻成内核事件，内核效果交给平台执行。运行时的“手脚”。 | 216 |
-| `runtime/driver/brain_io.rs` | 运行时大模型回包处理、快捷聊天门控与失败恢复。 | 254 |
+| `runtime/driver/brain_io.rs` | 运行时大模型回包处理、快捷聊天门控、情绪感知主动闲聊与失败恢复。 | 258 |
+| `runtime/driver/brain_io/mood_chat.rs` | 情绪感知主动闲聊触发器：长冷却平静间隙结合今日专注小结、三元情绪与显式记忆发起暖心闲聊，支持异步大模型润色与离线优雅降级。 | 174 |
 | `runtime/driver/brain_io/quick_chat.rs` | 桌面内联快捷聊天栏门控与轮询，以及大模型调用失败时的回应与控频处理。 | 149 |
 | `runtime/driver/brain_io/tool_tests.rs` | 大模型仅工具回复、常驻确认气泡与记忆分级工具单元测试。 | 217 |
 | `runtime/driver/brain_io/tool_tests/reminders.rs` | 大模型定时提醒工具（set_reminder / list_reminders / cancel_reminder）参数校验与落盘单测。 | 174 |
@@ -174,8 +176,9 @@
 | `runtime/driver/brain_io/tools.rs` | 大模型与 mod 共用的内置工具分派、工具兜底话术与后台线程收尾（提醒类工具见 `reminders` 子模块）。 | 257 |
 | `runtime/driver/brain_io/tools/reminders.rs` | 大模型定时提醒工具（set_reminder / list_reminders / cancel_reminder）与绝对时间点解析。 | 201 |
 | `runtime/driver/brain_io/tools/reminders/query.rs` | 大模型定时提醒工具的查询与取消分支（list_reminders / cancel_reminder）。 | 87 |
-| `runtime/driver/brain_io_tests.rs` | 运行时大模型回包处理、快捷聊天门控与日志脱敏单元测试。 | 146 |
+| `runtime/driver/brain_io_tests.rs` | 运行时大模型回包处理、快捷聊天门控与日志脱敏单元测试。 | 210 |
 | `runtime/driver/brain_io_tests/gates_and_usage.rs` | 大模型回包脱敏、隐私/离场门控与 token 用量落盘单元测试。 | 243 |
+| `runtime/driver/care.rs` | 领养纪念日、固定节假日彩蛋与久坐/深夜轻柔关怀的运行时周期接线。 | 192 |
 | `runtime/driver/control_io.rs` | 控制通道与卡顿恢复：控制请求日志脱敏、排队请求处理与主循环卡顿后重装低级键鼠钩子。 | 73 |
 | `runtime/driver/debug.rs` | 运行时调试面板的快照组装、4Hz 推送与双向编辑/动作触发轮询。 | 257 |
 | `runtime/driver/debug/cli.rs` | 调试窗口常用 CLI 快捷命令派发：内存态指令复用 `control::handle`，外部/IO 指令在后台线程异步执行。 | 213 |
@@ -188,23 +191,23 @@
 | `runtime/driver/layout.rs` | 运行时显示器热插拔重排、档案读写与提醒重载驱动方法。 | 174 |
 | `runtime/driver/onboard.rs` | 运行时首次开箱输入窗轮询、提交与状态同步方法。 | 254 |
 | `runtime/driver/onboard/models.rs` | 运行时首次开箱第四幕大模型列表异步拉取、序号去重与重置逻辑。 | 99 |
-| `runtime/driver/reminders.rs` | 运行时提醒气泡队列、确认回写、隐私/聊天让位恢复与多实例重载广播。 | 276 |
+| `runtime/driver/reminders.rs` | 运行时提醒气泡队列、确认回写、隐私/聊天让位恢复、主动关怀轮询与多实例重载广播。 | 282 |
 | `runtime/driver/settings.rs` | 运行时应用设置同步与设置/大模型配置热重载驱动方法。 | 94 |
 | `runtime/helpers.rs` | 运行时辅助函数与 `App` 单轮步进收口方法。 | 203 |
 | `runtime/helpers/hub.rs` | 传感器中枢命名锁竞选、使用记录清理与提醒摘要同步辅助。 | 110 |
-| `runtime/helpers/render.rs` | 运行时整窗渲染组装、窗口定位与常驻气泡动作按钮命中点击辅助。 | 475 |
+| `runtime/helpers/render.rs` | 运行时整窗渲染组装、窗口定位与常驻气泡动作按钮命中点击辅助。 | 407 |
 | `runtime/init.rs` | 实例运行时启动引导：日志清理、控制通道监听、存档/配置/mod/大模型加载与开箱触发。 | 241 |
 | `runtime/init/post_boot.rs` | 启动后装配：应用设置、传感器中枢竞选、mod/档案/提醒/人设/大模型加载与开箱触发。 | 119 |
 | `runtime/init/setup.rs` | 启动前置装配辅助：控制通道监听、显示器枚举、档案与设置加载、字体及后台线程启动。 | 107 |
-| `runtime/menu.rs` | 宠物右键上下文菜单构建与调试选项分发（当前验证期暂隐藏喂食等照顾项）。 | 485 |
-| `runtime/menu/companion.rs` | 右键菜单中的陪伴与日常交互项（番茄钟、今日回顾、逗猫激光红点、钻纸箱躲猫猫与「我的猫咪」档案入口）。 | 199 |
+| `runtime/menu.rs` | 宠物右键上下文菜单构建与调试选项分发（当前验证期暂隐藏喂食等照顾项）。 | 489 |
+| `runtime/menu/companion.rs` | 右键菜单中的陪伴与日常交互项（番茄钟、今日回顾、逗猫激光红点、钻纸箱躲猫猫、投喂零食与「我的猫咪」档案入口）。 | 217 |
 | `runtime/mods.rs` | mod 接线：把猫的现状递给 mod，把 mod 交出的意图翻成内核的 Event。 | 256 |
 | `runtime/mods/app_sync.rs` | mod 接线在 `App` 侧的同步与快照刷新：工具/人设同步、重载、配色应用、报告日志与只读现状快照。 | 141 |
 | `runtime/mods/intents.rs` | mod 钩子派发、工具路由、意图落地与气泡排队刷新。 | 264 |
 | `runtime/mods/mapping.rs` | mod 接线键值映射：把内核枚举、事件原因与信号稳定地翻成 mod 可读的脱敏键值与 JSON 片段。 | 141 |
 | `runtime/mods/sprites.rs` | 运行时序列帧形象包桥接：将 `whisker-mod` 编排好的 `sprites.toml` 与 PNG 资产解码为 `whisker-render::sprite_pack::SpritePack`。 | 123 |
 | `runtime/mods/tests.rs` | 运行时 mod 接线层的事件与原因键值映射单元测试。 | 174 |
-| `runtime/peers.rs` | 同伴在场同步：把本实例的位置与朝向原子写入共享目录，并读取同机其他活着的猫。 | 250 |
+| `runtime/peers.rs` | 同伴在场同步：把本实例的位置与朝向原子写入共享目录，并读取同机其他活着的猫。 | 256 |
 | `runtime/peers/tests.rs` | 同伴在场同步单元测试：心跳读写、过期过滤、孤儿清理、动作与睡眠字段往返。 | 213 |
 | `runtime/runner.rs` | 实例运行时主循环入口：消息泵节拍、错误退避、档案定时落盘与优雅退出收尾。 | 107 |
 | `runtime/sensors.rs` | 感知接线：把平台的查询结果翻成内核事件。前台窗口、空闲时长、可见窗口快照都在这里。 | 260 |
@@ -246,8 +249,8 @@
 | `runtime/tests/reminders/preview.rs` | 运行时提醒气泡在大模型改写、流式预览与非提醒确认并发时的挂起恢复测试。 | 148 |
 | `runtime/tests/reminders/snooze.rs` | 运行时提醒开箱/退场/隐私门控与非中枢门控单元测试。 | 189 |
 | `runtime/tests/reminders/snooze/click_and_restart.rs` | 稍后提醒写盘广播、跨重启不提前重弹与气泡按钮点击全链路回归测试。 | 165 |
-| `runtime/tests/settings_dialog.rs` | 运行时托盘退出、设置弹窗应用补丁、改猫名删实例与开箱铭牌聚焦测试。 | 492 |
-| `runtime/tests/settings_dialog/companion_menu.rs` | 右键菜单逗猫激光红点、钻纸箱躲猫猫与「我的猫咪」显式记忆管理端到端集成测试。 | 150 |
+| `runtime/tests/settings_dialog.rs` | 运行时托盘退出、设置弹窗应用补丁、改猫名删实例与开箱铭牌聚焦测试。 | 502 |
+| `runtime/tests/settings_dialog/companion_menu.rs` | 右键菜单逗猫激光红点、钻纸箱躲猫猫与「我的猫咪」显式记忆管理端到端集成测试。 | 255 |
 | `runtime/tests/settings_dialog/instance_and_fetcher.rs` | 设置弹窗改猫名与安全删除实例集成测试；模型列表回调测试见 `model_fetcher`。 | 156 |
 | `runtime/tests/settings_dialog/instance_and_fetcher/model_fetcher.rs` | 设置弹窗模型列表拉取回调注入与已保存密钥复用集成测试。 | 158 |
 | `runtime/tests/settings_mods.rs` | 运行时打开设置面板时 Mod 回调、Token 用量加载器注入与取消关闭后的 Mod 重载测试；令牌隔离用例见 `stale_token`。 | 231 |
@@ -285,7 +288,7 @@
 | `usage_summary/format.rs` | 每日使用回顾小结的文案生成、终端格式化与脱敏 LLM 事实摘要拼装。 | 129 |
 | `usage_summary/tests.rs` | 每日使用回顾小结与隐私脱敏单元测试。 | 158 |
 
-### whisker-core（306 个文件，56482 行）
+### whisker-core（308 个文件，57448 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -304,7 +307,7 @@
 | `behavior/api.rs` | `BehaviorState` 对外状态查询、唤醒、外部请求、隐私静默与随机数辅助方法。 | 158 |
 | `behavior/care.rs` | 照顾互动动作的多变体行为与微动作反馈解析（零外部依赖、完全确定性）。 | 231 |
 | `behavior/care_tests.rs` | 照顾互动多变体解析与 `World` 端安全边界单元测试。 | 275 |
-| `behavior/contagion.rs` | 同伴动作传染状态机：同屏 600 逻辑 px 内同伴打哈欠或伸懒腰时，在 2–5 秒窗内触发同款动作，并带冷却防无限乒乓连锁。 | 175 |
+| `behavior/contagion.rs` | 同伴动作传染与近距离多猫社交互动状态机。 | 262 |
 | `behavior/contagion_tests.rs` | 同伴传染性打哈欠与伸懒腰的确定性单元测试。 | 268 |
 | `behavior/dizzy.rs` | 可复用晕眩反应状态机与近距光标绕头转圈检测（供 `ID-29` 与后续剧烈甩动反应共用）。 | 232 |
 | `behavior/dizzy/curve.rs` | 晕眩包络与姿态曲线：管理淡入淡出强度、相位推进、姿态叠加及无状态预览采样。 | 84 |
@@ -415,7 +418,7 @@
 | `depart/tests.rs` | 退出离场演出阶段步进、多主题抽样与硬超时单元测试。 | 121 |
 | `depart/theme.rs` | 退出演出视觉主题枚举、字符串解析、对应舞台道具映射与时段权重随机选择。 | 70 |
 | `effect.rs` | 内核输出效果。内核不碰 OS，想做什么都通过 Effect 交给平台层执行，headless 测试里只断言效果。 | 62 |
-| `event.rs` | 内核输入事件。平台层、IO 线程、mod、大模型的一切输入都归一成 Event，内核只吃这一种。 | 232 |
+| `event.rs` | 内核输入事件。平台层、IO 线程、mod、大模型的一切输入都归一成 Event，内核只吃这一种。 | 262 |
 | `gaze.rs` | 分段注视与输密码捂眼状态机：控制视线节奏、多目标权重、快速光标捕捉，以及密码框聚焦时的捂眼与偷瞄。 | 260 |
 | `gaze/action.rs` | 动作配合眼神模式：近距光标迟滞与静止脱敏、动作默认视线与前向轻扫视。 | 193 |
 | `gaze/action/tests.rs` | 动作配合眼神模式单元测试：远距忽略、近距迟滞脱敏、坐标覆写与模式解析。 | 85 |
@@ -515,14 +518,14 @@
 | `terrain/types.rs` | 地形与跳跃管线的基础常量、坐标换算函数与核心数据结构。 | 194 |
 | `time.rs` | 时间约定：内核只认两种毫秒数，进程内单调时钟和墙钟。间隔与超时用前者，落盘和时间语义用后者。 | 213 |
 | `usage.rs` | 使用记录的汇总：把一天的焦点时段按类目与软件加总，给 status、提醒与认知识别用。 | 107 |
-| `world.rs` | World：内核状态机。收 Event 出 Effect，单线程，不碰 OS。 | 259 |
+| `world.rs` | World：内核状态机。收 Event 出 Effect，单线程，不碰 OS。 | 268 |
 | `world/ambient_mood.rs` | 氛围情绪粒子状态推导（只读）：将桌宠的睡眠、愉悦、踩奶、投喂余韵与昼夜静默陪伴映射为 4 种氛围粒子状态，并严格遵守全屏/隐私/勿扰/互动互斥门控。 | 122 |
 | `world/care_nudge.rs` | 领养纪念日 / 固定节假日彩蛋与久坐 / 深夜主动关怀引擎（纯 `whisker-core` 零外部依赖）。 | 288 |
-| `world/ctor.rs` | `World` 实例构造、互动反馈与顶层事件入口分发（`new` / `react` / `handle`）。 | 116 |
+| `world/ctor.rs` | `World` 实例构造、互动反馈与顶层事件入口分发（`new` / `react` / `handle`）。 | 117 |
 | `world/debug.rs` | 内核调试覆写状态、开发期固定开关默认值与参数快照查询。 | 252 |
 | `world/debug/apply.rs` | 内核调试的地形高度差诊断摘要、临时补丁应用、冷却清空与动画动作直触。 | 197 |
-| `world/events.rs` | `World::handle` 除节拍与光标外其余输入事件的分发处理。 | 260 |
-| `world/events/drag_and_layout.rs` | 拖拽起止增量与显示器布局变更事件处理。 | 108 |
+| `world/events.rs` | `World::handle` 除节拍与光标外其余输入事件的分发处理。 | 270 |
+| `world/events/drag_and_layout.rs` | 拖拽起止增量与显示器布局变更事件处理。 | 109 |
 | `world/events/handlers.rs` | `World::handle` 的观察节拍、菜单与开箱启动事件处理器。 | 235 |
 | `world/events/poke.rs` | `World::handle` 的轻戳摸头与连续狂点烦躁事件处理器。 | 123 |
 | `world/expression.rs` | 运行时表情混合器：将三元瞬时情绪 `Affect`、当前主行为、微动作、疲劳与饥渴状态 | 218 |
@@ -530,19 +533,19 @@
 | `world/helpers/geometry.rs` | 窗口所在屏幕区域选择、矩形重叠面积、气泡文案裁剪与相关辅助单元测试。 | 126 |
 | `world/helpers/onboard_and_quit.rs` | 开箱步骤应用、声音门控、焦点时段导出与退出关门演出编排。 | 144 |
 | `world/helpers/step.rs` | `World` 的动作单调步进、即时落盘与落地特效、风味台词门控及照顾变体触发辅助函数。 | 243 |
-| `world/laser.rs` | 激光红点逗猫状态机、体力收尾、安全退出门控与只读视觉快照。 | 547 |
-| `world/peek_box.rs` | 「钻纸箱躲猫猫」三段互动状态机（躲藏探头 `Hide`、鼠标靠近探爪 `Swat`、点击或超时惊喜蹦出 `Pop`）、自主低频触发与安全退出门控。 | 387 |
+| `world/laser.rs` | 激光红点逗猫状态机、体力收尾、安全退出门控与只读视觉快照。 | 548 |
+| `world/peek_box.rs` | 「钻纸箱躲猫猫」三段互动状态机（躲藏探头 `Hide`、鼠标靠近探爪 `Swat`、点击或超时惊喜蹦出 `Pop`）、自主低频触发与安全退出门控。 | 388 |
 | `world/pomodoro.rs` | 番茄钟陪伴模式在 `World` 中的接入：状态查询、命令分发、阶段切换反馈与休息伸懒腰气泡。 | 104 |
-| `world/pose.rs` | `World` 的帧率节拍调度与原始目标姿态计算。 | 158 |
+| `world/pose.rs` | `World` 的帧率节拍调度与原始目标姿态计算。 | 159 |
 | `world/pose/accessors.rs` | `World` 的骨骼输出、遮挡查询、微动作触发与只读状态访问器。 | 158 |
 | `world/query.rs` | `World` 的公开只读查询、存档快照与恢复以及数值情绪访问接口（发言与提醒见 `speech`）。 | 198 |
 | `world/query/speech.rs` | `World` 的气泡发言、提醒确认/延后同步与活跃气泡只读查询接口。 | 92 |
 | `world/support.rs` | `World` 的窗顶支撑跟踪、失撑宽限隔离与恢复校准。 | 198 |
 | `world/support/follow.rs` | 支撑窗瞬移护栏、局部遮挡裁空判定与随窗跟随平移逻辑。 | 119 |
 | `world/support/loss_and_sway.rs` | `World` 的随窗平移稳身惯性、失撑宽限状态机与恢复后支撑校准。 | 174 |
-| `world/terrain.rs` | `World` 的窗口地形开关、跳跃/行走命令、慢通道重建与布局复位。 | 260 |
+| `world/terrain.rs` | `World` 的窗口地形开关、跳跃/行走命令、慢通道重建与布局复位。 | 261 |
 | `world/terrain/sync.rs` | `World` 的慢通道地形重建、跨屏同步、布局复位与落地收敛辅助。 | 117 |
-| `world/tests.rs` | World：内核状态机的单元测试入口。 | 55 |
+| `world/tests.rs` | World：内核状态机的单元测试入口。 | 57 |
 | `world/tests/action.rs` | World 层动作系统不变量测试（单一步进、单调时钟与拖拽隐私）。 | 235 |
 | `world/tests/action/lifecycle_and_privacy.rs` | World 层动作系统不变量测试（拖拽、开箱、节拍保真、隐私捂眼与退出拦截）。 | 257 |
 | `world/tests/action_flavor.rs` | World 层动作风味台词（`Flavor`）门控、冷却与同拍仲裁测试。 | 179 |
@@ -595,8 +598,10 @@
 | `world/tests/window_pass/edge_cases.rs` | 窗后穿行的边界场景：右缘左移、相邻连穿、途中折返、贴边拒绝与阻挡原因提示。 | 175 |
 | `world/tests/window_pass_dead_end.rs` | 窗后穿行无出口死胡同集群、默认值、退出露出与副窗跟踪的集成测试。 | 204 |
 | `world/tests/window_pass_dead_end/backdrop.rs` | 全屏与最大化背景墙遮挡、探头取消、跨屏独立与回弹跳过的集成测试。 | 259 |
-| `world/tick.rs` | `World` 的单拍推进：更新开箱、捂眼、行为、朝向、注视、落地特效与骨骼惯性混合。 | 244 |
-| `world/treat.rs` | 小鱼干 / 猫条交互投喂状态机：驱动 3.8s~4.2s 满足咀嚼/舔舐演出、饱腹与情绪提升、`SoundCue::Munch` 节拍音效与安全退场门控。 | 264 |
+| `world/tests/yarn_and_social.rs` | 可拨动桌面毛线球物理状态机（ID-49）与多猫近距离社交互动（Sniff/PlayChase/CuddleNap）的确定性单元测试。 | 339 |
+| `world/tick.rs` | `World` 的单拍推进：更新开箱、捂眼、行为、朝向、注视、落地特效与骨骼惯性混合。 | 246 |
+| `world/treat.rs` | 小鱼干 / 猫条交互投喂状态机：驱动 3.8s~4.2s 满足咀嚼/舔舐演出、饱腹与情绪提升、`SoundCue::Munch` 节拍音效与安全退场门控。 | 267 |
+| `world/yarn_ball.rs` | 可拨动桌面毛线球物理状态机（ID-49）：工作区地面摩擦减速滚动、左右边缘弹性反弹、鼠标靠近拨动、猫追逐伸爪拍击再加速与安全互斥退场。 | 478 |
 
 ### whisker-llm（21 个文件，3083 行）
 
@@ -858,7 +863,7 @@
 | `window/sensors.rs` | 宠物窗口全局输入钩子、前台窗口监听与会话通知的线程本地生命周期管理。 | 74 |
 | `window/surface.rs` | 宠物窗口的 Win32 窗口类注册、DIB 位图创建与 `Surface` trait 实现。 | 115 |
 
-### whisker-render（98 个文件，16611 行）
+### whisker-render（98 个文件，16737 行）
 
 > 路径前缀：`crates/whisker-render/src/`
 
@@ -918,10 +923,10 @@
 | `props/tag/tests.rs` | 鱼形铭牌光标闪动、凹槽定位与混合字符边界单元测试。 | 83 |
 | `props/tests.rs` | 开箱道具画法的单元测试，覆盖包裹、寄出便签、铭牌、天线星芒与信号波纹。 | 184 |
 | `props/tests/edges_and_act3.rs` | 道具非有限坐标回退、铭牌退格/压暗态与第三幕背景纸箱边界单元测试。 | 101 |
-| `scene.rs` | 整窗合成：上面 96 给气泡，下面 192 是猫。窗口的像素就是这里画出来的。 | 319 |
+| `scene.rs` | 整窗合成：上面 96 给气泡，下面 192 是猫。窗口的像素就是这里画出来的。 | 378 |
 | `scene/bubble.rs` | 整窗合成中的气泡排版、字号自适应、顶边定位与画布贴片辅助函数。 | 107 |
 | `scene/layers.rs` | 整窗合成的序列帧替换叠加层与窗口局部遮挡（隐藏、暗影）应用辅助。 | 72 |
-| `scene/tests.rs` | 整窗合成与遮挡阴影的单元测试。 | 184 |
+| `scene/tests.rs` | 整窗合成与遮挡阴影的单元测试。 | 251 |
 | `scene/tests/bubble.rs` | 整窗场景下三档气泡与确认/延后双按钮命中区的单元测试。 | 157 |
 | `scene/tests/occluder.rs` | 窗口遮挡（隐藏、暗影与中性轮廓晕）与气泡层合成顺序的单元测试。 | 100 |
 | `sprite_pack.rs` | PNG 序列帧形象包渲染：按行为键映射横向条带，支持帧率驱动相位、DPI 最近邻放大、脚底贴地对齐、水平镜像与安全预乘合成。 | 244 |
@@ -963,7 +968,7 @@
 | `ui/tests/menu.rs` | 弹出菜单排版、命中测试、工作区定位与高斯模糊背板单元测试。 | 203 |
 | `ui/tests/menu/render.rs` | 弹出菜单高斯模糊背板裁剪、禁用项绘制与超长标签截断回归测试。 | 157 |
 
-### xtask（22 个文件，3610 行）
+### xtask（22 个文件，3619 行）
 
 > 路径前缀：`crates/xtask/src/`
 
@@ -982,7 +987,7 @@
 | `render.rs` | `docs/FILE_INDEX.md` Markdown 索引渲染（内置资源采集与摘要提取见 `render/assets.rs`）。 | 99 |
 | `render/assets.rs` | 内置资源文件（Lua / TOML / JSON）采集与一句话摘要提取。 | 190 |
 | `snapshots.rs` | 渲染视觉回归快照：批量调用 `voocat render` 生成代表性姿态帧，与基线 PNG 逐像素对比并输出差异掩码。 | 220 |
-| `snapshots/cases.rs` | 渲染视觉回归快照清单：覆盖基础站/坐/卧、R9e、R9f、头晕、气泡与探头裁剪等代表性帧。 | 277 |
+| `snapshots/cases.rs` | 渲染视觉回归快照清单：覆盖基础站/坐/卧、R9e、R9f、头晕、气泡与探头裁剪等代表性帧。 | 286 |
 | `snapshots/compare.rs` | 视觉回归快照逐张对比与差异掩码输出。 | 128 |
 | `snapshots/diff.rs` | 渲染快照逐像素差异统计、阈值判定与高亮差异掩码图生成。 | 110 |
 | `snapshots/png.rs` | 纯标准库 8 位 PNG 解码器（支持 RFC 1951 DEFLATE 解压与多种色彩类型还原）。 | 160 |
