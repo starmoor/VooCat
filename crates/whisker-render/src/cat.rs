@@ -27,8 +27,8 @@ use body::{
 };
 pub use coat::CoatPattern;
 pub use fx::{
-    AmbientFxStyle, AmbientKind, LaserDotStyle, PounceDustStyle, draw_ambient_fx, draw_laser_dot,
-    draw_pounce_dust,
+    AmbientFxStyle, AmbientKind, LaserDotStyle, PounceDustStyle, WeatherFxKind, WeatherFxStyle,
+    draw_ambient_fx, draw_laser_dot, draw_pounce_dust, draw_weather_fx,
 };
 use fx::{draw_collar_rig, draw_ground_fx};
 use head::draw_head_rig;

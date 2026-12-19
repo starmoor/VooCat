@@ -60,6 +60,12 @@ pub struct YarnOverlay {
     pub style: stage_prop::RollingYarnStyle,
 }
 
+/// 整窗场景内叠加的桌面微天气视觉层参数（锚定 `192×192` 猫画布安全区，合成在猫身氛围层、气泡之下）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WeatherOverlay {
+    pub style: cat::WeatherFxStyle,
+}
+
 /// 画好的整窗。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Scene {
@@ -311,6 +317,40 @@ pub fn render_rig_with_scene_overlays(
     ambient: Option<AmbientOverlay>,
     yarn: Option<YarnOverlay>,
 ) -> io::Result<Scene> {
+    render_rig_with_weather_and_overlays(
+        rig,
+        look,
+        speech,
+        onboard,
+        font,
+        scale,
+        occluders,
+        shadow_style,
+        sprite,
+        laser,
+        ambient,
+        yarn,
+        None,
+    )
+}
+
+/// 按连续骨骼姿态画一整窗，支持序列帧、激光、氛围粒子、滚动毛线球与桌面微天气叠加（`weather = None` 时与既有路径完全一致）。
+#[allow(clippy::too_many_arguments)]
+pub fn render_rig_with_weather_and_overlays(
+    rig: &RigPose,
+    look: &Look,
+    speech: Option<SpeechBubble<'_>>,
+    onboard: Option<&OnboardVisual>,
+    font: Option<&Font>,
+    scale: f32,
+    occluders: &[WindowOccluder],
+    shadow_style: ShadowStyle,
+    sprite: Option<SpriteOverlay<'_>>,
+    laser: Option<LaserOverlay>,
+    ambient: Option<AmbientOverlay>,
+    yarn: Option<YarnOverlay>,
+    weather: Option<WeatherOverlay>,
+) -> io::Result<Scene> {
     let rig = cat::finite_rig(*rig);
     let rig = &rig;
     let (w, h) = (SCENE_SIZE.0 as u32, SCENE_SIZE.1 as u32);
@@ -335,9 +375,12 @@ pub fn render_rig_with_scene_overlays(
         draw_yarn_overlay_in_safe_zone(&mut cv, look, yarn_ov);
     }
 
-    // 氛围粒子合成在猫身氛围层、气泡之下，锚点已在猫画布安全区内防侵入气泡区
+    // 氛围粒子与微天气视觉层均合成在猫身安全区、气泡之下
     if let Some(amb) = ambient {
         cat::draw_ambient_fx(&mut cv, amb.style, (0.0, CAT_TOP));
+    }
+    if let Some(w_ov) = weather {
+        cat::draw_weather_fx(&mut cv, w_ov.style, (0.0, CAT_TOP));
     }
 
     if let Some(ov) = laser {

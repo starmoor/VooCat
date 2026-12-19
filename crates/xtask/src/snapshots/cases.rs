@@ -283,4 +283,17 @@ pub(super) const CASES: &[SnapshotCase] = &[
         name: "social-cuddle",
         render_args: &["--prop", "social-cuddle", "--t", "0.40"],
     },
+    // Batch 56 / R100：ID-51 桌面微天气视觉层（斜雨涟漪、飘雪、旋落秋叶）
+    SnapshotCase {
+        name: "weather-rain",
+        render_args: &["--prop", "weather-rain", "--t", "0.35"],
+    },
+    SnapshotCase {
+        name: "weather-snow",
+        render_args: &["--prop", "weather-snow", "--t", "0.35"],
+    },
+    SnapshotCase {
+        name: "weather-leaves",
+        render_args: &["--prop", "weather-leaves", "--t", "0.35"],
+    },
 ];

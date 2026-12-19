@@ -80,7 +80,11 @@ pub(in crate::runtime) fn render_rig_scene(
     let laser_vis = app.world.laser_visual_state();
     let laser = laser_overlay_from_world(&laser_vis, app.world.pos, app.scale);
     let ambient = ambient_overlay_from_world(&app.world, now);
-    scene::render_rig_with_overlays(
+    let yarn = app
+        .world
+        .yarn_visual_state()
+        .and_then(|vis| yarn_overlay_from_world(&vis, app.world.pos, app.scale));
+    scene::render_rig_with_scene_overlays(
         rig,
         &app.look,
         speech,
@@ -92,7 +96,32 @@ pub(in crate::runtime) fn render_rig_scene(
         sprite,
         laser,
         ambient,
+        yarn,
     )
+}
+
+/// 将 `World::yarn_visual_state()` 的工作区逻辑坐标换算为 `192×288` 整窗逻辑画布的前景毛线球叠加参数。
+/// 窗口原点 `win_pos` 为物理像素，除以 `safe_scale(scale)` 后相减即自然对齐 `CAT_TOP` 与画布安全区。
+fn yarn_overlay_from_world(
+    vis: &whisker_core::world::YarnVisualState,
+    win_pos: Point,
+    scale: f32,
+) -> Option<scene::YarnOverlay> {
+    if !vis.active || !vis.x.is_finite() || !vis.y.is_finite() {
+        return None;
+    }
+    let s = whisker_core::geom::safe_scale(scale);
+    let lx = vis.x - win_pos.x as f32 / s;
+    let ly = vis.y - win_pos.y as f32 / s;
+    let (w, h) = whisker_core::pose::SCENE_SIZE;
+    let pad = 48.0;
+    if lx < -pad || lx > w + pad || ly < whisker_core::pose::CAT_TOP - 12.0 || ly > h + pad {
+        return None;
+    }
+    let style = whisker_render::stage_prop::RollingYarnStyle::new((lx, ly), vis.spin_rad)
+        .with_velocity(vis.normalized_vx())
+        .with_bounce(vis.bounce_squash, vis.bounce_height);
+    Some(scene::YarnOverlay { style })
 }
 
 /// 直接消费内核 `World::ambient_mood_state(now)`，将全天候 4 种氛围状态映射为场景安全区粒子叠加参数。
@@ -403,5 +432,44 @@ mod tests {
 
         world.set_do_not_disturb(true);
         assert!(ambient_overlay_from_world(&world, MonoMs(1_600)).is_none());
+    }
+
+    #[test]
+    fn yarn_overlay_maps_dpi_coordinates_and_culls_offscreen() {
+        use whisker_core::world::YarnVisualState;
+
+        let base = YarnVisualState {
+            x: 240.0,
+            y: 50.0 + whisker_core::pose::CAT_TOP + 135.0,
+            vx: 320.0,
+            spin_rad: 1.5,
+            bounce_height: 4.0,
+            bounce_squash: 0.3,
+            active: true,
+            bat_count: 1,
+            bounce_count: 0,
+        };
+        // 窗口物理原点 (200, 100) @ scale=2.0 -> 逻辑原点 (100, 50)
+        let ov = yarn_overlay_from_world(&base, Point::new(200, 100), 2.0).unwrap();
+        assert!((ov.style.center.0 - 140.0).abs() < 1e-4);
+        assert!((ov.style.center.1 - (whisker_core::pose::CAT_TOP + 135.0)).abs() < 1e-4);
+        assert!((ov.style.velocity_x - 0.5).abs() < 1e-4);
+        assert!((ov.style.bounce_squash - 0.3).abs() < 1e-4);
+        assert!((ov.style.height_above_ground - 4.0).abs() < 1e-4);
+
+        // 未激活、越出画布或侵入上方气泡区时应安全剔除
+        for culled in [
+            YarnVisualState {
+                active: false,
+                ..base
+            },
+            YarnVisualState { x: 999.0, ..base },
+            YarnVisualState {
+                y: 50.0 + 20.0,
+                ..base
+            },
+        ] {
+            assert!(yarn_overlay_from_world(&culled, Point::new(200, 100), 2.0).is_none());
+        }
     }
 }
