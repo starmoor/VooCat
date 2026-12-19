@@ -246,3 +246,34 @@ fn activity_overlay_wires_sunbath_scratch_pawprints_and_cozy_nest_with_guards() 
     world.handle(Event::RemoveNest);
     assert!(cozy_nest_overlay_from_world(&world, MonoMs(1_900), 1.0).is_none());
 }
+
+#[test]
+fn look_with_accessory_maps_valid_names_and_falls_back_safely() {
+    let base = Look::orange();
+    assert_eq!(
+        look_with_accessory(&base, "bowtie").accessory,
+        AccessoryKind::Bowtie
+    );
+    assert_eq!(
+        look_with_accessory(&base, "scarf").accessory,
+        AccessoryKind::Scarf
+    );
+    assert_eq!(
+        look_with_accessory(&base, "straw-hat").accessory,
+        AccessoryKind::StrawHat
+    );
+    assert_eq!(
+        look_with_accessory(&base, " STAR_CLIP ").accessory,
+        AccessoryKind::StarClip
+    );
+    assert_eq!(
+        look_with_accessory(&base, "none").accessory,
+        AccessoryKind::None
+    );
+    assert_eq!(
+        look_with_accessory(&base, "unknown-hat").accessory,
+        AccessoryKind::None
+    );
+    let styled = look_with_accessory(&base, "straw-hat");
+    assert_eq!((styled.fur, styled.pattern), (base.fur, base.pattern));
+}

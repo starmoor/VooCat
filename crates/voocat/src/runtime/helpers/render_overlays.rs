@@ -14,13 +14,20 @@ use whisker_core::{
 };
 use whisker_render::{
     cat::{
-        AmbientFxStyle, AmbientKind, CozyNestStyle, LaserDotStyle, PawprintPalette, PawprintsStyle,
-        PounceDustStyle, ScratchSparksStyle, SunbathGlowStyle, WeatherFxKind, WeatherFxStyle,
+        AccessoryKind, AmbientFxStyle, AmbientKind, CozyNestStyle, LaserDotStyle, Look,
+        PawprintPalette, PawprintsStyle, PounceDustStyle, ScratchSparksStyle, SunbathGlowStyle,
+        WeatherFxKind, WeatherFxStyle,
     },
     stage_prop::RollingYarnStyle,
 };
 
 use super::super::*;
+
+/// 纯只读辅助：基于基础 `Look` 按配置字符串附加小配饰，非法值安全回落为 `AccessoryKind::None`。
+pub(in crate::runtime) fn look_with_accessory(base: &Look, accessory: &str) -> Look {
+    let kind = AccessoryKind::parse_str(accessory).unwrap_or(AccessoryKind::None);
+    base.with_accessory(kind)
+}
 
 /// 将 `World::yarn_visual_state()` 的工作区逻辑坐标换算为 `192×288` 整窗逻辑画布的前景毛线球叠加参数。
 pub(super) fn yarn_overlay_from_world(

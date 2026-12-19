@@ -158,4 +158,39 @@ mod tests {
 
         let _ = fs::remove_dir_all(&dir);
     }
+
+    #[test]
+    fn transparent_sticker_supports_all_accessories_with_clear_diff() {
+        use whisker_render::cat::{ACCESSORIES, AccessoryKind};
+        use whisker_render::sticker::{DEFAULT_STICKER_SCALE, render_transparent_sticker};
+
+        let rig = RigPose::from_pose(&Pose {
+            mode: BodyMode::Sit,
+            emotion: Emotion::Happy,
+            ..Pose::default()
+        });
+        let plain = render_transparent_sticker(&rig, &Look::orange(), DEFAULT_STICKER_SCALE)
+            .expect("无配饰贴纸应成功渲染");
+        for kind in ACCESSORIES
+            .into_iter()
+            .filter(|k| *k != AccessoryKind::None)
+        {
+            let look = Look::orange().with_accessory(kind);
+            let frame = render_transparent_sticker(&rig, &look, DEFAULT_STICKER_SCALE)
+                .expect("带配饰贴纸应成功渲染");
+            assert_eq!((frame.width, frame.height), (384, 384));
+            let diag = frame.diagnostics();
+            assert!(
+                !diag.empty && !diag.is_clipped,
+                "{kind:?} 贴纸裁切: {diag:?}"
+            );
+            for (x, y) in [(0, 0), (383, 0), (0, 383), (383, 383)] {
+                assert!(!frame.is_opaque_at(x, y), "{kind:?} 角点 ({x},{y}) 应透明");
+            }
+            assert_ne!(
+                frame.rgba, plain.rgba,
+                "{kind:?} 贴纸应与无配饰存在清晰差异"
+            );
+        }
+    }
 }

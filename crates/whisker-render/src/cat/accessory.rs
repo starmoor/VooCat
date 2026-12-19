@@ -78,13 +78,18 @@ pub(super) fn draw_neck_accessory(cv: &mut Canvas, rig: &RigPose, look: &Look, b
     if !rig_coords_finite(rig) || !transform_finite(body_t) {
         return;
     }
+    let lie = if rig.lie_blend.is_finite() {
+        rig.lie_blend.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     let nx = rig.neck[0] * 0.42 + rig.head[0] * 0.58;
-    let ny = rig.head[1] + 32.0;
+    let ny = rig.head[1] + 32.0 - 1.5 * lie;
     let tilt = (rig.head_tilt * 0.25).clamp(-12.0, 12.0);
     let neck_t = canvas::rotate_about((nx, ny), tilt).post_concat(body_t);
     match look.accessory {
         AccessoryKind::Bowtie => draw_bowtie(cv, (nx, ny), look, neck_t),
-        AccessoryKind::Scarf => draw_scarf(cv, (nx, ny), look, neck_t),
+        AccessoryKind::Scarf => draw_scarf(cv, (nx, ny), lie, look, neck_t),
         _ => {}
     }
 }
@@ -199,28 +204,34 @@ fn bow_wing_path(cx: f32, cy: f32, dir: f32) -> Option<Path> {
     pb.finish()
 }
 
-/// 暖冬针织小围巾：蓬松绕颈卷 + 奶白条纹 + 垂落尾端与三缕小流苏。
-fn draw_scarf(cv: &mut Canvas, anchor: (f32, f32), look: &Look, t: Transform) {
+/// 暖冬针织小围巾：蓬松绕颈卷 + 奶白条纹 + 垂落尾端与三缕小流苏（趴卧/蜷睡时自动收短避免探出腹底）。
+fn draw_scarf(cv: &mut Canvas, anchor: (f32, f32), lie_blend: f32, look: &Look, t: Transform) {
     let (nx, ny) = anchor;
     let red = rgb(0xC9_4A_3E);
     let red_deep = rgb(0x96_2E_26);
     let cream = rgb(0xF7_EA_D6);
     let cream_shadow = rgb(0xDF_CC_B2);
+    let tail_scale = 1.0 - 0.36 * lie_blend;
 
     // 1. 垂落围巾尾端（先画，自然压在绕颈主卷下方）
     let tx = nx + 10.0;
     let ty = ny + 6.0;
     let mut tail = PathBuilder::new();
     tail.move_to(tx - 5.5, ty);
-    tail.quad_to(tx - 6.5, ty + 11.5, tx - 4.0, ty + 21.5);
-    tail.line_to(tx + 7.2, ty + 20.5);
-    tail.quad_to(tx + 7.6, ty + 10.5, tx + 5.8, ty);
+    tail.quad_to(
+        tx - 6.5,
+        ty + 11.5 * tail_scale,
+        tx - 4.0,
+        ty + 21.5 * tail_scale,
+    );
+    tail.line_to(tx + 7.2, ty + 20.5 * tail_scale);
+    tail.quad_to(tx + 7.6, ty + 10.5 * tail_scale, tx + 5.8, ty);
     tail.close();
     if let Some(tail_path) = tail.finish() {
         cv.outlined(&tail_path, red, look.outline, 2.0, t);
         // 尾端两道奶白针织横条
         cv.clipped(&tail_path, t, |layer| {
-            for dy in [12.5f32, 16.5] {
+            for dy in [12.5 * tail_scale, 16.5 * tail_scale] {
                 let mut bar = PathBuilder::new();
                 bar.move_to(tx - 8.0, ty + dy);
                 bar.line_to(tx + 9.0, ty + dy - 0.6);
@@ -233,8 +244,11 @@ fn draw_scarf(cv: &mut Canvas, anchor: (f32, f32), look: &Look, t: Transform) {
     // 三缕流苏
     for dx in [-2.2f32, 1.5, 5.2] {
         let mut fr = PathBuilder::new();
-        fr.move_to(tx + dx, ty + 21.2);
-        fr.line_to(tx + dx + 0.5, ty + 25.5);
+        fr.move_to(tx + dx, ty + 21.2 * tail_scale);
+        fr.line_to(
+            tx + dx + 0.5,
+            ty + (21.2 + 4.3 * (1.0 - 0.25 * lie_blend)) * tail_scale,
+        );
         if let Some(fr) = fr.finish() {
             cv.stroke(&fr, look.outline, 3.0, t);
             cv.stroke(&fr, cream_shadow, 1.4, t);

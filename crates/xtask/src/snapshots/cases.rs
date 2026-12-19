@@ -341,4 +341,20 @@ pub(super) const CASES: &[SnapshotCase] = &[
         name: "accessory-star-clip",
         render_args: &["--pose", "sit", "--accessory", "star-clip"],
     },
+    // Batch 62 / R106：ID-63 夏日草帽与睡姿酒红领结视觉回归基线
+    SnapshotCase {
+        name: "accessory-straw-hat",
+        render_args: &["--pose", "sit", "--accessory", "straw-hat"],
+    },
+    SnapshotCase {
+        name: "accessory-bowtie-sleep",
+        render_args: &[
+            "--pose",
+            "sleep-loaf",
+            "--t",
+            "0.80",
+            "--accessory",
+            "bowtie",
+        ],
+    },
 ];
