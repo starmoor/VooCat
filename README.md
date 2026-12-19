@@ -5,7 +5,7 @@
 <p>
   <img src="docs/assets/badge-rust.svg" alt="Rust 1.94 · Edition 2024" />
   <img src="docs/assets/badge-platform.svg" alt="Platform Native Win32" />
-  <img src="docs/assets/badge-binary.svg" alt="Binary 9.22 MiB" />
+  <a href="https://github.com/starmoor/VooCat/releases"><img src="docs/assets/badge-binary.svg" alt="Binary 9.22 MiB · Download Release" /></a>
   <img src="docs/assets/badge-mod.svg" alt="Mod Sandbox Lua 5.4" />
 </p>
 
@@ -24,9 +24,9 @@
 - **可选大模型，离网也完整**：支持 OpenAI 兼容与 Anthropic 接口，接上就能聊天、记事与调用工具；不配 API Key 时自动退回本地规则与内置台词，核心体验不受影响。
 - **多只同行与沙箱 Mod**：支持同屏养多只性格独立的猫并互相打招呼、追逐。内置隔离的 Lua 5.4 Mod 沙箱，可安全替换台词、配色、定时提醒或扩展大模型工具。
 
-## 上手与开发
+## 下载与上手
 
-下载或编译 `voocat.exe` 后直接双击即可开始首次开箱体验；左键拖起小猫、双击快捷聊天、右键打开菜单与设置。常用命令行与构建方式见文末 [命令与构建](#命令与构建--commands--build)，更多设计细节见 [文档导航](#文档--documentation)。
+前往 [GitHub Releases](https://github.com/starmoor/VooCat/releases) 直接下载 **`voocat.exe`**（或下载便携压缩包 `voocat-*-windows-x86_64.zip` 解压），**双击即可运行**并开始首次开箱体验，免安装、无黑窗；未签名测试版若弹出 Windows SmartScreen 提示，点 **「更多信息」→「仍要运行」** 即可。左键拖起小猫、双击快捷聊天、右键打开菜单与设置。常用命令行与源码构建方式见文末 [命令与构建](#命令与构建--commands--build)，更多设计细节见 [文档导航](#文档--documentation)。
 
 ---
 
@@ -43,9 +43,9 @@ Does a desktop pet have to ship a 100 MB browser runtime just to loop a few spri
 - **Optional LLM, complete offline**: Works with OpenAI-compatible and Anthropic endpoints for chat, memory, and tool use. Without an API key, it runs seamlessly on local rules and built-in lines.
 - **Multi-pet & sandboxed Lua mods**: Run multiple independent cats on screen that greet and chase each other. Extend lines, palettes, reminders, or LLM tools safely via an isolated Lua 5.4 sandbox.
 
-## Getting Started
+## Download & Getting Started
 
-Double-click `voocat.exe` to start the interactive onboarding. Drag the cat with left-click, double-click for quick chat, and right-click for menus and settings. See [Commands & Build](#命令与构建--commands--build) and [Documentation](#文档--documentation) below.
+Download **`voocat.exe`** directly (or extract the portable `voocat-*-windows-x86_64.zip`) from [GitHub Releases](https://github.com/starmoor/VooCat/releases) and **double-click to run**—no installer, no console window. Because beta builds are unsigned, Windows SmartScreen may warn on first launch; click **More info → Run anyway**. Drag the cat with left-click, double-click for quick chat, and right-click for menus and settings. See [Commands & Build](#命令与构建--commands--build) and [Documentation](#文档--documentation) below.
 
 ---
 

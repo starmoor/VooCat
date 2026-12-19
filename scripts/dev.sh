@@ -145,6 +145,7 @@ cmd_build() {
 
 cmd_package() {
   [ -f "$ROOT/README.md" ] || die "缺少 README.md，先补齐再打包"
+  [ -f "$ROOT/LICENSE" ] || die "缺少 LICENSE，先补齐再打包"
   command -v zip >/dev/null 2>&1 || die "找不到 zip 命令"
   local sha_cmd=""
   if command -v shasum >/dev/null 2>&1; then
@@ -176,9 +177,10 @@ cmd_package() {
   mkdir -p "$stage/$name"
   cp "$ROOT/$EXE" "$stage/$name/voocat.exe"
   cp "$ROOT/README.md" "$stage/$name/README.md"
+  cp "$ROOT/LICENSE" "$stage/$name/LICENSE"
   rm -f "$zip_path" "$sha_path"
   (cd "$stage" && zip -q -r "$zip_path" "$name")
-  (cd "$ROOT/dist" && $sha_cmd "${name}.zip" > "${name}.sha256")
+  (cd "$ROOT/dist" && $sha_cmd "${name}.zip" voocat.exe > "${name}.sha256")
   rm -rf -- "$stage"
   _pkg_stage=""
   trap - EXIT
