@@ -1,20 +1,16 @@
 //! 调试窗口的垂直滚动子视口：管理滚动条范围、滚轮与拖动滚动、下拉框展开保护以及固定底栏重排。
 //!
-//! 子模块导航：视口布局重排 `layout`，滚轮拦截与余数累加 `wheel`。
+//! 子模块导航：滚动条更新 `bar`，视口布局重排 `layout`，滚轮拦截与余数累加 `wheel`。
 
-use std::{io, mem::size_of};
+use std::io;
 
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{HBRUSH, InvalidateRect};
-use windows::Win32::UI::Controls::SetScrollInfo;
 use windows::Win32::UI::WindowsAndMessaging::{
-    CB_GETDROPPEDSTATE, CreateWindowExW, DefWindowProcW, GetClientRect, GetParent, GetScrollInfo,
-    SB_BOTTOM, SB_LINEDOWN, SB_LINEUP, SB_PAGEDOWN, SB_PAGEUP, SB_THUMBPOSITION, SB_THUMBTRACK,
-    SB_TOP, SB_VERT, SCROLLBAR_COMMAND, SCROLLINFO, SIF_ALL, SIF_POS, SW_INVALIDATE,
-    SW_SCROLLCHILDREN, ScrollWindowEx, SendMessageW, WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLOREDIT,
-    WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DRAWITEM, WM_ERASEBKGND, WM_MOUSEWHEEL, WM_PAINT,
-    WM_VSCROLL, WNDCLASS_STYLES, WS_CHILD, WS_CLIPCHILDREN, WS_EX_CONTROLPARENT, WS_VISIBLE,
-    WS_VSCROLL,
+    CB_GETDROPPEDSTATE, CreateWindowExW, DefWindowProcW, GetClientRect, GetParent, SendMessageW,
+    WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC,
+    WM_DRAWITEM, WM_ERASEBKGND, WM_MOUSEWHEEL, WM_PAINT, WM_VSCROLL, WNDCLASS_STYLES, WS_CHILD,
+    WS_CLIPCHILDREN, WS_EX_CONTROLPARENT, WS_VISIBLE, WS_VSCROLL,
 };
 use windows::core::PCWSTR;
 
@@ -25,8 +21,11 @@ use super::{CONTENT_H_LOGICAL, CtrlSet, DEBUG_WIN, FOOTER_H_LOGICAL, LOG_H_LOGIC
 const SCROLL_CLASS: &str = "VooCatDebugScrollPane";
 const LINE_STEP_LOGICAL: i32 = 28;
 
+mod bar;
 mod layout;
 mod wheel;
+use bar::handle_vscroll;
+pub(super) use bar::set_scroll_pos;
 use layout::{LayoutParams, apply_layout};
 use wheel::set_wheel_rem;
 pub(super) use wheel::{handle_wheel, intercept_wheel};
@@ -137,101 +136,6 @@ unsafe fn client_size(hwnd: HWND) -> (i32, i32) {
     let mut rc = RECT::default();
     let _ = unsafe { GetClientRect(hwnd, &mut rc) };
     ((rc.right - rc.left).max(1), (rc.bottom - rc.top).max(1))
-}
-
-pub(super) unsafe fn set_scroll_pos(pane: HWND, target: i32) {
-    let state = DEBUG_WIN
-        .try_with(|slot| {
-            let g = slot.try_borrow().ok()?;
-            let w = g.as_ref()?;
-            Some((w.dpi, w.scroll_pos))
-        })
-        .ok()
-        .flatten();
-    let Some((dpi, old_pos)) = state else {
-        return;
-    };
-    let (_, pane_h) = unsafe { client_size(pane) };
-    let content_h = scale_dpi(CONTENT_H_LOGICAL, dpi).max(1);
-    let max_pos = (content_h - pane_h).max(0);
-    let new_pos = target.clamp(0, max_pos);
-    if new_pos == old_pos {
-        set_wheel_rem(0);
-        return;
-    }
-    let _ = DEBUG_WIN.try_with(|slot| {
-        if let Ok(mut g) = slot.try_borrow_mut()
-            && let Some(w) = g.as_mut()
-        {
-            w.scroll_pos = new_pos;
-            if new_pos == 0 || new_pos == max_pos {
-                w.wheel_rem = 0;
-            }
-        }
-    });
-    let si = SCROLLINFO {
-        cbSize: size_of::<SCROLLINFO>() as u32,
-        fMask: SIF_POS,
-        nMin: 0,
-        nMax: 0,
-        nPage: 0,
-        nPos: new_pos,
-        nTrackPos: 0,
-    };
-    unsafe {
-        SetScrollInfo(pane, SB_VERT, &si, true);
-        let _ = ScrollWindowEx(
-            pane,
-            0,
-            old_pos - new_pos,
-            None,
-            None,
-            None,
-            None,
-            SW_SCROLLCHILDREN | SW_INVALIDATE,
-        );
-        // `SW_INVALIDATE` 已仅失效新露出的条带，且 `paint_pane` 按 `ps.rcPaint` 裁剪 `BitBlt`，无需整区重绘。
-    }
-}
-
-unsafe fn handle_vscroll(pane: HWND, wparam: WPARAM) {
-    let state = DEBUG_WIN
-        .try_with(|slot| {
-            let g = slot.try_borrow().ok()?;
-            let w = g.as_ref()?;
-            Some((w.dpi, w.scroll_pos))
-        })
-        .ok()
-        .flatten();
-    let Some((dpi, old_pos)) = state else {
-        return;
-    };
-    let (_, pane_h) = unsafe { client_size(pane) };
-    let line = scale_dpi(LINE_STEP_LOGICAL, dpi).max(1);
-    let cmd = SCROLLBAR_COMMAND((wparam.0 & 0xFFFF) as i32);
-    let target = match cmd {
-        SB_LINEUP => old_pos.saturating_sub(line),
-        SB_LINEDOWN => old_pos.saturating_add(line),
-        SB_PAGEUP => old_pos.saturating_sub(pane_h),
-        SB_PAGEDOWN => old_pos.saturating_add(pane_h),
-        SB_TOP => 0,
-        SB_BOTTOM => i32::MAX,
-        SB_THUMBTRACK | SB_THUMBPOSITION => {
-            let mut si = SCROLLINFO {
-                cbSize: size_of::<SCROLLINFO>() as u32,
-                fMask: SIF_ALL,
-                ..Default::default()
-            };
-            if unsafe { GetScrollInfo(pane, SB_VERT, &mut si) }.is_ok() {
-                si.nTrackPos
-            } else {
-                old_pos
-            }
-        }
-        _ => return,
-    };
-    set_wheel_rem(0);
-    unsafe { set_scroll_pos(pane, target) };
 }
 
 unsafe extern "system" fn pane_wndproc(

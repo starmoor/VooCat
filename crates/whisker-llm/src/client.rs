@@ -1,6 +1,6 @@
 //! HTTP 客户端：发请求，读流，把增量交给回调。阻塞式，放在工作线程上跑。
 //! 回调返回 false 可以中途取消，长回复不至于把人钉在原地。
-//! 子模块导航：Anthropic 协议适配 `anthropic`、OpenAI 请求体与流读取 `openai`、流读取与错误脱敏辅助 `stream_io`。
+//! 子模块导航：Anthropic 协议适配 `anthropic`、OpenAI 请求体与流读取 `openai`、流读取与错误脱敏辅助 `stream_io`、公共类型与错误 `types`。
 
 use std::{io::BufReader, time::Duration};
 
@@ -12,6 +12,7 @@ use ureq::{Agent, Proxy};
 mod anthropic;
 mod openai;
 mod stream_io;
+mod types;
 
 use crate::{
     message::{Message, ToolDef},
@@ -30,6 +31,7 @@ use stream_io::{
 #[cfg(test)]
 use stream_io::{MAX_LINE_BYTES, extract_error};
 pub(crate) use stream_io::{extract_error_redacted, redact_error_text};
+pub use types::{ChatOutcome, LlmError, StreamEvent};
 
 /// 一条流从头到尾最长读多久。每次读各有超时，可对端每隔几十秒滴一个字节就能把工作线程永远钉住，
 /// 排着的问题永远等不到回话。一句回复几秒到一两分钟，十分钟封顶，只拦赖着不结束的流。
@@ -37,85 +39,12 @@ const MAX_STREAM_TIME: Duration = Duration::from_secs(600);
 /// 模型列表的正文最多读多少字节。大服务商的列表带元数据能到上百 KB，给 1 MiB。
 const MAX_MODELS_BODY_BYTES: usize = 1024 * 1024;
 
-/// 回调收到的事。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum StreamEvent {
-    Text(String),
-    Reasoning(String),
-    /// 一个工具调用凑齐了，可以马上去执行。
-    Tool(crate::message::ToolCall),
-}
-
-/// 一次对话的结果。
-#[derive(Debug, Default, PartialEq, Eq)]
-pub struct ChatOutcome {
-    pub content: String,
-    pub reasoning: String,
-    pub tool_calls: Vec<crate::message::ToolCall>,
-    pub finish_reason: String,
-    /// 模型自己报的用量，不一定有。
-    pub usage: Option<Value>,
-}
-
-impl ChatOutcome {
-    /// 将原始 `usage` JSON 提取为结构化 token 用量。
-    pub fn token_usage(&self) -> Option<crate::TokenUsage> {
-        self.usage.as_ref().and_then(crate::TokenUsage::from_value)
-    }
-}
-
 #[derive(Debug, Clone)]
 pub struct Client {
     /// 聊天用的：每次读各有超时，另外给整条流一个宽松的总上限兜底。
     stream_agent: Agent,
     /// 查模型、探活这类短请求用的：整体限时。
     quick_agent: Agent,
-}
-
-/// 调用失败的分类，调用方据此决定重试还是放弃。
-#[derive(Debug, PartialEq, Eq)]
-pub enum LlmError {
-    /// 网络层：连不上、超时、断流。
-    Transport(String),
-    /// 服务端返回了非 2xx。第一项是状态码，第二项是尽量读出来的错误正文。
-    Status(u16, String),
-    /// 请求本身写错了，比如地址缺协议。
-    Invalid(String),
-    /// 状态码是 200，但流里没有可用内容：服务端把错误包在流里，或者一句回复都没有。
-    Stream(String),
-}
-
-impl std::fmt::Display for LlmError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            LlmError::Transport(message) => write!(f, "网络问题：{message}"),
-            LlmError::Status(code, body) => write!(f, "服务端返回 {code}：{body}"),
-            LlmError::Invalid(message) => write!(f, "请求无效：{message}"),
-            LlmError::Stream(message) => write!(f, "流里没有可用内容：{message}"),
-        }
-    }
-}
-
-impl LlmError {
-    /// 把消息里出现的 key 与 URL `userinfo@` 换掉。服务端的错误正文是它收到什么就回什么，
-    /// 而这些消息要进日志与终端。
-    fn redacted(self, key: &str) -> LlmError {
-        match self {
-            LlmError::Transport(message) => LlmError::Transport(redact_error_text(&message, key)),
-            LlmError::Status(code, body) => LlmError::Status(code, redact_error_text(&body, key)),
-            LlmError::Invalid(message) => LlmError::Invalid(redact_error_text(&message, key)),
-            LlmError::Stream(message) => LlmError::Stream(redact_error_text(&message, key)),
-        }
-    }
-}
-
-impl From<ureq::Error> for LlmError {
-    fn from(e: ureq::Error) -> Self {
-        match e {
-            ureq::Error::StatusCode(code) => LlmError::Status(code, String::new()),
-            other => LlmError::Transport(other.to_string()),
-        }
-    }
 }
 
 impl Client {
