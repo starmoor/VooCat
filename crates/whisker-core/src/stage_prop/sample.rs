@@ -1,10 +1,10 @@
-//! 互动扩展舞台道具（饭碗、水碗、毛线球、猫抓板）的真实猫写生姿态与驱动参数采样。
+//! 互动扩展舞台道具（饭碗、水碗、毛线球、猫抓板与钻纸箱躲猫猫）的真实猫写生姿态与驱动参数采样。
 
-use std::f32::consts::TAU;
+use std::f32::consts::{PI, TAU};
 
 use crate::pose::{BodyMode, Collar, Emotion, Pose, Prop};
 
-use super::PropKind;
+use super::{PeekBoxStage, PropKind, encode_peek_box_param};
 
 /// 为 4 种互动扩展道具（饭碗、水碗、毛线球、猫抓板）采样真实猫写生姿态与道具驱动参数。
 /// 返回 `(pose, prop_param)`；非这 4 种互动道具时返回默认站姿与 `0.0`。
@@ -127,6 +127,109 @@ pub fn sample_interactive_prop(kind: PropKind, t_sec: f32) -> (Pose, f32) {
             pose.tail_wag = (t * 1.3 * TAU).sin() * 12.0;
             (pose.sanitized(), rake_a)
         }
+        PropKind::PeekBox => sample_peek_box(PeekBoxStage::Hide, t),
         _ => (pose, 0.0),
     }
+}
+
+/// 为「钻纸箱躲猫猫」三段演出态采样猫体姿态与 `PropPhase::Active` 驱动参数。
+///
+/// - `Hide`：蹲藏在瓦楞纸箱内，仅露出毛茸茸的耳朵、灵动眨动的双眼与半张小脸。
+/// - `Swat`：鼠标靠近箱口时微微探头，配合前景箱口探爪拍人。
+/// - `Pop`：纵身惊喜蹦出，伴随纸箱压扁回弹晃动与箱口惊喜星芒。
+pub fn sample_peek_box(stage: PeekBoxStage, t_sec: f32) -> (Pose, f32) {
+    let t = if t_sec.is_finite() {
+        t_sec.max(0.0)
+    } else {
+        0.0
+    };
+    let mut pose = Pose {
+        mode: BodyMode::Sit,
+        prop: Prop::PeekBox,
+        collar: Collar::FishTag,
+        body_dx: -26.0,
+        head_dx: -4.0,
+        ..Pose::default()
+    };
+    let param = match stage {
+        PeekBoxStage::Hide => {
+            let progress = (t / 1.4).fract();
+            let peek = 0.5 + 0.5 * (progress * TAU).sin();
+            let ear_twitch = (progress * TAU * 2.0).sin();
+            // 多数时刻睁大好奇圆眼，在 0.72..0.88 区间自然轻眨一次
+            let blink_open = if (0.72..=0.88).contains(&progress) {
+                let b = ((progress - 0.72) / 0.16 * PI).sin();
+                (1.0 - 0.85 * b).clamp(0.12, 1.0)
+            } else {
+                1.0
+            };
+            pose.emotion = Emotion::Curious;
+            pose.body_dy = 22.0 + 3.0 * (1.0 - peek);
+            pose.body_squash = 0.92;
+            pose.head_dy = 9.0 - 4.0 * peek;
+            pose.head_tilt = -3.0 + 6.0 * (progress * TAU).cos();
+            pose.ear_l = 8.0 + 6.0 * ear_twitch.max(0.0);
+            pose.ear_r = 6.0 - 5.0 * (-ear_twitch).max(0.0);
+            pose.eye_open = blink_open;
+            pose.pupil_scale = 1.24;
+            pose.gaze_x = 0.35 * (progress * TAU).sin();
+            pose.gaze_y = -0.10;
+            pose.blush = 0.58;
+            pose.tail_lift = -18.0;
+            pose.tail_wag = 6.0 * (progress * TAU).sin();
+            encode_peek_box_param(PeekBoxStage::Hide, progress)
+        }
+        PeekBoxStage::Swat => {
+            let progress = (t / 0.9).fract();
+            let strike = (progress * PI).sin().max(0.0);
+            pose.emotion = Emotion::Curious;
+            pose.body_dy = 17.0 - 2.0 * strike;
+            pose.body_tilt = 5.0 * strike;
+            pose.head_dy = 3.0 - 2.5 * strike;
+            pose.head_tilt = 6.5 * strike;
+            pose.ear_l = 10.0 * strike;
+            pose.ear_r = -4.0 * strike;
+            pose.eye_open = 1.0;
+            pose.pupil_scale = 1.32;
+            pose.gaze_x = 0.65;
+            pose.gaze_y = -0.12;
+            pose.blush = 0.66;
+            pose.mouth_open = 0.12 * strike;
+            pose.tail_lift = -10.0;
+            pose.tail_wag = 14.0 * strike;
+            encode_peek_box_param(PeekBoxStage::Swat, progress)
+        }
+        PeekBoxStage::Pop => {
+            let progress = (t / 1.0).clamp(0.0, 1.0);
+            // 0..0.42 快速跃起，0.42..1.0 滞空回落并保持俏皮高姿
+            let jump = if progress < 0.42 {
+                let u = progress / 0.42;
+                1.0 - (1.0 - u) * (1.0 - u)
+            } else {
+                let u = (progress - 0.42) / 0.58;
+                1.0 - 0.32 * u * u
+            };
+            pose.emotion = Emotion::Happy;
+            pose.body_dy = 12.0 - 13.0 * jump;
+            pose.body_squash = 0.96 + 0.10 * jump;
+            pose.limb_stretch = 0.22 * jump;
+            pose.spine_arch = -0.12 * jump;
+            pose.head_dy = -jump;
+            pose.head_tilt = -4.0 * (progress * TAU).sin();
+            pose.ear_l = 10.0 * jump;
+            pose.ear_r = 10.0 * jump;
+            pose.eye_open = 1.0;
+            pose.pupil_scale = 1.26;
+            pose.gaze_x = 0.12;
+            pose.gaze_y = -0.18;
+            pose.blush = 0.85;
+            pose.mouth_open = 0.36 * jump;
+            pose.paw_lift = [14.0 * jump, 12.0 * jump];
+            pose.paw_spread = 0.80 * jump;
+            pose.tail_lift = -16.0;
+            pose.tail_wag = 6.0 * (progress * TAU).sin();
+            encode_peek_box_param(PeekBoxStage::Pop, progress)
+        }
+    };
+    (pose.sanitized(), param)
 }

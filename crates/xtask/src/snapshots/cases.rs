@@ -227,4 +227,21 @@ pub(super) const CASES: &[SnapshotCase] = &[
         name: "onboard-nameplate",
         render_args: &["--prop", "onboard-nameplate"],
     },
+    // Batch 52 / R96：ID-45 钻纸箱躲猫猫三段演出与 ID-44 激光红点/扑击尘土特效原语
+    SnapshotCase {
+        name: "peek-box-hide",
+        render_args: &["--pose", "peek-box", "--t", "0.35"],
+    },
+    SnapshotCase {
+        name: "peek-box-swat",
+        render_args: &["--pose", "peek-box-swat", "--t", "0.45"],
+    },
+    SnapshotCase {
+        name: "peek-box-pop",
+        render_args: &["--pose", "peek-box-pop", "--t", "0.35"],
+    },
+    SnapshotCase {
+        name: "fx-laser-dust",
+        render_args: &["--prop", "laser-dust", "--t", "0.35"],
+    },
 ];

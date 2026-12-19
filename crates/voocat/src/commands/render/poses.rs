@@ -13,7 +13,9 @@ use whisker_core::{
 mod meta;
 mod presets;
 
-pub(super) use self::meta::{default_span_secs, depart_theme, interactive_prop_kind};
+pub(super) use self::meta::{
+    default_span_secs, depart_theme, interactive_prop_kind, peek_box_stage,
+};
 
 /// 按名称与可选时刻（秒）构造姿态；关键动作复用内核采样器以防公式漂移。
 pub(super) fn named_pose(name: &str, t_sec: Option<f32>) -> io::Result<Pose> {
@@ -227,11 +229,15 @@ pub(super) fn named_pose(name: &str, t_sec: Option<f32>) -> io::Result<Pose> {
             let kind = interactive_prop_kind(name).expect("已匹配互动道具");
             whisker_core::stage_prop::sample_interactive_prop(kind, t_sec.unwrap_or(0.45)).0
         }
+        "peek-box" | "peek-box-swat" | "peek-box-pop" => {
+            let (stage, default_t) = peek_box_stage(name).expect("已匹配躲猫猫纸箱阶段");
+            whisker_core::stage_prop::sample_peek_box(stage, t_sec.unwrap_or(default_t)).0
+        }
         other => {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!(
-                    "未知姿态 {other}，可用：idle blink walk look flip squash cover peek window-peek sit lie sleep-loaf call calling stretch stretch-bow pounce drag held held-long drop chase dart watch-crouch greet-blink type type-sleepy knead knead-bliss pet-nuzzle eat drink yarn scratch panic panic-run landing landing-window collar struggle groom groom-hind yawn yawn-big dizzy depart depart-bed depart-box expr-glare expr-pout expr-curious expr-squint"
+                    "未知姿态 {other}，可用：idle blink walk look flip squash cover peek window-peek sit lie sleep-loaf call calling stretch stretch-bow pounce drag held held-long drop chase dart watch-crouch greet-blink type type-sleepy knead knead-bliss pet-nuzzle eat drink yarn scratch peek-box peek-box-swat peek-box-pop panic panic-run landing landing-window collar struggle groom groom-hind yawn yawn-big dizzy depart depart-bed depart-box expr-glare expr-pout expr-curious expr-squint"
                 ),
             ));
         }
