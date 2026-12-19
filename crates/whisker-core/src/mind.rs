@@ -2,7 +2,7 @@
 //! 话本身不在这里。内核只交出说话意图 `Effect::Speak`，带着原因，话由运行时去问 mod 的 speech 钩子，
 //! 默认台词在随程序一起发的内置 mod 里。停掉那个 mod，猫就只剩动作。手动提醒的文字是主人写的，随意图一起交出去。
 //! 配了大模型时由它接着换说法，内核不知道有没有大模型。
-//! 子模块导航：说话意图与原因枚举见 `mind/reason.rs`，提醒数据结构见 `mind/reminder.rs`，提醒状态与调度见 `mind/schedule.rs`，单测见 `mind/tests.rs`。
+//! 子模块导航：发言构造与冷静期辅助见 `mind/helpers.rs`，说话意图与原因枚举见 `mind/reason.rs`，提醒数据结构见 `mind/reminder.rs`，提醒状态与调度见 `mind/schedule.rs`，单测见 `mind/tests.rs`。
 
 use crate::{
     perceive::{Presence, Signal},
@@ -10,9 +10,11 @@ use crate::{
     time::{LocalDay, LocalTime, UnixMs},
 };
 
+mod helpers;
 mod reason;
 mod reminder;
 mod schedule;
+use helpers::in_window;
 pub use reason::{Back, FLAVOR_COUNT, FlavorReason, Reason, Say, SpeakTier};
 pub use reminder::{ONCE_CATCHUP_GRACE_MS, Reminder, ReminderSchedule};
 
@@ -202,78 +204,6 @@ impl Mind {
             });
         }
         None
-    }
-
-    /// 说一句不带动作的话，并记下说话的时刻。
-    fn plain(&mut self, text: &str, ms: u64, now: UnixMs, reason: Reason) -> Say {
-        self.last_said = Some(now);
-        Say {
-            text: text.to_string(),
-            ms,
-            with: None,
-            reason,
-        }
-    }
-
-    fn water_due(&self, now: UnixMs) -> bool {
-        match self.water_mark {
-            None => true,
-            Some(mark) => now.0.saturating_sub(mark.0) >= WATER_EVERY_MS,
-        }
-    }
-
-    fn greet_morning(&mut self, ctx: &MindContext) -> Option<Say> {
-        self.morning_done = Some(ctx.day);
-        self.last_said = Some(ctx.now);
-        Some(Say {
-            text: String::new(),
-            ms: 5000,
-            with: None,
-            reason: Reason::Morning,
-        })
-    }
-
-    /// 猫自己的需要：饿了渴了找人。比冷静期优先，但自己也有间隔。
-    fn begging(&mut self, ctx: &MindContext) -> Option<Say> {
-        let needs = ctx.needs;
-        let reason = if needs.hunger >= 70.0 {
-            Reason::Hungry
-        } else if needs.thirst >= 75.0 {
-            Reason::Thirsty
-        } else {
-            return None;
-        };
-        let due = self
-            .last_beg
-            .map(|at| ctx.now.0.saturating_sub(at.0) >= BEG_EVERY_MS)
-            .unwrap_or(true);
-        if !due {
-            return None;
-        }
-        self.last_beg = Some(ctx.now);
-        self.last_said = Some(ctx.now);
-        Some(Say {
-            text: String::new(),
-            ms: 5000,
-            with: None,
-            reason,
-        })
-    }
-
-    fn on_cooldown(&self, now: UnixMs) -> bool {
-        self.last_said
-            .is_some_and(|at| now.0.saturating_sub(at.0) < MIN_GAP_MS)
-    }
-}
-
-fn in_window(secs: u32, window: (u32, u32)) -> bool {
-    if window.0 == window.1 {
-        return true;
-    }
-    if window.0 < window.1 {
-        (window.0..window.1).contains(&secs)
-    } else {
-        secs >= window.0 || secs < window.1
     }
 }
 
