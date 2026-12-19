@@ -1,5 +1,8 @@
 //! 凭据脱敏与单行日志截断辅助：对密钥、Bearer/Basic 头、URL userinfo 与独立令牌先脱敏再按字边界截断。
 
+mod tokens;
+use tokens::{mask_standalone_tokens, truncate_with_ellipsis};
+
 const MIN_SECRET_LEN: usize = 4;
 pub(super) const REDACTED: &str = "<redacted>";
 
@@ -52,14 +55,14 @@ pub(in crate::runtime::brain) fn sanitize_plain(raw: &str, secret: &str, cap: us
     truncate_with_ellipsis(&s, cap)
 }
 
-fn is_word_boundary_before(s: &str, idx: usize) -> bool {
+pub(super) fn is_word_boundary_before(s: &str, idx: usize) -> bool {
     match s[..idx].bytes().next_back() {
         None => true,
         Some(b) => !(b.is_ascii_alphanumeric() || b == b'_' || b == b'-'),
     }
 }
 
-fn starts_with_ignore_ascii_case(s: &str, pat: &str) -> bool {
+pub(super) fn starts_with_ignore_ascii_case(s: &str, pat: &str) -> bool {
     s.len() >= pat.len()
         && s.is_char_boundary(pat.len())
         && s[..pat.len()].eq_ignore_ascii_case(pat)
@@ -242,57 +245,4 @@ fn try_mask_scheme(s: &str, i: usize, out: &mut String) -> Option<usize> {
     out.push_str(REDACTED);
     out.push_str(&s[val_end..after]);
     Some(after)
-}
-
-fn is_token_byte(b: u8) -> bool {
-    b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-' | b'.')
-}
-
-fn is_zhipu_key(tok: &str) -> bool {
-    let Some((left, right)) = tok.split_once('.') else {
-        return false;
-    };
-    left.len() >= 20
-        && left.bytes().all(|b| b.is_ascii_hexdigit())
-        && right.len() >= 8
-        && right
-            .bytes()
-            .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'-'))
-}
-
-fn mask_standalone_tokens(s: &str) -> String {
-    let bytes = s.as_bytes();
-    let mut out = String::with_capacity(s.len());
-    let mut i = 0;
-    while let Some(ch) = s[i..].chars().next() {
-        if !bytes[i].is_ascii() || !is_token_byte(bytes[i]) || !is_word_boundary_before(s, i) {
-            out.push(ch);
-            i += ch.len_utf8();
-            continue;
-        }
-        let mut end = i;
-        while end < bytes.len() && is_token_byte(bytes[end]) {
-            end += 1;
-        }
-        let mut core = end;
-        while core > i && bytes[core - 1] == b'.' {
-            core -= 1;
-        }
-        let tok = &s[i..core];
-        if (starts_with_ignore_ascii_case(tok, "sk-") && tok.len() >= 11) || is_zhipu_key(tok) {
-            out.push_str(REDACTED);
-            out.push_str(&s[core..end]);
-        } else {
-            out.push_str(&s[i..end]);
-        }
-        i = end;
-    }
-    out
-}
-
-fn truncate_with_ellipsis(s: &str, cap: usize) -> String {
-    match s.char_indices().nth(cap) {
-        None => s.to_string(),
-        Some((idx, _)) => format!("{}…", &s[..idx]),
-    }
 }
