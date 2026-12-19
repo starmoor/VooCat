@@ -87,6 +87,9 @@ impl World {
                 if self.laser_blocked() {
                     self.exit_laser_safely(true);
                 }
+                if self.peek_box_blocked() {
+                    self.exit_peek_box_safely();
+                }
                 effects
             }
             Event::WindowTracked { id, state, now } => self.handle_window_tracked(id, state, now),
@@ -122,6 +125,7 @@ impl World {
                 self.perception.password_focus = focused;
                 if focused {
                     self.exit_laser_safely(true);
+                    self.exit_peek_box_safely();
                 }
                 let suppressed = self.behavior.suppresses_password_cover();
                 let mut effects = Vec::new();
@@ -206,6 +210,7 @@ impl World {
                 now,
             } => {
                 self.exit_laser_safely(true);
+                self.exit_peek_box_safely();
                 self.handle_onboard_start(act, replay, name, now)
             }
             Event::OnboardInput { input } => {
@@ -222,11 +227,13 @@ impl World {
             }
             Event::Quit { reason } => {
                 self.exit_laser_safely(true);
+                self.exit_peek_box_safely();
                 self.quit(&reason)
             }
             Event::RequestQuit { reason, now } => {
                 self.bump_mono(now);
                 self.exit_laser_safely(true);
+                self.exit_peek_box_safely();
                 self.request_quit(&reason, now)
             }
             Event::BubbleAck => {
@@ -239,6 +246,7 @@ impl World {
             Event::Poke { annoyed, now } => self.handle_poke(annoyed, now),
             Event::Pomodoro(cmd) => self.handle_pomodoro_command(cmd),
             Event::LaserMode(enabled) => self.set_laser_mode(enabled),
+            Event::PeekBox(cmd) => self.handle_peek_box_command(cmd),
         }
     }
 }

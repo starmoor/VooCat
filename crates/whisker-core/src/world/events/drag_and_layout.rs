@@ -19,6 +19,7 @@ impl World {
             return self.apply_onboard_step(step, now);
         }
         self.exit_laser_safely(true);
+        self.exit_peek_box_safely();
         self.behavior.start_drag(self.last_mono);
         self.stage_prop.interrupt();
         self.affect

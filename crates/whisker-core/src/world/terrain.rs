@@ -70,6 +70,7 @@ impl World {
         let mut effects = Vec::new();
         if enabled {
             self.exit_laser_safely(true);
+            self.exit_peek_box_safely();
             if let Some((win_id, rx)) = self.behavior.peek_restore_info()
                 && let Some(mv) = self.restore_peek_pos_if_enclosed(win_id, rx)
             {

@@ -66,6 +66,7 @@ impl World {
             debug: DebugOverrides::default(),
             pomodoro: crate::pomodoro::Pomodoro::new(),
             laser: laser::LaserState::new(),
+            peek_box: peek_box::PeekBoxState::new(),
         };
         world.pos = world.clamped(pos);
         world.prev_pos = world.pos;

@@ -22,6 +22,9 @@ impl World {
         {
             return vec![];
         }
+        if self.peek_box_active() {
+            return self.trigger_peek_box_pop(now);
+        }
         let mut effects = Vec::new();
         if !annoyed {
             self.stats.apply(Action::Pet);

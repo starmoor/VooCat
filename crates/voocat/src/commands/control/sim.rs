@@ -249,3 +249,37 @@ pub fn sim_laser(action: Option<&str>, opts: &Opts, json: bool) -> io::Result<i3
         },
     )
 }
+
+/// 测试用：控制或查询「钻纸箱躲猫猫」互动状态机。
+pub fn sim_peek_box(action: Option<&str>, opts: &Opts, json: bool) -> io::Result<i32> {
+    let verb = match action {
+        Some("start") => "start",
+        Some("swat") => "swat",
+        Some("pop") => "pop",
+        Some("stop") => "stop",
+        Some("status") => "status",
+        _ => {
+            return Err(crate::cli::usage(
+                "用法：voocat sim-peek-box start|swat|pop|stop|status [--id 实例]".into(),
+            ));
+        }
+    };
+    finish(
+        call(opts, json!({"cmd": "sim-peek-box", "action": verb})),
+        json,
+        |v| {
+            let pb = &v["peek_box"];
+            let active = pb["active"].as_bool().unwrap_or(false);
+            let stage = pb["stage"].as_str().unwrap_or("inactive");
+            let swats = pb["swat_count"].as_u64().unwrap_or(0);
+            let rem = pb["remaining_ms"].as_u64().unwrap_or(0);
+            format!(
+                "纸箱躲猫猫 {}（阶段 {}，探爪 {} 次，剩余 {}ms）",
+                if active { "进行中" } else { "未激活" },
+                stage,
+                swats,
+                rem
+            )
+        },
+    )
+}

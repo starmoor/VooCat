@@ -24,6 +24,8 @@ mod laser;
 #[cfg(test)]
 mod mind;
 #[cfg(test)]
+mod peek_box;
+#[cfg(test)]
 mod perception;
 #[cfg(test)]
 mod pomodoro;

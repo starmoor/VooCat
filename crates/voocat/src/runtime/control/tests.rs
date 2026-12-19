@@ -286,4 +286,61 @@ fn sim_laser_parses_and_drives_world_laser_mode() {
     assert!(!app.world.laser_active());
 }
 
+#[test]
+fn sim_peek_box_parses_and_drives_world_peek_box() {
+    assert!(
+        parse(r#"{"cmd":"sim-peek-box"}"#)
+            .unwrap_err()
+            .contains("action")
+    );
+    assert!(
+        parse(r#"{"cmd":"sim-peek-box","action":"bogus"}"#)
+            .unwrap_err()
+            .contains("action")
+    );
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-peek-box","action":"start"}"#),
+        Ok(Control::SimPeekBox(peek_box::PeekBoxAction::Start))
+    ));
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-peek-box","action":"swat"}"#),
+        Ok(Control::SimPeekBox(peek_box::PeekBoxAction::Swat))
+    ));
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-peek-box","action":"pop"}"#),
+        Ok(Control::SimPeekBox(peek_box::PeekBoxAction::Pop))
+    ));
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-peek-box","action":"stop"}"#),
+        Ok(Control::SimPeekBox(peek_box::PeekBoxAction::Stop))
+    ));
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-peek-box","action":"status"}"#),
+        Ok(Control::SimPeekBox(peek_box::PeekBoxAction::Status))
+    ));
+
+    let (mut app, _rx) = app(monitors(), Point::new(500, 752), None);
+    let started = handle(
+        &mut app,
+        Control::SimPeekBox(peek_box::PeekBoxAction::Start),
+    );
+    assert_eq!(started["ok"], true, "{started}");
+    assert_eq!(started["peek_box"]["active"], true);
+    assert_eq!(started["peek_box"]["stage"], "hide");
+
+    let swatted = handle(&mut app, Control::SimPeekBox(peek_box::PeekBoxAction::Swat));
+    assert_eq!(swatted["ok"], true, "{swatted}");
+    assert_eq!(swatted["peek_box"]["stage"], "swat");
+    assert_eq!(swatted["peek_box"]["swat_count"], 1);
+
+    let popped = handle(&mut app, Control::SimPeekBox(peek_box::PeekBoxAction::Pop));
+    assert_eq!(popped["ok"], true, "{popped}");
+    assert_eq!(popped["peek_box"]["stage"], "pop");
+
+    let stopped = handle(&mut app, Control::SimPeekBox(peek_box::PeekBoxAction::Stop));
+    assert_eq!(stopped["ok"], true, "{stopped}");
+    assert_eq!(stopped["peek_box"]["active"], false);
+    assert_eq!(stopped["peek_box"]["stage"], "inactive");
+}
+
 mod commands;

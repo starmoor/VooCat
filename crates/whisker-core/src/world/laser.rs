@@ -229,6 +229,7 @@ impl World {
             self.exit_laser_safely(true);
             return Vec::new();
         }
+        self.exit_peek_box_safely();
         if !self.laser.active {
             self.laser.reset_session(false);
             self.laser.active = true;

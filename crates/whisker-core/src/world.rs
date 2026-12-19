@@ -2,7 +2,7 @@
 //! 管窗口不跑出工作区、透明处点击穿透、拖动、呼吸眨眼与看向光标；
 //! R2 起还养着一个感知状态机，把传感器事件攒成“现在是什么情况”；
 //! R3 起由 `Observe` 推进数值与心思，并由 `Observe`/`Tick` 共享的单调水位入口推进动作与微动作层。
-//! 子模块导航：构造与事件入口 `ctor`、事件分发 `events`、只读查询与存档发言接口 `query`、调试覆写与诊断 `debug`、运行时表情混合 `expression`、辅助步进与裁剪 `helpers`、激光红点逗猫 `laser`、番茄钟陪伴模式 `pomodoro`、帧率与姿态合成 `pose`、窗口地形与布局复位 `terrain`、窗顶支撑跟踪与失撑恢复 `support`、单拍推进 `tick`。
+//! 子模块导航：构造与事件入口 `ctor`、事件分发 `events`、只读查询与存档发言接口 `query`、调试覆写与诊断 `debug`、运行时表情混合 `expression`、辅助步进与裁剪 `helpers`、激光红点逗猫 `laser`、钻纸箱躲猫猫 `peek_box`、番茄钟陪伴模式 `pomodoro`、帧率与姿态合成 `pose`、窗口地形与布局复位 `terrain`、窗顶支撑跟踪与失撑恢复 `support`、单拍推进 `tick`。
 
 use crate::{
     anim::Anim,
@@ -35,6 +35,7 @@ mod events;
 mod expression;
 mod helpers;
 mod laser;
+mod peek_box;
 mod pomodoro;
 mod pose;
 mod query;
@@ -48,6 +49,11 @@ pub use laser::{
     LASER_COOLDOWN_MS, LASER_DUST_MS, LASER_MAX_DURATION_MS, LASER_MAX_POUNCES, LASER_STALK_MIN_MS,
     LASER_STALK_NEAR_PX, LASER_STALK_STILL_TRIGGER_MS, LASER_TRAIL_MAX, LASER_WIGGLE_MS,
     LaserDustFx, LaserPhase, LaserTrailPoint, LaserVisualState,
+};
+pub use peek_box::{
+    PEEK_BOX_AUTO_COOLDOWN_MS, PEEK_BOX_AUTO_IDLE_MIN_MS, PEEK_BOX_HIDE_MAX_MS,
+    PEEK_BOX_HIDE_MIN_MS, PEEK_BOX_POP_MS, PEEK_BOX_SWAT_COOLDOWN_MS, PEEK_BOX_SWAT_MS,
+    PEEK_BOX_SWAT_RANGE_PX, PeekBoxStatus,
 };
 
 pub(super) const LANDING_FX_GROUND_MS: u64 = 950;
@@ -230,6 +236,8 @@ pub struct World {
     pomodoro: crate::pomodoro::Pomodoro,
     /// 激光红点逗猫状态机（仅驻留内存，不写入 `Snapshot`）。
     laser: laser::LaserState,
+    /// 「钻纸箱躲猫猫」三段互动状态机（仅驻留内存，不写入 `Snapshot`）。
+    peek_box: peek_box::PeekBoxState,
 }
 
 #[cfg(test)]

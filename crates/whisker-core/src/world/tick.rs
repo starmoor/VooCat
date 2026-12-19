@@ -54,7 +54,8 @@ impl World {
         self.sync_password_cover(now);
         let pomodoro_effects = self.tick_pomodoro(now);
         let mut laser_effects = self.tick_laser_pre_step(now, facing_dt_ms);
-        let action_effects = if self.onboard.is_none() {
+        let peek_box_effects = self.tick_peek_box(now, facing_dt_ms);
+        let action_effects = if self.onboard.is_none() && !self.peek_box_active() {
             let (mut fx, flavor) = self.step_actions(now);
             if let Some(cue) = flavor
                 && let Some(speak) = self.try_emit_flavor(cue, now)
@@ -178,7 +179,11 @@ impl World {
             accel
         };
         let target = self.raw_pose(now).sanitized();
-        let desired_prop = PropKind::from_prop(target.prop).map(|kind| (kind, 0.0));
+        let desired_prop = if let Some(param) = self.peek_box_prop_param() {
+            Some((PropKind::PeekBox, param))
+        } else {
+            PropKind::from_prop(target.prop).map(|kind| (kind, 0.0))
+        };
         let active_prop = if prev_tick_at.is_none() {
             // 首帧跳过入场渐显，避免睡在窝里启动时第一帧缺窝。
             self.stage_prop.sync(desired_prop, 250.0)
@@ -210,6 +215,7 @@ impl World {
         let mut effects = onboard_effects;
         effects.extend(pomodoro_effects);
         effects.extend(laser_effects);
+        effects.extend(peek_box_effects);
         effects.extend(action_effects);
         effects.extend(self.sync_click_through());
         effects.push(Effect::Present);

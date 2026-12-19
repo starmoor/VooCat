@@ -16,6 +16,7 @@ impl World {
             || self.stage_prop.is_animating()
             || self.rig_blender.is_settling()
             || self.laser.is_animating()
+            || self.peek_box.is_active()
             || self.platform_sway.abs() >= super::support::PLATFORM_SWAY_EPS
         {
             ANIM_FRAME_MS
@@ -67,6 +68,9 @@ impl World {
         }
         if let Some(ob) = &self.onboard {
             return ob.pose(&self.anim.pose(now));
+        }
+        if let Some(pose) = self.sample_active_peek_box_pose() {
+            return pose;
         }
         let mut pose = self.behavior.pose(now, &self.anim.pose(now));
         pose.collar = self.collar;
