@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 228 | 43382 | `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 254 | 52664 | `lib.rs` |
+| `voocat` | `crates/voocat/src/` | 231 | 43416 | `main.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 257 | 52679 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 17 | 3060 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 55 | 10270 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 17 | 2887 | `lib.rs` |
-| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 109 | 19061 | `lib.rs` |
-| `whisker-render` | `crates/whisker-render/src/` | 82 | 14873 | `lib.rs` |
-| `xtask` | `crates/xtask/src/` | 16 | 3511 | `main.rs` |
-| **合计** | - | **778** | **149708** | - |
+| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 110 | 19072 | `lib.rs` |
+| `whisker-render` | `crates/whisker-render/src/` | 83 | 14882 | `lib.rs` |
+| `xtask` | `crates/xtask/src/` | 17 | 3519 | `main.rs` |
+| **合计** | - | **787** | **149785** | - |
 
 ## 源码索引
 
-### voocat（228 个文件，43382 行）
+### voocat（231 个文件，43416 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -87,9 +87,10 @@
 | `crash.rs` | 崩溃报告与启动自检清理：捕获未处理 panic 写脱敏报告，启动时清理过期日志、崩溃记录与孤儿临时文件。 | 265 |
 | `crash/redact.rs` | 崩溃报告正文的提取、控制字符转义、密钥脱敏与长度截断。 | 131 |
 | `crash/tests.rs` | 崩溃报告脱敏、落盘、损坏配置隔离与过期文件清理的单元测试。 | 130 |
-| `data_dir.rs` | 数据目录启动自动迁移与自定义路径指针文件管理。 | 314 |
+| `data_dir.rs` | 数据目录启动自动迁移与自定义路径指针文件管理。 | 232 |
 | `data_dir/fs_ops.rs` | 数据目录迁移的文件树无覆盖复制、空目录判断与跨平台路径归一化/重叠检测辅助。 | 202 |
 | `data_dir/lock.rs` | 数据目录自动迁移的跨实例文件锁、过期锁清理与目录存在性辅助函数。 | 100 |
+| `data_dir/pointer.rs` | 数据目录启动日志输出与自定义路径指针文件校验、读取和原子保存。 | 101 |
 | `data_dir/tests.rs` | 数据目录自动迁移、并发锁与路径边界单元测试。 | 173 |
 | `data_dir/tests/edge_cases.rs` | 数据目录指针读写、目录边界跳过、并发迁移锁与路径重叠检测单元测试。 | 175 |
 | `instances.rs` | 多实例管理：列出已知与运行中的猫、分配新编号、拉起新实例与通过控制管道停止实例。 | 177 |
@@ -106,9 +107,10 @@
 | `pngutil.rs` | PNG 输出：通过 `whisker_render::frame::Frame::encode_png` 还原普通 alpha 并原子落盘。 | 10 |
 | `profile.rs` | 实例档案：每个实例自己的数值、性格、年龄、品种、位置与心思进度，存成 JSON。启动时读，运行中定期写。 | 210 |
 | `profile/cases.rs` | 实例档案的读写 round-trip、损坏保留、记忆清洗与 v1 性格升级单元测试。 | 136 |
-| `reminders.rs` | 手动定时提醒：存成 JSON。命令行与实例里的大模型都会改它，改动一律在跨进程锁里读、改、写，不互相盖。 | 313 |
+| `reminders.rs` | 手动定时提醒：存成 JSON。命令行与实例里的大模型都会改它，改动一律在跨进程锁里读、改、写，不互相盖。 | 219 |
 | `reminders/format.rs` | 提醒星期规范化、解析、中文格式化与单次提醒动态展示标签纯函数。 | 50 |
 | `reminders/lock.rs` | 提醒表与 `voocat mod import` 共用的跨进程文件锁及过期锁清理。 | 100 |
+| `reminders/parse.rs` | 定时提醒日期、时刻、间隔解析与单行文本安全清洗辅助函数。 | 103 |
 | `reminders/store.rs` | 手动定时提醒 JSON 表的校验读取、跨进程加锁原子更新、7 天清理与新编号生成。 | 151 |
 | `reminders/tests.rs` | 手动定时提醒落盘校验、上限约束、7 天清理与跨进程原子读写单元测试。 | 267 |
 | `reminders/tests/format.rs` | 手动定时提醒时长、时钟、重复日、本地日期与单次标签解析格式化单元测试。 | 232 |
@@ -161,8 +163,9 @@
 | `runtime/driver/brain_io_tests.rs` | 运行时大模型回包处理、快捷聊天门控与日志脱敏单元测试。 | 146 |
 | `runtime/driver/brain_io_tests/gates_and_usage.rs` | 大模型回包脱敏、隐私/离场门控与 token 用量落盘单元测试。 | 243 |
 | `runtime/driver/debug.rs` | 运行时调试面板的快照组装、4Hz 推送与双向编辑/动作触发轮询。 | 257 |
-| `runtime/driver/debug/cli.rs` | 调试窗口常用 CLI 快捷命令派发：内存态指令复用 `control::handle`，外部/IO 指令在后台线程异步执行。 | 313 |
+| `runtime/driver/debug/cli.rs` | 调试窗口常用 CLI 快捷命令派发：内存态指令复用 `control::handle`，外部/IO 指令在后台线程异步执行。 | 213 |
 | `runtime/driver/debug/cli/process.rs` | 调试窗口 CLI 快捷命令标签映射、外部子命令参数构造与子进程执行辅助。 | 172 |
+| `runtime/driver/debug/cli/worker.rs` | 调试 CLI 快捷命令后台线程队列、并发去重守卫与已完成结果回收。 | 106 |
 | `runtime/driver/debug/snapshot.rs` | 调试面板 4Hz 快照组装与地形诊断摘要单槽缓存。 | 234 |
 | `runtime/driver/debug/triggers.rs` | 调试面板的动作直触、番茄钟命令转发与地形刷新执行辅助方法。 | 105 |
 | `runtime/driver/dialogs.rs` | 调试面板切换、托盘右键菜单、原生设置面板与实例重命名收口。 | 235 |
@@ -254,7 +257,7 @@
 | `usage_summary/format.rs` | 每日使用回顾小结的文案生成、终端格式化与脱敏 LLM 事实摘要拼装。 | 129 |
 | `usage_summary/tests.rs` | 每日使用回顾小结与隐私脱敏单元测试。 | 158 |
 
-### whisker-core（254 个文件，52664 行）
+### whisker-core（257 个文件，52679 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -262,7 +265,8 @@
 |---|---|---:|
 | `lib.rs` | 引擎内核：事件/效果、几何、姿态、2D 骨骼、舞台道具、动画、行为、地形、注视、开箱、数值、情绪、心思、感知、软件分类、番茄钟、世界状态机与基础约定。 | 44 |
 | `affect.rs` | 三元非对称瞬时情绪：维护 `joy` / `fear` / `anger` 三通道的冲抵互斥与指数衰减。 | 182 |
-| `anim.rs` | 动画状态：呼吸、眨眼时间表、视线与朝向。走动、追逐这类动作在 behavior.rs，这里只管与行为无关的那一层。 | 311 |
+| `anim.rs` | 动画状态：呼吸、眨眼时间表、视线与朝向。走动、追逐这类动作在 behavior.rs，这里只管与行为无关的那一层。 | 207 |
+| `anim/tests.rs` | 动画状态单元测试：眨眼开合、呼吸周期、转身迟滞、视线夹取与 DPI 互动范围。 | 105 |
 | `apps.rs` | 软件分类：可执行文件名与窗口标题到类目的规则表。只认进程名和标题关键词，不做猜测。 | 270 |
 | `apps/meeting.rs` | 会议进行中窗口判定：基于进程名与窗口标题的纯内存规则，不区分大小写、零外部依赖。 | 67 |
 | `apps/table.rs` | 进程名到软件名与类目的规则表。只认路径最后一段，不分大小写。 | 122 |
@@ -325,7 +329,8 @@
 | `behavior/pass.rs` | 遇高窗穿行实验模式：定义穿行/遮挡样式枚举与地面窗后穿行几何规划辅助。 | 267 |
 | `behavior/pass/runtime.rs` | 地面窗后穿行与遮挡停驻的运行时查询、启动、取消与截止时长延长。 | 178 |
 | `behavior/pass/runtime/refresh.rs` | 窗后穿行与停驻遮挡的实时复核：窗口快照变化、模式切换及行进中动态并入/退出的状态维护。 | 172 |
-| `behavior/peek.rs` | 窗后与屏幕边缘探头动作：定义探头几何规划、自主概率抽样与状态进入准备。 | 310 |
+| `behavior/peek.rs` | 窗后与屏幕边缘探头动作：定义探头几何规划、自主概率抽样与状态进入准备。 | 245 |
+| `behavior/peek/roll.rs` | 探头动作的自主概率抽样：靠近障碍窗或屏幕左右边缘时决定是否触发探头。 | 75 |
 | `behavior/peek/step.rs` | 探头动作的调试直触、三段式滑入/停留/退回推进与写生姿态合成。 | 283 |
 | `behavior/physical.rs` | 行为层的物理强制态（被拎起 `Held`、下落 `Drop`、跳跃 `Jump`）入口、支撑辅助与捂眼期间物理步进。 | 286 |
 | `behavior/physical/pounce.rs` | 行为层 `Pounce` 扑跃的三阶段物理步进（蓄力扭屁股、腾空前扑、落地压扁缓冲）。 | 239 |
@@ -492,7 +497,8 @@
 | `world/tests/perception.rs` | World 里与感知有关的测试：在场切换、离开回来、焦点时段、工作累计。 | 134 |
 | `world/tests/pomodoro.rs` | 番茄钟陪伴模式在 `World` 中的低打扰静默、休息伸懒腰气泡、隐私/开箱保护与控制闭环单测。 | 216 |
 | `world/tests/ragdoll.rs` | `World` 骨骼惯性融合、动作中断平滑过渡与朝向约束的单元测试。 | 306 |
-| `world/tests/ragdoll/pounce.rs` | 扑跃物理位移、边界阻挡夹取与跳跃飞行态零地面影子回归测试。 | 310 |
+| `world/tests/ragdoll/pounce.rs` | 扑跃物理位移、边界阻挡夹取与跳跃飞行态零地面影子回归测试。 | 194 |
+| `world/tests/ragdoll/pounce/bounds.rs` | 扑跃工作区边界、窗顶安全带与地面阻挡窗口夹取回归测试。 | 120 |
 | `world/tests/ragdoll/pounce/guards.rs` | 扑跃目标朝向、边缘零速阻挡、极端输入与超时收尾边界守卫回归测试。 | 243 |
 | `world/tests/screen_edge_peek.rs` | 桌面/屏幕边缘探头（ID-37）的几何朝向、画布滑入裁切、自主抵边触发、调试回退与打断回归测试。 | 299 |
 | `world/tests/sound.rs` | `World` 语义声音事件发出、静默门控（全屏/免打扰/密码框）与冷却节流单元测试。 | 251 |
@@ -625,7 +631,7 @@
 | `sound/foley.rs` | 轻柔 Foley 拟物音与提醒风铃合成（触键、纸箱摩擦、铭牌刻字/退格与双音风铃）。 | 117 |
 | `surface.rs` | Surface：宠物窗口的抽象。运行时只认这个 trait，Windows 与 macOS 各自实现。 | 104 |
 
-### whisker-platform-win（109 个文件，19061 行）
+### whisker-platform-win（110 个文件，19072 行）
 
 > 路径前缀：`crates/whisker-platform-win/src/`
 
@@ -737,11 +743,12 @@
 | `window.rs` | 宠物窗口：分层、置顶、不进任务栏、不抢焦点的无边框窗口，逐像素 alpha 经 UpdateLayeredWindow 上屏。 | 186 |
 | `window/menu.rs` | 宠物窗口右键菜单弹出实现：优先使用自绘菜单，不可用时回退原生 Win32 弹出菜单。 | 79 |
 | `window/ops.rs` | 分层窗口上屏、移动、穿透切换、鼠标捕获与 DIB 尺寸调整实现。 | 189 |
-| `window/pump.rs` | 宠物窗口的 Win32 消息过程、高精度帧定时器、消息泵与线程本地收件箱。 | 311 |
+| `window/pump.rs` | 宠物窗口的 Win32 消息过程、高精度帧定时器、消息泵与线程本地收件箱。 | 243 |
+| `window/pump/timer.rs` | 线程本地高精度可等待定时器封装与帧间隔挂起辅助。 | 79 |
 | `window/sensors.rs` | 宠物窗口全局输入钩子、前台窗口监听与会话通知的线程本地生命周期管理。 | 74 |
 | `window/surface.rs` | 宠物窗口的 Win32 窗口类注册、DIB 位图创建与 `Surface` trait 实现。 | 115 |
 
-### whisker-render（82 个文件，14873 行）
+### whisker-render（83 个文件，14882 行）
 
 > 路径前缀：`crates/whisker-render/src/`
 
@@ -783,7 +790,8 @@
 | `cat/tests/pose/turn.rs` | 默认猫错峰转身连续性与跨零视线锁定单元测试。 | 115 |
 | `cat/tests/scenes.rs` | 默认猫晕眩特效、坐姿动作、惊吓剪影、退场主题与互动道具边界单元测试。 | 253 |
 | `cat/turn.rs` | 连续 2.5D 错峰转身渲染：在头/躯干/尾偏航过渡期间以正面饱满轮廓衔接左右镜像稳态，避免过零瞬切。 | 238 |
-| `cat/turn/geom.rs` | 2.5D 错峰转身渲染的状态计算、躯干与四肢投影、耳廓对齐及几何插值辅助。 | 310 |
+| `cat/turn/geom.rs` | 2.5D 错峰转身渲染的状态计算、躯干与四肢投影、耳廓对齐及几何插值辅助。 | 227 |
+| `cat/turn/geom/ear.rs` | 2.5D 转身耳廓四边形表示：支持由耳廓规格构造、镜像、插值、枢轴与路径生成。 | 92 |
 | `cat/turn/head.rs` | 转身过渡期间的头部、双耳、花纹与五官连续投影绘制。 | 114 |
 | `frame.rs` | Frame：一块预乘 alpha 的 RGBA 像素，内核与平台层之间搬运画面的唯一格式。 | 306 |
 | `look.rs` | 配色包：把 mod 用 `voocat.look` 交来的一张表合进猫的配色。 | 273 |
@@ -830,7 +838,7 @@
 | `ui/tests/menu.rs` | 弹出菜单排版、命中测试、工作区定位与高斯模糊背板单元测试。 | 203 |
 | `ui/tests/menu/render.rs` | 弹出菜单高斯模糊背板裁剪、禁用项绘制与超长标签截断回归测试。 | 157 |
 
-### xtask（16 个文件，3511 行）
+### xtask（17 个文件，3519 行）
 
 > 路径前缀：`crates/xtask/src/`
 
@@ -841,7 +849,8 @@
 | `lint.rs` | 架构红线与文档引用静态校验：检查零外部依赖、内核纯度、分层方向、文档路径、子模块导航与路线图状态词。 | 306 |
 | `lint/deps.rs` | Cargo.toml 依赖节解析、零外部依赖红线与 voocat 禁用 tiny-skia 校验。 | 113 |
 | `lint/docs.rs` | 文档引用完整性校验：检查 Markdown 行内反引号中的路径、花括号展开与 `.rs::symbol` 符号存在性。 | 237 |
-| `lint/scan.rs` | Rust 源码轻量词法裁剪：去除注释与字符串内容、跳过 `#[cfg(test)]` 项并提取 `crate::` 顶层引用。 | 312 |
+| `lint/scan.rs` | Rust 源码轻量词法裁剪：去除注释与字符串内容、跳过 `#[cfg(test)]` 项并提取 `crate::` 顶层引用。 | 220 |
+| `lint/scan/crate_refs.rs` | 从非测试 Rust 代码行中提取 `crate::` 顶层模块引用的辅助解析器。 | 100 |
 | `lint/tests.rs` | `xtask lint` 静态红线校验单元测试：覆盖全部 7 项规则的通过/拦截分支与词法边界。 | 254 |
 | `render.rs` | 内置资源摘要提取与 `docs/FILE_INDEX.md` Markdown 索引渲染。 | 277 |
 | `snapshots.rs` | 渲染视觉回归快照：批量调用 `voocat render` 生成代表性姿态帧，与基线 PNG 逐像素对比并输出差异掩码。 | 220 |
