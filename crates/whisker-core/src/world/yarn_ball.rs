@@ -152,12 +152,16 @@ impl YarnBallState {
 impl World {
     /// 当前是否处于可拨动毛线球互动中。
     pub fn yarn_active(&self) -> bool {
-        self.yarn.is_active()
+        self.yarn.is_active() && !self.yarn_blocked()
     }
 
-    /// 导出只读毛线球视觉与物理状态快照（未激活时返回 `None`）。
+    /// 导出只读毛线球视觉与物理状态快照（未激活或命中安全门控时返回 `None`）。
     pub fn yarn_visual_state(&self) -> Option<YarnVisualState> {
-        self.yarn.snapshot()
+        if self.yarn_blocked() {
+            None
+        } else {
+            self.yarn.snapshot()
+        }
     }
 
     /// 当前是否命中毛线球安全退出与互斥门控。
@@ -199,9 +203,11 @@ impl World {
         let area = self.area();
         let scale = safe_scale(self.scale);
         let min_x = area.x as f32 / scale + YARN_RADIUS_PX + YARN_EDGE_MARGIN_PX;
-        let max_x =
-            ((area.x + area.w) as f32 / scale - YARN_RADIUS_PX - YARN_EDGE_MARGIN_PX).max(min_x);
-        let ground_y = (area.y + area.h) as f32 / scale;
+        let max_x = ((i64::from(area.x) + i64::from(area.w)) as f32 / scale
+            - YARN_RADIUS_PX
+            - YARN_EDGE_MARGIN_PX)
+            .max(min_x);
+        let ground_y = (i64::from(area.y) + i64::from(area.h)) as f32 / scale;
         (min_x, max_x, ground_y)
     }
 
@@ -210,6 +216,7 @@ impl World {
             self.exit_yarn_safely();
             return Vec::new();
         }
+        self.exit_env_act_safely();
         let (min_x, max_x, ground_y) = self.yarn_bounds_logical();
         let scale = safe_scale(self.scale);
         let cat_cx = (self.pos.x.saturating_add(self.size.x / 2)) as f32 / scale;

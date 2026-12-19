@@ -228,6 +228,7 @@ impl World {
                 self.exit_peek_box_safely();
                 self.exit_treat_safely();
                 self.exit_yarn_safely();
+                self.exit_env_act_safely();
                 self.handle_onboard_start(act, replay, name, now)
             }
             Event::OnboardInput { input } => {
@@ -247,6 +248,7 @@ impl World {
                 self.exit_peek_box_safely();
                 self.exit_treat_safely();
                 self.exit_yarn_safely();
+                self.exit_env_act_safely();
                 self.quit(&reason)
             }
             Event::RequestQuit { reason, now } => {
@@ -255,6 +257,7 @@ impl World {
                 self.exit_peek_box_safely();
                 self.exit_treat_safely();
                 self.exit_yarn_safely();
+                self.exit_env_act_safely();
                 self.request_quit(&reason, now)
             }
             Event::BubbleAck => {

@@ -48,9 +48,13 @@ impl World {
     }
 
     pub(super) fn tick_pomodoro(&mut self, now: MonoMs) -> Vec<Effect> {
+        let before = self.pomodoro.completed_cycles();
         let Some(ev) = self.pomodoro.tick(now) else {
             return Vec::new();
         };
+        if self.pomodoro.completed_cycles() > before {
+            self.milestones.note_pomodoro_completed();
+        }
         self.apply_pomodoro_event(ev, now)
     }
 

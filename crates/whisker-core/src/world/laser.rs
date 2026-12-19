@@ -187,8 +187,22 @@ impl World {
         self.laser.is_active()
     }
 
-    /// 导出供渲染层与控制面直连的只读激光逗猫视觉状态。
+    /// 导出供渲染层与控制面直连的只读激光逗猫视觉状态；命中隐私或安全门控时立即隐藏红点与拖尾。
     pub fn laser_visual_state(&self) -> LaserVisualState {
+        if self.laser_blocked() {
+            return LaserVisualState {
+                active: false,
+                phase: LaserPhase::Inactive,
+                dot: None,
+                trail: Vec::new(),
+                landing_dust: None,
+                pounce_count: self.laser.pounce_count,
+                hit_count: self.laser.hit_count,
+                miss_count: self.laser.miss_count,
+                stamina: 0.0,
+                last_pounce_hit: self.laser.last_pounce_hit,
+            };
+        }
         let stamina = if self.laser.active {
             self.laser.stamina_ratio(self.stats.needs().fatigue)
         } else {
@@ -230,7 +244,9 @@ impl World {
             return Vec::new();
         }
         self.exit_peek_box_safely();
+        self.exit_treat_safely();
         self.exit_yarn_safely();
+        self.exit_env_act_safely();
         if !self.laser.active {
             self.laser.reset_session(false);
             self.laser.active = true;
@@ -320,7 +336,9 @@ impl World {
         let lx = pos.x as f32 / scale;
         let ly = pos.y as f32 / scale;
         if let Some(prev) = self.laser.last_dot_phys {
-            let moved_logical = ((pos.x - prev.x) as f32).hypot((pos.y - prev.y) as f32) / scale;
+            let dx = (i64::from(pos.x) - i64::from(prev.x)) as f32;
+            let dy = (i64::from(pos.y) - i64::from(prev.y)) as f32;
+            let moved_logical = dx.hypot(dy) / scale;
             if moved_logical <= LASER_DOT_STILL_EPS_PX {
                 self.laser.dot_still_ms = self.laser.dot_still_ms.saturating_add(dt_ms);
             } else {
@@ -403,8 +421,9 @@ impl World {
             LaserPhase::Inactive => {}
             LaserPhase::Stalk => {
                 if let Some(dot) = self.laser.dot_phys {
-                    let dist_logical =
-                        ((dot.x - center_x) as f32).hypot((dot.y - center_y) as f32) / scale;
+                    let dx = (i64::from(dot.x) - i64::from(center_x)) as f32;
+                    let dy = (i64::from(dot.y) - i64::from(center_y)) as f32;
+                    let dist_logical = dx.hypot(dy) / scale;
                     let ready_to_wiggle = self.laser.phase_ms >= LASER_STALK_MIN_MS
                         && (dist_logical <= LASER_STALK_NEAR_PX
                             || self.laser.dot_still_ms >= LASER_STALK_STILL_TRIGGER_MS);

@@ -10,6 +10,8 @@ mod action_flavor;
 #[cfg(test)]
 mod circadian;
 #[cfg(test)]
+mod cross_feature_audit;
+#[cfg(test)]
 mod debug_edit;
 #[cfg(test)]
 mod expression;

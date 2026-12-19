@@ -139,12 +139,22 @@ impl PeekBoxState {
 impl World {
     /// 当前是否正处于「钻纸箱躲猫猫」互动中。
     pub fn peek_box_active(&self) -> bool {
-        self.peek_box.is_active()
+        self.peek_box.is_active() && !self.peek_box_blocked()
     }
 
     /// 导出只读「钻纸箱躲猫猫」状态快照（供控制面与渲染/测试查询）。
     pub fn peek_box_status(&self) -> PeekBoxStatus {
-        self.peek_box.status()
+        if self.peek_box_blocked() {
+            PeekBoxStatus {
+                active: false,
+                stage: None,
+                swat_count: self.peek_box.swat_count,
+                remaining_ms: 0,
+                elapsed_ms: 0,
+            }
+        } else {
+            self.peek_box.status()
+        }
     }
 
     /// 当前是否命中「钻纸箱躲猫猫」安全退出门控。
@@ -183,7 +193,9 @@ impl World {
         if self.peek_box.active {
             return vec![Effect::Present];
         }
+        self.exit_treat_safely();
         self.exit_yarn_safely();
+        self.exit_env_act_safely();
         let budget = self.peek_box.roll_hide_budget(self.seed);
         self.peek_box.active = true;
         self.peek_box.stage = PeekBoxStage::Hide;

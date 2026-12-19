@@ -1,0 +1,490 @@
+//! ID-62 跨特性互斥矩阵、隐私/安全门控一致性、里程碑单调性与确定性复合 Fuzz 回归测试。
+
+use crate::{
+    apps::Category,
+    event::{Event, PeekBoxCommand, TreatKind, WeatherKind, YarnCommand},
+    geom::{Point, Rect},
+    onboard::OnboardAct,
+    perceive::WindowInfo,
+    pomodoro::{PomodoroCommand, PomodoroConfig},
+    pose::Pose,
+    rig::RigPose,
+    time::MonoMs,
+    world::{MilestoneSnapshot, World},
+    xorshift64,
+};
+
+fn make_world(seed: u64) -> World {
+    let work = Rect::new(0, 0, 1920, 1080);
+    let size = Point::new(200, 200);
+    let pos = Point::new(800, 1080 - 200);
+    let mut w = World::new(pos, size, work, seed);
+    w.set_wander(crate::behavior::WanderFrequency::Off);
+    w.handle(Event::Tick { now: MonoMs(1_000) });
+    w
+}
+
+fn fullscreen_window() -> WindowInfo {
+    WindowInfo {
+        id: 97,
+        pid: 970,
+        app: "game.exe".into(),
+        title: "Full".into(),
+        category: Category::Game,
+        rect: Rect::new(0, 0, 1920, 1080),
+        fullscreen: true,
+        minimized: false,
+    }
+}
+
+fn assert_pose_finite(p: &Pose) {
+    let vals = [
+        p.body_dx,
+        p.body_dy,
+        p.body_squash,
+        p.body_tilt,
+        p.spine_arch,
+        p.head_dx,
+        p.head_dy,
+        p.head_tilt,
+        p.ear_l,
+        p.ear_r,
+        p.eye_open,
+        p.pupil_scale,
+        p.gaze_x,
+        p.gaze_y,
+        p.tail_lift,
+        p.tail_wag,
+        p.cover_eyes,
+        p.cover_peek,
+        p.ground_alpha,
+        p.landing_dust,
+        p.mouth_open,
+        p.paw_lift[0],
+        p.paw_lift[1],
+        p.leg_dx[0],
+        p.leg_dx[1],
+        p.leg_dx[2],
+        p.leg_dx[3],
+        p.leg_lift[0],
+        p.leg_lift[1],
+        p.leg_lift[2],
+        p.leg_lift[3],
+    ];
+    for v in vals {
+        assert!(v.is_finite(), "Pose 出现非有限浮点值: {v}");
+    }
+}
+
+fn assert_rig_finite(r: &RigPose) {
+    assert!(r.pelvis[0].is_finite() && r.pelvis[1].is_finite());
+    assert!(r.chest[0].is_finite() && r.chest[1].is_finite());
+    assert!(r.neck[0].is_finite() && r.neck[1].is_finite());
+    assert!(r.head[0].is_finite() && r.head[1].is_finite());
+    assert!(r.head_tilt.is_finite() && r.body_squash.is_finite());
+    assert!(r.ear_l.is_finite() && r.ear_r.is_finite());
+    assert!(r.eye_open.is_finite() && r.pupil_scale.is_finite());
+    assert!(r.gaze_x.is_finite() && r.gaze_y.is_finite() && r.gaze_screen_x.is_finite());
+    assert!(r.facing_scale.is_finite() && r.head_yaw.is_finite() && r.tail_yaw.is_finite());
+    for pt in r.tail {
+        assert!(pt[0].is_finite() && pt[1].is_finite());
+    }
+    if let Some(sp) = r.stage_prop {
+        assert!(
+            sp.phase.presence().is_finite(),
+            "stage_prop presence 非有限"
+        );
+        assert!(sp.phase.param().is_finite(), "stage_prop param 非有限");
+    }
+}
+
+fn assert_milestones_monotonic(prev: MilestoneSnapshot, next: MilestoneSnapshot) {
+    assert!(next.laser_catches >= prev.laser_catches);
+    assert!(next.peek_box_swats >= prev.peek_box_swats);
+    assert!(next.treats_fed >= prev.treats_fed);
+    assert!(next.yarn_bats >= prev.yarn_bats);
+    assert!(next.purr_sessions >= prev.purr_sessions);
+    assert!(next.sunbath_sessions >= prev.sunbath_sessions);
+    assert!(next.scratch_sessions >= prev.scratch_sessions);
+    assert!(next.pomodoro_completed >= prev.pomodoro_completed);
+}
+
+fn assert_mutual_exclusion(w: &World) {
+    let mut active_count = 0u8;
+    if w.laser_active() {
+        active_count += 1;
+    }
+    if w.peek_box_active() {
+        active_count += 1;
+    }
+    if w.treat_active() {
+        active_count += 1;
+    }
+    if w.yarn_active() {
+        active_count += 1;
+    }
+    if w.scratch_break_active() {
+        active_count += 1;
+    }
+    assert!(
+        active_count <= 1,
+        "互斥玩法同时处于活跃态: laser={} peek={} treat={} yarn={} scratch={}",
+        w.laser_active(),
+        w.peek_box_active(),
+        w.treat_active(),
+        w.yarn_active(),
+        w.scratch_break_active()
+    );
+}
+
+fn assert_privacy_getters_silent(w: &World, now: MonoMs, label: &str) {
+    assert!(
+        w.weather_visual_state(now).is_none(),
+        "{label}: weather_visual_state 应静默"
+    );
+    assert!(
+        w.ambient_mood_state(now).is_none(),
+        "{label}: ambient_mood_state 应静默"
+    );
+    assert!(!w.sunbath_active(), "{label}: sunbath_active 应为 false");
+    assert_eq!(
+        w.sunbath_intensity(),
+        0.0,
+        "{label}: sunbath_intensity 应为 0.0"
+    );
+    assert!(
+        !w.scratch_break_active(),
+        "{label}: scratch_break_active 应为 false"
+    );
+    let laser = w.laser_visual_state();
+    assert!(
+        !laser.active,
+        "{label}: laser_visual_state.active 应为 false"
+    );
+    assert!(laser.dot.is_none(), "{label}: laser dot 应隐藏");
+    assert!(
+        w.yarn_visual_state().is_none(),
+        "{label}: yarn_visual_state 应静默"
+    );
+    assert!(
+        !w.peek_box_status().active,
+        "{label}: peek_box_status.active 应为 false"
+    );
+    assert!(
+        !w.treat_status().active,
+        "{label}: treat_status.active 应为 false"
+    );
+}
+
+#[test]
+fn pairwise_mutual_exclusion_matrix_leaves_no_conflict() {
+    let starters: [&dyn Fn(&mut World); 6] = [
+        &|w| {
+            w.handle(Event::LaserMode(true));
+        },
+        &|w| {
+            w.handle(Event::PeekBox(PeekBoxCommand::Start));
+        },
+        &|w| {
+            w.handle(Event::FeedTreat(TreatKind::Fish));
+        },
+        &|w| {
+            w.handle(Event::YarnBall(YarnCommand::Spawn));
+        },
+        &|w| {
+            w.handle(Event::Sunbath);
+        },
+        &|w| {
+            w.handle(Event::ScratchBreak);
+        },
+    ];
+
+    for (i, first) in starters.iter().enumerate() {
+        for (j, second) in starters.iter().enumerate() {
+            if i == j {
+                continue;
+            }
+            let mut w = make_world(2026_0970 + (i * 10 + j) as u64);
+            first(&mut w);
+            w.handle(Event::Tick { now: MonoMs(1_100) });
+            assert_mutual_exclusion(&w);
+
+            second(&mut w);
+            w.handle(Event::Tick { now: MonoMs(1_200) });
+            assert_mutual_exclusion(&w);
+            assert_pose_finite(&w.pose(MonoMs(1_200)));
+            assert_rig_finite(&w.rig_pose(MonoMs(1_200)));
+        }
+    }
+}
+
+#[test]
+fn privacy_and_safety_gates_silence_all_visual_getters_consistently() {
+    type GateEntry<'a> = (&'a str, &'a dyn Fn(&mut World));
+    let gates: [GateEntry<'_>; 6] = [
+        ("fullscreen", &|w| {
+            w.handle(Event::Windows(vec![fullscreen_window()]));
+        }),
+        ("password_focus", &|w| {
+            w.handle(Event::PasswordFocus {
+                focused: true,
+                now: MonoMs(2_000),
+            });
+        }),
+        ("onboard", &|w| {
+            w.handle(Event::OnboardStart {
+                act: OnboardAct::Package,
+                replay: true,
+                name: "团子".into(),
+                now: MonoMs(2_000),
+            });
+        }),
+        ("depart", &|w| {
+            w.handle(Event::RequestQuit {
+                reason: "audit".into(),
+                now: MonoMs(2_000),
+            });
+        }),
+        ("do_not_disturb", &|w| {
+            w.set_do_not_disturb(true);
+        }),
+        ("drag_held", &|w| {
+            w.handle(Event::DragStart {
+                pos: Point::new(900, 980),
+            });
+        }),
+    ];
+
+    for (label, apply_gate) in gates {
+        let mut w = make_world(2026_0971);
+        w.handle(Event::Weather(WeatherKind::Rain));
+        w.handle(Event::Sunbath);
+        w.handle(Event::Tick { now: MonoMs(1_500) });
+
+        apply_gate(&mut w);
+        // 先验证在未推进下一 tick 时只读 getter 已立即静默。
+        if label != "do_not_disturb" && label != "drag_held" {
+            assert_privacy_getters_silent(&w, MonoMs(2_000), label);
+        }
+        if label == "do_not_disturb" {
+            assert!(w.weather_visual_state(MonoMs(2_000)).is_none());
+            assert!(w.ambient_mood_state(MonoMs(2_000)).is_none());
+            assert!(!w.sunbath_active());
+            assert!(!w.laser_visual_state().active);
+            assert!(w.yarn_visual_state().is_none());
+            assert!(!w.peek_box_status().active);
+        }
+        if label == "drag_held" {
+            assert!(!w.sunbath_active());
+            assert!(!w.laser_visual_state().active);
+            assert!(w.yarn_visual_state().is_none());
+            assert!(!w.peek_box_status().active);
+            assert!(!w.treat_status().active);
+        }
+
+        // 推进一拍后再确认状态一致。
+        w.handle(Event::Tick { now: MonoMs(2_100) });
+        if label != "do_not_disturb" && label != "drag_held" {
+            assert_privacy_getters_silent(&w, MonoMs(2_100), label);
+        }
+        assert_mutual_exclusion(&w);
+        assert_pose_finite(&w.pose(MonoMs(2_100)));
+        assert_rig_finite(&w.rig_pose(MonoMs(2_100)));
+    }
+}
+
+#[test]
+fn milestone_pomodoro_count_survives_stop_restart_and_backward_time() {
+    let mut w = make_world(2026_0972);
+    w.handle(Event::Pomodoro(PomodoroCommand::Start(
+        PomodoroConfig::new(1, 1),
+    )));
+    // 推进 61s 完成第 1 轮专注。
+    w.handle(Event::Tick {
+        now: MonoMs(62_000),
+    });
+    assert_eq!(w.milestone_snapshot().pomodoro_completed, 1);
+
+    // 停止与重开不应把累计里程碑清零。
+    w.handle(Event::Pomodoro(PomodoroCommand::Stop));
+    assert_eq!(w.milestone_snapshot().pomodoro_completed, 1);
+    w.handle(Event::Pomodoro(PomodoroCommand::Start(
+        PomodoroConfig::new(1, 1),
+    )));
+    assert_eq!(w.milestone_snapshot().pomodoro_completed, 1);
+
+    // 时间倒退不应导致计数回退。
+    w.handle(Event::Tick { now: MonoMs(500) });
+    assert_eq!(w.milestone_snapshot().pomodoro_completed, 1);
+}
+
+#[test]
+fn extreme_inputs_and_rapid_toggles_keep_pose_and_rig_finite() {
+    let mut w = make_world(2026_0973);
+    w.handle(Event::LaserMode(true));
+    w.handle(Event::Cursor {
+        pos: Point::new(i32::MAX, i32::MIN),
+        on_body: true,
+    });
+    w.handle(Event::Tick { now: MonoMs(1_000) });
+    w.handle(Event::Cursor {
+        pos: Point::new(i32::MIN, i32::MAX),
+        on_body: true,
+    });
+    w.handle(Event::Tick {
+        now: MonoMs(1_000 + 3_600_000),
+    });
+    w.handle(Event::YarnBall(YarnCommand::Flick { vx: f32::NAN }));
+    w.handle(Event::YarnBall(YarnCommand::Flick { vx: f32::INFINITY }));
+    w.handle(Event::YarnBall(YarnCommand::Flick {
+        vx: f32::NEG_INFINITY,
+    }));
+    w.handle(Event::Weather(WeatherKind::Snow));
+    w.handle(Event::Weather(WeatherKind::Leaves));
+    w.handle(Event::Weather(WeatherKind::Rain));
+    w.handle(Event::Weather(WeatherKind::Clear));
+    w.handle(Event::Tick {
+        now: MonoMs(1_000 + 3_600_000),
+    });
+    assert_pose_finite(&w.pose(MonoMs(1_000 + 3_600_000)));
+    assert_rig_finite(&w.rig_pose(MonoMs(1_000 + 3_600_000)));
+}
+
+#[test]
+fn deterministic_cross_feature_fuzz_invariants() {
+    let seeds = [0xA11CE_u64, 0xB0B_u64, 0xC47_u64, 0xD00D_u64];
+    for seed in seeds {
+        let mut rng = seed;
+        let mut w = make_world(seed);
+        let mut now = 1_000u64;
+        let mut prev_milestones = w.milestone_snapshot();
+
+        for _ in 0..1_200 {
+            let r = xorshift64(&mut rng);
+            let step_ms = match r % 10 {
+                0 => 0,
+                1 => 16,
+                2 => 50,
+                3 => 250,
+                4 => 1_500,
+                _ => 100,
+            };
+            if r.is_multiple_of(97) {
+                // 偶尔投递倒退单调时间。
+                now = now.saturating_sub(500);
+            } else {
+                now = now.saturating_add(step_ms);
+            }
+            let ts = MonoMs(now);
+
+            match (r >> 8) % 20 {
+                0 => {
+                    w.handle(Event::LaserMode((r & 1) == 0));
+                }
+                1 => {
+                    let cmd = match (r >> 16) % 4 {
+                        0 => PeekBoxCommand::Start,
+                        1 => PeekBoxCommand::Swat,
+                        2 => PeekBoxCommand::Pop,
+                        _ => PeekBoxCommand::Stop,
+                    };
+                    w.handle(Event::PeekBox(cmd));
+                }
+                2 => {
+                    let kind = if (r & 1) == 0 {
+                        TreatKind::Fish
+                    } else {
+                        TreatKind::Tube
+                    };
+                    w.handle(Event::FeedTreat(kind));
+                }
+                3 => {
+                    let cmd = match (r >> 16) % 3 {
+                        0 => YarnCommand::Spawn,
+                        1 => YarnCommand::Flick {
+                            vx: ((r % 1000) as f32) - 500.0,
+                        },
+                        _ => YarnCommand::Stop,
+                    };
+                    w.handle(Event::YarnBall(cmd));
+                }
+                4 => {
+                    let wk = match (r >> 16) % 5 {
+                        0 => WeatherKind::Clear,
+                        1 => WeatherKind::Rain,
+                        2 => WeatherKind::Snow,
+                        3 => WeatherKind::Leaves,
+                        _ => WeatherKind::Sunbeam,
+                    };
+                    w.handle(Event::Weather(wk));
+                }
+                5 => {
+                    w.handle(Event::Sunbath);
+                }
+                6 => {
+                    w.handle(Event::ScratchBreak);
+                }
+                7 => {
+                    w.handle(Event::StopEnvAct);
+                }
+                8 => {
+                    let x = (r % 2400) as i32 - 200;
+                    let y = ((r >> 12) % 1400) as i32 - 100;
+                    w.handle(Event::Cursor {
+                        pos: Point::new(x, y),
+                        on_body: (r & 2) == 0,
+                    });
+                }
+                9 => {
+                    w.handle(Event::PasswordFocus {
+                        focused: (r & 1) == 0,
+                        now: ts,
+                    });
+                }
+                10 => {
+                    if (r & 1) == 0 {
+                        w.handle(Event::Windows(vec![fullscreen_window()]));
+                    } else {
+                        w.handle(Event::Windows(vec![]));
+                    }
+                }
+                11 => {
+                    w.set_do_not_disturb((r & 1) == 0);
+                }
+                12 => {
+                    w.handle(Event::Pomodoro(if (r & 1) == 0 {
+                        PomodoroCommand::Start(PomodoroConfig::new(1, 1))
+                    } else {
+                        PomodoroCommand::Stop
+                    }));
+                }
+                13 => {
+                    w.handle(Event::Key);
+                }
+                14 => {
+                    w.handle(Event::DragStart {
+                        pos: Point::new(900, 980),
+                    });
+                }
+                15 => {
+                    w.handle(Event::DragEnd);
+                }
+                16 => {
+                    w.handle(Event::LocalHour {
+                        hour: ((r >> 16) % 24) as u8,
+                    });
+                }
+                _ => {}
+            }
+
+            w.handle(Event::Tick { now: ts });
+            assert_mutual_exclusion(&w);
+            assert_pose_finite(&w.pose(ts));
+            assert_rig_finite(&w.rig_pose(ts));
+
+            let curr = w.milestone_snapshot();
+            assert_milestones_monotonic(prev_milestones, curr);
+            prev_milestones = curr;
+        }
+    }
+}

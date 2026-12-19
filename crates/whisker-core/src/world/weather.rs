@@ -130,6 +130,7 @@ impl World {
             || self.peek_box_active()
             || self.treat_active()
             || self.yarn_active()
+            || self.scratch_break_active()
         {
             return Vec::new();
         }

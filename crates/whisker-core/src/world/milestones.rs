@@ -23,12 +23,13 @@ pub struct MilestoneSnapshot {
     pub pomodoro_completed: u32,
 }
 
-/// `World` 内部持有的单调递增互动计数（跨会话不因单次道具重置而清零）。
+/// `World` 内部持有的单调递增互动计数（跨会话不因单次道具重置或停止番茄钟而清零）。
 #[derive(Debug, Clone, Default)]
 pub(super) struct MilestoneCounters {
     laser_catches: u32,
     peek_box_swats: u32,
     yarn_bats: u32,
+    pomodoro_completed: u32,
 }
 
 impl MilestoneCounters {
@@ -37,6 +38,7 @@ impl MilestoneCounters {
             laser_catches: 0,
             peek_box_swats: 0,
             yarn_bats: 0,
+            pomodoro_completed: 0,
         }
     }
 
@@ -51,12 +53,15 @@ impl MilestoneCounters {
     pub(super) fn note_yarn_bat(&mut self) {
         self.yarn_bats = self.yarn_bats.saturating_add(1);
     }
+
+    pub(super) fn note_pomodoro_completed(&mut self) {
+        self.pomodoro_completed = self.pomodoro_completed.saturating_add(1);
+    }
 }
 
 impl World {
     /// 导出只读运行期互动里程碑计数快照，供上层成就系统直接读取。
     pub fn milestone_snapshot(&self) -> MilestoneSnapshot {
-        let now = self.last_mono.unwrap_or(self.last_tick);
         MilestoneSnapshot {
             laser_catches: self.milestones.laser_catches,
             peek_box_swats: self.milestones.peek_box_swats,
@@ -65,7 +70,7 @@ impl World {
             purr_sessions: self.petting_status().comfort_purr_count,
             sunbath_sessions: self.env_act.sunbath_sessions(),
             scratch_sessions: self.env_act.scratch_sessions(),
-            pomodoro_completed: self.pomodoro.status(now).completed_cycles,
+            pomodoro_completed: self.milestones.pomodoro_completed,
         }
     }
 }
