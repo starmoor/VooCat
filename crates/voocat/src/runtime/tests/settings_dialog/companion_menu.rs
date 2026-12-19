@@ -464,3 +464,114 @@ fn context_menu_routes_env_acts_real_milestone_badges_and_sticker_export_gate() 
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn context_menu_cycles_ambient_sound_and_shows_redacted_weekly_recap() {
+    use crate::settings::AmbientSoundSetting;
+    use whisker_core::{apps::Category, event::WeatherKind, perceive::FocusSpan, time::UnixMs};
+    use whisker_platform::sound::AmbientSoundKind;
+
+    let _guard = SETTINGS_SESSION_TEST_LOCK.lock().unwrap();
+    let dir = std::env::temp_dir().join(format!("voocat-r102-menu-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let dirs = AppDirs { home: dir.clone() };
+    dirs.ensure().unwrap();
+
+    let (mut app, _rx, script) = app_with_window(vec![]);
+    app.dirs = dirs.clone();
+
+    // 1. 伴随白噪音右键循环：关 -> 呼噜 -> 细雨 -> 暖阳 -> 随天气 -> 关，校验落盘与静默门控。
+    assert_eq!(app.settings.ambient_sound, AmbientSoundSetting::Off);
+    for (want_setting, want_kind) in [
+        (AmbientSoundSetting::Purr, AmbientSoundKind::Purr),
+        (AmbientSoundSetting::Rain, AmbientSoundKind::Rain),
+        (AmbientSoundSetting::Sunbeam, AmbientSoundKind::Sunbeam),
+    ] {
+        pick_companion_action(&mut app, &script, menu::ContextAction::CycleAmbientSound);
+        assert_eq!(app.settings.ambient_sound, want_setting);
+        assert_eq!(app.active_ambient_sound(), want_kind);
+        assert_eq!(
+            crate::settings::load(&dirs).unwrap().ambient_sound,
+            want_setting
+        );
+    }
+
+    // 切到 Auto：晴天时为 Off，切微天气为细雨时解析为 Rain。
+    pick_companion_action(&mut app, &script, menu::ContextAction::CycleAmbientSound);
+    assert_eq!(app.settings.ambient_sound, AmbientSoundSetting::Auto);
+    assert_eq!(app.active_ambient_sound(), AmbientSoundKind::Off);
+    app.feed(vec![Event::Weather(WeatherKind::Rain)]).unwrap();
+    assert_eq!(app.active_ambient_sound(), AmbientSoundKind::Rain);
+
+    // 静音与免打扰静默态下严格不发声。
+    app.settings.muted = true;
+    assert_eq!(app.active_ambient_sound(), AmbientSoundKind::Off);
+    app.settings.muted = false;
+    app.settings.do_not_disturb = true;
+    assert_eq!(app.active_ambient_sound(), AmbientSoundKind::Off);
+    app.settings.do_not_disturb = false;
+
+    // 密码框聚焦期间严格不发声。
+    let now = app.clock.mono();
+    app.feed(vec![Event::PasswordFocus { focused: true, now }])
+        .unwrap();
+    assert_eq!(app.active_ambient_sound(), AmbientSoundKind::Off);
+    app.feed(vec![Event::PasswordFocus {
+        focused: false,
+        now,
+    }])
+    .unwrap();
+    for step in 1..=6 {
+        app.feed(vec![Event::Tick {
+            now: MonoMs(now.0 + step * 500),
+        }])
+        .unwrap();
+    }
+
+    // 再次点击回到关。
+    pick_companion_action(&mut app, &script, menu::ContextAction::CycleAmbientSound);
+    assert_eq!(app.settings.ambient_sound, AmbientSoundSetting::Off);
+
+    // 2. 本周陪伴周报：写入带敏感标题的近 7 天记录 + 投喂里程碑，校验脱敏汇总与零标题泄露。
+    let now_unix = app.clock.unix();
+    let offset = app.local_offset(app.clock.mono());
+    let mut log = crate::usage_log::UsageLog::open(dirs.shared_dir().join("usage")).unwrap();
+    log.append(
+        &FocusSpan {
+            app: "TopSecretApp.exe".into(),
+            category: Category::Work,
+            title: "绝密工资单-2026.xlsx".into(),
+            start: UnixMs(now_unix.0.saturating_sub(90 * 60_000)),
+            end: now_unix,
+        },
+        offset,
+    )
+    .unwrap();
+    pick_companion_action(&mut app, &script, menu::ContextAction::FeedFish);
+    pick_companion_action(&mut app, &script, menu::ContextAction::WeeklyRecap);
+    let recap_msg = app
+        .world
+        .speech(app.clock.mono())
+        .expect("本周陪伴周报应展示气泡")
+        .to_string();
+    assert!(recap_msg.contains("工作"), "{recap_msg}");
+    assert!(recap_msg.contains("零食"), "{recap_msg}");
+    assert!(!recap_msg.contains("TopSecretApp"), "{recap_msg}");
+    assert!(!recap_msg.contains("绝密工资单"), "{recap_msg}");
+
+    // 密码框门控下触发周报不得弹出气泡。
+    app.world.dismiss_bubble();
+    let gate_now = app.clock.mono();
+    app.feed(vec![Event::PasswordFocus {
+        focused: true,
+        now: gate_now,
+    }])
+    .unwrap();
+    pick_companion_action(&mut app, &script, menu::ContextAction::WeeklyRecap);
+    assert!(
+        app.world.speech(app.clock.mono()).is_none(),
+        "密码框聚焦期间不得弹出陪伴周报气泡"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

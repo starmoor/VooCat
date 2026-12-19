@@ -1,0 +1,302 @@
+//! 纯程序化伴随环境音合成器（ID-58）：零外部音频文件，纯数学生成可无缝循环的呼噜、细雨与暖阳微噪 PCM/WAV。
+
+use std::f32::consts::{PI, TAU};
+
+use super::{SAMPLE_RATE, dsp::Rng};
+
+/// 伴随白噪音 / 环境音类型（零外部音频文件）。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum AmbientSoundKind {
+    #[default]
+    Off,
+    /// 低频柔和呼噜声（25–26Hz 脉动 + 暖低通底噪）。
+    Purr,
+    /// 低通滤波细雨白噪（克制柔和雨滴质感）。
+    Rain,
+    /// 极轻暖风微噪（低频缓呼吸起伏）。
+    Sunbeam,
+}
+
+impl AmbientSoundKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Purr => "purr",
+            Self::Rain => "rain",
+            Self::Sunbeam => "sunbeam",
+        }
+    }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Off => "关",
+            Self::Purr => "呼噜",
+            Self::Rain => "细雨",
+            Self::Sunbeam => "暖阳",
+        }
+    }
+}
+
+/// 合成完成的可无缝循环单声道 16-bit PCM 伴随音频段。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AmbientLoop {
+    pub kind: AmbientSoundKind,
+    pub sample_rate_hz: u32,
+    pub pcm: Vec<i16>,
+}
+
+impl AmbientLoop {
+    /// 将单声道 16-bit PCM 封装为标准 RIFF/WAVE 字节流（零外部依赖）。
+    pub fn to_wav_bytes(&self) -> Vec<u8> {
+        let data_bytes = (self.pcm.len() as u32).saturating_mul(2);
+        let riff_size = 36u32.saturating_add(data_bytes);
+        let byte_rate = self.sample_rate_hz.saturating_mul(2);
+        let mut out = Vec::with_capacity(44 + data_bytes as usize);
+        out.extend_from_slice(b"RIFF");
+        out.extend_from_slice(&riff_size.to_le_bytes());
+        out.extend_from_slice(b"WAVE");
+        out.extend_from_slice(b"fmt ");
+        out.extend_from_slice(&16u32.to_le_bytes()); // PCM fmt chunk size
+        out.extend_from_slice(&1u16.to_le_bytes()); // PCM format
+        out.extend_from_slice(&1u16.to_le_bytes()); // Mono
+        out.extend_from_slice(&self.sample_rate_hz.to_le_bytes());
+        out.extend_from_slice(&byte_rate.to_le_bytes());
+        out.extend_from_slice(&2u16.to_le_bytes()); // Block align
+        out.extend_from_slice(&16u16.to_le_bytes()); // Bits per sample
+        out.extend_from_slice(b"data");
+        out.extend_from_slice(&data_bytes.to_le_bytes());
+        for &sample in &self.pcm {
+            out.extend_from_slice(&sample.to_le_bytes());
+        }
+        out
+    }
+}
+
+/// 指定采样率下的一阶低通滤波器。
+struct RateLp {
+    a: f32,
+    y: f32,
+}
+
+impl RateLp {
+    fn new(cutoff_hz: f32, sr: f32) -> Self {
+        let fc = cutoff_hz.clamp(20.0, sr * 0.45);
+        let rc = 1.0 / (TAU * fc);
+        let dt = 1.0 / sr;
+        Self {
+            a: dt / (rc + dt),
+            y: 0.0,
+        }
+    }
+
+    #[inline]
+    fn process(&mut self, x: f32) -> f32 {
+        self.y += self.a * (x - self.y);
+        self.y
+    }
+}
+
+/// 纯数学合成指定类型与时长的可无缝循环伴随环境音（首尾交叉淡入淡出防咔哒声，峰值安全限幅防爆音）。
+pub fn synthesize_ambient_loop(
+    kind: AmbientSoundKind,
+    sample_rate_hz: u32,
+    duration_ms: u32,
+) -> AmbientLoop {
+    let sr_hz = if sample_rate_hz == 0 {
+        SAMPLE_RATE
+    } else {
+        sample_rate_hz.clamp(8_000, 48_000)
+    };
+    if kind == AmbientSoundKind::Off {
+        return AmbientLoop {
+            kind,
+            sample_rate_hz: sr_hz,
+            pcm: Vec::new(),
+        };
+    }
+
+    let safe_ms = duration_ms.clamp(100, 15_000);
+    let n = (((sr_hz as u64) * (safe_ms as u64)) / 1000).max(64) as usize;
+    let xfade = ((sr_hz / 20) as usize).clamp(16, n / 4);
+    let total = n + xfade;
+    let sr = sr_hz as f32;
+
+    let raw = match kind {
+        AmbientSoundKind::Off => Vec::new(),
+        AmbientSoundKind::Purr => synth_purr_raw(total, sr),
+        AmbientSoundKind::Rain => synth_rain_raw(total, sr),
+        AmbientSoundKind::Sunbeam => synth_sunbeam_raw(total, sr),
+    };
+
+    // 将尾部多生成的 `xfade` 样本与头部平滑交叉融合，确保首尾循环零咔哒声。
+    let mut looped = raw[..n].to_vec();
+    for i in 0..xfade {
+        let t = i as f32 / xfade as f32;
+        let fade_in = 0.5 - 0.5 * (PI * t).cos();
+        let fade_out = 1.0 - fade_in;
+        looped[i] = looped[i] * fade_in + raw[n + i] * fade_out;
+    }
+
+    let target_peak = match kind {
+        AmbientSoundKind::Off => 0.0,
+        AmbientSoundKind::Purr => 0.42,
+        AmbientSoundKind::Rain => 0.36,
+        AmbientSoundKind::Sunbeam => 0.24,
+    };
+    let pcm = finalize_ambient_pcm(&mut looped, target_peak);
+    AmbientLoop {
+        kind,
+        sample_rate_hz: sr_hz,
+        pcm,
+    }
+}
+
+fn synth_purr_raw(total: usize, sr: f32) -> Vec<f32> {
+    let mut out = vec![0.0f32; total];
+    let mut rng = Rng::new(0xA101_0001);
+    let mut lp1 = RateLp::new(240.0, sr);
+    let mut lp2 = RateLp::new(180.0, sr);
+    let mut phase = 0.0f32;
+
+    for (i, slot) in out.iter_mut().enumerate() {
+        let t = i as f32 / sr;
+        phase += TAU * 54.0 / sr;
+        let breathe = 0.72 + 0.28 * (TAU * 0.35 * t).sin();
+        let pulse = 0.40 + 0.60 * (0.5 + 0.5 * (TAU * 25.5 * t).sin()).powf(1.4);
+        let tone = phase.sin() * 0.45 + (2.0 * phase).sin() * 0.18;
+        let rumble = lp2.process(lp1.process(rng.next_bipolar())) * 1.45;
+        *slot = (tone + rumble) * pulse * breathe;
+    }
+    out
+}
+
+fn synth_rain_raw(total: usize, sr: f32) -> Vec<f32> {
+    let mut out = vec![0.0f32; total];
+    let mut rng = Rng::new(0xA102_0002);
+    let mut lp_body = RateLp::new(920.0, sr);
+    let mut lp_soft = RateLp::new(640.0, sr);
+    let mut lp_drop = RateLp::new(2200.0, sr);
+
+    for (i, slot) in out.iter_mut().enumerate() {
+        let t = i as f32 / sr;
+        let n1 = rng.next_bipolar();
+        let n2 = rng.next_bipolar();
+        let bed = lp_soft.process(lp_body.process(n1)) * 1.35;
+        let shimmer = lp_drop.process(n2) * 0.12 * (0.65 + 0.35 * (TAU * 1.8 * t).sin());
+        let swell = 0.88 + 0.12 * (TAU * 0.28 * t).sin();
+        *slot = (bed + shimmer) * swell;
+    }
+    out
+}
+
+fn synth_sunbeam_raw(total: usize, sr: f32) -> Vec<f32> {
+    let mut out = vec![0.0f32; total];
+    let mut rng = Rng::new(0xA103_0003);
+    let mut lp1 = RateLp::new(360.0, sr);
+    let mut lp2 = RateLp::new(220.0, sr);
+
+    for (i, slot) in out.iter_mut().enumerate() {
+        let t = i as f32 / sr;
+        let breeze = lp2.process(lp1.process(rng.next_bipolar())) * 1.6;
+        let warmth = (TAU * 110.0 * t).sin() * 0.04;
+        let sway = 0.78 + 0.22 * (TAU * 0.25 * t).sin();
+        *slot = (breeze + warmth) * sway;
+    }
+    out
+}
+
+/// 去直流、软限幅并归一化到温和环境音峰值（`<= 0.55` 满刻度），防止削波与爆音。
+fn finalize_ambient_pcm(buf: &mut [f32], target_peak: f32) -> Vec<i16> {
+    if buf.is_empty() {
+        return Vec::new();
+    }
+    let mut sum = 0.0f64;
+    for s in buf.iter_mut() {
+        if !s.is_finite() {
+            *s = 0.0;
+        }
+        sum += *s as f64;
+    }
+    let mean = (sum / buf.len() as f64) as f32;
+    for s in buf.iter_mut() {
+        *s -= mean;
+    }
+    let peak = buf.iter().fold(0.0f32, |m, &s| m.max(s.abs()));
+    let safe_peak = target_peak.clamp(0.10, 0.55);
+    let scale = if peak > 1e-6 {
+        (safe_peak * i16::MAX as f32) / peak
+    } else {
+        0.0
+    };
+    let limit = (0.55 * i16::MAX as f32).round() as i32;
+    buf.iter()
+        .map(|&s| {
+            let v = (s * scale).round() as i32;
+            v.clamp(-limit, limit) as i16
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn off_ambient_produces_empty_pcm_and_valid_wav_header() {
+        let off = synthesize_ambient_loop(AmbientSoundKind::Off, SAMPLE_RATE, 1000);
+        assert!(off.pcm.is_empty());
+        let wav = off.to_wav_bytes();
+        assert_eq!(wav.len(), 44);
+        assert_eq!(&wav[0..4], b"RIFF");
+        assert_eq!(&wav[8..12], b"WAVE");
+        assert_eq!(&wav[36..40], b"data");
+    }
+
+    #[test]
+    fn all_three_ambient_kinds_synthesize_bounded_smooth_wav_loops() {
+        let max_allowed_peak = (0.56 * i16::MAX as f32) as i32;
+        for kind in [
+            AmbientSoundKind::Purr,
+            AmbientSoundKind::Rain,
+            AmbientSoundKind::Sunbeam,
+        ] {
+            let loop_a = synthesize_ambient_loop(kind, SAMPLE_RATE, 1200);
+            let loop_b = synthesize_ambient_loop(kind, SAMPLE_RATE, 1200);
+            assert_eq!(loop_a, loop_b, "{kind:?} 合成必须确定性可复现");
+            let expected_len = ((SAMPLE_RATE as u64 * 1200) / 1000) as usize;
+            assert_eq!(loop_a.pcm.len(), expected_len);
+
+            // 非静音且峰值严格受限，无爆音削波。
+            let peak = loop_a
+                .pcm
+                .iter()
+                .map(|&s| i32::from(s).abs())
+                .max()
+                .unwrap_or(0);
+            assert!(peak > 500, "{kind:?} 峰值过低：{peak}");
+            assert!(
+                peak <= max_allowed_peak,
+                "{kind:?} 峰值超出安全限幅：{peak} > {max_allowed_peak}"
+            );
+
+            // 首尾接缝跳变应小于峰值的 25%，确保无缝循环无咔哒声。
+            let first = i32::from(loop_a.pcm[0]);
+            let last = i32::from(*loop_a.pcm.last().unwrap());
+            let seam_jump = (first - last).abs();
+            assert!(
+                seam_jump <= (peak / 4).max(1200),
+                "{kind:?} 首尾衔接跳变过大：first={first} last={last} jump={seam_jump} peak={peak}"
+            );
+
+            // 校验 RIFF/WAVE 封装字节流头与长度一致。
+            let wav = loop_a.to_wav_bytes();
+            assert_eq!(&wav[0..4], b"RIFF");
+            assert_eq!(&wav[8..12], b"WAVE");
+            assert_eq!(&wav[12..16], b"fmt ");
+            assert_eq!(&wav[36..40], b"data");
+            let data_size = u32::from_le_bytes([wav[40], wav[41], wav[42], wav[43]]) as usize;
+            assert_eq!(data_size, loop_a.pcm.len() * 2);
+            assert_eq!(wav.len(), 44 + data_size);
+        }
+    }
+}

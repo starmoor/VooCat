@@ -1,5 +1,6 @@
 //! 每日使用回顾小结：按类目聚合焦点时段、产出克制自然的猫味规则小结，并提供脱敏后的 LLM 事实摘要。
 //! 隐私红线：本模块绝不读取、存储或输出任何原始窗口标题、应用名或可执行文件路径。
+//! 子模块导航：单日文案与 LLM 事实摘要 `format`；近 7 天脱敏陪伴周报 `weekly`。
 
 use std::collections::HashMap;
 
@@ -11,7 +12,9 @@ use whisker_core::{
 };
 
 mod format;
+mod weekly;
 pub use format::{format_recap_text, llm_fact_brief};
+pub use weekly::{WeeklyRecap, format_weekly_recap, summarize_week};
 
 const MS_PER_MINUTE: u64 = 60_000;
 const MS_PER_HOUR: u64 = 60 * MS_PER_MINUTE;

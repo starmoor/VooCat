@@ -78,6 +78,7 @@ pub(super) fn append_companion_items(
         }
     }
     items.push(("今日回顾".to_string(), Some(ContextAction::DailyReview)));
+    items.push(("本周陪伴周报".to_string(), Some(ContextAction::WeeklyRecap)));
     items.push((
         check_label(state.laser_active, "逗猫模式（激光红点）"),
         Some(ContextAction::ToggleLaser),
@@ -101,6 +102,10 @@ pub(super) fn append_companion_items(
     items.push((
         format!("桌面微天气：{}", weather_label(state.weather)),
         Some(ContextAction::CycleWeather),
+    ));
+    items.push((
+        format!("伴随白噪音：{}", settings.ambient_sound.label()),
+        Some(ContextAction::CycleAmbientSound),
     ));
     items.push(("喂小鱼干".to_string(), Some(ContextAction::FeedFish)));
     items.push(("喂猫条".to_string(), Some(ContextAction::FeedTube)));
@@ -168,6 +173,7 @@ impl App {
                 self.say_menu_note("番茄钟已结束，辛苦啦".to_string(), now, 2800);
             }
             ContextAction::DailyReview => self.show_daily_review(now),
+            ContextAction::WeeklyRecap => self.show_weekly_recap(now),
             ContextAction::ToggleLaser => {
                 let want = !self.world.laser_active();
                 self.world.note_mono(now);
@@ -268,6 +274,27 @@ impl App {
                 };
                 self.say_menu_note(msg.to_string(), now, 2800);
             }
+            ContextAction::CycleAmbientSound => {
+                self.mutate_setting(|s| s.ambient_sound = s.ambient_sound.next());
+                let setting = self.settings.ambient_sound;
+                let effective = self.active_ambient_sound();
+                let msg = if setting == crate::settings::AmbientSoundSetting::Off {
+                    "伴随白噪音已关闭".to_string()
+                } else if effective == whisker_platform::sound::AmbientSoundKind::Off {
+                    format!(
+                        "伴随白噪音已设为「{}」（当前静默态不发声）",
+                        setting.label()
+                    )
+                } else {
+                    let _loop_preview = whisker_platform::sound::synthesize_ambient_loop(
+                        effective,
+                        whisker_platform::sound::SAMPLE_RATE,
+                        1200,
+                    );
+                    format!("伴随白噪音：{}（柔和轻音伴随中）", setting.label())
+                };
+                self.say_menu_note(msg, now, 3000);
+            }
             ContextAction::FeedFish => self.trigger_feed_treat(TreatKind::Fish, now)?,
             ContextAction::FeedTube => self.trigger_feed_treat(TreatKind::Tube, now)?,
             ContextAction::ExportSticker => match self.export_transparent_sticker(now) {
@@ -303,10 +330,62 @@ impl App {
         self.feed(vec![Event::FeedTreat(kind)])
     }
 
+    /// 计算当前实际可发声的伴随环境音类型：静音、免打扰、开箱、退场、全屏、密码框与隐私捂眼下严格返回 `Off`。
+    pub(in crate::runtime) fn active_ambient_sound(
+        &self,
+    ) -> whisker_platform::sound::AmbientSoundKind {
+        use whisker_platform::sound::AmbientSoundKind;
+        let perc = self.world.perception();
+        if self.settings.effective_volume() == 0
+            || self.settings.do_not_disturb
+            || self.world.is_onboarding()
+            || self.world.is_departing()
+            || perc.password_focus
+            || perc.has_fullscreen()
+            || self.world.cover_phase() != CoverPhase::Off
+        {
+            return AmbientSoundKind::Off;
+        }
+        self.settings
+            .ambient_sound
+            .resolve_kind(self.world.weather_kind())
+    }
+
     /// 聚合当天已落盘的匿名化专注记录，通过宠物气泡展示简短猫咪口吻的今日回顾。
     fn show_daily_review(&mut self, now: MonoMs) {
         let msg = self.today_review_headline(now);
         self.say_menu_note(msg, now, 5200);
+    }
+
+    /// 汇总最近 7 天脱敏焦点记录与运行期互动里程碑，通过隐私门控气泡展示陪伴周报。
+    fn show_weekly_recap(&mut self, now: MonoMs) {
+        let offset = self.local_offset(now);
+        let (today, _) = local_parts(self.clock.unix(), offset);
+        let mut spans = Vec::new();
+        let opened_log = if self.usage_log.is_none() {
+            let dir = self.dirs.shared_dir().join("usage");
+            if dir.exists() {
+                crate::usage_log::UsageLog::open(dir).ok()
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let log_ref = self.usage_log.as_ref().or(opened_log.as_ref());
+        if let Some(log) = log_ref {
+            for delta in 0..7u32 {
+                let day = whisker_core::time::LocalDay(today.0.saturating_sub(delta));
+                if let Ok((day_spans, _)) = log.read(day) {
+                    spans.extend(day_spans);
+                }
+            }
+        }
+        let milestones = self.world.milestone_snapshot();
+        let recap: crate::usage_summary::WeeklyRecap =
+            crate::usage_summary::summarize_week("近7天".to_string(), &spans, milestones, offset);
+        let text = crate::usage_summary::format_weekly_recap(&recap);
+        self.say_menu_note(text, now, 6200);
     }
 
     /// 读取今日使用记录并返回简短猫咪口吻摘要，供今日回顾气泡与「我的猫咪」成长卡片共用。

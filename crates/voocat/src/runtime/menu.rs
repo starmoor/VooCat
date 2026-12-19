@@ -31,12 +31,14 @@ pub(super) enum ContextAction {
     PomodoroSkip,
     PomodoroStop,
     DailyReview,
+    WeeklyRecap,
     ToggleLaser,
     TogglePeekBox,
     ToggleYarnBall,
     ToggleSunbath,
     ToggleScratch,
     CycleWeather,
+    CycleAmbientSound,
     FeedFish,
     FeedTube,
     ExportSticker,
@@ -204,12 +206,14 @@ impl App {
             | ContextAction::PomodoroSkip
             | ContextAction::PomodoroStop
             | ContextAction::DailyReview
+            | ContextAction::WeeklyRecap
             | ContextAction::ToggleLaser
             | ContextAction::TogglePeekBox
             | ContextAction::ToggleYarnBall
             | ContextAction::ToggleSunbath
             | ContextAction::ToggleScratch
             | ContextAction::CycleWeather
+            | ContextAction::CycleAmbientSound
             | ContextAction::FeedFish
             | ContextAction::FeedTube
             | ContextAction::ExportSticker
