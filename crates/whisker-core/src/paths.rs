@@ -1,15 +1,18 @@
 //! 目录约定与数据根目录解析。按 `VOOCAT_HOME`、程序旁指针文件 `data-dir.txt`、程序旁 `data/` 与旧用户目录的顺序定位。
-//! 子模块导航：指针文件解析与可写性探测 `pointer`；目录解析与指针校验单元测试 `tests`。
+//! 子模块导航：指针文件解析与可写性探测 `pointer`；根目录解析流程与路径工具 `util`；目录解析与指针校验单元测试 `tests`。
 
 mod pointer;
+mod util;
 use pointer::non_blank_os;
 #[cfg(test)]
 use pointer::windows_ambiguous_path_reason;
 pub use pointer::{can_use_dir_with, legacy_home, parse_pointer_text, read_pointer_file};
+#[cfg(test)]
+use std::ffi::OsString;
+pub use util::{current_exe_dir, display_path, is_safe_id};
 
 use std::{
     env,
-    ffi::OsString,
     fs::{self, OpenOptions},
     io,
     path::{Path, PathBuf},
@@ -93,105 +96,6 @@ impl AppDirs {
         )
     }
 
-    /// 供测试与纯临时目录校验调用的可注入解析入口。
-    pub fn resolve_with<F>(
-        voocat_home: Option<OsString>,
-        exe_dir: Option<&Path>,
-        appdata: Option<OsString>,
-        home: Option<OsString>,
-        can_write: F,
-    ) -> io::Result<ResolvedDataDir>
-    where
-        F: Fn(&Path) -> bool,
-    {
-        let legacy = legacy_home(appdata, home);
-        let exe_owned = exe_dir.map(Path::to_path_buf);
-
-        if let Some(p) = voocat_home.and_then(non_blank_os) {
-            return Ok(ResolvedDataDir {
-                dirs: AppDirs {
-                    home: PathBuf::from(p),
-                },
-                source: DataDirSource::Env,
-                exe_dir: exe_owned,
-                legacy,
-                pointer_present: false,
-                notes: Vec::new(),
-            });
-        }
-
-        let mut notes = Vec::new();
-        let mut pointer_present = false;
-        if let Some(exe) = exe_dir {
-            let pointer_path = Self::pointer_file_path(exe);
-            match read_pointer_file(&pointer_path, exe) {
-                PointerRead::Missing | PointerRead::Empty => {}
-                PointerRead::Valid(target) => {
-                    pointer_present = true;
-                    if can_use_dir_with(&target, &can_write) {
-                        return Ok(ResolvedDataDir {
-                            dirs: AppDirs { home: target },
-                            source: DataDirSource::PointerFile,
-                            exe_dir: exe_owned,
-                            legacy,
-                            pointer_present,
-                            notes,
-                        });
-                    }
-                    notes.push(format!(
-                        "忽略指针文件 {}：目标路径不可写或不是目录（{}）",
-                        display_path(&pointer_path),
-                        display_path(&target)
-                    ));
-                }
-                PointerRead::Invalid(reason) => {
-                    pointer_present = true;
-                    notes.push(format!(
-                        "忽略无效指针文件 {}：{reason}",
-                        display_path(&pointer_path)
-                    ));
-                }
-            }
-
-            // 此处有意用 `fs::metadata` 跟随符号链接，允许用户主动将 `<exe_dir>/data` 软链到外部盘；
-            // 自动迁移（`data_dir`）改用 `symlink_metadata` 不跟随符号链接，避免误把旧数据迁入外部目标。
-            let portable = exe.join("data");
-            let portable_ok = match fs::symlink_metadata(&portable) {
-                Ok(_) => fs::metadata(&portable).is_ok_and(|m| m.is_dir()) && can_write(&portable),
-                Err(e) if e.kind() == io::ErrorKind::NotFound => can_write(exe),
-                Err(_) => false,
-            };
-            if portable_ok {
-                return Ok(ResolvedDataDir {
-                    dirs: AppDirs { home: portable },
-                    source: DataDirSource::Portable,
-                    exe_dir: exe_owned,
-                    legacy,
-                    pointer_present,
-                    notes,
-                });
-            }
-            notes.push(format!(
-                "程序旁数据目录不可写或无效（{}），将尝试回退至旧默认用户目录",
-                display_path(&portable)
-            ));
-        } else {
-            notes.push("无法定位程序所在目录，将尝试回退至旧默认用户目录".to_string());
-        }
-
-        let leg = legacy
-            .clone()
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no home directory"))?;
-        Ok(ResolvedDataDir {
-            dirs: AppDirs { home: leg },
-            source: DataDirSource::LegacyFallback,
-            exe_dir: exe_owned,
-            legacy,
-            pointer_present,
-            notes,
-        })
-    }
-
     /// 是否设置了非空 `VOOCAT_HOME` 环境变量。
     pub fn is_env_override() -> bool {
         env::var_os(DATA_DIR_ENV).and_then(non_blank_os).is_some()
@@ -250,21 +154,6 @@ impl AppDirs {
     }
 }
 
-/// 返回当前可执行文件所在目录。
-pub fn current_exe_dir() -> Option<PathBuf> {
-    env::current_exe()
-        .ok()
-        .and_then(|p| p.parent().map(Path::to_path_buf))
-}
-
-/// 实例 id 只允许小写字母、数字与连字符，它会被拼进路径。
-pub fn is_safe_id(s: &str) -> bool {
-    !s.is_empty()
-        && s.len() <= 40
-        && s.chars()
-            .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
-}
-
 /// 通过 `create_new` 探测目录是否真实可写（兼容 Windows NTFS ACL），成功后立即删除临时探测文件。
 pub fn probe_dir_writable(dir: &Path) -> bool {
     static SEQ: AtomicU64 = AtomicU64::new(0);
@@ -289,11 +178,6 @@ pub fn probe_dir_writable(dir: &Path) -> bool {
         }
     }
     false
-}
-
-/// 把路径转成适合放进日志与 JSON 的正斜杠字符串。
-pub fn display_path(p: &Path) -> String {
-    p.to_string_lossy().replace('\\', "/")
 }
 
 #[cfg(test)]
