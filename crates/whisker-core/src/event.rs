@@ -177,6 +177,8 @@ pub enum Event {
     RemoveNest,
     /// 引导猫咪前往已摆放的猫窝并进入暖窝蜷睡态。
     NapInNest,
+    /// 触发多猫同屏轻量小剧场互动（同步慢眨眼、轮流拨毛线球或互相蹭颊）。
+    PeerSkit(PeerSkitKind),
 }
 
 /// 「钻纸箱躲猫猫」互动控制命令。
@@ -316,4 +318,36 @@ pub struct PeerCat {
     pub facing_left: bool,
     /// 同伴猫当前是否正在睡觉（用于伴睡不打扰）。
     pub sleeping: bool,
+}
+
+/// 多猫同屏轻量小剧场种类（ID-61）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum PeerSkitKind {
+    /// 同步慢眨眼示好：近距对望轻眨眼 + 微幅开心值提升。
+    SyncSlowBlink,
+    /// 轮流拨同一颗毛线球：朝向同伴轻拍玩耍 + 轻快气泡。
+    ShareYarn,
+    /// 互相蹭颊贴贴：触发 `CheekRub` 微动作 + 亲密呼噜反馈。
+    CheekNuzzle,
+}
+
+impl PeerSkitKind {
+    /// 稳定协议字符串标签（`blink|yarn|nuzzle`）。
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            PeerSkitKind::SyncSlowBlink => "blink",
+            PeerSkitKind::ShareYarn => "yarn",
+            PeerSkitKind::CheekNuzzle => "nuzzle",
+        }
+    }
+
+    /// 从命令行或控制协议字符串解析小剧场种类。
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "blink" | "sync_slow_blink" => Some(PeerSkitKind::SyncSlowBlink),
+            "yarn" | "share_yarn" => Some(PeerSkitKind::ShareYarn),
+            "nuzzle" | "cheek_nuzzle" => Some(PeerSkitKind::CheekNuzzle),
+            _ => None,
+        }
+    }
 }

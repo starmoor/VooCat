@@ -75,6 +75,7 @@ impl World {
             milestones: milestones::MilestoneCounters::new(),
             pawprints: pawprints::PawprintsState::new(),
             nest: nest::NestState::new(),
+            peer_skit: peer_skit::PeerSkitState::new(),
         };
         world.pos = world.clamped(pos);
         world.prev_pos = world.pos;

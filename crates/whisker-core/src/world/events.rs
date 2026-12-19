@@ -106,6 +106,9 @@ impl World {
                 if self.nest_nap_blocked() {
                     self.leave_nest_gracefully();
                 }
+                if self.peer_skit_blocked() {
+                    self.exit_peer_skit_safely();
+                }
                 effects
             }
             Event::WindowTracked { id, state, now } => self.handle_window_tracked(id, state, now),
@@ -150,6 +153,7 @@ impl World {
                     self.exit_env_act_safely();
                     self.exit_pawprints_safely();
                     self.leave_nest_gracefully();
+                    self.exit_peer_skit_safely();
                 }
                 let suppressed = self.behavior.suppresses_password_cover();
                 let mut effects = Vec::new();
@@ -242,6 +246,7 @@ impl World {
                 self.exit_env_act_safely();
                 self.exit_pawprints_safely();
                 self.leave_nest_gracefully();
+                self.exit_peer_skit_safely();
                 self.handle_onboard_start(act, replay, name, now)
             }
             Event::OnboardInput { input } => {
@@ -264,6 +269,7 @@ impl World {
                 self.exit_env_act_safely();
                 self.exit_pawprints_safely();
                 self.leave_nest_gracefully();
+                self.exit_peer_skit_safely();
                 self.quit(&reason)
             }
             Event::RequestQuit { reason, now } => {
@@ -275,6 +281,7 @@ impl World {
                 self.exit_env_act_safely();
                 self.exit_pawprints_safely();
                 self.leave_nest_gracefully();
+                self.exit_peer_skit_safely();
                 self.request_quit(&reason, now)
             }
             Event::BubbleAck => {
@@ -298,6 +305,7 @@ impl World {
             Event::PlaceNest(x) => self.handle_place_nest(x),
             Event::RemoveNest => self.handle_remove_nest(),
             Event::NapInNest => self.handle_nap_in_nest(),
+            Event::PeerSkit(kind) => self.handle_peer_skit(kind),
         }
     }
 }

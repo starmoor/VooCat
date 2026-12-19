@@ -164,6 +164,7 @@ impl World {
         }
         self.exit_env_act_safely();
         self.leave_nest_gracefully();
+        self.exit_peer_skit_safely();
         let duration = TreatState::duration_for(kind);
         self.treat.active = Some(kind);
         self.treat.elapsed_ms = 0;

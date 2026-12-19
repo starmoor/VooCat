@@ -62,6 +62,7 @@ impl World {
         let env_act_effects = self.tick_env_act(now, facing_dt_ms);
         self.tick_pawprints(facing_dt_ms);
         let nest_effects = self.tick_nest(now, facing_dt_ms);
+        let peer_skit_effects = self.tick_peer_skit(now, facing_dt_ms);
         let action_effects = if self.onboard.is_none()
             && !self.peek_box_active()
             && !self.treat_active()
@@ -240,6 +241,7 @@ impl World {
         effects.extend(weather_effects);
         effects.extend(env_act_effects);
         effects.extend(nest_effects);
+        effects.extend(peer_skit_effects);
         effects.extend(action_effects);
         effects.extend(self.sync_click_through());
         effects.push(Effect::Present);

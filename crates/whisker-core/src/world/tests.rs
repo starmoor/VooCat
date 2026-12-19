@@ -30,6 +30,8 @@ mod pawprints_and_nest;
 #[cfg(test)]
 mod peek_box;
 #[cfg(test)]
+mod peer_skit;
+#[cfg(test)]
 mod perception;
 #[cfg(test)]
 mod petting_and_weather;

@@ -53,6 +53,7 @@ fn every_control_cmd_arm_round_trips_through_parse() {
         ("sim-env", r#"{"cmd":"sim-env","action":"status"}"#),
         ("sim-nest", r#"{"cmd":"sim-nest","action":"status"}"#),
         ("sim-pawprints", r#"{"cmd":"sim-pawprints"}"#),
+        ("sim-skit", r#"{"cmd":"sim-skit","action":"status"}"#),
     ];
 
     let src = include_str!("../parse.rs");
@@ -502,4 +503,60 @@ fn sim_nest_and_pawprints_control_contract() {
     assert_eq!(paws["ok"], true, "{paws}");
     assert_eq!(paws["pawprints"]["active"], true);
     assert_eq!(paws["pawprints"]["trigger_count"], 1);
+}
+
+#[test]
+fn sim_skit_control_contract_triggers_with_peer_and_reports_status() {
+    use whisker_core::event::PeerSkitKind;
+
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-skit","action":"blink"}"#),
+        Ok(Control::SimSkit(peer_skit::SkitAction::Trigger(
+            PeerSkitKind::SyncSlowBlink
+        )))
+    ));
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-skit","action":"yarn"}"#),
+        Ok(Control::SimSkit(peer_skit::SkitAction::Trigger(
+            PeerSkitKind::ShareYarn
+        )))
+    ));
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-skit","action":"nuzzle"}"#),
+        Ok(Control::SimSkit(peer_skit::SkitAction::Trigger(
+            PeerSkitKind::CheekNuzzle
+        )))
+    ));
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-skit","action":"status"}"#),
+        Ok(Control::SimSkit(peer_skit::SkitAction::Status))
+    ));
+    assert!(
+        parse(r#"{"cmd":"sim-skit","action":"bogus"}"#)
+            .unwrap_err()
+            .contains("不认识")
+    );
+
+    let (mut app, _rx) = app(monitors(), Point::new(0, 0), None);
+    let pos = app.world.pos;
+    let ping = handle(
+        &mut app,
+        Control::PeerPing {
+            id: "cat-2".into(),
+            pos: Point::new(pos.x + 120, pos.y),
+            head: Point::new(pos.x + 180, pos.y + 40),
+            facing_left: true,
+            secs: 30,
+        },
+    );
+    assert_eq!(ping["ok"], true, "{ping}");
+
+    let triggered = handle(
+        &mut app,
+        Control::SimSkit(peer_skit::SkitAction::Trigger(PeerSkitKind::CheekNuzzle)),
+    );
+    assert_eq!(triggered["ok"], true, "{triggered}");
+    assert_eq!(triggered["skit"]["active"], true);
+    assert_eq!(triggered["skit"]["kind"], "nuzzle");
+    assert_eq!(triggered["skit"]["peer_id"], "cat-2");
 }

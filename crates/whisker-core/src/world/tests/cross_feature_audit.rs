@@ -2,7 +2,7 @@
 
 use crate::{
     apps::Category,
-    event::{Event, PeekBoxCommand, TreatKind, WeatherKind, YarnCommand},
+    event::{Event, PeekBoxCommand, PeerCat, PeerSkitKind, TreatKind, WeatherKind, YarnCommand},
     geom::{Point, Rect},
     onboard::OnboardAct,
     perceive::WindowInfo,
@@ -110,30 +110,23 @@ fn assert_milestones_monotonic(prev: MilestoneSnapshot, next: MilestoneSnapshot)
 }
 
 fn assert_mutual_exclusion(w: &World) {
-    let mut active_count = 0u8;
-    if w.laser_active() {
-        active_count += 1;
-    }
-    if w.peek_box_active() {
-        active_count += 1;
-    }
-    if w.treat_active() {
-        active_count += 1;
-    }
-    if w.yarn_active() {
-        active_count += 1;
-    }
-    if w.scratch_break_active() {
-        active_count += 1;
-    }
+    let active_count = u8::from(w.laser_active())
+        + u8::from(w.peek_box_active())
+        + u8::from(w.treat_active())
+        + u8::from(w.yarn_active())
+        + u8::from(w.scratch_break_active())
+        + u8::from(w.nest_occupied())
+        + u8::from(w.peer_skit_active());
     assert!(
         active_count <= 1,
-        "互斥玩法同时处于活跃态: laser={} peek={} treat={} yarn={} scratch={}",
+        "互斥玩法同时处于活跃态: laser={} peek={} treat={} yarn={} scratch={} nest={} skit={}",
         w.laser_active(),
         w.peek_box_active(),
         w.treat_active(),
         w.yarn_active(),
-        w.scratch_break_active()
+        w.scratch_break_active(),
+        w.nest_occupied(),
+        w.peer_skit_active()
     );
 }
 
@@ -174,11 +167,33 @@ fn assert_privacy_getters_silent(w: &World, now: MonoMs, label: &str) {
         !w.treat_status().active,
         "{label}: treat_status.active 应为 false"
     );
+    assert!(
+        !w.nest_status().placed && !w.nest_status().occupied,
+        "{label}: nest_status 应隐藏"
+    );
+    assert!(
+        !w.pawprints_visual_state(now).active,
+        "{label}: pawprints_visual_state 应静默"
+    );
+    assert!(
+        !w.peer_skit_status().active,
+        "{label}: peer_skit_status 应静默"
+    );
+}
+
+fn nearby_peer() -> PeerCat {
+    PeerCat {
+        id: "cat-2".into(),
+        pos: Point::new(940, 880),
+        head: Point::new(1_040, 940),
+        facing_left: true,
+        sleeping: false,
+    }
 }
 
 #[test]
 fn pairwise_mutual_exclusion_matrix_leaves_no_conflict() {
-    let starters: [&dyn Fn(&mut World); 6] = [
+    let starters: [&dyn Fn(&mut World); 8] = [
         &|w| {
             w.handle(Event::LaserMode(true));
         },
@@ -196,6 +211,14 @@ fn pairwise_mutual_exclusion_matrix_leaves_no_conflict() {
         },
         &|w| {
             w.handle(Event::ScratchBreak);
+        },
+        &|w| {
+            w.handle(Event::PlaceNest(Some(800)));
+            w.handle(Event::NapInNest);
+        },
+        &|w| {
+            w.handle(Event::Peers(vec![nearby_peer()]));
+            w.handle(Event::PeerSkit(PeerSkitKind::SyncSlowBlink));
         },
     ];
 
@@ -258,7 +281,10 @@ fn privacy_and_safety_gates_silence_all_visual_getters_consistently() {
     for (label, apply_gate) in gates {
         let mut w = make_world(2026_0971);
         w.handle(Event::Weather(WeatherKind::Rain));
-        w.handle(Event::Sunbath);
+        w.handle(Event::PlaceNest(Some(800)));
+        w.handle(Event::Pawprints);
+        w.handle(Event::Peers(vec![nearby_peer()]));
+        w.handle(Event::PeerSkit(PeerSkitKind::CheekNuzzle));
         w.handle(Event::Tick { now: MonoMs(1_500) });
 
         apply_gate(&mut w);
@@ -273,6 +299,8 @@ fn privacy_and_safety_gates_silence_all_visual_getters_consistently() {
             assert!(!w.laser_visual_state().active);
             assert!(w.yarn_visual_state().is_none());
             assert!(!w.peek_box_status().active);
+            assert!(!w.pawprints_visual_state(MonoMs(2_000)).active);
+            assert!(!w.peer_skit_status().active);
         }
         if label == "drag_held" {
             assert!(!w.sunbath_active());
@@ -280,6 +308,8 @@ fn privacy_and_safety_gates_silence_all_visual_getters_consistently() {
             assert!(w.yarn_visual_state().is_none());
             assert!(!w.peek_box_status().active);
             assert!(!w.treat_status().active);
+            assert!(!w.nest_status().occupied);
+            assert!(!w.peer_skit_status().active);
         }
 
         // 推进一拍后再确认状态一致。
@@ -377,7 +407,7 @@ fn deterministic_cross_feature_fuzz_invariants() {
             }
             let ts = MonoMs(now);
 
-            match (r >> 8) % 20 {
+            match (r >> 8) % 24 {
                 0 => {
                     w.handle(Event::LaserMode((r & 1) == 0));
                 }
@@ -473,6 +503,33 @@ fn deterministic_cross_feature_fuzz_invariants() {
                     w.handle(Event::LocalHour {
                         hour: ((r >> 16) % 24) as u8,
                     });
+                }
+                17 => {
+                    w.handle(Event::PlaceNest(Some(((r % 1600) as i32) + 80)));
+                }
+                18 => {
+                    w.handle(Event::NapInNest);
+                }
+                19 => {
+                    w.handle(Event::RemoveNest);
+                }
+                20 => {
+                    w.handle(Event::Pawprints);
+                }
+                21 => {
+                    if (r & 1) == 0 {
+                        w.handle(Event::Peers(vec![nearby_peer()]));
+                    } else {
+                        w.handle(Event::Peers(vec![]));
+                    }
+                }
+                22 => {
+                    let kind = match (r >> 16) % 3 {
+                        0 => PeerSkitKind::SyncSlowBlink,
+                        1 => PeerSkitKind::ShareYarn,
+                        _ => PeerSkitKind::CheekNuzzle,
+                    };
+                    w.handle(Event::PeerSkit(kind));
                 }
                 _ => {}
             }

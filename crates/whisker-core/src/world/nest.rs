@@ -169,6 +169,7 @@ impl World {
         if self.sunbath_active() {
             self.exit_env_act_safely();
         }
+        self.exit_peer_skit_safely();
         self.nest.seeking = true;
         self.nest.idle_ms = 0;
         self.step_nest_approach(now)
