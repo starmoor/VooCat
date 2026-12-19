@@ -6,8 +6,8 @@ use whisker_core::pose::Pose;
 use whisker_render::{
     canvas::Canvas,
     cat::{
-        AmbientFxStyle, AmbientKind, LaserDotStyle, Look, PounceDustStyle, draw_ambient_fx,
-        draw_laser_dot, draw_pounce_dust,
+        AmbientFxStyle, AmbientKind, LaserDotStyle, Look, PounceDustStyle, WeatherFxKind,
+        WeatherFxStyle, draw_ambient_fx, draw_laser_dot, draw_pounce_dust, draw_weather_fx,
     },
     frame::Frame,
     props::{self, Package, Tag},
@@ -39,6 +39,10 @@ const PROPS: &[&str] = &[
     "yarn-roll",
     "yarn-roll-bounce",
     "social-cuddle",
+    "weather-sunbeam",
+    "weather-rain",
+    "weather-snow",
+    "weather-leaves",
 ];
 
 /// 把一个道具在一段动作里的样子并排画出来，用来在 Mac 上看效果。
@@ -146,6 +150,15 @@ pub(super) fn render_prop(opts: &Opts, prop: &str, scale: f32) -> io::Result<Fra
                         .with_velocity(0.95)
                         .with_bounce(squash, 0.0);
                 draw_rolling_yarn_ball(&mut cv, &look, style, (ox, 0.0));
+            }
+            "weather-sunbeam" | "weather-rain" | "weather-snow" | "weather-leaves" => {
+                let kind = match prop {
+                    "weather-sunbeam" => WeatherFxKind::Sunbeam,
+                    "weather-rain" => WeatherFxKind::Rain,
+                    "weather-snow" => WeatherFxKind::Snow,
+                    _ => WeatherFxKind::Leaves,
+                };
+                draw_weather_fx(&mut cv, WeatherFxStyle::new(kind, *t), (ox, 0.0));
             }
             other => {
                 return Err(bad_input(format!(

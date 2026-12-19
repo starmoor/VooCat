@@ -249,3 +249,66 @@ fn yarn_overlay_renders_in_safe_zone_and_guards_offscreen_or_nan() {
         assert_eq!(guarded.frame.rgba, plain.frame.rgba);
     }
 }
+
+#[test]
+fn weather_overlay_renders_in_cat_safe_zone_and_none_matches_plain() {
+    let rig = RigPose::from_pose(&Pose::default());
+    let look = Look::orange();
+    let plain = render_rig_with_scene_overlays(
+        &rig,
+        &look,
+        None,
+        None,
+        None,
+        1.0,
+        &[],
+        ShadowStyle::Dark,
+        None,
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    let none_weather = render_rig_with_weather_and_overlays(
+        &rig,
+        &look,
+        None,
+        None,
+        None,
+        1.0,
+        &[],
+        ShadowStyle::Dark,
+        None,
+        None,
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    assert_eq!(none_weather.frame.rgba, plain.frame.rgba);
+
+    let rainy = render_rig_with_weather_and_overlays(
+        &rig,
+        &look,
+        None,
+        None,
+        None,
+        1.0,
+        &[],
+        ShadowStyle::Dark,
+        None,
+        None,
+        None,
+        None,
+        Some(WeatherOverlay {
+            style: cat::WeatherFxStyle::new(cat::WeatherFxKind::Rain, 0.35),
+        }),
+    )
+    .unwrap();
+    assert_ne!(rainy.frame.rgba, plain.frame.rgba);
+    // 气泡区（y < 96）不应被微天气像素侵入
+    let bubble_pixels = (0..96 * 192)
+        .filter(|i| rainy.frame.rgba[i * 4 + 3] != 0)
+        .count();
+    assert_eq!(bubble_pixels, 0);
+}
