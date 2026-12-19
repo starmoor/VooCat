@@ -1,7 +1,7 @@
 //! 驱动：窗口事件翻成内核事件，内核效果交给平台执行。运行时的“手脚”。
-//! 子模块导航：大模型回包 `brain_io`、调试面板 `debug`、弹窗与菜单 `dialogs`、效果执行 `effects`、显示器与档案 `layout`、开箱输入窗 `onboard`、提醒队列 `reminders`、设置与大模型热重载 `settings`。
+//! 子模块导航：大模型回包 `brain_io`、控制通道与卡顿恢复 `control_io`、调试面板 `debug`、弹窗与菜单 `dialogs`、效果执行 `effects`、显示器与档案 `layout`、开箱输入窗 `onboard`、提醒队列 `reminders`、设置与大模型热重载 `settings`。
 
-use std::{io, sync::mpsc::Receiver};
+use std::io;
 
 use whisker_core::{
     behavior::Behavior,
@@ -19,9 +19,10 @@ use whisker_platform::{
     surface::UiEvent,
 };
 
-use super::{App, ControlRequest, brain, control, render_rig, render_rig_scene};
+use super::{App, brain, control, render_rig, render_rig_scene};
 
 mod brain_io;
+mod control_io;
 mod debug;
 mod dialogs;
 mod effects;
@@ -45,28 +46,12 @@ pub(super) const BUILTIN_TOOLS: &[&str] = &[
     "cancel_reminder",
 ];
 pub(super) const MAX_TOOL_CALLS_PER_REPLY: usize = 16;
-const REQUEST_BRIEF_CHARS: usize = 120;
 /// 区分短按轻戳与拖拽的逻辑像素阈值。
 const DRAG_THRESHOLD_PX: f32 = 6.0;
 /// 判定连续狂点烦躁的滑动时间窗（毫秒）。
 const POKE_WINDOW_MS: u64 = 1_800;
 /// 时间窗内触发烦躁反馈所需的短按次数。
 const POKE_ANNOYED_COUNT: usize = 3;
-
-/// 控制请求进日志前脱敏并截断，遮蔽 `sim-call` 的 `key` 字段及常见凭据。
-fn redact_control_line(brain: Option<&brain::Brain>, line: &str) -> String {
-    let masked = match serde_json::from_str::<serde_json::Value>(line) {
-        Ok(mut v)
-            if v.get("cmd").and_then(serde_json::Value::as_str) == Some("sim-call")
-                && v.get("key").is_some() =>
-        {
-            v["key"] = serde_json::Value::String("<redacted>".into());
-            v.to_string()
-        }
-        _ => line.to_string(),
-    };
-    brain::sanitize_log(brain, &masked, REQUEST_BRIEF_CHARS)
-}
 
 impl App {
     /// 把窗口事件翻成内核事件。拖动中窗口跟上之前会攒下好几条光标消息，只取最后一条。
@@ -219,37 +204,6 @@ impl App {
         }
     }
 
-    pub(super) fn answer_control(&mut self, control_rx: &Receiver<ControlRequest>) {
-        while let Ok(request) = control_rx.try_recv() {
-            if request
-                .state
-                .compare_exchange(
-                    super::REQ_PENDING,
-                    super::REQ_CLAIMED,
-                    std::sync::atomic::Ordering::AcqRel,
-                    std::sync::atomic::Ordering::Acquire,
-                )
-                .is_err()
-            {
-                let brief = redact_control_line(self.brain.as_ref(), &request.line);
-                self.logger
-                    .warn("control", &format!("控制请求已超时放弃，跳过执行：{brief}"));
-                continue;
-            }
-            let reply = match control::parse(&request.line) {
-                Ok(control) => control::handle(self, control),
-                Err(message) => control::error(&message),
-            };
-            if request.reply.send(reply.to_string()).is_err() {
-                let brief = redact_control_line(self.brain.as_ref(), &request.line);
-                self.logger.warn(
-                    "control",
-                    &format!("控制请求办完了但没人收回复，命令行那边已经按超时回去：{brief}"),
-                );
-            }
-        }
-    }
-
     /// 此刻是否允许为 `Flavor` 插曲台词调用 mod 并弹出气泡。
     fn can_show_flavor(&self, now: whisker_core::time::MonoMs) -> bool {
         self.world.speech(now).is_none()
@@ -258,23 +212,5 @@ impl App {
             && !self.world.perception().password_focus
             && !self.world.is_onboarding()
             && !self.world.is_departing()
-    }
-
-    /// 主循环单轮卡顿超时后重装低级键鼠钩子（扣除模态弹窗阻塞耗时）。
-    pub(super) fn rearm_after_stall(&mut self, turn: std::time::Duration) {
-        let busy = turn.saturating_sub(self.modal_time);
-        if busy < super::STALL_WARN {
-            return;
-        }
-        self.logger.warn(
-            "run",
-            &format!("主循环这一轮卡了 {} 毫秒", busy.as_millis()),
-        );
-        if let Some(s) = self.surface.as_mut()
-            && let Err(e) = s.rearm_sensors()
-        {
-            self.logger
-                .warn("run", &format!("钩子重装失败，猫可能收不到键鼠：{e}"));
-        }
     }
 }
