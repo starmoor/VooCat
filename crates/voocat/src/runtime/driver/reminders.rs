@@ -1,4 +1,5 @@
-//! 运行时提醒气泡队列、确认回写、隐私/聊天让位恢复与多实例重载广播。
+//! 运行时提醒气泡队列、确认回写、隐私/聊天让位恢复、主动关怀轮询与多实例重载广播。
+//! 子模块导航：领养纪念日/节假日彩蛋与久坐深夜关怀接线 `care`。
 
 use std::thread;
 
@@ -10,6 +11,9 @@ use whisker_core::{
 use super::*;
 use crate::commands::control::{ReloadStatus, notify_reload};
 use crate::runtime::peers::PEER_STALE_MS;
+
+#[path = "care.rs"]
+mod care;
 
 /// 等待展示或被临时让位挂起的提醒气泡条目。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -147,7 +151,7 @@ impl App {
         }
     }
 
-    /// 当门控解除、无活跃提醒且气泡为空时，自动恢复队首挂起的提醒。
+    /// 当门控解除、无活跃提醒且气泡为空时，自动恢复队首挂起的提醒，并在空闲间隙轮询纪念日/久坐关怀。
     pub(in crate::runtime) fn maybe_restore_pending_reminder(&mut self) {
         let now = self.clock.mono();
         if self.quick_chat_blocked()
@@ -158,7 +162,9 @@ impl App {
         }
         if let Some(next) = self.pending_reminders.pop_front() {
             self.show_pending_reminder(next, now);
+            return;
         }
+        self.poll_care_nudges();
     }
 
     /// 持久化提醒已触发基线（用于间隔/每天定点跨重启防重），并顺带触发 7 天清理。

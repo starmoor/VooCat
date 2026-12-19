@@ -148,3 +148,108 @@ fn context_menu_toggles_laser_peek_box_and_persists_pet_profile_memories() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn context_menu_feeds_treats_and_care_nudge_wiring_respects_gates() {
+    use whisker_core::{
+        event::TreatKind,
+        pomodoro::PomodoroCommand,
+        time::LocalDay,
+        world::{CARE_NUDGE_COOLDOWN_MS, CareNudgeKind, HolidayKind},
+    };
+
+    let (mut app, _rx, script) = app_with_window(vec![]);
+    app.reset_care_runtime_state();
+
+    // 1. 右键菜单喂小鱼干与喂猫条：正常态触发投喂演出与计数递增。
+    assert!(!app.world.treat_active());
+    pick_companion_action(&mut app, &script, menu::ContextAction::FeedFish);
+    assert!(app.world.treat_active());
+    assert_eq!(app.world.treat_status().kind, Some(TreatKind::Fish));
+    assert_eq!(app.world.treat_status().fed_count, 1);
+
+    pick_companion_action(&mut app, &script, menu::ContextAction::FeedTube);
+    assert!(app.world.treat_active());
+    assert_eq!(app.world.treat_status().kind, Some(TreatKind::Tube));
+    assert_eq!(app.world.treat_status().fed_count, 2);
+
+    // 2. 密码框隐私门控期间静默拦截投喂，不增加投喂计数且不弹气泡。
+    let now = app.clock.mono();
+    app.feed(vec![Event::PasswordFocus { focused: true, now }])
+        .unwrap();
+    app.world.dismiss_bubble();
+    pick_companion_action(&mut app, &script, menu::ContextAction::FeedFish);
+    assert_eq!(app.world.treat_status().fed_count, 2);
+    assert!(app.world.speech(app.clock.mono()).is_none());
+    app.feed(vec![Event::PasswordFocus {
+        focused: false,
+        now,
+    }])
+    .unwrap();
+    for step in 1..=6 {
+        app.feed(vec![Event::Tick {
+            now: MonoMs(now.0 + step * 500),
+        }])
+        .unwrap();
+    }
+
+    // 3. 纪念日 / 节假日彩蛋与久坐关怀运行时接线：免打扰与番茄钟专注门控下静默不消耗名额。
+    app.settings.do_not_disturb = true;
+    app.apply_world_settings();
+    let blocked =
+        app.evaluate_care_nudge_with(LocalDay(20_261_225), 10, 0, None, 0, MonoMs(10_000));
+    assert!(blocked.is_none(), "免打扰期间不得弹出节日彩蛋");
+
+    app.settings.do_not_disturb = false;
+    app.apply_world_settings();
+    let cfg = app.settings.pomodoro_config();
+    app.world.note_mono(MonoMs(11_000));
+    app.feed(vec![Event::Pomodoro(PomodoroCommand::Start(cfg))])
+        .unwrap();
+    let blocked_pomo =
+        app.evaluate_care_nudge_with(LocalDay(20_261_225), 10, 0, None, 100, MonoMs(12_000));
+    assert!(blocked_pomo.is_none(), "番茄钟静默专注期间不得弹出关怀");
+    app.feed(vec![Event::Pomodoro(PomodoroCommand::Stop)])
+        .unwrap();
+    app.world.dismiss_bubble();
+
+    // 解除门控后命中圣诞节彩蛋，且同日不重复触发。
+    let holiday = app
+        .evaluate_care_nudge_with(LocalDay(20_261_225), 10, 0, None, 0, MonoMs(20_000))
+        .expect("解除门控后应触发圣诞节彩蛋");
+    assert_eq!(holiday.kind, CareNudgeKind::Holiday(HolidayKind::Christmas));
+    assert_eq!(app.world.speech(MonoMs(20_000)), Some(holiday.message));
+    app.world.dismiss_bubble();
+
+    // 同日久坐 95 分钟触发久坐关怀，冷却期内不刷屏，满冷却后可再次触发。
+    let sedentary = app
+        .evaluate_care_nudge_with(LocalDay(20_261_225), 14, 0, None, 95, MonoMs(30_000))
+        .expect("连续活跃 95 分钟应触发久坐关怀");
+    assert_eq!(sedentary.kind, CareNudgeKind::SedentaryBreak);
+    app.world.dismiss_bubble();
+
+    assert!(
+        app.evaluate_care_nudge_with(
+            LocalDay(20_261_225),
+            14,
+            30,
+            None,
+            120,
+            MonoMs(30_000 + CARE_NUDGE_COOLDOWN_MS - 1),
+        )
+        .is_none(),
+        "60 分钟冷却期内不得重复触发久坐关怀"
+    );
+    let after_cd = app
+        .evaluate_care_nudge_with(
+            LocalDay(20_261_225),
+            23,
+            40,
+            None,
+            25,
+            MonoMs(30_000 + CARE_NUDGE_COOLDOWN_MS),
+        )
+        .expect("满冷却且深夜活跃应触发早睡关怀");
+    assert_eq!(after_cd.kind, CareNudgeKind::LateNightRest);
+    app.reset_care_runtime_state();
+}
