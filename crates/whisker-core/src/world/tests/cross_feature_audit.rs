@@ -107,6 +107,8 @@ fn assert_milestones_monotonic(prev: MilestoneSnapshot, next: MilestoneSnapshot)
     assert!(next.sunbath_sessions >= prev.sunbath_sessions);
     assert!(next.scratch_sessions >= prev.scratch_sessions);
     assert!(next.pomodoro_completed >= prev.pomodoro_completed);
+    assert!(next.drink_checkins >= prev.drink_checkins);
+    assert!(next.todo_clears >= prev.todo_clears);
 }
 
 fn assert_mutual_exclusion(w: &World) {
@@ -178,6 +180,10 @@ fn assert_privacy_getters_silent(w: &World, now: MonoMs, label: &str) {
     assert!(
         !w.peer_skit_status().active,
         "{label}: peer_skit_status 应静默"
+    );
+    assert!(
+        !w.water_bowl_snapshot().active,
+        "{label}: water_bowl_snapshot 应静默"
     );
 }
 
@@ -409,7 +415,7 @@ fn deterministic_cross_feature_fuzz_invariants() {
             }
             let ts = MonoMs(now);
 
-            match (r >> 8) % 26 {
+            match (r >> 8) % 28 {
                 0 => {
                     w.handle(Event::LaserMode((r & 1) == 0));
                 }
@@ -545,6 +551,12 @@ fn deterministic_cross_feature_fuzz_invariants() {
                 }
                 24 => {
                     w.handle(Event::CancelQuickTimer);
+                }
+                25 => {
+                    w.handle(Event::DrinkTogether);
+                }
+                26 => {
+                    w.handle(Event::TodoAllCleared);
                 }
                 _ => {}
             }

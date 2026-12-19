@@ -214,3 +214,28 @@ pub fn sim_pedometer(opts: &Opts, json: bool) -> io::Result<i32> {
         format!("今日猫步 {steps} 步（里程 {dist}px，跳上窗顶 {jumps} 次）")
     })
 }
+
+/// 测试用：触发「桌面小水碗 / 一起喝水打卡」并回显水碗状态与今日次数。
+pub fn sim_drink(opts: &Opts, json: bool) -> io::Result<i32> {
+    finish(call(opts, json!({"cmd": "sim-drink"})), json, |v| {
+        let w = &v["water_bowl"];
+        let active = w["active"].as_bool().unwrap_or(false);
+        let phase = w["phase"].as_str().unwrap_or("hidden");
+        let today = w["drinks_today"].as_u64().unwrap_or(0);
+        let total = w["drink_checkins"].as_u64().unwrap_or(0);
+        format!(
+            "小水碗 {}（阶段 {phase}，今日 {today} 次，累计打卡 {total} 次）",
+            if active { "打卡中" } else { "待命/静默" }
+        )
+    })
+}
+
+/// 测试用：触发「今日便签全清庆贺联动」并回显里程碑计数。
+pub fn sim_todo_clear(opts: &Opts, json: bool) -> io::Result<i32> {
+    finish(call(opts, json!({"cmd": "sim-todo-clear"})), json, |v| {
+        let m = &v["milestones"];
+        let clears = m["todo_clears"].as_u64().unwrap_or(0);
+        let drinks = m["drink_checkins"].as_u64().unwrap_or(0);
+        format!("便签全清庆贺已触发（累计全清 {clears} 次，喝水打卡 {drinks} 次）")
+    })
+}

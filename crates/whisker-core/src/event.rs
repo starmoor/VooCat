@@ -186,6 +186,10 @@ pub enum Event {
     },
     /// 取消当前快捷喝水/歇眼倒计时。
     CancelQuickTimer,
+    /// 触发「桌面小水碗 / 一起喝水打卡」（ID-68）。
+    DrinkTogether,
+    /// 外部通知「今日便签已全部勾选完成」，触发轻快庆贺与里程碑计数（ID-71）。
+    TodoAllCleared,
 }
 
 /// 「钻纸箱躲猫猫」互动控制命令。

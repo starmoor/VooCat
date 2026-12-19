@@ -234,6 +234,8 @@ pub(in crate::runtime) fn parse(line: &str) -> Result<Control, String> {
         "sim-skit" => super::peer_skit::parse(&value),
         "sim-timer" => super::timer_pedometer::parse_timer(&value),
         "sim-pedometer" => Ok(Control::SimPedometer),
+        "sim-drink" => Ok(Control::SimDrink),
+        "sim-todo-clear" => Ok(Control::SimTodoClear),
         other => Err(format!("未知命令 {other:?}")),
     }
 }

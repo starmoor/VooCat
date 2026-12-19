@@ -60,6 +60,8 @@ mod terrain_review;
 #[cfg(test)]
 mod treat_and_care;
 #[cfg(test)]
+mod water_bowl_and_todo;
+#[cfg(test)]
 mod window_core;
 #[cfg(test)]
 mod window_obstacle;

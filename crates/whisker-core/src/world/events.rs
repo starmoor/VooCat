@@ -109,6 +109,9 @@ impl World {
                 if self.peer_skit_blocked() {
                     self.exit_peer_skit_safely();
                 }
+                if self.water_bowl_blocked() {
+                    self.exit_water_bowl_safely();
+                }
                 effects
             }
             Event::WindowTracked { id, state, now } => self.handle_window_tracked(id, state, now),
@@ -154,6 +157,7 @@ impl World {
                     self.exit_pawprints_safely();
                     self.leave_nest_gracefully();
                     self.exit_peer_skit_safely();
+                    self.exit_water_bowl_safely();
                 }
                 let suppressed = self.behavior.suppresses_password_cover();
                 let mut effects = Vec::new();
@@ -247,6 +251,7 @@ impl World {
                 self.exit_pawprints_safely();
                 self.leave_nest_gracefully();
                 self.exit_peer_skit_safely();
+                self.exit_water_bowl_safely();
                 self.handle_onboard_start(act, replay, name, now)
             }
             Event::OnboardInput { input } => {
@@ -270,6 +275,7 @@ impl World {
                 self.exit_pawprints_safely();
                 self.leave_nest_gracefully();
                 self.exit_peer_skit_safely();
+                self.exit_water_bowl_safely();
                 self.quit(&reason)
             }
             Event::RequestQuit { reason, now } => {
@@ -282,6 +288,7 @@ impl World {
                 self.exit_pawprints_safely();
                 self.leave_nest_gracefully();
                 self.exit_peer_skit_safely();
+                self.exit_water_bowl_safely();
                 self.request_quit(&reason, now)
             }
             Event::BubbleAck => {
@@ -310,6 +317,8 @@ impl World {
                 self.handle_start_quick_timer(minutes, label)
             }
             Event::CancelQuickTimer => self.handle_cancel_quick_timer(),
+            Event::DrinkTogether => self.handle_drink_together(),
+            Event::TodoAllCleared => self.handle_todo_all_cleared(),
         }
     }
 }

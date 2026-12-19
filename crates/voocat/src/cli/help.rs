@@ -35,6 +35,8 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   sim-skit            测试用：触发或查询多猫同屏互动小剧场，blink|yarn|nuzzle|status [--id 实例]
   sim-timer           测试用：控制或查询快捷喝水歇眼倒计时，start <分钟> [--label 文案] | cancel | status [--id 实例]
   sim-pedometer       测试用：查询今日猫步计步器与窗顶跳跃里程碑，[--id 实例]
+  sim-drink           测试用：触发桌面小水碗一起喝水打卡，[--id 实例]
+  sim-todo-clear      测试用：触发今日便签全清庆贺联动，[--id 实例]
   sim-windows         测试用：注入可见窗口列表（Z 序从前到后）或清除，--windows JSON数组 | --file <路径|-> | --clear [--id 实例]
   sim-jump            测试用：无视 1200ms 稳定门控发起多跳连续跳跃（默认最多 4 跳，调试面板可调至 6 跳），[--target 窗口ID，0表地面] [--id 实例]
   sim-onboard         测试用：启动或跳转开箱幕次，[--act package|flee|calm|nameplate|call|settle] [--replay]
