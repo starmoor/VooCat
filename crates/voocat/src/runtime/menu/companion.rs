@@ -1,9 +1,9 @@
-//! 右键菜单中的陪伴与日常交互项（番茄钟、今日回顾、逗猫激光红点、钻纸箱躲猫猫、投喂零食与「我的猫咪」档案入口）。
+//! 右键菜单中的陪伴与日常交互项（番茄钟、今日回顾、逗猫激光红点、钻纸箱躲猫猫、丢毛线球、投喂零食、今日便签与「我的猫咪」档案入口）。
 
 use std::io;
 
 use whisker_core::{
-    event::{Event, PeekBoxCommand, TreatKind},
+    event::{Event, PeekBoxCommand, TreatKind, YarnCommand},
     gaze::CoverPhase,
     pomodoro::{PomodoroCommand, PomodoroPhase, PomodoroStatus},
     time::{MonoMs, local_parts},
@@ -13,13 +13,14 @@ use crate::settings::AppSettings;
 
 use super::{App, ContextAction, check_label};
 
-/// 追加番茄钟、今日回顾、逗猫模式（激光红点）、钻纸箱躲猫猫与「我的猫咪…」菜单项。
+/// 追加番茄钟、今日回顾、逗猫激光红点、钻纸箱躲猫猫、丢毛线球、投喂零食、今日便签与「我的猫咪…」菜单项。
 pub(super) fn append_companion_items(
     items: &mut Vec<(String, Option<ContextAction>)>,
     settings: &AppSettings,
     pomodoro: &PomodoroStatus,
     laser_active: bool,
     peek_box_active: bool,
+    yarn_active: bool,
 ) {
     match pomodoro.phase {
         PomodoroPhase::Idle => {
@@ -65,8 +66,13 @@ pub(super) fn append_companion_items(
         check_label(peek_box_active, "钻纸箱躲猫猫"),
         Some(ContextAction::TogglePeekBox),
     ));
+    items.push((
+        check_label(yarn_active, "丢毛线球"),
+        Some(ContextAction::ToggleYarnBall),
+    ));
     items.push(("喂小鱼干".to_string(), Some(ContextAction::FeedFish)));
     items.push(("喂猫条".to_string(), Some(ContextAction::FeedTube)));
+    items.push(("今日便签…".to_string(), Some(ContextAction::StickyNotes)));
     items.push(("我的猫咪…".to_string(), Some(ContextAction::PetProfile)));
 }
 
@@ -164,8 +170,29 @@ impl App {
                 };
                 self.say_menu_note(msg.to_string(), now, 2800);
             }
+            ContextAction::ToggleYarnBall => {
+                let want = self.world.yarn_visual_state().is_none();
+                self.world.note_mono(now);
+                let cmd = if want {
+                    YarnCommand::Spawn
+                } else {
+                    YarnCommand::Stop
+                };
+                self.feed(vec![Event::YarnBall(cmd)])?;
+                let msg = if want {
+                    if self.world.yarn_visual_state().is_some() {
+                        "毛线球滚过来啦，我去追着拍两下"
+                    } else {
+                        "当前处于免打扰或专注门控，暂时不能玩毛线球"
+                    }
+                } else {
+                    "收起毛线球啦"
+                };
+                self.say_menu_note(msg.to_string(), now, 2800);
+            }
             ContextAction::FeedFish => self.trigger_feed_treat(TreatKind::Fish, now)?,
             ContextAction::FeedTube => self.trigger_feed_treat(TreatKind::Tube, now)?,
+            ContextAction::StickyNotes => self.open_sticky_notes(),
             ContextAction::PetProfile => self.open_pet_profile(),
             _ => return Ok(false),
         }

@@ -11,6 +11,7 @@ pub mod pet_profile;
 pub mod platform;
 pub mod settings;
 pub mod sound;
+pub mod sticky_notes;
 pub mod surface;
 
 /// 快捷聊天输入栏的纯内存历史翻阅状态机（供各平台原生输入弹窗复用并离线单测）。

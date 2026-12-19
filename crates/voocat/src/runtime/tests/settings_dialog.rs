@@ -240,7 +240,7 @@ fn hides_care_actions_and_reflects_checkmarks() {
 
     let mut settings = crate::settings::AppSettings::default();
     let idle = Pomodoro::default().status(MonoMs(0));
-    let default_items = menu::build_context_menu(&settings, &idle, false, false);
+    let default_items = menu::build_context_menu(&settings, &idle, false, false, false);
     for hidden in ["摸摸头", "喂食", "喂水", "玩一会儿", "给零食"] {
         assert!(
             default_items.iter().all(|(text, _)| !text.contains(hidden)),
@@ -280,6 +280,11 @@ fn hides_care_actions_and_reflects_checkmarks() {
     assert!(
         default_items
             .iter()
+            .any(|(t, a)| t == "丢毛线球" && *a == Some(menu::ContextAction::ToggleYarnBall))
+    );
+    assert!(
+        default_items
+            .iter()
             .any(|(t, a)| t == "喂小鱼干" && *a == Some(menu::ContextAction::FeedFish))
     );
     assert!(
@@ -290,11 +295,16 @@ fn hides_care_actions_and_reflects_checkmarks() {
     assert!(
         default_items
             .iter()
+            .any(|(t, a)| t == "今日便签…" && *a == Some(menu::ContextAction::StickyNotes))
+    );
+    assert!(
+        default_items
+            .iter()
             .any(|(t, a)| t == "我的猫咪…" && *a == Some(menu::ContextAction::PetProfile))
     );
 
     settings.do_not_disturb = true;
-    let flipped = menu::build_context_menu(&settings, &idle, true, true);
+    let flipped = menu::build_context_menu(&settings, &idle, true, true, true);
     assert_eq!(flipped[0].0, "[x] 免打扰（固定空白区）");
     assert!(
         flipped.iter().any(|(t, a)| t == "[x] 逗猫模式（激光红点）"
@@ -303,6 +313,11 @@ fn hides_care_actions_and_reflects_checkmarks() {
     assert!(
         flipped.iter().any(|(t, a)| t == "[x] 钻纸箱躲猫猫"
             && *a == Some(menu::ContextAction::TogglePeekBox))
+    );
+    assert!(
+        flipped
+            .iter()
+            .any(|(t, a)| t == "[x] 丢毛线球" && *a == Some(menu::ContextAction::ToggleYarnBall))
     );
 }
 
@@ -332,6 +347,7 @@ fn includes_quick_chat_before_debug_panel() {
         &idle,
         false,
         false,
+        false,
     );
     let chat_idx = items
         .iter()
@@ -354,12 +370,13 @@ fn pomodoro_menu_tracks_custom_durations_and_active_phases() {
         ..crate::settings::AppSettings::default()
     };
     let mut pomo = Pomodoro::default();
-    let idle_items = menu::build_context_menu(&settings, &pomo.status(MonoMs(0)), false, false);
+    let idle_items =
+        menu::build_context_menu(&settings, &pomo.status(MonoMs(0)), false, false, false);
     assert!(idle_items.iter().any(|(t, _)| t == "开始番茄钟（45/10）"));
 
     pomo.start(PomodoroConfig::new(25, 5), MonoMs(0));
     let focus_items =
-        menu::build_context_menu(&settings, &pomo.status(MonoMs(48_000)), false, false);
+        menu::build_context_menu(&settings, &pomo.status(MonoMs(48_000)), false, false, false);
     assert!(
         focus_items
             .iter()
@@ -383,7 +400,7 @@ fn pomodoro_menu_tracks_custom_durations_and_active_phases() {
 
     assert!(pomo.pause(MonoMs(48_000)));
     let paused_items =
-        menu::build_context_menu(&settings, &pomo.status(MonoMs(90_000)), false, false);
+        menu::build_context_menu(&settings, &pomo.status(MonoMs(90_000)), false, false, false);
     assert!(
         paused_items
             .iter()
@@ -396,8 +413,13 @@ fn pomodoro_menu_tracks_custom_durations_and_active_phases() {
     );
 
     assert!(pomo.skip(MonoMs(90_000)).is_some());
-    let break_items =
-        menu::build_context_menu(&settings, &pomo.status(MonoMs(100_000)), false, false);
+    let break_items = menu::build_context_menu(
+        &settings,
+        &pomo.status(MonoMs(100_000)),
+        false,
+        false,
+        false,
+    );
     assert!(break_items.iter().any(|(t, _)| t == "番茄钟：休息中 04:50"));
 }
 
@@ -424,6 +446,7 @@ fn context_menu_pomodoro_and_daily_review_respect_gates() {
             &st,
             app.world.laser_active(),
             app.world.peek_box_active(),
+            app.world.yarn_visual_state().is_some(),
         )
         .iter()
         .position(|(_, act)| *act == Some(target))

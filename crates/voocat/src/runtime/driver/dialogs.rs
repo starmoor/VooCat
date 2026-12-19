@@ -337,6 +337,64 @@ impl App {
         memory.notes != before
     }
 
+    /// 打开「今日便签」迷你桌面便签浮窗：按日归档、落盘 `sticky_notes.json` 并在新完成目标时触发猫咪轻快庆贺气泡。
+    pub(in crate::runtime) fn open_sticky_notes(&mut self) {
+        let now = self.clock.mono();
+        let offset = self.local_offset(now);
+        let (today, _) = whisker_core::time::local_parts(self.clock.unix(), offset);
+        let path = self.dirs.home.join("sticky_notes.json");
+        let mut before = load_sticky_notes(&path, today);
+        let rolled = before.rollover_to(today);
+        if rolled {
+            let _ = save_sticky_notes(&path, &before);
+        }
+        let opened = std::time::Instant::now();
+        let res = match whisker_platform::sticky_notes::try_open_with_override(&before) {
+            Some(r) => r,
+            None => open_native_sticky_notes(&before),
+        };
+        self.modal_time += opened.elapsed();
+        let updated = match res {
+            Ok(Some(list)) => list,
+            Ok(None) => return,
+            Err(e) => {
+                self.logger
+                    .warn("sticky_notes", &format!("打开今日便签失败：{e}"));
+                return;
+            }
+        };
+        if let Err(e) = save_sticky_notes(&path, &updated) {
+            self.logger
+                .warn("sticky_notes", &format!("保存今日便签失败：{e}"));
+        }
+        let newly_done = updated.newly_completed_since(&before);
+        if newly_done > 0 {
+            let after = self.clock.mono();
+            if !self.quick_chat_blocked() {
+                let msg = if updated.all_completed() {
+                    format!(
+                        "哇！今天 {} 个小目标全都搞定啦，必须给你贴一朵小红花喵！",
+                        updated.items.len()
+                    )
+                } else if newly_done == 1 {
+                    format!(
+                        "又划掉一个小目标啦（{}/{}），继续保持节奏喵！",
+                        updated.done_count(),
+                        updated.items.len()
+                    )
+                } else {
+                    format!(
+                        "一口气完成了 {} 个目标（{}/{}），太厉害啦！",
+                        newly_done,
+                        updated.done_count(),
+                        updated.items.len()
+                    )
+                };
+                self.world.say(msg, after, 4600);
+            }
+        }
+    }
+
     /// 估算累计陪伴天数：优先取最早的匿名使用日志日期到今日（含当天），无日志时回退档案文件时间或 1 天。
     fn estimate_companion_days(&mut self, now: whisker_core::time::MonoMs) -> u32 {
         let offset = self.local_offset(now);
@@ -369,6 +427,24 @@ impl App {
     }
 }
 
+fn load_sticky_notes(
+    path: &std::path::Path,
+    today: whisker_core::time::LocalDay,
+) -> whisker_platform::sticky_notes::StickyNoteList {
+    let Ok(raw) = std::fs::read_to_string(path) else {
+        return whisker_platform::sticky_notes::StickyNoteList::new(today);
+    };
+    whisker_platform::sticky_notes::StickyNoteList::from_json(&raw, today)
+        .unwrap_or_else(|_| whisker_platform::sticky_notes::StickyNoteList::new(today))
+}
+
+fn save_sticky_notes(
+    path: &std::path::Path,
+    list: &whisker_platform::sticky_notes::StickyNoteList,
+) -> io::Result<()> {
+    crate::settings::atomic_write(path, list.to_json().as_bytes())
+}
+
 fn parse_ymd_days(stem: &str) -> Option<i64> {
     let mut parts = stem.split('-');
     let y: i64 = parts.next()?.parse().ok()?;
@@ -398,5 +474,19 @@ fn open_native_pet_profile(
 fn open_native_pet_profile(
     _view: &whisker_platform::pet_profile::PetProfileView,
 ) -> io::Result<Option<whisker_platform::pet_profile::PetProfilePatch>> {
+    Ok(None)
+}
+
+#[cfg(windows)]
+fn open_native_sticky_notes(
+    list: &whisker_platform::sticky_notes::StickyNoteList,
+) -> io::Result<Option<whisker_platform::sticky_notes::StickyNoteList>> {
+    whisker_platform_win::sticky_notes_window::show(list)
+}
+
+#[cfg(not(windows))]
+fn open_native_sticky_notes(
+    _list: &whisker_platform::sticky_notes::StickyNoteList,
+) -> io::Result<Option<whisker_platform::sticky_notes::StickyNoteList>> {
     Ok(None)
 }

@@ -10,6 +10,7 @@ fn pick_companion_action(app: &mut App, script: &Script, target: menu::ContextAc
         &st,
         app.world.laser_active(),
         app.world.peek_box_active(),
+        app.world.yarn_visual_state().is_some(),
     )
     .iter()
     .position(|(_, act)| *act == Some(target))
@@ -252,4 +253,76 @@ fn context_menu_feeds_treats_and_care_nudge_wiring_respects_gates() {
         .expect("满冷却且深夜活跃应触发早睡关怀");
     assert_eq!(after_cd.kind, CareNudgeKind::LateNightRest);
     app.reset_care_runtime_state();
+}
+
+#[test]
+fn context_menu_toggles_yarn_ball_and_persists_sticky_notes_with_celebration() {
+    let _guard = SETTINGS_SESSION_TEST_LOCK.lock().unwrap();
+    let dir = std::env::temp_dir().join(format!("voocat-r99-menu-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let dirs = AppDirs { home: dir.clone() };
+    dirs.ensure().unwrap();
+
+    let (mut app, _rx, script) = app_with_window(vec![]);
+    app.dirs = dirs.clone();
+
+    // 1. 右键菜单切换「丢毛线球」：开启与关闭。
+    assert!(app.world.yarn_visual_state().is_none());
+    pick_companion_action(&mut app, &script, menu::ContextAction::ToggleYarnBall);
+    assert!(app.world.yarn_visual_state().is_some());
+    let on_msg = app
+        .world
+        .speech(app.clock.mono())
+        .expect("开启毛线球应展示状态气泡")
+        .to_string();
+    assert!(on_msg.contains("毛线球"), "毛线球文案异常：{on_msg}");
+    pick_companion_action(&mut app, &script, menu::ContextAction::ToggleYarnBall);
+    assert!(app.world.yarn_visual_state().is_none());
+
+    // 2. 右键菜单打开「今日便签…」：新增两条小目标并完成其中一条，校验落盘与单条庆贺气泡。
+    whisker_platform::sticky_notes::set_dialog_opener(Some(Arc::new(|initial| {
+        assert!(initial.items.is_empty());
+        let mut next = initial.clone();
+        next.add("整理发布清单").unwrap();
+        next.add("补齐单元测试").unwrap();
+        next.toggle(0);
+        Ok(Some(next))
+    })));
+    pick_companion_action(&mut app, &script, menu::ContextAction::StickyNotes);
+    whisker_platform::sticky_notes::set_dialog_opener(None);
+
+    let saved_path = dirs.home.join("sticky_notes.json");
+    assert!(saved_path.exists(), "sticky_notes.json 应已落盘");
+    let one_done_msg = app
+        .world
+        .speech(app.clock.mono())
+        .expect("新完成目标应触发猫咪庆贺气泡")
+        .to_string();
+    assert!(
+        one_done_msg.contains("1/2"),
+        "单条完成庆贺文案异常：{one_done_msg}"
+    );
+
+    // 3. 再次打开「今日便签…」：读取已落盘目标并完成最后一条，触发全完成惊喜夸奖。
+    whisker_platform::sticky_notes::set_dialog_opener(Some(Arc::new(|initial| {
+        assert_eq!(initial.items.len(), 2);
+        assert!(initial.items[0].done);
+        let mut next = initial.clone();
+        next.toggle(1);
+        Ok(Some(next))
+    })));
+    pick_companion_action(&mut app, &script, menu::ContextAction::StickyNotes);
+    whisker_platform::sticky_notes::set_dialog_opener(None);
+
+    let all_done_msg = app
+        .world
+        .speech(app.clock.mono())
+        .expect("全部完成应触发惊喜夸奖气泡")
+        .to_string();
+    assert!(
+        all_done_msg.contains("小红花"),
+        "全完成夸奖文案异常：{all_done_msg}"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
 }
