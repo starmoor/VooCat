@@ -1,14 +1,11 @@
 //! 设置面板大模型列表的后台线程异步拉取、序号防串台、供应商切换清理与下拉选择交互。
 
-use std::{
-    sync::{Mutex, atomic::Ordering},
-    thread,
-};
+use std::{sync::atomic::Ordering, thread};
 
 use whisker_platform::settings::{ModelListRequest, model_fetcher};
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::{ClientToScreen, InvalidateRect};
-use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
+use windows::Win32::Graphics::Gdi::ClientToScreen;
+use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use windows::Win32::UI::WindowsAndMessaging::{
     GetDlgItem, PostMessageW, SendMessageW, SetWindowTextW,
 };
@@ -21,67 +18,16 @@ use crate::{
 
 use super::super::controls::{R_MODEL, R_MODEL_PICK};
 use super::super::{
-    ID_LLM_BASE_URL, ID_LLM_KEY, ID_LLM_MODEL, ID_LLM_MODEL_FETCH, ID_LLM_MODEL_HINT,
-    ID_LLM_MODEL_PICK, ID_LLM_PROVIDER, SETTINGS_HWND, WM_MODELS_DONE, resolve_provider,
-    with_active,
+    ID_LLM_BASE_URL, ID_LLM_KEY, ID_LLM_MODEL, ID_LLM_PROVIDER, SETTINGS_HWND, WM_MODELS_DONE,
+    resolve_provider, with_active,
 };
 use super::read_text;
 
-struct ModelFetchResult {
-    session_id: u64,
-    seq: u64,
-    outcome: Result<Vec<String>, String>,
-}
-
-static LATEST_RESULT: Mutex<Option<ModelFetchResult>> = Mutex::new(None);
-
-/// 清空跨线程回传槽，防止上一轮设置面板的迟到结果泄漏或串入新会话。
-pub(in crate::settings_dialog) fn clear_results() {
-    if let Ok(mut guard) = LATEST_RESULT.lock() {
-        *guard = None;
-    }
-}
-
-pub(in crate::settings_dialog) const fn model_cue_for_provider(idx: usize) -> &'static str {
-    match idx {
-        0 => "留空默认 deepseek-flash",
-        1 => "留空默认 glm-5.4",
-        _ => "例如 gpt-4o-mini",
-    }
-}
-
-pub(in crate::settings_dialog) const fn url_cue_for_provider(idx: usize) -> &'static str {
-    if idx == 2 {
-        "https://..."
-    } else {
-        "留空用默认地址"
-    }
-}
-
-unsafe fn set_hint(hwnd: HWND, text: &str) {
-    if let Ok(ctrl) = unsafe { GetDlgItem(Some(hwnd), ID_LLM_MODEL_HINT) } {
-        let wide = to_wide(text);
-        unsafe {
-            let _ = SetWindowTextW(ctrl, PCWSTR(wide.as_ptr()));
-            let _ = InvalidateRect(Some(ctrl), None, true);
-        }
-    }
-}
-
-unsafe fn sync_buttons(hwnd: HWND, loading: bool, has_models: bool) {
-    if let Ok(fetch_btn) = unsafe { GetDlgItem(Some(hwnd), ID_LLM_MODEL_FETCH) } {
-        let label = to_wide(if loading { "获取中…" } else { "获取" });
-        unsafe {
-            let _ = SetWindowTextW(fetch_btn, PCWSTR(label.as_ptr()));
-            let _ = EnableWindow(fetch_btn, !loading);
-        }
-    }
-    if let Ok(pick_btn) = unsafe { GetDlgItem(Some(hwnd), ID_LLM_MODEL_PICK) } {
-        unsafe {
-            let _ = EnableWindow(pick_btn, has_models && !loading);
-        }
-    }
-}
+mod state;
+use state::{LATEST_RESULT, ModelFetchResult, set_hint, sync_buttons};
+pub(in crate::settings_dialog) use state::{
+    clear_results, model_cue_for_provider, url_cue_for_provider,
+};
 
 pub(super) unsafe fn handle_provider_change(hwnd: HWND) {
     let sel = unsafe { GetDlgItem(Some(hwnd), ID_LLM_PROVIDER) }
