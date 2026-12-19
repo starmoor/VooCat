@@ -43,6 +43,8 @@ impl World {
             || self.depart.is_some()
             || self.laser_active()
             || self.peek_box_active()
+            || self.yarn_active()
+            || self.scratch_break_active()
         {
             return None;
         }

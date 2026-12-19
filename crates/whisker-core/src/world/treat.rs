@@ -115,17 +115,28 @@ impl TreatState {
 impl World {
     /// 当前是否正处于小鱼干 / 猫条交互投喂演出中。
     pub fn treat_active(&self) -> bool {
-        self.treat.is_active()
+        self.treat.is_active() && !self.treat_blocked()
     }
 
     /// 导出只读交互投喂状态快照（供控制面与测试查询）。
     pub fn treat_status(&self) -> TreatStatus {
-        self.treat.status()
+        if self.treat_blocked() {
+            TreatStatus {
+                active: false,
+                kind: None,
+                remaining_ms: 0,
+                elapsed_ms: 0,
+                fed_count: self.treat.fed_count,
+            }
+        } else {
+            self.treat.status()
+        }
     }
 
-    /// 当前是否命中投喂安全退出/拒绝门控（开箱、退场、睡眠、密码框、捂眼、被拎起或物理飞行/下落）。
+    /// 当前是否命中投喂安全退出/拒绝门控（全屏、开箱、退场、睡眠、密码框、捂眼、被拎起或物理飞行/下落）。
     pub(super) fn treat_blocked(&self) -> bool {
-        self.onboard.is_some()
+        self.perception.has_fullscreen()
+            || self.onboard.is_some()
             || self.depart.is_some()
             || self.behavior.current == Behavior::Sleep
             || self.perception.password_focus
@@ -151,6 +162,7 @@ impl World {
         if self.yarn_active() {
             self.exit_yarn_safely();
         }
+        self.exit_env_act_safely();
         let duration = TreatState::duration_for(kind);
         self.treat.active = Some(kind);
         self.treat.elapsed_ms = 0;

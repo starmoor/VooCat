@@ -214,6 +214,14 @@ impl World {
         self.env_act.sunbath_intensity = 0.0;
         self.env_act.sun_idle_ms = 0;
         self.env_act.last_tap_at = None;
+        if self
+            .stage_prop
+            .current()
+            .is_some_and(|sp| sp.kind == PropKind::ScratchPost)
+        {
+            self.stage_prop.interrupt();
+        }
+        self.current_rig = None;
     }
 
     /// 记录一次键盘敲击，用于检测高频打字以自动触发猫抓板解压。

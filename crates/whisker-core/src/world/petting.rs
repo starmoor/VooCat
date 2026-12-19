@@ -85,8 +85,8 @@ pub struct PettingStatus {
 pub fn classify_pet_zone(cursor: Point, window: Rect, facing_left: bool) -> PetZone {
     let w = window.w.max(1) as f32;
     let h = window.h.max(1) as f32;
-    let nx = ((cursor.x - window.x) as f32 / w).clamp(0.0, 1.0);
-    let ny = ((cursor.y - window.y) as f32 / h).clamp(0.0, 1.0);
+    let nx = ((i64::from(cursor.x) - i64::from(window.x)) as f32 / w).clamp(0.0, 1.0);
+    let ny = ((i64::from(cursor.y) - i64::from(window.y)) as f32 / h).clamp(0.0, 1.0);
     // 归一化到猫体局部前向坐标：fx=1.0 为头部前端，fx=0.0 为尾部后端。
     let fx = if facing_left { 1.0 - nx } else { nx };
     if fx >= 0.56 && ny < 0.44 {
@@ -173,14 +173,19 @@ impl World {
 
     /// 是否处于禁止连抚呼噜与敏感区打断的静默/关键状态。
     fn petting_suppressed(&self) -> bool {
-        self.onboard.is_some()
+        self.perception.has_fullscreen()
+            || self.onboard.is_some()
             || self.depart.is_some()
             || self.cover.is_active()
             || self.perception.password_focus
             || self.do_not_disturb
             || self.behavior.current == Behavior::Sleep
             || self.behavior.is_physical()
+            || self.laser_active()
             || self.peek_box_active()
+            || self.treat_active()
+            || self.yarn_active()
+            || self.scratch_break_active()
     }
 
     /// 在 `Event::Cursor` 到达时更新猫体分区与累计抚摸移动行程。
@@ -192,8 +197,8 @@ impl World {
         let zone = classify_pet_zone(pos, self.rect(), self.behavior.facing_left);
         let scale = safe_scale(self.scale);
         let moved_px = self.petting.last_cursor.map_or(0.0, |prev| {
-            let dx = (pos.x - prev.x) as f32 / scale;
-            let dy = (pos.y - prev.y) as f32 / scale;
+            let dx = (i64::from(pos.x) - i64::from(prev.x)) as f32 / scale;
+            let dy = (i64::from(pos.y) - i64::from(prev.y)) as f32 / scale;
             dx.hypot(dy)
         });
         let now = self.last_mono.unwrap_or(self.last_tick);
