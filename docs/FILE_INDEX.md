@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 220 | 43308 | `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 249 | 52623 | `lib.rs` |
+| `voocat` | `crates/voocat/src/` | 223 | 43336 | `main.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 250 | 52637 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 17 | 3060 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 55 | 10270 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 17 | 2887 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 108 | 19049 | `lib.rs` |
-| `whisker-render` | `crates/whisker-render/src/` | 78 | 14843 | `lib.rs` |
+| `whisker-render` | `crates/whisker-render/src/` | 80 | 14853 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 16 | 3511 | `main.rs` |
-| **合计** | - | **760** | **149551** | - |
+| **合计** | - | **766** | **149603** | - |
 
 ## 源码索引
 
-### voocat（220 个文件，43308 行）
+### voocat（223 个文件，43336 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -53,7 +53,8 @@
 | `commands/doctor/tests.rs` | 排障快照脱敏与环境变量隔离单元测试。 | 240 |
 | `commands/instance.rs` | `voocat instance list\|start\|stop`：列出已知与运行中的实例、拉起新猫或停止指定实例。 | 96 |
 | `commands/llm.rs` | llm：探活与看配置。chat：跟猫说一句话，回答出现在猫的气泡与日志里。 | 92 |
-| `commands/mod_switch.rs` | mod 的停用、启用与卸载：在 mods 目录里放或拿走记号文件，或安全移除外部 mod 目录，再让运行中的实例重载。 | 327 |
+| `commands/mod_switch.rs` | mod 的停用、启用与卸载：在 mods 目录里放或拿走记号文件，或安全移除外部 mod 目录，再让运行中的实例重载。 | 114 |
+| `commands/mod_switch/tests.rs` | `commands::mod_switch` 单元测试：校验 id 防护、内置 mod 拒卸、符号链接防护与状态记录清理。 | 214 |
 | `commands/mods.rs` | mod 命令：列出与重载运行中实例的 mod；不起实例也能检查一个 mod 目录，给 mod 作者用。 | 217 |
 | `commands/mods/format.rs` | `voocat mod list/check` 的人类可读输出格式化函数。 | 131 |
 | `commands/mods/templates.rs` | `voocat mod init` 脚手架模板：支持 v1 `lua` 与 v2 零 Lua 的 `pools` / `sprites` 模板。 | 228 |
@@ -70,7 +71,8 @@
 | `commands/reminder/format.rs` | 手动定时提醒 CLI 的输出格式化（JSON / 人类可读列表）与实例重读通知状态辅助。 | 177 |
 | `commands/reminder/schedule.rs` | reminder 三模式调度参数解析：支持周期（Interval）、每天定点（Daily）与单次定点（Once）。 | 196 |
 | `commands/reminder/tests.rs` | reminder 子命令单元测试：通知结果文案、参数校验与三模式增删查回环。 | 263 |
-| `commands/render.rs` | render：headless 把猫画成 PNG。不建窗口，SSH 会话里也能验渲染结果。 | 325 |
+| `commands/render.rs` | render：headless 把猫画成 PNG。不建窗口，SSH 会话里也能验渲染结果。 | 193 |
+| `commands/render/args.rs` | `voocat render` 命令行参数解析与校验：遮挡矩形、帧数、气泡档位、品种、体格与范围数值。 | 151 |
 | `commands/render/poses.rs` | `voocat render --pose` 的命名姿态表与多帧条带时长约定，核心动作直接复用 `whisker_core::behavior::sample_preview_pose`。 | 293 |
 | `commands/render/poses/presets.rs` | `voocat render --pose` 的静态与手工编排预设姿态表（含基础表情、惊吓、落地与疾冲姿态）。 | 198 |
 | `commands/render/poses/tests.rs` | `voocat render --pose` 命名姿态表单元测试：核心采样器对齐与表情通道符号校验。 | 109 |
@@ -151,7 +153,8 @@
 | `runtime/driver/brain_io.rs` | 运行时大模型回包处理、快捷聊天门控与失败恢复。 | 254 |
 | `runtime/driver/brain_io/quick_chat.rs` | 桌面内联快捷聊天栏门控与轮询，以及大模型调用失败时的回应与控频处理。 | 149 |
 | `runtime/driver/brain_io/tool_tests.rs` | 大模型仅工具回复、常驻确认气泡与记忆分级工具单元测试。 | 217 |
-| `runtime/driver/brain_io/tool_tests/reminders.rs` | 大模型定时提醒工具（set_reminder / list_reminders / cancel_reminder）参数校验与落盘单测。 | 325 |
+| `runtime/driver/brain_io/tool_tests/reminders.rs` | 大模型定时提醒工具（set_reminder / list_reminders / cancel_reminder）参数校验与落盘单测。 | 174 |
+| `runtime/driver/brain_io/tool_tests/reminders/list_cancel.rs` | 定时提醒列表查询、过滤、截断上限与异步取消工具单测。 | 159 |
 | `runtime/driver/brain_io/tools.rs` | 大模型与 mod 共用的内置工具分派、工具兜底话术与后台线程收尾（提醒类工具见 `reminders` 子模块）。 | 257 |
 | `runtime/driver/brain_io/tools/reminders.rs` | 大模型定时提醒工具（set_reminder / list_reminders / cancel_reminder）与绝对时间点解析。 | 278 |
 | `runtime/driver/brain_io_tests.rs` | 运行时大模型回包处理、快捷聊天门控与日志脱敏单元测试。 | 146 |
@@ -246,7 +249,7 @@
 | `usage_summary/format.rs` | 每日使用回顾小结的文案生成、终端格式化与脱敏 LLM 事实摘要拼装。 | 129 |
 | `usage_summary/tests.rs` | 每日使用回顾小结与隐私脱敏单元测试。 | 158 |
 
-### whisker-core（249 个文件，52623 行）
+### whisker-core（250 个文件，52637 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -322,7 +325,8 @@
 | `behavior/physical.rs` | 行为层的物理强制态（被拎起 `Held`、下落 `Drop`、跳跃 `Jump`）入口、支撑辅助与捂眼期间物理步进。 | 286 |
 | `behavior/physical/pounce.rs` | 行为层 `Pounce` 扑跃的三阶段物理步进（蓄力扭屁股、腾空前扑、落地压扁缓冲）。 | 239 |
 | `behavior/poses.rs` | 行为状态机除发呆（`Idle`）外各行为的帧姿态合成与预览采样入口。 | 279 |
-| `behavior/poses/actions.rs` | 高频复合行为的帧姿态合成辅助（扑跃、伸懒腰、舔毛、打哈欠、踩奶与下跳视差测距）。 | 325 |
+| `behavior/poses/actions.rs` | 高频复合行为的帧姿态合成辅助（扑跃、伸懒腰、踩奶，理毛/哈欠/下跳视差见 `care`）。 | 209 |
+| `behavior/poses/actions/care.rs` | 舔毛、打哈欠与高处下跳视差测距的帧姿态合成辅助。 | 130 |
 | `behavior/poses/physical.rs` | 拖拽拎起（`Held`）与松手下落/着陆缓冲（`Drop`）物理姿态合成。 | 91 |
 | `behavior/poses/tests.rs` | 行为主动作姿态与第二变体、下跳视差、下落平衡及预览采样单元测试。 | 211 |
 | `behavior/select.rs` | 行为层的同帧仲裁、待办请求消费、睡眠计划编排与加权自主调度。 | 223 |
@@ -727,7 +731,7 @@
 | `window/sensors.rs` | 宠物窗口全局输入钩子、前台窗口监听与会话通知的线程本地生命周期管理。 | 74 |
 | `window/surface.rs` | 宠物窗口的 Win32 窗口类注册、DIB 位图创建与 `Surface` trait 实现。 | 115 |
 
-### whisker-render（78 个文件，14843 行）
+### whisker-render（80 个文件，14853 行）
 
 > 路径前缀：`crates/whisker-render/src/`
 
@@ -741,7 +745,8 @@
 | `canvas.rs` | Canvas：tiny-skia 的薄封装。统一线型、路径构造与裁剪，画法代码只管形状与颜色。 | 266 |
 | `canvas/blit.rs` | 画布像素级覆写（覆盖率遮罩）与预乘位图贴图辅助方法。 | 101 |
 | `canvas/geom.rs` | 常用矢量路径构造（椭圆、圆角矩形、圆角三角形）与支点几何变换。 | 77 |
-| `canvas/shadow.rs` | 窗后遮挡与阴影渲染：处理像素矩形清零、淡暗剪影与「深体浅边」双层高对比轮廓。 | 328 |
+| `canvas/shadow.rs` | 窗后遮挡与阴影渲染：处理像素矩形清零、淡暗剪影与「深体浅边」双层高对比轮廓。 | 258 |
+| `canvas/shadow/tests.rs` | 窗后阴影样式、DPI 缩放外描边宽度与暗色剪影不变性单元测试。 | 71 |
 | `canvas/tests.rs` | 矢量画布缩放、裁剪与路径描边的单元测试。 | 173 |
 | `canvas/tests/shadow.rs` | 像素遮罩压暗与 `ShadowStyle::NeutralHalo`（1x/2x DPI 及端到端场景）的单元测试。 | 236 |
 | `cat.rs` | 默认猫的程序化骨骼画法。坐标是 192×192 的逻辑画布，猫朝右，朝左时整体镜像。 | 273 |
@@ -783,8 +788,9 @@
 | `scene/bubble.rs` | 整窗合成中的气泡排版、字号自适应、顶边定位与画布贴片辅助函数。 | 107 |
 | `scene/tests.rs` | 整窗合成与遮挡阴影的单元测试。 | 280 |
 | `scene/tests/bubble.rs` | 整窗场景下三档气泡与确认/延后双按钮命中区的单元测试。 | 157 |
-| `sprite_pack.rs` | PNG 序列帧形象包渲染：按行为键映射横向条带，支持帧率驱动相位、DPI 最近邻放大、脚底贴地对齐、水平镜像与安全预乘合成。 | 327 |
+| `sprite_pack.rs` | PNG 序列帧形象包渲染：按行为键映射横向条带，支持帧率驱动相位、DPI 最近邻放大、脚底贴地对齐、水平镜像与安全预乘合成。 | 244 |
 | `sprite_pack/blit.rs` | 序列帧条带的最近邻缩放、水平镜像、脚底基线对齐与预乘 alpha 合成。 | 94 |
+| `sprite_pack/pack.rs` | 按行为键索引的序列帧形象包容器及其相位查询、合成入口。 | 92 |
 | `sprite_pack/png.rs` | 序列帧形象包 PNG 文件头预检与像素尺寸、内存边界校验。 | 52 |
 | `sprite_pack/tests.rs` | PNG 序列帧形象包的单元测试（切片、镜像、缩放基线与场景回退）。 | 297 |
 | `sprite_pack/tests/png_bounds.rs` | PNG 序列帧 IHDR 预检、非有限相位与极端尺寸边界回归测试。 | 227 |
