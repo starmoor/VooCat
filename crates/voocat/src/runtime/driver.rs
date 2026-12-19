@@ -1,5 +1,5 @@
 //! 驱动：窗口事件翻成内核事件，内核效果交给平台执行。运行时的“手脚”。
-//! 子模块导航：大模型回包 `brain_io`、控制通道与卡顿恢复 `control_io`、调试面板 `debug`、弹窗与菜单 `dialogs`、效果执行 `effects`、显示器与档案 `layout`、开箱输入窗 `onboard`、提醒队列 `reminders`、设置与大模型热重载 `settings`。
+//! 子模块导航：伴随环境音循环驱动 `ambient_audio`、大模型回包 `brain_io`、控制通道与卡顿恢复 `control_io`、调试面板 `debug`、弹窗与菜单 `dialogs`、效果执行 `effects`、显示器与档案 `layout`、开箱输入窗 `onboard`、提醒队列 `reminders`、设置与大模型热重载 `settings`。
 
 use std::io;
 
@@ -21,6 +21,9 @@ use whisker_platform::{
 
 use super::{App, brain, control, render_rig, render_rig_scene};
 
+mod ambient_audio;
+#[cfg(test)]
+pub(in crate::runtime) use ambient_audio::AmbientAudioController;
 mod brain_io;
 mod control_io;
 mod debug;
@@ -56,6 +59,7 @@ const POKE_ANNOYED_COUNT: usize = 3;
 impl App {
     /// 把窗口事件翻成内核事件。拖动中窗口跟上之前会攒下好几条光标消息，只取最后一条。
     pub(super) fn collect_ui(&mut self) -> Vec<Event> {
+        self.sync_ambient_audio();
         let mut events = Vec::new();
         let Some(surface) = self.surface.as_mut() else {
             return events;
@@ -132,13 +136,19 @@ impl App {
                         events.push(Event::MenuRequest);
                     }
                 }
-                UiEvent::Close => events.push(Event::RequestQuit {
-                    reason: "窗口被关闭".into(),
-                    now: self.clock.mono(),
-                }),
-                UiEvent::Shutdown => events.push(Event::Quit {
-                    reason: "系统关机或注销".into(),
-                }),
+                UiEvent::Close => {
+                    self.stop_ambient_audio();
+                    events.push(Event::RequestQuit {
+                        reason: "窗口被关闭".into(),
+                        now: self.clock.mono(),
+                    });
+                }
+                UiEvent::Shutdown => {
+                    self.stop_ambient_audio();
+                    events.push(Event::Quit {
+                        reason: "系统关机或注销".into(),
+                    });
+                }
                 UiEvent::Mouse { kind, x, y } => events.push(Event::Mouse {
                     pos: Point::new(x, y),
                     kind,

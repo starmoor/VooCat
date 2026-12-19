@@ -5,7 +5,7 @@ use std::f32::consts::{PI, TAU};
 use super::{SAMPLE_RATE, dsp::Rng};
 
 /// 伴随白噪音 / 环境音类型（零外部音频文件）。
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum AmbientSoundKind {
     #[default]
     Off,

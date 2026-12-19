@@ -37,6 +37,8 @@ pub(super) enum ContextAction {
     ToggleYarnBall,
     ToggleSunbath,
     ToggleScratch,
+    ToggleNest,
+    TriggerPawprints,
     CycleWeather,
     CycleAmbientSound,
     FeedFish,
@@ -62,6 +64,7 @@ pub(super) struct CompanionMenuState {
     pub(super) yarn_active: bool,
     pub(super) sunbath_active: bool,
     pub(super) scratch_active: bool,
+    pub(super) nest_placed: bool,
     pub(super) weather: WeatherKind,
 }
 
@@ -74,6 +77,7 @@ impl CompanionMenuState {
             yarn_active: world.yarn_visual_state().is_some(),
             sunbath_active: env.sunbath_active,
             scratch_active: env.scratch_active,
+            nest_placed: world.nest_status().placed,
             weather: world.weather_kind(),
         }
     }
@@ -212,6 +216,8 @@ impl App {
             | ContextAction::ToggleYarnBall
             | ContextAction::ToggleSunbath
             | ContextAction::ToggleScratch
+            | ContextAction::ToggleNest
+            | ContextAction::TriggerPawprints
             | ContextAction::CycleWeather
             | ContextAction::CycleAmbientSound
             | ContextAction::FeedFish
@@ -222,6 +228,7 @@ impl App {
             ContextAction::ToggleDnd => {
                 let _ = self.refresh_windows_for_menu(now);
                 self.mutate_setting(|s| s.do_not_disturb = !s.do_not_disturb);
+                self.sync_ambient_audio();
                 let msg = if self.settings.do_not_disturb {
                     if self.world.behavior() == Behavior::Drop {
                         "免打扰已开，正落回地面后固定".to_string()
