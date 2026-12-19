@@ -314,4 +314,13 @@ pub(super) const CASES: &[SnapshotCase] = &[
         name: "pawprints",
         render_args: &["--prop", "pawprints", "--t", "0.45"],
     },
+    // Batch 59 / R103：ID-57 桌面暖绒猫窝（猫蜷睡包裹态与空窝等待态）
+    SnapshotCase {
+        name: "cozy-nest",
+        render_args: &["--prop", "cozy-nest", "--t", "0.35"],
+    },
+    SnapshotCase {
+        name: "cozy-nest-empty",
+        render_args: &["--prop", "cozy-nest-empty", "--t", "0.0"],
+    },
 ];

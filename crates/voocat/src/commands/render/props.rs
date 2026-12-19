@@ -6,10 +6,10 @@ use whisker_core::pose::Pose;
 use whisker_render::{
     canvas::Canvas,
     cat::{
-        AmbientFxStyle, AmbientKind, LaserDotStyle, Look, PawprintsStyle, PounceDustStyle,
-        ScratchSparksStyle, SunbathGlowStyle, WeatherFxKind, WeatherFxStyle, draw_ambient_fx,
-        draw_laser_dot, draw_pawprints, draw_pounce_dust, draw_scratch_sparks, draw_sunbath_glow,
-        draw_weather_fx,
+        AmbientFxStyle, AmbientKind, CozyNestStyle, LaserDotStyle, Look, PawprintsStyle,
+        PounceDustStyle, ScratchSparksStyle, SunbathGlowStyle, WeatherFxKind, WeatherFxStyle,
+        draw_ambient_fx, draw_cozy_nest_back, draw_cozy_nest_front, draw_laser_dot, draw_pawprints,
+        draw_pounce_dust, draw_scratch_sparks, draw_sunbath_glow, draw_weather_fx,
     },
     frame::Frame,
     props::{self, Package, Tag},
@@ -48,6 +48,8 @@ const PROPS: &[&str] = &[
     "sunbath-glow",
     "scratch-sparks",
     "pawprints",
+    "cozy-nest",
+    "cozy-nest-empty",
 ];
 
 /// 把一个道具在一段动作里的样子并排画出来，用来在 Mac 上看效果。
@@ -58,6 +60,9 @@ pub(super) fn render_prop(opts: &Opts, prop: &str, scale: f32) -> io::Result<Fra
     }
     if prop == "social-cuddle" {
         return render_social_cuddle(opts, scale);
+    }
+    if prop == "cozy-nest" {
+        return render_cozy_nest_scene(opts, scale);
     }
     let times: Vec<f32> = match opts.get("t") {
         Some(t) => vec![parse_unit(t, "--t")?],
@@ -174,6 +179,11 @@ pub(super) fn render_prop(opts: &Opts, prop: &str, scale: f32) -> io::Result<Fra
             "pawprints" => {
                 draw_pawprints(&mut cv, PawprintsStyle::new(*t), (ox, 0.0));
             }
+            "cozy-nest-empty" => {
+                let style = CozyNestStyle::new().with_occupied(false);
+                draw_cozy_nest_back(&mut cv, style, (ox, 0.0));
+                draw_cozy_nest_front(&mut cv, style, (ox, 0.0));
+            }
             other => {
                 return Err(bad_input(format!(
                     "未知道具 {other}，可用：{}",
@@ -280,6 +290,56 @@ fn render_social_cuddle(opts: &Opts, scale: f32) -> io::Result<Frame> {
         Some(scene::AmbientOverlay {
             style: ambient_style,
         }),
+    )?;
+    Ok(sc.frame)
+}
+
+/// 渲染暖绒猫窝整窗预览（192×288）：后壁在猫身后、前缘软垫与小鱼骨织唛包裹蜷睡小猫底部。
+fn render_cozy_nest_scene(opts: &Opts, scale: f32) -> io::Result<Frame> {
+    use whisker_core::{
+        pose::{BodyMode, Collar, Emotion},
+        rig::RigPose,
+    };
+    let phase = match opts.get("t") {
+        Some(t) => parse_unit(t, "--t")?,
+        None => 0.35,
+    };
+    let look = parse_breed_look(opts)?;
+    let pose = Pose {
+        mode: BodyMode::Lie,
+        emotion: Emotion::Happy,
+        eye_open: 0.12,
+        head_dx: -10.0,
+        head_dy: 2.5,
+        head_tilt: -5.0,
+        ear_l: -5.0,
+        ear_r: -4.0,
+        tail_lift: -5.0,
+        tail_wag: 10.0,
+        collar: Collar::FishTag,
+        ..Pose::default()
+    };
+    let rig = RigPose::from_pose(&pose);
+    let nest = CozyNestStyle::new().with_occupied(true).with_breath(phase);
+    let activity = scene::ExtendedActivityOverlay {
+        cozy_nest: Some(scene::CozyNestOverlay { style: nest }),
+        ..scene::ExtendedActivityOverlay::default()
+    };
+    let sc = scene::render_rig_with_extended_overlays(
+        &rig,
+        &look,
+        None,
+        None,
+        None,
+        scale,
+        &[],
+        scene::ShadowStyle::Dark,
+        None,
+        None,
+        None,
+        None,
+        None,
+        Some(activity),
     )?;
     Ok(sc.frame)
 }
