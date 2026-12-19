@@ -39,6 +39,7 @@ pub(super) enum ContextAction {
     ToggleSunbath,
     ToggleScratch,
     ToggleNest,
+    ResetProps,
     TriggerPawprints,
     CycleWeather,
     CycleAccessory,
@@ -240,6 +241,7 @@ impl App {
             | ContextAction::ToggleSunbath
             | ContextAction::ToggleScratch
             | ContextAction::ToggleNest
+            | ContextAction::ResetProps
             | ContextAction::TriggerPawprints
             | ContextAction::CycleWeather
             | ContextAction::CycleAccessory
