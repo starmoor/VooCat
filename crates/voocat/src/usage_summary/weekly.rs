@@ -1,9 +1,26 @@
 //! 陪伴周报 / 猫咪小日记脱敏汇总（ID-60）：基于近 7 天类目专注记录与真实互动里程碑生成温暖猫味周报，绝不输出任何原始窗口标题、应用名或路径。
 
 use serde::Serialize;
-use whisker_core::{perceive::FocusSpan, world::MilestoneSnapshot};
+use whisker_core::{
+    perceive::FocusSpan,
+    time::{LocalDay, UnixMs, local_parts},
+    world::MilestoneSnapshot,
+};
 
-use super::{CategoryShare, summarize_with_label};
+use super::{CategoryShare, MS_PER_DAY, MS_PER_MINUTE, summarize_with_label};
+
+/// 近 7 天脱敏专注活跃微条（仅含聚合分钟与活跃天数，零标题/应用名/路径）。
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct FocusWeekBar {
+    /// 从窗口最早一天到 `end_day` 的每日聚合分钟数（长度为 7）。
+    pub daily_minutes: [u64; 7],
+    /// 至少有 1 分钟专注记录的天数（0..=7）。
+    pub active_days: u8,
+    /// 窗口内总专注分钟数。
+    pub total_minutes: u64,
+    /// 紧凑可读的等宽微条文案（如 `一·二·三▂四▄五▆六█日▂（5天/170分）`）。
+    pub bar_text: String,
+}
 
 /// 脱敏后的 7 天陪伴周报结构体（仅含聚合类目时长与互动里程碑，零标题/应用名/路径）。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -17,21 +34,120 @@ pub struct WeeklyRecap {
     pub categories: Vec<CategoryShare>,
     /// 本周最亮眼的一次互动里程碑描述（若有）。
     pub highlight: Option<String>,
+    /// 7 天专注活跃微条（纯聚合数据，零敏感信息）。
+    pub focus_week_bar: String,
     /// 温暖陪伴结语。
     pub closing: String,
     /// 可直接用于气泡展示的精简周报摘要。
     pub summary: String,
 }
 
-/// 汇总最近 7 天脱敏焦点记录与运行期互动里程碑，产出陪伴周报结构。
+const WEEKDAY_LABELS: [&str; 7] = ["一", "二", "三", "四", "五", "六", "日"];
+const BAR_BLOCKS: [char; 5] = ['·', '▂', '▄', '▆', '█'];
+
+/// 构建以 `end_day` 结尾的 7 天脱敏专注活跃微条（支持跨天 span 精确拆分）。
+pub fn build_focus_week_bar(
+    spans: &[FocusSpan],
+    end_day: LocalDay,
+    offset_secs: i32,
+) -> FocusWeekBar {
+    let end_epoch = end_day.epoch_days();
+    let start_epoch = end_epoch - 6;
+    let mut daily_ms = [0u64; 7];
+
+    for span in spans {
+        let mut cursor = span.start.0;
+        let end = span.end.0;
+        if end <= cursor {
+            continue;
+        }
+        while cursor < end {
+            let (day, tod) = local_parts(UnixMs(cursor), offset_secs);
+            let tod_ms = u64::from(tod.0) * 1000 + (cursor % 1000);
+            let left_in_day = MS_PER_DAY.saturating_sub(tod_ms).max(1);
+            let chunk = (end - cursor).min(left_in_day);
+            let epoch = day.epoch_days();
+            if (start_epoch..=end_epoch).contains(&epoch) {
+                let idx = (epoch - start_epoch) as usize;
+                daily_ms[idx] = daily_ms[idx].saturating_add(chunk);
+            }
+            cursor = cursor.saturating_add(chunk);
+        }
+    }
+
+    let mut daily_minutes = [0u64; 7];
+    let mut active_days = 0u8;
+    let mut total_minutes = 0u64;
+    let mut max_minutes = 0u64;
+    for i in 0..7 {
+        let mins = daily_ms[i] / MS_PER_MINUTE;
+        daily_minutes[i] = mins;
+        if mins > 0 {
+            active_days += 1;
+            total_minutes = total_minutes.saturating_add(mins);
+            max_minutes = max_minutes.max(mins);
+        }
+    }
+
+    let bar_text = if total_minutes == 0 {
+        "本周专注：暂无记录，慢慢来".to_string()
+    } else {
+        let end_wd = i64::from(end_day.weekday()) - 1;
+        let mut parts = String::new();
+        for (i, &mins) in daily_minutes.iter().enumerate() {
+            let wd_idx = (end_wd - (6 - i as i64)).rem_euclid(7) as usize;
+            let ch = bar_char(mins, max_minutes);
+            parts.push_str(WEEKDAY_LABELS[wd_idx]);
+            parts.push(ch);
+        }
+        format!("{parts}（{active_days}天/{total_minutes}分）")
+    };
+
+    FocusWeekBar {
+        daily_minutes,
+        active_days,
+        total_minutes,
+        bar_text,
+    }
+}
+
+fn bar_char(minutes: u64, max_minutes: u64) -> char {
+    if minutes == 0 || max_minutes == 0 {
+        return BAR_BLOCKS[0];
+    }
+    let level = (u128::from(minutes) * 4)
+        .div_ceil(u128::from(max_minutes))
+        .clamp(1, 4) as usize;
+    BAR_BLOCKS[level]
+}
+
+/// 汇总最近 7 天脱敏焦点记录与运行期互动里程碑，产出陪伴周报结构（自动推导窗口末日）。
 pub fn summarize_week(
     days_label: String,
     spans: &[FocusSpan],
     milestones: MilestoneSnapshot,
     offset_secs: i32,
 ) -> WeeklyRecap {
+    let end_day = spans
+        .iter()
+        .filter(|s| s.end.0 > s.start.0)
+        .map(|s| local_parts(UnixMs(s.end.0.saturating_sub(1)), offset_secs).0)
+        .max()
+        .unwrap_or(LocalDay(20_261_220));
+    summarize_week_at(days_label, spans, milestones, end_day, offset_secs)
+}
+
+/// 按显式窗口末日 `end_day` 汇总最近 7 天脱敏焦点记录与互动里程碑，产出含专注活跃微条的周报。
+pub fn summarize_week_at(
+    days_label: String,
+    spans: &[FocusSpan],
+    milestones: MilestoneSnapshot,
+    end_day: LocalDay,
+    offset_secs: i32,
+) -> WeeklyRecap {
     let base = summarize_with_label(days_label.clone(), spans, offset_secs);
     let highlight = pick_milestone_highlight(milestones);
+    let focus_bar = build_focus_week_bar(spans, end_day, offset_secs);
     let closing = pick_closing(base.total_minutes, base.work_minutes, highlight.is_some());
 
     let mut recap = WeeklyRecap {
@@ -43,6 +159,7 @@ pub fn summarize_week(
         leisure_minutes: base.leisure_minutes,
         categories: base.categories,
         highlight,
+        focus_week_bar: focus_bar.bar_text,
         closing,
         summary: String::new(),
     };
@@ -73,8 +190,13 @@ pub fn format_weekly_recap(recap: &WeeklyRecap) -> String {
         Some(hl) => format!("，还{hl}"),
         None => String::new(),
     };
+    let bar_part = if recap.focus_week_bar.is_empty() {
+        String::new()
+    } else {
+        format!(" {}", recap.focus_week_bar)
+    };
     format!(
-        "{}相伴{total}{top_part}{hl_part}。{}",
+        "{}相伴{total}{top_part}{hl_part}{bar_part}。{}",
         recap.days_label, recap.closing
     )
 }

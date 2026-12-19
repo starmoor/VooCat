@@ -14,7 +14,7 @@ use whisker_core::{
 mod format;
 mod weekly;
 pub use format::{format_recap_text, llm_fact_brief};
-pub use weekly::{WeeklyRecap, format_weekly_recap, summarize_week};
+pub use weekly::{WeeklyRecap, build_focus_week_bar, format_weekly_recap, summarize_week};
 
 const MS_PER_MINUTE: u64 = 60_000;
 const MS_PER_HOUR: u64 = 60 * MS_PER_MINUTE;

@@ -241,6 +241,7 @@ impl App {
         let (stage, note) =
             whisker_platform::pet_profile::intimacy_milestone(companion_days, needs.happiness);
         let today_summary = self.today_review_headline(now);
+        let focus_week_bar = self.recent_focus_week_bar(now);
         let memories = self.current_memory_notes();
         let has_today_focus =
             !today_summary.contains("打了个盹") && !today_summary.contains("还没翻到使用记录");
@@ -273,6 +274,7 @@ impl App {
             intimacy_note: note.to_string(),
             today_summary,
             pedometer_summary,
+            focus_week_bar,
             badges,
             personality_clinginess: self.settings.personality_clinginess,
             personality_tsundere: self.settings.personality_tsundere,
@@ -347,6 +349,33 @@ impl App {
                 self.world.say(msg, after, 3600);
             }
         }
+    }
+
+    /// 汇总最近 7 天脱敏焦点记录并生成专注活跃微条（零窗口标题/应用名/路径）。
+    fn recent_focus_week_bar(&mut self, now: whisker_core::time::MonoMs) -> String {
+        let offset = self.local_offset(now);
+        let (today, _) = whisker_core::time::local_parts(self.clock.unix(), offset);
+        let mut spans = Vec::new();
+        let opened_log = if self.usage_log.is_none() {
+            let dir = self.dirs.shared_dir().join("usage");
+            if dir.exists() {
+                crate::usage_log::UsageLog::open(dir).ok()
+            } else {
+                None
+            }
+        } else {
+            None
+        };
+        let log_ref = self.usage_log.as_ref().or(opened_log.as_ref());
+        if let Some(log) = log_ref {
+            for delta in 0..7u32 {
+                let day = whisker_core::time::LocalDay(today.0.saturating_sub(delta));
+                if let Ok((day_spans, _)) = log.read(day) {
+                    spans.extend(day_spans);
+                }
+            }
+        }
+        crate::usage_summary::build_focus_week_bar(&spans, today, offset).bar_text
     }
 
     fn current_memory_notes(&self) -> Vec<String> {
