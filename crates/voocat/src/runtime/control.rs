@@ -1,7 +1,7 @@
 //! 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。
 //! 请求形如 `{"cmd":"status"}`，回复一律带 `ok`，失败时带 `error`。
 //! `sim-` 开头的命令是测试用的注入入口，往后的事件回放测试也从这里进。
-//! 子模块导航：命令解析 `parse`、指令派发 `handle`、截屏与抓帧 `capture`、地形快照导出 `terrain`、激光逗猫控制 `laser`、纸箱躲猫猫控制 `peek_box`、零食投喂控制 `treat`、毛线球互动控制 `yarn`、微天气控制 `weather`、环境互动控制 `env_act`、桌面猫窝与肉垫印控制 `nest_pawprints`、多猫小剧场控制 `peer_skit`、番茄钟控制 `pomodoro`、测试注入与开箱模拟 `sim`。
+//! 子模块导航：命令解析 `parse`、指令派发 `handle`、截屏与抓帧 `capture`、地形快照导出 `terrain`、激光逗猫控制 `laser`、纸箱躲猫猫控制 `peek_box`、零食投喂控制 `treat`、毛线球互动控制 `yarn`、微天气控制 `weather`、环境互动控制 `env_act`、桌面猫窝与肉垫印控制 `nest_pawprints`、多猫小剧场控制 `peer_skit`、快捷倒计时与计步器控制 `timer_pedometer`、番茄钟控制 `pomodoro`、测试注入与开箱模拟 `sim`。
 
 use std::path::PathBuf;
 
@@ -29,6 +29,7 @@ mod sim;
 mod terrain;
 #[cfg(test)]
 mod tests;
+mod timer_pedometer;
 mod treat;
 mod weather;
 mod yarn;
@@ -195,6 +196,10 @@ pub(super) enum Control {
     SimPawprints,
     /// 多猫同屏互动小剧场控制与状态查询。
     SimSkit(peer_skit::SkitAction),
+    /// 快捷喝水/歇眼倒计时控制与状态查询。
+    SimTimer(timer_pedometer::TimerAction),
+    /// 每日猫步计步器与窗顶跳跃里程碑查询。
+    SimPedometer,
 }
 
 pub(super) fn error(message: &str) -> Value {

@@ -54,6 +54,8 @@ fn every_control_cmd_arm_round_trips_through_parse() {
         ("sim-nest", r#"{"cmd":"sim-nest","action":"status"}"#),
         ("sim-pawprints", r#"{"cmd":"sim-pawprints"}"#),
         ("sim-skit", r#"{"cmd":"sim-skit","action":"status"}"#),
+        ("sim-timer", r#"{"cmd":"sim-timer","action":"status"}"#),
+        ("sim-pedometer", r#"{"cmd":"sim-pedometer"}"#),
     ];
 
     let src = include_str!("../parse.rs");

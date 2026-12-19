@@ -2,7 +2,7 @@
 //! 管窗口不跑出工作区、透明处点击穿透、拖动、呼吸眨眼与看向光标；
 //! R2 起还养着一个感知状态机，把传感器事件攒成“现在是什么情况”；
 //! R3 起由 `Observe` 推进数值与心思，并由 `Observe`/`Tick` 共享的单调水位入口推进动作与微动作层。
-//! 子模块导航：构造与事件入口 `ctor`、事件分发 `events`、只读查询与存档发言接口 `query`、调试覆写与诊断 `debug`、运行时表情混合 `expression`、辅助步进与裁剪 `helpers`、激光红点逗猫 `laser`、钻纸箱躲猫猫 `peek_box`、零食交互投喂 `treat`、可拨动毛线球 `yarn_ball`、摸头呼噜与敏感区 `petting`、微天气状态机 `weather`、晒太阳与猫抓板解压 `sunbath_scratch`、踩踩肉垫印 `pawprints`、桌面猫窝小基地 `nest`、多猫同屏小剧场 `peer_skit`、运行期里程碑快照 `milestones`、氛围情绪粒子推导 `ambient_mood`、纪念日与久坐深夜关怀 `care_nudge`、番茄钟陪伴模式 `pomodoro`、帧率与姿态合成 `pose`、窗口地形与布局复位 `terrain`、窗顶支撑跟踪与失撑恢复 `support`、单拍推进 `tick`。
+//! 子模块导航：构造与事件入口 `ctor`、事件分发 `events`、只读查询与存档发言接口 `query`、调试覆写与诊断 `debug`、运行时表情混合 `expression`、辅助步进与裁剪 `helpers`、激光红点逗猫 `laser`、钻纸箱躲猫猫 `peek_box`、零食交互投喂 `treat`、可拨动毛线球 `yarn_ball`、摸头呼噜与敏感区 `petting`、微天气状态机 `weather`、晒太阳与猫抓板解压 `sunbath_scratch`、踩踩肉垫印 `pawprints`、桌面猫窝小基地 `nest`、多猫同屏小剧场 `peer_skit`、每日猫步计步器 `pedometer`、快捷倒计时 `quick_timer`、运行期里程碑快照 `milestones`、氛围情绪粒子推导 `ambient_mood`、纪念日与久坐深夜关怀 `care_nudge`、番茄钟陪伴模式 `pomodoro`、帧率与姿态合成 `pose`、窗口地形与布局复位 `terrain`、窗顶支撑跟踪与失撑恢复 `support`、单拍推进 `tick`。
 
 use crate::{
     anim::Anim,
@@ -40,12 +40,14 @@ mod laser;
 mod milestones;
 mod nest;
 mod pawprints;
+mod pedometer;
 mod peek_box;
 mod peer_skit;
 mod petting;
 mod pomodoro;
 mod pose;
 mod query;
+mod quick_timer;
 mod sunbath_scratch;
 mod support;
 mod terrain;
@@ -73,6 +75,7 @@ pub use nest::{
     NestStatus,
 };
 pub use pawprints::{PAWPRINTS_AUTO_COOLDOWN_MS, PAWPRINTS_DURATION_MS, PawprintsVisualState};
+pub use pedometer::{PEDOMETER_MAX_STEP_DX_PX, PEDOMETER_PX_PER_STEP, PedometerSnapshot};
 pub use peek_box::{
     PEEK_BOX_AUTO_COOLDOWN_MS, PEEK_BOX_AUTO_IDLE_MIN_MS, PEEK_BOX_HIDE_MAX_MS,
     PEEK_BOX_HIDE_MIN_MS, PEEK_BOX_POP_MS, PEEK_BOX_SWAT_COOLDOWN_MS, PEEK_BOX_SWAT_MS,
@@ -86,6 +89,10 @@ pub use petting::{
     PET_PURR_ACTIVE_THRESHOLD, PET_PURR_MIN_DIST_PX, PET_PURR_REWARD_INTERVAL_MS,
     PET_PURR_SOUND_INTERVAL_MS, PET_PURR_START_MS, PET_SENSITIVE_COOLDOWN_MS,
     PET_SENSITIVE_DIST_PX, PET_SENSITIVE_TRIGGER_MS, PetZone, PettingStatus, classify_pet_zone,
+};
+pub use quick_timer::{
+    QUICK_TIMER_DEFAULT_LABEL, QUICK_TIMER_MAX_LABEL_CHARS, QUICK_TIMER_MAX_MINUTES,
+    QUICK_TIMER_MIN_MINUTES, QuickTimerStatus,
 };
 pub use sunbath_scratch::{
     EnvActKind, EnvActStatus, SCRATCH_COOLDOWN_MS, SCRATCH_DURATION_MS, SCRATCH_KEY_THRESHOLD,
@@ -304,6 +311,10 @@ pub struct World {
     nest: nest::NestState,
     /// 多猫同屏轻量小剧场状态机（仅驻留内存，不写入 `Snapshot`）。
     peer_skit: peer_skit::PeerSkitState,
+    /// 每日猫步计步器与窗顶跳跃里程碑状态（仅驻留内存，不写入 `Snapshot`）。
+    pedometer: pedometer::PedometerState,
+    /// 快捷喝水/歇眼倒计时状态机（仅驻留内存，不写入 `Snapshot`）。
+    quick_timer: quick_timer::QuickTimerState,
 }
 
 #[cfg(test)]

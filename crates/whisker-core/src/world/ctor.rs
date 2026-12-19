@@ -76,6 +76,8 @@ impl World {
             pawprints: pawprints::PawprintsState::new(),
             nest: nest::NestState::new(),
             peer_skit: peer_skit::PeerSkitState::new(),
+            pedometer: pedometer::PedometerState::new(),
+            quick_timer: quick_timer::QuickTimerState::new(),
         };
         world.pos = world.clamped(pos);
         world.prev_pos = world.pos;

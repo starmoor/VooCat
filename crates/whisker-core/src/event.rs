@@ -179,6 +179,13 @@ pub enum Event {
     NapInNest,
     /// 触发多猫同屏轻量小剧场互动（同步慢眨眼、轮流拨毛线球或互相蹭颊）。
     PeerSkit(PeerSkitKind),
+    /// 启动快捷喝水/歇眼倒计时（分钟数在内核钳位至 `1..=180`）。
+    StartQuickTimer {
+        minutes: u16,
+        label: String,
+    },
+    /// 取消当前快捷喝水/歇眼倒计时。
+    CancelQuickTimer,
 }
 
 /// 「钻纸箱躲猫猫」互动控制命令。

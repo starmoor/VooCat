@@ -12,6 +12,8 @@ impl World {
     ) -> Vec<Effect> {
         self.last_now = Some(now);
         self.bump_mono(mono);
+        let (obs_day, _) = local_parts(now, offset_secs);
+        self.sync_pedometer_day(obs_day);
         let dt = self
             .last_observe
             .map(|last| mono.0.saturating_sub(last.0))

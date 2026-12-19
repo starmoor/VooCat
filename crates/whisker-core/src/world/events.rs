@@ -306,6 +306,10 @@ impl World {
             Event::RemoveNest => self.handle_remove_nest(),
             Event::NapInNest => self.handle_nap_in_nest(),
             Event::PeerSkit(kind) => self.handle_peer_skit(kind),
+            Event::StartQuickTimer { minutes, label } => {
+                self.handle_start_quick_timer(minutes, label)
+            }
+            Event::CancelQuickTimer => self.handle_cancel_quick_timer(),
         }
     }
 }

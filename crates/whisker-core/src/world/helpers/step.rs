@@ -136,7 +136,9 @@ impl World {
         if let Some(pos) = out.move_to {
             let pos = clamp_point(pos, &area, &rect);
             if pos != self.pos {
+                let prev = self.pos;
                 self.pos = pos;
+                self.record_pedometer_move(prev, pos);
                 effects.push(Effect::MoveWindow { pos });
             }
         }
@@ -145,6 +147,9 @@ impl World {
             carried.and_then(|(owner, cue)| (owner == self.behavior.current).then_some(cue))
         });
         if let Some(landed) = out.landed {
+            if was_jump_flight && !landed.surface.is_work_floor() {
+                self.record_pedometer_window_jump();
+            }
             let land_gain = (0.45 + 0.45 * landed.impact).clamp(0.35, 0.95);
             if let Some(snd) = self.try_emit_sound(SoundCue::Land, land_gain, mono) {
                 effects.push(snd);

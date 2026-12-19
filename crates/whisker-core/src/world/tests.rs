@@ -28,6 +28,8 @@ mod mind;
 #[cfg(test)]
 mod pawprints_and_nest;
 #[cfg(test)]
+mod pedometer_and_timer;
+#[cfg(test)]
 mod peek_box;
 #[cfg(test)]
 mod peer_skit;
