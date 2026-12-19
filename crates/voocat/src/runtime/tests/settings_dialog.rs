@@ -1,10 +1,11 @@
 //! 运行时托盘退出、设置弹窗应用补丁、改猫名删实例与开箱铭牌聚焦测试。
-//! 子模块导航：改猫名删实例与模型列表拉取回调测试 `instance_and_fetcher`。
+//! 子模块导航：改猫名删实例与拉取回调 `instance_and_fetcher`；激光/躲猫猫菜单与长期记忆卡 `companion_menu`。
 
 use whisker_platform::{headless::HeadlessPlatform, surface::UiEvent};
 
 use super::*;
 
+mod companion_menu;
 mod instance_and_fetcher;
 
 /// 串行化访问全局设置面板会话状态（`SESSION_EXTRAS` / `MODEL_FETCHER`）的测试。
@@ -239,7 +240,7 @@ fn hides_care_actions_and_reflects_checkmarks() {
 
     let mut settings = crate::settings::AppSettings::default();
     let idle = Pomodoro::default().status(MonoMs(0));
-    let default_items = menu::build_context_menu(&settings, &idle, false);
+    let default_items = menu::build_context_menu(&settings, &idle, false, false);
     for hidden in ["摸摸头", "喂食", "喂水", "玩一会儿", "给零食"] {
         assert!(
             default_items.iter().all(|(text, _)| !text.contains(hidden)),
@@ -274,15 +275,24 @@ fn hides_care_actions_and_reflects_checkmarks() {
     assert!(
         default_items
             .iter()
+            .any(|(t, a)| t == "钻纸箱躲猫猫" && *a == Some(menu::ContextAction::TogglePeekBox))
+    );
+    assert!(
+        default_items
+            .iter()
             .any(|(t, a)| t == "我的猫咪…" && *a == Some(menu::ContextAction::PetProfile))
     );
 
     settings.do_not_disturb = true;
-    let flipped = menu::build_context_menu(&settings, &idle, true);
+    let flipped = menu::build_context_menu(&settings, &idle, true, true);
     assert_eq!(flipped[0].0, "[x] 免打扰（固定空白区）");
     assert!(
         flipped.iter().any(|(t, a)| t == "[x] 逗猫模式（激光红点）"
             && *a == Some(menu::ContextAction::ToggleLaser))
+    );
+    assert!(
+        flipped.iter().any(|(t, a)| t == "[x] 钻纸箱躲猫猫"
+            && *a == Some(menu::ContextAction::TogglePeekBox))
     );
 }
 
@@ -307,7 +317,12 @@ fn cycles_wander_frequency_in_order() {
 fn includes_quick_chat_before_debug_panel() {
     use whisker_core::pomodoro::Pomodoro;
     let idle = Pomodoro::default().status(MonoMs(0));
-    let items = menu::build_context_menu(&crate::settings::AppSettings::default(), &idle, false);
+    let items = menu::build_context_menu(
+        &crate::settings::AppSettings::default(),
+        &idle,
+        false,
+        false,
+    );
     let chat_idx = items
         .iter()
         .position(|(label, act)| label == "聊一句…" && *act == Some(menu::ContextAction::QuickChat))
@@ -329,11 +344,12 @@ fn pomodoro_menu_tracks_custom_durations_and_active_phases() {
         ..crate::settings::AppSettings::default()
     };
     let mut pomo = Pomodoro::default();
-    let idle_items = menu::build_context_menu(&settings, &pomo.status(MonoMs(0)), false);
+    let idle_items = menu::build_context_menu(&settings, &pomo.status(MonoMs(0)), false, false);
     assert!(idle_items.iter().any(|(t, _)| t == "开始番茄钟（45/10）"));
 
     pomo.start(PomodoroConfig::new(25, 5), MonoMs(0));
-    let focus_items = menu::build_context_menu(&settings, &pomo.status(MonoMs(48_000)), false);
+    let focus_items =
+        menu::build_context_menu(&settings, &pomo.status(MonoMs(48_000)), false, false);
     assert!(
         focus_items
             .iter()
@@ -356,7 +372,8 @@ fn pomodoro_menu_tracks_custom_durations_and_active_phases() {
     );
 
     assert!(pomo.pause(MonoMs(48_000)));
-    let paused_items = menu::build_context_menu(&settings, &pomo.status(MonoMs(90_000)), false);
+    let paused_items =
+        menu::build_context_menu(&settings, &pomo.status(MonoMs(90_000)), false, false);
     assert!(
         paused_items
             .iter()
@@ -369,7 +386,8 @@ fn pomodoro_menu_tracks_custom_durations_and_active_phases() {
     );
 
     assert!(pomo.skip(MonoMs(90_000)).is_some());
-    let break_items = menu::build_context_menu(&settings, &pomo.status(MonoMs(100_000)), false);
+    let break_items =
+        menu::build_context_menu(&settings, &pomo.status(MonoMs(100_000)), false, false);
     assert!(break_items.iter().any(|(t, _)| t == "番茄钟：休息中 04:50"));
 }
 
@@ -391,10 +409,15 @@ fn context_menu_pomodoro_and_daily_review_respect_gates() {
 
     let pick_action = |app: &mut App, target: menu::ContextAction| {
         let st = app.world.pomodoro_status(app.clock.mono());
-        let idx = menu::build_context_menu(&app.settings, &st, app.world.laser_active())
-            .iter()
-            .position(|(_, act)| *act == Some(target))
-            .expect("菜单项必须存在");
+        let idx = menu::build_context_menu(
+            &app.settings,
+            &st,
+            app.world.laser_active(),
+            app.world.peek_box_active(),
+        )
+        .iter()
+        .position(|(_, act)| *act == Some(target))
+        .expect("菜单项必须存在");
         script.menu_choice.set(Some(idx));
         app.open_context_menu().unwrap();
     };
@@ -464,80 +487,6 @@ fn context_menu_pomodoro_and_daily_review_respect_gates() {
         app.world.speech(app.clock.mono()).is_none(),
         "密码框聚焦期间不得展示今日回顾气泡"
     );
-
-    let _ = std::fs::remove_dir_all(&dir);
-}
-
-#[test]
-fn context_menu_toggles_laser_mode_and_opens_pet_profile() {
-    let _guard = SETTINGS_SESSION_TEST_LOCK.lock().unwrap();
-    let dir = std::env::temp_dir().join(format!("voocat-r96-menu-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    let dirs = AppDirs { home: dir.clone() };
-    dirs.ensure().unwrap();
-
-    let (mut app, _rx, script) = app_with_window(vec![]);
-    app.dirs = dirs.clone();
-    std::fs::create_dir_all(dirs.instance_dir(&app.id)).unwrap();
-    app.profile_path = dirs.instance_dir(&app.id).join("profile.json");
-
-    let pick_action = |app: &mut App, target: menu::ContextAction| {
-        let st = app.world.pomodoro_status(app.clock.mono());
-        let idx = menu::build_context_menu(&app.settings, &st, app.world.laser_active())
-            .iter()
-            .position(|(_, act)| *act == Some(target))
-            .expect("菜单项必须存在");
-        script.menu_choice.set(Some(idx));
-        app.open_context_menu().unwrap();
-    };
-
-    // 1. 开启与关闭逗猫激光红点模式。
-    assert!(!app.world.laser_active());
-    pick_action(&mut app, menu::ContextAction::ToggleLaser);
-    assert!(app.world.laser_active());
-    let on_msg = app
-        .world
-        .speech(app.clock.mono())
-        .expect("开启激光红点应展示状态气泡")
-        .to_string();
-    assert!(
-        on_msg.contains("激光红点已开"),
-        "激光开启文案异常：{on_msg}"
-    );
-
-    pick_action(&mut app, menu::ContextAction::ToggleLaser);
-    assert!(!app.world.laser_active());
-
-    // 2. 通过右键菜单打开「我的猫咪…」并保存猫名、品种与猫龄，校验内存与落盘同步。
-    let seen_days = Arc::new(std::sync::atomic::AtomicU32::new(0));
-    let seen_days_clone = Arc::clone(&seen_days);
-    whisker_platform::pet_profile::set_dialog_opener(Some(Arc::new(move |view| {
-        seen_days_clone.store(view.companion_days, Ordering::Relaxed);
-        Ok(Some(whisker_platform::pet_profile::PetProfilePatch {
-            name: "糯米团".into(),
-            breed: whisker_core::stats::Breed::Ragdoll,
-            age_months: 24.0,
-        }))
-    })));
-    pick_action(&mut app, menu::ContextAction::PetProfile);
-    whisker_platform::pet_profile::set_dialog_opener(None);
-
-    assert!(seen_days.load(Ordering::Relaxed) >= 1);
-    assert_eq!(app.persona.name, "糯米团");
-    assert_eq!(app.world.breed(), whisker_core::stats::Breed::Ragdoll);
-    assert!((app.world.age_months() - 24.0).abs() < 0.01);
-
-    let saved_profile = crate::profile::load(&app.profile_path)
-        .unwrap()
-        .expect("profile.json 应已落盘");
-    assert_eq!(
-        saved_profile.breed.as_deref(),
-        Some(whisker_core::stats::Breed::Ragdoll.as_str())
-    );
-    assert!((saved_profile.age_months.unwrap() - 24.0).abs() < 0.01);
-    let saved_persona = std::fs::read_to_string(dirs.config_dir().join("persona.toml"))
-        .expect("persona.toml 应已落盘");
-    assert!(saved_persona.contains("糯米团"));
 
     let _ = std::fs::remove_dir_all(&dir);
 }

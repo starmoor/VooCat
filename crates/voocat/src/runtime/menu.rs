@@ -32,6 +32,7 @@ pub(super) enum ContextAction {
     PomodoroStop,
     DailyReview,
     ToggleLaser,
+    TogglePeekBox,
     PetProfile,
     QuickChat,
     WalkLeft,
@@ -51,11 +52,12 @@ pub(super) fn check_label(checked: bool, label: &str) -> String {
     }
 }
 
-/// 按当前设置、番茄钟实时状态与激光红点开关组装右键菜单文案与动作映射；`None` 对应 `"-"` 分隔线或纯状态展示项。
+/// 按当前设置、番茄钟实时状态、激光红点与钻纸箱开关组装右键菜单文案与动作映射；`None` 对应 `"-"` 分隔线或纯状态展示项。
 pub(super) fn build_context_menu(
     settings: &AppSettings,
     pomodoro: &PomodoroStatus,
     laser_active: bool,
+    peek_box_active: bool,
 ) -> Vec<(String, Option<ContextAction>)> {
     let mut items = vec![
         (
@@ -68,7 +70,13 @@ pub(super) fn build_context_menu(
         ),
         ("-".to_string(), None),
     ];
-    companion::append_companion_items(&mut items, settings, pomodoro, laser_active);
+    companion::append_companion_items(
+        &mut items,
+        settings,
+        pomodoro,
+        laser_active,
+        peek_box_active,
+    );
     items.extend([
         ("-".to_string(), None),
         (
@@ -116,7 +124,7 @@ pub(super) fn next_wander(cur: WanderFrequency) -> WanderFrequency {
 #[cfg(test)]
 pub(super) fn index_of(action: ContextAction) -> usize {
     let idle = whisker_core::pomodoro::Pomodoro::default().status(MonoMs(0));
-    build_context_menu(&AppSettings::default(), &idle, false)
+    build_context_menu(&AppSettings::default(), &idle, false, false)
         .iter()
         .position(|(_, act)| *act == Some(action))
         .expect("菜单项必须存在")
@@ -126,7 +134,12 @@ impl App {
     /// 弹出宠物右键调试菜单并执行对应动作。
     pub(super) fn open_context_menu(&mut self) -> io::Result<()> {
         let pomodoro = self.world.pomodoro_status(self.clock.mono());
-        let entries = build_context_menu(&self.settings, &pomodoro, self.world.laser_active());
+        let entries = build_context_menu(
+            &self.settings,
+            &pomodoro,
+            self.world.laser_active(),
+            self.world.peek_box_active(),
+        );
         let labels: Vec<&str> = entries.iter().map(|(text, _)| text.as_str()).collect();
         let opened = std::time::Instant::now();
         let picked = match self.surface.as_mut() {
@@ -163,6 +176,7 @@ impl App {
             | ContextAction::PomodoroStop
             | ContextAction::DailyReview
             | ContextAction::ToggleLaser
+            | ContextAction::TogglePeekBox
             | ContextAction::PetProfile => unreachable!(),
             ContextAction::ToggleDnd => {
                 let _ = self.refresh_windows_for_menu(now);

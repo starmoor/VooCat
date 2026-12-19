@@ -19,13 +19,18 @@ use crate::{
 };
 
 pub(super) const CLIENT_W: i32 = 460;
-pub(super) const CLIENT_H: i32 = 470;
+pub(super) const CLIENT_H: i32 = 654;
 
 pub(super) const ID_NAME_EDIT: i32 = 4101;
 pub(super) const ID_BREED_COMBO: i32 = 4102;
 pub(super) const ID_AGE_EDIT: i32 = 4103;
 pub(super) const ID_STAGE_LABEL: i32 = 4104;
 pub(super) const ID_HINT_LABEL: i32 = 4105;
+pub(super) const ID_MEM_LIST: i32 = 4106;
+pub(super) const ID_MEM_INPUT: i32 = 4107;
+pub(super) const ID_MEM_ADD: i32 = 4108;
+pub(super) const ID_MEM_DEL: i32 = 4109;
+pub(super) const ID_MEM_COUNT: i32 = 4110;
 
 const ID_SEC_BASE: i32 = 4120;
 const ID_LBL_NAME: i32 = 4121;
@@ -41,12 +46,17 @@ const ID_VAL_DAYS: i32 = 4130;
 const ID_VAL_DAYS_NOTE: i32 = 4131;
 const ID_LBL_TODAY: i32 = 4132;
 const ID_VAL_TODAY: i32 = 4133;
+pub(super) const ID_SEC_MEMORY: i32 = 4134;
 
 const CB_ADDSTRING: u32 = 0x0143;
 const CB_SETCURSEL: u32 = 0x014E;
-const EM_SETLIMITTEXT: u32 = 0x00C5;
-const SS_NOPREFIX_VAL: u32 = 0x0080;
-const SS_ENDELLIPSIS_VAL: u32 = 0x4000;
+pub(super) const LB_ADDSTRING: u32 = 0x0180;
+pub(super) const LB_DELETESTRING: u32 = 0x0182;
+pub(super) const LB_SETCURSEL: u32 = 0x0186;
+pub(super) const LB_GETCURSEL: u32 = 0x0188;
+pub(super) const EM_SETLIMITTEXT: u32 = 0x00C5;
+pub(super) const SS_NOPREFIX_VAL: u32 = 0x0080;
+pub(super) const SS_ENDELLIPSIS_VAL: u32 = 0x4000;
 
 #[derive(Clone, Copy)]
 pub(super) struct BoxRect {
@@ -65,6 +75,10 @@ impl BoxRect {
         Self::new(self.x + 7, self.y + 5, self.w - 14, self.h - 10)
     }
 
+    pub(super) const fn list_inner(self) -> Self {
+        Self::new(self.x + 4, self.y + 4, self.w - 8, self.h - 8)
+    }
+
     pub(super) const fn to_input(self, focused: bool) -> InputSpec {
         InputSpec::new(
             self.x as f32,
@@ -77,12 +91,13 @@ impl BoxRect {
     }
 }
 
-pub(super) const CARDS: [CardSpec; 2] = [
+pub(super) const CARDS: [CardSpec; 3] = [
     CardSpec::new(16.0, 32.0, 428.0, 148.0),
     CardSpec::new(16.0, 206.0, 428.0, 196.0),
+    CardSpec::new(16.0, 428.0, 428.0, 160.0),
 ];
 
-pub(super) const DIVIDERS: [DividerSpec; 6] = [
+pub(super) const DIVIDERS: [DividerSpec; 7] = [
     DividerSpec {
         x0: 30.0,
         x1: 430.0,
@@ -109,9 +124,14 @@ pub(super) const DIVIDERS: [DividerSpec; 6] = [
         y: 342.0,
     },
     DividerSpec {
+        x0: 30.0,
+        x1: 430.0,
+        y: 520.0,
+    },
+    DividerSpec {
         x0: 16.0,
         x1: 444.0,
-        y: 414.0,
+        y: 600.0,
     },
 ];
 
@@ -120,13 +140,24 @@ pub(super) const R_NAME: BoxRect = BoxRect::new(104, 44, 324, 28);
 const R_BREED: BoxRect = BoxRect::new(104, 92, 324, 26);
 pub(super) const R_AGE: BoxRect = BoxRect::new(104, 140, 74, 28);
 pub(super) const R_STAGE: BoxRect = BoxRect::new(188, 145, 240, 20);
-pub(super) const R_HINT: BoxRect = BoxRect::new(16, 428, 236, 20);
-pub(super) const R_CANCEL: BoxRect = BoxRect::new(262, 424, 86, 28);
-pub(super) const R_SAVE: BoxRect = BoxRect::new(358, 424, 86, 28);
+pub(super) const R_SEC_MEMORY: BoxRect = BoxRect::new(20, 408, 220, 18);
+pub(super) const R_MEM_LIST: BoxRect = BoxRect::new(30, 438, 400, 74);
+pub(super) const R_MEM_INPUT: BoxRect = BoxRect::new(30, 530, 230, 28);
+pub(super) const R_MEM_ADD: BoxRect = BoxRect::new(268, 530, 68, 28);
+pub(super) const R_MEM_DEL: BoxRect = BoxRect::new(344, 530, 86, 28);
+pub(super) const R_MEM_COUNT: BoxRect = BoxRect::new(30, 564, 400, 18);
+pub(super) const R_HINT: BoxRect = BoxRect::new(16, 614, 236, 20);
+pub(super) const R_CANCEL: BoxRect = BoxRect::new(262, 610, 86, 28);
+pub(super) const R_SAVE: BoxRect = BoxRect::new(358, 610, 86, 28);
 
-pub(super) const INPUT_FRAMES: [(i32, BoxRect); 2] = [(ID_NAME_EDIT, R_NAME), (ID_AGE_EDIT, R_AGE)];
+pub(super) const INPUT_FRAMES: [(i32, BoxRect); 4] = [
+    (ID_NAME_EDIT, R_NAME),
+    (ID_AGE_EDIT, R_AGE),
+    (ID_MEM_LIST, R_MEM_LIST),
+    (ID_MEM_INPUT, R_MEM_INPUT),
+];
 
-const LAYOUT_SPECS: [(i32, BoxRect); 20] = [
+const LAYOUT_SPECS: [(i32, BoxRect); 26] = [
     (ID_SEC_BASE, BoxRect::new(20, 12, 200, 18)),
     (ID_LBL_NAME, BoxRect::new(30, 49, 68, 20)),
     (ID_NAME_EDIT, R_NAME.edit_inner()),
@@ -145,6 +176,12 @@ const LAYOUT_SPECS: [(i32, BoxRect); 20] = [
     (ID_VAL_DAYS_NOTE, BoxRect::new(106, 317, 322, 18)),
     (ID_LBL_TODAY, BoxRect::new(30, 352, 72, 20)),
     (ID_VAL_TODAY, BoxRect::new(106, 352, 322, 40)),
+    (ID_SEC_MEMORY, R_SEC_MEMORY),
+    (ID_MEM_LIST, R_MEM_LIST.list_inner()),
+    (ID_MEM_INPUT, R_MEM_INPUT.edit_inner()),
+    (ID_MEM_ADD, R_MEM_ADD),
+    (ID_MEM_DEL, R_MEM_DEL),
+    (ID_MEM_COUNT, R_MEM_COUNT),
     (ID_HINT_LABEL, R_HINT),
     (IDCANCEL.0, R_CANCEL),
 ];
@@ -158,7 +195,10 @@ pub(super) struct FontHandles {
 }
 
 pub(super) fn is_window_bg_static(id: i32) -> bool {
-    matches!(id, ID_SEC_BASE | ID_SEC_GROWTH | ID_HINT_LABEL)
+    matches!(
+        id,
+        ID_SEC_BASE | ID_SEC_GROWTH | ID_SEC_MEMORY | ID_HINT_LABEL
+    )
 }
 
 pub(super) fn is_secondary_static(id: i32) -> bool {
@@ -166,13 +206,23 @@ pub(super) fn is_secondary_static(id: i32) -> bool {
         id,
         ID_SEC_BASE
             | ID_SEC_GROWTH
+            | ID_SEC_MEMORY
             | ID_STAGE_LABEL
             | ID_VAL_DAYS_NOTE
             | ID_LBL_TRAIT
             | ID_LBL_MOOD
             | ID_LBL_DAYS
             | ID_LBL_TODAY
+            | ID_MEM_COUNT
     )
+}
+
+pub(super) fn format_memory_count(count: usize) -> String {
+    if count == 0 {
+        "还没有记下特别的事，可以输入一条点「记住」".to_string()
+    } else {
+        format!("共 {count} 条显式记忆，点击「保存」后落盘生效")
+    }
 }
 
 pub(super) fn format_age_input(age_months: f32) -> String {
@@ -188,7 +238,7 @@ pub(super) fn breed_index(breed: Breed) -> usize {
     BREEDS.iter().position(|b| *b == breed).unwrap_or(0)
 }
 
-/// 在模态弹窗内创建基本档案编辑区、只读成长卡片与底部操作按钮。
+/// 在模态弹窗内创建基本档案编辑区、只读成长卡片、显式记忆管理区与底部操作按钮。
 pub(super) unsafe fn populate_controls(
     hwnd: HWND,
     inst: HINSTANCE,
@@ -217,6 +267,7 @@ pub(super) unsafe fn populate_controls(
     let st_line = WS_CHILD.0 | WS_VISIBLE.0 | SS_NOPREFIX_VAL | SS_ENDELLIPSIS_VAL;
     let st_wrap = WS_CHILD.0 | WS_VISIBLE.0 | SS_NOPREFIX_VAL;
     let edit_style = WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | ES_AUTOHSCROLL as u32;
+    let btn_style = WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | BS_OWNERDRAW as u32;
 
     make(
         "STATIC",
@@ -415,9 +466,10 @@ pub(super) unsafe fn populate_controls(
         ID_VAL_TODAY,
     );
 
+    unsafe { super::memory::populate_memory_card(hwnd, inst, dpi, fonts, view) };
+
     make("STATIC", "", st_line, R_HINT, fonts.caption, ID_HINT_LABEL);
 
-    let btn_style = WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | BS_OWNERDRAW as u32;
     let cancel_btn = make(
         "BUTTON", "取消", btn_style, R_CANCEL, fonts.body, IDCANCEL.0,
     );
@@ -467,8 +519,14 @@ mod tests {
         let mut rects: Vec<(i32, BoxRect)> = LAYOUT_SPECS
             .iter()
             .map(|&(id, r)| {
-                // 下拉框的 220px 高度包含展开列表区，静态占用按闭合高度校验。
-                let closed = if id == ID_BREED_COMBO { R_BREED } else { r };
+                let closed = match id {
+                    ID_BREED_COMBO => R_BREED,
+                    ID_MEM_LIST => R_MEM_LIST,
+                    ID_MEM_INPUT => R_MEM_INPUT,
+                    ID_NAME_EDIT => R_NAME,
+                    ID_AGE_EDIT => R_AGE,
+                    _ => r,
+                };
                 (id, closed)
             })
             .collect();

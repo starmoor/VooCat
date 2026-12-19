@@ -233,7 +233,7 @@ impl App {
         renamed_self
     }
 
-    /// 打开「我的猫咪」档案与成长卡片弹窗，保存后同步更新猫名、品种、猫龄并落盘。
+    /// 打开「我的猫咪」档案与成长卡片弹窗，保存后同步更新猫名、品种、猫龄、显式长期记忆并落盘。
     pub(in crate::runtime) fn open_pet_profile(&mut self) {
         let now = self.clock.mono();
         let companion_days = self.estimate_companion_days(now);
@@ -255,6 +255,7 @@ impl App {
             intimacy_stage: stage.to_string(),
             intimacy_note: note.to_string(),
             today_summary: self.today_review_headline(now),
+            memories: self.current_memory_notes(),
         };
         let opened = std::time::Instant::now();
         let res = match whisker_platform::pet_profile::try_open_with_override(&view) {
@@ -280,26 +281,60 @@ impl App {
             snap.breed = patch.breed;
             snap.age_months = next_age;
             self.world.restore(snap);
+        }
+        let memory_changed = self.apply_memory_patch(&patch.add_memories, &patch.remove_memories);
+        if stats_changed || memory_changed {
             self.save_profile();
         }
         if renamed && self.brain.is_some() {
             self.reload_llm();
         }
-        if renamed || stats_changed {
+        if renamed || stats_changed || memory_changed {
             let after = self.clock.mono();
             if !self.quick_chat_blocked() {
-                self.world.say(
+                let msg = if !renamed && !stats_changed && memory_changed {
+                    format!(
+                        "记事本已更新，现在记住 {} 件事啦",
+                        self.current_memory_notes().len()
+                    )
+                } else {
                     format!(
                         "档案已更新：{}（{} · {}）",
                         self.persona.name,
                         self.world.breed().short_label(),
                         whisker_core::stats::format_age(self.world.age_months())
-                    ),
-                    after,
-                    3600,
-                );
+                    )
+                };
+                self.world.say(msg, after, 3600);
             }
         }
+    }
+
+    fn current_memory_notes(&self) -> Vec<String> {
+        match self.brain.as_ref() {
+            Some(brain) => brain.memory.notes.clone(),
+            None => self.memory_without_brain.notes.clone(),
+        }
+    }
+
+    fn apply_memory_patch(&mut self, added: &[String], removed: &[String]) -> bool {
+        if added.is_empty() && removed.is_empty() {
+            return false;
+        }
+        let memory = match self.brain.as_mut() {
+            Some(brain) => &mut brain.memory,
+            None => &mut self.memory_without_brain,
+        };
+        let before = memory.notes.clone();
+        if !removed.is_empty() {
+            memory
+                .notes
+                .retain(|entry| !removed.iter().any(|target| target == entry));
+        }
+        for note in added {
+            memory.remember(note);
+        }
+        memory.notes != before
     }
 
     /// 估算累计陪伴天数：优先取最早的匿名使用日志日期到今日（含当天），无日志时回退档案文件时间或 1 天。

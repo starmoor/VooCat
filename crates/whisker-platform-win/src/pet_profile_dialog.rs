@@ -1,7 +1,8 @@
-//! 「我的猫咪」原生 Win32 档案与成长卡片弹窗：macOS 15 分组卡片风格，支持编辑猫名/品种/月龄、Per-Monitor DPI 与深浅主题热切。
-//! 子模块导航：分组卡片几何布局与控件填充 `layout`。
+//! 「我的猫咪」原生 Win32 档案与成长卡片弹窗：macOS 15 分组卡片风格，支持编辑猫名/品种/月龄、管理显式记忆、Per-Monitor DPI 与深浅主题热切。
+//! 子模块导航：分组卡片几何布局与控件填充 `layout`；显式记忆卡片与编辑器 `memory`。
 
 mod layout;
+mod memory;
 
 use std::{cell::RefCell, io};
 
@@ -17,11 +18,12 @@ use windows::Win32::UI::Controls::DRAWITEMSTRUCT;
 use windows::Win32::UI::WindowsAndMessaging::{
     BN_CLICKED, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow,
     DispatchMessageW, EN_CHANGE, EN_KILLFOCUS, EN_SETFOCUS, GetDlgCtrlID, GetDlgItem, GetMessageW,
-    IDCANCEL, IDOK, IsDialogMessageW, MSG, PostQuitMessage, SW_SHOWNORMAL, SWP_NOACTIVATE,
-    SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetWindowPos, SetWindowTextW, ShowWindow,
-    TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_CTLCOLORBTN,
-    WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DPICHANGED, WM_DRAWITEM,
-    WM_ERASEBKGND, WM_PAINT, WM_SETTINGCHANGE, WS_CAPTION, WS_CLIPCHILDREN, WS_SYSMENU,
+    IDCANCEL, IDOK, IsDialogMessageW, LBN_KILLFOCUS, LBN_SETFOCUS, MSG, PostQuitMessage,
+    SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetForegroundWindow, SetWindowPos,
+    SetWindowTextW, ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE,
+    WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC,
+    WM_DPICHANGED, WM_DRAWITEM, WM_ERASEBKGND, WM_PAINT, WM_SETTINGCHANGE, WS_CAPTION,
+    WS_CLIPCHILDREN, WS_SYSMENU,
 };
 use windows::core::PCWSTR;
 
@@ -37,7 +39,9 @@ use crate::{
 
 use layout::{
     CARDS, CLIENT_H, CLIENT_W, DIVIDERS, FontHandles, ID_AGE_EDIT, ID_BREED_COMBO, ID_HINT_LABEL,
-    ID_NAME_EDIT, ID_STAGE_LABEL, INPUT_FRAMES, apply_layout, populate_controls,
+    ID_MEM_ADD, ID_MEM_COUNT, ID_MEM_DEL, ID_MEM_INPUT, ID_MEM_LIST, ID_NAME_EDIT, ID_STAGE_LABEL,
+    INPUT_FRAMES, LB_ADDSTRING, LB_DELETESTRING, LB_GETCURSEL, LB_SETCURSEL, apply_layout,
+    format_memory_count, populate_controls,
 };
 
 const DIALOG_CLASS: &str = "VooCatPetProfileDialog";
@@ -45,12 +49,15 @@ const CB_GETCURSEL: u32 = 0x0147;
 const WIN_STYLE: WINDOW_STYLE = WINDOW_STYLE(WS_CAPTION.0 | WS_SYSMENU.0 | WS_CLIPCHILDREN.0);
 const WIN_EX_STYLE: WINDOW_EX_STYLE = WINDOW_EX_STYLE(0);
 
+use memory::MemoryEditor;
+
 struct ProfileDialogState {
     dpi: i32,
     fonts: UiFonts,
     brushes: UiBrushes,
     focused_id: i32,
     hint_is_error: bool,
+    memories: MemoryEditor,
     done: bool,
     saved: Option<PetProfilePatch>,
 }
@@ -91,6 +98,8 @@ pub(crate) fn validate_profile_patch(
     raw_name: &str,
     breed_idx: usize,
     raw_age: &str,
+    add_memories: Vec<String>,
+    remove_memories: Vec<String>,
 ) -> Result<PetProfilePatch, &'static str> {
     let name = raw_name.trim();
     if name.is_empty() {
@@ -102,6 +111,8 @@ pub(crate) fn validate_profile_patch(
         name: name.to_string(),
         breed,
         age_months,
+        add_memories,
+        remove_memories,
     })
 }
 
@@ -134,6 +145,7 @@ pub fn show(view: &PetProfileView) -> io::Result<Option<PetProfilePatch>> {
                 brushes: UiBrushes::new(),
                 focused_id: 0,
                 hint_is_error: false,
+                memories: MemoryEditor::new(&view.memories),
                 done: false,
                 saved: None,
             });
@@ -207,6 +219,84 @@ unsafe fn set_hint(hwnd: HWND, text: &str, is_error: bool) {
     }
 }
 
+unsafe fn refresh_memory_count(hwnd: HWND, count: usize) {
+    if let Ok(lbl) = unsafe { GetDlgItem(Some(hwnd), ID_MEM_COUNT) } {
+        let text = format_memory_count(count);
+        let wide = to_wide(&text);
+        unsafe {
+            let _ = SetWindowTextW(lbl, PCWSTR(wide.as_ptr()));
+            let _ = InvalidateRect(Some(lbl), None, true);
+        }
+    }
+}
+
+unsafe fn handle_add_memory(hwnd: HWND) {
+    let Ok(input) = (unsafe { GetDlgItem(Some(hwnd), ID_MEM_INPUT) }) else {
+        return;
+    };
+    let raw = unsafe { crate::window_text(input) };
+    let res = with_active(|s| {
+        let added = s.memories.add(&raw)?;
+        Ok((added, s.memories.len()))
+    });
+    match res {
+        Some(Ok((note, count))) => {
+            if let Ok(list) = unsafe { GetDlgItem(Some(hwnd), ID_MEM_LIST) } {
+                let wide = to_wide(&note);
+                unsafe {
+                    let idx = SendMessageW(
+                        list,
+                        LB_ADDSTRING,
+                        Some(WPARAM(0)),
+                        Some(LPARAM(wide.as_ptr() as isize)),
+                    )
+                    .0;
+                    if idx >= 0 {
+                        SendMessageW(
+                            list,
+                            LB_SETCURSEL,
+                            Some(WPARAM(idx as usize)),
+                            Some(LPARAM(0)),
+                        );
+                    }
+                }
+            }
+            let empty = to_wide("");
+            unsafe {
+                let _ = SetWindowTextW(input, PCWSTR(empty.as_ptr()));
+                refresh_memory_count(hwnd, count);
+                set_hint(hwnd, "已加入待保存记忆列表", false);
+            }
+        }
+        Some(Err(err)) => unsafe { set_hint(hwnd, err, true) },
+        None => {}
+    }
+}
+
+unsafe fn handle_remove_memory(hwnd: HWND) {
+    let Ok(list) = (unsafe { GetDlgItem(Some(hwnd), ID_MEM_LIST) }) else {
+        return;
+    };
+    let sel = unsafe { SendMessageW(list, LB_GETCURSEL, Some(WPARAM(0)), Some(LPARAM(0))).0 };
+    if sel < 0 {
+        unsafe { set_hint(hwnd, "请先在列表中选中要忘掉的记忆", true) };
+        return;
+    }
+    let idx = sel as usize;
+    let remaining = with_active(|s| s.memories.remove_at(idx).map(|_| s.memories.len())).flatten();
+    if let Some(count) = remaining {
+        unsafe {
+            SendMessageW(list, LB_DELETESTRING, Some(WPARAM(idx)), Some(LPARAM(0)));
+            if count > 0 {
+                let next_sel = idx.min(count - 1);
+                SendMessageW(list, LB_SETCURSEL, Some(WPARAM(next_sel)), Some(LPARAM(0)));
+            }
+            refresh_memory_count(hwnd, count);
+            set_hint(hwnd, "已标记删除，点「保存」后生效", false);
+        }
+    }
+}
+
 unsafe fn refresh_stage_preview(hwnd: HWND) {
     let Ok(age_ctrl) = (unsafe { GetDlgItem(Some(hwnd), ID_AGE_EDIT) }) else {
         return;
@@ -242,7 +332,14 @@ unsafe fn handle_save(hwnd: HWND) {
             .unwrap_or(0)
             .max(0) as usize
     };
-    match validate_profile_patch(&raw_name, breed_idx, &raw_age) {
+    let (add_memories, remove_memories) = with_active(|s| s.memories.edits()).unwrap_or_default();
+    match validate_profile_patch(
+        &raw_name,
+        breed_idx,
+        &raw_age,
+        add_memories,
+        remove_memories,
+    ) {
         Ok(patch) => {
             with_active(|s| {
                 s.saved = Some(patch);
@@ -376,10 +473,12 @@ unsafe extern "system" fn wnd_proc(
             if id == ID_AGE_EDIT && code == EN_CHANGE {
                 unsafe { refresh_stage_preview(hwnd) };
             }
-            if matches!(id, ID_NAME_EDIT | ID_AGE_EDIT)
-                && matches!(code, EN_SETFOCUS | EN_KILLFOCUS)
-            {
-                let next_focus = if code == EN_SETFOCUS { id } else { 0 };
+            let focus_changed = (matches!(id, ID_NAME_EDIT | ID_AGE_EDIT | ID_MEM_INPUT)
+                && matches!(code, EN_SETFOCUS | EN_KILLFOCUS))
+                || (id == ID_MEM_LIST && matches!(code, LBN_SETFOCUS | LBN_KILLFOCUS));
+            if focus_changed {
+                let gained = matches!(code, EN_SETFOCUS | LBN_SETFOCUS);
+                let next_focus = if gained { id } else { 0 };
                 let dpi = with_active(|s| {
                     s.focused_id = next_focus;
                     s.dpi
@@ -390,6 +489,10 @@ unsafe extern "system" fn wnd_proc(
                         invalidate_logical(hwnd, dpi, r.x - 4, r.y - 4, r.w + 8, r.h + 8);
                     }
                 }
+            } else if id == ID_MEM_ADD && code == BN_CLICKED {
+                unsafe { handle_add_memory(hwnd) };
+            } else if id == ID_MEM_DEL && code == BN_CLICKED {
+                unsafe { handle_remove_memory(hwnd) };
             } else if id == IDOK.0 && code == BN_CLICKED {
                 unsafe { handle_save(hwnd) };
             } else if id == IDCANCEL.0 && code == BN_CLICKED {
@@ -413,13 +516,22 @@ mod tests {
 
     #[test]
     fn validates_profile_patch_for_save() {
-        let patch = validate_profile_patch("  小橘  ", 5, "18").expect("有效输入应通过校验");
+        let patch = validate_profile_patch(
+            "  小橘  ",
+            5,
+            "18",
+            vec!["喜欢晒太阳".into()],
+            vec!["旧习惯".into()],
+        )
+        .expect("有效输入应通过校验");
         assert_eq!(patch.name, "小橘");
         assert_eq!(patch.breed, Breed::Ragdoll);
         assert_eq!(patch.age_months, 18.0);
+        assert_eq!(patch.add_memories, vec!["喜欢晒太阳"]);
+        assert_eq!(patch.remove_memories, vec!["旧习惯"]);
 
-        assert!(validate_profile_patch("   ", 0, "12").is_err());
-        assert!(validate_profile_patch("小橘", 0, "0").is_err());
-        assert!(validate_profile_patch("小橘", 0, "abc").is_err());
+        assert!(validate_profile_patch("   ", 0, "12", vec![], vec![]).is_err());
+        assert!(validate_profile_patch("小橘", 0, "0", vec![], vec![]).is_err());
+        assert!(validate_profile_patch("小橘", 0, "abc", vec![], vec![]).is_err());
     }
 }

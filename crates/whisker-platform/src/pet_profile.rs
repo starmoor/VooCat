@@ -24,6 +24,8 @@ pub struct PetProfileView {
     pub intimacy_stage: String,
     pub intimacy_note: String,
     pub today_summary: String,
+    /// 当前已持久化的显式长期记忆列表（可读原文本）。
+    pub memories: Vec<String>,
 }
 
 /// 用户在「我的猫咪」档案卡片点击保存后回传的变更补丁。
@@ -32,6 +34,10 @@ pub struct PetProfilePatch {
     pub name: String,
     pub breed: Breed,
     pub age_months: f32,
+    /// 本次在档案卡片中新增的显式长期记忆条目。
+    pub add_memories: Vec<String>,
+    /// 本次在档案卡片中移除的既有显式长期记忆原文。
+    pub remove_memories: Vec<String>,
 }
 
 /// 供离线单元测试注入的档案弹窗处理回调（生产环境为空，走原生平台实现）。
@@ -54,6 +60,20 @@ pub fn try_open_with_override(
         .unwrap_or_else(|e| e.into_inner())
         .clone();
     opener.map(|f| f(view))
+}
+
+/// 清洗用户在「猫咪记住的事」输入框填写的单条显式记忆（去首尾空白、换行归空格、限长 80 字）。
+pub fn normalize_memory_input(raw: &str) -> Result<String, &'static str> {
+    let collapsed: String = raw
+        .chars()
+        .map(|c| if c.is_control() { ' ' } else { c })
+        .collect();
+    let trimmed = collapsed.split_whitespace().collect::<Vec<_>>().join(" ");
+    if trimmed.is_empty() {
+        return Err("请先输入想让猫咪记住的事");
+    }
+    let clipped: String = trimmed.chars().take(80).collect();
+    Ok(clipped)
 }
 
 /// 将体重数值（`0..=100`）映射为简洁体型描述。
@@ -180,7 +200,7 @@ mod tests {
     }
 
     #[test]
-    fn validates_age_months_input() {
+    fn validates_age_months_and_memory_input() {
         assert_eq!(parse_age_months("12"), Ok(12.0));
         assert_eq!(parse_age_months(" 6.5 "), Ok(6.5));
         assert!(parse_age_months("").is_err());
@@ -188,6 +208,14 @@ mod tests {
         assert!(parse_age_months("1").is_err());
         assert!(parse_age_months("361").is_err());
         assert!(parse_age_months("NaN").is_err());
+
+        assert!(normalize_memory_input("   \n\t ").is_err());
+        assert_eq!(
+            normalize_memory_input("  喜欢喝\n美式  咖啡 "),
+            Ok("喜欢喝 美式 咖啡".to_string())
+        );
+        let long = "猫".repeat(120);
+        assert_eq!(normalize_memory_input(&long).unwrap().chars().count(), 80);
     }
 
     #[test]
@@ -204,12 +232,15 @@ mod tests {
             intimacy_stage: "渐渐亲近".into(),
             intimacy_note: "愿意主动凑过来蹭一蹭屏幕".into(),
             today_summary: "今天一起安静待了 45 分钟".into(),
+            memories: vec!["喜欢热拿铁".into()],
         };
         set_dialog_opener(Some(Arc::new(|v| {
             Ok(Some(PetProfilePatch {
                 name: format!("{}二号", v.name),
                 breed: Breed::Ragdoll,
                 age_months: 18.0,
+                add_memories: vec!["周末爱睡懒觉".into()],
+                remove_memories: v.memories.clone(),
             }))
         })));
         let res = try_open_with_override(&view)
@@ -220,6 +251,8 @@ mod tests {
         assert_eq!(res.name, "橘橘二号");
         assert_eq!(res.breed, Breed::Ragdoll);
         assert_eq!(res.age_months, 18.0);
+        assert_eq!(res.add_memories, vec!["周末爱睡懒觉"]);
+        assert_eq!(res.remove_memories, vec!["喜欢热拿铁"]);
         assert!(try_open_with_override(&view).is_none());
     }
 }
