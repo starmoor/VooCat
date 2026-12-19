@@ -220,24 +220,38 @@ impl WeeklyRecap {
 }
 
 fn pick_milestone_highlight(m: MilestoneSnapshot) -> Option<String> {
-    let candidates: [(u32, String); 8] = [
+    let candidates: [(u64, String); 10] = [
         (
-            m.pomodoro_completed,
+            u64::from(m.pomodoro_completed),
             format!("完成{}轮番茄", m.pomodoro_completed),
         ),
-        (m.treats_fed, format!("吃了{}次零食", m.treats_fed)),
-        (m.purr_sessions, format!("呼噜了{}次", m.purr_sessions)),
-        (m.laser_catches, format!("扑中{}次红点", m.laser_catches)),
+        (m.drink_checkins, format!("喝水打卡{}次", m.drink_checkins)),
+        (m.todo_clears, format!("便签全清{}次", m.todo_clears)),
         (
-            m.sunbath_sessions,
+            u64::from(m.treats_fed),
+            format!("吃了{}次零食", m.treats_fed),
+        ),
+        (
+            u64::from(m.purr_sessions),
+            format!("呼噜了{}次", m.purr_sessions),
+        ),
+        (
+            u64::from(m.laser_catches),
+            format!("扑中{}次红点", m.laser_catches),
+        ),
+        (
+            u64::from(m.sunbath_sessions),
             format!("晒太阳{}次", m.sunbath_sessions),
         ),
         (
-            m.scratch_sessions,
+            u64::from(m.scratch_sessions),
             format!("挠抓板{}次", m.scratch_sessions),
         ),
-        (m.yarn_bats, format!("拍毛线球{}下", m.yarn_bats)),
-        (m.peek_box_swats, format!("纸箱探爪{}次", m.peek_box_swats)),
+        (u64::from(m.yarn_bats), format!("拍毛线球{}下", m.yarn_bats)),
+        (
+            u64::from(m.peek_box_swats),
+            format!("纸箱探爪{}次", m.peek_box_swats),
+        ),
     ];
     candidates
         .into_iter()
@@ -350,6 +364,26 @@ mod tests {
             8 * 3600,
         );
         assert!(format_weekly_recap(&with_ms).contains("3次零食"));
+        let with_drink = summarize_week(
+            "近7天".into(),
+            &[],
+            MilestoneSnapshot {
+                drink_checkins: 5,
+                ..MilestoneSnapshot::default()
+            },
+            8 * 3600,
+        );
+        assert!(format_weekly_recap(&with_drink).contains("喝水打卡5次"));
+        let with_todo = summarize_week(
+            "近7天".into(),
+            &[],
+            MilestoneSnapshot {
+                todo_clears: 2,
+                ..MilestoneSnapshot::default()
+            },
+            8 * 3600,
+        );
+        assert!(format_weekly_recap(&with_todo).contains("便签全清2次"));
         assert!(WeeklyRecap::pedometer_highlight(0, 0).is_none());
         let pedo = WeeklyRecap::pedometer_highlight(128, 3).unwrap();
         assert_eq!(pedo, "今天巡逻了 128 步、跳窗 3 次。");

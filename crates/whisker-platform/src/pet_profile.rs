@@ -237,6 +237,8 @@ pub fn derive_achievement_badges(
         (milestones.sunbath_sessions >= 1, "暖阳打盹王"),
         (milestones.scratch_sessions >= 1, "抓板解压官"),
         (milestones.pomodoro_completed >= 1, "番茄达人"),
+        (milestones.drink_checkins >= 1, "补水达人"),
+        (milestones.todo_clears >= 1, "清单一扫光"),
     ] {
         if unlocked {
             badges.push(label.to_string());
@@ -332,8 +334,8 @@ mod tests {
             sunbath_sessions: 1,
             scratch_sessions: 1,
             pomodoro_completed: 2,
-            drink_checkins: 0,
-            todo_clears: 0,
+            drink_checkins: 2,
+            todo_clears: 1,
         };
         let veteran = derive_achievement_badges(35, 85.0, 4, true, full_ms);
         for expected in [
@@ -351,6 +353,8 @@ mod tests {
             "暖阳打盹王",
             "抓板解压官",
             "番茄达人",
+            "补水达人",
+            "清单一扫光",
         ] {
             assert!(veteran.iter().any(|b| b == expected), "{veteran:?}");
         }

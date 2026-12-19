@@ -42,9 +42,12 @@ pub(super) enum ContextAction {
     TriggerPawprints,
     CycleWeather,
     CycleAccessory,
+    CycleBubbleSkin,
+    ToggleMoonlightTint,
     CycleAmbientSound,
     CycleAmbientVolume,
     ToggleAmbientFollowPomodoro,
+    DrinkTogether,
     FeedFish,
     FeedTube,
     ExportSticker,
@@ -240,9 +243,12 @@ impl App {
             | ContextAction::TriggerPawprints
             | ContextAction::CycleWeather
             | ContextAction::CycleAccessory
+            | ContextAction::CycleBubbleSkin
+            | ContextAction::ToggleMoonlightTint
             | ContextAction::CycleAmbientSound
             | ContextAction::CycleAmbientVolume
             | ContextAction::ToggleAmbientFollowPomodoro
+            | ContextAction::DrinkTogether
             | ContextAction::FeedFish
             | ContextAction::FeedTube
             | ContextAction::ExportSticker

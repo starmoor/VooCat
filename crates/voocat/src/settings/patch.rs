@@ -82,6 +82,8 @@ pub(super) fn apply_patch_with_env(
             ambient_follow_pomodoro: existing.ambient_follow_pomodoro,
             off_work_hhmm: existing.off_work_hhmm,
             accessory: existing.accessory,
+            bubble_skin: existing.bubble_skin,
+            moonlight_tint: existing.moonlight_tint,
         },
         ..Default::default()
     };

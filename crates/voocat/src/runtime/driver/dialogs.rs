@@ -438,6 +438,10 @@ impl App {
         let newly_done = updated.newly_completed_since(&before);
         if newly_done > 0 {
             let after = self.clock.mono();
+            if updated.all_completed() {
+                self.world.note_mono(after);
+                let _ = self.feed(vec![Event::TodoAllCleared]);
+            }
             if !self.quick_chat_blocked() {
                 let msg = if updated.all_completed() {
                     format!(
