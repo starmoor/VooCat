@@ -8,6 +8,7 @@ use std::{
 use whisker_core::{
     affect::Affect,
     stats::{Breed, MAX_AGE_MONTHS, MIN_AGE_MONTHS, format_age, sanitize_age},
+    world::MilestoneSnapshot,
 };
 
 /// 打开「我的猫咪」档案弹窗时传入的只读视图快照。
@@ -191,12 +192,13 @@ pub fn parse_personality_trait(raw: &str, label: &str) -> Result<u8, String> {
     Ok(val as u8)
 }
 
-/// 按陪伴天数、当前愉悦度、显式记忆条数与今日专注记录派生已解锁的成就徽章列表。
+/// 按陪伴天数、当前愉悦度、显式记忆条数、今日专注记录与真实运行期互动里程碑派生已解锁的成就徽章列表。
 pub fn derive_achievement_badges(
     companion_days: u32,
     happiness: f32,
     memory_count: usize,
     has_today_focus: bool,
+    milestones: MilestoneSnapshot,
 ) -> Vec<String> {
     let mut badges = Vec::new();
     if companion_days >= 1 {
@@ -221,6 +223,20 @@ pub fn derive_achievement_badges(
     };
     if happy >= 80.0 {
         badges.push("心意相通".to_string());
+    }
+    for (unlocked, label) in [
+        (milestones.laser_catches >= 1, "激光猎手"),
+        (milestones.peek_box_swats >= 1, "纸箱特工"),
+        (milestones.treats_fed >= 1, "零食鉴赏家"),
+        (milestones.yarn_bats >= 1, "毛线球大师"),
+        (milestones.purr_sessions >= 1, "呼噜发动机"),
+        (milestones.sunbath_sessions >= 1, "暖阳打盹王"),
+        (milestones.scratch_sessions >= 1, "抓板解压官"),
+        (milestones.pomodoro_completed >= 1, "番茄达人"),
+    ] {
+        if unlocked {
+            badges.push(label.to_string());
+        }
     }
     badges
 }
@@ -292,12 +308,23 @@ mod tests {
 
     #[test]
     fn derives_achievement_badges_and_parses_personality_traits() {
-        let starter = derive_achievement_badges(1, 50.0, 0, false);
+        let empty_ms = MilestoneSnapshot::default();
+        let starter = derive_achievement_badges(1, 50.0, 0, false, empty_ms);
         assert_eq!(starter, vec!["初遇同行"]);
         assert!(format_badges_summary(&starter).contains("已解锁 1 枚"));
         assert!(format_badges_summary(&[]).contains("尚未解锁"));
 
-        let veteran = derive_achievement_badges(35, 85.0, 4, true);
+        let full_ms = MilestoneSnapshot {
+            laser_catches: 2,
+            peek_box_swats: 1,
+            treats_fed: 3,
+            yarn_bats: 1,
+            purr_sessions: 1,
+            sunbath_sessions: 1,
+            scratch_sessions: 1,
+            pomodoro_completed: 2,
+        };
+        let veteran = derive_achievement_badges(35, 85.0, 4, true, full_ms);
         for expected in [
             "初遇同行",
             "七日相伴",
@@ -305,6 +332,14 @@ mod tests {
             "记忆收藏家",
             "专注搭子",
             "心意相通",
+            "激光猎手",
+            "纸箱特工",
+            "零食鉴赏家",
+            "毛线球大师",
+            "呼噜发动机",
+            "暖阳打盹王",
+            "抓板解压官",
+            "番茄达人",
         ] {
             assert!(veteran.iter().any(|b| b == expected), "{veteran:?}");
         }

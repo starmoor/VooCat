@@ -34,9 +34,12 @@ pub(super) enum ContextAction {
     ToggleLaser,
     TogglePeekBox,
     ToggleYarnBall,
+    ToggleSunbath,
+    ToggleScratch,
     CycleWeather,
     FeedFish,
     FeedTube,
+    ExportSticker,
     StickyNotes,
     PetProfile,
     QuickChat,
@@ -49,6 +52,31 @@ pub(super) enum ContextAction {
     Core(usize),
 }
 
+/// 右键陪伴菜单展示所需的只读运行期交互开关快照。
+#[derive(Debug, Clone, Copy, Default)]
+pub(super) struct CompanionMenuState {
+    pub(super) laser_active: bool,
+    pub(super) peek_box_active: bool,
+    pub(super) yarn_active: bool,
+    pub(super) sunbath_active: bool,
+    pub(super) scratch_active: bool,
+    pub(super) weather: WeatherKind,
+}
+
+impl CompanionMenuState {
+    pub(super) fn from_world(world: &whisker_core::world::World) -> Self {
+        let env = world.env_act_status();
+        Self {
+            laser_active: world.laser_active(),
+            peek_box_active: world.peek_box_active(),
+            yarn_active: world.yarn_visual_state().is_some(),
+            sunbath_active: env.sunbath_active,
+            scratch_active: env.scratch_active,
+            weather: world.weather_kind(),
+        }
+    }
+}
+
 pub(super) fn check_label(checked: bool, label: &str) -> String {
     if checked {
         format!("[x] {label}")
@@ -57,14 +85,11 @@ pub(super) fn check_label(checked: bool, label: &str) -> String {
     }
 }
 
-/// 按当前设置、番茄钟实时状态、激光红点、钻纸箱、毛线球开关与微天气状态组装右键菜单文案与动作映射；`None` 对应 `"-"` 分隔线或纯状态展示项。
+/// 按当前设置、番茄钟实时状态与陪伴交互开关快照组装右键菜单文案与动作映射；`None` 对应 `"-"` 分隔线或纯状态展示项。
 pub(super) fn build_context_menu(
     settings: &AppSettings,
     pomodoro: &PomodoroStatus,
-    laser_active: bool,
-    peek_box_active: bool,
-    yarn_active: bool,
-    weather: WeatherKind,
+    state: CompanionMenuState,
 ) -> Vec<(String, Option<ContextAction>)> {
     let mut items = vec![
         (
@@ -77,15 +102,7 @@ pub(super) fn build_context_menu(
         ),
         ("-".to_string(), None),
     ];
-    companion::append_companion_items(
-        &mut items,
-        settings,
-        pomodoro,
-        laser_active,
-        peek_box_active,
-        yarn_active,
-        weather,
-    );
+    companion::append_companion_items(&mut items, settings, pomodoro, state);
     items.extend([
         ("-".to_string(), None),
         (
@@ -136,10 +153,7 @@ pub(super) fn index_of(action: ContextAction) -> usize {
     build_context_menu(
         &AppSettings::default(),
         &idle,
-        false,
-        false,
-        false,
-        WeatherKind::Clear,
+        CompanionMenuState::default(),
     )
     .iter()
     .position(|(_, act)| *act == Some(action))
@@ -153,10 +167,7 @@ impl App {
         let entries = build_context_menu(
             &self.settings,
             &pomodoro,
-            self.world.laser_active(),
-            self.world.peek_box_active(),
-            self.world.yarn_visual_state().is_some(),
-            self.world.weather_kind(),
+            CompanionMenuState::from_world(&self.world),
         );
         let labels: Vec<&str> = entries.iter().map(|(text, _)| text.as_str()).collect();
         let opened = std::time::Instant::now();
@@ -196,9 +207,12 @@ impl App {
             | ContextAction::ToggleLaser
             | ContextAction::TogglePeekBox
             | ContextAction::ToggleYarnBall
+            | ContextAction::ToggleSunbath
+            | ContextAction::ToggleScratch
             | ContextAction::CycleWeather
             | ContextAction::FeedFish
             | ContextAction::FeedTube
+            | ContextAction::ExportSticker
             | ContextAction::StickyNotes
             | ContextAction::PetProfile => unreachable!(),
             ContextAction::ToggleDnd => {
