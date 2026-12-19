@@ -344,4 +344,5 @@ fn sim_peek_box_parses_and_drives_world_peek_box() {
 }
 
 mod commands;
+mod commands_features;
 mod timer_pedometer;
