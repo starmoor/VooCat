@@ -1,24 +1,23 @@
 //! 首次开箱输入浮窗的控件构建与 DPI 重排。
-//! 子模块导航：第四幕呼叫控件构建与状态同步 `call`。
+//! 子模块导航：第四幕呼叫控件构建与状态同步 `call`，控件句柄快照与 DPI 重排 `layout`。
 
 use whisker_render::ui::controls::ButtonKind;
 use windows::Win32::Graphics::Gdi::HFONT;
 
 use crate::ui::{
-    ChildSpec, move_child, segmented, set_child_font, set_cue_banner, spawn_child,
+    ChildSpec, set_cue_banner, spawn_child,
     widgets::{self, WidgetKind},
 };
 
-use super::call_layout::{
-    CALL_SEG, KEY_INPUT, NAME_IME_ANCHOR, NAME_OK_BTN, NAME_SKIP_BTN, Rect2, URL_INPUT,
-    call_footer, model_row,
-};
+use super::call_layout::{NAME_IME_ANCHOR, NAME_OK_BTN, NAME_SKIP_BTN, Rect2};
 use super::note_layout::{NOTE_AGE_INPUT, NOTE_BREED_BTN, NOTE_SHUFFLE_BTN};
 use super::*;
 
 mod call;
+mod layout;
 use call::build_call_children;
 pub(super) use call::{model_cue_for_planet, show_custom_fields, sync_model_buttons};
+pub(super) use layout::{apply_layout, snapshot_handles};
 
 /// `OnboardWindow` 字体句柄的轻量快照，便于先写入状态再重排子控件。
 #[derive(Clone, Copy)]
@@ -191,100 +190,4 @@ unsafe fn build_note_children(win: &mut OnboardWindow, hinst: HINSTANCE) {
             ButtonKind::Primary,
         )
     };
-}
-
-pub(super) struct ChildHandles {
-    pub(super) kind: ActiveKind,
-    pub(super) custom: bool,
-    pub(super) note_breed_btn: HWND,
-    pub(super) note_age_edit: HWND,
-    pub(super) note_shuffle_btn: HWND,
-    pub(super) name_edit: HWND,
-    pub(super) name_ok: HWND,
-    pub(super) name_skip: HWND,
-    pub(super) planet_seg: HWND,
-    pub(super) console_btn: HWND,
-    pub(super) key_edit: HWND,
-    pub(super) url_edit: HWND,
-    pub(super) model_edit: HWND,
-    pub(super) model_pick_btn: HWND,
-    pub(super) model_fetch_btn: HWND,
-    pub(super) call_btn: HWND,
-    pub(super) keep_btn: HWND,
-    pub(super) skip_btn: HWND,
-}
-
-pub(super) fn snapshot_handles(w: &OnboardWindow) -> ChildHandles {
-    ChildHandles {
-        kind: w.kind,
-        custom: w.custom,
-        note_breed_btn: w.note_breed_btn,
-        note_age_edit: w.note_age_edit,
-        note_shuffle_btn: w.note_shuffle_btn,
-        name_edit: w.name_edit,
-        name_ok: w.name_ok,
-        name_skip: w.name_skip,
-        planet_seg: w.planet_seg,
-        console_btn: w.console_btn,
-        key_edit: w.key_edit,
-        url_edit: w.url_edit,
-        model_edit: w.model_edit,
-        model_pick_btn: w.model_pick_btn,
-        model_fetch_btn: w.model_fetch_btn,
-        call_btn: w.call_btn,
-        keep_btn: w.keep_btn,
-        skip_btn: w.skip_btn,
-    }
-}
-
-unsafe fn place(h: HWND, dpi: i32, r: Rect2, font: Option<HFONT>) {
-    unsafe {
-        if let Some(f) = font {
-            set_child_font(h, f);
-        }
-        move_child(h, dpi, r.x, r.y, r.w, r.h);
-    }
-}
-
-pub(super) unsafe fn apply_layout(h: &ChildHandles, dpi: i32, fonts: Option<FontHandles>) {
-    let body = fonts.map(|f| f.body);
-    let semi = fonts.map(|f| f.semibold);
-    unsafe {
-        match h.kind {
-            ActiveKind::Package => {
-                place(h.note_breed_btn, dpi, NOTE_BREED_BTN, body);
-                place(h.note_age_edit, dpi, NOTE_AGE_INPUT.edit_inner(), body);
-                place(h.note_shuffle_btn, dpi, NOTE_SHUFFLE_BTN, semi);
-            }
-            ActiveKind::Nameplate => {
-                place(h.name_edit, dpi, NAME_IME_ANCHOR, body);
-                place(h.name_skip, dpi, NAME_SKIP_BTN, semi);
-                place(h.name_ok, dpi, NAME_OK_BTN, semi);
-            }
-            ActiveKind::Call => {
-                if let Some(f) = fonts {
-                    segmented::update_style(h.planet_seg, (f.body, f.semibold), dpi);
-                }
-                move_child(
-                    h.planet_seg,
-                    dpi,
-                    CALL_SEG.x,
-                    CALL_SEG.y,
-                    CALL_SEG.w,
-                    CALL_SEG.h,
-                );
-                place(h.key_edit, dpi, KEY_INPUT.edit_inner(), body);
-                place(h.url_edit, dpi, URL_INPUT.edit_inner(), body);
-                let mrow = model_row(h.custom);
-                place(h.model_edit, dpi, mrow.input.edit_inner(), body);
-                place(h.model_pick_btn, dpi, mrow.pick_btn, body);
-                place(h.model_fetch_btn, dpi, mrow.fetch_btn, body);
-                let footer = call_footer(h.custom);
-                place(h.console_btn, dpi, footer.console_link, body);
-                place(h.keep_btn, dpi, footer.keep_btn, body);
-                place(h.skip_btn, dpi, footer.skip_btn, body);
-                place(h.call_btn, dpi, footer.call_btn, semi);
-            }
-        }
-    }
 }

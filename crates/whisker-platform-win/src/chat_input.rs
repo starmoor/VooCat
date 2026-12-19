@@ -1,34 +1,32 @@
 //! 桌面内联快捷聊天栏：80% 半透明高斯模糊真圆角现代浮窗，与「呼叫喵星」质感统一。
 //! 支持中文输入法、深浅主题热切、Per-Monitor DPI 与失焦自动收起。
-//! 子模块导航：几何布局与画刷 `layout`、窗口创建 `create`、绘制与消息过程 `view`、几何布局测试 `tests`。
+//! 子模块导航：几何布局与画刷 `layout`、窗口创建 `create`、状态与队列 `state`、绘制与消息过程 `view`、几何布局测试 `tests`。
 
 mod create;
 mod layout;
+mod state;
 mod view;
 
 use layout::{
     CHAT_INPUT, ChatInputBrush, HINT_RECT, Rect2, SEND_BTN, apply_chat_round_region,
     place_near_anchor,
 };
+pub(crate) use state::is_dialog_message;
+use state::{CHAT_HWND, ChatWindow, SUBMISSIONS, WINDOW, with_window, with_window_mut};
+pub use state::{drain_submissions, is_chat_window};
 
-use std::{
-    cell::RefCell,
-    io,
-    sync::atomic::{AtomicIsize, Ordering},
-};
+use std::{io, sync::atomic::Ordering};
 
 use whisker_core::geom::Point;
-use whisker_render::frame::Frame;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Gdi::InvalidateRect;
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     EnableWindow, GetCapture, ReleaseCapture, SetFocus,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    DestroyWindow, GA_ROOTOWNER, GetAncestor, GetForegroundWindow, IsDialogMessageW, IsWindow, MSG,
-    SW_HIDE, SW_SHOWNORMAL, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos,
-    ShowWindow, WINDOW_EX_STYLE, WINDOW_STYLE, WS_CLIPCHILDREN, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
-    WS_POPUP,
+    DestroyWindow, GA_ROOTOWNER, GetAncestor, GetForegroundWindow, IsWindow, SW_HIDE,
+    SW_SHOWNORMAL, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow,
+    WINDOW_EX_STYLE, WINDOW_STYLE, WS_CLIPCHILDREN, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
 use crate::ui::{
@@ -49,67 +47,6 @@ pub(super) const CLIENT_W: i32 = 356;
 pub(super) const CLIENT_H: i32 = 80;
 pub(super) const CHAT_CORNER_RADIUS: i32 = 14;
 pub(super) const CHAT_INPUT_RADIUS: f32 = 10.0;
-
-pub(super) static CHAT_HWND: AtomicIsize = AtomicIsize::new(0);
-
-pub(super) struct ChatWindow {
-    pub(super) hwnd: HWND,
-    pub(super) dpi: i32,
-    pub(super) fonts: UiFonts,
-    pub(super) input_brush: ChatInputBrush,
-    pub(super) backdrop: Option<Frame>,
-    pub(super) last_frame: Option<Frame>,
-    pub(super) capturing_backdrop: bool,
-    pub(super) previous_fg: HWND,
-    pub(super) edit: HWND,
-    pub(super) send_btn: HWND,
-    pub(super) focused: bool,
-    pub(super) busy: bool,
-    pub(super) last_hint: String,
-}
-
-thread_local! {
-    pub(super) static WINDOW: RefCell<Option<ChatWindow>> = const { RefCell::new(None) };
-    pub(super) static SUBMISSIONS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
-}
-
-pub(super) fn with_window<R>(f: impl FnOnce(&ChatWindow) -> R) -> Option<R> {
-    WINDOW
-        .try_with(|c| c.try_borrow().ok().and_then(|g| g.as_ref().map(f)))
-        .ok()
-        .flatten()
-}
-
-pub(super) fn with_window_mut<R>(f: impl FnOnce(&mut ChatWindow) -> R) -> Option<R> {
-    WINDOW
-        .try_with(|c| c.try_borrow_mut().ok().and_then(|mut g| g.as_mut().map(f)))
-        .ok()
-        .flatten()
-}
-
-/// 判断给定窗口是否属于快捷聊天栏（含子控件），用于前景监控过滤。
-pub fn is_chat_window(hwnd: HWND) -> bool {
-    let raw = CHAT_HWND.load(Ordering::Relaxed);
-    if raw == 0 || hwnd.is_invalid() {
-        return false;
-    }
-    if hwnd.0 as isize == raw {
-        return true;
-    }
-    // SAFETY: GetAncestor 仅读取窗口所有者链。
-    unsafe { GetAncestor(hwnd, GA_ROOTOWNER) }.0 as isize == raw
-}
-
-/// 供主消息泵转发 Enter、Esc 与 Tab 对话框导航（同时保留中文输入法选字回车）。
-pub(crate) fn is_dialog_message(msg: &mut MSG) -> bool {
-    let raw = CHAT_HWND.load(Ordering::Relaxed);
-    if raw == 0 {
-        return false;
-    }
-    let hwnd = HWND(raw as *mut core::ffi::c_void);
-    // SAFETY: 先确认句柄有效再转发对话框消息。
-    unsafe { IsWindow(Some(hwnd)).as_bool() && IsDialogMessageW(hwnd, msg).as_bool() }
-}
 
 /// 系统主题或 UI 字体切换时热更新当前打开的快捷聊天栏并重截背后毛玻璃背板。
 pub(crate) fn refresh_appearance(font_changed: bool) {
@@ -273,17 +210,6 @@ pub fn destroy() {
             let _ = unsafe { SetForegroundWindow(prev_fg) };
         }
     }
-}
-
-/// 取走用户在快捷聊天栏里提交的所有消息。
-pub fn drain_submissions() -> Vec<String> {
-    SUBMISSIONS
-        .try_with(|q| {
-            q.try_borrow_mut()
-                .map(|mut g| std::mem::take(&mut *g))
-                .unwrap_or_default()
-        })
-        .unwrap_or_default()
 }
 
 #[cfg(test)]

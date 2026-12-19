@@ -1,21 +1,15 @@
 //! 设置面板的 macOS 15 分组卡片布局、控件创建与 `WM_DPICHANGED` 重排表。
-//! 子模块导航：DPI 重排表与布局测试 `layout`，分组卡片控件填充 `populate`。
+//! 子模块导航：子控件构建器 `builder`，DPI 重排表与布局测试 `layout`，分组卡片控件填充 `populate`。
 
-use whisker_render::ui::{
-    CardSpec, DividerSpec, InputSpec,
-    controls::{ButtonKind, ToggleAlign},
-};
+use whisker_render::ui::{CardSpec, DividerSpec, InputSpec};
 use windows::Win32::Graphics::Gdi::HFONT;
-
-use crate::ui::{
-    ChildSpec, SurfaceRole, set_cue_banner, spawn_child,
-    widgets::{self, WidgetKind},
-};
 
 use super::*;
 
+mod builder;
 mod layout;
 mod populate;
+pub(super) use builder::Builder;
 pub(in crate::settings_dialog) use layout::apply_layout;
 pub(in crate::settings_dialog) use populate::populate_controls;
 
@@ -156,135 +150,5 @@ pub(super) fn visible_input_frame(id: i32, rem_mode: usize) -> bool {
         ID_REM_DAYS => rem_mode == 1,
         ID_REM_EVERY | ID_REM_WINDOW => rem_mode == 0,
         _ => true,
-    }
-}
-
-pub(super) struct Builder {
-    pub(super) hwnd: HWND,
-    pub(super) inst: HINSTANCE,
-    pub(super) dpi: i32,
-    pub(super) fonts: FontHandles,
-}
-
-impl Builder {
-    pub(super) unsafe fn label_with(
-        &self,
-        id: i32,
-        text: &str,
-        r: BoxRect,
-        font: HFONT,
-        extra: u32,
-    ) {
-        let spec = ChildSpec {
-            class: "STATIC",
-            text,
-            style: WS_CHILD | WS_VISIBLE | WINDOW_STYLE(extra),
-            x: r.x,
-            y: r.y,
-            w: r.w,
-            h: r.h,
-            id,
-        };
-        unsafe {
-            let _ = spawn_child(self.hwnd, self.inst, font, self.dpi, &spec);
-        }
-    }
-
-    pub(super) unsafe fn label(&self, id: i32, text: &str, r: BoxRect, section: bool) {
-        let font = if section {
-            self.fonts.section
-        } else {
-            self.fonts.body
-        };
-        unsafe { self.label_with(id, text, r, font, 0) };
-    }
-
-    pub(super) unsafe fn edit(&self, id: i32, text: &str, frame: BoxRect, extra: u32, cue: &str) {
-        let inner = frame.edit_inner();
-        let spec = ChildSpec {
-            class: "EDIT",
-            text,
-            style: WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(extra),
-            x: inner.x,
-            y: inner.y,
-            w: inner.w,
-            h: inner.h,
-            id,
-        };
-        let h = unsafe { spawn_child(self.hwnd, self.inst, self.fonts.body, self.dpi, &spec) };
-        if !cue.is_empty() {
-            unsafe { set_cue_banner(h, cue) };
-        }
-    }
-
-    unsafe fn toggle(&self, id: i32, text: &str, r: BoxRect, checked: bool) {
-        let spec = ChildSpec {
-            class: "BUTTON",
-            text,
-            style: WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_OWNERDRAW as u32),
-            x: r.x,
-            y: r.y,
-            w: r.w,
-            h: r.h,
-            id,
-        };
-        let h = unsafe { spawn_child(self.hwnd, self.inst, self.fonts.body, self.dpi, &spec) };
-        unsafe {
-            widgets::attach_widget(
-                h,
-                WidgetKind::Toggle {
-                    align: ToggleAlign::Right,
-                    bg: SurfaceRole::Card,
-                },
-                checked,
-            );
-        }
-    }
-
-    pub(super) unsafe fn button(
-        &self,
-        id: i32,
-        text: &str,
-        r: BoxRect,
-        kind: ButtonKind,
-        bg: SurfaceRole,
-    ) -> HWND {
-        let font = if matches!(kind, ButtonKind::Primary) {
-            self.fonts.semibold
-        } else {
-            self.fonts.body
-        };
-        let spec = ChildSpec {
-            class: "BUTTON",
-            text,
-            style: WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_OWNERDRAW as u32),
-            x: r.x,
-            y: r.y,
-            w: r.w,
-            h: r.h,
-            id,
-        };
-        let h = unsafe { spawn_child(self.hwnd, self.inst, font, self.dpi, &spec) };
-        unsafe { widgets::attach_widget(h, WidgetKind::Push { kind, bg }, false) };
-        h
-    }
-
-    pub(super) unsafe fn listbox(&self, id: i32, frame: BoxRect) -> HWND {
-        let inner = frame.list_inner();
-        let spec = ChildSpec {
-            class: "LISTBOX",
-            text: "",
-            style: WS_CHILD
-                | WS_VISIBLE
-                | WS_VSCROLL
-                | WS_TABSTOP
-                | WINDOW_STYLE((LBS_NOTIFY | LBS_NOINTEGRALHEIGHT) as u32),
-            x: inner.x,
-            y: inner.y,
-            w: inner.w,
-            h: inner.h,
-            id,
-        };
-        unsafe { spawn_child(self.hwnd, self.inst, self.fonts.body, self.dpi, &spec) }
     }
 }
