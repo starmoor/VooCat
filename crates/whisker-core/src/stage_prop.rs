@@ -41,6 +41,10 @@ pub enum PropKind {
     ScratchPost,
     /// 钻纸箱躲猫猫演出使用的瓦楞纸箱（支持箱内探耳、箱口探爪、惊喜蹦出三段）。
     PeekBox,
+    /// 投喂小鱼干演出道具（落下的金黄小鱼干与小碟）。
+    TreatFish,
+    /// 投喂猫条演出道具（右侧递出的猫条包装与奶黄肉泥）。
+    TreatTube,
     /// 退出演出使用的小木门。
     Door,
     /// 退出演出使用的暖绒猫窝主题。
@@ -67,13 +71,15 @@ impl PropKind {
             | PropKind::WaterBowl
             | PropKind::YarnBall
             | PropKind::PeekBox
+            | PropKind::TreatFish
+            | PropKind::TreatTube
             | PropKind::Door
             | PropKind::DepartBed
             | PropKind::DepartBox => PropLayer::InFrontOfCat,
         }
     }
 
-    /// 该道具是否需要在指定渲染层参与绘制（例如小木门/饭碗/水碗/毛线球/猫抓板/躲猫猫纸箱同时横跨 `BehindCat` 与 `InFrontOfCat`）。
+    /// 该道具是否需要在指定渲染层参与绘制（例如小木门/饭碗/水碗/毛线球/猫抓板/躲猫猫纸箱/零食投喂同时横跨 `BehindCat` 与 `InFrontOfCat`）。
     pub const fn occupies(self, layer: PropLayer) -> bool {
         match self {
             PropKind::Nest => matches!(layer, PropLayer::BehindCat),
@@ -83,6 +89,8 @@ impl PropKind {
             | PropKind::YarnBall
             | PropKind::ScratchPost
             | PropKind::PeekBox
+            | PropKind::TreatFish
+            | PropKind::TreatTube
             | PropKind::Door
             | PropKind::DepartBed
             | PropKind::DepartBox => {
@@ -97,7 +105,11 @@ impl PropKind {
             PropKind::Nest | PropKind::Blanket => 260.0,
             PropKind::ScratchPost | PropKind::PeekBox => 250.0,
             PropKind::Door | PropKind::DepartBed | PropKind::DepartBox => 240.0,
-            PropKind::DeskKeyboard | PropKind::FoodBowl | PropKind::WaterBowl => 220.0,
+            PropKind::DeskKeyboard
+            | PropKind::FoodBowl
+            | PropKind::WaterBowl
+            | PropKind::TreatFish
+            | PropKind::TreatTube => 220.0,
             PropKind::YarnBall => 200.0,
         }
     }
@@ -112,7 +124,10 @@ impl PropKind {
             | PropKind::ScratchPost
             | PropKind::PeekBox => 220.0,
             PropKind::DeskKeyboard => 210.0,
-            PropKind::FoodBowl | PropKind::WaterBowl => 200.0,
+            PropKind::FoodBowl
+            | PropKind::WaterBowl
+            | PropKind::TreatFish
+            | PropKind::TreatTube => 200.0,
             PropKind::YarnBall => 190.0,
         }
     }
@@ -129,6 +144,8 @@ impl PropKind {
             Prop::YarnBall => Some(PropKind::YarnBall),
             Prop::ScratchPost => Some(PropKind::ScratchPost),
             Prop::PeekBox => Some(PropKind::PeekBox),
+            Prop::TreatFish => Some(PropKind::TreatFish),
+            Prop::TreatTube => Some(PropKind::TreatTube),
         }
     }
 }

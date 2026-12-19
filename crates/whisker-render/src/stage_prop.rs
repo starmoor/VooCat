@@ -1,5 +1,5 @@
 //! 统一舞台道具渲染器：按 `BehindCat` / `Mid` / `InFrontOfCat` 三层绘制日常道具、互动道具与开箱道具。
-//! 子模块导航：踩奶软垫 `blanket`、退出小木门 `door`、猫窝与纸箱退场 `depart_themes`、互动扩展道具 `interactive`、敲键盘桌台 `keyboard`、钻纸箱躲猫猫 `peek_box`。
+//! 子模块导航：踩奶软垫 `blanket`、退出小木门 `door`、猫窝与纸箱退场 `depart_themes`、互动扩展道具 `interactive`、敲键盘桌台 `keyboard`、钻纸箱躲猫猫 `peek_box`、零食投喂 `treat`。
 
 mod blanket;
 mod depart_themes;
@@ -7,6 +7,7 @@ mod door;
 mod interactive;
 mod keyboard;
 mod peek_box;
+mod treat;
 
 use tiny_skia::Transform;
 use whisker_core::{
@@ -180,6 +181,8 @@ fn draw_stage_prop(
             interactive::draw_scratch_post(cv, look, prop.phase, body_t, layer)
         }
         (PropKind::PeekBox, _) => peek_box::draw_peek_box(cv, look, prop.phase, body_t, layer),
+        (PropKind::TreatFish, _) => treat::draw_treat_fish(cv, look, prop.phase, body_t, layer),
+        (PropKind::TreatTube, _) => treat::draw_treat_tube(cv, look, prop.phase, body_t, layer),
         _ => Some(()),
     }
 }

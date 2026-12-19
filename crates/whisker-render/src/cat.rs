@@ -26,7 +26,10 @@ use body::{
     draw_torso_markings, leg_capsule_path, torso_envelope_path,
 };
 pub use coat::CoatPattern;
-pub use fx::{LaserDotStyle, PounceDustStyle, draw_laser_dot, draw_pounce_dust};
+pub use fx::{
+    AmbientFxStyle, AmbientKind, LaserDotStyle, PounceDustStyle, draw_ambient_fx, draw_laser_dot,
+    draw_pounce_dust,
+};
 use fx::{draw_collar_rig, draw_ground_fx};
 use head::draw_head_rig;
 pub use look::{CANVAS, Look};

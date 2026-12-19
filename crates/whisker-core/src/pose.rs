@@ -172,6 +172,8 @@ pub enum Prop {
     YarnBall,
     ScratchPost,
     PeekBox,
+    TreatFish,
+    TreatTube,
 }
 
 /// 落地特效对应的支撑表面材质。

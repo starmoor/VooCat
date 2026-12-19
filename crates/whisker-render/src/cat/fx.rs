@@ -1,13 +1,15 @@
-//! 默认猫的地面扬尘、项圈、晕眩漩涡眼/星环、连续张嘴与激光红点/扑击尘土绘制。
+//! 默认猫的地面扬尘、项圈、晕眩漩涡眼/星环、连续张嘴、激光红点/扑击尘土与氛围情绪粒子绘制。
 //!
-//! 子模块导航：连续张嘴与卷舌绘制 `mouth`，晕眩漩涡眼与星环绘制 `dizzy`，激光红点与扑击尘土原语 `laser_dust`。
+//! 子模块导航：连续张嘴与卷舌绘制 `mouth`，晕眩漩涡眼与星环绘制 `dizzy`，激光红点与扑击尘土原语 `laser_dust`，克制氛围情绪粒子 `ambient`。
 
+mod ambient;
 mod dizzy;
 mod laser_dust;
 mod mouth;
 
 use super::*;
 
+pub use ambient::{AmbientFxStyle, AmbientKind, draw_ambient_fx};
 pub(super) use dizzy::{draw_dizzy_eye, draw_dizzy_fx};
 pub use laser_dust::{LaserDotStyle, PounceDustStyle, draw_laser_dot, draw_pounce_dust};
 pub(super) use mouth::{draw_open_mouth, draw_open_mouth_with_tongue};

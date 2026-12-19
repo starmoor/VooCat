@@ -26,8 +26,8 @@ pub(in super::super) fn default_span_secs(name: &str) -> f32 {
         "type" => 0.90,
         "knead" => 1.90,
         "eat" | "drink" => 1.40,
-        "yarn" => 1.20,
-        "scratch" => 1.30,
+        "yarn" | "treat-fish" => 1.20,
+        "scratch" | "treat-tube" => 1.30,
         "peek-box" => 1.40,
         "peek-box-swat" => 0.90,
         "peek-box-pop" => 1.00,
@@ -57,6 +57,8 @@ pub(in super::super) fn interactive_prop_kind(
         "drink" => Some(PropKind::WaterBowl),
         "yarn" => Some(PropKind::YarnBall),
         "scratch" => Some(PropKind::ScratchPost),
+        "treat-fish" => Some(PropKind::TreatFish),
+        "treat-tube" => Some(PropKind::TreatTube),
         _ => None,
     }
 }
