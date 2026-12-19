@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 208 | 43191 | `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 238 | 52203 | `lib.rs` |
-| `whisker-llm` | `crates/whisker-llm/src/` | 16 | 3051 | `lib.rs` |
-| `whisker-mod` | `crates/whisker-mod/src/` | 51 | 10221 | `lib.rs` |
+| `voocat` | `crates/voocat/src/` | 210 | 43214 | `main.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 239 | 52213 | `lib.rs` |
+| `whisker-llm` | `crates/whisker-llm/src/` | 17 | 3060 | `lib.rs` |
+| `whisker-mod` | `crates/whisker-mod/src/` | 53 | 10242 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 17 | 2887 | `lib.rs` |
-| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 100 | 18940 | `lib.rs` |
-| `whisker-render` | `crates/whisker-render/src/` | 70 | 14720 | `lib.rs` |
+| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 101 | 18956 | `lib.rs` |
+| `whisker-render` | `crates/whisker-render/src/` | 72 | 14747 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 15 | 3499 | `main.rs` |
-| **合计** | - | **715** | **148712** | - |
+| **合计** | - | **724** | **148818** | - |
 
 ## 源码索引
 
-### voocat（208 个文件，43191 行）
+### voocat（210 个文件，43214 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -130,7 +130,8 @@
 | `runtime/brain/trace/redact.rs` | 凭据脱敏与单行日志截断辅助：对密钥、Bearer/Basic 头、URL userinfo 与独立令牌先脱敏再按字边界截断。 | 298 |
 | `runtime/brain/trace/tests.rs` | 大模型日志格式化与凭据脱敏单元测试。 | 123 |
 | `runtime/brain/worker.rs` | 大脑双泳道后台工作线程（聊天与反应）启动、存活守卫与测试用离线假实现。 | 226 |
-| `runtime/context.rs` | 提示词：把猫的身份、现状与刚发生的事整理成给大模型的话。只做文字，不发请求。 | 352 |
+| `runtime/context.rs` | 提示词：把猫的身份、现状与刚发生的事整理成给大模型的话。只做文字，不发请求。 | 237 |
+| `runtime/context/format.rs` | 运行时系统提示词的状态、时段、行为、互动与短事件中文文案映射。 | 128 |
 | `runtime/context/tests.rs` | 提示词拼装、人设读取与窗口标题隐私边界单元测试。 | 171 |
 | `runtime/context/tests/prompt_sections.rs` | 系统提示词中的 mod 人设补充、记忆分级预算与提醒摘要注入单元测试。 | 204 |
 | `runtime/control.rs` | 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。 | 176 |
@@ -203,7 +204,8 @@
 | `runtime/tests/onboard/models_and_note.rs` | 开箱第四幕异步拉取模型列表与第一幕便签条同步/落盘集成测试。 | 244 |
 | `runtime/tests/peers.rs` | 多实例传感器中枢选举、故障接任与同伴发现的单元测试。 | 161 |
 | `runtime/tests/poke.rs` | 运行时短按轻戳、连续狂点烦躁与拖拽阈值分离的回归测试。 | 233 |
-| `runtime/tests/reminders.rs` | 运行时提醒气泡队列、非提醒确认互不干扰与大模型改写/流式预览挂起恢复单元测试。 | 355 |
+| `runtime/tests/reminders.rs` | 运行时提醒气泡队列与非提醒确认互不干扰单元测试。 | 217 |
+| `runtime/tests/reminders/preview.rs` | 运行时提醒气泡在大模型改写、流式预览与非提醒确认并发时的挂起恢复测试。 | 148 |
 | `runtime/tests/reminders/snooze.rs` | 运行时提醒开箱/退场/隐私门控、稍后提醒写盘广播、跨重启不提前重弹与气泡按钮点击全链路回归测试。 | 346 |
 | `runtime/tests/settings_dialog.rs` | 运行时托盘退出、设置弹窗应用补丁、改猫名删实例与开箱铭牌聚焦测试。 | 228 |
 | `runtime/tests/settings_dialog/instance_and_fetcher.rs` | 设置弹窗改猫名、安全删除实例与模型列表拉取回调注入集成测试。 | 304 |
@@ -234,7 +236,7 @@
 | `usage_summary.rs` | 每日使用回顾小结：按类目聚合焦点时段、产出克制自然的猫味规则小结，并提供脱敏后的 LLM 事实摘要。 | 343 |
 | `usage_summary/tests.rs` | 每日使用回顾小结与隐私脱敏单元测试。 | 158 |
 
-### whisker-core（238 个文件，52203 行）
+### whisker-core（239 个文件，52213 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -269,7 +271,8 @@
 | `behavior/jump_arc.rs` | 跳跃防往返记录：4 槽 LRU 近期平台表。 | 67 |
 | `behavior/jump_exec.rs` | 跳跃起跳校验与蓄力、飞行、落地三阶段状态推进。 | 309 |
 | `behavior/jump_pose.rs` | 跳跃四段真猫生物力学帧姿态合成：蓄力下蹲 -> 蹬地窜起 -> 过顶微收 -> 俯冲伸爪落地缓冲。 | 207 |
-| `behavior/micro.rs` | 双槽位过程微动作运行时：精确竞争泊松采样、三段包络、通道互斥与槽位调度。 | 349 |
+| `behavior/micro.rs` | 双槽位过程微动作运行时：精确竞争泊松采样、三段包络、通道互斥与槽位调度。 | 243 |
+| `behavior/micro/sample.rs` | 双槽位过程微动作的竞争泊松采样、槽位推进与性格/情绪速率调制。 | 116 |
 | `behavior/micro/types.rs` | 过程微动作核心类型、枚举标识、三段包络、只读规格与活跃槽位定义。 | 276 |
 | `behavior/micro_ledge_tests.rs` | 窗边低头观察/测距微动作（`MicroId::LedgeDangle`）与发呆歪头（`HeadTilt`）门控、边距换算与姿态有限性测试。 | 289 |
 | `behavior/micro_ledge_tests/cheek_rub.rs` | ID-39 蹭颊（`CheekRub`）微动作规格、Quiet 门控、通道互斥、情绪调制与姿态边界回归测试。 | 257 |
@@ -479,7 +482,7 @@
 | `world/tests/window_pass_dead_end/backdrop.rs` | 全屏与最大化背景墙遮挡、探头取消、跨屏独立与回弹跳过的集成测试。 | 259 |
 | `world/tick.rs` | `World` 的单拍推进：更新开箱、捂眼、行为、朝向、注视、落地特效与骨骼惯性混合。 | 230 |
 
-### whisker-llm（16 个文件，3051 行）
+### whisker-llm（17 个文件，3060 行）
 
 > 路径前缀：`crates/whisker-llm/src/`
 
@@ -493,7 +496,8 @@
 | `client/redact_tests.rs` | 错误正文先脱敏后截断与 URL 凭据脱敏的纯函数单元测试（不依赖回环网络）。 | 123 |
 | `client/stream_io.rs` | HTTP 流式读取、非 SSE 响应兜底与错误正文脱敏截断辅助。 | 184 |
 | `client/tests.rs` | HTTP 客户端的测试：一段段假流，加上本机回环上的假服务。都不碰外网。 | 5 |
-| `client/tests/loopback.rs` | HTTP 客户端本机回环假服务、超时截断、密钥脱敏与可选真机联网测试。 | 347 |
+| `client/tests/loopback.rs` | HTTP 客户端本机回环假服务、超时截断与密钥脱敏测试。 | 252 |
+| `client/tests/loopback/live_and_anthropic.rs` | 可选真机联网工具调用与 Anthropic 端点协议回环测试。 | 104 |
 | `client/tests/stream.rs` | HTTP 客户端纯内存流读取、非 SSE 兜底与错误处理单元测试。 | 211 |
 | `client/tests/stream/anthropic.rs` | Anthropic SSE/非 SSE 响应解析、用量合并与 OpenAI `stream_options` 回退单元测试。 | 162 |
 | `message.rs` | 对话消息与工具定义。字段名与 OpenAI 的格式一致，序列化后直接进请求体。 | 167 |
@@ -502,7 +506,7 @@
 | `sse.rs` | SSE 流的解析：把一行行 `data:` 攒成文字、推理与工具调用。 | 307 |
 | `usage.rs` | 结构化大模型 token 用量解析与汇总（兼容 OpenAI、DeepSeek 与 Anthropic 字段）。 | 201 |
 
-### whisker-mod（51 个文件，10221 行）
+### whisker-mod（53 个文件，10242 行）
 
 > 路径前缀：`crates/whisker-mod/src/`
 
@@ -513,11 +517,12 @@
 | `api/actions.rs` | 沙箱运行期动作与查询接口：绑定 say、act、micro、set_reminder、remember、state、read 与私有 kv。 | 229 |
 | `assets.rs` | 素材：mod 读自己目录里的文件。名字只能是文件名，不许带路径，大小有上限。 | 131 |
 | `error.rs` | mod 侧的错误：哪个 mod、出了什么事。装不上与跑出错分开，前者整个 mod 不加载。 | 60 |
-| `host.rs` | 宿主：管 mod 的沙箱与登记结果，把工具调用、钩子、定时器派进去，把意图收出来。 | 352 |
+| `host.rs` | 宿主：管 mod 的沙箱与登记结果，把工具调用、钩子、定时器派进去，把意图收出来。 | 195 |
 | `host/bundled.rs` | 内置 mod 的测试：从编进程序的文本里装、盘上的同 id 目录压过它、记号文件停用、个数上限留位子。 | 167 |
 | `host/cases.rs` | 宿主的测试：装 mod、调工具、预算拦截与危险库隔离。 | 230 |
 | `host/cases/lifecycle.rs` | 宿主的生命周期与扩展测试：加载报错、钩子改话、定时器、状态素材、热重载与校验。 | 306 |
 | `host/cases/security.rs` | 宿主的文件安全测试：拒绝符号链接清单/入口脚本与阻塞型命名管道。 | 74 |
+| `host/dispatch.rs` | 宿主事件派发：将工具调用、说话改写钩子、信号钩子与到点定时器派入各 mod 沙箱。 | 169 |
 | `host/gates.rs` | 宿主的测试：登记数到上限就拒、mod 停用后说清楚、`mod check` 只装目标、隐藏目录不算 mod、`voocat.look` 是登记类的。 | 6 |
 | `host/gates/check_and_look.rs` | 宿主单模检查、隐藏目录过滤、配色权限与多配色包顺位加载测试。 | 209 |
 | `host/gates/examples_schema.rs` | 官方示例 mod 全量加载检查与 `docs/mod.schema.json` 清单约束对齐回归测试。 | 92 |
@@ -548,7 +553,8 @@
 | `pack/zip/write.rs` | 标准单卷 zip 容器的归档写入、deflate 压缩回退与目录尾记录编码。 | 89 |
 | `pattern.rs` | Lua 模式匹配的 Rust 实现，带步数上限以防病态回溯卡死主循环。 | 241 |
 | `pattern/captures.rs` | Lua 模式匹配的捕获管理、回溯量词展开（`+`/`*`/`-`）与捕获提取辅助。 | 154 |
-| `pattern/cases.rs` | 模式匹配的测试：与 Lua 自带的 C 实现逐例对照返回值与报错，另验步数上限把病态模式截住。 | 356 |
+| `pattern/cases.rs` | 模式匹配的测试：与 Lua 自带的 C 实现逐例对照返回值与报错。 | 195 |
+| `pattern/cases/limits.rs` | 模式匹配的步数上限、字面线性查找、内存约束与辅助函数单元测试。 | 170 |
 | `pattern/classes.rs` | Lua 模式字符类解析、括号字符集匹配、配对查找与字面子串查找。 | 183 |
 | `pattern_fns.rs` | 模式函数：为 Lua 暴露 `string.find`、`match`、`gmatch`、`gsub` 兼容封装。 | 282 |
 | `pattern_fns/gsub.rs` | 受 Lua 内存上限约束的 `string.gsub` 实现与替换模板展开。 | 198 |
@@ -584,7 +590,7 @@
 | `sound/foley.rs` | 轻柔 Foley 拟物音与提醒风铃合成（触键、纸箱摩擦、铭牌刻字/退格与双音风铃）。 | 117 |
 | `surface.rs` | Surface：宠物窗口的抽象。运行时只认这个 trait，Windows 与 macOS 各自实现。 | 104 |
 
-### whisker-platform-win（100 个文件，18940 行）
+### whisker-platform-win（101 个文件，18956 行）
 
 > 路径前缀：`crates/whisker-platform-win/src/`
 
@@ -600,7 +606,8 @@
 | `chat_input/tests.rs` | 快捷聊天栏布局与圆角内缩几何单元测试。 | 24 |
 | `chat_input/view.rs` | 桌面内联快捷聊天栏的 80% 磨砂毛玻璃自绘、焦点环、失焦自动收起与 DPI 切换。 | 339 |
 | `debug_window.rs` | 原生 Win32 可编辑三栏实时数值调试窗口：macOS 15 卡片风格，支持基础数值编辑、复选框临时覆写、调试开关、门控概率只读显示与 18 项动作直触。 | 277 |
-| `debug_window/cli_bar.rs` | 调试窗口底部全宽卡片（Card 10）：常用 CLI 快捷入口控件构建与点击派发。 | 359 |
+| `debug_window/cli_bar.rs` | 调试窗口底部全宽卡片（Card 10）：常用 CLI 快捷入口控件构建与点击派发。 | 221 |
+| `debug_window/cli_bar/actions.rs` | 调试窗口 Card 10「常用 CLI 快捷入口」按钮点击派发与回放文件选择。 | 154 |
 | `debug_window/cli_bar/catalog.rs` | 调试窗口 Card 10 控件 ID、快捷命令/微动作目录表、逻辑几何与防重叠单测。 | 179 |
 | `debug_window/handlers.rs` | 调试窗口的消息过程、脏标记追踪、焦点环联动与命令分发。 | 334 |
 | `debug_window/handlers/form.rs` | 调试窗口的严格表单解析、复选框即时生效与覆写参数提交逻辑。 | 273 |
@@ -691,7 +698,7 @@
 | `window/sensors.rs` | 宠物窗口全局输入钩子、前台窗口监听与会话通知的线程本地生命周期管理。 | 74 |
 | `window/surface.rs` | 宠物窗口的 Win32 窗口类注册、DIB 位图创建与 `Surface` trait 实现。 | 115 |
 
-### whisker-render（70 个文件，14720 行）
+### whisker-render（72 个文件，14747 行）
 
 > 路径前缀：`crates/whisker-render/src/`
 
@@ -756,9 +763,10 @@
 | `text/draw.rs` | 文字栅格化绘制：常规与合成加粗文本绘制、变换绘制及逐字形覆盖率采样。 | 196 |
 | `text/tests.rs` | 文字排版、折行与栅格化边界的单元测试。 | 282 |
 | `ui.rs` | Windows 专属 macOS 15 Sequoia 风格 UI 主题令牌与基础几何类型（仅 Windows 与单测编译，不随 macOS 产物链接）。 | 283 |
-| `ui/controls.rs` | macOS 15 风格控件外观渲染：按钮、开关、紧凑复选框、分段控件、面板背景与 Sheet 对话框底板。 | 353 |
+| `ui/controls.rs` | macOS 15 风格控件外观渲染：按钮、开关、紧凑复选框、分段控件、面板背景与 Sheet 对话框底板。 | 240 |
 | `ui/controls/panel.rs` | 面板与磨砂浮窗底板渲染：窗口分组卡片背景、模糊背板合成与现代输入浮窗底板。 | 147 |
 | `ui/controls/segmented.rs` | macOS 15 风格分段控件底板渲染：凹槽轨道、悬浮选中胶囊与细竖分隔线。 | 110 |
+| `ui/controls/toggles.rs` | macOS 15 风格开关与紧凑复选框控件底板渲染。 | 127 |
 | `ui/menu.rs` | macOS 15 风格自绘弹出菜单：排版、命中测试、屏幕工作区防溢出定位与逐像素 alpha 渲染。 | 294 |
 | `ui/menu/backdrop.rs` | 弹出菜单高斯模糊背板：两趟可分离高斯模糊与降采样/双线性上采样。 | 143 |
 | `ui/menu/render.rs` | macOS 15 风格弹出菜单逐像素渲染：镂空投影、磨砂背板、分隔线、胶囊选中态与文本绘制。 | 161 |
@@ -766,7 +774,8 @@
 | `ui/primitives.rs` | macOS 15 风格 UI 基础矢量图元：柔和多层投影、外扩镂空投影、分组卡片、细分隔线、输入框描边与勾选符号。 | 235 |
 | `ui/tests.rs` | Windows 专属 UI 主题、控件渲染与弹出菜单排版单元测试（可在 macOS 离线执行）。 | 6 |
 | `ui/tests/controls.rs` | UI 主题配色、控件尺寸渲染、字体加载隔离与投影基元边界单元测试。 | 228 |
-| `ui/tests/menu.rs` | 弹出菜单排版、命中测试、工作区定位与高斯模糊背板单元测试。 | 347 |
+| `ui/tests/menu.rs` | 弹出菜单排版、命中测试、工作区定位与高斯模糊背板单元测试。 | 203 |
+| `ui/tests/menu/render.rs` | 弹出菜单高斯模糊背板裁剪、禁用项绘制与超长标签截断回归测试。 | 157 |
 
 ### xtask（15 个文件，3499 行）
 
