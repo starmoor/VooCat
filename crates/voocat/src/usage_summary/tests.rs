@@ -156,3 +156,58 @@ fn privacy_never_leaks_window_titles_or_executable_paths() {
         );
     }
 }
+
+#[test]
+fn focus_week_bar_covers_empty_peak_full_and_midnight_crossing() {
+    // 1. 全零记录优雅降级为温和提示。
+    let empty = build_focus_week_bar(&[], SAMPLE_DAY, BEIJING_OFFSET);
+    assert_eq!(empty.active_days, 0);
+    assert_eq!(empty.total_minutes, 0);
+    assert_eq!(empty.daily_minutes, [0; 7]);
+    assert!(empty.bar_text.contains("暂无记录"), "{}", empty.bar_text);
+
+    // 2. 单日峰值（仅当天 120 分钟）。
+    let single = vec![span_at(10, 0, 120, Category::Work, "Code", "focus")];
+    let peak = build_focus_week_bar(&single, SAMPLE_DAY, BEIJING_OFFSET);
+    assert_eq!(peak.active_days, 1);
+    assert_eq!(peak.total_minutes, 120);
+    assert_eq!(peak.daily_minutes[6], 120);
+    assert!(peak.bar_text.contains('█'), "{}", peak.bar_text);
+    assert!(peak.bar_text.contains("1天/120分"), "{}", peak.bar_text);
+
+    // 3. 满勤 7 天（每天递增 30 分钟，含 2026-12-12..2026-12-18）。
+    let full_spans: Vec<FocusSpan> = (0..7u64)
+        .map(|i| {
+            let start = DAY_START_UTC_MS - (6 - i) * MS_PER_DAY + 9 * MS_PER_HOUR;
+            FocusSpan {
+                app: "SecretApp.exe".into(),
+                category: Category::Work,
+                title: "绝密标题".into(),
+                start: UnixMs(start),
+                end: UnixMs(start + (i + 1) * 30 * MS_PER_MINUTE),
+            }
+        })
+        .collect();
+    let full = build_focus_week_bar(&full_spans, SAMPLE_DAY, BEIJING_OFFSET);
+    assert_eq!(full.active_days, 7);
+    assert_eq!(full.total_minutes, 840);
+    assert_eq!(full.daily_minutes, [30, 60, 90, 120, 150, 180, 210]);
+    assert!(full.bar_text.contains("7天/840分"), "{}", full.bar_text);
+    assert!(!full.bar_text.contains("SecretApp"));
+    assert!(!full.bar_text.contains("绝密标题"));
+
+    // 4. 跨午夜边界：2026-12-17 23:30 开始持续 90 分钟 → 30 分钟归前一天，60 分钟归当天。
+    let cross_start = DAY_START_UTC_MS - 30 * MS_PER_MINUTE;
+    let cross = vec![FocusSpan {
+        app: "Code".into(),
+        category: Category::Work,
+        title: "night".into(),
+        start: UnixMs(cross_start),
+        end: UnixMs(cross_start + 90 * MS_PER_MINUTE),
+    }];
+    let cross_bar = build_focus_week_bar(&cross, SAMPLE_DAY, BEIJING_OFFSET);
+    assert_eq!(cross_bar.active_days, 2);
+    assert_eq!(cross_bar.daily_minutes[5], 30);
+    assert_eq!(cross_bar.daily_minutes[6], 60);
+    assert_eq!(cross_bar.total_minutes, 90);
+}

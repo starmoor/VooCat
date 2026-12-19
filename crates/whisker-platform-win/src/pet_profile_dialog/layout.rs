@@ -408,13 +408,17 @@ pub(super) unsafe fn populate_controls(
     ] {
         add_label(text, LAYOUT_SPECS[idx].1, font, id);
     }
-    let today_with_pedometer = if view.pedometer_summary.trim().is_empty() {
-        view.today_summary.clone()
-    } else if view.today_summary.trim().is_empty() {
-        view.pedometer_summary.clone()
-    } else {
-        format!("{}\n{}", view.today_summary, view.pedometer_summary)
-    };
+    let mut today_lines = Vec::new();
+    if !view.today_summary.trim().is_empty() {
+        today_lines.push(view.today_summary.as_str());
+    }
+    if !view.pedometer_summary.trim().is_empty() {
+        today_lines.push(view.pedometer_summary.as_str());
+    }
+    if !view.focus_week_bar.trim().is_empty() {
+        today_lines.push(view.focus_week_bar.as_str());
+    }
+    let today_with_pedometer = today_lines.join("\n");
     make(
         "STATIC",
         &today_with_pedometer,

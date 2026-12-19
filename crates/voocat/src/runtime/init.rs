@@ -73,7 +73,9 @@ pub(super) fn bootstrap(opts: RunOptions) -> io::Result<Boot> {
 
     let monitors = setup::load_monitors(platform.as_ref(), &mut logger);
     let mut scale = opts.scale.unwrap_or(1.0);
-    let look = Look::orange();
+    let (font, worker, settings) = setup::load_font_worker_settings(&dirs, &mut logger);
+    let mut look = Look::orange();
+    look.accessory = settings.accessory_kind();
     let frame = first_frame(&look, scale)?;
     let size = Point::new(frame.width as i32, frame.height as i32);
     let primary = Monitor::primary(&monitors)
@@ -140,7 +142,6 @@ pub(super) fn bootstrap(opts: RunOptions) -> io::Result<Boot> {
     let started = clock.mono();
     // 显示器列表里主屏不一定排第一，下标按窗口落点找。
     let monitor = monitor_of(&monitors, pos, size);
-    let (font, worker, settings) = setup::load_font_worker_settings(&dirs, &mut logger);
     let mut app = App {
         id: opts.id,
         platform,

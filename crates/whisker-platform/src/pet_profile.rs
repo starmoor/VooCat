@@ -27,6 +27,8 @@ pub struct PetProfileView {
     pub today_summary: String,
     /// 今日桌面步数计摘要（如 `"今日巡逻 128 步 · 跳窗 3 次"`）。
     pub pedometer_summary: String,
+    /// 近 7 天脱敏专注活跃微条（仅含聚合分钟与活跃天数）。
+    pub focus_week_bar: String,
     /// 已解锁的成就徽章名称列表（由陪伴天数、亲密度、显式记忆与今日专注等真实数据派生）。
     pub badges: Vec<String>,
     /// 对话性格倾向：粘人度（0..=100）。
@@ -374,6 +376,7 @@ mod tests {
             intimacy_note: "愿意主动凑过来蹭一蹭屏幕".into(),
             today_summary: "今天一起安静待了 45 分钟".into(),
             pedometer_summary: format_pedometer_summary(128, 3),
+            focus_week_bar: "近7天 ··▂▄▆█▂（5天/170分）".into(),
             badges: vec!["初遇同行".into(), "专注搭子".into()],
             personality_clinginess: 65,
             personality_tsundere: 25,
