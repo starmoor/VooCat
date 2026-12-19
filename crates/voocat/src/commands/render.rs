@@ -1,20 +1,19 @@
 //! render：headless 把猫画成 PNG。不建窗口，SSH 会话里也能验渲染结果。
-//! 子模块导航：命名姿态与内核采样见 `render/poses.rs`，道具与铭牌预览见 `render/props.rs`。
+//! 子模块导航：参数解析与校验见 `render/args.rs`，命名姿态与内核采样见 `render/poses.rs`，道具与铭牌预览见 `render/props.rs`。
 
 use std::{io, path::PathBuf};
 
 use serde_json::{Value, json};
+#[cfg(test)]
+use whisker_core::behavior::PEEK_CUT_X;
 use whisker_core::{
-    behavior::{OccluderStyle, PEEK_CUT_X, WindowOccluder},
-    geom::Rect,
     paths::display_path,
-    pose::{CAT_TOP, Pose, SCENE_SIZE},
-    rig::{DEFAULT_WEIGHT, Physique, RigPose},
-    stats::{BREEDS, Breed, DEFAULT_AGE_MONTHS, MAX_AGE_MONTHS, MIN_AGE_MONTHS},
+    pose::{CAT_TOP, Pose},
+    rig::RigPose,
 };
 use whisker_render::{
-    bubble::{BubbleKind, SpeechBubble},
-    cat::{self, Look},
+    bubble::SpeechBubble,
+    cat,
     frame::{Frame, FrameDiagnostics},
     scene,
     text::Font,
@@ -22,14 +21,16 @@ use whisker_render::{
 
 use crate::{cli::Opts, pngutil::write_png};
 
+mod args;
 mod poses;
 mod props;
 #[cfg(test)]
 mod tests;
 
-fn bad_input(msg: impl Into<String>) -> io::Error {
-    io::Error::new(io::ErrorKind::InvalidInput, msg.into())
-}
+use args::{
+    bad_input, parse_breed_look, parse_bubble_kind, parse_frames, parse_nonneg, parse_occluders,
+    parse_physique, parse_unit,
+};
 
 pub fn run(opts: &Opts, json: bool) -> io::Result<i32> {
     let out = PathBuf::from(opts.get("out").unwrap_or("voocat-render.png"));
@@ -159,80 +160,6 @@ fn stitch_horizontal(cells: &[Frame]) -> Frame {
     out
 }
 
-fn parse_occluders(opts: &Opts, scale: f32) -> io::Result<(Vec<WindowOccluder>, bool)> {
-    let occ_raw = opts.get("occluder");
-    let peek_raw = opts.get("peek-clip");
-    if occ_raw.is_some() && peek_raw.is_some() {
-        return Err(bad_input("--occluder 与 --peek-clip 不能同时指定"));
-    }
-    let px = |v: f32| (v * scale).round() as i32;
-    if let Some(raw) = peek_raw {
-        let (side, style) = split_style(raw, "--peek-clip")?;
-        let y = px(CAT_TOP);
-        let h = px(SCENE_SIZE.1 - CAT_TOP);
-        let (rect, flip) = match side {
-            "right" => (Rect::new(0, y, px(PEEK_CUT_X), h), false),
-            "left" => {
-                let x = px(SCENE_SIZE.0 - PEEK_CUT_X);
-                (Rect::new(x, y, px(PEEK_CUT_X), h), true)
-            }
-            other => {
-                return Err(bad_input(format!(
-                    "--peek-clip 方向不对：{other}，可用 left 或 right（可附 :hide 或 :shadow）"
-                )));
-            }
-        };
-        return Ok((vec![WindowOccluder { rect, style }], flip));
-    }
-    let Some(raw) = occ_raw else {
-        return Ok((Vec::new(), false));
-    };
-    let (coords, style) = split_style(raw, "--occluder")?;
-    let parts: Vec<&str> = coords.split(',').collect();
-    if parts.len() != 4 {
-        return Err(bad_input(
-            "--occluder 格式为 x,y,w,h[:hide|shadow]（逻辑像素，基于 192×288 整窗）",
-        ));
-    }
-    let mut vals = [0.0f32; 4];
-    for (slot, part) in vals.iter_mut().zip(parts) {
-        let v = part
-            .trim()
-            .parse::<f32>()
-            .ok()
-            .filter(|v| v.is_finite())
-            .ok_or_else(|| bad_input(format!("--occluder 坐标非法：{part}")))?;
-        *slot = v;
-    }
-    if vals[2] <= 0.0 || vals[3] <= 0.0 {
-        return Err(bad_input("--occluder 的宽和高必须大于 0"));
-    }
-    let rect = Rect::new(px(vals[0]), px(vals[1]), px(vals[2]), px(vals[3]));
-    Ok((vec![WindowOccluder { rect, style }], false))
-}
-
-fn split_style<'a>(raw: &'a str, flag: &str) -> io::Result<(&'a str, OccluderStyle)> {
-    match raw.split_once(':') {
-        None => Ok((raw.trim(), OccluderStyle::Hide)),
-        Some((head, "hide")) => Ok((head.trim(), OccluderStyle::Hide)),
-        Some((head, "shadow")) => Ok((head.trim(), OccluderStyle::Shadow)),
-        Some((_, other)) => Err(bad_input(format!(
-            "{flag} 样式不对：{other}，可用 hide 或 shadow"
-        ))),
-    }
-}
-
-fn parse_frames(opts: &Opts, default: u32) -> io::Result<u32> {
-    match opts.get("frames") {
-        Some(n) => n
-            .parse::<u32>()
-            .ok()
-            .filter(|n| (1..=12).contains(n))
-            .ok_or_else(|| bad_input("--frames 要是 1 到 12 的整数")),
-        None => Ok(default),
-    }
-}
-
 fn bubble_overlaps_cat(bubble_tail: Option<(f32, f32)>) -> bool {
     bubble_tail.is_some_and(|(_, ty)| ty > CAT_TOP)
 }
@@ -263,63 +190,4 @@ fn render_json(
         "empty": diag.empty,
         "bubble_overlap": bubble_overlap,
     })
-}
-
-fn parse_unit(raw: &str, what: &str) -> io::Result<f32> {
-    raw.parse::<f32>()
-        .ok()
-        .filter(|v| v.is_finite() && (0.0..=1.0).contains(v))
-        .ok_or_else(|| bad_input(format!("{what} 要是 0 到 1 之间的数")))
-}
-
-fn parse_bubble_kind(opts: &Opts, has_speech: bool) -> io::Result<BubbleKind> {
-    let Some(raw) = opts.get("bubble-kind") else {
-        return Ok(BubbleKind::Passive);
-    };
-    if !has_speech {
-        return Err(bad_input("--bubble-kind 需要配合 --say 使用"));
-    }
-    BubbleKind::parse(raw)
-        .ok_or_else(|| bad_input(format!("未知气泡档位 {raw}，可用：passive interactive ack")))
-}
-
-fn parse_breed_look(opts: &Opts) -> io::Result<Look> {
-    match opts.get("breed") {
-        None => Ok(Look::orange()),
-        Some(raw) => Breed::parse(raw).map(Look::from_breed).ok_or_else(|| {
-            let names: Vec<&str> = BREEDS.iter().map(|b| b.as_str()).collect();
-            bad_input(format!("未知品种 {raw}，可用：{}", names.join(" ")))
-        }),
-    }
-}
-
-fn parse_physique(opts: &Opts) -> io::Result<Physique> {
-    let age = match opts.get("age-months") {
-        None => DEFAULT_AGE_MONTHS,
-        Some(raw) => raw
-            .parse::<f32>()
-            .ok()
-            .filter(|v| v.is_finite() && (MIN_AGE_MONTHS..=MAX_AGE_MONTHS).contains(v))
-            .ok_or_else(|| {
-                bad_input(format!(
-                    "--age-months 要是 {MIN_AGE_MONTHS} 到 {MAX_AGE_MONTHS} 之间的数"
-                ))
-            })?,
-    };
-    let weight = match opts.get("weight") {
-        None => DEFAULT_WEIGHT,
-        Some(raw) => raw
-            .parse::<f32>()
-            .ok()
-            .filter(|v| v.is_finite() && (0.0..=100.0).contains(v))
-            .ok_or_else(|| bad_input("--weight 要是 0 到 100 之间的数"))?,
-    };
-    Ok(Physique::from_profile(age, weight))
-}
-
-fn parse_nonneg(raw: &str, what: &str) -> io::Result<f32> {
-    raw.parse::<f32>()
-        .ok()
-        .filter(|v| v.is_finite() && *v >= 0.0 && *v <= 60.0)
-        .ok_or_else(|| bad_input(format!("{what} 要是 0 到 60 之间的数")))
 }
