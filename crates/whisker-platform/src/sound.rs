@@ -1,5 +1,5 @@
 //! 跨平台程序化音频合成器（22050Hz 16-bit 单声道 PCM，零外部依赖）。
-//! 为全部 13 种 `SoundCue` 合成克制、温暖、治愈的桌宠拟猫声与轻柔 Foley，供 Windows / macOS 平台后端共用。
+//! 为全部 14 种 `SoundCue` 合成克制、温暖、治愈的桌宠拟猫声与轻柔 Foley，供 Windows / macOS 平台后端共用。
 //! 子模块导航：轻量滤波器、噪声源与去爆音归一化见 `sound/dsp.rs`；轻柔 Foley 与提示音合成见 `sound/foley.rs`。
 
 use std::f32::consts::{PI, TAU};
@@ -32,6 +32,7 @@ pub fn synthesize_pcm(cue: SoundCue) -> Vec<i16> {
         SoundCue::EngraveTick => synth_engrave_tick(),
         SoundCue::EraseTick => synth_erase_tick(),
         SoundCue::Chime => synth_chime(),
+        SoundCue::Munch => synth_munch(),
     }
 }
 
@@ -222,5 +223,86 @@ fn synth_yawn() -> Vec<i16> {
     finalize_pcm(&mut buf, 0.74)
 }
 
+/// 14. 零食咀嚼/吧唧双拍轻脆音（215ms）：两段短促酥脆咬合（咔嚓）+ 暖软抿嘴收尾（吧唧）。
+fn synth_munch() -> Vec<i16> {
+    let n = ms_to_samples(215);
+    let mut buf = vec![0.0f32; n];
+    let mut rng = Rng::new(0x100E_000E);
+    let mut bp_hi = BandPass::new(1950.0, 1.5);
+    let mut bp_lo = BandPass::new(820.0, 1.4);
+    let mut lip_lp = OnePoleLp::new(920.0);
+    let mut phase = 0.0f32;
+
+    for (i, out) in buf.iter_mut().enumerate() {
+        let u = i as f32 / n as f32;
+        let noise = rng.next_bipolar();
+        // 两段短促啃咬脉冲：0.02..0.44 主咬合（咔嚓），0.50..0.94 柔和抿嘴（吧唧）。
+        let bite1 = if (0.02..0.44).contains(&u) {
+            let k = (u - 0.02) / 0.42;
+            (-k * 5.6).exp() * soft_env(k, 0.06, 0.30)
+        } else {
+            0.0
+        };
+        let bite2 = if (0.50..0.94).contains(&u) {
+            let k = (u - 0.50) / 0.44;
+            (-k * 4.8).exp() * soft_env(k, 0.08, 0.34)
+        } else {
+            0.0
+        };
+        let env = bite1 + 0.82 * bite2;
+        bp_hi.tune(lerp(2250.0, 1520.0, u), 1.5);
+        bp_lo.tune(lerp(960.0, 680.0, u), 1.4);
+        let crunch = bp_hi.process(noise) * 0.78 + bp_lo.process(noise) * 0.58;
+
+        // 温暖抿嘴低频软音，让咀嚼感更圆润不刺耳。
+        let pitch = if u < 0.48 {
+            lerp(420.0, 270.0, u / 0.48)
+        } else {
+            lerp(390.0, 240.0, (u - 0.48) / 0.52)
+        };
+        phase += TAU * pitch / SR;
+        let smack = lip_lp.process(phase.sin() * 0.46 + (2.0 * phase).sin() * 0.14);
+
+        *out = (crunch + smack) * env * soft_env(u, 0.04, 0.14);
+    }
+    finalize_pcm(&mut buf, 0.78)
+}
+
 #[cfg(test)]
 mod tests;
+
+#[cfg(test)]
+mod munch_tests {
+    use super::*;
+
+    #[test]
+    fn munch_waveform_meets_crunch_profile_and_double_bite_envelope() {
+        let pcm = synthesize_pcm(SoundCue::Munch);
+        let expected_len = ms_to_samples(215);
+        assert_eq!(pcm.len(), expected_len);
+        assert_eq!(pcm, synthesize_pcm(SoundCue::Munch));
+
+        // 首段咔嚓、中间间隙、二段吧唧三段能量应呈现「高-低-高」双拍咀嚼轮廓。
+        let rms_slice = |start_ms: u32, end_ms: u32| -> f64 {
+            let s = ms_to_samples(start_ms).min(pcm.len());
+            let e = ms_to_samples(end_ms).min(pcm.len());
+            let sum: f64 = pcm[s..e]
+                .iter()
+                .map(|&v| {
+                    let f = v as f64 / i16::MAX as f64;
+                    f * f
+                })
+                .sum();
+            (sum / (e - s).max(1) as f64).sqrt()
+        };
+        let bite1_rms = rms_slice(8, 70);
+        let gap_rms = rms_slice(95, 108);
+        let bite2_rms = rms_slice(112, 180);
+        assert!(bite1_rms > 0.05, "第一拍咀嚼能量过低：{bite1_rms}");
+        assert!(bite2_rms > 0.04, "第二拍抿嘴能量过低：{bite2_rms}");
+        assert!(
+            gap_rms < bite1_rms * 0.35 && gap_rms < bite2_rms * 0.35,
+            "两拍咀嚼之间应有清晰短停顿：bite1={bite1_rms} gap={gap_rms} bite2={bite2_rms}"
+        );
+    }
+}

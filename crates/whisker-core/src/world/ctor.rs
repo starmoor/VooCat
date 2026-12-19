@@ -67,6 +67,7 @@ impl World {
             pomodoro: crate::pomodoro::Pomodoro::new(),
             laser: laser::LaserState::new(),
             peek_box: peek_box::PeekBoxState::new(),
+            treat: treat::TreatState::new(),
         };
         world.pos = world.clamped(pos);
         world.prev_pos = world.pos;

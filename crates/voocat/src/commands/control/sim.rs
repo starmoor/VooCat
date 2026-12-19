@@ -283,3 +283,35 @@ pub fn sim_peek_box(action: Option<&str>, opts: &Opts, json: bool) -> io::Result
         },
     )
 }
+
+/// 测试用：投喂小鱼干/猫条或查询投喂状态。
+pub fn sim_treat(action: Option<&str>, opts: &Opts, json: bool) -> io::Result<i32> {
+    let verb = match action {
+        Some("fish") => "fish",
+        Some("tube") => "tube",
+        Some("status") => "status",
+        _ => {
+            return Err(crate::cli::usage(
+                "用法：voocat sim-treat fish|tube|status [--id 实例]".into(),
+            ));
+        }
+    };
+    finish(
+        call(opts, json!({"cmd": "sim-treat", "action": verb})),
+        json,
+        |v| {
+            let t = &v["treat"];
+            let active = t["active"].as_bool().unwrap_or(false);
+            let kind = t["kind"].as_str().unwrap_or("none");
+            let rem = t["remaining_ms"].as_u64().unwrap_or(0);
+            let fed = t["fed_count"].as_u64().unwrap_or(0);
+            format!(
+                "零食投喂 {}（种类 {}，剩余 {}ms，累计 {} 次）",
+                if active { "进行中" } else { "空闲" },
+                kind,
+                rem,
+                fed
+            )
+        },
+    )
+}

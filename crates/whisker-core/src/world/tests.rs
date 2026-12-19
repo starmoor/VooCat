@@ -44,6 +44,8 @@ mod terrain_jump_edge;
 #[cfg(test)]
 mod terrain_review;
 #[cfg(test)]
+mod treat_and_care;
+#[cfg(test)]
 mod window_core;
 #[cfg(test)]
 mod window_obstacle;

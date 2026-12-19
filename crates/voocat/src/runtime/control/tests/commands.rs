@@ -47,6 +47,7 @@ fn every_control_cmd_arm_round_trips_through_parse() {
             "sim-peek-box",
             r#"{"cmd":"sim-peek-box","action":"status"}"#,
         ),
+        ("sim-treat", r#"{"cmd":"sim-treat","action":"status"}"#),
     ];
 
     let src = include_str!("../parse.rs");
@@ -224,4 +225,44 @@ fn pomodoro_control_contract_and_status_json_fields() {
     let stopped = handle(&mut app, Control::Pomodoro(pomodoro::PomodoroAction::Stop));
     assert_eq!(stopped["pomodoro"]["phase"], "idle");
     assert_eq!(stopped["pomodoro"]["quiet_focus"], false);
+}
+
+#[test]
+fn sim_treat_control_contract_feeds_fish_tube_and_reports_status() {
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-treat","action":"fish"}"#),
+        Ok(Control::SimTreat(treat::TreatAction::Fish))
+    ));
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-treat","action":"tube"}"#),
+        Ok(Control::SimTreat(treat::TreatAction::Tube))
+    ));
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-treat","action":"status"}"#),
+        Ok(Control::SimTreat(treat::TreatAction::Status))
+    ));
+    assert!(
+        parse(r#"{"cmd":"sim-treat","action":"bogus"}"#)
+            .unwrap_err()
+            .contains("不认识")
+    );
+
+    let (mut app, _rx) = app(monitors(), Point::new(0, 0), None);
+    let init = handle(&mut app, Control::SimTreat(treat::TreatAction::Status));
+    assert_eq!(init["ok"], true, "{init}");
+    assert_eq!(init["treat"]["active"], false);
+    assert_eq!(init["treat"]["kind"], "none");
+    assert_eq!(init["treat"]["fed_count"], 0);
+
+    let fish = handle(&mut app, Control::SimTreat(treat::TreatAction::Fish));
+    assert_eq!(fish["ok"], true, "{fish}");
+    assert_eq!(fish["treat"]["active"], true);
+    assert_eq!(fish["treat"]["kind"], "fish");
+    assert_eq!(fish["treat"]["fed_count"], 1);
+
+    let tube = handle(&mut app, Control::SimTreat(treat::TreatAction::Tube));
+    assert_eq!(tube["ok"], true, "{tube}");
+    assert_eq!(tube["treat"]["active"], true);
+    assert_eq!(tube["treat"]["kind"], "tube");
+    assert_eq!(tube["treat"]["fed_count"], 2);
 }

@@ -4,7 +4,7 @@
 use crate::{effect::Effect, time::MonoMs};
 
 /// 内置语义音效种类总数，与 `SoundCue::index()` 一一对应。
-pub const SOUND_CUE_COUNT: usize = 13;
+pub const SOUND_CUE_COUNT: usize = 14;
 
 /// 全局普通音效最小触发间隔（毫秒），防止短时间内多音效叠加吵闹。
 pub const GLOBAL_MIN_GAP_MS: u64 = 60;
@@ -40,6 +40,8 @@ pub enum SoundCue {
     EraseTick,
     /// 定时提醒或呼叫喵星成功轻铃。
     Chime,
+    /// 投喂小鱼干或猫条时的轻脆咀嚼/吧唧声。
+    Munch,
 }
 
 impl SoundCue {
@@ -58,6 +60,7 @@ impl SoundCue {
         SoundCue::EngraveTick,
         SoundCue::EraseTick,
         SoundCue::Chime,
+        SoundCue::Munch,
     ];
 
     /// 紧凑数组下标（`0..SOUND_CUE_COUNT`）。
@@ -76,6 +79,7 @@ impl SoundCue {
             SoundCue::EngraveTick => 10,
             SoundCue::EraseTick => 11,
             SoundCue::Chime => 12,
+            SoundCue::Munch => 13,
         }
     }
 
@@ -94,6 +98,7 @@ impl SoundCue {
             SoundCue::EngraveTick => "engrave_tick",
             SoundCue::EraseTick => "erase_tick",
             SoundCue::Chime => "chime",
+            SoundCue::Munch => "munch",
         }
     }
 
@@ -109,6 +114,7 @@ impl SoundCue {
             SoundCue::KeyTap => 80,
             SoundCue::EngraveTick | SoundCue::EraseTick => 50,
             SoundCue::Chime => 1_000,
+            SoundCue::Munch => 550,
         }
     }
 
