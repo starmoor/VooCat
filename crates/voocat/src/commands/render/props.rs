@@ -51,6 +51,9 @@ const PROPS: &[&str] = &[
     "cozy-nest",
     "cozy-nest-empty",
     "cozy-nest-sunbeam",
+    "bubble-warm-note",
+    "bubble-starlight",
+    "moonlight-sit",
 ];
 
 /// 把一个道具在一段动作里的样子并排画出来，用来在 Mac 上看效果。
@@ -67,6 +70,15 @@ pub(super) fn render_prop(opts: &Opts, prop: &str, scale: f32) -> io::Result<Fra
     }
     if prop == "cozy-nest-sunbeam" {
         return render_cozy_nest_scene(opts, scale, true);
+    }
+    if prop == "bubble-warm-note" {
+        return render_bubble_skin_scene(opts, scale, whisker_render::BubbleSkin::WarmNote, false);
+    }
+    if prop == "bubble-starlight" {
+        return render_bubble_skin_scene(opts, scale, whisker_render::BubbleSkin::Starlight, true);
+    }
+    if prop == "moonlight-sit" {
+        return render_moonlight_sit_scene(opts, scale);
     }
     let times: Vec<f32> = match opts.get("t") {
         Some(t) => vec![parse_unit(t, "--t")?],
@@ -376,4 +388,94 @@ fn tag_at(t: f32) -> Tag {
         tilt: (t * std::f32::consts::PI).sin() * 10.0,
         ..Tag::default()
     }
+}
+
+/// 渲染指定气泡皮肤整窗预览（192×288），`starlight` 可选叠加深夜护眼月光柔化。
+fn render_bubble_skin_scene(
+    opts: &Opts,
+    scale: f32,
+    skin: whisker_render::BubbleSkin,
+    moonlight: bool,
+) -> io::Result<Frame> {
+    use whisker_core::pose::{BodyMode, Emotion};
+    use whisker_render::bubble::{BubbleKind, BubbleStyle, SpeechBubble, render_speech_with_skin};
+    use whisker_render::cat;
+    let say = opts.get("say").unwrap_or(match skin {
+        whisker_render::BubbleSkin::WarmNote => "记得喝口温水喵~",
+        whisker_render::BubbleSkin::Starlight => "夜深了，早点歇息",
+        whisker_render::BubbleSkin::Default => "喵~",
+    });
+    let look = parse_breed_look(opts)?;
+    let pose = Pose {
+        mode: BodyMode::Sit,
+        emotion: Emotion::Happy,
+        ..Pose::default()
+    };
+    let mut cv = Canvas::new(192, 288, scale).ok_or_else(|| io::Error::other("画布尺寸非法"))?;
+    cat::draw_at(&mut cv, &pose, &look, (0.0, 96.0))
+        .ok_or_else(|| io::Error::other("猫绘制失败"))?;
+    let mut frame = cv.into_frame();
+    if let Ok(font) = Font::load_system() {
+        let bubble = render_speech_with_skin(
+            SpeechBubble::new(say, BubbleKind::Passive),
+            &font,
+            13.0,
+            150.0,
+            scale,
+            &BubbleStyle::default(),
+            skin,
+        )?;
+        let bx = (((192.0 - bubble.width) * 0.5).max(4.0) * scale).round() as i32;
+        let by = ((96.0 - bubble.height - 4.0).max(4.0) * scale).round() as i32;
+        blit_premul(&mut frame, &bubble.frame, bx, by);
+    }
+    if moonlight {
+        whisker_render::apply_moonlight_tint(&mut frame, 0.55);
+    }
+    Ok(frame)
+}
+
+/// 将预乘 RGBA 的 `src` 帧按 source-over 叠加到 `dst` 的 `(dx, dy)` 物理像素坐标。
+fn blit_premul(dst: &mut Frame, src: &Frame, dx: i32, dy: i32) {
+    let dw = dst.width as i32;
+    let dh = dst.height as i32;
+    for sy in 0..src.height as i32 {
+        let ty = dy + sy;
+        if ty < 0 || ty >= dh {
+            continue;
+        }
+        for sx in 0..src.width as i32 {
+            let tx = dx + sx;
+            if tx < 0 || tx >= dw {
+                continue;
+            }
+            let si = ((sy as usize) * (src.width as usize) + (sx as usize)) * 4;
+            let sa = src.rgba[si + 3] as f32 / 255.0;
+            if sa <= 0.0 {
+                continue;
+            }
+            let di = ((ty as usize) * (dst.width as usize) + (tx as usize)) * 4;
+            let inv = 1.0 - sa;
+            for c in 0..4 {
+                let s_ch = src.rgba[si + c] as f32;
+                let d_ch = dst.rgba[di + c] as f32;
+                dst.rgba[di + c] = (s_ch + d_ch * inv).round().clamp(0.0, 255.0) as u8;
+            }
+        }
+    }
+}
+
+/// 渲染深夜护眼月光柔化后的坐姿小猫预览（192×192）。
+fn render_moonlight_sit_scene(opts: &Opts, scale: f32) -> io::Result<Frame> {
+    use whisker_core::pose::{BodyMode, Emotion};
+    use whisker_render::cat;
+    let look = parse_breed_look(opts)?;
+    let pose = Pose {
+        mode: BodyMode::Sit,
+        emotion: Emotion::Happy,
+        ..Pose::default()
+    };
+    let mut frame = cat::render(&pose, &look, scale).ok_or_else(|| io::Error::other("渲染失败"))?;
+    whisker_render::apply_moonlight_tint(&mut frame, 0.65);
+    Ok(frame)
 }

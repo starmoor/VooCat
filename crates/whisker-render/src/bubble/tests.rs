@@ -196,3 +196,39 @@ fn ack_required_dual_buttons_layout_and_hit_testing() {
     assert!(b_body.contains_rect(b_ack) && b_body.contains_rect(b_snz));
     assert!(!b_ack.intersects(b_snz));
 }
+
+#[test]
+fn bubble_skins_parse_default_zero_diff_and_distinct_palettes() {
+    assert_eq!(BubbleSkin::default(), BubbleSkin::Default);
+    for (raw, want) in [
+        ("default", Some(BubbleSkin::Default)),
+        ("WARM-NOTE", Some(BubbleSkin::WarmNote)),
+        ("warm_note", Some(BubbleSkin::WarmNote)),
+        ("starlight", Some(BubbleSkin::Starlight)),
+        ("night", Some(BubbleSkin::Starlight)),
+        ("unknown", None),
+    ] {
+        assert_eq!(parse_bubble_skin(raw), want, "{raw}");
+    }
+    assert_eq!(BubbleSkin::Default.as_str(), "default");
+    assert_eq!(BubbleSkin::WarmNote.as_str(), "warm-note");
+    assert_eq!(BubbleSkin::Starlight.as_str(), "starlight");
+
+    let Ok(font) = Font::load_system() else {
+        return;
+    };
+    let s = BubbleStyle::default();
+    let msg = SpeechBubble::new("晚安喵~", BubbleKind::Passive);
+    let plain = render_speech(msg, &font, 14.0, 160.0, 1.0, &s).unwrap();
+    let def =
+        render_speech_with_skin(msg, &font, 14.0, 160.0, 1.0, &s, BubbleSkin::Default).unwrap();
+    assert_eq!(plain, def);
+
+    let warm =
+        render_speech_with_skin(msg, &font, 14.0, 160.0, 1.0, &s, BubbleSkin::WarmNote).unwrap();
+    let star =
+        render_speech_with_skin(msg, &font, 14.0, 160.0, 1.0, &s, BubbleSkin::Starlight).unwrap();
+    assert_ne!(warm.frame.rgba, def.frame.rgba);
+    assert_ne!(star.frame.rgba, def.frame.rgba);
+    assert_ne!(warm.frame.rgba, star.frame.rgba);
+}

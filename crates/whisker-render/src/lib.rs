@@ -15,4 +15,6 @@ pub mod sticker;
 pub mod text;
 pub mod ui;
 
+pub use bubble::{BubbleSkin, parse_bubble_skin};
 pub use cat::AccessoryKind;
+pub use frame::apply_moonlight_tint;

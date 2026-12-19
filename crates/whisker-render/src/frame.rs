@@ -164,5 +164,30 @@ impl Frame {
     }
 }
 
+/// 深夜护眼月光柔化后处理（ID-72）：仅对 `alpha > 0` 的非透明像素做克制暖月光降刺眼处理。
+///
+/// - `strength` 为非有限值或 `<= 0.0` 时严格 no-op（逐字节 0-diff）；
+/// - 透明背景像素（`alpha == 0`）绝不改动；
+/// - 保持预乘 alpha 约束（`r, g, b <= alpha`），避免溢出或白边。
+pub fn apply_moonlight_tint(frame: &mut Frame, strength: f32) {
+    if !strength.is_finite() || strength <= 0.0 {
+        return;
+    }
+    let s = strength.clamp(0.0, 1.0);
+    let rf = 1.0 - 0.16 * s;
+    let gf = 1.0 - 0.13 * s;
+    let bf = 1.0 - 0.04 * s;
+    for px in frame.rgba.chunks_exact_mut(4) {
+        let a = px[3];
+        if a == 0 {
+            continue;
+        }
+        let max_c = a as f32;
+        px[0] = ((px[0] as f32) * rf).round().clamp(0.0, max_c) as u8;
+        px[1] = ((px[1] as f32) * gf).round().clamp(0.0, max_c) as u8;
+        px[2] = ((px[2] as f32) * bf).round().clamp(0.0, max_c) as u8;
+    }
+}
+
 #[cfg(test)]
 mod tests;
