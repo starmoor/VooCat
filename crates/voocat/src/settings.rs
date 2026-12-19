@@ -1,6 +1,6 @@
 //! 应用设置持久化与设置面板变更应用：`<数据根>/config/settings.toml`。
 //! 管理音量、静音、漫步频率与窗顶地形开关，并在保存设置面板时统一协调大模型配置、提醒表、开机自启与实例动作。
-//! 子模块导航：面板快照与提醒补丁 `settings/view.rs`、配置补丁应用 `settings/patch.rs`、多实例管理 `settings/instances.rs`、Mod 列表与操作 `settings/mods.rs`、下班与午休作息守护 `settings/off_work.rs`、Token 用量映射 `settings/token_usage.rs`。
+//! 子模块导航：面板快照与提醒补丁 `settings/view.rs`、配置补丁应用 `settings/patch.rs`、多实例管理 `settings/instances.rs`、Mod 列表与操作 `settings/mods.rs`、下班与午休作息守护 `settings/off_work.rs`、Token 用量映射 `settings/token_usage.rs`、外观偏好 `settings/appearance.rs`。
 
 use std::io;
 
@@ -12,6 +12,7 @@ use whisker_core::{
 };
 pub use whisker_platform::settings::ShadowStyleSetting;
 
+pub mod appearance;
 mod instances;
 pub mod mods;
 pub mod off_work;
@@ -19,6 +20,10 @@ mod patch;
 pub mod token_usage;
 mod view;
 
+pub use appearance::{
+    DEFAULT_BUBBLE_SKIN, DEFAULT_MOONLIGHT_TINT, bubble_skin_menu_label, next_bubble_skin,
+    parse_bubble_skin_setting,
+};
 pub use off_work::{OffWorkGate, OffWorkGuard, normalize_hhmm};
 
 #[cfg(test)]
@@ -360,6 +365,12 @@ pub struct AppSettings {
     /// 小配饰：none | bowtie | scarf | straw-hat | star-clip（默认 none）。
     #[serde(default = "default_accessory")]
     pub accessory: String,
+    /// 气泡微边框皮肤：default | warm-note | starlight（默认 default）。
+    #[serde(default = "appearance::default_bubble_skin")]
+    pub bubble_skin: String,
+    /// 深夜月光柔化开关（默认 false，0-diff）。
+    #[serde(default = "appearance::default_moonlight_tint")]
+    pub moonlight_tint: bool,
 }
 
 impl Default for AppSettings {
@@ -382,6 +393,8 @@ impl Default for AppSettings {
             ambient_follow_pomodoro: false,
             off_work_hhmm: None,
             accessory: DEFAULT_ACCESSORY.to_string(),
+            bubble_skin: DEFAULT_BUBBLE_SKIN.to_string(),
+            moonlight_tint: DEFAULT_MOONLIGHT_TINT,
         }
     }
 }
@@ -403,6 +416,11 @@ impl AppSettings {
     /// 解析当前持久化的小配饰枚举（异常值安全回退为无配饰）。
     pub fn accessory_kind(&self) -> whisker_render::AccessoryKind {
         parse_accessory(&self.accessory).unwrap_or(whisker_render::AccessoryKind::None)
+    }
+
+    /// 解析当前持久化的气泡皮肤枚举（异常值安全回退为默认皮肤）。
+    pub fn bubble_skin_kind(&self) -> whisker_render::BubbleSkin {
+        parse_bubble_skin_setting(&self.bubble_skin).unwrap_or(whisker_render::BubbleSkin::Default)
     }
 }
 
@@ -468,6 +486,11 @@ pub fn load(dirs: &AppDirs) -> io::Result<AppSettings> {
             ),
         ));
     }
+    parsed.bubble_skin = appearance::normalize_bubble_skin_or_err(
+        &parsed.bubble_skin,
+        io::ErrorKind::InvalidData,
+        &format!("{} 的 ", display_path(&path)),
+    )?;
     Ok(parsed)
 }
 
@@ -551,6 +574,11 @@ pub fn save(dirs: &AppDirs, settings: &AppSettings) -> io::Result<()> {
             ),
         ));
     }
+    normalized.bubble_skin = appearance::normalize_bubble_skin_or_err(
+        &normalized.bubble_skin,
+        io::ErrorKind::InvalidInput,
+        "",
+    )?;
     let body = toml::to_string_pretty(&normalized)
         .map_err(|e| io::Error::other(format!("序列化 settings.toml 失败：{e}")))?;
     atomic_write(&path, body.as_bytes())

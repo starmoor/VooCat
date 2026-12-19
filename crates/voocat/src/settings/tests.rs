@@ -127,6 +127,8 @@ fn settings_round_trip_and_validation() {
         ambient_follow_pomodoro: true,
         off_work_hhmm: Some("18:30".into()),
         accessory: "straw-hat".into(),
+        bubble_skin: "starlight".into(),
+        moonlight_tint: true,
     };
     assert_eq!(updated.effective_volume(), 0);
     save(&dirs, &updated).unwrap();
@@ -150,6 +152,12 @@ fn settings_round_trip_and_validation() {
     assert_eq!(legacy.off_work_hhmm, None);
     assert_eq!(legacy.accessory, DEFAULT_ACCESSORY);
     assert_eq!(legacy.accessory_kind(), whisker_render::AccessoryKind::None);
+    assert_eq!(legacy.bubble_skin, DEFAULT_BUBBLE_SKIN);
+    assert_eq!(
+        legacy.bubble_skin_kind(),
+        whisker_render::BubbleSkin::Default
+    );
+    assert!(!legacy.moonlight_tint);
 
     // 超界番茄钟时长与性格倾向数值在读盘与落盘时均安全钳制。
     std::fs::write(
@@ -226,6 +234,18 @@ fn settings_round_trip_and_validation() {
     };
     assert_eq!(
         save(&dirs, &bad_acc).unwrap_err().kind(),
+        io::ErrorKind::InvalidInput
+    );
+
+    // 非法 bubble_skin 值在读盘与落盘时均严格报错。
+    std::fs::write(path(&dirs), "bubble_skin = \"neon\"\n").unwrap();
+    assert_eq!(load(&dirs).unwrap_err().kind(), io::ErrorKind::InvalidData);
+    let bad_skin = AppSettings {
+        bubble_skin: "neon".into(),
+        ..AppSettings::default()
+    };
+    assert_eq!(
+        save(&dirs, &bad_skin).unwrap_err().kind(),
         io::ErrorKind::InvalidInput
     );
 

@@ -126,6 +126,17 @@ pub(super) fn append_companion_items(
         Some(ContextAction::CycleAccessory),
     ));
     items.push((
+        format!(
+            "气泡皮肤：{}",
+            crate::settings::bubble_skin_menu_label(settings.bubble_skin_kind())
+        ),
+        Some(ContextAction::CycleBubbleSkin),
+    ));
+    items.push((
+        check_label(settings.moonlight_tint, "深夜月光柔化"),
+        Some(ContextAction::ToggleMoonlightTint),
+    ));
+    items.push((
         format!("伴随白噪音：{}", settings.ambient_sound.label()),
         Some(ContextAction::CycleAmbientSound),
     ));
@@ -139,6 +150,10 @@ pub(super) fn append_companion_items(
     items.push((
         check_label(settings.ambient_follow_pomodoro, "专注自动伴随音"),
         Some(ContextAction::ToggleAmbientFollowPomodoro),
+    ));
+    items.push((
+        "一起喝水打卡".to_string(),
+        Some(ContextAction::DrinkTogether),
     ));
     items.push(("喂小鱼干".to_string(), Some(ContextAction::FeedFish)));
     items.push(("喂猫条".to_string(), Some(ContextAction::FeedTube)));
@@ -368,6 +383,24 @@ impl App {
                 };
                 self.say_menu_note(msg, now, 2800);
             }
+            ContextAction::CycleBubbleSkin => {
+                let next = crate::settings::next_bubble_skin(self.settings.bubble_skin_kind());
+                self.mutate_setting(|s| s.bubble_skin = next.as_str().to_string());
+                let msg = format!(
+                    "气泡皮肤切到「{}」啦",
+                    crate::settings::bubble_skin_menu_label(next)
+                );
+                self.say_menu_note(msg, now, 2600);
+            }
+            ContextAction::ToggleMoonlightTint => {
+                self.mutate_setting(|s| s.moonlight_tint = !s.moonlight_tint);
+                let msg = if self.settings.moonlight_tint {
+                    "深夜月光柔化已开启，夜里更柔和"
+                } else {
+                    "深夜月光柔化已关闭"
+                };
+                self.say_menu_note(msg.to_string(), now, 2600);
+            }
             ContextAction::CycleAmbientSound => {
                 self.mutate_setting(|s| s.ambient_sound = s.ambient_sound.next());
                 self.sync_ambient_audio();
@@ -404,6 +437,17 @@ impl App {
                     "专注自动伴随音已关"
                 };
                 self.say_menu_note(msg.to_string(), now, 2800);
+            }
+            ContextAction::DrinkTogether => {
+                if !self.world.is_onboarding()
+                    && !self.world.is_departing()
+                    && !self.world.perception().password_focus
+                    && self.world.cover_phase() == CoverPhase::Off
+                {
+                    self.world.note_mono(now);
+                    self.feed(vec![Event::DrinkTogether])?;
+                    self.say_menu_note("干杯！一起喝口水歇歇吧喵".to_string(), now, 3000);
+                }
             }
             ContextAction::FeedFish => self.trigger_feed_treat(TreatKind::Fish, now)?,
             ContextAction::FeedTube => self.trigger_feed_treat(TreatKind::Tube, now)?,
