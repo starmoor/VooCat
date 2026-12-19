@@ -99,3 +99,4 @@
 - **ID-63 「小配饰 / 季节头饰」程序化向量装扮（蝴蝶结 / 小围巾 / 草帽 / 星星发夹）**：已于 Batch 61–62（`cb0f626`、`c453637`、`1a2b20e`）全链路落地（`cat/accessory.rs` 四款骨骼锚定配饰与趴睡贴合精修、5 张视觉基线、透明贴纸兼容、`accessory` 持久化与右键一键换装），待 Windows 真机复测。
 - **ID-64 「每日猫步计步器」与窗顶跳跃里程碑**：已于 Batch 61–62（`885d5ed`、`878f640`、`1a2b20e`）全链路落地（纯内核 `PedometerSnapshot` 与 `sim-pedometer`、跨特性 Fuzz 审计、接入「我的猫咪」成长卡片与陪伴周报脱敏步数亮点），待 Windows 真机复测。
 - **ID-65 「快捷小闹钟 / 喝水伸懒腰」右键极简倒计时**：已于 Batch 61–62（`885d5ed`、`878f640`、`1a2b20e`）全链路落地（纯内核 `QuickTimerStatus`、5 类静默门控与离场静默修复、`sim-timer` 控制面及右键 15 分钟一键启停入口），待 Windows 真机复测。
+- **ID-69 「本周 7 天专注活跃微条」成长卡片展示**：已于 Batch 63（`746d49b`）全链路落地（`usage_summary/weekly.rs` 零依赖跨午夜脱敏 7 日专注热度微条、接入「本周陪伴周报」与「我的猫咪」档案卡 `focus_week_bar`，顺带修复启动与 mod 重载同步 `settings.accessory_kind()` 的回显缺口），待 Windows 真机复测。
