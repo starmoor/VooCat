@@ -53,6 +53,7 @@ impl World {
         self.cover.tick(now);
         self.sync_password_cover(now);
         let pomodoro_effects = self.tick_pomodoro(now);
+        let mut laser_effects = self.tick_laser_pre_step(now, facing_dt_ms);
         let action_effects = if self.onboard.is_none() {
             let (mut fx, flavor) = self.step_actions(now);
             if let Some(cue) = flavor
@@ -64,6 +65,7 @@ impl World {
         } else {
             Vec::new()
         };
+        laser_effects.extend(self.tick_laser_post_step(now));
         self.sync_external_gaze();
         self.anim.advance(now);
         let can_face_cursor = self.perception.input_available
@@ -207,6 +209,7 @@ impl World {
         }
         let mut effects = onboard_effects;
         effects.extend(pomodoro_effects);
+        effects.extend(laser_effects);
         effects.extend(action_effects);
         effects.extend(self.sync_click_through());
         effects.push(Effect::Present);

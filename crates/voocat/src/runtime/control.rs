@@ -1,7 +1,7 @@
 //! 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。
 //! 请求形如 `{"cmd":"status"}`，回复一律带 `ok`，失败时带 `error`。
 //! `sim-` 开头的命令是测试用的注入入口，往后的事件回放测试也从这里进。
-//! 子模块导航：命令解析 `parse`、指令派发 `handle`、截屏与抓帧 `capture`、地形快照导出 `terrain`、番茄钟控制 `pomodoro`、测试注入与开箱模拟 `sim`。
+//! 子模块导航：命令解析 `parse`、指令派发 `handle`、截屏与抓帧 `capture`、地形快照导出 `terrain`、激光逗猫控制 `laser`、番茄钟控制 `pomodoro`、测试注入与开箱模拟 `sim`。
 
 use std::path::PathBuf;
 
@@ -18,6 +18,7 @@ use super::App;
 
 mod capture;
 mod handle;
+mod laser;
 mod parse;
 mod pomodoro;
 mod sim;
@@ -169,6 +170,8 @@ pub(super) enum Control {
     },
     /// 番茄钟陪伴模式控制与查询。
     Pomodoro(pomodoro::PomodoroAction),
+    /// 激光红点逗猫模式控制与状态查询。
+    SimLaser(laser::LaserAction),
 }
 
 pub(super) fn error(message: &str) -> Value {

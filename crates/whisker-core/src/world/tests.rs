@@ -20,6 +20,8 @@ mod gaze;
 #[cfg(test)]
 mod jump_route;
 #[cfg(test)]
+mod laser;
+#[cfg(test)]
 mod mind;
 #[cfg(test)]
 mod perception;

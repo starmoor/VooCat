@@ -242,4 +242,48 @@ fn sim_drag_hold_ms_and_sim_micro_work() {
     assert_ne!(app.world.behavior(), Behavior::Held);
 }
 
+#[test]
+fn sim_laser_parses_and_drives_world_laser_mode() {
+    assert!(
+        parse(r#"{"cmd":"sim-laser"}"#)
+            .unwrap_err()
+            .contains("action")
+    );
+    assert!(
+        parse(r#"{"cmd":"sim-laser","action":"bogus"}"#)
+            .unwrap_err()
+            .contains("action")
+    );
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-laser","action":"on"}"#),
+        Ok(Control::SimLaser(laser::LaserAction::On))
+    ));
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-laser","action":"off"}"#),
+        Ok(Control::SimLaser(laser::LaserAction::Off))
+    ));
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-laser","action":"status"}"#),
+        Ok(Control::SimLaser(laser::LaserAction::Status))
+    ));
+
+    let (mut app, _rx) = app(monitors(), Point::new(500, 752), None);
+    let on = handle(&mut app, Control::SimLaser(laser::LaserAction::On));
+    assert_eq!(on["ok"], true, "{on}");
+    assert_eq!(on["laser"]["active"], true);
+    assert_eq!(on["laser"]["phase"], "stalk");
+    assert!(app.world.laser_active());
+
+    let status = handle(&mut app, Control::SimLaser(laser::LaserAction::Status));
+    assert_eq!(status["ok"], true, "{status}");
+    assert_eq!(status["laser"]["active"], true);
+    assert_eq!(status["laser"]["pounce_count"], 0);
+
+    let off = handle(&mut app, Control::SimLaser(laser::LaserAction::Off));
+    assert_eq!(off["ok"], true, "{off}");
+    assert_eq!(off["laser"]["active"], false);
+    assert_eq!(off["laser"]["phase"], "inactive");
+    assert!(!app.world.laser_active());
+}
+
 mod commands;

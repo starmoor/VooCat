@@ -120,6 +120,22 @@ pub struct PounceState {
     pub ground_y: i32,
     pub surface: SurfaceId,
     pub impact: f32,
+    /// 逗猫激光点等显式扑击目标坐标（物理像素）；`None` 表示沿用默认光标扑击语义。
+    pub target: Option<Point>,
+    /// 触地瞬间判定出的命中结果（供 `Landing` 结束与 `World` 反馈共享）。
+    pub hit: Option<bool>,
+}
+
+/// 扑击落地后的结果快照（供 `World` 写入落地尘土特效与命中/扑空反馈）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PounceOutcome {
+    pub at: crate::time::MonoMs,
+    pub hit: bool,
+    /// 猫爪触地物理坐标。
+    pub paw: Point,
+    pub impact: f32,
+    /// 本次扑击是否源自显式目标（如激光红点）。
+    pub targeted: bool,
 }
 
 /// 探头依附的边缘类型：普通悬浮窗边缘或显示器工作区左/右屏幕边缘。

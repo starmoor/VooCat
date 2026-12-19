@@ -2,7 +2,7 @@
 //! 管窗口不跑出工作区、透明处点击穿透、拖动、呼吸眨眼与看向光标；
 //! R2 起还养着一个感知状态机，把传感器事件攒成“现在是什么情况”；
 //! R3 起由 `Observe` 推进数值与心思，并由 `Observe`/`Tick` 共享的单调水位入口推进动作与微动作层。
-//! 子模块导航：构造与事件入口 `ctor`、事件分发 `events`、只读查询与存档发言接口 `query`、调试覆写与诊断 `debug`、运行时表情混合 `expression`、辅助步进与裁剪 `helpers`、番茄钟陪伴模式 `pomodoro`、帧率与姿态合成 `pose`、窗口地形与布局复位 `terrain`、窗顶支撑跟踪与失撑恢复 `support`、单拍推进 `tick`。
+//! 子模块导航：构造与事件入口 `ctor`、事件分发 `events`、只读查询与存档发言接口 `query`、调试覆写与诊断 `debug`、运行时表情混合 `expression`、辅助步进与裁剪 `helpers`、激光红点逗猫 `laser`、番茄钟陪伴模式 `pomodoro`、帧率与姿态合成 `pose`、窗口地形与布局复位 `terrain`、窗顶支撑跟踪与失撑恢复 `support`、单拍推进 `tick`。
 
 use crate::{
     anim::Anim,
@@ -34,6 +34,7 @@ mod debug;
 mod events;
 mod expression;
 mod helpers;
+mod laser;
 mod pomodoro;
 mod pose;
 mod query;
@@ -43,6 +44,11 @@ mod tick;
 pub use debug::{DebugOverrides, DebugPatch, MAX_DEBUG_JUMP_HOPS, TerrainDebugSummary};
 pub use helpers::fit_speech;
 use helpers::{pick_area, pick_area_idx};
+pub use laser::{
+    LASER_COOLDOWN_MS, LASER_DUST_MS, LASER_MAX_DURATION_MS, LASER_MAX_POUNCES, LASER_STALK_MIN_MS,
+    LASER_STALK_NEAR_PX, LASER_STALK_STILL_TRIGGER_MS, LASER_TRAIL_MAX, LASER_WIGGLE_MS,
+    LaserDustFx, LaserPhase, LaserTrailPoint, LaserVisualState,
+};
 
 pub(super) const LANDING_FX_GROUND_MS: u64 = 950;
 pub(super) const LANDING_FX_WINDOW_MS: u64 = 340;
@@ -222,6 +228,8 @@ pub struct World {
     debug: DebugOverrides,
     /// 番茄钟陪伴模式状态机（仅驻留内存，不写入 `Snapshot`）。
     pomodoro: crate::pomodoro::Pomodoro,
+    /// 激光红点逗猫状态机（仅驻留内存，不写入 `Snapshot`）。
+    laser: laser::LaserState,
 }
 
 #[cfg(test)]

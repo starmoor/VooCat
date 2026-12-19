@@ -18,6 +18,7 @@ impl World {
             let now = self.last_mono.unwrap_or(self.last_tick);
             return self.apply_onboard_step(step, now);
         }
+        self.exit_laser_safely(true);
         self.behavior.start_drag(self.last_mono);
         self.stage_prop.interrupt();
         self.affect

@@ -223,6 +223,7 @@ pub(in crate::runtime) fn parse(line: &str) -> Result<Control, String> {
         "sim-call" => Ok(sim::parse_sim_call(&value)),
         "sim-micro" => sim::parse_sim_micro(&value),
         "pomodoro" => super::pomodoro::parse(&value),
+        "sim-laser" => super::laser::parse(&value),
         other => Err(format!("未知命令 {other:?}")),
     }
 }

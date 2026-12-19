@@ -98,10 +98,20 @@ impl BehaviorState {
 
     /// 构造 `Behavior::Pounce` 物理负载：面向光标或当前朝向，夹紧至当前平台安全带与非障碍区间，按 `FALL_G` 起跳。
     pub(super) fn prepare_pounce_state(&mut self, ctx: &Context) -> PounceState {
+        self.prepare_pounce_state_toward(ctx, None)
+    }
+
+    /// 构造面向指定目标（如激光红点）或光标的 `Behavior::Pounce` 物理负载，严格钳制在当前支撑平台安全带与工作区内。
+    pub(super) fn prepare_pounce_state_toward(
+        &mut self,
+        ctx: &Context,
+        target: Option<Point>,
+    ) -> PounceState {
         const POUNCE_LAUNCH_VY: f32 = -340.0;
         const POUNCE_MIN_LEAP: f32 = 95.0;
         const POUNCE_DEFAULT_LEAP: f32 = 135.0;
         const POUNCE_MAX_LEAP: f32 = 185.0;
+        const POUNCE_LASER_MAX_LEAP: f32 = 220.0;
 
         let s = safe_scale(ctx.scale);
         let here = Point::new(ctx.window.x, ctx.window.y);
@@ -120,7 +130,23 @@ impl BehaviorState {
         let start_x = here.x.clamp(min_x, max_x);
         let start_y = here.y.clamp(ctx.work.y, ground_y);
 
-        let (dir, raw_target_x) = if let Some(cursor) = ctx.perception.cursor {
+        let raw_target_x = if let Some(dot) = target {
+            let center_x = start_x.saturating_add(ctx.window.w.max(1) / 2);
+            let center_delta = i64::from(dot.x) - i64::from(center_x);
+            if center_delta != 0 {
+                self.facing_left = center_delta < 0;
+            }
+            let paw_dx = if self.facing_left {
+                ctx.window.w.max(1) / 4
+            } else {
+                (ctx.window.w.max(1) * 3) / 4
+            };
+            let desired_x = dot.x.saturating_sub(paw_dx);
+            let delta = i64::from(desired_x) - i64::from(start_x);
+            let max_leap = POUNCE_LASER_MAX_LEAP * s;
+            let clamped_delta = (delta as f32).clamp(-max_leap, max_leap);
+            start_x.saturating_add(clamped_delta.round() as i32)
+        } else if let Some(cursor) = ctx.perception.cursor {
             let desired_x = cursor.x.saturating_sub((HEAD_CENTER.0 * s) as i32);
             let delta = i64::from(desired_x) - i64::from(start_x);
             if delta != 0 {
@@ -129,12 +155,10 @@ impl BehaviorState {
             let dir = if self.facing_left { -1.0_f32 } else { 1.0_f32 };
             let leap =
                 (delta.unsigned_abs() as f32).clamp(POUNCE_MIN_LEAP * s, POUNCE_MAX_LEAP * s);
-            let target = start_x.saturating_add((dir * leap).round() as i32);
-            (dir, target)
+            start_x.saturating_add((dir * leap).round() as i32)
         } else {
             let dir = if self.facing_left { -1.0_f32 } else { 1.0_f32 };
-            let target = start_x.saturating_add((dir * POUNCE_DEFAULT_LEAP * s).round() as i32);
-            (dir, target)
+            start_x.saturating_add((dir * POUNCE_DEFAULT_LEAP * s).round() as i32)
         };
 
         let bounded_x = raw_target_x.clamp(min_x, max_x);
@@ -144,7 +168,7 @@ impl BehaviorState {
         } else {
             obs_target_x.clamp(bounded_x, start_x)
         };
-        let (safe_min_x, safe_max_x) = if dir >= 0.0 {
+        let (safe_min_x, safe_max_x) = if safe_target_x >= start_x {
             (min_x, safe_target_x)
         } else {
             (safe_target_x, max_x)
@@ -182,7 +206,28 @@ impl BehaviorState {
             ground_y,
             surface,
             impact: 0.0,
+            target,
+            hit: None,
         }
+    }
+
+    /// 由激光逗猫状态机发起面向红点坐标的定向扑击；物理强制态或已在扑击中返回 `false`。
+    pub fn request_laser_pounce(&mut self, target: Point, now: MonoMs, ctx: &Context) -> bool {
+        if self.is_physical() || self.current == Behavior::Pounce {
+            return false;
+        }
+        let state = self.prepare_pounce_state_toward(ctx, Some(target));
+        self.runner.plan.clear();
+        self.enter_step(
+            PlanStep {
+                behavior: Behavior::Pounce,
+                payload: ActionPayload::Pounce(state),
+                on_fail: StepFail::Abort,
+            },
+            now,
+            ctx,
+        );
+        self.current == Behavior::Pounce
     }
 
     /// 说一句话（默认 `Passive`），`ms` 毫秒后自己收起。
