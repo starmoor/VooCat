@@ -236,6 +236,7 @@ pub(in crate::runtime) fn parse(line: &str) -> Result<Control, String> {
         "sim-pedometer" => Ok(Control::SimPedometer),
         "sim-drink" => Ok(Control::SimDrink),
         "sim-todo-clear" => Ok(Control::SimTodoClear),
+        "sim-reset-props" => Ok(Control::SimResetProps),
         other => Err(format!("未知命令 {other:?}")),
     }
 }

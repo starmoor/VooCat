@@ -45,3 +45,22 @@ pub(super) fn handle_todo_clear(app: &mut App) -> Value {
         "pawprints_active": paws.active,
     })
 }
+
+pub(super) fn handle_reset_props(app: &mut App) -> Value {
+    let snap = app.world.reset_prop_anchors();
+    json!({
+        "ok": true,
+        "anchors": {
+            "nest_anchor_x": snap.nest_anchor_x,
+            "nest_placed": snap.nest_placed,
+            "water_bowl_x": snap.water_bowl_anchor.x,
+            "water_bowl_y": snap.water_bowl_anchor.y,
+            "work_area": {
+                "x": snap.work_area.x,
+                "y": snap.work_area.y,
+                "w": snap.work_area.w,
+                "h": snap.work_area.h,
+            },
+        },
+    })
+}

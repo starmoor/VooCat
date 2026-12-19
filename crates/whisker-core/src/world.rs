@@ -105,8 +105,8 @@ pub use treat::{
     TreatStatus,
 };
 pub use water_bowl::{
-    WATER_BOWL_APPROACH_MS, WATER_BOWL_LAP_MS, WATER_BOWL_PRAISE_MS, WATER_BOWL_STREAK_WINDOW_MS,
-    WaterBowlPhase, WaterBowlSnapshot,
+    PropAnchorsSnapshot, WATER_BOWL_APPROACH_MS, WATER_BOWL_LAP_MS, WATER_BOWL_PRAISE_MS,
+    WATER_BOWL_STREAK_WINDOW_MS, WaterBowlPhase, WaterBowlSnapshot,
 };
 pub use weather::{WEATHER_FADE_IN_MS, WEATHER_REACTION_COOLDOWN_MS, WeatherVisualState};
 pub use yarn_ball::{

@@ -223,6 +223,7 @@ pub(in crate::runtime) fn handle(app: &mut App, control: Control) -> Value {
         Control::SimPedometer => timer_pedometer::handle_pedometer(app),
         Control::SimDrink => water_bowl_todo::handle_drink(app),
         Control::SimTodoClear => water_bowl_todo::handle_todo_clear(app),
+        Control::SimResetProps => water_bowl_todo::handle_reset_props(app),
     }
 }
 
