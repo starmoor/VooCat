@@ -51,6 +51,8 @@ fn every_control_cmd_arm_round_trips_through_parse() {
         ("sim-yarn", r#"{"cmd":"sim-yarn","action":"status"}"#),
         ("sim-weather", r#"{"cmd":"sim-weather","action":"status"}"#),
         ("sim-env", r#"{"cmd":"sim-env","action":"status"}"#),
+        ("sim-nest", r#"{"cmd":"sim-nest","action":"status"}"#),
+        ("sim-pawprints", r#"{"cmd":"sim-pawprints"}"#),
     ];
 
     let src = include_str!("../parse.rs");
@@ -432,4 +434,72 @@ fn sim_env_control_contract_triggers_sunbath_scratch_stop_and_reports_milestones
     assert_eq!(stopped["ok"], true, "{stopped}");
     assert_eq!(stopped["env"]["kind"], "none");
     assert_eq!(stopped["env"]["scratch_active"], false);
+}
+
+#[test]
+fn sim_nest_and_pawprints_control_contract() {
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-nest","action":"place","x":640}"#),
+        Ok(Control::SimNest(nest_pawprints::NestAction::Place(Some(
+            640
+        ))))
+    ));
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-nest","action":"place"}"#),
+        Ok(Control::SimNest(nest_pawprints::NestAction::Place(None)))
+    ));
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-nest","action":"nap"}"#),
+        Ok(Control::SimNest(nest_pawprints::NestAction::Nap))
+    ));
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-nest","action":"remove"}"#),
+        Ok(Control::SimNest(nest_pawprints::NestAction::Remove))
+    ));
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-nest","action":"status"}"#),
+        Ok(Control::SimNest(nest_pawprints::NestAction::Status))
+    ));
+    assert!(
+        parse(r#"{"cmd":"sim-nest","action":"bogus"}"#)
+            .unwrap_err()
+            .contains("不认识")
+    );
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-pawprints"}"#),
+        Ok(Control::SimPawprints)
+    ));
+
+    let (mut app, _rx) = app(monitors(), Point::new(0, 0), None);
+    let init = handle(
+        &mut app,
+        Control::SimNest(nest_pawprints::NestAction::Status),
+    );
+    assert_eq!(init["ok"], true, "{init}");
+    assert_eq!(init["nest"]["placed"], false);
+
+    let placed = handle(
+        &mut app,
+        Control::SimNest(nest_pawprints::NestAction::Place(Some(500))),
+    );
+    assert_eq!(placed["ok"], true, "{placed}");
+    assert_eq!(placed["nest"]["placed"], true);
+    assert_eq!(placed["nest"]["anchor_x"], 500);
+
+    let nap = handle(&mut app, Control::SimNest(nest_pawprints::NestAction::Nap));
+    assert_eq!(nap["ok"], true, "{nap}");
+    assert_eq!(nap["nest"]["placed"], true);
+
+    let removed = handle(
+        &mut app,
+        Control::SimNest(nest_pawprints::NestAction::Remove),
+    );
+    assert_eq!(removed["ok"], true, "{removed}");
+    assert_eq!(removed["nest"]["placed"], false);
+    assert_eq!(removed["nest"]["occupied"], false);
+
+    let paws = handle(&mut app, Control::SimPawprints);
+    assert_eq!(paws["ok"], true, "{paws}");
+    assert_eq!(paws["pawprints"]["active"], true);
+    assert_eq!(paws["pawprints"]["trigger_count"], 1);
 }

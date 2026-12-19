@@ -163,6 +163,7 @@ impl World {
             self.exit_yarn_safely();
         }
         self.exit_env_act_safely();
+        self.leave_nest_gracefully();
         let duration = TreatState::duration_for(kind);
         self.treat.active = Some(kind);
         self.treat.elapsed_ms = 0;

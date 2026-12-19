@@ -73,6 +73,8 @@ impl World {
             weather: weather::WeatherState::new(),
             env_act: sunbath_scratch::EnvActState::new(),
             milestones: milestones::MilestoneCounters::new(),
+            pawprints: pawprints::PawprintsState::new(),
+            nest: nest::NestState::new(),
         };
         world.pos = world.clamped(pos);
         world.prev_pos = world.pos;

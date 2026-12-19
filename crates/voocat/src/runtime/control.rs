@@ -1,7 +1,7 @@
 //! 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。
 //! 请求形如 `{"cmd":"status"}`，回复一律带 `ok`，失败时带 `error`。
 //! `sim-` 开头的命令是测试用的注入入口，往后的事件回放测试也从这里进。
-//! 子模块导航：命令解析 `parse`、指令派发 `handle`、截屏与抓帧 `capture`、地形快照导出 `terrain`、激光逗猫控制 `laser`、纸箱躲猫猫控制 `peek_box`、零食投喂控制 `treat`、毛线球互动控制 `yarn`、微天气控制 `weather`、环境互动控制 `env_act`、番茄钟控制 `pomodoro`、测试注入与开箱模拟 `sim`。
+//! 子模块导航：命令解析 `parse`、指令派发 `handle`、截屏与抓帧 `capture`、地形快照导出 `terrain`、激光逗猫控制 `laser`、纸箱躲猫猫控制 `peek_box`、零食投喂控制 `treat`、毛线球互动控制 `yarn`、微天气控制 `weather`、环境互动控制 `env_act`、桌面猫窝与肉垫印控制 `nest_pawprints`、番茄钟控制 `pomodoro`、测试注入与开箱模拟 `sim`。
 
 use std::path::PathBuf;
 
@@ -20,6 +20,7 @@ mod capture;
 mod env_act;
 mod handle;
 mod laser;
+mod nest_pawprints;
 mod parse;
 mod peek_box;
 mod pomodoro;
@@ -187,6 +188,10 @@ pub(super) enum Control {
     SimWeather(weather::WeatherAction),
     /// 窗台晒太阳与猫抓板解压环境互动控制与状态查询。
     SimEnv(env_act::EnvAction),
+    /// 桌面猫窝小基地控制与状态查询。
+    SimNest(nest_pawprints::NestAction),
+    /// 触发「踩踩肉垫印」轻互动动画。
+    SimPawprints,
 }
 
 pub(super) fn error(message: &str) -> Value {

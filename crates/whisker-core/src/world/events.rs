@@ -100,6 +100,12 @@ impl World {
                 if self.env_act_blocked() {
                     self.exit_env_act_safely();
                 }
+                if self.pawprints_blocked() {
+                    self.exit_pawprints_safely();
+                }
+                if self.nest_nap_blocked() {
+                    self.leave_nest_gracefully();
+                }
                 effects
             }
             Event::WindowTracked { id, state, now } => self.handle_window_tracked(id, state, now),
@@ -122,6 +128,9 @@ impl World {
                         {
                             effects.push(snd);
                         }
+                        if matches!(action, Action::Pet | Action::Play | Action::Snack) {
+                            self.maybe_auto_pawprints(now, true);
+                        }
                     }
                 }
                 effects
@@ -139,6 +148,8 @@ impl World {
                     self.exit_treat_safely();
                     self.exit_yarn_safely();
                     self.exit_env_act_safely();
+                    self.exit_pawprints_safely();
+                    self.leave_nest_gracefully();
                 }
                 let suppressed = self.behavior.suppresses_password_cover();
                 let mut effects = Vec::new();
@@ -229,6 +240,8 @@ impl World {
                 self.exit_treat_safely();
                 self.exit_yarn_safely();
                 self.exit_env_act_safely();
+                self.exit_pawprints_safely();
+                self.leave_nest_gracefully();
                 self.handle_onboard_start(act, replay, name, now)
             }
             Event::OnboardInput { input } => {
@@ -249,6 +262,8 @@ impl World {
                 self.exit_treat_safely();
                 self.exit_yarn_safely();
                 self.exit_env_act_safely();
+                self.exit_pawprints_safely();
+                self.leave_nest_gracefully();
                 self.quit(&reason)
             }
             Event::RequestQuit { reason, now } => {
@@ -258,6 +273,8 @@ impl World {
                 self.exit_treat_safely();
                 self.exit_yarn_safely();
                 self.exit_env_act_safely();
+                self.exit_pawprints_safely();
+                self.leave_nest_gracefully();
                 self.request_quit(&reason, now)
             }
             Event::BubbleAck => {
@@ -277,6 +294,10 @@ impl World {
             Event::Sunbath => self.handle_sunbath_start(),
             Event::ScratchBreak => self.handle_scratch_break_start(),
             Event::StopEnvAct => self.handle_env_act_stop(),
+            Event::Pawprints => self.handle_pawprints_trigger(),
+            Event::PlaceNest(x) => self.handle_place_nest(x),
+            Event::RemoveNest => self.handle_remove_nest(),
+            Event::NapInNest => self.handle_nap_in_nest(),
         }
     }
 }

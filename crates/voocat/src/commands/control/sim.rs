@@ -414,3 +414,54 @@ pub fn sim_env(action: Option<&str>, opts: &Opts, json: bool) -> io::Result<i32>
         },
     )
 }
+
+/// 测试用：控制或查询桌面猫窝小基地状态机。
+pub fn sim_nest(action: Option<&str>, opts: &Opts, json: bool) -> io::Result<i32> {
+    let verb = match action {
+        Some("place") => "place",
+        Some("remove") => "remove",
+        Some("nap") => "nap",
+        Some("status") => "status",
+        _ => {
+            return Err(crate::cli::usage(
+                "用法：voocat sim-nest place|remove|nap|status [--x N] [--id 实例]".into(),
+            ));
+        }
+    };
+    let mut req = json!({"cmd": "sim-nest", "action": verb});
+    if verb == "place"
+        && let Some(x) = opts.number::<i64>("x").map_err(crate::cli::usage)?
+    {
+        req["x"] = json!(x);
+    }
+    finish(call(opts, req), json, |v| {
+        let n = &v["nest"];
+        let placed = n["placed"].as_bool().unwrap_or(false);
+        let x = n["anchor_x"].as_i64().unwrap_or(0);
+        let occupied = n["occupied"].as_bool().unwrap_or(false);
+        let cozy = n["cozy_progress"].as_f64().unwrap_or(0.0);
+        format!(
+            "桌面猫窝 {}（锚点 x={x}，{}，舒适度 {cozy:.2}）",
+            if placed { "已摆放" } else { "未摆放" },
+            if occupied {
+                "在窝蜷睡中"
+            } else {
+                "空闲"
+            }
+        )
+    })
+}
+
+/// 测试用：显式触发一次「踩踩肉垫印」轻互动动画。
+pub fn sim_pawprints(opts: &Opts, json: bool) -> io::Result<i32> {
+    finish(call(opts, json!({"cmd": "sim-pawprints"})), json, |v| {
+        let p = &v["pawprints"];
+        let active = p["active"].as_bool().unwrap_or(false);
+        let progress = p["progress"].as_f64().unwrap_or(0.0);
+        let count = p["trigger_count"].as_u64().unwrap_or(0);
+        format!(
+            "踩踩肉垫印 {}（进度 {progress:.2}，累计 {count} 次）",
+            if active { "播放中" } else { "已静默" }
+        )
+    })
+}
