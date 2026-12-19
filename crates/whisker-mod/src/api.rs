@@ -1,26 +1,18 @@
 //! 宿主接口：mod 眼里的 `voocat` 表，登记类仅在 init.lua 有效，动作类逐个查权限。
 //! 交出的意图先攒着，回调平安跑完才交给运行时，中途出错就全丢。
 //!
-//! 子模块导航：运行期动作、查询与 KV 绑定 `actions`。
+//! 子模块导航：运行期动作、查询与 KV 绑定 `actions`，初始化登记绑定 `register`。
 
 mod actions;
+mod register;
 
 use std::{cell::RefCell, io, rc::Rc};
 
-use crate::{
-    intent::Intent,
-    kv::KvStore,
-    manifest::Permission,
-    sandbox::to_json,
-    tool::{MAX_INTENTS_PER_CALL, spec_from_value},
-};
-use mlua::{Error as LuaError, Function, Lua, Table, Value};
+use crate::{intent::Intent, kv::KvStore, manifest::Permission, tool::MAX_INTENTS_PER_CALL};
+use mlua::{Error as LuaError, Function, Lua};
 
 /// 钩子的名字。`speech` 是猫要说话之前，`signal` 是内核交出一条值得反应的信号。
 pub const HOOKS: &[&str] = &["speech", "signal"];
-/// 定时器间隔的范围，分钟。
-const TIMER_MIN_MINUTES: u64 = 1;
-const TIMER_MAX_MINUTES: u64 = 24 * 60;
 /// 一个 mod 最多登记多少。登记类的都在 init.lua 里跑，不花回调的预算，每一项却都是之后主循环一拍要跑的量：
 /// 登记十万个定时器，到点时一拍里就是十万次回调。人设那项进的是每次提问的提示词。
 pub const MAX_TOOLS: usize = 16;
@@ -86,7 +78,7 @@ pub struct ModState {
 pub(super) struct Shared {
     permissions: Vec<Permission>,
     session: Rc<RefCell<Session>>,
-    registration: Rc<RefCell<Registration>>,
+    pub(super) registration: Rc<RefCell<Registration>>,
     pub(super) host: Rc<HostFns>,
     /// 读这个 mod 自己目录下的素材。
     pub(super) read_asset: AssetReader,
@@ -95,7 +87,7 @@ pub(super) struct Shared {
 }
 
 impl Shared {
-    fn permit(&self, permission: Permission) -> Result<(), LuaError> {
+    pub(super) fn permit(&self, permission: Permission) -> Result<(), LuaError> {
         if self.permissions.contains(&permission) {
             return Ok(());
         }
@@ -127,7 +119,7 @@ impl Shared {
     }
 
     /// 登记到上限了就拒，报错里说清是哪一项、上限多少。
-    fn room(&self, what: &str, have: usize, limit: usize) -> Result<(), LuaError> {
+    pub(super) fn room(&self, what: &str, have: usize, limit: usize) -> Result<(), LuaError> {
         if have >= limit {
             return Err(LuaError::RuntimeError(format!(
                 "{what} 最多登记 {limit} 个"
@@ -136,7 +128,7 @@ impl Shared {
         Ok(())
     }
 
-    fn during_init(&self, what: &str) -> Result<(), LuaError> {
+    pub(super) fn during_init(&self, what: &str) -> Result<(), LuaError> {
         if self.session.borrow().registering {
             return Ok(());
         }
@@ -180,159 +172,11 @@ pub fn install(
         kv,
     });
     let api = lua.create_table()?;
-    api.raw_set(
-        "tool",
-        lua.create_function({
-            let shared = Rc::clone(&shared);
-            move |lua, table: Table| {
-                shared.during_init("voocat.tool")?;
-                let run: Function = table
-                    .get("run")
-                    .map_err(|_| LuaError::RuntimeError("voocat.tool 要给 run 函数".into()))?;
-                let json = serde_json::json!({
-                    "name": field_json(lua, &table, "name")?,
-                    "description": field_json(lua, &table, "description")?,
-                    "parameters": field_json(lua, &table, "parameters")?,
-                });
-                let spec = spec_from_value(&json).map_err(LuaError::RuntimeError)?;
-                let mut reg = shared.registration.borrow_mut();
-                shared.room("voocat.tool", reg.tools.len(), MAX_TOOLS)?;
-                let taken = reg
-                    .tools
-                    .iter()
-                    .any(|(existing, _)| existing.name == spec.name);
-                if taken {
-                    return Err(LuaError::RuntimeError(format!(
-                        "工具 {} 登记了两遍",
-                        spec.name
-                    )));
-                }
-                reg.tools.push((spec, run));
-                Ok(())
-            }
-        })?,
-    )?;
-    api.raw_set(
-        "on",
-        lua.create_function({
-            let shared = Rc::clone(&shared);
-            move |_, (event, function): (String, Function)| {
-                shared.during_init("voocat.on")?;
-                if !HOOKS.contains(&event.as_str()) {
-                    return Err(LuaError::RuntimeError(format!(
-                        "voocat.on 不认识事件 {event:?}，可用：{}",
-                        HOOKS.join("、")
-                    )));
-                }
-                let mut reg = shared.registration.borrow_mut();
-                if event == "speech" {
-                    shared.room(
-                        "voocat.on(\"speech\")",
-                        reg.on_speech.len(),
-                        MAX_HOOKS_PER_EVENT,
-                    )?;
-                    reg.on_speech.push(function);
-                } else {
-                    shared.room(
-                        "voocat.on(\"signal\")",
-                        reg.on_signal.len(),
-                        MAX_HOOKS_PER_EVENT,
-                    )?;
-                    reg.on_signal.push(function);
-                }
-                Ok(())
-            }
-        })?,
-    )?;
-    api.raw_set(
-        "every",
-        lua.create_function({
-            let shared = Rc::clone(&shared);
-            move |_, (minutes, function): (u64, Function)| {
-                shared.during_init("voocat.every")?;
-                if !(TIMER_MIN_MINUTES..=TIMER_MAX_MINUTES).contains(&minutes) {
-                    return Err(LuaError::RuntimeError(format!(
-                        "voocat.every 的分钟数要在 {TIMER_MIN_MINUTES} 到 {TIMER_MAX_MINUTES} 之间"
-                    )));
-                }
-                let now = (shared.host.now_ms)();
-                let period = minutes * 60_000;
-                let mut timers = shared.registration.borrow_mut();
-                shared.room("voocat.every", timers.timers.len(), MAX_TIMERS)?;
-                timers.timers.push(Timer {
-                    minutes,
-                    next_at_ms: now.saturating_add(period),
-                    function,
-                });
-                Ok(())
-            }
-        })?,
-    )?;
-    api.raw_set(
-        "persona",
-        lua.create_function({
-            let shared = Rc::clone(&shared);
-            move |lua, table: Table| {
-                shared.during_init("voocat.persona")?;
-                let json = to_json(lua, Value::Table(table))?;
-                let text = |key: &str| -> Result<String, LuaError> {
-                    let value = json
-                        .get(key)
-                        .and_then(serde_json::Value::as_str)
-                        .unwrap_or_default()
-                        .trim()
-                        .to_string();
-                    if value.chars().count() > 200 {
-                        return Err(LuaError::RuntimeError(format!(
-                            "voocat.persona 的 {key} 最多 200 个字"
-                        )));
-                    }
-                    Ok(value)
-                };
-                let extra = PersonaExtra {
-                    traits: text("traits")?,
-                    style: text("style")?,
-                };
-                if extra.is_empty() {
-                    return Err(LuaError::RuntimeError(
-                        "voocat.persona 至少给 traits 或 style".into(),
-                    ));
-                }
-                shared.room(
-                    "voocat.persona",
-                    shared.registration.borrow().persona.len(),
-                    MAX_PERSONA,
-                )?;
-                shared.registration.borrow_mut().persona.push(extra);
-                Ok(())
-            }
-        })?,
-    )?;
-    api.raw_set(
-        "look",
-        lua.create_function({
-            let shared = Rc::clone(&shared);
-            move |lua, table: Table| {
-                shared.during_init("voocat.look")?;
-                shared.permit(Permission::Appearance)?;
-                let json = to_json(lua, Value::Table(table))?;
-                shared.registration.borrow_mut().look = Some(json);
-                Ok(())
-            }
-        })?,
-    )?;
+    register::install_registration(lua, &api, &shared)?;
     actions::install_runtime(lua, &api, &shared)?;
     lua.globals().raw_set("voocat", api)?;
     Ok(ModState {
         session,
         registration,
     })
-}
-
-/// 表里一个字段的 JSON 值，没写就是 null。
-fn field_json(lua: &Lua, table: &Table, key: &str) -> Result<serde_json::Value, LuaError> {
-    match table.get::<Value>(key)? {
-        Value::Nil => Ok(serde_json::Value::Null),
-        value => to_json(lua, value),
-    }
 }
