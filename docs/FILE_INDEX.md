@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 223 | 43336 | `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 250 | 52637 | `lib.rs` |
+| `voocat` | `crates/voocat/src/` | 225 | 43359 | `main.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 251 | 52642 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 17 | 3060 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 55 | 10270 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 17 | 2887 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 108 | 19049 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 80 | 14853 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 16 | 3511 | `main.rs` |
-| **合计** | - | **766** | **149603** | - |
+| **合计** | - | **769** | **149631** | - |
 
 ## 源码索引
 
-### voocat（223 个文件，43336 行）
+### voocat（225 个文件，43359 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -113,7 +113,8 @@
 | `reminders/tests.rs` | 手动定时提醒落盘校验、上限约束、7 天清理与跨进程原子读写单元测试。 | 267 |
 | `reminders/tests/format.rs` | 手动定时提醒时长、时钟、重复日、本地日期与单次标签解析格式化单元测试。 | 232 |
 | `replay.rs` | 确定性事件录制格式与离线回放引擎，全部序列化 DTO 驻留 `voocat` 以守住内核零依赖。 | 85 |
-| `replay/dto.rs` | 脱敏 NDJSON 事件录制格式 DTO、受限写出器与内置多场景示例生成器。 | 326 |
+| `replay/dto.rs` | 脱敏 NDJSON 事件录制格式 DTO、受限写出器与内置多场景示例生成器。 | 207 |
+| `replay/dto/sample.rs` | 脱敏 NDJSON 内置多场景示例生成器与示例文件写出函数。 | 129 |
 | `replay/runner.rs` | 确定性离线回放执行器与核心不变量校验器。 | 271 |
 | `replay/runner/convert.rs` | 离线回放记录到内核 `World` 与 `Event` 的校验与转换。 | 200 |
 | `replay/tests.rs` | `voocat replay` 脱敏录制、确定性回放、隐私门控与异常输入单元测试。 | 152 |
@@ -223,7 +224,8 @@
 | `runtime/tests/terrain.rs` | 运行时窗口地形与跳跃感知测试：双速事件顺序、密码框抢占与快通道降级（复查与穿透见 `terrain_recheck`）。 | 286 |
 | `runtime/tests/terrain/mock.rs` | 窗口地形与跳跃感知测试共用的模拟平台、窗体构造与拖拽落窗辅助。 | 166 |
 | `runtime/tests/terrain_control.rs` | 运行时窗口地形控制与状态测试：`sim-windows`/`sim-jump` 解析校验、平台上限、状态字段与热重载。 | 5 |
-| `runtime/tests/terrain_control/sim_commands.rs` | 运行时 `sim-windows` 与 `sim-jump` 解析校验、覆盖切换、平台上限与设置热重载测试。 | 325 |
+| `runtime/tests/terrain_control/sim_commands.rs` | 运行时 `sim-windows` 与 `sim-jump` 解析校验、覆盖切换、平台上限与设置热重载测试。 | 255 |
+| `runtime/tests/terrain_control/sim_commands/caps_and_jump.rs` | 运行时 `sim-windows` 平台上限截断与 `sim-jump` 自动选目标及跳回地面测试。 | 83 |
 | `runtime/tests/terrain_control/tracking_and_dump.rs` | 运行时支撑宽限期、快通道追踪、菜单门控、跳跃拒绝原因与脱敏地形导出测试。 | 277 |
 | `runtime/tests/terrain_recheck.rs` | 运行时窗口地形复查与命中测试：`terrain_recheck`、单调时钟同步与窗后阴影点击穿透。 | 181 |
 | `runtime/worker.rs` | 后台线程：本地提醒表等锁写盘留在专用 `voocat-worker` 队列，耗时的开箱网络探活拆离到独立分离线程。 | 202 |
@@ -249,7 +251,7 @@
 | `usage_summary/format.rs` | 每日使用回顾小结的文案生成、终端格式化与脱敏 LLM 事实摘要拼装。 | 129 |
 | `usage_summary/tests.rs` | 每日使用回顾小结与隐私脱敏单元测试。 | 158 |
 
-### whisker-core（250 个文件，52637 行）
+### whisker-core（251 个文件，52642 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -427,11 +429,12 @@
 | `stage_prop/sample.rs` | 互动扩展舞台道具（饭碗、水碗、毛线球、猫抓板）的真实猫写生姿态与驱动参数采样。 | 132 |
 | `stage_prop/state.rs` | 舞台道具生命周期推进状态机：管理借用入场、稳态驱动、打断退场与切换衔接。 | 162 |
 | `stage_prop/tests.rs` | 舞台道具生命周期状态机与互动扩展道具写生姿态采样单元测试。 | 79 |
-| `stats.rs` | 数值模型：饥饿、口渴、疲劳、肥胖、开心、健康、肌肉量七个变量，按小时速率积分，变量之间互相牵制。 | 325 |
+| `stats.rs` | 数值模型：饥饿、口渴、疲劳、肥胖、开心、健康、肌肉量七个变量，按小时速率积分，变量之间互相牵制。 | 253 |
 | `stats/action.rs` | 宠物的互动动作枚举、菜单标签映射与单次/批量数值增量应用。 | 104 |
 | `stats/profile.rs` | 猫的先天底色、品种、年龄与动态活泼度计算（无寿命死亡）。 | 261 |
 | `stats/rules.rs` | 数值演化速率表（清醒/睡眠规则）与腺苷（Process S）疲劳昼夜相位倍率定义。 | 165 |
 | `stats/tests.rs` | 数值模型：七个变量按小时速率积分及互相牵制的单元测试。 | 298 |
+| `stats/types.rs` | 实例基因系数（`Genes`）与七维数值快照（`Needs`）定义。 | 77 |
 | `terrain.rs` | 窗口地形与单向平台管线：坐标换算、自顶向下水平区间减法遮挡、稳定门控、下落吸附扫描与单跳/多跳跳跃规划。 | 239 |
 | `terrain/arc.rs` | 跳跃抛物线求解：重标定重力精确 `f64` 抛物线与安全时间钳制。 | 112 |
 | `terrain/build.rs` | 地形平台构建与窗口几何辅助：区间减法遮挡、稳定锚点判定与背景墙过滤。 | 208 |
