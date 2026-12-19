@@ -71,6 +71,8 @@ impl World {
             yarn: yarn_ball::YarnBallState::new(),
             petting: petting::PettingState::new(),
             weather: weather::WeatherState::new(),
+            env_act: sunbath_scratch::EnvActState::new(),
+            milestones: milestones::MilestoneCounters::new(),
         };
         world.pos = world.clamped(pos);
         world.prev_pos = world.pos;

@@ -59,18 +59,22 @@ impl World {
         let yarn_effects = self.tick_yarn_ball(now, facing_dt_ms);
         let petting_effects = self.tick_petting(now, facing_dt_ms);
         let weather_effects = self.tick_weather(now, facing_dt_ms);
-        let action_effects =
-            if self.onboard.is_none() && !self.peek_box_active() && !self.treat_active() {
-                let (mut fx, flavor) = self.step_actions(now);
-                if let Some(cue) = flavor
-                    && let Some(speak) = self.try_emit_flavor(cue, now)
-                {
-                    fx.push(speak);
-                }
-                fx
-            } else {
-                Vec::new()
-            };
+        let env_act_effects = self.tick_env_act(now, facing_dt_ms);
+        let action_effects = if self.onboard.is_none()
+            && !self.peek_box_active()
+            && !self.treat_active()
+            && !self.scratch_break_active()
+        {
+            let (mut fx, flavor) = self.step_actions(now);
+            if let Some(cue) = flavor
+                && let Some(speak) = self.try_emit_flavor(cue, now)
+            {
+                fx.push(speak);
+            }
+            fx
+        } else {
+            Vec::new()
+        };
         laser_effects.extend(self.tick_laser_post_step(now));
         self.sync_external_gaze();
         self.anim.advance(now);
@@ -188,6 +192,8 @@ impl World {
             Some((PropKind::PeekBox, param))
         } else if let Some(treat_prop) = self.treat_prop_param() {
             Some(treat_prop)
+        } else if let Some(scratch_prop) = self.scratch_prop_param() {
+            Some(scratch_prop)
         } else {
             PropKind::from_prop(target.prop).map(|kind| (kind, 0.0))
         };
@@ -227,6 +233,7 @@ impl World {
         effects.extend(yarn_effects);
         effects.extend(petting_effects);
         effects.extend(weather_effects);
+        effects.extend(env_act_effects);
         effects.extend(action_effects);
         effects.extend(self.sync_click_through());
         effects.push(Effect::Present);

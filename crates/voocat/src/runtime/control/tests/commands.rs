@@ -50,6 +50,7 @@ fn every_control_cmd_arm_round_trips_through_parse() {
         ("sim-treat", r#"{"cmd":"sim-treat","action":"status"}"#),
         ("sim-yarn", r#"{"cmd":"sim-yarn","action":"status"}"#),
         ("sim-weather", r#"{"cmd":"sim-weather","action":"status"}"#),
+        ("sim-env", r#"{"cmd":"sim-env","action":"status"}"#),
     ];
 
     let src = include_str!("../parse.rs");
@@ -383,4 +384,52 @@ fn sim_weather_control_contract_switches_modes_and_reports_status() {
     assert_eq!(cleared["ok"], true, "{cleared}");
     assert_eq!(cleared["weather"]["kind"], "clear");
     assert_eq!(cleared["weather"]["active"], false);
+}
+
+#[test]
+fn sim_env_control_contract_triggers_sunbath_scratch_stop_and_reports_milestones() {
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-env","action":"sunbath"}"#),
+        Ok(Control::SimEnv(env_act::EnvAction::Sunbath))
+    ));
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-env","action":"scratch"}"#),
+        Ok(Control::SimEnv(env_act::EnvAction::Scratch))
+    ));
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-env","action":"stop"}"#),
+        Ok(Control::SimEnv(env_act::EnvAction::Stop))
+    ));
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-env","action":"status"}"#),
+        Ok(Control::SimEnv(env_act::EnvAction::Status))
+    ));
+    assert!(
+        parse(r#"{"cmd":"sim-env","action":"bogus"}"#)
+            .unwrap_err()
+            .contains("不认识")
+    );
+
+    let (mut app, _rx) = app(monitors(), Point::new(0, 0), None);
+    let init = handle(&mut app, Control::SimEnv(env_act::EnvAction::Status));
+    assert_eq!(init["ok"], true, "{init}");
+    assert_eq!(init["env"]["kind"], "none");
+    assert_eq!(init["env"]["sunbath_active"], false);
+
+    let sun = handle(&mut app, Control::SimEnv(env_act::EnvAction::Sunbath));
+    assert_eq!(sun["ok"], true, "{sun}");
+    assert_eq!(sun["env"]["kind"], "sunbath");
+    assert_eq!(sun["env"]["sunbath_active"], true);
+    assert_eq!(sun["env"]["milestones"]["sunbath_sessions"], 1);
+
+    let scratch = handle(&mut app, Control::SimEnv(env_act::EnvAction::Scratch));
+    assert_eq!(scratch["ok"], true, "{scratch}");
+    assert_eq!(scratch["env"]["kind"], "scratch");
+    assert_eq!(scratch["env"]["scratch_active"], true);
+    assert_eq!(scratch["env"]["milestones"]["scratch_sessions"], 1);
+
+    let stopped = handle(&mut app, Control::SimEnv(env_act::EnvAction::Stop));
+    assert_eq!(stopped["ok"], true, "{stopped}");
+    assert_eq!(stopped["env"]["kind"], "none");
+    assert_eq!(stopped["env"]["scratch_active"], false);
 }

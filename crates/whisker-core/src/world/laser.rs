@@ -478,6 +478,7 @@ impl World {
                 self.laser.last_pounce_hit = Some(outcome.hit);
                 if outcome.hit {
                     self.laser.hit_count = self.laser.hit_count.saturating_add(1);
+                    self.milestones.note_laser_catch();
                     self.stats.apply(Action::Play);
                     self.affect
                         .apply_impulse(crate::affect::AffectChannel::Joy, 0.28);

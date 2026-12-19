@@ -387,3 +387,30 @@ pub fn sim_weather(action: Option<&str>, opts: &Opts, json: bool) -> io::Result<
         },
     )
 }
+
+/// 测试用：控制或查询窗台晒太阳与猫抓板解压环境互动。
+pub fn sim_env(action: Option<&str>, opts: &Opts, json: bool) -> io::Result<i32> {
+    let verb = match action {
+        Some("sunbath") => "sunbath",
+        Some("scratch") => "scratch",
+        Some("stop") => "stop",
+        Some("status") => "status",
+        _ => {
+            return Err(crate::cli::usage(
+                "用法：voocat sim-env sunbath|scratch|stop|status [--id 实例]".into(),
+            ));
+        }
+    };
+    finish(
+        call(opts, json!({"cmd": "sim-env", "action": verb})),
+        json,
+        |v| {
+            let e = &v["env"];
+            let kind = e["kind"].as_str().unwrap_or("none");
+            let rem = e["remaining_ms"].as_u64().unwrap_or(0);
+            let sun = e["sunbath_sessions"].as_u64().unwrap_or(0);
+            let scr = e["scratch_sessions"].as_u64().unwrap_or(0);
+            format!("环境互动 {kind}（剩余 {rem}ms，累计晒太阳 {sun} 次 / 猫抓板 {scr} 次）")
+        },
+    )
+}

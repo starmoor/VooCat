@@ -40,6 +40,8 @@ mod sound;
 #[cfg(test)]
 mod speech_and_props;
 #[cfg(test)]
+mod sunbath_and_milestones;
+#[cfg(test)]
 mod terrain_jump;
 #[cfg(test)]
 mod terrain_jump_edge;
