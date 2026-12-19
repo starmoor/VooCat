@@ -215,6 +215,7 @@ impl World {
         self.peek_box.stage = PeekBoxStage::Swat;
         self.peek_box.stage_ms = 0;
         self.peek_box.swat_count = self.peek_box.swat_count.saturating_add(1);
+        self.milestones.note_peek_box_swat();
         self.peek_box.swat_cooldown_ms = PEEK_BOX_SWAT_COOLDOWN_MS;
         self.rig_blender.apply_impulse(0.0, -55.0, 6.0);
         let mut effects = Vec::new();

@@ -20,6 +20,7 @@ impl World {
             || self.treat.is_active()
             || self.yarn.is_active()
             || self.weather.is_fading_in()
+            || self.env_act.scratch_active()
             || self.platform_sway.abs() >= super::support::PLATFORM_SWAY_EPS
         {
             ANIM_FRAME_MS
@@ -76,6 +77,9 @@ impl World {
             return pose;
         }
         if let Some(pose) = self.sample_active_treat_pose() {
+            return pose;
+        }
+        if let Some(pose) = self.sample_active_scratch_pose() {
             return pose;
         }
         let mut pose = self.behavior.pose(now, &self.anim.pose(now));
@@ -150,6 +154,7 @@ impl World {
         } else {
             self.apply_expression(&mut pose);
             self.apply_petting_pose(&mut pose);
+            self.apply_sunbath_pose(&mut pose);
         }
         pose
     }

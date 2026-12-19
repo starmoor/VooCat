@@ -444,6 +444,7 @@ impl World {
             self.yarn.bounce_squash = 0.36;
             self.yarn.idle_ms = 0;
             self.yarn.bat_count = self.yarn.bat_count.saturating_add(1);
+            self.milestones.note_yarn_bat();
             self.yarn.bat_cooldown_ms = YARN_BAT_COOLDOWN_MS;
             self.rig_blender.apply_impulse(bat_dir * 55.0, -45.0, 7.0);
             if let Some(snd) = self.try_emit_sound(SoundCue::Chirp, 0.62, now) {

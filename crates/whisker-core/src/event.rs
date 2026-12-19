@@ -163,6 +163,12 @@ pub enum Event {
     YarnBall(YarnCommand),
     /// 桌面微天气氛围切换（纯本地零联网）。
     Weather(WeatherKind),
+    /// 显式触发「窗台晒太阳打盹」环境互动。
+    Sunbath,
+    /// 显式触发「猫抓板解压」环境互动。
+    ScratchBreak,
+    /// 立即安全停止当前晒太阳或猫抓板环境互动。
+    StopEnvAct,
 }
 
 /// 「钻纸箱躲猫猫」互动控制命令。

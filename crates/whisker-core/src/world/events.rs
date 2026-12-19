@@ -35,6 +35,7 @@ impl World {
             }
             Event::Key => {
                 self.perception.input_pulse(0.08);
+                self.note_env_key_press();
                 vec![]
             }
             Event::Focus {
@@ -96,6 +97,9 @@ impl World {
                 if self.yarn_blocked() {
                     self.exit_yarn_safely();
                 }
+                if self.env_act_blocked() {
+                    self.exit_env_act_safely();
+                }
                 effects
             }
             Event::WindowTracked { id, state, now } => self.handle_window_tracked(id, state, now),
@@ -134,6 +138,7 @@ impl World {
                     self.exit_peek_box_safely();
                     self.exit_treat_safely();
                     self.exit_yarn_safely();
+                    self.exit_env_act_safely();
                 }
                 let suppressed = self.behavior.suppresses_password_cover();
                 let mut effects = Vec::new();
@@ -266,6 +271,9 @@ impl World {
             Event::FeedTreat(kind) => self.handle_feed_treat(kind),
             Event::YarnBall(cmd) => self.handle_yarn_command(cmd),
             Event::Weather(kind) => self.handle_weather_command(kind),
+            Event::Sunbath => self.handle_sunbath_start(),
+            Event::ScratchBreak => self.handle_scratch_break_start(),
+            Event::StopEnvAct => self.handle_env_act_stop(),
         }
     }
 }

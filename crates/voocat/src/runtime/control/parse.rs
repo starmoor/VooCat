@@ -228,6 +228,7 @@ pub(in crate::runtime) fn parse(line: &str) -> Result<Control, String> {
         "sim-treat" => super::treat::parse(&value),
         "sim-yarn" => super::yarn::parse(&value),
         "sim-weather" => super::weather::parse(&value),
+        "sim-env" => super::env_act::parse(&value),
         other => Err(format!("未知命令 {other:?}")),
     }
 }
