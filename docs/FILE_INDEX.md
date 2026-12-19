@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 232 | 43425 | `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 267 | 52799 | `lib.rs` |
+| `voocat` | `crates/voocat/src/` | 238 | 43491 | `main.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 269 | 52841 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 19 | 3065 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 56 | 10276 | `lib.rs` |
-| `whisker-platform` | `crates/whisker-platform/src/` | 17 | 2887 | `lib.rs` |
+| `whisker-platform` | `crates/whisker-platform/src/` | 18 | 2892 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 112 | 19092 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 84 | 14883 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 18 | 3529 | `main.rs` |
-| **合计** | - | **805** | **149956** | - |
+| **合计** | - | **814** | **150069** | - |
 
 ## 源码索引
 
-### voocat（232 个文件，43425 行）
+### voocat（238 个文件，43491 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -32,7 +32,8 @@
 | `cli/opts.rs` | 轻量命令行选项解析器：支持 `--key value` 与 `--flag`，不依赖外部参数解析库。 | 88 |
 | `cli/r21_tests.rs` | R21 接线的 CLI 参数解析、帮助文案与错误分支测试。 | 79 |
 | `cli/support.rs` | 命令行分发的选项解析辅助、退出码收敛与子命令选项表定义。 | 120 |
-| `cli/tests.rs` | 命令行子命令解析、选项校验与退出码约定单元测试。 | 303 |
+| `cli/tests.rs` | 命令行子命令解析、选项校验与退出码约定单元测试。 | 49 |
+| `cli/tests/exit_codes.rs` | 命令行子命令退出码约定、参数校验矩阵与提示文本一致性测试。 | 258 |
 | `cli/tests/static_checks.rs` | 命令行静态一致性检查单元测试：全局选项冲突、USAGE/dispatch 同步与控制命令覆盖率。 | 217 |
 | `cli/tests/static_checks/scan.rs` | 命令行静态检查的源码扫描、注释剥离与语法切分辅助函数。 | 154 |
 | `commands/mod.rs` | 子命令实现。每个命令一个文件，对外只有 `run`。 | 28 |
@@ -82,7 +83,8 @@
 | `commands/settings.rs` | `voocat settings show\|set`：查看或修改音量、静音、漫步频率、窗顶地形、开机自启与大模型配置，并通知运行中的实例热重载。 | 292 |
 | `commands/usage.rs` | usage：读某一天（或最近多天）的使用记录并汇总，支持 `--summary` 产出脱敏猫味回顾小结，以及 `--tokens` 查看四项独立的 token 用量统计。默认今天，无记录按零算，不报错。 | 260 |
 | `commands/usage/date.rs` | usage 命令的日期解析、多天窗口读取与时长文案格式化。 | 120 |
-| `commands/usage/llm.rs` | 每日使用回顾的大模型口吻润色与脱敏回退：仅发送 `usage_summary::llm_fact_brief`，无模型或失败时回退规则模板。 | 305 |
+| `commands/usage/llm.rs` | 每日使用回顾的大模型口吻润色与脱敏回退：仅发送 `usage_summary::llm_fact_brief`，无模型或失败时回退规则模板。 | 112 |
+| `commands/usage/llm/tests.rs` | 每日使用回顾大模型润色、脱敏回退与参数校验单元测试。 | 194 |
 | `commands/usage/tests.rs` | 命令行 `usage` 子命令单元测试（日期校验、汇总回顾与 `--tokens` 统计输出）。 | 230 |
 | `crash.rs` | 崩溃报告与启动自检清理：捕获未处理 panic 写脱敏报告，启动时清理过期日志、崩溃记录与孤儿临时文件。 | 265 |
 | `crash/redact.rs` | 崩溃报告正文的提取、控制字符转义、密钥脱敏与长度截断。 | 131 |
@@ -149,7 +151,8 @@
 | `runtime/control/parse/windows.rs` | 控制协议 `sim-windows` 窗口列表解析与边界校验。 | 123 |
 | `runtime/control/pomodoro.rs` | 番茄钟控制协议解析、执行与状态 JSON 序列化。 | 130 |
 | `runtime/control/sim.rs` | 控制协议测试注入与开箱模拟处理：拖动、窗口列表、连续跳跃、同伴广播与开箱交互。 | 265 |
-| `runtime/control/terrain.rs` | 脱敏桌面地形快照导出（`dump-terrain`）：白名单裁剪窗口字段并确保控制回复不超单行帧上限。 | 305 |
+| `runtime/control/terrain.rs` | 脱敏桌面地形快照导出（`dump-terrain`）：白名单裁剪窗口字段并确保控制回复不超单行帧上限。 | 103 |
+| `runtime/control/terrain/tests.rs` | 脱敏地形快照导出白名单裁剪、单行上限与分类往返测试。 | 203 |
 | `runtime/control/tests.rs` | 控制协议解析与分发的单元测试。 | 245 |
 | `runtime/control/tests/commands.rs` | 控制命令全分支往返解析、气泡类型与番茄钟状态契约单元测试。 | 222 |
 | `runtime/driver.rs` | 驱动：窗口事件翻成内核事件，内核效果交给平台执行。运行时的“手脚”。 | 280 |
@@ -175,10 +178,12 @@
 | `runtime/driver/onboard/models.rs` | 运行时首次开箱第四幕大模型列表异步拉取、序号去重与重置逻辑。 | 99 |
 | `runtime/driver/reminders.rs` | 运行时提醒气泡队列、确认回写、隐私/聊天让位恢复与多实例重载广播。 | 276 |
 | `runtime/driver/settings.rs` | 运行时应用设置同步与设置/大模型配置热重载驱动方法。 | 92 |
-| `runtime/helpers.rs` | 运行时辅助函数与 `App` 单轮步进、中枢锁与持久化收口方法（渲染组装、定位与气泡点击见 `helpers/render.rs`）。 | 305 |
+| `runtime/helpers.rs` | 运行时辅助函数与 `App` 单轮步进收口方法。 | 203 |
+| `runtime/helpers/hub.rs` | 传感器中枢命名锁竞选、使用记录清理与提醒摘要同步辅助。 | 110 |
 | `runtime/helpers/render.rs` | 运行时整窗渲染组装、窗口定位与常驻气泡动作按钮命中点击辅助。 | 179 |
-| `runtime/init.rs` | 实例运行时启动引导：日志清理、控制通道监听、存档/配置/mod/大模型加载与开箱触发。 | 304 |
+| `runtime/init.rs` | 实例运行时启动引导：日志清理、控制通道监听、存档/配置/mod/大模型加载与开箱触发。 | 241 |
 | `runtime/init/post_boot.rs` | 启动后装配：应用设置、传感器中枢竞选、mod/档案/提醒/人设/大模型加载与开箱触发。 | 119 |
+| `runtime/init/setup.rs` | 启动前置装配辅助：控制通道监听、显示器枚举、档案与设置加载、字体及后台线程启动。 | 107 |
 | `runtime/menu.rs` | 宠物右键上下文菜单构建与调试选项分发（当前验证期暂隐藏喂食等照顾项）。 | 486 |
 | `runtime/mods.rs` | mod 接线：把猫的现状递给 mod，把 mod 交出的意图翻成内核的 Event。 | 256 |
 | `runtime/mods/app_sync.rs` | mod 接线在 `App` 侧的同步与快照刷新：工具/人设同步、重载、配色应用、报告日志与只读现状快照。 | 141 |
@@ -226,7 +231,8 @@
 | `runtime/tests/reminders/snooze.rs` | 运行时提醒开箱/退场/隐私门控与非中枢门控单元测试。 | 189 |
 | `runtime/tests/reminders/snooze/click_and_restart.rs` | 稍后提醒写盘广播、跨重启不提前重弹与气泡按钮点击全链路回归测试。 | 165 |
 | `runtime/tests/settings_dialog.rs` | 运行时托盘退出、设置弹窗应用补丁、改猫名删实例与开箱铭牌聚焦测试。 | 228 |
-| `runtime/tests/settings_dialog/instance_and_fetcher.rs` | 设置弹窗改猫名、安全删除实例与模型列表拉取回调注入集成测试。 | 304 |
+| `runtime/tests/settings_dialog/instance_and_fetcher.rs` | 设置弹窗改猫名与安全删除实例集成测试；模型列表回调测试见 `model_fetcher`。 | 154 |
+| `runtime/tests/settings_dialog/instance_and_fetcher/model_fetcher.rs` | 设置弹窗模型列表拉取回调注入与已保存密钥复用集成测试。 | 158 |
 | `runtime/tests/settings_mods.rs` | 运行时打开设置面板时 Mod 回调、Token 用量加载器注入与取消关闭后的 Mod 重载测试。 | 295 |
 | `runtime/tests/terrain.rs` | 运行时窗口地形与跳跃感知测试：双速事件顺序、密码框抢占与快通道降级（复查与穿透见 `terrain_recheck`）。 | 286 |
 | `runtime/tests/terrain/mock.rs` | 窗口地形与跳跃感知测试共用的模拟平台、窗体构造与拖拽落窗辅助。 | 166 |
@@ -258,7 +264,7 @@
 | `usage_summary/format.rs` | 每日使用回顾小结的文案生成、终端格式化与脱敏 LLM 事实摘要拼装。 | 129 |
 | `usage_summary/tests.rs` | 每日使用回顾小结与隐私脱敏单元测试。 | 158 |
 
-### whisker-core（267 个文件，52799 行）
+### whisker-core（269 个文件，52841 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -400,7 +406,8 @@
 | `onboard/input.rs` | 首次开箱的外部输入分发：便签随机与编辑、铭牌刻字与确认、大模型探活呼叫结果、跳过与跳幕。 | 196 |
 | `onboard/layout.rs` | 首次开箱的纸箱落点与逃跑角落定位。 | 53 |
 | `onboard/nameplate.rs` | 开箱第三幕鱼形铭牌子状态：草稿文本、聚焦状态、刻字/退格动画进度与 530ms 光标闪动相位。 | 142 |
-| `onboard/package.rs` | 第一幕快递包裹子状态：空降落地、等待点击定时轻晃（15 秒超时自掀盖）与 `FALL_G` 重力窜出。 | 302 |
+| `onboard/package.rs` | 第一幕快递包裹子状态：空降落地、等待点击定时轻晃（15 秒超时自掀盖）与 `FALL_G` 重力窜出。 | 250 |
+| `onboard/package/dart.rs` | 第一幕包裹窜出物理子模块：起跳速度解算、低平弧线积分、边界钳制与落地缓冲。 | 89 |
 | `onboard/package/visual.rs` | 第一幕快递包裹道具的逐帧渲染参数计算（下落、轻晃、弹盖与自掀盖）。 | 118 |
 | `onboard/pose.rs` | 首次开箱各幕的猫体姿态合成与道具视觉状态计算。 | 281 |
 | `onboard/pose/flee_pose.rs` | 开箱第二幕（惊慌逃跑）各运动子阶段的猫体姿态合成。 | 205 |
@@ -517,7 +524,8 @@
 | `world/tests/terrain_jump/follow_and_guard.rs` | 窗口句柄复用防护、瞬移拦截、遮挡原因隔离与随窗平移/缩窄回归测试。 | 131 |
 | `world/tests/terrain_jump/lifecycle.rs` | 窗口地形跳跃与生命周期回归测试：目标丢失、窗顶入睡、稳定门控、跨屏掉落与追光标边界。 | 221 |
 | `world/tests/terrain_jump_edge.rs` | 窗口地形与跳跃边界回归测试：瞬移护栏、遮挡保留、宽限期隔离、布局复位、斜向扫描与自主门控。 | 273 |
-| `world/tests/terrain_jump_edge/gates_and_restore.rs` | 快通道恢复、单调时钟护栏、主动下跳、斜向扫掠、自主跳跃门控与存档地面线对齐回归测试。 | 305 |
+| `world/tests/terrain_jump_edge/gates_and_restore.rs` | 快通道恢复、单调时钟护栏、主动下跳与斜向扫掠回归测试。 | 185 |
+| `world/tests/terrain_jump_edge/gates_and_restore/jump_and_restore.rs` | 自主跳跃门控、低窗犯困下跳与存档地面线对齐回归测试。 | 125 |
 | `world/tests/terrain_review.rs` | Part 6 全体审查回归测试：宽限期行走冻结、下落缓冲复位、初始/开箱支撑校准、边界助跑与隐私菜单静音。 | 288 |
 | `world/tests/terrain_review/sway.rs` | 随窗平移稳身脉冲回归测试：朝向反向倾身、DPI 归一化衰减与睡姿/捂眼/失撑清零。 | 250 |
 | `world/tests/window_core.rs` | `World` 窗口多屏夹取、点击穿透、拖拽、帧间隔、朝向与菜单退出核心单元测试。 | 174 |
@@ -621,7 +629,7 @@
 | `testkit.rs` | 测试公用的东西：带进程号与自增序号的临时 mods 目录、往里写 mod 与起宿主的助手、模式匹配的原味对照。 | 132 |
 | `tool.rs` | 工具：mod 登记给大模型用的能力。清单进大模型的工具表，调用回到 mod 的回调。 | 89 |
 
-### whisker-platform（17 个文件，2887 行）
+### whisker-platform（18 个文件，2892 行）
 
 > 路径前缀：`crates/whisker-platform/src/`
 
@@ -638,7 +646,8 @@
 | `settings/mods.rs` | 设置面板 Mod 加载列表的数据契约、操作请求枚举与列表行格式化辅助。 | 85 |
 | `settings/reminders.rs` | 设置面板中的提醒数据契约、星期表达式解析与列表行格式化辅助。 | 271 |
 | `settings/session.rs` | 设置面板的扩展会话数据：猫名读写、按实例改名、删除实例请求暂存、模型列表拉取、Mod 管理与 Token 用量回调。 | 266 |
-| `settings/tests.rs` | 设置面板数据契约、提醒模式格式化与会话扩展单元测试。 | 305 |
+| `settings/tests.rs` | 设置面板数据契约、会话扩展与令牌隔离单元测试；提醒与星期用例见 `reminder_and_weekdays`。 | 182 |
+| `settings/tests/reminder_and_weekdays.rs` | 设置面板提醒模式与星期输入解析格式化单元测试。 | 128 |
 | `settings/token_usage.rs` | 设置面板 Token 用量统计的数据契约与多行文本格式化辅助（四项分项展示，不含合并混淆）。 | 107 |
 | `sound.rs` | 跨平台程序化音频合成器（22050Hz 16-bit 单声道 PCM，零外部依赖）。 | 288 |
 | `sound/dsp.rs` | 纯 Rust 零依赖轻量音频 DSP 原语：确定性噪声、一阶低通、二阶共振峰/带通滤波与去爆音归一化。 | 179 |
