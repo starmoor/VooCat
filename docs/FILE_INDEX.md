@@ -8,14 +8,14 @@
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
 | `voocat` | `crates/voocat/src/` | 232 | 43425 | `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 262 | 52757 | `lib.rs` |
-| `whisker-llm` | `crates/whisker-llm/src/` | 18 | 3061 | `lib.rs` |
-| `whisker-mod` | `crates/whisker-mod/src/` | 55 | 10270 | `lib.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 265 | 52775 | `lib.rs` |
+| `whisker-llm` | `crates/whisker-llm/src/` | 19 | 3065 | `lib.rs` |
+| `whisker-mod` | `crates/whisker-mod/src/` | 56 | 10276 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 17 | 2887 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 112 | 19092 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 83 | 14882 | `lib.rs` |
-| `xtask` | `crates/xtask/src/` | 17 | 3519 | `main.rs` |
-| **合计** | - | **796** | **149893** | - |
+| `xtask` | `crates/xtask/src/` | 18 | 3529 | `main.rs` |
+| **合计** | - | **802** | **149931** | - |
 
 ## 源码索引
 
@@ -258,7 +258,7 @@
 | `usage_summary/format.rs` | 每日使用回顾小结的文案生成、终端格式化与脱敏 LLM 事实摘要拼装。 | 129 |
 | `usage_summary/tests.rs` | 每日使用回顾小结与隐私脱敏单元测试。 | 158 |
 
-### whisker-core（262 个文件，52757 行）
+### whisker-core（265 个文件，52775 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -471,8 +471,9 @@
 | `world/events/handlers.rs` | `World::handle` 的观察节拍、菜单与开箱启动事件处理器。 | 235 |
 | `world/events/poke.rs` | `World::handle` 的轻戳摸头与连续狂点烦躁事件处理器。 | 120 |
 | `world/expression.rs` | 运行时表情混合器：将三元瞬时情绪 `Affect`、当前主行为、微动作、疲劳与饥渴状态 | 218 |
-| `world/helpers.rs` | `World` 的开箱步骤应用、声音门控、退出编排、朝向/注视/穿透同步与工作区夹紧辅助函数。 | 306 |
+| `world/helpers.rs` | `World` 的开箱步骤应用、声音门控、退出编排、朝向/注视/穿透同步与工作区夹紧辅助函数。 | 172 |
 | `world/helpers/geometry.rs` | 窗口所在屏幕区域选择、矩形重叠面积、气泡文案裁剪与相关辅助单元测试。 | 126 |
+| `world/helpers/onboard_and_quit.rs` | 开箱步骤应用、声音门控、焦点时段导出与退出关门演出编排。 | 144 |
 | `world/helpers/step.rs` | `World` 的动作单调步进、即时落盘与落地特效、风味台词门控及照顾变体触发辅助函数。 | 243 |
 | `world/pomodoro.rs` | 番茄钟陪伴模式在 `World` 中的接入：状态查询、命令分发、阶段切换反馈与休息伸懒腰气泡。 | 104 |
 | `world/pose.rs` | `World` 的帧率节拍调度、原始目标姿态与 2D 骨骼输出及只读状态访问器。 | 299 |
@@ -502,7 +503,8 @@
 | `world/tests/mind/signals_and_menu.rs` | World 心思的信号防重、菜单边界、快照往返与离线追赶单元测试。 | 182 |
 | `world/tests/perception.rs` | World 里与感知有关的测试：在场切换、离开回来、焦点时段、工作累计。 | 134 |
 | `world/tests/pomodoro.rs` | 番茄钟陪伴模式在 `World` 中的低打扰静默、休息伸懒腰气泡、隐私/开箱保护与控制闭环单测。 | 216 |
-| `world/tests/ragdoll.rs` | `World` 骨骼惯性融合、动作中断平滑过渡与朝向约束的单元测试。 | 306 |
+| `world/tests/ragdoll.rs` | `World` 骨骼惯性融合、动作中断平滑过渡与朝向约束的单元测试。 | 201 |
+| `world/tests/ragdoll/drag_physics.rs` | 匀速拖拽惯性滞后、急停过冲回稳与半空松手主动平衡切换回归测试。 | 109 |
 | `world/tests/ragdoll/pounce.rs` | 扑跃物理位移、边界阻挡夹取与跳跃飞行态零地面影子回归测试。 | 194 |
 | `world/tests/ragdoll/pounce/bounds.rs` | 扑跃工作区边界、窗顶安全带与地面阻挡窗口夹取回归测试。 | 120 |
 | `world/tests/ragdoll/pounce/guards.rs` | 扑跃目标朝向、边缘零速阻挡、极端输入与超时收尾边界守卫回归测试。 | 243 |
@@ -521,13 +523,14 @@
 | `world/tests/window_obstacle.rs` | 免打扰模式、地面窗口避障起跳、跳跃落点注视与窗顶轻落特效的集成测试。 | 223 |
 | `world/tests/window_obstacle/floor_walk.rs` | 地面行走遇窗避障起跳、不可跳高窗边缘停驻抬头、追鼠标避障与回窝原地入睡测试。 | 124 |
 | `world/tests/window_obstacle/peek_edge.rs` | 回窝遇窗入睡、窗顶边缘定向跳离与窗后探头遮挡集成测试。 | 261 |
-| `world/tests/window_pass.rs` | 窗顶地形关闭放行与遇高窗穿行实验模式（阻挡、窗前过、窗后隐藏、窗后阴影）的集成测试。 | 306 |
+| `world/tests/window_pass.rs` | 窗顶地形关闭放行与遇高窗穿行实验模式（阻挡、窗前过、窗后隐藏、窗后阴影）的集成测试。 | 229 |
+| `world/tests/window_pass/cancel_and_edge.rs` | 窗后穿行贴边拒绝及模式重置、勿扰、拖拽、关闭地形取消回归测试。 | 81 |
 | `world/tests/window_pass/edge_cases.rs` | 窗后穿行的边界场景：右缘左移、相邻连穿、途中折返、贴边拒绝与阻挡原因提示。 | 175 |
 | `world/tests/window_pass_dead_end.rs` | 窗后穿行无出口死胡同集群、默认值、退出露出与副窗跟踪的集成测试。 | 204 |
 | `world/tests/window_pass_dead_end/backdrop.rs` | 全屏与最大化背景墙遮挡、探头取消、跨屏独立与回弹跳过的集成测试。 | 259 |
 | `world/tick.rs` | `World` 的单拍推进：更新开箱、捂眼、行为、朝向、注视、落地特效与骨骼惯性混合。 | 230 |
 
-### whisker-llm（18 个文件，3061 行）
+### whisker-llm（19 个文件，3065 行）
 
 > 路径前缀：`crates/whisker-llm/src/`
 
@@ -546,13 +549,14 @@
 | `client/tests/stream.rs` | HTTP 客户端纯内存流读取、非 SSE 兜底与错误处理单元测试。 | 211 |
 | `client/tests/stream/anthropic.rs` | Anthropic SSE/非 SSE 响应解析、用量合并与 OpenAI `stream_options` 回退单元测试。 | 162 |
 | `message.rs` | 对话消息与工具定义。字段名与 OpenAI 的格式一致，序列化后直接进请求体。 | 167 |
-| `provider.rs` | 服务商预设与配置。支持 OpenAI 兼容与 Anthropic Messages 协议端点，按 `base_url` 自动识别并拼接。 | 306 |
+| `provider.rs` | 服务商预设与配置。支持 OpenAI 兼容与 Anthropic Messages 协议端点，按 `base_url` 自动识别并拼接。 | 189 |
 | `provider/tests.rs` | 服务商端点拼接、预设匹配、基址校验与 URL 凭据脱敏单元测试。 | 134 |
+| `provider/url.rs` | 服务商基址校验、规范化与日志/展示级 URL 凭据脱敏辅助。 | 121 |
 | `sse.rs` | SSE 流的解析：把一行行 `data:` 攒成文字、推理与工具调用。 | 192 |
 | `sse/tests.rs` | SSE 增量解析、分片工具调用拼接、流内错误识别与内容数组兼容测试。 | 116 |
 | `usage.rs` | 结构化大模型 token 用量解析与汇总（兼容 OpenAI、DeepSeek 与 Anthropic 字段）。 | 201 |
 
-### whisker-mod（55 个文件，10270 行）
+### whisker-mod（56 个文件，10276 行）
 
 > 路径前缀：`crates/whisker-mod/src/`
 
@@ -567,7 +571,8 @@
 | `host.rs` | 宿主：管 mod 的沙箱与登记结果，把工具调用、钩子、定时器派进去，把意图收出来。 | 195 |
 | `host/bundled.rs` | 内置 mod 的测试：从编进程序的文本里装、盘上的同 id 目录压过它、记号文件停用、个数上限留位子。 | 167 |
 | `host/cases.rs` | 宿主的测试：装 mod、调工具、预算拦截与危险库隔离。 | 230 |
-| `host/cases/lifecycle.rs` | 宿主的生命周期与扩展测试：加载报错、钩子改话、定时器、状态素材、热重载与校验。 | 306 |
+| `host/cases/lifecycle.rs` | 宿主的生命周期与扩展测试：加载报错、钩子改话、定时器、状态素材、热重载与校验。 | 205 |
+| `host/cases/lifecycle/validation.rs` | 宿主的扩展校验与边界测试：提醒参数校验、人设收集、单 mod 自检与极大值定时器。 | 107 |
 | `host/cases/security.rs` | 宿主的文件安全测试：拒绝符号链接清单/入口脚本与阻塞型命名管道。 | 74 |
 | `host/dispatch.rs` | 宿主事件派发：将工具调用、说话改写钩子、信号钩子与到点定时器派入各 mod 沙箱。 | 169 |
 | `host/gates.rs` | 宿主的测试：登记数到上限就拒、mod 停用后说清楚、`mod check` 只装目标、隐藏目录不算 mod、`voocat.look` 是登记类的。 | 6 |
@@ -847,7 +852,7 @@
 | `ui/tests/menu.rs` | 弹出菜单排版、命中测试、工作区定位与高斯模糊背板单元测试。 | 203 |
 | `ui/tests/menu/render.rs` | 弹出菜单高斯模糊背板裁剪、禁用项绘制与超长标签截断回归测试。 | 157 |
 
-### xtask（17 个文件，3519 行）
+### xtask（18 个文件，3529 行）
 
 > 路径前缀：`crates/xtask/src/`
 
@@ -855,9 +860,10 @@
 |---|---|---:|
 | `main.rs` | 仓库工具：生成并校验 `docs/FILE_INDEX.md` 索引、执行架构红线静态校验与渲染视觉回归快照对比。 | 133 |
 | `index.rs` | 文件索引生成与校验：扫描 `crates/*/src` 与内置资源目录，原子更新或比对 `docs/FILE_INDEX.md`。 | 291 |
-| `lint.rs` | 架构红线与文档引用静态校验：检查零外部依赖、内核纯度、分层方向、文档路径、子模块导航与路线图状态词。 | 306 |
+| `lint.rs` | 架构红线与文档引用静态校验：检查零外部依赖、内核纯度、分层方向、文档路径、子模块导航与路线图状态词。 | 175 |
 | `lint/deps.rs` | Cargo.toml 依赖节解析、零外部依赖红线与 voocat 禁用 tiny-skia 校验。 | 113 |
 | `lint/docs.rs` | 文档引用完整性校验：检查 Markdown 行内反引号中的路径、花括号展开与 `.rs::symbol` 符号存在性。 | 237 |
+| `lint/layout.rs` | 静态校验：非测试源码子模块导航注释完整性与 `docs/ROADMAP.md` 状态词白名单检查。 | 141 |
 | `lint/scan.rs` | Rust 源码轻量词法裁剪：去除注释与字符串内容、跳过 `#[cfg(test)]` 项并提取 `crate::` 顶层引用。 | 220 |
 | `lint/scan/crate_refs.rs` | 从非测试 Rust 代码行中提取 `crate::` 顶层模块引用的辅助解析器。 | 100 |
 | `lint/tests.rs` | `xtask lint` 静态红线校验单元测试：覆盖全部 7 项规则的通过/拦截分支与词法边界。 | 254 |
