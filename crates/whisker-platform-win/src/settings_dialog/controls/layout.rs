@@ -5,8 +5,9 @@ use crate::ui::{move_child, segmented, set_child_font};
 use super::super::*;
 use super::{
     BoxRect, FontHandles, R_BASE_URL, R_CAT_NAME, R_DATA_DIR, R_INST_LIST, R_KEY, R_MOD_LIST,
-    R_MODEL, R_MODEL_PICK, R_REM_AT, R_REM_DAYS, R_REM_DEL, R_REM_EVERY, R_REM_HINT, R_REM_LIST,
-    R_REM_PRUNE, R_REM_TEXT, R_REM_TOGGLE, R_REM_WINDOW, R_VOLUME, br, rem_at_frame,
+    R_MODEL, R_MODEL_PICK, R_POMO_BREAK, R_POMO_FOCUS, R_REM_AT, R_REM_DAYS, R_REM_DEL,
+    R_REM_EVERY, R_REM_HINT, R_REM_LIST, R_REM_PRUNE, R_REM_TEXT, R_REM_TOGGLE, R_REM_WINDOW,
+    R_VOLUME, br, rem_at_frame,
 };
 
 #[derive(Clone, Copy)]
@@ -80,7 +81,15 @@ const LAYOUT_TABLE: &[(i32, BoxRect, FontSlot)] = &[
     (ID_SEC_TOKEN, br(554, 452, 160, 18), FontSlot::Section),
     (ID_TOKEN_NOTE, br(562, 485, 264, 18), FontSlot::Caption),
     (ID_TOKEN_REFRESH, br(832, 482, 62, 24), FontSlot::Body),
-    (ID_TOKEN_TEXT, br(562, 512, 332, 206), FontSlot::Caption),
+    (ID_TOKEN_TEXT, br(562, 512, 332, 126), FontSlot::Caption),
+    (ID_SEC_POMODORO, br(554, 660, 160, 18), FontSlot::Section),
+    (ID_LBL_POMO_FOCUS, br(562, 696, 34, 18), FontSlot::Body),
+    (ID_POMO_FOCUS, R_POMO_FOCUS.edit_inner(), FontSlot::Body),
+    (ID_UNIT_POMO_FOCUS, br(660, 696, 34, 18), FontSlot::Body),
+    (ID_LBL_POMO_BREAK, br(714, 696, 34, 18), FontSlot::Body),
+    (ID_POMO_BREAK, R_POMO_BREAK.edit_inner(), FontSlot::Body),
+    (ID_UNIT_POMO_BREAK, br(812, 696, 34, 18), FontSlot::Body),
+    (ID_POMO_HINT, br(854, 696, 42, 18), FontSlot::Caption),
     (ID_CANCEL, br(738, 750, 80, 28), FontSlot::Body),
     (ID_SAVE, br(828, 750, 80, 28), FontSlot::Semibold),
 ];
@@ -239,6 +248,44 @@ mod tests {
                         );
                     }
                 }
+            }
+        }
+    }
+
+    #[test]
+    fn pomodoro_controls_fit_card_and_do_not_overlap() {
+        let pomo_card = CARDS[6].rect;
+        let ids = [
+            ID_LBL_POMO_FOCUS,
+            ID_POMO_FOCUS,
+            ID_UNIT_POMO_FOCUS,
+            ID_LBL_POMO_BREAK,
+            ID_POMO_BREAK,
+            ID_UNIT_POMO_BREAK,
+            ID_POMO_HINT,
+        ];
+        let rects: Vec<(i32, BoxRect)> = ids
+            .into_iter()
+            .map(|id| {
+                let r = match id {
+                    ID_POMO_FOCUS => R_POMO_FOCUS,
+                    ID_POMO_BREAK => R_POMO_BREAK,
+                    _ => {
+                        LAYOUT_TABLE
+                            .iter()
+                            .find(|(cid, _, _)| *cid == id)
+                            .unwrap()
+                            .1
+                    }
+                };
+                assert!(r.x as f32 >= pomo_card.x && (r.x + r.w) as f32 <= pomo_card.right());
+                assert!(r.y as f32 >= pomo_card.y && (r.y + r.h) as f32 <= pomo_card.bottom());
+                (id, r)
+            })
+            .collect();
+        for (i, &(id_a, a)) in rects.iter().enumerate() {
+            for &(id_b, b) in &rects[i + 1..] {
+                assert!(!rects_overlap(a, b), "番茄钟控件 {id_a} 与 {id_b} 重叠");
             }
         }
     }

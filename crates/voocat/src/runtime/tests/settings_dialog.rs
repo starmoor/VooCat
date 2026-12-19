@@ -125,6 +125,8 @@ fn tray_menu_quit_exits_and_settings_dialog_applies_patch() {
         do_not_disturb: false,
         gaze_mode: whisker_core::gaze::GazeMode::Action,
         shadow_style: whisker_platform::settings::ShadowStyleSetting::Dark,
+        pomodoro_focus_mins: 40,
+        pomodoro_break_mins: 8,
         data_dir: None,
         add_reminders: vec![whisker_platform::settings::NewReminder {
             text: "站起来走走".into(),
@@ -153,6 +155,8 @@ fn tray_menu_quit_exits_and_settings_dialog_applies_patch() {
 
     assert_eq!(app_cfg.settings.volume, 42);
     assert!(app_cfg.settings.muted);
+    assert_eq!(app_cfg.settings.pomodoro_focus_mins, 40);
+    assert_eq!(app_cfg.settings.pomodoro_break_mins, 8);
     assert_eq!(
         app_cfg.world.wander(),
         whisker_core::behavior::WanderFrequency::Off
@@ -179,6 +183,8 @@ fn tray_menu_quit_exits_and_settings_dialog_applies_patch() {
             do_not_disturb: false,
             gaze_mode: whisker_core::gaze::GazeMode::Action,
             shadow_style: whisker_platform::settings::ShadowStyleSetting::Dark,
+            pomodoro_focus_mins: 30,
+            pomodoro_break_mins: 6,
         },
     )
     .unwrap();
@@ -225,4 +231,224 @@ fn nameplate_click_refocuses_and_accepts_punctuation() {
     // 标点符号与中英文混排均能通过铭牌校验并同步给内核状态机。
     app.submit_onboard_name("小·猫-1!", false).unwrap();
     assert_eq!(app.world.onboard_ui().unwrap().name_text, "小·猫-1!");
+}
+
+#[test]
+fn hides_care_actions_and_reflects_checkmarks() {
+    use whisker_core::pomodoro::Pomodoro;
+
+    let mut settings = crate::settings::AppSettings::default();
+    let idle = Pomodoro::default().status(MonoMs(0));
+    let default_items = menu::build_context_menu(&settings, &idle);
+    for hidden in ["摸摸头", "喂食", "喂水", "玩一会儿", "给零食"] {
+        assert!(
+            default_items.iter().all(|(text, _)| !text.contains(hidden)),
+            "验证期不应展示照顾项 {hidden}"
+        );
+    }
+    for moved in ["眼神配合动作", "窗顶地形"] {
+        assert!(
+            default_items.iter().all(|(text, _)| !text.contains(moved)),
+            "{moved} 已移至调试窗口，不应出现在右键菜单"
+        );
+    }
+    assert_eq!(default_items[0].0, "免打扰（固定空白区）");
+    assert!(default_items[1].0.starts_with("散步频率："));
+    assert!(
+        default_items
+            .iter()
+            .any(|(t, a)| t == "开始番茄钟（25/5）"
+                && *a == Some(menu::ContextAction::PomodoroStart))
+    );
+    assert!(
+        default_items
+            .iter()
+            .any(|(t, a)| t == "今日回顾" && *a == Some(menu::ContextAction::DailyReview))
+    );
+
+    settings.do_not_disturb = true;
+    let flipped = menu::build_context_menu(&settings, &idle);
+    assert_eq!(flipped[0].0, "[x] 免打扰（固定空白区）");
+}
+
+#[test]
+fn cycles_wander_frequency_in_order() {
+    use whisker_core::behavior::WanderFrequency;
+    assert_eq!(
+        menu::next_wander(WanderFrequency::Rare),
+        WanderFrequency::Normal
+    );
+    assert_eq!(
+        menu::next_wander(WanderFrequency::Normal),
+        WanderFrequency::Off
+    );
+    assert_eq!(
+        menu::next_wander(WanderFrequency::Off),
+        WanderFrequency::Rare
+    );
+}
+
+#[test]
+fn includes_quick_chat_before_debug_panel() {
+    use whisker_core::pomodoro::Pomodoro;
+    let idle = Pomodoro::default().status(MonoMs(0));
+    let items = menu::build_context_menu(&crate::settings::AppSettings::default(), &idle);
+    let chat_idx = items
+        .iter()
+        .position(|(label, act)| label == "聊一句…" && *act == Some(menu::ContextAction::QuickChat))
+        .expect("右键菜单应包含快捷聊天入口");
+    let debug_idx = items
+        .iter()
+        .position(|(label, _)| label == "调试面板…")
+        .expect("右键菜单应包含调试面板入口");
+    assert_eq!(chat_idx + 1, debug_idx);
+}
+
+#[test]
+fn pomodoro_menu_tracks_custom_durations_and_active_phases() {
+    use whisker_core::pomodoro::{Pomodoro, PomodoroConfig};
+
+    let settings = crate::settings::AppSettings {
+        pomodoro_focus_mins: 45,
+        pomodoro_break_mins: 10,
+        ..crate::settings::AppSettings::default()
+    };
+    let mut pomo = Pomodoro::default();
+    let idle_items = menu::build_context_menu(&settings, &pomo.status(MonoMs(0)));
+    assert!(idle_items.iter().any(|(t, _)| t == "开始番茄钟（45/10）"));
+
+    pomo.start(PomodoroConfig::new(25, 5), MonoMs(0));
+    let focus_items = menu::build_context_menu(&settings, &pomo.status(MonoMs(48_000)));
+    assert!(
+        focus_items
+            .iter()
+            .any(|(t, a)| t == "番茄钟：专注中 24:12" && a.is_none())
+    );
+    assert!(
+        focus_items
+            .iter()
+            .any(|(_, a)| *a == Some(menu::ContextAction::PomodoroPause))
+    );
+    assert!(
+        focus_items
+            .iter()
+            .any(|(_, a)| *a == Some(menu::ContextAction::PomodoroSkip))
+    );
+    assert!(
+        focus_items
+            .iter()
+            .any(|(_, a)| *a == Some(menu::ContextAction::PomodoroStop))
+    );
+
+    assert!(pomo.pause(MonoMs(48_000)));
+    let paused_items = menu::build_context_menu(&settings, &pomo.status(MonoMs(90_000)));
+    assert!(
+        paused_items
+            .iter()
+            .any(|(t, _)| t == "番茄钟：已暂停 24:12")
+    );
+    assert!(
+        paused_items
+            .iter()
+            .any(|(_, a)| *a == Some(menu::ContextAction::PomodoroResume))
+    );
+
+    assert!(pomo.skip(MonoMs(90_000)).is_some());
+    let break_items = menu::build_context_menu(&settings, &pomo.status(MonoMs(100_000)));
+    assert!(break_items.iter().any(|(t, _)| t == "番茄钟：休息中 04:50"));
+}
+
+#[test]
+fn context_menu_pomodoro_and_daily_review_respect_gates() {
+    use whisker_core::{
+        apps::Category, perceive::FocusSpan, pomodoro::PomodoroPhase, time::UnixMs,
+    };
+
+    let dir = std::env::temp_dir().join(format!("voocat-r95-menu-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let dirs = AppDirs { home: dir.clone() };
+    dirs.ensure().unwrap();
+
+    let (mut app, _rx, script) = app_with_window(vec![]);
+    app.dirs = dirs.clone();
+    app.settings.pomodoro_focus_mins = 40;
+    app.settings.pomodoro_break_mins = 8;
+
+    let pick_action = |app: &mut App, target: menu::ContextAction| {
+        let st = app.world.pomodoro_status(app.clock.mono());
+        let idx = menu::build_context_menu(&app.settings, &st)
+            .iter()
+            .position(|(_, act)| *act == Some(target))
+            .expect("菜单项必须存在");
+        script.menu_choice.set(Some(idx));
+        app.open_context_menu().unwrap();
+    };
+
+    // 1. 启动 -> 暂停 -> 恢复 -> 跳过 -> 结束番茄钟。
+    pick_action(&mut app, menu::ContextAction::PomodoroStart);
+    let st = app.world.pomodoro_status(app.clock.mono());
+    assert_eq!(st.phase, PomodoroPhase::Focus);
+    assert_eq!(st.config.focus_mins, 40);
+    assert_eq!(st.config.break_mins, 8);
+
+    pick_action(&mut app, menu::ContextAction::PomodoroPause);
+    assert!(app.world.pomodoro_status(app.clock.mono()).paused);
+
+    pick_action(&mut app, menu::ContextAction::PomodoroResume);
+    assert!(!app.world.pomodoro_status(app.clock.mono()).paused);
+
+    pick_action(&mut app, menu::ContextAction::PomodoroSkip);
+    assert_eq!(
+        app.world.pomodoro_status(app.clock.mono()).phase,
+        PomodoroPhase::Break
+    );
+
+    pick_action(&mut app, menu::ContextAction::PomodoroStop);
+    assert_eq!(
+        app.world.pomodoro_status(app.clock.mono()).phase,
+        PomodoroPhase::Idle
+    );
+
+    // 2. 今日回顾：无记录时输出温和短提示，有记录时输出含类目统计的猫咪口吻短气泡。
+    pick_action(&mut app, menu::ContextAction::DailyReview);
+    let empty_msg = app
+        .world
+        .speech(app.clock.mono())
+        .expect("无记录时应显示温和短提示")
+        .to_string();
+    assert!(empty_msg.contains("打了个盹"), "空日文案异常：{empty_msg}");
+
+    let now_unix = app.clock.unix();
+    let offset = app.local_offset(app.clock.mono());
+    let mut log = crate::usage_log::UsageLog::open(dirs.shared_dir().join("usage")).unwrap();
+    log.append(
+        &FocusSpan {
+            app: "VS Code".into(),
+            category: Category::Work,
+            title: "main.rs".into(),
+            start: UnixMs(now_unix.0.saturating_sub(45 * 60_000)),
+            end: now_unix,
+        },
+        offset,
+    )
+    .unwrap();
+    pick_action(&mut app, menu::ContextAction::DailyReview);
+    let recap_msg = app
+        .world
+        .speech(app.clock.mono())
+        .expect("有记录时应显示今日回顾气泡")
+        .to_string();
+    assert!(recap_msg.contains("工作"), "今日回顾文案异常：{recap_msg}");
+
+    // 3. 密码框隐私门控期间触发今日回顾不得弹气泡。
+    let now = app.clock.mono();
+    app.feed(vec![Event::PasswordFocus { focused: true, now }])
+        .unwrap();
+    pick_action(&mut app, menu::ContextAction::DailyReview);
+    assert!(
+        app.world.speech(app.clock.mono()).is_none(),
+        "密码框聚焦期间不得展示今日回顾气泡"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
 }

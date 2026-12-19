@@ -87,6 +87,29 @@ pub const fn shadow_style_to_render(
     }
 }
 
+/// 默认番茄钟专注与休息分钟数（经典 25/5 方案）。
+pub const DEFAULT_POMODORO_FOCUS_MINS: u16 = 25;
+pub const DEFAULT_POMODORO_BREAK_MINS: u16 = 5;
+
+const fn default_pomodoro_focus_mins() -> u16 {
+    DEFAULT_POMODORO_FOCUS_MINS
+}
+
+const fn default_pomodoro_break_mins() -> u16 {
+    DEFAULT_POMODORO_BREAK_MINS
+}
+
+/// 将番茄钟分钟数安全钳制到核心允许范围（`1..=180`）。
+pub const fn clamp_pomodoro_minutes(mins: u16) -> u16 {
+    if mins < whisker_core::pomodoro::MIN_MINUTES {
+        whisker_core::pomodoro::MIN_MINUTES
+    } else if mins > whisker_core::pomodoro::MAX_MINUTES {
+        whisker_core::pomodoro::MAX_MINUTES
+    } else {
+        mins
+    }
+}
+
 /// `settings.toml` 的内容。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -108,6 +131,12 @@ pub struct AppSettings {
     /// 窗后阴影样式：dark | neutral_halo（旧配置缺省为 dark，兼容既有快照）。
     #[serde(with = "shadow_style_serde")]
     pub shadow_style: ShadowStyleSetting,
+    /// 番茄钟专注时长（分钟，默认 25，读盘/落盘均钳制在 1..=180）。
+    #[serde(default = "default_pomodoro_focus_mins")]
+    pub pomodoro_focus_mins: u16,
+    /// 番茄钟休息时长（分钟，默认 5，读盘/落盘均钳制在 1..=180）。
+    #[serde(default = "default_pomodoro_break_mins")]
+    pub pomodoro_break_mins: u16,
 }
 
 impl Default for AppSettings {
@@ -120,6 +149,8 @@ impl Default for AppSettings {
             do_not_disturb: false,
             gaze_mode: GazeMode::default(),
             shadow_style: ShadowStyleSetting::default(),
+            pomodoro_focus_mins: DEFAULT_POMODORO_FOCUS_MINS,
+            pomodoro_break_mins: DEFAULT_POMODORO_BREAK_MINS,
         }
     }
 }
@@ -128,6 +159,14 @@ impl AppSettings {
     /// 实际生效的音量（静音时为 0，否则钳制在 0..=100）。
     pub fn effective_volume(&self) -> u8 {
         if self.muted { 0 } else { self.volume.min(100) }
+    }
+
+    /// 按当前持久化配置生成已钳制的番茄钟时长配置。
+    pub const fn pomodoro_config(&self) -> whisker_core::pomodoro::PomodoroConfig {
+        whisker_core::pomodoro::PomodoroConfig::new(
+            self.pomodoro_focus_mins,
+            self.pomodoro_break_mins,
+        )
     }
 }
 
@@ -144,7 +183,7 @@ pub fn load(dirs: &AppDirs) -> io::Result<AppSettings> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(AppSettings::default()),
         Err(e) => return Err(e),
     };
-    let parsed: AppSettings = toml::from_str(&text).map_err(|e| {
+    let mut parsed: AppSettings = toml::from_str(&text).map_err(|e| {
         io::Error::new(
             io::ErrorKind::InvalidData,
             format!("{} 读不出来：{e}", display_path(&path)),
@@ -160,6 +199,8 @@ pub fn load(dirs: &AppDirs) -> io::Result<AppSettings> {
             ),
         ));
     }
+    parsed.pomodoro_focus_mins = clamp_pomodoro_minutes(parsed.pomodoro_focus_mins);
+    parsed.pomodoro_break_mins = clamp_pomodoro_minutes(parsed.pomodoro_break_mins);
     Ok(parsed)
 }
 
@@ -213,7 +254,10 @@ pub fn save(dirs: &AppDirs, settings: &AppSettings) -> io::Result<()> {
     }
     std::fs::create_dir_all(dirs.config_dir())?;
     let path = path(dirs);
-    let body = toml::to_string_pretty(settings)
+    let mut normalized = settings.clone();
+    normalized.pomodoro_focus_mins = clamp_pomodoro_minutes(normalized.pomodoro_focus_mins);
+    normalized.pomodoro_break_mins = clamp_pomodoro_minutes(normalized.pomodoro_break_mins);
+    let body = toml::to_string_pretty(&normalized)
         .map_err(|e| io::Error::other(format!("序列化 settings.toml 失败：{e}")))?;
     atomic_write(&path, body.as_bytes())
 }

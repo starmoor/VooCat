@@ -8,7 +8,7 @@ use crate::ui::{SurfaceRole, segmented};
 use super::super::*;
 use super::{
     Builder, ES_READONLY_VAL, FontHandles, R_BASE_URL, R_DATA_DIR, R_KEY, R_MODEL, R_MODEL_PICK,
-    R_VOLUME, SS_ENDELLIPSIS_VAL, SS_NOPREFIX_VAL, br,
+    R_POMO_BREAK, R_POMO_FOCUS, R_VOLUME, SS_ENDELLIPSIS_VAL, SS_NOPREFIX_VAL, br,
 };
 
 /// 按当前设置视图生成数据目录行下方的初始提示文案。
@@ -227,6 +227,34 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
 
         // 6. Token 用量
         super::super::handlers::populate_token_usage_card(&b);
+
+        // 7. 番茄钟
+        b.label(ID_SEC_POMODORO, "番茄钟", br(554, 660, 160, 18), true);
+        b.label(ID_LBL_POMO_FOCUS, "专注", br(562, 696, 34, 18), false);
+        b.edit(
+            ID_POMO_FOCUS,
+            &view.pomodoro_focus_mins.to_string(),
+            R_POMO_FOCUS,
+            ES_NUMBER as u32,
+            "25",
+        );
+        b.label(ID_UNIT_POMO_FOCUS, "分钟", br(660, 696, 34, 18), false);
+        b.label(ID_LBL_POMO_BREAK, "休息", br(714, 696, 34, 18), false);
+        b.edit(
+            ID_POMO_BREAK,
+            &view.pomodoro_break_mins.to_string(),
+            R_POMO_BREAK,
+            ES_NUMBER as u32,
+            "5",
+        );
+        b.label(ID_UNIT_POMO_BREAK, "分钟", br(812, 696, 34, 18), false);
+        b.label_with(
+            ID_POMO_HINT,
+            "1–180",
+            br(854, 696, 42, 18),
+            fonts.caption,
+            SS_NOPREFIX_VAL,
+        );
 
         // 底部操作栏
         for (id, label, x, kind) in [

@@ -41,7 +41,7 @@ pub(in crate::settings_dialog) unsafe fn populate_token_usage_card(b: &Builder) 
         b.label_with(
             ID_TOKEN_TEXT,
             &text,
-            br(562, 512, 332, 206),
+            br(562, 512, 332, 126),
             b.fonts.caption,
             SS_NOPREFIX_VAL,
         );

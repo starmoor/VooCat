@@ -39,14 +39,16 @@ impl App {
         self.logger.info(
             "settings",
             &format!(
-                "载入设置：音量 {}% 静音 {} 散步 {} 窗顶地形 {} 免打扰 {} 眼神 {} 阴影 {}",
+                "载入设置：音量 {}% 静音 {} 散步 {} 窗顶地形 {} 免打扰 {} 眼神 {} 阴影 {} 番茄钟 {}/{} 分",
                 self.settings.volume,
                 self.settings.muted,
                 self.settings.wander.as_str(),
                 self.settings.window_terrain,
                 self.settings.do_not_disturb,
                 self.settings.gaze_mode.as_str(),
-                self.settings.shadow_style.as_str()
+                self.settings.shadow_style.as_str(),
+                self.settings.pomodoro_focus_mins,
+                self.settings.pomodoro_break_mins
             ),
         );
         Ok(())

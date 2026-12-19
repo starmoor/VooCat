@@ -117,18 +117,44 @@ fn settings_round_trip_and_validation() {
         do_not_disturb: true,
         gaze_mode: GazeMode::Cursor,
         shadow_style: ShadowStyleSetting::NeutralHalo,
+        pomodoro_focus_mins: 50,
+        pomodoro_break_mins: 10,
     };
     assert_eq!(updated.effective_volume(), 0);
     save(&dirs, &updated).unwrap();
     assert_eq!(load(&dirs).unwrap(), updated);
 
-    // 旧版 settings.toml 缺少新字段时应兼容默认值。
+    // 旧版 settings.toml 缺少新字段时应兼容默认值（含番茄钟 25/5）。
     std::fs::write(path(&dirs), "volume = 50\nmuted = false\n").unwrap();
     let legacy = load(&dirs).unwrap();
     assert_eq!(legacy.wander, WanderFrequency::Rare);
     assert!(legacy.window_terrain);
     assert!(!legacy.do_not_disturb);
     assert_eq!(legacy.gaze_mode, GazeMode::Action);
+    assert_eq!(legacy.pomodoro_focus_mins, 25);
+    assert_eq!(legacy.pomodoro_break_mins, 5);
+
+    // 超界番茄钟时长在读盘与落盘时均安全钳制到 1..=180。
+    std::fs::write(
+        path(&dirs),
+        "pomodoro_focus_mins = 0\npomodoro_break_mins = 999\n",
+    )
+    .unwrap();
+    let clamped = load(&dirs).unwrap();
+    assert_eq!(clamped.pomodoro_focus_mins, 1);
+    assert_eq!(clamped.pomodoro_break_mins, 180);
+    save(
+        &dirs,
+        &AppSettings {
+            pomodoro_focus_mins: 300,
+            pomodoro_break_mins: 0,
+            ..AppSettings::default()
+        },
+    )
+    .unwrap();
+    let reloaded = load(&dirs).unwrap();
+    assert_eq!(reloaded.pomodoro_focus_mins, 180);
+    assert_eq!(reloaded.pomodoro_break_mins, 1);
 
     // 非法 wander / gaze_mode 值应报错。
     std::fs::write(path(&dirs), "wander = \"fast\"\n").unwrap();
@@ -138,12 +164,7 @@ fn settings_round_trip_and_validation() {
 
     let bad = AppSettings {
         volume: 101,
-        muted: false,
-        wander: WanderFrequency::Normal,
-        window_terrain: true,
-        do_not_disturb: false,
-        gaze_mode: GazeMode::Action,
-        shadow_style: ShadowStyleSetting::Dark,
+        ..AppSettings::default()
     };
     assert_eq!(
         save(&dirs, &bad).unwrap_err().kind(),

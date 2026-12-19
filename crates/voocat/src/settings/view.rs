@@ -119,6 +119,8 @@ pub(super) fn build_view_at(
         do_not_disturb: current_settings.do_not_disturb,
         gaze_mode: current_settings.gaze_mode,
         shadow_style: current_settings.shadow_style,
+        pomodoro_focus_mins: super::clamp_pomodoro_minutes(current_settings.pomodoro_focus_mins),
+        pomodoro_break_mins: super::clamp_pomodoro_minutes(current_settings.pomodoro_break_mins),
         data_dir: dirs.home.to_string_lossy().into_owned(),
         data_dir_overridden: env.data_dir_overridden,
         data_dir_writable: env.data_dir_writable,

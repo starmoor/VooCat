@@ -9,9 +9,19 @@ use crate::ui::segmented;
 
 use super::{
     ID_AUTOSTART, ID_DND, ID_LLM_BASE_URL, ID_LLM_ENABLED, ID_LLM_KEY, ID_LLM_MODEL,
-    ID_LLM_PROVIDER, ID_MUTED, ID_SHADOW_STYLE, ID_VOLUME, ID_WANDER, ReminderSlot, is_checked,
-    read_text, with_active,
+    ID_LLM_PROVIDER, ID_MUTED, ID_POMO_BREAK, ID_POMO_FOCUS, ID_SHADOW_STYLE, ID_VOLUME, ID_WANDER,
+    ReminderSlot, is_checked, read_text, with_active,
 };
+
+const DEFAULT_POMODORO_FOCUS_MINS: u16 = 25;
+const DEFAULT_POMODORO_BREAK_MINS: u16 = 5;
+
+fn parse_pomodoro_minutes(raw: &str, default_mins: u16) -> u16 {
+    raw.trim().parse::<u16>().unwrap_or(default_mins).clamp(
+        whisker_core::pomodoro::MIN_MINUTES,
+        whisker_core::pomodoro::MAX_MINUTES,
+    )
+}
 
 pub(super) unsafe fn handle_save(hwnd: HWND) {
     let llm_enabled = unsafe { is_checked(hwnd, ID_LLM_ENABLED) };
@@ -45,6 +55,14 @@ pub(super) unsafe fn handle_save(hwnd: HWND) {
     } else {
         whisker_platform::settings::ShadowStyleSetting::Dark
     };
+    let pomodoro_focus_mins = parse_pomodoro_minutes(
+        &unsafe { read_text(hwnd, ID_POMO_FOCUS) },
+        DEFAULT_POMODORO_FOCUS_MINS,
+    );
+    let pomodoro_break_mins = parse_pomodoro_minutes(
+        &unsafe { read_text(hwnd, ID_POMO_BREAK) },
+        DEFAULT_POMODORO_BREAK_MINS,
+    );
     let _ = with_active(|state| {
         let baseline = state
             .initial_pending_data_dir
@@ -79,6 +97,8 @@ pub(super) unsafe fn handle_save(hwnd: HWND) {
             do_not_disturb,
             gaze_mode: state.gaze_mode,
             shadow_style,
+            pomodoro_focus_mins,
+            pomodoro_break_mins,
             data_dir,
             add_reminders,
             remove_reminder_ids: std::mem::take(&mut state.remove_reminder_ids),
@@ -150,7 +170,16 @@ pub(in super::super) fn same_data_dir(a: &str, b: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{provider_index, resolve_provider, same_data_dir};
+    use super::{parse_pomodoro_minutes, provider_index, resolve_provider, same_data_dir};
+
+    #[test]
+    fn parse_pomodoro_minutes_falls_back_and_clamps() {
+        assert_eq!(parse_pomodoro_minutes("", 25), 25);
+        assert_eq!(parse_pomodoro_minutes("  abc ", 5), 5);
+        assert_eq!(parse_pomodoro_minutes("0", 25), 1);
+        assert_eq!(parse_pomodoro_minutes("500", 5), 180);
+        assert_eq!(parse_pomodoro_minutes(" 45 ", 25), 45);
+    }
 
     #[test]
     fn same_data_dir_normalizes_slashes_case_and_drive_root() {
