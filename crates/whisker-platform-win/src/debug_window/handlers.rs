@@ -1,32 +1,34 @@
 //! 调试窗口的消息过程、脏标记追踪、焦点环联动与命令分发。
-//! 子模块导航：表单解析与即时提交 `form`。
+//! 子模块导航：表单解析与即时提交 `form`、窗口状态与脏标记 `state`。
 
 use std::sync::atomic::Ordering;
 
-use whisker_platform::debug::{DebugAction, DebugSnapshot};
+use whisker_platform::debug::DebugAction;
 use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::InvalidateRect;
 use windows::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, SetFocus};
 use windows::Win32::UI::WindowsAndMessaging::{
     BN_CLICKED, CBN_SELCHANGE, DefWindowProcW, EN_CHANGE, EN_KILLFOCUS, EN_SETFOCUS, MINMAXINFO,
-    SW_HIDE, SendMessageW, ShowWindow, WM_CLOSE, WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLOREDIT,
-    WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED, WM_DRAWITEM, WM_ERASEBKGND,
-    WM_GETMINMAXINFO, WM_MOUSEWHEEL, WM_PAINT, WM_SETTINGCHANGE, WM_SIZE,
+    SendMessageW, WM_CLOSE, WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_CTLCOLORLISTBOX,
+    WM_CTLCOLORSTATIC, WM_DESTROY, WM_DPICHANGED, WM_DRAWITEM, WM_ERASEBKGND, WM_GETMINMAXINFO,
+    WM_MOUSEWHEEL, WM_PAINT, WM_SETTINGCHANGE, WM_SIZE,
 };
 
 use crate::ui::{DM_GETDEFID, def_id_result, theme};
 
 use super::{
-    CtrlSet, DEBUG_HWND, DEBUG_WIN, EM_SETSEL_MSG, ID_APPLY, ID_CANCEL, ID_CLEAR,
-    ID_DIRECT_EDIT_BASE, ID_FIX_ENV, ID_FIX_WEIGHTS, ID_LOG_CLEAR, ID_LOG_COPY, ID_LOG_EDIT,
-    ID_OV_CHK_BASE, ID_OV_EDIT_BASE, ID_PASS_MODE, ID_PASS_NO_EXIT, ID_SET_GAZE, ID_SET_TERRAIN,
-    ID_TRIGGER_BASE, NUM_DIRECT, NUM_EDITS, NUM_OVERRIDE, NUM_TRIGGERS, POMO_BTNS, SYNCING,
-    TRIGGERS, WM_COPY_MSG, is_checked,
+    DEBUG_HWND, DEBUG_WIN, EM_SETSEL_MSG, ID_APPLY, ID_CANCEL, ID_CLEAR, ID_DIRECT_EDIT_BASE,
+    ID_FIX_ENV, ID_FIX_WEIGHTS, ID_LOG_CLEAR, ID_LOG_COPY, ID_OV_CHK_BASE, ID_OV_EDIT_BASE,
+    ID_PASS_MODE, ID_PASS_NO_EXIT, ID_SET_GAZE, ID_SET_TERRAIN, ID_TRIGGER_BASE, NUM_DIRECT,
+    NUM_EDITS, NUM_OVERRIDE, NUM_TRIGGERS, POMO_BTNS, SYNCING, TRIGGERS, WM_COPY_MSG, is_checked,
     layout::{scroll_edit_to_end, set_text_if_changed},
     paint, push_action, rebuild_for_dpi, scroll,
 };
 
 mod form;
+mod state;
+use state::{
+    clear_all_dirty, clear_override_dirty, hide_window, set_dirty, snapshot_ctx, update_focus_ring,
+};
 
 pub(super) unsafe extern "system" fn wndproc(
     hwnd: HWND,
@@ -121,98 +123,6 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
             LRESULT(0)
         }
         _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
-    }
-}
-
-unsafe fn hide_window(hwnd: HWND) {
-    let _ = DEBUG_WIN.try_with(|slot| {
-        if let Ok(mut g) = slot.try_borrow_mut()
-            && let Some(win) = g.as_mut()
-        {
-            win.visible = false;
-            win.dirty = [false; NUM_EDITS];
-            win.wheel_rem = 0;
-            win.pane_cache = None;
-        }
-    });
-    // SAFETY: 释放 DEBUG_WIN 借用后再隐藏窗口。
-    unsafe {
-        let _ = ShowWindow(hwnd, SW_HIDE);
-    }
-}
-
-fn snapshot_ctx() -> Option<(CtrlSet, Option<DebugSnapshot>, [bool; NUM_EDITS])> {
-    DEBUG_WIN
-        .try_with(|slot| {
-            let g = slot.try_borrow().ok()?;
-            let win = g.as_ref()?;
-            Some((win.ctrls, win.snapshot.clone(), win.dirty))
-        })
-        .ok()
-        .flatten()
-}
-
-fn set_dirty(idx: usize, val: bool) {
-    let _ = DEBUG_WIN.try_with(|slot| {
-        if let Ok(mut g) = slot.try_borrow_mut()
-            && let Some(win) = g.as_mut()
-            && idx < NUM_EDITS
-        {
-            win.dirty[idx] = val;
-        }
-    });
-}
-
-fn clear_all_dirty() {
-    let _ = DEBUG_WIN.try_with(|slot| {
-        if let Ok(mut g) = slot.try_borrow_mut()
-            && let Some(win) = g.as_mut()
-        {
-            win.dirty = [false; NUM_EDITS];
-        }
-    });
-}
-
-fn clear_override_dirty() {
-    let _ = DEBUG_WIN.try_with(|slot| {
-        if let Ok(mut g) = slot.try_borrow_mut()
-            && let Some(win) = g.as_mut()
-        {
-            for d in &mut win.dirty[NUM_DIRECT..] {
-                *d = false;
-            }
-        }
-    });
-}
-
-fn update_focus_ring(hwnd: HWND, id: i32, gained: bool) {
-    let prev_next = DEBUG_WIN
-        .try_with(|slot| {
-            let mut g = slot.try_borrow_mut().ok()?;
-            let w = g.as_mut()?;
-            let prev = w.focused_id;
-            let next = if gained {
-                id
-            } else if prev == id {
-                0
-            } else {
-                prev
-            };
-            w.focused_id = next;
-            (prev != next).then_some((prev, next))
-        })
-        .ok()
-        .flatten();
-    if let Some((prev, next)) = prev_next {
-        for t in [prev, next] {
-            if t == ID_LOG_EDIT {
-                unsafe {
-                    let _ = InvalidateRect(Some(hwnd), None, false);
-                }
-            } else if t != 0 {
-                unsafe { paint::invalidate_pane_edit(t) };
-            }
-        }
     }
 }
 
