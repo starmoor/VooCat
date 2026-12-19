@@ -1,22 +1,17 @@
 //! 调试窗口的三栏 DPI 缩放控件构建与受 `SYNCING` 保护的只读快照同步。
-//! 子模块导航：快照同步与遥测格式化 `sync`。
+//! 子模块导航：控件构建器 `builder`、快照同步与遥测格式化 `sync`。
 
 use whisker_core::behavior::{DEFAULT_ALLOW_PASS_WITHOUT_EXIT, WindowPassMode};
 use whisker_render::ui::controls::ButtonKind;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, WPARAM};
-use windows::Win32::Graphics::Gdi::HFONT;
 use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
-    BS_OWNERDRAW, CBS_DROPDOWNLIST, ES_AUTOHSCROLL, ES_NUMBER, SendMessageW, WINDOW_STYLE,
-    WS_CHILD, WS_DISABLED, WS_TABSTOP, WS_VISIBLE, WS_VSCROLL,
+    CBS_DROPDOWNLIST, ES_NUMBER, SendMessageW, WS_DISABLED, WS_TABSTOP, WS_VSCROLL,
 };
 
 use crate::{
     to_wide,
-    ui::{
-        ChildSpec, SurfaceRole, UiFonts, spawn_child, theme,
-        widgets::{self, WidgetKind},
-    },
+    ui::{SurfaceRole, UiFonts, theme},
 };
 
 use super::{
@@ -28,94 +23,13 @@ use super::{
     paint::{LRect, LX, MX, RX, direct_edit_rect, override_edit_rect},
 };
 
+mod builder;
 mod sync;
+use builder::{Builder, ES_AUTOVSCROLL_VAL, ES_MULTILINE_VAL, ES_READONLY_VAL};
 use sync::set_check_if_changed;
 pub(in crate::debug_window) use sync::{
     scroll_edit_to_end, set_text_guarded, set_text_if_changed, sync_controls,
 };
-
-const SS_NOPREFIX_VAL: u32 = 0x0080;
-const SS_CENTERIMAGE_VAL: u32 = 0x0200;
-const ES_RIGHT_VAL: u32 = 0x0002;
-const ES_MULTILINE_VAL: u32 = 0x0004;
-const ES_AUTOVSCROLL_VAL: u32 = 0x0040;
-const ES_READONLY_VAL: u32 = 0x0800;
-
-struct Builder {
-    parent: HWND,
-    inst: HINSTANCE,
-    body: HFONT,
-    bold: HFONT,
-    dpi: i32,
-}
-
-impl Builder {
-    unsafe fn ctrl(
-        &self,
-        font: HFONT,
-        class: &str,
-        text: &str,
-        style: u32,
-        r: LRect,
-        id: i32,
-    ) -> HWND {
-        let spec = ChildSpec {
-            class,
-            text,
-            style: WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | style),
-            x: r.x,
-            y: r.y,
-            w: r.w,
-            h: r.h,
-            id,
-        };
-        unsafe { spawn_child(self.parent, self.inst, font, self.dpi, &spec) }
-    }
-
-    unsafe fn header(&self, text: &str, x: i32, y: i32, w: i32, id: i32) -> HWND {
-        let f = SS_NOPREFIX_VAL | SS_CENTERIMAGE_VAL;
-        unsafe { self.ctrl(self.bold, "STATIC", text, f, LRect::new(x, y, w, 18), id) }
-    }
-
-    unsafe fn label(&self, text: &str, r: LRect, single: bool, id: i32) -> HWND {
-        let f = SS_NOPREFIX_VAL | if single { SS_CENTERIMAGE_VAL } else { 0 };
-        unsafe { self.ctrl(self.body, "STATIC", text, f, r, id) }
-    }
-
-    unsafe fn edit(&self, frame: LRect, id: i32, extra: u32) -> HWND {
-        let style = WS_TABSTOP.0 | ES_AUTOHSCROLL as u32 | ES_RIGHT_VAL | extra;
-        unsafe { self.ctrl(self.body, "EDIT", "", style, frame.edit_inner(), id) }
-    }
-
-    unsafe fn checkbox(&self, text: &str, x: i32, y: i32, w: i32, id: i32) -> HWND {
-        let st = WS_TABSTOP.0 | BS_OWNERDRAW as u32;
-        let h = unsafe { self.ctrl(self.body, "BUTTON", text, st, LRect::new(x, y, w, 21), id) };
-        let kind = WidgetKind::Checkbox {
-            bg: SurfaceRole::Card,
-        };
-        unsafe { widgets::attach_widget(h, kind, false) };
-        h
-    }
-
-    unsafe fn button(
-        &self,
-        text: &str,
-        r: LRect,
-        id: i32,
-        kind: ButtonKind,
-        bg: SurfaceRole,
-    ) -> HWND {
-        let font = if matches!(kind, ButtonKind::Primary) {
-            self.bold
-        } else {
-            self.body
-        };
-        let style = WS_TABSTOP.0 | BS_OWNERDRAW as u32;
-        let h = unsafe { self.ctrl(font, "BUTTON", text, style, r, id) };
-        unsafe { widgets::attach_widget(h, WidgetKind::Push { kind, bg }, false) };
-        h
-    }
-}
 
 /// 在滚动子视口内构建左/中/右三栏控件，并在主窗口底部构建固定底栏控件。
 pub(super) unsafe fn build_controls(
