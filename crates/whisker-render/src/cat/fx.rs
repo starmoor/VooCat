@@ -1,13 +1,15 @@
-//! 默认猫的地面扬尘、项圈、晕眩漩涡眼/星环与连续张嘴绘制。
+//! 默认猫的地面扬尘、项圈、晕眩漩涡眼/星环、连续张嘴与激光红点/扑击尘土绘制。
 //!
-//! 子模块导航：连续张嘴与卷舌绘制 `mouth`，晕眩漩涡眼与星环绘制 `dizzy`。
+//! 子模块导航：连续张嘴与卷舌绘制 `mouth`，晕眩漩涡眼与星环绘制 `dizzy`，激光红点与扑击尘土原语 `laser_dust`。
 
 mod dizzy;
+mod laser_dust;
 mod mouth;
 
 use super::*;
 
 pub(super) use dizzy::{draw_dizzy_eye, draw_dizzy_fx};
+pub use laser_dust::{LaserDotStyle, PounceDustStyle, draw_laser_dot, draw_pounce_dust};
 pub(super) use mouth::{draw_open_mouth, draw_open_mouth_with_tongue};
 
 /// 临时地面与落地扬尘特效：平时完全隐藏，落地/奔跑时浮现并在动画结束后柔和渐隐。

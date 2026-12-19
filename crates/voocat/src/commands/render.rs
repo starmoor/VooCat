@@ -117,6 +117,19 @@ fn render_cat(opts: &Opts, scale: f32) -> io::Result<(Frame, Option<bool>)> {
             rig.stage_prop = Some(whisker_core::stage_prop::StageProp::active(kind, param));
             return Ok(rig);
         }
+        if let Some((stage, default_t)) = poses::peek_box_stage(pose_name) {
+            let (mut pose, param) =
+                whisker_core::stage_prop::sample_peek_box(stage, t_val.unwrap_or(default_t));
+            if force_flip {
+                pose.flip = true;
+            }
+            let mut rig = RigPose::from_pose_with_physique(&pose, physique);
+            rig.stage_prop = Some(whisker_core::stage_prop::StageProp::active(
+                whisker_core::stage_prop::PropKind::PeekBox,
+                param,
+            ));
+            return Ok(rig);
+        }
         let mut pose = poses::named_pose(pose_name, t_val)?;
         if force_flip {
             pose.flip = true;

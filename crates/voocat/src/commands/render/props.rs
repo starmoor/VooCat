@@ -5,7 +5,7 @@ use std::io;
 use whisker_core::pose::Pose;
 use whisker_render::{
     canvas::Canvas,
-    cat::Look,
+    cat::{LaserDotStyle, Look, PounceDustStyle, draw_laser_dot, draw_pounce_dust},
     frame::Frame,
     props::{self, Package, Tag},
     scene,
@@ -21,7 +21,14 @@ const PROP_FRAMES: u32 = 6;
 /// 每一格的逻辑边长，与猫的那块画布一致。
 const CELL: f32 = 192.0;
 /// 预览的道具，帮助文字里也列着这份名单。
-const PROPS: &[&str] = &["package", "tag", "tag-erase", "waves", "onboard-nameplate"];
+const PROPS: &[&str] = &[
+    "package",
+    "tag",
+    "tag-erase",
+    "waves",
+    "onboard-nameplate",
+    "laser-dust",
+];
 
 /// 把一个道具在一段动作里的样子并排画出来，用来在 Mac 上看效果。
 /// 不给 `--t` 就按 `--frames` 把 0 到 1 均匀切开，给了就只画那一刻。
@@ -77,6 +84,19 @@ pub(super) fn render_prop(opts: &Opts, prop: &str, scale: f32) -> io::Result<Fra
                 props::draw_antenna_star(&mut cv, &look, tip, *t, *t, *t > 0.25)
                     .ok_or_else(fail)?;
                 props::draw_waves(&mut cv, (tip.0, tip.1 - 4.0), *t, *t).ok_or_else(fail)?;
+            }
+            "laser-dust" => {
+                let p = t.clamp(0.0, 0.92);
+                draw_pounce_dust(&mut cv, PounceDustStyle::new((96.0, 142.0), p), (ox, 0.0));
+                let head_x = 128.0 + 18.0 * p;
+                let head_y = 68.0 - 12.0 * p;
+                let tail_x = head_x - 42.0;
+                let tail_y = head_y + 24.0;
+                draw_laser_dot(
+                    &mut cv,
+                    LaserDotStyle::new((head_x, head_y)).with_trail((tail_x, tail_y)),
+                    (ox, 0.0),
+                );
             }
             other => {
                 return Err(bad_input(format!(

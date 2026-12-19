@@ -77,3 +77,40 @@ fn interactive_props_sample_valid_poses_and_lifecycle() {
         assert_ne!(p0, p1, "{kind:?} 姿态应随时间变化");
     }
 }
+
+#[test]
+fn peek_box_contract_param_codec_and_three_stages_are_consistent() {
+    assert_eq!(PropKind::from_prop(Prop::PeekBox), Some(PropKind::PeekBox));
+    assert!(!PropKind::PeekBox.is_depart());
+    assert_eq!(PropKind::PeekBox.primary_layer(), PropLayer::InFrontOfCat);
+    assert!(PropKind::PeekBox.occupies(PropLayer::BehindCat));
+    assert!(PropKind::PeekBox.occupies(PropLayer::InFrontOfCat));
+    assert!(!PropKind::PeekBox.occupies(PropLayer::Mid));
+
+    for (stage, u) in [
+        (PeekBoxStage::Hide, 0.25),
+        (PeekBoxStage::Swat, 0.60),
+        (PeekBoxStage::Pop, 0.85),
+    ] {
+        let encoded = encode_peek_box_param(stage, u);
+        let (decoded_stage, decoded_u) = decode_peek_box_param(encoded);
+        assert_eq!(decoded_stage, stage);
+        assert!((decoded_u - u).abs() < 1e-3);
+    }
+    assert_eq!(decode_peek_box_param(f32::NAN), (PeekBoxStage::Hide, 0.0));
+    assert_eq!(decode_peek_box_param(-5.0), (PeekBoxStage::Hide, 0.0));
+    assert_eq!(decode_peek_box_param(9.0), (PeekBoxStage::Pop, 1.0));
+
+    let (hide_pose, hide_param) = sample_peek_box(PeekBoxStage::Hide, 0.35);
+    let (swat_pose, swat_param) = sample_peek_box(PeekBoxStage::Swat, 0.45);
+    let (pop_pose, pop_param) = sample_peek_box(PeekBoxStage::Pop, 0.35);
+    assert_eq!(hide_pose.prop, Prop::PeekBox);
+    assert_eq!(decode_peek_box_param(hide_param).0, PeekBoxStage::Hide);
+    assert_eq!(decode_peek_box_param(swat_param).0, PeekBoxStage::Swat);
+    assert_eq!(decode_peek_box_param(pop_param).0, PeekBoxStage::Pop);
+    assert!(
+        pop_pose.body_dy < hide_pose.body_dy,
+        "惊喜蹦出阶段猫身应明显高于箱内躲藏阶段"
+    );
+    assert_ne!(swat_pose, hide_pose);
+}

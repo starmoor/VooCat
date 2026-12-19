@@ -28,6 +28,9 @@ pub(in super::super) fn default_span_secs(name: &str) -> f32 {
         "eat" | "drink" => 1.40,
         "yarn" => 1.20,
         "scratch" => 1.30,
+        "peek-box" => 1.40,
+        "peek-box-swat" => 0.90,
+        "peek-box-pop" => 1.00,
         "depart" | "depart-bed" | "depart-box" => 1.35,
         "dizzy" => 2.4,
         _ => 1.0,
@@ -54,6 +57,19 @@ pub(in super::super) fn interactive_prop_kind(
         "drink" => Some(PropKind::WaterBowl),
         "yarn" => Some(PropKind::YarnBall),
         "scratch" => Some(PropKind::ScratchPost),
+        _ => None,
+    }
+}
+
+/// 若命名姿态对应「钻纸箱躲猫猫」三段演出态，返回 `(stage, default_t_sec)`。
+pub(in super::super) fn peek_box_stage(
+    name: &str,
+) -> Option<(whisker_core::stage_prop::PeekBoxStage, f32)> {
+    use whisker_core::stage_prop::PeekBoxStage;
+    match name {
+        "peek-box" => Some((PeekBoxStage::Hide, 0.35)),
+        "peek-box-swat" => Some((PeekBoxStage::Swat, 0.45)),
+        "peek-box-pop" => Some((PeekBoxStage::Pop, 0.35)),
         _ => None,
     }
 }

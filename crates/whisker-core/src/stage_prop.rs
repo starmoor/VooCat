@@ -6,7 +6,7 @@ mod state;
 #[cfg(test)]
 mod tests;
 
-pub use sample::sample_interactive_prop;
+pub use sample::{sample_interactive_prop, sample_peek_box};
 pub use state::StagePropState;
 
 use crate::pose::Prop;
@@ -39,6 +39,8 @@ pub enum PropKind {
     YarnBall,
     /// 挠抓互动使用的剑麻猫抓板立柱。
     ScratchPost,
+    /// 钻纸箱躲猫猫演出使用的瓦楞纸箱（支持箱内探耳、箱口探爪、惊喜蹦出三段）。
+    PeekBox,
     /// 退出演出使用的小木门。
     Door,
     /// 退出演出使用的暖绒猫窝主题。
@@ -64,13 +66,14 @@ impl PropKind {
             PropKind::FoodBowl
             | PropKind::WaterBowl
             | PropKind::YarnBall
+            | PropKind::PeekBox
             | PropKind::Door
             | PropKind::DepartBed
             | PropKind::DepartBox => PropLayer::InFrontOfCat,
         }
     }
 
-    /// 该道具是否需要在指定渲染层参与绘制（例如小木门/饭碗/水碗/毛线球/猫抓板同时横跨 `BehindCat` 与 `InFrontOfCat`）。
+    /// 该道具是否需要在指定渲染层参与绘制（例如小木门/饭碗/水碗/毛线球/猫抓板/躲猫猫纸箱同时横跨 `BehindCat` 与 `InFrontOfCat`）。
     pub const fn occupies(self, layer: PropLayer) -> bool {
         match self {
             PropKind::Nest => matches!(layer, PropLayer::BehindCat),
@@ -79,6 +82,7 @@ impl PropKind {
             | PropKind::WaterBowl
             | PropKind::YarnBall
             | PropKind::ScratchPost
+            | PropKind::PeekBox
             | PropKind::Door
             | PropKind::DepartBed
             | PropKind::DepartBox => {
@@ -91,7 +95,7 @@ impl PropKind {
     pub const fn enter_ms(self) -> f32 {
         match self {
             PropKind::Nest | PropKind::Blanket => 260.0,
-            PropKind::ScratchPost => 250.0,
+            PropKind::ScratchPost | PropKind::PeekBox => 250.0,
             PropKind::Door | PropKind::DepartBed | PropKind::DepartBox => 240.0,
             PropKind::DeskKeyboard | PropKind::FoodBowl | PropKind::WaterBowl => 220.0,
             PropKind::YarnBall => 200.0,
@@ -102,9 +106,11 @@ impl PropKind {
     pub const fn exit_ms(self) -> f32 {
         match self {
             PropKind::Nest | PropKind::Blanket => 240.0,
-            PropKind::Door | PropKind::DepartBed | PropKind::DepartBox | PropKind::ScratchPost => {
-                220.0
-            }
+            PropKind::Door
+            | PropKind::DepartBed
+            | PropKind::DepartBox
+            | PropKind::ScratchPost
+            | PropKind::PeekBox => 220.0,
             PropKind::DeskKeyboard => 210.0,
             PropKind::FoodBowl | PropKind::WaterBowl => 200.0,
             PropKind::YarnBall => 190.0,
@@ -122,6 +128,7 @@ impl PropKind {
             Prop::WaterBowl => Some(PropKind::WaterBowl),
             Prop::YarnBall => Some(PropKind::YarnBall),
             Prop::ScratchPost => Some(PropKind::ScratchPost),
+            Prop::PeekBox => Some(PropKind::PeekBox),
         }
     }
 }
@@ -205,6 +212,42 @@ impl StageProp {
             kind: self.kind,
             phase: self.phase.sanitized(),
         }
+    }
+}
+
+/// 「钻纸箱躲猫猫」三段互动演出态。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum PeekBoxStage {
+    /// 躲在箱内探耳眨眼（`param ∈ [0.0, 1.0)`）。
+    #[default]
+    Hide,
+    /// 鼠标靠近箱口探爪拍人（`param ∈ [1.0, 2.0)`）。
+    Swat,
+    /// 惊喜蹦出 + 纸箱弹性晃动（`param ∈ [2.0, 3.0]`）。
+    Pop,
+}
+
+/// 将「钻纸箱躲猫猫」阶段与段内进度 `0.0..=1.0` 编码为 `PropPhase::Active(param)` 连续浮点参数。
+pub fn encode_peek_box_param(stage: PeekBoxStage, progress: f32) -> f32 {
+    let u = finite_unit(progress);
+    match stage {
+        PeekBoxStage::Hide => u * 0.999,
+        PeekBoxStage::Swat => 1.0 + u * 0.999,
+        PeekBoxStage::Pop => 2.0 + u,
+    }
+}
+
+/// 从 `PropPhase::Active(param)` 解码出「钻纸箱躲猫猫」当前阶段与段内进度 `0.0..=1.0`。
+pub fn decode_peek_box_param(param: f32) -> (PeekBoxStage, f32) {
+    if !param.is_finite() || param <= 0.0 {
+        return (PeekBoxStage::Hide, 0.0);
+    }
+    if param < 1.0 {
+        (PeekBoxStage::Hide, (param / 0.999).clamp(0.0, 1.0))
+    } else if param < 2.0 {
+        (PeekBoxStage::Swat, ((param - 1.0) / 0.999).clamp(0.0, 1.0))
+    } else {
+        (PeekBoxStage::Pop, (param - 2.0).clamp(0.0, 1.0))
     }
 }
 

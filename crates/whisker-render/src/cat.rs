@@ -26,6 +26,7 @@ use body::{
     draw_torso_markings, leg_capsule_path, torso_envelope_path,
 };
 pub use coat::CoatPattern;
+pub use fx::{LaserDotStyle, PounceDustStyle, draw_laser_dot, draw_pounce_dust};
 use fx::{draw_collar_rig, draw_ground_fx};
 use head::draw_head_rig;
 pub use look::{CANVAS, Look};
@@ -241,6 +242,7 @@ pub fn draw_rig_at(cv: &mut Canvas, rig: &RigPose, look: &Look, origin: (f32, f3
         }
         PropKind::DepartBox => Rect::from_ltrb(-40.0, -40.0, CANVAS as f32 + 40.0, 148.0),
         PropKind::DepartBed => Rect::from_ltrb(-40.0, -40.0, CANVAS as f32 + 40.0, 152.0),
+        PropKind::PeekBox => Rect::from_ltrb(44.0, -40.0, 148.0, 154.0),
         _ => None,
     });
     if !hide_cat {
