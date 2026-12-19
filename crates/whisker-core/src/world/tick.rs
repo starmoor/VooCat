@@ -20,6 +20,9 @@ impl World {
             Some(_) => (0.0, 0),
         };
         self.bump_mono(now);
+        if self.depart.is_some() {
+            let _ = self.tick_quick_timer(now);
+        }
         if let Some(depart) = self.depart.as_mut() {
             if depart.tick(now, facing_dt_ms) {
                 let done = self.depart.take().expect("checked Some");

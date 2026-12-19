@@ -388,6 +388,8 @@ fn deterministic_cross_feature_fuzz_invariants() {
         let mut w = make_world(seed);
         let mut now = 1_000u64;
         let mut prev_milestones = w.milestone_snapshot();
+        let mut prev_ped = w.pedometer_snapshot();
+        let mut prev_timer_completed = w.quick_timer_status(MonoMs(now)).completed_count;
 
         for _ in 0..1_200 {
             let r = xorshift64(&mut rng);
@@ -407,7 +409,7 @@ fn deterministic_cross_feature_fuzz_invariants() {
             }
             let ts = MonoMs(now);
 
-            match (r >> 8) % 24 {
+            match (r >> 8) % 26 {
                 0 => {
                     w.handle(Event::LaserMode((r & 1) == 0));
                 }
@@ -531,6 +533,19 @@ fn deterministic_cross_feature_fuzz_invariants() {
                     };
                     w.handle(Event::PeerSkit(kind));
                 }
+                23 => {
+                    w.handle(Event::StartQuickTimer {
+                        minutes: ((r >> 16) % 220) as u16,
+                        label: if (r & 1) == 0 {
+                            String::new()
+                        } else {
+                            "喝水".into()
+                        },
+                    });
+                }
+                24 => {
+                    w.handle(Event::CancelQuickTimer);
+                }
                 _ => {}
             }
 
@@ -542,6 +557,19 @@ fn deterministic_cross_feature_fuzz_invariants() {
             let curr = w.milestone_snapshot();
             assert_milestones_monotonic(prev_milestones, curr);
             prev_milestones = curr;
+
+            let curr_ped = w.pedometer_snapshot();
+            assert!(curr_ped.steps_today >= prev_ped.steps_today);
+            assert!(curr_ped.distance_px_today >= prev_ped.distance_px_today);
+            assert!(curr_ped.window_jumps_today >= prev_ped.window_jumps_today);
+            prev_ped = curr_ped;
+
+            let curr_timer = w.quick_timer_status(ts);
+            assert!(curr_timer.completed_count >= prev_timer_completed);
+            if curr_timer.active {
+                assert!(curr_timer.remaining_ms <= curr_timer.total_ms);
+            }
+            prev_timer_completed = curr_timer.completed_count;
         }
     }
 }

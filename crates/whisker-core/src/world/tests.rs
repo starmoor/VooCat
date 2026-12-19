@@ -8,6 +8,8 @@ mod action;
 #[cfg(test)]
 mod action_flavor;
 #[cfg(test)]
+mod audit_pedometer_timer;
+#[cfg(test)]
 mod circadian;
 #[cfg(test)]
 mod cross_feature_audit;
