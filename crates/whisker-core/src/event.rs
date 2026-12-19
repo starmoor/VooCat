@@ -157,6 +157,8 @@ pub enum Event {
     LaserMode(bool),
     /// 「钻纸箱躲猫猫」互动控制命令。
     PeekBox(PeekBoxCommand),
+    /// 投喂交互零食（小鱼干 / 猫条）。
+    FeedTreat(TreatKind),
 }
 
 /// 「钻纸箱躲猫猫」互动控制命令。
@@ -170,6 +172,25 @@ pub enum PeekBoxCommand {
     Pop,
     /// 立即安全停止并退场纸箱。
     Stop,
+}
+
+/// 可投喂的交互零食种类（小鱼干 / 猫条）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TreatKind {
+    /// 金黄小鱼干（酥脆咀嚼）。
+    Fish,
+    /// 奶黄猫条（凑近舔舐）。
+    Tube,
+}
+
+impl TreatKind {
+    /// 稳定协议字符串标签（`fish|tube`）。
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            TreatKind::Fish => "fish",
+            TreatKind::Tube => "tube",
+        }
+    }
 }
 
 /// 可在同屏同伴猫之间传染的轻动作标记。

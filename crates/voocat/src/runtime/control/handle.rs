@@ -3,7 +3,9 @@
 use serde_json::{Value, json};
 use whisker_core::{event::Event, time::MonoMs};
 
-use super::{App, Control, dump_terrain, error, frame, laser, peek_box, pomodoro, shot, sim};
+use super::{
+    App, Control, dump_terrain, error, frame, laser, peek_box, pomodoro, shot, sim, treat,
+};
 
 fn override_until(app: &App, secs: u64) -> MonoMs {
     MonoMs(app.clock.mono().0.saturating_add(secs.saturating_mul(1000)))
@@ -209,6 +211,7 @@ pub(in crate::runtime) fn handle(app: &mut App, control: Control) -> Value {
         Control::Pomodoro(action) => pomodoro::handle(app, action),
         Control::SimLaser(action) => laser::handle(app, action),
         Control::SimPeekBox(action) => peek_box::handle(app, action),
+        Control::SimTreat(action) => treat::handle(app, action),
     }
 }
 

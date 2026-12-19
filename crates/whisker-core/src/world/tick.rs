@@ -55,17 +55,19 @@ impl World {
         let pomodoro_effects = self.tick_pomodoro(now);
         let mut laser_effects = self.tick_laser_pre_step(now, facing_dt_ms);
         let peek_box_effects = self.tick_peek_box(now, facing_dt_ms);
-        let action_effects = if self.onboard.is_none() && !self.peek_box_active() {
-            let (mut fx, flavor) = self.step_actions(now);
-            if let Some(cue) = flavor
-                && let Some(speak) = self.try_emit_flavor(cue, now)
-            {
-                fx.push(speak);
-            }
-            fx
-        } else {
-            Vec::new()
-        };
+        let treat_effects = self.tick_treat(now, facing_dt_ms);
+        let action_effects =
+            if self.onboard.is_none() && !self.peek_box_active() && !self.treat_active() {
+                let (mut fx, flavor) = self.step_actions(now);
+                if let Some(cue) = flavor
+                    && let Some(speak) = self.try_emit_flavor(cue, now)
+                {
+                    fx.push(speak);
+                }
+                fx
+            } else {
+                Vec::new()
+            };
         laser_effects.extend(self.tick_laser_post_step(now));
         self.sync_external_gaze();
         self.anim.advance(now);
@@ -181,6 +183,8 @@ impl World {
         let target = self.raw_pose(now).sanitized();
         let desired_prop = if let Some(param) = self.peek_box_prop_param() {
             Some((PropKind::PeekBox, param))
+        } else if let Some(treat_prop) = self.treat_prop_param() {
+            Some(treat_prop)
         } else {
             PropKind::from_prop(target.prop).map(|kind| (kind, 0.0))
         };
@@ -216,6 +220,7 @@ impl World {
         effects.extend(pomodoro_effects);
         effects.extend(laser_effects);
         effects.extend(peek_box_effects);
+        effects.extend(treat_effects);
         effects.extend(action_effects);
         effects.extend(self.sync_click_through());
         effects.push(Effect::Present);

@@ -17,6 +17,7 @@ impl World {
             || self.rig_blender.is_settling()
             || self.laser.is_animating()
             || self.peek_box.is_active()
+            || self.treat.is_active()
             || self.platform_sway.abs() >= super::support::PLATFORM_SWAY_EPS
         {
             ANIM_FRAME_MS
@@ -70,6 +71,9 @@ impl World {
             return ob.pose(&self.anim.pose(now));
         }
         if let Some(pose) = self.sample_active_peek_box_pose() {
+            return pose;
+        }
+        if let Some(pose) = self.sample_active_treat_pose() {
             return pose;
         }
         let mut pose = self.behavior.pose(now, &self.anim.pose(now));
