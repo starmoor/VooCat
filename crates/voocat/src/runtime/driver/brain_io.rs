@@ -1,10 +1,13 @@
-//! 运行时大模型回包处理、快捷聊天门控与失败恢复。
-//! 子模块导航：快捷聊天与失败恢复 `quick_chat`，内置工具与提醒落盘 `tools`。
+//! 运行时大模型回包处理、快捷聊天门控、情绪感知主动闲聊与失败恢复。
+//! 子模块导航：快捷聊天与失败恢复 `quick_chat`，内置工具与提醒落盘 `tools`，情绪感知主动闲聊 `mood_chat`。
 
 use super::*;
 
+mod mood_chat;
 mod quick_chat;
 mod tools;
+#[cfg(test)]
+pub(in crate::runtime) use mood_chat::{MOOD_CHAT_COOLDOWN_MS, compose_offline_mood_chat};
 use tools::{ToolRun, tool_only_reply};
 
 impl App {
@@ -41,6 +44,7 @@ impl App {
             self.platform.update_chat_input(busy, &hint);
         }
         self.poll_quick_chat();
+        self.poll_mood_chat();
         self.flush_brain_logs();
     }
 

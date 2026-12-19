@@ -144,3 +144,67 @@ fn double_click_opens_quick_chat_on_body_and_falls_back_when_blocked() {
 
 #[path = "brain_io_tests/gates_and_usage.rs"]
 mod gates_and_usage;
+
+#[test]
+fn mood_chat_respects_cooldown_quiet_gates_and_offline_fallback() {
+    use crate::runtime::driver::brain_io::{MOOD_CHAT_COOLDOWN_MS, compose_offline_mood_chat};
+    use whisker_core::affect::Affect;
+
+    let (mut app, _) = rt_tests::app(rt_tests::monitors(), Point::new(120, 240), None);
+    app.reset_mood_chat_state();
+    app.memory_without_brain.remember("喜欢喝热拿铁");
+
+    // 1. 启动未满 45 分钟冷却时不触发。
+    assert!(
+        app.poll_mood_chat_at(MonoMs(MOOD_CHAT_COOLDOWN_MS - 1))
+            .is_none()
+    );
+
+    // 2. 免打扰门控下静默，不触发也不消耗冷却。
+    app.settings.do_not_disturb = true;
+    app.apply_world_settings();
+    assert!(
+        app.poll_mood_chat_at(MonoMs(MOOD_CHAT_COOLDOWN_MS))
+            .is_none()
+    );
+    app.settings.do_not_disturb = false;
+    app.apply_world_settings();
+
+    // 3. 离线（未配大模型）满冷却且处于平静间隙：优雅降级输出暖心规则句并结合记忆。
+    let first = app
+        .poll_mood_chat_at(MonoMs(MOOD_CHAT_COOLDOWN_MS))
+        .expect("满 45 分钟冷却后应触发离线暖心闲聊");
+    assert!(!first.dispatched_llm);
+    assert_eq!(first.memory_used.as_deref(), Some("喜欢喝热拿铁"));
+    assert!(first.spoken.contains("喜欢喝热拿铁"), "{}", first.spoken);
+    assert_eq!(
+        app.world.speech(MonoMs(MOOD_CHAT_COOLDOWN_MS)),
+        Some(first.spoken.as_str())
+    );
+    app.world.dismiss_bubble();
+
+    // 4. 冷却期内再次轮询不重复触发；满 45 分钟后可再次触发。
+    assert!(
+        app.poll_mood_chat_at(MonoMs(2 * MOOD_CHAT_COOLDOWN_MS - 1))
+            .is_none()
+    );
+    assert!(
+        app.poll_mood_chat_at(MonoMs(2 * MOOD_CHAT_COOLDOWN_MS))
+            .is_some()
+    );
+
+    // 5. 校验不同三元情绪与时段组合下的离线降级文案区分度。
+    let calm_night = compose_offline_mood_chat(
+        Affect {
+            joy: 0.1,
+            fear: 0.6,
+            anger: 0.0,
+        },
+        0.5,
+        23,
+        "今天工作了 2 小时",
+        None,
+    );
+    assert!(calm_night.contains("夜里") && calm_night.contains("别太紧绷"));
+    app.reset_mood_chat_state();
+}

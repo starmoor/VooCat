@@ -1,9 +1,10 @@
-//! 右键菜单中的陪伴与日常交互项（番茄钟、今日回顾、逗猫激光红点、钻纸箱躲猫猫与「我的猫咪」档案入口）。
+//! 右键菜单中的陪伴与日常交互项（番茄钟、今日回顾、逗猫激光红点、钻纸箱躲猫猫、投喂零食与「我的猫咪」档案入口）。
 
 use std::io;
 
 use whisker_core::{
-    event::{Event, PeekBoxCommand},
+    event::{Event, PeekBoxCommand, TreatKind},
+    gaze::CoverPhase,
     pomodoro::{PomodoroCommand, PomodoroPhase, PomodoroStatus},
     time::{MonoMs, local_parts},
 };
@@ -64,6 +65,8 @@ pub(super) fn append_companion_items(
         check_label(peek_box_active, "钻纸箱躲猫猫"),
         Some(ContextAction::TogglePeekBox),
     ));
+    items.push(("喂小鱼干".to_string(), Some(ContextAction::FeedFish)));
+    items.push(("喂猫条".to_string(), Some(ContextAction::FeedTube)));
     items.push(("我的猫咪…".to_string(), Some(ContextAction::PetProfile)));
 }
 
@@ -161,10 +164,25 @@ impl App {
                 };
                 self.say_menu_note(msg.to_string(), now, 2800);
             }
+            ContextAction::FeedFish => self.trigger_feed_treat(TreatKind::Fish, now)?,
+            ContextAction::FeedTube => self.trigger_feed_treat(TreatKind::Tube, now)?,
             ContextAction::PetProfile => self.open_pet_profile(),
             _ => return Ok(false),
         }
         Ok(true)
+    }
+
+    /// 投喂小鱼干或猫条：开箱/退场/密码框/隐私遮挡门控下静默拦截，否则派发 `Event::FeedTreat` 触发演出与咀嚼音效。
+    fn trigger_feed_treat(&mut self, kind: TreatKind, now: MonoMs) -> io::Result<()> {
+        if self.world.is_onboarding()
+            || self.world.is_departing()
+            || self.world.perception().password_focus
+            || self.world.cover_phase() != CoverPhase::Off
+        {
+            return Ok(());
+        }
+        self.world.note_mono(now);
+        self.feed(vec![Event::FeedTreat(kind)])
     }
 
     /// 聚合当天已落盘的匿名化专注记录，通过宠物气泡展示简短猫咪口吻的今日回顾。

@@ -280,6 +280,16 @@ fn hides_care_actions_and_reflects_checkmarks() {
     assert!(
         default_items
             .iter()
+            .any(|(t, a)| t == "喂小鱼干" && *a == Some(menu::ContextAction::FeedFish))
+    );
+    assert!(
+        default_items
+            .iter()
+            .any(|(t, a)| t == "喂猫条" && *a == Some(menu::ContextAction::FeedTube))
+    );
+    assert!(
+        default_items
+            .iter()
             .any(|(t, a)| t == "我的猫咪…" && *a == Some(menu::ContextAction::PetProfile))
     );
 

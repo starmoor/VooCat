@@ -33,6 +33,8 @@ pub(super) enum ContextAction {
     DailyReview,
     ToggleLaser,
     TogglePeekBox,
+    FeedFish,
+    FeedTube,
     PetProfile,
     QuickChat,
     WalkLeft,
@@ -177,6 +179,8 @@ impl App {
             | ContextAction::DailyReview
             | ContextAction::ToggleLaser
             | ContextAction::TogglePeekBox
+            | ContextAction::FeedFish
+            | ContextAction::FeedTube
             | ContextAction::PetProfile => unreachable!(),
             ContextAction::ToggleDnd => {
                 let _ = self.refresh_windows_for_menu(now);
