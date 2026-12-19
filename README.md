@@ -5,7 +5,7 @@
 <p>
   <img src="docs/assets/badge-rust.svg" alt="Rust 1.94 · Edition 2024" />
   <img src="docs/assets/badge-platform.svg" alt="Platform Native Win32" />
-  <img src="docs/assets/badge-binary.svg" alt="Binary 7.77 MiB" />
+  <img src="docs/assets/badge-binary.svg" alt="Binary 9.22 MiB" />
   <img src="docs/assets/badge-mod.svg" alt="Mod Sandbox Lua 5.4" />
 </p>
 
@@ -15,7 +15,7 @@
 
 桌面宠物一定要套个几百 MB 的浏览器壳、只会在角落播循环动画吗？
 
-**VooCat** 是一个用纯 Rust 与原生 Win32 打造的桌面宠物引擎，第一个形象是一只小猫。它不嵌 WebView、不监听本地端口，单文件 7.77 MiB、静止内存约 20 MiB，双击即可便携运行。
+**VooCat** 是一个用纯 Rust 与原生 Win32 打造的桌面宠物引擎，第一个形象是一只小猫。它不嵌 WebView、不监听本地端口，单文件 9.22 MiB、静止内存约 20 MiB，双击即可便携运行。
 
 ## 核心体验
 
@@ -34,7 +34,7 @@
 
 Does a desktop pet have to ship a 100 MB browser runtime just to loop a few sprite frames?
 
-**VooCat** is a lightweight desktop pet engine built with pure Rust and native Win32, starting with a cat. No WebView, no local TCP ports—just a single 7.77 MiB portable executable using ~20 MiB of RAM at idle.
+**VooCat** is a lightweight desktop pet engine built with pure Rust and native Win32, starting with a cat. No WebView, no local TCP ports—just a single 9.22 MiB portable executable using ~20 MiB of RAM at idle.
 
 ## Highlights
 
@@ -78,3 +78,9 @@ scripts/dev.sh package            # 打便携发布包 / Build portable zip & sh
 - [ARCHITECTURE.md](ARCHITECTURE.md) — 分层架构与模块边界 / Architecture & crate boundaries
 - [docs/MODS.md](docs/MODS.md) — Lua 5.4 Mod 开发指南 / Lua 5.4 Mod guide
 - [docs/ROADMAP.md](docs/ROADMAP.md) — 迭代里程碑与当前进展 / Roadmap & status
+
+## 许可证 / License
+
+本项目基于 [GNU General Public License v3.0 (GPL-3.0)](LICENSE) 开源。
+
+Licensed under the [GNU General Public License v3.0 (GPL-3.0)](LICENSE).
