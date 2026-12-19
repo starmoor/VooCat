@@ -1,15 +1,14 @@
 //! 整窗合成：上面 96 给气泡，下面 192 是猫。窗口的像素就是这里画出来的。
-//! 子模块导航：气泡字号自适应、定位与贴片辅助见 `scene/bubble.rs`。
+//! 子模块导航：气泡字号自适应、定位与贴片辅助见 `scene/bubble.rs`；序列帧替换叠加层与窗口局部遮挡应用见 `scene/layers.rs`。
 
 use std::io;
 
 use whisker_core::{
-    behavior::{OccluderStyle, WindowOccluder},
+    behavior::WindowOccluder,
     onboard::OnboardVisual,
     pose::{CAT_TOP, Pose, SCENE_SIZE},
     rig::RigPose,
     stage_prop::PropLayer,
-    terrain::FOOT_Y,
 };
 
 use crate::{
@@ -21,8 +20,11 @@ use crate::{
 };
 
 mod bubble;
+mod layers;
 #[cfg(test)]
 use bubble::{BUBBLE_MARGIN, bubble_top};
+#[cfg(test)]
+use whisker_core::behavior::OccluderStyle;
 
 /// 窗后阴影穿行模式下的默认轮廓透明度倍率（约 24%，模拟窗帘后淡影）。
 pub const SHADOW_OCCLUDER_ALPHA: f32 = 0.24;
@@ -209,55 +211,11 @@ pub fn render_rig_with_sprite(
     }
 
     let show_cat = onboard.is_none_or(|ob| ob.show_cat);
-    if show_cat {
-        let mut drew_sprite = false;
-        if let Some(ov) = sprite {
-            let dpi = cv.scale();
-            let cat_w = cv.pixel_size().0;
-            let cat_h = ((SCENE_SIZE.1 - CAT_TOP) * dpi).round().max(1.0) as u32;
-            let mut cat_frame = crate::frame::Frame::empty(cat_w, cat_h);
-            let baseline_y = (FOOT_Y - CAT_TOP).max(1.0);
-            if ov.pack.blit_onto_scaled(
-                ov.behavior_key,
-                ov.phase,
-                rig.facing_scale < 0.0,
-                dpi,
-                baseline_y,
-                &mut cat_frame,
-            ) && let Some(size_px) =
-                tiny_skia::IntSize::from_wh(cat_frame.width, cat_frame.height)
-                && let Some(pixmap) = tiny_skia::Pixmap::from_vec(cat_frame.rgba, size_px)
-            {
-                cv.paste(&pixmap, 0.0, CAT_TOP);
-                drew_sprite = true;
-            }
-        }
-        if !drew_sprite {
-            cat::draw_rig_at(&mut cv, rig, look, (0.0, CAT_TOP))
-                .ok_or_else(|| io::Error::other("猫没画出来"))?;
-        }
+    if show_cat && !layers::try_draw_sprite(&mut cv, rig, sprite) {
+        cat::draw_rig_at(&mut cv, rig, look, (0.0, CAT_TOP))
+            .ok_or_else(|| io::Error::other("猫没画出来"))?;
     }
-    if !occluders.is_empty() {
-        let mut shadows = Vec::new();
-        for occ in occluders {
-            match occ.style {
-                OccluderStyle::Hide => {
-                    cv.clear_pixel_rect(occ.rect.x, occ.rect.y, occ.rect.w, occ.rect.h);
-                }
-                OccluderStyle::Shadow => {
-                    shadows.push((occ.rect.x, occ.rect.y, occ.rect.w, occ.rect.h));
-                }
-            }
-        }
-        if !shadows.is_empty() {
-            let alpha = match shadow_style {
-                ShadowStyle::Dark => SHADOW_OCCLUDER_ALPHA,
-                ShadowStyle::NeutralHalo => SHADOW_NEUTRAL_ALPHA,
-            };
-            let dpi = cv.scale();
-            cv.shadow_pixel_rects_with_style_and_scale(&shadows, alpha, shadow_style, dpi);
-        }
-    }
+    layers::apply_occluders(&mut cv, occluders, shadow_style);
 
     if let Some(ob) = onboard {
         stage_prop::draw_onboard_layer(&mut cv, look, rig, ob, font, PropLayer::InFrontOfCat);

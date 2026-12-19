@@ -1,15 +1,16 @@
 //! 装 mod：从 mods 目录与编进程序的内置清单读清单、可选 `pools.toml` 与入口脚本，经拓扑与优先级编排后装载。`voocat mod check` 也在这里。
 //! 装进来的 mod 与盘上的、内置的走同一条路，沙箱一样严。
 //!
-//! 子模块导航：单个 mod 实例化与 check 检验 `instantiate`、已知外部 mod 追踪 `known`、来源发现与清单预检 `source`。
+//! 子模块导航：目录扫描与来源合并 `discover`、单个 mod 实例化与 check 检验 `instantiate`、已知外部 mod 追踪 `known`、来源发现与清单预检 `source`。
 
+mod discover;
 mod instantiate;
 mod known;
 mod source;
 
 use std::collections::HashMap;
 
-use source::{PreparedSource, Source, file_name, prepare_source, source_name};
+use source::{PreparedSource, Source, prepare_source, source_name};
 
 use super::*;
 
@@ -111,90 +112,13 @@ impl ModHost {
         self.paused.clear();
         self.pools.clear();
         self.pool_draw_seq = 0;
-        let mut reports = Vec::new();
-        let entries = match std::fs::read_dir(&self.root) {
-            Ok(entries) => Some(entries),
-            // 没有 mods 目录是常态：盘上一个都没有，内置的照装。
-            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-            Err(e) => {
-                reports.push(ModReport {
-                    id: self.root.display().to_string(),
-                    ok: false,
-                    message: format!("mods 目录读不出来：{e}"),
-                });
-                return reports;
-            }
+        let discovered = match discover::collect_sources(&self.root, &self.bundled) {
+            Ok(found) => found,
+            Err(report) => return vec![report],
         };
-        let mut dirs: Vec<PathBuf> = Vec::new();
-        let mut unreadable: Option<io::Error> = None;
-        if let Some(entries) = entries {
-            for entry in entries {
-                let entry = match entry {
-                    Ok(entry) => entry,
-                    Err(e) => {
-                        unreadable.get_or_insert(e);
-                        continue;
-                    }
-                };
-                let path = entry.path();
-                let name = file_name(&path);
-                if name.starts_with('.') || name == "__MACOSX" {
-                    continue;
-                }
-                let Ok(meta) = std::fs::symlink_metadata(&path) else {
-                    continue;
-                };
-                if meta.file_type().is_symlink() {
-                    continue;
-                }
-                if meta.file_type().is_dir() {
-                    dirs.push(path);
-                } else if let Some(id) = name.strip_suffix(DISABLED_SUFFIX) {
-                    self.paused.push(id.to_string());
-                }
-            }
-        }
-        if let Some(e) = unreadable {
-            reports.push(ModReport {
-                id: self.root.display().to_string(),
-                ok: false,
-                message: format!("mods 目录里有条目读不出来：{e}"),
-            });
-        }
-        dirs.sort();
-        self.paused.sort();
-        let paused = |id: &str| self.paused.iter().any(|paused| paused == id);
-        let disk_cap = MAX_MODS.saturating_sub(self.bundled.len());
-        let mut sources: Vec<Source> = Vec::new();
-        for dir in dirs {
-            let name = file_name(&dir);
-            if paused(&name) {
-                continue;
-            }
-            if sources.len() >= disk_cap {
-                reports.push(ModReport {
-                    id: name,
-                    ok: false,
-                    message: format!(
-                        "mod 太多了，一个实例最多装 {MAX_MODS} 个，按目录名排序取前 {disk_cap} 个"
-                    ),
-                });
-                continue;
-            }
-            sources.push(Source::Disk(dir));
-        }
-        for bundled in &self.bundled {
-            if sources
-                .iter()
-                .any(|source| matches!(source, Source::Disk(dir) if file_name(dir) == bundled.id))
-            {
-                continue;
-            }
-            if paused(bundled.id) {
-                continue;
-            }
-            sources.push(Source::Bundled(*bundled));
-        }
+        let sources = discovered.sources;
+        let mut reports = discovered.reports;
+        self.paused = discovered.paused;
 
         // 先解析清单再做拓扑 + 优先级编排；清单不合法的直接记录失败报告，不阻塞其余 mod。
         let mut prepared_by_id: HashMap<String, PreparedSource> = HashMap::new();
