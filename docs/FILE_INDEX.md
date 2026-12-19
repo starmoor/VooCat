@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 245 | 43551 | `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 280 | 52921 | `lib.rs` |
+| `voocat` | `crates/voocat/src/` | 246 | 43555 | `main.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 282 | 52946 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 19 | 3065 | `lib.rs` |
-| `whisker-mod` | `crates/whisker-mod/src/` | 58 | 10286 | `lib.rs` |
-| `whisker-platform` | `crates/whisker-platform/src/` | 18 | 2892 | `lib.rs` |
-| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 115 | 19105 | `lib.rs` |
+| `whisker-mod` | `crates/whisker-mod/src/` | 60 | 10293 | `lib.rs` |
+| `whisker-platform` | `crates/whisker-platform/src/` | 19 | 2893 | `lib.rs` |
+| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 118 | 19162 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 87 | 14900 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 19 | 3535 | `main.rs` |
-| **合计** | - | **841** | **150255** | - |
+| **合计** | - | **850** | **150349** | - |
 
 ## 源码索引
 
-### voocat（245 个文件，43551 行）
+### voocat（246 个文件，43555 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -258,11 +258,12 @@
 | `settings/mods.rs` | 设置面板 Mod 加载列表的读取、启用/禁用、重载校验、安全卸载与 `.zip` 导入辅助。 | 260 |
 | `settings/mods/action.rs` | 设置面板 Mod 动作分发与运行时错误缓存清理实现。 | 124 |
 | `settings/patch.rs` | 设置面板变更补丁应用：汇总设置、大模型配置、开机自启、数据目录指针与提醒增删结果。 | 132 |
-| `settings/tests.rs` | 应用设置持久化、默认值回退、损坏隔离与 `apply_patch` 提醒启停/清理单元测试。 | 290 |
+| `settings/tests.rs` | 应用设置持久化、默认值回退、损坏隔离与 `apply_patch` 单元测试。 | 158 |
 | `settings/tests/extras.rs` | 设置模块扩展单元测试：多模式提醒、阴影样式往返与按实例猫名读写。 | 152 |
 | `settings/tests/mods.rs` | 设置面板 Mod 列表、安全卸载、`.zip` 导入冲突处理与 Token 用量映射单元测试。 | 212 |
 | `settings/tests/mods/import_and_usage.rs` | 设置面板 Mod `.zip` 导入冲突覆盖与 Token 用量映射单元测试。 | 159 |
 | `settings/tests/patch.rs` | `apply_patch` 全量字段持久化、数据目录切换与损坏配置隔离单元测试。 | 227 |
+| `settings/tests/reminders.rs` | `apply_patch` 提醒启停、已完成项清理、星期字段持久化与视图展示测试。 | 136 |
 | `settings/token_usage.rs` | 设置面板 Token 用量统计映射：复用 `runtime::token_usage`，保持四项计数独立不混淆。 | 47 |
 | `settings/view.rs` | 设置面板快照组装与提醒表变更落盘辅助。 | 198 |
 | `usage_log.rs` | 使用记录的落盘与读回：按天一个 JSONL 文件，每行一个焦点时段。只有传感器中枢往里写。 | 173 |
@@ -271,7 +272,7 @@
 | `usage_summary/format.rs` | 每日使用回顾小结的文案生成、终端格式化与脱敏 LLM 事实摘要拼装。 | 129 |
 | `usage_summary/tests.rs` | 每日使用回顾小结与隐私脱敏单元测试。 | 158 |
 
-### whisker-core（280 个文件，52921 行）
+### whisker-core（282 个文件，52946 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -333,9 +334,10 @@
 | `behavior/micro_poses/id39.rs` | ID-39 轻细节微动作（`TailWrap`/`NoseLick`/`BackRipple`/`LoafTuck`）的姿态叠加曲线。 | 164 |
 | `behavior/micro_poses/id39_extra.rs` | ID-39 扩展轻细节微动作中段（`WhiskerSplay`/`ChirpChatter`/`CheekRub`）的姿态叠加曲线。 | 112 |
 | `behavior/micro_poses/id39_more.rs` | ID-39 扩展轻细节微动作后段（`TailTipFlick`/`EarSwivel`/`PawTuckShift`/`ChinStretch`/`NoseTwitch`/`ShoulderRoll`）的姿态叠加曲线。 | 239 |
-| `behavior/micro_specs.rs` | 27 个内置过程微动作的静态只读规格表（槽位分组、宿主掩码、通道与触发率）。 | 288 |
+| `behavior/micro_specs.rs` | 27 个内置过程微动作的静态只读规格表（槽位分组、宿主掩码、通道与触发率）。 | 192 |
 | `behavior/micro_specs/detail.rs` | ID-39 扩展的轻细节组（`MicroGroup::Detail`）微动作静态规格常量。 | 240 |
 | `behavior/micro_specs/detail/rest.rs` | ID-39 扩展轻细节组（`MicroGroup::Detail`）其余五项微动作静态规格常量。 | 99 |
+| `behavior/micro_specs/extra.rs` | 过程微动作扩展规格常量：睡梦踢腿、踩键盘、舔毛停顿、沿边悬垂与歪头观察。 | 115 |
 | `behavior/micro_tests.rs` | 微动作运行时单元测试：帧率无关性（INV-A1）、通道互斥（INV-A5）、调制单调性（INV-A8）与数值健壮性（INV-A10）。 | 191 |
 | `behavior/micro_tests/modulation.rs` | 微动作挣扎与调制单调性测试：验证 `ScruffStruggle`、`DreamKick` 互斥及 `INV-A8` 边界。 | 130 |
 | `behavior/micro_tests/poses_and_walk.rs` | 微动作数值健壮性（INV-A10）、梦中踢腿 IK、镜像视线符号与亚像素行走回归测试。 | 285 |
@@ -408,7 +410,8 @@
 | `mind/tests/reminders.rs` | 心思的手动与日程提醒单元测试：时间窗、饥饿、时钟回拨、存档与动作标签往返。 | 141 |
 | `mind/tests/reminders/grace.rs` | 单次提醒陈年补弹宽限上限（ADR-013）与边界回归单元测试。 | 135 |
 | `mind/tests/reminders/modes.rs` | 心思的每天/单次/星期过滤与稍后提醒（snooze）调度模式单元测试。 | 288 |
-| `onboard.rs` | 首次开箱五幕状态机：纯内核逻辑，无 OS 依赖，按单调时钟确定性推进。 | 289 |
+| `onboard.rs` | 首次开箱五幕状态机：纯内核逻辑，无 OS 依赖，按单调时钟确定性推进。 | 221 |
+| `onboard/enter.rs` | 首次开箱各幕进入与状态初始化（包裹、惊逃、安抚、铭牌、呼唤、落户）。 | 74 |
 | `onboard/flee.rs` | 第二幕惊逃与追逐物理状态机：真猫蓄力 → 贴地加速狂奔与急刹滑停 + 限速抛物线躲避弹跳与落地缓冲（全腾空统一 `FALL_G` 重力积分）。 | 239 |
 | `onboard/flee/motion.rs` | 第二幕惊逃的运动子阶段定义、抛物线重力积分与姿态只读采样视图。 | 194 |
 | `onboard/flee/motion/step.rs` | 第二幕惊逃各运动子阶段（蓄力、奔跑、急刹、跳跃与落地缓冲）的逐帧积分推进。 | 193 |
@@ -584,7 +587,7 @@
 | `sse/tests.rs` | SSE 增量解析、分片工具调用拼接、流内错误识别与内容数组兼容测试。 | 116 |
 | `usage.rs` | 结构化大模型 token 用量解析与汇总（兼容 OpenAI、DeepSeek 与 Anthropic 字段）。 | 201 |
 
-### whisker-mod（58 个文件，10286 行）
+### whisker-mod（60 个文件，10293 行）
 
 > 路径前缀：`crates/whisker-mod/src/`
 
@@ -629,7 +632,8 @@
 | `pack.rs` | mod 包：一个 mod 目录打成 zip，或者把 zip 解开成文件。 | 240 |
 | `pack/path.rs` | mod 包路径安全校验、分隔符归一与大小写无关冲突归并。 | 130 |
 | `pack/tests.rs` | mod 包的测试：打包与解包来回、别处做的 zip 也认、危险的路径与超限都被拦下，而且拦下时盘上不留东西。 | 276 |
-| `pack/tests/safety_and_unicode.rs` | mod 包路径安全门禁、反斜杠兼容、异常归档拦截与 0x7075 Unicode 路径测试。 | 288 |
+| `pack/tests/safety_and_unicode.rs` | mod 包路径安全门禁、反斜杠兼容、异常归档拦截与 0x7075 Unicode 路径测试。 | 151 |
+| `pack/tests/safety_and_unicode/unicode_path.rs` | ZIP 0x7075 Unicode 路径扩展字段解码与安全门禁测试。 | 143 |
 | `pack/tests/validation.rs` | mod 包上限校验、损坏归档回滚、重复与冲突路径、符号链接及清单定位的单元测试。 | 225 |
 | `pack/zip.rs` | 标准单卷 zip 容器的目录读取、CRC32 校验与条目解压。 | 272 |
 | `pack/zip/name.rs` | zip 中央目录条目的 UTF-8 文件名解析与 Info-ZIP `0x7075` Unicode 路径回退。 | 50 |
@@ -645,11 +649,12 @@
 | `sandbox/cases.rs` | 沙箱的测试：读盘的函数不在、`__gc` 挂不上、`pcall` 循环绕不过预算、墙钟拦得住 C 函数循环、表转 JSON 的边界。 | 205 |
 | `sandbox/cases/json.rs` | 沙箱的 JSON 与 Lua 值互转边界、null 映射、DAG 限制及钩子开销测试。 | 196 |
 | `sandbox/json.rs` | Lua 值与 JSON 之间的有界安全互转（防共享 DAG 膨胀、深度超限、非有限数与非 UTF-8 字符串）。 | 212 |
-| `sprites.rs` | 声明式序列帧清单 `sprites.toml` 与安全 PNG 资产读取：严守相对路径、禁符号链接、512 KiB 体积与 PNG 魔数校验。 | 288 |
+| `sprites.rs` | 声明式序列帧清单 `sprites.toml` 与安全 PNG 资产读取：严守相对路径、禁符号链接、512 KiB 体积与 PNG 魔数校验。 | 182 |
+| `sprites/tests.rs` | `sprites` 模块单元测试：覆盖合法序列帧加载、非法规格、路径穿越、魔数校验、超体积与符号链接拦截。 | 107 |
 | `testkit.rs` | 测试公用的东西：带进程号与自增序号的临时 mods 目录、往里写 mod 与起宿主的助手、模式匹配的原味对照。 | 132 |
 | `tool.rs` | 工具：mod 登记给大模型用的能力。清单进大模型的工具表，调用回到 mod 的回调。 | 89 |
 
-### whisker-platform（18 个文件，2892 行）
+### whisker-platform（19 个文件，2893 行）
 
 > 路径前缀：`crates/whisker-platform/src/`
 
@@ -669,12 +674,13 @@
 | `settings/tests.rs` | 设置面板数据契约、会话扩展与令牌隔离单元测试；提醒与星期用例见 `reminder_and_weekdays`。 | 182 |
 | `settings/tests/reminder_and_weekdays.rs` | 设置面板提醒模式与星期输入解析格式化单元测试。 | 128 |
 | `settings/token_usage.rs` | 设置面板 Token 用量统计的数据契约与多行文本格式化辅助（四项分项展示，不含合并混淆）。 | 107 |
-| `sound.rs` | 跨平台程序化音频合成器（22050Hz 16-bit 单声道 PCM，零外部依赖）。 | 288 |
+| `sound.rs` | 跨平台程序化音频合成器（22050Hz 16-bit 单声道 PCM，零外部依赖）。 | 226 |
 | `sound/dsp.rs` | 纯 Rust 零依赖轻量音频 DSP 原语：确定性噪声、一阶低通、二阶共振峰/带通滤波与去爆音归一化。 | 179 |
 | `sound/foley.rs` | 轻柔 Foley 拟物音与提醒风铃合成（触键、纸箱摩擦、铭牌刻字/退格与双音风铃）。 | 117 |
+| `sound/tests.rs` | 13 种程序化音效 PCM 工程指标（时长、确定性、峰值、RMS、起止归零与互异性）测试。 | 63 |
 | `surface.rs` | Surface：宠物窗口的抽象。运行时只认这个 trait，Windows 与 macOS 各自实现。 | 104 |
 
-### whisker-platform-win（115 个文件，19105 行）
+### whisker-platform-win（118 个文件，19162 行）
 
 > 路径前缀：`crates/whisker-platform-win/src/`
 
@@ -684,9 +690,10 @@
 | `audio.rs` | Windows 异步音效播放后端：基于 Win32 `waveOut` API（零外部依赖）。 | 275 |
 | `autostart.rs` | 开机自启：写入或删除当前用户的 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\VooCat`。 | 132 |
 | `capture.rs` | 屏幕截取：把屏幕上一块矩形抓成 Frame。会话没有连接显示设备时整屏抓取会失败，比如 RDP 断开后的会话。 | 118 |
-| `chat_input.rs` | 桌面内联快捷聊天栏：80% 半透明高斯模糊真圆角现代浮窗，与「呼叫喵星」质感统一。 | 290 |
+| `chat_input.rs` | 桌面内联快捷聊天栏：80% 半透明高斯模糊真圆角现代浮窗，与「呼叫喵星」质感统一。 | 216 |
 | `chat_input/create.rs` | 快捷聊天栏原生窗口与子控件创建：注册类、应用真圆角并截取背后毛玻璃背板。 | 139 |
 | `chat_input/layout.rs` | 快捷聊天栏的几何布局常量、输入框底色画刷、真圆角区域裁剪与猫头锚点落位计算。 | 123 |
+| `chat_input/state.rs` | 桌面内联快捷聊天栏的线程局部状态、句柄归属判断与提交队列管理。 | 88 |
 | `chat_input/tests.rs` | 快捷聊天栏布局与圆角内缩几何单元测试。 | 24 |
 | `chat_input/view.rs` | 桌面内联快捷聊天栏的窗口过程、焦点环切换、失焦自动收起与命令分发。 | 188 |
 | `chat_input/view/render.rs` | 桌面内联快捷聊天栏的毛玻璃背板采集、窗口自绘与 DPI 切换重排。 | 167 |
@@ -721,8 +728,9 @@
 | `monitors.rs` | 显示器：边界、工作区、哪块是主屏。坐标是物理像素，前提是进程已声明按显示器 DPI 感知。 | 58 |
 | `onboard_input.rs` | 首次开箱的原生 Win32 可聚焦输入浮窗：第一幕便签编辑条、第三幕透明无边框铭牌 IME 焦点层、第四幕 80% 磨砂真圆角现代输入浮窗。 | 287 |
 | `onboard_input/call_layout.rs` | 第三幕卡通铭牌与第四幕 80% 磨砂真圆角现代输入浮窗的布局几何与纯单测。 | 170 |
-| `onboard_input/controls.rs` | 首次开箱输入浮窗的控件构建与 DPI 重排。 | 290 |
+| `onboard_input/controls.rs` | 首次开箱输入浮窗的控件构建与 DPI 重排。 | 193 |
 | `onboard_input/controls/call.rs` | 首次开箱第四幕（呼叫）浮窗控件创建、自定义字段显隐与模型按钮状态同步。 | 169 |
+| `onboard_input/controls/layout.rs` | 首次开箱输入浮窗的子控件句柄快照与 DPI 重排布局。 | 114 |
 | `onboard_input/handlers.rs` | 首次开箱输入浮窗的焦点点击、DPI 切换、背板刷新与窗口过程消息分派。 | 234 |
 | `onboard_input/handlers/commands.rs` | 首次开箱输入浮窗的命令分派、焦点环更新、品种与月龄编辑及外链打开。 | 277 |
 | `onboard_input/handlers/commands/call_actions.rs` | 首次开箱召唤幕的模型列表拉取、选择器弹窗与服务商切换逻辑。 | 161 |
@@ -737,7 +745,8 @@
 | `security.rs` | 管道的安全描述符：只许本用户、SYSTEM 与管理员连上来。 | 120 |
 | `session.rs` | 会话与权限：进程在哪个会话、是否在交互桌面、是否提权。SSH 会话里 interactive 为 false。 | 75 |
 | `settings_dialog.rs` | 原生 Win32 设置面板：macOS 15 分组卡片风格，不嵌 WebView、不开端口，支持 Per-Monitor DPI。 | 230 |
-| `settings_dialog/controls.rs` | 设置面板的 macOS 15 分组卡片布局、控件创建与 `WM_DPICHANGED` 重排表。 | 290 |
+| `settings_dialog/controls.rs` | 设置面板的 macOS 15 分组卡片布局、控件创建与 `WM_DPICHANGED` 重排表。 | 154 |
+| `settings_dialog/controls/builder.rs` | 设置面板子控件构建器：封装静态文本、输入框、开关、按钮与列表框的创建。 | 162 |
 | `settings_dialog/controls/layout.rs` | 设置面板子控件 `WM_DPICHANGED` 重排表、DPI 布局刷新与防重叠单元测试。 | 245 |
 | `settings_dialog/controls/populate.rs` | 设置面板各分组卡片控件填充与数据目录初始提示文案生成。 | 239 |
 | `settings_dialog/handlers.rs` | 设置面板的消息分发、自绘背景、焦点环、DPI 切换与提醒/实例/数据目录操作辅助函数。 | 235 |
