@@ -1,7 +1,8 @@
 //! 实例运行时启动引导：日志清理、控制通道监听、存档/配置/mod/大模型加载与开箱触发。
-//! 子模块导航：启动后装配（中枢竞选、提醒/人设/大模型加载与开箱触发）`post_boot`。
+//! 子模块导航：启动后装配 `post_boot`，启动前置装配 `setup`。
 
 mod post_boot;
+mod setup;
 
 use super::*;
 
@@ -64,43 +65,13 @@ pub(super) fn bootstrap(opts: RunOptions) -> io::Result<Boot> {
     }
 
     let (control_tx, control_rx) = mpsc::channel::<ControlRequest>();
-    let mut pipe_death = None;
-    if !opts.headless {
-        // 先占住控制通道。占不住就是同 id 的实例已经在跑。
-        let listener = match platform.open_control(&opts.id) {
-            Ok(listener) => listener,
-            Err(e) => {
-                logger.error(
-                    "run",
-                    &format!("控制通道占不住，同 id 的实例可能已在跑：{e}"),
-                );
-                return Ok(Boot::Exit(EXIT_ALREADY_RUNNING));
-            }
-        };
-        // 线程出错退出后实例照常跑，status、stop 却从此连不上。stderr 那句经计划任务投出去的实例没人看，
-        // 原因另记一份，主循环每轮看一眼再写进实例日志。
-        let death = Arc::new(OnceLock::new());
-        let slot = Arc::clone(&death);
-        pipe_death = Some(death);
-        thread::spawn(move || {
-            if let Err(e) = listener.serve(Box::new(move |line| answer(&control_tx, line))) {
-                eprintln!("voocat: 控制通道出错：{e}");
-                let _ = slot.set(e.to_string());
-            }
-        });
-    }
-
-    let monitors = match platform.monitors() {
-        Ok(list) if !list.is_empty() => list,
-        Ok(_) => {
-            logger.warn("run", "一枚显示器都没有，改用虚拟主屏");
-            virtual_monitor()
-        }
-        Err(e) => {
-            logger.warn("run", &format!("枚举显示器失败，改用虚拟主屏：{e}"));
-            virtual_monitor()
-        }
+    let Some(pipe_death) =
+        setup::open_control_pipe(&opts, platform.as_ref(), &mut logger, control_tx)
+    else {
+        return Ok(Boot::Exit(EXIT_ALREADY_RUNNING));
     };
+
+    let monitors = setup::load_monitors(platform.as_ref(), &mut logger);
     let mut scale = opts.scale.unwrap_or(1.0);
     let look = Look::orange();
     let frame = first_frame(&look, scale)?;
@@ -110,15 +81,7 @@ pub(super) fn bootstrap(opts: RunOptions) -> io::Result<Boot> {
         .ok_or_else(|| io::Error::other("找不到显示器"))?;
     // 位置优先级：命令行给的、上次存档里的、默认的右下角。
     let profile_path = dirs.instance_dir(&opts.id).join("profile.json");
-    let saved = match crate::profile::load(&profile_path) {
-        Ok(saved) => saved,
-        Err(e) => {
-            // 坏档案改名留证，不让一只猫因为存档坏了起不来。
-            let kept = crate::crash::quarantine_broken(&profile_path);
-            logger.warn("run", &format!("档案读不出来，{kept}：{e}"));
-            None
-        }
-    };
+    let saved = setup::load_profile(&profile_path, &mut logger);
     let reminders_path = dirs.config_dir().join("reminders.json");
     let pos = opts
         .pos
@@ -177,33 +140,7 @@ pub(super) fn bootstrap(opts: RunOptions) -> io::Result<Boot> {
     let started = clock.mono();
     // 显示器列表里主屏不一定排第一，下标按窗口落点找。
     let monitor = monitor_of(&monitors, pos, size);
-    // 字体加载不到就没有气泡。降级可以，但要留一句日志，不然“猫怎么不说话”查不出原因。
-    let font = match Font::load_system() {
-        Ok(font) => Some(font),
-        Err(e) => {
-            logger.warn("run", &format!("找不到中文字体，猫不显示气泡：{e}"));
-            None
-        }
-    };
-    let worker = match worker::Worker::spawn() {
-        Ok(worker) => Some(worker),
-        Err(e) => {
-            logger.warn("run", &format!("后台线程起不来，加提醒的工具用不了：{e}"));
-            None
-        }
-    };
-    let settings = match crate::settings::load(&dirs) {
-        Ok(s) => s,
-        Err(e) => {
-            if e.kind() == io::ErrorKind::InvalidData {
-                let kept = crate::crash::quarantine_broken(&crate::settings::path(&dirs));
-                logger.warn("run", &format!("设置文件读不出来，{kept}，先用默认值：{e}"));
-            } else {
-                logger.warn("run", &format!("设置文件读不出来，先用默认值：{e}"));
-            }
-            crate::settings::AppSettings::default()
-        }
-    };
+    let (font, worker, settings) = setup::load_font_worker_settings(&dirs, &mut logger);
     let mut app = App {
         id: opts.id,
         platform,
