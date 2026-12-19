@@ -261,4 +261,17 @@ pub(super) const CASES: &[SnapshotCase] = &[
         name: "ambient-happy-hearts",
         render_args: &["--prop", "ambient-happy-hearts", "--t", "0.40"],
     },
+    // Batch 54 / R98：ID-46 深夜月牙/清晨微光氛围粒子与 ID-49 滚动毛线球动态视觉
+    SnapshotCase {
+        name: "ambient-night-moon",
+        render_args: &["--prop", "ambient-night-moon", "--t", "0.40"],
+    },
+    SnapshotCase {
+        name: "ambient-morning-glow",
+        render_args: &["--prop", "ambient-morning-glow", "--t", "0.40"],
+    },
+    SnapshotCase {
+        name: "yarn-roll",
+        render_args: &["--prop", "yarn-roll", "--t", "0.45"],
+    },
 ];
