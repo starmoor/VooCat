@@ -41,6 +41,13 @@ pub struct SpriteOverlay<'a> {
     pub phase: f32,
 }
 
+/// 整窗场景内叠加的激光红点与扑击落地尘土参数（坐标均为 `192×288` 整窗逻辑画布坐标）。
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct LaserOverlay {
+    pub dot: Option<cat::LaserDotStyle>,
+    pub dust: Option<cat::PounceDustStyle>,
+}
+
 /// 画好的整窗。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Scene {
@@ -202,6 +209,34 @@ pub fn render_rig_with_sprite(
     shadow_style: ShadowStyle,
     sprite: Option<SpriteOverlay<'_>>,
 ) -> io::Result<Scene> {
+    render_rig_with_sprite_and_laser(
+        rig,
+        look,
+        speech,
+        onboard,
+        font,
+        scale,
+        occluders,
+        shadow_style,
+        sprite,
+        None,
+    )
+}
+
+/// 按连续骨骼姿态画一整窗，支持可选序列帧替换与激光红点/扑击尘土特效叠加（`laser = None` 时与既有路径完全一致）。
+#[allow(clippy::too_many_arguments)]
+pub fn render_rig_with_sprite_and_laser(
+    rig: &RigPose,
+    look: &Look,
+    speech: Option<SpeechBubble<'_>>,
+    onboard: Option<&OnboardVisual>,
+    font: Option<&Font>,
+    scale: f32,
+    occluders: &[WindowOccluder],
+    shadow_style: ShadowStyle,
+    sprite: Option<SpriteOverlay<'_>>,
+    laser: Option<LaserOverlay>,
+) -> io::Result<Scene> {
     let rig = cat::finite_rig(*rig);
     let rig = &rig;
     let (w, h) = (SCENE_SIZE.0 as u32, SCENE_SIZE.1 as u32);
@@ -219,6 +254,15 @@ pub fn render_rig_with_sprite(
 
     if let Some(ob) = onboard {
         stage_prop::draw_onboard_layer(&mut cv, look, rig, ob, font, PropLayer::InFrontOfCat);
+    }
+
+    if let Some(ov) = laser {
+        if let Some(dust) = ov.dust {
+            cat::draw_pounce_dust(&mut cv, dust, (0.0, 0.0));
+        }
+        if let Some(dot) = ov.dot {
+            cat::draw_laser_dot(&mut cv, dot, (0.0, 0.0));
+        }
     }
 
     let placed = bubble::place_bubble(&mut cv, rig, speech, onboard, font, scale)?;

@@ -5,7 +5,10 @@ use std::io;
 use whisker_core::pose::Pose;
 use whisker_render::{
     canvas::Canvas,
-    cat::{LaserDotStyle, Look, PounceDustStyle, draw_laser_dot, draw_pounce_dust},
+    cat::{
+        AmbientFxStyle, AmbientKind, LaserDotStyle, Look, PounceDustStyle, draw_ambient_fx,
+        draw_laser_dot, draw_pounce_dust,
+    },
     frame::Frame,
     props::{self, Package, Tag},
     scene,
@@ -28,6 +31,10 @@ const PROPS: &[&str] = &[
     "waves",
     "onboard-nameplate",
     "laser-dust",
+    "ambient-sleep-zzz",
+    "ambient-happy-hearts",
+    "ambient-night-moon",
+    "ambient-morning-glow",
 ];
 
 /// 把一个道具在一段动作里的样子并排画出来，用来在 Mac 上看效果。
@@ -97,6 +104,19 @@ pub(super) fn render_prop(opts: &Opts, prop: &str, scale: f32) -> io::Result<Fra
                     LaserDotStyle::new((head_x, head_y)).with_trail((tail_x, tail_y)),
                     (ox, 0.0),
                 );
+            }
+            "ambient-sleep-zzz"
+            | "ambient-happy-hearts"
+            | "ambient-night-moon"
+            | "ambient-morning-glow" => {
+                let kind = match prop {
+                    "ambient-sleep-zzz" => AmbientKind::SleepZzz,
+                    "ambient-happy-hearts" => AmbientKind::HappyHearts,
+                    "ambient-night-moon" => AmbientKind::NightMoon,
+                    _ => AmbientKind::MorningGlow,
+                };
+                let style = AmbientFxStyle::new(kind, *t).with_anchor((96.0, 96.0));
+                draw_ambient_fx(&mut cv, style, (ox, 0.0));
             }
             other => {
                 return Err(bad_input(format!(

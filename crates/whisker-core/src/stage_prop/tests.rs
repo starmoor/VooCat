@@ -64,6 +64,8 @@ fn interactive_props_sample_valid_poses_and_lifecycle() {
         (PropKind::WaterBowl, Prop::WaterBowl),
         (PropKind::YarnBall, Prop::YarnBall),
         (PropKind::ScratchPost, Prop::ScratchPost),
+        (PropKind::TreatFish, Prop::TreatFish),
+        (PropKind::TreatTube, Prop::TreatTube),
     ];
     for (kind, prop) in kinds {
         assert_eq!(PropKind::from_prop(prop), Some(kind));

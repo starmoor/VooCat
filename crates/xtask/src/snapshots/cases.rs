@@ -244,4 +244,21 @@ pub(super) const CASES: &[SnapshotCase] = &[
         name: "fx-laser-dust",
         render_args: &["--prop", "laser-dust", "--t", "0.35"],
     },
+    // Batch 53 / R97：ID-46 小鱼干/猫条投喂演出与克制氛围情绪粒子
+    SnapshotCase {
+        name: "treat-fish",
+        render_args: &["--pose", "treat-fish", "--t", "0.45"],
+    },
+    SnapshotCase {
+        name: "treat-tube",
+        render_args: &["--pose", "treat-tube", "--t", "0.45"],
+    },
+    SnapshotCase {
+        name: "ambient-sleep-zzz",
+        render_args: &["--prop", "ambient-sleep-zzz", "--t", "0.40"],
+    },
+    SnapshotCase {
+        name: "ambient-happy-hearts",
+        render_args: &["--prop", "ambient-happy-hearts", "--t", "0.40"],
+    },
 ];

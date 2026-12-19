@@ -77,7 +77,9 @@ pub(in crate::runtime) fn render_rig_scene(
                 phase: pack.phase_at(behavior_key, app.clock.mono().0),
             }
         });
-    scene::render_rig_with_sprite(
+    let laser_vis = app.world.laser_visual_state();
+    let laser = laser_overlay_from_world(&laser_vis, app.world.pos, app.scale);
+    scene::render_rig_with_sprite_and_laser(
         rig,
         &app.look,
         speech,
@@ -87,7 +89,62 @@ pub(in crate::runtime) fn render_rig_scene(
         &occluders,
         crate::settings::shadow_style_to_render(app.settings.shadow_style),
         sprite,
+        laser,
     )
+}
+
+/// 将 `World::laser_visual_state()` 的屏幕逻辑坐标换算为 `192×288` 整窗逻辑画布叠加参数。
+/// 窗口原点为 `win_pos`（物理像素），按 `safe_scale(scale)` 转为逻辑坐标后相减，天然包含 `CAT_TOP` 区域偏移。
+fn laser_overlay_from_world(
+    vis: &whisker_core::world::LaserVisualState,
+    win_pos: Point,
+    scale: f32,
+) -> Option<scene::LaserOverlay> {
+    let s = whisker_core::geom::safe_scale(scale);
+    let win_lx = win_pos.x as f32 / s;
+    let win_ly = win_pos.y as f32 / s;
+    let (w, h) = whisker_core::pose::SCENE_SIZE;
+    let pad = 28.0;
+    let in_view = |(x, y): (f32, f32)| {
+        x.is_finite() && y.is_finite() && x >= -pad && x <= w + pad && y >= -pad && y <= h + pad
+    };
+
+    let dot = if vis.active {
+        vis.dot.and_then(|(gx, gy)| {
+            let pos = (gx - win_lx, gy - win_ly);
+            let trail_from = vis
+                .trail
+                .iter()
+                .find(|pt| pt.alpha > 0.05 && (pt.x - gx).hypot(pt.y - gy) >= 1.5)
+                .map(|pt| (pt.x - win_lx, pt.y - win_ly));
+            if !in_view(pos) && !trail_from.is_some_and(in_view) {
+                return None;
+            }
+            let mut style = whisker_render::cat::LaserDotStyle::new(pos);
+            if let Some(from) = trail_from {
+                style = style.with_trail(from);
+            }
+            Some(style)
+        })
+    } else {
+        None
+    };
+
+    let dust = vis.landing_dust.and_then(|d| {
+        let center = (d.x - win_lx, d.y - win_ly);
+        if !in_view(center) {
+            return None;
+        }
+        let mut style = whisker_render::cat::PounceDustStyle::new(center, d.decay);
+        style.intensity = d.impact.clamp(0.35, 1.0);
+        Some(style)
+    });
+
+    if dot.is_none() && dust.is_none() {
+        None
+    } else {
+        Some(scene::LaserOverlay { dot, dust })
+    }
 }
 
 /// 开窗前的第一帧：默认姿态的猫站在整窗里，没有话，所以用不着字体。
@@ -175,5 +232,74 @@ impl App {
             cursor.x.saturating_sub(self.world.pos.x),
             cursor.y.saturating_sub(self.world.pos.y),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use whisker_core::world::{LaserDustFx, LaserPhase, LaserTrailPoint, LaserVisualState};
+
+    fn empty_laser() -> LaserVisualState {
+        LaserVisualState {
+            active: false,
+            phase: LaserPhase::Inactive,
+            dot: None,
+            trail: Vec::new(),
+            landing_dust: None,
+            pounce_count: 0,
+            hit_count: 0,
+            miss_count: 0,
+            stamina: 0.0,
+            last_pounce_hit: None,
+        }
+    }
+
+    #[test]
+    fn laser_overlay_maps_dpi_and_cat_top_coordinates_and_culls_offscreen() {
+        assert!(laser_overlay_from_world(&empty_laser(), Point::new(200, 100), 2.0).is_none());
+
+        // 窗口物理原点 (200, 100) @ scale=2.0 -> 逻辑原点 (100, 50)
+        // 屏幕逻辑点 (220, 50 + CAT_TOP + 60) -> 画布局部 (120, CAT_TOP + 60)
+        let cat_y = 50.0 + whisker_core::pose::CAT_TOP + 60.0;
+        let vis = LaserVisualState {
+            active: true,
+            phase: LaserPhase::Stalk,
+            dot: Some((220.0, cat_y)),
+            trail: vec![LaserTrailPoint {
+                x: 190.0,
+                y: cat_y + 12.0,
+                alpha: 0.8,
+            }],
+            landing_dust: Some(LaserDustFx {
+                x: 196.0,
+                y: 50.0 + whisker_core::pose::CAT_TOP + 148.0,
+                decay: 0.25,
+                impact: 0.85,
+                hit: true,
+            }),
+            ..empty_laser()
+        };
+        let ov = laser_overlay_from_world(&vis, Point::new(200, 100), 2.0).unwrap();
+        let dot = ov.dot.unwrap();
+        assert!((dot.pos.0 - 120.0).abs() < 1e-4);
+        assert!((dot.pos.1 - (whisker_core::pose::CAT_TOP + 60.0)).abs() < 1e-4);
+        assert_eq!(
+            dot.trail_from,
+            Some((90.0, whisker_core::pose::CAT_TOP + 72.0))
+        );
+        let dust = ov.dust.unwrap();
+        assert!((dust.center.0 - 96.0).abs() < 1e-4);
+        assert!((dust.center.1 - (whisker_core::pose::CAT_TOP + 148.0)).abs() < 1e-4);
+        assert!((dust.progress - 0.25).abs() < 1e-4);
+
+        // 远离窗口外的红点应被安全剔除
+        let far = LaserVisualState {
+            active: true,
+            phase: LaserPhase::Stalk,
+            dot: Some((999.0, 999.0)),
+            ..empty_laser()
+        };
+        assert!(laser_overlay_from_world(&far, Point::new(200, 100), 2.0).is_none());
     }
 }

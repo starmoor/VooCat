@@ -128,6 +128,62 @@ pub fn sample_interactive_prop(kind: PropKind, t_sec: f32) -> (Pose, f32) {
             (pose.sanitized(), rake_a)
         }
         PropKind::PeekBox => sample_peek_box(PeekBoxStage::Hide, t),
+        PropKind::TreatFish => {
+            let cyc = (t / 1.2).fract();
+            let chew = (t * 3.8 * TAU).sin().max(0.0);
+            let nod = (t * 1.9 * TAU).sin();
+            pose.mode = BodyMode::Sit;
+            pose.prop = Prop::TreatFish;
+            pose.emotion = Emotion::Happy;
+            pose.body_dx = -12.0;
+            pose.body_dy = 2.0 + 1.0 * chew;
+            pose.body_squash = 0.96 - 0.02 * chew;
+            pose.spine_arch = 0.10;
+            pose.body_tilt = 9.0;
+            pose.head_dx = 2.0;
+            pose.head_dy = 9.5 + 2.2 * chew;
+            pose.head_tilt = 15.0 + 4.0 * nod;
+            pose.ear_l = -6.0 - 2.0 * chew;
+            pose.ear_r = -4.0;
+            pose.eye_open = 0.24;
+            pose.lower_lid = 0.58;
+            pose.gaze_x = 0.36;
+            pose.gaze_y = 0.72;
+            pose.blush = 0.80;
+            pose.mouth_open = 0.34 * chew;
+            pose.tongue_out = 0.18 * chew;
+            pose.tail_lift = 16.0;
+            pose.tail_wag = (t * 1.6 * TAU).sin() * 14.0;
+            (pose.sanitized(), cyc)
+        }
+        PropKind::TreatTube => {
+            let cyc = (t / 1.3).fract();
+            let lick_wave = (t * 2.8 * TAU).sin();
+            let lick = 0.5 + 0.5 * lick_wave;
+            pose.mode = BodyMode::Sit;
+            pose.prop = Prop::TreatTube;
+            pose.emotion = Emotion::Happy;
+            pose.body_dx = -16.0;
+            pose.body_dy = 1.0;
+            pose.body_tilt = 6.0;
+            pose.head_dx = 3.0;
+            pose.head_dy = 2.5 - 1.5 * lick;
+            pose.head_tilt = -6.0 + 3.0 * lick;
+            pose.ear_l = 4.0;
+            pose.ear_r = 6.0;
+            pose.eye_open = 0.28;
+            pose.lower_lid = 0.52;
+            pose.gaze_x = 0.72;
+            pose.gaze_y = 0.12;
+            pose.blush = 0.86;
+            pose.mouth_open = 0.20 * lick;
+            pose.tongue_out = 0.88 * lick;
+            pose.lick_phase = lick_wave * 1.1;
+            pose.paw_lift = [6.0 * lick, 2.0];
+            pose.tail_lift = 18.0;
+            pose.tail_wag = (t * 1.8 * TAU).sin() * 16.0;
+            (pose.sanitized(), cyc)
+        }
         _ => (pose, 0.0),
     }
 }

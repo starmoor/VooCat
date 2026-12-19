@@ -225,7 +225,7 @@ pub(super) fn named_pose(name: &str, t_sec: Option<f32>) -> io::Result<Pose> {
                 t_sec.unwrap_or_else(|| variant.default_preview_t()),
             )
         }
-        "eat" | "drink" | "yarn" | "scratch" => {
+        "eat" | "drink" | "yarn" | "scratch" | "treat-fish" | "treat-tube" => {
             let kind = interactive_prop_kind(name).expect("已匹配互动道具");
             whisker_core::stage_prop::sample_interactive_prop(kind, t_sec.unwrap_or(0.45)).0
         }
@@ -237,7 +237,7 @@ pub(super) fn named_pose(name: &str, t_sec: Option<f32>) -> io::Result<Pose> {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 format!(
-                    "未知姿态 {other}，可用：idle blink walk look flip squash cover peek window-peek sit lie sleep-loaf call calling stretch stretch-bow pounce drag held held-long drop chase dart watch-crouch greet-blink type type-sleepy knead knead-bliss pet-nuzzle eat drink yarn scratch peek-box peek-box-swat peek-box-pop panic panic-run landing landing-window collar struggle groom groom-hind yawn yawn-big dizzy depart depart-bed depart-box expr-glare expr-pout expr-curious expr-squint"
+                    "未知姿态 {other}，可用：idle blink walk look flip squash cover peek window-peek sit lie sleep-loaf call calling stretch stretch-bow pounce drag held held-long drop chase dart watch-crouch greet-blink type type-sleepy knead knead-bliss pet-nuzzle eat drink yarn scratch treat-fish treat-tube peek-box peek-box-swat peek-box-pop panic panic-run landing landing-window collar struggle groom groom-hind yawn yawn-big dizzy depart depart-bed depart-box expr-glare expr-pout expr-curious expr-squint"
                 ),
             ));
         }
