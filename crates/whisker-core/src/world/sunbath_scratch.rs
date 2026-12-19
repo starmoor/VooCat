@@ -278,6 +278,7 @@ impl World {
             return Vec::new();
         }
         self.leave_nest_gracefully();
+        self.exit_peer_skit_safely();
         self.env_act.kind = EnvActKind::ScratchBreak;
         self.env_act.elapsed_ms = 0;
         self.env_act.sunbath_intensity = 0.0;

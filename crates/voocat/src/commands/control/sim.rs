@@ -465,3 +465,34 @@ pub fn sim_pawprints(opts: &Opts, json: bool) -> io::Result<i32> {
         )
     })
 }
+
+/// 测试用：触发或查询多猫同屏互动小剧场状态机。
+pub fn sim_skit(action: Option<&str>, opts: &Opts, json: bool) -> io::Result<i32> {
+    let verb = match action {
+        Some("blink") => "blink",
+        Some("yarn") => "yarn",
+        Some("nuzzle") => "nuzzle",
+        Some("status") => "status",
+        _ => {
+            return Err(crate::cli::usage(
+                "用法：voocat sim-skit blink|yarn|nuzzle|status [--id 实例]".into(),
+            ));
+        }
+    };
+    finish(
+        call(opts, json!({"cmd": "sim-skit", "action": verb})),
+        json,
+        |v| {
+            let s = &v["skit"];
+            let active = s["active"].as_bool().unwrap_or(false);
+            let kind = s["kind"].as_str().unwrap_or("none");
+            let partner = s["peer_id"].as_str().unwrap_or("-");
+            let rem = s["remaining_ms"].as_u64().unwrap_or(0);
+            let done = s["completed_count"].as_u64().unwrap_or(0);
+            format!(
+                "多猫小剧场 {}（剧本 {kind}，同伴 {partner}，剩余 {rem}ms，累计 {done} 次）",
+                if active { "演出中" } else { "空闲" }
+            )
+        },
+    )
+}

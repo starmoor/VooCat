@@ -20,8 +20,8 @@ use sim::read_bounded;
 pub use sim::{
     say, sim_action, sim_call, sim_clock, sim_cursor, sim_drag, sim_env, sim_focus, sim_idle,
     sim_jump, sim_laser, sim_micro, sim_nest, sim_onboard, sim_password, sim_pawprints,
-    sim_peek_box, sim_release, sim_say, sim_session, sim_text, sim_treat, sim_weather, sim_windows,
-    sim_yarn,
+    sim_peek_box, sim_release, sim_say, sim_session, sim_skit, sim_text, sim_treat, sim_weather,
+    sim_windows, sim_yarn,
 };
 pub use terrain::dump_terrain;
 

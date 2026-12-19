@@ -248,6 +248,7 @@ impl World {
         self.exit_yarn_safely();
         self.exit_env_act_safely();
         self.leave_nest_gracefully();
+        self.exit_peer_skit_safely();
         if !self.laser.active {
             self.laser.reset_session(false);
             self.laser.active = true;

@@ -206,6 +206,12 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
             settle(commands::control::sim_nest(action, &opts, json), json)
         }
         Some("sim-pawprints") => run_command(commands::control::sim_pawprints, &Opts::parse(&tail, &["id"], &[])?, json),
+        Some("sim-skit") => {
+            let action = positional(&tail, 0);
+            let rest = if action.is_some() { tail.get(1..).unwrap_or(&[]) } else { &tail[..] };
+            let opts = Opts::parse(rest, &["id"], &[])?;
+            settle(commands::control::sim_skit(action, &opts, json), json)
+        }
         Some("sim-windows") => run_command(commands::control::sim_windows, &Opts::parse(&tail, &["id", "windows", "file"], &["clear"])?, json),
         Some("sim-jump") => run_command(commands::control::sim_jump, &Opts::parse(&tail, &["id", "target"], &[])?, json),
         Some("sim-session") => run_command(commands::control::sim_session, &Opts::parse(&tail, &["id", "what", "ago-ms"], &[])?, json),

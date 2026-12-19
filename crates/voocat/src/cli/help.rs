@@ -32,6 +32,7 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   sim-env             测试用：控制或查询晒太阳与猫抓板解压，sunbath|scratch|stop|status [--id 实例]
   sim-nest            测试用：控制或查询桌面猫窝小基地，place|remove|nap|status [--x N] [--id 实例]
   sim-pawprints       测试用：触发踩踩肉垫印轻互动动画，[--id 实例]
+  sim-skit            测试用：触发或查询多猫同屏互动小剧场，blink|yarn|nuzzle|status [--id 实例]
   sim-windows         测试用：注入可见窗口列表（Z 序从前到后）或清除，--windows JSON数组 | --file <路径|-> | --clear [--id 实例]
   sim-jump            测试用：无视 1200ms 稳定门控发起多跳连续跳跃（默认最多 4 跳，调试面板可调至 6 跳），[--target 窗口ID，0表地面] [--id 实例]
   sim-onboard         测试用：启动或跳转开箱幕次，[--act package|flee|calm|nameplate|call|settle] [--replay]
