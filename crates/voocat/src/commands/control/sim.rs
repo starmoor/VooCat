@@ -215,3 +215,37 @@ pub fn sim_password(state: Option<&str>, opts: &Opts, json: bool) -> io::Result<
         },
     )
 }
+
+/// 测试用：开关或查询激光红点逗猫模式。
+pub fn sim_laser(action: Option<&str>, opts: &Opts, json: bool) -> io::Result<i32> {
+    let verb = match action {
+        Some("on") => "on",
+        Some("off") => "off",
+        Some("status") => "status",
+        _ => {
+            return Err(crate::cli::usage(
+                "用法：voocat sim-laser on|off|status [--id 实例]".into(),
+            ));
+        }
+    };
+    finish(
+        call(opts, json!({"cmd": "sim-laser", "action": verb})),
+        json,
+        |v| {
+            let laser = &v["laser"];
+            let active = laser["active"].as_bool().unwrap_or(false);
+            let phase = laser["phase"].as_str().unwrap_or("inactive");
+            let pounces = laser["pounce_count"].as_u64().unwrap_or(0);
+            let hits = laser["hit_count"].as_u64().unwrap_or(0);
+            let misses = laser["miss_count"].as_u64().unwrap_or(0);
+            format!(
+                "激光逗猫 {}（阶段 {}，扑击 {} 次：命中 {} / 扑空 {}）",
+                if active { "开启" } else { "关闭" },
+                phase,
+                pounces,
+                hits,
+                misses
+            )
+        },
+    )
+}

@@ -15,6 +15,7 @@ impl World {
             || self.cover.is_animating(self.last_tick)
             || self.stage_prop.is_animating()
             || self.rig_blender.is_settling()
+            || self.laser.is_animating()
             || self.platform_sway.abs() >= super::support::PLATFORM_SWAY_EPS
         {
             ANIM_FRAME_MS
@@ -69,6 +70,7 @@ impl World {
         }
         let mut pose = self.behavior.pose(now, &self.anim.pose(now));
         pose.collar = self.collar;
+        self.apply_laser_pose(&mut pose);
         if self.can_apply_platform_sway()
             && pose.mode != crate::pose::BodyMode::Lie
             && self.platform_sway.abs() >= super::support::PLATFORM_SWAY_EPS

@@ -82,7 +82,13 @@ impl World {
                 }
                 self.usage_effects()
             }
-            Event::Windows(list) => self.handle_windows(list),
+            Event::Windows(list) => {
+                let effects = self.handle_windows(list);
+                if self.laser_blocked() {
+                    self.exit_laser_safely(true);
+                }
+                effects
+            }
             Event::WindowTracked { id, state, now } => self.handle_window_tracked(id, state, now),
             Event::Action(action) => {
                 let mut effects = Vec::new();
@@ -114,6 +120,9 @@ impl World {
             Event::PasswordFocus { focused, now } => {
                 self.bump_mono(now);
                 self.perception.password_focus = focused;
+                if focused {
+                    self.exit_laser_safely(true);
+                }
                 let suppressed = self.behavior.suppresses_password_cover();
                 let mut effects = Vec::new();
                 if self.cover.set_password_focus(focused, suppressed, now) {
@@ -195,7 +204,10 @@ impl World {
                 replay,
                 name,
                 now,
-            } => self.handle_onboard_start(act, replay, name, now),
+            } => {
+                self.exit_laser_safely(true);
+                self.handle_onboard_start(act, replay, name, now)
+            }
             Event::OnboardInput { input } => {
                 let cursor = self.cursor.or(self.perception.cursor);
                 let area = self.area();
@@ -208,9 +220,13 @@ impl World {
                 let now = self.last_mono.unwrap_or(self.last_tick);
                 self.apply_onboard_step(step, now)
             }
-            Event::Quit { reason } => self.quit(&reason),
+            Event::Quit { reason } => {
+                self.exit_laser_safely(true);
+                self.quit(&reason)
+            }
             Event::RequestQuit { reason, now } => {
                 self.bump_mono(now);
+                self.exit_laser_safely(true);
                 self.request_quit(&reason, now)
             }
             Event::BubbleAck => {
@@ -222,6 +238,7 @@ impl World {
             }
             Event::Poke { annoyed, now } => self.handle_poke(annoyed, now),
             Event::Pomodoro(cmd) => self.handle_pomodoro_command(cmd),
+            Event::LaserMode(enabled) => self.set_laser_mode(enabled),
         }
     }
 }

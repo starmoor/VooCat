@@ -75,8 +75,8 @@ use state::StepOutcome;
 pub use state::{
     ActionPayload, ActionPlan, ActionRequest, ActionRunner, ActiveAction, CooldownBook,
     FLAVOR_GLOBAL_COOLDOWN_MS, FLAVOR_SPEECH_MS, GroomStyle, JumpArc, JumpPhase, JumpPlan,
-    JumpState, LandingEvent, MAX_PLAN_STEPS, PeekState, PlanStep, SpeechCue, StepFail, TickOutput,
-    WalkPurpose,
+    JumpState, LandingEvent, MAX_PLAN_STEPS, PeekState, PlanStep, PounceOutcome, SpeechCue,
+    StepFail, TickOutput, WalkPurpose,
 };
 #[cfg(test)]
 pub use stats::BehaviorStats;
@@ -174,6 +174,8 @@ pub struct BehaviorState {
     last_pet_at: Option<MonoMs>,
     last_eat_at: Option<MonoMs>,
     pub(super) last_embarrassed_at: Option<MonoMs>,
+    /// 最近一次扑击触地结果（供 `World` 消费后写入尘土与命中反馈）。
+    pub(super) last_pounce_outcome: Option<PounceOutcome>,
     /// 窝：趴在窝里时窗口左上角的位置（仅在 `WorkFloor` 入睡时更新）。
     pub nest: Point,
     /// 最近 4 次跳跃着陆平台（60 秒内降权防往返）。
@@ -221,6 +223,7 @@ impl BehaviorState {
             last_pet_at: None,
             last_eat_at: None,
             last_embarrassed_at: None,
+            last_pounce_outcome: None,
             nest,
             recent_surfaces: RecentSurfaces::default(),
             blocked_glance: None,

@@ -86,7 +86,44 @@ fn pounce_hit_cursor(ctx: &Context, land_win: Point, scale: f32) -> bool {
     })
 }
 
+fn pounce_paw_point(land_win: Point, window: &Rect, facing_left: bool) -> Point {
+    let w = window.w.max(1);
+    let h = window.h.max(1);
+    let paw_dx = if facing_left { w / 4 } else { (w * 3) / 4 };
+    let paw_dy = (h * 4) / 5;
+    Point::new(
+        land_win.x.saturating_add(paw_dx),
+        land_win.y.saturating_add(paw_dy),
+    )
+}
+
+fn pounce_hit_target(
+    ctx: &Context,
+    land_win: Point,
+    facing_left: bool,
+    target: Option<Point>,
+    scale: f32,
+) -> (bool, Point) {
+    let paw = pounce_paw_point(land_win, &ctx.window, facing_left);
+    if let Some(fallback_target) = target {
+        let dot = ctx.perception.cursor.unwrap_or(fallback_target);
+        let cx = land_win.x.saturating_add(ctx.window.w / 2) as f32;
+        let cy = land_win.y.saturating_add(ctx.window.h / 2) as f32;
+        let d_paw = (dot.x as f32 - paw.x as f32).hypot(dot.y as f32 - paw.y as f32);
+        let d_center = (dot.x as f32 - cx).hypot(dot.y as f32 - cy);
+        let d = d_paw.min(d_center);
+        (d.is_finite() && d <= POUNCE_HIT_RADIUS * scale, paw)
+    } else {
+        (pounce_hit_cursor(ctx, land_win, scale), paw)
+    }
+}
+
 impl BehaviorState {
+    /// 取出并清空最近一次扑击触地结果快照（供 `World` 写入落地尘土与命中反馈）。
+    pub fn take_pounce_outcome(&mut self) -> Option<PounceOutcome> {
+        self.last_pounce_outcome.take()
+    }
+
     fn complete_pounce(&mut self, now: MonoMs, hit: bool) {
         self.last_embarrassed_at = (!hit).then_some(now);
         self.runner
@@ -135,13 +172,25 @@ impl BehaviorState {
                     surface: p.surface,
                 }
             });
+            let (eval_hit, paw) = pounce_hit_target(ctx, land_win, self.facing_left, p.target, s);
+            let hit = p.hit.unwrap_or(eval_hit);
+            if p.hit.is_none() {
+                p.hit = Some(hit);
+                self.last_pounce_outcome = Some(PounceOutcome {
+                    at: now,
+                    hit,
+                    paw,
+                    impact: p.impact.clamp(POUNCE_MIN_IMPACT, POUNCE_MAX_IMPACT),
+                    targeted: p.target.is_some(),
+                });
+            }
             p.x = land_win.x as f32;
             p.y = land_win.y as f32;
             p.vx = 0.0;
             p.vy = 0.0;
             p.phase = PouncePhase::Landing;
             self.runner.active.payload = ActionPayload::Pounce(p);
-            self.complete_pounce(now, pounce_hit_cursor(ctx, land_win, s));
+            self.complete_pounce(now, hit);
             return (
                 TickOutput {
                     move_to: (land_win != Point::new(ctx.window.x, ctx.window.y))
@@ -196,13 +245,23 @@ impl BehaviorState {
                             &ctx.work,
                             &ctx.window,
                         );
+                        let (hit, paw) =
+                            pounce_hit_target(ctx, land_win, self.facing_left, p.target, s);
                         p.x = land_win.x as f32;
                         p.y = land_win.y as f32;
                         p.vx = 0.0;
                         p.vy = 0.0;
                         p.impact = impact;
+                        p.hit = Some(hit);
                         p.phase = PouncePhase::Landing;
                         p.phase_ms = 0;
+                        self.last_pounce_outcome = Some(PounceOutcome {
+                            at: now,
+                            hit,
+                            paw,
+                            impact,
+                            targeted: p.target.is_some(),
+                        });
                         out = TickOutput {
                             move_to: Some(land_win),
                             landed: Some(LandingEvent {
@@ -227,7 +286,14 @@ impl BehaviorState {
                 p.phase_ms = p.phase_ms.saturating_add(dt_clamped);
                 if p.phase_ms >= POUNCE_LANDING_MS {
                     let land_win = Point::new(p.x.round() as i32, p.y.round() as i32);
-                    self.complete_pounce(now, pounce_hit_cursor(ctx, land_win, s));
+                    let hit = if p.target.is_some() {
+                        p.hit.unwrap_or_else(|| {
+                            pounce_hit_target(ctx, land_win, self.facing_left, p.target, s).0
+                        })
+                    } else {
+                        pounce_hit_cursor(ctx, land_win, s)
+                    };
+                    self.complete_pounce(now, hit);
                     self.runner.active.payload = ActionPayload::Pounce(p);
                     return (out, StepOutcome::Done);
                 }

@@ -42,6 +42,7 @@ fn every_control_cmd_arm_round_trips_through_parse() {
         ("sim-call", r#"{"cmd":"sim-call","skip":true}"#),
         ("sim-micro", r#"{"cmd":"sim-micro","id":"ear_twitch"}"#),
         ("pomodoro", r#"{"cmd":"pomodoro","action":"status"}"#),
+        ("sim-laser", r#"{"cmd":"sim-laser","action":"status"}"#),
     ];
 
     let src = include_str!("../parse.rs");

@@ -153,6 +153,8 @@ pub enum Event {
     BubbleAck,
     /// 番茄钟控制命令（开始、暂停、恢复、跳过、停止）。
     Pomodoro(crate::pomodoro::PomodoroCommand),
+    /// 开关激光红点逗猫模式（`true` 开启，`false` 优雅退出）。
+    LaserMode(bool),
 }
 
 /// 可在同屏同伴猫之间传染的轻动作标记。

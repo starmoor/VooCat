@@ -65,6 +65,7 @@ impl World {
             sound_gate: SoundGate::new(),
             debug: DebugOverrides::default(),
             pomodoro: crate::pomodoro::Pomodoro::new(),
+            laser: laser::LaserState::new(),
         };
         world.pos = world.clamped(pos);
         world.prev_pos = world.pos;
