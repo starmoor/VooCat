@@ -343,3 +343,101 @@ fn water_bowl_overlay_maps_phases_clamps_coords_and_guards_hidden() {
     world.set_do_not_disturb(true);
     assert!(water_bowl_overlay_from_world(&world).is_none());
 }
+
+#[test]
+fn scene_style_wires_bubble_skin_and_moonlight_tint_without_background_pollution() {
+    use whisker_render::bubble::{BubbleKind, BubbleSkin, SpeechBubble};
+
+    let mut settings = crate::settings::AppSettings::default();
+    let def_style = scene_style_from_settings(&settings);
+    assert_eq!(def_style.bubble_skin, BubbleSkin::Default);
+    assert_eq!(def_style.moonlight_strength, 0.0);
+
+    settings.bubble_skin = "warm-note".into();
+    let warm_style = scene_style_from_settings(&settings);
+    assert_eq!(warm_style.bubble_skin, BubbleSkin::WarmNote);
+    assert_eq!(warm_style.moonlight_strength, 0.0);
+
+    settings.bubble_skin = "starlight".into();
+    settings.moonlight_tint = true;
+    let star_style = scene_style_from_settings(&settings);
+    assert_eq!(star_style.bubble_skin, BubbleSkin::Starlight);
+    assert!((star_style.moonlight_strength - MOONLIGHT_TINT_STRENGTH).abs() < 1e-6);
+
+    let rig = RigPose::from_pose(&Pose::default());
+    let look = Look::orange();
+    let font = whisker_render::text::Font::load_system().ok();
+    let speech = font
+        .as_ref()
+        .map(|_| SpeechBubble::new("晚安喵", BubbleKind::Passive));
+
+    // 默认皮肤 + 关闭月光柔化：与原 render_rig_with_extended_overlays 严格 0-diff
+    let base = scene::render_rig_with_extended_overlays(
+        &rig,
+        &look,
+        speech,
+        None,
+        font.as_ref(),
+        1.0,
+        &[],
+        scene::ShadowStyle::Dark,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+    )
+    .unwrap();
+    let styled_default = scene::render_rig_with_style(
+        &rig,
+        &look,
+        speech,
+        None,
+        font.as_ref(),
+        1.0,
+        &[],
+        scene::ShadowStyle::Dark,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        def_style,
+    )
+    .unwrap();
+    assert_eq!(base.frame.rgba, styled_default.frame.rgba);
+
+    // 开启月光柔化 + 星夜微光气泡：仅有效前景像素变化，透明背景像素保持 0
+    let moonlight = scene::render_rig_with_style(
+        &rig,
+        &look,
+        speech,
+        None,
+        font.as_ref(),
+        1.0,
+        &[],
+        scene::ShadowStyle::Dark,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        star_style,
+    )
+    .unwrap();
+    assert_ne!(base.frame.rgba, moonlight.frame.rgba);
+    for (a, b) in base
+        .frame
+        .rgba
+        .chunks_exact(4)
+        .zip(moonlight.frame.rgba.chunks_exact(4))
+    {
+        if a[3] == 0 {
+            assert_eq!(b, [0, 0, 0, 0], "透明背景像素不得被污染");
+        }
+        assert!(b[0] <= b[3] && b[1] <= b[3] && b[2] <= b[3]);
+    }
+}

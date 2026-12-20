@@ -9,7 +9,7 @@ use whisker_core::{
 };
 
 use crate::{
-    bubble::{self, BubbleHit, BubbleKind, BubbleRect, BubbleStyle, SpeechBubble},
+    bubble::{self, BubbleHit, BubbleKind, BubbleRect, BubbleSkin, BubbleStyle, SpeechBubble},
     canvas::Canvas,
     text::Font,
 };
@@ -26,7 +26,7 @@ pub(super) struct PlacedBubble {
     pub actions: Vec<BubbleHit>,
 }
 
-/// 按当前骨骼与开箱状态排版并将发言气泡贴上画布。
+/// 按当前骨骼、开箱状态与气泡微边框皮肤排版并将发言气泡贴上画布。
 pub(super) fn place_bubble(
     cv: &mut Canvas,
     rig: &RigPose,
@@ -34,6 +34,7 @@ pub(super) fn place_bubble(
     onboard: Option<&OnboardVisual>,
     font: Option<&Font>,
     scale: f32,
+    skin: BubbleSkin,
 ) -> io::Result<PlacedBubble> {
     // 第三幕鱼形铭牌占着气泡区，只有出错提示或确认话术才叠加气泡，避免把铭牌盖住。
     let suppress_hint = onboard
@@ -43,7 +44,7 @@ pub(super) fn place_bubble(
     if !suppress_hint
         && let Some((msg, font)) = speech.filter(|s| !s.text.trim().is_empty()).zip(font)
     {
-        let bubble = fit_bubble(msg, font, scale)?;
+        let bubble = fit_bubble(msg, font, scale, skin)?;
         let head_x = rig.head_in_canvas().0;
         let max_x = (SCENE_SIZE.0 - bubble.width - BUBBLE_MARGIN).max(BUBBLE_MARGIN);
         let x = (head_x - bubble.width / 2.0).clamp(BUBBLE_MARGIN, max_x);
@@ -84,14 +85,21 @@ struct FittedBubble {
 }
 
 /// 先按正常字号排，气泡高过预留空间就缩一号再排。
-fn fit_bubble(msg: SpeechBubble<'_>, font: &Font, scale: f32) -> io::Result<FittedBubble> {
+fn fit_bubble(
+    msg: SpeechBubble<'_>,
+    font: &Font,
+    scale: f32,
+    skin: BubbleSkin,
+) -> io::Result<FittedBubble> {
     // 文字区宽度要扣掉窗口两侧留白和气泡自己的内边距，气泡整体才塞得进窗口。
     let style = BubbleStyle::default();
     let max_width = SCENE_SIZE.0 - BUBBLE_MARGIN * 2.0 - style.padding * 2.0;
     let budget = CAT_TOP - BUBBLE_GAP - BUBBLE_MARGIN;
     let size = bubble::fit_font_size(msg.text, font, max_width, budget, &style, msg.kind);
     let max_h = (msg.kind == BubbleKind::AckRequired).then_some(SCENE_SIZE.1);
-    let b = bubble::render_speech_bounded(msg, font, size, max_width, scale, &style, max_h)?;
+    let b = bubble::render_speech_bounded_with_skin(
+        msg, font, size, max_width, scale, &style, max_h, skin,
+    )?;
     let size_px = tiny_skia::IntSize::from_wh(b.frame.width, b.frame.height)
         .ok_or_else(|| io::Error::other("气泡尺寸非法"))?;
     let pixmap = tiny_skia::Pixmap::from_vec(b.frame.rgba, size_px)

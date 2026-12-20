@@ -23,6 +23,23 @@ use whisker_render::{
 
 use super::super::*;
 
+/// 运行时开启「深夜月光柔化」时的默认色调强度（与预览基线一致）。
+pub(super) const MOONLIGHT_TINT_STRENGTH: f32 = 0.55;
+
+/// 纯只读辅助：从持久化设置映射整窗气泡皮肤与深夜月光柔化参数（默认关闭保持 0-diff）。
+pub(super) fn scene_style_from_settings(
+    settings: &crate::settings::AppSettings,
+) -> scene::SceneStyle {
+    scene::SceneStyle {
+        bubble_skin: settings.bubble_skin_kind(),
+        moonlight_strength: if settings.moonlight_tint {
+            MOONLIGHT_TINT_STRENGTH
+        } else {
+            0.0
+        },
+    }
+}
+
 /// 纯只读辅助：基于基础 `Look` 按配置字符串附加小配饰，非法值安全回落为 `AccessoryKind::None`。
 pub(in crate::runtime) fn look_with_accessory(base: &Look, accessory: &str) -> Look {
     let kind = AccessoryKind::parse_str(accessory).unwrap_or(AccessoryKind::None);
