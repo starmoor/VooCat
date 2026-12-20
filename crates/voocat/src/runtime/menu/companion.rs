@@ -89,6 +89,11 @@ pub(super) fn append_companion_items(
         "一起喝水打卡".to_string(),
         Some(ContextAction::DrinkTogether),
     ));
+    let mood_label = match state.today_mood {
+        Some(mood) => format!("今日心情：{} {}", mood.symbol(), mood.label()),
+        None => "今日心情打卡".to_string(),
+    };
+    items.push((mood_label, Some(ContextAction::CycleDailyMood)));
     items.push(("喂小鱼干".to_string(), Some(ContextAction::FeedFish)));
     items.push(("喂猫条".to_string(), Some(ContextAction::FeedTube)));
     items.push(("拍一张贴纸".to_string(), Some(ContextAction::ExportSticker)));
@@ -279,6 +284,7 @@ impl App {
                     self.say_menu_note("干杯！一起喝口水歇歇吧喵".to_string(), now, 3000);
                 }
             }
+            ContextAction::CycleDailyMood => self.cycle_daily_mood(now),
             ContextAction::FeedFish => self.trigger_feed_treat(TreatKind::Fish, now)?,
             ContextAction::FeedTube => self.trigger_feed_treat(TreatKind::Tube, now)?,
             ContextAction::ExportSticker => match self.export_transparent_sticker(now) {
@@ -320,6 +326,44 @@ impl App {
         self.say_menu_note(msg, now, 5200);
     }
 
+    /// 读取今日已打卡的心情，供右键菜单标题动态展示。
+    pub(in crate::runtime) fn today_daily_mood(
+        &mut self,
+        now: MonoMs,
+    ) -> Option<crate::usage_summary::DailyMood> {
+        let offset = self.local_offset(now);
+        let (today, _) = local_parts(self.clock.unix(), offset);
+        crate::usage_summary::mood::load(&self.dirs).get(today)
+    }
+
+    /// 循环切换今日心情并原子落盘；未处于隐私遮挡/密码框/全屏/开箱/退场时说出暖心气泡，否则静默落盘。
+    fn cycle_daily_mood(&mut self, now: MonoMs) {
+        use crate::usage_summary::{DailyMood, mood};
+        let offset = self.local_offset(now);
+        let (today, _) = local_parts(self.clock.unix(), offset);
+        let next = mood::load(&self.dirs)
+            .get(today)
+            .map_or(DailyMood::Energized, DailyMood::next);
+        if let Err(e) = mood::record(&self.dirs, today, next) {
+            self.logger
+                .warn("mood", &format!("保存今日心情打卡失败：{e}"));
+            return;
+        }
+        self.logger.info(
+            "mood",
+            &format!("今日心情已打卡：{} {}", next.symbol(), next.label()),
+        );
+        if self.world.is_onboarding()
+            || self.world.is_departing()
+            || self.world.perception().has_fullscreen()
+            || self.world.perception().password_focus
+            || self.world.cover_phase() != CoverPhase::Off
+        {
+            return;
+        }
+        self.world.say(next.cat_reply().to_string(), now, 3400);
+    }
+
     /// 汇总最近 7 天脱敏焦点记录与运行期互动里程碑，通过隐私门控气泡展示陪伴周报。
     fn show_weekly_recap(&mut self, now: MonoMs) {
         let offset = self.local_offset(now);
@@ -346,8 +390,10 @@ impl App {
         }
         let milestones = self.world.milestone_snapshot();
         let pedometer = self.world.pedometer_snapshot();
-        let recap: crate::usage_summary::WeeklyRecap =
-            crate::usage_summary::summarize_week("近7天".to_string(), &spans, milestones, offset);
+        let mood_bar = crate::usage_summary::mood::load(&self.dirs).recent_7_day_mood_bar(today);
+        let recap =
+            crate::usage_summary::summarize_week("近7天".to_string(), &spans, milestones, offset)
+                .with_mood_bar(mood_bar);
         let mut text = crate::usage_summary::format_weekly_recap(&recap);
         if let Some(pedo) = crate::usage_summary::WeeklyRecap::pedometer_highlight(
             pedometer.steps_today,

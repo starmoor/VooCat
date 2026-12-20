@@ -49,6 +49,7 @@ pub(super) enum ContextAction {
     CycleAmbientVolume,
     ToggleAmbientFollowPomodoro,
     DrinkTogether,
+    CycleDailyMood,
     FeedFish,
     FeedTube,
     ExportSticker,
@@ -75,6 +76,7 @@ pub(super) struct CompanionMenuState {
     pub(super) nest_placed: bool,
     pub(super) weather: WeatherKind,
     pub(super) quick_timer_remaining_mins: Option<u16>,
+    pub(super) today_mood: Option<crate::usage_summary::DailyMood>,
 }
 
 impl CompanionMenuState {
@@ -101,6 +103,7 @@ impl CompanionMenuState {
             nest_placed: world.nest_status().placed,
             weather: world.weather_kind(),
             quick_timer_remaining_mins,
+            today_mood: None,
         }
     }
 }
@@ -193,11 +196,9 @@ impl App {
     pub(super) fn open_context_menu(&mut self) -> io::Result<()> {
         let menu_now = self.clock.mono();
         let pomodoro = self.world.pomodoro_status(menu_now);
-        let entries = build_context_menu(
-            &self.settings,
-            &pomodoro,
-            CompanionMenuState::from_world_at(&self.world, menu_now),
-        );
+        let mut state = CompanionMenuState::from_world_at(&self.world, menu_now);
+        state.today_mood = self.today_daily_mood(menu_now);
+        let entries = build_context_menu(&self.settings, &pomodoro, state);
         let labels: Vec<&str> = entries.iter().map(|(text, _)| text.as_str()).collect();
         let opened = std::time::Instant::now();
         let picked = match self.surface.as_mut() {
@@ -251,6 +252,7 @@ impl App {
             | ContextAction::CycleAmbientVolume
             | ContextAction::ToggleAmbientFollowPomodoro
             | ContextAction::DrinkTogether
+            | ContextAction::CycleDailyMood
             | ContextAction::FeedFish
             | ContextAction::FeedTube
             | ContextAction::ExportSticker

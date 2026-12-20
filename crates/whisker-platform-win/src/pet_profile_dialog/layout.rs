@@ -418,6 +418,9 @@ pub(super) unsafe fn populate_controls(
     if !view.focus_week_bar.trim().is_empty() {
         today_lines.push(view.focus_week_bar.as_str());
     }
+    if !view.mood_week_bar.trim().is_empty() {
+        today_lines.push(view.mood_week_bar.as_str());
+    }
     let today_with_pedometer = today_lines.join("\n");
     make(
         "STATIC",
