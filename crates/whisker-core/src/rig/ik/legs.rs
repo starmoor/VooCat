@@ -77,7 +77,9 @@ pub(in crate::rig) fn build_legs(
             let ant = p.hind_antenna;
             let typing = p.prop == crate::pose::Prop::Keyboard;
             let kneading = p.prop == crate::pose::Prop::Blanket;
-            // 前近腿：正常坐姿落胸前；敲键盘时抬到倾斜桌沿键盘键帽上；踩奶时按压爪微陷软垫并张开脚趾；举腿舔毛时稳稳撑在身前稳住重心
+            let holding_tube = p.prop == crate::pose::Prop::TreatTube;
+            // 前近腿：正常坐姿落胸前；敲键盘时抬到倾斜桌沿键盘键帽上；踩奶时按压爪微陷软垫并张开脚趾；
+            // 吃猫条时向前上方抱住猫条前下侧；举腿舔毛时稳稳撑在身前稳住重心
             let front_near = {
                 let lift = p.paw_lift[0];
                 let press = if kneading {
@@ -85,7 +87,11 @@ pub(in crate::rig) fn build_legs(
                 } else {
                     0.0
                 };
-                let rest_hip = squash_pt([119.0 + spine_front * 0.6, 101.0]);
+                let rest_hip = if holding_tube {
+                    squash_pt([111.0 + spine_front * 0.6, 117.0])
+                } else {
+                    squash_pt([119.0 + spine_front * 0.6, 101.0])
+                };
                 let rest_paw = if typing {
                     [121.0 + p.body_dx + lift * 0.45, GROUND - 12.5 - lift]
                 } else if kneading {
@@ -93,20 +99,29 @@ pub(in crate::rig) fn build_legs(
                         120.0 + p.body_dx + lift * 0.35 + press * 1.2,
                         GROUND - 6.8 - lift + press * 2.6,
                     ]
+                } else if holding_tube {
+                    [157.0 + p.body_dx - lift * 0.35, 96.5 + lift * 0.25]
                 } else {
                     [
                         119.0 + p.body_dx + lift * 0.8 + 6.0 * p.limb_stretch,
                         GROUND - 4.5 - lift,
                     ]
                 };
-                let sit_bone = 25.5 * limb_scale;
-                let rest_knee = solve_2bone_ik(rest_hip, rest_paw, sit_bone, sit_bone, -1.0);
+                let sit_bone = if holding_tube {
+                    24.5 * limb_scale
+                } else {
+                    25.5 * limb_scale
+                };
+                let bend = if holding_tube { 1.0 } else { -1.0 };
+                let rest_knee = solve_2bone_ik(rest_hip, rest_paw, sit_bone, sit_bone, bend);
 
                 let ant_hip = squash_pt([112.0, 108.0]);
                 let ant_knee = squash_pt([104.0, 128.0]);
                 let ant_paw = [98.0 + p.body_dx, GROUND - 4.5 - lift];
                 let spread = if kneading {
                     0.20 + 0.62 * press
+                } else if holding_tube {
+                    (0.32 + 0.04 * lift).clamp(0.0, 0.55)
                 } else {
                     p.paw_spread * (1.0 - 0.6 * ant)
                 };
@@ -114,12 +129,13 @@ pub(in crate::rig) fn build_legs(
                     hip: lerp2(rest_hip, ant_hip, ant),
                     knee: lerp2(rest_knee, ant_knee, ant),
                     paw: lerp2(rest_paw, ant_paw, ant),
-                    width: 14.5 - 1.0 * ant,
+                    width: if holding_tube { 12.8 } else { 14.5 - 1.0 * ant },
                     paw_spread: spread,
                     pad_vis: 0.0,
                 }
             };
-            // 前远腿：敲键盘时落在更远一侧键区以契合透视倾角；踩奶时与前近腿交替按压微张；举腿舔毛时向外撑地，形成稳固三脚支撑
+            // 前远腿：敲键盘时落在更远一侧键区以契合透视倾角；踩奶时与前近腿交替按压微张；
+            // 吃猫条时从右侧探出、白爪尖搭在猫条上沿，与前近爪一上一下双爪合抱猫条；举腿舔毛时向外撑地，形成稳固三脚支撑
             let front_far = {
                 let lift = p.paw_lift[1];
                 let press = if kneading {
@@ -127,7 +143,11 @@ pub(in crate::rig) fn build_legs(
                 } else {
                     0.0
                 };
-                let rest_hip = squash_pt([137.0 + spine_front * 0.6, 101.0]);
+                let rest_hip = if holding_tube {
+                    squash_pt([134.0 + spine_front * 0.6, 113.0])
+                } else {
+                    squash_pt([137.0 + spine_front * 0.6, 101.0])
+                };
                 let rest_paw = if typing {
                     [145.0 + p.body_dx + lift * 0.45, GROUND - 16.0 - lift]
                 } else if kneading {
@@ -135,20 +155,29 @@ pub(in crate::rig) fn build_legs(
                         139.0 + p.body_dx + lift * 0.35 + press * 1.2,
                         GROUND - 8.2 - lift + press * 2.6,
                     ]
+                } else if holding_tube {
+                    [181.0 + p.body_dx - lift * 0.35, 72.0 + lift * 0.25]
                 } else {
                     [
                         137.0 + p.body_dx + lift * 0.8 + 6.0 * p.limb_stretch,
                         GROUND - 4.5 - lift,
                     ]
                 };
-                let sit_bone = 25.5 * limb_scale;
-                let rest_knee = solve_2bone_ik(rest_hip, rest_paw, sit_bone, sit_bone, -1.0);
+                let sit_bone = if holding_tube {
+                    29.5 * limb_scale
+                } else {
+                    25.5 * limb_scale
+                };
+                let bend = if holding_tube { 1.0 } else { -1.0 };
+                let rest_knee = solve_2bone_ik(rest_hip, rest_paw, sit_bone, sit_bone, bend);
 
                 let ant_hip = squash_pt([140.0, 108.0]);
                 let ant_knee = squash_pt([149.0, 127.0]);
                 let ant_paw = [156.0 + p.body_dx, GROUND - 4.5 - lift];
                 let spread = if kneading {
                     0.20 + 0.62 * press
+                } else if holding_tube {
+                    (0.32 + 0.04 * lift).clamp(0.0, 0.55)
                 } else {
                     p.paw_spread * (1.0 - 0.6 * ant)
                 };
@@ -156,7 +185,7 @@ pub(in crate::rig) fn build_legs(
                     hip: lerp2(rest_hip, ant_hip, ant),
                     knee: lerp2(rest_knee, ant_knee, ant),
                     paw: lerp2(rest_paw, ant_paw, ant),
-                    width: 14.5 - 1.0 * ant,
+                    width: if holding_tube { 12.5 } else { 14.5 - 1.0 * ant },
                     paw_spread: spread,
                     pad_vis: 0.0,
                 }

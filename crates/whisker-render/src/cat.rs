@@ -135,17 +135,19 @@ pub fn draw_rig_at(cv: &mut Canvas, rig: &RigPose, look: &Look, origin: (f32, f3
         // 2. 远侧两条腿（前远=1, 后远=3）在躯干后面
         draw_far_legs_rig(cv, &rig, look, body_t)?;
 
-        // 3. 有机脊椎包络躯干 + 近侧腿无缝融合（仅敲键盘/踩奶/捂眼/舔毛时前腿单独叠加在胸前）
+        // 3. 有机脊椎包络躯干 + 近侧腿无缝融合（仅敲键盘/踩奶/吃猫条/捂眼/舔毛时前腿单独分层叠加）
         let torso = torso_envelope_path(&rig)?;
         let paws_over_prop = active_prop.is_some_and(|p| {
             matches!(p.kind, PropKind::DeskKeyboard | PropKind::Blanket) && rig.sit_blend > 0.35
         });
+        let holding_treat_tube =
+            active_prop.is_some_and(|p| p.kind == PropKind::TreatTube) && rig.sit_blend > 0.35;
         let covering = rig.cover_eyes > 0.05;
         let face_grooming = rig.face_groom > 0.05 && !covering;
         let grooming = rig.hind_antenna > 0.12;
-        let front_over_torso = paws_over_prop || covering || face_grooming;
+        let front_over_torso = paws_over_prop || holding_treat_tube || covering || face_grooming;
         let front_near_path = leg_capsule_path(&rig.legs[0])?;
-        let front_far_path = if grooming || paws_over_prop {
+        let front_far_path = if grooming || paws_over_prop || holding_treat_tube {
             Some(leg_capsule_path(&rig.legs[1])?)
         } else {
             None
@@ -199,7 +201,7 @@ pub fn draw_rig_at(cv: &mut Canvas, rig: &RigPose, look: &Look, origin: (f32, f3
             draw_articulated_paw(cv, &rig.legs[3], look, body_t);
         }
 
-        // 6. 前腿与白袜：舔毛时 legs[1] 已融合进躯干只需补白袜；敲键盘时双前爪搭在键盘上；其余姿态前近腿已无缝融进躯干
+        // 6. 前腿与白袜：舔毛时 legs[1] 已融合进躯干只需补白袜；敲键盘/踩奶时双前爪搭在道具上；吃猫条时远爪在猫条后侧扒住，近爪留到前景猫条之后覆盖抱住
         if !covering {
             if grooming {
                 draw_articulated_paw(cv, &rig.legs[1], look, body_t);
@@ -208,8 +210,11 @@ pub fn draw_rig_at(cv: &mut Canvas, rig: &RigPose, look: &Look, origin: (f32, f3
                 cv.outlined(front_far_path, look.fur, look.outline, LINE, body_t);
                 draw_articulated_paw(cv, &rig.legs[1], look, body_t);
                 cv.outlined(&front_near_path, look.fur, look.outline, LINE, body_t);
+            } else if let (true, Some(front_far_path)) = (holding_treat_tube, &front_far_path) {
+                cv.outlined(front_far_path, look.far, look.outline, LINE, body_t);
+                draw_articulated_paw(cv, &rig.legs[1], look, body_t);
             }
-            if !face_grooming {
+            if !face_grooming && !holding_treat_tube {
                 draw_articulated_paw(cv, &rig.legs[0], look, body_t);
             }
         }
@@ -272,8 +277,21 @@ pub fn draw_rig_at(cv: &mut Canvas, rig: &RigPose, look: &Look, origin: (f32, f3
         }
     }
 
-    // 9. 前景舞台道具（位于猫身之前，例如关门门扇与遮盖裁切缝的右门框）
+    // 9. 前景舞台道具（位于猫身之前，例如关门门扇、猫条与遮盖裁切缝的右门框）
     stage_prop::draw_layer(cv, &rig, look, prop_t, PropLayer::InFrontOfCat)?;
+
+    // 9.5 吃猫条时近侧前爪覆在猫条前下侧，与远侧前爪一起形成双爪扒着猫条吃的动作
+    if !hide_cat
+        && rig.cover_eyes <= 0.05
+        && rig.sit_blend > 0.35
+        && active_prop.is_some_and(|p| p.kind == PropKind::TreatTube)
+    {
+        let body_t = cat_base.post_translate(origin.0, origin.1);
+        if let Some(front_near_path) = leg_capsule_path(&rig.legs[0]) {
+            cv.outlined(&front_near_path, look.fur, look.outline, LINE, body_t);
+            draw_articulated_paw(cv, &rig.legs[0], look, body_t);
+        }
+    }
     Some(())
 }
 

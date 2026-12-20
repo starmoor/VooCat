@@ -179,7 +179,8 @@ pub fn sample_interactive_prop(kind: PropKind, t_sec: f32) -> (Pose, f32) {
             pose.mouth_open = 0.20 * lick;
             pose.tongue_out = 0.88 * lick;
             pose.lick_phase = lick_wave * 1.1;
-            pose.paw_lift = [6.0 * lick, 2.0];
+            pose.paw_lift = [3.5 * lick, 3.5 * lick];
+            pose.paw_spread = 0.35;
             pose.tail_lift = 18.0;
             pose.tail_wag = (t * 1.8 * TAU).sin() * 16.0;
             (pose.sanitized(), cyc)
