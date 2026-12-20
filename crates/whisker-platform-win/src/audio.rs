@@ -5,7 +5,7 @@
 use std::{
     collections::HashMap,
     sync::{OnceLock, mpsc},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use whisker_core::sound::SoundCue;
@@ -24,8 +24,9 @@ const MAX_CONCURRENT: usize = 4;
 const QUEUE_CAPACITY: usize = 16;
 /// 有在播缓冲时轮询 `WHDR_DONE` 的间隔。
 const POLL_INTERVAL: Duration = Duration::from_millis(20);
-/// 全部播放完成后保持音频设备打开的闲置时间，超时后自动关闭释放设备。
-const IDLE_CLOSE_AFTER: Duration = Duration::from_secs(5);
+/// 全部播放完成后保持音频设备打开的闲置时间：
+/// 避免刚播完就 `waveOutReset/Close` 截断 RDP 远程音频尾部缓冲，也减少频繁重开音频通道的唤醒延迟。
+const IDLE_CLOSE_AFTER: Duration = Duration::from_secs(15);
 
 struct PlayReq {
     cue: SoundCue,
@@ -161,12 +162,15 @@ impl WaveDevice {
 
     fn close(self, in_flight: &mut Vec<InFlightWave>) {
         let hdr_size = std::mem::size_of::<WAVEHDR>() as u32;
-        // SAFETY: 先 `waveOutReset` 强制标记全部挂起缓冲为 `WHDR_DONE`，再逐个 unprepare 与 close。
+        // SAFETY: 仅在仍有未完成缓冲时才调用 `waveOutReset`，正常空闲关闭直接 `waveOutClose`
+        // 以避免冲掉远程音频（RDP）尚未播完的尾部缓冲。
         unsafe {
-            let _ = waveOutReset(self.handle);
-            for wave in in_flight.drain(..) {
-                let mut hdr = wave.header;
-                let _ = waveOutUnprepareHeader(self.handle, &mut *hdr, hdr_size);
+            if !in_flight.is_empty() {
+                let _ = waveOutReset(self.handle);
+                for wave in in_flight.drain(..) {
+                    let mut hdr = wave.header;
+                    let _ = waveOutUnprepareHeader(self.handle, &mut *hdr, hdr_size);
+                }
             }
             let _ = waveOutClose(self.handle);
         }
@@ -177,13 +181,17 @@ fn audio_loop(rx: mpsc::Receiver<PlayReq>) {
     let mut cache: HashMap<SoundCue, Vec<i16>> = HashMap::new();
     let mut device: Option<WaveDevice> = None;
     let mut in_flight: Vec<InFlightWave> = Vec::with_capacity(MAX_CONCURRENT);
+    let mut idle_since: Option<Instant> = None;
     let mut open_warned = false;
 
     loop {
         let wait = if !in_flight.is_empty() {
             POLL_INTERVAL
         } else if device.is_some() {
-            IDLE_CLOSE_AFTER
+            idle_since
+                .map(|since| IDLE_CLOSE_AFTER.saturating_sub(since.elapsed()))
+                .unwrap_or(IDLE_CLOSE_AFTER)
+                .max(Duration::from_millis(50))
         } else {
             Duration::from_secs(60)
         };
@@ -220,25 +228,55 @@ fn audio_loop(rx: mpsc::Receiver<PlayReq>) {
                         }
                     }
                 }
-                if let Some(dev) = device.as_ref() {
-                    match dev.write(scaled) {
-                        Ok(wave) => in_flight.push(wave),
-                        Err(_) => {
-                            if let Some(broken) = device.take() {
-                                broken.close(&mut in_flight);
+                let write_res = device.as_ref().map(|dev| dev.write(scaled.clone()));
+                match write_res {
+                    Some(Ok(wave)) => {
+                        idle_since = None;
+                        in_flight.push(wave);
+                    }
+                    Some(Err(code)) => {
+                        // 设备可能因 RDP 断连重连或声卡切换失效：关闭旧句柄并立刻重开自愈一次。
+                        if let Some(broken) = device.take() {
+                            broken.close(&mut in_flight);
+                        }
+                        idle_since = None;
+                        match WaveDevice::open()
+                            .and_then(|dev| dev.write(scaled).map(|wave| (dev, wave)))
+                        {
+                            Ok((dev, wave)) => {
+                                open_warned = false;
+                                device = Some(dev);
+                                in_flight.push(wave);
+                            }
+                            Err(retry_code) => {
+                                eprintln!(
+                                    "[voocat-audio] 写入音频缓冲失败（code={code}，重开重试 code={retry_code}）"
+                                );
                             }
                         }
                     }
+                    None => {}
                 }
             }
             Err(mpsc::RecvTimeoutError::Timeout) => {
                 if let Some(dev) = device.as_ref() {
                     dev.reap_done(&mut in_flight);
                 }
-                if in_flight.is_empty()
-                    && let Some(dev) = device.take()
-                {
-                    dev.close(&mut in_flight);
+                if in_flight.is_empty() && device.is_some() {
+                    match idle_since {
+                        None => {
+                            // 刚播完最后一帧：开始真正计满 IDLE_CLOSE_AFTER 再关设备，
+                            // 绝不在 WHDR_DONE 同一拍立刻 reset/close。
+                            idle_since = Some(Instant::now());
+                        }
+                        Some(since) if since.elapsed() >= IDLE_CLOSE_AFTER => {
+                            if let Some(dev) = device.take() {
+                                dev.close(&mut in_flight);
+                            }
+                            idle_since = None;
+                        }
+                        Some(_) => {}
+                    }
                 }
             }
             Err(mpsc::RecvTimeoutError::Disconnected) => break,
