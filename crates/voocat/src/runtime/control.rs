@@ -217,6 +217,8 @@ pub(super) enum Control {
     SimMilestone {
         tier: Option<whisker_core::world::MilestoneEggTier>,
     },
+    /// 只读查询「心情 × 性格」互动画像快照与原地演出位移锁状态。
+    SimEngagement,
 }
 
 pub(super) fn error(message: &str) -> Value {

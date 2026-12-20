@@ -237,3 +237,40 @@ fn sim_milestone_parses_queries_and_previews_all_tiers() {
         .unwrap_err();
     assert!(err.contains("--tier"), "{err}");
 }
+
+#[test]
+fn sim_engagement_parses_and_returns_snapshot_and_stationary_lock() {
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-engagement"}"#),
+        Ok(Control::SimEngagement)
+    ));
+
+    // CLI 非法选项在分发层即报错，确认命令已注册到 CLI
+    let err = crate::cli::dispatch(&["sim-engagement".into(), "--unknown".into()]).unwrap_err();
+    assert!(err.contains("unknown") || err.contains("选项"), "{err}");
+
+    let (mut app, _rx) = app(monitors(), Point::new(0, 0), None);
+    let idle = handle(&mut app, Control::SimEngagement);
+    assert_eq!(idle["ok"], true, "{idle}");
+    assert_eq!(idle["has_stationary_activity_lock"], false);
+    assert_eq!(idle["engagement"]["stationary_lock"], false);
+    assert_eq!(idle["engagement"]["hand_play_reaction"], "none");
+    for key in [
+        "engagement_willingness",
+        "playfulness",
+        "mood_score",
+        "lively_norm",
+        "curious_norm",
+        "affectionate_norm",
+    ] {
+        let v = idle["engagement"][key].as_f64().expect("应为数值");
+        assert!((0.0..=1.0).contains(&v), "{key} 越界: {v}");
+    }
+
+    // 开启呼吸引导后原地演出位移锁同步变为 true
+    let _ = handle(&mut app, Control::SimBreathe { enable: Some(true) });
+    let locked = handle(&mut app, Control::SimEngagement);
+    assert_eq!(locked["ok"], true, "{locked}");
+    assert_eq!(locked["has_stationary_activity_lock"], true);
+    assert_eq!(locked["engagement"]["stationary_lock"], true);
+}

@@ -41,6 +41,7 @@ voocat - 会感知、有记忆、可扩展的桌面宠物
   sim-breathe         测试用：开关或切换桌面专注呼吸引导（4-4-4-4），[--on|--off] [--id 实例]
   sim-plant           测试用：控制桌面小花盆（摆出/收起/浇水），[--on|--off|--water] [--id 实例]
   sim-milestone       测试用：查询或预览专注里程碑彩蛋，[--tier focus|hydration|todo|pedometer|plant] [--id 实例]
+  sim-engagement      测试用：只读查询心情×性格互动画像快照与原地演出位移锁，[--id 实例]
   sim-windows         测试用：注入可见窗口列表（Z 序从前到后）或清除，--windows JSON数组 | --file <路径|-> | --clear [--id 实例]
   sim-jump            测试用：无视 1200ms 稳定门控发起多跳连续跳跃（默认最多 4 跳，调试面板可调至 6 跳），[--target 窗口ID，0表地面] [--id 实例]
   sim-onboard         测试用：启动或跳转开箱幕次，[--act package|flee|calm|nameplate|call|settle] [--replay]
