@@ -1,6 +1,6 @@
 //! 应用设置持久化与设置面板变更应用：`<数据根>/config/settings.toml`。
 //! 管理音量、静音、漫步频率与窗顶地形开关，并在保存设置面板时统一协调大模型配置、提醒表、开机自启与实例动作。
-//! 子模块导航：面板快照与提醒补丁 `settings/view.rs`、配置补丁应用 `settings/patch.rs`、多实例管理 `settings/instances.rs`、Mod 列表与操作 `settings/mods.rs`、下班与午休作息守护 `settings/off_work.rs`、Token 用量映射 `settings/token_usage.rs`、外观偏好 `settings/appearance.rs`。
+//! 子模块导航：面板快照与提醒补丁 `settings/view.rs`、配置补丁应用 `settings/patch.rs`、多实例管理 `settings/instances.rs`、Mod 列表与操作 `settings/mods.rs`、下班与午休作息守护 `settings/off_work.rs`、Token 用量映射 `settings/token_usage.rs`、外观偏好 `settings/appearance.rs`、伴随白噪音与小配饰 `settings/media.rs`。
 
 use std::io;
 
@@ -14,6 +14,7 @@ pub use whisker_platform::settings::ShadowStyleSetting;
 
 pub mod appearance;
 mod instances;
+mod media;
 pub mod mods;
 pub mod off_work;
 mod patch;
@@ -23,6 +24,11 @@ mod view;
 pub use appearance::{
     DEFAULT_BUBBLE_SKIN, DEFAULT_MOONLIGHT_TINT, bubble_skin_menu_label, next_bubble_skin,
     parse_bubble_skin_setting,
+};
+pub use media::{
+    AmbientSoundSetting, DEFAULT_ACCESSORY, DEFAULT_AMBIENT_VOLUME, accessory_menu_label,
+    ambient_volume_preset_label, clamp_ambient_volume, next_accessory, next_ambient_volume_preset,
+    parse_accessory,
 };
 pub use off_work::{OffWorkGate, OffWorkGuard, normalize_hhmm};
 
@@ -85,100 +91,6 @@ mod shadow_style_serde {
     }
 }
 
-/// 伴随白噪音持久化配置模式：`off | purr | rain | sunbeam | auto`。
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub enum AmbientSoundSetting {
-    #[default]
-    Off,
-    Purr,
-    Rain,
-    Sunbeam,
-    Auto,
-}
-
-impl AmbientSoundSetting {
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Off => "off",
-            Self::Purr => "purr",
-            Self::Rain => "rain",
-            Self::Sunbeam => "sunbeam",
-            Self::Auto => "auto",
-        }
-    }
-
-    pub fn parse(raw: &str) -> Option<Self> {
-        match raw.trim() {
-            "off" => Some(Self::Off),
-            "purr" => Some(Self::Purr),
-            "rain" => Some(Self::Rain),
-            "sunbeam" => Some(Self::Sunbeam),
-            "auto" => Some(Self::Auto),
-            _ => None,
-        }
-    }
-
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Off => "关",
-            Self::Purr => "呼噜",
-            Self::Rain => "细雨",
-            Self::Sunbeam => "暖阳",
-            Self::Auto => "随天气",
-        }
-    }
-
-    pub const fn next(self) -> Self {
-        match self {
-            Self::Off => Self::Purr,
-            Self::Purr => Self::Rain,
-            Self::Rain => Self::Sunbeam,
-            Self::Sunbeam => Self::Auto,
-            Self::Auto => Self::Off,
-        }
-    }
-
-    /// 按当前桌面微天气解析实际应合成的伴随环境音类型。
-    pub const fn resolve_kind(
-        self,
-        weather: whisker_core::event::WeatherKind,
-    ) -> whisker_platform::sound::AmbientSoundKind {
-        use whisker_core::event::WeatherKind;
-        use whisker_platform::sound::AmbientSoundKind;
-        match self {
-            Self::Off => AmbientSoundKind::Off,
-            Self::Purr => AmbientSoundKind::Purr,
-            Self::Rain => AmbientSoundKind::Rain,
-            Self::Sunbeam => AmbientSoundKind::Sunbeam,
-            Self::Auto => match weather {
-                WeatherKind::Clear => AmbientSoundKind::Off,
-                WeatherKind::Sunbeam => AmbientSoundKind::Sunbeam,
-                WeatherKind::Rain => AmbientSoundKind::Rain,
-                WeatherKind::Snow | WeatherKind::Leaves => AmbientSoundKind::Purr,
-            },
-        }
-    }
-}
-
-mod ambient_sound_serde {
-    use serde::{Deserialize, Deserializer, Serializer, de::Error as _};
-
-    use super::AmbientSoundSetting;
-
-    pub fn serialize<S: Serializer>(v: &AmbientSoundSetting, s: S) -> Result<S::Ok, S::Error> {
-        s.serialize_str(v.as_str())
-    }
-
-    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<AmbientSoundSetting, D::Error> {
-        let raw = String::deserialize(d)?;
-        AmbientSoundSetting::parse(&raw).ok_or_else(|| {
-            D::Error::custom(format!(
-                "ambient_sound 只认 off|purr|rain|sunbeam|auto：{raw}"
-            ))
-        })
-    }
-}
-
 /// 将设置层的 `ShadowStyleSetting` 映射到渲染层的 `ShadowStyle`。
 pub const fn shadow_style_to_render(
     style: ShadowStyleSetting,
@@ -196,87 +108,6 @@ pub const DEFAULT_POMODORO_BREAK_MINS: u16 = 5;
 pub const DEFAULT_PERSONALITY_CLINGINESS: u8 = 50;
 pub const DEFAULT_PERSONALITY_TSUNDERE: u8 = 30;
 pub const DEFAULT_PERSONALITY_CHATTINESS: u8 = 50;
-/// 伴随白噪音音量默认百分比与安全范围（10..=100）。
-pub const DEFAULT_AMBIENT_VOLUME: u8 = 60;
-pub const MIN_AMBIENT_VOLUME: u8 = 10;
-pub const MAX_AMBIENT_VOLUME: u8 = 100;
-/// 默认小配饰配置值（无配饰）。
-pub const DEFAULT_ACCESSORY: &str = "none";
-
-const fn default_ambient_volume() -> u8 {
-    DEFAULT_AMBIENT_VOLUME
-}
-
-fn default_accessory() -> String {
-    DEFAULT_ACCESSORY.to_string()
-}
-
-/// 严格解析持久化配饰键名：`none | bowtie | scarf | straw-hat | star-clip`。
-pub fn parse_accessory(raw: &str) -> Option<whisker_render::AccessoryKind> {
-    match raw.trim() {
-        "none" => Some(whisker_render::AccessoryKind::None),
-        "bowtie" => Some(whisker_render::AccessoryKind::Bowtie),
-        "scarf" => Some(whisker_render::AccessoryKind::Scarf),
-        "straw-hat" => Some(whisker_render::AccessoryKind::StrawHat),
-        "star-clip" => Some(whisker_render::AccessoryKind::StarClip),
-        _ => None,
-    }
-}
-
-/// 按 `无 → 酒红领结 → 暖冬围巾 → 夏日草帽 → 星光发夹 → 无` 顺序循环切换配饰。
-pub const fn next_accessory(cur: whisker_render::AccessoryKind) -> whisker_render::AccessoryKind {
-    use whisker_render::AccessoryKind;
-    match cur {
-        AccessoryKind::None => AccessoryKind::Bowtie,
-        AccessoryKind::Bowtie => AccessoryKind::Scarf,
-        AccessoryKind::Scarf => AccessoryKind::StrawHat,
-        AccessoryKind::StrawHat => AccessoryKind::StarClip,
-        AccessoryKind::StarClip => AccessoryKind::None,
-    }
-}
-
-/// 将配饰枚举映射为右键菜单项短文案。
-pub const fn accessory_menu_label(kind: whisker_render::AccessoryKind) -> &'static str {
-    match kind {
-        whisker_render::AccessoryKind::None => "无",
-        other => other.label_zh(),
-    }
-}
-
-/// 将伴随白噪音音量安全钳制到 `10..=100`。
-pub const fn clamp_ambient_volume(vol: u8) -> u8 {
-    if vol < MIN_AMBIENT_VOLUME {
-        MIN_AMBIENT_VOLUME
-    } else if vol > MAX_AMBIENT_VOLUME {
-        MAX_AMBIENT_VOLUME
-    } else {
-        vol
-    }
-}
-
-/// 将伴随白噪音音量映射为右键菜单轻档位标签（低 / 中 / 高）。
-pub const fn ambient_volume_preset_label(vol: u8) -> &'static str {
-    let v = clamp_ambient_volume(vol);
-    if v <= 45 {
-        "低"
-    } else if v <= 72 {
-        "中"
-    } else {
-        "高"
-    }
-}
-
-/// 按 `35% -> 60% -> 85% -> 35%` 顺序循环切换伴随白噪音音量档位。
-pub const fn next_ambient_volume_preset(vol: u8) -> u8 {
-    let v = clamp_ambient_volume(vol);
-    if v <= 45 {
-        60
-    } else if v <= 72 {
-        85
-    } else {
-        35
-    }
-}
 
 const fn default_pomodoro_focus_mins() -> u16 {
     DEFAULT_POMODORO_FOCUS_MINS
@@ -351,10 +182,10 @@ pub struct AppSettings {
     #[serde(default = "default_personality_chattiness")]
     pub personality_chattiness: u8,
     /// 伴随白噪音模式：off | purr | rain | sunbeam | auto（默认 off）。
-    #[serde(default, with = "ambient_sound_serde")]
+    #[serde(default, with = "media::ambient_sound_serde")]
     pub ambient_sound: AmbientSoundSetting,
     /// 伴随白噪音相对音量百分比（10..=100，默认 60）。
-    #[serde(default = "default_ambient_volume")]
+    #[serde(default = "media::default_ambient_volume")]
     pub ambient_volume: u8,
     /// 是否在番茄钟专注期自动开启伴随白噪音、休息或结束时自动停播（默认 false）。
     #[serde(default)]
@@ -363,7 +194,7 @@ pub struct AppSettings {
     #[serde(default)]
     pub off_work_hhmm: Option<String>,
     /// 小配饰：none | bowtie | scarf | straw-hat | star-clip（默认 none）。
-    #[serde(default = "default_accessory")]
+    #[serde(default = "media::default_accessory")]
     pub accessory: String,
     /// 气泡微边框皮肤：default | warm-note | starlight（默认 default）。
     #[serde(default = "appearance::default_bubble_skin")]
@@ -429,6 +260,46 @@ pub fn path(dirs: &AppDirs) -> std::path::PathBuf {
     dirs.config_dir().join("settings.toml")
 }
 
+/// 统一钳制与校验设置字段（读盘与落盘共用）。
+fn normalize_settings(
+    settings: &mut AppSettings,
+    err_kind: io::ErrorKind,
+    prefix: &str,
+) -> io::Result<()> {
+    settings.pomodoro_focus_mins = clamp_pomodoro_minutes(settings.pomodoro_focus_mins);
+    settings.pomodoro_break_mins = clamp_pomodoro_minutes(settings.pomodoro_break_mins);
+    settings.personality_clinginess = clamp_personality_trait(settings.personality_clinginess);
+    settings.personality_tsundere = clamp_personality_trait(settings.personality_tsundere);
+    settings.personality_chattiness = clamp_personality_trait(settings.personality_chattiness);
+    settings.ambient_volume = clamp_ambient_volume(settings.ambient_volume);
+    if let Some(raw) = settings.off_work_hhmm.as_deref() {
+        if raw.trim().is_empty() {
+            settings.off_work_hhmm = None;
+        } else if let Some(norm) = normalize_hhmm(raw) {
+            settings.off_work_hhmm = Some(norm);
+        } else {
+            return Err(io::Error::new(
+                err_kind,
+                format!("{prefix}off_work_hhmm 格式须为 HH:MM（00:00..=23:59）：{raw}"),
+            ));
+        }
+    }
+    if let Some(kind) = parse_accessory(&settings.accessory) {
+        settings.accessory = kind.as_str().to_string();
+    } else {
+        return Err(io::Error::new(
+            err_kind,
+            format!(
+                "{prefix}accessory 只认 none|bowtie|scarf|straw-hat|star-clip：{}",
+                settings.accessory
+            ),
+        ));
+    }
+    settings.bubble_skin =
+        appearance::normalize_bubble_skin_or_err(&settings.bubble_skin, err_kind, prefix)?;
+    Ok(())
+}
+
 /// 读取 `<数据根>/config/settings.toml`，文件不存在返回默认值。
 pub fn load(dirs: &AppDirs) -> io::Result<AppSettings> {
     let path = path(dirs);
@@ -453,44 +324,8 @@ pub fn load(dirs: &AppDirs) -> io::Result<AppSettings> {
             ),
         ));
     }
-    parsed.pomodoro_focus_mins = clamp_pomodoro_minutes(parsed.pomodoro_focus_mins);
-    parsed.pomodoro_break_mins = clamp_pomodoro_minutes(parsed.pomodoro_break_mins);
-    parsed.personality_clinginess = clamp_personality_trait(parsed.personality_clinginess);
-    parsed.personality_tsundere = clamp_personality_trait(parsed.personality_tsundere);
-    parsed.personality_chattiness = clamp_personality_trait(parsed.personality_chattiness);
-    parsed.ambient_volume = clamp_ambient_volume(parsed.ambient_volume);
-    if let Some(raw) = parsed.off_work_hhmm.as_deref() {
-        if raw.trim().is_empty() {
-            parsed.off_work_hhmm = None;
-        } else if let Some(norm) = normalize_hhmm(raw) {
-            parsed.off_work_hhmm = Some(norm);
-        } else {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidData,
-                format!(
-                    "{} 的 off_work_hhmm 格式须为 HH:MM（00:00..=23:59）：{raw}",
-                    display_path(&path)
-                ),
-            ));
-        }
-    }
-    if let Some(kind) = parse_accessory(&parsed.accessory) {
-        parsed.accessory = kind.as_str().to_string();
-    } else {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidData,
-            format!(
-                "{} 的 accessory 只认 none|bowtie|scarf|straw-hat|star-clip：{}",
-                display_path(&path),
-                parsed.accessory
-            ),
-        ));
-    }
-    parsed.bubble_skin = appearance::normalize_bubble_skin_or_err(
-        &parsed.bubble_skin,
-        io::ErrorKind::InvalidData,
-        &format!("{} 的 ", display_path(&path)),
-    )?;
+    let prefix = format!("{} 的 ", display_path(&path));
+    normalize_settings(&mut parsed, io::ErrorKind::InvalidData, &prefix)?;
     Ok(parsed)
 }
 
@@ -545,40 +380,7 @@ pub fn save(dirs: &AppDirs, settings: &AppSettings) -> io::Result<()> {
     std::fs::create_dir_all(dirs.config_dir())?;
     let path = path(dirs);
     let mut normalized = settings.clone();
-    normalized.pomodoro_focus_mins = clamp_pomodoro_minutes(normalized.pomodoro_focus_mins);
-    normalized.pomodoro_break_mins = clamp_pomodoro_minutes(normalized.pomodoro_break_mins);
-    normalized.personality_clinginess = clamp_personality_trait(normalized.personality_clinginess);
-    normalized.personality_tsundere = clamp_personality_trait(normalized.personality_tsundere);
-    normalized.personality_chattiness = clamp_personality_trait(normalized.personality_chattiness);
-    normalized.ambient_volume = clamp_ambient_volume(normalized.ambient_volume);
-    if let Some(raw) = normalized.off_work_hhmm.as_deref() {
-        if raw.trim().is_empty() {
-            normalized.off_work_hhmm = None;
-        } else if let Some(norm) = normalize_hhmm(raw) {
-            normalized.off_work_hhmm = Some(norm);
-        } else {
-            return Err(io::Error::new(
-                io::ErrorKind::InvalidInput,
-                format!("off_work_hhmm 格式须为 HH:MM（00:00..=23:59）：{raw}"),
-            ));
-        }
-    }
-    if let Some(kind) = parse_accessory(&normalized.accessory) {
-        normalized.accessory = kind.as_str().to_string();
-    } else {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            format!(
-                "accessory 只认 none|bowtie|scarf|straw-hat|star-clip：{}",
-                normalized.accessory
-            ),
-        ));
-    }
-    normalized.bubble_skin = appearance::normalize_bubble_skin_or_err(
-        &normalized.bubble_skin,
-        io::ErrorKind::InvalidInput,
-        "",
-    )?;
+    normalize_settings(&mut normalized, io::ErrorKind::InvalidInput, "")?;
     let body = toml::to_string_pretty(&normalized)
         .map_err(|e| io::Error::other(format!("序列化 settings.toml 失败：{e}")))?;
     atomic_write(&path, body.as_bytes())
