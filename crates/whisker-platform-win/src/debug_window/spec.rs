@@ -21,7 +21,10 @@ pub(super) const CB_SETCURSEL_MSG: u32 = 0x014E;
 pub(super) const NUM_DIRECT: usize = 14;
 pub(super) const NUM_OVERRIDE: usize = 13;
 pub(super) const NUM_EDITS: usize = NUM_DIRECT + NUM_OVERRIDE;
-pub(super) const NUM_TRIGGERS: usize = 18;
+/// 地形位移与日常动作（20）+ 道具演出（9）+ 隐藏实验与回顾（8）= 37 项高密度直触按钮。
+pub(super) const NUM_TERRAIN_TRIGGERS: usize = 20;
+pub(super) const NUM_PROP_TRIGGERS: usize = 9;
+pub(super) const NUM_TRIGGERS: usize = 37;
 
 pub(super) const ID_APPLY: i32 = IDOK.0;
 pub(super) const ID_CANCEL: i32 = IDCANCEL.0;
@@ -43,7 +46,7 @@ pub(super) const ID_DIRECT_EDIT_BASE: i32 = 4100;
 pub(super) const ID_OV_CHK_BASE: i32 = 4200;
 pub(super) const ID_OV_EDIT_BASE: i32 = 4300;
 pub(super) const ID_TRIGGER_BASE: i32 = 4400;
-pub(super) const ID_POMO_BASE: i32 = 4450;
+pub(super) const ID_POMO_BASE: i32 = 4460;
 pub(super) const POMO_BTN_Y: i32 = 300;
 pub(super) const POMO_BTN_H: i32 = 25;
 pub(super) const POMO_BTNS: [(&str, i32, i32, i32, DebugAction); 4] = {
@@ -90,12 +93,15 @@ pub(super) const OVERRIDE_LABELS: [&str; NUM_OVERRIDE] = [
 ];
 
 pub(super) const TRIGGERS: [(&str, DebugTrigger); NUM_TRIGGERS] = [
+    // 组 1：地形位移与日常动作（0..20，4 列 × 5 行）
     ("往左走", DebugTrigger::WalkLeft),
     ("往右走", DebugTrigger::WalkRight),
+    ("跳窗", DebugTrigger::JumpWindow),
+    ("最高窗", DebugTrigger::JumpHighest),
     ("跳上", DebugTrigger::JumpUp),
     ("跳下", DebugTrigger::JumpDown),
-    ("连跳最高", DebugTrigger::JumpHighest),
-    ("跳回地面", DebugTrigger::JumpFloor),
+    ("回地面", DebugTrigger::JumpFloor),
+    ("看状态", DebugTrigger::ShowStatus),
     ("探头", DebugTrigger::Peek),
     ("理毛", DebugTrigger::Groom),
     ("打哈欠", DebugTrigger::Yawn),
@@ -107,5 +113,24 @@ pub(super) const TRIGGERS: [(&str, DebugTrigger); NUM_TRIGGERS] = [
     ("睡觉", DebugTrigger::Sleep),
     ("发呆", DebugTrigger::Idle),
     ("清冷却", DebugTrigger::ClearCooldowns),
-    ("刷新地形", DebugTrigger::RefreshTerrain),
+    ("刷地形", DebugTrigger::RefreshTerrain),
+    // 组 2：道具演出（20..29，3 列 × 3 行）
+    ("钻纸箱", DebugTrigger::TogglePeekBox),
+    ("毛线球", DebugTrigger::ToggleYarnBall),
+    ("晒太阳", DebugTrigger::ToggleSunbath),
+    ("猫抓板", DebugTrigger::ToggleScratch),
+    ("踩屏幕", DebugTrigger::TriggerPawprints),
+    ("小猫窝", DebugTrigger::ToggleNest),
+    ("小花盆", DebugTrigger::ToggleDeskPlant),
+    ("浇水", DebugTrigger::WaterDeskPlant),
+    ("道具复位", DebugTrigger::ResetProps),
+    // 组 3：隐藏实验与回顾（29..37，4 列 × 2 行）
+    ("喝水打卡", DebugTrigger::DrinkTogether),
+    ("心情打卡", DebugTrigger::CycleDailyMood),
+    ("呼吸放松", DebugTrigger::ToggleBreathingGuide),
+    ("拍贴纸", DebugTrigger::ExportSticker),
+    ("激光红点", DebugTrigger::ToggleLaser),
+    ("重看开箱", DebugTrigger::ReplayOnboard),
+    ("今日回顾", DebugTrigger::DailyReview),
+    ("本周周报", DebugTrigger::WeeklyRecap),
 ];

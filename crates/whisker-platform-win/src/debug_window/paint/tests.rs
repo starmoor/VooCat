@@ -6,16 +6,9 @@ use crate::ui::SurfaceRole;
 #[test]
 fn debug_pane_buttons_and_checkboxes_sit_inside_cards() {
     for i in 0..super::super::NUM_TRIGGERS {
-        let col = (i % 3) as i32;
-        let row = (i / 3) as i32;
+        let r = trigger_rect(i);
         assert_eq!(
-            SurfaceRole::for_rect(
-                (RX + col * 82) as f32,
-                (40 + row * 29) as f32,
-                78.0,
-                25.0,
-                &PANE_CARDS,
-            ),
+            SurfaceRole::for_rect(r.x as f32, r.y as f32, r.w as f32, r.h as f32, &PANE_CARDS),
             SurfaceRole::Card,
             "动作直触按钮 #{i} 必须落在卡片内"
         );

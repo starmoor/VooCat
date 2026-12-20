@@ -29,15 +29,17 @@ pub struct AmbientSlotSnapshot {
     pub reason: String,
 }
 
-/// 调试面板动作直触列表（18 个按钮）。
+/// 调试面板动作直触列表（含地形位移、日常行为、道具演出与隐藏实验）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DebugTrigger {
     WalkLeft,
     WalkRight,
+    JumpWindow,
     JumpUp,
     JumpDown,
     JumpHighest,
     JumpFloor,
+    ShowStatus,
     Peek,
     Groom,
     Yawn,
@@ -50,6 +52,23 @@ pub enum DebugTrigger {
     Idle,
     ClearCooldowns,
     RefreshTerrain,
+    TogglePeekBox,
+    ToggleYarnBall,
+    ToggleSunbath,
+    ToggleScratch,
+    TriggerPawprints,
+    ToggleNest,
+    ToggleDeskPlant,
+    WaterDeskPlant,
+    ResetProps,
+    DrinkTogether,
+    CycleDailyMood,
+    ToggleBreathingGuide,
+    ExportSticker,
+    ToggleLaser,
+    ReplayOnboard,
+    DailyReview,
+    WeeklyRecap,
 }
 
 /// 调试面板提交的一次全量编辑载荷。

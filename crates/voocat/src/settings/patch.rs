@@ -63,6 +63,12 @@ pub(super) fn apply_patch_with_env(
             current.clone()
         }
     };
+    let accessory = super::parse_accessory(&patch.accessory)
+        .map_or_else(|| existing.accessory.clone(), |k| k.as_str().to_string());
+    let bubble_skin = super::parse_bubble_skin_setting(&patch.bubble_skin)
+        .map_or_else(|| existing.bubble_skin.clone(), |k| k.as_str().to_string());
+    let ambient_sound =
+        super::AmbientSoundSetting::parse(&patch.ambient_sound).unwrap_or(existing.ambient_sound);
     let mut outcome = ApplyOutcome {
         settings: AppSettings {
             volume: patch.volume.min(100),
@@ -77,13 +83,16 @@ pub(super) fn apply_patch_with_env(
             personality_clinginess: existing.personality_clinginess,
             personality_tsundere: existing.personality_tsundere,
             personality_chattiness: existing.personality_chattiness,
-            ambient_sound: existing.ambient_sound,
-            ambient_volume: existing.ambient_volume,
-            ambient_follow_pomodoro: existing.ambient_follow_pomodoro,
+            ambient_sound,
+            ambient_volume: super::clamp_ambient_volume(patch.ambient_volume),
+            ambient_follow_pomodoro: patch.ambient_follow_pomodoro,
             off_work_hhmm: existing.off_work_hhmm,
-            accessory: existing.accessory,
-            bubble_skin: existing.bubble_skin,
-            moonlight_tint: existing.moonlight_tint,
+            accessory,
+            bubble_skin,
+            moonlight_tint: patch.moonlight_tint,
+            weather_mode: patch.weather_mode,
+            weather_manual: patch.weather_manual,
+            show_debug_menu: patch.show_debug_menu,
         },
         ..Default::default()
     };

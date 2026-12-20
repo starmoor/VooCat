@@ -1,16 +1,19 @@
 //! 设置面板保存提交、模型供应商归一化与数据目录比较逻辑。
 
-use whisker_core::behavior::WanderFrequency;
-use whisker_platform::settings::SettingsPatch;
+use whisker_core::{behavior::WanderFrequency, event::WeatherKind};
+use whisker_platform::settings::{SettingsPatch, WeatherModeSetting};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::GetDlgItem;
 
 use crate::ui::segmented;
 
+use super::controls::{ACCESSORIES, AMBIENT_SOUNDS, BUBBLE_SKINS, WEATHER_KINDS};
 use super::{
-    ID_AUTOSTART, ID_DND, ID_LLM_BASE_URL, ID_LLM_ENABLED, ID_LLM_KEY, ID_LLM_MODEL,
-    ID_LLM_PROVIDER, ID_MUTED, ID_POMO_BREAK, ID_POMO_FOCUS, ID_SHADOW_STYLE, ID_VOLUME, ID_WANDER,
-    ReminderSlot, is_checked, read_text, with_active,
+    ID_ACCESSORY, ID_AMBIENT_FOLLOW_POMO, ID_AMBIENT_SOUND, ID_AMBIENT_VOL, ID_AUTOSTART,
+    ID_BUBBLE_SKIN, ID_DND, ID_LLM_BASE_URL, ID_LLM_ENABLED, ID_LLM_KEY, ID_LLM_MODEL,
+    ID_LLM_PROVIDER, ID_MOONLIGHT_TINT, ID_MUTED, ID_POMO_BREAK, ID_POMO_FOCUS, ID_SHADOW_STYLE,
+    ID_SHOW_DEBUG_MENU, ID_VOLUME, ID_WANDER, ID_WEATHER_MANUAL, ID_WEATHER_MODE, ReminderSlot,
+    is_checked, read_text, with_active,
 };
 
 const DEFAULT_POMODORO_FOCUS_MINS: u16 = 25;
@@ -63,6 +66,49 @@ pub(super) unsafe fn handle_save(hwnd: HWND) {
         &unsafe { read_text(hwnd, ID_POMO_BREAK) },
         DEFAULT_POMODORO_BREAK_MINS,
     );
+    let bubble_idx = unsafe { GetDlgItem(Some(hwnd), ID_BUBBLE_SKIN) }
+        .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
+        .unwrap_or(0);
+    let bubble_skin = BUBBLE_SKINS
+        .get(bubble_idx)
+        .copied()
+        .unwrap_or("default")
+        .to_string();
+    let moonlight_tint = unsafe { is_checked(hwnd, ID_MOONLIGHT_TINT) };
+    let acc_idx = unsafe { GetDlgItem(Some(hwnd), ID_ACCESSORY) }
+        .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
+        .unwrap_or(0);
+    let accessory = ACCESSORIES
+        .get(acc_idx)
+        .copied()
+        .unwrap_or("none")
+        .to_string();
+    let weather_mode_idx = unsafe { GetDlgItem(Some(hwnd), ID_WEATHER_MODE) }
+        .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
+        .unwrap_or(0);
+    let weather_mode = WeatherModeSetting::from_index(weather_mode_idx);
+    let weather_manual_idx = unsafe { GetDlgItem(Some(hwnd), ID_WEATHER_MANUAL) }
+        .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
+        .unwrap_or(0);
+    let weather_manual = WEATHER_KINDS
+        .get(weather_manual_idx)
+        .copied()
+        .unwrap_or(WeatherKind::Clear);
+    let ambient_idx = unsafe { GetDlgItem(Some(hwnd), ID_AMBIENT_SOUND) }
+        .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
+        .unwrap_or(0);
+    let ambient_sound = AMBIENT_SOUNDS
+        .get(ambient_idx)
+        .copied()
+        .unwrap_or("off")
+        .to_string();
+    let ambient_volume = unsafe { read_text(hwnd, ID_AMBIENT_VOL) }
+        .parse::<u16>()
+        .unwrap_or(60)
+        .clamp(10, 100) as u8;
+    let ambient_follow_pomodoro = unsafe { is_checked(hwnd, ID_AMBIENT_FOLLOW_POMO) };
+    let show_debug_menu = unsafe { is_checked(hwnd, ID_SHOW_DEBUG_MENU) };
+
     let _ = with_active(|state| {
         let baseline = state
             .initial_pending_data_dir
@@ -99,6 +145,15 @@ pub(super) unsafe fn handle_save(hwnd: HWND) {
             shadow_style,
             pomodoro_focus_mins,
             pomodoro_break_mins,
+            accessory,
+            bubble_skin,
+            moonlight_tint,
+            weather_mode,
+            weather_manual,
+            ambient_sound,
+            ambient_volume,
+            ambient_follow_pomodoro,
+            show_debug_menu,
             data_dir,
             add_reminders,
             remove_reminder_ids: std::mem::take(&mut state.remove_reminder_ids),

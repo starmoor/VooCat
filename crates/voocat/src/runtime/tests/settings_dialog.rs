@@ -135,6 +135,15 @@ fn tray_menu_quit_exits_and_settings_dialog_applies_patch() {
         shadow_style: whisker_platform::settings::ShadowStyleSetting::Dark,
         pomodoro_focus_mins: 40,
         pomodoro_break_mins: 8,
+        accessory: "none".into(),
+        bubble_skin: "default".into(),
+        moonlight_tint: false,
+        weather_mode: whisker_platform::settings::WeatherModeSetting::Off,
+        weather_manual: whisker_core::event::WeatherKind::Clear,
+        ambient_sound: "off".into(),
+        ambient_volume: 60,
+        ambient_follow_pomodoro: false,
+        show_debug_menu: false,
         data_dir: None,
         add_reminders: vec![whisker_platform::settings::NewReminder {
             text: "站起来走走".into(),
@@ -297,8 +306,10 @@ fn context_menu_pomodoro_and_daily_review_respect_gates() {
         PomodoroPhase::Idle
     );
 
-    // 2. 今日回顾：无记录时输出温和短提示，有记录时输出含类目统计的猫咪口吻短气泡。
-    pick_action(&mut app, menu::ContextAction::DailyReview);
+    // 2. 今日回顾（调试面板触发）：无记录时输出温和短提示，有记录时输出含类目统计的猫咪口吻短气泡。
+    let now0 = app.clock.mono();
+    app.handle_debug_trigger(whisker_platform::debug::DebugTrigger::DailyReview, now0)
+        .unwrap();
     let empty_msg = app
         .world
         .speech(app.clock.mono())
@@ -320,7 +331,9 @@ fn context_menu_pomodoro_and_daily_review_respect_gates() {
         offset,
     )
     .unwrap();
-    pick_action(&mut app, menu::ContextAction::DailyReview);
+    let now1 = app.clock.mono();
+    app.handle_debug_trigger(whisker_platform::debug::DebugTrigger::DailyReview, now1)
+        .unwrap();
     let recap_msg = app
         .world
         .speech(app.clock.mono())
@@ -332,7 +345,8 @@ fn context_menu_pomodoro_and_daily_review_respect_gates() {
     let now = app.clock.mono();
     app.feed(vec![Event::PasswordFocus { focused: true, now }])
         .unwrap();
-    pick_action(&mut app, menu::ContextAction::DailyReview);
+    app.handle_debug_trigger(whisker_platform::debug::DebugTrigger::DailyReview, now)
+        .unwrap();
     assert!(
         app.world.speech(app.clock.mono()).is_none(),
         "密码框聚焦期间不得展示今日回顾气泡"

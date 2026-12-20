@@ -63,17 +63,17 @@ pub(super) unsafe fn clear_rem_hint(hwnd: HWND) {
     unsafe { set_rem_hint(hwnd, "", false) };
 }
 
-/// 创建「定时提醒」分组卡片内的列表、模式切换分段控件与输入控件。
+/// 创建「定时提醒」子区内的列表、模式切换分段控件与输入控件（位于 Card 0 内部）。
 pub(super) unsafe fn populate_reminders_card(b: &Builder, view: &SettingsView) {
     let seg_fonts = (b.fonts.body, b.fonts.semibold);
     unsafe {
-        b.label(ID_SEC_REM, "定时提醒", br(22, 388, 120, 18), true);
+        b.label(ID_SEC_REM, "定时提醒", br(28, 114, 80, 18), true);
         let _ = b.button(
             ID_REM_PRUNE,
             "清理已完成",
             R_REM_PRUNE,
             ButtonKind::Secondary,
-            SurfaceRole::Window,
+            SurfaceRole::Card,
         );
         let rem_list = b.listbox(ID_REM_LIST, R_REM_LIST);
         for rem in &view.reminders {
@@ -109,10 +109,10 @@ pub(super) unsafe fn populate_reminders_card(b: &Builder, view: &SettingsView) {
                 labels: &["周期", "每天定点", "单次定点"],
                 selected: 0,
                 bg: SurfaceRole::Card,
-                x: 30,
-                y: 484,
-                w: 240,
-                h: 26,
+                x: 28,
+                y: 194,
+                w: 224,
+                h: 24,
                 id: ID_REM_MODE,
             },
         );
@@ -130,9 +130,9 @@ pub(super) unsafe fn populate_reminders_card(b: &Builder, view: &SettingsView) {
             ES_AUTOHSCROLL as u32,
             "提醒内容，如：喝口水",
         );
-        b.label(ID_UNIT_EVERY, "每", br(240, 523, 16, 18), false);
+        b.label(ID_UNIT_EVERY, "每", br(234, 226, 16, 18), false);
         b.edit(ID_REM_EVERY, "45", R_REM_EVERY, ES_NUMBER as u32, "");
-        b.label(ID_UNIT_MIN, "分", br(308, 523, 16, 18), false);
+        b.label(ID_UNIT_MIN, "分", br(300, 226, 16, 18), false);
         b.edit(
             ID_REM_WINDOW,
             "",
@@ -157,7 +157,7 @@ pub(super) unsafe fn populate_reminders_card(b: &Builder, view: &SettingsView) {
         let _ = b.button(
             ID_REM_ADD,
             "添加",
-            br(434, 518, 84, 28),
+            br(448, 222, 92, 26),
             ButtonKind::Secondary,
             SurfaceRole::Card,
         );
@@ -217,7 +217,7 @@ pub(super) unsafe fn sync_mode_ui(hwnd: HWND) {
     }
     unsafe {
         clear_rem_hint(hwnd);
-        invalidate_logical(hwnd, dpi, 234, 512, 198, 40);
+        invalidate_logical(hwnd, dpi, 228, 218, 218, 36);
     }
 }
 

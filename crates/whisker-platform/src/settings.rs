@@ -2,7 +2,7 @@
 //!
 //! 子模块导航：Mod 列表契约 `mods`、提醒契约与格式化 `reminders`、Token 用量契约 `token_usage`、会话扩展数据与回调 `session`、单元测试 `tests`。
 
-use whisker_core::{behavior::WanderFrequency, gaze::GazeMode};
+use whisker_core::{behavior::WanderFrequency, event::WeatherKind, gaze::GazeMode};
 
 mod mods;
 mod reminders;
@@ -64,6 +64,89 @@ impl ShadowStyleSetting {
     }
 }
 
+/// 桌面微天气模式配置（支持关闭、手动指定，并预留实况同步结构）。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum WeatherModeSetting {
+    /// 关闭桌面微天气（默认，零氛围粒子）。
+    #[default]
+    Off,
+    /// 手动指定微天气类型。
+    Manual,
+    /// 跟随本地实况（预留结构，暂未接网络请求）。
+    LiveSync,
+}
+
+impl WeatherModeSetting {
+    /// 序列化与配置使用的稳定小写标识。
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Off => "off",
+            Self::Manual => "manual",
+            Self::LiveSync => "live_sync",
+        }
+    }
+
+    /// 解析配置值（忽略首尾空白与 ASCII 大小写）。
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "off" => Some(Self::Off),
+            "manual" => Some(Self::Manual),
+            "live_sync" | "live" | "auto" => Some(Self::LiveSync),
+            _ => None,
+        }
+    }
+
+    /// 面向用户的中文短标签。
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Off => "关闭",
+            Self::Manual => "手动",
+            Self::LiveSync => "实况(预留)",
+        }
+    }
+
+    /// 映射到分段控件下标。
+    pub const fn index(self) -> usize {
+        match self {
+            Self::Off => 0,
+            Self::Manual => 1,
+            Self::LiveSync => 2,
+        }
+    }
+
+    /// 从分段控件下标还原模式。
+    pub const fn from_index(idx: usize) -> Self {
+        match idx {
+            1 => Self::Manual,
+            2 => Self::LiveSync,
+            _ => Self::Off,
+        }
+    }
+}
+
+/// 将 `WeatherKind` 映射为配置持久化的稳定小写标识。
+pub const fn weather_kind_as_str(kind: WeatherKind) -> &'static str {
+    match kind {
+        WeatherKind::Clear => "clear",
+        WeatherKind::Sunbeam => "sunbeam",
+        WeatherKind::Rain => "rain",
+        WeatherKind::Snow => "snow",
+        WeatherKind::Leaves => "leaves",
+    }
+}
+
+/// 解析配置中的微天气类型标识。
+pub fn parse_weather_kind(raw: &str) -> Option<WeatherKind> {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "clear" => Some(WeatherKind::Clear),
+        "sunbeam" => Some(WeatherKind::Sunbeam),
+        "rain" => Some(WeatherKind::Rain),
+        "snow" => Some(WeatherKind::Snow),
+        "leaves" => Some(WeatherKind::Leaves),
+        _ => None,
+    }
+}
+
 /// 设置面板里展示的一只实例。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstanceView {
@@ -92,6 +175,24 @@ pub struct SettingsView {
     pub pomodoro_focus_mins: u16,
     /// 番茄钟休息时长（分钟，默认 5，范围 1..=180）。
     pub pomodoro_break_mins: u16,
+    /// 小配饰标识：`none | bowtie | scarf | straw-hat | star-clip`。
+    pub accessory: String,
+    /// 气泡微边框皮肤：`default | warm-note | starlight`。
+    pub bubble_skin: String,
+    /// 深夜月光柔化开关。
+    pub moonlight_tint: bool,
+    /// 桌面微天气模式：`off | manual | live_sync`。
+    pub weather_mode: WeatherModeSetting,
+    /// 手动微天气类型。
+    pub weather_manual: WeatherKind,
+    /// 伴随白噪音模式：`off | purr | rain | sunbeam | auto`。
+    pub ambient_sound: String,
+    /// 伴随白噪音音量（10..=100）。
+    pub ambient_volume: u8,
+    /// 番茄钟专注期自动开启伴随白噪音。
+    pub ambient_follow_pomodoro: bool,
+    /// 是否在右键主菜单显示「调试面板…」入口（默认 false）。
+    pub show_debug_menu: bool,
     /// 当前运行生效的数据根目录路径（只读展示与「打开文件夹」目标）。
     pub data_dir: String,
     /// 是否因非空 `VOOCAT_HOME` 环境变量覆盖而禁用更改按钮。
@@ -122,6 +223,15 @@ pub struct SettingsPatch {
     pub shadow_style: ShadowStyleSetting,
     pub pomodoro_focus_mins: u16,
     pub pomodoro_break_mins: u16,
+    pub accessory: String,
+    pub bubble_skin: String,
+    pub moonlight_tint: bool,
+    pub weather_mode: WeatherModeSetting,
+    pub weather_manual: WeatherKind,
+    pub ambient_sound: String,
+    pub ambient_volume: u8,
+    pub ambient_follow_pomodoro: bool,
+    pub show_debug_menu: bool,
     /// `Some` 时更新程序旁 `data-dir.txt` 指针文件（下次重启生效，不搬移运行中目录）。
     pub data_dir: Option<String>,
     pub add_reminders: Vec<NewReminder>,
@@ -154,6 +264,15 @@ impl std::fmt::Debug for SettingsPatch {
             .field("shadow_style", &self.shadow_style)
             .field("pomodoro_focus_mins", &self.pomodoro_focus_mins)
             .field("pomodoro_break_mins", &self.pomodoro_break_mins)
+            .field("accessory", &self.accessory)
+            .field("bubble_skin", &self.bubble_skin)
+            .field("moonlight_tint", &self.moonlight_tint)
+            .field("weather_mode", &self.weather_mode)
+            .field("weather_manual", &self.weather_manual)
+            .field("ambient_sound", &self.ambient_sound)
+            .field("ambient_volume", &self.ambient_volume)
+            .field("ambient_follow_pomodoro", &self.ambient_follow_pomodoro)
+            .field("show_debug_menu", &self.show_debug_menu)
             .field("data_dir", &self.data_dir)
             .field("add_reminders", &self.add_reminders)
             .field("remove_reminder_ids", &self.remove_reminder_ids)

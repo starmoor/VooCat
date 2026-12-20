@@ -2,10 +2,14 @@
 
 use std::io;
 
-use whisker_core::{behavior::Behavior, event::Event, pomodoro::PomodoroCommand, time::MonoMs};
+use whisker_core::{
+    behavior::Behavior, event::Event, pomodoro::PomodoroCommand, time::MonoMs,
+    world::MENU_REPLAY_ONBOARD,
+};
 use whisker_platform::debug::DebugTrigger;
 
 use super::App;
+use crate::runtime::menu::ContextAction;
 
 impl App {
     pub(super) fn handle_debug_pomodoro(
@@ -29,7 +33,7 @@ impl App {
         Ok(())
     }
 
-    pub(super) fn handle_debug_trigger(
+    pub(in crate::runtime) fn handle_debug_trigger(
         &mut self,
         trigger: DebugTrigger,
         now: MonoMs,
@@ -40,10 +44,16 @@ impl App {
         let msg = match trigger {
             DebugTrigger::WalkLeft => unwrap_msg(self.trigger_walk(-1, now)),
             DebugTrigger::WalkRight => unwrap_msg(self.trigger_walk(1, now)),
+            DebugTrigger::JumpWindow => unwrap_msg(self.trigger_jump_window(now)),
             DebugTrigger::JumpUp => unwrap_msg(self.trigger_jump_direction(true, now)),
             DebugTrigger::JumpDown => unwrap_msg(self.trigger_jump_direction(false, now)),
             DebugTrigger::JumpHighest => unwrap_msg(self.trigger_jump_highest(now)),
             DebugTrigger::JumpFloor => unwrap_msg(self.trigger_jump_floor(now)),
+            DebugTrigger::ShowStatus => {
+                let note = self.format_runtime_status_note(now);
+                self.say_menu_note(note.clone(), now, 4500);
+                note
+            }
             DebugTrigger::Peek => {
                 let _ = self.refresh_windows_for_menu(now);
                 match self.world.debug_trigger_behavior(Behavior::Peek, now) {
@@ -77,6 +87,53 @@ impl App {
                 } else {
                     "刷新地形失败，沿用上次快照（详见日志）".to_string()
                 }
+            }
+            DebugTrigger::ReplayOnboard => {
+                self.feed(vec![Event::Menu {
+                    item: MENU_REPLAY_ONBOARD,
+                    now,
+                }])?;
+                "已触发：重看开箱".to_string()
+            }
+            DebugTrigger::TogglePeekBox
+            | DebugTrigger::ToggleYarnBall
+            | DebugTrigger::ToggleSunbath
+            | DebugTrigger::ToggleScratch
+            | DebugTrigger::TriggerPawprints
+            | DebugTrigger::ToggleNest
+            | DebugTrigger::ToggleDeskPlant
+            | DebugTrigger::WaterDeskPlant
+            | DebugTrigger::ResetProps
+            | DebugTrigger::DrinkTogether
+            | DebugTrigger::CycleDailyMood
+            | DebugTrigger::ToggleBreathingGuide
+            | DebugTrigger::ExportSticker
+            | DebugTrigger::ToggleLaser
+            | DebugTrigger::DailyReview
+            | DebugTrigger::WeeklyRecap => {
+                let (action, label) = match trigger {
+                    DebugTrigger::TogglePeekBox => (ContextAction::TogglePeekBox, "钻纸箱"),
+                    DebugTrigger::ToggleYarnBall => (ContextAction::ToggleYarnBall, "毛线球"),
+                    DebugTrigger::ToggleSunbath => (ContextAction::ToggleSunbath, "晒太阳"),
+                    DebugTrigger::ToggleScratch => (ContextAction::ToggleScratch, "猫抓板"),
+                    DebugTrigger::TriggerPawprints => (ContextAction::TriggerPawprints, "踩屏幕"),
+                    DebugTrigger::ToggleNest => (ContextAction::ToggleNest, "小猫窝"),
+                    DebugTrigger::ToggleDeskPlant => (ContextAction::ToggleDeskPlant, "小花盆"),
+                    DebugTrigger::WaterDeskPlant => (ContextAction::WaterDeskPlant, "给花盆浇水"),
+                    DebugTrigger::ResetProps => (ContextAction::ResetProps, "道具复位"),
+                    DebugTrigger::DrinkTogether => (ContextAction::DrinkTogether, "一起喝水打卡"),
+                    DebugTrigger::CycleDailyMood => (ContextAction::CycleDailyMood, "今日心情打卡"),
+                    DebugTrigger::ToggleBreathingGuide => {
+                        (ContextAction::ToggleBreathingGuide, "呼吸放松")
+                    }
+                    DebugTrigger::ExportSticker => (ContextAction::ExportSticker, "拍贴纸"),
+                    DebugTrigger::ToggleLaser => (ContextAction::ToggleLaser, "激光红点"),
+                    DebugTrigger::DailyReview => (ContextAction::DailyReview, "今日回顾"),
+                    DebugTrigger::WeeklyRecap => (ContextAction::WeeklyRecap, "本周周报"),
+                    _ => unreachable!(),
+                };
+                self.handle_companion_action(action, now)?;
+                format!("已触发：{label}")
             }
             other => {
                 let target = match other {

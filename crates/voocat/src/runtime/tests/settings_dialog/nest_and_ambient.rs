@@ -1,4 +1,4 @@
-//! 右键菜单「放置/收回小猫窝」「踩踩屏幕」、伴随白噪音音量微调与番茄钟自动联动单测（R103 / R104）。
+//! 调试面板「小猫窝」「踩屏幕」、伴随白噪音音量同步与番茄钟自动联动单测（R103 / R104 / R112）。
 
 use whisker_core::{
     apps::Category,
@@ -7,33 +7,25 @@ use whisker_core::{
     perceive::WindowInfo,
     pomodoro::{PomodoroCommand, PomodoroConfig},
 };
-use whisker_platform::sound::{AmbientPlayerEvent, AmbientSoundKind, RecordingAmbientPlayer};
+use whisker_platform::{
+    debug::DebugTrigger,
+    sound::{AmbientPlayerEvent, AmbientSoundKind, RecordingAmbientPlayer},
+};
 
 use crate::settings::AmbientSoundSetting;
 
 use super::*;
 
 #[test]
-fn context_menu_toggles_nest_and_triggers_pawprints_with_privacy_gates() {
-    let (mut app, _rx, script) = app_with_window(vec![]);
-    let pick_action = |app: &mut App, target: menu::ContextAction| {
-        let st = app.world.pomodoro_status(app.clock.mono());
-        let idx = menu::build_context_menu(
-            &app.settings,
-            &st,
-            menu::CompanionMenuState::from_world(&app.world),
-        )
-        .iter()
-        .position(|(_, act)| *act == Some(target))
-        .expect("菜单项必须存在");
-        script.menu_choice.set(Some(idx));
-        app.open_context_menu().unwrap();
-    };
+fn debug_trigger_toggles_nest_and_triggers_pawprints_with_privacy_gates() {
+    let (mut app, _rx, _script) = app_with_window(vec![]);
 
-    // 1. 初始未放置小猫窝，点击「放置小猫窝」后应落位并切出「收回小猫窝」标签与气泡反馈。
+    // 1. 初始未放置小猫窝，触发 ToggleNest 后应落位并给出气泡反馈。
     assert!(!app.world.nest_status().placed);
-    pick_action(&mut app, menu::ContextAction::ToggleNest);
-    assert!(app.world.nest_status().placed, "菜单触发后应成功放置小猫窝");
+    let now0 = app.clock.mono();
+    app.handle_debug_trigger(DebugTrigger::ToggleNest, now0)
+        .unwrap();
+    assert!(app.world.nest_status().placed, "触发后应成功放置小猫窝");
     let place_msg = app
         .world
         .speech(app.clock.mono())
@@ -44,18 +36,11 @@ fn context_menu_toggles_nest_and_triggers_pawprints_with_privacy_gates() {
         "放置气泡文案异常：{place_msg}"
     );
 
-    let after_place_items = menu::build_context_menu(
-        &app.settings,
-        &app.world.pomodoro_status(app.clock.mono()),
-        menu::CompanionMenuState::from_world(&app.world),
-    );
-    assert!(after_place_items.iter().any(|(label, act)| {
-        label == "收回小猫窝" && *act == Some(menu::ContextAction::ToggleNest)
-    }));
-
-    // 2. 再次点击「收回小猫窝」后应移除猫窝并给出收起气泡。
-    pick_action(&mut app, menu::ContextAction::ToggleNest);
-    assert!(!app.world.nest_status().placed, "再次点击应收回小猫窝");
+    // 2. 再次触发 ToggleNest 后应移除猫窝并给出收起气泡。
+    let now1 = app.clock.mono();
+    app.handle_debug_trigger(DebugTrigger::ToggleNest, now1)
+        .unwrap();
+    assert!(!app.world.nest_status().placed, "再次触发应收回小猫窝");
     let remove_msg = app
         .world
         .speech(app.clock.mono())
@@ -66,9 +51,11 @@ fn context_menu_toggles_nest_and_triggers_pawprints_with_privacy_gates() {
         "收回气泡文案异常：{remove_msg}"
     );
 
-    // 3. 点击「踩踩屏幕」后应触发足印演出并累加触发次数。
+    // 3. 触发 TriggerPawprints 后应触发足印演出并累加触发次数。
     let before = app.world.pawprints_trigger_count();
-    pick_action(&mut app, menu::ContextAction::TriggerPawprints);
+    let now2 = app.clock.mono();
+    app.handle_debug_trigger(DebugTrigger::TriggerPawprints, now2)
+        .unwrap();
     let now = app.clock.mono();
     assert_eq!(app.world.pawprints_trigger_count(), before + 1);
     assert!(app.world.pawprints_visual_state(now).active);
@@ -82,17 +69,19 @@ fn context_menu_toggles_nest_and_triggers_pawprints_with_privacy_gates() {
         "踩踩屏幕气泡文案异常：{paw_msg}"
     );
 
-    // 4. 密码框隐私门控下触发「放置小猫窝」与「踩踩屏幕」不得弹出任何气泡，且足印不生效。
+    // 4. 密码框隐私门控下触发「小猫窝」与「踩屏幕」不得弹出任何气泡，且足印不生效。
     app.feed(vec![Event::PasswordFocus { focused: true, now }])
         .unwrap();
     let count_before_pw = app.world.pawprints_trigger_count();
-    pick_action(&mut app, menu::ContextAction::ToggleNest);
+    app.handle_debug_trigger(DebugTrigger::ToggleNest, now)
+        .unwrap();
     assert!(!app.world.nest_status().placed);
     assert!(
         app.world.speech(app.clock.mono()).is_none(),
         "密码框聚焦期间不得展示小猫窝气泡"
     );
-    pick_action(&mut app, menu::ContextAction::TriggerPawprints);
+    app.handle_debug_trigger(DebugTrigger::TriggerPawprints, now)
+        .unwrap();
     assert_eq!(app.world.pawprints_trigger_count(), count_before_pw);
     assert!(
         app.world.speech(app.clock.mono()).is_none(),
@@ -213,45 +202,19 @@ fn runtime_ambient_audio_syncs_auto_weather_and_stops_on_silent_gates() {
 }
 
 #[test]
-fn pomodoro_auto_ambient_and_volume_menu_sync() {
+fn pomodoro_auto_ambient_and_volume_settings_sync() {
     let dir = std::env::temp_dir().join(format!("voocat-r104-menu-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let dirs = AppDirs { home: dir.clone() };
     dirs.ensure().unwrap();
 
-    let (mut app, _rx, script) = app_with_window(vec![]);
+    let (mut app, _rx, _script) = app_with_window(vec![]);
     app.dirs = dirs;
     app.settings.muted = false;
     app.settings.volume = 100;
     app.settings.ambient_volume = 60;
     app.settings.ambient_sound = AmbientSoundSetting::Off;
-    app.settings.ambient_follow_pomodoro = false;
-
-    let pick_action = |app: &mut App, target: menu::ContextAction| {
-        let st = app.world.pomodoro_status(app.clock.mono());
-        let idx = menu::build_context_menu(
-            &app.settings,
-            &st,
-            menu::CompanionMenuState::from_world(&app.world),
-        )
-        .iter()
-        .position(|(_, act)| *act == Some(target))
-        .expect("菜单项必须存在");
-        script.menu_choice.set(Some(idx));
-        app.open_context_menu().unwrap();
-    };
-
-    // 1. 右键切换「白噪音音量」应在 60% -> 85% -> 35% -> 60% 循环。
-    pick_action(&mut app, menu::ContextAction::CycleAmbientVolume);
-    assert_eq!(app.settings.ambient_volume, 85);
-    pick_action(&mut app, menu::ContextAction::CycleAmbientVolume);
-    assert_eq!(app.settings.ambient_volume, 35);
-    pick_action(&mut app, menu::ContextAction::CycleAmbientVolume);
-    assert_eq!(app.settings.ambient_volume, 60);
-
-    // 2. 开启「专注自动伴随音」：番茄钟空闲时不发声，启动专注后默认用 Purr，进休息/停止后立刻停播。
-    pick_action(&mut app, menu::ContextAction::ToggleAmbientFollowPomodoro);
-    assert!(app.settings.ambient_follow_pomodoro);
+    app.settings.ambient_follow_pomodoro = true;
     assert_eq!(app.active_ambient_sound(), AmbientSoundKind::Off);
 
     let mut ctrl = driver::AmbientAudioController::new(RecordingAmbientPlayer::default());
@@ -265,8 +228,7 @@ fn pomodoro_auto_ambient_and_volume_menu_sync() {
     assert!(ctrl.sync(app.active_ambient_sound(), app.effective_ambient_volume()));
 
     // 专注期间调整音量应触发重同步。
-    pick_action(&mut app, menu::ContextAction::CycleAmbientVolume);
-    assert_eq!(app.settings.ambient_volume, 85);
+    app.settings.ambient_volume = 85;
     assert!(ctrl.sync(app.active_ambient_sound(), app.effective_ambient_volume()));
 
     // 跳过至休息期立刻停播。

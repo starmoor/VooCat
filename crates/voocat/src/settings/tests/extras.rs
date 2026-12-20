@@ -21,6 +21,15 @@ fn apply_patch_supports_1min_daily_and_once_reminders() {
         shadow_style: ShadowStyleSetting::Dark,
         pomodoro_focus_mins: 25,
         pomodoro_break_mins: 5,
+        accessory: "none".into(),
+        bubble_skin: "default".into(),
+        moonlight_tint: false,
+        weather_mode: WeatherModeSetting::Off,
+        weather_manual: whisker_core::event::WeatherKind::Clear,
+        ambient_sound: "off".into(),
+        ambient_volume: 60,
+        ambient_follow_pomodoro: false,
+        show_debug_menu: false,
         data_dir: None,
         add_reminders: vec![
             NewReminder {

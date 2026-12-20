@@ -33,26 +33,6 @@ impl AmbientSoundSetting {
         }
     }
 
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Off => "关",
-            Self::Purr => "呼噜",
-            Self::Rain => "细雨",
-            Self::Sunbeam => "暖阳",
-            Self::Auto => "随天气",
-        }
-    }
-
-    pub const fn next(self) -> Self {
-        match self {
-            Self::Off => Self::Purr,
-            Self::Purr => Self::Rain,
-            Self::Rain => Self::Sunbeam,
-            Self::Sunbeam => Self::Auto,
-            Self::Auto => Self::Off,
-        }
-    }
-
     /// 按当前桌面微天气解析实际应合成的伴随环境音类型。
     pub const fn resolve_kind(
         self,
@@ -121,26 +101,6 @@ pub fn parse_accessory(raw: &str) -> Option<whisker_render::AccessoryKind> {
     }
 }
 
-/// 按 `无 → 酒红领结 → 暖冬围巾 → 夏日草帽 → 星光发夹 → 无` 顺序循环切换配饰。
-pub const fn next_accessory(cur: whisker_render::AccessoryKind) -> whisker_render::AccessoryKind {
-    use whisker_render::AccessoryKind;
-    match cur {
-        AccessoryKind::None => AccessoryKind::Bowtie,
-        AccessoryKind::Bowtie => AccessoryKind::Scarf,
-        AccessoryKind::Scarf => AccessoryKind::StrawHat,
-        AccessoryKind::StrawHat => AccessoryKind::StarClip,
-        AccessoryKind::StarClip => AccessoryKind::None,
-    }
-}
-
-/// 将配饰枚举映射为右键菜单项短文案。
-pub const fn accessory_menu_label(kind: whisker_render::AccessoryKind) -> &'static str {
-    match kind {
-        whisker_render::AccessoryKind::None => "无",
-        other => other.label_zh(),
-    }
-}
-
 /// 将伴随白噪音音量安全钳制到 `10..=100`。
 pub const fn clamp_ambient_volume(vol: u8) -> u8 {
     if vol < MIN_AMBIENT_VOLUME {
@@ -149,29 +109,5 @@ pub const fn clamp_ambient_volume(vol: u8) -> u8 {
         MAX_AMBIENT_VOLUME
     } else {
         vol
-    }
-}
-
-/// 将伴随白噪音音量映射为右键菜单轻档位标签（低 / 中 / 高）。
-pub const fn ambient_volume_preset_label(vol: u8) -> &'static str {
-    let v = clamp_ambient_volume(vol);
-    if v <= 45 {
-        "低"
-    } else if v <= 72 {
-        "中"
-    } else {
-        "高"
-    }
-}
-
-/// 按 `35% -> 60% -> 85% -> 35%` 顺序循环切换伴随白噪音音量档位。
-pub const fn next_ambient_volume_preset(vol: u8) -> u8 {
-    let v = clamp_ambient_volume(vol);
-    if v <= 45 {
-        60
-    } else if v <= 72 {
-        85
-    } else {
-        35
     }
 }

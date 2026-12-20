@@ -26,24 +26,6 @@ pub fn parse_bubble_skin_setting(raw: &str) -> Option<BubbleSkin> {
     }
 }
 
-/// 按 `默认 → 暖杏便签 → 星夜微光 → 默认` 顺序循环切换气泡皮肤。
-pub const fn next_bubble_skin(cur: BubbleSkin) -> BubbleSkin {
-    match cur {
-        BubbleSkin::Default => BubbleSkin::WarmNote,
-        BubbleSkin::WarmNote => BubbleSkin::Starlight,
-        BubbleSkin::Starlight => BubbleSkin::Default,
-    }
-}
-
-/// 将气泡皮肤枚举映射为右键菜单项短文案。
-pub const fn bubble_skin_menu_label(kind: BubbleSkin) -> &'static str {
-    match kind {
-        BubbleSkin::Default => "云朵默认",
-        BubbleSkin::WarmNote => "暖杏便签",
-        BubbleSkin::Starlight => "星夜微光",
-    }
-}
-
 /// 校验并规范化 `bubble_skin` 字符串，非法值返回指定 `io::ErrorKind`。
 pub(super) fn normalize_bubble_skin_or_err(
     raw: &str,

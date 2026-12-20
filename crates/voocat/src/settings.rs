@@ -7,10 +7,11 @@ use std::io;
 use serde::{Deserialize, Serialize};
 use whisker_core::{
     behavior::WanderFrequency,
+    event::WeatherKind,
     gaze::GazeMode,
     paths::{AppDirs, display_path},
 };
-pub use whisker_platform::settings::ShadowStyleSetting;
+pub use whisker_platform::settings::{ShadowStyleSetting, WeatherModeSetting};
 
 pub mod appearance;
 mod instances;
@@ -21,13 +22,9 @@ mod patch;
 pub mod token_usage;
 mod view;
 
-pub use appearance::{
-    DEFAULT_BUBBLE_SKIN, DEFAULT_MOONLIGHT_TINT, bubble_skin_menu_label, next_bubble_skin,
-    parse_bubble_skin_setting,
-};
+pub use appearance::{DEFAULT_BUBBLE_SKIN, DEFAULT_MOONLIGHT_TINT, parse_bubble_skin_setting};
 pub use media::{
-    AmbientSoundSetting, DEFAULT_ACCESSORY, DEFAULT_AMBIENT_VOLUME, accessory_menu_label,
-    ambient_volume_preset_label, clamp_ambient_volume, next_accessory, next_ambient_volume_preset,
+    AmbientSoundSetting, DEFAULT_ACCESSORY, DEFAULT_AMBIENT_VOLUME, clamp_ambient_volume,
     parse_accessory,
 };
 pub use off_work::{OffWorkGate, OffWorkGuard, normalize_hhmm};
@@ -88,6 +85,41 @@ mod shadow_style_serde {
         let raw = String::deserialize(d)?;
         ShadowStyleSetting::parse(&raw)
             .ok_or_else(|| D::Error::custom(format!("shadow_style 只认 dark|neutral_halo：{raw}")))
+    }
+}
+
+mod weather_mode_serde {
+    use serde::{Deserialize, Deserializer, Serializer, de::Error as _};
+    use whisker_platform::settings::WeatherModeSetting;
+
+    pub fn serialize<S: Serializer>(v: &WeatherModeSetting, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(v.as_str())
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<WeatherModeSetting, D::Error> {
+        let raw = String::deserialize(d)?;
+        WeatherModeSetting::parse(&raw).ok_or_else(|| {
+            D::Error::custom(format!("weather_mode 只认 off|manual|live_sync：{raw}"))
+        })
+    }
+}
+
+mod weather_kind_serde {
+    use serde::{Deserialize, Deserializer, Serializer, de::Error as _};
+    use whisker_core::event::WeatherKind;
+    use whisker_platform::settings::{parse_weather_kind, weather_kind_as_str};
+
+    pub fn serialize<S: Serializer>(v: &WeatherKind, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(weather_kind_as_str(*v))
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(d: D) -> Result<WeatherKind, D::Error> {
+        let raw = String::deserialize(d)?;
+        parse_weather_kind(&raw).ok_or_else(|| {
+            D::Error::custom(format!(
+                "weather_manual 只认 clear|sunbeam|rain|snow|leaves：{raw}"
+            ))
+        })
     }
 }
 
@@ -202,6 +234,15 @@ pub struct AppSettings {
     /// 深夜月光柔化开关（默认 false，0-diff）。
     #[serde(default = "appearance::default_moonlight_tint")]
     pub moonlight_tint: bool,
+    /// 桌面微天气模式：off | manual | live_sync（默认 off，0-diff）。
+    #[serde(default, with = "weather_mode_serde")]
+    pub weather_mode: WeatherModeSetting,
+    /// 手动微天气类型：clear | sunbeam | rain | snow | leaves（默认 clear）。
+    #[serde(default, with = "weather_kind_serde")]
+    pub weather_manual: WeatherKind,
+    /// 是否在右键主菜单展示「调试面板…」入口（默认 false，仅开发者主动开启）。
+    #[serde(default)]
+    pub show_debug_menu: bool,
 }
 
 impl Default for AppSettings {
@@ -226,6 +267,9 @@ impl Default for AppSettings {
             accessory: DEFAULT_ACCESSORY.to_string(),
             bubble_skin: DEFAULT_BUBBLE_SKIN.to_string(),
             moonlight_tint: DEFAULT_MOONLIGHT_TINT,
+            weather_mode: WeatherModeSetting::Off,
+            weather_manual: WeatherKind::Clear,
+            show_debug_menu: false,
         }
     }
 }
