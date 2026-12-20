@@ -53,6 +53,7 @@ struct DialogState {
     dpi: i32,
     fonts: UiFonts,
     brushes: UiBrushes,
+    sidebar_backdrop: Option<whisker_render::frame::Frame>,
     active_page: usize,
     hovered_page: Option<usize>,
     focused_id: i32,
@@ -136,6 +137,7 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
                 dpi,
                 fonts: UiFonts::new(dpi),
                 brushes: UiBrushes::new(),
+                sidebar_backdrop: None,
                 active_page: 0,
                 hovered_page: None,
                 focused_id: 0,
@@ -209,6 +211,9 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
             populate_controls(hwnd, HINSTANCE(instance.0), dpi, handles, view);
         }
         theme::apply_tree_control_themes(hwnd);
+        let sidebar_backdrop = theme::capture_blurred_backdrop(hwnd, dpi)
+            .and_then(|full| sidebar::slice_sidebar_backdrop(&full, dpi));
+        with_active(|s| s.sidebar_backdrop = sidebar_backdrop);
         let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
         let _ = SetForegroundWindow(hwnd);
 

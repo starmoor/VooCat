@@ -1,4 +1,4 @@
-//! 设置面板 5 分页单列分组卡片控件填充、外观/天气/白噪音选项映射与数据目录初始提示文案生成。
+//! 设置面板 6 分页单列分组卡片控件填充、外观/天气/白噪音选项映射与数据目录初始提示文案生成。
 
 use whisker_core::event::WeatherKind;
 use whisker_platform::settings::WeatherModeSetting;
@@ -63,10 +63,10 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
     let seg_fonts = (fonts.body, fonts.semibold);
     unsafe {
         // 顶部当前分类大标题
-        b.label(ID_PAGE_TITLE, PAGE_TITLES[0], br(156, 14, 320, 24), true);
+        b.label(ID_PAGE_TITLE, PAGE_TITLES[0], br(196, 14, 320, 24), true);
 
         // Page 0: 陪伴与行为
-        b.label(ID_LBL_WANDER, "自主散步", br(172, 56, 120, 18), false);
+        b.label(ID_LBL_WANDER, "自主散步", br(212, 56, 120, 18), false);
         let wander_idx = match view.wander {
             WanderFrequency::Off => 0,
             WanderFrequency::Rare => 1,
@@ -81,7 +81,7 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
                 labels: &["关闭", "偶尔", "正常"],
                 selected: wander_idx,
                 bg: SurfaceRole::Card,
-                x: 500,
+                x: 540,
                 y: 52,
                 w: 204,
                 h: 26,
@@ -91,26 +91,26 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
         b.toggle(
             ID_DND,
             "免打扰（固定在屏幕空白区）",
-            br(172, 90, 532, 26),
+            br(212, 90, 532, 26),
             view.do_not_disturb,
         );
         b.toggle(
             ID_AUTOSTART,
             "开机自动启动 VooCat",
-            br(172, 128, 532, 26),
+            br(212, 128, 532, 26),
             view.autostart,
         );
 
         b.label(
             ID_LBL_POMO_FOCUS,
             "番茄钟 · 专注",
-            br(172, 170, 88, 18),
+            br(212, 170, 88, 18),
             false,
         );
         b.label_with(
             ID_POMO_HINT,
             "范围 1–180 分",
-            br(264, 171, 96, 16),
+            br(304, 171, 96, 16),
             fonts.caption,
             SS_NOPREFIX_VAL,
         );
@@ -121,8 +121,8 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
             ES_NUMBER as u32,
             "25",
         );
-        b.label(ID_UNIT_POMO_FOCUS, "分钟", br(532, 170, 28, 18), false);
-        b.label(ID_LBL_POMO_BREAK, "休息", br(572, 170, 32, 18), false);
+        b.label(ID_UNIT_POMO_FOCUS, "分钟", br(572, 170, 28, 18), false);
+        b.label(ID_LBL_POMO_BREAK, "休息", br(612, 170, 32, 18), false);
         b.edit(
             ID_POMO_BREAK,
             &view.pomodoro_break_mins.to_string(),
@@ -130,35 +130,37 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
             ES_NUMBER as u32,
             "5",
         );
-        b.label(ID_UNIT_POMO_BREAK, "分钟", br(660, 170, 28, 18), false);
-        super::super::reminders::populate_reminders_card(&b, view);
+        b.label(ID_UNIT_POMO_BREAK, "分钟", br(700, 170, 28, 18), false);
         super::super::instances::populate_instances_card(&b, view);
 
-        // Page 1: 外观与天气
-        b.label(ID_LBL_BUBBLE_SKIN, "气泡皮肤", br(172, 58, 120, 18), false);
+        // Page 1: 定时提醒（独立日程风格分页）
+        super::super::reminders::populate_reminders_card(&b, view);
+
+        // Page 2: 外观与天气
+        b.label(ID_LBL_BUBBLE_SKIN, "气泡皮肤", br(212, 58, 120, 18), false);
         let _ = b.combo(
             ID_BUBBLE_SKIN,
-            br(534, 53, 170, 26),
+            br(574, 53, 170, 26),
             &["云朵默认", "暖杏便签", "星光柔和"],
             index_of_str(&BUBBLE_SKINS, &view.bubble_skin),
         );
         b.toggle(
             ID_MOONLIGHT_TINT,
             "深夜月光柔化",
-            br(172, 94, 532, 26),
+            br(212, 94, 532, 26),
             view.moonlight_tint,
         );
-        b.label(ID_LBL_ACCESSORY, "小配饰", br(172, 140, 120, 18), false);
+        b.label(ID_LBL_ACCESSORY, "小配饰", br(212, 140, 120, 18), false);
         let _ = b.combo(
             ID_ACCESSORY,
-            br(534, 135, 170, 26),
+            br(574, 135, 170, 26),
             &["无", "酒红领结", "暖绒围巾", "夏日草帽", "星光发夹"],
             index_of_str(&ACCESSORIES, &view.accessory),
         );
         b.label(
             ID_LBL_SHADOW_STYLE,
             "窗后阴影",
-            br(172, 181, 120, 18),
+            br(212, 181, 120, 18),
             false,
         );
         let shadow_idx = usize::from(
@@ -173,7 +175,7 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
                 labels: &["经典暗影", "高对比描边"],
                 selected: shadow_idx,
                 bg: SurfaceRole::Card,
-                x: 514,
+                x: 554,
                 y: 176,
                 w: 190,
                 h: 26,
@@ -184,7 +186,7 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
         b.label(
             ID_LBL_WEATHER_MODE,
             "微天气模式",
-            br(172, 238, 120, 18),
+            br(212, 238, 120, 18),
             false,
         );
         let _ = segmented::create_segmented(
@@ -200,7 +202,7 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
                 ],
                 selected: view.weather_mode.index(),
                 bg: SurfaceRole::Card,
-                x: 488,
+                x: 528,
                 y: 234,
                 w: 216,
                 h: 26,
@@ -210,7 +212,7 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
         b.label(
             ID_LBL_WEATHER_MANUAL,
             "手动天气",
-            br(172, 280, 120, 18),
+            br(212, 280, 120, 18),
             false,
         );
         let weather_idx = WEATHER_KINDS
@@ -219,14 +221,14 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
             .unwrap_or(0);
         let _ = b.combo(
             ID_WEATHER_MANUAL,
-            br(534, 275, 170, 26),
+            br(574, 275, 170, 26),
             &["晴", "晴光", "细雨", "飘雪", "落叶"],
             weather_idx,
         );
         b.label(
             ID_LBL_WEATHER_CITY,
             "实时同步城市",
-            br(172, 322, 120, 18),
+            br(212, 322, 120, 18),
             false,
         );
         b.edit(
@@ -237,11 +239,11 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
             "城市名，如 上海 / Beijing",
         );
 
-        // Page 2: 声音与白噪音
+        // Page 3: 声音与白噪音
         b.label(
             ID_LBL_VOLUME,
             "主音量（0–100）",
-            br(172, 58, 160, 18),
+            br(212, 58, 160, 18),
             false,
         );
         b.edit(
@@ -254,25 +256,25 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
         b.toggle(
             ID_MUTED,
             "静音所有互动音效",
-            br(172, 96, 532, 26),
+            br(212, 96, 532, 26),
             view.muted,
         );
         b.label(
             ID_LBL_AMBIENT_SOUND,
             "白噪音类型",
-            br(172, 158, 120, 18),
+            br(212, 158, 120, 18),
             false,
         );
         let _ = b.combo(
             ID_AMBIENT_SOUND,
-            br(534, 153, 170, 26),
+            br(574, 153, 170, 26),
             &["关", "呼噜", "细雨", "晴风", "随天气"],
             index_of_str(&AMBIENT_SOUNDS, &view.ambient_sound),
         );
         b.label(
             ID_LBL_AMBIENT_VOL,
             "白噪音音量（10–100）",
-            br(172, 200, 160, 18),
+            br(212, 200, 160, 18),
             false,
         );
         b.edit(
@@ -285,18 +287,18 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
         b.toggle(
             ID_AMBIENT_FOLLOW_POMO,
             "番茄钟专注期自动开启伴随白噪音",
-            br(172, 238, 532, 26),
+            br(212, 238, 532, 26),
             view.ambient_follow_pomodoro,
         );
 
-        // Page 3: 对话与 Mod
+        // Page 4: 对话与 Mod
         b.toggle(
             ID_LLM_ENABLED,
             "启用大模型对话",
-            br(172, 52, 532, 26),
+            br(212, 52, 532, 26),
             view.llm_enabled,
         );
-        b.label(ID_LBL_PROVIDER, "服务商", br(172, 94, 80, 18), false);
+        b.label(ID_LBL_PROVIDER, "服务商", br(212, 94, 80, 18), false);
         let prov_idx = super::super::provider_index(&view.llm_provider);
         let _ = segmented::create_segmented(
             hwnd,
@@ -307,14 +309,14 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
                 labels: &["DeepSeek", "GLM", "自定义"],
                 selected: prov_idx,
                 bg: SurfaceRole::Card,
-                x: 464,
+                x: 504,
                 y: 90,
                 w: 240,
                 h: 26,
                 id: ID_LLM_PROVIDER,
             },
         );
-        b.label(ID_LBL_MODEL, "模型", br(172, 132, 68, 18), false);
+        b.label(ID_LBL_MODEL, "模型", br(212, 132, 68, 18), false);
         b.edit(
             ID_LLM_MODEL,
             &view.llm_model,
@@ -333,18 +335,18 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
         let _ = b.button(
             ID_LLM_MODEL_FETCH,
             "获取",
-            br(642, 128, 62, 26),
+            br(682, 128, 62, 26),
             ButtonKind::Secondary,
             SurfaceRole::Card,
         );
         b.label_with(
             ID_LLM_MODEL_HINT,
             "",
-            br(252, 155, 452, 15),
+            br(292, 155, 452, 15),
             fonts.caption,
             SS_NOPREFIX_VAL | SS_ENDELLIPSIS_VAL,
         );
-        b.label(ID_LBL_BASE_URL, "接口地址", br(172, 182, 68, 18), false);
+        b.label(ID_LBL_BASE_URL, "接口地址", br(212, 182, 68, 18), false);
         b.edit(
             ID_LLM_BASE_URL,
             &view.llm_base_url,
@@ -357,7 +359,7 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
         } else {
             ("API 密钥", "粘贴 API 密钥")
         };
-        b.label(ID_LBL_KEY, key_label, br(172, 220, 68, 18), false);
+        b.label(ID_LBL_KEY, key_label, br(212, 220, 68, 18), false);
         b.edit(
             ID_LLM_KEY,
             "",
@@ -368,8 +370,8 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
         super::super::handlers::populate_mods_card(&b);
         super::super::handlers::populate_token_usage_card(&b);
 
-        // Page 4: 高级与数据
-        b.label(ID_LBL_DATA_DIR, "数据目录", br(172, 60, 68, 18), false);
+        // Page 5: 高级与数据
+        b.label(ID_LBL_DATA_DIR, "数据目录", br(212, 60, 68, 18), false);
         b.edit(
             ID_DATA_DIR,
             &view.data_dir,
@@ -380,14 +382,14 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
         let _ = b.button(
             ID_DATA_DIR_OPEN,
             "打开",
-            br(564, 56, 66, 26),
+            br(604, 56, 66, 26),
             ButtonKind::Secondary,
             SurfaceRole::Card,
         );
         let change_btn = b.button(
             ID_DATA_DIR_CHANGE,
             "更改…",
-            br(636, 56, 68, 26),
+            br(676, 56, 68, 26),
             ButtonKind::Secondary,
             SurfaceRole::Card,
         );
@@ -399,14 +401,14 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
         b.label_with(
             ID_DATA_DIR_HINT,
             &hint,
-            br(172, 92, 532, 36),
+            br(212, 92, 532, 36),
             fonts.caption,
             SS_NOPREFIX_VAL | SS_ENDELLIPSIS_VAL,
         );
         b.toggle(
             ID_SHOW_DEBUG_MENU,
             "在右键主菜单显示「调试面板…」",
-            br(172, 168, 532, 26),
+            br(212, 168, 532, 26),
             view.show_debug_menu,
         );
 

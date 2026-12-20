@@ -22,21 +22,24 @@ use super::super::sidebar::{SIDEBAR_W, draw_sidebar_labels, hit_test, paint_side
 use super::super::{CLIENT_H, CLIENT_W, WIN_EX_STYLE, WIN_STYLE, with_active};
 
 pub(super) unsafe fn paint_dialog(hwnd: HWND) {
-    let Some((dpi, active_page, hovered_page, focused_id, rem_mode, fonts)) = with_active(|s| {
-        (
-            s.dpi,
-            s.active_page,
-            s.hovered_page,
-            s.focused_id,
-            s.rem_mode,
-            FontHandles {
-                body: s.fonts.body,
-                semibold: s.fonts.semibold,
-                section: s.fonts.section,
-                caption: s.fonts.caption,
-            },
-        )
-    }) else {
+    let Some((dpi, active_page, hovered_page, focused_id, rem_mode, fonts, backdrop)) =
+        with_active(|s| {
+            (
+                s.dpi,
+                s.active_page,
+                s.hovered_page,
+                s.focused_id,
+                s.rem_mode,
+                FontHandles {
+                    body: s.fonts.body,
+                    semibold: s.fonts.semibold,
+                    section: s.fonts.section,
+                    caption: s.fonts.caption,
+                },
+                s.sidebar_backdrop.clone(),
+            )
+        })
+    else {
         return;
     };
     let inputs: Vec<_> = INPUT_FRAMES
@@ -60,7 +63,14 @@ pub(super) unsafe fn paint_dialog(hwnd: HWND) {
             rc.bottom.saturating_sub(rc.top).max(0) as u32,
         );
         if let Some(mut frame) = render_panel_bg(pw, ph, dpi_scale(dpi), t, &surface) {
-            paint_sidebar_bg(&mut frame, dpi, t, active_page, hovered_page);
+            paint_sidebar_bg(
+                &mut frame,
+                dpi,
+                t,
+                active_page,
+                hovered_page,
+                backdrop.as_ref(),
+            );
             unsafe {
                 blit_frame(hdc, 0, 0, &frame);
                 draw_sidebar_labels(hdc, dpi, fonts, active_page);

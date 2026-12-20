@@ -58,16 +58,25 @@ pub(in crate::runtime) enum ContextAction {
 
 /// 右键陪伴菜单展示所需的只读运行期交互开关快照。
 #[derive(Debug, Clone, Copy, Default)]
-pub(super) struct CompanionMenuState;
+pub(super) struct CompanionMenuState {
+    pub(super) laser_active: bool,
+    pub(super) yarn_active: bool,
+}
 
 impl CompanionMenuState {
     #[cfg(test)]
-    pub(super) fn from_world(_world: &whisker_core::world::World) -> Self {
-        Self
+    pub(super) fn from_world(world: &whisker_core::world::World) -> Self {
+        Self {
+            laser_active: world.laser_active(),
+            yarn_active: world.yarn_visual_state().is_some(),
+        }
     }
 
-    pub(super) fn from_world_at(_world: &whisker_core::world::World, _now: MonoMs) -> Self {
-        Self
+    pub(super) fn from_world_at(world: &whisker_core::world::World, _now: MonoMs) -> Self {
+        Self {
+            laser_active: world.laser_active(),
+            yarn_active: world.yarn_visual_state().is_some(),
+        }
     }
 }
 
@@ -79,21 +88,31 @@ pub(super) fn check_label(checked: bool, label: &str) -> String {
     }
 }
 
-/// 按当前设置与番茄钟实时状态组装极简右键主菜单（8–9 项日常高频操作；`show_debug_menu` 开启时追加「调试面板…」）。
+/// 按当前设置与番茄钟实时状态组装右键主菜单（13 项日常高频互动与陪伴操作；`show_debug_menu` 开启时追加「调试面板…」）。
 pub(super) fn build_context_menu(
     settings: &AppSettings,
     pomodoro: &PomodoroStatus,
-    _state: CompanionMenuState,
+    state: CompanionMenuState,
 ) -> Vec<(String, Option<ContextAction>)> {
     let mut items = vec![
         ("喂小鱼干".to_string(), Some(ContextAction::FeedFish)),
         ("喂猫条".to_string(), Some(ContextAction::FeedTube)),
         ("聊一句…".to_string(), Some(ContextAction::QuickChat)),
+        (
+            check_label(state.laser_active, "逗猫激光红点"),
+            Some(ContextAction::ToggleLaser),
+        ),
+        (
+            check_label(state.yarn_active, "丢毛线球"),
+            Some(ContextAction::ToggleYarnBall),
+        ),
         ("-".to_string(), None),
     ];
     companion::append_pomodoro_items(&mut items, settings, pomodoro);
     items.extend([
         ("今日便签…".to_string(), Some(ContextAction::StickyNotes)),
+        ("一起喝口水".to_string(), Some(ContextAction::DrinkTogether)),
+        ("今日回顾".to_string(), Some(ContextAction::DailyReview)),
         (
             check_label(settings.do_not_disturb, "免打扰（固定空白区）"),
             Some(ContextAction::ToggleDnd),
@@ -127,10 +146,14 @@ pub(super) fn index_of(action: ContextAction) -> usize {
         other => other,
     };
     let idle = whisker_core::pomodoro::Pomodoro::default().status(MonoMs(0));
-    build_context_menu(&AppSettings::default(), &idle, CompanionMenuState)
-        .iter()
-        .position(|(_, act)| *act == Some(target))
-        .expect("菜单项必须存在")
+    build_context_menu(
+        &AppSettings::default(),
+        &idle,
+        CompanionMenuState::default(),
+    )
+    .iter()
+    .position(|(_, act)| *act == Some(target))
+    .expect("菜单项必须存在")
 }
 
 impl App {

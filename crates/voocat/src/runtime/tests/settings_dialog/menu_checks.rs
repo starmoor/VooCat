@@ -8,10 +8,11 @@ fn hides_care_actions_and_reflects_minimal_daily_menu() {
 
     let mut settings = crate::settings::AppSettings::default();
     let idle = Pomodoro::default().status(MonoMs(0));
-    let default_items = menu::build_context_menu(&settings, &idle, menu::CompanionMenuState);
+    let default_items =
+        menu::build_context_menu(&settings, &idle, menu::CompanionMenuState::default());
     assert!(
-        default_items.len() <= 12,
-        "默认极简右键主菜单总条目应 <= 12（当前 {}）：{default_items:?}",
+        default_items.len() <= 16,
+        "默认右键主菜单总条目应 <= 16（当前 {}）：{default_items:?}",
         default_items.len()
     );
 
@@ -19,15 +20,19 @@ fn hides_care_actions_and_reflects_minimal_daily_menu() {
         .iter()
         .filter_map(|(text, act)| act.map(|a| (text.as_str(), a)))
         .collect();
-    assert_eq!(actionable.len(), 9, "默认右键主菜单应仅含 9 项高频日常操作");
+    assert_eq!(actionable.len(), 13, "默认右键主菜单应含 13 项高频日常操作");
     assert_eq!(
         actionable,
         vec![
             ("喂小鱼干", menu::ContextAction::FeedFish),
             ("喂猫条", menu::ContextAction::FeedTube),
             ("聊一句…", menu::ContextAction::QuickChat),
+            ("逗猫激光红点", menu::ContextAction::ToggleLaser),
+            ("丢毛线球", menu::ContextAction::ToggleYarnBall),
             ("开始番茄钟（25/5）", menu::ContextAction::PomodoroStart),
             ("今日便签…", menu::ContextAction::StickyNotes),
+            ("一起喝口水", menu::ContextAction::DrinkTogether),
+            ("今日回顾", menu::ContextAction::DailyReview),
             ("免打扰（固定空白区）", menu::ContextAction::ToggleDnd),
             ("我的猫咪…", menu::ContextAction::PetProfile),
             (
@@ -51,9 +56,7 @@ fn hides_care_actions_and_reflects_minimal_daily_menu() {
         "窗顶地形",
         "拍一张贴纸",
         "专注呼吸放松",
-        "逗猫模式",
         "钻纸箱",
-        "毛线球",
         "气泡皮肤",
         "小配饰",
         "桌面微天气",
@@ -68,15 +71,32 @@ fn hides_care_actions_and_reflects_minimal_daily_menu() {
             default_items
                 .iter()
                 .all(|(text, _)| !text.contains(excluded)),
-            "极简主菜单不应包含已迁出或隐藏项：{excluded}"
+            "右键主菜单不应包含已迁出或隐藏项：{excluded}"
         );
     }
 
     settings.do_not_disturb = true;
-    let dnd_items = menu::build_context_menu(&settings, &idle, menu::CompanionMenuState);
+    let dnd_items = menu::build_context_menu(
+        &settings,
+        &idle,
+        menu::CompanionMenuState {
+            laser_active: true,
+            yarn_active: true,
+        },
+    );
     assert!(dnd_items.iter().any(
         |(t, a)| t == "[x] 免打扰（固定空白区）" && *a == Some(menu::ContextAction::ToggleDnd)
     ));
+    assert!(
+        dnd_items
+            .iter()
+            .any(|(t, a)| t == "[x] 逗猫激光红点" && *a == Some(menu::ContextAction::ToggleLaser))
+    );
+    assert!(
+        dnd_items
+            .iter()
+            .any(|(t, a)| t == "[x] 丢毛线球" && *a == Some(menu::ContextAction::ToggleYarnBall))
+    );
 }
 
 #[test]
@@ -86,14 +106,15 @@ fn debug_panel_entry_follows_show_debug_menu_setting() {
     let idle = Pomodoro::default().status(MonoMs(0));
     let mut settings = crate::settings::AppSettings::default();
     assert!(!settings.show_debug_menu);
-    let default_items = menu::build_context_menu(&settings, &idle, menu::CompanionMenuState);
+    let default_items =
+        menu::build_context_menu(&settings, &idle, menu::CompanionMenuState::default());
     assert!(
         default_items.iter().all(|(label, _)| label != "调试面板…"),
         "默认关闭 show_debug_menu 时不应展示调试面板入口"
     );
 
     settings.show_debug_menu = true;
-    let dev_items = menu::build_context_menu(&settings, &idle, menu::CompanionMenuState);
+    let dev_items = menu::build_context_menu(&settings, &idle, menu::CompanionMenuState::default());
     let debug_idx = dev_items
         .iter()
         .position(|(label, act)| {
@@ -117,15 +138,18 @@ fn pomodoro_menu_tracks_custom_durations_and_active_phases() {
         ..crate::settings::AppSettings::default()
     };
     let mut pomo = Pomodoro::default();
-    let idle_items =
-        menu::build_context_menu(&settings, &pomo.status(MonoMs(0)), menu::CompanionMenuState);
+    let idle_items = menu::build_context_menu(
+        &settings,
+        &pomo.status(MonoMs(0)),
+        menu::CompanionMenuState::default(),
+    );
     assert!(idle_items.iter().any(|(t, _)| t == "开始番茄钟（45/10）"));
 
     pomo.start(PomodoroConfig::new(25, 5), MonoMs(0));
     let focus_items = menu::build_context_menu(
         &settings,
         &pomo.status(MonoMs(48_000)),
-        menu::CompanionMenuState,
+        menu::CompanionMenuState::default(),
     );
     assert!(
         focus_items
@@ -152,7 +176,7 @@ fn pomodoro_menu_tracks_custom_durations_and_active_phases() {
     let paused_items = menu::build_context_menu(
         &settings,
         &pomo.status(MonoMs(90_000)),
-        menu::CompanionMenuState,
+        menu::CompanionMenuState::default(),
     );
     assert!(
         paused_items
@@ -169,7 +193,7 @@ fn pomodoro_menu_tracks_custom_durations_and_active_phases() {
     let break_items = menu::build_context_menu(
         &settings,
         &pomo.status(MonoMs(100_000)),
-        menu::CompanionMenuState,
+        menu::CompanionMenuState::default(),
     );
     assert!(break_items.iter().any(|(t, _)| t == "番茄钟：休息中 04:50"));
 }
