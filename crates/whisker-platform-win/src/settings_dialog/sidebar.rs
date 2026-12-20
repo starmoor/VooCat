@@ -82,15 +82,15 @@ pub(super) unsafe fn paint_frame_and_sidebar(
         return;
     }
 
-    if acrylic
-        && unsafe {
-            paint_acrylic_sidebar(hdc, hwnd, frame, sw, dpi, scale, t, active, hovered, fonts)
-        }
-    {
+    if unsafe {
+        paint_composited_sidebar(
+            hdc, hwnd, frame, sw, dpi, scale, t, active, hovered, acrylic, fonts,
+        )
+    } {
         return;
     }
 
-    // 回退路径：不透明侧边栏底色 + 纯色强调胶囊 + 标准 ClearType 文字。
+    // 极端回退（仅当 OpenThemeData/DIB 失败时）：不透明底色 + 标准 DrawTextW。
     paint_opaque_sidebar_bg(frame, sw, scale, t, active, hovered);
     unsafe {
         blit_frame(hdc, 0, 0, frame);
@@ -98,9 +98,11 @@ pub(super) unsafe fn paint_frame_and_sidebar(
     }
 }
 
-/// 实时 Acrylic 路径：右侧按普通面板帧贴图，左侧构造带精确 Alpha 通道的 32 位 DIB 并用 `DrawThemeTextEx` 叠加文字后原子 `BitBlt`。
+/// 统一 32 位预乘 DIB + `DrawThemeTextEx(DTT_COMPOSITED)` 绘制左侧边栏：
+/// - `acrylic = true`：背景为 `[0, 0, 0, 0]` 透明玻璃让 DWM 实时磨砂透出；
+/// - `acrylic = false`：背景填满不透明 `t.sidebar_bg`（`alpha = 255`），杜绝 GDI `DrawTextW` 打穿 Alpha 产生文字白块。
 #[allow(clippy::too_many_arguments)]
-unsafe fn paint_acrylic_sidebar(
+unsafe fn paint_composited_sidebar(
     hdc: HDC,
     hwnd: HWND,
     frame: &Frame,
@@ -110,6 +112,7 @@ unsafe fn paint_acrylic_sidebar(
     t: &Theme,
     active: usize,
     hovered: Option<usize>,
+    acrylic: bool,
     fonts: FontHandles,
 ) -> bool {
     let (Ok(sw_i), Ok(ph_i)) = (i32::try_from(sw), i32::try_from(frame.height)) else {
@@ -120,35 +123,55 @@ unsafe fn paint_acrylic_sidebar(
         return false;
     }
 
-    // 1. 先贴右侧内容区（以及整窗背景，随后左栏 `BitBlt(SRCCOPY)` 会把 `0..sw` 完整覆写为带 Alpha 的玻璃层）。
+    // 1. 先贴右侧内容区（随后左栏 `BitBlt(SRCCOPY)` 会把 `0..sw` 完整覆写为带精确 Alpha 的 32 位侧边栏）。
     unsafe { blit_frame(hdc, 0, 0, frame) };
 
-    // 2. 构建左侧透明玻璃 + 1px 右分隔线 + 选中/悬停胶囊的预乘 RGBA 帧。
+    // 2. 构建左侧预乘 RGBA 帧（磨砂模式透明清零，纯色模式填满 `t.sidebar_bg`）。
     let mut slice = Frame::empty(sw, frame.height);
-    let sep_color = if t.is_dark() {
-        [255, 255, 255, 28]
-    } else {
-        [0, 0, 0, 24]
-    };
-    // 预乘右边缘 1px 细分隔线。
-    let sep_premul = [
-        ((sep_color[0] as u16 * sep_color[3] as u16 + 127) / 255) as u8,
-        ((sep_color[1] as u16 * sep_color[3] as u16 + 127) / 255) as u8,
-        ((sep_color[2] as u16 * sep_color[3] as u16 + 127) / 255) as u8,
-        sep_color[3],
-    ];
     let swu = sw as usize;
-    for y in 0..frame.height as usize {
-        let p = (y * swu + swu - 1) * 4;
-        slice.rgba[p..p + 4].copy_from_slice(&sep_premul);
-    }
-
-    if let Some(overlay) = render_pills_overlay(sw, frame.height, scale, t, active, hovered) {
+    if !acrylic {
+        let sep_color = if t.is_dark() {
+            blend_over(t.sidebar_bg, [255, 255, 255, 22])
+        } else {
+            [223, 223, 228, 255]
+        };
         for y in 0..frame.height as usize {
-            for x in 0..swu.saturating_sub(1) {
+            for x in 0..swu {
                 let p = (y * swu + x) * 4;
-                if overlay.rgba[p + 3] > 0 {
-                    slice.rgba[p..p + 4].copy_from_slice(&overlay.rgba[p..p + 4]);
+                let c = if x + 1 == swu {
+                    sep_color
+                } else {
+                    t.sidebar_bg
+                };
+                slice.rgba[p..p + 4].copy_from_slice(&c);
+            }
+        }
+        if let Some(overlay) = render_pills_overlay(sw, frame.height, scale, t, active, hovered) {
+            composite_premul_over(&mut slice, &overlay);
+        }
+    } else {
+        let sep_color = if t.is_dark() {
+            [255, 255, 255, 28]
+        } else {
+            [0, 0, 0, 24]
+        };
+        let sep_premul = [
+            ((sep_color[0] as u16 * sep_color[3] as u16 + 127) / 255) as u8,
+            ((sep_color[1] as u16 * sep_color[3] as u16 + 127) / 255) as u8,
+            ((sep_color[2] as u16 * sep_color[3] as u16 + 127) / 255) as u8,
+            sep_color[3],
+        ];
+        for y in 0..frame.height as usize {
+            let p = (y * swu + swu - 1) * 4;
+            slice.rgba[p..p + 4].copy_from_slice(&sep_premul);
+        }
+        if let Some(overlay) = render_pills_overlay(sw, frame.height, scale, t, active, hovered) {
+            for y in 0..frame.height as usize {
+                for x in 0..swu.saturating_sub(1) {
+                    let p = (y * swu + x) * 4;
+                    if overlay.rgba[p + 3] > 0 {
+                        slice.rgba[p..p + 4].copy_from_slice(&overlay.rgba[p..p + 4]);
+                    }
                 }
             }
         }

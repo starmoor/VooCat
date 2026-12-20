@@ -214,6 +214,18 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
         theme::apply_tree_control_themes(hwnd);
         let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
         let _ = SetForegroundWindow(hwnd);
+        // 窗口可见并成为前台后再补刷一次材质与边框，确保首帧即呈毛玻璃而无需点击/拖拽触发。
+        let acrylic = theme::apply_sidebar_acrylic(hwnd, scale_dpi(sidebar::SIDEBAR_W, dpi));
+        with_active(|s| s.acrylic_enabled = acrylic);
+        let _ = SetWindowPos(
+            hwnd,
+            None,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        );
 
         let mut msg = MSG::default();
         while !ACTIVE.with(|slot| slot.borrow().as_ref().is_none_or(|s| s.done)) {

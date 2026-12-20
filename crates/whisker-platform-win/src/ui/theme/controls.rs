@@ -3,7 +3,7 @@
 use std::{
     ffi::c_void,
     mem::size_of,
-    sync::atomic::{AtomicBool, AtomicU8, Ordering},
+    sync::atomic::{AtomicBool, AtomicI32, AtomicU8, Ordering},
 };
 
 use whisker_core::geom::Rect;
@@ -86,6 +86,7 @@ impl SidebarBackdropMode {
 
 static SIDEBAR_BACKDROP_MODE: AtomicU8 = AtomicU8::new(SidebarBackdropMode::AutoWin11 as u8);
 static SWCA_ACTIVE_PATH: AtomicBool = AtomicBool::new(false);
+static SWCA_SIDEBAR_PX: AtomicI32 = AtomicI32::new(0);
 
 pub(crate) fn sidebar_backdrop_mode() -> SidebarBackdropMode {
     SidebarBackdropMode::from_index(SIDEBAR_BACKDROP_MODE.load(Ordering::Relaxed) as usize)
@@ -128,9 +129,9 @@ fn set_win10_acrylic(hwnd: HWND, enable: bool, dark: bool) -> bool {
     let mut policy = if enable {
         AccentPolicy {
             accent_state: ACCENT_ENABLE_ACRYLICBLURBEHIND,
-            accent_flags: 2,
-            // `0xAABBGGRR`：约 60%（0x99）浅灰/深灰染色叠加 DWM 实时模糊，视觉接近 80% 半透毛玻璃。
-            gradient_color: if dark { 0x9929_2626 } else { 0x99F6_F3F3 },
+            accent_flags: 0,
+            // `0xAABBGGRR`：约 40%（0x66）浅灰/深灰染色叠加 DWM 高斯模糊，确保磨砂穿透感清晰可见。
+            gradient_color: if dark { 0x6624_2222 } else { 0x66F6_F3F3 },
             animation_id: 0,
         }
     } else {
@@ -205,6 +206,7 @@ pub(crate) fn apply_sidebar_acrylic(hwnd: HWND, sidebar_px: i32) -> bool {
             };
             let _ = unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins) };
             let ok = set_win10_acrylic(hwnd, true, dark);
+            SWCA_SIDEBAR_PX.store(sidebar_px, Ordering::Relaxed);
             SWCA_ACTIVE_PATH.store(ok, Ordering::Relaxed);
             ok
         }
@@ -233,6 +235,7 @@ pub(crate) fn apply_sidebar_acrylic(hwnd: HWND, sidebar_px: i32) -> bool {
                 };
                 if set_win10_acrylic(hwnd, true, dark) {
                     let _ = unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins) };
+                    SWCA_SIDEBAR_PX.store(sidebar_px, Ordering::Relaxed);
                     SWCA_ACTIVE_PATH.store(true, Ordering::Relaxed);
                     return true;
                 }
@@ -254,16 +257,25 @@ pub(crate) fn apply_sidebar_acrylic(hwnd: HWND, sidebar_px: i32) -> bool {
     }
 }
 
-/// Win10 兼容磨砂路径在激活/失焦或拖动窗口时切换 SWCA：获得焦点为毛玻璃，失焦或拖动中切纯色。
+/// Win10 兼容磨砂路径在激活/失焦或拖动窗口时切换 SWCA，并同步收放 DWM 左玻璃边距。
 pub(crate) fn set_sidebar_swca_active(hwnd: HWND, enable: bool) -> Option<bool> {
     if hwnd.is_invalid() || !SWCA_ACTIVE_PATH.load(Ordering::Relaxed) {
         return None;
     }
     let dark = is_dark();
     if enable {
+        let px = SWCA_SIDEBAR_PX.load(Ordering::Relaxed).max(0);
+        let margins = MARGINS {
+            cxLeftWidth: px,
+            cxRightWidth: 0,
+            cyTopHeight: 0,
+            cyBottomHeight: 0,
+        };
+        let _ = unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins) };
         Some(set_win10_acrylic(hwnd, true, dark))
     } else {
         let _ = set_win10_acrylic(hwnd, false, dark);
+        let _ = unsafe { DwmExtendFrameIntoClientArea(hwnd, &ZERO_MARGINS) };
         Some(false)
     }
 }
