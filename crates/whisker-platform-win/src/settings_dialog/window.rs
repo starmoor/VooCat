@@ -85,6 +85,11 @@ pub(crate) fn refresh_appearance(font_changed: bool) {
         }
         theme::apply_tree_control_themes(hwnd);
         theme::redraw_window_tree(hwnd);
+        let acrylic = theme::apply_sidebar_acrylic(
+            hwnd,
+            crate::ui::scale_dpi(super::sidebar::SIDEBAR_W, dpi),
+        );
+        with_active(|s| s.acrylic_enabled = acrylic);
     }
 }
 

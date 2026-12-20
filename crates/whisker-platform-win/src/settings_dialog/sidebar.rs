@@ -1,17 +1,27 @@
-//! 设置面板左侧 macOS 15 Sequoia 导航边栏：窗口获焦时 80% 半透明高斯模糊底板、5 分类纯色强调胶囊与 ClearType 文字叠加。
+//! 设置面板左侧 macOS 15 Sequoia 导航边栏：Win11 原生实时 Acrylic 磨砂底板（Win10 自动回退纯色）、5 分类纯色强调胶囊与带 Alpha 通道的 ClearType 文字绘制。
+
+use std::mem::size_of;
 
 use whisker_render::{
     canvas::Canvas,
     frame::Frame,
     ui::{Theme, UiRect, colorref, primitives::draw_rounded_fill},
 };
-use windows::Win32::Foundation::{COLORREF, RECT};
+use windows::Win32::Foundation::{COLORREF, HWND, RECT};
 use windows::Win32::Graphics::Gdi::{
-    DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DrawTextW, HDC, HGDIOBJ,
-    SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
+    BitBlt, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DT_END_ELLIPSIS, DT_LEFT,
+    DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DeleteDC, DeleteObject, DrawTextW, HDC, HGDIOBJ,
+    SRCCOPY, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
 };
+use windows::Win32::UI::Controls::{
+    CloseThemeData, DTT_COMPOSITED, DTT_TEXTCOLOR, DTTOPTS, DrawThemeTextEx, OpenThemeData,
+};
+use windows::core::w;
 
-use crate::ui::{dpi_scale, scale_dpi, theme, widgets::composite_premul_over};
+use crate::{
+    top_down_bgra_info,
+    ui::{blit_frame, dpi_scale, scale_dpi, theme, widgets::composite_premul_over},
+};
 
 use super::controls::FontHandles;
 
@@ -23,8 +33,6 @@ const ITEM_TOP_Y: i32 = 18;
 const ITEM_STEP_Y: i32 = 34;
 const ITEM_PAD_X: i32 = 12;
 const ITEM_RADIUS: f32 = 6.0;
-/// 窗口获焦时侧边栏底板的半透明度 80%（`0.80 * 255 = 204`），透出 20% 高斯模糊窗后内容。
-const SIDEBAR_FROST_ALPHA: u8 = 204;
 
 pub(super) const PAGE_COUNT: usize = 5;
 pub(super) const PAGE_TITLES: [&str; PAGE_COUNT] = [
@@ -34,23 +42,6 @@ pub(super) const PAGE_TITLES: [&str; PAGE_COUNT] = [
     "对话与 Mod",
     "高级与数据",
 ];
-
-/// 从整窗高斯模糊桌面背板中裁剪出左侧边栏条带，避免重绘时重复整窗拷贝。
-pub(super) fn slice_sidebar_backdrop(full: &Frame, dpi: i32) -> Option<Frame> {
-    let sw = (scale_dpi(SIDEBAR_W, dpi) as u32).min(full.width);
-    if sw == 0 || full.height == 0 {
-        return None;
-    }
-    let mut out = Frame::empty(sw, full.height);
-    let fw = full.width as usize;
-    let swu = sw as usize;
-    for y in 0..full.height as usize {
-        let src = y * fw * 4;
-        let dst = y * swu * 4;
-        out.rgba[dst..dst + swu * 4].copy_from_slice(&full.rgba[src..src + swu * 4]);
-    }
-    Some(out)
-}
 
 /// 按客户区物理坐标检测是否命中侧边栏某一项导航胶囊。
 pub(super) fn hit_test(px: i32, py: i32, dpi: i32) -> Option<usize> {
@@ -69,60 +60,183 @@ pub(super) fn hit_test(px: i32, py: i32, dpi: i32) -> Option<usize> {
     None
 }
 
-/// 将侧边栏底板（获焦时 80% 半透明叠加高斯模糊窗后背板，失焦时纯色底板）、1px 竖分隔线与 macOS 15 选中/悬停胶囊绘制到背景帧上。
-pub(super) fn paint_sidebar_bg(
+/// 绘制整窗背景与左侧边栏：
+/// - `acrylic = true` 时，侧边栏背景透明清零让 Win11 DWM 实时 Acrylic 透出，并用 `DrawThemeTextEx(DTT_COMPOSITED)` 写入完整 Alpha 的 ClearType 文字；
+/// - `acrylic = false`（Win10 或主题句柄不可用）时，回退纯色 `t.sidebar_bg` 与标准 `DrawTextW`。
+#[allow(clippy::too_many_arguments)]
+pub(super) unsafe fn paint_frame_and_sidebar(
+    hdc: HDC,
+    hwnd: HWND,
     frame: &mut Frame,
     dpi: i32,
     t: &Theme,
     active: usize,
     hovered: Option<usize>,
-    window_active: bool,
-    backdrop: Option<&Frame>,
+    acrylic: bool,
+    fonts: FontHandles,
 ) {
     let scale = dpi_scale(dpi);
     let sw = (scale_dpi(SIDEBAR_W, dpi) as u32).min(frame.width);
     if sw == 0 || frame.height == 0 {
+        unsafe { blit_frame(hdc, 0, 0, frame) };
         return;
     }
-    let sep_color = if t.is_dark() {
-        blend_over(t.sidebar_bg, [255, 255, 255, 22])
-    } else {
-        [223, 223, 228, 255]
-    };
-    let frost_tint = [
-        t.sidebar_bg[0],
-        t.sidebar_bg[1],
-        t.sidebar_bg[2],
-        SIDEBAR_FROST_ALPHA,
-    ];
-    let active_backdrop = if window_active {
-        backdrop.filter(|b| b.width == sw && b.height == frame.height)
-    } else {
-        None
-    };
 
-    let w = frame.width as usize;
+    if acrylic
+        && unsafe {
+            paint_acrylic_sidebar(hdc, hwnd, frame, sw, dpi, scale, t, active, hovered, fonts)
+        }
+    {
+        return;
+    }
+
+    // 回退路径：不透明侧边栏底色 + 纯色强调胶囊 + 标准 ClearType 文字。
+    paint_opaque_sidebar_bg(frame, sw, scale, t, active, hovered);
+    unsafe {
+        blit_frame(hdc, 0, 0, frame);
+        draw_sidebar_labels(hdc, dpi, fonts, active);
+    }
+}
+
+/// 实时 Acrylic 路径：右侧按普通面板帧贴图，左侧构造带精确 Alpha 通道的 32 位 DIB 并用 `DrawThemeTextEx` 叠加文字后原子 `BitBlt`。
+#[allow(clippy::too_many_arguments)]
+unsafe fn paint_acrylic_sidebar(
+    hdc: HDC,
+    hwnd: HWND,
+    frame: &Frame,
+    sw: u32,
+    dpi: i32,
+    scale: f32,
+    t: &Theme,
+    active: usize,
+    hovered: Option<usize>,
+    fonts: FontHandles,
+) -> bool {
+    let (Ok(sw_i), Ok(ph_i)) = (i32::try_from(sw), i32::try_from(frame.height)) else {
+        return false;
+    };
+    let htheme = unsafe { OpenThemeData(Some(hwnd), w!("WINDOW")) };
+    if htheme.is_invalid() {
+        return false;
+    }
+
+    // 1. 先贴右侧内容区（以及整窗背景，随后左栏 `BitBlt(SRCCOPY)` 会把 `0..sw` 完整覆写为带 Alpha 的玻璃层）。
+    unsafe { blit_frame(hdc, 0, 0, frame) };
+
+    // 2. 构建左侧透明玻璃 + 1px 右分隔线 + 选中/悬停胶囊的预乘 RGBA 帧。
+    let mut slice = Frame::empty(sw, frame.height);
+    let sep_color = if t.is_dark() {
+        [255, 255, 255, 28]
+    } else {
+        [0, 0, 0, 24]
+    };
+    // 预乘右边缘 1px 细分隔线。
+    let sep_premul = [
+        ((sep_color[0] as u16 * sep_color[3] as u16 + 127) / 255) as u8,
+        ((sep_color[1] as u16 * sep_color[3] as u16 + 127) / 255) as u8,
+        ((sep_color[2] as u16 * sep_color[3] as u16 + 127) / 255) as u8,
+        sep_color[3],
+    ];
     let swu = sw as usize;
     for y in 0..frame.height as usize {
-        let row = y * w;
-        let bd_row = y * swu;
-        for x in 0..swu {
-            let color = if x + 1 == swu {
-                sep_color
-            } else if let Some(bd) = active_backdrop {
-                let p = (bd_row + x) * 4;
-                let bg = [bd.rgba[p], bd.rgba[p + 1], bd.rgba[p + 2], 255];
-                blend_over(bg, frost_tint)
-            } else {
-                t.sidebar_bg
-            };
-            frame.rgba[(row + x) * 4..][..4].copy_from_slice(&color);
+        let p = (y * swu + swu - 1) * 4;
+        slice.rgba[p..p + 4].copy_from_slice(&sep_premul);
+    }
+
+    if let Some(overlay) = render_pills_overlay(sw, frame.height, scale, t, active, hovered) {
+        for y in 0..frame.height as usize {
+            for x in 0..swu.saturating_sub(1) {
+                let p = (y * swu + x) * 4;
+                if overlay.rgba[p + 3] > 0 {
+                    slice.rgba[p..p + 4].copy_from_slice(&overlay.rgba[p..p + 4]);
+                }
+            }
         }
     }
 
-    let Some(mut cv) = Canvas::new_pixels(sw, frame.height, scale) else {
-        return;
+    // 3. 创建 32 位自上而下 DIB，拷贝预乘 BGRA，再用 `DrawThemeTextEx(DTT_COMPOSITED)` 绘制带 Alpha 通道的文字。
+    let mem_dc = unsafe { CreateCompatibleDC(Some(hdc)) };
+    if mem_dc.is_invalid() {
+        unsafe {
+            let _ = CloseThemeData(htheme);
+        }
+        return false;
+    }
+    let bmi = top_down_bgra_info(sw_i, ph_i);
+    let mut bits: *mut core::ffi::c_void = core::ptr::null_mut();
+    let hbmp = unsafe {
+        CreateDIBSection(Some(mem_dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0).unwrap_or_default()
     };
+    if hbmp.is_invalid() || bits.is_null() {
+        unsafe {
+            let _ = DeleteDC(mem_dc);
+            let _ = CloseThemeData(htheme);
+        }
+        return false;
+    }
+
+    let len = swu * frame.height as usize * 4;
+    // SAFETY: `CreateDIBSection` 分配了 `sw_i * ph_i * 4` 字节的 32 位 BGRA 缓冲区。
+    let dst = unsafe { std::slice::from_raw_parts_mut(bits.cast::<u8>(), len) };
+    slice.copy_as_bgra(dst);
+
+    let old_bmp = unsafe { SelectObject(mem_dc, HGDIOBJ(hbmp.0)) };
+    let fmt = DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS;
+    for (i, title) in PAGE_TITLES.iter().enumerate() {
+        let is_active = i == active;
+        let font = if is_active {
+            fonts.semibold
+        } else {
+            fonts.body
+        };
+        let fg = if is_active {
+            t.text_on_accent
+        } else {
+            t.text_primary
+        };
+        let mut rc = RECT {
+            left: scale_dpi(ITEM_X + ITEM_PAD_X, dpi),
+            top: scale_dpi(ITEM_TOP_Y + (i as i32) * ITEM_STEP_Y, dpi),
+            right: scale_dpi(ITEM_X + ITEM_W - ITEM_PAD_X, dpi),
+            bottom: scale_dpi(ITEM_TOP_Y + (i as i32) * ITEM_STEP_Y + ITEM_H, dpi),
+        };
+        let wide: Vec<u16> = title.encode_utf16().collect();
+        let opts = DTTOPTS {
+            dwSize: size_of::<DTTOPTS>() as u32,
+            dwFlags: DTT_COMPOSITED | DTT_TEXTCOLOR,
+            crText: COLORREF(colorref(fg)),
+            ..Default::default()
+        };
+        unsafe {
+            let old_font = SelectObject(mem_dc, HGDIOBJ(font.0));
+            let _ = DrawThemeTextEx(htheme, mem_dc, 0, 0, &wide, fmt, &mut rc, Some(&opts));
+            if !old_font.is_invalid() {
+                SelectObject(mem_dc, old_font);
+            }
+        }
+    }
+
+    unsafe {
+        let _ = BitBlt(hdc, 0, 0, sw_i, ph_i, Some(mem_dc), 0, 0, SRCCOPY);
+        if !old_bmp.is_invalid() {
+            SelectObject(mem_dc, old_bmp);
+        }
+        let _ = DeleteObject(HGDIOBJ(hbmp.0));
+        let _ = DeleteDC(mem_dc);
+        let _ = CloseThemeData(htheme);
+    }
+    true
+}
+
+fn render_pills_overlay(
+    sw: u32,
+    ph: u32,
+    scale: f32,
+    t: &Theme,
+    active: usize,
+    hovered: Option<usize>,
+) -> Option<Frame> {
+    let mut cv = Canvas::new_pixels(sw, ph, scale)?;
     let hover_color = if t.is_dark() {
         [255, 255, 255, 18]
     } else {
@@ -147,7 +261,36 @@ pub(super) fn paint_sidebar_bg(
         }
     }
     let overlay = cv.into_frame();
-    if overlay.width == sw && overlay.height == frame.height {
+    (overlay.width == sw && overlay.height == ph).then_some(overlay)
+}
+
+fn paint_opaque_sidebar_bg(
+    frame: &mut Frame,
+    sw: u32,
+    scale: f32,
+    t: &Theme,
+    active: usize,
+    hovered: Option<usize>,
+) {
+    let sep_color = if t.is_dark() {
+        blend_over(t.sidebar_bg, [255, 255, 255, 22])
+    } else {
+        [223, 223, 228, 255]
+    };
+    let w = frame.width as usize;
+    let swu = sw as usize;
+    for y in 0..frame.height as usize {
+        let row = y * w;
+        for x in 0..swu {
+            let color = if x + 1 == swu {
+                sep_color
+            } else {
+                t.sidebar_bg
+            };
+            frame.rgba[(row + x) * 4..][..4].copy_from_slice(&color);
+        }
+    }
+    if let Some(overlay) = render_pills_overlay(sw, frame.height, scale, t, active, hovered) {
         let mut slice = Frame::empty(sw, frame.height);
         for y in 0..frame.height as usize {
             let dst = y * swu * 4;
@@ -163,8 +306,7 @@ pub(super) fn paint_sidebar_bg(
     }
 }
 
-/// 在已贴图的父窗 `HDC` 上叠加侧边栏 5 项 ClearType 中文标题。
-pub(super) unsafe fn draw_sidebar_labels(hdc: HDC, dpi: i32, fonts: FontHandles, active: usize) {
+unsafe fn draw_sidebar_labels(hdc: HDC, dpi: i32, fonts: FontHandles, active: usize) {
     let t = theme::current();
     let fmt = DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS;
     unsafe { SetBkMode(hdc, TRANSPARENT) };

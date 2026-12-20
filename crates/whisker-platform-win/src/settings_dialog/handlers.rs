@@ -33,8 +33,8 @@ pub(super) use models::{
 };
 pub(super) use mods::{clear_results as clear_mod_results, populate_mods_card};
 use paint_and_dpi::{
-    handle_activate, handle_dpi_changed, handle_left_click, handle_sidebar_hover,
-    handle_sidebar_leave, paint_dialog, update_focus_ring,
+    handle_dpi_changed, handle_left_click, handle_sidebar_hover, handle_sidebar_leave,
+    paint_dialog, update_focus_ring,
 };
 pub(super) use token_usage::populate_token_usage_card;
 
@@ -137,10 +137,6 @@ pub(super) unsafe fn dialog_proc_inner(
         }
         WM_MOUSELEAVE_MSG => {
             unsafe { handle_sidebar_leave(hwnd) };
-            LRESULT(0)
-        }
-        WM_ACTIVATE => {
-            unsafe { handle_activate(hwnd, wparam) };
             LRESULT(0)
         }
         WM_LBUTTONDOWN => {

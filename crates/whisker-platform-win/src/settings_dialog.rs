@@ -19,8 +19,8 @@ use windows::core::PCWSTR;
 use crate::{
     to_io, to_wide,
     ui::{
-        UiBrushes, UiFonts, apply_window_chrome, center_in_work, cursor_dpi_and_work,
-        init_common_controls, outer_size_for_client, theme,
+        UiBrushes, UiFonts, center_in_work, cursor_dpi_and_work, init_common_controls,
+        outer_size_for_client, scale_dpi, theme,
     },
 };
 
@@ -53,8 +53,7 @@ struct DialogState {
     dpi: i32,
     fonts: UiFonts,
     brushes: UiBrushes,
-    sidebar_backdrop: Option<whisker_render::frame::Frame>,
-    window_active: bool,
+    acrylic_enabled: bool,
     active_page: usize,
     hovered_page: Option<usize>,
     focused_id: i32,
@@ -138,8 +137,7 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
                 dpi,
                 fonts: UiFonts::new(dpi),
                 brushes: UiBrushes::new(),
-                sidebar_backdrop: None,
-                window_active: true,
+                acrylic_enabled: false,
                 active_page: 0,
                 hovered_page: None,
                 focused_id: 0,
@@ -198,7 +196,8 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
         .map_err(to_io)?;
         guard.hwnd = hwnd;
         SETTINGS_HWND.store(hwnd.0 as isize, Ordering::Release);
-        apply_window_chrome(hwnd);
+        let acrylic = theme::apply_sidebar_acrylic(hwnd, scale_dpi(sidebar::SIDEBAR_W, dpi));
+        with_active(|s| s.acrylic_enabled = acrylic);
         apply_app_icon(hwnd, HINSTANCE(instance.0));
 
         let fonts_copy = ACTIVE.with(|slot| {
@@ -213,9 +212,6 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
             populate_controls(hwnd, HINSTANCE(instance.0), dpi, handles, view);
         }
         theme::apply_tree_control_themes(hwnd);
-        let sidebar_backdrop = theme::capture_blurred_backdrop(hwnd, dpi)
-            .and_then(|full| sidebar::slice_sidebar_backdrop(&full, dpi));
-        with_active(|s| s.sidebar_backdrop = sidebar_backdrop);
         let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
         let _ = SetForegroundWindow(hwnd);
 

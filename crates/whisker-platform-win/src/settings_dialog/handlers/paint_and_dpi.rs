@@ -10,19 +10,17 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetClientRect, GetDlgItem, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
 };
 
-use crate::ui::{
-    UiFonts, blit_frame, dpi_scale, invalidate_logical, outer_size_for_client, scale_dpi, theme,
-};
+use crate::ui::{UiFonts, dpi_scale, invalidate_logical, outer_size_for_client, scale_dpi, theme};
 
 use super::super::controls::{
     FontHandles, INPUT_FRAMES, apply_layout, input_frame_for_mode, page_cards, page_dividers,
     sync_page_visibility, visible_input_frame,
 };
-use super::super::sidebar::{SIDEBAR_W, draw_sidebar_labels, hit_test, paint_sidebar_bg};
+use super::super::sidebar::{SIDEBAR_W, hit_test, paint_frame_and_sidebar};
 use super::super::{CLIENT_H, CLIENT_W, WIN_EX_STYLE, WIN_STYLE, with_active};
 
 pub(super) unsafe fn paint_dialog(hwnd: HWND) {
-    let Some((dpi, active_page, hovered_page, focused_id, rem_mode, fonts, win_active, backdrop)) =
+    let Some((dpi, active_page, hovered_page, focused_id, rem_mode, fonts, acrylic)) =
         with_active(|s| {
             (
                 s.dpi,
@@ -36,8 +34,7 @@ pub(super) unsafe fn paint_dialog(hwnd: HWND) {
                     section: s.fonts.section,
                     caption: s.fonts.caption,
                 },
-                s.window_active,
-                s.sidebar_backdrop.clone(),
+                s.acrylic_enabled,
             )
         })
     else {
@@ -64,39 +61,23 @@ pub(super) unsafe fn paint_dialog(hwnd: HWND) {
             rc.bottom.saturating_sub(rc.top).max(0) as u32,
         );
         if let Some(mut frame) = render_panel_bg(pw, ph, dpi_scale(dpi), t, &surface) {
-            paint_sidebar_bg(
-                &mut frame,
-                dpi,
-                t,
-                active_page,
-                hovered_page,
-                win_active,
-                backdrop.as_ref(),
-            );
             unsafe {
-                blit_frame(hdc, 0, 0, &frame);
-                draw_sidebar_labels(hdc, dpi, fonts, active_page);
+                paint_frame_and_sidebar(
+                    hdc,
+                    hwnd,
+                    &mut frame,
+                    dpi,
+                    t,
+                    active_page,
+                    hovered_page,
+                    acrylic,
+                    fonts,
+                );
             }
         }
     }
     unsafe {
         let _ = EndPaint(hwnd, &ps);
-    }
-}
-
-pub(super) unsafe fn handle_activate(hwnd: HWND, wparam: WPARAM) {
-    let active = (wparam.0 & 0xFFFF) != 0;
-    let changed = with_active(|s| {
-        if s.window_active != active {
-            s.window_active = active;
-            Some(s.dpi)
-        } else {
-            None
-        }
-    })
-    .flatten();
-    if let Some(dpi) = changed {
-        unsafe { invalidate_logical(hwnd, dpi, 0, 0, SIDEBAR_W, CLIENT_H) };
     }
 }
 
@@ -130,7 +111,8 @@ pub(super) unsafe fn handle_dpi_changed(hwnd: HWND, wparam: WPARAM, lparam: LPAR
             oh,
             SWP_NOZORDER | SWP_NOACTIVATE,
         );
-        theme::apply_window_chrome(hwnd);
+        let acrylic = theme::apply_sidebar_acrylic(hwnd, scale_dpi(SIDEBAR_W, new_dpi));
+        with_active(|s| s.acrylic_enabled = acrylic);
         theme::apply_tree_control_themes(hwnd);
         let _ = InvalidateRect(Some(hwnd), None, false);
     }

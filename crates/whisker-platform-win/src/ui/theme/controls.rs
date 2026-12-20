@@ -9,12 +9,15 @@ use whisker_render::{
 };
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Dwm::{
-    DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE,
-    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmSetWindowAttribute,
+    DWM_SYSTEMBACKDROP_TYPE, DWMWA_BORDER_COLOR, DWMWA_CAPTION_COLOR, DWMWA_COLOR_DEFAULT,
+    DWMWA_SYSTEMBACKDROP_TYPE, DWMWA_TEXT_COLOR, DWMWA_USE_IMMERSIVE_DARK_MODE,
+    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND, DwmExtendFrameIntoClientArea,
+    DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
     ClientToScreen, RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME, RDW_INVALIDATE, RedrawWindow,
 };
+use windows::Win32::UI::Controls::MARGINS;
 use windows::Win32::UI::Controls::{COMBOBOXINFO, GetComboBoxInfo, SetWindowTheme};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, GWL_STYLE, GetClassNameW, GetClientRect, GetWindowLongPtrW, SWP_FRAMECHANGED,
@@ -27,6 +30,8 @@ use crate::ui::{UiBrushes, dpi_scale, widgets::surface_role};
 use super::{SurfaceRole, is_dark};
 
 const DARK_EXPLORER: PCWSTR = w!("DarkMode_Explorer");
+/// `DWMSBT_TRANSIENTWINDOW`（Win11 22H2+ 原生实时 Acrylic 亚克力磨砂，失焦自动切纯色）。
+const DWMSBT_ACRYLIC: DWM_SYSTEMBACKDROP_TYPE = DWM_SYSTEMBACKDROP_TYPE(3);
 
 /// 为顶层窗口应用 DWM 深浅沉浸标题栏、圆角与融合配色；不支持的属性静默忽略。
 pub(crate) fn apply_window_chrome(hwnd: HWND) {
@@ -43,6 +48,48 @@ pub(crate) fn apply_window_chrome(hwnd: HWND) {
     set(DWMWA_CAPTION_COLOR, colorref(theme.window_bg));
     set(DWMWA_TEXT_COLOR, colorref(theme.text_primary));
     set(DWMWA_BORDER_COLOR, colorref(theme.card_border_solid));
+}
+
+/// 为设置面板启用 Win11 原生实时 Acrylic 磨砂：顶部标题栏与左侧 `sidebar_px` 边栏共享连续实时毛玻璃，
+/// 失焦自动切纯色，右侧内容区保持纯白/纯黑不透明；Win10 或不支持的系统自动回退 `apply_window_chrome` 并返回 `false`。
+pub(crate) fn apply_sidebar_acrylic(hwnd: HWND, sidebar_px: i32) -> bool {
+    if hwnd.is_invalid() || sidebar_px <= 0 {
+        return false;
+    }
+    let dark = is_dark();
+    let theme = Theme::sequoia(dark);
+    let set_u32 = |attr, val: u32| unsafe {
+        DwmSetWindowAttribute(hwnd, attr, (&val as *const u32).cast::<c_void>(), 4)
+    };
+    let _ = set_u32(DWMWA_USE_IMMERSIVE_DARK_MODE, u32::from(dark));
+    let _ = set_u32(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND.0 as u32);
+    let _ = set_u32(DWMWA_TEXT_COLOR, colorref(theme.text_primary));
+    let _ = set_u32(DWMWA_BORDER_COLOR, colorref(theme.card_border_solid));
+    // 清除自定义标题栏纯色覆盖，让标题栏与左侧边栏共享同一块连续实时 Acrylic 材质。
+    let _ = set_u32(DWMWA_CAPTION_COLOR, DWMWA_COLOR_DEFAULT);
+    let backdrop = DWMSBT_ACRYLIC;
+    let backdrop_ok = unsafe {
+        DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_SYSTEMBACKDROP_TYPE,
+            (&backdrop as *const DWM_SYSTEMBACKDROP_TYPE).cast::<c_void>(),
+            size_of::<DWM_SYSTEMBACKDROP_TYPE>() as u32,
+        )
+    }
+    .is_ok();
+    let margins = MARGINS {
+        cxLeftWidth: sidebar_px,
+        cxRightWidth: 0,
+        cyTopHeight: 0,
+        cyBottomHeight: 0,
+    };
+    let extend_ok = unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins) }.is_ok();
+    if backdrop_ok && extend_ok {
+        true
+    } else {
+        apply_window_chrome(hwnd);
+        false
+    }
 }
 
 /// 为带滚动条或列表框的 Win32 控件应用 `DarkMode_Explorer`（浅色时恢复默认主题）。
