@@ -45,7 +45,6 @@ pub(in crate::runtime) enum ContextAction {
     TriggerPawprints,
     DrinkTogether,
     CycleDailyMood,
-    FeedMenu,
     FeedFish,
     FeedTube,
     ExportSticker,
@@ -89,15 +88,7 @@ pub(super) fn check_label(checked: bool, label: &str) -> String {
     }
 }
 
-/// 构建「喂食」二级选择菜单（小鱼干 / 猫条）。
-pub(super) fn build_feed_submenu() -> Vec<(String, Option<ContextAction>)> {
-    vec![
-        ("喂小鱼干".to_string(), Some(ContextAction::FeedFish)),
-        ("喂猫条".to_string(), Some(ContextAction::FeedTube)),
-    ]
-}
-
-/// 按重要性与使用意图分层组装右键主菜单（12 项高频操作，分对话、照顾玩耍、专注陪伴、档案系统四层；`show_debug_menu` 开启时追加「调试面板…」）。
+/// 按重要性与使用意图分层组装右键主菜单（13 项高频操作，分对话、照顾玩耍、专注陪伴、档案系统四层；`show_debug_menu` 开启时追加「调试面板…」）。
 pub(super) fn build_context_menu(
     settings: &AppSettings,
     pomodoro: &PomodoroStatus,
@@ -108,7 +99,8 @@ pub(super) fn build_context_menu(
         ("聊一句…".to_string(), Some(ContextAction::QuickChat)),
         ("-".to_string(), None),
         // 第二层：照顾与玩耍
-        ("喂食 ▸".to_string(), Some(ContextAction::FeedMenu)),
+        ("喂小鱼干".to_string(), Some(ContextAction::FeedFish)),
+        ("喂猫条".to_string(), Some(ContextAction::FeedTube)),
         ("一起喝口水".to_string(), Some(ContextAction::DrinkTogether)),
         (
             check_label(state.laser_active, "追逐游戏"),
@@ -183,26 +175,9 @@ impl App {
             None => None,
         };
         self.modal_time += opened.elapsed();
-        let Some(mut action) = picked.and_then(|i| entries.get(i)).and_then(|(_, a)| *a) else {
+        let Some(action) = picked.and_then(|i| entries.get(i)).and_then(|(_, a)| *a) else {
             return Ok(());
         };
-        if action == ContextAction::FeedMenu {
-            let sub_entries = build_feed_submenu();
-            let sub_labels: Vec<&str> = sub_entries.iter().map(|(t, _)| t.as_str()).collect();
-            let sub_opened = std::time::Instant::now();
-            let sub_picked = match self.surface.as_mut() {
-                Some(surface) => surface.popup_menu(&sub_labels)?,
-                None => None,
-            };
-            self.modal_time += sub_opened.elapsed();
-            let Some(sub_action) = sub_picked
-                .and_then(|i| sub_entries.get(i))
-                .and_then(|(_, a)| *a)
-            else {
-                return Ok(());
-            };
-            action = sub_action;
-        }
         let now = self.clock.mono();
         if let ContextAction::Core(item) = action {
             self.feed(vec![Event::Menu { item, now }])?;
@@ -242,7 +217,6 @@ impl App {
             | ContextAction::TriggerPawprints
             | ContextAction::DrinkTogether
             | ContextAction::CycleDailyMood
-            | ContextAction::FeedMenu
             | ContextAction::FeedFish
             | ContextAction::FeedTube
             | ContextAction::ExportSticker

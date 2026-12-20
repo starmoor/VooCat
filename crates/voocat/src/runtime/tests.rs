@@ -39,8 +39,6 @@ struct Script {
     menus: Cell<usize>,
     /// 弹出菜单默认返回的选择下标，None 表示取消。
     menu_choice: Cell<Option<usize>>,
-    /// 连续弹出多级菜单时按顺序消费的选择下标队列（非空时优先于 `menu_choice`）。
-    menu_queue: RefCell<VecDeque<Option<usize>>>,
     moves: RefCell<Vec<Point>>,
     /// 钩子被重装了几次。
     rearms: Cell<usize>,
@@ -92,9 +90,6 @@ impl Surface for FakeSurface {
 
     fn popup_menu(&mut self, _items: &[&str]) -> io::Result<Option<usize>> {
         self.0.menus.set(self.0.menus.get() + 1);
-        if let Some(next) = self.0.menu_queue.borrow_mut().pop_front() {
-            return Ok(next);
-        }
         Ok(self.0.menu_choice.get())
     }
 

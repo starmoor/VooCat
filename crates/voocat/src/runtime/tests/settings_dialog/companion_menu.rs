@@ -7,35 +7,14 @@ use super::SETTINGS_SESSION_TEST_LOCK;
 
 fn pick_companion_action(app: &mut App, script: &Script, target: menu::ContextAction) {
     let st = app.world.pomodoro_status(app.clock.mono());
-    let entries = menu::build_context_menu(
+    let idx = menu::build_context_menu(
         &app.settings,
         &st,
         menu::CompanionMenuState::from_world(&app.world),
-    );
-    if matches!(
-        target,
-        menu::ContextAction::FeedFish | menu::ContextAction::FeedTube
-    ) {
-        let feed_idx = entries
-            .iter()
-            .position(|(_, act)| *act == Some(menu::ContextAction::FeedMenu))
-            .expect("喂食一级入口必须存在");
-        let sub_idx = menu::build_feed_submenu()
-            .iter()
-            .position(|(_, act)| *act == Some(target))
-            .expect("喂食二级入口必须存在");
-        let mut q = script.menu_queue.borrow_mut();
-        q.clear();
-        q.push_back(Some(feed_idx));
-        q.push_back(Some(sub_idx));
-        drop(q);
-        app.open_context_menu().unwrap();
-        return;
-    }
-    let idx = entries
-        .iter()
-        .position(|(_, act)| *act == Some(target))
-        .expect("菜单项必须存在");
+    )
+    .iter()
+    .position(|(_, act)| *act == Some(target))
+    .expect("菜单项必须存在");
     script.menu_choice.set(Some(idx));
     app.open_context_menu().unwrap();
 }

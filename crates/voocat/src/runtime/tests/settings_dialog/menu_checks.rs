@@ -20,12 +20,13 @@ fn hides_care_actions_and_reflects_minimal_daily_menu() {
         .iter()
         .filter_map(|(text, act)| act.map(|a| (text.as_str(), a)))
         .collect();
-    assert_eq!(actionable.len(), 12, "默认右键主菜单应含 12 项高频日常操作");
+    assert_eq!(actionable.len(), 13, "默认右键主菜单应含 13 项高频日常操作");
     assert_eq!(
         actionable,
         vec![
             ("聊一句…", menu::ContextAction::QuickChat),
-            ("喂食 ▸", menu::ContextAction::FeedMenu),
+            ("喂小鱼干", menu::ContextAction::FeedFish),
+            ("喂猫条", menu::ContextAction::FeedTube),
             ("一起喝口水", menu::ContextAction::DrinkTogether),
             ("追逐游戏", menu::ContextAction::ToggleLaser),
             ("丢毛线球", menu::ContextAction::ToggleYarnBall),
@@ -49,17 +50,10 @@ fn hides_care_actions_and_reflects_minimal_daily_menu() {
         ("-".to_string(), None),
         "核心对话「聊一句…」应独立位于第一层，与娱乐和照顾项通过分隔线区分"
     );
-    let feed_sub = menu::build_feed_submenu();
-    assert_eq!(
-        feed_sub,
-        vec![
-            ("喂小鱼干".to_string(), Some(menu::ContextAction::FeedFish)),
-            ("喂猫条".to_string(), Some(menu::ContextAction::FeedTube)),
-        ]
-    );
 
     for excluded in [
         "摸摸头",
+        "喂食",
         "喂水",
         "玩一会儿",
         "给零食",
