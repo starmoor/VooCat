@@ -77,7 +77,7 @@ pub(super) unsafe fn populate_instances_card(b: &Builder, view: &SettingsView) {
 }
 
 pub(super) unsafe fn handle_stop_instance(hwnd: HWND) {
-    let Ok(list) = (unsafe { dlg_item(hwnd, ID_INST_LIST) }) else {
+    let Ok(list) = (unsafe { GetDlgItem(Some(hwnd), ID_INST_LIST) }) else {
         return;
     };
     let sel = unsafe { SendMessageW(list, LB_GETCURSEL_MSG, None, None).0 };
@@ -106,8 +106,8 @@ pub(super) unsafe fn handle_stop_instance(hwnd: HWND) {
 }
 
 pub(super) unsafe fn sync_selected_instance_name(hwnd: HWND) {
-    let (Ok(list), Ok(edit)) = (unsafe { dlg_item(hwnd, ID_INST_LIST) }, unsafe {
-        dlg_item(hwnd, ID_CAT_NAME)
+    let (Ok(list), Ok(edit)) = (unsafe { GetDlgItem(Some(hwnd), ID_INST_LIST) }, unsafe {
+        GetDlgItem(Some(hwnd), ID_CAT_NAME)
     }) else {
         return;
     };
@@ -131,7 +131,7 @@ pub(super) unsafe fn sync_selected_instance_name(hwnd: HWND) {
 }
 
 pub(super) unsafe fn handle_delete_instance(hwnd: HWND) {
-    let Ok(list) = (unsafe { dlg_item(hwnd, ID_INST_LIST) }) else {
+    let Ok(list) = (unsafe { GetDlgItem(Some(hwnd), ID_INST_LIST) }) else {
         return;
     };
     let sel = unsafe { SendMessageW(list, LB_GETCURSEL_MSG, None, None).0 };

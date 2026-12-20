@@ -5,12 +5,12 @@ use std::sync::Mutex;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Gdi::InvalidateRect;
 use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
-use windows::Win32::UI::WindowsAndMessaging::SetWindowTextW;
+use windows::Win32::UI::WindowsAndMessaging::{GetDlgItem, SetWindowTextW};
 use windows::core::PCWSTR;
 
 use crate::to_wide;
 
-use super::super::super::{ID_LLM_MODEL_FETCH, ID_LLM_MODEL_HINT, ID_LLM_MODEL_PICK, dlg_item};
+use super::super::{ID_LLM_MODEL_FETCH, ID_LLM_MODEL_HINT, ID_LLM_MODEL_PICK};
 
 pub(super) struct ModelFetchResult {
     pub(super) session_id: u64,
@@ -44,7 +44,7 @@ pub(in crate::settings_dialog) const fn url_cue_for_provider(idx: usize) -> &'st
 }
 
 pub(super) unsafe fn set_hint(hwnd: HWND, text: &str) {
-    if let Ok(ctrl) = unsafe { dlg_item(hwnd, ID_LLM_MODEL_HINT) } {
+    if let Ok(ctrl) = unsafe { GetDlgItem(Some(hwnd), ID_LLM_MODEL_HINT) } {
         let wide = to_wide(text);
         unsafe {
             let _ = SetWindowTextW(ctrl, PCWSTR(wide.as_ptr()));
@@ -54,14 +54,14 @@ pub(super) unsafe fn set_hint(hwnd: HWND, text: &str) {
 }
 
 pub(super) unsafe fn sync_buttons(hwnd: HWND, loading: bool, has_models: bool) {
-    if let Ok(fetch_btn) = unsafe { dlg_item(hwnd, ID_LLM_MODEL_FETCH) } {
+    if let Ok(fetch_btn) = unsafe { GetDlgItem(Some(hwnd), ID_LLM_MODEL_FETCH) } {
         let label = to_wide(if loading { "获取中…" } else { "获取" });
         unsafe {
             let _ = SetWindowTextW(fetch_btn, PCWSTR(label.as_ptr()));
             let _ = EnableWindow(fetch_btn, !loading);
         }
     }
-    if let Ok(pick_btn) = unsafe { dlg_item(hwnd, ID_LLM_MODEL_PICK) } {
+    if let Ok(pick_btn) = unsafe { GetDlgItem(Some(hwnd), ID_LLM_MODEL_PICK) } {
         unsafe {
             let _ = EnableWindow(pick_btn, has_models && !loading);
         }

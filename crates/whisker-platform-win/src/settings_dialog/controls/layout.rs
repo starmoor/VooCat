@@ -301,7 +301,7 @@ pub(in crate::settings_dialog) unsafe fn sync_page_visibility(
         .get(active_page)
         .copied()
         .unwrap_or(PAGE_TITLES[0]);
-    if let Ok(title_ctrl) = unsafe { dlg_item(hwnd, ID_PAGE_TITLE) } {
+    if let Ok(title_ctrl) = unsafe { GetDlgItem(Some(hwnd), ID_PAGE_TITLE) } {
         let wide = to_wide(title);
         unsafe {
             let _ = SetWindowTextW(title_ctrl, PCWSTR(wide.as_ptr()));
@@ -309,7 +309,7 @@ pub(in crate::settings_dialog) unsafe fn sync_page_visibility(
         }
     }
     for &(id, _, _, scope) in LAYOUT_TABLE {
-        let Ok(ctrl) = (unsafe { dlg_item(hwnd, id) }) else {
+        let Ok(ctrl) = (unsafe { GetDlgItem(Some(hwnd), id) }) else {
             continue;
         };
         let cmd = if control_visible(id, scope, active_page, rem_mode) {
@@ -323,9 +323,6 @@ pub(in crate::settings_dialog) unsafe fn sync_page_visibility(
     }
     unsafe {
         let _ = InvalidateRect(Some(hwnd), None, false);
-        if let Some(pane) = with_active(|s| s.right_pane).filter(|h| !h.is_invalid()) {
-            let _ = InvalidateRect(Some(pane), None, false);
-        }
     }
 }
 
@@ -336,29 +333,13 @@ pub(in crate::settings_dialog) unsafe fn apply_layout(
     fonts: FontHandles,
     rem_mode: usize,
 ) {
-    if let Some(pane) = with_active(|s| s.right_pane).filter(|h| !h.is_invalid()) {
-        let sw = scale_dpi(super::super::sidebar::SIDEBAR_W, dpi);
-        let cw = scale_dpi(CLIENT_W, dpi);
-        let ch = scale_dpi(CLIENT_H, dpi);
-        unsafe {
-            let _ = SetWindowPos(
-                pane,
-                None,
-                sw,
-                0,
-                cw - sw,
-                ch,
-                SWP_NOZORDER | SWP_NOACTIVATE,
-            );
-        }
-    }
     for &(id, base_r, slot, _) in LAYOUT_TABLE {
         let r = if id == ID_REM_AT {
             rem_at_frame(rem_mode).edit_inner()
         } else {
             base_r
         };
-        let Ok(ctrl) = (unsafe { dlg_item(hwnd, id) }) else {
+        let Ok(ctrl) = (unsafe { GetDlgItem(Some(hwnd), id) }) else {
             continue;
         };
         let move_h = if matches!(slot, Combo) { 180 } else { r.h };
@@ -370,14 +351,7 @@ pub(in crate::settings_dialog) unsafe fn apply_layout(
                 Caption => set_child_font(ctrl, fonts.caption),
                 Segmented => segmented::update_style(ctrl, (fonts.body, fonts.semibold), dpi),
             }
-            move_child(
-                ctrl,
-                dpi,
-                r.x - super::super::sidebar::SIDEBAR_W,
-                r.y,
-                r.w,
-                move_h,
-            );
+            move_child(ctrl, dpi, r.x, r.y, r.w, move_h);
         }
     }
 }

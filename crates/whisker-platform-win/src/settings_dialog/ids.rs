@@ -6,7 +6,6 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 pub(super) const DIALOG_CLASS: &str = "VooCatSettingsDialog";
-pub(super) const RIGHT_PANE_CLASS: &str = "VooCatSettingsRightPane";
 pub(super) const WIN_STYLE: WINDOW_STYLE =
     WINDOW_STYLE(WS_OVERLAPPED.0 | WS_CAPTION.0 | WS_SYSMENU.0 | WS_CLIPCHILDREN.0);
 pub(super) const WIN_EX_STYLE: WINDOW_EX_STYLE = WINDOW_EX_STYLE(WS_EX_TOPMOST.0);

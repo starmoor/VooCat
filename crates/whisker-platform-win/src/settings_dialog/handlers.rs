@@ -34,52 +34,9 @@ pub(super) use models::{
 pub(super) use mods::{clear_results as clear_mod_results, populate_mods_card};
 use paint_and_dpi::{
     handle_dpi_changed, handle_left_click, handle_sidebar_hover, handle_sidebar_leave,
-    paint_dialog, paint_right_pane, update_focus_ring,
+    paint_dialog, update_focus_ring,
 };
 pub(super) use token_usage::populate_token_usage_card;
-
-pub(super) unsafe extern "system" fn right_pane_proc(
-    hwnd: HWND,
-    msg: u32,
-    wparam: WPARAM,
-    lparam: LPARAM,
-) -> LRESULT {
-    std::panic::catch_unwind(|| unsafe { right_pane_proc_inner(hwnd, msg, wparam, lparam) })
-        .unwrap_or_else(|_| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
-}
-
-unsafe fn right_pane_proc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
-    match msg {
-        WM_ERASEBKGND => LRESULT(1),
-        WM_PAINT => {
-            unsafe { paint_right_pane(hwnd) };
-            LRESULT(0)
-        }
-        WM_COMMAND | WM_DRAWITEM | WM_CTLCOLORSTATIC | WM_CTLCOLOREDIT | WM_CTLCOLORLISTBOX
-        | WM_CTLCOLORBTN => {
-            if let Ok(parent) = unsafe { GetParent(hwnd) }
-                && !parent.is_invalid()
-            {
-                return unsafe { SendMessageW(parent, msg, Some(wparam), Some(lparam)) };
-            }
-            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
-        }
-        WM_LBUTTONDOWN => {
-            if let Ok(parent) = unsafe { GetParent(hwnd) }
-                && !parent.is_invalid()
-            {
-                let dpi = with_active(|s| s.dpi).unwrap_or(96);
-                let px =
-                    (lparam.0 & 0xFFFF) as i16 as i32 + scale_dpi(super::sidebar::SIDEBAR_W, dpi);
-                let py = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
-                let shifted = LPARAM(((py as u16 as usize) << 16 | (px as u16 as usize)) as isize);
-                return unsafe { SendMessageW(parent, msg, Some(wparam), Some(shifted)) };
-            }
-            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
-        }
-        _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
-    }
-}
 
 pub(super) unsafe extern "system" fn dialog_proc(
     hwnd: HWND,
@@ -102,18 +59,6 @@ pub(super) unsafe fn dialog_proc_inner(
         WM_ERASEBKGND => LRESULT(1),
         WM_PAINT => {
             unsafe { paint_dialog(hwnd) };
-            LRESULT(0)
-        }
-        WM_ENTERSIZEMOVE => {
-            if with_active(|s| s.backdrop.is_win10_swca()).unwrap_or(false) {
-                theme::set_win10_swca_drag_mode(hwnd, true);
-            }
-            LRESULT(0)
-        }
-        WM_EXITSIZEMOVE => {
-            if with_active(|s| s.backdrop.is_win10_swca()).unwrap_or(false) {
-                theme::set_win10_swca_drag_mode(hwnd, false);
-            }
             LRESULT(0)
         }
         DM_GETDEFID => def_id_result(ID_SAVE),
@@ -292,14 +237,14 @@ pub(super) unsafe fn dialog_proc_inner(
 }
 
 pub(super) unsafe fn read_text(hwnd: HWND, id: i32) -> String {
-    let Ok(ctrl) = (unsafe { dlg_item(hwnd, id) }) else {
+    let Ok(ctrl) = (unsafe { GetDlgItem(Some(hwnd), id) }) else {
         return String::new();
     };
     unsafe { crate::window_text(ctrl) }.trim().to_string()
 }
 
 pub(super) unsafe fn is_checked(hwnd: HWND, id: i32) -> bool {
-    let Ok(ctrl) = (unsafe { dlg_item(hwnd, id) }) else {
+    let Ok(ctrl) = (unsafe { GetDlgItem(Some(hwnd), id) }) else {
         return false;
     };
     unsafe { SendMessageW(ctrl, BM_GETCHECK_MSG, None, None).0 as usize == BST_CHECKED_VAL }

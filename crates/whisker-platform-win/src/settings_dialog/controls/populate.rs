@@ -5,7 +5,7 @@ use whisker_platform::settings::WeatherModeSetting;
 use whisker_render::ui::controls::ButtonKind;
 use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 
-use crate::ui::SurfaceRole;
+use crate::ui::{SurfaceRole, segmented};
 
 use super::super::sidebar::PAGE_TITLES;
 use super::super::*;
@@ -49,18 +49,18 @@ fn initial_data_dir_hint(view: &SettingsView) -> String {
 
 pub(in crate::settings_dialog) unsafe fn populate_controls(
     hwnd: HWND,
-    right_pane: HWND,
     inst: HINSTANCE,
     dpi: i32,
     fonts: FontHandles,
     view: &SettingsView,
 ) {
     let b = Builder {
-        hwnd: right_pane,
+        hwnd,
         inst,
         dpi,
         fonts,
     };
+    let seg_fonts = (fonts.body, fonts.semibold);
     unsafe {
         // 顶部当前分类大标题
         b.label(ID_PAGE_TITLE, PAGE_TITLES[0], br(196, 14, 320, 24), true);
@@ -72,12 +72,21 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
             WanderFrequency::Rare => 1,
             WanderFrequency::Normal => 2,
         };
-        b.segmented(
-            ID_WANDER,
-            &["关闭", "偶尔", "正常"],
-            wander_idx,
-            SurfaceRole::Card,
-            br(540, 52, 204, 26),
+        let _ = segmented::create_segmented(
+            hwnd,
+            inst,
+            seg_fonts,
+            dpi,
+            &segmented::SegmentedSpec {
+                labels: &["关闭", "偶尔", "正常"],
+                selected: wander_idx,
+                bg: SurfaceRole::Card,
+                x: 540,
+                y: 52,
+                w: 204,
+                h: 26,
+                id: ID_WANDER,
+            },
         );
         b.toggle(
             ID_DND,
@@ -155,12 +164,21 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
         let shadow_idx = usize::from(
             view.shadow_style == whisker_platform::settings::ShadowStyleSetting::NeutralHalo,
         );
-        b.segmented(
-            ID_SHADOW_STYLE,
-            &["经典暗影", "高对比描边"],
-            shadow_idx,
-            SurfaceRole::Card,
-            br(554, 176, 190, 26),
+        let _ = segmented::create_segmented(
+            hwnd,
+            inst,
+            seg_fonts,
+            dpi,
+            &segmented::SegmentedSpec {
+                labels: &["经典暗影", "高对比描边"],
+                selected: shadow_idx,
+                bg: SurfaceRole::Card,
+                x: 554,
+                y: 176,
+                w: 190,
+                h: 26,
+                id: ID_SHADOW_STYLE,
+            },
         );
 
         b.label(
@@ -169,16 +187,25 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
             br(212, 238, 120, 18),
             false,
         );
-        b.segmented(
-            ID_WEATHER_MODE,
-            &[
-                WeatherModeSetting::Off.label(),
-                WeatherModeSetting::Manual.label(),
-                WeatherModeSetting::LiveSync.label(),
-            ],
-            view.weather_mode.index(),
-            SurfaceRole::Card,
-            br(528, 234, 216, 26),
+        let _ = segmented::create_segmented(
+            hwnd,
+            inst,
+            seg_fonts,
+            dpi,
+            &segmented::SegmentedSpec {
+                labels: &[
+                    WeatherModeSetting::Off.label(),
+                    WeatherModeSetting::Manual.label(),
+                    WeatherModeSetting::LiveSync.label(),
+                ],
+                selected: view.weather_mode.index(),
+                bg: SurfaceRole::Card,
+                x: 528,
+                y: 234,
+                w: 216,
+                h: 26,
+                id: ID_WEATHER_MODE,
+            },
         );
         b.label(
             ID_LBL_WEATHER_MANUAL,
@@ -271,12 +298,21 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
         );
         b.label(ID_LBL_PROVIDER, "服务商", br(212, 94, 80, 18), false);
         let prov_idx = super::super::provider_index(&view.llm_provider);
-        b.segmented(
-            ID_LLM_PROVIDER,
-            &["DeepSeek", "GLM", "自定义"],
-            prov_idx,
-            SurfaceRole::Card,
-            br(504, 90, 240, 26),
+        let _ = segmented::create_segmented(
+            hwnd,
+            inst,
+            seg_fonts,
+            dpi,
+            &segmented::SegmentedSpec {
+                labels: &["DeepSeek", "GLM", "自定义"],
+                selected: prov_idx,
+                bg: SurfaceRole::Card,
+                x: 504,
+                y: 90,
+                w: 240,
+                h: 26,
+                id: ID_LLM_PROVIDER,
+            },
         );
         b.label(ID_LBL_MODEL, "模型", br(212, 132, 68, 18), false);
         b.edit(

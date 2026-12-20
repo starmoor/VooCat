@@ -5,7 +5,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 use whisker_core::time::UnixMs;
 use whisker_platform::settings::{format_reminder_new_row, format_reminder_view_row};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-use windows::Win32::UI::WindowsAndMessaging::{SendMessageW, SetWindowTextW};
+use windows::Win32::UI::WindowsAndMessaging::{GetDlgItem, SendMessageW, SetWindowTextW};
 use windows::core::PCWSTR;
 
 use crate::{timezone::local_offset_secs, to_wide, ui::segmented};
@@ -13,7 +13,7 @@ use crate::{timezone::local_offset_secs, to_wide, ui::segmented};
 use super::super::{
     ID_REM_AT, ID_REM_DAYS, ID_REM_EVERY, ID_REM_LIST, ID_REM_MODE, ID_REM_TEXT, ID_REM_WINDOW,
     LB_ADDSTRING_MSG, LB_DELETESTRING_MSG, LB_GETCURSEL_MSG, LB_INSERTSTRING_MSG, LB_SETCURSEL_MSG,
-    ReminderSlot, dlg_item, read_text, with_active,
+    ReminderSlot, read_text, with_active,
 };
 use super::{
     REM_MODE_DAILY, REM_MODE_INTERVAL, REM_MODE_ONCE, clear_rem_hint, set_rem_hint,
@@ -29,7 +29,7 @@ fn current_unix_ms() -> u64 {
 
 pub(in crate::settings_dialog) unsafe fn handle_add_reminder(hwnd: HWND) {
     let text = unsafe { read_text(hwnd, ID_REM_TEXT) };
-    let mode = unsafe { dlg_item(hwnd, ID_REM_MODE) }
+    let mode = unsafe { GetDlgItem(Some(hwnd), ID_REM_MODE) }
         .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
         .unwrap_or(REM_MODE_INTERVAL);
     let (at_raw, days_raw, every_raw, window_raw) = if mode == REM_MODE_INTERVAL {
@@ -79,7 +79,7 @@ pub(in crate::settings_dialog) unsafe fn handle_add_reminder(hwnd: HWND) {
     unsafe { clear_rem_hint(hwnd) };
 
     let display = format_reminder_new_row(&rem);
-    if let Ok(list) = unsafe { dlg_item(hwnd, ID_REM_LIST) } {
+    if let Ok(list) = unsafe { GetDlgItem(Some(hwnd), ID_REM_LIST) } {
         let w = to_wide(&display);
         unsafe {
             SendMessageW(
@@ -91,20 +91,20 @@ pub(in crate::settings_dialog) unsafe fn handle_add_reminder(hwnd: HWND) {
         }
     }
     let empty = to_wide("");
-    if let Ok(ctrl) = unsafe { dlg_item(hwnd, ID_REM_TEXT) } {
+    if let Ok(ctrl) = unsafe { GetDlgItem(Some(hwnd), ID_REM_TEXT) } {
         unsafe {
             let _ = SetWindowTextW(ctrl, PCWSTR(empty.as_ptr()));
         }
     }
     if mode != REM_MODE_INTERVAL
-        && let Ok(ctrl) = unsafe { dlg_item(hwnd, ID_REM_AT) }
+        && let Ok(ctrl) = unsafe { GetDlgItem(Some(hwnd), ID_REM_AT) }
     {
         unsafe {
             let _ = SetWindowTextW(ctrl, PCWSTR(empty.as_ptr()));
         }
     }
     if mode == REM_MODE_DAILY
-        && let Ok(ctrl) = unsafe { dlg_item(hwnd, ID_REM_DAYS) }
+        && let Ok(ctrl) = unsafe { GetDlgItem(Some(hwnd), ID_REM_DAYS) }
     {
         unsafe {
             let _ = SetWindowTextW(ctrl, PCWSTR(empty.as_ptr()));
@@ -116,7 +116,7 @@ pub(in crate::settings_dialog) unsafe fn handle_add_reminder(hwnd: HWND) {
 }
 
 pub(in crate::settings_dialog) unsafe fn handle_remove_reminder(hwnd: HWND) {
-    let Ok(list) = (unsafe { dlg_item(hwnd, ID_REM_LIST) }) else {
+    let Ok(list) = (unsafe { GetDlgItem(Some(hwnd), ID_REM_LIST) }) else {
         return;
     };
     let sel = unsafe { SendMessageW(list, LB_GETCURSEL_MSG, None, None).0 };
@@ -155,7 +155,7 @@ enum ToggleOutcome {
 
 /// 切换选中已有未完成提醒的启停状态并即时刷新列表行文案（点保存落盘）。
 pub(in crate::settings_dialog) unsafe fn handle_toggle_reminder(hwnd: HWND) {
-    let Ok(list) = (unsafe { dlg_item(hwnd, ID_REM_LIST) }) else {
+    let Ok(list) = (unsafe { GetDlgItem(Some(hwnd), ID_REM_LIST) }) else {
         return;
     };
     let sel = unsafe { SendMessageW(list, LB_GETCURSEL_MSG, None, None).0 };
@@ -242,7 +242,7 @@ pub(in crate::settings_dialog) unsafe fn handle_prune_done_reminders(hwnd: HWND)
         }
         return;
     }
-    if let Ok(list) = unsafe { dlg_item(hwnd, ID_REM_LIST) } {
+    if let Ok(list) = unsafe { GetDlgItem(Some(hwnd), ID_REM_LIST) } {
         for &idx in done_indices.iter().rev() {
             unsafe {
                 SendMessageW(list, LB_DELETESTRING_MSG, Some(WPARAM(idx)), None);

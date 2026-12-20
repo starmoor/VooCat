@@ -60,15 +60,14 @@ pub(super) fn hit_test(px: i32, py: i32, dpi: i32) -> Option<usize> {
     None
 }
 
-/// 仅绘制左侧导航边栏（`0..sw`）：
-/// - `acrylic = true` 时，侧边栏背景透明清零让 Win11 DWM / Win10 SWCA 实时 Acrylic 透出，并用 `DrawThemeTextEx(DTT_COMPOSITED)` 写入完整 Alpha 的 ClearType 文字；
-/// - `acrylic = false`（或主题句柄不可用）时，回退纯色 `t.sidebar_bg` 与不透明预乘绘制。
+/// 绘制整窗背景与左侧边栏：
+/// - `acrylic = true` 时，侧边栏背景透明清零让 Win11 DWM 实时 Acrylic 透出，并用 `DrawThemeTextEx(DTT_COMPOSITED)` 写入完整 Alpha 的 ClearType 文字；
+/// - `acrylic = false`（Win10 或主题句柄不可用）时，回退纯色 `t.sidebar_bg` 与标准 `DrawTextW`。
 #[allow(clippy::too_many_arguments)]
-pub(super) unsafe fn paint_sidebar_only(
+pub(super) unsafe fn paint_frame_and_sidebar(
     hdc: HDC,
     hwnd: HWND,
-    sw: u32,
-    ph: u32,
+    frame: &mut Frame,
     dpi: i32,
     t: &Theme,
     active: usize,
@@ -77,36 +76,37 @@ pub(super) unsafe fn paint_sidebar_only(
     fonts: FontHandles,
 ) {
     let scale = dpi_scale(dpi);
-    if sw == 0 || ph == 0 {
+    let sw = (scale_dpi(SIDEBAR_W, dpi) as u32).min(frame.width);
+    if sw == 0 || frame.height == 0 {
+        unsafe { blit_frame(hdc, 0, 0, frame) };
         return;
     }
 
     if unsafe {
         paint_composited_sidebar(
-            hdc, hwnd, sw, ph, dpi, scale, t, active, hovered, acrylic, fonts,
+            hdc, hwnd, frame, sw, dpi, scale, t, active, hovered, acrylic, fonts,
         )
     } {
         return;
     }
 
     // 极端回退（仅当 OpenThemeData/DIB 失败时）：不透明底色 + 标准 DrawTextW。
-    let mut slice = Frame::empty(sw, ph);
-    paint_opaque_sidebar_bg(&mut slice, sw, scale, t, active, hovered);
+    paint_opaque_sidebar_bg(frame, sw, scale, t, active, hovered);
     unsafe {
-        blit_frame(hdc, 0, 0, &slice);
+        blit_frame(hdc, 0, 0, frame);
         draw_sidebar_labels(hdc, dpi, fonts, active);
     }
 }
 
 /// 统一 32 位预乘 DIB + `DrawThemeTextEx(DTT_COMPOSITED)` 绘制左侧边栏：
-/// - `acrylic = true`：背景为 `[0, 0, 0, 0]` 透明玻璃让 DWM/SWCA 实时磨砂透出；
+/// - `acrylic = true`：背景为 `[0, 0, 0, 0]` 透明玻璃让 DWM 实时磨砂透出；
 /// - `acrylic = false`：背景填满不透明 `t.sidebar_bg`（`alpha = 255`），杜绝 GDI `DrawTextW` 打穿 Alpha 产生文字白块。
 #[allow(clippy::too_many_arguments)]
 unsafe fn paint_composited_sidebar(
     hdc: HDC,
     hwnd: HWND,
+    frame: &Frame,
     sw: u32,
-    ph: u32,
     dpi: i32,
     scale: f32,
     t: &Theme,
@@ -115,7 +115,7 @@ unsafe fn paint_composited_sidebar(
     acrylic: bool,
     fonts: FontHandles,
 ) -> bool {
-    let (Ok(sw_i), Ok(ph_i)) = (i32::try_from(sw), i32::try_from(ph)) else {
+    let (Ok(sw_i), Ok(ph_i)) = (i32::try_from(sw), i32::try_from(frame.height)) else {
         return false;
     };
     let htheme = unsafe { OpenThemeData(Some(hwnd), w!("WINDOW")) };
@@ -123,8 +123,11 @@ unsafe fn paint_composited_sidebar(
         return false;
     }
 
-    // 1. 构建左侧预乘 RGBA 帧（磨砂模式透明清零，纯色模式填满 `t.sidebar_bg`）。
-    let mut slice = Frame::empty(sw, ph);
+    // 1. 先贴右侧内容区（随后左栏 `BitBlt(SRCCOPY)` 会把 `0..sw` 完整覆写为带精确 Alpha 的 32 位侧边栏）。
+    unsafe { blit_frame(hdc, 0, 0, frame) };
+
+    // 2. 构建左侧预乘 RGBA 帧（磨砂模式透明清零，纯色模式填满 `t.sidebar_bg`）。
+    let mut slice = Frame::empty(sw, frame.height);
     let swu = sw as usize;
     if !acrylic {
         let sep_color = if t.is_dark() {
@@ -132,7 +135,7 @@ unsafe fn paint_composited_sidebar(
         } else {
             [223, 223, 228, 255]
         };
-        for y in 0..ph as usize {
+        for y in 0..frame.height as usize {
             for x in 0..swu {
                 let p = (y * swu + x) * 4;
                 let c = if x + 1 == swu {
@@ -143,7 +146,7 @@ unsafe fn paint_composited_sidebar(
                 slice.rgba[p..p + 4].copy_from_slice(&c);
             }
         }
-        if let Some(overlay) = render_pills_overlay(sw, ph, scale, t, active, hovered) {
+        if let Some(overlay) = render_pills_overlay(sw, frame.height, scale, t, active, hovered) {
             composite_premul_over(&mut slice, &overlay);
         }
     } else {
@@ -158,12 +161,12 @@ unsafe fn paint_composited_sidebar(
             ((sep_color[2] as u16 * sep_color[3] as u16 + 127) / 255) as u8,
             sep_color[3],
         ];
-        for y in 0..ph as usize {
+        for y in 0..frame.height as usize {
             let p = (y * swu + swu - 1) * 4;
             slice.rgba[p..p + 4].copy_from_slice(&sep_premul);
         }
-        if let Some(overlay) = render_pills_overlay(sw, ph, scale, t, active, hovered) {
-            for y in 0..ph as usize {
+        if let Some(overlay) = render_pills_overlay(sw, frame.height, scale, t, active, hovered) {
+            for y in 0..frame.height as usize {
                 for x in 0..swu.saturating_sub(1) {
                     let p = (y * swu + x) * 4;
                     if overlay.rgba[p + 3] > 0 {
@@ -174,7 +177,7 @@ unsafe fn paint_composited_sidebar(
         }
     }
 
-    // 2. 创建 32 位自上而下 DIB，拷贝预乘 BGRA，再用 `DrawThemeTextEx(DTT_COMPOSITED)` 绘制带 Alpha 通道的文字。
+    // 3. 创建 32 位自上而下 DIB，拷贝预乘 BGRA，再用 `DrawThemeTextEx(DTT_COMPOSITED)` 绘制带 Alpha 通道的文字。
     let mem_dc = unsafe { CreateCompatibleDC(Some(hdc)) };
     if mem_dc.is_invalid() {
         unsafe {
@@ -195,7 +198,7 @@ unsafe fn paint_composited_sidebar(
         return false;
     }
 
-    let len = swu * ph as usize * 4;
+    let len = swu * frame.height as usize * 4;
     // SAFETY: `CreateDIBSection` 分配了 `sw_i * ph_i * 4` 字节的 32 位 BGRA 缓冲区。
     let dst = unsafe { std::slice::from_raw_parts_mut(bits.cast::<u8>(), len) };
     slice.copy_as_bgra(dst);
