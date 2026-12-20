@@ -10,9 +10,9 @@ use whisker_core::{
     rig::RigPose,
     stage_prop::{PropKind, PropPhase},
     world::{
-        AmbientMoodKind, AmbientMoodState, BreathingPhase, BreathingSnapshot, LaserVisualState,
-        NestStatus, PawprintsVisualState, PlantSnapshot, PlantStage, WaterBowlPhase,
-        WaterBowlSnapshot, WeatherVisualState, World, YarnVisualState,
+        AmbientMoodKind, AmbientMoodState, BreathingPhase, BreathingSnapshot, EngagementSnapshot,
+        HandPlayReaction, LaserVisualState, NestStatus, PawprintsVisualState, PlantSnapshot,
+        PlantStage, WaterBowlPhase, WaterBowlSnapshot, WeatherVisualState, World, YarnVisualState,
     },
 };
 use whisker_render::{
@@ -47,6 +47,61 @@ pub(super) fn scene_style_from_settings(
 pub(in crate::runtime) fn look_with_accessory(base: &Look, accessory: &str) -> Look {
     let kind = AccessoryKind::parse_str(accessory).unwrap_or(AccessoryKind::None);
     base.with_accessory(kind)
+}
+
+fn finite_or(v: f32, fallback: f32) -> f32 {
+    if v.is_finite() { v } else { fallback }
+}
+
+/// 消费 `World::engagement_snapshot()`，在自然鼠标逗猫（`TiltWatch` / `PawSwipe`）期间叠加克制、灵动的真猫神态；
+/// `Ignore` / `None`、未激活、勿扰或隐私捂眼门控下严格返回原始 `RigPose`（零侵入 0-diff），绝不叠加头顶符号。
+pub(super) fn apply_hand_play_expression(rig: &RigPose, world: &World, now: MonoMs) -> RigPose {
+    apply_hand_play_expression_from_snapshot(
+        rig,
+        world.engagement_snapshot(),
+        world.cover_phase(),
+        world.do_not_disturb(),
+        now,
+    )
+}
+
+fn apply_hand_play_expression_from_snapshot(
+    rig: &RigPose,
+    snap: EngagementSnapshot,
+    cover_phase: CoverPhase,
+    do_not_disturb: bool,
+    now: MonoMs,
+) -> RigPose {
+    if do_not_disturb || cover_phase != CoverPhase::Off || !snap.hand_play_active {
+        return *rig;
+    }
+    let t = (now.0 as f32 / 1000.0).rem_euclid(600.0);
+    let mut out = *rig;
+    match snap.hand_play_reaction {
+        HandPlayReaction::None | HandPlayReaction::Ignore => return *rig,
+        HandPlayReaction::TiltWatch => {
+            let sway = (t * 2.2).sin();
+            out.pupil_scale = (finite_or(out.pupil_scale, 1.0) * 1.12).clamp(0.5, 1.35);
+            out.ear_l = (finite_or(out.ear_l, 0.0) + 4.0).clamp(-35.0, 28.0);
+            out.ear_r = (finite_or(out.ear_r, 0.0) + 3.0).clamp(-35.0, 28.0);
+            out.head_tilt = (finite_or(out.head_tilt, 0.0) + 6.5 + sway * 1.4).clamp(-22.0, 22.0);
+            out.eye_open = finite_or(out.eye_open, 1.0).clamp(0.95, 1.08);
+            out.brow_press = (finite_or(out.brow_press, 0.0) - 0.12).clamp(-0.5, 1.0);
+        }
+        HandPlayReaction::PawSwipe => {
+            let beat = (t * 5.2).sin();
+            let lift = (0.5 + 0.5 * beat) * 6.5;
+            out.pupil_scale = (finite_or(out.pupil_scale, 1.0) * 1.22).clamp(0.5, 1.40);
+            out.ear_l = (finite_or(out.ear_l, 0.0) + 6.5).clamp(-35.0, 28.0);
+            out.ear_r = (finite_or(out.ear_r, 0.0) + 5.5).clamp(-35.0, 28.0);
+            out.head_tilt = (finite_or(out.head_tilt, 0.0) + 4.2 + beat * 1.8).clamp(-22.0, 22.0);
+            out.eye_open = finite_or(out.eye_open, 1.0).clamp(1.0, 1.12);
+            out.legs[0].paw[1] = (finite_or(out.legs[0].paw[1], 162.0) - lift).clamp(48.0, 178.0);
+            out.legs[0].paw_spread =
+                (finite_or(out.legs[0].paw_spread, 0.0) + 0.18).clamp(0.0, 1.0);
+        }
+    }
+    out
 }
 
 /// 明确互动（投喂/喝水）触发头顶小爱心的瞬态反馈窗口时长（毫秒）。
@@ -360,9 +415,10 @@ fn cozy_nest_overlay_from_status(
     if !dx.is_finite() || dx.abs() > 48.0 {
         return None;
     }
+    // 猫窝外圈半径 66px（阴影半宽约 69.3px），夹紧在 [72, 120] 确保 1x/2x DPI 双侧零裁切
     let style = CozyNestStyle::new()
         .with_occupied(false)
-        .with_center(((96.0 + dx).clamp(52.0, 140.0), 140.0));
+        .with_center(((96.0 + dx).clamp(72.0, 120.0), 140.0));
     Some(scene::CozyNestOverlay { style })
 }
 
@@ -443,10 +499,14 @@ fn desk_plant_overlay_from_snapshot(snap: PlantSnapshot) -> Option<scene::DeskPl
         PlantStage::Budding => scene::DeskPlantVisualStage::Budding,
         PlantStage::Blooming => scene::DeskPlantVisualStage::Blooming,
     };
-    let offset = (
-        snap.anchor_offset_px.0.clamp(-62.0, 62.0),
-        snap.anchor_offset_px.1.clamp(-22.0, 12.0),
-    );
+    let clamped_dx = snap.anchor_offset_px.0.clamp(-62.0, 62.0);
+    // 避免盆栽落入猫躯干/脸部正中遮挡：中央区域自动轻推至猫脚侧旁，仍留足 2x DPI 边缘安全边距
+    let safe_dx = if clamped_dx.abs() < 36.0 {
+        if clamped_dx <= 0.0 { -44.0 } else { 44.0 }
+    } else {
+        clamped_dx
+    };
+    let offset = (safe_dx, snap.anchor_offset_px.1.clamp(-22.0, 12.0));
     Some(
         scene::DeskPlantOverlay::new(stage, offset)
             .with_sway(snap.sway_phase.rem_euclid(1.0))
@@ -509,6 +569,9 @@ pub(super) fn laser_overlay_from_world(
 #[cfg(test)]
 #[path = "render_overlays_ambient_tests.rs"]
 mod ambient_tests;
+#[cfg(test)]
+#[path = "render_overlays_hand_play_tests.rs"]
+mod hand_play_tests;
 #[cfg(test)]
 #[path = "render_overlays_plant_tests.rs"]
 mod plant_tests;

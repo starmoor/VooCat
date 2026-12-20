@@ -5,9 +5,9 @@ use whisker_render::bubble::{BubbleAction, BubbleKind, SpeechBubble};
 
 use super::super::*;
 use super::render_overlays::{
-    ambient_overlay_from_world, extended_activity_overlay_from_world, laser_overlay_from_world,
-    look_with_accessory, scene_style_from_settings, weather_overlay_from_world,
-    yarn_overlay_from_world,
+    ambient_overlay_from_world, apply_hand_play_expression, extended_activity_overlay_from_world,
+    laser_overlay_from_world, look_with_accessory, scene_style_from_settings,
+    weather_overlay_from_world, yarn_overlay_from_world,
 };
 
 /// 画一整窗：猫加上它此刻的话。没有字体就只画猫，窗口大小不变。
@@ -73,6 +73,7 @@ pub(in crate::runtime) fn render_rig_scene(app: &App, rig: &RigPose) -> io::Resu
                 phase: pack.phase_at(behavior_key, now.0),
             }
         });
+    let effective_rig = apply_hand_play_expression(rig, &app.world, now);
     let laser = laser_overlay_from_world(&app.world.laser_visual_state(), app.world.pos, app.scale);
     let ambient = ambient_overlay_from_world(&app.world, now);
     let yarn = app
@@ -80,11 +81,11 @@ pub(in crate::runtime) fn render_rig_scene(app: &App, rig: &RigPose) -> io::Resu
         .yarn_visual_state()
         .and_then(|vis| yarn_overlay_from_world(&vis, app.world.pos, app.scale));
     let weather = weather_overlay_from_world(&app.world, now);
-    let activity = extended_activity_overlay_from_world(&app.world, rig, now, app.scale);
+    let activity = extended_activity_overlay_from_world(&app.world, &effective_rig, now, app.scale);
     let effective_look = look_with_accessory(&app.look, app.look.accessory.as_str());
     let scene_style = scene_style_from_settings(&app.settings);
     scene::render_rig_with_style(
-        rig,
+        &effective_rig,
         &effective_look,
         speech,
         onboard.as_ref(),
