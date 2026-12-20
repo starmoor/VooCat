@@ -54,7 +54,6 @@ pub(super) struct CtrlSet {
     pub set_gaze: HWND,
     pub pass_mode: HWND,
     pub pass_no_exit: HWND,
-    pub sidebar_backdrop: HWND,
     pub pomodoro_lbl: HWND,
     pub memory_lbl: HWND,
     pub telemetry_left: HWND,

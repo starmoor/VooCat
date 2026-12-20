@@ -16,11 +16,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::ui::{DM_GETDEFID, def_id_result, theme};
 
 use super::{
-    CB_GETCURSEL_MSG, DEBUG_HWND, DEBUG_WIN, EM_SETSEL_MSG, ID_APPLY, ID_CANCEL, ID_CLEAR,
-    ID_DIRECT_EDIT_BASE, ID_FIX_ENV, ID_FIX_WEIGHTS, ID_LOG_CLEAR, ID_LOG_COPY, ID_OV_CHK_BASE,
-    ID_OV_EDIT_BASE, ID_PASS_MODE, ID_PASS_NO_EXIT, ID_SET_GAZE, ID_SET_TERRAIN,
-    ID_SIDEBAR_BACKDROP, ID_TRIGGER_BASE, NUM_DIRECT, NUM_EDITS, NUM_OVERRIDE, NUM_TRIGGERS,
-    POMO_BTNS, SYNCING, TRIGGERS, WM_COPY_MSG, is_checked,
+    DEBUG_HWND, DEBUG_WIN, EM_SETSEL_MSG, ID_APPLY, ID_CANCEL, ID_CLEAR, ID_DIRECT_EDIT_BASE,
+    ID_FIX_ENV, ID_FIX_WEIGHTS, ID_LOG_CLEAR, ID_LOG_COPY, ID_OV_CHK_BASE, ID_OV_EDIT_BASE,
+    ID_PASS_MODE, ID_PASS_NO_EXIT, ID_SET_GAZE, ID_SET_TERRAIN, ID_TRIGGER_BASE, NUM_DIRECT,
+    NUM_EDITS, NUM_OVERRIDE, NUM_TRIGGERS, POMO_BTNS, SYNCING, TRIGGERS, WM_COPY_MSG, is_checked,
     layout::{scroll_edit_to_end, set_text_if_changed},
     paint, push_action, rebuild_for_dpi, scroll,
 };
@@ -146,32 +145,6 @@ unsafe fn handle_command(hwnd: HWND, id: i32, notify: u32) {
     if notify == CBN_SELCHANGE && id == ID_PASS_MODE {
         if !SYNCING.try_with(|c| c.get()).unwrap_or(false) {
             unsafe { form::submit_toggle(id) };
-        }
-        return;
-    }
-    if notify == CBN_SELCHANGE && id == ID_SIDEBAR_BACKDROP {
-        if !SYNCING.try_with(|c| c.get()).unwrap_or(false)
-            && let Some((ctrls, _, _)) = snapshot_ctx()
-            && !ctrls.sidebar_backdrop.is_invalid()
-        {
-            let raw = unsafe {
-                SendMessageW(
-                    ctrls.sidebar_backdrop,
-                    CB_GETCURSEL_MSG,
-                    Some(WPARAM(0)),
-                    Some(LPARAM(0)),
-                )
-                .0
-            };
-            let mode = theme::SidebarBackdropMode::from_index(raw.max(0) as usize);
-            theme::set_sidebar_backdrop_mode(mode);
-            crate::settings_dialog::refresh_appearance(false);
-            unsafe {
-                set_text_if_changed(
-                    ctrls.feedback,
-                    &format!("已切换设置边栏材质：{}（重开设置立即生效）", mode.label()),
-                );
-            }
         }
         return;
     }
