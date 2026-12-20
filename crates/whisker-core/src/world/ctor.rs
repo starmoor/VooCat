@@ -83,6 +83,7 @@ impl World {
             plant: plant::PlantState::new(),
             milestone_eggs: milestone_easter_egg::MilestoneEggState::new(),
             hand_play: engagement::HandPlayState::new(seed),
+            emergence: emergence::EmergenceState::new(seed),
         };
         world.pos = world.clamped(pos);
         world.prev_pos = world.pos;

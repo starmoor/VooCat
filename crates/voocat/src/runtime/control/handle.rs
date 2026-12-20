@@ -227,6 +227,7 @@ pub(in crate::runtime) fn handle(app: &mut App, control: Control) -> Value {
         Control::SimBreathe { enable } => water_bowl_todo::handle_breathe(app, enable),
         Control::SimPlant(action) => water_bowl_todo::handle_plant(app, action),
         Control::SimMilestone { tier } => water_bowl_todo::handle_milestone_egg(app, tier),
+        Control::SimEngagement => water_bowl_todo::handle_engagement(app),
     }
 }
 

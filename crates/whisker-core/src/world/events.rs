@@ -36,6 +36,7 @@ impl World {
             Event::Key => {
                 self.perception.input_pulse(0.08);
                 self.note_env_key_press();
+                self.note_emergence_key();
                 vec![]
             }
             Event::Focus {

@@ -334,3 +334,19 @@ pub fn sim_milestone(opts: &Opts, json: bool) -> io::Result<i32> {
         }
     })
 }
+
+/// 测试用：只读查询「心情 × 性格」互动画像快照与原地演出位移锁状态。
+pub fn sim_engagement(opts: &Opts, json: bool) -> io::Result<i32> {
+    finish(call(opts, json!({"cmd": "sim-engagement"})), json, |v| {
+        let e = &v["engagement"];
+        let will = e["engagement_willingness"].as_f64().unwrap_or(0.0);
+        let play = e["playfulness"].as_f64().unwrap_or(0.0);
+        let mood = e["mood_score"].as_f64().unwrap_or(0.0);
+        let hand = e["hand_play_reaction"].as_str().unwrap_or("none");
+        let locked = v["has_stationary_activity_lock"].as_bool().unwrap_or(false);
+        format!(
+            "互动画像：意愿 {will:.2} / 顽皮 {play:.2} / 心情 {mood:.2}，逗猫 {hand}，原地锁 {}",
+            if locked { "开" } else { "关" }
+        )
+    })
+}

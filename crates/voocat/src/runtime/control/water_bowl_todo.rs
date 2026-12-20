@@ -153,3 +153,28 @@ pub(super) fn handle_milestone_egg(app: &mut App, tier: Option<MilestoneEggTier>
         "milestone_egg": milestone_egg_json(app),
     })
 }
+
+pub(super) fn handle_engagement(app: &App) -> Value {
+    let snap = app.world.engagement_snapshot();
+    let locked = app.world.has_stationary_activity_lock();
+    json!({
+        "ok": true,
+        "has_stationary_activity_lock": locked,
+        "engagement": {
+            "engagement_willingness": snap.engagement_willingness,
+            "playfulness": snap.playfulness,
+            "mood_score": snap.mood_score,
+            "lively_norm": snap.lively_norm,
+            "curious_norm": snap.curious_norm,
+            "affectionate_norm": snap.affectionate_norm,
+            "hand_play_reaction": snap.hand_play_reaction.as_str(),
+            "hand_play_active": snap.hand_play_active,
+            "stationary_lock": snap.stationary_lock,
+        },
+        "emergence": {
+            "count": app.world.emergence_count(),
+            "last": app.world.emergence_last().map(|k| k.as_str()),
+            "cooldown_ms": app.world.emergence_cooldown_ms(),
+        },
+    })
+}
