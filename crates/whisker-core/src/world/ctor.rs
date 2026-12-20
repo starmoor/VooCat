@@ -82,6 +82,7 @@ impl World {
             breathing: breathing::BreathingState::new(),
             plant: plant::PlantState::new(),
             milestone_eggs: milestone_easter_egg::MilestoneEggState::new(),
+            hand_play: engagement::HandPlayState::new(seed),
         };
         world.pos = world.clamped(pos);
         world.prev_pos = world.pos;
@@ -122,6 +123,7 @@ impl World {
                 self.cursor = Some(pos);
                 self.on_body = on_body;
                 self.note_petting_cursor(pos, on_body);
+                self.note_hand_play_cursor(pos);
                 self.sync_facing();
                 self.sync_click_through()
             }

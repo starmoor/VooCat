@@ -68,12 +68,18 @@ impl BehaviorState {
             }
         };
         let can_dnd_walk = !ctx.do_not_disturb || ctx.dnd_span.is_some();
-        if wander_due && !quiet && can_dnd_walk && self.wander != WanderFrequency::Off {
+        if !self.stationary_activity_lock
+            && wander_due
+            && !quiet
+            && can_dnd_walk
+            && self.wander != WanderFrequency::Off
+        {
             let a = AmbientAction::Walk;
             let w = ctx.action_weights.walk * variety(Behavior::Walk);
             push(Behavior::Walk, w * cfac(a) * ffac(a));
         }
-        let jump_cands = if !quiet
+        let jump_cands = if !self.stationary_activity_lock
+            && !quiet
             && !ctx.do_not_disturb
             && ctx.window_terrain
             && self.wander != WanderFrequency::Off

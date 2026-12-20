@@ -71,9 +71,7 @@ fn assert_pose_finite(p: &Pose) {
         p.leg_lift[2],
         p.leg_lift[3],
     ];
-    for v in vals {
-        assert!(v.is_finite(), "Pose 出现非有限浮点值: {v}");
-    }
+    assert!(vals.iter().all(|v| v.is_finite()), "Pose 出现非有限浮点值");
 }
 
 fn assert_rig_finite(r: &RigPose) {
@@ -133,63 +131,30 @@ fn assert_mutual_exclusion(w: &World) {
 }
 
 fn assert_privacy_getters_silent(w: &World, now: MonoMs, label: &str) {
-    assert!(
-        w.weather_visual_state(now).is_none(),
-        "{label}: weather_visual_state 应静默"
-    );
-    assert!(
-        w.ambient_mood_state(now).is_none(),
-        "{label}: ambient_mood_state 应静默"
-    );
-    assert!(!w.sunbath_active(), "{label}: sunbath_active 应为 false");
-    assert_eq!(
-        w.sunbath_intensity(),
-        0.0,
-        "{label}: sunbath_intensity 应为 0.0"
-    );
-    assert!(
-        !w.scratch_break_active(),
-        "{label}: scratch_break_active 应为 false"
-    );
     let laser = w.laser_visual_state();
-    assert!(
-        !laser.active,
-        "{label}: laser_visual_state.active 应为 false"
-    );
-    assert!(laser.dot.is_none(), "{label}: laser dot 应隐藏");
-    assert!(
-        w.yarn_visual_state().is_none(),
-        "{label}: yarn_visual_state 应静默"
-    );
-    assert!(
-        !w.peek_box_status().active,
-        "{label}: peek_box_status.active 应为 false"
-    );
-    assert!(
-        !w.treat_status().active,
-        "{label}: treat_status.active 应为 false"
-    );
-    assert!(
-        !w.nest_status().placed && !w.nest_status().occupied,
-        "{label}: nest_status 应隐藏"
-    );
-    assert!(
-        !w.pawprints_visual_state(now).active,
-        "{label}: pawprints_visual_state 应静默"
-    );
-    assert!(
-        !w.peer_skit_status().active,
-        "{label}: peer_skit_status 应静默"
-    );
-    assert!(
-        !w.water_bowl_snapshot().active,
-        "{label}: water_bowl_snapshot 应静默"
-    );
-    assert!(
-        !w.breathing_snapshot().active,
-        "{label}: breathing_snapshot 应静默"
-    );
-    assert!(!w.plant_snapshot().active, "{label}: plant_snapshot 应静默");
+    let nest = w.nest_status();
+    let checks = [
+        ("weather", w.weather_visual_state(now).is_none()),
+        ("ambient_mood", w.ambient_mood_state(now).is_none()),
+        (
+            "sunbath",
+            !w.sunbath_active() && w.sunbath_intensity() == 0.0,
+        ),
+        ("scratch_break", !w.scratch_break_active()),
+        ("laser", !laser.active && laser.dot.is_none()),
+        ("yarn", w.yarn_visual_state().is_none()),
+        ("peek_box", !w.peek_box_status().active),
+        ("treat", !w.treat_status().active),
+        ("nest", !nest.placed && !nest.occupied),
+        ("pawprints", !w.pawprints_visual_state(now).active),
+        ("peer_skit", !w.peer_skit_status().active),
+        ("water_bowl", !w.water_bowl_snapshot().active),
+        ("breathing", !w.breathing_snapshot().active),
+        ("plant", !w.plant_snapshot().active),
+    ];
+    for (name, ok) in checks {
+        assert!(ok, "{label}: {name} 应静默");
+    }
 }
 
 fn nearby_peer() -> PeerCat {
@@ -578,6 +543,54 @@ fn deterministic_cross_feature_fuzz_invariants() {
                 assert!(curr_timer.remaining_ms <= curr_timer.total_ms);
             }
             prev_timer_completed = curr_timer.completed_count;
+        }
+    }
+}
+
+#[test]
+fn stationary_activity_lock_holds_pos_x_for_120_ticks() {
+    type Starter<'a> = (&'a str, &'a dyn Fn(&mut World));
+    let starters: [Starter<'_>; 7] = [
+        ("peek_box", &|w| {
+            drop(w.handle(Event::PeekBox(PeekBoxCommand::Start)))
+        }),
+        ("sunbath", &|w| drop(w.handle(Event::Sunbath))),
+        ("scratch", &|w| drop(w.handle(Event::ScratchBreak))),
+        ("water_bowl", &|w| {
+            w.handle(Event::DrinkTogether);
+            for step in 1..=3 {
+                w.handle(Event::Tick {
+                    now: MonoMs(1_000 + step * 250),
+                });
+            }
+        }),
+        ("nest", &|w| {
+            w.handle(Event::PlaceNest(Some(800)));
+            w.handle(Event::NapInNest);
+        }),
+        ("treat", &|w| {
+            drop(w.handle(Event::FeedTreat(TreatKind::Fish)))
+        }),
+        ("breathing", &|w| {
+            w.handle(Event::ToggleBreathingGuide { enable: Some(true) });
+        }),
+    ];
+    for (label, start) in starters {
+        let mut w = make_world(2026_1077);
+        w.set_wander(crate::behavior::WanderFrequency::Normal);
+        start(&mut w);
+        assert!(
+            w.has_stationary_activity_lock(),
+            "{label}: 应激活原地演出位移锁"
+        );
+        let start_x = w.pos.x;
+        let mut t = 2_000u64;
+        for _ in 0..120 {
+            t += 33;
+            w.handle(Event::Tick { now: MonoMs(t) });
+            if w.has_stationary_activity_lock() {
+                assert_eq!(w.pos.x, start_x, "{label}: 原地演出期间 pos.x 漂移");
+            }
         }
     }
 }

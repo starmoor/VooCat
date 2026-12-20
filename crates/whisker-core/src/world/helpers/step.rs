@@ -117,7 +117,12 @@ impl World {
         let prev_phase = self.behavior.active_phase();
         let cover_active = self.cover.is_active();
         let pwd_focus = self.perception.password_focus;
+        let stationary_lock = self.has_stationary_activity_lock();
         self.behavior.set_live_cursor(self.cursor);
+        self.behavior.set_stationary_activity_lock(stationary_lock);
+        if stationary_lock {
+            self.behavior.hold_stationary(mono);
+        }
         let Some(out) = self.with_behavior(|behavior, ctx| {
             if cover_active || (pwd_focus && behavior.is_physical()) {
                 behavior.clear_dizzy();
@@ -133,7 +138,11 @@ impl World {
         }) else {
             return (effects, None);
         };
-        if let Some(pos) = out.move_to {
+        if let Some(mut pos) = out.move_to {
+            if stationary_lock && !self.behavior.is_physical() {
+                // 原地演出位移锁激活时强制锁定水平坐标，不允许自主漫步漂移。
+                pos.x = self.pos.x;
+            }
             let pos = clamp_point(pos, &area, &rect);
             if pos != self.pos {
                 let prev = self.pos;

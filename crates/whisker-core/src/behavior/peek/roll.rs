@@ -24,7 +24,7 @@ impl BehaviorState {
         now: MonoMs,
         ctx: &Context,
     ) -> Option<PeekState> {
-        if self.ambient_policy(ctx) == AmbientPolicy::Quiet {
+        if self.stationary_activity_lock || self.ambient_policy(ctx) == AmbientPolicy::Quiet {
             return None;
         }
         let plan = plan_peek_for_window(blocker.rect, blocker.id, from_left, ctx)?;
@@ -55,7 +55,8 @@ impl BehaviorState {
         now: MonoMs,
         ctx: &Context,
     ) -> Option<PeekState> {
-        if self.ambient_policy(ctx) == AmbientPolicy::Quiet
+        if self.stationary_activity_lock
+            || self.ambient_policy(ctx) == AmbientPolicy::Quiet
             || !self.runner.cooldowns.is_action_ready(Behavior::Peek, now)
         {
             return None;

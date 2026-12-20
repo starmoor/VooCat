@@ -121,6 +121,7 @@ impl World {
         let prev_support_rect = self.support_rect.take();
         let lost_state = self.support_lost.take();
         self.platform_sway = 0.0;
+        self.cancel_stationary_activities();
         // 仅当 `terrain` 仍停留在旧锚点矩形时才撤掉旧段；若慢通道已将窗重建到瞬移后的新位置，保留新位置防隧穿。
         if let Some(id) = lost {
             let cur_rect = self.terrain.window_rect_of(id);

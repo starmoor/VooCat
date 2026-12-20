@@ -76,6 +76,15 @@ impl World {
         };
         let breathing_effects = self.tick_breathing(now, breathing_dt_ms);
         self.tick_plant(facing_dt_ms);
+        let hand_play_effects = self.tick_hand_play(now, facing_dt_ms);
+        if self.has_stationary_activity_lock() {
+            self.win_vel[0] = 0.0;
+            self.win_accel[0] = 0.0;
+            self.behavior.set_stationary_activity_lock(true);
+            self.behavior.hold_stationary(now);
+        } else {
+            self.behavior.set_stationary_activity_lock(false);
+        }
         let action_effects = if self.onboard.is_none()
             && !self.peek_box_active()
             && !self.treat_active()
@@ -259,6 +268,7 @@ impl World {
         effects.extend(quick_timer_effects);
         effects.extend(water_bowl_effects);
         effects.extend(breathing_effects);
+        effects.extend(hand_play_effects);
         effects.extend(action_effects);
         effects.extend(milestone_egg_effects);
         effects.extend(self.sync_click_through());

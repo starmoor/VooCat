@@ -88,8 +88,32 @@ impl BehaviorState {
         }
     }
 
+    /// 同步原地演出位移锁状态（ID-85）。
+    pub(crate) fn set_stationary_activity_lock(&mut self, locked: bool) {
+        self.stationary_activity_lock = locked;
+    }
+
+    /// 原地演出位移锁激活时，立即中断任何正在进行的自主漫步、追光标或探头，保持原地待机。
+    pub(crate) fn hold_stationary(&mut self, now: MonoMs) {
+        if matches!(
+            self.current,
+            Behavior::Walk | Behavior::ChaseCursor | Behavior::Peek
+        ) {
+            self.runner.plan.clear();
+            self.enter_idle(now);
+        }
+    }
+
     /// 校验某个计划步骤此刻是否满足启动前提。
     pub(super) fn can_start(&self, step: &PlanStep) -> bool {
+        if self.stationary_activity_lock
+            && matches!(
+                step.behavior,
+                Behavior::Walk | Behavior::Jump | Behavior::Peek | Behavior::ChaseCursor
+            )
+        {
+            return false;
+        }
         let for_sleep = self.runner.plan.last_behavior() == Some(Behavior::Sleep);
         match (&step.behavior, &step.payload) {
             (Behavior::Sleep, _) => self.wants_sleep,
@@ -137,11 +161,12 @@ impl BehaviorState {
         }
         let quiet = self.ambient_policy(ctx) == AmbientPolicy::Quiet;
         let dnd = ctx.do_not_disturb;
-        if self.wants_sleep {
+        let locked = self.stationary_activity_lock;
+        if self.wants_sleep && !locked {
             self.start_sleep_plan(now, ctx);
             return;
         }
-        if !quiet && !dnd && self.interest >= 1.0 && ctx.perception.input_available {
+        if !quiet && !dnd && !locked && self.interest >= 1.0 && ctx.perception.input_available {
             self.enter_step(
                 PlanStep::new(Behavior::ChaseCursor, ActionPayload::None, StepFail::Abort),
                 now,
@@ -149,7 +174,7 @@ impl BehaviorState {
             );
             return;
         }
-        if !quiet && !dnd && self.interest > 0.25 && ctx.perception.input_available {
+        if !quiet && !dnd && !locked && self.interest > 0.25 && ctx.perception.input_available {
             self.enter_step(
                 PlanStep::new(Behavior::Watch, ActionPayload::None, StepFail::Abort),
                 now,
@@ -209,6 +234,7 @@ impl BehaviorState {
             return;
         }
         let wander_due = !quiet
+            && !locked
             && self.wander != WanderFrequency::Off
             && self.wander_idle_ms >= self.wander_target_ms;
         if idle_expired {
