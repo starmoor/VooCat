@@ -11,13 +11,11 @@
 | ID-36 | 开箱便签可编辑品种/年龄与趣味随机 | P3 | S | R9e 第一版「猫星寄出便签」以随机生成与清晰展示为主；第一幕便签品种/年龄编辑与趣味随机状态机已于 `69f6dfc` 落地，Win32 悬浮条与运行时接线已于 `6ad5e20` 落地（待 Windows 真机复测）。 |
 | ID-38 | 扑空（`Pounce`）重做或按需精简 | P3 | S | 纯姿态层已于 `a8f2ab0`（经 `ce13dde` 合入）重做为低伏扭屁股蓄力 → 四爪离地腾空伸展 → 落地压扁缓冲（`pounce.png`）；`Pounce` 边界守卫与回归测试已于 `7338ec8` 落地；命中/扑空判定与扑空 `HeadTilt` 歪头反馈已于 `47c4a2b`（合入 `06bfaab`，待 Windows 真机复测）落地；水平位移、明确目标及无目标自主权重/精简由 `ID-44` 统筹推进。 |
 | ID-39 | 真实猫行为写生细节库（如跳前上下点头测距） | P2 | S | 模仿真猫从高处跳下前通过头部上下微摆做视差测距等习性；因卡通猫头偏大，须收敛幅度与节奏。窗边微动作变体已由 `LedgeDangle` 重写（`bad82f4`，经 `9418608` 合入）兼顾，下跳蓄力视差测距已于 `1609b4a` 合入，`SlowBlink` 慢眨眼已于 `e487230` 落地，`PawShake` 轻甩单爪已于 `04a0c2f` 落地，`EarFlatten` 飞机耳已于 `371fbb7` 落地（R72 扩展宿主白名单纳入 `Knead`/`Groom` 以闭合连续轻戳反馈），`TailWrap` 坐姿卷尾已于 `104af16` 落地，`NoseLick` 轻舔鼻头已于 `a00abec` 落地，`BackRipple` 背毛轻颤已于 `4425187` 落地，`LoafTuck` 揣手收爪已于 `ce9d5cb` 落地，`WhiskerSplay` 探嗅张须已于 `616a9a0` 落地，`ChirpChatter` 看鸟咔哒已于 `6f3043f` 落地，`CheekRub` 蹭颊已于 `4233192` 落地，`TailTipFlick` 尾尖轻勾已于 `796dd96`（合入 `22c63a0`）落地，`EarSwivel` 听声转耳（雷达耳）已于 `1ecb7c9` 落地，`PawTuckShift` 换爪重垫已于 `58427a1` 落地，`ChinStretch` 抬头舒颈已于 `ac8b8eb` 落地，`NoseTwitch` 轻耸鼻尖已于 `1caf782` 落地，`ShoulderRoll` 轻舒肩胛已于 R77 落地（均待 Windows 真机复测），其他真实猫习性细节待续。 |
-| ID-70 | 「猫咪气泡微边框皮肤」（云朵 / 暖杏便签 / 星夜微光） | P2 | S | `whisker-render` `BubbleSkin` 与 2 张基线已于 Batch 63（`7792159`）落地，`win-ui` 设置持久化与右键切换已于 Batch 64（`90eed1b`）落地；待 `pet-art` R109 实机渲染直连合拢（待 Windows 真机复测）。 |
-| ID-72 | 「深夜护眼月光柔化」视觉模式 | P2 | S | `whisker-render::apply_moonlight_tint` 已于 Batch 63（`7792159`）落地，`win-ui` 设置持久化与右键开关已于 Batch 64（`90eed1b`）落地；待 `pet-art` R109 实机渲染直连合拢（待 Windows 真机复测）。 |
-| ID-73 | 「猫窝 / 小水碗桌面布局一键复位」防丢兜底 | P2 | S | 纯内核 `World::reset_prop_anchors()`、`PropAnchorsSnapshot` 与 `sim-reset-props` 已于 Batch 64（`eddf1e1`）落地；待 `win-ui` Batch 65 补齐右键「复位猫窝/水碗位置」入口收口（待 Windows 真机复测）。 |
-| ID-74 | 「气泡皮肤 × 深夜月光」实机渲染管线直连与持久化 | P1 | S | `settings.bubble_skin`、`settings.moonlight_tint` 持久化与右键菜单切换已于 Batch 64（`90eed1b`）落地；待 `pet-art` R108 释放 `runtime/helpers/render*` 锁后于 R109 直连实机渲染管线（待 Windows 真机复测）。 |
-| ID-76 | 「桌面专注呼吸引导」60 秒极简放松卡片 | P2 | M | 右键或歇眼闹钟到点后可选唤出 4-4-4-4 呼吸引导极简小浮窗，猫咪配合吸气抬头/呼气眯眼慢呼噜，严守隐私与静默门控（Batch 65 `world-window` R104 先落纯内核状态机与 `sim-breathe`）。 |
-| ID-77 | 「桌面情绪日记 / 每日心情贴纸卡」 | P2 | M | 右键或陪伴周报可轻点记录今日心情（元气 / 平静 / 累了 / 开心），猫咪给出贴合心情的暖心回应并在档案/周报留存脱敏 7 日心情微栏，严守隐私与静默门控。 |
+| ID-76 | 「桌面专注呼吸引导」60 秒极简放松卡片 | P2 | M | 右键或歇眼闹钟到点后可选唤出 4-4-4-4 呼吸引导极简小浮窗，猫咪配合吸气抬头/呼气眯眼慢呼噜，严守隐私与静默门控（`world-window` R104 内核状态机与 `pet-art` R110 呼吸光环视觉原语同步推进中）。 |
+| ID-77 | 「桌面情绪日记 / 每日心情贴纸卡」 | P2 | M | 右键或陪伴周报可轻点记录今日心情（元气 / 平静 / 累了 / 开心），猫咪给出贴合心情的暖心回应并在档案/周报留存脱敏 7 日心情微栏，严守隐私与静默门控（Batch 66 `win-ui` R109 推进中）。 |
 | ID-78 | 「专注里程碑解锁猫咪专属小口头禅与彩蛋动作」 | P2 | S | 当 `MilestoneSnapshot` 达成连续喝水/番茄钟/猫步等阈值时，解锁对应彩蛋台词与专属轻庆祝微动作，增强长期陪伴正反馈。 |
+| ID-79 | 「桌面小花盆 / 每日浇水小绿芽」长期微养成 | P2 | M | 桌面安全角落可摆放一株程序化小猫草盆栽，随每日陪伴或喝水打卡顺手浇水缓慢抽出新叶与小花苞，支持一键布局复位。 |
+| ID-80 | 「番茄钟极简进度光环」低干扰视觉角标 | P2 | S | 专注/休息期在猫身旁渲染低饱和度微进度弧，一眼感知剩余节奏且不打扰视线，严守隐私与全屏静默门控（Batch 66 `pet-art` R110 先落渲染原语与基线）。 |
 
 ## 记忆与大模型能力
 
@@ -102,3 +100,7 @@
 - **ID-71 「今日便签全清庆贺联动」与里程碑计数**：已于 Batch 63–64（`687e9fe`、`90eed1b`）全链路落地（纯内核 `Event::TodoAllCleared`、`MilestoneSnapshot.todo_clears`、`sim-todo-clear` 与 `runtime/driver/dialogs.rs` 便签全清自动联动触发），待 Windows 真机复测。
 - **ID-75 「喝水打卡 + 便签全清」新成就徽章解锁与周报高光**：已于 Batch 64（`90eed1b`）全链路落地（`whisker-platform/src/pet_profile.rs` 新增「补水达人」「清单一扫光」成就徽章，`usage_summary/weekly.rs` 接入喝水与全清周报高光），待 Windows 真机复测。
 - **ID-68 「桌面小水碗 / 一起喝水打卡」互动陪伴**：已于 Batch 63–64（`687e9fe`、`90eed1b`、`caab085`）全链路落地（纯内核 `world/water_bowl.rs` 与 `sim-drink`、右键「一起喝水打卡」菜单、`whisker-render::scene::water_bowl` 陶瓷水碗与涟漪水珠渲染原语、实机接入与第 75 张基线 `water-bowl-lapping.png`），待 Windows 真机复测。
+- **ID-70 「猫咪气泡微边框皮肤」（云朵 / 暖杏便签 / 星夜微光）**：已于 Batch 63–65（`7792159`、`90eed1b`、`877c004`）全链路落地（`BubbleSkin` 渲染原语与 2 张基线、设置持久化与右键切换、实机 `SceneStyle` 直连），待 Windows 真机复测。
+- **ID-72 「深夜护眼月光柔化」视觉模式**：已于 Batch 63–65（`7792159`、`90eed1b`、`877c004`）全链路落地（`apply_moonlight_tint` 预乘安全后处理、设置持久化与右键开关、实机直连与第 76 张基线 `moonlight-tint.png`），待 Windows 真机复测。
+- **ID-73 「猫窝 / 小水碗桌面布局一键复位」防丢兜底**：已于 Batch 64–65（`eddf1e1`、`f04e017`）全链路落地（纯内核 `World::reset_prop_anchors()`、`sim-reset-props` 与右键「复位猫窝/水碗位置」确认气泡及隐私门控），待 Windows 真机复测。
+- **ID-74 「气泡皮肤 × 深夜月光」实机渲染管线直连与持久化**：已于 Batch 64–65（`90eed1b`、`877c004`）全链路落地（`settings/appearance.rs`、`scene/overlays.rs`、`render_rig_with_style` 与 0-diff/透明背景回归单测），待 Windows 真机复测。
