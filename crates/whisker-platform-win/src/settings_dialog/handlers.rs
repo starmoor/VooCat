@@ -147,9 +147,23 @@ pub(super) unsafe fn dialog_proc_inner(
             unsafe { handle_dpi_changed(hwnd, wparam, lparam) };
             LRESULT(0)
         }
+        WM_ACTIVATE => {
+            let active = (wparam.0 & 0xFFFF) != 0;
+            if let Some(acrylic) = theme::set_sidebar_swca_active(hwnd, active)
+                && let Some(dpi) = with_active(|s| {
+                    s.acrylic_enabled = acrylic;
+                    s.dpi
+                })
+            {
+                unsafe {
+                    crate::ui::invalidate_logical(hwnd, dpi, 0, 0, sidebar::SIDEBAR_W, CLIENT_H);
+                }
+            }
+            unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
+        }
         WM_ENTERSIZEMOVE | WM_EXITSIZEMOVE => {
-            let dragging = msg == WM_ENTERSIZEMOVE;
-            if let Some(acrylic) = theme::set_sidebar_drag_pause(hwnd, dragging)
+            let enable = msg == WM_EXITSIZEMOVE;
+            if let Some(acrylic) = theme::set_sidebar_swca_active(hwnd, enable)
                 && let Some(dpi) = with_active(|s| {
                     s.acrylic_enabled = acrylic;
                     s.dpi

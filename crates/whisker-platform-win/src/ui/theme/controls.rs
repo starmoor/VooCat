@@ -3,7 +3,7 @@
 use std::{
     ffi::c_void,
     mem::size_of,
-    sync::atomic::{AtomicU8, Ordering},
+    sync::atomic::{AtomicBool, AtomicU8, Ordering},
 };
 
 use whisker_core::geom::Rect;
@@ -35,6 +35,8 @@ use crate::ui::{UiBrushes, dpi_scale, widgets::surface_role};
 use super::{SurfaceRole, is_dark};
 
 const DARK_EXPLORER: PCWSTR = w!("DarkMode_Explorer");
+/// `DWMSBT_AUTO`（恢复 DWM 默认材质管理，避免 Win11 的 `DWMSBT_NONE` 拦截 SWCA）。
+const DWMSBT_AUTO: DWM_SYSTEMBACKDROP_TYPE = DWM_SYSTEMBACKDROP_TYPE(0);
 /// `DWMSBT_NONE`（关闭 Win11 系统材质）。
 const DWMSBT_NONE: DWM_SYSTEMBACKDROP_TYPE = DWM_SYSTEMBACKDROP_TYPE(1);
 /// `DWMSBT_TRANSIENTWINDOW`（Win11 22H2+ 原生实时 Acrylic 亚克力磨砂，失焦自动切纯色）。
@@ -76,13 +78,14 @@ impl SidebarBackdropMode {
     pub(crate) const fn label(self) -> &'static str {
         match self {
             Self::AutoWin11 => "自动（Win11 原生）",
-            Self::SolidFallback => "选项 A：纯色回退",
-            Self::Win10Acrylic => "选项 B：Win10 磨砂",
+            Self::SolidFallback => "Win10 对比：纯色",
+            Self::Win10Acrylic => "Win10 对比：磨砂",
         }
     }
 }
 
 static SIDEBAR_BACKDROP_MODE: AtomicU8 = AtomicU8::new(SidebarBackdropMode::AutoWin11 as u8);
+static SWCA_ACTIVE_PATH: AtomicBool = AtomicBool::new(false);
 
 pub(crate) fn sidebar_backdrop_mode() -> SidebarBackdropMode {
     SidebarBackdropMode::from_index(SIDEBAR_BACKDROP_MODE.load(Ordering::Relaxed) as usize)
@@ -126,8 +129,8 @@ fn set_win10_acrylic(hwnd: HWND, enable: bool, dark: bool) -> bool {
         AccentPolicy {
             accent_state: ACCENT_ENABLE_ACRYLICBLURBEHIND,
             accent_flags: 2,
-            // `0xAABBGGRR`：约 80%（0xCC）浅灰/深灰底色叠加实时模糊。
-            gradient_color: if dark { 0xCC29_2626 } else { 0xCCF6_F3F3 },
+            // `0xAABBGGRR`：约 60%（0x99）浅灰/深灰染色叠加 DWM 实时模糊，视觉接近 80% 半透毛玻璃。
+            gradient_color: if dark { 0x9929_2626 } else { 0x99F6_F3F3 },
             animation_id: 0,
         }
     } else {
@@ -183,6 +186,7 @@ pub(crate) fn apply_sidebar_acrylic(hwnd: HWND, sidebar_px: i32) -> bool {
     };
     match sidebar_backdrop_mode() {
         SidebarBackdropMode::SolidFallback => {
+            SWCA_ACTIVE_PATH.store(false, Ordering::Relaxed);
             let _ = set_win10_acrylic(hwnd, false, dark);
             let _ = set_backdrop(DWMSBT_NONE);
             let _ = unsafe { DwmExtendFrameIntoClientArea(hwnd, &ZERO_MARGINS) };
@@ -190,12 +194,22 @@ pub(crate) fn apply_sidebar_acrylic(hwnd: HWND, sidebar_px: i32) -> bool {
             false
         }
         SidebarBackdropMode::Win10Acrylic => {
-            let _ = set_backdrop(DWMSBT_NONE);
-            let _ = unsafe { DwmExtendFrameIntoClientArea(hwnd, &ZERO_MARGINS) };
+            // 使用 DWMSBT_AUTO 避免 Win11 上 DWMSBT_NONE 压制激活态 SWCA，并用左边缘扩展隔离玻璃区。
+            let _ = set_backdrop(DWMSBT_AUTO);
             apply_window_chrome(hwnd);
-            set_win10_acrylic(hwnd, true, dark)
+            let margins = MARGINS {
+                cxLeftWidth: sidebar_px,
+                cxRightWidth: 0,
+                cyTopHeight: 0,
+                cyBottomHeight: 0,
+            };
+            let _ = unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins) };
+            let ok = set_win10_acrylic(hwnd, true, dark);
+            SWCA_ACTIVE_PATH.store(ok, Ordering::Relaxed);
+            ok
         }
         SidebarBackdropMode::AutoWin11 => {
+            SWCA_ACTIVE_PATH.store(false, Ordering::Relaxed);
             let _ = set_win10_acrylic(hwnd, false, dark);
             let theme = Theme::sequoia(dark);
             let set_u32 = |attr, val: u32| unsafe {
@@ -209,7 +223,19 @@ pub(crate) fn apply_sidebar_acrylic(hwnd: HWND, sidebar_px: i32) -> bool {
             let _ = set_u32(DWMWA_CAPTION_COLOR, DWMWA_COLOR_DEFAULT);
             let backdrop_ok = set_backdrop(DWMSBT_ACRYLIC);
             if !backdrop_ok {
+                // 非 Win11（Win10）自动走 SWCA 实时磨砂，失败再退纯色。
                 apply_window_chrome(hwnd);
+                let margins = MARGINS {
+                    cxLeftWidth: sidebar_px,
+                    cxRightWidth: 0,
+                    cyTopHeight: 0,
+                    cyBottomHeight: 0,
+                };
+                if set_win10_acrylic(hwnd, true, dark) {
+                    let _ = unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins) };
+                    SWCA_ACTIVE_PATH.store(true, Ordering::Relaxed);
+                    return true;
+                }
                 return false;
             }
             let margins = MARGINS {
@@ -228,17 +254,17 @@ pub(crate) fn apply_sidebar_acrylic(hwnd: HWND, sidebar_px: i32) -> bool {
     }
 }
 
-/// 选项 B（Win10 兼容磨砂）拖动窗口时暂时关闭 SWCA 并在松手后恢复，规避 Win10 已知拖动掉帧。
-pub(crate) fn set_sidebar_drag_pause(hwnd: HWND, dragging: bool) -> Option<bool> {
-    if hwnd.is_invalid() || sidebar_backdrop_mode() != SidebarBackdropMode::Win10Acrylic {
+/// Win10 兼容磨砂路径在激活/失焦或拖动窗口时切换 SWCA：获得焦点为毛玻璃，失焦或拖动中切纯色。
+pub(crate) fn set_sidebar_swca_active(hwnd: HWND, enable: bool) -> Option<bool> {
+    if hwnd.is_invalid() || !SWCA_ACTIVE_PATH.load(Ordering::Relaxed) {
         return None;
     }
     let dark = is_dark();
-    if dragging {
+    if enable {
+        Some(set_win10_acrylic(hwnd, true, dark))
+    } else {
         let _ = set_win10_acrylic(hwnd, false, dark);
         Some(false)
-    } else {
-        Some(set_win10_acrylic(hwnd, true, dark))
     }
 }
 
