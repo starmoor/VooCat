@@ -1,9 +1,17 @@
-//! 桌面小水碗喝水打卡（`sim-drink`）、今日便签全清庆贺（`sim-todo-clear`）、道具复位（`sim-reset-props`）与呼吸引导（`sim-breathe`）控制面处理。
+//! 桌面小水碗喝水打卡（`sim-drink`）、今日便签全清庆贺（`sim-todo-clear`）、道具复位（`sim-reset-props`）、呼吸引导（`sim-breathe`）与小花盆（`sim-plant`）控制面处理。
 
 use serde_json::{Value, json};
 use whisker_core::event::Event;
 
 use super::{App, error, feed_all};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::runtime) enum PlantAction {
+    Toggle,
+    On,
+    Off,
+    Water,
+}
 
 pub(super) fn drink_json(app: &App) -> Value {
     let wb = app.world.water_bowl_snapshot();
@@ -55,6 +63,8 @@ pub(super) fn handle_reset_props(app: &mut App) -> Value {
             "nest_placed": snap.nest_placed,
             "water_bowl_x": snap.water_bowl_anchor.x,
             "water_bowl_y": snap.water_bowl_anchor.y,
+            "plant_x": snap.plant_anchor.x,
+            "plant_y": snap.plant_anchor.y,
             "work_area": {
                 "x": snap.work_area.x,
                 "y": snap.work_area.y,
@@ -84,5 +94,35 @@ pub(super) fn handle_breathe(app: &mut App, enable: Option<bool>) -> Value {
     json!({
         "ok": true,
         "breathing": breathing_json(app),
+    })
+}
+
+pub(super) fn plant_json(app: &App) -> Value {
+    let p = app.world.plant_snapshot();
+    json!({
+        "active": p.active,
+        "stage": p.stage.as_str(),
+        "waterings": p.waterings,
+        "sway_phase": p.sway_phase,
+        "anchor_offset_px": [p.anchor_offset_px.0, p.anchor_offset_px.1],
+        "watered_pulse": p.watered_pulse,
+    })
+}
+
+pub(super) fn handle_plant(app: &mut App, action: PlantAction) -> Value {
+    let event = match action {
+        PlantAction::Toggle => Event::TogglePlant { enable: None },
+        PlantAction::On => Event::TogglePlant { enable: Some(true) },
+        PlantAction::Off => Event::TogglePlant {
+            enable: Some(false),
+        },
+        PlantAction::Water => Event::WaterPlant,
+    };
+    if let Err(e) = feed_all(app, event) {
+        return error(&format!("桌面小花盆控制出错：{e}"));
+    }
+    json!({
+        "ok": true,
+        "plant": plant_json(app),
     })
 }

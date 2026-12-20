@@ -1,6 +1,7 @@
-//! `sim-drink` 与 `sim-todo-clear` 控制协议解析与分发契约单元测试。
+//! `sim-drink`、`sim-todo-clear`、`sim-breathe` 与 `sim-plant` 控制协议解析与分发契约单元测试。
 
 use super::*;
+use crate::runtime::control::water_bowl_todo::PlantAction;
 
 #[test]
 fn sim_drink_and_todo_clear_contract_round_trips() {
@@ -48,9 +49,13 @@ fn sim_reset_props_round_trips_and_returns_clamped_anchors() {
     let ww = wa["w"].as_i64().unwrap_or(0);
     let nx = anchors["nest_anchor_x"].as_i64().unwrap_or(-1);
     let bx = anchors["water_bowl_x"].as_i64().unwrap_or(-1);
+    let px = anchors["plant_x"].as_i64().unwrap_or(-1);
     assert!(nx >= wx && nx <= wx + ww, "nest_anchor_x 越界: {reply}");
     assert!(bx >= wx && bx <= wx + ww, "water_bowl_x 越界: {reply}");
+    assert!(px >= wx && px <= wx + ww, "plant_x 越界: {reply}");
     assert_ne!(nx, bx, "猫窝与小水碗不应重叠: {reply}");
+    assert_ne!(px, nx, "小花盆与猫窝不应重叠: {reply}");
+    assert_ne!(px, bx, "小花盆与小水碗不应重叠: {reply}");
 }
 
 #[test]
@@ -104,4 +109,56 @@ fn sim_breathe_parses_and_drives_world_breathing_guide() {
     );
     assert_eq!(off["ok"], true, "{off}");
     assert_eq!(off["breathing"]["active"], false);
+}
+
+#[test]
+fn sim_plant_parses_and_drives_world_desk_plant() {
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-plant"}"#),
+        Ok(Control::SimPlant(PlantAction::Toggle))
+    ));
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-plant","action":"on"}"#),
+        Ok(Control::SimPlant(PlantAction::On))
+    ));
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-plant","action":"off"}"#),
+        Ok(Control::SimPlant(PlantAction::Off))
+    ));
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-plant","action":"water"}"#),
+        Ok(Control::SimPlant(PlantAction::Water))
+    ));
+    assert!(
+        parse(r#"{"cmd":"sim-plant","action":"bogus"}"#)
+            .unwrap_err()
+            .contains("不认识")
+    );
+
+    let (mut app, _rx) = app(monitors(), Point::new(0, 0), None);
+    let on = handle(&mut app, Control::SimPlant(PlantAction::On));
+    assert_eq!(on["ok"], true, "{on}");
+    assert_eq!(on["plant"]["active"], true);
+    assert_eq!(on["plant"]["stage"], "seedling");
+    assert_eq!(on["plant"]["waterings"], 0);
+
+    let water = handle(&mut app, Control::SimPlant(PlantAction::Water));
+    assert_eq!(water["ok"], true, "{water}");
+    assert_eq!(water["plant"]["active"], true);
+    assert_eq!(water["plant"]["stage"], "sprout");
+    assert_eq!(water["plant"]["waterings"], 1);
+    assert!(water["plant"]["watered_pulse"].as_f64().unwrap_or(0.0) > 0.5);
+
+    let off = handle(&mut app, Control::SimPlant(PlantAction::Off));
+    assert_eq!(off["ok"], true, "{off}");
+    assert_eq!(off["plant"]["active"], false);
+    assert_eq!(off["plant"]["waterings"], 1);
+
+    // CLI 互斥选项校验
+    let err1 =
+        crate::cli::dispatch(&["sim-plant".into(), "--on".into(), "--off".into()]).unwrap_err();
+    assert!(err1.contains("--on") && err1.contains("--off"), "{err1}");
+    let err2 =
+        crate::cli::dispatch(&["sim-plant".into(), "--off".into(), "--water".into()]).unwrap_err();
+    assert!(err2.contains("--off") && err2.contains("--water"), "{err2}");
 }

@@ -194,6 +194,12 @@ pub enum Event {
     ToggleBreathingGuide {
         enable: Option<bool>,
     },
+    /// 开关「桌面小花盆 / 每日浇水小绿芽」（ID-79）：`Some(true)` 摆出、`Some(false)` 收起、`None` 切换。
+    TogglePlant {
+        enable: Option<bool>,
+    },
+    /// 给桌面小花盆浇一次水（若尚未摆出则自动摆出并累加浇水次数，ID-79）。
+    WaterPlant,
 }
 
 /// 「钻纸箱躲猫猫」互动控制命令。

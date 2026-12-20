@@ -59,12 +59,13 @@ pub struct WaterBowlSnapshot {
     pub streak_active: bool,
 }
 
-/// 桌面道具（猫窝与小水碗）一键复位后的锚点快照（ID-73）。
+/// 桌面道具（猫窝、小水碗与小花盆）一键复位后的锚点快照（ID-73 / ID-79）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PropAnchorsSnapshot {
     pub nest_anchor_x: i32,
     pub nest_placed: bool,
     pub water_bowl_anchor: Point,
+    pub plant_anchor: Point,
     pub work_area: Rect,
 }
 
@@ -213,10 +214,17 @@ impl World {
         if self.water_bowl_blocked() {
             self.exit_water_bowl_safely();
         }
+        let mut plant_x = bowl_x.saturating_sub(gap).clamp(min_x, max_point_x);
+        if safe_w >= 3 && (plant_x == bowl_x || plant_x == nest_anchor_x) {
+            plant_x = min_x.saturating_add(24).clamp(min_x, max_point_x);
+        }
+        let plant_anchor = Point::new(plant_x, bowl_y);
+        self.reset_plant_anchor_to(plant_anchor);
         PropAnchorsSnapshot {
             nest_anchor_x,
             nest_placed: self.nest_status().placed,
             water_bowl_anchor: bowl_anchor,
+            plant_anchor,
             work_area: Rect::new(area.x, area.y, safe_w, safe_h),
         }
     }

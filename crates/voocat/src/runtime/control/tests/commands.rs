@@ -60,6 +60,7 @@ fn every_control_cmd_arm_round_trips_through_parse() {
         ("sim-todo-clear", r#"{"cmd":"sim-todo-clear"}"#),
         ("sim-reset-props", r#"{"cmd":"sim-reset-props"}"#),
         ("sim-breathe", r#"{"cmd":"sim-breathe"}"#),
+        ("sim-plant", r#"{"cmd":"sim-plant"}"#),
     ];
 
     let src = include_str!("../parse.rs");

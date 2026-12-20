@@ -74,6 +74,7 @@ impl World {
             0
         };
         let breathing_effects = self.tick_breathing(now, breathing_dt_ms);
+        self.tick_plant(facing_dt_ms);
         let action_effects = if self.onboard.is_none()
             && !self.peek_box_active()
             && !self.treat_active()

@@ -211,6 +211,8 @@ pub(super) enum Control {
     SimBreathe {
         enable: Option<bool>,
     },
+    /// 控制桌面小花盆（摆出、收起、切换或浇水）。
+    SimPlant(water_bowl_todo::PlantAction),
 }
 
 pub(super) fn error(message: &str) -> Value {
