@@ -12,10 +12,10 @@
 | `whisker-llm` | `crates/whisker-llm/src/` | 21 | 3083 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 63 | 10344 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 23 | 4836 | `lib.rs` |
-| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 133 | 22767 | `lib.rs` |
+| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 134 | 23259 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 110 | 21127 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 22 | 3731 | `main.rs` |
-| **合计** | - | **1006** | **186256** | - |
+| **合计** | - | **1007** | **186748** | - |
 
 ## 源码索引
 
@@ -795,7 +795,7 @@
 | `sticky_notes.rs` | 迷你桌面便签与今日专注待办数据模型（零外部依赖）：最多 5 条今日小目标，支持增删勾选、按日归档、JSON 编解码与测试弹窗钩子。 | 498 |
 | `surface.rs` | Surface：宠物窗口的抽象。运行时只认这个 trait，Windows 与 macOS 各自实现。 | 104 |
 
-### whisker-platform-win（133 个文件，22767 行）
+### whisker-platform-win（134 个文件，23259 行）
 
 > 路径前缀：`crates/whisker-platform-win/src/`
 
@@ -812,27 +812,28 @@
 | `chat_input/tests.rs` | 快捷聊天栏布局与圆角内缩几何单元测试。 | 24 |
 | `chat_input/view.rs` | 桌面内联快捷聊天栏的窗口过程、焦点环切换、失焦自动收起与命令分发。 | 189 |
 | `chat_input/view/render.rs` | 桌面内联快捷聊天栏的毛玻璃背板采集、窗口自绘与 DPI 切换重排。 | 167 |
-| `debug_window.rs` | 原生 Win32 可编辑三栏实时数值调试窗口：macOS 15 卡片风格，支持基础数值编辑、复选框临时覆写、调试开关、门控概率只读显示与 18 项动作直触。 | 131 |
+| `debug_window.rs` | 原生 Win32 可编辑三栏实时数值调试窗口：macOS 15 卡片风格，支持基础数值编辑、复选框临时覆写、调试开关、门控概率只读显示与 18 项动作直触。 | 132 |
 | `debug_window/api.rs` | 调试窗口的对外控制入口：可见性切换、快照刷新、指令取出、前景过滤与退出销毁。 | 158 |
-| `debug_window/cli_bar.rs` | 调试窗口底部全宽卡片（Card 10）：常用 CLI 快捷入口控件构建与点击派发。 | 221 |
+| `debug_window/cli_bar.rs` | 调试窗口底部全宽卡片（Card 10）：常用 CLI 快捷入口控件构建与点击派发。 | 222 |
 | `debug_window/cli_bar/actions.rs` | 调试窗口 Card 10「常用 CLI 快捷入口」按钮点击派发与回放文件选择。 | 154 |
-| `debug_window/cli_bar/catalog.rs` | 调试窗口 Card 10 控件 ID、快捷命令/微动作目录表、逻辑几何与防重叠单测。 | 180 |
+| `debug_window/cli_bar/catalog.rs` | 调试窗口 Card 10 控件 ID、快捷命令/微动作目录表、逻辑几何与防重叠单测。 | 184 |
 | `debug_window/handlers.rs` | 调试窗口的消息过程、脏标记追踪、焦点环联动与命令分发。 | 244 |
 | `debug_window/handlers/form.rs` | 调试窗口的严格表单解析、复选框即时生效与覆写参数提交逻辑。 | 273 |
 | `debug_window/handlers/state.rs` | 调试窗口的隐藏重置、快照读取、脏标记追踪与编辑框焦点环联动。 | 100 |
-| `debug_window/layout.rs` | 调试窗口的三栏 DPI 缩放控件构建与受 `SYNCING` 保护的只读快照同步。 | 260 |
+| `debug_window/layout.rs` | 调试窗口的网格化 DPI 缩放控件构建与受 `SYNCING` 保护的只读快照同步。 | 419 |
 | `debug_window/layout/builder.rs` | 调试窗口的 DPI 缩放子控件构建器，统一封装标签、输入框、复选框与自绘按钮创建。 | 98 |
-| `debug_window/layout/sync.rs` | 调试窗口的受 `SYNCING` 保护只读快照同步与地形遥测文本格式化。 | 272 |
+| `debug_window/layout/sync.rs` | 调试窗口的受 `SYNCING` 保护只读快照同步与地形遥测文本格式化。 | 279 |
 | `debug_window/lifecycle.rs` | 调试窗口的创建、外框尺寸约束、子控件销毁与跨 DPI 显示器重建辅助。 | 235 |
-| `debug_window/paint.rs` | 调试窗口的 macOS 15 分组卡片几何、离屏缓存滚动背景绘制与焦点环辅助。 | 259 |
+| `debug_window/paint.rs` | 调试窗口的 macOS 15 分组卡片几何、离屏缓存滚动背景绘制与焦点环辅助。 | 177 |
 | `debug_window/paint/cache.rs` | 调试窗口滚动视口静态背景的离屏 DIB 缓存与光栅化构建。 | 148 |
 | `debug_window/paint/controls.rs` | 调试窗口的宿主底栏与日志框绘制、自绘控件分发、控件着色与主题热更新。 | 214 |
-| `debug_window/paint/tests.rs` | 调试窗口滚动视口卡片几何与控件落位单元测试。 | 55 |
+| `debug_window/paint/grid.rs` | 调试窗口的严格网格布局常量、分组卡片表、统一矩阵排布与输入框/按钮逻辑坐标。 | 217 |
+| `debug_window/paint/tests.rs` | 调试窗口滚动视口卡片几何、网格对齐轴与防重叠/防裁切回归单元测试。 | 242 |
 | `debug_window/scroll.rs` | 调试窗口的垂直滚动子视口：管理滚动条范围、滚轮与拖动滚动、下拉框展开保护以及固定底栏重排。 | 180 |
 | `debug_window/scroll/bar.rs` | 调试窗口垂直滚动条位置更新与 `WM_VSCROLL` 消息处理。 | 110 |
 | `debug_window/scroll/layout.rs` | 调试窗口滚动子视口与固定底栏的 DPI 布局计算。 | 117 |
 | `debug_window/scroll/wheel.rs` | 调试窗口滚动视口的滚轮事件拦截、亚像素余数累加与命中判断。 | 160 |
-| `debug_window/spec.rs` | 调试窗口的静态控件 ID、消息常量与字段/动作表定义。 | 136 |
+| `debug_window/spec.rs` | 调试窗口的静态控件 ID、消息常量与字段/动作表定义。 | 134 |
 | `desktop.rs` | 可见顶层窗口的显式 Z 序快照与单窗瞬时状态查询，供单向平台地形、遮挡减法与快通道随窗跟踪使用。 | 226 |
 | `focus.rs` | 前台窗口与布局变化监测：用 WinEvent 钩子监听焦点切换、最小化、拖放结束与前台最大化/全屏变化，不轮询。 | 232 |
 | `focus/paths.rs` | 前台窗口信息查询与带 TTL 缓存的进程可执行文件路径解析。 | 102 |
