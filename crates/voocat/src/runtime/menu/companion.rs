@@ -402,6 +402,12 @@ impl App {
             text.push(' ');
             text.push_str(&pedo);
         }
+        if let Some(plant) = crate::usage_summary::WeeklyRecap::plant_highlight(
+            self.world.plant_snapshot().waterings,
+        ) {
+            text.push(' ');
+            text.push_str(&plant);
+        }
         self.say_menu_note(text, now, 6200);
     }
 

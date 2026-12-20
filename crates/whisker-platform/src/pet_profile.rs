@@ -249,6 +249,20 @@ pub fn derive_achievement_badges(
     badges
 }
 
+/// 若桌面小花盆累计浇水达到 3 次，返回「绿植小园丁」成就徽章文案。
+pub fn plant_gardener_badge(plant_waterings: u16) -> Option<&'static str> {
+    (plant_waterings >= 3).then_some("绿植小园丁")
+}
+
+/// 在既有成就徽章列表中按需补充小花盆「绿植小园丁」徽章（不重复追加）。
+pub fn extend_badges_with_plant(badges: &mut Vec<String>, plant_waterings: u16) {
+    if let Some(label) = plant_gardener_badge(plant_waterings)
+        && !badges.iter().any(|b| b == label)
+    {
+        badges.push(label.to_string());
+    }
+}
+
 /// 将已解锁成就徽章列表格式化为单行摘要文案。
 pub fn format_badges_summary(badges: &[String]) -> String {
     if badges.is_empty() {
@@ -367,6 +381,17 @@ mod tests {
         assert!(parse_personality_trait("", "粘人度").is_err());
         assert!(parse_personality_trait("101", "傲娇度").is_err());
         assert!(parse_personality_trait("-1", "话痨度").is_err());
+
+        // 桌面小花盆「绿植小园丁」徽章（>= 3 次解锁且不重复追加）。
+        assert_eq!(plant_gardener_badge(0), None);
+        assert_eq!(plant_gardener_badge(2), None);
+        assert_eq!(plant_gardener_badge(3), Some("绿植小园丁"));
+        let mut plant_badges = vec!["初遇同行".to_string()];
+        extend_badges_with_plant(&mut plant_badges, 2);
+        assert_eq!(plant_badges, vec!["初遇同行"]);
+        extend_badges_with_plant(&mut plant_badges, 3);
+        extend_badges_with_plant(&mut plant_badges, 8);
+        assert_eq!(plant_badges, vec!["初遇同行", "绿植小园丁"]);
     }
 
     #[test]

@@ -221,6 +221,15 @@ pub fn format_pedometer_highlight(steps_today: u32, window_jumps_today: u32) -> 
     }
 }
 
+/// 生成脱敏后的桌面小花盆浇水高光短句；零浇水时返回 `None`，不影响旧周报输出。
+pub fn format_plant_highlight(waterings: u16) -> Option<String> {
+    if waterings == 0 {
+        None
+    } else {
+        Some(format!("给小花盆浇了 {waterings} 次水。"))
+    }
+}
+
 impl WeeklyRecap {
     /// 附加近 7 天脱敏心情微栏并同步刷新 `summary`；传入 `None` 或空串时保持原周报不变。
     pub fn with_mood_bar(mut self, bar: Option<String>) -> Self {
@@ -232,6 +241,11 @@ impl WeeklyRecap {
     /// 生成脱敏后的今日猫步数短句供周报气泡附加（零标题/应用名/路径）。
     pub fn pedometer_highlight(steps_today: u32, window_jumps_today: u32) -> Option<String> {
         format_pedometer_highlight(steps_today, window_jumps_today)
+    }
+
+    /// 生成脱敏后的桌面小花盆浇水高光短句供周报气泡附加；零浇水时返回 `None`。
+    pub fn plant_highlight(waterings: u16) -> Option<String> {
+        format_plant_highlight(waterings)
     }
 }
 
@@ -403,6 +417,11 @@ mod tests {
         assert!(WeeklyRecap::pedometer_highlight(0, 0).is_none());
         let pedo = WeeklyRecap::pedometer_highlight(128, 3).unwrap();
         assert_eq!(pedo, "今天巡逻了 128 步、跳窗 3 次。");
+        assert!(WeeklyRecap::plant_highlight(0).is_none());
+        assert_eq!(
+            WeeklyRecap::plant_highlight(4).as_deref(),
+            Some("给小花盆浇了 4 次水。")
+        );
 
         // 无心情记录时不污染旧输出，有心情记录时展示一行脱敏 7 日心情亮点。
         let plain = format_weekly_recap(&empty);
