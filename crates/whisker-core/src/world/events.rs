@@ -327,6 +327,8 @@ impl World {
             Event::DrinkTogether => self.handle_drink_together(),
             Event::TodoAllCleared => self.handle_todo_all_cleared(),
             Event::ToggleBreathingGuide { enable } => self.handle_toggle_breathing_guide(enable),
+            Event::TogglePlant { enable } => self.handle_toggle_plant(enable),
+            Event::WaterPlant => self.handle_water_plant(),
         }
     }
 }

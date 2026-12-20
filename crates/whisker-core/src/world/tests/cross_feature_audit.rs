@@ -185,6 +185,11 @@ fn assert_privacy_getters_silent(w: &World, now: MonoMs, label: &str) {
         !w.water_bowl_snapshot().active,
         "{label}: water_bowl_snapshot 应静默"
     );
+    assert!(
+        !w.breathing_snapshot().active,
+        "{label}: breathing_snapshot 应静默"
+    );
+    assert!(!w.plant_snapshot().active, "{label}: plant_snapshot 应静默");
 }
 
 fn nearby_peer() -> PeerCat {
@@ -291,6 +296,8 @@ fn privacy_and_safety_gates_silence_all_visual_getters_consistently() {
         w.handle(Event::Pawprints);
         w.handle(Event::Peers(vec![nearby_peer()]));
         w.handle(Event::PeerSkit(PeerSkitKind::CheekNuzzle));
+        w.handle(Event::ToggleBreathingGuide { enable: Some(true) });
+        w.handle(Event::WaterPlant);
         w.handle(Event::Tick { now: MonoMs(1_500) });
 
         apply_gate(&mut w);
@@ -396,6 +403,7 @@ fn deterministic_cross_feature_fuzz_invariants() {
         let mut prev_milestones = w.milestone_snapshot();
         let mut prev_ped = w.pedometer_snapshot();
         let mut prev_timer_completed = w.quick_timer_status(MonoMs(now)).completed_count;
+        let mut prev_plant_waterings = w.plant_snapshot().waterings;
 
         for _ in 0..1_200 {
             let r = xorshift64(&mut rng);
@@ -415,7 +423,7 @@ fn deterministic_cross_feature_fuzz_invariants() {
             }
             let ts = MonoMs(now);
 
-            match (r >> 8) % 28 {
+            match (r >> 8) % 31 {
                 0 => {
                     w.handle(Event::LaserMode((r & 1) == 0));
                 }
@@ -456,15 +464,9 @@ fn deterministic_cross_feature_fuzz_invariants() {
                     };
                     w.handle(Event::Weather(wk));
                 }
-                5 => {
-                    w.handle(Event::Sunbath);
-                }
-                6 => {
-                    w.handle(Event::ScratchBreak);
-                }
-                7 => {
-                    w.handle(Event::StopEnvAct);
-                }
+                5 => drop(w.handle(Event::Sunbath)),
+                6 => drop(w.handle(Event::ScratchBreak)),
+                7 => drop(w.handle(Event::StopEnvAct)),
                 8 => {
                     let x = (r % 2400) as i32 - 200;
                     let y = ((r >> 12) % 1400) as i32 - 100;
@@ -473,64 +475,38 @@ fn deterministic_cross_feature_fuzz_invariants() {
                         on_body: (r & 2) == 0,
                     });
                 }
-                9 => {
-                    w.handle(Event::PasswordFocus {
-                        focused: (r & 1) == 0,
-                        now: ts,
-                    });
-                }
-                10 => {
-                    if (r & 1) == 0 {
-                        w.handle(Event::Windows(vec![fullscreen_window()]));
-                    } else {
-                        w.handle(Event::Windows(vec![]));
-                    }
-                }
-                11 => {
-                    w.set_do_not_disturb((r & 1) == 0);
-                }
-                12 => {
-                    w.handle(Event::Pomodoro(if (r & 1) == 0 {
-                        PomodoroCommand::Start(PomodoroConfig::new(1, 1))
-                    } else {
-                        PomodoroCommand::Stop
-                    }));
-                }
-                13 => {
-                    w.handle(Event::Key);
-                }
-                14 => {
-                    w.handle(Event::DragStart {
-                        pos: Point::new(900, 980),
-                    });
-                }
-                15 => {
-                    w.handle(Event::DragEnd);
-                }
-                16 => {
-                    w.handle(Event::LocalHour {
-                        hour: ((r >> 16) % 24) as u8,
-                    });
-                }
-                17 => {
-                    w.handle(Event::PlaceNest(Some(((r % 1600) as i32) + 80)));
-                }
-                18 => {
-                    w.handle(Event::NapInNest);
-                }
-                19 => {
-                    w.handle(Event::RemoveNest);
-                }
-                20 => {
-                    w.handle(Event::Pawprints);
-                }
-                21 => {
-                    if (r & 1) == 0 {
-                        w.handle(Event::Peers(vec![nearby_peer()]));
-                    } else {
-                        w.handle(Event::Peers(vec![]));
-                    }
-                }
+                9 => drop(w.handle(Event::PasswordFocus {
+                    focused: (r & 1) == 0,
+                    now: ts,
+                })),
+                10 => drop(w.handle(Event::Windows(if (r & 1) == 0 {
+                    vec![fullscreen_window()]
+                } else {
+                    vec![]
+                }))),
+                11 => drop(w.set_do_not_disturb((r & 1) == 0)),
+                12 => drop(w.handle(Event::Pomodoro(if (r & 1) == 0 {
+                    PomodoroCommand::Start(PomodoroConfig::new(1, 1))
+                } else {
+                    PomodoroCommand::Stop
+                }))),
+                13 => drop(w.handle(Event::Key)),
+                14 => drop(w.handle(Event::DragStart {
+                    pos: Point::new(900, 980),
+                })),
+                15 => drop(w.handle(Event::DragEnd)),
+                16 => drop(w.handle(Event::LocalHour {
+                    hour: ((r >> 16) % 24) as u8,
+                })),
+                17 => drop(w.handle(Event::PlaceNest(Some(((r % 1600) as i32) + 80)))),
+                18 => drop(w.handle(Event::NapInNest)),
+                19 => drop(w.handle(Event::RemoveNest)),
+                20 => drop(w.handle(Event::Pawprints)),
+                21 => drop(w.handle(Event::Peers(if (r & 1) == 0 {
+                    vec![nearby_peer()]
+                } else {
+                    vec![]
+                }))),
                 22 => {
                     let kind = match (r >> 16) % 3 {
                         0 => PeerSkitKind::SyncSlowBlink,
@@ -539,25 +515,34 @@ fn deterministic_cross_feature_fuzz_invariants() {
                     };
                     w.handle(Event::PeerSkit(kind));
                 }
-                23 => {
-                    w.handle(Event::StartQuickTimer {
-                        minutes: ((r >> 16) % 220) as u16,
-                        label: if (r & 1) == 0 {
-                            String::new()
-                        } else {
-                            "喝水".into()
-                        },
-                    });
+                23 => drop(w.handle(Event::StartQuickTimer {
+                    minutes: ((r >> 16) % 220) as u16,
+                    label: if (r & 1) == 0 {
+                        String::new()
+                    } else {
+                        "喝水".into()
+                    },
+                })),
+                24 => drop(w.handle(Event::CancelQuickTimer)),
+                25 => drop(w.handle(Event::DrinkTogether)),
+                26 => drop(w.handle(Event::TodoAllCleared)),
+                27 => {
+                    let enable = match (r >> 16) % 3 {
+                        0 => None,
+                        1 => Some(true),
+                        _ => Some(false),
+                    };
+                    w.handle(Event::ToggleBreathingGuide { enable });
                 }
-                24 => {
-                    w.handle(Event::CancelQuickTimer);
+                28 => {
+                    let enable = match (r >> 16) % 3 {
+                        0 => None,
+                        1 => Some(true),
+                        _ => Some(false),
+                    };
+                    w.handle(Event::TogglePlant { enable });
                 }
-                25 => {
-                    w.handle(Event::DrinkTogether);
-                }
-                26 => {
-                    w.handle(Event::TodoAllCleared);
-                }
+                29 => drop(w.handle(Event::WaterPlant)),
                 _ => {}
             }
 
@@ -565,6 +550,17 @@ fn deterministic_cross_feature_fuzz_invariants() {
             assert_mutual_exclusion(&w);
             assert_pose_finite(&w.pose(ts));
             assert_rig_finite(&w.rig_pose(ts));
+            assert!((-200..=1080).contains(&w.pos.y), "猫咪位置异常悬空或穿透");
+
+            let br = w.breathing_snapshot();
+            assert!(br.phase_progress.is_finite() && (0.0..=1.0).contains(&br.phase_progress));
+            assert!(br.cycle <= br.total_cycles);
+            let pl = w.plant_snapshot();
+            assert!(pl.sway_phase.is_finite() && (0.0..=1.0).contains(&pl.sway_phase));
+            assert!(pl.watered_pulse.is_finite() && (0.0..=1.0).contains(&pl.watered_pulse));
+            assert!(pl.anchor_offset_px.0.is_finite() && pl.anchor_offset_px.1.is_finite());
+            assert!(pl.waterings >= prev_plant_waterings);
+            prev_plant_waterings = pl.waterings;
 
             let curr = w.milestone_snapshot();
             assert_milestones_monotonic(prev_milestones, curr);

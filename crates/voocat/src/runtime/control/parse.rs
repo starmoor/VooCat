@@ -244,6 +244,19 @@ pub(in crate::runtime) fn parse(line: &str) -> Result<Control, String> {
             };
             Ok(Control::SimBreathe { enable })
         }
+        "sim-plant" => {
+            let action = match value.get("action") {
+                None | Some(Value::Null) => super::water_bowl_todo::PlantAction::Toggle,
+                Some(v) => match v.as_str() {
+                    Some("toggle") => super::water_bowl_todo::PlantAction::Toggle,
+                    Some("on") => super::water_bowl_todo::PlantAction::On,
+                    Some("off") => super::water_bowl_todo::PlantAction::Off,
+                    Some("water") => super::water_bowl_todo::PlantAction::Water,
+                    other => return Err(format!("sim-plant 的 action 不认识：{other:?}")),
+                },
+            };
+            Ok(Control::SimPlant(action))
+        }
         other => Err(format!("未知命令 {other:?}")),
     }
 }

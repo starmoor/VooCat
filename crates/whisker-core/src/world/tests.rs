@@ -42,6 +42,8 @@ mod perception;
 #[cfg(test)]
 mod petting_and_weather;
 #[cfg(test)]
+mod plant;
+#[cfg(test)]
 mod pomodoro;
 #[cfg(test)]
 mod ragdoll;

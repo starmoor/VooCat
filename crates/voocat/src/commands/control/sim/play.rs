@@ -278,3 +278,34 @@ pub fn sim_breathe(opts: &Opts, json: bool) -> io::Result<i32> {
         }
     })
 }
+
+/// 测试用：控制桌面小花盆（摆出/收起/切换/浇水），支持 `--on` / `--off` / `--water` 与 `--json`。
+pub fn sim_plant(opts: &Opts, json: bool) -> io::Result<i32> {
+    let on = opts.has("on");
+    let off = opts.has("off");
+    let water = opts.has("water");
+    if on && off {
+        return Err(crate::cli::usage("--on 与 --off 不能同时指定".into()));
+    }
+    if off && water {
+        return Err(crate::cli::usage("--off 与 --water 不能同时指定".into()));
+    }
+    let mut req = json!({"cmd": "sim-plant"});
+    if water {
+        req["action"] = json!("water");
+    } else if on {
+        req["action"] = json!("on");
+    } else if off {
+        req["action"] = json!("off");
+    }
+    finish(call(opts, req), json, |v| {
+        let p = &v["plant"];
+        let active = p["active"].as_bool().unwrap_or(false);
+        let stage = p["stage"].as_str().unwrap_or("seedling");
+        let waterings = p["waterings"].as_u64().unwrap_or(0);
+        format!(
+            "桌面小花盆 {}（阶段 {stage}，累计浇水 {waterings} 次）",
+            if active { "展示中" } else { "已收起" }
+        )
+    })
+}
