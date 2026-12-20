@@ -390,4 +390,9 @@ pub(super) const CASES: &[SnapshotCase] = &[
         name: "desk-plant-blooming",
         render_args: &["--prop", "desk-plant-blooming", "--t", "0.35"],
     },
+    // Batch 68 / R112：ID-82 今日陪伴高光贴纸卡（384×416 透明圆角留念卡）基线
+    SnapshotCase {
+        name: "highlight-card",
+        render_args: &["--prop", "highlight-card"],
+    },
 ];
