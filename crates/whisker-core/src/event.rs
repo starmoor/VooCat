@@ -190,6 +190,10 @@ pub enum Event {
     DrinkTogether,
     /// 外部通知「今日便签已全部勾选完成」，触发轻快庆贺与里程碑计数（ID-71）。
     TodoAllCleared,
+    /// 开关「桌面专注呼吸引导」（ID-76）：`Some(true)` 开启、`Some(false)` 关闭、`None` 切换。
+    ToggleBreathingGuide {
+        enable: Option<bool>,
+    },
 }
 
 /// 「钻纸箱躲猫猫」互动控制命令。

@@ -207,6 +207,10 @@ pub(super) enum Control {
     SimTodoClear,
     /// 一键复位猫窝与小水碗桌面锚点到主工作区右下安全区。
     SimResetProps,
+    /// 开关或切换桌面专注呼吸引导（`Some(true)` 开启、`Some(false)` 关闭、`None` 切换）。
+    SimBreathe {
+        enable: Option<bool>,
+    },
 }
 
 pub(super) fn error(message: &str) -> Value {

@@ -224,6 +224,7 @@ pub(in crate::runtime) fn handle(app: &mut App, control: Control) -> Value {
         Control::SimDrink => water_bowl_todo::handle_drink(app),
         Control::SimTodoClear => water_bowl_todo::handle_todo_clear(app),
         Control::SimResetProps => water_bowl_todo::handle_reset_props(app),
+        Control::SimBreathe { enable } => water_bowl_todo::handle_breathe(app, enable),
     }
 }
 

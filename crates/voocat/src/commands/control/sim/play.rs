@@ -250,3 +250,31 @@ pub fn sim_reset_props(opts: &Opts, json: bool) -> io::Result<i32> {
         format!("已复位道具锚点（猫窝 x={nx}，小水碗 ({bx}, {by})）")
     })
 }
+
+/// 测试用：开关或切换「桌面专注呼吸引导」（4-4-4-4 方块呼吸），支持 `--on` / `--off` 与 `--json`。
+pub fn sim_breathe(opts: &Opts, json: bool) -> io::Result<i32> {
+    let on = opts.has("on");
+    let off = opts.has("off");
+    if on && off {
+        return Err(crate::cli::usage("--on 与 --off 不能同时指定".into()));
+    }
+    let mut req = json!({"cmd": "sim-breathe"});
+    if on {
+        req["enable"] = json!(true);
+    } else if off {
+        req["enable"] = json!(false);
+    }
+    finish(call(opts, req), json, |v| {
+        let b = &v["breathing"];
+        let active = b["active"].as_bool().unwrap_or(false);
+        let phase = b["phase"].as_str().unwrap_or("inhale");
+        let rem = b["remaining_secs"].as_u64().unwrap_or(0);
+        let cycle = b["cycle"].as_u64().unwrap_or(0);
+        let total = b["total_cycles"].as_u64().unwrap_or(0);
+        if active {
+            format!("呼吸引导进行中（阶段 {phase}，第 {cycle}/{total} 轮，剩余 {rem}s）")
+        } else {
+            "呼吸引导已关闭".to_string()
+        }
+    })
+}

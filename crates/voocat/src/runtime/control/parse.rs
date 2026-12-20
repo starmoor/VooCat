@@ -237,6 +237,13 @@ pub(in crate::runtime) fn parse(line: &str) -> Result<Control, String> {
         "sim-drink" => Ok(Control::SimDrink),
         "sim-todo-clear" => Ok(Control::SimTodoClear),
         "sim-reset-props" => Ok(Control::SimResetProps),
+        "sim-breathe" => {
+            let enable = match value.get("enable") {
+                None | Some(Value::Null) => None,
+                Some(v) => Some(v.as_bool().ok_or("sim-breathe 的 enable 需要布尔值")?),
+            };
+            Ok(Control::SimBreathe { enable })
+        }
         other => Err(format!("未知命令 {other:?}")),
     }
 }

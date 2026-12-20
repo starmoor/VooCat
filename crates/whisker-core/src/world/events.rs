@@ -112,6 +112,9 @@ impl World {
                 if self.water_bowl_blocked() {
                     self.exit_water_bowl_safely();
                 }
+                if self.breathing_blocked() {
+                    self.exit_breathing_safely();
+                }
                 effects
             }
             Event::WindowTracked { id, state, now } => self.handle_window_tracked(id, state, now),
@@ -158,6 +161,7 @@ impl World {
                     self.leave_nest_gracefully();
                     self.exit_peer_skit_safely();
                     self.exit_water_bowl_safely();
+                    self.exit_breathing_safely();
                 }
                 let suppressed = self.behavior.suppresses_password_cover();
                 let mut effects = Vec::new();
@@ -252,6 +256,7 @@ impl World {
                 self.leave_nest_gracefully();
                 self.exit_peer_skit_safely();
                 self.exit_water_bowl_safely();
+                self.exit_breathing_safely();
                 self.handle_onboard_start(act, replay, name, now)
             }
             Event::OnboardInput { input } => {
@@ -276,6 +281,7 @@ impl World {
                 self.leave_nest_gracefully();
                 self.exit_peer_skit_safely();
                 self.exit_water_bowl_safely();
+                self.exit_breathing_safely();
                 self.quit(&reason)
             }
             Event::RequestQuit { reason, now } => {
@@ -289,6 +295,7 @@ impl World {
                 self.leave_nest_gracefully();
                 self.exit_peer_skit_safely();
                 self.exit_water_bowl_safely();
+                self.exit_breathing_safely();
                 self.request_quit(&reason, now)
             }
             Event::BubbleAck => {
@@ -319,6 +326,7 @@ impl World {
             Event::CancelQuickTimer => self.handle_cancel_quick_timer(),
             Event::DrinkTogether => self.handle_drink_together(),
             Event::TodoAllCleared => self.handle_todo_all_cleared(),
+            Event::ToggleBreathingGuide { enable } => self.handle_toggle_breathing_guide(enable),
         }
     }
 }

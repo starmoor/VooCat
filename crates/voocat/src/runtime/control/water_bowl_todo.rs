@@ -1,4 +1,4 @@
-//! 桌面小水碗喝水打卡（`sim-drink`）与今日便签全清庆贺（`sim-todo-clear`）控制面处理。
+//! 桌面小水碗喝水打卡（`sim-drink`）、今日便签全清庆贺（`sim-todo-clear`）、道具复位（`sim-reset-props`）与呼吸引导（`sim-breathe`）控制面处理。
 
 use serde_json::{Value, json};
 use whisker_core::event::Event;
@@ -62,5 +62,27 @@ pub(super) fn handle_reset_props(app: &mut App) -> Value {
                 "h": snap.work_area.h,
             },
         },
+    })
+}
+
+pub(super) fn breathing_json(app: &App) -> Value {
+    let b = app.world.breathing_snapshot();
+    json!({
+        "active": b.active,
+        "phase": b.phase.as_str(),
+        "phase_progress": b.phase_progress,
+        "remaining_secs": b.remaining_secs,
+        "cycle": b.cycle,
+        "total_cycles": b.total_cycles,
+    })
+}
+
+pub(super) fn handle_breathe(app: &mut App, enable: Option<bool>) -> Value {
+    if let Err(e) = feed_all(app, Event::ToggleBreathingGuide { enable }) {
+        return error(&format!("呼吸引导控制出错：{e}"));
+    }
+    json!({
+        "ok": true,
+        "breathing": breathing_json(app),
     })
 }

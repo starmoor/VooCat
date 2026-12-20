@@ -232,6 +232,7 @@ impl World {
             return Vec::new();
         }
         let now = self.last_mono.unwrap_or(self.last_tick);
+        self.exit_breathing_safely();
         self.wake_behavior(now);
         self.water_bowl.phase = WaterBowlPhase::Approaching;
         self.water_bowl.elapsed_ms = 0;

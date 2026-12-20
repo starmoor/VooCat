@@ -79,6 +79,7 @@ impl World {
             pedometer: pedometer::PedometerState::new(),
             quick_timer: quick_timer::QuickTimerState::new(),
             water_bowl: water_bowl::WaterBowlState::new(),
+            breathing: breathing::BreathingState::new(),
         };
         world.pos = world.clamped(pos);
         world.prev_pos = world.pos;

@@ -52,3 +52,56 @@ fn sim_reset_props_round_trips_and_returns_clamped_anchors() {
     assert!(bx >= wx && bx <= wx + ww, "water_bowl_x 越界: {reply}");
     assert_ne!(nx, bx, "猫窝与小水碗不应重叠: {reply}");
 }
+
+#[test]
+fn sim_breathe_parses_and_drives_world_breathing_guide() {
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-breathe"}"#),
+        Ok(Control::SimBreathe { enable: None })
+    ));
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-breathe","enable":true}"#),
+        Ok(Control::SimBreathe { enable: Some(true) })
+    ));
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-breathe","enable":false}"#),
+        Ok(Control::SimBreathe {
+            enable: Some(false)
+        })
+    ));
+    assert!(
+        parse(r#"{"cmd":"sim-breathe","enable":"yes"}"#)
+            .unwrap_err()
+            .contains("布尔值")
+    );
+
+    let (mut app, _rx) = app(monitors(), Point::new(0, 0), None);
+    let on = handle(&mut app, Control::SimBreathe { enable: Some(true) });
+    assert_eq!(on["ok"], true, "{on}");
+    assert_eq!(on["breathing"]["active"], true);
+    assert_eq!(on["breathing"]["phase"], "inhale");
+    assert_eq!(on["breathing"]["cycle"], 1);
+    assert_eq!(on["breathing"]["total_cycles"], 4);
+    assert_eq!(on["breathing"]["remaining_secs"], 64);
+
+    // 默认切换（None）关闭
+    let toggle_off = handle(&mut app, Control::SimBreathe { enable: None });
+    assert_eq!(toggle_off["ok"], true, "{toggle_off}");
+    assert_eq!(toggle_off["breathing"]["active"], false);
+    assert_eq!(toggle_off["breathing"]["remaining_secs"], 0);
+
+    // 再次默认切换（None）重新开启
+    let toggle_on = handle(&mut app, Control::SimBreathe { enable: None });
+    assert_eq!(toggle_on["ok"], true, "{toggle_on}");
+    assert_eq!(toggle_on["breathing"]["active"], true);
+
+    // 显式关闭
+    let off = handle(
+        &mut app,
+        Control::SimBreathe {
+            enable: Some(false),
+        },
+    );
+    assert_eq!(off["ok"], true, "{off}");
+    assert_eq!(off["breathing"]["active"], false);
+}
