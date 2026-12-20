@@ -251,8 +251,22 @@ fn format_telemetry(s: &DebugSnapshot) -> String {
     );
     let (hun, thi, fat, hap) = (s.hunger, s.thirst, 100.0 - s.fatigue, s.happiness);
     let (cov, peers) = (&s.cover_phase, s.peers);
+    let (ew, pl, ms) = (s.engagement_willingness, s.playfulness, s.mood_score);
+    let (hp, sl) = (
+        if s.hand_play_active {
+            s.hand_play_reaction.as_str()
+        } else {
+            "none"
+        },
+        if s.stationary_lock { "定" } else { "游" },
+    );
+    let ws = if s.weather_sync_summary.is_empty() {
+        "—"
+    } else {
+        s.weather_sync_summary.as_str()
+    };
     format!(
-        "实例：{id}（{breed} · {age}）\r\n行为：{beh}（{mode}）\r\n情绪：{al} 喜{aj:.2} 惧{af:.2} 怒{aa:.2}\r\n需求：饥{hun:.0} 渴{thi:.0} 精{fat:.0} 乐{hap:.0}\r\n性格：{}（活{:.0}/懒{:.0}）\r\nFPS：{fps:.1}  DPI缩放：{sc:.2}x\r\n脚底：({fx}, {fy})  窗台：{wp}\r\n支撑：{sup} (y={sy})  min_y={my}\r\n最高可达：{highest}\r\n最近不可达：{nearest}\r\n地形：{wt}  免打扰：{dnd}  眼：{gm}\r\n在场：{pres}  工作：{wm}m\r\n前景：{focus}\r\n捂眼：{cov}  同伴：{peers}\r\n内存：{mem}",
+        "实例：{id}（{breed} · {age}）\r\n行为：{beh}（{mode}）\r\n情绪：{al} 喜{aj:.2} 惧{af:.2} 怒{aa:.2}\r\n需求：饥{hun:.0} 渴{thi:.0} 精{fat:.0} 乐{hap:.0}\r\n性格：{}（活{:.0}/懒{:.0}）\r\n互动：意{ew:.2} 顽{pl:.2} 底{ms:.2} 逗:{hp} 锁:{sl}\r\n天气：{ws}\r\nFPS：{fps:.1}  DPI缩放：{sc:.2}x\r\n脚底：({fx}, {fy})  窗台：{wp}\r\n支撑：{sup} (y={sy})  min_y={my}\r\n最高可达：{highest}\r\n最近不可达：{nearest}\r\n地形：{wt}  免打扰：{dnd}  眼：{gm}\r\n在场：{pres}  工作：{wm}m\r\n前景：{focus}\r\n捂眼：{cov}  同伴：{peers}\r\n内存：{mem}",
         s.personality_label, s.effective_lively, s.effective_lazy
     )
 }

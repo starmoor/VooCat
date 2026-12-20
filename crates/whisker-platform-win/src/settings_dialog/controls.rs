@@ -113,6 +113,7 @@ pub(super) const R_REM_DAYS: BoxRect = br(316, 222, 124, 26);
 pub(super) const R_INST_LIST: BoxRect = br(28, 284, 412, 66);
 pub(super) const R_CAT_NAME: BoxRect = br(68, 356, 372, 26);
 
+pub(super) const R_WEATHER_CITY: BoxRect = br(362, 556, 178, 26);
 pub(super) const R_VOLUME: BoxRect = br(88, 598, 48, 26);
 pub(super) const R_AMBIENT_VOL: BoxRect = br(104, 640, 48, 26);
 
@@ -123,10 +124,11 @@ pub(super) const R_KEY: BoxRect = br(638, 152, 274, 26);
 pub(super) const R_MOD_LIST: BoxRect = br(580, 218, 332, 126);
 pub(super) const R_DATA_DIR: BoxRect = br(640, 562, 146, 26);
 
-pub(super) const INPUT_FRAMES: [(i32, BoxRect); 17] = [
+pub(super) const INPUT_FRAMES: [(i32, BoxRect); 18] = [
     (ID_LLM_MODEL, R_MODEL),
     (ID_LLM_BASE_URL, R_BASE_URL),
     (ID_LLM_KEY, R_KEY),
+    (ID_WEATHER_CITY, R_WEATHER_CITY),
     (ID_VOLUME, R_VOLUME),
     (ID_AMBIENT_VOL, R_AMBIENT_VOL),
     (ID_DATA_DIR, R_DATA_DIR),

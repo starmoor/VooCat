@@ -202,6 +202,7 @@ fn settings_dialog_round_trips_r112_appearance_weather_ambient_and_debug_menu() 
         moonlight_tint: true,
         weather_mode: whisker_platform::settings::WeatherModeSetting::Manual,
         weather_manual: whisker_core::event::WeatherKind::Rain,
+        weather_city: "  Shanghai  ".into(),
         ambient_sound: "rain".into(),
         ambient_volume: 85,
         ambient_follow_pomodoro: true,
@@ -238,6 +239,7 @@ fn settings_dialog_round_trips_r112_appearance_weather_ambient_and_debug_menu() 
         app.settings.weather_manual,
         whisker_core::event::WeatherKind::Rain
     );
+    assert_eq!(app.settings.weather_city, "Shanghai");
     assert_eq!(
         app.world.weather_kind(),
         whisker_core::event::WeatherKind::Rain
@@ -262,7 +264,114 @@ fn settings_dialog_round_trips_r112_appearance_weather_ambient_and_debug_menu() 
         reloaded.weather_manual,
         whisker_core::event::WeatherKind::Rain
     );
+    assert_eq!(reloaded.weather_city, "Shanghai");
     assert!(reloaded.show_debug_menu);
 
+    app.reset_weather_sync_for_test();
     let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn weather_sync_offline_mock_drives_world_and_degrades_silently() {
+    use std::time::{Duration, Instant};
+    use whisker_core::event::WeatherKind;
+    use whisker_platform::settings::WeatherModeSetting;
+
+    let _guard = SETTINGS_SESSION_TEST_LOCK.lock().unwrap();
+    let (mut app, _rx, _script) = app_with_window(vec![]);
+    app.id = format!("r113-weather-mock-{}", std::process::id());
+    app.reset_weather_sync_for_test();
+
+    // 1. LiveSync 但未设城市：不触发请求，摘要提示未设城市。
+    app.settings.weather_mode = WeatherModeSetting::LiveSync;
+    app.settings.weather_city.clear();
+    let t0 = Instant::now();
+    assert!(!app.trigger_weather_sync_with(t0, |_| unreachable!()));
+    assert_eq!(
+        app.build_debug_snapshot(MonoMs(0)).weather_sync_summary,
+        "实时同步(未设城市)"
+    );
+
+    // 2. 设城市后用离线 mock 拉取 Rain：非阻塞线程解析 JSON 并驱动 Event::Weather(Rain) 与调试摘要。
+    app.settings.weather_city = "Shanghai".into();
+    assert!(app.trigger_weather_sync_with(t0, |url| {
+        if url.contains("geocoding") {
+            Some(
+                r#"{"results":[{"name":"上海","latitude":31.2304,"longitude":121.4737}]}"#
+                    .to_string(),
+            )
+        } else {
+            Some(
+                r#"{"current":{"temperature_2m":21.4,"is_day":1,"weather_code":61,"wind_speed_10m":12.0}}"#
+                    .to_string(),
+            )
+        }
+    }));
+    let mut got = None;
+    for _ in 0..80 {
+        if let Some(snap) = app.drain_weather_sync_result() {
+            got = Some(snap);
+            break;
+        }
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    assert!(got.is_some(), "离线 mock 同步应在短时间内返回结果");
+    assert_eq!(app.world.weather_kind(), WeatherKind::Rain);
+    let debug_snap = app.build_debug_snapshot(MonoMs(10));
+    assert_eq!(debug_snap.weather_sync_summary, "上海 细雨 21℃");
+
+    // 3. 冷却期内同城不重复触发。
+    assert!(!app.trigger_weather_sync_with(t0 + Duration::from_secs(60), |_| unreachable!()));
+
+    // 4. 模拟更换城市：重置同步器后立刻允许新一轮拉取；若返回 None（网络/解析异常）静默降级不改既有天气。
+    let prev_city = app.settings.weather_city.clone();
+    app.settings.weather_city = "Beijing".into();
+    app.on_weather_settings_changed(WeatherModeSetting::LiveSync, WeatherKind::Clear, &prev_city);
+    assert!(app.trigger_weather_sync_with(t0 + Duration::from_secs(61), |_| None));
+    std::thread::sleep(Duration::from_millis(30));
+    assert!(app.drain_weather_sync_result().is_none());
+    assert_eq!(app.world.weather_kind(), WeatherKind::Rain);
+
+    // 5. 切回 Off 立刻清回 Clear。
+    app.settings.weather_mode = WeatherModeSetting::Off;
+    app.on_weather_settings_changed(WeatherModeSetting::LiveSync, WeatherKind::Clear, "Beijing");
+    assert_eq!(app.world.weather_kind(), WeatherKind::Clear);
+    assert_eq!(
+        app.build_debug_snapshot(MonoMs(20)).weather_sync_summary,
+        "关闭"
+    );
+    app.reset_weather_sync_for_test();
+}
+
+#[test]
+fn debug_snapshot_exposes_world_engagement_snapshot_and_stationary_lock() {
+    let (mut app, _rx, _script) = app_with_window(vec![]);
+    app.id = format!("r113-engagement-{}", std::process::id());
+    let now = MonoMs(100);
+    let expected = app.world.engagement_snapshot();
+    let snap = app.build_debug_snapshot(now);
+
+    assert!((snap.engagement_willingness - expected.engagement_willingness).abs() < 1e-6);
+    assert!((snap.playfulness - expected.playfulness).abs() < 1e-6);
+    assert!((snap.mood_score - expected.mood_score).abs() < 1e-6);
+    assert!((snap.lively_norm - expected.lively_norm).abs() < 1e-6);
+    assert!((snap.curious_norm - expected.curious_norm).abs() < 1e-6);
+    assert!((snap.affectionate_norm - expected.affectionate_norm).abs() < 1e-6);
+    assert_eq!(
+        snap.hand_play_reaction,
+        expected.hand_play_reaction.as_str()
+    );
+    assert_eq!(snap.hand_play_active, expected.hand_play_active);
+    assert_eq!(snap.stationary_lock, expected.stationary_lock);
+
+    // 触发钻纸箱进入定身态，确认 stationary_lock 反映到 DebugSnapshot。
+    app.world.note_mono(MonoMs(200));
+    let _ = app.feed(vec![whisker_core::event::Event::PeekBox(
+        whisker_core::event::PeekBoxCommand::Start,
+    )]);
+    let locked_expected = app.world.engagement_snapshot();
+    let locked_snap = app.build_debug_snapshot(MonoMs(250));
+    assert!(locked_expected.stationary_lock);
+    assert!(locked_snap.stationary_lock);
+    assert_eq!(locked_snap.stationary_lock, locked_expected.stationary_lock);
 }

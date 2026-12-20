@@ -126,6 +126,7 @@ pub(super) fn build_view_at(
         moonlight_tint: current_settings.moonlight_tint,
         weather_mode: current_settings.weather_mode,
         weather_manual: current_settings.weather_manual,
+        weather_city: current_settings.weather_city.clone(),
         ambient_sound: current_settings.ambient_sound.as_str().to_string(),
         ambient_volume: super::clamp_ambient_volume(current_settings.ambient_volume),
         ambient_follow_pomodoro: current_settings.ambient_follow_pomodoro,

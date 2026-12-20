@@ -171,23 +171,15 @@ impl App {
         );
         let prev_weather_mode = self.settings.weather_mode;
         let prev_weather_manual = self.settings.weather_manual;
+        let prev_weather_city = self.settings.weather_city.clone();
         self.settings = outcome.settings;
         self.apply_world_settings();
         self.look.accessory = self.settings.accessory_kind();
-        if self.settings.weather_mode != prev_weather_mode
-            || self.settings.weather_manual != prev_weather_manual
-        {
-            let target_weather = match self.settings.weather_mode {
-                crate::settings::WeatherModeSetting::Manual => self.settings.weather_manual,
-                crate::settings::WeatherModeSetting::Off
-                | crate::settings::WeatherModeSetting::LiveSync => {
-                    whisker_core::event::WeatherKind::Clear
-                }
-            };
-            let now = self.clock.mono();
-            self.world.note_mono(now);
-            let _ = self.feed(vec![Event::Weather(target_weather)]);
-        }
+        self.on_weather_settings_changed(
+            prev_weather_mode,
+            prev_weather_manual,
+            &prev_weather_city,
+        );
         self.sync_ambient_audio();
         for w in outcome.warnings {
             self.logger.warn("settings", &w);

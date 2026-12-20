@@ -10,7 +10,8 @@ use crate::ui::{SurfaceRole, segmented};
 use super::super::*;
 use super::{
     Builder, ES_READONLY_VAL, FontHandles, R_AMBIENT_VOL, R_BASE_URL, R_DATA_DIR, R_KEY, R_MODEL,
-    R_MODEL_PICK, R_POMO_BREAK, R_POMO_FOCUS, R_VOLUME, SS_ENDELLIPSIS_VAL, SS_NOPREFIX_VAL, br,
+    R_MODEL_PICK, R_POMO_BREAK, R_POMO_FOCUS, R_VOLUME, R_WEATHER_CITY, SS_ENDELLIPSIS_VAL,
+    SS_NOPREFIX_VAL, br,
 };
 
 pub(in crate::settings_dialog) const BUBBLE_SKINS: [&str; 3] =
@@ -236,10 +237,18 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
                 bg: SurfaceRole::Card,
                 x: 88,
                 y: 556,
-                w: 452,
+                w: 230,
                 h: 26,
                 id: ID_WEATHER_MANUAL,
             },
+        );
+        b.label(ID_LBL_WEATHER_CITY, "城市", br(326, 560, 32, 18), false);
+        b.edit(
+            ID_WEATHER_CITY,
+            &view.weather_city,
+            R_WEATHER_CITY,
+            ES_AUTOHSCROLL as u32,
+            "城市名，如 上海 / Beijing",
         );
 
         b.label(ID_LBL_VOLUME, "主音量", br(28, 602, 56, 18), false);

@@ -115,6 +115,7 @@ fn settings_dialog_renames_cat_and_deletes_instances_safely() {
                     moonlight_tint: false,
                     weather_mode: whisker_platform::settings::WeatherModeSetting::Off,
                     weather_manual: whisker_core::event::WeatherKind::Clear,
+                    weather_city: String::new(),
                     ambient_sound: "off".into(),
                     ambient_volume: 60,
                     ambient_follow_pomodoro: false,

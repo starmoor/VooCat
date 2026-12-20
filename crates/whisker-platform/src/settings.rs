@@ -64,7 +64,7 @@ impl ShadowStyleSetting {
     }
 }
 
-/// 桌面微天气模式配置（支持关闭、手动指定，并预留实况同步结构）。
+/// 桌面微天气模式配置（支持关闭、手动指定与非阻塞实时同步）。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum WeatherModeSetting {
     /// 关闭桌面微天气（默认，零氛围粒子）。
@@ -72,7 +72,7 @@ pub enum WeatherModeSetting {
     Off,
     /// 手动指定微天气类型。
     Manual,
-    /// 跟随本地实况（预留结构，暂未接网络请求）。
+    /// 跟随配置城市实时同步天气。
     LiveSync,
 }
 
@@ -101,7 +101,7 @@ impl WeatherModeSetting {
         match self {
             Self::Off => "关闭",
             Self::Manual => "手动",
-            Self::LiveSync => "实况(预留)",
+            Self::LiveSync => "实时同步",
         }
     }
 
@@ -147,6 +147,14 @@ pub fn parse_weather_kind(raw: &str) -> Option<WeatherKind> {
     }
 }
 
+/// 实时天气城市名允许的最大字符数。
+pub const MAX_WEATHER_CITY_CHARS: usize = 80;
+
+/// 规整实时天气城市名：去首尾空白并截断至最大字符数。
+pub fn normalize_weather_city(raw: &str) -> String {
+    raw.trim().chars().take(MAX_WEATHER_CITY_CHARS).collect()
+}
+
 /// 设置面板里展示的一只实例。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstanceView {
@@ -185,6 +193,8 @@ pub struct SettingsView {
     pub weather_mode: WeatherModeSetting,
     /// 手动微天气类型。
     pub weather_manual: WeatherKind,
+    /// 实时同步城市名（可为空，空时不发起网络请求）。
+    pub weather_city: String,
     /// 伴随白噪音模式：`off | purr | rain | sunbeam | auto`。
     pub ambient_sound: String,
     /// 伴随白噪音音量（10..=100）。
@@ -228,6 +238,7 @@ pub struct SettingsPatch {
     pub moonlight_tint: bool,
     pub weather_mode: WeatherModeSetting,
     pub weather_manual: WeatherKind,
+    pub weather_city: String,
     pub ambient_sound: String,
     pub ambient_volume: u8,
     pub ambient_follow_pomodoro: bool,
@@ -269,6 +280,7 @@ impl std::fmt::Debug for SettingsPatch {
             .field("moonlight_tint", &self.moonlight_tint)
             .field("weather_mode", &self.weather_mode)
             .field("weather_manual", &self.weather_manual)
+            .field("weather_city", &self.weather_city)
             .field("ambient_sound", &self.ambient_sound)
             .field("ambient_volume", &self.ambient_volume)
             .field("ambient_follow_pomodoro", &self.ambient_follow_pomodoro)

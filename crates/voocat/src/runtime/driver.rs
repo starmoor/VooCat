@@ -1,5 +1,5 @@
 //! 驱动：窗口事件翻成内核事件，内核效果交给平台执行。运行时的“手脚”。
-//! 子模块导航：伴随环境音循环驱动 `ambient_audio`、大模型回包 `brain_io`、控制通道与卡顿恢复 `control_io`、调试面板 `debug`、弹窗与菜单 `dialogs`、效果执行 `effects`、显示器与档案 `layout`、开箱输入窗 `onboard`、提醒队列 `reminders`、设置与大模型热重载 `settings`。
+//! 子模块导航：伴随环境音循环驱动 `ambient_audio`、大模型回包 `brain_io`、控制通道与卡顿恢复 `control_io`、调试面板 `debug`、弹窗与菜单 `dialogs`、效果执行 `effects`、显示器与档案 `layout`、开箱输入窗 `onboard`、提醒队列 `reminders`、设置与大模型热重载 `settings`、微天气后台同步 `weather_sync`。
 
 use std::io;
 
@@ -35,6 +35,7 @@ mod onboard;
 mod reminders;
 pub(super) use reminders::PendingReminder;
 mod settings;
+mod weather_sync;
 
 pub(super) const BODY_TOOLS: &[&str] = &["stretch", "pounce", "drink", "eat"];
 pub(super) const BUILTIN_TOOLS: &[&str] = &[
@@ -59,6 +60,7 @@ const POKE_ANNOYED_COUNT: usize = 3;
 impl App {
     /// 把窗口事件翻成内核事件。拖动中窗口跟上之前会攒下好几条光标消息，只取最后一条。
     pub(super) fn collect_ui(&mut self) -> Vec<Event> {
+        self.poll_weather_sync();
         self.sync_ambient_audio();
         let mut events = Vec::new();
         let Some(surface) = self.surface.as_mut() else {

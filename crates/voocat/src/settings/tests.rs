@@ -131,6 +131,7 @@ fn settings_round_trip_and_validation() {
         moonlight_tint: true,
         weather_mode: WeatherModeSetting::Manual,
         weather_manual: WeatherKind::Rain,
+        weather_city: "Shanghai".into(),
         show_debug_menu: true,
     };
     assert_eq!(updated.effective_volume(), 0);
@@ -163,7 +164,24 @@ fn settings_round_trip_and_validation() {
     assert!(!legacy.moonlight_tint);
     assert_eq!(legacy.weather_mode, WeatherModeSetting::Off);
     assert_eq!(legacy.weather_manual, WeatherKind::Clear);
+    assert_eq!(legacy.weather_city, "");
     assert!(!legacy.show_debug_menu);
+
+    // weather_city 读写时应去首尾空白并截断至 80 字符。
+    let long_city = format!("  {}  ", "城".repeat(95));
+    save(
+        &dirs,
+        &AppSettings {
+            weather_mode: WeatherModeSetting::LiveSync,
+            weather_city: long_city,
+            ..AppSettings::default()
+        },
+    )
+    .unwrap();
+    let city_reloaded = load(&dirs).unwrap();
+    assert_eq!(city_reloaded.weather_mode, WeatherModeSetting::LiveSync);
+    assert_eq!(city_reloaded.weather_city.chars().count(), 80);
+    assert_eq!(city_reloaded.weather_city, "城".repeat(80));
 
     // 超界番茄钟时长与性格倾向数值在读盘与落盘时均安全钳制。
     std::fs::write(
