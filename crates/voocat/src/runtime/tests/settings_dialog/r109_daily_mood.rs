@@ -1,4 +1,4 @@
-//! R109 每日心情打卡右键菜单、隐私/全屏静默落盘、周报心情微栏与宠物档案字段离线回归测试。
+//! R109 每日心情打卡（调试触发）、隐私/全屏静默落盘、周报心情微栏与宠物档案字段离线回归测试。
 
 use std::sync::{Arc, Mutex};
 
@@ -9,6 +9,7 @@ use whisker_core::{
     perceive::WindowInfo,
     time::{MonoMs, local_parts},
 };
+use whisker_platform::debug::DebugTrigger;
 
 use super::{App, AppDirs, SETTINGS_SESSION_TEST_LOCK, app_with_window, menu};
 use crate::usage_summary::{DailyMood, mood};
@@ -20,8 +21,7 @@ fn pick_menu_action(
 ) {
     let now = app.clock.mono();
     let st = app.world.pomodoro_status(now);
-    let mut state = menu::CompanionMenuState::from_world_at(&app.world, now);
-    state.today_mood = app.today_daily_mood(now);
+    let state = menu::CompanionMenuState::from_world_at(&app.world, now);
     let idx = menu::build_context_menu(&app.settings, &st, state)
         .iter()
         .position(|(_, act)| *act == Some(target))
@@ -31,13 +31,13 @@ fn pick_menu_action(
 }
 
 #[test]
-fn daily_mood_menu_cycles_persists_and_shows_warm_bubble() {
+fn daily_mood_trigger_cycles_persists_and_shows_warm_bubble() {
     let dir = std::env::temp_dir().join(format!("voocat-r109-cycle-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     let dirs = AppDirs { home: dir.clone() };
     dirs.ensure().unwrap();
 
-    let (mut app, _rx, script) = app_with_window(vec![]);
+    let (mut app, _rx, _script) = app_with_window(vec![]);
     app.dirs = dirs.clone();
 
     let now = app.clock.mono();
@@ -52,11 +52,9 @@ fn daily_mood_menu_cycles_persists_and_shows_warm_bubble() {
         DailyMood::Happy,
         DailyMood::Energized,
     ] {
-        pick_menu_action(
-            &mut app,
-            &script.menu_choice,
-            menu::ContextAction::CycleDailyMood,
-        );
+        let t = app.clock.mono();
+        app.handle_debug_trigger(DebugTrigger::CycleDailyMood, t)
+            .unwrap();
         assert_eq!(mood::load(&dirs).get(today), Some(expected));
         assert_eq!(app.today_daily_mood(app.clock.mono()), Some(expected));
         let bubble = app
@@ -76,7 +74,7 @@ fn daily_mood_checkin_persists_silently_under_privacy_and_fullscreen_gates() {
     let dirs = AppDirs { home: dir.clone() };
     dirs.ensure().unwrap();
 
-    let (mut app, _rx, script) = app_with_window(vec![]);
+    let (mut app, _rx, _script) = app_with_window(vec![]);
     app.dirs = dirs.clone();
 
     let now = app.clock.mono();
@@ -86,11 +84,8 @@ fn daily_mood_checkin_persists_silently_under_privacy_and_fullscreen_gates() {
     // 1. 密码框聚焦门控：仍落盘但不弹气泡。
     app.feed(vec![Event::PasswordFocus { focused: true, now }])
         .unwrap();
-    pick_menu_action(
-        &mut app,
-        &script.menu_choice,
-        menu::ContextAction::CycleDailyMood,
-    );
+    app.handle_debug_trigger(DebugTrigger::CycleDailyMood, now)
+        .unwrap();
     assert_eq!(mood::load(&dirs).get(today), Some(DailyMood::Energized));
     assert!(
         app.world.speech(app.clock.mono()).is_none(),
@@ -116,11 +111,8 @@ fn daily_mood_checkin_persists_silently_under_privacy_and_fullscreen_gates() {
         }]),
     ])
     .unwrap();
-    pick_menu_action(
-        &mut app,
-        &script.menu_choice,
-        menu::ContextAction::CycleDailyMood,
-    );
+    app.handle_debug_trigger(DebugTrigger::CycleDailyMood, now2)
+        .unwrap();
     assert_eq!(mood::load(&dirs).get(today), Some(DailyMood::Calm));
     assert!(
         app.world.speech(app.clock.mono()).is_none(),
@@ -142,11 +134,9 @@ fn weekly_recap_and_pet_profile_include_7_day_mood_strip() {
     app.dirs = dirs.clone();
 
     // 1. 无心情记录时，周报气泡不含「近7天心情：」。
-    pick_menu_action(
-        &mut app,
-        &script.menu_choice,
-        menu::ContextAction::WeeklyRecap,
-    );
+    let t0 = app.clock.mono();
+    app.handle_debug_trigger(DebugTrigger::WeeklyRecap, t0)
+        .unwrap();
     let empty_recap = app
         .world
         .speech(app.clock.mono())
@@ -158,16 +148,11 @@ fn weekly_recap_and_pet_profile_include_7_day_mood_strip() {
     );
 
     // 2. 打卡今日心情后，周报气泡包含 7 日心情微栏。
-    pick_menu_action(
-        &mut app,
-        &script.menu_choice,
-        menu::ContextAction::CycleDailyMood,
-    );
-    pick_menu_action(
-        &mut app,
-        &script.menu_choice,
-        menu::ContextAction::WeeklyRecap,
-    );
+    let t1 = app.clock.mono();
+    app.handle_debug_trigger(DebugTrigger::CycleDailyMood, t1)
+        .unwrap();
+    app.handle_debug_trigger(DebugTrigger::WeeklyRecap, t1)
+        .unwrap();
     let with_mood_recap = app
         .world
         .speech(app.clock.mono())

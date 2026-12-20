@@ -12,9 +12,10 @@ mod populate;
 pub(super) use builder::Builder;
 pub(in crate::settings_dialog) use layout::apply_layout;
 pub(in crate::settings_dialog) use populate::populate_controls;
+pub(super) use populate::{ACCESSORIES, AMBIENT_SOUNDS, BUBBLE_SKINS, WEATHER_KINDS};
 
-pub(super) const CLIENT_W: i32 = 924;
-pub(super) const CLIENT_H: i32 = 788;
+pub(super) const CLIENT_W: i32 = 940;
+pub(super) const CLIENT_H: i32 = 740;
 
 pub(super) const SS_NOPREFIX_VAL: u32 = 0x0080;
 pub(super) const SS_ENDELLIPSIS_VAL: u32 = 0x4000;
@@ -43,7 +44,7 @@ impl BoxRect {
     }
 
     pub(super) const fn edit_inner(self) -> Self {
-        Self::new(self.x + 7, self.y + 5, self.w - 14, self.h - 10)
+        Self::new(self.x + 7, self.y + 4, self.w - 14, self.h - 8)
     }
 
     const fn list_inner(self) -> Self {
@@ -62,14 +63,11 @@ impl BoxRect {
     }
 }
 
-pub(super) const CARDS: [CardSpec; 7] = [
-    CardSpec::new(16.0, 30.0, 516.0, 134.0),
-    CardSpec::new(16.0, 194.0, 516.0, 184.0),
-    CardSpec::new(16.0, 408.0, 516.0, 148.0),
-    CardSpec::new(16.0, 586.0, 516.0, 144.0),
-    CardSpec::new(548.0, 30.0, 360.0, 412.0),
-    CardSpec::new(548.0, 472.0, 360.0, 178.0),
-    CardSpec::new(548.0, 680.0, 360.0, 50.0),
+/// 三大分组卡片：1. 陪伴与行为（左上）、2. 外观、天气与声音（左下）、3. 对话、Mod 与高级（右栏）。
+pub(super) const CARDS: [CardSpec; 3] = [
+    CardSpec::new(16.0, 28.0, 536.0, 366.0),
+    CardSpec::new(16.0, 418.0, 536.0, 262.0),
+    CardSpec::new(568.0, 28.0, 356.0, 652.0),
 ];
 
 const fn div(x0: f32, x1: f32, y: f32) -> DividerSpec {
@@ -80,43 +78,57 @@ pub(super) const fn br(x: i32, y: i32, w: i32, h: i32) -> BoxRect {
     BoxRect::new(x, y, w, h)
 }
 
-pub(super) const DIVIDERS: [DividerSpec; 6] = [
-    div(30.0, 518.0, 67.0),
-    div(30.0, 518.0, 122.0),
-    div(30.0, 518.0, 240.0),
-    div(30.0, 518.0, 282.0),
-    div(30.0, 518.0, 318.0),
-    div(16.0, 908.0, 740.0),
+pub(super) const DIVIDERS: [DividerSpec; 12] = [
+    // Card 0: 陪伴与行为内部分隔线
+    div(28.0, 540.0, 68.0),
+    div(28.0, 540.0, 108.0),
+    div(28.0, 540.0, 256.0),
+    // Card 1: 外观、天气与声音内部分隔线
+    div(28.0, 540.0, 464.0),
+    div(28.0, 540.0, 506.0),
+    div(28.0, 540.0, 548.0),
+    div(28.0, 540.0, 590.0),
+    div(28.0, 540.0, 632.0),
+    // Card 2: 对话、Mod 与高级内部分隔线
+    div(580.0, 912.0, 188.0),
+    div(580.0, 912.0, 416.0),
+    div(580.0, 912.0, 554.0),
+    // 底部操作栏分隔线
+    div(16.0, 924.0, 690.0),
 ];
 
-pub(super) const R_MODEL: BoxRect = br(90, 72, 318, 28);
-pub(super) const R_MODEL_PICK: BoxRect = br(414, 72, 28, 28);
-const R_BASE_URL: BoxRect = br(90, 128, 184, 28);
-const R_KEY: BoxRect = br(348, 128, 170, 28);
-const R_VOLUME: BoxRect = br(116, 204, 60, 28);
-const R_DATA_DIR: BoxRect = br(94, 324, 244, 28);
-pub(super) const R_REM_LIST: BoxRect = br(30, 418, 394, 58);
-pub(super) const R_REM_DEL: BoxRect = br(434, 418, 84, 26);
-pub(super) const R_REM_TOGGLE: BoxRect = br(434, 448, 84, 26);
-pub(super) const R_REM_PRUNE: BoxRect = br(426, 381, 92, 24);
-pub(super) const R_REM_HINT: BoxRect = br(278, 488, 240, 18);
-pub(super) const R_REM_TEXT: BoxRect = br(30, 518, 204, 28);
-pub(super) const R_REM_EVERY: BoxRect = br(258, 518, 46, 28);
-pub(super) const R_REM_WINDOW: BoxRect = br(328, 518, 96, 28);
-pub(super) const R_REM_AT: BoxRect = br(240, 518, 184, 28);
-pub(super) const R_REM_AT_DAILY: BoxRect = br(240, 518, 72, 28);
-pub(super) const R_REM_DAYS: BoxRect = br(318, 518, 106, 28);
-pub(super) const R_INST_LIST: BoxRect = br(30, 596, 394, 88);
-pub(super) const R_CAT_NAME: BoxRect = br(74, 692, 350, 28);
-pub(super) const R_MOD_LIST: BoxRect = br(562, 42, 332, 312);
-pub(super) const R_POMO_FOCUS: BoxRect = br(598, 691, 56, 28);
-pub(super) const R_POMO_BREAK: BoxRect = br(750, 691, 56, 28);
+pub(super) const R_POMO_FOCUS: BoxRect = br(100, 75, 48, 26);
+pub(super) const R_POMO_BREAK: BoxRect = br(228, 75, 48, 26);
+pub(super) const R_REM_PRUNE: BoxRect = br(446, 111, 94, 24);
+pub(super) const R_REM_LIST: BoxRect = br(28, 140, 412, 48);
+pub(super) const R_REM_DEL: BoxRect = br(448, 140, 92, 22);
+pub(super) const R_REM_TOGGLE: BoxRect = br(448, 166, 92, 22);
+pub(super) const R_REM_HINT: BoxRect = br(258, 197, 282, 18);
+pub(super) const R_REM_TEXT: BoxRect = br(28, 222, 200, 26);
+pub(super) const R_REM_EVERY: BoxRect = br(252, 222, 44, 26);
+pub(super) const R_REM_WINDOW: BoxRect = br(320, 222, 120, 26);
+pub(super) const R_REM_AT: BoxRect = br(234, 222, 206, 26);
+pub(super) const R_REM_AT_DAILY: BoxRect = br(234, 222, 76, 26);
+pub(super) const R_REM_DAYS: BoxRect = br(316, 222, 124, 26);
+pub(super) const R_INST_LIST: BoxRect = br(28, 284, 412, 66);
+pub(super) const R_CAT_NAME: BoxRect = br(68, 356, 372, 26);
 
-pub(super) const INPUT_FRAMES: [(i32, BoxRect); 16] = [
+pub(super) const R_VOLUME: BoxRect = br(88, 598, 48, 26);
+pub(super) const R_AMBIENT_VOL: BoxRect = br(104, 640, 48, 26);
+
+pub(super) const R_MODEL: BoxRect = br(626, 70, 194, 26);
+pub(super) const R_MODEL_PICK: BoxRect = br(824, 70, 26, 26);
+pub(super) const R_BASE_URL: BoxRect = br(638, 118, 274, 26);
+pub(super) const R_KEY: BoxRect = br(638, 152, 274, 26);
+pub(super) const R_MOD_LIST: BoxRect = br(580, 218, 332, 126);
+pub(super) const R_DATA_DIR: BoxRect = br(640, 562, 146, 26);
+
+pub(super) const INPUT_FRAMES: [(i32, BoxRect); 17] = [
     (ID_LLM_MODEL, R_MODEL),
     (ID_LLM_BASE_URL, R_BASE_URL),
     (ID_LLM_KEY, R_KEY),
     (ID_VOLUME, R_VOLUME),
+    (ID_AMBIENT_VOL, R_AMBIENT_VOL),
     (ID_DATA_DIR, R_DATA_DIR),
     (ID_REM_LIST, R_REM_LIST),
     (ID_REM_TEXT, R_REM_TEXT),

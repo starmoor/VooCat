@@ -19,29 +19,29 @@ fn load_formatted_text() -> String {
     format_token_usage_text(&view)
 }
 
-/// 构建右栏下方「Token 用量」卡片并加载首帧统计文本。
+/// 构建右栏 Card 2 内「Token 用量」子区并加载首帧统计文本。
 pub(in crate::settings_dialog) unsafe fn populate_token_usage_card(b: &Builder) {
     let text = load_formatted_text();
     unsafe {
-        b.label(ID_SEC_TOKEN, "Token 用量", br(554, 452, 160, 18), true);
+        b.label(ID_SEC_TOKEN, "Token 用量", br(580, 424, 100, 18), true);
         b.label_with(
             ID_TOKEN_NOTE,
-            "in/out 与 cache 读写分开统计",
-            br(562, 485, 264, 18),
+            "in/out 与 cache 分项",
+            br(660, 425, 184, 16),
             b.fonts.caption,
             SS_NOPREFIX_VAL,
         );
         let _ = b.button(
             ID_TOKEN_REFRESH,
             "刷新",
-            br(832, 482, 62, 24),
+            br(850, 421, 62, 24),
             ButtonKind::Secondary,
             SurfaceRole::Card,
         );
         b.label_with(
             ID_TOKEN_TEXT,
             &text,
-            br(562, 512, 332, 126),
+            br(580, 450, 332, 96),
             b.fonts.caption,
             SS_NOPREFIX_VAL,
         );

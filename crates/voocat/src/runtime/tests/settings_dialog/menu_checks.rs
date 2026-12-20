@@ -1,170 +1,110 @@
-//! 右键菜单默认与激活态文案、散步频率循环、快捷聊天入口顺序与番茄钟阶段展示测试。
+//! R112 极简右键菜单收敛（<= 12 项）、开发者调试入口开关、番茄钟阶段展示与新设置字段落盘回环测试。
 
 use super::*;
 
 #[test]
-fn hides_care_actions_and_reflects_checkmarks() {
-    use whisker_core::{event::WeatherKind, pomodoro::Pomodoro};
+fn hides_care_actions_and_reflects_minimal_daily_menu() {
+    use whisker_core::pomodoro::Pomodoro;
 
     let mut settings = crate::settings::AppSettings::default();
     let idle = Pomodoro::default().status(MonoMs(0));
-    let default_items =
-        menu::build_context_menu(&settings, &idle, menu::CompanionMenuState::default());
-    for hidden in ["摸摸头", "喂食", "喂水", "玩一会儿", "给零食"] {
-        assert!(
-            default_items.iter().all(|(text, _)| !text.contains(hidden)),
-            "验证期不应展示照顾项 {hidden}"
-        );
-    }
-    for moved in ["眼神配合动作", "窗顶地形"] {
-        assert!(
-            default_items.iter().all(|(text, _)| !text.contains(moved)),
-            "{moved} 已移至调试窗口，不应出现在右键菜单"
-        );
-    }
-    assert_eq!(default_items[0].0, "免打扰（固定空白区）");
-    assert!(default_items[1].0.starts_with("散步频率："));
-    for (label, act) in [
-        ("开始番茄钟（25/5）", menu::ContextAction::PomodoroStart),
-        (
-            "喝水歇眼闹钟（15 分钟）",
-            menu::ContextAction::ToggleQuickTimer,
-        ),
-        ("今日回顾", menu::ContextAction::DailyReview),
-        ("本周陪伴周报", menu::ContextAction::WeeklyRecap),
-        ("逗猫模式（激光红点）", menu::ContextAction::ToggleLaser),
-        ("钻纸箱躲猫猫", menu::ContextAction::TogglePeekBox),
-        ("丢毛线球", menu::ContextAction::ToggleYarnBall),
-        ("晒太阳打盹", menu::ContextAction::ToggleSunbath),
-        ("猫抓板解压", menu::ContextAction::ToggleScratch),
-        ("专注呼吸放松", menu::ContextAction::ToggleBreathingGuide),
-        ("放置小猫窝", menu::ContextAction::ToggleNest),
-        ("摆出小花盆", menu::ContextAction::ToggleDeskPlant),
-        ("给小花盆浇水", menu::ContextAction::WaterDeskPlant),
-        ("复位猫窝/水碗位置", menu::ContextAction::ResetProps),
-        ("踩踩屏幕", menu::ContextAction::TriggerPawprints),
-        ("桌面微天气：晴", menu::ContextAction::CycleWeather),
-        ("小配饰：无", menu::ContextAction::CycleAccessory),
-        ("气泡皮肤：云朵默认", menu::ContextAction::CycleBubbleSkin),
-        ("深夜月光柔化", menu::ContextAction::ToggleMoonlightTint),
-        ("伴随白噪音：关", menu::ContextAction::CycleAmbientSound),
-        ("白噪音音量：中", menu::ContextAction::CycleAmbientVolume),
-        (
-            "专注自动伴随音",
-            menu::ContextAction::ToggleAmbientFollowPomodoro,
-        ),
-        ("一起喝水打卡", menu::ContextAction::DrinkTogether),
-        ("今日心情打卡", menu::ContextAction::CycleDailyMood),
-        ("喂小鱼干", menu::ContextAction::FeedFish),
-        ("喂猫条", menu::ContextAction::FeedTube),
-        ("拍一张贴纸", menu::ContextAction::ExportSticker),
-        ("今日便签…", menu::ContextAction::StickyNotes),
-        ("我的猫咪…", menu::ContextAction::PetProfile),
+    let default_items = menu::build_context_menu(&settings, &idle, menu::CompanionMenuState);
+    assert!(
+        default_items.len() <= 12,
+        "默认极简右键主菜单总条目应 <= 12（当前 {}）：{default_items:?}",
+        default_items.len()
+    );
+
+    let actionable: Vec<(&str, menu::ContextAction)> = default_items
+        .iter()
+        .filter_map(|(text, act)| act.map(|a| (text.as_str(), a)))
+        .collect();
+    assert_eq!(actionable.len(), 9, "默认右键主菜单应仅含 9 项高频日常操作");
+    assert_eq!(
+        actionable,
+        vec![
+            ("喂小鱼干", menu::ContextAction::FeedFish),
+            ("喂猫条", menu::ContextAction::FeedTube),
+            ("聊一句…", menu::ContextAction::QuickChat),
+            ("开始番茄钟（25/5）", menu::ContextAction::PomodoroStart),
+            ("今日便签…", menu::ContextAction::StickyNotes),
+            ("免打扰（固定空白区）", menu::ContextAction::ToggleDnd),
+            ("我的猫咪…", menu::ContextAction::PetProfile),
+            (
+                "设置…",
+                menu::ContextAction::Core(whisker_core::world::MENU_SETTINGS),
+            ),
+            (
+                "退出 VooCat",
+                menu::ContextAction::Core(whisker_core::world::MENU_QUIT),
+            ),
+        ]
+    );
+
+    for excluded in [
+        "摸摸头",
+        "喂食",
+        "喂水",
+        "玩一会儿",
+        "给零食",
+        "眼神配合动作",
+        "窗顶地形",
+        "拍一张贴纸",
+        "专注呼吸放松",
+        "逗猫模式",
+        "钻纸箱",
+        "毛线球",
+        "气泡皮肤",
+        "小配饰",
+        "桌面微天气",
+        "散步频率",
+        "向左走",
+        "向右走",
+        "跳上窗顶",
+        "重看开箱",
+        "调试面板…",
     ] {
         assert!(
             default_items
                 .iter()
-                .any(|(t, a)| t == label && *a == Some(act)),
-            "缺少右键菜单项：{label}"
+                .all(|(text, _)| !text.contains(excluded)),
+            "极简主菜单不应包含已迁出或隐藏项：{excluded}"
         );
     }
 
     settings.do_not_disturb = true;
-    settings.ambient_volume = 85;
-    settings.ambient_follow_pomodoro = true;
-    settings.accessory = "bowtie".into();
-    settings.bubble_skin = "warm-note".into();
-    settings.moonlight_tint = true;
-    let flipped = menu::build_context_menu(
-        &settings,
-        &idle,
-        menu::CompanionMenuState {
-            laser_active: true,
-            peek_box_active: true,
-            yarn_active: true,
-            sunbath_active: true,
-            scratch_active: true,
-            breathing_active: true,
-            nest_placed: true,
-            plant_active: true,
-            plant_stage: whisker_core::world::PlantStage::Leafy,
-            plant_waterings: 3,
-            weather: WeatherKind::Rain,
-            quick_timer_remaining_mins: Some(12),
-            today_mood: Some(crate::usage_summary::DailyMood::Calm),
-        },
-    );
-    assert_eq!(flipped[0].0, "[x] 免打扰（固定空白区）");
-    for (label, act) in [
-        (
-            "取消喝水歇眼闹钟（剩 12 分钟）",
-            menu::ContextAction::ToggleQuickTimer,
-        ),
-        ("[x] 逗猫模式（激光红点）", menu::ContextAction::ToggleLaser),
-        ("[x] 钻纸箱躲猫猫", menu::ContextAction::TogglePeekBox),
-        ("[x] 丢毛线球", menu::ContextAction::ToggleYarnBall),
-        ("[x] 晒太阳打盹", menu::ContextAction::ToggleSunbath),
-        ("[x] 猫抓板解压", menu::ContextAction::ToggleScratch),
-        ("停止呼吸引导", menu::ContextAction::ToggleBreathingGuide),
-        ("收回小猫窝", menu::ContextAction::ToggleNest),
-        (
-            "收起小花盆（葱郁猫草）",
-            menu::ContextAction::ToggleDeskPlant,
-        ),
-        ("给小花盆浇水（3次）", menu::ContextAction::WaterDeskPlant),
-        ("桌面微天气：细雨", menu::ContextAction::CycleWeather),
-        ("小配饰：酒红领结", menu::ContextAction::CycleAccessory),
-        ("气泡皮肤：暖杏便签", menu::ContextAction::CycleBubbleSkin),
-        ("[x] 深夜月光柔化", menu::ContextAction::ToggleMoonlightTint),
-        ("白噪音音量：高", menu::ContextAction::CycleAmbientVolume),
-        (
-            "[x] 专注自动伴随音",
-            menu::ContextAction::ToggleAmbientFollowPomodoro,
-        ),
-        ("今日心情：😌 平静", menu::ContextAction::CycleDailyMood),
-    ] {
-        assert!(
-            flipped.iter().any(|(t, a)| t == label && *a == Some(act)),
-            "缺少激活态菜单项：{label}"
-        );
-    }
+    let dnd_items = menu::build_context_menu(&settings, &idle, menu::CompanionMenuState);
+    assert!(dnd_items.iter().any(
+        |(t, a)| t == "[x] 免打扰（固定空白区）" && *a == Some(menu::ContextAction::ToggleDnd)
+    ));
 }
 
 #[test]
-fn cycles_wander_frequency_in_order() {
-    use whisker_core::behavior::WanderFrequency;
-    assert_eq!(
-        menu::next_wander(WanderFrequency::Rare),
-        WanderFrequency::Normal
-    );
-    assert_eq!(
-        menu::next_wander(WanderFrequency::Normal),
-        WanderFrequency::Off
-    );
-    assert_eq!(
-        menu::next_wander(WanderFrequency::Off),
-        WanderFrequency::Rare
-    );
-}
+fn debug_panel_entry_follows_show_debug_menu_setting() {
+    use whisker_core::{pomodoro::Pomodoro, world::MENU_DEBUG};
 
-#[test]
-fn includes_quick_chat_before_debug_panel() {
-    use whisker_core::pomodoro::Pomodoro;
     let idle = Pomodoro::default().status(MonoMs(0));
-    let items = menu::build_context_menu(
-        &crate::settings::AppSettings::default(),
-        &idle,
-        menu::CompanionMenuState::default(),
+    let mut settings = crate::settings::AppSettings::default();
+    assert!(!settings.show_debug_menu);
+    let default_items = menu::build_context_menu(&settings, &idle, menu::CompanionMenuState);
+    assert!(
+        default_items.iter().all(|(label, _)| label != "调试面板…"),
+        "默认关闭 show_debug_menu 时不应展示调试面板入口"
     );
-    let chat_idx = items
+
+    settings.show_debug_menu = true;
+    let dev_items = menu::build_context_menu(&settings, &idle, menu::CompanionMenuState);
+    let debug_idx = dev_items
         .iter()
-        .position(|(label, act)| label == "聊一句…" && *act == Some(menu::ContextAction::QuickChat))
-        .expect("右键菜单应包含快捷聊天入口");
-    let debug_idx = items
+        .position(|(label, act)| {
+            label == "调试面板…" && *act == Some(menu::ContextAction::Core(MENU_DEBUG))
+        })
+        .expect("开启 show_debug_menu 后应出现调试面板入口");
+    let settings_idx = dev_items
         .iter()
-        .position(|(label, _)| label == "调试面板…")
-        .expect("右键菜单应包含调试面板入口");
-    assert_eq!(chat_idx + 1, debug_idx);
+        .position(|(label, _)| label == "设置…")
+        .expect("右键菜单应包含设置入口");
+    assert_eq!(debug_idx + 1, settings_idx);
 }
 
 #[test]
@@ -177,18 +117,15 @@ fn pomodoro_menu_tracks_custom_durations_and_active_phases() {
         ..crate::settings::AppSettings::default()
     };
     let mut pomo = Pomodoro::default();
-    let idle_items = menu::build_context_menu(
-        &settings,
-        &pomo.status(MonoMs(0)),
-        menu::CompanionMenuState::default(),
-    );
+    let idle_items =
+        menu::build_context_menu(&settings, &pomo.status(MonoMs(0)), menu::CompanionMenuState);
     assert!(idle_items.iter().any(|(t, _)| t == "开始番茄钟（45/10）"));
 
     pomo.start(PomodoroConfig::new(25, 5), MonoMs(0));
     let focus_items = menu::build_context_menu(
         &settings,
         &pomo.status(MonoMs(48_000)),
-        menu::CompanionMenuState::default(),
+        menu::CompanionMenuState,
     );
     assert!(
         focus_items
@@ -215,7 +152,7 @@ fn pomodoro_menu_tracks_custom_durations_and_active_phases() {
     let paused_items = menu::build_context_menu(
         &settings,
         &pomo.status(MonoMs(90_000)),
-        menu::CompanionMenuState::default(),
+        menu::CompanionMenuState,
     );
     assert!(
         paused_items
@@ -232,7 +169,100 @@ fn pomodoro_menu_tracks_custom_durations_and_active_phases() {
     let break_items = menu::build_context_menu(
         &settings,
         &pomo.status(MonoMs(100_000)),
-        menu::CompanionMenuState::default(),
+        menu::CompanionMenuState,
     );
     assert!(break_items.iter().any(|(t, _)| t == "番茄钟：休息中 04:50"));
+}
+
+#[test]
+fn settings_dialog_round_trips_r112_appearance_weather_ambient_and_debug_menu() {
+    let _guard = SETTINGS_SESSION_TEST_LOCK.lock().unwrap();
+    let dir = std::env::temp_dir().join(format!("voocat-r112-settings-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let dirs = AppDirs { home: dir.clone() };
+    dirs.ensure().unwrap();
+
+    let patch = whisker_platform::settings::SettingsPatch {
+        llm_enabled: false,
+        llm_provider: "glm".into(),
+        llm_model: String::new(),
+        llm_base_url: String::new(),
+        llm_api_key: None,
+        volume: 75,
+        muted: false,
+        autostart: false,
+        wander: whisker_core::behavior::WanderFrequency::Normal,
+        do_not_disturb: false,
+        gaze_mode: whisker_core::gaze::GazeMode::Action,
+        shadow_style: whisker_platform::settings::ShadowStyleSetting::NeutralHalo,
+        pomodoro_focus_mins: 30,
+        pomodoro_break_mins: 5,
+        accessory: "bowtie".into(),
+        bubble_skin: "starlight".into(),
+        moonlight_tint: true,
+        weather_mode: whisker_platform::settings::WeatherModeSetting::Manual,
+        weather_manual: whisker_core::event::WeatherKind::Rain,
+        ambient_sound: "rain".into(),
+        ambient_volume: 85,
+        ambient_follow_pomodoro: true,
+        show_debug_menu: true,
+        data_dir: None,
+        add_reminders: vec![],
+        remove_reminder_ids: vec![],
+        set_reminder_enabled: vec![],
+        prune_done_reminders: false,
+        start_new_instance: false,
+        stop_instance_ids: vec![],
+    };
+    let platform = Arc::new(MockSettingsPlatform {
+        autostart: AtomicBool::new(false),
+        focus_calls: std::sync::atomic::AtomicUsize::new(0),
+        patch: std::sync::Mutex::new(Some(patch)),
+    });
+    let (mut app, rx, _script) = app_with_window(vec![UiEvent::OpenSettings]);
+    app.dirs = dirs.clone();
+    app.reminders_path = dirs.config_dir().join("reminders.json");
+    app.platform = platform;
+    let mut tick = None;
+    app.step(&rx, &mut tick).unwrap();
+
+    assert_eq!(app.settings.accessory, "bowtie");
+    assert_eq!(app.look.accessory, whisker_render::AccessoryKind::Bowtie);
+    assert_eq!(app.settings.bubble_skin, "starlight");
+    assert!(app.settings.moonlight_tint);
+    assert_eq!(
+        app.settings.weather_mode,
+        whisker_platform::settings::WeatherModeSetting::Manual
+    );
+    assert_eq!(
+        app.settings.weather_manual,
+        whisker_core::event::WeatherKind::Rain
+    );
+    assert_eq!(
+        app.world.weather_kind(),
+        whisker_core::event::WeatherKind::Rain
+    );
+    assert_eq!(
+        app.settings.ambient_sound,
+        crate::settings::AmbientSoundSetting::Rain
+    );
+    assert_eq!(app.settings.ambient_volume, 85);
+    assert!(app.settings.ambient_follow_pomodoro);
+    assert!(app.settings.show_debug_menu);
+
+    let reloaded = crate::settings::load(&dirs).unwrap();
+    assert_eq!(reloaded.accessory, "bowtie");
+    assert_eq!(reloaded.bubble_skin, "starlight");
+    assert!(reloaded.moonlight_tint);
+    assert_eq!(
+        reloaded.weather_mode,
+        whisker_platform::settings::WeatherModeSetting::Manual
+    );
+    assert_eq!(
+        reloaded.weather_manual,
+        whisker_core::event::WeatherKind::Rain
+    );
+    assert!(reloaded.show_debug_menu);
+
+    let _ = std::fs::remove_dir_all(&dir);
 }

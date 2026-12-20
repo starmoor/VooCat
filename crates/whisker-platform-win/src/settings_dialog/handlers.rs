@@ -82,8 +82,10 @@ pub(super) unsafe fn dialog_proc_inner(
                     }
                     return LRESULT(s.brushes.input_bg.0 as isize);
                 }
-                let (fg, bg, brush) = if (ID_SEC_LLM..=ID_SEC_POMODORO).contains(&id) {
+                let (fg, bg, brush) = if (ID_SEC_COMPANION..=ID_SEC_LLM).contains(&id) {
                     (t.text_secondary, t.window_bg, s.brushes.window_bg)
+                } else if (ID_SEC_REM..=ID_SEC_TOKEN).contains(&id) {
+                    (t.text_secondary, t.card_bg, s.brushes.card_bg)
                 } else if id == ID_REM_HINT {
                     let fg = if s.rem_hint_is_error {
                         t.destructive

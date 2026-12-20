@@ -25,46 +25,46 @@ pub(super) use actions::{
 
 const LB_RESETCONTENT_MSG: u32 = 0x0184;
 
-/// 构建右栏上方「Mod 管理」卡片的列表、状态提示与操作按钮。
+/// 构建右栏 Card 2 内「Mod 管理」子区的列表、状态提示与操作按钮。
 pub(in crate::settings_dialog) unsafe fn populate_mods_card(b: &Builder) {
     let entries = with_active(|s| s.mods.clone()).unwrap_or_default();
     let count = entries.len();
     unsafe {
-        b.label(ID_SEC_MODS, "Mod 管理", br(554, 10, 160, 18), true);
+        b.label(ID_SEC_MODS, "Mod 管理", br(580, 196, 120, 18), true);
         let list = b.listbox(ID_MOD_LIST, R_MOD_LIST);
         fill_listbox(list, &entries, None);
         b.label_with(
             ID_MOD_HINT,
             "",
-            br(562, 360, 332, 36),
+            br(580, 348, 332, 28),
             b.fonts.caption,
             SS_NOPREFIX_VAL,
         );
         let _ = b.button(
             ID_MOD_TOGGLE,
             "禁用",
-            br(562, 402, 82, 28),
+            br(580, 380, 76, 26),
             ButtonKind::Secondary,
             SurfaceRole::Card,
         );
         let _ = b.button(
             ID_MOD_RELOAD,
             "重载",
-            br(650, 402, 68, 28),
+            br(662, 380, 68, 26),
             ButtonKind::Secondary,
             SurfaceRole::Card,
         );
         let _ = b.button(
             ID_MOD_IMPORT,
             "导入 .zip…",
-            br(724, 402, 90, 28),
+            br(736, 380, 96, 26),
             ButtonKind::Secondary,
             SurfaceRole::Card,
         );
         let _ = b.button(
             ID_MOD_UNINSTALL,
             "卸载",
-            br(820, 402, 74, 28),
+            br(838, 380, 74, 26),
             ButtonKind::Destructive,
             SurfaceRole::Card,
         );

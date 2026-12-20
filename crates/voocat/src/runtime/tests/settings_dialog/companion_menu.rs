@@ -1,4 +1,6 @@
-//! 右键菜单逗猫激光红点、钻纸箱躲猫猫与「我的猫咪」显式记忆管理端到端集成测试。
+//! 调试触发器道具/实验动作、右键高频投喂与便签/档案入口、以及伴随白噪音/周报端到端集成测试。
+
+use whisker_platform::debug::DebugTrigger;
 
 use super::super::*;
 use super::SETTINGS_SESSION_TEST_LOCK;
@@ -17,6 +19,11 @@ fn pick_companion_action(app: &mut App, script: &Script, target: menu::ContextAc
     app.open_context_menu().unwrap();
 }
 
+fn trigger_debug(app: &mut App, trigger: DebugTrigger) {
+    let now = app.clock.mono();
+    app.handle_debug_trigger(trigger, now).unwrap();
+}
+
 #[test]
 fn context_menu_toggles_laser_peek_box_and_persists_pet_profile_memories() {
     let _guard = SETTINGS_SESSION_TEST_LOCK.lock().unwrap();
@@ -30,9 +37,9 @@ fn context_menu_toggles_laser_peek_box_and_persists_pet_profile_memories() {
     std::fs::create_dir_all(dirs.instance_dir(&app.id)).unwrap();
     app.profile_path = dirs.instance_dir(&app.id).join("profile.json");
 
-    // 1. 开启与关闭逗猫激光红点模式。
+    // 1. 调试面板开启与关闭逗猫激光红点模式。
     assert!(!app.world.laser_active());
-    pick_companion_action(&mut app, &script, menu::ContextAction::ToggleLaser);
+    trigger_debug(&mut app, DebugTrigger::ToggleLaser);
     assert!(app.world.laser_active());
     let on_msg = app
         .world
@@ -43,12 +50,12 @@ fn context_menu_toggles_laser_peek_box_and_persists_pet_profile_memories() {
         on_msg.contains("激光红点已开"),
         "激光开启文案异常：{on_msg}"
     );
-    pick_companion_action(&mut app, &script, menu::ContextAction::ToggleLaser);
+    trigger_debug(&mut app, DebugTrigger::ToggleLaser);
     assert!(!app.world.laser_active());
 
-    // 2. 开启与关闭钻纸箱躲猫猫，并验证密码框门控下不弹气泡。
+    // 2. 调试面板开启与关闭钻纸箱躲猫猫，并验证密码框门控下不弹气泡。
     assert!(!app.world.peek_box_active());
-    pick_companion_action(&mut app, &script, menu::ContextAction::TogglePeekBox);
+    trigger_debug(&mut app, DebugTrigger::TogglePeekBox);
     assert!(app.world.peek_box_active());
     let box_msg = app
         .world
@@ -56,13 +63,13 @@ fn context_menu_toggles_laser_peek_box_and_persists_pet_profile_memories() {
         .expect("钻纸箱应展示状态气泡")
         .to_string();
     assert!(box_msg.contains("钻进纸箱"), "钻纸箱文案异常：{box_msg}");
-    pick_companion_action(&mut app, &script, menu::ContextAction::TogglePeekBox);
+    trigger_debug(&mut app, DebugTrigger::TogglePeekBox);
     assert!(!app.world.peek_box_active());
 
     let now = app.clock.mono();
     app.feed(vec![Event::PasswordFocus { focused: true, now }])
         .unwrap();
-    pick_companion_action(&mut app, &script, menu::ContextAction::TogglePeekBox);
+    trigger_debug(&mut app, DebugTrigger::TogglePeekBox);
     assert!(!app.world.peek_box_active());
     assert!(
         app.world.speech(app.clock.mono()).is_none(),
@@ -289,9 +296,9 @@ fn context_menu_toggles_yarn_ball_and_persists_sticky_notes_with_celebration() {
     let (mut app, _rx, script) = app_with_window(vec![]);
     app.dirs = dirs.clone();
 
-    // 1. 右键菜单切换「丢毛线球」：开启与关闭。
+    // 1. 调试面板切换「丢毛线球」：开启与关闭。
     assert!(app.world.yarn_visual_state().is_none());
-    pick_companion_action(&mut app, &script, menu::ContextAction::ToggleYarnBall);
+    trigger_debug(&mut app, DebugTrigger::ToggleYarnBall);
     assert!(app.world.yarn_visual_state().is_some());
     let on_msg = app
         .world
@@ -299,7 +306,7 @@ fn context_menu_toggles_yarn_ball_and_persists_sticky_notes_with_celebration() {
         .expect("开启毛线球应展示状态气泡")
         .to_string();
     assert!(on_msg.contains("毛线球"), "毛线球文案异常：{on_msg}");
-    pick_companion_action(&mut app, &script, menu::ContextAction::ToggleYarnBall);
+    trigger_debug(&mut app, DebugTrigger::ToggleYarnBall);
     assert!(app.world.yarn_visual_state().is_none());
 
     // 2. 右键菜单打开「今日便签…」：新增两条小目标并完成其中一条，校验落盘与单条庆贺气泡。
@@ -351,41 +358,22 @@ fn context_menu_toggles_yarn_ball_and_persists_sticky_notes_with_celebration() {
 }
 
 #[test]
-fn context_menu_cycles_micro_weather_and_respects_privacy_gate() {
+fn settings_weather_mode_applies_to_world_and_off_resets_clear() {
     use whisker_core::event::WeatherKind;
 
-    let (mut app, _rx, script) = app_with_window(vec![]);
+    let (mut app, _rx, _script) = app_with_window(vec![]);
     assert_eq!(app.world.weather_kind(), WeatherKind::Clear);
 
-    let expected = [
-        (WeatherKind::Sunbeam, "晴光"),
-        (WeatherKind::Rain, "细雨"),
-        (WeatherKind::Snow, "雪花"),
-        (WeatherKind::Leaves, "落叶"),
-        (WeatherKind::Clear, "放晴"),
-    ];
-    for (want_kind, keyword) in expected {
-        pick_companion_action(&mut app, &script, menu::ContextAction::CycleWeather);
-        assert_eq!(app.world.weather_kind(), want_kind);
-        let bubble = app
-            .world
-            .speech(app.clock.mono())
-            .expect("切换桌面微天气应展示克制气泡")
-            .to_string();
-        assert!(bubble.contains(keyword), "微天气气泡文案异常：{bubble}");
+    for kind in [
+        WeatherKind::Sunbeam,
+        WeatherKind::Rain,
+        WeatherKind::Snow,
+        WeatherKind::Leaves,
+        WeatherKind::Clear,
+    ] {
+        app.feed(vec![Event::Weather(kind)]).unwrap();
+        assert_eq!(app.world.weather_kind(), kind);
     }
-
-    // 密码框聚焦门控下仍可切回状态但不得弹气泡。
-    let now = app.clock.mono();
-    app.world.dismiss_bubble();
-    app.feed(vec![Event::PasswordFocus { focused: true, now }])
-        .unwrap();
-    pick_companion_action(&mut app, &script, menu::ContextAction::CycleWeather);
-    assert_eq!(app.world.weather_kind(), WeatherKind::Sunbeam);
-    assert!(
-        app.world.speech(app.clock.mono()).is_none(),
-        "密码框聚焦期间不得弹出微天气气泡"
-    );
 }
 
 #[test]
@@ -399,16 +387,16 @@ fn context_menu_routes_env_acts_real_milestone_badges_and_sticker_export_gate() 
     let (mut app, _rx, script) = app_with_window(vec![]);
     app.dirs = dirs.clone();
 
-    // 1. 晒太阳打盹与猫抓板解压右键切换 + 停止。
+    // 1. 调试面板切换晒太阳打盹与猫抓板解压 + 停止。
     assert!(!app.world.env_act_status().sunbath_active);
-    pick_companion_action(&mut app, &script, menu::ContextAction::ToggleSunbath);
+    trigger_debug(&mut app, DebugTrigger::ToggleSunbath);
     assert!(app.world.env_act_status().sunbath_active);
-    pick_companion_action(&mut app, &script, menu::ContextAction::ToggleSunbath);
+    trigger_debug(&mut app, DebugTrigger::ToggleSunbath);
     assert!(!app.world.env_act_status().sunbath_active);
 
-    pick_companion_action(&mut app, &script, menu::ContextAction::ToggleScratch);
+    trigger_debug(&mut app, DebugTrigger::ToggleScratch);
     assert!(app.world.env_act_status().scratch_active);
-    pick_companion_action(&mut app, &script, menu::ContextAction::ToggleScratch);
+    trigger_debug(&mut app, DebugTrigger::ToggleScratch);
     assert!(!app.world.env_act_status().scratch_active);
     pick_companion_action(&mut app, &script, menu::ContextAction::FeedFish);
 
@@ -429,8 +417,8 @@ fn context_menu_routes_env_acts_real_milestone_badges_and_sticker_export_gate() 
         );
     }
 
-    // 3. 右键「拍一张贴纸」：正常态导出 384×384 透明 PNG 并轻声提示；密码框门控下静默拦截。
-    pick_companion_action(&mut app, &script, menu::ContextAction::ExportSticker);
+    // 3. 调试面板「拍贴纸」：正常态导出 384×384 透明 PNG 并轻声提示；密码框门控下静默拦截。
+    trigger_debug(&mut app, DebugTrigger::ExportSticker);
     let stickers_dir = dirs.home.join("stickers");
     let files: Vec<_> = std::fs::read_dir(&stickers_dir)
         .expect("stickers 目录应已自动创建")
@@ -454,7 +442,7 @@ fn context_menu_routes_env_acts_real_milestone_badges_and_sticker_export_gate() 
     app.world.dismiss_bubble();
     app.feed(vec![Event::PasswordFocus { focused: true, now }])
         .unwrap();
-    pick_companion_action(&mut app, &script, menu::ContextAction::ExportSticker);
+    trigger_debug(&mut app, DebugTrigger::ExportSticker);
     let count_after_gate = std::fs::read_dir(&stickers_dir).unwrap().count();
     assert_eq!(count_after_gate, 1, "密码框门控期间不得导出贴纸");
     assert!(
@@ -466,7 +454,7 @@ fn context_menu_routes_env_acts_real_milestone_badges_and_sticker_export_gate() 
 }
 
 #[test]
-fn context_menu_cycles_ambient_sound_and_shows_redacted_weekly_recap() {
+fn ambient_sound_gates_and_redacted_weekly_recap_via_debug_trigger() {
     use crate::settings::AmbientSoundSetting;
     use whisker_core::{apps::Category, event::WeatherKind, perceive::FocusSpan, time::UnixMs};
     use whisker_platform::sound::AmbientSoundKind;
@@ -480,15 +468,15 @@ fn context_menu_cycles_ambient_sound_and_shows_redacted_weekly_recap() {
     let (mut app, _rx, script) = app_with_window(vec![]);
     app.dirs = dirs.clone();
 
-    // 1. 伴随白噪音右键循环：关 -> 呼噜 -> 细雨 -> 暖阳 -> 随天气 -> 关，校验落盘与静默门控。
+    // 1. 伴随白噪音模式与静默门控。
     assert_eq!(app.settings.ambient_sound, AmbientSoundSetting::Off);
     for (want_setting, want_kind) in [
         (AmbientSoundSetting::Purr, AmbientSoundKind::Purr),
         (AmbientSoundSetting::Rain, AmbientSoundKind::Rain),
         (AmbientSoundSetting::Sunbeam, AmbientSoundKind::Sunbeam),
     ] {
-        pick_companion_action(&mut app, &script, menu::ContextAction::CycleAmbientSound);
-        assert_eq!(app.settings.ambient_sound, want_setting);
+        app.settings.ambient_sound = want_setting;
+        crate::settings::save(&dirs, &app.settings).unwrap();
         assert_eq!(app.active_ambient_sound(), want_kind);
         assert_eq!(
             crate::settings::load(&dirs).unwrap().ambient_sound,
@@ -497,8 +485,7 @@ fn context_menu_cycles_ambient_sound_and_shows_redacted_weekly_recap() {
     }
 
     // 切到 Auto：晴天时为 Off，切微天气为细雨时解析为 Rain。
-    pick_companion_action(&mut app, &script, menu::ContextAction::CycleAmbientSound);
-    assert_eq!(app.settings.ambient_sound, AmbientSoundSetting::Auto);
+    app.settings.ambient_sound = AmbientSoundSetting::Auto;
     assert_eq!(app.active_ambient_sound(), AmbientSoundKind::Off);
     app.feed(vec![Event::Weather(WeatherKind::Rain)]).unwrap();
     assert_eq!(app.active_ambient_sound(), AmbientSoundKind::Rain);
@@ -528,11 +515,9 @@ fn context_menu_cycles_ambient_sound_and_shows_redacted_weekly_recap() {
         .unwrap();
     }
 
-    // 再次点击回到关。
-    pick_companion_action(&mut app, &script, menu::ContextAction::CycleAmbientSound);
-    assert_eq!(app.settings.ambient_sound, AmbientSoundSetting::Off);
+    app.settings.ambient_sound = AmbientSoundSetting::Off;
 
-    // 2. 本周陪伴周报：写入带敏感标题的近 7 天记录 + 投喂里程碑，校验脱敏汇总与零标题泄露。
+    // 2. 本周陪伴周报（调试面板触发）：带敏感标题的近 7 天记录 + 投喂里程碑，校验脱敏汇总与零标题泄露。
     let now_unix = app.clock.unix();
     let offset = app.local_offset(app.clock.mono());
     let mut log = crate::usage_log::UsageLog::open(dirs.shared_dir().join("usage")).unwrap();
@@ -548,7 +533,7 @@ fn context_menu_cycles_ambient_sound_and_shows_redacted_weekly_recap() {
     )
     .unwrap();
     pick_companion_action(&mut app, &script, menu::ContextAction::FeedFish);
-    pick_companion_action(&mut app, &script, menu::ContextAction::WeeklyRecap);
+    trigger_debug(&mut app, DebugTrigger::WeeklyRecap);
     let recap_msg = app
         .world
         .speech(app.clock.mono())
@@ -567,7 +552,7 @@ fn context_menu_cycles_ambient_sound_and_shows_redacted_weekly_recap() {
         now: gate_now,
     }])
     .unwrap();
-    pick_companion_action(&mut app, &script, menu::ContextAction::WeeklyRecap);
+    trigger_debug(&mut app, DebugTrigger::WeeklyRecap);
     assert!(
         app.world.speech(app.clock.mono()).is_none(),
         "密码框聚焦期间不得弹出陪伴周报气泡"

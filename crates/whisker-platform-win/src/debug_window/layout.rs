@@ -20,7 +20,7 @@ use super::{
     ID_LOG_COPY, ID_LOG_EDIT, ID_LOG_HDR, ID_OV_CHK_BASE, ID_OV_EDIT_BASE, ID_PASS_MODE,
     ID_PASS_NO_EXIT, ID_SET_GAZE, ID_SET_TERRAIN, ID_TRIGGER_BASE, OVERRIDE_LABELS, POMO_BTN_H,
     POMO_BTN_Y, POMO_BTNS, TRIGGERS,
-    paint::{LRect, LX, MX, RX, direct_edit_rect, override_edit_rect},
+    paint::{LRect, LX, MX, RX, direct_edit_rect, override_edit_rect, trigger_rect},
 };
 
 mod builder;
@@ -167,17 +167,24 @@ pub(super) unsafe fn build_controls(
             c.pass_no_exit,
             WindowPassMode::default().behind_style().is_some(),
         );
-        let legend = "说明：勾选数值复选框即启用临时覆写（仅内存），取消回归计算值。\r\n• 自主动作先过门控（冷却/等待/疲劳/免打扰/稳定窗），再按权重抽样。\r\n• 遇高窗穿行仅作用于跳不上的高窗，默认窗后阴影；开启无出口允许钻入后，移开窗口即可揪出小猫。\r\n• 回车或点「应用」生效，Esc 隐藏窗口，可上下滚动或拖边调高。";
-        b.label(legend, lr(14, 548, 608, 72), false, ID_LEGEND);
+        // 道具演出卡片（Card 11）与隐藏实验卡片（Card 12）
+        b.header("道具演出（3×3 矩阵）", LX, 556, 262, 0);
+        b.label(
+            "道具切换与位置复位均经由运行时统一回调派发",
+            lr(LX, 676, 262, 36),
+            false,
+            ID_HINT,
+        );
+        b.header("隐藏实验与回顾（4×2 矩阵）", MX, 556, 302, 0);
+        let legend = "说明：勾选数值即启用临时覆写（仅内存）；回车/点「应用」生效，Esc 隐藏。\r\n高窗穿行默认窗后阴影；隐藏实验项仅在此面板触发，不污染右键主菜单。";
+        b.label(legend, lr(MX, 646, 302, 72), false, ID_LEGEND);
 
-        // 右栏：18 项动作直触 + 遥测
-        b.header("动作直触列表", RX, 18, 242, 0);
+        // 右栏：地形位移与动作直触 + 全部 37 项矩阵按钮
+        b.header("地形位移与动作直触", RX, 18, 242, 0);
         for (i, (label, _)) in TRIGGERS.iter().enumerate() {
-            let col = (i % 3) as i32;
-            let row = (i / 3) as i32;
             let _ = b.button(
                 label,
-                lr(RX + col * 82, 40 + row * 29, 78, 25),
+                trigger_rect(i),
                 ID_TRIGGER_BASE + i as i32,
                 ButtonKind::Secondary,
                 SurfaceRole::Card,

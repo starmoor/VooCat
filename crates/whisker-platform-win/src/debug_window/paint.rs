@@ -50,7 +50,7 @@ pub(super) const LX: i32 = 20;
 pub(super) const MX: i32 = 312;
 pub(super) const RX: i32 = 644;
 
-const PANE_CARDS: [CardSpec; 11] = [
+const PANE_CARDS: [CardSpec; 13] = [
     CardSpec::new(10.0, 10.0, 282.0, 194.0),   // 基础数值
     CardSpec::new(10.0, 212.0, 282.0, 124.0),  // 性格
     CardSpec::new(10.0, 344.0, 282.0, 82.0),   // 计算值
@@ -58,11 +58,32 @@ const PANE_CARDS: [CardSpec; 11] = [
     CardSpec::new(302.0, 10.0, 322.0, 202.0),  // 跳跃包络
     CardSpec::new(302.0, 220.0, 322.0, 178.0), // 自主动作权重
     CardSpec::new(302.0, 406.0, 322.0, 134.0), // 调试开关与穿窗实验
-    CardSpec::new(634.0, 10.0, 262.0, 208.0),  // 动作直触列表
+    CardSpec::new(634.0, 10.0, 262.0, 208.0),  // 地形位移与动作直触
     CardSpec::new(634.0, 226.0, 262.0, 110.0), // 陪伴状态（番茄钟 / 记忆）
     CardSpec::new(634.0, 344.0, 262.0, 382.0), // 地形与运行遥测
     CardSpec::new(10.0, 734.0, 886.0, 122.0),  // 常用 CLI 快捷入口
+    CardSpec::new(10.0, 548.0, 282.0, 178.0),  // 道具演出矩阵
+    CardSpec::new(302.0, 548.0, 322.0, 178.0), // 隐藏实验与回顾矩阵
 ];
+
+/// 返回第 `i` 个直触按钮在对应分组卡片内的高密度矩阵矩形（按钮高 26px，每行 3–4 列）。
+pub(super) fn trigger_rect(i: usize) -> LRect {
+    if i < super::NUM_TERRAIN_TRIGGERS {
+        let col = (i % 4) as i32;
+        let row = (i / 4) as i32;
+        LRect::new(642 + col * 62, 38 + row * 30, 59, 26)
+    } else if i < super::NUM_TERRAIN_TRIGGERS + super::NUM_PROP_TRIGGERS {
+        let j = i - super::NUM_TERRAIN_TRIGGERS;
+        let col = (j % 3) as i32;
+        let row = (j / 3) as i32;
+        LRect::new(LX + col * 89, 580 + row * 30, 84, 26)
+    } else {
+        let j = i - super::NUM_TERRAIN_TRIGGERS - super::NUM_PROP_TRIGGERS;
+        let col = (j % 4) as i32;
+        let row = (j / 4) as i32;
+        LRect::new(MX + col * 76, 580 + row * 30, 72, 26)
+    }
+}
 
 const PANE_DIVIDERS: [DividerSpec; 1] = [DividerSpec {
     x0: 312.0,

@@ -11,16 +11,15 @@ use whisker_core::{
 
 use crate::settings::AppSettings;
 
-use super::{App, CompanionMenuState, ContextAction, check_label};
+use super::{App, ContextAction};
 
 mod appearance;
 
-/// 追加番茄钟、今日回顾、互动玩具、环境演出、桌面微天气、投喂零食、拍贴纸、今日便签与「我的猫咪…」菜单项。
-pub(super) fn append_companion_items(
+/// 仅向极简右键主菜单追加动态番茄钟控制项。
+pub(super) fn append_pomodoro_items(
     items: &mut Vec<(String, Option<ContextAction>)>,
     settings: &AppSettings,
     pomodoro: &PomodoroStatus,
-    state: CompanionMenuState,
 ) {
     match pomodoro.phase {
         PomodoroPhase::Idle => {
@@ -57,53 +56,11 @@ pub(super) fn append_companion_items(
             items.push(("结束番茄钟".to_string(), Some(ContextAction::PomodoroStop)));
         }
     }
-    let quick_timer_label = match state.quick_timer_remaining_mins {
-        Some(mins) => format!("取消喝水歇眼闹钟（剩 {mins} 分钟）"),
-        None => "喝水歇眼闹钟（15 分钟）".to_string(),
-    };
-    items.push((quick_timer_label, Some(ContextAction::ToggleQuickTimer)));
-    items.push(("今日回顾".to_string(), Some(ContextAction::DailyReview)));
-    items.push(("本周陪伴周报".to_string(), Some(ContextAction::WeeklyRecap)));
-    items.push((
-        check_label(state.laser_active, "逗猫模式（激光红点）"),
-        Some(ContextAction::ToggleLaser),
-    ));
-    items.push((
-        check_label(state.peek_box_active, "钻纸箱躲猫猫"),
-        Some(ContextAction::TogglePeekBox),
-    ));
-    items.push((
-        check_label(state.yarn_active, "丢毛线球"),
-        Some(ContextAction::ToggleYarnBall),
-    ));
-    items.push((
-        check_label(state.sunbath_active, "晒太阳打盹"),
-        Some(ContextAction::ToggleSunbath),
-    ));
-    items.push((
-        check_label(state.scratch_active, "猫抓板解压"),
-        Some(ContextAction::ToggleScratch),
-    ));
-    appearance::append_appearance_and_prop_items(items, settings, state);
-    items.push((
-        "一起喝水打卡".to_string(),
-        Some(ContextAction::DrinkTogether),
-    ));
-    let mood_label = match state.today_mood {
-        Some(mood) => format!("今日心情：{} {}", mood.symbol(), mood.label()),
-        None => "今日心情打卡".to_string(),
-    };
-    items.push((mood_label, Some(ContextAction::CycleDailyMood)));
-    items.push(("喂小鱼干".to_string(), Some(ContextAction::FeedFish)));
-    items.push(("喂猫条".to_string(), Some(ContextAction::FeedTube)));
-    items.push(("拍一张贴纸".to_string(), Some(ContextAction::ExportSticker)));
-    items.push(("今日便签…".to_string(), Some(ContextAction::StickyNotes)));
-    items.push(("我的猫咪…".to_string(), Some(ContextAction::PetProfile)));
 }
 
 impl App {
-    /// 执行番茄钟、今日回顾、逗猫激光红点、钻纸箱躲猫猫与「我的猫咪…」动作；未命中则返回 `Ok(false)`。
-    pub(super) fn handle_companion_action(
+    /// 执行番茄钟、今日回顾、道具演出、隐藏实验与「我的猫咪…」动作；未命中则返回 `Ok(false)`。
+    pub(in crate::runtime) fn handle_companion_action(
         &mut self,
         action: ContextAction,
         now: MonoMs,
@@ -166,23 +123,6 @@ impl App {
                 self.feed(vec![Event::Pomodoro(PomodoroCommand::Stop)])?;
                 self.sync_ambient_audio();
                 self.say_menu_note("番茄钟已结束，辛苦啦".to_string(), now, 2800);
-            }
-            ContextAction::ToggleQuickTimer => {
-                self.world.note_mono(now);
-                if self.world.quick_timer_status(now).active {
-                    self.feed(vec![Event::CancelQuickTimer])?;
-                    self.say_menu_note("喝水歇眼闹钟已取消".to_string(), now, 2600);
-                } else {
-                    self.feed(vec![Event::StartQuickTimer {
-                        minutes: 15,
-                        label: "喝口水歇歇眼~".to_string(),
-                    }])?;
-                    self.say_menu_note(
-                        "喝水歇眼闹钟已定好：15 分钟后提醒你喝口水歇歇眼".to_string(),
-                        now,
-                        3000,
-                    );
-                }
             }
             ContextAction::DailyReview => self.show_daily_review(now),
             ContextAction::WeeklyRecap => self.show_weekly_recap(now),
@@ -326,7 +266,8 @@ impl App {
         self.say_menu_note(msg, now, 5200);
     }
 
-    /// 读取今日已打卡的心情，供右键菜单标题动态展示。
+    /// 读取今日已打卡的心情，供离线测试校验。
+    #[cfg(test)]
     pub(in crate::runtime) fn today_daily_mood(
         &mut self,
         now: MonoMs,

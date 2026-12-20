@@ -129,12 +129,15 @@ fn settings_round_trip_and_validation() {
         accessory: "straw-hat".into(),
         bubble_skin: "starlight".into(),
         moonlight_tint: true,
+        weather_mode: WeatherModeSetting::Manual,
+        weather_manual: WeatherKind::Rain,
+        show_debug_menu: true,
     };
     assert_eq!(updated.effective_volume(), 0);
     save(&dirs, &updated).unwrap();
     assert_eq!(load(&dirs).unwrap(), updated);
 
-    // 旧版 settings.toml 缺少新字段时应兼容默认值（含番茄钟 25/5、性格倾向 50/30/50 与伴随音 off）。
+    // 旧版 settings.toml 缺少新字段时应兼容默认值（含番茄钟 25/5、性格倾向 50/30/50、微天气 off 与调试菜单隐藏）。
     std::fs::write(path(&dirs), "volume = 50\nmuted = false\n").unwrap();
     let legacy = load(&dirs).unwrap();
     assert_eq!(legacy.wander, WanderFrequency::Rare);
@@ -158,6 +161,9 @@ fn settings_round_trip_and_validation() {
         whisker_render::BubbleSkin::Default
     );
     assert!(!legacy.moonlight_tint);
+    assert_eq!(legacy.weather_mode, WeatherModeSetting::Off);
+    assert_eq!(legacy.weather_manual, WeatherKind::Clear);
+    assert!(!legacy.show_debug_menu);
 
     // 超界番茄钟时长与性格倾向数值在读盘与落盘时均安全钳制。
     std::fs::write(
