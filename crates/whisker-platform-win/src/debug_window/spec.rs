@@ -35,6 +35,7 @@ pub(super) const ID_SET_TERRAIN: i32 = 4012;
 pub(super) const ID_SET_GAZE: i32 = 4013;
 pub(super) const ID_PASS_MODE: i32 = 4014;
 pub(super) const ID_PASS_NO_EXIT: i32 = 4015;
+pub(super) const ID_SIDEBAR_BACKDROP: i32 = 4016;
 pub(super) const ID_LOG_EDIT: i32 = 4020;
 pub(super) const ID_LOG_CLEAR: i32 = 4021;
 pub(super) const ID_LOG_COPY: i32 = 4022;

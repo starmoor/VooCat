@@ -147,6 +147,20 @@ pub(super) unsafe fn dialog_proc_inner(
             unsafe { handle_dpi_changed(hwnd, wparam, lparam) };
             LRESULT(0)
         }
+        WM_ENTERSIZEMOVE | WM_EXITSIZEMOVE => {
+            let dragging = msg == WM_ENTERSIZEMOVE;
+            if let Some(acrylic) = theme::set_sidebar_drag_pause(hwnd, dragging)
+                && let Some(dpi) = with_active(|s| {
+                    s.acrylic_enabled = acrylic;
+                    s.dpi
+                })
+            {
+                unsafe {
+                    crate::ui::invalidate_logical(hwnd, dpi, 0, 0, sidebar::SIDEBAR_W, CLIENT_H);
+                }
+            }
+            LRESULT(0)
+        }
         WM_SETTINGCHANGE if theme::is_immersive_color_change(lparam) => {
             theme::sync_system_theme();
             LRESULT(0)

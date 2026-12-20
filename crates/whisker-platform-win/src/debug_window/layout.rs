@@ -18,8 +18,8 @@ use super::{
     CB_ADDSTRING_MSG, CB_SETCURSEL_MSG, CtrlSet, DIRECT_LABELS, ID_APPLY, ID_CLEAR,
     ID_DIRECT_EDIT_BASE, ID_FEEDBACK, ID_FIX_ENV, ID_FIX_WEIGHTS, ID_HINT, ID_LEGEND, ID_LOG_CLEAR,
     ID_LOG_COPY, ID_LOG_EDIT, ID_LOG_HDR, ID_OV_CHK_BASE, ID_OV_EDIT_BASE, ID_PASS_MODE,
-    ID_PASS_NO_EXIT, ID_SET_GAZE, ID_SET_TERRAIN, ID_TRIGGER_BASE, OVERRIDE_LABELS, POMO_BTNS,
-    TRIGGERS,
+    ID_PASS_NO_EXIT, ID_SET_GAZE, ID_SET_TERRAIN, ID_SIDEBAR_BACKDROP, ID_TRIGGER_BASE,
+    OVERRIDE_LABELS, POMO_BTNS, TRIGGERS,
     paint::{
         CARD_BASE, CARD_COMPUTED, CARD_ENVELOPE, CARD_EXPERIMENTS, CARD_PERSONALITY, CARD_POS,
         CARD_PROPS, CARD_SWITCHES, CARD_TELEMETRY, CARD_TERRAIN_ACTS, CARD_WEIGHTS, LEFT_HINT_W,
@@ -357,10 +357,39 @@ pub(super) unsafe fn build_controls(
             c.pass_no_exit,
             WindowPassMode::default().behind_style().is_some(),
         );
+        b.label(
+            "设置边栏材质",
+            lr(RIGHT_INNER_X, sw_y + 163, 88, 20),
+            true,
+            0,
+        );
+        c.sidebar_backdrop = b.ctrl(
+            b.body,
+            "COMBOBOX",
+            "",
+            CBS_DROPDOWNLIST as u32 | WS_TABSTOP.0 | WS_VSCROLL.0,
+            lr(RIGHT_INNER_X + 94, sw_y + 161, 196, 120),
+            ID_SIDEBAR_BACKDROP,
+        );
+        for mode in theme::SidebarBackdropMode::ALL {
+            let wide = to_wide(mode.label());
+            SendMessageW(
+                c.sidebar_backdrop,
+                CB_ADDSTRING_MSG,
+                Some(WPARAM(0)),
+                Some(LPARAM(wide.as_ptr() as isize)),
+            );
+        }
+        SendMessageW(
+            c.sidebar_backdrop,
+            CB_SETCURSEL_MSG,
+            Some(WPARAM(theme::sidebar_backdrop_mode().index())),
+            Some(LPARAM(0)),
+        );
         let legend = "操作说明：\r\n• 勾选数值即启用临时覆写（仅内存），底部可一键清除。\r\n• 按 Enter 或点「应用」立即生效，按 Esc 隐藏窗口。\r\n• 高窗穿行默认使用窗后阴影；穿窗设置仅保留于当前会话。";
         b.label(
             legend,
-            lr(RIGHT_INNER_X, sw_y + 175, RIGHT_INNER_W, 188),
+            lr(RIGHT_INNER_X, sw_y + 198, RIGHT_INNER_W, 164),
             false,
             ID_LEGEND,
         );

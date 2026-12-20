@@ -18,8 +18,9 @@ use windows::core::{PCWSTR, w};
 mod controls;
 mod fonts;
 pub(crate) use controls::{
-    apply_control_theme, apply_sidebar_acrylic, apply_tree_control_themes, apply_window_chrome,
-    capture_blurred_backdrop, ctlcolor_btn, redraw_window_tree,
+    SidebarBackdropMode, apply_control_theme, apply_sidebar_acrylic, apply_tree_control_themes,
+    apply_window_chrome, capture_blurred_backdrop, ctlcolor_btn, redraw_window_tree,
+    set_sidebar_backdrop_mode, set_sidebar_drag_pause, sidebar_backdrop_mode,
 };
 pub(crate) use fonts::apply_fonts_to_tree;
 
