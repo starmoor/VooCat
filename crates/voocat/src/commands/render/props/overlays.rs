@@ -369,3 +369,30 @@ pub(super) fn render_desk_plant_blooming_scene(opts: &Opts, scale: f32) -> io::R
     )?;
     Ok(sc.frame)
 }
+
+/// 渲染今日陪伴高光贴纸卡高清预览（384×416）：圆角暖杏/奶白卡片 + 居中佩戴领结小猫 + 底部脱敏高光徽章。
+pub(super) fn render_highlight_card_scene(opts: &Opts) -> io::Result<Frame> {
+    let look = parse_breed_look(opts)?;
+    let pose = Pose {
+        mode: BodyMode::Sit,
+        emotion: Emotion::Happy,
+        collar: Collar::FishTag,
+        ..Pose::default()
+    };
+    let rig = RigPose::from_pose(&pose);
+    let data = scene::HighlightCardData {
+        title: opts
+            .get("name")
+            .map(|n| format!("{n} · 今日陪伴"))
+            .unwrap_or_else(|| "团子 · 今日陪伴".to_string()),
+        focus_minutes: 45,
+        paw_steps: 1280,
+        mood_label: "暖洋洋".to_string(),
+    };
+    Ok(scene::render_highlight_card(
+        &rig,
+        &look,
+        whisker_render::AccessoryKind::Bowtie,
+        &data,
+    ))
+}

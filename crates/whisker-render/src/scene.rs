@@ -1,5 +1,5 @@
 //! 整窗合成：上面 96 给气泡，下面 192 是猫。窗口的像素就是这里画出来的。
-//! 子模块导航：气泡字号自适应、定位与贴片辅助见 `scene/bubble.rs`；序列帧替换叠加层与窗口局部遮挡应用见 `scene/layers.rs`；叠加参数结构体见 `scene/overlays.rs`；桌面小水碗见 `scene/water_bowl.rs`；呼吸引导光环见 `scene/breathing_aura.rs`；番茄钟进度弧角标见 `scene/focus_ring.rs`；桌面绿植盆栽见 `scene/desk_plant.rs`。
+//! 子模块导航：气泡字号自适应、定位与贴片辅助见 `scene/bubble.rs`；序列帧替换叠加层与窗口局部遮挡应用见 `scene/layers.rs`；叠加参数结构体见 `scene/overlays.rs`；桌面小水碗见 `scene/water_bowl.rs`；呼吸引导光环见 `scene/breathing_aura.rs`；番茄钟进度弧角标见 `scene/focus_ring.rs`；桌面绿植盆栽见 `scene/desk_plant.rs`；今日陪伴高光贴纸卡见 `scene/highlight_card.rs`。
 
 use std::io;
 
@@ -23,6 +23,7 @@ mod breathing_aura;
 mod bubble;
 mod desk_plant;
 mod focus_ring;
+mod highlight_card;
 mod layers;
 mod overlays;
 mod water_bowl;
@@ -31,6 +32,9 @@ pub use breathing_aura::{BreathingAuraOverlay, BreathingAuraPhase};
 use bubble::{BUBBLE_MARGIN, bubble_top};
 pub use desk_plant::{DeskPlantOverlay, DeskPlantVisualStage};
 pub use focus_ring::{FocusRingMode, FocusRingOverlay};
+pub use highlight_card::{
+    HIGHLIGHT_CARD_LOGICAL_SIZE, HIGHLIGHT_CARD_SCALE, HighlightCardData, render_highlight_card,
+};
 pub use overlays::{
     ActivityOverlay, AmbientOverlay, CozyNestOverlay, ExtendedActivityOverlay, LaserOverlay,
     PawprintsOverlay, SceneStyle, SpriteOverlay, WeatherOverlay, YarnOverlay,

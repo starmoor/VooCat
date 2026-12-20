@@ -10,8 +10,8 @@ use whisker_core::{
     stage_prop::{PropKind, PropPhase},
     world::{
         AmbientMoodKind, AmbientMoodState, BreathingPhase, BreathingSnapshot, LaserVisualState,
-        NestStatus, PawprintsVisualState, WaterBowlPhase, WaterBowlSnapshot, WeatherVisualState,
-        World, YarnVisualState,
+        NestStatus, PawprintsVisualState, PlantSnapshot, PlantStage, WaterBowlPhase,
+        WaterBowlSnapshot, WeatherVisualState, World, YarnVisualState,
     },
 };
 use whisker_render::{
@@ -130,7 +130,7 @@ fn weather_overlay_from_state(state: WeatherVisualState) -> Option<scene::Weathe
     })
 }
 
-/// 汇总晒太阳、猫抓板木屑、地面肉垫爪印、暖绒猫窝、桌面小水碗、呼吸引导光环与番茄钟专注弧叠层。
+/// 汇总晒太阳、猫抓板木屑、地面肉垫爪印、暖绒猫窝、桌面小水碗、呼吸引导光环、专注弧与桌面绿植叠层。
 pub(super) fn extended_activity_overlay_from_world(
     world: &World,
     rig: &RigPose,
@@ -147,13 +147,15 @@ pub(super) fn extended_activity_overlay_from_world(
     let water_bowl = water_bowl_overlay_from_world(world);
     let breathing_aura = breathing_aura_overlay_from_world(world);
     let focus_ring = focus_ring_overlay_from_world(world, now);
+    let desk_plant = desk_plant_overlay_from_world(world);
     (sunbath.is_some()
         || scratch.is_some()
         || pawprints.is_some()
         || cozy_nest.is_some()
         || water_bowl.is_some()
         || breathing_aura.is_some()
-        || focus_ring.is_some())
+        || focus_ring.is_some()
+        || desk_plant.is_some())
     .then_some(scene::ExtendedActivityOverlay {
         sunbath,
         scratch,
@@ -162,7 +164,7 @@ pub(super) fn extended_activity_overlay_from_world(
         water_bowl,
         breathing_aura,
         focus_ring,
-        desk_plant: None,
+        desk_plant,
     })
 }
 
@@ -329,6 +331,41 @@ fn breathing_aura_overlay_from_snapshot(
     ))
 }
 
+/// 消费 `World::plant_snapshot()`，将桌面小花盆五阶段成长与浇水脉动映射为场景叠加参数（勿扰或遮盖时静默）。
+fn desk_plant_overlay_from_world(world: &World) -> Option<scene::DeskPlantOverlay> {
+    if world.do_not_disturb() || world.cover_phase() != CoverPhase::Off {
+        return None;
+    }
+    desk_plant_overlay_from_snapshot(world.plant_snapshot())
+}
+
+fn desk_plant_overlay_from_snapshot(snap: PlantSnapshot) -> Option<scene::DeskPlantOverlay> {
+    if !snap.active
+        || !snap.anchor_offset_px.0.is_finite()
+        || !snap.anchor_offset_px.1.is_finite()
+        || !snap.sway_phase.is_finite()
+        || !snap.watered_pulse.is_finite()
+    {
+        return None;
+    }
+    let stage = match snap.stage {
+        PlantStage::Seedling => scene::DeskPlantVisualStage::Seedling,
+        PlantStage::Sprout => scene::DeskPlantVisualStage::Sprout,
+        PlantStage::Leafy => scene::DeskPlantVisualStage::Leafy,
+        PlantStage::Budding => scene::DeskPlantVisualStage::Budding,
+        PlantStage::Blooming => scene::DeskPlantVisualStage::Blooming,
+    };
+    let offset = (
+        snap.anchor_offset_px.0.clamp(-62.0, 62.0),
+        snap.anchor_offset_px.1.clamp(-22.0, 12.0),
+    );
+    Some(
+        scene::DeskPlantOverlay::new(stage, offset)
+            .with_sway(snap.sway_phase.rem_euclid(1.0))
+            .with_watered_pulse(snap.watered_pulse.clamp(0.0, 1.0)),
+    )
+}
+
 /// 消费 `World::pomodoro_status(now)`，将运行中的番茄钟进度映射为右上安全角标。
 fn focus_ring_overlay_from_world(world: &World, now: MonoMs) -> Option<scene::FocusRingOverlay> {
     if world.do_not_disturb() || world.cover_phase() != CoverPhase::Off {
@@ -398,6 +435,9 @@ pub(super) fn laser_overlay_from_world(
     (dot.is_some() || dust.is_some()).then_some(scene::LaserOverlay { dot, dust })
 }
 
+#[cfg(test)]
+#[path = "render_overlays_plant_tests.rs"]
+mod plant_tests;
 #[cfg(test)]
 #[path = "render_overlays_tests.rs"]
 mod tests;
