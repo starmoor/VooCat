@@ -226,6 +226,7 @@ pub fn dispatch(args: &[String]) -> Result<i32, String> {
         Some("sim-reset-props") => run_command(commands::control::sim_reset_props, &Opts::parse(&tail, &["id"], &[])?, json),
         Some("sim-breathe") => run_command(commands::control::sim_breathe, &Opts::parse(&tail, &["id"], &["on", "off"])?, json),
         Some("sim-plant") => run_command(commands::control::sim_plant, &Opts::parse(&tail, &["id"], &["on", "off", "water"])?, json),
+        Some("sim-milestone") => run_command(commands::control::sim_milestone, &Opts::parse(&tail, &["id", "tier"], &[])?, json),
         Some("sim-windows") => run_command(commands::control::sim_windows, &Opts::parse(&tail, &["id", "windows", "file"], &["clear"])?, json),
         Some("sim-jump") => run_command(commands::control::sim_jump, &Opts::parse(&tail, &["id", "target"], &[])?, json),
         Some("sim-session") => run_command(commands::control::sim_session, &Opts::parse(&tail, &["id", "what", "ago-ms"], &[])?, json),

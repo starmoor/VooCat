@@ -1,7 +1,7 @@
-//! 桌面小水碗喝水打卡（`sim-drink`）、今日便签全清庆贺（`sim-todo-clear`）、道具复位（`sim-reset-props`）、呼吸引导（`sim-breathe`）与小花盆（`sim-plant`）控制面处理。
+//! 桌面小水碗喝水打卡（`sim-drink`）、今日便签全清庆贺（`sim-todo-clear`）、道具复位（`sim-reset-props`）、呼吸引导（`sim-breathe`）、小花盆（`sim-plant`）与专注里程碑彩蛋（`sim-milestone`）控制面处理。
 
 use serde_json::{Value, json};
-use whisker_core::event::Event;
+use whisker_core::{event::Event, world::MilestoneEggTier};
 
 use super::{App, error, feed_all};
 
@@ -124,5 +124,32 @@ pub(super) fn handle_plant(app: &mut App, action: PlantAction) -> Value {
     json!({
         "ok": true,
         "plant": plant_json(app),
+    })
+}
+
+pub(super) fn milestone_egg_json(app: &App) -> Value {
+    let m = app.world.milestone_egg_snapshot();
+    let unlocked: Vec<&'static str> = m.unlocked.iter().map(|t| t.as_str()).collect();
+    json!({
+        "unlocked_count": m.unlocked_count,
+        "total_tiers": m.total_tiers,
+        "unlocked_mask": m.unlocked_mask,
+        "unlocked": unlocked,
+        "last_unlocked": m.last_unlocked.map(MilestoneEggTier::as_str),
+        "last_title": m.last_unlocked.map(MilestoneEggTier::title),
+        "last_catchphrase": m.last_catchphrase,
+        "last_micro_action": m.last_micro_action.map(|a| a.as_str()),
+    })
+}
+
+pub(super) fn handle_milestone_egg(app: &mut App, tier: Option<MilestoneEggTier>) -> Value {
+    if let Some(tier) = tier
+        && let Err(e) = feed_all(app, Event::PreviewMilestoneEgg { tier })
+    {
+        return error(&format!("里程碑彩蛋预览出错：{e}"));
+    }
+    json!({
+        "ok": true,
+        "milestone_egg": milestone_egg_json(app),
     })
 }

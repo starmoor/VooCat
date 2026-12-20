@@ -2,7 +2,7 @@
 //! 管窗口不跑出工作区、透明处点击穿透、拖动、呼吸眨眼与看向光标；
 //! R2 起还养着一个感知状态机，把传感器事件攒成“现在是什么情况”；
 //! R3 起由 `Observe` 推进数值与心思，并由 `Observe`/`Tick` 共享的单调水位入口推进动作与微动作层。
-//! 子模块导航：构造与事件入口 `ctor`、事件分发 `events`、只读查询与存档发言接口 `query`、调试覆写与诊断 `debug`、运行时表情混合 `expression`、辅助步进与裁剪 `helpers`、激光红点逗猫 `laser`、钻纸箱躲猫猫 `peek_box`、零食交互投喂 `treat`、可拨动毛线球 `yarn_ball`、摸头呼噜与敏感区 `petting`、微天气状态机 `weather`、晒太阳与猫抓板解压 `sunbath_scratch`、踩踩肉垫印 `pawprints`、桌面猫窝小基地 `nest`、多猫同屏小剧场 `peer_skit`、每日猫步计步器 `pedometer`、快捷倒计时 `quick_timer`、桌面小水碗与喝水打卡 `water_bowl`、桌面专注呼吸引导 `breathing`、桌面小花盆微养成 `plant`、运行期里程碑快照 `milestones`、氛围情绪粒子推导 `ambient_mood`、纪念日与久坐深夜关怀 `care_nudge`、番茄钟陪伴模式 `pomodoro`、帧率与姿态合成 `pose`、窗口地形与布局复位 `terrain`、窗顶支撑跟踪与失撑恢复 `support`、单拍推进 `tick`。
+//! 子模块导航：构造与事件入口 `ctor`、事件分发 `events`、只读查询与存档发言接口 `query`、调试覆写与诊断 `debug`、运行时表情混合 `expression`、辅助步进与裁剪 `helpers`、激光红点逗猫 `laser`、钻纸箱躲猫猫 `peek_box`、零食交互投喂 `treat`、可拨动毛线球 `yarn_ball`、摸头呼噜与敏感区 `petting`、微天气状态机 `weather`、晒太阳与猫抓板解压 `sunbath_scratch`、踩踩肉垫印 `pawprints`、桌面猫窝小基地 `nest`、多猫同屏小剧场 `peer_skit`、每日猫步计步器 `pedometer`、快捷倒计时 `quick_timer`、桌面小水碗与喝水打卡 `water_bowl`、桌面专注呼吸引导 `breathing`、桌面小花盆微养成 `plant`、运行期里程碑快照 `milestones`、专注里程碑彩蛋引擎 `milestone_easter_egg`、氛围情绪粒子推导 `ambient_mood`、纪念日与久坐深夜关怀 `care_nudge`、番茄钟陪伴模式 `pomodoro`、帧率与姿态合成 `pose`、窗口地形与布局复位 `terrain`、窗顶支撑跟踪与失撑恢复 `support`、单拍推进 `tick`。
 
 use crate::{
     anim::Anim,
@@ -38,6 +38,7 @@ mod events;
 mod expression;
 mod helpers;
 mod laser;
+mod milestone_easter_egg;
 mod milestones;
 mod nest;
 mod pawprints;
@@ -75,6 +76,11 @@ pub use laser::{
     LASER_COOLDOWN_MS, LASER_DUST_MS, LASER_MAX_DURATION_MS, LASER_MAX_POUNCES, LASER_STALK_MIN_MS,
     LASER_STALK_NEAR_PX, LASER_STALK_STILL_TRIGGER_MS, LASER_TRAIL_MAX, LASER_WIGGLE_MS,
     LaserDustFx, LaserPhase, LaserTrailPoint, LaserVisualState,
+};
+pub use milestone_easter_egg::{
+    MILESTONE_EGG_FOCUS_THRESHOLD, MILESTONE_EGG_HYDRATION_THRESHOLD,
+    MILESTONE_EGG_PEDOMETER_THRESHOLD, MILESTONE_EGG_PLANT_THRESHOLD, MILESTONE_EGG_TODO_THRESHOLD,
+    MilestoneEggSnapshot, MilestoneEggTier, MilestoneMicroAction,
 };
 pub use milestones::{MilestoneSnapshot, TODO_CLEAR_SPEAK_TEXT};
 pub use nest::{
@@ -333,6 +339,8 @@ pub struct World {
     breathing: breathing::BreathingState,
     /// 「桌面小花盆 / 每日浇水小绿芽」五档微养成状态机（仅驻留内存，不写入 `Snapshot`）。
     plant: plant::PlantState,
+    /// 「专注里程碑解锁猫咪专属小口头禅与彩蛋动作」引擎状态（仅驻留内存，不写入 `Snapshot`）。
+    milestone_eggs: milestone_easter_egg::MilestoneEggState,
 }
 
 #[cfg(test)]

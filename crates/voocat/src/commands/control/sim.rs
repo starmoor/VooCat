@@ -12,8 +12,8 @@ use super::{call, finish};
 mod play;
 mod world;
 pub use play::{
-    sim_breathe, sim_drink, sim_env, sim_nest, sim_pawprints, sim_pedometer, sim_plant,
-    sim_reset_props, sim_skit, sim_timer, sim_todo_clear, sim_weather,
+    sim_breathe, sim_drink, sim_env, sim_milestone, sim_nest, sim_pawprints, sim_pedometer,
+    sim_plant, sim_reset_props, sim_skit, sim_timer, sim_todo_clear, sim_weather,
 };
 pub(super) use world::load_sim_windows_json;
 #[cfg(test)]

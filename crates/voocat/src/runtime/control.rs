@@ -213,6 +213,10 @@ pub(super) enum Control {
     },
     /// 控制桌面小花盆（摆出、收起、切换或浇水）。
     SimPlant(water_bowl_todo::PlantAction),
+    /// 查询或离线预览专注里程碑彩蛋（`None` 只读查询，`Some(tier)` 触发预览）。
+    SimMilestone {
+        tier: Option<whisker_core::world::MilestoneEggTier>,
+    },
 }
 
 pub(super) fn error(message: &str) -> Value {

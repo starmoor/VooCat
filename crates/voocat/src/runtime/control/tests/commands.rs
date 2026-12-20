@@ -61,6 +61,7 @@ fn every_control_cmd_arm_round_trips_through_parse() {
         ("sim-reset-props", r#"{"cmd":"sim-reset-props"}"#),
         ("sim-breathe", r#"{"cmd":"sim-breathe"}"#),
         ("sim-plant", r#"{"cmd":"sim-plant"}"#),
+        ("sim-milestone", r#"{"cmd":"sim-milestone"}"#),
     ];
 
     let src = include_str!("../parse.rs");

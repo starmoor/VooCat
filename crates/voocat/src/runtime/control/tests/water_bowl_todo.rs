@@ -162,3 +162,78 @@ fn sim_plant_parses_and_drives_world_desk_plant() {
         crate::cli::dispatch(&["sim-plant".into(), "--off".into(), "--water".into()]).unwrap_err();
     assert!(err2.contains("--off") && err2.contains("--water"), "{err2}");
 }
+
+#[test]
+fn sim_milestone_parses_queries_and_previews_all_tiers() {
+    use whisker_core::world::MilestoneEggTier;
+
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-milestone"}"#),
+        Ok(Control::SimMilestone { tier: None })
+    ));
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-milestone","tier":"focus"}"#),
+        Ok(Control::SimMilestone {
+            tier: Some(MilestoneEggTier::FocusChampion)
+        })
+    ));
+    assert!(matches!(
+        parse(r#"{"cmd":"sim-milestone","tier":"plant"}"#),
+        Ok(Control::SimMilestone {
+            tier: Some(MilestoneEggTier::GreenThumb)
+        })
+    ));
+    assert!(
+        parse(r#"{"cmd":"sim-milestone","tier":"unknown"}"#)
+            .unwrap_err()
+            .contains("不认识")
+    );
+    assert!(
+        parse(r#"{"cmd":"sim-milestone","tier":123}"#)
+            .unwrap_err()
+            .contains("字符串")
+    );
+
+    let (mut app, _rx) = app(monitors(), Point::new(0, 0), None);
+    let empty = handle(&mut app, Control::SimMilestone { tier: None });
+    assert_eq!(empty["ok"], true, "{empty}");
+    assert_eq!(empty["milestone_egg"]["unlocked_count"], 0);
+    assert_eq!(empty["milestone_egg"]["total_tiers"], 5);
+    assert_eq!(
+        empty["milestone_egg"]["last_unlocked"],
+        serde_json::Value::Null
+    );
+
+    let focus = handle(
+        &mut app,
+        Control::SimMilestone {
+            tier: Some(MilestoneEggTier::FocusChampion),
+        },
+    );
+    assert_eq!(focus["ok"], true, "{focus}");
+    assert_eq!(focus["milestone_egg"]["unlocked_count"], 1);
+    assert_eq!(focus["milestone_egg"]["last_unlocked"], "focus");
+    assert_eq!(focus["milestone_egg"]["last_micro_action"], "slow_blink");
+    assert!(
+        focus["milestone_egg"]["last_catchphrase"]
+            .as_str()
+            .unwrap_or("")
+            .contains("专注达人")
+    );
+
+    let plant = handle(
+        &mut app,
+        Control::SimMilestone {
+            tier: Some(MilestoneEggTier::GreenThumb),
+        },
+    );
+    assert_eq!(plant["ok"], true, "{plant}");
+    assert_eq!(plant["milestone_egg"]["unlocked_count"], 2);
+    assert_eq!(plant["milestone_egg"]["last_unlocked"], "plant");
+    assert_eq!(plant["milestone_egg"]["last_micro_action"], "ear_wiggle");
+
+    // 非法 --tier 在 CLI 层即报错
+    let err = crate::cli::dispatch(&["sim-milestone".into(), "--tier".into(), "invalid".into()])
+        .unwrap_err();
+    assert!(err.contains("--tier"), "{err}");
+}
