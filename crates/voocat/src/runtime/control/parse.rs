@@ -257,6 +257,19 @@ pub(in crate::runtime) fn parse(line: &str) -> Result<Control, String> {
             };
             Ok(Control::SimPlant(action))
         }
+        "sim-milestone" => {
+            let tier = match value.get("tier") {
+                None | Some(Value::Null) => None,
+                Some(v) => {
+                    let raw = v.as_str().ok_or("sim-milestone 的 tier 必须是字符串")?;
+                    Some(
+                        whisker_core::world::MilestoneEggTier::parse(raw)
+                            .ok_or_else(|| format!("sim-milestone 的 tier 不认识：{raw:?}"))?,
+                    )
+                }
+            };
+            Ok(Control::SimMilestone { tier })
+        }
         other => Err(format!("未知命令 {other:?}")),
     }
 }

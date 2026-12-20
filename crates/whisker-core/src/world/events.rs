@@ -329,6 +329,7 @@ impl World {
             Event::ToggleBreathingGuide { enable } => self.handle_toggle_breathing_guide(enable),
             Event::TogglePlant { enable } => self.handle_toggle_plant(enable),
             Event::WaterPlant => self.handle_water_plant(),
+            Event::PreviewMilestoneEgg { tier } => self.handle_preview_milestone_egg(tier),
         }
     }
 }

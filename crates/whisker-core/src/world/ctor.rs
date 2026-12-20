@@ -81,6 +81,7 @@ impl World {
             water_bowl: water_bowl::WaterBowlState::new(),
             breathing: breathing::BreathingState::new(),
             plant: plant::PlantState::new(),
+            milestone_eggs: milestone_easter_egg::MilestoneEggState::new(),
         };
         world.pos = world.clamped(pos);
         world.prev_pos = world.pos;

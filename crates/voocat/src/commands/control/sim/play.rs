@@ -309,3 +309,28 @@ pub fn sim_plant(opts: &Opts, json: bool) -> io::Result<i32> {
         )
     })
 }
+
+/// 测试用：查询或离线预览专注里程碑彩蛋，支持 `--tier <focus|hydration|todo|pedometer|plant>` 与 `--json`。
+pub fn sim_milestone(opts: &Opts, json: bool) -> io::Result<i32> {
+    let mut req = json!({"cmd": "sim-milestone"});
+    if let Some(raw_tier) = opts.get("tier") {
+        let tier = whisker_core::world::MilestoneEggTier::parse(raw_tier).ok_or_else(|| {
+            crate::cli::usage(format!(
+                "不认识的 --tier：{raw_tier}（可选 focus|hydration|todo|pedometer|plant）"
+            ))
+        })?;
+        req["tier"] = json!(tier.as_str());
+    }
+    finish(call(opts, req), json, |v| {
+        let m = &v["milestone_egg"];
+        let count = m["unlocked_count"].as_u64().unwrap_or(0);
+        let total = m["total_tiers"].as_u64().unwrap_or(5);
+        let last = m["last_title"].as_str().unwrap_or("无");
+        let phrase = m["last_catchphrase"].as_str().unwrap_or("");
+        if phrase.is_empty() {
+            format!("专注里程碑彩蛋（已解锁 {count}/{total}，最近：{last}）")
+        } else {
+            format!("专注里程碑彩蛋（已解锁 {count}/{total}，最近：{last}：「{phrase}」）")
+        }
+    })
+}

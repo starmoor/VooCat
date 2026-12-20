@@ -28,6 +28,8 @@ mod jump_route;
 #[cfg(test)]
 mod laser;
 #[cfg(test)]
+mod milestone_easter_egg;
+#[cfg(test)]
 mod mind;
 #[cfg(test)]
 mod pawprints_and_nest;

@@ -19,10 +19,10 @@ use sim::load_sim_windows_json;
 use sim::read_bounded;
 pub use sim::{
     say, sim_action, sim_breathe, sim_call, sim_clock, sim_cursor, sim_drag, sim_drink, sim_env,
-    sim_focus, sim_idle, sim_jump, sim_laser, sim_micro, sim_nest, sim_onboard, sim_password,
-    sim_pawprints, sim_pedometer, sim_peek_box, sim_plant, sim_release, sim_reset_props, sim_say,
-    sim_session, sim_skit, sim_text, sim_timer, sim_todo_clear, sim_treat, sim_weather,
-    sim_windows, sim_yarn,
+    sim_focus, sim_idle, sim_jump, sim_laser, sim_micro, sim_milestone, sim_nest, sim_onboard,
+    sim_password, sim_pawprints, sim_pedometer, sim_peek_box, sim_plant, sim_release,
+    sim_reset_props, sim_say, sim_session, sim_skit, sim_text, sim_timer, sim_todo_clear,
+    sim_treat, sim_weather, sim_windows, sim_yarn,
 };
 pub use terrain::dump_terrain;
 

@@ -22,6 +22,7 @@ impl World {
         self.bump_mono(now);
         if self.depart.is_some() {
             let _ = self.tick_quick_timer(now);
+            let _ = self.tick_milestone_eggs(now);
         }
         if let Some(depart) = self.depart.as_mut() {
             if depart.tick(now, facing_dt_ms) {
@@ -92,6 +93,7 @@ impl World {
             Vec::new()
         };
         laser_effects.extend(self.tick_laser_post_step(now));
+        let milestone_egg_effects = self.tick_milestone_eggs(now);
         self.sync_external_gaze();
         self.anim.advance(now);
         let can_face_cursor = self.perception.input_available
@@ -258,6 +260,7 @@ impl World {
         effects.extend(water_bowl_effects);
         effects.extend(breathing_effects);
         effects.extend(action_effects);
+        effects.extend(milestone_egg_effects);
         effects.extend(self.sync_click_through());
         effects.push(Effect::Present);
         effects

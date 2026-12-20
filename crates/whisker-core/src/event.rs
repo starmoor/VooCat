@@ -200,6 +200,10 @@ pub enum Event {
     },
     /// 给桌面小花盆浇一次水（若尚未摆出则自动摆出并累加浇水次数，ID-79）。
     WaterPlant,
+    /// 离线预览或调试直触指定专注里程碑彩蛋（ID-78）。
+    PreviewMilestoneEgg {
+        tier: MilestoneEggTier,
+    },
 }
 
 /// 「钻纸箱躲猫猫」互动控制命令。
@@ -369,6 +373,127 @@ impl PeerSkitKind {
             "yarn" | "share_yarn" => Some(PeerSkitKind::ShareYarn),
             "nuzzle" | "cheek_nuzzle" => Some(PeerSkitKind::CheekNuzzle),
             _ => None,
+        }
+    }
+}
+
+/// 五档陪伴高光里程碑彩蛋（ID-78）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MilestoneEggTier {
+    /// 专注达人（番茄钟完成轮次达标）。
+    FocusChampion,
+    /// 补水小能手（一起喝水打卡达标）。
+    HydrationHero,
+    /// 便签清扫王（今日便签全清达标）。
+    TodoSweeper,
+    /// 桌面漫步王（今日猫步计步达标）。
+    PedometerWalker,
+    /// 绿植小园丁（桌面小花盆浇水达标）。
+    GreenThumb,
+}
+
+impl MilestoneEggTier {
+    /// 全部五档固定遍历顺序。
+    pub const ALL: [Self; 5] = [
+        Self::FocusChampion,
+        Self::HydrationHero,
+        Self::TodoSweeper,
+        Self::PedometerWalker,
+        Self::GreenThumb,
+    ];
+
+    /// 对应位掩码位。
+    pub const fn bit(self) -> u8 {
+        match self {
+            Self::FocusChampion => 1 << 0,
+            Self::HydrationHero => 1 << 1,
+            Self::TodoSweeper => 1 << 2,
+            Self::PedometerWalker => 1 << 3,
+            Self::GreenThumb => 1 << 4,
+        }
+    }
+
+    /// 稳定协议字符串标签（`focus|hydration|todo|pedometer|plant`）。
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::FocusChampion => "focus",
+            Self::HydrationHero => "hydration",
+            Self::TodoSweeper => "todo",
+            Self::PedometerWalker => "pedometer",
+            Self::GreenThumb => "plant",
+        }
+    }
+
+    /// 从 CLI 或控制协议字符串解析彩蛋档位。
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "focus" => Some(Self::FocusChampion),
+            "hydration" => Some(Self::HydrationHero),
+            "todo" => Some(Self::TodoSweeper),
+            "pedometer" => Some(Self::PedometerWalker),
+            "plant" => Some(Self::GreenThumb),
+            _ => None,
+        }
+    }
+
+    /// 中文称号。
+    pub const fn title(self) -> &'static str {
+        match self {
+            Self::FocusChampion => "专注达人",
+            Self::HydrationHero => "补水小能手",
+            Self::TodoSweeper => "便签清扫王",
+            Self::PedometerWalker => "桌面漫步王",
+            Self::GreenThumb => "绿植小园丁",
+        }
+    }
+
+    /// 猫咪专属解锁小口头禅（克制短句，<= 48 字）。
+    pub const fn catchphrase(self) -> &'static str {
+        match self {
+            Self::FocusChampion => "专注达人认证！本喵偷偷给你竖大拇指，歇会儿揉揉眼~",
+            Self::HydrationHero => "补水小能手上线！咕嘟咕嘟喝够三杯，尾巴都翘起来啦~",
+            Self::TodoSweeper => "便签清扫王！清单空空如也，本喵批准你原地伸大懒腰~",
+            Self::PedometerWalker => "桌面漫步王达成！本喵今天巡逻屏幕一整圈，脚垫都热乎啦~",
+            Self::GreenThumb => "绿植小园丁！小绿芽喝饱水摇摇晃晃，比猫草还精神~",
+        }
+    }
+
+    /// 对应轻庆祝微动作提示。
+    pub const fn micro_action(self) -> MilestoneMicroAction {
+        match self {
+            Self::FocusChampion => MilestoneMicroAction::SlowBlink,
+            Self::HydrationHero => MilestoneMicroAction::TailSwish,
+            Self::TodoSweeper => MilestoneMicroAction::Stretch,
+            Self::PedometerWalker => MilestoneMicroAction::Hop,
+            Self::GreenThumb => MilestoneMicroAction::EarWiggle,
+        }
+    }
+}
+
+/// 里程碑彩蛋解锁时的轻庆祝微动作种类（ID-78）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MilestoneMicroAction {
+    /// 温柔慢眨眼致意。
+    SlowBlink,
+    /// 开心轻摇尾巴。
+    TailSwish,
+    /// 原地舒展伸懒腰。
+    Stretch,
+    /// 轻快原地小跳。
+    Hop,
+    /// 竖起耳朵轻晃示好。
+    EarWiggle,
+}
+
+impl MilestoneMicroAction {
+    /// 稳定协议字符串标签（`slow_blink|tail_swish|stretch|hop|ear_wiggle`）。
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::SlowBlink => "slow_blink",
+            Self::TailSwish => "tail_swish",
+            Self::Stretch => "stretch",
+            Self::Hop => "hop",
+            Self::EarWiggle => "ear_wiggle",
         }
     }
 }
