@@ -44,6 +44,7 @@ pub(super) struct TreatState {
     elapsed_ms: u64,
     duration_ms: u64,
     next_munch_ms: u64,
+    sound_step: u8,
     fed_count: u32,
     last_satisfied_at: Option<MonoMs>,
 }
@@ -55,6 +56,7 @@ impl TreatState {
             elapsed_ms: 0,
             duration_ms: 0,
             next_munch_ms: 0,
+            sound_step: 0,
             fed_count: 0,
             last_satisfied_at: None,
         }
@@ -169,7 +171,11 @@ impl World {
         self.treat.active = Some(kind);
         self.treat.elapsed_ms = 0;
         self.treat.duration_ms = duration;
-        self.treat.next_munch_ms = TREAT_MUNCH_INTERVAL_MS;
+        self.treat.next_munch_ms = match kind {
+            TreatKind::Fish => TREAT_MUNCH_INTERVAL_MS,
+            TreatKind::Tube => 950,
+        };
+        self.treat.sound_step = 0;
         self.treat.fed_count = self.treat.fed_count.saturating_add(1);
         self.treat.last_satisfied_at = Some(now);
 
@@ -184,7 +190,11 @@ impl World {
         self.current_rig = None;
 
         let mut effects = Vec::new();
-        if let Some(snd) = self.try_emit_sound(SoundCue::Munch, 0.78, now) {
+        let (init_cue, init_gain) = match kind {
+            TreatKind::Fish => (SoundCue::Munch, 0.78),
+            TreatKind::Tube => (SoundCue::TreatMeow, 0.86),
+        };
+        if let Some(snd) = self.try_emit_sound(init_cue, init_gain, now) {
             effects.push(snd);
         }
         if self.treat_allows_speech() {
@@ -207,6 +217,7 @@ impl World {
             self.treat.elapsed_ms = 0;
             self.treat.duration_ms = 0;
             self.treat.next_munch_ms = 0;
+            self.treat.sound_step = 0;
             if self
                 .stage_prop
                 .current()
@@ -226,11 +237,11 @@ impl World {
             && !self.do_not_disturb
     }
 
-    /// 每拍推进投喂咀嚼/舔舐演出计时、节拍咀嚼音效与自然平滑退场。
+    /// 每拍推进投喂咀嚼/舔舐演出计时、节拍咀嚼/喵嗷音效与自然平滑退场。
     pub(super) fn tick_treat(&mut self, now: MonoMs, dt_ms: u64) -> Vec<Effect> {
-        if self.treat.active.is_none() {
+        let Some(kind) = self.treat.active else {
             return Vec::new();
-        }
+        };
         if self.treat_blocked() {
             self.exit_treat_safely();
             return Vec::new();
@@ -242,16 +253,25 @@ impl World {
             self.treat.elapsed_ms = 0;
             self.treat.duration_ms = 0;
             self.treat.next_munch_ms = 0;
+            self.treat.sound_step = 0;
             self.treat.last_satisfied_at = Some(now);
             return Vec::new();
         }
         let mut effects = Vec::new();
         if self.treat.elapsed_ms >= self.treat.next_munch_ms {
-            self.treat.next_munch_ms = self
-                .treat
-                .next_munch_ms
-                .saturating_add(TREAT_MUNCH_INTERVAL_MS);
-            if let Some(snd) = self.try_emit_sound(SoundCue::Munch, 0.72, now) {
+            self.treat.sound_step = self.treat.sound_step.saturating_add(1);
+            let (step_gap, cue, gain) = match kind {
+                TreatKind::Fish => (TREAT_MUNCH_INTERVAL_MS, SoundCue::Munch, 0.72),
+                TreatKind::Tube => {
+                    if self.treat.sound_step % 2 == 1 {
+                        (950, SoundCue::Munch, 0.74)
+                    } else {
+                        (950, SoundCue::TreatMeow, 0.82)
+                    }
+                }
+            };
+            self.treat.next_munch_ms = self.treat.next_munch_ms.saturating_add(step_gap);
+            if let Some(snd) = self.try_emit_sound(cue, gain, now) {
                 effects.push(snd);
             }
         }

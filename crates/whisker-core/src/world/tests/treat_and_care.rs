@@ -135,7 +135,7 @@ fn feed_treat_fish_and_tube_drive_props_munch_stats_and_smooth_exit() {
     w.handle(Event::Tick { now: MonoMs(t) });
     assert!(w.rig_pose(MonoMs(t)).stage_prop.is_none());
 
-    // 再投喂猫条，验证 PropKind::TreatTube 与 4.2s 时长。
+    // 再投喂猫条，验证 PropKind::TreatTube、4.2s 时长与急切喵嗷/吧唧交替音效。
     let fx_tube = w.handle(Event::FeedTreat(TreatKind::Tube));
     assert!(w.treat_active());
     assert_eq!(w.treat_status().kind, Some(TreatKind::Tube));
@@ -144,7 +144,7 @@ fn feed_treat_fish_and_tube_drive_props_munch_stats_and_smooth_exit() {
     assert!(fx_tube.iter().any(|e| matches!(
         e,
         Effect::PlaySound {
-            cue: SoundCue::Munch,
+            cue: SoundCue::TreatMeow,
             ..
         }
     )));

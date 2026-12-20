@@ -17,24 +17,37 @@ pub(in crate::rig) fn build_tail(
         ),
         BodyMode::Sit => {
             let ant = p.hind_antenna;
-            let rest = (
-                [78.0 + spine_back * 0.6, 136.0],
-                [42.0 + spine_back * 0.6, 144.0 + wag],
-                [148.0 + wag * 3.0, 147.0],
-                [168.0 + wag * 4.0, 138.0],
-            );
-            let groom = (
-                [72.0 + spine_back * 0.6, 138.0],
-                [48.0 + spine_back * 0.6, 144.0 + wag],
-                [26.0 + spine_back * 0.6, 145.5 + wag],
-                [10.0, 140.0 + wag * 2.0],
-            );
-            (
-                lerp2(rest.0, groom.0, ant),
-                lerp2(rest.1, groom.1, ant),
-                lerp2(rest.2, groom.2, ant),
-                lerp2(rest.3, groom.3, ant),
-            )
+            let happy_upright = p.emotion == crate::pose::Emotion::Happy
+                && p.tail_lift >= 15.0
+                && ant < 0.05
+                && p.prop != crate::pose::Prop::PeekBox;
+            if happy_upright {
+                (
+                    [74.0 + spine_back * 0.6, 128.0],
+                    [44.0 + spine_back * 0.6, 114.0],
+                    [36.0 + spine_back * 0.6 - wag * 4.5, 68.0],
+                    [50.0 + spine_back * 0.6 + wag * 7.5, 42.0 + wag.abs() * 3.0],
+                )
+            } else {
+                let rest = (
+                    [78.0 + spine_back * 0.6, 136.0],
+                    [42.0 + spine_back * 0.6, 144.0 + wag],
+                    [148.0 + wag * 3.0, 147.0],
+                    [168.0 + wag * 4.0, 138.0],
+                );
+                let groom = (
+                    [72.0 + spine_back * 0.6, 138.0],
+                    [48.0 + spine_back * 0.6, 144.0 + wag],
+                    [26.0 + spine_back * 0.6, 145.5 + wag],
+                    [10.0, 140.0 + wag * 2.0],
+                );
+                (
+                    lerp2(rest.0, groom.0, ant),
+                    lerp2(rest.1, groom.1, ant),
+                    lerp2(rest.2, groom.2, ant),
+                    lerp2(rest.3, groom.3, ant),
+                )
+            }
         }
         BodyMode::Lie => (
             [50.0 + spine_back * 0.6, 130.0],
@@ -43,6 +56,16 @@ pub(in crate::rig) fn build_tail(
             [130.0, 145.0 + wag * 2.0],
         ),
     };
+    let happy_sit_tail = p.mode == BodyMode::Sit
+        && p.emotion == crate::pose::Emotion::Happy
+        && p.tail_lift >= 15.0
+        && p.hind_antenna < 0.05
+        && p.prop != crate::pose::Prop::PeekBox;
+    let tail_rot = if happy_sit_tail {
+        (p.tail_lift - 18.0) * 0.45
+    } else {
+        p.tail_lift
+    };
     let raw_root = root;
     let mut root = squash_pt(raw_root);
     let tail_dx = root[0] - raw_root[0];
@@ -50,7 +73,7 @@ pub(in crate::rig) fn build_tail(
         rotate_pt(
             [pt[0] + tail_dx, squash_pt(pt)[1]],
             (root[0], root[1]),
-            p.tail_lift,
+            tail_rot,
         )
     };
     let mut c1 = place(c1);

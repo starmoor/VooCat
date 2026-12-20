@@ -1,5 +1,5 @@
 //! 跨平台程序化音频合成器（22050Hz 16-bit 单声道 PCM，零外部依赖）。
-//! 为全部 14 种 `SoundCue` 合成克制、温暖、治愈的桌宠拟猫声与轻柔 Foley，供 Windows / macOS 平台后端共用。
+//! 为全部 15 种 `SoundCue` 合成克制、温暖、治愈的桌宠拟猫声与轻柔 Foley，供 Windows / macOS 平台后端共用。
 //! 子模块导航：轻量滤波器、噪声源与去爆音归一化见 `sound/dsp.rs`；轻柔 Foley 与提示音合成见 `sound/foley.rs`；纯程序化伴随环境音合成见 `sound/ambient.rs`；跨平台伴随环境音循环播放器见 `sound/ambient_player.rs`。
 
 use std::f32::consts::{PI, TAU};
@@ -42,6 +42,7 @@ pub fn synthesize_pcm(cue: SoundCue) -> Vec<i16> {
         SoundCue::EraseTick => synth_erase_tick(),
         SoundCue::Chime => synth_chime(),
         SoundCue::Munch => synth_munch(),
+        SoundCue::TreatMeow => synth_treat_meow(),
     }
 }
 
@@ -277,6 +278,58 @@ fn synth_munch() -> Vec<i16> {
     finalize_pcm(&mut buf, 0.78)
 }
 
+/// 15. 吃猫条急切「喵嗷~喵嗷~」双连撒娇叫声（420ms）：两段紧凑上扬再圆润收口的鼻音共振峰喵嗷 + 轻快颤音。
+fn synth_treat_meow() -> Vec<i16> {
+    let n = ms_to_samples(420);
+    let mut buf = vec![0.0f32; n];
+    let mut rng = Rng::new(0x100F_000F);
+    let mut f1 = BandPass::new(1050.0, 2.1);
+    let mut f2 = BandPass::new(2150.0, 2.5);
+    let mut breath_lp = OnePoleLp::new(1750.0);
+    let mut phase = 0.0f32;
+
+    for (i, out) in buf.iter_mut().enumerate() {
+        let u = i as f32 / n as f32;
+        let syllable = if (0.01..0.46).contains(&u) {
+            Some(((u - 0.01) / 0.45, 0.0f32))
+        } else if (0.53..0.98).contains(&u) {
+            Some(((u - 0.53) / 0.45, 1.0f32))
+        } else {
+            None
+        };
+        let Some((k, second)) = syllable else {
+            *out = 0.0;
+            continue;
+        };
+        // 第二声略高更急切：基频快速上扬到「喵」峰，再带圆润「嗷」尾音微落。
+        let base_lo = lerp(550.0, 595.0, second);
+        let peak = lerp(860.0, 930.0, second);
+        let tail_lo = lerp(635.0, 675.0, second);
+        let pitch = if k < 0.36 {
+            lerp(base_lo, peak, (k / 0.36).powf(0.75))
+        } else {
+            lerp(peak, tail_lo, ((k - 0.36) / 0.64).powf(1.15))
+        };
+        // 急切撒娇的轻快喉颤（~16Hz）
+        let vibrato = 1.0 + 0.022 * (k * TAU * 3.2).sin();
+        phase += TAU * pitch * vibrato / SR;
+
+        let glottal = phase.sin()
+            + 0.42 * (2.0 * phase).sin()
+            + 0.18 * (3.0 * phase).sin()
+            + 0.07 * (4.0 * phase).sin();
+        // 口腔从 "m" 张开到 "ia-ao" 的共振峰滑移
+        let open = (k * PI).sin();
+        f1.tune(lerp(840.0, 1340.0, open) + second * 45.0, 2.1);
+        f2.tune(lerp(1820.0, 2480.0, open) + second * 70.0, 2.5);
+        let formants = f1.process(glottal) * 0.90 + f2.process(glottal) * 0.40;
+        let breath = breath_lp.process(rng.next_bipolar()) * 0.07;
+        let env = soft_env(k, 0.11, 0.28) * lerp(0.94, 1.0, second);
+        *out = (glottal * 0.34 + formants + breath) * env;
+    }
+    finalize_pcm(&mut buf, 0.86)
+}
+
 #[cfg(test)]
 mod tests;
 
@@ -312,6 +365,35 @@ mod munch_tests {
         assert!(
             gap_rms < bite1_rms * 0.35 && gap_rms < bite2_rms * 0.35,
             "两拍咀嚼之间应有清晰短停顿：bite1={bite1_rms} gap={gap_rms} bite2={bite2_rms}"
+        );
+    }
+
+    #[test]
+    fn treat_meow_waveform_has_double_eager_syllables() {
+        let pcm = synthesize_pcm(SoundCue::TreatMeow);
+        assert_eq!(pcm.len(), ms_to_samples(420));
+        assert_eq!(pcm, synthesize_pcm(SoundCue::TreatMeow));
+
+        let rms_slice = |start_ms: u32, end_ms: u32| -> f64 {
+            let s = ms_to_samples(start_ms).min(pcm.len());
+            let e = ms_to_samples(end_ms).min(pcm.len());
+            let sum: f64 = pcm[s..e]
+                .iter()
+                .map(|&v| {
+                    let f = v as f64 / i16::MAX as f64;
+                    f * f
+                })
+                .sum();
+            (sum / (e - s).max(1) as f64).sqrt()
+        };
+        let s1 = rms_slice(30, 170);
+        let gap = rms_slice(196, 220);
+        let s2 = rms_slice(245, 390);
+        assert!(s1 > 0.08, "首声喵嗷能量过低：{s1}");
+        assert!(s2 > 0.08, "次声喵嗷能量过低：{s2}");
+        assert!(
+            gap < 0.01,
+            "两声喵嗷之间应有清晰停顿：s1={s1} gap={gap} s2={s2}"
         );
     }
 }
