@@ -38,7 +38,10 @@ pub(super) enum ContextAction {
     ToggleYarnBall,
     ToggleSunbath,
     ToggleScratch,
+    ToggleBreathingGuide,
     ToggleNest,
+    ToggleDeskPlant,
+    WaterDeskPlant,
     ResetProps,
     TriggerPawprints,
     CycleWeather,
@@ -73,7 +76,11 @@ pub(super) struct CompanionMenuState {
     pub(super) yarn_active: bool,
     pub(super) sunbath_active: bool,
     pub(super) scratch_active: bool,
+    pub(super) breathing_active: bool,
     pub(super) nest_placed: bool,
+    pub(super) plant_active: bool,
+    pub(super) plant_stage: whisker_core::world::PlantStage,
+    pub(super) plant_waterings: u16,
     pub(super) weather: WeatherKind,
     pub(super) quick_timer_remaining_mins: Option<u16>,
     pub(super) today_mood: Option<crate::usage_summary::DailyMood>,
@@ -87,6 +94,7 @@ impl CompanionMenuState {
 
     pub(super) fn from_world_at(world: &whisker_core::world::World, now: MonoMs) -> Self {
         let env = world.env_act_status();
+        let plant = world.plant_snapshot();
         let qt = world.quick_timer_status(now);
         let quick_timer_remaining_mins = qt.active.then(|| {
             qt.remaining_ms
@@ -100,7 +108,11 @@ impl CompanionMenuState {
             yarn_active: world.yarn_visual_state().is_some(),
             sunbath_active: env.sunbath_active,
             scratch_active: env.scratch_active,
+            breathing_active: world.breathing_active(),
             nest_placed: world.nest_status().placed,
+            plant_active: plant.active,
+            plant_stage: plant.stage,
+            plant_waterings: plant.waterings,
             weather: world.weather_kind(),
             quick_timer_remaining_mins,
             today_mood: None,
@@ -241,7 +253,10 @@ impl App {
             | ContextAction::ToggleYarnBall
             | ContextAction::ToggleSunbath
             | ContextAction::ToggleScratch
+            | ContextAction::ToggleBreathingGuide
             | ContextAction::ToggleNest
+            | ContextAction::ToggleDeskPlant
+            | ContextAction::WaterDeskPlant
             | ContextAction::ResetProps
             | ContextAction::TriggerPawprints
             | ContextAction::CycleWeather

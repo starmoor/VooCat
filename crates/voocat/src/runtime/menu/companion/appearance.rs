@@ -1,4 +1,4 @@
-//! 右键陪伴菜单中的桌面道具、外观皮肤、微天气、伴随白噪音与布局复位交互。
+//! 右键陪伴菜单中的呼吸引导、桌面道具、外观皮肤、微天气、伴随白噪音与布局复位交互。
 
 use std::io;
 
@@ -7,6 +7,7 @@ use whisker_core::{
     gaze::CoverPhase,
     pomodoro::PomodoroPhase,
     time::MonoMs,
+    world::PlantStage,
 };
 
 use crate::settings::AppSettings;
@@ -35,18 +36,50 @@ pub(in crate::runtime) const fn next_weather(cur: WeatherKind) -> WeatherKind {
     }
 }
 
-/// 追加桌面道具（小猫窝、布局复位、踩踩屏幕）、微天气、小配饰、气泡皮肤、月光柔化与伴随白噪音菜单项。
+/// 将桌面小花盆成长阶段映射为右键菜单中文标签。
+pub(in crate::runtime) const fn plant_stage_label(stage: PlantStage) -> &'static str {
+    match stage {
+        PlantStage::Seedling => "小幼苗",
+        PlantStage::Sprout => "嫩绿小芽",
+        PlantStage::Leafy => "葱郁猫草",
+        PlantStage::Budding => "含苞花蕾",
+        PlantStage::Blooming => "绽放小花",
+    }
+}
+
+/// 追加呼吸引导、桌面道具（小猫窝、小花盆、布局复位、踩踩屏幕）、微天气、小配饰、气泡皮肤、月光柔化与伴随白噪音菜单项。
 pub(super) fn append_appearance_and_prop_items(
     items: &mut Vec<(String, Option<ContextAction>)>,
     settings: &AppSettings,
     state: CompanionMenuState,
 ) {
+    let breathing_label = if state.breathing_active {
+        "停止呼吸引导"
+    } else {
+        "专注呼吸放松"
+    };
+    items.push((
+        breathing_label.to_string(),
+        Some(ContextAction::ToggleBreathingGuide),
+    ));
     let nest_label = if state.nest_placed {
         "收回小猫窝"
     } else {
         "放置小猫窝"
     };
     items.push((nest_label.to_string(), Some(ContextAction::ToggleNest)));
+    let plant_label = if state.plant_active {
+        format!("收起小花盆（{}）", plant_stage_label(state.plant_stage))
+    } else {
+        "摆出小花盆".to_string()
+    };
+    items.push((plant_label, Some(ContextAction::ToggleDeskPlant)));
+    let water_label = if state.plant_waterings > 0 {
+        format!("给小花盆浇水（{}次）", state.plant_waterings)
+    } else {
+        "给小花盆浇水".to_string()
+    };
+    items.push((water_label, Some(ContextAction::WaterDeskPlant)));
     items.push((
         "复位猫窝/水碗位置".to_string(),
         Some(ContextAction::ResetProps),
@@ -95,13 +128,60 @@ pub(super) fn append_appearance_and_prop_items(
 }
 
 impl App {
-    /// 执行桌面道具、布局复位、微天气、配饰、气泡皮肤、月光柔化与伴随白噪音动作；未命中则返回 `Ok(false)`。
+    /// 执行呼吸引导、桌面道具、布局复位、微天气、配饰、气泡皮肤、月光柔化与伴随白噪音动作；未命中则返回 `Ok(false)`。
     pub(super) fn handle_appearance_or_prop_action(
         &mut self,
         action: ContextAction,
         now: MonoMs,
     ) -> io::Result<bool> {
         match action {
+            ContextAction::ToggleBreathingGuide => {
+                let was_active = self.world.breathing_active();
+                self.world.note_mono(now);
+                self.feed(vec![Event::ToggleBreathingGuide { enable: None }])?;
+                let now_active = self.world.breathing_active();
+                if !self.world.perception().has_fullscreen()
+                    && !self.world.is_onboarding()
+                    && !self.world.is_departing()
+                    && !self.world.perception().password_focus
+                    && self.world.cover_phase() == CoverPhase::Off
+                {
+                    let msg = if now_active {
+                        "跟着一起吸气、停住、慢慢呼气～"
+                    } else if was_active {
+                        "呼吸引导已停止，放松一下吧"
+                    } else {
+                        "当前状态暂时不能开始呼吸引导"
+                    };
+                    self.say_menu_note(msg.to_string(), now, 3200);
+                }
+            }
+            ContextAction::ToggleDeskPlant => {
+                let was_active = self.world.plant_active();
+                self.world.note_mono(now);
+                self.feed(vec![Event::TogglePlant { enable: None }])?;
+                let now_active = self.world.plant_active();
+                if !self.world.perception().has_fullscreen()
+                    && !self.world.is_onboarding()
+                    && !self.world.is_departing()
+                    && !self.world.perception().password_focus
+                    && self.world.cover_phase() == CoverPhase::Off
+                {
+                    let msg = if now_active {
+                        let stage = plant_stage_label(self.world.plant_snapshot().stage);
+                        format!("小花盆摆好啦（{stage}）")
+                    } else if was_active {
+                        "先把小花盆收起来啦".to_string()
+                    } else {
+                        "当前状态暂时不能摆出小花盆".to_string()
+                    };
+                    self.say_menu_note(msg, now, 2800);
+                }
+            }
+            ContextAction::WaterDeskPlant => {
+                self.world.note_mono(now);
+                self.feed(vec![Event::WaterPlant])?;
+            }
             ContextAction::ToggleNest => {
                 let placed = self.world.nest_status().placed;
                 self.world.note_mono(now);
