@@ -1,4 +1,4 @@
-//! 设置面板右栏「Token 用量」卡片：按今日/累计及分项展示 `in / out / cache_read / cache_write`。
+//! 设置面板 Page 3 Card 2「Token 用量」卡片：按今日/累计及分项展示 `in / out / cache_read / cache_write`。
 
 use whisker_platform::settings::{format_token_usage_text, token_usage_loader};
 use whisker_render::ui::controls::ButtonKind;
@@ -19,29 +19,29 @@ fn load_formatted_text() -> String {
     format_token_usage_text(&view)
 }
 
-/// 构建右栏 Card 2 内「Token 用量」子区并加载首帧统计文本。
+/// 构建 Page 3 Card 2「Token 用量」卡片并加载首帧统计文本。
 pub(in crate::settings_dialog) unsafe fn populate_token_usage_card(b: &Builder) {
     let text = load_formatted_text();
     unsafe {
-        b.label(ID_SEC_TOKEN, "Token 用量", br(580, 424, 100, 18), true);
+        b.label(ID_SEC_TOKEN, "Token 用量", br(212, 458, 88, 18), true);
         b.label_with(
             ID_TOKEN_NOTE,
             "in/out 与 cache 分项",
-            br(660, 425, 184, 16),
+            br(304, 459, 200, 16),
             b.fonts.caption,
             SS_NOPREFIX_VAL,
         );
         let _ = b.button(
             ID_TOKEN_REFRESH,
             "刷新",
-            br(850, 421, 62, 24),
+            br(680, 454, 64, 26),
             ButtonKind::Secondary,
             SurfaceRole::Card,
         );
         b.label_with(
             ID_TOKEN_TEXT,
             &text,
-            br(580, 450, 332, 96),
+            br(212, 486, 532, 80),
             b.fonts.caption,
             SS_NOPREFIX_VAL,
         );

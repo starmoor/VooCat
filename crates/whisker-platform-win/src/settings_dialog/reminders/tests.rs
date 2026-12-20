@@ -135,18 +135,19 @@ fn mode_switch_ignores_stale_fields_and_recovers_after_clear_refill() {
     let now_ms = 10 * 3600 * 1000;
 
     // 1. 连续切换 周期 -> 每天定点 -> 单次定点 -> 周期 时，各模式可见控件与时间框宽度互不串扰。
-    assert!(visible_input_frame(ID_REM_EVERY, REM_MODE_INTERVAL));
-    assert!(visible_input_frame(ID_REM_WINDOW, REM_MODE_INTERVAL));
-    assert!(!visible_input_frame(ID_REM_AT, REM_MODE_INTERVAL));
-    assert!(!visible_input_frame(ID_REM_DAYS, REM_MODE_INTERVAL));
+    assert!(visible_input_frame(ID_REM_EVERY, 0, 0, REM_MODE_INTERVAL));
+    assert!(visible_input_frame(ID_REM_WINDOW, 0, 0, REM_MODE_INTERVAL));
+    assert!(!visible_input_frame(ID_REM_AT, 0, 0, REM_MODE_INTERVAL));
+    assert!(!visible_input_frame(ID_REM_DAYS, 0, 0, REM_MODE_INTERVAL));
+    assert!(!visible_input_frame(ID_REM_EVERY, 0, 1, REM_MODE_INTERVAL));
 
-    assert!(visible_input_frame(ID_REM_AT, REM_MODE_DAILY));
-    assert!(visible_input_frame(ID_REM_DAYS, REM_MODE_DAILY));
-    assert!(!visible_input_frame(ID_REM_EVERY, REM_MODE_DAILY));
+    assert!(visible_input_frame(ID_REM_AT, 0, 0, REM_MODE_DAILY));
+    assert!(visible_input_frame(ID_REM_DAYS, 0, 0, REM_MODE_DAILY));
+    assert!(!visible_input_frame(ID_REM_EVERY, 0, 0, REM_MODE_DAILY));
     assert!(rem_at_frame(REM_MODE_DAILY).w < rem_at_frame(REM_MODE_ONCE).w);
 
-    assert!(visible_input_frame(ID_REM_AT, REM_MODE_ONCE));
-    assert!(!visible_input_frame(ID_REM_DAYS, REM_MODE_ONCE));
+    assert!(visible_input_frame(ID_REM_AT, 0, 0, REM_MODE_ONCE));
+    assert!(!visible_input_frame(ID_REM_DAYS, 0, 0, REM_MODE_ONCE));
 
     // 2. 切模式时残留的跨模式字段不会污染结果；先非法失败再清空重填可正常通过。
     assert!(

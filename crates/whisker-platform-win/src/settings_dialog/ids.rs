@@ -11,6 +11,9 @@ pub(super) const WIN_STYLE: WINDOW_STYLE =
 pub(super) const WIN_EX_STYLE: WINDOW_EX_STYLE = WINDOW_EX_STYLE(WS_EX_TOPMOST.0);
 
 pub(super) const BM_GETCHECK_MSG: u32 = 0x00F0;
+pub(super) const CB_ADDSTRING_MSG: u32 = 0x0143;
+pub(super) const CB_GETCURSEL_MSG: u32 = 0x0147;
+pub(super) const CB_SETCURSEL_MSG: u32 = 0x014E;
 pub(super) const LB_ADDSTRING_MSG: u32 = 0x0180;
 pub(super) const LB_INSERTSTRING_MSG: u32 = 0x0181;
 pub(super) const LB_DELETESTRING_MSG: u32 = 0x0182;
@@ -72,10 +75,8 @@ pub(super) const ID_INST_RENAME: i32 = 405;
 pub(super) const ID_SAVE: i32 = 1;
 pub(super) const ID_CANCEL: i32 = 2;
 
-/// 顶层 3 大分组标题（位于卡片外窗口底板）。
-pub(super) const ID_SEC_COMPANION: i32 = 500;
-pub(super) const ID_SEC_APPEARANCE: i32 = 501;
-pub(super) const ID_SEC_LLM: i32 = 502;
+/// 右侧内容区顶部当前分页大标题（位于卡片外窗口底板）。
+pub(super) const ID_PAGE_TITLE: i32 = 500;
 /// 卡片内子标题（位于卡片表面）。
 pub(super) const ID_SEC_REM: i32 = 503;
 pub(super) const ID_SEC_INST: i32 = 504;

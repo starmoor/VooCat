@@ -16,6 +16,8 @@ use crate::{
     ui::{SurfaceRole, invalidate_logical, move_child, segmented, set_cue_banner},
 };
 
+use super::controls::PAGE_COMPANION;
+
 use super::controls::{
     Builder, R_REM_AT, R_REM_DAYS, R_REM_DEL, R_REM_EVERY, R_REM_HINT, R_REM_LIST, R_REM_PRUNE,
     R_REM_TEXT, R_REM_TOGGLE, R_REM_WINDOW, SS_ENDELLIPSIS_VAL, SS_NOPREFIX_VAL, br, rem_at_frame,
@@ -63,11 +65,11 @@ pub(super) unsafe fn clear_rem_hint(hwnd: HWND) {
     unsafe { set_rem_hint(hwnd, "", false) };
 }
 
-/// 创建「定时提醒」子区内的列表、模式切换分段控件与输入控件（位于 Card 0 内部）。
+/// 创建「定时提醒」卡片内的列表、模式切换分段控件与输入控件（Page 0 Card 1）。
 pub(super) unsafe fn populate_reminders_card(b: &Builder, view: &SettingsView) {
     let seg_fonts = (b.fonts.body, b.fonts.semibold);
     unsafe {
-        b.label(ID_SEC_REM, "定时提醒", br(28, 114, 80, 18), true);
+        b.label(ID_SEC_REM, "定时提醒", br(212, 222, 88, 18), true);
         let _ = b.button(
             ID_REM_PRUNE,
             "清理已完成",
@@ -87,17 +89,17 @@ pub(super) unsafe fn populate_reminders_card(b: &Builder, view: &SettingsView) {
             );
         }
         let _ = b.button(
-            ID_REM_DEL,
-            "删除",
-            R_REM_DEL,
-            ButtonKind::Destructive,
-            SurfaceRole::Card,
-        );
-        let _ = b.button(
             ID_REM_TOGGLE,
             "停用/启用",
             R_REM_TOGGLE,
             ButtonKind::Secondary,
+            SurfaceRole::Card,
+        );
+        let _ = b.button(
+            ID_REM_DEL,
+            "删除",
+            R_REM_DEL,
+            ButtonKind::Destructive,
             SurfaceRole::Card,
         );
         let _ = segmented::create_segmented(
@@ -106,13 +108,13 @@ pub(super) unsafe fn populate_reminders_card(b: &Builder, view: &SettingsView) {
             seg_fonts,
             b.dpi,
             &segmented::SegmentedSpec {
-                labels: &["周期", "每天定点", "单次定点"],
+                labels: &["周期", "每天", "单次"],
                 selected: 0,
                 bg: SurfaceRole::Card,
-                x: 28,
-                y: 194,
-                w: 224,
-                h: 24,
+                x: 212,
+                y: 316,
+                w: 216,
+                h: 26,
                 id: ID_REM_MODE,
             },
         );
@@ -130,9 +132,9 @@ pub(super) unsafe fn populate_reminders_card(b: &Builder, view: &SettingsView) {
             ES_AUTOHSCROLL as u32,
             "提醒内容，如：喝口水",
         );
-        b.label(ID_UNIT_EVERY, "每", br(234, 226, 16, 18), false);
+        b.label(ID_UNIT_EVERY, "每", br(434, 356, 16, 18), false);
         b.edit(ID_REM_EVERY, "45", R_REM_EVERY, ES_NUMBER as u32, "");
-        b.label(ID_UNIT_MIN, "分", br(300, 226, 16, 18), false);
+        b.label(ID_UNIT_MIN, "分", br(504, 356, 16, 18), false);
         b.edit(
             ID_REM_WINDOW,
             "",
@@ -157,35 +159,35 @@ pub(super) unsafe fn populate_reminders_card(b: &Builder, view: &SettingsView) {
         let _ = b.button(
             ID_REM_ADD,
             "添加",
-            br(448, 222, 92, 26),
+            br(648, 352, 96, 26),
             ButtonKind::Secondary,
             SurfaceRole::Card,
         );
     }
 }
 
-/// 根据「周期 / 每天定点 / 单次定点」分段控件选中态切换可见输入控件与占位提示。
+/// 根据「周期 / 每天 / 单次」分段控件选中态切换可见输入控件与占位提示。
 pub(super) unsafe fn sync_mode_ui(hwnd: HWND) {
     let mode = unsafe { GetDlgItem(Some(hwnd), ID_REM_MODE) }
         .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
         .unwrap_or(REM_MODE_INTERVAL);
-    let dpi = with_active(|s| {
+    let (dpi, on_page) = with_active(|s| {
         s.rem_mode = mode;
-        s.dpi
+        (s.dpi, s.active_page == PAGE_COMPANION)
     })
-    .unwrap_or(96);
+    .unwrap_or((96, true));
 
-    let show_interval = if mode == REM_MODE_INTERVAL {
+    let show_interval = if on_page && mode == REM_MODE_INTERVAL {
         SW_SHOW
     } else {
         SW_HIDE
     };
-    let show_at = if mode == REM_MODE_INTERVAL {
-        SW_HIDE
-    } else {
+    let show_at = if on_page && mode != REM_MODE_INTERVAL {
         SW_SHOW
+    } else {
+        SW_HIDE
     };
-    let show_days = if mode == REM_MODE_DAILY {
+    let show_days = if on_page && mode == REM_MODE_DAILY {
         SW_SHOW
     } else {
         SW_HIDE
@@ -217,7 +219,7 @@ pub(super) unsafe fn sync_mode_ui(hwnd: HWND) {
     }
     unsafe {
         clear_rem_hint(hwnd);
-        invalidate_logical(hwnd, dpi, 228, 218, 218, 36);
+        invalidate_logical(hwnd, dpi, 428, 348, 220, 36);
     }
 }
 
