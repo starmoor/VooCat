@@ -1,5 +1,5 @@
 //! 运行时托盘退出、设置弹窗应用补丁、改猫名删实例与开箱铭牌聚焦测试。
-//! 子模块导航：改猫名删实例与拉取回调 `instance_and_fetcher`；激光/躲猫猫菜单与长期记忆卡 `companion_menu`；小猫窝、踩踩屏幕菜单与伴随白噪音运行期同步 `nest_and_ambient`；小配饰切换、步数展示与喝水歇眼闹钟 `r105_companion`；喝水打卡、气泡皮肤与月光柔化开关 `r107_drink_todo`；复位猫窝/水碗位置菜单 `r108_reset_props`；每日心情打卡与周报心情微栏 `r109_daily_mood`。
+//! 子模块导航：改猫名删实例与拉取回调 `instance_and_fetcher`；激光/躲猫猫菜单与长期记忆卡 `companion_menu`；小猫窝、踩踩屏幕菜单与伴随白噪音运行期同步 `nest_and_ambient`；小配饰切换、步数展示与喝水歇眼闹钟 `r105_companion`；喝水打卡、气泡皮肤与月光柔化开关 `r107_drink_todo`；复位猫窝/水碗位置菜单 `r108_reset_props`；每日心情打卡与周报心情微栏 `r109_daily_mood`；呼吸引导与小花盆菜单 `r110_breathing_plant`。
 
 use whisker_platform::{headless::HeadlessPlatform, surface::UiEvent};
 
@@ -12,6 +12,7 @@ mod r105_companion;
 mod r107_drink_todo;
 mod r108_reset_props;
 mod r109_daily_mood;
+mod r110_breathing_plant;
 
 /// 串行化访问全局设置面板会话状态（`SESSION_EXTRAS` / `MODEL_FETCHER`）的测试。
 pub(super) static SETTINGS_SESSION_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -275,7 +276,10 @@ fn hides_care_actions_and_reflects_checkmarks() {
         ("丢毛线球", menu::ContextAction::ToggleYarnBall),
         ("晒太阳打盹", menu::ContextAction::ToggleSunbath),
         ("猫抓板解压", menu::ContextAction::ToggleScratch),
+        ("专注呼吸放松", menu::ContextAction::ToggleBreathingGuide),
         ("放置小猫窝", menu::ContextAction::ToggleNest),
+        ("摆出小花盆", menu::ContextAction::ToggleDeskPlant),
+        ("给小花盆浇水", menu::ContextAction::WaterDeskPlant),
         ("复位猫窝/水碗位置", menu::ContextAction::ResetProps),
         ("踩踩屏幕", menu::ContextAction::TriggerPawprints),
         ("桌面微天气：晴", menu::ContextAction::CycleWeather),
@@ -319,7 +323,11 @@ fn hides_care_actions_and_reflects_checkmarks() {
             yarn_active: true,
             sunbath_active: true,
             scratch_active: true,
+            breathing_active: true,
             nest_placed: true,
+            plant_active: true,
+            plant_stage: whisker_core::world::PlantStage::Leafy,
+            plant_waterings: 3,
             weather: WeatherKind::Rain,
             quick_timer_remaining_mins: Some(12),
             today_mood: Some(crate::usage_summary::DailyMood::Calm),
@@ -336,7 +344,13 @@ fn hides_care_actions_and_reflects_checkmarks() {
         ("[x] 丢毛线球", menu::ContextAction::ToggleYarnBall),
         ("[x] 晒太阳打盹", menu::ContextAction::ToggleSunbath),
         ("[x] 猫抓板解压", menu::ContextAction::ToggleScratch),
+        ("停止呼吸引导", menu::ContextAction::ToggleBreathingGuide),
         ("收回小猫窝", menu::ContextAction::ToggleNest),
+        (
+            "收起小花盆（葱郁猫草）",
+            menu::ContextAction::ToggleDeskPlant,
+        ),
+        ("给小花盆浇水（3次）", menu::ContextAction::WaterDeskPlant),
         ("桌面微天气：细雨", menu::ContextAction::CycleWeather),
         ("小配饰：酒红领结", menu::ContextAction::CycleAccessory),
         ("气泡皮肤：暖杏便签", menu::ContextAction::CycleBubbleSkin),
