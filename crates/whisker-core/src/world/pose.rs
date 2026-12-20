@@ -23,6 +23,7 @@ impl World {
             || self.env_act.scratch_active()
             || self.pawprints.is_active()
             || self.nest.is_animating()
+            || self.breathing_active()
             || self.platform_sway.abs() >= super::support::PLATFORM_SWAY_EPS
         {
             ANIM_FRAME_MS
@@ -158,6 +159,7 @@ impl World {
             self.apply_petting_pose(&mut pose);
             self.apply_sunbath_pose(&mut pose);
             self.apply_nest_pose(&mut pose);
+            self.apply_breathing_pose(&mut pose);
         }
         pose
     }

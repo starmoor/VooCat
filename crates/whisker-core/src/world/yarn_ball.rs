@@ -219,6 +219,7 @@ impl World {
         self.exit_env_act_safely();
         self.leave_nest_gracefully();
         self.exit_peer_skit_safely();
+        self.exit_breathing_safely();
         let (min_x, max_x, ground_y) = self.yarn_bounds_logical();
         let scale = safe_scale(self.scale);
         let cat_cx = (self.pos.x.saturating_add(self.size.x / 2)) as f32 / scale;
