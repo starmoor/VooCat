@@ -4,6 +4,7 @@ use whisker_core::{
     event::WeatherKind,
     gaze::CoverPhase,
     geom::safe_scale,
+    pomodoro::{PomodoroPhase, PomodoroStatus},
     pose::{CAT_TOP, SCENE_SIZE},
     rig::RigPose,
     stage_prop::{PropKind, PropPhase},
@@ -143,17 +144,21 @@ pub(super) fn extended_activity_overlay_from_world(
     let pawprints = pawprints_overlay_from_world(world, now);
     let cozy_nest = cozy_nest_overlay_from_world(world, now, scale);
     let water_bowl = water_bowl_overlay_from_world(world);
+    let focus_ring = focus_ring_overlay_from_world(world, now);
     (sunbath.is_some()
         || scratch.is_some()
         || pawprints.is_some()
         || cozy_nest.is_some()
-        || water_bowl.is_some())
+        || water_bowl.is_some()
+        || focus_ring.is_some())
     .then_some(scene::ExtendedActivityOverlay {
         sunbath,
         scratch,
         pawprints,
         cozy_nest,
         water_bowl,
+        breathing_aura: None,
+        focus_ring,
     })
 }
 
@@ -292,6 +297,28 @@ fn water_bowl_overlay_from_snapshot(snap: WaterBowlSnapshot) -> Option<scene::Wa
     let offset = (dx.clamp(-52.0, 52.0), dy.clamp(-24.0, 14.0));
     let ripple = snap.ripple_phase.rem_euclid(1.0);
     Some(scene::WaterBowlOverlay::new(phase, offset, ripple))
+}
+
+/// 消费 `World::pomodoro_status(now)`，将运行中的番茄钟进度映射为右上安全角标。
+fn focus_ring_overlay_from_world(world: &World, now: MonoMs) -> Option<scene::FocusRingOverlay> {
+    if world.do_not_disturb() || world.cover_phase() != CoverPhase::Off {
+        return None;
+    }
+    focus_ring_overlay_from_status(world.pomodoro_status(now))
+}
+
+fn focus_ring_overlay_from_status(status: PomodoroStatus) -> Option<scene::FocusRingOverlay> {
+    let (mode, total_ms) = match status.phase {
+        PomodoroPhase::Idle => return None,
+        PomodoroPhase::Focus => (scene::FocusRingMode::Focus, status.config.focus_ms()),
+        PomodoroPhase::Break => (scene::FocusRingMode::Break, status.config.break_ms()),
+    };
+    if total_ms == 0 {
+        return None;
+    }
+    let elapsed_ms = total_ms.saturating_sub(status.remaining_ms);
+    let progress = (elapsed_ms as f32 / total_ms as f32).clamp(0.0, 1.0);
+    Some(scene::FocusRingOverlay::new(mode, progress))
 }
 
 /// 将 `World::laser_visual_state()` 的屏幕逻辑坐标换算为 `192×288` 整窗逻辑画布叠加参数。

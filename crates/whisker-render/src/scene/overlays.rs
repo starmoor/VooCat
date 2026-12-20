@@ -1,6 +1,9 @@
 //! 整窗合成叠加层参数定义：序列帧、激光、氛围、毛线球、微天气、肉垫爪印、暖绒猫窝、小水碗与外观风格。
 
-use super::water_bowl::WaterBowlOverlay;
+use super::{
+    breathing_aura::BreathingAuraOverlay, focus_ring::FocusRingOverlay,
+    water_bowl::WaterBowlOverlay,
+};
 use crate::{bubble::BubbleSkin, cat, stage_prop};
 
 /// 运行时序列帧形象包叠加参数（命中行为键时替代矢量猫体绘制，未命中时回落矢量骨架）。
@@ -63,6 +66,8 @@ pub struct ExtendedActivityOverlay {
     pub pawprints: Option<PawprintsOverlay>,
     pub cozy_nest: Option<CozyNestOverlay>,
     pub water_bowl: Option<WaterBowlOverlay>,
+    pub breathing_aura: Option<BreathingAuraOverlay>,
+    pub focus_ring: Option<FocusRingOverlay>,
 }
 
 impl From<ActivityOverlay> for ExtendedActivityOverlay {
@@ -73,6 +78,8 @@ impl From<ActivityOverlay> for ExtendedActivityOverlay {
             pawprints: None,
             cozy_nest: None,
             water_bowl: None,
+            breathing_aura: None,
+            focus_ring: None,
         }
     }
 }
