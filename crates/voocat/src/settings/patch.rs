@@ -92,6 +92,7 @@ pub(super) fn apply_patch_with_env(
             moonlight_tint: patch.moonlight_tint,
             weather_mode: patch.weather_mode,
             weather_manual: patch.weather_manual,
+            weather_city: whisker_platform::settings::normalize_weather_city(&patch.weather_city),
             show_debug_menu: patch.show_debug_menu,
         },
         ..Default::default()

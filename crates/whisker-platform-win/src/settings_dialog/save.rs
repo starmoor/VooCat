@@ -12,8 +12,8 @@ use super::{
     ID_ACCESSORY, ID_AMBIENT_FOLLOW_POMO, ID_AMBIENT_SOUND, ID_AMBIENT_VOL, ID_AUTOSTART,
     ID_BUBBLE_SKIN, ID_DND, ID_LLM_BASE_URL, ID_LLM_ENABLED, ID_LLM_KEY, ID_LLM_MODEL,
     ID_LLM_PROVIDER, ID_MOONLIGHT_TINT, ID_MUTED, ID_POMO_BREAK, ID_POMO_FOCUS, ID_SHADOW_STYLE,
-    ID_SHOW_DEBUG_MENU, ID_VOLUME, ID_WANDER, ID_WEATHER_MANUAL, ID_WEATHER_MODE, ReminderSlot,
-    is_checked, read_text, with_active,
+    ID_SHOW_DEBUG_MENU, ID_VOLUME, ID_WANDER, ID_WEATHER_CITY, ID_WEATHER_MANUAL, ID_WEATHER_MODE,
+    ReminderSlot, is_checked, read_text, with_active,
 };
 
 const DEFAULT_POMODORO_FOCUS_MINS: u16 = 25;
@@ -94,6 +94,9 @@ pub(super) unsafe fn handle_save(hwnd: HWND) {
         .get(weather_manual_idx)
         .copied()
         .unwrap_or(WeatherKind::Clear);
+    let weather_city = whisker_platform::settings::normalize_weather_city(&unsafe {
+        read_text(hwnd, ID_WEATHER_CITY)
+    });
     let ambient_idx = unsafe { GetDlgItem(Some(hwnd), ID_AMBIENT_SOUND) }
         .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
         .unwrap_or(0);
@@ -150,6 +153,7 @@ pub(super) unsafe fn handle_save(hwnd: HWND) {
             moonlight_tint,
             weather_mode,
             weather_manual,
+            weather_city,
             ambient_sound,
             ambient_volume,
             ambient_follow_pomodoro,

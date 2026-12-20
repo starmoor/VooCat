@@ -87,6 +87,12 @@ impl App {
             return;
         }
         self.last_debug_push = now;
+        let snap = self.build_debug_snapshot(now);
+        self.platform.update_debug_window(&snap);
+    }
+
+    /// 组装调试面板实时快照（含互动意愿与微天气同步状态）。
+    pub(in crate::runtime) fn build_debug_snapshot(&mut self, now: MonoMs) -> DebugSnapshot {
         let needs = self.world.needs();
         let p = self.world.personality();
         let overrides = self.world.debug_overrides();
@@ -140,7 +146,9 @@ impl App {
                 b.memory.notes.as_slice()
             });
         let memory_summary = format_memory_summary(memory_notes);
-        let snap = DebugSnapshot {
+        let engagement = self.world.engagement_snapshot();
+        let weather_sync_summary = self.weather_sync_summary();
+        DebugSnapshot {
             id: self.id.clone(),
             behavior: self.world.behavior().label().to_string(),
             mode: mode.to_string(),
@@ -226,9 +234,18 @@ impl App {
                 .map(|m| m.private_bytes as f32 / (1024.0 * 1024.0)),
             pomodoro_summary,
             memory_summary,
+            engagement_willingness: engagement.engagement_willingness,
+            playfulness: engagement.playfulness,
+            mood_score: engagement.mood_score,
+            lively_norm: engagement.lively_norm,
+            curious_norm: engagement.curious_norm,
+            affectionate_norm: engagement.affectionate_norm,
+            hand_play_reaction: engagement.hand_play_reaction.as_str().to_string(),
+            hand_play_active: engagement.hand_play_active,
+            stationary_lock: engagement.stationary_lock,
+            weather_sync_summary,
             log: (self.debug_log_seq, self.debug_log_text.clone()),
             feedback: self.debug_feedback.clone(),
-        };
-        self.platform.update_debug_window(&snap);
+        }
     }
 }

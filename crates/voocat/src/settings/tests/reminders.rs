@@ -79,6 +79,7 @@ fn apply_patch_toggles_prunes_done_and_persists_weekdays() {
         moonlight_tint: false,
         weather_mode: WeatherModeSetting::Off,
         weather_manual: whisker_core::event::WeatherKind::Clear,
+        weather_city: String::new(),
         ambient_sound: "off".into(),
         ambient_volume: 60,
         ambient_follow_pomodoro: false,

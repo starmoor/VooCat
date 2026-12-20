@@ -7,7 +7,7 @@ use super::{
     BoxRect, FontHandles, R_AMBIENT_VOL, R_BASE_URL, R_CAT_NAME, R_DATA_DIR, R_INST_LIST, R_KEY,
     R_MOD_LIST, R_MODEL, R_MODEL_PICK, R_POMO_BREAK, R_POMO_FOCUS, R_REM_AT, R_REM_DAYS, R_REM_DEL,
     R_REM_EVERY, R_REM_HINT, R_REM_LIST, R_REM_PRUNE, R_REM_TEXT, R_REM_TOGGLE, R_REM_WINDOW,
-    R_VOLUME, br, rem_at_frame,
+    R_VOLUME, R_WEATHER_CITY, br, rem_at_frame,
 };
 
 #[derive(Clone, Copy)]
@@ -68,7 +68,9 @@ const LAYOUT_TABLE: &[(i32, BoxRect, FontSlot)] = &[
     (ID_LBL_WEATHER_MODE, br(284, 518, 56, 18), FontSlot::Body),
     (ID_WEATHER_MODE, br(344, 514, 196, 26), FontSlot::Segmented),
     (ID_LBL_WEATHER_MANUAL, br(28, 560, 56, 18), FontSlot::Body),
-    (ID_WEATHER_MANUAL, br(88, 556, 452, 26), FontSlot::Segmented),
+    (ID_WEATHER_MANUAL, br(88, 556, 230, 26), FontSlot::Segmented),
+    (ID_LBL_WEATHER_CITY, br(326, 560, 32, 18), FontSlot::Body),
+    (ID_WEATHER_CITY, R_WEATHER_CITY.edit_inner(), FontSlot::Body),
     (ID_LBL_VOLUME, br(28, 602, 56, 18), FontSlot::Body),
     (ID_VOLUME, R_VOLUME.edit_inner(), FontSlot::Body),
     (ID_MUTED, br(144, 598, 72, 26), FontSlot::Body),

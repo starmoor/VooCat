@@ -240,6 +240,9 @@ pub struct AppSettings {
     /// 手动微天气类型：clear | sunbeam | rain | snow | leaves（默认 clear）。
     #[serde(default, with = "weather_kind_serde")]
     pub weather_manual: WeatherKind,
+    /// 实时天气同步城市名（默认空字符串，trim 并限长 <= 80 字符）。
+    #[serde(default)]
+    pub weather_city: String,
     /// 是否在右键主菜单展示「调试面板…」入口（默认 false，仅开发者主动开启）。
     #[serde(default)]
     pub show_debug_menu: bool,
@@ -269,6 +272,7 @@ impl Default for AppSettings {
             moonlight_tint: DEFAULT_MOONLIGHT_TINT,
             weather_mode: WeatherModeSetting::Off,
             weather_manual: WeatherKind::Clear,
+            weather_city: String::new(),
             show_debug_menu: false,
         }
     }
@@ -341,6 +345,8 @@ fn normalize_settings(
     }
     settings.bubble_skin =
         appearance::normalize_bubble_skin_or_err(&settings.bubble_skin, err_kind, prefix)?;
+    settings.weather_city =
+        whisker_platform::settings::normalize_weather_city(&settings.weather_city);
     Ok(())
 }
 

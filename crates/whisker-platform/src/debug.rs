@@ -175,6 +175,18 @@ pub struct DebugSnapshot {
     pub private_mb: Option<f32>,
     pub pomodoro_summary: String,
     pub memory_summary: String,
+    /// 实时互动画像遥测（来自 `World::engagement_snapshot()`）。
+    pub engagement_willingness: f32,
+    pub playfulness: f32,
+    pub mood_score: f32,
+    pub lively_norm: f32,
+    pub curious_norm: f32,
+    pub affectionate_norm: f32,
+    pub hand_play_reaction: String,
+    pub hand_play_active: bool,
+    pub stationary_lock: bool,
+    /// 实时天气同步状态简讯。
+    pub weather_sync_summary: String,
     pub log: (u64, String),
     pub feedback: Option<(u64, String)>,
 }
