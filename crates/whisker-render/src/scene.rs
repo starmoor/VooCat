@@ -1,5 +1,5 @@
 //! 整窗合成：上面 96 给气泡，下面 192 是猫。窗口的像素就是这里画出来的。
-//! 子模块导航：气泡字号自适应、定位与贴片辅助见 `scene/bubble.rs`；序列帧替换叠加层与窗口局部遮挡应用见 `scene/layers.rs`；叠加参数结构体见 `scene/overlays.rs`；桌面小水碗视觉原语见 `scene/water_bowl.rs`。
+//! 子模块导航：气泡字号自适应、定位与贴片辅助见 `scene/bubble.rs`；序列帧替换叠加层与窗口局部遮挡应用见 `scene/layers.rs`；叠加参数结构体见 `scene/overlays.rs`；桌面小水碗见 `scene/water_bowl.rs`；呼吸引导光环见 `scene/breathing_aura.rs`；番茄钟进度弧角标见 `scene/focus_ring.rs`。
 
 use std::io;
 
@@ -19,12 +19,16 @@ use crate::{
     text::Font,
 };
 
+mod breathing_aura;
 mod bubble;
+mod focus_ring;
 mod layers;
 mod overlays;
 mod water_bowl;
+pub use breathing_aura::{BreathingAuraOverlay, BreathingAuraPhase};
 #[cfg(test)]
 use bubble::{BUBBLE_MARGIN, bubble_top};
+pub use focus_ring::{FocusRingMode, FocusRingOverlay};
 pub use overlays::{
     ActivityOverlay, AmbientOverlay, CozyNestOverlay, ExtendedActivityOverlay, LaserOverlay,
     PawprintsOverlay, SceneStyle, SpriteOverlay, WeatherOverlay, YarnOverlay,
@@ -442,6 +446,9 @@ pub fn render_rig_with_style(
     if let Some(ob) = onboard {
         stage_prop::draw_onboard_layer(&mut cv, look, rig, ob, font, PropLayer::BehindCat);
     }
+    if let Some(aura) = activity.and_then(|a| a.breathing_aura) {
+        breathing_aura::draw_breathing_aura(&mut cv, aura, (0.0, CAT_TOP));
+    }
     if let Some(sunbath) = activity.and_then(|a| a.sunbath) {
         cat::draw_sunbath_glow(&mut cv, sunbath, (0.0, CAT_TOP));
     }
@@ -483,6 +490,9 @@ pub fn render_rig_with_style(
     }
     if let Some(scratch) = activity.and_then(|a| a.scratch) {
         cat::draw_scratch_sparks(&mut cv, scratch, (0.0, CAT_TOP));
+    }
+    if let Some(ring) = activity.and_then(|a| a.focus_ring) {
+        focus_ring::draw_focus_ring(&mut cv, ring, (0.0, CAT_TOP));
     }
 
     if let Some(ov) = laser {

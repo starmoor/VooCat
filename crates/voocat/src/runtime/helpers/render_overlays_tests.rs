@@ -441,3 +441,38 @@ fn scene_style_wires_bubble_skin_and_moonlight_tint_without_background_pollution
         assert!(b[0] <= b[3] && b[1] <= b[3] && b[2] <= b[3]);
     }
 }
+
+#[test]
+fn focus_ring_overlay_wires_pomodoro_progress_and_guards_idle_or_dnd() {
+    use whisker_core::pomodoro::{PomodoroCommand, PomodoroConfig, PomodoroPreset};
+
+    let mut world = test_world(37);
+    let t0 = MonoMs(10_000);
+    assert!(focus_ring_overlay_from_world(&world, t0).is_none());
+
+    // 启动 25/5 番茄钟，推进 12.5 分钟 -> Focus 进度约 0.5
+    world.handle(Event::Tick { now: t0 });
+    world.handle(Event::Pomodoro(PomodoroCommand::Start(
+        PomodoroConfig::from_preset(PomodoroPreset::Classic),
+    )));
+    let mid = MonoMs(t0.0 + 12 * 60_000 + 30_000);
+    let ring = focus_ring_overlay_from_world(&world, mid).unwrap();
+    assert_eq!(ring.mode, scene::FocusRingMode::Focus);
+    assert!((ring.progress - 0.5).abs() < 0.01);
+
+    // 勿扰模式下静默返回 None
+    world.set_do_not_disturb(true);
+    assert!(focus_ring_overlay_from_world(&world, mid).is_none());
+    world.set_do_not_disturb(false);
+
+    // 跳过至休息阶段，应切换为 Break 模式
+    world.handle(Event::Tick { now: mid });
+    world.handle(Event::Pomodoro(PomodoroCommand::Skip));
+    let brk = focus_ring_overlay_from_world(&world, MonoMs(mid.0 + 60_000)).unwrap();
+    assert_eq!(brk.mode, scene::FocusRingMode::Break);
+    assert!((brk.progress - 0.2).abs() < 0.01);
+
+    // 停止后回落 None
+    world.handle(Event::Pomodoro(PomodoroCommand::Stop));
+    assert!(focus_ring_overlay_from_world(&world, MonoMs(mid.0 + 61_000)).is_none());
+}

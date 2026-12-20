@@ -376,4 +376,13 @@ pub(super) const CASES: &[SnapshotCase] = &[
         name: "moonlight-tint",
         render_args: &["--prop", "moonlight-tint"],
     },
+    // Batch 66 / R110：ID-76 呼吸引导柔和光环与 ID-80 番茄钟极简进度弧角标基线
+    SnapshotCase {
+        name: "breathing-inhale",
+        render_args: &["--prop", "breathing-inhale", "--t", "0.65"],
+    },
+    SnapshotCase {
+        name: "focus-ring",
+        render_args: &["--prop", "focus-ring", "--t", "0.68"],
+    },
 ];
