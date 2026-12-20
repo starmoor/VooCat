@@ -60,6 +60,7 @@ const PROPS: &[&str] = &[
     "moonlight-tint",
     "breathing-inhale",
     "focus-ring",
+    "desk-plant-blooming",
 ];
 
 /// 把一个道具在一段动作里的样子并排画出来，用来在 Mac 上看效果。
@@ -107,6 +108,9 @@ pub(super) fn render_prop(opts: &Opts, prop: &str, scale: f32) -> io::Result<Fra
     }
     if prop == "focus-ring" {
         return overlays::render_focus_ring_scene(opts, scale);
+    }
+    if prop == "desk-plant-blooming" {
+        return overlays::render_desk_plant_blooming_scene(opts, scale);
     }
     let times: Vec<f32> = match opts.get("t") {
         Some(t) => vec![parse_unit(t, "--t")?],

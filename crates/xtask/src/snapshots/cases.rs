@@ -385,4 +385,9 @@ pub(super) const CASES: &[SnapshotCase] = &[
         name: "focus-ring",
         render_args: &["--prop", "focus-ring", "--t", "0.68"],
     },
+    // Batch 67 / R111：ID-79 桌面绿植五阶段盛开态叠加层基线
+    SnapshotCase {
+        name: "desk-plant-blooming",
+        render_args: &["--prop", "desk-plant-blooming", "--t", "0.35"],
+    },
 ];

@@ -329,3 +329,43 @@ pub(super) fn render_focus_ring_scene(opts: &Opts, scale: f32) -> io::Result<Fra
     )?;
     Ok(sc.frame)
 }
+
+/// 渲染桌面绿植盛开整窗预览（192×288）：安静坐姿小猫旁摆放盛开猫草盆栽与清透浇水水珠。
+pub(super) fn render_desk_plant_blooming_scene(opts: &Opts, scale: f32) -> io::Result<Frame> {
+    let phase = match opts.get("t") {
+        Some(t) => parse_unit(t, "--t")?,
+        None => 0.35,
+    };
+    let look = parse_breed_look(opts)?;
+    let pose = Pose {
+        mode: BodyMode::Sit,
+        emotion: Emotion::Happy,
+        collar: Collar::FishTag,
+        ..Pose::default()
+    };
+    let rig = RigPose::from_pose(&pose);
+    let plant = scene::DeskPlantOverlay::new(scene::DeskPlantVisualStage::Blooming, (-54.0, 0.0))
+        .with_sway(phase)
+        .with_watered_pulse(0.85);
+    let activity = scene::ExtendedActivityOverlay {
+        desk_plant: Some(plant),
+        ..scene::ExtendedActivityOverlay::default()
+    };
+    let sc = scene::render_rig_with_extended_overlays(
+        &rig,
+        &look,
+        None,
+        None,
+        None,
+        scale,
+        &[],
+        scene::ShadowStyle::Dark,
+        None,
+        None,
+        None,
+        None,
+        None,
+        Some(activity),
+    )?;
+    Ok(sc.frame)
+}

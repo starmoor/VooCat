@@ -476,3 +476,65 @@ fn focus_ring_overlay_wires_pomodoro_progress_and_guards_idle_or_dnd() {
     world.handle(Event::Pomodoro(PomodoroCommand::Stop));
     assert!(focus_ring_overlay_from_world(&world, MonoMs(mid.0 + 61_000)).is_none());
 }
+
+#[test]
+fn breathing_aura_overlay_wires_live_phases_cancellation_and_dnd_guards() {
+    use whisker_core::world::BREATHING_PHASE_MS;
+
+    let bad_snap = |active, phase_progress| BreathingSnapshot {
+        active,
+        phase: BreathingPhase::Inhale,
+        phase_progress,
+        remaining_secs: 48,
+        cycle: 1,
+        total_cycles: 3,
+    };
+    assert!(breathing_aura_overlay_from_snapshot(bad_snap(false, 0.5)).is_none());
+    assert!(breathing_aura_overlay_from_snapshot(bad_snap(true, f32::NAN)).is_none());
+    assert!(breathing_aura_overlay_from_snapshot(bad_snap(true, f32::INFINITY)).is_none());
+
+    let idle_rig = RigPose::from_pose(&Pose::default());
+    let mut world = test_world(53);
+    let t0 = MonoMs(5_000);
+    world.handle(Event::Tick { now: t0 });
+    assert!(breathing_aura_overlay_from_world(&world).is_none());
+    assert!(extended_activity_overlay_from_world(&world, &idle_rig, t0, 1.0).is_none());
+
+    // 启动呼吸引导：依次推进吸气 -> 屏息 -> 呼气 -> 呼后停顿四阶段
+    world.handle(Event::ToggleBreathingGuide { enable: Some(true) });
+    let expected = [
+        (BREATHING_PHASE_MS / 2, scene::BreathingAuraPhase::Inhale),
+        (
+            BREATHING_PHASE_MS + BREATHING_PHASE_MS / 2,
+            scene::BreathingAuraPhase::HoldIn,
+        ),
+        (
+            BREATHING_PHASE_MS * 2 + BREATHING_PHASE_MS / 2,
+            scene::BreathingAuraPhase::Exhale,
+        ),
+        (
+            BREATHING_PHASE_MS * 3 + BREATHING_PHASE_MS / 2,
+            scene::BreathingAuraPhase::HoldOut,
+        ),
+    ];
+    for (dt, want_phase) in expected {
+        let now = MonoMs(t0.0 + dt);
+        world.handle(Event::Tick { now });
+        let ov = extended_activity_overlay_from_world(&world, &idle_rig, now, 1.0).unwrap();
+        let aura = ov.breathing_aura.unwrap();
+        assert_eq!(aura.phase, want_phase);
+        assert!((0.4..=0.6).contains(&aura.progress));
+    }
+
+    // 勿扰模式严格静默，关闭勿扰后恢复可见
+    world.set_do_not_disturb(true);
+    assert!(breathing_aura_overlay_from_world(&world).is_none());
+    world.set_do_not_disturb(false);
+    assert!(breathing_aura_overlay_from_world(&world).is_some());
+
+    // 主动取消呼吸引导后回落 None
+    world.handle(Event::ToggleBreathingGuide {
+        enable: Some(false),
+    });
+    assert!(breathing_aura_overlay_from_world(&world).is_none());
+}

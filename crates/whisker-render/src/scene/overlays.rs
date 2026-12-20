@@ -1,8 +1,8 @@
 //! 整窗合成叠加层参数定义：序列帧、激光、氛围、毛线球、微天气、肉垫爪印、暖绒猫窝、小水碗与外观风格。
 
 use super::{
-    breathing_aura::BreathingAuraOverlay, focus_ring::FocusRingOverlay,
-    water_bowl::WaterBowlOverlay,
+    breathing_aura::BreathingAuraOverlay, desk_plant::DeskPlantOverlay,
+    focus_ring::FocusRingOverlay, water_bowl::WaterBowlOverlay,
 };
 use crate::{bubble::BubbleSkin, cat, stage_prop};
 
@@ -58,7 +58,7 @@ pub struct ActivityOverlay {
     pub scratch: Option<cat::ScratchSparksStyle>,
 }
 
-/// 扩展版环境互动叠加槽位（在 `ActivityOverlay` 基础上补齐地面肉垫印、双层暖绒猫窝与桌面小水碗，保持既有构造兼容）。
+/// 扩展版环境互动叠加槽位（在 `ActivityOverlay` 基础上补齐肉垫印、暖绒猫窝、小水碗、呼吸光环、专注弧与桌面绿植，保持既有构造兼容）。
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct ExtendedActivityOverlay {
     pub sunbath: Option<cat::SunbathGlowStyle>,
@@ -68,6 +68,7 @@ pub struct ExtendedActivityOverlay {
     pub water_bowl: Option<WaterBowlOverlay>,
     pub breathing_aura: Option<BreathingAuraOverlay>,
     pub focus_ring: Option<FocusRingOverlay>,
+    pub desk_plant: Option<DeskPlantOverlay>,
 }
 
 impl From<ActivityOverlay> for ExtendedActivityOverlay {
@@ -80,6 +81,7 @@ impl From<ActivityOverlay> for ExtendedActivityOverlay {
             water_bowl: None,
             breathing_aura: None,
             focus_ring: None,
+            desk_plant: None,
         }
     }
 }

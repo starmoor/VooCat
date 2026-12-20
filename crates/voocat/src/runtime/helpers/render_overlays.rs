@@ -9,8 +9,9 @@ use whisker_core::{
     rig::RigPose,
     stage_prop::{PropKind, PropPhase},
     world::{
-        AmbientMoodKind, AmbientMoodState, LaserVisualState, NestStatus, PawprintsVisualState,
-        WaterBowlPhase, WaterBowlSnapshot, WeatherVisualState, World, YarnVisualState,
+        AmbientMoodKind, AmbientMoodState, BreathingPhase, BreathingSnapshot, LaserVisualState,
+        NestStatus, PawprintsVisualState, WaterBowlPhase, WaterBowlSnapshot, WeatherVisualState,
+        World, YarnVisualState,
     },
 };
 use whisker_render::{
@@ -129,7 +130,7 @@ fn weather_overlay_from_state(state: WeatherVisualState) -> Option<scene::Weathe
     })
 }
 
-/// 汇总晒太阳、猫抓板木屑、地面肉垫爪印、双层暖绒猫窝与桌面小水碗五项环境互动叠层。
+/// 汇总晒太阳、猫抓板木屑、地面肉垫爪印、暖绒猫窝、桌面小水碗、呼吸引导光环与番茄钟专注弧叠层。
 pub(super) fn extended_activity_overlay_from_world(
     world: &World,
     rig: &RigPose,
@@ -144,12 +145,14 @@ pub(super) fn extended_activity_overlay_from_world(
     let pawprints = pawprints_overlay_from_world(world, now);
     let cozy_nest = cozy_nest_overlay_from_world(world, now, scale);
     let water_bowl = water_bowl_overlay_from_world(world);
+    let breathing_aura = breathing_aura_overlay_from_world(world);
     let focus_ring = focus_ring_overlay_from_world(world, now);
     (sunbath.is_some()
         || scratch.is_some()
         || pawprints.is_some()
         || cozy_nest.is_some()
         || water_bowl.is_some()
+        || breathing_aura.is_some()
         || focus_ring.is_some())
     .then_some(scene::ExtendedActivityOverlay {
         sunbath,
@@ -157,8 +160,9 @@ pub(super) fn extended_activity_overlay_from_world(
         pawprints,
         cozy_nest,
         water_bowl,
-        breathing_aura: None,
+        breathing_aura,
         focus_ring,
+        desk_plant: None,
     })
 }
 
@@ -297,6 +301,32 @@ fn water_bowl_overlay_from_snapshot(snap: WaterBowlSnapshot) -> Option<scene::Wa
     let offset = (dx.clamp(-52.0, 52.0), dy.clamp(-24.0, 14.0));
     let ripple = snap.ripple_phase.rem_euclid(1.0);
     Some(scene::WaterBowlOverlay::new(phase, offset, ripple))
+}
+
+/// 消费 `World::breathing_snapshot()`，将呼吸引导状态映射为猫身后柔和光环（勿扰或遮盖时静默）。
+fn breathing_aura_overlay_from_world(world: &World) -> Option<scene::BreathingAuraOverlay> {
+    if world.do_not_disturb() || world.cover_phase() != CoverPhase::Off {
+        return None;
+    }
+    breathing_aura_overlay_from_snapshot(world.breathing_snapshot())
+}
+
+fn breathing_aura_overlay_from_snapshot(
+    snap: BreathingSnapshot,
+) -> Option<scene::BreathingAuraOverlay> {
+    if !snap.active || !snap.phase_progress.is_finite() {
+        return None;
+    }
+    let phase = match snap.phase {
+        BreathingPhase::Inhale => scene::BreathingAuraPhase::Inhale,
+        BreathingPhase::HoldIn => scene::BreathingAuraPhase::HoldIn,
+        BreathingPhase::Exhale => scene::BreathingAuraPhase::Exhale,
+        BreathingPhase::HoldOut => scene::BreathingAuraPhase::HoldOut,
+    };
+    Some(scene::BreathingAuraOverlay::new(
+        phase,
+        snap.phase_progress.clamp(0.0, 1.0),
+    ))
 }
 
 /// 消费 `World::pomodoro_status(now)`，将运行中的番茄钟进度映射为右上安全角标。
