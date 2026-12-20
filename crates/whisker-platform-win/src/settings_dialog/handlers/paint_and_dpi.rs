@@ -22,7 +22,7 @@ use super::super::sidebar::{SIDEBAR_W, draw_sidebar_labels, hit_test, paint_side
 use super::super::{CLIENT_H, CLIENT_W, WIN_EX_STYLE, WIN_STYLE, with_active};
 
 pub(super) unsafe fn paint_dialog(hwnd: HWND) {
-    let Some((dpi, active_page, hovered_page, focused_id, rem_mode, fonts, backdrop)) =
+    let Some((dpi, active_page, hovered_page, focused_id, rem_mode, fonts, win_active, backdrop)) =
         with_active(|s| {
             (
                 s.dpi,
@@ -36,6 +36,7 @@ pub(super) unsafe fn paint_dialog(hwnd: HWND) {
                     section: s.fonts.section,
                     caption: s.fonts.caption,
                 },
+                s.window_active,
                 s.sidebar_backdrop.clone(),
             )
         })
@@ -69,6 +70,7 @@ pub(super) unsafe fn paint_dialog(hwnd: HWND) {
                 t,
                 active_page,
                 hovered_page,
+                win_active,
                 backdrop.as_ref(),
             );
             unsafe {
@@ -79,6 +81,22 @@ pub(super) unsafe fn paint_dialog(hwnd: HWND) {
     }
     unsafe {
         let _ = EndPaint(hwnd, &ps);
+    }
+}
+
+pub(super) unsafe fn handle_activate(hwnd: HWND, wparam: WPARAM) {
+    let active = (wparam.0 & 0xFFFF) != 0;
+    let changed = with_active(|s| {
+        if s.window_active != active {
+            s.window_active = active;
+            Some(s.dpi)
+        } else {
+            None
+        }
+    })
+    .flatten();
+    if let Some(dpi) = changed {
+        unsafe { invalidate_logical(hwnd, dpi, 0, 0, SIDEBAR_W, CLIENT_H) };
     }
 }
 

@@ -17,8 +17,8 @@ use super::instances::{
     sync_selected_instance_name,
 };
 use super::reminders::{
-    clear_rem_hint, handle_add_reminder, handle_preset_click, handle_prune_done_reminders,
-    handle_remove_reminder, handle_toggle_reminder, sync_mode_ui,
+    clear_rem_hint, handle_add_reminder, handle_prune_done_reminders, handle_remove_reminder,
+    handle_toggle_reminder, sync_mode_ui,
 };
 use super::*;
 
@@ -33,8 +33,8 @@ pub(super) use models::{
 };
 pub(super) use mods::{clear_results as clear_mod_results, populate_mods_card};
 use paint_and_dpi::{
-    handle_dpi_changed, handle_left_click, handle_sidebar_hover, handle_sidebar_leave,
-    paint_dialog, update_focus_ring,
+    handle_activate, handle_dpi_changed, handle_left_click, handle_sidebar_hover,
+    handle_sidebar_leave, paint_dialog, update_focus_ring,
 };
 pub(super) use token_usage::populate_token_usage_card;
 
@@ -87,7 +87,7 @@ pub(super) unsafe fn dialog_proc_inner(
                 }
                 let (fg, bg, brush) = if id == ID_PAGE_TITLE {
                     (t.text_primary, t.window_bg, s.brushes.window_bg)
-                } else if (ID_SEC_REM..=ID_SEC_REM_NEW).contains(&id) {
+                } else if (ID_SEC_REM..=ID_SEC_TOKEN).contains(&id) {
                     (t.text_primary, t.card_bg, s.brushes.card_bg)
                 } else if id == ID_REM_HINT {
                     let fg = if s.rem_hint_is_error {
@@ -137,6 +137,10 @@ pub(super) unsafe fn dialog_proc_inner(
         }
         WM_MOUSELEAVE_MSG => {
             unsafe { handle_sidebar_leave(hwnd) };
+            LRESULT(0)
+        }
+        WM_ACTIVATE => {
+            unsafe { handle_activate(hwnd, wparam) };
             LRESULT(0)
         }
         WM_LBUTTONDOWN => {
@@ -209,8 +213,6 @@ pub(super) unsafe fn dialog_proc_inner(
                 ID_REM_DEL => unsafe { handle_remove_reminder(hwnd) },
                 ID_REM_TOGGLE => unsafe { handle_toggle_reminder(hwnd) },
                 ID_REM_PRUNE => unsafe { handle_prune_done_reminders(hwnd) },
-                ID_REM_P1 | ID_REM_P2 | ID_REM_P3 | ID_REM_P4 | ID_REM_S1 | ID_REM_S2
-                | ID_REM_S3 => unsafe { handle_preset_click(hwnd, id) },
                 ID_INST_NEW => {
                     with_active(|state| state.start_new_instance = true);
                 }

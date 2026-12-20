@@ -1,4 +1,4 @@
-//! 设置面板子控件 `WM_DPICHANGED` 重排表与 6 分页显隐切换。
+//! 设置面板子控件 `WM_DPICHANGED` 重排表与 5 分页显隐切换。
 
 use windows::Win32::Graphics::Gdi::InvalidateRect;
 use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOW, SetWindowTextW, ShowWindow};
@@ -13,10 +13,10 @@ use super::super::sidebar::PAGE_TITLES;
 use super::super::*;
 use super::{
     BoxRect, FontHandles, PAGE_ADVANCED, PAGE_APPEARANCE, PAGE_AUDIO, PAGE_COMPANION,
-    PAGE_LLM_MODS, PAGE_REMINDERS, R_AMBIENT_VOL, R_BASE_URL, R_CAT_NAME, R_DATA_DIR, R_INST_LIST,
-    R_KEY, R_MOD_LIST, R_MODEL, R_MODEL_PICK, R_POMO_BREAK, R_POMO_FOCUS, R_REM_AT, R_REM_DAYS,
-    R_REM_DEL, R_REM_EVERY, R_REM_HINT, R_REM_LIST, R_REM_PRUNE, R_REM_TEXT, R_REM_TOGGLE,
-    R_REM_WINDOW, R_VOLUME, R_WEATHER_CITY, br, rem_at_frame,
+    PAGE_LLM_MODS, R_AMBIENT_VOL, R_BASE_URL, R_CAT_NAME, R_DATA_DIR, R_INST_LIST, R_KEY,
+    R_MOD_LIST, R_MODEL, R_MODEL_PICK, R_POMO_BREAK, R_POMO_FOCUS, R_REM_AT, R_REM_DAYS, R_REM_DEL,
+    R_REM_EVERY, R_REM_HINT, R_REM_LIST, R_REM_PRUNE, R_REM_TEXT, R_REM_TOGGLE, R_REM_WINDOW,
+    R_VOLUME, R_WEATHER_CITY, br, rem_at_frame,
 };
 
 #[derive(Clone, Copy)]
@@ -94,53 +94,40 @@ const LAYOUT_TABLE: &[LayoutRow] = &[
         br(700, 170, 28, 18),
         Body,
     ),
-    item(PAGE_COMPANION, ID_SEC_INST, br(212, 226, 88, 18), Section),
-    item(PAGE_COMPANION, ID_INST_NEW, br(648, 222, 96, 26), Body),
-    item(PAGE_COMPANION, ID_INST_LIST, R_INST_LIST.list_inner(), Body),
-    item(PAGE_COMPANION, ID_INST_STOP, br(648, 254, 96, 26), Body),
-    item(PAGE_COMPANION, ID_INST_DEL, br(648, 286, 96, 26), Body),
-    item(PAGE_COMPANION, ID_LBL_CAT_NAME, br(212, 328, 44, 18), Body),
-    item(PAGE_COMPANION, ID_CAT_NAME, R_CAT_NAME.edit_inner(), Body),
-    item(PAGE_COMPANION, ID_INST_RENAME, br(648, 324, 96, 26), Body),
-    // Page 1: 定时提醒（日程软件式独立双卡布局）
-    item(PAGE_REMINDERS, ID_SEC_REM_NEW, br(212, 56, 88, 18), Section),
-    item(PAGE_REMINDERS, ID_REM_HINT, R_REM_HINT, Caption),
-    item(PAGE_REMINDERS, ID_LBL_REM_TEXT, br(212, 94, 68, 18), Body),
-    item(PAGE_REMINDERS, ID_REM_TEXT, R_REM_TEXT.edit_inner(), Body),
-    item(PAGE_REMINDERS, ID_LBL_REM_MODE, br(212, 132, 68, 18), Body),
+    item(PAGE_COMPANION, ID_SEC_REM, br(212, 222, 88, 18), Section),
+    item(PAGE_COMPANION, ID_REM_PRUNE, R_REM_PRUNE, Body),
+    item(PAGE_COMPANION, ID_REM_LIST, R_REM_LIST.list_inner(), Body),
+    item(PAGE_COMPANION, ID_REM_TOGGLE, R_REM_TOGGLE, Body),
+    item(PAGE_COMPANION, ID_REM_DEL, R_REM_DEL, Body),
     item(
-        PAGE_REMINDERS,
+        PAGE_COMPANION,
         ID_REM_MODE,
-        br(288, 128, 252, 26),
+        br(212, 316, 216, 26),
         Segmented,
     ),
-    item(PAGE_REMINDERS, ID_REM_ADD, br(636, 128, 108, 26), Semibold),
-    item(PAGE_REMINDERS, ID_UNIT_EVERY, br(212, 176, 68, 18), Body),
-    item(PAGE_REMINDERS, ID_REM_EVERY, R_REM_EVERY.edit_inner(), Body),
-    item(PAGE_REMINDERS, ID_UNIT_MIN, br(358, 176, 36, 18), Body),
-    item(PAGE_REMINDERS, ID_LBL_REM_AT, br(212, 176, 68, 18), Body),
-    item(PAGE_REMINDERS, ID_REM_AT, R_REM_AT.edit_inner(), Body),
-    item(PAGE_REMINDERS, ID_REM_P1, br(412, 172, 76, 26), Body),
-    item(PAGE_REMINDERS, ID_REM_P2, br(496, 172, 76, 26), Body),
-    item(PAGE_REMINDERS, ID_REM_P3, br(580, 172, 76, 26), Body),
-    item(PAGE_REMINDERS, ID_REM_P4, br(664, 172, 80, 26), Body),
-    item(PAGE_REMINDERS, ID_LBL_REM_SUB, br(212, 216, 68, 18), Body),
+    item(PAGE_COMPANION, ID_REM_HINT, R_REM_HINT, Caption),
+    item(PAGE_COMPANION, ID_REM_TEXT, R_REM_TEXT.edit_inner(), Body),
+    item(PAGE_COMPANION, ID_UNIT_EVERY, br(434, 356, 16, 18), Body),
+    item(PAGE_COMPANION, ID_REM_EVERY, R_REM_EVERY.edit_inner(), Body),
+    item(PAGE_COMPANION, ID_UNIT_MIN, br(504, 356, 16, 18), Body),
     item(
-        PAGE_REMINDERS,
+        PAGE_COMPANION,
         ID_REM_WINDOW,
         R_REM_WINDOW.edit_inner(),
         Body,
     ),
-    item(PAGE_REMINDERS, ID_REM_DAYS, R_REM_DAYS.edit_inner(), Body),
-    item(PAGE_REMINDERS, ID_REM_S1, br(454, 212, 74, 26), Body),
-    item(PAGE_REMINDERS, ID_REM_S2, br(536, 212, 100, 26), Body),
-    item(PAGE_REMINDERS, ID_REM_S3, br(644, 212, 100, 26), Body),
-    item(PAGE_REMINDERS, ID_SEC_REM, br(212, 284, 120, 18), Section),
-    item(PAGE_REMINDERS, ID_REM_TOGGLE, R_REM_TOGGLE, Body),
-    item(PAGE_REMINDERS, ID_REM_DEL, R_REM_DEL, Body),
-    item(PAGE_REMINDERS, ID_REM_PRUNE, R_REM_PRUNE, Body),
-    item(PAGE_REMINDERS, ID_REM_LIST, R_REM_LIST.list_inner(), Body),
-    // Page 2: 外观与天气
+    item(PAGE_COMPANION, ID_REM_AT, R_REM_AT.edit_inner(), Body),
+    item(PAGE_COMPANION, ID_REM_DAYS, R_REM_DAYS.edit_inner(), Body),
+    item(PAGE_COMPANION, ID_REM_ADD, br(648, 352, 96, 26), Body),
+    item(PAGE_COMPANION, ID_SEC_INST, br(212, 418, 88, 18), Section),
+    item(PAGE_COMPANION, ID_INST_NEW, br(648, 414, 96, 26), Body),
+    item(PAGE_COMPANION, ID_INST_LIST, R_INST_LIST.list_inner(), Body),
+    item(PAGE_COMPANION, ID_INST_STOP, br(648, 446, 96, 26), Body),
+    item(PAGE_COMPANION, ID_INST_DEL, br(648, 478, 96, 26), Body),
+    item(PAGE_COMPANION, ID_LBL_CAT_NAME, br(212, 520, 44, 18), Body),
+    item(PAGE_COMPANION, ID_CAT_NAME, R_CAT_NAME.edit_inner(), Body),
+    item(PAGE_COMPANION, ID_INST_RENAME, br(648, 516, 96, 26), Body),
+    // Page 1: 外观与天气
     item(
         PAGE_APPEARANCE,
         ID_LBL_BUBBLE_SKIN,
@@ -209,7 +196,7 @@ const LAYOUT_TABLE: &[LayoutRow] = &[
         R_WEATHER_CITY.edit_inner(),
         Body,
     ),
-    // Page 3: 声音与白噪音
+    // Page 2: 声音与白噪音
     item(PAGE_AUDIO, ID_LBL_VOLUME, br(212, 58, 160, 18), Body),
     item(PAGE_AUDIO, ID_VOLUME, R_VOLUME.edit_inner(), Body),
     item(PAGE_AUDIO, ID_MUTED, br(212, 96, 532, 26), Body),
@@ -228,7 +215,7 @@ const LAYOUT_TABLE: &[LayoutRow] = &[
         br(212, 238, 532, 26),
         Body,
     ),
-    // Page 4: 对话与 Mod
+    // Page 3: 对话与 Mod
     item(PAGE_LLM_MODS, ID_LLM_ENABLED, br(212, 52, 532, 26), Body),
     item(PAGE_LLM_MODS, ID_LBL_PROVIDER, br(212, 94, 80, 18), Body),
     item(
@@ -272,7 +259,7 @@ const LAYOUT_TABLE: &[LayoutRow] = &[
     item(PAGE_LLM_MODS, ID_TOKEN_NOTE, br(304, 459, 200, 16), Caption),
     item(PAGE_LLM_MODS, ID_TOKEN_REFRESH, br(680, 454, 64, 26), Body),
     item(PAGE_LLM_MODS, ID_TOKEN_TEXT, br(212, 486, 532, 80), Caption),
-    // Page 5: 高级与数据
+    // Page 4: 高级与数据
     item(PAGE_ADVANCED, ID_LBL_DATA_DIR, br(212, 60, 68, 18), Body),
     item(PAGE_ADVANCED, ID_DATA_DIR, R_DATA_DIR.edit_inner(), Body),
     item(PAGE_ADVANCED, ID_DATA_DIR_OPEN, br(604, 56, 66, 26), Body),
@@ -297,9 +284,8 @@ fn control_visible(id: i32, scope: PageScope, active_page: usize, rem_mode: usiz
         PageScope::Page(p) if p != active_page => false,
         PageScope::Page(_) => match id {
             ID_UNIT_EVERY | ID_UNIT_MIN | ID_REM_EVERY | ID_REM_WINDOW => rem_mode == 0,
-            ID_LBL_REM_AT | ID_REM_AT => rem_mode != 0,
+            ID_REM_AT => rem_mode != 0,
             ID_REM_DAYS => rem_mode == 1,
-            ID_LBL_REM_SUB | ID_REM_S1 | ID_REM_S2 | ID_REM_S3 => rem_mode != 2,
             _ => true,
         },
     }

@@ -1,4 +1,4 @@
-//! 设置面板 6 分页单列分组卡片控件填充、外观/天气/白噪音选项映射与数据目录初始提示文案生成。
+//! 设置面板 5 分页单列分组卡片控件填充、外观/天气/白噪音选项映射与数据目录初始提示文案生成。
 
 use whisker_core::event::WeatherKind;
 use whisker_platform::settings::WeatherModeSetting;
@@ -131,12 +131,10 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
             "5",
         );
         b.label(ID_UNIT_POMO_BREAK, "分钟", br(700, 170, 28, 18), false);
+        super::super::reminders::populate_reminders_card(&b, view);
         super::super::instances::populate_instances_card(&b, view);
 
-        // Page 1: 定时提醒（独立日程风格分页）
-        super::super::reminders::populate_reminders_card(&b, view);
-
-        // Page 2: 外观与天气
+        // Page 1: 外观与天气
         b.label(ID_LBL_BUBBLE_SKIN, "气泡皮肤", br(212, 58, 120, 18), false);
         let _ = b.combo(
             ID_BUBBLE_SKIN,
@@ -239,7 +237,7 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
             "城市名，如 上海 / Beijing",
         );
 
-        // Page 3: 声音与白噪音
+        // Page 2: 声音与白噪音
         b.label(
             ID_LBL_VOLUME,
             "主音量（0–100）",
@@ -291,7 +289,7 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
             view.ambient_follow_pomodoro,
         );
 
-        // Page 4: 对话与 Mod
+        // Page 3: 对话与 Mod
         b.toggle(
             ID_LLM_ENABLED,
             "启用大模型对话",
@@ -370,7 +368,7 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
         super::super::handlers::populate_mods_card(&b);
         super::super::handlers::populate_token_usage_card(&b);
 
-        // Page 5: 高级与数据
+        // Page 4: 高级与数据
         b.label(ID_LBL_DATA_DIR, "数据目录", br(212, 60, 68, 18), false);
         b.edit(
             ID_DATA_DIR,
