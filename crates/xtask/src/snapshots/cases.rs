@@ -371,4 +371,9 @@ pub(super) const CASES: &[SnapshotCase] = &[
         name: "water-bowl-lapping",
         render_args: &["--prop", "water-bowl-lapping", "--t", "0.35"],
     },
+    // Batch 65 / R109：ID-74 气泡皮肤与深夜护眼月光柔化实机渲染直连基线
+    SnapshotCase {
+        name: "moonlight-tint",
+        render_args: &["--prop", "moonlight-tint"],
+    },
 ];

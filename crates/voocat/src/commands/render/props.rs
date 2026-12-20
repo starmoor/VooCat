@@ -55,6 +55,7 @@ const PROPS: &[&str] = &[
     "bubble-starlight",
     "moonlight-sit",
     "water-bowl-lapping",
+    "moonlight-tint",
 ];
 
 /// 把一个道具在一段动作里的样子并排画出来，用来在 Mac 上看效果。
@@ -83,6 +84,9 @@ pub(super) fn render_prop(opts: &Opts, prop: &str, scale: f32) -> io::Result<Fra
     }
     if prop == "water-bowl-lapping" {
         return render_water_bowl_lapping_scene(opts, scale);
+    }
+    if prop == "moonlight-tint" {
+        return render_moonlight_tint_scene(opts, scale);
     }
     let times: Vec<f32> = match opts.get("t") {
         Some(t) => vec![parse_unit(t, "--t")?],
@@ -533,6 +537,50 @@ fn render_water_bowl_lapping_scene(opts: &Opts, scale: f32) -> io::Result<Frame>
         None,
         None,
         Some(activity),
+    )?;
+    Ok(sc.frame)
+}
+
+/// 渲染实机管线深夜月光柔化整窗预览（192×288）：直连 `render_rig_with_style` 与星夜微光气泡皮肤。
+fn render_moonlight_tint_scene(opts: &Opts, scale: f32) -> io::Result<Frame> {
+    use whisker_core::{
+        pose::{BodyMode, Collar, Emotion},
+        rig::RigPose,
+    };
+    use whisker_render::bubble::{BubbleKind, BubbleSkin, SpeechBubble};
+    let look = parse_breed_look(opts)?;
+    let font = Font::load_system().ok();
+    let pose = Pose {
+        mode: BodyMode::Sit,
+        emotion: Emotion::Happy,
+        eye_open: 0.28,
+        collar: Collar::FishTag,
+        ..Pose::default()
+    };
+    let rig = RigPose::from_pose(&pose);
+    let speech = font
+        .as_ref()
+        .map(|_| SpeechBubble::new("夜深了，早点歇息", BubbleKind::Passive));
+    let style = scene::SceneStyle {
+        bubble_skin: BubbleSkin::Starlight,
+        moonlight_strength: 0.55,
+    };
+    let sc = scene::render_rig_with_style(
+        &rig,
+        &look,
+        speech,
+        None,
+        font.as_ref(),
+        scale,
+        &[],
+        scene::ShadowStyle::Dark,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        style,
     )?;
     Ok(sc.frame)
 }

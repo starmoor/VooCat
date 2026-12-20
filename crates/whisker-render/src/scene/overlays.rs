@@ -1,0 +1,96 @@
+//! 整窗合成叠加层参数定义：序列帧、激光、氛围、毛线球、微天气、肉垫爪印、暖绒猫窝、小水碗与外观风格。
+
+use super::water_bowl::WaterBowlOverlay;
+use crate::{bubble::BubbleSkin, cat, stage_prop};
+
+/// 运行时序列帧形象包叠加参数（命中行为键时替代矢量猫体绘制，未命中时回落矢量骨架）。
+#[derive(Debug, Clone, Copy)]
+pub struct SpriteOverlay<'a> {
+    pub pack: &'a crate::sprite_pack::SpritePack,
+    pub behavior_key: &'a str,
+    pub phase: f32,
+}
+
+/// 整窗场景内叠加的激光红点与扑击落地尘土参数（坐标均为 `192×288` 整窗逻辑画布坐标）。
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct LaserOverlay {
+    pub dot: Option<cat::LaserDotStyle>,
+    pub dust: Option<cat::PounceDustStyle>,
+}
+
+/// 整窗场景内叠加的氛围情绪粒子参数（锚点位于 `192×192` 猫逻辑画布安全区，合成在猫身氛围层、气泡之下）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct AmbientOverlay {
+    pub style: cat::AmbientFxStyle,
+}
+
+/// 整窗场景内叠加的可拨动滚动毛线球参数（坐标为 `192×288` 整窗逻辑画布坐标，绘制在前景道具层）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct YarnOverlay {
+    pub style: stage_prop::RollingYarnStyle,
+}
+
+/// 整窗场景内叠加的桌面微天气视觉层参数（锚定 `192×192` 猫画布安全区，合成在猫身氛围层、气泡之下）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct WeatherOverlay {
+    pub style: cat::WeatherFxStyle,
+}
+
+/// 整窗场景内叠加的地面「踩踩肉垫印」淡出微特效参数（绘制在猫身下层地面区，不遮挡猫脸与气泡）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PawprintsOverlay {
+    pub style: cat::PawprintsStyle,
+}
+
+/// 整窗场景内叠加的桌面「暖绒猫窝」分层渲染参数（后壁绘于猫身下层，前缘护边绘于猫身前层、气泡之下）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CozyNestOverlay {
+    pub style: cat::CozyNestStyle,
+}
+
+/// 整窗场景内叠加的环境互动微特效参数（晒太阳暖光斑位于猫身下层，猫抓板木屑动线位于猫身前层、气泡之下）。
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ActivityOverlay {
+    pub sunbath: Option<cat::SunbathGlowStyle>,
+    pub scratch: Option<cat::ScratchSparksStyle>,
+}
+
+/// 扩展版环境互动叠加槽位（在 `ActivityOverlay` 基础上补齐地面肉垫印、双层暖绒猫窝与桌面小水碗，保持既有构造兼容）。
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct ExtendedActivityOverlay {
+    pub sunbath: Option<cat::SunbathGlowStyle>,
+    pub scratch: Option<cat::ScratchSparksStyle>,
+    pub pawprints: Option<PawprintsOverlay>,
+    pub cozy_nest: Option<CozyNestOverlay>,
+    pub water_bowl: Option<WaterBowlOverlay>,
+}
+
+impl From<ActivityOverlay> for ExtendedActivityOverlay {
+    fn from(base: ActivityOverlay) -> Self {
+        Self {
+            sunbath: base.sunbath,
+            scratch: base.scratch,
+            pawprints: None,
+            cozy_nest: None,
+            water_bowl: None,
+        }
+    }
+}
+
+/// 整窗外观风格参数：气泡微边框皮肤（ID-70）与深夜护眼月光柔化强度（ID-72）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct SceneStyle {
+    /// 气泡皮肤（默认纯白云朵，与既有渲染 0-diff）。
+    pub bubble_skin: BubbleSkin,
+    /// 月光柔化强度 `0.0..=1.0`（`<= 0.0` 时严格 no-op，0-diff）。
+    pub moonlight_strength: f32,
+}
+
+impl Default for SceneStyle {
+    fn default() -> Self {
+        Self {
+            bubble_skin: BubbleSkin::Default,
+            moonlight_strength: 0.0,
+        }
+    }
+}
