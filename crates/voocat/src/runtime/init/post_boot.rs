@@ -88,8 +88,9 @@ pub(super) fn finalize_app(
             app.memory_without_brain = memory;
         }
     }
-    // mod 的工具与人设以及待触发提醒摘要进脑子。没配大模型时这两步什么都不做。
+    // mod 的工具与人设、对话性格倾向以及待触发提醒摘要进脑子。没配大模型时这些步骤什么都不做。
     app.sync_mod_context();
+    app.sync_brain_chat_tone();
     if reminders_loaded {
         app.refresh_reminders_summary();
     }

@@ -124,6 +124,8 @@ pub struct Brain {
     logs: VecDeque<BrainLog>,
     pub memory: Memory,
     pub persona: Persona,
+    /// 用户在档案/设置中调整的对话语气倾向（粘人 / 傲娇 / 话痨），随设置热同步。
+    chat_tone: context::ChatTone,
     /// mod 登记的工具与人设补充。装完与重载后由运行时同步，见 `set_mod_context`。
     mod_tools: Vec<ToolDef>,
     persona_extras: Vec<PersonaExtra>,
@@ -137,6 +139,11 @@ impl Brain {
     pub fn set_mod_context(&mut self, tools: Vec<ToolDef>, extras: Vec<PersonaExtra>) {
         self.mod_tools = tools;
         self.persona_extras = extras;
+    }
+
+    /// 同步用户的对话语气倾向（粘人 / 傲娇 / 话痨）到系统提示词。
+    pub fn set_chat_tone(&mut self, tone: context::ChatTone) {
+        self.chat_tone = tone;
     }
 
     /// 更新注入系统提示词的待触发提醒摘要（空字符串表示当前无有效提醒）。
@@ -164,6 +171,7 @@ impl Brain {
             world,
             &self.memory,
             &self.persona,
+            self.chat_tone,
             local,
             &self.persona_extras,
             &self.reminders_summary,

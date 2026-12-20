@@ -174,6 +174,29 @@ impl World {
         self.affect.apply_impulse(channel, delta);
     }
 
+    /// 对话与互动引起的缓慢有界性格微漂移：单次幅度轻（<= 0.45），且严格钳制在 `[5.0, 98.0]` 内。
+    pub fn nudge_personality_from_chat(
+        &mut self,
+        channel: crate::affect::AffectChannel,
+        intensity: f32,
+    ) {
+        if !intensity.is_finite() || intensity <= 0.0 {
+            return;
+        }
+        let t = intensity.clamp(0.0, 1.0);
+        let (da, dc) = match channel {
+            crate::affect::AffectChannel::Joy => (0.45 * t, 0.25 * t),
+            crate::affect::AffectChannel::Fear => (-0.15 * t, -0.30 * t),
+            crate::affect::AffectChannel::Anger => (-0.35 * t, -0.10 * t),
+        };
+        let p = self.personality.sanitized();
+        self.personality = crate::stats::Personality {
+            temperament: p.temperament,
+            affectionate: (p.affectionate + da).clamp(5.0, 98.0),
+            curious: (p.curious + dc).clamp(5.0, 98.0),
+        };
+    }
+
     /// 实时有效活泼度（`3.0..=100.0`）。
     pub fn effective_lively(&self) -> f32 {
         self.personality
@@ -194,5 +217,46 @@ impl World {
     /// 情绪值，-1 到 1。负的蔫，正的欢（优先返回调试临时覆写）。
     pub fn mood(&self) -> f32 {
         self.debug.mood.unwrap_or_else(|| self.stats.mood())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::affect::AffectChannel;
+
+    #[test]
+    fn nudge_personality_from_chat_drifts_gently_and_stays_bounded() {
+        let mut world = World::new(
+            Point::new(0, 752),
+            Point::new(192, 288),
+            Rect::new(0, 0, 1920, 1040),
+            1,
+        );
+        let base = world.personality();
+
+        world.nudge_personality_from_chat(AffectChannel::Joy, 0.0);
+        world.nudge_personality_from_chat(AffectChannel::Joy, -0.5);
+        world.nudge_personality_from_chat(AffectChannel::Joy, f32::NAN);
+        assert_eq!(world.personality(), base);
+
+        world.nudge_personality_from_chat(AffectChannel::Joy, 0.5);
+        let after_joy = world.personality();
+        assert!(after_joy.affectionate > base.affectionate);
+        assert!(after_joy.curious > base.curious);
+        assert!(after_joy.affectionate - base.affectionate <= 0.30);
+
+        for _ in 0..400 {
+            world.nudge_personality_from_chat(AffectChannel::Joy, 1.0);
+        }
+        assert!((world.personality().affectionate - 98.0).abs() < 1e-4);
+        assert!((world.personality().curious - 98.0).abs() < 1e-4);
+
+        for _ in 0..800 {
+            world.nudge_personality_from_chat(AffectChannel::Anger, 1.0);
+            world.nudge_personality_from_chat(AffectChannel::Fear, 1.0);
+        }
+        assert!((world.personality().affectionate - 5.0).abs() < 1e-4);
+        assert!((world.personality().curious - 5.0).abs() < 1e-4);
     }
 }

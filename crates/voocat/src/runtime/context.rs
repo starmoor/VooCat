@@ -13,11 +13,58 @@ use whisker_mod::PersonaExtra;
 
 mod format;
 use format::{
-    behavior_text, clock, day_part, extra_styles, extra_traits, flavor_text, mood_text, need_text,
-    pet_text, presence_text,
+    affect_text, behavior_text, clock, day_part, extra_styles, extra_traits, flavor_text,
+    mood_text, need_text, pet_text, presence_text,
 };
 #[cfg(test)]
 use whisker_core::{behavior::Behavior, stats::Action};
+
+/// 用户在档案/设置中调整的对话语气倾向（粘人度 / 傲娇度 / 话痨度，0..=100）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ChatTone {
+    pub clinginess: u8,
+    pub tsundere: u8,
+    pub chattiness: u8,
+}
+
+impl Default for ChatTone {
+    fn default() -> Self {
+        Self {
+            clinginess: crate::settings::DEFAULT_PERSONALITY_CLINGINESS,
+            tsundere: crate::settings::DEFAULT_PERSONALITY_TSUNDERE,
+            chattiness: crate::settings::DEFAULT_PERSONALITY_CHATTINESS,
+        }
+    }
+}
+
+impl ChatTone {
+    pub fn from_settings(settings: &crate::settings::AppSettings) -> Self {
+        Self {
+            clinginess: settings.personality_clinginess,
+            tsundere: settings.personality_tsundere,
+            chattiness: settings.personality_chattiness,
+        }
+    }
+
+    /// 按三项性格倾向生成简短语气提示；三项均在中性区间时返回 `None`。
+    pub fn tone_cue(self) -> Option<String> {
+        let mut cues: Vec<&'static str> = Vec::new();
+        if self.clinginess >= 70 {
+            cues.push("温柔粘人、喜欢撒娇亲近");
+        } else if self.clinginess <= 25 {
+            cues.push("保持独立克制、不刻意黏人");
+        }
+        if self.tsundere >= 65 {
+            cues.push("带点口是心非的傲娇感，嘴硬心软");
+        }
+        if self.chattiness >= 70 {
+            cues.push("活泼健谈、乐于多聊两句");
+        } else if self.chattiness <= 25 {
+            cues.push("言简意赅、惜字如金");
+        }
+        (!cues.is_empty()).then(|| format!("语气偏好：{}", cues.join("；")))
+    }
+}
 
 /// 猫的人设。名字与性格写在 `config/persona.toml`，不写就用默认。
 #[derive(Debug, Clone, PartialEq)]
@@ -142,19 +189,21 @@ pub fn system_prompt(
     world: &World,
     memory: &Memory,
     persona: &Persona,
+    tone: ChatTone,
     local: LocalTime,
     extras: &[PersonaExtra],
     reminders_summary: &str,
 ) -> String {
     let p = world.perception();
     let n = world.needs();
+    let pers = world.personality();
     let focus = p
         .focus
         .as_ref()
         .map(|f| format!("正在用 {}（{}）", f.app, f.category.label()))
         .unwrap_or_else(|| "没在用什么东西".into());
     let notes = memory.prompt_block();
-    let styles = extra_styles(extras);
+    let styles = extra_styles(tone, extras);
     let style_section = if styles.is_empty() {
         String::new()
     } else {
@@ -167,17 +216,21 @@ pub fn system_prompt(
         format!("\n## 当前有效提醒\n{reminders_trimmed}")
     };
     format!(
-        "你是一只橘猫，名字叫{name}，住在主人的电脑桌面上。{traits}。\n\
+        "你是一只{age}的{breed}，名字叫{name}，住在主人的电脑桌面上。{traits}。\n\
 你是一只猫，不是助手：想到什么说什么，话短，口语，用猫的口气；一次不超过 {max} 个字；不列清单，不解释自己是程序或设定。\n\
-你说话的同时可以调用工具做事：伸懒腰、扑一下、自己去喝水吃东西、记下主人的事、给主人加定时提醒，工具表里还有别的就照着说明用。该做就做，不必事事先问。\n\
+你说话的同时可以调用工具做事：伸懒腰、扑一下、踩奶、理毛、打哈欠、打个盹、自己去喝水吃东西、用 react_mood 表达此刻心情波动、记下主人的事、给主人加定时提醒，工具表里还有别的就照着说明用。该做就做，不必事事先问。\n\
 想说的话直接作为回复正文输出，不要加动作描写和引号。\n\
 {style_section}## 你现在的情况\n\
 - 本地时间 {clock}，{day}。\n\
 - 主人{presence}；{focus}。\n\
+- 你的性格底色：{personality_label}（活泼 {lively:.0} / 粘人 {affectionate:.0} / 好奇 {curious:.0}）。\n\
 - 你的状态：饥饿{hunger}，口渴{thirst}，疲劳{fatigue}，开心{happy}，整体{mood}。\n\
+- 瞬时情绪：{affect}。\n\
 - 你正在{behavior}。\n\
 ## 你对主人的了解\n\
 {notes}{reminders_section}",
+        age = whisker_core::stats::format_age(world.age_months()),
+        breed = world.breed().label(),
         name = persona.name,
         traits = extra_traits(persona, extras),
         max = MAX_SPEECH_CHARS,
@@ -186,11 +239,16 @@ pub fn system_prompt(
         day = day_part(local),
         presence = presence_text(p.presence),
         focus = focus,
+        personality_label = world.personality_label(),
+        lively = world.effective_lively(),
+        affectionate = pers.affectionate,
+        curious = pers.curious,
         hunger = need_text(n.hunger),
         thirst = need_text(n.thirst),
         fatigue = need_text(n.fatigue),
         happy = need_text(100.0 - n.happiness),
         mood = mood_text(world.mood()),
+        affect = affect_text(world.affect()),
         behavior = behavior_text(world.behavior()),
         notes = notes,
         reminders_section = reminders_section,

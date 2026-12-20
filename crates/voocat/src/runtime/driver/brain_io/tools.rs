@@ -68,11 +68,13 @@ impl App {
         name: &str,
         args: Option<serde_json::Value>,
     ) -> (bool, String) {
-        use whisker_core::{behavior::Behavior, event::Event, stats::Action};
+        use whisker_core::{
+            affect::AffectChannel, behavior::Behavior, event::Event, stats::Action,
+        };
         let args = args.unwrap_or(serde_json::Value::Null);
         match name {
             // 名单要与 `BODY_TOOLS` 一致。
-            "stretch" | "pounce" | "drink" | "eat" => {
+            "stretch" | "pounce" | "drink" | "eat" | "knead" | "groom" | "yawn" | "nap" => {
                 // 伸懒腰与规则版的久坐提醒一致：动画加数值，不只是摆个样子。
                 let now = self.clock.mono();
                 let (events, done): (Vec<Event>, &str) = match name {
@@ -94,12 +96,74 @@ impl App {
                         "扑了一下",
                     ),
                     "drink" => (vec![Event::Action(Action::Drink)], "喝了口"),
-                    _ => (vec![Event::Action(Action::Eat)], "吃了口"),
+                    "eat" => (vec![Event::Action(Action::Eat)], "吃了口"),
+                    "knead" => (
+                        vec![Event::Perform {
+                            behavior: Behavior::Knead,
+                            now,
+                        }],
+                        "踩了会儿奶",
+                    ),
+                    "groom" => (
+                        vec![Event::Perform {
+                            behavior: Behavior::Groom,
+                            now,
+                        }],
+                        "理了理毛",
+                    ),
+                    "yawn" => (
+                        vec![Event::Perform {
+                            behavior: Behavior::Yawn,
+                            now,
+                        }],
+                        "打了个哈欠",
+                    ),
+                    _ => {
+                        if self.world.nest_status().placed {
+                            (vec![Event::NapInNest], "回猫窝打个盹")
+                        } else {
+                            (
+                                vec![Event::Perform {
+                                    behavior: Behavior::Yawn,
+                                    now,
+                                }],
+                                "犯困打了个哈欠",
+                            )
+                        }
+                    }
                 };
                 match self.feed(events) {
                     Ok(()) => (true, done.to_string()),
                     Err(e) => (false, format!("没做成：{e}")),
                 }
+            }
+            "react_mood" => {
+                let raw_mood = args
+                    .get("mood")
+                    .and_then(serde_json::Value::as_str)
+                    .map(|s| s.trim().to_ascii_lowercase());
+                let (channel, mood_name) = match raw_mood.as_deref() {
+                    Some("joy") => (AffectChannel::Joy, "joy"),
+                    Some("fear") => (AffectChannel::Fear, "fear"),
+                    Some("anger") => (AffectChannel::Anger, "anger"),
+                    _ => return (false, "mood 须为 joy / fear / anger".into()),
+                };
+                let intensity = match args.get("intensity") {
+                    None | Some(serde_json::Value::Null) => 0.35_f32,
+                    Some(v) => match v.as_f64() {
+                        Some(n) if n.is_finite() => (n as f32).clamp(0.10, 0.60),
+                        _ => return (false, "intensity 须为有限数字".into()),
+                    },
+                };
+                self.world.apply_affect_impulse(channel, intensity);
+                self.world.nudge_personality_from_chat(channel, intensity);
+                (
+                    true,
+                    format!(
+                        "心情波动 {mood_name} +{intensity:.2}，当前{}",
+                        self.world.affect().label()
+                    ),
+                )
             }
             "remember" => {
                 let Some(note) = args.get("note").and_then(serde_json::Value::as_str) else {

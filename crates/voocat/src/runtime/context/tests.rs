@@ -112,6 +112,7 @@ fn system_prompt_contains_identity_and_needs() {
         &w,
         &memory,
         &Persona::default(),
+        ChatTone::default(),
         LocalTime(13 * 3600),
         &[],
         "",
@@ -144,6 +145,7 @@ fn the_prompt_names_the_app_but_never_the_window_title() {
         &w,
         &Memory::default(),
         &Persona::default(),
+        ChatTone::default(),
         LocalTime(13 * 3600),
         &[],
         "",
@@ -166,6 +168,42 @@ fn the_prompt_names_the_app_but_never_the_window_title() {
         "回来啦",
     );
     assert!(said.contains("回来啦") && !said.contains("体检报告"));
+}
+
+#[test]
+fn system_prompt_reflects_breed_age_personality_tone_and_affect() {
+    let mut w = World::new(
+        whisker_core::geom::Point::new(0, 752),
+        whisker_core::geom::Point::new(192, 288),
+        whisker_core::geom::Rect::new(0, 0, 1920, 1040),
+        1,
+    );
+    let mut snap = w.snapshot();
+    snap.breed = whisker_core::stats::Breed::Ragdoll;
+    snap.age_months = 18.0;
+    w.restore(snap);
+    w.apply_affect_impulse(whisker_core::affect::AffectChannel::Joy, 0.55);
+
+    let tone = ChatTone {
+        clinginess: 85,
+        tsundere: 75,
+        chattiness: 50,
+    };
+    let text = system_prompt(
+        &w,
+        &Memory::default(),
+        &Persona::default(),
+        tone,
+        LocalTime(14 * 3600),
+        &[],
+        "",
+    );
+    assert!(text.contains("1岁半的布偶猫"), "{text}");
+    assert!(text.contains("你的性格底色："), "{text}");
+    assert!(text.contains("瞬时情绪：开心（喜悦 0.55）"), "{text}");
+    assert!(text.contains("温柔粘人"), "{text}");
+    assert!(text.contains("傲娇"), "{text}");
+    assert!(text.contains("react_mood"), "{text}");
 }
 
 mod prompt_sections;

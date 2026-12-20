@@ -336,6 +336,7 @@ impl App {
                 s.personality_tsundere = next_tsun;
                 s.personality_chattiness = next_chat;
             });
+            self.sync_brain_chat_tone();
         }
         let memory_changed = self.apply_memory_patch(&patch.add_memories, &patch.remove_memories);
         if stats_changed || memory_changed {

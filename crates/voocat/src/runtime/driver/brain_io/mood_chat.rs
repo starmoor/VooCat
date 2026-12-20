@@ -160,21 +160,12 @@ pub(in crate::runtime) fn personality_tone_cue(
     tsundere: u8,
     chattiness: u8,
 ) -> Option<String> {
-    let mut cues: Vec<&'static str> = Vec::new();
-    if clinginess >= 70 {
-        cues.push("温柔粘人、喜欢撒娇亲近");
-    } else if clinginess <= 25 {
-        cues.push("保持独立克制、不刻意黏人");
+    crate::runtime::context::ChatTone {
+        clinginess,
+        tsundere,
+        chattiness,
     }
-    if tsundere >= 65 {
-        cues.push("带点口是心非的傲娇感，嘴硬心软");
-    }
-    if chattiness >= 70 {
-        cues.push("活泼健谈、乐于多聊两句");
-    } else if chattiness <= 25 {
-        cues.push("言简意赅、惜字如金");
-    }
-    (!cues.is_empty()).then(|| format!("语气偏好：{}", cues.join("；")))
+    .tone_cue()
 }
 
 /// 离线或未配置大模型时的优雅降级规则句（默认中性性格参数，供离线单测调用）。

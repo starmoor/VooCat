@@ -1,11 +1,12 @@
 //! 运行时系统提示词的状态、时段、行为、互动与短事件中文文案映射。
 
 use whisker_core::{
-    behavior::Behavior, mind::FlavorReason, perceive::Presence, stats::Action, time::LocalTime,
+    affect::Affect, behavior::Behavior, mind::FlavorReason, perceive::Presence, stats::Action,
+    time::LocalTime,
 };
 use whisker_mod::PersonaExtra;
 
-use super::Persona;
+use super::{ChatTone, Persona};
 
 pub(super) fn clock(local: LocalTime) -> String {
     crate::reminders::format_clock(local.0)
@@ -45,6 +46,26 @@ pub(super) fn mood_text(mood: f32) -> &'static str {
     }
 }
 
+/// 将三元瞬时情绪格式化为给大模型的简短中文描述（如「开心（喜悦 0.65）」或「平静」）。
+pub(super) fn affect_text(affect: Affect) -> String {
+    let label = affect.label();
+    let mut parts = Vec::new();
+    if affect.joy >= 0.15 {
+        parts.push(format!("喜悦 {:.2}", affect.joy));
+    }
+    if affect.fear >= 0.15 {
+        parts.push(format!("受惊 {:.2}", affect.fear));
+    }
+    if affect.anger >= 0.15 {
+        parts.push(format!("炸毛 {:.2}", affect.anger));
+    }
+    if parts.is_empty() {
+        label.to_string()
+    } else {
+        format!("{label}（{}）", parts.join("、"))
+    }
+}
+
 pub(super) fn need_text(value: f32) -> &'static str {
     match value as u32 {
         0..=20 => "很好",
@@ -67,14 +88,19 @@ pub(super) fn extra_traits(persona: &Persona, extras: &[PersonaExtra]) -> String
     traits.join("，")
 }
 
-pub(super) fn extra_styles(extras: &[PersonaExtra]) -> String {
-    extras
-        .iter()
-        .map(|extra| extra.style.trim())
-        .filter(|style| !style.is_empty())
-        .map(|style| format!("- {style}"))
-        .collect::<Vec<_>>()
-        .join("\n")
+pub(super) fn extra_styles(tone: ChatTone, extras: &[PersonaExtra]) -> String {
+    let mut lines: Vec<String> = Vec::new();
+    if let Some(cue) = tone.tone_cue() {
+        lines.push(format!("- {cue}"));
+    }
+    lines.extend(
+        extras
+            .iter()
+            .map(|extra| extra.style.trim())
+            .filter(|style| !style.is_empty())
+            .map(|style| format!("- {style}")),
+    );
+    lines.join("\n")
 }
 
 pub(super) fn behavior_text(behavior: Behavior) -> &'static str {

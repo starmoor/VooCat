@@ -37,12 +37,27 @@ pub(super) use reminders::PendingReminder;
 mod settings;
 mod weather_sync;
 
-pub(super) const BODY_TOOLS: &[&str] = &["stretch", "pounce", "drink", "eat"];
+pub(super) const BODY_TOOLS: &[&str] = &[
+    "stretch",
+    "pounce",
+    "drink",
+    "eat",
+    "knead",
+    "groom",
+    "yawn",
+    "nap",
+    "react_mood",
+];
 pub(super) const BUILTIN_TOOLS: &[&str] = &[
     "stretch",
     "pounce",
     "drink",
     "eat",
+    "knead",
+    "groom",
+    "yawn",
+    "nap",
+    "react_mood",
     "remember",
     "forget",
     "set_reminder",

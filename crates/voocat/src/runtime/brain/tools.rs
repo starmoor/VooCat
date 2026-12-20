@@ -27,6 +27,45 @@ pub fn tool_defs() -> Vec<ToolDef> {
             serde_json::json!({"type": "object", "properties": {}}),
         ),
         ToolDef::function(
+            "knead",
+            "在软垫上踩奶。开心、安心或者撒娇时用。",
+            serde_json::json!({"type": "object", "properties": {}}),
+        ),
+        ToolDef::function(
+            "groom",
+            "舔毛理毛。放松、有点小尴尬或者装作不在意时用。",
+            serde_json::json!({"type": "object", "properties": {}}),
+        ),
+        ToolDef::function(
+            "yawn",
+            "打个大哈欠。犯困、悠闲或者想提醒主人该休息时用。",
+            serde_json::json!({"type": "object", "properties": {}}),
+        ),
+        ToolDef::function(
+            "nap",
+            "趴回窝里打个盹。困了、夜深了或者安静陪着主人时用。",
+            serde_json::json!({"type": "object", "properties": {}}),
+        ),
+        ToolDef::function(
+            "react_mood",
+            "表达这次对话或互动引起的瞬时心情波动（每轮最多一次）。开心/被夸用 joy，受惊/担心用 fear，委屈/炸毛用 anger。",
+            serde_json::json!({
+                "type": "object",
+                "properties": {
+                    "mood": {
+                        "type": "string",
+                        "enum": ["joy", "fear", "anger"],
+                        "description": "情绪通道：joy（开心/温暖）、fear（受惊/紧张）、anger（委屈/炸毛）"
+                    },
+                    "intensity": {
+                        "type": "number",
+                        "description": "可选：情绪波动强度，0.10 到 0.60 之间，默认 0.35"
+                    }
+                },
+                "required": ["mood"]
+            }),
+        ),
+        ToolDef::function(
             "remember",
             "记下关于主人的一件事，以后每次思考都会记得。只记观察到的、有用的事实，一句话。",
             serde_json::json!({

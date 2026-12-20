@@ -215,3 +215,74 @@ fn remember_tool_handles_core_flag_and_non_bool_fallback() {
     assert_eq!(tier_of_substr("晒了会儿太阳"), MemoryTier::Routine);
     assert_eq!(tier_of_substr("温白水"), MemoryTier::Routine);
 }
+
+#[test]
+fn react_mood_and_expanded_body_tools_close_four_way_loop() {
+    use crate::runtime::brain::{Ask, Brain, Memory};
+    use whisker_core::behavior::Behavior;
+    use whisker_llm::{ChatOutcome, ToolCall};
+
+    let (mut app, _rx) = rt_tests::app(rt_tests::monitors(), Point::new(0, 0), None);
+    app.brain = Some(Brain::fake(Memory::default(), |_| unreachable!()));
+
+    // 1. 扩展动作工具在空闲态可驱动内核进入对应行为；nap 在已摆猫窝时走 NapInNest，未摆时自然退化为犯困打哈欠。
+    for (tool, expected) in [
+        ("knead", Behavior::Knead),
+        ("groom", Behavior::Groom),
+        ("yawn", Behavior::Yawn),
+        ("nap", Behavior::Yawn),
+    ] {
+        let (mut fresh, _fresh_rx) = rt_tests::app(rt_tests::monitors(), Point::new(0, 0), None);
+        fresh.brain = Some(Brain::fake(Memory::default(), |_| unreachable!()));
+        invoke_tool(&mut fresh, tool, "{}");
+        assert_eq!(
+            fresh.world.behavior(),
+            expected,
+            "工具 {tool} 应触发 {expected:?}"
+        );
+    }
+    {
+        let (mut nested, _nested_rx) = rt_tests::app(rt_tests::monitors(), Point::new(0, 0), None);
+        nested.brain = Some(Brain::fake(Memory::default(), |_| unreachable!()));
+        let x = nested.world.pos.x;
+        nested.feed(vec![Event::PlaceNest(Some(x))]).unwrap();
+        invoke_tool(&mut nested, "nap", "{}");
+        assert!(
+            nested.world.nest_occupied(),
+            "已摆猫窝时 nap 应触发入窝蜷睡"
+        );
+    }
+
+    // 2. react_mood 注入有界情绪脉冲并温和推动性格微演化；同轮重复调用会被 BODY_TOOLS 去重。
+    let before_aff = app.world.personality().affectionate;
+    app.use_brain_reply(
+        Ask::Chat {
+            text: "你今天真乖".into(),
+        },
+        ChatOutcome {
+            content: "哼，夸我我也要蹭蹭你。".into(),
+            tool_calls: vec![
+                ToolCall::new("m1", "react_mood", r#"{"mood":"joy","intensity":0.95}"#),
+                ToolCall::new("m2", "react_mood", r#"{"mood":"joy","intensity":0.50}"#),
+            ],
+            ..ChatOutcome::default()
+        },
+    );
+    // 0.95 被钳制到 0.60，且第二次同轮调用被拦下，总 joy 仅增一次 <= 0.60。
+    assert!(
+        (app.world.affect().joy - 0.60).abs() < 1e-4,
+        "affect={:?}",
+        app.world.affect()
+    );
+    assert!(
+        app.world.personality().affectionate > before_aff,
+        "积极对话应温和提升粘人度"
+    );
+
+    // 3. 非法 mood 参数安全报错，不污染情绪。
+    let before_affect = app.world.affect();
+    let (ok, note) =
+        app.run_tool_outcome("react_mood", Some(serde_json::json!({"mood": "unknown"})));
+    assert!(!ok, "{note}");
+    assert_eq!(app.world.affect(), before_affect);
+}

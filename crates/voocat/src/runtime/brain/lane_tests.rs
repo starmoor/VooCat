@@ -72,6 +72,7 @@ fn dual_brain(
         logs: VecDeque::new(),
         memory: Memory::default(),
         persona: Persona::default(),
+        chat_tone: super::context::ChatTone::default(),
         mod_tools: Vec::new(),
         persona_extras: Vec::new(),
         reminders_summary: String::new(),

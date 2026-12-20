@@ -127,7 +127,7 @@ fn every_builtin_tool_reaches_its_own_branch() {
     use super::super::super::super::driver::{BODY_TOOLS, BUILTIN_TOOLS};
     // 三处名单要一致：脑子发给大模型的、tool_exists 认的、run_tool 接得住的。
     // 前两处另有测试盯着，这里盯第三处：往名单里加了名字却忘了写分支，大模型调它只会得到“不认识”。
-    assert_eq!(BUILTIN_TOOLS.len(), 9);
+    assert_eq!(BUILTIN_TOOLS.len(), 14);
     assert_eq!(
         BUILTIN_TOOLS,
         &[
@@ -135,6 +135,11 @@ fn every_builtin_tool_reaches_its_own_branch() {
             "pounce",
             "drink",
             "eat",
+            "knead",
+            "groom",
+            "yawn",
+            "nap",
+            "react_mood",
             "remember",
             "forget",
             "set_reminder",

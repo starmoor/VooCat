@@ -30,6 +30,16 @@ impl App {
                     .warn("settings", &format!("应用免打扰设置效果失败：{e}"));
             }
         }
+        self.sync_brain_chat_tone();
+    }
+
+    /// 将当前 `settings.toml` 中的对话性格倾向（粘人 / 傲娇 / 话痨）同步到大模型上下文。
+    pub(in crate::runtime) fn sync_brain_chat_tone(&mut self) {
+        if let Some(brain) = self.brain.as_mut() {
+            brain.set_chat_tone(crate::runtime::context::ChatTone::from_settings(
+                &self.settings,
+            ));
+        }
     }
 
     /// 重新读 `settings.toml`。
@@ -71,6 +81,7 @@ impl App {
                             .info("settings", &format!("大模型已热重载：{described}"));
                         self.brain = Some(brain);
                         self.sync_mod_context();
+                        self.sync_brain_chat_tone();
                         self.refresh_reminders_summary();
                     }
                     Err(e) => {
