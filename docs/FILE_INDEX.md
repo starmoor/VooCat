@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 291 | 53221 | `main.rs` |
+| `voocat` | `crates/voocat/src/` | 292 | 53431 | `main.rs` |
 | `whisker-core` | `crates/whisker-core/src/` | 333 | 64492 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 21 | 3083 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 63 | 10344 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 23 | 4674 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 131 | 21852 | `lib.rs` |
-| `whisker-render` | `crates/whisker-render/src/` | 109 | 20544 | `lib.rs` |
-| `xtask` | `crates/xtask/src/` | 22 | 3726 | `main.rs` |
-| **合计** | - | **993** | **181936** | - |
+| `whisker-render` | `crates/whisker-render/src/` | 110 | 21118 | `lib.rs` |
+| `xtask` | `crates/xtask/src/` | 22 | 3731 | `main.rs` |
+| **合计** | - | **995** | **182725** | - |
 
 ## 源码索引
 
-### voocat（291 个文件，53221 行）
+### voocat（292 个文件，53431 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -81,8 +81,8 @@
 | `commands/render/poses/meta.rs` | 命名姿态元数据：默认多帧条带采样时长、退出演出主题与互动扩展道具映射。 | 77 |
 | `commands/render/poses/presets.rs` | `voocat render --pose` 的静态与手工编排预设姿态表（含基础表情、惊吓、落地与疾冲姿态）。 | 198 |
 | `commands/render/poses/tests.rs` | `voocat render --pose` 命名姿态表单元测试：核心采样器对齐与表情通道符号校验。 | 109 |
-| `commands/render/props.rs` | 道具预览与开箱第三幕铭牌渲染：支持包裹、铭牌刻字/擦除、信号波与整窗叠加预览（详见 `props/overlays.rs`）。 | 369 |
-| `commands/render/props/overlays.rs` | 道具整窗场景预览辅助：猫窝、气泡皮肤、深夜月光柔化、桌面小水碗、呼吸引导光环与番茄钟进度弧。 | 371 |
+| `commands/render/props.rs` | 道具预览与开箱第三幕铭牌渲染：支持包裹、铭牌刻字/擦除、信号波与整窗叠加预览（详见 `props/overlays.rs`）。 | 373 |
+| `commands/render/props/overlays.rs` | 道具整窗场景预览辅助：猫窝、气泡皮肤、深夜月光柔化、桌面小水碗、呼吸引导光环与番茄钟进度弧。 | 398 |
 | `commands/render/tests.rs` | headless 渲染命令单元测试：诊断 JSON、探头裁剪与参数校验。 | 130 |
 | `commands/selftest.rs` | selftest：headless 自检，不建窗口。每项检查有名字、结果与细节，`--json` 给 AI 读。 | 150 |
 | `commands/settings.rs` | `voocat settings show\|set`：查看或修改音量、静音、漫步频率、窗顶地形、开机自启与大模型配置，并通知运行中的实例热重载。 | 235 |
@@ -208,7 +208,8 @@
 | `runtime/helpers.rs` | 运行时辅助函数与 `App` 单轮步进收口方法。 | 205 |
 | `runtime/helpers/hub.rs` | 传感器中枢命名锁竞选、使用记录清理与提醒摘要同步辅助。 | 110 |
 | `runtime/helpers/render.rs` | 运行时整窗渲染组装、窗口定位与常驻气泡动作按钮命中点击辅助。 | 187 |
-| `runtime/helpers/render_overlays.rs` | 运行时场景只读叠层映射辅助：将内核激光、氛围、毛线球、微天气、晒太阳、抓板、肉垫爪印、暖绒猫窝与桌面小水碗状态映射为渲染叠加参数。 | 403 |
+| `runtime/helpers/render_overlays.rs` | 运行时场景只读叠层映射辅助：将内核激光、氛围、毛线球、微天气、晒太阳、抓板、肉垫爪印、暖绒猫窝与桌面小水碗状态映射为渲染叠加参数。 | 443 |
+| `runtime/helpers/render_overlays_plant_tests.rs` | 桌面小花盆实时渲染叠层接线离线单测（覆盖五阶成长映射、浇水脉动、微风相位、勿扰/遮盖门控与非有限值保护）。 | 139 |
 | `runtime/helpers/render_overlays_tests.rs` | 运行时场景只读叠层映射辅助的离线单元测试（覆盖激光、毛线球、氛围、微天气、晒太阳、抓板、肉垫爪印与暖绒猫窝）。 | 540 |
 | `runtime/helpers/sticker.rs` | 透明 PNG 萌态贴纸导出辅助（ID-55）：渲染 384×384 高清透明帧并安全落盘至 `stickers/` 目录。 | 196 |
 | `runtime/init.rs` | 实例运行时启动引导：日志清理、控制通道监听、存档/配置/mod/大模型加载与开箱触发。 | 242 |
@@ -923,7 +924,7 @@
 | `window/sensors.rs` | 宠物窗口全局输入钩子、前台窗口监听与会话通知的线程本地生命周期管理。 | 74 |
 | `window/surface.rs` | 宠物窗口的 Win32 窗口类注册、DIB 位图创建与 `Surface` trait 实现。 | 115 |
 
-### whisker-render（109 个文件，20544 行）
+### whisker-render（110 个文件，21118 行）
 
 > 路径前缀：`crates/whisker-render/src/`
 
@@ -988,11 +989,12 @@
 | `props/tag/tests.rs` | 鱼形铭牌光标闪动、凹槽定位与混合字符边界单元测试。 | 83 |
 | `props/tests.rs` | 开箱道具画法的单元测试，覆盖包裹、寄出便签、铭牌、天线星芒与信号波纹。 | 184 |
 | `props/tests/edges_and_act3.rs` | 道具非有限坐标回退、铭牌退格/压暗态与第三幕背景纸箱边界单元测试。 | 101 |
-| `scene.rs` | 整窗合成：上面 96 给气泡，下面 192 是猫。窗口的像素就是这里画出来的。 | 550 |
+| `scene.rs` | 整窗合成：上面 96 给气泡，下面 192 是猫。窗口的像素就是这里画出来的。 | 554 |
 | `scene/breathing_aura.rs` | 专注呼吸引导柔和光环原语（ID-76）：低饱和薄荷青/柔天蓝同心光晕与吸停呼停四阶段缓动。 | 181 |
 | `scene/bubble.rs` | 整窗合成中的气泡排版、字号自适应、顶边定位与画布贴片辅助函数。 | 115 |
 | `scene/desk_plant.rs` | 桌面绿植盆栽五阶段成长视觉原语（ID-79）：暖陶圆盆、深色花土、猫草嫩叶至盛开小花及浇水微光水珠。 | 583 |
 | `scene/focus_ring.rs` | 番茄钟极简进度光环角标原语（ID-80）：低干扰安全角落细圆环底轨、圆头进度弧与极简中心微点。 | 167 |
+| `scene/highlight_card.rs` | 今日陪伴高光贴纸卡原语（ID-82）：输出 384×416 透明圆角暖杏奶白留念卡，上方居中展示猫咪与配饰，底部展示脱敏专注/猫步/心情徽章。 | 570 |
 | `scene/layers.rs` | 整窗合成的序列帧替换叠加层与窗口局部遮挡（隐藏、暗影）应用辅助。 | 72 |
 | `scene/overlays.rs` | 整窗合成叠加层参数定义：序列帧、激光、氛围、毛线球、微天气、肉垫爪印、暖绒猫窝、小水碗与外观风格。 | 105 |
 | `scene/tests.rs` | 整窗合成与遮挡阴影的单元测试。 | 314 |
@@ -1039,7 +1041,7 @@
 | `ui/tests/menu.rs` | 弹出菜单排版、命中测试、工作区定位与高斯模糊背板单元测试。 | 203 |
 | `ui/tests/menu/render.rs` | 弹出菜单高斯模糊背板裁剪、禁用项绘制与超长标签截断回归测试。 | 157 |
 
-### xtask（22 个文件，3726 行）
+### xtask（22 个文件，3731 行）
 
 > 路径前缀：`crates/xtask/src/`
 
@@ -1058,7 +1060,7 @@
 | `render.rs` | `docs/FILE_INDEX.md` Markdown 索引渲染（内置资源采集与摘要提取见 `render/assets.rs`）。 | 99 |
 | `render/assets.rs` | 内置资源文件（Lua / TOML / JSON）采集与一句话摘要提取。 | 190 |
 | `snapshots.rs` | 渲染视觉回归快照：批量调用 `voocat render` 生成代表性姿态帧，与基线 PNG 逐像素对比并输出差异掩码。 | 220 |
-| `snapshots/cases.rs` | 渲染视觉回归快照清单：覆盖基础站/坐/卧、R9e、R9f、头晕、气泡与探头裁剪等代表性帧。 | 393 |
+| `snapshots/cases.rs` | 渲染视觉回归快照清单：覆盖基础站/坐/卧、R9e、R9f、头晕、气泡与探头裁剪等代表性帧。 | 398 |
 | `snapshots/compare.rs` | 视觉回归快照逐张对比与差异掩码输出。 | 128 |
 | `snapshots/diff.rs` | 渲染快照逐像素差异统计、阈值判定与高亮差异掩码图生成。 | 110 |
 | `snapshots/png.rs` | 纯标准库 8 位 PNG 解码器（支持 RFC 1951 DEFLATE 解压与多种色彩类型还原）。 | 160 |
