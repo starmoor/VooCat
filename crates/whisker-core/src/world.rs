@@ -2,7 +2,7 @@
 //! 管窗口不跑出工作区、透明处点击穿透、拖动、呼吸眨眼与看向光标；
 //! R2 起还养着一个感知状态机，把传感器事件攒成“现在是什么情况”；
 //! R3 起由 `Observe` 推进数值与心思，并由 `Observe`/`Tick` 共享的单调水位入口推进动作与微动作层。
-//! 子模块导航：构造与事件入口 `ctor`、事件分发 `events`、只读查询与存档发言接口 `query`、调试覆写与诊断 `debug`、运行时表情混合 `expression`、辅助步进与裁剪 `helpers`、激光红点逗猫 `laser`、钻纸箱躲猫猫 `peek_box`、零食交互投喂 `treat`、可拨动毛线球 `yarn_ball`、摸头呼噜与敏感区 `petting`、微天气状态机 `weather`、晒太阳与猫抓板解压 `sunbath_scratch`、踩踩肉垫印 `pawprints`、桌面猫窝小基地 `nest`、多猫同屏小剧场 `peer_skit`、每日猫步计步器 `pedometer`、快捷倒计时 `quick_timer`、桌面小水碗与喝水打卡 `water_bowl`、桌面专注呼吸引导 `breathing`、桌面小花盆微养成 `plant`、运行期里程碑快照 `milestones`、专注里程碑彩蛋引擎 `milestone_easter_egg`、氛围情绪粒子推导 `ambient_mood`、纪念日与久坐深夜关怀 `care_nudge`、番茄钟陪伴模式 `pomodoro`、帧率与姿态合成 `pose`、窗口地形与布局复位 `terrain`、窗顶支撑跟踪与失撑恢复 `support`、单拍推进 `tick`。
+//! 子模块导航：构造与事件入口 `ctor`、事件分发 `events`、只读查询与存档发言接口 `query`、调试覆写与诊断 `debug`、运行时表情混合 `expression`、辅助步进与裁剪 `helpers`、心情性格互动大脑与自然鼠标逗猫 `engagement`、激光红点逗猫 `laser`、钻纸箱躲猫猫 `peek_box`、零食交互投喂 `treat`、可拨动毛线球 `yarn_ball`、摸头呼噜与敏感区 `petting`、微天气状态机 `weather`、晒太阳与猫抓板解压 `sunbath_scratch`、踩踩肉垫印 `pawprints`、桌面猫窝小基地 `nest`、多猫同屏小剧场 `peer_skit`、每日猫步计步器 `pedometer`、快捷倒计时 `quick_timer`、桌面小水碗与喝水打卡 `water_bowl`、桌面专注呼吸引导 `breathing`、桌面小花盆微养成 `plant`、运行期里程碑快照 `milestones`、专注里程碑彩蛋引擎 `milestone_easter_egg`、氛围情绪粒子推导 `ambient_mood`、纪念日与久坐深夜关怀 `care_nudge`、番茄钟陪伴模式 `pomodoro`、帧率与姿态合成 `pose`、窗口地形与布局复位 `terrain`、窗顶支撑跟踪与失撑恢复 `support`、单拍推进 `tick`。
 
 use crate::{
     anim::Anim,
@@ -34,6 +34,7 @@ mod breathing;
 mod care_nudge;
 mod ctor;
 mod debug;
+mod engagement;
 mod events;
 mod expression;
 mod helpers;
@@ -70,6 +71,10 @@ pub use care_nudge::{
     CareNudgeInput, CareNudgeKind, CareQuietGates, HolidayKind, is_late_night,
 };
 pub use debug::{DebugOverrides, DebugPatch, MAX_DEBUG_JUMP_HOPS, TerrainDebugSummary};
+pub use engagement::{
+    EngagementSnapshot, HAND_PLAY_COOLDOWN_MS, HAND_PLAY_IDLE_FALLBACK_MS, HAND_PLAY_MAX_DIST_PX,
+    HAND_PLAY_MIN_DIST_PX, HAND_PLAY_MIN_REVERSALS, HAND_PLAY_MIN_TRAVEL_PX, HandPlayReaction,
+};
 pub use helpers::fit_speech;
 use helpers::{pick_area, pick_area_idx};
 pub use laser::{
@@ -125,8 +130,8 @@ pub use weather::{WEATHER_FADE_IN_MS, WEATHER_REACTION_COOLDOWN_MS, WeatherVisua
 pub use yarn_ball::{
     YARN_BAT_COOLDOWN_MS, YARN_BAT_RANGE_PX, YARN_CURSOR_FLICK_RANGE_PX, YARN_DEFAULT_FLICK_VX,
     YARN_DEFAULT_SPAWN_VX, YARN_EDGE_RESTITUTION, YARN_FRICTION_PX_S2, YARN_IDLE_TIMEOUT_MS,
-    YARN_MAX_BATS, YARN_MAX_DURATION_MS, YARN_MAX_SPEED_PX_S, YARN_RADIUS_PX, YARN_STOP_EPS_PX_S,
-    YarnVisualState,
+    YARN_LOCAL_MAX_X, YARN_LOCAL_MIN_X, YARN_MAX_BATS, YARN_MAX_DURATION_MS, YARN_MAX_SPEED_PX_S,
+    YARN_RADIUS_PX, YARN_STOP_EPS_PX_S, YarnVisualState,
 };
 
 pub(super) const LANDING_FX_GROUND_MS: u64 = 950;
@@ -341,6 +346,8 @@ pub struct World {
     plant: plant::PlantState,
     /// 「专注里程碑解锁猫咪专属小口头禅与彩蛋动作」引擎状态（仅驻留内存，不写入 `Snapshot`）。
     milestone_eggs: milestone_easter_egg::MilestoneEggState,
+    /// 「心情 × 性格」自然鼠标逗猫概率状态机（仅驻留内存，不写入 `Snapshot`）。
+    hand_play: engagement::HandPlayState,
 }
 
 #[cfg(test)]

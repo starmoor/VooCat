@@ -34,8 +34,10 @@ pub const YARN_CURSOR_FLICK_RANGE_PX: f32 = 42.0;
 const YARN_CURSOR_FLICK_COOLDOWN_MS: u64 = 450;
 /// 垂直弹跳重力加速度（逻辑像素/秒²）。
 const YARN_GRAVITY_PX_S2: f32 = 980.0;
-/// 边缘安全留白（逻辑像素）。
-const YARN_EDGE_MARGIN_PX: f32 = 8.0;
+/// 猫窗（192×288 逻辑安全可见区）内毛线球允许滚动的最小相对逻辑 X（ID-85）。
+pub const YARN_LOCAL_MIN_X: f32 = 32.0;
+/// 猫窗（192×288 逻辑安全可见区）内毛线球允许滚动的最大相对逻辑 X（ID-85）。
+pub const YARN_LOCAL_MAX_X: f32 = 160.0;
 
 /// 供渲染层（`draw_rolling_yarn_ball`）与控制面直连的只读毛线球视觉与物理状态快照。
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -202,12 +204,21 @@ impl World {
     fn yarn_bounds_logical(&self) -> (f32, f32, f32) {
         let area = self.area();
         let scale = safe_scale(self.scale);
-        let min_x = area.x as f32 / scale + YARN_RADIUS_PX + YARN_EDGE_MARGIN_PX;
-        let max_x = ((i64::from(area.x) + i64::from(area.w)) as f32 / scale
-            - YARN_RADIUS_PX
-            - YARN_EDGE_MARGIN_PX)
-            .max(min_x);
-        let ground_y = (i64::from(area.y) + i64::from(area.h)) as f32 / scale;
+        let win_left = self.pos.x as f32 / scale;
+        let win_w = (self.size.x.max(1)) as f32 / scale;
+        // 严格约束在猫窗 192×288 安全可见区相对坐标 `lx ∈ [32.0, 160.0]` 内，任意位置与 DPI 均不裁切。
+        let (local_min, local_max) = if win_w >= YARN_LOCAL_MAX_X + YARN_RADIUS_PX {
+            (YARN_LOCAL_MIN_X, YARN_LOCAL_MAX_X)
+        } else {
+            let lo = (win_w * 0.2).clamp(YARN_RADIUS_PX, YARN_LOCAL_MIN_X);
+            let hi = (win_w - lo).max(lo);
+            (lo, hi)
+        };
+        let min_x = win_left + local_min;
+        let max_x = (win_left + local_max).max(min_x);
+        let win_bottom = (i64::from(self.pos.y) + i64::from(self.size.y)) as f32 / scale;
+        let area_bottom = (i64::from(area.y) + i64::from(area.h)) as f32 / scale;
+        let ground_y = win_bottom.min(area_bottom);
         (min_x, max_x, ground_y)
     }
 
@@ -220,11 +231,11 @@ impl World {
         self.leave_nest_gracefully();
         self.exit_peer_skit_safely();
         self.exit_breathing_safely();
+        self.exit_hand_play_safely();
         let (min_x, max_x, ground_y) = self.yarn_bounds_logical();
-        let scale = safe_scale(self.scale);
-        let cat_cx = (self.pos.x.saturating_add(self.size.x / 2)) as f32 / scale;
+        let mid_x = (min_x + max_x) * 0.5;
         let dir = if self.behavior.facing_left { -1.0 } else { 1.0 };
-        let start_x = (cat_cx + dir * 68.0).clamp(min_x, max_x);
+        let start_x = (mid_x + dir * 28.0).clamp(min_x, max_x);
 
         self.yarn.reset();
         self.yarn.active = true;
@@ -439,17 +450,17 @@ impl World {
             && self.yarn.bat_cooldown_ms == 0
             && !self.behavior.is_physical()
         {
-            // 近距伸爪拍击：尽量往宽阔一侧拍，避免贴墙原地死磕。
+            // 窗口安全区内近距伸爪拍击：尽量往宽阔一侧柔和拨出，触边弹性反弹减速。
             let room_right = max_x - self.yarn.x;
             let room_left = self.yarn.x - min_x;
-            let bat_dir = if room_right < 90.0 {
+            let bat_dir = if room_right < 42.0 {
                 -1.0
-            } else if room_left < 90.0 || dx_to_ball >= 0.0 {
+            } else if room_left < 42.0 || dx_to_ball >= 0.0 {
                 1.0
             } else {
                 -1.0
             };
-            self.yarn.vx = bat_dir * 340.0;
+            self.yarn.vx = bat_dir * 220.0;
             self.yarn.vy = 135.0;
             self.yarn.bounce_squash = 0.36;
             self.yarn.idle_ms = 0;

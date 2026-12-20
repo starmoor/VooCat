@@ -148,6 +148,8 @@ pub struct BehaviorState {
     contagion: contagion::ContagionState,
     dizzy: dizzy::DizzyState,
     live_cursor: Option<Point>,
+    /// 原地演出位移锁：激活时禁止自主选择 `Walk`/`Jump`/`Peek(ScreenEdge)` 等位移行为（ID-85）。
+    stationary_activity_lock: bool,
     /// 对鼠标的兴趣，0 到 1，满了就去追。
     interest: f32,
     /// 光标停留在互动区内的累计毫秒数，满阈值才允许涨兴趣。
@@ -207,6 +209,7 @@ impl BehaviorState {
             contagion: contagion::ContagionState::default(),
             dizzy: dizzy::DizzyState::new(),
             live_cursor: None,
+            stationary_activity_lock: false,
             interest: 0.0,
             near_cursor_ms: 0,
             active_ms: 0,

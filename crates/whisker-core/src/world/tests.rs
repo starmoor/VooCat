@@ -18,6 +18,8 @@ mod cross_feature_audit;
 #[cfg(test)]
 mod debug_edit;
 #[cfg(test)]
+mod engagement;
+#[cfg(test)]
 mod expression;
 #[cfg(test)]
 mod fuzz;
