@@ -3,18 +3,26 @@
 use whisker_core::{behavior::WanderFrequency, event::WeatherKind};
 use whisker_platform::settings::{SettingsPatch, WeatherModeSetting};
 use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::WindowsAndMessaging::GetDlgItem;
+use windows::Win32::UI::WindowsAndMessaging::{GetDlgItem, SendMessageW};
 
 use crate::ui::segmented;
 
 use super::controls::{ACCESSORIES, AMBIENT_SOUNDS, BUBBLE_SKINS, WEATHER_KINDS};
 use super::{
-    ID_ACCESSORY, ID_AMBIENT_FOLLOW_POMO, ID_AMBIENT_SOUND, ID_AMBIENT_VOL, ID_AUTOSTART,
-    ID_BUBBLE_SKIN, ID_DND, ID_LLM_BASE_URL, ID_LLM_ENABLED, ID_LLM_KEY, ID_LLM_MODEL,
-    ID_LLM_PROVIDER, ID_MOONLIGHT_TINT, ID_MUTED, ID_POMO_BREAK, ID_POMO_FOCUS, ID_SHADOW_STYLE,
-    ID_SHOW_DEBUG_MENU, ID_VOLUME, ID_WANDER, ID_WEATHER_CITY, ID_WEATHER_MANUAL, ID_WEATHER_MODE,
-    ReminderSlot, is_checked, read_text, with_active,
+    CB_GETCURSEL_MSG, ID_ACCESSORY, ID_AMBIENT_FOLLOW_POMO, ID_AMBIENT_SOUND, ID_AMBIENT_VOL,
+    ID_AUTOSTART, ID_BUBBLE_SKIN, ID_DND, ID_LLM_BASE_URL, ID_LLM_ENABLED, ID_LLM_KEY,
+    ID_LLM_MODEL, ID_LLM_PROVIDER, ID_MOONLIGHT_TINT, ID_MUTED, ID_POMO_BREAK, ID_POMO_FOCUS,
+    ID_SHADOW_STYLE, ID_SHOW_DEBUG_MENU, ID_VOLUME, ID_WANDER, ID_WEATHER_CITY, ID_WEATHER_MANUAL,
+    ID_WEATHER_MODE, ReminderSlot, is_checked, read_text, with_active,
 };
+
+unsafe fn combo_sel(hwnd: HWND, id: i32) -> usize {
+    unsafe { GetDlgItem(Some(hwnd), id) }
+        .map(|ctrl| unsafe { SendMessageW(ctrl, CB_GETCURSEL_MSG, None, None).0 })
+        .ok()
+        .and_then(|v| usize::try_from(v).ok())
+        .unwrap_or(0)
+}
 
 const DEFAULT_POMODORO_FOCUS_MINS: u16 = 25;
 const DEFAULT_POMODORO_BREAK_MINS: u16 = 5;
@@ -66,18 +74,14 @@ pub(super) unsafe fn handle_save(hwnd: HWND) {
         &unsafe { read_text(hwnd, ID_POMO_BREAK) },
         DEFAULT_POMODORO_BREAK_MINS,
     );
-    let bubble_idx = unsafe { GetDlgItem(Some(hwnd), ID_BUBBLE_SKIN) }
-        .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
-        .unwrap_or(0);
+    let bubble_idx = unsafe { combo_sel(hwnd, ID_BUBBLE_SKIN) };
     let bubble_skin = BUBBLE_SKINS
         .get(bubble_idx)
         .copied()
         .unwrap_or("default")
         .to_string();
     let moonlight_tint = unsafe { is_checked(hwnd, ID_MOONLIGHT_TINT) };
-    let acc_idx = unsafe { GetDlgItem(Some(hwnd), ID_ACCESSORY) }
-        .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
-        .unwrap_or(0);
+    let acc_idx = unsafe { combo_sel(hwnd, ID_ACCESSORY) };
     let accessory = ACCESSORIES
         .get(acc_idx)
         .copied()
@@ -87,9 +91,7 @@ pub(super) unsafe fn handle_save(hwnd: HWND) {
         .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
         .unwrap_or(0);
     let weather_mode = WeatherModeSetting::from_index(weather_mode_idx);
-    let weather_manual_idx = unsafe { GetDlgItem(Some(hwnd), ID_WEATHER_MANUAL) }
-        .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
-        .unwrap_or(0);
+    let weather_manual_idx = unsafe { combo_sel(hwnd, ID_WEATHER_MANUAL) };
     let weather_manual = WEATHER_KINDS
         .get(weather_manual_idx)
         .copied()
@@ -97,9 +99,7 @@ pub(super) unsafe fn handle_save(hwnd: HWND) {
     let weather_city = whisker_platform::settings::normalize_weather_city(&unsafe {
         read_text(hwnd, ID_WEATHER_CITY)
     });
-    let ambient_idx = unsafe { GetDlgItem(Some(hwnd), ID_AMBIENT_SOUND) }
-        .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
-        .unwrap_or(0);
+    let ambient_idx = unsafe { combo_sel(hwnd, ID_AMBIENT_SOUND) };
     let ambient_sound = AMBIENT_SOUNDS
         .get(ambient_idx)
         .copied()

@@ -30,9 +30,11 @@ fn sequoia_light_and_dark_themes_have_expected_polarity() {
     assert_eq!(Theme::sequoia(false), &SEQUOIA);
     assert_eq!(Theme::sequoia(true), &SEQUOIA_DARK);
     assert!(SEQUOIA.text_primary[0] < SEQUOIA.window_bg[0]);
+    assert!(SEQUOIA.sidebar_bg[0] < SEQUOIA.window_bg[0]);
     assert!(SEQUOIA.card_bg[0] < SEQUOIA.window_bg[0]);
     assert!(SEQUOIA.input_bg[0] > SEQUOIA.card_bg[0]);
     assert!(SEQUOIA_DARK.text_primary[0] > SEQUOIA_DARK.window_bg[0]);
+    assert!(SEQUOIA_DARK.sidebar_bg[0] > SEQUOIA_DARK.window_bg[0]);
     assert!(SEQUOIA_DARK.card_bg[0] > SEQUOIA_DARK.window_bg[0]);
     assert!(SEQUOIA_DARK.input_bg[0] < SEQUOIA_DARK.card_bg[0]);
 }

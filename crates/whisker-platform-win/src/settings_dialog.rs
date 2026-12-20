@@ -1,5 +1,5 @@
-//! 原生 Win32 设置面板：macOS 15 分组卡片风格，不嵌 WebView、不开端口，支持 Per-Monitor DPI。
-//! 子模块导航：控件布局与重排 `controls`、事件处理与重绘 `handlers`、控件 ID 与消息常量 `ids`、实例管理交互 `instances`、多模式定时提醒 `reminders`、保存与归一化 `save`、窗口生命周期与外观刷新 `window`。
+//! 原生 Win32 设置面板：macOS 15 Sequoia 侧边栏导航 + 单列分组卡片风格，不嵌 WebView、不开端口，支持 Per-Monitor DPI。
+//! 子模块导航：控件布局与重排 `controls`、事件处理与重绘 `handlers`、控件 ID 与消息常量 `ids`、实例管理交互 `instances`、多模式定时提醒 `reminders`、保存与归一化 `save`、左侧导航边栏 `sidebar`、窗口生命周期与外观刷新 `window`。
 
 use std::{
     cell::RefCell,
@@ -11,7 +11,7 @@ use whisker_core::{behavior::WanderFrequency, gaze::GazeMode};
 use whisker_platform::settings::{
     InstanceView, NewReminder, ReminderView, SettingsPatch, SettingsView,
 };
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::PCWSTR;
@@ -30,6 +30,7 @@ mod ids;
 mod instances;
 mod reminders;
 mod save;
+mod sidebar;
 mod window;
 use controls::{CLIENT_H, CLIENT_W, populate_controls};
 use handlers::{is_checked, read_text};
@@ -52,6 +53,8 @@ struct DialogState {
     dpi: i32,
     fonts: UiFonts,
     brushes: UiBrushes,
+    active_page: usize,
+    hovered_page: Option<usize>,
     focused_id: i32,
     done: bool,
     saved: Option<SettingsPatch>,
@@ -133,6 +136,8 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
                 dpi,
                 fonts: UiFonts::new(dpi),
                 brushes: UiBrushes::new(),
+                active_page: 0,
+                hovered_page: None,
                 focused_id: 0,
                 done: false,
                 saved: None,

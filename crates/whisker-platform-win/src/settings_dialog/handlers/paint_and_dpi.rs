@@ -1,40 +1,75 @@
-//! 设置面板的自绘背景、焦点环更新、点击聚焦输入框与 `WM_DPICHANGED` 重排逻辑。
+//! 设置面板的自绘背景（含左侧导航边栏）、焦点环更新、点击切换分页/聚焦输入框与 `WM_DPICHANGED` 重排逻辑。
 
-use whisker_render::ui::PanelSurface;
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
-use windows::Win32::Graphics::Gdi::InvalidateRect;
-use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+use whisker_render::ui::{PanelSurface, controls::render_panel_bg};
+use windows::Win32::Foundation::{HWND, LPARAM, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, InvalidateRect, PAINTSTRUCT};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    SetFocus, TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetDlgItem, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
+    GetClientRect, GetDlgItem, SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
 };
 
 use crate::ui::{
-    UiFonts, invalidate_logical, outer_size_for_client, paint_panel_bg, scale_dpi, theme,
+    UiFonts, blit_frame, dpi_scale, invalidate_logical, outer_size_for_client, scale_dpi, theme,
 };
 
 use super::super::controls::{
-    CARDS, DIVIDERS, FontHandles, INPUT_FRAMES, apply_layout, input_frame_for_mode,
-    visible_input_frame,
+    FontHandles, INPUT_FRAMES, apply_layout, input_frame_for_mode, page_cards, page_dividers,
+    sync_page_visibility, visible_input_frame,
 };
-use super::super::{CLIENT_H, CLIENT_W, RECT, WIN_EX_STYLE, WIN_STYLE, with_active};
+use super::super::sidebar::{SIDEBAR_W, draw_sidebar_labels, hit_test, paint_sidebar_bg};
+use super::super::{CLIENT_H, CLIENT_W, WIN_EX_STYLE, WIN_STYLE, with_active};
 
 pub(super) unsafe fn paint_dialog(hwnd: HWND) {
-    let Some((dpi, focused_id, rem_mode)) = with_active(|s| (s.dpi, s.focused_id, s.rem_mode))
-    else {
+    let Some((dpi, active_page, hovered_page, focused_id, rem_mode, fonts)) = with_active(|s| {
+        (
+            s.dpi,
+            s.active_page,
+            s.hovered_page,
+            s.focused_id,
+            s.rem_mode,
+            FontHandles {
+                body: s.fonts.body,
+                semibold: s.fonts.semibold,
+                section: s.fonts.section,
+                caption: s.fonts.caption,
+            },
+        )
+    }) else {
         return;
     };
     let inputs: Vec<_> = INPUT_FRAMES
         .iter()
-        .filter(|&&(id, _)| visible_input_frame(id, rem_mode))
-        .map(|&(id, r)| input_frame_for_mode(id, r, rem_mode).to_input(focused_id == id))
+        .filter(|&&(id, _, owner)| visible_input_frame(id, owner, active_page, rem_mode))
+        .map(|&(id, r, _)| input_frame_for_mode(id, r, rem_mode).to_input(focused_id == id))
         .collect();
+    let t = theme::current();
     let surface = PanelSurface {
-        bg: theme::current().window_bg,
-        cards: &CARDS,
-        dividers: &DIVIDERS,
+        bg: t.window_bg,
+        cards: page_cards(active_page),
+        dividers: page_dividers(active_page),
         inputs: &inputs,
     };
-    unsafe { paint_panel_bg(hwnd, dpi, &surface) };
+    let mut ps = PAINTSTRUCT::default();
+    let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
+    let mut rc = RECT::default();
+    if !hdc.is_invalid() && unsafe { GetClientRect(hwnd, &mut rc).is_ok() } {
+        let (pw, ph) = (
+            rc.right.saturating_sub(rc.left).max(0) as u32,
+            rc.bottom.saturating_sub(rc.top).max(0) as u32,
+        );
+        if let Some(mut frame) = render_panel_bg(pw, ph, dpi_scale(dpi), t, &surface) {
+            paint_sidebar_bg(&mut frame, dpi, t, active_page, hovered_page);
+            unsafe {
+                blit_frame(hdc, 0, 0, &frame);
+                draw_sidebar_labels(hdc, dpi, fonts, active_page);
+            }
+        }
+    }
+    unsafe {
+        let _ = EndPaint(hwnd, &ps);
+    }
 }
 
 pub(super) unsafe fn handle_dpi_changed(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) {
@@ -84,27 +119,90 @@ pub(super) fn update_focus_ring(hwnd: HWND, id: i32, gained: bool) {
             prev
         };
         s.focused_id = next;
-        (prev != next).then_some((s.dpi, s.rem_mode, prev, next))
+        (prev != next).then_some((s.dpi, s.active_page, s.rem_mode, prev, next))
     })
     .flatten();
-    if let Some((dpi, rem_mode, prev, next)) = changed {
+    if let Some((dpi, active_page, rem_mode, prev, next)) = changed {
         for target in [prev, next] {
-            if let Some((_, base_r)) = INPUT_FRAMES.iter().find(|&&(fid, _)| fid == target) {
-                let r = input_frame_for_mode(target, *base_r, rem_mode);
+            if let Some(&(_, base_r, owner)) =
+                INPUT_FRAMES.iter().find(|&&(fid, _, _)| fid == target)
+                && visible_input_frame(target, owner, active_page, rem_mode)
+            {
+                let r = input_frame_for_mode(target, base_r, rem_mode);
                 unsafe { invalidate_logical(hwnd, dpi, r.x - 4, r.y - 4, r.w + 8, r.h + 8) };
             }
         }
     }
 }
 
-pub(super) unsafe fn focus_clicked_input(hwnd: HWND, lparam: LPARAM) {
+pub(super) unsafe fn handle_sidebar_hover(hwnd: HWND, lparam: LPARAM) {
     let px = (lparam.0 & 0xFFFF) as i16 as i32;
     let py = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
-    let Some((dpi, rem_mode)) = with_active(|s| (s.dpi, s.rem_mode)) else {
+    let changed = with_active(|s| {
+        let next = hit_test(px, py, s.dpi);
+        if s.hovered_page != next {
+            s.hovered_page = next;
+            Some((s.dpi, next.is_some()))
+        } else {
+            None
+        }
+    })
+    .flatten();
+    if let Some((dpi, need_track)) = changed {
+        if need_track {
+            let mut tme = TRACKMOUSEEVENT {
+                cbSize: std::mem::size_of::<TRACKMOUSEEVENT>() as u32,
+                dwFlags: TME_LEAVE,
+                hwndTrack: hwnd,
+                dwHoverTime: 0,
+            };
+            unsafe {
+                let _ = TrackMouseEvent(&mut tme);
+            }
+        }
+        unsafe { invalidate_logical(hwnd, dpi, 0, 0, SIDEBAR_W, CLIENT_H) };
+    }
+}
+
+pub(super) unsafe fn handle_sidebar_leave(hwnd: HWND) {
+    let changed = with_active(|s| {
+        if s.hovered_page.take().is_some() {
+            Some(s.dpi)
+        } else {
+            None
+        }
+    })
+    .flatten();
+    if let Some(dpi) = changed {
+        unsafe { invalidate_logical(hwnd, dpi, 0, 0, SIDEBAR_W, CLIENT_H) };
+    }
+}
+
+pub(super) unsafe fn handle_left_click(hwnd: HWND, lparam: LPARAM) {
+    let px = (lparam.0 & 0xFFFF) as i16 as i32;
+    let py = ((lparam.0 >> 16) & 0xFFFF) as i16 as i32;
+    let switch = with_active(|s| {
+        let target = hit_test(px, py, s.dpi)?;
+        if target != s.active_page {
+            s.active_page = target;
+            s.focused_id = 0;
+            Some((target, s.rem_mode))
+        } else {
+            None
+        }
+    })
+    .flatten();
+    if let Some((page, rem_mode)) = switch {
+        unsafe { sync_page_visibility(hwnd, page, rem_mode) };
+        return;
+    }
+
+    let Some((dpi, active_page, rem_mode)) = with_active(|s| (s.dpi, s.active_page, s.rem_mode))
+    else {
         return;
     };
-    for &(id, base_r) in &INPUT_FRAMES {
-        if !visible_input_frame(id, rem_mode) {
+    for &(id, base_r, owner) in &INPUT_FRAMES {
+        if !visible_input_frame(id, owner, active_page, rem_mode) {
             continue;
         }
         let r = input_frame_for_mode(id, base_r, rem_mode);

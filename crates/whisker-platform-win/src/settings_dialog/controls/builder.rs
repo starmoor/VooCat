@@ -1,4 +1,4 @@
-//! 设置面板子控件构建器：封装静态文本、输入框、开关、按钮与列表框的创建。
+//! 设置面板子控件构建器：封装静态文本、输入框、开关、按钮、列表框与下拉选择框的创建。
 
 use whisker_render::ui::controls::{ButtonKind, ToggleAlign};
 use windows::Win32::Foundation::HWND;
@@ -158,5 +158,47 @@ impl Builder {
             id,
         };
         unsafe { spawn_child(self.hwnd, self.inst, self.fonts.body, self.dpi, &spec) }
+    }
+
+    pub(in crate::settings_dialog) unsafe fn combo(
+        &self,
+        id: i32,
+        r: BoxRect,
+        labels: &[&str],
+        selected: usize,
+    ) -> HWND {
+        let spec = ChildSpec {
+            class: "COMBOBOX",
+            text: "",
+            style: WS_CHILD
+                | WS_VISIBLE
+                | WS_VSCROLL
+                | WS_TABSTOP
+                | WINDOW_STYLE(CBS_DROPDOWNLIST as u32),
+            x: r.x,
+            y: r.y,
+            w: r.w,
+            h: 180,
+            id,
+        };
+        let h = unsafe { spawn_child(self.hwnd, self.inst, self.fonts.body, self.dpi, &spec) };
+        for label in labels {
+            let wide = to_wide(label);
+            unsafe {
+                SendMessageW(
+                    h,
+                    CB_ADDSTRING_MSG,
+                    Some(WPARAM(0)),
+                    Some(LPARAM(wide.as_ptr() as isize)),
+                );
+            }
+        }
+        if !labels.is_empty() {
+            let idx = selected.min(labels.len() - 1);
+            unsafe {
+                SendMessageW(h, CB_SETCURSEL_MSG, Some(WPARAM(idx)), Some(LPARAM(0)));
+            }
+        }
+        h
     }
 }

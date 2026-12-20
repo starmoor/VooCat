@@ -16,6 +16,7 @@ pub(crate) use geometry::{hairline, rgba_color, safe_scale};
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Theme {
     pub window_bg: [u8; 4],
+    pub sidebar_bg: [u8; 4],
     pub card_bg: [u8; 4],
     pub card_border: [u8; 4],
     pub card_border_solid: [u8; 4],
@@ -79,6 +80,7 @@ impl Theme {
 /// 默认 macOS 15 Sequoia 浅色主题（浅柔白窗口底 + 内嵌浅灰分组卡片 + 纯白浮起控件）。
 pub const SEQUOIA: Theme = Theme {
     window_bg: [246, 246, 248, 255],
+    sidebar_bg: [236, 236, 239, 255],
     card_bg: [239, 239, 242, 255],
     card_border: [0, 0, 0, 20],
     card_border_solid: [224, 224, 229, 255],
@@ -130,6 +132,7 @@ pub const SEQUOIA: Theme = Theme {
 /// macOS 15 Sequoia 深色主题（低饱和炭灰层级、克制内高光细边与高对比度文字）。
 pub const SEQUOIA_DARK: Theme = Theme {
     window_bg: [36, 36, 39, 255],
+    sidebar_bg: [43, 43, 46, 255],
     card_bg: [46, 46, 50, 255],
     card_border: [255, 255, 255, 24],
     card_border_solid: [64, 64, 70, 255],

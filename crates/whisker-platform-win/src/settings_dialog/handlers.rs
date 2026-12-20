@@ -7,8 +7,8 @@ use windows::Win32::Graphics::Gdi::{HDC, OPAQUE, SetBkColor, SetBkMode, SetTextC
 use windows::Win32::UI::Controls::DRAWITEMSTRUCT;
 
 use crate::ui::{
-    DM_GETDEFID, SurfaceRole, ctlcolor_btn, ctlcolor_edit, ctlcolor_listbox, ctlcolor_static,
-    def_id_result, theme, widgets,
+    DM_GETDEFID, SurfaceRole, WM_MOUSELEAVE_MSG, ctlcolor_btn, ctlcolor_edit, ctlcolor_listbox,
+    ctlcolor_static, def_id_result, theme, widgets,
 };
 
 use super::controls::INPUT_FRAMES;
@@ -32,7 +32,10 @@ pub(super) use models::{
     clear_results as clear_model_results, model_cue_for_provider, url_cue_for_provider,
 };
 pub(super) use mods::{clear_results as clear_mod_results, populate_mods_card};
-use paint_and_dpi::{focus_clicked_input, handle_dpi_changed, paint_dialog, update_focus_ring};
+use paint_and_dpi::{
+    handle_dpi_changed, handle_left_click, handle_sidebar_hover, handle_sidebar_leave,
+    paint_dialog, update_focus_ring,
+};
 pub(super) use token_usage::populate_token_usage_card;
 
 pub(super) unsafe extern "system" fn dialog_proc(
@@ -82,7 +85,7 @@ pub(super) unsafe fn dialog_proc_inner(
                     }
                     return LRESULT(s.brushes.input_bg.0 as isize);
                 }
-                let (fg, bg, brush) = if (ID_SEC_COMPANION..=ID_SEC_LLM).contains(&id) {
+                let (fg, bg, brush) = if id == ID_PAGE_TITLE {
                     (t.text_primary, t.window_bg, s.brushes.window_bg)
                 } else if (ID_SEC_REM..=ID_SEC_TOKEN).contains(&id) {
                     (t.text_primary, t.card_bg, s.brushes.card_bg)
@@ -128,8 +131,16 @@ pub(super) unsafe fn dialog_proc_inner(
                 with_active(|s| unsafe { ctlcolor_btn(ctrl, &s.brushes, SurfaceRole::Window) });
             res.unwrap_or_else(|| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
         }
+        WM_MOUSEMOVE => {
+            unsafe { handle_sidebar_hover(hwnd, lparam) };
+            LRESULT(0)
+        }
+        WM_MOUSELEAVE_MSG => {
+            unsafe { handle_sidebar_leave(hwnd) };
+            LRESULT(0)
+        }
         WM_LBUTTONDOWN => {
-            unsafe { focus_clicked_input(hwnd, lparam) };
+            unsafe { handle_left_click(hwnd, lparam) };
             LRESULT(0)
         }
         WM_DPICHANGED if lparam.0 != 0 => {
@@ -171,7 +182,7 @@ pub(super) unsafe fn dialog_proc_inner(
                 }
                 return LRESULT(0);
             }
-            if INPUT_FRAMES.iter().any(|&(fid, _)| fid == id) {
+            if INPUT_FRAMES.iter().any(|&(fid, _, _)| fid == id) {
                 if notify == EN_SETFOCUS {
                     update_focus_ring(hwnd, id, true);
                 } else if notify == EN_KILLFOCUS {

@@ -15,11 +15,18 @@ use super::*;
 mod rename;
 pub(super) use rename::handle_rename_instance;
 
-/// 构建 Card 0 内「多猫实例」列表、按钮与猫名输入控件。
+/// 构建 Page 0 Card 2「多猫实例」列表、按钮与猫名输入控件。
 pub(super) unsafe fn populate_instances_card(b: &Builder, view: &SettingsView) {
     // SAFETY: 调用方已创建父对话框并在 UI 线程填充子控件。
     unsafe {
-        b.label(ID_SEC_INST, "多猫实例", br(28, 262, 80, 18), true);
+        b.label(ID_SEC_INST, "多猫实例", br(212, 418, 88, 18), true);
+        let _ = b.button(
+            ID_INST_NEW,
+            "新开一只猫",
+            br(648, 414, 96, 26),
+            ButtonKind::Secondary,
+            SurfaceRole::Card,
+        );
         let inst_list = b.listbox(ID_INST_LIST, R_INST_LIST);
         let default_idx = view.instances.iter().position(|it| it.is_self).unwrap_or(0);
         let mut default_name = String::new();
@@ -46,13 +53,12 @@ pub(super) unsafe fn populate_instances_card(b: &Builder, view: &SettingsView) {
             SendMessageW(inst_list, LB_SETCURSEL_MSG, Some(WPARAM(default_idx)), None);
         }
         for (id, label, y, kind) in [
-            (ID_INST_NEW, "新开一只猫", 284, ButtonKind::Secondary),
-            (ID_INST_STOP, "停止选中", 307, ButtonKind::Secondary),
-            (ID_INST_DEL, "删除实例", 330, ButtonKind::Destructive),
+            (ID_INST_STOP, "停止选中", 446, ButtonKind::Secondary),
+            (ID_INST_DEL, "删除实例", 478, ButtonKind::Destructive),
         ] {
-            let _ = b.button(id, label, br(448, y, 92, 20), kind, SurfaceRole::Card);
+            let _ = b.button(id, label, br(648, y, 96, 26), kind, SurfaceRole::Card);
         }
-        b.label(ID_LBL_CAT_NAME, "猫名", br(28, 360, 36, 18), false);
+        b.label(ID_LBL_CAT_NAME, "猫名", br(212, 520, 44, 18), false);
         b.edit(
             ID_CAT_NAME,
             &default_name,
@@ -63,7 +69,7 @@ pub(super) unsafe fn populate_instances_card(b: &Builder, view: &SettingsView) {
         let _ = b.button(
             ID_INST_RENAME,
             "改名",
-            br(448, 356, 92, 26),
+            br(648, 516, 96, 26),
             ButtonKind::Secondary,
             SurfaceRole::Card,
         );
