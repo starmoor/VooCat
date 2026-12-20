@@ -18,7 +18,8 @@ use crate::{
 };
 
 use super::{
-    CB_ADDSTRING_MSG, CB_GETCURSEL_MSG, CB_SETCURSEL_MSG, CtrlSet, DEBUG_WIN, paint::LRect,
+    CB_ADDSTRING_MSG, CB_GETCURSEL_MSG, CB_SETCURSEL_MSG, CtrlSet, DEBUG_WIN,
+    paint::{CLI_CARD_Y, CLI_INNER_X, LRect},
     push_action,
 };
 
@@ -34,8 +35,8 @@ pub(super) use catalog::{
     is_cli_edit_id,
 };
 use catalog::{
-    MICRO_IDS, R_INST_EDIT, R_MICRO_COMBO, R_REPLAY_EDIT, R_SAY_EDIT, R_SAY_KIND_COMBO, SAY_KINDS,
-    SIMPLE_BTNS,
+    CLI_ROW1_Y, CLI_ROW2_Y, CLI_ROW3_Y, MICRO_IDS, R_INST_EDIT, R_MICRO_COMBO, R_REPLAY_EDIT,
+    R_SAY_EDIT, R_SAY_KIND_COMBO, SAY_KINDS, SIMPLE_BTNS,
 };
 
 const SS_NOPREFIX_VAL: u32 = 0x0080;
@@ -89,7 +90,7 @@ impl BarCtx {
     }
 }
 
-/// 在滚动视口底部构建 Card 10「常用 CLI 快捷入口」的全部控件并回填句柄。
+/// 在滚动视口底部构建 Card 11「常用 CLI 快捷入口」的全部控件并回填句柄。
 pub(super) unsafe fn build_cli_bar(
     pane: HWND,
     inst: HINSTANCE,
@@ -111,14 +112,14 @@ pub(super) unsafe fn build_cli_bar(
             "STATIC",
             "常用 CLI 快捷入口（结果回填下方日志）",
             lbl_style,
-            LRect::new(20, 742, 420, 18),
+            LRect::new(CLI_INNER_X, CLI_CARD_Y + 10, 420, 18),
             0,
         );
         for (i, &(label, x, w)) in SIMPLE_BTNS.iter().enumerate() {
             ctx.btn(
                 body,
                 label,
-                LRect::new(x, 766, w, 24),
+                LRect::new(x, CLI_ROW1_Y, w, 24),
                 ID_CLI_BTN_BASE + i as i32,
             );
         }
@@ -150,7 +151,7 @@ pub(super) unsafe fn build_cli_bar(
         ctx.btn(
             body,
             "sim-say",
-            LRect::new(238, 794, 68, 24),
+            LRect::new(238, CLI_ROW2_Y, 68, 24),
             ID_CLI_SAY_BTN,
         );
         let combo = ctx.ctrl(
@@ -175,20 +176,20 @@ pub(super) unsafe fn build_cli_bar(
         ctx.btn(
             body,
             "sim-micro",
-            LRect::new(444, 794, 76, 24),
+            LRect::new(444, CLI_ROW2_Y, 76, 24),
             ID_CLI_MICRO_BTN,
         );
         ctrls.cli_inst_edit = ctx.edit(body, R_INST_EDIT, ID_CLI_INST_EDIT, "实例 ID（可留空）");
         ctx.btn(
             body,
             "instance start",
-            LRect::new(646, 794, 96, 24),
+            LRect::new(688, CLI_ROW2_Y, 96, 24),
             ID_CLI_INST_START,
         );
         ctx.btn(
             body,
             "instance stop",
-            LRect::new(746, 794, 96, 24),
+            LRect::new(790, CLI_ROW2_Y, 96, 24),
             ID_CLI_INST_STOP,
         );
         let _ = ctx.ctrl(
@@ -196,7 +197,7 @@ pub(super) unsafe fn build_cli_bar(
             "STATIC",
             "回放文件",
             lbl_style,
-            LRect::new(20, 824, 54, 20),
+            LRect::new(CLI_INNER_X, CLI_ROW3_Y + 2, 54, 20),
             0,
         );
         ctrls.cli_replay_edit = ctx.edit(
@@ -208,13 +209,13 @@ pub(super) unsafe fn build_cli_bar(
         ctx.btn(
             body,
             "浏览…",
-            LRect::new(718, 822, 70, 24),
+            LRect::new(718, CLI_ROW3_Y, 70, 24),
             ID_CLI_REPLAY_BROWSE,
         );
         ctx.btn(
             body,
             "replay",
-            LRect::new(792, 822, 94, 24),
+            LRect::new(794, CLI_ROW3_Y, 92, 24),
             ID_CLI_REPLAY_BTN,
         );
     }

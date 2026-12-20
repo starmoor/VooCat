@@ -203,7 +203,8 @@ pub(in crate::debug_window) unsafe fn sync_controls(
 
         set_text_if_changed(c.pomodoro_lbl, &format!("番茄钟：{}", s.pomodoro_summary));
         set_text_if_changed(c.memory_lbl, &format!("记忆：{}", s.memory_summary));
-        set_text_if_changed(c.telemetry, &format_telemetry(s));
+        set_text_if_changed(c.telemetry_left, &format_telemetry_left(s));
+        set_text_if_changed(c.telemetry_right, &format_telemetry_right(s));
         if update_feedback {
             let msg = s.feedback.as_ref().map_or("", |(_, t)| t.as_str());
             set_text_if_changed(c.feedback, msg);
@@ -217,16 +218,14 @@ pub(in crate::debug_window) unsafe fn sync_controls(
     }
 }
 
-fn format_telemetry(s: &DebugSnapshot) -> String {
+fn format_telemetry_left(s: &DebugSnapshot) -> String {
     let highest = s
         .highest_reachable_y
         .map_or_else(|| "无".to_string(), |y| format!("y={y}"));
     let nearest = s.nearest_unreachable.map_or_else(
         || "无".to_string(),
-        |(id, y, gap)| format!("#{id} y={y} (差{gap}px)"),
+        |(id, y, gap)| format!("#{id} y={y}(差{gap}px)"),
     );
-    let on_off = |b: bool| if b { "开" } else { "关" };
-    let focus = s.focus_app.as_deref().unwrap_or("无");
     let mem = match (s.working_set_mb, s.private_mb) {
         (Some(ws), Some(pv)) => format!("{ws:.1} / {pv:.1} MB"),
         _ => "—".to_string(),
@@ -242,6 +241,16 @@ fn format_telemetry(s: &DebugSnapshot) -> String {
         s.window_platforms,
         s.min_jump_y,
     );
+    let (hun, thi, fat, hap) = (s.hunger, s.thirst, 100.0 - s.fatigue, s.happiness);
+    format!(
+        "实例：{id}（{breed} · {age}）\r\n行为：{beh}（{mode}）  情绪：{al} 喜{aj:.2} 惧{af:.2} 怒{aa:.2}\r\n需求：饥{hun:.0} 渴{thi:.0} 精{fat:.0} 乐{hap:.0}  性格：{}（活{:.0}/懒{:.0}）\r\n支撑：{sup} (y={sy})  脚底：({fx}, {fy})  窗台：{wp}\r\n跳跃：min_y={my}  最高：{highest}  最近不可达：{nearest}\r\n性能：FPS {fps:.1}  DPI {sc:.2}x  内存：{mem}",
+        s.personality_label, s.effective_lively, s.effective_lazy
+    )
+}
+
+fn format_telemetry_right(s: &DebugSnapshot) -> String {
+    let on_off = |b: bool| if b { "开" } else { "关" };
+    let focus = s.focus_app.as_deref().unwrap_or("无");
     let (wt, dnd, gm, pres, wm) = (
         on_off(s.window_terrain),
         on_off(s.do_not_disturb),
@@ -249,7 +258,6 @@ fn format_telemetry(s: &DebugSnapshot) -> String {
         &s.presence,
         s.work_minutes,
     );
-    let (hun, thi, fat, hap) = (s.hunger, s.thirst, 100.0 - s.fatigue, s.happiness);
     let (cov, peers) = (&s.cover_phase, s.peers);
     let (ew, pl, ms) = (s.engagement_willingness, s.playfulness, s.mood_score);
     let (hp, sl) = (
@@ -266,7 +274,6 @@ fn format_telemetry(s: &DebugSnapshot) -> String {
         s.weather_sync_summary.as_str()
     };
     format!(
-        "实例：{id}（{breed} · {age}）\r\n行为：{beh}（{mode}）\r\n情绪：{al} 喜{aj:.2} 惧{af:.2} 怒{aa:.2}\r\n需求：饥{hun:.0} 渴{thi:.0} 精{fat:.0} 乐{hap:.0}\r\n性格：{}（活{:.0}/懒{:.0}）\r\n互动：意{ew:.2} 顽{pl:.2} 底{ms:.2} 逗:{hp} 锁:{sl}\r\n天气：{ws}\r\nFPS：{fps:.1}  DPI缩放：{sc:.2}x\r\n脚底：({fx}, {fy})  窗台：{wp}\r\n支撑：{sup} (y={sy})  min_y={my}\r\n最高可达：{highest}\r\n最近不可达：{nearest}\r\n地形：{wt}  免打扰：{dnd}  眼：{gm}\r\n在场：{pres}  工作：{wm}m\r\n前景：{focus}\r\n捂眼：{cov}  同伴：{peers}\r\n内存：{mem}",
-        s.personality_label, s.effective_lively, s.effective_lazy
+        "互动：意愿 {ew:.2}  顽皮 {pl:.2}  心情底分 {ms:.2}\r\n逗猫：响应 {hp}  活动锁 {sl}\r\n天气：{ws}\r\n开关：窗顶地形 {wt}  免打扰 {dnd}  眼神 {gm}\r\n在场：{pres}  工作 {wm}m  捂眼 {cov}  同伴 {peers}\r\n前景：{focus}"
     )
 }

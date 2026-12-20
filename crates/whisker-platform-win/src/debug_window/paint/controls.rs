@@ -157,9 +157,9 @@ unsafe fn handle_ctlcolor_static(hdc: HDC, ctrl: HWND, on_pane: bool) -> Option<
             }
             return LRESULT(b.input_disabled_bg.0 as isize);
         }
-        let (fg, bg, br) = if id == ID_LOG_HDR || id == ID_FEEDBACK || id == ID_LEGEND {
+        let (fg, bg, br) = if id == ID_LOG_HDR || id == ID_FEEDBACK {
             (t.text_secondary, t.window_bg, b.window_bg)
-        } else if id == ID_HINT {
+        } else if id == ID_HINT || id == ID_LEGEND {
             (t.text_secondary, t.card_bg, b.card_bg)
         } else if on_pane {
             (t.text_primary, t.card_bg, b.card_bg)

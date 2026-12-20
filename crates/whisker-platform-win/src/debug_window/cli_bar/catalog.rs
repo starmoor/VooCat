@@ -1,6 +1,6 @@
 //! 调试窗口 Card 10 控件 ID、快捷命令/微动作目录表、逻辑几何与防重叠单测。
 
-use super::super::paint::LRect;
+use super::super::paint::{CLI_CARD_Y, CLI_INNER_X, LRect};
 
 pub(in crate::debug_window) const ID_CLI_BTN_BASE: i32 = 4500;
 pub(in crate::debug_window) const ID_CLI_SAY_EDIT: i32 = 4520;
@@ -15,11 +15,15 @@ pub(in crate::debug_window) const ID_CLI_REPLAY_BTN: i32 = 4528;
 pub(in crate::debug_window) const ID_CLI_SAY_KIND_COMBO: i32 = 4529;
 pub(in crate::debug_window) const ID_CLI_REPLAY_BROWSE: i32 = 4530;
 
+pub(super) const CLI_ROW1_Y: i32 = CLI_CARD_Y + 32;
+pub(super) const CLI_ROW2_Y: i32 = CLI_CARD_Y + 60;
+pub(super) const CLI_ROW3_Y: i32 = CLI_CARD_Y + 88;
+
 pub(super) const SIMPLE_BTNS: [(&str, i32, i32); 8] = [
-    ("doctor", 20, 76),
-    ("usage --summary", 102, 124),
-    ("dump-terrain", 232, 102),
-    ("导出 SVG", 340, 80),
+    ("doctor", CLI_INNER_X, 74),
+    ("usage --summary", 104, 124),
+    ("dump-terrain", 234, 102),
+    ("导出 SVG", 342, 78),
     ("mod reload", 426, 92),
     ("llm ping", 524, 80),
     ("sim-onboard --replay", 610, 146),
@@ -63,13 +67,13 @@ pub(super) const MICRO_IDS: [&str; 27] = [
     "shoulder_roll",
 ];
 
-pub(super) const R_SAY_EDIT: LRect = LRect::new(20, 795, 140, 22);
-pub(super) const R_SAY_KIND_COMBO: LRect = LRect::new(164, 795, 70, 22);
-pub(super) const R_MICRO_COMBO: LRect = LRect::new(314, 795, 126, 22);
-pub(super) const R_INST_EDIT: LRect = LRect::new(528, 795, 114, 22);
-pub(super) const R_REPLAY_EDIT: LRect = LRect::new(78, 823, 636, 22);
+pub(super) const R_SAY_EDIT: LRect = LRect::new(CLI_INNER_X, CLI_ROW2_Y + 1, 136, 22);
+pub(super) const R_SAY_KIND_COMBO: LRect = LRect::new(164, CLI_ROW2_Y + 1, 70, 22);
+pub(super) const R_MICRO_COMBO: LRect = LRect::new(314, CLI_ROW2_Y + 1, 126, 22);
+pub(super) const R_INST_EDIT: LRect = LRect::new(528, CLI_ROW2_Y + 1, 154, 22);
+pub(super) const R_REPLAY_EDIT: LRect = LRect::new(82, CLI_ROW3_Y + 1, 630, 22);
 
-/// Card 10 中需要绘制圆角描边与焦点环的 3 个输入框逻辑外框。
+/// Card 11 中需要绘制圆角描边与焦点环的 3 个输入框逻辑外框。
 pub(in crate::debug_window) const CLI_EDIT_RECTS: [(i32, LRect); 3] = [
     (ID_CLI_SAY_EDIT, R_SAY_EDIT),
     (ID_CLI_INST_EDIT, R_INST_EDIT),
@@ -78,20 +82,20 @@ pub(in crate::debug_window) const CLI_EDIT_RECTS: [(i32, LRect); 3] = [
 
 #[cfg(test)]
 pub(in crate::debug_window) const CLI_BUTTON_RECTS: [(&str, LRect); 14] = [
-    ("doctor", LRect::new(20, 766, 76, 24)),
-    ("usage --summary", LRect::new(102, 766, 124, 24)),
-    ("dump-terrain", LRect::new(232, 766, 102, 24)),
-    ("导出 SVG", LRect::new(340, 766, 80, 24)),
-    ("mod reload", LRect::new(426, 766, 92, 24)),
-    ("llm ping", LRect::new(524, 766, 80, 24)),
-    ("sim-onboard --replay", LRect::new(610, 766, 146, 24)),
-    ("usage --tokens", LRect::new(762, 766, 124, 24)),
-    ("sim-say", LRect::new(238, 794, 68, 24)),
-    ("sim-micro", LRect::new(444, 794, 76, 24)),
-    ("instance start", LRect::new(646, 794, 96, 24)),
-    ("instance stop", LRect::new(746, 794, 96, 24)),
-    ("浏览…", LRect::new(718, 822, 70, 24)),
-    ("replay", LRect::new(792, 822, 94, 24)),
+    ("doctor", LRect::new(CLI_INNER_X, CLI_ROW1_Y, 74, 24)),
+    ("usage --summary", LRect::new(104, CLI_ROW1_Y, 124, 24)),
+    ("dump-terrain", LRect::new(234, CLI_ROW1_Y, 102, 24)),
+    ("导出 SVG", LRect::new(342, CLI_ROW1_Y, 78, 24)),
+    ("mod reload", LRect::new(426, CLI_ROW1_Y, 92, 24)),
+    ("llm ping", LRect::new(524, CLI_ROW1_Y, 80, 24)),
+    ("sim-onboard --replay", LRect::new(610, CLI_ROW1_Y, 146, 24)),
+    ("usage --tokens", LRect::new(762, CLI_ROW1_Y, 124, 24)),
+    ("sim-say", LRect::new(238, CLI_ROW2_Y, 68, 24)),
+    ("sim-micro", LRect::new(444, CLI_ROW2_Y, 76, 24)),
+    ("instance start", LRect::new(688, CLI_ROW2_Y, 96, 24)),
+    ("instance stop", LRect::new(790, CLI_ROW2_Y, 96, 24)),
+    ("浏览…", LRect::new(718, CLI_ROW3_Y, 70, 24)),
+    ("replay", LRect::new(794, CLI_ROW3_Y, 92, 24)),
 ];
 
 pub(in crate::debug_window) fn is_cli_edit_id(id: i32) -> bool {
@@ -142,7 +146,7 @@ mod tests {
         for (&(label, x, w), &(r_label, r)) in SIMPLE_BTNS.iter().zip(&CLI_BUTTON_RECTS) {
             assert_eq!(r_label, label);
             assert_eq!(r.x, x, "按钮「{label}」x 坐标漂移");
-            assert_eq!(r.y, 766, "按钮「{label}」y 坐标漂移");
+            assert_eq!(r.y, CLI_ROW1_Y, "按钮「{label}」y 坐标漂移");
             assert_eq!(r.w, w, "按钮「{label}」宽度漂移");
             assert_eq!(r.h, 24, "按钮「{label}」高度漂移");
         }
