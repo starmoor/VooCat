@@ -36,6 +36,9 @@ pub struct WeeklyRecap {
     pub highlight: Option<String>,
     /// 7 天专注活跃微条（纯聚合数据，零敏感信息）。
     pub focus_week_bar: String,
+    /// 近 7 天脱敏心情微栏（有记录时展示，无记录时为 `None` 不污染旧周报）。
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub mood_week_bar: Option<String>,
     /// 温暖陪伴结语。
     pub closing: String,
     /// 可直接用于气泡展示的精简周报摘要。
@@ -160,6 +163,7 @@ pub fn summarize_week_at(
         categories: base.categories,
         highlight,
         focus_week_bar: focus_bar.bar_text,
+        mood_week_bar: None,
         closing,
         summary: String::new(),
     };
@@ -169,8 +173,8 @@ pub fn summarize_week_at(
 
 /// 将 `WeeklyRecap` 格式化为适配气泡长度的温暖猫咪周报文案（纯脱敏，绝不含标题、应用名或路径）。
 pub fn format_weekly_recap(recap: &WeeklyRecap) -> String {
-    if recap.total_minutes == 0 {
-        return match recap.highlight.as_deref() {
+    let base = if recap.total_minutes == 0 {
+        match recap.highlight.as_deref() {
             Some(hl) => format!(
                 "{}电脑用得不多，不过一起{hl}。{}",
                 recap.days_label, recap.closing
@@ -179,26 +183,31 @@ pub fn format_weekly_recap(recap: &WeeklyRecap) -> String {
                 "{}还没记到专注时长，下周继续守在你手边喵。",
                 recap.days_label
             ),
-        };
-    }
-    let total = format_duration(recap.total_minutes);
-    let top_part = match &recap.top_category {
-        Some(cat) if recap.top_minutes > 0 => format!("（主攻{cat}）"),
-        _ => String::new(),
-    };
-    let hl_part = match recap.highlight.as_deref() {
-        Some(hl) => format!("，还{hl}"),
-        None => String::new(),
-    };
-    let bar_part = if recap.focus_week_bar.is_empty() {
-        String::new()
+        }
     } else {
-        format!(" {}", recap.focus_week_bar)
+        let total = format_duration(recap.total_minutes);
+        let top_part = match &recap.top_category {
+            Some(cat) if recap.top_minutes > 0 => format!("（主攻{cat}）"),
+            _ => String::new(),
+        };
+        let hl_part = match recap.highlight.as_deref() {
+            Some(hl) => format!("，还{hl}"),
+            None => String::new(),
+        };
+        let bar_part = if recap.focus_week_bar.is_empty() {
+            String::new()
+        } else {
+            format!(" {}", recap.focus_week_bar)
+        };
+        format!(
+            "{}相伴{total}{top_part}{hl_part}{bar_part}。{}",
+            recap.days_label, recap.closing
+        )
     };
-    format!(
-        "{}相伴{total}{top_part}{hl_part}{bar_part}。{}",
-        recap.days_label, recap.closing
-    )
+    match recap.mood_week_bar.as_deref().map(str::trim) {
+        Some(bar) if !bar.is_empty() => format!("{base}\n{bar}"),
+        _ => base,
+    }
 }
 
 /// 生成脱敏后的今日猫步数短句（纯数值，绝不含原始窗口标题、应用名或路径）；零步零跳时返回 `None`。
@@ -213,6 +222,13 @@ pub fn format_pedometer_highlight(steps_today: u32, window_jumps_today: u32) -> 
 }
 
 impl WeeklyRecap {
+    /// 附加近 7 天脱敏心情微栏并同步刷新 `summary`；传入 `None` 或空串时保持原周报不变。
+    pub fn with_mood_bar(mut self, bar: Option<String>) -> Self {
+        self.mood_week_bar = bar.filter(|s| !s.trim().is_empty());
+        self.summary = format_weekly_recap(&self);
+        self
+    }
+
     /// 生成脱敏后的今日猫步数短句供周报气泡附加（零标题/应用名/路径）。
     pub fn pedometer_highlight(steps_today: u32, window_jumps_today: u32) -> Option<String> {
         format_pedometer_highlight(steps_today, window_jumps_today)
@@ -387,5 +403,16 @@ mod tests {
         assert!(WeeklyRecap::pedometer_highlight(0, 0).is_none());
         let pedo = WeeklyRecap::pedometer_highlight(128, 3).unwrap();
         assert_eq!(pedo, "今天巡逻了 128 步、跳窗 3 次。");
+
+        // 无心情记录时不污染旧输出，有心情记录时展示一行脱敏 7 日心情亮点。
+        let plain = format_weekly_recap(&empty);
+        assert!(!plain.contains("近7天心情"));
+        let with_mood = empty
+            .clone()
+            .with_mood_bar(Some("近7天心情：···✨😌☕☀️".into()));
+        assert_eq!(
+            with_mood.summary,
+            format!("{plain}\n近7天心情：···✨😌☕☀️")
+        );
     }
 }

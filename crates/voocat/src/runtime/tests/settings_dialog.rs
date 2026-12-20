@@ -1,5 +1,5 @@
 //! 运行时托盘退出、设置弹窗应用补丁、改猫名删实例与开箱铭牌聚焦测试。
-//! 子模块导航：改猫名删实例与拉取回调 `instance_and_fetcher`；激光/躲猫猫菜单与长期记忆卡 `companion_menu`；小猫窝、踩踩屏幕菜单与伴随白噪音运行期同步 `nest_and_ambient`；小配饰切换、步数展示与喝水歇眼闹钟 `r105_companion`；喝水打卡、气泡皮肤与月光柔化开关 `r107_drink_todo`；复位猫窝/水碗位置菜单 `r108_reset_props`。
+//! 子模块导航：改猫名删实例与拉取回调 `instance_and_fetcher`；激光/躲猫猫菜单与长期记忆卡 `companion_menu`；小猫窝、踩踩屏幕菜单与伴随白噪音运行期同步 `nest_and_ambient`；小配饰切换、步数展示与喝水歇眼闹钟 `r105_companion`；喝水打卡、气泡皮肤与月光柔化开关 `r107_drink_todo`；复位猫窝/水碗位置菜单 `r108_reset_props`；每日心情打卡与周报心情微栏 `r109_daily_mood`。
 
 use whisker_platform::{headless::HeadlessPlatform, surface::UiEvent};
 
@@ -11,6 +11,7 @@ mod nest_and_ambient;
 mod r105_companion;
 mod r107_drink_todo;
 mod r108_reset_props;
+mod r109_daily_mood;
 
 /// 串行化访问全局设置面板会话状态（`SESSION_EXTRAS` / `MODEL_FETCHER`）的测试。
 pub(super) static SETTINGS_SESSION_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -288,6 +289,7 @@ fn hides_care_actions_and_reflects_checkmarks() {
             menu::ContextAction::ToggleAmbientFollowPomodoro,
         ),
         ("一起喝水打卡", menu::ContextAction::DrinkTogether),
+        ("今日心情打卡", menu::ContextAction::CycleDailyMood),
         ("喂小鱼干", menu::ContextAction::FeedFish),
         ("喂猫条", menu::ContextAction::FeedTube),
         ("拍一张贴纸", menu::ContextAction::ExportSticker),
@@ -320,6 +322,7 @@ fn hides_care_actions_and_reflects_checkmarks() {
             nest_placed: true,
             weather: WeatherKind::Rain,
             quick_timer_remaining_mins: Some(12),
+            today_mood: Some(crate::usage_summary::DailyMood::Calm),
         },
     );
     assert_eq!(flipped[0].0, "[x] 免打扰（固定空白区）");
@@ -343,6 +346,7 @@ fn hides_care_actions_and_reflects_checkmarks() {
             "[x] 专注自动伴随音",
             menu::ContextAction::ToggleAmbientFollowPomodoro,
         ),
+        ("今日心情：😌 平静", menu::ContextAction::CycleDailyMood),
     ] {
         assert!(
             flipped.iter().any(|(t, a)| t == label && *a == Some(act)),

@@ -242,6 +242,13 @@ impl App {
             whisker_platform::pet_profile::intimacy_milestone(companion_days, needs.happiness);
         let today_summary = self.today_review_headline(now);
         let focus_week_bar = self.recent_focus_week_bar(now);
+        let mood_week_bar = {
+            let offset = self.local_offset(now);
+            let (today, _) = whisker_core::time::local_parts(self.clock.unix(), offset);
+            crate::usage_summary::mood::load(&self.dirs)
+                .recent_7_day_mood_bar(today)
+                .unwrap_or_default()
+        };
         let memories = self.current_memory_notes();
         let has_today_focus =
             !today_summary.contains("打了个盹") && !today_summary.contains("还没翻到使用记录");
@@ -275,6 +282,7 @@ impl App {
             today_summary,
             pedometer_summary,
             focus_week_bar,
+            mood_week_bar,
             badges,
             personality_clinginess: self.settings.personality_clinginess,
             personality_tsundere: self.settings.personality_tsundere,
