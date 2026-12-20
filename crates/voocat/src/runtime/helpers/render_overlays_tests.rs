@@ -75,20 +75,18 @@ fn laser_and_yarn_overlays_map_dpi_coordinates_and_cull_offscreen() {
         ..empty_laser()
     };
     let ov = laser_overlay_from_world(&vis, win, 2.0).unwrap();
-    let dot = ov.dot.unwrap();
-    assert!((dot.pos.0 - 120.0).abs() < 1e-4 && (dot.pos.1 - (CAT_TOP + 60.0)).abs() < 1e-4);
-    assert_eq!(dot.trail_from, Some((90.0, CAT_TOP + 72.0)));
+    assert!(ov.dot.is_none(), "实机激光红点已退场，仅保留扑击尘土");
     let dust = ov.dust.unwrap();
     assert!(
         (dust.center.0 - 96.0).abs() < 1e-4 && (dust.center.1 - (CAT_TOP + 148.0)).abs() < 1e-4
     );
-    let far = LaserVisualState {
+    let dot_only = LaserVisualState {
         active: true,
         phase: LaserPhase::Stalk,
-        dot: Some((999.0, 999.0)),
+        dot: Some((220.0, cat_y)),
         ..empty_laser()
     };
-    assert!(laser_overlay_from_world(&far, win, 2.0).is_none());
+    assert!(laser_overlay_from_world(&dot_only, win, 2.0).is_none());
 
     let yarn = YarnVisualState {
         x: 240.0,
@@ -105,6 +103,14 @@ fn laser_and_yarn_overlays_map_dpi_coordinates_and_cull_offscreen() {
     assert!(
         (y_ov.style.center.0 - 140.0).abs() < 1e-4 && (y_ov.style.velocity_x - 0.5).abs() < 1e-4
     );
+    // 2x DPI 边缘越界时夹紧到窗口安全区，避免被意外裁切
+    let edge_yarn = YarnVisualState {
+        x: 520.0,
+        y: 50.0 + CAT_TOP + 280.0,
+        ..yarn
+    };
+    let clamped = yarn_overlay_from_world(&edge_yarn, win, 2.0).unwrap();
+    assert_eq!(clamped.style.center, (YARN_SAFE_X.1, YARN_SAFE_Y.1));
     assert!(
         yarn_overlay_from_world(
             &YarnVisualState {
@@ -123,8 +129,6 @@ fn ambient_and_weather_overlays_map_all_kinds_and_guard_silent() {
     for (kind, exp) in [
         (AmbientMoodKind::SleepZzz, AmbientKind::SleepZzz),
         (AmbientMoodKind::HappyHearts, AmbientKind::HappyHearts),
-        (AmbientMoodKind::NightMoon, AmbientKind::NightMoon),
-        (AmbientMoodKind::MorningGlow, AmbientKind::MorningGlow),
     ] {
         let st = AmbientMoodState {
             kind,
@@ -133,8 +137,16 @@ fn ambient_and_weather_overlays_map_all_kinds_and_guard_silent() {
         };
         assert_eq!(ambient_overlay_from_state(st).unwrap().style.kind, exp);
     }
+    for retired in [AmbientMoodKind::NightMoon, AmbientMoodKind::MorningGlow] {
+        let st = AmbientMoodState {
+            kind: retired,
+            intensity: 0.8,
+            phase_sec: 1.5,
+        };
+        assert!(ambient_overlay_from_state(st).is_none());
+    }
     let bad_amb = AmbientMoodState {
-        kind: AmbientMoodKind::NightMoon,
+        kind: AmbientMoodKind::SleepZzz,
         intensity: f32::NAN,
         phase_sec: 1.0,
     };

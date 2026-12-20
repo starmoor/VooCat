@@ -1,6 +1,7 @@
 //! 运行时场景只读叠层映射辅助：将内核激光、氛围、毛线球、微天气、晒太阳、抓板、肉垫爪印、暖绒猫窝与桌面小水碗状态映射为渲染叠加参数。
 
 use whisker_core::{
+    behavior::Behavior,
     event::WeatherKind,
     gaze::CoverPhase,
     geom::safe_scale,
@@ -16,9 +17,9 @@ use whisker_core::{
 };
 use whisker_render::{
     cat::{
-        AccessoryKind, AmbientFxStyle, AmbientKind, CozyNestStyle, LaserDotStyle, Look,
-        PawprintPalette, PawprintsStyle, PounceDustStyle, ScratchSparksStyle, SunbathGlowStyle,
-        WeatherFxKind, WeatherFxStyle,
+        AccessoryKind, AmbientFxStyle, AmbientKind, CozyNestStyle, Look, PawprintPalette,
+        PawprintsStyle, PounceDustStyle, ScratchSparksStyle, SunbathGlowStyle, WeatherFxKind,
+        WeatherFxStyle,
     },
     stage_prop::RollingYarnStyle,
 };
@@ -48,7 +49,17 @@ pub(in crate::runtime) fn look_with_accessory(base: &Look, accessory: &str) -> L
     base.with_accessory(kind)
 }
 
-/// 将 `World::yarn_visual_state()` 的工作区逻辑坐标换算为 `192×288` 整窗逻辑画布的前景毛线球叠加参数。
+/// 明确互动（投喂/喝水）触发头顶小爱心的瞬态反馈窗口时长（毫秒）。
+pub(super) const HAPPY_HEARTS_WINDOW_MS: u64 = 2_500;
+/// 瞬态反馈窗口的淡入/淡出过渡时长（毫秒）。
+const HAPPY_HEARTS_FADE_MS: f32 = 350.0;
+/// 毛线球在 `192×288` 逻辑画布内的水平安全区边界（为球体轮廓与尾线预留 32px 边距，避免 2x DPI 裁切）。
+pub(super) const YARN_SAFE_X: (f32, f32) = (32.0, SCENE_SIZE.0 - 32.0);
+/// 毛线球在 `192×288` 逻辑画布内的垂直安全区边界（保持落在猫体地面安全区）。
+pub(super) const YARN_SAFE_Y: (f32, f32) = (CAT_TOP + 24.0, SCENE_SIZE.1 - 24.0);
+
+/// 将 `World::yarn_visual_state()` 的工作区逻辑坐标换算为 `192×288` 整窗逻辑画布的前景毛线球叠加参数，
+/// 并在激活态将球体中心兜底夹紧在窗口安全区内，确保 1x/2x DPI 下毛线球与细毛线尾均清晰可见。
 pub(super) fn yarn_overlay_from_world(
     vis: &YarnVisualState,
     win_pos: Point,
@@ -58,25 +69,103 @@ pub(super) fn yarn_overlay_from_world(
         return None;
     }
     let s = safe_scale(scale);
-    let (lx, ly) = (vis.x - win_pos.x as f32 / s, vis.y - win_pos.y as f32 / s);
-    let ((w, h), pad) = (SCENE_SIZE, 48.0);
-    if lx < -pad || lx > w + pad || ly < CAT_TOP - 12.0 || ly > h + pad {
+    let raw_x = vis.x - win_pos.x as f32 / s;
+    let raw_y = vis.y - win_pos.y as f32 / s;
+    if !raw_x.is_finite() || !raw_y.is_finite() {
         return None;
     }
-    let style = RollingYarnStyle::new((lx, ly), vis.spin_rad)
+    let lx = raw_x.clamp(YARN_SAFE_X.0, YARN_SAFE_X.1);
+    let ly = raw_y.clamp(YARN_SAFE_Y.0, YARN_SAFE_Y.1);
+    let spin = if vis.spin_rad.is_finite() {
+        vis.spin_rad
+    } else {
+        0.0
+    };
+    let squash = if vis.bounce_squash.is_finite() {
+        vis.bounce_squash
+    } else {
+        0.0
+    };
+    let height = if vis.bounce_height.is_finite() {
+        vis.bounce_height
+    } else {
+        0.0
+    };
+    let style = RollingYarnStyle::new((lx, ly), spin)
         .with_velocity(vis.normalized_vx())
-        .with_bounce(vis.bounce_squash, vis.bounce_height);
+        .with_bounce(squash, height);
     Some(scene::YarnOverlay { style })
 }
 
-/// 直接消费内核 `World::ambient_mood_state(now)`，将全天候 4 种氛围状态映射为场景安全区粒子叠加参数。
+/// 计算 `[0, window_ms)` 瞬态反馈窗口内的平滑淡入淡出包络系数（超时自动返回 `None`）。
+fn transient_window_envelope(elapsed_ms: u64, window_ms: u64) -> Option<f32> {
+    if elapsed_ms >= window_ms || window_ms == 0 {
+        return None;
+    }
+    let t = elapsed_ms as f32;
+    let w = window_ms as f32;
+    let fade = HAPPY_HEARTS_FADE_MS.min(w * 0.45);
+    let env = if t < fade {
+        0.25 + 0.75 * (t / fade)
+    } else if t > w - fade {
+        ((w - t) / fade).clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    (env > 0.01).then_some(env)
+}
+
+/// 仅在明确互动（抚摸呼噜、踩奶、投喂/喝水 2.5s 瞬态反馈窗口）期间允许头顶小爱心显现，
+/// 严禁在普通 `Idle`/`Walk` 状态常驻显示。
+fn happy_hearts_action_envelope(world: &World) -> Option<f32> {
+    let treat = world.treat_status();
+    if treat.active {
+        return transient_window_envelope(treat.elapsed_ms, HAPPY_HEARTS_WINDOW_MS);
+    }
+    let bowl = world.water_bowl_snapshot();
+    if bowl.active
+        && matches!(
+            bowl.phase,
+            WaterBowlPhase::Lapping | WaterBowlPhase::Praising
+        )
+    {
+        return transient_window_envelope(bowl.elapsed_ms, HAPPY_HEARTS_WINDOW_MS);
+    }
+    let pet = world.petting_status();
+    if pet.purring && pet.purr_intensity.is_finite() && pet.purr_intensity > 0.01 {
+        return Some(pet.purr_intensity.clamp(0.0, 1.0));
+    }
+    if world.behavior() == Behavior::Knead {
+        return Some(1.0);
+    }
+    None
+}
+
+/// 动作强绑定地消费内核 `World::ambient_mood_state(now)`：
+/// - `SleepZzz` 仅在真正睡眠/入窝蜷睡时显示；
+/// - `HappyHearts` 仅在明确互动及 2.5s 瞬态反馈窗口内淡入淡出，禁止在普通 `Idle`/`Walk` 常驻；
+/// - `MorningGlow` / `NightMoon` 实机停用头顶常驻图标（由微天气与月光柔化承担）。
 pub(super) fn ambient_overlay_from_world(
     world: &World,
     now: MonoMs,
 ) -> Option<scene::AmbientOverlay> {
-    world
-        .ambient_mood_state(now)
-        .and_then(ambient_overlay_from_state)
+    if world.do_not_disturb() || world.cover_phase() != CoverPhase::Off {
+        return None;
+    }
+    let mut state = world.ambient_mood_state(now)?;
+    match state.kind {
+        AmbientMoodKind::SleepZzz => {
+            if world.behavior() != Behavior::Sleep && !world.nest_status().occupied {
+                return None;
+            }
+        }
+        AmbientMoodKind::HappyHearts => {
+            let env = happy_hearts_action_envelope(world)?;
+            state.intensity *= env;
+        }
+        AmbientMoodKind::NightMoon | AmbientMoodKind::MorningGlow => return None,
+    }
+    ambient_overlay_from_state(state)
 }
 
 fn ambient_overlay_from_state(state: AmbientMoodState) -> Option<scene::AmbientOverlay> {
@@ -90,8 +179,7 @@ fn ambient_overlay_from_state(state: AmbientMoodState) -> Option<scene::AmbientO
     let (kind, period_sec, anchor) = match state.kind {
         AmbientMoodKind::SleepZzz => (AmbientKind::SleepZzz, 3.6, (148.0, 46.0)),
         AmbientMoodKind::HappyHearts => (AmbientKind::HappyHearts, 2.6, (148.0, 42.0)),
-        AmbientMoodKind::NightMoon => (AmbientKind::NightMoon, 5.2, (150.0, 38.0)),
-        AmbientMoodKind::MorningGlow => (AmbientKind::MorningGlow, 4.4, (146.0, 44.0)),
+        AmbientMoodKind::NightMoon | AmbientMoodKind::MorningGlow => return None,
     };
     let phase = (state.phase_sec / period_sec).rem_euclid(1.0);
     let mut style = AmbientFxStyle::new(kind, phase).with_anchor(anchor);
@@ -388,7 +476,8 @@ fn focus_ring_overlay_from_status(status: PomodoroStatus) -> Option<scene::Focus
     Some(scene::FocusRingOverlay::new(mode, progress))
 }
 
-/// 将 `World::laser_visual_state()` 的屏幕逻辑坐标换算为 `192×288` 整窗逻辑画布叠加参数。
+/// 将 `World::laser_visual_state()` 的扑击尘土坐标换算为 `192×288` 整窗逻辑画布叠加参数。
+/// 实机已退场困在窗口小盒内的激光红点光斑（`dot` 恒为 `None`），仅保留扑击落地尘土。
 pub(super) fn laser_overlay_from_world(
     vis: &LaserVisualState,
     win_pos: Point,
@@ -401,27 +490,6 @@ pub(super) fn laser_overlay_from_world(
         x.is_finite() && y.is_finite() && x >= -pad && x <= w + pad && y >= -pad && y <= h + pad
     };
 
-    let dot = if vis.active {
-        vis.dot.and_then(|(gx, gy)| {
-            let pos = (gx - win_lx, gy - win_ly);
-            let trail_from = vis
-                .trail
-                .iter()
-                .find(|pt| pt.alpha > 0.05 && (pt.x - gx).hypot(pt.y - gy) >= 1.5)
-                .map(|pt| (pt.x - win_lx, pt.y - win_ly));
-            if !in_view(pos) && !trail_from.is_some_and(in_view) {
-                return None;
-            }
-            let mut style = LaserDotStyle::new(pos);
-            if let Some(from) = trail_from {
-                style = style.with_trail(from);
-            }
-            Some(style)
-        })
-    } else {
-        None
-    };
-
     let dust = vis.landing_dust.and_then(|d| {
         let center = (d.x - win_lx, d.y - win_ly);
         if !in_view(center) {
@@ -432,9 +500,15 @@ pub(super) fn laser_overlay_from_world(
         Some(style)
     });
 
-    (dot.is_some() || dust.is_some()).then_some(scene::LaserOverlay { dot, dust })
+    dust.map(|dust| scene::LaserOverlay {
+        dot: None,
+        dust: Some(dust),
+    })
 }
 
+#[cfg(test)]
+#[path = "render_overlays_ambient_tests.rs"]
+mod ambient_tests;
 #[cfg(test)]
 #[path = "render_overlays_plant_tests.rs"]
 mod plant_tests;
