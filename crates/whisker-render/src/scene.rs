@@ -1,5 +1,5 @@
 //! 整窗合成：上面 96 给气泡，下面 192 是猫。窗口的像素就是这里画出来的。
-//! 子模块导航：气泡字号自适应、定位与贴片辅助见 `scene/bubble.rs`；序列帧替换叠加层与窗口局部遮挡应用见 `scene/layers.rs`；叠加参数结构体见 `scene/overlays.rs`；桌面小水碗见 `scene/water_bowl.rs`；呼吸引导光环见 `scene/breathing_aura.rs`；番茄钟进度弧角标见 `scene/focus_ring.rs`。
+//! 子模块导航：气泡字号自适应、定位与贴片辅助见 `scene/bubble.rs`；序列帧替换叠加层与窗口局部遮挡应用见 `scene/layers.rs`；叠加参数结构体见 `scene/overlays.rs`；桌面小水碗见 `scene/water_bowl.rs`；呼吸引导光环见 `scene/breathing_aura.rs`；番茄钟进度弧角标见 `scene/focus_ring.rs`；桌面绿植盆栽见 `scene/desk_plant.rs`。
 
 use std::io;
 
@@ -21,6 +21,7 @@ use crate::{
 
 mod breathing_aura;
 mod bubble;
+mod desk_plant;
 mod focus_ring;
 mod layers;
 mod overlays;
@@ -28,6 +29,7 @@ mod water_bowl;
 pub use breathing_aura::{BreathingAuraOverlay, BreathingAuraPhase};
 #[cfg(test)]
 use bubble::{BUBBLE_MARGIN, bubble_top};
+pub use desk_plant::{DeskPlantOverlay, DeskPlantVisualStage};
 pub use focus_ring::{FocusRingMode, FocusRingOverlay};
 pub use overlays::{
     ActivityOverlay, AmbientOverlay, CozyNestOverlay, ExtendedActivityOverlay, LaserOverlay,
@@ -474,6 +476,9 @@ pub fn render_rig_with_style(
     }
     if let Some(bowl) = activity.and_then(|a| a.water_bowl) {
         water_bowl::draw_water_bowl(&mut cv, bowl, (0.0, CAT_TOP));
+    }
+    if let Some(plant) = activity.and_then(|a| a.desk_plant) {
+        desk_plant::draw_desk_plant(&mut cv, plant, (0.0, CAT_TOP));
     }
 
     // 前景可拨动滚动毛线球叠加层（带安全区裁剪与防 NaN 守卫，绝不侵入气泡区）
