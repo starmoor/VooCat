@@ -5,7 +5,7 @@ use windows::Win32::UI::WindowsAndMessaging::{IDCANCEL, IDOK};
 
 pub(super) const LOG_H_LOGICAL: i32 = 116;
 pub(super) const FOOTER_H_LOGICAL: i32 = 48;
-pub(super) const CONTENT_H_LOGICAL: i32 = 868;
+pub(super) const CONTENT_H_LOGICAL: i32 = 1360;
 
 pub(super) const WM_GETTEXTLENGTH_MSG: u32 = 0x000E;
 pub(super) const WM_COPY_MSG: u32 = 0x0301;
@@ -47,15 +47,13 @@ pub(super) const ID_OV_CHK_BASE: i32 = 4200;
 pub(super) const ID_OV_EDIT_BASE: i32 = 4300;
 pub(super) const ID_TRIGGER_BASE: i32 = 4400;
 pub(super) const ID_POMO_BASE: i32 = 4460;
-pub(super) const POMO_BTN_Y: i32 = 300;
-pub(super) const POMO_BTN_H: i32 = 25;
-pub(super) const POMO_BTNS: [(&str, i32, i32, i32, DebugAction); 4] = {
+pub(super) const POMO_BTNS: [(&str, i32, DebugAction); 4] = {
     use DebugAction::*;
     [
-        ("番茄 25/5", 644, 64, ID_POMO_BASE, PomodoroStart25),
-        ("暂停/继续", 712, 62, ID_POMO_BASE + 1, PomodoroTogglePause),
-        ("跳过", 778, 52, ID_POMO_BASE + 2, PomodoroSkip),
-        ("停止", 834, 52, ID_POMO_BASE + 3, PomodoroStop),
+        ("番茄 25/5", ID_POMO_BASE, PomodoroStart25),
+        ("暂停/继续", ID_POMO_BASE + 1, PomodoroTogglePause),
+        ("跳过", ID_POMO_BASE + 2, PomodoroSkip),
+        ("停止", ID_POMO_BASE + 3, PomodoroStop),
     ]
 };
 

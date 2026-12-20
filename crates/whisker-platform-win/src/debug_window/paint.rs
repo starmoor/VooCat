@@ -1,7 +1,6 @@
 //! 调试窗口的 macOS 15 分组卡片几何、离屏缓存滚动背景绘制与焦点环辅助。
-//! 子模块导航：宿主底栏绘制、控件着色与外观热更新 `controls`，离屏背景缓存 `cache`。
+//! 子模块导航：网格常量与卡片几何 `grid`，宿主底栏绘制、控件着色与外观热更新 `controls`，离屏背景缓存 `cache`。
 
-use whisker_render::ui::{CardSpec, DividerSpec};
 use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Gdi::{
     BeginPaint, BitBlt, EndPaint, InvalidateRect, PAINTSTRUCT, SRCCOPY,
@@ -17,101 +16,20 @@ use super::{
 
 mod cache;
 mod controls;
+mod grid;
 
 pub(super) use cache::PaneBgCache;
 use cache::{PaneCacheKey, is_pane_edit_id, render_pane_frame};
 
 pub(crate) use controls::refresh_appearance;
 pub(super) use controls::{handle_ctlcolor, handle_draw_item, paint_host};
-
-#[derive(Clone, Copy)]
-pub(super) struct LRect {
-    pub(super) x: i32,
-    pub(super) y: i32,
-    pub(super) w: i32,
-    pub(super) h: i32,
-}
-
-impl LRect {
-    pub(super) const fn new(x: i32, y: i32, w: i32, h: i32) -> Self {
-        Self { x, y, w, h }
-    }
-
-    pub(super) const fn edit_inner(self) -> Self {
-        Self::new(self.x + 4, self.y + 2, self.w - 8, self.h - 4)
-    }
-
-    pub(super) const fn with_height(self, h: i32) -> Self {
-        Self { h, ..self }
-    }
-}
-
-pub(super) const LX: i32 = 20;
-pub(super) const MX: i32 = 312;
-pub(super) const RX: i32 = 644;
-
-const PANE_CARDS: [CardSpec; 13] = [
-    CardSpec::new(10.0, 10.0, 282.0, 194.0),   // 基础数值
-    CardSpec::new(10.0, 212.0, 282.0, 124.0),  // 性格
-    CardSpec::new(10.0, 344.0, 282.0, 82.0),   // 计算值
-    CardSpec::new(10.0, 434.0, 282.0, 106.0),  // 位置与连跳
-    CardSpec::new(302.0, 10.0, 322.0, 202.0),  // 跳跃包络
-    CardSpec::new(302.0, 220.0, 322.0, 178.0), // 自主动作权重
-    CardSpec::new(302.0, 406.0, 322.0, 134.0), // 调试开关与穿窗实验
-    CardSpec::new(634.0, 10.0, 262.0, 208.0),  // 地形位移与动作直触
-    CardSpec::new(634.0, 226.0, 262.0, 110.0), // 陪伴状态（番茄钟 / 记忆）
-    CardSpec::new(634.0, 344.0, 262.0, 382.0), // 地形与运行遥测
-    CardSpec::new(10.0, 734.0, 886.0, 122.0),  // 常用 CLI 快捷入口
-    CardSpec::new(10.0, 548.0, 282.0, 178.0),  // 道具演出矩阵
-    CardSpec::new(302.0, 548.0, 322.0, 178.0), // 隐藏实验与回顾矩阵
-];
-
-/// 返回第 `i` 个直触按钮在对应分组卡片内的高密度矩阵矩形（按钮高 26px，每行 3–4 列）。
-pub(super) fn trigger_rect(i: usize) -> LRect {
-    if i < super::NUM_TERRAIN_TRIGGERS {
-        let col = (i % 4) as i32;
-        let row = (i / 4) as i32;
-        LRect::new(642 + col * 62, 38 + row * 30, 59, 26)
-    } else if i < super::NUM_TERRAIN_TRIGGERS + super::NUM_PROP_TRIGGERS {
-        let j = i - super::NUM_TERRAIN_TRIGGERS;
-        let col = (j % 3) as i32;
-        let row = (j / 3) as i32;
-        LRect::new(LX + col * 89, 580 + row * 30, 84, 26)
-    } else {
-        let j = i - super::NUM_TERRAIN_TRIGGERS - super::NUM_PROP_TRIGGERS;
-        let col = (j % 4) as i32;
-        let row = (j / 4) as i32;
-        LRect::new(MX + col * 76, 580 + row * 30, 72, 26)
-    }
-}
-
-const PANE_DIVIDERS: [DividerSpec; 1] = [DividerSpec {
-    x0: 312.0,
-    x1: 614.0,
-    y: 463.0,
-}];
-
-/// 返回第 `i` 个直接数值输入框的外围逻辑描框矩形。
-pub(super) fn direct_edit_rect(i: usize) -> LRect {
-    if i < 7 {
-        LRect::new(LX + 90, 40 + i as i32 * 23, 74, 21)
-    } else if i < 11 {
-        LRect::new(LX + 90, 242 + (i - 7) as i32 * 23, 74, 21)
-    } else {
-        LRect::new(LX + 90, 464 + (i - 11) as i32 * 24, 74, 21)
-    }
-}
-
-/// 返回第 `oi` 个覆写数值输入框的外围逻辑描框矩形。
-pub(super) fn override_edit_rect(oi: usize) -> LRect {
-    if oi < 2 {
-        LRect::new(LX + 90, 374 + oi as i32 * 24, 66, 21)
-    } else if oi < 8 {
-        LRect::new(MX + 116, 65 + (oi - 2) as i32 * 24, 64, 21)
-    } else {
-        LRect::new(MX + 80, 275 + (oi - 8) as i32 * 24, 58, 21)
-    }
-}
+pub(in crate::debug_window) use grid::{
+    CARD_BASE, CARD_COMPUTED, CARD_ENVELOPE, CARD_EXPERIMENTS, CARD_PERSONALITY, CARD_POS,
+    CARD_PROPS, CARD_SWITCHES, CARD_TELEMETRY, CARD_TERRAIN_ACTS, CARD_WEIGHTS, CLI_CARD_Y,
+    CLI_INNER_X, LEFT_HINT_W, LEFT_HINT_X, LEFT_INNER_W, LEFT_INNER_X, LEFT_LABEL_W, LRect,
+    PANE_CARDS, PANE_DIVIDERS, RIGHT_INNER_W, RIGHT_INNER_X, TOP_COL_W, TOP_LEFT_X, TOP_RIGHT_X,
+    direct_edit_rect, override_edit_rect, pomo_btn_rect, trigger_rect,
+};
 
 /// 在滚动视口内局部重绘某个覆写输入框（启用态变化或焦点环切换时调用）。
 pub(super) unsafe fn invalidate_pane_edit(id: i32) {

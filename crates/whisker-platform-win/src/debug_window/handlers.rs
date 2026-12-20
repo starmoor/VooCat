@@ -196,7 +196,7 @@ unsafe fn handle_command(hwnd: HWND, id: i32, notify: u32) {
         push_action(DebugAction::Trigger(trigger));
         return;
     }
-    if let Some((_, _, _, _, action)) = POMO_BTNS.iter().find(|b| b.3 == id) {
+    if let Some((_, _, action)) = POMO_BTNS.iter().find(|b| b.1 == id) {
         push_action(action.clone());
         return;
     }
