@@ -18,6 +18,7 @@ impl World {
             || self.laser.is_animating()
             || self.peek_box.is_active()
             || self.treat.is_active()
+            || self.water_bowl.is_active()
             || self.yarn.is_active()
             || self.weather.is_fading_in()
             || self.env_act.scratch_active()
@@ -84,6 +85,9 @@ impl World {
             return pose;
         }
         if let Some(pose) = self.sample_active_scratch_pose() {
+            return pose;
+        }
+        if let Some(pose) = self.sample_active_water_bowl_pose() {
             return pose;
         }
         let mut pose = self.behavior.pose(now, &self.anim.pose(now));

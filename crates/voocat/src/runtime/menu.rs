@@ -1,5 +1,5 @@
-//! 宠物右键上下文菜单构建与调试选项分发（当前验证期暂隐藏喂食等照顾项）。
-//! 子模块导航：陪伴与日常交互项（番茄钟、今日回顾、逗猫激光红点、我的猫咪）`companion`；移动跳跃、气泡门控、窗口刷新与设置落盘辅助 `actions`。
+//! 宠物右键上下文菜单构建与调试选项分发（按重要性分为对话、照顾玩耍、专注陪伴与档案系统四级）。
+//! 子模块导航：陪伴与日常交互项（番茄钟、今日回顾、追逐游戏、我的猫咪）`companion`；移动跳跃、气泡门控、窗口刷新与设置落盘辅助 `actions`。
 
 mod actions;
 mod companion;
@@ -45,6 +45,7 @@ pub(in crate::runtime) enum ContextAction {
     TriggerPawprints,
     DrinkTogether,
     CycleDailyMood,
+    FeedMenu,
     FeedFish,
     FeedTube,
     ExportSticker,
@@ -88,18 +89,29 @@ pub(super) fn check_label(checked: bool, label: &str) -> String {
     }
 }
 
-/// 按当前设置与番茄钟实时状态组装右键主菜单（13 项日常高频互动与陪伴操作；`show_debug_menu` 开启时追加「调试面板…」）。
+/// 构建「喂食」二级选择菜单（小鱼干 / 猫条）。
+pub(super) fn build_feed_submenu() -> Vec<(String, Option<ContextAction>)> {
+    vec![
+        ("喂小鱼干".to_string(), Some(ContextAction::FeedFish)),
+        ("喂猫条".to_string(), Some(ContextAction::FeedTube)),
+    ]
+}
+
+/// 按重要性与使用意图分层组装右键主菜单（12 项高频操作，分对话、照顾玩耍、专注陪伴、档案系统四层；`show_debug_menu` 开启时追加「调试面板…」）。
 pub(super) fn build_context_menu(
     settings: &AppSettings,
     pomodoro: &PomodoroStatus,
     state: CompanionMenuState,
 ) -> Vec<(String, Option<ContextAction>)> {
     let mut items = vec![
-        ("喂小鱼干".to_string(), Some(ContextAction::FeedFish)),
-        ("喂猫条".to_string(), Some(ContextAction::FeedTube)),
+        // 第一层：核心对话
         ("聊一句…".to_string(), Some(ContextAction::QuickChat)),
+        ("-".to_string(), None),
+        // 第二层：照顾与玩耍
+        ("喂食 ▸".to_string(), Some(ContextAction::FeedMenu)),
+        ("一起喝口水".to_string(), Some(ContextAction::DrinkTogether)),
         (
-            check_label(state.laser_active, "逗猫激光红点"),
+            check_label(state.laser_active, "追逐游戏"),
             Some(ContextAction::ToggleLaser),
         ),
         (
@@ -108,17 +120,18 @@ pub(super) fn build_context_menu(
         ),
         ("-".to_string(), None),
     ];
+    // 第三层：专注与效率陪伴
     companion::append_pomodoro_items(&mut items, settings, pomodoro);
     items.extend([
         ("今日便签…".to_string(), Some(ContextAction::StickyNotes)),
-        ("一起喝口水".to_string(), Some(ContextAction::DrinkTogether)),
         ("今日回顾".to_string(), Some(ContextAction::DailyReview)),
         (
             check_label(settings.do_not_disturb, "免打扰（固定空白区）"),
             Some(ContextAction::ToggleDnd),
         ),
-        ("我的猫咪…".to_string(), Some(ContextAction::PetProfile)),
         ("-".to_string(), None),
+        // 第四层：档案与系统
+        ("我的猫咪…".to_string(), Some(ContextAction::PetProfile)),
     ]);
     if settings.show_debug_menu {
         items.push((
@@ -170,9 +183,26 @@ impl App {
             None => None,
         };
         self.modal_time += opened.elapsed();
-        let Some(action) = picked.and_then(|i| entries.get(i)).and_then(|(_, a)| *a) else {
+        let Some(mut action) = picked.and_then(|i| entries.get(i)).and_then(|(_, a)| *a) else {
             return Ok(());
         };
+        if action == ContextAction::FeedMenu {
+            let sub_entries = build_feed_submenu();
+            let sub_labels: Vec<&str> = sub_entries.iter().map(|(t, _)| t.as_str()).collect();
+            let sub_opened = std::time::Instant::now();
+            let sub_picked = match self.surface.as_mut() {
+                Some(surface) => surface.popup_menu(&sub_labels)?,
+                None => None,
+            };
+            self.modal_time += sub_opened.elapsed();
+            let Some(sub_action) = sub_picked
+                .and_then(|i| sub_entries.get(i))
+                .and_then(|(_, a)| *a)
+            else {
+                return Ok(());
+            };
+            action = sub_action;
+        }
         let now = self.clock.mono();
         if let ContextAction::Core(item) = action {
             self.feed(vec![Event::Menu { item, now }])?;
@@ -212,6 +242,7 @@ impl App {
             | ContextAction::TriggerPawprints
             | ContextAction::DrinkTogether
             | ContextAction::CycleDailyMood
+            | ContextAction::FeedMenu
             | ContextAction::FeedFish
             | ContextAction::FeedTube
             | ContextAction::ExportSticker

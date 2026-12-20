@@ -315,4 +315,77 @@ impl World {
             }
         }
     }
+
+    /// 供 `World::raw_pose` 采样当前一起喝水三段动作姿态（走近低头、伏碗吐舌轻舔、抬头开心夸赞）。
+    /// 水碗视觉已由 `scene::water_bowl` 叠加层绘制，故此处保持 `pose.prop = Prop::None` 避免重复绘制碗。
+    pub(super) fn sample_active_water_bowl_pose(&self) -> Option<crate::pose::Pose> {
+        if !self.water_bowl.is_active() || self.water_bowl_blocked() || self.behavior.is_physical()
+        {
+            return None;
+        }
+        use crate::pose::{BodyMode, Emotion, Pose, Prop};
+        use crate::stage_prop::{PropKind, sample_interactive_prop};
+        use std::f32::consts::TAU;
+
+        let t = self.water_bowl.elapsed_ms as f32 / 1000.0;
+        let mut pose = match self.water_bowl.phase {
+            WaterBowlPhase::Hidden => return None,
+            WaterBowlPhase::Approaching => {
+                let u = (self.water_bowl.elapsed_ms as f32 / WATER_BOWL_APPROACH_MS as f32)
+                    .clamp(0.0, 1.0);
+                let ease = u * u * (3.0 - 2.0 * u);
+                Pose {
+                    mode: BodyMode::Stand,
+                    emotion: Emotion::Curious,
+                    body_dx: -10.0 * ease,
+                    body_dy: 4.5 * ease,
+                    body_squash: 1.0 - 0.06 * ease,
+                    spine_arch: 0.12 * ease,
+                    body_tilt: 11.5 * ease,
+                    head_dx: -ease,
+                    head_dy: 13.0 * ease,
+                    head_tilt: 19.0 * ease,
+                    ear_l: -6.0 * ease,
+                    ear_r: -4.0 * ease,
+                    eye_open: 0.92 - 0.35 * ease,
+                    gaze_x: 0.30,
+                    gaze_y: 0.80 * ease,
+                    blush: 0.25 * ease,
+                    tail_lift: 10.0,
+                    tail_wag: (t * 1.2 * TAU).sin() * 9.0,
+                    ..Pose::default()
+                }
+            }
+            WaterBowlPhase::Lapping => {
+                let (p, _) = sample_interactive_prop(PropKind::WaterBowl, t);
+                p
+            }
+            WaterBowlPhase::Praising => {
+                let nod = (t * 1.4 * TAU).sin();
+                Pose {
+                    mode: BodyMode::Sit,
+                    emotion: Emotion::Happy,
+                    body_dx: -4.0,
+                    body_dy: 1.0,
+                    body_tilt: -2.0,
+                    head_dy: -1.5,
+                    head_tilt: -5.0 + 3.0 * nod,
+                    ear_l: 6.0,
+                    ear_r: 8.0,
+                    eye_open: 0.85,
+                    lower_lid: 0.38,
+                    gaze_x: 0.18,
+                    gaze_y: -0.22,
+                    blush: 0.65,
+                    tail_lift: 18.0,
+                    tail_wag: (t * 1.6 * TAU).sin() * 14.0,
+                    ..Pose::default()
+                }
+            }
+        };
+        pose.prop = Prop::None;
+        pose.collar = self.collar;
+        pose.flip = self.water_bowl.facing_left;
+        Some(pose.sanitized())
+    }
 }

@@ -159,13 +159,14 @@ pub(super) fn projected_torso_path(rig: &RigPose, ts: &TurnState) -> Option<Path
     let left = mirror_torso_cw(&right);
     let back_y = rig.torso_back_arch;
     let span_y = (rig.torso_belly_drop - back_y).max(1.0);
-    let base_squeeze = 0.64 * ts.stand_w + 0.80 * rig.sit_blend + 0.64 * rig.lie_blend;
+    // 转身过零面向镜头时保持饱满圆润胸腹体积（>= 75% 宽度），杜绝中间变薄如纸片翻转。
+    let base_squeeze = 0.82 * ts.stand_w + 0.88 * rig.sit_blend + 0.78 * rig.lie_blend;
 
     let blend_pt = |a: [f32; 2], b: [f32; 2]| -> (f32, f32) {
         let mx = lerp(a[0], b[0], ts.u_body);
         let my = lerp(a[1], b[1], ts.u_body);
         let y_t = ((my - back_y) / span_y).clamp(0.0, 1.0);
-        let squeeze = base_squeeze * (0.84 + 0.24 * y_t);
+        let squeeze = base_squeeze * (0.92 + 0.14 * y_t);
         let sx = lerp(1.0, squeeze, ts.front_body);
         (CX + (mx - CX) * sx, my + ts.lift_y)
     };

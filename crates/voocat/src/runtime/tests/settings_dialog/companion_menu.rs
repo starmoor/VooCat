@@ -7,14 +7,35 @@ use super::SETTINGS_SESSION_TEST_LOCK;
 
 fn pick_companion_action(app: &mut App, script: &Script, target: menu::ContextAction) {
     let st = app.world.pomodoro_status(app.clock.mono());
-    let idx = menu::build_context_menu(
+    let entries = menu::build_context_menu(
         &app.settings,
         &st,
         menu::CompanionMenuState::from_world(&app.world),
-    )
-    .iter()
-    .position(|(_, act)| *act == Some(target))
-    .expect("菜单项必须存在");
+    );
+    if matches!(
+        target,
+        menu::ContextAction::FeedFish | menu::ContextAction::FeedTube
+    ) {
+        let feed_idx = entries
+            .iter()
+            .position(|(_, act)| *act == Some(menu::ContextAction::FeedMenu))
+            .expect("喂食一级入口必须存在");
+        let sub_idx = menu::build_feed_submenu()
+            .iter()
+            .position(|(_, act)| *act == Some(target))
+            .expect("喂食二级入口必须存在");
+        let mut q = script.menu_queue.borrow_mut();
+        q.clear();
+        q.push_back(Some(feed_idx));
+        q.push_back(Some(sub_idx));
+        drop(q);
+        app.open_context_menu().unwrap();
+        return;
+    }
+    let idx = entries
+        .iter()
+        .position(|(_, act)| *act == Some(target))
+        .expect("菜单项必须存在");
     script.menu_choice.set(Some(idx));
     app.open_context_menu().unwrap();
 }
@@ -37,18 +58,18 @@ fn context_menu_toggles_laser_peek_box_and_persists_pet_profile_memories() {
     std::fs::create_dir_all(dirs.instance_dir(&app.id)).unwrap();
     app.profile_path = dirs.instance_dir(&app.id).join("profile.json");
 
-    // 1. 调试面板开启与关闭逗猫激光红点模式。
+    // 1. 调试面板开启与关闭追逐游戏模式。
     assert!(!app.world.laser_active());
     trigger_debug(&mut app, DebugTrigger::ToggleLaser);
     assert!(app.world.laser_active());
     let on_msg = app
         .world
         .speech(app.clock.mono())
-        .expect("开启激光红点应展示状态气泡")
+        .expect("开启追逐游戏应展示状态气泡")
         .to_string();
     assert!(
-        on_msg.contains("激光红点已开"),
-        "激光开启文案异常：{on_msg}"
+        on_msg.contains("追逐游戏已开"),
+        "追逐游戏开启文案异常：{on_msg}"
     );
     trigger_debug(&mut app, DebugTrigger::ToggleLaser);
     assert!(!app.world.laser_active());

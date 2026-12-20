@@ -127,7 +127,7 @@ pub(super) const TRIGGERS: [(&str, DebugTrigger); NUM_TRIGGERS] = [
     ("心情打卡", DebugTrigger::CycleDailyMood),
     ("呼吸放松", DebugTrigger::ToggleBreathingGuide),
     ("拍贴纸", DebugTrigger::ExportSticker),
-    ("激光红点", DebugTrigger::ToggleLaser),
+    ("追逐游戏", DebugTrigger::ToggleLaser),
     ("重看开箱", DebugTrigger::ReplayOnboard),
     ("今日回顾", DebugTrigger::DailyReview),
     ("本周周报", DebugTrigger::WeeklyRecap),

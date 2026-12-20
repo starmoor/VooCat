@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 298 | 55261 | `lib.rs` / `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 337 | 66025 | `lib.rs` |
+| `voocat` | `crates/voocat/src/` | 298 | 55331 | `lib.rs` / `main.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 337 | 66185 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 21 | 3083 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 63 | 10344 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 23 | 4918 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 134 | 23579 | `lib.rs` |
-| `whisker-render` | `crates/whisker-render/src/` | 110 | 21145 | `lib.rs` |
+| `whisker-render` | `crates/whisker-render/src/` | 110 | 21146 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 22 | 3731 | `main.rs` |
-| **合计** | - | **1008** | **188086** | - |
+| **合计** | - | **1008** | **188317** | - |
 
 ## 源码索引
 
-### voocat（298 个文件，55261 行）
+### voocat（298 个文件，55331 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -219,9 +219,9 @@
 | `runtime/init.rs` | 实例运行时启动引导：日志清理、控制通道监听、存档/配置/mod/大模型加载与开箱触发。 | 242 |
 | `runtime/init/post_boot.rs` | 启动后装配：应用设置、传感器中枢竞选、mod/档案/提醒/人设/大模型加载与开箱触发。 | 120 |
 | `runtime/init/setup.rs` | 启动前置装配辅助：控制通道监听、显示器枚举、档案与设置加载、字体及后台线程启动。 | 107 |
-| `runtime/menu.rs` | 宠物右键上下文菜单构建与调试选项分发（当前验证期暂隐藏喂食等照顾项）。 | 278 |
+| `runtime/menu.rs` | 宠物右键上下文菜单构建与调试选项分发（按重要性分为对话、照顾玩耍、专注陪伴与档案系统四级）。 | 309 |
 | `runtime/menu/actions.rs` | 宠物右键菜单与调试面板共用的移动、跳跃、气泡门控、窗口刷新与设置落盘辅助方法。 | 244 |
-| `runtime/menu/companion.rs` | 右键菜单中的陪伴与日常交互项（番茄钟、今日回顾、逗猫激光红点、钻纸箱躲猫猫、丢毛线球、投喂零食、今日便签与「我的猫咪」档案入口）。 | 393 |
+| `runtime/menu/companion.rs` | 右键菜单中的陪伴与日常交互项（番茄钟、今日回顾、追逐游戏、钻纸箱躲猫猫、丢毛线球、投喂零食、今日便签与「我的猫咪」档案入口）。 | 393 |
 | `runtime/menu/companion/appearance.rs` | 右键陪伴与调试触发中的呼吸引导、桌面道具、布局复位与伴随白噪音运行期同步。 | 156 |
 | `runtime/mods.rs` | mod 接线：把猫的现状递给 mod，把 mod 交出的意图翻成内核的 Event。 | 256 |
 | `runtime/mods/app_sync.rs` | mod 接线在 `App` 侧的同步与快照刷新：工具/人设同步、重载、配色应用、报告日志与只读现状快照。 | 142 |
@@ -237,7 +237,7 @@
 | `runtime/sensors/windows.rs` | 感知层的窗口快照与 100ms 快通道跟踪轮询辅助。 | 121 |
 | `runtime/status.rs` | 状态查询：把实例此刻的样子拼成一份 JSON，`voocat status` 与排障都看它。 | 196 |
 | `runtime/status/telemetry.rs` | 状态查询中的身份、情绪、需求、感知与姿态 JSON 序列化辅助。 | 100 |
-| `runtime/tests.rs` | 运行时主循环的测试：假窗口配 headless 平台，搭出不碰 OS 的实例。 | 247 |
+| `runtime/tests.rs` | 运行时主循环的测试：假窗口配 headless 平台，搭出不碰 OS 的实例。 | 252 |
 | `runtime/tests/brain.rs` | 运行时里大模型这条线的测试：回话接上规则版的话、工具名单、请求失败时的表现、mod 改写的话怎么接上来。 | 74 |
 | `runtime/tests/brain/replies.rs` | 运行时大模型回话衔接、失败限频提示、身体工具单轮限次与记忆持久化测试。 | 205 |
 | `runtime/tests/brain/tools_and_control.rs` | 运行时内置工具校验、批量截断、提醒后台写盘与控制通道日志测试。 | 162 |
@@ -272,10 +272,10 @@
 | `runtime/tests/reminders/snooze.rs` | 运行时提醒开箱/退场/隐私门控与非中枢门控单元测试。 | 189 |
 | `runtime/tests/reminders/snooze/click_and_restart.rs` | 稍后提醒写盘广播、跨重启不提前重弹与气泡按钮点击全链路回归测试。 | 165 |
 | `runtime/tests/settings_dialog.rs` | 运行时托盘退出、设置弹窗应用补丁、改猫名删实例与开箱铭牌聚焦测试。 | 357 |
-| `runtime/tests/settings_dialog/companion_menu.rs` | 调试触发器道具/实验动作、右键高频投喂与便签/档案入口、以及伴随白噪音/周报端到端集成测试。 | 562 |
+| `runtime/tests/settings_dialog/companion_menu.rs` | 调试触发器道具/实验动作、右键高频投喂与便签/档案入口、以及伴随白噪音/周报端到端集成测试。 | 583 |
 | `runtime/tests/settings_dialog/instance_and_fetcher.rs` | 设置弹窗改猫名与安全删除实例集成测试；模型列表回调测试见 `model_fetcher`。 | 166 |
 | `runtime/tests/settings_dialog/instance_and_fetcher/model_fetcher.rs` | 设置弹窗模型列表拉取回调注入与已保存密钥复用集成测试。 | 158 |
-| `runtime/tests/settings_dialog/menu_checks.rs` | R112 极简右键菜单收敛（<= 12 项）、开发者调试入口开关、番茄钟阶段展示与新设置字段落盘回环测试。 | 401 |
+| `runtime/tests/settings_dialog/menu_checks.rs` | R112 极简右键菜单收敛（<= 12 项）、开发者调试入口开关、番茄钟阶段展示与新设置字段落盘回环测试。 | 414 |
 | `runtime/tests/settings_dialog/nest_and_ambient.rs` | 调试面板「小猫窝」「踩屏幕」、伴随白噪音音量同步与番茄钟自动联动单测（R103 / R104 / R112）。 | 257 |
 | `runtime/tests/settings_dialog/r105_companion.rs` | 小配饰持久化同步、「我的猫咪」今日步数展示及快捷闹钟核心状态端到端单元测试。 | 142 |
 | `runtime/tests/settings_dialog/r107_drink_todo.rs` | R107 一起喝水打卡（调试触发）、气泡皮肤与深夜月光柔化持久化的离线测试。 | 47 |
@@ -324,7 +324,7 @@
 | `usage_summary/weekly.rs` | 陪伴周报 / 猫咪小日记脱敏汇总（ID-60）：基于近 7 天类目专注记录与真实互动里程碑生成温暖猫味周报，绝不输出任何原始窗口标题、应用名或路径。 | 437 |
 | `weather_sync.rs` | `ID-84` 实时天气同步：WMO 天气码到 `WeatherKind` 纯映射、Open-Meteo JSON 轻量解析与 30 分钟冷却静默后台拉取器。 | 503 |
 
-### whisker-core（337 个文件，66025 行）
+### whisker-core（337 个文件，66185 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -584,7 +584,7 @@
 | `world/petting.rs` | 「摸头呼噜」连抚节奏反馈与敏感区差异反应状态机（ID-52）：区分头/下巴/背舒适区渐进式呼噜与尾巴/肚皮敏感区真猫小脾气反应。 | 383 |
 | `world/plant.rs` | 「桌面小花盆 / 每日浇水小绿芽」纯内核微养成状态机（ID-79）：五档成长阶梯、浇水欢快脉动、随风微摇相位、静默门控与道具锚点安全复位。 | 294 |
 | `world/pomodoro.rs` | 番茄钟陪伴模式在 `World` 中的接入：状态查询、命令分发、阶段切换反馈与休息伸懒腰气泡。 | 108 |
-| `world/pose.rs` | `World` 的帧率节拍调度与原始目标姿态计算。 | 172 |
+| `world/pose.rs` | `World` 的帧率节拍调度与原始目标姿态计算。 | 176 |
 | `world/pose/accessors.rs` | `World` 的骨骼输出、遮挡查询、微动作触发与只读状态访问器。 | 158 |
 | `world/query.rs` | `World` 的公开只读查询、存档快照与恢复以及数值情绪访问接口（发言与提醒见 `speech`）。 | 262 |
 | `world/query/speech.rs` | `World` 的气泡发言、提醒确认/延后同步与活跃气泡只读查询接口。 | 92 |
@@ -650,7 +650,7 @@
 | `world/tests/terrain_review/miss_and_privacy.rs` | 同拍快慢双通道丢失去重与密码框聚焦期间菜单静音捂眼回归测试。 | 73 |
 | `world/tests/terrain_review/sway.rs` | 随窗平移稳身脉冲回归测试：朝向反向倾身、DPI 归一化衰减与睡姿/捂眼/失撑清零。 | 250 |
 | `world/tests/treat_and_care.rs` | 零食投喂状态机、氛围情绪粒子推导与领养纪念日/节假日/久坐深夜关怀引擎的确定性单元测试。 | 562 |
-| `world/tests/water_bowl_and_todo.rs` | `ID-68` 桌面小水碗 / 一起喝水打卡与 `ID-71` 今日便签全清庆贺及里程碑计数单元测试。 | 241 |
+| `world/tests/water_bowl_and_todo.rs` | `ID-68` 桌面小水碗 / 一起喝水打卡与 `ID-71` 今日便签全清庆贺及里程碑计数单元测试。 | 286 |
 | `world/tests/window_core.rs` | `World` 窗口多屏夹取、点击穿透、拖拽、帧间隔、朝向与菜单退出核心单元测试。 | 174 |
 | `world/tests/window_core/timing_and_facing.rs` | `World` 帧间隔、唤醒上限、朝向随光标/行走保持与菜单退出单元测试。 | 209 |
 | `world/tests/window_obstacle.rs` | 免打扰模式、地面窗口避障起跳、跳跃落点注视与窗顶轻落特效的集成测试。 | 223 |
@@ -661,12 +661,12 @@
 | `world/tests/window_pass/edge_cases.rs` | 窗后穿行的边界场景：右缘左移、相邻连穿、途中折返、贴边拒绝与阻挡原因提示。 | 175 |
 | `world/tests/window_pass_dead_end.rs` | 窗后穿行无出口死胡同集群、默认值、退出露出与副窗跟踪的集成测试。 | 204 |
 | `world/tests/window_pass_dead_end/backdrop.rs` | 全屏与最大化背景墙遮挡、探头取消、跨屏独立与回弹跳过的集成测试。 | 259 |
-| `world/tests/yarn_and_social.rs` | 可拨动桌面毛线球物理状态机（ID-49）与多猫近距离社交互动（Sniff/PlayChase/CuddleNap）的确定性单元测试。 | 339 |
+| `world/tests/yarn_and_social.rs` | 可拨动桌面毛线球物理状态机（ID-49）与多猫近距离社交互动（Sniff/PlayChase/CuddleNap）的确定性单元测试。 | 362 |
 | `world/tick.rs` | `World` 的单拍推进：更新开箱、捂眼、行为、朝向、注视、落地特效与骨骼惯性混合。 | 295 |
 | `world/treat.rs` | 小鱼干 / 猫条交互投喂状态机：驱动 3.8s~4.2s 满足咀嚼/舔舐演出、饱腹与情绪提升、`SoundCue::Munch` 节拍音效与安全退场门控。 | 301 |
-| `world/water_bowl.rs` | 「桌面小水碗 / 一起喝水打卡」纯内核状态机（ID-68）：走到碗边轻舔补水、抬头夸赞主人补水、6 类静默门控与互斥保护、跨日归零及只读快照导出。 | 318 |
+| `world/water_bowl.rs` | 「桌面小水碗 / 一起喝水打卡」纯内核状态机（ID-68）：走到碗边轻舔补水、抬头夸赞主人补水、6 类静默门控与互斥保护、跨日归零及只读快照导出。 | 391 |
 | `world/weather.rs` | 桌面微天气氛围窗景状态机与猫咪天气反应（ID-51）：纯本地手工切换，零联网，全屏/隐私/免打扰/开箱/离场静默门控。 | 171 |
-| `world/yarn_ball.rs` | 可拨动桌面毛线球物理状态机（ID-49）：工作区地面摩擦减速滚动、左右边缘弹性反弹、鼠标靠近拨动、猫追逐伸爪拍击再加速与安全互斥退场。 | 500 |
+| `world/yarn_ball.rs` | 可拨动桌面毛线球物理状态机（ID-49）：工作区地面摩擦减速滚动、左右边缘弹性反弹、鼠标靠近拨动、猫追逐伸爪拍击再加速与安全互斥退场。 | 515 |
 
 ### whisker-llm（21 个文件，3083 行）
 
@@ -937,7 +937,7 @@
 | `window/sensors.rs` | 宠物窗口全局输入钩子、前台窗口监听与会话通知的线程本地生命周期管理。 | 74 |
 | `window/surface.rs` | 宠物窗口的 Win32 窗口类注册、DIB 位图创建与 `Surface` trait 实现。 | 115 |
 
-### whisker-render（110 个文件，21145 行）
+### whisker-render（110 个文件，21146 行）
 
 > 路径前缀：`crates/whisker-render/src/`
 
@@ -986,7 +986,7 @@
 | `cat/tests/pose/turn.rs` | 默认猫错峰转身连续性与跨零视线锁定单元测试。 | 115 |
 | `cat/tests/scenes.rs` | 默认猫晕眩特效、坐姿动作、惊吓剪影、退场主题与互动道具边界单元测试。 | 253 |
 | `cat/turn.rs` | 连续 2.5D 错峰转身渲染：在头/躯干/尾偏航过渡期间以正面饱满轮廓衔接左右镜像稳态，避免过零瞬切。 | 244 |
-| `cat/turn/geom.rs` | 2.5D 错峰转身渲染的状态计算、躯干与四肢投影、耳廓对齐及几何插值辅助。 | 227 |
+| `cat/turn/geom.rs` | 2.5D 错峰转身渲染的状态计算、躯干与四肢投影、耳廓对齐及几何插值辅助。 | 228 |
 | `cat/turn/geom/ear.rs` | 2.5D 转身耳廓四边形表示：支持由耳廓规格构造、镜像、插值、枢轴与路径生成。 | 92 |
 | `cat/turn/head.rs` | 转身过渡期间的头部、双耳、花纹与五官连续投影绘制。 | 114 |
 | `frame.rs` | Frame：一块预乘 alpha 的 RGBA 像素，内核与平台层之间搬运画面的唯一格式。 | 193 |

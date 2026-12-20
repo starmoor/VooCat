@@ -32,6 +32,10 @@ pub const YARN_BAT_COOLDOWN_MS: u64 = 900;
 pub const YARN_CURSOR_FLICK_RANGE_PX: f32 = 42.0;
 /// 鼠标连续拨动冷却（毫秒）。
 const YARN_CURSOR_FLICK_COOLDOWN_MS: u64 = 450;
+/// 毛线球在猫体中线附近滚动时的转身死区（逻辑像素），避免球滚过脚边时反复翻转身体。
+const YARN_TURN_DEADZONE_PX: f32 = 20.0;
+/// 玩毛线球期间两次左右转身之间的最小冷却（毫秒），确保前一次 2.5D 转身自然舒展完成。
+const YARN_TURN_COOLDOWN_MS: u64 = 480;
 /// 垂直弹跳重力加速度（逻辑像素/秒²）。
 const YARN_GRAVITY_PX_S2: f32 = 980.0;
 /// 猫窗（192×288 逻辑安全可见区）内毛线球允许滚动的最小相对逻辑 X（ID-85）。
@@ -89,6 +93,7 @@ pub(super) struct YarnBallState {
     bounce_count: u8,
     bat_cooldown_ms: u64,
     cursor_flick_cooldown_ms: u64,
+    turn_cooldown_ms: u64,
     last_cursor_x: Option<f32>,
     owns_look: bool,
 }
@@ -110,6 +115,7 @@ impl YarnBallState {
             bounce_count: 0,
             bat_cooldown_ms: 0,
             cursor_flick_cooldown_ms: 0,
+            turn_cooldown_ms: 0,
             last_cursor_x: None,
             owns_look: false,
         }
@@ -146,6 +152,7 @@ impl YarnBallState {
         self.idle_ms = 0;
         self.bat_cooldown_ms = 0;
         self.cursor_flick_cooldown_ms = 0;
+        self.turn_cooldown_ms = 0;
         self.last_cursor_x = None;
         self.owns_look = false;
     }
@@ -348,6 +355,7 @@ impl World {
         self.yarn.bat_cooldown_ms = self.yarn.bat_cooldown_ms.saturating_sub(dt_ms);
         self.yarn.cursor_flick_cooldown_ms =
             self.yarn.cursor_flick_cooldown_ms.saturating_sub(dt_ms);
+        self.yarn.turn_cooldown_ms = self.yarn.turn_cooldown_ms.saturating_sub(dt_ms);
 
         let (min_x, max_x, ground_y) = self.yarn_bounds_logical();
         let scale = safe_scale(self.scale);
@@ -442,8 +450,15 @@ impl World {
         self.sync_yarn_look();
         let cat_cx = (self.pos.x.saturating_add(self.size.x / 2)) as f32 / scale;
         let dx_to_ball = self.yarn.x - cat_cx;
-        if !self.behavior.is_physical() && dx_to_ball.abs() > 4.0 {
-            self.behavior.facing_left = dx_to_ball < 0.0;
+        if !self.behavior.is_physical()
+            && self.yarn.turn_cooldown_ms == 0
+            && dx_to_ball.abs() > YARN_TURN_DEADZONE_PX
+        {
+            let want_left = dx_to_ball < 0.0;
+            if want_left != self.behavior.facing_left {
+                self.behavior.facing_left = want_left;
+                self.yarn.turn_cooldown_ms = YARN_TURN_COOLDOWN_MS;
+            }
         }
 
         if dx_to_ball.abs() <= YARN_BAT_RANGE_PX

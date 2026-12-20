@@ -90,10 +90,10 @@ pub fn draw_rig_at(cv: &mut Canvas, rig: &RigPose, look: &Look, origin: (f32, f3
     } else if rig.facing_scale <= -0.999 {
         Transform::from_scale(-1.0, 1.0).post_translate(CANVAS as f32, 0.0)
     } else {
-        // 弹性 3/4 转身：横向最窄保持 64% 体积，绝不压成纸片一条线，并带轻微纵向弹跳
+        // 弹性 3/4 转身：横向最窄保持 78% 体积，绝不压成纸片一条线，并带轻微纵向弹跳
         let abs_s = rig.facing_scale.abs();
         let sign = if rig.facing_scale >= 0.0 { 1.0 } else { -1.0 };
-        let sx = sign * (0.64 + 0.36 * abs_s);
+        let sx = sign * (0.78 + 0.22 * abs_s);
         let sy = 1.0 + 0.06 * (1.0 - abs_s);
         let cx = CANVAS as f32 * 0.5;
         let fy = 150.0;

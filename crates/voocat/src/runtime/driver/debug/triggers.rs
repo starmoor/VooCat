@@ -127,7 +127,7 @@ impl App {
                         (ContextAction::ToggleBreathingGuide, "呼吸放松")
                     }
                     DebugTrigger::ExportSticker => (ContextAction::ExportSticker, "拍贴纸"),
-                    DebugTrigger::ToggleLaser => (ContextAction::ToggleLaser, "激光红点"),
+                    DebugTrigger::ToggleLaser => (ContextAction::ToggleLaser, "追逐游戏"),
                     DebugTrigger::DailyReview => (ContextAction::DailyReview, "今日回顾"),
                     DebugTrigger::WeeklyRecap => (ContextAction::WeeklyRecap, "本周周报"),
                     _ => unreachable!(),

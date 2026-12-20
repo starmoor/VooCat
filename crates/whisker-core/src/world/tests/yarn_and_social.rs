@@ -337,3 +337,26 @@ fn multi_cat_close_social_respects_privacy_dnd_and_pomodoro_quiet_focus() {
         )));
     });
 }
+
+#[test]
+fn yarn_ball_turn_deadzone_and_cooldown_prevents_rapid_flip_flop() {
+    let mut w = test_world(800);
+    w.handle(Event::YarnBall(YarnCommand::Spawn));
+    let mut t = 1_000u64;
+    let mut flips = 0u32;
+    let mut prev_facing = w.pose(MonoMs(t)).flip;
+    // 以 16ms/帧推进 1.5s，即便毛线球在窗口内来回弹跳，转身冷却也应避免高频左右翻卡片。
+    for _ in 0..90 {
+        t += 16;
+        w.handle(Event::Tick { now: MonoMs(t) });
+        let cur = w.pose(MonoMs(t)).flip;
+        if cur != prev_facing {
+            flips += 1;
+            prev_facing = cur;
+        }
+    }
+    assert!(
+        flips <= 3,
+        "1.5 秒内转身次数过多（{flips} 次），毛线球来回滚动不应触发高频卡片翻转"
+    );
+}

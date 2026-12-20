@@ -239,3 +239,48 @@ fn reset_prop_anchors_recovers_extreme_and_zero_size_work_areas() {
     assert!(twb.bowl_offset_px.0.is_finite() && twb.bowl_offset_px.1.is_finite());
     assert!(twb.ripple_phase.is_finite());
 }
+
+#[test]
+fn water_bowl_drinking_pose_lowers_head_and_laps_during_lapping() {
+    use crate::pose::Prop;
+
+    let mut w = make_world(2026_1032);
+    w.handle(Event::DrinkTogether);
+    assert_eq!(w.water_bowl_snapshot().phase, WaterBowlPhase::Approaching);
+
+    // 推进到 Lapping 阶段，校验低头伏碗、吐舌轻舔且不重复画舞台水碗道具。
+    let mut now = 1_000u64;
+    for _ in 0..4 {
+        now += 200;
+        w.handle(Event::Tick { now: MonoMs(now) });
+    }
+    assert_eq!(w.water_bowl_snapshot().phase, WaterBowlPhase::Lapping);
+
+    let mut max_tongue = 0.0f32;
+    let mut max_head_dy = 0.0f32;
+    for _ in 0..10 {
+        now += 50;
+        w.handle(Event::Tick { now: MonoMs(now) });
+        let pose = w.pose(MonoMs(now));
+        assert_eq!(
+            pose.prop,
+            Prop::None,
+            "水碗由 scene 叠层绘制，不应重复画舞台碗"
+        );
+        max_tongue = max_tongue.max(pose.tongue_out);
+        max_head_dy = max_head_dy.max(pose.head_dy);
+        assert!(
+            pose.head_tilt >= 18.0,
+            "舔水阶段应明显低头，当前 {}",
+            pose.head_tilt
+        );
+    }
+    assert!(
+        max_head_dy >= 14.0,
+        "舔水阶段头部应下探至碗口，当前 {max_head_dy}"
+    );
+    assert!(
+        max_tongue >= 0.4,
+        "舔水阶段应有明显吐舌动作，当前 {max_tongue}"
+    );
+}

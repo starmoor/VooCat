@@ -231,7 +231,7 @@ pub fn derive_achievement_badges(
         badges.push("心意相通".to_string());
     }
     for (unlocked, label) in [
-        (milestones.laser_catches >= 1, "激光猎手"),
+        (milestones.laser_catches >= 1, "追逐猎手"),
         (milestones.peek_box_swats >= 1, "纸箱特工"),
         (milestones.treats_fed >= 1, "零食鉴赏家"),
         (milestones.yarn_bats >= 1, "毛线球大师"),
@@ -361,7 +361,7 @@ mod tests {
             "记忆收藏家",
             "专注搭子",
             "心意相通",
-            "激光猎手",
+            "追逐猎手",
             "纸箱特工",
             "零食鉴赏家",
             "毛线球大师",

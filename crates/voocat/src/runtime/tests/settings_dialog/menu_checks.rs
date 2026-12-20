@@ -20,18 +20,17 @@ fn hides_care_actions_and_reflects_minimal_daily_menu() {
         .iter()
         .filter_map(|(text, act)| act.map(|a| (text.as_str(), a)))
         .collect();
-    assert_eq!(actionable.len(), 13, "默认右键主菜单应含 13 项高频日常操作");
+    assert_eq!(actionable.len(), 12, "默认右键主菜单应含 12 项高频日常操作");
     assert_eq!(
         actionable,
         vec![
-            ("喂小鱼干", menu::ContextAction::FeedFish),
-            ("喂猫条", menu::ContextAction::FeedTube),
             ("聊一句…", menu::ContextAction::QuickChat),
-            ("逗猫激光红点", menu::ContextAction::ToggleLaser),
+            ("喂食 ▸", menu::ContextAction::FeedMenu),
+            ("一起喝口水", menu::ContextAction::DrinkTogether),
+            ("追逐游戏", menu::ContextAction::ToggleLaser),
             ("丢毛线球", menu::ContextAction::ToggleYarnBall),
             ("开始番茄钟（25/5）", menu::ContextAction::PomodoroStart),
             ("今日便签…", menu::ContextAction::StickyNotes),
-            ("一起喝口水", menu::ContextAction::DrinkTogether),
             ("今日回顾", menu::ContextAction::DailyReview),
             ("免打扰（固定空白区）", menu::ContextAction::ToggleDnd),
             ("我的猫咪…", menu::ContextAction::PetProfile),
@@ -45,13 +44,27 @@ fn hides_care_actions_and_reflects_minimal_daily_menu() {
             ),
         ]
     );
+    assert_eq!(
+        default_items[1],
+        ("-".to_string(), None),
+        "核心对话「聊一句…」应独立位于第一层，与娱乐和照顾项通过分隔线区分"
+    );
+    let feed_sub = menu::build_feed_submenu();
+    assert_eq!(
+        feed_sub,
+        vec![
+            ("喂小鱼干".to_string(), Some(menu::ContextAction::FeedFish)),
+            ("喂猫条".to_string(), Some(menu::ContextAction::FeedTube)),
+        ]
+    );
 
     for excluded in [
         "摸摸头",
-        "喂食",
         "喂水",
         "玩一会儿",
         "给零食",
+        "逗猫激光红点",
+        "激光",
         "眼神配合动作",
         "窗顶地形",
         "拍一张贴纸",
@@ -71,7 +84,7 @@ fn hides_care_actions_and_reflects_minimal_daily_menu() {
             default_items
                 .iter()
                 .all(|(text, _)| !text.contains(excluded)),
-            "右键主菜单不应包含已迁出或隐藏项：{excluded}"
+            "右键主菜单不应包含已迁出、改名或隐藏项：{excluded}"
         );
     }
 
@@ -90,7 +103,7 @@ fn hides_care_actions_and_reflects_minimal_daily_menu() {
     assert!(
         dnd_items
             .iter()
-            .any(|(t, a)| t == "[x] 逗猫激光红点" && *a == Some(menu::ContextAction::ToggleLaser))
+            .any(|(t, a)| t == "[x] 追逐游戏" && *a == Some(menu::ContextAction::ToggleLaser))
     );
     assert!(
         dnd_items
