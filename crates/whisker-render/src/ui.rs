@@ -77,11 +77,11 @@ impl Theme {
     }
 }
 
-/// 默认 macOS 15 Sequoia 浅色主题（浅柔白窗口底 + 内嵌浅灰分组卡片 + 纯白浮起控件）。
+/// 默认浅色主题（与 Windows 资源管理器一致的纯白窗底 + 轻柔浅灰导航栏/分组卡片 + 纯白浮起控件）。
 pub const SEQUOIA: Theme = Theme {
-    window_bg: [246, 246, 248, 255],
-    sidebar_bg: [236, 236, 239, 255],
-    card_bg: [239, 239, 242, 255],
+    window_bg: [255, 255, 255, 255],
+    sidebar_bg: [243, 243, 246, 255],
+    card_bg: [247, 247, 249, 255],
     card_border: [0, 0, 0, 20],
     card_border_solid: [224, 224, 229, 255],
     divider: [0, 0, 0, 22],

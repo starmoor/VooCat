@@ -19,7 +19,7 @@ use crate::ui::{
 #[test]
 fn colorref_packs_rgb_in_win32_order() {
     assert_eq!(colorref([0x12, 0x34, 0x56, 0xFF]), 0x0056_3412);
-    assert_eq!(colorref(SEQUOIA.window_bg), 0x00F8_F6F6);
+    assert_eq!(colorref(SEQUOIA.window_bg), 0x00FF_FFFF);
     assert_eq!(colorref(SEQUOIA_DARK.window_bg), 0x0027_2424);
 }
 

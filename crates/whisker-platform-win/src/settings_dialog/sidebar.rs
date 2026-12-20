@@ -15,13 +15,13 @@ use crate::ui::{dpi_scale, scale_dpi, theme, widgets::composite_premul_over};
 
 use super::controls::FontHandles;
 
-pub(super) const SIDEBAR_W: i32 = 176;
-const ITEM_X: i32 = 12;
-const ITEM_W: i32 = 152;
+pub(super) const SIDEBAR_W: i32 = 136;
+const ITEM_X: i32 = 10;
+const ITEM_W: i32 = 116;
 const ITEM_H: i32 = 30;
 const ITEM_TOP_Y: i32 = 18;
 const ITEM_STEP_Y: i32 = 34;
-const ITEM_PAD_X: i32 = 12;
+const ITEM_PAD_X: i32 = 10;
 const ITEM_RADIUS: f32 = 6.0;
 
 pub(super) const PAGE_COUNT: usize = 5;
@@ -81,7 +81,7 @@ pub(super) fn paint_sidebar_bg(
         }
     }
 
-    let Some(mut cv) = Canvas::new(sw, frame.height, scale) else {
+    let Some(mut cv) = Canvas::new_pixels(sw, frame.height, scale) else {
         return;
     };
     let hover_color = if t.is_dark() {

@@ -14,7 +14,7 @@ pub(in crate::settings_dialog) use layout::{apply_layout, sync_page_visibility};
 pub(in crate::settings_dialog) use populate::populate_controls;
 pub(super) use populate::{ACCESSORIES, AMBIENT_SOUNDS, BUBBLE_SKINS, WEATHER_KINDS};
 
-pub(super) const CLIENT_W: i32 = 780;
+pub(super) const CLIENT_W: i32 = 740;
 pub(super) const CLIENT_H: i32 = 640;
 
 pub(super) const PAGE_COMPANION: usize = 0;
@@ -77,28 +77,28 @@ pub(super) const fn br(x: i32, y: i32, w: i32, h: i32) -> BoxRect {
     BoxRect::new(x, y, w, h)
 }
 
-/// 右侧卡片统一水平范围 `x = 196..760`（宽 `564px`，左右各留 `20px` 呼吸边距）。
+/// 右侧卡片统一水平范围 `x = 156..720`（宽 `564px`，左右各留 `20px` 呼吸边距）。
 const CARDS_COMPANION: [CardSpec; 3] = [
-    CardSpec::new(196.0, 46.0, 564.0, 152.0),
-    CardSpec::new(196.0, 210.0, 564.0, 184.0),
-    CardSpec::new(196.0, 406.0, 564.0, 168.0),
+    CardSpec::new(156.0, 46.0, 564.0, 152.0),
+    CardSpec::new(156.0, 210.0, 564.0, 184.0),
+    CardSpec::new(156.0, 406.0, 564.0, 168.0),
 ];
 const CARDS_APPEARANCE: [CardSpec; 2] = [
-    CardSpec::new(196.0, 46.0, 564.0, 164.0),
-    CardSpec::new(196.0, 226.0, 564.0, 126.0),
+    CardSpec::new(156.0, 46.0, 564.0, 164.0),
+    CardSpec::new(156.0, 226.0, 564.0, 126.0),
 ];
 const CARDS_AUDIO: [CardSpec; 2] = [
-    CardSpec::new(196.0, 46.0, 564.0, 84.0),
-    CardSpec::new(196.0, 146.0, 564.0, 126.0),
+    CardSpec::new(156.0, 46.0, 564.0, 84.0),
+    CardSpec::new(156.0, 146.0, 564.0, 126.0),
 ];
 const CARDS_LLM_MODS: [CardSpec; 3] = [
-    CardSpec::new(196.0, 46.0, 564.0, 204.0),
-    CardSpec::new(196.0, 262.0, 564.0, 172.0),
-    CardSpec::new(196.0, 446.0, 564.0, 128.0),
+    CardSpec::new(156.0, 46.0, 564.0, 204.0),
+    CardSpec::new(156.0, 262.0, 564.0, 172.0),
+    CardSpec::new(156.0, 446.0, 564.0, 128.0),
 ];
 const CARDS_ADVANCED: [CardSpec; 2] = [
-    CardSpec::new(196.0, 46.0, 564.0, 96.0),
-    CardSpec::new(196.0, 158.0, 564.0, 46.0),
+    CardSpec::new(156.0, 46.0, 564.0, 96.0),
+    CardSpec::new(156.0, 158.0, 564.0, 46.0),
 ];
 
 /// 按分页索引返回该页右侧全部单列分组卡片。
@@ -113,33 +113,33 @@ pub(super) const fn page_cards(page: usize) -> &'static [CardSpec] {
 }
 
 const DIVS_COMPANION: [DividerSpec; 4] = [
-    div(212.0, 744.0, 84.0),
-    div(212.0, 744.0, 122.0),
-    div(212.0, 744.0, 160.0),
-    div(176.0, 780.0, 588.0),
+    div(172.0, 704.0, 84.0),
+    div(172.0, 704.0, 122.0),
+    div(172.0, 704.0, 160.0),
+    div(136.0, 740.0, 588.0),
 ];
 const DIVS_APPEARANCE: [DividerSpec; 6] = [
-    div(212.0, 744.0, 87.0),
-    div(212.0, 744.0, 128.0),
-    div(212.0, 744.0, 169.0),
-    div(212.0, 744.0, 268.0),
-    div(212.0, 744.0, 310.0),
-    div(176.0, 780.0, 588.0),
+    div(172.0, 704.0, 87.0),
+    div(172.0, 704.0, 128.0),
+    div(172.0, 704.0, 169.0),
+    div(172.0, 704.0, 268.0),
+    div(172.0, 704.0, 310.0),
+    div(136.0, 740.0, 588.0),
 ];
 const DIVS_AUDIO: [DividerSpec; 4] = [
-    div(212.0, 744.0, 88.0),
-    div(212.0, 744.0, 188.0),
-    div(212.0, 744.0, 230.0),
-    div(176.0, 780.0, 588.0),
+    div(172.0, 704.0, 88.0),
+    div(172.0, 704.0, 188.0),
+    div(172.0, 704.0, 230.0),
+    div(136.0, 740.0, 588.0),
 ];
 const DIVS_LLM_MODS: [DividerSpec; 5] = [
-    div(212.0, 744.0, 84.0),
-    div(212.0, 744.0, 122.0),
-    div(212.0, 744.0, 172.0),
-    div(212.0, 744.0, 210.0),
-    div(176.0, 780.0, 588.0),
+    div(172.0, 704.0, 84.0),
+    div(172.0, 704.0, 122.0),
+    div(172.0, 704.0, 172.0),
+    div(172.0, 704.0, 210.0),
+    div(136.0, 740.0, 588.0),
 ];
-const DIVS_ADVANCED: [DividerSpec; 1] = [div(176.0, 780.0, 588.0)];
+const DIVS_ADVANCED: [DividerSpec; 1] = [div(136.0, 740.0, 588.0)];
 
 /// 按分页索引返回该页卡片内行分隔线与固定底栏顶部分隔线。
 pub(super) const fn page_dividers(page: usize) -> &'static [DividerSpec] {
@@ -153,38 +153,38 @@ pub(super) const fn page_dividers(page: usize) -> &'static [DividerSpec] {
 }
 
 // Page 0: 陪伴与行为
-pub(super) const R_POMO_FOCUS: BoxRect = br(520, 166, 48, 26);
-pub(super) const R_POMO_BREAK: BoxRect = br(648, 166, 48, 26);
-pub(super) const R_REM_PRUNE: BoxRect = br(648, 218, 96, 26);
-pub(super) const R_REM_LIST: BoxRect = br(212, 250, 428, 58);
-pub(super) const R_REM_TOGGLE: BoxRect = br(648, 250, 96, 26);
-pub(super) const R_REM_DEL: BoxRect = br(648, 282, 96, 26);
-pub(super) const R_REM_HINT: BoxRect = br(436, 320, 308, 18);
-pub(super) const R_REM_TEXT: BoxRect = br(212, 352, 216, 26);
-pub(super) const R_REM_EVERY: BoxRect = br(454, 352, 46, 26);
-pub(super) const R_REM_WINDOW: BoxRect = br(524, 352, 116, 26);
-pub(super) const R_REM_AT: BoxRect = br(434, 352, 206, 26);
-pub(super) const R_REM_AT_DAILY: BoxRect = br(434, 352, 76, 26);
-pub(super) const R_REM_DAYS: BoxRect = br(516, 352, 124, 26);
-pub(super) const R_INST_LIST: BoxRect = br(212, 446, 428, 58);
-pub(super) const R_CAT_NAME: BoxRect = br(260, 516, 380, 26);
+pub(super) const R_POMO_FOCUS: BoxRect = br(480, 166, 48, 26);
+pub(super) const R_POMO_BREAK: BoxRect = br(608, 166, 48, 26);
+pub(super) const R_REM_PRUNE: BoxRect = br(608, 218, 96, 26);
+pub(super) const R_REM_LIST: BoxRect = br(172, 250, 428, 58);
+pub(super) const R_REM_TOGGLE: BoxRect = br(608, 250, 96, 26);
+pub(super) const R_REM_DEL: BoxRect = br(608, 282, 96, 26);
+pub(super) const R_REM_HINT: BoxRect = br(396, 320, 308, 18);
+pub(super) const R_REM_TEXT: BoxRect = br(172, 352, 216, 26);
+pub(super) const R_REM_EVERY: BoxRect = br(414, 352, 46, 26);
+pub(super) const R_REM_WINDOW: BoxRect = br(484, 352, 116, 26);
+pub(super) const R_REM_AT: BoxRect = br(394, 352, 206, 26);
+pub(super) const R_REM_AT_DAILY: BoxRect = br(394, 352, 76, 26);
+pub(super) const R_REM_DAYS: BoxRect = br(476, 352, 124, 26);
+pub(super) const R_INST_LIST: BoxRect = br(172, 446, 428, 58);
+pub(super) const R_CAT_NAME: BoxRect = br(220, 516, 380, 26);
 
 // Page 1: 外观与天气
-pub(super) const R_WEATHER_CITY: BoxRect = br(528, 318, 216, 26);
+pub(super) const R_WEATHER_CITY: BoxRect = br(488, 318, 216, 26);
 
 // Page 2: 声音与白噪音
-pub(super) const R_VOLUME: BoxRect = br(680, 54, 64, 26);
-pub(super) const R_AMBIENT_VOL: BoxRect = br(680, 196, 64, 26);
+pub(super) const R_VOLUME: BoxRect = br(640, 54, 64, 26);
+pub(super) const R_AMBIENT_VOL: BoxRect = br(640, 196, 64, 26);
 
 // Page 3: 对话与 Mod
-pub(super) const R_MODEL: BoxRect = br(292, 128, 352, 26);
-pub(super) const R_MODEL_PICK: BoxRect = br(650, 128, 26, 26);
-pub(super) const R_BASE_URL: BoxRect = br(292, 178, 452, 26);
-pub(super) const R_KEY: BoxRect = br(292, 216, 452, 26);
-pub(super) const R_MOD_LIST: BoxRect = br(212, 304, 532, 90);
+pub(super) const R_MODEL: BoxRect = br(252, 128, 352, 26);
+pub(super) const R_MODEL_PICK: BoxRect = br(610, 128, 26, 26);
+pub(super) const R_BASE_URL: BoxRect = br(252, 178, 452, 26);
+pub(super) const R_KEY: BoxRect = br(252, 216, 452, 26);
+pub(super) const R_MOD_LIST: BoxRect = br(172, 304, 532, 90);
 
 // Page 4: 高级与数据
-pub(super) const R_DATA_DIR: BoxRect = br(292, 56, 304, 26);
+pub(super) const R_DATA_DIR: BoxRect = br(252, 56, 304, 26);
 
 pub(super) const INPUT_FRAMES: [(i32, BoxRect, usize); 18] = [
     (ID_POMO_FOCUS, R_POMO_FOCUS, PAGE_COMPANION),
