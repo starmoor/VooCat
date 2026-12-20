@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 297 | 54489 | `lib.rs` / `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 337 | 65879 | `lib.rs` |
+| `voocat` | `crates/voocat/src/` | 298 | 55261 | `lib.rs` / `main.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 337 | 65943 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 21 | 3083 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 63 | 10344 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 23 | 4836 | `lib.rs` |
-| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 134 | 23259 | `lib.rs` |
+| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 134 | 23541 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 110 | 21127 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 22 | 3731 | `main.rs` |
-| **合计** | - | **1007** | **186748** | - |
+| **合计** | - | **1008** | **187866** | - |
 
 ## 源码索引
 
-### voocat（297 个文件，54489 行）
+### voocat（298 个文件，55261 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -130,29 +130,29 @@
 | `replay/runner/convert.rs` | 离线回放记录到内核 `World` 与 `Event` 的校验与转换。 | 200 |
 | `replay/tests.rs` | `voocat replay` 脱敏录制、确定性回放、隐私门控与异常输入单元测试。 | 152 |
 | `runtime/mod.rs` | 实例运行时：主循环。窗口消息、控制通道、节拍翻成 Event 喂给内核，Effect 交给平台执行。 | 260 |
-| `runtime/brain.rs` | 脑子：把现状交给大模型，决定说什么、做什么，并把结果经 channel 交回主循环。 | 267 |
-| `runtime/brain/lane_tests.rs` | 双泳道单线程 panic 隔离与 `pending` 清理回归测试。 | 153 |
+| `runtime/brain.rs` | 脑子：把现状交给大模型，决定说什么、做什么，并把结果经 channel 交回主循环。 | 275 |
+| `runtime/brain/lane_tests.rs` | 双泳道单线程 panic 隔离与 `pending` 清理回归测试。 | 154 |
 | `runtime/brain/memory.rs` | 长期记忆（`ID-09`）：分级权重（核心事实 / 普通记录 / 周期摘要）、自动压缩合并与向后兼容读写。 | 174 |
 | `runtime/brain/memory/compact.rs` | 长期记忆的评级信号词、分级压缩合并、有界提示词拼装与非核心淘汰辅助。 | 248 |
 | `runtime/brain/memory_tests.rs` | 长期记忆分级权重、自动压缩与向后兼容读写单元测试（`ID-09`）。 | 167 |
 | `runtime/brain/poll.rs` | 大脑的回包轮询、聊天流式预览累积、泳道异常回收与对话历史记录。 | 132 |
 | `runtime/brain/tests.rs` | 脑子的单元测试：记忆、同类只排一件、死了的工作线程与请求内容。 | 239 |
 | `runtime/brain/tests/speech_and_history.rs` | 脑子台词清洗、引号边界处理与聊天历史长度上限单元测试。 | 57 |
-| `runtime/brain/tests/trace_and_tools.rs` | 脑子的工具表、mod 工具替换与聊天流式预览单元测试。 | 182 |
+| `runtime/brain/tests/trace_and_tools.rs` | 脑子的工具表、mod 工具替换与聊天流式预览单元测试。 | 187 |
 | `runtime/brain/tests/trace_and_tools/logging.rs` | 脑子的请求/响应日志脱敏追踪与落盘单元测试。 | 188 |
 | `runtime/brain/token_usage.rs` | 运行时 token 用量轻量持久化与只读汇总查询（按总量、按日、按服务商、按模型）。 | 207 |
 | `runtime/brain/token_usage/tests.rs` | token 用量持久化与只读汇总查询单元测试。 | 113 |
 | `runtime/brain/token_usage/types.rs` | token 用量数据结构：累计用量、分组桶与只读汇总视图。 | 81 |
-| `runtime/brain/tools.rs` | 猫自带的大模型内置工具清单定义。 | 92 |
+| `runtime/brain/tools.rs` | 猫自带的大模型内置工具清单定义。 | 131 |
 | `runtime/brain/trace.rs` | 大模型发言请求与响应的日志格式化与凭据脱敏辅助。 | 150 |
 | `runtime/brain/trace/redact.rs` | 凭据脱敏与单行日志截断辅助：对密钥、Bearer/Basic 头、URL userinfo 与独立令牌先脱敏再按字边界截断。 | 248 |
 | `runtime/brain/trace/redact/tokens.rs` | 独立令牌识别（`sk-`、智谱密钥格式）脱敏与按字符边界省略截断辅助。 | 56 |
 | `runtime/brain/trace/tests.rs` | 大模型日志格式化与凭据脱敏单元测试。 | 123 |
-| `runtime/brain/worker.rs` | 大脑双泳道后台工作线程（聊天与反应）启动、存活守卫与测试用离线假实现。 | 226 |
-| `runtime/context.rs` | 提示词：把猫的身份、现状与刚发生的事整理成给大模型的话。只做文字，不发请求。 | 237 |
-| `runtime/context/format.rs` | 运行时系统提示词的状态、时段、行为、互动与短事件中文文案映射。 | 128 |
-| `runtime/context/tests.rs` | 提示词拼装、人设读取与窗口标题隐私边界单元测试。 | 171 |
-| `runtime/context/tests/prompt_sections.rs` | 系统提示词中的 mod 人设补充、记忆分级预算与提醒摘要注入单元测试。 | 204 |
+| `runtime/brain/worker.rs` | 大脑双泳道后台工作线程（聊天与反应）启动、存活守卫与测试用离线假实现。 | 228 |
+| `runtime/context.rs` | 提示词：把猫的身份、现状与刚发生的事整理成给大模型的话。只做文字，不发请求。 | 302 |
+| `runtime/context/format.rs` | 运行时系统提示词的状态、时段、行为、互动与短事件中文文案映射。 | 157 |
+| `runtime/context/tests.rs` | 提示词拼装、人设读取与窗口标题隐私边界单元测试。 | 222 |
+| `runtime/context/tests/prompt_sections.rs` | 系统提示词中的 mod 人设补充、记忆分级预算与提醒摘要注入单元测试。 | 210 |
 | `runtime/control.rs` | 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。 | 226 |
 | `runtime/control/capture.rs` | 控制通道的截图与窗口抓帧命令（`shot`/`frame`）及矩形裁剪辅助函数。 | 82 |
 | `runtime/control/env_act.rs` | 窗台晒太阳与猫抓板解压环境互动控制协议解析与执行处理器（`sim-env`）。 | 75 |
@@ -178,15 +178,15 @@
 | `runtime/control/water_bowl_todo.rs` | 桌面小水碗喝水打卡（`sim-drink`）、今日便签全清庆贺（`sim-todo-clear`）、道具复位（`sim-reset-props`）、呼吸引导（`sim-breathe`）、小花盆（`sim-plant`）与专注里程碑彩蛋（`sim-milestone`）控制面处理。 | 180 |
 | `runtime/control/weather.rs` | 桌面微天气氛围控制协议解析与执行处理器（`sim-weather`）。 | 64 |
 | `runtime/control/yarn.rs` | 可拨动桌面毛线球控制协议解析与执行（`sim-yarn spawn\|flick\|stop\|status [--vx <值>]`）。 | 84 |
-| `runtime/driver.rs` | 驱动：窗口事件翻成内核事件，内核效果交给平台执行。运行时的“手脚”。 | 228 |
+| `runtime/driver.rs` | 驱动：窗口事件翻成内核事件，内核效果交给平台执行。运行时的“手脚”。 | 243 |
 | `runtime/driver/ambient_audio.rs` | 运行时伴随环境音循环驱动（ID-58 / ID-66）：按 `App::active_ambient_sound()` 与相对音量增量同步播放器状态，支持番茄钟自动联动与音量变更重合成，静默态与退出时立刻静音。 | 248 |
 | `runtime/driver/brain_io.rs` | 运行时大模型回包处理、快捷聊天门控、情绪感知主动闲聊与失败恢复。 | 261 |
-| `runtime/driver/brain_io/mood_chat.rs` | 情绪感知主动闲聊触发器：长冷却平静间隙结合今日专注小结、三元情绪与显式记忆发起暖心闲聊，支持异步大模型润色与离线优雅降级。 | 252 |
+| `runtime/driver/brain_io/mood_chat.rs` | 情绪感知主动闲聊触发器：长冷却平静间隙结合今日专注小结、三元情绪与显式记忆发起暖心闲聊，支持异步大模型润色与离线优雅降级。 | 243 |
 | `runtime/driver/brain_io/quick_chat.rs` | 桌面内联快捷聊天栏门控与轮询，以及大模型调用失败时的回应与控频处理。 | 149 |
-| `runtime/driver/brain_io/tool_tests.rs` | 大模型仅工具回复、常驻确认气泡与记忆分级工具单元测试。 | 217 |
+| `runtime/driver/brain_io/tool_tests.rs` | 大模型仅工具回复、常驻确认气泡与记忆分级工具单元测试。 | 325 |
 | `runtime/driver/brain_io/tool_tests/reminders.rs` | 大模型定时提醒工具（set_reminder / list_reminders / cancel_reminder）参数校验与落盘单测。 | 174 |
 | `runtime/driver/brain_io/tool_tests/reminders/list_cancel.rs` | 定时提醒列表查询、过滤、截断上限与异步取消工具单测。 | 159 |
-| `runtime/driver/brain_io/tools.rs` | 大模型与 mod 共用的内置工具分派、工具兜底话术与后台线程收尾（提醒类工具见 `reminders` 子模块）。 | 257 |
+| `runtime/driver/brain_io/tools.rs` | 大模型与 mod 共用的内置工具分派、工具兜底话术与后台线程收尾（提醒类工具见 `reminders` 子模块）。 | 331 |
 | `runtime/driver/brain_io/tools/reminders.rs` | 大模型定时提醒工具（set_reminder / list_reminders / cancel_reminder）与绝对时间点解析。 | 201 |
 | `runtime/driver/brain_io/tools/reminders/query.rs` | 大模型定时提醒工具的查询与取消分支（list_reminders / cancel_reminder）。 | 87 |
 | `runtime/driver/brain_io_tests.rs` | 运行时大模型回包处理、快捷聊天门控与日志脱敏单元测试。 | 275 |
@@ -199,13 +199,13 @@
 | `runtime/driver/debug/cli/worker.rs` | 调试 CLI 快捷命令后台线程队列、并发去重守卫与已完成结果回收。 | 106 |
 | `runtime/driver/debug/snapshot.rs` | 调试面板 4Hz 快照组装与地形诊断摘要单槽缓存。 | 251 |
 | `runtime/driver/debug/triggers.rs` | 调试面板的动作直触、番茄钟命令转发与地形刷新执行辅助方法。 | 162 |
-| `runtime/driver/dialogs.rs` | 调试面板切换、托盘右键菜单、原生设置面板与实例重命名收口。 | 582 |
+| `runtime/driver/dialogs.rs` | 调试面板切换、托盘右键菜单、原生设置面板与实例重命名收口。 | 583 |
 | `runtime/driver/effects.rs` | 内核效果执行：窗口移动、渲染呈帧、语音插曲润色、开箱落盘与提示音播放。 | 208 |
 | `runtime/driver/layout.rs` | 运行时显示器热插拔重排、档案读写与提醒重载驱动方法。 | 174 |
 | `runtime/driver/onboard.rs` | 运行时首次开箱输入窗轮询、提交与状态同步方法。 | 254 |
 | `runtime/driver/onboard/models.rs` | 运行时首次开箱第四幕大模型列表异步拉取、序号去重与重置逻辑。 | 99 |
 | `runtime/driver/reminders.rs` | 运行时提醒气泡队列、确认回写、隐私/聊天让位恢复、主动关怀轮询与多实例重载广播。 | 282 |
-| `runtime/driver/settings.rs` | 运行时应用设置同步与设置/大模型配置热重载驱动方法。 | 94 |
+| `runtime/driver/settings.rs` | 运行时应用设置同步与设置/大模型配置热重载驱动方法。 | 105 |
 | `runtime/driver/weather_sync.rs` | 桌面微天气非阻塞后台同步与调试摘要：接入 `voocat::weather_sync::WeatherSyncer`，按冷却周期轮询实况并静默降级异常。 | 241 |
 | `runtime/helpers.rs` | 运行时辅助函数与 `App` 单轮步进收口方法。 | 205 |
 | `runtime/helpers/hub.rs` | 传感器中枢命名锁竞选、使用记录清理与提醒摘要同步辅助。 | 110 |
@@ -217,11 +217,11 @@
 | `runtime/helpers/render_overlays_tests.rs` | 运行时场景只读叠层映射辅助的离线单元测试（覆盖激光、毛线球、氛围、微天气、晒太阳、抓板、肉垫爪印与暖绒猫窝）。 | 552 |
 | `runtime/helpers/sticker.rs` | 透明 PNG 萌态贴纸导出辅助（ID-55）：渲染 384×384 高清透明帧并安全落盘至 `stickers/` 目录。 | 196 |
 | `runtime/init.rs` | 实例运行时启动引导：日志清理、控制通道监听、存档/配置/mod/大模型加载与开箱触发。 | 242 |
-| `runtime/init/post_boot.rs` | 启动后装配：应用设置、传感器中枢竞选、mod/档案/提醒/人设/大模型加载与开箱触发。 | 119 |
+| `runtime/init/post_boot.rs` | 启动后装配：应用设置、传感器中枢竞选、mod/档案/提醒/人设/大模型加载与开箱触发。 | 120 |
 | `runtime/init/setup.rs` | 启动前置装配辅助：控制通道监听、显示器枚举、档案与设置加载、字体及后台线程启动。 | 107 |
-| `runtime/menu.rs` | 宠物右键上下文菜单构建与调试选项分发（当前验证期暂隐藏喂食等照顾项）。 | 255 |
+| `runtime/menu.rs` | 宠物右键上下文菜单构建与调试选项分发（当前验证期暂隐藏喂食等照顾项）。 | 278 |
 | `runtime/menu/actions.rs` | 宠物右键菜单与调试面板共用的移动、跳跃、气泡门控、窗口刷新与设置落盘辅助方法。 | 244 |
-| `runtime/menu/companion.rs` | 右键菜单中的陪伴与日常交互项（番茄钟、今日回顾、逗猫激光红点、钻纸箱躲猫猫、丢毛线球、投喂零食、今日便签与「我的猫咪」档案入口）。 | 378 |
+| `runtime/menu/companion.rs` | 右键菜单中的陪伴与日常交互项（番茄钟、今日回顾、逗猫激光红点、钻纸箱躲猫猫、丢毛线球、投喂零食、今日便签与「我的猫咪」档案入口）。 | 393 |
 | `runtime/menu/companion/appearance.rs` | 右键陪伴与调试触发中的呼吸引导、桌面道具、布局复位与伴随白噪音运行期同步。 | 156 |
 | `runtime/mods.rs` | mod 接线：把猫的现状递给 mod，把 mod 交出的意图翻成内核的 Event。 | 256 |
 | `runtime/mods/app_sync.rs` | mod 接线在 `App` 侧的同步与快照刷新：工具/人设同步、重载、配色应用、报告日志与只读现状快照。 | 142 |
@@ -241,7 +241,7 @@
 | `runtime/tests/brain.rs` | 运行时里大模型这条线的测试：回话接上规则版的话、工具名单、请求失败时的表现、mod 改写的话怎么接上来。 | 74 |
 | `runtime/tests/brain/replies.rs` | 运行时大模型回话衔接、失败限频提示、身体工具单轮限次与记忆持久化测试。 | 205 |
 | `runtime/tests/brain/tools_and_control.rs` | 运行时内置工具校验、批量截断、提醒后台写盘与控制通道日志测试。 | 162 |
-| `runtime/tests/brain/tools_and_control/control_pipe.rs` | 控制管道请求丢弃、超时放弃、线程故障日志与内置工具分支完整性测试。 | 155 |
+| `runtime/tests/brain/tools_and_control/control_pipe.rs` | 控制管道请求丢弃、超时放弃、线程故障日志与内置工具分支完整性测试。 | 160 |
 | `runtime/tests/brain_rewrite.rs` | 运行时大模型改写防覆盖与 mod speech 钩子替换时长的单元测试。 | 124 |
 | `runtime/tests/builtin.rs` | 默认台词这部分的测试：内置 mod 接上后猫按原因说话，停掉它猫就只剩动作，用户能用自己的版本盖掉它。 | 129 |
 | `runtime/tests/builtin/lines.rs` | 默认台词内置 mod 的原因覆盖、无台词静默与菜单摸头即时说话测试。 | 229 |
@@ -275,7 +275,7 @@
 | `runtime/tests/settings_dialog/companion_menu.rs` | 调试触发器道具/实验动作、右键高频投喂与便签/档案入口、以及伴随白噪音/周报端到端集成测试。 | 562 |
 | `runtime/tests/settings_dialog/instance_and_fetcher.rs` | 设置弹窗改猫名与安全删除实例集成测试；模型列表回调测试见 `model_fetcher`。 | 166 |
 | `runtime/tests/settings_dialog/instance_and_fetcher/model_fetcher.rs` | 设置弹窗模型列表拉取回调注入与已保存密钥复用集成测试。 | 158 |
-| `runtime/tests/settings_dialog/menu_checks.rs` | R112 极简右键菜单收敛（<= 12 项）、开发者调试入口开关、番茄钟阶段展示与新设置字段落盘回环测试。 | 377 |
+| `runtime/tests/settings_dialog/menu_checks.rs` | R112 极简右键菜单收敛（<= 12 项）、开发者调试入口开关、番茄钟阶段展示与新设置字段落盘回环测试。 | 401 |
 | `runtime/tests/settings_dialog/nest_and_ambient.rs` | 调试面板「小猫窝」「踩屏幕」、伴随白噪音音量同步与番茄钟自动联动单测（R103 / R104 / R112）。 | 257 |
 | `runtime/tests/settings_dialog/r105_companion.rs` | 小配饰持久化同步、「我的猫咪」今日步数展示及快捷闹钟核心状态端到端单元测试。 | 142 |
 | `runtime/tests/settings_dialog/r107_drink_todo.rs` | R107 一起喝水打卡（调试触发）、气泡皮肤与深夜月光柔化持久化的离线测试。 | 47 |
@@ -316,14 +316,15 @@
 | `settings/view.rs` | 设置面板快照组装与提醒表变更落盘辅助。 | 210 |
 | `usage_log.rs` | 使用记录的落盘与读回：按天一个 JSONL 文件，每行一个焦点时段。只有传感器中枢往里写。 | 173 |
 | `usage_log/tests.rs` | 使用记录落盘、跨午夜滚动、坏行容错、旧文件清理与文件名日期解析测试。 | 155 |
-| `usage_summary.rs` | 每日使用回顾小结：按类目聚合焦点时段、产出克制自然的猫味规则小结，并提供脱敏后的 LLM 事实摘要。 | 226 |
+| `usage_summary.rs` | 每日使用回顾小结：按类目聚合焦点时段、产出克制自然的猫味规则小结，并提供脱敏后的 LLM 事实摘要。 | 227 |
+| `usage_summary/chat_affect.rs` | 对话显著情绪波动的脱敏本地记录与每日/近 7 天回顾摘要（ID-86）。 | 297 |
 | `usage_summary/format.rs` | 每日使用回顾小结的文案生成、终端格式化与脱敏 LLM 事实摘要拼装。 | 129 |
 | `usage_summary/mood.rs` | 桌面情绪日记 / 每日心情贴纸卡（ID-77）：4 档轻量心情的本地脱敏持久化与 7 日心情微栏格式化。 | 311 |
 | `usage_summary/tests.rs` | 每日使用回顾小结与隐私脱敏单元测试。 | 213 |
 | `usage_summary/weekly.rs` | 陪伴周报 / 猫咪小日记脱敏汇总（ID-60）：基于近 7 天类目专注记录与真实互动里程碑生成温暖猫味周报，绝不输出任何原始窗口标题、应用名或路径。 | 437 |
 | `weather_sync.rs` | `ID-84` 实时天气同步：WMO 天气码到 `WeatherKind` 纯映射、Open-Meteo JSON 轻量解析与 30 分钟冷却静默后台拉取器。 | 503 |
 
-### whisker-core（337 个文件，65879 行）
+### whisker-core（337 个文件，65943 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -585,7 +586,7 @@
 | `world/pomodoro.rs` | 番茄钟陪伴模式在 `World` 中的接入：状态查询、命令分发、阶段切换反馈与休息伸懒腰气泡。 | 108 |
 | `world/pose.rs` | `World` 的帧率节拍调度与原始目标姿态计算。 | 172 |
 | `world/pose/accessors.rs` | `World` 的骨骼输出、遮挡查询、微动作触发与只读状态访问器。 | 158 |
-| `world/query.rs` | `World` 的公开只读查询、存档快照与恢复以及数值情绪访问接口（发言与提醒见 `speech`）。 | 198 |
+| `world/query.rs` | `World` 的公开只读查询、存档快照与恢复以及数值情绪访问接口（发言与提醒见 `speech`）。 | 262 |
 | `world/query/speech.rs` | `World` 的气泡发言、提醒确认/延后同步与活跃气泡只读查询接口。 | 92 |
 | `world/quick_timer.rs` | 「快捷小闹钟 / 喝水歇眼」纯内核极简倒计时状态机（ID-65）：支持 1..=180 分钟快捷定时、文案裁剪与默认兜底、到期温和提醒及 5 类静默门控。 | 150 |
 | `world/sunbath_scratch.rs` | 「窗台晒太阳打盹」与「猫抓板解压」环境互动状态机（ID-54）：午后暖阳小憩、高频打字掏出猫抓板解压，带全屏/隐私/免打扰与道具互斥门控。 | 458 |
@@ -795,7 +796,7 @@
 | `sticky_notes.rs` | 迷你桌面便签与今日专注待办数据模型（零外部依赖）：最多 5 条今日小目标，支持增删勾选、按日归档、JSON 编解码与测试弹窗钩子。 | 498 |
 | `surface.rs` | Surface：宠物窗口的抽象。运行时只认这个 trait，Windows 与 macOS 各自实现。 | 104 |
 
-### whisker-platform-win（134 个文件，23259 行）
+### whisker-platform-win（134 个文件，23541 行）
 
 > 路径前缀：`crates/whisker-platform-win/src/`
 
@@ -868,7 +869,7 @@
 | `platform.rs` | WinPlatform：把会话、内存、时区、显示器、光标拼起来交给 Platform trait。 | 173 |
 | `security.rs` | 管道的安全描述符：只许本用户、SYSTEM 与管理员连上来。 | 120 |
 | `session.rs` | 会话与权限：进程在哪个会话、是否在交互桌面、是否提权。SSH 会话里 interactive 为 false。 | 75 |
-| `settings_dialog.rs` | 原生 Win32 设置面板：macOS 15 Sequoia 侧边栏导航 + 单列分组卡片风格，不嵌 WebView、不开端口，支持 Per-Monitor DPI。 | 235 |
+| `settings_dialog.rs` | 原生 Win32 设置面板：macOS 15 Sequoia 侧边栏导航 + 单列分组卡片风格，不嵌 WebView、不开端口，支持 Per-Monitor DPI。 | 250 |
 | `settings_dialog/controls.rs` | 设置面板的 macOS 15 Sequoia 侧边栏 + 单列分组卡片几何、分页卡片表与输入框外框定义。 | 243 |
 | `settings_dialog/controls/builder.rs` | 设置面板子控件构建器：封装静态文本、输入框、开关、按钮、列表框与下拉选择框的创建。 | 204 |
 | `settings_dialog/controls/layout.rs` | 设置面板子控件 `WM_DPICHANGED` 重排表与 5 分页显隐切换。 | 360 |
@@ -880,7 +881,7 @@
 | `settings_dialog/handlers/models/state.rs` | 设置面板模型列表异步拉取的回传槽、输入框占位文案与控件状态辅助。 | 69 |
 | `settings_dialog/handlers/mods.rs` | 设置面板右栏「Mod 管理」卡片：列表展示、选择状态与按钮同步。 | 186 |
 | `settings_dialog/handlers/mods/actions.rs` | 设置面板「Mod 管理」异步动作派发、确认弹窗与后台结果回填。 | 265 |
-| `settings_dialog/handlers/paint_and_dpi.rs` | 设置面板的自绘背景（含左侧导航边栏）、焦点环更新、点击切换分页/聚焦输入框与 `WM_DPICHANGED` 重排逻辑。 | 221 |
+| `settings_dialog/handlers/paint_and_dpi.rs` | 设置面板的自绘背景（含左侧导航边栏）、焦点环更新、点击切换分页/聚焦输入框与 `WM_DPICHANGED` 重排逻辑。 | 231 |
 | `settings_dialog/handlers/token_usage.rs` | 设置面板 Page 3 Card 2「Token 用量」卡片：按今日/累计及分项展示 `in / out / cache_read / cache_write`。 | 61 |
 | `settings_dialog/ids.rs` | 设置面板窗口样式、消息常量与全部子控件 ID 定义。 | 116 |
 | `settings_dialog/instances.rs` | 设置面板 Card 4「实例管理」交互逻辑：选中回填猫名、按实例改名、停止实例与安全删除。 | 210 |
@@ -890,8 +891,8 @@
 | `settings_dialog/reminders/parse.rs` | 设置面板「定时提醒」的时间解析、单次目标推算与新增提醒参数校验。 | 139 |
 | `settings_dialog/reminders/tests.rs` | 设置面板「定时提醒」时间解析与输入校验单元测试。 | 200 |
 | `settings_dialog/save.rs` | 设置面板保存提交、模型供应商归一化与数据目录比较逻辑。 | 271 |
-| `settings_dialog/sidebar.rs` | 设置面板左侧 macOS Sequoia 导航边栏：5 分类胶囊绘制、命中测试与 ClearType 文字叠加。 | 173 |
-| `settings_dialog/window.rs` | 设置面板的窗口归属判定、应用图标绑定、主题热刷新、类注册与生命周期守卫。 | 123 |
+| `settings_dialog/sidebar.rs` | 设置面板左侧 macOS 15 Sequoia 导航边栏：Win11 原生实时 Acrylic 磨砂底板（Win10 自动回退纯色）、5 分类纯色强调胶囊与带 Alpha 通道的 ClearType 文字绘制。 | 375 |
+| `settings_dialog/window.rs` | 设置面板的窗口归属判定、应用图标绑定、主题热刷新、类注册与生命周期守卫。 | 128 |
 | `sticky_notes_window.rs` | 「今日便签」原生 Win32 迷你半透明浮窗：Sequoia 圆角卡片、Per-Monitor DPI、深浅主题热切与今日 5 条专注待办编辑。 | 472 |
 | `sticky_notes_window/layout.rs` | 「今日便签」迷你桌面便签浮窗的 macOS 15 分组卡片逻辑布局、子控件创建、列表刷新与 DPI 重排。 | 407 |
 | `timezone.rs` | 本地时区：按给定墙钟时刻算偏移，夏令时交给系统，不自己维护时区表。 | 48 |
@@ -922,7 +923,7 @@
 | `ui/surface.rs` | Windows UI 表面绘制与显示器几何辅助：Per-Monitor DPI 换算、目标显示器工作区与 GDI/分层窗口贴图。 | 163 |
 | `ui/surface/dpi.rs` | 显示器几何与 Per-Monitor DPI 换算辅助：窗口外框尺寸、工作区居中钳制与 DPI 查询。 | 131 |
 | `ui/theme.rs` | Windows 系统浅色/深色主题检测、注册表读取与 `WM_SETTINGCHANGE` 监听。 | 177 |
-| `ui/theme/controls.rs` | Windows 主题外观应用：DWM 标题栏沉浸配色、控件 `DarkMode_Explorer` 主题、磨砂背板采集与底色画刷分发。 | 168 |
+| `ui/theme/controls.rs` | Windows 主题外观应用：DWM 标题栏沉浸配色、控件 `DarkMode_Explorer` 主题、磨砂背板采集与底色画刷分发。 | 218 |
 | `ui/theme/fonts.rs` | 子控件树字体热替换：按槽位更新标准控件与分段控件的 `HFONT`。 | 67 |
 | `ui/theme/tests.rs` | 主题表面角色判定与自绘控件圆角边角一致性单元测试。 | 74 |
 | `ui/widgets.rs` | 自绘 `BS_OWNERDRAW` 控件子类化：将 Win32 按钮、开关、卡通贴纸按钮与纯文字链接渲染为对应风格并叠加 ClearType 文字。 | 255 |

@@ -203,7 +203,20 @@ fn system_prompt_reflects_breed_age_personality_tone_and_affect() {
     assert!(text.contains("瞬时情绪：开心（喜悦 0.55）"), "{text}");
     assert!(text.contains("温柔粘人"), "{text}");
     assert!(text.contains("傲娇"), "{text}");
+    assert!(text.contains("傲娇口是心非"), "{text}");
+    assert!(text.contains("react_mood(joy)"), "{text}");
     assert!(text.contains("react_mood"), "{text}");
+
+    let neutral = system_prompt(
+        &w,
+        &Memory::default(),
+        &Persona::default(),
+        ChatTone::default(),
+        LocalTime(14 * 3600),
+        &[],
+        "",
+    );
+    assert!(!neutral.contains("傲娇口是心非"), "{neutral}");
 }
 
 mod prompt_sections;

@@ -349,6 +349,12 @@ impl App {
             text.push(' ');
             text.push_str(&plant);
         }
+        if let Some(affect) =
+            crate::usage_summary::chat_affect::load(&self.dirs).recent_7_day_highlight(today)
+        {
+            text.push(' ');
+            text.push_str(&affect);
+        }
         self.say_menu_note(text, now, 6200);
     }
 
@@ -367,7 +373,16 @@ impl App {
             }
         };
         match spans {
-            Ok(list) => crate::usage_summary::summarize_day(day, &list, offset).headline,
+            Ok(list) => {
+                let mut headline = crate::usage_summary::summarize_day(day, &list, offset).headline;
+                if let Some(affect) =
+                    crate::usage_summary::chat_affect::load(&self.dirs).today_highlight(day)
+                {
+                    headline.push(' ');
+                    headline.push_str(&affect);
+                }
+                headline
+            }
             Err(e) => {
                 self.logger
                     .warn("menu", &format!("读取今日使用记录失败：{e}"));

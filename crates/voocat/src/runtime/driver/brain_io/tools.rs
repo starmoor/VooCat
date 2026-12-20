@@ -157,6 +157,16 @@ impl App {
                 };
                 self.world.apply_affect_impulse(channel, intensity);
                 self.world.nudge_personality_from_chat(channel, intensity);
+                if intensity >= crate::usage_summary::chat_affect::SIGNIFICANT_INTENSITY {
+                    let offset = self.local_offset(self.clock.mono());
+                    let (today, _) = whisker_core::time::local_parts(self.clock.unix(), offset);
+                    if let Err(e) =
+                        crate::usage_summary::chat_affect::record(&self.dirs, today, channel)
+                    {
+                        self.logger
+                            .warn("affect", &format!("保存对话情绪波动记录失败：{e}"));
+                    }
+                }
                 (
                     true,
                     format!(

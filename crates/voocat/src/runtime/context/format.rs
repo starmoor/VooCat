@@ -93,6 +93,9 @@ pub(super) fn extra_styles(tone: ChatTone, extras: &[PersonaExtra]) -> String {
     if let Some(cue) = tone.tone_cue() {
         lines.push(format!("- {cue}"));
     }
+    if let Some(tsundere_cue) = tone.tsundere_mood_cue() {
+        lines.push(format!("- {tsundere_cue}"));
+    }
     lines.extend(
         extras
             .iter()

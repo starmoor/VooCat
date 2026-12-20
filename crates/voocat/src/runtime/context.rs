@@ -64,6 +64,13 @@ impl ChatTone {
         }
         (!cues.is_empty()).then(|| format!("语气偏好：{}", cues.join("；")))
     }
+
+    /// 高傲娇度下的「口是心非」情绪表达提示：嘴硬但不压抑真实好感与肢体反应。
+    pub fn tsundere_mood_cue(self) -> Option<&'static str> {
+        (self.tsundere >= 65).then_some(
+            "傲娇口是心非：被夸奖或亲近时嘴上可以嘴硬轻哼，但心里高兴就诚实调用 react_mood(joy) 或偷偷踩奶，不必把真实心情压住",
+        )
+    }
 }
 
 /// 猫的人设。名字与性格写在 `config/persona.toml`，不写就用默认。

@@ -279,7 +279,44 @@ fn react_mood_and_expanded_body_tools_close_four_way_loop() {
         "积极对话应温和提升粘人度"
     );
 
-    // 3. 非法 mood 参数安全报错，不污染情绪。
+    // 3. 显著情绪脉冲（>= 0.30）会脱敏写入 chat-affect.json 并出现在今日回顾，轻微脉冲（< 0.30）不写盘。
+    let affect_dir =
+        std::env::temp_dir().join(format!("voocat-react-mood-log-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&affect_dir);
+    std::fs::create_dir_all(&affect_dir).unwrap();
+    app.dirs = whisker_core::paths::AppDirs {
+        home: affect_dir.clone(),
+    };
+    let now = app.clock.mono();
+    let offset = app.local_offset(now);
+    let (today, _) = whisker_core::time::local_parts(app.clock.unix(), offset);
+
+    let (ok_mild, _) = app.run_tool_outcome(
+        "react_mood",
+        Some(serde_json::json!({"mood": "fear", "intensity": 0.20})),
+    );
+    assert!(ok_mild);
+    assert_eq!(
+        crate::usage_summary::chat_affect::load(&app.dirs).today_highlight(today),
+        None
+    );
+
+    let (ok_sig, _) = app.run_tool_outcome(
+        "react_mood",
+        Some(serde_json::json!({"mood": "joy", "intensity": 0.45})),
+    );
+    assert!(ok_sig);
+    assert_eq!(
+        crate::usage_summary::chat_affect::load(&app.dirs)
+            .today_highlight(today)
+            .as_deref(),
+        Some("今天聊出开心 1 次。")
+    );
+    let review = app.today_review_headline(now);
+    assert!(review.contains("今天聊出开心 1 次。"), "{review}");
+    let _ = std::fs::remove_dir_all(&affect_dir);
+
+    // 4. 非法 mood 参数安全报错，不污染情绪。
     let before_affect = app.world.affect();
     let (ok, note) =
         app.run_tool_outcome("react_mood", Some(serde_json::json!({"mood": "unknown"})));
