@@ -19,7 +19,7 @@ use crate::ui::{
 #[test]
 fn colorref_packs_rgb_in_win32_order() {
     assert_eq!(colorref([0x12, 0x34, 0x56, 0xFF]), 0x0056_3412);
-    assert_eq!(colorref(SEQUOIA.window_bg), 0x00F7_F5F5);
+    assert_eq!(colorref(SEQUOIA.window_bg), 0x00F8_F6F6);
     assert_eq!(colorref(SEQUOIA_DARK.window_bg), 0x0027_2424);
 }
 
@@ -30,6 +30,8 @@ fn sequoia_light_and_dark_themes_have_expected_polarity() {
     assert_eq!(Theme::sequoia(false), &SEQUOIA);
     assert_eq!(Theme::sequoia(true), &SEQUOIA_DARK);
     assert!(SEQUOIA.text_primary[0] < SEQUOIA.window_bg[0]);
+    assert!(SEQUOIA.card_bg[0] < SEQUOIA.window_bg[0]);
+    assert!(SEQUOIA.input_bg[0] > SEQUOIA.card_bg[0]);
     assert!(SEQUOIA_DARK.text_primary[0] > SEQUOIA_DARK.window_bg[0]);
     assert!(SEQUOIA_DARK.card_bg[0] > SEQUOIA_DARK.window_bg[0]);
     assert!(SEQUOIA_DARK.input_bg[0] < SEQUOIA_DARK.card_bg[0]);

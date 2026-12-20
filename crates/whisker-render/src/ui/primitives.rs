@@ -161,20 +161,22 @@ pub fn draw_bottom_shade(cv: &mut Canvas, rect: UiRect, radius: f32, color: [u8;
     }
 }
 
-/// 绘制 macOS 15 分组内嵌卡片（轻微接触阴影 + 卡片填充 + 1px 细描边）。
+/// 绘制 macOS 15 分组内嵌卡片（浅色扁平内嵌无外投影、深色保留轻微接触投影 + 卡片填充 + 1px 细描边）。
 pub fn draw_card(cv: &mut Canvas, rect: UiRect, radius: f32, theme: &Theme) {
     let hl = hairline(cv.scale());
-    draw_soft_shadow(
-        cv,
-        rect,
-        radius,
-        ShadowSpec {
-            layers: 3,
-            spread: 2.2,
-            offset_y: 1.0,
-            max_alpha: if theme.is_dark() { 0.24 } else { 0.075 },
-        },
-    );
+    if theme.is_dark() {
+        draw_soft_shadow(
+            cv,
+            rect,
+            radius,
+            ShadowSpec {
+                layers: 3,
+                spread: 2.2,
+                offset_y: 1.0,
+                max_alpha: 0.24,
+            },
+        );
+    }
     draw_rounded_fill(cv, rect, radius, theme.card_bg);
     draw_rounded_stroke(cv, rect, radius, hl, theme.card_border);
 }
