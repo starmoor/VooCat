@@ -6,7 +6,7 @@ use whisker_render::ui::controls::ButtonKind;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::Graphics::Gdi::InvalidateRect;
 use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
-use windows::Win32::UI::WindowsAndMessaging::{GetDlgItem, SendMessageW, SetWindowTextW};
+use windows::Win32::UI::WindowsAndMessaging::{SendMessageW, SetWindowTextW};
 use windows::core::PCWSTR;
 
 use crate::{to_wide, ui::SurfaceRole};
@@ -14,7 +14,7 @@ use crate::{to_wide, ui::SurfaceRole};
 use super::super::controls::{Builder, R_MOD_LIST, SS_NOPREFIX_VAL, br};
 use super::super::{
     ID_MOD_HINT, ID_MOD_IMPORT, ID_MOD_LIST, ID_MOD_RELOAD, ID_MOD_TOGGLE, ID_MOD_UNINSTALL,
-    ID_SEC_MODS, LB_ADDSTRING_MSG, LB_GETCURSEL_MSG, LB_SETCURSEL_MSG, with_active,
+    ID_SEC_MODS, LB_ADDSTRING_MSG, LB_GETCURSEL_MSG, LB_SETCURSEL_MSG, dlg_item, with_active,
 };
 
 mod actions;
@@ -124,7 +124,7 @@ unsafe fn fill_listbox(list: HWND, entries: &[ModEntryView], keep_id: Option<&st
 }
 
 unsafe fn set_hint(hwnd: HWND, text: &str) {
-    if let Ok(ctrl) = unsafe { GetDlgItem(Some(hwnd), ID_MOD_HINT) } {
+    if let Ok(ctrl) = unsafe { dlg_item(hwnd, ID_MOD_HINT) } {
         let wide = to_wide(text);
         unsafe {
             let _ = SetWindowTextW(ctrl, PCWSTR(wide.as_ptr()));
@@ -134,7 +134,7 @@ unsafe fn set_hint(hwnd: HWND, text: &str) {
 }
 
 unsafe fn set_btn_enabled(hwnd: HWND, id: i32, enabled: bool) {
-    if let Ok(btn) = unsafe { GetDlgItem(Some(hwnd), id) } {
+    if let Ok(btn) = unsafe { dlg_item(hwnd, id) } {
         unsafe {
             let _ = EnableWindow(btn, enabled);
             let _ = InvalidateRect(Some(btn), None, false);
@@ -143,7 +143,7 @@ unsafe fn set_btn_enabled(hwnd: HWND, id: i32, enabled: bool) {
 }
 
 unsafe fn selected_entry(hwnd: HWND) -> Option<ModEntryView> {
-    let list = unsafe { GetDlgItem(Some(hwnd), ID_MOD_LIST) }.ok()?;
+    let list = unsafe { dlg_item(hwnd, ID_MOD_LIST) }.ok()?;
     let sel = unsafe { SendMessageW(list, LB_GETCURSEL_MSG, None, None).0 };
     if sel < 0 {
         return None;
@@ -155,7 +155,7 @@ unsafe fn sync_buttons(hwnd: HWND) {
     let busy = with_active(|s| s.mod_busy).unwrap_or(false);
     let selected = unsafe { selected_entry(hwnd) };
     let has_handler = mod_handler().is_some();
-    if let Ok(toggle_btn) = unsafe { GetDlgItem(Some(hwnd), ID_MOD_TOGGLE) } {
+    if let Ok(toggle_btn) = unsafe { dlg_item(hwnd, ID_MOD_TOGGLE) } {
         let label = match &selected {
             Some(entry) if entry.enabled || entry.error.is_some() => "禁用",
             Some(_) => "启用",

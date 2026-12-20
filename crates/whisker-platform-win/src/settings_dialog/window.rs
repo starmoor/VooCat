@@ -85,11 +85,11 @@ pub(crate) fn refresh_appearance(font_changed: bool) {
         }
         theme::apply_tree_control_themes(hwnd);
         theme::redraw_window_tree(hwnd);
-        let acrylic = theme::apply_sidebar_acrylic(
+        let backdrop = theme::apply_sidebar_acrylic(
             hwnd,
             crate::ui::scale_dpi(super::sidebar::SIDEBAR_W, dpi),
         );
-        with_active(|s| s.acrylic_enabled = acrylic);
+        with_active(|s| s.backdrop = backdrop);
     }
 }
 
@@ -122,6 +122,18 @@ pub(super) unsafe fn register_class(class: &[u16], inst: HINSTANCE) -> io::Resul
             inst,
             WNDCLASS_STYLES(0),
             Some(handlers::dialog_proc),
+            HBRUSH::default(),
+        )
+    }
+}
+
+pub(super) unsafe fn register_right_pane_class(class: &[u16], inst: HINSTANCE) -> io::Result<()> {
+    unsafe {
+        crate::register_window_class(
+            PCWSTR(class.as_ptr()),
+            inst,
+            WNDCLASS_STYLES(0),
+            Some(handlers::right_pane_proc),
             HBRUSH::default(),
         )
     }

@@ -1,14 +1,15 @@
-//! 设置面板子控件构建器：封装静态文本、输入框、开关、按钮、列表框与下拉选择框的创建。
+//! 设置面板子控件构建器：封装静态文本、输入框、开关、按钮、列表框、下拉选择框与分段控件的创建。
 
 use whisker_render::ui::controls::{ButtonKind, ToggleAlign};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Gdi::HFONT;
 
 use crate::ui::{
-    ChildSpec, SurfaceRole, set_cue_banner, spawn_child,
+    ChildSpec, SurfaceRole, segmented, set_cue_banner, spawn_child,
     widgets::{self, WidgetKind},
 };
 
+use super::super::sidebar::SIDEBAR_W;
 use super::super::*;
 use super::{BoxRect, FontHandles};
 
@@ -32,7 +33,7 @@ impl Builder {
             class: "STATIC",
             text,
             style: WS_CHILD | WS_VISIBLE | WINDOW_STYLE(extra),
-            x: r.x,
+            x: r.x - SIDEBAR_W,
             y: r.y,
             w: r.w,
             h: r.h,
@@ -71,7 +72,7 @@ impl Builder {
             class: "EDIT",
             text,
             style: WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(extra),
-            x: inner.x,
+            x: inner.x - SIDEBAR_W,
             y: inner.y,
             w: inner.w,
             h: inner.h,
@@ -94,7 +95,7 @@ impl Builder {
             class: "BUTTON",
             text,
             style: WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_OWNERDRAW as u32),
-            x: r.x,
+            x: r.x - SIDEBAR_W,
             y: r.y,
             w: r.w,
             h: r.h,
@@ -130,7 +131,7 @@ impl Builder {
             class: "BUTTON",
             text,
             style: WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_OWNERDRAW as u32),
-            x: r.x,
+            x: r.x - SIDEBAR_W,
             y: r.y,
             w: r.w,
             h: r.h,
@@ -151,7 +152,7 @@ impl Builder {
                 | WS_VSCROLL
                 | WS_TABSTOP
                 | WINDOW_STYLE((LBS_NOTIFY | LBS_NOINTEGRALHEIGHT) as u32),
-            x: inner.x,
+            x: inner.x - SIDEBAR_W,
             y: inner.y,
             w: inner.w,
             h: inner.h,
@@ -175,7 +176,7 @@ impl Builder {
                 | WS_VSCROLL
                 | WS_TABSTOP
                 | WINDOW_STYLE(CBS_DROPDOWNLIST as u32),
-            x: r.x,
+            x: r.x - SIDEBAR_W,
             y: r.y,
             w: r.w,
             h: 180,
@@ -200,5 +201,33 @@ impl Builder {
             }
         }
         h
+    }
+
+    pub(in crate::settings_dialog) unsafe fn segmented(
+        &self,
+        id: i32,
+        labels: &[&str],
+        selected: usize,
+        bg: SurfaceRole,
+        r: BoxRect,
+    ) {
+        let _ = unsafe {
+            segmented::create_segmented(
+                self.hwnd,
+                self.inst,
+                (self.fonts.body, self.fonts.semibold),
+                self.dpi,
+                &segmented::SegmentedSpec {
+                    labels,
+                    selected,
+                    bg,
+                    x: r.x - SIDEBAR_W,
+                    y: r.y,
+                    w: r.w,
+                    h: r.h,
+                    id,
+                },
+            )
+        };
     }
 }

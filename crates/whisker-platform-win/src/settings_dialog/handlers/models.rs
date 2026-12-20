@@ -6,9 +6,7 @@ use whisker_platform::settings::{ModelListRequest, model_fetcher};
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
-use windows::Win32::UI::WindowsAndMessaging::{
-    GetDlgItem, PostMessageW, SendMessageW, SetWindowTextW,
-};
+use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, SendMessageW, SetWindowTextW};
 use windows::core::PCWSTR;
 
 use crate::{
@@ -19,7 +17,7 @@ use crate::{
 use super::super::controls::{R_MODEL, R_MODEL_PICK};
 use super::super::{
     ID_LLM_BASE_URL, ID_LLM_KEY, ID_LLM_MODEL, ID_LLM_PROVIDER, SETTINGS_HWND, WM_MODELS_DONE,
-    resolve_provider, with_active,
+    dlg_item, resolve_provider, with_active,
 };
 use super::read_text;
 
@@ -30,7 +28,7 @@ pub(in crate::settings_dialog) use state::{
 };
 
 pub(super) unsafe fn handle_provider_change(hwnd: HWND) {
-    let sel = unsafe { GetDlgItem(Some(hwnd), ID_LLM_PROVIDER) }
+    let sel = unsafe { dlg_item(hwnd, ID_LLM_PROVIDER) }
         .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
         .unwrap_or(0);
     let changed = with_active(|s| {
@@ -49,10 +47,10 @@ pub(super) unsafe fn handle_provider_change(hwnd: HWND) {
     }
     clear_results();
     unsafe {
-        if let Ok(edit) = GetDlgItem(Some(hwnd), ID_LLM_MODEL) {
+        if let Ok(edit) = dlg_item(hwnd, ID_LLM_MODEL) {
             set_cue_banner(edit, model_cue_for_provider(sel));
         }
-        if let Ok(url_edit) = GetDlgItem(Some(hwnd), ID_LLM_BASE_URL) {
+        if let Ok(url_edit) = dlg_item(hwnd, ID_LLM_BASE_URL) {
             set_cue_banner(url_edit, url_cue_for_provider(sel));
         }
         set_hint(hwnd, "");
@@ -65,7 +63,7 @@ pub(super) unsafe fn handle_fetch_models(hwnd: HWND) {
         unsafe { set_hint(hwnd, "当前暂不支持获取模型列表，请手动输入") };
         return;
     };
-    let provider_idx = unsafe { GetDlgItem(Some(hwnd), ID_LLM_PROVIDER) }
+    let provider_idx = unsafe { dlg_item(hwnd, ID_LLM_PROVIDER) }
         .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
         .unwrap_or(0);
     let base_url = unsafe { read_text(hwnd, ID_LLM_BASE_URL) };
@@ -211,7 +209,7 @@ pub(super) unsafe fn handle_pick_model(hwnd: HWND) {
     };
     if let Some(idx) = model_picker::popup(hwnd, anchor, &models, &current)
         && let Some(chosen) = models.get(idx)
-        && let Ok(edit) = unsafe { GetDlgItem(Some(hwnd), ID_LLM_MODEL) }
+        && let Ok(edit) = unsafe { dlg_item(hwnd, ID_LLM_MODEL) }
     {
         let wide = to_wide(chosen);
         let len = wide.len().saturating_sub(1);

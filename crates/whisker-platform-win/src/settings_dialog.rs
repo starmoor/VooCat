@@ -11,7 +11,7 @@ use whisker_core::{behavior::WanderFrequency, gaze::GazeMode};
 use whisker_platform::settings::{
     InstanceView, NewReminder, ReminderView, SettingsPatch, SettingsView,
 };
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::PCWSTR;
@@ -37,7 +37,7 @@ use handlers::{is_checked, read_text};
 use ids::*;
 use save::handle_save;
 pub(super) use save::{provider_index, resolve_provider, same_data_dir};
-use window::{DialogGuard, register_class};
+use window::{DialogGuard, register_class, register_right_pane_class};
 pub(crate) use window::{apply_app_icon, is_settings_window, refresh_appearance};
 
 static SETTINGS_HWND: AtomicIsize = AtomicIsize::new(0);
@@ -53,7 +53,8 @@ struct DialogState {
     dpi: i32,
     fonts: UiFonts,
     brushes: UiBrushes,
-    acrylic_enabled: bool,
+    backdrop: theme::SidebarBackdrop,
+    right_pane: HWND,
     active_page: usize,
     hovered_page: Option<usize>,
     focused_id: i32,
@@ -101,6 +102,14 @@ fn with_active<R>(f: impl FnOnce(&mut DialogState) -> R) -> Option<R> {
         .flatten()
 }
 
+/// 在右侧内容容器（或回退至顶层对话框）中按控件 ID 查找子控件句柄。
+pub(super) unsafe fn dlg_item(hwnd: HWND, id: i32) -> windows::core::Result<HWND> {
+    let host = with_active(|s| s.right_pane)
+        .filter(|h| !h.is_invalid())
+        .unwrap_or(hwnd);
+    unsafe { GetDlgItem(Some(host), id) }
+}
+
 /// 打开模态设置面板。用户点保存返回变更集，取消或关闭返回 None。
 pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
     if ACTIVE.with(|slot| slot.borrow().is_some()) {
@@ -111,6 +120,7 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
     handlers::clear_mod_results();
     let session_id = NEXT_SESSION_ID.fetch_add(1, Ordering::Relaxed);
     let class = to_wide(DIALOG_CLASS);
+    let pane_class = to_wide(RIGHT_PANE_CLASS);
     let title = to_wide("VooCat 设置");
     let (dpi, work) = cursor_dpi_and_work();
     let (width, height) = outer_size_for_client(CLIENT_W, CLIENT_H, WIN_STYLE, WIN_EX_STYLE, dpi);
@@ -120,6 +130,7 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
     unsafe {
         let instance = GetModuleHandleW(None).map_err(to_io)?;
         register_class(&class, HINSTANCE(instance.0))?;
+        register_right_pane_class(&pane_class, HINSTANCE(instance.0))?;
 
         let instance_names: std::collections::HashMap<String, String> = view
             .instances
@@ -137,7 +148,8 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
                 dpi,
                 fonts: UiFonts::new(dpi),
                 brushes: UiBrushes::new(),
-                acrylic_enabled: false,
+                backdrop: theme::SidebarBackdrop::None,
+                right_pane: HWND::default(),
                 active_page: 0,
                 hovered_page: None,
                 focused_id: 0,
@@ -196,8 +208,37 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
         .map_err(to_io)?;
         guard.hwnd = hwnd;
         SETTINGS_HWND.store(hwnd.0 as isize, Ordering::Release);
-        let acrylic = theme::apply_sidebar_acrylic(hwnd, scale_dpi(sidebar::SIDEBAR_W, dpi));
-        with_active(|s| s.acrylic_enabled = acrylic);
+        let backdrop = theme::apply_sidebar_acrylic(hwnd, scale_dpi(sidebar::SIDEBAR_W, dpi));
+        let pane_ex = if backdrop.is_win10_swca() {
+            WS_EX_CONTROLPARENT | WS_EX_LAYERED
+        } else {
+            WS_EX_CONTROLPARENT
+        };
+        let sw = scale_dpi(sidebar::SIDEBAR_W, dpi);
+        let cw = scale_dpi(CLIENT_W, dpi);
+        let ch = scale_dpi(CLIENT_H, dpi);
+        let right_pane = CreateWindowExW(
+            pane_ex,
+            PCWSTR(pane_class.as_ptr()),
+            PCWSTR::null(),
+            WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN,
+            sw,
+            0,
+            cw - sw,
+            ch,
+            Some(hwnd),
+            None,
+            Some(HINSTANCE(instance.0)),
+            None,
+        )
+        .map_err(to_io)?;
+        if backdrop.is_win10_swca() {
+            let _ = SetLayeredWindowAttributes(right_pane, COLORREF(0), 255, LWA_ALPHA);
+        }
+        with_active(|s| {
+            s.backdrop = backdrop;
+            s.right_pane = right_pane;
+        });
         apply_app_icon(hwnd, HINSTANCE(instance.0));
 
         let fonts_copy = ACTIVE.with(|slot| {
@@ -209,14 +250,14 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
             })
         });
         if let Some(handles) = fonts_copy {
-            populate_controls(hwnd, HINSTANCE(instance.0), dpi, handles, view);
+            populate_controls(hwnd, right_pane, HINSTANCE(instance.0), dpi, handles, view);
         }
         theme::apply_tree_control_themes(hwnd);
         let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
         let _ = SetForegroundWindow(hwnd);
         // 窗口可见并成为前台后再补刷一次材质与边框，确保首帧即呈毛玻璃而无需点击/拖拽触发。
-        let acrylic = theme::apply_sidebar_acrylic(hwnd, scale_dpi(sidebar::SIDEBAR_W, dpi));
-        with_active(|s| s.acrylic_enabled = acrylic);
+        let backdrop = theme::apply_sidebar_acrylic(hwnd, scale_dpi(sidebar::SIDEBAR_W, dpi));
+        with_active(|s| s.backdrop = backdrop);
         let _ = SetWindowPos(
             hwnd,
             None,
