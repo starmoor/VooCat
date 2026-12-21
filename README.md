@@ -19,8 +19,8 @@
 
 ## 核心体验
 
-- **真正活在桌面上的小猫**：它会把你打开的窗口当成自己的游乐场——自主跳上窗顶散步、跨窗穿梭、从窗后探头张望；拎起来、摸摸头、丢个毛线球或喂根猫条，它都会按自己的性格和当下心情给出不同回应，还能自由挑选品种与混搭小配饰。
-- **顺手的日常陪伴工具**：内置番茄钟、今日便签记事与多样化定时提醒（间隔、每日、单次），安安静静陪你工作和休息。输入密码时会自动双爪捂眼，全屏看片或打游戏时自动静默，所有数据只存本机。
+- **真正活在桌面上的小猫**：它会把你打开的窗口当成自己的游乐场，也会按自己的性格和当下心情给出不同回应，还能自由挑选品种与搭配小配饰。
+- **顺手的日常陪伴工具**：内置番茄钟、今日便签记事与多样化定时提醒（间隔、每日、单次），安安静静陪你工作和休息，所有数据只存本机。
 - **可选大模型，离网也完整**：支持接入 OpenAI 兼容与 Anthropic 接口，聊得来还能顺手帮你记事、调动它的情绪与动作；不配 API Key 时自动退回本地规则与内置台词，核心陪伴体验同样完整。
 - **开放的 Lua Mod，以及藏在日常里的小惊喜**：内置隔离的 Lua 5.4 Mod 沙箱，可安全扩展台词、配色、定时提醒或大模型工具；至于同屏多只猫凑在一起会发生什么，还有更多没写出来的交互小彩蛋，留给你自己去发现。
 
@@ -38,8 +38,8 @@ A desktop pet shouldn't just loop static sprites in the corner of your screen.
 
 ## Highlights
 
-- **Truly alive on your desktop**: It treats your open windows as a playground—hopping onto title bars, strolling across windows, and peeking out from behind edges. Pick it up, pet it, toss a yarn ball, or offer a treat, and it responds according to its personality and mood. You can also choose different breeds and mix-and-match accessories.
-- **Everyday desk companion**: Includes a Pomodoro timer, daily sticky notes, and flexible reminders (interval, daily, and one-off) to keep you company while you work and rest. It automatically covers its eyes on password fields, stays quiet during fullscreen video or games, and keeps all data strictly local.
+- **Truly alive on your desktop**: It treats your open windows as its own playground, reacting differently based on its personality and mood. You can also choose different breeds and accessories.
+- **Everyday desk companion**: Includes a Pomodoro timer, daily sticky notes, and flexible reminders (interval, daily, and one-off) to keep you company while you work and rest, with all data kept strictly local.
 - **Optional LLM, complete offline**: Connect OpenAI-compatible or Anthropic endpoints to chat, remember notes, and naturally influence its mood and actions. Without an API key, it runs seamlessly on local rules and built-in lines.
 - **Sandboxed Lua mods & little surprises**: Customize lines, palettes, reminders, or LLM tools safely via an isolated Lua 5.4 sandbox. As for what happens when multiple cats share the same screen—and the many other little interactions tucked away—we'll leave those for you to discover.
 
