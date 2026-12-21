@@ -175,12 +175,12 @@ impl Mods {
         std::mem::take(&mut self.missing_warnings)
     }
 
-    /// 第一个交了配色且用得上的 mod 说了算。用不上的记一句，mod 照常用。
-    pub(super) fn look(&self) -> Result<Option<(String, Look)>, String> {
+    /// 第一个交了配色且用得上的 mod 说了算；在当前品种基础外观 `base` 上叠加覆写。用不上的记一句，mod 照常用。
+    pub(super) fn look(&self, base: Look) -> Result<Option<(String, Look)>, String> {
         let Some((mod_id, table)) = self.host.look_overrides().into_iter().next() else {
             return Ok(None);
         };
-        match Look::orange().with_overrides(&table) {
+        match base.with_overrides(&table) {
             Ok(look) => Ok(Some((mod_id, look))),
             Err(error) => Err(format!("mod {mod_id} 的配色没用上：{error}")),
         }

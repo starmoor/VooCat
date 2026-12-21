@@ -112,9 +112,11 @@ impl App {
         let prev_breed = self.world.breed();
         let prev_age = self.world.age_months();
         self.feed(vec![Event::OnboardInput { input }])?;
-        if self.world.breed() != prev_breed
-            || self.world.age_months().to_bits() != prev_age.to_bits()
-        {
+        let breed_changed = self.world.breed() != prev_breed;
+        if breed_changed {
+            self.apply_mod_look();
+        }
+        if breed_changed || self.world.age_months().to_bits() != prev_age.to_bits() {
             self.save_profile();
         }
         Ok(())

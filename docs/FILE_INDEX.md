@@ -7,7 +7,7 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 298 | 55389 | `lib.rs` / `main.rs` |
+| `voocat` | `crates/voocat/src/` | 298 | 55402 | `lib.rs` / `main.rs` |
 | `whisker-core` | `crates/whisker-core/src/` | 337 | 66168 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 21 | 3083 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 63 | 10344 | `lib.rs` |
@@ -15,11 +15,11 @@
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 134 | 23677 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 111 | 21596 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 22 | 3731 | `main.rs` |
-| **合计** | - | **1009** | **188909** | - |
+| **合计** | - | **1009** | **188922** | - |
 
 ## 源码索引
 
-### voocat（298 个文件，55389 行）
+### voocat（298 个文件，55402 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -199,10 +199,10 @@
 | `runtime/driver/debug/cli/worker.rs` | 调试 CLI 快捷命令后台线程队列、并发去重守卫与已完成结果回收。 | 106 |
 | `runtime/driver/debug/snapshot.rs` | 调试面板 4Hz 快照组装与地形诊断摘要单槽缓存。 | 251 |
 | `runtime/driver/debug/triggers.rs` | 调试面板的动作直触、番茄钟命令转发与地形刷新执行辅助方法。 | 162 |
-| `runtime/driver/dialogs.rs` | 调试面板切换、托盘右键菜单、原生设置面板与实例重命名收口。 | 583 |
+| `runtime/driver/dialogs.rs` | 调试面板切换、托盘右键菜单、原生设置面板与实例重命名收口。 | 587 |
 | `runtime/driver/effects.rs` | 内核效果执行：窗口移动、渲染呈帧、语音插曲润色、开箱落盘与提示音播放。 | 208 |
-| `runtime/driver/layout.rs` | 运行时显示器热插拔重排、档案读写与提醒重载驱动方法。 | 174 |
-| `runtime/driver/onboard.rs` | 运行时首次开箱输入窗轮询、提交与状态同步方法。 | 259 |
+| `runtime/driver/layout.rs` | 运行时显示器热插拔重排、档案读写与提醒重载驱动方法。 | 175 |
+| `runtime/driver/onboard.rs` | 运行时首次开箱输入窗轮询、提交与状态同步方法。 | 261 |
 | `runtime/driver/onboard/models.rs` | 运行时首次开箱第四幕大模型列表异步拉取、序号去重与重置逻辑。 | 99 |
 | `runtime/driver/reminders.rs` | 运行时提醒气泡队列、确认回写、隐私/聊天让位恢复、主动关怀轮询与多实例重载广播。 | 282 |
 | `runtime/driver/settings.rs` | 运行时应用设置同步与设置/大模型配置热重载驱动方法。 | 105 |
@@ -224,7 +224,7 @@
 | `runtime/menu/companion.rs` | 右键菜单中的陪伴与日常交互项（番茄钟、今日回顾、追逐游戏、钻纸箱躲猫猫、丢毛线球、投喂零食、今日便签与「我的猫咪」档案入口）。 | 393 |
 | `runtime/menu/companion/appearance.rs` | 右键陪伴与调试触发中的呼吸引导、桌面道具、布局复位与伴随白噪音运行期同步。 | 156 |
 | `runtime/mods.rs` | mod 接线：把猫的现状递给 mod，把 mod 交出的意图翻成内核的 Event。 | 256 |
-| `runtime/mods/app_sync.rs` | mod 接线在 `App` 侧的同步与快照刷新：工具/人设同步、重载、配色应用、报告日志与只读现状快照。 | 142 |
+| `runtime/mods/app_sync.rs` | mod 接线在 `App` 侧的同步与快照刷新：工具/人设同步、重载、配色应用、报告日志与只读现状快照。 | 143 |
 | `runtime/mods/intents.rs` | mod 钩子派发、工具路由、意图落地与气泡排队刷新。 | 264 |
 | `runtime/mods/mapping.rs` | mod 接线键值映射：把内核枚举、事件原因与信号稳定地翻成 mod 可读的脱敏键值与 JSON 片段。 | 141 |
 | `runtime/mods/sprites.rs` | 运行时序列帧形象包桥接：将 `whisker-mod` 编排好的 `sprites.toml` 与 PNG 资产解码为 `whisker-render::sprite_pack::SpritePack`。 | 123 |
@@ -245,7 +245,7 @@
 | `runtime/tests/brain_rewrite.rs` | 运行时大模型改写防覆盖与 mod speech 钩子替换时长的单元测试。 | 124 |
 | `runtime/tests/builtin.rs` | 默认台词这部分的测试：内置 mod 接上后猫按原因说话，停掉它猫就只剩动作，用户能用自己的版本盖掉它。 | 129 |
 | `runtime/tests/builtin/lines.rs` | 默认台词内置 mod 的原因覆盖、无台词静默与菜单摸头即时说话测试。 | 229 |
-| `runtime/tests/builtin/look_and_phase.rs` | 默认台词停用覆盖、配色包换色容错、重载清队列与昼夜时段语气测试。 | 265 |
+| `runtime/tests/builtin/look_and_phase.rs` | 默认台词停用覆盖、配色包换色容错、重载清队列与昼夜时段语气测试。 | 266 |
 | `runtime/tests/debug_cli.rs` | 调试窗口 CLI 快捷入口参数校验、内存态直调与后台异步派发回填单元测试（不访问真实网络）。 | 195 |
 | `runtime/tests/debug_cli/async_cases.rs` | 调试窗口 CLI 后台异步派发、去重、输出截断与 SVG 导出的单元测试。 | 243 |
 | `runtime/tests/default_lines.rs` | 内置 `default-lines/init.lua` 台词池完整性（全池 `>= 3` 句）与防连续重复抽取校验。 | 149 |
@@ -272,7 +272,7 @@
 | `runtime/tests/reminders/snooze.rs` | 运行时提醒开箱/退场/隐私门控与非中枢门控单元测试。 | 189 |
 | `runtime/tests/reminders/snooze/click_and_restart.rs` | 稍后提醒写盘广播、跨重启不提前重弹与气泡按钮点击全链路回归测试。 | 165 |
 | `runtime/tests/settings_dialog.rs` | 运行时托盘退出、设置弹窗应用补丁、改猫名删实例与开箱铭牌聚焦测试。 | 357 |
-| `runtime/tests/settings_dialog/companion_menu.rs` | 调试触发器道具/实验动作、右键高频投喂与便签/档案入口、以及伴随白噪音/周报端到端集成测试。 | 562 |
+| `runtime/tests/settings_dialog/companion_menu.rs` | 调试触发器道具/实验动作、右键高频投喂与便签/档案入口、以及伴随白噪音/周报端到端集成测试。 | 566 |
 | `runtime/tests/settings_dialog/instance_and_fetcher.rs` | 设置弹窗改猫名与安全删除实例集成测试；模型列表回调测试见 `model_fetcher`。 | 166 |
 | `runtime/tests/settings_dialog/instance_and_fetcher/model_fetcher.rs` | 设置弹窗模型列表拉取回调注入与已保存密钥复用集成测试。 | 158 |
 | `runtime/tests/settings_dialog/menu_checks.rs` | R112 极简右键菜单收敛（<= 12 项）、开发者调试入口开关、番茄钟阶段展示与新设置字段落盘回环测试。 | 411 |

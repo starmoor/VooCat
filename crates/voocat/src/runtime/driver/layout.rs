@@ -102,6 +102,7 @@ impl App {
         }
         let before = self.world.pos;
         self.world.restore(snapshot);
+        self.apply_mod_look();
         // restore 只改内核里的位置，窗口还停在 relayout 放下的地方，比如存档位置在副屏时被夹到主屏边缘。
         // 位置真变了就再布局一次，让 MoveWindow 跟上；否则命中测试与穿透都按一个看不见的矩形算，
         // 猫第一次走动时窗口会突然跳走。

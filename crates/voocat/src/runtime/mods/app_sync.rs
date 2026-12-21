@@ -32,17 +32,18 @@ impl App {
         reports
     }
 
-    /// 把 mod 交的配色换到猫身上。装完与重载后调，下一帧就按新配色画。
+    /// 按当前品种生成基础外观，并叠加 mod 交的配色与已选配饰。装完、重载或切换品种后调，下一帧就按新外观画。
     pub(in crate::runtime) fn apply_mod_look(&mut self) {
-        self.look = match self.mods.look() {
+        let base = Look::from_breed(self.world.breed());
+        self.look = match self.mods.look(base) {
             Ok(Some((mod_id, look))) => {
                 self.logger.info("mod", &format!("配色用 mod {mod_id} 的"));
                 look
             }
-            Ok(None) => Look::orange(),
+            Ok(None) => base,
             Err(note) => {
                 self.logger.warn("mod", &note);
-                Look::orange()
+                base
             }
         };
         self.look.accessories = self.settings.accessory_set();

@@ -83,25 +83,26 @@ fn a_palette_mod_recolors_the_cat_and_a_bad_one_is_skipped() {
     let root = mods_dir("look");
     write_mod(&root, "shadow", GOOD_LOOK.0, GOOD_LOOK.1);
     let (app, _rx) = instance_from(&root);
-    let grey = Look::orange()
+    let base = Look::from_breed(app.world.breed());
+    let grey = base
         .with_overrides(&json!({"fur": "#5b5f7a", "eye": "#f4d35e"}))
         .unwrap();
     assert_eq!(app.look, grey);
     // 配色之外的东西照常：内置台词在，工具也登记了。
     assert_eq!(app.mods.active_count(), 2);
     assert!(app.tool_exists("shadow__ping"));
-    // 写错的配色不用，猫还是橘的，mod 本身照常在。
+    // 写错的配色不用，回退到当前品种默认外观，mod 本身照常在。
     write_mod(&root, "shadow", BAD_LOOK.0, BAD_LOOK.1);
     let (mut app, _rx) = instance_from(&root);
-    assert_eq!(app.look, Look::orange());
+    assert_eq!(app.look, base);
     assert!(app.tool_exists("shadow__ping"));
-    // 改好了重载就换上，删掉重载就回到默认。
+    // 改好了重载就换上，删掉重载就回到当前品种默认外观。
     write_mod(&root, "shadow", GOOD_LOOK.0, GOOD_LOOK.1);
     handle(&mut app, Control::ModReload);
     assert_eq!(app.look, grey);
     std::fs::remove_dir_all(root.join("shadow")).unwrap();
     handle(&mut app, Control::ModReload);
-    assert_eq!(app.look, Look::orange());
+    assert_eq!(app.look, base);
     let _ = std::fs::remove_dir_all(&root);
 }
 

@@ -112,6 +112,10 @@ fn context_menu_toggles_laser_peek_box_and_persists_pet_profile_memories() {
     assert!(seen_days.load(Ordering::Relaxed) >= 1);
     assert_eq!(app.persona.name, "糯米团");
     assert_eq!(app.world.breed(), whisker_core::stats::Breed::Ragdoll);
+    assert_eq!(
+        app.look,
+        Look::from_breed(whisker_core::stats::Breed::Ragdoll)
+    );
     assert!((app.world.age_months() - 24.0).abs() < 0.01);
     assert_eq!(
         app.memory_without_brain.notes,

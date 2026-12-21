@@ -320,9 +320,13 @@ impl App {
         let stats_changed =
             snap.breed != patch.breed || (snap.age_months - next_age).abs() > f32::EPSILON;
         if stats_changed {
+            let breed_changed = snap.breed != patch.breed;
             snap.breed = patch.breed;
             snap.age_months = next_age;
             self.world.restore(snap);
+            if breed_changed {
+                self.apply_mod_look();
+            }
         }
         let next_cling = crate::settings::clamp_personality_trait(patch.personality_clinginess);
         let next_tsun = crate::settings::clamp_personality_trait(patch.personality_tsundere);

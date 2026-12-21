@@ -17,7 +17,6 @@ pub(super) fn finalize_app(
     let _ = app.world.set_window_terrain(app.settings.window_terrain);
     app.try_become_hub(false);
     app.note_mod_reports(mod_reports);
-    app.apply_mod_look();
     // 感知器没开起来时告诉内核，行为层就知道别指望鼠标。
     app.feed(vec![Event::InputAvailable(
         sensors.map(|report| report.input).unwrap_or(false),
@@ -26,6 +25,7 @@ pub(super) fn finalize_app(
     let init_hour = (app.local_now().0 / 3600) as u8;
     app.feed(vec![Event::LocalHour { hour: init_hour }])?;
     app.load_saved(saved, opts_pos)?;
+    app.apply_mod_look();
     for effect in app.world.set_do_not_disturb(app.settings.do_not_disturb) {
         app.execute(effect)?;
     }
