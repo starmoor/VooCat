@@ -31,9 +31,9 @@ pub(crate) mod widgets;
 
 pub(crate) use resources::{ChildSpec, UiBrushes, UiFonts};
 pub(crate) use surface::{
-    blit_frame, center_in_work, clamp_to_work, cursor_dpi_and_work, dpi_for_point, dpi_for_window,
-    dpi_scale, outer_size_for_client, paint_panel_bg, present_layered, scale_dpi,
-    work_area_for_point,
+    CompositedLabel, blit_frame, center_in_work, clamp_to_work, cursor_dpi_and_work, dpi_for_point,
+    dpi_for_window, dpi_scale, outer_size_for_client, paint_composited_frame, paint_panel_bg,
+    present_layered, scale_dpi, work_area_for_point,
 };
 pub(crate) use theme::{SurfaceRole, apply_fonts_to_tree, apply_window_chrome, ctlcolor_btn};
 

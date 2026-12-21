@@ -1,10 +1,13 @@
 //! 首次开箱输入浮窗的磨砂面板、铭牌透明色键与文字绘制。
 
-use whisker_render::ui::controls::render_frosted_call_bg;
+use whisker_render::ui::controls::{render_acrylic_call_bg, render_frosted_call_bg};
 use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, FillRect, InvalidateRect, PAINTSTRUCT};
 use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
 
-use crate::ui::{blit_frame, dpi_scale, segmented, theme, widgets};
+use crate::ui::{
+    CompositedLabel, blit_frame, dpi_scale, paint_composited_frame, scale_dpi, segmented, theme,
+    widgets,
+};
 
 use super::super::call_layout::{
     CALL_CORNER_RADIUS, CALL_INPUT_RADIUS, CALL_SPARK, CALL_TITLE, KEY_INPUT, Rect2, URL_INPUT,
@@ -13,6 +16,15 @@ use super::super::call_layout::{
 use super::super::note_layout::{NOTE_AGE_INPUT, NOTE_AGE_UNIT, NOTE_RANGE, NOTE_TITLE};
 use super::super::*;
 use super::name_edit::draw_canvas_text;
+
+fn to_phys_rect(r: Rect2, dpi: i32) -> RECT {
+    RECT {
+        left: scale_dpi(r.x, dpi),
+        top: scale_dpi(r.y, dpi),
+        right: scale_dpi(r.x + r.w, dpi),
+        bottom: scale_dpi(r.y + r.h, dpi),
+    }
+}
 
 pub(super) unsafe fn paint_window(hwnd: HWND) {
     let backdrop_sync = with_window_mut(|w| {
@@ -31,46 +43,96 @@ pub(super) unsafe fn paint_window(hwnd: HWND) {
                         .as_ref()
                         .is_none_or(|prev| prev.width != pw || prev.height != ph);
                     let t = theme::current();
-                    if let Some(f) = render_frosted_call_bg(
-                        pw,
-                        ph,
-                        dpi_scale(w.dpi),
-                        t,
-                        &inputs,
-                        CALL_CORNER_RADIUS as f32,
-                        CALL_INPUT_RADIUS,
-                        w.backdrop.as_ref(),
-                    ) {
-                        unsafe { blit_frame(hdc, 0, 0, &f) };
-                        if frame_changed {
-                            pending_sync = Some((
-                                HWND::default(),
-                                None,
-                                vec![w.note_breed_btn, w.note_shuffle_btn, w.note_confirm_btn],
-                            ));
-                        }
-                        w.last_call_frame = Some(f);
-                    }
                     let (dpi, body_f, semi_f, cap_f) =
                         (w.dpi, w.fonts.body, w.fonts.semibold, w.fonts.caption);
-                    unsafe {
-                        draw_canvas_text(
-                            hdc,
-                            dpi,
-                            NOTE_TITLE,
-                            semi_f,
-                            t.text_primary,
-                            "猫星寄来一只小猫",
-                        );
-                        draw_canvas_text(
-                            hdc,
-                            dpi,
-                            NOTE_RANGE,
-                            cap_f,
-                            t.text_secondary,
-                            "月龄 2–360",
-                        );
-                        draw_canvas_text(hdc, dpi, NOTE_AGE_UNIT, body_f, t.text_secondary, "个月");
+                    if w.acrylic {
+                        if let Some(f) = render_acrylic_call_bg(
+                            pw,
+                            ph,
+                            dpi_scale(dpi),
+                            t,
+                            &inputs,
+                            CALL_INPUT_RADIUS,
+                        ) {
+                            let labels = [
+                                CompositedLabel::left(
+                                    to_phys_rect(NOTE_TITLE, dpi),
+                                    semi_f,
+                                    t.text_primary,
+                                    "猫星寄来一只小猫",
+                                ),
+                                CompositedLabel::left(
+                                    to_phys_rect(NOTE_RANGE, dpi),
+                                    cap_f,
+                                    t.text_secondary,
+                                    "月龄 2–360",
+                                ),
+                                CompositedLabel::left(
+                                    to_phys_rect(NOTE_AGE_UNIT, dpi),
+                                    body_f,
+                                    t.text_secondary,
+                                    "个月",
+                                ),
+                            ];
+                            if !unsafe { paint_composited_frame(hwnd, hdc, &f, &labels) } {
+                                unsafe { blit_frame(hdc, 0, 0, &f) };
+                            }
+                            if frame_changed {
+                                pending_sync = Some((
+                                    HWND::default(),
+                                    None,
+                                    vec![w.note_breed_btn, w.note_shuffle_btn, w.note_confirm_btn],
+                                ));
+                            }
+                            w.last_call_frame = Some(f);
+                        }
+                    } else {
+                        if let Some(f) = render_frosted_call_bg(
+                            pw,
+                            ph,
+                            dpi_scale(dpi),
+                            t,
+                            &inputs,
+                            CALL_CORNER_RADIUS as f32,
+                            CALL_INPUT_RADIUS,
+                            w.backdrop.as_ref(),
+                        ) {
+                            unsafe { blit_frame(hdc, 0, 0, &f) };
+                            if frame_changed {
+                                pending_sync = Some((
+                                    HWND::default(),
+                                    None,
+                                    vec![w.note_breed_btn, w.note_shuffle_btn, w.note_confirm_btn],
+                                ));
+                            }
+                            w.last_call_frame = Some(f);
+                        }
+                        unsafe {
+                            draw_canvas_text(
+                                hdc,
+                                dpi,
+                                NOTE_TITLE,
+                                semi_f,
+                                t.text_primary,
+                                "猫星寄来一只小猫",
+                            );
+                            draw_canvas_text(
+                                hdc,
+                                dpi,
+                                NOTE_RANGE,
+                                cap_f,
+                                t.text_secondary,
+                                "月龄 2–360",
+                            );
+                            draw_canvas_text(
+                                hdc,
+                                dpi,
+                                NOTE_AGE_UNIT,
+                                body_f,
+                                t.text_secondary,
+                                "个月",
+                            );
+                        }
                     }
                 }
                 ActiveKind::Nameplate => unsafe {
@@ -91,43 +153,6 @@ pub(super) unsafe fn paint_window(hwnd: HWND) {
                         .as_ref()
                         .is_none_or(|prev| prev.width != pw || prev.height != ph);
                     let t = theme::current();
-                    if let Some(f) = render_frosted_call_bg(
-                        pw,
-                        ph,
-                        dpi_scale(w.dpi),
-                        t,
-                        &inputs,
-                        CALL_CORNER_RADIUS as f32,
-                        CALL_INPUT_RADIUS,
-                        w.backdrop.as_ref(),
-                    ) {
-                        unsafe { blit_frame(hdc, 0, 0, &f) };
-                        if frame_changed {
-                            let mut seg_rc = RECT::default();
-                            let seg_slice = if !w.planet_seg.is_invalid()
-                                && unsafe { GetClientRect(w.planet_seg, &mut seg_rc).is_ok() }
-                            {
-                                let sw = seg_rc.right.saturating_sub(seg_rc.left).max(0) as u32;
-                                let sh = seg_rc.bottom.saturating_sub(seg_rc.top).max(0) as u32;
-                                unsafe { widgets::slice_backdrop(hwnd, w.planet_seg, &f, sw, sh) }
-                            } else {
-                                None
-                            };
-                            pending_sync = Some((
-                                w.planet_seg,
-                                seg_slice,
-                                vec![
-                                    w.console_btn,
-                                    w.model_pick_btn,
-                                    w.model_fetch_btn,
-                                    w.keep_btn,
-                                    w.skip_btn,
-                                    w.call_btn,
-                                ],
-                            ));
-                        }
-                        w.last_call_frame = Some(f);
-                    }
                     let (dpi, title_f, cap_f) = (w.dpi, w.title_font.0, w.fonts.caption);
                     let tx = (CALL_SPARK.x as i32).min(KEY_INPUT.x);
                     let tr = Rect2::new(tx, CALL_TITLE.y, KEY_INPUT.w, CALL_TITLE.h);
@@ -136,11 +161,114 @@ pub(super) unsafe fn paint_window(hwnd: HWND) {
                     } else {
                         w.last_hint.as_str()
                     };
-                    unsafe {
-                        draw_canvas_text(hdc, dpi, tr, title_f, t.text_primary, "呼叫喵星");
-                        if !display_hint.is_empty() {
-                            let hr = call_footer(w.custom).hint;
-                            draw_canvas_text(hdc, dpi, hr, cap_f, t.text_secondary, display_hint);
+                    if w.acrylic {
+                        if let Some(f) = render_acrylic_call_bg(
+                            pw,
+                            ph,
+                            dpi_scale(dpi),
+                            t,
+                            &inputs,
+                            CALL_INPUT_RADIUS,
+                        ) {
+                            let mut labels = vec![CompositedLabel::left(
+                                to_phys_rect(tr, dpi),
+                                title_f,
+                                t.text_primary,
+                                "呼叫喵星",
+                            )];
+                            if !display_hint.is_empty() {
+                                let hr = call_footer(w.custom).hint;
+                                labels.push(CompositedLabel::left(
+                                    to_phys_rect(hr, dpi),
+                                    cap_f,
+                                    t.text_secondary,
+                                    display_hint,
+                                ));
+                            }
+                            if !unsafe { paint_composited_frame(hwnd, hdc, &f, &labels) } {
+                                unsafe { blit_frame(hdc, 0, 0, &f) };
+                            }
+                            if frame_changed {
+                                let mut seg_rc = RECT::default();
+                                let seg_slice = if !w.planet_seg.is_invalid()
+                                    && unsafe { GetClientRect(w.planet_seg, &mut seg_rc).is_ok() }
+                                {
+                                    let sw = seg_rc.right.saturating_sub(seg_rc.left).max(0) as u32;
+                                    let sh = seg_rc.bottom.saturating_sub(seg_rc.top).max(0) as u32;
+                                    unsafe {
+                                        widgets::slice_backdrop(hwnd, w.planet_seg, &f, sw, sh)
+                                    }
+                                } else {
+                                    None
+                                };
+                                pending_sync = Some((
+                                    w.planet_seg,
+                                    seg_slice,
+                                    vec![
+                                        w.console_btn,
+                                        w.model_pick_btn,
+                                        w.model_fetch_btn,
+                                        w.keep_btn,
+                                        w.skip_btn,
+                                        w.call_btn,
+                                    ],
+                                ));
+                            }
+                            w.last_call_frame = Some(f);
+                        }
+                    } else {
+                        if let Some(f) = render_frosted_call_bg(
+                            pw,
+                            ph,
+                            dpi_scale(dpi),
+                            t,
+                            &inputs,
+                            CALL_CORNER_RADIUS as f32,
+                            CALL_INPUT_RADIUS,
+                            w.backdrop.as_ref(),
+                        ) {
+                            unsafe { blit_frame(hdc, 0, 0, &f) };
+                            if frame_changed {
+                                let mut seg_rc = RECT::default();
+                                let seg_slice = if !w.planet_seg.is_invalid()
+                                    && unsafe { GetClientRect(w.planet_seg, &mut seg_rc).is_ok() }
+                                {
+                                    let sw = seg_rc.right.saturating_sub(seg_rc.left).max(0) as u32;
+                                    let sh = seg_rc.bottom.saturating_sub(seg_rc.top).max(0) as u32;
+                                    unsafe {
+                                        widgets::slice_backdrop(hwnd, w.planet_seg, &f, sw, sh)
+                                    }
+                                } else {
+                                    None
+                                };
+                                pending_sync = Some((
+                                    w.planet_seg,
+                                    seg_slice,
+                                    vec![
+                                        w.console_btn,
+                                        w.model_pick_btn,
+                                        w.model_fetch_btn,
+                                        w.keep_btn,
+                                        w.skip_btn,
+                                        w.call_btn,
+                                    ],
+                                ));
+                            }
+                            w.last_call_frame = Some(f);
+                        }
+                        unsafe {
+                            draw_canvas_text(hdc, dpi, tr, title_f, t.text_primary, "呼叫喵星");
+                            if !display_hint.is_empty() {
+                                let hr = call_footer(w.custom).hint;
+                                draw_canvas_text(
+                                    hdc,
+                                    dpi,
+                                    hr,
+                                    cap_f,
+                                    t.text_secondary,
+                                    display_hint,
+                                );
+                            }
                         }
                     }
                 }

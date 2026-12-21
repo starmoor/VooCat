@@ -101,7 +101,7 @@ fn client_size(kind: ActiveKind, custom: bool) -> (i32, i32) {
 
 /// 系统主题或 UI 字体切换时热更新当前打开的开箱输入窗。
 pub(crate) fn refresh_appearance(font_changed: bool) {
-    let Some((hwnd, dpi, swap)) = with_window_mut(|w| {
+    let Some((hwnd, dpi, frosted, swap)) = with_window_mut(|w| {
         if w.hwnd.is_invalid() {
             return None;
         }
@@ -120,7 +120,7 @@ pub(crate) fn refresh_appearance(font_changed: bool) {
                 old_title,
             )
         });
-        Some((w.hwnd, w.dpi, swap))
+        Some((w.hwnd, w.dpi, is_frosted(w.kind), swap))
     })
     .flatten() else {
         return;
@@ -131,6 +131,10 @@ pub(crate) fn refresh_appearance(font_changed: bool) {
             apply_fonts_to_tree(hwnd, old_h, new_h, dpi);
             drop(old_fonts);
             drop(old_title);
+        }
+        if frosted {
+            let ok = theme::apply_window_acrylic(hwnd);
+            let _ = with_window_mut(|w| w.acrylic = ok);
         }
         theme::apply_tree_control_themes(hwnd);
         theme::redraw_window_tree(hwnd);

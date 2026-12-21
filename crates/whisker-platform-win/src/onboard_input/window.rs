@@ -19,8 +19,8 @@ use windows::core::PCWSTR;
 use crate::{
     to_wide,
     ui::{
-        UiBrushes, UiFonts, apply_window_chrome, clamp_to_work, dpi_for_point, fonts,
-        init_common_controls, outer_size_for_client, scale_dpi, theme, work_area_for_point,
+        UiBrushes, UiFonts, clamp_to_work, dpi_for_point, fonts, init_common_controls,
+        outer_size_for_client, scale_dpi, theme, work_area_for_point,
     },
 };
 
@@ -196,7 +196,7 @@ pub(super) fn create_window(kind: ActiveKind, anchor: Point) -> Option<OnboardWi
             None,
         )
         .ok()?;
-        let backdrop = match kind {
+        let (acrylic, backdrop) = match kind {
             ActiveKind::Nameplate => {
                 let _ = SetLayeredWindowAttributes(
                     hwnd,
@@ -204,12 +204,15 @@ pub(super) fn create_window(kind: ActiveKind, anchor: Point) -> Option<OnboardWi
                     0,
                     LWA_COLORKEY,
                 );
-                None
+                (false, None)
             }
             ActiveKind::Package | ActiveKind::Call => {
-                apply_window_chrome(hwnd);
-                apply_call_round_region(hwnd, ow, oh, dpi);
-                theme::capture_blurred_backdrop(hwnd, dpi)
+                if theme::apply_window_acrylic(hwnd) {
+                    (true, None)
+                } else {
+                    apply_call_round_region(hwnd, ow, oh, dpi);
+                    (false, theme::capture_blurred_backdrop(hwnd, dpi))
+                }
             }
         };
         let mut win = OnboardWindow {
@@ -220,6 +223,7 @@ pub(super) fn create_window(kind: ActiveKind, anchor: Point) -> Option<OnboardWi
             brushes: UiBrushes::new(),
             call_input_brush: CallInputBrush::new(),
             key_brush: ColorKeyBrush::new(),
+            acrylic,
             backdrop,
             last_call_frame: None,
             kind,

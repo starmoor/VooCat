@@ -29,10 +29,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WINDOW_EX_STYLE, WINDOW_STYLE, WS_CLIPCHILDREN, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
 };
 
-use crate::ui::{
-    UiFonts, apply_fonts_to_tree, apply_window_chrome, invalidate_logical, outer_size_for_client,
-    theme,
-};
+use crate::ui::{UiFonts, apply_fonts_to_tree, invalidate_logical, outer_size_for_client, theme};
 
 /// 无边框 80% 磨砂浮窗：去原生标题栏与厚边框，真圆角由 `SetWindowRgn` + 磨砂描边共同完成。
 pub(super) const WIN_STYLE: WINDOW_STYLE = WINDOW_STYLE(WS_POPUP.0 | WS_CLIPCHILDREN.0);
@@ -74,9 +71,12 @@ pub(crate) fn refresh_appearance(font_changed: bool) {
             apply_fonts_to_tree(hwnd, old_h, new_h, dpi);
             drop(old_fonts);
         }
-        apply_window_chrome(hwnd);
+        let acrylic = theme::apply_window_acrylic(hwnd);
+        let _ = with_window_mut(|w| w.acrylic = acrylic);
         theme::apply_tree_control_themes(hwnd);
-        view::refresh_chat_backdrop(hwnd);
+        if !acrylic {
+            view::refresh_chat_backdrop(hwnd);
+        }
         theme::redraw_window_tree(hwnd);
     }
 }
@@ -89,22 +89,30 @@ pub fn open(anchor: Point, hint: &str) -> io::Result<()> {
         if !w.hwnd.is_invalid() && unsafe { IsWindow(Some(w.hwnd)).as_bool() } {
             w.backdrop = None;
             w.last_frame = None;
-            w.capturing_backdrop = true;
-            Some((w.hwnd, w.edit, w.dpi))
+            w.capturing_backdrop = !w.acrylic;
+            Some((w.hwnd, w.edit, w.dpi, w.acrylic))
         } else {
             None
         }
     })
     .flatten();
-    if let Some((hwnd, edit, dpi)) = existing {
+    if let Some((hwnd, edit, dpi, acrylic)) = existing {
         let (ow, oh) = outer_size_for_client(CLIENT_W, CLIENT_H, WIN_STYLE, WIN_EX_STYLE, dpi);
         let (x, y) = place_near_anchor(anchor, ow, oh, dpi);
-        // SAFETY: 先隐藏再挪位并截取背后桌面，防止抓到自身旧画面，期间屏蔽失焦自动收起。
-        let fresh = unsafe {
-            let _ = ShowWindow(hwnd, SW_HIDE);
-            let _ = SetWindowPos(hwnd, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
-            apply_chat_round_region(hwnd, ow, oh, dpi);
-            theme::capture_blurred_backdrop(hwnd, dpi)
+        let fresh = if acrylic {
+            // SAFETY: Win11 原生实时 Acrylic 无需隐藏重截，直接移动并重绘即可。
+            unsafe {
+                let _ = SetWindowPos(hwnd, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+            }
+            None
+        } else {
+            // SAFETY: 先隐藏再挪位并截取背后桌面，防止抓到自身旧画面，期间屏蔽失焦自动收起。
+            unsafe {
+                let _ = ShowWindow(hwnd, SW_HIDE);
+                let _ = SetWindowPos(hwnd, None, x, y, 0, 0, SWP_NOSIZE | SWP_NOZORDER);
+                apply_chat_round_region(hwnd, ow, oh, dpi);
+                theme::capture_blurred_backdrop(hwnd, dpi)
+            }
         };
         let _ = with_window_mut(|w| {
             w.backdrop = fresh;

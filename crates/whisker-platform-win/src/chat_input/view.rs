@@ -90,7 +90,11 @@ pub(super) unsafe extern "system" fn wnd_proc(
             // SAFETY: `WM_DRAWITEM` 且 `lparam != 0`，指向系统提供的 `DRAWITEMSTRUCT`。
             let dis = unsafe { &*(lparam.0 as *const DRAWITEMSTRUCT) };
             let handled = with_window(|w| unsafe {
-                widgets::draw_owner_item_with_backdrop(dis, w.dpi, hwnd, w.last_frame.as_ref())
+                if w.acrylic {
+                    widgets::draw_owner_item_acrylic(dis, w.dpi, hwnd)
+                } else {
+                    widgets::draw_owner_item_with_backdrop(dis, w.dpi, hwnd, w.last_frame.as_ref())
+                }
             })
             .unwrap_or(false);
             if handled {

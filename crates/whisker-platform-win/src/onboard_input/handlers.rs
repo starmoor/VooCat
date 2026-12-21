@@ -76,13 +76,13 @@ unsafe fn handle_dpi_changed(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) {
         body: next_fonts.body,
         semibold: next_fonts.semibold,
     };
-    let Some((handles, old_fonts, old_title)) = with_window_mut(|w| {
+    let Some((handles, old_fonts, old_title, acrylic)) = with_window_mut(|w| {
         w.dpi = new_dpi;
         w.backdrop = None;
         w.last_call_frame = None;
         let old_f = std::mem::replace(&mut w.fonts, next_fonts);
         let old_t = std::mem::replace(&mut w.title_font, next_title);
-        (snapshot_handles(w), old_f, old_t)
+        (snapshot_handles(w), old_f, old_t, w.acrylic)
     }) else {
         return;
     };
@@ -103,8 +103,16 @@ unsafe fn handle_dpi_changed(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) {
             SWP_NOZORDER | SWP_NOACTIVATE,
         );
         if is_frosted(handles.kind) {
-            theme::apply_window_chrome(hwnd);
-            apply_call_round_region(hwnd, ow, oh, new_dpi);
+            if acrylic {
+                let ok = theme::apply_window_acrylic(hwnd);
+                let _ = with_window_mut(|w| w.acrylic = ok);
+                if !ok {
+                    apply_call_round_region(hwnd, ow, oh, new_dpi);
+                }
+            } else {
+                theme::apply_window_chrome(hwnd);
+                apply_call_round_region(hwnd, ow, oh, new_dpi);
+            }
         }
         theme::apply_tree_control_themes(hwnd);
         let _ = InvalidateRect(Some(hwnd), None, false);
@@ -113,7 +121,8 @@ unsafe fn handle_dpi_changed(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) {
 
 /// 磨砂浮窗拖动或尺寸变更结束后短暂隐身重截背后桌面，刷新 80% 真实高斯模糊背板。
 pub(super) unsafe fn refresh_call_backdrop(hwnd: HWND) {
-    let Some(dpi) = with_window(|w| is_frosted(w.kind).then_some(w.dpi)).flatten() else {
+    let Some(dpi) = with_window(|w| (is_frosted(w.kind) && !w.acrylic).then_some(w.dpi)).flatten()
+    else {
         return;
     };
     // SAFETY: 短暂隐藏当前无边框浮窗截取背后桌面后立即免抢焦点恢复显示。
@@ -148,10 +157,14 @@ pub(super) unsafe extern "system" fn wnd_proc(
         WM_DRAWITEM if lparam.0 != 0 => {
             let dis = unsafe { &*(lparam.0 as *const DRAWITEMSTRUCT) };
             let handled = with_window(|w| {
-                let frame = is_frosted(w.kind)
-                    .then_some(w.last_call_frame.as_ref())
-                    .flatten();
-                unsafe { widgets::draw_owner_item_with_backdrop(dis, w.dpi, hwnd, frame) }
+                if is_frosted(w.kind) && w.acrylic {
+                    unsafe { widgets::draw_owner_item_acrylic(dis, w.dpi, hwnd) }
+                } else {
+                    let frame = is_frosted(w.kind)
+                        .then_some(w.last_call_frame.as_ref())
+                        .flatten();
+                    unsafe { widgets::draw_owner_item_with_backdrop(dis, w.dpi, hwnd, frame) }
+                }
             })
             .unwrap_or(false);
             if handled {
