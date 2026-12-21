@@ -7,7 +7,7 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 298 | 55380 | `lib.rs` / `main.rs` |
+| `voocat` | `crates/voocat/src/` | 298 | 55384 | `lib.rs` / `main.rs` |
 | `whisker-core` | `crates/whisker-core/src/` | 337 | 66185 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 21 | 3083 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 63 | 10344 | `lib.rs` |
@@ -15,11 +15,11 @@
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 134 | 23650 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 111 | 21596 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 22 | 3731 | `main.rs` |
-| **合计** | - | **1009** | **188887** | - |
+| **合计** | - | **1009** | **188891** | - |
 
 ## 源码索引
 
-### voocat（298 个文件，55380 行）
+### voocat（298 个文件，55384 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -210,7 +210,7 @@
 | `runtime/helpers.rs` | 运行时辅助函数与 `App` 单轮步进收口方法。 | 205 |
 | `runtime/helpers/hub.rs` | 传感器中枢命名锁竞选、使用记录清理与提醒摘要同步辅助。 | 110 |
 | `runtime/helpers/render.rs` | 运行时整窗渲染组装、窗口定位与常驻气泡动作按钮命中点击辅助。 | 188 |
-| `runtime/helpers/render_overlays.rs` | 运行时场景只读叠层映射辅助：将内核激光、氛围、毛线球、微天气、晒太阳、抓板、肉垫爪印、暖绒猫窝与桌面小水碗状态映射为渲染叠加参数。 | 581 |
+| `runtime/helpers/render_overlays.rs` | 运行时场景只读叠层映射辅助：将内核激光、氛围、毛线球、微天气、晒太阳、抓板、肉垫爪印、暖绒猫窝与桌面小水碗状态映射为渲染叠加参数。 | 584 |
 | `runtime/helpers/render_overlays_ambient_tests.rs` | 动作强绑定头顶氛围粒子、毛线球安全区夹紧与激光红点退场的实机叠层回归单测（R113）。 | 156 |
 | `runtime/helpers/render_overlays_hand_play_tests.rs` | 自然鼠标逗猫神态微调（4 档 `HandPlayReaction` + 隐私/勿扰门控）与 2x DPI 小花盆/暖绒猫窝构图边界回归单测（R114）。 | 235 |
 | `runtime/helpers/render_overlays_plant_tests.rs` | 桌面小花盆实时渲染叠层接线离线单测（覆盖五阶成长映射、浇水脉动、微风相位、勿扰/遮盖门控与非有限值保护）。 | 139 |
@@ -298,7 +298,7 @@
 | `runtime/worker/probe.rs` | 后台开箱网络探测分离通道：将耗时的 LLM 探活与模型列表拉取独立于本地提醒写盘队列运行，避免阻塞退出收尾。 | 51 |
 | `runtime/worker/reminders.rs` | 后台线程提醒落盘辅助：在跨进程文件锁内完成新增、确认、触发基线记录与按编号删除。 | 151 |
 | `runtime/worker/tests.rs` | 后台工作线程队列、慢网探活隔离与提醒落盘清理的单元测试。 | 237 |
-| `settings.rs` | 应用设置持久化与设置面板变更应用：`<数据根>/config/settings.toml`。 | 472 |
+| `settings.rs` | 应用设置持久化与设置面板变更应用：`<数据根>/config/settings.toml`。 | 473 |
 | `settings/appearance.rs` | 外观外观偏好辅助：气泡微边框皮肤（`bubble_skin`）的规范化校验、循环切换与菜单文案映射。 | 43 |
 | `settings/instances.rs` | 设置面板多实例管理辅助：实例猫名读写、目录清理与异步停止/删除。 | 136 |
 | `settings/media.rs` | 应用设置中的伴随白噪音模式、音量档位与小配饰选项解析及 serde 适配。 | 132 |

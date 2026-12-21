@@ -5,7 +5,7 @@
 <p>
   <img src="docs/assets/badge-rust.svg" alt="Rust 1.94 · Edition 2024" />
   <img src="docs/assets/badge-platform.svg" alt="Platform Native Win32" />
-  <a href="https://github.com/starmoor/VooCat/releases"><img src="docs/assets/badge-binary.svg" alt="Binary 9.22 MiB · Download Release" /></a>
+  <a href="https://github.com/starmoor/VooCat/releases"><img src="docs/assets/badge-binary.svg" alt="Binary ~10 MiB · Download Release" /></a>
   <img src="docs/assets/badge-mod.svg" alt="Mod Sandbox Lua 5.4" />
 </p>
 
@@ -13,16 +13,16 @@
 
 </div>
 
-桌面宠物一定要套个几百 MB 的浏览器壳、只会在角落播循环动画吗？
+桌宠不该只是屏幕角落里反复循环的贴图动画。
 
-**VooCat** 是一个用纯 Rust 与原生 Win32 打造的桌面宠物引擎，第一个形象是一只小猫。它不嵌 WebView、不监听本地端口，单文件 9.22 MiB、静止内存约 20 MiB，双击即可便携运行。
+**VooCat** 是一个用纯 Rust 与原生 Win32 打造的桌面小猫，免安装、双击即跑。每一只小猫都有自己的性格，你和它的每一次交互都会改变它的心情，进而影响它接下来的反应与行为。
 
 ## 核心体验
 
-- **真正活在桌面上的小猫**：程序化矢量渲染配弹簧骨骼混合，不靠贴图帧循环。它能把打开的应用窗口当成地形，自主上跳、跨窗、随窗移动、从窗后探头，也能被鼠标拎起放下。
-- **有感知、不打扰**：根据键鼠活跃度、前台应用和空闲状态做出自然反应。焦点进入密码框会自动双爪捂眼并暂停发言，全屏看片或打游戏时自动静默，也支持一键免打扰。所有数据只存本机。
-- **可选大模型，离网也完整**：支持 OpenAI 兼容与 Anthropic 接口，接上就能聊天、记事与调用工具；不配 API Key 时自动退回本地规则与内置台词，核心体验不受影响。
-- **多只同行与沙箱 Mod**：支持同屏养多只性格独立的猫并互相打招呼、追逐。内置隔离的 Lua 5.4 Mod 沙箱，可安全替换台词、配色、定时提醒或扩展大模型工具。
+- **真正活在桌面上的小猫**：它会把你打开的窗口当成自己的游乐场——自主跳上窗顶散步、跨窗穿梭、从窗后探头张望；拎起来、摸摸头、丢个毛线球或喂根猫条，它都会按自己的性格和当下心情给出不同回应，还能自由挑选品种与混搭小配饰。
+- **顺手的日常陪伴工具**：内置番茄钟、今日便签记事与多样化定时提醒（间隔、每日、单次），安安静静陪你工作和休息。输入密码时会自动双爪捂眼，全屏看片或打游戏时自动静默，所有数据只存本机。
+- **可选大模型，离网也完整**：支持接入 OpenAI 兼容与 Anthropic 接口，聊得来还能顺手帮你记事、调动它的情绪与动作；不配 API Key 时自动退回本地规则与内置台词，核心陪伴体验同样完整。
+- **开放的 Lua Mod，以及藏在日常里的小惊喜**：内置隔离的 Lua 5.4 Mod 沙箱，可安全扩展台词、配色、定时提醒或大模型工具；至于同屏多只猫凑在一起会发生什么，还有更多没写出来的交互小彩蛋，留给你自己去发现。
 
 ## 下载与上手
 
@@ -32,16 +32,16 @@
 
 # English
 
-Does a desktop pet have to ship a 100 MB browser runtime just to loop a few sprite frames?
+A desktop pet shouldn't just loop static sprites in the corner of your screen.
 
-**VooCat** is a lightweight desktop pet engine built with pure Rust and native Win32, starting with a cat. No WebView, no local TCP ports—just a single 9.22 MiB portable executable using ~20 MiB of RAM at idle.
+**VooCat** is a lightweight desktop cat built with pure Rust and native Win32—portable, no installer, just double-click to run. Every cat has its own personality: how you interact with it shifts its mood, which in turn shapes how it reacts and behaves.
 
 ## Highlights
 
-- **Alive on your desktop**: Procedural vector rendering with spring-blended rigging instead of static sprite loops. It treats open application windows as terrain—jumping onto title bars, hopping across windows, peeking from behind edges, and reacting when picked up.
-- **Context-aware, never intrusive**: Responds naturally to keyboard/mouse activity, foreground apps, and idle time. Automatically covers its eyes and stays quiet on password fields, goes silent during fullscreen video or games, and supports one-click Do Not Disturb. Everything stays local.
-- **Optional LLM, complete offline**: Works with OpenAI-compatible and Anthropic endpoints for chat, memory, and tool use. Without an API key, it runs seamlessly on local rules and built-in lines.
-- **Multi-pet & sandboxed Lua mods**: Run multiple independent cats on screen that greet and chase each other. Extend lines, palettes, reminders, or LLM tools safely via an isolated Lua 5.4 sandbox.
+- **Truly alive on your desktop**: It treats your open windows as a playground—hopping onto title bars, strolling across windows, and peeking out from behind edges. Pick it up, pet it, toss a yarn ball, or offer a treat, and it responds according to its personality and mood. You can also choose different breeds and mix-and-match accessories.
+- **Everyday desk companion**: Includes a Pomodoro timer, daily sticky notes, and flexible reminders (interval, daily, and one-off) to keep you company while you work and rest. It automatically covers its eyes on password fields, stays quiet during fullscreen video or games, and keeps all data strictly local.
+- **Optional LLM, complete offline**: Connect OpenAI-compatible or Anthropic endpoints to chat, remember notes, and naturally influence its mood and actions. Without an API key, it runs seamlessly on local rules and built-in lines.
+- **Sandboxed Lua mods & little surprises**: Customize lines, palettes, reminders, or LLM tools safely via an isolated Lua 5.4 sandbox. As for what happens when multiple cats share the same screen—and the many other little interactions tucked away—we'll leave those for you to discover.
 
 ## Download & Getting Started
 
