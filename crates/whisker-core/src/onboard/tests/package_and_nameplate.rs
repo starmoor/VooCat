@@ -86,7 +86,7 @@ fn package_waits_for_click_with_periodic_wiggle_and_opens_on_click() {
 }
 
 #[test]
-fn package_self_opens_after_15s_timeout_and_darts_with_gravity() {
+fn package_never_auto_opens_without_user_action_and_opens_on_note_confirm() {
     let (mut st, start_pos) = OnboardState::new(
         OnboardAct::Package,
         false,
@@ -96,24 +96,28 @@ fn package_self_opens_after_15s_timeout_and_darts_with_gravity() {
         size(),
         MonoMs(0),
     );
-    // 落地后满 14.5 秒仍处于等待状态，未提前自开。
-    let before_timeout = PKG_LAND_MS + PKG_AUTO_OPEN_MS - 500;
-    advance(&mut st, 0, before_timeout, None);
+    // 落地后即便超过 30 秒无人操作，也绝不自动拆箱，持续保持等待与未显示小猫。
+    let wait_long = PKG_LAND_MS + 30_000;
+    advance(&mut st, 0, wait_long, None);
     assert_eq!(st.act(), OnboardAct::Package);
     assert!(st.package.is_waiting_click());
     assert!(!st.visual().show_cat);
+    assert_eq!(st.visual().package.as_ref().unwrap().open, 0.0);
 
-    // 超过 15 秒兜底：猫自行顶开盒盖并按重力窜出，不卡死。
-    let mut t = before_timeout;
-    let mut saw_self_open = false;
+    // 点击便签「确认」：立刻开盖并按重力窜出切入 Flee。
+    st.handle_input(OnboardInput::ConfirmNote, None, area(), size());
+    let mut t = wait_long;
+    let mut saw_open = false;
     let mut saw_airborne = false;
     let mut max_dx = 0i32;
     let floor_y = area().bottom() - size().y;
     for _ in 0..160 {
         t += 16;
         st.tick(MonoMs(t), None, area(), size(), 1.0);
-        if st.package.is_self_opened() {
-            saw_self_open = true;
+        if let Some(pkg) = st.visual().package
+            && pkg.open > 0.5
+        {
+            saw_open = true;
         }
         if st.package.is_darting() {
             if st.cur_pos().y < floor_y - 10 {
@@ -125,12 +129,9 @@ fn package_self_opens_after_15s_timeout_and_darts_with_gravity() {
             break;
         }
     }
-    assert!(saw_self_open, "15 秒无人点击应触发猫自行掀盖");
-    assert!(saw_airborne, "自掀盖窜出应有重力腾空");
-    assert!(
-        max_dx > 200,
-        "自掀盖窜出应产生真实水平位移，max_dx={max_dx}"
-    );
+    assert!(saw_open, "点击便签确认应立即开盖");
+    assert!(saw_airborne, "开盖窜出应有重力腾空");
+    assert!(max_dx > 200, "开盖窜出应产生真实水平位移，max_dx={max_dx}");
     assert_eq!(st.cur_pos().y, floor_y);
     assert_eq!(st.act(), OnboardAct::Flee);
 }

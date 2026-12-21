@@ -29,6 +29,12 @@ impl OnboardState {
                     self.apply_note_meta(breed, age_months, &mut step);
                 }
             }
+            OnboardInput::ConfirmNote => {
+                if self.act == OnboardAct::Package && self.package.on_click() {
+                    self.idle_ms = 0;
+                    step.sound = Some((SoundCue::BoxRustle, 0.85));
+                }
+            }
             OnboardInput::JumpAct(target) => {
                 self.enter_act(target, cursor, area, size, Some(&mut step));
                 step.move_to = Some(self.cur_pos);

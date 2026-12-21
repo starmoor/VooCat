@@ -9,7 +9,9 @@ use super::super::call_layout::{
     CALL_SEG, KEY_INPUT, NAME_IME_ANCHOR, NAME_OK_BTN, NAME_SKIP_BTN, Rect2, URL_INPUT,
     call_footer, model_row,
 };
-use super::super::note_layout::{NOTE_AGE_INPUT, NOTE_BREED_BTN, NOTE_SHUFFLE_BTN};
+use super::super::note_layout::{
+    NOTE_AGE_INPUT, NOTE_BREED_BTN, NOTE_CONFIRM_BTN, NOTE_SHUFFLE_BTN,
+};
 use super::super::{ActiveKind, OnboardWindow};
 use super::FontHandles;
 
@@ -19,6 +21,7 @@ pub(in crate::onboard_input) struct ChildHandles {
     pub(in crate::onboard_input) note_breed_btn: HWND,
     pub(in crate::onboard_input) note_age_edit: HWND,
     pub(in crate::onboard_input) note_shuffle_btn: HWND,
+    pub(in crate::onboard_input) note_confirm_btn: HWND,
     pub(in crate::onboard_input) name_edit: HWND,
     pub(in crate::onboard_input) name_ok: HWND,
     pub(in crate::onboard_input) name_skip: HWND,
@@ -41,6 +44,7 @@ pub(in crate::onboard_input) fn snapshot_handles(w: &OnboardWindow) -> ChildHand
         note_breed_btn: w.note_breed_btn,
         note_age_edit: w.note_age_edit,
         note_shuffle_btn: w.note_shuffle_btn,
+        note_confirm_btn: w.note_confirm_btn,
         name_edit: w.name_edit,
         name_ok: w.name_ok,
         name_skip: w.name_skip,
@@ -78,7 +82,8 @@ pub(in crate::onboard_input) unsafe fn apply_layout(
             ActiveKind::Package => {
                 place(h.note_breed_btn, dpi, NOTE_BREED_BTN, body);
                 place(h.note_age_edit, dpi, NOTE_AGE_INPUT.edit_inner(), body);
-                place(h.note_shuffle_btn, dpi, NOTE_SHUFFLE_BTN, semi);
+                place(h.note_shuffle_btn, dpi, NOTE_SHUFFLE_BTN, body);
+                place(h.note_confirm_btn, dpi, NOTE_CONFIRM_BTN, semi);
             }
             ActiveKind::Nameplate => {
                 place(h.name_edit, dpi, NAME_IME_ANCHOR, body);

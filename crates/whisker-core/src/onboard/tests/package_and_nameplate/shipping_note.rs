@@ -102,7 +102,7 @@ fn note_manual_edit_clamps_invalid_and_out_of_range_age() {
 }
 
 #[test]
-fn note_edit_wiggles_package_without_resetting_15s_auto_open() {
+fn note_edit_wiggles_package_and_keeps_waiting_until_user_opens() {
     use crate::{onboard::package::PKG_NOTE_WIGGLE_MS, stats::Breed};
     let mut st = new_state(OnboardAct::Package, false, "");
     // 下落空中切换便签也会轻晃，但不产生悬空扬尘。
@@ -134,10 +134,7 @@ fn note_edit_wiggles_package_without_resetting_15s_auto_open() {
     st.tick(MonoMs(after_wiggle), None, area(), size(), 1.0);
     assert_eq!(st.visual().package.unwrap().tilt, 0.0);
 
-    // 接近 15 秒超时前反复切换便签，仍须按原 15 秒准时自掀盖。
-    let near = PKG_LAND_MS + PKG_AUTO_OPEN_MS - 300;
-    advance(&mut st, after_wiggle, near - after_wiggle, None);
-    assert!(st.package.is_waiting_click());
+    // 反复切换便签并等待很久后，只要人不拆箱子就一直保持等待。
     for seed in 20..25 {
         send_input(&mut st, OnboardInput::ShuffleNote { seed });
         send_input(
@@ -148,13 +145,9 @@ fn note_edit_wiggles_package_without_resetting_15s_auto_open() {
             },
         );
     }
-    advance(&mut st, near, 200, None);
-    assert!(st.package.is_waiting_click());
-    advance(&mut st, near + 200, 100, None);
-    assert!(
-        st.package.is_self_opened(),
-        "切换便签不得重置 15 秒自掀盖计时"
-    );
+    advance(&mut st, after_wiggle, 30_000, None);
+    assert!(st.package.is_waiting_click(), "人不拆箱子时应一直等待");
+    assert!(!st.visual().show_cat);
 }
 
 #[test]

@@ -70,6 +70,8 @@ pub enum OnboardUiAction {
         breed: String,
         age_tenths: u16,
     },
+    /// 在第一幕便签条点击「确认」，立即拆开包裹。
+    NoteConfirm,
     NameFocus,
     NameComposeTick,
     NameChanged(String),
@@ -102,6 +104,7 @@ impl std::fmt::Debug for OnboardUiAction {
                 .field("breed", breed)
                 .field("age_tenths", age_tenths)
                 .finish(),
+            OnboardUiAction::NoteConfirm => f.write_str("NoteConfirm"),
             OnboardUiAction::NameFocus => f.write_str("NameFocus"),
             OnboardUiAction::NameComposeTick => f.write_str("NameComposeTick"),
             OnboardUiAction::NameChanged(s) => f.debug_tuple("NameChanged").field(s).finish(),

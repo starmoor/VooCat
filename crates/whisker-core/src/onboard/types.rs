@@ -51,6 +51,8 @@ pub enum OnboardInput {
     ShuffleNote { seed: u64 },
     /// 第一幕手动指定便签上的品种与年龄（月龄经 `sanitize_age` 归一化）。
     SetNoteMeta { breed: Breed, age_months: f32 },
+    /// 第一幕便签「确认」：立即拆开已落地的包裹（等价于点击箱子）。
+    ConfirmNote,
     /// 点击或聚焦铭牌输入框，亮起铭牌。
     FocusNameplate,
     /// 第三幕中文输入法拼音组合敲键（未上屏时的敲字反馈与光标重置）。

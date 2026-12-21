@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 298 | 55384 | `lib.rs` / `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 337 | 66185 | `lib.rs` |
+| `voocat` | `crates/voocat/src/` | 298 | 55389 | `lib.rs` / `main.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 337 | 66168 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 21 | 3083 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 63 | 10344 | `lib.rs` |
-| `whisker-platform` | `crates/whisker-platform/src/` | 23 | 4918 | `lib.rs` |
-| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 134 | 23650 | `lib.rs` |
+| `whisker-platform` | `crates/whisker-platform/src/` | 23 | 4921 | `lib.rs` |
+| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 134 | 23677 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 111 | 21596 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 22 | 3731 | `main.rs` |
-| **合计** | - | **1009** | **188891** | - |
+| **合计** | - | **1009** | **188909** | - |
 
 ## 源码索引
 
-### voocat（298 个文件，55384 行）
+### voocat（298 个文件，55389 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -202,7 +202,7 @@
 | `runtime/driver/dialogs.rs` | 调试面板切换、托盘右键菜单、原生设置面板与实例重命名收口。 | 583 |
 | `runtime/driver/effects.rs` | 内核效果执行：窗口移动、渲染呈帧、语音插曲润色、开箱落盘与提示音播放。 | 208 |
 | `runtime/driver/layout.rs` | 运行时显示器热插拔重排、档案读写与提醒重载驱动方法。 | 174 |
-| `runtime/driver/onboard.rs` | 运行时首次开箱输入窗轮询、提交与状态同步方法。 | 254 |
+| `runtime/driver/onboard.rs` | 运行时首次开箱输入窗轮询、提交与状态同步方法。 | 259 |
 | `runtime/driver/onboard/models.rs` | 运行时首次开箱第四幕大模型列表异步拉取、序号去重与重置逻辑。 | 99 |
 | `runtime/driver/reminders.rs` | 运行时提醒气泡队列、确认回写、隐私/聊天让位恢复、主动关怀轮询与多实例重载广播。 | 282 |
 | `runtime/driver/settings.rs` | 运行时应用设置同步与设置/大模型配置热重载驱动方法。 | 105 |
@@ -324,7 +324,7 @@
 | `usage_summary/weekly.rs` | 陪伴周报 / 猫咪小日记脱敏汇总（ID-60）：基于近 7 天类目专注记录与真实互动里程碑生成温暖猫味周报，绝不输出任何原始窗口标题、应用名或路径。 | 437 |
 | `weather_sync.rs` | `ID-84` 实时天气同步：WMO 天气码到 `WeatherKind` 纯映射、Open-Meteo JSON 轻量解析与 30 分钟冷却静默后台拉取器。 | 503 |
 
-### whisker-core（337 个文件，66185 行）
+### whisker-core（337 个文件，66168 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -479,10 +479,10 @@
 | `onboard/flee/motion.rs` | 第二幕惊逃的运动子阶段定义、抛物线重力积分与姿态只读采样视图。 | 194 |
 | `onboard/flee/motion/step.rs` | 第二幕惊逃各运动子阶段（蓄力、奔跑、急刹、跳跃与落地缓冲）的逐帧积分推进。 | 193 |
 | `onboard/flee_tests.rs` | 开箱第二幕「惊逃乱窜」真实猫物理不变量单元测试（速度上限、蓄力/奔跑/急刹/弹跳/落地阶段与零空中阴影）。 | 255 |
-| `onboard/input.rs` | 首次开箱的外部输入分发：便签随机与编辑、铭牌刻字与确认、大模型探活呼叫结果、跳过与跳幕。 | 196 |
+| `onboard/input.rs` | 首次开箱的外部输入分发：便签随机与编辑、铭牌刻字与确认、大模型探活呼叫结果、跳过与跳幕。 | 202 |
 | `onboard/layout.rs` | 首次开箱的纸箱落点与逃跑角落定位。 | 53 |
 | `onboard/nameplate.rs` | 开箱第三幕鱼形铭牌子状态：草稿文本、聚焦状态、刻字/退格动画进度与 530ms 光标闪动相位。 | 142 |
-| `onboard/package.rs` | 第一幕快递包裹子状态：空降落地、等待点击定时轻晃（15 秒超时自掀盖）与 `FALL_G` 重力窜出。 | 250 |
+| `onboard/package.rs` | 第一幕快递包裹子状态：空降落地、等待点击定时轻晃（15 秒超时自掀盖）与 `FALL_G` 重力窜出。 | 231 |
 | `onboard/package/dart.rs` | 第一幕包裹窜出物理子模块：起跳速度解算、低平弧线积分、边界钳制与落地缓冲。 | 89 |
 | `onboard/package/visual.rs` | 第一幕快递包裹道具的逐帧渲染参数计算（下落、轻晃、弹盖与自掀盖）。 | 118 |
 | `onboard/pose.rs` | 首次开箱各幕的猫体姿态合成。 | 230 |
@@ -490,11 +490,11 @@
 | `onboard/pose/visual.rs` | 首次开箱各幕道具视觉参数合成（包裹、名牌与呼叫动画）。 | 57 |
 | `onboard/tests.rs` | 首次开箱五幕状态机的单元测试，覆盖流程流转、追逐安抚、暂停、重播与跳过。 | 231 |
 | `onboard/tests/flow_extra.rs` | 首次开箱重播模式、超时跳过、留用确认与第四幕呼叫天线姿势测试。 | 136 |
-| `onboard/tests/package_and_nameplate.rs` | 开箱包裹点击与超时自开、名牌光标闪烁与刻字擦除音效单元测试。 | 181 |
+| `onboard/tests/package_and_nameplate.rs` | 开箱包裹点击与超时自开、名牌光标闪烁与刻字擦除音效单元测试。 | 182 |
 | `onboard/tests/package_and_nameplate/nameplate.rs` | 名牌刻字擦除动画音效、直入定位与工作区左右边缘钳制回归测试。 | 200 |
-| `onboard/tests/package_and_nameplate/shipping_note.rs` | 开箱第一幕猫星寄出便签的手动编辑、随机换一张与越界夹紧单元测试。 | 197 |
+| `onboard/tests/package_and_nameplate/shipping_note.rs` | 开箱第一幕猫星寄出便签的手动编辑、随机换一张与越界夹紧单元测试。 | 190 |
 | `onboard/tick.rs` | 开箱五幕状态机的单调时钟步进与位置线性插值。 | 204 |
-| `onboard/types.rs` | 首次开箱五幕状态机的公开枚举、输入事件、视觉快照与步骤输出类型。 | 199 |
+| `onboard/types.rs` | 首次开箱五幕状态机的公开枚举、输入事件、视觉快照与步骤输出类型。 | 201 |
 | `paths.rs` | 目录约定与数据根目录解析。按 `VOOCAT_HOME`、程序旁指针文件 `data-dir.txt`、程序旁 `data/` 与旧用户目录的顺序定位。 | 184 |
 | `paths/pointer.rs` | 数据目录指针文件 `data-dir.txt` 解析、旧默认路径计算与目录可写性探测。 | 124 |
 | `paths/tests.rs` | 目录解析优先级、指针文件校验与只读回退单元测试。 | 142 |
@@ -766,7 +766,7 @@
 | `testkit.rs` | 测试公用的东西：带进程号与自增序号的临时 mods 目录、往里写 mod 与起宿主的助手、模式匹配的原味对照。 | 132 |
 | `tool.rs` | 工具：mod 登记给大模型用的能力。清单进大模型的工具表，调用回到 mod 的回调。 | 89 |
 
-### whisker-platform（23 个文件，4918 行）
+### whisker-platform（23 个文件，4921 行）
 
 > 路径前缀：`crates/whisker-platform/src/`
 
@@ -777,7 +777,7 @@
 | `framing.rs` | 控制通道成帧与超时约定：一行 JSON 请求换一行 JSON 回复，行尾是 `\n`。 | 220 |
 | `headless.rs` | Headless 平台：不碰 OS 的占位实现，给测试与非 Windows 目标用。 | 111 |
 | `info.rs` | 平台查到的事实：会话、内存、显示器、前台窗口、可见窗口快照、会话事件、感知器报告。 | 162 |
-| `onboard.rs` | 首次开箱的平台交互窗抽象：第一幕便签编辑条、第三幕取名输入框、第四幕呼叫喵星表单，不碰 OS 类型。 | 135 |
+| `onboard.rs` | 首次开箱的平台交互窗抽象：第一幕便签编辑条、第三幕取名输入框、第四幕呼叫喵星表单，不碰 OS 类型。 | 138 |
 | `pet_profile.rs` | 「我的猫咪」档案与成长卡片的跨平台视图/补丁结构、展示文案换算与测试覆写钩子。 | 452 |
 | `platform.rs` | Platform trait。内核与运行时只通过它拿事实、下命令，拿到的都是纯数据，失败走 io::Error。 | 163 |
 | `settings.rs` | 设置面板的数据契约：运行时组装当前视图交给平台层展示，用户确认后把改动交回运行时落盘。 | 300 |
@@ -796,7 +796,7 @@
 | `sticky_notes.rs` | 迷你桌面便签与今日专注待办数据模型（零外部依赖）：最多 5 条今日小目标，支持增删勾选、按日归档、JSON 编解码与测试弹窗钩子。 | 498 |
 | `surface.rs` | Surface：宠物窗口的抽象。运行时只认这个 trait，Windows 与 macOS 各自实现。 | 104 |
 
-### whisker-platform-win（134 个文件，23650 行）
+### whisker-platform-win（134 个文件，23677 行）
 
 > 路径前缀：`crates/whisker-platform-win/src/`
 
@@ -845,21 +845,21 @@
 | `locks.rs` | 命名互斥量：多个实例之间抢“唯一写者”这类角色。拿到的人独占，进程退出时系统自动释放。 | 50 |
 | `memory.rs` | 进程内存占用。给 status 与 selftest 报数，判断“内存占用低”靠它。 | 31 |
 | `monitors.rs` | 显示器：边界、工作区、哪块是主屏。坐标是物理像素，前提是进程已声明按显示器 DPI 感知。 | 58 |
-| `onboard_input.rs` | 首次开箱的原生 Win32 可聚焦输入浮窗：第一幕便签编辑条、第三幕透明无边框铭牌 IME 焦点层、第四幕 80% 磨砂真圆角现代输入浮窗。 | 185 |
+| `onboard_input.rs` | 首次开箱的原生 Win32 可聚焦输入浮窗：第一幕便签编辑条、第三幕透明无边框铭牌 IME 焦点层、第四幕 80% 磨砂真圆角现代输入浮窗。 | 186 |
 | `onboard_input/call_layout.rs` | 第三幕卡通铭牌与第四幕 80% 磨砂真圆角现代输入浮窗的布局几何与纯单测。 | 170 |
-| `onboard_input/controls.rs` | 首次开箱输入浮窗的控件构建与 DPI 重排。 | 193 |
+| `onboard_input/controls.rs` | 首次开箱输入浮窗的控件构建与 DPI 重排。 | 203 |
 | `onboard_input/controls/call.rs` | 首次开箱第四幕（呼叫）浮窗控件创建、自定义字段显隐与模型按钮状态同步。 | 169 |
-| `onboard_input/controls/layout.rs` | 首次开箱输入浮窗的子控件句柄快照与 DPI 重排布局。 | 114 |
+| `onboard_input/controls/layout.rs` | 首次开箱输入浮窗的子控件句柄快照与 DPI 重排布局。 | 119 |
 | `onboard_input/handlers.rs` | 首次开箱输入浮窗的焦点点击、DPI 切换、背板刷新与窗口过程消息分派。 | 234 |
-| `onboard_input/handlers/commands.rs` | 首次开箱输入浮窗的命令分派、焦点环更新及外链打开。 | 152 |
+| `onboard_input/handlers/commands.rs` | 首次开箱输入浮窗的命令分派、焦点环更新及外链打开。 | 159 |
 | `onboard_input/handlers/commands/call_actions.rs` | 首次开箱召唤幕的模型列表拉取、选择器弹窗与服务商切换逻辑。 | 161 |
 | `onboard_input/handlers/commands/note_actions.rs` | 首次开箱档案幕的品种选择弹窗与月龄编辑交互。 | 135 |
 | `onboard_input/handlers/name_edit.rs` | 第三幕铭牌隐形输入框子类化（隐藏原生光标与上报 IME 组合击键）及画布文字绘制辅助。 | 129 |
 | `onboard_input/handlers/paint.rs` | 首次开箱输入浮窗的磨砂面板、铭牌透明色键与文字绘制。 | 168 |
-| `onboard_input/note_layout.rs` | 第一幕「猫星寄出便签」紧凑悬浮条的布局几何与月龄解析工具。 | 119 |
-| `onboard_input/state.rs` | 首次开箱输入浮窗的线程局部状态、句柄归属判断与动作队列管理。 | 120 |
+| `onboard_input/note_layout.rs` | 第一幕「猫星寄出便签」紧凑悬浮条的布局几何与月龄解析工具。 | 121 |
+| `onboard_input/state.rs` | 首次开箱输入浮窗的线程局部状态、句柄归属判断与动作队列管理。 | 121 |
 | `onboard_input/sync.rs` | 首次开箱输入浮窗的状态同步、窗口拉起与第一幕月龄输入框防回环更新。 | 180 |
-| `onboard_input/window.rs` | 开箱输入浮窗的 GDI 资源封装、真圆角裁切、锚点定位与 Win32 窗口创建。 | 261 |
+| `onboard_input/window.rs` | 开箱输入浮窗的 GDI 资源封装、真圆角裁切、锚点定位与 Win32 窗口创建。 | 262 |
 | `pet_profile_dialog.rs` | 「我的猫咪」原生 Win32 档案与成长卡片弹窗：macOS 15 分组卡片风格，支持编辑猫名/品种/月龄、调整性格倾向、管理显式记忆、Per-Monitor DPI 与深浅主题热切。 | 588 |
 | `pet_profile_dialog/layout.rs` | 「我的猫咪」档案与成长卡片的 macOS 15 分组卡片逻辑布局、子控件创建与 DPI 重排。 | 523 |
 | `pet_profile_dialog/memory.rs` | 「我的猫咪」显式记忆卡片子模块：纯内存增删编辑器状态与 Win32 记忆卡片控件填充。 | 231 |

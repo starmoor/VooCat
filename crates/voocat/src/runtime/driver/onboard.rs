@@ -30,6 +30,11 @@ impl App {
                     let age_months = age_tenths_to_months(age_tenths);
                     self.feed_note_meta_input(OnboardInput::SetNoteMeta { breed, age_months })?;
                 }
+                OnboardUiAction::NoteConfirm => {
+                    self.feed(vec![Event::OnboardInput {
+                        input: OnboardInput::ConfirmNote,
+                    }])?;
+                }
                 OnboardUiAction::NameFocus => {
                     self.feed(vec![Event::OnboardInput {
                         input: OnboardInput::FocusNameplate,

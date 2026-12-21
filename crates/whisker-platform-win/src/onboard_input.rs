@@ -67,6 +67,7 @@ const ID_MODEL_FETCH_BTN: i32 = 3018;
 const ID_NOTE_BREED_BTN: i32 = 3020;
 const ID_NOTE_AGE_EDIT: i32 = 3021;
 const ID_NOTE_SHUFFLE_BTN: i32 = 3022;
+const ID_NOTE_CONFIRM_BTN: i32 = 3023;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ActiveKind {

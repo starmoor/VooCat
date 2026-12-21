@@ -48,6 +48,7 @@ pub(super) struct OnboardWindow {
     pub(super) note_breed_btn: HWND,
     pub(super) note_age_edit: HWND,
     pub(super) note_shuffle_btn: HWND,
+    pub(super) note_confirm_btn: HWND,
     // Act 3
     pub(super) name_edit: HWND,
     pub(super) name_ok: HWND,

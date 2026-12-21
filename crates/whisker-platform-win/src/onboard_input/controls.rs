@@ -10,7 +10,7 @@ use crate::ui::{
 };
 
 use super::call_layout::{NAME_IME_ANCHOR, NAME_OK_BTN, NAME_SKIP_BTN, Rect2};
-use super::note_layout::{NOTE_AGE_INPUT, NOTE_BREED_BTN, NOTE_SHUFFLE_BTN};
+use super::note_layout::{NOTE_AGE_INPUT, NOTE_BREED_BTN, NOTE_CONFIRM_BTN, NOTE_SHUFFLE_BTN};
 use super::*;
 
 mod call;
@@ -187,6 +187,16 @@ unsafe fn build_note_children(win: &mut OnboardWindow, hinst: HINSTANCE) {
             "换一张",
             NOTE_SHUFFLE_BTN,
             ID_NOTE_SHUFFLE_BTN,
+            ButtonKind::Secondary,
+        )
+    };
+    win.note_confirm_btn = unsafe {
+        spawn_push_btn(
+            win,
+            hinst,
+            "确认",
+            NOTE_CONFIRM_BTN,
+            ID_NOTE_CONFIRM_BTN,
             ButtonKind::Primary,
         )
     };

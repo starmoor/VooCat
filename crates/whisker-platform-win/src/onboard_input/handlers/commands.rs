@@ -126,7 +126,10 @@ pub(super) fn handle_command(hwnd: HWND, id: i32, code: u32) {
                     });
                 }
             }
-            Some(ActiveKind::Package) => handle_note_age_blur(),
+            Some(ActiveKind::Package) => {
+                handle_note_age_blur();
+                push_action(OnboardUiAction::NoteConfirm);
+            }
             None => {}
         },
         x if x == IDCANCEL.0 && code == BN_CLICKED => match kind {
@@ -135,6 +138,10 @@ pub(super) fn handle_command(hwnd: HWND, id: i32, code: u32) {
             Some(ActiveKind::Package) | None => {}
         },
         ID_NOTE_SHUFFLE_BTN if code == BN_CLICKED => push_action(OnboardUiAction::NoteShuffle),
+        ID_NOTE_CONFIRM_BTN if code == BN_CLICKED => {
+            handle_note_age_blur();
+            push_action(OnboardUiAction::NoteConfirm);
+        }
         ID_NOTE_BREED_BTN if code == BN_CLICKED => handle_pick_breed(hwnd),
         ID_NOTE_AGE_EDIT if code == EN_CHANGE => handle_note_age_change(),
         ID_NOTE_AGE_EDIT if code == EN_KILLFOCUS => handle_note_age_blur(),

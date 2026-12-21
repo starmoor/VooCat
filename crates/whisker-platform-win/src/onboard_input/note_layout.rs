@@ -6,16 +6,17 @@ use whisker_platform::onboard::age_months_to_tenths;
 use super::call_layout::Rect2;
 
 /// 第一幕 80% 磨砂真圆角紧凑便签条尺寸（逻辑像素）。
-pub(super) const NOTE_W: i32 = 328;
+pub(super) const NOTE_W: i32 = 390;
 pub(super) const NOTE_H: i32 = 72;
 
-pub(super) const NOTE_TITLE: Rect2 = Rect2::new(14, 8, 120, 16);
-pub(super) const NOTE_RANGE: Rect2 = Rect2::new(142, 8, 172, 16);
+pub(super) const NOTE_TITLE: Rect2 = Rect2::new(14, 8, 220, 16);
+pub(super) const NOTE_RANGE: Rect2 = Rect2::new(240, 8, 136, 16);
 
 pub(super) const NOTE_BREED_BTN: Rect2 = Rect2::new(14, 30, 104, 30);
-pub(super) const NOTE_AGE_INPUT: Rect2 = Rect2::new(126, 28, 78, 34);
-pub(super) const NOTE_AGE_UNIT: Rect2 = Rect2::new(210, 30, 30, 30);
-pub(super) const NOTE_SHUFFLE_BTN: Rect2 = Rect2::new(246, 30, 68, 30);
+pub(super) const NOTE_AGE_INPUT: Rect2 = Rect2::new(126, 28, 72, 34);
+pub(super) const NOTE_AGE_UNIT: Rect2 = Rect2::new(204, 30, 32, 30);
+pub(super) const NOTE_SHUFFLE_BTN: Rect2 = Rect2::new(242, 30, 68, 30);
+pub(super) const NOTE_CONFIRM_BTN: Rect2 = Rect2::new(316, 30, 60, 30);
 
 /// 解析品种标识或标签为 `BREEDS` 下标，无法识别时回落 `0`。
 pub(super) fn breed_index(breed: &str) -> usize {
@@ -87,6 +88,7 @@ mod tests {
             NOTE_AGE_INPUT,
             NOTE_AGE_UNIT,
             NOTE_SHUFFLE_BTN,
+            NOTE_CONFIRM_BTN,
         ];
         for r in items {
             assert!(r.x >= 0 && r.y >= 0);

@@ -46,7 +46,7 @@ pub(super) unsafe fn paint_window(hwnd: HWND) {
                             pending_sync = Some((
                                 HWND::default(),
                                 None,
-                                vec![w.note_breed_btn, w.note_shuffle_btn],
+                                vec![w.note_breed_btn, w.note_shuffle_btn, w.note_confirm_btn],
                             ));
                         }
                         w.last_call_frame = Some(f);
@@ -60,7 +60,7 @@ pub(super) unsafe fn paint_window(hwnd: HWND) {
                             NOTE_TITLE,
                             semi_f,
                             t.text_primary,
-                            "猫星寄出便签",
+                            "猫星寄来一只小猫",
                         );
                         draw_canvas_text(
                             hdc,
@@ -68,7 +68,7 @@ pub(super) unsafe fn paint_window(hwnd: HWND) {
                             NOTE_RANGE,
                             cap_f,
                             t.text_secondary,
-                            "月龄 2–360 · 可编辑",
+                            "月龄 2–360",
                         );
                         draw_canvas_text(hdc, dpi, NOTE_AGE_UNIT, body_f, t.text_secondary, "个月");
                     }

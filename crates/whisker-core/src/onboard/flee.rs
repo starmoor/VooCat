@@ -17,7 +17,7 @@ pub(super) const FLEE_FREEZE_MS: u64 = 500;
 /// 无人操作时自动缓过来的兜底时长（自僵住结束起算，对应规格 20–30 秒）。
 pub(super) const FLEE_AUTO_CALM_MS: u64 = 24_000;
 /// 敏捷躲避的最大次数；达到后喘气减速，靠近即可安抚。
-pub(super) const FLEE_MAX_DODGES: u8 = 4;
+pub(super) const FLEE_MAX_DODGES: u8 = 2;
 /// 自僵住结束起满此时长后同样进入喘气可捉住状态。
 const FLEE_EXHAUST_MS: u64 = 14_000;
 /// 每次躲避完成（含落地缓冲）后的最小恢复间隔，毫秒。
@@ -26,8 +26,8 @@ const DODGE_COOLDOWN_MS: u64 = 220;
 const DODGE_TRIGGER_LOGICAL: f32 = 260.0;
 /// 喘气阶段触发安抚的光标距离，逻辑像素。
 const CALM_DISTANCE_LOGICAL: f32 = 240.0;
-/// 各次躲避的克制弧高（逻辑像素，75–155 区间），由 `FALL_G` 自然决定滞空与落点。
-const DODGE_ARCS: [f32; 4] = [148.0, 112.0, 134.0, 82.0];
+/// 各次躲避的克制弧高（逻辑像素），由 `FALL_G` 自然决定滞空与落点。
+const DODGE_ARCS: [f32; 2] = [132.0, 92.0];
 
 /// 推进第二幕惊逃所需的环境上下文。
 #[derive(Clone, Copy)]

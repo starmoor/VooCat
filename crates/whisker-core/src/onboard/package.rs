@@ -17,10 +17,8 @@ pub(super) const PKG_LAND_MS: u64 = 850;
 /// 落地等待点击时的周期轻晃间隔（1.8 秒）与单次双晃时长（0.52 秒）。
 pub(super) const PKG_SHAKE_PERIOD_MS: u64 = 1_800;
 const PKG_SHAKE_BURST_MS: u64 = 520;
-/// 切换便签时的单次轻晃反馈时长，毫秒（不重置 15 秒自掀盖计时）。
+/// 切换便签时的单次轻晃反馈时长，毫秒。
 pub(super) const PKG_NOTE_WIGGLE_MS: u64 = 280;
-/// 落地后无人点击满 15 秒，猫从盒内顶开盖子自行窜出。
-pub(super) const PKG_AUTO_OPEN_MS: u64 = 15_000;
 /// 点击弹盖与猫自行顶盖的开盖时长，毫秒。
 const PKG_CLICK_OPEN_MS: u64 = 380;
 const PKG_SELF_OPEN_MS: u64 = 560;
@@ -124,17 +122,6 @@ impl PackageState {
     }
 
     #[cfg(test)]
-    pub fn is_self_opened(&self) -> bool {
-        matches!(
-            self.phase,
-            PackagePhase::Opening {
-                self_opened: true,
-                ..
-            }
-        )
-    }
-
-    #[cfg(test)]
     pub fn is_darting(&self) -> bool {
         matches!(self.phase, PackagePhase::Darting(_))
     }
@@ -177,14 +164,8 @@ impl PackageState {
                 let prev = *wait_ms;
                 let prev_bucket = prev / PKG_SHAKE_PERIOD_MS;
                 *wait_ms = wait_ms.saturating_add(dt);
-                if *wait_ms >= PKG_AUTO_OPEN_MS {
-                    self.phase = PackagePhase::Opening {
-                        elapsed_ms: 0,
-                        self_opened: true,
-                    };
-                    self.note_wiggle_ms = None;
-                    out.sound = Some((SoundCue::BoxRustle, 0.85));
-                } else if prev == 0 || (*wait_ms / PKG_SHAKE_PERIOD_MS) > prev_bucket {
+                // 人不拆箱子就一直等待（周期轻晃提示），不再超时自动拆箱。
+                if prev == 0 || (*wait_ms / PKG_SHAKE_PERIOD_MS) > prev_bucket {
                     out.sound = Some((SoundCue::BoxRustle, 0.62));
                 }
             }

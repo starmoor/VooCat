@@ -4,7 +4,7 @@
 use super::*;
 use crate::onboard::{
     flee::FLEE_MAX_DODGES,
-    package::{PKG_AUTO_OPEN_MS, PKG_LAND_MS, PKG_SHAKE_PERIOD_MS},
+    package::{PKG_LAND_MS, PKG_SHAKE_PERIOD_MS},
 };
 
 fn area() -> Rect {

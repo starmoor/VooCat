@@ -170,7 +170,7 @@ pub(super) fn create_window(kind: ActiveKind, anchor: Point) -> Option<OnboardWi
     let (ow, oh) = outer_size_for_client(cw, ch, WIN_STYLE, ex_style, dpi);
     let (x, y) = place_near_anchor(kind, anchor, ow, oh, dpi);
     let title = match kind {
-        ActiveKind::Package => "猫星寄出便签",
+        ActiveKind::Package => "猫星寄来一只小猫",
         ActiveKind::Nameplate => "给小猫刻铭牌",
         ActiveKind::Call => "呼叫喵星",
     };
@@ -240,6 +240,7 @@ pub(super) fn create_window(kind: ActiveKind, anchor: Point) -> Option<OnboardWi
             note_breed_btn: HWND::default(),
             note_age_edit: HWND::default(),
             note_shuffle_btn: HWND::default(),
+            note_confirm_btn: HWND::default(),
             name_edit: HWND::default(),
             name_ok: HWND::default(),
             name_skip: HWND::default(),
