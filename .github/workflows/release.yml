@@ -67,7 +67,7 @@ jobs:
             exit 1
           fi
 
-      - name: Package portable zip & checksums
+      - name: Package portable zip
         env:
           TAG: ${{ env.RELEASE_TAG }}
         run: |
@@ -80,46 +80,21 @@ jobs:
           cp LICENSE "${STAGE}/${NAME}/LICENSE"
           (cd "${STAGE}" && zip -q -r "${GITHUB_WORKSPACE}/dist/${NAME}.zip" "${NAME}")
           rm -rf "${STAGE}"
-          (cd dist && sha256sum "${NAME}.zip" voocat.exe > "${NAME}.sha256")
           echo "PKG_NAME=${NAME}" >> "${GITHUB_ENV}"
-          ls -lh dist/
-          cat "dist/${NAME}.sha256"
+          ls -lh "dist/${NAME}.zip"
+          (cd dist && sha256sum "${NAME}.zip")
 
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ env.RELEASE_TAG }}
         run: |
-          NOTES="$(cat <<'EOF'
-          ## 下载与使用（Windows 10/11 x64）
-
-          - 直接下载下方 **`voocat.exe`**（或下载 `voocat-*-windows-x86_64.zip` 解压，内含 `voocat.exe`、`README.md`、`LICENSE`）后**双击即可运行**，免安装、无黑窗、数据默认保存在本机。
-          - 首次双击若弹出 Windows SmartScreen 提示（当前版本尚未购买代码签名证书），点击 **「更多信息」→「仍要运行」** 即可。
-          - 不配置 API Key 也可完整离线使用；如需聊天与工具调用，可在首次开箱或右键 **设置** 中填写大模型配置。
-
-          ## Download & Quick Start (Windows 10/11 x64)
-
-          - Download **`voocat.exe`** directly (or extract `voocat-*-windows-x86_64.zip`, which bundles `voocat.exe`, `README.md`, and `LICENSE`) and **double-click to run**. Portable single binary, no installer, no console window, all data stays local.
-          - Because this build is currently unsigned, Windows SmartScreen may warn on first launch—click **More info → Run anyway**.
-          - Works fully offline without an API key; configure an LLM provider anytime during onboarding or in right-click **Settings**.
-          EOF
-          )"
           if gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" \
-              "dist/voocat.exe" \
-              "dist/${PKG_NAME}.zip" \
-              "dist/${PKG_NAME}.sha256" \
-              --clobber
-            gh release edit "${TAG}" --title "VooCat ${TAG}" --notes "${NOTES}"
+            gh release upload "${TAG}" "dist/${PKG_NAME}.zip" --clobber
           else
             FLAGS=(--verify-tag --generate-notes --title "VooCat ${TAG}")
             if [[ "${TAG}" == *-* ]]; then
               FLAGS+=(--prerelease)
             fi
-            gh release create "${TAG}" \
-              "dist/voocat.exe" \
-              "dist/${PKG_NAME}.zip" \
-              "dist/${PKG_NAME}.sha256" \
-              "${FLAGS[@]}" \
-              --notes "${NOTES}"
+            gh release create "${TAG}" "dist/${PKG_NAME}.zip" "${FLAGS[@]}"
           fi
