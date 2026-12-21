@@ -20,13 +20,13 @@
 ## 核心体验
 
 - **真正活在桌面上的小猫**：告别僵硬的固定帧贴图，基于实时矢量骨架绘制。它会把你打开的窗口当成自己的游乐场，也会按自己的性格和当下心情给出不同回应，还能自由挑选品种与搭配小配饰。
-- **顺手的日常陪伴工具**：内置番茄钟、今日便签记事与多样化定时提醒（间隔、每日、单次），安安静静陪你工作和休息，所有数据只存本机。
+- **顺手的日常陪伴工具**：内置番茄钟、今日便签记事与多样化定时提醒，安安静静陪你工作和休息，所有数据只存本机。
 - **可选大模型，离网也完整**：支持接入 OpenAI 兼容与 Anthropic 接口，聊得来还能顺手帮你记事、调动它的情绪与动作；不配 API Key 时自动退回本地规则与内置台词，核心陪伴体验同样完整。
 - **开放的 Lua Mod，以及藏在日常里的小惊喜**：内置隔离的 Lua 5.4 Mod 沙箱，可安全扩展台词、配色、定时提醒或大模型工具；至于同屏多只猫凑在一起会发生什么，还有更多没写出来的交互小彩蛋，留给你自己去发现。
 
 ## 下载与上手
 
-前往 [GitHub Releases](https://github.com/starmoor/VooCat/releases) 直接下载 **`voocat.exe`**（或下载便携压缩包 `voocat-*-windows-x86_64.zip` 解压），**双击即可运行**并开始首次开箱体验，免安装、无黑窗；未签名测试版若弹出 Windows SmartScreen 提示，点 **「更多信息」→「仍要运行」** 即可。左键拖起小猫、双击快捷聊天、右键打开菜单与设置。常用命令行与源码构建方式见文末 [命令与构建](#命令与构建--commands--build)，更多设计细节见 [文档导航](#文档--documentation)。
+前往 [GitHub Releases](https://github.com/starmoor/VooCat/releases) 下载便携压缩包 `voocat-*-windows-x86_64.zip`，解压后**双击 `voocat.exe` 即可运行**并开始首次开箱体验，免安装、无黑窗；未签名测试版若弹出 Windows SmartScreen 提示，点 **「更多信息」→「仍要运行」** 即可。左键拖起小猫、双击快捷聊天、右键打开菜单与设置。常用命令行与源码构建方式见文末 [命令与构建](#命令与构建--commands--build)，更多设计细节见 [文档导航](#文档--documentation)。
 
 ---
 
@@ -39,13 +39,13 @@ A desktop pet shouldn't just loop static sprites in the corner of your screen.
 ## Highlights
 
 - **Truly alive on your desktop**: Free from stiff, looping sprite sheets—drawn with a real-time vector rig. It treats your open windows as its own playground, reacting differently based on its personality and mood. You can also choose different breeds and accessories.
-- **Everyday desk companion**: Includes a Pomodoro timer, daily sticky notes, and flexible reminders (interval, daily, and one-off) to keep you company while you work and rest, with all data kept strictly local.
+- **Everyday desk companion**: Includes a Pomodoro timer, daily sticky notes, and flexible reminders to keep you company while you work and rest, with all data kept strictly local.
 - **Optional LLM, complete offline**: Connect OpenAI-compatible or Anthropic endpoints to chat, remember notes, and naturally influence its mood and actions. Without an API key, it runs seamlessly on local rules and built-in lines.
 - **Sandboxed Lua mods & little surprises**: Customize lines, palettes, reminders, or LLM tools safely via an isolated Lua 5.4 sandbox. As for what happens when multiple cats share the same screen—and the many other little interactions tucked away—we'll leave those for you to discover.
 
 ## Download & Getting Started
 
-Download **`voocat.exe`** directly (or extract the portable `voocat-*-windows-x86_64.zip`) from [GitHub Releases](https://github.com/starmoor/VooCat/releases) and **double-click to run**—no installer, no console window. Because beta builds are unsigned, Windows SmartScreen may warn on first launch; click **More info → Run anyway**. Drag the cat with left-click, double-click for quick chat, and right-click for menus and settings. See [Commands & Build](#命令与构建--commands--build) and [Documentation](#文档--documentation) below.
+Download the portable `voocat-*-windows-x86_64.zip` from [GitHub Releases](https://github.com/starmoor/VooCat/releases), extract it, and **double-click `voocat.exe` to run**—no installer, no console window. Because beta builds are unsigned, Windows SmartScreen may warn on first launch; click **More info → Run anyway**. Drag the cat with left-click, double-click for quick chat, and right-click for menus and settings. See [Commands & Build](#命令与构建--commands--build) and [Documentation](#文档--documentation) below.
 
 ---
 
