@@ -39,12 +39,12 @@ pub const TELEPORT_GUARD_PX: f32 = 400.0;
 pub const SNAP_ABOVE_PX: f32 = 4.0;
 pub const SNAP_BELOW_PX: f32 = 2.0;
 
-/// 1-hop 跳跃可达包络（逻辑像素）。
-pub const JUMP_UP_MAX_Y: f32 = 280.0;
+/// 1-hop 跳跃可达包络（逻辑像素；默认可从地面一跳够到约 3/4 屏高窗口并安全跳回地面）。
+pub const JUMP_UP_MAX_Y: f32 = 800.0;
 pub const JUMP_UP_MAX_DX: f32 = 260.0;
 pub const HOP_MIN_DX: f32 = 32.0;
 pub const HOP_MAX_DX: f32 = 320.0;
-pub const JUMP_DOWN_MAX_Y: f32 = 520.0;
+pub const JUMP_DOWN_MAX_Y: f32 = 1000.0;
 pub const JUMP_DOWN_MAX_DX: f32 = 320.0;
 /// 自主跳跃落点随机偏移半径（逻辑像素）。
 pub const JUMP_LAND_JITTER: f32 = 40.0;

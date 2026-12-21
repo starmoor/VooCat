@@ -44,9 +44,9 @@ fn floor_walk_jumps_over_reachable_window_and_stops_at_tall_window() {
     }
     assert!(landed_on_win, "靠近可跳稳定窗时应从窗外跳上窗顶");
 
-    // 不可跳高窗（顶边 y=300，高差 698 > 280）：应停在边缘并抬头看窗顶。
+    // 不可跳高窗（顶边 y=120 低于站立顶空 246）：应停在边缘并抬头看窗顶。
     let mut w2 = world_on_floor(260); // foot_x = 356
-    let tall_win = Rect::new(500, 300, 300, 720); // pad_l = 466
+    let tall_win = Rect::new(500, 120, 300, 900); // pad_l = 466
     set_windows_and_tick(&mut w2, vec![make_win(21, 201, tall_win)], 100);
     let mut ov = w2.debug_overrides();
     ov.window_pass_mode = WindowPassMode::Block;

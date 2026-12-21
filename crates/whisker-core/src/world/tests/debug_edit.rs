@@ -148,10 +148,14 @@ fn overrides_revert_and_are_excluded_from_snapshot() {
 
 #[test]
 fn jump_envelope_toggle_and_override_unlock_tall_window() {
-    let mut w = world_on_floor(300);
+    let tall_work = Rect::new(0, 0, 1920, 1600);
+    let fy = floor_y(&tall_work, &Rect::new(300, 0, WIN_SIZE.x, WIN_SIZE.y));
+    let mut w = World::new(Point::new(300, fy), WIN_SIZE, tall_work, 7);
+    w.handle(Event::Tick { now: MonoMs(100) });
     let wf_y = w.terrain().work_floor().y;
-    let tall_y = wf_y - 400;
-    let win = make_win(11, Rect::new(520, tall_y, 320, 420));
+    // 默认可从地面一跳上 3/4 屏高（例如 1080p 下约 736px），超过 800px（如 900px）才超包络。
+    let tall_y = wf_y - 900;
+    let win = make_win(11, Rect::new(520, tall_y, 320, 920));
     w.handle(Event::Windows(vec![win]));
     assert_eq!(w.effective_jump_envelope(), JumpEnvelope::DEV_FIXED);
     assert_eq!(
@@ -159,7 +163,7 @@ fn jump_envelope_toggle_and_override_unlock_tall_window() {
         crate::behavior::JumpRejectReason::EnvelopeOut
     );
     let summary = w.terrain_debug_summary(MonoMs(200));
-    assert_eq!(summary.nearest_unreachable, Some((11, tall_y, 400)));
+    assert_eq!(summary.nearest_unreachable, Some((11, tall_y, 900)));
 
     // 切换为按体重/肌肉计算。
     let mut ov = w.debug_overrides();
@@ -177,8 +181,8 @@ fn jump_envelope_toggle_and_override_unlock_tall_window() {
     assert_eq!(w.base_jump_envelope(), JumpEnvelope::from_body(2.5, 90.0));
     assert!(w.effective_jump_envelope().up_max_y > JumpEnvelope::DEV_FIXED.up_max_y);
 
-    // 单项覆写 up_max_y=450 使 400px 窗口可达，撤销后恢复不可达。
-    ov.up_max_y = Some(450.0);
+    // 单项覆写 up_max_y=950 使 900px 窗口可达，撤销后恢复不可达。
+    ov.up_max_y = Some(950.0);
     w.apply_debug_patch(DebugPatch {
         needs: w.needs(),
         personality: w.personality(),
@@ -194,7 +198,7 @@ fn jump_envelope_toggle_and_override_unlock_tall_window() {
         needs: w.needs(),
         personality: w.personality(),
         age_months: f32::NAN,
-        pos: Some(Point::new(300, floor_y(&WORK, &w.rect()))),
+        pos: Some(Point::new(300, floor_y(&tall_work, &w.rect()))),
         overrides: ov,
     });
     assert_eq!(
@@ -205,16 +209,19 @@ fn jump_envelope_toggle_and_override_unlock_tall_window() {
 
 #[test]
 fn highest_jump_miss_reasons_cover_all_four_cases() {
-    let mut w = world_on_floor(300);
+    let tall_work = Rect::new(0, 0, 1920, 1600);
+    let fy = floor_y(&tall_work, &Rect::new(300, 0, WIN_SIZE.x, WIN_SIZE.y));
+    let mut w = World::new(Point::new(300, fy), WIN_SIZE, tall_work, 7);
+    w.handle(Event::Tick { now: MonoMs(100) });
     let wf_y = w.terrain().work_floor().y;
     let err = w.request_jump_highest(MonoMs(150)).unwrap_err();
     assert_eq!(err, crate::behavior::JumpRejectReason::NoWindow);
     assert_eq!(err.to_string(), "当前没有可跳的窗口");
 
-    let high_y = wf_y - 450;
+    let high_y = wf_y - 1050;
     let low_y = wf_y - 120;
     w.handle(Event::Windows(vec![
-        make_win(2, Rect::new(560, high_y, 320, 480)),
+        make_win(2, Rect::new(560, high_y, 320, 1080)),
         make_win(1, Rect::new(100, low_y, 360, 150)),
     ]));
     // 直接放到低窗顶上。

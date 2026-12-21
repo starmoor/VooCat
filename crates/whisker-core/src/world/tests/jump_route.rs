@@ -133,11 +133,33 @@ fn jump_envelope_dev_fixed_and_body_modulation() {
 
 #[test]
 fn two_hop_up_highest_down_and_sleep_return() {
-    // 1. 地面两跳上高窗（998 -> 800 -> 560，单跳差 438 > 280）。
-    let mut w = world_on_floor(120); // foot_x = 216
+    // 0. 常规 1080p 屏上 3/4 屏高窗口（y=280，高差 718 <= 800）可从地面一跳直达并一跳回地。
+    let mut w_one = world_on_floor(300);
+    w_one.handle(Event::Windows(vec![make_win(
+        9,
+        90,
+        Rect::new(420, 280, 360, 740),
+    )]));
+    w_one.handle(Event::Tick { now: MonoMs(116) });
+    let direct = w_one
+        .request_jump_route(Some(9), MonoMs(116))
+        .expect("3/4 屏高窗口应可一跳直达");
+    assert_eq!(direct.len(), 1);
+
+    // 使用高屏工作区（1920×1800，wf_y = 1758）验证跨单跳包络的两跳上高窗与两跳回地。
+    let tall_work = Rect::new(0, 0, 1920, 1800);
+    let tall_world = |x: i32| {
+        let fy = floor_y(&tall_work, &Rect::new(x, 0, WIN_SIZE.x, WIN_SIZE.y));
+        let mut world = World::new(Point::new(x, fy), WIN_SIZE, tall_work, 7);
+        world.handle(Event::Tick { now: MonoMs(100) });
+        world
+    };
+
+    // 1. 地面两跳上高窗（1758 -> 1150 -> 550，单跳差 1208 > 800）。
+    let mut w = tall_world(120); // foot_x = 216
     let mut t = 100;
-    let step = Rect::new(300, 800, 260, 220);
-    let top = Rect::new(600, 560, 300, 460);
+    let step = Rect::new(300, 1150, 260, 620);
+    let top = Rect::new(600, 550, 300, 1220);
     w.handle(Event::Windows(vec![
         make_win(2, 20, top),
         make_win(1, 10, step),
@@ -165,7 +187,7 @@ fn two_hop_up_highest_down_and_sleep_return() {
     );
 
     // 2. request_jump_highest 从地面自动选最高窗（2 跳）。
-    let mut wh = world_on_floor(120);
+    let mut wh = tall_world(120);
     wh.handle(Event::Windows(vec![
         make_win(2, 20, top),
         make_win(1, 10, step),
@@ -175,16 +197,16 @@ fn two_hop_up_highest_down_and_sleep_return() {
     assert_eq!(hi.len(), 2);
     assert_eq!(hi.last().target.window_id(), Some(2));
 
-    // 3. 超高窗两跳下回地面（420 -> 680 -> 998，单跳差 578 > 520）。
-    let mut wd = world_on_floor(100);
+    // 3. 超高窗两跳下回地面（450 -> 1050 -> 1758，单跳差 1308 > 1000）。
+    let mut wd = tall_world(100);
     let mut td = 100;
-    let mid = Rect::new(260, 680, 300, 340); // pad_l = 226
-    let high = Rect::new(600, 420, 300, 600);
+    let mid = Rect::new(260, 1050, 300, 720); // pad_l = 226
+    let high = Rect::new(600, 450, 300, 1320);
     wd.handle(Event::Windows(vec![
         make_win(2, 20, high),
         make_win(1, 10, mid),
     ]));
-    place_cat_on_rect(&mut wd, 750, 420, &mut td);
+    place_cat_on_rect(&mut wd, 750, 450, &mut td);
     let down = wd
         .request_jump_route(Some(0), MonoMs(td))
         .expect("应规划两跳回地面");
@@ -202,15 +224,18 @@ fn two_hop_up_highest_down_and_sleep_return() {
     assert!(win_to_foot(wd.pos, &wd.rect(), 1.0).x <= 226);
 
     // 4. 超高窗犯困回窝：通过稳定中转窗两跳下地并入睡。
-    let mut ws = world_on_floor(100);
+    let mut ws = tall_world(100);
     let mut ts = 100;
-    ws.behavior.nest = Point::new(40, floor_y(&WORK, &Rect::new(0, 0, WIN_SIZE.x, WIN_SIZE.y)));
+    ws.behavior.nest = Point::new(
+        40,
+        floor_y(&tall_work, &Rect::new(0, 0, WIN_SIZE.x, WIN_SIZE.y)),
+    );
     ws.handle(Event::Tick { now: MonoMs(ts) });
     ws.handle(Event::Windows(vec![
         make_win(2, 20, high),
         make_win(1, 10, mid),
     ]));
-    place_cat_on_rect(&mut ws, 750, 420, &mut ts);
+    place_cat_on_rect(&mut ws, 750, 450, &mut ts);
     ts += SURFACE_STABLE_MS + 200;
     ws.handle(Event::Tick { now: MonoMs(ts) });
     ws.stats.apply_deltas(&[Delta {

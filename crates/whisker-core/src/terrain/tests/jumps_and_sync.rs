@@ -11,10 +11,17 @@ fn classify_and_reachable_jumps_cover_overlap_hop_and_prefer_x() {
         Some(JumpKind::JumpUp)
     );
     assert_eq!(
-        classify_jump(260.0, 280.0, false, false),
+        classify_jump(260.0, f64::from(JUMP_UP_MAX_Y), false, false),
         Some(JumpKind::JumpUp)
     );
-    assert_eq!(classify_jump(260.1, 280.0, false, false), None);
+    assert_eq!(
+        classify_jump(260.1, f64::from(JUMP_UP_MAX_Y), false, false),
+        None
+    );
+    assert_eq!(
+        classify_jump(0.0, f64::from(JUMP_UP_MAX_Y) + 0.1, false, false),
+        None
+    );
     assert_eq!(
         classify_jump(32.0, 24.0, false, false),
         Some(JumpKind::HopAcross)
@@ -26,10 +33,13 @@ fn classify_and_reachable_jumps_cover_overlap_hop_and_prefer_x() {
         Some(JumpKind::HopAcross)
     );
     assert_eq!(
-        classify_jump(320.0, -520.0, false, false),
+        classify_jump(320.0, -f64::from(JUMP_DOWN_MAX_Y), false, false),
         Some(JumpKind::JumpDown)
     );
-    assert_eq!(classify_jump(0.0, -520.1, false, false), None);
+    assert_eq!(
+        classify_jump(0.0, -f64::from(JUMP_DOWN_MAX_Y) - 0.1, false, false),
+        None
+    );
     assert_eq!(classify_jump(-1.0, 50.0, false, false), None);
     assert_eq!(classify_jump(f64::NAN, 50.0, false, false), None);
     assert_eq!(classify_jump(50.0, f64::INFINITY, false, false), None);

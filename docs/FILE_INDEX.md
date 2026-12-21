@@ -8,14 +8,14 @@
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
 | `voocat` | `crates/voocat/src/` | 298 | 55402 | `lib.rs` / `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 337 | 66168 | `lib.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 337 | 66210 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 21 | 3083 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 63 | 10344 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 23 | 4921 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 134 | 24238 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 111 | 21660 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 22 | 3731 | `main.rs` |
-| **合计** | - | **1009** | **189547** | - |
+| **合计** | - | **1009** | **189589** | - |
 
 ## 源码索引
 
@@ -324,7 +324,7 @@
 | `usage_summary/weekly.rs` | 陪伴周报 / 猫咪小日记脱敏汇总（ID-60）：基于近 7 天类目专注记录与真实互动里程碑生成温暖猫味周报，绝不输出任何原始窗口标题、应用名或路径。 | 437 |
 | `weather_sync.rs` | `ID-84` 实时天气同步：WMO 天气码到 `WeatherKind` 纯映射、Open-Meteo JSON 轻量解析与 30 分钟冷却静默后台拉取器。 | 503 |
 
-### whisker-core（337 个文件，66168 行）
+### whisker-core（337 个文件，66210 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -547,7 +547,7 @@
 | `terrain/path.rs` | 多跳平台路由：基于固定容量 Dijkstra 在当前地形图上规划最多 `MAX_JUMP_HOPS` 跳的连续跳跃路径。 | 274 |
 | `terrain/query.rs` | 地形查询：稳定门控判定、下落起落瞬时吸附、连续单向防隧穿扫描与跳跃包络可达候选规划。 | 355 |
 | `terrain/tests.rs` | 地形管线单元测试：无悬空无裁顶（INV-T1）、遮挡减法（INV-T3）、稳定门控（INV-T9）、有界上限（INV-T10）、跳跃规划与快通道同步。 | 200 |
-| `terrain/tests/jumps_and_sync.rs` | 跳跃可达性分类、快通道同步与落地扫掠边界单元测试。 | 234 |
+| `terrain/tests/jumps_and_sync.rs` | 跳跃可达性分类、快通道同步与落地扫掠边界单元测试。 | 244 |
 | `terrain/tests/jumps_and_sync/backdrop.rs` | 区域覆盖容差极值与全屏/最大化背景墙截断地形和遮挡窗口单元测试。 | 63 |
 | `terrain/tests/stability_and_caps.rs` | 稳定门控（INV-T9）与平台/分段上限（INV-T10）回归测试。 | 113 |
 | `terrain/tracked.rs` | 窗口地形快通道跟踪更新：复用最近一次慢通道遮挡栈对单个已跟踪窗口进行重裁与原位平台更新。 | 109 |
@@ -606,7 +606,7 @@
 | `world/tests/circadian.rs` | ID-03 昼夜节律与作息偏好回归测试。 | 250 |
 | `world/tests/circadian/adenosine.rs` | 腺苷睡眠压力累积、离线追赶切片、哈欠/预算调制与退出主题选择的回归测试。 | 230 |
 | `world/tests/cross_feature_audit.rs` | ID-62 跨特性互斥矩阵、隐私/安全门控一致性、里程碑单调性与确定性复合 Fuzz 回归测试。 | 596 |
-| `world/tests/debug_edit.rs` | 内核调试覆写、跳跃包络/权重接口、门控诊断、最高窗失败原因与动作直触的单元测试。 | 264 |
+| `world/tests/debug_edit.rs` | 内核调试覆写、跳跃包络/权重接口、门控诊断、最高窗失败原因与动作直触的单元测试。 | 271 |
 | `world/tests/debug_edit/actions.rs` | 调试权重覆写、直触行为、鼠标释放/捂眼同步与边缘走动/探头打断测试。 | 229 |
 | `world/tests/emergence.rs` | 「性格 × 心情」智能涌现导演单元测试（R108）：长冷却防刷屏、性格/心情/时段/敲键偏好差异、全静默门控与原地演出锁协调。 | 285 |
 | `world/tests/engagement.rs` | 「心情 × 性格」概率互动大脑、自然鼠标逗猫响应分布、静默门控与窗口内有界毛线球物理单元测试（ID-85）。 | 309 |
@@ -615,7 +615,7 @@
 | `world/tests/fuzz.rs` | 确定性种子化状态机不变量 Fuzz 测试：随机交错窗口、布局、DPI、隐私、菜单、倒退时钟与拖拽事件。 | 245 |
 | `world/tests/fuzz/checks.rs` | 种子化 Fuzz 测试的随机源、窗口生成与姿态/落地不变量断言辅助。 | 129 |
 | `world/tests/gaze.rs` | World 里的分段注视与输密码捂眼测试：节奏、外部目标接口、转身解耦、捂眼停手偷瞄与不叫醒睡猫。 | 189 |
-| `world/tests/jump_route.rs` | 跳下边缘避窗、体格跳跃包络与连续多跳路由回归测试。 | 230 |
+| `world/tests/jump_route.rs` | 跳下边缘避窗、体格跳跃包络与连续多跳路由回归测试。 | 255 |
 | `world/tests/jump_route/routing_and_jitter.rs` | 跳跃路由的垫脚窗绕障、拖拽微抖阻尼、空路线拒收与方向选窗回归测试。 | 174 |
 | `world/tests/laser.rs` | 激光红点逗猫状态机、真实水平位移扑击、边界钳制、命中/扑空、体力收尾与安全退出门控单元测试。 | 381 |
 | `world/tests/milestone_easter_egg.rs` | 「专注里程碑解锁猫咪专属小口头禅与彩蛋动作」五档自动跃迁、防重复刷屏、手动预览与五类静默门控单元测试（ID-78）。 | 286 |
