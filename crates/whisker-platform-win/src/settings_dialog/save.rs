@@ -2,18 +2,20 @@
 
 use whisker_core::{behavior::WanderFrequency, event::WeatherKind};
 use whisker_platform::settings::{SettingsPatch, WeatherModeSetting};
+use whisker_render::{AccessoryKind, AccessorySet};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{GetDlgItem, SendMessageW};
 
 use crate::ui::segmented;
 
-use super::controls::{ACCESSORIES, AMBIENT_SOUNDS, BUBBLE_SKINS, WEATHER_KINDS};
+use super::controls::{AMBIENT_SOUNDS, BUBBLE_SKINS, WEATHER_KINDS};
 use super::{
-    CB_GETCURSEL_MSG, ID_ACCESSORY, ID_AMBIENT_FOLLOW_POMO, ID_AMBIENT_SOUND, ID_AMBIENT_VOL,
-    ID_AUTOSTART, ID_BUBBLE_SKIN, ID_DND, ID_LLM_BASE_URL, ID_LLM_ENABLED, ID_LLM_KEY,
-    ID_LLM_MODEL, ID_LLM_PROVIDER, ID_MOONLIGHT_TINT, ID_MUTED, ID_POMO_BREAK, ID_POMO_FOCUS,
-    ID_SHADOW_STYLE, ID_SHOW_DEBUG_MENU, ID_VOLUME, ID_WANDER, ID_WEATHER_CITY, ID_WEATHER_MANUAL,
-    ID_WEATHER_MODE, ReminderSlot, is_checked, read_text, with_active,
+    CB_GETCURSEL_MSG, ID_ACC_GLASSES, ID_ACC_STAR_CLIP, ID_ACC_STRAW_HAT, ID_ACCESSORY,
+    ID_AMBIENT_FOLLOW_POMO, ID_AMBIENT_SOUND, ID_AMBIENT_VOL, ID_AUTOSTART, ID_BUBBLE_SKIN, ID_DND,
+    ID_LLM_BASE_URL, ID_LLM_ENABLED, ID_LLM_KEY, ID_LLM_MODEL, ID_LLM_PROVIDER, ID_MOONLIGHT_TINT,
+    ID_MUTED, ID_POMO_BREAK, ID_POMO_FOCUS, ID_SHADOW_STYLE, ID_SHOW_DEBUG_MENU, ID_VOLUME,
+    ID_WANDER, ID_WEATHER_CITY, ID_WEATHER_MANUAL, ID_WEATHER_MODE, ReminderSlot, is_checked,
+    read_text, with_active,
 };
 
 unsafe fn combo_sel(hwnd: HWND, id: i32) -> usize {
@@ -81,12 +83,24 @@ pub(super) unsafe fn handle_save(hwnd: HWND) {
         .unwrap_or("default")
         .to_string();
     let moonlight_tint = unsafe { is_checked(hwnd, ID_MOONLIGHT_TINT) };
-    let acc_idx = unsafe { combo_sel(hwnd, ID_ACCESSORY) };
-    let accessory = ACCESSORIES
-        .get(acc_idx)
-        .copied()
-        .unwrap_or("none")
-        .to_string();
+    let neck_idx = unsafe { GetDlgItem(Some(hwnd), ID_ACCESSORY) }
+        .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
+        .unwrap_or(0);
+    let mut acc_set = match neck_idx {
+        1 => AccessorySet::from_single(AccessoryKind::Bowtie),
+        2 => AccessorySet::from_single(AccessoryKind::Scarf),
+        _ => AccessorySet::EMPTY,
+    };
+    if unsafe { is_checked(hwnd, ID_ACC_STRAW_HAT) } {
+        acc_set = acc_set.equip(AccessoryKind::StrawHat);
+    }
+    if unsafe { is_checked(hwnd, ID_ACC_STAR_CLIP) } {
+        acc_set = acc_set.equip(AccessoryKind::StarClip);
+    }
+    if unsafe { is_checked(hwnd, ID_ACC_GLASSES) } {
+        acc_set = acc_set.equip(AccessoryKind::Glasses);
+    }
+    let accessory = acc_set.to_csv();
     let weather_mode_idx = unsafe { GetDlgItem(Some(hwnd), ID_WEATHER_MODE) }
         .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
         .unwrap_or(0);

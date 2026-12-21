@@ -259,7 +259,10 @@ fn settings_dialog_round_trips_r112_appearance_weather_ambient_and_debug_menu() 
     app.step(&rx, &mut tick).unwrap();
 
     assert_eq!(app.settings.accessory, "bowtie");
-    assert_eq!(app.look.accessory, whisker_render::AccessoryKind::Bowtie);
+    assert_eq!(
+        app.look.accessories,
+        whisker_render::AccessorySet::from_single(whisker_render::AccessoryKind::Bowtie)
+    );
     assert_eq!(app.settings.bubble_skin, "starlight");
     assert!(app.settings.moonlight_tint);
     assert_eq!(

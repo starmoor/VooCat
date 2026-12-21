@@ -127,7 +127,7 @@ const LAYOUT_TABLE: &[LayoutRow] = &[
     item(PAGE_COMPANION, ID_LBL_CAT_NAME, br(212, 520, 44, 18), Body),
     item(PAGE_COMPANION, ID_CAT_NAME, R_CAT_NAME.edit_inner(), Body),
     item(PAGE_COMPANION, ID_INST_RENAME, br(648, 516, 96, 26), Body),
-    // Page 1: 外观与天气
+    // Page 1: 外观与天气（卡片1 气泡与画质 / 卡片2 配饰混搭 / 卡片3 微天气）
     item(
         PAGE_APPEARANCE,
         ID_LBL_BUBBLE_SKIN,
@@ -143,51 +143,69 @@ const LAYOUT_TABLE: &[LayoutRow] = &[
     ),
     item(
         PAGE_APPEARANCE,
-        ID_LBL_ACCESSORY,
-        br(212, 140, 120, 18),
-        Body,
-    ),
-    item(PAGE_APPEARANCE, ID_ACCESSORY, br(574, 135, 170, 26), Combo),
-    item(
-        PAGE_APPEARANCE,
         ID_LBL_SHADOW_STYLE,
-        br(212, 181, 120, 18),
+        br(212, 140, 120, 18),
         Body,
     ),
     item(
         PAGE_APPEARANCE,
         ID_SHADOW_STYLE,
-        br(554, 176, 190, 26),
+        br(554, 135, 190, 26),
         Segmented,
     ),
     item(
         PAGE_APPEARANCE,
+        ID_LBL_ACCESSORY,
+        br(212, 198, 120, 18),
+        Body,
+    ),
+    item(
+        PAGE_APPEARANCE,
+        ID_ACCESSORY,
+        br(504, 193, 240, 26),
+        Segmented,
+    ),
+    item(
+        PAGE_APPEARANCE,
+        ID_ACC_STRAW_HAT,
+        br(212, 234, 532, 26),
+        Body,
+    ),
+    item(
+        PAGE_APPEARANCE,
+        ID_ACC_STAR_CLIP,
+        br(212, 275, 532, 26),
+        Body,
+    ),
+    item(PAGE_APPEARANCE, ID_ACC_GLASSES, br(212, 316, 532, 26), Body),
+    item(
+        PAGE_APPEARANCE,
         ID_LBL_WEATHER_MODE,
-        br(212, 238, 120, 18),
+        br(212, 378, 120, 18),
         Body,
     ),
     item(
         PAGE_APPEARANCE,
         ID_WEATHER_MODE,
-        br(528, 234, 216, 26),
+        br(528, 374, 216, 26),
         Segmented,
     ),
     item(
         PAGE_APPEARANCE,
         ID_LBL_WEATHER_MANUAL,
-        br(212, 280, 120, 18),
+        br(212, 420, 120, 18),
         Body,
     ),
     item(
         PAGE_APPEARANCE,
         ID_WEATHER_MANUAL,
-        br(574, 275, 170, 26),
+        br(574, 415, 170, 26),
         Combo,
     ),
     item(
         PAGE_APPEARANCE,
         ID_LBL_WEATHER_CITY,
-        br(212, 322, 120, 18),
+        br(212, 462, 120, 18),
         Body,
     ),
     item(

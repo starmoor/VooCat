@@ -16,5 +16,5 @@ pub mod text;
 pub mod ui;
 
 pub use bubble::{BubbleSkin, parse_bubble_skin};
-pub use cat::AccessoryKind;
+pub use cat::{AccessoryKind, AccessorySet, AccessorySlot};
 pub use frame::apply_moonlight_tint;

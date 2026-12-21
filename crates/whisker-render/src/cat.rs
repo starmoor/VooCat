@@ -22,7 +22,9 @@ mod look;
 mod panic;
 mod sanitize;
 mod turn;
-pub use accessory::{ACCESSORIES, AccessoryKind};
+pub use accessory::{
+    ACCESSORIES, AccessoryKind, AccessorySet, AccessorySlot, EQUIPPABLE_ACCESSORIES,
+};
 use body::{
     draw_articulated_paw, draw_far_legs_rig, draw_raised_thigh_stripes, draw_tail_rig,
     draw_torso_markings, leg_capsule_path, torso_envelope_path,
@@ -232,11 +234,11 @@ pub fn draw_rig_at(cv: &mut Canvas, rig: &RigPose, look: &Look, origin: (f32, f3
             draw_spiky_belly_fur(cv, &rig, look, body_t);
         }
 
-        // 7.5 脖子上的装饰品/项圈与颈部小配饰（领结/围巾，位于下巴下方自然贴合颈胸）
-        if rig.collar != Collar::None {
+        // 7.5 脖子上的装饰品/项圈与颈部小配饰（佩戴厚围巾时软遮挡默认项圈，摘下自动恢复）
+        if rig.collar != Collar::None && !look.accessories.hides_collar() {
             draw_collar_rig(cv, &rig, look, body_t);
         }
-        if look.accessory != AccessoryKind::None {
+        if look.accessories.has_neck() {
             accessory::draw_neck_accessory(cv, &rig, look, body_t);
         }
 

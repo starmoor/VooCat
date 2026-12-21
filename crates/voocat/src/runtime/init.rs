@@ -75,7 +75,7 @@ pub(super) fn bootstrap(opts: RunOptions) -> io::Result<Boot> {
     let mut scale = opts.scale.unwrap_or(1.0);
     let (font, worker, settings) = setup::load_font_worker_settings(&dirs, &mut logger);
     let mut look = Look::orange();
-    look.accessory = settings.accessory_kind();
+    look.accessories = settings.accessory_set();
     let frame = first_frame(&look, scale)?;
     let size = Point::new(frame.width as i32, frame.height as i32);
     let primary = Monitor::primary(&monitors)

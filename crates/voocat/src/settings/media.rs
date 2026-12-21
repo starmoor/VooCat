@@ -89,7 +89,7 @@ pub(super) fn default_accessory() -> String {
     DEFAULT_ACCESSORY.to_string()
 }
 
-/// 严格解析持久化配饰键名：`none | bowtie | scarf | straw-hat | star-clip`。
+/// 严格解析单个持久化配饰键名：`none | bowtie | scarf | straw-hat | star-clip | glasses`。
 pub fn parse_accessory(raw: &str) -> Option<whisker_render::AccessoryKind> {
     match raw.trim() {
         "none" => Some(whisker_render::AccessoryKind::None),
@@ -97,8 +97,27 @@ pub fn parse_accessory(raw: &str) -> Option<whisker_render::AccessoryKind> {
         "scarf" => Some(whisker_render::AccessoryKind::Scarf),
         "straw-hat" => Some(whisker_render::AccessoryKind::StrawHat),
         "star-clip" => Some(whisker_render::AccessoryKind::StarClip),
+        "glasses" => Some(whisker_render::AccessoryKind::Glasses),
         _ => None,
     }
+}
+
+/// 严格解析逗号分隔的多槽位配饰字符串（如 `"none"`、`"scarf"`、`"scarf,straw-hat,glasses"`）。
+pub fn parse_accessory_set(raw: &str) -> Option<whisker_render::AccessorySet> {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let mut set = whisker_render::AccessorySet::EMPTY;
+    let mut saw_token = false;
+    for part in trimmed.split(',') {
+        let kind = parse_accessory(part)?;
+        saw_token = true;
+        if kind != whisker_render::AccessoryKind::None {
+            set = set.equip(kind);
+        }
+    }
+    saw_token.then_some(set)
 }
 
 /// 将伴随白噪音音量安全钳制到 `10..=100`。

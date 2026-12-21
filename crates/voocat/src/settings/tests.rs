@@ -127,6 +127,7 @@ fn settings_round_trip_and_validation() {
         ambient_follow_pomodoro: true,
         off_work_hhmm: Some("18:30".into()),
         accessory: "straw-hat".into(),
+        accessories: vec!["straw-hat".into()],
         bubble_skin: "starlight".into(),
         moonlight_tint: true,
         weather_mode: WeatherModeSetting::Manual,
@@ -249,8 +250,25 @@ fn settings_round_trip_and_validation() {
         io::ErrorKind::InvalidInput
     );
 
-    // 非法 accessory 值在读盘与落盘时均严格报错。
+    // 旧版单值 accessory 自动迁移为 accessories 列表，且多槽位 accessories 列表支持混搭回环。
+    std::fs::write(path(&dirs), "accessory = \"scarf\"\n").unwrap();
+    let migrated = load(&dirs).unwrap();
+    assert_eq!(migrated.accessory, "scarf");
+    assert_eq!(migrated.accessories, vec!["scarf"]);
+
+    std::fs::write(
+        path(&dirs),
+        "accessories = [\"straw-hat\", \"scarf\", \"glasses\"]\n",
+    )
+    .unwrap();
+    let multi = load(&dirs).unwrap();
+    assert_eq!(multi.accessories, vec!["scarf", "straw-hat", "glasses"]);
+    assert_eq!(multi.accessory, "scarf,straw-hat,glasses");
+
+    // 非法 accessory / accessories 值在读盘与落盘时均严格报错。
     std::fs::write(path(&dirs), "accessory = \"crown\"\n").unwrap();
+    assert_eq!(load(&dirs).unwrap_err().kind(), io::ErrorKind::InvalidData);
+    std::fs::write(path(&dirs), "accessories = [\"scarf\", \"crown\"]\n").unwrap();
     assert_eq!(load(&dirs).unwrap_err().kind(), io::ErrorKind::InvalidData);
     let bad_acc = AppSettings {
         accessory: "crown".into(),

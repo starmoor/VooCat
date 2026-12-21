@@ -63,8 +63,10 @@ pub(super) fn apply_patch_with_env(
             current.clone()
         }
     };
-    let accessory = super::parse_accessory(&patch.accessory)
-        .map_or_else(|| existing.accessory.clone(), |k| k.as_str().to_string());
+    let accessory_set =
+        super::parse_accessory_set(&patch.accessory).unwrap_or_else(|| existing.accessory_set());
+    let accessory = accessory_set.to_csv();
+    let accessories = accessory_set.to_keys();
     let bubble_skin = super::parse_bubble_skin_setting(&patch.bubble_skin)
         .map_or_else(|| existing.bubble_skin.clone(), |k| k.as_str().to_string());
     let ambient_sound =
@@ -88,6 +90,7 @@ pub(super) fn apply_patch_with_env(
             ambient_follow_pomodoro: patch.ambient_follow_pomodoro,
             off_work_hhmm: existing.off_work_hhmm,
             accessory,
+            accessories,
             bubble_skin,
             moonlight_tint: patch.moonlight_tint,
             weather_mode: patch.weather_mode,

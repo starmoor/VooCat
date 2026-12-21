@@ -11,7 +11,7 @@ use whisker_core::{
 };
 use whisker_render::{
     bubble::BubbleKind,
-    cat::{ACCESSORIES, AccessoryKind, Look},
+    cat::{ACCESSORIES, AccessorySet, Look},
 };
 
 use crate::cli::Opts;
@@ -120,14 +120,17 @@ pub(super) fn parse_breed_look(opts: &Opts) -> io::Result<Look> {
             bad_input(format!("未知品种 {raw}，可用：{}", names.join(" ")))
         })?,
     };
-    let accessory = match opts.get("accessory") {
-        None => AccessoryKind::None,
-        Some(raw) => AccessoryKind::parse_str(raw).ok_or_else(|| {
+    let accessories = match opts.get("accessory") {
+        None => AccessorySet::EMPTY,
+        Some(raw) => AccessorySet::parse_csv(raw).map_err(|bad| {
             let names: Vec<&str> = ACCESSORIES.iter().map(|a| a.as_str()).collect();
-            bad_input(format!("未知配饰 {raw}，可用：{}", names.join(" ")))
+            bad_input(format!(
+                "未知配饰 {bad}，可用（支持逗号混搭）：{}",
+                names.join(" ")
+            ))
         })?,
     };
-    Ok(look.with_accessory(accessory))
+    Ok(look.with_accessories(accessories))
 }
 
 pub(super) fn parse_physique(opts: &Opts) -> io::Result<Physique> {

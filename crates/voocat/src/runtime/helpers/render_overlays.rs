@@ -17,9 +17,8 @@ use whisker_core::{
 };
 use whisker_render::{
     cat::{
-        AccessoryKind, AmbientFxStyle, AmbientKind, CozyNestStyle, Look, PawprintPalette,
-        PawprintsStyle, PounceDustStyle, ScratchSparksStyle, SunbathGlowStyle, WeatherFxKind,
-        WeatherFxStyle,
+        AmbientFxStyle, AmbientKind, CozyNestStyle, PawprintPalette, PawprintsStyle,
+        PounceDustStyle, ScratchSparksStyle, SunbathGlowStyle, WeatherFxKind, WeatherFxStyle,
     },
     stage_prop::RollingYarnStyle,
 };
@@ -43,10 +42,15 @@ pub(super) fn scene_style_from_settings(
     }
 }
 
-/// 纯只读辅助：基于基础 `Look` 按配置字符串附加小配饰，非法值安全回落为 `AccessoryKind::None`。
-pub(in crate::runtime) fn look_with_accessory(base: &Look, accessory: &str) -> Look {
-    let kind = AccessoryKind::parse_str(accessory).unwrap_or(AccessoryKind::None);
-    base.with_accessory(kind)
+/// 纯只读辅助：基于基础 `Look` 按配置字符串（支持单件或逗号分隔多槽位）附加小配饰，非法值安全回落为空集合。
+#[cfg(test)]
+pub(in crate::runtime) fn look_with_accessory(
+    base: &whisker_render::cat::Look,
+    accessory: &str,
+) -> whisker_render::cat::Look {
+    let set = whisker_render::AccessorySet::parse_csv(accessory)
+        .unwrap_or(whisker_render::AccessorySet::EMPTY);
+    base.with_accessories(set)
 }
 
 fn finite_or(v: f32, fallback: f32) -> f32 {

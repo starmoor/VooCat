@@ -12,7 +12,7 @@ mod populate;
 pub(super) use builder::Builder;
 pub(in crate::settings_dialog) use layout::{apply_layout, sync_page_visibility};
 pub(in crate::settings_dialog) use populate::populate_controls;
-pub(super) use populate::{ACCESSORIES, AMBIENT_SOUNDS, BUBBLE_SKINS, WEATHER_KINDS};
+pub(super) use populate::{AMBIENT_SOUNDS, BUBBLE_SKINS, WEATHER_KINDS};
 
 pub(super) const CLIENT_W: i32 = 780;
 pub(super) const CLIENT_H: i32 = 640;
@@ -83,9 +83,10 @@ const CARDS_COMPANION: [CardSpec; 3] = [
     CardSpec::new(196.0, 210.0, 564.0, 184.0),
     CardSpec::new(196.0, 406.0, 564.0, 168.0),
 ];
-const CARDS_APPEARANCE: [CardSpec; 2] = [
-    CardSpec::new(196.0, 46.0, 564.0, 164.0),
-    CardSpec::new(196.0, 226.0, 564.0, 126.0),
+const CARDS_APPEARANCE: [CardSpec; 3] = [
+    CardSpec::new(196.0, 46.0, 564.0, 124.0),
+    CardSpec::new(196.0, 186.0, 564.0, 164.0),
+    CardSpec::new(196.0, 366.0, 564.0, 126.0),
 ];
 const CARDS_AUDIO: [CardSpec; 2] = [
     CardSpec::new(196.0, 46.0, 564.0, 84.0),
@@ -118,12 +119,14 @@ const DIVS_COMPANION: [DividerSpec; 4] = [
     div(212.0, 744.0, 160.0),
     div(176.0, 780.0, 588.0),
 ];
-const DIVS_APPEARANCE: [DividerSpec; 6] = [
+const DIVS_APPEARANCE: [DividerSpec; 8] = [
     div(212.0, 744.0, 87.0),
     div(212.0, 744.0, 128.0),
-    div(212.0, 744.0, 169.0),
+    div(212.0, 744.0, 227.0),
     div(212.0, 744.0, 268.0),
-    div(212.0, 744.0, 310.0),
+    div(212.0, 744.0, 309.0),
+    div(212.0, 744.0, 408.0),
+    div(212.0, 744.0, 450.0),
     div(176.0, 780.0, 588.0),
 ];
 const DIVS_AUDIO: [DividerSpec; 4] = [
@@ -170,7 +173,7 @@ pub(super) const R_INST_LIST: BoxRect = br(212, 446, 428, 58);
 pub(super) const R_CAT_NAME: BoxRect = br(260, 516, 380, 26);
 
 // Page 1: 外观与天气
-pub(super) const R_WEATHER_CITY: BoxRect = br(528, 318, 216, 26);
+pub(super) const R_WEATHER_CITY: BoxRect = br(528, 458, 216, 26);
 
 // Page 2: 声音与白噪音
 pub(super) const R_VOLUME: BoxRect = br(680, 54, 64, 26);

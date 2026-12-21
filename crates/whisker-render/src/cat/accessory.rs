@@ -1,4 +1,4 @@
-//! 纯向量程序化猫猫小配饰与季节头饰绘制（ID-63）：酒红蝴蝶结领结、暖冬针织围巾、夏日编织草帽与耳侧奶油金星光发夹。
+//! 纯向量程序化猫猫小配饰与季节头饰绘制（ID-63 / ID-90）：支持多槽位位掩码混搭（酒红蝴蝶结领结、暖冬针织围巾、夏日编织草帽、耳侧奶油金星光发夹与玳瑁圆框眼镜）。
 
 use std::f32::consts::PI;
 
@@ -9,70 +9,12 @@ use crate::canvas::{self, Canvas};
 
 use super::{Look, rgb, rgba};
 
-/// 猫猫可佩戴的程序化小配饰 / 季节头饰类型（默认 `None` 不改变既有外观）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum AccessoryKind {
-    /// 不佩戴额外配饰。
-    #[default]
-    None,
-    /// 温润酒红小蝴蝶结领结（贴合颈部）。
-    Bowtie,
-    /// 暖冬针织小围巾（贴合颈部并垂落流苏尾端）。
-    Scarf,
-    /// 夏日编织小草帽（贴合双耳间头顶并随歪头微动）。
-    StrawHat,
-    /// 耳侧奶油金小星星发夹（别于耳根额侧并随左右朝向自然镜像）。
-    StarClip,
-}
-
-/// 全部配饰枚举表（供 CLI 校验与遍历测试共用）。
-pub const ACCESSORIES: [AccessoryKind; 5] = [
-    AccessoryKind::None,
-    AccessoryKind::Bowtie,
-    AccessoryKind::Scarf,
-    AccessoryKind::StrawHat,
-    AccessoryKind::StarClip,
-];
-
-impl AccessoryKind {
-    /// 从配置或命令行字符串解析配饰类型（忽略前后空白与大小写，兼容连字符与下划线）。
-    pub fn parse_str(raw: &str) -> Option<Self> {
-        match raw.trim().to_ascii_lowercase().as_str() {
-            "" | "none" => Some(Self::None),
-            "bowtie" => Some(Self::Bowtie),
-            "scarf" => Some(Self::Scarf),
-            "straw-hat" | "straw_hat" | "strawhat" => Some(Self::StrawHat),
-            "star-clip" | "star_clip" | "starclip" => Some(Self::StarClip),
-            _ => None,
-        }
-    }
-
-    /// 规范化稳定标识字符串（用于 CLI、设置与日志）。
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::None => "none",
-            Self::Bowtie => "bowtie",
-            Self::Scarf => "scarf",
-            Self::StrawHat => "straw-hat",
-            Self::StarClip => "star-clip",
-        }
-    }
-
-    /// 面向用户的中文配饰名称。
-    pub const fn label_zh(self) -> &'static str {
-        match self {
-            Self::None => "无配饰",
-            Self::Bowtie => "酒红领结",
-            Self::Scarf => "暖冬围巾",
-            Self::StrawHat => "夏日草帽",
-            Self::StarClip => "星光发夹",
-        }
-    }
-}
+mod slots;
+pub use slots::{ACCESSORIES, AccessoryKind, AccessorySet, AccessorySlot, EQUIPPABLE_ACCESSORIES};
 
 /// 绘制颈部配饰（领结、围巾），在躯干与项圈之后、头部之前绘制，自然贴合颈胸交界。
 pub(super) fn draw_neck_accessory(cv: &mut Canvas, rig: &RigPose, look: &Look, body_t: Transform) {
-    if !matches!(look.accessory, AccessoryKind::Bowtie | AccessoryKind::Scarf) {
+    if !look.accessories.has_neck() {
         return;
     }
     if !rig_coords_finite(rig) || !transform_finite(body_t) {
@@ -87,28 +29,30 @@ pub(super) fn draw_neck_accessory(cv: &mut Canvas, rig: &RigPose, look: &Look, b
     let ny = rig.head[1] + 32.0 - 1.5 * lie;
     let tilt = (rig.head_tilt * 0.25).clamp(-12.0, 12.0);
     let neck_t = canvas::rotate_about((nx, ny), tilt).post_concat(body_t);
-    match look.accessory {
-        AccessoryKind::Bowtie => draw_bowtie(cv, (nx, ny), look, neck_t),
-        AccessoryKind::Scarf => draw_scarf(cv, (nx, ny), lie, look, neck_t),
-        _ => {}
+    if look.accessories.contains(AccessoryKind::Bowtie) {
+        draw_bowtie(cv, (nx, ny), look, neck_t);
+    }
+    if look.accessories.contains(AccessoryKind::Scarf) {
+        draw_scarf(cv, (nx, ny), lie, look, neck_t);
     }
 }
 
-/// 绘制头部/耳侧配饰（草帽、星星发夹），直接复用 `head_t` 跟随头部平移、歪头、缩放与左右镜像。
+/// 绘制头部/耳侧/面部配饰（眼镜、星星发夹、草帽），直接复用 `head_t` 跟随头部平移、歪头、缩放与左右镜像。
 pub(super) fn draw_head_accessory(cv: &mut Canvas, rig: &RigPose, look: &Look, head_t: Transform) {
-    if !matches!(
-        look.accessory,
-        AccessoryKind::StrawHat | AccessoryKind::StarClip
-    ) {
+    if !look.accessories.has_head() {
         return;
     }
     if !rig_coords_finite(rig) || !transform_finite(head_t) {
         return;
     }
-    match look.accessory {
-        AccessoryKind::StrawHat => draw_straw_hat(cv, look, head_t),
-        AccessoryKind::StarClip => draw_star_clip(cv, look, head_t),
-        _ => {}
+    if look.accessories.contains(AccessoryKind::Glasses) {
+        draw_glasses(cv, look, head_t);
+    }
+    if look.accessories.contains(AccessoryKind::StarClip) {
+        draw_star_clip(cv, look, head_t);
+    }
+    if look.accessories.contains(AccessoryKind::StrawHat) {
+        draw_straw_hat(cv, look, head_t);
     }
 }
 
@@ -423,6 +367,64 @@ fn star_path(cx: f32, cy: f32, outer_r: f32, inner_r: f32) -> Option<Path> {
     pb.finish()
 }
 
+/// 玳瑁暖金圆框眼镜：轻盈贴合双眼（(117, 66) 与 (151, 66)），半透明浅蓝玻璃反光 + 复古鼻梁桥 + 短镜腿。
+fn draw_glasses(cv: &mut Canvas, look: &Look, head_t: Transform) {
+    let frame = rgb(0x5E_3A_24);
+    let frame_hi = rgb(0xC9_90_44);
+    let lens_tint = rgba(0xE8_F4_FF, 44);
+    let lens_glint = rgba(0xFF_FF_FF, 130);
+    let left_c = (117.0f32, 66.0f32);
+    let right_c = (151.0f32, 66.0f32);
+    let r = 12.6f32;
+
+    // 1. 短镜腿（向耳鬓方向微收，位于镜框外侧）
+    let mut temple_l = PathBuilder::new();
+    temple_l.move_to(left_c.0 - r + 0.8, left_c.1 - 1.5);
+    temple_l.line_to(94.5, left_c.1 - 4.0);
+    if let Some(p) = temple_l.finish() {
+        cv.stroke(&p, look.outline, 4.0, head_t);
+        cv.stroke(&p, frame, 2.0, head_t);
+    }
+    let mut temple_r = PathBuilder::new();
+    temple_r.move_to(right_c.0 + r - 0.8, right_c.1 - 1.5);
+    temple_r.line_to(166.5, right_c.1 - 3.0);
+    if let Some(p) = temple_r.finish() {
+        cv.stroke(&p, look.outline, 4.0, head_t);
+        cv.stroke(&p, frame, 2.0, head_t);
+    }
+
+    // 2. 微微上拱的鼻梁桥
+    let mut bridge = PathBuilder::new();
+    bridge.move_to(left_c.0 + r - 0.5, left_c.1 - 0.8);
+    bridge.quad_to(134.0, left_c.1 - 4.2, right_c.0 - r + 0.5, right_c.1 - 0.8);
+    if let Some(p) = bridge.finish() {
+        cv.stroke(&p, look.outline, 4.2, head_t);
+        cv.stroke(&p, frame_hi, 2.1, head_t);
+    }
+
+    // 3. 左右圆框镜片与玳瑁镜圈
+    for (cx, cy) in [left_c, right_c] {
+        if let Some(lens) = PathBuilder::from_circle(cx, cy, r - 0.8) {
+            cv.fill(&lens, lens_tint, head_t);
+        }
+        // 斜向镜片小反光
+        let mut glint = PathBuilder::new();
+        glint.move_to(cx - 6.5, cy - 4.0);
+        glint.line_to(cx - 2.2, cy - 8.0);
+        if let Some(g) = glint.finish() {
+            cv.stroke(&g, lens_glint, 1.8, head_t);
+        }
+        if let Some(rim) = PathBuilder::from_circle(cx, cy, r) {
+            cv.stroke(&rim, look.outline, 4.4, head_t);
+            cv.stroke(&rim, frame, 2.3, head_t);
+        }
+        // 顶部玳瑁琥珀微光点
+        if let Some(dot) = PathBuilder::from_circle(cx - 5.2, cy - r + 1.1, 1.0) {
+            cv.fill(&dot, frame_hi, head_t);
+        }
+    }
+}
+
 fn with_alpha_u8(color: tiny_skia::Color, alpha: u8) -> tiny_skia::Color {
     super::with_alpha(color, alpha)
 }
@@ -432,25 +434,7 @@ mod tests {
     use super::*;
     use crate::cat::{CANVAS, render_rig};
     use crate::sticker::{DEFAULT_STICKER_SCALE, render_transparent_sticker};
-    use whisker_core::pose::{BodyMode, Emotion, Pose};
-
-    #[test]
-    fn accessory_kind_parses_and_roundtrips_with_chinese_labels() {
-        for kind in ACCESSORIES {
-            assert_eq!(AccessoryKind::parse_str(kind.as_str()), Some(kind));
-            assert!(!kind.label_zh().is_empty());
-        }
-        assert_eq!(
-            AccessoryKind::parse_str("  STAR_CLIP "),
-            Some(AccessoryKind::StarClip)
-        );
-        assert_eq!(
-            AccessoryKind::parse_str("strawhat"),
-            Some(AccessoryKind::StrawHat)
-        );
-        assert_eq!(AccessoryKind::parse_str(""), Some(AccessoryKind::None));
-        assert_eq!(AccessoryKind::parse_str("crown"), None);
-    }
+    use whisker_core::pose::{BodyMode, Collar, Emotion, Pose};
 
     #[test]
     fn all_accessories_render_unclipped_and_compatible_with_sticker_and_flip() {
@@ -468,12 +452,7 @@ mod tests {
         flip_pose.flip = true;
         let rig_left = RigPose::from_pose(&flip_pose);
 
-        for kind in [
-            AccessoryKind::Bowtie,
-            AccessoryKind::Scarf,
-            AccessoryKind::StrawHat,
-            AccessoryKind::StarClip,
-        ] {
+        for kind in EQUIPPABLE_ACCESSORIES {
             let look = base_look.with_accessory(kind);
             let frame_r = render_rig(&rig_right, &look, 1.0).unwrap();
             let diag_r = frame_r.diagnostics();
@@ -499,6 +478,45 @@ mod tests {
                 "{kind:?} 贴纸裁切: {s_diag:?}"
             );
         }
+    }
+
+    #[test]
+    fn multi_slot_combo_renders_together_and_scarf_soft_occludes_collar() {
+        let sit_pose = Pose {
+            mode: BodyMode::Sit,
+            emotion: Emotion::Happy,
+            collar: Collar::FishTag,
+            ..Pose::default()
+        };
+        let rig = RigPose::from_pose(&sit_pose);
+        let combo = AccessorySet::EMPTY
+            .equip(AccessoryKind::Scarf)
+            .equip(AccessoryKind::StrawHat)
+            .equip(AccessoryKind::StarClip)
+            .equip(AccessoryKind::Glasses);
+        let combo_look = Look::orange().with_accessories(combo);
+        let combo_frame = render_rig(&rig, &combo_look, 1.0).unwrap();
+        let diag = combo_frame.diagnostics();
+        assert!(!diag.empty && !diag.is_clipped, "混搭四槽位裁切: {diag:?}");
+
+        // 佩戴围巾时软遮挡默认项圈：有项圈与无项圈渲染像素应完全一致
+        let mut no_collar_pose = sit_pose;
+        no_collar_pose.collar = Collar::None;
+        let scarf_only = Look::orange().with_accessory(AccessoryKind::Scarf);
+        let with_collar_px = render_rig(&rig, &scarf_only, 1.0).unwrap().rgba;
+        let without_collar_px = render_rig(&RigPose::from_pose(&no_collar_pose), &scarf_only, 1.0)
+            .unwrap()
+            .rgba;
+        assert_eq!(with_collar_px, without_collar_px, "围巾应软遮挡默认项圈");
+
+        // 摘下围巾后（如仅戴眼镜）默认项圈应恢复可见
+        let glasses_only = Look::orange().with_accessory(AccessoryKind::Glasses);
+        let restored_px = render_rig(&rig, &glasses_only, 1.0).unwrap().rgba;
+        let restored_no_collar =
+            render_rig(&RigPose::from_pose(&no_collar_pose), &glasses_only, 1.0)
+                .unwrap()
+                .rgba;
+        assert_ne!(restored_px, restored_no_collar, "摘下围巾后项圈应自动恢复");
     }
 
     #[test]

@@ -1,6 +1,6 @@
 //! 小配饰持久化同步、「我的猫咪」今日步数展示及快捷闹钟核心状态端到端单元测试。
 
-use whisker_render::AccessoryKind;
+use whisker_render::{AccessoryKind, AccessorySet};
 
 use super::super::*;
 use super::SETTINGS_SESSION_TEST_LOCK;
@@ -32,21 +32,38 @@ fn settings_accessory_persists_and_syncs_look() {
     app.dirs = dirs.clone();
 
     assert_eq!(app.settings.accessory, "none");
-    assert_eq!(app.look.accessory, AccessoryKind::None);
+    assert_eq!(app.look.accessories, AccessorySet::EMPTY);
 
     let sequence = [
-        ("bowtie", AccessoryKind::Bowtie),
-        ("scarf", AccessoryKind::Scarf),
-        ("straw-hat", AccessoryKind::StrawHat),
-        ("star-clip", AccessoryKind::StarClip),
-        ("none", AccessoryKind::None),
+        ("bowtie", AccessorySet::from_single(AccessoryKind::Bowtie)),
+        ("scarf", AccessorySet::from_single(AccessoryKind::Scarf)),
+        (
+            "straw-hat",
+            AccessorySet::from_single(AccessoryKind::StrawHat),
+        ),
+        (
+            "star-clip",
+            AccessorySet::from_single(AccessoryKind::StarClip),
+        ),
+        ("glasses", AccessorySet::from_single(AccessoryKind::Glasses)),
+        (
+            "scarf,straw-hat,glasses",
+            AccessorySet::EMPTY
+                .equip(AccessoryKind::Scarf)
+                .equip(AccessoryKind::StrawHat)
+                .equip(AccessoryKind::Glasses),
+        ),
+        ("none", AccessorySet::EMPTY),
     ];
-    for (key, kind) in sequence {
+    for (key, expected) in sequence {
         app.settings.accessory = key.to_string();
+        app.settings.accessories.clear();
         crate::settings::save(&dirs, &app.settings).unwrap();
-        app.look.accessory = app.settings.accessory_kind();
-        assert_eq!(app.look.accessory, kind);
-        assert_eq!(crate::settings::load(&dirs).unwrap().accessory, key);
+        app.look.accessories = app.settings.accessory_set();
+        assert_eq!(app.look.accessories, expected);
+        let reloaded = crate::settings::load(&dirs).unwrap();
+        assert_eq!(reloaded.accessory, key);
+        assert_eq!(reloaded.accessory_set(), expected);
     }
 
     let _ = std::fs::remove_dir_all(&dir);
@@ -115,13 +132,15 @@ fn accessory_survives_mod_look_reload_and_profile_receives_focus_week_bar() {
 
     let (mut app, _rx, script) = app_with_window(vec![]);
     app.dirs = dirs.clone();
-    app.settings.accessory = "scarf".into();
+    app.settings.accessory = "scarf,glasses".into();
     assert_eq!(app.settings.accessory_kind(), AccessoryKind::Scarf);
     app.apply_mod_look();
     assert_eq!(
-        app.look.accessory,
-        AccessoryKind::Scarf,
-        "apply_mod_look 不得丢弃已保存的小配饰"
+        app.look.accessories,
+        AccessorySet::EMPTY
+            .equip(AccessoryKind::Scarf)
+            .equip(AccessoryKind::Glasses),
+        "apply_mod_look 不得丢弃已保存的多槽位小配饰"
     );
 
     let seen_bar = Arc::new(std::sync::Mutex::new(String::new()));

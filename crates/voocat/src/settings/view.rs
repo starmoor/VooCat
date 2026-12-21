@@ -121,7 +121,7 @@ pub(super) fn build_view_at(
         shadow_style: current_settings.shadow_style,
         pomodoro_focus_mins: super::clamp_pomodoro_minutes(current_settings.pomodoro_focus_mins),
         pomodoro_break_mins: super::clamp_pomodoro_minutes(current_settings.pomodoro_break_mins),
-        accessory: current_settings.accessory_kind().as_str().to_string(),
+        accessory: current_settings.accessory_set().to_csv(),
         bubble_skin: current_settings.bubble_skin_kind().as_str().to_string(),
         moonlight_tint: current_settings.moonlight_tint,
         weather_mode: current_settings.weather_mode,

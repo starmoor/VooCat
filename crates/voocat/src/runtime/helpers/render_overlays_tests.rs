@@ -261,30 +261,39 @@ fn activity_overlay_wires_sunbath_scratch_pawprints_and_cozy_nest_with_guards() 
 
 #[test]
 fn look_with_accessory_maps_valid_names_and_falls_back_safely() {
+    use whisker_render::{AccessoryKind, AccessorySet};
+
     let base = Look::orange();
     assert_eq!(
-        look_with_accessory(&base, "bowtie").accessory,
-        AccessoryKind::Bowtie
+        look_with_accessory(&base, "bowtie").accessories,
+        AccessorySet::from_single(AccessoryKind::Bowtie)
     );
     assert_eq!(
-        look_with_accessory(&base, "scarf").accessory,
-        AccessoryKind::Scarf
+        look_with_accessory(&base, "scarf").accessories,
+        AccessorySet::from_single(AccessoryKind::Scarf)
     );
     assert_eq!(
-        look_with_accessory(&base, "straw-hat").accessory,
-        AccessoryKind::StrawHat
+        look_with_accessory(&base, "straw-hat").accessories,
+        AccessorySet::from_single(AccessoryKind::StrawHat)
     );
     assert_eq!(
-        look_with_accessory(&base, " STAR_CLIP ").accessory,
-        AccessoryKind::StarClip
+        look_with_accessory(&base, " STAR_CLIP ").accessories,
+        AccessorySet::from_single(AccessoryKind::StarClip)
     );
     assert_eq!(
-        look_with_accessory(&base, "none").accessory,
-        AccessoryKind::None
+        look_with_accessory(&base, "straw-hat,scarf,glasses").accessories,
+        AccessorySet::EMPTY
+            .equip(AccessoryKind::Scarf)
+            .equip(AccessoryKind::StrawHat)
+            .equip(AccessoryKind::Glasses)
     );
     assert_eq!(
-        look_with_accessory(&base, "unknown-hat").accessory,
-        AccessoryKind::None
+        look_with_accessory(&base, "none").accessories,
+        AccessorySet::EMPTY
+    );
+    assert_eq!(
+        look_with_accessory(&base, "unknown-hat").accessories,
+        AccessorySet::EMPTY
     );
     let styled = look_with_accessory(&base, "straw-hat");
     assert_eq!((styled.fur, styled.pattern), (base.fur, base.pattern));

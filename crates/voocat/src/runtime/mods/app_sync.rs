@@ -45,7 +45,7 @@ impl App {
                 Look::orange()
             }
         };
-        self.look.accessory = self.settings.accessory_kind();
+        self.look.accessories = self.settings.accessory_set();
     }
 
     /// 装载报告逐条进日志（含序列帧形象包装载结果与非致命告警）。

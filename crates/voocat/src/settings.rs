@@ -25,7 +25,7 @@ mod view;
 pub use appearance::{DEFAULT_BUBBLE_SKIN, DEFAULT_MOONLIGHT_TINT, parse_bubble_skin_setting};
 pub use media::{
     AmbientSoundSetting, DEFAULT_ACCESSORY, DEFAULT_AMBIENT_VOLUME, clamp_ambient_volume,
-    parse_accessory,
+    parse_accessory, parse_accessory_set,
 };
 pub use off_work::{OffWorkGate, OffWorkGuard, normalize_hhmm};
 
@@ -225,9 +225,12 @@ pub struct AppSettings {
     /// 下班或午休催收工目标时间（严格 `HH:MM`，合法 `00:00..=23:59`，默认 None）。
     #[serde(default)]
     pub off_work_hhmm: Option<String>,
-    /// 小配饰：none | bowtie | scarf | straw-hat | star-clip（默认 none）。
+    /// 小配饰兼容字段：单件键名或逗号分隔多槽位列表（默认 none；与 `accessories` 自动双向同步）。
     #[serde(default = "media::default_accessory")]
     pub accessory: String,
+    /// 多槽位小配饰列表（ID-90，如 `["scarf", "straw-hat", "glasses"]`；旧配置缺省时自动从 `accessory` 迁移）。
+    #[serde(default)]
+    pub accessories: Vec<String>,
     /// 气泡微边框皮肤：default | warm-note | starlight（默认 default）。
     #[serde(default = "appearance::default_bubble_skin")]
     pub bubble_skin: String,
@@ -268,6 +271,7 @@ impl Default for AppSettings {
             ambient_follow_pomodoro: false,
             off_work_hhmm: None,
             accessory: DEFAULT_ACCESSORY.to_string(),
+            accessories: Vec::new(),
             bubble_skin: DEFAULT_BUBBLE_SKIN.to_string(),
             moonlight_tint: DEFAULT_MOONLIGHT_TINT,
             weather_mode: WeatherModeSetting::Off,
@@ -292,9 +296,19 @@ impl AppSettings {
         )
     }
 
-    /// 解析当前持久化的小配饰枚举（异常值安全回退为无配饰）。
+    /// 解析当前持久化的多槽位配饰集合（优先读取 `accessories`，为空时兼容回退到旧 `accessory` 字段）。
+    pub fn accessory_set(&self) -> whisker_render::AccessorySet {
+        if !self.accessories.is_empty() {
+            whisker_render::AccessorySet::from_keys(&self.accessories)
+        } else {
+            parse_accessory_set(&self.accessory).unwrap_or(whisker_render::AccessorySet::EMPTY)
+        }
+    }
+
+    /// 解析当前持久化的主配饰枚举（兼容既有单槽位接口，异常值安全回退为无配饰）。
+    #[cfg(test)]
     pub fn accessory_kind(&self) -> whisker_render::AccessoryKind {
-        parse_accessory(&self.accessory).unwrap_or(whisker_render::AccessoryKind::None)
+        self.accessory_set().primary()
     }
 
     /// 解析当前持久化的气泡皮肤枚举（异常值安全回退为默认皮肤）。
@@ -332,17 +346,36 @@ fn normalize_settings(
             ));
         }
     }
-    if let Some(kind) = parse_accessory(&settings.accessory) {
-        settings.accessory = kind.as_str().to_string();
-    } else {
-        return Err(io::Error::new(
+    let legacy_set = parse_accessory_set(&settings.accessory).ok_or_else(|| {
+        io::Error::new(
             err_kind,
             format!(
-                "{prefix}accessory 只认 none|bowtie|scarf|straw-hat|star-clip：{}",
+                "{prefix}accessory 只认 none|bowtie|scarf|straw-hat|star-clip|glasses（支持逗号混搭）：{}",
                 settings.accessory
             ),
-        ));
-    }
+        )
+    })?;
+    let effective_set = if settings.accessories.is_empty() {
+        legacy_set
+    } else {
+        let mut set = whisker_render::AccessorySet::EMPTY;
+        for raw in &settings.accessories {
+            let Some(kind) = parse_accessory(raw) else {
+                return Err(io::Error::new(
+                    err_kind,
+                    format!(
+                        "{prefix}accessories 含未知配饰（只认 none|bowtie|scarf|straw-hat|star-clip|glasses）：{raw}"
+                    ),
+                ));
+            };
+            if kind != whisker_render::AccessoryKind::None {
+                set = set.equip(kind);
+            }
+        }
+        set
+    };
+    settings.accessories = effective_set.to_keys();
+    settings.accessory = effective_set.to_csv();
     settings.bubble_skin =
         appearance::normalize_bubble_skin_or_err(&settings.bubble_skin, err_kind, prefix)?;
     settings.weather_city =

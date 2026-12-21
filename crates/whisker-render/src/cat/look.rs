@@ -2,7 +2,7 @@
 
 use tiny_skia::Color;
 
-use super::{AccessoryKind, CoatPattern};
+use super::{AccessoryKind, AccessorySet, CoatPattern};
 
 /// 逻辑画布边长。
 pub const CANVAS: u32 = 192;
@@ -27,8 +27,8 @@ pub struct Look {
     pub pattern: CoatPattern,
     /// 三花等双斑块品种的第二主斑色。
     pub patch: Color,
-    /// 可选小配饰 / 季节头饰（默认 `AccessoryKind::None`）。
-    pub accessory: AccessoryKind,
+    /// 多槽位小配饰 / 季节头饰集合（默认 `AccessorySet::EMPTY`）。
+    pub accessories: AccessorySet,
 }
 
 impl Default for Look {
@@ -51,13 +51,25 @@ impl Look {
             blush: rgb(0xF7_A0_9A),
             pattern: CoatPattern::Tabby,
             patch: rgb(0xDC_86_34),
-            accessory: AccessoryKind::None,
+            accessories: AccessorySet::EMPTY,
         }
     }
 
-    /// 附加或切换小配饰 / 季节头饰（不改变既有毛色与品种）。
+    /// 设为单个小配饰 / 季节头饰（兼容既有单件调用；`None` 清空全部配饰）。
     pub const fn with_accessory(mut self, accessory: AccessoryKind) -> Self {
-        self.accessory = accessory;
+        self.accessories = AccessorySet::from_single(accessory);
+        self
+    }
+
+    /// 设为多槽位配饰集合。
+    pub const fn with_accessories(mut self, accessories: AccessorySet) -> Self {
+        self.accessories = accessories;
+        self
+    }
+
+    /// 叠加佩戴一件配饰（自动顶替同槽位冲突件，保留其余槽位）。
+    pub const fn equip_accessory(mut self, accessory: AccessoryKind) -> Self {
+        self.accessories = self.accessories.equip(accessory);
         self
     }
 }

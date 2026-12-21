@@ -174,7 +174,7 @@ impl App {
         let prev_weather_city = self.settings.weather_city.clone();
         self.settings = outcome.settings;
         self.apply_world_settings();
-        self.look.accessory = self.settings.accessory_kind();
+        self.look.accessories = self.settings.accessory_set();
         self.on_weather_settings_changed(
             prev_weather_mode,
             prev_weather_manual,
