@@ -12,10 +12,10 @@
 | `whisker-llm` | `crates/whisker-llm/src/` | 21 | 3083 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 63 | 10344 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 23 | 4921 | `lib.rs` |
-| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 134 | 23677 | `lib.rs` |
-| `whisker-render` | `crates/whisker-render/src/` | 111 | 21596 | `lib.rs` |
+| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 134 | 24238 | `lib.rs` |
+| `whisker-render` | `crates/whisker-render/src/` | 111 | 21660 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 22 | 3731 | `main.rs` |
-| **合计** | - | **1009** | **188922** | - |
+| **合计** | - | **1009** | **189547** | - |
 
 ## 源码索引
 
@@ -796,7 +796,7 @@
 | `sticky_notes.rs` | 迷你桌面便签与今日专注待办数据模型（零外部依赖）：最多 5 条今日小目标，支持增删勾选、按日归档、JSON 编解码与测试弹窗钩子。 | 498 |
 | `surface.rs` | Surface：宠物窗口的抽象。运行时只认这个 trait，Windows 与 macOS 各自实现。 | 104 |
 
-### whisker-platform-win（134 个文件，23677 行）
+### whisker-platform-win（134 个文件，24238 行）
 
 > 路径前缀：`crates/whisker-platform-win/src/`
 
@@ -806,13 +806,13 @@
 | `audio.rs` | Windows 异步音效播放后端：基于 Win32 `waveOut` API（零外部依赖）。 | 313 |
 | `autostart.rs` | 开机自启：写入或删除当前用户的 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\VooCat`。 | 132 |
 | `capture.rs` | 屏幕截取：把屏幕上一块矩形抓成 Frame。会话没有连接显示设备时整屏抓取会失败，比如 RDP 断开后的会话。 | 118 |
-| `chat_input.rs` | 桌面内联快捷聊天栏：80% 半透明高斯模糊真圆角现代浮窗，与「呼叫喵星」质感统一。 | 218 |
-| `chat_input/create.rs` | 快捷聊天栏原生窗口与子控件创建：注册类、应用真圆角、挂载历史翻阅子类并截取背后毛玻璃背板。 | 237 |
+| `chat_input.rs` | 桌面内联快捷聊天栏：80% 半透明高斯模糊真圆角现代浮窗，与「呼叫喵星」质感统一。 | 226 |
+| `chat_input/create.rs` | 快捷聊天栏原生窗口与子控件创建：注册类、应用真圆角、挂载历史翻阅子类并截取背后毛玻璃背板。 | 242 |
 | `chat_input/layout.rs` | 快捷聊天栏的几何布局常量、输入框底色画刷、真圆角区域裁剪与猫头锚点落位计算。 | 123 |
-| `chat_input/state.rs` | 桌面内联快捷聊天栏的线程局部状态、句柄归属判断与提交队列管理。 | 121 |
+| `chat_input/state.rs` | 桌面内联快捷聊天栏的线程局部状态、句柄归属判断与提交队列管理。 | 122 |
 | `chat_input/tests.rs` | 快捷聊天栏布局与圆角内缩几何单元测试。 | 24 |
-| `chat_input/view.rs` | 桌面内联快捷聊天栏的窗口过程、焦点环切换、失焦自动收起与命令分发。 | 189 |
-| `chat_input/view/render.rs` | 桌面内联快捷聊天栏的毛玻璃背板采集、窗口自绘与 DPI 切换重排。 | 167 |
+| `chat_input/view.rs` | 桌面内联快捷聊天栏的窗口过程、焦点环切换、失焦自动收起与命令分发。 | 193 |
+| `chat_input/view/render.rs` | 桌面内联快捷聊天栏的毛玻璃背板采集、窗口自绘与 DPI 切换重排。 | 209 |
 | `debug_window.rs` | 原生 Win32 可编辑三栏实时数值调试窗口：macOS 15 卡片风格，支持基础数值编辑、复选框临时覆写、调试开关、门控概率只读显示与 18 项动作直触。 | 132 |
 | `debug_window/api.rs` | 调试窗口的对外控制入口：可见性切换、快照刷新、指令取出、前景过滤与退出销毁。 | 158 |
 | `debug_window/cli_bar.rs` | 调试窗口底部全宽卡片（Card 10）：常用 CLI 快捷入口控件构建与点击派发。 | 222 |
@@ -845,21 +845,21 @@
 | `locks.rs` | 命名互斥量：多个实例之间抢“唯一写者”这类角色。拿到的人独占，进程退出时系统自动释放。 | 50 |
 | `memory.rs` | 进程内存占用。给 status 与 selftest 报数，判断“内存占用低”靠它。 | 31 |
 | `monitors.rs` | 显示器：边界、工作区、哪块是主屏。坐标是物理像素，前提是进程已声明按显示器 DPI 感知。 | 58 |
-| `onboard_input.rs` | 首次开箱的原生 Win32 可聚焦输入浮窗：第一幕便签编辑条、第三幕透明无边框铭牌 IME 焦点层、第四幕 80% 磨砂真圆角现代输入浮窗。 | 186 |
+| `onboard_input.rs` | 首次开箱的原生 Win32 可聚焦输入浮窗：第一幕便签编辑条、第三幕透明无边框铭牌 IME 焦点层、第四幕 80% 磨砂真圆角现代输入浮窗。 | 190 |
 | `onboard_input/call_layout.rs` | 第三幕卡通铭牌与第四幕 80% 磨砂真圆角现代输入浮窗的布局几何与纯单测。 | 170 |
 | `onboard_input/controls.rs` | 首次开箱输入浮窗的控件构建与 DPI 重排。 | 203 |
 | `onboard_input/controls/call.rs` | 首次开箱第四幕（呼叫）浮窗控件创建、自定义字段显隐与模型按钮状态同步。 | 169 |
 | `onboard_input/controls/layout.rs` | 首次开箱输入浮窗的子控件句柄快照与 DPI 重排布局。 | 119 |
-| `onboard_input/handlers.rs` | 首次开箱输入浮窗的焦点点击、DPI 切换、背板刷新与窗口过程消息分派。 | 234 |
+| `onboard_input/handlers.rs` | 首次开箱输入浮窗的焦点点击、DPI 切换、背板刷新与窗口过程消息分派。 | 247 |
 | `onboard_input/handlers/commands.rs` | 首次开箱输入浮窗的命令分派、焦点环更新及外链打开。 | 159 |
 | `onboard_input/handlers/commands/call_actions.rs` | 首次开箱召唤幕的模型列表拉取、选择器弹窗与服务商切换逻辑。 | 161 |
 | `onboard_input/handlers/commands/note_actions.rs` | 首次开箱档案幕的品种选择弹窗与月龄编辑交互。 | 135 |
 | `onboard_input/handlers/name_edit.rs` | 第三幕铭牌隐形输入框子类化（隐藏原生光标与上报 IME 组合击键）及画布文字绘制辅助。 | 129 |
-| `onboard_input/handlers/paint.rs` | 首次开箱输入浮窗的磨砂面板、铭牌透明色键与文字绘制。 | 168 |
+| `onboard_input/handlers/paint.rs` | 首次开箱输入浮窗的磨砂面板、铭牌透明色键与文字绘制。 | 296 |
 | `onboard_input/note_layout.rs` | 第一幕「猫星寄出便签」紧凑悬浮条的布局几何与月龄解析工具。 | 121 |
-| `onboard_input/state.rs` | 首次开箱输入浮窗的线程局部状态、句柄归属判断与动作队列管理。 | 121 |
+| `onboard_input/state.rs` | 首次开箱输入浮窗的线程局部状态、句柄归属判断与动作队列管理。 | 122 |
 | `onboard_input/sync.rs` | 首次开箱输入浮窗的状态同步、窗口拉起与第一幕月龄输入框防回环更新。 | 180 |
-| `onboard_input/window.rs` | 开箱输入浮窗的 GDI 资源封装、真圆角裁切、锚点定位与 Win32 窗口创建。 | 262 |
+| `onboard_input/window.rs` | 开箱输入浮窗的 GDI 资源封装、真圆角裁切、锚点定位与 Win32 窗口创建。 | 266 |
 | `pet_profile_dialog.rs` | 「我的猫咪」原生 Win32 档案与成长卡片弹窗：macOS 15 分组卡片风格，支持编辑猫名/品种/月龄、调整性格倾向、管理显式记忆、Per-Monitor DPI 与深浅主题热切。 | 588 |
 | `pet_profile_dialog/layout.rs` | 「我的猫咪」档案与成长卡片的 macOS 15 分组卡片逻辑布局、子控件创建与 DPI 重排。 | 523 |
 | `pet_profile_dialog/memory.rs` | 「我的猫咪」显式记忆卡片子模块：纯内存增删编辑器状态与 Win32 记忆卡片控件填充。 | 231 |
@@ -893,7 +893,7 @@
 | `settings_dialog/save.rs` | 设置面板保存提交、模型供应商归一化与数据目录比较逻辑。 | 285 |
 | `settings_dialog/sidebar.rs` | 设置面板左侧 macOS 15 Sequoia 导航边栏：Win11 原生实时 Acrylic 磨砂底板（Win10 自动回退纯色）、5 分类纯色强调胶囊与带 Alpha 通道的 ClearType 文字绘制。 | 375 |
 | `settings_dialog/window.rs` | 设置面板的窗口归属判定、应用图标绑定、主题热刷新、类注册与生命周期守卫。 | 128 |
-| `sticky_notes_window.rs` | 「今日便签」原生 Win32 迷你半透明浮窗：Sequoia 圆角卡片、Per-Monitor DPI、深浅主题热切与今日 5 条专注待办编辑。 | 472 |
+| `sticky_notes_window.rs` | 「今日便签」原生 Win32 迷你半透明浮窗：Sequoia 圆角卡片、Per-Monitor DPI、深浅主题热切与今日 5 条专注待办编辑。 | 577 |
 | `sticky_notes_window/layout.rs` | 「今日便签」迷你桌面便签浮窗的 macOS 15 分组卡片逻辑布局、子控件创建、列表刷新与 DPI 重排。 | 407 |
 | `timezone.rs` | 本地时区：按给定墙钟时刻算偏移，夏令时交给系统，不自己维护时区表。 | 48 |
 | `tray.rs` | 系统托盘图标：挂在宠物窗口句柄上，右键弹托盘菜单、双击开设置，资源管理器重启后自动补挂。 | 142 |
@@ -920,15 +920,15 @@
 | `ui/sfnt.rs` | 纯 Rust 轻量 SFNT/TTC 字体 `name`/`OS/2` 表解析器，用于读取自定义字体族名并按简体中文与目标字重选择 TTC 字面索引。 | 226 |
 | `ui/sfnt/parse.rs` | SFNT/TTC 二进制目录偏移与 `name`/`OS/2` 表解析实现。 | 163 |
 | `ui/sfnt/tests.rs` | SFNT/TTC 字体解析与简体中文/字重优先选择单元测试。 | 107 |
-| `ui/surface.rs` | Windows UI 表面绘制与显示器几何辅助：Per-Monitor DPI 换算、目标显示器工作区与 GDI/分层窗口贴图。 | 163 |
+| `ui/surface.rs` | Windows UI 表面绘制与显示器几何辅助：Per-Monitor DPI 换算、目标显示器工作区与 GDI/分层窗口贴图。 | 283 |
 | `ui/surface/dpi.rs` | 显示器几何与 Per-Monitor DPI 换算辅助：窗口外框尺寸、工作区居中钳制与 DPI 查询。 | 131 |
 | `ui/theme.rs` | Windows 系统浅色/深色主题检测、注册表读取与 `WM_SETTINGCHANGE` 监听。 | 177 |
-| `ui/theme/controls.rs` | Windows 主题外观应用：DWM 标题栏沉浸配色、控件 `DarkMode_Explorer` 主题、磨砂背板采集与底色画刷分发。 | 218 |
+| `ui/theme/controls.rs` | Windows 主题外观应用：DWM 标题栏沉浸配色、控件 `DarkMode_Explorer` 主题、磨砂背板采集与底色画刷分发。 | 262 |
 | `ui/theme/fonts.rs` | 子控件树字体热替换：按槽位更新标准控件与分段控件的 `HFONT`。 | 67 |
 | `ui/theme/tests.rs` | 主题表面角色判定与自绘控件圆角边角一致性单元测试。 | 74 |
-| `ui/widgets.rs` | 自绘 `BS_OWNERDRAW` 控件子类化：将 Win32 按钮、开关、卡通贴纸按钮与纯文字链接渲染为对应风格并叠加 ClearType 文字。 | 255 |
+| `ui/widgets.rs` | 自绘 `BS_OWNERDRAW` 控件子类化：将 Win32 按钮、开关、卡通贴纸按钮与纯文字链接渲染为对应风格并叠加 ClearType 文字。 | 257 |
 | `ui/widgets/cartoon.rs` | 手绘卡通贴纸按钮离屏渲染：透明画布绘制后按 alpha 阈值硬切换色键，杜绝品红抗锯齿紫边。 | 109 |
-| `ui/widgets/draw.rs` | 自绘 `BS_OWNERDRAW` 控件绘制逻辑：负责背板切片合成、帧绘制与 ClearType 文本/链接下划线叠加。 | 263 |
+| `ui/widgets/draw.rs` | 自绘 `BS_OWNERDRAW` 控件绘制逻辑：负责背板切片合成、帧绘制与 ClearType 文本/链接下划线叠加。 | 343 |
 | `window.rs` | 宠物窗口：分层、置顶、不进任务栏、不抢焦点的无边框窗口，逐像素 alpha 经 UpdateLayeredWindow 上屏。 | 186 |
 | `window/menu.rs` | 宠物窗口右键菜单弹出实现：优先使用自绘菜单，不可用时回退原生 Win32 弹出菜单。 | 79 |
 | `window/ops.rs` | 分层窗口上屏、移动、穿透切换、鼠标捕获与 DIB 尺寸调整实现。 | 189 |
@@ -937,7 +937,7 @@
 | `window/sensors.rs` | 宠物窗口全局输入钩子、前台窗口监听与会话通知的线程本地生命周期管理。 | 74 |
 | `window/surface.rs` | 宠物窗口的 Win32 窗口类注册、DIB 位图创建与 `Surface` trait 实现。 | 115 |
 
-### whisker-render（111 个文件，21596 行）
+### whisker-render（111 个文件，21660 行）
 
 > 路径前缀：`crates/whisker-render/src/`
 
@@ -1039,8 +1039,8 @@
 | `text/tests.rs` | 文字排版、折行与栅格化边界的单元测试。 | 233 |
 | `text/tests/wrap.rs` | 文本折行逻辑的单元测试：以假字宽验证中英文断行、标点避头与显式换行。 | 55 |
 | `ui.rs` | Windows 专属 macOS 15 Sequoia 风格 UI 主题令牌与基础几何类型（仅 Windows 与单测编译，不随 macOS 产物链接）。 | 182 |
-| `ui/controls.rs` | macOS 15 风格控件外观渲染：按钮、开关、紧凑复选框、分段控件、面板背景与 Sheet 对话框底板。 | 240 |
-| `ui/controls/panel.rs` | 面板与磨砂浮窗底板渲染：窗口分组卡片背景、模糊背板合成与现代输入浮窗底板。 | 147 |
+| `ui/controls.rs` | macOS 15 风格控件外观渲染：按钮、开关、紧凑复选框、分段控件、面板背景与 Sheet 对话框底板。 | 241 |
+| `ui/controls/panel.rs` | 面板与磨砂浮窗底板渲染：窗口分组卡片背景、模糊背板合成与现代输入浮窗底板。 | 210 |
 | `ui/controls/segmented.rs` | macOS 15 风格分段控件底板渲染：凹槽轨道、悬浮选中胶囊与细竖分隔线。 | 110 |
 | `ui/controls/toggles.rs` | macOS 15 风格开关与紧凑复选框控件底板渲染。 | 127 |
 | `ui/geometry.rs` | Sequoia UI 基础几何描述类型、颜色转换与像素缩放辅助。 | 111 |
