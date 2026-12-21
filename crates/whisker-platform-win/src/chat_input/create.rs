@@ -19,8 +19,8 @@ use windows::core::{PCWSTR, w};
 use crate::{
     to_io, to_wide,
     ui::{
-        ChildSpec, UiFonts, apply_window_chrome, dpi_for_point, init_common_controls,
-        outer_size_for_client, set_cue_banner, spawn_child, theme,
+        ChildSpec, UiFonts, dpi_for_point, init_common_controls, outer_size_for_client,
+        set_cue_banner, spawn_child, theme,
         widgets::{self, WidgetKind},
     },
 };
@@ -164,9 +164,13 @@ pub(super) fn create_window(
             None,
         )
         .map_err(to_io)?;
-        apply_window_chrome(hwnd);
-        apply_chat_round_region(hwnd, ow, oh, dpi);
-        let backdrop = theme::capture_blurred_backdrop(hwnd, dpi);
+        let acrylic = theme::apply_window_acrylic(hwnd);
+        let backdrop = if acrylic {
+            None
+        } else {
+            apply_chat_round_region(hwnd, ow, oh, dpi);
+            theme::capture_blurred_backdrop(hwnd, dpi)
+        };
         let (fonts, input_brush) = (UiFonts::new(dpi), ChatInputBrush::new());
         let make = |class, text, style, r: Rect2, font, id| {
             spawn_child(
@@ -223,6 +227,7 @@ pub(super) fn create_window(
             dpi,
             fonts,
             input_brush,
+            acrylic,
             backdrop,
             last_frame: None,
             capturing_backdrop: false,

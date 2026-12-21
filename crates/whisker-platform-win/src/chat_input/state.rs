@@ -23,6 +23,7 @@ pub(super) struct ChatWindow {
     pub(super) dpi: i32,
     pub(super) fonts: UiFonts,
     pub(super) input_brush: ChatInputBrush,
+    pub(super) acrylic: bool,
     pub(super) backdrop: Option<Frame>,
     pub(super) last_frame: Option<Frame>,
     pub(super) capturing_backdrop: bool,

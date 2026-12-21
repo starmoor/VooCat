@@ -8,8 +8,9 @@ mod segmented;
 mod toggles;
 
 pub use panel::{
-    CALL_FROST_DARK, CALL_FROST_LIGHT, CALL_INPUT_DARK, CALL_INPUT_LIGHT, render_frosted_call_bg,
-    render_panel_bg, render_panel_bg_with_backdrop,
+    CALL_FROST_DARK, CALL_FROST_LIGHT, CALL_INPUT_DARK, CALL_INPUT_LIGHT, render_acrylic_call_bg,
+    render_frosted_call_bg, render_panel_bg, render_panel_bg_acrylic,
+    render_panel_bg_with_backdrop,
 };
 pub use segmented::render_segmented_frame;
 pub use toggles::{render_checkbox_frame, render_toggle_frame};

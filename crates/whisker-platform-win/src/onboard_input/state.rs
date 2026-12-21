@@ -27,6 +27,7 @@ pub(super) struct OnboardWindow {
     pub(super) brushes: UiBrushes,
     pub(super) call_input_brush: CallInputBrush,
     pub(super) key_brush: ColorKeyBrush,
+    pub(super) acrylic: bool,
     pub(super) backdrop: Option<Frame>,
     pub(super) last_call_frame: Option<Frame>,
     pub(super) kind: ActiveKind,

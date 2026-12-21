@@ -95,6 +95,50 @@ pub(crate) fn apply_sidebar_acrylic(hwnd: HWND, sidebar_px: i32) -> bool {
     }
 }
 
+/// 为整窗启用 Win11 22H2+ 原生实时 Acrylic 亚克力磨砂（`DWMSBT_TRANSIENTWINDOW` + 整窗玻璃扩展）。
+/// Win10 或不支持的系统自动回退 `apply_window_chrome` 并返回 `false`。
+pub(crate) fn apply_window_acrylic(hwnd: HWND) -> bool {
+    if hwnd.is_invalid() {
+        return false;
+    }
+    let dark = is_dark();
+    let theme = Theme::sequoia(dark);
+    let set_u32 = |attr, val: u32| unsafe {
+        DwmSetWindowAttribute(hwnd, attr, (&val as *const u32).cast::<c_void>(), 4)
+    };
+    let _ = set_u32(DWMWA_USE_IMMERSIVE_DARK_MODE, u32::from(dark));
+    let _ = set_u32(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND.0 as u32);
+    let _ = set_u32(DWMWA_TEXT_COLOR, colorref(theme.text_primary));
+    let _ = set_u32(DWMWA_BORDER_COLOR, colorref(theme.card_border_solid));
+    let _ = set_u32(DWMWA_CAPTION_COLOR, DWMWA_COLOR_DEFAULT);
+    let backdrop = DWMSBT_ACRYLIC;
+    let backdrop_ok = unsafe {
+        DwmSetWindowAttribute(
+            hwnd,
+            DWMWA_SYSTEMBACKDROP_TYPE,
+            (&backdrop as *const DWM_SYSTEMBACKDROP_TYPE).cast::<c_void>(),
+            size_of::<DWM_SYSTEMBACKDROP_TYPE>() as u32,
+        )
+    }
+    .is_ok();
+    if !backdrop_ok {
+        apply_window_chrome(hwnd);
+        return false;
+    }
+    let margins = MARGINS {
+        cxLeftWidth: -1,
+        cxRightWidth: -1,
+        cyTopHeight: -1,
+        cyBottomHeight: -1,
+    };
+    if unsafe { DwmExtendFrameIntoClientArea(hwnd, &margins) }.is_ok() {
+        true
+    } else {
+        apply_window_chrome(hwnd);
+        false
+    }
+}
+
 /// 为带滚动条或列表框的 Win32 控件应用 `DarkMode_Explorer`（浅色时恢复默认主题）。
 pub(crate) unsafe fn apply_control_theme(hwnd: HWND) {
     if hwnd.is_invalid() {

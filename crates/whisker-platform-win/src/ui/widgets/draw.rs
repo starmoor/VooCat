@@ -25,7 +25,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
 
 use super::cartoon::{CARTOON_INK, render_cartoon_button_frame};
 use super::{CtrlVisual, WidgetKind};
-use crate::ui::{SurfaceRole, blit_frame, dpi_scale, scale_dpi, theme};
+use crate::ui::{
+    CompositedLabel, SurfaceRole, blit_frame, dpi_scale, paint_composited_frame, scale_dpi, theme,
+};
 
 /// 将预乘 RGBA 源帧按 Porter-Duff source-over 合成到不透明磨砂背板切片上。
 pub(crate) fn composite_premul_over(dst: &mut Frame, src: &Frame) {
@@ -260,4 +262,82 @@ pub(crate) unsafe fn draw_owner_item_with_backdrop(
         }
     }
     true
+}
+
+/// 在 Win11 DWM Acrylic 表面上绘制自绘按钮或链接：透明外角透出实时毛玻璃，
+/// 文字通过 `DrawThemeTextEx(DTT_COMPOSITED)` 写入完整 Alpha，避免发虚或消失。
+pub(crate) unsafe fn draw_owner_item_acrylic(dis: &DRAWITEMSTRUCT, dpi: i32, parent: HWND) -> bool {
+    let raw = unsafe { GetWindowLongPtrW(dis.hwndItem, GWLP_USERDATA) };
+    if raw == 0 {
+        return false;
+    }
+    let vis = unsafe { &*(raw as *const CtrlVisual) };
+    let (kind, hovered, pressed, checked) = (vis.kind, vis.hovered, vis.pressed, vis.checked);
+    let disabled = (dis.itemState.0 & ODS_DISABLED.0) != 0;
+    let focused =
+        (dis.itemState.0 & ODS_FOCUS.0) != 0 && (dis.itemState.0 & ODS_NOFOCUSRECT.0) == 0;
+    let state = ControlState {
+        hovered,
+        pressed: pressed || (dis.itemState.0 & ODS_SELECTED.0) != 0,
+        focused,
+        disabled,
+        checked,
+    };
+    let pw = dis.rcItem.right.saturating_sub(dis.rcItem.left).max(0) as u32;
+    let ph = dis.rcItem.bottom.saturating_sub(dis.rcItem.top).max(0) as u32;
+    if pw == 0 || ph == 0 {
+        return true;
+    }
+    let (scale, t) = (dpi_scale(dpi), theme::current());
+    let mut text_rc = RECT {
+        left: 0,
+        top: 0,
+        right: pw as i32,
+        bottom: ph as i32,
+    };
+    let center_fmt = (DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS).0;
+    let left_fmt = (DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS).0;
+    let (frame, fg, fmt) = match kind {
+        WidgetKind::FrostedPush { kind }
+        | WidgetKind::Push {
+            kind,
+            bg: SurfaceRole::Window,
+        } => {
+            let Some(f) = render_button_frame(pw, ph, scale, [0, 0, 0, 0], t, kind, state) else {
+                return false;
+            };
+            let pad = scale_dpi(6, dpi);
+            text_rc.left += pad;
+            text_rc.right = (text_rc.right - pad).max(text_rc.left);
+            (f, button_text_color(t, kind, state), center_fmt)
+        }
+        WidgetKind::Link { bg: None } => {
+            let color = match (state.disabled, state.pressed, state.hovered) {
+                (true, _, _) => t.text_disabled,
+                (_, true, _) => t.accent_pressed,
+                (_, _, true) => t.accent_hover,
+                _ => t.accent,
+            };
+            (Frame::empty(pw, ph), color, left_fmt)
+        }
+        _ => return unsafe { draw_owner_item_with_backdrop(dis, dpi, parent, None) },
+    };
+    let text = unsafe { crate::window_text(dis.hwndItem) };
+    let font = HFONT(unsafe { SendMessageW(dis.hwndItem, WM_GETFONT, None, None).0 } as *mut _);
+    let label = CompositedLabel {
+        rect: text_rc,
+        font,
+        color: fg,
+        text: &text,
+        flags: fmt,
+    };
+    let labels = if text.is_empty() || text_rc.right <= text_rc.left {
+        &[][..]
+    } else {
+        std::slice::from_ref(&label)
+    };
+    if unsafe { paint_composited_frame(dis.hwndItem, dis.hDC, &frame, labels) } {
+        return true;
+    }
+    unsafe { draw_owner_item_with_backdrop(dis, dpi, parent, None) }
 }
