@@ -3,7 +3,8 @@
 #
 # 用法: scripts/dev.sh <命令>
 #   check              格式、clippy、测试、索引一致性与架构/文档红线，只动 Mac
-#   build [--debug]    交叉编译 Windows exe 到 dist/voocat.exe
+#   sync-icon          从 docs/assets/logo.png 重新生成 crates/voocat/voocat.ico
+#   build [--debug]    交叉编译 Windows exe 到 dist/voocat.exe（logo 更新时自动同步图标）
 #   package            打便携发布包 dist/voocat-<版本>-windows-x86_64.zip 与 .sha256
 #   push               停掉远端所有 voocat 进程（先礼貌停止再强杀兜底）并推送 dist/voocat.exe
 #   deploy [--debug] [--launch [id]]
@@ -133,10 +134,17 @@ join_continuations() {
   }' "$1"
 }
 
+cmd_sync_icon() {
+  python3 "$ROOT/scripts/sync-icon.py"
+}
+
 cmd_build() {
   local profile="release" out="release"
   # 内置 dev profile 的产物目录叫 debug，不叫 dev。
   if [ "${1:-}" = "--debug" ]; then profile="dev"; out="debug"; fi
+  if [ -f "$ROOT/docs/assets/logo.png" ] && { [ ! -f "$ROOT/crates/voocat/voocat.ico" ] || [ "$ROOT/docs/assets/logo.png" -nt "$ROOT/crates/voocat/voocat.ico" ]; }; then
+    cmd_sync_icon
+  fi
   cargo build -q --profile "$profile" --target "$TARGET" -p voocat
   mkdir -p dist
   cp "${CARGO_TARGET_DIR:-target}/$TARGET/$out/voocat.exe" "$EXE"
@@ -527,6 +535,7 @@ cmd_check() {
 
 case "${1:-}" in
   check) cmd_check ;;
+  sync-icon) cmd_sync_icon ;;
   build) cmd_build "${2:-}" ;;
   package) cmd_package ;;
   push) cmd_push ;;
