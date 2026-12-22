@@ -308,6 +308,7 @@ pub(in crate::runtime::helpers) fn scene_overlays_from_world(
         return scene::SceneOverlays {
             pomodoro_capsule: None,
             idle_theater: None,
+            focus_guard: None,
         };
     }
     let idle_theater = world.idle_theater_snapshot().map(|s| {
@@ -322,6 +323,10 @@ pub(in crate::runtime::helpers) fn scene_overlays_from_world(
             ..IdleTheaterSpec::new(kind, s.phase)
         }
     });
+    let focus_guard = world.pomodoro_status(now).quiet_focus.then(|| {
+        let pulse_phase = ((now.0 as f32 / 1000.0) / 4.2).rem_euclid(1.0);
+        scene::FocusGuardSpec::new(pulse_phase).with_dark_mode(settings.moonlight_tint)
+    });
     scene::SceneOverlays {
         pomodoro_capsule: super::super::super::driver::pomodoro_window::pomodoro_capsule_from_world(
             world,
@@ -329,5 +334,6 @@ pub(in crate::runtime::helpers) fn scene_overlays_from_world(
             settings.moonlight_tint,
         ),
         idle_theater,
+        focus_guard,
     }
 }

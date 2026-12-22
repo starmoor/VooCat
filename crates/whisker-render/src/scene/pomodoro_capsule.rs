@@ -518,6 +518,7 @@ mod tests {
             SceneOverlays {
                 pomodoro_capsule: Some(spec),
                 idle_theater: None,
+                focus_guard: None,
             },
         )
         .unwrap();
