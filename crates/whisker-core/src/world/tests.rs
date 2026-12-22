@@ -36,6 +36,8 @@ mod milestone_easter_egg;
 #[cfg(test)]
 mod mind;
 #[cfg(test)]
+mod night_owl;
+#[cfg(test)]
 mod pawprints_and_nest;
 #[cfg(test)]
 mod pedometer_and_timer;

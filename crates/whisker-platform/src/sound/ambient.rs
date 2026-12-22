@@ -37,6 +37,98 @@ impl AmbientSoundKind {
     }
 }
 
+/// 昼夜音景时段分档（ID-83）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum CircadianSoundBand {
+    /// 白天（`07:00–17:59`）：保持设定音量，自动档推荐暖阳微噪。
+    Day,
+    /// 傍晚（`18:00–21:59`）：轻微柔化音量，自动档推荐细雨微噪。
+    Evening,
+    /// 深夜（`22:00–06:59`）：柔和降噪护耳，自动档推荐低频轻呼噜。
+    Night,
+}
+
+/// 白天时段音量柔和系数（`07:00–17:59`）。
+pub const CIRCADIAN_DAY_VOLUME_SCALE: f32 = 1.0;
+/// 傍晚时段音量柔和系数（`18:00–21:59`）。
+pub const CIRCADIAN_EVENING_VOLUME_SCALE: f32 = 0.85;
+/// 深夜时段音量柔和系数（`22:00–06:59`）。
+pub const CIRCADIAN_NIGHT_VOLUME_SCALE: f32 = 0.62;
+/// 启用月光护眼（`moonlight_tint`）时叠乘的轻度降噪系数。
+pub const CIRCADIAN_MOONLIGHT_FACTOR: f32 = 0.85;
+/// 昼夜与月光叠乘后的音量系数下限，防止极静时段变成完全无声。
+pub const CIRCADIAN_MIN_VOLUME_SCALE: f32 = 0.35;
+
+/// 昼夜音景解析结果（纯计算，零外部依赖）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CircadianSoundPlan {
+    pub band: CircadianSoundBand,
+    pub kind: AmbientSoundKind,
+    pub volume_scale: f32,
+}
+
+/// 按本地小时（`0..=23`，越界按 `mod 24` 归一）划分昼夜音景时段。
+pub const fn circadian_sound_band(local_hour: u8) -> CircadianSoundBand {
+    match local_hour % 24 {
+        7..=17 => CircadianSoundBand::Day,
+        18..=21 => CircadianSoundBand::Evening,
+        _ => CircadianSoundBand::Night,
+    }
+}
+
+/// 自动昼夜音景推荐音色：白天暖阳微噪、傍晚细雨微噪、深夜低频轻呼噜。
+pub const fn resolve_auto_circadian_kind(local_hour: u8) -> AmbientSoundKind {
+    match circadian_sound_band(local_hour) {
+        CircadianSoundBand::Day => AmbientSoundKind::Sunbeam,
+        CircadianSoundBand::Evening => AmbientSoundKind::Rain,
+        CircadianSoundBand::Night => AmbientSoundKind::Purr,
+    }
+}
+
+/// 计算指定本地小时与月光护眼开关下的音量柔和系数（保证落在 `[CIRCADIAN_MIN_VOLUME_SCALE, 1.0]`）。
+pub fn circadian_volume_scale(local_hour: u8, moonlight_tint: bool) -> f32 {
+    let base = match circadian_sound_band(local_hour) {
+        CircadianSoundBand::Day => CIRCADIAN_DAY_VOLUME_SCALE,
+        CircadianSoundBand::Evening => CIRCADIAN_EVENING_VOLUME_SCALE,
+        CircadianSoundBand::Night => CIRCADIAN_NIGHT_VOLUME_SCALE,
+    };
+    let combined = if moonlight_tint {
+        base * CIRCADIAN_MOONLIGHT_FACTOR
+    } else {
+        base
+    };
+    combined.clamp(CIRCADIAN_MIN_VOLUME_SCALE, 1.0)
+}
+
+/// 将基础音量百分比（`0..=100`）按昼夜与月光护眼系数缩放；非零输入至少保留 `1%` 防止误静音。
+pub fn apply_circadian_volume(volume_pct: u8, local_hour: u8, moonlight_tint: bool) -> u8 {
+    let clamped = volume_pct.min(100);
+    if clamped == 0 {
+        return 0;
+    }
+    let scaled = (f32::from(clamped) * circadian_volume_scale(local_hour, moonlight_tint)).round();
+    (scaled as i32).clamp(1, 100) as u8
+}
+
+/// 解析昼夜音景建议：`Off` 保持关闭（缩放系数为 `0.0`），其余保留用户选定底噪并附加昼夜柔和系数。
+pub fn resolve_circadian_soundscape(
+    local_hour: u8,
+    selected: AmbientSoundKind,
+    moonlight_tint: bool,
+) -> CircadianSoundPlan {
+    let band = circadian_sound_band(local_hour);
+    let volume_scale = if selected == AmbientSoundKind::Off {
+        0.0
+    } else {
+        circadian_volume_scale(local_hour, moonlight_tint)
+    };
+    CircadianSoundPlan {
+        band,
+        kind: selected,
+        volume_scale,
+    }
+}
+
 /// 合成完成的可无缝循环单声道 16-bit PCM 伴随音频段。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AmbientLoop {
@@ -343,5 +435,43 @@ mod tests {
                 prev_peak = peak;
             }
         }
+    }
+
+    #[test]
+    fn circadian_soundscape_bands_moonlight_and_floor_guards() {
+        for h in 7u8..=17 {
+            assert_eq!(circadian_sound_band(h), CircadianSoundBand::Day);
+            assert_eq!(resolve_auto_circadian_kind(h), AmbientSoundKind::Sunbeam);
+            assert!((circadian_volume_scale(h, false) - 1.0).abs() < 1e-6);
+        }
+        for h in 18u8..=21 {
+            assert_eq!(circadian_sound_band(h), CircadianSoundBand::Evening);
+            assert_eq!(resolve_auto_circadian_kind(h), AmbientSoundKind::Rain);
+            assert!((circadian_volume_scale(h, false) - 0.85).abs() < 1e-6);
+        }
+        for h in [22u8, 23, 0, 1, 6] {
+            assert_eq!(circadian_sound_band(h), CircadianSoundBand::Night);
+            assert_eq!(resolve_auto_circadian_kind(h), AmbientSoundKind::Purr);
+            assert!((circadian_volume_scale(h, false) - 0.62).abs() < 1e-6);
+        }
+
+        // 月光护眼在深夜进一步柔和降噪，但严格不低于下限且非零音量不会归零。
+        let night_moon = circadian_volume_scale(23, true);
+        assert!((CIRCADIAN_MIN_VOLUME_SCALE..0.62).contains(&night_moon));
+        assert_eq!(apply_circadian_volume(0, 23, true), 0);
+        assert_eq!(apply_circadian_volume(1, 23, true), 1);
+        assert_eq!(apply_circadian_volume(100, 12, false), 100);
+        assert_eq!(apply_circadian_volume(100, 19, false), 85);
+        assert_eq!(apply_circadian_volume(100, 23, false), 62);
+        assert_eq!(apply_circadian_volume(100, 23, true), 53);
+
+        // Off 保持关闭，其余底噪保留原音色并附带缩放系数。
+        let off = resolve_circadian_soundscape(23, AmbientSoundKind::Off, true);
+        assert_eq!(off.kind, AmbientSoundKind::Off);
+        assert_eq!(off.volume_scale, 0.0);
+        let rain = resolve_circadian_soundscape(19, AmbientSoundKind::Rain, false);
+        assert_eq!(rain.band, CircadianSoundBand::Evening);
+        assert_eq!(rain.kind, AmbientSoundKind::Rain);
+        assert!((rain.volume_scale - 0.85).abs() < 1e-6);
     }
 }
