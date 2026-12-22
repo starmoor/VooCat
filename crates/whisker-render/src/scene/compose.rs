@@ -110,6 +110,12 @@ pub(super) fn compose_scene(
     if let Some(cel) = overlays.celebration {
         cat::draw_celebration_fx(&mut cv, cel, (0.0, CAT_TOP));
     }
+    if let Some(glow) = overlays.wind_down_glow {
+        cat::draw_wind_down_glow(&mut cv, glow, (38.0, CAT_TOP + 42.0));
+    }
+    if let Some(lamp) = overlays.night_lamp {
+        cat::draw_night_lamp(&mut cv, lamp, (158.0, CAT_TOP + 126.0));
+    }
     if let Some(spark) = overlays.mood_spark {
         cat::draw_mood_spark(&mut cv, spark, (148.0, CAT_TOP + 54.0));
     }
@@ -240,6 +246,8 @@ mod tests {
                 ritual_fx: None,
                 celebration: None,
                 mood_spark: None,
+                wind_down_glow: None,
+                night_lamp: None,
             },
         )
         .unwrap();

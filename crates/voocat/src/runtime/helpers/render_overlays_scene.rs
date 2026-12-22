@@ -335,6 +335,8 @@ pub(in crate::runtime::helpers) fn scene_overlays_with_cues_from_world(
             ritual_fx: None,
             celebration: None,
             mood_spark: None,
+            wind_down_glow: None,
+            night_lamp: None,
         };
     }
     let idle_theater = world.idle_theater_snapshot().map(|s| {
@@ -388,5 +390,7 @@ pub(in crate::runtime::helpers) fn scene_overlays_with_cues_from_world(
         ritual_fx,
         celebration,
         mood_spark,
+        wind_down_glow: None,
+        night_lamp: None,
     }
 }

@@ -290,3 +290,6 @@ fn look_with_accessory_maps_valid_names_and_falls_back_safely() {
 
 #[path = "render_overlays_tests_scene.rs"]
 mod scene_tests;
+
+#[path = "render_overlays_tests_wind_down.rs"]
+mod wind_down_tests;
