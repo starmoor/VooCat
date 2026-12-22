@@ -22,6 +22,7 @@ pub(super) const PAGE_APPEARANCE: usize = 1;
 pub(super) const PAGE_AUDIO: usize = 2;
 pub(super) const PAGE_LLM_MODS: usize = 3;
 pub(super) const PAGE_ADVANCED: usize = 4;
+pub(super) const PAGE_FOCUS_REM: usize = 5;
 
 pub(super) const SS_NOPREFIX_VAL: u32 = 0x0080;
 pub(super) const SS_ENDELLIPSIS_VAL: u32 = 0x4000;
@@ -101,6 +102,10 @@ const CARDS_ADVANCED: [CardSpec; 2] = [
     CardSpec::new(196.0, 46.0, 564.0, 96.0),
     CardSpec::new(196.0, 158.0, 564.0, 46.0),
 ];
+const CARDS_FOCUS_REM: [CardSpec; 2] = [
+    CardSpec::new(196.0, 46.0, 564.0, 122.0),
+    CardSpec::new(196.0, 184.0, 564.0, 146.0),
+];
 
 /// 按分页索引返回该页右侧全部单列分组卡片。
 pub(super) const fn page_cards(page: usize) -> &'static [CardSpec] {
@@ -109,6 +114,7 @@ pub(super) const fn page_cards(page: usize) -> &'static [CardSpec] {
         PAGE_AUDIO => &CARDS_AUDIO,
         PAGE_LLM_MODS => &CARDS_LLM_MODS,
         PAGE_ADVANCED => &CARDS_ADVANCED,
+        PAGE_FOCUS_REM => &CARDS_FOCUS_REM,
         _ => &CARDS_COMPANION,
     }
 }
@@ -143,6 +149,7 @@ const DIVS_LLM_MODS: [DividerSpec; 5] = [
     div(176.0, 780.0, 588.0),
 ];
 const DIVS_ADVANCED: [DividerSpec; 1] = [div(176.0, 780.0, 588.0)];
+const DIVS_FOCUS_REM: [DividerSpec; 1] = [div(176.0, 780.0, 588.0)];
 
 /// 按分页索引返回该页卡片内行分隔线与固定底栏顶部分隔线。
 pub(super) const fn page_dividers(page: usize) -> &'static [DividerSpec] {
@@ -151,6 +158,7 @@ pub(super) const fn page_dividers(page: usize) -> &'static [DividerSpec] {
         PAGE_AUDIO => &DIVS_AUDIO,
         PAGE_LLM_MODS => &DIVS_LLM_MODS,
         PAGE_ADVANCED => &DIVS_ADVANCED,
+        PAGE_FOCUS_REM => &DIVS_FOCUS_REM,
         _ => &DIVS_COMPANION,
     }
 }

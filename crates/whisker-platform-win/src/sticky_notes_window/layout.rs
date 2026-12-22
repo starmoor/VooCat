@@ -1,11 +1,11 @@
-//! 「今日便签」迷你桌面便签浮窗的 macOS 15 分组卡片逻辑布局、子控件创建、列表刷新与 DPI 重排。
+//! 「今日便签」无边框圆角毛玻璃浮窗的 macOS 15 分组卡片逻辑布局、子控件创建、列表刷新与 DPI 重排。
 
 use whisker_platform::sticky_notes::{MAX_STICKY_NOTES, StickyNoteList};
 use whisker_render::ui::{CardSpec, DividerSpec, InputSpec, controls::ButtonKind};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, WPARAM};
 use windows::Win32::Graphics::Gdi::{HFONT, InvalidateRect};
 use windows::Win32::UI::WindowsAndMessaging::{
-    BS_OWNERDRAW, ES_AUTOHSCROLL, GetDlgItem, IDOK, SW_HIDE, SW_SHOW, SendMessageW, SetWindowTextW,
+    BS_OWNERDRAW, ES_AUTOHSCROLL, GetDlgItem, SW_HIDE, SW_SHOW, SendMessageW, SetWindowTextW,
     ShowWindow, WINDOW_STYLE, WS_CHILD, WS_TABSTOP, WS_VISIBLE,
 };
 use windows::core::PCWSTR;
@@ -19,10 +19,8 @@ use crate::{
 };
 
 pub(super) const CLIENT_W: i32 = 380;
-pub(super) const CLIENT_H: i32 = 386;
+pub(super) const CLIENT_H: i32 = 396;
 
-pub(super) const ID_SEC_TITLE: i32 = 4301;
-pub(super) const ID_COUNT_LABEL: i32 = 4302;
 pub(super) const ID_EMPTY_LABEL: i32 = 4303;
 pub(super) const ID_NOTE_INPUT: i32 = 4304;
 pub(super) const ID_NOTE_ADD: i32 = 4305;
@@ -37,7 +35,6 @@ const BM_SETCHECK_MSG: u32 = 0x00F1;
 const EM_SETLIMITTEXT: u32 = 0x00C5;
 const SS_NOPREFIX_VAL: u32 = 0x0080;
 const SS_ENDELLIPSIS_VAL: u32 = 0x4000;
-const SS_RIGHT_VAL: u32 = 0x0002;
 
 #[derive(Clone, Copy)]
 pub(super) struct BoxRect {
@@ -68,36 +65,34 @@ impl BoxRect {
     }
 }
 
-pub(super) const CARDS: [CardSpec; 1] = [CardSpec::new(14.0, 34.0, 352.0, 294.0)];
+pub(super) const CARDS: [CardSpec; 1] = [CardSpec::new(14.0, 44.0, 352.0, 294.0)];
 
 pub(super) const DIVIDERS: [DividerSpec; 2] = [
     DividerSpec {
         x0: 26.0,
         x1: 354.0,
-        y: 256.0,
+        y: 266.0,
     },
     DividerSpec {
         x0: 14.0,
         x1: 366.0,
-        y: 336.0,
+        y: 346.0,
     },
 ];
 
-pub(super) const R_TITLE: BoxRect = BoxRect::new(18, 12, 220, 18);
-pub(super) const R_COUNT: BoxRect = BoxRect::new(244, 12, 118, 18);
-pub(super) const R_EMPTY: BoxRect = BoxRect::new(28, 126, 324, 22);
-pub(super) const R_INPUT: BoxRect = BoxRect::new(26, 268, 252, 28);
-pub(super) const R_ADD: BoxRect = BoxRect::new(286, 268, 68, 28);
-pub(super) const R_HINT: BoxRect = BoxRect::new(26, 302, 328, 18);
-pub(super) const R_CLEAR: BoxRect = BoxRect::new(14, 346, 108, 28);
-pub(super) const R_CLOSE: BoxRect = BoxRect::new(282, 346, 84, 28);
+pub(super) const R_COUNT: BoxRect = BoxRect::new(220, 7, 118, 24);
+pub(super) const R_EMPTY: BoxRect = BoxRect::new(28, 136, 324, 22);
+pub(super) const R_INPUT: BoxRect = BoxRect::new(26, 278, 252, 28);
+pub(super) const R_ADD: BoxRect = BoxRect::new(286, 278, 68, 28);
+pub(super) const R_HINT: BoxRect = BoxRect::new(26, 312, 328, 18);
+pub(super) const R_CLEAR: BoxRect = BoxRect::new(258, 356, 108, 28);
 
 pub(super) const fn row_check_rect(idx: usize) -> BoxRect {
-    BoxRect::new(26, 46 + (idx as i32) * 40, 292, 28)
+    BoxRect::new(26, 56 + (idx as i32) * 40, 292, 28)
 }
 
 pub(super) const fn row_del_rect(idx: usize) -> BoxRect {
-    BoxRect::new(324, 48 + (idx as i32) * 40, 30, 24)
+    BoxRect::new(324, 58 + (idx as i32) * 40, 30, 24)
 }
 
 pub(super) const INPUT_FRAMES: [(i32, BoxRect); 1] = [(ID_NOTE_INPUT, R_INPUT)];
@@ -105,27 +100,18 @@ pub(super) const INPUT_FRAMES: [(i32, BoxRect); 1] = [(ID_NOTE_INPUT, R_INPUT)];
 #[derive(Clone, Copy)]
 pub(super) struct FontHandles {
     pub(super) body: HFONT,
-    pub(super) semibold: HFONT,
-    pub(super) section: HFONT,
     pub(super) caption: HFONT,
 }
 
-pub(super) fn is_window_bg_static(id: i32) -> bool {
-    matches!(id, ID_SEC_TITLE | ID_COUNT_LABEL)
-}
-
 pub(super) fn is_secondary_static(id: i32) -> bool {
-    matches!(
-        id,
-        ID_SEC_TITLE | ID_COUNT_LABEL | ID_EMPTY_LABEL | ID_HINT_LABEL
-    )
+    matches!(id, ID_EMPTY_LABEL | ID_HINT_LABEL)
 }
 
 pub(super) fn format_progress(list: &StickyNoteList) -> String {
     format!("{}/{} 已完成", list.done_count(), list.items.len())
 }
 
-/// 在迷你便签浮窗内创建标题、5 条可复用目标行、底部输入框与操作按钮。
+/// 在无边框浮窗壳内创建 5 条可复用目标行、底部输入框与清理按钮（标题与关闭按钮由浮窗壳绘制）。
 pub(super) unsafe fn populate_controls(
     hwnd: HWND,
     inst: HINSTANCE,
@@ -152,27 +138,9 @@ pub(super) unsafe fn populate_controls(
         )
     };
     let st_line = WS_CHILD.0 | WS_VISIBLE.0 | SS_NOPREFIX_VAL | SS_ENDELLIPSIS_VAL;
-    let st_right = st_line | SS_RIGHT_VAL;
     let edit_style = WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | ES_AUTOHSCROLL as u32;
     let btn_style = WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | BS_OWNERDRAW as u32;
 
-    make(
-        "STATIC",
-        "今日便签（最多 5 条）",
-        st_line,
-        R_TITLE,
-        fonts.section,
-        ID_SEC_TITLE,
-    );
-    let progress = format_progress(list);
-    make(
-        "STATIC",
-        &progress,
-        st_right,
-        R_COUNT,
-        fonts.caption,
-        ID_COUNT_LABEL,
-    );
     make(
         "STATIC",
         "还没有今日小目标，在下方写一条吧",
@@ -240,7 +208,6 @@ pub(super) unsafe fn populate_controls(
         fonts.body,
         ID_NOTE_CLEAR,
     );
-    let close_btn = make("BUTTON", "关闭", btn_style, R_CLOSE, fonts.semibold, IDOK.0);
 
     unsafe {
         widgets::attach_widget(
@@ -259,27 +226,12 @@ pub(super) unsafe fn populate_controls(
             },
             false,
         );
-        widgets::attach_widget(
-            close_btn,
-            WidgetKind::Push {
-                kind: ButtonKind::Primary,
-                bg: SurfaceRole::Window,
-            },
-            false,
-        );
         sync_list_controls(hwnd, list);
     }
 }
 
-/// 将 `StickyNoteList` 同步到 5 行复选框、删除按钮、空态提示与进度文案。
+/// 将 `StickyNoteList` 同步到 5 行复选框、删除按钮与空态提示。
 pub(super) unsafe fn sync_list_controls(hwnd: HWND, list: &StickyNoteList) {
-    if let Ok(lbl) = unsafe { GetDlgItem(Some(hwnd), ID_COUNT_LABEL) } {
-        let wide = to_wide(&format_progress(list));
-        unsafe {
-            let _ = SetWindowTextW(lbl, PCWSTR(wide.as_ptr()));
-            let _ = InvalidateRect(Some(lbl), None, true);
-        }
-    }
     if let Ok(empty) = unsafe { GetDlgItem(Some(hwnd), ID_EMPTY_LABEL) } {
         unsafe {
             let _ = ShowWindow(
@@ -333,15 +285,12 @@ pub(super) unsafe fn sync_list_controls(hwnd: HWND, list: &StickyNoteList) {
 
 /// DPI 变化时按逻辑坐标重排全部子控件。
 pub(super) unsafe fn apply_layout(hwnd: HWND, dpi: i32) {
-    let fixed: [(i32, BoxRect); 8] = [
-        (ID_SEC_TITLE, R_TITLE),
-        (ID_COUNT_LABEL, R_COUNT),
+    let fixed: [(i32, BoxRect); 5] = [
         (ID_EMPTY_LABEL, R_EMPTY),
         (ID_NOTE_INPUT, R_INPUT.edit_inner()),
         (ID_NOTE_ADD, R_ADD),
         (ID_HINT_LABEL, R_HINT),
         (ID_NOTE_CLEAR, R_CLEAR),
-        (IDOK.0, R_CLOSE),
     ];
     for (id, r) in fixed {
         if let Ok(child) = unsafe { GetDlgItem(Some(hwnd), id) } {
@@ -363,21 +312,19 @@ pub(super) unsafe fn apply_layout(hwnd: HWND, dpi: i32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::ui::floating_shell::SHELL_HEADER_H;
 
     fn overlaps(a: BoxRect, b: BoxRect) -> bool {
         a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
     }
 
     #[test]
-    fn sticky_notes_layout_stays_within_client_and_never_overlaps() {
+    fn sticky_notes_layout_stays_within_client_below_header_and_never_overlaps() {
         let mut rects = vec![
-            (ID_SEC_TITLE, R_TITLE),
-            (ID_COUNT_LABEL, R_COUNT),
             (ID_NOTE_INPUT, R_INPUT),
             (ID_NOTE_ADD, R_ADD),
             (ID_HINT_LABEL, R_HINT),
             (ID_NOTE_CLEAR, R_CLEAR),
-            (IDOK.0, R_CLOSE),
         ];
         for idx in 0..MAX_STICKY_NOTES {
             rects.push((ID_ROW_CHECK_BASE + idx as i32, row_check_rect(idx)));
@@ -385,8 +332,8 @@ mod tests {
         }
         for &(id, r) in &rects {
             assert!(
-                r.x >= 0 && r.y >= 0 && r.x + r.w <= CLIENT_W && r.y + r.h <= CLIENT_H,
-                "控件 {id} 越界：({},{},{},{})",
+                r.x >= 0 && r.y >= SHELL_HEADER_H && r.x + r.w <= CLIENT_W && r.y + r.h <= CLIENT_H,
+                "控件 {id} 越界或侵入顶部浮窗壳标题区：({},{},{},{})",
                 r.x,
                 r.y,
                 r.w,

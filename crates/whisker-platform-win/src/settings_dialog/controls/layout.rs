@@ -13,10 +13,10 @@ use super::super::sidebar::PAGE_TITLES;
 use super::super::*;
 use super::{
     BoxRect, FontHandles, PAGE_ADVANCED, PAGE_APPEARANCE, PAGE_AUDIO, PAGE_COMPANION,
-    PAGE_LLM_MODS, R_AMBIENT_VOL, R_BASE_URL, R_CAT_NAME, R_DATA_DIR, R_INST_LIST, R_KEY,
-    R_MOD_LIST, R_MODEL, R_MODEL_PICK, R_POMO_BREAK, R_POMO_FOCUS, R_REM_AT, R_REM_DAYS, R_REM_DEL,
-    R_REM_EVERY, R_REM_HINT, R_REM_LIST, R_REM_PRUNE, R_REM_TEXT, R_REM_TOGGLE, R_REM_WINDOW,
-    R_VOLUME, R_WEATHER_CITY, br, rem_at_frame,
+    PAGE_FOCUS_REM, PAGE_LLM_MODS, R_AMBIENT_VOL, R_BASE_URL, R_CAT_NAME, R_DATA_DIR, R_INST_LIST,
+    R_KEY, R_MOD_LIST, R_MODEL, R_MODEL_PICK, R_POMO_BREAK, R_POMO_FOCUS, R_REM_AT, R_REM_DAYS,
+    R_REM_DEL, R_REM_EVERY, R_REM_HINT, R_REM_LIST, R_REM_PRUNE, R_REM_TEXT, R_REM_TOGGLE,
+    R_REM_WINDOW, R_VOLUME, R_WEATHER_CITY, br, rem_at_frame,
 };
 
 #[derive(Clone, Copy)]
@@ -293,6 +293,31 @@ const LAYOUT_TABLE: &[LayoutRow] = &[
         ID_SHOW_DEBUG_MENU,
         br(212, 168, 532, 26),
         Body,
+    ),
+    // Page 5: 专注与提醒（Step 0 空骨架）
+    item(
+        PAGE_FOCUS_REM,
+        ID_SEC_FOCUS_POMO,
+        br(212, 60, 200, 18),
+        Section,
+    ),
+    item(
+        PAGE_FOCUS_REM,
+        ID_FOCUS_POMO_HINT,
+        br(212, 88, 532, 24),
+        Caption,
+    ),
+    item(
+        PAGE_FOCUS_REM,
+        ID_SEC_FOCUS_REM,
+        br(212, 198, 200, 18),
+        Section,
+    ),
+    item(
+        PAGE_FOCUS_REM,
+        ID_FOCUS_REM_HINT,
+        br(212, 226, 532, 24),
+        Caption,
     ),
 ];
 

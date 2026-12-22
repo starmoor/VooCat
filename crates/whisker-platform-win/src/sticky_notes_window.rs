@@ -1,4 +1,4 @@
-//! 「今日便签」原生 Win32 迷你半透明浮窗：Sequoia 圆角卡片、Per-Monitor DPI、深浅主题热切与今日 5 条专注待办编辑。
+//! 「今日便签」原生 Win32 无边框圆角毛玻璃浮窗（浮窗壳首个样板）：Per-Monitor DPI、深浅主题热切与今日 5 条专注待办编辑。
 //! 子模块导航：几何布局与子控件同步 `layout`。
 
 mod layout;
@@ -6,48 +6,44 @@ mod layout;
 use std::{cell::RefCell, io};
 
 use whisker_platform::sticky_notes::{MAX_STICKY_NOTES, StickyNoteList};
-use whisker_render::ui::{PanelSurface, controls::render_panel_bg_acrylic};
-use windows::Win32::Foundation::{COLORREF, HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
+use whisker_render::ui::PanelSurface;
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, DT_END_ELLIPSIS, DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, EndPaint,
-    HBRUSH, HDC, InvalidateRect, PAINTSTRUCT,
+    DT_END_ELLIPSIS, DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, HDC, InvalidateRect,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::DRAWITEMSTRUCT;
 use windows::Win32::UI::WindowsAndMessaging::{
     BN_CLICKED, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow,
-    DispatchMessageW, EN_KILLFOCUS, EN_SETFOCUS, GWL_EXSTYLE, GetClientRect, GetDlgCtrlID,
-    GetDlgItem, GetMessageW, IDCANCEL, IDOK, IsDialogMessageW, LWA_ALPHA, MSG, PostQuitMessage,
-    SW_HIDE, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow,
-    SetLayeredWindowAttributes, SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow,
-    TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_CTLCOLORBTN,
-    WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DPICHANGED, WM_DRAWITEM, WM_ERASEBKGND, WM_PAINT,
-    WM_SETTINGCHANGE, WS_CAPTION, WS_CLIPCHILDREN, WS_EX_LAYERED, WS_EX_TOPMOST, WS_SYSMENU,
+    DispatchMessageW, EN_KILLFOCUS, EN_SETFOCUS, GetDlgCtrlID, GetDlgItem, GetMessageW, IDCANCEL,
+    IDOK, IsDialogMessageW, MSG, PostQuitMessage, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER,
+    SetForegroundWindow, SetWindowPos, SetWindowTextW, ShowWindow, TranslateMessage, WM_CLOSE,
+    WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLOREDIT, WM_CTLCOLORSTATIC, WM_DPICHANGED, WM_DRAWITEM,
+    WM_ERASEBKGND, WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_NCHITTEST, WM_PAINT, WM_SETTINGCHANGE,
 };
 use windows::core::PCWSTR;
 
 use crate::{
     to_io, to_wide,
     ui::{
-        CompositedLabel, DM_GETDEFID, SurfaceRole, UiBrushes, UiFonts, apply_fonts_to_tree,
-        apply_window_chrome, blit_frame, center_in_work, ctlcolor_btn, ctlcolor_edit,
-        ctlcolor_static, cursor_dpi_and_work, def_id_result, dpi_scale, init_common_controls,
-        invalidate_logical, outer_size_for_client, paint_composited_frame, paint_panel_bg,
-        scale_dpi, theme, widgets,
+        CompositedLabel, DM_GETDEFID, SurfaceRole, UiBrushes, UiFonts, WM_MOUSELEAVE_MSG,
+        apply_fonts_to_tree, center_in_work, ctlcolor_btn, ctlcolor_edit, ctlcolor_static,
+        cursor_dpi_and_work, def_id_result,
+        floating_shell::{
+            SHELL_EX_STYLE, SHELL_STYLE, apply_shell_chrome, clear_close_hover, handle_nchittest,
+            is_close_click, paint_shell_frame, title_rect, track_close_hover,
+        },
+        init_common_controls, invalidate_logical, outer_size_for_client, scale_dpi, theme, widgets,
     },
 };
 
 use layout::{
-    CARDS, CLIENT_H, CLIENT_W, DIVIDERS, FontHandles, ID_COUNT_LABEL, ID_HINT_LABEL, ID_NOTE_ADD,
-    ID_NOTE_CLEAR, ID_NOTE_INPUT, ID_ROW_CHECK_BASE, ID_ROW_DEL_BASE, ID_SEC_TITLE, INPUT_FRAMES,
-    R_COUNT, R_TITLE, apply_layout, format_progress, populate_controls, sync_list_controls,
+    CARDS, CLIENT_H, CLIENT_W, DIVIDERS, FontHandles, ID_HINT_LABEL, ID_NOTE_ADD, ID_NOTE_CLEAR,
+    ID_NOTE_INPUT, ID_ROW_CHECK_BASE, ID_ROW_DEL_BASE, INPUT_FRAMES, R_COUNT, apply_layout,
+    format_progress, populate_controls, sync_list_controls,
 };
 
 const WINDOW_CLASS: &str = "VooCatStickyNotesWindow";
-const WIN_STYLE: WINDOW_STYLE = WINDOW_STYLE(WS_CAPTION.0 | WS_SYSMENU.0 | WS_CLIPCHILDREN.0);
-const WIN_EX_STYLE: WINDOW_EX_STYLE = WINDOW_EX_STYLE(WS_EX_TOPMOST.0);
-/// 轻度半透明窗口不透明度（244 / 255 ≈ 95.7%，兼顾桌面透底感与清晰可读性）。
-const STICKY_WINDOW_ALPHA: u8 = 244;
 
 /// 迷你便签窗口的纯内存操作状态机（供 Win32 回调与离线单测共享）。
 #[derive(Debug, Clone)]
@@ -107,6 +103,7 @@ struct StickyWindowState {
     fonts: UiFonts,
     brushes: UiBrushes,
     acrylic: bool,
+    close_hovered: bool,
     focused_id: i32,
     hint_is_error: bool,
     session: StickyNotesSession,
@@ -144,7 +141,7 @@ fn with_active<R>(f: impl FnOnce(&mut StickyWindowState) -> R) -> Option<R> {
         .flatten()
 }
 
-/// 打开迷你半透明「今日便签」浮窗；若内容有变更则返回最新列表，无变更返回 `None`。
+/// 打开无边框圆角毛玻璃「今日便签」浮窗；若内容有变更则返回最新列表，无变更返回 `None`。
 pub fn show(initial: &StickyNoteList) -> io::Result<Option<StickyNoteList>> {
     if ACTIVE.with(|slot| slot.borrow().is_some()) {
         return Ok(None);
@@ -153,7 +150,8 @@ pub fn show(initial: &StickyNoteList) -> io::Result<Option<StickyNoteList>> {
     let class = to_wide(WINDOW_CLASS);
     let title = to_wide("今日便签");
     let (dpi, work) = cursor_dpi_and_work();
-    let (width, height) = outer_size_for_client(CLIENT_W, CLIENT_H, WIN_STYLE, WIN_EX_STYLE, dpi);
+    let (width, height) =
+        outer_size_for_client(CLIENT_W, CLIENT_H, SHELL_STYLE, SHELL_EX_STYLE, dpi);
     let (x, y) = center_in_work(width, height, work);
 
     // SAFETY: 窗口、字体与线程局部状态由 WindowGuard 统一成对销毁。
@@ -164,7 +162,7 @@ pub fn show(initial: &StickyNoteList) -> io::Result<Option<StickyNoteList>> {
             HINSTANCE(instance.0),
             CS_HREDRAW | CS_VREDRAW,
             Some(wnd_proc),
-            HBRUSH::default(),
+            windows::Win32::Graphics::Gdi::HBRUSH::default(),
         )?;
         ACTIVE.with(|slot| {
             *slot.borrow_mut() = Some(StickyWindowState {
@@ -172,6 +170,7 @@ pub fn show(initial: &StickyNoteList) -> io::Result<Option<StickyNoteList>> {
                 fonts: UiFonts::new(dpi),
                 brushes: UiBrushes::new(),
                 acrylic: false,
+                close_hovered: false,
                 focused_id: 0,
                 hint_is_error: false,
                 session: StickyNotesSession::new(initial.clone()),
@@ -182,10 +181,10 @@ pub fn show(initial: &StickyNoteList) -> io::Result<Option<StickyNoteList>> {
             hwnd: HWND::default(),
         };
         let hwnd = CreateWindowExW(
-            WIN_EX_STYLE,
+            SHELL_EX_STYLE,
             PCWSTR(class.as_ptr()),
             PCWSTR(title.as_ptr()),
-            WIN_STYLE,
+            SHELL_STYLE,
             x,
             y,
             width,
@@ -197,36 +196,18 @@ pub fn show(initial: &StickyNoteList) -> io::Result<Option<StickyNoteList>> {
         )
         .map_err(to_io)?;
         guard.hwnd = hwnd;
-        let acrylic = theme::apply_window_acrylic(hwnd);
+        let acrylic = apply_shell_chrome(hwnd, CLIENT_W, CLIENT_H, dpi);
         with_active(|s| s.acrylic = acrylic);
-        if !acrylic {
-            let _ = SetWindowLongPtrW(
-                hwnd,
-                GWL_EXSTYLE,
-                (WIN_EX_STYLE.0 | WS_EX_LAYERED.0) as isize,
-            );
-            let _ = SetLayeredWindowAttributes(hwnd, COLORREF(0), STICKY_WINDOW_ALPHA, LWA_ALPHA);
-            apply_window_chrome(hwnd);
-        }
         crate::settings_dialog::apply_app_icon(hwnd, HINSTANCE(instance.0));
 
         let fonts_copy = ACTIVE.with(|slot| {
             slot.borrow().as_ref().map(|s| FontHandles {
                 body: s.fonts.body,
-                semibold: s.fonts.semibold,
-                section: s.fonts.section,
                 caption: s.fonts.caption,
             })
         });
         if let Some(handles) = fonts_copy {
             populate_controls(hwnd, HINSTANCE(instance.0), dpi, handles, initial);
-            if acrylic {
-                for id in [ID_SEC_TITLE, ID_COUNT_LABEL] {
-                    if let Ok(lbl) = GetDlgItem(Some(hwnd), id) {
-                        let _ = ShowWindow(lbl, SW_HIDE);
-                    }
-                }
-            }
         }
         theme::apply_tree_control_themes(hwnd);
         let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
@@ -269,12 +250,10 @@ unsafe fn set_hint(hwnd: HWND, text: &str, is_error: bool) {
 }
 
 unsafe fn refresh_list(hwnd: HWND) {
-    if let Some((snapshot, acrylic, dpi)) =
-        with_active(|s| (s.session.list().clone(), s.acrylic, s.dpi))
-    {
-        unsafe { sync_list_controls(hwnd, &snapshot) };
-        if acrylic {
-            unsafe { invalidate_logical(hwnd, dpi, R_COUNT.x, R_COUNT.y, R_COUNT.w, R_COUNT.h) };
+    if let Some((snapshot, dpi)) = with_active(|s| (s.session.list().clone(), s.dpi)) {
+        unsafe {
+            sync_list_controls(hwnd, &snapshot);
+            invalidate_logical(hwnd, dpi, R_COUNT.x, R_COUNT.y, R_COUNT.w, R_COUNT.h);
         }
     }
 }
@@ -322,6 +301,8 @@ unsafe fn handle_dpi_changed(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) {
             apply_fonts_to_tree(hwnd, old_h, new_h, new_dpi);
             drop(old_fonts);
         }
+        let acrylic = apply_shell_chrome(hwnd, CLIENT_W, CLIENT_H, new_dpi);
+        with_active(|s| s.acrylic = acrylic);
         apply_layout(hwnd, new_dpi);
         let _ = InvalidateRect(Some(hwnd), None, false);
     }
@@ -335,13 +316,40 @@ unsafe extern "system" fn wnd_proc(
 ) -> LRESULT {
     let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match msg {
         WM_ERASEBKGND => LRESULT(1),
+        WM_NCHITTEST => {
+            let dpi = with_active(|s| s.dpi).unwrap_or(96);
+            LRESULT(unsafe { handle_nchittest(hwnd, CLIENT_W, dpi, lparam) })
+        }
+        WM_MOUSEMOVE => {
+            if let Some((dpi, mut hovered)) = with_active(|s| (s.dpi, s.close_hovered))
+                && unsafe { track_close_hover(hwnd, CLIENT_W, dpi, lparam, &mut hovered) }
+            {
+                with_active(|s| s.close_hovered = hovered);
+            }
+            LRESULT(0)
+        }
+        WM_MOUSELEAVE_MSG => {
+            if let Some((dpi, mut hovered)) = with_active(|s| (s.dpi, s.close_hovered)) {
+                unsafe { clear_close_hover(hwnd, CLIENT_W, dpi, &mut hovered) };
+                with_active(|s| s.close_hovered = hovered);
+            }
+            LRESULT(0)
+        }
+        WM_LBUTTONDOWN => {
+            let dpi = with_active(|s| s.dpi).unwrap_or(96);
+            if is_close_click(CLIENT_W, dpi, lparam) {
+                with_active(|s| s.done = true);
+            }
+            LRESULT(0)
+        }
         WM_PAINT => {
-            if let Some((dpi, focused, acrylic, section_f, caption_f, progress)) =
+            if let Some((dpi, focused, acrylic, hovered, section_f, caption_f, progress)) =
                 with_active(|s| {
                     (
                         s.dpi,
                         s.focused_id,
                         s.acrylic,
+                        s.close_hovered,
                         s.fonts.section,
                         s.fonts.caption,
                         format_progress(s.session.list()),
@@ -359,59 +367,37 @@ unsafe extern "system" fn wnd_proc(
                     dividers: &DIVIDERS,
                     inputs: &inputs,
                 };
-                if acrylic {
-                    let mut ps = PAINTSTRUCT::default();
-                    let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
-                    let mut rc = RECT::default();
-                    if !hdc.is_invalid() && unsafe { GetClientRect(hwnd, &mut rc).is_ok() } {
-                        let pw = rc.right.saturating_sub(rc.left).max(0) as u32;
-                        let ph = rc.bottom.saturating_sub(rc.top).max(0) as u32;
-                        if let Some(f) =
-                            render_panel_bg_acrylic(pw, ph, dpi_scale(dpi), t, &surface)
-                        {
-                            let title_rc = RECT {
-                                left: scale_dpi(R_TITLE.x, dpi),
-                                top: scale_dpi(R_TITLE.y, dpi),
-                                right: scale_dpi(R_TITLE.x + R_TITLE.w, dpi),
-                                bottom: scale_dpi(R_TITLE.y + R_TITLE.h, dpi),
-                            };
-                            let count_rc = RECT {
-                                left: scale_dpi(R_COUNT.x, dpi),
-                                top: scale_dpi(R_COUNT.y, dpi),
-                                right: scale_dpi(R_COUNT.x + R_COUNT.w, dpi),
-                                bottom: scale_dpi(R_COUNT.y + R_COUNT.h, dpi),
-                            };
-                            let labels = [
-                                CompositedLabel::left(
-                                    title_rc,
-                                    section_f,
-                                    t.text_secondary,
-                                    "今日便签（最多 5 条）",
-                                ),
-                                CompositedLabel {
-                                    rect: count_rc,
-                                    font: caption_f,
-                                    color: t.text_secondary,
-                                    text: &progress,
-                                    flags: (DT_RIGHT
-                                        | DT_VCENTER
-                                        | DT_SINGLELINE
-                                        | DT_NOPREFIX
-                                        | DT_END_ELLIPSIS)
-                                        .0,
-                                },
-                            ];
-                            if !unsafe { paint_composited_frame(hwnd, hdc, &f, &labels) } {
-                                unsafe { blit_frame(hdc, 0, 0, &f) };
-                            }
-                        }
-                    }
-                    unsafe {
-                        let _ = EndPaint(hwnd, &ps);
-                    }
-                } else {
-                    unsafe { paint_panel_bg(hwnd, dpi, &surface) };
-                }
+                let (tx, ty, tw, th) = title_rect(CLIENT_W);
+                let title_rc = RECT {
+                    left: scale_dpi(tx, dpi),
+                    top: scale_dpi(ty, dpi),
+                    right: scale_dpi(tx + tw, dpi),
+                    bottom: scale_dpi(ty + th, dpi),
+                };
+                let count_rc = RECT {
+                    left: scale_dpi(R_COUNT.x, dpi),
+                    top: scale_dpi(R_COUNT.y, dpi),
+                    right: scale_dpi(R_COUNT.x + R_COUNT.w, dpi),
+                    bottom: scale_dpi(R_COUNT.y + R_COUNT.h, dpi),
+                };
+                let labels = [
+                    CompositedLabel::left(title_rc, section_f, t.text_primary, "今日便签"),
+                    CompositedLabel {
+                        rect: count_rc,
+                        font: caption_f,
+                        color: t.text_secondary,
+                        text: &progress,
+                        flags: (DT_RIGHT
+                            | DT_VCENTER
+                            | DT_SINGLELINE
+                            | DT_NOPREFIX
+                            | DT_END_ELLIPSIS)
+                            .0,
+                    },
+                ];
+                unsafe {
+                    paint_shell_frame(hwnd, dpi, CLIENT_W, acrylic, hovered, &surface, &labels)
+                };
             }
             LRESULT(0)
         }
@@ -436,11 +422,6 @@ unsafe extern "system" fn wnd_proc(
             let id = unsafe { GetDlgCtrlID(ctrl) };
             let t = theme::current();
             with_active(|s| {
-                let (bg_rgba, brush) = if layout::is_window_bg_static(id) {
-                    (t.window_bg, s.brushes.window_bg)
-                } else {
-                    (t.card_bg, s.brushes.card_bg)
-                };
                 let fg_rgba = if id == ID_HINT_LABEL && s.hint_is_error {
                     t.destructive
                 } else if layout::is_secondary_static(id) {
@@ -448,7 +429,7 @@ unsafe extern "system" fn wnd_proc(
                 } else {
                     t.text_primary
                 };
-                unsafe { ctlcolor_static(hdc, fg_rgba, bg_rgba, brush) }
+                unsafe { ctlcolor_static(hdc, fg_rgba, t.card_bg, s.brushes.card_bg) }
             })
             .unwrap_or_else(|| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
         }
@@ -469,18 +450,14 @@ unsafe extern "system" fn wnd_proc(
         }
         WM_SETTINGCHANGE if theme::is_immersive_color_change(lparam) => {
             theme::sync_system_theme();
-            let acrylic = with_active(|s| {
+            let dpi = with_active(|s| {
                 s.brushes = UiBrushes::new();
-                s.acrylic
+                s.dpi
             })
-            .unwrap_or(false);
+            .unwrap_or(96);
             unsafe {
-                if acrylic {
-                    let ok = theme::apply_window_acrylic(hwnd);
-                    with_active(|s| s.acrylic = ok);
-                } else {
-                    apply_window_chrome(hwnd);
-                }
+                let acrylic = apply_shell_chrome(hwnd, CLIENT_W, CLIENT_H, dpi);
+                with_active(|s| s.acrylic = acrylic);
                 theme::apply_tree_control_themes(hwnd);
                 theme::redraw_window_tree(hwnd);
             }

@@ -444,6 +444,29 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
         );
 
         // 固定底栏操作按钮
+        // Page 5: 专注与提醒（Step 0 分组卡片空骨架，供后续番茄钟与提醒新界面接入）
+        b.label(
+            ID_SEC_FOCUS_POMO,
+            "专注预设 · 番茄钟",
+            br(212, 60, 200, 18),
+            true,
+        );
+        b.label_with(
+            ID_FOCUS_POMO_HINT,
+            "专注时长胶囊预设与休息节律将在此统一配置。",
+            br(212, 88, 532, 24),
+            fonts.caption,
+            SS_NOPREFIX_VAL | SS_ENDELLIPSIS_VAL,
+        );
+        b.label(ID_SEC_FOCUS_REM, "日程与提醒", br(212, 198, 200, 18), true);
+        b.label_with(
+            ID_FOCUS_REM_HINT,
+            "卡片式提醒列表与星期胶囊重复规则将在此统一配置。",
+            br(212, 226, 532, 24),
+            fonts.caption,
+            SS_NOPREFIX_VAL | SS_ENDELLIPSIS_VAL,
+        );
+
         for (id, label, x, kind) in [
             (ID_CANCEL, "取消", 584, ButtonKind::Secondary),
             (ID_SAVE, "保存", 678, ButtonKind::Primary),
