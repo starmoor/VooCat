@@ -2,7 +2,8 @@
 
 use super::{
     breathing_aura::BreathingAuraOverlay, desk_plant::DeskPlantOverlay,
-    focus_ring::FocusRingOverlay, water_bowl::WaterBowlOverlay,
+    focus_ring::FocusRingOverlay, pomodoro_capsule::PomodoroCapsuleSpec,
+    water_bowl::WaterBowlOverlay,
 };
 use crate::{bubble::BubbleSkin, cat, stage_prop};
 
@@ -102,4 +103,11 @@ impl Default for SceneStyle {
             moonlight_strength: 0.0,
         }
     }
+}
+
+/// 整窗可选扩展前端叠层（默认全 `None`，保持既有路径 0-diff 且不破坏 `ExtendedActivityOverlay` 穷举构造）。
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub struct SceneOverlays {
+    /// 番茄钟「极简读数胶囊」（位于猫画布右下安全角，与左上 `focus_ring` 互不冲突）。
+    pub pomodoro_capsule: Option<PomodoroCapsuleSpec>,
 }

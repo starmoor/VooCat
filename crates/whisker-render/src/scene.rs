@@ -1,5 +1,5 @@
 //! 整窗合成：上面 96 给气泡，下面 192 是猫。窗口的像素就是这里画出来的。
-//! 子模块导航：气泡字号自适应、定位与贴片辅助见 `scene/bubble.rs`；序列帧替换叠加层与窗口局部遮挡应用见 `scene/layers.rs`；叠加参数结构体见 `scene/overlays.rs`；桌面小水碗见 `scene/water_bowl.rs`；呼吸引导光环见 `scene/breathing_aura.rs`；番茄钟进度弧角标见 `scene/focus_ring.rs`；桌面绿植盆栽见 `scene/desk_plant.rs`；今日陪伴高光贴纸卡见 `scene/highlight_card.rs`。
+//! 子模块导航：气泡字号自适应、定位与贴片辅助见 `scene/bubble.rs`；序列帧替换叠加层与窗口局部遮挡应用见 `scene/layers.rs`；叠加参数结构体见 `scene/overlays.rs`；桌面小水碗见 `scene/water_bowl.rs`；呼吸引导光环见 `scene/breathing_aura.rs`；番茄钟进度弧角标见 `scene/focus_ring.rs`；番茄钟极简读数胶囊见 `scene/pomodoro_capsule.rs`；桌面绿植盆栽见 `scene/desk_plant.rs`；今日陪伴高光贴纸卡见 `scene/highlight_card.rs`。
 
 use std::io;
 
@@ -26,6 +26,7 @@ mod focus_ring;
 mod highlight_card;
 mod layers;
 mod overlays;
+mod pomodoro_capsule;
 mod water_bowl;
 pub use breathing_aura::{BreathingAuraOverlay, BreathingAuraPhase};
 #[cfg(test)]
@@ -37,7 +38,11 @@ pub use highlight_card::{
 };
 pub use overlays::{
     ActivityOverlay, AmbientOverlay, CozyNestOverlay, ExtendedActivityOverlay, LaserOverlay,
-    PawprintsOverlay, SceneStyle, SpriteOverlay, WeatherOverlay, YarnOverlay,
+    PawprintsOverlay, SceneOverlays, SceneStyle, SpriteOverlay, WeatherOverlay, YarnOverlay,
+};
+pub use pomodoro_capsule::{
+    POMODORO_CAPSULE_RECT, PomodoroCapsulePhase, PomodoroCapsuleSpec, draw_pomodoro_capsule,
+    draw_pomodoro_capsule_at,
 };
 pub use water_bowl::{WaterBowlOverlay, WaterBowlVisualPhase};
 #[cfg(test)]
@@ -445,8 +450,47 @@ pub fn render_rig_with_style(
     activity: Option<ExtendedActivityOverlay>,
     scene_style: SceneStyle,
 ) -> io::Result<Scene> {
-    let rig = cat::finite_rig(*rig);
-    let rig = &rig;
+    render_rig_with_scene_overlays_ext(
+        rig,
+        look,
+        speech,
+        onboard,
+        font,
+        scale,
+        occluders,
+        shadow_style,
+        sprite,
+        laser,
+        ambient,
+        yarn,
+        weather,
+        activity,
+        scene_style,
+        SceneOverlays::default(),
+    )
+}
+
+/// 按连续骨骼姿态画一整窗，支持全量叠加槽位、外观风格及可选扩展叠层 `SceneOverlays`（含番茄钟极简读数胶囊）。
+#[allow(clippy::too_many_arguments)]
+pub fn render_rig_with_scene_overlays_ext(
+    rig: &RigPose,
+    look: &Look,
+    speech: Option<SpeechBubble<'_>>,
+    onboard: Option<&OnboardVisual>,
+    font: Option<&Font>,
+    scale: f32,
+    occluders: &[WindowOccluder],
+    shadow_style: ShadowStyle,
+    sprite: Option<SpriteOverlay<'_>>,
+    laser: Option<LaserOverlay>,
+    ambient: Option<AmbientOverlay>,
+    yarn: Option<YarnOverlay>,
+    weather: Option<WeatherOverlay>,
+    activity: Option<ExtendedActivityOverlay>,
+    scene_style: SceneStyle,
+    overlays: SceneOverlays,
+) -> io::Result<Scene> {
+    let rig = &cat::finite_rig(*rig);
     let (w, h) = (SCENE_SIZE.0 as u32, SCENE_SIZE.1 as u32);
     let mut cv = Canvas::new(w, h, scale).ok_or_else(|| io::Error::other("窗口尺寸非法"))?;
     if let Some(ob) = onboard {
@@ -503,6 +547,9 @@ pub fn render_rig_with_style(
     if let Some(ring) = activity.and_then(|a| a.focus_ring) {
         focus_ring::draw_focus_ring(&mut cv, ring, (0.0, CAT_TOP));
     }
+    if let Some(capsule) = overlays.pomodoro_capsule {
+        pomodoro_capsule::draw_pomodoro_capsule(&mut cv, capsule, (0.0, CAT_TOP));
+    }
 
     if let Some(ov) = laser {
         if let Some(dust) = ov.dust {
@@ -534,19 +581,17 @@ pub fn render_rig_with_style(
     })
 }
 
-fn draw_yarn_overlay_in_safe_zone(cv: &mut Canvas, look: &Look, overlay: YarnOverlay) {
-    let style = overlay.style;
-    let (cx, cy) = style.center;
-    if !cx.is_finite() || !cy.is_finite() || !style.radius.is_finite() || style.radius <= 0.5 {
+fn draw_yarn_overlay_in_safe_zone(cv: &mut Canvas, look: &Look, ov: YarnOverlay) {
+    let (cx, cy) = ov.style.center;
+    let r = ov.style.radius;
+    if !cx.is_finite() || !cy.is_finite() || !r.is_finite() || r <= 0.5 {
         return;
     }
-    let pad = style.radius.clamp(6.0, 32.0) * 3.5;
-    let in_safe_zone = cx >= -pad
-        && cx <= SCENE_SIZE.0 + pad
-        && cy >= CAT_TOP - pad * 0.25
-        && cy <= SCENE_SIZE.1 + pad;
-    if in_safe_zone {
-        stage_prop::draw_rolling_yarn_ball(cv, look, style, (0.0, 0.0));
+    let pad = r.clamp(6.0, 32.0) * 3.5;
+    let in_x = (-pad..=SCENE_SIZE.0 + pad).contains(&cx);
+    let in_y = (CAT_TOP - pad * 0.25..=SCENE_SIZE.1 + pad).contains(&cy);
+    if in_x && in_y {
+        stage_prop::draw_rolling_yarn_ball(cv, look, ov.style, (0.0, 0.0));
     }
 }
 
