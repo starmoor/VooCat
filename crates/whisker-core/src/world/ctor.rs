@@ -78,6 +78,7 @@ impl World {
             peer_skit: peer_skit::PeerSkitState::new(),
             pedometer: pedometer::PedometerState::new(),
             quick_timer: quick_timer::QuickTimerState::new(),
+            wind_down: wind_down::WindDownState::new(),
             water_bowl: water_bowl::WaterBowlState::new(),
             breathing: breathing::BreathingState::new(),
             plant: plant::PlantState::new(),
