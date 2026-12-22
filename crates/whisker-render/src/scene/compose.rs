@@ -19,7 +19,7 @@ use crate::{
 };
 
 use super::{
-    Scene, breathing_aura, bubble, desk_plant, focus_ring, layers,
+    Scene, breathing_aura, bubble, desk_plant, focus_guard, focus_ring, layers,
     overlays::{
         AmbientOverlay, ExtendedActivityOverlay, LaserOverlay, SceneOverlays, SceneStyle,
         SpriteOverlay, WeatherOverlay, YarnOverlay,
@@ -109,6 +109,9 @@ pub(super) fn compose_scene(
     }
     if let Some(capsule) = overlays.pomodoro_capsule {
         pomodoro_capsule::draw_pomodoro_capsule(&mut cv, capsule, (0.0, CAT_TOP));
+    }
+    if let Some(guard) = overlays.focus_guard {
+        focus_guard::draw_focus_guard(&mut cv, guard, (0.0, CAT_TOP));
     }
 
     if let Some(ov) = laser {
@@ -224,6 +227,7 @@ mod tests {
             SceneOverlays {
                 pomodoro_capsule: None,
                 idle_theater: Some(cat::IdleTheaterSpec::new(IdleTheaterKind::TinyBug, 0.3)),
+                focus_guard: None,
             },
         )
         .unwrap();

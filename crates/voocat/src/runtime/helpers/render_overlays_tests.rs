@@ -197,7 +197,6 @@ fn activity_overlay_wires_sunbath_scratch_pawprints_and_cozy_nest_with_guards() 
     let idle_rig = RigPose::from_pose(&Pose::default());
     let mut world = test_world(13);
     assert!(extended_activity_overlay_from_world(&world, &idle_rig, MonoMs(1_000), 1.0).is_none());
-
     // 1. 晒太阳 + 勿扰门控
     world.handle(Event::Sunbath);
     let sun = extended_activity_overlay_from_world(&world, &idle_rig, MonoMs(1_200), 1.0).unwrap();
@@ -209,7 +208,6 @@ fn activity_overlay_wires_sunbath_scratch_pawprints_and_cozy_nest_with_guards() 
     assert!(extended_activity_overlay_from_world(&world, &idle_rig, MonoMs(1_300), 1.0).is_none());
     world.set_do_not_disturb(false);
     world.handle(Event::StopEnvAct);
-
     // 2. 猫抓板道具与朝左镜像
     let (mut scratch_pose, _) = sample_interactive_prop(PropKind::ScratchPost, 0.45);
     scratch_pose.flip = true;
@@ -221,7 +219,6 @@ fn activity_overlay_wires_sunbath_scratch_pawprints_and_cozy_nest_with_guards() 
     )
     .unwrap();
     assert_eq!(sp.scratch.unwrap().origin_pt.0, 50.0);
-
     // 3. 踩踩肉垫印 + 勿扰静默
     world.handle(Event::Pawprints);
     let paw = extended_activity_overlay_from_world(&world, &idle_rig, MonoMs(1_500), 1.0).unwrap();
@@ -232,7 +229,6 @@ fn activity_overlay_wires_sunbath_scratch_pawprints_and_cozy_nest_with_guards() 
     world.set_do_not_disturb(true);
     assert!(extended_activity_overlay_from_world(&world, &idle_rig, MonoMs(1_600), 1.0).is_none());
     world.set_do_not_disturb(false);
-
     // 4. 桌面暖绒猫窝：空窝摆放 -> 入窝蜷睡 -> 离窝远距剔除 -> 收回
     world.handle(Event::PlaceNest(Some(world.pos.x)));
     assert!(
@@ -572,9 +568,11 @@ fn scene_overlays_silent_when_dnd_password_cover_or_departing() {
     };
     let ok = |w: &World, t| {
         let o = scene_overlays_from_world(w, t, &s);
-        assert!(o.idle_theater.is_none() && o.pomodoro_capsule.is_none());
+        assert!(
+            o.idle_theater.is_none() && o.pomodoro_capsule.is_none() && o.focus_guard.is_none()
+        );
     };
-    let (mut dnd, mut pwd, mut dep) = (mk(), mk(), mk());
+    let (mut dnd, mut pwd, mut dep, mut brk) = (mk(), mk(), mk(), mk());
     dnd.set_do_not_disturb(true);
     pwd.handle(Event::PasswordFocus {
         focused: true,
@@ -584,11 +582,12 @@ fn scene_overlays_silent_when_dnd_password_cover_or_departing() {
         reason: "q".into(),
         now: t0,
     });
-    assert!(
-        scene_overlays_from_world(&mk(), at, &s)
-            .pomodoro_capsule
-            .is_some()
-    );
+    brk.handle(Event::Pomodoro(PomodoroCommand::Skip));
+    let on = scene_overlays_from_world(&mk(), at, &s);
+    assert!(on.pomodoro_capsule.is_some() && on.focus_guard.is_some_and(|g| g.active));
+    ok(&test_world(71), at);
+    let bo = scene_overlays_from_world(&brk, at, &s);
+    assert!(bo.focus_guard.is_none());
     ok(&dnd, at);
     ok(&pwd, at);
     pwd.handle(Event::Tick {

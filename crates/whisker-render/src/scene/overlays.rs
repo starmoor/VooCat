@@ -2,8 +2,8 @@
 
 use super::{
     breathing_aura::BreathingAuraOverlay, desk_plant::DeskPlantOverlay,
-    focus_ring::FocusRingOverlay, pomodoro_capsule::PomodoroCapsuleSpec,
-    water_bowl::WaterBowlOverlay,
+    focus_guard::FocusGuardSpec, focus_ring::FocusRingOverlay,
+    pomodoro_capsule::PomodoroCapsuleSpec, water_bowl::WaterBowlOverlay,
 };
 use crate::{bubble::BubbleSkin, cat, stage_prop};
 
@@ -112,4 +112,6 @@ pub struct SceneOverlays {
     pub pomodoro_capsule: Option<PomodoroCapsuleSpec>,
     /// 趣味闲置微剧场特效（打呼噜吹泡泡 / 盘旋小飞虫，位于猫身安全区、气泡之下）。
     pub idle_theater: Option<cat::IdleTheaterSpec>,
+    /// 番茄钟专注站岗「小盾牌」角标（位于猫画布左下安全角，与 `focus_ring` / `pomodoro_capsule` 互不冲突）。
+    pub focus_guard: Option<FocusGuardSpec>,
 }
