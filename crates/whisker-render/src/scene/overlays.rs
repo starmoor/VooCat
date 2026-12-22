@@ -110,4 +110,6 @@ impl Default for SceneStyle {
 pub struct SceneOverlays {
     /// 番茄钟「极简读数胶囊」（位于猫画布右下安全角，与左上 `focus_ring` 互不冲突）。
     pub pomodoro_capsule: Option<PomodoroCapsuleSpec>,
+    /// 趣味闲置微剧场特效（打呼噜吹泡泡 / 盘旋小飞虫，位于猫身安全区、气泡之下）。
+    pub idle_theater: Option<cat::IdleTheaterSpec>,
 }

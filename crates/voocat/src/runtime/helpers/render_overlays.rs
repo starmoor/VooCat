@@ -582,6 +582,7 @@ pub(super) fn scene_overlays_from_world(
             now,
             settings.moonlight_tint,
         ),
+        idle_theater: None,
     }
 }
 
