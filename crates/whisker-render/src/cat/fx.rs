@@ -1,6 +1,6 @@
 //! 默认猫的地面扬尘、项圈、晕眩漩涡眼/星环、连续张嘴、激光红点/扑击尘土、氛围情绪粒子、桌面微天气、晒太阳/抓板、肉垫爪印与暖绒猫窝微特效绘制。
 //!
-//! 子模块导航：连续张嘴与卷舌绘制 `mouth`，晕眩漩涡眼与星环绘制 `dizzy`，激光红点与扑击尘土原语 `laser_dust`，克制氛围情绪粒子 `ambient`，桌面微天气视觉层 `weather`，晒太阳光斑与抓板木屑 `sunbath`，踩踩肉垫爪印 `pawprints`，桌面暖绒猫窝 `nest`，趣味闲置微剧场 `idle_theater`，照顾仪式感与馋嘴特效 `ritual_fx`，轻庆祝彩屑特效 `celebration`，五档里程碑徽章 `milestone_badge`，拟猫声谱伴随微光 `mood_spark`。
+//! 子模块导航：连续张嘴与卷舌绘制 `mouth`，晕眩漩涡眼与星环绘制 `dizzy`，激光红点与扑击尘土原语 `laser_dust`，克制氛围情绪粒子 `ambient`，桌面微天气视觉层 `weather`，晒太阳光斑与抓板木屑 `sunbath`，踩踩肉垫爪印 `pawprints`，桌面暖绒猫窝 `nest`，趣味闲置微剧场 `idle_theater`，照顾仪式感与馋嘴特效 `ritual_fx`，轻庆祝彩屑特效 `celebration`，五档里程碑徽章 `milestone_badge`，拟猫声谱伴随微光 `mood_spark`，午间小憩与晚安柔光 `wind_down_glow`。
 
 mod ambient;
 mod celebration;
@@ -15,6 +15,7 @@ mod pawprints;
 mod ritual_fx;
 mod sunbath;
 mod weather;
+mod wind_down_glow;
 
 use super::*;
 
@@ -31,6 +32,7 @@ pub use pawprints::{PawprintPalette, PawprintsStyle, draw_pawprints};
 pub use ritual_fx::{RitualFxKind, RitualFxSpec, draw_ritual_fx};
 pub use sunbath::{ScratchSparksStyle, SunbathGlowStyle, draw_scratch_sparks, draw_sunbath_glow};
 pub use weather::{WeatherFxKind, WeatherFxStyle, draw_weather_fx};
+pub use wind_down_glow::{WindDownGlowMode, WindDownGlowSpec, draw_wind_down_glow};
 
 /// 临时地面与落地扬尘特效：平时完全隐藏，落地/奔跑时浮现并在动画结束后柔和渐隐。
 pub(super) fn draw_ground_fx(cv: &mut Canvas, rig: &RigPose, origin: (f32, f32)) {
