@@ -31,6 +31,16 @@ use super::{
     with_state,
 };
 
+/// 倒计时数字显示区逻辑边界 `(left, top, right, bottom)`；`top = 32` 完全避开顶部标题与关闭按钮（底边 `31`）。
+pub(super) const MINI_TIME_RECT: (i32, i32, i32, i32) = (12, 32, CLIENT_W - 12, 64);
+/// 底部进度条逻辑矩形 `(x, y, w, h)`。
+pub(super) const MINI_PROGRESS_RECT: (i32, i32, i32, i32) = (14, 66, CLIENT_W - 28, 3);
+/// 底部三枚控制按钮逻辑坐标与尺寸。
+pub(super) const MINI_BTN_Y: i32 = 74;
+pub(super) const MINI_BTN_W: i32 = 58;
+pub(super) const MINI_BTN_H: i32 = 22;
+pub(super) const MINI_BTN_XS: [i32; 3] = [12, 76, 140];
+
 pub(super) unsafe fn create_timer_font(dpi: i32) -> HFONT {
     let face = to_wide("Segoe UI");
     let (h, w) = (-scale_dpi(26, dpi), FW_BOLD.0 as i32);
@@ -75,9 +85,9 @@ pub(super) unsafe fn create_buttons(
         with_state(|s| s.fonts.caption).unwrap_or_default(),
     );
     for (id, label, lx) in [
-        (ID_BTN_TOGGLE, snap.pause_button_label(), 12),
-        (ID_BTN_SKIP, "跳过", 76),
-        (ID_BTN_STOP, "停止", 140),
+        (ID_BTN_TOGGLE, snap.pause_button_label(), MINI_BTN_XS[0]),
+        (ID_BTN_SKIP, "跳过", MINI_BTN_XS[1]),
+        (ID_BTN_STOP, "停止", MINI_BTN_XS[2]),
     ] {
         let wide = to_wide(label);
         let ctrl = unsafe {
@@ -87,9 +97,9 @@ pub(super) unsafe fn create_buttons(
                 PCWSTR(wide.as_ptr()),
                 style,
                 scale_dpi(lx, dpi),
-                scale_dpi(74, dpi),
-                scale_dpi(58, dpi),
-                scale_dpi(22, dpi),
+                scale_dpi(MINI_BTN_Y, dpi),
+                scale_dpi(MINI_BTN_W, dpi),
+                scale_dpi(MINI_BTN_H, dpi),
                 Some(hwnd),
                 Some(HMENU(id as *mut core::ffi::c_void)),
                 Some(inst),
@@ -111,16 +121,20 @@ pub(super) unsafe fn create_buttons(
 }
 
 pub(super) unsafe fn layout_buttons(hwnd: HWND, dpi: i32) {
-    for (id, lx) in [(ID_BTN_TOGGLE, 12), (ID_BTN_SKIP, 76), (ID_BTN_STOP, 140)] {
+    for (id, lx) in [
+        (ID_BTN_TOGGLE, MINI_BTN_XS[0]),
+        (ID_BTN_SKIP, MINI_BTN_XS[1]),
+        (ID_BTN_STOP, MINI_BTN_XS[2]),
+    ] {
         if let Ok(ctrl) = unsafe { GetDlgItem(Some(hwnd), id) } {
             unsafe {
                 let _ = SetWindowPos(
                     ctrl,
                     None,
                     scale_dpi(lx, dpi),
-                    scale_dpi(74, dpi),
-                    scale_dpi(58, dpi),
-                    scale_dpi(22, dpi),
+                    scale_dpi(MINI_BTN_Y, dpi),
+                    scale_dpi(MINI_BTN_W, dpi),
+                    scale_dpi(MINI_BTN_H, dpi),
                     SWP_NOZORDER | SWP_NOACTIVATE,
                 );
             }
@@ -161,7 +175,12 @@ pub(super) unsafe fn paint_progress_overlay(hwnd: HWND, snap: MiniPomodoroSnapsh
     } else {
         [106, 182, 130, 240]
     };
-    let (bx, by, bw, bh) = (14.0, 66.0, (CLIENT_W - 28) as f32, 3.0);
+    let (bx, by, bw, bh) = (
+        MINI_PROGRESS_RECT.0 as f32,
+        MINI_PROGRESS_RECT.1 as f32,
+        MINI_PROGRESS_RECT.2 as f32,
+        MINI_PROGRESS_RECT.3 as f32,
+    );
     draw_rounded_fill(&mut cv, UiRect::new(bx, by, bw, bh), 1.5, track);
     let ratio = (snap.progress_permille.min(1000) as f32) / 1000.0;
     if ratio > 0.005 {
@@ -201,7 +220,13 @@ pub(super) unsafe fn paint_mini_window(
     };
     let (tx, ty, tw, th) = title_rect(CLIENT_W);
     let title_rc = scaled_rect(tx, ty, tx + tw, ty + th, dpi);
-    let time_rc = scaled_rect(12, 30, CLIENT_W - 12, 64, dpi);
+    let time_rc = scaled_rect(
+        MINI_TIME_RECT.0,
+        MINI_TIME_RECT.1,
+        MINI_TIME_RECT.2,
+        MINI_TIME_RECT.3,
+        dpi,
+    );
     let labels = [
         CompositedLabel::left(title_rc, caption_f, t.text_secondary, snap.phase_label()),
         CompositedLabel {
