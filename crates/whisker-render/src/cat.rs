@@ -32,12 +32,12 @@ use body::{
 pub use coat::CoatPattern;
 pub use fx::{
     AmbientFxStyle, AmbientKind, CelebrationFxSpec, CozyNestStyle, IdleTheaterKind,
-    IdleTheaterSpec, LaserDotStyle, MilestoneBadgeSpec, MilestoneBadgeTier, PawprintPalette,
-    PawprintsStyle, PounceDustStyle, RitualFxKind, RitualFxSpec, ScratchSparksStyle,
-    SunbathGlowStyle, WeatherFxKind, WeatherFxStyle, draw_ambient_fx, draw_celebration_fx,
-    draw_cozy_nest_back, draw_cozy_nest_front, draw_idle_theater, draw_laser_dot,
-    draw_milestone_badge, draw_pawprints, draw_pounce_dust, draw_ritual_fx, draw_scratch_sparks,
-    draw_sunbath_glow, draw_weather_fx,
+    IdleTheaterSpec, LaserDotStyle, MilestoneBadgeSpec, MilestoneBadgeTier, MoodSparkKind,
+    MoodSparkSpec, PawprintPalette, PawprintsStyle, PounceDustStyle, RitualFxKind, RitualFxSpec,
+    ScratchSparksStyle, SunbathGlowStyle, WeatherFxKind, WeatherFxStyle, draw_ambient_fx,
+    draw_celebration_fx, draw_cozy_nest_back, draw_cozy_nest_front, draw_idle_theater,
+    draw_laser_dot, draw_milestone_badge, draw_mood_spark, draw_pawprints, draw_pounce_dust,
+    draw_ritual_fx, draw_scratch_sparks, draw_sunbath_glow, draw_weather_fx,
 };
 use fx::{draw_collar_rig, draw_ground_fx};
 use head::draw_head_rig;

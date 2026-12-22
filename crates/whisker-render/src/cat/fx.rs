@@ -1,6 +1,6 @@
 //! 默认猫的地面扬尘、项圈、晕眩漩涡眼/星环、连续张嘴、激光红点/扑击尘土、氛围情绪粒子、桌面微天气、晒太阳/抓板、肉垫爪印与暖绒猫窝微特效绘制。
 //!
-//! 子模块导航：连续张嘴与卷舌绘制 `mouth`，晕眩漩涡眼与星环绘制 `dizzy`，激光红点与扑击尘土原语 `laser_dust`，克制氛围情绪粒子 `ambient`，桌面微天气视觉层 `weather`，晒太阳光斑与抓板木屑 `sunbath`，踩踩肉垫爪印 `pawprints`，桌面暖绒猫窝 `nest`，趣味闲置微剧场 `idle_theater`，照顾仪式感与馋嘴特效 `ritual_fx`，轻庆祝彩屑特效 `celebration`，五档里程碑徽章 `milestone_badge`。
+//! 子模块导航：连续张嘴与卷舌绘制 `mouth`，晕眩漩涡眼与星环绘制 `dizzy`，激光红点与扑击尘土原语 `laser_dust`，克制氛围情绪粒子 `ambient`，桌面微天气视觉层 `weather`，晒太阳光斑与抓板木屑 `sunbath`，踩踩肉垫爪印 `pawprints`，桌面暖绒猫窝 `nest`，趣味闲置微剧场 `idle_theater`，照顾仪式感与馋嘴特效 `ritual_fx`，轻庆祝彩屑特效 `celebration`，五档里程碑徽章 `milestone_badge`，拟猫声谱伴随微光 `mood_spark`。
 
 mod ambient;
 mod celebration;
@@ -8,6 +8,7 @@ mod dizzy;
 mod idle_theater;
 mod laser_dust;
 mod milestone_badge;
+mod mood_spark;
 mod mouth;
 mod nest;
 mod pawprints;
@@ -23,6 +24,7 @@ pub(super) use dizzy::{draw_dizzy_eye, draw_dizzy_fx};
 pub use idle_theater::{IdleTheaterKind, IdleTheaterSpec, draw_idle_theater};
 pub use laser_dust::{LaserDotStyle, PounceDustStyle, draw_laser_dot, draw_pounce_dust};
 pub use milestone_badge::{MilestoneBadgeSpec, MilestoneBadgeTier, draw_milestone_badge};
+pub use mood_spark::{MoodSparkKind, MoodSparkSpec, draw_mood_spark};
 pub(super) use mouth::{draw_open_mouth, draw_open_mouth_with_tongue};
 pub use nest::{CozyNestStyle, draw_cozy_nest_back, draw_cozy_nest_front};
 pub use pawprints::{PawprintPalette, PawprintsStyle, draw_pawprints};
