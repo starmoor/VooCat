@@ -80,6 +80,7 @@ impl World {
             quick_timer: quick_timer::QuickTimerState::new(),
             wind_down: wind_down::WindDownState::new(),
             idle_theater: idle_theater::IdleTheaterState::new(),
+            ritual_cue: ritual_cue::RitualCueState::new(),
             water_bowl: water_bowl::WaterBowlState::new(),
             breathing: breathing::BreathingState::new(),
             plant: plant::PlantState::new(),
