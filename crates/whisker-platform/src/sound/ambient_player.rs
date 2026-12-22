@@ -40,6 +40,21 @@ pub trait AmbientPlayer {
         .to_wav_bytes();
         self.play_loop(kind, wav);
     }
+
+    /// 按本地小时与月光护眼开关自动应用昼夜柔和音量缩放后循环播放；静音或 `Off` 时立刻停播。
+    fn play_ambient_for_circadian(
+        &mut self,
+        kind: AmbientSoundKind,
+        local_hour: u8,
+        moonlight_tint: bool,
+        sample_rate_hz: u32,
+        duration_ms: u32,
+        base_volume_pct: u8,
+    ) {
+        let vol =
+            super::ambient::apply_circadian_volume(base_volume_pct, local_hour, moonlight_tint);
+        self.play_ambient_with_volume(kind, sample_rate_hz, duration_ms, vol);
+    }
 }
 
 /// 测试用无副作用录制播放器：记录全部 `Play`/`Stop` 调用而不访问真实音频设备。
@@ -241,5 +256,19 @@ mod tests {
         assert_eq!(sys.current(), AmbientSoundKind::Rain);
         sys.stop();
         assert_eq!(sys.current(), AmbientSoundKind::Off);
+    }
+
+    #[test]
+    fn circadian_player_helper_scales_volume_and_stops_on_off_or_zero() {
+        let mut rec = RecordingAmbientPlayer::default();
+        rec.play_ambient_for_circadian(AmbientSoundKind::Rain, 12, false, SAMPLE_RATE, 200, 80);
+        assert_eq!(rec.playing(), AmbientSoundKind::Rain);
+        rec.play_ambient_for_circadian(AmbientSoundKind::Purr, 23, true, SAMPLE_RATE, 200, 80);
+        assert_eq!(rec.playing(), AmbientSoundKind::Purr);
+        rec.play_ambient_for_circadian(AmbientSoundKind::Purr, 23, true, SAMPLE_RATE, 200, 0);
+        assert_eq!(rec.playing(), AmbientSoundKind::Off);
+        rec.play_ambient_for_circadian(AmbientSoundKind::Off, 12, false, SAMPLE_RATE, 200, 80);
+        assert_eq!(rec.playing(), AmbientSoundKind::Off);
+        assert_eq!(rec.events().len(), 4);
     }
 }

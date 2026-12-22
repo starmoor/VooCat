@@ -1,4 +1,4 @@
-//! 运行时伴随环境音循环驱动（ID-58 / ID-66）：按 `App::active_ambient_sound()` 与相对音量增量同步播放器状态，支持番茄钟自动联动与音量变更重合成，静默态与退出时立刻静音。
+//! 运行时伴随环境音循环驱动（ID-58 / ID-66 / ID-83）：按 `App::active_ambient_sound()` 与昼夜/月光柔和音量增量同步播放器状态，支持番茄钟自动联动与音量变更重合成，静默态与退出时立刻静音。
 
 use std::{
     collections::HashMap,
@@ -7,7 +7,7 @@ use std::{
 
 use whisker_platform::sound::{
     AmbientPlayer, AmbientSoundKind, SAMPLE_RATE, SystemAmbientPlayer,
-    synthesize_ambient_loop_with_volume,
+    ambient::apply_circadian_volume, synthesize_ambient_loop_with_volume,
 };
 
 use super::App;
@@ -69,6 +69,19 @@ impl<P: AmbientPlayer> AmbientAudioController<P> {
         true
     }
 
+    /// 按本地小时与月光护眼开关自动应用昼夜柔和音量缩放后增量同步；同有效档位自动去重不重合成。
+    #[cfg(test)]
+    pub(super) fn sync_circadian(
+        &mut self,
+        target: AmbientSoundKind,
+        base_volume_pct: u8,
+        local_hour: u8,
+        moonlight_tint: bool,
+    ) -> bool {
+        let effective = apply_circadian_volume(base_volume_pct, local_hour, moonlight_tint);
+        self.sync(target, effective)
+    }
+
     /// 立刻停止播放并复位状态。
     pub(super) fn stop(&mut self) {
         self.sync(AmbientSoundKind::Off, 0);
@@ -100,15 +113,19 @@ fn global_controller() -> &'static Mutex<AmbientAudioController<SystemAmbientPla
 }
 
 impl App {
-    /// 计算当前伴随环境音实际生效音量百分比（叠加全局音量与 `ambient_volume`，静默态返回 0）。
+    /// 计算当前伴随环境音实际生效音量百分比（叠加全局音量、`ambient_volume`、昼夜柔和系数与月光护眼衰减，静默态返回 0）。
     pub(in crate::runtime) fn effective_ambient_volume(&self) -> u8 {
         let master = self.settings.effective_volume();
         if master == 0 || self.active_ambient_sound() == AmbientSoundKind::Off {
             return 0;
         }
         let amb = crate::settings::clamp_ambient_volume(self.settings.ambient_volume);
-        let scaled = (u16::from(master) * u16::from(amb)) / 100;
-        scaled.clamp(1, 100) as u8
+        let base = ((u16::from(master) * u16::from(amb)) / 100).clamp(1, 100) as u8;
+        let now = self.clock.mono();
+        let offset = self.local_offset(now);
+        let (_day, tod) = whisker_core::time::local_parts(self.clock.unix(), offset);
+        let hour = (tod.0 / 3600) as u8;
+        apply_circadian_volume(base, hour, self.settings.moonlight_tint)
     }
 
     /// 按当前运行期设置、番茄钟阶段、天气与全部静默门控增量同步伴随环境音播放器，并巡检下班/午休催收工窗口。
@@ -244,5 +261,39 @@ mod tests {
             ctrl.player().events().last(),
             Some(&AmbientPlayerEvent::Stop)
         );
+    }
+
+    #[test]
+    fn controller_applies_circadian_moonlight_scaling_with_dedup_and_floor() {
+        let mut ctrl = AmbientAudioController::new(RecordingAmbientPlayer::default());
+
+        // 白天（12:00）保持 80%。
+        assert!(ctrl.sync_circadian(AmbientSoundKind::Rain, 80, 12, false));
+        assert_eq!(ctrl.playing(), AmbientSoundKind::Rain);
+        assert_eq!(ctrl.playing_volume(), 80);
+        // 同一白天档位（15:00）不重复重合成。
+        assert!(!ctrl.sync_circadian(AmbientSoundKind::Rain, 80, 15, false));
+
+        // 傍晚（19:00）柔化到 68%（80 * 0.85 = 68）。
+        assert!(ctrl.sync_circadian(AmbientSoundKind::Rain, 80, 19, false));
+        assert_eq!(ctrl.playing_volume(), 68);
+
+        // 深夜（23:00）柔化到 50%（80 * 0.62 = 49.6 -> 50）。
+        assert!(ctrl.sync_circadian(AmbientSoundKind::Rain, 80, 23, false));
+        assert_eq!(ctrl.playing_volume(), 50);
+
+        // 深夜叠加月光护眼 -> 42%（80 * 0.62 * 0.85 = 42.16 -> 42）。
+        assert!(ctrl.sync_circadian(AmbientSoundKind::Rain, 80, 23, true));
+        assert_eq!(ctrl.playing_volume(), 42);
+
+        // 极低非零音量在深夜+月光护眼下仍保留 1% 下限；静音/Off 依然优先停播。
+        assert!(ctrl.sync_circadian(AmbientSoundKind::Purr, 1, 23, true));
+        assert_eq!(ctrl.playing_volume(), 1);
+        assert!(ctrl.sync_circadian(AmbientSoundKind::Purr, 0, 12, false));
+        assert_eq!(ctrl.playing(), AmbientSoundKind::Off);
+        assert_eq!(ctrl.playing_volume(), 0);
+        assert!(ctrl.sync_circadian(AmbientSoundKind::Rain, 80, 12, false));
+        assert!(ctrl.sync_circadian(AmbientSoundKind::Off, 80, 12, false));
+        assert_eq!(ctrl.playing(), AmbientSoundKind::Off);
     }
 }
