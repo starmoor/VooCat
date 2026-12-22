@@ -118,3 +118,113 @@ fn wind_down_glow_and_night_lamp_render_distinct_pixels_stay_silent_and_coexist(
     assert_clean(&all.frame, "AllOverlaysCoexist");
     assert_ne!(base.frame.rgba, all.frame.rgba);
 }
+
+#[test]
+fn wind_down_visual_snapshot_wires_idle_nap_goodnight_and_gates() {
+    use whisker_core::world::{WindDownKind, WindDownStatus};
+    let settings = crate::settings::AppSettings::default();
+    let t0 = MonoMs(10_000);
+
+    // 1. Idle / Counting 态均为 None
+    let mut world = test_world(84);
+    let idle_ov = scene_overlays_from_world(&world, t0, &settings);
+    assert!(idle_ov.wind_down_glow.is_none() && idle_ov.night_lamp.is_none());
+
+    let _ = world.start_wind_down(WindDownKind::Goodnight, Some(2_000), MonoMs(0));
+    world.handle(Event::Tick { now: MonoMs(500) });
+    assert!(matches!(
+        world.wind_down_status(MonoMs(500)),
+        WindDownStatus::Counting { .. }
+    ));
+    let counting_ov = scene_overlays_from_world(&world, MonoMs(500), &settings);
+    assert!(counting_ov.wind_down_glow.is_none() && counting_ov.night_lamp.is_none());
+
+    // 2. Nap Resting 返回 Some(Nap) 且 night_lamp 为 None
+    let mut nap_world = test_world(85);
+    let _ = nap_world.start_wind_down(WindDownKind::MiddayNap, Some(1_000), MonoMs(0));
+    nap_world.handle(Event::Tick { now: MonoMs(1_500) });
+    let nap_ov = scene_overlays_from_world(&nap_world, MonoMs(1_500), &settings);
+    assert_eq!(
+        nap_ov.wind_down_glow.map(|g| g.mode),
+        Some(WindDownGlowMode::Nap)
+    );
+    assert!(nap_ov.wind_down_glow.is_some_and(|g| g.intensity > 0.0));
+    assert!(nap_ov.night_lamp.is_none());
+
+    // 3. Goodnight Resting 返回 Some(Goodnight) 与 Some(NightLamp) 且绘制非零差异像素
+    let mut gn_world = test_world(86);
+    let _ = gn_world.start_wind_down(WindDownKind::Goodnight, Some(1_000), MonoMs(0));
+    gn_world.handle(Event::Tick { now: MonoMs(1_200) });
+    let gn_ov = scene_overlays_from_world(&gn_world, MonoMs(1_200), &settings);
+    assert_eq!(
+        gn_ov.wind_down_glow.map(|g| g.mode),
+        Some(WindDownGlowMode::Goodnight)
+    );
+    assert!(gn_ov.night_lamp.is_some_and(|l| l.intensity > 0.0));
+
+    let (rig, look) = (RigPose::from_pose(&Pose::default()), Look::orange());
+    let draw = |overlays| {
+        scene::render_rig_with_scene_overlays_ext(
+            &rig,
+            &look,
+            None,
+            None,
+            None,
+            2.0,
+            &[],
+            scene::ShadowStyle::Dark,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            scene::SceneStyle::default(),
+            overlays,
+        )
+        .unwrap()
+    };
+    let base = draw(scene::SceneOverlays::default());
+    let gn_frame = draw(gn_ov).frame;
+    assert_ne!(base.frame.rgba, gn_frame.rgba);
+    assert!(!gn_frame.diagnostics().is_clipped);
+
+    // 4. 免打扰 / PasswordFocus / DragHeld / RequestQuit 下必须返回 None
+    for gate in 0..4 {
+        let mut gw = test_world(840 + gate);
+        let _ = gw.start_wind_down(WindDownKind::Goodnight, Some(1_000), MonoMs(0));
+        gw.handle(Event::Tick { now: MonoMs(1_200) });
+        assert!(
+            scene_overlays_from_world(&gw, MonoMs(1_200), &settings)
+                .wind_down_glow
+                .is_some()
+        );
+        match gate {
+            0 => {
+                gw.set_do_not_disturb(true);
+            }
+            1 => {
+                gw.handle(Event::PasswordFocus {
+                    focused: true,
+                    now: MonoMs(1_200),
+                });
+            }
+            2 => {
+                gw.handle(Event::DragStart {
+                    pos: Point::new(50, 50),
+                });
+            }
+            _ => {
+                gw.handle(Event::RequestQuit {
+                    reason: "q".into(),
+                    now: MonoMs(1_200),
+                });
+            }
+        }
+        let ov = scene_overlays_from_world(&gw, MonoMs(1_200), &settings);
+        assert!(
+            ov.wind_down_glow.is_none() && ov.night_lamp.is_none(),
+            "gate={gate} 命中时必须隐藏收尾仪式柔光与夜灯"
+        );
+    }
+}
