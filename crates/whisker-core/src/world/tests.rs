@@ -20,6 +20,8 @@ mod batch81_mood_spark;
 #[cfg(test)]
 mod batch82_five_cues;
 #[cfg(test)]
+mod batch83_wind_down_visual;
+#[cfg(test)]
 mod breathing;
 #[cfg(test)]
 mod circadian;
