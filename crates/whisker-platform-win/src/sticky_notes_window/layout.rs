@@ -312,7 +312,10 @@ pub(super) unsafe fn apply_layout(hwnd: HWND, dpi: i32) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ui::floating_shell::SHELL_HEADER_H;
+    use crate::ui::{
+        floating_shell::{SHELL_HEADER_H, ShellHit, close_button_rect, hit_test},
+        scale_dpi,
+    };
 
     fn overlaps(a: BoxRect, b: BoxRect) -> bool {
         a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y
@@ -349,6 +352,45 @@ mod tests {
                     rects[j].0
                 );
             }
+        }
+        // 空态提示位于卡片内且不侵入顶部标题栏与底部输入区。
+        const { assert!(R_EMPTY.y >= SHELL_HEADER_H && R_EMPTY.y + R_EMPTY.h <= DIVIDERS[0].y as i32) };
+        // 顶部进度计数不侵入右上角关闭按钮。
+        let (cx, cy, cw, ch) = close_button_rect(CLIENT_W);
+        let close = BoxRect::new(cx, cy, cw, ch);
+        assert!(!overlaps(R_COUNT, close));
+        const { assert!(R_COUNT.y + R_COUNT.h <= SHELL_HEADER_H) };
+
+        // 100% / 125% / 150% / 200% DPI 缩放下命中热区与控件边界回归校验。
+        for dpi in [96, 120, 144, 192] {
+            let scaled_w = scale_dpi(CLIENT_W, dpi);
+            let scaled_h = scale_dpi(CLIENT_H, dpi);
+            assert!(scale_dpi(cx + cw, dpi) <= scaled_w);
+            assert!(scale_dpi(cy + ch, dpi) <= scale_dpi(SHELL_HEADER_H, dpi));
+            assert_eq!(
+                hit_test(
+                    CLIENT_W,
+                    dpi,
+                    scale_dpi(cx + cw / 2, dpi),
+                    scale_dpi(cy + ch / 2, dpi)
+                ),
+                ShellHit::Close
+            );
+            assert_eq!(
+                hit_test(CLIENT_W, dpi, scale_dpi(24, dpi), scale_dpi(16, dpi)),
+                ShellHit::Drag
+            );
+            assert_eq!(
+                hit_test(
+                    CLIENT_W,
+                    dpi,
+                    scale_dpi(R_CLEAR.x + 4, dpi),
+                    scale_dpi(R_CLEAR.y + 4, dpi)
+                ),
+                ShellHit::Client
+            );
+            assert!(scale_dpi(R_CLEAR.x + R_CLEAR.w, dpi) <= scaled_w);
+            assert!(scale_dpi(R_CLEAR.y + R_CLEAR.h, dpi) <= scaled_h);
         }
     }
 }
