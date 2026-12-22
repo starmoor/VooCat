@@ -1,4 +1,4 @@
-//! 领养纪念日、固定节假日彩蛋与久坐/深夜轻柔关怀的运行时周期接线。
+//! 领养纪念日、固定节假日彩蛋与久坐/熬夜通宵分级主动关怀的运行时周期接线。
 
 use std::{
     collections::HashMap,
@@ -9,7 +9,7 @@ use std::{
 use whisker_core::{
     behavior::SpeechKind,
     time::{LocalDay, MonoMs, UnixMs, local_parts},
-    world::{CareNudge, CareNudgeEngine, CareNudgeInput},
+    world::{CareNudge, CareNudgeEngine, CareNudgeInput, CareTone, NightOwlConfig},
 };
 
 use super::*;
@@ -37,7 +37,7 @@ fn care_states() -> &'static Mutex<HashMap<String, CareRuntimeState>> {
 }
 
 impl App {
-    /// 运行时周期评估纪念日/节假日彩蛋与久坐/深夜关怀；命中且未受静默门控拦截时输出克制暖心气泡。
+    /// 运行时周期评估纪念日/节假日彩蛋与久坐/熬夜通宵关怀；命中且未受静默门控拦截时输出克制暖心气泡。
     pub(in crate::runtime) fn poll_care_nudges(&mut self) {
         let now = self.clock.mono();
         if now.0 < CARE_INITIAL_DELAY_MS {
@@ -103,10 +103,20 @@ impl App {
             now,
             gates,
         };
+        let cfg = NightOwlConfig {
+            bedtime: crate::settings::bedtime::parse_bedtime_hhmm(
+                self.settings.bedtime_hhmm.as_deref(),
+            ),
+            tone: CareTone::from_traits(
+                self.settings.personality_clinginess,
+                self.settings.personality_tsundere,
+            ),
+            mood_score: self.world.engagement_snapshot().mood_score,
+        };
         let nudge = {
             let mut map = care_states().lock().unwrap_or_else(|e| e.into_inner());
             let state = map.entry(self.id.clone()).or_default();
-            state.engine.evaluate(input)
+            state.engine.evaluate_with_night_owl(input, cfg)
         }?;
         self.world.say_with_kind(
             nudge.message.to_string(),
@@ -189,4 +199,134 @@ fn parse_ymd_local_day(stem: &str) -> Option<LocalDay> {
         return None;
     }
     Some(LocalDay(y * 10_000 + m * 100 + d))
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::settings::{AppSettings, bedtime::parse_bedtime_hhmm};
+    use whisker_core::{
+        time::{LocalDay, MonoMs},
+        world::{
+            CARE_ALL_NIGHTER_COOLDOWN_MS, CARE_BEDTIME_COOLDOWN_MS, CareNudgeEngine,
+            CareNudgeInput, CareNudgeKind, CareQuietGates, CareTone, NightOwlConfig,
+        },
+    };
+
+    #[test]
+    fn runtime_care_config_maps_bedtime_setting_and_all_nighter_tier() {
+        let settings = AppSettings {
+            bedtime_hhmm: Some("22:30".into()),
+            personality_tsundere: 85,
+            personality_clinginess: 20,
+            ..AppSettings::default()
+        };
+        let cfg = NightOwlConfig {
+            bedtime: parse_bedtime_hhmm(settings.bedtime_hhmm.as_deref()),
+            tone: CareTone::from_traits(
+                settings.personality_clinginess,
+                settings.personality_tsundere,
+            ),
+            mood_score: 0.7,
+        };
+        let mut engine = CareNudgeEngine::new();
+        let inp = |today, h, m, mins, now, gates| CareNudgeInput {
+            today,
+            local_hour: h,
+            local_minute: m,
+            adopted_day: None,
+            continuous_active_mins: mins,
+            now: MonoMs(now),
+            gates,
+        };
+
+        // 就寝前 22:20 不触发。
+        assert!(
+            engine
+                .evaluate_with_night_owl(
+                    inp(
+                        LocalDay(20_260_510),
+                        22,
+                        20,
+                        30,
+                        10_000,
+                        CareQuietGates::default()
+                    ),
+                    cfg,
+                )
+                .is_none()
+        );
+
+        // 超过就寝时间 22:35 触发傲娇熬夜催睡。
+        let bed = engine
+            .evaluate_with_night_owl(
+                inp(
+                    LocalDay(20_260_510),
+                    22,
+                    35,
+                    30,
+                    20_000,
+                    CareQuietGates::default(),
+                ),
+                cfg,
+            )
+            .expect("超过配置就寝时间应触发熬夜提醒");
+        assert_eq!(bed.kind, CareNudgeKind::LateNightRest);
+        assert!(
+            bed.message.contains("哼") || bed.message.contains("喂"),
+            "{}",
+            bed.message
+        );
+
+        // 密码框门控下凌晨通宵窗口也静默，且不消耗名额。
+        assert!(
+            engine
+                .evaluate_with_night_owl(
+                    inp(
+                        LocalDay(20_260_511),
+                        2,
+                        30,
+                        40,
+                        20_000 + CARE_BEDTIME_COOLDOWN_MS,
+                        CareQuietGates {
+                            password_focus: true,
+                            ..Default::default()
+                        },
+                    ),
+                    cfg,
+                )
+                .is_none()
+        );
+
+        // 解除门控后在凌晨 02:35 触发通宵守护档，90 分钟冷却内不刷屏。
+        let t_all = 20_000 + CARE_BEDTIME_COOLDOWN_MS + 5_000;
+        let all_night = engine
+            .evaluate_with_night_owl(
+                inp(
+                    LocalDay(20_260_511),
+                    2,
+                    35,
+                    40,
+                    t_all,
+                    CareQuietGates::default(),
+                ),
+                cfg,
+            )
+            .expect("凌晨深水区应触发通宵守护提醒");
+        assert_eq!(all_night.kind, CareNudgeKind::AllNighterGuard);
+        assert!(
+            engine
+                .evaluate_with_night_owl(
+                    inp(
+                        LocalDay(20_260_511),
+                        3,
+                        30,
+                        60,
+                        t_all + CARE_ALL_NIGHTER_COOLDOWN_MS - 1,
+                        CareQuietGates::default(),
+                    ),
+                    cfg,
+                )
+                .is_none()
+        );
+    }
 }

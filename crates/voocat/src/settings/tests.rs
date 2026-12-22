@@ -126,6 +126,7 @@ fn settings_round_trip_and_validation() {
         ambient_volume: 85,
         ambient_follow_pomodoro: true,
         off_work_hhmm: Some("18:30".into()),
+        bedtime_hhmm: Some("23:30".into()),
         accessory: "straw-hat".into(),
         accessories: vec!["straw-hat".into()],
         bubble_skin: "starlight".into(),

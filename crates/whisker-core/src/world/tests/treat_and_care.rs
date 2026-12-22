@@ -14,10 +14,11 @@ use crate::{
     stats::Action,
     time::{LocalDay, MonoMs},
     world::{
-        AmbientMoodKind, CARE_LATE_NIGHT_ACTIVE_MINS, CARE_NUDGE_COOLDOWN_MS,
-        CARE_SEDENTARY_THRESHOLD_MINS, CareNudgeEngine, CareNudgeInput, CareNudgeKind,
-        CareQuietGates, HolidayKind, TREAT_AFTERGLOW_MS, TREAT_FISH_DURATION_MS,
-        TREAT_MUNCH_INTERVAL_MS, TREAT_TUBE_DURATION_MS, World,
+        AmbientMoodKind, CARE_ALL_NIGHTER_COOLDOWN_MS, CARE_BEDTIME_COOLDOWN_MS,
+        CARE_LATE_NIGHT_ACTIVE_MINS, CARE_NUDGE_COOLDOWN_MS, CARE_SEDENTARY_THRESHOLD_MINS,
+        CareNudgeEngine, CareNudgeInput, CareNudgeKind, CareQuietGates, CareTone, HolidayKind,
+        NightOwlConfig, NightOwlTier, TREAT_AFTERGLOW_MS, TREAT_FISH_DURATION_MS,
+        TREAT_MUNCH_INTERVAL_MS, TREAT_TUBE_DURATION_MS, World, classify_night_owl,
     },
 };
 
@@ -542,7 +543,7 @@ fn care_nudge_handles_sedentary_late_night_cooldown_and_quiet_gates() {
     });
     assert_eq!(late.map(|n| n.kind), Some(CareNudgeKind::LateNightRest));
 
-    // 6. 凌晨 02:10 冷却再次满 60 分钟后也能触发早睡关怀，且 World::care_quiet_gates 同步反映全屏/勿扰/密码框。
+    // 6. 凌晨 02:10 冷却再次满 60 分钟后升级为通宵守护档，且 World::care_quiet_gates 同步反映全屏/勿扰/密码框。
     let late2 = engine.evaluate(CareNudgeInput {
         today: LocalDay(20_260_416),
         local_hour: 2,
@@ -552,11 +553,91 @@ fn care_nudge_handles_sedentary_late_night_cooldown_and_quiet_gates() {
         now: MonoMs(100_000 + 2 * CARE_NUDGE_COOLDOWN_MS),
         gates: CareQuietGates::default(),
     });
-    assert_eq!(late2.map(|n| n.kind), Some(CareNudgeKind::LateNightRest));
+    assert_eq!(late2.map(|n| n.kind), Some(CareNudgeKind::AllNighterGuard));
 
     let mut w = test_world();
     assert!(!w.care_quiet_gates().is_quiet());
     w.set_do_not_disturb(true);
     assert!(w.care_quiet_gates().do_not_disturb);
     assert!(w.care_quiet_gates().is_quiet());
+}
+
+#[test]
+fn night_owl_tiers_caps_cross_midnight_and_tone_tuning() {
+    assert_eq!(classify_night_owl(23, 29, Some((23, 30))), None);
+    assert_eq!(
+        classify_night_owl(23, 30, Some((23, 30))),
+        Some(NightOwlTier::Bedtime)
+    );
+    assert_eq!(
+        classify_night_owl(1, 59, Some((23, 30))),
+        Some(NightOwlTier::Bedtime)
+    );
+    assert_eq!(
+        classify_night_owl(2, 0, Some((23, 30))),
+        Some(NightOwlTier::AllNighter)
+    );
+    assert_eq!(
+        classify_night_owl(5, 30, Some((23, 30))),
+        Some(NightOwlTier::AllNighter)
+    );
+    assert_eq!(classify_night_owl(5, 31, Some((23, 30))), None);
+    assert_eq!(classify_night_owl(23, 45, None), None);
+    assert_eq!(classify_night_owl(0, 29, Some((0, 30))), None);
+    assert_eq!(
+        classify_night_owl(0, 30, Some((0, 30))),
+        Some(NightOwlTier::Bedtime)
+    );
+
+    let mut engine = CareNudgeEngine::new();
+    let cfg = NightOwlConfig {
+        bedtime: Some((23, 0)),
+        tone: CareTone::Clingy,
+        mood_score: 0.3,
+    };
+    let (d1, d2) = (LocalDay(20_260_510), LocalDay(20_260_511));
+    let inp = |today, h, m, mins, now| CareNudgeInput {
+        today,
+        local_hour: h,
+        local_minute: m,
+        adopted_day: None,
+        continuous_active_mins: mins,
+        now: MonoMs(now),
+        gates: CareQuietGates::default(),
+    };
+    let b1 = engine
+        .evaluate_with_night_owl(inp(d1, 23, 10, CARE_LATE_NIGHT_ACTIVE_MINS, 10_000), cfg)
+        .expect("首次熬夜应触发");
+    assert_eq!(b1.kind, CareNudgeKind::LateNightRest);
+    assert!(b1.message.contains("心疼"), "{}", b1.message);
+    assert_eq!(engine.bedtime_count(), 1);
+
+    let t2 = 10_000 + CARE_NUDGE_COOLDOWN_MS;
+    assert_eq!(
+        engine
+            .evaluate_with_night_owl(inp(d2, 0, 20, 30, t2), cfg)
+            .map(|n| n.kind),
+        Some(CareNudgeKind::LateNightRest)
+    );
+    assert_eq!(engine.bedtime_count(), 2);
+    assert!(
+        engine
+            .evaluate_with_night_owl(inp(d2, 1, 30, 90, t2 + CARE_NUDGE_COOLDOWN_MS), cfg)
+            .is_none()
+    );
+
+    let t_an1 = t2 + CARE_BEDTIME_COOLDOWN_MS + 10_000;
+    let an1 = engine
+        .evaluate_with_night_owl(inp(d2, 2, 15, 90, t_an1), cfg)
+        .expect("进入凌晨深水区应触发通宵守护档");
+    assert_eq!(an1.kind, CareNudgeKind::AllNighterGuard);
+    assert_eq!(engine.all_nighter_count(), 1);
+    assert!(
+        engine
+            .evaluate_with_night_owl(
+                inp(d2, 3, 0, 120, t_an1 + CARE_ALL_NIGHTER_COOLDOWN_MS - 1),
+                cfg
+            )
+            .is_none()
+    );
 }
