@@ -315,13 +315,33 @@ pub(in crate::runtime::helpers) fn scene_overlays_with_celebration_from_world(
     scene_overlays_with_cues_from_world(world, now, settings, celebration_state, &idle_spark)
 }
 
-/// 汇总整窗可选扩展叠层并同时接通 `CelebrationCueState` 与 `MoodSparkCueState` 只读快照（严守静默/隐私/离场门控）。
+/// 汇总整窗可选扩展叠层并同时接通 `CelebrationCueState` 与 `MoodSparkCueState` 只读快照（休息提醒默认空闲，严守静默/隐私/离场门控）。
 pub(in crate::runtime::helpers) fn scene_overlays_with_cues_from_world(
     world: &World,
     now: MonoMs,
     settings: &crate::settings::AppSettings,
     celebration_state: &whisker_core::world::CelebrationCueState,
     mood_spark_state: &whisker_core::world::MoodSparkCueState,
+) -> scene::SceneOverlays {
+    let idle_rest = whisker_core::world::RestCueState::new();
+    scene_overlays_with_all_cues_from_world(
+        world,
+        now,
+        settings,
+        celebration_state,
+        mood_spark_state,
+        &idle_rest,
+    )
+}
+
+/// 汇总整窗可选扩展叠层并同时接通 `CelebrationCueState`、`MoodSparkCueState` 与 `RestCueState` 只读快照（严守静默/隐私/离场门控）。
+pub(in crate::runtime::helpers) fn scene_overlays_with_all_cues_from_world(
+    world: &World,
+    now: MonoMs,
+    settings: &crate::settings::AppSettings,
+    celebration_state: &whisker_core::world::CelebrationCueState,
+    mood_spark_state: &whisker_core::world::MoodSparkCueState,
+    rest_state: &whisker_core::world::RestCueState,
 ) -> scene::SceneOverlays {
     let blocked = world.do_not_disturb()
         || world.perception().password_focus
@@ -401,6 +421,23 @@ pub(in crate::runtime::helpers) fn scene_overlays_with_cues_from_world(
         }
         None => (None, None),
     };
+    let (rest_cup, stretch_arc) = match world.rest_cue_snapshot(rest_state) {
+        Some(s) => {
+            use whisker_core::world::RestCueKind as K;
+            use whisker_render::cat::{RestCupSpec, StretchArcSpec};
+            match s.kind {
+                K::WaterCup => (
+                    Some(RestCupSpec::new(s.phase).with_intensity(s.intensity)),
+                    None,
+                ),
+                K::StretchArc => (
+                    None,
+                    Some(StretchArcSpec::new(s.phase).with_intensity(s.intensity)),
+                ),
+            }
+        }
+        None => (None, None),
+    };
     scene::SceneOverlays {
         pomodoro_capsule: super::super::super::driver::pomodoro_window::pomodoro_capsule_from_world(
             world,
@@ -414,7 +451,7 @@ pub(in crate::runtime::helpers) fn scene_overlays_with_cues_from_world(
         mood_spark,
         wind_down_glow,
         night_lamp,
-        rest_cup: None,
-        stretch_arc: None,
+        rest_cup,
+        stretch_arc,
     }
 }
