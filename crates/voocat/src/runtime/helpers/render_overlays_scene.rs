@@ -310,6 +310,7 @@ pub(in crate::runtime::helpers) fn scene_overlays_from_world(
             idle_theater: None,
             focus_guard: None,
             ritual_fx: None,
+            celebration: None,
         };
     }
     let idle_theater = world.idle_theater_snapshot().map(|s| {
@@ -347,5 +348,6 @@ pub(in crate::runtime::helpers) fn scene_overlays_from_world(
         idle_theater,
         focus_guard,
         ritual_fx,
+        celebration: None,
     }
 }
