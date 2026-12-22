@@ -334,3 +334,148 @@ fn rest_cup_and_stretch_arc_render_distinct_pixels_stay_silent_and_coexist() {
     assert_clean(&all.frame, "AllWithRestCupAndStretchArc");
     assert_ne!(base.frame.rgba, all.frame.rgba);
 }
+
+#[test]
+fn rest_cue_maps_lifecycle_mutual_exclusion_gates_and_renders_nonzero_pixels() {
+    use super::super::render_overlays_scene::scene_overlays_with_all_cues_from_world;
+    use whisker_core::world::{
+        CelebrationCueState, MoodSparkCueState, REST_CUE_DURATION_MS, RestCueKind, RestCueState,
+    };
+
+    let settings = crate::settings::AppSettings::default();
+    let t0 = MonoMs(10_000);
+    let world = test_world(860);
+    let cel_state = CelebrationCueState::new();
+    let spark_state = MoodSparkCueState::new();
+    let mut rest_state = RestCueState::new();
+
+    // 默认空闲态为 None
+    let idle = scene_overlays_with_all_cues_from_world(
+        &world,
+        t0,
+        &settings,
+        &cel_state,
+        &spark_state,
+        &rest_state,
+    );
+    assert!(idle.rest_cup.is_none() && idle.stretch_arc.is_none());
+
+    let (rig, look) = (RigPose::from_pose(&Pose::default()), Look::orange());
+    let draw = |overlays| {
+        scene::render_rig_with_scene_overlays_ext(
+            &rig,
+            &look,
+            None,
+            None,
+            None,
+            2.0,
+            &[],
+            scene::ShadowStyle::Dark,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            scene::SceneStyle::default(),
+            overlays,
+        )
+        .unwrap()
+    };
+    let base = draw(scene::SceneOverlays::default());
+
+    // 1. WaterCup 触发并推进 -> Some(rest_cup) 且 stretch_arc 为 None，渲染非零差异像素
+    assert!(world.trigger_rest_cue(&mut rest_state, RestCueKind::WaterCup));
+    world.tick_rest_cue(&mut rest_state, 600);
+    let cup_ov = scene_overlays_with_all_cues_from_world(
+        &world,
+        t0,
+        &settings,
+        &cel_state,
+        &spark_state,
+        &rest_state,
+    );
+    assert!(cup_ov.rest_cup.is_some_and(|c| c.intensity > 0.5));
+    assert!(cup_ov.stretch_arc.is_none());
+    let cup_frame = draw(cup_ov).frame;
+    assert_ne!(base.frame.rgba, cup_frame.rgba);
+    assert!(!cup_frame.diagnostics().is_clipped);
+
+    // 2. 满 2_600ms 自动回落 None
+    world.tick_rest_cue(&mut rest_state, REST_CUE_DURATION_MS);
+    let after_cup = scene_overlays_with_all_cues_from_world(
+        &world,
+        t0,
+        &settings,
+        &cel_state,
+        &spark_state,
+        &rest_state,
+    );
+    assert!(after_cup.rest_cup.is_none() && after_cup.stretch_arc.is_none());
+
+    // 3. StretchArc 触发并推进 -> Some(stretch_arc) 且 rest_cup 为 None，渲染非零差异像素
+    assert!(world.trigger_rest_cue(&mut rest_state, RestCueKind::StretchArc));
+    world.tick_rest_cue(&mut rest_state, 600);
+    let arc_ov = scene_overlays_with_all_cues_from_world(
+        &world,
+        t0,
+        &settings,
+        &cel_state,
+        &spark_state,
+        &rest_state,
+    );
+    assert!(arc_ov.rest_cup.is_none());
+    assert!(arc_ov.stretch_arc.is_some_and(|a| a.intensity > 0.5));
+    let arc_frame = draw(arc_ov).frame;
+    assert_ne!(base.frame.rgba, arc_frame.rgba);
+    assert_ne!(cup_frame.rgba, arc_frame.rgba);
+    assert!(!arc_frame.diagnostics().is_clipped);
+
+    world.tick_rest_cue(&mut rest_state, REST_CUE_DURATION_MS);
+    let after_arc = scene_overlays_with_all_cues_from_world(
+        &world,
+        t0,
+        &settings,
+        &cel_state,
+        &spark_state,
+        &rest_state,
+    );
+    assert!(after_arc.rest_cup.is_none() && after_arc.stretch_arc.is_none());
+
+    // 4. 免打扰 / PasswordFocus / DragHeld / RequestQuit 四种门控下必须返回 None
+    for gate in 0..4 {
+        let mut gw = test_world(860 + gate);
+        let gc = CelebrationCueState::new();
+        let gs = MoodSparkCueState::new();
+        let mut gr = RestCueState::new();
+        assert!(gw.trigger_rest_cue(&mut gr, RestCueKind::WaterCup));
+        gw.tick_rest_cue(&mut gr, 500);
+        match gate {
+            0 => {
+                gw.set_do_not_disturb(true);
+            }
+            1 => {
+                gw.handle(Event::PasswordFocus {
+                    focused: true,
+                    now: t0,
+                });
+            }
+            2 => {
+                gw.handle(Event::DragStart {
+                    pos: Point::new(50, 50),
+                });
+            }
+            _ => {
+                gw.handle(Event::RequestQuit {
+                    reason: "q".into(),
+                    now: t0,
+                });
+            }
+        }
+        let ov = scene_overlays_with_all_cues_from_world(&gw, t0, &settings, &gc, &gs, &gr);
+        assert!(
+            ov.rest_cup.is_none() && ov.stretch_arc.is_none(),
+            "gate={gate} 命中时必须隐藏休息提醒微特效"
+        );
+    }
+}
