@@ -16,6 +16,8 @@ mod batch79_celebration;
 #[cfg(test)]
 mod batch80_integration;
 #[cfg(test)]
+mod batch81_mood_spark;
+#[cfg(test)]
 mod breathing;
 #[cfg(test)]
 mod circadian;
