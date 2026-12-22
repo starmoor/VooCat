@@ -294,7 +294,7 @@ fn focus_ring_overlay_from_status(status: PomodoroStatus) -> Option<scene::Focus
     Some(scene::FocusRingOverlay::new(mode, progress))
 }
 
-/// 汇总整窗可选扩展叠层（番茄钟极简读数胶囊、闲置微剧场、专注站岗盾牌、照顾仪式感特效与默认空闲态庆祝彩屑）。
+/// 汇总整窗可选扩展叠层（番茄钟极简读数胶囊、闲置微剧场、专注站岗盾牌、照顾仪式感特效与默认空闲态彩屑/微光）。
 pub(in crate::runtime::helpers) fn scene_overlays_from_world(
     world: &World,
     now: MonoMs,
@@ -304,12 +304,24 @@ pub(in crate::runtime::helpers) fn scene_overlays_from_world(
     scene_overlays_with_celebration_from_world(world, now, settings, &idle)
 }
 
-/// 汇总整窗可选扩展叠层并接通外部持有的 `CelebrationCueState` 轻庆祝快照（严守静默/隐私/离场门控）。
+/// 汇总整窗可选扩展叠层并接通外部持有的 `CelebrationCueState` 轻庆祝快照（微光默认空闲，严守静默/隐私/离场门控）。
 pub(in crate::runtime::helpers) fn scene_overlays_with_celebration_from_world(
     world: &World,
     now: MonoMs,
     settings: &crate::settings::AppSettings,
     celebration_state: &whisker_core::world::CelebrationCueState,
+) -> scene::SceneOverlays {
+    let idle_spark = whisker_core::world::MoodSparkCueState::new();
+    scene_overlays_with_cues_from_world(world, now, settings, celebration_state, &idle_spark)
+}
+
+/// 汇总整窗可选扩展叠层并同时接通 `CelebrationCueState` 与 `MoodSparkCueState` 只读快照（严守静默/隐私/离场门控）。
+pub(in crate::runtime::helpers) fn scene_overlays_with_cues_from_world(
+    world: &World,
+    now: MonoMs,
+    settings: &crate::settings::AppSettings,
+    celebration_state: &whisker_core::world::CelebrationCueState,
+    mood_spark_state: &whisker_core::world::MoodSparkCueState,
 ) -> scene::SceneOverlays {
     let blocked = world.do_not_disturb()
         || world.perception().password_focus
@@ -354,6 +366,17 @@ pub(in crate::runtime::helpers) fn scene_overlays_with_celebration_from_world(
     let celebration = world.celebration_cue_snapshot(celebration_state).map(|s| {
         whisker_render::cat::CelebrationFxSpec::new(s.phase, s.seed).with_intensity(s.intensity)
     });
+    let mood_spark = world.mood_spark_cue_snapshot(mood_spark_state).map(|s| {
+        use whisker_core::world::MoodSparkCueKind as K;
+        use whisker_render::cat::{MoodSparkKind as R, MoodSparkSpec};
+        let kind = match s.kind {
+            K::Greeting => R::Greeting,
+            K::Affection => R::Affection,
+            K::Whimper => R::Whimper,
+            K::Playful => R::Playful,
+        };
+        MoodSparkSpec::new(kind, s.phase).with_intensity(s.intensity)
+    });
     scene::SceneOverlays {
         pomodoro_capsule: super::super::super::driver::pomodoro_window::pomodoro_capsule_from_world(
             world,
@@ -364,6 +387,6 @@ pub(in crate::runtime::helpers) fn scene_overlays_with_celebration_from_world(
         focus_guard,
         ritual_fx,
         celebration,
-        mood_spark: None,
+        mood_spark,
     }
 }
