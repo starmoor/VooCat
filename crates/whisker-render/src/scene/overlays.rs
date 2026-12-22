@@ -124,4 +124,8 @@ pub struct SceneOverlays {
     pub wind_down_glow: Option<cat::WindDownGlowSpec>,
     /// 睡前晚安小台灯暖光（呼吸感暖橙光晕与奶黄灯罩，位于猫画布右侧桌面安全区、气泡之下）。
     pub night_lamp: Option<cat::NightLampSpec>,
+    /// 休息提醒温水杯热气微图标（奶油白陶瓷杯与飘动热气，位于猫画布左侧桌面安全区、气泡之下）。
+    pub rest_cup: Option<cat::RestCupSpec>,
+    /// 久坐舒展弧光微特效（左右对称薄荷奶油双弧线与微星，居中环绕猫身安全区、气泡之下）。
+    pub stretch_arc: Option<cat::StretchArcSpec>,
 }

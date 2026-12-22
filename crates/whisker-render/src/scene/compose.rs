@@ -116,6 +116,12 @@ pub(super) fn compose_scene(
     if let Some(lamp) = overlays.night_lamp {
         cat::draw_night_lamp(&mut cv, lamp, (158.0, CAT_TOP + 126.0));
     }
+    if let Some(cup) = overlays.rest_cup {
+        cat::draw_rest_cup(&mut cv, cup, (34.0, CAT_TOP + 124.0));
+    }
+    if let Some(arc) = overlays.stretch_arc {
+        cat::draw_stretch_arc(&mut cv, arc, (96.0, CAT_TOP + 92.0));
+    }
     if let Some(spark) = overlays.mood_spark {
         cat::draw_mood_spark(&mut cv, spark, (148.0, CAT_TOP + 54.0));
     }
@@ -248,6 +254,8 @@ mod tests {
                 mood_spark: None,
                 wind_down_glow: None,
                 night_lamp: None,
+                rest_cup: None,
+                stretch_arc: None,
             },
         )
         .unwrap();

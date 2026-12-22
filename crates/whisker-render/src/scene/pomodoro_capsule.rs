@@ -524,6 +524,8 @@ mod tests {
                 mood_spark: None,
                 wind_down_glow: None,
                 night_lamp: None,
+                rest_cup: None,
+                stretch_arc: None,
             },
         )
         .unwrap();
