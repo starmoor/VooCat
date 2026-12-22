@@ -1,4 +1,9 @@
 //! 番茄钟独立迷你计时浮窗（Batch 73 · 方案 B）：复用 `ui::floating_shell` 无边框圆角毛玻璃壳，支持顶部拖拽、Per-Monitor DPI、深浅主题热切与暂停/跳过/停止三钮操作。
+//! 子模块导航：绘制字体与按钮布局 `paint`；快照格式化单元测试 `tests`。
+
+mod paint;
+#[cfg(test)]
+mod tests;
 
 use std::{
     collections::VecDeque,
@@ -8,40 +13,35 @@ use std::{
     },
 };
 
-use whisker_render::{
-    canvas::Canvas,
-    ui::{PanelSurface, UiRect, primitives::draw_rounded_fill},
-};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateFontW, DEFAULT_CHARSET, DT_CENTER,
-    DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DeleteObject, EndPaint, FW_BOLD, GetDC, HBRUSH, HFONT,
-    HGDIOBJ, InvalidateRect, OUT_DEFAULT_PRECIS, PAINTSTRUCT, ReleaseDC,
+    BeginPaint, DeleteObject, EndPaint, HBRUSH, HFONT, HGDIOBJ, InvalidateRect, PAINTSTRUCT,
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::DRAWITEMSTRUCT;
 use windows::Win32::UI::WindowsAndMessaging::{
-    BN_CLICKED, BS_OWNERDRAW, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW,
-    DestroyWindow, DispatchMessageW, GetClientRect, GetDlgItem, GetMessageW, HMENU, MSG,
-    PostMessageW, PostQuitMessage, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW,
-    SetWindowPos, SetWindowTextW, ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE,
-    WM_APP, WM_CLOSE, WM_COMMAND, WM_DESTROY, WM_DPICHANGED, WM_DRAWITEM, WM_ERASEBKGND,
-    WM_LBUTTONDOWN, WM_MOUSEMOVE, WM_NCHITTEST, WM_PAINT, WM_SETFONT, WM_SETTINGCHANGE, WS_CHILD,
-    WS_TABSTOP, WS_VISIBLE,
+    BN_CLICKED, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow,
+    DispatchMessageW, GetMessageW, MSG, PostMessageW, PostQuitMessage, SW_SHOWNOACTIVATE,
+    SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos, ShowWindow, TranslateMessage, WM_APP, WM_CLOSE,
+    WM_COMMAND, WM_DESTROY, WM_DPICHANGED, WM_DRAWITEM, WM_ERASEBKGND, WM_LBUTTONDOWN,
+    WM_MOUSEMOVE, WM_NCHITTEST, WM_PAINT, WM_SETTINGCHANGE,
 };
 use windows::core::PCWSTR;
 
 use crate::{
     to_wide,
     ui::{
-        CompositedLabel, UiFonts, WM_MOUSELEAVE_MSG, apply_fonts_to_tree, blit_frame,
-        center_in_work, cursor_dpi_and_work,
+        UiFonts, WM_MOUSELEAVE_MSG, apply_fonts_to_tree, center_in_work, cursor_dpi_and_work,
         floating_shell::{
             SHELL_EX_STYLE, SHELL_STYLE, apply_shell_chrome, clear_close_hover, handle_nchittest,
-            is_close_click, paint_shell_frame, title_rect, track_close_hover,
+            is_close_click, track_close_hover,
         },
-        init_common_controls, outer_size_for_client, scale_dpi, theme, widgets,
+        init_common_controls, outer_size_for_client, theme, widgets,
     },
+};
+
+use paint::{
+    create_buttons, create_timer_font, layout_buttons, paint_mini_window, sync_toggle_label,
 };
 
 const WINDOW_CLASS: &str = "VooCatPomodoroMiniWindow";
@@ -203,29 +203,6 @@ fn with_state<R>(f: impl FnOnce(&mut MiniWindowState) -> R) -> Option<R> {
         .flatten()
 }
 
-unsafe fn create_timer_font(dpi: i32) -> HFONT {
-    let face = to_wide("Segoe UI");
-    let (h, w) = (-scale_dpi(26, dpi), FW_BOLD.0 as i32);
-    unsafe {
-        CreateFontW(
-            h,
-            0,
-            0,
-            0,
-            w,
-            0,
-            0,
-            0,
-            DEFAULT_CHARSET,
-            OUT_DEFAULT_PRECIS,
-            CLIP_DEFAULT_PRECIS,
-            CLEARTYPE_QUALITY,
-            0,
-            PCWSTR(face.as_ptr()),
-        )
-    }
-}
-
 fn run_window_loop() {
     init_common_controls();
     let (class, title) = (to_wide(WINDOW_CLASS), to_wide("番茄钟"));
@@ -277,7 +254,8 @@ fn run_window_loop() {
         WINDOW_HWND.store(hwnd.0 as isize, Ordering::Release);
         let acrylic = apply_shell_chrome(hwnd, CLIENT_W, CLIENT_H, dpi);
         with_state(|s| s.acrylic = acrylic);
-        create_buttons(hwnd, hi, dpi);
+        let snap = lock_shared().snapshot;
+        create_buttons(hwnd, hi, dpi, snap);
         theme::apply_tree_control_themes(hwnd);
         let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
         let mut msg = MSG::default();
@@ -286,130 +264,6 @@ fn run_window_loop() {
             DispatchMessageW(&msg);
         }
         STATE.with(|s| *s.borrow_mut() = None);
-    }
-}
-
-fn scaled_rect(l: i32, t: i32, r: i32, b: i32, dpi: i32) -> RECT {
-    RECT {
-        left: scale_dpi(l, dpi),
-        top: scale_dpi(t, dpi),
-        right: scale_dpi(r, dpi),
-        bottom: scale_dpi(b, dpi),
-    }
-}
-
-unsafe fn create_buttons(hwnd: HWND, inst: HINSTANCE, dpi: i32) {
-    let snap = lock_shared().snapshot;
-    let style = WINDOW_STYLE(WS_CHILD.0 | WS_VISIBLE.0 | WS_TABSTOP.0 | BS_OWNERDRAW as u32);
-    let (class, font) = (
-        to_wide("BUTTON"),
-        with_state(|s| s.fonts.caption).unwrap_or_default(),
-    );
-    for (id, label, lx) in [
-        (ID_BTN_TOGGLE, snap.pause_button_label(), 12),
-        (ID_BTN_SKIP, "跳过", 76),
-        (ID_BTN_STOP, "停止", 140),
-    ] {
-        let wide = to_wide(label);
-        let ctrl = unsafe {
-            CreateWindowExW(
-                WINDOW_EX_STYLE(0),
-                PCWSTR(class.as_ptr()),
-                PCWSTR(wide.as_ptr()),
-                style,
-                scale_dpi(lx, dpi),
-                scale_dpi(74, dpi),
-                scale_dpi(58, dpi),
-                scale_dpi(22, dpi),
-                Some(hwnd),
-                Some(HMENU(id as *mut core::ffi::c_void)),
-                Some(inst),
-                None,
-            )
-            .unwrap_or_default()
-        };
-        if !ctrl.is_invalid() && !font.is_invalid() {
-            unsafe {
-                SendMessageW(
-                    ctrl,
-                    WM_SETFONT,
-                    Some(WPARAM(font.0 as usize)),
-                    Some(LPARAM(1)),
-                );
-            }
-        }
-    }
-}
-
-unsafe fn layout_buttons(hwnd: HWND, dpi: i32) {
-    for (id, lx) in [(ID_BTN_TOGGLE, 12), (ID_BTN_SKIP, 76), (ID_BTN_STOP, 140)] {
-        if let Ok(ctrl) = unsafe { GetDlgItem(Some(hwnd), id) } {
-            unsafe {
-                let _ = SetWindowPos(
-                    ctrl,
-                    None,
-                    scale_dpi(lx, dpi),
-                    scale_dpi(74, dpi),
-                    scale_dpi(58, dpi),
-                    scale_dpi(22, dpi),
-                    SWP_NOZORDER | SWP_NOACTIVATE,
-                );
-            }
-        }
-    }
-}
-
-unsafe fn sync_toggle_label(hwnd: HWND, snap: MiniPomodoroSnapshot) {
-    if let Ok(ctrl) = unsafe { GetDlgItem(Some(hwnd), ID_BTN_TOGGLE) } {
-        let wide = to_wide(snap.pause_button_label());
-        unsafe {
-            let _ = SetWindowTextW(ctrl, PCWSTR(wide.as_ptr()));
-            let _ = InvalidateRect(Some(ctrl), None, false);
-        }
-    }
-}
-
-unsafe fn paint_progress_overlay(hwnd: HWND, snap: MiniPomodoroSnapshot, dpi: i32) {
-    let mut rc = RECT::default();
-    if !unsafe { GetClientRect(hwnd, &mut rc).is_ok() } {
-        return;
-    }
-    let pw = rc.right.saturating_sub(rc.left).max(0) as u32;
-    let ph = rc.bottom.saturating_sub(rc.top).max(0) as u32;
-    let Some(mut cv) = Canvas::new_pixels(pw, ph, dpi as f32 / 96.0) else {
-        return;
-    };
-    let t = theme::current();
-    let track = if t.is_dark() {
-        [255, 255, 255, 36]
-    } else {
-        [0, 0, 0, 26]
-    };
-    let accent = if snap.paused || snap.phase == MiniPomodoroPhase::Idle {
-        [155, 147, 138, 220]
-    } else if snap.phase == MiniPomodoroPhase::Focus {
-        [217, 146, 69, 240]
-    } else {
-        [106, 182, 130, 240]
-    };
-    let (bx, by, bw, bh) = (14.0, 66.0, (CLIENT_W - 28) as f32, 3.0);
-    draw_rounded_fill(&mut cv, UiRect::new(bx, by, bw, bh), 1.5, track);
-    let ratio = (snap.progress_permille.min(1000) as f32) / 1000.0;
-    if ratio > 0.005 {
-        draw_rounded_fill(
-            &mut cv,
-            UiRect::new(bx, by, (bw * ratio).max(3.0), bh),
-            1.5,
-            accent,
-        );
-    }
-    let frame = cv.into_frame();
-    let hdc = unsafe { GetDC(Some(hwnd)) };
-    if !hdc.is_invalid() {
-        unsafe {
-            blit_frame(hdc, 0, 0, &frame);
-            ReleaseDC(Some(hwnd), hdc);
-        }
     }
 }
 
@@ -459,7 +313,6 @@ unsafe extern "system" fn wnd_proc(
         }
         WM_PAINT => {
             let snap = lock_shared().snapshot;
-            let time_text = snap.format_mm_ss();
             if let Some((dpi, acrylic, hovered, caption_f, timer_f)) = with_state(|s| {
                 (
                     s.dpi,
@@ -469,38 +322,8 @@ unsafe extern "system" fn wnd_proc(
                     s.timer_font,
                 )
             }) {
-                let t = theme::current();
-                let surface = PanelSurface {
-                    bg: t.window_bg,
-                    cards: &[],
-                    dividers: &[],
-                    inputs: &[],
-                };
-                let (tx, ty, tw, th) = title_rect(CLIENT_W);
-                let title_rc = scaled_rect(tx, ty, tx + tw, ty + th, dpi);
-                let time_rc = scaled_rect(12, 30, CLIENT_W - 12, 64, dpi);
-                let labels = [
-                    CompositedLabel::left(
-                        title_rc,
-                        caption_f,
-                        t.text_secondary,
-                        snap.phase_label(),
-                    ),
-                    CompositedLabel {
-                        rect: time_rc,
-                        font: timer_f,
-                        color: if snap.paused {
-                            t.text_secondary
-                        } else {
-                            t.text_primary
-                        },
-                        text: &time_text,
-                        flags: (DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX).0,
-                    },
-                ];
                 unsafe {
-                    paint_shell_frame(hwnd, dpi, CLIENT_W, acrylic, hovered, &surface, &labels);
-                    paint_progress_overlay(hwnd, snap, dpi);
+                    paint_mini_window(hwnd, snap, dpi, acrylic, hovered, caption_f, timer_f);
                 }
             } else {
                 let mut ps = PAINTSTRUCT::default();
@@ -594,30 +417,4 @@ unsafe extern "system" fn wnd_proc(
         _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
     }))
     .unwrap_or_else(|_| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn mini_snapshot_formats_labels_and_mm_ss() {
-        let focus = MiniPomodoroSnapshot {
-            phase: MiniPomodoroPhase::Focus,
-            remaining_secs: 24 * 60 + 5,
-            progress_permille: 40,
-            paused: false,
-        };
-        assert_eq!(focus.phase_label(), "专注中");
-        assert_eq!(focus.pause_button_label(), "暂停");
-        assert_eq!(focus.format_mm_ss(), "24:05");
-        let paused = MiniPomodoroSnapshot {
-            paused: true,
-            remaining_secs: 99 * 60 + 99,
-            ..focus
-        };
-        assert_eq!(paused.phase_label(), "已暂停");
-        assert_eq!(paused.pause_button_label(), "继续");
-        assert_eq!(paused.format_mm_ss(), "99:59");
-    }
 }

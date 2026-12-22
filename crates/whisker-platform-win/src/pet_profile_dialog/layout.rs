@@ -19,7 +19,7 @@ use crate::{
 };
 
 pub(super) const CLIENT_W: i32 = 460;
-pub(super) const CLIENT_H: i32 = 696;
+pub(super) const CLIENT_H: i32 = 814;
 
 pub(super) const ID_NAME_EDIT: i32 = 4101;
 pub(super) const ID_BREED_COMBO: i32 = 4102;
@@ -56,6 +56,8 @@ pub(super) const ID_SEC_PERSONALITY: i32 = 4137;
 pub(super) const ID_LBL_CLING: i32 = 4138;
 pub(super) const ID_LBL_TSUN: i32 = 4139;
 pub(super) const ID_LBL_CHAT: i32 = 4140;
+pub(super) const ID_SEC_EGGS: i32 = 4141;
+pub(super) const ID_VAL_EGGS: i32 = 4142;
 
 const CB_ADDSTRING: u32 = 0x0143;
 const CB_SETCURSEL: u32 = 0x014E;
@@ -100,11 +102,12 @@ impl BoxRect {
     }
 }
 
-pub(super) const CARDS: [CardSpec; 4] = [
+pub(super) const CARDS: [CardSpec; 5] = [
     CardSpec::new(16.0, 28.0, 428.0, 140.0),
     CardSpec::new(16.0, 194.0, 428.0, 198.0),
     CardSpec::new(16.0, 418.0, 428.0, 48.0),
     CardSpec::new(16.0, 492.0, 428.0, 146.0),
+    CardSpec::new(16.0, 668.0, 428.0, 88.0),
 ];
 
 pub(super) const DIVIDERS: [DividerSpec; 8] = [
@@ -146,7 +149,7 @@ pub(super) const DIVIDERS: [DividerSpec; 8] = [
     DividerSpec {
         x0: 16.0,
         x1: 444.0,
-        y: 648.0,
+        y: 766.0,
     },
 ];
 
@@ -170,9 +173,11 @@ pub(super) const R_MEM_INPUT: BoxRect = BoxRect::new(30, 582, 230, 26);
 pub(super) const R_MEM_ADD: BoxRect = BoxRect::new(268, 582, 68, 26);
 pub(super) const R_MEM_DEL: BoxRect = BoxRect::new(344, 582, 86, 26);
 pub(super) const R_MEM_COUNT: BoxRect = BoxRect::new(30, 614, 400, 18);
-pub(super) const R_HINT: BoxRect = BoxRect::new(16, 660, 236, 20);
-pub(super) const R_CANCEL: BoxRect = BoxRect::new(262, 656, 86, 28);
-pub(super) const R_SAVE: BoxRect = BoxRect::new(358, 656, 86, 28);
+pub(super) const R_SEC_EGGS: BoxRect = BoxRect::new(20, 648, 260, 18);
+pub(super) const R_VAL_EGGS: BoxRect = BoxRect::new(30, 676, 400, 72);
+pub(super) const R_HINT: BoxRect = BoxRect::new(16, 778, 236, 20);
+pub(super) const R_CANCEL: BoxRect = BoxRect::new(262, 774, 86, 28);
+pub(super) const R_SAVE: BoxRect = BoxRect::new(358, 774, 86, 28);
 
 pub(super) const INPUT_FRAMES: [(i32, BoxRect); 7] = [
     (ID_NAME_EDIT, R_NAME),
@@ -184,7 +189,7 @@ pub(super) const INPUT_FRAMES: [(i32, BoxRect); 7] = [
     (ID_MEM_INPUT, R_MEM_INPUT),
 ];
 
-const LAYOUT_SPECS: [(i32, BoxRect); 35] = [
+const LAYOUT_SPECS: [(i32, BoxRect); 37] = [
     (ID_SEC_BASE, BoxRect::new(20, 8, 200, 18)),
     (ID_LBL_NAME, BoxRect::new(30, 42, 68, 18)),
     (ID_NAME_EDIT, R_NAME.edit_inner()),
@@ -218,6 +223,8 @@ const LAYOUT_SPECS: [(i32, BoxRect); 35] = [
     (ID_MEM_ADD, R_MEM_ADD),
     (ID_MEM_DEL, R_MEM_DEL),
     (ID_MEM_COUNT, R_MEM_COUNT),
+    (ID_SEC_EGGS, R_SEC_EGGS),
+    (ID_VAL_EGGS, R_VAL_EGGS),
     (ID_HINT_LABEL, R_HINT),
     (IDCANCEL.0, R_CANCEL),
 ];
@@ -233,7 +240,12 @@ pub(super) struct FontHandles {
 pub(super) fn is_window_bg_static(id: i32) -> bool {
     matches!(
         id,
-        ID_SEC_BASE | ID_SEC_GROWTH | ID_SEC_PERSONALITY | ID_SEC_MEMORY | ID_HINT_LABEL
+        ID_SEC_BASE
+            | ID_SEC_GROWTH
+            | ID_SEC_PERSONALITY
+            | ID_SEC_MEMORY
+            | ID_SEC_EGGS
+            | ID_HINT_LABEL
     )
 }
 
@@ -244,6 +256,7 @@ pub(super) fn is_secondary_static(id: i32) -> bool {
             | ID_SEC_GROWTH
             | ID_SEC_PERSONALITY
             | ID_SEC_MEMORY
+            | ID_SEC_EGGS
             | ID_STAGE_LABEL
             | ID_VAL_DAYS_NOTE
             | ID_LBL_TRAIT
@@ -433,6 +446,7 @@ pub(super) unsafe fn populate_controls(
 
     unsafe { super::personality::populate_personality_card(hwnd, inst, dpi, fonts, view) };
     unsafe { super::memory::populate_memory_card(hwnd, inst, dpi, fonts, view) };
+    unsafe { super::eggs::populate_eggs_card(hwnd, inst, dpi, fonts, view) };
     add_label("", R_HINT, fonts.caption, ID_HINT_LABEL);
 
     let cancel_btn = make(
