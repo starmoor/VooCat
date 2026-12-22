@@ -1,8 +1,13 @@
 //! 运行时场景叠层测试子模块：覆盖小水碗、外观风格、专注环、呼吸光环、静默门控、仪式感与轻庆祝彩屑。
 
-use super::super::render_overlays_scene::scene_overlays_with_celebration_from_world;
+use super::super::render_overlays_scene::{
+    scene_overlays_with_celebration_from_world, scene_overlays_with_cues_from_world,
+};
 use super::*;
-use whisker_core::world::{CELEBRATION_CUE_DURATION_MS, CelebrationCueState};
+use whisker_core::world::{
+    CELEBRATION_CUE_DURATION_MS, CelebrationCueState, MOOD_SPARK_CUE_DURATION_MS, MoodSparkCueKind,
+    MoodSparkCueState,
+};
 
 #[test]
 fn water_bowl_overlay_maps_phases_clamps_coords_and_guards_hidden() {
@@ -481,4 +486,101 @@ fn mood_spark_renders_all_four_kinds_coexists_and_stays_silent_when_gated() {
             .chunks_exact(4)
             .all(|px| px[0] <= px[3] && px[1] <= px[3] && px[2] <= px[3])
     );
+}
+
+#[test]
+fn mood_spark_cue_maps_lifecycle_gates_and_renders_nonzero_pixels() {
+    use whisker_render::cat::MoodSparkKind;
+    let settings = crate::settings::AppSettings::default();
+    let t0 = MonoMs(10_000);
+    let world = test_world(90);
+    let cel_state = CelebrationCueState::new();
+    let mut spark_state = MoodSparkCueState::new();
+
+    // 默认空闲态为 None
+    assert!(
+        scene_overlays_with_cues_from_world(&world, t0, &settings, &cel_state, &spark_state)
+            .mood_spark
+            .is_none()
+    );
+
+    // 触发并推进 350ms -> 返回 Some(MoodSparkSpec) 且绘制非零像素
+    assert!(world.trigger_mood_spark_cue(&mut spark_state, MoodSparkCueKind::Greeting));
+    world.tick_mood_spark_cue(&mut spark_state, 350);
+    let ov = scene_overlays_with_cues_from_world(&world, t0, &settings, &cel_state, &spark_state);
+    let spec = ov.mood_spark.expect("播放中应返回 MoodSparkSpec");
+    assert_eq!(spec.kind, MoodSparkKind::Greeting);
+    assert!(spec.intensity > 0.5 && spec.phase > 0.1);
+
+    let (rig, look) = (RigPose::from_pose(&Pose::default()), Look::orange());
+    let draw = |overlays| {
+        scene::render_rig_with_scene_overlays_ext(
+            &rig,
+            &look,
+            None,
+            None,
+            None,
+            2.0,
+            &[],
+            scene::ShadowStyle::Dark,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            scene::SceneStyle::default(),
+            overlays,
+        )
+        .unwrap()
+    };
+    let base = draw(scene::SceneOverlays::default());
+    let frame = draw(ov).frame;
+    assert_ne!(base.frame.rgba, frame.rgba);
+    assert!(!frame.diagnostics().is_clipped);
+
+    // 完整 1_400ms 结束后自动回落 None
+    world.tick_mood_spark_cue(&mut spark_state, MOOD_SPARK_CUE_DURATION_MS);
+    assert!(
+        scene_overlays_with_cues_from_world(&world, t0, &settings, &cel_state, &spark_state)
+            .mood_spark
+            .is_none()
+    );
+
+    // 四种静默/隐私/拖拽/离场门控下必须返回 None
+    for gate in 0..4 {
+        let mut gw = test_world(90 + gate);
+        let gc = CelebrationCueState::new();
+        let mut gs = MoodSparkCueState::new();
+        assert!(gw.trigger_mood_spark_cue(&mut gs, MoodSparkCueKind::Affection));
+        gw.tick_mood_spark_cue(&mut gs, 350);
+        match gate {
+            0 => {
+                gw.set_do_not_disturb(true);
+            }
+            1 => {
+                gw.handle(Event::PasswordFocus {
+                    focused: true,
+                    now: t0,
+                });
+            }
+            2 => {
+                gw.handle(Event::DragStart {
+                    pos: Point::new(50, 50),
+                });
+            }
+            _ => {
+                gw.handle(Event::RequestQuit {
+                    reason: "q".into(),
+                    now: t0,
+                });
+            }
+        }
+        assert!(
+            scene_overlays_with_cues_from_world(&gw, t0, &settings, &gc, &gs)
+                .mood_spark
+                .is_none(),
+            "gate={gate} 命中时必须隐藏情绪微火花"
+        );
+    }
 }
