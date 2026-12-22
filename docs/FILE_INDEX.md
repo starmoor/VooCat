@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 301 | 56178 | `lib.rs` / `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 339 | 66981 | `lib.rs` |
+| `voocat` | `crates/voocat/src/` | 301 | 56197 | `lib.rs` / `main.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 340 | 67239 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 21 | 3083 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 63 | 10344 | `lib.rs` |
-| `whisker-platform` | `crates/whisker-platform/src/` | 23 | 5287 | `lib.rs` |
-| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 143 | 26780 | `lib.rs` |
+| `whisker-platform` | `crates/whisker-platform/src/` | 25 | 5535 | `lib.rs` |
+| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 143 | 26940 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 114 | 22672 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 22 | 3731 | `main.rs` |
-| **合计** | - | **1026** | **195056** | - |
+| **合计** | - | **1029** | **195741** | - |
 
 ## 源码索引
 
-### voocat（301 个文件，56178 行）
+### voocat（301 个文件，56197 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -212,7 +212,7 @@
 | `runtime/helpers.rs` | 运行时辅助函数与 `App` 单轮步进收口方法。 | 205 |
 | `runtime/helpers/hub.rs` | 传感器中枢命名锁竞选、使用记录清理与提醒摘要同步辅助。 | 110 |
 | `runtime/helpers/render.rs` | 运行时整窗渲染组装、窗口定位与常驻气泡动作按钮命中点击辅助。 | 190 |
-| `runtime/helpers/render_overlays.rs` | 运行时场景只读叠层映射辅助：将内核激光、氛围、毛线球、微天气、晒太阳、抓板、肉垫爪印、暖绒猫窝与桌面小水碗状态映射为渲染叠加参数。 | 600 |
+| `runtime/helpers/render_overlays.rs` | 运行时场景只读叠层映射辅助：将内核激光、氛围、毛线球、微天气、晒太阳、抓板、肉垫爪印、暖绒猫窝与桌面小水碗状态映射为渲染叠加参数。 | 619 |
 | `runtime/helpers/render_overlays_ambient_tests.rs` | 动作强绑定头顶氛围粒子、毛线球安全区夹紧与激光红点退场的实机叠层回归单测（R113）。 | 156 |
 | `runtime/helpers/render_overlays_hand_play_tests.rs` | 自然鼠标逗猫神态微调（4 档 `HandPlayReaction` + 隐私/勿扰门控）与 2x DPI 小花盆/暖绒猫窝构图边界回归单测（R114）。 | 235 |
 | `runtime/helpers/render_overlays_plant_tests.rs` | 桌面小花盆实时渲染叠层接线离线单测（覆盖五阶成长映射、浇水脉动、微风相位、勿扰/遮盖门控与非有限值保护）。 | 139 |
@@ -327,7 +327,7 @@
 | `usage_summary/weekly.rs` | 陪伴周报 / 猫咪小日记脱敏汇总（ID-60）：基于近 7 天类目专注记录与真实互动里程碑生成温暖猫味周报，绝不输出任何原始窗口标题、应用名或路径。 | 437 |
 | `weather_sync.rs` | `ID-84` 实时天气同步：WMO 天气码到 `WeatherKind` 纯映射、Open-Meteo JSON 轻量解析与 30 分钟冷却静默后台拉取器。 | 503 |
 
-### whisker-core（339 个文件，66981 行）
+### whisker-core（340 个文件，67239 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -557,11 +557,11 @@
 | `terrain/types.rs` | 地形与跳跃管线的基础常量、坐标换算函数与核心数据结构。 | 194 |
 | `time.rs` | 时间约定：内核只认两种毫秒数，进程内单调时钟和墙钟。间隔与超时用前者，落盘和时间语义用后者。 | 213 |
 | `usage.rs` | 使用记录的汇总：把一天的焦点时段按类目与软件加总，给 status、提醒与认知识别用。 | 107 |
-| `world.rs` | World：内核状态机。收 Event 出 Effect，单线程，不碰 OS。 | 371 |
+| `world.rs` | World：内核状态机。收 Event 出 Effect，单线程，不碰 OS。 | 378 |
 | `world/ambient_mood.rs` | 氛围情绪粒子状态推导（只读）：将桌宠的睡眠、愉悦、踩奶、投喂余韵与昼夜静默陪伴映射为 4 种氛围粒子状态，并严格遵守全屏/隐私/勿扰/互动互斥门控。 | 124 |
 | `world/breathing.rs` | 「桌面专注呼吸引导」纯内核 4-4-4-4 方块呼吸状态机（ID-76）：吸气-屏息-呼气-屏息节拍推进、猫咪呼吸微动姿态联动、6 类静默门控与玩耍模式互斥。 | 363 |
 | `world/care_nudge.rs` | 领养纪念日 / 固定节假日彩蛋与久坐 / 熬夜通宵分级主动关怀引擎（纯 `whisker-core` 零外部依赖）。 | 551 |
-| `world/ctor.rs` | `World` 实例构造、互动反馈与顶层事件入口分发（`new` / `react` / `handle`）。 | 135 |
+| `world/ctor.rs` | `World` 实例构造、互动反馈与顶层事件入口分发（`new` / `react` / `handle`）。 | 136 |
 | `world/debug.rs` | 内核调试覆写状态、开发期固定开关默认值与参数快照查询。 | 252 |
 | `world/debug/apply.rs` | 内核调试的地形高度差诊断摘要、临时补丁应用、冷却清空与动画动作直触。 | 197 |
 | `world/emergence.rs` | 「性格 × 心情」智能涌现导演（R108）：在日常平稳空闲期以 18–30 分钟长冷却克制地概率涌现毛线球、纸箱、晒太阳、入窝或猫抓板。 | 275 |
@@ -575,6 +575,7 @@
 | `world/helpers/geometry.rs` | 窗口所在屏幕区域选择、矩形重叠面积、气泡文案裁剪与相关辅助单元测试。 | 126 |
 | `world/helpers/onboard_and_quit.rs` | 开箱步骤应用、声音门控、焦点时段导出与退出关门演出编排。 | 145 |
 | `world/helpers/step.rs` | `World` 的动作单调步进、即时落盘与落地特效、风味台词门控及照顾变体触发辅助函数。 | 257 |
+| `world/idle_theater.rs` | 趣味闲置微剧场纯内核触发状态机（ID-87）：在安静睡眠态周期性吹出鼻尖泡泡，在清醒闲置久歇时低频偶发盘旋小飞虫，并严格服从全部静默与隐私门控。 | 249 |
 | `world/laser.rs` | 激光红点逗猫状态机、体力收尾、安全退出门控与只读视觉快照。 | 404 |
 | `world/laser/types.rs` | 激光红点逗猫状态机常量、阶段枚举、只读视觉快照与内部状态结构。 | 182 |
 | `world/milestone_easter_egg.rs` | 「专注里程碑解锁猫咪专属小口头禅与彩蛋动作」纯内核引擎（ID-78）：监听专注、补水、便签、步数与小花盆五档高光首次达标跃迁，会话内每档仅自动庆祝一次，并严守隐私与静默门控。 | 183 |
@@ -666,7 +667,7 @@
 | `world/tests/window_pass_dead_end.rs` | 窗后穿行无出口死胡同集群、默认值、退出露出与副窗跟踪的集成测试。 | 204 |
 | `world/tests/window_pass_dead_end/backdrop.rs` | 全屏与最大化背景墙遮挡、探头取消、跨屏独立与回弹跳过的集成测试。 | 259 |
 | `world/tests/yarn_and_social.rs` | 可拨动桌面毛线球物理状态机（ID-49）与多猫近距离社交互动（Sniff/PlayChase/CuddleNap）的确定性单元测试。 | 362 |
-| `world/tick.rs` | `World` 的单拍推进：更新开箱、捂眼、行为、朝向、注视、落地特效与骨骼惯性混合。 | 297 |
+| `world/tick.rs` | `World` 的单拍推进：更新开箱、捂眼、行为、朝向、注视、落地特效与骨骼惯性混合。 | 298 |
 | `world/treat.rs` | 小鱼干 / 猫条交互投喂状态机：驱动 3.8s~4.2s 满足咀嚼/舔舐演出、饱腹与情绪提升、`SoundCue::Munch` 节拍音效与安全退场门控。 | 301 |
 | `world/water_bowl.rs` | 「桌面小水碗 / 一起喝水打卡」纯内核状态机（ID-68）：走到碗边轻舔补水、抬头夸赞主人补水、6 类静默门控与互斥保护、跨日归零及只读快照导出。 | 391 |
 | `world/weather.rs` | 桌面微天气氛围窗景状态机与猫咪天气反应（ID-51）：纯本地手工切换，零联网，全屏/隐私/免打扰/开箱/离场静默门控。 | 171 |
@@ -771,7 +772,7 @@
 | `testkit.rs` | 测试公用的东西：带进程号与自增序号的临时 mods 目录、往里写 mod 与起宿主的助手、模式匹配的原味对照。 | 132 |
 | `tool.rs` | 工具：mod 登记给大模型用的能力。清单进大模型的工具表，调用回到 mod 的回调。 | 89 |
 
-### whisker-platform（23 个文件，5287 行）
+### whisker-platform（25 个文件，5535 行）
 
 > 路径前缀：`crates/whisker-platform/src/`
 
@@ -783,7 +784,9 @@
 | `headless.rs` | Headless 平台：不碰 OS 的占位实现，给测试与非 Windows 目标用。 | 111 |
 | `info.rs` | 平台查到的事实：会话、内存、显示器、前台窗口、可见窗口快照、会话事件、感知器报告。 | 162 |
 | `onboard.rs` | 首次开箱的平台交互窗抽象：第一幕便签编辑条、第三幕取名输入框、第四幕呼叫喵星表单，不碰 OS 类型。 | 138 |
-| `pet_profile.rs` | 「我的猫咪」档案与成长卡片的跨平台视图/补丁结构、展示文案换算与测试覆写钩子。 | 629 |
+| `pet_profile.rs` | 「我的猫咪」档案与成长卡片的跨平台视图/补丁结构、展示文案换算与测试覆写钩子。 | 287 |
+| `pet_profile/eggs.rs` | 「我的猫咪」档案卡片中 ID-78 里程碑专属口头禅的展示结构与派生换算逻辑。 | 133 |
+| `pet_profile/tests.rs` | 「我的猫咪」档案文案换算、校验、成就徽章与里程碑口头禅单元测试。 | 219 |
 | `platform.rs` | Platform trait。内核与运行时只通过它拿事实、下命令，拿到的都是纯数据，失败走 io::Error。 | 163 |
 | `settings.rs` | 设置面板的数据契约：运行时组装当前视图交给平台层展示，用户确认后把改动交回运行时落盘。 | 300 |
 | `settings/mods.rs` | 设置面板 Mod 加载列表的数据契约、操作请求枚举与列表行格式化辅助。 | 85 |
@@ -792,16 +795,16 @@
 | `settings/tests.rs` | 设置面板数据契约、会话扩展与令牌隔离单元测试；提醒与星期用例见 `reminder_and_weekdays`。 | 182 |
 | `settings/tests/reminder_and_weekdays.rs` | 设置面板提醒模式与星期输入解析格式化单元测试。 | 128 |
 | `settings/token_usage.rs` | 设置面板 Token 用量统计的数据契约与多行文本格式化辅助（四项分项展示，不含合并混淆）。 | 107 |
-| `sound.rs` | 跨平台程序化音频合成器（22050Hz 16-bit 单声道 PCM，零外部依赖）。 | 399 |
+| `sound.rs` | 跨平台程序化音频合成器（22050Hz 16-bit 单声道 PCM，零外部依赖）。 | 400 |
 | `sound/ambient.rs` | 纯程序化伴随环境音合成器（ID-58）：零外部音频文件，纯数学生成可无缝循环的呼噜、细雨与暖阳微噪 PCM/WAV。 | 477 |
 | `sound/ambient_player.rs` | 跨平台伴随环境音循环播放后端（ID-58）：Windows 侧基于 Win32 `PlaySoundW` 异步内存 WAV 循环（切歌/停播即刻生效、零句柄与缓冲泄漏），非 Windows 侧提供无副作用安全桩与录制器供离线单测校验。 | 274 |
-| `sound/dsp.rs` | 纯 Rust 零依赖轻量音频 DSP 原语：确定性噪声、一阶低通、二阶共振峰/带通滤波与去爆音归一化。 | 179 |
-| `sound/foley.rs` | 轻柔 Foley 拟物音与提醒风铃合成（触键、纸箱摩擦、铭牌刻字/退格与双音风铃）。 | 117 |
-| `sound/tests.rs` | 13 种程序化音效 PCM 工程指标（时长、确定性、峰值、RMS、起止归零与互异性）测试。 | 63 |
+| `sound/dsp.rs` | 纯 Rust 零依赖轻量音频 DSP 原语：确定性噪声、一阶低通、二阶共振峰/带通滤波与去爆音归一化。 | 218 |
+| `sound/foley.rs` | 轻柔 Foley 拟物音、提醒风铃与多情绪拟猫声谱预设（ID-89：打招呼颤音、撒娇咕噜、委屈短哼、逗猫咔哒双连音）。 | 258 |
+| `sound/tests.rs` | 13 种程序化音效 PCM 工程指标（时长、确定性、峰值、RMS、起止归零与互异性）测试。 | 120 |
 | `sticky_notes.rs` | 迷你桌面便签与今日专注待办数据模型（零外部依赖）：最多 5 条今日小目标，支持增删勾选、按日归档、JSON 编解码与测试弹窗钩子。 | 498 |
 | `surface.rs` | Surface：宠物窗口的抽象。运行时只认这个 trait，Windows 与 macOS 各自实现。 | 104 |
 
-### whisker-platform-win（143 个文件，26780 行）
+### whisker-platform-win（143 个文件，26940 行）
 
 > 路径前缀：`crates/whisker-platform-win/src/`
 
@@ -875,8 +878,8 @@
 | `pipe/stream.rs` | 命名管道的单次重叠 IO 事件封装、超时等待与带整段截止时间的双工字节流。 | 250 |
 | `platform.rs` | WinPlatform：把会话、内存、时区、显示器、光标拼起来交给 Platform trait。 | 173 |
 | `pomodoro_mini_window.rs` | 番茄钟独立迷你计时浮窗（Batch 73 · 方案 B）：复用 `ui::floating_shell` 无边框圆角毛玻璃壳，支持顶部拖拽、Per-Monitor DPI、深浅主题热切与暂停/跳过/停止三钮操作。 | 420 |
-| `pomodoro_mini_window/paint.rs` | 番茄钟独立迷你计时浮窗的字体创建、控制按钮布局与倒计时进度叠加绘制辅助。 | 223 |
-| `pomodoro_mini_window/tests.rs` | 番茄钟独立迷你计时浮窗快照格式化与标签切换的单元测试。 | 24 |
+| `pomodoro_mini_window/paint.rs` | 番茄钟独立迷你计时浮窗的字体创建、控制按钮布局与倒计时进度叠加绘制辅助。 | 248 |
+| `pomodoro_mini_window/tests.rs` | 番茄钟独立迷你计时浮窗快照格式化、布局边界与多 DPI 命中测试回归单元测试。 | 117 |
 | `security.rs` | 管道的安全描述符：只许本用户、SYSTEM 与管理员连上来。 | 120 |
 | `session.rs` | 会话与权限：进程在哪个会话、是否在交互桌面、是否提权。SSH 会话里 interactive 为 false。 | 75 |
 | `settings_dialog.rs` | 原生 Win32 设置面板：macOS 15 Sequoia 侧边栏导航 + 单列分组卡片风格，不嵌 WebView、不开端口，支持 Per-Monitor DPI。 | 268 |
@@ -905,7 +908,7 @@
 | `settings_dialog/sidebar.rs` | 设置面板左侧 macOS 15 Sequoia 导航边栏：Win11 原生实时 Acrylic 磨砂底板（Win10 自动回退纯色）、5 分类纯色强调胶囊与带 Alpha 通道的 ClearType 文字绘制。 | 376 |
 | `settings_dialog/window.rs` | 设置面板的窗口归属判定、应用图标绑定、主题热刷新、类注册与生命周期守卫。 | 128 |
 | `sticky_notes_window.rs` | 「今日便签」原生 Win32 无边框圆角毛玻璃浮窗（浮窗壳首个样板）：Per-Monitor DPI、深浅主题热切与今日 5 条专注待办编辑。 | 554 |
-| `sticky_notes_window/layout.rs` | 「今日便签」无边框圆角毛玻璃浮窗的 macOS 15 分组卡片逻辑布局、子控件创建、列表刷新与 DPI 重排。 | 354 |
+| `sticky_notes_window/layout.rs` | 「今日便签」无边框圆角毛玻璃浮窗的 macOS 15 分组卡片逻辑布局、子控件创建、列表刷新与 DPI 重排。 | 396 |
 | `timezone.rs` | 本地时区：按给定墙钟时刻算偏移，夏令时交给系统，不自己维护时区表。 | 48 |
 | `tray.rs` | 系统托盘图标：挂在宠物窗口句柄上，右键弹托盘菜单、双击开设置，资源管理器重启后自动补挂。 | 142 |
 | `ui.rs` | Windows 共享 macOS 15 风格 UI 基础设施：Per-Monitor DPI 缩放、目标显示器工作区、主题/字体缓存与 DWM 窗口外观。 | 225 |
