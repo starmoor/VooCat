@@ -22,6 +22,8 @@ mod batch82_five_cues;
 #[cfg(test)]
 mod batch83_wind_down_visual;
 #[cfg(test)]
+mod batch84_visual_gates;
+#[cfg(test)]
 mod breathing;
 #[cfg(test)]
 mod circadian;
