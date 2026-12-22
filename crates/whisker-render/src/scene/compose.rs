@@ -110,6 +110,9 @@ pub(super) fn compose_scene(
     if let Some(cel) = overlays.celebration {
         cat::draw_celebration_fx(&mut cv, cel, (0.0, CAT_TOP));
     }
+    if let Some(spark) = overlays.mood_spark {
+        cat::draw_mood_spark(&mut cv, spark, (148.0, CAT_TOP + 54.0));
+    }
     if let Some(ring) = activity.and_then(|a| a.focus_ring) {
         focus_ring::draw_focus_ring(&mut cv, ring, (0.0, CAT_TOP));
     }
@@ -236,6 +239,7 @@ mod tests {
                 focus_guard: None,
                 ritual_fx: None,
                 celebration: None,
+                mood_spark: None,
             },
         )
         .unwrap();

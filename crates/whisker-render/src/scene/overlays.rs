@@ -118,4 +118,6 @@ pub struct SceneOverlays {
     pub ritual_fx: Option<cat::RitualFxSpec>,
     /// 纪念日/里程碑轻庆祝彩屑特效（四色小彩屑与微星，位于猫身安全区、气泡之下）。
     pub celebration: Option<cat::CelebrationFxSpec>,
+    /// 四情绪拟猫声谱伴随微光（问候/依恋/轻哼/俏皮，位于猫耳旁安全区、气泡之下）。
+    pub mood_spark: Option<cat::MoodSparkSpec>,
 }
