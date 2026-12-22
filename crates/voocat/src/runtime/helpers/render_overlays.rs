@@ -570,19 +570,38 @@ pub(super) fn laser_overlay_from_world(
     })
 }
 
-/// 汇总整窗可选扩展叠层（含方案 A 番茄钟极简读数胶囊）。
+/// 汇总整窗可选扩展叠层（番茄钟极简读数胶囊与闲置微剧场）。
 pub(super) fn scene_overlays_from_world(
     world: &World,
     now: MonoMs,
     settings: &crate::settings::AppSettings,
 ) -> scene::SceneOverlays {
+    let blocked = world.do_not_disturb()
+        || world.perception().password_focus
+        || world.cover_phase() != CoverPhase::Off
+        || world.is_departing();
+    let idle_theater = (!blocked)
+        .then(|| world.idle_theater_snapshot())
+        .flatten()
+        .map(|s| {
+            use whisker_core::world::WorldIdleTheaterKind as K;
+            use whisker_render::cat::{IdleTheaterKind as R, IdleTheaterSpec};
+            let kind = match s.kind {
+                K::SleepBubble => R::SleepBubble,
+                K::TinyBug => R::TinyBug,
+            };
+            IdleTheaterSpec {
+                intensity: s.intensity.clamp(0.0, 1.0),
+                ..IdleTheaterSpec::new(kind, s.phase)
+            }
+        });
     scene::SceneOverlays {
         pomodoro_capsule: super::super::driver::pomodoro_window::pomodoro_capsule_from_world(
             world,
             now,
             settings.moonlight_tint,
         ),
-        idle_theater: None,
+        idle_theater,
     }
 }
 
