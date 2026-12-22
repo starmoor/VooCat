@@ -7,7 +7,7 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 301 | 56197 | `lib.rs` / `main.rs` |
+| `voocat` | `crates/voocat/src/` | 302 | 56289 | `lib.rs` / `main.rs` |
 | `whisker-core` | `crates/whisker-core/src/` | 341 | 67527 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 21 | 3083 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 63 | 10344 | `lib.rs` |
@@ -15,11 +15,11 @@
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 143 | 26940 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 115 | 22906 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 22 | 3731 | `main.rs` |
-| **合计** | - | **1031** | **196263** | - |
+| **合计** | - | **1032** | **196355** | - |
 
 ## 源码索引
 
-### voocat（301 个文件，56197 行）
+### voocat（302 个文件，56289 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -212,11 +212,12 @@
 | `runtime/helpers.rs` | 运行时辅助函数与 `App` 单轮步进收口方法。 | 205 |
 | `runtime/helpers/hub.rs` | 传感器中枢命名锁竞选、使用记录清理与提醒摘要同步辅助。 | 110 |
 | `runtime/helpers/render.rs` | 运行时整窗渲染组装、窗口定位与常驻气泡动作按钮命中点击辅助。 | 190 |
-| `runtime/helpers/render_overlays.rs` | 运行时场景只读叠层映射辅助：将内核激光、氛围、毛线球、微天气、晒太阳、抓板、肉垫爪印、暖绒猫窝与桌面小水碗状态映射为渲染叠加参数。 | 619 |
+| `runtime/helpers/render_overlays.rs` | 运行时场景只读叠层映射辅助：将内核激光、氛围、毛线球、微天气与逗猫神态映射为渲染叠加参数。 | 340 |
 | `runtime/helpers/render_overlays_ambient_tests.rs` | 动作强绑定头顶氛围粒子、毛线球安全区夹紧与激光红点退场的实机叠层回归单测（R113）。 | 156 |
 | `runtime/helpers/render_overlays_hand_play_tests.rs` | 自然鼠标逗猫神态微调（4 档 `HandPlayReaction` + 隐私/勿扰门控）与 2x DPI 小花盆/暖绒猫窝构图边界回归单测（R114）。 | 235 |
 | `runtime/helpers/render_overlays_plant_tests.rs` | 桌面小花盆实时渲染叠层接线离线单测（覆盖五阶成长映射、浇水脉动、微风相位、勿扰/遮盖门控与非有限值保护）。 | 139 |
-| `runtime/helpers/render_overlays_tests.rs` | 运行时场景只读叠层映射辅助的离线单元测试（覆盖激光、毛线球、氛围、微天气、晒太阳、抓板、肉垫爪印与暖绒猫窝）。 | 561 |
+| `runtime/helpers/render_overlays_scene.rs` | 运行时场景活动叠层与整窗扩展叠层映射：汇总晒太阳、抓板、爪印、猫窝、水碗、呼吸光环、专注弧、桌面绿植、番茄钟胶囊与闲置微剧场。 | 333 |
+| `runtime/helpers/render_overlays_tests.rs` | 运行时场景只读叠层映射辅助的离线单元测试（覆盖激光、毛线球、氛围、微天气、晒太阳、抓板、肉垫爪印与暖绒猫窝）。 | 599 |
 | `runtime/helpers/sticker.rs` | 透明 PNG 萌态贴纸导出辅助（ID-55）：渲染 384×384 高清透明帧并安全落盘至 `stickers/` 目录。 | 196 |
 | `runtime/init.rs` | 实例运行时启动引导：日志清理、控制通道监听、存档/配置/mod/大模型加载与开箱触发。 | 242 |
 | `runtime/init/post_boot.rs` | 启动后装配：应用设置、传感器中枢竞选、mod/档案/提醒/人设/大模型加载与开箱触发。 | 120 |
