@@ -14,6 +14,8 @@ mod batch78_gates;
 #[cfg(test)]
 mod batch79_celebration;
 #[cfg(test)]
+mod batch80_integration;
+#[cfg(test)]
 mod breathing;
 #[cfg(test)]
 mod circadian;
