@@ -30,6 +30,7 @@ pub(in crate::runtime) enum ContextAction {
     PomodoroResume,
     PomodoroSkip,
     PomodoroStop,
+    TogglePomodoroMini,
     DailyReview,
     WeeklyRecap,
     ToggleLaser,
@@ -88,11 +89,22 @@ pub(super) fn check_label(checked: bool, label: &str) -> String {
     }
 }
 
-/// 按重要性与使用意图分层组装右键主菜单（13 项高频操作，分对话、照顾玩耍、专注陪伴、档案系统四层；`show_debug_menu` 开启时追加「调试面板…」）。
+/// 按重要性与使用意图分层组装右键主菜单（默认迷你浮窗未开启；兼容既有单测）。
+#[cfg(test)]
 pub(super) fn build_context_menu(
     settings: &AppSettings,
     pomodoro: &PomodoroStatus,
     state: CompanionMenuState,
+) -> Vec<(String, Option<ContextAction>)> {
+    build_context_menu_with(settings, pomodoro, state, false)
+}
+
+/// 按重要性与使用意图分层组装右键主菜单（含「迷你计时浮窗」勾选状态）。
+pub(super) fn build_context_menu_with(
+    settings: &AppSettings,
+    pomodoro: &PomodoroStatus,
+    state: CompanionMenuState,
+    pomodoro_mini_open: bool,
 ) -> Vec<(String, Option<ContextAction>)> {
     let mut items = vec![
         // 第一层：核心对话
@@ -115,6 +127,10 @@ pub(super) fn build_context_menu(
     // 第三层：专注与效率陪伴
     companion::append_pomodoro_items(&mut items, settings, pomodoro);
     items.extend([
+        (
+            check_label(pomodoro_mini_open, "迷你计时浮窗"),
+            Some(ContextAction::TogglePomodoroMini),
+        ),
         ("今日便签…".to_string(), Some(ContextAction::StickyNotes)),
         ("今日回顾".to_string(), Some(ContextAction::DailyReview)),
         (
@@ -167,7 +183,12 @@ impl App {
         let menu_now = self.clock.mono();
         let pomodoro = self.world.pomodoro_status(menu_now);
         let state = CompanionMenuState::from_world_at(&self.world, menu_now);
-        let entries = build_context_menu(&self.settings, &pomodoro, state);
+        let entries = build_context_menu_with(
+            &self.settings,
+            &pomodoro,
+            state,
+            self.is_pomodoro_mini_open(),
+        );
         let labels: Vec<&str> = entries.iter().map(|(text, _)| text.as_str()).collect();
         let opened = std::time::Instant::now();
         let picked = match self.surface.as_mut() {
@@ -222,6 +243,7 @@ impl App {
             | ContextAction::ExportSticker
             | ContextAction::StickyNotes
             | ContextAction::PetProfile => unreachable!(),
+            ContextAction::TogglePomodoroMini => self.toggle_pomodoro_mini_window(now),
             ContextAction::ToggleDnd => {
                 let _ = self.refresh_windows_for_menu(now);
                 self.mutate_setting(|s| s.do_not_disturb = !s.do_not_disturb);
