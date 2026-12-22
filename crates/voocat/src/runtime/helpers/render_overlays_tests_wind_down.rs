@@ -228,3 +228,109 @@ fn wind_down_visual_snapshot_wires_idle_nap_goodnight_and_gates() {
         );
     }
 }
+
+#[test]
+fn rest_cup_and_stretch_arc_render_distinct_pixels_stay_silent_and_coexist() {
+    use whisker_render::cat::{RestCupSpec, StretchArcSpec};
+    let settings = crate::settings::AppSettings::default();
+    let t0 = MonoMs(10_000);
+    let mut world = test_world(87);
+
+    // 默认空闲态保持 None（严守 80/80 快照 0-diff）
+    let idle = scene_overlays_from_world(&world, t0, &settings);
+    assert!(idle.rest_cup.is_none() && idle.stretch_arc.is_none());
+
+    // 免打扰 / PasswordFocus / RequestQuit 门控下保持 None
+    world.set_do_not_disturb(true);
+    let dnd = scene_overlays_from_world(&world, t0, &settings);
+    assert!(dnd.rest_cup.is_none() && dnd.stretch_arc.is_none());
+
+    let mut pwd = test_world(88);
+    pwd.handle(Event::PasswordFocus {
+        focused: true,
+        now: t0,
+    });
+    let pwd_ov = scene_overlays_from_world(&pwd, t0, &settings);
+    assert!(pwd_ov.rest_cup.is_none() && pwd_ov.stretch_arc.is_none());
+
+    let mut dep = test_world(89);
+    dep.handle(Event::RequestQuit {
+        reason: "q".into(),
+        now: t0,
+    });
+    let dep_ov = scene_overlays_from_world(&dep, t0, &settings);
+    assert!(dep_ov.rest_cup.is_none() && dep_ov.stretch_arc.is_none());
+
+    let (rig, look) = (RigPose::from_pose(&Pose::default()), Look::orange());
+    let draw = |overlays| {
+        scene::render_rig_with_scene_overlays_ext(
+            &rig,
+            &look,
+            None,
+            None,
+            None,
+            2.0,
+            &[],
+            scene::ShadowStyle::Dark,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            scene::SceneStyle::default(),
+            overlays,
+        )
+        .unwrap()
+    };
+    let assert_clean = |frame: &whisker_render::frame::Frame, label: &str| {
+        assert!(!frame.diagnostics().is_clipped, "{label} 不得触边裁切");
+        assert!(
+            frame
+                .rgba
+                .chunks_exact(4)
+                .all(|px| px[0] <= px[3] && px[1] <= px[3] && px[2] <= px[3]),
+            "{label} 不得存在预乘 Alpha 越界"
+        );
+    };
+
+    let base = draw(scene::SceneOverlays::default());
+    let cup = draw(scene::SceneOverlays {
+        rest_cup: Some(RestCupSpec::new(0.35)),
+        ..Default::default()
+    });
+    let arc = draw(scene::SceneOverlays {
+        stretch_arc: Some(StretchArcSpec::new(0.35)),
+        ..Default::default()
+    });
+    assert_clean(&cup.frame, "RestCup");
+    assert_clean(&arc.frame, "StretchArc");
+    assert_ne!(
+        base.frame.rgba, cup.frame.rgba,
+        "RestCup 应产生可见差异像素"
+    );
+    assert_ne!(
+        base.frame.rgba, arc.frame.rgba,
+        "StretchArc 应产生可见差异像素"
+    );
+    assert_ne!(
+        cup.frame.rgba, arc.frame.rgba,
+        "RestCup 与 StretchArc 像素应显著区分"
+    );
+
+    // 与全量既有 SceneOverlays 共存无裁切、无预乘 Alpha 越界
+    let all = draw(scene::SceneOverlays {
+        celebration: Some(CelebrationFxSpec::new(0.4, 7)),
+        ritual_fx: Some(RitualFxSpec::new(RitualFxKind::BathShake, 0.5)),
+        idle_theater: Some(IdleTheaterSpec::new(IdleTheaterKind::TinyBug, 0.3)),
+        focus_guard: Some(scene::FocusGuardSpec::new(0.2)),
+        mood_spark: Some(MoodSparkSpec::new(MoodSparkKind::Affection, 0.5)),
+        wind_down_glow: Some(WindDownGlowSpec::new(WindDownGlowMode::Goodnight, 0.45)),
+        night_lamp: Some(NightLampSpec::new(0.25)),
+        rest_cup: Some(RestCupSpec::new(0.35)),
+        stretch_arc: Some(StretchArcSpec::new(0.35)),
+        ..Default::default()
+    });
+    assert_clean(&all.frame, "AllWithRestCupAndStretchArc");
+    assert_ne!(base.frame.rgba, all.frame.rgba);
+}
