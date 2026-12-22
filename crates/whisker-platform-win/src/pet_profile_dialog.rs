@@ -1,9 +1,12 @@
 //! 「我的猫咪」原生 Win32 档案与成长卡片弹窗：macOS 15 分组卡片风格，支持编辑猫名/品种/月龄、调整性格倾向、管理显式记忆、Per-Monitor DPI 与深浅主题热切。
-//! 子模块导航：分组卡片几何布局与控件填充 `layout`；显式记忆卡片与编辑器 `memory`；对话性格倾向卡片 `personality`。
+//! 子模块导航：分组卡片几何布局与控件填充 `layout`；显式记忆卡片与编辑器 `memory`；对话性格倾向卡片 `personality`；专属口头禅卡片 `eggs`；补丁校验单元测试 `tests`。
 
+mod eggs;
 mod layout;
 mod memory;
 mod personality;
+#[cfg(test)]
+mod tests;
 
 use std::{cell::RefCell, io};
 
@@ -544,45 +547,4 @@ unsafe extern "system" fn wnd_proc(
         _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
     }));
     res.unwrap_or_else(|_| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use whisker_core::stats::Breed;
-
-    #[test]
-    fn validates_profile_patch_for_save() {
-        let patch = validate_profile_patch(
-            "  小橘  ",
-            5,
-            "18",
-            "70",
-            "20",
-            "85",
-            vec!["喜欢晒太阳".into()],
-            vec!["旧习惯".into()],
-        )
-        .expect("有效输入应通过校验");
-        assert_eq!(patch.name, "小橘");
-        assert_eq!(patch.breed, Breed::Ragdoll);
-        assert_eq!(patch.age_months, 18.0);
-        assert_eq!(patch.personality_clinginess, 70);
-        assert_eq!(patch.personality_tsundere, 20);
-        assert_eq!(patch.personality_chattiness, 85);
-        assert_eq!(patch.add_memories, vec!["喜欢晒太阳"]);
-        assert_eq!(patch.remove_memories, vec!["旧习惯"]);
-
-        assert!(validate_profile_patch("   ", 0, "12", "50", "30", "50", vec![], vec![]).is_err());
-        assert!(validate_profile_patch("小橘", 0, "0", "50", "30", "50", vec![], vec![]).is_err());
-        assert!(
-            validate_profile_patch("小橘", 0, "abc", "50", "30", "50", vec![], vec![]).is_err()
-        );
-        assert!(
-            validate_profile_patch("小橘", 0, "12", "101", "30", "50", vec![], vec![]).is_err()
-        );
-        assert!(
-            validate_profile_patch("小橘", 0, "12", "50", "abc", "50", vec![], vec![]).is_err()
-        );
-    }
 }

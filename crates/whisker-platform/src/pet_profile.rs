@@ -7,8 +7,13 @@ use std::{
 
 use whisker_core::{
     affect::Affect,
+    event::MilestoneEggTier,
     stats::{Breed, MAX_AGE_MONTHS, MIN_AGE_MONTHS, format_age, sanitize_age},
-    world::MilestoneSnapshot,
+    world::{
+        MILESTONE_EGG_FOCUS_THRESHOLD, MILESTONE_EGG_HYDRATION_THRESHOLD,
+        MILESTONE_EGG_PEDOMETER_THRESHOLD, MILESTONE_EGG_PLANT_THRESHOLD,
+        MILESTONE_EGG_TODO_THRESHOLD, MilestoneSnapshot,
+    },
 };
 
 /// 打开「我的猫咪」档案弹窗时传入的只读视图快照。
@@ -277,20 +282,151 @@ pub fn format_pedometer_summary(steps_today: u32, window_jumps_today: u32) -> St
     format!("今日巡逻 {steps_today} 步 · 跳窗 {window_jumps_today} 次")
 }
 
+/// 「我的猫咪」档案卡片中展示的 ID-78 里程碑专属口头禅摘要。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MilestoneEggDisplay {
+    pub unlocked_count: usize,
+    pub total_tiers: usize,
+    pub unlocked_lines: Vec<String>,
+    pub next_hint: Option<String>,
+}
+
+impl MilestoneEggDisplay {
+    /// 卡片分区标题（如 `"专属口头禅（已解锁 2/5）"`）。
+    pub fn section_title(&self) -> String {
+        format!(
+            "专属口头禅（已解锁 {}/{}）",
+            self.unlocked_count, self.total_tiers
+        )
+    }
+
+    /// 卡片正文文案（已解锁口头禅列表与下一档解锁提示）。
+    pub fn body_text(&self) -> String {
+        let mut lines = if self.unlocked_lines.is_empty() {
+            vec!["尚未解锁专属口头禅，完成下方小目标即可点亮".to_string()]
+        } else {
+            self.unlocked_lines.clone()
+        };
+        if let Some(hint) = &self.next_hint {
+            lines.push(format!("下一档：{hint}"));
+        }
+        lines.join("\n")
+    }
+}
+
+/// 从 `MilestoneSnapshot`、今日步数与小花盆浇水次数精确派生 ID-78 专属口头禅展示状态。
+pub fn derive_milestone_egg_display(
+    milestones: MilestoneSnapshot,
+    steps_today: u32,
+    plant_waterings: u16,
+) -> MilestoneEggDisplay {
+    let mut unlocked_lines = Vec::new();
+    let mut next_hint = None;
+    let checks = [
+        (
+            MilestoneEggTier::FocusChampion,
+            u64::from(milestones.pomodoro_completed),
+            u64::from(MILESTONE_EGG_FOCUS_THRESHOLD),
+            "完成",
+            "轮番茄钟",
+        ),
+        (
+            MilestoneEggTier::HydrationHero,
+            milestones.drink_checkins,
+            MILESTONE_EGG_HYDRATION_THRESHOLD,
+            "喝水打卡",
+            "次",
+        ),
+        (
+            MilestoneEggTier::TodoSweeper,
+            milestones.todo_clears,
+            MILESTONE_EGG_TODO_THRESHOLD,
+            "清空今日便签",
+            "次",
+        ),
+        (
+            MilestoneEggTier::PedometerWalker,
+            u64::from(steps_today),
+            u64::from(MILESTONE_EGG_PEDOMETER_THRESHOLD),
+            "今日巡逻",
+            "步",
+        ),
+        (
+            MilestoneEggTier::GreenThumb,
+            u64::from(plant_waterings),
+            u64::from(MILESTONE_EGG_PLANT_THRESHOLD),
+            "小花盆浇水",
+            "次",
+        ),
+    ];
+    for (tier, cur, target, verb, unit) in checks {
+        if cur >= target {
+            unlocked_lines.push(format!("「{}」{}", tier.title(), tier.catchphrase()));
+        } else if next_hint.is_none() {
+            next_hint = Some(format!("{verb} {target} {unit}（{cur}/{target}）"));
+        }
+    }
+    MilestoneEggDisplay {
+        unlocked_count: unlocked_lines.len(),
+        total_tiers: MilestoneEggTier::ALL.len(),
+        unlocked_lines,
+        next_hint,
+    }
+}
+
+fn parse_steps_from_pedometer(summary: &str) -> u32 {
+    summary
+        .split("今日巡逻")
+        .nth(1)
+        .and_then(|r| {
+            r.trim_start()
+                .chars()
+                .take_while(char::is_ascii_digit)
+                .collect::<String>()
+                .parse()
+                .ok()
+        })
+        .unwrap_or(0)
+}
+
+/// 基于现有 `PetProfileView` 的徽章列表与步数摘要派生专属口头禅卡片（不改动 `PetProfileView` 结构）。
+pub fn derive_milestone_egg_display_from_profile(
+    badges: &[String],
+    pedometer_summary: &str,
+) -> MilestoneEggDisplay {
+    let has = |label: &str| badges.iter().any(|b| b == label);
+    let ms = MilestoneSnapshot {
+        pomodoro_completed: u32::from(has("番茄达人")) * MILESTONE_EGG_FOCUS_THRESHOLD,
+        drink_checkins: u64::from(has("补水达人")) * MILESTONE_EGG_HYDRATION_THRESHOLD,
+        todo_clears: u64::from(has("清单一扫光")) * MILESTONE_EGG_TODO_THRESHOLD,
+        ..MilestoneSnapshot::default()
+    };
+    let waterings = u16::from(has("绿植小园丁")) * MILESTONE_EGG_PLANT_THRESHOLD;
+    derive_milestone_egg_display(ms, parse_steps_from_pedometer(pedometer_summary), waterings)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn maps_body_shape_and_age_stage() {
-        assert_eq!(body_shape_label(22.0), "偏瘦苗条");
-        assert_eq!(body_shape_label(50.0), "匀称轻盈");
-        assert_eq!(body_shape_label(72.0), "圆润软糯");
-        assert_eq!(body_shape_label(88.0), "胖乎乎毛团");
-        assert_eq!(age_stage_label(4.0), "小奶猫");
-        assert_eq!(age_stage_label(9.0), "少年猫");
-        assert_eq!(age_stage_label(18.0), "成年猫");
-        assert_eq!(age_stage_label(96.0), "资深老猫");
+        for (w, label) in [
+            (22.0, "偏瘦苗条"),
+            (50.0, "匀称轻盈"),
+            (72.0, "圆润软糯"),
+            (88.0, "胖乎乎毛团"),
+        ] {
+            assert_eq!(body_shape_label(w), label);
+        }
+        for (m, label) in [
+            (4.0, "小奶猫"),
+            (9.0, "少年猫"),
+            (18.0, "成年猫"),
+            (96.0, "资深老猫"),
+        ] {
+            assert_eq!(age_stage_label(m), label);
+        }
         assert!(format_age_with_stage(14.0).contains("成年猫"));
     }
 
@@ -307,30 +443,38 @@ mod tests {
             },
         );
         assert_eq!(happy, "开心 · 状态很舒展");
-        assert_eq!(intimacy_milestone(1, 50.0).0, "初来乍到");
-        assert_eq!(intimacy_milestone(4, 50.0).0, "渐渐亲近");
-        assert_eq!(intimacy_milestone(10, 60.0).0, "熟络伙伴");
-        assert_eq!(intimacy_milestone(35, 60.0).0, "铁杆搭子");
-        assert_eq!(intimacy_milestone(120, 60.0).0, "百年老友");
+        for (d, h, label) in [
+            (1, 50.0, "初来乍到"),
+            (4, 50.0, "渐渐亲近"),
+            (10, 60.0, "熟络伙伴"),
+            (35, 60.0, "铁杆搭子"),
+            (120, 60.0, "百年老友"),
+        ] {
+            assert_eq!(intimacy_milestone(d, h).0, label);
+        }
     }
 
     #[test]
     fn validates_age_months_and_memory_input() {
-        assert_eq!(parse_age_months("12"), Ok(12.0));
-        assert_eq!(parse_age_months(" 6.5 "), Ok(6.5));
-        assert!(parse_age_months("").is_err());
-        assert!(parse_age_months("abc").is_err());
-        assert!(parse_age_months("1").is_err());
-        assert!(parse_age_months("361").is_err());
-        assert!(parse_age_months("NaN").is_err());
-
+        assert_eq!(
+            (parse_age_months("12"), parse_age_months(" 6.5 ")),
+            (Ok(12.0), Ok(6.5))
+        );
+        for bad in ["", "abc", "1", "361", "NaN"] {
+            assert!(parse_age_months(bad).is_err());
+        }
         assert!(normalize_memory_input("   \n\t ").is_err());
         assert_eq!(
             normalize_memory_input("  喜欢喝\n美式  咖啡 "),
-            Ok("喜欢喝 美式 咖啡".to_string())
+            Ok("喜欢喝 美式 咖啡".into())
         );
-        let long = "猫".repeat(120);
-        assert_eq!(normalize_memory_input(&long).unwrap().chars().count(), 80);
+        assert_eq!(
+            normalize_memory_input(&"猫".repeat(120))
+                .unwrap()
+                .chars()
+                .count(),
+            80
+        );
     }
 
     #[test]
@@ -448,5 +592,38 @@ mod tests {
             "今日巡逻 128 步 · 跳窗 3 次"
         );
         assert_eq!(format_pedometer_summary(0, 0), "今日巡逻 0 步 · 跳窗 0 次");
+    }
+
+    #[test]
+    fn derives_milestone_egg_display_states() {
+        let empty = derive_milestone_egg_display(MilestoneSnapshot::default(), 0, 0);
+        assert_eq!((empty.unlocked_count, empty.total_tiers), (0, 5));
+        assert_eq!(empty.section_title(), "专属口头禅（已解锁 0/5）");
+        assert!(empty.body_text().contains("尚未解锁"));
+        assert!(empty.next_hint.as_deref().unwrap_or("").contains("番茄钟"));
+        let p_ms = MilestoneSnapshot {
+            pomodoro_completed: 1,
+            todo_clears: 1,
+            ..Default::default()
+        };
+        let partial = derive_milestone_egg_display(p_ms, 150, 2);
+        assert_eq!(partial.unlocked_count, 3);
+        assert!(
+            partial.body_text().contains("专注达人") && partial.body_text().contains("桌面漫步王")
+        );
+        let f_ms = MilestoneSnapshot {
+            pomodoro_completed: 2,
+            drink_checkins: 3,
+            todo_clears: 1,
+            ..Default::default()
+        };
+        let full = derive_milestone_egg_display(f_ms, 120, 5);
+        assert_eq!((full.unlocked_count, full.next_hint), (5, None));
+        let prof = derive_milestone_egg_display_from_profile(
+            &["番茄达人".into(), "绿植小园丁".into()],
+            "今日巡逻 128 步 · 跳窗 2 次",
+        );
+        assert_eq!(prof.unlocked_count, 3);
+        assert!(prof.body_text().contains("绿植小园丁"));
     }
 }
