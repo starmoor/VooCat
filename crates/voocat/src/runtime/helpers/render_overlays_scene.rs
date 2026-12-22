@@ -309,6 +309,7 @@ pub(in crate::runtime::helpers) fn scene_overlays_from_world(
             pomodoro_capsule: None,
             idle_theater: None,
             focus_guard: None,
+            ritual_fx: None,
         };
     }
     let idle_theater = world.idle_theater_snapshot().map(|s| {
@@ -327,6 +328,16 @@ pub(in crate::runtime::helpers) fn scene_overlays_from_world(
         let pulse_phase = ((now.0 as f32 / 1000.0) / 4.2).rem_euclid(1.0);
         scene::FocusGuardSpec::new(pulse_phase).with_dark_mode(settings.moonlight_tint)
     });
+    let ritual_fx = world.ritual_cue_snapshot().map(|s| {
+        use whisker_core::world::RitualCueKind as K;
+        use whisker_render::cat::{RitualFxKind as R, RitualFxSpec};
+        let kind = match s.kind {
+            K::BathShake => R::BathShake,
+            K::TowelRub => R::TowelRub,
+            K::CravingPeek => R::CravingPeek,
+        };
+        RitualFxSpec::new(kind, s.phase).with_intensity(s.intensity)
+    });
     scene::SceneOverlays {
         pomodoro_capsule: super::super::super::driver::pomodoro_window::pomodoro_capsule_from_world(
             world,
@@ -335,5 +346,6 @@ pub(in crate::runtime::helpers) fn scene_overlays_from_world(
         ),
         idle_theater,
         focus_guard,
+        ritual_fx,
     }
 }

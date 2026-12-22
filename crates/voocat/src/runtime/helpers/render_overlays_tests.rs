@@ -256,7 +256,6 @@ fn activity_overlay_wires_sunbath_scratch_pawprints_and_cozy_nest_with_guards() 
 #[test]
 fn look_with_accessory_maps_valid_names_and_falls_back_safely() {
     use whisker_render::{AccessoryKind, AccessorySet};
-
     let base = Look::orange();
     assert_eq!(
         look_with_accessory(&base, "bowtie").accessories,
@@ -304,7 +303,6 @@ fn water_bowl_overlay_maps_phases_clamps_coords_and_guards_hidden() {
         drinks_today: 2,
         streak_active: true,
     };
-
     assert!(
         water_bowl_overlay_from_snapshot(snap(false, WaterBowlPhase::Hidden, (38.0, 0.0), 0.0))
             .is_none()
@@ -337,14 +335,12 @@ fn water_bowl_overlay_maps_phases_clamps_coords_and_guards_hidden() {
     assert_eq!(lap.phase, scene::WaterBowlVisualPhase::Lapping);
     assert_eq!(lap.offset_px, (52.0, -24.0));
     assert!((lap.ripple_phase - 0.35).abs() < 1e-5);
-
     let praise =
         water_bowl_overlay_from_snapshot(snap(true, WaterBowlPhase::Praising, (-90.0, 40.0), -0.2))
             .unwrap();
     assert_eq!(praise.phase, scene::WaterBowlVisualPhase::Praising);
     assert_eq!(praise.offset_px, (-52.0, 14.0));
     assert!((praise.ripple_phase - 0.8).abs() < 1e-5);
-
     // 真实 World 链路：触发 DrinkTogether 后立即可见，勿扰开启即静默
     let idle_rig = RigPose::from_pose(&Pose::default());
     let mut world = test_world(29);
@@ -362,30 +358,25 @@ fn water_bowl_overlay_maps_phases_clamps_coords_and_guards_hidden() {
 #[test]
 fn scene_style_wires_bubble_skin_and_moonlight_tint_without_background_pollution() {
     use whisker_render::bubble::{BubbleKind, BubbleSkin, SpeechBubble};
-
     let mut settings = crate::settings::AppSettings::default();
     let def_style = scene_style_from_settings(&settings);
     assert_eq!(def_style.bubble_skin, BubbleSkin::Default);
     assert_eq!(def_style.moonlight_strength, 0.0);
-
     settings.bubble_skin = "warm-note".into();
     let warm_style = scene_style_from_settings(&settings);
     assert_eq!(warm_style.bubble_skin, BubbleSkin::WarmNote);
     assert_eq!(warm_style.moonlight_strength, 0.0);
-
     settings.bubble_skin = "starlight".into();
     settings.moonlight_tint = true;
     let star_style = scene_style_from_settings(&settings);
     assert_eq!(star_style.bubble_skin, BubbleSkin::Starlight);
     assert!((star_style.moonlight_strength - MOONLIGHT_TINT_STRENGTH).abs() < 1e-6);
-
     let rig = RigPose::from_pose(&Pose::default());
     let look = Look::orange();
     let font = whisker_render::text::Font::load_system().ok();
     let speech = font
         .as_ref()
         .map(|_| SpeechBubble::new("晚安喵", BubbleKind::Passive));
-
     // 默认皮肤 + 关闭月光柔化：与原 render_rig_with_extended_overlays 严格 0-diff
     let base = scene::render_rig_with_extended_overlays(
         &rig,
@@ -423,7 +414,6 @@ fn scene_style_wires_bubble_skin_and_moonlight_tint_without_background_pollution
     )
     .unwrap();
     assert_eq!(base.frame.rgba, styled_default.frame.rgba);
-
     // 开启月光柔化 + 星夜微光气泡：仅有效前景像素变化，透明背景像素保持 0
     let moonlight = scene::render_rig_with_style(
         &rig,
@@ -460,12 +450,9 @@ fn scene_style_wires_bubble_skin_and_moonlight_tint_without_background_pollution
 #[test]
 fn focus_ring_overlay_wires_pomodoro_progress_and_guards_idle_or_dnd() {
     use whisker_core::pomodoro::{PomodoroCommand, PomodoroConfig, PomodoroPreset};
-
     let mut world = test_world(37);
     let t0 = MonoMs(10_000);
     assert!(focus_ring_overlay_from_world(&world, t0).is_none());
-
-    // 启动 25/5 番茄钟，推进 12.5 分钟 -> Focus 进度约 0.5
     world.handle(Event::Tick { now: t0 });
     world.handle(Event::Pomodoro(PomodoroCommand::Start(
         PomodoroConfig::from_preset(PomodoroPreset::Classic),
@@ -474,20 +461,14 @@ fn focus_ring_overlay_wires_pomodoro_progress_and_guards_idle_or_dnd() {
     let ring = focus_ring_overlay_from_world(&world, mid).unwrap();
     assert_eq!(ring.mode, scene::FocusRingMode::Focus);
     assert!((ring.progress - 0.5).abs() < 0.01);
-
-    // 勿扰模式下静默返回 None
     world.set_do_not_disturb(true);
     assert!(focus_ring_overlay_from_world(&world, mid).is_none());
     world.set_do_not_disturb(false);
-
-    // 跳过至休息阶段，应切换为 Break 模式
     world.handle(Event::Tick { now: mid });
     world.handle(Event::Pomodoro(PomodoroCommand::Skip));
     let brk = focus_ring_overlay_from_world(&world, MonoMs(mid.0 + 60_000)).unwrap();
     assert_eq!(brk.mode, scene::FocusRingMode::Break);
     assert!((brk.progress - 0.2).abs() < 0.01);
-
-    // 停止后回落 None
     world.handle(Event::Pomodoro(PomodoroCommand::Stop));
     assert!(focus_ring_overlay_from_world(&world, MonoMs(mid.0 + 61_000)).is_none());
 }
@@ -495,7 +476,6 @@ fn focus_ring_overlay_wires_pomodoro_progress_and_guards_idle_or_dnd() {
 #[test]
 fn breathing_aura_overlay_wires_live_phases_cancellation_and_dnd_guards() {
     use whisker_core::world::BREATHING_PHASE_MS;
-
     let bad_snap = |active, phase_progress| BreathingSnapshot {
         active,
         phase: BreathingPhase::Inhale,
@@ -514,8 +494,6 @@ fn breathing_aura_overlay_wires_live_phases_cancellation_and_dnd_guards() {
     world.handle(Event::Tick { now: t0 });
     assert!(breathing_aura_overlay_from_world(&world).is_none());
     assert!(extended_activity_overlay_from_world(&world, &idle_rig, t0, 1.0).is_none());
-
-    // 启动呼吸引导：依次推进吸气 -> 屏息 -> 呼气 -> 呼后停顿四阶段
     world.handle(Event::ToggleBreathingGuide { enable: Some(true) });
     let expected = [
         (BREATHING_PHASE_MS / 2, scene::BreathingAuraPhase::Inhale),
@@ -540,14 +518,10 @@ fn breathing_aura_overlay_wires_live_phases_cancellation_and_dnd_guards() {
         assert_eq!(aura.phase, want_phase);
         assert!((0.4..=0.6).contains(&aura.progress));
     }
-
-    // 勿扰模式严格静默，关闭勿扰后恢复可见
     world.set_do_not_disturb(true);
     assert!(breathing_aura_overlay_from_world(&world).is_none());
     world.set_do_not_disturb(false);
     assert!(breathing_aura_overlay_from_world(&world).is_some());
-
-    // 主动取消呼吸引导后回落 None
     world.handle(Event::ToggleBreathingGuide {
         enable: Some(false),
     });
@@ -569,7 +543,10 @@ fn scene_overlays_silent_when_dnd_password_cover_or_departing() {
     let ok = |w: &World, t| {
         let o = scene_overlays_from_world(w, t, &s);
         assert!(
-            o.idle_theater.is_none() && o.pomodoro_capsule.is_none() && o.focus_guard.is_none()
+            o.idle_theater.is_none()
+                && o.pomodoro_capsule.is_none()
+                && o.focus_guard.is_none()
+                && o.ritual_fx.is_none()
         );
     };
     let (mut dnd, mut pwd, mut dep, mut brk) = (mk(), mk(), mk(), mk());
@@ -595,4 +572,22 @@ fn scene_overlays_silent_when_dnd_password_cover_or_departing() {
     });
     ok(&pwd, MonoMs(10_500));
     ok(&dep, MonoMs(10_100));
+    use whisker_core::world::RitualCueKind as C;
+    use whisker_render::cat::RitualFxKind as R;
+    for (c, r) in [
+        (C::BathShake, R::BathShake),
+        (C::TowelRub, R::TowelRub),
+        (C::CravingPeek, R::CravingPeek),
+    ] {
+        let mut w = test_world(73);
+        assert!(w.start_ritual_cue(c, t0));
+        assert_eq!(
+            scene_overlays_from_world(&w, t0, &s)
+                .ritual_fx
+                .map(|f| f.kind),
+            Some(r)
+        );
+        w.set_do_not_disturb(true);
+        ok(&w, t0);
+    }
 }
