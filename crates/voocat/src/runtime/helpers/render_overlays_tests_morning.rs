@@ -115,3 +115,158 @@ fn dew_drop_and_morning_sun_render_distinct_pixels_stay_silent_and_coexist() {
     assert_clean(&all.frame, "AllWithDewDropAndMorningSun");
     assert_ne!(base.frame.rgba, all.frame.rgba);
 }
+
+#[test]
+fn morning_cue_maps_lifecycle_mutual_exclusion_gates_and_renders_nonzero_pixels() {
+    use super::super::render_overlays_scene::scene_overlays_with_morning_and_all_cues_from_world;
+    use whisker_core::world::{
+        CelebrationCueState, MORNING_CUE_DURATION_MS, MoodSparkCueState, MorningCueKind,
+        MorningCueState, RestCueState,
+    };
+
+    let settings = crate::settings::AppSettings::default();
+    let t0 = MonoMs(10_000);
+    let world = test_world(880);
+    let cel_state = CelebrationCueState::new();
+    let spark_state = MoodSparkCueState::new();
+    let rest_state = RestCueState::new();
+    let mut morning_state = MorningCueState::new();
+
+    // 默认空闲态为 None
+    let idle = scene_overlays_with_morning_and_all_cues_from_world(
+        &world,
+        t0,
+        &settings,
+        &cel_state,
+        &spark_state,
+        &rest_state,
+        &morning_state,
+    );
+    assert!(idle.dew_drop.is_none() && idle.morning_sun.is_none());
+
+    let (rig, look) = (RigPose::from_pose(&Pose::default()), Look::orange());
+    let draw = |overlays| {
+        scene::render_rig_with_scene_overlays_ext(
+            &rig,
+            &look,
+            None,
+            None,
+            None,
+            2.0,
+            &[],
+            scene::ShadowStyle::Dark,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            scene::SceneStyle::default(),
+            overlays,
+        )
+        .unwrap()
+    };
+    let base = draw(scene::SceneOverlays::default());
+
+    // 1. MorningSun 触发并推进 -> Some(morning_sun) 且 dew_drop 为 None，渲染非零差异像素
+    assert!(world.trigger_morning_cue(&mut morning_state, MorningCueKind::MorningSun));
+    world.tick_morning_cue(&mut morning_state, 600);
+    let sun_ov = scene_overlays_with_morning_and_all_cues_from_world(
+        &world,
+        t0,
+        &settings,
+        &cel_state,
+        &spark_state,
+        &rest_state,
+        &morning_state,
+    );
+    assert!(sun_ov.morning_sun.is_some_and(|s| s.intensity > 0.5));
+    assert!(sun_ov.dew_drop.is_none());
+    let sun_frame = draw(sun_ov).frame;
+    assert_ne!(base.frame.rgba, sun_frame.rgba);
+    assert!(!sun_frame.diagnostics().is_clipped);
+
+    // 2. 满 3_000ms 自动回落 None
+    world.tick_morning_cue(&mut morning_state, MORNING_CUE_DURATION_MS);
+    let after_sun = scene_overlays_with_morning_and_all_cues_from_world(
+        &world,
+        t0,
+        &settings,
+        &cel_state,
+        &spark_state,
+        &rest_state,
+        &morning_state,
+    );
+    assert!(after_sun.dew_drop.is_none() && after_sun.morning_sun.is_none());
+
+    // 3. DewDrop 触发并推进 -> Some(dew_drop) 且 morning_sun 为 None，渲染非零差异像素
+    assert!(world.trigger_morning_cue(&mut morning_state, MorningCueKind::DewDrop));
+    world.tick_morning_cue(&mut morning_state, 600);
+    let dew_ov = scene_overlays_with_morning_and_all_cues_from_world(
+        &world,
+        t0,
+        &settings,
+        &cel_state,
+        &spark_state,
+        &rest_state,
+        &morning_state,
+    );
+    assert!(dew_ov.morning_sun.is_none());
+    assert!(dew_ov.dew_drop.is_some_and(|d| d.intensity > 0.5));
+    let dew_frame = draw(dew_ov).frame;
+    assert_ne!(base.frame.rgba, dew_frame.rgba);
+    assert_ne!(sun_frame.rgba, dew_frame.rgba);
+    assert!(!dew_frame.diagnostics().is_clipped);
+
+    world.tick_morning_cue(&mut morning_state, MORNING_CUE_DURATION_MS);
+    let after_dew = scene_overlays_with_morning_and_all_cues_from_world(
+        &world,
+        t0,
+        &settings,
+        &cel_state,
+        &spark_state,
+        &rest_state,
+        &morning_state,
+    );
+    assert!(after_dew.dew_drop.is_none() && after_dew.morning_sun.is_none());
+
+    // 4. 免打扰 / PasswordFocus / DragHeld / RequestQuit 四种门控下必须返回 None
+    for gate in 0..4 {
+        let mut gw = test_world(880 + gate);
+        let gc = CelebrationCueState::new();
+        let gs = MoodSparkCueState::new();
+        let gr = RestCueState::new();
+        let mut gm = MorningCueState::new();
+        assert!(gw.trigger_morning_cue(&mut gm, MorningCueKind::MorningSun));
+        gw.tick_morning_cue(&mut gm, 500);
+        match gate {
+            0 => {
+                gw.set_do_not_disturb(true);
+            }
+            1 => {
+                gw.handle(Event::PasswordFocus {
+                    focused: true,
+                    now: t0,
+                });
+            }
+            2 => {
+                gw.handle(Event::DragStart {
+                    pos: Point::new(50, 50),
+                });
+            }
+            _ => {
+                gw.handle(Event::RequestQuit {
+                    reason: "q".into(),
+                    now: t0,
+                });
+            }
+        }
+        let ov = scene_overlays_with_morning_and_all_cues_from_world(
+            &gw, t0, &settings, &gc, &gs, &gr, &gm,
+        );
+        assert!(
+            ov.dew_drop.is_none() && ov.morning_sun.is_none(),
+            "gate={gate} 命中时必须隐藏晨间问候微光"
+        );
+    }
+}

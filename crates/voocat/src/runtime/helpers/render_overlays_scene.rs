@@ -334,7 +334,7 @@ pub(in crate::runtime::helpers) fn scene_overlays_with_cues_from_world(
     )
 }
 
-/// 汇总整窗可选扩展叠层并同时接通 `CelebrationCueState`、`MoodSparkCueState` 与 `RestCueState` 只读快照（严守静默/隐私/离场门控）。
+/// 汇总整窗可选扩展叠层并同时接通 `CelebrationCueState`、`MoodSparkCueState` 与 `RestCueState` 只读快照（晨间微光默认空闲，严守静默/隐私/离场门控）。
 pub(in crate::runtime::helpers) fn scene_overlays_with_all_cues_from_world(
     world: &World,
     now: MonoMs,
@@ -342,6 +342,28 @@ pub(in crate::runtime::helpers) fn scene_overlays_with_all_cues_from_world(
     celebration_state: &whisker_core::world::CelebrationCueState,
     mood_spark_state: &whisker_core::world::MoodSparkCueState,
     rest_state: &whisker_core::world::RestCueState,
+) -> scene::SceneOverlays {
+    let idle_morning = whisker_core::world::MorningCueState::new();
+    scene_overlays_with_morning_and_all_cues_from_world(
+        world,
+        now,
+        settings,
+        celebration_state,
+        mood_spark_state,
+        rest_state,
+        &idle_morning,
+    )
+}
+
+/// 汇总整窗可选扩展叠层并同时接通 `CelebrationCueState`、`MoodSparkCueState`、`RestCueState` 与 `MorningCueState` 只读快照（严守静默/隐私/离场门控）。
+pub(in crate::runtime::helpers) fn scene_overlays_with_morning_and_all_cues_from_world(
+    world: &World,
+    now: MonoMs,
+    settings: &crate::settings::AppSettings,
+    celebration_state: &whisker_core::world::CelebrationCueState,
+    mood_spark_state: &whisker_core::world::MoodSparkCueState,
+    rest_state: &whisker_core::world::RestCueState,
+    morning_state: &whisker_core::world::MorningCueState,
 ) -> scene::SceneOverlays {
     let blocked = world.do_not_disturb()
         || world.perception().password_focus
@@ -440,6 +462,23 @@ pub(in crate::runtime::helpers) fn scene_overlays_with_all_cues_from_world(
         }
         None => (None, None),
     };
+    let (dew_drop, morning_sun) = match world.morning_cue_snapshot(morning_state) {
+        Some(s) => {
+            use whisker_core::world::MorningCueKind as K;
+            use whisker_render::cat::{DewDropSpec, MorningSunSpec};
+            match s.kind {
+                K::MorningSun => (
+                    None,
+                    Some(MorningSunSpec::new(s.phase).with_intensity(s.intensity)),
+                ),
+                K::DewDrop => (
+                    Some(DewDropSpec::new(s.phase).with_intensity(s.intensity)),
+                    None,
+                ),
+            }
+        }
+        None => (None, None),
+    };
     scene::SceneOverlays {
         pomodoro_capsule: super::super::super::driver::pomodoro_window::pomodoro_capsule_from_world(
             world,
@@ -455,7 +494,7 @@ pub(in crate::runtime::helpers) fn scene_overlays_with_all_cues_from_world(
         night_lamp,
         rest_cup,
         stretch_arc,
-        dew_drop: None,
-        morning_sun: None,
+        dew_drop,
+        morning_sun,
     }
 }
