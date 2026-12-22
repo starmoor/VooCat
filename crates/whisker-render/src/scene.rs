@@ -1,26 +1,23 @@
 //! 整窗合成：上面 96 给气泡，下面 192 是猫。窗口的像素就是这里画出来的。
-//! 子模块导航：气泡字号自适应、定位与贴片辅助见 `scene/bubble.rs`；序列帧替换叠加层与窗口局部遮挡应用见 `scene/layers.rs`；叠加参数结构体见 `scene/overlays.rs`；桌面小水碗见 `scene/water_bowl.rs`；呼吸引导光环见 `scene/breathing_aura.rs`；番茄钟进度弧角标见 `scene/focus_ring.rs`；番茄钟极简读数胶囊见 `scene/pomodoro_capsule.rs`；桌面绿植盆栽见 `scene/desk_plant.rs`；今日陪伴高光贴纸卡见 `scene/highlight_card.rs`。
+//! 子模块导航：气泡字号自适应、定位与贴片辅助见 `scene/bubble.rs`；整窗合成核心与安全区辅助见 `scene/compose.rs`；序列帧替换叠加层与窗口局部遮挡应用见 `scene/layers.rs`；叠加参数结构体见 `scene/overlays.rs`；桌面小水碗见 `scene/water_bowl.rs`；呼吸引导光环见 `scene/breathing_aura.rs`；番茄钟进度弧角标见 `scene/focus_ring.rs`；番茄钟极简读数胶囊见 `scene/pomodoro_capsule.rs`；桌面绿植盆栽见 `scene/desk_plant.rs`；今日陪伴高光贴纸卡见 `scene/highlight_card.rs`。
 
 use std::io;
 
-use whisker_core::{
-    behavior::WindowOccluder,
-    onboard::OnboardVisual,
-    pose::{CAT_TOP, Pose, SCENE_SIZE},
-    rig::RigPose,
-    stage_prop::PropLayer,
-};
+#[cfg(test)]
+use whisker_core::pose::{CAT_TOP, SCENE_SIZE};
+use whisker_core::{behavior::WindowOccluder, onboard::OnboardVisual, pose::Pose, rig::RigPose};
 
 use crate::{
     bubble::{BubbleHit, BubbleKind, BubbleRect, SpeechBubble},
-    canvas::Canvas,
-    cat::{self, Look},
-    stage_prop,
+    cat::Look,
     text::Font,
 };
+#[cfg(test)]
+use crate::{cat, stage_prop};
 
 mod breathing_aura;
 mod bubble;
+mod compose;
 mod desk_plant;
 mod focus_ring;
 mod highlight_card;
@@ -490,109 +487,24 @@ pub fn render_rig_with_scene_overlays_ext(
     scene_style: SceneStyle,
     overlays: SceneOverlays,
 ) -> io::Result<Scene> {
-    let rig = &cat::finite_rig(*rig);
-    let (w, h) = (SCENE_SIZE.0 as u32, SCENE_SIZE.1 as u32);
-    let mut cv = Canvas::new(w, h, scale).ok_or_else(|| io::Error::other("窗口尺寸非法"))?;
-    if let Some(ob) = onboard {
-        stage_prop::draw_onboard_layer(&mut cv, look, rig, ob, font, PropLayer::BehindCat);
-    }
-    if let Some(aura) = activity.and_then(|a| a.breathing_aura) {
-        breathing_aura::draw_breathing_aura(&mut cv, aura, (0.0, CAT_TOP));
-    }
-    if let Some(sunbath) = activity.and_then(|a| a.sunbath) {
-        cat::draw_sunbath_glow(&mut cv, sunbath, (0.0, CAT_TOP));
-    }
-    if let Some(pawprints) = activity.and_then(|a| a.pawprints) {
-        cat::draw_pawprints(&mut cv, pawprints.style, (0.0, CAT_TOP));
-    }
-    if let Some(nest) = activity.and_then(|a| a.cozy_nest) {
-        cat::draw_cozy_nest_back(&mut cv, nest.style, (0.0, CAT_TOP));
-    }
-
-    let show_cat = onboard.is_none_or(|ob| ob.show_cat);
-    if show_cat && !layers::try_draw_sprite(&mut cv, rig, sprite) {
-        cat::draw_rig_at(&mut cv, rig, look, (0.0, CAT_TOP))
-            .ok_or_else(|| io::Error::other("猫没画出来"))?;
-    }
-    layers::apply_occluders(&mut cv, occluders, shadow_style);
-
-    if let Some(ob) = onboard {
-        stage_prop::draw_onboard_layer(&mut cv, look, rig, ob, font, PropLayer::InFrontOfCat);
-    }
-    if let Some(nest) = activity.and_then(|a| a.cozy_nest) {
-        cat::draw_cozy_nest_front(&mut cv, nest.style, (0.0, CAT_TOP));
-    }
-    if let Some(bowl) = activity.and_then(|a| a.water_bowl) {
-        water_bowl::draw_water_bowl(&mut cv, bowl, (0.0, CAT_TOP));
-    }
-    if let Some(plant) = activity.and_then(|a| a.desk_plant) {
-        desk_plant::draw_desk_plant(&mut cv, plant, (0.0, CAT_TOP));
-    }
-
-    // 前景可拨动滚动毛线球叠加层（带安全区裁剪与防 NaN 守卫，绝不侵入气泡区）
-    if let Some(yarn_ov) = yarn {
-        draw_yarn_overlay_in_safe_zone(&mut cv, look, yarn_ov);
-    }
-
-    // 氛围粒子、微天气与猫抓板木屑动线均合成在猫身安全区、气泡之下
-    if let Some(amb) = ambient {
-        cat::draw_ambient_fx(&mut cv, amb.style, (0.0, CAT_TOP));
-    }
-    if let Some(w_ov) = weather {
-        cat::draw_weather_fx(&mut cv, w_ov.style, (0.0, CAT_TOP));
-    }
-    if let Some(scratch) = activity.and_then(|a| a.scratch) {
-        cat::draw_scratch_sparks(&mut cv, scratch, (0.0, CAT_TOP));
-    }
-    if let Some(ring) = activity.and_then(|a| a.focus_ring) {
-        focus_ring::draw_focus_ring(&mut cv, ring, (0.0, CAT_TOP));
-    }
-    if let Some(capsule) = overlays.pomodoro_capsule {
-        pomodoro_capsule::draw_pomodoro_capsule(&mut cv, capsule, (0.0, CAT_TOP));
-    }
-
-    if let Some(ov) = laser {
-        if let Some(dust) = ov.dust {
-            cat::draw_pounce_dust(&mut cv, dust, (0.0, 0.0));
-        }
-        if let Some(dot) = ov.dot {
-            cat::draw_laser_dot(&mut cv, dot, (0.0, 0.0));
-        }
-    }
-
-    let placed = bubble::place_bubble(
-        &mut cv,
+    compose::compose_scene(
         rig,
+        look,
         speech,
         onboard,
         font,
         scale,
-        scene_style.bubble_skin,
-    )?;
-    let mut frame = cv.into_frame();
-    if scene_style.moonlight_strength > 0.0 {
-        crate::frame::apply_moonlight_tint(&mut frame, scene_style.moonlight_strength);
-    }
-    Ok(Scene {
-        frame,
-        bubble_tail: placed.tail,
-        bubble_rect: placed.rect,
-        bubble_actions: placed.actions,
-    })
-}
-
-fn draw_yarn_overlay_in_safe_zone(cv: &mut Canvas, look: &Look, ov: YarnOverlay) {
-    let (cx, cy) = ov.style.center;
-    let r = ov.style.radius;
-    if !cx.is_finite() || !cy.is_finite() || !r.is_finite() || r <= 0.5 {
-        return;
-    }
-    let pad = r.clamp(6.0, 32.0) * 3.5;
-    let in_x = (-pad..=SCENE_SIZE.0 + pad).contains(&cx);
-    let in_y = (CAT_TOP - pad * 0.25..=SCENE_SIZE.1 + pad).contains(&cy);
-    if in_x && in_y {
-        stage_prop::draw_rolling_yarn_ball(cv, look, ov.style, (0.0, 0.0));
-    }
+        occluders,
+        shadow_style,
+        sprite,
+        laser,
+        ambient,
+        yarn,
+        weather,
+        activity,
+        scene_style,
+        overlays,
+    )
 }
 
 #[cfg(test)]

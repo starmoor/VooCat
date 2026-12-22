@@ -517,6 +517,7 @@ mod tests {
             scene::SceneStyle::default(),
             SceneOverlays {
                 pomodoro_capsule: Some(spec),
+                idle_theater: None,
             },
         )
         .unwrap();
