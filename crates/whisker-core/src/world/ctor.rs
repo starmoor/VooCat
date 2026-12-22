@@ -79,6 +79,7 @@ impl World {
             pedometer: pedometer::PedometerState::new(),
             quick_timer: quick_timer::QuickTimerState::new(),
             wind_down: wind_down::WindDownState::new(),
+            idle_theater: idle_theater::IdleTheaterState::new(),
             water_bowl: water_bowl::WaterBowlState::new(),
             breathing: breathing::BreathingState::new(),
             plant: plant::PlantState::new(),

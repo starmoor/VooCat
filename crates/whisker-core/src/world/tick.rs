@@ -69,6 +69,7 @@ impl World {
         let peer_skit_effects = self.tick_peer_skit(now, facing_dt_ms);
         let quick_timer_effects = self.tick_quick_timer(now);
         let wind_down_effects = self.tick_wind_down(now);
+        self.tick_idle_theater(now, facing_dt_ms);
         let water_bowl_effects = self.tick_water_bowl(now, facing_dt_ms);
         let breathing_dt_ms = if dt_ms > 0.0 {
             (dt_ms.round() as u64).min(60_000)
