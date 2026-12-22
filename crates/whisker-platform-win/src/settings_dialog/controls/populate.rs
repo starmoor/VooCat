@@ -10,9 +10,9 @@ use crate::ui::{SurfaceRole, segmented};
 use super::super::sidebar::PAGE_TITLES;
 use super::super::*;
 use super::{
-    Builder, ES_READONLY_VAL, FontHandles, R_AMBIENT_VOL, R_BASE_URL, R_DATA_DIR, R_KEY, R_MODEL,
-    R_MODEL_PICK, R_POMO_BREAK, R_POMO_FOCUS, R_VOLUME, R_WEATHER_CITY, SS_ENDELLIPSIS_VAL,
-    SS_NOPREFIX_VAL, br, sync_page_visibility,
+    Builder, ES_READONLY_VAL, FontHandles, R_AMBIENT_VOL, R_BASE_URL, R_BEDTIME, R_DATA_DIR, R_KEY,
+    R_MODEL, R_MODEL_PICK, R_POMO_BREAK, R_POMO_FOCUS, R_VOLUME, R_WEATHER_CITY,
+    SS_ENDELLIPSIS_VAL, SS_NOPREFIX_VAL, br, sync_page_visibility,
 };
 
 pub(in crate::settings_dialog) const BUBBLE_SKINS: [&str; 3] =
@@ -98,38 +98,6 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
             br(212, 128, 532, 26),
             view.autostart,
         );
-
-        b.label(
-            ID_LBL_POMO_FOCUS,
-            "番茄钟 · 专注",
-            br(212, 170, 88, 18),
-            false,
-        );
-        b.label_with(
-            ID_POMO_HINT,
-            "范围 1–180 分",
-            br(304, 171, 96, 16),
-            fonts.caption,
-            SS_NOPREFIX_VAL,
-        );
-        b.edit(
-            ID_POMO_FOCUS,
-            &view.pomodoro_focus_mins.to_string(),
-            R_POMO_FOCUS,
-            ES_NUMBER as u32,
-            "25",
-        );
-        b.label(ID_UNIT_POMO_FOCUS, "分钟", br(572, 170, 28, 18), false);
-        b.label(ID_LBL_POMO_BREAK, "休息", br(612, 170, 32, 18), false);
-        b.edit(
-            ID_POMO_BREAK,
-            &view.pomodoro_break_mins.to_string(),
-            R_POMO_BREAK,
-            ES_NUMBER as u32,
-            "5",
-        );
-        b.label(ID_UNIT_POMO_BREAK, "分钟", br(700, 170, 28, 18), false);
-        super::super::reminders::populate_reminders_card(&b, view);
         super::super::instances::populate_instances_card(&b, view);
 
         // Page 1: 外观与天气（卡片1 气泡与画质 / 卡片2 多槽位配饰混搭 / 卡片3 微天气）
@@ -443,30 +411,62 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
             view.show_debug_menu,
         );
 
-        // 固定底栏操作按钮
-        // Page 5: 专注与提醒（Step 0 分组卡片空骨架，供后续番茄钟与提醒新界面接入）
+        // Page 5: 专注与提醒（番茄钟预设胶囊 + 晚安时间 + 自绘提醒卡片 + 星期多选胶囊）
         b.label(
             ID_SEC_FOCUS_POMO,
             "专注预设 · 番茄钟",
-            br(212, 60, 200, 18),
+            br(212, 54, 200, 18),
             true,
         );
+        b.label(
+            ID_LBL_POMO_FOCUS,
+            "番茄钟 · 专注",
+            br(212, 118, 88, 18),
+            false,
+        );
         b.label_with(
-            ID_FOCUS_POMO_HINT,
-            "专注时长胶囊预设与休息节律将在此统一配置。",
-            br(212, 88, 532, 24),
+            ID_POMO_HINT,
+            "范围 1–180 分",
+            br(304, 119, 96, 16),
+            fonts.caption,
+            SS_NOPREFIX_VAL,
+        );
+        b.edit(
+            ID_POMO_FOCUS,
+            &view.pomodoro_focus_mins.to_string(),
+            R_POMO_FOCUS,
+            ES_NUMBER as u32,
+            "25",
+        );
+        b.label(ID_UNIT_POMO_FOCUS, "分钟", br(572, 118, 28, 18), false);
+        b.label(ID_LBL_POMO_BREAK, "休息", br(612, 118, 32, 18), false);
+        b.edit(
+            ID_POMO_BREAK,
+            &view.pomodoro_break_mins.to_string(),
+            R_POMO_BREAK,
+            ES_NUMBER as u32,
+            "5",
+        );
+        b.label(ID_UNIT_POMO_BREAK, "分钟", br(700, 118, 28, 18), false);
+        b.label(ID_LBL_BEDTIME, "晚安时间", br(212, 156, 88, 18), false);
+        b.label_with(
+            ID_BEDTIME_HINT,
+            "HH:MM（留空关闭）",
+            br(304, 157, 320, 16),
             fonts.caption,
             SS_NOPREFIX_VAL | SS_ENDELLIPSIS_VAL,
         );
-        b.label(ID_SEC_FOCUS_REM, "日程与提醒", br(212, 198, 200, 18), true);
-        b.label_with(
-            ID_FOCUS_REM_HINT,
-            "卡片式提醒列表与星期胶囊重复规则将在此统一配置。",
-            br(212, 226, 532, 24),
-            fonts.caption,
-            SS_NOPREFIX_VAL | SS_ENDELLIPSIS_VAL,
+        let bedtime_val = whisker_platform::settings::current_bedtime_hhmm().unwrap_or_default();
+        b.edit(
+            ID_BEDTIME,
+            &bedtime_val,
+            R_BEDTIME,
+            ES_AUTOHSCROLL as u32,
+            "23:30",
         );
+        super::super::reminders::populate_reminders_card(&b, view);
 
+        // 固定底栏操作按钮
         for (id, label, x, kind) in [
             (ID_CANCEL, "取消", 584, ButtonKind::Secondary),
             (ID_SAVE, "保存", 678, ButtonKind::Primary),
