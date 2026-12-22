@@ -104,6 +104,9 @@ pub(super) fn compose_scene(
     if let Some(theater) = overlays.idle_theater {
         cat::draw_idle_theater(&mut cv, theater, (0.0, CAT_TOP));
     }
+    if let Some(fx) = overlays.ritual_fx {
+        cat::draw_ritual_fx(&mut cv, fx, (0.0, CAT_TOP));
+    }
     if let Some(ring) = activity.and_then(|a| a.focus_ring) {
         focus_ring::draw_focus_ring(&mut cv, ring, (0.0, CAT_TOP));
     }
@@ -228,6 +231,7 @@ mod tests {
                 pomodoro_capsule: None,
                 idle_theater: Some(cat::IdleTheaterSpec::new(IdleTheaterKind::TinyBug, 0.3)),
                 focus_guard: None,
+                ritual_fx: None,
             },
         )
         .unwrap();

@@ -114,4 +114,6 @@ pub struct SceneOverlays {
     pub idle_theater: Option<cat::IdleTheaterSpec>,
     /// 番茄钟专注站岗「小盾牌」角标（位于猫画布左下安全角，与 `focus_ring` / `pomodoro_capsule` 互不冲突）。
     pub focus_guard: Option<FocusGuardSpec>,
+    /// 照顾仪式感与无弹窗馋嘴轻信号微特效（抖水甩毛水珠 / 擦身柔云 / 馋嘴微星，位于猫身安全区、气泡之下）。
+    pub ritual_fx: Option<cat::RitualFxSpec>,
 }

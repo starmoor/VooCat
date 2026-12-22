@@ -519,6 +519,7 @@ mod tests {
                 pomodoro_capsule: Some(spec),
                 idle_theater: None,
                 focus_guard: None,
+                ritual_fx: None,
             },
         )
         .unwrap();
