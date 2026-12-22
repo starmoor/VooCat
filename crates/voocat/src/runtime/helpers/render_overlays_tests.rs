@@ -87,7 +87,6 @@ fn laser_and_yarn_overlays_map_dpi_coordinates_and_cull_offscreen() {
         ..empty_laser()
     };
     assert!(laser_overlay_from_world(&dot_only, win, 2.0).is_none());
-
     let yarn = YarnVisualState {
         x: 240.0,
         y: 50.0 + CAT_TOP + 135.0,
@@ -151,7 +150,6 @@ fn ambient_and_weather_overlays_map_all_kinds_and_guard_silent() {
         phase_sec: 1.0,
     };
     assert!(ambient_overlay_from_state(bad_amb).is_none());
-
     for (kind, exp) in [
         (WeatherKind::Sunbeam, WeatherFxKind::Sunbeam),
         (WeatherKind::Rain, WeatherFxKind::Rain),
@@ -558,4 +556,44 @@ fn breathing_aura_overlay_wires_live_phases_cancellation_and_dnd_guards() {
         enable: Some(false),
     });
     assert!(breathing_aura_overlay_from_world(&world).is_none());
+}
+
+#[test]
+fn scene_overlays_silent_when_dnd_password_cover_or_departing() {
+    use whisker_core::pomodoro::{PomodoroCommand, PomodoroConfig, PomodoroPreset};
+    let s = crate::settings::AppSettings::default();
+    let (t0, at) = (MonoMs(10_000), MonoMs(40_000));
+    let mk = || {
+        let mut w = test_world(71);
+        w.handle(Event::Tick { now: t0 });
+        let cfg = PomodoroConfig::from_preset(PomodoroPreset::Classic);
+        w.handle(Event::Pomodoro(PomodoroCommand::Start(cfg)));
+        w
+    };
+    let ok = |w: &World, t| {
+        let o = scene_overlays_from_world(w, t, &s);
+        assert!(o.idle_theater.is_none() && o.pomodoro_capsule.is_none());
+    };
+    let (mut dnd, mut pwd, mut dep) = (mk(), mk(), mk());
+    dnd.set_do_not_disturb(true);
+    pwd.handle(Event::PasswordFocus {
+        focused: true,
+        now: t0,
+    });
+    dep.handle(Event::RequestQuit {
+        reason: "q".into(),
+        now: t0,
+    });
+    assert!(
+        scene_overlays_from_world(&mk(), at, &s)
+            .pomodoro_capsule
+            .is_some()
+    );
+    ok(&dnd, at);
+    ok(&pwd, at);
+    pwd.handle(Event::Tick {
+        now: MonoMs(10_500),
+    });
+    ok(&pwd, MonoMs(10_500));
+    ok(&dep, MonoMs(10_100));
 }
