@@ -1,5 +1,5 @@
 //! 驱动：窗口事件翻成内核事件，内核效果交给平台执行。运行时的“手脚”。
-//! 子模块导航：伴随环境音循环驱动 `ambient_audio`、大模型回包 `brain_io`、控制通道与卡顿恢复 `control_io`、调试面板 `debug`、弹窗与菜单 `dialogs`、效果执行 `effects`、显示器与档案 `layout`、开箱输入窗 `onboard`、提醒队列 `reminders`、设置与大模型热重载 `settings`、微天气后台同步 `weather_sync`。
+//! 子模块导航：伴随环境音循环驱动 `ambient_audio`、大模型回包 `brain_io`、控制通道与卡顿恢复 `control_io`、调试面板 `debug`、弹窗与菜单 `dialogs`、效果执行 `effects`、显示器与档案 `layout`、开箱输入窗 `onboard`、迷你计时浮窗 `pomodoro_window`、提醒队列 `reminders`、设置与大模型热重载 `settings`、微天气后台同步 `weather_sync`。
 
 use std::io;
 
@@ -32,6 +32,7 @@ mod effects;
 mod layout;
 pub(super) use debug::DebugTerrainCache;
 mod onboard;
+pub(in crate::runtime) mod pomodoro_window;
 mod reminders;
 pub(super) use reminders::PendingReminder;
 mod settings;
@@ -77,6 +78,7 @@ impl App {
     pub(super) fn collect_ui(&mut self) -> Vec<Event> {
         self.poll_weather_sync();
         self.sync_ambient_audio();
+        let _ = self.poll_pomodoro_mini_window(self.clock.mono());
         let mut events = Vec::new();
         let Some(surface) = self.surface.as_mut() else {
             return events;
@@ -155,6 +157,7 @@ impl App {
                 }
                 UiEvent::Close => {
                     self.stop_ambient_audio();
+                    self.close_pomodoro_mini_window();
                     events.push(Event::RequestQuit {
                         reason: "窗口被关闭".into(),
                         now: self.clock.mono(),
@@ -162,6 +165,7 @@ impl App {
                 }
                 UiEvent::Shutdown => {
                     self.stop_ambient_audio();
+                    self.close_pomodoro_mini_window();
                     events.push(Event::Quit {
                         reason: "系统关机或注销".into(),
                     });

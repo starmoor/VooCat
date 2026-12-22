@@ -20,6 +20,7 @@ mod onboard_input;
 pub mod pet_profile_dialog;
 mod pipe;
 mod platform;
+pub mod pomodoro_mini_window;
 mod security;
 mod session;
 mod settings_dialog;

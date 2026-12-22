@@ -570,6 +570,21 @@ pub(super) fn laser_overlay_from_world(
     })
 }
 
+/// 汇总整窗可选扩展叠层（含方案 A 番茄钟极简读数胶囊）。
+pub(super) fn scene_overlays_from_world(
+    world: &World,
+    now: MonoMs,
+    settings: &crate::settings::AppSettings,
+) -> scene::SceneOverlays {
+    scene::SceneOverlays {
+        pomodoro_capsule: super::super::driver::pomodoro_window::pomodoro_capsule_from_world(
+            world,
+            now,
+            settings.moonlight_tint,
+        ),
+    }
+}
+
 #[cfg(test)]
 #[path = "render_overlays_ambient_tests.rs"]
 mod ambient_tests;

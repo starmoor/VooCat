@@ -6,8 +6,8 @@ use whisker_render::bubble::{BubbleAction, BubbleKind, SpeechBubble};
 use super::super::*;
 use super::render_overlays::{
     ambient_overlay_from_world, apply_hand_play_expression, extended_activity_overlay_from_world,
-    laser_overlay_from_world, scene_style_from_settings, weather_overlay_from_world,
-    yarn_overlay_from_world,
+    laser_overlay_from_world, scene_overlays_from_world, scene_style_from_settings,
+    weather_overlay_from_world, yarn_overlay_from_world,
 };
 
 /// 画一整窗：猫加上它此刻的话。没有字体就只画猫，窗口大小不变。
@@ -84,7 +84,8 @@ pub(in crate::runtime) fn render_rig_scene(app: &App, rig: &RigPose) -> io::Resu
     let activity = extended_activity_overlay_from_world(&app.world, &effective_rig, now, app.scale);
     let effective_look = app.look;
     let scene_style = scene_style_from_settings(&app.settings);
-    scene::render_rig_with_style(
+    let overlays = scene_overlays_from_world(&app.world, now, &app.settings);
+    scene::render_rig_with_scene_overlays_ext(
         &effective_rig,
         &effective_look,
         speech,
@@ -100,6 +101,7 @@ pub(in crate::runtime) fn render_rig_scene(app: &App, rig: &RigPose) -> io::Resu
         weather,
         activity,
         scene_style,
+        overlays,
     )
 }
 
