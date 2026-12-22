@@ -61,3 +61,60 @@ fn all_thirteen_cues_meet_audio_engineering_standards() {
         }
     }
 }
+
+#[test]
+fn all_four_mood_vocals_meet_acoustic_health_and_wav_contract() {
+    let min_len = (SAMPLE_RATE as usize * 80) / 1000;
+    let max_len = (SAMPLE_RATE as usize * 600) / 1000;
+    let hi_peak = (0.88 * i16::MAX as f32).round() as i32;
+
+    let mut outputs: Vec<(MoodVocalKind, Vec<i16>)> = Vec::with_capacity(MoodVocalKind::ALL.len());
+    for kind in MoodVocalKind::ALL {
+        let pcm = synth_mood_vocal_pcm(kind, 1.0);
+        assert!(
+            (min_len..=max_len).contains(&pcm.len()),
+            "{kind:?} 时长越界"
+        );
+        assert_eq!(
+            pcm,
+            synth_mood_vocal_pcm(kind, 1.0),
+            "{kind:?} 应确定性复现"
+        );
+
+        let peak = pcm.iter().map(|&s| i32::from(s).abs()).max().unwrap_or(0);
+        assert!(peak > 5_000, "{kind:?} 峰值过低：{peak}");
+        assert!(peak <= hi_peak, "{kind:?} 峰值超出安全限幅：{peak}");
+        assert_eq!(pcm[0], 0, "{kind:?} 首样本应归零防爆音");
+        assert_eq!(*pcm.last().unwrap(), 0, "{kind:?} 尾样本应归零防爆音");
+
+        // volume = 0.0 / 负值 / NaN 必须严格全静音，但 WAV 头仍合法。
+        for silent_vol in [0.0f32, -0.5, f32::NAN] {
+            let silent = synth_mood_vocal_pcm(kind, silent_vol);
+            assert_eq!(silent.len(), pcm.len());
+            assert!(silent.iter().all(|&s| s == 0), "{kind:?} 静音档必须全零");
+        }
+
+        // RIFF/WAVE 头与长度严格一致。
+        let wav = synth_mood_vocal_wav(kind, 0.75);
+        assert_eq!(&wav[0..4], b"RIFF");
+        assert_eq!(&wav[8..12], b"WAVE");
+        assert_eq!(&wav[12..16], b"fmt ");
+        assert_eq!(&wav[36..40], b"data");
+        let data_size = u32::from_le_bytes([wav[40], wav[41], wav[42], wav[43]]) as usize;
+        assert_eq!(data_size, pcm.len() * 2);
+        assert_eq!(wav.len(), 44 + data_size);
+
+        outputs.push((kind, pcm));
+    }
+
+    // 4 款情绪声谱互不相同。
+    for i in 0..outputs.len() {
+        for j in (i + 1)..outputs.len() {
+            assert_ne!(
+                outputs[i].1, outputs[j].1,
+                "{:?} 与 {:?} 波形不应相同",
+                outputs[i].0, outputs[j].0
+            );
+        }
+    }
+}
