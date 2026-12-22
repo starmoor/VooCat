@@ -122,6 +122,12 @@ pub(super) fn compose_scene(
     if let Some(arc) = overlays.stretch_arc {
         cat::draw_stretch_arc(&mut cv, arc, (96.0, CAT_TOP + 92.0));
     }
+    if let Some(dew) = overlays.dew_drop {
+        cat::draw_dew_drop(&mut cv, dew, (32.0, CAT_TOP + 82.0));
+    }
+    if let Some(sun) = overlays.morning_sun {
+        cat::draw_morning_sun(&mut cv, sun, (158.0, CAT_TOP + 88.0));
+    }
     if let Some(spark) = overlays.mood_spark {
         cat::draw_mood_spark(&mut cv, spark, (148.0, CAT_TOP + 54.0));
     }
@@ -256,6 +262,8 @@ mod tests {
                 night_lamp: None,
                 rest_cup: None,
                 stretch_arc: None,
+                dew_drop: None,
+                morning_sun: None,
             },
         )
         .unwrap();
