@@ -12,6 +12,8 @@ mod audit_pedometer_timer;
 #[cfg(test)]
 mod batch78_gates;
 #[cfg(test)]
+mod batch79_celebration;
+#[cfg(test)]
 mod breathing;
 #[cfg(test)]
 mod circadian;
