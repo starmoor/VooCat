@@ -294,11 +294,22 @@ fn focus_ring_overlay_from_status(status: PomodoroStatus) -> Option<scene::Focus
     Some(scene::FocusRingOverlay::new(mode, progress))
 }
 
-/// 汇总整窗可选扩展叠层（番茄钟极简读数胶囊与闲置微剧场）。
+/// 汇总整窗可选扩展叠层（番茄钟极简读数胶囊、闲置微剧场、专注站岗盾牌、照顾仪式感特效与默认空闲态庆祝彩屑）。
 pub(in crate::runtime::helpers) fn scene_overlays_from_world(
     world: &World,
     now: MonoMs,
     settings: &crate::settings::AppSettings,
+) -> scene::SceneOverlays {
+    let idle = whisker_core::world::CelebrationCueState::new();
+    scene_overlays_with_celebration_from_world(world, now, settings, &idle)
+}
+
+/// 汇总整窗可选扩展叠层并接通外部持有的 `CelebrationCueState` 轻庆祝快照（严守静默/隐私/离场门控）。
+pub(in crate::runtime::helpers) fn scene_overlays_with_celebration_from_world(
+    world: &World,
+    now: MonoMs,
+    settings: &crate::settings::AppSettings,
+    celebration_state: &whisker_core::world::CelebrationCueState,
 ) -> scene::SceneOverlays {
     let blocked = world.do_not_disturb()
         || world.perception().password_focus
@@ -339,6 +350,9 @@ pub(in crate::runtime::helpers) fn scene_overlays_from_world(
         };
         RitualFxSpec::new(kind, s.phase).with_intensity(s.intensity)
     });
+    let celebration = world.celebration_cue_snapshot(celebration_state).map(|s| {
+        whisker_render::cat::CelebrationFxSpec::new(s.phase, s.seed).with_intensity(s.intensity)
+    });
     scene::SceneOverlays {
         pomodoro_capsule: super::super::super::driver::pomodoro_window::pomodoro_capsule_from_world(
             world,
@@ -348,6 +362,6 @@ pub(in crate::runtime::helpers) fn scene_overlays_from_world(
         idle_theater,
         focus_guard,
         ritual_fx,
-        celebration: None,
+        celebration,
     }
 }
