@@ -10,6 +10,8 @@ mod action_flavor;
 #[cfg(test)]
 mod audit_pedometer_timer;
 #[cfg(test)]
+mod batch78_gates;
+#[cfg(test)]
 mod breathing;
 #[cfg(test)]
 mod circadian;
