@@ -520,6 +520,7 @@ mod tests {
                 idle_theater: None,
                 focus_guard: None,
                 ritual_fx: None,
+                celebration: None,
             },
         )
         .unwrap();

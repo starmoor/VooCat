@@ -257,22 +257,17 @@ fn activity_overlay_wires_sunbath_scratch_pawprints_and_cozy_nest_with_guards() 
 fn look_with_accessory_maps_valid_names_and_falls_back_safely() {
     use whisker_render::{AccessoryKind, AccessorySet};
     let base = Look::orange();
-    assert_eq!(
-        look_with_accessory(&base, "bowtie").accessories,
-        AccessorySet::from_single(AccessoryKind::Bowtie)
-    );
-    assert_eq!(
-        look_with_accessory(&base, "scarf").accessories,
-        AccessorySet::from_single(AccessoryKind::Scarf)
-    );
-    assert_eq!(
-        look_with_accessory(&base, "straw-hat").accessories,
-        AccessorySet::from_single(AccessoryKind::StrawHat)
-    );
-    assert_eq!(
-        look_with_accessory(&base, " STAR_CLIP ").accessories,
-        AccessorySet::from_single(AccessoryKind::StarClip)
-    );
+    for (name, kind) in [
+        ("bowtie", AccessoryKind::Bowtie),
+        ("scarf", AccessoryKind::Scarf),
+        ("straw-hat", AccessoryKind::StrawHat),
+        (" STAR_CLIP ", AccessoryKind::StarClip),
+    ] {
+        assert_eq!(
+            look_with_accessory(&base, name).accessories,
+            AccessorySet::from_single(kind)
+        );
+    }
     assert_eq!(
         look_with_accessory(&base, "straw-hat,scarf,glasses").accessories,
         AccessorySet::EMPTY
@@ -303,31 +298,15 @@ fn water_bowl_overlay_maps_phases_clamps_coords_and_guards_hidden() {
         drinks_today: 2,
         streak_active: true,
     };
-    assert!(
-        water_bowl_overlay_from_snapshot(snap(false, WaterBowlPhase::Hidden, (38.0, 0.0), 0.0))
-            .is_none()
-    );
-    assert!(
-        water_bowl_overlay_from_snapshot(snap(true, WaterBowlPhase::Hidden, (38.0, 0.0), 0.0))
-            .is_none()
-    );
-    assert!(
-        water_bowl_overlay_from_snapshot(snap(false, WaterBowlPhase::Lapping, (38.0, 0.0), 0.4))
-            .is_none()
-    );
-    assert!(
-        water_bowl_overlay_from_snapshot(snap(true, WaterBowlPhase::Lapping, (f32::NAN, 0.0), 0.3))
-            .is_none()
-    );
-    assert!(
-        water_bowl_overlay_from_snapshot(snap(
-            true,
-            WaterBowlPhase::Praising,
-            (38.0, 0.0),
-            f32::INFINITY
-        ))
-        .is_none()
-    );
+    for (a, ph, off, r) in [
+        (false, WaterBowlPhase::Hidden, (38.0, 0.0), 0.0),
+        (true, WaterBowlPhase::Hidden, (38.0, 0.0), 0.0),
+        (false, WaterBowlPhase::Lapping, (38.0, 0.0), 0.4),
+        (true, WaterBowlPhase::Lapping, (f32::NAN, 0.0), 0.3),
+        (true, WaterBowlPhase::Praising, (38.0, 0.0), f32::INFINITY),
+    ] {
+        assert!(water_bowl_overlay_from_snapshot(snap(a, ph, off, r)).is_none());
+    }
 
     let lap =
         water_bowl_overlay_from_snapshot(snap(true, WaterBowlPhase::Lapping, (120.0, -80.0), 1.35))
@@ -377,7 +356,26 @@ fn scene_style_wires_bubble_skin_and_moonlight_tint_without_background_pollution
     let speech = font
         .as_ref()
         .map(|_| SpeechBubble::new("晚安喵", BubbleKind::Passive));
-    // 默认皮肤 + 关闭月光柔化：与原 render_rig_with_extended_overlays 严格 0-diff
+    let rs = |st| {
+        scene::render_rig_with_style(
+            &rig,
+            &look,
+            speech,
+            None,
+            font.as_ref(),
+            1.0,
+            &[],
+            scene::ShadowStyle::Dark,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            st,
+        )
+        .unwrap()
+    };
     let base = scene::render_rig_with_extended_overlays(
         &rig,
         &look,
@@ -395,44 +393,8 @@ fn scene_style_wires_bubble_skin_and_moonlight_tint_without_background_pollution
         None,
     )
     .unwrap();
-    let styled_default = scene::render_rig_with_style(
-        &rig,
-        &look,
-        speech,
-        None,
-        font.as_ref(),
-        1.0,
-        &[],
-        scene::ShadowStyle::Dark,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        def_style,
-    )
-    .unwrap();
-    assert_eq!(base.frame.rgba, styled_default.frame.rgba);
-    // 开启月光柔化 + 星夜微光气泡：仅有效前景像素变化，透明背景像素保持 0
-    let moonlight = scene::render_rig_with_style(
-        &rig,
-        &look,
-        speech,
-        None,
-        font.as_ref(),
-        1.0,
-        &[],
-        scene::ShadowStyle::Dark,
-        None,
-        None,
-        None,
-        None,
-        None,
-        None,
-        star_style,
-    )
-    .unwrap();
+    assert_eq!(base.frame.rgba, rs(def_style).frame.rgba);
+    let moonlight = rs(star_style);
     assert_ne!(base.frame.rgba, moonlight.frame.rgba);
     for (a, b) in base
         .frame
@@ -547,6 +509,7 @@ fn scene_overlays_silent_when_dnd_password_cover_or_departing() {
                 && o.pomodoro_capsule.is_none()
                 && o.focus_guard.is_none()
                 && o.ritual_fx.is_none()
+                && o.celebration.is_none()
         );
     };
     let (mut dnd, mut pwd, mut dep, mut brk) = (mk(), mk(), mk(), mk());
@@ -590,4 +553,48 @@ fn scene_overlays_silent_when_dnd_password_cover_or_departing() {
         w.set_do_not_disturb(true);
         ok(&w, t0);
     }
+    use whisker_render::cat::{CelebrationFxSpec, IdleTheaterKind, IdleTheaterSpec, RitualFxSpec};
+    let (rig, look) = (RigPose::from_pose(&Pose::default()), Look::orange());
+    let draw = |ov| {
+        scene::render_rig_with_scene_overlays_ext(
+            &rig,
+            &look,
+            None,
+            None,
+            None,
+            2.0,
+            &[],
+            scene::ShadowStyle::Dark,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            scene::SceneStyle::default(),
+            ov,
+        )
+        .unwrap()
+    };
+    let base = draw(scene::SceneOverlays::default());
+    let cel = draw(scene::SceneOverlays {
+        celebration: Some(CelebrationFxSpec::new(0.4, 7)),
+        ..Default::default()
+    });
+    let both = draw(scene::SceneOverlays {
+        celebration: Some(CelebrationFxSpec::new(0.4, 7)),
+        ritual_fx: Some(RitualFxSpec::new(R::BathShake, 0.5)),
+        idle_theater: Some(IdleTheaterSpec::new(IdleTheaterKind::TinyBug, 0.3)),
+        focus_guard: Some(scene::FocusGuardSpec::new(0.2)),
+        ..Default::default()
+    });
+    assert_ne!(base.frame.rgba, cel.frame.rgba);
+    assert_ne!(cel.frame.rgba, both.frame.rgba);
+    assert!(!cel.frame.diagnostics().is_clipped && !both.frame.diagnostics().is_clipped);
+    assert!(
+        both.frame
+            .rgba
+            .chunks_exact(4)
+            .all(|px| px[0] <= px[3] && px[1] <= px[3] && px[2] <= px[3])
+    );
 }

@@ -116,4 +116,6 @@ pub struct SceneOverlays {
     pub focus_guard: Option<FocusGuardSpec>,
     /// 照顾仪式感与无弹窗馋嘴轻信号微特效（抖水甩毛水珠 / 擦身柔云 / 馋嘴微星，位于猫身安全区、气泡之下）。
     pub ritual_fx: Option<cat::RitualFxSpec>,
+    /// 纪念日/里程碑轻庆祝彩屑特效（四色小彩屑与微星，位于猫身安全区、气泡之下）。
+    pub celebration: Option<cat::CelebrationFxSpec>,
 }
