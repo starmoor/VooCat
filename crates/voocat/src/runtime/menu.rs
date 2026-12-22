@@ -31,6 +31,9 @@ pub(in crate::runtime) enum ContextAction {
     PomodoroSkip,
     PomodoroStop,
     TogglePomodoroMini,
+    StartMiddayNap,
+    StartGoodnight,
+    CancelWindDown,
     DailyReview,
     WeeklyRecap,
     ToggleLaser,
@@ -89,22 +92,23 @@ pub(super) fn check_label(checked: bool, label: &str) -> String {
     }
 }
 
-/// 按重要性与使用意图分层组装右键主菜单（默认迷你浮窗未开启；兼容既有单测）。
+/// 按重要性与使用意图分层组装右键主菜单（默认迷你浮窗与收尾仪式未开启；兼容既有单测）。
 #[cfg(test)]
 pub(super) fn build_context_menu(
     settings: &AppSettings,
     pomodoro: &PomodoroStatus,
     state: CompanionMenuState,
 ) -> Vec<(String, Option<ContextAction>)> {
-    build_context_menu_with(settings, pomodoro, state, false)
+    build_context_menu_with(settings, pomodoro, state, false, false)
 }
 
-/// 按重要性与使用意图分层组装右键主菜单（含「迷你计时浮窗」勾选状态）。
+/// 按重要性与使用意图分层组装右键主菜单（含「迷你计时浮窗」勾选与收尾仪式入口）。
 pub(super) fn build_context_menu_with(
     settings: &AppSettings,
     pomodoro: &PomodoroStatus,
     state: CompanionMenuState,
     pomodoro_mini_open: bool,
+    wind_down_active: bool,
 ) -> Vec<(String, Option<ContextAction>)> {
     let mut items = vec![
         // 第一层：核心对话
@@ -126,11 +130,28 @@ pub(super) fn build_context_menu_with(
     ];
     // 第三层：专注与效率陪伴
     companion::append_pomodoro_items(&mut items, settings, pomodoro);
+    items.push((
+        check_label(pomodoro_mini_open, "迷你计时浮窗"),
+        Some(ContextAction::TogglePomodoroMini),
+    ));
+    if wind_down_active {
+        items.push((
+            "结束收尾仪式".to_string(),
+            Some(ContextAction::CancelWindDown),
+        ));
+    } else {
+        items.extend([
+            (
+                "午间小憩（3 分钟）".to_string(),
+                Some(ContextAction::StartMiddayNap),
+            ),
+            (
+                "晚安仪式（3 分钟）".to_string(),
+                Some(ContextAction::StartGoodnight),
+            ),
+        ]);
+    }
     items.extend([
-        (
-            check_label(pomodoro_mini_open, "迷你计时浮窗"),
-            Some(ContextAction::TogglePomodoroMini),
-        ),
         ("今日便签…".to_string(), Some(ContextAction::StickyNotes)),
         ("今日回顾".to_string(), Some(ContextAction::DailyReview)),
         (
@@ -188,6 +209,7 @@ impl App {
             &pomodoro,
             state,
             self.is_pomodoro_mini_open(),
+            self.is_wind_down_active(menu_now),
         );
         let labels: Vec<&str> = entries.iter().map(|(text, _)| text.as_str()).collect();
         let opened = std::time::Instant::now();
@@ -244,6 +266,15 @@ impl App {
             | ContextAction::StickyNotes
             | ContextAction::PetProfile => unreachable!(),
             ContextAction::TogglePomodoroMini => self.toggle_pomodoro_mini_window(now),
+            ContextAction::StartMiddayNap => {
+                self.start_wind_down(whisker_core::world::WindDownKind::MiddayNap, None, now)?;
+            }
+            ContextAction::StartGoodnight => {
+                self.start_wind_down(whisker_core::world::WindDownKind::Goodnight, None, now)?;
+            }
+            ContextAction::CancelWindDown => {
+                self.cancel_wind_down(now)?;
+            }
             ContextAction::ToggleDnd => {
                 let _ = self.refresh_windows_for_menu(now);
                 self.mutate_setting(|s| s.do_not_disturb = !s.do_not_disturb);

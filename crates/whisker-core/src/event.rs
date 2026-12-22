@@ -204,6 +204,65 @@ pub enum Event {
     PreviewMilestoneEgg {
         tier: MilestoneEggTier,
     },
+    /// 开启「午间小憩 / 晚安仪式」定时收尾陪伴模式（ID-81）。
+    StartWindDown {
+        kind: WindDownKind,
+        duration_ms: Option<u64>,
+    },
+    /// 取消或提前结束当前收尾仪式（ID-81）。
+    CancelWindDown,
+}
+
+/// 定时收尾陪伴模式种类（ID-81）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum WindDownKind {
+    /// 午间小憩（轻柔放松、短时闭眼养神）。
+    MiddayNap,
+    /// 晚安仪式（温柔收尾、慢步回猫窝蜷睡）。
+    Goodnight,
+}
+
+impl WindDownKind {
+    /// 稳定协议字符串标签（`midday_nap|goodnight`）。
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::MiddayNap => "midday_nap",
+            Self::Goodnight => "goodnight",
+        }
+    }
+
+    /// 中文菜单与日志展示名。
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::MiddayNap => "午间小憩",
+            Self::Goodnight => "晚安仪式",
+        }
+    }
+
+    /// 从 CLI 或控制协议字符串解析收尾仪式种类。
+    pub fn parse(raw: &str) -> Option<Self> {
+        match raw.trim().to_ascii_lowercase().as_str() {
+            "midday" | "nap" | "midday_nap" => Some(Self::MiddayNap),
+            "goodnight" | "night" | "sleep" => Some(Self::Goodnight),
+            _ => None,
+        }
+    }
+
+    /// 温柔开场引导台词（<= 48 字）。
+    pub const fn start_line(self) -> &'static str {
+        match self {
+            Self::MiddayNap => "午间小憩开始啦，本喵先去猫窝边打个盹，慢慢收尾吧~",
+            Self::Goodnight => "晚安倒数开始啦，把没做完的先放一放，本喵陪你收尾~",
+        }
+    }
+
+    /// 倒数结束、安静蜷睡时的温柔收尾台词（<= 48 字）。
+    pub const fn finish_line(self) -> &'static str {
+        match self {
+            Self::MiddayNap => "小憩时间到，闭上眼歇一会儿，本喵就在窝里呼呼啦~",
+            Self::Goodnight => "收尾完成，晚安啦，本喵蜷好被角陪你安心睡~",
+        }
+    }
 }
 
 /// 「钻纸箱躲猫猫」互动控制命令。

@@ -331,6 +331,11 @@ impl World {
             Event::TogglePlant { enable } => self.handle_toggle_plant(enable),
             Event::WaterPlant => self.handle_water_plant(),
             Event::PreviewMilestoneEgg { tier } => self.handle_preview_milestone_egg(tier),
+            Event::StartWindDown { kind, duration_ms } => {
+                let now = self.last_mono.unwrap_or(self.last_tick);
+                self.start_wind_down(kind, duration_ms, now)
+            }
+            Event::CancelWindDown => self.cancel_wind_down(),
         }
     }
 }
