@@ -26,6 +26,8 @@ mod batch84_visual_gates;
 #[cfg(test)]
 mod batch85_rest_cue;
 #[cfg(test)]
+mod batch86_all_cues;
+#[cfg(test)]
 mod breathing;
 #[cfg(test)]
 mod circadian;
