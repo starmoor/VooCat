@@ -61,8 +61,8 @@ pub(super) unsafe fn paint_dialog(hwnd: HWND) {
             rc.bottom.saturating_sub(rc.top).max(0) as u32,
         );
         if let Some(mut frame) = render_panel_bg(pw, ph, dpi_scale(dpi), t, &surface) {
-            unsafe {
-                paint_frame_and_sidebar(
+            if active_page == super::super::controls::PAGE_FOCUS_REM {
+                overlay_focus_rem_skeleton(
                     hdc,
                     hwnd,
                     &mut frame,
@@ -73,11 +73,186 @@ pub(super) unsafe fn paint_dialog(hwnd: HWND) {
                     acrylic,
                     fonts,
                 );
+            } else {
+                unsafe {
+                    paint_frame_and_sidebar(
+                        hdc,
+                        hwnd,
+                        &mut frame,
+                        dpi,
+                        t,
+                        active_page,
+                        hovered_page,
+                        acrylic,
+                        fonts,
+                    );
+                }
             }
         }
     }
     unsafe {
         let _ = EndPaint(hwnd, &ps);
+    }
+}
+
+/// 在第 6 页「专注与提醒」空骨架卡片中渲染胶囊预设组、星期多选胶囊与卡片行列表样例，并在不透明右侧区域绘制 ClearType 文字。
+#[allow(clippy::too_many_arguments)]
+fn overlay_focus_rem_skeleton(
+    hdc: windows::Win32::Graphics::Gdi::HDC,
+    hwnd: HWND,
+    frame: &mut whisker_render::frame::Frame,
+    dpi: i32,
+    t: &whisker_render::ui::Theme,
+    active_page: usize,
+    hovered_page: Option<usize>,
+    acrylic: bool,
+    fonts: FontHandles,
+) {
+    use crate::ui::{
+        card_list::{CardHit, CardItem, CardListSpec, CardListState, render_card_list},
+        pill_group::{PillGroupSpec, PillMode, hit_test as pill_hit_test, render_pill_group},
+        widgets::composite_premul_over,
+    };
+    use whisker_render::{
+        canvas::Canvas,
+        ui::{UiRect, colorref},
+    };
+    use windows::Win32::Foundation::COLORREF;
+    use windows::Win32::Graphics::Gdi::{
+        DT_CENTER, DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_SINGLELINE, DT_VCENTER, DrawTextW,
+        HGDIOBJ, SelectObject, SetBkMode, SetTextColor, TRANSPARENT,
+    };
+
+    let scale = dpi_scale(dpi);
+    let Some(mut cv) = Canvas::new_pixels(frame.width, frame.height, scale) else {
+        return;
+    };
+    let pill_spec = PillGroupSpec {
+        rect: UiRect::new(212.0, 120.0, 320.0, 28.0),
+        gap: 8.0,
+        radius: 14.0,
+    };
+    let mut mode = PillMode::Single(0);
+    let _ = mode.toggle(0);
+    let _ = pill_hit_test(&pill_spec, 4, 220.0, 130.0);
+    let preset_rects = render_pill_group(
+        &mut cv,
+        &pill_spec,
+        &["25/5", "50/10", "15/3", "自定义"],
+        &mode,
+        None,
+        t,
+    );
+
+    let week_spec = PillGroupSpec {
+        rect: UiRect::new(436.0, 220.0, 308.0, 26.0),
+        gap: 6.0,
+        radius: 13.0,
+    };
+    let mut week_mode = PillMode::Multi(vec![true, true, true, true, true, false, false]);
+    let _ = week_mode.toggle(0);
+    let _ = week_mode.toggle(0);
+    let week_rects = render_pill_group(
+        &mut cv,
+        &week_spec,
+        &["一", "二", "三", "四", "五", "六", "日"],
+        &week_mode,
+        None,
+        t,
+    );
+
+    let list_spec = CardListSpec {
+        rect: UiRect::new(212.0, 256.0, 532.0, 56.0),
+        row_h: 52.0,
+        gap: 8.0,
+        radius: 10.0,
+    };
+    let items = [CardItem {
+        title: "示例 · 起身喝杯温水".to_string(),
+        subtitle: "每 45 分钟 · 09:00-18:00".to_string(),
+        toggle_on: Some(true),
+        action_label: Some("编辑".to_string()),
+    }];
+    let mut list_state = CardListState {
+        selected: None,
+        hovered: Some(CardHit::Body(0)),
+        scroll_y: 0.0,
+    };
+    list_state.clamp_scroll(&list_spec, items.len());
+    let _ = list_state.hit_test(&list_spec, &items, 230.0, 270.0);
+    let row_texts = render_card_list(&mut cv, &list_spec, &items, &list_state, t);
+
+    let overlay = cv.into_frame();
+    composite_premul_over(frame, &overlay);
+
+    unsafe {
+        paint_frame_and_sidebar(
+            hdc,
+            hwnd,
+            frame,
+            dpi,
+            t,
+            active_page,
+            hovered_page,
+            acrylic,
+            fonts,
+        );
+        let _ = SetBkMode(hdc, TRANSPARENT);
+    }
+    let to_rect = |r: UiRect| RECT {
+        left: scale_dpi(r.x.round() as i32, dpi),
+        top: scale_dpi(r.y.round() as i32, dpi),
+        right: scale_dpi(r.right().round() as i32, dpi),
+        bottom: scale_dpi(r.bottom().round() as i32, dpi),
+    };
+    let draw_text = |r: UiRect, font, fg, text: &str, flags| {
+        let mut rc = to_rect(r);
+        let mut wide: Vec<u16> = text.encode_utf16().collect();
+        unsafe {
+            let old = SelectObject(hdc, HGDIOBJ(font));
+            SetTextColor(hdc, COLORREF(colorref(fg)));
+            let _ = DrawTextW(hdc, &mut wide, &mut rc, flags);
+            if !old.is_invalid() {
+                SelectObject(hdc, old);
+            }
+        }
+    };
+    let center_flags = DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX;
+    let left_flags = DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS;
+    for p in preset_rects.into_iter().chain(week_rects) {
+        let _ = p.index;
+        let fg = if p.selected {
+            t.text_on_accent
+        } else {
+            t.text_primary
+        };
+        let font = if p.selected {
+            fonts.semibold.0
+        } else {
+            fonts.body.0
+        };
+        draw_text(p.rect, font, fg, p.label, center_flags);
+    }
+    for row in row_texts {
+        if let Some(item) = items.get(row.index) {
+            draw_text(
+                row.title_rect,
+                fonts.body.0,
+                t.text_primary,
+                &item.title,
+                left_flags,
+            );
+            draw_text(
+                row.subtitle_rect,
+                fonts.caption.0,
+                t.text_secondary,
+                &item.subtitle,
+                left_flags,
+            );
+            if let (Some(ar), Some(act)) = (row.action_rect, item.action_label.as_deref()) {
+                draw_text(ar, fonts.caption.0, t.text_primary, act, center_flags);
+            }
+        }
     }
 }
 
