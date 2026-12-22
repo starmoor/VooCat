@@ -120,4 +120,8 @@ pub struct SceneOverlays {
     pub celebration: Option<cat::CelebrationFxSpec>,
     /// 四情绪拟猫声谱伴随微光（问候/依恋/轻哼/俏皮，位于猫耳旁安全区、气泡之下）。
     pub mood_spark: Option<cat::MoodSparkSpec>,
+    /// 午间小憩与晚安仪式柔光（斜阳柔弧 / 弯月微星，位于猫画布左上安全区、气泡之下）。
+    pub wind_down_glow: Option<cat::WindDownGlowSpec>,
+    /// 睡前晚安小台灯暖光（呼吸感暖橙光晕与奶黄灯罩，位于猫画布右侧桌面安全区、气泡之下）。
+    pub night_lamp: Option<cat::NightLampSpec>,
 }

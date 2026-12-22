@@ -522,6 +522,8 @@ mod tests {
                 ritual_fx: None,
                 celebration: None,
                 mood_spark: None,
+                wind_down_glow: None,
+                night_lamp: None,
             },
         )
         .unwrap();
