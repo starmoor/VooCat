@@ -96,8 +96,6 @@ fn all_pages_controls_and_frames_avoid_overlaps_and_clipping() {
 fn all_action_buttons_meet_minimum_height() {
     let button_ids = [
         ID_REM_PRUNE,
-        ID_REM_TOGGLE,
-        ID_REM_DEL,
         ID_REM_ADD,
         ID_INST_NEW,
         ID_INST_STOP,
@@ -121,5 +119,57 @@ fn all_action_buttons_meet_minimum_height() {
             .find(|(cid, _, _, _)| *cid == id)
             .unwrap();
         assert!(r.h >= 24, "按钮 {id} 高度 {} < 24px，存在裁字风险", r.h);
+    }
+}
+
+#[test]
+fn page5_custom_drawn_regions_stay_in_cards_without_overlap() {
+    use super::super::super::focus_rem::{POMO_PILL_SPEC, REM_CARD_LIST_SPEC, WEEKDAY_PILL_SPEC};
+
+    let cards = page_cards(PAGE_FOCUS_REM);
+    let to_box = |r: whisker_render::ui::UiRect| {
+        br(
+            r.x.round() as i32,
+            r.y.round() as i32,
+            r.w.round() as i32,
+            r.h.round() as i32,
+        )
+    };
+    let custom_specs = [
+        ("pomo_pills", to_box(POMO_PILL_SPEC.rect), None),
+        ("rem_card_list", to_box(REM_CARD_LIST_SPEC.rect), None),
+        (
+            "weekday_pills",
+            to_box(WEEKDAY_PILL_SPEC.rect),
+            Some(1usize),
+        ),
+    ];
+    for (name, r, only_mode) in custom_specs {
+        assert_eq!(
+            SurfaceRole::for_rect(r.x as f32, r.y as f32, r.w as f32, r.h as f32, cards),
+            SurfaceRole::Card,
+            "自绘区域 {name} 必须严格落在 Page 5 卡片内"
+        );
+        for rem_mode in 0..=2 {
+            if let Some(m) = only_mode
+                && rem_mode != m
+            {
+                continue;
+            }
+            for &(id, base_r, _, scope) in LAYOUT_TABLE {
+                if !control_visible(id, scope, PAGE_FOCUS_REM, rem_mode) {
+                    continue;
+                }
+                let ctrl_r = if id == ID_REM_AT {
+                    rem_at_frame(rem_mode).edit_inner()
+                } else {
+                    base_r
+                };
+                assert!(
+                    !rects_overlap(r, ctrl_r),
+                    "mode={rem_mode}: 自绘区域 {name} 与控件 {id} 重叠"
+                );
+            }
+        }
     }
 }

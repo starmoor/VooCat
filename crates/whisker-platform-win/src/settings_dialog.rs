@@ -1,5 +1,5 @@
 //! 原生 Win32 设置面板：macOS 15 Sequoia 侧边栏导航 + 单列分组卡片风格，不嵌 WebView、不开端口，支持 Per-Monitor DPI。
-//! 子模块导航：控件布局与重排 `controls`、事件处理与重绘 `handlers`、控件 ID 与消息常量 `ids`、实例管理交互 `instances`、多模式定时提醒 `reminders`、保存与归一化 `save`、左侧导航边栏 `sidebar`、窗口生命周期与外观刷新 `window`。
+//! 子模块导航：控件布局与重排 `controls`、专注与提醒纯逻辑 `focus_rem`、事件处理与重绘 `handlers`、控件 ID 与消息常量 `ids`、实例管理交互 `instances`、多模式定时提醒 `reminders`、保存与归一化 `save`、左侧导航边栏 `sidebar`、窗口生命周期与外观刷新 `window`。
 
 use std::{
     cell::RefCell,
@@ -25,6 +25,7 @@ use crate::{
 };
 
 mod controls;
+mod focus_rem;
 mod handlers;
 mod ids;
 mod instances;
@@ -70,7 +71,14 @@ struct DialogState {
     pending_data_dir: Option<String>,
     data_dir_overridden: bool,
     data_dir_writable: bool,
+    pomo_preset: usize,
+    hovered_pomo_pill: Option<usize>,
+    hovered_weekday_pill: Option<usize>,
+    bedtime_hint_is_error: bool,
     rem_mode: usize,
+    rem_weekdays: Vec<bool>,
+    rem_card_state: crate::ui::card_list::CardListState,
+    editing_rem_idx: Option<usize>,
     rem_hint_is_error: bool,
     reminders: Vec<ReminderSlot>,
     remove_reminder_ids: Vec<String>,
@@ -154,7 +162,17 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
                 pending_data_dir: None,
                 data_dir_overridden: view.data_dir_overridden,
                 data_dir_writable: view.data_dir_writable,
+                pomo_preset: focus_rem::match_pomo_preset(
+                    view.pomodoro_focus_mins,
+                    view.pomodoro_break_mins,
+                ),
+                hovered_pomo_pill: None,
+                hovered_weekday_pill: None,
+                bedtime_hint_is_error: false,
                 rem_mode: 0,
+                rem_weekdays: vec![true; 7],
+                rem_card_state: crate::ui::card_list::CardListState::default(),
+                editing_rem_idx: None,
                 rem_hint_is_error: false,
                 reminders: view
                     .reminders

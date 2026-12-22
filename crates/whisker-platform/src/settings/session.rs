@@ -39,6 +39,10 @@ pub struct SettingsExtras {
     pub renamed_instances: Vec<(String, String)>,
     /// 面板打开期间是否触发过 Mod 启停、重载、卸载或导入（关闭后需重载运行态 Mod）。
     pub mods_reload_requested: bool,
+    /// 打开面板前由运行时注入的当前熬夜就寝时间（`HH:MM`，`None` 表示关闭）。
+    pub bedtime_hhmm: Option<String>,
+    /// 用户点保存后交回运行时的就寝时间变更（外层 `None` 表示未提交保存）。
+    pub new_bedtime_hhmm: Option<Option<String>>,
 }
 
 struct SessionState {
@@ -57,6 +61,8 @@ static SESSION_EXTRAS: Mutex<SessionState> = Mutex::new(SessionState {
         instance_names: Vec::new(),
         renamed_instances: Vec::new(),
         mods_reload_requested: false,
+        bedtime_hhmm: None,
+        new_bedtime_hhmm: None,
     },
 });
 
@@ -78,6 +84,8 @@ pub fn begin_session(cat_name: String) {
             instance_names: Vec::new(),
             renamed_instances: Vec::new(),
             mods_reload_requested: false,
+            bedtime_hhmm: None,
+            new_bedtime_hhmm: None,
         };
     }
     set_model_fetcher(None);
@@ -238,6 +246,28 @@ pub fn current_cat_name() -> String {
 pub fn set_new_cat_name(name: Option<String>) {
     if let Ok(mut guard) = SESSION_EXTRAS.lock() {
         guard.extras.new_cat_name = name;
+    }
+}
+
+/// 打开设置面板前由运行时注入当前熬夜就寝时间（`HH:MM` 或 `None`）。
+pub fn set_bedtime_hhmm(val: Option<String>) {
+    if let Ok(mut guard) = SESSION_EXTRAS.lock() {
+        guard.extras.bedtime_hhmm = val;
+    }
+}
+
+/// 供平台设置面板读取当前熬夜就寝时间以初始化输入框。
+pub fn current_bedtime_hhmm() -> Option<String> {
+    SESSION_EXTRAS
+        .lock()
+        .ok()
+        .and_then(|g| g.extras.bedtime_hhmm.clone())
+}
+
+/// 供平台设置面板在点“保存”时交回用户编辑后的熬夜就寝时间。
+pub fn set_new_bedtime_hhmm(val: Option<String>) {
+    if let Ok(mut guard) = SESSION_EXTRAS.lock() {
+        guard.extras.new_bedtime_hhmm = Some(val);
     }
 }
 

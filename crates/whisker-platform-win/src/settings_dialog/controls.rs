@@ -79,10 +79,9 @@ pub(super) const fn br(x: i32, y: i32, w: i32, h: i32) -> BoxRect {
 }
 
 /// 右侧卡片统一水平范围 `x = 196..760`（宽 `564px`，左右各留 `20px` 呼吸边距）。
-const CARDS_COMPANION: [CardSpec; 3] = [
-    CardSpec::new(196.0, 46.0, 564.0, 152.0),
-    CardSpec::new(196.0, 210.0, 564.0, 184.0),
-    CardSpec::new(196.0, 406.0, 564.0, 168.0),
+const CARDS_COMPANION: [CardSpec; 2] = [
+    CardSpec::new(196.0, 46.0, 564.0, 124.0),
+    CardSpec::new(196.0, 186.0, 564.0, 168.0),
 ];
 const CARDS_APPEARANCE: [CardSpec; 3] = [
     CardSpec::new(196.0, 46.0, 564.0, 124.0),
@@ -103,8 +102,8 @@ const CARDS_ADVANCED: [CardSpec; 2] = [
     CardSpec::new(196.0, 158.0, 564.0, 46.0),
 ];
 const CARDS_FOCUS_REM: [CardSpec; 2] = [
-    CardSpec::new(196.0, 46.0, 564.0, 122.0),
-    CardSpec::new(196.0, 184.0, 564.0, 146.0),
+    CardSpec::new(196.0, 46.0, 564.0, 148.0),
+    CardSpec::new(196.0, 208.0, 564.0, 366.0),
 ];
 
 /// 按分页索引返回该页右侧全部单列分组卡片。
@@ -119,10 +118,9 @@ pub(super) const fn page_cards(page: usize) -> &'static [CardSpec] {
     }
 }
 
-const DIVS_COMPANION: [DividerSpec; 4] = [
+const DIVS_COMPANION: [DividerSpec; 3] = [
     div(212.0, 744.0, 84.0),
     div(212.0, 744.0, 122.0),
-    div(212.0, 744.0, 160.0),
     div(176.0, 780.0, 588.0),
 ];
 const DIVS_APPEARANCE: [DividerSpec; 8] = [
@@ -149,7 +147,12 @@ const DIVS_LLM_MODS: [DividerSpec; 5] = [
     div(176.0, 780.0, 588.0),
 ];
 const DIVS_ADVANCED: [DividerSpec; 1] = [div(176.0, 780.0, 588.0)];
-const DIVS_FOCUS_REM: [DividerSpec; 1] = [div(176.0, 780.0, 588.0)];
+const DIVS_FOCUS_REM: [DividerSpec; 4] = [
+    div(212.0, 744.0, 108.0),
+    div(212.0, 744.0, 146.0),
+    div(212.0, 744.0, 422.0),
+    div(176.0, 780.0, 588.0),
+];
 
 /// 按分页索引返回该页卡片内行分隔线与固定底栏顶部分隔线。
 pub(super) const fn page_dividers(page: usize) -> &'static [DividerSpec] {
@@ -163,22 +166,21 @@ pub(super) const fn page_dividers(page: usize) -> &'static [DividerSpec] {
     }
 }
 
-// Page 0: 陪伴与行为
-pub(super) const R_POMO_FOCUS: BoxRect = br(520, 166, 48, 26);
-pub(super) const R_POMO_BREAK: BoxRect = br(648, 166, 48, 26);
+// Page 0: 陪伴与行为（多猫实例上移至 Card 1）
+pub(super) const R_INST_LIST: BoxRect = br(212, 226, 428, 58);
+pub(super) const R_CAT_NAME: BoxRect = br(260, 296, 380, 26);
+
+// Page 5: 专注与提醒
+pub(super) const R_POMO_FOCUS: BoxRect = br(520, 114, 48, 26);
+pub(super) const R_POMO_BREAK: BoxRect = br(648, 114, 48, 26);
+pub(super) const R_BEDTIME: BoxRect = br(648, 152, 96, 26);
 pub(super) const R_REM_PRUNE: BoxRect = br(648, 218, 96, 26);
-pub(super) const R_REM_LIST: BoxRect = br(212, 250, 428, 58);
-pub(super) const R_REM_TOGGLE: BoxRect = br(648, 250, 96, 26);
-pub(super) const R_REM_DEL: BoxRect = br(648, 282, 96, 26);
-pub(super) const R_REM_HINT: BoxRect = br(436, 320, 308, 18);
-pub(super) const R_REM_TEXT: BoxRect = br(212, 352, 216, 26);
-pub(super) const R_REM_EVERY: BoxRect = br(454, 352, 46, 26);
-pub(super) const R_REM_WINDOW: BoxRect = br(524, 352, 116, 26);
-pub(super) const R_REM_AT: BoxRect = br(434, 352, 206, 26);
-pub(super) const R_REM_AT_DAILY: BoxRect = br(434, 352, 76, 26);
-pub(super) const R_REM_DAYS: BoxRect = br(516, 352, 124, 26);
-pub(super) const R_INST_LIST: BoxRect = br(212, 446, 428, 58);
-pub(super) const R_CAT_NAME: BoxRect = br(260, 516, 380, 26);
+pub(super) const R_REM_HINT: BoxRect = br(436, 432, 308, 18);
+pub(super) const R_REM_TEXT: BoxRect = br(212, 464, 428, 26);
+pub(super) const R_REM_EVERY: BoxRect = br(234, 504, 52, 26);
+pub(super) const R_REM_WINDOW: BoxRect = br(316, 504, 150, 26);
+pub(super) const R_REM_AT: BoxRect = br(212, 504, 254, 26);
+pub(super) const R_REM_AT_DAILY: BoxRect = br(212, 504, 76, 26);
 
 // Page 1: 外观与天气
 pub(super) const R_WEATHER_CITY: BoxRect = br(528, 458, 216, 26);
@@ -197,17 +199,16 @@ pub(super) const R_MOD_LIST: BoxRect = br(212, 304, 532, 90);
 // Page 4: 高级与数据
 pub(super) const R_DATA_DIR: BoxRect = br(292, 56, 304, 26);
 
-pub(super) const INPUT_FRAMES: [(i32, BoxRect, usize); 18] = [
-    (ID_POMO_FOCUS, R_POMO_FOCUS, PAGE_COMPANION),
-    (ID_POMO_BREAK, R_POMO_BREAK, PAGE_COMPANION),
-    (ID_REM_LIST, R_REM_LIST, PAGE_COMPANION),
-    (ID_REM_TEXT, R_REM_TEXT, PAGE_COMPANION),
-    (ID_REM_EVERY, R_REM_EVERY, PAGE_COMPANION),
-    (ID_REM_WINDOW, R_REM_WINDOW, PAGE_COMPANION),
-    (ID_REM_AT, R_REM_AT, PAGE_COMPANION),
-    (ID_REM_DAYS, R_REM_DAYS, PAGE_COMPANION),
+pub(super) const INPUT_FRAMES: [(i32, BoxRect, usize); 17] = [
     (ID_INST_LIST, R_INST_LIST, PAGE_COMPANION),
     (ID_CAT_NAME, R_CAT_NAME, PAGE_COMPANION),
+    (ID_POMO_FOCUS, R_POMO_FOCUS, PAGE_FOCUS_REM),
+    (ID_POMO_BREAK, R_POMO_BREAK, PAGE_FOCUS_REM),
+    (ID_BEDTIME, R_BEDTIME, PAGE_FOCUS_REM),
+    (ID_REM_TEXT, R_REM_TEXT, PAGE_FOCUS_REM),
+    (ID_REM_EVERY, R_REM_EVERY, PAGE_FOCUS_REM),
+    (ID_REM_WINDOW, R_REM_WINDOW, PAGE_FOCUS_REM),
+    (ID_REM_AT, R_REM_AT, PAGE_FOCUS_REM),
     (ID_WEATHER_CITY, R_WEATHER_CITY, PAGE_APPEARANCE),
     (ID_VOLUME, R_VOLUME, PAGE_AUDIO),
     (ID_AMBIENT_VOL, R_AMBIENT_VOL, PAGE_AUDIO),
@@ -218,7 +219,7 @@ pub(super) const INPUT_FRAMES: [(i32, BoxRect, usize); 18] = [
     (ID_DATA_DIR, R_DATA_DIR, PAGE_ADVANCED),
 ];
 
-/// 根据当前提醒模式返回 `ID_REM_AT` 的逻辑外框（每天模式让位给 `ID_REM_DAYS`）。
+/// 根据当前提醒模式返回 `ID_REM_AT` 的逻辑外框（每天模式让位给星期胶囊组）。
 pub(super) const fn rem_at_frame(rem_mode: usize) -> BoxRect {
     if rem_mode == 1 {
         R_REM_AT_DAILY
@@ -247,7 +248,6 @@ pub(super) fn visible_input_frame(
     }
     match id {
         ID_REM_AT => rem_mode != 0,
-        ID_REM_DAYS => rem_mode == 1,
         ID_REM_EVERY | ID_REM_WINDOW => rem_mode == 0,
         _ => true,
     }

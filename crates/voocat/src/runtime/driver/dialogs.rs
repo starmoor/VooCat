@@ -62,6 +62,7 @@ impl App {
             &self.id,
         );
         whisker_platform::settings::begin_session(self.persona.name.clone());
+        whisker_platform::settings::set_bedtime_hhmm(self.settings.bedtime_hhmm.clone());
         whisker_platform::settings::set_instance_names(crate::settings::collect_instance_names(
             &self.dirs,
             &view.instances,
@@ -173,6 +174,11 @@ impl App {
         let prev_weather_manual = self.settings.weather_manual;
         let prev_weather_city = self.settings.weather_city.clone();
         self.settings = outcome.settings;
+        if let Some(next_bedtime) = extras.new_bedtime_hhmm
+            && next_bedtime != self.settings.bedtime_hhmm
+        {
+            self.mutate_setting(|s| s.bedtime_hhmm = next_bedtime);
+        }
         self.apply_world_settings();
         self.look.accessories = self.settings.accessory_set();
         self.on_weather_settings_changed(

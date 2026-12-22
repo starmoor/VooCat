@@ -3,22 +3,26 @@
 
 use whisker_render::ui::colorref;
 use windows::Win32::Foundation::COLORREF;
-use windows::Win32::Graphics::Gdi::{HDC, OPAQUE, SetBkColor, SetBkMode, SetTextColor};
+use windows::Win32::Graphics::Gdi::{
+    HDC, InvalidateRect, OPAQUE, SetBkColor, SetBkMode, SetTextColor,
+};
 use windows::Win32::UI::Controls::DRAWITEMSTRUCT;
+use windows::Win32::UI::WindowsAndMessaging::SetWindowTextW;
+use windows::core::PCWSTR;
 
 use crate::ui::{
     DM_GETDEFID, SurfaceRole, WM_MOUSELEAVE_MSG, ctlcolor_btn, ctlcolor_edit, ctlcolor_listbox,
-    ctlcolor_static, def_id_result, theme, widgets,
+    ctlcolor_static, def_id_result, invalidate_logical, theme, widgets,
 };
 
 use super::controls::INPUT_FRAMES;
+use super::focus_rem::{POMO_PILL_SPEC, match_pomo_preset};
 use super::instances::{
     handle_delete_instance, handle_rename_instance, handle_stop_instance,
     sync_selected_instance_name,
 };
 use super::reminders::{
-    clear_rem_hint, handle_add_reminder, handle_prune_done_reminders, handle_remove_reminder,
-    handle_toggle_reminder, sync_mode_ui,
+    clear_rem_hint, handle_add_reminder, handle_prune_done_reminders, sync_mode_ui,
 };
 use super::*;
 
@@ -33,8 +37,8 @@ pub(super) use models::{
 };
 pub(super) use mods::{clear_results as clear_mod_results, populate_mods_card};
 use paint_and_dpi::{
-    handle_dpi_changed, handle_left_click, handle_sidebar_hover, handle_sidebar_leave,
-    paint_dialog, update_focus_ring,
+    handle_dpi_changed, handle_left_click, handle_mouse_wheel, handle_sidebar_hover,
+    handle_sidebar_leave, paint_dialog, update_focus_ring,
 };
 pub(super) use token_usage::populate_token_usage_card;
 
@@ -96,6 +100,13 @@ pub(super) unsafe fn dialog_proc_inner(
                         t.text_secondary
                     };
                     (fg, t.card_bg, s.brushes.card_bg)
+                } else if id == ID_BEDTIME_HINT {
+                    let fg = if s.bedtime_hint_is_error {
+                        t.destructive
+                    } else {
+                        t.text_secondary
+                    };
+                    (fg, t.card_bg, s.brushes.card_bg)
                 } else if id == ID_UNIT_EVERY
                     || id == ID_UNIT_MIN
                     || id == ID_UNIT_POMO_FOCUS
@@ -139,6 +150,10 @@ pub(super) unsafe fn dialog_proc_inner(
             unsafe { handle_sidebar_leave(hwnd) };
             LRESULT(0)
         }
+        WM_MOUSEWHEEL => {
+            unsafe { handle_mouse_wheel(hwnd, wparam) };
+            LRESULT(0)
+        }
         WM_LBUTTONDOWN => {
             unsafe { handle_left_click(hwnd, lparam) };
             LRESULT(0)
@@ -170,7 +185,7 @@ pub(super) unsafe fn dialog_proc_inner(
                 unsafe { sync_mode_ui(hwnd) };
                 return LRESULT(0);
             }
-            if id == ID_REM_LIST || id == ID_INST_LIST || id == ID_MOD_LIST {
+            if id == ID_INST_LIST || id == ID_MOD_LIST {
                 if notify == LBN_SETFOCUS {
                     update_focus_ring(hwnd, id, true);
                 } else if notify == LBN_KILLFOCUS {
@@ -188,12 +203,51 @@ pub(super) unsafe fn dialog_proc_inner(
                 } else if notify == EN_KILLFOCUS {
                     update_focus_ring(hwnd, id, false);
                 } else if notify == EN_CHANGE
-                    && matches!(
-                        id,
-                        ID_REM_TEXT | ID_REM_EVERY | ID_REM_WINDOW | ID_REM_AT | ID_REM_DAYS
-                    )
+                    && matches!(id, ID_REM_TEXT | ID_REM_EVERY | ID_REM_WINDOW | ID_REM_AT)
                 {
                     unsafe { clear_rem_hint(hwnd) };
+                } else if notify == EN_CHANGE && matches!(id, ID_POMO_FOCUS | ID_POMO_BREAK) {
+                    let f = unsafe { read_text(hwnd, ID_POMO_FOCUS) }
+                        .parse::<u16>()
+                        .unwrap_or(0);
+                    let b = unsafe { read_text(hwnd, ID_POMO_BREAK) }
+                        .parse::<u16>()
+                        .unwrap_or(0);
+                    let preset = match_pomo_preset(f, b);
+                    if let Some(dpi) = with_active(|s| {
+                        let changed = s.pomo_preset != preset;
+                        s.pomo_preset = preset;
+                        changed.then_some(s.dpi)
+                    })
+                    .flatten()
+                    {
+                        let r = POMO_PILL_SPEC.rect;
+                        unsafe {
+                            invalidate_logical(
+                                hwnd,
+                                dpi,
+                                r.x.floor() as i32 - 2,
+                                r.y.floor() as i32 - 2,
+                                r.w.ceil() as i32 + 4,
+                                r.h.ceil() as i32 + 4,
+                            );
+                        }
+                    }
+                } else if notify == EN_CHANGE && id == ID_BEDTIME {
+                    let was_err = with_active(|s| {
+                        let prev = s.bedtime_hint_is_error;
+                        s.bedtime_hint_is_error = false;
+                        prev
+                    })
+                    .unwrap_or(false);
+                    if was_err && let Ok(ctrl) = unsafe { GetDlgItem(Some(hwnd), ID_BEDTIME_HINT) }
+                    {
+                        let w = to_wide("HH:MM（留空关闭）");
+                        unsafe {
+                            let _ = SetWindowTextW(ctrl, PCWSTR(w.as_ptr()));
+                            let _ = InvalidateRect(Some(ctrl), None, true);
+                        }
+                    }
                 }
                 return LRESULT(0);
             }
@@ -206,8 +260,6 @@ pub(super) unsafe fn dialog_proc_inner(
                 ID_DATA_DIR_OPEN => unsafe { handle_open_data_dir(hwnd) },
                 ID_DATA_DIR_CHANGE => unsafe { handle_change_data_dir(hwnd) },
                 ID_REM_ADD => unsafe { handle_add_reminder(hwnd) },
-                ID_REM_DEL => unsafe { handle_remove_reminder(hwnd) },
-                ID_REM_TOGGLE => unsafe { handle_toggle_reminder(hwnd) },
                 ID_REM_PRUNE => unsafe { handle_prune_done_reminders(hwnd) },
                 ID_INST_NEW => {
                     with_active(|state| state.start_new_instance = true);

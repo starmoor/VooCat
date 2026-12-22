@@ -4,18 +4,23 @@ use whisker_core::{behavior::WanderFrequency, event::WeatherKind};
 use whisker_platform::settings::{SettingsPatch, WeatherModeSetting};
 use whisker_render::{AccessoryKind, AccessorySet};
 use windows::Win32::Foundation::HWND;
-use windows::Win32::UI::WindowsAndMessaging::{GetDlgItem, SendMessageW};
+use windows::Win32::Graphics::Gdi::InvalidateRect;
+use windows::Win32::UI::WindowsAndMessaging::{GetDlgItem, SendMessageW, SetWindowTextW};
+use windows::core::PCWSTR;
 
-use crate::ui::segmented;
+use crate::{to_wide, ui::segmented};
 
-use super::controls::{AMBIENT_SOUNDS, BUBBLE_SKINS, WEATHER_KINDS};
+use super::controls::{
+    AMBIENT_SOUNDS, BUBBLE_SKINS, PAGE_FOCUS_REM, WEATHER_KINDS, sync_page_visibility,
+};
+use super::focus_rem::validate_bedtime_input;
 use super::{
     CB_GETCURSEL_MSG, ID_ACC_GLASSES, ID_ACC_STAR_CLIP, ID_ACC_STRAW_HAT, ID_ACCESSORY,
-    ID_AMBIENT_FOLLOW_POMO, ID_AMBIENT_SOUND, ID_AMBIENT_VOL, ID_AUTOSTART, ID_BUBBLE_SKIN, ID_DND,
-    ID_LLM_BASE_URL, ID_LLM_ENABLED, ID_LLM_KEY, ID_LLM_MODEL, ID_LLM_PROVIDER, ID_MOONLIGHT_TINT,
-    ID_MUTED, ID_POMO_BREAK, ID_POMO_FOCUS, ID_SHADOW_STYLE, ID_SHOW_DEBUG_MENU, ID_VOLUME,
-    ID_WANDER, ID_WEATHER_CITY, ID_WEATHER_MANUAL, ID_WEATHER_MODE, ReminderSlot, is_checked,
-    read_text, with_active,
+    ID_AMBIENT_FOLLOW_POMO, ID_AMBIENT_SOUND, ID_AMBIENT_VOL, ID_AUTOSTART, ID_BEDTIME,
+    ID_BEDTIME_HINT, ID_BUBBLE_SKIN, ID_DND, ID_LLM_BASE_URL, ID_LLM_ENABLED, ID_LLM_KEY,
+    ID_LLM_MODEL, ID_LLM_PROVIDER, ID_MOONLIGHT_TINT, ID_MUTED, ID_POMO_BREAK, ID_POMO_FOCUS,
+    ID_SHADOW_STYLE, ID_SHOW_DEBUG_MENU, ID_VOLUME, ID_WANDER, ID_WEATHER_CITY, ID_WEATHER_MANUAL,
+    ID_WEATHER_MODE, ReminderSlot, is_checked, read_text, with_active,
 };
 
 unsafe fn combo_sel(hwnd: HWND, id: i32) -> usize {
@@ -37,6 +42,35 @@ fn parse_pomodoro_minutes(raw: &str, default_mins: u16) -> u16 {
 }
 
 pub(super) unsafe fn handle_save(hwnd: HWND) {
+    let bedtime_raw = unsafe { read_text(hwnd, ID_BEDTIME) };
+    let bedtime_hhmm = match validate_bedtime_input(&bedtime_raw) {
+        Ok(val) => val,
+        Err(msg) => {
+            let need_switch = with_active(|s| {
+                s.bedtime_hint_is_error = true;
+                if s.active_page != PAGE_FOCUS_REM {
+                    s.active_page = PAGE_FOCUS_REM;
+                    Some(s.rem_mode)
+                } else {
+                    None
+                }
+            })
+            .flatten();
+            if let Some(rem_mode) = need_switch {
+                unsafe { sync_page_visibility(hwnd, PAGE_FOCUS_REM, rem_mode) };
+            }
+            if let Ok(ctrl) = unsafe { GetDlgItem(Some(hwnd), ID_BEDTIME_HINT) } {
+                let w = to_wide(msg);
+                unsafe {
+                    let _ = SetWindowTextW(ctrl, PCWSTR(w.as_ptr()));
+                    let _ = InvalidateRect(Some(ctrl), None, true);
+                }
+            }
+            return;
+        }
+    };
+    whisker_platform::settings::set_new_bedtime_hhmm(bedtime_hhmm);
+
     let llm_enabled = unsafe { is_checked(hwnd, ID_LLM_ENABLED) };
     let provider_idx = unsafe { GetDlgItem(Some(hwnd), ID_LLM_PROVIDER) }
         .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
