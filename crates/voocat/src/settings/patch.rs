@@ -89,6 +89,7 @@ pub(super) fn apply_patch_with_env(
             ambient_volume: super::clamp_ambient_volume(patch.ambient_volume),
             ambient_follow_pomodoro: patch.ambient_follow_pomodoro,
             off_work_hhmm: existing.off_work_hhmm,
+            bedtime_hhmm: existing.bedtime_hhmm,
             accessory,
             accessories,
             bubble_skin,

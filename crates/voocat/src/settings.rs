@@ -1,6 +1,6 @@
 //! 应用设置持久化与设置面板变更应用：`<数据根>/config/settings.toml`。
 //! 管理音量、静音、漫步频率与窗顶地形开关，并在保存设置面板时统一协调大模型配置、提醒表、开机自启与实例动作。
-//! 子模块导航：面板快照与提醒补丁 `settings/view.rs`、配置补丁应用 `settings/patch.rs`、多实例管理 `settings/instances.rs`、Mod 列表与操作 `settings/mods.rs`、下班与午休作息守护 `settings/off_work.rs`、Token 用量映射 `settings/token_usage.rs`、外观偏好 `settings/appearance.rs`、伴随白噪音与小配饰 `settings/media.rs`。
+//! 子模块导航：面板快照与提醒补丁 `settings/view.rs`、配置补丁应用 `settings/patch.rs`、多实例管理 `settings/instances.rs`、Mod 列表与操作 `settings/mods.rs`、下班与午休作息守护 `settings/off_work.rs`、就寝时间守护 `settings/bedtime.rs`、Token 用量映射 `settings/token_usage.rs`、外观偏好 `settings/appearance.rs`、伴随白噪音与小配饰 `settings/media.rs`。
 
 use std::io;
 
@@ -14,6 +14,7 @@ use whisker_core::{
 pub use whisker_platform::settings::{ShadowStyleSetting, WeatherModeSetting};
 
 pub mod appearance;
+pub mod bedtime;
 mod instances;
 mod media;
 pub mod mods;
@@ -225,6 +226,9 @@ pub struct AppSettings {
     /// 下班或午休催收工目标时间（严格 `HH:MM`，合法 `00:00..=23:59`，默认 None）。
     #[serde(default)]
     pub off_work_hhmm: Option<String>,
+    /// 就寝提醒目标时间（严格 `HH:MM`，合法 `00:00..=23:59`，默认 `"23:30"`；留空或 None 关闭）。
+    #[serde(default = "bedtime::default_bedtime_hhmm")]
+    pub bedtime_hhmm: Option<String>,
     /// 小配饰兼容字段：单件键名或逗号分隔多槽位列表（默认 none；与 `accessories` 自动双向同步）。
     #[serde(default = "media::default_accessory")]
     pub accessory: String,
@@ -270,6 +274,7 @@ impl Default for AppSettings {
             ambient_volume: DEFAULT_AMBIENT_VOLUME,
             ambient_follow_pomodoro: false,
             off_work_hhmm: None,
+            bedtime_hhmm: bedtime::default_bedtime_hhmm(),
             accessory: DEFAULT_ACCESSORY.to_string(),
             accessories: Vec::new(),
             bubble_skin: DEFAULT_BUBBLE_SKIN.to_string(),
@@ -346,6 +351,8 @@ fn normalize_settings(
             ));
         }
     }
+    settings.bedtime_hhmm = bedtime::normalize_bedtime_hhmm(settings.bedtime_hhmm.as_deref())
+        .map_err(|msg| io::Error::new(err_kind, format!("{prefix}{msg}")))?;
     let legacy_set = parse_accessory_set(&settings.accessory).ok_or_else(|| {
         io::Error::new(
             err_kind,

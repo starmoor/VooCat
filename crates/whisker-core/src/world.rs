@@ -67,9 +67,13 @@ pub use breathing::{
     BreathingSnapshot,
 };
 pub use care_nudge::{
-    ADOPTION_FIRST_YEAR_DAYS, ADOPTION_FULL_MONTH_DAYS, CARE_LATE_NIGHT_ACTIVE_MINS,
-    CARE_NUDGE_COOLDOWN_MS, CARE_SEDENTARY_THRESHOLD_MINS, CareNudge, CareNudgeEngine,
-    CareNudgeInput, CareNudgeKind, CareQuietGates, HolidayKind, is_late_night,
+    ADOPTION_FIRST_YEAR_DAYS, ADOPTION_FULL_MONTH_DAYS, ALL_NIGHTER_END_HOUR,
+    ALL_NIGHTER_END_MINUTE, ALL_NIGHTER_START_HOUR, CARE_ALL_NIGHTER_COOLDOWN_MS,
+    CARE_ALL_NIGHTER_MAX_PER_NIGHT, CARE_BEDTIME_COOLDOWN_MS, CARE_BEDTIME_MAX_PER_NIGHT,
+    CARE_LATE_NIGHT_ACTIVE_MINS, CARE_NUDGE_COOLDOWN_MS, CARE_SEDENTARY_THRESHOLD_MINS, CareNudge,
+    CareNudgeEngine, CareNudgeInput, CareNudgeKind, CareQuietGates, CareTone, DEFAULT_BEDTIME_HOUR,
+    DEFAULT_BEDTIME_MINUTE, HolidayKind, NightOwlConfig, NightOwlTier, classify_night_owl,
+    is_late_night, night_owl_message,
 };
 pub use debug::{DebugOverrides, DebugPatch, MAX_DEBUG_JUMP_HOPS, TerrainDebugSummary};
 pub use emergence::{
