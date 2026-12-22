@@ -521,6 +521,7 @@ mod tests {
                 focus_guard: None,
                 ritual_fx: None,
                 celebration: None,
+                mood_spark: None,
             },
         )
         .unwrap();

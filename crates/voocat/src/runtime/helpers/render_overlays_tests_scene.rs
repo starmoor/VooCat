@@ -412,3 +412,73 @@ fn celebration_cue_maps_lifecycle_gates_and_renders_nonzero_pixels() {
         );
     }
 }
+
+#[test]
+fn mood_spark_renders_all_four_kinds_coexists_and_stays_silent_when_gated() {
+    use whisker_render::cat::{
+        CelebrationFxSpec, IdleTheaterKind, IdleTheaterSpec, MoodSparkKind, MoodSparkSpec,
+        RitualFxKind, RitualFxSpec,
+    };
+    let settings = crate::settings::AppSettings::default();
+    let t0 = MonoMs(10_000);
+    let mut world = test_world(89);
+    assert!(
+        scene_overlays_from_world(&world, t0, &settings)
+            .mood_spark
+            .is_none()
+    );
+    world.set_do_not_disturb(true);
+    assert!(
+        scene_overlays_from_world(&world, t0, &settings)
+            .mood_spark
+            .is_none()
+    );
+
+    let (rig, look) = (RigPose::from_pose(&Pose::default()), Look::orange());
+    let draw = |overlays| {
+        scene::render_rig_with_scene_overlays_ext(
+            &rig,
+            &look,
+            None,
+            None,
+            None,
+            2.0,
+            &[],
+            scene::ShadowStyle::Dark,
+            None,
+            None,
+            None,
+            None,
+            None,
+            None,
+            scene::SceneStyle::default(),
+            overlays,
+        )
+        .unwrap()
+    };
+    let base = draw(scene::SceneOverlays::default());
+    for kind in MoodSparkKind::ALL {
+        let frame = draw(scene::SceneOverlays {
+            mood_spark: Some(MoodSparkSpec::new(kind, 0.4)),
+            ..Default::default()
+        })
+        .frame;
+        assert_ne!(base.frame.rgba, frame.rgba, "{kind:?} 应产生可见差异像素");
+        assert!(!frame.diagnostics().is_clipped, "{kind:?} 不得触边裁切");
+    }
+    let all = draw(scene::SceneOverlays {
+        celebration: Some(CelebrationFxSpec::new(0.4, 7)),
+        ritual_fx: Some(RitualFxSpec::new(RitualFxKind::BathShake, 0.5)),
+        idle_theater: Some(IdleTheaterSpec::new(IdleTheaterKind::TinyBug, 0.3)),
+        focus_guard: Some(scene::FocusGuardSpec::new(0.2)),
+        mood_spark: Some(MoodSparkSpec::new(MoodSparkKind::Affection, 0.5)),
+        ..Default::default()
+    });
+    assert!(!all.frame.diagnostics().is_clipped);
+    assert!(
+        all.frame
+            .rgba
+            .chunks_exact(4)
+            .all(|px| px[0] <= px[3] && px[1] <= px[3] && px[2] <= px[3])
+    );
+}
