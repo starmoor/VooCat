@@ -359,6 +359,8 @@ pub(in crate::runtime::helpers) fn scene_overlays_with_all_cues_from_world(
             night_lamp: None,
             rest_cup: None,
             stretch_arc: None,
+            dew_drop: None,
+            morning_sun: None,
         };
     }
     let idle_theater = world.idle_theater_snapshot().map(|s| {
@@ -453,5 +455,7 @@ pub(in crate::runtime::helpers) fn scene_overlays_with_all_cues_from_world(
         night_lamp,
         rest_cup,
         stretch_arc,
+        dew_drop: None,
+        morning_sun: None,
     }
 }

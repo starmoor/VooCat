@@ -128,4 +128,8 @@ pub struct SceneOverlays {
     pub rest_cup: Option<cat::RestCupSpec>,
     /// 久坐舒展弧光微特效（左右对称薄荷奶油双弧线与微星，居中环绕猫身安全区、气泡之下）。
     pub stretch_arc: Option<cat::StretchArcSpec>,
+    /// 晨光叶尖晨露微光（薄荷叶尖、浅蓝白水滴与十字微芒，位于猫画布左侧安全区、气泡之下）。
+    pub dew_drop: Option<cat::DewDropSpec>,
+    /// 晨光早安小太阳微芒（地平线柔雾小弧、暖桃金半圆日轮与五道律动短光芒，位于猫画布右侧安全区、气泡之下）。
+    pub morning_sun: Option<cat::MorningSunSpec>,
 }

@@ -293,3 +293,6 @@ mod scene_tests;
 
 #[path = "render_overlays_tests_wind_down.rs"]
 mod wind_down_tests;
+
+#[path = "render_overlays_tests_morning.rs"]
+mod morning_tests;

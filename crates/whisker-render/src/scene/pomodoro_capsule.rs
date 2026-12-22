@@ -526,6 +526,8 @@ mod tests {
                 night_lamp: None,
                 rest_cup: None,
                 stretch_arc: None,
+                dew_drop: None,
+                morning_sun: None,
             },
         )
         .unwrap();
