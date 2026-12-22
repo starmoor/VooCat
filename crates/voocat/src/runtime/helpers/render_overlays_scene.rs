@@ -379,6 +379,26 @@ pub(in crate::runtime::helpers) fn scene_overlays_with_cues_from_world(
         };
         MoodSparkSpec::new(kind, s.phase).with_intensity(s.intensity)
     });
+    let (wind_down_glow, night_lamp) = match world.wind_down_visual_snapshot() {
+        Some(s) => {
+            use whisker_core::world::WindDownVisualMode as M;
+            use whisker_render::cat::{NightLampSpec, WindDownGlowMode as R, WindDownGlowSpec};
+            let (mode, lamp) = match s.mode {
+                M::Nap => (R::Nap, None),
+                M::Goodnight => (
+                    R::Goodnight,
+                    (s.night_lamp_intensity > 0.0).then(|| {
+                        NightLampSpec::new(s.phase).with_intensity(s.night_lamp_intensity)
+                    }),
+                ),
+            };
+            (
+                Some(WindDownGlowSpec::new(mode, s.phase).with_intensity(s.intensity)),
+                lamp,
+            )
+        }
+        None => (None, None),
+    };
     scene::SceneOverlays {
         pomodoro_capsule: super::super::super::driver::pomodoro_window::pomodoro_capsule_from_world(
             world,
@@ -390,7 +410,7 @@ pub(in crate::runtime::helpers) fn scene_overlays_with_cues_from_world(
         ritual_fx,
         celebration,
         mood_spark,
-        wind_down_glow: None,
-        night_lamp: None,
+        wind_down_glow,
+        night_lamp,
     }
 }
