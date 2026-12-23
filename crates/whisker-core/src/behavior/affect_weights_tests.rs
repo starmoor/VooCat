@@ -244,3 +244,119 @@ fn ambient_pool_status_reflects_affect_multiplier_and_keeps_calm_unchanged() {
     assert!(slot(&fear_pool, AmbientAction::Walk) < slot(&calm_pool, AmbientAction::Walk));
     assert!(slot(&fear_pool, AmbientAction::Groom) > slot(&calm_pool, AmbientAction::Groom));
 }
+
+#[test]
+fn mood_tone_matrix_and_combined_multiplier_cover_all_tones_and_channels() {
+    use crate::behavior::affect_weights::{
+        combined_mood_affect_multiplier, mood_tone_weight_multiplier,
+    };
+    use crate::stats::MoodTone;
+
+    let tones = [
+        MoodTone::Content,
+        MoodTone::Delighted,
+        MoodTone::Weary,
+        MoodTone::Low,
+    ];
+    let affects = [
+        Affect::default(),
+        Affect {
+            joy: 0.85,
+            fear: 0.0,
+            anger: 0.0,
+        },
+        Affect {
+            joy: 0.0,
+            fear: 0.85,
+            anger: 0.0,
+        },
+        Affect {
+            joy: 0.0,
+            fear: 0.0,
+            anger: 0.85,
+        },
+        Affect {
+            joy: f32::NAN,
+            fear: f32::INFINITY,
+            anger: f32::NEG_INFINITY,
+        },
+    ];
+
+    // 默认平静心境 + 平静瞬时情绪严格返回 1.0。
+    for b in ALL_BEHAVIORS {
+        assert_eq!(mood_tone_weight_multiplier(MoodTone::Content, b), 1.0);
+        assert_eq!(
+            combined_mood_affect_multiplier(MoodTone::Content, Affect::default(), b),
+            1.0
+        );
+    }
+
+    // Delighted 提高活跃/撒娇/玩耍权重；Weary/Low 提高休息/发呆并压低跳跃/奔跑。
+    for b in [
+        Behavior::Knead,
+        Behavior::Nuzzle,
+        Behavior::Pounce,
+        Behavior::Jump,
+    ] {
+        assert!(mood_tone_weight_multiplier(MoodTone::Delighted, b) > 1.1);
+    }
+    for tone in [MoodTone::Weary, MoodTone::Low] {
+        assert!(mood_tone_weight_multiplier(tone, Behavior::Sleep) > 1.25);
+        assert!(mood_tone_weight_multiplier(tone, Behavior::Idle) > 1.2);
+        assert!(mood_tone_weight_multiplier(tone, Behavior::Jump) < 0.65);
+        assert!(mood_tone_weight_multiplier(tone, Behavior::Pounce) < 0.65);
+        assert!(mood_tone_weight_multiplier(tone, Behavior::Walk) < 0.80);
+    }
+
+    // 4 种 MoodTone × 所有 Affect 样本 × 18 种行为全部有限且在安全区间内。
+    for tone in tones {
+        for affect in affects {
+            for b in ALL_BEHAVIORS {
+                let m = combined_mood_affect_multiplier(tone, affect, b);
+                assert!(
+                    m.is_finite() && (AFFECT_MULT_MIN..=AFFECT_MULT_MAX).contains(&m),
+                    "tone={tone:?} affect={affect:?} behavior={b:?} 乘子异常：{m}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn debug_set_and_clear_affect_roundtrip_without_touching_needs_or_snapshot() {
+    use crate::stats::MoodTone;
+    use crate::world::World;
+
+    let mut world = World::new(
+        Point::new(200, 752),
+        Point::new(192, 288),
+        Rect::new(0, 0, 1920, 1040),
+        9,
+    );
+    let initial_needs = world.needs();
+    let initial_snapshot = world.snapshot();
+
+    world.debug_set_affect(0.9, 0.6, 0.2);
+    // 冲突时 sanitized 优先保留负向通道并压缩 joy，且不改 Needs 与 Snapshot。
+    assert_eq!(world.needs(), initial_needs);
+    assert_eq!(world.snapshot(), initial_snapshot);
+    let a = world.affect();
+    assert!((a.fear - 0.6).abs() < 1e-5);
+    assert!((a.anger - 0.2).abs() < 1e-5);
+    assert!((a.joy - 0.4).abs() < 1e-5);
+    assert_eq!(
+        world.cat_attributes_snapshot().mood_tone,
+        MoodTone::Delighted
+    );
+
+    // 非有限输入安全钳位。
+    world.debug_set_affect(f32::NAN, f32::INFINITY, f32::NEG_INFINITY);
+    assert_eq!(world.affect(), Affect::default());
+
+    // 清除后恢复平静。
+    world.debug_set_affect(0.0, 0.0, 0.85);
+    assert_eq!(world.cat_attributes_snapshot().affect_label, "愤怒");
+    world.debug_clear_affect();
+    assert_eq!(world.affect(), Affect::default());
+    assert_eq!(world.cat_attributes_snapshot().affect_label, "平静");
+}
