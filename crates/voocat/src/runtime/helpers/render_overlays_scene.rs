@@ -381,20 +381,7 @@ pub(in crate::runtime::helpers) fn scene_overlays_with_morning_and_all_cues_from
         || world.cover_phase() != CoverPhase::Off
         || world.is_departing();
     if blocked {
-        return scene::SceneOverlays {
-            pomodoro_capsule: None,
-            idle_theater: None,
-            focus_guard: None,
-            ritual_fx: None,
-            celebration: None,
-            mood_spark: None,
-            wind_down_glow: None,
-            night_lamp: None,
-            rest_cup: None,
-            stretch_arc: None,
-            dew_drop: None,
-            morning_sun: None,
-        };
+        return scene::SceneOverlays::default();
     }
     let idle_theater = world.idle_theater_snapshot().map(|s| {
         use whisker_core::world::WorldIdleTheaterKind as K;
@@ -507,5 +494,6 @@ pub(in crate::runtime::helpers) fn scene_overlays_with_morning_and_all_cues_from
         stretch_arc,
         dew_drop,
         morning_sun,
+        christmas_tree: None,
     }
 }

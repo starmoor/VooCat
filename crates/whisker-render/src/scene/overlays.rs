@@ -1,8 +1,8 @@
 //! 整窗合成叠加层参数定义：序列帧、激光、氛围、毛线球、微天气、肉垫爪印、暖绒猫窝、小水碗与外观风格。
 
 use super::{
-    breathing_aura::BreathingAuraOverlay, desk_plant::DeskPlantOverlay,
-    focus_guard::FocusGuardSpec, focus_ring::FocusRingOverlay,
+    breathing_aura::BreathingAuraOverlay, christmas_tree::ChristmasTreeOverlay,
+    desk_plant::DeskPlantOverlay, focus_guard::FocusGuardSpec, focus_ring::FocusRingOverlay,
     pomodoro_capsule::PomodoroCapsuleSpec, water_bowl::WaterBowlOverlay,
 };
 use crate::{bubble::BubbleSkin, cat, stage_prop};
@@ -132,4 +132,6 @@ pub struct SceneOverlays {
     pub dew_drop: Option<cat::DewDropSpec>,
     /// 晨光早安小太阳微芒（地平线柔雾小弧、暖桃金半圆日轮与五道律动短光芒，位于猫画布右侧安全区、气泡之下）。
     pub morning_sun: Option<cat::MorningSunSpec>,
+    /// 平安夜迷你圣诞树叠层（位于猫画布安全侧方桌面区、气泡之下，默认 `None` 保持 0-diff）。
+    pub christmas_tree: Option<ChristmasTreeOverlay>,
 }

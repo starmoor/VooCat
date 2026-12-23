@@ -517,17 +517,7 @@ mod tests {
             scene::SceneStyle::default(),
             SceneOverlays {
                 pomodoro_capsule: Some(spec),
-                idle_theater: None,
-                focus_guard: None,
-                ritual_fx: None,
-                celebration: None,
-                mood_spark: None,
-                wind_down_glow: None,
-                night_lamp: None,
-                rest_cup: None,
-                stretch_arc: None,
-                dew_drop: None,
-                morning_sun: None,
+                ..SceneOverlays::default()
             },
         )
         .unwrap();

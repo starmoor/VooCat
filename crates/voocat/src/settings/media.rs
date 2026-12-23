@@ -98,6 +98,7 @@ pub fn parse_accessory(raw: &str) -> Option<whisker_render::AccessoryKind> {
         "straw-hat" => Some(whisker_render::AccessoryKind::StrawHat),
         "star-clip" => Some(whisker_render::AccessoryKind::StarClip),
         "glasses" => Some(whisker_render::AccessoryKind::Glasses),
+        "santa-hat" => Some(whisker_render::AccessoryKind::SantaHat),
         _ => None,
     }
 }

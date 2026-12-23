@@ -230,6 +230,7 @@ pub(super) fn app(
         last_onboard_ui: whisker_platform::onboard::OnboardUiMode::Hidden,
         update_quit: Arc::new(AtomicBool::new(false)),
         startup_update_rx: None,
+        christmas: menu::christmas::ChristmasEggState::default(),
     };
     (app, control_rx)
 }
