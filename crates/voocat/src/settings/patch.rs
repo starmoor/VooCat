@@ -94,6 +94,7 @@ pub(super) fn apply_patch_with_env(
             accessories,
             bubble_skin,
             moonlight_tint: patch.moonlight_tint,
+            ui_theme: existing.ui_theme,
             weather_mode: patch.weather_mode,
             weather_manual: patch.weather_manual,
             weather_city: whisker_platform::settings::normalize_weather_city(&patch.weather_city),
@@ -155,4 +156,13 @@ pub(super) fn apply_patch_with_env(
     }
 
     outcome
+}
+
+/// 校验并应用单个 `ui_theme` 预设补丁（非法值返回 `InvalidInput` 且不修改原值）。
+#[cfg(test)]
+pub(super) fn apply_ui_theme_patch(settings: &mut AppSettings, raw: &str) -> io::Result<String> {
+    let normalized =
+        super::appearance::normalize_ui_theme_or_err(raw, io::ErrorKind::InvalidInput, "")?;
+    settings.ui_theme = normalized.clone();
+    Ok(normalized)
 }

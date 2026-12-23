@@ -1,5 +1,5 @@
 //! 应用设置持久化、默认值回退、损坏隔离与 `apply_patch` 单元测试。
-//! 子模块导航：扩展字段与环境变量测试 `extras`，Mod 启停测试 `mods`，补丁持久化测试 `patch`，提醒启停与清理测试 `reminders`。
+//! 子模块导航：扩展字段与环境变量测试 `extras`，Mod 启停测试 `mods`，补丁持久化测试 `patch`，提醒启停与清理测试 `reminders`，主题预设测试 `theme`。
 
 use super::*;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -131,6 +131,7 @@ fn settings_round_trip_and_validation() {
         accessories: vec!["straw-hat".into()],
         bubble_skin: "starlight".into(),
         moonlight_tint: true,
+        ui_theme: "warm-paper".into(),
         weather_mode: WeatherModeSetting::Manual,
         weather_manual: WeatherKind::Rain,
         weather_city: "Shanghai".into(),
@@ -164,6 +165,7 @@ fn settings_round_trip_and_validation() {
         whisker_render::BubbleSkin::Default
     );
     assert!(!legacy.moonlight_tint);
+    assert_eq!(legacy.ui_theme, DEFAULT_UI_THEME);
     assert_eq!(legacy.weather_mode, WeatherModeSetting::Off);
     assert_eq!(legacy.weather_manual, WeatherKind::Clear);
     assert_eq!(legacy.weather_city, "");
@@ -307,3 +309,4 @@ mod extras;
 mod mods;
 mod patch;
 mod reminders;
+mod theme;

@@ -23,7 +23,11 @@ mod patch;
 pub mod token_usage;
 mod view;
 
-pub use appearance::{DEFAULT_BUBBLE_SKIN, DEFAULT_MOONLIGHT_TINT, parse_bubble_skin_setting};
+#[cfg(test)]
+use appearance::parse_ui_theme_setting;
+pub use appearance::{
+    DEFAULT_BUBBLE_SKIN, DEFAULT_MOONLIGHT_TINT, DEFAULT_UI_THEME, parse_bubble_skin_setting,
+};
 pub use media::{
     AmbientSoundSetting, DEFAULT_ACCESSORY, DEFAULT_AMBIENT_VOLUME, clamp_ambient_volume,
     parse_accessory, parse_accessory_set,
@@ -241,6 +245,9 @@ pub struct AppSettings {
     /// 深夜月光柔化开关（默认 false，0-diff）。
     #[serde(default = "appearance::default_moonlight_tint")]
     pub moonlight_tint: bool,
+    /// 全局 UI 主题预设：system | light | dark | warm-paper | midnight（默认 system）。
+    #[serde(default = "appearance::default_ui_theme")]
+    pub ui_theme: String,
     /// 桌面微天气模式：off | manual | live_sync（默认 off，0-diff）。
     #[serde(default, with = "weather_mode_serde")]
     pub weather_mode: WeatherModeSetting,
@@ -279,6 +286,7 @@ impl Default for AppSettings {
             accessories: Vec::new(),
             bubble_skin: DEFAULT_BUBBLE_SKIN.to_string(),
             moonlight_tint: DEFAULT_MOONLIGHT_TINT,
+            ui_theme: DEFAULT_UI_THEME.to_string(),
             weather_mode: WeatherModeSetting::Off,
             weather_manual: WeatherKind::Clear,
             weather_city: String::new(),
@@ -385,6 +393,8 @@ fn normalize_settings(
     settings.accessory = effective_set.to_csv();
     settings.bubble_skin =
         appearance::normalize_bubble_skin_or_err(&settings.bubble_skin, err_kind, prefix)?;
+    settings.ui_theme =
+        appearance::normalize_ui_theme_or_err(&settings.ui_theme, err_kind, prefix)?;
     settings.weather_city =
         whisker_platform::settings::normalize_weather_city(&settings.weather_city);
     Ok(())
