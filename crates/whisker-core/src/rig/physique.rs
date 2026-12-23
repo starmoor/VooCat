@@ -1,10 +1,13 @@
-//! 年龄成长外观与体型视觉缩放因子：由档案月龄 `age_months` 与肥胖值 `weight` 派生克制的骨骼/渲染比例。
-//! 默认成年标准体型（12 月龄、weight=30）严格恒等，确保既有视觉基线零变动。
+//! 年龄成长外观与体型视觉缩放因子：由档案月龄 `age_months`、体脂量 `weight` 与肌肉量 `muscle` 派生克制的骨骼/渲染比例。
+//! 默认成年标准体型（12 月龄、weight=30、muscle=35）严格恒等，确保既有视觉基线零变动。
 
 use crate::stats::sanitize_age;
 
-/// 正常体型参考肥胖值（与 `Stats` 默认初始 `Weight = 30.0` 对齐）。
+/// 正常体型参考肥胖/体脂值（与 `Stats` 默认初始 `Weight = 30.0` 对齐）。
 pub const DEFAULT_WEIGHT: f32 = 30.0;
+
+/// 正常体型参考肌肉量（与 `Needs::default().muscle = 35.0` 对齐）。
+pub const DEFAULT_MUSCLE: f32 = 35.0;
 
 /// 猫的年龄成长与体型视觉比例因子（保持 `Copy`，随 `RigPose` 传递）。
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -25,6 +28,12 @@ pub struct Physique {
     pub cheek_chub: f32,
     /// 老年猫眉吻银霜强度（`0.0..=1.0`；9 岁以下恒为 `0.0`）。
     pub senior_silver: f32,
+    /// 肌肉线条紧实度（`0.0..=1.0`，标准及以下为 `0.0`，高肌肉量渐增）。
+    pub muscle_tone: f32,
+    /// 四肢结实度倍率（`0.88..=1.16`，标准 `1.0`）。
+    pub limb_thickness: f32,
+    /// 肩背挺拔度倍率（`0.92..=1.14`，标准 `1.0`）。
+    pub shoulder_width: f32,
 }
 
 impl Physique {
@@ -38,15 +47,28 @@ impl Physique {
         belly_plump: 0.0,
         cheek_chub: 0.0,
         senior_silver: 0.0,
+        muscle_tone: 0.0,
+        limb_thickness: 1.0,
+        shoulder_width: 1.0,
     };
 
-    /// 按档案月龄与肥胖值派生视觉比例因子。
+    /// 按档案月龄与肥胖值派生视觉比例因子（肌肉量取默认值 `DEFAULT_MUSCLE`）。
     pub fn from_profile(age_months: f32, weight: f32) -> Self {
+        Self::from_body(age_months, weight, DEFAULT_MUSCLE)
+    }
+
+    /// 按档案月龄、体脂量与肌肉量派生完整视觉比例因子。
+    pub fn from_body(age_months: f32, body_fat: f32, muscle: f32) -> Self {
         let age = sanitize_age(age_months);
-        let w = if weight.is_finite() {
-            weight.clamp(0.0, 100.0)
+        let w = if body_fat.is_finite() {
+            body_fat.clamp(0.0, 100.0)
         } else {
             DEFAULT_WEIGHT
+        };
+        let m = if muscle.is_finite() {
+            muscle.clamp(0.0, 100.0)
+        } else {
+            DEFAULT_MUSCLE
         };
 
         let (body_scale, head_scale, eye_scale, ear_scale, senior_silver) = if age < 10.0 {
@@ -75,6 +97,16 @@ impl Physique {
             (1.0, 0.0, 0.0)
         };
 
+        let (muscle_tone, limb_thickness, shoulder_width) = if m > DEFAULT_MUSCLE {
+            let ms = smoothstep((m - DEFAULT_MUSCLE) / (100.0 - DEFAULT_MUSCLE));
+            (ms, 1.0 + 0.16 * ms, 1.0 + 0.14 * ms)
+        } else if m < DEFAULT_MUSCLE {
+            let ml = ((DEFAULT_MUSCLE - m) / DEFAULT_MUSCLE).clamp(0.0, 1.0);
+            (0.0, 1.0 - 0.12 * ml, 1.0 - 0.08 * ml)
+        } else {
+            (0.0, 1.0, 1.0)
+        };
+
         Self {
             body_scale,
             head_scale,
@@ -84,6 +116,9 @@ impl Physique {
             belly_plump,
             cheek_chub,
             senior_silver,
+            muscle_tone,
+            limb_thickness,
+            shoulder_width,
         }
         .sanitized()
     }
@@ -98,6 +133,9 @@ impl Physique {
             && self.belly_plump.abs() < 1e-5
             && self.cheek_chub.abs() < 1e-5
             && self.senior_silver.abs() < 1e-5
+            && self.muscle_tone.abs() < 1e-5
+            && (self.limb_thickness - 1.0).abs() < 1e-5
+            && (self.shoulder_width - 1.0).abs() < 1e-5
     }
 
     /// 收敛非法或越界浮点值，防止渲染路径溢出 192×192 画布。
@@ -114,6 +152,9 @@ impl Physique {
             belly_plump: fix(self.belly_plump, 0.0, -5.0, 11.0),
             cheek_chub: fix(self.cheek_chub, 0.0, -2.0, 4.0),
             senior_silver: fix(self.senior_silver, 0.0, 0.0, 1.0),
+            muscle_tone: fix(self.muscle_tone, 0.0, 0.0, 1.0),
+            limb_thickness: fix(self.limb_thickness, 1.0, 0.88, 1.16),
+            shoulder_width: fix(self.shoulder_width, 1.0, 0.92, 1.14),
         }
     }
 }
@@ -139,6 +180,10 @@ mod tests {
         let p = Physique::from_profile(DEFAULT_AGE_MONTHS, DEFAULT_WEIGHT);
         assert_eq!(p, Physique::IDENTITY);
         assert!(p.is_identity());
+
+        let b = Physique::from_body(DEFAULT_AGE_MONTHS, DEFAULT_WEIGHT, DEFAULT_MUSCLE);
+        assert_eq!(b, Physique::IDENTITY);
+        assert!(b.is_identity());
     }
 
     #[test]
@@ -166,5 +211,45 @@ mod tests {
 
         let nan_safe = Physique::from_profile(f32::NAN, f32::INFINITY);
         assert_eq!(nan_safe, Physique::IDENTITY);
+    }
+
+    #[test]
+    fn muscle_curves_are_monotonic_and_safe_with_fat_and_non_finite() {
+        let low = Physique::from_body(DEFAULT_AGE_MONTHS, DEFAULT_WEIGHT, 0.0);
+        let mid_low = Physique::from_body(DEFAULT_AGE_MONTHS, DEFAULT_WEIGHT, 15.0);
+        let std_m = Physique::from_body(DEFAULT_AGE_MONTHS, DEFAULT_WEIGHT, DEFAULT_MUSCLE);
+        let mid_high = Physique::from_body(DEFAULT_AGE_MONTHS, DEFAULT_WEIGHT, 70.0);
+        let high = Physique::from_body(DEFAULT_AGE_MONTHS, DEFAULT_WEIGHT, 100.0);
+
+        assert!((low.limb_thickness - 0.88).abs() < 1e-5);
+        assert!((low.shoulder_width - 0.92).abs() < 1e-5);
+        assert_eq!(low.muscle_tone, 0.0);
+        assert!(low.limb_thickness < mid_low.limb_thickness);
+        assert!(mid_low.limb_thickness < std_m.limb_thickness);
+        assert!(std_m.limb_thickness < mid_high.limb_thickness);
+        assert!(mid_high.limb_thickness < high.limb_thickness);
+        assert!(low.shoulder_width < mid_low.shoulder_width);
+        assert!(mid_low.shoulder_width < std_m.shoulder_width);
+        assert!(std_m.shoulder_width < mid_high.shoulder_width);
+        assert!(mid_high.shoulder_width < high.shoulder_width);
+        assert!(std_m.muscle_tone < mid_high.muscle_tone);
+        assert!(mid_high.muscle_tone < high.muscle_tone);
+        assert!((high.muscle_tone - 1.0).abs() < 1e-5);
+        assert!((high.limb_thickness - 1.16).abs() < 1e-5);
+        assert!((high.shoulder_width - 1.14).abs() < 1e-5);
+        assert!(!high.is_identity());
+
+        let lean_muscular = Physique::from_body(24.0, 10.0, 95.0);
+        assert!(lean_muscular.torso_width < 0.96);
+        assert!(lean_muscular.muscle_tone > 0.9);
+        assert!(lean_muscular.limb_thickness > 1.12);
+
+        let heavy_muscular = Physique::from_body(24.0, 95.0, 95.0);
+        assert!(heavy_muscular.torso_width > 1.15);
+        assert!(heavy_muscular.muscle_tone > 0.9);
+        assert!(heavy_muscular.shoulder_width > 1.10);
+
+        let non_finite = Physique::from_body(f32::NAN, f32::NEG_INFINITY, f32::INFINITY);
+        assert_eq!(non_finite, Physique::IDENTITY);
     }
 }
