@@ -18,13 +18,13 @@ pub const CATCH_UP_MAX_BODY_DRIFT: f32 = 3.0;
 /// 在线自主喝水口渴阈值与距上次主人互动的最小间隔（20 分钟）。
 pub const AUTO_DRINK_THIRST_THRESHOLD: f32 = 78.0;
 pub const AUTO_DRINK_IDLE_MS: u64 = 20 * 60_000;
-pub const AUTO_DRINK_THIRST_DELTA: f32 = -35.0;
-pub const AUTO_DRINK_HEALTH_DELTA: f32 = 0.2;
+pub const AUTO_DRINK_THIRST_DELTA: f32 = -40.0;
+pub const AUTO_DRINK_HEALTH_DELTA: f32 = 1.5;
 
 /// 在线自主觅食饥饿阈值与距上次主人投喂的最小间隔（45 分钟）。
 pub const AUTO_EAT_HUNGER_THRESHOLD: f32 = 82.0;
 pub const AUTO_EAT_IDLE_MS: u64 = 45 * 60_000;
-pub const AUTO_EAT_HUNGER_DELTA: f32 = -30.0;
+pub const AUTO_EAT_HUNGER_DELTA: f32 = -35.0;
 
 /// 离线追赶四档分类。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -132,28 +132,77 @@ impl World {
 
         let slept_for_mind = match tier {
             CatchUpTier::Short => {
-                // Tier 1（<= 1h）：按小步推进，保留既有小憩腺苷清除与 1h 唤醒不催旧账语义。
+                // Tier 1（<= 1h）：按小步推进腺苷与消化代谢，保留既有小憩语义。
                 self.behavior.catch_up_adenosine(&mut self.stats, capped_ms);
+                let digest = self
+                    .stomach
+                    .digest(BodyState::Sleeping, capped_ms, &self.bio_tuning);
+                let profile = self.cat_profile_light();
+                let outcome = self.metabolic.step_activity(
+                    crate::stats::MetabolicActivityInput {
+                        profile: &profile,
+                        body_fat: before.weight,
+                        muscle: before.muscle,
+                        activity: crate::stats::ActivityLevel::Resting,
+                        drained_kcal: digest.drained_kcal,
+                        steps_delta: 0,
+                        extra_active_kcal: 0.0,
+                        dt_ms: capped_ms,
+                    },
+                    &self.bio_tuning,
+                );
+                let mut n = self.stats.needs();
+                n.hunger = (n.hunger + digest.hunger_delta).clamp(0.0, 100.0);
+                n.weight = clamp_body_drift(before.weight, before.weight + outcome.body_fat_delta);
+                n.muscle = clamp_body_drift(before.muscle, before.muscle + outcome.muscle_delta);
+                n.health = (n.health + outcome.health_delta).clamp(0.0, 100.0);
+                self.stats.restore_needs(n);
+                let _ =
+                    self.social_battery
+                        .recover(BodyState::Sleeping, capped_ms, &self.bio_tuning);
                 capped_ms
             }
             CatchUpTier::Overnight => {
-                // Tier 2（1h..=12h）：前 8h 深度睡眠腺苷清除；8..=12h 按睡眠低速率温和延续饥渴并保持疲劳平稳。
+                // Tier 2（1h..=12h）：前 8h 深度睡眠腺苷清除；胃内余粮整夜排空并走静息 BMR 代谢结算。
                 let deep_ms = capped_ms.min(DEEP_SLEEP_CAP_MS);
                 self.behavior.catch_up_adenosine(&mut self.stats, deep_ms);
+                let digest = self.stomach.flush_all(&self.bio_tuning);
+                let profile = self.cat_profile_light();
+                let outcome = self.metabolic.step_activity(
+                    crate::stats::MetabolicActivityInput {
+                        profile: &profile,
+                        body_fat: before.weight,
+                        muscle: before.muscle,
+                        activity: crate::stats::ActivityLevel::Resting,
+                        drained_kcal: digest.drained_kcal,
+                        steps_delta: 0,
+                        extra_active_kcal: 0.0,
+                        dt_ms: capped_ms,
+                    },
+                    &self.bio_tuning,
+                );
+                let mut n = self.stats.needs();
                 if capped_ms > DEEP_SLEEP_CAP_MS {
                     let extra_h = (capped_ms - DEEP_SLEEP_CAP_MS) as f32 / 3_600_000.0;
-                    let mut n = self.stats.needs();
                     n.hunger = (n.hunger + 2.5 * extra_h).min(68.0);
                     n.thirst = (n.thirst + 3.5 * extra_h).min(64.0);
-                    n.weight = (n.weight - 0.1 * extra_h).clamp(0.0, 100.0);
-                    self.stats.restore_needs(n);
                 }
+                n.hunger = (n.hunger + digest.hunger_delta).clamp(0.0, 100.0);
+                n.weight = clamp_body_drift(before.weight, before.weight + outcome.body_fat_delta);
+                n.muscle = clamp_body_drift(before.muscle, before.muscle + outcome.muscle_delta);
+                n.health = (n.health + outcome.health_delta).clamp(0.0, 100.0);
+                self.stats.restore_needs(n);
+                self.social_battery.restore_full();
                 deep_ms
             }
             CatchUpTier::Weekend => {
                 // Tier 3（12h..=72h）：前 8h 深度睡眠；8..=72h 进入自主维持态（低耗平衡，防饥渴跌健康）。
                 self.behavior
                     .catch_up_adenosine(&mut self.stats, DEEP_SLEEP_CAP_MS);
+                let _ = self.stomach.flush_all(&self.bio_tuning);
+                self.metabolic.energy_balance = 0.0;
+                self.metabolic.reset_rolling_window();
+                self.social_battery.restore_full();
                 let extra_days = (capped_ms - DEEP_SLEEP_CAP_MS) as f32 / 86_400_000.0;
                 let mut n = self.stats.needs();
                 n.hunger = n.hunger.min(62.0);
@@ -161,8 +210,9 @@ impl World {
                 n.fatigue = n.fatigue.min(30.0);
                 n.health = n.health.max(75.0);
                 // 自主维持态按微弱低耗平衡（约 -5 kcal/天），轻微向自然基线收拢。
-                n.weight = clamp_body_drift(before.weight, n.weight - 0.2 * extra_days);
-                let mus_target = n.muscle + (35.0 - n.muscle) * (0.04 * extra_days).min(0.15);
+                n.weight = clamp_body_drift(before.weight, before.weight - 0.2 * extra_days);
+                let mus_target =
+                    before.muscle + (35.0 - before.muscle) * (0.04 * extra_days).min(0.15);
                 n.muscle = clamp_body_drift(before.muscle, mus_target);
                 self.stats.restore_needs(n);
                 DEEP_SLEEP_CAP_MS
@@ -171,6 +221,10 @@ impl World {
                 // Tier 4（> 72h，封顶 366d）：前 72h 过渡至安全思念稳态，体脂与肌肉漂移钳制在 ±3.0 内。
                 self.behavior
                     .catch_up_adenosine(&mut self.stats, DEEP_SLEEP_CAP_MS);
+                let _ = self.stomach.flush_all(&self.bio_tuning);
+                self.metabolic.energy_balance = 0.0;
+                self.metabolic.reset_rolling_window();
+                self.social_battery.restore_full();
                 let extra_days = (capped_ms - CATCH_UP_TIER3_MAX_MS) as f32 / 86_400_000.0;
                 let blend = (extra_days / 30.0).min(1.0) * 0.25;
                 let mut n = self.stats.needs();
@@ -195,7 +249,7 @@ impl World {
         self.stats.restore_needs(after);
 
         self.age_months = crate::stats::advance_age(self.age_months, capped_ms);
-        self.affect.tick(capped_ms);
+        self.tick_affect_modulated(capped_ms);
         self.mind.back_from_sleep(slept_for_mind);
 
         let final_n = self.stats.needs();
@@ -251,6 +305,7 @@ impl World {
             let before_thirst = needs.thirst;
             needs.thirst = (needs.thirst + AUTO_DRINK_THIRST_DELTA).clamp(0.0, 100.0);
             needs.health = (needs.health + AUTO_DRINK_HEALTH_DELTA).clamp(0.0, 100.0);
+            self.stomach.stomach_fullness = (self.stomach.stomach_fullness + 0.08).clamp(0.0, 1.0);
             changed = true;
             self.self_care.last_auto_drink = Some(now);
             self.self_care.auto_drink_count = self.self_care.auto_drink_count.saturating_add(1);
@@ -264,8 +319,7 @@ impl World {
             });
         }
 
-        // 2. 自主觅食：hunger >= 82.0 且距上次主人投喂 >= 45 分钟。
-        // Slice 3 钩子：后续接入 stomach_fullness +0.25、energy_balance +55 kcal。
+        // 2. 自主觅食：hunger >= 82.0 且距上次主人投喂 >= 45 分钟，接通胃充盈与能量结余池钩子。
         let eat_ready = needs.hunger >= AUTO_EAT_HUNGER_THRESHOLD
             && self.self_care.since_owner_feed(now) >= AUTO_EAT_IDLE_MS
             && self
@@ -275,6 +329,13 @@ impl World {
         if eat_ready {
             let before_hunger = needs.hunger;
             needs.hunger = (needs.hunger + AUTO_EAT_HUNGER_DELTA).clamp(0.0, 100.0);
+            needs.health = (needs.health + 1.8).clamp(0.0, 100.0);
+            // 常规自主觅食补入 +0.25 胃充盈与 +85 kcal 维持量；落入偏瘦安全线（< 24）时清零负赤字，防止 90 天零互动跌破低脂保护线。
+            if needs.weight < 24.0 && self.metabolic.energy_balance < 0.0 {
+                self.metabolic.energy_balance = 0.0;
+            }
+            self.stomach.stomach_fullness = (self.stomach.stomach_fullness + 0.25).clamp(0.0, 1.0);
+            self.metabolic.add_energy_kcal(85.0, &self.bio_tuning);
             changed = true;
             self.self_care.last_auto_eat = Some(now);
             self.self_care.auto_eat_count = self.self_care.auto_eat_count.saturating_add(1);
@@ -282,8 +343,8 @@ impl World {
                 level: LogLevel::Info,
                 target: "bio".into(),
                 message: format!(
-                    "self_care kind=auto_eat hunger_before={before_hunger:.1} hunger_after={:.1} health={:.1}",
-                    needs.hunger, needs.health
+                    "self_care kind=auto_eat hunger_before={before_hunger:.1} hunger_after={:.1} fullness={:.2} energy_balance={:.1} health={:.1}",
+                    needs.hunger, self.stomach.stomach_fullness, self.metabolic.energy_balance, needs.health
                 ),
             });
         }
@@ -315,16 +376,17 @@ impl World {
         if self.onboard.is_some() || self.depart.is_some() {
             return Vec::new();
         }
-        let body = if self.behavior.current == Behavior::Sleep {
-            BodyState::Sleeping
+        let (body, activity) = if self.behavior.current == Behavior::Sleep {
+            (BodyState::Sleeping, crate::stats::ActivityLevel::Resting)
         } else {
-            BodyState::Awake
+            (BodyState::Awake, crate::stats::ActivityLevel::Calm)
         };
-        self.stats
-            .advance_adenosine(body, dt_ms, self.behavior.adenosine_rates());
+        self.step_bio_metabolism_with_activity(body, activity, dt_ms);
         self.age_months = crate::stats::advance_age(self.age_months, dt_ms);
-        self.affect.tick(dt_ms);
-        self.maybe_self_care(mono)
+        self.tick_affect_modulated(dt_ms);
+        let (_, mut effects) = self.recover_social_battery(body, dt_ms);
+        effects.extend(self.maybe_self_care(mono));
+        effects
     }
 }
 

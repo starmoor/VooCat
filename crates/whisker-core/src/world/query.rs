@@ -221,16 +221,14 @@ impl World {
         };
     }
 
-    /// 实时有效活泼度（`3.0..=100.0`）。
+    /// 实时有效活泼度（`3.0..=100.0`，走 L4 `CapabilityView` 三段体脂曲线与微天气联动）。
     pub fn effective_lively(&self) -> f32 {
-        self.personality
-            .effective_lively(&self.stats.needs(), self.age_months)
+        self.capability_view().effective_lively
     }
 
     /// 实时有效慵懒度（`100 - effective_lively`）。
     pub fn effective_lazy(&self) -> f32 {
-        self.personality
-            .effective_lazy(&self.stats.needs(), self.age_months)
+        self.capability_view().effective_lazy
     }
 
     /// 当前动态性格标签。

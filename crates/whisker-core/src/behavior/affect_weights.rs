@@ -2,10 +2,11 @@
 //! 平静态 `Affect::default()`（`0, 0, 0`）与默认心境 `MoodTone::Content` 严格返回 `1.0`，保证开发期基准分布零漂移。
 
 use crate::affect::Affect;
+use crate::stats::CapabilityView;
 #[cfg(test)]
 use crate::stats::MoodTone;
 
-use super::Behavior;
+use super::{ActionWeights, Behavior};
 
 /// 行为权重乘子下限（防止零死锁或负权重）。
 pub const AFFECT_MULT_MIN: f32 = 0.25;
@@ -45,6 +46,101 @@ pub fn affect_weight_multiplier(affect: Affect, behavior: Behavior) -> f32 {
         raw.clamp(AFFECT_MULT_MIN, AFFECT_MULT_MAX)
     } else {
         1.0
+    }
+}
+
+/// 按 L4 只读 `CapabilityView`（体能、活泼度、社交电量过载与微天气联动）连续调制行为权重乘子，
+/// 结果严格有限且位于 `[AFFECT_MULT_MIN, AFFECT_MULT_MAX]`。
+pub fn capability_weight_multiplier(cap: &CapabilityView, behavior: Behavior) -> f32 {
+    let stamina = if cap.physical_stamina.is_finite() {
+        cap.physical_stamina.clamp(0.05, 1.0)
+    } else {
+        0.5
+    };
+    let lively_norm = if cap.effective_lively.is_finite() {
+        (cap.effective_lively / 100.0).clamp(0.03, 1.0)
+    } else {
+        0.5
+    };
+    let sleep_p = if cap.sleep_pressure.is_finite() {
+        cap.sleep_pressure.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let weather_mob = if cap.weather_mod.mobility_weight_mult.is_finite() {
+        cap.weather_mod.mobility_weight_mult.clamp(0.5, 1.5)
+    } else {
+        1.0
+    };
+    let jump_scale = if cap.jump_height_scale.is_finite() {
+        cap.jump_height_scale.clamp(0.45, 1.25)
+    } else {
+        1.0
+    };
+    let over = cap.overstimulated;
+
+    let raw = match behavior {
+        Behavior::Walk => {
+            let energy = 0.65 + 0.50 * stamina;
+            let social = if over { 0.85 } else { 1.0 };
+            energy * weather_mob * social
+        }
+        Behavior::Jump => {
+            let energy = (0.50 + 0.65 * stamina) * (0.60 + 0.40 * jump_scale);
+            let social = if over { 0.70 } else { 1.0 };
+            energy * weather_mob * social
+        }
+        Behavior::Groom => {
+            if over {
+                1.45
+            } else {
+                1.0 + 0.15 * (1.0 - lively_norm)
+            }
+        }
+        Behavior::Yawn | Behavior::Sleep => {
+            let excess = (sleep_p - 0.35).max(0.0) / 0.65;
+            1.0 + 0.45 * excess + cap.weather_mod.sleep_pressure_offset.max(0.0) * 1.5
+        }
+        Behavior::Idle => {
+            let rest = 0.85 + 0.35 * (1.0 - lively_norm) + 0.20 * sleep_p;
+            if over { rest * 1.15 } else { rest }
+        }
+        Behavior::Pounce | Behavior::ChaseCursor | Behavior::ChasePeer => {
+            let energy = 0.55 + 0.60 * stamina;
+            if over { energy * 0.50 } else { energy }
+        }
+        Behavior::Nuzzle | Behavior::Knead | Behavior::Greet => {
+            if over {
+                0.45
+            } else {
+                0.85 + 0.30 * (cap.effective_dependency.clamp(0.0, 100.0) / 100.0)
+            }
+        }
+        Behavior::Stretch | Behavior::Peek | Behavior::Watch => 0.85 + 0.30 * lively_norm,
+        Behavior::Type | Behavior::Held | Behavior::Drop => 1.0,
+    };
+    if raw.is_finite() {
+        raw.clamp(AFFECT_MULT_MIN, AFFECT_MULT_MAX)
+    } else {
+        1.0
+    }
+}
+
+/// 将 L4 `CapabilityView` 的连续权重乘子应用到自主日常 5 槽动作权重上，保持各槽有限非负。
+pub fn apply_capability_to_action_weights(
+    weights: ActionWeights,
+    cap: &CapabilityView,
+) -> ActionWeights {
+    let scale = |w: f32, b: Behavior| {
+        let out = w * capability_weight_multiplier(cap, b);
+        if out.is_finite() { out.max(0.0) } else { 0.0 }
+    };
+    ActionWeights {
+        walk: scale(weights.walk, Behavior::Walk),
+        jump: scale(weights.jump, Behavior::Jump),
+        groom: scale(weights.groom, Behavior::Groom),
+        yawn: scale(weights.yawn, Behavior::Yawn),
+        idle: scale(weights.idle, Behavior::Idle),
     }
 }
 

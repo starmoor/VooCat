@@ -1,7 +1,6 @@
 //! 小鱼干 / 猫条交互投喂状态机：驱动 3.8s~4.2s 满足咀嚼/舔舐演出、饱腹与情绪提升、`SoundCue::Munch` 节拍音效与安全退场门控。
 
 use crate::{
-    affect::AffectChannel,
     event::TreatKind,
     stage_prop::{PropKind, sample_interactive_prop},
 };
@@ -154,6 +153,22 @@ impl World {
             self.exit_treat_safely();
             return Vec::new();
         }
+        let food_kind = match kind {
+            TreatKind::Fish => crate::stats::FoodKind::TreatFish,
+            TreatKind::Tube => crate::stats::FoodKind::TreatTube,
+        };
+        let joy_boost = match kind {
+            TreatKind::Fish => 0.30,
+            TreatKind::Tube => 0.34,
+        };
+        let (feed_res, mut effects) = self.apply_bio_feed(food_kind, 10.0, joy_boost);
+        if !feed_res.outcome.is_accepted() {
+            let _ = self
+                .behavior
+                .force_micro(crate::behavior::MicroId::EarSwivel, None);
+            return effects;
+        }
+
         // 让出其他互斥舞台互动，保证投喂道具干净入场。
         if self.laser_active() {
             self.exit_laser_safely(true);
@@ -179,17 +194,10 @@ impl World {
         self.treat.fed_count = self.treat.fed_count.saturating_add(1);
         self.treat.last_satisfied_at = Some(now);
 
-        self.stats.apply(Action::Snack);
-        let joy_boost = match kind {
-            TreatKind::Fish => 0.30,
-            TreatKind::Tube => 0.34,
-        };
-        self.affect.apply_impulse(AffectChannel::Joy, joy_boost);
         self.behavior.note_action(Action::Snack, now);
         self.rig_blender.apply_impulse(0.0, 72.0, 6.0);
         self.current_rig = None;
 
-        let mut effects = Vec::new();
         let (init_cue, init_gain) = match kind {
             TreatKind::Fish => (SoundCue::Munch, 0.78),
             TreatKind::Tube => (SoundCue::TreatMeow, 0.86),

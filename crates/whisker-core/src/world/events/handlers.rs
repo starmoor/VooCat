@@ -36,8 +36,7 @@ impl World {
         } else {
             BodyState::Awake
         };
-        self.stats
-            .advance_adenosine(body, dt, self.behavior.adenosine_rates());
+        self.step_bio_metabolism(body, dt);
         self.age_months = crate::stats::advance_age(self.age_months, dt);
         let mut effects = self.usage_effects();
         effects.extend(self.maybe_self_care(mono));
@@ -62,7 +61,8 @@ impl World {
             if let Some(say) = self.mind.observe(&mind_ctx, &self.signals[self.seen..]) {
                 self.wake_behavior(mono);
                 if let Some(action) = say.with {
-                    self.stats.apply(action);
+                    let (_, bio_fx) = self.apply_bio_action(action, mono);
+                    effects.extend(bio_fx);
                     self.behavior.note_action(action, mono);
                     self.apply_care_reaction(action, mono);
                 } else {
@@ -179,15 +179,21 @@ impl World {
         if let Some(action) = MENU_ACTIONS.get(item).copied() {
             self.note_owner_interaction(now, matches!(action, Action::Eat | Action::Snack));
             if self.cover.is_active() || self.perception.password_focus {
-                self.stats.apply(action);
-                self.behavior.note_action(action, now);
+                let (accepted, _) = self.apply_bio_action(action, now);
+                if accepted {
+                    self.behavior.note_action(action, now);
+                }
                 self.sync_password_cover(now);
                 return vec![];
+            }
+            let (accepted, mut effects) = self.apply_bio_action(action, now);
+            if !accepted {
+                return effects;
             }
             // 被摸被喂的时候猫可能在睡，先叫醒再说；用事件带来的时刻避免气泡立刻过期。
             self.wake_behavior(now);
             self.behavior.note_action(action, now);
-            let mut effects = vec![self.react(action)];
+            effects.push(self.react(action));
             self.apply_care_reaction(action, now);
             let (cue, gain) = match action {
                 Action::Pet => (SoundCue::Purr, 0.70),

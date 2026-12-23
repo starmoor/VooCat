@@ -85,18 +85,47 @@ impl Affect {
         }
     }
 
+    /// 注入经性格气质（`boldness` / `effective_softness`）调制的情绪脉冲；
+    /// 正向脉冲乘以对应通道倍率，负向安抚脉冲保持原值，严格守恒 `joy + max(fear, anger) <= 1.0`。
+    pub fn apply_modulated_impulse(
+        &mut self,
+        channel: AffectChannel,
+        raw_delta: f32,
+        modulation: crate::stats::AffectModulation,
+    ) {
+        if !raw_delta.is_finite() || raw_delta == 0.0 {
+            return;
+        }
+        let delta = if raw_delta > 0.0 {
+            modulation.scale_impulse(channel, raw_delta)
+        } else {
+            raw_delta
+        };
+        self.apply_impulse(channel, delta);
+    }
+
     /// 按各通道半衰期向平静 `(0, 0, 0)` 做指数衰减。
     pub fn tick(&mut self, dt_ms: u64) {
+        self.tick_modulated(dt_ms, crate::stats::AffectModulation::default());
+    }
+
+    /// 按 `boldness` 调制的惊恐半衰期向平静 `(0, 0, 0)` 做指数衰减。
+    pub fn tick_modulated(&mut self, dt_ms: u64, modulation: crate::stats::AffectModulation) {
         if dt_ms == 0 {
             return;
         }
         let sec = dt_ms.min(MAX_TICK_MS) as f32 / 1000.0;
+        let fear_mult = if modulation.fear_half_life_mult.is_finite() {
+            modulation.fear_half_life_mult.clamp(0.5, 2.0)
+        } else {
+            1.0
+        };
         let decay = |v: f32, half_life: f32| {
             let next = unit(v) * 0.5_f32.powf(sec / half_life);
             if next < EPSILON { 0.0 } else { next }
         };
         self.joy = decay(self.joy, HALF_LIFE_JOY_SEC);
-        self.fear = decay(self.fear, HALF_LIFE_FEAR_SEC);
+        self.fear = decay(self.fear, HALF_LIFE_FEAR_SEC * fear_mult);
         self.anger = decay(self.anger, HALF_LIFE_ANGER_SEC);
     }
 
@@ -178,5 +207,39 @@ mod tests {
         assert!((a.anger - 0.4).abs() < 1e-4);
         a.tick(3_600_000);
         assert_eq!(a, Affect::default());
+    }
+
+    #[test]
+    fn modulated_impulse_and_fear_half_life_follow_traits() {
+        let bold_soft = crate::stats::AffectModulation::from_traits(100.0, 100.0);
+        let timid_tough = crate::stats::AffectModulation::from_traits(0.0, 0.0);
+
+        let mut a = Affect::default();
+        let mut b = Affect::default();
+        a.apply_modulated_impulse(AffectChannel::Fear, 0.5, bold_soft);
+        b.apply_modulated_impulse(AffectChannel::Fear, 0.5, timid_tough);
+        assert!(a.fear < b.fear);
+
+        // 胆大猫惊恐半衰期更短，衰减更快。
+        let mut fa = Affect {
+            fear: 0.8,
+            ..Default::default()
+        };
+        let mut fb = Affect {
+            fear: 0.8,
+            ..Default::default()
+        };
+        fa.tick_modulated(45_000, bold_soft);
+        fb.tick_modulated(45_000, timid_tough);
+        assert!(fa.fear < fb.fear);
+
+        // 软萌猫 Joy 脉冲更强、Anger 脉冲更弱，且守恒三角不等式。
+        let mut ja = Affect::default();
+        let mut jb = Affect::default();
+        ja.apply_modulated_impulse(AffectChannel::Joy, 0.5, bold_soft);
+        jb.apply_modulated_impulse(AffectChannel::Joy, 0.5, timid_tough);
+        assert!(ja.joy > jb.joy);
+        ja.apply_modulated_impulse(AffectChannel::Anger, 0.8, bold_soft);
+        assert!(ja.joy + ja.fear.max(ja.anger) <= 1.0 + 1e-6);
     }
 }

@@ -50,7 +50,10 @@ mod weights;
 use crate::geom::safe_scale;
 pub(super) use crate::terrain::FALL_G;
 pub use crate::terrain::solve_parabola;
-pub use affect_weights::{AFFECT_MULT_MAX, AFFECT_MULT_MIN, affect_weight_multiplier};
+pub use affect_weights::{
+    AFFECT_MULT_MAX, AFFECT_MULT_MIN, affect_weight_multiplier, apply_capability_to_action_weights,
+    capability_weight_multiplier,
+};
 pub use care::{CareReaction, care_reaction};
 pub use dizzy::{DIZZY_DEFAULT_MS, sample_preview_dizzy};
 pub use geom::{clamp_point, floor_y, home_nest};

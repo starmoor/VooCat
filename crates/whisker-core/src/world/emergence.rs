@@ -135,9 +135,10 @@ impl World {
             || self.engagement_snapshot().hand_play_active
     }
 
-    /// 按当前性格 × 心情、疲劳度、时段与键盘活跃度计算 5 类候选演出的相对权重。
+    /// 按当前性格 × 心情、疲劳度、微天气联动、社交过载与键盘活跃度计算 5 类候选演出的相对权重。
     fn emergence_weights(&self) -> [(EmergenceKind, f32); 5] {
         let snap = self.engagement_snapshot();
+        let cap = self.capability_view();
         let needs = self.stats.needs();
         let fatigue_norm = (needs.fatigue / 100.0).clamp(0.0, 1.0);
         let energy_factor = (1.0 - fatigue_norm * 0.85).clamp(0.05, 1.0);
@@ -151,9 +152,13 @@ impl World {
         } else {
             1.0
         };
+        let social_play_mult = if cap.overstimulated { 0.25 } else { 1.0 };
 
-        let play_drive =
-            snap.playfulness * (0.40 + 0.60 * snap.curious_norm) * energy_factor * play_damp;
+        let play_drive = snap.playfulness
+            * (0.40 + 0.60 * snap.curious_norm)
+            * energy_factor
+            * play_damp
+            * social_play_mult;
         let yarn_w = if play_drive >= 0.28 {
             play_drive * 0.56
         } else {
@@ -165,10 +170,12 @@ impl World {
             0.0
         };
 
-        let lazy_drive = ((1.0 - snap.lively_norm) * 0.55 + fatigue_norm * 0.45).clamp(0.0, 1.0);
+        let lazy_drive =
+            ((1.0 - snap.lively_norm) * 0.55 + cap.sleep_pressure * 0.45).clamp(0.0, 1.0);
         let afternoon = self.local_hour().is_some_and(|h| (13..=17).contains(&h));
         let sunbath_w = if lazy_drive >= 0.46 || afternoon {
-            let base = lazy_drive * 0.50 + if afternoon { 0.24 } else { 0.0 };
+            let base = (lazy_drive * 0.50 + if afternoon { 0.24 } else { 0.0 })
+                * cap.weather_mod.sunbath_weight_mult;
             if low_mood && hungry {
                 base * 0.45
             } else {
@@ -178,7 +185,7 @@ impl World {
             0.0
         };
         let nest_w = if self.nest_status().placed && lazy_drive >= 0.50 {
-            lazy_drive * 0.62
+            lazy_drive * 0.62 * cap.weather_mod.cozy_nest_weight_mult
         } else {
             0.0
         };
