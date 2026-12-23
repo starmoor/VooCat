@@ -167,6 +167,7 @@ impl World {
                 self.landing_fx_ms = Some(next);
             }
         }
+        let mut drag_shake_effects = Vec::new();
         let world_accel = if prev_tick_at.is_some() && dt_ms <= 0.0 {
             [0.0, 0.0]
         } else {
@@ -223,6 +224,8 @@ impl World {
                     .step_drag_shake(now, facing_dt_ms, self.win_accel)
             {
                 self.apply_modulated_affect(crate::affect::AffectChannel::Fear, 0.18);
+                drag_shake_effects =
+                    self.apply_trust_event(crate::stats::bonding::TrustEvent::DragShake, now);
             }
             accel
         };
@@ -266,7 +269,10 @@ impl World {
                     .step_with_forces(make_rig_target(), dt_ms, world_accel);
             self.current_rig = Some((now, blended_rig));
         }
+        let boundary_effects = self.tick_respect_boundary(now);
         let mut effects = onboard_effects;
+        effects.extend(drag_shake_effects);
+        effects.extend(boundary_effects);
         effects.extend(pomodoro_effects);
         effects.extend(laser_effects);
         effects.extend(peek_box_effects);

@@ -1,6 +1,10 @@
 //! 「摸头呼噜」连抚节奏反馈与敏感区差异反应状态机（ID-52）：区分头/下巴/背舒适区渐进式呼噜与尾巴/肚皮敏感区真猫小脾气反应。
 
-use crate::{affect::AffectChannel, behavior::MicroId};
+use crate::{
+    affect::AffectChannel,
+    behavior::MicroId,
+    stats::bonding::{BellyBoundary, TailReaction, TrustEvent},
+};
 
 use super::*;
 
@@ -118,6 +122,8 @@ pub(super) struct PettingState {
     last_protest_at: Option<MonoMs>,
     comfort_purr_count: u32,
     sensitive_protest_count: u32,
+    rough_stroke: bool,
+    session_active: bool,
 }
 
 impl PettingState {
@@ -136,7 +142,13 @@ impl PettingState {
             last_protest_at: None,
             comfort_purr_count: 0,
             sensitive_protest_count: 0,
+            rough_stroke: false,
+            session_active: false,
         }
+    }
+
+    pub(super) fn rough_stroke(&self) -> bool {
+        self.rough_stroke
     }
 
     pub(super) fn purr_intensity(&self) -> f32 {
@@ -158,6 +170,7 @@ impl PettingState {
         self.stroke_distance_px = 0.0;
         self.sensitive_ms = 0;
         self.sensitive_distance_px = 0.0;
+        self.rough_stroke = false;
     }
 
     fn status(&self) -> PettingStatus {
@@ -196,10 +209,27 @@ impl World {
             || self.scratch_break_active()
     }
 
+    /// 判断给定分区在当前信任、情绪与电量下是否作为舒适区开放。
+    pub(super) fn zone_is_comfort(&self, zone: PetZone) -> bool {
+        match zone {
+            PetZone::Head | PetZone::Chin | PetZone::Back => true,
+            PetZone::Belly => self.current_belly_boundary().is_comfort(),
+            PetZone::Tail => false,
+        }
+    }
+
+    fn end_petting_session_if_active(&mut self) {
+        if self.petting.session_active {
+            self.petting.session_active = false;
+            self.trust.end_pet_session();
+        }
+    }
+
     /// 在 `Event::Cursor` 到达时更新猫体分区与累计抚摸移动行程。
     pub(super) fn note_petting_cursor(&mut self, pos: Point, on_body: bool) {
         if !on_body || self.petting_suppressed() {
             self.petting.reset_active_stroke();
+            self.end_petting_session_if_active();
             return;
         }
         let zone = classify_pet_zone(pos, self.rect(), self.behavior.facing_left);
@@ -210,9 +240,19 @@ impl World {
             dx.hypot(dy)
         });
         let now = self.last_mono.unwrap_or(self.last_tick);
+        let dt_move_ms = self
+            .petting
+            .last_move_ms
+            .map_or(0, |prev| now.0.saturating_sub(prev.0));
         if moved_px >= 1.0 {
+            let speed_px_s = if dt_move_ms > 0 {
+                moved_px / (dt_move_ms as f32 / 1000.0)
+            } else {
+                0.0
+            };
+            self.petting.rough_stroke = moved_px >= 90.0 || speed_px_s > 1_200.0;
             self.petting.last_move_ms = Some(now);
-            if zone.is_comfort() {
+            if self.zone_is_comfort(zone) {
                 self.petting.stroke_distance_px =
                     (self.petting.stroke_distance_px + moved_px).min(1_000.0);
                 self.petting.sensitive_ms = 0;
@@ -228,13 +268,13 @@ impl World {
         self.petting.last_cursor = Some(pos);
     }
 
-    /// 尝试触发一次敏感区（尾巴/肚皮）真猫小脾气反应（带冷却防刷屏）。
+    /// 尝试触发一次敏感区（尾巴/未解锁肚皮）真猫小脾气反应（带冷却防刷屏与信任软化）。
     pub(super) fn try_trigger_sensitive_protest(
         &mut self,
         zone: PetZone,
         now: MonoMs,
     ) -> Vec<Effect> {
-        if !zone.is_sensitive() || self.petting_suppressed() {
+        if self.zone_is_comfort(zone) || self.petting_suppressed() {
             return Vec::new();
         }
         if let Some(last) = self.petting.last_protest_at
@@ -250,24 +290,33 @@ impl World {
         self.petting.purr_intensity = 0.0;
         self.petting.stroke_ms = 0;
         self.petting.stroke_distance_px = 0.0;
+        self.end_petting_session_if_active();
 
-        self.apply_modulated_affect(AffectChannel::Anger, 0.22);
-        let dodge_x = if self.behavior.facing_left {
-            48.0
+        let gentle_tail =
+            zone == PetZone::Tail && self.trust.tail_reaction() == TailReaction::GentlePullAway;
+        let (anger_delta, dodge_mag, dodge_y, micro, sound_gain) = if gentle_tail {
+            (0.08, 20.0, -25.0, MicroId::TailTipFlick, 0.42)
         } else {
-            -48.0
+            (0.22, 48.0, -65.0, MicroId::EarFlatten, 0.58)
         };
-        self.rig_blender.apply_impulse(dodge_x, -65.0, 9.0);
-        if self.behavior.force_micro(MicroId::EarFlatten, None).is_ok() {
+        self.apply_modulated_affect(AffectChannel::Anger, anger_delta);
+        let dodge_x = if self.behavior.facing_left {
+            dodge_mag
+        } else {
+            -dodge_mag
+        };
+        self.rig_blender.apply_impulse(dodge_x, dodge_y, 9.0);
+        if self.behavior.force_micro(micro, None).is_ok() {
             self.current_rig = None;
         }
 
-        let mut effects = Vec::new();
-        if let Some(snd) = self.try_emit_sound(SoundCue::Chirp, 0.58, now) {
+        let mut effects = self.apply_trust_event(TrustEvent::SensitiveProtest, now);
+        if let Some(snd) = self.try_emit_sound(SoundCue::Chirp, sound_gain, now) {
             effects.push(snd);
         }
         if !self.perception.is_quiet() && !self.pomodoro.is_quiet_focus() && !self.do_not_disturb {
             let text = match zone {
+                PetZone::Tail if gentle_tail => "尾巴轻轻碰一下就好喵~",
                 PetZone::Tail => "尾巴不许乱捏！",
                 PetZone::Belly => "肚皮是禁区喵！",
                 _ => "轻点呀喵！",
@@ -288,16 +337,19 @@ impl World {
         let dt = (dt_ms as f32 / 1000.0).min(0.25);
         if self.petting_suppressed() {
             self.petting.reset_active_stroke();
+            self.end_petting_session_if_active();
             self.petting.purr_intensity = (self.petting.purr_intensity - dt * 0.9).max(0.0);
             return Vec::new();
         }
         if !self.on_body {
             self.petting.reset_active_stroke();
+            self.end_petting_session_if_active();
             self.petting.purr_intensity = (self.petting.purr_intensity - dt * 0.45).max(0.0);
             return Vec::new();
         }
 
         let Some(zone) = self.petting.zone else {
+            self.end_petting_session_if_active();
             self.petting.purr_intensity = (self.petting.purr_intensity - dt * 0.45).max(0.0);
             return Vec::new();
         };
@@ -306,7 +358,37 @@ impl World {
             .last_move_ms
             .is_some_and(|t| now.0.saturating_sub(t.0) <= PET_STROKE_WINDOW_MS);
 
-        if zone.is_sensitive() {
+        let belly_comfort_rate = if zone == PetZone::Belly {
+            match self.current_belly_boundary() {
+                BellyBoundary::Comfort { purr_rate } => Some(purr_rate),
+                BellyBoundary::Forbidden { protest_ms } => {
+                    self.petting.purr_intensity = (self.petting.purr_intensity - dt * 0.9).max(0.0);
+                    if recently_moved {
+                        self.petting.sensitive_ms = self.petting.sensitive_ms.saturating_add(dt_ms);
+                    }
+                    if self.petting.sensitive_ms >= protest_ms
+                        || self.petting.sensitive_distance_px >= PET_SENSITIVE_DIST_PX
+                    {
+                        return self.try_trigger_sensitive_protest(zone, now);
+                    }
+                    return Vec::new();
+                }
+                BellyBoundary::Cautious { protest_ms } => {
+                    self.petting.purr_intensity = (self.petting.purr_intensity - dt * 0.9).max(0.0);
+                    if recently_moved {
+                        self.petting.sensitive_ms = self.petting.sensitive_ms.saturating_add(dt_ms);
+                    }
+                    if self.petting.sensitive_ms >= protest_ms {
+                        return self.try_trigger_sensitive_protest(zone, now);
+                    }
+                    return Vec::new();
+                }
+            }
+        } else {
+            None
+        };
+
+        if zone == PetZone::Tail {
             self.petting.purr_intensity = (self.petting.purr_intensity - dt * 0.9).max(0.0);
             if recently_moved {
                 self.petting.sensitive_ms = self.petting.sensitive_ms.saturating_add(dt_ms);
@@ -319,12 +401,18 @@ impl World {
             return Vec::new();
         }
 
-        // 舒适区（头 / 下巴 / 背）：连续轻抚消耗社交电量，未过载时升温进入渐进式呼噜态。
+        // 舒适区（头 / 下巴 / 背 / 信任解锁肚皮）：连续轻抚消耗社交电量，未过载时升温进入渐进式呼噜态。
         let mut effects = Vec::new();
         if recently_moved {
+            self.petting.session_active = true;
+            let was_over = self.social_battery.overstimulated;
             let (_, social_fx) = self.drain_social_petting(dt_ms, now);
             effects.extend(social_fx);
             if self.social_battery.overstimulated {
+                if was_over {
+                    self.bio_phase2.on_force_pet();
+                    effects.extend(self.apply_trust_event(TrustEvent::OverstimulatedForcePet, now));
+                }
                 self.petting.purr_intensity = (self.petting.purr_intensity - dt * 1.2).max(0.0);
                 self.petting.stroke_ms = 0;
                 self.petting.stroke_distance_px = 0.0;
@@ -338,7 +426,8 @@ impl World {
                     PetZone::Chin => 0.85,
                     PetZone::Head => 0.72,
                     PetZone::Back => 0.58,
-                    PetZone::Belly | PetZone::Tail => 0.0,
+                    PetZone::Belly => belly_comfort_rate.unwrap_or(0.0),
+                    PetZone::Tail => 0.0,
                 };
                 self.petting.purr_intensity =
                     (self.petting.purr_intensity + dt * ramp_rate).min(1.0);
@@ -348,6 +437,7 @@ impl World {
             if self.petting.purr_intensity <= 0.01 {
                 self.petting.stroke_ms = 0;
                 self.petting.stroke_distance_px = 0.0;
+                self.end_petting_session_if_active();
             }
         }
 
@@ -380,6 +470,8 @@ impl World {
                 );
                 self.rig_blender
                     .apply_impulse(0.0, 28.0 * self.petting.purr_intensity, 4.0);
+                effects.extend(self.apply_trust_event(TrustEvent::ComfortPurr, now));
+                effects.extend(self.sample_circadian_on_interaction());
             }
         }
 

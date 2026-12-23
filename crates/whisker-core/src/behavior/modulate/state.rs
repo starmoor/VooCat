@@ -8,6 +8,11 @@ impl super::super::BehaviorState {
         self.runner.local_hour = (hour < 24).then_some(hour);
     }
 
+    /// 同步长期信任对被拎起行为微动作（`HeldCurl` / `ScruffStruggle`）的权重倍率。
+    pub fn set_held_weight_mod(&mut self, weight_mod: crate::stats::bonding::HeldWeightMod) {
+        self.micros.set_held_weight_mod(weight_mod);
+    }
+
     /// 当前已注入的本地小时（未注入时为 `None`）。
     pub fn local_hour(&self) -> Option<u8> {
         self.runner.local_hour

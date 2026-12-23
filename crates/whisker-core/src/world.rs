@@ -2,7 +2,7 @@
 //! 管窗口不跑出工作区、透明处点击穿透、拖动、呼吸眨眼与看向光标；
 //! R2 起还养着一个感知状态机，把传感器事件攒成“现在是什么情况”；
 //! R3 起由 `Observe` 推进数值与心思，并由 `Observe`/`Tick` 共享的单调水位入口推进动作与微动作层。
-//! 子模块导航：构造与事件入口 `ctor`、事件分发 `events`、只读查询与存档发言接口 `query`、生物共振 Phase 1 引擎接线 `bio_engine`、离线追赶与在线自主生活兜底 `bio_lifecycle`、调试覆写与诊断 `debug`、运行时表情混合 `expression`、辅助步进与裁剪 `helpers`、心情性格互动大脑与自然鼠标逗猫 `engagement`、智能涌现导演 `emergence`、激光红点逗猫 `laser`、钻纸箱躲猫猫 `peek_box`、零食交互投喂 `treat`、可拨动毛线球 `yarn_ball`、摸头呼噜与敏感区 `petting`、微天气状态机 `weather`、晒太阳与猫抓板解压 `sunbath_scratch`、踩踩肉垫印 `pawprints`、桌面猫窝小基地 `nest`、多猫同屏小剧场 `peer_skit`、每日猫步计步器 `pedometer`、快捷倒计时 `quick_timer`、休息提醒微特效 `rest_cue`、定时收尾仪式 `wind_down`、收尾仪式视觉快照 `wind_down_visual`、趣味闲置微剧场 `idle_theater`、照顾仪式感信号 `ritual_cue`、纪念日轻庆祝信号 `celebration_cue`、四情绪伴随微光信号 `mood_spark_cue`、晨间问候微光信号 `morning_cue`、桌面小水碗与喝水打卡 `water_bowl`、桌面专注呼吸引导 `breathing`、桌面小花盆微养成 `plant`、运行期里程碑快照 `milestones`、专注里程碑彩蛋引擎 `milestone_easter_egg`、氛围情绪粒子推导 `ambient_mood`、纪念日与久坐深夜关怀 `care_nudge`、番茄钟陪伴模式 `pomodoro`、帧率与姿态合成 `pose`、窗口地形与布局复位 `terrain`、窗顶支撑跟踪与失撑恢复 `support`、单拍推进 `tick`。
+//! 子模块导航：构造与事件入口 `ctor`、事件分发 `events`、只读查询与存档发言接口 `query`、生物共振 Phase 1 引擎接线 `bio_engine`、生物共振 Phase 2 信任习惯与昼夜作息接线 `bio_phase2`、离线追赶与在线自主生活兜底 `bio_lifecycle`、调试覆写与诊断 `debug`、运行时表情混合 `expression`、辅助步进与裁剪 `helpers`、心情性格互动大脑与自然鼠标逗猫 `engagement`、智能涌现导演 `emergence`、激光红点逗猫 `laser`、钻纸箱躲猫猫 `peek_box`、零食交互投喂 `treat`、可拨动毛线球 `yarn_ball`、摸头呼噜与敏感区 `petting`、微天气状态机 `weather`、晒太阳与猫抓板解压 `sunbath_scratch`、踩踩肉垫印 `pawprints`、桌面猫窝小基地 `nest`、多猫同屏小剧场 `peer_skit`、每日猫步计步器 `pedometer`、快捷倒计时 `quick_timer`、休息提醒微特效 `rest_cue`、定时收尾仪式 `wind_down`、收尾仪式视觉快照 `wind_down_visual`、趣味闲置微剧场 `idle_theater`、照顾仪式感信号 `ritual_cue`、纪念日轻庆祝信号 `celebration_cue`、四情绪伴随微光信号 `mood_spark_cue`、晨间问候微光信号 `morning_cue`、桌面小水碗与喝水打卡 `water_bowl`、桌面专注呼吸引导 `breathing`、桌面小花盆微养成 `plant`、运行期里程碑快照 `milestones`、专注里程碑彩蛋引擎 `milestone_easter_egg`、氛围情绪粒子推导 `ambient_mood`、纪念日与久坐深夜关怀 `care_nudge`、番茄钟陪伴模式 `pomodoro`、帧率与姿态合成 `pose`、窗口地形与布局复位 `terrain`、窗顶支撑跟踪与失撑恢复 `support`、单拍推进 `tick`。
 
 use crate::{
     anim::Anim,
@@ -32,6 +32,7 @@ use crate::{
 mod ambient_mood;
 mod bio_engine;
 mod bio_lifecycle;
+mod bio_phase2;
 mod breathing;
 mod care_nudge;
 mod celebration_cue;
@@ -255,6 +256,14 @@ pub struct Snapshot {
     pub metabolic_state: crate::stats::MetabolicState,
     /// 先天口味偏置映射（`FoodId -> [0.85, 1.15]`）。
     pub taste_profile: crate::stats::TasteProfile,
+    /// 长期信任值（`0.0..=100.0`，默认 `35.0`）。
+    pub trust: f32,
+    /// 历史最高信任峰值（离线衰减双保底基准）。
+    pub peak_trust: f32,
+    /// 5 类习得玩耍偏好倍率（`[0.60, 1.80]`）。
+    pub play_habits: crate::stats::habits::PlayHabits,
+    /// 主人作息昼夜偏移小时（`[-2.5, +2.5]`）。
+    pub owner_peak_hour_offset: f32,
     /// 上次说喝水提醒的时刻，与今天说没说过早上好。
     pub marks: (Option<crate::time::UnixMs>, Option<crate::time::LocalDay>),
 }
@@ -434,6 +443,14 @@ pub struct World {
     metabolic: crate::stats::MetabolicTracker,
     /// 社交电量迟滞状态机（`<= 0.20` 过刺激疲劳，`>= 0.55` 解除；纯内存）。
     social_battery: crate::stats::SocialBattery,
+    /// 长期信任与依恋边界状态机（`trust` / `peak_trust` 随 `Snapshot` 持久化）。
+    trust: crate::stats::bonding::TrustState,
+    /// 5 类习得玩耍偏好倍率（随 `Snapshot` 持久化）。
+    play_habits: crate::stats::habits::PlayHabits,
+    /// 主人作息昼夜偏移跟踪器（`owner_peak_hour_offset` 随 `Snapshot` 持久化）。
+    circadian: crate::stats::circadian::CircadianTracker,
+    /// Phase 2 纯内存运行期追踪状态（边界尊重计时、日常陪伴累计与最近墙钟）。
+    bio_phase2: bio_phase2::BioPhase2Runtime,
     /// 上一次代谢步进已结算的计步器今日步数基准。
     metabolic_last_steps: u32,
     /// 累计因胃满或犯腻拒食次数。

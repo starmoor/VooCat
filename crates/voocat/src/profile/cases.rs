@@ -31,6 +31,16 @@ fn snapshot() -> Snapshot {
         sex: Sex::Female,
         metabolic_state: MetabolicState::Neutered,
         taste_profile: TasteProfile::from_seed(77),
+        trust: 62.5,
+        peak_trust: 70.0,
+        play_habits: PlayHabits {
+            yarn_ball: 1.25,
+            peek_box: 0.92,
+            sunbath: 1.10,
+            cozy_nest: 1.05,
+            scratch_break: 0.88,
+        },
+        owner_peak_hour_offset: 1.25,
         marks: (Some(UnixMs(123)), Some(LocalDay(20_261_215))),
     }
 }
@@ -209,6 +219,10 @@ fn dirty_profile_values_and_cat_profile_metabolism_zero_are_sanitized() {
         sex: Some("unknown_sex".into()),
         metabolic_state: Some("invalid_state".into()),
         taste_profile: Some(dirty_taste),
+        trust: None,
+        peak_trust: None,
+        play_habits: None,
+        owner_peak_hour_offset: None,
         water_mark: None,
         morning_done: None,
         memory: vec!["   ".into(), "有效记忆".into()],

@@ -117,6 +117,10 @@ impl World {
             sex: self.sex,
             metabolic_state: self.metabolic_state,
             taste_profile: self.taste_profile.clone(),
+            trust: self.trust.value(),
+            peak_trust: self.trust.peak(),
+            play_habits: self.play_habits,
+            owner_peak_hour_offset: self.circadian.offset_hours(),
             marks: self.mind.marks(),
         }
     }
@@ -132,6 +136,11 @@ impl World {
         let mut taste = snapshot.taste_profile;
         taste.sanitize();
         self.taste_profile = taste;
+        self.trust =
+            crate::stats::bonding::TrustState::from_persisted(snapshot.trust, snapshot.peak_trust);
+        self.play_habits = snapshot.play_habits.sanitized();
+        self.circadian =
+            crate::stats::circadian::CircadianTracker::from_offset(snapshot.owner_peak_hour_offset);
         // 窝也要留在活动范围里，并对齐所在屏的地面线（兼容旧版 R9b 窝底留白 24px 存档）。
         let mut nest = self.clamped(snapshot.nest);
         let nest_idx = pick_area_idx(

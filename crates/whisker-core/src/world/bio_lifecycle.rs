@@ -253,7 +253,7 @@ impl World {
         self.mind.back_from_sleep(slept_for_mind);
 
         let final_n = self.stats.needs();
-        vec![Effect::Log {
+        let mut effects = vec![Effect::Log {
             level: LogLevel::Info,
             target: "bio".into(),
             message: format!(
@@ -269,7 +269,16 @@ impl World {
                 final_n.health,
                 self.age_months,
             ),
-        }]
+        }];
+        let elapsed_hours = capped_ms as f32 / 3_600_000.0;
+        if elapsed_hours > crate::stats::bonding::TRUST_OFFLINE_GRACE_HOURS {
+            let mono = self.last_mono.unwrap_or(self.last_tick);
+            effects.extend(self.apply_trust_event(
+                crate::stats::bonding::TrustEvent::OfflineDecay { elapsed_hours },
+                mono,
+            ));
+        }
+        effects
     }
 
     /// 在线「自主生活兜底」门控检查：命中静默/物理/开箱/密码框/拖拽/退场时暂缓。
@@ -367,7 +376,8 @@ impl World {
         self.bump_mono(mono);
         self.cover.tick(mono);
         let (obs_day, local) = local_parts(now, offset_secs);
-        self.behavior.set_local_hour((local.0 / 60) as u8);
+        self.bio_phase2.note_clock(obs_day, local);
+        self.apply_local_hour_with_circadian((local.0 / 3600) as u8);
         self.sync_pedometer_day(obs_day);
         self.sync_water_bowl_day(obs_day);
         if self.last_observe.is_none_or(|prev| mono >= prev) {
@@ -385,6 +395,11 @@ impl World {
         self.age_months = crate::stats::advance_age(self.age_months, dt_ms);
         self.tick_affect_modulated(dt_ms);
         let (_, mut effects) = self.recover_social_battery(body, dt_ms);
+        if self.perception.presence == crate::perceive::Presence::Active && dt_ms > 0 {
+            effects.extend(self.record_circadian_activity(obs_day, local, dt_ms as f32 / 60_000.0));
+            effects.extend(self.advance_daily_company(obs_day, dt_ms, mono));
+        }
+        effects.extend(self.tick_respect_boundary(mono));
         effects.extend(self.maybe_self_care(mono));
         effects
     }

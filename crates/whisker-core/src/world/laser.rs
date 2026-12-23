@@ -334,8 +334,13 @@ impl World {
                 if outcome.hit {
                     self.laser.hit_count = self.laser.hit_count.saturating_add(1);
                     self.milestones.note_laser_catch();
-                    let (_, bio_fx) = self.apply_bio_action(Action::Play, now);
+                    let (_, bio_fx) = self.apply_bio_action_with_play_kind(
+                        Action::Play,
+                        crate::stats::bonding::PlayTrustKind::Laser,
+                        now,
+                    );
                     effects.extend(bio_fx);
+                    effects.extend(self.sample_circadian_on_interaction());
                     self.rig_blender.apply_impulse(0.0, 95.0, 6.0);
                     if let Some(snd) = self.try_emit_sound(SoundCue::Chirp, 0.75, now) {
                         effects.push(snd);

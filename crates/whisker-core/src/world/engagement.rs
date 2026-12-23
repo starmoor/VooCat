@@ -404,6 +404,11 @@ impl World {
             self.apply_modulated_affect(AffectChannel::Joy, 0.14);
             let (_, social_fx) = self.drain_social_play(now);
             effects.extend(social_fx);
+            effects.extend(self.record_play_trust_and_habit(
+                Some(crate::stats::bonding::PlayTrustKind::HandPlay),
+                None,
+                now,
+            ));
             self.metabolic.record_active_kcal(6.0);
             self.rig_blender.apply_impulse(dir * 52.0, -48.0, 7.0);
             if let Some(snd) = self.try_emit_sound(SoundCue::Chirp, 0.52, now) {
@@ -418,6 +423,11 @@ impl World {
                 self.hand_play.owns_look = true;
             }
             self.affect.apply_impulse(AffectChannel::Joy, 0.06);
+            effects.extend(self.record_play_trust_and_habit(
+                Some(crate::stats::bonding::PlayTrustKind::HandPlay),
+                None,
+                now,
+            ));
             self.rig_blender.apply_impulse(0.0, 22.0, 4.0);
             effects.push(Effect::Present);
         } else {

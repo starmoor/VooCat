@@ -12,7 +12,8 @@ impl World {
     ) -> Vec<Effect> {
         self.last_now = Some(now);
         self.bump_mono(mono);
-        let (obs_day, _) = local_parts(now, offset_secs);
+        let (obs_day, obs_local) = local_parts(now, offset_secs);
+        self.bio_phase2.note_clock(obs_day, obs_local);
         self.sync_pedometer_day(obs_day);
         self.sync_water_bowl_day(obs_day);
         let dt = self
@@ -39,6 +40,14 @@ impl World {
         self.step_bio_metabolism(body, dt);
         self.age_months = crate::stats::advance_age(self.age_months, dt);
         let mut effects = self.usage_effects();
+        if self.perception.presence == crate::perceive::Presence::Active && dt > 0 {
+            effects.extend(self.record_circadian_activity(
+                obs_day,
+                obs_local,
+                dt as f32 / 60_000.0,
+            ));
+            effects.extend(self.advance_daily_company(obs_day, dt, mono));
+        }
         effects.extend(self.maybe_self_care(mono));
         let (action_fx, flavor_cue) = self.step_actions(mono);
         effects.extend(action_fx);
@@ -186,14 +195,17 @@ impl World {
                 self.sync_password_cover(now);
                 return vec![];
             }
-            let (accepted, mut effects) = self.apply_bio_action(action, now);
+            let (accepted, bio_fx) = self.apply_bio_action(action, now);
             if !accepted {
-                return effects;
+                return bio_fx;
             }
             // 被摸被喂的时候猫可能在睡，先叫醒再说；用事件带来的时刻避免气泡立刻过期。
             self.wake_behavior(now);
             self.behavior.note_action(action, now);
+            let mut effects = Vec::with_capacity(bio_fx.len() + 2);
             effects.push(self.react(action));
+            effects.extend(bio_fx);
+            effects.extend(self.sample_circadian_on_interaction());
             self.apply_care_reaction(action, now);
             let (cue, gain) = match action {
                 Action::Pet => (SoundCue::Purr, 0.70),

@@ -31,7 +31,7 @@ impl World {
                 && self.on_body
             {
                 let zone = classify_pet_zone(pos, self.rect(), self.behavior.facing_left);
-                if zone.is_sensitive() {
+                if !self.zone_is_comfort(zone) {
                     return self.try_trigger_sensitive_protest(zone, now);
                 }
             }
