@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 315 | 59989 | `lib.rs` / `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 362 | 73040 | `lib.rs` |
+| `voocat` | `crates/voocat/src/` | 316 | 60552 | `lib.rs` / `main.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 369 | 75892 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 21 | 3149 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 63 | 10391 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 29 | 7070 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 159 | 31967 | `lib.rs` |
-| `whisker-render` | `crates/whisker-render/src/` | 129 | 27336 | `lib.rs` |
+| `whisker-render` | `crates/whisker-render/src/` | 131 | 27987 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 22 | 3731 | `main.rs` |
-| **合计** | - | **1100** | **216673** | - |
+| **合计** | - | **1110** | **220739** | - |
 
 ## 源码索引
 
-### voocat（315 个文件，59989 行）
+### voocat（316 个文件，60552 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -129,7 +129,7 @@
 | `replay/runner.rs` | 确定性离线回放执行器与核心不变量校验器。 | 271 |
 | `replay/runner/convert.rs` | 离线回放记录到内核 `World` 与 `Event` 的校验与转换。 | 200 |
 | `replay/tests.rs` | `voocat replay` 脱敏录制、确定性回放、隐私门控与异常输入单元测试。 | 152 |
-| `runtime/mod.rs` | 实例运行时：主循环。窗口消息、控制通道、节拍翻成 Event 喂给内核，Effect 交给平台执行。 | 269 |
+| `runtime/mod.rs` | 实例运行时：主循环。窗口消息、控制通道、节拍翻成 Event 喂给内核，Effect 交给平台执行。 | 271 |
 | `runtime/brain.rs` | 脑子：把现状交给大模型，决定说什么、做什么，并把结果经 channel 交回主循环。 | 275 |
 | `runtime/brain/lane_tests.rs` | 双泳道单线程 panic 隔离与 `pending` 清理回归测试。 | 154 |
 | `runtime/brain/memory.rs` | 长期记忆（`ID-09`）：分级权重（核心事实 / 普通记录 / 周期摘要）、自动压缩合并与向后兼容读写。 | 174 |
@@ -182,7 +182,7 @@
 | `runtime/driver/ambient_audio.rs` | 运行时伴随环境音循环驱动（ID-58 / ID-66 / ID-83）：按 `App::active_ambient_sound()` 与昼夜/月光柔和音量增量同步播放器状态，支持番茄钟自动联动与音量变更重合成，静默态与退出时立刻静音。 | 299 |
 | `runtime/driver/brain_io.rs` | 运行时大模型回包处理、快捷聊天门控、情绪感知主动闲聊与失败恢复。 | 261 |
 | `runtime/driver/brain_io/mood_chat.rs` | 情绪感知主动闲聊触发器：长冷却平静间隙结合今日专注小结、三元情绪与显式记忆发起暖心闲聊，支持异步大模型润色与离线优雅降级。 | 243 |
-| `runtime/driver/brain_io/quick_chat.rs` | 桌面内联快捷聊天栏门控与轮询，以及大模型调用失败时的回应与控频处理。 | 149 |
+| `runtime/driver/brain_io/quick_chat.rs` | 桌面内联快捷聊天栏门控与轮询，以及大模型调用失败时的回应与控频处理。 | 154 |
 | `runtime/driver/brain_io/tool_tests.rs` | 大模型仅工具回复、常驻确认气泡与记忆分级工具单元测试。 | 325 |
 | `runtime/driver/brain_io/tool_tests/reminders.rs` | 大模型定时提醒工具（set_reminder / list_reminders / cancel_reminder）参数校验与落盘单测。 | 174 |
 | `runtime/driver/brain_io/tool_tests/reminders/list_cancel.rs` | 定时提醒列表查询、过滤、截断上限与异步取消工具单测。 | 159 |
@@ -214,22 +214,23 @@
 | `runtime/helpers.rs` | 运行时辅助函数与 `App` 单轮步进收口方法。 | 207 |
 | `runtime/helpers/cat_attributes_view.rs` | 猫咪属性面板运行时视图桥接：将 `World::cat_attributes_snapshot()` 组装为跨平台 `CatAttributesView`。 | 217 |
 | `runtime/helpers/hub.rs` | 传感器中枢命名锁竞选、使用记录清理与提醒摘要同步辅助。 | 110 |
-| `runtime/helpers/render.rs` | 运行时整窗渲染组装、窗口定位与常驻气泡动作按钮命中点击辅助。 | 190 |
+| `runtime/helpers/render.rs` | 运行时整窗渲染组装、窗口定位与常驻气泡动作按钮命中点击辅助。 | 210 |
 | `runtime/helpers/render_overlays.rs` | 运行时场景只读叠层映射辅助：将内核激光、氛围、毛线球、微天气与逗猫神态映射为渲染叠加参数。 | 340 |
 | `runtime/helpers/render_overlays_ambient_tests.rs` | 动作强绑定头顶氛围粒子、毛线球安全区夹紧与激光红点退场的实机叠层回归单测（R113）。 | 156 |
 | `runtime/helpers/render_overlays_hand_play_tests.rs` | 自然鼠标逗猫神态微调（4 档 `HandPlayReaction` + 隐私/勿扰门控）与 2x DPI 小花盆/暖绒猫窝构图边界回归单测（R114）。 | 235 |
 | `runtime/helpers/render_overlays_plant_tests.rs` | 桌面小花盆实时渲染叠层接线离线单测（覆盖五阶成长映射、浇水脉动、微风相位、勿扰/遮盖门控与非有限值保护）。 | 139 |
-| `runtime/helpers/render_overlays_scene.rs` | 运行时场景活动叠层与整窗扩展叠层映射：汇总晒太阳、抓板、爪印、猫窝、水碗、呼吸光环、专注弧、桌面绿植、番茄钟胶囊与闲置微剧场。 | 511 |
+| `runtime/helpers/render_overlays_scene.rs` | 运行时场景活动叠层与整窗扩展叠层映射：汇总晒太阳、抓板、爪印、猫窝、水碗、呼吸光环、专注弧、桌面绿植、番茄钟胶囊与闲置微剧场。 | 499 |
 | `runtime/helpers/render_overlays_tests.rs` | 运行时场景只读叠层映射辅助的离线单元测试（覆盖激光、毛线球、氛围、微天气、晒太阳、抓板、肉垫爪印、暖绒猫窝与配饰）。 | 298 |
 | `runtime/helpers/render_overlays_tests_morning.rs` | 运行时场景晨光微光叠层测试子模块：覆盖 `dew_drop`、`morning_sun` 渲染、静默门控与全量叠层共存。 | 272 |
 | `runtime/helpers/render_overlays_tests_scene.rs` | 运行时场景叠层测试子模块：覆盖小水碗、外观风格、专注环、呼吸光环、静默门控、仪式感与轻庆祝彩屑。 | 586 |
 | `runtime/helpers/render_overlays_tests_wind_down.rs` | 运行时场景午间小憩与晚安仪式叠层测试子模块：覆盖 `wind_down_glow`、`night_lamp` 渲染、静默门控与多叠层共存。 | 481 |
 | `runtime/helpers/sticker.rs` | 透明 PNG 萌态贴纸导出辅助（ID-55）：渲染 384×384 高清透明帧并安全落盘至 `stickers/` 目录。 | 196 |
-| `runtime/init.rs` | 实例运行时启动引导：日志清理、控制通道监听、存档/配置/mod/大模型加载与开箱触发。 | 276 |
+| `runtime/init.rs` | 实例运行时启动引导：日志清理、控制通道监听、存档/配置/mod/大模型加载与开箱触发。 | 277 |
 | `runtime/init/post_boot.rs` | 启动后装配：应用设置、传感器中枢竞选、mod/档案/提醒/人设/大模型加载与开箱触发。 | 120 |
 | `runtime/init/setup.rs` | 启动前置装配辅助：控制通道监听、显示器枚举、档案与设置加载、字体及后台线程启动。 | 107 |
-| `runtime/menu.rs` | 宠物右键上下文菜单构建与调试选项分发（按重要性分为对话、照顾玩耍、专注陪伴与档案系统四级）。 | 343 |
+| `runtime/menu.rs` | 宠物右键上下文菜单构建与调试选项分发（按重要性分为对话、照顾玩耍、专注陪伴与档案系统四级）。 | 368 |
 | `runtime/menu/actions.rs` | 宠物右键菜单与调试面板共用的移动、跳跃、气泡门控、窗口刷新与设置落盘辅助方法。 | 244 |
+| `runtime/menu/christmas.rs` | 平安夜限定隐藏菜单与圣诞彩蛋状态机：12/24–12/26 自动浮现、全年聊天暗号解锁、6 项圣诞互动与氛围无损还原。 | 520 |
 | `runtime/menu/companion.rs` | 右键菜单中的陪伴与日常交互项（番茄钟、今日回顾、追逐游戏、钻纸箱躲猫猫、丢毛线球、投喂零食、今日便签与「我的猫咪」档案入口）。 | 407 |
 | `runtime/menu/companion/appearance.rs` | 右键陪伴与调试触发中的呼吸引导、桌面道具、布局复位与伴随白噪音运行期同步。 | 156 |
 | `runtime/mods.rs` | mod 接线：把猫的现状递给 mod，把 mod 交出的意图翻成内核的 Event。 | 256 |
@@ -246,7 +247,7 @@
 | `runtime/sensors/windows.rs` | 感知层的窗口快照与 100ms 快通道跟踪轮询辅助。 | 121 |
 | `runtime/status.rs` | 状态查询：把实例此刻的样子拼成一份 JSON，`voocat status` 与排障都看它。 | 196 |
 | `runtime/status/telemetry.rs` | 状态查询中的身份、情绪、需求、感知与姿态 JSON 序列化辅助。 | 100 |
-| `runtime/tests.rs` | 运行时主循环的测试：假窗口配 headless 平台，搭出不碰 OS 的实例。 | 250 |
+| `runtime/tests.rs` | 运行时主循环的测试：假窗口配 headless 平台，搭出不碰 OS 的实例。 | 251 |
 | `runtime/tests/brain.rs` | 运行时里大模型这条线的测试：回话接上规则版的话、工具名单、请求失败时的表现、mod 改写的话怎么接上来。 | 74 |
 | `runtime/tests/brain/replies.rs` | 运行时大模型回话衔接、失败限频提示、身体工具单轮限次与记忆持久化测试。 | 205 |
 | `runtime/tests/brain/tools_and_control.rs` | 运行时内置工具校验、批量截断、提醒后台写盘与控制通道日志测试。 | 162 |
@@ -311,7 +312,7 @@
 | `settings/appearance.rs` | 外观偏好辅助：气泡微边框皮肤（`bubble_skin`）与全局 UI 主题预设（`ui_theme`）的规范化校验。 | 84 |
 | `settings/bedtime.rs` | 就寝时间配置校验与归一化辅助（ID-91）：复用 `off_work` 严格 `HH:MM` 规则，默认 `"23:30"`，空字符串关闭。 | 98 |
 | `settings/instances.rs` | 设置面板多实例管理辅助：实例猫名读写、目录清理与异步停止/删除。 | 136 |
-| `settings/media.rs` | 应用设置中的伴随白噪音模式、音量档位与小配饰选项解析及 serde 适配。 | 132 |
+| `settings/media.rs` | 应用设置中的伴随白噪音模式、音量档位与小配饰选项解析及 serde 适配。 | 133 |
 | `settings/mods.rs` | 设置面板 Mod 加载列表的读取、启用/禁用、重载校验、安全卸载与 `.zip` 导入辅助。 | 260 |
 | `settings/mods/action.rs` | 设置面板 Mod 动作分发与运行时错误缓存清理实现。 | 124 |
 | `settings/off_work.rs` | 下班 / 午休准点催收工作息守护纯逻辑判定器（ID-67）：严格校验 `HH:MM`，每日到点后 30 分钟窗口内仅触发一次温柔猫味提醒，严守静默门控。 | 159 |
@@ -341,7 +342,7 @@
 | `usage_summary/weekly.rs` | 陪伴周报 / 猫咪小日记脱敏汇总（ID-60）：基于近 7 天类目专注记录与真实互动里程碑生成温暖猫味周报，绝不输出任何原始窗口标题、应用名或路径。 | 437 |
 | `weather_sync.rs` | `ID-84` 实时天气同步：WMO 天气码到 `WeatherKind` 纯映射、Open-Meteo JSON 轻量解析与 30 分钟冷却静默后台拉取器。 | 503 |
 
-### whisker-core（362 个文件，73040 行）
+### whisker-core（369 个文件，75892 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -549,15 +550,21 @@
 | `stage_prop/sample.rs` | 互动扩展舞台道具（饭碗、水碗、毛线球、猫抓板与钻纸箱躲猫猫）的真实猫写生姿态与驱动参数采样。 | 295 |
 | `stage_prop/state.rs` | 舞台道具生命周期推进状态机：管理借用入场、稳态驱动、打断退场与切换衔接。 | 162 |
 | `stage_prop/tests.rs` | 舞台道具生命周期状态机与互动扩展道具写生姿态采样单元测试。 | 118 |
-| `stats.rs` | 数值模型：饥饿、口渴、疲劳、肥胖、开心、健康、肌肉量七个变量，按小时速率积分，变量之间互相牵制。 | 265 |
+| `stats.rs` | 数值模型：饥饿、口渴、疲劳、肥胖、开心、健康、肌肉量七个变量，按小时速率积分，变量之间互相牵制。 | 283 |
 | `stats/action.rs` | 宠物的互动动作枚举、菜单标签映射与单次/批量数值增量应用。 | 106 |
 | `stats/attributes.rs` | 双层心情体系与公开属性快照：将慢变量长期心境 `MoodTone`、瞬时三元情绪 `Affect` 及体态分级 `BodyCondition` 汇聚为面向用户的只读视图。 | 391 |
 | `stats/bio_tests.rs` | 生物基线专项单元测试：覆盖品种偏置、性别与代谢稳态、四维性格、基因分布、食物营养画像与档案清洗。 | 244 |
+| `stats/capability.rs` | L4 只读实时能力快照（CapabilityView）：汇聚生理、体脂三段曲线、气质与情绪调制为统一边界出口。 | 236 |
 | `stats/food.rs` | 食物营养画像表（`FoodSpec`）与先天口味偏置（`TasteProfile`），统一采用真实千卡量纲并预留 Phase 3 营养成分槽位。 | 272 |
+| `stats/metabolic.rs` | 基础代谢（BMR）、能量结余缓冲池与非对称体成分转化求解器，含体脂三段非线性气质曲线。 | 552 |
+| `stats/phase1_tests.rs` | 生物共振 Phase 1 专项单元测试：覆盖胃门控、犯腻衰减、能量死区、非对称代谢、24h 上限、社交迟滞与 L4 能力视图。 | 579 |
 | `stats/profile.rs` | 猫的先天底色、品种、年龄与动态活泼度计算（无寿命死亡）。 | 568 |
 | `stats/rules.rs` | 数值演化速率表（清醒/睡眠规则）与腺苷（Process S）疲劳昼夜相位倍率定义。 | 165 |
+| `stats/social.rs` | 社交电量迟滞状态机、性格对瞬时情绪的调制倍率与桌面微天气轻量联动因子。 | 259 |
+| `stats/stomach.rs` | 胃容积、消化缓冲排空与零食犯腻防刷分门控状态机（L3 内存态，预留按食物 ID 滑窗槽位）。 | 372 |
 | `stats/tests.rs` | 数值模型：七个变量按小时速率积分及互相牵制的单元测试。 | 204 |
 | `stats/tests/adenosine.rs` | 腺苷疲劳积累饱和、体重/精力调制、指数睡眠清除与异常倍率钳制单元测试。 | 138 |
+| `stats/tuning.rs` | 生物共振 Phase 1 调参常量表与纯内存运行时调参结构体（永不落盘，支持合法化清洗与预设档位）。 | 467 |
 | `stats/types.rs` | 实例基因系数（`Genes`）与七维数值快照（`Needs`）定义。 | 154 |
 | `terrain.rs` | 窗口地形与单向平台管线：坐标换算、自顶向下水平区间减法遮挡、稳定门控、下落吸附扫描与单跳/多跳跳跃规划。 | 239 |
 | `terrain/arc.rs` | 跳跃抛物线求解：重标定重力精确 `f64` 抛物线与安全时间钳制。 | 112 |
@@ -574,19 +581,20 @@
 | `terrain/types.rs` | 地形与跳跃管线的基础常量、坐标换算函数与核心数据结构。 | 194 |
 | `time.rs` | 时间约定：内核只认两种毫秒数，进程内单调时钟和墙钟。间隔与超时用前者，落盘和时间语义用后者。 | 213 |
 | `usage.rs` | 使用记录的汇总：把一天的焦点时段按类目与软件加总，给 status、提醒与认知识别用。 | 107 |
-| `world.rs` | World：内核状态机。收 Event 出 Effect，单线程，不碰 OS。 | 437 |
+| `world.rs` | World：内核状态机。收 Event 出 Effect，单线程，不碰 OS。 | 446 |
 | `world/ambient_mood.rs` | 氛围情绪粒子状态推导（只读）：将桌宠的睡眠、愉悦、踩奶、投喂余韵与昼夜静默陪伴映射为 4 种氛围粒子状态，并严格遵守全屏/隐私/勿扰/互动互斥门控。 | 124 |
+| `world/bio_lifecycle.rs` | 四档连续平滑离线追赶、在线自主生活兜底与无头生物仿真单步入口。 | 335 |
 | `world/breathing.rs` | 「桌面专注呼吸引导」纯内核 4-4-4-4 方块呼吸状态机（ID-76）：吸气-屏息-呼气-屏息节拍推进、猫咪呼吸微动姿态联动、6 类静默门控与玩耍模式互斥。 | 363 |
 | `world/care_nudge.rs` | 领养纪念日 / 固定节假日彩蛋与久坐 / 熬夜通宵分级主动关怀引擎（纯 `whisker-core` 零外部依赖）。 | 551 |
 | `world/celebration_cue.rs` | 纪念日与里程碑轻庆祝彩屑信号纯内核状态机（Batch 79 · ID-88）：提供零依赖的自动衰减包络、播放中防连发与严守静默/隐私/退出门控的只读快照。 | 137 |
-| `world/ctor.rs` | `World` 实例构造、互动反馈与顶层事件入口分发（`new` / `react` / `handle`）。 | 140 |
+| `world/ctor.rs` | `World` 实例构造、互动反馈与顶层事件入口分发（`new` / `react` / `handle`）。 | 141 |
 | `world/debug.rs` | 内核调试覆写状态、开发期固定开关默认值与参数快照查询。 | 252 |
 | `world/debug/apply.rs` | 内核调试的地形高度差诊断摘要、临时补丁应用、冷却清空与动画动作直触。 | 210 |
 | `world/emergence.rs` | 「性格 × 心情」智能涌现导演（R108）：在日常平稳空闲期以 18–30 分钟长冷却克制地概率涌现毛线球、纸箱、晒太阳、入窝或猫抓板。 | 275 |
 | `world/engagement.rs` | 「心情 × 性格」概率互动大脑、自然鼠标逗猫感知与统一原地演出位移锁（ID-85）。 | 416 |
-| `world/events.rs` | `World::handle` 除节拍与光标外其余输入事件的分发处理。 | 320 |
+| `world/events.rs` | `World::handle` 除节拍与光标外其余输入事件的分发处理。 | 342 |
 | `world/events/drag_and_layout.rs` | 拖拽起止增量与显示器布局变更事件处理。 | 108 |
-| `world/events/handlers.rs` | `World::handle` 的观察节拍、菜单与开箱启动事件处理器。 | 238 |
+| `world/events/handlers.rs` | `World::handle` 的观察节拍、菜单与开箱启动事件处理器。 | 240 |
 | `world/events/poke.rs` | `World::handle` 的轻戳摸头与连续狂点烦躁事件处理器。 | 131 |
 | `world/expression.rs` | 运行时表情混合器：将三元瞬时情绪 `Affect`、当前主行为、微动作、疲劳与饥渴状态 | 218 |
 | `world/helpers.rs` | `World` 的开箱步骤应用、声音门控、退出编排、朝向/注视/穿透同步与工作区夹紧辅助函数。 | 172 |
@@ -1010,7 +1018,7 @@
 | `window/sensors.rs` | 宠物窗口全局输入钩子、前台窗口监听与会话通知的线程本地生命周期管理。 | 74 |
 | `window/surface.rs` | 宠物窗口的 Win32 窗口类注册、DIB 位图创建与 `Surface` trait 实现。 | 115 |
 
-### whisker-render（129 个文件，27336 行）
+### whisker-render（131 个文件，27987 行）
 
 > 路径前缀：`crates/whisker-render/src/`
 
@@ -1029,8 +1037,9 @@
 | `canvas/tests.rs` | 矢量画布缩放、裁剪与路径描边的单元测试。 | 173 |
 | `canvas/tests/shadow.rs` | 像素遮罩压暗与 `ShadowStyle::NeutralHalo`（1x/2x DPI 及端到端场景）的单元测试。 | 236 |
 | `cat.rs` | 默认猫的程序化骨骼画法。坐标是 192×192 的逻辑画布，猫朝右，朝左时整体镜像。 | 311 |
-| `cat/accessory.rs` | 纯向量程序化猫猫小配饰与季节头饰绘制（ID-63 / ID-90）：支持多槽位位掩码混搭（酒红蝴蝶结领结、暖冬针织围巾、夏日编织草帽、耳侧奶油金星光发夹与玳瑁圆框眼镜）。 | 540 |
-| `cat/accessory/slots.rs` | 多槽位位掩码配饰数据模型（ID-90）：支持跨部位混搭、多槽位占件互斥与软遮挡默认项圈。 | 418 |
+| `cat/accessory.rs` | 纯向量程序化猫猫小配饰与季节头饰绘制（ID-63 / ID-90）：支持多槽位位掩码混搭（酒红蝴蝶结领结、暖冬针织围巾、夏日编织草帽、平安夜绒红圣诞帽、耳侧奶油金星光发夹与玳瑁圆框眼镜）。 | 545 |
+| `cat/accessory/santa_hat.rs` | 平安夜绒红圣诞帽矢量绘制：奶油白蓬松帽檐、垂落丝绒红帽身与蓬松白毛球，随头部变换与镜像自然贴合。 | 176 |
+| `cat/accessory/slots.rs` | 多槽位位掩码配饰数据模型（ID-90）：支持跨部位混搭、多槽位占件互斥与软遮挡默认项圈。 | 459 |
 | `cat/body.rs` | 默认猫的躯干包络、关节四肢、肉垫与四节点尾巴绘制。 | 374 |
 | `cat/body/paw.rs` | 默认猫爪尖细节绘制：奶油色白袜、趾缝线条与粉色掌心肉垫/小肉球。 | 118 |
 | `cat/body/tail.rs` | 默认猫四节点蓬松尾巴与炸毛瓶刷尾的曲线采样与绘制。 | 84 |
@@ -1089,17 +1098,18 @@
 | `props/tag/tests.rs` | 鱼形铭牌光标闪动、凹槽定位与混合字符边界单元测试。 | 83 |
 | `props/tests.rs` | 开箱道具画法的单元测试，覆盖包裹、寄出便签、铭牌、天线星芒与信号波纹。 | 184 |
 | `props/tests/edges_and_act3.rs` | 道具非有限坐标回退、铭牌退格/压暗态与第三幕背景纸箱边界单元测试。 | 101 |
-| `scene.rs` | 整窗合成：上面 96 给气泡，下面 192 是猫。窗口的像素就是这里画出来的。 | 513 |
+| `scene.rs` | 整窗合成：上面 96 给气泡，下面 192 是猫。窗口的像素就是这里画出来的。 | 515 |
 | `scene/breathing_aura.rs` | 专注呼吸引导柔和光环原语（ID-76）：低饱和薄荷青/柔天蓝同心光晕与吸停呼停四阶段缓动。 | 181 |
 | `scene/bubble.rs` | 整窗合成中的气泡排版、字号自适应、顶边定位与画布贴片辅助函数。 | 115 |
-| `scene/compose.rs` | 整窗合成核心绘制与安全区辅助：承载全量叠加槽位、外观风格与扩展前端叠层 `SceneOverlays` 的合成实现。 | 272 |
+| `scene/christmas_tree.rs` | 平安夜迷你圣诞树场景叠层：三层叠翠树冠、暖木底座、树顶奶油金五角星、呼吸闪烁彩灯与系丝带小礼物盒。 | 442 |
+| `scene/compose.rs` | 整窗合成核心绘制与安全区辅助：承载全量叠加槽位、外观风格与扩展前端叠层 `SceneOverlays` 的合成实现。 | 265 |
 | `scene/desk_plant.rs` | 桌面绿植盆栽五阶段成长视觉原语（ID-79）：暖陶圆盆、深色花土、猫草嫩叶至盛开小花及浇水微光水珠。 | 583 |
 | `scene/focus_guard.rs` | 专注站岗「小盾牌」角标渲染原语（ID-87）：预乘 Alpha 安全、高 DPI 矢量圆角盾牌、呼吸微光与极简对勾微纹。 | 232 |
 | `scene/focus_ring.rs` | 番茄钟极简进度光环角标原语（ID-80）：低干扰安全角落细圆环底轨、圆头进度弧与极简中心微点。 | 167 |
 | `scene/highlight_card.rs` | 今日陪伴高光贴纸卡原语（ID-82）：输出 384×416 透明圆角暖杏奶白留念卡，上方居中展示猫咪与配饰，底部展示脱敏专注/猫步/心情徽章。 | 570 |
 | `scene/layers.rs` | 整窗合成的序列帧替换叠加层与窗口局部遮挡（隐藏、暗影）应用辅助。 | 72 |
-| `scene/overlays.rs` | 整窗合成叠加层参数定义：序列帧、激光、氛围、毛线球、微天气、肉垫爪印、暖绒猫窝、小水碗与外观风格。 | 135 |
-| `scene/pomodoro_capsule.rs` | 番茄钟「极简读数胶囊」渲染原语：圆角半透明毛玻璃感胶囊、阶段弧点指示、零字体依赖向量 `MM:SS` 数字与底部进度微条。 | 538 |
+| `scene/overlays.rs` | 整窗合成叠加层参数定义：序列帧、激光、氛围、毛线球、微天气、肉垫爪印、暖绒猫窝、小水碗与外观风格。 | 137 |
+| `scene/pomodoro_capsule.rs` | 番茄钟「极简读数胶囊」渲染原语：圆角半透明毛玻璃感胶囊、阶段弧点指示、零字体依赖向量 `MM:SS` 数字与底部进度微条。 | 528 |
 | `scene/tests.rs` | 整窗合成与遮挡阴影的单元测试。 | 314 |
 | `scene/tests/bubble.rs` | 整窗场景下三档气泡与确认/延后双按钮命中区的单元测试。 | 157 |
 | `scene/tests/occluder.rs` | 窗口遮挡（隐藏、暗影与中性轮廓晕）与气泡层合成顺序的单元测试。 | 100 |
