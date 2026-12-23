@@ -92,10 +92,13 @@ impl App {
         let Some(saved) = saved else {
             return Ok(());
         };
-        let mut snapshot = saved.to_snapshot(
+        let mut snapshot = saved.to_snapshot_with_bio(
             self.world.personality(),
             self.world.age_months(),
             self.world.breed(),
+            self.world.sex(),
+            self.world.metabolic_state(),
+            self.world.taste_profile(),
         );
         if let Some((x, y)) = pos {
             snapshot.pos = Point::new(x, y);

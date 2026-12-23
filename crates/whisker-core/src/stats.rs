@@ -1,6 +1,6 @@
 //! 数值模型：饥饿、口渴、疲劳、肥胖、开心、健康、肌肉量七个变量，按小时速率积分，变量之间互相牵制。
 //! 规则是数据不是代码，mod 可以改速率与增删变量。每个实例有自己的基因系数与性格维度，所以各不相同。
-//! 子模块导航：基因与数值快照 `types`、速率与腺苷规则 `rules`、品种年龄与性格 `profile`、互动动作与增量 `action`、双层心情与公开快照 `attributes`。
+//! 子模块导航：基因与数值快照 `types`、速率与腺苷规则 `rules`、品种性别年龄与性格 `profile`、食物营养画像与口味偏置 `food`、互动动作与增量 `action`、双层心情与公开快照 `attributes`、生物基线专项单测 `bio_tests`。
 
 /// 七个生理与状态变量。顺序固定，数组按它排。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -65,21 +65,29 @@ pub enum BodyState {
 
 mod action;
 mod attributes;
+mod food;
 mod profile;
 mod rules;
 mod types;
 pub use action::{Action, Delta};
 pub use attributes::{BodyCondition, CatAttributesSnapshot, MoodTone};
+pub use food::{
+    FOOD_ID_MEAL, FOOD_ID_TREAT_FISH, FOOD_ID_TREAT_TUBE, FOOD_ID_WATER, FOOD_KINDS, FOOD_SPECS,
+    FoodId, FoodKind, FoodSpec, TASTE_MAX, TASTE_MIN, TasteProfile, food_spec_by_id,
+};
 pub use profile::{
-    BREEDS, Breed, DEFAULT_AGE_MONTHS, MAX_AGE_MONTHS, MIN_AGE_MONTHS, Personality, advance_age,
-    age_from_seed, format_age, sanitize_age,
+    BREEDS, Breed, BreedBias, CatProfile, DEFAULT_AGE_MONTHS, DEFAULT_BOLDNESS, MAX_AGE_MONTHS,
+    MIN_AGE_MONTHS, MetabolicState, Personality, SEXES, Sex, advance_age, age_from_seed,
+    format_age, sanitize_age,
 };
 use rules::{
     ADENOSINE_ASYMPTOTE, ADENOSINE_SLEEP_TAU_HOURS, ADENOSINE_WAKE_RATE_PER_HOUR, AWAKE,
     MAX_STEP_MS, SLEEPING,
 };
 pub use rules::{AdenosineRates, RateRule};
-pub use types::{Genes, Needs};
+pub use types::{
+    GENE_METABOLISM_MAX, GENE_METABOLISM_MIN, GENE_OTHER_MAX, GENE_OTHER_MIN, Genes, Needs,
+};
 
 /// 一套数值与它的演化规则。
 #[derive(Debug, Clone, PartialEq)]
@@ -251,5 +259,7 @@ pub(super) fn clamp(v: f32) -> f32 {
     }
 }
 
+#[cfg(test)]
+mod bio_tests;
 #[cfg(test)]
 mod tests;

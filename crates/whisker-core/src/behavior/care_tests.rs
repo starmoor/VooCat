@@ -206,6 +206,7 @@ fn care_reaction_sanitizes_extreme_affect_and_personality_bounds() {
         curious: f32::NAN,
         affectionate: 999.0,
         temperament: -50.0,
+        boldness: f32::NEG_INFINITY,
     };
     for action in ALL_ACTIONS {
         let r1 = care_reaction(action, MonoMs(u64::MAX), weird_affect, weird_personality);

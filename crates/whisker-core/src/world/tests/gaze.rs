@@ -150,7 +150,7 @@ fn password_focus_does_not_wake_a_sleeping_cat() {
     w.handle(Event::Action(crate::stats::Action::Eat));
     w.handle(Event::Action(crate::stats::Action::Drink));
     let mut mono = 100;
-    for _ in 0..30 {
+    for _ in 0..100 {
         w.handle(Event::Observe {
             now: UnixMs(mono),
             mono: MonoMs(mono),

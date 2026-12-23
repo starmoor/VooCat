@@ -241,6 +241,12 @@ pub struct Snapshot {
     pub age_months: f32,
     /// 猫咪品种。
     pub breed: crate::stats::Breed,
+    /// 猫咪性别。
+    pub sex: crate::stats::Sex,
+    /// 代谢稳态（常规代谢 / 慵懒低耗稳态）。
+    pub metabolic_state: crate::stats::MetabolicState,
+    /// 先天口味偏置映射（`FoodId -> [0.85, 1.15]`）。
+    pub taste_profile: crate::stats::TasteProfile,
     /// 上次说喝水提醒的时刻，与今天说没说过早上好。
     pub marks: (Option<crate::time::UnixMs>, Option<crate::time::LocalDay>),
 }
@@ -301,6 +307,12 @@ pub struct World {
     age_months: f32,
     /// 品种，由实例种子稳定生成并随档案持久化。
     breed: crate::stats::Breed,
+    /// 性别，由实例种子 50/50 确定性生成并随档案持久化。
+    sex: crate::stats::Sex,
+    /// 代谢稳态（默认 `Intact`，可随时切换并随档案持久化）。
+    metabolic_state: crate::stats::MetabolicState,
+    /// 先天口味偏置（`FoodId -> [0.85, 1.15]`），由实例种子稳定生成并随档案持久化。
+    taste_profile: crate::stats::TasteProfile,
     /// 三元非对称瞬时情绪（仅驻留内存，随时间指数衰减回平静）。
     affect: crate::affect::Affect,
     /// 统一 2D 骨骼混合器：跨站/坐/趴无缝过渡，消除姿态切换时的跳变。

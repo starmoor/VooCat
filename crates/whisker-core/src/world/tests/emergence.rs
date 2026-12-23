@@ -55,6 +55,7 @@ fn emergence_respects_long_cooldown_and_never_spams() {
         temperament: 92.0,
         affectionate: 80.0,
         curious: 95.0,
+        ..Personality::default()
     };
     w.age_months = 6.0;
     w.affect
@@ -100,6 +101,7 @@ fn emergence_preferences_differ_by_mood_personality_and_context() {
             temperament: 94.0,
             affectionate: 82.0,
             curious: 96.0,
+            ..Personality::default()
         };
         w_play.age_months = 6.0;
         w_play.handle(Event::LocalHour { hour: 10 });
@@ -121,6 +123,7 @@ fn emergence_preferences_differ_by_mood_personality_and_context() {
             temperament: 18.0,
             affectionate: 50.0,
             curious: 20.0,
+            ..Personality::default()
         };
         w_lazy.age_months = 150.0;
         w_lazy.stats.restore_needs(Needs {
@@ -149,6 +152,7 @@ fn emergence_preferences_differ_by_mood_personality_and_context() {
             temperament: 90.0,
             affectionate: 80.0,
             curious: 90.0,
+            ..Personality::default()
         };
         w_hungry.handle(Event::LocalHour { hour: 10 });
         w_hungry.stats.restore_needs(Needs {
@@ -193,6 +197,7 @@ fn emergence_triggers_scratch_after_typing_burst_for_lively_cat() {
             temperament: 85.0,
             affectionate: 60.0,
             curious: 25.0,
+            ..Personality::default()
         };
         w.age_months = 10.0;
         w.handle(Event::LocalHour { hour: 10 });
@@ -260,6 +265,7 @@ fn emergence_blocked_by_all_quiet_privacy_and_stationary_lock_gates() {
             temperament: 95.0,
             affectionate: 90.0,
             curious: 98.0,
+            ..Personality::default()
         };
         w.affect
             .apply_impulse(crate::affect::AffectChannel::Joy, 0.95);

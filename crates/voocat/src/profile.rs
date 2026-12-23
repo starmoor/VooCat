@@ -1,12 +1,12 @@
 //! 实例档案：每个实例自己的数值、性格、年龄、品种、位置与心思进度，存成 JSON。启动时读，运行中定期写。
 //! 窗口标题这类带隐私的东西不在这里，它只在共享的使用记录里。
 
-use std::{io, path::Path};
+use std::{collections::BTreeMap, io, path::Path};
 
 use serde::{Deserialize, Serialize};
 use whisker_core::{
     geom::Point,
-    stats::{Breed, Needs, Personality, sanitize_age},
+    stats::{Breed, MetabolicState, Needs, Personality, Sex, TasteProfile, sanitize_age},
     time::{LocalDay, UnixMs},
     world::Snapshot,
 };
@@ -25,6 +25,22 @@ fn default_health() -> f32 {
 
 fn default_muscle() -> f32 {
     Needs::default().muscle
+}
+
+fn sanitize_need(v: f32) -> f32 {
+    if v.is_finite() {
+        v.clamp(0.0, 100.0)
+    } else {
+        50.0
+    }
+}
+
+fn sanitize_need_with(v: f32, fallback: f32) -> f32 {
+    if v.is_finite() {
+        v.clamp(0.0, 100.0)
+    } else {
+        fallback
+    }
 }
 
 /// 兼容 v2 三维 `[temperament, affectionate, curious]` 与 v1 四维 `[lively, affectionate, curious, chill]`。
@@ -84,12 +100,24 @@ pub struct Profile {
     /// 性格三维 `[先天底色, 粘人, 好奇]`；实际活泼/慵懒由年龄与身体状态实时计算。
     #[serde(default, deserialize_with = "deserialize_personality")]
     pub personality: Option<[f32; 3]>,
+    /// 胆量/钝感（0..=100）；旧档案缺失时按实例种子/默认无损回填。
+    #[serde(default)]
+    pub boldness: Option<f32>,
     /// 年龄（月，无寿命死亡）。
     #[serde(default)]
     pub age_months: Option<f32>,
     /// 猫咪品种标识（如 `orange_tabby`）。
     #[serde(default)]
     pub breed: Option<String>,
+    /// 猫咪性别标识（`male` / `female`）。
+    #[serde(default)]
+    pub sex: Option<String>,
+    /// 代谢稳态标识（`intact` / `neutered`）。
+    #[serde(default)]
+    pub metabolic_state: Option<String>,
+    /// 先天口味偏置映射（`FoodId -> [0.85, 1.15]`）。
+    #[serde(default)]
+    pub taste_profile: Option<BTreeMap<String, f32>>,
     /// 上次说喝水提醒的墙钟毫秒。
     pub water_mark: Option<u64>,
     /// 说过早上好的那一天。
@@ -112,29 +140,89 @@ impl Profile {
             health: n.health,
             muscle: n.muscle,
             personality: Some([p.temperament, p.affectionate, p.curious]),
+            boldness: Some(p.boldness),
             age_months: Some(snapshot.age_months),
             breed: Some(snapshot.breed.as_str().to_string()),
+            sex: Some(snapshot.sex.as_str().to_string()),
+            metabolic_state: Some(snapshot.metabolic_state.as_str().to_string()),
+            taste_profile: Some(snapshot.taste_profile.0.clone()),
             water_mark: snapshot.marks.0.map(|t| t.0),
             morning_done: snapshot.marks.1.map(|d| d.0),
             memory: Vec::new(),
         }
     }
 
-    /// 转回内核的快照。数值里的坏值会被内核收进范围。
+    /// 清洗档案里的非有限值、越界值与脏记忆条目（就地收敛）。
+    pub fn sanitize(&mut self) {
+        for v in &mut self.needs {
+            *v = sanitize_need(*v);
+        }
+        self.health = sanitize_need_with(self.health, default_health());
+        self.muscle = sanitize_need_with(self.muscle, default_muscle());
+        self.personality = self.personality.and_then(|[t, a, c]| {
+            (t.is_finite() && a.is_finite() && c.is_finite()).then_some([
+                t.clamp(0.0, 100.0),
+                a.clamp(0.0, 100.0),
+                c.clamp(0.0, 100.0),
+            ])
+        });
+        self.boldness = self
+            .boldness
+            .filter(|v| v.is_finite())
+            .map(|v| v.clamp(0.0, 100.0));
+        self.age_months = self.age_months.map(sanitize_age);
+        self.taste_profile = self.taste_profile.take().map(|map| {
+            let mut taste = TasteProfile(map);
+            taste.sanitize();
+            taste.0
+        });
+        self.memory = sanitize_memory(std::mem::take(&mut self.memory));
+    }
+
+    /// 转回内核的快照（兼容旧 3 参数调用，缺失生物基线回落默认值）。数值里的坏值会被收进范围。
+    #[cfg(test)]
     pub fn to_snapshot(
         &self,
         fallback_personality: Personality,
         fallback_age_months: f32,
         fallback_breed: Breed,
     ) -> Snapshot {
-        let [hunger, thirst, fatigue, weight, happiness] = self.needs;
+        self.to_snapshot_with_bio(
+            fallback_personality,
+            fallback_age_months,
+            fallback_breed,
+            Sex::default(),
+            MetabolicState::default(),
+            &TasteProfile::default(),
+        )
+    }
+
+    /// 转回内核的快照；旧档案缺失 `boldness`、`sex`、`metabolic_state`、`taste_profile` 时按实例种子回填并清洗。
+    pub fn to_snapshot_with_bio(
+        &self,
+        fallback_personality: Personality,
+        fallback_age_months: f32,
+        fallback_breed: Breed,
+        fallback_sex: Sex,
+        fallback_metabolic_state: MetabolicState,
+        fallback_taste_profile: &TasteProfile,
+    ) -> Snapshot {
+        let [hunger, thirst, fatigue, weight, happiness] = self.needs.map(sanitize_need);
+        let fb_p = fallback_personality.sanitized();
+        let boldness = self
+            .boldness
+            .filter(|v| v.is_finite())
+            .map(|v| v.clamp(0.0, 100.0))
+            .unwrap_or(fb_p.boldness);
         let personality = match self.personality {
             Some([temperament, affectionate, curious]) => Personality {
                 temperament,
                 affectionate,
                 curious,
-            },
-            None => fallback_personality,
+                boldness,
+            }
+            .sanitized(),
+            None => Personality { boldness, ..fb_p }.sanitized(),
         };
         let age_months = self.age_months.map_or(fallback_age_months, sanitize_age);
         let breed = self
@@ -142,6 +230,21 @@ impl Profile {
             .as_deref()
             .and_then(Breed::parse)
             .unwrap_or(fallback_breed);
+        let sex = self
+            .sex
+            .as_deref()
+            .and_then(Sex::parse)
+            .unwrap_or(fallback_sex);
+        let metabolic_state = self
+            .metabolic_state
+            .as_deref()
+            .and_then(MetabolicState::parse)
+            .unwrap_or(fallback_metabolic_state);
+        let mut taste_profile = match &self.taste_profile {
+            Some(map) => TasteProfile(map.clone()),
+            None => fallback_taste_profile.clone(),
+        };
+        taste_profile.fill_missing_from(fallback_taste_profile);
         Snapshot {
             pos: Point::new(self.pos.0, self.pos.1),
             nest: Point::new(self.nest.0, self.nest.1),
@@ -151,12 +254,15 @@ impl Profile {
                 fatigue,
                 weight,
                 happiness,
-                health: self.health,
-                muscle: self.muscle,
+                health: sanitize_need_with(self.health, default_health()),
+                muscle: sanitize_need_with(self.muscle, default_muscle()),
             },
             personality,
             age_months,
             breed,
+            sex,
+            metabolic_state,
+            taste_profile,
             marks: (self.water_mark.map(UnixMs), self.morning_done.map(LocalDay)),
         }
     }
@@ -171,8 +277,8 @@ pub fn load(path: &Path) -> io::Result<Option<Profile>> {
     };
     let mut profile: Profile = serde_json::from_str(&text)
         .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, format!("档案读不出来：{e}")))?;
-    // 记忆从盘上回来要收回上限内。写进去的条条都过了上限，但档案是手改得了的。
-    profile.memory = sanitize_memory(profile.memory);
+    // 记忆、浮点数值与口味映射从盘上回来要收回合法范围内。写进去的都过了上限，但档案是手改得了的。
+    profile.sanitize();
     Ok(Some(profile))
 }
 

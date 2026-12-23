@@ -24,9 +24,13 @@ fn snapshot() -> Snapshot {
             temperament: 62.0,
             affectionate: 65.5,
             curious: 54.0,
+            boldness: 71.5,
         },
         age_months: 18.0,
         breed: Breed::Calico,
+        sex: Sex::Female,
+        metabolic_state: MetabolicState::Neutered,
+        taste_profile: TasteProfile::from_seed(77),
         marks: (Some(UnixMs(123)), Some(LocalDay(20_261_215))),
     }
 }
@@ -72,10 +76,21 @@ fn newer_file_keeps_the_known_fields() {
     assert_eq!(profile.muscle, Needs::default().muscle);
     assert_eq!(profile.personality, None);
     let fallback_p = Personality::from_seed(42);
-    let snap = profile.to_snapshot(fallback_p, 24.0, Breed::Ragdoll);
+    let fallback_taste = TasteProfile::from_seed(42);
+    let snap = profile.to_snapshot_with_bio(
+        fallback_p,
+        24.0,
+        Breed::Ragdoll,
+        Sex::Female,
+        MetabolicState::Intact,
+        &fallback_taste,
+    );
     assert_eq!(snap.personality, fallback_p);
     assert_eq!(snap.age_months, 24.0);
     assert_eq!(snap.breed, Breed::Ragdoll);
+    assert_eq!(snap.sex, Sex::Female);
+    assert_eq!(snap.metabolic_state, MetabolicState::Intact);
+    assert_eq!(snap.taste_profile, fallback_taste);
     std::fs::write(&path, r#"{"version":99,"saved_at":5}"#).unwrap();
     assert_eq!(load(&path).unwrap_err().kind(), io::ErrorKind::InvalidData);
     let _ = std::fs::remove_file(&path);
@@ -133,4 +148,117 @@ fn v1_four_element_personality_upgrades_and_invalid_lengths_fail() {
     std::fs::write(&path, bad_type).unwrap();
     assert_eq!(load(&path).unwrap_err().kind(), io::ErrorKind::InvalidData);
     let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn legacy_profile_without_bio_fields_backfills_losslessly_from_seed() {
+    let path = temp_path("legacy_bio");
+    let legacy = r#"{"version":2,"saved_at":456,"pos":[10,20],"nest":[30,40],"needs":[20,30,15,40,75],"personality":[61.0,68.0,52.0],"age_months":14.0,"breed":"orange_tabby","water_mark":null,"morning_done":null}"#;
+    std::fs::write(&path, legacy).unwrap();
+    let profile = load(&path).unwrap().unwrap();
+    assert_eq!(profile.boldness, None);
+    assert_eq!(profile.sex, None);
+    assert_eq!(profile.metabolic_state, None);
+    assert_eq!(profile.taste_profile, None);
+
+    let seed = 2026_1224;
+    let fb_p = Personality::from_seed(seed);
+    let fb_sex = Sex::from_seed(seed);
+    let fb_taste = TasteProfile::from_seed(seed);
+    let snap = profile.to_snapshot_with_bio(
+        fb_p,
+        12.0,
+        Breed::from_seed(seed),
+        fb_sex,
+        MetabolicState::Intact,
+        &fb_taste,
+    );
+    assert_eq!(snap.personality.temperament, 61.0);
+    assert_eq!(snap.personality.affectionate, 68.0);
+    assert_eq!(snap.personality.curious, 52.0);
+    assert_eq!(snap.personality.boldness, fb_p.boldness);
+    assert_eq!(snap.breed, Breed::OrangeTabby);
+    assert_eq!(snap.sex, fb_sex);
+    assert_eq!(snap.metabolic_state, MetabolicState::Intact);
+    assert_eq!(snap.taste_profile, fb_taste);
+    let _ = std::fs::remove_file(&path);
+}
+
+#[test]
+fn dirty_profile_values_and_cat_profile_metabolism_zero_are_sanitized() {
+    use whisker_core::stats::{CatProfile, GENE_METABOLISM_MIN, Genes, TASTE_MAX, TASTE_MIN};
+
+    let mut dirty_taste = BTreeMap::new();
+    dirty_taste.insert("meal".to_string(), 9.9);
+    dirty_taste.insert("water".to_string(), 0.01);
+    dirty_taste.insert("treat_fish".to_string(), f32::NAN);
+    dirty_taste.insert("   ".to_string(), 1.1);
+
+    let mut dirty = Profile {
+        version: VERSION,
+        saved_at: 1,
+        pos: (0, 0),
+        nest: (0, 0),
+        needs: [f32::NAN, f32::INFINITY, -20.0, 150.0, f32::NEG_INFINITY],
+        health: f32::NAN,
+        muscle: 999.0,
+        personality: Some([120.0, -5.0, 50.0]),
+        boldness: Some(f32::INFINITY),
+        age_months: Some(f32::NAN),
+        breed: Some("unknown_breed".into()),
+        sex: Some("unknown_sex".into()),
+        metabolic_state: Some("invalid_state".into()),
+        taste_profile: Some(dirty_taste),
+        water_mark: None,
+        morning_done: None,
+        memory: vec!["   ".into(), "有效记忆".into()],
+    };
+    dirty.sanitize();
+    assert_eq!(dirty.needs, [50.0, 50.0, 0.0, 100.0, 50.0]);
+    assert_eq!(dirty.health, Needs::default().health);
+    assert_eq!(dirty.muscle, 100.0);
+    assert_eq!(dirty.personality, Some([100.0, 0.0, 50.0]));
+    assert_eq!(dirty.boldness, None);
+    assert_eq!(dirty.age_months, Some(DEFAULT_AGE_MONTHS));
+    assert_eq!(dirty.memory, vec!["有效记忆".to_string()]);
+
+    let fb_p = Personality::from_seed(99);
+    let fb_taste = TasteProfile::from_seed(99);
+    let snap = dirty.to_snapshot_with_bio(
+        fb_p,
+        DEFAULT_AGE_MONTHS,
+        Breed::Siamese,
+        Sex::Female,
+        MetabolicState::Neutered,
+        &fb_taste,
+    );
+    assert_eq!(snap.personality.boldness, fb_p.boldness);
+    assert_eq!(snap.breed, Breed::Siamese);
+    assert_eq!(snap.sex, Sex::Female);
+    assert_eq!(snap.metabolic_state, MetabolicState::Neutered);
+    assert_eq!(snap.taste_profile.factor("meal"), TASTE_MAX);
+    assert_eq!(snap.taste_profile.factor("water"), TASTE_MIN);
+    assert_eq!(snap.taste_profile.factor("treat_fish"), 1.0);
+    assert_eq!(
+        snap.taste_profile.factor("treat_tube"),
+        fb_taste.factor("treat_tube")
+    );
+    assert!(!snap.taste_profile.0.contains_key("   "));
+
+    let mut bio = CatProfile {
+        genes: Genes {
+            metabolism: 0.0,
+            appetite: f32::NAN,
+            energy: f32::INFINITY,
+            ..Genes::default()
+        },
+        age_months: f32::NEG_INFINITY,
+        ..CatProfile::default()
+    };
+    bio.sanitize();
+    assert_eq!(bio.genes.metabolism, GENE_METABOLISM_MIN);
+    assert_eq!(bio.genes.appetite, 1.0);
+    assert_eq!(bio.genes.energy, 1.0);
+    assert_eq!(bio.age_months, DEFAULT_AGE_MONTHS);
+    assert!(bio.bmr_multiplier().is_finite() && bio.bmr_multiplier() > 0.0);
 }

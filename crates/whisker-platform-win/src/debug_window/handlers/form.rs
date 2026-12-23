@@ -95,6 +95,7 @@ fn keep_all_personality() -> Personality {
         temperament: f32::NAN,
         affectionate: f32::NAN,
         curious: f32::NAN,
+        boldness: f32::NAN,
     }
 }
 
@@ -265,6 +266,7 @@ unsafe fn collect_apply_edit(
             temperament: d[7],
             affectionate: d[8],
             curious: d[9],
+            boldness: f32::NAN,
         },
         age_months: d[10],
         pos,
