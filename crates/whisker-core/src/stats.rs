@@ -1,6 +1,7 @@
 //! 数值模型：饥饿、口渴、疲劳、肥胖、开心、健康、肌肉量七个变量，按小时速率积分，变量之间互相牵制。
 //! 规则是数据不是代码，mod 可以改速率与增删变量。每个实例有自己的基因系数与性格维度，所以各不相同。
 //! 子模块导航：基因与数值快照 `types`、速率与腺苷规则 `rules`、品种性别年龄与性格 `profile`、食物营养画像与口味偏置 `food`、互动动作与增量 `action`、双层心情与公开快照 `attributes`、生物基线专项单测 `bio_tests`。
+//! Phase 2 子模块导航：长期信任与依恋边界 `bonding`、习得玩耍偏好 `habits`、主人作息昼夜偏移 `circadian`、Phase 2 专项单测 `phase2_tests`。
 
 /// 七个生理与状态变量。顺序固定，数组按它排。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -263,3 +264,10 @@ pub(super) fn clamp(v: f32) -> f32 {
 mod bio_tests;
 #[cfg(test)]
 mod tests;
+
+pub mod bonding;
+pub mod circadian;
+pub mod habits;
+
+#[cfg(test)]
+mod phase2_tests;
