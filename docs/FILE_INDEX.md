@@ -12,10 +12,10 @@
 | `whisker-llm` | `crates/whisker-llm/src/` | 21 | 3083 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 63 | 10344 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 28 | 6503 | `lib.rs` |
-| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 155 | 32166 | `lib.rs` |
+| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 156 | 32395 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 129 | 27266 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 22 | 3731 | `main.rs` |
-| **合计** | - | **1093** | **214656** | - |
+| **合计** | - | **1094** | **214885** | - |
 
 ## 源码索引
 
@@ -841,13 +841,13 @@
 | `sticky_notes.rs` | 迷你桌面便签与今日专注待办数据模型（零外部依赖）：最多 5 条今日小目标，支持增删勾选、按日归档、JSON 编解码与测试弹窗钩子。 | 498 |
 | `surface.rs` | Surface：宠物窗口的抽象。运行时只认这个 trait，Windows 与 macOS 各自实现。 | 106 |
 
-### whisker-platform-win（155 个文件，32166 行）
+### whisker-platform-win（156 个文件，32395 行）
 
 > 路径前缀：`crates/whisker-platform-win/src/`
 
 | 文件 | 职责 | 行数 |
 |---|---|---:|
-| `lib.rs` | Windows 平台实现：窗口与消息泵、显示器、光标、控制管道、截屏、会话、内存、时区。 | 215 |
+| `lib.rs` | Windows 平台实现：窗口与消息泵、显示器、光标、控制管道、截屏、会话、内存、时区。 | 216 |
 | `audio.rs` | Windows 异步音效播放后端：基于 Win32 `waveOut` API（零外部依赖）。 | 313 |
 | `autostart.rs` | 开机自启：写入或删除当前用户的 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\VooCat`。 | 132 |
 | `capture.rs` | 屏幕截取：把屏幕上一块矩形抓成 Frame。会话没有连接显示设备时整屏抓取会失败，比如 RDP 断开后的会话。 | 118 |
@@ -862,6 +862,7 @@
 | `chat_input/tests.rs` | 快捷聊天栏布局与圆角内缩几何单元测试。 | 24 |
 | `chat_input/view.rs` | 桌面内联快捷聊天栏的窗口过程、焦点环切换、失焦自动收起与命令分发。 | 193 |
 | `chat_input/view/render.rs` | 桌面内联快捷聊天栏的毛玻璃背板采集、窗口自绘与 DPI 切换重排。 | 209 |
+| `compat.rs` | Win32 动态符号加载与 Windows 7+ 版本/DWM 能力探测降级层，彻底消除高版本 DLL 静态导入。 | 240 |
 | `debug_window.rs` | 原生 Win32 可编辑三栏实时数值调试窗口：macOS 15 卡片风格，支持基础数值编辑、复选框临时覆写、调试开关、门控概率只读显示与 18 项动作直触。 | 131 |
 | `debug_window/api.rs` | 调试窗口的对外控制入口：可见性切换、快照刷新、指令取出、前景过滤与退出销毁。 | 158 |
 | `debug_window/cli_bar.rs` | 调试窗口底部全宽卡片（Card 10）：常用 CLI 快捷入口控件构建与点击派发。 | 221 |
@@ -884,7 +885,7 @@
 | `debug_window/scroll/layout.rs` | 调试窗口滚动子视口与固定底栏的 DPI 布局计算。 | 88 |
 | `debug_window/scroll/wheel.rs` | 调试窗口滚动视口的滚轮事件拦截与日志框/下拉列表豁免判断。 | 98 |
 | `debug_window/spec.rs` | 调试窗口的静态控件 ID、消息常量与字段/动作表定义。 | 134 |
-| `desktop.rs` | 可见顶层窗口的显式 Z 序快照与单窗瞬时状态查询，供单向平台地形、遮挡减法与快通道随窗跟踪使用。 | 226 |
+| `desktop.rs` | 可见顶层窗口的显式 Z 序快照与单窗瞬时状态查询，供单向平台地形、遮挡减法与快通道随窗跟踪使用。 | 229 |
 | `focus.rs` | 前台窗口与布局变化监测：用 WinEvent 钩子监听焦点切换、最小化、拖放结束与前台最大化/全屏变化，不轮询。 | 232 |
 | `focus/paths.rs` | 前台窗口信息查询与带 TTL 缓存的进程可执行文件路径解析。 | 102 |
 | `focus/uia.rs` | 后台 MTA 线程的 UI Automation 密码框焦点检测。 | 93 |
@@ -987,9 +988,9 @@
 | `ui/sfnt/parse.rs` | SFNT/TTC 二进制目录偏移与 `name`/`OS/2` 表解析实现。 | 163 |
 | `ui/sfnt/tests.rs` | SFNT/TTC 字体解析与简体中文/字重优先选择单元测试。 | 107 |
 | `ui/surface.rs` | Windows UI 表面绘制与显示器几何辅助：Per-Monitor DPI 换算、目标显示器工作区与 GDI/分层窗口贴图。 | 274 |
-| `ui/surface/dpi.rs` | 显示器几何与 Per-Monitor DPI 换算辅助：窗口外框尺寸、工作区居中钳制与 DPI 查询。 | 131 |
+| `ui/surface/dpi.rs` | 显示器几何与 Per-Monitor DPI 换算辅助：窗口外框尺寸、工作区居中钳制与 DPI 查询。 | 115 |
 | `ui/theme.rs` | Windows 系统浅色/深色主题检测、注册表读取与 `WM_SETTINGCHANGE` 监听。 | 238 |
-| `ui/theme/controls.rs` | Windows 主题外观应用：DWM 标题栏沉浸配色、控件 `DarkMode_Explorer` 主题、磨砂背板采集与底色画刷分发。 | 262 |
+| `ui/theme/controls.rs` | Windows 主题外观应用：DWM 标题栏沉浸配色、控件 `DarkMode_Explorer` 主题、磨砂背板采集与底色画刷分发。 | 273 |
 | `ui/theme/fonts.rs` | 子控件树字体热替换：按槽位更新标准控件与分段控件的 `HFONT`。 | 74 |
 | `ui/theme/tests.rs` | 主题表面角色判定与自绘控件圆角边角一致性单元测试。 | 74 |
 | `ui/widgets.rs` | 自绘 `BS_OWNERDRAW` 控件子类化：将 Win32 按钮、开关、卡通贴纸按钮与纯文字链接渲染为对应风格并叠加 ClearType 文字。 | 257 |
@@ -998,7 +999,7 @@
 | `window.rs` | 宠物窗口：分层、置顶、不进任务栏、不抢焦点的无边框窗口，逐像素 alpha 经 UpdateLayeredWindow 上屏。 | 187 |
 | `window/menu.rs` | 宠物窗口右键菜单弹出实现：优先使用自绘菜单，不可用时回退原生 Win32 弹出菜单。 | 79 |
 | `window/ops.rs` | 分层窗口上屏、移动、穿透切换、鼠标捕获与 DIB 尺寸调整实现。 | 189 |
-| `window/pump.rs` | 宠物窗口的 Win32 消息过程、高精度帧定时器、消息泵与线程本地收件箱。 | 272 |
+| `window/pump.rs` | 宠物窗口的 Win32 消息过程、高精度帧定时器、消息泵与线程本地收件箱。 | 262 |
 | `window/pump/timer.rs` | 线程本地高精度可等待定时器封装与帧间隔挂起辅助。 | 79 |
 | `window/sensors.rs` | 宠物窗口全局输入钩子、前台窗口监听与会话通知的线程本地生命周期管理。 | 74 |
 | `window/surface.rs` | 宠物窗口的 Win32 窗口类注册、DIB 位图创建与 `Surface` trait 实现。 | 115 |
