@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 307 | 57879 | `lib.rs` / `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 360 | 71844 | `lib.rs` |
+| `voocat` | `crates/voocat/src/` | 308 | 58173 | `lib.rs` / `main.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 360 | 72028 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 21 | 3083 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 63 | 10344 | `lib.rs` |
-| `whisker-platform` | `crates/whisker-platform/src/` | 26 | 5866 | `lib.rs` |
-| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 146 | 27941 | `lib.rs` |
+| `whisker-platform` | `crates/whisker-platform/src/` | 26 | 5971 | `lib.rs` |
+| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 146 | 27955 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 128 | 26606 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 22 | 3731 | `main.rs` |
-| **合计** | - | **1073** | **207294** | - |
+| **合计** | - | **1074** | **207891** | - |
 
 ## 源码索引
 
-### voocat（307 个文件，57879 行）
+### voocat（308 个文件，58173 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -77,7 +77,7 @@
 | `commands/reminder/schedule.rs` | reminder 三模式调度参数解析：支持周期（Interval）、每天定点（Daily）与单次定点（Once）。 | 196 |
 | `commands/reminder/tests.rs` | reminder 子命令单元测试：通知结果文案、参数校验与三模式增删查回环。 | 263 |
 | `commands/render.rs` | render：headless 把猫画成 PNG。不建窗口，SSH 会话里也能验渲染结果。 | 206 |
-| `commands/render/args.rs` | `voocat render` 命令行参数解析与校验：遮挡矩形、帧数、气泡档位、品种、体格与范围数值。 | 165 |
+| `commands/render/args.rs` | `voocat render` 命令行参数解析与校验：遮挡矩形、帧数、气泡档位、品种、体格与范围数值。 | 223 |
 | `commands/render/poses.rs` | `voocat render --pose` 的命名姿态表与多帧条带时长约定，核心动作直接复用 `whisker_core::behavior::sample_preview_pose`。 | 248 |
 | `commands/render/poses/meta.rs` | 命名姿态元数据：默认多帧条带采样时长、退出演出主题与互动扩展道具映射。 | 77 |
 | `commands/render/poses/presets.rs` | `voocat render --pose` 的静态与手工编排预设姿态表（含基础表情、惊吓、落地与疾冲姿态）。 | 198 |
@@ -210,7 +210,8 @@
 | `runtime/driver/settings.rs` | 运行时应用设置同步与设置/大模型配置热重载驱动方法。 | 105 |
 | `runtime/driver/weather_sync.rs` | 桌面微天气非阻塞后台同步与调试摘要：接入 `voocat::weather_sync::WeatherSyncer`，按冷却周期轮询实况并静默降级异常。 | 241 |
 | `runtime/driver/wind_down.rs` | 定时收尾陪伴模式（午间小憩 / 晚安仪式，ID-81）的运行时驱动与菜单交互辅助。 | 96 |
-| `runtime/helpers.rs` | 运行时辅助函数与 `App` 单轮步进收口方法。 | 205 |
+| `runtime/helpers.rs` | 运行时辅助函数与 `App` 单轮步进收口方法。 | 209 |
+| `runtime/helpers/cat_attributes_view.rs` | 猫咪属性面板运行时视图桥接：将 `World::cat_attributes_snapshot()` 组装为跨平台 `CatAttributesView`。 | 217 |
 | `runtime/helpers/hub.rs` | 传感器中枢命名锁竞选、使用记录清理与提醒摘要同步辅助。 | 110 |
 | `runtime/helpers/render.rs` | 运行时整窗渲染组装、窗口定位与常驻气泡动作按钮命中点击辅助。 | 190 |
 | `runtime/helpers/render_overlays.rs` | 运行时场景只读叠层映射辅助：将内核激光、氛围、毛线球、微天气与逗猫神态映射为渲染叠加参数。 | 340 |
@@ -278,11 +279,11 @@
 | `runtime/tests/reminders/preview.rs` | 运行时提醒气泡在大模型改写、流式预览与非提醒确认并发时的挂起恢复测试。 | 148 |
 | `runtime/tests/reminders/snooze.rs` | 运行时提醒开箱/退场/隐私门控与非中枢门控单元测试。 | 189 |
 | `runtime/tests/reminders/snooze/click_and_restart.rs` | 稍后提醒写盘广播、跨重启不提前重弹与气泡按钮点击全链路回归测试。 | 165 |
-| `runtime/tests/settings_dialog.rs` | 运行时托盘退出、设置弹窗应用补丁、改猫名删实例与开箱铭牌聚焦测试。 | 357 |
+| `runtime/tests/settings_dialog.rs` | 运行时托盘退出、设置弹窗应用补丁、改猫名删实例与开箱铭牌聚焦测试。 | 358 |
 | `runtime/tests/settings_dialog/companion_menu.rs` | 调试触发器道具/实验动作、右键高频投喂与便签/档案入口、以及伴随白噪音/周报端到端集成测试。 | 566 |
-| `runtime/tests/settings_dialog/instance_and_fetcher.rs` | 设置弹窗改猫名与安全删除实例集成测试；模型列表回调测试见 `model_fetcher`。 | 166 |
+| `runtime/tests/settings_dialog/instance_and_fetcher.rs` | 设置弹窗改猫名与安全删除实例集成测试；模型列表回调测试见 `model_fetcher`。 | 167 |
 | `runtime/tests/settings_dialog/instance_and_fetcher/model_fetcher.rs` | 设置弹窗模型列表拉取回调注入与已保存密钥复用集成测试。 | 158 |
-| `runtime/tests/settings_dialog/menu_checks.rs` | R112 极简右键菜单收敛（<= 12 项）、开发者调试入口开关、番茄钟阶段展示与新设置字段落盘回环测试。 | 411 |
+| `runtime/tests/settings_dialog/menu_checks.rs` | R112 极简右键菜单收敛（<= 12 项）、开发者调试入口开关、番茄钟阶段展示与新设置字段落盘回环测试。 | 412 |
 | `runtime/tests/settings_dialog/nest_and_ambient.rs` | 调试面板「小猫窝」「踩屏幕」、伴随白噪音音量同步与番茄钟自动联动单测（R103 / R104 / R112）。 | 257 |
 | `runtime/tests/settings_dialog/r105_companion.rs` | 小配饰持久化同步、「我的猫咪」今日步数展示及快捷闹钟核心状态端到端单元测试。 | 161 |
 | `runtime/tests/settings_dialog/r107_drink_todo.rs` | R107 一起喝水打卡（调试触发）、气泡皮肤与深夜月光柔化持久化的离线测试。 | 47 |
@@ -313,16 +314,16 @@
 | `settings/mods.rs` | 设置面板 Mod 加载列表的读取、启用/禁用、重载校验、安全卸载与 `.zip` 导入辅助。 | 260 |
 | `settings/mods/action.rs` | 设置面板 Mod 动作分发与运行时错误缓存清理实现。 | 124 |
 | `settings/off_work.rs` | 下班 / 午休准点催收工作息守护纯逻辑判定器（ID-67）：严格校验 `HH:MM`，每日到点后 30 分钟窗口内仅触发一次温柔猫味提醒，严守静默门控。 | 159 |
-| `settings/patch.rs` | 设置面板变更补丁应用：汇总设置、大模型配置、开机自启、数据目录指针与提醒增删结果。 | 168 |
+| `settings/patch.rs` | 设置面板变更补丁应用：汇总设置、大模型配置、开机自启、数据目录指针与提醒增删结果。 | 170 |
 | `settings/tests.rs` | 应用设置持久化、默认值回退、损坏隔离与 `apply_patch` 单元测试。 | 312 |
-| `settings/tests/extras.rs` | 设置模块扩展单元测试：多模式提醒、阴影样式往返与按实例猫名读写。 | 164 |
+| `settings/tests/extras.rs` | 设置模块扩展单元测试：多模式提醒、阴影样式往返与按实例猫名读写。 | 165 |
 | `settings/tests/mods.rs` | 设置面板 Mod 列表、安全卸载、`.zip` 导入冲突处理与 Token 用量映射单元测试。 | 212 |
 | `settings/tests/mods/import_and_usage.rs` | 设置面板 Mod `.zip` 导入冲突覆盖与 Token 用量映射单元测试。 | 159 |
-| `settings/tests/patch.rs` | `apply_patch` 全量字段持久化、数据目录切换与损坏配置隔离单元测试。 | 244 |
-| `settings/tests/reminders.rs` | `apply_patch` 提醒启停、已完成项清理、星期字段持久化与视图展示测试。 | 148 |
+| `settings/tests/patch.rs` | `apply_patch` 全量字段持久化、数据目录切换与损坏配置隔离单元测试。 | 249 |
+| `settings/tests/reminders.rs` | `apply_patch` 提醒启停、已完成项清理、星期字段持久化与视图展示测试。 | 149 |
 | `settings/tests/theme.rs` | 全局 UI 主题预设持久化与补丁校验单元测试。 | 56 |
 | `settings/token_usage.rs` | 设置面板 Token 用量统计映射：复用 `runtime::token_usage`，保持四项计数独立不混淆。 | 47 |
-| `settings/view.rs` | 设置面板快照组装与提醒表变更落盘辅助。 | 210 |
+| `settings/view.rs` | 设置面板快照组装与提醒表变更落盘辅助。 | 213 |
 | `usage_log.rs` | 使用记录的落盘与读回：按天一个 JSONL 文件，每行一个焦点时段。只有传感器中枢往里写。 | 173 |
 | `usage_log/tests.rs` | 使用记录落盘、跨午夜滚动、坏行容错、旧文件清理与文件名日期解析测试。 | 155 |
 | `usage_summary.rs` | 每日使用回顾小结：按类目聚合焦点时段、产出克制自然的猫味规则小结，并提供脱敏后的 LLM 事实摘要。 | 227 |
@@ -333,7 +334,7 @@
 | `usage_summary/weekly.rs` | 陪伴周报 / 猫咪小日记脱敏汇总（ID-60）：基于近 7 天类目专注记录与真实互动里程碑生成温暖猫味周报，绝不输出任何原始窗口标题、应用名或路径。 | 437 |
 | `weather_sync.rs` | `ID-84` 实时天气同步：WMO 天气码到 `WeatherKind` 纯映射、Open-Meteo JSON 轻量解析与 30 分钟冷却静默后台拉取器。 | 503 |
 
-### whisker-core（360 个文件，71844 行）
+### whisker-core（360 个文件，72028 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -347,8 +348,8 @@
 | `apps/meeting.rs` | 会议进行中窗口判定：基于进程名与窗口标题的纯内存规则，不区分大小写、零外部依赖。 | 67 |
 | `apps/table.rs` | 进程名到软件名与类目的规则表。只认路径最后一段，不分大小写。 | 122 |
 | `behavior.rs` | 行为层：决定猫此刻在做什么、往哪走、摆什么姿势，是规则版的行为层。 | 265 |
-| `behavior/affect_weights.rs` | 三元情绪 `Affect` 对行为权重的独立乘子调制（`ID-31`）。 | 47 |
-| `behavior/affect_weights_tests.rs` | `ID-31` 三元情绪 `Affect` 行为权重与微动作调制单元测试。 | 246 |
+| `behavior/affect_weights.rs` | 双层心情（长期心境 `MoodTone` + 三元瞬时情绪 `Affect`）对行为权重的独立乘子调制（`ID-31`）。 | 103 |
+| `behavior/affect_weights_tests.rs` | `ID-31` 三元情绪 `Affect` 行为权重与微动作调制单元测试。 | 362 |
 | `behavior/api.rs` | `BehaviorState` 对外状态查询、唤醒、外部请求、隐私静默与随机数辅助方法。 | 158 |
 | `behavior/care.rs` | 照顾互动动作的多变体行为与微动作反馈解析（零外部依赖、完全确定性）。 | 231 |
 | `behavior/care_tests.rs` | 照顾互动多变体解析与 `World` 端安全边界单元测试。 | 275 |
@@ -571,7 +572,7 @@
 | `world/celebration_cue.rs` | 纪念日与里程碑轻庆祝彩屑信号纯内核状态机（Batch 79 · ID-88）：提供零依赖的自动衰减包络、播放中防连发与严守静默/隐私/退出门控的只读快照。 | 137 |
 | `world/ctor.rs` | `World` 实例构造、互动反馈与顶层事件入口分发（`new` / `react` / `handle`）。 | 137 |
 | `world/debug.rs` | 内核调试覆写状态、开发期固定开关默认值与参数快照查询。 | 252 |
-| `world/debug/apply.rs` | 内核调试的地形高度差诊断摘要、临时补丁应用、冷却清空与动画动作直触。 | 197 |
+| `world/debug/apply.rs` | 内核调试的地形高度差诊断摘要、临时补丁应用、冷却清空与动画动作直触。 | 209 |
 | `world/emergence.rs` | 「性格 × 心情」智能涌现导演（R108）：在日常平稳空闲期以 18–30 分钟长冷却克制地概率涌现毛线球、纸箱、晒太阳、入窝或猫抓板。 | 275 |
 | `world/engagement.rs` | 「心情 × 性格」概率互动大脑、自然鼠标逗猫感知与统一原地演出位移锁（ID-85）。 | 416 |
 | `world/events.rs` | `World::handle` 除节拍与光标外其余输入事件的分发处理。 | 341 |
@@ -798,7 +799,7 @@
 | `testkit.rs` | 测试公用的东西：带进程号与自增序号的临时 mods 目录、往里写 mod 与起宿主的助手、模式匹配的原味对照。 | 132 |
 | `tool.rs` | 工具：mod 登记给大模型用的能力。清单进大模型的工具表，调用回到 mod 的回调。 | 89 |
 
-### whisker-platform（26 个文件，5866 行）
+### whisker-platform（26 个文件，5971 行）
 
 > 路径前缀：`crates/whisker-platform/src/`
 
@@ -814,12 +815,12 @@
 | `pet_profile.rs` | 「我的猫咪」档案与成长卡片的跨平台视图/补丁结构、展示文案换算与测试覆写钩子。 | 287 |
 | `pet_profile/eggs.rs` | 「我的猫咪」档案卡片中 ID-78 里程碑专属口头禅的展示结构与派生换算逻辑。 | 133 |
 | `pet_profile/tests.rs` | 「我的猫咪」档案文案换算、校验、成就徽章与里程碑口头禅单元测试。 | 219 |
-| `platform.rs` | Platform trait。内核与运行时只通过它拿事实、下命令，拿到的都是纯数据，失败走 io::Error。 | 163 |
-| `settings.rs` | 设置面板的数据契约：运行时组装当前视图交给平台层展示，用户确认后把改动交回运行时落盘。 | 300 |
+| `platform.rs` | Platform trait。内核与运行时只通过它拿事实、下命令，拿到的都是纯数据，失败走 io::Error。 | 174 |
+| `settings.rs` | 设置面板的数据契约：运行时组装当前视图交给平台层展示，用户确认后把改动交回运行时落盘。 | 381 |
 | `settings/mods.rs` | 设置面板 Mod 加载列表的数据契约、操作请求枚举与列表行格式化辅助。 | 85 |
 | `settings/reminders.rs` | 设置面板中的提醒数据契约、星期表达式解析与列表行格式化辅助。 | 271 |
 | `settings/session.rs` | 设置面板的扩展会话数据：猫名读写、按实例改名、删除实例请求暂存、模型列表拉取、Mod 管理与 Token 用量回调。 | 296 |
-| `settings/tests.rs` | 设置面板数据契约、会话扩展与令牌隔离单元测试；提醒与星期用例见 `reminder_and_weekdays`。 | 182 |
+| `settings/tests.rs` | 设置面板数据契约、会话扩展与令牌隔离单元测试；提醒与星期用例见 `reminder_and_weekdays`。 | 195 |
 | `settings/tests/reminder_and_weekdays.rs` | 设置面板提醒模式与星期输入解析格式化单元测试。 | 128 |
 | `settings/token_usage.rs` | 设置面板 Token 用量统计的数据契约与多行文本格式化辅助（四项分项展示，不含合并混淆）。 | 107 |
 | `sound.rs` | 跨平台程序化音频合成器（22050Hz 16-bit 单声道 PCM，零外部依赖）。 | 400 |
@@ -831,7 +832,7 @@
 | `sticky_notes.rs` | 迷你桌面便签与今日专注待办数据模型（零外部依赖）：最多 5 条今日小目标，支持增删勾选、按日归档、JSON 编解码与测试弹窗钩子。 | 498 |
 | `surface.rs` | Surface：宠物窗口的抽象。运行时只认这个 trait，Windows 与 macOS 各自实现。 | 104 |
 
-### whisker-platform-win（146 个文件，27941 行）
+### whisker-platform-win（146 个文件，27955 行）
 
 > 路径前缀：`crates/whisker-platform-win/src/`
 
@@ -906,7 +907,7 @@
 | `pet_profile_dialog/tests.rs` | 「我的猫咪」档案弹窗保存补丁校验的单元测试。 | 33 |
 | `pipe.rs` | 实例控制管道：`\\.\pipe\voocat-<id>`，一行请求换一行回复，都以 `\n` 结尾。 | 168 |
 | `pipe/stream.rs` | 命名管道的单次重叠 IO 事件封装、超时等待与带整段截止时间的双工字节流。 | 250 |
-| `platform.rs` | WinPlatform：把会话、内存、时区、显示器、光标拼起来交给 Platform trait。 | 173 |
+| `platform.rs` | WinPlatform：把会话、内存、时区、显示器、光标拼起来交给 Platform trait。 | 186 |
 | `pomodoro_mini_window.rs` | 番茄钟独立迷你计时浮窗（Batch 73 · 方案 B）：复用 `ui::floating_shell` 无边框圆角毛玻璃壳，支持顶部拖拽、Per-Monitor DPI、深浅主题热切与暂停/跳过/停止三钮操作。 | 420 |
 | `pomodoro_mini_window/paint.rs` | 番茄钟独立迷你计时浮窗的字体创建、控制按钮布局与倒计时进度叠加绘制辅助。 | 248 |
 | `pomodoro_mini_window/tests.rs` | 番茄钟独立迷你计时浮窗快照格式化、布局边界与多 DPI 命中测试回归单元测试。 | 117 |
@@ -934,7 +935,7 @@
 | `settings_dialog/reminders/actions.rs` | 设置面板「定时提醒」卡片的添加/更新、删除、行内启停、回填编辑与清理已完成按钮响应处理。 | 331 |
 | `settings_dialog/reminders/parse.rs` | 设置面板「定时提醒」的时间解析、单次目标推算与新增提醒参数校验。 | 139 |
 | `settings_dialog/reminders/tests.rs` | 设置面板「定时提醒」时间解析与输入校验单元测试。 | 232 |
-| `settings_dialog/save.rs` | 设置面板保存提交、模型供应商归一化与数据目录比较逻辑。 | 319 |
+| `settings_dialog/save.rs` | 设置面板保存提交、模型供应商归一化与数据目录比较逻辑。 | 320 |
 | `settings_dialog/sidebar.rs` | 设置面板左侧 macOS 15 Sequoia 导航边栏：Win11 原生实时 Acrylic 磨砂底板（Win10 自动回退纯色）、5 分类纯色强调胶囊与带 Alpha 通道的 ClearType 文字绘制。 | 376 |
 | `settings_dialog/window.rs` | 设置面板的窗口归属判定、应用图标绑定、主题热刷新、类注册与生命周期守卫。 | 128 |
 | `sticky_notes_window.rs` | 「今日便签」原生 Win32 无边框圆角毛玻璃浮窗（浮窗壳首个样板）：Per-Monitor DPI、深浅主题热切与今日 5 条专注待办编辑。 | 554 |
