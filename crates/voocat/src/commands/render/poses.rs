@@ -225,13 +225,19 @@ pub(super) fn named_pose(name: &str, t_sec: Option<f32>) -> io::Result<Pose> {
                 t_sec.unwrap_or_else(|| variant.default_preview_t()),
             )
         }
-        "eat" | "drink" | "yarn" | "scratch" | "treat-fish" | "treat-tube" => {
-            let kind = interactive_prop_kind(name).expect("已匹配互动道具");
-            whisker_core::stage_prop::sample_interactive_prop(kind, t_sec.unwrap_or(0.45)).0
+        _ if interactive_prop_kind(name).is_some() => {
+            if let Some(kind) = interactive_prop_kind(name) {
+                whisker_core::stage_prop::sample_interactive_prop(kind, t_sec.unwrap_or(0.45)).0
+            } else {
+                Pose::default()
+            }
         }
-        "peek-box" | "peek-box-swat" | "peek-box-pop" => {
-            let (stage, default_t) = peek_box_stage(name).expect("已匹配躲猫猫纸箱阶段");
-            whisker_core::stage_prop::sample_peek_box(stage, t_sec.unwrap_or(default_t)).0
+        _ if peek_box_stage(name).is_some() => {
+            if let Some((stage, default_t)) = peek_box_stage(name) {
+                whisker_core::stage_prop::sample_peek_box(stage, t_sec.unwrap_or(default_t)).0
+            } else {
+                Pose::default()
+            }
         }
         other => {
             return Err(io::Error::new(

@@ -49,6 +49,9 @@ pub(crate) fn download_and_verify_exe(
     sha256_url: Option<&str>,
     inline_sha256: Option<&str>,
 ) -> Result<Vec<u8>, String> {
+    if !super::is_valid_http_url(download_url) {
+        return Err("更新包下载地址无效（仅支持 https:// 或 http://）".to_string());
+    }
     let agent = ureq::Agent::config_builder()
         .timeout_global(Some(DOWNLOAD_TIMEOUT))
         .build()
@@ -102,6 +105,9 @@ fn collect_expected_hashes(
         hashes.push(raw.to_ascii_lowercase());
     }
     if let Some(url) = sha256_url.map(str::trim).filter(|s| !s.is_empty()) {
+        if !super::is_valid_http_url(url) {
+            return Err("SHA-256 校验文件地址无效（仅支持 https:// 或 http://）".to_string());
+        }
         let agent = ureq::Agent::config_builder()
             .timeout_global(Some(SHA_TIMEOUT))
             .build()
@@ -122,6 +128,33 @@ fn collect_expected_hashes(
     Ok(hashes)
 }
 
+pub(super) fn format_size_limit(max_bytes: usize) -> String {
+    if max_bytes >= 1024 * 1024 {
+        format!("{} MB", max_bytes / (1024 * 1024))
+    } else {
+        format!("{} KB", (max_bytes / 1024).max(1))
+    }
+}
+
+/// 净化远端版本号用于本地暂存文件名，阻断路径穿越与非法文件名字符。
+pub(super) fn sanitize_version_for_filename(version: &str) -> String {
+    let raw = version.trim();
+    if raw.is_empty() || raw.contains("..") || raw.contains('/') || raw.contains('\\') {
+        return "latest".to_string();
+    }
+    let cleaned: String = raw
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+        .take(64)
+        .collect();
+    let trimmed = cleaned.trim_matches(|c| matches!(c, '.' | '-'));
+    if trimmed.is_empty() || trimmed.contains("..") {
+        "latest".to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
 fn fetch_bytes(agent: &ureq::Agent, url: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
     let resp = agent
         .get(url)
@@ -135,14 +168,14 @@ fn fetch_bytes(agent: &ureq::Agent, url: &str, max_bytes: usize) -> Result<Vec<u
         .map_err(|e| format!("读取响应流失败：{e}"))?;
     if out.len() > max_bytes {
         return Err(format!(
-            "文件超出大小上限（{} MB）",
-            max_bytes / (1024 * 1024)
+            "文件超出大小上限（{}）",
+            format_size_limit(max_bytes)
         ));
     }
     Ok(out)
 }
 
-/// 将已校验的新 `voocat.exe` 写入并执行安全替换，随后拉起新版本实例。
+/// 将已校验的新 `voocat.exe` 落盘并执行安全替换，随后拉起新版本实例。
 pub(crate) fn install_and_relaunch(
     dirs: &AppDirs,
     instance_id: &str,
@@ -155,19 +188,23 @@ pub(crate) fn install_and_relaunch(
     let cur_exe = std::env::current_exe().map_err(|e| format!("无法定位当前程序路径：{e}"))?;
 
     if !cfg!(windows) {
+        let safe_ver = sanitize_version_for_filename(version);
         let staged = dirs
             .home
             .join("updates")
-            .join(format!("voocat-{version}.exe"));
+            .join(format!("voocat-{safe_ver}.exe"));
         crate::settings::atomic_write(&staged, &exe_bytes)
-            .map_err(|e| format!("写入暂存更新文件失败：{e}"))?;
+            .map_err(|e| format!("保存暂存更新包失败：{e}"))?;
         return Ok(false);
     }
 
     let new_exe = new_exe_path(&cur_exe);
     let old_exe = old_exe_path(&cur_exe);
     let _ = fs::remove_file(&new_exe);
-    fs::write(&new_exe, &exe_bytes).map_err(|e| format!("程序目录不可写（请检查权限）：{e}"))?;
+    if let Err(e) = fs::write(&new_exe, &exe_bytes) {
+        let _ = fs::remove_file(&new_exe);
+        return Err(format!("程序目录不可写（请检查权限）：{e}"));
+    }
     let _ = fs::remove_file(&old_exe);
 
     if let Err(e) = fs::rename(&cur_exe, &old_exe) {
