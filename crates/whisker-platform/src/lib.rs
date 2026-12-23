@@ -1,7 +1,9 @@
 //! 平台抽象：内核、运行时与 OS 之间的契约。只放 trait 和纯数据类型，任何平台都能 headless 实现。
+//! 子模块导航：生物共振调试契约 `bio_debug`、平台能力探测 `capabilities`、猫咪属性面板视图 `cat_attributes`、快捷聊天历史状态机 `chat_history`、原生数值调试快照 `debug`、控制管道分帧 `framing`、无头平台实现 `headless`、运行信息 `info`、首启引导契约 `onboard`、猫咪档案卡片 `pet_profile`、平台主 trait `platform`、设置面板契约 `settings`、音效契约 `sound`、桌面便签契约 `sticky_notes`、离屏表面 `surface`。
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used))]
 
+pub mod bio_debug;
 pub mod capabilities;
 pub mod cat_attributes;
 pub mod debug;
