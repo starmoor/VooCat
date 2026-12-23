@@ -11,11 +11,11 @@
 | `whisker-core` | `crates/whisker-core/src/` | 369 | 75892 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 21 | 3149 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 63 | 10391 | `lib.rs` |
-| `whisker-platform` | `crates/whisker-platform/src/` | 29 | 7070 | `lib.rs` |
+| `whisker-platform` | `crates/whisker-platform/src/` | 35 | 8847 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 159 | 31967 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 131 | 27987 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 22 | 3731 | `main.rs` |
-| **合计** | - | **1110** | **220739** | - |
+| **合计** | - | **1116** | **222516** | - |
 
 ## 源码索引
 
@@ -816,13 +816,19 @@
 | `testkit.rs` | 测试公用的东西：带进程号与自增序号的临时 mods 目录、往里写 mod 与起宿主的助手、模式匹配的原味对照。 | 132 |
 | `tool.rs` | 工具：mod 登记给大模型用的能力。清单进大模型的工具表，调用回到 mod 的回调。 | 89 |
 
-### whisker-platform（29 个文件，7070 行）
+### whisker-platform（35 个文件，8847 行）
 
 > 路径前缀：`crates/whisker-platform/src/`
 
 | 文件 | 职责 | 行数 |
 |---|---|---:|
-| `lib.rs` | 平台抽象：内核、运行时与 OS 之间的契约。只放 trait 和纯数据类型，任何平台都能 headless 实现。 | 157 |
+| `lib.rs` | 平台抽象：内核、运行时与 OS 之间的契约。只放 trait 和纯数据类型，任何平台都能 headless 实现。 | 159 |
+| `bio_debug.rs` | Phase 2 T6 生理调试面板纯契约入口：汇总状态直写、仅内存 `BioTuning` 覆盖、计算型指南估算器与 `target = "bio"` 审计日志契约。 | 34 |
+| `bio_debug/audit.rs` | Phase 2 生物共振审计日志契约：统一 `target = "bio"` 事件枚举、紧凑键值格式化与最近记录环形缓冲。 | 352 |
+| `bio_debug/estimator.rs` | Phase 2 T6 调试面板「计算型指南」天数估算器：基于实时生理状态与 `BioTuning` 估算日维持热量及变圆、变胖、变瘦、解锁露肚皮天数。 | 290 |
+| `bio_debug/snapshot.rs` | Phase 2 T6 调试面板四分区纯契约：状态直写载荷、时间快进枚举、只读因果遥测与面板动作指令。 | 316 |
+| `bio_debug/tests.rs` | Phase 2 T6 生理调试面板契约、仅内存 `BioTuning` 校验、计算型指南估算器与 `target = "bio"` 审计格式单元测试。 | 316 |
+| `bio_debug/tuning.rs` | 仅驻留内存的生物共振计算参数临时覆盖结构：提供预设档位、正数/区间防除零校验与审计差异生成。 | 467 |
 | `capabilities.rs` | 跨平台只读能力契约：按系统版本与运行时权限分级描述视觉材质、DPI、深浅色与系统集成上限。 | 365 |
 | `cat_attributes.rs` | 跨平台「猫咪属性面板」视图契约：统一基础资料、双层心情、公开状态条、体态摘要与照护提示的数据模型及纯函数格式化辅助。 | 330 |
 | `debug.rs` | 原生实时数值调试窗口的数据快照与双向编辑/触发契约（临时覆写仅驻留内存，窗顶地形与眼神模式开关写入设置）。 | 231 |
