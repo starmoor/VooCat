@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 306 | 57765 | `lib.rs` / `main.rs` |
+| `voocat` | `crates/voocat/src/` | 307 | 57879 | `lib.rs` / `main.rs` |
 | `whisker-core` | `crates/whisker-core/src/` | 358 | 71399 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 21 | 3083 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 63 | 10344 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 26 | 5866 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 143 | 26940 | `lib.rs` |
-| `whisker-render` | `crates/whisker-render/src/` | 127 | 26179 | `lib.rs` |
+| `whisker-render` | `crates/whisker-render/src/` | 128 | 26431 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 22 | 3731 | `main.rs` |
-| **合计** | - | **1066** | **205307** | - |
+| **合计** | - | **1068** | **205673** | - |
 
 ## 源码索引
 
-### voocat（306 个文件，57765 行）
+### voocat（307 个文件，57879 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -305,21 +305,22 @@
 | `runtime/worker/probe.rs` | 后台开箱网络探测分离通道：将耗时的 LLM 探活与模型列表拉取独立于本地提醒写盘队列运行，避免阻塞退出收尾。 | 51 |
 | `runtime/worker/reminders.rs` | 后台线程提醒落盘辅助：在跨进程文件锁内完成新增、确认、触发基线记录与按编号删除。 | 151 |
 | `runtime/worker/tests.rs` | 后台工作线程队列、慢网探活隔离与提醒落盘清理的单元测试。 | 237 |
-| `settings.rs` | 应用设置持久化与设置面板变更应用：`<数据根>/config/settings.toml`。 | 480 |
-| `settings/appearance.rs` | 外观外观偏好辅助：气泡微边框皮肤（`bubble_skin`）的规范化校验、循环切换与菜单文案映射。 | 43 |
+| `settings.rs` | 应用设置持久化与设置面板变更应用：`<数据根>/config/settings.toml`。 | 490 |
+| `settings/appearance.rs` | 外观偏好辅助：气泡微边框皮肤（`bubble_skin`）与全局 UI 主题预设（`ui_theme`）的规范化校验。 | 78 |
 | `settings/bedtime.rs` | 就寝时间配置校验与归一化辅助（ID-91）：复用 `off_work` 严格 `HH:MM` 规则，默认 `"23:30"`，空字符串关闭。 | 98 |
 | `settings/instances.rs` | 设置面板多实例管理辅助：实例猫名读写、目录清理与异步停止/删除。 | 136 |
 | `settings/media.rs` | 应用设置中的伴随白噪音模式、音量档位与小配饰选项解析及 serde 适配。 | 132 |
 | `settings/mods.rs` | 设置面板 Mod 加载列表的读取、启用/禁用、重载校验、安全卸载与 `.zip` 导入辅助。 | 260 |
 | `settings/mods/action.rs` | 设置面板 Mod 动作分发与运行时错误缓存清理实现。 | 124 |
 | `settings/off_work.rs` | 下班 / 午休准点催收工作息守护纯逻辑判定器（ID-67）：严格校验 `HH:MM`，每日到点后 30 分钟窗口内仅触发一次温柔猫味提醒，严守静默门控。 | 159 |
-| `settings/patch.rs` | 设置面板变更补丁应用：汇总设置、大模型配置、开机自启、数据目录指针与提醒增删结果。 | 158 |
-| `settings/tests.rs` | 应用设置持久化、默认值回退、损坏隔离与 `apply_patch` 单元测试。 | 309 |
+| `settings/patch.rs` | 设置面板变更补丁应用：汇总设置、大模型配置、开机自启、数据目录指针与提醒增删结果。 | 168 |
+| `settings/tests.rs` | 应用设置持久化、默认值回退、损坏隔离与 `apply_patch` 单元测试。 | 312 |
 | `settings/tests/extras.rs` | 设置模块扩展单元测试：多模式提醒、阴影样式往返与按实例猫名读写。 | 164 |
 | `settings/tests/mods.rs` | 设置面板 Mod 列表、安全卸载、`.zip` 导入冲突处理与 Token 用量映射单元测试。 | 212 |
 | `settings/tests/mods/import_and_usage.rs` | 设置面板 Mod `.zip` 导入冲突覆盖与 Token 用量映射单元测试。 | 159 |
 | `settings/tests/patch.rs` | `apply_patch` 全量字段持久化、数据目录切换与损坏配置隔离单元测试。 | 244 |
 | `settings/tests/reminders.rs` | `apply_patch` 提醒启停、已完成项清理、星期字段持久化与视图展示测试。 | 148 |
+| `settings/tests/theme.rs` | 全局 UI 主题预设持久化与补丁校验单元测试。 | 56 |
 | `settings/token_usage.rs` | 设置面板 Token 用量统计映射：复用 `runtime::token_usage`，保持四项计数独立不混淆。 | 47 |
 | `settings/view.rs` | 设置面板快照组装与提醒表变更落盘辅助。 | 210 |
 | `usage_log.rs` | 使用记录的落盘与读回：按天一个 JSONL 文件，每行一个焦点时段。只有传感器中枢往里写。 | 173 |
@@ -978,7 +979,7 @@
 | `window/sensors.rs` | 宠物窗口全局输入钩子、前台窗口监听与会话通知的线程本地生命周期管理。 | 74 |
 | `window/surface.rs` | 宠物窗口的 Win32 窗口类注册、DIB 位图创建与 `Surface` trait 实现。 | 115 |
 
-### whisker-render（127 个文件，26179 行）
+### whisker-render（128 个文件，26431 行）
 
 > 路径前缀：`crates/whisker-render/src/`
 
@@ -1095,7 +1096,7 @@
 | `text/draw.rs` | 文字栅格化绘制：常规与合成加粗文本绘制、变换绘制及逐字形覆盖率采样。 | 196 |
 | `text/tests.rs` | 文字排版、折行与栅格化边界的单元测试。 | 233 |
 | `text/tests/wrap.rs` | 文本折行逻辑的单元测试：以假字宽验证中英文断行、标点避头与显式换行。 | 55 |
-| `ui.rs` | Windows 专属 macOS 15 Sequoia 风格 UI 主题令牌与基础几何类型（仅 Windows 与单测编译，不随 macOS 产物链接）。 | 182 |
+| `ui.rs` | Windows 专属 macOS 15 Sequoia 风格 UI 主题令牌与基础几何类型（仅 Windows 与单测编译，不随 macOS 产物链接）。 | 195 |
 | `ui/controls.rs` | macOS 15 风格控件外观渲染：按钮、开关、紧凑复选框、分段控件、面板背景与 Sheet 对话框底板。 | 241 |
 | `ui/controls/panel.rs` | 面板与磨砂浮窗底板渲染：窗口分组卡片背景、模糊背板合成与现代输入浮窗底板。 | 210 |
 | `ui/controls/segmented.rs` | macOS 15 风格分段控件底板渲染：凹槽轨道、悬浮选中胶囊与细竖分隔线。 | 110 |
@@ -1106,6 +1107,7 @@
 | `ui/menu/render.rs` | macOS 15 风格弹出菜单逐像素渲染：镂空投影、磨砂背板、分隔线、胶囊选中态与文本绘制。 | 161 |
 | `ui/menu/text_fit.rs` | 弹出菜单单行标签清洗与省略号二分裁切辅助。 | 43 |
 | `ui/menu/types.rs` | 弹出菜单外观参数 `MenuStyle`、菜单项结构 `MenuItem` 与字符串解析函数 `parse_items`。 | 75 |
+| `ui/presets.rs` | 全局 UI 主题预设枚举与内置扩展配色表（跟随系统、纯净浅色、炭灰深色、暖纸奶油、深夜柔蓝）。 | 239 |
 | `ui/primitives.rs` | macOS 15 风格 UI 基础矢量图元：柔和多层投影、外扩镂空投影、分组卡片、细分隔线、输入框描边与勾选符号。 | 237 |
 | `ui/tests.rs` | Windows 专属 UI 主题、控件渲染与弹出菜单排版单元测试（可在 macOS 离线执行）。 | 6 |
 | `ui/tests/controls.rs` | UI 主题配色、控件尺寸渲染、字体加载隔离与投影基元边界单元测试。 | 232 |
