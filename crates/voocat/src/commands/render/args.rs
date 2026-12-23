@@ -154,7 +154,15 @@ pub(super) fn parse_physique(opts: &Opts) -> io::Result<Physique> {
             .filter(|v| v.is_finite() && (0.0..=100.0).contains(v))
             .ok_or_else(|| bad_input("--weight 要是 0 到 100 之间的数"))?,
     };
-    Ok(Physique::from_profile(age, weight))
+    let muscle = match opts.get("muscle") {
+        None => whisker_core::stats::Needs::default().muscle,
+        Some(raw) => raw
+            .parse::<f32>()
+            .ok()
+            .filter(|v| v.is_finite() && (0.0..=100.0).contains(v))
+            .ok_or_else(|| bad_input("--muscle 要是 0 到 100 之间的数"))?,
+    };
+    Ok(Physique::from_body(age, weight, muscle))
 }
 
 pub(super) fn parse_nonneg(raw: &str, what: &str) -> io::Result<f32> {
@@ -162,4 +170,54 @@ pub(super) fn parse_nonneg(raw: &str, what: &str) -> io::Result<f32> {
         .ok()
         .filter(|v| v.is_finite() && *v >= 0.0 && *v <= 60.0)
         .ok_or_else(|| bad_input(format!("{what} 要是 0 到 60 之间的数")))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn parse_opts(args: &[&str]) -> Opts {
+        Opts::parse(args, &["age-months", "weight", "muscle"], &[]).unwrap()
+    }
+
+    #[test]
+    fn parse_physique_defaults_to_identity_and_parses_muscle_range() {
+        let def = parse_physique(&parse_opts(&[])).unwrap();
+        assert_eq!(def, Physique::IDENTITY);
+
+        let low = parse_physique(&parse_opts(&["--muscle", "0"])).unwrap();
+        assert_eq!(
+            low,
+            Physique::from_body(DEFAULT_AGE_MONTHS, DEFAULT_WEIGHT, 0.0)
+        );
+        assert!(low.limb_thickness < 1.0);
+
+        let high = parse_physique(&parse_opts(&["--muscle", "95"])).unwrap();
+        assert_eq!(
+            high,
+            Physique::from_body(DEFAULT_AGE_MONTHS, DEFAULT_WEIGHT, 95.0)
+        );
+        assert!(high.muscle_tone > 0.8);
+        assert!(high.shoulder_width > 1.1);
+
+        let combo = parse_physique(&parse_opts(&[
+            "--age-months",
+            "24",
+            "--weight",
+            "20",
+            "--muscle",
+            "90",
+        ]))
+        .unwrap();
+        assert_eq!(combo, Physique::from_body(24.0, 20.0, 90.0));
+    }
+
+    #[test]
+    fn parse_physique_rejects_out_of_range_and_non_finite_muscle() {
+        for bad in ["-0.1", "100.1", "NaN", "inf", "-inf", "abc"] {
+            let err = parse_physique(&parse_opts(&["--muscle", bad])).unwrap_err();
+            assert_eq!(err.kind(), io::ErrorKind::InvalidInput);
+            assert!(err.to_string().contains("--muscle"), "bad={bad}: {err}");
+        }
+    }
 }
