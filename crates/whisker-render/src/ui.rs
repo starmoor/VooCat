@@ -1,16 +1,18 @@
 //! Windows 专属 macOS 15 Sequoia 风格 UI 主题令牌与基础几何类型（仅 Windows 与单测编译，不随 macOS 产物链接）。
-//! 子模块导航：基础几何与颜色缩放 `geometry`、基础图元与阴影 `primitives`、控件外观渲染 `controls`、弹出菜单排版与绘制 `menu`。
+//! 子模块导航：基础几何与颜色缩放 `geometry`、基础图元与阴影 `primitives`、控件外观渲染 `controls`、弹出菜单排版与绘制 `menu`、主题预设与扩展配色 `presets`。
 #![cfg(any(windows, test))]
 
 pub mod controls;
 mod geometry;
 pub mod menu;
+pub mod presets;
 pub mod primitives;
 #[cfg(test)]
 mod tests;
 
 pub use geometry::{CardSpec, DividerSpec, InputSpec, PanelSurface, UiRect, colorref, with_alpha};
 pub(crate) use geometry::{hairline, rgba_color, safe_scale};
+pub use presets::{MIDNIGHT, UiThemePreset, WARM_PAPER};
 
 /// macOS 15 Sequoia 视觉令牌（成熟克制的圆角、细描边与柔和投影，不做液态玻璃）。
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -74,6 +76,17 @@ impl Theme {
     /// 按深浅标志返回对应的内置 Sequoia 主题。
     pub const fn sequoia(dark: bool) -> &'static Self {
         if dark { &SEQUOIA_DARK } else { &SEQUOIA }
+    }
+
+    /// 按主题预设与系统深浅标志解析对应内置主题（`System` 严格恒等于 `Theme::sequoia(system_dark)`）。
+    pub const fn resolve(preset: UiThemePreset, system_dark: bool) -> &'static Self {
+        match preset {
+            UiThemePreset::System => Self::sequoia(system_dark),
+            UiThemePreset::Light => &SEQUOIA,
+            UiThemePreset::Dark => &SEQUOIA_DARK,
+            UiThemePreset::WarmPaper => &WARM_PAPER,
+            UiThemePreset::Midnight => &MIDNIGHT,
+        }
     }
 }
 
