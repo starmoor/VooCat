@@ -1,6 +1,6 @@
 //! 数值模型：饥饿、口渴、疲劳、肥胖、开心、健康、肌肉量七个变量，按小时速率积分，变量之间互相牵制。
 //! 规则是数据不是代码，mod 可以改速率与增删变量。每个实例有自己的基因系数与性格维度，所以各不相同。
-//! 子模块导航：基因与数值快照 `types`、速率与腺苷规则 `rules`、品种年龄与性格 `profile`、互动动作与增量 `action`。
+//! 子模块导航：基因与数值快照 `types`、速率与腺苷规则 `rules`、品种年龄与性格 `profile`、互动动作与增量 `action`、双层心情与公开快照 `attributes`。
 
 /// 七个生理与状态变量。顺序固定，数组按它排。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -64,10 +64,12 @@ pub enum BodyState {
 }
 
 mod action;
+mod attributes;
 mod profile;
 mod rules;
 mod types;
 pub use action::{Action, Delta};
+pub use attributes::{BodyCondition, CatAttributesSnapshot, MoodTone};
 pub use profile::{
     BREEDS, Breed, DEFAULT_AGE_MONTHS, MAX_AGE_MONTHS, MIN_AGE_MONTHS, Personality, advance_age,
     age_from_seed, format_age, sanitize_age,
