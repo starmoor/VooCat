@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 320 | 61945 | `lib.rs` / `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 375 | 78772 | `lib.rs` |
+| `voocat` | `crates/voocat/src/` | 320 | 62175 | `lib.rs` / `main.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 375 | 78819 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 21 | 3149 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 63 | 10391 | `lib.rs` |
-| `whisker-platform` | `crates/whisker-platform/src/` | 35 | 8847 | `lib.rs` |
+| `whisker-platform` | `crates/whisker-platform/src/` | 35 | 8849 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 159 | 31967 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 131 | 27987 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 22 | 3731 | `main.rs` |
-| **合计** | - | **1126** | **226789** | - |
+| **合计** | - | **1126** | **227068** | - |
 
 ## 源码索引
 
-### voocat（320 个文件，61945 行）
+### voocat（320 个文件，62175 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -149,9 +149,9 @@
 | `runtime/brain/trace/redact/tokens.rs` | 独立令牌识别（`sk-`、智谱密钥格式）脱敏与按字符边界省略截断辅助。 | 56 |
 | `runtime/brain/trace/tests.rs` | 大模型日志格式化与凭据脱敏单元测试。 | 123 |
 | `runtime/brain/worker.rs` | 大脑双泳道后台工作线程（聊天与反应）启动、存活守卫与测试用离线假实现。 | 228 |
-| `runtime/context.rs` | 提示词：把猫的身份、现状与刚发生的事整理成给大模型的话。只做文字，不发请求。 | 302 |
-| `runtime/context/format.rs` | 运行时系统提示词的状态、时段、行为、互动与短事件中文文案映射。 | 157 |
-| `runtime/context/tests.rs` | 提示词拼装、人设读取与窗口标题隐私边界单元测试。 | 222 |
+| `runtime/context.rs` | 提示词：把猫的身份、现状与刚发生的事整理成给大模型的话。只做文字，不发请求。 | 307 |
+| `runtime/context/format.rs` | 运行时系统提示词的状态、时段、行为、互动与短事件中文文案映射。 | 195 |
+| `runtime/context/tests.rs` | 提示词拼装、人设读取与窗口标题隐私边界单元测试。 | 306 |
 | `runtime/context/tests/prompt_sections.rs` | 系统提示词中的 mod 人设补充、记忆分级预算与提醒摘要注入单元测试。 | 210 |
 | `runtime/control.rs` | 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。 | 229 |
 | `runtime/control/bio_debug.rs` | Phase 2 T6 生理调试控制协议解析与执行：支持四分区快照查询、状态写入、仅内存 `BioTuning` 覆盖/重置与时间快进。 | 163 |
@@ -195,9 +195,9 @@
 | `runtime/driver/care.rs` | 领养纪念日、固定节假日彩蛋与久坐/熬夜通宵分级主动关怀的运行时周期接线。 | 332 |
 | `runtime/driver/control_io.rs` | 控制通道与卡顿恢复：控制请求日志脱敏、排队请求处理与主循环卡顿后重装低级键鼠钩子。 | 73 |
 | `runtime/driver/debug.rs` | 运行时调试面板的快照组装、4Hz 推送与双向编辑/动作触发轮询。 | 263 |
-| `runtime/driver/debug/bio.rs` | 运行时生理调试内存态管理：维护仅内存 `BioTuning` 覆盖、`BioAuditRing` 日志采集、快照组装与动作执行。 | 409 |
+| `runtime/driver/debug/bio.rs` | 运行时生理调试内存态管理：直连真实 `World` 生理状态、`BioTuning` 覆盖、`BioAuditRing` 日志采集与动作执行。 | 443 |
 | `runtime/driver/debug/bio_panel.rs` | Phase 2 T6 调试面板 4 分区 UI 视图模型与 Win7 微软雅黑兼容纯文本/JSON 渲染器（零彩色 Emoji）。 | 395 |
-| `runtime/driver/debug/bio_tests.rs` | Phase 2 T6 调试面板四分区、仅内存 `BioTuning` 覆盖、`BioAuditRing` 采集与控制协议离线单测。 | 287 |
+| `runtime/driver/debug/bio_tests.rs` | Phase 2 T6 调试面板四分区、仅内存 `BioTuning` 覆盖、`BioAuditRing` 采集与控制协议离线单测。 | 356 |
 | `runtime/driver/debug/cli.rs` | 调试窗口常用 CLI 快捷命令派发：内存态指令复用 `control::handle`，外部/IO 指令在后台线程异步执行。 | 213 |
 | `runtime/driver/debug/cli/process.rs` | 调试窗口 CLI 快捷命令标签映射、外部子命令参数构造与子进程执行辅助。 | 172 |
 | `runtime/driver/debug/cli/worker.rs` | 调试 CLI 快捷命令后台线程队列、并发去重守卫与已完成结果回收。 | 106 |
@@ -346,7 +346,7 @@
 | `usage_summary/weekly.rs` | 陪伴周报 / 猫咪小日记脱敏汇总（ID-60）：基于近 7 天类目专注记录与真实互动里程碑生成温暖猫味周报，绝不输出任何原始窗口标题、应用名或路径。 | 437 |
 | `weather_sync.rs` | `ID-84` 实时天气同步：WMO 天气码到 `WeatherKind` 纯映射、Open-Meteo JSON 轻量解析与 30 分钟冷却静默后台拉取器。 | 503 |
 
-### whisker-core（375 个文件，78772 行）
+### whisker-core（375 个文件，78819 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -572,7 +572,7 @@
 | `stats/stomach.rs` | 胃容积、消化缓冲排空与零食犯腻防刷分门控状态机（L3 内存态，预留按食物 ID 滑窗槽位）。 | 372 |
 | `stats/tests.rs` | 数值模型：七个变量按小时速率积分及互相牵制的单元测试。 | 204 |
 | `stats/tests/adenosine.rs` | 腺苷疲劳积累饱和、体重/精力调制、指数睡眠清除与异常倍率钳制单元测试。 | 138 |
-| `stats/tuning.rs` | 生物共振 Phase 1 调参常量表与纯内存运行时调参结构体（永不落盘，支持合法化清洗与预设档位）。 | 467 |
+| `stats/tuning.rs` | 生物共振 Phase 1 调参常量表与纯内存运行时调参结构体（永不落盘，支持合法化清洗与预设档位）。 | 474 |
 | `stats/types.rs` | 实例基因系数（`Genes`）与七维数值快照（`Needs`）定义。 | 154 |
 | `terrain.rs` | 窗口地形与单向平台管线：坐标换算、自顶向下水平区间减法遮挡、稳定门控、下落吸附扫描与单跳/多跳跳跃规划。 | 239 |
 | `terrain/arc.rs` | 跳跃抛物线求解：重标定重力精确 `f64` 抛物线与安全时间钳制。 | 112 |
@@ -591,7 +591,7 @@
 | `usage.rs` | 使用记录的汇总：把一天的焦点时段按类目与软件加总，给 status、提醒与认知识别用。 | 107 |
 | `world.rs` | World：内核状态机。收 Event 出 Effect，单线程，不碰 OS。 | 480 |
 | `world/ambient_mood.rs` | 氛围情绪粒子状态推导（只读）：将桌宠的睡眠、愉悦、踩奶、投喂余韵与昼夜静默陪伴映射为 4 种氛围粒子状态，并严格遵守全屏/隐私/勿扰/互动互斥门控。 | 124 |
-| `world/bio_engine.rs` | 生物共振 Phase 1 全链路引擎接线：胃容积与犯腻门控、BMR 与非对称代谢求解、社交电量迟滞与 L4 能力视图。 | 499 |
+| `world/bio_engine.rs` | 生物共振 Phase 1 全链路引擎接线：胃容积与犯腻门控、BMR 与非对称代谢求解、社交电量迟滞与 L4 能力视图。 | 522 |
 | `world/bio_lifecycle.rs` | 四档连续平滑离线追赶、在线自主生活兜底与无头生物仿真单步入口。 | 412 |
 | `world/bio_phase2.rs` | 生物共振 Phase 2 全链路引擎接线：长期信任状态、习得玩耍偏好、昼夜作息偏移、边界尊重与日常陪伴追踪。 | 250 |
 | `world/breathing.rs` | 「桌面专注呼吸引导」纯内核 4-4-4-4 方块呼吸状态机（ID-76）：吸气-屏息-呼气-屏息节拍推进、猫咪呼吸微动姿态联动、6 类静默门控与玩耍模式互斥。 | 363 |
@@ -664,7 +664,7 @@
 | `world/tests/circadian/adenosine.rs` | 腺苷睡眠压力累积、离线追赶切片、哈欠/预算调制与退出主题选择的回归测试。 | 230 |
 | `world/tests/cross_feature_audit.rs` | ID-62 跨特性互斥矩阵、隐私/安全门控一致性、里程碑单调性与确定性复合 Fuzz 回归测试。 | 596 |
 | `world/tests/debug_edit.rs` | 内核调试覆写、跳跃包络/权重接口、门控诊断、最高窗失败原因与动作直触的单元测试。 | 271 |
-| `world/tests/debug_edit/actions.rs` | 调试权重覆写、直触行为、鼠标释放/捂眼同步与边缘走动/探头打断测试。 | 230 |
+| `world/tests/debug_edit/actions.rs` | 调试权重覆写、直触行为、鼠标释放/捂眼同步与边缘走动/探头打断测试。 | 247 |
 | `world/tests/emergence.rs` | 「性格 × 心情」智能涌现导演单元测试（R108）：长冷却防刷屏、性格/心情/时段/敲键偏好差异、全静默门控与原地演出锁协调。 | 291 |
 | `world/tests/engagement.rs` | 「心情 × 性格」概率互动大脑、自然鼠标逗猫响应分布、静默门控与窗口内有界毛线球物理单元测试（ID-85）。 | 315 |
 | `world/tests/expression.rs` | 运行时连续眉眼通道（`Affect` 与行为状态机联动）的单元测试。 | 185 |
@@ -826,7 +826,7 @@
 | `testkit.rs` | 测试公用的东西：带进程号与自增序号的临时 mods 目录、往里写 mod 与起宿主的助手、模式匹配的原味对照。 | 132 |
 | `tool.rs` | 工具：mod 登记给大模型用的能力。清单进大模型的工具表，调用回到 mod 的回调。 | 89 |
 
-### whisker-platform（35 个文件，8847 行）
+### whisker-platform（35 个文件，8849 行）
 
 > 路径前缀：`crates/whisker-platform/src/`
 
@@ -834,7 +834,7 @@
 |---|---|---:|
 | `lib.rs` | 平台抽象：内核、运行时与 OS 之间的契约。只放 trait 和纯数据类型，任何平台都能 headless 实现。 | 159 |
 | `bio_debug.rs` | Phase 2 T6 生理调试面板纯契约入口：汇总状态直写、仅内存 `BioTuning` 覆盖、计算型指南估算器与 `target = "bio"` 审计日志契约。 | 34 |
-| `bio_debug/audit.rs` | Phase 2 生物共振审计日志契约：统一 `target = "bio"` 事件枚举、紧凑键值格式化与最近记录环形缓冲。 | 352 |
+| `bio_debug/audit.rs` | Phase 2 生物共振审计日志契约：统一 `target = "bio"` 事件枚举、紧凑键值格式化与最近记录环形缓冲。 | 354 |
 | `bio_debug/estimator.rs` | Phase 2 T6 调试面板「计算型指南」天数估算器：基于实时生理状态与 `BioTuning` 估算日维持热量及变圆、变胖、变瘦、解锁露肚皮天数。 | 290 |
 | `bio_debug/snapshot.rs` | Phase 2 T6 调试面板四分区纯契约：状态直写载荷、时间快进枚举、只读因果遥测与面板动作指令。 | 316 |
 | `bio_debug/tests.rs` | Phase 2 T6 生理调试面板契约、仅内存 `BioTuning` 校验、计算型指南估算器与 `target = "bio"` 审计格式单元测试。 | 316 |

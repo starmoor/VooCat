@@ -193,6 +193,8 @@ pub struct BioTuning {
     pub social_recover_per_min: f32,
     /// 睡眠期社交电量恢复倍率（`2.0×`）。
     pub social_sleep_recover_mult: f32,
+    /// 可选的单日信任增量上限手动覆盖（仅内存调试面板使用，`None` 时按 `growth_pace` 派生）。
+    pub trust_daily_cap_override: Option<f32>,
 }
 
 impl Default for BioTuning {
@@ -259,6 +261,7 @@ impl BioTuning {
             social_play_cost: DEFAULT_SOCIAL_PLAY_COST,
             social_recover_per_min: DEFAULT_SOCIAL_RECOVER_PER_MIN,
             social_sleep_recover_mult: DEFAULT_SOCIAL_SLEEP_RECOVER_MULT,
+            trust_daily_cap_override: None,
         }
     }
 
@@ -449,6 +452,10 @@ impl BioTuning {
             4.0,
             def.social_sleep_recover_mult,
         );
+        self.trust_daily_cap_override = self.trust_daily_cap_override.map(|cap| {
+            let fallback = (2.5 * p.sqrt()).clamp(2.5, 5.5);
+            sanitize_range(cap, 0.5, 50.0, fallback)
+        });
     }
 
     /// 返回经清洗后的只读副本。

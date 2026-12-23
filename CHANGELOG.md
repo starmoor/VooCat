@@ -12,11 +12,14 @@
 - **动态收回猫窝入口**：桌面已摆出猫窝时，右键菜单自动提供「收回猫窝」选项，未摆出时不占菜单位置。
 - **平台能力分级契约（Wave 1）**：`whisker-platform::capabilities` 新增 `OsFamily`、`BackdropTier`、`DpiTier` 与 `PlatformCapabilities`，并通过 `Platform::capabilities()` 暴露只读系统能力快照，为 Win7+ 与未来跨平台视觉/DPI 降级提供统一依据。
 - **Windows 7 兼容基础设施（Wave 1）**：`whisker-platform-win::compat` 改为 `OnceLock` 动态加载 7 个高版本 Win32/NT 符号，消除 `Win32::UI::HiDpi` 静态导入并补齐无 Aero 与 `DWMWA_CLOAKED` 门控；新增 `scripts/check-win7-imports.py` PE 静态导入表验收脚本与 `docs/WIN7_COMPAT_BUILD.md` 构建指南（Win7 SP1 实机表现待 Windows 真机复测）。
+- **生物共振引擎与个体分化（Wave 3 · Slice 1–5B-2）**：新增品种/性别/代谢稳态/基因先天档案（`CatProfile`）、胃容积与零食犯腻门控、BMR 与糖原死区非对称代谢能量结余池、社交电量迟滞状态机、`CapabilityView` 只读能力视图、长期信任与露肚皮渐进解锁边界、5 类习得玩耍偏好、主人昼夜作息相位微偏及四档平滑离线追赶/在线自主喝水觅食兜底。
+- **T6 仅内存生理调试面板与 `target="bio"` 审计流（Wave 3）**：新增四分区生理调试面板（实时遥测、状态直写与时间快进、`BioTuning` 仅内存覆盖/一键恢复默认、计算型指南与最近 10 条 `target="bio"` 审计流），直连真实 `World` 状态且永不落盘（桌面面板交互待 Windows 真机复测）。
 
 ### 优化
 - **「我的猫咪」档案弹窗重设计**：顶部新增实时品种头像与成长头衔卡片，收紧弹窗高度；性格滑档升级为「低 / 中 / 高」分段胶囊控件，操作更直观。
 - **右键菜单精简与对比度提升**：收起「午间小憩」「晚安仪式」常驻入口以缩短菜单长度，同时加深毛玻璃菜单的分组分隔线对比度。
 - **纯逻辑下沉与超长文件清债（Wave 2）**：将 `settings/{normalize.rs, reminders.rs}`、`pet_profile::validate_profile_patch` 与 `sticky_notes::StickyNotesSession` 下沉至 `whisker-platform` 契约层，并完成全仓超 600 行源码拆分（全部 1098 个源码文件均 `<= 600` 行）。
+- **自主权重真实调制与大模型气质摘要（Wave 3）**：默认解锁 `USE_FIXED_DEV_WEIGHTS = false` 启用性格与生理数值对自主日常行为权重的真实调制（保留调试面板固定权重切换能力），并向大模型系统提示词注入基于 `CapabilityView` 与 `TrustState` 组装的 25–40 中文字自然语言气质摘要（零裸浮点数值）。
 
 ### 修复
 - **迷你番茄钟浮窗显示异常**：修复独立迷你计时浮窗内容发黑及底部三个控制按钮落回白色默认样式的问题。

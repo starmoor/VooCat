@@ -99,6 +99,11 @@
 - 只有发呆与盯着看时猫跟着光标转身（越过 36 逻辑像素中心死区 `TURN_GATE_PX`、停留满 1200 毫秒，转身冷却 1500 毫秒 `TURN_COOLDOWN_MS`）。其余行为保持进入时的朝向，内核让动画层与行为层的朝向一致。转身通过 `RigBlender` 的 2.5D 错峰弹簧完成（`head_yaw` 17.0 / `facing_scale` 12.5 / `tail_yaw` 8.5，配合 `gaze_screen_x`），而非原地硬镜像。
 - 视线与输密码捂眼在 `whisker-core/src/gaze.rs`（含 `gaze/{action,cover}.rs`）：默认 `GazeMode::Action` 优先跟随 `action_gaze_hint` 与近距滞回（静止 3.8 秒厌倦），保留 `Cursor` 模式分段注视与快移吸附，同时提供 `World::look_at` 给开箱铭牌与多猫互动；密码框聚焦时停活动、捂眼、安静、暂停注视与敲键盘，失焦后先从爪缝偷瞄再放爪，不叫醒睡着的猫。
 - 数值在 `stats.rs`：饥饿、口渴、疲劳、肥胖、开心、健康、肌肉量七个变量按小时速率积分，变量之间线性牵制，睡觉用另一组速率。积分内部切成不超过 5 分钟的小步，补算几小时与逐帧推进结果一致。基因系数让每只猫节奏不同。
+- 生物共振引擎（Wave 3 Phase 0–2，位于 `whisker-core/src/stats/{profile,food,tuning,stomach,metabolic,social,capability,bonding,habits,circadian}.rs` 与 `world/{bio_engine,bio_lifecycle,bio_phase2}.rs`）：
+  - **先天与稳态（L0）**：`CatProfile` 汇总品种、性别、代谢稳态与基因系数，驱动基础代谢（BMR）与骨架体重缩放。
+  - **胃容积与非对称代谢（L1/L3）**：`StomachState` 执行主食胃满与零食犯腻防刷分门控并按清/睡双速率消化排空；`MetabolicTracker` 维护 `±25 kcal` 糖原死区能量结余池、非对称囤脂/燃脂与运动增肌分流，以及 24h 滑动体脂安全上限；`world/bio_lifecycle.rs` 提供 4 档平滑离线追赶与在线自主喝水/觅食兜底。
+  - **社交电量、信任与习得（L2/L4）**：`SocialBattery` 实现 `<=0.20` 过刺激进入 / `>=0.55` 解除的迟滞状态机；`TrustState` 维护带单日封顶、冷却与离线双保底的长期信任曲线及露肚皮渐进解锁边界；`PlayHabits` 为 5 类日常玩法维护 `[0.60, 1.80]` 有界 EMA 亲和度与均值回归；`CircadianTracker` 按循环均值慢速 EMA 给出 `[-2.5, +2.5]h` 主人作息相位微偏；`CapabilityView` 汇总全部生理与气质派生为唯一只读出口。`behavior/weights.rs` 已解锁 `USE_FIXED_DEV_WEIGHTS = false` 启用真实性格与生理权重调制（保留 `DebugOverrides.use_fixed_action_weights` 调试切换）。
+  - **T6 仅内存调试与审计流**：`whisker-platform::bio_debug`、`voocat/src/runtime/driver/debug/{bio,bio_panel}.rs` 与 `runtime/control/bio_debug.rs` 提供四分区生理调试快照、状态直写、时间快进与仅内存 `BioTuning` 覆盖/一键恢复默认（直连真实 `World`，严禁写入 `profile.json` 或 `settings.toml`），并经有界 `BioAuditRing` 采集内核与调试发出的 `target="bio"` 审计日志（Win32 面板实机交互待 Windows 真机复测）。
 - 姿态在 `pose.rs`：站、坐、趴三种形态，腿、尾、耳、视线、前爪、道具、情绪、项圈与特效强度都是参数。动画层给呼吸、眨眼、视线，行为层改动作部分。
 - 骨骼在 `rig.rs`：`RigPose` 与 `RigBlender` 把 `Pose` 映射为 2D 主动布娃娃骨骼（2-Bone 解析 IK 四肢、四节点尾巴与弹簧惯性混合），渲染管线按 `Pose -> RigPose -> cat::draw_rig_at` 绘制。
 - 拖拽与下落归行为层 `Held`/`Drop`（入口在 `behavior/physical.rs`，重力积分、单向窗顶吸附与缓冲推进在 `behavior/drop.rs`）：左键拖动进入 `Held`，松手进入 `Drop` 受重力下落并执行连续单向扫描（可落在可见窗顶或当前屏 `floor_y`，起落 `foot.y` 相对平台 `[-4, +2] * scale`（四舍五入）时直接贴合），触地后进入 180 毫秒压扁缓冲；`World::landing_fx_ms` 按落面分流（地面 950 毫秒临时地面淡出与前 420 毫秒扬尘，窗顶 340 毫秒冷灰细接触影线与窗缘高光）。
@@ -124,7 +129,7 @@
 接入点在运行时，内核不知道有没有大模型。`whisker-llm` 支持 OpenAI 兼容与 Anthropic Messages 协议的流式对话与工具调用（按 `base_url` 自动识别，如含 `/anthropic` 或以 `/v1/messages`、`/messages` 结尾），预设 DeepSeek 与 GLM。
 
 - 内核只产出说话意图 `Effect::Speak { text, ms, reason }`：`reason` 说明想说的是哪一类；`text` 只有手动提醒才有内容，是主人写的那句，而且内核已经说了。运行时先问 mod 的 speech 钩子要话，再决定要不要让大模型接着说。
-- 配了大模型：`runtime/brain.rs` 把身份、此刻的现状、对主人的了解、刚发生的事与能力清单发出去。大模型回了不同的话就换掉气泡，回了和钩子给的一样的话不重复说；回了空就只当它做过事。请求失败时按 `llm_fail.rs` 里与开箱第四幕共用的结果表说话：配置类错误每次启动说一次，临时类错误每小时最多说一次，其余只记日志，聊天失败一律按同表回答；说过失败后第一次成功补一句接通了。
+- 配了大模型：`runtime/brain.rs` 把身份、此刻的现状、对主人的了解、刚发生的事与能力清单发出去；`runtime/context.rs` 通过 `bio_temperament_summary` 基于 `CapabilityView` 与 `TrustState` 注入 25–40 中文字的自然语言气质状态摘要（不暴露裸浮点数值）。大模型回了不同的话就换掉气泡，回了和钩子给的一样的话不重复说；回了空就只当它做过事。请求失败时按 `llm_fail.rs` 里与开箱第四幕共用的结果表说话：配置类错误每次启动说一次，临时类错误每小时最多说一次，其余只记日志，聊天失败一律按同表回答；说过失败后第一次成功补一句接通了。
 - 没配：`brain` 根本不创建，`Effect::Speak` 只问 mod 的 speech 钩子，不转给谁。
 - speech 钩子给的话就是大模型被告知的那句。大模型的换说法晚到时，气泡里正说着别的就不换，宁可不说；气泡里还是钩子给的那句，或者已经收了，才换。被拦下的那句主人看不到，只记进实例日志的 `llm` 行，不另找机会补说。
 - 大模型的话经 `clean_speech` 整理成一句：去掉成对包住整句的引号，换行并成空格，再交给 `World::say` 截到 48 字。

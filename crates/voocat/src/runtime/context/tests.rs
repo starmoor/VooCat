@@ -219,4 +219,88 @@ fn system_prompt_reflects_breed_age_personality_tone_and_affect() {
     assert!(!neutral.contains("傲娇口是心非"), "{neutral}");
 }
 
+#[test]
+fn bio_temperament_summary_stays_in_char_budget_and_contains_no_raw_digits() {
+    use whisker_core::affect::Affect;
+    use whisker_core::event::WeatherKind;
+    use whisker_core::stats::{
+        CapabilityView, CatProfile, Needs, SocialBattery, bonding::TrustState,
+    };
+
+    let base = CapabilityView::derive(
+        &Needs::default(),
+        &CatProfile::default(),
+        Affect::default(),
+        SocialBattery::default(),
+        WeatherKind::Clear,
+        35.0,
+    );
+    for lively in [20.0_f32, 55.0, 82.0] {
+        for softness in [25.0_f32, 50.0, 75.0] {
+            for overstimulated in [false, true] {
+                for trust_val in [15.0_f32, 35.0, 62.0, 85.0] {
+                    let mut cap = base;
+                    cap.effective_lively = lively;
+                    cap.effective_softness = softness;
+                    cap.overstimulated = overstimulated;
+                    let mut trust = TrustState::new();
+                    trust.set_value(trust_val);
+
+                    let summary = bio_temperament_summary(&cap, &trust);
+                    let chars = summary.chars().count();
+                    assert!(
+                        (25..=40).contains(&chars),
+                        "摘要字数 {chars} 超出 25..=40：{summary}"
+                    );
+                    assert!(
+                        !summary.chars().any(|c| c.is_ascii_digit() || c == '.'),
+                        "摘要严禁暴露裸数字或浮点：{summary}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn bio_temperament_summary_reflects_trust_and_liveliness_and_injects_into_prompt() {
+    let mut w = World::new(
+        whisker_core::geom::Point::new(0, 752),
+        whisker_core::geom::Point::new(192, 288),
+        whisker_core::geom::Rect::new(0, 0, 1920, 1040),
+        1,
+    );
+    w.set_trust(85.0);
+    let mut high_cap = w.capability_view();
+    high_cap.effective_lively = 80.0;
+    let high_summary = bio_temperament_summary(&high_cap, w.trust_state());
+
+    w.set_trust(15.0);
+    let mut low_cap = w.capability_view();
+    low_cap.effective_lively = 22.0;
+    let low_summary = bio_temperament_summary(&low_cap, w.trust_state());
+
+    assert_ne!(high_summary, low_summary);
+    assert!(high_summary.contains("精力充沛"), "{high_summary}");
+    assert!(high_summary.contains("露肚皮"), "{high_summary}");
+    assert!(low_summary.contains("慵懒"), "{low_summary}");
+    assert!(low_summary.contains("防备"), "{low_summary}");
+
+    w.set_trust(85.0);
+    let expected = bio_temperament_summary(&w.capability_view(), w.trust_state());
+    let prompt = system_prompt(
+        &w,
+        &Memory::default(),
+        &Persona::default(),
+        ChatTone::default(),
+        LocalTime(14 * 3600),
+        &[],
+        "",
+    );
+    assert!(
+        prompt.contains(&format!("此刻气质状态：{expected}")),
+        "{prompt}"
+    );
+}
+
 mod prompt_sections;
