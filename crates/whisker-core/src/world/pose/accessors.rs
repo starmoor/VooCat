@@ -10,17 +10,54 @@ impl World {
 
     /// 这一刻的 2D 骨骼姿态：跨站/坐/趴连续弹簧混合后的结果。
     /// 若 `now` 与最近一次 `tick` 不同（如倒退 `Tick` 或尚未步进），回退到未混合的即时目标骨骼。
+    /// 统一接通 `self.physique()` 体型比例，并在 `Affect` 非平静时施加克制的耳眼/瞳孔/炸毛调制。
     pub fn rig_pose(&self, now: MonoMs) -> crate::rig::RigPose {
-        if let Some((at, rig)) = self.current_rig
+        let mut rig = if let Some((at, rig)) = self.current_rig
             && at == now
         {
-            return rig;
-        }
-        let mut rig = crate::rig::RigPose::from_pose(&self.pose(now));
-        if let Some(sp) = self.stage_prop.current() {
-            rig.stage_prop = Some(sp);
-        }
+            rig
+        } else {
+            let mut rig = crate::rig::RigPose::from_pose(&self.pose(now));
+            if let Some(sp) = self.stage_prop.current() {
+                rig.stage_prop = Some(sp);
+            }
+            rig
+        };
+        rig.physique = self.physique().sanitized();
+        self.apply_affect_rig_modulation(&mut rig);
         rig
+    }
+
+    /// 瞬时情绪 `Affect` 非平静时（任一通道 `> 0.08`），对 `RigPose` 耳朵、眉眼、瞳孔与炸毛做克制实时调制。
+    /// 平静态（三通道 `<= 0.08`）零扰动，保证默认视觉快照严格 0-diff。
+    fn apply_affect_rig_modulation(&self, rig: &mut crate::rig::RigPose) {
+        const AFFECT_RIG_DEADZONE: f32 = 0.08;
+        let a = self.affect.sanitized();
+        if a.joy <= AFFECT_RIG_DEADZONE
+            && a.fear <= AFFECT_RIG_DEADZONE
+            && a.anger <= AFFECT_RIG_DEADZONE
+        {
+            return;
+        }
+        let ramp =
+            |v: f32| ((v - AFFECT_RIG_DEADZONE) / (1.0 - AFFECT_RIG_DEADZONE)).clamp(0.0, 1.0);
+        let j = ramp(a.joy);
+        let f = ramp(a.fear);
+        let g = ramp(a.anger);
+
+        let fix = |v: f32, def: f32, lo: f32, hi: f32| {
+            if v.is_finite() { v.clamp(lo, hi) } else { def }
+        };
+
+        let ear_delta = 4.5 * j - 16.0 * f - 14.0 * g;
+        rig.ear_l = fix(rig.ear_l + ear_delta, 0.0, -90.0, 90.0);
+        rig.ear_r = fix(rig.ear_r - ear_delta, 0.0, -90.0, 90.0);
+        rig.lower_lid = fix(rig.lower_lid + 0.22 * j, 0.0, 0.0, 1.0);
+        rig.blush = fix(rig.blush + 0.18 * j, 0.0, 0.0, 1.0);
+        rig.brow_press = fix(rig.brow_press + 0.24 * g, 0.0, -1.0, 1.0);
+        rig.brow_tilt = fix(rig.brow_tilt + 0.26 * g - 0.18 * f, 0.0, -1.0, 1.0);
+        rig.pupil_scale = fix(rig.pupil_scale + 0.24 * f - 0.18 * g, 1.0, 0.28, 1.4);
+        rig.fur_puff = fix(rig.fur_puff + 0.32 * f + 0.22 * g, 0.0, 0.0, 1.0);
     }
 
     /// 当前舞台道具快照（供测试与调试检查生命周期）。
