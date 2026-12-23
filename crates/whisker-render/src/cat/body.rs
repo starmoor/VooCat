@@ -2,12 +2,41 @@
 //!
 //! 子模块导航：肉垫与白袜细节 `paw`，四节点尾巴采样与绘制 `tail`。
 
+use std::cell::Cell;
+
 use super::*;
 
 mod paw;
 mod tail;
 pub(super) use paw::draw_articulated_paw;
-pub(super) use tail::{draw_tail_rig, sample_cubic_tail};
+pub(super) use tail::sample_cubic_tail;
+
+thread_local! {
+    static ACTIVE_LIMB_THICKNESS: Cell<f32> = const { Cell::new(1.0) };
+}
+
+pub(super) fn active_limb_thickness() -> f32 {
+    ACTIVE_LIMB_THICKNESS.with(Cell::get)
+}
+
+fn set_active_limb_thickness(raw: f32) {
+    let clamped = if raw.is_finite() {
+        raw.clamp(0.88, 1.16)
+    } else {
+        1.0
+    };
+    ACTIVE_LIMB_THICKNESS.with(|cell| cell.set(clamped));
+}
+
+pub(super) fn draw_tail_rig(
+    cv: &mut Canvas,
+    rig: &RigPose,
+    look: &Look,
+    body_t: Transform,
+) -> Option<()> {
+    set_active_limb_thickness(rig.physique.limb_thickness);
+    tail::draw_tail_rig(cv, rig, look, body_t)
+}
 
 /// 统一脊椎包络躯干：根据 `pelvis`、`chest`、`torso_back_arch`、`torso_belly_drop` 与
 /// `sit_blend`/`lie_blend` 连续生成，站/坐/趴以及任意过渡中间态都有饱满流畅的轮廓。
@@ -18,21 +47,67 @@ pub(super) struct TorsoCubics {
 }
 
 pub(super) fn torso_envelope_cubics(rig: &RigPose) -> TorsoCubics {
+    set_active_limb_thickness(rig.physique.limb_thickness);
     let p = rig.pelvis;
     let c = rig.chest;
     let stand_w = (1.0 - rig.sit_blend - rig.lie_blend).clamp(0.0, 1.0);
     let width_delta = (rig.physique.torso_width - 1.0) * 28.0;
-    let back_y = rig.torso_back_arch - (rig.physique.belly_plump * 0.25).max(0.0);
-    let belly_y = if rig.physique.belly_plump.abs() > 1e-4 {
+    let shoulder_w = if rig.physique.shoulder_width.is_finite() {
+        rig.physique.shoulder_width.clamp(0.92, 1.14)
+    } else {
+        1.0
+    };
+    let muscle_tone = if rig.physique.muscle_tone.is_finite() {
+        rig.physique.muscle_tone.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let shoulder_delta = if (shoulder_w - 1.0).abs() > 1e-5 {
+        (shoulder_w - 1.0) * 26.0
+    } else {
+        0.0
+    };
+    let chest_lift = if muscle_tone > 1e-5 {
+        muscle_tone * (2.6 + 1.4 * stand_w)
+    } else {
+        0.0
+    };
+    let back_y = rig.torso_back_arch
+        - (rig.physique.belly_plump * 0.25).max(0.0)
+        - if shoulder_delta != 0.0 || chest_lift != 0.0 {
+            shoulder_delta * 0.35 + chest_lift * 0.35
+        } else {
+            0.0
+        };
+    let belly_base = if rig.physique.belly_plump.abs() > 1e-4 {
         (rig.torso_belly_drop + rig.physique.belly_plump * (0.45 + 0.55 * stand_w)).min(150.0)
     } else {
         rig.torso_belly_drop
     };
+    let belly_y = if muscle_tone > 1e-5 {
+        (belly_base - muscle_tone * 2.2 * stand_w).min(150.0)
+    } else {
+        belly_base
+    };
 
     let rump_x = p[0] - 16.0 - 4.0 * rig.lie_blend - 2.0 * rig.sit_blend - width_delta;
     let rump_y = p[1] + 2.0 * rig.sit_blend;
-    let chest_x = c[0] + 22.0 + 6.0 * rig.sit_blend + 6.0 * rig.lie_blend + width_delta * 0.7;
-    let chest_y = c[1] + 10.0 + 10.0 * rig.sit_blend + 10.0 * rig.lie_blend;
+    let chest_x = c[0]
+        + 22.0
+        + 6.0 * rig.sit_blend
+        + 6.0 * rig.lie_blend
+        + width_delta * 0.7
+        + if shoulder_delta != 0.0 || chest_lift != 0.0 {
+            shoulder_delta * 1.15 + chest_lift * 0.45
+        } else {
+            0.0
+        };
+    let chest_y = c[1] + 10.0 + 10.0 * rig.sit_blend + 10.0 * rig.lie_blend
+        - if chest_lift != 0.0 {
+            chest_lift * 0.65
+        } else {
+            0.0
+        };
     let arch_hollow = ((126.0 - belly_y) * 0.48 * stand_w).clamp(0.0, 11.0);
 
     TorsoCubics {
@@ -49,8 +124,14 @@ pub(super) fn torso_envelope_cubics(rig: &RigPose) -> TorsoCubics {
             ),
             // 肩颈与饱满胸口
             (
-                [c[0] + 10.0, back_y + 2.0],
-                [chest_x + 3.0, c[1] - 6.0 + 10.0 * rig.lie_blend],
+                [
+                    c[0] + 10.0 + shoulder_delta * 0.7,
+                    back_y + 2.0 - chest_lift * 0.55,
+                ],
+                [
+                    chest_x + 3.0 + shoulder_delta * 0.5,
+                    c[1] - 6.0 + 10.0 * rig.lie_blend - chest_lift * 0.8,
+                ],
                 [chest_x, chest_y],
             ),
             // 腹部/底座下沿收弧回后臀（高拱背站姿时向上收腹呈倒 U 弧）
@@ -90,12 +171,19 @@ pub(super) fn leg_capsule_path(leg: &LegRig) -> Option<Path> {
     let (nmx, nmy) = norm2(nx1 + nx2, ny1 + ny2);
     let (dx, dy) = norm2(p[0] - k[0], p[1] - k[1]);
 
+    let limb = active_limb_thickness();
+    let limb_scaled = (limb - 1.0).abs() > 1e-5;
+
     // 高举天线腿：宽厚大腿根 -> 收窄小腿 -> 纤细脚踝 -> 饱满微张白爪
     if leg.pad_vis > 0.15 && (h[1] - p[1]) > 40.0 {
-        let r_hip = 19.0;
-        let r_knee = 10.8;
-        let r_ankle = 6.4;
-        let r_paw = 10.2 + 1.0 * leg.paw_spread;
+        let r_hip = if limb_scaled { 19.0 * limb } else { 19.0 };
+        let r_knee = if limb_scaled { 10.8 * limb } else { 10.8 };
+        let r_ankle = if limb_scaled { 6.4 * limb } else { 6.4 };
+        let r_paw = if limb_scaled {
+            (10.2 + 1.0 * leg.paw_spread) * limb
+        } else {
+            10.2 + 1.0 * leg.paw_spread
+        };
         let ankle = [k[0] + (p[0] - k[0]) * 0.70, k[1] + (p[1] - k[1]) * 0.70];
         let tip_ext = r_paw * 1.25;
 
@@ -148,9 +236,14 @@ pub(super) fn leg_capsule_path(leg: &LegRig) -> Option<Path> {
     }
 
     let (hx, hy) = norm2(k[0] - h[0], k[1] - h[1]);
-    let r_hip = leg.width * 0.56;
-    let r_knee = leg.width * 0.47;
-    let r_paw = leg.width * (0.45 + 0.08 * leg.paw_spread);
+    let eff_width = if limb_scaled {
+        (leg.width * limb).clamp(4.0, 36.0)
+    } else {
+        leg.width
+    };
+    let r_hip = eff_width * 0.56;
+    let r_knee = eff_width * 0.47;
+    let r_paw = eff_width * (0.45 + 0.08 * leg.paw_spread);
     let tip_ext = r_paw * 0.65;
     let hip_ext = r_hip * 0.72;
 
@@ -224,6 +317,12 @@ pub(super) fn draw_far_legs_rig(
     look: &Look,
     body_t: Transform,
 ) -> Option<()> {
+    set_active_limb_thickness(rig.physique.limb_thickness);
+    let limb = active_limb_thickness();
+    let limb_scaled = (limb - 1.0).abs() > 1e-5;
+    let mx = if limb_scaled { 5.5 * limb } else { 5.5 };
+    let my_top = if limb_scaled { 7.5 * limb } else { 7.5 };
+    let my_bot = if limb_scaled { 0.5 * limb } else { 0.5 };
     let indices: &[usize] = if rig.dangle <= 0.15 && (rig.sit_blend > 0.6 || rig.lie_blend > 0.6) {
         &[]
     } else {
@@ -234,10 +333,10 @@ pub(super) fn draw_far_legs_rig(
         let path = leg_capsule_path(leg)?;
         cv.outlined(&path, look.far, look.outline, LINE, body_t);
         if let Some(mitten) = canvas::oval(
-            leg.paw[0] - 5.5,
-            leg.paw[1] - 7.5,
-            leg.paw[0] + 5.5,
-            leg.paw[1] + 0.5,
+            leg.paw[0] - mx,
+            leg.paw[1] - my_top,
+            leg.paw[0] + mx,
+            leg.paw[1] + my_bot,
         ) {
             cv.fill(&mitten, look.cream, body_t);
         }

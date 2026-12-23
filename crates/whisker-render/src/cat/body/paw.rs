@@ -1,7 +1,7 @@
 //! 默认猫爪尖细节绘制：奶油色白袜、趾缝线条与粉色掌心肉垫/小肉球。
 
 use super::super::*;
-use super::norm2;
+use super::{active_limb_thickness, norm2};
 
 /// 爪尖细节：奶油色白袜 + 趾缝；若脚掌朝向镜头（高举天线腿或摊在地的另一只后爪），
 /// 画出饱满粉色掌心肉垫与四颗圆润小肉球。
@@ -14,14 +14,26 @@ pub(in crate::cat) fn draw_articulated_paw(
     let p = leg.paw;
     let (ux, uy) = norm2(p[0] - leg.knee[0], p[1] - leg.knee[1]);
     let (nx, ny) = (-uy, ux);
+    let limb = active_limb_thickness();
+    let limb_scaled = (limb - 1.0).abs() > 1e-5;
+    let eff_width = if limb_scaled {
+        (leg.width * limb).clamp(4.0, 36.0)
+    } else {
+        leg.width
+    };
 
     if leg.pad_vis > 0.15 {
         // 脚掌朝向镜头：奶油色毛绒白爪严丝合缝收在描边内，再画粉色大肉垫 + 4 颗圆肉球
         let raised = (leg.hip[1] - p[1]) > 40.0;
         let r = if raised {
-            7.8 + 0.5 * leg.paw_spread
+            let base_r = 7.8 + 0.5 * leg.paw_spread;
+            if limb_scaled {
+                (base_r * limb).clamp(5.0, 12.0)
+            } else {
+                base_r
+            }
         } else {
-            leg.width * 0.36
+            eff_width * 0.36
         };
         let cx = p[0] + ux * (if raised { 0.6 } else { -0.8 });
         let cy = p[1] + uy * (if raised { 0.6 } else { -0.8 });
@@ -32,7 +44,12 @@ pub(in crate::cat) fn draw_articulated_paw(
         let alpha = (leg.pad_vis * 250.0).clamp(0.0, 255.0) as u8;
         let pad_color = with_alpha(look.pink, alpha);
         let pad_hi = Color::from_rgba8(255, 226, 224, (alpha as f32 * 0.6) as u8);
-        let scale = if raised { 0.92 } else { 0.68 };
+        let base_scale = if raised { 0.92 } else { 0.68 };
+        let scale = if limb_scaled {
+            base_scale * (0.5 + 0.5 * limb)
+        } else {
+            base_scale
+        };
 
         // 掌心大肉垫
         let mx = cx - ux * (1.2 * scale);
@@ -68,12 +85,13 @@ pub(in crate::cat) fn draw_articulated_paw(
     }
 
     let spread = leg.paw_spread;
-    let r = leg.width * (0.38 + 0.14 * spread);
+    let r = eff_width * (0.38 + 0.14 * spread);
     if let Some(mitten) = canvas::oval(p[0] - r, p[1] - r * 0.9, p[0] + r, p[1] + r * 0.72) {
         cv.fill(&mitten, look.cream, t);
     }
     let mut toes = PathBuilder::new();
-    let dx = 2.6 + 2.1 * spread;
+    let base_dx = 2.6 + 2.1 * spread;
+    let dx = if limb_scaled { base_dx * limb } else { base_dx };
     let splay = if spread > 0.72 { 1.6 } else { 0.0 };
     let sides: &[f32] = if spread > 0.72 {
         &[-1.0, 0.0, 1.0]
@@ -90,6 +108,11 @@ pub(in crate::cat) fn draw_articulated_paw(
         );
     }
     if let Some(toes) = toes.finish() {
-        cv.stroke(&toes, look.outline, 1.35, t);
+        let toe_w = if limb_scaled {
+            (1.35 * (0.5 + 0.5 * limb)).clamp(1.1, 1.6)
+        } else {
+            1.35
+        };
+        cv.stroke(&toes, look.outline, toe_w, t);
     }
 }
