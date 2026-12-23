@@ -2,7 +2,7 @@
 //! 管窗口不跑出工作区、透明处点击穿透、拖动、呼吸眨眼与看向光标；
 //! R2 起还养着一个感知状态机，把传感器事件攒成“现在是什么情况”；
 //! R3 起由 `Observe` 推进数值与心思，并由 `Observe`/`Tick` 共享的单调水位入口推进动作与微动作层。
-//! 子模块导航：构造与事件入口 `ctor`、事件分发 `events`、只读查询与存档发言接口 `query`、离线追赶与在线自主生活兜底 `bio_lifecycle`、调试覆写与诊断 `debug`、运行时表情混合 `expression`、辅助步进与裁剪 `helpers`、心情性格互动大脑与自然鼠标逗猫 `engagement`、智能涌现导演 `emergence`、激光红点逗猫 `laser`、钻纸箱躲猫猫 `peek_box`、零食交互投喂 `treat`、可拨动毛线球 `yarn_ball`、摸头呼噜与敏感区 `petting`、微天气状态机 `weather`、晒太阳与猫抓板解压 `sunbath_scratch`、踩踩肉垫印 `pawprints`、桌面猫窝小基地 `nest`、多猫同屏小剧场 `peer_skit`、每日猫步计步器 `pedometer`、快捷倒计时 `quick_timer`、休息提醒微特效 `rest_cue`、定时收尾仪式 `wind_down`、收尾仪式视觉快照 `wind_down_visual`、趣味闲置微剧场 `idle_theater`、照顾仪式感信号 `ritual_cue`、纪念日轻庆祝信号 `celebration_cue`、四情绪伴随微光信号 `mood_spark_cue`、晨间问候微光信号 `morning_cue`、桌面小水碗与喝水打卡 `water_bowl`、桌面专注呼吸引导 `breathing`、桌面小花盆微养成 `plant`、运行期里程碑快照 `milestones`、专注里程碑彩蛋引擎 `milestone_easter_egg`、氛围情绪粒子推导 `ambient_mood`、纪念日与久坐深夜关怀 `care_nudge`、番茄钟陪伴模式 `pomodoro`、帧率与姿态合成 `pose`、窗口地形与布局复位 `terrain`、窗顶支撑跟踪与失撑恢复 `support`、单拍推进 `tick`。
+//! 子模块导航：构造与事件入口 `ctor`、事件分发 `events`、只读查询与存档发言接口 `query`、生物共振 Phase 1 引擎接线 `bio_engine`、离线追赶与在线自主生活兜底 `bio_lifecycle`、调试覆写与诊断 `debug`、运行时表情混合 `expression`、辅助步进与裁剪 `helpers`、心情性格互动大脑与自然鼠标逗猫 `engagement`、智能涌现导演 `emergence`、激光红点逗猫 `laser`、钻纸箱躲猫猫 `peek_box`、零食交互投喂 `treat`、可拨动毛线球 `yarn_ball`、摸头呼噜与敏感区 `petting`、微天气状态机 `weather`、晒太阳与猫抓板解压 `sunbath_scratch`、踩踩肉垫印 `pawprints`、桌面猫窝小基地 `nest`、多猫同屏小剧场 `peer_skit`、每日猫步计步器 `pedometer`、快捷倒计时 `quick_timer`、休息提醒微特效 `rest_cue`、定时收尾仪式 `wind_down`、收尾仪式视觉快照 `wind_down_visual`、趣味闲置微剧场 `idle_theater`、照顾仪式感信号 `ritual_cue`、纪念日轻庆祝信号 `celebration_cue`、四情绪伴随微光信号 `mood_spark_cue`、晨间问候微光信号 `morning_cue`、桌面小水碗与喝水打卡 `water_bowl`、桌面专注呼吸引导 `breathing`、桌面小花盆微养成 `plant`、运行期里程碑快照 `milestones`、专注里程碑彩蛋引擎 `milestone_easter_egg`、氛围情绪粒子推导 `ambient_mood`、纪念日与久坐深夜关怀 `care_nudge`、番茄钟陪伴模式 `pomodoro`、帧率与姿态合成 `pose`、窗口地形与布局复位 `terrain`、窗顶支撑跟踪与失撑恢复 `support`、单拍推进 `tick`。
 
 use crate::{
     anim::Anim,
@@ -30,6 +30,7 @@ use crate::{
 };
 
 mod ambient_mood;
+mod bio_engine;
 mod bio_lifecycle;
 mod breathing;
 mod care_nudge;
@@ -425,6 +426,22 @@ pub struct World {
     emergence: emergence::EmergenceState,
     /// 在线自主生活兜底单调时钟与触发统计（仅驻留内存，不写入 `Snapshot`）。
     self_care: bio_lifecycle::SelfCareState,
+    /// 纯内存生物共振调参表（默认 5.0× 标准桌宠档，绝不落盘）。
+    bio_tuning: crate::stats::BioTuning,
+    /// L3 胃容积、待消化热量与零食犯腻状态（纯内存，不落盘）。
+    stomach: crate::stats::StomachState,
+    /// L1/L3 能量结余池与滑动 24h 非对称体脂上限守卫（纯内存）。
+    metabolic: crate::stats::MetabolicTracker,
+    /// 社交电量迟滞状态机（`<= 0.20` 过刺激疲劳，`>= 0.55` 解除；纯内存）。
+    social_battery: crate::stats::SocialBattery,
+    /// 上一次代谢步进已结算的计步器今日步数基准。
+    metabolic_last_steps: u32,
+    /// 累计因胃满或犯腻拒食次数。
+    feed_refusal_count: u32,
+    /// 累计零食饱腻递减或拒食触发次数。
+    treat_satiation_events: u32,
+    /// 累计社交电量进入过刺激疲劳态次数。
+    social_fatigue_count: u32,
 }
 
 impl World {

@@ -1,11 +1,12 @@
-//! 5-Profile 90 天确定性无头生物仿真（`bio_sim`），验证离线 4 档追赶、在线自主兜底与核心不变式。
+//! 5-Profile 90 天确定性无头生物仿真（`bio_sim`），验证 Phase 1 胃容/代谢/社交电量全链路与双挡核心不变式。
 
 use whisker_core::{
+    behavior::{ActionWeights, Behavior, capability_weight_multiplier},
     effect::Effect,
-    event::Event,
+    event::{Event, TreatKind, WeatherKind},
     geom::{Point, Rect},
     logging::LogLevel,
-    stats::Action,
+    stats::{Action, Breed, GrowthPace, Sex},
     time::{MonoMs, UnixMs},
     world::{
         AUTO_DRINK_IDLE_MS, AUTO_DRINK_THIRST_THRESHOLD, AUTO_EAT_HUNGER_THRESHOLD,
@@ -18,26 +19,9 @@ const HOUR_MS: u64 = 3_600_000;
 const DAY_MS: u64 = 86_400_000;
 const SIM_DAYS: u32 = 90;
 const CHECKPOINT_DAYS: &[u32] = &[3, 7, 14, 30, 90];
-const BASE_UNIX_MS: u64 = 1_767_225_600_000; // 2026-01-01T00:00:00Z
+const BASE_UNIX_MS: u64 = 1_767_225_600_000;
 const TZ_SHANGHAI_OFFSET_SECS: i32 = 8 * 3600;
 
-/// 成长速率挡位（对齐 `BIO_RESONANCE_TEST_PLAN.md` §1.1 双挡校验）。
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum GrowthPace {
-    Pet5x,
-    Realistic1x,
-}
-
-impl GrowthPace {
-    const fn scale(self) -> f32 {
-        match self {
-            Self::Pet5x => 5.0,
-            Self::Realistic1x => 1.0,
-        }
-    }
-}
-
-/// 5 类标准主人作息画像（固定种子 `0xB10_0001..=0xB10_0005`）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum OwnerProfile {
     RegularCare,
@@ -80,6 +64,7 @@ impl OwnerProfile {
 #[derive(Debug, Clone, Copy)]
 struct Checkpoint {
     day: u32,
+    weight: f32,
     auto_drink: u32,
     auto_eat: u32,
 }
@@ -89,11 +74,27 @@ struct SimReport {
     checkpoints: Vec<Checkpoint>,
     bio_self_care_logs: usize,
     bio_catch_up_logs: usize,
+    bio_feed_logs: usize,
+    feed_refusals: u32,
+    treat_satiations: u32,
     max_offline_weight_drift: f32,
     max_offline_muscle_drift: f32,
+    start_weight: f32,
+    final_weight: f32,
+    final_muscle: f32,
     final_health: f32,
     min_health_after_day30: f32,
     effective_age_months: f32,
+}
+
+impl SimReport {
+    fn checkpoint(&self, day: u32) -> Checkpoint {
+        *self
+            .checkpoints
+            .iter()
+            .find(|c| c.day == day)
+            .expect("missing checkpoint day")
+    }
 }
 
 struct SimClock {
@@ -102,50 +103,56 @@ struct SimClock {
 }
 
 fn new_sim_world(seed: u64) -> World {
-    World::new(
+    let mut world = World::new(
         Point::new(200, 752),
         Point::new(192, 288),
         Rect::new(0, 0, 1920, 1040),
         seed,
-    )
+    );
+    // 统一默认成年猫基线（对齐 BIO_RESONANCE_TEST_PLAN §1.1：24 月龄、体脂 30、肌肉 35）。
+    let mut snap = world.snapshot();
+    snap.age_months = 24.0;
+    snap.breed = Breed::OrangeTabby;
+    snap.sex = Sex::Male;
+    snap.needs.weight = 30.0;
+    snap.needs.muscle = 35.0;
+    world.restore(snap);
+    world
 }
 
-/// INV-1 全数值有界、无 NaN/Inf、情感三角约束与月龄上限校验。
+fn has_bio_log(fx: &[Effect], needle: &str) -> bool {
+    fx.iter().any(|e| {
+        matches!(e, Effect::Log { level: LogLevel::Info, target, message }
+            if target == "bio" && message.contains(needle))
+    })
+}
+
 fn assert_inv1(world: &World, ctx: &str) {
     let n = world.needs();
-    for (label, val) in [
-        ("hunger", n.hunger),
-        ("thirst", n.thirst),
-        ("fatigue", n.fatigue),
-        ("weight", n.weight),
-        ("happiness", n.happiness),
-        ("health", n.health),
-        ("muscle", n.muscle),
-    ] {
-        assert!(
-            val.is_finite() && (0.0..=100.0).contains(&val),
-            "{ctx}: INV-1 violated for {label}={val}"
-        );
-    }
+    let vals = [
+        n.hunger,
+        n.thirst,
+        n.fatigue,
+        n.weight,
+        n.happiness,
+        n.health,
+        n.muscle,
+    ];
+    assert!(
+        vals.iter()
+            .all(|v| v.is_finite() && (0.0..=100.0).contains(v)),
+        "{ctx}: INV-1 needs out of range: {n:?}"
+    );
     let a = world.affect();
     assert!(
-        a.joy.is_finite()
-            && a.fear.is_finite()
-            && a.anger.is_finite()
-            && (0.0..=1.0).contains(&a.joy)
-            && (0.0..=1.0).contains(&a.fear)
-            && (0.0..=1.0).contains(&a.anger),
-        "{ctx}: INV-1 affect out of range: {a:?}"
-    );
-    assert!(
-        a.joy + a.fear.max(a.anger) <= 1.0 + 1e-5,
-        "{ctx}: INV-1 affect triangle violated: {a:?}"
+        [a.joy, a.fear, a.anger]
+            .iter()
+            .all(|v| v.is_finite() && (0.0..=1.0).contains(v))
+            && a.joy + a.fear.max(a.anger) <= 1.0 + 1e-5,
+        "{ctx}: INV-1 affect violated: {a:?}"
     );
     let age = world.age_months();
-    assert!(
-        age.is_finite() && (0.0..=360.0).contains(&age),
-        "{ctx}: INV-1 age_months={age}"
-    );
+    assert!(age.is_finite() && (0.0..=360.0).contains(&age));
 }
 
 fn count_bio_logs(effects: &[Effect], report: &mut SimReport) {
@@ -161,6 +168,8 @@ fn count_bio_logs(effects: &[Effect], report: &mut SimReport) {
                 report.bio_self_care_logs += 1;
             } else if message.starts_with("offline_catchup ") {
                 report.bio_catch_up_logs += 1;
+            } else if message.starts_with("feed ") {
+                report.bio_feed_logs += 1;
             }
         }
     }
@@ -201,7 +210,8 @@ fn run_online_day(
 ) {
     for minute in 0..online_mins {
         if let Some(act) = schedule(minute) {
-            let _ = world.handle(Event::Action(act));
+            let act_fx = world.handle(Event::Action(act));
+            count_bio_logs(&act_fx, report);
         }
         clk.unix_ms += MINUTE_MS;
         clk.mono_ms += MINUTE_MS;
@@ -218,13 +228,15 @@ fn run_online_day(
 }
 
 fn record_checkpoint(world: &World, day: u32, report: &mut SimReport) {
+    let n = world.needs();
     if day >= 30 {
-        report.min_health_after_day30 = report.min_health_after_day30.min(world.needs().health);
+        report.min_health_after_day30 = report.min_health_after_day30.min(n.health);
     }
     if CHECKPOINT_DAYS.contains(&day) {
         let (auto_drink, auto_eat) = world.self_care_counts();
         report.checkpoints.push(Checkpoint {
             day,
+            weight: n.weight,
             auto_drink,
             auto_eat,
         });
@@ -233,12 +245,14 @@ fn record_checkpoint(world: &World, day: u32, report: &mut SimReport) {
 
 fn run_profile(profile: OwnerProfile, pace: GrowthPace) -> SimReport {
     let mut world = new_sim_world(profile.seed());
+    world.set_growth_pace(pace);
     let start_age = world.age_months();
     let mut clk = SimClock {
         unix_ms: BASE_UNIX_MS,
         mono_ms: 1_000,
     };
     let mut report = SimReport {
+        start_weight: world.needs().weight,
         min_health_after_day30: 100.0,
         ..Default::default()
     };
@@ -253,66 +267,60 @@ fn run_profile(profile: OwnerProfile, pace: GrowthPace) -> SimReport {
     let mut day = 1u32;
     while day <= SIM_DAYS {
         match profile {
-            OwnerProfile::RegularCare => {
-                run_online_day(
-                    &mut world,
-                    &mut clk,
-                    14 * 60,
-                    10 * HOUR_MS,
-                    &mut report,
-                    "RegularCare/overnight",
-                    |m| match m {
-                        30 | 600 => Some(Action::Eat),
-                        60 | 360 | 720 => Some(Action::Drink),
-                        480 => Some(Action::Play),
-                        180 | 780 => Some(Action::Pet),
-                        _ => None,
-                    },
-                );
-            }
-            OwnerProfile::SnackSpammer => {
-                run_online_day(
-                    &mut world,
-                    &mut clk,
-                    12 * 60,
-                    12 * HOUR_MS,
-                    &mut report,
-                    "SnackSpammer/overnight",
-                    |m| match m {
-                        60 | 180 | 300 | 420 | 540 | 660 => Some(Action::Snack),
-                        120 | 480 => Some(Action::Drink),
-                        240 => Some(Action::Eat),
-                        _ => None,
-                    },
-                );
-            }
-            OwnerProfile::ActivePlayDiet => {
-                run_online_day(
-                    &mut world,
-                    &mut clk,
-                    14 * 60,
-                    10 * HOUR_MS,
-                    &mut report,
-                    "ActivePlayDiet/overnight",
-                    |m| match m {
-                        60 | 660 => Some(Action::Eat),
-                        120 | 540 => Some(Action::Drink),
-                        180 | 420 | 720 => Some(Action::Play),
-                        _ => None,
-                    },
-                );
-            }
-            OwnerProfile::BusyWorker => {
-                run_online_day(
-                    &mut world,
-                    &mut clk,
-                    12 * 60,
-                    12 * HOUR_MS,
-                    &mut report,
-                    "BusyWorker/overnight",
-                    |_| None,
-                );
-            }
+            OwnerProfile::RegularCare => run_online_day(
+                &mut world,
+                &mut clk,
+                14 * 60,
+                10 * HOUR_MS,
+                &mut report,
+                "RegularCare/overnight",
+                |m| match m {
+                    60 | 360 | 660 => Some(Action::Eat),
+                    120 | 420 | 720 => Some(Action::Drink),
+                    240 => Some(Action::Snack),
+                    480 => Some(Action::Play),
+                    180 | 780 => Some(Action::Pet),
+                    _ => None,
+                },
+            ),
+            OwnerProfile::SnackSpammer => run_online_day(
+                &mut world,
+                &mut clk,
+                12 * 60,
+                12 * HOUR_MS,
+                &mut report,
+                "SnackSpammer/overnight",
+                |m| match m {
+                    60 | 240 | 540 | 542 | 544 => Some(Action::Eat),
+                    120 | 480 => Some(Action::Drink),
+                    180 | 300 | 420 | 550 | 552 | 554 | 556 => Some(Action::Snack),
+                    _ => None,
+                },
+            ),
+            OwnerProfile::ActivePlayDiet => run_online_day(
+                &mut world,
+                &mut clk,
+                14 * 60,
+                10 * HOUR_MS,
+                &mut report,
+                "ActivePlayDiet/overnight",
+                |m| match m {
+                    60 => Some(Action::Eat),
+                    540 if day.is_multiple_of(2) => Some(Action::Eat),
+                    120 | 480 | 720 => Some(Action::Drink),
+                    180 | 420 | 660 => Some(Action::Play),
+                    _ => None,
+                },
+            ),
+            OwnerProfile::BusyWorker => run_online_day(
+                &mut world,
+                &mut clk,
+                12 * 60,
+                12 * HOUR_MS,
+                &mut report,
+                "BusyWorker/overnight",
+                |_| None,
+            ),
             OwnerProfile::WeekendOffliner => {
                 if day == 45 {
                     run_offline_block(
@@ -365,65 +373,207 @@ fn run_profile(profile: OwnerProfile, pace: GrowthPace) -> SimReport {
         day += 1;
     }
 
+    let (refusals, satiations, _) = world.bio_counters();
+    report.feed_refusals = refusals;
+    report.treat_satiations = satiations;
     report.effective_age_months =
-        (start_age + (world.age_months() - start_age) * pace.scale()).min(360.0);
-    report.final_health = world.needs().health;
+        (start_age + (world.age_months() - start_age) * pace.multiplier()).min(360.0);
+    let final_n = world.needs();
+    report.final_weight = final_n.weight;
+    report.final_muscle = final_n.muscle;
+    report.final_health = final_n.health;
     report
+}
+
+fn run_suite_for_pace(pace: GrowthPace) -> [SimReport; 5] {
+    std::thread::scope(|scope| {
+        let handles: Vec<_> = OwnerProfile::ALL
+            .into_iter()
+            .map(|p| scope.spawn(move || run_profile(p, pace)))
+            .collect();
+        let mut iter = handles.into_iter().map(|h| h.join().expect("sim panicked"));
+        [
+            iter.next().unwrap(),
+            iter.next().unwrap(),
+            iter.next().unwrap(),
+            iter.next().unwrap(),
+            iter.next().unwrap(),
+        ]
+    })
+}
+
+fn assert_pace_suite(reports: &[SimReport; 5], pace: GrowthPace) {
+    let [regular, snack, active, busy, weekend] = reports;
+    for (idx, profile) in OwnerProfile::ALL.into_iter().enumerate() {
+        let r = &reports[idx];
+        assert_eq!(
+            r.checkpoints.len(),
+            CHECKPOINT_DAYS.len(),
+            "{}",
+            profile.name()
+        );
+        assert!(r.effective_age_months.is_finite() && r.effective_age_months <= 360.0);
+        assert!(r.bio_catch_up_logs > 0, "{}", profile.name());
+    }
+
+    // INV-2：体成分方向性（SnackSpammer > RegularCare > ActivePlayDiet；ActivePlayDiet 肌肉 > SnackSpammer）。
+    let d3_gain = snack.checkpoint(3).weight - snack.start_weight;
+    if pace == GrowthPace::Standard {
+        assert!(d3_gain >= 5.0, "Pet5x Day3 gain too small: {d3_gain:.2}");
+    } else {
+        assert!(
+            d3_gain > 0.5,
+            "Realistic1x Day3 gain too small: {d3_gain:.2}"
+        );
+    }
+    assert!(
+        snack.final_weight > regular.final_weight + 5.0
+            && regular.final_weight > active.final_weight + 5.0,
+        "{pace:?}: weight ordering failed (snack={:.2}, regular={:.2}, active={:.2})",
+        snack.final_weight,
+        regular.final_weight,
+        active.final_weight
+    );
+    assert!(
+        active.final_muscle > snack.final_muscle + 5.0,
+        "{pace:?}: muscle ordering failed (active={:.2}, snack={:.2})",
+        active.final_muscle,
+        snack.final_muscle
+    );
+
+    // INV-4：饱腹拒食与零食犯腻门控生效并写 target="bio" 审计日志。
+    assert!(snack.feed_refusals > 0 && snack.treat_satiations > 0 && snack.bio_feed_logs > 0);
+
+    // INV-3：BusyWorker 30/90 天自主生活兜底生效且 health >= 72.0。
+    let cp30 = busy.checkpoint(30);
+    let cp90 = busy.checkpoint(90);
+    assert!(cp30.auto_drink > 0 && cp30.auto_eat > 0);
+    assert!(cp90.auto_drink > cp30.auto_drink && cp90.auto_eat > cp30.auto_eat);
+    assert!(busy.bio_self_care_logs > 0);
+    assert!(
+        busy.min_health_after_day30 >= 72.0 && busy.final_health >= 72.0,
+        "{pace:?}: busy min_h={:.2} final_h={:.2} final_w={:.2} final_m={:.2}",
+        busy.min_health_after_day30,
+        busy.final_health,
+        busy.final_weight,
+        busy.final_muscle
+    );
+
+    // INV-6（离线）：60h 周末与 14d 长假漂移 <= 3.0。
+    assert!(weekend.bio_catch_up_logs >= 10 && weekend.final_health >= 72.0);
+    assert!(
+        weekend.max_offline_weight_drift <= CATCH_UP_MAX_BODY_DRIFT + 1e-4
+            && weekend.max_offline_muscle_drift <= CATCH_UP_MAX_BODY_DRIFT + 1e-4
+    );
 }
 
 #[test]
 fn five_profiles_90d_dual_pace_invariants() {
-    for pace in [GrowthPace::Pet5x, GrowthPace::Realistic1x] {
-        for profile in OwnerProfile::ALL {
-            let report = run_profile(profile, pace);
-            assert_eq!(
-                report.checkpoints.len(),
-                CHECKPOINT_DAYS.len(),
-                "{} ({pace:?})",
-                profile.name()
-            );
-            assert!(
-                report.effective_age_months.is_finite() && report.effective_age_months <= 360.0
-            );
+    let (pet5x, real1x) = std::thread::scope(|scope| {
+        let h5 = scope.spawn(|| run_suite_for_pace(GrowthPace::Standard));
+        let h1 = scope.spawn(|| run_suite_for_pace(GrowthPace::Slow));
+        (h5.join().unwrap(), h1.join().unwrap())
+    });
 
-            match profile {
-                OwnerProfile::BusyWorker => {
-                    // INV-3：BusyWorker 30/90 天自主生活兜底生效且 health >= 72.0，并写 bio 审计日志。
-                    let cp30 = report.checkpoints.iter().find(|c| c.day == 30).unwrap();
-                    let cp90 = report.checkpoints.iter().find(|c| c.day == 90).unwrap();
-                    assert!(cp30.auto_drink > 0 && cp30.auto_eat > 0, "d30={cp30:?}");
-                    assert!(cp90.auto_drink > cp30.auto_drink && cp90.auto_eat > cp30.auto_eat);
-                    assert!(report.bio_self_care_logs > 0);
-                    assert!(
-                        report.min_health_after_day30 >= 72.0 && report.final_health >= 72.0,
-                        "INV-3 violated: min_after_d30={:.2} final={:.2}",
-                        report.min_health_after_day30,
-                        report.final_health
-                    );
-                }
-                OwnerProfile::WeekendOffliner => {
-                    // INV-6（离线）：60h 周末离线与 14d 长假回归零数值断崖，漂移 <= 3.0，产生 offline_catchup 日志。
-                    assert!(report.bio_catch_up_logs >= 10);
-                    assert!(
-                        report.max_offline_weight_drift <= CATCH_UP_MAX_BODY_DRIFT + 1e-4
-                            && report.max_offline_muscle_drift <= CATCH_UP_MAX_BODY_DRIFT + 1e-4
-                    );
-                    assert!(
-                        report.final_health >= 72.0,
-                        "final_health={:.2}",
-                        report.final_health
-                    );
-                }
-                OwnerProfile::RegularCare
-                | OwnerProfile::SnackSpammer
-                | OwnerProfile::ActivePlayDiet => {
-                    // Slice 3 占位：接入双时钟胃容与能量代谢后补充 INV-2（体重分叉）与 INV-4（饱腹拒食）。
-                    // Slice 4 占位：接入行为权衡、口味厌倦与信任曲线后补充 INV-5、INV-7、INV-8。
-                    assert!(report.bio_catch_up_logs > 0);
-                }
-            }
+    assert_pace_suite(&pet5x, GrowthPace::Standard);
+    assert_pace_suite(&real1x, GrowthPace::Slow);
+
+    let gain5_d3 = pet5x[1].checkpoint(3).weight - pet5x[1].start_weight;
+    let gain1_d3 = real1x[1].checkpoint(3).weight - real1x[1].start_weight;
+    assert!(
+        gain5_d3 > gain1_d3 * 2.0,
+        "Pet5x 应显著快于 Realistic1x：gain5_d3={gain5_d3:.2} gain1_d3={gain1_d3:.2}"
+    );
+}
+
+#[test]
+fn phase1_stomach_refusal_treat_satiation_and_social_hysteresis() {
+    let mut world = new_sim_world(0xB10_0200);
+    world.handle(Event::Tick { now: MonoMs(1_000) });
+
+    // 1. 连续喂主食触发胃容拒食（零热量/零开心/零 Joy + target="bio" 日志）。
+    let _ = world.handle(Event::Action(Action::Eat));
+    assert!(world.stomach().stomach_fullness >= 0.80);
+    let (k0, h0, j0) = (
+        world.stomach().stomach_kcal,
+        world.needs().happiness,
+        world.affect().joy,
+    );
+    let refuse_fx = world.handle(Event::Action(Action::Eat));
+    assert_eq!(
+        (
+            world.stomach().stomach_kcal,
+            world.needs().happiness,
+            world.affect().joy
+        ),
+        (k0, h0, j0)
+    );
+    assert!(has_bio_log(&refuse_fx, "outcome=refused_full"));
+
+    // 2. 连续喂猫条：前 3 根通过且犯腻递减，第 4 根拒食（零热量/零 Joy）。
+    let mut w_treat = new_sim_world(0xB10_0201);
+    w_treat.handle(Event::Tick { now: MonoMs(1_000) });
+    for i in 0..3 {
+        let _ = w_treat.handle(Event::FeedTreat(TreatKind::Tube));
+        assert!(w_treat.treat_active());
+        w_treat.handle(Event::Tick {
+            now: MonoMs(2_000 + i * 5_000),
+        });
+    }
+    let (k4, j4) = (w_treat.stomach().stomach_kcal, w_treat.affect().joy);
+    let fx4 = w_treat.handle(Event::FeedTreat(TreatKind::Tube));
+    assert_eq!(
+        (w_treat.stomach().stomach_kcal, w_treat.affect().joy),
+        (k4, j4)
+    );
+    assert!(has_bio_log(&fx4, "outcome=refused_satiated"));
+
+    // 3. 连续抚摸触发社交电量过刺激（<= 0.20），静置 1m 仍在迟滞区不解除，再 3m 恢复 >= 0.55 解除。
+    let mut w_soc = new_sim_world(0xB10_0202);
+    let mut t = 1_000u64;
+    w_soc.handle(Event::Tick { now: MonoMs(t) });
+    let mut saw_enter = false;
+    for _ in 0..35 {
+        t += 100;
+        if has_bio_log(
+            &w_soc.handle(Event::Action(Action::Pet)),
+            "overstimulated_enter",
+        ) {
+            saw_enter = true;
+            break;
         }
     }
+    assert!(saw_enter && w_soc.social_battery().overstimulated);
+    let cap_over = w_soc.capability_view();
+    assert!(
+        capability_weight_multiplier(&cap_over, Behavior::Groom)
+            > capability_weight_multiplier(&cap_over, Behavior::Nuzzle)
+    );
+
+    t += MINUTE_MS;
+    let _ = w_soc.advance_bio_step(
+        UnixMs(BASE_UNIX_MS + MINUTE_MS),
+        MonoMs(t),
+        MINUTE_MS,
+        TZ_SHANGHAI_OFFSET_SECS,
+    );
+    assert!(w_soc.social_battery().overstimulated);
+
+    t += 3 * MINUTE_MS;
+    let rec_fx = w_soc.advance_bio_step(
+        UnixMs(BASE_UNIX_MS + 4 * MINUTE_MS),
+        MonoMs(t),
+        3 * MINUTE_MS,
+        TZ_SHANGHAI_OFFSET_SECS,
+    );
+    assert!(!w_soc.social_battery().overstimulated && has_bio_log(&rec_fx, "overstimulated_exit"));
+
+    let _ = w_soc.handle(Event::Weather(WeatherKind::Rain));
+    let rain_w = whisker_core::behavior::apply_capability_to_action_weights(
+        ActionWeights::DEV_FIXED,
+        &w_soc.capability_view(),
+    );
+    assert!(rain_w.walk < ActionWeights::DEV_FIXED.walk && rain_w.walk.is_finite());
 }
 
 #[test]
@@ -439,41 +589,25 @@ fn catch_up_four_tier_boundaries_and_cap() {
             "tier=long_vacation",
         ),
     ];
-
     for (elapsed_ms, expected_tier, expected_marker) in cases {
         assert_eq!(
             CatchUpTier::classify(elapsed_ms.min(CATCH_UP_MAX_MS)),
             expected_tier
         );
         let mut world = new_sim_world(0xB10_0099);
-        let before = world.needs();
-        let before_age = world.age_months();
-
+        let (before, before_age) = (world.needs(), world.age_months());
         let effects = world.handle(Event::CatchUp { elapsed_ms });
         assert_inv1(&world, expected_marker);
-
         let after = world.needs();
         assert!((after.weight - before.weight).abs() <= CATCH_UP_MAX_BODY_DRIFT + 1e-4);
         assert!((after.muscle - before.muscle).abs() <= CATCH_UP_MAX_BODY_DRIFT + 1e-4);
         assert!(world.age_months() >= before_age && world.age_months() <= 360.0);
-
-        let msg = effects
-            .iter()
-            .find_map(|eff| match eff {
-                Effect::Log {
-                    level: LogLevel::Info,
-                    target,
-                    message,
-                } if target == "bio" && message.starts_with("offline_catchup ") => Some(message),
-                _ => None,
-            })
-            .expect("Event::CatchUp must emit target=bio offline_catchup log");
-        assert!(msg.contains(expected_marker), "log={msg}");
+        assert!(has_bio_log(&effects, expected_marker));
         if elapsed_ms > CATCH_UP_MAX_MS {
-            assert!(
-                msg.contains(&format!("capped_ms={CATCH_UP_MAX_MS}")),
-                "log={msg}"
-            );
+            assert!(has_bio_log(
+                &effects,
+                &format!("capped_ms={CATCH_UP_MAX_MS}")
+            ));
         }
     }
 }
@@ -481,10 +615,7 @@ fn catch_up_four_tier_boundaries_and_cap() {
 #[test]
 fn online_self_care_triggers_zero_joy_and_respects_gates() {
     let mut world = new_sim_world(0xB10_0100);
-    let mut unix_ms = BASE_UNIX_MS;
-    let mut mono_ms = 1_000u64;
-
-    // 1. 密码框门控激活时，即使饥渴拉满且超时，也不触发自主喝水或觅食。
+    let (mut unix_ms, mut mono_ms) = (BASE_UNIX_MS, 1_000u64);
     let _ = world.advance_bio_step(
         UnixMs(unix_ms),
         MonoMs(mono_ms),
@@ -502,16 +633,18 @@ fn online_self_care_triggers_zero_joy_and_respects_gates() {
         focused: true,
         now: MonoMs(mono_ms),
     });
-    let gated = world.advance_bio_step(
-        UnixMs(unix_ms),
-        MonoMs(mono_ms),
-        MINUTE_MS,
-        TZ_SHANGHAI_OFFSET_SECS,
+    assert!(
+        world
+            .advance_bio_step(
+                UnixMs(unix_ms),
+                MonoMs(mono_ms),
+                MINUTE_MS,
+                TZ_SHANGHAI_OFFSET_SECS
+            )
+            .is_empty()
     );
     assert_eq!(world.self_care_counts(), (0, 0));
-    assert!(gated.is_empty());
 
-    // 2. 解除密码框门控并推进两拍让捂眼完整走完 Peeking -> Lowering -> Off，随后自主兜底触发且零 Joy 增量。
     let _ = world.handle(Event::PasswordFocus {
         focused: false,
         now: MonoMs(mono_ms),
@@ -524,10 +657,11 @@ fn online_self_care_triggers_zero_joy_and_respects_gates() {
     });
     mono_ms += MINUTE_MS;
     unix_ms += MINUTE_MS;
-    let joy_before = world.affect().joy;
-    let thirst_before = world.needs().thirst;
-    let hunger_before = world.needs().hunger;
-
+    let (j0, t0, h0) = (
+        world.affect().joy,
+        world.needs().thirst,
+        world.needs().hunger,
+    );
     let fx = world.advance_bio_step(
         UnixMs(unix_ms),
         MonoMs(mono_ms),
@@ -535,21 +669,10 @@ fn online_self_care_triggers_zero_joy_and_respects_gates() {
         TZ_SHANGHAI_OFFSET_SECS,
     );
     assert_eq!(world.self_care_counts(), (1, 1));
-    assert!(world.needs().thirst < thirst_before - 20.0);
-    assert!(world.needs().hunger < hunger_before - 20.0);
-    assert!(world.affect().joy <= joy_before + 1e-6);
-    assert!(fx.iter().any(|e| matches!(
-        e,
-        Effect::Log { level: LogLevel::Info, target, message }
-            if target == "bio" && message.contains("kind=auto_drink")
-    )));
-    assert!(fx.iter().any(|e| matches!(
-        e,
-        Effect::Log { level: LogLevel::Info, target, message }
-            if target == "bio" && message.contains("kind=auto_eat")
-    )));
+    assert!(world.needs().thirst < t0 - 20.0 && world.needs().hunger < h0 - 20.0);
+    assert!(world.affect().joy <= j0 + 1e-6);
+    assert!(has_bio_log(&fx, "kind=auto_drink") && has_bio_log(&fx, "kind=auto_eat"));
 
-    // 3. 主人刚互动后，20 分钟空闲窗口重置，即使再次口渴也不立即触发自主喝水。
     let mut snap2 = world.snapshot();
     snap2.needs.thirst = AUTO_DRINK_THIRST_THRESHOLD + 4.0;
     world.restore(snap2);

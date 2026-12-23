@@ -138,6 +138,10 @@ impl HandPlayState {
             HandPlayReaction::TiltWatch | HandPlayReaction::PawSwipe
         )
     }
+
+    pub(super) fn is_paw_swipe(&self) -> bool {
+        self.reaction == HandPlayReaction::PawSwipe
+    }
 }
 
 fn clamp01(v: f32) -> f32 {
@@ -177,11 +181,12 @@ impl World {
         self.exit_hand_play_safely();
     }
 
-    /// 导出只读「心情 × 性格」互动画像快照（供调试窗口遥测与行为决策共用）。
+    /// 导出只读「心情 × 性格」互动画像快照（供调试窗口遥测与行为决策共用，融入 L4 `CapabilityView` 与社交电量过载门控）。
     pub fn engagement_snapshot(&self) -> EngagementSnapshot {
         let needs = self.stats.needs();
         let p = self.personality.sanitized();
-        let lively_norm = clamp01(p.effective_lively(&needs, self.age_months) / 100.0);
+        let cap = self.capability_view();
+        let lively_norm = clamp01(cap.effective_lively / 100.0);
         let curious_norm = clamp01(p.curious / 100.0);
         let affectionate_norm = clamp01(p.affectionate / 100.0);
 
@@ -196,10 +201,16 @@ impl World {
                 - fatigue_pen,
         );
 
+        let social_damp = if cap.overstimulated { 0.35 } else { 1.0 };
         let engagement_willingness = clamp01(
-            0.38 * mood_score + 0.30 * lively_norm + 0.18 * affectionate_norm + 0.14 * curious_norm,
+            (0.38 * mood_score
+                + 0.30 * lively_norm
+                + 0.18 * affectionate_norm
+                + 0.14 * curious_norm)
+                * social_damp,
         );
-        let playfulness = clamp01(0.42 * mood_score + 0.36 * lively_norm + 0.22 * curious_norm);
+        let playfulness =
+            clamp01((0.42 * mood_score + 0.36 * lively_norm + 0.22 * curious_norm) * social_damp);
 
         let blocked = self.hand_play_blocked();
         let hand_play_reaction = if blocked {
@@ -390,7 +401,10 @@ impl World {
                 self.hand_play.owns_look = true;
             }
             let dir = if dx < 0.0 { -1.0 } else { 1.0 };
-            self.affect.apply_impulse(AffectChannel::Joy, 0.14);
+            self.apply_modulated_affect(AffectChannel::Joy, 0.14);
+            let (_, social_fx) = self.drain_social_play(now);
+            effects.extend(social_fx);
+            self.metabolic.record_active_kcal(6.0);
             self.rig_blender.apply_impulse(dir * 52.0, -48.0, 7.0);
             if let Some(snd) = self.try_emit_sound(SoundCue::Chirp, 0.52, now) {
                 effects.push(snd);

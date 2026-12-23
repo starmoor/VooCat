@@ -143,6 +143,14 @@ impl PettingState {
         self.purr_intensity
     }
 
+    pub(super) fn is_comfort_stroking(&self, now: MonoMs, on_body: bool) -> bool {
+        on_body
+            && self.zone.is_some_and(PetZone::is_comfort)
+            && self
+                .last_move_ms
+                .is_some_and(|t| now.0.saturating_sub(t.0) <= PET_STROKE_WINDOW_MS)
+    }
+
     fn reset_active_stroke(&mut self) {
         self.zone = None;
         self.last_cursor = None;
@@ -243,7 +251,7 @@ impl World {
         self.petting.stroke_ms = 0;
         self.petting.stroke_distance_px = 0.0;
 
-        self.affect.apply_impulse(AffectChannel::Anger, 0.22);
+        self.apply_modulated_affect(AffectChannel::Anger, 0.22);
         let dodge_x = if self.behavior.facing_left {
             48.0
         } else {
@@ -311,9 +319,17 @@ impl World {
             return Vec::new();
         }
 
-        // 舒适区（头 / 下巴 / 背）：连续轻抚升温进入渐进式呼噜态。
+        // 舒适区（头 / 下巴 / 背）：连续轻抚消耗社交电量，未过载时升温进入渐进式呼噜态。
         let mut effects = Vec::new();
         if recently_moved {
+            let (_, social_fx) = self.drain_social_petting(dt_ms, now);
+            effects.extend(social_fx);
+            if self.social_battery.overstimulated {
+                self.petting.purr_intensity = (self.petting.purr_intensity - dt * 1.2).max(0.0);
+                self.petting.stroke_ms = 0;
+                self.petting.stroke_distance_px = 0.0;
+                return effects;
+            }
             self.petting.stroke_ms = self.petting.stroke_ms.saturating_add(dt_ms);
             if self.petting.stroke_ms >= PET_PURR_START_MS
                 && self.petting.stroke_distance_px >= PET_PURR_MIN_DIST_PX
@@ -335,7 +351,9 @@ impl World {
             }
         }
 
-        if self.petting.purr_intensity >= PET_PURR_ACTIVE_THRESHOLD {
+        if self.petting.purr_intensity >= PET_PURR_ACTIVE_THRESHOLD
+            && !self.social_battery.overstimulated
+        {
             let sound_due = self
                 .petting
                 .last_purr_sound_at
@@ -356,7 +374,7 @@ impl World {
             if reward_due {
                 self.petting.last_purr_reward_at = Some(now);
                 self.stats.apply(Action::Pet);
-                self.affect.apply_impulse(
+                self.apply_modulated_affect(
                     AffectChannel::Joy,
                     0.08 + 0.10 * self.petting.purr_intensity,
                 );

@@ -131,20 +131,27 @@ impl World {
                         owner_now,
                         matches!(action, Action::Eat | Action::Snack),
                     );
-                    self.stats.apply(action);
-                    if self.stats.needs().fatigue < 75.0 {
-                        let reaction_now = self.last_mono.unwrap_or(self.last_tick);
-                        self.apply_care_reaction(action, reaction_now);
-                    }
-                    if let Some(now) = self.last_mono {
-                        self.behavior.note_action(action, now);
-                        if action == Action::Pet
-                            && let Some(snd) = self.try_emit_sound(SoundCue::Purr, 0.70, now)
-                        {
-                            effects.push(snd);
+                    let pre_affect = self.affect;
+                    let (accepted, bio_fx) = self.apply_bio_action(action, owner_now);
+                    effects.extend(bio_fx);
+                    if accepted {
+                        if self.stats.needs().fatigue < 75.0 {
+                            let post_affect = self.affect;
+                            self.affect = pre_affect;
+                            let reaction_now = self.last_mono.unwrap_or(self.last_tick);
+                            self.apply_care_reaction(action, reaction_now);
+                            self.affect = post_affect;
                         }
-                        if matches!(action, Action::Pet | Action::Play | Action::Snack) {
-                            self.maybe_auto_pawprints(now, true);
+                        if let Some(now) = self.last_mono {
+                            self.behavior.note_action(action, now);
+                            if action == Action::Pet
+                                && let Some(snd) = self.try_emit_sound(SoundCue::Purr, 0.70, now)
+                            {
+                                effects.push(snd);
+                            }
+                            if matches!(action, Action::Pet | Action::Play | Action::Snack) {
+                                self.maybe_auto_pawprints(now, true);
+                            }
                         }
                     }
                 }

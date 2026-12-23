@@ -41,7 +41,7 @@ impl World {
             return vec![Effect::Present];
         }
         if step_dt_ms > 0 {
-            self.affect.tick(step_dt_ms);
+            self.tick_affect_modulated(step_dt_ms);
         }
         self.decay_platform_sway(dt_ms);
         let mut onboard_effects = Vec::new();
@@ -65,6 +65,17 @@ impl World {
         let treat_effects = self.tick_treat(now, facing_dt_ms);
         let yarn_effects = self.tick_yarn_ball(now, facing_dt_ms);
         let petting_effects = self.tick_petting(now, facing_dt_ms);
+        let social_recover_effects =
+            if step_dt_ms > 0 && !self.petting.is_comfort_stroking(now, self.on_body) {
+                let body = if self.behavior.current == Behavior::Sleep {
+                    BodyState::Sleeping
+                } else {
+                    BodyState::Awake
+                };
+                self.recover_social_battery(body, step_dt_ms).1
+            } else {
+                Vec::new()
+            };
         let weather_effects = self.tick_weather(now, facing_dt_ms);
         let env_act_effects = self.tick_env_act(now, facing_dt_ms);
         self.tick_pawprints(facing_dt_ms);
@@ -211,8 +222,7 @@ impl World {
                     .behavior
                     .step_drag_shake(now, facing_dt_ms, self.win_accel)
             {
-                self.affect
-                    .apply_impulse(crate::affect::AffectChannel::Fear, 0.18);
+                self.apply_modulated_affect(crate::affect::AffectChannel::Fear, 0.18);
             }
             accel
         };
@@ -263,6 +273,7 @@ impl World {
         effects.extend(treat_effects);
         effects.extend(yarn_effects);
         effects.extend(petting_effects);
+        effects.extend(social_recover_effects);
         effects.extend(weather_effects);
         effects.extend(env_act_effects);
         effects.extend(nest_effects);

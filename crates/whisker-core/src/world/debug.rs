@@ -211,9 +211,14 @@ impl World {
         )
     }
 
-    /// 当前生效的自主动作权重（合并单项调试覆写）。
+    /// 当前生效的自主动作权重（动态模式下叠加 L4 `CapabilityView` 连续调制并合并单项调试覆写）。
     pub fn effective_action_weights(&self, now: MonoMs) -> ActionWeights {
-        let base = self.base_action_weights(now);
+        let raw = self.base_action_weights(now);
+        let base = if self.debug.use_fixed_action_weights {
+            raw
+        } else {
+            crate::behavior::apply_capability_to_action_weights(raw, &self.capability_view())
+        };
         ActionWeights {
             walk: self.debug.weight_walk.unwrap_or(base.walk),
             jump: self.debug.weight_jump.unwrap_or(base.jump),

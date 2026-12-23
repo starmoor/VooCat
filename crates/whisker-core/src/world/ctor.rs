@@ -91,6 +91,14 @@ impl World {
             hand_play: engagement::HandPlayState::new(seed),
             emergence: emergence::EmergenceState::new(seed),
             self_care: bio_lifecycle::SelfCareState::new(),
+            bio_tuning: crate::stats::BioTuning::default(),
+            stomach: crate::stats::StomachState::new(0.25, 0.0, 0.0),
+            metabolic: crate::stats::MetabolicTracker::default(),
+            social_battery: crate::stats::SocialBattery::default(),
+            metabolic_last_steps: 0,
+            feed_refusal_count: 0,
+            treat_satiation_events: 0,
+            social_fatigue_count: 0,
         };
         world.pos = world.clamped(pos);
         world.prev_pos = world.pos;
@@ -104,18 +112,8 @@ impl World {
     }
 
     /// 主人做了动作之后猫说一句开心话，同时给主动布娃娃骨架一个轻柔的受抚弹动冲量。
+    /// 调用方须先经 `apply_bio_action` 完成生理与情绪结算，避免重复加分。
     pub(super) fn react(&mut self, action: Action) -> Effect {
-        self.stats.apply(action);
-        let joy = match action {
-            Action::Play => 0.30,
-            Action::Snack => 0.22,
-            Action::Pet => 0.18,
-            Action::Eat => 0.15,
-            Action::Stretch => 0.10,
-            Action::Drink => 0.08,
-        };
-        self.affect
-            .apply_impulse(crate::affect::AffectChannel::Joy, joy);
         self.rig_blender.apply_impulse(0.0, 110.0, 8.0);
         Effect::Speak {
             text: String::new(),
