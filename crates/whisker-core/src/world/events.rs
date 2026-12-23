@@ -126,6 +126,11 @@ impl World {
                     && !self.cover.is_active()
                     && !self.perception.password_focus
                 {
+                    let owner_now = self.last_mono.unwrap_or(self.last_tick);
+                    self.note_owner_interaction(
+                        owner_now,
+                        matches!(action, Action::Eat | Action::Snack),
+                    );
                     self.stats.apply(action);
                     if self.stats.needs().fatigue < 75.0 {
                         let reaction_now = self.last_mono.unwrap_or(self.last_tick);
@@ -224,15 +229,7 @@ impl World {
                 self.mind.set_reminders(list);
                 vec![]
             }
-            Event::CatchUp { elapsed_ms } => {
-                // 不在的这段时间猫在睡觉，最多补八小时。
-                let slept_ms = elapsed_ms.min(8 * 3_600_000);
-                self.behavior.catch_up_adenosine(&mut self.stats, slept_ms);
-                self.age_months = crate::stats::advance_age(self.age_months, elapsed_ms);
-                self.affect.tick(slept_ms);
-                self.mind.back_from_sleep(slept_ms);
-                vec![]
-            }
+            Event::CatchUp { elapsed_ms } => self.handle_catch_up(elapsed_ms),
             Event::OnboardStart {
                 act,
                 replay,
@@ -270,12 +267,33 @@ impl World {
                     vec![]
                 }
             }
-            Event::Poke { annoyed, now } => self.handle_poke(annoyed, now),
+            Event::Poke { annoyed, now } => {
+                self.note_owner_interaction(now, false);
+                self.handle_poke(annoyed, now)
+            }
             Event::Pomodoro(cmd) => self.handle_pomodoro_command(cmd),
-            Event::LaserMode(enabled) => self.set_laser_mode(enabled),
-            Event::PeekBox(cmd) => self.handle_peek_box_command(cmd),
-            Event::FeedTreat(kind) => self.handle_feed_treat(kind),
-            Event::YarnBall(cmd) => self.handle_yarn_command(cmd),
+            Event::LaserMode(enabled) => {
+                if enabled {
+                    let now = self.last_mono.unwrap_or(self.last_tick);
+                    self.note_owner_interaction(now, false);
+                }
+                self.set_laser_mode(enabled)
+            }
+            Event::PeekBox(cmd) => {
+                let now = self.last_mono.unwrap_or(self.last_tick);
+                self.note_owner_interaction(now, false);
+                self.handle_peek_box_command(cmd)
+            }
+            Event::FeedTreat(kind) => {
+                let now = self.last_mono.unwrap_or(self.last_tick);
+                self.note_owner_interaction(now, true);
+                self.handle_feed_treat(kind)
+            }
+            Event::YarnBall(cmd) => {
+                let now = self.last_mono.unwrap_or(self.last_tick);
+                self.note_owner_interaction(now, false);
+                self.handle_yarn_command(cmd)
+            }
             Event::Weather(kind) => self.handle_weather_command(kind),
             Event::Sunbath => self.handle_sunbath_start(),
             Event::ScratchBreak => self.handle_scratch_break_start(),
@@ -289,7 +307,11 @@ impl World {
                 self.handle_start_quick_timer(minutes, label)
             }
             Event::CancelQuickTimer => self.handle_cancel_quick_timer(),
-            Event::DrinkTogether => self.handle_drink_together(),
+            Event::DrinkTogether => {
+                let now = self.last_mono.unwrap_or(self.last_tick);
+                self.note_owner_interaction(now, false);
+                self.handle_drink_together()
+            }
             Event::TodoAllCleared => self.handle_todo_all_cleared(),
             Event::ToggleBreathingGuide { enable } => self.handle_toggle_breathing_guide(enable),
             Event::TogglePlant { enable } => self.handle_toggle_plant(enable),

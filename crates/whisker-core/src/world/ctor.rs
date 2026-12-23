@@ -90,6 +90,7 @@ impl World {
             milestone_eggs: milestone_easter_egg::MilestoneEggState::new(),
             hand_play: engagement::HandPlayState::new(seed),
             emergence: emergence::EmergenceState::new(seed),
+            self_care: bio_lifecycle::SelfCareState::new(),
         };
         world.pos = world.clamped(pos);
         world.prev_pos = world.pos;

@@ -40,6 +40,7 @@ impl World {
             .advance_adenosine(body, dt, self.behavior.adenosine_rates());
         self.age_months = crate::stats::advance_age(self.age_months, dt);
         let mut effects = self.usage_effects();
+        effects.extend(self.maybe_self_care(mono));
         let (action_fx, flavor_cue) = self.step_actions(mono);
         effects.extend(action_fx);
         self.sync_facing();
@@ -176,6 +177,7 @@ impl World {
             return vec![];
         }
         if let Some(action) = MENU_ACTIONS.get(item).copied() {
+            self.note_owner_interaction(now, matches!(action, Action::Eat | Action::Snack));
             if self.cover.is_active() || self.perception.password_focus {
                 self.stats.apply(action);
                 self.behavior.note_action(action, now);
