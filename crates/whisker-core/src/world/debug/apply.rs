@@ -194,4 +194,16 @@ impl World {
         }
         res.map(|()| effects)
     }
+
+    /// 供调试面板与 CLI 调用：直接设置三元瞬时情绪（自动钳位与互斥净化，不修改慢变量 `Needs` 且不写入持久化快照）。
+    pub fn debug_set_affect(&mut self, joy: f32, fear: f32, anger: f32) {
+        self.affect = crate::affect::Affect { joy, fear, anger }.sanitized();
+        self.current_rig = None;
+    }
+
+    /// 供调试面板与 CLI 调用：清空瞬时情绪并复原为平静 `Affect::default()`。
+    pub fn debug_clear_affect(&mut self) {
+        self.affect = crate::affect::Affect::default();
+        self.current_rig = None;
+    }
 }
