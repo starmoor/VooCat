@@ -18,8 +18,8 @@
 |---|---|---|---|
 | 内核 | whisker-core | 无（零外部依赖；仅 `logging`/`paths`/`time` 三个受限基础设施模块使用 `std::fs`/`std::time`） | 碰业务文件读写、网络、窗口。`Pose` 与 `RigPose` 放这里，是内核算出来的状态 |
 | 渲染 | whisker-render | core | 碰 OS，决定什么时候画 |
-| 契约 | whisker-platform | core、render | 出现任何 OS 类型。`Surface`（含窗口、输入与设置/调试/开箱原生 UI 入口）与 `ControlListener` 是运行时认得的全部平台能力 |
-| 平台层 | whisker-platform-win | platform、render、core、windows crate | 写业务判断，只翻译事实与执行效果 |
+| 契约 | whisker-platform | core、render | 出现任何 OS 类型。`Surface`（含窗口、输入与设置/调试/开箱原生 UI 入口）、`ControlListener` 与只读 `capabilities`（`OsFamily`/`BackdropTier`/`DpiTier`/`PlatformCapabilities`/`Platform::capabilities()`）是运行时认得的全部平台能力；同时承接纯逻辑下沉模块 `settings/{normalize.rs, reminders.rs}`、`pet_profile::validate_profile_patch` 与 `sticky_notes::StickyNotesSession` |
+| 平台层 | whisker-platform-win | platform、render、core、windows crate | 写业务判断，只翻译事实与执行效果。经 `compat.rs` 统一管理高版本 Win32/NT 符号动态加载与 Win7+ 降级，`WinPlatform::capabilities()` 已接线 |
 | 产品 | voocat | 以上全部 | 把业务写进命令文件。主循环在 `runtime` |
 | 大模型 | whisker-llm | 无内部 crate（`ureq`、`serde`、`serde_json`） | 碰 OS、碰内核。唯一调用方是 `voocat/src/runtime/brain.rs`，见第 7 节 |
 | mod | whisker-mod | 无内部 crate（`mlua`、`serde`、`serde_json`、`toml`、`flate2`） | 碰 OS、碰内核。mod 只能交意图，唯一调用方是 `voocat/src/runtime/mods.rs`，见第 8 节 |
@@ -160,6 +160,9 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 
 全部走 `scripts/dev.sh`，命令清单见 `AGENTS.md`。
 
+- **Win7 兼容构建与导入表验收（Wave 1）**：`scripts/check-win7-imports.py` 直接解析 PE32/PE32+ 静态导入表，确保应用层零高版本静态导入；`ureq` 内置 `webpki-roots` 根证书、不依赖系统证书存储，Rust 1.94 `std` 层 Win8/10+ 符号发布链接方案见 `docs/WIN7_COMPAT_BUILD.md`（真机行为待 Windows 真机复测）。
+- **代码健康度与安全加固（Wave 2）**：全仓 1098 个源码文件全部控制在 600 行以内；`voocat::updater`（`updater.rs` 及 `install`/`prefs`/`sha256`/`zip_extract`）已完成 SemVer、URL、ZIP 与路径安全加固；`whisker-core`、`whisker-render`、`whisker-llm`、`whisker-mod` 与 `whisker-platform-win` 全量审计修复完成。
+
 ## 10. 硬红线与暗坑
 
 ### 远程操作
@@ -179,7 +182,8 @@ mod 站在内核之外，与大模型一样从外面接进来，边界见 `docs/
 - 主线程停顿超过系统的超时，低级钩子会被悄悄摘掉，不报错。所以主循环上一轮用了 250 毫秒以上就重装一遍钩子，`Surface::rearm_sensors`；菜单开着的时间不算，模态循环里消息照常派发。系统超时的默认值是 300 毫秒，这条来自文档，未实测。
 - 前台进程的路径按 pid 缓存 60 秒。pid 会被新进程复用，一直记着会把新进程的窗口记在旧程序名下。只过了交叉编译的 clippy，Windows 上未实测。
 - 断开的 RDP 会话里感知器照样装得上，`GetLastInputInfo` 也读得到，只是没有输入可收；`GetCursorPos` 读不到。验证感知逻辑用 `sim-focus`、`sim-idle`、`sim-session` 注入。
-- 枚举桌面窗口要排除被 DWM 隐藏的与工具窗口，否则名册里全是看不见的东西。
+- 枚举桌面窗口要排除被 DWM 隐藏的与工具窗口，否则名册里全是看不见的东西。`DWMWA_CLOAKED` 查询受 `compat::supports_window_cloaking()` 门控（Win8 / 6.2+；Win7 恒返回 `false`），无 Aero / Classic 主题与 `SolidFallback` 分级下禁止扩展玻璃边框。
+- Win7 兼容与 DPI 动态解析：`whisker-platform-win::compat` 使用 `OnceLock` + `GetProcAddress` 动态加载 7 个高版本 Win32/NT 符号（`RtlGetVersion`、`SetProcessDpiAwarenessContext`、`SetProcessDpiAwareness`、`SetProcessDPIAware`、`AdjustWindowRectExForDpi`、`GetDpiForWindow`、`GetDpiForMonitor`），零 `Win32::UI::HiDpi` 静态导入；`WinPlatform::capabilities()` 暴露探测后的 `PlatformCapabilities` 快照。验收脚本与构建方案见 `scripts/check-win7-imports.py` 与 `docs/WIN7_COMPAT_BUILD.md`（Win7 SP1 待 Windows 真机复测）。
 - DPI 与 RDP：`monitors::monitors()` 入口必须先调 `window::init_dpi()` 开启 Per-Monitor V2，否则枚举早于建窗时会拿到虚拟化逻辑坐标。`WM_SETTINGCHANGE`（`SPI_SETWORKAREA`）以及 `SessionEvent::RemoteConnect` / `Unlock` / `Resume` 都会触发重新布局；跨不同 DPI 显示器拖拽时，`driver::follow_monitor` 按新旧倍率等比换算 `drag_anchor`。四个原生 Win32 辅助窗（`settings_dialog.rs`、`debug_window.rs`、`onboard_input.rs`、`chat_input.rs`）均已接入 Per-Monitor DPI 缩放（按 `cursor_dpi_and_work` 或 `dpi_for_point` 结合 `outer_size_for_client` / `scale_dpi` / `UiFonts` 计算初始尺寸与字体）并处理 `WM_DPICHANGED` 动态重排或重建布局。
 
 ### 渲染
