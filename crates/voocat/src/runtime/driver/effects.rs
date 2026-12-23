@@ -12,7 +12,13 @@ impl App {
                 level,
                 target,
                 message,
-            } => self.logger.log(level, &target, &message),
+            } => {
+                self.logger.log(level, &target, &message);
+                if target == whisker_platform::bio_debug::BIO_LOG_TARGET {
+                    self.bio_debug.ingest_raw_log(level, &message);
+                    self.push_debug_log(&target, &message);
+                }
+            }
             Effect::Quit { code } => {
                 self.platform.close_chat_input();
                 self.exit_code = Some(code);

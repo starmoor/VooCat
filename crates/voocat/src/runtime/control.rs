@@ -1,7 +1,7 @@
 //! 控制协议：命令行与实例之间的 JSON 行协议。请求与回复各一行，经 Platform 的控制通道走。
 //! 请求形如 `{"cmd":"status"}`，回复一律带 `ok`，失败时带 `error`。
 //! `sim-` 开头的命令是测试用的注入入口，往后的事件回放测试也从这里进。
-//! 子模块导航：命令解析 `parse`、指令派发 `handle`、截屏与抓帧 `capture`、地形快照导出 `terrain`、激光逗猫控制 `laser`、纸箱躲猫猫控制 `peek_box`、零食投喂控制 `treat`、毛线球互动控制 `yarn`、微天气控制 `weather`、环境互动控制 `env_act`、桌面猫窝与肉垫印控制 `nest_pawprints`、多猫小剧场控制 `peer_skit`、快捷倒计时与计步器控制 `timer_pedometer`、小水碗与便签全清控制 `water_bowl_todo`、番茄钟控制 `pomodoro`、测试注入与开箱模拟 `sim`。
+//! 子模块导航：命令解析 `parse`、指令派发 `handle`、生理调试控制 `bio_debug`、截屏与抓帧 `capture`、地形快照导出 `terrain`、激光逗猫控制 `laser`、纸箱躲猫猫控制 `peek_box`、零食投喂控制 `treat`、毛线球互动控制 `yarn`、微天气控制 `weather`、环境互动控制 `env_act`、桌面猫窝与肉垫印控制 `nest_pawprints`、多猫小剧场控制 `peer_skit`、快捷倒计时与计步器控制 `timer_pedometer`、小水碗与便签全清控制 `water_bowl_todo`、番茄钟控制 `pomodoro`、测试注入与开箱模拟 `sim`。
 
 use std::path::PathBuf;
 
@@ -16,6 +16,7 @@ use whisker_core::{geom::Rect, time::MonoMs};
 
 use super::App;
 
+mod bio_debug;
 mod capture;
 mod env_act;
 mod handle;
@@ -219,6 +220,8 @@ pub(super) enum Control {
     },
     /// 只读查询「心情 × 性格」互动画像快照与原地演出位移锁状态。
     SimEngagement,
+    /// Phase 2 T6 生理调试面板控制与四分区快照查询（仅内存生效，不落盘）。
+    BioDebug(bio_debug::BioDebugControl),
 }
 
 pub(super) fn error(message: &str) -> Value {

@@ -192,6 +192,7 @@ pub(super) fn app(
         current_fps: 0.0,
         last_debug_push: MonoMs(0),
         debug_terrain_cache: None,
+        bio_debug: driver::BioDebugRuntime::default(),
         debug_feedback: None,
         debug_feedback_seq: 0,
         debug_log: std::collections::VecDeque::new(),

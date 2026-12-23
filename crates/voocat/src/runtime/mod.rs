@@ -198,6 +198,8 @@ struct App {
     current_fps: f32,
     last_debug_push: MonoMs,
     debug_terrain_cache: Option<driver::DebugTerrainCache>,
+    /// Phase 2 T6 调试面板仅内存生理状态（`BioTuning` 覆盖与最近 10 条 `target = "bio"` 审计流，绝不落盘）。
+    bio_debug: driver::BioDebugRuntime,
     debug_feedback: Option<(u64, String)>,
     debug_feedback_seq: u64,
     debug_log: VecDeque<String>,
