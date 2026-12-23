@@ -2,6 +2,7 @@
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used))]
 
+pub mod cat_attributes;
 pub mod debug;
 pub mod framing;
 pub mod headless;
