@@ -121,3 +121,57 @@ fn llm_error_redacted_masks_userinfo_even_with_short_key() {
         assert!(out.contains("<redacted>"), "{out}");
     }
 }
+
+#[test]
+fn read_line_handles_non_utf8_and_multibyte_budget_boundary() {
+    use super::stream_io::read_line;
+
+    // 非法 UTF-8 字节有损替换，不误报为传输错误。
+    let mut reader = BufReader::new(&b"data: \xff\xfeok\n"[..]);
+    let mut line = String::new();
+    let mut budget = 1024;
+    let n = read_line(&mut reader, &mut line, &mut budget).unwrap();
+    assert_eq!(n, 11);
+    assert!(line.starts_with("data: ") && line.ends_with("ok"), "{line}");
+
+    // 多字节 UTF-8 字符跨过流总预算上限时，准确报 Stream 超限而非 Transport UTF-8 错。
+    let chinese = "喵".repeat(10); // 30 bytes
+    let mut reader = BufReader::new(chinese.as_bytes());
+    let mut budget = 4; // allowed = 5，会落在第二个 '喵'（字节 3..6）中间
+    let err = read_line(&mut reader, &mut line, &mut budget).unwrap_err();
+    assert!(matches!(err, LlmError::Stream(_)), "unexpected: {err:?}");
+}
+
+#[test]
+fn extract_error_parses_long_json_before_truncating() {
+    let padding = "x".repeat(700);
+    let body =
+        format!("{{\"meta\":\"{padding}\",\"error\":{{\"message\":\"配额已用尽，请稍后再试\"}}}}");
+    assert!(body.len() > 600);
+    assert_eq!(extract_error_redacted(&body, ""), "配额已用尽，请稍后再试");
+}
+
+#[test]
+fn anthropic_eof_flushes_named_tool_event_and_skips_empty_name() {
+    use super::StreamEvent;
+
+    let c = client();
+    let sse = concat!(
+        "data: {\"type\":\"content_block_start\",\"index\":0,\"content_block\":{\"type\":\"tool_use\",\"id\":\"t1\",\"name\":\"\"}}\n\n",
+        "data: {\"type\":\"content_block_start\",\"index\":1,\"content_block\":{\"type\":\"tool_use\",\"id\":\"t2\",\"name\":\"get_time\"}}\n\n",
+        "data: {\"type\":\"content_block_delta\",\"index\":1,\"delta\":{\"type\":\"input_json_delta\",\"partial_json\":\"{\\\"tz\\\":\\\"UTC\\\"}\"}}\n\n",
+    );
+    let mut emitted_tools = Vec::new();
+    let out = c
+        .read_anthropic_stream(BufReader::new(sse.as_bytes()), &mut |ev| {
+            if let StreamEvent::Tool(call) = ev {
+                emitted_tools.push(call);
+            }
+            true
+        })
+        .unwrap();
+    assert_eq!(out.tool_calls.len(), 1);
+    assert_eq!(out.tool_calls[0].function.name, "get_time");
+    assert_eq!(emitted_tools.len(), 1);
+    assert_eq!(emitted_tools[0].id, "t2");
+}

@@ -159,12 +159,28 @@ fn load_existing(path: &Path) -> BTreeMap<String, String> {
     clean
 }
 
-/// 原子写入：先写同目录临时文件再 `rename` 覆盖目标文件。
+fn reject_symlink(path: &Path) -> io::Result<()> {
+    match fs::symlink_metadata(path) {
+        Ok(meta) if meta.file_type().is_symlink() => Err(io::Error::new(
+            io::ErrorKind::PermissionDenied,
+            format!("拒绝通过符号链接写入：{}", path.display()),
+        )),
+        Ok(_) => Ok(()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(e) => Err(e),
+    }
+}
+
+/// 原子写入：先校验 `.kv` 目录、目标与临时文件均非符号链接，再写同目录临时文件并 `rename` 覆盖。
 fn atomic_write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     if let Some(parent) = path.parent() {
+        reject_symlink(parent)?;
         fs::create_dir_all(parent)?;
+        reject_symlink(parent)?;
     }
+    reject_symlink(path)?;
     let tmp = path.with_extension(format!("json.tmp.{}", std::process::id()));
+    reject_symlink(&tmp)?;
     fs::write(&tmp, bytes)?;
     if let Err(err) = fs::rename(&tmp, path) {
         // Windows 上目标已存在时 rename 可能报 AlreadyExists；删除后再试一次。
@@ -261,5 +277,21 @@ mod tests {
         kv.set("flag", "on").unwrap();
         assert_eq!(kv.get("flag").unwrap(), Some("on"));
         assert!(!missing.exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn kv_refuses_symlink_kv_dir_and_target_file() {
+        let root = temp_root("symlink-dir");
+        let outside = temp_root("symlink-outside");
+        std::os::unix::fs::symlink(&outside, root.join(".kv")).unwrap();
+
+        let mut kv = KvStore::open(Some(&root), "mod-x");
+        let err = kv.set("k", "v").unwrap_err();
+        assert!(err.contains("符号链接"), "{err}");
+        assert!(!outside.join("mod-x.json").exists());
+
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&outside);
     }
 }

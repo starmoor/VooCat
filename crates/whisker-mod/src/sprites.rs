@@ -85,11 +85,13 @@ impl SpritePackSpec {
         Ok(Self { strips })
     }
 
-    /// 从 mod 目录读取可选的 `sprites.toml`：不存在返回 `Ok(None)`，超限/符号链接/格式错返回 `Err`。
+    /// 从 mod 目录读取可选的 `sprites.toml`：不存在返回 `Ok(None)`，超限/符号链接/格式错或其它 I/O 错误返回 `Err`。
     pub fn load_optional(dir: &Path) -> Result<Option<Self>, String> {
         let path = dir.join("sprites.toml");
-        if std::fs::symlink_metadata(&path).is_err() {
-            return Ok(None);
+        match std::fs::symlink_metadata(&path) {
+            Ok(_) => {}
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(format!("读取 {} 失败：{e}", path.display())),
         }
         let text = crate::manifest::read_small_text(&path, MAX_SPRITES_MANIFEST_BYTES, "")?;
         Self::parse(&text).map(Some)

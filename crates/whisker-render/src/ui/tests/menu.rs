@@ -218,3 +218,51 @@ fn safe_scale_bounds_and_place_in_work_area_saturate() {
         f32::NAN,
     );
 }
+
+#[test]
+fn menu_layout_and_primitives_guard_non_finite_and_empty_inputs() {
+    use crate::canvas::Canvas;
+    use crate::ui::{
+        UiRect,
+        menu::fit_single_line,
+        primitives::{draw_checkmark, draw_divider_with_color, draw_rounded_stroke},
+    };
+
+    let Ok(font) = Font::load_system() else {
+        return;
+    };
+    let long = "超长菜单项".repeat(40);
+    let raw = ["", long.as_str()];
+    let items = parse_items(&raw);
+    for bad_w in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY, -100.0] {
+        let lay = MenuLayout::compute_with_min_width(&items, &font, MenuStyle::default(), bad_w);
+        assert!(lay.canvas_w.is_finite() && lay.canvas_h.is_finite());
+        assert!(lay.panel.w >= 80.0 && lay.panel.w <= 4096.0);
+    }
+
+    // 空标签在非有限或负 max_w 下不应产出省略号。
+    let empty_nan = fit_single_line(&font, 14.0, "", f32::NAN);
+    assert!(empty_nan.lines.iter().all(|l| l.is_empty()));
+    let empty_neg = fit_single_line(&font, 14.0, "", -10.0);
+    assert!(empty_neg.lines.iter().all(|l| l.is_empty()));
+
+    // 图元绘制面对 NaN 或非正线宽时安全 no-op。
+    let mut cv = Canvas::new_pixels(32, 32, 1.0).unwrap();
+    draw_rounded_stroke(
+        &mut cv,
+        UiRect::new(2.0, 2.0, 20.0, 20.0),
+        4.0,
+        f32::NAN,
+        [0; 4],
+    );
+    draw_rounded_stroke(
+        &mut cv,
+        UiRect::new(2.0, 2.0, 20.0, 20.0),
+        4.0,
+        -1.0,
+        [0; 4],
+    );
+    draw_divider_with_color(&mut cv, 0.0, 20.0, f32::NAN, [0; 4]);
+    draw_checkmark(&mut cv, 10.0, 10.0, f32::NAN, 1.5, [0; 4]);
+    draw_checkmark(&mut cv, 10.0, 10.0, 8.0, -1.0, [0; 4]);
+}
