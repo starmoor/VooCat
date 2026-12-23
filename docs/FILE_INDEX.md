@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 320 | 61848 | `lib.rs` / `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 374 | 78196 | `lib.rs` |
+| `voocat` | `crates/voocat/src/` | 320 | 61945 | `lib.rs` / `main.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 375 | 78772 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 21 | 3149 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 63 | 10391 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 35 | 8847 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 159 | 31967 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 131 | 27987 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 22 | 3731 | `main.rs` |
-| **合计** | - | **1125** | **226116** | - |
+| **合计** | - | **1126** | **226789** | - |
 
 ## 源码索引
 
-### voocat（320 个文件，61848 行）
+### voocat（320 个文件，61945 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -114,8 +114,8 @@
 | `onboard/store.rs` | 首次开箱进度持久化以及猫名（`persona.toml`）、大模型配置（`llm.toml`）原子写盘。 | 106 |
 | `onboard/tests.rs` | 首次开箱纯逻辑的单元测试：名字与暗号校验、探活结果归类与配置进度往返。 | 218 |
 | `pngutil.rs` | PNG 输出：通过 `whisker_render::frame::Frame::encode_png` 还原普通 alpha 并原子落盘。 | 10 |
-| `profile.rs` | 实例档案：每个实例自己的数值、性格、年龄、品种、位置与心思进度，存成 JSON。启动时读，运行中定期写。 | 316 |
-| `profile/cases.rs` | 实例档案的读写 round-trip、损坏保留、记忆清洗与 v1 性格升级单元测试。 | 264 |
+| `profile.rs` | 实例档案：每个实例自己的数值、性格、年龄、品种、位置与心思进度，存成 JSON。启动时读，运行中定期写。 | 387 |
+| `profile/cases.rs` | 实例档案的读写 round-trip、损坏保留、记忆清洗与 v1 性格升级单元测试。 | 278 |
 | `reminders.rs` | 手动定时提醒：存成 JSON。命令行与实例里的大模型都会改它，改动一律在跨进程锁里读、改、写，不互相盖。 | 219 |
 | `reminders/format.rs` | 提醒星期规范化、解析、中文格式化与单次提醒动态展示标签纯函数。 | 50 |
 | `reminders/lock.rs` | 提醒表与 `voocat mod import` 共用的跨进程文件锁及过期锁清理。 | 100 |
@@ -253,7 +253,7 @@
 | `runtime/status/telemetry.rs` | 状态查询中的身份、情绪、需求、感知与姿态 JSON 序列化辅助。 | 119 |
 | `runtime/tests.rs` | 运行时主循环的测试：假窗口配 headless 平台，搭出不碰 OS 的实例。 | 252 |
 | `runtime/tests/brain.rs` | 运行时里大模型这条线的测试：回话接上规则版的话、工具名单、请求失败时的表现、mod 改写的话怎么接上来。 | 74 |
-| `runtime/tests/brain/replies.rs` | 运行时大模型回话衔接、失败限频提示、身体工具单轮限次与记忆持久化测试。 | 205 |
+| `runtime/tests/brain/replies.rs` | 运行时大模型回话衔接、失败限频提示、身体工具单轮限次与记忆持久化测试。 | 213 |
 | `runtime/tests/brain/tools_and_control.rs` | 运行时内置工具校验、批量截断、提醒后台写盘与控制通道日志测试。 | 162 |
 | `runtime/tests/brain/tools_and_control/control_pipe.rs` | 控制管道请求丢弃、超时放弃、线程故障日志与内置工具分支完整性测试。 | 160 |
 | `runtime/tests/brain_rewrite.rs` | 运行时大模型改写防覆盖与 mod speech 钩子替换时长的单元测试。 | 124 |
@@ -268,7 +268,7 @@
 | `runtime/tests/llm_fail.rs` | 大模型失败时的基础回应集成测试：按原因说话、配置错一次、临时错一小时一次、聊天按同表说；恢复测试见 `recovery`。 | 149 |
 | `runtime/tests/llm_fail/recovery.rs` | 大模型失败后恢复接通提示、历史不污染与空回复保护集成测试。 | 158 |
 | `runtime/tests/loop_and_display.rs` | 运行时主循环、拖拽、显示器重排与整窗合成的单元测试。 | 186 |
-| `runtime/tests/loop_and_display/display.rs` | 多显示器布局、显示变更、远程连入重排与位置恢复单元测试。 | 166 |
+| `runtime/tests/loop_and_display/display.rs` | 多显示器布局、显示变更、远程连入重排与位置恢复单元测试。 | 170 |
 | `runtime/tests/loop_and_display/signals_and_logging.rs` | 运行时信号消费、工具日志去重与整窗合成尺寸断言测试。 | 135 |
 | `runtime/tests/mod_tools.rs` | 运行时里 mod 这条线的测试里工具这部分：`sim-tool`、工具名、意图翻成内核事件、mod 读到的现状快照。助手在 `mods.rs`。 | 184 |
 | `runtime/tests/mod_tools/state_and_noop.rs` | mod 工具线补充测试：无 mod 实例空操作保护与 mod 读取猫咪现状快照及权限校验。 | 102 |
@@ -346,7 +346,7 @@
 | `usage_summary/weekly.rs` | 陪伴周报 / 猫咪小日记脱敏汇总（ID-60）：基于近 7 天类目专注记录与真实互动里程碑生成温暖猫味周报，绝不输出任何原始窗口标题、应用名或路径。 | 437 |
 | `weather_sync.rs` | `ID-84` 实时天气同步：WMO 天气码到 `WeatherKind` 纯映射、Open-Meteo JSON 轻量解析与 30 分钟冷却静默后台拉取器。 | 503 |
 
-### whisker-core（374 个文件，78196 行）
+### whisker-core（375 个文件，78772 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -386,8 +386,8 @@
 | `behavior/jump_exec.rs` | 跳跃起跳校验与蓄力、飞行、落地三阶段状态推进。 | 222 |
 | `behavior/jump_exec/launch.rs` | 跳跃起跳校验与中断下落辅助：目标容差计算、包络校验、顶点高度与 `Drop` 转入。 | 94 |
 | `behavior/jump_pose.rs` | 跳跃四段真猫生物力学帧姿态合成：蓄力下蹲 -> 蹬地窜起 -> 过顶微收 -> 俯冲伸爪落地缓冲。 | 207 |
-| `behavior/micro.rs` | 双槽位过程微动作运行时：精确竞争泊松采样、三段包络、通道互斥与槽位调度。 | 243 |
-| `behavior/micro/sample.rs` | 双槽位过程微动作的竞争泊松采样、槽位推进与性格/情绪速率调制。 | 116 |
+| `behavior/micro.rs` | 双槽位过程微动作运行时：精确竞争泊松采样、三段包络、通道互斥与槽位调度。 | 264 |
+| `behavior/micro/sample.rs` | 双槽位过程微动作的竞争泊松采样、槽位推进与性格/情绪速率调制。 | 121 |
 | `behavior/micro/types.rs` | 过程微动作核心类型、枚举标识、三段包络、只读规格与活跃槽位定义。 | 172 |
 | `behavior/micro/types/id.rs` | 过程微动作标识 `MicroId` 的固定顺序表、下标映射、规格查找与协议标识解析。 | 114 |
 | `behavior/micro_ledge_tests.rs` | 窗边低头观察/测距微动作（`MicroId::LedgeDangle`）与发呆歪头（`HeadTilt`）门控、边距换算与姿态有限性测试。 | 201 |
@@ -420,7 +420,7 @@
 | `behavior/micro_tests/poses_and_walk/drag_and_dt.rs` | 拎起清理待办、静默模式兴趣抑制与微动作单拍 `dt_ms` 钳制测试。 | 100 |
 | `behavior/modulate.rs` | 性格（`Personality`）、动态活泼度与数值（`Needs`）对行为及微动作权重的温和调制函数。 | 221 |
 | `behavior/modulate/circadian.rs` | 昼夜节律时段与腺苷睡眠压力曲线调制函数。 | 189 |
-| `behavior/modulate/state.rs` | 行为状态机的昼夜节律访问器、清醒预算计算、离线腺苷补算及调制单测。 | 120 |
+| `behavior/modulate/state.rs` | 行为状态机的昼夜节律访问器、清醒预算计算、离线腺苷补算及调制单测。 | 125 |
 | `behavior/obstacle.rs` | 地面行走/追逐的窗口障碍避让、路由查询构造与免打扰模式切换处理。 | 221 |
 | `behavior/obstacle/control.rs` | 地面行为的免打扰中断、调试菜单定向行走与窗缘跳离控制。 | 145 |
 | `behavior/obstacle/query.rs` | 障碍避让的路由查询构造、多跳规划单槽缓存与地面追逐水平夹紧。 | 173 |
@@ -589,29 +589,30 @@
 | `terrain/types.rs` | 地形与跳跃管线的基础常量、坐标换算函数与核心数据结构。 | 194 |
 | `time.rs` | 时间约定：内核只认两种毫秒数，进程内单调时钟和墙钟。间隔与超时用前者，落盘和时间语义用后者。 | 213 |
 | `usage.rs` | 使用记录的汇总：把一天的焦点时段按类目与软件加总，给 status、提醒与认知识别用。 | 107 |
-| `world.rs` | World：内核状态机。收 Event 出 Effect，单线程，不碰 OS。 | 463 |
+| `world.rs` | World：内核状态机。收 Event 出 Effect，单线程，不碰 OS。 | 480 |
 | `world/ambient_mood.rs` | 氛围情绪粒子状态推导（只读）：将桌宠的睡眠、愉悦、踩奶、投喂余韵与昼夜静默陪伴映射为 4 种氛围粒子状态，并严格遵守全屏/隐私/勿扰/互动互斥门控。 | 124 |
-| `world/bio_engine.rs` | 生物共振 Phase 1 全链路引擎接线：胃容积与犯腻门控、BMR 与非对称代谢求解、社交电量迟滞与 L4 能力视图。 | 474 |
-| `world/bio_lifecycle.rs` | 四档连续平滑离线追赶、在线自主生活兜底与无头生物仿真单步入口。 | 397 |
+| `world/bio_engine.rs` | 生物共振 Phase 1 全链路引擎接线：胃容积与犯腻门控、BMR 与非对称代谢求解、社交电量迟滞与 L4 能力视图。 | 499 |
+| `world/bio_lifecycle.rs` | 四档连续平滑离线追赶、在线自主生活兜底与无头生物仿真单步入口。 | 412 |
+| `world/bio_phase2.rs` | 生物共振 Phase 2 全链路引擎接线：长期信任状态、习得玩耍偏好、昼夜作息偏移、边界尊重与日常陪伴追踪。 | 250 |
 | `world/breathing.rs` | 「桌面专注呼吸引导」纯内核 4-4-4-4 方块呼吸状态机（ID-76）：吸气-屏息-呼气-屏息节拍推进、猫咪呼吸微动姿态联动、6 类静默门控与玩耍模式互斥。 | 363 |
 | `world/care_nudge.rs` | 领养纪念日 / 固定节假日彩蛋与久坐 / 熬夜通宵分级主动关怀引擎（纯 `whisker-core` 零外部依赖）。 | 551 |
 | `world/celebration_cue.rs` | 纪念日与里程碑轻庆祝彩屑信号纯内核状态机（Batch 79 · ID-88）：提供零依赖的自动衰减包络、播放中防连发与严守静默/隐私/退出门控的只读快照。 | 137 |
-| `world/ctor.rs` | `World` 实例构造、互动反馈与顶层事件入口分发（`new` / `react` / `handle`）。 | 139 |
+| `world/ctor.rs` | `World` 实例构造、互动反馈与顶层事件入口分发（`new` / `react` / `handle`）。 | 143 |
 | `world/debug.rs` | 内核调试覆写状态、开发期固定开关默认值与参数快照查询。 | 257 |
 | `world/debug/apply.rs` | 内核调试的地形高度差诊断摘要、临时补丁应用、冷却清空与动画动作直触。 | 210 |
-| `world/emergence.rs` | 「性格 × 心情」智能涌现导演（R108）：在日常平稳空闲期以 18–30 分钟长冷却克制地概率涌现毛线球、纸箱、晒太阳、入窝或猫抓板。 | 282 |
-| `world/engagement.rs` | 「心情 × 性格」概率互动大脑、自然鼠标逗猫感知与统一原地演出位移锁（ID-85）。 | 430 |
-| `world/events.rs` | `World::handle` 除节拍与光标外其余输入事件的分发处理。 | 349 |
-| `world/events/drag_and_layout.rs` | 拖拽起止增量与显示器布局变更事件处理。 | 108 |
-| `world/events/handlers.rs` | `World::handle` 的观察节拍、菜单与开箱启动事件处理器。 | 246 |
+| `world/emergence.rs` | 「性格 × 心情」智能涌现导演（R108）：在日常平稳空闲期以 18–30 分钟长冷却克制地概率涌现毛线球、纸箱、晒太阳、入窝或猫抓板。 | 298 |
+| `world/engagement.rs` | 「心情 × 性格」概率互动大脑、自然鼠标逗猫感知与统一原地演出位移锁（ID-85）。 | 440 |
+| `world/events.rs` | `World::handle` 除节拍与光标外其余输入事件的分发处理。 | 414 |
+| `world/events/drag_and_layout.rs` | 拖拽起止增量与显示器布局变更事件处理。 | 109 |
+| `world/events/handlers.rs` | `World::handle` 的观察节拍、菜单与开箱启动事件处理器。 | 258 |
 | `world/events/poke.rs` | `World::handle` 的轻戳摸头与连续狂点烦躁事件处理器。 | 131 |
 | `world/expression.rs` | 运行时表情混合器：将三元瞬时情绪 `Affect`、当前主行为、微动作、疲劳与饥渴状态 | 218 |
-| `world/helpers.rs` | `World` 的开箱步骤应用、声音门控、退出编排、朝向/注视/穿透同步与工作区夹紧辅助函数。 | 172 |
+| `world/helpers.rs` | `World` 的开箱步骤应用、声音门控、退出编排、朝向/注视/穿透同步与工作区夹紧辅助函数。 | 173 |
 | `world/helpers/geometry.rs` | 窗口所在屏幕区域选择、矩形重叠面积、气泡文案裁剪与相关辅助单元测试。 | 126 |
 | `world/helpers/onboard_and_quit.rs` | 开箱步骤应用、声音门控、焦点时段导出与退出关门演出编排。 | 145 |
 | `world/helpers/step.rs` | `World` 的动作单调步进、即时落盘与落地特效、风味台词门控及照顾变体触发辅助函数。 | 257 |
 | `world/idle_theater.rs` | 趣味闲置微剧场纯内核触发状态机（ID-87）：在安静睡眠态周期性吹出鼻尖泡泡，在清醒闲置久歇时低频偶发盘旋小飞虫，并严格服从全部静默与隐私门控。 | 249 |
-| `world/laser.rs` | 激光红点逗猫状态机、体力收尾、安全退出门控与只读视觉快照。 | 403 |
+| `world/laser.rs` | 激光红点逗猫状态机、体力收尾、安全退出门控与只读视觉快照。 | 408 |
 | `world/laser/types.rs` | 激光红点逗猫状态机常量、阶段枚举、只读视觉快照与内部状态结构。 | 182 |
 | `world/milestone_easter_egg.rs` | 「专注里程碑解锁猫咪专属小口头禅与彩蛋动作」纯内核引擎（ID-78）：监听专注、补水、便签、步数与小花盆五档高光首次达标跃迁，会话内每档仅自动庆祝一次，并严守隐私与静默门控。 | 183 |
 | `world/milestones.rs` | 纯内核运行期互动里程碑计数与只读快照（ID-55 / ID-71）：汇总激光、纸箱、投喂、毛线球、呼噜、晒太阳、抓板、番茄钟、喝水打卡与今日便签全清累计次数，并处理便签全清庆贺联动。 | 139 |
@@ -620,14 +621,14 @@
 | `world/nest.rs` | 「桌面猫窝小基地」纯内核锚点状态机（ID-57）：支持桌面摆放与收回、困倦/深夜/番茄钟专注期优先归巢蜷睡、温和回血与跨玩法严格互斥。 | 296 |
 | `world/pawprints.rs` | 「踩踩肉垫印」纯内核触发状态机（ID-59）：支持手动与低频高兴/开箱后触发，2.4s 平滑进度推进与全量隐私安全静默门控。 | 152 |
 | `world/pedometer.rs` | 「每日猫步计步器与窗顶跳跃里程碑」纯内核状态机（ID-64）：按自主漫步/追逐真实水平位移累计今日步数与里程、记录跳上窗顶次数，跨本地自然日自动翻篇清零且对时间倒退与极端坐标安全。 | 123 |
-| `world/peek_box.rs` | 「钻纸箱躲猫猫」三段互动状态机（躲藏探头 `Hide`、鼠标靠近探爪 `Swat`、点击或超时惊喜蹦出 `Pop`）、自主低频触发与安全退出门控。 | 404 |
+| `world/peek_box.rs` | 「钻纸箱躲猫猫」三段互动状态机（躲藏探头 `Hide`、鼠标靠近探爪 `Swat`、点击或超时惊喜蹦出 `Pop`）、自主低频触发与安全退出门控。 | 412 |
 | `world/peer_skit.rs` | 多猫同屏轻量小剧场纯内核引擎（ID-61）：支持同步慢眨眼示好、轮流拨毛线球与互相蹭颊贴贴，带 260px 近距阈值、45s 防刷屏冷却、单猫玩法互斥与全量隐私门控。 | 254 |
-| `world/petting.rs` | 「摸头呼噜」连抚节奏反馈与敏感区差异反应状态机（ID-52）：区分头/下巴/背舒适区渐进式呼噜与尾巴/肚皮敏感区真猫小脾气反应。 | 401 |
+| `world/petting.rs` | 「摸头呼噜」连抚节奏反馈与敏感区差异反应状态机（ID-52）：区分头/下巴/背舒适区渐进式呼噜与尾巴/肚皮敏感区真猫小脾气反应。 | 493 |
 | `world/plant.rs` | 「桌面小花盆 / 每日浇水小绿芽」纯内核微养成状态机（ID-79）：五档成长阶梯、浇水欢快脉动、随风微摇相位、静默门控与道具锚点安全复位。 | 294 |
 | `world/pomodoro.rs` | 番茄钟陪伴模式在 `World` 中的接入：状态查询、命令分发、阶段切换反馈与休息伸懒腰气泡。 | 108 |
 | `world/pose.rs` | `World` 的帧率节拍调度与原始目标姿态计算。 | 176 |
 | `world/pose/accessors.rs` | `World` 的骨骼输出、遮挡查询、微动作触发与只读状态访问器。 | 195 |
-| `world/query.rs` | `World` 的公开只读查询、存档快照与恢复以及数值情绪访问接口（发言与提醒见 `speech`）。 | 284 |
+| `world/query.rs` | `World` 的公开只读查询、存档快照与恢复以及数值情绪访问接口（发言与提醒见 `speech`）。 | 293 |
 | `world/query/speech.rs` | `World` 的气泡发言、提醒确认/延后同步与活跃气泡只读查询接口。 | 92 |
 | `world/quick_timer.rs` | 「快捷小闹钟 / 喝水歇眼」纯内核极简倒计时状态机（ID-65）：支持 1..=180 分钟快捷定时、文案裁剪与默认兜底、到期温和提醒及 5 类静默门控。 | 150 |
 | `world/rest_cue.rs` | 久坐喝水/伸懒腰休息提醒微特效信号纯内核状态机（Batch 85 · ID-87）：提供零依赖的 `WaterCup` / `StretchArc` 独立触发、自动衰减包络、防重复覆盖及严守静默/隐私/退出门控的只读快照。 | 148 |
@@ -719,13 +720,13 @@
 | `world/tests/window_pass_dead_end.rs` | 窗后穿行无出口死胡同集群、默认值、退出露出与副窗跟踪的集成测试。 | 204 |
 | `world/tests/window_pass_dead_end/backdrop.rs` | 全屏与最大化背景墙遮挡、探头取消、跨屏独立与回弹跳过的集成测试。 | 259 |
 | `world/tests/yarn_and_social.rs` | 可拨动桌面毛线球物理状态机（ID-49）与多猫近距离社交互动（Sniff/PlayChase/CuddleNap）的确定性单元测试。 | 362 |
-| `world/tick.rs` | `World` 的单拍推进：更新开箱、捂眼、行为、朝向、注视、落地特效与骨骼惯性混合。 | 308 |
+| `world/tick.rs` | `World` 的单拍推进：更新开箱、捂眼、行为、朝向、注视、落地特效与骨骼惯性混合。 | 314 |
 | `world/treat.rs` | 小鱼干 / 猫条交互投喂状态机：驱动 3.8s~4.2s 满足咀嚼/舔舐演出、饱腹与情绪提升、`SoundCue::Munch` 节拍音效与安全退场门控。 | 309 |
-| `world/water_bowl.rs` | 「桌面小水碗 / 一起喝水打卡」纯内核状态机（ID-68）：走到碗边轻舔补水、抬头夸赞主人补水、6 类静默门控与互斥保护、跨日归零及只读快照导出。 | 391 |
+| `world/water_bowl.rs` | 「桌面小水碗 / 一起喝水打卡」纯内核状态机（ID-68）：走到碗边轻舔补水、抬头夸赞主人补水、6 类静默门控与互斥保护、跨日归零及只读快照导出。 | 395 |
 | `world/weather.rs` | 桌面微天气氛围窗景状态机与猫咪天气反应（ID-51）：纯本地手工切换，零联网，全屏/隐私/免打扰/开箱/离场静默门控。 | 171 |
 | `world/wind_down.rs` | 「午间小憩 / 晚安仪式」定时收尾陪伴模式纯内核状态机（ID-81）：支持 3 分钟温柔倒数、归巢蜷睡结束、随时取消与静默红线保护。 | 359 |
 | `world/wind_down_visual.rs` | 午间小憩与晚安仪式视觉快照派生接口（Batch 83 · ID-81）：基于既有 `wind_down` 状态只读推导 `wind_down_glow` 与 `night_lamp` 所需的归一化呼吸参数，并严守静默/隐私/退出门控。 | 71 |
-| `world/yarn_ball.rs` | 可拨动桌面毛线球物理状态机（ID-49）：工作区地面摩擦减速滚动、左右边缘弹性反弹、鼠标靠近拨动、猫追逐伸爪拍击再加速与安全互斥退场。 | 515 |
+| `world/yarn_ball.rs` | 可拨动桌面毛线球物理状态机（ID-49）：工作区地面摩擦减速滚动、左右边缘弹性反弹、鼠标靠近拨动、猫追逐伸爪拍击再加速与安全互斥退场。 | 520 |
 
 ### whisker-llm（21 个文件，3149 行）
 
