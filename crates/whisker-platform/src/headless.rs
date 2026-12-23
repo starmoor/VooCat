@@ -15,6 +15,10 @@ impl Platform for HeadlessPlatform {
         "headless"
     }
 
+    fn capabilities(&self) -> crate::capabilities::PlatformCapabilities {
+        crate::capabilities::PlatformCapabilities::headless()
+    }
+
     fn session(&self) -> io::Result<SessionInfo> {
         Ok(SessionInfo {
             id: 0,
@@ -104,6 +108,10 @@ mod tests {
     #[test]
     fn headless_is_usable() {
         let p = HeadlessPlatform;
+        assert_eq!(
+            p.capabilities(),
+            crate::capabilities::PlatformCapabilities::headless()
+        );
         assert!(!p.session().unwrap().interactive);
         assert_eq!(p.local_offset_secs(UnixMs(0)), 0);
         assert_eq!(p.monitors().unwrap().len(), 1);

@@ -2,6 +2,7 @@
 
 #![cfg_attr(not(test), deny(clippy::unwrap_used))]
 
+pub mod capabilities;
 pub mod cat_attributes;
 pub mod debug;
 pub mod framing;
@@ -14,6 +15,8 @@ pub mod settings;
 pub mod sound;
 pub mod sticky_notes;
 pub mod surface;
+
+pub use capabilities::{BackdropTier, DpiTier, OsFamily, PlatformCapabilities};
 
 /// 快捷聊天输入栏的纯内存历史翻阅状态机（供各平台原生输入弹窗复用并离线单测）。
 pub mod chat_history {

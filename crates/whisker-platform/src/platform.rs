@@ -25,6 +25,11 @@ pub trait Platform: Send + Sync {
     /// 平台名，进日志用：`windows`、`macos`、`headless`。
     fn name(&self) -> &'static str;
 
+    /// 当前平台的只读能力快照（默认返回 `Headless` 保底能力）。
+    fn capabilities(&self) -> crate::capabilities::PlatformCapabilities {
+        crate::capabilities::PlatformCapabilities::headless()
+    }
+
     fn session(&self) -> io::Result<SessionInfo>;
 
     fn memory(&self) -> io::Result<MemoryInfo>;
