@@ -32,6 +32,8 @@ mod batch87_morning_cue;
 #[cfg(test)]
 mod batch88_eight_cues;
 #[cfg(test)]
+mod batch90_attributes_and_physique;
+#[cfg(test)]
 mod breathing;
 #[cfg(test)]
 mod circadian;
