@@ -109,14 +109,22 @@ fn body_tools_run_once_per_reply() {
     let _ = std::fs::remove_file(&log);
     app.logger = Logger::to_file(LogLevel::Info, &log).unwrap();
     let before = app.world.needs();
-    // 不饿还连吃十口：数值夹住了，体重却一口涨五点，一轮能从 30 吃到 76.5。
+    let kcal_before = app.world.stomach().stomach_kcal;
+    // 连发十次 eat 只执行一次：胃内仅入账一顿主食热量（110 kcal），饥饿仅触发一次即刻缓解。
     let eats: Vec<_> = (0..10)
         .map(|i| whisker_llm::ToolCall::new(format!("c{i}"), "eat", "{}"))
         .collect();
     app.use_brain_reply(react(), outcome("", eats));
     let after = app.world.needs();
-    assert_eq!(after.weight, before.weight + 1.5, "{before:?} -> {after:?}");
-    assert_eq!(after.hunger, 0.0);
+    assert!(
+        (app.world.stomach().stomach_kcal - (kcal_before + 110.0)).abs() < 1e-3,
+        "kcal {kcal_before} -> {}",
+        app.world.stomach().stomach_kcal
+    );
+    assert!(
+        after.hunger < before.hunger && after.hunger > 0.0,
+        "{before:?} -> {after:?}"
+    );
     // 拦下的九次每一条都留了痕。
     let text = std::fs::read_to_string(&log).unwrap_or_default();
     assert_eq!(text.matches("这一轮已经做过").count(), 9, "{text}");
