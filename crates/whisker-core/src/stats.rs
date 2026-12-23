@@ -1,6 +1,6 @@
 //! 数值模型：饥饿、口渴、疲劳、肥胖、开心、健康、肌肉量七个变量，按小时速率积分，变量之间互相牵制。
 //! 规则是数据不是代码，mod 可以改速率与增删变量。每个实例有自己的基因系数与性格维度，所以各不相同。
-//! 子模块导航：基因与数值快照 `types`、速率与腺苷规则 `rules`、品种性别年龄与性格 `profile`、食物营养画像与口味偏置 `food`、互动动作与增量 `action`、双层心情与公开快照 `attributes`、生物基线专项单测 `bio_tests`。
+//! 子模块导航：基因与数值快照 `types`、速率与腺苷规则 `rules`、品种性别年龄与性格 `profile`、食物营养画像与口味偏置 `food`、互动动作与增量 `action`、双层心情与公开快照 `attributes`、调参常量与预设 `tuning`、胃容积与犯腻门控 `stomach`、代谢与能量结余求解器 `metabolic`、社交电量与微天气联动 `social`、L4 实时能力视图 `capability`、生物基线专项单测 `bio_tests`、Phase 1 生理引擎专项单测 `phase1_tests`。
 
 /// 七个生理与状态变量。顺序固定，数组按它排。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -65,15 +65,26 @@ pub enum BodyState {
 
 mod action;
 mod attributes;
+pub mod capability;
 mod food;
+pub mod metabolic;
 mod profile;
 mod rules;
+pub mod social;
+pub mod stomach;
+pub mod tuning;
 mod types;
 pub use action::{Action, Delta};
 pub use attributes::{BodyCondition, CatAttributesSnapshot, MoodTone};
+pub use capability::{CapabilityInput, CapabilityView};
 pub use food::{
     FOOD_ID_MEAL, FOOD_ID_TREAT_FISH, FOOD_ID_TREAT_TUBE, FOOD_ID_WATER, FOOD_KINDS, FOOD_SPECS,
     FoodId, FoodKind, FoodSpec, TASTE_MAX, TASTE_MIN, TasteProfile, food_spec_by_id,
+};
+pub use metabolic::{
+    ActivityLevel, BodyFatZone, FatCurveEffect, MetabolicActivityInput, MetabolicSolver,
+    MetabolicStepOutcome, MetabolicTracker, age_bmr_factor, bmr_per_hour, fat_curve_effect,
+    fat_dependency_curve, fat_lively_curve, fat_softness_curve, lean_factor, steps_burn_kcal,
 };
 pub use profile::{
     BREEDS, Breed, BreedBias, CatProfile, DEFAULT_AGE_MONTHS, DEFAULT_BOLDNESS, MAX_AGE_MONTHS,
@@ -85,6 +96,11 @@ use rules::{
     MAX_STEP_MS, SLEEPING,
 };
 pub use rules::{AdenosineRates, RateRule};
+pub use social::{AffectModulation, SocialBattery, SocialTransition, WeatherBioModifiers};
+pub use stomach::{DigestionStep, FeedOutcome, FeedResult, HUNGER_RELIEF_PER_KCAL, StomachState};
+pub use tuning::{
+    BioTuning, DEFAULT_GROWTH_PACE, GENTLE_GROWTH_PACE, GrowthPace, REALISTIC_GROWTH_PACE,
+};
 pub use types::{
     GENE_METABOLISM_MAX, GENE_METABOLISM_MIN, GENE_OTHER_MAX, GENE_OTHER_MIN, Genes, Needs,
 };
@@ -261,5 +277,7 @@ pub(super) fn clamp(v: f32) -> f32 {
 
 #[cfg(test)]
 mod bio_tests;
+#[cfg(test)]
+mod phase1_tests;
 #[cfg(test)]
 mod tests;
