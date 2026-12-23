@@ -109,10 +109,10 @@ pub fn draw_outer_shadow(cv: &mut Canvas, rect: UiRect, radius: f32, specs: &[Sh
 
 /// 绘制内缩半线宽的圆角细描边，避免边缘被裁切或发虚。
 pub fn draw_rounded_stroke(cv: &mut Canvas, rect: UiRect, radius: f32, width: f32, color: [u8; 4]) {
-    let inset = width * 0.5;
-    if rect.w <= width || rect.h <= width {
+    if !width.is_finite() || width <= 0.0 || rect.w <= width || rect.h <= width {
         return;
     }
+    let inset = width * 0.5;
     if let Some(path) = canvas::rounded_rect(
         rect.x + inset,
         rect.y + inset,
@@ -188,7 +188,7 @@ pub fn draw_divider(cv: &mut Canvas, x0: f32, x1: f32, y: f32, theme: &Theme) {
 
 /// 按指定 RGBA 颜色绘制水平细分隔线。
 pub fn draw_divider_with_color(cv: &mut Canvas, x0: f32, x1: f32, y: f32, color: [u8; 4]) {
-    if x1 <= x0 {
+    if !x0.is_finite() || !x1.is_finite() || !y.is_finite() || x1 <= x0 {
         return;
     }
     let hl = hairline(cv.scale());
@@ -231,6 +231,15 @@ pub fn draw_input_frame(cv: &mut Canvas, spec: InputSpec, theme: &Theme) {
 
 /// 绘制居中矢量勾选符号（`✓`），用于菜单勾选与紧凑复选框。
 pub fn draw_checkmark(cv: &mut Canvas, cx: f32, cy: f32, size: f32, stroke_w: f32, color: [u8; 4]) {
+    if !cx.is_finite()
+        || !cy.is_finite()
+        || !size.is_finite()
+        || size <= 0.0
+        || !stroke_w.is_finite()
+        || stroke_w <= 0.0
+    {
+        return;
+    }
     let half = size * 0.5;
     let mut pb = PathBuilder::new();
     pb.move_to(cx - half * 0.85, cy + half * 0.04);

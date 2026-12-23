@@ -101,6 +101,7 @@ pub(super) fn ping_ok(outcome: ChatOutcome, model: &str) -> Result<ChatOutcome, 
 
 /// 读一行到 `line`，去掉行尾的换行，返回读到的字节数，0 表示流结束了。
 /// 一条流总共只能读 `MAX_STREAM_BYTES`，单行另有上限：超了就报错，不让一行或一条流无限长下去。
+/// 按原始字节读取并做有损 UTF-8 解码，避免非 UTF-8 字节或超限切分多字节字符时误报为传输层错误。
 pub(super) fn read_line(
     reader: &mut impl BufRead,
     line: &mut String,
@@ -109,12 +110,14 @@ pub(super) fn read_line(
     line.clear();
     // 多读一个字节，才分得清“正好到上限”与“超了”。
     let allowed = (*budget).min(MAX_LINE_BYTES) + 1;
+    let mut raw = Vec::new();
     let read = (&mut *reader)
         .take(allowed)
-        .read_line(line)
+        .read_until(b'\n', &mut raw)
         .map_err(|e| LlmError::Transport(format!("读流失败：{e}")))?;
     *budget = budget.saturating_sub(read as u64);
-    if read as u64 == allowed && !(allowed == MAX_LINE_BYTES + 1 && line.ends_with('\n')) {
+    let ends_newline = raw.last() == Some(&b'\n');
+    if read as u64 == allowed && !(allowed == MAX_LINE_BYTES + 1 && ends_newline) {
         // 额度是总上限卡住的，就是整条流太长；是单行上限卡住的，就是这一行一直没换行。
         let message = if allowed == MAX_LINE_BYTES + 1 {
             format!("有一行超过 {MAX_LINE_BYTES} 字节还没有换行")
@@ -123,12 +126,13 @@ pub(super) fn read_line(
         };
         return Err(LlmError::Stream(message));
     }
-    if line.ends_with('\n') {
-        line.pop();
-        if line.ends_with('\r') {
-            line.pop();
+    if raw.last() == Some(&b'\n') {
+        raw.pop();
+        if raw.last() == Some(&b'\r') {
+            raw.pop();
         }
     }
+    line.push_str(&String::from_utf8_lossy(&raw));
     Ok(read)
 }
 
@@ -157,28 +161,33 @@ pub(crate) fn extract_error_redacted(body: &str, key: &str) -> String {
     redact_error_text(&extract_error(&safe), key)
 }
 
+fn truncate_error_preview(text: &str) -> String {
+    if text.len() <= 600 {
+        return text.to_string();
+    }
+    let cut = text
+        .char_indices()
+        .take(200)
+        .last()
+        .map(|(i, c)| i + c.len_utf8())
+        .unwrap_or(0);
+    format!("{}…", &text[..cut])
+}
+
 /// 从错误正文里挖出人能看懂的那句。OpenAI 风格是 `error.message`，GLM 有时是顶层 `msg`。
+/// 先尝试解析 JSON 提取核心消息，再按 600 字节上限截断，避免长元信息 JSON 被过早截断。
 pub(super) fn extract_error(body: &str) -> String {
     let trimmed = body.trim();
-    if trimmed.len() > 600 {
-        return format!(
-            "{}…",
-            &trimmed[..trimmed
-                .char_indices()
-                .take(200)
-                .last()
-                .map(|(i, c)| i + c.len_utf8())
-                .unwrap_or(0)]
-        );
-    }
-    match serde_json::from_str::<Value>(trimmed) {
-        Ok(value) => value
+    if let Ok(value) = serde_json::from_str::<Value>(trimmed)
+        && let Some(msg) = value
             .pointer("/error/message")
             .or_else(|| value.get("msg"))
             .or_else(|| value.get("message"))
             .and_then(Value::as_str)
-            .map(str::to_string)
-            .unwrap_or_else(|| trimmed.to_string()),
-        Err(_) => trimmed.to_string(),
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+    {
+        return truncate_error_preview(msg);
     }
+    truncate_error_preview(trimmed)
 }

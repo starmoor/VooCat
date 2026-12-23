@@ -83,8 +83,13 @@ impl MenuLayout {
         let sep_h = (item_h * 0.41).round().clamp(7.0, 12.0);
         let check_col_w = BASE_CHECK_COL_W;
         let check_size = BASE_CHECK_SIZE;
-        let max_panel_w = MAX_PANEL_W.max(min_panel_w);
-        let min_w = min_panel_w.clamp(80.0, max_panel_w);
+        let safe_min = if min_panel_w.is_finite() {
+            min_panel_w.clamp(80.0, 4096.0)
+        } else {
+            MIN_PANEL_W
+        };
+        let max_panel_w = MAX_PANEL_W.max(safe_min);
+        let min_w = safe_min;
 
         let has_check_col = items.iter().any(|it| it.checked);
         let left_lead = if has_check_col {

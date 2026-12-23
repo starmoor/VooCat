@@ -105,3 +105,16 @@ fn rejects_invalid_specs_traversal_bad_magic_oversized_and_symlinks() {
         assert!(err.contains("符号链接"), "{err}");
     }
 }
+
+#[test]
+fn load_optional_returns_none_only_for_missing_file() {
+    let fx = fixture();
+    let empty_dir = fx.root.join("no-sprites");
+    std::fs::create_dir_all(&empty_dir).unwrap();
+    assert_eq!(SpritePackSpec::load_optional(&empty_dir).unwrap(), None);
+
+    // 当传入的是普通文件而非目录时，symlink_metadata 返回非 NotFound 错误，不应被吞成 Ok(None)。
+    let not_a_dir = fx.root.join("plain-file");
+    std::fs::write(&not_a_dir, "hello").unwrap();
+    assert!(SpritePackSpec::load_optional(&not_a_dir).is_err());
+}

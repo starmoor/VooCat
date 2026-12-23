@@ -154,11 +154,14 @@ impl Client {
             return finish_non_sse_anthropic(&non_sse, key, on_event);
         }
         for (_, id, name, args) in tools {
-            out.tool_calls.push(ToolCall::new(
-                id,
-                name,
-                if args.is_empty() { "{}".into() } else { args },
-            ));
+            if name.is_empty() {
+                continue;
+            }
+            let call = ToolCall::new(id, name, if args.is_empty() { "{}".into() } else { args });
+            out.tool_calls.push(call.clone());
+            if keep {
+                keep = on_event(StreamEvent::Tool(call));
+            }
         }
         Ok(out)
     }
