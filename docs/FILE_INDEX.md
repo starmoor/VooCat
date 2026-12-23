@@ -9,13 +9,13 @@
 |---|---|---:|---:|---|
 | `voocat` | `crates/voocat/src/` | 315 | 59748 | `lib.rs` / `main.rs` |
 | `whisker-core` | `crates/whisker-core/src/` | 360 | 72074 | `lib.rs` |
-| `whisker-llm` | `crates/whisker-llm/src/` | 21 | 3083 | `lib.rs` |
-| `whisker-mod` | `crates/whisker-mod/src/` | 63 | 10344 | `lib.rs` |
+| `whisker-llm` | `crates/whisker-llm/src/` | 21 | 3149 | `lib.rs` |
+| `whisker-mod` | `crates/whisker-mod/src/` | 63 | 10391 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 28 | 6503 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 156 | 32395 | `lib.rs` |
-| `whisker-render` | `crates/whisker-render/src/` | 129 | 27266 | `lib.rs` |
+| `whisker-render` | `crates/whisker-render/src/` | 129 | 27336 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 22 | 3731 | `main.rs` |
-| **合计** | - | **1094** | **215144** | - |
+| **合计** | - | **1094** | **215327** | - |
 
 ## 源码索引
 
@@ -708,7 +708,7 @@
 | `world/wind_down_visual.rs` | 午间小憩与晚安仪式视觉快照派生接口（Batch 83 · ID-81）：基于既有 `wind_down` 状态只读推导 `wind_down_glow` 与 `night_lamp` 所需的归一化呼吸参数，并严守静默/隐私/退出门控。 | 71 |
 | `world/yarn_ball.rs` | 可拨动桌面毛线球物理状态机（ID-49）：工作区地面摩擦减速滚动、左右边缘弹性反弹、鼠标靠近拨动、猫追逐伸爪拍击再加速与安全互斥退场。 | 515 |
 
-### whisker-llm（21 个文件，3083 行）
+### whisker-llm（21 个文件，3149 行）
 
 > 路径前缀：`crates/whisker-llm/src/`
 
@@ -717,11 +717,11 @@
 | `lib.rs` | 大模型接入：支持 OpenAI 兼容与 Anthropic Messages 协议，流式，带工具调用；预设 DeepSeek 与 GLM 两家。 | 16 |
 | `client.rs` | HTTP 客户端：发请求，读流，把增量交给回调。阻塞式，放在工作线程上跑。 | 206 |
 | `client/anthropic.rs` | Anthropic Messages API 适配：把通用消息/工具定义转成 `/v1/messages` 请求体，流式与非流式解析见 `stream`。 | 141 |
-| `client/anthropic/stream.rs` | Anthropic Messages SSE 流式与非流式 JSON 响应解析及用量合并辅助。 | 165 |
+| `client/anthropic/stream.rs` | Anthropic Messages SSE 流式与非流式 JSON 响应解析及用量合并辅助。 | 168 |
 | `client/anthropic/stream/non_sse.rs` | Anthropic Messages 非流式 JSON 响应解析、文本事件分发与用量合并辅助。 | 129 |
 | `client/openai.rs` | OpenAI 兼容请求体构建、`stream_options` 回退策略、SSE 流读取与基础 HTTP 客户端配置。 | 187 |
-| `client/redact_tests.rs` | 错误正文先脱敏后截断与 URL 凭据脱敏的纯函数单元测试（不依赖回环网络）。 | 123 |
-| `client/stream_io.rs` | HTTP 流式读取、非 SSE 响应兜底与错误正文脱敏截断辅助。 | 184 |
+| `client/redact_tests.rs` | 错误正文先脱敏后截断与 URL 凭据脱敏的纯函数单元测试（不依赖回环网络）。 | 177 |
+| `client/stream_io.rs` | HTTP 流式读取、非 SSE 响应兜底与错误正文脱敏截断辅助。 | 193 |
 | `client/tests.rs` | HTTP 客户端的测试：一段段假流，加上本机回环上的假服务。都不碰外网。 | 5 |
 | `client/tests/loopback.rs` | HTTP 客户端本机回环假服务、超时截断与密钥脱敏测试。 | 252 |
 | `client/tests/loopback/live_and_anthropic.rs` | 可选真机联网工具调用与 Anthropic 端点协议回环测试。 | 104 |
@@ -736,7 +736,7 @@
 | `sse/tests.rs` | SSE 增量解析、分片工具调用拼接、流内错误识别与内容数组兼容测试。 | 116 |
 | `usage.rs` | 结构化大模型 token 用量解析与汇总（兼容 OpenAI、DeepSeek 与 Anthropic 字段）。 | 201 |
 
-### whisker-mod（63 个文件，10344 行）
+### whisker-mod（63 个文件，10391 行）
 
 > 路径前缀：`crates/whisker-mod/src/`
 
@@ -775,7 +775,7 @@
 | `host/v2_cases.rs` | Mod v2 编排与声明式台词池的宿主集成测试。 | 270 |
 | `host/v2_cases/example.rs` | 官方 cozy-lines-v2 示例包的清单校验、叠载与全量共存回归测试。 | 83 |
 | `intent.rs` | 意图：mod 想让猫做的事。运行时把它们翻成内核的 Event，mod 自己碰不到内核。 | 203 |
-| `kv.rs` | mod 私有持久化 KV 存储：按 `mod_id` 隔离，严守 ADR-003 容量与键值格式闸，支持原子落盘与无盘内存回退。 | 265 |
+| `kv.rs` | mod 私有持久化 KV 存储：按 `mod_id` 隔离，严守 ADR-003 容量与键值格式闸，支持原子落盘与无盘内存回退。 | 297 |
 | `manifest.rs` | `mod.toml`：一个 mod 的身份、权限、预算与 v2 编排元数据。字段写错、id 不合规都在这里拦下。 | 251 |
 | `manifest/cases.rs` | `mod.toml` 清单解析、预算夹紧、大小拒收与 v2 字段校验单元测试。 | 140 |
 | `manifest/io.rs` | mod 清单与脚本受限读取：拒绝符号链接、非普通文件与超限内容。 | 53 |
@@ -801,8 +801,8 @@
 | `sandbox/cases.rs` | 沙箱的测试：读盘的函数不在、`__gc` 挂不上、`pcall` 循环绕不过预算、墙钟拦得住 C 函数循环、表转 JSON 的边界。 | 205 |
 | `sandbox/cases/json.rs` | 沙箱的 JSON 与 Lua 值互转边界、null 映射、DAG 限制及钩子开销测试。 | 196 |
 | `sandbox/json.rs` | Lua 值与 JSON 之间的有界安全互转（防共享 DAG 膨胀、深度超限、非有限数与非 UTF-8 字符串）。 | 212 |
-| `sprites.rs` | 声明式序列帧清单 `sprites.toml` 与安全 PNG 资产读取：严守相对路径、禁符号链接、512 KiB 体积与 PNG 魔数校验。 | 182 |
-| `sprites/tests.rs` | `sprites` 模块单元测试：覆盖合法序列帧加载、非法规格、路径穿越、魔数校验、超体积与符号链接拦截。 | 107 |
+| `sprites.rs` | 声明式序列帧清单 `sprites.toml` 与安全 PNG 资产读取：严守相对路径、禁符号链接、512 KiB 体积与 PNG 魔数校验。 | 184 |
+| `sprites/tests.rs` | `sprites` 模块单元测试：覆盖合法序列帧加载、非法规格、路径穿越、魔数校验、超体积与符号链接拦截。 | 120 |
 | `testkit.rs` | 测试公用的东西：带进程号与自增序号的临时 mods 目录、往里写 mod 与起宿主的助手、模式匹配的原味对照。 | 132 |
 | `tool.rs` | 工具：mod 登记给大模型用的能力。清单进大模型的工具表，调用回到 mod 的回调。 | 89 |
 
@@ -1004,7 +1004,7 @@
 | `window/sensors.rs` | 宠物窗口全局输入钩子、前台窗口监听与会话通知的线程本地生命周期管理。 | 74 |
 | `window/surface.rs` | 宠物窗口的 Win32 窗口类注册、DIB 位图创建与 `Surface` trait 实现。 | 115 |
 
-### whisker-render（129 个文件，27266 行）
+### whisker-render（129 个文件，27336 行）
 
 > 路径前缀：`crates/whisker-render/src/`
 
@@ -1128,16 +1128,16 @@
 | `ui/controls/segmented.rs` | macOS 15 风格分段控件底板渲染：凹槽轨道、悬浮选中胶囊与细竖分隔线。 | 110 |
 | `ui/controls/toggles.rs` | macOS 15 风格开关与紧凑复选框控件底板渲染。 | 127 |
 | `ui/geometry.rs` | Sequoia UI 基础几何描述类型、颜色转换与像素缩放辅助。 | 111 |
-| `ui/menu.rs` | macOS 15 风格自绘弹出菜单：排版、命中测试、屏幕工作区防溢出定位与逐像素 alpha 渲染。 | 303 |
+| `ui/menu.rs` | macOS 15 风格自绘弹出菜单：排版、命中测试、屏幕工作区防溢出定位与逐像素 alpha 渲染。 | 308 |
 | `ui/menu/backdrop.rs` | 弹出菜单高斯模糊背板：两趟可分离高斯模糊与降采样/双线性上采样。 | 143 |
 | `ui/menu/render.rs` | macOS 15 风格弹出菜单逐像素渲染：镂空投影、磨砂背板、分隔线、胶囊选中态与文本绘制。 | 183 |
-| `ui/menu/text_fit.rs` | 弹出菜单单行标签清洗与省略号二分裁切辅助。 | 43 |
+| `ui/menu/text_fit.rs` | 弹出菜单单行标签清洗与省略号二分裁切辅助。 | 51 |
 | `ui/menu/types.rs` | 弹出菜单外观参数 `MenuStyle`、菜单项结构 `MenuItem`、一级列表解析 `parse_items` 与二级树解析 `parse_menu_tree`。 | 157 |
 | `ui/presets.rs` | 全局 UI 主题预设枚举与内置扩展配色表（跟随系统、纯净浅色、炭灰深色、暖纸奶油、深夜柔蓝）。 | 563 |
-| `ui/primitives.rs` | macOS 15 风格 UI 基础矢量图元：柔和多层投影、外扩镂空投影、分组卡片、细分隔线、输入框描边与勾选符号。 | 242 |
+| `ui/primitives.rs` | macOS 15 风格 UI 基础矢量图元：柔和多层投影、外扩镂空投影、分组卡片、细分隔线、输入框描边与勾选符号。 | 251 |
 | `ui/tests.rs` | Windows 专属 UI 主题、控件渲染与弹出菜单排版单元测试（可在 macOS 离线执行）。 | 6 |
 | `ui/tests/controls.rs` | UI 主题配色、控件尺寸渲染、字体加载隔离与投影基元边界单元测试。 | 232 |
-| `ui/tests/menu.rs` | 弹出菜单排版、命中测试、工作区定位与高斯模糊背板单元测试。 | 220 |
+| `ui/tests/menu.rs` | 弹出菜单排版、命中测试、工作区定位与高斯模糊背板单元测试。 | 268 |
 | `ui/tests/menu/render.rs` | 弹出菜单高斯模糊背板裁剪、禁用项绘制与超长标签截断回归测试。 | 161 |
 
 ### xtask（22 个文件，3731 行）
