@@ -138,6 +138,7 @@ fn tray_menu_quit_exits_and_settings_dialog_applies_patch() {
         accessory: "none".into(),
         bubble_skin: "default".into(),
         moonlight_tint: false,
+        ui_theme: "system".into(),
         weather_mode: whisker_platform::settings::WeatherModeSetting::Off,
         weather_manual: whisker_core::event::WeatherKind::Clear,
         weather_city: String::new(),

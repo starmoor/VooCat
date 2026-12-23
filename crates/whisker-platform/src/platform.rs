@@ -160,4 +160,15 @@ pub trait Platform: Send + Sync {
 
     /// 将键盘与 IME 焦点拉回开箱第三幕铭牌输入层（解决点击透明区穿透后无法继续刻字的问题）。
     fn focus_onboard_nameplate(&self) {}
+
+    /// 立即应用全局 UI 主题预设（不支持热切的平台默认空操作）。
+    fn apply_ui_theme(&self, _preset: &str) {}
+
+    /// 打开原生「猫咪属性面板」弹窗；用户切换主题时返回新预设键名，否则返回 `None`。
+    fn open_cat_attributes(
+        &self,
+        _view: &crate::cat_attributes::CatAttributesView,
+    ) -> io::Result<Option<String>> {
+        Ok(None)
+    }
 }

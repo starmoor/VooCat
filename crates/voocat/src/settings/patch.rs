@@ -69,6 +69,8 @@ pub(super) fn apply_patch_with_env(
     let accessories = accessory_set.to_keys();
     let bubble_skin = super::parse_bubble_skin_setting(&patch.bubble_skin)
         .map_or_else(|| existing.bubble_skin.clone(), |k| k.as_str().to_string());
+    let ui_theme = super::appearance::parse_ui_theme_setting(&patch.ui_theme)
+        .map_or_else(|| existing.ui_theme.clone(), str::to_string);
     let ambient_sound =
         super::AmbientSoundSetting::parse(&patch.ambient_sound).unwrap_or(existing.ambient_sound);
     let mut outcome = ApplyOutcome {
@@ -94,7 +96,7 @@ pub(super) fn apply_patch_with_env(
             accessories,
             bubble_skin,
             moonlight_tint: patch.moonlight_tint,
-            ui_theme: existing.ui_theme,
+            ui_theme,
             weather_mode: patch.weather_mode,
             weather_manual: patch.weather_manual,
             weather_city: whisker_platform::settings::normalize_weather_city(&patch.weather_city),

@@ -124,6 +124,9 @@ pub(super) fn build_view_at(
         accessory: current_settings.accessory_set().to_csv(),
         bubble_skin: current_settings.bubble_skin_kind().as_str().to_string(),
         moonlight_tint: current_settings.moonlight_tint,
+        ui_theme: super::appearance::parse_ui_theme_setting(&current_settings.ui_theme)
+            .unwrap_or(super::appearance::DEFAULT_UI_THEME)
+            .to_string(),
         weather_mode: current_settings.weather_mode,
         weather_manual: current_settings.weather_manual,
         weather_city: current_settings.weather_city.clone(),

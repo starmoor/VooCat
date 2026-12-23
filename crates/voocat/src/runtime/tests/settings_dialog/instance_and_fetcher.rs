@@ -113,6 +113,7 @@ fn settings_dialog_renames_cat_and_deletes_instances_safely() {
                     accessory: "none".into(),
                     bubble_skin: "default".into(),
                     moonlight_tint: false,
+                    ui_theme: "system".into(),
                     weather_mode: whisker_platform::settings::WeatherModeSetting::Off,
                     weather_manual: whisker_core::event::WeatherKind::Clear,
                     weather_city: String::new(),

@@ -180,3 +180,16 @@ fn session_token_ignores_stale_mod_reload_after_close_and_reopen() {
     assert_eq!(extras2.cat_name, "二号");
     assert!(!extras2.mods_reload_requested);
 }
+
+#[test]
+fn settings_view_and_patch_default_ui_theme_to_system() {
+    let view = SettingsView::default();
+    assert_eq!(view.ui_theme, "system");
+    let patch = SettingsPatch {
+        ui_theme: "warm-paper".into(),
+        ..SettingsPatch::default()
+    };
+    assert_eq!(SettingsPatch::default().ui_theme, "system");
+    assert_eq!(patch.ui_theme, "warm-paper");
+    assert!(format!("{patch:?}").contains("warm-paper"));
+}

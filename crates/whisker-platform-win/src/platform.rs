@@ -170,4 +170,17 @@ impl Platform for WinPlatform {
     fn drain_chat_input(&self) -> Vec<String> {
         crate::chat_input::drain_submissions()
     }
+
+    fn apply_ui_theme(&self, preset: &str) {
+        let resolved = whisker_render::ui::UiThemePreset::parse(preset)
+            .unwrap_or(whisker_render::ui::UiThemePreset::System);
+        let _ = crate::ui::theme::set_preset(resolved);
+    }
+
+    fn open_cat_attributes(
+        &self,
+        view: &whisker_platform::cat_attributes::CatAttributesView,
+    ) -> io::Result<Option<String>> {
+        crate::cat_attributes_dialog::show(view)
+    }
 }

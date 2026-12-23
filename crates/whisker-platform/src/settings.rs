@@ -189,6 +189,8 @@ pub struct SettingsView {
     pub bubble_skin: String,
     /// 深夜月光柔化开关。
     pub moonlight_tint: bool,
+    /// 全局 UI 主题预设：`system | light | dark | warm-paper | midnight`。
+    pub ui_theme: String,
     /// 桌面微天气模式：`off | manual | live_sync`。
     pub weather_mode: WeatherModeSetting,
     /// 手动微天气类型。
@@ -236,6 +238,7 @@ pub struct SettingsPatch {
     pub accessory: String,
     pub bubble_skin: String,
     pub moonlight_tint: bool,
+    pub ui_theme: String,
     pub weather_mode: WeatherModeSetting,
     pub weather_manual: WeatherKind,
     pub weather_city: String,
@@ -278,6 +281,7 @@ impl std::fmt::Debug for SettingsPatch {
             .field("accessory", &self.accessory)
             .field("bubble_skin", &self.bubble_skin)
             .field("moonlight_tint", &self.moonlight_tint)
+            .field("ui_theme", &self.ui_theme)
             .field("weather_mode", &self.weather_mode)
             .field("weather_manual", &self.weather_manual)
             .field("weather_city", &self.weather_city)
@@ -293,6 +297,83 @@ impl std::fmt::Debug for SettingsPatch {
             .field("start_new_instance", &self.start_new_instance)
             .field("stop_instance_ids", &self.stop_instance_ids)
             .finish()
+    }
+}
+
+impl Default for SettingsView {
+    fn default() -> Self {
+        Self {
+            llm_enabled: false,
+            llm_provider: "deepseek".to_string(),
+            llm_model: String::new(),
+            llm_base_url: String::new(),
+            llm_has_key: false,
+            volume: 80,
+            muted: false,
+            autostart: false,
+            wander: WanderFrequency::Rare,
+            do_not_disturb: false,
+            gaze_mode: GazeMode::Action,
+            shadow_style: ShadowStyleSetting::Dark,
+            pomodoro_focus_mins: 25,
+            pomodoro_break_mins: 5,
+            accessory: "none".to_string(),
+            bubble_skin: "default".to_string(),
+            moonlight_tint: false,
+            ui_theme: "system".to_string(),
+            weather_mode: WeatherModeSetting::Off,
+            weather_manual: WeatherKind::Clear,
+            weather_city: String::new(),
+            ambient_sound: "off".to_string(),
+            ambient_volume: 60,
+            ambient_follow_pomodoro: false,
+            show_debug_menu: false,
+            data_dir: String::new(),
+            data_dir_overridden: false,
+            data_dir_writable: false,
+            pending_data_dir: None,
+            reminders: Vec::new(),
+            instances: Vec::new(),
+        }
+    }
+}
+
+impl Default for SettingsPatch {
+    fn default() -> Self {
+        Self {
+            llm_enabled: false,
+            llm_provider: "deepseek".to_string(),
+            llm_model: String::new(),
+            llm_base_url: String::new(),
+            llm_api_key: None,
+            volume: 80,
+            muted: false,
+            autostart: false,
+            wander: WanderFrequency::Rare,
+            do_not_disturb: false,
+            gaze_mode: GazeMode::Action,
+            shadow_style: ShadowStyleSetting::Dark,
+            pomodoro_focus_mins: 25,
+            pomodoro_break_mins: 5,
+            accessory: "none".to_string(),
+            bubble_skin: "default".to_string(),
+            moonlight_tint: false,
+            ui_theme: "system".to_string(),
+            weather_mode: WeatherModeSetting::Off,
+            weather_manual: WeatherKind::Clear,
+            weather_city: String::new(),
+            ambient_sound: "off".to_string(),
+            ambient_volume: 60,
+            ambient_follow_pomodoro: false,
+            show_debug_menu: false,
+            data_dir: None,
+            add_reminders: Vec::new(),
+            remove_reminder_ids: Vec::new(),
+            set_reminder_enabled: Vec::new(),
+            prune_done_reminders: false,
+            start_new_instance: false,
+            stop_instance_ids: Vec::new(),
+        }
     }
 }
 
