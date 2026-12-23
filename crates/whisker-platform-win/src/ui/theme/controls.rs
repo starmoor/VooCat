@@ -33,17 +33,20 @@ const DARK_EXPLORER: PCWSTR = w!("DarkMode_Explorer");
 /// `DWMSBT_TRANSIENTWINDOW`（Win11 22H2+ 原生实时 Acrylic 亚克力磨砂，失焦自动切纯色）。
 const DWMSBT_ACRYLIC: DWM_SYSTEMBACKDROP_TYPE = DWM_SYSTEMBACKDROP_TYPE(3);
 
-/// 为顶层窗口应用 DWM 深浅沉浸标题栏、圆角与融合配色；不支持的属性静默忽略。
+/// 为顶层窗口应用 DWM 深浅沉浸标题栏、圆角与融合配色；按系统版本能力位门控，Win7 跳过无效调用。
 pub(crate) fn apply_window_chrome(hwnd: HWND) {
-    if hwnd.is_invalid() {
+    if hwnd.is_invalid() || !crate::compat::supports_dark_titlebar() {
         return;
     }
     let dark = is_dark();
-    let theme = Theme::sequoia(dark);
     let set = |attr, val: u32| unsafe {
         let _ = DwmSetWindowAttribute(hwnd, attr, (&val as *const u32).cast::<c_void>(), 4);
     };
     set(DWMWA_USE_IMMERSIVE_DARK_MODE, u32::from(dark));
+    if !crate::compat::supports_system_backdrop() {
+        return;
+    }
+    let theme = Theme::sequoia(dark);
     set(DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND.0 as u32);
     set(DWMWA_CAPTION_COLOR, colorref(theme.window_bg));
     set(DWMWA_TEXT_COLOR, colorref(theme.text_primary));
@@ -51,9 +54,13 @@ pub(crate) fn apply_window_chrome(hwnd: HWND) {
 }
 
 /// 为设置面板启用 Win11 原生实时 Acrylic 磨砂：顶部标题栏与左侧 `sidebar_px` 边栏共享连续实时毛玻璃，
-/// 失焦自动切纯色，右侧内容区保持纯白/纯黑不透明；Win10 或不支持的系统自动回退 `apply_window_chrome` 并返回 `false`。
+/// 失焦自动切纯色，右侧内容区保持纯白/纯黑不透明；Win7/Win10 或 DWM 关闭时自动回退 `apply_window_chrome` 并返回 `false`。
 pub(crate) fn apply_sidebar_acrylic(hwnd: HWND, sidebar_px: i32) -> bool {
     if hwnd.is_invalid() || sidebar_px <= 0 {
+        return false;
+    }
+    if !crate::compat::supports_system_backdrop() {
+        apply_window_chrome(hwnd);
         return false;
     }
     let dark = is_dark();
@@ -96,9 +103,13 @@ pub(crate) fn apply_sidebar_acrylic(hwnd: HWND, sidebar_px: i32) -> bool {
 }
 
 /// 为整窗启用 Win11 22H2+ 原生实时 Acrylic 亚克力磨砂（`DWMSBT_TRANSIENTWINDOW` + 整窗玻璃扩展）。
-/// Win10 或不支持的系统自动回退 `apply_window_chrome` 并返回 `false`。
+/// Win7/Win10 或 DWM 关闭时自动回退 `apply_window_chrome` 并返回 `false`，避免无 Aero 主题下发黑。
 pub(crate) fn apply_window_acrylic(hwnd: HWND) -> bool {
     if hwnd.is_invalid() {
+        return false;
+    }
+    if !crate::compat::supports_system_backdrop() {
+        apply_window_chrome(hwnd);
         return false;
     }
     let dark = is_dark();

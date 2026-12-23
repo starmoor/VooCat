@@ -6,18 +6,11 @@ use std::{
 };
 
 use whisker_platform::{info::SessionEvent, surface::UiEvent};
-use windows::Win32::Foundation::{
-    ERROR_ACCESS_DENIED, HWND, LPARAM, LRESULT, POINT, RECT, WIN32_ERROR, WPARAM,
-};
+use windows::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::ScreenToClient;
 use windows::Win32::System::SystemInformation::GetTickCount64;
-use windows::Win32::UI::HiDpi::{
-    DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
-};
 use windows::Win32::UI::Input::KeyboardAndMouse::{GetCapture, ReleaseCapture, SetCapture};
 use windows::Win32::UI::WindowsAndMessaging::*;
-
-use crate::to_io;
 
 mod timer;
 use timer::wait_high_res;
@@ -172,13 +165,10 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
     LRESULT(0)
 }
 
-/// 进程级 DPI 感知。必须在建任何窗口之前调一次；已经设过时会被拒，那不算错，沿用现值。
+/// 进程级 DPI 感知。必须在建任何窗口之前调一次，按 PMv2 -> PMv1 -> SystemAware 自动降级。
 pub fn init_dpi() -> io::Result<()> {
-    match unsafe { SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) } {
-        Ok(()) => Ok(()),
-        Err(e) if WIN32_ERROR::from_error(&e) == Some(ERROR_ACCESS_DENIED) => Ok(()),
-        Err(e) => Err(to_io(e)),
-    }
+    let _ = crate::compat::enable_dpi_awareness();
+    Ok(())
 }
 
 /// 等消息或超时，把积压的消息全部派发掉。返回 false 表示窗口已销毁，主循环该退出。
