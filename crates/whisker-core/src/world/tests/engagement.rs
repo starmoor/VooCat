@@ -63,6 +63,7 @@ fn engagement_snapshot_reflects_mood_and_personality_and_stays_clamped() {
         temperament: 85.0,
         affectionate: 85.0,
         curious: 92.0,
+        ..Personality::default()
     };
     happy_curious.age_months = 8.0;
     happy_curious.affect.apply_impulse(AffectChannel::Joy, 0.9);
@@ -73,6 +74,7 @@ fn engagement_snapshot_reflects_mood_and_personality_and_stays_clamped() {
         temperament: 15.0,
         affectionate: 15.0,
         curious: 12.0,
+        ..Personality::default()
     };
     tired_aloof.age_months = 180.0;
     tired_aloof.stats.restore_needs(crate::stats::Needs {
@@ -124,6 +126,7 @@ fn hand_play_probabilistic_response_varies_by_mood_and_personality_and_falls_bac
             temperament: 90.0,
             affectionate: 80.0,
             curious: 95.0,
+            ..Personality::default()
         };
         w_hi.age_months = 6.0;
         w_hi.affect.apply_impulse(AffectChannel::Joy, 0.95);
@@ -141,6 +144,7 @@ fn hand_play_probabilistic_response_varies_by_mood_and_personality_and_falls_bac
             temperament: 10.0,
             affectionate: 10.0,
             curious: 8.0,
+            ..Personality::default()
         };
         w_lo.age_months = 180.0;
         w_lo.stats.restore_needs(crate::stats::Needs {
@@ -180,6 +184,7 @@ fn hand_play_probabilistic_response_varies_by_mood_and_personality_and_falls_bac
         temperament: 92.0,
         affectionate: 85.0,
         curious: 96.0,
+        ..Personality::default()
     };
     w.age_months = 6.0;
     w.affect.apply_impulse(AffectChannel::Joy, 0.95);
@@ -251,6 +256,7 @@ fn hand_play_respects_all_privacy_dnd_quiet_and_sleep_gates() {
             temperament: 95.0,
             affectionate: 90.0,
             curious: 98.0,
+            ..Personality::default()
         };
         w.affect.apply_impulse(AffectChannel::Joy, 0.95);
         apply_gate(&mut w);

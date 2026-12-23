@@ -34,6 +34,7 @@ fn scruff_struggle_sets_held_struggled_and_dream_kick_never_wakes_sleep() {
             temperament: 95.0,
             affectionate: 10.0,
             curious: 50.0,
+            ..Personality::default()
         },
         age_months: 12.0,
         window: Rect::new(400, 300, 192, 288),
@@ -95,11 +96,13 @@ fn inv_a8_modulation_bounds_and_held_monotonicity() {
         temperament: 95.0,
         affectionate: 15.0,
         curious: 60.0,
+        ..Personality::default()
     };
     let docile = Personality {
         temperament: 15.0,
         affectionate: 95.0,
         curious: 40.0,
+        ..Personality::default()
     };
     let grumpy = Needs {
         happiness: 20.0,

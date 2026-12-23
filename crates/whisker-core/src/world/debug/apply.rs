@@ -111,6 +111,7 @@ impl World {
                 100.0,
             ),
             curious: keep_finite(patch.personality.curious, cur_p.curious, 0.0, 100.0),
+            boldness: keep_finite(patch.personality.boldness, cur_p.boldness, 0.0, 100.0),
         }
         .sanitized();
         self.age_months = keep_finite(

@@ -14,6 +14,7 @@ fn ambient_weights_toggle_gates_and_zero_fallback() {
         temperament: 95.0,
         affectionate: 10.0,
         curious: 80.0,
+        ..Personality::default()
     };
     let mut ov = DebugOverrides {
         use_fixed_action_weights: false,

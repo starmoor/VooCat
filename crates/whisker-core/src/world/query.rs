@@ -114,6 +114,9 @@ impl World {
             personality: self.personality,
             age_months: self.age_months,
             breed: self.breed,
+            sex: self.sex,
+            metabolic_state: self.metabolic_state,
+            taste_profile: self.taste_profile.clone(),
             marks: self.mind.marks(),
         }
     }
@@ -124,6 +127,11 @@ impl World {
         self.personality = snapshot.personality.sanitized();
         self.age_months = crate::stats::sanitize_age(snapshot.age_months);
         self.breed = snapshot.breed;
+        self.sex = snapshot.sex;
+        self.metabolic_state = snapshot.metabolic_state;
+        let mut taste = snapshot.taste_profile;
+        taste.sanitize();
+        self.taste_profile = taste;
         // 窝也要留在活动范围里，并对齐所在屏的地面线（兼容旧版 R9b 窝底留白 24px 存档）。
         let mut nest = self.clamped(snapshot.nest);
         let nest_idx = pick_area_idx(
@@ -164,6 +172,21 @@ impl World {
         self.breed
     }
 
+    /// 猫咪性别。
+    pub fn sex(&self) -> crate::stats::Sex {
+        self.sex
+    }
+
+    /// 猫咪代谢稳态。
+    pub fn metabolic_state(&self) -> crate::stats::MetabolicState {
+        self.metabolic_state
+    }
+
+    /// 先天口味偏置映射。
+    pub fn taste_profile(&self) -> &crate::stats::TasteProfile {
+        &self.taste_profile
+    }
+
     /// 当前三元非对称瞬时情绪。
     pub fn affect(&self) -> crate::affect::Affect {
         self.affect
@@ -194,6 +217,7 @@ impl World {
             temperament: p.temperament,
             affectionate: (p.affectionate + da).clamp(5.0, 98.0),
             curious: (p.curious + dc).clamp(5.0, 98.0),
+            boldness: p.boldness,
         };
     }
 

@@ -89,7 +89,7 @@ fn asleep() -> (World, u64) {
     let _ = w.handle(Event::Action(crate::stats::Action::Eat));
     let _ = w.handle(Event::Action(crate::stats::Action::Drink));
     let mut mono = 200;
-    for _ in 0..30 {
+    for _ in 0..100 {
         observe(&mut w, NOON + mono, mono, 0);
         if w.behavior() == Behavior::Sleep {
             break;
