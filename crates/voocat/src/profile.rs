@@ -6,7 +6,13 @@ use std::{collections::BTreeMap, io, path::Path};
 use serde::{Deserialize, Serialize};
 use whisker_core::{
     geom::Point,
-    stats::{Breed, MetabolicState, Needs, Personality, Sex, TasteProfile, sanitize_age},
+    stats::{
+        Breed, MetabolicState, Needs, Personality, Sex, TasteProfile,
+        bonding::{TRUST_INITIAL, TRUST_MAX, TRUST_MIN, TrustState},
+        circadian::{OWNER_PEAK_OFFSET_MAX_HOURS, OWNER_PEAK_OFFSET_MIN_HOURS},
+        habits::PlayHabits,
+        sanitize_age,
+    },
     time::{LocalDay, UnixMs},
     world::Snapshot,
 };
@@ -118,6 +124,18 @@ pub struct Profile {
     /// 先天口味偏置映射（`FoodId -> [0.85, 1.15]`）。
     #[serde(default)]
     pub taste_profile: Option<BTreeMap<String, f32>>,
+    /// 长期信任值（`0.0..=100.0`，旧档案缺失时无损回落默认 `35.0`）。
+    #[serde(default)]
+    pub trust: Option<f32>,
+    /// 历史最高信任峰值（旧档案缺失时回落 `trust`）。
+    #[serde(default)]
+    pub peak_trust: Option<f32>,
+    /// 5 类习得玩耍偏好倍率 `[yarn_ball, peek_box, sunbath, cozy_nest, scratch_break]`。
+    #[serde(default)]
+    pub play_habits: Option<[f32; 5]>,
+    /// 主人作息昼夜偏移小时（`[-2.5, +2.5]`）。
+    #[serde(default)]
+    pub owner_peak_hour_offset: Option<f32>,
     /// 上次说喝水提醒的墙钟毫秒。
     pub water_mark: Option<u64>,
     /// 说过早上好的那一天。
@@ -146,6 +164,10 @@ impl Profile {
             sex: Some(snapshot.sex.as_str().to_string()),
             metabolic_state: Some(snapshot.metabolic_state.as_str().to_string()),
             taste_profile: Some(snapshot.taste_profile.0.clone()),
+            trust: Some(snapshot.trust),
+            peak_trust: Some(snapshot.peak_trust),
+            play_habits: Some(snapshot.play_habits.weights()),
+            owner_peak_hour_offset: Some(snapshot.owner_peak_hour_offset),
             water_mark: snapshot.marks.0.map(|t| t.0),
             morning_done: snapshot.marks.1.map(|d| d.0),
             memory: Vec::new(),
@@ -176,6 +198,28 @@ impl Profile {
             taste.sanitize();
             taste.0
         });
+        self.trust = self
+            .trust
+            .filter(|v| v.is_finite())
+            .map(|v| v.clamp(TRUST_MIN, TRUST_MAX));
+        self.peak_trust = self
+            .peak_trust
+            .filter(|v| v.is_finite())
+            .map(|v| v.clamp(self.trust.unwrap_or(TRUST_INITIAL), TRUST_MAX));
+        self.play_habits = self.play_habits.map(|arr| {
+            PlayHabits {
+                yarn_ball: arr[0],
+                peek_box: arr[1],
+                sunbath: arr[2],
+                cozy_nest: arr[3],
+                scratch_break: arr[4],
+            }
+            .weights()
+        });
+        self.owner_peak_hour_offset = self
+            .owner_peak_hour_offset
+            .filter(|v| v.is_finite())
+            .map(|v| v.clamp(OWNER_PEAK_OFFSET_MIN_HOURS, OWNER_PEAK_OFFSET_MAX_HOURS));
         self.memory = sanitize_memory(std::mem::take(&mut self.memory));
     }
 
@@ -245,6 +289,29 @@ impl Profile {
             None => fallback_taste_profile.clone(),
         };
         taste_profile.fill_missing_from(fallback_taste_profile);
+        let trust_state = TrustState::from_persisted(
+            self.trust.unwrap_or(TRUST_INITIAL),
+            self.peak_trust
+                .unwrap_or(self.trust.unwrap_or(TRUST_INITIAL)),
+        );
+        let play_habits = self
+            .play_habits
+            .map(|arr| {
+                PlayHabits {
+                    yarn_ball: arr[0],
+                    peek_box: arr[1],
+                    sunbath: arr[2],
+                    cozy_nest: arr[3],
+                    scratch_break: arr[4],
+                }
+                .sanitized()
+            })
+            .unwrap_or_default();
+        let owner_peak_hour_offset = self
+            .owner_peak_hour_offset
+            .filter(|v| v.is_finite())
+            .map(|v| v.clamp(OWNER_PEAK_OFFSET_MIN_HOURS, OWNER_PEAK_OFFSET_MAX_HOURS))
+            .unwrap_or(0.0);
         Snapshot {
             pos: Point::new(self.pos.0, self.pos.1),
             nest: Point::new(self.nest.0, self.nest.1),
@@ -263,6 +330,10 @@ impl Profile {
             sex,
             metabolic_state,
             taste_profile,
+            trust: trust_state.value(),
+            peak_trust: trust_state.peak(),
+            play_habits,
+            owner_peak_hour_offset,
             marks: (self.water_mark.map(UnixMs), self.morning_done.map(LocalDay)),
         }
     }

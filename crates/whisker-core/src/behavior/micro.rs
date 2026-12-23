@@ -9,7 +9,7 @@ pub use types::{
 };
 pub(super) use types::{MicroContext, MicroTick};
 
-use crate::pose::Pose;
+use crate::{pose::Pose, stats::bonding::HeldWeightMod};
 
 use super::{
     Behavior,
@@ -34,6 +34,7 @@ pub struct MicroRunner {
     pub detail_slot: Option<ActiveMicro>,
     pub expressive_slot: Option<ActiveMicro>,
     drag_shake: f32,
+    held_weight_mod: HeldWeightMod,
     rng: u64,
 }
 
@@ -44,8 +45,28 @@ impl MicroRunner {
             detail_slot: None,
             expressive_slot: None,
             drag_shake: 0.0,
+            held_weight_mod: HeldWeightMod {
+                curl_mult: 1.0,
+                struggle_mult: 1.0,
+            },
             rng: (seed ^ MICRO_RNG_SALT) | 1,
         }
+    }
+
+    /// 同步长期信任对被拎起微动作（`HeldCurl` / `ScruffStruggle`）的权重倍率。
+    pub(super) fn set_held_weight_mod(&mut self, weight_mod: HeldWeightMod) {
+        self.held_weight_mod = HeldWeightMod {
+            curl_mult: if weight_mod.curl_mult.is_finite() {
+                weight_mod.curl_mult.clamp(0.1, 4.0)
+            } else {
+                1.0
+            },
+            struggle_mult: if weight_mod.struggle_mult.is_finite() {
+                weight_mod.struggle_mult.clamp(0.1, 4.0)
+            } else {
+                1.0
+            },
+        };
     }
 
     /// 同步拖拽剧烈甩动强度（`0.0..=1.0`），用于提高 `Held` 下挣扎微动作权重。

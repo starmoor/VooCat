@@ -443,6 +443,11 @@ impl World {
                 self.yarn.bounce_squash = self.yarn.bounce_squash.max(0.32);
                 self.yarn.idle_ms = 0;
                 self.yarn.cursor_flick_cooldown_ms = YARN_CURSOR_FLICK_COOLDOWN_MS;
+                effects.extend(self.record_play_trust_and_habit(
+                    Some(crate::stats::bonding::PlayTrustKind::YarnBall),
+                    Some(crate::stats::habits::PlayHabitKind::YarnBall),
+                    now,
+                ));
             }
         }
 

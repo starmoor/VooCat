@@ -200,12 +200,28 @@ impl World {
             0.0
         };
 
+        use crate::stats::habits::PlayHabitKind;
         [
-            (EmergenceKind::YarnBall, yarn_w),
-            (EmergenceKind::PeekBox, peek_w),
-            (EmergenceKind::Sunbath, sunbath_w),
-            (EmergenceKind::CozyNest, nest_w),
-            (EmergenceKind::ScratchBreak, scratch_w),
+            (
+                EmergenceKind::YarnBall,
+                yarn_w * self.play_habits.weight(PlayHabitKind::YarnBall),
+            ),
+            (
+                EmergenceKind::PeekBox,
+                peek_w * self.play_habits.weight(PlayHabitKind::PeekBox),
+            ),
+            (
+                EmergenceKind::Sunbath,
+                sunbath_w * self.play_habits.weight(PlayHabitKind::Sunbath),
+            ),
+            (
+                EmergenceKind::CozyNest,
+                nest_w * self.play_habits.weight(PlayHabitKind::CozyNest),
+            ),
+            (
+                EmergenceKind::ScratchBreak,
+                scratch_w * self.play_habits.weight(PlayHabitKind::ScratchBreak),
+            ),
         ]
     }
 

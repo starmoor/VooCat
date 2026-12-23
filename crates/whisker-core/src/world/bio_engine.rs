@@ -7,13 +7,12 @@ use crate::{
         ActivityLevel, BioTuning, CapabilityView, CatProfile, Delta, FeedOutcome, FeedResult,
         FoodKind, GrowthPace, MetabolicActivityInput, MetabolicTracker, SocialBattery,
         SocialTransition, Stat, StomachState,
+        bonding::{PlayTrustKind, TRUST_FEED_HUNGRY_MIN_HUNGER, TrustEvent},
     },
 };
 
 use super::*;
 
-/// Phase 1 长期信任默认基线（待 Slice 4B 接入 `BondingState` 动态替换）。
-const PHASE1_BASELINE_TRUST: f32 = 35.0;
 /// 单次 `Action::Play` 产生的活跃运动耗能（kcal），用于计入赤字与增肌分流门槛。
 const PLAY_ACTIVE_KCAL: f32 = 25.0;
 /// 单次 `Action::Stretch` 产生的轻量活动耗能（kcal）。
@@ -58,7 +57,7 @@ impl World {
             self.affect,
             self.social_battery,
             self.weather.kind(),
-            PHASE1_BASELINE_TRUST,
+            self.trust.value(),
         )
     }
 
@@ -289,15 +288,32 @@ impl World {
         (res, effects)
     }
 
-    /// 统一处理 `Action` 的生理与社交电量结算，返回 `(是否被接受, bio 审计日志列表)`。
+    /// 统一处理 `Action` 的生理、社交电量与长期信任结算，返回 `(是否被接受, bio 审计日志列表)`。
     pub(super) fn apply_bio_action(&mut self, action: Action, now: MonoMs) -> (bool, Vec<Effect>) {
+        self.apply_bio_action_with_play_kind(action, PlayTrustKind::HandPlay, now)
+    }
+
+    /// 统一处理 `Action` 的生理、社交电量与长期信任结算，支持指定陪玩信任通道（如激光红点）。
+    pub(super) fn apply_bio_action_with_play_kind(
+        &mut self,
+        action: Action,
+        play_kind: PlayTrustKind,
+        now: MonoMs,
+    ) -> (bool, Vec<Effect>) {
         match action {
             Action::Eat => {
-                let (res, fx) = self.apply_bio_feed(FoodKind::Meal, 6.0, 0.15);
+                let hunger_before = self.stats.get(Stat::Hunger);
+                let (res, mut fx) = self.apply_bio_feed(FoodKind::Meal, 6.0, 0.15);
+                if res.outcome.is_accepted() && hunger_before >= TRUST_FEED_HUNGRY_MIN_HUNGER {
+                    fx.extend(self.apply_trust_event(TrustEvent::FeedHungry, now));
+                }
                 (res.outcome.is_accepted(), fx)
             }
             Action::Drink => {
-                let (res, fx) = self.apply_bio_feed(FoodKind::Water, 2.0, 0.08);
+                let (res, mut fx) = self.apply_bio_feed(FoodKind::Water, 2.0, 0.08);
+                if res.outcome.is_accepted() {
+                    fx.extend(self.apply_trust_event(TrustEvent::DrinkTogether, now));
+                }
                 (res.outcome.is_accepted(), fx)
             }
             Action::Snack => {
@@ -336,7 +352,8 @@ impl World {
                 self.metabolic
                     .add_energy_kcal(-PLAY_ACTIVE_KCAL, &self.bio_tuning);
                 self.apply_modulated_affect(AffectChannel::Joy, 0.30);
-                let (_, fx) = self.drain_social_play(now);
+                let (_, mut fx) = self.drain_social_play(now);
+                fx.extend(self.apply_trust_event(TrustEvent::PlayInteract(play_kind), now));
                 (true, fx)
             }
             Action::Stretch => {
@@ -380,7 +397,14 @@ impl World {
                     ]);
                     self.apply_modulated_affect(AffectChannel::Joy, 0.18);
                 }
-                let (_, fx) = self.drain_social_petting(DISCRETE_PET_EQUIV_MS, now);
+                let (_, mut fx) = self.drain_social_petting(DISCRETE_PET_EQUIV_MS, now);
+                if was_over {
+                    self.bio_phase2.on_force_pet();
+                    fx.extend(self.apply_trust_event(TrustEvent::OverstimulatedForcePet, now));
+                } else if !self.social_battery.overstimulated {
+                    fx.extend(self.apply_trust_event(TrustEvent::ComfortPurr, now));
+                    self.trust.end_pet_session();
+                }
                 (!was_over, fx)
             }
         }
@@ -396,7 +420,7 @@ impl World {
         let trans = self.social_battery.drain_petting(
             dt_ms,
             softness,
-            PHASE1_BASELINE_TRUST,
+            self.trust.value(),
             &self.bio_tuning,
         );
         self.handle_social_transition(trans, now)
@@ -441,6 +465,7 @@ impl World {
         let mut effects = Vec::new();
         if trans == SocialTransition::EnteredFatigue {
             self.social_fatigue_count = self.social_fatigue_count.saturating_add(1);
+            self.bio_phase2.on_overstimulated_entered(now);
             self.on_social_overstimulated(now);
             effects.push(Effect::Log {
                 level: LogLevel::Info,

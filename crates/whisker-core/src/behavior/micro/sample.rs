@@ -33,8 +33,13 @@ impl MicroRunner {
                 continue;
             }
             let mut factor = modulated_factor(id, ctx);
-            if id == MicroId::ScruffStruggle && self.drag_shake > 0.0 {
-                factor = (factor * (1.0 + 1.8 * self.drag_shake)).min(3.0);
+            if id == MicroId::HeldCurl {
+                factor *= self.held_weight_mod.curl_mult;
+            } else if id == MicroId::ScruffStruggle {
+                factor *= self.held_weight_mod.struggle_mult;
+                if self.drag_shake > 0.0 {
+                    factor = (factor * (1.0 + 1.8 * self.drag_shake)).min(3.0);
+                }
             }
             let rate = spec.base_rate_per_sec * factor;
             if rate.is_finite() && rate > 0.0 {

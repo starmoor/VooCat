@@ -233,7 +233,11 @@ impl World {
         self.milestones.note_peek_box_swat();
         self.peek_box.swat_cooldown_ms = PEEK_BOX_SWAT_COOLDOWN_MS;
         self.rig_blender.apply_impulse(0.0, -55.0, 6.0);
-        let mut effects = Vec::new();
+        let mut effects = self.record_play_trust_and_habit(
+            Some(crate::stats::bonding::PlayTrustKind::PeekBox),
+            Some(crate::stats::habits::PlayHabitKind::PeekBox),
+            now,
+        );
         if let Some(snd) = self.try_emit_sound(SoundCue::Chirp, 0.70, now) {
             effects.push(snd);
         }
@@ -264,7 +268,11 @@ impl World {
         self.stats.apply(Action::Play);
         self.affect.apply_impulse(AffectChannel::Joy, 0.26);
         self.rig_blender.apply_impulse(0.0, -140.0, 10.0);
-        let mut effects = Vec::new();
+        let mut effects = self.record_play_trust_and_habit(
+            Some(crate::stats::bonding::PlayTrustKind::PeekBox),
+            Some(crate::stats::habits::PlayHabitKind::PeekBox),
+            now,
+        );
         if let Some(snd) = self.try_emit_sound(SoundCue::BoxRustle, 0.75, now) {
             effects.push(snd);
         }

@@ -251,7 +251,11 @@ impl World {
         self.milestones.note_drink_checkin();
         self.stats.apply(Action::Drink);
         self.affect.apply_impulse(AffectChannel::Joy, 0.14);
-        vec![Effect::Present]
+        let mut effects =
+            self.apply_trust_event(crate::stats::bonding::TrustEvent::DrinkTogether, now);
+        effects.extend(self.sample_circadian_on_interaction());
+        effects.push(Effect::Present);
+        effects
     }
 
     /// 每拍推进小水碗状态机与水波纹相位，在舔水转夸赞时输出轻快补水鼓励。

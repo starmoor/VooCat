@@ -54,6 +54,7 @@ impl World {
         if !self.behavior.is_held() {
             return vec![];
         }
+        self.trust.end_hold_session();
         // 不同步穿透：此刻手里的光标信息可能是拖动途中的旧值，
         // 下一次轮询带着新位置来时会重新同步，最多晚一个轮询间隔。
         self.sync_terrain_only(false, self.last_mono.unwrap_or_default());

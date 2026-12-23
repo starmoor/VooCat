@@ -64,6 +64,7 @@ impl World {
             allow_pass_without_exit,
             affect: self.affect,
         };
+        self.behavior.set_held_weight_mod(self.held_weight_mod());
         f(&mut self.behavior, &ctx)
     }
 

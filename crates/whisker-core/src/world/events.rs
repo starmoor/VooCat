@@ -66,7 +66,7 @@ impl World {
                 offset_secs,
             } => self.handle_observe(now, mono, idle_ms, offset_secs),
             Event::LocalHour { hour } => {
-                self.behavior.set_local_hour(hour);
+                self.apply_local_hour_with_circadian(hour);
                 vec![]
             }
             Event::Lifecycle { what, now } => {
@@ -134,6 +134,7 @@ impl World {
                     let pre_affect = self.affect;
                     let (accepted, bio_fx) = self.apply_bio_action(action, owner_now);
                     effects.extend(bio_fx);
+                    effects.extend(self.sample_circadian_on_interaction());
                     if accepted {
                         if self.stats.needs().fatigue < 75.0 {
                             let post_affect = self.affect;
@@ -280,35 +281,99 @@ impl World {
             }
             Event::Pomodoro(cmd) => self.handle_pomodoro_command(cmd),
             Event::LaserMode(enabled) => {
+                let now = self.last_mono.unwrap_or(self.last_tick);
                 if enabled {
-                    let now = self.last_mono.unwrap_or(self.last_tick);
                     self.note_owner_interaction(now, false);
                 }
-                self.set_laser_mode(enabled)
+                let mut fx = self.set_laser_mode(enabled);
+                if enabled && self.laser_active() {
+                    fx.extend(self.record_play_trust_and_habit(
+                        Some(crate::stats::bonding::PlayTrustKind::Laser),
+                        None,
+                        now,
+                    ));
+                }
+                fx
             }
             Event::PeekBox(cmd) => {
                 let now = self.last_mono.unwrap_or(self.last_tick);
                 self.note_owner_interaction(now, false);
-                self.handle_peek_box_command(cmd)
+                let is_start = matches!(cmd, crate::event::PeekBoxCommand::Start);
+                let mut fx = self.handle_peek_box_command(cmd);
+                if is_start && self.peek_box_active() {
+                    fx.extend(self.record_play_trust_and_habit(
+                        Some(crate::stats::bonding::PlayTrustKind::PeekBox),
+                        Some(crate::stats::habits::PlayHabitKind::PeekBox),
+                        now,
+                    ));
+                }
+                fx
             }
             Event::FeedTreat(kind) => {
                 let now = self.last_mono.unwrap_or(self.last_tick);
                 self.note_owner_interaction(now, true);
-                self.handle_feed_treat(kind)
+                let mut fx = self.handle_feed_treat(kind);
+                fx.extend(self.sample_circadian_on_interaction());
+                fx
             }
             Event::YarnBall(cmd) => {
                 let now = self.last_mono.unwrap_or(self.last_tick);
                 self.note_owner_interaction(now, false);
-                self.handle_yarn_command(cmd)
+                let engaged = matches!(
+                    cmd,
+                    crate::event::YarnCommand::Spawn | crate::event::YarnCommand::Flick { .. }
+                );
+                let mut fx = self.handle_yarn_command(cmd);
+                if engaged && self.yarn_active() {
+                    fx.extend(self.record_play_trust_and_habit(
+                        Some(crate::stats::bonding::PlayTrustKind::YarnBall),
+                        Some(crate::stats::habits::PlayHabitKind::YarnBall),
+                        now,
+                    ));
+                }
+                fx
             }
             Event::Weather(kind) => self.handle_weather_command(kind),
-            Event::Sunbath => self.handle_sunbath_start(),
-            Event::ScratchBreak => self.handle_scratch_break_start(),
+            Event::Sunbath => {
+                let now = self.last_mono.unwrap_or(self.last_tick);
+                let mut fx = self.handle_sunbath_start();
+                if self.sunbath_active() {
+                    fx.extend(self.record_play_trust_and_habit(
+                        None,
+                        Some(crate::stats::habits::PlayHabitKind::Sunbath),
+                        now,
+                    ));
+                }
+                fx
+            }
+            Event::ScratchBreak => {
+                let now = self.last_mono.unwrap_or(self.last_tick);
+                let mut fx = self.handle_scratch_break_start();
+                if self.scratch_break_active() {
+                    fx.extend(self.record_play_trust_and_habit(
+                        None,
+                        Some(crate::stats::habits::PlayHabitKind::ScratchBreak),
+                        now,
+                    ));
+                }
+                fx
+            }
             Event::StopEnvAct => self.handle_env_act_stop(),
             Event::Pawprints => self.handle_pawprints_trigger(),
             Event::PlaceNest(x) => self.handle_place_nest(x),
             Event::RemoveNest => self.handle_remove_nest(),
-            Event::NapInNest => self.handle_nap_in_nest(),
+            Event::NapInNest => {
+                let now = self.last_mono.unwrap_or(self.last_tick);
+                let mut fx = self.handle_nap_in_nest();
+                if !fx.is_empty() {
+                    fx.extend(self.record_play_trust_and_habit(
+                        None,
+                        Some(crate::stats::habits::PlayHabitKind::CozyNest),
+                        now,
+                    ));
+                }
+                fx
+            }
             Event::PeerSkit(kind) => self.handle_peer_skit(kind),
             Event::StartQuickTimer { minutes, label } => {
                 self.handle_start_quick_timer(minutes, label)
