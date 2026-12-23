@@ -8,14 +8,14 @@
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
 | `voocat` | `crates/voocat/src/` | 307 | 57879 | `lib.rs` / `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 359 | 71659 | `lib.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 360 | 71844 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 21 | 3083 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 63 | 10344 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 26 | 5866 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 146 | 27941 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 128 | 26606 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 22 | 3731 | `main.rs` |
-| **合计** | - | **1072** | **207109** | - |
+| **合计** | - | **1073** | **207294** | - |
 
 ## 源码索引
 
@@ -333,7 +333,7 @@
 | `usage_summary/weekly.rs` | 陪伴周报 / 猫咪小日记脱敏汇总（ID-60）：基于近 7 天类目专注记录与真实互动里程碑生成温暖猫味周报，绝不输出任何原始窗口标题、应用名或路径。 | 437 |
 | `weather_sync.rs` | `ID-84` 实时天气同步：WMO 天气码到 `WeatherKind` 纯映射、Open-Meteo JSON 轻量解析与 30 分钟冷却静默后台拉取器。 | 503 |
 
-### whisker-core（359 个文件，71659 行）
+### whisker-core（360 个文件，71844 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -599,7 +599,7 @@
 | `world/plant.rs` | 「桌面小花盆 / 每日浇水小绿芽」纯内核微养成状态机（ID-79）：五档成长阶梯、浇水欢快脉动、随风微摇相位、静默门控与道具锚点安全复位。 | 294 |
 | `world/pomodoro.rs` | 番茄钟陪伴模式在 `World` 中的接入：状态查询、命令分发、阶段切换反馈与休息伸懒腰气泡。 | 108 |
 | `world/pose.rs` | `World` 的帧率节拍调度与原始目标姿态计算。 | 176 |
-| `world/pose/accessors.rs` | `World` 的骨骼输出、遮挡查询、微动作触发与只读状态访问器。 | 158 |
+| `world/pose/accessors.rs` | `World` 的骨骼输出、遮挡查询、微动作触发与只读状态访问器。 | 195 |
 | `world/query.rs` | `World` 的公开只读查询、存档快照与恢复以及数值情绪访问接口（发言与提醒见 `speech`）。 | 262 |
 | `world/query/speech.rs` | `World` 的气泡发言、提醒确认/延后同步与活跃气泡只读查询接口。 | 92 |
 | `world/quick_timer.rs` | 「快捷小闹钟 / 喝水歇眼」纯内核极简倒计时状态机（ID-65）：支持 1..=180 分钟快捷定时、文案裁剪与默认兜底、到期温和提醒及 5 类静默门控。 | 150 |
@@ -611,7 +611,7 @@
 | `world/support/loss_and_sway.rs` | `World` 的随窗平移稳身惯性、失撑宽限状态机与恢复后支撑校准。 | 175 |
 | `world/terrain.rs` | `World` 的窗口地形开关、跳跃/行走命令、慢通道重建与布局复位。 | 261 |
 | `world/terrain/sync.rs` | `World` 的慢通道地形重建、跨屏同步、布局复位与落地收敛辅助。 | 117 |
-| `world/tests.rs` | World：内核状态机的单元测试入口。 | 109 |
+| `world/tests.rs` | World：内核状态机的单元测试入口。 | 111 |
 | `world/tests/action.rs` | World 层动作系统不变量测试（单一步进、单调时钟与拖拽隐私）。 | 235 |
 | `world/tests/action/lifecycle_and_privacy.rs` | World 层动作系统不变量测试（拖拽、开箱、节拍保真、隐私捂眼与退出拦截）。 | 257 |
 | `world/tests/action_flavor.rs` | World 层动作风味台词（`Flavor`）门控、冷却与同拍仲裁测试。 | 179 |
@@ -630,6 +630,7 @@
 | `world/tests/batch87_morning_cue.rs` | Batch 87 晨间问候微光信号内核单测：验证 `MorningCueState` 独立触发、淡入/稳态/淡出包络、极端 `dt` 有限性、防重复覆盖及全门控无残留回收。 | 177 |
 | `world/tests/batch88_eight_cues.rs` | Batch 88 八路陪伴信号全量联合回归：覆盖 `wind_down`、`wind_down_visual`、`idle_theater`、`ritual_cue`、`celebration_cue`、`mood_spark_cue`、`rest_cue` 与 `morning_cue` 并行激活、按序收尾、全门控清扫与极端节拍稳定性。 | 369 |
 | `world/tests/batch90_attributes_and_physique.rs` | Batch 90 联合回归：验证 `World::physique`、`World::cat_attributes_snapshot` 与双层心情及 `affect_weights` 行为权重的协同一致性。 | 243 |
+| `world/tests/batch91_rig_physique_and_affect.rs` | Batch 91 联合回归：验证 `World::rig_pose` 实机接通肌肉量外形 `Physique` 与三元情绪 `Affect` 实时耳眼/瞳孔/炸毛调制及平静态零偏移。 | 146 |
 | `world/tests/breathing.rs` | 「桌面专注呼吸引导」4-4-4-4 方块呼吸状态机、姿态微动联动、6 类静默门控与玩耍模式互斥单元测试（ID-76）。 | 358 |
 | `world/tests/circadian.rs` | ID-03 昼夜节律与作息偏好回归测试。 | 250 |
 | `world/tests/circadian/adenosine.rs` | 腺苷睡眠压力累积、离线追赶切片、哈欠/预算调制与退出主题选择的回归测试。 | 230 |
