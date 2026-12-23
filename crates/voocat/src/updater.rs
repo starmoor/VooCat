@@ -34,9 +34,21 @@ const DEFAULT_GITHUB_OWNER: &str = "starmoor";
 const DEFAULT_GITHUB_REPO: &str = "VooCat";
 
 const CHECK_TIMEOUT: Duration = Duration::from_secs(15);
+const MAX_JSON_BYTES: usize = 2 * 1024 * 1024;
 const USER_AGENT: &str = concat!("VooCat/", env!("CARGO_PKG_VERSION"));
 const GITHUB_HOST: &str = "github.com";
 const GITHUB_API_HOST: &str = "api.github.com";
+
+/// 校验远端链接仅允许 `https://` / `http://`，且不含空白或控制字符。
+pub(crate) fn is_valid_http_url(raw: &str) -> bool {
+    let trimmed = raw.trim();
+    let Some((scheme, rest)) = trimmed.split_once("://") else {
+        return false;
+    };
+    matches!(scheme, "https" | "http")
+        && !rest.is_empty()
+        && !rest.chars().any(|c| c.is_whitespace() || c.is_control())
+}
 
 /// 返回默认更新源地址：优先使用编译期 `VOOCAT_UPDATE_URL`，否则回退 `starmoor/VooCat` 的 GitHub Releases。
 pub(crate) fn default_update_url() -> String {
@@ -76,12 +88,12 @@ pub(crate) fn normalize_update_url(raw: &str) -> Result<String, String> {
     } else {
         trimmed
     };
-    let Some((scheme, rest)) = effective.split_once("://") else {
+    if !is_valid_http_url(effective) {
+        return Err("更新链接必须以 https:// 或 http:// 开头且不能含空白字符".to_string());
+    }
+    let Some((_, rest)) = effective.split_once("://") else {
         return Err("更新链接必须以 https:// 或 http:// 开头".to_string());
     };
-    if !matches!(scheme, "https" | "http") || rest.trim().is_empty() {
-        return Err("更新链接必须以 https:// 或 http:// 开头".to_string());
-    }
     let host_and_path = rest.split(['?', '#']).next().unwrap_or("");
     if let Some((host, path)) = host_and_path.split_once('/')
         && host.eq_ignore_ascii_case(GITHUB_HOST)
@@ -107,7 +119,7 @@ pub(crate) fn normalize_version(raw: &str) -> String {
     raw.trim().trim_start_matches(['v', 'V']).trim().to_string()
 }
 
-/// 判断 `latest` 是否严格新于 `current`（支持 `MAJOR.MINOR.PATCH[-prerelease]`）。
+/// 判断 `latest` 是否严格新于 `current`（按 SemVer 2.0.0 规则比较 `MAJOR.MINOR.PATCH[-prerelease]`）。
 pub(crate) fn is_newer_version(current: &str, latest: &str) -> bool {
     let Some(cur) = parse_semver(current) else {
         return false;
@@ -121,8 +133,33 @@ pub(crate) fn is_newer_version(current: &str, latest: &str) -> bool {
     match (&cur.pre, &lat.pre) {
         (Some(_), None) => true,
         (None, Some(_)) => false,
-        (Some(a), Some(b)) => b > a,
+        (Some(a), Some(b)) => compare_prerelease(b, a) == std::cmp::Ordering::Greater,
         (None, None) => false,
+    }
+}
+
+/// 按 SemVer 2.0.0 §11.4 逐段比较预发布标识（纯数字段按数值比较，数字段小于字母段，短序列小于长序列）。
+fn compare_prerelease(a: &str, b: &str) -> std::cmp::Ordering {
+    use std::cmp::Ordering;
+    let mut a_it = a.split('.');
+    let mut b_it = b.split('.');
+    loop {
+        match (a_it.next(), b_it.next()) {
+            (Some(x), Some(y)) => {
+                let ord = match (x.parse::<u64>(), y.parse::<u64>()) {
+                    (Ok(nx), Ok(ny)) => nx.cmp(&ny),
+                    (Ok(_), Err(_)) => Ordering::Less,
+                    (Err(_), Ok(_)) => Ordering::Greater,
+                    (Err(_), Err(_)) => x.cmp(y),
+                };
+                if ord != Ordering::Equal {
+                    return ord;
+                }
+            }
+            (Some(_), None) => return Ordering::Greater,
+            (None, Some(_)) => return Ordering::Less,
+            (None, None) => return Ordering::Equal,
+        }
     }
 }
 
@@ -142,6 +179,9 @@ fn parse_semver(raw: &str) -> Option<Semver> {
     let major: u64 = nums.next()?.parse().ok()?;
     let minor: u64 = nums.next().unwrap_or("0").parse().ok()?;
     let patch: u64 = nums.next().unwrap_or("0").parse().ok()?;
+    if nums.next().is_some() {
+        return None;
+    }
     Some(Semver {
         core: (major, minor, patch),
         pre: pre_part.filter(|s| !s.is_empty()),
@@ -232,6 +272,21 @@ pub(crate) fn parse_release_response(
             .ok_or_else(|| format!("新版本 v{raw_ver} 尚未附带 Windows 安装包（.zip / .exe）"))?
     };
 
+    if !is_valid_http_url(&download_url) {
+        return Err("更新响应中的下载地址无效（仅支持 https:// 或 http://）".to_string());
+    }
+    let sha256_url = match sha256_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        Some(url) if is_valid_http_url(url) => Some(url.to_string()),
+        Some(_) => {
+            return Err("更新响应中的校验文件地址无效（仅支持 https:// 或 http://）".to_string());
+        }
+        None => None,
+    };
+
     let notes = payload
         .notes
         .or(payload.body)
@@ -242,7 +297,7 @@ pub(crate) fn parse_release_response(
         .page_url
         .or(payload.html_url)
         .map(|s| s.trim().to_string())
-        .filter(|s| !s.is_empty());
+        .filter(|s| is_valid_http_url(s));
 
     Ok(UpdateCheckOutcome::Available(UpdateReleaseInfo {
         version: raw_ver,
@@ -292,13 +347,38 @@ pub(crate) fn releases_list_fallback_url(url: &str) -> Option<String> {
     Some(format!("{prefix}/releases?per_page=10"))
 }
 
-fn fetch_json_body(agent: &ureq::Agent, url: &str) -> Result<String, ureq::Error> {
-    let mut resp = agent
+enum FetchJsonError {
+    NotFound,
+    Other(String),
+}
+
+fn fetch_json_body(agent: &ureq::Agent, url: &str) -> Result<String, FetchJsonError> {
+    use std::io::Read as _;
+    let resp = agent
         .get(url)
         .header("User-Agent", USER_AGENT)
         .header("Accept", "application/vnd.github+json, application/json")
-        .call()?;
-    resp.body_mut().read_to_string()
+        .call()
+        .map_err(|e| match e {
+            ureq::Error::StatusCode(404) => FetchJsonError::NotFound,
+            other => FetchJsonError::Other(other.to_string()),
+        })?;
+    let mut out = Vec::new();
+    let mut limited = resp
+        .into_body()
+        .into_reader()
+        .take((MAX_JSON_BYTES + 1) as u64);
+    limited
+        .read_to_end(&mut out)
+        .map_err(|e| FetchJsonError::Other(format!("读取响应失败：{e}")))?;
+    if out.len() > MAX_JSON_BYTES {
+        return Err(FetchJsonError::Other(format!(
+            "更新清单体积超出上限（{} MB）",
+            MAX_JSON_BYTES / (1024 * 1024)
+        )));
+    }
+    String::from_utf8(out)
+        .map_err(|e| FetchJsonError::Other(format!("更新清单不是有效 UTF-8：{e}")))
 }
 
 /// 向指定更新源（空串走默认源）发起检查请求。
@@ -310,19 +390,19 @@ pub(crate) fn check_for_updates(custom_url: &str) -> Result<UpdateCheckOutcome, 
         .new_agent();
     let body = match fetch_json_body(&agent, &url) {
         Ok(b) => b,
-        Err(ureq::Error::StatusCode(404)) => {
+        Err(FetchJsonError::NotFound) => {
             if let Some(fallback_url) = releases_list_fallback_url(&url) {
                 fetch_json_body(&agent, &fallback_url).map_err(|e| match e {
-                    ureq::Error::StatusCode(404) => {
+                    FetchJsonError::NotFound => {
                         "请求更新源失败：404（仓库不存在或为私有仓库）".to_string()
                     }
-                    other => format!("请求更新源失败：{other}"),
+                    FetchJsonError::Other(msg) => format!("请求更新源失败：{msg}"),
                 })?
             } else {
                 return Err("请求更新源失败：404（目标地址不存在）".to_string());
             }
         }
-        Err(e) => return Err(format!("请求更新源失败：{e}")),
+        Err(FetchJsonError::Other(msg)) => return Err(format!("请求更新源失败：{msg}")),
     };
     parse_release_response(&body, CURRENT_VERSION)
 }

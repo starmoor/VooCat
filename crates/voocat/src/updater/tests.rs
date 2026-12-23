@@ -225,3 +225,79 @@ fn zip_extractor_reads_deflated_voocat_exe() {
     let extracted = zip_extract::extract_voocat_exe(&zip).unwrap();
     assert_eq!(extracted, fake_exe);
 }
+
+#[test]
+fn semver_prerelease_numeric_and_extra_segment_edge_cases() {
+    // SemVer 2.0.0 §11.4：预发布数字段按数值比较（beta.10 > beta.2）
+    assert!(is_newer_version("0.1.0-beta.2", "0.1.0-beta.10"));
+    assert!(!is_newer_version("0.1.0-beta.10", "0.1.0-beta.2"));
+    assert!(is_newer_version("1.0.0-alpha", "1.0.0-alpha.1"));
+    assert!(is_newer_version("1.0.0-alpha.1", "1.0.0-alpha.beta"));
+    assert!(is_newer_version("1.0.0-1", "1.0.0-alpha"));
+    assert!(!is_newer_version("1.0.0-alpha", "1.0.0-1"));
+    // 非法多段版本号应被拒绝（返回 false，不误报可更新）
+    assert!(!is_newer_version("0.1.0", "0.2.0.1"));
+    assert!(!is_newer_version("0.1.0", "0.2.0.foo"));
+    assert!(!is_newer_version("0.1.0.extra", "0.2.0"));
+}
+
+#[test]
+fn release_response_and_installer_reject_invalid_url_schemes() {
+    let bad_dl = r#"{
+        "version": "9.9.9",
+        "download_url": "file:///etc/passwd",
+        "notes": "bad scheme"
+    }"#;
+    assert!(parse_release_response(bad_dl, "0.1.0").is_err());
+
+    let base = format!("{}://{}", "http", "127.0.0.1:8080");
+    let bad_sha = format!(
+        r#"{{
+            "version": "9.9.9",
+            "download_url": "{base}/voocat.zip",
+            "sha256_url": "ftp://127.0.0.1/voocat.sha256"
+        }}"#
+    );
+    assert!(parse_release_response(&bad_sha, "0.1.0").is_err());
+
+    let bad_page = format!(
+        r#"{{
+            "version": "9.9.9",
+            "download_url": "{base}/voocat.zip",
+            "page_url": "javascript:alert(1)"
+        }}"#
+    );
+    match parse_release_response(&bad_page, "0.1.0").unwrap() {
+        UpdateCheckOutcome::Available(info) => assert!(info.page_url.is_none()),
+        other => panic!("expected Available, got {other:?}"),
+    }
+
+    assert!(install::download_and_verify_exe("file:///tmp/x.exe", None, None).is_err());
+    assert!(!is_valid_http_url("https://example.com/a b"));
+    assert!(!is_valid_http_url("https://example.com/a\nb"));
+}
+
+#[test]
+fn sanitize_version_and_size_limit_and_zip_path_safety() {
+    assert_eq!(
+        install::sanitize_version_for_filename("0.2.0-rc.1"),
+        "0.2.0-rc.1"
+    );
+    assert_eq!(
+        install::sanitize_version_for_filename("../../evil"),
+        "latest"
+    );
+    assert_eq!(install::sanitize_version_for_filename("0.2..0"), "latest");
+    assert_eq!(install::sanitize_version_for_filename("///"), "latest");
+
+    assert_eq!(install::format_size_limit(64 * 1024), "64 KB");
+    assert_eq!(install::format_size_limit(128 * 1024 * 1024), "128 MB");
+
+    assert!(zip_extract::is_target_exe_entry("voocat.exe"));
+    assert!(zip_extract::is_target_exe_entry("voocat-0.2.0/voocat.exe"));
+    assert!(!zip_extract::is_target_exe_entry("../voocat.exe"));
+    assert!(!zip_extract::is_target_exe_entry("/voocat.exe"));
+    assert!(!zip_extract::is_target_exe_entry("\\voocat.exe"));
+    assert!(!zip_extract::is_target_exe_entry("C:voocat.exe"));
+    assert!(!zip_extract::is_target_exe_entry("dir/voo\0cat.exe"));
+}

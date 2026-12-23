@@ -77,8 +77,13 @@ pub(crate) fn extract_voocat_exe(zip_bytes: &[u8]) -> Result<Vec<u8>, String> {
     Err("更新压缩包中未找到 voocat.exe".to_string())
 }
 
-fn is_target_exe_entry(name: &str) -> bool {
-    if name.contains("..") || name.starts_with('/') || name.starts_with('\\') {
+pub(super) fn is_target_exe_entry(name: &str) -> bool {
+    if name.contains("..")
+        || name.starts_with('/')
+        || name.starts_with('\\')
+        || name.contains(':')
+        || name.chars().any(char::is_control)
+    {
         return false;
     }
     let file_name = name.rsplit(['/', '\\']).next().unwrap_or("");
@@ -111,7 +116,12 @@ fn read_local_entry(
     let payload = &zip_bytes[data_start..data_end];
 
     match method {
-        0 => Ok(payload.to_vec()),
+        0 => {
+            if comp_size > MAX_EXTRACTED_BYTES {
+                return Err("压缩包内 voocat.exe 超出安全体积上限".to_string());
+            }
+            Ok(payload.to_vec())
+        }
         8 => {
             let mut decoder = DeflateDecoder::new(payload);
             let mut out = Vec::with_capacity(uncomp_size.min(MAX_EXTRACTED_BYTES));

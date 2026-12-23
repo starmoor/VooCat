@@ -95,8 +95,12 @@ pub fn parse_schedule_from_opts(
         let (at_unix_ms, label) = parse_once_in(raw_in, now_ms)?;
         return Ok(AddSchedule::Once { at_unix_ms, label });
     }
-    let (at_unix_ms, label) =
-        parse_once_spec(once_at.expect("mode_count == 1"), now_ms, offset_secs)?;
+    let Some(once_at) = once_at else {
+        return Err(bad_input(
+            "reminder add 需要指定 --every（如 45m）、--daily（如 09:30）或 --in/--once",
+        ));
+    };
+    let (at_unix_ms, label) = parse_once_spec(once_at, now_ms, offset_secs)?;
     Ok(AddSchedule::Once { at_unix_ms, label })
 }
 
