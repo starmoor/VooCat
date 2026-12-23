@@ -243,7 +243,7 @@ fn format_telemetry_left(s: &DebugSnapshot) -> String {
     );
     let (hun, thi, fat, hap) = (s.hunger, s.thirst, 100.0 - s.fatigue, s.happiness);
     format!(
-        "实例：{id}（{breed} · {age}）\r\n行为：{beh}（{mode}）  情绪：{al} 喜{aj:.2} 惧{af:.2} 怒{aa:.2}\r\n需求：饥{hun:.0} 渴{thi:.0} 精{fat:.0} 乐{hap:.0}  性格：{}（活{:.0}/懒{:.0}）\r\n支撑：{sup} (y={sy})  脚底：({fx}, {fy})  窗台：{wp}\r\n跳跃：min_y={my}  最高：{highest}  最近不可达：{nearest}\r\n性能：FPS {fps:.1}  DPI {sc:.2}x  内存：{mem}",
+        "实例：{id}（{breed} · {age}）\r\n行为：{beh}（{mode}）  瞬时情绪：{al}（开心{aj:.2}/惊恐{af:.2}/愤怒{aa:.2}）\r\n需求：饥{hun:.0} 渴{thi:.0} 精{fat:.0}  长期心境：{hap:.0}  性格：{}（活{:.0}/懒{:.0}）\r\n支撑：{sup} (y={sy})  脚底：({fx}, {fy})  窗台：{wp}\r\n跳跃：min_y={my}  最高：{highest}  最近不可达：{nearest}\r\n性能：FPS {fps:.1}  DPI {sc:.2}x  内存：{mem}",
         s.personality_label, s.effective_lively, s.effective_lazy
     )
 }
