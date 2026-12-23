@@ -5,20 +5,21 @@ use super::*;
 impl World {
     pub(super) fn tick(&mut self, now: MonoMs) -> Vec<Effect> {
         let prev_tick_at = self.last_tick_at;
-        let (dt_ms, facing_dt_ms) = match prev_tick_at {
+        let (diff_ms, step_dt_ms, facing_dt_ms) = match prev_tick_at {
             Some(prev) if now.0 >= prev.0 => {
-                let diff = now.0 - prev.0;
+                let diff = now.0.saturating_sub(prev.0);
                 self.last_tick = now;
                 self.last_tick_at = Some(now);
-                (diff as f32, diff.min(250))
+                (diff, diff.min(60_000), diff.min(250))
             }
             None => {
                 self.last_tick = now;
                 self.last_tick_at = Some(now);
-                (0.0, 0)
+                (0, 0, 0)
             }
-            Some(_) => (0.0, 0),
+            Some(_) => (0, 0, 0),
         };
+        let dt_ms = step_dt_ms as f32;
         self.bump_mono(now);
         if self.depart.is_some() {
             let _ = self.tick_quick_timer(now);
@@ -26,8 +27,10 @@ impl World {
         }
         if let Some(depart) = self.depart.as_mut() {
             if depart.tick(now, facing_dt_ms) {
-                let done = self.depart.take().expect("checked Some");
-                return self.quit(done.reason());
+                if let Some(done) = self.depart.take() {
+                    return self.quit(done.reason());
+                }
+                return Vec::new();
             }
             let sp = depart.stage_prop();
             self.stage_prop.set_direct(sp);
@@ -37,8 +40,8 @@ impl World {
             self.current_rig = Some((now, rig));
             return vec![Effect::Present];
         }
-        if dt_ms > 0.0 {
-            self.affect.tick((dt_ms as u64).min(60_000));
+        if step_dt_ms > 0 {
+            self.affect.tick(step_dt_ms);
         }
         self.decay_platform_sway(dt_ms);
         let mut onboard_effects = Vec::new();
@@ -72,15 +75,10 @@ impl World {
         self.tick_idle_theater(now, facing_dt_ms);
         self.tick_ritual_cue(now, facing_dt_ms);
         let water_bowl_effects = self.tick_water_bowl(now, facing_dt_ms);
-        let breathing_dt_ms = if dt_ms > 0.0 {
-            (dt_ms.round() as u64).min(60_000)
-        } else {
-            0
-        };
-        let breathing_effects = self.tick_breathing(now, breathing_dt_ms);
+        let breathing_effects = self.tick_breathing(now, step_dt_ms);
         self.tick_plant(facing_dt_ms);
         let hand_play_effects = self.tick_hand_play(now, facing_dt_ms);
-        let emergence_effects = self.tick_emergence(now, breathing_dt_ms);
+        let emergence_effects = self.tick_emergence(now, step_dt_ms);
         if self.has_stationary_activity_lock() {
             self.win_vel[0] = 0.0;
             self.win_accel[0] = 0.0;
@@ -145,13 +143,13 @@ impl World {
         });
         self.anim.set_gaze(gaze);
         if let Some(ms) = self.landing_fx_ms
-            && dt_ms > 0.0
+            && diff_ms > 0
         {
             let max_ms = match self.landing_fx_surface {
                 LandingSurface::Ground => LANDING_FX_GROUND_MS,
                 LandingSurface::Window => LANDING_FX_WINDOW_MS,
             };
-            let next = ms.saturating_add(dt_ms.round() as u64);
+            let next = ms.saturating_add(diff_ms);
             if next >= max_ms {
                 self.landing_fx_ms = None;
             } else {

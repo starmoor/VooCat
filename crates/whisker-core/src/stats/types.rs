@@ -30,7 +30,7 @@ impl Default for Genes {
 
 impl Genes {
     pub(super) fn scale_for(self, stat: Stat) -> f32 {
-        match stat {
+        let raw = match stat {
             Stat::Hunger => self.appetite,
             Stat::Thirst => self.hydration,
             Stat::Fatigue => self.energy,
@@ -38,7 +38,8 @@ impl Genes {
             Stat::Happiness => self.cheer,
             Stat::Health => self.vitality,
             Stat::Muscle => self.physique,
-        }
+        };
+        if raw.is_finite() { raw.max(0.0) } else { 1.0 }
     }
 }
 

@@ -29,7 +29,7 @@ impl JumpRoute {
 
     /// 路线终跳（对应最终落脚平台，由构造不变量保证非空）。
     pub fn last(&self) -> JumpCandidate {
-        *self.hops.last().expect("JumpRoute 构造保证非空")
+        self.hops.last().copied().unwrap_or(self.hops[0])
     }
 
     /// 路线包含的跳数。
