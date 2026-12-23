@@ -165,4 +165,40 @@ mod cases {
             MAX_AGE_MONTHS
         );
     }
+
+    #[test]
+    fn non_finite_genes_and_deltas_do_not_corrupt_stats() {
+        let mut s = Stats::new(Genes {
+            appetite: f32::NAN,
+            hydration: f32::INFINITY,
+            energy: -2.0,
+            ..Genes::default()
+        });
+        let before = s.needs();
+        s.apply_deltas(&[
+            Delta {
+                stat: Stat::Hunger,
+                amount: f32::NAN,
+            },
+            Delta {
+                stat: Stat::Happiness,
+                amount: f32::INFINITY,
+            },
+        ]);
+        assert_eq!(s.get(Stat::Hunger), before.hunger, "NaN 增量不应重置数值");
+        assert_eq!(
+            s.get(Stat::Happiness),
+            before.happiness,
+            "Inf 增量不应覆盖原值"
+        );
+        s.advance(BodyState::Awake, HOUR);
+        for stat in STATS {
+            let v = s.get(stat);
+            assert!(v.is_finite() && (0.0..=100.0).contains(&v), "{stat:?}={v}");
+        }
+        assert!(
+            s.get(Stat::Fatigue) >= before.fatigue,
+            "负基因系数不应让清醒期疲劳反向下降"
+        );
+    }
 }

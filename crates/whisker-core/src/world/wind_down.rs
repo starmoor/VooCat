@@ -323,7 +323,37 @@ mod tests {
             focused: true,
             now: MonoMs(21_000),
         });
-        let _ = w.tick(MonoMs(21_100));
-        assert_eq!(w.wind_down_status(MonoMs(21_100)), WindDownStatus::Idle);
+        assert_eq!(
+            w.wind_down_status(MonoMs(21_000)),
+            WindDownStatus::Idle,
+            "密码框聚焦应立即取消收尾仪式，无需等待下一拍"
+        );
+    }
+
+    #[test]
+    fn wind_down_cancels_on_quit_and_extreme_tick_delta_stays_finite() {
+        let mut w = test_world();
+        let _ = w.start_wind_down(WindDownKind::Goodnight, Some(60_000), MonoMs(1_000));
+        assert!(w.wind_down_status(MonoMs(1_000)).is_active());
+        let _ = w.handle(Event::RequestQuit {
+            reason: "bye".into(),
+            now: MonoMs(2_000),
+        });
+        assert_eq!(
+            w.wind_down_status(MonoMs(2_000)),
+            WindDownStatus::Idle,
+            "请求离场应立即清理收尾仪式，避免离场期间残留状态"
+        );
+
+        let mut w2 = test_world();
+        let _ = w2.tick(MonoMs(1_000));
+        let _ = w2.tick(MonoMs(u64::MAX));
+        let pose = w2.pose(MonoMs(u64::MAX));
+        assert!(
+            pose.body_dx.is_finite()
+                && pose.body_dy.is_finite()
+                && pose.body_squash.is_finite()
+                && pose.head_dx.is_finite()
+        );
     }
 }

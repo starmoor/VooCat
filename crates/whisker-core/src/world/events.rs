@@ -153,16 +153,7 @@ impl World {
                 self.bump_mono(now);
                 self.perception.password_focus = focused;
                 if focused {
-                    self.exit_laser_safely(true);
-                    self.exit_peek_box_safely();
-                    self.exit_treat_safely();
-                    self.exit_yarn_safely();
-                    self.exit_env_act_safely();
-                    self.exit_pawprints_safely();
-                    self.leave_nest_gracefully();
-                    self.exit_peer_skit_safely();
-                    self.exit_water_bowl_safely();
-                    self.exit_breathing_safely();
+                    self.cancel_active_companion_modes();
                 }
                 let suppressed = self.behavior.suppresses_password_cover();
                 let mut effects = Vec::new();
@@ -248,16 +239,7 @@ impl World {
                 name,
                 now,
             } => {
-                self.exit_laser_safely(true);
-                self.exit_peek_box_safely();
-                self.exit_treat_safely();
-                self.exit_yarn_safely();
-                self.exit_env_act_safely();
-                self.exit_pawprints_safely();
-                self.leave_nest_gracefully();
-                self.exit_peer_skit_safely();
-                self.exit_water_bowl_safely();
-                self.exit_breathing_safely();
+                self.cancel_active_companion_modes();
                 self.handle_onboard_start(act, replay, name, now)
             }
             Event::OnboardInput { input } => {
@@ -273,30 +255,12 @@ impl World {
                 self.apply_onboard_step(step, now)
             }
             Event::Quit { reason } => {
-                self.exit_laser_safely(true);
-                self.exit_peek_box_safely();
-                self.exit_treat_safely();
-                self.exit_yarn_safely();
-                self.exit_env_act_safely();
-                self.exit_pawprints_safely();
-                self.leave_nest_gracefully();
-                self.exit_peer_skit_safely();
-                self.exit_water_bowl_safely();
-                self.exit_breathing_safely();
+                self.cancel_active_companion_modes();
                 self.quit(&reason)
             }
             Event::RequestQuit { reason, now } => {
                 self.bump_mono(now);
-                self.exit_laser_safely(true);
-                self.exit_peek_box_safely();
-                self.exit_treat_safely();
-                self.exit_yarn_safely();
-                self.exit_env_act_safely();
-                self.exit_pawprints_safely();
-                self.leave_nest_gracefully();
-                self.exit_peer_skit_safely();
-                self.exit_water_bowl_safely();
-                self.exit_breathing_safely();
+                self.cancel_active_companion_modes();
                 self.request_quit(&reason, now)
             }
             Event::BubbleAck => {
@@ -337,5 +301,20 @@ impl World {
             }
             Event::CancelWindDown => self.cancel_wind_down(),
         }
+    }
+
+    /// 遇到隐私聚焦、开箱、离场或退出时统一清理所有活跃陪伴模式（含定时收尾仪式）。
+    fn cancel_active_companion_modes(&mut self) {
+        self.exit_laser_safely(true);
+        self.exit_peek_box_safely();
+        self.exit_treat_safely();
+        self.exit_yarn_safely();
+        self.exit_env_act_safely();
+        self.exit_pawprints_safely();
+        self.leave_nest_gracefully();
+        self.exit_peer_skit_safely();
+        self.exit_water_bowl_safely();
+        self.exit_breathing_safely();
+        let _ = self.cancel_wind_down();
     }
 }

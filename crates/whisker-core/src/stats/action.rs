@@ -68,10 +68,12 @@ impl Stats {
         }
     }
 
-    /// 多套一组通用增量，留给 mod 定义的动作。
+    /// 多套一组通用增量，留给 mod 定义的动作；非有限增量静默忽略，防止污染原值。
     pub fn apply_deltas(&mut self, deltas: &[Delta]) {
         for d in deltas {
-            self.set(d.stat, self.get(d.stat) + d.amount);
+            if d.amount.is_finite() {
+                self.set(d.stat, self.get(d.stat) + d.amount);
+            }
         }
     }
 }
