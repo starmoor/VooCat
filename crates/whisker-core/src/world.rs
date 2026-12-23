@@ -406,5 +406,20 @@ pub struct World {
     emergence: emergence::EmergenceState,
 }
 
+impl World {
+    /// 由当前月龄、体脂量（`needs.weight`）与肌肉量（`needs.muscle`）派生体型视觉比例因子。
+    /// 默认成年标准体型（`DEFAULT_AGE_MONTHS`、`DEFAULT_WEIGHT`、`DEFAULT_MUSCLE`）严格返回 `Physique::IDENTITY`。
+    pub fn physique(&self) -> crate::rig::Physique {
+        let needs = self.stats.needs();
+        crate::rig::Physique::from_body(self.age_months, needs.weight, needs.muscle)
+    }
+
+    /// 导出面向「猫咪属性面板」与调试视图的公开只读属性快照（双层心情 + 状态条 + 体态 + 轻互动提示）。
+    pub fn cat_attributes_snapshot(&self) -> crate::stats::CatAttributesSnapshot {
+        let needs = self.stats.needs();
+        crate::stats::CatAttributesSnapshot::from_state(&needs, self.affect, self.age_months)
+    }
+}
+
 #[cfg(test)]
 mod tests;
