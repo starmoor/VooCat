@@ -53,6 +53,8 @@ pub enum UiEvent {
     DisplayChanged,
     /// 右键点了系统托盘图标，弹出托盘菜单。
     TrayMenu,
+    /// 光标悬停在系统托盘图标上，弹出或刷新迷你状态浮卡。
+    TrayHover,
     /// 双击了系统托盘图标，直接打开设置面板。
     OpenSettings,
 }

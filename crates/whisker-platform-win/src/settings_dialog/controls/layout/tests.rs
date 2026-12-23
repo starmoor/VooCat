@@ -110,6 +110,7 @@ fn all_action_buttons_meet_minimum_height() {
         ID_TOKEN_REFRESH,
         ID_DATA_DIR_OPEN,
         ID_DATA_DIR_CHANGE,
+        ID_UI_FONT_RESET,
         ID_CANCEL,
         ID_SAVE,
     ];

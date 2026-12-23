@@ -1,4 +1,7 @@
-//! 调试面板切换、托盘右键菜单、原生设置面板与实例重命名收口。
+//! 调试面板切换、托盘右键菜单、原生设置面板、我的猫咪档案与今日便签入口（Windows 优先非阻塞打开，主循环零卡顿）。
+//! 子模块导航：非阻塞弹窗结果轮询与关闭后收口 `finish`。
+
+mod finish;
 
 use std::sync::{Arc, Mutex};
 
@@ -43,7 +46,7 @@ impl App {
         }
     }
 
-    fn start_new_instance(&mut self) {
+    pub(super) fn start_new_instance(&mut self) {
         let next_id = crate::instances::next_instance_id(&self.dirs, Some(&self.id));
         match crate::instances::spawn_instance(&next_id) {
             Ok(()) => self.logger.info("run", &format!("已拉起新实例 {next_id}")),
@@ -53,7 +56,7 @@ impl App {
         }
     }
 
-    /// 打开原生设置面板，保存后落盘并热重载。
+    /// 打开原生设置面板（Windows 非阻塞挂入主消息泵，其它/单测平台回退同步调用），保存后落盘并热重载。
     pub(super) fn open_settings(&mut self) -> Option<Event> {
         let view = crate::settings::build_view(
             &self.dirs,
@@ -115,121 +118,32 @@ impl App {
             let (day, _) = whisker_core::time::local_parts(unix, offset);
             crate::settings::token_usage::load_view(&dirs_for_tokens, day)
         })));
+        whisker_platform::settings::set_update_config(crate::updater::build_config_view(
+            &self.dirs,
+        ));
+        let dirs_for_upd = self.dirs.clone();
+        let id_for_upd = self.id.clone();
+        let quit_for_upd = Arc::clone(&self.update_quit);
+        whisker_platform::settings::set_update_handler(Some(Arc::new(move |action| {
+            crate::updater::handle_action(&dirs_for_upd, &id_for_upd, &quit_for_upd, action)
+        })));
+        match self.platform.open_settings_modeless(&view) {
+            Ok(true) => return None,
+            Ok(false) => {}
+            Err(e) => {
+                let _ = whisker_platform::settings::take_session();
+                self.logger
+                    .warn("settings", &format!("打开设置面板失败：{e}"));
+                return None;
+            }
+        }
         let opened = std::time::Instant::now();
         let patch_res = self.platform.open_settings_dialog(&view);
         self.modal_time += opened.elapsed();
-        let extras = whisker_platform::settings::take_session();
-        if extras.mods_reload_requested {
-            let _ = self.reload_mods();
-        }
-        let patch = patch_res
-            .map_err(|e| {
-                self.logger
-                    .warn("settings", &format!("打开设置面板失败：{e}"))
-            })
-            .ok()?;
-        let mut renamed_self = self.apply_instance_renames(&extras.renamed_instances);
-        let (mut del_self, mut del_peers) = (false, Vec::new());
-        for id in extras.delete_instance_ids {
-            if whisker_core::paths::is_safe_id(&id) {
-                if id == self.id {
-                    del_self = true;
-                } else {
-                    del_peers.push(id);
-                }
-            }
-        }
-        let (mut quit_self, mut stop_peers) = (false, Vec::new());
-        for id in patch.iter().flat_map(|p| p.stop_instance_ids.iter()) {
-            if id == &self.id {
-                quit_self = true;
-            } else {
-                stop_peers.push(id.clone());
-            }
-        }
-        crate::settings::spawn_peer_ops(&self.platform, &self.dirs, stop_peers, del_peers);
-        if del_self {
-            self.logger =
-                whisker_core::logging::Logger::stderr(whisker_core::logging::LogLevel::Error);
-            self.profile_path = std::path::PathBuf::new();
-            let _ = crate::settings::remove_instance_dir(&self.dirs, &self.id);
-            return Some(Event::RequestQuit {
-                reason: "设置面板删除当前实例".into(),
-                now: self.clock.mono(),
-            });
-        }
-        let Some(patch) = patch else {
-            if renamed_self && self.brain.is_some() {
-                self.reload_llm();
-            }
-            return None;
-        };
-        let outcome = crate::settings::apply_patch(
-            &self.dirs,
-            self.platform.as_ref(),
-            &self.settings,
-            &patch,
-        );
-        let prev_weather_mode = self.settings.weather_mode;
-        let prev_weather_manual = self.settings.weather_manual;
-        let prev_weather_city = self.settings.weather_city.clone();
-        self.settings = outcome.settings;
-        if let Some(next_bedtime) = extras.new_bedtime_hhmm
-            && next_bedtime != self.settings.bedtime_hhmm
-        {
-            self.mutate_setting(|s| s.bedtime_hhmm = next_bedtime);
-        }
-        self.apply_world_settings();
-        self.look.accessories = self.settings.accessory_set();
-        self.on_weather_settings_changed(
-            prev_weather_mode,
-            prev_weather_manual,
-            &prev_weather_city,
-        );
-        self.sync_ambient_audio();
-        for w in outcome.warnings {
-            self.logger.warn("settings", &w);
-        }
-        if let Some(msg) = outcome
-            .data_dir_saved
-            .then_some("数据目录已保存，重启后生效")
-            .or_else(|| {
-                patch
-                    .data_dir
-                    .is_some()
-                    .then_some("数据目录保存失败，请查看日志")
-            })
-        {
-            if outcome.data_dir_saved {
-                self.logger.info("settings", msg);
-            }
-            if !self.quick_chat_blocked() {
-                self.world.say(msg, self.clock.mono(), 5000);
-            }
-        }
-        if let Some(raw) = extras.new_cat_name.as_deref() {
-            renamed_self |= self.apply_instance_renames(&[(self.id.clone(), raw.to_string())]);
-        }
-        if outcome.llm_changed || (renamed_self && self.brain.is_some()) {
-            self.reload_llm();
-        }
-        if outcome.reminders_changed {
-            match self.reload_reminders() {
-                Ok(()) => self.broadcast_reload_reminders(),
-                Err(e) => self
-                    .logger
-                    .warn("settings", &format!("重读提醒表失败：{e}")),
-            }
-        }
-        if patch.start_new_instance {
-            self.start_new_instance();
-        }
-        quit_self.then(|| Event::Quit {
-            reason: "设置面板停止实例".into(),
-        })
+        self.finish_settings_dialog(patch_res)
     }
 
-    fn apply_instance_renames(&mut self, renames: &[(String, String)]) -> bool {
+    pub(super) fn apply_instance_renames(&mut self, renames: &[(String, String)]) -> bool {
         let mut renamed_self = false;
         for (id, raw) in renames {
             if let Ok(name) = crate::onboard::check_name(raw, self.font.as_ref()) {
@@ -249,7 +163,51 @@ impl App {
         renamed_self
     }
 
-    /// 打开「我的猫咪」档案与成长卡片弹窗，保存后同步更新猫名、品种、猫龄、性格倾向与显式长期记忆并落盘。
+    fn cat_attributes_view(&self) -> whisker_platform::cat_attributes::CatAttributesView {
+        crate::runtime::helpers::build_cat_attributes_view(
+            &self.world,
+            &self.persona.name,
+            self.world.breed().short_label(),
+            self.world.personality_label(),
+            &self.settings.ui_theme,
+        )
+    }
+
+    /// 托盘图标悬停时在图标上方弹出或刷新非模态迷你状态浮卡。
+    pub(in crate::runtime) fn show_tray_status_card(&self) {
+        let view = self.cat_attributes_view();
+        self.platform.show_tray_status_card(&view);
+    }
+
+    /// 打开原生「猫咪属性面板」浮卡（Windows 非阻塞弹出，不卡住宠物主循环）。
+    pub(in crate::runtime) fn open_cat_attributes(&mut self) {
+        let view = self.cat_attributes_view();
+        match self.platform.open_cat_attributes_modeless(&view) {
+            Ok(true) => return,
+            Ok(false) => {}
+            Err(e) => {
+                self.logger
+                    .warn("profile", &format!("打开猫咪属性面板失败：{e}"));
+                return;
+            }
+        }
+        let opened = std::time::Instant::now();
+        let res = self.platform.open_cat_attributes(&view);
+        self.modal_time += opened.elapsed();
+        match res {
+            Ok(Some(next_theme)) if next_theme != self.settings.ui_theme => {
+                self.mutate_setting(|s| s.ui_theme = next_theme);
+                self.platform.apply_ui_theme(&self.settings.ui_theme);
+            }
+            Ok(_) => {}
+            Err(e) => {
+                self.logger
+                    .warn("profile", &format!("打开猫咪属性面板失败：{e}"));
+            }
+        }
+    }
+
+    /// 打开「我的猫咪」档案与成长卡片窗口（Windows 非阻塞打开，保存后由主循环异步收口）。
     pub(in crate::runtime) fn open_pet_profile(&mut self) {
         let now = self.clock.mono();
         let companion_days = self.estimate_companion_days(now);
@@ -305,78 +263,18 @@ impl App {
             personality_chattiness: self.settings.personality_chattiness,
             memories,
         };
-        let opened = std::time::Instant::now();
-        let res = match whisker_platform::pet_profile::try_open_with_override(&view) {
-            Some(r) => r,
-            None => open_native_pet_profile(&view),
-        };
-        self.modal_time += opened.elapsed();
-        let patch = match res {
-            Ok(Some(p)) => p,
-            Ok(None) => return,
-            Err(e) => {
-                self.logger
-                    .warn("profile", &format!("打开我的猫咪档案失败：{e}"));
-                return;
+        if let Some(res) = whisker_platform::pet_profile::try_open_with_override(&view) {
+            match res {
+                Ok(patch) => self.finish_pet_profile(patch),
+                Err(e) => self
+                    .logger
+                    .warn("profile", &format!("打开我的猫咪档案失败：{e}")),
             }
-        };
-        let renamed = self.apply_instance_renames(&[(self.id.clone(), patch.name)]);
-        let next_age = whisker_core::stats::sanitize_age(patch.age_months);
-        let mut snap = self.world.snapshot();
-        let stats_changed =
-            snap.breed != patch.breed || (snap.age_months - next_age).abs() > f32::EPSILON;
-        if stats_changed {
-            let breed_changed = snap.breed != patch.breed;
-            snap.breed = patch.breed;
-            snap.age_months = next_age;
-            self.world.restore(snap);
-            if breed_changed {
-                self.apply_mod_look();
-            }
+            return;
         }
-        let next_cling = crate::settings::clamp_personality_trait(patch.personality_clinginess);
-        let next_tsun = crate::settings::clamp_personality_trait(patch.personality_tsundere);
-        let next_chat = crate::settings::clamp_personality_trait(patch.personality_chattiness);
-        let personality_changed = next_cling != self.settings.personality_clinginess
-            || next_tsun != self.settings.personality_tsundere
-            || next_chat != self.settings.personality_chattiness;
-        if personality_changed {
-            self.mutate_setting(|s| {
-                s.personality_clinginess = next_cling;
-                s.personality_tsundere = next_tsun;
-                s.personality_chattiness = next_chat;
-            });
-            self.sync_brain_chat_tone();
-        }
-        let memory_changed = self.apply_memory_patch(&patch.add_memories, &patch.remove_memories);
-        if stats_changed || memory_changed {
-            self.save_profile();
-        }
-        if renamed && self.brain.is_some() {
-            self.reload_llm();
-        }
-        if renamed || stats_changed || memory_changed || personality_changed {
-            let after = self.clock.mono();
-            if !self.quick_chat_blocked() {
-                let msg = if !renamed && !stats_changed && !memory_changed && personality_changed {
-                    format!(
-                        "对话性格已更新：粘人 {next_cling} / 傲娇 {next_tsun} / 话痨 {next_chat}"
-                    )
-                } else if !renamed && !stats_changed && memory_changed {
-                    format!(
-                        "记事本已更新，现在记住 {} 件事啦",
-                        self.current_memory_notes().len()
-                    )
-                } else {
-                    format!(
-                        "档案已更新：{}（{} · {}）",
-                        self.persona.name,
-                        self.world.breed().short_label(),
-                        whisker_core::stats::format_age(self.world.age_months())
-                    )
-                };
-                self.world.say(msg, after, 3600);
-            }
+        if let Err(e) = open_native_pet_profile_modeless(&view) {
+            self.logger
+                .warn("profile", &format!("打开我的猫咪档案失败：{e}"));
         }
     }
 
@@ -407,14 +305,14 @@ impl App {
         crate::usage_summary::build_focus_week_bar(&spans, today, offset).bar_text
     }
 
-    fn current_memory_notes(&self) -> Vec<String> {
+    pub(super) fn current_memory_notes(&self) -> Vec<String> {
         match self.brain.as_ref() {
             Some(brain) => brain.memory.notes.clone(),
             None => self.memory_without_brain.notes.clone(),
         }
     }
 
-    fn apply_memory_patch(&mut self, added: &[String], removed: &[String]) -> bool {
+    pub(super) fn apply_memory_patch(&mut self, added: &[String], removed: &[String]) -> bool {
         if added.is_empty() && removed.is_empty() {
             return false;
         }
@@ -434,7 +332,7 @@ impl App {
         memory.notes != before
     }
 
-    /// 打开「今日便签」迷你桌面便签浮窗：按日归档、落盘 `sticky_notes.json` 并在新完成目标时触发猫咪轻快庆贺气泡。
+    /// 打开「今日便签」迷你桌面便签浮窗（Windows 非阻塞打开，关闭后异步落盘与庆贺）。
     pub(in crate::runtime) fn open_sticky_notes(&mut self) {
         let now = self.clock.mono();
         let offset = self.local_offset(now);
@@ -445,54 +343,22 @@ impl App {
         if rolled {
             let _ = save_sticky_notes(&path, &before);
         }
-        let opened = std::time::Instant::now();
-        let res = match whisker_platform::sticky_notes::try_open_with_override(&before) {
-            Some(r) => r,
-            None => open_native_sticky_notes(&before),
-        };
-        self.modal_time += opened.elapsed();
-        let updated = match res {
-            Ok(Some(list)) => list,
-            Ok(None) => return,
-            Err(e) => {
-                self.logger
-                    .warn("sticky_notes", &format!("打开今日便签失败：{e}"));
-                return;
+        self.pending_sticky_notes = Some((path, before.clone()));
+        if let Some(res) = whisker_platform::sticky_notes::try_open_with_override(&before) {
+            match res {
+                Ok(updated) => self.finish_sticky_notes(updated),
+                Err(e) => {
+                    self.pending_sticky_notes = None;
+                    self.logger
+                        .warn("sticky_notes", &format!("打开今日便签失败：{e}"));
+                }
             }
-        };
-        if let Err(e) = save_sticky_notes(&path, &updated) {
-            self.logger
-                .warn("sticky_notes", &format!("保存今日便签失败：{e}"));
+            return;
         }
-        let newly_done = updated.newly_completed_since(&before);
-        if newly_done > 0 {
-            let after = self.clock.mono();
-            if updated.all_completed() {
-                self.world.note_mono(after);
-                let _ = self.feed(vec![Event::TodoAllCleared]);
-            }
-            if !self.quick_chat_blocked() {
-                let msg = if updated.all_completed() {
-                    format!(
-                        "哇！今天 {} 个小目标全都搞定啦，必须给你贴一朵小红花喵！",
-                        updated.items.len()
-                    )
-                } else if newly_done == 1 {
-                    format!(
-                        "又划掉一个小目标啦（{}/{}），继续保持节奏喵！",
-                        updated.done_count(),
-                        updated.items.len()
-                    )
-                } else {
-                    format!(
-                        "一口气完成了 {} 个目标（{}/{}），太厉害啦！",
-                        newly_done,
-                        updated.done_count(),
-                        updated.items.len()
-                    )
-                };
-                self.world.say(msg, after, 4600);
-            }
+        if let Err(e) = open_native_sticky_notes_modeless(&before) {
+            self.pending_sticky_notes = None;
+            self.logger
+                .warn("sticky_notes", &format!("打开今日便签失败：{e}"));
         }
     }
 
@@ -539,7 +405,7 @@ fn load_sticky_notes(
         .unwrap_or_else(|_| whisker_platform::sticky_notes::StickyNoteList::new(today))
 }
 
-fn save_sticky_notes(
+pub(super) fn save_sticky_notes(
     path: &std::path::Path,
     list: &whisker_platform::sticky_notes::StickyNoteList,
 ) -> io::Result<()> {
@@ -565,29 +431,29 @@ fn parse_ymd_days(stem: &str) -> Option<i64> {
 }
 
 #[cfg(windows)]
-fn open_native_pet_profile(
+fn open_native_pet_profile_modeless(
     view: &whisker_platform::pet_profile::PetProfileView,
-) -> io::Result<Option<whisker_platform::pet_profile::PetProfilePatch>> {
-    whisker_platform_win::pet_profile_dialog::show(view)
+) -> io::Result<()> {
+    whisker_platform_win::pet_profile_dialog::open_modeless(view)
 }
 
 #[cfg(not(windows))]
-fn open_native_pet_profile(
+fn open_native_pet_profile_modeless(
     _view: &whisker_platform::pet_profile::PetProfileView,
-) -> io::Result<Option<whisker_platform::pet_profile::PetProfilePatch>> {
-    Ok(None)
+) -> io::Result<()> {
+    Ok(())
 }
 
 #[cfg(windows)]
-fn open_native_sticky_notes(
+fn open_native_sticky_notes_modeless(
     list: &whisker_platform::sticky_notes::StickyNoteList,
-) -> io::Result<Option<whisker_platform::sticky_notes::StickyNoteList>> {
-    whisker_platform_win::sticky_notes_window::show(list)
+) -> io::Result<()> {
+    whisker_platform_win::sticky_notes_window::open_modeless(list)
 }
 
 #[cfg(not(windows))]
-fn open_native_sticky_notes(
+fn open_native_sticky_notes_modeless(
     _list: &whisker_platform::sticky_notes::StickyNoteList,
-) -> io::Result<Option<whisker_platform::sticky_notes::StickyNoteList>> {
-    Ok(None)
+) -> io::Result<()> {
+    Ok(())
 }

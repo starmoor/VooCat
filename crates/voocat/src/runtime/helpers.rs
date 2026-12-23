@@ -3,13 +3,11 @@
 
 use super::*;
 
-#[cfg(test)]
 mod cat_attributes_view;
 mod hub;
 mod render;
 mod render_overlays;
 mod sticker;
-#[cfg(test)]
 pub(super) use cat_attributes_view::build_cat_attributes_view;
 #[cfg(test)]
 pub(super) use render::render;

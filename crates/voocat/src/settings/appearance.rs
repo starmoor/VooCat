@@ -33,14 +33,18 @@ pub fn parse_bubble_skin_setting(raw: &str) -> Option<BubbleSkin> {
     }
 }
 
-/// 严格规范化解析持久化全局 UI 主题预设键名：`system | light | dark | warm-paper | midnight`。
+/// 严格规范化解析持久化全局 UI 主题规格键名（支持正交组合并完全兼容既有 5 个键名）。
 pub fn parse_ui_theme_setting(raw: &str) -> Option<&'static str> {
     match raw.trim() {
         "system" => Some("system"),
         "light" => Some("light"),
         "dark" => Some("dark"),
-        "warm-paper" => Some("warm-paper"),
-        "midnight" => Some("midnight"),
+        "cute-system" => Some("cute-system"),
+        "warm-paper" | "cute-light" => Some("warm-paper"),
+        "cute-dark" => Some("cute-dark"),
+        "midnight-system" => Some("midnight-system"),
+        "midnight-light" => Some("midnight-light"),
+        "midnight" | "midnight-dark" => Some("midnight"),
         _ => None,
     }
 }
@@ -71,7 +75,9 @@ pub(super) fn normalize_ui_theme_or_err(
         .ok_or_else(|| {
             std::io::Error::new(
                 kind,
-                format!("{prefix}ui_theme 只认 system|light|dark|warm-paper|midnight：{raw}"),
+                format!(
+                    "{prefix}ui_theme 只认 system|light|dark|warm-paper|cute-system|cute-dark|midnight|midnight-system|midnight-light：{raw}"
+                ),
             )
         })
         .map(str::to_string)

@@ -87,9 +87,8 @@ pub(super) struct DebugWindow {
     pub outer_w: i32,
     pub min_outer_h: i32,
     pub max_outer_h: i32,
-    pub scroll_pos: i32,
-    pub wheel_rem: i32,
-    pane_cache: Option<paint::PaneBgCache>,
+    pub scroll: crate::ui::scroll_pane::ScrollState,
+    pane_cache: Option<crate::ui::scroll_pane::OffscreenBgCache>,
 }
 
 impl Drop for DebugWindow {

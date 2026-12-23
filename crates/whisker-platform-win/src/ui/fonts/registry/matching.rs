@@ -104,7 +104,7 @@ fn infer_weight_from_suffix(rest: &str) -> u16 {
 
 pub(in crate::ui::fonts) const PINGFANG_DEFAULT_WEIGHT: u16 = 500;
 
-/// 判断字体候选项是否为苹方（PingFang / 苹方），用于默认启用原生 500 字重。
+/// 判断字体候选项是否为苹方（PingFang / 苹方），用于默认启用原生 500 字重与苹方专属比例。
 pub(in crate::ui::fonts) fn is_pingfang_choice(key: &str, label: &str) -> bool {
     let k = key.to_ascii_lowercase();
     let l = label.to_ascii_lowercase();

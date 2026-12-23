@@ -1,0 +1,200 @@
+//! 更新包下载、SHA-256 完整性校验、ZIP 解包与 Windows 单文件热替换重启逻辑。
+
+use std::{
+    fs,
+    io::Read as _,
+    path::{Path, PathBuf},
+    time::Duration,
+};
+
+use whisker_core::paths::AppDirs;
+
+use super::{sha256, zip_extract};
+
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(120);
+const SHA_TIMEOUT: Duration = Duration::from_secs(20);
+const MAX_DOWNLOAD_BYTES: usize = 128 * 1024 * 1024;
+const USER_AGENT: &str = concat!("VooCat/", env!("CARGO_PKG_VERSION"));
+
+/// 启动时静默清理上一次自动更新遗留的 `voocat.old.exe`。
+pub(crate) fn cleanup_old_binary() {
+    let Ok(cur_exe) = std::env::current_exe() else {
+        return;
+    };
+    let old_exe = old_exe_path(&cur_exe);
+    if old_exe.exists() {
+        let _ = fs::remove_file(&old_exe);
+    }
+}
+
+fn old_exe_path(cur_exe: &Path) -> PathBuf {
+    let stem = cur_exe
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("voocat");
+    cur_exe.with_file_name(format!("{stem}.old.exe"))
+}
+
+fn new_exe_path(cur_exe: &Path) -> PathBuf {
+    let stem = cur_exe
+        .file_stem()
+        .and_then(|s| s.to_str())
+        .unwrap_or("voocat");
+    cur_exe.with_file_name(format!("{stem}.new.exe"))
+}
+
+/// 下载并校验更新包，提取新 `voocat.exe` 字节（同时支持 `.zip` 与直链 `.exe`）。
+pub(crate) fn download_and_verify_exe(
+    download_url: &str,
+    sha256_url: Option<&str>,
+    inline_sha256: Option<&str>,
+) -> Result<Vec<u8>, String> {
+    let agent = ureq::Agent::config_builder()
+        .timeout_global(Some(DOWNLOAD_TIMEOUT))
+        .build()
+        .new_agent();
+    let payload = fetch_bytes(&agent, download_url, MAX_DOWNLOAD_BYTES)
+        .map_err(|e| format!("下载更新包失败：{e}"))?;
+    if payload.is_empty() {
+        return Err("下载到的更新包为空".to_string());
+    }
+
+    let expected_hashes = collect_expected_hashes(sha256_url, inline_sha256)?;
+    let is_zip = payload.len() >= 4 && &payload[..4] == b"PK\x03\x04";
+    let exe_bytes = if is_zip {
+        zip_extract::extract_voocat_exe(&payload)?
+    } else {
+        payload.clone()
+    };
+
+    if !expected_hashes.is_empty() {
+        let pkg_hash = sha256::sha256_hex(&payload);
+        let exe_hash = if is_zip {
+            sha256::sha256_hex(&exe_bytes)
+        } else {
+            pkg_hash.clone()
+        };
+        let matched = expected_hashes
+            .iter()
+            .any(|h| h.eq_ignore_ascii_case(&pkg_hash) || h.eq_ignore_ascii_case(&exe_hash));
+        if !matched {
+            return Err("更新包 SHA-256 校验失败，已中止安装（文件可能损坏或被篡改）".to_string());
+        }
+    }
+
+    // 校验 Windows PE 魔数（MZ）防止把 HTML 错误页当成 exe 覆盖。
+    if exe_bytes.len() < 2 || &exe_bytes[..2] != b"MZ" {
+        return Err("下载内容不是有效的 Windows 可执行文件（缺少 MZ 头）".to_string());
+    }
+
+    Ok(exe_bytes)
+}
+
+fn collect_expected_hashes(
+    sha256_url: Option<&str>,
+    inline_sha256: Option<&str>,
+) -> Result<Vec<String>, String> {
+    let mut hashes = Vec::new();
+    if let Some(raw) = inline_sha256.map(str::trim).filter(|s| !s.is_empty()) {
+        if !sha256::is_sha256_hex(raw) {
+            return Err("更新清单中的 sha256 格式无效（应为 64 位十六进制）".to_string());
+        }
+        hashes.push(raw.to_ascii_lowercase());
+    }
+    if let Some(url) = sha256_url.map(str::trim).filter(|s| !s.is_empty()) {
+        let agent = ureq::Agent::config_builder()
+            .timeout_global(Some(SHA_TIMEOUT))
+            .build()
+            .new_agent();
+        let bytes = fetch_bytes(&agent, url, 64 * 1024)
+            .map_err(|e| format!("下载 SHA-256 校验文件失败：{e}"))?;
+        let text = String::from_utf8_lossy(&bytes);
+        let parsed = sha256::parse_sha256_list(&text);
+        if parsed.is_empty() {
+            return Err("SHA-256 校验文件中未解析出有效摘要".to_string());
+        }
+        for (hex, _) in parsed {
+            if !hashes.contains(&hex) {
+                hashes.push(hex);
+            }
+        }
+    }
+    Ok(hashes)
+}
+
+fn fetch_bytes(agent: &ureq::Agent, url: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
+    let resp = agent
+        .get(url)
+        .header("User-Agent", USER_AGENT)
+        .call()
+        .map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    let mut limited = resp.into_body().into_reader().take((max_bytes + 1) as u64);
+    limited
+        .read_to_end(&mut out)
+        .map_err(|e| format!("读取响应流失败：{e}"))?;
+    if out.len() > max_bytes {
+        return Err(format!(
+            "文件超出大小上限（{} MB）",
+            max_bytes / (1024 * 1024)
+        ));
+    }
+    Ok(out)
+}
+
+/// 将已校验的新 `voocat.exe` 写入并执行安全替换，随后拉起新版本实例。
+pub(crate) fn install_and_relaunch(
+    dirs: &AppDirs,
+    instance_id: &str,
+    version: &str,
+    download_url: &str,
+    sha256_url: Option<&str>,
+    inline_sha256: Option<&str>,
+) -> Result<bool, String> {
+    let exe_bytes = download_and_verify_exe(download_url, sha256_url, inline_sha256)?;
+    let cur_exe = std::env::current_exe().map_err(|e| format!("无法定位当前程序路径：{e}"))?;
+
+    if !cfg!(windows) {
+        let staged = dirs
+            .home
+            .join("updates")
+            .join(format!("voocat-{version}.exe"));
+        crate::settings::atomic_write(&staged, &exe_bytes)
+            .map_err(|e| format!("写入暂存更新文件失败：{e}"))?;
+        return Ok(false);
+    }
+
+    let new_exe = new_exe_path(&cur_exe);
+    let old_exe = old_exe_path(&cur_exe);
+    let _ = fs::remove_file(&new_exe);
+    fs::write(&new_exe, &exe_bytes).map_err(|e| format!("程序目录不可写（请检查权限）：{e}"))?;
+    let _ = fs::remove_file(&old_exe);
+
+    if let Err(e) = fs::rename(&cur_exe, &old_exe) {
+        let _ = fs::remove_file(&new_exe);
+        return Err(format!("无法重命名旧程序（可能被杀软锁定）：{e}"));
+    }
+    if let Err(e) = fs::rename(&new_exe, &cur_exe) {
+        let _ = fs::rename(&old_exe, &cur_exe);
+        let _ = fs::remove_file(&new_exe);
+        return Err(format!("替换新版本失败，已自动回滚：{e}"));
+    }
+
+    spawn_updated_exe(&cur_exe, instance_id)?;
+    Ok(true)
+}
+
+fn spawn_updated_exe(exe: &Path, instance_id: &str) -> Result<(), String> {
+    let mut cmd = std::process::Command::new(exe);
+    cmd.args(["run", "--id", instance_id]);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt as _;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+        cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+    }
+    cmd.spawn()
+        .map(|_| ())
+        .map_err(|e| format!("新版本已替换，但自动重启失败，请手动重新打开 VooCat：{e}"))
+}

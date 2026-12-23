@@ -4,7 +4,7 @@ use std::{cell::RefCell, io};
 
 use whisker_render::{
     frame::Frame,
-    ui::{PanelSurface, colorref, controls::render_panel_bg_with_backdrop},
+    ui::{PanelSurface, Theme, colorref, controls::render_panel_bg_with_backdrop},
 };
 use windows::Win32::Foundation::{COLORREF, HWND, POINT, RECT, SIZE};
 use windows::Win32::Graphics::Gdi::{
@@ -76,17 +76,12 @@ pub(crate) unsafe fn blit_frame(hdc: HDC, x: i32, y: i32, frame: &Frame) {
     });
 }
 
-/// 在 `WM_PAINT` 中绘制整张面板背景（底色 + 分组卡片 + 分隔线 + 输入框描边）。
-pub(crate) unsafe fn paint_panel_bg(hwnd: HWND, dpi: i32, surface: &PanelSurface<'_>) {
-    unsafe { paint_panel_bg_with_backdrop(hwnd, dpi, surface, None) };
-}
-
-/// 在 `WM_PAINT` 中绘制带可选高斯模糊背板的面板背景。
-pub(crate) unsafe fn paint_panel_bg_with_backdrop(
+/// 在 `WM_PAINT` 中绘制整张面板背景，并允许在贴图前做同帧前景叠加（如头像徽章）。
+pub(crate) unsafe fn paint_panel_bg(
     hwnd: HWND,
     dpi: i32,
     surface: &PanelSurface<'_>,
-    backdrop: Option<&Frame>,
+    overlay: impl FnOnce(&mut Frame, f32, &Theme),
 ) {
     let mut ps = PAINTSTRUCT::default();
     let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
@@ -96,14 +91,10 @@ pub(crate) unsafe fn paint_panel_bg_with_backdrop(
             rc.right.saturating_sub(rc.left).max(0) as u32,
             rc.bottom.saturating_sub(rc.top).max(0) as u32,
         );
-        if let Some(f) = render_panel_bg_with_backdrop(
-            pw,
-            ph,
-            dpi_scale(dpi),
-            theme::current(),
-            surface,
-            backdrop,
-        ) {
+        let scale = dpi_scale(dpi);
+        let t = theme::current();
+        if let Some(mut f) = render_panel_bg_with_backdrop(pw, ph, scale, t, surface, None) {
+            overlay(&mut f, scale, t);
             unsafe { blit_frame(hdc, 0, 0, &f) };
         }
     }

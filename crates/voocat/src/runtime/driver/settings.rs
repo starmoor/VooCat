@@ -30,6 +30,7 @@ impl App {
                     .warn("settings", &format!("应用免打扰设置效果失败：{e}"));
             }
         }
+        self.platform.apply_ui_theme(&self.settings.ui_theme);
         self.sync_brain_chat_tone();
     }
 

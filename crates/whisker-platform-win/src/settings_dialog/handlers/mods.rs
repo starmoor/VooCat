@@ -6,7 +6,7 @@ use whisker_render::ui::controls::ButtonKind;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::Graphics::Gdi::InvalidateRect;
 use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
-use windows::Win32::UI::WindowsAndMessaging::{GetDlgItem, SendMessageW, SetWindowTextW};
+use windows::Win32::UI::WindowsAndMessaging::{SendMessageW, SetWindowTextW};
 use windows::core::PCWSTR;
 
 use crate::{to_wide, ui::SurfaceRole};
@@ -68,7 +68,7 @@ pub(in crate::settings_dialog) unsafe fn populate_mods_card(b: &Builder) {
             b.fonts.caption,
             SS_NOPREFIX_VAL,
         );
-        sync_buttons(b.hwnd);
+        sync_buttons(b.host);
         let default_hint = if count == 0 {
             "暂无已加载的 Mod，可点击「导入 .zip…」添加。".to_string()
         } else {
@@ -77,7 +77,7 @@ pub(in crate::settings_dialog) unsafe fn populate_mods_card(b: &Builder) {
                 .map(entry_hint)
                 .unwrap_or_else(|| format!("共 {count} 个 Mod（改动在关闭设置后生效）"))
         };
-        set_hint(b.hwnd, &default_hint);
+        set_hint(b.host, &default_hint);
     }
 }
 
@@ -124,7 +124,7 @@ unsafe fn fill_listbox(list: HWND, entries: &[ModEntryView], keep_id: Option<&st
 }
 
 unsafe fn set_hint(hwnd: HWND, text: &str) {
-    if let Ok(ctrl) = unsafe { GetDlgItem(Some(hwnd), ID_MOD_HINT) } {
+    if let Some(ctrl) = unsafe { crate::settings_dialog::get_ctrl(hwnd, ID_MOD_HINT) } {
         let wide = to_wide(text);
         unsafe {
             let _ = SetWindowTextW(ctrl, PCWSTR(wide.as_ptr()));
@@ -134,7 +134,7 @@ unsafe fn set_hint(hwnd: HWND, text: &str) {
 }
 
 unsafe fn set_btn_enabled(hwnd: HWND, id: i32, enabled: bool) {
-    if let Ok(btn) = unsafe { GetDlgItem(Some(hwnd), id) } {
+    if let Some(btn) = unsafe { crate::settings_dialog::get_ctrl(hwnd, id) } {
         unsafe {
             let _ = EnableWindow(btn, enabled);
             let _ = InvalidateRect(Some(btn), None, false);
@@ -143,7 +143,7 @@ unsafe fn set_btn_enabled(hwnd: HWND, id: i32, enabled: bool) {
 }
 
 unsafe fn selected_entry(hwnd: HWND) -> Option<ModEntryView> {
-    let list = unsafe { GetDlgItem(Some(hwnd), ID_MOD_LIST) }.ok()?;
+    let list = unsafe { crate::settings_dialog::get_ctrl(hwnd, ID_MOD_LIST) }?;
     let sel = unsafe { SendMessageW(list, LB_GETCURSEL_MSG, None, None).0 };
     if sel < 0 {
         return None;
@@ -155,7 +155,7 @@ unsafe fn sync_buttons(hwnd: HWND) {
     let busy = with_active(|s| s.mod_busy).unwrap_or(false);
     let selected = unsafe { selected_entry(hwnd) };
     let has_handler = mod_handler().is_some();
-    if let Ok(toggle_btn) = unsafe { GetDlgItem(Some(hwnd), ID_MOD_TOGGLE) } {
+    if let Some(toggle_btn) = unsafe { crate::settings_dialog::get_ctrl(hwnd, ID_MOD_TOGGLE) } {
         let label = match &selected {
             Some(entry) if entry.enabled || entry.error.is_some() => "禁用",
             Some(_) => "启用",

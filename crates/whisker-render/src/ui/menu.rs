@@ -10,7 +10,7 @@ mod types;
 pub use backdrop::blur_backdrop;
 pub use render::{MenuRender, render_menu};
 pub(super) use text_fit::fit_single_line;
-pub use types::{MenuItem, MenuStyle, parse_items};
+pub use types::{MenuItem, MenuStyle, MenuTree, parse_items, parse_menu_tree, parse_single_item};
 
 use crate::text::{self, Font};
 
@@ -27,6 +27,10 @@ pub const DEFAULT_BG_ALPHA: u8 = SEQUOIA.menu_bg[3];
 pub const DEFAULT_FONT_SIZE: f32 = 17.0;
 pub const MIN_FONT_SIZE: f32 = 10.0;
 pub const MAX_FONT_SIZE: f32 = 22.0;
+/// 默认行高与字号比例及安全区间（供高 ascent 字体收紧上下留白）。
+pub const DEFAULT_ITEM_H_RATIO: f32 = 1.46;
+pub const MIN_ITEM_H_RATIO: f32 = 1.22;
+pub const MAX_ITEM_H_RATIO: f32 = 1.80;
 
 const PANEL_INSET_X: f32 = 5.0;
 const PANEL_INSET_Y: f32 = 5.0;
@@ -64,12 +68,23 @@ impl MenuLayout {
     /// 按指定字体与 `MenuStyle` 计算逻辑尺寸：行高与分隔线高度随字号等比联动，
     /// 并在超长文案下自动扩展安全宽度避免截断。
     pub fn compute_with_style(items: &[MenuItem<'_>], font: &Font, style: MenuStyle) -> Self {
+        Self::compute_with_min_width(items, font, style, MIN_PANEL_W)
+    }
+
+    /// 按指定最小面板逻辑宽度计算菜单尺寸（供下拉选择框弹出列表对齐触发器宽度）。
+    pub fn compute_with_min_width(
+        items: &[MenuItem<'_>],
+        font: &Font,
+        style: MenuStyle,
+        min_panel_w: f32,
+    ) -> Self {
         let st = style.sanitized();
-        let item_h = (st.font_size * 1.46).round().clamp(18.0, 32.0);
+        let item_h = (st.font_size * st.item_h_ratio).round().clamp(18.0, 32.0);
         let sep_h = (item_h * 0.41).round().clamp(7.0, 12.0);
         let check_col_w = BASE_CHECK_COL_W;
         let check_size = BASE_CHECK_SIZE;
-        let max_panel_w = MAX_PANEL_W;
+        let max_panel_w = MAX_PANEL_W.max(min_panel_w);
+        let min_w = min_panel_w.clamp(80.0, max_panel_w);
 
         let has_check_col = items.iter().any(|it| it.checked);
         let left_lead = if has_check_col {
@@ -87,10 +102,10 @@ impl MenuLayout {
                 actual_text_w = actual_text_w.max(cur_lay.width);
             }
         }
-        let base_w = (left_lead + base_text_w.ceil() + TEXT_PAD_R + PANEL_INSET_X)
-            .clamp(MIN_PANEL_W, max_panel_w);
+        let base_w =
+            (left_lead + base_text_w.ceil() + TEXT_PAD_R + PANEL_INSET_X).clamp(min_w, max_panel_w);
         let needed_w = left_lead + actual_text_w.ceil() + TEXT_PAD_R + PANEL_INSET_X;
-        let panel_w = base_w.max(needed_w).clamp(MIN_PANEL_W, max_panel_w);
+        let panel_w = base_w.max(needed_w).clamp(min_w, max_panel_w);
 
         let mut y = SHADOW_PAD_TOP + PANEL_INSET_Y;
         let mut item_rects = Vec::with_capacity(items.len());
@@ -218,6 +233,70 @@ impl MenuLayout {
             py = cursor_y.saturating_sub(panel_h).saturating_sub(gap);
         }
         py = py.clamp(min_py, max_py);
+
+        (px.saturating_sub(pad_l), py.saturating_sub(pad_t))
+    }
+
+    /// 计算二级子菜单画布左上角在屏幕上的物理坐标：优先贴在父面板右侧，越界时自动翻到左侧。
+    /// `parent_panel_screen` 为父菜单可见面板的 `[left, top, right, bottom]`（物理像素）。
+    pub fn place_submenu(
+        &self,
+        parent_panel_screen: [i32; 4],
+        parent_row_top_screen: i32,
+        work: [i32; 4],
+        scale: f32,
+    ) -> (i32, i32) {
+        let s = safe_scale(scale);
+        let pad_l = (self.panel.x * s).round() as i32;
+        let pad_t = (self.panel.y * s).round() as i32;
+        let panel_w = (self.panel.w * s).ceil() as i32;
+        let panel_h = (self.panel.h * s).ceil() as i32;
+        let inset_y = (PANEL_INSET_Y * s).round() as i32;
+        let overlap = (4.0 * s).round() as i32;
+        let edge = (4.0 * s).round() as i32;
+        let [wl, wt, wr, wb] = work;
+        let [pl, _, pr, _] = parent_panel_screen;
+
+        let min_px = wl.saturating_add(edge);
+        let max_px = wr.saturating_sub(edge).saturating_sub(panel_w).max(min_px);
+        let mut px = pr.saturating_sub(overlap);
+        if px.saturating_add(panel_w) > wr.saturating_sub(edge) {
+            px = pl.saturating_sub(panel_w).saturating_add(overlap);
+        }
+        px = px.clamp(min_px, max_px);
+
+        let min_py = wt.saturating_add(edge);
+        let max_py = wb.saturating_sub(edge).saturating_sub(panel_h).max(min_py);
+        let py = parent_row_top_screen
+            .saturating_sub(inset_y)
+            .clamp(min_py, max_py);
+
+        (px.saturating_sub(pad_l), py.saturating_sub(pad_t))
+    }
+
+    /// 计算下拉框弹出列表的画布左上角物理坐标：左缘对齐触发器，优先贴于触发器下方 4px，空间不足时自动翻到上方。
+    pub fn place_below_anchor(&self, anchor: [i32; 4], work: [i32; 4], scale: f32) -> (i32, i32) {
+        let s = safe_scale(scale);
+        let pad_l = (self.panel.x * s).round() as i32;
+        let pad_t = (self.panel.y * s).round() as i32;
+        let panel_w = (self.panel.w * s).ceil() as i32;
+        let panel_h = (self.panel.h * s).ceil() as i32;
+        let edge = (4.0 * s).round() as i32;
+        let gap = (4.0 * s).round() as i32;
+        let [wl, wt, wr, wb] = work;
+        let [al, at, _, ab] = anchor;
+
+        let min_px = wl.saturating_add(edge);
+        let max_px = wr.saturating_sub(edge).saturating_sub(panel_w).max(min_px);
+        let px = al.clamp(min_px, max_px);
+
+        let min_py = wt.saturating_add(edge);
+        let max_py = wb.saturating_sub(edge).saturating_sub(panel_h).max(min_py);
+        let mut py = ab.saturating_add(gap);
+        if py.saturating_add(panel_h) > wb.saturating_sub(edge) {
+            py = at.saturating_sub(panel_h).saturating_sub(gap);
+        }
+        let py = py.clamp(min_py, max_py);
 
         (px.saturating_sub(pad_l), py.saturating_sub(pad_t))
     }

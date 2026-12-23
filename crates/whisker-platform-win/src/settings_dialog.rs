@@ -20,7 +20,9 @@ use crate::{
     to_io, to_wide,
     ui::{
         UiBrushes, UiFonts, center_in_work, cursor_dpi_and_work, init_common_controls,
-        outer_size_for_client, scale_dpi, theme,
+        outer_size_for_client, scale_dpi,
+        scroll_pane::{OffscreenBgCache, ScrollState, create_scroll_pane, invalidate_content_rect},
+        theme,
     },
 };
 
@@ -33,7 +35,7 @@ mod reminders;
 mod save;
 mod sidebar;
 mod window;
-use controls::{CLIENT_H, CLIENT_W, populate_controls};
+use controls::{CLIENT_H, CLIENT_W, HEADER_H, MIN_CLIENT_H, populate_controls, sync_host_layout};
 use handlers::{is_checked, read_text};
 use ids::*;
 use save::handle_save;
@@ -50,6 +52,15 @@ enum ReminderSlot {
 }
 
 struct DialogState {
+    hwnd: HWND,
+    scroll_pane: HWND,
+    scroll: ScrollState,
+    pane_cache: Option<OffscreenBgCache>,
+    outer_w: i32,
+    min_outer_h: i32,
+    max_outer_h: i32,
+    initial_ui_theme: whisker_render::ui::UiThemeSpec,
+    initial_font_prefs: crate::ui::fonts::FontPrefs,
     session_id: u64,
     dpi: i32,
     fonts: UiFonts,
@@ -92,6 +103,9 @@ struct DialogState {
     mod_seq: u64,
     mod_busy: bool,
     pending_import_zip: Option<String>,
+    update_seq: u64,
+    update_busy: bool,
+    update_release: Option<whisker_platform::settings::UpdateReleaseInfo>,
 }
 
 thread_local! {
@@ -109,22 +123,114 @@ fn with_active<R>(f: impl FnOnce(&mut DialogState) -> R) -> Option<R> {
         .flatten()
 }
 
-/// 打开模态设置面板。用户点保存返回变更集，取消或关闭返回 None。
-pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
-    if ACTIVE.with(|slot| slot.borrow().is_some()) {
-        return Ok(None);
+/// 查找设置窗口中的子控件（优先查主窗口固定控件，再查滚动视口内分页控件）。
+pub(super) unsafe fn get_ctrl(hwnd: HWND, id: i32) -> Option<HWND> {
+    if let Ok(ctrl) = unsafe { GetDlgItem(Some(hwnd), id) } {
+        return Some(ctrl);
+    }
+    let pane = with_active(|s| s.scroll_pane).unwrap_or_default();
+    if !pane.is_invalid()
+        && let Ok(ctrl) = unsafe { GetDlgItem(Some(pane), id) }
+    {
+        return Some(ctrl);
+    }
+    None
+}
+
+/// 按原窗口逻辑坐标局部失效滚动视口内区域（自动扣减侧边栏/顶栏与当前滚动偏移）。
+pub(super) unsafe fn invalidate_page_rect(dpi: i32, x: i32, y: i32, w: i32, h: i32) {
+    let Some((pane, scroll_pos)) = with_active(|s| (s.scroll_pane, s.scroll.scroll_pos)) else {
+        return;
+    };
+    unsafe {
+        invalidate_content_rect(
+            pane,
+            scroll_pos,
+            dpi,
+            x - sidebar::SIDEBAR_W,
+            y - HEADER_H,
+            w,
+            h,
+            2,
+        );
+    }
+}
+
+pub(super) fn outer_bounds(
+    dpi: i32,
+    work: windows::Win32::Foundation::RECT,
+) -> (i32, i32, i32, i32) {
+    let size = |h| outer_size_for_client(CLIENT_W, h, WIN_STYLE, WIN_EX_STYLE, dpi);
+    let ((rw, rh), (_, mh)) = (size(CLIENT_H), size(MIN_CLIENT_H));
+    let (ww, wh) = (
+        (work.right - work.left).max(320),
+        (work.bottom - work.top).max(240),
+    );
+    let min_h = mh.min(wh);
+    let max_h = wh.max(min_h);
+    (rw.min(ww), rh.min(max_h), min_h, max_h)
+}
+
+fn finish_and_destroy() -> Option<SettingsPatch> {
+    let info = ACTIVE
+        .try_with(|slot| {
+            let mut g = slot.try_borrow_mut().ok()?;
+            let mut state = g.take()?;
+            let saved = state.saved.take();
+            let hwnd = state.hwnd;
+            let initial_theme = state.initial_ui_theme;
+            let initial_font_prefs = state.initial_font_prefs.clone();
+            drop(state);
+            Some((hwnd, saved, initial_theme, initial_font_prefs))
+        })
+        .ok()
+        .flatten();
+    SETTINGS_HWND.store(0, Ordering::Release);
+    handlers::clear_model_results();
+    handlers::clear_mod_results();
+    handlers::clear_update_results();
+    handlers::clear_font_choices();
+    let (hwnd, saved, initial_theme, initial_font_prefs) = info?;
+    if !hwnd.is_invalid() {
+        // SAFETY: 窗口句柄归当前 UI 线程独占管理。
+        unsafe {
+            let _ = DestroyWindow(hwnd);
+        }
+    }
+    if saved.is_some() {
+        crate::ui::fonts::save_prefs();
+    } else {
+        let _ = theme::set_spec(initial_theme);
+        crate::ui::fonts::apply_prefs(&initial_font_prefs);
+    }
+    saved
+}
+
+fn open_window(view: &SettingsView) -> io::Result<HWND> {
+    if let Some(existing) = with_active(|s| s.hwnd)
+        && !existing.is_invalid()
+    {
+        unsafe {
+            let _ = ShowWindow(existing, SW_SHOWNORMAL);
+            let _ = SetForegroundWindow(existing);
+        }
+        return Ok(existing);
     }
     init_common_controls();
     handlers::clear_model_results();
     handlers::clear_mod_results();
+    handlers::clear_update_results();
     let session_id = NEXT_SESSION_ID.fetch_add(1, Ordering::Relaxed);
+    let initial_ui_theme =
+        whisker_render::ui::UiThemeSpec::parse(&view.ui_theme).unwrap_or_else(theme::spec);
+    let _ = theme::set_spec(initial_ui_theme);
+    let initial_font_prefs = crate::ui::fonts::export_prefs();
     let class = to_wide(DIALOG_CLASS);
     let title = to_wide("VooCat 设置");
     let (dpi, work) = cursor_dpi_and_work();
-    let (width, height) = outer_size_for_client(CLIENT_W, CLIENT_H, WIN_STYLE, WIN_EX_STYLE, dpi);
-    let (x, y) = center_in_work(width, height, work);
+    let (outer_w, outer_h, min_outer_h, max_outer_h) = outer_bounds(dpi, work);
+    let (x, y) = center_in_work(outer_w, outer_h, work);
 
-    // SAFETY: 窗口、字体与全局状态由 DialogGuard 统一负责成对销毁。
     unsafe {
         let instance = GetModuleHandleW(None).map_err(to_io)?;
         register_class(&class, HINSTANCE(instance.0))?;
@@ -141,6 +247,15 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
         let prov_sel = provider_index(&view.llm_provider);
         ACTIVE.with(|slot| {
             *slot.borrow_mut() = Some(DialogState {
+                hwnd: HWND::default(),
+                scroll_pane: HWND::default(),
+                scroll: ScrollState::default(),
+                pane_cache: None,
+                outer_w,
+                min_outer_h,
+                max_outer_h,
+                initial_ui_theme,
+                initial_font_prefs,
                 session_id,
                 dpi,
                 fonts: UiFonts::new(dpi),
@@ -191,31 +306,47 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
                 mod_seq: 0,
                 mod_busy: false,
                 pending_import_zip: None,
+                update_seq: 0,
+                update_busy: false,
+                update_release: None,
             });
         });
-        let mut guard = DialogGuard {
-            hwnd: HWND::default(),
-        };
 
-        let hwnd = CreateWindowExW(
+        let hwnd = match CreateWindowExW(
             WIN_EX_STYLE,
             PCWSTR(class.as_ptr()),
             PCWSTR(title.as_ptr()),
             WIN_STYLE,
             x,
             y,
-            width,
-            height,
+            outer_w,
+            outer_h,
             None,
             None,
             Some(HINSTANCE(instance.0)),
             None,
-        )
-        .map_err(to_io)?;
-        guard.hwnd = hwnd;
+        ) {
+            Ok(h) => h,
+            Err(e) => {
+                let _ = finish_and_destroy();
+                return Err(to_io(e));
+            }
+        };
         SETTINGS_HWND.store(hwnd.0 as isize, Ordering::Release);
+        let scroll_pane =
+            match create_scroll_pane(hwnd, HINSTANCE(instance.0), handlers::pane_handler) {
+                Ok(p) => p,
+                Err(e) => {
+                    let _ = finish_and_destroy();
+                    return Err(e);
+                }
+            };
         let acrylic = theme::apply_sidebar_acrylic(hwnd, scale_dpi(sidebar::SIDEBAR_W, dpi));
-        with_active(|s| s.acrylic_enabled = acrylic);
+        with_active(|s| {
+            s.hwnd = hwnd;
+            s.scroll_pane = scroll_pane;
+            s.acrylic_enabled = acrylic;
+        });
         apply_app_icon(hwnd, HINSTANCE(instance.0));
 
         let fonts_copy = ACTIVE.with(|slot| {
@@ -227,12 +358,12 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
             })
         });
         if let Some(handles) = fonts_copy {
-            populate_controls(hwnd, HINSTANCE(instance.0), dpi, handles, view);
+            populate_controls(hwnd, scroll_pane, HINSTANCE(instance.0), dpi, handles, view);
         }
+        sync_host_layout(hwnd);
         theme::apply_tree_control_themes(hwnd);
         let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
         let _ = SetForegroundWindow(hwnd);
-        // 窗口可见并成为前台后再补刷一次材质与边框，确保首帧即呈毛玻璃而无需点击/拖拽触发。
         let acrylic = theme::apply_sidebar_acrylic(hwnd, scale_dpi(sidebar::SIDEBAR_W, dpi));
         with_active(|s| s.acrylic_enabled = acrylic);
         let _ = SetWindowPos(
@@ -244,12 +375,74 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
             0,
             SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
         );
+        Ok(hwnd)
+    }
+}
 
+/// 非阻塞打开设置面板（主循环照常驱动宠物动画与交互），结果经 `poll_result()` 回收。
+pub fn open_modeless(view: &SettingsView) -> io::Result<()> {
+    let _ = open_window(view)?;
+    Ok(())
+}
+
+/// 主消息泵调用：把滚轮优先路由给设置面板滚动视口，并转发 Tab/Enter/Esc 对话框导航。
+pub(crate) fn is_dialog_message(msg: &mut MSG) -> bool {
+    let raw = SETTINGS_HWND.load(Ordering::Relaxed);
+    if raw == 0 {
+        return false;
+    }
+    let hwnd = HWND(raw as *mut core::ffi::c_void);
+    // SAFETY: `hwnd` 为当前 UI 线程打开中的设置窗口。
+    unsafe {
+        if !IsWindow(Some(hwnd)).as_bool() || !IsWindowVisible(hwnd).as_bool() {
+            return false;
+        }
+        if msg.message == WM_MOUSEWHEEL && handlers::intercept_wheel(hwnd, msg) {
+            return true;
+        }
+        IsDialogMessageW(hwnd, msg).as_bool()
+    }
+}
+
+/// 主循环每帧轮询：设置面板关闭或保存后返回 `Some(Option<SettingsPatch>)` 并销毁窗口。
+pub fn poll_result() -> Option<Option<SettingsPatch>> {
+    let is_done = ACTIVE
+        .try_with(|slot| {
+            slot.try_borrow()
+                .ok()
+                .and_then(|g| g.as_ref().map(|s| s.done))
+        })
+        .ok()
+        .flatten()
+        .unwrap_or(false);
+    if !is_done {
+        return None;
+    }
+    Some(finish_and_destroy())
+}
+
+/// 进程退出时强制清理尚未关闭的非阻塞设置面板。
+pub(crate) fn close() {
+    if ACTIVE
+        .try_with(|slot| slot.try_borrow().ok().is_some_and(|g| g.is_some()))
+        .unwrap_or(false)
+    {
+        let _ = finish_and_destroy();
+    }
+}
+
+/// 兼容旧调用方的模态打开入口（如需要同步返回时使用）。
+pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
+    if ACTIVE.with(|slot| slot.borrow().is_some()) {
+        return Ok(None);
+    }
+    let hwnd = open_window(view)?;
+    let _guard = DialogGuard { hwnd };
+    unsafe {
         let mut msg = MSG::default();
         while !ACTIVE.with(|slot| slot.borrow().as_ref().is_none_or(|s| s.done)) {
             let ret = GetMessageW(&mut msg, None, 0, 0);
             if ret.0 == 0 {
-                // 把 WM_QUIT 原样放回队列，避免吞掉外层主循环的退出消息。
                 PostQuitMessage(msg.wParam.0 as i32);
                 break;
             }
@@ -261,8 +454,7 @@ pub fn show(view: &SettingsView) -> io::Result<Option<SettingsPatch>> {
                 DispatchMessageW(&msg);
             }
         }
-        let saved = ACTIVE.with(|slot| slot.borrow_mut().as_mut().and_then(|s| s.saved.take()));
-        drop(guard);
-        Ok(saved)
     }
+    std::mem::forget(_guard);
+    Ok(finish_and_destroy())
 }

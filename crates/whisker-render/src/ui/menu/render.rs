@@ -9,7 +9,7 @@ use crate::{
 use super::super::{
     Theme, UiRect, hairline,
     primitives::{
-        ShadowSpec, draw_checkmark, draw_divider, draw_outer_shadow, draw_rounded_fill,
+        ShadowSpec, draw_checkmark, draw_divider_with_color, draw_outer_shadow, draw_rounded_fill,
         draw_rounded_stroke,
     },
     rgba_color, safe_scale, with_alpha,
@@ -100,8 +100,14 @@ pub fn render_menu(
 
     let sep_l = panel.x + PANEL_INSET_X + 9.0;
     let sep_r = panel.right() - PANEL_INSET_X - 9.0;
+    let sep_alpha = if dark {
+        theme.divider[3].saturating_mul(3).clamp(72, 108)
+    } else {
+        theme.divider[3].saturating_mul(3).clamp(64, 96)
+    };
+    let sep_color = with_alpha(theme.divider, sep_alpha);
     for &sy in &layout.separator_ys {
-        draw_divider(&mut cv, sep_l, sep_r, sy, theme);
+        draw_divider_with_color(&mut cv, sep_l, sep_r, sy, sep_color);
     }
 
     let text_x = if layout.has_check_col {
@@ -144,9 +150,14 @@ pub fn render_menu(
                 fg,
             );
         }
-        let max_text_w = (rect.right() - text_x - TEXT_PAD_R).max(1.0);
+        let right_pad = if it.has_submenu {
+            TEXT_PAD_R + 10.0
+        } else {
+            TEXT_PAD_R
+        };
+        let max_text_w = (rect.right() - text_x - right_pad).max(1.0);
         let tlay = fit_single_line(font, layout.font_size, it.label, max_text_w);
-        let ty = rect.y + (rect.h - tlay.line_height / 1.3) * 0.5 - 1.0;
+        let ty = rect.y + (rect.h - tlay.line_height / 1.3) * 0.5 - 1.0 + st.text_y_offset;
         text::draw_weighted(
             &mut cv,
             font,
@@ -155,6 +166,17 @@ pub fn render_menu(
             rgba_color(fg),
             opts.embolden,
         );
+        if it.has_submenu {
+            let cx = rect.right() - 10.5;
+            let cy = rect.y + rect.h * 0.5;
+            let mut pb = tiny_skia::PathBuilder::new();
+            pb.move_to(cx - 2.2, cy - 3.6);
+            pb.line_to(cx + 1.6, cy);
+            pb.line_to(cx - 2.2, cy + 3.6);
+            if let Some(path) = pb.finish() {
+                cv.stroke(&path, rgba_color(fg), 1.5, tiny_skia::Transform::identity());
+            }
+        }
     }
 
     Some(cv.into_frame())

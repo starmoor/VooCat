@@ -1,25 +1,86 @@
-//! 设置面板子控件构建器：封装静态文本、输入框、开关、按钮、列表框与下拉选择框的创建。
+//! 设置面板子控件构建器：封装主窗口固定控件与滚动视口分页控件（自动平移坐标）的创建。
 
 use whisker_render::ui::controls::{ButtonKind, ToggleAlign};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Gdi::HFONT;
 
 use crate::ui::{
-    ChildSpec, SurfaceRole, set_cue_banner, spawn_child,
+    ChildSpec, SurfaceRole, dropdown, segmented, set_cue_banner, spawn_child,
     widgets::{self, WidgetKind},
 };
 
+use super::super::sidebar::SIDEBAR_W;
 use super::super::*;
-use super::{BoxRect, FontHandles};
+use super::{BoxRect, FontHandles, HEADER_H};
 
 pub(in crate::settings_dialog) struct Builder {
-    pub(in crate::settings_dialog) hwnd: HWND,
+    pub(in crate::settings_dialog) host: HWND,
+    pub(in crate::settings_dialog) pane: HWND,
     pub(in crate::settings_dialog) inst: HINSTANCE,
     pub(in crate::settings_dialog) dpi: i32,
     pub(in crate::settings_dialog) fonts: FontHandles,
 }
 
 impl Builder {
+    const fn to_pane(r: BoxRect) -> BoxRect {
+        BoxRect::new(r.x - SIDEBAR_W, r.y - HEADER_H, r.w, r.h)
+    }
+
+    pub(in crate::settings_dialog) unsafe fn host_label(
+        &self,
+        id: i32,
+        text: &str,
+        r: BoxRect,
+        section: bool,
+    ) {
+        let font = if section {
+            self.fonts.section
+        } else {
+            self.fonts.body
+        };
+        let spec = ChildSpec {
+            class: "STATIC",
+            text,
+            style: WS_CHILD | WS_VISIBLE,
+            x: r.x,
+            y: r.y,
+            w: r.w,
+            h: r.h,
+            id,
+        };
+        unsafe {
+            let _ = spawn_child(self.host, self.inst, font, self.dpi, &spec);
+        }
+    }
+
+    pub(in crate::settings_dialog) unsafe fn host_button(
+        &self,
+        id: i32,
+        text: &str,
+        r: BoxRect,
+        kind: ButtonKind,
+        bg: SurfaceRole,
+    ) -> HWND {
+        let font = if matches!(kind, ButtonKind::Primary) {
+            self.fonts.semibold
+        } else {
+            self.fonts.body
+        };
+        let spec = ChildSpec {
+            class: "BUTTON",
+            text,
+            style: WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_OWNERDRAW as u32),
+            x: r.x,
+            y: r.y,
+            w: r.w,
+            h: r.h,
+            id,
+        };
+        let h = unsafe { spawn_child(self.host, self.inst, font, self.dpi, &spec) };
+        unsafe { widgets::attach_widget(h, WidgetKind::Push { kind, bg }, false) };
+        h
+    }
+
     pub(in crate::settings_dialog) unsafe fn label_with(
         &self,
         id: i32,
@@ -28,18 +89,19 @@ impl Builder {
         font: HFONT,
         extra: u32,
     ) {
+        let p = Self::to_pane(r);
         let spec = ChildSpec {
             class: "STATIC",
             text,
             style: WS_CHILD | WS_VISIBLE | WINDOW_STYLE(extra),
-            x: r.x,
-            y: r.y,
-            w: r.w,
-            h: r.h,
+            x: p.x,
+            y: p.y,
+            w: p.w,
+            h: p.h,
             id,
         };
         unsafe {
-            let _ = spawn_child(self.hwnd, self.inst, font, self.dpi, &spec);
+            let _ = spawn_child(self.pane, self.inst, font, self.dpi, &spec);
         }
     }
 
@@ -66,7 +128,7 @@ impl Builder {
         extra: u32,
         cue: &str,
     ) {
-        let inner = frame.edit_inner();
+        let inner = Self::to_pane(frame.edit_inner());
         let spec = ChildSpec {
             class: "EDIT",
             text,
@@ -77,7 +139,7 @@ impl Builder {
             h: inner.h,
             id,
         };
-        let h = unsafe { spawn_child(self.hwnd, self.inst, self.fonts.body, self.dpi, &spec) };
+        let h = unsafe { spawn_child(self.pane, self.inst, self.fonts.body, self.dpi, &spec) };
         if !cue.is_empty() {
             unsafe { set_cue_banner(h, cue) };
         }
@@ -90,17 +152,18 @@ impl Builder {
         r: BoxRect,
         checked: bool,
     ) {
+        let p = Self::to_pane(r);
         let spec = ChildSpec {
             class: "BUTTON",
             text,
             style: WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_OWNERDRAW as u32),
-            x: r.x,
-            y: r.y,
-            w: r.w,
-            h: r.h,
+            x: p.x,
+            y: p.y,
+            w: p.w,
+            h: p.h,
             id,
         };
-        let h = unsafe { spawn_child(self.hwnd, self.inst, self.fonts.body, self.dpi, &spec) };
+        let h = unsafe { spawn_child(self.pane, self.inst, self.fonts.body, self.dpi, &spec) };
         unsafe {
             widgets::attach_widget(
                 h,
@@ -121,6 +184,7 @@ impl Builder {
         kind: ButtonKind,
         bg: SurfaceRole,
     ) -> HWND {
+        let p = Self::to_pane(r);
         let font = if matches!(kind, ButtonKind::Primary) {
             self.fonts.semibold
         } else {
@@ -130,19 +194,19 @@ impl Builder {
             class: "BUTTON",
             text,
             style: WS_CHILD | WS_VISIBLE | WS_TABSTOP | WINDOW_STYLE(BS_OWNERDRAW as u32),
-            x: r.x,
-            y: r.y,
-            w: r.w,
-            h: r.h,
+            x: p.x,
+            y: p.y,
+            w: p.w,
+            h: p.h,
             id,
         };
-        let h = unsafe { spawn_child(self.hwnd, self.inst, font, self.dpi, &spec) };
+        let h = unsafe { spawn_child(self.pane, self.inst, font, self.dpi, &spec) };
         unsafe { widgets::attach_widget(h, WidgetKind::Push { kind, bg }, false) };
         h
     }
 
     pub(in crate::settings_dialog) unsafe fn listbox(&self, id: i32, frame: BoxRect) -> HWND {
-        let inner = frame.list_inner();
+        let inner = Self::to_pane(frame.list_inner());
         let spec = ChildSpec {
             class: "LISTBOX",
             text: "",
@@ -157,7 +221,7 @@ impl Builder {
             h: inner.h,
             id,
         };
-        unsafe { spawn_child(self.hwnd, self.inst, self.fonts.body, self.dpi, &spec) }
+        unsafe { spawn_child(self.pane, self.inst, self.fonts.body, self.dpi, &spec) }
     }
 
     pub(in crate::settings_dialog) unsafe fn combo(
@@ -167,38 +231,52 @@ impl Builder {
         labels: &[&str],
         selected: usize,
     ) -> HWND {
-        let spec = ChildSpec {
-            class: "COMBOBOX",
-            text: "",
-            style: WS_CHILD
-                | WS_VISIBLE
-                | WS_VSCROLL
-                | WS_TABSTOP
-                | WINDOW_STYLE(CBS_DROPDOWNLIST as u32),
-            x: r.x,
-            y: r.y,
-            w: r.w,
-            h: 180,
-            id,
-        };
-        let h = unsafe { spawn_child(self.hwnd, self.inst, self.fonts.body, self.dpi, &spec) };
-        for label in labels {
-            let wide = to_wide(label);
-            unsafe {
-                SendMessageW(
-                    h,
-                    CB_ADDSTRING_MSG,
-                    Some(WPARAM(0)),
-                    Some(LPARAM(wide.as_ptr() as isize)),
-                );
-            }
+        let p = Self::to_pane(r);
+        unsafe {
+            dropdown::create_dropdown(
+                self.pane,
+                self.inst,
+                self.fonts.body,
+                self.dpi,
+                &dropdown::DropdownSpec {
+                    labels,
+                    selected,
+                    bg: SurfaceRole::Card,
+                    x: p.x,
+                    y: p.y,
+                    w: p.w,
+                    h: p.h,
+                    id,
+                },
+            )
         }
-        if !labels.is_empty() {
-            let idx = selected.min(labels.len() - 1);
-            unsafe {
-                SendMessageW(h, CB_SETCURSEL_MSG, Some(WPARAM(idx)), Some(LPARAM(0)));
-            }
+    }
+
+    pub(in crate::settings_dialog) unsafe fn segmented(
+        &self,
+        id: i32,
+        r: BoxRect,
+        labels: &[&str],
+        selected: usize,
+    ) -> HWND {
+        let p = Self::to_pane(r);
+        unsafe {
+            segmented::create_segmented(
+                self.pane,
+                self.inst,
+                (self.fonts.body, self.fonts.semibold),
+                self.dpi,
+                &segmented::SegmentedSpec {
+                    labels,
+                    selected,
+                    bg: SurfaceRole::Card,
+                    x: p.x,
+                    y: p.y,
+                    w: p.w,
+                    h: p.h,
+                    id,
+                },
+            )
         }
-        h
     }
 }

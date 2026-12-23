@@ -4,7 +4,7 @@ use whisker_platform::settings::{format_token_usage_text, token_usage_loader};
 use whisker_render::ui::controls::ButtonKind;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Gdi::InvalidateRect;
-use windows::Win32::UI::WindowsAndMessaging::{GetDlgItem, SetWindowTextW};
+use windows::Win32::UI::WindowsAndMessaging::SetWindowTextW;
 use windows::core::PCWSTR;
 
 use crate::{to_wide, ui::SurfaceRole};
@@ -51,7 +51,7 @@ pub(in crate::settings_dialog) unsafe fn populate_token_usage_card(b: &Builder) 
 /// 点击「刷新」按钮时重新读取 Token 用量并更新展示。
 pub(super) unsafe fn handle_refresh(hwnd: HWND) {
     let text = load_formatted_text();
-    if let Ok(ctrl) = unsafe { GetDlgItem(Some(hwnd), ID_TOKEN_TEXT) } {
+    if let Some(ctrl) = unsafe { crate::settings_dialog::get_ctrl(hwnd, ID_TOKEN_TEXT) } {
         let wide = to_wide(&text);
         unsafe {
             let _ = SetWindowTextW(ctrl, PCWSTR(wide.as_ptr()));

@@ -14,7 +14,7 @@ pub(super) unsafe fn hide_window(hwnd: HWND) {
         {
             win.visible = false;
             win.dirty = [false; NUM_EDITS];
-            win.wheel_rem = 0;
+            win.scroll.reset_wheel();
             win.pane_cache = None;
         }
     });

@@ -1,68 +1,62 @@
-//! 原生 Win32「猫咪属性面板」弹窗：macOS 15 分组卡片风格，内置五套全局主题即时热切、双层心情、公开状态进度条、体态摘要与 Per-Monitor DPI 支持。
-//! 子模块导航：几何布局与控件管理 `layout`；双缓冲卡片与进度条绘制 `paint`。
+//! 窄长型「猫咪状态」无边框毛玻璃浮卡：支持右键菜单弹出与托盘图标悬停快览，点击卡外或按 Esc 立即收起。
+//! 子模块导航：托盘悬停非模态浮卡 `hover`；窄长网格常量 `layout`；毛玻璃与四段左右对齐绘制 `paint`。
 
+mod hover;
 mod layout;
 mod paint;
 
 use std::{cell::RefCell, io};
 
 use whisker_platform::cat_attributes::CatAttributesView;
-use whisker_render::ui::UiThemePreset;
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::{HBRUSH, InvalidateRect};
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
+use windows::Win32::Graphics::Gdi::{HBRUSH, InvalidateRect, ScreenToClient};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
-use windows::Win32::UI::Controls::DRAWITEMSTRUCT;
+use windows::Win32::UI::Input::KeyboardAndMouse::VK_ESCAPE;
 use windows::Win32::UI::WindowsAndMessaging::{
-    BN_CLICKED, CBN_SELCHANGE, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW,
-    DestroyWindow, DispatchMessageW, GetDlgItem, GetMessageW, IDCANCEL, IsDialogMessageW, MSG,
-    PostQuitMessage, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow,
-    SetWindowPos, ShowWindow, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE,
-    WM_COMMAND, WM_CTLCOLORBTN, WM_DPICHANGED, WM_DRAWITEM, WM_ERASEBKGND, WM_PAINT,
-    WM_SETTINGCHANGE, WS_CAPTION, WS_CLIPCHILDREN, WS_SYSMENU,
+    CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
+    GetCursorPos, GetMessageW, HTCAPTION, HTCLIENT, MSG, PostQuitMessage, SW_SHOWNORMAL,
+    SWP_NOACTIVATE, SWP_NOZORDER, SetForegroundWindow, SetWindowPos, ShowWindow, TranslateMessage,
+    WA_INACTIVE, WM_ACTIVATE, WM_CLOSE, WM_DPICHANGED, WM_ERASEBKGND, WM_KEYDOWN, WM_NCHITTEST,
+    WM_PAINT, WM_SETTINGCHANGE,
 };
 use windows::core::PCWSTR;
 
 use crate::{
     to_io, to_wide,
     ui::{
-        DM_GETDEFID, SurfaceRole, UiBrushes, UiFonts, apply_fonts_to_tree, apply_window_chrome,
-        center_in_work, ctlcolor_btn, cursor_dpi_and_work, def_id_result, init_common_controls,
-        outer_size_for_client, segmented, theme, widgets,
+        UiFonts, cursor_dpi_and_work,
+        floating_shell::{SHELL_EX_STYLE, SHELL_STYLE, apply_shell_chrome},
+        init_common_controls, outer_size_for_client, scale_dpi, theme,
     },
 };
 
-use layout::{
-    CLIENT_H, CLIENT_W, ID_CLOSE_BTN, ID_THEME_SEG, apply_layout, populate_controls,
-    preset_from_index,
-};
-use paint::paint_dialog;
+use layout::{CLIENT_H, CLIENT_W};
+use paint::paint_card;
 
-const DIALOG_CLASS: &str = "VooCatCatAttributesDialog";
-const WIN_STYLE: WINDOW_STYLE = WINDOW_STYLE(WS_CAPTION.0 | WS_SYSMENU.0 | WS_CLIPCHILDREN.0);
-const WIN_EX_STYLE: WINDOW_EX_STYLE = WINDOW_EX_STYLE(0);
+const DIALOG_CLASS: &str = "VooCatCatAttributesCard";
+const DRAG_BAND_H: i32 = 42;
 
-struct AttributesDialogState {
+struct CardState {
+    hwnd: HWND,
     dpi: i32,
     fonts: UiFonts,
-    brushes: UiBrushes,
+    acrylic: bool,
+    armed: bool,
     view: CatAttributesView,
-    initial_preset: UiThemePreset,
-    selected_preset: UiThemePreset,
     done: bool,
 }
 
 thread_local! {
-    static ACTIVE: RefCell<Option<AttributesDialogState>> = const { RefCell::new(None) };
+    static ACTIVE: RefCell<Option<CardState>> = const { RefCell::new(None) };
 }
 
-struct DialogGuard {
+struct CardGuard {
     hwnd: HWND,
 }
 
-impl Drop for DialogGuard {
+impl Drop for CardGuard {
     fn drop(&mut self) {
         if !self.hwnd.is_invalid() {
-            // SAFETY: 模态窗口句柄归当前 UI 线程独占。
             unsafe {
                 let _ = DestroyWindow(self.hwnd);
             }
@@ -71,7 +65,7 @@ impl Drop for DialogGuard {
     }
 }
 
-fn with_active<R>(f: impl FnOnce(&mut AttributesDialogState) -> R) -> Option<R> {
+fn with_active<R>(f: impl FnOnce(&mut CardState) -> R) -> Option<R> {
     ACTIVE
         .try_with(|slot| {
             slot.try_borrow_mut()
@@ -82,23 +76,103 @@ fn with_active<R>(f: impl FnOnce(&mut AttributesDialogState) -> R) -> Option<R> 
         .flatten()
 }
 
-/// 打开模态「猫咪属性面板」弹窗；若用户在面板内切换了主题预设，返回新主题键名供上层持久化，否则返回 `None`。
-pub fn show(view: &CatAttributesView) -> io::Result<Option<String>> {
-    if ACTIVE.with(|slot| slot.borrow().is_some()) {
-        return Ok(None);
+fn place_near_cursor(w: i32, h: i32, work: RECT, dpi: i32) -> (i32, i32) {
+    let mut pt = POINT::default();
+    unsafe {
+        let _ = GetCursorPos(&mut pt);
+    }
+    let gap = scale_dpi(14, dpi);
+    let edge = scale_dpi(8, dpi);
+    let mut x = pt.x + gap;
+    if x + w > work.right - edge {
+        x = pt.x - w - gap;
+    }
+    let max_x = (work.right - edge - w).max(work.left + edge);
+    let mut y = pt.y - h / 2;
+    let max_y = (work.bottom - edge - h).max(work.top + edge);
+    x = x.clamp(work.left + edge, max_x);
+    y = y.clamp(work.top + edge, max_y);
+    (x, y)
+}
+
+/// 在系统托盘图标上方弹出或刷新非模态迷你状态浮卡。
+pub fn show_hover(view: &CatAttributesView, anchor: Option<RECT>) {
+    hover::show_or_update(view, anchor);
+}
+
+/// 关闭系统托盘悬停状态浮卡（未显示时为空操作）。
+pub fn hide_hover() {
+    hover::hide();
+}
+
+/// 托盘悬停状态浮卡当前是否正在显示。
+pub(crate) fn is_hover_open() -> bool {
+    hover::is_open()
+}
+
+/// 响应全局主题或字体切换，热刷新当前已打开的猫咪状态卡（含托盘悬停卡与菜单浮卡）。
+pub(crate) fn refresh_appearance(font_changed: bool) {
+    hover::refresh_appearance(font_changed);
+    let info = with_active(|s| {
+        let old = if font_changed {
+            Some(std::mem::replace(&mut s.fonts, UiFonts::new(s.dpi)))
+        } else {
+            None
+        };
+        (s.hwnd, s.dpi, old)
+    });
+    if let Some((hwnd, dpi, old_fonts)) = info
+        && !hwnd.is_invalid()
+    {
+        unsafe {
+            let acrylic = apply_shell_chrome(hwnd, CLIENT_W, CLIENT_H, dpi);
+            with_active(|s| s.acrylic = acrylic);
+            let _ = InvalidateRect(Some(hwnd), None, false);
+        }
+        drop(old_fonts);
+    }
+}
+
+fn finish_and_destroy() {
+    let hwnd = ACTIVE
+        .try_with(|slot| {
+            let mut g = slot.try_borrow_mut().ok()?;
+            let state = g.take()?;
+            Some(state.hwnd)
+        })
+        .ok()
+        .flatten();
+    if let Some(hwnd) = hwnd
+        && !hwnd.is_invalid()
+    {
+        unsafe {
+            let _ = DestroyWindow(hwnd);
+        }
+    }
+}
+
+fn open_window(view: &CatAttributesView) -> io::Result<HWND> {
+    hover::hide();
+    if let Some(existing) = with_active(|s| s.hwnd)
+        && !existing.is_invalid()
+    {
+        with_active(|s| s.view = view.clone());
+        unsafe {
+            let _ = InvalidateRect(Some(existing), None, false);
+            let _ = ShowWindow(existing, SW_SHOWNORMAL);
+            let _ = SetForegroundWindow(existing);
+        }
+        return Ok(existing);
     }
     init_common_controls();
 
-    let initial_preset = UiThemePreset::parse(&view.ui_theme).unwrap_or_else(theme::preset);
-    let _ = theme::set_preset(initial_preset);
-
     let class = to_wide(DIALOG_CLASS);
-    let title = to_wide("猫咪属性");
+    let title = to_wide("猫咪状态");
     let (dpi, work) = cursor_dpi_and_work();
-    let (width, height) = outer_size_for_client(CLIENT_W, CLIENT_H, WIN_STYLE, WIN_EX_STYLE, dpi);
-    let (x, y) = center_in_work(width, height, work);
+    let (width, height) =
+        outer_size_for_client(CLIENT_W, CLIENT_H, SHELL_STYLE, SHELL_EX_STYLE, dpi);
+    let (x, y) = place_near_cursor(width, height, work, dpi);
 
-    // SAFETY: 窗口、字体与全局状态由 DialogGuard 统一负责成对销毁。
     unsafe {
         let instance = GetModuleHandleW(None).map_err(to_io)?;
         crate::register_window_class(
@@ -109,24 +183,21 @@ pub fn show(view: &CatAttributesView) -> io::Result<Option<String>> {
             HBRUSH::default(),
         )?;
         ACTIVE.with(|slot| {
-            *slot.borrow_mut() = Some(AttributesDialogState {
+            *slot.borrow_mut() = Some(CardState {
+                hwnd: HWND::default(),
                 dpi,
                 fonts: UiFonts::new(dpi),
-                brushes: UiBrushes::new(),
+                acrylic: false,
+                armed: false,
                 view: view.clone(),
-                initial_preset,
-                selected_preset: initial_preset,
                 done: false,
             });
         });
-        let mut guard = DialogGuard {
-            hwnd: HWND::default(),
-        };
-        let hwnd = CreateWindowExW(
-            WIN_EX_STYLE,
+        let hwnd = match CreateWindowExW(
+            SHELL_EX_STYLE,
             PCWSTR(class.as_ptr()),
             PCWSTR(title.as_ptr()),
-            WIN_STYLE,
+            SHELL_STYLE,
             x,
             y,
             width,
@@ -135,24 +206,54 @@ pub fn show(view: &CatAttributesView) -> io::Result<Option<String>> {
             None,
             Some(HINSTANCE(instance.0)),
             None,
-        )
-        .map_err(to_io)?;
-        guard.hwnd = hwnd;
-        apply_window_chrome(hwnd);
-        crate::settings_dialog::apply_app_icon(hwnd, HINSTANCE(instance.0));
-
-        let seg_fonts = ACTIVE.with(|slot| {
-            slot.borrow()
-                .as_ref()
-                .map(|s| (s.fonts.body, s.fonts.semibold))
+        ) {
+            Ok(h) => h,
+            Err(e) => {
+                finish_and_destroy();
+                return Err(to_io(e));
+            }
+        };
+        let acrylic = apply_shell_chrome(hwnd, CLIENT_W, CLIENT_H, dpi);
+        with_active(|s| {
+            s.hwnd = hwnd;
+            s.acrylic = acrylic;
         });
-        if let Some(fonts_pair) = seg_fonts {
-            populate_controls(hwnd, HINSTANCE(instance.0), dpi, fonts_pair, initial_preset);
-        }
-        theme::apply_tree_control_themes(hwnd);
         let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
         let _ = SetForegroundWindow(hwnd);
+        with_active(|s| s.armed = true);
+        Ok(hwnd)
+    }
+}
 
+/// 非阻塞弹出「猫咪状态」无边框毛玻璃浮卡（点击卡外或按 Esc 自动收起）。
+pub fn open_modeless(view: &CatAttributesView) -> io::Result<()> {
+    let _ = open_window(view)?;
+    Ok(())
+}
+
+/// 主消息泵每拍调用：若浮卡已失焦或按 Esc 关闭，立即销毁窗口并释放状态。
+pub(crate) fn poll_closed() {
+    if with_active(|s| s.done).unwrap_or(false) {
+        finish_and_destroy();
+    }
+}
+
+/// 进程退出时关闭尚未收起的猫咪状态浮卡。
+pub(crate) fn close() {
+    hover::hide();
+    if with_active(|_| ()).is_some() {
+        finish_and_destroy();
+    }
+}
+
+/// 兼容旧调用方的模态打开入口。
+pub fn show(view: &CatAttributesView) -> io::Result<Option<String>> {
+    if ACTIVE.with(|slot| slot.borrow().is_some()) {
+        return Ok(None);
+    }
+    let hwnd = open_window(view)?;
+    let _guard = CardGuard { hwnd };
+    unsafe {
         let mut msg = MSG::default();
         while !ACTIVE.with(|slot| slot.borrow().as_ref().is_none_or(|s| s.done)) {
             let ret = GetMessageW(&mut msg, None, 0, 0);
@@ -163,71 +264,13 @@ pub fn show(view: &CatAttributesView) -> io::Result<Option<String>> {
             if ret.0 < 0 {
                 break;
             }
-            if !IsDialogMessageW(hwnd, &msg).as_bool() {
-                let _ = TranslateMessage(&msg);
-                DispatchMessageW(&msg);
-            }
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
         }
-        let changed = ACTIVE.with(|slot| {
-            slot.borrow().as_ref().and_then(|s| {
-                (s.selected_preset != s.initial_preset)
-                    .then(|| s.selected_preset.as_str().to_string())
-            })
-        });
-        drop(guard);
-        Ok(changed)
     }
-}
-
-unsafe fn refresh_theme_chrome(hwnd: HWND) {
-    with_active(|s| s.brushes = UiBrushes::new());
-    unsafe {
-        apply_window_chrome(hwnd);
-        theme::apply_tree_control_themes(hwnd);
-        theme::redraw_window_tree(hwnd);
-        let _ = InvalidateRect(Some(hwnd), None, false);
-    }
-}
-
-unsafe fn handle_theme_switch(hwnd: HWND) {
-    let Ok(seg) = (unsafe { GetDlgItem(Some(hwnd), ID_THEME_SEG) }) else {
-        return;
-    };
-    let idx = unsafe { segmented::get_sel(seg) };
-    let next = preset_from_index(idx);
-    with_active(|s| s.selected_preset = next);
-    let _ = theme::set_preset(next);
-    unsafe { refresh_theme_chrome(hwnd) };
-}
-
-unsafe fn handle_dpi_changed(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) {
-    let new_dpi = ((wparam.0 & 0xFFFF) as i32).max(96);
-    let suggested = unsafe { &*(lparam.0 as *const RECT) };
-    let swap = with_active(|s| {
-        s.dpi = new_dpi;
-        let old_h = s.fonts.handles();
-        let next = UiFonts::new(new_dpi);
-        let new_h = next.handles();
-        let pair = (next.body, next.semibold);
-        (std::mem::replace(&mut s.fonts, next), old_h, new_h, pair)
-    });
-    unsafe {
-        let _ = SetWindowPos(
-            hwnd,
-            None,
-            suggested.left,
-            suggested.top,
-            suggested.right - suggested.left,
-            suggested.bottom - suggested.top,
-            SWP_NOZORDER | SWP_NOACTIVATE,
-        );
-        if let Some((old_fonts, old_h, new_h, pair)) = swap {
-            apply_fonts_to_tree(hwnd, old_h, new_h, new_dpi);
-            apply_layout(hwnd, new_dpi, pair);
-            drop(old_fonts);
-        }
-        let _ = InvalidateRect(Some(hwnd), None, false);
-    }
+    std::mem::forget(_guard);
+    finish_and_destroy();
+    Ok(None)
 }
 
 unsafe extern "system" fn wnd_proc(
@@ -236,45 +279,71 @@ unsafe extern "system" fn wnd_proc(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
-    let res = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match msg {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| match msg {
         WM_ERASEBKGND => LRESULT(1),
-        WM_PAINT => {
-            with_active(|s| unsafe {
-                paint_dialog(hwnd, s.dpi, &s.fonts, &s.view);
+        WM_NCHITTEST => {
+            let dpi = with_active(|s| s.dpi).unwrap_or(96);
+            let mut pt = POINT {
+                x: (lparam.0 & 0xFFFF) as i16 as i32,
+                y: ((lparam.0 >> 16) & 0xFFFF) as i16 as i32,
+            };
+            if unsafe { ScreenToClient(hwnd, &mut pt).as_bool() }
+                && pt.y >= 0
+                && pt.y < scale_dpi(DRAG_BAND_H, dpi)
+            {
+                return LRESULT(HTCAPTION as isize);
+            }
+            LRESULT(HTCLIENT as isize)
+        }
+        WM_KEYDOWN if (wparam.0 & 0xFFFF) as u16 == VK_ESCAPE.0 => {
+            with_active(|s| s.done = true);
+            LRESULT(0)
+        }
+        WM_ACTIVATE if (wparam.0 & 0xFFFF) as u32 == WA_INACTIVE => {
+            with_active(|s| {
+                if s.armed {
+                    s.done = true;
+                }
             });
             LRESULT(0)
         }
-        DM_GETDEFID => def_id_result(IDCANCEL.0),
-        WM_DRAWITEM if lparam.0 != 0 => {
-            let dis = unsafe { &*(lparam.0 as *const DRAWITEMSTRUCT) };
-            let dpi = with_active(|s| s.dpi).unwrap_or(96);
-            if unsafe { widgets::draw_owner_item(dis, dpi) } {
-                LRESULT(1)
-            } else {
-                unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) }
-            }
-        }
-        WM_CTLCOLORBTN => {
-            let ctrl = HWND(lparam.0 as *mut core::ffi::c_void);
-            with_active(|s| unsafe { ctlcolor_btn(ctrl, &s.brushes, SurfaceRole::Window) })
-                .unwrap_or_else(|| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
+        WM_PAINT => {
+            with_active(|s| unsafe {
+                paint_card(hwnd, s.dpi, s.acrylic, &s.fonts, &s.view);
+            });
+            LRESULT(0)
         }
         WM_DPICHANGED if lparam.0 != 0 => {
-            unsafe { handle_dpi_changed(hwnd, wparam, lparam) };
+            let new_dpi = ((wparam.0 & 0xFFFF) as i32).max(96);
+            let s_rc = unsafe { &*(lparam.0 as *const RECT) };
+            let old_fonts = with_active(|s| {
+                s.dpi = new_dpi;
+                std::mem::replace(&mut s.fonts, UiFonts::new(new_dpi))
+            });
+            unsafe {
+                let _ = SetWindowPos(
+                    hwnd,
+                    None,
+                    s_rc.left,
+                    s_rc.top,
+                    s_rc.right - s_rc.left,
+                    s_rc.bottom - s_rc.top,
+                    SWP_NOZORDER | SWP_NOACTIVATE,
+                );
+                drop(old_fonts);
+                let acrylic = apply_shell_chrome(hwnd, CLIENT_W, CLIENT_H, new_dpi);
+                with_active(|s| s.acrylic = acrylic);
+                let _ = InvalidateRect(Some(hwnd), None, false);
+            }
             LRESULT(0)
         }
         WM_SETTINGCHANGE if theme::is_immersive_color_change(lparam) => {
             theme::sync_system_theme();
-            unsafe { refresh_theme_chrome(hwnd) };
-            LRESULT(0)
-        }
-        WM_COMMAND => {
-            let id = (wparam.0 & 0xFFFF) as i32;
-            let code = ((wparam.0 >> 16) & 0xFFFF) as u32;
-            if id == ID_THEME_SEG && code == CBN_SELCHANGE {
-                unsafe { handle_theme_switch(hwnd) };
-            } else if id == ID_CLOSE_BTN && code == BN_CLICKED {
-                with_active(|s| s.done = true);
+            let dpi = with_active(|s| s.dpi).unwrap_or(96);
+            unsafe {
+                let acrylic = apply_shell_chrome(hwnd, CLIENT_W, CLIENT_H, dpi);
+                with_active(|s| s.acrylic = acrylic);
+                let _ = InvalidateRect(Some(hwnd), None, false);
             }
             LRESULT(0)
         }
@@ -283,6 +352,6 @@ unsafe extern "system" fn wnd_proc(
             LRESULT(0)
         }
         _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
-    }));
-    res.unwrap_or_else(|_| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
+    }))
+    .unwrap_or_else(|_| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
 }

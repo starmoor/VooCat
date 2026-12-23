@@ -15,17 +15,21 @@ use super::{App, ContextAction};
 
 mod appearance;
 
-/// 仅向极简右键主菜单追加动态番茄钟控制项。
+/// 向二级「专注与效率」分组追加动态番茄钟控制项（带 `"专注与效率\t"` 分组前缀）。
 pub(super) fn append_pomodoro_items(
     items: &mut Vec<(String, Option<ContextAction>)>,
     settings: &AppSettings,
     pomodoro: &PomodoroStatus,
 ) {
+    const GROUP: &str = "专注与效率";
     match pomodoro.phase {
         PomodoroPhase::Idle => {
             let cfg = settings.pomodoro_config();
             items.push((
-                format!("开始番茄钟（{}/{}）", cfg.focus_mins, cfg.break_mins),
+                format!(
+                    "{GROUP}\t开始番茄钟（{}/{}）",
+                    cfg.focus_mins, cfg.break_mins
+                ),
                 Some(ContextAction::PomodoroStart),
             ));
         }
@@ -38,22 +42,31 @@ pub(super) fn append_pomodoro_items(
                 "休息中"
             };
             items.push((
-                format!("番茄钟：{phase_state} {}", pomodoro.remaining_label),
+                format!(
+                    "{GROUP}\t!番茄钟：{phase_state} {}",
+                    pomodoro.remaining_label
+                ),
                 None,
             ));
             if pomodoro.paused {
                 items.push((
-                    "恢复番茄钟".to_string(),
+                    format!("{GROUP}\t恢复番茄钟"),
                     Some(ContextAction::PomodoroResume),
                 ));
             } else {
-                items.push(("暂停番茄钟".to_string(), Some(ContextAction::PomodoroPause)));
+                items.push((
+                    format!("{GROUP}\t暂停番茄钟"),
+                    Some(ContextAction::PomodoroPause),
+                ));
             }
             items.push((
-                "跳过当前阶段".to_string(),
+                format!("{GROUP}\t跳过当前阶段"),
                 Some(ContextAction::PomodoroSkip),
             ));
-            items.push(("结束番茄钟".to_string(), Some(ContextAction::PomodoroStop)));
+            items.push((
+                format!("{GROUP}\t结束番茄钟"),
+                Some(ContextAction::PomodoroStop),
+            ));
         }
     }
 }
@@ -242,6 +255,7 @@ impl App {
             },
             ContextAction::StickyNotes => self.open_sticky_notes(),
             ContextAction::PetProfile => self.open_pet_profile(),
+            ContextAction::CatAttributes => self.open_cat_attributes(),
             _ => return Ok(false),
         }
         Ok(true)

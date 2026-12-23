@@ -116,7 +116,7 @@ pub(super) unsafe fn handle_change_data_dir(hwnd: HWND) {
         }
     });
     if let Some(text) = hint
-        && let Ok(ctrl) = unsafe { GetDlgItem(Some(hwnd), ID_DATA_DIR_HINT) }
+        && let Some(ctrl) = unsafe { crate::settings_dialog::get_ctrl(hwnd, ID_DATA_DIR_HINT) }
     {
         let w = to_wide(&text);
         unsafe {

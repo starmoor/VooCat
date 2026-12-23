@@ -2,27 +2,28 @@
 
 use whisker_render::{
     canvas::Canvas,
-    ui::{PanelSurface, UiRect, primitives::draw_rounded_fill},
+    frame::Frame,
+    ui::{PanelSurface, Theme, UiRect, controls::ButtonKind, primitives::draw_rounded_fill},
 };
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
     CLEARTYPE_QUALITY, CLIP_DEFAULT_PRECIS, CreateFontW, DEFAULT_CHARSET, DT_CENTER, DT_NOPREFIX,
-    DT_SINGLELINE, DT_VCENTER, FW_BOLD, GetDC, HFONT, InvalidateRect, OUT_DEFAULT_PRECIS,
-    ReleaseDC,
+    DT_SINGLELINE, DT_VCENTER, FW_BOLD, HFONT, InvalidateRect, OUT_DEFAULT_PRECIS,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    BS_OWNERDRAW, CreateWindowExW, GetClientRect, GetDlgItem, HMENU, SWP_NOACTIVATE, SWP_NOZORDER,
-    SendMessageW, SetWindowPos, SetWindowTextW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_SETFONT,
-    WS_CHILD, WS_TABSTOP, WS_VISIBLE,
+    BS_OWNERDRAW, CreateWindowExW, GetDlgItem, HMENU, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW,
+    SetWindowPos, SetWindowTextW, WINDOW_EX_STYLE, WINDOW_STYLE, WM_SETFONT, WS_CHILD, WS_TABSTOP,
+    WS_VISIBLE,
 };
 use windows::core::PCWSTR;
 
 use crate::{
     to_wide,
     ui::{
-        CompositedLabel, blit_frame,
-        floating_shell::{paint_shell_frame, title_rect},
+        CompositedLabel, SurfaceRole,
+        floating_shell::{paint_shell_frame_with, title_rect},
         scale_dpi, theme,
+        widgets::{self, WidgetKind, composite_premul_over},
     },
 };
 
@@ -84,10 +85,15 @@ pub(super) unsafe fn create_buttons(
         to_wide("BUTTON"),
         with_state(|s| s.fonts.caption).unwrap_or_default(),
     );
-    for (id, label, lx) in [
-        (ID_BTN_TOGGLE, snap.pause_button_label(), MINI_BTN_XS[0]),
-        (ID_BTN_SKIP, "跳过", MINI_BTN_XS[1]),
-        (ID_BTN_STOP, "停止", MINI_BTN_XS[2]),
+    for (id, label, lx, kind) in [
+        (
+            ID_BTN_TOGGLE,
+            snap.pause_button_label(),
+            MINI_BTN_XS[0],
+            ButtonKind::Primary,
+        ),
+        (ID_BTN_SKIP, "跳过", MINI_BTN_XS[1], ButtonKind::Secondary),
+        (ID_BTN_STOP, "停止", MINI_BTN_XS[2], ButtonKind::Secondary),
     ] {
         let wide = to_wide(label);
         let ctrl = unsafe {
@@ -107,14 +113,24 @@ pub(super) unsafe fn create_buttons(
             )
             .unwrap_or_default()
         };
-        if !ctrl.is_invalid() && !font.is_invalid() {
+        if !ctrl.is_invalid() {
             unsafe {
-                SendMessageW(
+                widgets::attach_widget(
                     ctrl,
-                    WM_SETFONT,
-                    Some(WPARAM(font.0 as usize)),
-                    Some(LPARAM(1)),
+                    WidgetKind::Push {
+                        kind,
+                        bg: SurfaceRole::Window,
+                    },
+                    false,
                 );
+                if !font.is_invalid() {
+                    SendMessageW(
+                        ctrl,
+                        WM_SETFONT,
+                        Some(WPARAM(font.0 as usize)),
+                        Some(LPARAM(1)),
+                    );
+                }
             }
         }
     }
@@ -152,17 +168,10 @@ pub(super) unsafe fn sync_toggle_label(hwnd: HWND, snap: MiniPomodoroSnapshot) {
     }
 }
 
-pub(super) unsafe fn paint_progress_overlay(hwnd: HWND, snap: MiniPomodoroSnapshot, dpi: i32) {
-    let mut rc = RECT::default();
-    if !unsafe { GetClientRect(hwnd, &mut rc).is_ok() } {
-        return;
-    }
-    let pw = rc.right.saturating_sub(rc.left).max(0) as u32;
-    let ph = rc.bottom.saturating_sub(rc.top).max(0) as u32;
-    let Some(mut cv) = Canvas::new_pixels(pw, ph, dpi as f32 / 96.0) else {
+fn overlay_progress_bar(frame: &mut Frame, snap: MiniPomodoroSnapshot, scale: f32, t: &Theme) {
+    let Some(mut cv) = Canvas::new_pixels(frame.width, frame.height, scale) else {
         return;
     };
-    let t = theme::current();
     let track = if t.is_dark() {
         [255, 255, 255, 36]
     } else {
@@ -191,14 +200,8 @@ pub(super) unsafe fn paint_progress_overlay(hwnd: HWND, snap: MiniPomodoroSnapsh
             accent,
         );
     }
-    let frame = cv.into_frame();
-    let hdc = unsafe { GetDC(Some(hwnd)) };
-    if !hdc.is_invalid() {
-        unsafe {
-            blit_frame(hdc, 0, 0, &frame);
-            ReleaseDC(Some(hwnd), hdc);
-        }
-    }
+    let overlay = cv.into_frame();
+    composite_premul_over(frame, &overlay);
 }
 
 pub(super) unsafe fn paint_mini_window(
@@ -242,7 +245,15 @@ pub(super) unsafe fn paint_mini_window(
         },
     ];
     unsafe {
-        paint_shell_frame(hwnd, dpi, CLIENT_W, acrylic, hovered, &surface, &labels);
-        paint_progress_overlay(hwnd, snap, dpi);
+        paint_shell_frame_with(
+            hwnd,
+            dpi,
+            CLIENT_W,
+            acrylic,
+            hovered,
+            &surface,
+            &labels,
+            |frame, scale, theme| overlay_progress_bar(frame, snap, scale, theme),
+        );
     }
 }

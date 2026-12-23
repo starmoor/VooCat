@@ -123,6 +123,18 @@ impl Platform for WinPlatform {
         crate::settings_dialog::show(view)
     }
 
+    fn open_settings_modeless(
+        &self,
+        view: &whisker_platform::settings::SettingsView,
+    ) -> io::Result<bool> {
+        crate::settings_dialog::open_modeless(view)?;
+        Ok(true)
+    }
+
+    fn poll_settings_modeless(&self) -> Option<Option<whisker_platform::settings::SettingsPatch>> {
+        crate::settings_dialog::poll_result()
+    }
+
     fn toggle_debug_window(&self) -> io::Result<()> {
         crate::debug_window::toggle()
     }
@@ -172,9 +184,8 @@ impl Platform for WinPlatform {
     }
 
     fn apply_ui_theme(&self, preset: &str) {
-        let resolved = whisker_render::ui::UiThemePreset::parse(preset)
-            .unwrap_or(whisker_render::ui::UiThemePreset::System);
-        let _ = crate::ui::theme::set_preset(resolved);
+        let resolved = whisker_render::ui::UiThemeSpec::parse(preset).unwrap_or_default();
+        let _ = crate::ui::theme::set_spec(resolved);
     }
 
     fn open_cat_attributes(
@@ -182,5 +193,22 @@ impl Platform for WinPlatform {
         view: &whisker_platform::cat_attributes::CatAttributesView,
     ) -> io::Result<Option<String>> {
         crate::cat_attributes_dialog::show(view)
+    }
+
+    fn open_cat_attributes_modeless(
+        &self,
+        view: &whisker_platform::cat_attributes::CatAttributesView,
+    ) -> io::Result<bool> {
+        crate::cat_attributes_dialog::open_modeless(view)?;
+        Ok(true)
+    }
+
+    fn show_tray_status_card(&self, view: &whisker_platform::cat_attributes::CatAttributesView) {
+        let anchor = crate::window::tray_icon_rect();
+        crate::cat_attributes_dialog::show_hover(view, anchor);
+    }
+
+    fn hide_tray_status_card(&self) {
+        crate::cat_attributes_dialog::hide_hover();
     }
 }

@@ -186,6 +186,86 @@ pub(crate) unsafe fn paint_shell_frame(
     surface: &PanelSurface<'_>,
     labels: &[CompositedLabel<'_>],
 ) {
+    unsafe {
+        paint_shell_frame_with(
+            hwnd,
+            dpi,
+            client_w,
+            acrylic,
+            close_hovered,
+            surface,
+            labels,
+            |_, _, _| {},
+        );
+    }
+}
+
+/// 绘制浮窗背景帧、可选前景叠加层、顶部极简关闭按钮与可选 ClearType 标题/标签集合。
+#[allow(clippy::too_many_arguments)]
+pub(crate) unsafe fn paint_shell_frame_with(
+    hwnd: HWND,
+    dpi: i32,
+    client_w: i32,
+    acrylic: bool,
+    close_hovered: bool,
+    surface: &PanelSurface<'_>,
+    labels: &[CompositedLabel<'_>],
+    overlay: impl FnOnce(&mut Frame, f32, &Theme),
+) {
+    unsafe {
+        paint_frame_impl(
+            hwnd,
+            dpi,
+            client_w,
+            acrylic,
+            Some(close_hovered),
+            None,
+            surface,
+            labels,
+            overlay,
+        );
+    }
+}
+
+/// 绘制无关闭按钮的极简毛玻璃浮卡帧（支持在 Win11 Acrylic 上叠加主题色晕，适用于托盘悬停状态卡等纯展示浮层）。
+#[allow(clippy::too_many_arguments)]
+pub(crate) unsafe fn paint_popover_frame_with(
+    hwnd: HWND,
+    dpi: i32,
+    client_w: i32,
+    acrylic: bool,
+    acrylic_tint: [u8; 4],
+    surface: &PanelSurface<'_>,
+    labels: &[CompositedLabel<'_>],
+    overlay: impl FnOnce(&mut Frame, f32, &Theme),
+) {
+    unsafe {
+        paint_frame_impl(
+            hwnd,
+            dpi,
+            client_w,
+            acrylic,
+            None,
+            Some(acrylic_tint),
+            surface,
+            labels,
+            overlay,
+        );
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+unsafe fn paint_frame_impl(
+    hwnd: HWND,
+    dpi: i32,
+    client_w: i32,
+    acrylic: bool,
+    close_hovered: Option<bool>,
+    acrylic_tint: Option<[u8; 4]>,
+    surface: &PanelSurface<'_>,
+    labels: &[CompositedLabel<'_>],
+    overlay: impl FnOnce(&mut Frame, f32, &Theme),
+) {
     let mut ps = PAINTSTRUCT::default();
     let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
     let mut rc = RECT::default();
@@ -200,7 +280,15 @@ pub(crate) unsafe fn paint_shell_frame(
             render_panel_bg(pw, ph, scale, t, surface)
         };
         if let Some(mut frame) = rendered {
-            overlay_close_button(&mut frame, client_w, scale, t, close_hovered, !acrylic);
+            if acrylic && let Some(tint) = acrylic_tint {
+                fill_acrylic_tint(&mut frame, scale, tint);
+            }
+            overlay(&mut frame, scale, t);
+            if let Some(hovered) = close_hovered {
+                overlay_close_button(&mut frame, client_w, scale, t, hovered, !acrylic);
+            } else if !acrylic {
+                overlay_fallback_border(&mut frame, scale, t);
+            }
             if !unsafe { paint_composited_frame(hwnd, hdc, &frame, labels) } {
                 unsafe { blit_frame(hdc, 0, 0, &frame) };
             }
@@ -209,6 +297,35 @@ pub(crate) unsafe fn paint_shell_frame(
     unsafe {
         let _ = EndPaint(hwnd, &ps);
     }
+}
+
+fn fill_acrylic_tint(frame: &mut Frame, scale: f32, tint: [u8; 4]) {
+    let Some(mut cv) = Canvas::new_pixels(frame.width, frame.height, scale) else {
+        return;
+    };
+    let w = frame.width as f32 / scale;
+    let h = frame.height as f32 / scale;
+    draw_rounded_fill(&mut cv, UiRect::new(0.0, 0.0, w, h), 0.0, tint);
+    let mut tinted = cv.into_frame();
+    composite_premul_over(&mut tinted, frame);
+    *frame = tinted;
+}
+
+fn overlay_fallback_border(frame: &mut Frame, scale: f32, t: &Theme) {
+    let Some(mut cv) = Canvas::new_pixels(frame.width, frame.height, scale) else {
+        return;
+    };
+    let w = frame.width as f32 / scale;
+    let h = frame.height as f32 / scale;
+    draw_rounded_stroke(
+        &mut cv,
+        UiRect::new(0.5, 0.5, (w - 1.0).max(0.0), (h - 1.0).max(0.0)),
+        FALLBACK_RADIUS as f32,
+        1.0,
+        t.card_border,
+    );
+    let overlay = cv.into_frame();
+    composite_premul_over(frame, &overlay);
 }
 
 fn overlay_close_button(

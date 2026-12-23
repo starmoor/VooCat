@@ -81,7 +81,7 @@ impl App {
         self.poll_weather_sync();
         self.sync_ambient_audio();
         let _ = self.poll_pomodoro_mini_window(self.clock.mono());
-        let mut events = Vec::new();
+        let mut events = self.poll_modeless_dialogs();
         let Some(surface) = self.surface.as_mut() else {
             return events;
         };
@@ -212,6 +212,7 @@ impl App {
                 }
                 UiEvent::DisplayChanged => self.relayout_requested = true,
                 UiEvent::TrayMenu => events.extend(self.open_tray_menu()),
+                UiEvent::TrayHover => self.show_tray_status_card(),
                 UiEvent::OpenSettings => events.extend(self.open_settings()),
             }
         }

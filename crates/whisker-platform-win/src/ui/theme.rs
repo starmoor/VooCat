@@ -6,7 +6,9 @@ use std::{
     sync::atomic::{AtomicU8, Ordering},
 };
 
-use whisker_render::ui::{Theme, UiThemePreset};
+use whisker_render::ui::Theme;
+#[cfg(test)]
+use whisker_render::ui::UiThemePreset;
 use windows::Win32::Foundation::LPARAM;
 use windows::Win32::Graphics::Gdi::HBRUSH;
 use windows::Win32::System::Registry::{
@@ -72,25 +74,38 @@ const STATE_LIGHT: u8 = 1;
 const STATE_DARK: u8 = 2;
 
 static DARK_STATE: AtomicU8 = AtomicU8::new(STATE_UNINIT);
-static PRESET_STATE: AtomicU8 = AtomicU8::new(0);
+static STYLE_STATE: AtomicU8 = AtomicU8::new(0);
+static MODE_STATE: AtomicU8 = AtomicU8::new(0);
 
-const fn preset_to_u8(preset: UiThemePreset) -> u8 {
-    match preset {
-        UiThemePreset::System => 0,
-        UiThemePreset::Light => 1,
-        UiThemePreset::Dark => 2,
-        UiThemePreset::WarmPaper => 3,
-        UiThemePreset::Midnight => 4,
+const fn style_to_u8(style: whisker_render::ui::ThemeStyle) -> u8 {
+    match style {
+        whisker_render::ui::ThemeStyle::Modern => 0,
+        whisker_render::ui::ThemeStyle::Cute => 1,
+        whisker_render::ui::ThemeStyle::Midnight => 2,
     }
 }
 
-const fn preset_from_u8(raw: u8) -> UiThemePreset {
+const fn style_from_u8(raw: u8) -> whisker_render::ui::ThemeStyle {
     match raw {
-        1 => UiThemePreset::Light,
-        2 => UiThemePreset::Dark,
-        3 => UiThemePreset::WarmPaper,
-        4 => UiThemePreset::Midnight,
-        _ => UiThemePreset::System,
+        1 => whisker_render::ui::ThemeStyle::Cute,
+        2 => whisker_render::ui::ThemeStyle::Midnight,
+        _ => whisker_render::ui::ThemeStyle::Modern,
+    }
+}
+
+const fn mode_to_u8(mode: whisker_render::ui::ColorMode) -> u8 {
+    match mode {
+        whisker_render::ui::ColorMode::System => 0,
+        whisker_render::ui::ColorMode::Light => 1,
+        whisker_render::ui::ColorMode::Dark => 2,
+    }
+}
+
+const fn mode_from_u8(raw: u8) -> whisker_render::ui::ColorMode {
+    match raw {
+        1 => whisker_render::ui::ColorMode::Light,
+        2 => whisker_render::ui::ColorMode::Dark,
+        _ => whisker_render::ui::ColorMode::System,
     }
 }
 
@@ -145,16 +160,21 @@ fn system_dark() -> bool {
     }
 }
 
-/// 返回当前选中的全局 UI 主题预设（默认 `UiThemePreset::System`）。
-pub fn preset() -> UiThemePreset {
-    preset_from_u8(PRESET_STATE.load(Ordering::Relaxed))
+/// 返回当前生效的正交主题规格（风格 × 明暗模式）。
+pub fn spec() -> whisker_render::ui::UiThemeSpec {
+    whisker_render::ui::UiThemeSpec::new(
+        style_from_u8(STYLE_STATE.load(Ordering::Relaxed)),
+        mode_from_u8(MODE_STATE.load(Ordering::Relaxed)),
+    )
 }
 
-/// 切换全局 UI 主题预设；若预设发生变化则广播热更新所有已打开窗口并返回 `true`。
-pub fn set_preset(next: UiThemePreset) -> bool {
-    let code = preset_to_u8(next);
-    let prev = PRESET_STATE.swap(code, Ordering::Relaxed);
-    if prev != code {
+/// 切换全局正交主题规格；若风格或明暗发生变化则广播热更新所有已打开窗口并返回 `true`。
+pub fn set_spec(next: whisker_render::ui::UiThemeSpec) -> bool {
+    let sc = style_to_u8(next.style);
+    let mc = mode_to_u8(next.mode);
+    let prev_s = STYLE_STATE.swap(sc, Ordering::Relaxed);
+    let prev_m = MODE_STATE.swap(mc, Ordering::Relaxed);
+    if prev_s != sc || prev_m != mc {
         super::broadcast_appearance_change(false);
         true
     } else {
@@ -162,14 +182,37 @@ pub fn set_preset(next: UiThemePreset) -> bool {
     }
 }
 
-/// 返回当前生效的主题是否为深色（按当前主题预设与系统状态解析）。
+/// 返回当前选中的全局 UI 主题预设（兼容旧接口）。
+#[cfg(test)]
+pub fn preset() -> UiThemePreset {
+    let s = spec();
+    match (s.style, s.mode) {
+        (whisker_render::ui::ThemeStyle::Modern, whisker_render::ui::ColorMode::Light) => {
+            UiThemePreset::Light
+        }
+        (whisker_render::ui::ThemeStyle::Modern, whisker_render::ui::ColorMode::Dark) => {
+            UiThemePreset::Dark
+        }
+        (whisker_render::ui::ThemeStyle::Cute, _) => UiThemePreset::WarmPaper,
+        (whisker_render::ui::ThemeStyle::Midnight, _) => UiThemePreset::Midnight,
+        _ => UiThemePreset::System,
+    }
+}
+
+/// 切换全局 UI 主题预设（兼容旧接口，自动映射到正交规格）。
+#[cfg(test)]
+pub fn set_preset(next: UiThemePreset) -> bool {
+    set_spec(whisker_render::ui::UiThemeSpec::from_preset(next))
+}
+
+/// 返回当前生效的主题是否为深色（按当前主题规格与系统状态解析）。
 pub(crate) fn is_dark() -> bool {
     current().is_dark()
 }
 
-/// 返回当前生效的视觉主题令牌（按预设与系统深浅模式解析）。
+/// 返回当前生效的视觉主题令牌（按风格、明暗模式与系统深浅状态解析）。
 pub(crate) fn current() -> &'static Theme {
-    Theme::resolve(preset(), system_dark())
+    Theme::resolve_spec(spec(), system_dark())
 }
 
 /// 判断 `WM_SETTINGCHANGE` 的 `lparam` 是否为 `"ImmersiveColorSet"`（有界读取，避免越界）。
@@ -200,7 +243,7 @@ pub(crate) fn is_immersive_color_change(lparam: LPARAM) -> bool {
         .all(|(&u, b)| u <= 0x7F && (u as u8).eq_ignore_ascii_case(&b))
 }
 
-/// 重新读取系统注册表并刷新缓存；在 `System` 预设下若深浅模式发生变化则广播热更新所有已打开窗口。
+/// 重新读取系统注册表并刷新缓存；当前处于「跟随系统」明暗模式且系统深浅变化时，广播热更新全部已打开窗口。
 pub(crate) fn sync_system_theme() -> bool {
     let prev = system_dark();
     let next = read_system_dark();
@@ -208,7 +251,7 @@ pub(crate) fn sync_system_theme() -> bool {
         if next { STATE_DARK } else { STATE_LIGHT },
         Ordering::Relaxed,
     );
-    if preset() == UiThemePreset::System && prev != next {
+    if spec().mode == whisker_render::ui::ColorMode::System && prev != next {
         super::broadcast_appearance_change(false);
         true
     } else {

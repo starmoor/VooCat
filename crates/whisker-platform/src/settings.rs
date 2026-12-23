@@ -1,6 +1,6 @@
 //! 设置面板的数据契约：运行时组装当前视图交给平台层展示，用户确认后把改动交回运行时落盘。
 //!
-//! 子模块导航：Mod 列表契约 `mods`、提醒契约与格式化 `reminders`、Token 用量契约 `token_usage`、会话扩展数据与回调 `session`、单元测试 `tests`。
+//! 子模块导航：Mod 列表契约 `mods`、提醒契约与格式化 `reminders`、Token 用量契约 `token_usage`、软件更新契约 `updater`、会话扩展数据与回调 `session`、单元测试 `tests`。
 
 use whisker_core::{behavior::WanderFrequency, event::WeatherKind, gaze::GazeMode};
 
@@ -8,6 +8,7 @@ mod mods;
 mod reminders;
 mod session;
 mod token_usage;
+mod updater;
 pub use mods::{ModAction, ModActionOutcome, ModEntryView, ModHandler, format_mod_row};
 pub use reminders::{
     NewReminder, ReminderKind, ReminderView, format_reminder_new_row, format_reminder_row,
@@ -20,11 +21,16 @@ pub use session::{
     mark_mods_reload_requested, mark_mods_reload_requested_for, mod_handler, model_fetcher,
     push_delete_instance, set_bedtime_hhmm, set_initial_mods, set_instance_cat_name,
     set_instance_names, set_mod_handler, set_model_fetcher, set_new_bedtime_hhmm, set_new_cat_name,
-    set_token_usage_loader, take_session, token_usage_loader,
+    set_token_usage_loader, set_update_config, set_update_handler, take_session,
+    token_usage_loader, update_config, update_handler,
 };
 pub use token_usage::{
     TokenUsageBucketView, TokenUsageCounts, TokenUsageLoader, TokenUsageView,
     format_token_usage_text,
+};
+pub use updater::{
+    UpdateAction, UpdateActionOutcome, UpdateCheckOutcome, UpdateConfigView, UpdateHandler,
+    UpdateReleaseInfo,
 };
 
 /// 窗后阴影样式配置（对应 `whisker_render::scene::ShadowStyle`）。

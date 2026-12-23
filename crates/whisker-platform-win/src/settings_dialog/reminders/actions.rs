@@ -4,7 +4,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use whisker_core::time::UnixMs;
 use windows::Win32::Foundation::{HWND, WPARAM};
-use windows::Win32::UI::WindowsAndMessaging::{GetDlgItem, SendMessageW, SetWindowTextW};
+use windows::Win32::UI::WindowsAndMessaging::{SendMessageW, SetWindowTextW};
 use windows::core::PCWSTR;
 
 use crate::{timezone::local_offset_secs, to_wide, ui::segmented};
@@ -27,7 +27,7 @@ fn current_unix_ms() -> u64 {
 }
 
 unsafe fn set_ctrl_text(hwnd: HWND, id: i32, text: &str) {
-    if let Ok(ctrl) = unsafe { GetDlgItem(Some(hwnd), id) } {
+    if let Some(ctrl) = unsafe { crate::settings_dialog::get_ctrl(hwnd, id) } {
         let w = to_wide(text);
         unsafe {
             let _ = SetWindowTextW(ctrl, PCWSTR(w.as_ptr()));
@@ -42,7 +42,7 @@ unsafe fn reset_add_button_label(hwnd: HWND, editing: bool) {
 
 pub(in crate::settings_dialog) unsafe fn handle_add_reminder(hwnd: HWND) {
     let text = unsafe { read_text(hwnd, ID_REM_TEXT) };
-    let mode = unsafe { GetDlgItem(Some(hwnd), ID_REM_MODE) }
+    let mode = unsafe { crate::settings_dialog::get_ctrl(hwnd, ID_REM_MODE) }
         .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
         .unwrap_or(REM_MODE_INTERVAL);
     let (at_raw, days_raw, every_raw, window_raw) = if mode == REM_MODE_INTERVAL {
@@ -242,7 +242,7 @@ pub(in crate::settings_dialog) unsafe fn handle_select_reminder_at(hwnd: HWND, i
     };
     match extracted {
         Some((mode, text, every, window, at, _)) => {
-            if let Ok(seg) = unsafe { GetDlgItem(Some(hwnd), ID_REM_MODE) } {
+            if let Some(seg) = unsafe { crate::settings_dialog::get_ctrl(hwnd, ID_REM_MODE) } {
                 unsafe {
                     SendMessageW(seg, CB_SETCURSEL_MSG, Some(WPARAM(mode)), None);
                 }

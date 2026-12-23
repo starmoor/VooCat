@@ -1,489 +1,239 @@
-//! 「猫咪属性面板」自绘双缓冲渲染：分组卡片、语义圆角进度条与 ClearType 文本排版。
+//! 窄长型「猫咪状态」无边框毛玻璃浮卡绘制：统一左右基准线、四段纵向分区与主题令牌驱动（支持现代细条与卡通胶囊两种形态）。
 
 use whisker_platform::cat_attributes::{CatAttributesView, MeterTone};
 use whisker_render::{
     canvas::Canvas,
     frame::Frame,
     ui::{
-        Theme, UiRect, colorref,
-        primitives::{draw_card, draw_divider, draw_rounded_fill},
+        MeterStyle, PanelSurface, StatusCardTokens, Theme, UiRect,
+        primitives::{draw_divider_with_color, draw_rounded_fill, draw_rounded_stroke},
     },
 };
-use windows::Win32::Foundation::{COLORREF, HWND, RECT};
+use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, BitBlt, CreateCompatibleDC, CreateDIBSection, DIB_RGB_COLORS, DT_END_ELLIPSIS,
-    DT_LEFT, DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE, DT_VCENTER, DeleteDC, DeleteObject, DrawTextW,
-    EndPaint, HDC, HFONT, HGDIOBJ, PAINTSTRUCT, SRCCOPY, SelectObject, SetBkMode, SetTextColor,
-    TRANSPARENT,
+    DT_END_ELLIPSIS, DT_LEFT, DT_NOPREFIX, DT_RIGHT, DT_SINGLELINE, DT_TOP, DT_VCENTER,
+    DT_WORDBREAK,
 };
-use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
 
-use crate::{
-    top_down_bgra_info,
-    ui::{UiFonts, dpi_scale, scale_dpi, theme},
+use crate::ui::{
+    CompositedLabel, UiFonts, floating_shell::paint_popover_frame_with, scale_dpi, theme,
+    widgets::composite_premul_over,
 };
 
 use super::layout::{
-    AFFECT_BAR_H, AFFECT_BAR_Y, AFFECT_COL_GAP, AFFECT_COL_W, AFFECT_LABEL_RECT, AFFECT_TEXT_Y,
-    BODY_COL_GAP, BODY_COL_W, BODY_COND_RECT, BODY_HEADER_RECT, BODY_METRIC_BAR_H,
-    BODY_METRIC_BAR_Y, BODY_METRIC_TEXT_Y, BODY_WEIGHT_RECT, CARDS, CARE_HINT_RECT, DIVIDERS,
-    FOOTER_HINT_RECT, INNER_W, INNER_X, META_RECT, METER_BAR_H, METER_BAR_OFFSET_Y, METER_START_Y,
-    METER_STRIDE_Y, MOOD_BAR_RECT, MOOD_LABEL_RECT, MOOD_PCT_RECT, NAME_RECT, PERSONALITY_RECT,
-    STATUS_HEADER_RECT, THEME_LABEL_RECT,
+    AFFECT_KEY, AFFECT_VAL, BODY_KEY, BODY_VAL, CARE_HINT_RECT, CLIENT_W, FOOTER_DIVIDER,
+    HEADER_DIVIDER, HEADER_LEFT, HEADER_RIGHT, INNER_W, METER_BAR_H, METER_BAR_OFFSET_Y,
+    METER_LABEL_W, METER_ROW_H, METER_START_Y, METER_STRIDE_Y, METERS_DIVIDER, PAD_X,
 };
 
-/// 按当前主题与状态语义返回进度条填充色（无硬编码底色/文字色）。
-fn meter_tone_color(tone: MeterTone, t: &Theme) -> [u8; 4] {
+/// 卡通胶囊形态水柱逻辑高度与胶囊内文字水平留白。
+const PILL_BAR_H: f32 = 22.0;
+const PILL_TEXT_PAD_X: f32 = 10.0;
+
+fn meter_tone_color(tone: MeterTone, tokens: &StatusCardTokens) -> [u8; 4] {
     match tone {
-        MeterTone::Good => {
-            if t.is_dark() {
-                [74, 204, 128, 255]
-            } else {
-                [46, 168, 96, 255]
-            }
-        }
-        MeterTone::Notice => {
-            if t.is_dark() {
-                [245, 178, 66, 255]
-            } else {
-                [218, 140, 28, 255]
-            }
-        }
-        MeterTone::Warn => t.destructive,
+        MeterTone::Good => tokens.meter_good,
+        MeterTone::Notice => tokens.meter_notice,
+        MeterTone::Warn => tokens.meter_warn,
     }
 }
 
-fn affect_channel_color(index: usize, t: &Theme) -> [u8; 4] {
-    match index {
-        0 => meter_tone_color(MeterTone::Good, t),
-        1 => meter_tone_color(MeterTone::Notice, t),
-        _ => t.destructive,
+fn meter_value_color(tone: MeterTone, t: &Theme, tokens: &StatusCardTokens) -> [u8; 4] {
+    if tokens.meter_style == MeterStyle::PillInside {
+        return t.text_primary;
+    }
+    match tone {
+        MeterTone::Good => t.text_secondary,
+        MeterTone::Notice => tokens.meter_notice,
+        MeterTone::Warn => tokens.meter_warn,
     }
 }
 
-/// 在矢量画布上绘制单条圆角进度条（底轨 + 按百分比缩放的填充段）。
-fn draw_progress_bar(cv: &mut Canvas, rect: UiRect, percent: u8, fill: [u8; 4], t: &Theme) {
-    let radius = (rect.h * 0.5).max(1.0);
-    draw_rounded_fill(cv, rect, radius, t.seg_track);
-    let pct = percent.min(100);
-    if pct == 0 {
-        return;
+fn scaled_rect(r: UiRect, dpi: i32) -> RECT {
+    RECT {
+        left: scale_dpi(r.x.round() as i32, dpi),
+        top: scale_dpi(r.y.round() as i32, dpi),
+        right: scale_dpi(r.right().round() as i32, dpi),
+        bottom: scale_dpi(r.bottom().round() as i32, dpi),
     }
-    let ratio = pct as f32 / 100.0;
-    let fill_w = (rect.w * ratio).max(rect.h).min(rect.w);
-    draw_rounded_fill(
-        cv,
-        UiRect::new(rect.x, rect.y, fill_w, rect.h),
-        radius,
-        fill,
-    );
 }
 
-/// 离屏渲染整张面板底图、三张分组卡片、分隔线与全部矢量圆角进度条。
-pub(super) fn render_panel_frame(
-    pw: u32,
-    ph: u32,
+fn overlay_card_chrome(
+    frame: &mut Frame,
+    view: &CatAttributesView,
     scale: f32,
-    t: &Theme,
-    view: &CatAttributesView,
-) -> Option<Frame> {
-    let s = if scale.is_finite() && scale > 0.0 {
-        scale
-    } else {
-        1.0
-    };
-    let lw = (pw as f32 / s).ceil().max(1.0) as u32;
-    let lh = (ph as f32 / s).ceil().max(1.0) as u32;
-    let mut cv = Canvas::new(lw, lh, s)?;
-    draw_rounded_fill(
-        &mut cv,
-        UiRect::new(0.0, 0.0, lw as f32, lh as f32),
-        0.0,
-        t.window_bg,
-    );
-
-    for card in &CARDS {
-        draw_card(&mut cv, card.rect, t.radius_card, t);
-    }
-    for div in &DIVIDERS {
-        draw_divider(&mut cv, div.x0, div.x1, div.y, t);
-    }
-
-    // 卡片 1：长期心境底色条 + 瞬时情绪三通道微型条
-    draw_progress_bar(&mut cv, MOOD_BAR_RECT, view.mood_percent, t.accent, t);
-    for (idx, ch) in view.affect_channels.iter().enumerate() {
-        let x = INNER_X + idx as f32 * (AFFECT_COL_W + AFFECT_COL_GAP);
-        let rect = UiRect::new(x, AFFECT_BAR_Y, AFFECT_COL_W, AFFECT_BAR_H);
-        draw_progress_bar(&mut cv, rect, ch.percent, affect_channel_color(idx, t), t);
-    }
-
-    // 卡片 2：四项公开核心状态条
-    for (idx, meter) in view.meters.iter().take(4).enumerate() {
-        let y = METER_START_Y + idx as f32 * METER_STRIDE_Y + METER_BAR_OFFSET_Y;
-        let rect = UiRect::new(INNER_X, y, INNER_W, METER_BAR_H);
-        draw_progress_bar(
-            &mut cv,
-            rect,
-            meter.percent,
-            meter_tone_color(meter.tone, t),
-            t,
-        );
-    }
-
-    // 卡片 3：体脂量与肌肉量微型条
-    let fat_rect = UiRect::new(INNER_X, BODY_METRIC_BAR_Y, BODY_COL_W, BODY_METRIC_BAR_H);
-    let muscle_rect = UiRect::new(
-        INNER_X + BODY_COL_W + BODY_COL_GAP,
-        BODY_METRIC_BAR_Y,
-        BODY_COL_W,
-        BODY_METRIC_BAR_H,
-    );
-    draw_progress_bar(
-        &mut cv,
-        fat_rect,
-        view.body_fat_percent,
-        meter_tone_color(MeterTone::Notice, t),
-        t,
-    );
-    draw_progress_bar(&mut cv, muscle_rect, view.muscle_percent, t.accent, t);
-
-    let mut frame = cv.into_frame();
-    if frame.width != pw || frame.height != ph {
-        frame = crop_frame(&frame, pw, ph);
-    }
-    Some(frame)
-}
-
-fn crop_frame(src: &Frame, pw: u32, ph: u32) -> Frame {
-    let mut out = vec![0u8; pw as usize * ph as usize * 4];
-    let copy_w = src.width.min(pw) as usize;
-    let copy_h = src.height.min(ph) as usize;
-    for y in 0..copy_h {
-        let s_off = y * src.width as usize * 4;
-        let d_off = y * pw as usize * 4;
-        out[d_off..d_off + copy_w * 4].copy_from_slice(&src.rgba[s_off..s_off + copy_w * 4]);
-    }
-    Frame {
-        width: pw,
-        height: ph,
-        rgba: out,
-    }
-}
-
-unsafe fn draw_text(
-    hdc: HDC,
-    dpi: i32,
-    rect: UiRect,
-    font: HFONT,
-    color: [u8; 4],
-    text: &str,
-    right_align: bool,
+    tokens: &StatusCardTokens,
 ) {
-    if text.is_empty() {
+    let Some(mut cv) = Canvas::new_pixels(frame.width, frame.height, scale) else {
         return;
-    }
-    let mut rc = RECT {
-        left: scale_dpi(rect.x.round() as i32, dpi),
-        top: scale_dpi(rect.y.round() as i32, dpi),
-        right: scale_dpi(rect.right().round() as i32, dpi),
-        bottom: scale_dpi(rect.bottom().round() as i32, dpi),
     };
-    let mut wide: Vec<u16> = text.encode_utf16().collect();
-    let align = if right_align { DT_RIGHT } else { DT_LEFT };
-    let flags = align | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS;
-    // SAFETY: `hdc` 与 `font` 在当前 `WM_PAINT` 双缓冲绘制期间有效。
-    unsafe {
-        let old = SelectObject(hdc, HGDIOBJ(font.0));
-        SetTextColor(hdc, COLORREF(colorref(color)));
-        let _ = DrawTextW(hdc, &mut wide, &mut rc, flags);
-        if !old.is_invalid() {
-            SelectObject(hdc, old);
+    for div in [HEADER_DIVIDER, METERS_DIVIDER, FOOTER_DIVIDER] {
+        draw_divider_with_color(&mut cv, div.x0, div.x1, div.y, tokens.divider);
+    }
+    let (bar_h, offset_y) = match tokens.meter_style {
+        MeterStyle::SlimOutside => (METER_BAR_H, METER_BAR_OFFSET_Y),
+        MeterStyle::PillInside => (PILL_BAR_H, 0.0),
+    };
+    let radius = (bar_h * 0.5).max(1.0);
+    for (idx, meter) in view.meters.iter().take(4).enumerate() {
+        let y = METER_START_Y + idx as f32 * METER_STRIDE_Y + offset_y;
+        let bar = UiRect::new(PAD_X, y, INNER_W, bar_h);
+        draw_rounded_fill(&mut cv, bar, radius, tokens.meter_track);
+        let pct = meter.percent.min(100);
+        if pct > 0 {
+            let min_w = if tokens.meter_style == MeterStyle::PillInside {
+                bar_h
+            } else {
+                METER_BAR_H
+            };
+            let fill_w = (INNER_W * (pct as f32 / 100.0)).clamp(min_w, INNER_W);
+            draw_rounded_fill(
+                &mut cv,
+                UiRect::new(PAD_X, y, fill_w, bar_h),
+                radius,
+                meter_tone_color(meter.tone, tokens),
+            );
+        }
+        if let Some(border) = tokens.meter_border {
+            draw_rounded_stroke(&mut cv, bar, radius, 1.0, border);
         }
     }
+    let overlay = cv.into_frame();
+    composite_premul_over(frame, &overlay);
 }
 
-unsafe fn draw_all_labels(
-    hdc: HDC,
+/// 绘制遵循全局主题预设的窄长毛玻璃状态卡（顶栏心境 + 四条状态条 + 情绪/体态键值行 + 折行提示）。
+pub(super) unsafe fn paint_card(
+    hwnd: HWND,
     dpi: i32,
+    acrylic: bool,
     fonts: &UiFonts,
-    t: &Theme,
     view: &CatAttributesView,
 ) {
-    unsafe {
-        SetBkMode(hdc, TRANSPARENT);
-        draw_text(
-            hdc,
-            dpi,
-            THEME_LABEL_RECT,
-            fonts.semibold,
-            t.text_primary,
-            "界面主题",
-            false,
-        );
+    let t = theme::current();
+    let tokens = t.status_card_tokens_for(theme::spec().style);
+    let surface = PanelSurface {
+        bg: t.window_bg,
+        cards: &[],
+        dividers: &[],
+        inputs: &[],
+    };
 
-        // 卡片 1：基础资料与双层心情
-        draw_text(
-            hdc,
-            dpi,
-            NAME_RECT,
-            fonts.semibold,
-            t.text_primary,
-            &view.name,
-            false,
-        );
-        let meta = format!("{} · {}", view.breed_label, view.age_label);
-        draw_text(
-            hdc,
-            dpi,
-            META_RECT,
-            fonts.caption,
-            t.text_secondary,
-            &meta,
-            true,
-        );
-        let personality = format!("性格：{}", view.personality_label);
-        draw_text(
-            hdc,
-            dpi,
-            PERSONALITY_RECT,
-            fonts.caption,
-            t.text_secondary,
-            &personality,
-            false,
-        );
+    let mood_pct_text = format!("{}%", view.mood_percent.min(100));
+    let body_text = format!("{} · {}", view.body_condition_label, view.body_weight_label);
+    let pct_texts: Vec<String> = view
+        .meters
+        .iter()
+        .take(4)
+        .map(|m| format!("{}%", m.percent.min(100)))
+        .collect();
 
-        let mood_lbl = format!("长期心境 · {}", view.mood_tone_label);
-        let mood_pct = format!("{}%", view.mood_percent.min(100));
-        draw_text(
-            hdc,
-            dpi,
-            MOOD_LABEL_RECT,
-            fonts.body,
-            t.text_primary,
-            &mood_lbl,
-            false,
-        );
-        draw_text(
-            hdc,
-            dpi,
-            MOOD_PCT_RECT,
-            fonts.caption,
-            t.text_secondary,
-            &mood_pct,
-            true,
-        );
+    let left_flags = (DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS).0;
+    let right_flags = (DT_RIGHT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS).0;
+    let wrap_flags = (DT_LEFT | DT_TOP | DT_WORDBREAK | DT_NOPREFIX).0;
 
-        let affect_lbl = format!("瞬时情绪 · {}", view.affect_label);
-        draw_text(
-            hdc,
-            dpi,
-            AFFECT_LABEL_RECT,
-            fonts.body,
-            t.text_primary,
-            &affect_lbl,
-            false,
-        );
-        for (idx, ch) in view.affect_channels.iter().enumerate() {
-            let x = INNER_X + idx as f32 * (AFFECT_COL_W + AFFECT_COL_GAP);
-            let lbl_rect = UiRect::new(x, AFFECT_TEXT_Y, AFFECT_COL_W * 0.55, 16.0);
-            let pct_rect = UiRect::new(
-                x + AFFECT_COL_W * 0.45,
-                AFFECT_TEXT_Y,
-                AFFECT_COL_W * 0.55,
-                16.0,
-            );
-            let pct_str = format!("{}%", ch.percent.min(100));
-            draw_text(
-                hdc,
-                dpi,
-                lbl_rect,
-                fonts.caption,
-                t.text_secondary,
-                ch.label,
-                false,
-            );
-            draw_text(
-                hdc,
-                dpi,
-                pct_rect,
-                fonts.caption,
-                t.text_secondary,
-                &pct_str,
-                true,
-            );
-        }
+    let mut labels: Vec<CompositedLabel<'_>> = Vec::with_capacity(15);
 
-        // 卡片 2：公开状态与轻互动引导
-        draw_text(
-            hdc,
-            dpi,
-            STATUS_HEADER_RECT,
-            fonts.section,
-            t.text_secondary,
-            "公开状态",
-            false,
-        );
-        for (idx, meter) in view.meters.iter().take(4).enumerate() {
-            let y = METER_START_Y + idx as f32 * METER_STRIDE_Y;
-            let left_rc = UiRect::new(INNER_X, y, 160.0, 16.0);
-            let right_rc = UiRect::new(INNER_X + 160.0, y, INNER_W - 160.0, 16.0);
-            let right_text = format!("{}  {}%", meter.status_text, meter.percent.min(100));
-            let tone_col = if meter.tone == MeterTone::Warn {
-                t.destructive
-            } else {
-                t.text_secondary
-            };
-            draw_text(
-                hdc,
-                dpi,
-                left_rc,
-                fonts.body,
-                t.text_primary,
-                &meter.label,
-                false,
-            );
-            draw_text(
-                hdc,
-                dpi,
-                right_rc,
-                fonts.caption,
-                tone_col,
-                &right_text,
-                true,
-            );
-        }
-        draw_text(
-            hdc,
-            dpi,
-            CARE_HINT_RECT,
-            fonts.caption,
-            t.text_secondary,
-            &view.care_hint,
-            false,
-        );
+    labels.push(CompositedLabel {
+        rect: scaled_rect(HEADER_LEFT, dpi),
+        font: fonts.semibold,
+        color: t.text_primary,
+        text: &view.mood_tone_label,
+        flags: left_flags,
+    });
+    labels.push(CompositedLabel {
+        rect: scaled_rect(HEADER_RIGHT, dpi),
+        font: fonts.semibold,
+        color: t.accent,
+        text: &mood_pct_text,
+        flags: right_flags,
+    });
 
-        // 卡片 3：体态摘要
-        draw_text(
-            hdc,
-            dpi,
-            BODY_HEADER_RECT,
-            fonts.section,
-            t.text_secondary,
-            "体态摘要",
-            false,
-        );
-        let cond = format!("体态：{}", view.body_condition_label);
-        let weight = format!("体重：{}", view.body_weight_label);
-        draw_text(
-            hdc,
-            dpi,
-            BODY_COND_RECT,
-            fonts.body,
-            t.text_primary,
-            &cond,
-            false,
-        );
-        draw_text(
-            hdc,
-            dpi,
-            BODY_WEIGHT_RECT,
-            fonts.body,
-            t.text_primary,
-            &weight,
-            true,
-        );
-
-        let metrics = [
-            ("体脂量", view.body_fat_percent, INNER_X),
-            (
-                "肌肉量",
-                view.muscle_percent,
-                INNER_X + BODY_COL_W + BODY_COL_GAP,
+    for (idx, meter) in view.meters.iter().take(4).enumerate() {
+        let y = METER_START_Y + idx as f32 * METER_STRIDE_Y;
+        let (left_rc, right_rc) = match tokens.meter_style {
+            MeterStyle::SlimOutside => (
+                UiRect::new(PAD_X, y, METER_LABEL_W, METER_ROW_H),
+                UiRect::new(
+                    PAD_X + METER_LABEL_W,
+                    y,
+                    INNER_W - METER_LABEL_W,
+                    METER_ROW_H,
+                ),
             ),
-        ];
-        for (label, pct, x) in metrics {
-            let l_rc = UiRect::new(x, BODY_METRIC_TEXT_Y, BODY_COL_W * 0.55, 16.0);
-            let r_rc = UiRect::new(
-                x + BODY_COL_W * 0.45,
-                BODY_METRIC_TEXT_Y,
-                BODY_COL_W * 0.55,
-                16.0,
-            );
-            let p_str = format!("{}%", pct.min(100));
-            draw_text(
-                hdc,
-                dpi,
-                l_rc,
-                fonts.caption,
-                t.text_secondary,
-                label,
-                false,
-            );
-            draw_text(
-                hdc,
-                dpi,
-                r_rc,
-                fonts.caption,
-                t.text_secondary,
-                &p_str,
-                true,
-            );
-        }
-
-        // 底部提示
-        draw_text(
-            hdc,
-            dpi,
-            FOOTER_HINT_RECT,
-            fonts.caption,
-            t.text_secondary,
-            "主题切换即时生效，关闭面板后自动保存",
-            false,
-        );
-    }
-}
-
-/// 在 `WM_PAINT` 中双缓冲绘制整张「猫咪属性面板」（无闪烁，支持热切主题与 Per-Monitor DPI）。
-pub(super) unsafe fn paint_dialog(hwnd: HWND, dpi: i32, fonts: &UiFonts, view: &CatAttributesView) {
-    let mut ps = PAINTSTRUCT::default();
-    let hdc = unsafe { BeginPaint(hwnd, &mut ps) };
-    let mut rc = RECT::default();
-    if !hdc.is_invalid() && unsafe { GetClientRect(hwnd, &mut rc).is_ok() } {
-        let pw = rc.right.saturating_sub(rc.left).max(0) as u32;
-        let ph = rc.bottom.saturating_sub(rc.top).max(0) as u32;
-        let t = theme::current();
-        if let Some(frame) = render_panel_frame(pw, ph, dpi_scale(dpi), t, view) {
-            let mem_dc = unsafe { CreateCompatibleDC(Some(hdc)) };
-            if !mem_dc.is_invalid() {
-                let bmi = top_down_bgra_info(pw as i32, ph as i32);
-                let mut bits: *mut core::ffi::c_void = core::ptr::null_mut();
-                let hbmp = unsafe {
-                    CreateDIBSection(Some(mem_dc), &bmi, DIB_RGB_COLORS, &mut bits, None, 0)
-                        .unwrap_or_default()
-                };
-                if !hbmp.is_invalid() && !bits.is_null() {
-                    let len = pw as usize * ph as usize * 4;
-                    // SAFETY: `CreateDIBSection` 分配了 `pw * ph * 4` 字节的 32 位 BGRA 缓冲。
-                    let dst = unsafe { std::slice::from_raw_parts_mut(bits.cast::<u8>(), len) };
-                    frame.copy_as_bgra(dst);
-                    let old_bmp = unsafe { SelectObject(mem_dc, HGDIOBJ(hbmp.0)) };
-                    unsafe {
-                        draw_all_labels(mem_dc, dpi, fonts, t, view);
-                        let _ =
-                            BitBlt(hdc, 0, 0, pw as i32, ph as i32, Some(mem_dc), 0, 0, SRCCOPY);
-                        if !old_bmp.is_invalid() {
-                            SelectObject(mem_dc, old_bmp);
-                        }
-                        let _ = DeleteObject(HGDIOBJ(hbmp.0));
-                    }
-                }
-                unsafe {
-                    let _ = DeleteDC(mem_dc);
-                }
+            MeterStyle::PillInside => {
+                let inner_x = PAD_X + PILL_TEXT_PAD_X;
+                let inner_w = INNER_W - PILL_TEXT_PAD_X * 2.0;
+                let left_w = 60.0;
+                (
+                    UiRect::new(inner_x, y, left_w, PILL_BAR_H),
+                    UiRect::new(inner_x + left_w, y, inner_w - left_w, PILL_BAR_H),
+                )
             }
-        }
+        };
+        labels.push(CompositedLabel {
+            rect: scaled_rect(left_rc, dpi),
+            font: fonts.caption,
+            color: t.text_primary,
+            text: &meter.label,
+            flags: left_flags,
+        });
+        labels.push(CompositedLabel {
+            rect: scaled_rect(right_rc, dpi),
+            font: fonts.section,
+            color: meter_value_color(meter.tone, t, &tokens),
+            text: &pct_texts[idx],
+            flags: right_flags,
+        });
     }
+
+    labels.push(CompositedLabel {
+        rect: scaled_rect(AFFECT_KEY, dpi),
+        font: fonts.caption,
+        color: t.text_secondary,
+        text: "情绪",
+        flags: left_flags,
+    });
+    labels.push(CompositedLabel {
+        rect: scaled_rect(AFFECT_VAL, dpi),
+        font: fonts.section,
+        color: t.text_primary,
+        text: &view.affect_label,
+        flags: right_flags,
+    });
+    labels.push(CompositedLabel {
+        rect: scaled_rect(BODY_KEY, dpi),
+        font: fonts.caption,
+        color: t.text_secondary,
+        text: "体态",
+        flags: left_flags,
+    });
+    labels.push(CompositedLabel {
+        rect: scaled_rect(BODY_VAL, dpi),
+        font: fonts.section,
+        color: t.text_primary,
+        text: &body_text,
+        flags: right_flags,
+    });
+
+    labels.push(CompositedLabel {
+        rect: scaled_rect(CARE_HINT_RECT, dpi),
+        font: fonts.caption,
+        color: t.text_secondary,
+        text: &view.care_hint,
+        flags: wrap_flags,
+    });
+
     unsafe {
-        let _ = EndPaint(hwnd, &ps);
+        paint_popover_frame_with(
+            hwnd,
+            dpi,
+            CLIENT_W,
+            acrylic,
+            tokens.acrylic_tint,
+            &surface,
+            &labels,
+            |frame, scale, _| overlay_card_chrome(frame, view, scale, &tokens),
+        );
     }
 }

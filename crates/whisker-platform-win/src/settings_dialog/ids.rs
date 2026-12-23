@@ -2,16 +2,16 @@
 
 use windows::Win32::UI::WindowsAndMessaging::{
     WINDOW_EX_STYLE, WINDOW_STYLE, WM_APP, WS_CAPTION, WS_CLIPCHILDREN, WS_EX_TOPMOST,
-    WS_OVERLAPPED, WS_SYSMENU,
+    WS_OVERLAPPED, WS_SYSMENU, WS_THICKFRAME,
 };
 
 pub(super) const DIALOG_CLASS: &str = "VooCatSettingsDialog";
-pub(super) const WIN_STYLE: WINDOW_STYLE =
-    WINDOW_STYLE(WS_OVERLAPPED.0 | WS_CAPTION.0 | WS_SYSMENU.0 | WS_CLIPCHILDREN.0);
+pub(super) const WIN_STYLE: WINDOW_STYLE = WINDOW_STYLE(
+    WS_OVERLAPPED.0 | WS_CAPTION.0 | WS_SYSMENU.0 | WS_THICKFRAME.0 | WS_CLIPCHILDREN.0,
+);
 pub(super) const WIN_EX_STYLE: WINDOW_EX_STYLE = WINDOW_EX_STYLE(WS_EX_TOPMOST.0);
 
 pub(super) const BM_GETCHECK_MSG: u32 = 0x00F0;
-pub(super) const CB_ADDSTRING_MSG: u32 = 0x0143;
 pub(super) const CB_GETCURSEL_MSG: u32 = 0x0147;
 pub(super) const CB_SETCURSEL_MSG: u32 = 0x014E;
 pub(super) const LB_ADDSTRING_MSG: u32 = 0x0180;
@@ -22,6 +22,7 @@ pub(super) const LB_GETCURSEL_MSG: u32 = 0x0188;
 pub(super) const BST_CHECKED_VAL: usize = 1;
 pub(super) const WM_MODELS_DONE: u32 = WM_APP + 10;
 pub(super) const WM_MODS_DONE: u32 = WM_APP + 11;
+pub(super) const WM_UPDATE_DONE: u32 = WM_APP + 12;
 
 pub(super) const ID_LLM_ENABLED: i32 = 101;
 pub(super) const ID_LLM_PROVIDER: i32 = 102;
@@ -57,6 +58,17 @@ pub(super) const ID_WEATHER_CITY: i32 = 223;
 pub(super) const ID_ACC_STRAW_HAT: i32 = 224;
 pub(super) const ID_ACC_STAR_CLIP: i32 = 225;
 pub(super) const ID_ACC_GLASSES: i32 = 226;
+pub(super) const ID_UI_THEME: i32 = 227;
+pub(super) const ID_UI_COLOR_MODE: i32 = 228;
+pub(super) const ID_UI_FONT_RESET: i32 = 229;
+pub(super) const ID_UI_FONT: i32 = 230;
+pub(super) const ID_UI_FONT_SIZE: i32 = 231;
+pub(super) const ID_UI_FONT_WEIGHT: i32 = 232;
+pub(super) const ID_UI_FONT_COPY: i32 = 233;
+pub(super) const ID_MENU_FONT_SIZE: i32 = 234;
+pub(super) const ID_MENU_ITEM_RATIO: i32 = 235;
+pub(super) const ID_MENU_TEXT_OFFSET: i32 = 236;
+pub(super) const ID_MENU_EMBOLDEN: i32 = 237;
 pub(super) const ID_REM_TEXT: i32 = 302;
 pub(super) const ID_REM_EVERY: i32 = 303;
 pub(super) const ID_REM_WINDOW: i32 = 304;
@@ -82,6 +94,19 @@ pub(super) const ID_SEC_INST: i32 = 504;
 pub(super) const ID_SEC_MODS: i32 = 505;
 pub(super) const ID_SEC_TOKEN: i32 = 506;
 pub(super) const ID_SEC_FOCUS_POMO: i32 = 507;
+pub(super) const ID_SEC_FONT: i32 = 508;
+pub(super) const ID_SEC_MENU_TUNE: i32 = 509;
+pub(super) const ID_SEC_UPDATE: i32 = 552;
+pub(super) const ID_SEC_UPDATE_NOTES: i32 = 553;
+pub(super) const ID_UPDATE_CHECK: i32 = 801;
+pub(super) const ID_UPDATE_INSTALL: i32 = 802;
+pub(super) const ID_UPDATE_AUTO_CHECK: i32 = 803;
+pub(super) const ID_LBL_UPDATE_URL: i32 = 804;
+pub(super) const ID_UPDATE_URL: i32 = 805;
+pub(super) const ID_UPDATE_URL_HINT: i32 = 806;
+pub(super) const ID_UPDATE_OPEN_PAGE: i32 = 807;
+pub(super) const ID_UPDATE_STATUS: i32 = 808;
+pub(super) const ID_UPDATE_NOTES: i32 = 809;
 pub(super) const ID_MOD_LIST: i32 = 601;
 pub(super) const ID_MOD_HINT: i32 = 602;
 pub(super) const ID_MOD_TOGGLE: i32 = 603;
@@ -117,3 +142,14 @@ pub(super) const ID_LBL_WEATHER_CITY: i32 = 537;
 pub(super) const ID_LBL_BEDTIME: i32 = 538;
 pub(super) const ID_BEDTIME: i32 = 539;
 pub(super) const ID_BEDTIME_HINT: i32 = 540;
+pub(super) const ID_LBL_UI_THEME: i32 = 541;
+pub(super) const ID_LBL_UI_COLOR_MODE: i32 = 542;
+pub(super) const ID_LBL_UI_FONT: i32 = 543;
+pub(super) const ID_LBL_UI_FONT_SIZE: i32 = 544;
+pub(super) const ID_LBL_UI_FONT_WEIGHT: i32 = 545;
+pub(super) const ID_UI_FONT_PREVIEW_MAIN: i32 = 546;
+pub(super) const ID_UI_FONT_PREVIEW_SUB: i32 = 547;
+pub(super) const ID_LBL_MENU_FONT_SIZE: i32 = 548;
+pub(super) const ID_LBL_MENU_ITEM_RATIO: i32 = 549;
+pub(super) const ID_LBL_MENU_TEXT_OFFSET: i32 = 550;
+pub(super) const ID_LBL_MENU_EMBOLDEN: i32 = 551;

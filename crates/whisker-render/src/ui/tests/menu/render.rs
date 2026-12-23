@@ -51,6 +51,7 @@ fn blur_backdrop_smooths_edges_and_clips_inside_menu_panel() {
             style: MenuStyle {
                 bg_alpha: 180,
                 font_size: DEFAULT_FONT_SIZE,
+                ..MenuStyle::default()
             },
             embolden: 0.0,
             backdrop: Some(&blurred),
@@ -93,18 +94,21 @@ fn menu_disabled_item_renders_and_skips_hit_and_long_label_truncates() {
             checked: false,
             enabled: true,
             separator: false,
+            has_submenu: false,
         },
         MenuItem {
             label: "禁用项测试",
             checked: false,
             enabled: false,
             separator: false,
+            has_submenu: false,
         },
         MenuItem {
             label: long,
             checked: true,
             enabled: true,
             separator: false,
+            has_submenu: false,
         },
     ];
     let layout = MenuLayout::compute(&items, &font);

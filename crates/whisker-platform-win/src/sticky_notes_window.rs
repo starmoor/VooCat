@@ -99,6 +99,7 @@ impl StickyNotesSession {
 }
 
 struct StickyWindowState {
+    hwnd: HWND,
     dpi: i32,
     fonts: UiFonts,
     brushes: UiBrushes,
@@ -141,10 +142,34 @@ fn with_active<R>(f: impl FnOnce(&mut StickyWindowState) -> R) -> Option<R> {
         .flatten()
 }
 
-/// 打开无边框圆角毛玻璃「今日便签」浮窗；若内容有变更则返回最新列表，无变更返回 `None`。
-pub fn show(initial: &StickyNoteList) -> io::Result<Option<StickyNoteList>> {
-    if ACTIVE.with(|slot| slot.borrow().is_some()) {
-        return Ok(None);
+fn finish_and_destroy() -> Option<StickyNoteList> {
+    let info = ACTIVE
+        .try_with(|slot| {
+            let mut g = slot.try_borrow_mut().ok()?;
+            let state = g.take()?;
+            let hwnd = state.hwnd;
+            let result = state.session.finish();
+            Some((hwnd, result))
+        })
+        .ok()
+        .flatten()?;
+    if !info.0.is_invalid() {
+        unsafe {
+            let _ = DestroyWindow(info.0);
+        }
+    }
+    info.1
+}
+
+fn open_window(initial: &StickyNoteList) -> io::Result<HWND> {
+    if let Some(existing) = with_active(|s| s.hwnd)
+        && !existing.is_invalid()
+    {
+        unsafe {
+            let _ = ShowWindow(existing, SW_SHOWNORMAL);
+            let _ = SetForegroundWindow(existing);
+        }
+        return Ok(existing);
     }
     init_common_controls();
     let class = to_wide(WINDOW_CLASS);
@@ -154,7 +179,6 @@ pub fn show(initial: &StickyNoteList) -> io::Result<Option<StickyNoteList>> {
         outer_size_for_client(CLIENT_W, CLIENT_H, SHELL_STYLE, SHELL_EX_STYLE, dpi);
     let (x, y) = center_in_work(width, height, work);
 
-    // SAFETY: 窗口、字体与线程局部状态由 WindowGuard 统一成对销毁。
     unsafe {
         let instance = GetModuleHandleW(None).map_err(to_io)?;
         crate::register_window_class(
@@ -166,6 +190,7 @@ pub fn show(initial: &StickyNoteList) -> io::Result<Option<StickyNoteList>> {
         )?;
         ACTIVE.with(|slot| {
             *slot.borrow_mut() = Some(StickyWindowState {
+                hwnd: HWND::default(),
                 dpi,
                 fonts: UiFonts::new(dpi),
                 brushes: UiBrushes::new(),
@@ -177,10 +202,7 @@ pub fn show(initial: &StickyNoteList) -> io::Result<Option<StickyNoteList>> {
                 done: false,
             });
         });
-        let mut guard = WindowGuard {
-            hwnd: HWND::default(),
-        };
-        let hwnd = CreateWindowExW(
+        let hwnd = match CreateWindowExW(
             SHELL_EX_STYLE,
             PCWSTR(class.as_ptr()),
             PCWSTR(title.as_ptr()),
@@ -193,11 +215,18 @@ pub fn show(initial: &StickyNoteList) -> io::Result<Option<StickyNoteList>> {
             None,
             Some(HINSTANCE(instance.0)),
             None,
-        )
-        .map_err(to_io)?;
-        guard.hwnd = hwnd;
+        ) {
+            Ok(h) => h,
+            Err(e) => {
+                let _ = finish_and_destroy();
+                return Err(to_io(e));
+            }
+        };
         let acrylic = apply_shell_chrome(hwnd, CLIENT_W, CLIENT_H, dpi);
-        with_active(|s| s.acrylic = acrylic);
+        with_active(|s| {
+            s.hwnd = hwnd;
+            s.acrylic = acrylic;
+        });
         crate::settings_dialog::apply_app_icon(hwnd, HINSTANCE(instance.0));
 
         let fonts_copy = ACTIVE.with(|slot| {
@@ -212,7 +241,70 @@ pub fn show(initial: &StickyNoteList) -> io::Result<Option<StickyNoteList>> {
         theme::apply_tree_control_themes(hwnd);
         let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
         let _ = SetForegroundWindow(hwnd);
+        Ok(hwnd)
+    }
+}
 
+/// 非阻塞打开「今日便签」浮窗，关闭后通过 `poll_result()` 回收变更。
+pub fn open_modeless(initial: &StickyNoteList) -> io::Result<()> {
+    let _ = open_window(initial)?;
+    Ok(())
+}
+
+pub(crate) fn is_dialog_message(msg: &mut MSG) -> bool {
+    let Some(hwnd) = with_active(|s| s.hwnd) else {
+        return false;
+    };
+    !hwnd.is_invalid() && unsafe { IsDialogMessageW(hwnd, msg).as_bool() }
+}
+
+pub fn poll_result() -> Option<Option<StickyNoteList>> {
+    let done = with_active(|s| s.done).unwrap_or(false);
+    done.then(finish_and_destroy)
+}
+
+pub(crate) fn refresh_appearance(font_changed: bool) {
+    let Some((hwnd, dpi, swap)) = with_active(|s| {
+        s.brushes = UiBrushes::new();
+        let swap = font_changed.then(|| {
+            let old_h = s.fonts.handles();
+            let next = UiFonts::new(s.dpi);
+            let new_h = next.handles();
+            (std::mem::replace(&mut s.fonts, next), old_h, new_h)
+        });
+        (s.hwnd, s.dpi, swap)
+    }) else {
+        return;
+    };
+    if hwnd.is_invalid() {
+        return;
+    }
+    unsafe {
+        if let Some((old_fonts, old_h, new_h)) = swap {
+            apply_fonts_to_tree(hwnd, old_h, new_h, dpi);
+            drop(old_fonts);
+        }
+        let acrylic = apply_shell_chrome(hwnd, CLIENT_W, CLIENT_H, dpi);
+        with_active(|s| s.acrylic = acrylic);
+        theme::apply_tree_control_themes(hwnd);
+        theme::redraw_window_tree(hwnd);
+    }
+}
+
+pub(crate) fn close() {
+    if with_active(|_| ()).is_some() {
+        let _ = finish_and_destroy();
+    }
+}
+
+/// 兼容旧调用方的模态打开入口。
+pub fn show(initial: &StickyNoteList) -> io::Result<Option<StickyNoteList>> {
+    if ACTIVE.with(|slot| slot.borrow().is_some()) {
+        return Ok(None);
+    }
+    let hwnd = open_window(initial)?;
+    let _guard = WindowGuard { hwnd };
+    unsafe {
         let mut msg = MSG::default();
         while !ACTIVE.with(|slot| slot.borrow().as_ref().is_none_or(|s| s.done)) {
             let ret = GetMessageW(&mut msg, None, 0, 0);
@@ -228,14 +320,9 @@ pub fn show(initial: &StickyNoteList) -> io::Result<Option<StickyNoteList>> {
                 DispatchMessageW(&msg);
             }
         }
-        let result = ACTIVE.with(|slot| {
-            slot.borrow_mut()
-                .take()
-                .and_then(|state| state.session.finish())
-        });
-        drop(guard);
-        Ok(result)
     }
+    std::mem::forget(_guard);
+    Ok(finish_and_destroy())
 }
 
 unsafe fn set_hint(hwnd: HWND, text: &str, is_error: bool) {

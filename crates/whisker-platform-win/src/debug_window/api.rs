@@ -54,7 +54,7 @@ pub fn toggle() -> io::Result<()> {
                 win.visible = !win.visible;
                 if !win.visible {
                     win.dirty = [false; NUM_EDITS];
-                    win.wheel_rem = 0;
+                    win.scroll.reset_wheel();
                     win.pane_cache = None;
                 }
                 return Some((win.hwnd, win.visible));

@@ -2,10 +2,13 @@
 
 use whisker_core::event::WeatherKind;
 use whisker_platform::settings::WeatherModeSetting;
-use whisker_render::{AccessoryKind, AccessorySet, ui::controls::ButtonKind};
+use whisker_render::{
+    AccessoryKind, AccessorySet,
+    ui::{ColorMode, ThemeStyle, UiThemeSpec, controls::ButtonKind},
+};
 use windows::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 
-use crate::ui::{SurfaceRole, segmented};
+use crate::ui::SurfaceRole;
 
 use super::super::sidebar::PAGE_TITLES;
 use super::super::*;
@@ -47,21 +50,22 @@ fn initial_data_dir_hint(view: &SettingsView) -> String {
 
 pub(in crate::settings_dialog) unsafe fn populate_controls(
     hwnd: HWND,
+    pane: HWND,
     inst: HINSTANCE,
     dpi: i32,
     fonts: FontHandles,
     view: &SettingsView,
 ) {
     let b = Builder {
-        hwnd,
+        host: hwnd,
+        pane,
         inst,
         dpi,
         fonts,
     };
-    let seg_fonts = (fonts.body, fonts.semibold);
     unsafe {
-        // 顶部当前分类大标题
-        b.label(ID_PAGE_TITLE, PAGE_TITLES[0], br(196, 14, 320, 24), true);
+        // 顶部当前分类大标题（位于主窗口固定顶栏）
+        b.host_label(ID_PAGE_TITLE, PAGE_TITLES[0], br(196, 14, 320, 24), true);
 
         // Page 0: 陪伴与行为
         b.label(ID_LBL_WANDER, "自主散步", br(212, 56, 120, 18), false);
@@ -70,21 +74,11 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
             WanderFrequency::Rare => 1,
             WanderFrequency::Normal => 2,
         };
-        let _ = segmented::create_segmented(
-            hwnd,
-            inst,
-            seg_fonts,
-            dpi,
-            &segmented::SegmentedSpec {
-                labels: &["关闭", "偶尔", "正常"],
-                selected: wander_idx,
-                bg: SurfaceRole::Card,
-                x: 540,
-                y: 52,
-                w: 204,
-                h: 26,
-                id: ID_WANDER,
-            },
+        let _ = b.segmented(
+            ID_WANDER,
+            br(540, 52, 204, 26),
+            &["关闭", "偶尔", "正常"],
+            wander_idx,
         );
         b.toggle(
             ID_DND,
@@ -100,44 +94,70 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
         );
         super::super::instances::populate_instances_card(&b, view);
 
-        // Page 1: 外观与天气（卡片1 气泡与画质 / 卡片2 多槽位配饰混搭 / 卡片3 微天气）
-        b.label(ID_LBL_BUBBLE_SKIN, "气泡皮肤", br(212, 58, 120, 18), false);
+        // Page 1: 外观与天气（卡片1 明暗/主题/气泡/画质 / 卡片2 多槽位配饰混搭 / 卡片3 微天气）
+        let cur_spec = UiThemeSpec::parse(&view.ui_theme).unwrap_or_else(theme::spec);
+        let mode_idx = ColorMode::ALL
+            .iter()
+            .position(|&m| m == cur_spec.mode)
+            .unwrap_or(0);
+        let style_idx = ThemeStyle::ALL
+            .iter()
+            .position(|&s| s == cur_spec.style)
+            .unwrap_or(0);
+        b.label(
+            ID_LBL_UI_COLOR_MODE,
+            "外观明暗",
+            br(212, 58, 100, 18),
+            false,
+        );
+        let _ = b.segmented(
+            ID_UI_COLOR_MODE,
+            br(504, 53, 240, 26),
+            &[
+                ColorMode::ALL[0].label(),
+                ColorMode::ALL[1].label(),
+                ColorMode::ALL[2].label(),
+            ],
+            mode_idx,
+        );
+        b.label(ID_LBL_UI_THEME, "主题风格", br(212, 100, 100, 18), false);
+        let _ = b.segmented(
+            ID_UI_THEME,
+            br(474, 95, 270, 26),
+            &[
+                ThemeStyle::ALL[0].label(),
+                ThemeStyle::ALL[1].label(),
+                ThemeStyle::ALL[2].label(),
+            ],
+            style_idx,
+        );
+        b.label(ID_LBL_BUBBLE_SKIN, "气泡皮肤", br(212, 142, 120, 18), false);
         let _ = b.combo(
             ID_BUBBLE_SKIN,
-            br(574, 53, 170, 26),
+            br(574, 137, 170, 26),
             &["云朵默认", "暖杏便签", "星光柔和"],
             index_of_str(&BUBBLE_SKINS, &view.bubble_skin),
         );
         b.toggle(
             ID_MOONLIGHT_TINT,
             "深夜月光柔化",
-            br(212, 94, 532, 26),
+            br(212, 178, 532, 26),
             view.moonlight_tint,
         );
         b.label(
             ID_LBL_SHADOW_STYLE,
             "窗后阴影",
-            br(212, 140, 120, 18),
+            br(212, 224, 120, 18),
             false,
         );
         let shadow_idx = usize::from(
             view.shadow_style == whisker_platform::settings::ShadowStyleSetting::NeutralHalo,
         );
-        let _ = segmented::create_segmented(
-            hwnd,
-            inst,
-            seg_fonts,
-            dpi,
-            &segmented::SegmentedSpec {
-                labels: &["经典暗影", "高对比描边"],
-                selected: shadow_idx,
-                bg: SurfaceRole::Card,
-                x: 554,
-                y: 135,
-                w: 190,
-                h: 26,
-                id: ID_SHADOW_STYLE,
-            },
+        let _ = b.segmented(
+            ID_SHADOW_STYLE,
+            br(554, 219, 190, 26),
+            &["经典暗影", "高对比描边"],
+            shadow_idx,
         );
 
         let acc_set = AccessorySet::parse_csv(&view.accessory).unwrap_or(AccessorySet::EMPTY);
@@ -146,72 +166,52 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
             AccessoryKind::Scarf => 2,
             _ => 0,
         };
-        b.label(ID_LBL_ACCESSORY, "颈部配饰", br(212, 198, 120, 18), false);
-        let _ = segmented::create_segmented(
-            hwnd,
-            inst,
-            seg_fonts,
-            dpi,
-            &segmented::SegmentedSpec {
-                labels: &["无", "酒红领结", "暖冬围巾"],
-                selected: neck_idx,
-                bg: SurfaceRole::Card,
-                x: 504,
-                y: 193,
-                w: 240,
-                h: 26,
-                id: ID_ACCESSORY,
-            },
+        b.label(ID_LBL_ACCESSORY, "颈部配饰", br(212, 277, 120, 18), false);
+        let _ = b.segmented(
+            ID_ACCESSORY,
+            br(504, 273, 240, 26),
+            &["无", "酒红领结", "暖冬围巾"],
+            neck_idx,
         );
         b.toggle(
             ID_ACC_STRAW_HAT,
             "头顶 · 夏日草帽",
-            br(212, 234, 532, 26),
+            br(212, 312, 532, 26),
             acc_set.contains(AccessoryKind::StrawHat),
         );
         b.toggle(
             ID_ACC_STAR_CLIP,
             "耳侧 · 星光发夹",
-            br(212, 275, 532, 26),
+            br(212, 350, 532, 26),
             acc_set.contains(AccessoryKind::StarClip),
         );
         b.toggle(
             ID_ACC_GLASSES,
             "面部 · 圆框眼镜",
-            br(212, 316, 532, 26),
+            br(212, 389, 532, 26),
             acc_set.contains(AccessoryKind::Glasses),
         );
 
         b.label(
             ID_LBL_WEATHER_MODE,
             "微天气模式",
-            br(212, 378, 120, 18),
+            br(212, 446, 120, 18),
             false,
         );
-        let _ = segmented::create_segmented(
-            hwnd,
-            inst,
-            seg_fonts,
-            dpi,
-            &segmented::SegmentedSpec {
-                labels: &[
-                    WeatherModeSetting::Off.label(),
-                    WeatherModeSetting::Manual.label(),
-                    WeatherModeSetting::LiveSync.label(),
-                ],
-                selected: view.weather_mode.index(),
-                bg: SurfaceRole::Card,
-                x: 528,
-                y: 374,
-                w: 216,
-                h: 26,
-                id: ID_WEATHER_MODE,
-            },
+        let _ = b.segmented(
+            ID_WEATHER_MODE,
+            br(528, 442, 216, 26),
+            &[
+                WeatherModeSetting::Off.label(),
+                WeatherModeSetting::Manual.label(),
+                WeatherModeSetting::LiveSync.label(),
+            ],
+            view.weather_mode.index(),
         );
         b.label(
             ID_LBL_WEATHER_MANUAL,
             "手动天气",
-            br(212, 420, 120, 18),
+            br(212, 488, 120, 18),
             false,
         );
         let weather_idx = WEATHER_KINDS
@@ -220,14 +220,14 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
             .unwrap_or(0);
         let _ = b.combo(
             ID_WEATHER_MANUAL,
-            br(574, 415, 170, 26),
+            br(574, 483, 170, 26),
             &["晴", "晴光", "细雨", "飘雪", "落叶"],
             weather_idx,
         );
         b.label(
             ID_LBL_WEATHER_CITY,
             "实时同步城市",
-            br(212, 462, 120, 18),
+            br(212, 530, 120, 18),
             false,
         );
         b.edit(
@@ -299,21 +299,11 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
         );
         b.label(ID_LBL_PROVIDER, "服务商", br(212, 94, 80, 18), false);
         let prov_idx = super::super::provider_index(&view.llm_provider);
-        let _ = segmented::create_segmented(
-            hwnd,
-            inst,
-            seg_fonts,
-            dpi,
-            &segmented::SegmentedSpec {
-                labels: &["DeepSeek", "GLM", "自定义"],
-                selected: prov_idx,
-                bg: SurfaceRole::Card,
-                x: 504,
-                y: 90,
-                w: 240,
-                h: 26,
-                id: ID_LLM_PROVIDER,
-            },
+        let _ = b.segmented(
+            ID_LLM_PROVIDER,
+            br(504, 90, 240, 26),
+            &["DeepSeek", "GLM", "自定义"],
+            prov_idx,
         );
         b.label(ID_LBL_MODEL, "模型", br(212, 132, 68, 18), false);
         b.edit(
@@ -410,6 +400,7 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
             br(212, 168, 532, 26),
             view.show_debug_menu,
         );
+        super::super::handlers::populate_font_tuning_card(&b);
 
         // Page 5: 专注与提醒（番茄钟预设胶囊 + 晚安时间 + 自绘提醒卡片 + 星期多选胶囊）
         b.label(
@@ -466,12 +457,15 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
         );
         super::super::reminders::populate_reminders_card(&b, view);
 
-        // 固定底栏操作按钮
+        // Page 6: 软件更新
+        super::super::handlers::populate_update_card(&b);
+
+        // 固定底栏操作按钮（位于主窗口固定底栏）
         for (id, label, x, kind) in [
             (ID_CANCEL, "取消", 584, ButtonKind::Secondary),
             (ID_SAVE, "保存", 678, ButtonKind::Primary),
         ] {
-            let _ = b.button(id, label, br(x, 600, 82, 28), kind, SurfaceRole::Window);
+            let _ = b.host_button(id, label, br(x, 600, 82, 28), kind, SurfaceRole::Window);
         }
 
         // 初始仅显示第 0 页「陪伴与行为」

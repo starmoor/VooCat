@@ -65,15 +65,16 @@ pub(crate) fn refresh_appearance(font_changed: bool) {
         return;
     }
     let hwnd = HWND(raw as *mut core::ffi::c_void);
-    let Some((dpi, swap)) = with_active(|s| {
+    let Some((dpi, swap, pane)) = with_active(|s| {
         s.brushes = UiBrushes::new();
+        s.pane_cache = None;
         let swap = font_changed.then(|| {
             let old_h = s.fonts.handles();
             let next = UiFonts::new(s.dpi);
             let new_h = next.handles();
             (std::mem::replace(&mut s.fonts, next), old_h, new_h)
         });
-        (s.dpi, swap)
+        (s.dpi, swap, s.scroll_pane)
     }) else {
         return;
     };
@@ -85,6 +86,9 @@ pub(crate) fn refresh_appearance(font_changed: bool) {
         }
         theme::apply_tree_control_themes(hwnd);
         theme::redraw_window_tree(hwnd);
+        if !pane.is_invalid() {
+            let _ = windows::Win32::Graphics::Gdi::InvalidateRect(Some(pane), None, false);
+        }
         let acrylic = theme::apply_sidebar_acrylic(
             hwnd,
             crate::ui::scale_dpi(super::sidebar::SIDEBAR_W, dpi),
@@ -103,6 +107,7 @@ impl Drop for DialogGuard {
         SETTINGS_HWND.store(0, Ordering::Release);
         handlers::clear_model_results();
         handlers::clear_mod_results();
+        handlers::clear_font_choices();
         if !self.hwnd.is_invalid() {
             // SAFETY: 句柄由本线程创建并独占持有。
             unsafe {

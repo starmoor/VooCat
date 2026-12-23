@@ -98,10 +98,6 @@ pub(in crate::debug_window) const CLI_BUTTON_RECTS: [(&str, LRect); 14] = [
     ("replay", LRect::new(794, CLI_ROW3_Y, 92, 24)),
 ];
 
-pub(in crate::debug_window) fn is_cli_edit_id(id: i32) -> bool {
-    CLI_EDIT_RECTS.iter().any(|&(cid, _)| cid == id)
-}
-
 pub(in crate::debug_window) fn cli_edit_rect(id: i32) -> Option<LRect> {
     CLI_EDIT_RECTS
         .iter()

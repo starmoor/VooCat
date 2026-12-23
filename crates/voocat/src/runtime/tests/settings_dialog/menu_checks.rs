@@ -10,29 +10,32 @@ fn hides_care_actions_and_reflects_minimal_daily_menu() {
     let idle = Pomodoro::default().status(MonoMs(0));
     let default_items =
         menu::build_context_menu(&settings, &idle, menu::CompanionMenuState::default());
-    assert!(
-        default_items.len() <= 16,
-        "默认右键主菜单总条目应 <= 16（当前 {}）：{default_items:?}",
-        default_items.len()
-    );
 
     let actionable: Vec<(&str, menu::ContextAction)> = default_items
         .iter()
         .filter_map(|(text, act)| act.map(|a| (text.as_str(), a)))
         .collect();
-    assert_eq!(actionable.len(), 13, "默认右键主菜单应含 13 项高频日常操作");
+    assert_eq!(actionable.len(), 15, "默认二级右键菜单应含 15 项可操作入口");
     assert_eq!(
         actionable,
         vec![
             ("聊一句…", menu::ContextAction::QuickChat),
-            ("喂小鱼干", menu::ContextAction::FeedFish),
-            ("喂猫条", menu::ContextAction::FeedTube),
-            ("一起喝口水", menu::ContextAction::DrinkTogether),
-            ("追逐游戏", menu::ContextAction::ToggleLaser),
-            ("丢毛线球", menu::ContextAction::ToggleYarnBall),
-            ("开始番茄钟（25/5）", menu::ContextAction::PomodoroStart),
-            ("今日便签…", menu::ContextAction::StickyNotes),
-            ("今日回顾", menu::ContextAction::DailyReview),
+            ("猫咪状态…", menu::ContextAction::CatAttributes),
+            ("互动与投喂\t喂小鱼干", menu::ContextAction::FeedFish),
+            ("互动与投喂\t喂猫条", menu::ContextAction::FeedTube),
+            ("互动与投喂\t一起喝口水", menu::ContextAction::DrinkTogether),
+            ("互动与投喂\t追逐游戏", menu::ContextAction::ToggleLaser),
+            ("互动与投喂\t丢毛线球", menu::ContextAction::ToggleYarnBall),
+            (
+                "专注与效率\t开始番茄钟（25/5）",
+                menu::ContextAction::PomodoroStart,
+            ),
+            (
+                "专注与效率\t迷你计时浮窗",
+                menu::ContextAction::TogglePomodoroMini,
+            ),
+            ("专注与效率\t今日便签…", menu::ContextAction::StickyNotes),
+            ("专注与效率\t今日回顾", menu::ContextAction::DailyReview),
             ("免打扰（固定空白区）", menu::ContextAction::ToggleDnd),
             ("我的猫咪…", menu::ContextAction::PetProfile),
             (
@@ -46,9 +49,9 @@ fn hides_care_actions_and_reflects_minimal_daily_menu() {
         ]
     );
     assert_eq!(
-        default_items[1],
+        default_items[2],
         ("-".to_string(), None),
-        "核心对话「聊一句…」应独立位于第一层，与娱乐和照顾项通过分隔线区分"
+        "核心对话与即时状态应独立位于第一层，通过分隔线与二级分组区分"
     );
 
     for excluded in [
@@ -89,21 +92,21 @@ fn hides_care_actions_and_reflects_minimal_daily_menu() {
         menu::CompanionMenuState {
             laser_active: true,
             yarn_active: true,
+            nest_placed: true,
         },
     );
     assert!(dnd_items.iter().any(
         |(t, a)| t == "[x] 免打扰（固定空白区）" && *a == Some(menu::ContextAction::ToggleDnd)
     ));
-    assert!(
-        dnd_items
-            .iter()
-            .any(|(t, a)| t == "[x] 追逐游戏" && *a == Some(menu::ContextAction::ToggleLaser))
-    );
-    assert!(
-        dnd_items
-            .iter()
-            .any(|(t, a)| t == "[x] 丢毛线球" && *a == Some(menu::ContextAction::ToggleYarnBall))
-    );
+    assert!(dnd_items.iter().any(|(t, a)| {
+        t == "互动与投喂\t[x] 追逐游戏" && *a == Some(menu::ContextAction::ToggleLaser)
+    }));
+    assert!(dnd_items.iter().any(|(t, a)| {
+        t == "互动与投喂\t[x] 丢毛线球" && *a == Some(menu::ContextAction::ToggleYarnBall)
+    }));
+    assert!(dnd_items.iter().any(|(t, a)| {
+        t == "互动与投喂\t收回猫窝" && *a == Some(menu::ContextAction::ToggleNest)
+    }));
 }
 
 #[test]
@@ -150,7 +153,11 @@ fn pomodoro_menu_tracks_custom_durations_and_active_phases() {
         &pomo.status(MonoMs(0)),
         menu::CompanionMenuState::default(),
     );
-    assert!(idle_items.iter().any(|(t, _)| t == "开始番茄钟（45/10）"));
+    assert!(
+        idle_items
+            .iter()
+            .any(|(t, _)| t == "专注与效率\t开始番茄钟（45/10）")
+    );
 
     pomo.start(PomodoroConfig::new(25, 5), MonoMs(0));
     let focus_items = menu::build_context_menu(
@@ -161,7 +168,7 @@ fn pomodoro_menu_tracks_custom_durations_and_active_phases() {
     assert!(
         focus_items
             .iter()
-            .any(|(t, a)| t == "番茄钟：专注中 24:12" && a.is_none())
+            .any(|(t, a)| t == "专注与效率\t!番茄钟：专注中 24:12" && a.is_none())
     );
     assert!(
         focus_items
@@ -188,7 +195,7 @@ fn pomodoro_menu_tracks_custom_durations_and_active_phases() {
     assert!(
         paused_items
             .iter()
-            .any(|(t, _)| t == "番茄钟：已暂停 24:12")
+            .any(|(t, _)| t == "专注与效率\t!番茄钟：已暂停 24:12")
     );
     assert!(
         paused_items
@@ -202,7 +209,11 @@ fn pomodoro_menu_tracks_custom_durations_and_active_phases() {
         &pomo.status(MonoMs(100_000)),
         menu::CompanionMenuState::default(),
     );
-    assert!(break_items.iter().any(|(t, _)| t == "番茄钟：休息中 04:50"));
+    assert!(
+        break_items
+            .iter()
+            .any(|(t, _)| t == "专注与效率\t!番茄钟：休息中 04:50")
+    );
 }
 
 #[test]

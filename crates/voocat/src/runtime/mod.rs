@@ -254,6 +254,15 @@ struct App {
     pending_reminders: VecDeque<driver::PendingReminder>,
     /// 上一次同步给平台层开箱输入窗的模式，避免每帧重复刷 Win32 控件。
     last_onboard_ui: whisker_platform::onboard::OnboardUiMode,
+    /// 非阻塞打开中的「今日便签」落盘路径与打开前快照（用于关闭后计算新完成数与落盘）。
+    pending_sticky_notes: Option<(
+        std::path::PathBuf,
+        whisker_platform::sticky_notes::StickyNoteList,
+    )>,
+    /// 自动更新替换并拉起新版本后置位，通知主循环优雅退出旧进程。
+    update_quit: Arc<std::sync::atomic::AtomicBool>,
+    /// 启动后延迟静默检查更新的后台一次性回包通道。
+    startup_update_rx: Option<Receiver<whisker_platform::settings::UpdateCheckOutcome>>,
 }
 
 #[cfg(test)]

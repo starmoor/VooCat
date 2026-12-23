@@ -5,7 +5,7 @@ use whisker_platform::settings::{SettingsPatch, WeatherModeSetting};
 use whisker_render::{AccessoryKind, AccessorySet};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Gdi::InvalidateRect;
-use windows::Win32::UI::WindowsAndMessaging::{GetDlgItem, SendMessageW, SetWindowTextW};
+use windows::Win32::UI::WindowsAndMessaging::{SendMessageW, SetWindowTextW};
 use windows::core::PCWSTR;
 
 use crate::{to_wide, ui::segmented};
@@ -19,14 +19,14 @@ use super::{
     ID_AMBIENT_FOLLOW_POMO, ID_AMBIENT_SOUND, ID_AMBIENT_VOL, ID_AUTOSTART, ID_BEDTIME,
     ID_BEDTIME_HINT, ID_BUBBLE_SKIN, ID_DND, ID_LLM_BASE_URL, ID_LLM_ENABLED, ID_LLM_KEY,
     ID_LLM_MODEL, ID_LLM_PROVIDER, ID_MOONLIGHT_TINT, ID_MUTED, ID_POMO_BREAK, ID_POMO_FOCUS,
-    ID_SHADOW_STYLE, ID_SHOW_DEBUG_MENU, ID_VOLUME, ID_WANDER, ID_WEATHER_CITY, ID_WEATHER_MANUAL,
-    ID_WEATHER_MODE, ReminderSlot, is_checked, read_text, with_active,
+    ID_SHADOW_STYLE, ID_SHOW_DEBUG_MENU, ID_UI_COLOR_MODE, ID_UI_THEME, ID_VOLUME, ID_WANDER,
+    ID_WEATHER_CITY, ID_WEATHER_MANUAL, ID_WEATHER_MODE, ReminderSlot, is_checked, read_text,
+    with_active,
 };
 
 unsafe fn combo_sel(hwnd: HWND, id: i32) -> usize {
-    unsafe { GetDlgItem(Some(hwnd), id) }
+    unsafe { crate::settings_dialog::get_ctrl(hwnd, id) }
         .map(|ctrl| unsafe { SendMessageW(ctrl, CB_GETCURSEL_MSG, None, None).0 })
-        .ok()
         .and_then(|v| usize::try_from(v).ok())
         .unwrap_or(0)
 }
@@ -59,7 +59,7 @@ pub(super) unsafe fn handle_save(hwnd: HWND) {
             if let Some(rem_mode) = need_switch {
                 unsafe { sync_page_visibility(hwnd, PAGE_FOCUS_REM, rem_mode) };
             }
-            if let Ok(ctrl) = unsafe { GetDlgItem(Some(hwnd), ID_BEDTIME_HINT) } {
+            if let Some(ctrl) = unsafe { crate::settings_dialog::get_ctrl(hwnd, ID_BEDTIME_HINT) } {
                 let w = to_wide(msg);
                 unsafe {
                     let _ = SetWindowTextW(ctrl, PCWSTR(w.as_ptr()));
@@ -70,9 +70,33 @@ pub(super) unsafe fn handle_save(hwnd: HWND) {
         }
     };
     whisker_platform::settings::set_new_bedtime_hhmm(bedtime_hhmm);
+    if let Err(err) = unsafe { super::handlers::save_update_config(hwnd) } {
+        let need_switch = with_active(|s| {
+            if s.active_page != super::controls::PAGE_UPDATE {
+                s.active_page = super::controls::PAGE_UPDATE;
+                Some(s.rem_mode)
+            } else {
+                None
+            }
+        })
+        .flatten();
+        if let Some(rem_mode) = need_switch {
+            unsafe { sync_page_visibility(hwnd, super::controls::PAGE_UPDATE, rem_mode) };
+        }
+        if let Some(ctrl) =
+            unsafe { crate::settings_dialog::get_ctrl(hwnd, super::ID_UPDATE_STATUS) }
+        {
+            let w = to_wide(&format!("更新链接无效：{err}"));
+            unsafe {
+                let _ = SetWindowTextW(ctrl, PCWSTR(w.as_ptr()));
+                let _ = InvalidateRect(Some(ctrl), None, true);
+            }
+        }
+        return;
+    }
 
     let llm_enabled = unsafe { is_checked(hwnd, ID_LLM_ENABLED) };
-    let provider_idx = unsafe { GetDlgItem(Some(hwnd), ID_LLM_PROVIDER) }
+    let provider_idx = unsafe { crate::settings_dialog::get_ctrl(hwnd, ID_LLM_PROVIDER) }
         .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
         .unwrap_or(0);
     let llm_model = unsafe { read_text(hwnd, ID_LLM_MODEL) };
@@ -86,7 +110,7 @@ pub(super) unsafe fn handle_save(hwnd: HWND) {
     let muted = unsafe { is_checked(hwnd, ID_MUTED) };
     let autostart = unsafe { is_checked(hwnd, ID_AUTOSTART) };
     let do_not_disturb = unsafe { is_checked(hwnd, ID_DND) };
-    let wander_idx = unsafe { GetDlgItem(Some(hwnd), ID_WANDER) }
+    let wander_idx = unsafe { crate::settings_dialog::get_ctrl(hwnd, ID_WANDER) }
         .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
         .unwrap_or(1);
     let wander = match wander_idx {
@@ -94,7 +118,7 @@ pub(super) unsafe fn handle_save(hwnd: HWND) {
         2 => WanderFrequency::Normal,
         _ => WanderFrequency::Rare,
     };
-    let shadow_idx = unsafe { GetDlgItem(Some(hwnd), ID_SHADOW_STYLE) }
+    let shadow_idx = unsafe { crate::settings_dialog::get_ctrl(hwnd, ID_SHADOW_STYLE) }
         .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
         .unwrap_or(0);
     let shadow_style = if shadow_idx == 1 {
@@ -117,7 +141,7 @@ pub(super) unsafe fn handle_save(hwnd: HWND) {
         .unwrap_or("default")
         .to_string();
     let moonlight_tint = unsafe { is_checked(hwnd, ID_MOONLIGHT_TINT) };
-    let neck_idx = unsafe { GetDlgItem(Some(hwnd), ID_ACCESSORY) }
+    let neck_idx = unsafe { crate::settings_dialog::get_ctrl(hwnd, ID_ACCESSORY) }
         .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
         .unwrap_or(0);
     let mut acc_set = match neck_idx {
@@ -135,7 +159,7 @@ pub(super) unsafe fn handle_save(hwnd: HWND) {
         acc_set = acc_set.equip(AccessoryKind::Glasses);
     }
     let accessory = acc_set.to_csv();
-    let weather_mode_idx = unsafe { GetDlgItem(Some(hwnd), ID_WEATHER_MODE) }
+    let weather_mode_idx = unsafe { crate::settings_dialog::get_ctrl(hwnd, ID_WEATHER_MODE) }
         .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
         .unwrap_or(0);
     let weather_mode = WeatherModeSetting::from_index(weather_mode_idx);
@@ -199,7 +223,25 @@ pub(super) unsafe fn handle_save(hwnd: HWND) {
             accessory,
             bubble_skin,
             moonlight_tint,
-            ui_theme: crate::ui::theme::preset().as_str().to_string(),
+            ui_theme: {
+                let mode_idx = unsafe { crate::settings_dialog::get_ctrl(hwnd, ID_UI_COLOR_MODE) }
+                    .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
+                    .unwrap_or(0);
+                let style_idx = unsafe { crate::settings_dialog::get_ctrl(hwnd, ID_UI_THEME) }
+                    .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
+                    .unwrap_or(0);
+                let mode = whisker_render::ui::ColorMode::ALL
+                    .get(mode_idx)
+                    .copied()
+                    .unwrap_or(whisker_render::ui::ColorMode::System);
+                let style = whisker_render::ui::ThemeStyle::ALL
+                    .get(style_idx)
+                    .copied()
+                    .unwrap_or(whisker_render::ui::ThemeStyle::Modern);
+                whisker_render::ui::UiThemeSpec::new(style, mode)
+                    .as_str()
+                    .to_string()
+            },
             weather_mode,
             weather_manual,
             weather_city,

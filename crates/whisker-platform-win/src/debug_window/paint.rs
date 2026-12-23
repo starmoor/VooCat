@@ -2,13 +2,15 @@
 //! 子模块导航：网格常量与卡片几何 `grid`，宿主底栏绘制、控件着色与外观热更新 `controls`，离屏背景缓存 `cache`。
 
 use windows::Win32::Foundation::{HWND, RECT};
-use windows::Win32::Graphics::Gdi::{
-    BeginPaint, BitBlt, EndPaint, InvalidateRect, PAINTSTRUCT, SRCCOPY,
-};
+use windows::Win32::Graphics::Gdi::{BeginPaint, EndPaint, PAINTSTRUCT};
 use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows::Win32::UI::WindowsAndMessaging::GetClientRect;
 
-use crate::ui::{blit_frame, scale_dpi, theme};
+use crate::ui::{
+    blit_frame, scale_dpi,
+    scroll_pane::{OffscreenBgCache, invalidate_content_rect, paint_focus_ring_overlay},
+    theme,
+};
 
 use super::{
     CONTENT_H_LOGICAL, DEBUG_WIN, ID_DIRECT_EDIT_BASE, ID_OV_EDIT_BASE, NUM_DIRECT, NUM_OVERRIDE,
@@ -18,8 +20,7 @@ mod cache;
 mod controls;
 mod grid;
 
-pub(super) use cache::PaneBgCache;
-use cache::{PaneCacheKey, is_pane_edit_id, render_pane_frame};
+use cache::{PaneCacheKey, focused_edit_rect, render_pane_frame};
 
 pub(crate) use controls::refresh_appearance;
 pub(super) use controls::{handle_ctlcolor, handle_draw_item, paint_host};
@@ -33,40 +34,26 @@ pub(in crate::debug_window) use grid::{
 
 /// 在滚动视口内局部重绘某个覆写输入框（启用态变化或焦点环切换时调用）。
 pub(super) unsafe fn invalidate_pane_edit(id: i32) {
-    let rect = if (ID_DIRECT_EDIT_BASE..ID_DIRECT_EDIT_BASE + NUM_DIRECT as i32).contains(&id) {
-        direct_edit_rect((id - ID_DIRECT_EDIT_BASE) as usize)
-    } else if (ID_OV_EDIT_BASE..ID_OV_EDIT_BASE + NUM_OVERRIDE as i32).contains(&id) {
-        override_edit_rect((id - ID_OV_EDIT_BASE) as usize)
-    } else if let Some(r) = super::cli_bar::cli_edit_rect(id) {
-        r
-    } else {
+    let Some(rect) = focused_edit_rect(id) else {
         return;
     };
     let ctx = DEBUG_WIN
         .try_with(|s| {
             let g = s.try_borrow().ok()?;
             let w = g.as_ref()?;
-            Some((w.ctrls.scroll_pane, w.dpi, w.scroll_pos))
+            Some((w.ctrls.scroll_pane, w.dpi, w.scroll.scroll_pos))
         })
         .ok()
         .flatten();
-    if let Some((pane, dpi, scroll_pos)) = ctx
-        && !pane.is_invalid()
-    {
-        let pad = scale_dpi(4, dpi);
-        let rc = RECT {
-            left: scale_dpi(rect.x, dpi) - pad,
-            top: scale_dpi(rect.y, dpi) - scroll_pos - pad,
-            right: scale_dpi(rect.x + rect.w, dpi) + pad,
-            bottom: scale_dpi(rect.y + rect.h, dpi) - scroll_pos + pad,
-        };
+    if let Some((pane, dpi, scroll_pos)) = ctx {
         unsafe {
-            let _ = InvalidateRect(Some(pane), Some(&rc), false);
+            invalidate_content_rect(pane, scroll_pos, dpi, rect.x, rect.y, rect.w, rect.h, 4);
         }
     }
 }
 
-/// 绘制滚动视口背景：命中离屏缓存时仅对脏矩形按 `scroll_pos` 执行 `BitBlt`，避免滚动时整帧重绘。
+/// 绘制滚动视口背景：静态卡片底图命中离屏 DIB 缓存时仅对脏矩形按 `scroll_pos` 执行 `BitBlt`，
+/// 聚焦输入框的强调环改为局部轻量叠加，切焦点不触发整页光栅化。
 pub(super) unsafe fn paint_pane(pane: HWND) {
     let mut ps = PAINTSTRUCT::default();
     let hdc = unsafe { BeginPaint(pane, &mut ps) };
@@ -82,7 +69,7 @@ pub(super) unsafe fn paint_pane(pane: HWND) {
             let w = g.as_ref()?;
             Some((
                 w.dpi,
-                w.scroll_pos,
+                w.scroll.scroll_pos,
                 w.focused_id,
                 w.ctrls.ov_edits,
                 w.pane_cache.as_ref().map(|c| c.key),
@@ -102,68 +89,57 @@ pub(super) unsafe fn paint_pane(pane: HWND) {
                         ov_mask |= 1u16 << oi;
                     }
                 }
-                let key = PaneCacheKey {
+                let spec = PaneCacheKey {
                     width: pw,
                     height: (scale_dpi(CONTENT_H_LOGICAL, dpi).max(1) as u32).max(ph),
                     dpi,
                     dark: theme::is_dark(),
-                    focused_id: if is_pane_edit_id(focused_id) {
-                        focused_id
-                    } else {
-                        0
-                    },
                     ov_enabled_mask: ov_mask,
                 };
+                let key = spec.hash_key();
                 let mut fallback_frame = None;
-                if cached_key != Some(key) {
-                    // 在不持有 DEBUG_WIN 借用时离屏光栅化并创建 DIB。
-                    if let Some(frame) = render_pane_frame(key) {
-                        if let Some(cache) = unsafe { PaneBgCache::from_frame(hdc, key, &frame) } {
-                            let _ = DEBUG_WIN.try_with(|s| {
-                                if let Ok(mut g) = s.try_borrow_mut()
-                                    && let Some(w) = g.as_mut()
-                                {
-                                    w.pane_cache = Some(cache);
-                                }
-                            });
-                        } else {
-                            fallback_frame = Some(frame);
-                        }
+                if cached_key != Some(key)
+                    && let Some(frame) = render_pane_frame(spec)
+                {
+                    if let Some(cache) = unsafe { OffscreenBgCache::from_frame(hdc, key, &frame) } {
+                        let _ = DEBUG_WIN.try_with(|s| {
+                            if let Ok(mut g) = s.try_borrow_mut()
+                                && let Some(w) = g.as_mut()
+                            {
+                                w.pane_cache = Some(cache);
+                            }
+                        });
+                    } else {
+                        fallback_frame = Some(frame);
                     }
                 }
                 if let Some(frame) = fallback_frame {
                     unsafe { blit_frame(hdc, 0, -scroll_pos, &frame) };
                 } else {
-                    let dx = ps.rcPaint.left.clamp(0, pw as i32);
-                    let dy = ps.rcPaint.top.clamp(0, ph as i32);
-                    let bw = ps.rcPaint.right.clamp(dx, pw as i32) - dx;
-                    let bh = ps.rcPaint.bottom.clamp(dy, ph as i32) - dy;
                     let _ = DEBUG_WIN.try_with(|s| {
                         if let Ok(g) = s.try_borrow()
                             && let Some(cache) = g.as_ref().and_then(|w| w.pane_cache.as_ref())
                             && cache.key == key
                         {
-                            let src_y = scroll_pos.saturating_add(dy).max(0);
-                            let cw = bw.min((cache.key.width as i32).saturating_sub(dx).max(0));
-                            let ch = bh.min((cache.key.height as i32).saturating_sub(src_y).max(0));
-                            if cw > 0 && ch > 0 {
-                                // SAFETY: BitBlt 同步拷贝内存 DIB，不触发窗口消息重入。
-                                unsafe {
-                                    let _ = BitBlt(
-                                        hdc,
-                                        dx,
-                                        dy,
-                                        cw,
-                                        ch,
-                                        Some(cache.mem_dc),
-                                        dx,
-                                        src_y,
-                                        SRCCOPY,
-                                    );
-                                }
-                            }
+                            unsafe { cache.blit_dirty(hdc, pw, ph, ps.rcPaint, scroll_pos) };
                         }
                     });
+                }
+                if let Some(r) = focused_edit_rect(focused_id) {
+                    let enabled = if (ID_OV_EDIT_BASE..ID_OV_EDIT_BASE + NUM_OVERRIDE as i32)
+                        .contains(&focused_id)
+                    {
+                        let oi = (focused_id - ID_OV_EDIT_BASE) as usize;
+                        (ov_mask & (1u16 << oi)) != 0
+                    } else {
+                        true
+                    };
+                    let t = theme::current();
+                    unsafe {
+                        paint_focus_ring_overlay(
+                            hdc, dpi, scroll_pos, r.x, r.y, r.w, r.h, enabled, t,
+                        );
+                    }
                 }
             }
         }

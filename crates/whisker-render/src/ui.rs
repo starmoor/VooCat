@@ -12,7 +12,10 @@ mod tests;
 
 pub use geometry::{CardSpec, DividerSpec, InputSpec, PanelSurface, UiRect, colorref, with_alpha};
 pub(crate) use geometry::{hairline, rgba_color, safe_scale};
-pub use presets::{MIDNIGHT, UiThemePreset, WARM_PAPER};
+pub use presets::{
+    ColorMode, FROST_BLUE, MIDNIGHT, MeterStyle, StatusCardTokens, ThemeStyle, UiThemePreset,
+    UiThemeSpec, WARM_COCOA, WARM_PAPER,
+};
 
 /// macOS 15 Sequoia 视觉令牌（成熟克制的圆角、细描边与柔和投影，不做液态玻璃）。
 #[derive(Debug, Clone, Copy, PartialEq)]

@@ -211,6 +211,7 @@ pub(super) fn app(
         memory_without_brain: super::brain::Memory::default(),
         worker: Some(super::worker::Worker::spawn().unwrap()),
         modal_time: Duration::ZERO,
+        pending_sticky_notes: None,
         suspended_since: None,
         last_speech: None,
         last_behavior: None,
@@ -227,6 +228,8 @@ pub(super) fn app(
         active_reminder: None,
         pending_reminders: std::collections::VecDeque::new(),
         last_onboard_ui: whisker_platform::onboard::OnboardUiMode::Hidden,
+        update_quit: Arc::new(AtomicBool::new(false)),
+        startup_update_rx: None,
     };
     (app, control_rx)
 }

@@ -2,11 +2,7 @@
 
 use std::io;
 
-use whisker_core::{
-    event::Event,
-    time::MonoMs,
-    world::{WindDownKind, WindDownStatus},
-};
+use whisker_core::{event::Event, time::MonoMs, world::WindDownStatus};
 
 use super::App;
 
@@ -14,23 +10,6 @@ impl App {
     /// 查询当前是否正在进行「午间小憩」或「晚安仪式」。
     pub(in crate::runtime) fn is_wind_down_active(&self, now: MonoMs) -> bool {
         self.world.wind_down_status(now).is_active()
-    }
-
-    /// 触发指定种类的定时收尾仪式（默认 3 分钟，交由内核执行静默红线与归巢逻辑）。
-    pub(in crate::runtime) fn start_wind_down(
-        &mut self,
-        kind: WindDownKind,
-        duration_ms: Option<u64>,
-        now: MonoMs,
-    ) -> io::Result<()> {
-        self.feed(vec![Event::StartWindDown { kind, duration_ms }])?;
-        self.sync_ambient_audio();
-        let status = self.world.wind_down_status(now);
-        self.logger.info(
-            "wind_down",
-            &format!("已触发 {}，当前状态={status:?}", kind.label()),
-        );
-        Ok(())
     }
 
     /// 提前结束或取消当前收尾仪式，并恢复环境音联动。

@@ -138,7 +138,18 @@ pub(super) fn cozy_nest_overlay_from_world(
     if world.cover_phase() != CoverPhase::Off {
         return None;
     }
-    cozy_nest_overlay_from_status(world.nest_status(), world.pos, now, scale)
+    let status = world.nest_status();
+    if !status.occupied
+        && (matches!(
+            world.behavior(),
+            whisker_core::behavior::Behavior::Held
+                | whisker_core::behavior::Behavior::Drop
+                | whisker_core::behavior::Behavior::Jump
+        ) || !world.support().is_none_or(|s| s.is_work_floor()))
+    {
+        return None;
+    }
+    cozy_nest_overlay_from_status(status, world.pos, now, scale)
 }
 
 pub(super) fn cozy_nest_overlay_from_status(

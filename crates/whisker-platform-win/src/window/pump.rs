@@ -7,9 +7,10 @@ use std::{
 
 use whisker_platform::{info::SessionEvent, surface::UiEvent};
 use windows::Win32::Foundation::{
-    ERROR_ACCESS_DENIED, HWND, LPARAM, LRESULT, POINT, WIN32_ERROR, WPARAM,
+    ERROR_ACCESS_DENIED, HWND, LPARAM, LRESULT, POINT, RECT, WIN32_ERROR, WPARAM,
 };
 use windows::Win32::Graphics::Gdi::ScreenToClient;
+use windows::Win32::System::SystemInformation::GetTickCount64;
 use windows::Win32::UI::HiDpi::{
     DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetProcessDpiAwarenessContext,
 };
@@ -22,14 +23,22 @@ mod timer;
 use timer::wait_high_res;
 
 pub(super) const TRAY_TIP: &str = "VooCat";
+const TRAY_HOVER_REFRESH_MS: u64 = 400;
 
 thread_local! {
     static INBOX: RefCell<Vec<UiEvent>> = const { RefCell::new(Vec::new()) };
     pub(super) static QUIT: Cell<bool> = const { Cell::new(false) };
     pub(super) static TASKBAR_CREATED_MSG: Cell<u32> = const { Cell::new(0) };
     pub(super) static TRAY: RefCell<Option<crate::tray::TrayIcon>> = const { RefCell::new(None) };
+    static LAST_TRAY_HOVER_MS: Cell<u64> = const { Cell::new(0) };
     static CAPTURING: Cell<bool> = const { Cell::new(false) };
     static LAST_DRAG_CURSOR: Cell<Option<(i32, i32)>> = const { Cell::new(None) };
+}
+
+pub(crate) fn tray_icon_rect() -> Option<RECT> {
+    TRAY.try_with(|slot| slot.borrow().as_ref().and_then(|t| t.rect()))
+        .ok()
+        .flatten()
 }
 
 pub(super) fn set_capturing(on: bool) {
@@ -90,8 +99,23 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
         crate::tray::WM_TRAYICON => {
             let event = (lparam.0 & 0xFFFF) as u32;
             match event {
-                WM_RBUTTONUP => push(UiEvent::TrayMenu),
-                WM_LBUTTONDBLCLK => push(UiEvent::OpenSettings),
+                WM_MOUSEMOVE => {
+                    let now = unsafe { GetTickCount64() };
+                    let already_open = crate::cat_attributes_dialog::is_hover_open();
+                    let last = LAST_TRAY_HOVER_MS.try_with(Cell::get).unwrap_or(0);
+                    if !already_open || now.saturating_sub(last) >= TRAY_HOVER_REFRESH_MS {
+                        let _ = LAST_TRAY_HOVER_MS.try_with(|c| c.set(now));
+                        push(UiEvent::TrayHover);
+                    }
+                }
+                WM_RBUTTONUP => {
+                    crate::cat_attributes_dialog::hide_hover();
+                    push(UiEvent::TrayMenu);
+                }
+                WM_LBUTTONDBLCLK => {
+                    crate::cat_attributes_dialog::hide_hover();
+                    push(UiEvent::OpenSettings);
+                }
                 _ => {}
             }
         }
@@ -137,6 +161,7 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
             crate::ui::theme::sync_system_theme();
         }
         WM_DESTROY => {
+            crate::cat_attributes_dialog::hide_hover();
             let _ = QUIT.try_with(|q| q.set(true));
         }
         WM_ERASEBKGND => return LRESULT(1),
@@ -170,6 +195,9 @@ pub fn pump(timeout_ms: u32) -> bool {
             if crate::onboard_input::is_dialog_message(&mut msg)
                 || crate::debug_window::is_dialog_message(&mut msg)
                 || crate::chat_input::is_dialog_message(&mut msg)
+                || crate::settings_dialog::is_dialog_message(&mut msg)
+                || crate::pet_profile_dialog::is_dialog_message(&mut msg)
+                || crate::sticky_notes_window::is_dialog_message(&mut msg)
             {
                 continue;
             }
@@ -177,6 +205,7 @@ pub fn pump(timeout_ms: u32) -> bool {
             DispatchMessageW(&msg);
         }
     }
+    crate::cat_attributes_dialog::poll_closed();
     !QUIT.try_with(Cell::get).unwrap_or(true)
 }
 

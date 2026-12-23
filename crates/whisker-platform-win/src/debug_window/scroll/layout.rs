@@ -1,16 +1,12 @@
 //! 调试窗口滚动子视口与固定底栏的 DPI 布局计算。
 
-use std::mem::size_of;
-
 use windows::Win32::Foundation::HWND;
-use windows::Win32::Graphics::Gdi::InvalidateRect;
-use windows::Win32::UI::Controls::SetScrollInfo;
-use windows::Win32::UI::WindowsAndMessaging::{
-    MoveWindow, SB_VERT, SCROLLINFO, SIF_PAGE, SIF_POS, SIF_RANGE, SW_INVALIDATE,
-    SW_SCROLLCHILDREN, ScrollWindowEx,
-};
+use windows::Win32::UI::WindowsAndMessaging::MoveWindow;
 
-use crate::ui::scale_dpi;
+use crate::ui::{
+    scale_dpi,
+    scroll_pane::{ScrollState, sync_scroll_bar},
+};
 
 use super::super::{CtrlSet, FOOTER_H_LOGICAL, LOG_H_LOGICAL};
 
@@ -19,11 +15,9 @@ pub(super) struct LayoutParams {
     pub(super) pane_h: i32,
     pub(super) content_h: i32,
     pub(super) dpi: i32,
-    pub(super) old_pos: i32,
-    pub(super) new_pos: i32,
 }
 
-pub(super) unsafe fn apply_layout(p: &LayoutParams, ctrls: &CtrlSet) {
+pub(super) unsafe fn apply_layout(p: &LayoutParams, ctrls: &CtrlSet, scroll: &mut ScrollState) {
     let dpi = p.dpi;
     let log_h = scale_dpi(LOG_H_LOGICAL, dpi);
     let footer_h = scale_dpi(FOOTER_H_LOGICAL, dpi);
@@ -36,7 +30,6 @@ pub(super) unsafe fn apply_layout(p: &LayoutParams, ctrls: &CtrlSet) {
     let log_copy_x = (p.client_w - margin - log_btn_w).max(margin);
     let log_clear_x = (log_copy_x - log_btn_gap - log_btn_w).max(margin);
     let log_hdr_w = (log_clear_x - gap - margin).max(60);
-    // 日志输入框嵌在 `paint_host` 绘制的圆角描边框内（四周留白避开圆角边线）。
     let footer_top = p.pane_h + log_h;
     let log_frame_y = p.pane_h + scale_dpi(31, dpi);
     let log_frame_h = (footer_top - log_frame_y - scale_dpi(6, dpi)).max(24);
@@ -59,29 +52,7 @@ pub(super) unsafe fn apply_layout(p: &LayoutParams, ctrls: &CtrlSet) {
     unsafe {
         if !ctrls.scroll_pane.is_invalid() {
             let _ = MoveWindow(ctrls.scroll_pane, 0, 0, p.client_w, p.pane_h, true);
-            let si = SCROLLINFO {
-                cbSize: size_of::<SCROLLINFO>() as u32,
-                fMask: SIF_RANGE | SIF_PAGE | SIF_POS,
-                nMin: 0,
-                nMax: p.content_h.saturating_sub(1),
-                nPage: p.pane_h as u32,
-                nPos: p.new_pos,
-                nTrackPos: 0,
-            };
-            SetScrollInfo(ctrls.scroll_pane, SB_VERT, &si, true);
-            if p.new_pos != p.old_pos {
-                let _ = ScrollWindowEx(
-                    ctrls.scroll_pane,
-                    0,
-                    p.old_pos - p.new_pos,
-                    None,
-                    None,
-                    None,
-                    None,
-                    SW_SCROLLCHILDREN | SW_INVALIDATE,
-                );
-            }
-            let _ = InvalidateRect(Some(ctrls.scroll_pane), None, false);
+            sync_scroll_bar(ctrls.scroll_pane, scroll, p.content_h, true);
         }
         let place = |h: HWND, x, y, w, bh| {
             if !h.is_invalid() {

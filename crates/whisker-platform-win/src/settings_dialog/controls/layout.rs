@@ -1,21 +1,28 @@
-//! 设置面板子控件 `WM_DPICHANGED` 重排表与 5 分页显隐切换。
+//! 设置面板子控件 `WM_DPICHANGED`/`WM_SIZE` 重排表、滚动视口同步与 7 分页显隐切换。
 
 use windows::Win32::Graphics::Gdi::InvalidateRect;
-use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOW, SetWindowTextW, ShowWindow};
+use windows::Win32::UI::WindowsAndMessaging::{
+    MoveWindow, SW_HIDE, SW_SHOW, SetWindowTextW, ShowWindow,
+};
 use windows::core::PCWSTR;
 
 use crate::{
     to_wide,
-    ui::{move_child, segmented, set_child_font},
+    ui::{
+        dropdown, move_child, scale_dpi,
+        scroll_pane::{client_size, scroll_to, sync_scroll_bar},
+        segmented, set_child_font,
+    },
 };
 
-use super::super::sidebar::PAGE_TITLES;
+use super::super::sidebar::{PAGE_TITLES, SIDEBAR_W};
 use super::super::*;
 use super::{
-    BoxRect, FontHandles, PAGE_ADVANCED, PAGE_APPEARANCE, PAGE_AUDIO, PAGE_COMPANION,
-    PAGE_FOCUS_REM, PAGE_LLM_MODS, R_AMBIENT_VOL, R_BASE_URL, R_BEDTIME, R_CAT_NAME, R_DATA_DIR,
-    R_INST_LIST, R_KEY, R_MOD_LIST, R_MODEL, R_MODEL_PICK, R_POMO_BREAK, R_POMO_FOCUS, R_REM_AT,
-    R_REM_EVERY, R_REM_HINT, R_REM_PRUNE, R_REM_TEXT, R_REM_WINDOW, R_VOLUME, R_WEATHER_CITY, br,
+    BoxRect, FOOTER_H, FontHandles, HEADER_H, PAGE_ADVANCED, PAGE_APPEARANCE, PAGE_AUDIO,
+    PAGE_COMPANION, PAGE_FOCUS_REM, PAGE_LLM_MODS, PAGE_UPDATE, R_AMBIENT_VOL, R_BASE_URL,
+    R_BEDTIME, R_CAT_NAME, R_DATA_DIR, R_INST_LIST, R_KEY, R_MOD_LIST, R_MODEL, R_MODEL_PICK,
+    R_POMO_BREAK, R_POMO_FOCUS, R_REM_AT, R_REM_EVERY, R_REM_HINT, R_REM_PRUNE, R_REM_TEXT,
+    R_REM_WINDOW, R_UPDATE_NOTES, R_UPDATE_URL, R_VOLUME, R_WEATHER_CITY, br, page_content_height,
     rem_at_frame,
 };
 
@@ -65,85 +72,114 @@ const LAYOUT_TABLE: &[LayoutRow] = &[
     item(PAGE_COMPANION, ID_LBL_CAT_NAME, br(212, 300, 44, 18), Body),
     item(PAGE_COMPANION, ID_CAT_NAME, R_CAT_NAME.edit_inner(), Body),
     item(PAGE_COMPANION, ID_INST_RENAME, br(648, 296, 96, 26), Body),
-    // Page 1: 外观与天气（卡片1 气泡与画质 / 卡片2 配饰混搭 / 卡片3 微天气）
+    // Page 1: 外观与天气（卡片1 明暗/主题/气泡/画质 / 卡片2 配饰混搭 / 卡片3 微天气）
+    item(
+        PAGE_APPEARANCE,
+        ID_LBL_UI_COLOR_MODE,
+        br(212, 58, 100, 18),
+        Body,
+    ),
+    item(
+        PAGE_APPEARANCE,
+        ID_UI_COLOR_MODE,
+        br(504, 53, 240, 26),
+        Segmented,
+    ),
+    item(
+        PAGE_APPEARANCE,
+        ID_LBL_UI_THEME,
+        br(212, 100, 100, 18),
+        Body,
+    ),
+    item(
+        PAGE_APPEARANCE,
+        ID_UI_THEME,
+        br(474, 95, 270, 26),
+        Segmented,
+    ),
     item(
         PAGE_APPEARANCE,
         ID_LBL_BUBBLE_SKIN,
-        br(212, 58, 120, 18),
+        br(212, 142, 120, 18),
         Body,
     ),
-    item(PAGE_APPEARANCE, ID_BUBBLE_SKIN, br(574, 53, 170, 26), Combo),
+    item(
+        PAGE_APPEARANCE,
+        ID_BUBBLE_SKIN,
+        br(574, 137, 170, 26),
+        Combo,
+    ),
     item(
         PAGE_APPEARANCE,
         ID_MOONLIGHT_TINT,
-        br(212, 94, 532, 26),
+        br(212, 178, 532, 26),
         Body,
     ),
     item(
         PAGE_APPEARANCE,
         ID_LBL_SHADOW_STYLE,
-        br(212, 140, 120, 18),
+        br(212, 224, 120, 18),
         Body,
     ),
     item(
         PAGE_APPEARANCE,
         ID_SHADOW_STYLE,
-        br(554, 135, 190, 26),
+        br(554, 219, 190, 26),
         Segmented,
     ),
     item(
         PAGE_APPEARANCE,
         ID_LBL_ACCESSORY,
-        br(212, 198, 120, 18),
+        br(212, 277, 120, 18),
         Body,
     ),
     item(
         PAGE_APPEARANCE,
         ID_ACCESSORY,
-        br(504, 193, 240, 26),
+        br(504, 273, 240, 26),
         Segmented,
     ),
     item(
         PAGE_APPEARANCE,
         ID_ACC_STRAW_HAT,
-        br(212, 234, 532, 26),
+        br(212, 312, 532, 26),
         Body,
     ),
     item(
         PAGE_APPEARANCE,
         ID_ACC_STAR_CLIP,
-        br(212, 275, 532, 26),
+        br(212, 350, 532, 26),
         Body,
     ),
-    item(PAGE_APPEARANCE, ID_ACC_GLASSES, br(212, 316, 532, 26), Body),
+    item(PAGE_APPEARANCE, ID_ACC_GLASSES, br(212, 389, 532, 26), Body),
     item(
         PAGE_APPEARANCE,
         ID_LBL_WEATHER_MODE,
-        br(212, 378, 120, 18),
+        br(212, 446, 120, 18),
         Body,
     ),
     item(
         PAGE_APPEARANCE,
         ID_WEATHER_MODE,
-        br(528, 374, 216, 26),
+        br(528, 442, 216, 26),
         Segmented,
     ),
     item(
         PAGE_APPEARANCE,
         ID_LBL_WEATHER_MANUAL,
-        br(212, 420, 120, 18),
+        br(212, 488, 120, 18),
         Body,
     ),
     item(
         PAGE_APPEARANCE,
         ID_WEATHER_MANUAL,
-        br(574, 415, 170, 26),
+        br(574, 483, 170, 26),
         Combo,
     ),
     item(
         PAGE_APPEARANCE,
         ID_LBL_WEATHER_CITY,
-        br(212, 462, 120, 18),
+        br(212, 530, 120, 18),
         Body,
     ),
     item(
@@ -232,6 +268,96 @@ const LAYOUT_TABLE: &[LayoutRow] = &[
         br(212, 168, 532, 26),
         Body,
     ),
+    item(PAGE_ADVANCED, ID_SEC_FONT, br(212, 228, 220, 18), Section),
+    item(PAGE_ADVANCED, ID_UI_FONT_COPY, br(568, 224, 84, 26), Body),
+    item(PAGE_ADVANCED, ID_UI_FONT_RESET, br(660, 224, 84, 26), Body),
+    item(PAGE_ADVANCED, ID_LBL_UI_FONT, br(212, 268, 72, 18), Body),
+    item(PAGE_ADVANCED, ID_UI_FONT, br(394, 264, 350, 26), Combo),
+    item(
+        PAGE_ADVANCED,
+        ID_LBL_UI_FONT_SIZE,
+        br(212, 308, 68, 18),
+        Body,
+    ),
+    item(PAGE_ADVANCED, ID_UI_FONT_SIZE, br(290, 304, 170, 26), Combo),
+    item(
+        PAGE_ADVANCED,
+        ID_LBL_UI_FONT_WEIGHT,
+        br(488, 308, 68, 18),
+        Body,
+    ),
+    item(
+        PAGE_ADVANCED,
+        ID_UI_FONT_WEIGHT,
+        br(574, 304, 170, 26),
+        Combo,
+    ),
+    item(
+        PAGE_ADVANCED,
+        ID_UI_FONT_PREVIEW_MAIN,
+        br(212, 346, 532, 22),
+        Body,
+    ),
+    item(
+        PAGE_ADVANCED,
+        ID_UI_FONT_PREVIEW_SUB,
+        br(212, 372, 532, 38),
+        Caption,
+    ),
+    item(
+        PAGE_ADVANCED,
+        ID_SEC_MENU_TUNE,
+        br(212, 444, 240, 18),
+        Section,
+    ),
+    item(
+        PAGE_ADVANCED,
+        ID_LBL_MENU_FONT_SIZE,
+        br(212, 482, 68, 18),
+        Body,
+    ),
+    item(
+        PAGE_ADVANCED,
+        ID_MENU_FONT_SIZE,
+        br(290, 478, 170, 26),
+        Combo,
+    ),
+    item(
+        PAGE_ADVANCED,
+        ID_LBL_MENU_ITEM_RATIO,
+        br(488, 482, 68, 18),
+        Body,
+    ),
+    item(
+        PAGE_ADVANCED,
+        ID_MENU_ITEM_RATIO,
+        br(574, 478, 170, 26),
+        Combo,
+    ),
+    item(
+        PAGE_ADVANCED,
+        ID_LBL_MENU_TEXT_OFFSET,
+        br(212, 524, 68, 18),
+        Body,
+    ),
+    item(
+        PAGE_ADVANCED,
+        ID_MENU_TEXT_OFFSET,
+        br(290, 520, 170, 26),
+        Combo,
+    ),
+    item(
+        PAGE_ADVANCED,
+        ID_LBL_MENU_EMBOLDEN,
+        br(488, 524, 68, 18),
+        Body,
+    ),
+    item(
+        PAGE_ADVANCED,
+        ID_MENU_EMBOLDEN,
+        br(574, 520, 170, 26),
+        Combo,
+    ),
     // Page 5: 专注与提醒（番茄钟预设胶囊 + 晚安时间 + 自绘提醒卡片 + 星期多选胶囊）
     item(
         PAGE_FOCUS_REM,
@@ -305,6 +431,48 @@ const LAYOUT_TABLE: &[LayoutRow] = &[
         Body,
     ),
     item(PAGE_FOCUS_REM, ID_REM_AT, R_REM_AT.edit_inner(), Body),
+    // Page 6: 软件更新
+    item(PAGE_UPDATE, ID_SEC_UPDATE, br(212, 60, 260, 20), Section),
+    item(PAGE_UPDATE, ID_UPDATE_CHECK, br(540, 56, 94, 26), Body),
+    item(
+        PAGE_UPDATE,
+        ID_UPDATE_INSTALL,
+        br(642, 56, 102, 26),
+        Semibold,
+    ),
+    item(
+        PAGE_UPDATE,
+        ID_UPDATE_AUTO_CHECK,
+        br(212, 100, 532, 26),
+        Body,
+    ),
+    item(PAGE_UPDATE, ID_LBL_UPDATE_URL, br(212, 148, 68, 18), Body),
+    item(PAGE_UPDATE, ID_UPDATE_URL, R_UPDATE_URL.edit_inner(), Body),
+    item(
+        PAGE_UPDATE,
+        ID_UPDATE_URL_HINT,
+        br(212, 180, 532, 30),
+        Caption,
+    ),
+    item(
+        PAGE_UPDATE,
+        ID_SEC_UPDATE_NOTES,
+        br(212, 244, 240, 18),
+        Section,
+    ),
+    item(
+        PAGE_UPDATE,
+        ID_UPDATE_OPEN_PAGE,
+        br(642, 240, 102, 26),
+        Body,
+    ),
+    item(PAGE_UPDATE, ID_UPDATE_STATUS, br(212, 286, 532, 20), Body),
+    item(
+        PAGE_UPDATE,
+        ID_UPDATE_NOTES,
+        R_UPDATE_NOTES.edit_inner(),
+        Caption,
+    ),
 ];
 
 fn control_visible(id: i32, scope: PageScope, active_page: usize, rem_mode: usize) -> bool {
@@ -319,17 +487,64 @@ fn control_visible(id: i32, scope: PageScope, active_page: usize, rem_mode: usiz
     }
 }
 
-/// 切换左侧导航分页时同步显隐全部子控件并更新顶部大标题，保留各页所有输入内容。
+/// 根据当前主窗口客户区高度重排右侧滚动视口与固定底栏按钮，并同步滚动条范围。
+pub(in crate::settings_dialog) unsafe fn sync_host_layout(hwnd: HWND) {
+    let Some((pane, dpi, active_page, mut scroll_state)) =
+        with_active(|s| (s.scroll_pane, s.dpi, s.active_page, s.scroll))
+    else {
+        return;
+    };
+    let (client_w, client_h) = unsafe { client_size(hwnd) };
+    let sidebar_px = scale_dpi(SIDEBAR_W, dpi);
+    let header_px = scale_dpi(HEADER_H, dpi);
+    let footer_px = scale_dpi(FOOTER_H, dpi);
+    let pane_w = (client_w - sidebar_px).max(1);
+    let pane_h = (client_h - header_px - footer_px).max(1);
+    let content_h = scale_dpi(page_content_height(active_page), dpi).max(1);
+
+    unsafe {
+        if !pane.is_invalid() {
+            let _ = MoveWindow(pane, sidebar_px, header_px, pane_w, pane_h, true);
+            sync_scroll_bar(pane, &mut scroll_state, content_h, true);
+        }
+        let btn_h = scale_dpi(28, dpi);
+        let btn_y = (client_h - footer_px) + (footer_px - btn_h) / 2;
+        let btn_w = scale_dpi(82, dpi);
+        for (id, x_log) in [(ID_CANCEL, 584), (ID_SAVE, 678)] {
+            if let Some(ctrl) = get_ctrl(hwnd, id) {
+                let _ = MoveWindow(ctrl, scale_dpi(x_log, dpi), btn_y, btn_w, btn_h, true);
+            }
+        }
+        let _ = InvalidateRect(Some(hwnd), None, false);
+    }
+    with_active(|s| {
+        s.scroll = scroll_state;
+    });
+}
+
+/// 切换左侧导航分页时先把滚动位置归零，再同步显隐全部子控件、更新标题与滚动条范围。
 pub(in crate::settings_dialog) unsafe fn sync_page_visibility(
     hwnd: HWND,
     active_page: usize,
     rem_mode: usize,
 ) {
+    if let Some((pane, dpi, mut scroll_state)) = with_active(|s| (s.scroll_pane, s.dpi, s.scroll)) {
+        if !pane.is_invalid() && scroll_state.scroll_pos != 0 {
+            unsafe { scroll_to(pane, &mut scroll_state, 0) };
+        }
+        scroll_state.reset_wheel();
+        let content_h = scale_dpi(page_content_height(active_page), dpi).max(1);
+        unsafe { sync_scroll_bar(pane, &mut scroll_state, content_h, false) };
+        with_active(|s| {
+            s.scroll = scroll_state;
+            s.pane_cache = None;
+        });
+    }
     let title = PAGE_TITLES
         .get(active_page)
         .copied()
         .unwrap_or(PAGE_TITLES[0]);
-    if let Ok(title_ctrl) = unsafe { GetDlgItem(Some(hwnd), ID_PAGE_TITLE) } {
+    if let Some(title_ctrl) = unsafe { get_ctrl(hwnd, ID_PAGE_TITLE) } {
         let wide = to_wide(title);
         unsafe {
             let _ = SetWindowTextW(title_ctrl, PCWSTR(wide.as_ptr()));
@@ -337,7 +552,7 @@ pub(in crate::settings_dialog) unsafe fn sync_page_visibility(
         }
     }
     for &(id, _, _, scope) in LAYOUT_TABLE {
-        let Ok(ctrl) = (unsafe { GetDlgItem(Some(hwnd), id) }) else {
+        let Some(ctrl) = (unsafe { get_ctrl(hwnd, id) }) else {
             continue;
         };
         let cmd = if control_visible(id, scope, active_page, rem_mode) {
@@ -351,6 +566,11 @@ pub(in crate::settings_dialog) unsafe fn sync_page_visibility(
     }
     unsafe {
         let _ = InvalidateRect(Some(hwnd), None, false);
+        if let Some(pane) = with_active(|s| s.scroll_pane)
+            && !pane.is_invalid()
+        {
+            let _ = InvalidateRect(Some(pane), None, false);
+        }
     }
 }
 
@@ -361,27 +581,36 @@ pub(in crate::settings_dialog) unsafe fn apply_layout(
     fonts: FontHandles,
     rem_mode: usize,
 ) {
-    for &(id, base_r, slot, _) in LAYOUT_TABLE {
+    with_active(|s| {
+        s.scroll = crate::ui::scroll_pane::ScrollState::default();
+        s.pane_cache = None;
+    });
+    for &(id, base_r, slot, scope) in LAYOUT_TABLE {
         let r = if id == ID_REM_AT {
             rem_at_frame(rem_mode).edit_inner()
         } else {
             base_r
         };
-        let Ok(ctrl) = (unsafe { GetDlgItem(Some(hwnd), id) }) else {
+        let Some(ctrl) = (unsafe { get_ctrl(hwnd, id) }) else {
             continue;
         };
-        let move_h = if matches!(slot, Combo) { 180 } else { r.h };
+        let (tx, ty) = match scope {
+            PageScope::Common => (r.x, r.y),
+            PageScope::Page(_) => (r.x - SIDEBAR_W, r.y - HEADER_H),
+        };
         unsafe {
             match slot {
-                Body | Combo => set_child_font(ctrl, fonts.body),
+                Body => set_child_font(ctrl, fonts.body),
+                Combo => dropdown::update_style(ctrl, fonts.body, dpi),
                 Semibold => set_child_font(ctrl, fonts.semibold),
                 Section => set_child_font(ctrl, fonts.section),
                 Caption => set_child_font(ctrl, fonts.caption),
                 Segmented => segmented::update_style(ctrl, (fonts.body, fonts.semibold), dpi),
             }
-            move_child(ctrl, dpi, r.x, r.y, r.w, move_h);
+            move_child(ctrl, dpi, tx, ty, r.w, r.h);
         }
     }
+    unsafe { sync_host_layout(hwnd) };
 }
 
 #[cfg(test)]

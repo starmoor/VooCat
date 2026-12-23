@@ -66,7 +66,7 @@ fn validate_cat_name(raw: &str) -> Result<String, &'static str> {
 }
 
 pub(in crate::settings_dialog) unsafe fn handle_rename_instance(hwnd: HWND) {
-    let Ok(list) = (unsafe { GetDlgItem(Some(hwnd), ID_INST_LIST) }) else {
+    let Some(list) = (unsafe { crate::settings_dialog::get_ctrl(hwnd, ID_INST_LIST) }) else {
         return;
     };
     let sel = unsafe { SendMessageW(list, LB_GETCURSEL_MSG, None, None).0 };

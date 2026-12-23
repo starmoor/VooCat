@@ -78,7 +78,7 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
                     win.hwnd = HWND::default();
                     win.visible = false;
                     win.dirty = [false; NUM_EDITS];
-                    win.wheel_rem = 0;
+                    win.scroll.reset_wheel();
                     win.pane_cache = None;
                 }
             });

@@ -26,6 +26,9 @@ pub(super) fn bootstrap(opts: RunOptions) -> io::Result<Boot> {
     let migration = crate::data_dir::migrate_if_needed(&resolved);
     let dirs = resolved.dirs.clone();
     dirs.ensure()?;
+    if !opts.headless {
+        crate::updater::cleanup_old_binary();
+    }
     let clock = Clock::new();
     let platform: Arc<dyn Platform> = Arc::from(crate::commands::default_platform());
 
@@ -142,6 +145,9 @@ pub(super) fn bootstrap(opts: RunOptions) -> io::Result<Boot> {
     let started = clock.mono();
     // 显示器列表里主屏不一定排第一，下标按窗口落点找。
     let monitor = monitor_of(&monitors, pos, size);
+    let startup_update_rx = (!opts.headless)
+        .then(|| spawn_startup_update_check(&dirs))
+        .flatten();
     let mut app = App {
         id: opts.id,
         platform,
@@ -225,6 +231,9 @@ pub(super) fn bootstrap(opts: RunOptions) -> io::Result<Boot> {
         active_reminder: None,
         pending_reminders: VecDeque::new(),
         last_onboard_ui: whisker_platform::onboard::OnboardUiMode::Hidden,
+        pending_sticky_notes: None,
+        update_quit: Arc::new(std::sync::atomic::AtomicBool::new(false)),
+        startup_update_rx,
     };
     post_boot::finalize_app(
         &mut app,
@@ -239,4 +248,29 @@ pub(super) fn bootstrap(opts: RunOptions) -> io::Result<Boot> {
         app: Box::new(app),
         control_rx,
     })
+}
+
+fn spawn_startup_update_check(
+    dirs: &AppDirs,
+) -> Option<Receiver<whisker_platform::settings::UpdateCheckOutcome>> {
+    let prefs = crate::updater::load_prefs(dirs);
+    if !prefs.auto_check {
+        return None;
+    }
+    if crate::updater::normalize_update_url(&prefs.custom_url).is_err() {
+        return None;
+    }
+    let custom_url = prefs.custom_url;
+    let (tx, rx) = mpsc::channel();
+    let _ = thread::Builder::new()
+        .name("voocat-update-check".into())
+        .spawn(move || {
+            thread::sleep(Duration::from_secs(15));
+            if let Ok(outcome @ whisker_platform::settings::UpdateCheckOutcome::Available(_)) =
+                crate::updater::check_for_updates(&custom_url)
+            {
+                let _ = tx.send(outcome);
+            }
+        });
+    Some(rx)
 }

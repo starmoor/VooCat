@@ -8,8 +8,8 @@ use std::{
 use whisker_platform::settings::{ModAction, ModActionOutcome, mod_handler};
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetDlgItem, IDYES, MB_DEFBUTTON2, MB_ICONQUESTION, MB_ICONWARNING, MB_OK, MB_YESNO,
-    MessageBoxW, PostMessageW,
+    IDYES, MB_DEFBUTTON2, MB_ICONQUESTION, MB_ICONWARNING, MB_OK, MB_YESNO, MessageBoxW,
+    PostMessageW,
 };
 use windows::core::PCWSTR;
 
@@ -230,7 +230,7 @@ pub(in crate::settings_dialog::handlers) unsafe fn handle_mods_done(hwnd: HWND) 
     };
     unsafe {
         if let Some(entries) = updated_mods
-            && let Ok(list) = GetDlgItem(Some(hwnd), ID_MOD_LIST)
+            && let Some(list) = crate::settings_dialog::get_ctrl(hwnd, ID_MOD_LIST)
         {
             fill_listbox(list, &entries, keep_id.as_deref());
         }

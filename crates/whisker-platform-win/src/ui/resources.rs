@@ -22,11 +22,12 @@ impl UiFonts {
     pub(crate) fn new(dpi: i32) -> Self {
         let face = fonts::active_face();
         let base_w = u32::from(fonts::active_weight());
+        let body_pt = fonts::effective_body_pt();
+        let small_pt = fonts::effective_small_pt();
         let strong_w = match base_w {
             ..=350 => 500,
-            351..=450 => 600,
-            451..=550 => 700,
-            _ => 800,
+            351..=550 => 600,
+            _ => 700,
         };
         let make = |pt: i32, weight: u32| -> HFONT {
             // SAFETY: `face` 为当前激活的 UTF-8 字体族名，句柄归本结构体独占管理。
@@ -43,10 +44,10 @@ impl UiFonts {
             }
         };
         Self {
-            body: make(13, base_w),
-            semibold: make(13, strong_w),
-            section: make(12, strong_w),
-            caption: make(12, base_w),
+            body: make(body_pt, base_w),
+            semibold: make(body_pt, strong_w),
+            section: make(small_pt, strong_w),
+            caption: make(small_pt, base_w),
         }
     }
 

@@ -7,7 +7,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 use windows::core::BOOL;
 
-use super::super::segmented;
+use super::super::{dropdown, segmented};
 
 struct FontSwap {
     old: [HFONT; 4],
@@ -28,6 +28,14 @@ pub(crate) unsafe fn apply_fonts_to_tree(root: HWND, old: [HFONT; 4], new: [HFON
     }
 }
 
+fn matches_ascii_class(buf: &[u16], class_name: &str) -> bool {
+    buf.len() == class_name.len()
+        && buf
+            .iter()
+            .zip(class_name.bytes())
+            .all(|(&u, b)| u == u16::from(b))
+}
+
 unsafe extern "system" fn apply_font_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
     if lparam.0 == 0 {
         return BOOL(1);
@@ -36,13 +44,12 @@ unsafe extern "system" fn apply_font_cb(hwnd: HWND, lparam: LPARAM) -> BOOL {
         let swap = &*(lparam.0 as *const FontSwap);
         let mut buf = [0u16; 48];
         let len = GetClassNameW(hwnd, &mut buf).max(0) as usize;
-        if len == segmented::CLASS_NAME_STR.len()
-            && buf[..len]
-                .iter()
-                .zip(segmented::CLASS_NAME_STR.bytes())
-                .all(|(&u, b)| u == u16::from(b))
-        {
+        if matches_ascii_class(&buf[..len], segmented::CLASS_NAME_STR) {
             segmented::update_style(hwnd, (swap.new[0], swap.new[1]), swap.dpi);
+            return;
+        }
+        if matches_ascii_class(&buf[..len], dropdown::CLASS_NAME_STR) {
+            dropdown::update_style(hwnd, swap.new[0], swap.dpi);
             return;
         }
         let cur = SendMessageW(hwnd, WM_GETFONT, None, None).0 as isize;

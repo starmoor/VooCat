@@ -31,8 +31,6 @@ pub(in crate::runtime) enum ContextAction {
     PomodoroSkip,
     PomodoroStop,
     TogglePomodoroMini,
-    StartMiddayNap,
-    StartGoodnight,
     CancelWindDown,
     DailyReview,
     WeeklyRecap,
@@ -54,6 +52,7 @@ pub(in crate::runtime) enum ContextAction {
     ExportSticker,
     StickyNotes,
     PetProfile,
+    CatAttributes,
     QuickChat,
     #[cfg(test)]
     ShowStatus,
@@ -65,6 +64,7 @@ pub(in crate::runtime) enum ContextAction {
 pub(super) struct CompanionMenuState {
     pub(super) laser_active: bool,
     pub(super) yarn_active: bool,
+    pub(super) nest_placed: bool,
 }
 
 impl CompanionMenuState {
@@ -73,6 +73,7 @@ impl CompanionMenuState {
         Self {
             laser_active: world.laser_active(),
             yarn_active: world.yarn_visual_state().is_some(),
+            nest_placed: world.nest_status().placed,
         }
     }
 
@@ -80,6 +81,7 @@ impl CompanionMenuState {
         Self {
             laser_active: world.laser_active(),
             yarn_active: world.yarn_visual_state().is_some(),
+            nest_placed: world.nest_status().placed,
         }
     }
 }
@@ -102,7 +104,7 @@ pub(super) fn build_context_menu(
     build_context_menu_with(settings, pomodoro, state, false, false)
 }
 
-/// 按重要性与使用意图分层组装右键主菜单（含「迷你计时浮窗」勾选与收尾仪式入口）。
+/// 按重要性与使用意图组装精简二级右键菜单（一级仅保留核心高频项 + 「互动与投喂」「专注与效率」两个二级子菜单）。
 pub(super) fn build_context_menu_with(
     settings: &AppSettings,
     pomodoro: &PomodoroStatus,
@@ -110,56 +112,65 @@ pub(super) fn build_context_menu_with(
     pomodoro_mini_open: bool,
     wind_down_active: bool,
 ) -> Vec<(String, Option<ContextAction>)> {
+    const PLAY: &str = "互动与投喂";
+    const FOCUS: &str = "专注与效率";
     let mut items = vec![
-        // 第一层：核心对话
+        // 第一层：核心对话与即时状态
         ("聊一句…".to_string(), Some(ContextAction::QuickChat)),
+        ("猫咪状态…".to_string(), Some(ContextAction::CatAttributes)),
         ("-".to_string(), None),
-        // 第二层：照顾与玩耍
-        ("喂小鱼干".to_string(), Some(ContextAction::FeedFish)),
-        ("喂猫条".to_string(), Some(ContextAction::FeedTube)),
-        ("一起喝口水".to_string(), Some(ContextAction::DrinkTogether)),
+        // 第二层：二级分组「互动与投喂」
+        (format!("{PLAY}\t喂小鱼干"), Some(ContextAction::FeedFish)),
+        (format!("{PLAY}\t喂猫条"), Some(ContextAction::FeedTube)),
         (
-            check_label(state.laser_active, "追逐游戏"),
+            format!("{PLAY}\t一起喝口水"),
+            Some(ContextAction::DrinkTogether),
+        ),
+        (format!("{PLAY}\t-"), None),
+        (
+            format!("{PLAY}\t{}", check_label(state.laser_active, "追逐游戏")),
             Some(ContextAction::ToggleLaser),
         ),
         (
-            check_label(state.yarn_active, "丢毛线球"),
+            format!("{PLAY}\t{}", check_label(state.yarn_active, "丢毛线球")),
             Some(ContextAction::ToggleYarnBall),
         ),
-        ("-".to_string(), None),
     ];
-    // 第三层：专注与效率陪伴
+    if state.nest_placed {
+        items.push((format!("{PLAY}\t收回猫窝"), Some(ContextAction::ToggleNest)));
+    }
+    // 第二层：二级分组「专注与效率」
     companion::append_pomodoro_items(&mut items, settings, pomodoro);
     items.push((
-        check_label(pomodoro_mini_open, "迷你计时浮窗"),
+        format!(
+            "{FOCUS}\t{}",
+            check_label(pomodoro_mini_open, "迷你计时浮窗")
+        ),
         Some(ContextAction::TogglePomodoroMini),
     ));
     if wind_down_active {
         items.push((
-            "结束收尾仪式".to_string(),
+            format!("{FOCUS}\t结束收尾仪式"),
             Some(ContextAction::CancelWindDown),
         ));
-    } else {
-        items.extend([
-            (
-                "午间小憩（3 分钟）".to_string(),
-                Some(ContextAction::StartMiddayNap),
-            ),
-            (
-                "晚安仪式（3 分钟）".to_string(),
-                Some(ContextAction::StartGoodnight),
-            ),
-        ]);
     }
     items.extend([
-        ("今日便签…".to_string(), Some(ContextAction::StickyNotes)),
-        ("今日回顾".to_string(), Some(ContextAction::DailyReview)),
+        (format!("{FOCUS}\t-"), None),
+        (
+            format!("{FOCUS}\t今日便签…"),
+            Some(ContextAction::StickyNotes),
+        ),
+        (
+            format!("{FOCUS}\t今日回顾"),
+            Some(ContextAction::DailyReview),
+        ),
+        // 高频静音开关直出在一级
         (
             check_label(settings.do_not_disturb, "免打扰（固定空白区）"),
             Some(ContextAction::ToggleDnd),
         ),
         ("-".to_string(), None),
-        // 第四层：档案与系统
+        // 第三层：档案与系统
         ("我的猫咪…".to_string(), Some(ContextAction::PetProfile)),
     ]);
     if settings.show_debug_menu {
@@ -264,14 +275,10 @@ impl App {
             | ContextAction::FeedTube
             | ContextAction::ExportSticker
             | ContextAction::StickyNotes
-            | ContextAction::PetProfile => unreachable!(),
+            | ContextAction::PetProfile
+            | ContextAction::CatAttributes => unreachable!(),
             ContextAction::TogglePomodoroMini => self.toggle_pomodoro_mini_window(now),
-            ContextAction::StartMiddayNap => {
-                self.start_wind_down(whisker_core::world::WindDownKind::MiddayNap, None, now)?;
-            }
-            ContextAction::StartGoodnight => {
-                self.start_wind_down(whisker_core::world::WindDownKind::Goodnight, None, now)?;
-            }
+
             ContextAction::CancelWindDown => {
                 self.cancel_wind_down(now)?;
             }

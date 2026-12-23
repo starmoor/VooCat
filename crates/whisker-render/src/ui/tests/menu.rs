@@ -23,7 +23,8 @@ fn menu_style_sanitizes_font_size_and_preserves_defaults() {
     assert_eq!(
         MenuStyle {
             bg_alpha: 120,
-            font_size: f32::NAN
+            font_size: f32::NAN,
+            ..MenuStyle::default()
         }
         .sanitized()
         .font_size,
@@ -32,7 +33,8 @@ fn menu_style_sanitizes_font_size_and_preserves_defaults() {
     assert_eq!(
         MenuStyle {
             bg_alpha: 120,
-            font_size: 2.0
+            font_size: 2.0,
+            ..MenuStyle::default()
         }
         .sanitized()
         .font_size,
@@ -41,7 +43,8 @@ fn menu_style_sanitizes_font_size_and_preserves_defaults() {
     assert_eq!(
         MenuStyle {
             bg_alpha: 120,
-            font_size: 99.0
+            font_size: 99.0,
+            ..MenuStyle::default()
         }
         .sanitized()
         .font_size,
@@ -120,6 +123,7 @@ fn menu_font_size_scales_row_height_and_alpha_avoids_shadow_bleed() {
         MenuStyle {
             bg_alpha: DEFAULT_BG_ALPHA,
             font_size: 10.0,
+            ..MenuStyle::default()
         },
     );
     let base = MenuLayout::compute(&items, &font);
@@ -129,6 +133,17 @@ fn menu_font_size_scales_row_height_and_alpha_avoids_shadow_bleed() {
         MenuStyle {
             bg_alpha: DEFAULT_BG_ALPHA,
             font_size: 19.5,
+            ..MenuStyle::default()
+        },
+    );
+    let compact = MenuLayout::compute_with_style(
+        &items,
+        &font,
+        MenuStyle {
+            bg_alpha: DEFAULT_BG_ALPHA,
+            font_size: 19.5,
+            item_h_ratio: 1.32,
+            ..MenuStyle::default()
         },
     );
     assert_eq!(small.font_size, 10.0);
@@ -137,11 +152,13 @@ fn menu_font_size_scales_row_height_and_alpha_avoids_shadow_bleed() {
     assert_eq!(small.item_h, 18.0);
     assert_eq!(base.item_h, 25.0);
     assert_eq!(big.item_h, 28.0);
+    assert_eq!(compact.item_h, 26.0);
     assert!(small.panel.h < base.panel.h && base.panel.h < big.panel.h);
 
     let style = MenuStyle {
         bg_alpha: 140,
         font_size: DEFAULT_FONT_SIZE,
+        ..MenuStyle::default()
     };
     let frame = render_menu(
         &items,

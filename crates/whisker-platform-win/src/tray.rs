@@ -2,18 +2,18 @@
 
 use std::{io, mem::size_of};
 
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HWND, RECT};
 use windows::Win32::Graphics::Gdi::{
     CreateBitmap, CreateDIBSection, DIB_RGB_COLORS, DeleteObject, HGDIOBJ,
 };
 use windows::Win32::UI::Shell::{
-    NIF_ICON, NIF_MESSAGE, NIF_TIP, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW, Shell_NotifyIconW,
+    NIF_ICON, NIF_MESSAGE, NIM_ADD, NIM_DELETE, NOTIFYICONDATAW, NOTIFYICONIDENTIFIER,
+    Shell_NotifyIconGetRect, Shell_NotifyIconW,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateIconIndirect, DestroyIcon, HICON, ICONINFO, IDI_APPLICATION, LoadIconW, WM_APP,
 };
-
-use crate::to_wide;
+use windows::core::GUID;
 
 /// 托盘图标回调给宠物窗口的消息编号。
 pub(crate) const WM_TRAYICON: u32 = WM_APP + 1;
@@ -52,14 +52,25 @@ impl TrayIcon {
         let _ = self.register(tip);
     }
 
-    fn register(&self, tip: &str) -> bool {
+    /// 查询系统托盘图标在屏幕上的物理像素矩形，用于将悬停状态卡贴齐到图标上方。
+    pub(crate) fn rect(&self) -> Option<RECT> {
+        let ident = NOTIFYICONIDENTIFIER {
+            cbSize: size_of::<NOTIFYICONIDENTIFIER>() as u32,
+            hWnd: self.hwnd,
+            uID: TRAY_ICON_ID,
+            guidItem: GUID::zeroed(),
+        };
+        // SAFETY: ident 已按结构体大小初始化且句柄有效。
+        let rc = unsafe { Shell_NotifyIconGetRect(&ident) }.ok()?;
+        (rc.right > rc.left && rc.bottom > rc.top).then_some(rc)
+    }
+
+    fn register(&self, _tip: &str) -> bool {
         let mut nid = self.base_data();
-        nid.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+        // 省略 NIF_TIP 以避免系统原生文字气泡遮挡自定义的毛玻璃悬停状态卡。
+        nid.uFlags = NIF_MESSAGE | NIF_ICON;
         nid.uCallbackMessage = WM_TRAYICON;
         nid.hIcon = self.icon;
-        let wide = to_wide(tip);
-        let len = wide.len().min(nid.szTip.len().saturating_sub(1));
-        nid.szTip[..len].copy_from_slice(&wide[..len]);
         // SAFETY: nid 已按结构体大小初始化且 hwnd、hIcon 有效。
         unsafe { Shell_NotifyIconW(NIM_ADD, &nid) }.as_bool()
     }

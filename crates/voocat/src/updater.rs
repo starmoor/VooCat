@@ -1,0 +1,380 @@
+//! 自动更新模块：支持自定义更新链接（GitHub 仓库地址 / Releases API / 自定义 JSON 清单）、SHA-256 校验与 Windows 单文件热替换。
+//! 子模块导航：下载校验与热替换 `install`、偏好持久化 `prefs`、SHA-256 摘要 `sha256`、ZIP 解包 `zip_extract`。
+
+mod install;
+mod prefs;
+mod sha256;
+#[cfg(test)]
+mod tests;
+mod zip_extract;
+
+use std::{
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
+    time::Duration,
+};
+
+use serde::Deserialize;
+use whisker_core::paths::AppDirs;
+use whisker_platform::settings::{
+    UpdateAction, UpdateActionOutcome, UpdateCheckOutcome, UpdateConfigView, UpdateReleaseInfo,
+};
+
+pub(crate) use install::cleanup_old_binary;
+pub(crate) use prefs::{UpdatePrefs, load as load_prefs};
+
+/// 当前编译版本号（来自工作区 `Cargo.toml`）。
+pub(crate) const CURRENT_VERSION: &str = env!("CARGO_PKG_VERSION");
+
+/// 编译期可选自定义默认更新源（未注入时默认指向官方 GitHub Releases）。
+const COMPILE_TIME_UPDATE_URL: Option<&str> = option_env!("VOOCAT_UPDATE_URL");
+const DEFAULT_GITHUB_OWNER: &str = "starmoor";
+const DEFAULT_GITHUB_REPO: &str = "VooCat";
+
+const CHECK_TIMEOUT: Duration = Duration::from_secs(15);
+const USER_AGENT: &str = concat!("VooCat/", env!("CARGO_PKG_VERSION"));
+const GITHUB_HOST: &str = "github.com";
+const GITHUB_API_HOST: &str = "api.github.com";
+
+/// 返回默认更新源地址：优先使用编译期 `VOOCAT_UPDATE_URL`，否则回退 `starmoor/VooCat` 的 GitHub Releases。
+pub(crate) fn default_update_url() -> String {
+    if let Some(url) = COMPILE_TIME_UPDATE_URL {
+        let trimmed = url.trim();
+        if !trimmed.is_empty() {
+            return trimmed.to_string();
+        }
+    }
+    format!(
+        "{}://{GITHUB_HOST}/{DEFAULT_GITHUB_OWNER}/{DEFAULT_GITHUB_REPO}/releases/latest",
+        "https"
+    )
+}
+
+/// 构建设置面板「软件更新」页初始配置快照。
+pub(crate) fn build_config_view(dirs: &AppDirs) -> UpdateConfigView {
+    let p = prefs::load(dirs);
+    UpdateConfigView {
+        current_version: CURRENT_VERSION.to_string(),
+        default_url: default_update_url(),
+        custom_url: p.custom_url,
+        auto_check: p.auto_check,
+    }
+}
+
+/// 归一化用户输入的更新链接：
+/// - 留空时回退默认更新源（默认 `starmoor/VooCat` 的 GitHub Releases）；
+/// - 填入 GitHub 仓库地址（含可选 `.git`、`/releases`、`/releases/latest`）时自动转换为 Releases API 地址；
+/// - 其他 `https://` 或 `http://` 链接原样保留（支持镜像、自托管 API 或自定义 `latest.json` 清单）。
+pub(crate) fn normalize_update_url(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    let owned_default;
+    let effective = if trimmed.is_empty() {
+        owned_default = default_update_url();
+        owned_default.as_str()
+    } else {
+        trimmed
+    };
+    let Some((scheme, rest)) = effective.split_once("://") else {
+        return Err("更新链接必须以 https:// 或 http:// 开头".to_string());
+    };
+    if !matches!(scheme, "https" | "http") || rest.trim().is_empty() {
+        return Err("更新链接必须以 https:// 或 http:// 开头".to_string());
+    }
+    let host_and_path = rest.split(['?', '#']).next().unwrap_or("");
+    if let Some((host, path)) = host_and_path.split_once('/')
+        && host.eq_ignore_ascii_case(GITHUB_HOST)
+    {
+        let mut segs = path.split('/').filter(|s| !s.is_empty());
+        if let (Some(owner), Some(repo_raw)) = (segs.next(), segs.next()) {
+            let repo = repo_raw.strip_suffix(".git").unwrap_or(repo_raw);
+            let tail: Vec<&str> = segs.collect();
+            let is_repo_or_releases =
+                tail.is_empty() || tail == ["releases"] || tail == ["releases", "latest"];
+            if is_repo_or_releases && !owner.is_empty() && !repo.is_empty() {
+                return Ok(format!(
+                    "https://{GITHUB_API_HOST}/repos/{owner}/{repo}/releases/latest"
+                ));
+            }
+        }
+    }
+    Ok(effective.to_string())
+}
+
+/// 规范化版本号字符串（去掉前导 `v` / `V` 与首尾空白）。
+pub(crate) fn normalize_version(raw: &str) -> String {
+    raw.trim().trim_start_matches(['v', 'V']).trim().to_string()
+}
+
+/// 判断 `latest` 是否严格新于 `current`（支持 `MAJOR.MINOR.PATCH[-prerelease]`）。
+pub(crate) fn is_newer_version(current: &str, latest: &str) -> bool {
+    let Some(cur) = parse_semver(current) else {
+        return false;
+    };
+    let Some(lat) = parse_semver(latest) else {
+        return false;
+    };
+    if lat.core != cur.core {
+        return lat.core > cur.core;
+    }
+    match (&cur.pre, &lat.pre) {
+        (Some(_), None) => true,
+        (None, Some(_)) => false,
+        (Some(a), Some(b)) => b > a,
+        (None, None) => false,
+    }
+}
+
+struct Semver {
+    core: (u64, u64, u64),
+    pre: Option<String>,
+}
+
+fn parse_semver(raw: &str) -> Option<Semver> {
+    let clean = normalize_version(raw);
+    let clean = clean.split('+').next()?;
+    let (core_part, pre_part) = match clean.split_once('-') {
+        Some((c, p)) => (c, Some(p.to_string())),
+        None => (clean, None),
+    };
+    let mut nums = core_part.split('.');
+    let major: u64 = nums.next()?.parse().ok()?;
+    let minor: u64 = nums.next().unwrap_or("0").parse().ok()?;
+    let patch: u64 = nums.next().unwrap_or("0").parse().ok()?;
+    Some(Semver {
+        core: (major, minor, patch),
+        pre: pre_part.filter(|s| !s.is_empty()),
+    })
+}
+
+#[derive(Deserialize)]
+struct GithubAsset {
+    name: String,
+    browser_download_url: String,
+    #[serde(default)]
+    size: Option<u64>,
+}
+
+#[derive(Deserialize)]
+struct ReleasePayload {
+    #[serde(default)]
+    draft: bool,
+    #[serde(default)]
+    tag_name: Option<String>,
+    #[serde(default)]
+    version: Option<String>,
+    #[serde(default)]
+    body: Option<String>,
+    #[serde(default)]
+    notes: Option<String>,
+    #[serde(default)]
+    html_url: Option<String>,
+    #[serde(default)]
+    page_url: Option<String>,
+    #[serde(default)]
+    download_url: Option<String>,
+    #[serde(default)]
+    sha256_url: Option<String>,
+    #[serde(default)]
+    sha256: Option<String>,
+    #[serde(default)]
+    size: Option<u64>,
+    #[serde(default)]
+    assets: Vec<GithubAsset>,
+}
+
+/// 解析 GitHub Releases API（单对象或列表数组）或自定义 JSON 清单，与当前版本号比对。
+pub(crate) fn parse_release_response(
+    json_text: &str,
+    current_version: &str,
+) -> Result<UpdateCheckOutcome, String> {
+    let trimmed = json_text.trim();
+    let payload = if trimmed.starts_with('[') {
+        let list: Vec<ReleasePayload> =
+            serde_json::from_str(trimmed).map_err(|e| format!("更新列表 JSON 解析失败：{e}"))?;
+        let Some(first) = list.into_iter().find(|r| !r.draft) else {
+            let cur = normalize_version(current_version);
+            return Ok(UpdateCheckOutcome::UpToDate {
+                current_version: cur.clone(),
+                latest_version: cur,
+            });
+        };
+        first
+    } else {
+        serde_json::from_str(trimmed).map_err(|e| format!("更新信息 JSON 解析失败：{e}"))?
+    };
+
+    let raw_ver = payload
+        .tag_name
+        .as_deref()
+        .or(payload.version.as_deref())
+        .map(normalize_version)
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "更新响应中缺少版本号字段（tag_name / version）".to_string())?;
+
+    if !is_newer_version(current_version, &raw_ver) {
+        return Ok(UpdateCheckOutcome::UpToDate {
+            current_version: normalize_version(current_version),
+            latest_version: raw_ver,
+        });
+    }
+
+    let (download_url, sha256_url, asset_size) = if let Some(direct) = payload
+        .download_url
+        .as_deref()
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+    {
+        (direct.to_string(), payload.sha256_url.clone(), payload.size)
+    } else {
+        pick_windows_asset(&payload.assets)
+            .ok_or_else(|| format!("新版本 v{raw_ver} 尚未附带 Windows 安装包（.zip / .exe）"))?
+    };
+
+    let notes = payload
+        .notes
+        .or(payload.body)
+        .unwrap_or_default()
+        .trim()
+        .to_string();
+    let page_url = payload
+        .page_url
+        .or(payload.html_url)
+        .map(|s| s.trim().to_string())
+        .filter(|s| !s.is_empty());
+
+    Ok(UpdateCheckOutcome::Available(UpdateReleaseInfo {
+        version: raw_ver,
+        notes,
+        download_url,
+        sha256_url,
+        inline_sha256: payload
+            .sha256
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty()),
+        page_url,
+        asset_size,
+    }))
+}
+
+fn pick_windows_asset(assets: &[GithubAsset]) -> Option<(String, Option<String>, Option<u64>)> {
+    let is_win_zip = |name: &str| {
+        let lower = name.to_ascii_lowercase();
+        lower.ends_with(".zip") && (lower.contains("windows") || lower.contains("win"))
+    };
+    let is_any_zip = |name: &str| name.to_ascii_lowercase().ends_with(".zip");
+    let is_exe = |name: &str| name.to_ascii_lowercase().ends_with(".exe");
+
+    let primary = assets
+        .iter()
+        .find(|a| is_win_zip(&a.name))
+        .or_else(|| assets.iter().find(|a| is_any_zip(&a.name)))
+        .or_else(|| assets.iter().find(|a| is_exe(&a.name)))?;
+
+    let sha_asset = assets.iter().find(|a| {
+        let lower = a.name.to_ascii_lowercase();
+        lower.ends_with(".sha256") || lower.ends_with(".sha256.txt")
+    });
+
+    Some((
+        primary.browser_download_url.clone(),
+        sha_asset.map(|a| a.browser_download_url.clone()),
+        primary.size,
+    ))
+}
+
+/// 当 GitHub `/releases/latest` 返回 404（常见于尚无正式版、仅有 Pre-release）时，
+/// 生成回退的 `/releases?per_page=10` 列表地址。
+pub(crate) fn releases_list_fallback_url(url: &str) -> Option<String> {
+    let base = url.split(['?', '#']).next().unwrap_or(url);
+    let prefix = base.strip_suffix("/releases/latest")?;
+    Some(format!("{prefix}/releases?per_page=10"))
+}
+
+fn fetch_json_body(agent: &ureq::Agent, url: &str) -> Result<String, ureq::Error> {
+    let mut resp = agent
+        .get(url)
+        .header("User-Agent", USER_AGENT)
+        .header("Accept", "application/vnd.github+json, application/json")
+        .call()?;
+    resp.body_mut().read_to_string()
+}
+
+/// 向指定更新源（空串走默认源）发起检查请求。
+pub(crate) fn check_for_updates(custom_url: &str) -> Result<UpdateCheckOutcome, String> {
+    let url = normalize_update_url(custom_url)?;
+    let agent = ureq::Agent::config_builder()
+        .timeout_global(Some(CHECK_TIMEOUT))
+        .build()
+        .new_agent();
+    let body = match fetch_json_body(&agent, &url) {
+        Ok(b) => b,
+        Err(ureq::Error::StatusCode(404)) => {
+            if let Some(fallback_url) = releases_list_fallback_url(&url) {
+                fetch_json_body(&agent, &fallback_url).map_err(|e| match e {
+                    ureq::Error::StatusCode(404) => {
+                        "请求更新源失败：404（仓库不存在或为私有仓库）".to_string()
+                    }
+                    other => format!("请求更新源失败：{other}"),
+                })?
+            } else {
+                return Err("请求更新源失败：404（目标地址不存在）".to_string());
+            }
+        }
+        Err(e) => return Err(format!("请求更新源失败：{e}")),
+    };
+    parse_release_response(&body, CURRENT_VERSION)
+}
+
+/// 处理设置面板「软件更新」页发来的所有更新动作。
+pub(crate) fn handle_action(
+    dirs: &AppDirs,
+    instance_id: &str,
+    quit_flag: &Arc<AtomicBool>,
+    action: UpdateAction,
+) -> Result<UpdateActionOutcome, String> {
+    match action {
+        UpdateAction::SaveConfig {
+            custom_url,
+            auto_check,
+        } => {
+            let trimmed = custom_url.trim().to_string();
+            if !trimmed.is_empty() {
+                let _ = normalize_update_url(&trimmed)?;
+            }
+            let next = UpdatePrefs {
+                auto_check,
+                custom_url: trimmed,
+            };
+            prefs::save(dirs, &next).map_err(|e| format!("保存更新配置失败：{e}"))?;
+            Ok(UpdateActionOutcome::ConfigSaved)
+        }
+        UpdateAction::CheckNow { custom_url } => {
+            let outcome = check_for_updates(&custom_url)?;
+            Ok(UpdateActionOutcome::Checked(outcome))
+        }
+        UpdateAction::DownloadAndInstall {
+            version,
+            download_url,
+            sha256_url,
+            inline_sha256,
+        } => {
+            let restart_requested = install::install_and_relaunch(
+                dirs,
+                instance_id,
+                &version,
+                &download_url,
+                sha256_url.as_deref(),
+                inline_sha256.as_deref(),
+            )?;
+            if restart_requested {
+                quit_flag.store(true, Ordering::Release);
+            }
+            Ok(UpdateActionOutcome::Installed {
+                version,
+                restart_requested,
+            })
+        }
+    }
+}

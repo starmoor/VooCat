@@ -187,7 +187,7 @@ unsafe extern "system" fn enum_theme_cb(hwnd: HWND, _lparam: LPARAM) -> BOOL {
         let needs_theme = if is_combo
             || class.eq_ignore_ascii_case("ListBox")
             || class.eq_ignore_ascii_case("ScrollBar")
-            || class == "VooCatDebugScrollPane"
+            || class == crate::ui::scroll_pane::SCROLL_PANE_CLASS
         {
             true
         } else if class.eq_ignore_ascii_case("Edit") {

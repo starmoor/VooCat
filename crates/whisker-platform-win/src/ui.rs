@@ -1,5 +1,5 @@
 //! Windows 共享 macOS 15 风格 UI 基础设施：Per-Monitor DPI 缩放、目标显示器工作区、主题/字体缓存与 DWM 窗口外观。
-//! 子模块导航：无边框浮窗壳 `floating_shell`、自绘卡片行列表 `card_list`、胶囊选择组 `pill_group`、原生文件选择框 `file_dialog`、字体方案 `fonts`、资源与画刷 `resources`、SFNT 解析 `sfnt`、系统深浅主题 `theme`、DPI 几何与表面绘制 `surface`、自绘弹出菜单 `menu`、可滚动模型选择器 `model_picker`、自绘按钮与开关 `widgets`、分段控件 `segmented`。
+//! 子模块导航：无边框浮窗壳 `floating_shell`、自绘卡片行列表 `card_list`、自绘下拉选择框 `dropdown`、胶囊选择组 `pill_group`、原生文件选择框 `file_dialog`、字体方案 `fonts`、资源与画刷 `resources`、通用垂直滚动视口 `scroll_pane`、SFNT 解析 `sfnt`、系统深浅主题 `theme`、DPI 几何与表面绘制 `surface`、自绘弹出菜单 `menu`、可滚动模型选择器 `model_picker`、自绘按钮与开关 `widgets`、分段控件 `segmented`。
 
 use std::{mem::size_of, sync::Once};
 
@@ -19,6 +19,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::to_wide;
 
 pub mod card_list;
+pub(crate) mod dropdown;
 pub(crate) mod file_dialog;
 pub(crate) mod floating_shell;
 pub(crate) mod fonts;
@@ -26,6 +27,7 @@ pub(crate) mod menu;
 pub(crate) mod model_picker;
 pub mod pill_group;
 mod resources;
+pub(crate) mod scroll_pane;
 pub(crate) mod segmented;
 mod sfnt;
 mod surface;
@@ -74,13 +76,20 @@ pub(crate) fn init_common_controls() {
 pub(crate) fn broadcast_appearance_change(font_changed: bool) {
     crate::debug_window::refresh_appearance(font_changed);
     crate::settings_dialog::refresh_appearance(font_changed);
+    crate::pet_profile_dialog::refresh_appearance(font_changed);
+    crate::sticky_notes_window::refresh_appearance(font_changed);
     crate::onboard_input::refresh_appearance(font_changed);
     crate::chat_input::refresh_appearance(font_changed);
+    crate::cat_attributes_dialog::refresh_appearance(font_changed);
     menu::refresh_appearance();
 }
 
 /// 进程退出前释放私有字体注册与缓存的菜单字体（须在所有 UI 窗口销毁后调用）。
 pub(crate) fn cleanup() {
+    crate::settings_dialog::close();
+    crate::pet_profile_dialog::close();
+    crate::sticky_notes_window::close();
+    crate::cat_attributes_dialog::close();
     fonts::cleanup();
 }
 

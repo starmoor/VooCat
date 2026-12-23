@@ -1,8 +1,8 @@
-//! 设置面板的扩展会话数据：猫名读写、按实例改名、删除实例请求暂存、模型列表拉取、Mod 管理与 Token 用量回调。
+//! 设置面板的扩展会话数据：猫名读写、按实例改名、删除实例请求暂存、模型列表拉取、Mod 管理、Token 用量与软件更新回调。
 
 use std::sync::{Arc, Mutex};
 
-use super::{ModEntryView, ModHandler, TokenUsageLoader};
+use super::{ModEntryView, ModHandler, TokenUsageLoader, UpdateConfigView, UpdateHandler};
 
 /// 设置面板向运行时请求拉取可用模型列表时的表单参数。
 #[derive(Clone, PartialEq, Eq)]
@@ -70,6 +70,13 @@ static MODEL_FETCHER: Mutex<Option<ModelListFetcher>> = Mutex::new(None);
 static INITIAL_MODS: Mutex<Vec<ModEntryView>> = Mutex::new(Vec::new());
 static MOD_HANDLER: Mutex<Option<ModHandler>> = Mutex::new(None);
 static TOKEN_USAGE_LOADER: Mutex<Option<TokenUsageLoader>> = Mutex::new(None);
+static UPDATE_CONFIG: Mutex<UpdateConfigView> = Mutex::new(UpdateConfigView {
+    current_version: String::new(),
+    default_url: String::new(),
+    custom_url: String::new(),
+    auto_check: true,
+});
+static UPDATE_HANDLER: Mutex<Option<UpdateHandler>> = Mutex::new(None);
 
 /// 打开设置面板前由运行时注入当前猫名并清空上一轮遗留扩展项与回调。
 pub fn begin_session(cat_name: String) {
@@ -92,6 +99,8 @@ pub fn begin_session(cat_name: String) {
     set_initial_mods(Vec::new());
     set_mod_handler(None);
     set_token_usage_loader(None);
+    set_update_config(UpdateConfigView::default());
+    set_update_handler(None);
 }
 
 /// 注入或清除设置面板使用的模型列表拉取回调。
@@ -280,12 +289,38 @@ pub fn push_delete_instance(id: String) {
     }
 }
 
+/// 注入打开设置面板时展示的当前软件更新配置快照。
+pub fn set_update_config(cfg: UpdateConfigView) {
+    if let Ok(mut guard) = UPDATE_CONFIG.lock() {
+        *guard = cfg;
+    }
+}
+
+/// 读取当前会话注入的软件更新配置快照。
+pub fn update_config() -> UpdateConfigView {
+    UPDATE_CONFIG.lock().map(|g| g.clone()).unwrap_or_default()
+}
+
+/// 注入或清除设置面板使用的软件更新回调。
+pub fn set_update_handler(handler: Option<UpdateHandler>) {
+    if let Ok(mut guard) = UPDATE_HANDLER.lock() {
+        *guard = handler;
+    }
+}
+
+/// 读取当前会话注入的软件更新回调。
+pub fn update_handler() -> Option<UpdateHandler> {
+    UPDATE_HANDLER.lock().ok().and_then(|g| g.clone())
+}
+
 /// 设置面板关闭后由运行时取走并重置本轮扩展会话数据，同时清除全部会话回调与快照。
 pub fn take_session() -> SettingsExtras {
     set_model_fetcher(None);
     set_initial_mods(Vec::new());
     set_mod_handler(None);
     set_token_usage_loader(None);
+    set_update_config(UpdateConfigView::default());
+    set_update_handler(None);
     SESSION_EXTRAS
         .lock()
         .map(|mut g| {

@@ -106,6 +106,16 @@ pub trait Platform: Send + Sync {
         ))
     }
 
+    /// 非阻塞打开原生设置面板；支持该能力的平台返回 `Ok(true)`，不支持的返回 `Ok(false)` 走同步兜底。
+    fn open_settings_modeless(&self, _view: &crate::settings::SettingsView) -> io::Result<bool> {
+        Ok(false)
+    }
+
+    /// 轮询非阻塞设置面板是否已关闭：`Some(Some(patch))` 为保存，`Some(None)` 为取消，`None` 为仍在打开或未打开。
+    fn poll_settings_modeless(&self) -> Option<Option<crate::settings::SettingsPatch>> {
+        None
+    }
+
     /// 切换原生实时数值调试窗口的显示状态。
     fn toggle_debug_window(&self) -> io::Result<()> {
         Ok(())
@@ -171,4 +181,18 @@ pub trait Platform: Send + Sync {
     ) -> io::Result<Option<String>> {
         Ok(None)
     }
+
+    /// 非阻塞打开原生「猫咪属性面板」；支持的平台返回 `Ok(true)`，不支持的返回 `Ok(false)` 走同步兜底。
+    fn open_cat_attributes_modeless(
+        &self,
+        _view: &crate::cat_attributes::CatAttributesView,
+    ) -> io::Result<bool> {
+        Ok(false)
+    }
+
+    /// 在系统托盘图标上方弹出或刷新非模态迷你「猫咪状态」悬停浮卡（不支持的平台默认空操作）。
+    fn show_tray_status_card(&self, _view: &crate::cat_attributes::CatAttributesView) {}
+
+    /// 隐藏系统托盘悬停状态浮卡（未显示时为空操作）。
+    fn hide_tray_status_card(&self) {}
 }

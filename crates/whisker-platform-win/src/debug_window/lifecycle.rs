@@ -65,7 +65,13 @@ pub(super) unsafe fn rebuild_for_dpi(hwnd: HWND, new_dpi: i32, suggested: RECT) 
             if w.dpi == new_dpi {
                 return None;
             }
-            Some((w.ctrls, w.dpi, w.scroll_pos, w.dirty, w.snapshot.clone()))
+            Some((
+                w.ctrls,
+                w.dpi,
+                w.scroll.scroll_pos,
+                w.dirty,
+                w.snapshot.clone(),
+            ))
         })
         .ok()
         .flatten();
@@ -119,8 +125,7 @@ pub(super) unsafe fn rebuild_for_dpi(hwnd: HWND, new_dpi: i32, suggested: RECT) 
             w.outer_w = outer_w;
             w.min_outer_h = min_outer_h;
             w.max_outer_h = max_outer_h;
-            w.scroll_pos = 0;
-            w.wheel_rem = 0;
+            w.scroll = crate::ui::scroll_pane::ScrollState::default();
             w.pane_cache = None;
             w.dirty = prev_dirty;
             w.last_feedback_seq = None;
@@ -227,8 +232,7 @@ pub(super) fn create_window() -> io::Result<DebugWindow> {
             outer_w,
             min_outer_h,
             max_outer_h,
-            scroll_pos: 0,
-            wheel_rem: 0,
+            scroll: crate::ui::scroll_pane::ScrollState::default(),
             pane_cache: None,
         })
     }

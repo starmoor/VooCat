@@ -34,7 +34,7 @@ const ITEM_STEP_Y: i32 = 34;
 const ITEM_PAD_X: i32 = 12;
 const ITEM_RADIUS: f32 = 6.0;
 
-pub(super) const PAGE_COUNT: usize = 6;
+pub(super) const PAGE_COUNT: usize = 7;
 pub(super) const PAGE_TITLES: [&str; PAGE_COUNT] = [
     "陪伴与行为",
     "外观与天气",
@@ -42,6 +42,7 @@ pub(super) const PAGE_TITLES: [&str; PAGE_COUNT] = [
     "对话与 Mod",
     "高级与数据",
     "专注与提醒",
+    "软件更新",
 ];
 
 /// 按客户区物理坐标检测是否命中侧边栏某一项导航胶囊。

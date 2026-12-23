@@ -181,8 +181,13 @@ pub fn draw_card(cv: &mut Canvas, rect: UiRect, radius: f32, theme: &Theme) {
     draw_rounded_stroke(cv, rect, radius, hl, theme.card_border);
 }
 
-/// 绘制水平细分隔线。
+/// 绘制水平细分隔线（使用当前主题默认分割线色）。
 pub fn draw_divider(cv: &mut Canvas, x0: f32, x1: f32, y: f32, theme: &Theme) {
+    draw_divider_with_color(cv, x0, x1, y, theme.divider);
+}
+
+/// 按指定 RGBA 颜色绘制水平细分隔线。
+pub fn draw_divider_with_color(cv: &mut Canvas, x0: f32, x1: f32, y: f32, color: [u8; 4]) {
     if x1 <= x0 {
         return;
     }
@@ -192,7 +197,7 @@ pub fn draw_divider(cv: &mut Canvas, x0: f32, x1: f32, y: f32, theme: &Theme) {
     pb.move_to(x0, snapped_y);
     pb.line_to(x1, snapped_y);
     if let Some(path) = pb.finish() {
-        cv.stroke(&path, rgba_color(theme.divider), hl, Transform::identity());
+        cv.stroke(&path, rgba_color(color), hl, Transform::identity());
     }
 }
 
