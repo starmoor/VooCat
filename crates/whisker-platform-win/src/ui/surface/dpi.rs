@@ -6,9 +6,6 @@ use windows::Win32::Foundation::{HWND, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
     GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint,
 };
-use windows::Win32::UI::HiDpi::{
-    AdjustWindowRectExForDpi, GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI,
-};
 use windows::Win32::UI::WindowsAndMessaging::{
     GetCursorPos, SPI_GETWORKAREA, SYSTEM_PARAMETERS_INFO_UPDATE_FLAGS, SystemParametersInfoW,
     WINDOW_EX_STYLE, WINDOW_STYLE,
@@ -28,10 +25,7 @@ pub(crate) fn outer_size_for_client(
         right: scale_dpi(logical_w, dpi),
         bottom: scale_dpi(logical_h, dpi),
     };
-    // SAFETY: `rc` 为本栈帧可写矩形。
-    unsafe {
-        let _ = AdjustWindowRectExForDpi(&mut rc, style, false, ex_style, dpi.max(96) as u32);
-    }
+    let _ = crate::compat::adjust_window_rect_for_dpi(&mut rc, style, ex_style, dpi.max(96) as u32);
     (
         rc.right.saturating_sub(rc.left).max(1),
         rc.bottom.saturating_sub(rc.top).max(1),
@@ -83,25 +77,15 @@ pub(crate) fn dpi_scale(dpi: i32) -> f32 {
 
 /// 查询指定窗口所在显示器的有效 DPI（至少 96）。
 pub(crate) fn dpi_for_window(hwnd: HWND) -> i32 {
-    if hwnd.is_invalid() {
-        96
-    } else {
-        (unsafe { GetDpiForWindow(hwnd) } as i32).max(96)
-    }
+    crate::compat::dpi_for_window(hwnd)
 }
 
 /// 查询给定物理屏幕坐标所在显示器的有效 DPI（至少 96）。
 pub(crate) fn dpi_for_point(x: i32, y: i32) -> i32 {
     let pt = POINT { x, y };
-    unsafe {
-        let mon = MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST);
-        let (mut dx, mut dy) = (96u32, 96u32);
-        if !mon.is_invalid() && GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &mut dx, &mut dy).is_ok() {
-            (dx as i32).max(96)
-        } else {
-            96
-        }
-    }
+    // SAFETY: 仅查询最邻近显示器句柄，再经动态加载层查询有效 DPI。
+    let mon = unsafe { MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST) };
+    crate::compat::dpi_for_monitor(mon)
 }
 
 /// 查询给定物理屏幕坐标所在显示器的工作区（避开任务栏）；失败回退主屏工作区。

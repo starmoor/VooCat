@@ -8,6 +8,7 @@ mod autostart;
 mod capture;
 pub mod cat_attributes_dialog;
 mod chat_input;
+pub(crate) mod compat;
 mod debug_window;
 mod desktop;
 mod focus;

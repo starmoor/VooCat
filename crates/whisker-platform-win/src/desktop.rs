@@ -215,8 +215,11 @@ unsafe fn visible_rect(hwnd: HWND) -> io::Result<Rect> {
     }
 }
 
-/// 被 DWM 隐藏的窗口，比如最小化到别处的 UWP 应用，看得见的名册里不该有它。
+/// 被 DWM 隐藏的窗口，比如最小化到别处的 UWP 应用，看得见的名册里不该有它（Win7 无该属性，直接返回 `false`）。
 unsafe fn is_cloaked(hwnd: HWND) -> bool {
+    if !crate::compat::supports_window_cloaking() {
+        return false;
+    }
     let mut cloaked = 0u32;
     let size = std::mem::size_of::<u32>() as u32;
     // SAFETY: 只读属性，缓冲区是本栈帧的四个字节。
