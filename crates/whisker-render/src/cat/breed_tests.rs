@@ -244,3 +244,56 @@ fn second_pose_variants_render_unclipped_and_distinct_from_base() {
         assert_ne!(peak.rgba, base.rgba, "{name} 与基础姿态渲染像素应当有差异");
     }
 }
+
+#[test]
+fn muscle_physique_variants_render_distinct_and_unclipped_at_1x_and_2x_dpi() {
+    let look = Look::orange();
+    let muscular = Physique::from_body(24.0, 30.0, 95.0);
+    let standard = Physique::from_profile(24.0, DEFAULT_WEIGHT);
+    let slender = Physique::from_body(24.0, 30.0, 5.0);
+
+    let variants = [
+        ("muscular", muscular),
+        ("standard", standard),
+        ("slender", slender),
+    ];
+
+    for scale in [1.0f32, 2.0f32] {
+        for mode in [BodyMode::Stand, BodyMode::Sit, BodyMode::Lie] {
+            let pose = Pose {
+                mode,
+                body_dx: if mode == BodyMode::Lie { -10.0 } else { 0.0 },
+                ..Pose::default()
+            };
+            let mut rendered = Vec::with_capacity(variants.len());
+            for (name, phys) in variants {
+                let rig = RigPose::from_pose_with_physique(&pose, phys);
+                let frame = render_rig(&rig, &look, scale).unwrap();
+                let diag = frame.diagnostics();
+                assert!(!diag.empty, "{name}/{mode:?}@{scale}x 不应为空");
+                assert!(
+                    !diag.is_clipped,
+                    "{name}/{mode:?}@{scale}x 发生边缘裁切：{:?}",
+                    diag.opaque_bounds
+                );
+                rendered.push((name, frame.rgba));
+            }
+            for i in 0..rendered.len() {
+                for j in (i + 1)..rendered.len() {
+                    let diff_pixels = rendered[i]
+                        .1
+                        .chunks_exact(4)
+                        .zip(rendered[j].1.chunks_exact(4))
+                        .filter(|(a, b)| a != b)
+                        .count();
+                    assert!(
+                        diff_pixels > 0,
+                        "{} 与 {} 在 {mode:?}@{scale}x 下应产生可见轮廓差异",
+                        rendered[i].0,
+                        rendered[j].0
+                    );
+                }
+            }
+        }
+    }
+}
