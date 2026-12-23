@@ -421,6 +421,59 @@ impl<'a> JsonParser<'a> {
     }
 }
 
+/// 迷你便签窗口的纯内存操作状态机（跨平台共享，支持离线单测）。
+#[derive(Debug, Clone)]
+pub struct StickyNotesSession {
+    list: StickyNoteList,
+    dirty: bool,
+}
+
+impl StickyNotesSession {
+    pub fn new(initial: StickyNoteList) -> Self {
+        Self {
+            list: initial,
+            dirty: false,
+        }
+    }
+
+    pub fn add(&mut self, raw: &str) -> Result<(), &'static str> {
+        self.list.add(raw)?;
+        self.dirty = true;
+        Ok(())
+    }
+
+    pub fn toggle(&mut self, idx: usize) -> Option<bool> {
+        let next = self.list.toggle(idx)?;
+        self.dirty = true;
+        Some(next)
+    }
+
+    pub fn remove(&mut self, idx: usize) -> bool {
+        if self.list.remove(idx).is_some() {
+            self.dirty = true;
+            true
+        } else {
+            false
+        }
+    }
+
+    pub fn clear_completed(&mut self) -> usize {
+        let n = self.list.clear_completed();
+        if n > 0 {
+            self.dirty = true;
+        }
+        n
+    }
+
+    pub fn list(&self) -> &StickyNoteList {
+        &self.list
+    }
+
+    pub fn finish(self) -> Option<StickyNoteList> {
+        self.dirty.then_some(self.list)
+    }
+}
+
 /// 供单测覆盖原生便签弹窗的回调签名。
 pub type StickyNotesOpener =
     Arc<dyn Fn(&StickyNoteList) -> io::Result<Option<StickyNoteList>> + Send + Sync>;
@@ -494,5 +547,20 @@ mod tests {
         assert_eq!(parsed, list);
         assert_eq!(parsed.done_count(), 1);
         assert!(StickyNoteList::from_json("{bad json", LocalDay(20_261_220)).is_err());
+    }
+
+    #[test]
+    fn sticky_notes_session_tracks_dirty_and_edits() {
+        let init = StickyNoteList::new(LocalDay(20_261_220));
+        assert!(StickyNotesSession::new(init.clone()).finish().is_none());
+
+        let mut session = StickyNotesSession::new(init);
+        session.add("复盘今日代码").unwrap();
+        session.add("起身喝杯温水").unwrap();
+        assert_eq!(session.toggle(0), Some(true));
+        assert_eq!(session.clear_completed(), 1);
+        assert!(session.remove(0));
+        let saved = session.finish().expect("有改动时应返回最新列表");
+        assert!(saved.items.is_empty());
     }
 }

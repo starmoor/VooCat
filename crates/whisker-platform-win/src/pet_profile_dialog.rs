@@ -1,6 +1,7 @@
 //! 「我的猫咪」原生 Win32 档案卡片弹窗：macOS 15 分组卡片风格，含顶部实时品种头像卡、基础档案编辑、对话性格三档胶囊、显式记忆本、Per-Monitor DPI 与深浅主题热切。
-//! 子模块导航：顶部实时品种头像 `avatar`；分组卡片几何布局与控件填充 `layout`；显式记忆卡片与编辑器 `memory`；对话性格三档胶囊卡片 `personality`；补丁校验单元测试 `tests`。
+//! 子模块导航：绘制与交互处理 `actions`；顶部实时品种头像 `avatar`；分组卡片几何布局与控件填充 `layout`；显式记忆卡片与编辑器 `memory`；对话性格三档胶囊卡片 `personality`；补丁校验单元测试 `tests`。
 
+mod actions;
 mod avatar;
 mod layout;
 mod memory;
@@ -10,22 +11,19 @@ mod tests;
 
 use std::{cell::RefCell, io};
 
-use whisker_core::stats::{BREEDS, Breed};
-use whisker_platform::pet_profile::{
-    PetProfilePatch, PetProfileView, format_age_with_stage, parse_age_months,
-    parse_personality_trait,
-};
-use whisker_render::ui::PanelSurface;
-use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
-use windows::Win32::Graphics::Gdi::{HBRUSH, HDC, InvalidateRect};
+use whisker_core::stats::Breed;
+#[cfg(test)]
+pub(crate) use whisker_platform::pet_profile::validate_profile_patch;
+use whisker_platform::pet_profile::{PetProfilePatch, PetProfileView};
+use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Graphics::Gdi::{HBRUSH, HDC};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::Controls::DRAWITEMSTRUCT;
 use windows::Win32::UI::WindowsAndMessaging::{
     BN_CLICKED, CBN_SELCHANGE, CS_HREDRAW, CS_VREDRAW, CreateWindowExW, DefWindowProcW,
     DestroyWindow, DispatchMessageW, EN_CHANGE, EN_KILLFOCUS, EN_SETFOCUS, GetDlgCtrlID,
-    GetDlgItem, GetMessageW, IDCANCEL, IDOK, IsDialogMessageW, LBN_KILLFOCUS, LBN_SETFOCUS, MSG,
-    PostQuitMessage, SW_SHOWNORMAL, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW,
-    SetForegroundWindow, SetWindowPos, SetWindowTextW, ShowWindow, TranslateMessage,
+    GetMessageW, IDCANCEL, IDOK, IsDialogMessageW, LBN_KILLFOCUS, LBN_SETFOCUS, MSG,
+    PostQuitMessage, SW_SHOWNORMAL, SetForegroundWindow, ShowWindow, TranslateMessage,
     WINDOW_EX_STYLE, WINDOW_STYLE, WM_CLOSE, WM_COMMAND, WM_CTLCOLORBTN, WM_CTLCOLOREDIT,
     WM_CTLCOLORLISTBOX, WM_CTLCOLORSTATIC, WM_DPICHANGED, WM_DRAWITEM, WM_ERASEBKGND, WM_PAINT,
     WM_SETTINGCHANGE, WS_CAPTION, WS_CLIPCHILDREN, WS_SYSMENU,
@@ -38,19 +36,19 @@ use crate::{
         DM_GETDEFID, SurfaceRole, UiBrushes, UiFonts, apply_fonts_to_tree, apply_window_chrome,
         center_in_work, ctlcolor_btn, ctlcolor_edit, ctlcolor_listbox, ctlcolor_static,
         cursor_dpi_and_work, def_id_result, init_common_controls, invalidate_logical,
-        outer_size_for_client, paint_panel_bg, segmented, theme, widgets,
+        outer_size_for_client, theme, widgets,
     },
 };
 
+use actions::{
+    handle_add_memory, handle_breed_changed, handle_dpi_changed, handle_remove_memory, handle_save,
+    paint_profile_window, refresh_hero_header, refresh_stage_preview,
+};
 use layout::{
-    CARDS, CLIENT_H, CLIENT_W, DIVIDERS, FontHandles, ID_AGE_EDIT, ID_BREED_COMBO, ID_HERO_TITLE,
-    ID_HINT_LABEL, ID_MEM_ADD, ID_MEM_COUNT, ID_MEM_DEL, ID_MEM_INPUT, ID_MEM_LIST, ID_NAME_EDIT,
-    ID_SEG_CHAT, ID_SEG_CLING, ID_SEG_TSUN, ID_STAGE_LABEL, INPUT_FRAMES, LB_ADDSTRING,
-    LB_DELETESTRING, LB_GETCURSEL, LB_SETCURSEL, R_AVATAR, apply_layout, format_hero_title,
-    format_memory_count, populate_controls,
+    CLIENT_H, CLIENT_W, FontHandles, ID_AGE_EDIT, ID_BREED_COMBO, ID_HINT_LABEL, ID_MEM_ADD,
+    ID_MEM_DEL, ID_MEM_INPUT, ID_MEM_LIST, ID_NAME_EDIT, INPUT_FRAMES, populate_controls,
 };
 use memory::MemoryEditor;
-use personality::resolve_tier_value;
 
 const DIALOG_CLASS: &str = "VooCatPetProfileDialog";
 const CB_GETCURSEL: u32 = 0x0147;
@@ -100,39 +98,6 @@ fn with_active<R>(f: impl FnOnce(&mut ProfileDialogState) -> R) -> Option<R> {
         })
         .ok()
         .flatten()
-}
-
-/// 校验并构造「我的猫咪」档案保存补丁（纯逻辑，供弹窗与离线单测共用）。
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn validate_profile_patch(
-    raw_name: &str,
-    breed_idx: usize,
-    raw_age: &str,
-    raw_clinginess: &str,
-    raw_tsundere: &str,
-    raw_chattiness: &str,
-    add_memories: Vec<String>,
-    remove_memories: Vec<String>,
-) -> Result<PetProfilePatch, String> {
-    let name = raw_name.trim();
-    if name.is_empty() {
-        return Err("请填写猫咪名字".to_string());
-    }
-    let age_months = parse_age_months(raw_age).map_err(str::to_string)?;
-    let personality_clinginess = parse_personality_trait(raw_clinginess, "粘人度")?;
-    let personality_tsundere = parse_personality_trait(raw_tsundere, "傲娇度")?;
-    let personality_chattiness = parse_personality_trait(raw_chattiness, "话痨度")?;
-    let breed = BREEDS.get(breed_idx).copied().unwrap_or(BREEDS[0]);
-    Ok(PetProfilePatch {
-        name: name.to_string(),
-        breed,
-        age_months,
-        personality_clinginess,
-        personality_tsundere,
-        personality_chattiness,
-        add_memories,
-        remove_memories,
-    })
 }
 
 fn finish_and_destroy() -> Option<PetProfilePatch> {
@@ -319,259 +284,6 @@ pub fn show(view: &PetProfileView) -> io::Result<Option<PetProfilePatch>> {
     }
     std::mem::forget(_guard);
     Ok(finish_and_destroy())
-}
-
-unsafe fn paint_profile_window(hwnd: HWND, dpi: i32, focused: i32, breed: Breed) {
-    let inputs: Vec<_> = INPUT_FRAMES
-        .iter()
-        .map(|&(id, r)| r.to_input(focused == id))
-        .collect();
-    let surface = PanelSurface {
-        bg: theme::current().window_bg,
-        cards: &CARDS,
-        dividers: &DIVIDERS,
-        inputs: &inputs,
-    };
-    unsafe {
-        paint_panel_bg(hwnd, dpi, &surface, |frame, scale, t| {
-            avatar::overlay_cat_avatar(frame, scale, t, breed);
-        });
-    }
-}
-
-unsafe fn set_hint(hwnd: HWND, text: &str, is_error: bool) {
-    with_active(|s| s.hint_is_error = is_error);
-    if let Ok(lbl) = unsafe { GetDlgItem(Some(hwnd), ID_HINT_LABEL) } {
-        let wide = to_wide(text);
-        unsafe {
-            let _ = SetWindowTextW(lbl, PCWSTR(wide.as_ptr()));
-            let _ = InvalidateRect(Some(lbl), None, true);
-        }
-    }
-}
-
-unsafe fn refresh_memory_count(hwnd: HWND, count: usize) {
-    if let Ok(lbl) = unsafe { GetDlgItem(Some(hwnd), ID_MEM_COUNT) } {
-        let text = format_memory_count(count);
-        let wide = to_wide(&text);
-        unsafe {
-            let _ = SetWindowTextW(lbl, PCWSTR(wide.as_ptr()));
-            let _ = InvalidateRect(Some(lbl), None, true);
-        }
-    }
-}
-
-unsafe fn refresh_hero_header(hwnd: HWND) {
-    let raw_name = unsafe {
-        GetDlgItem(Some(hwnd), ID_NAME_EDIT)
-            .map(|h| crate::window_text(h))
-            .unwrap_or_default()
-    };
-    let raw_age = unsafe {
-        GetDlgItem(Some(hwnd), ID_AGE_EDIT)
-            .map(|h| crate::window_text(h))
-            .unwrap_or_default()
-    };
-    let breed = with_active(|s| s.selected_breed).unwrap_or(BREEDS[0]);
-    let age = parse_age_months(&raw_age).unwrap_or(12.0);
-    if let Ok(lbl) = unsafe { GetDlgItem(Some(hwnd), ID_HERO_TITLE) } {
-        let text = format_hero_title(&raw_name, breed, age);
-        let wide = to_wide(&text);
-        unsafe {
-            let _ = SetWindowTextW(lbl, PCWSTR(wide.as_ptr()));
-            let _ = InvalidateRect(Some(lbl), None, true);
-        }
-    }
-}
-
-unsafe fn handle_breed_changed(hwnd: HWND) {
-    let idx = unsafe {
-        GetDlgItem(Some(hwnd), ID_BREED_COMBO)
-            .map(|h| SendMessageW(h, CB_GETCURSEL, Some(WPARAM(0)), Some(LPARAM(0))).0)
-            .unwrap_or(0)
-            .max(0) as usize
-    };
-    let breed = BREEDS.get(idx).copied().unwrap_or(BREEDS[0]);
-    let dpi = with_active(|s| {
-        s.selected_breed = breed;
-        s.dpi
-    })
-    .unwrap_or(96);
-    unsafe {
-        refresh_hero_header(hwnd);
-        invalidate_logical(
-            hwnd,
-            dpi,
-            R_AVATAR.x - 2,
-            R_AVATAR.y - 2,
-            R_AVATAR.w + 4,
-            R_AVATAR.h + 4,
-        );
-    }
-}
-
-unsafe fn handle_add_memory(hwnd: HWND) {
-    let Ok(input) = (unsafe { GetDlgItem(Some(hwnd), ID_MEM_INPUT) }) else {
-        return;
-    };
-    let raw = unsafe { crate::window_text(input) };
-    let res = with_active(|s| {
-        let added = s.memories.add(&raw)?;
-        Ok((added, s.memories.len()))
-    });
-    match res {
-        Some(Ok((note, count))) => {
-            if let Ok(list) = unsafe { GetDlgItem(Some(hwnd), ID_MEM_LIST) } {
-                let wide = to_wide(&note);
-                unsafe {
-                    let idx = SendMessageW(
-                        list,
-                        LB_ADDSTRING,
-                        Some(WPARAM(0)),
-                        Some(LPARAM(wide.as_ptr() as isize)),
-                    )
-                    .0;
-                    if idx >= 0 {
-                        SendMessageW(
-                            list,
-                            LB_SETCURSEL,
-                            Some(WPARAM(idx as usize)),
-                            Some(LPARAM(0)),
-                        );
-                    }
-                }
-            }
-            let empty = to_wide("");
-            unsafe {
-                let _ = SetWindowTextW(input, PCWSTR(empty.as_ptr()));
-                refresh_memory_count(hwnd, count);
-                set_hint(hwnd, "已加入待保存记忆列表", false);
-            }
-        }
-        Some(Err(err)) => unsafe { set_hint(hwnd, err, true) },
-        None => {}
-    }
-}
-
-unsafe fn handle_remove_memory(hwnd: HWND) {
-    let Ok(list) = (unsafe { GetDlgItem(Some(hwnd), ID_MEM_LIST) }) else {
-        return;
-    };
-    let sel = unsafe { SendMessageW(list, LB_GETCURSEL, Some(WPARAM(0)), Some(LPARAM(0))).0 };
-    if sel < 0 {
-        unsafe { set_hint(hwnd, "请先在列表中选中要忘掉的记忆", true) };
-        return;
-    }
-    let idx = sel as usize;
-    let remaining = with_active(|s| s.memories.remove_at(idx).map(|_| s.memories.len())).flatten();
-    if let Some(count) = remaining {
-        unsafe {
-            SendMessageW(list, LB_DELETESTRING, Some(WPARAM(idx)), Some(LPARAM(0)));
-            if count > 0 {
-                let next_sel = idx.min(count - 1);
-                SendMessageW(list, LB_SETCURSEL, Some(WPARAM(next_sel)), Some(LPARAM(0)));
-            }
-            refresh_memory_count(hwnd, count);
-            set_hint(hwnd, "已标记删除，点「保存」后生效", false);
-        }
-    }
-}
-
-unsafe fn refresh_stage_preview(hwnd: HWND) {
-    let Ok(age_ctrl) = (unsafe { GetDlgItem(Some(hwnd), ID_AGE_EDIT) }) else {
-        return;
-    };
-    let raw = unsafe { crate::window_text(age_ctrl) };
-    let text = match parse_age_months(&raw) {
-        Ok(m) => format_age_with_stage(m),
-        Err(msg) => msg.to_string(),
-    };
-    if let Ok(lbl) = unsafe { GetDlgItem(Some(hwnd), ID_STAGE_LABEL) } {
-        let wide = to_wide(&text);
-        unsafe {
-            let _ = SetWindowTextW(lbl, PCWSTR(wide.as_ptr()));
-            let _ = InvalidateRect(Some(lbl), None, true);
-        }
-    }
-    unsafe { refresh_hero_header(hwnd) };
-}
-
-unsafe fn read_seg(hwnd: HWND, id: i32) -> usize {
-    unsafe { GetDlgItem(Some(hwnd), id).map_or(1, |h| segmented::get_sel(h)) }
-}
-
-unsafe fn handle_save(hwnd: HWND) {
-    let raw_name = unsafe {
-        GetDlgItem(Some(hwnd), ID_NAME_EDIT)
-            .map(|h| crate::window_text(h))
-            .unwrap_or_default()
-    };
-    let raw_age = unsafe {
-        GetDlgItem(Some(hwnd), ID_AGE_EDIT)
-            .map(|h| crate::window_text(h))
-            .unwrap_or_default()
-    };
-    let breed_idx = unsafe {
-        GetDlgItem(Some(hwnd), ID_BREED_COMBO)
-            .map(|h| SendMessageW(h, CB_GETCURSEL, Some(WPARAM(0)), Some(LPARAM(0))).0)
-            .unwrap_or(0)
-            .max(0) as usize
-    };
-    let (init_c, init_t, init_ch) = with_active(|s| s.initial_traits).unwrap_or((50, 50, 50));
-    let cling = resolve_tier_value(init_c, unsafe { read_seg(hwnd, ID_SEG_CLING) });
-    let tsun = resolve_tier_value(init_t, unsafe { read_seg(hwnd, ID_SEG_TSUN) });
-    let chat = resolve_tier_value(init_ch, unsafe { read_seg(hwnd, ID_SEG_CHAT) });
-    let (add_memories, remove_memories) = with_active(|s| s.memories.edits()).unwrap_or_default();
-    match validate_profile_patch(
-        &raw_name,
-        breed_idx,
-        &raw_age,
-        &cling.to_string(),
-        &tsun.to_string(),
-        &chat.to_string(),
-        add_memories,
-        remove_memories,
-    ) {
-        Ok(patch) => {
-            with_active(|s| {
-                s.saved = Some(patch);
-                s.done = true;
-            });
-        }
-        Err(err) => unsafe {
-            set_hint(hwnd, &err, true);
-        },
-    }
-}
-
-unsafe fn handle_dpi_changed(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) {
-    let new_dpi = ((wparam.0 & 0xFFFF) as i32).max(96);
-    let suggested = unsafe { &*(lparam.0 as *const RECT) };
-    let swap = with_active(|s| {
-        s.dpi = new_dpi;
-        let old_h = s.fonts.handles();
-        let next = UiFonts::new(new_dpi);
-        let new_h = next.handles();
-        let pair = (next.body, next.semibold);
-        (std::mem::replace(&mut s.fonts, next), old_h, new_h, pair)
-    });
-    unsafe {
-        let _ = SetWindowPos(
-            hwnd,
-            None,
-            suggested.left,
-            suggested.top,
-            suggested.right - suggested.left,
-            suggested.bottom - suggested.top,
-            SWP_NOZORDER | SWP_NOACTIVATE,
-        );
-        if let Some((old_fonts, old_h, new_h, pair)) = swap {
-            apply_fonts_to_tree(hwnd, old_h, new_h, new_dpi);
-            apply_layout(hwnd, new_dpi, pair);
-            drop(old_fonts);
-        }
-        let _ = InvalidateRect(Some(hwnd), None, false);
-    }
 }
 
 unsafe extern "system" fn wnd_proc(

@@ -11,7 +11,8 @@ use whisker_render::{
 };
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
-    BeginPaint, CreateRoundRectRgn, EndPaint, PAINTSTRUCT, ScreenToClient, SetWindowRgn,
+    BeginPaint, CreateRoundRectRgn, DeleteObject, EndPaint, HGDIOBJ, PAINTSTRUCT, ScreenToClient,
+    SetWindowRgn,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{TME_LEAVE, TRACKMOUSEEVENT, TrackMouseEvent};
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -167,8 +168,8 @@ pub(crate) unsafe fn apply_shell_chrome(
         let ph = scale_dpi(client_h, dpi);
         let r = scale_dpi(FALLBACK_RADIUS, dpi) * 2;
         let rgn = CreateRoundRectRgn(0, 0, pw + 1, ph + 1, r, r);
-        if !rgn.is_invalid() {
-            let _ = SetWindowRgn(hwnd, Some(rgn), true);
+        if !rgn.is_invalid() && SetWindowRgn(hwnd, Some(rgn), true) == 0 {
+            let _ = DeleteObject(HGDIOBJ(rgn.0));
         }
     }
     apply_window_chrome(hwnd);

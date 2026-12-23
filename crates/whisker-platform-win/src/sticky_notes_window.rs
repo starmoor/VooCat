@@ -5,7 +5,7 @@ mod layout;
 
 use std::{cell::RefCell, io};
 
-use whisker_platform::sticky_notes::{MAX_STICKY_NOTES, StickyNoteList};
+use whisker_platform::sticky_notes::{MAX_STICKY_NOTES, StickyNoteList, StickyNotesSession};
 use whisker_render::ui::PanelSurface;
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, RECT, WPARAM};
 use windows::Win32::Graphics::Gdi::{
@@ -44,59 +44,6 @@ use layout::{
 };
 
 const WINDOW_CLASS: &str = "VooCatStickyNotesWindow";
-
-/// 迷你便签窗口的纯内存操作状态机（供 Win32 回调与离线单测共享）。
-#[derive(Debug, Clone)]
-pub(crate) struct StickyNotesSession {
-    list: StickyNoteList,
-    dirty: bool,
-}
-
-impl StickyNotesSession {
-    pub(crate) fn new(initial: StickyNoteList) -> Self {
-        Self {
-            list: initial,
-            dirty: false,
-        }
-    }
-
-    pub(crate) fn add(&mut self, raw: &str) -> Result<(), &'static str> {
-        self.list.add(raw)?;
-        self.dirty = true;
-        Ok(())
-    }
-
-    pub(crate) fn toggle(&mut self, idx: usize) -> Option<bool> {
-        let next = self.list.toggle(idx)?;
-        self.dirty = true;
-        Some(next)
-    }
-
-    pub(crate) fn remove(&mut self, idx: usize) -> bool {
-        if self.list.remove(idx).is_some() {
-            self.dirty = true;
-            true
-        } else {
-            false
-        }
-    }
-
-    pub(crate) fn clear_completed(&mut self) -> usize {
-        let n = self.list.clear_completed();
-        if n > 0 {
-            self.dirty = true;
-        }
-        n
-    }
-
-    pub(crate) fn list(&self) -> &StickyNoteList {
-        &self.list
-    }
-
-    pub(crate) fn finish(self) -> Option<StickyNoteList> {
-        self.dirty.then_some(self.list)
-    }
-}
 
 struct StickyWindowState {
     hwnd: HWND,
@@ -617,25 +564,4 @@ unsafe extern "system" fn wnd_proc(
         _ => unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) },
     }));
     res.unwrap_or_else(|_| unsafe { DefWindowProcW(hwnd, msg, wparam, lparam) })
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use whisker_core::time::LocalDay;
-
-    #[test]
-    fn sticky_notes_session_tracks_dirty_and_edits() {
-        let init = StickyNoteList::new(LocalDay(20_261_220));
-        assert!(StickyNotesSession::new(init.clone()).finish().is_none());
-
-        let mut session = StickyNotesSession::new(init);
-        session.add("复盘今日代码").unwrap();
-        session.add("起身喝杯温水").unwrap();
-        assert_eq!(session.toggle(0), Some(true));
-        assert_eq!(session.clear_completed(), 1);
-        assert!(session.remove(0));
-        let saved = session.finish().expect("有改动时应返回最新列表");
-        assert!(saved.items.is_empty());
-    }
 }

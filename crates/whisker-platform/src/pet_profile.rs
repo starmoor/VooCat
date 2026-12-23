@@ -285,3 +285,39 @@ pub fn format_badges_summary(badges: &[String]) -> String {
 pub fn format_pedometer_summary(steps_today: u32, window_jumps_today: u32) -> String {
     format!("今日巡逻 {steps_today} 步 · 跳窗 {window_jumps_today} 次")
 }
+
+/// 校验并构造「我的猫咪」档案保存补丁（零平台依赖，供各平台档案弹窗与离线单测共用）。
+#[allow(clippy::too_many_arguments)]
+pub fn validate_profile_patch(
+    raw_name: &str,
+    breed_idx: usize,
+    raw_age: &str,
+    raw_clinginess: &str,
+    raw_tsundere: &str,
+    raw_chattiness: &str,
+    add_memories: Vec<String>,
+    remove_memories: Vec<String>,
+) -> Result<PetProfilePatch, String> {
+    let name = raw_name.trim();
+    if name.is_empty() {
+        return Err("请填写猫咪名字".to_string());
+    }
+    let age_months = parse_age_months(raw_age).map_err(str::to_string)?;
+    let personality_clinginess = parse_personality_trait(raw_clinginess, "粘人度")?;
+    let personality_tsundere = parse_personality_trait(raw_tsundere, "傲娇度")?;
+    let personality_chattiness = parse_personality_trait(raw_chattiness, "话痨度")?;
+    let breed = whisker_core::stats::BREEDS
+        .get(breed_idx)
+        .copied()
+        .unwrap_or(whisker_core::stats::BREEDS[0]);
+    Ok(PetProfilePatch {
+        name: name.to_string(),
+        breed,
+        age_months,
+        personality_clinginess,
+        personality_tsundere,
+        personality_chattiness,
+        add_memories,
+        remove_memories,
+    })
+}
