@@ -4,8 +4,8 @@ use serde_json::{Value, json};
 use whisker_core::{event::Event, time::MonoMs};
 
 use super::{
-    App, Control, dump_terrain, env_act, error, frame, laser, nest_pawprints, peek_box, peer_skit,
-    pomodoro, shot, sim, timer_pedometer, treat, water_bowl_todo, weather, yarn,
+    App, Control, bio_debug, dump_terrain, env_act, error, frame, laser, nest_pawprints, peek_box,
+    peer_skit, pomodoro, shot, sim, timer_pedometer, treat, water_bowl_todo, weather, yarn,
 };
 
 fn override_until(app: &App, secs: u64) -> MonoMs {
@@ -228,6 +228,7 @@ pub(in crate::runtime) fn handle(app: &mut App, control: Control) -> Value {
         Control::SimPlant(action) => water_bowl_todo::handle_plant(app, action),
         Control::SimMilestone { tier } => water_bowl_todo::handle_milestone_egg(app, tier),
         Control::SimEngagement => water_bowl_todo::handle_engagement(app),
+        Control::BioDebug(cmd) => bio_debug::handle(app, cmd),
     }
 }
 

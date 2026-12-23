@@ -1,9 +1,15 @@
 //! 运行时调试面板的快照组装、4Hz 推送与双向编辑/动作触发轮询。
-//! 子模块导航：CLI 快捷命令派发 `cli`、调试快照组装与地形摘要缓存 `snapshot`、动作与番茄钟直触执行 `triggers`。
+//! 子模块导航：生理调试内存态与动作接线 `bio`、T6 四分区面板视图 `bio_panel`、CLI 快捷命令派发 `cli`、调试快照组装与地形摘要缓存 `snapshot`、动作与番茄钟直触执行 `triggers`。
 
+mod bio;
+mod bio_panel;
+#[cfg(test)]
+mod bio_tests;
 mod cli;
 mod snapshot;
 mod triggers;
+pub(in crate::runtime) use bio::BioDebugRuntime;
+pub(in crate::runtime) use bio_panel::BioDebugPanelView;
 pub(in crate::runtime) use snapshot::DebugTerrainCache;
 
 use whisker_core::{

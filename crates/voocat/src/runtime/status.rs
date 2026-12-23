@@ -11,7 +11,7 @@ use super::{App, control::rect_json};
 
 mod telemetry;
 use telemetry::pose_json;
-pub(super) use telemetry::{affect_json, bio_json, needs_json, perception_json};
+pub(super) use telemetry::{affect_json, bio_debug_json, bio_json, needs_json, perception_json};
 
 pub(super) fn status(app: &App) -> Value {
     let mono = app.clock.mono();
@@ -63,6 +63,7 @@ pub(super) fn status(app: &App) -> Value {
         "mods": app.mods.active_count(),
         "peers": peers_json(app),
         "bio": bio_json(app),
+        "bio_debug": bio_debug_json(app),
         "affect": affect_json(app),
         "needs": needs_json(app),
         "settings": json!({

@@ -271,6 +271,7 @@ pub(in crate::runtime) fn parse(line: &str) -> Result<Control, String> {
             Ok(Control::SimMilestone { tier })
         }
         "sim-engagement" => Ok(Control::SimEngagement),
+        "bio-debug" => super::bio_debug::parse(&value),
         other => Err(format!("未知命令 {other:?}")),
     }
 }

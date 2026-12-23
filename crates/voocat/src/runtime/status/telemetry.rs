@@ -17,6 +17,25 @@ pub(in crate::runtime) fn bio_json(app: &App) -> Value {
     })
 }
 
+/// Phase 2 T6 调试面板四分区只读摘要（`BioTuning` 仅内存覆盖、计算型指南与最近 `target = "bio"` 审计流）。
+pub(in crate::runtime) fn bio_debug_json(app: &App) -> Value {
+    let snap = app.build_bio_debug_snapshot();
+    let panel = crate::runtime::driver::BioDebugPanelView::from_snapshot(&snap);
+    json!({
+        "overridden": snap.tuning.is_overridden(),
+        "override_banner": panel.override_banner,
+        "growth_pace": snap.tuning.growth_pace,
+        "guide": snap.guide.summary_lines(),
+        "recent_bio_logs": snap
+            .telemetry
+            .recent_bio_logs
+            .iter()
+            .map(whisker_platform::bio_debug::BioAuditEntry::format_line)
+            .collect::<Vec<_>>(),
+        "panel": panel.to_json(),
+    })
+}
+
 /// 三元非对称瞬时情绪遥测。
 pub(in crate::runtime) fn affect_json(app: &App) -> Value {
     let a = app.world.affect();

@@ -63,6 +63,7 @@ fn every_control_cmd_arm_round_trips_through_parse() {
         ("sim-plant", r#"{"cmd":"sim-plant"}"#),
         ("sim-milestone", r#"{"cmd":"sim-milestone"}"#),
         ("sim-engagement", r#"{"cmd":"sim-engagement"}"#),
+        ("bio-debug", r#"{"cmd":"bio-debug","op":"snapshot"}"#),
     ];
 
     let src = include_str!("../parse.rs");

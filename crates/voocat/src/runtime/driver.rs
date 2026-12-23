@@ -31,7 +31,7 @@ mod dialogs;
 mod effects;
 mod layout;
 pub(in crate::runtime) mod mood_vocal;
-pub(super) use debug::DebugTerrainCache;
+pub(super) use debug::{BioDebugPanelView, BioDebugRuntime, DebugTerrainCache};
 mod onboard;
 pub(in crate::runtime) mod pomodoro_window;
 mod reminders;
