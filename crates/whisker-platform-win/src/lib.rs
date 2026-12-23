@@ -6,6 +6,7 @@
 mod audio;
 mod autostart;
 mod capture;
+pub mod cat_attributes_dialog;
 mod chat_input;
 mod debug_window;
 mod desktop;

@@ -6,7 +6,7 @@ use std::{
     sync::atomic::{AtomicU8, Ordering},
 };
 
-use whisker_render::ui::Theme;
+use whisker_render::ui::{Theme, UiThemePreset};
 use windows::Win32::Foundation::LPARAM;
 use windows::Win32::Graphics::Gdi::HBRUSH;
 use windows::Win32::System::Registry::{
@@ -72,6 +72,27 @@ const STATE_LIGHT: u8 = 1;
 const STATE_DARK: u8 = 2;
 
 static DARK_STATE: AtomicU8 = AtomicU8::new(STATE_UNINIT);
+static PRESET_STATE: AtomicU8 = AtomicU8::new(0);
+
+const fn preset_to_u8(preset: UiThemePreset) -> u8 {
+    match preset {
+        UiThemePreset::System => 0,
+        UiThemePreset::Light => 1,
+        UiThemePreset::Dark => 2,
+        UiThemePreset::WarmPaper => 3,
+        UiThemePreset::Midnight => 4,
+    }
+}
+
+const fn preset_from_u8(raw: u8) -> UiThemePreset {
+    match raw {
+        1 => UiThemePreset::Light,
+        2 => UiThemePreset::Dark,
+        3 => UiThemePreset::WarmPaper,
+        4 => UiThemePreset::Midnight,
+        _ => UiThemePreset::System,
+    }
+}
 
 /// 读取 `HKCU\...\Personalize\AppsUseLightTheme`；缺失或失败时默认浅色（返回 `false`）。
 pub(crate) fn read_system_dark() -> bool {
@@ -108,8 +129,8 @@ pub(crate) fn read_system_dark() -> bool {
     res.is_ok() && ty == REG_DWORD && size == size_of::<u32>() as u32 && val == 0
 }
 
-/// 返回当前生效的主题是否为深色；首次调用惰性读取系统注册表。
-pub(crate) fn is_dark() -> bool {
+/// 返回系统当前是否为深色模式；首次调用惰性读取系统注册表。
+fn system_dark() -> bool {
     match DARK_STATE.load(Ordering::Relaxed) {
         STATE_LIGHT => false,
         STATE_DARK => true,
@@ -124,9 +145,31 @@ pub(crate) fn is_dark() -> bool {
     }
 }
 
-/// 返回当前生效的 Sequoia 视觉主题令牌（浅色或深色）。
+/// 返回当前选中的全局 UI 主题预设（默认 `UiThemePreset::System`）。
+pub fn preset() -> UiThemePreset {
+    preset_from_u8(PRESET_STATE.load(Ordering::Relaxed))
+}
+
+/// 切换全局 UI 主题预设；若预设发生变化则广播热更新所有已打开窗口并返回 `true`。
+pub fn set_preset(next: UiThemePreset) -> bool {
+    let code = preset_to_u8(next);
+    let prev = PRESET_STATE.swap(code, Ordering::Relaxed);
+    if prev != code {
+        super::broadcast_appearance_change(false);
+        true
+    } else {
+        false
+    }
+}
+
+/// 返回当前生效的主题是否为深色（按当前主题预设与系统状态解析）。
+pub(crate) fn is_dark() -> bool {
+    current().is_dark()
+}
+
+/// 返回当前生效的视觉主题令牌（按预设与系统深浅模式解析）。
 pub(crate) fn current() -> &'static Theme {
-    Theme::sequoia(is_dark())
+    Theme::resolve(preset(), system_dark())
 }
 
 /// 判断 `WM_SETTINGCHANGE` 的 `lparam` 是否为 `"ImmersiveColorSet"`（有界读取，避免越界）。
@@ -157,15 +200,15 @@ pub(crate) fn is_immersive_color_change(lparam: LPARAM) -> bool {
         .all(|(&u, b)| u <= 0x7F && (u as u8).eq_ignore_ascii_case(&b))
 }
 
-/// 重新读取系统注册表并刷新缓存；若深浅模式发生变化则广播热更新所有已打开窗口。
+/// 重新读取系统注册表并刷新缓存；在 `System` 预设下若深浅模式发生变化则广播热更新所有已打开窗口。
 pub(crate) fn sync_system_theme() -> bool {
-    let prev = is_dark();
+    let prev = system_dark();
     let next = read_system_dark();
     DARK_STATE.store(
         if next { STATE_DARK } else { STATE_LIGHT },
         Ordering::Relaxed,
     );
-    if prev != next {
+    if preset() == UiThemePreset::System && prev != next {
         super::broadcast_appearance_change(false);
         true
     } else {
