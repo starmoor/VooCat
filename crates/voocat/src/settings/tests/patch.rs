@@ -82,6 +82,7 @@ fn apply_patch_persists_llm_volume_autostart_and_reminders() {
         accessory: "none".into(),
         bubble_skin: "default".into(),
         moonlight_tint: false,
+        ui_theme: "warm-paper".into(),
         weather_mode: WeatherModeSetting::Off,
         weather_manual: whisker_core::event::WeatherKind::Clear,
         weather_city: String::new(),
@@ -121,6 +122,7 @@ fn apply_patch_persists_llm_volume_autostart_and_reminders() {
             shadow_style: ShadowStyleSetting::NeutralHalo,
             pomodoro_focus_mins: 45,
             pomodoro_break_mins: 10,
+            ui_theme: "warm-paper".into(),
             ..AppSettings::default()
         }
     );
@@ -160,6 +162,7 @@ fn apply_patch_persists_llm_volume_autostart_and_reminders() {
     assert_eq!(view.wander, WanderFrequency::Off);
     assert_eq!(view.pomodoro_focus_mins, 45);
     assert_eq!(view.pomodoro_break_mins, 10);
+    assert_eq!(view.ui_theme, "warm-paper");
     assert_eq!(view.data_dir, dirs.home.to_string_lossy());
     assert!(!view.data_dir_overridden);
     assert!(view.data_dir_writable);
@@ -236,9 +239,11 @@ fn apply_patch_persists_llm_volume_autostart_and_reminders() {
     .unwrap();
     let mut keep_patch = patch.clone();
     keep_patch.gaze_mode = GazeMode::Action;
+    keep_patch.ui_theme = "invalid-theme".into();
     let kept = apply_patch(&dirs, &platform, &AppSettings::default(), &keep_patch);
     assert_eq!(kept.settings.gaze_mode, GazeMode::Cursor);
     assert_eq!(load(&dirs).unwrap().gaze_mode, GazeMode::Cursor);
+    assert_eq!(kept.settings.ui_theme, "system");
 
     let _ = std::fs::remove_dir_all(&dirs.home);
 }

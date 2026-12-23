@@ -231,6 +231,7 @@ fn settings_dialog_round_trips_r112_appearance_weather_ambient_and_debug_menu() 
         accessory: "bowtie".into(),
         bubble_skin: "starlight".into(),
         moonlight_tint: true,
+        ui_theme: "system".into(),
         weather_mode: whisker_platform::settings::WeatherModeSetting::Manual,
         weather_manual: whisker_core::event::WeatherKind::Rain,
         weather_city: "  Shanghai  ".into(),

@@ -199,6 +199,7 @@ pub(super) unsafe fn handle_save(hwnd: HWND) {
             accessory,
             bubble_skin,
             moonlight_tint,
+            ui_theme: crate::ui::theme::preset().as_str().to_string(),
             weather_mode,
             weather_manual,
             weather_city,

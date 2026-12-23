@@ -24,6 +24,7 @@ fn apply_patch_supports_1min_daily_and_once_reminders() {
         accessory: "none".into(),
         bubble_skin: "default".into(),
         moonlight_tint: false,
+        ui_theme: "system".into(),
         weather_mode: WeatherModeSetting::Off,
         weather_manual: whisker_core::event::WeatherKind::Clear,
         weather_city: String::new(),
