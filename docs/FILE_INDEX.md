@@ -12,10 +12,10 @@
 | `whisker-llm` | `crates/whisker-llm/src/` | 21 | 3083 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 63 | 10344 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 26 | 5866 | `lib.rs` |
-| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 143 | 26940 | `lib.rs` |
+| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 146 | 27941 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 128 | 26606 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 22 | 3731 | `main.rs` |
-| **合计** | - | **1069** | **206108** | - |
+| **合计** | - | **1072** | **207109** | - |
 
 ## 源码索引
 
@@ -830,16 +830,19 @@
 | `sticky_notes.rs` | 迷你桌面便签与今日专注待办数据模型（零外部依赖）：最多 5 条今日小目标，支持增删勾选、按日归档、JSON 编解码与测试弹窗钩子。 | 498 |
 | `surface.rs` | Surface：宠物窗口的抽象。运行时只认这个 trait，Windows 与 macOS 各自实现。 | 104 |
 
-### whisker-platform-win（143 个文件，26940 行）
+### whisker-platform-win（146 个文件，27941 行）
 
 > 路径前缀：`crates/whisker-platform-win/src/`
 
 | 文件 | 职责 | 行数 |
 |---|---|---:|
-| `lib.rs` | Windows 平台实现：窗口与消息泵、显示器、光标、控制管道、截屏、会话、内存、时区。 | 214 |
+| `lib.rs` | Windows 平台实现：窗口与消息泵、显示器、光标、控制管道、截屏、会话、内存、时区。 | 215 |
 | `audio.rs` | Windows 异步音效播放后端：基于 Win32 `waveOut` API（零外部依赖）。 | 313 |
 | `autostart.rs` | 开机自启：写入或删除当前用户的 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\VooCat`。 | 132 |
 | `capture.rs` | 屏幕截取：把屏幕上一块矩形抓成 Frame。会话没有连接显示设备时整屏抓取会失败，比如 RDP 断开后的会话。 | 118 |
+| `cat_attributes_dialog.rs` | 原生 Win32「猫咪属性面板」弹窗：macOS 15 分组卡片风格，内置五套全局主题即时热切、双层心情、公开状态进度条、体态摘要与 Per-Monitor DPI 支持。 | 288 |
+| `cat_attributes_dialog/layout.rs` | 「猫咪属性面板」原生弹窗几何布局、控件 ID 与子控件缩放辅助。 | 180 |
+| `cat_attributes_dialog/paint.rs` | 「猫咪属性面板」自绘双缓冲渲染：分组卡片、语义圆角进度条与 ClearType 文本排版。 | 489 |
 | `chat_input.rs` | 桌面内联快捷聊天栏：80% 半透明高斯模糊真圆角现代浮窗，与「呼叫喵星」质感统一。 | 226 |
 | `chat_input/create.rs` | 快捷聊天栏原生窗口与子控件创建：注册类、应用真圆角、挂载历史翻阅子类并截取背后毛玻璃背板。 | 242 |
 | `chat_input/layout.rs` | 快捷聊天栏的几何布局常量、输入框底色画刷、真圆角区域裁剪与猫头锚点落位计算。 | 123 |
@@ -965,7 +968,7 @@
 | `ui/sfnt/tests.rs` | SFNT/TTC 字体解析与简体中文/字重优先选择单元测试。 | 107 |
 | `ui/surface.rs` | Windows UI 表面绘制与显示器几何辅助：Per-Monitor DPI 换算、目标显示器工作区与 GDI/分层窗口贴图。 | 283 |
 | `ui/surface/dpi.rs` | 显示器几何与 Per-Monitor DPI 换算辅助：窗口外框尺寸、工作区居中钳制与 DPI 查询。 | 131 |
-| `ui/theme.rs` | Windows 系统浅色/深色主题检测、注册表读取与 `WM_SETTINGCHANGE` 监听。 | 177 |
+| `ui/theme.rs` | Windows 系统浅色/深色主题检测、注册表读取与 `WM_SETTINGCHANGE` 监听。 | 220 |
 | `ui/theme/controls.rs` | Windows 主题外观应用：DWM 标题栏沉浸配色、控件 `DarkMode_Explorer` 主题、磨砂背板采集与底色画刷分发。 | 262 |
 | `ui/theme/fonts.rs` | 子控件树字体热替换：按槽位更新标准控件与分段控件的 `HFONT`。 | 67 |
 | `ui/theme/tests.rs` | 主题表面角色判定与自绘控件圆角边角一致性单元测试。 | 74 |
