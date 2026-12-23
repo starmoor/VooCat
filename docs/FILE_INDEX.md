@@ -8,14 +8,14 @@
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
 | `voocat` | `crates/voocat/src/` | 316 | 60552 | `lib.rs` / `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 369 | 75892 | `lib.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 373 | 77410 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 21 | 3149 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 63 | 10391 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 35 | 8847 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 159 | 31967 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 131 | 27987 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 22 | 3731 | `main.rs` |
-| **合计** | - | **1116** | **222516** | - |
+| **合计** | - | **1120** | **224034** | - |
 
 ## 源码索引
 
@@ -342,7 +342,7 @@
 | `usage_summary/weekly.rs` | 陪伴周报 / 猫咪小日记脱敏汇总（ID-60）：基于近 7 天类目专注记录与真实互动里程碑生成温暖猫味周报，绝不输出任何原始窗口标题、应用名或路径。 | 437 |
 | `weather_sync.rs` | `ID-84` 实时天气同步：WMO 天气码到 `WeatherKind` 纯映射、Open-Meteo JSON 轻量解析与 30 分钟冷却静默后台拉取器。 | 503 |
 
-### whisker-core（369 个文件，75892 行）
+### whisker-core（373 个文件，77410 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -550,14 +550,18 @@
 | `stage_prop/sample.rs` | 互动扩展舞台道具（饭碗、水碗、毛线球、猫抓板与钻纸箱躲猫猫）的真实猫写生姿态与驱动参数采样。 | 295 |
 | `stage_prop/state.rs` | 舞台道具生命周期推进状态机：管理借用入场、稳态驱动、打断退场与切换衔接。 | 162 |
 | `stage_prop/tests.rs` | 舞台道具生命周期状态机与互动扩展道具写生姿态采样单元测试。 | 118 |
-| `stats.rs` | 数值模型：饥饿、口渴、疲劳、肥胖、开心、健康、肌肉量七个变量，按小时速率积分，变量之间互相牵制。 | 283 |
+| `stats.rs` | 数值模型：饥饿、口渴、疲劳、肥胖、开心、健康、肌肉量七个变量，按小时速率积分，变量之间互相牵制。 | 290 |
 | `stats/action.rs` | 宠物的互动动作枚举、菜单标签映射与单次/批量数值增量应用。 | 106 |
 | `stats/attributes.rs` | 双层心情体系与公开属性快照：将慢变量长期心境 `MoodTone`、瞬时三元情绪 `Affect` 及体态分级 `BodyCondition` 汇聚为面向用户的只读视图。 | 391 |
 | `stats/bio_tests.rs` | 生物基线专项单元测试：覆盖品种偏置、性别与代谢稳态、四维性格、基因分布、食物营养画像与档案清洗。 | 244 |
+| `stats/bonding.rs` | 长期信任与依恋边界模型（Phase 2 Track 5）：维护慢速信任曲线、单日增量封顶、事件冷却与渐进式触碰边界。 | 599 |
 | `stats/capability.rs` | L4 只读实时能力快照（CapabilityView）：汇聚生理、体脂三段曲线、气质与情绪调制为统一边界出口。 | 236 |
+| `stats/circadian.rs` | 主人作息昼夜偏移模型（Phase 2 Track 5）：按日统计活跃小时循环均值并经慢速 EMA 温和微调昼夜有效小时，永不颠倒基础生物钟。 | 218 |
 | `stats/food.rs` | 食物营养画像表（`FoodSpec`）与先天口味偏置（`TasteProfile`），统一采用真实千卡量纲并预留 Phase 3 营养成分槽位。 | 272 |
+| `stats/habits.rs` | 习得玩耍偏好模型（Phase 2 Track 5）：维护 5 类日常玩法的有界 EMA 亲和度与均值回归，使同种子猫在长期互动中分化个体癖好。 | 209 |
 | `stats/metabolic.rs` | 基础代谢（BMR）、能量结余缓冲池与非对称体成分转化求解器，含体脂三段非线性气质曲线。 | 552 |
 | `stats/phase1_tests.rs` | 生物共振 Phase 1 专项单元测试：覆盖胃门控、犯腻衰减、能量死区、非对称代谢、24h 上限、社交迟滞与 L4 能力视图。 | 579 |
+| `stats/phase2_tests.rs` | Phase 2 依恋信任、习得玩耍偏好与主人作息昼夜偏移纯模型单元测试。 | 485 |
 | `stats/profile.rs` | 猫的先天底色、品种、年龄与动态活泼度计算（无寿命死亡）。 | 568 |
 | `stats/rules.rs` | 数值演化速率表（清醒/睡眠规则）与腺苷（Process S）疲劳昼夜相位倍率定义。 | 165 |
 | `stats/social.rs` | 社交电量迟滞状态机、性格对瞬时情绪的调制倍率与桌面微天气轻量联动因子。 | 259 |
