@@ -8,9 +8,7 @@ use std::{
 };
 
 use whisker_core::{behavior::WanderFrequency, gaze::GazeMode};
-use whisker_platform::settings::{
-    InstanceView, NewReminder, ReminderView, SettingsPatch, SettingsView,
-};
+use whisker_platform::settings::{InstanceView, ReminderSlot, SettingsPatch, SettingsView};
 use windows::Win32::Foundation::{HINSTANCE, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -39,17 +37,12 @@ use controls::{CLIENT_H, CLIENT_W, HEADER_H, MIN_CLIENT_H, populate_controls, sy
 use handlers::{is_checked, read_text};
 use ids::*;
 use save::handle_save;
-pub(super) use save::{provider_index, resolve_provider, same_data_dir};
+pub(super) use whisker_platform::settings::{provider_index, resolve_provider, same_data_dir};
 use window::{DialogGuard, register_class};
 pub(crate) use window::{apply_app_icon, is_settings_window, refresh_appearance};
 
 static SETTINGS_HWND: AtomicIsize = AtomicIsize::new(0);
 static NEXT_SESSION_ID: AtomicU64 = AtomicU64::new(1);
-
-enum ReminderSlot {
-    Existing(ReminderView),
-    Added(NewReminder),
-}
 
 struct DialogState {
     hwnd: HWND,

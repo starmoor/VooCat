@@ -1,7 +1,10 @@
 //! 设置面板保存提交、模型供应商归一化与数据目录比较逻辑。
 
 use whisker_core::{behavior::WanderFrequency, event::WeatherKind};
-use whisker_platform::settings::{SettingsPatch, WeatherModeSetting};
+use whisker_platform::settings::{
+    SettingsPatch, WeatherModeSetting, parse_pomodoro_minutes, resolve_provider, same_data_dir,
+    validate_bedtime_input,
+};
 use whisker_render::{AccessoryKind, AccessorySet};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Gdi::InvalidateRect;
@@ -13,7 +16,6 @@ use crate::{to_wide, ui::segmented};
 use super::controls::{
     AMBIENT_SOUNDS, BUBBLE_SKINS, PAGE_FOCUS_REM, WEATHER_KINDS, sync_page_visibility,
 };
-use super::focus_rem::validate_bedtime_input;
 use super::{
     CB_GETCURSEL_MSG, ID_ACC_GLASSES, ID_ACC_STAR_CLIP, ID_ACC_STRAW_HAT, ID_ACCESSORY,
     ID_AMBIENT_FOLLOW_POMO, ID_AMBIENT_SOUND, ID_AMBIENT_VOL, ID_AUTOSTART, ID_BEDTIME,
@@ -33,13 +35,6 @@ unsafe fn combo_sel(hwnd: HWND, id: i32) -> usize {
 
 const DEFAULT_POMODORO_FOCUS_MINS: u16 = 25;
 const DEFAULT_POMODORO_BREAK_MINS: u16 = 5;
-
-fn parse_pomodoro_minutes(raw: &str, default_mins: u16) -> u16 {
-    raw.trim().parse::<u16>().unwrap_or(default_mins).clamp(
-        whisker_core::pomodoro::MIN_MINUTES,
-        whisker_core::pomodoro::MAX_MINUTES,
-    )
-}
 
 pub(super) unsafe fn handle_save(hwnd: HWND) {
     let bedtime_raw = unsafe { read_text(hwnd, ID_BEDTIME) };
@@ -259,104 +254,4 @@ pub(super) unsafe fn handle_save(hwnd: HWND) {
         });
         state.done = true;
     });
-}
-
-fn is_glm_alias(s: &str) -> bool {
-    s.eq_ignore_ascii_case("glm")
-        || s.eq_ignore_ascii_case("zhipu")
-        || s.eq_ignore_ascii_case("bigmodel")
-}
-
-pub(in super::super) fn provider_index(provider: &str) -> usize {
-    let trimmed = provider.trim();
-    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("deepseek") {
-        0
-    } else if is_glm_alias(trimmed) {
-        1
-    } else {
-        2
-    }
-}
-
-pub(in super::super) fn resolve_provider(idx: usize, initial: &str) -> String {
-    let trimmed = initial.trim();
-    match idx {
-        0 => "deepseek".to_string(),
-        1 => {
-            if trimmed.eq_ignore_ascii_case("zhipu") || trimmed.eq_ignore_ascii_case("bigmodel") {
-                trimmed.to_string()
-            } else {
-                "glm".to_string()
-            }
-        }
-        _ => {
-            if !trimmed.is_empty()
-                && !trimmed.eq_ignore_ascii_case("deepseek")
-                && !is_glm_alias(trimmed)
-            {
-                trimmed.to_string()
-            } else {
-                "custom".to_string()
-            }
-        }
-    }
-}
-
-fn normalize_data_dir(s: &str) -> String {
-    let mut out = s.trim().replace('/', "\\");
-    while out.len() > 1 && out.ends_with('\\') {
-        let b = out.as_bytes();
-        if b.len() == 3 && b[0].is_ascii_alphabetic() && b[1] == b':' {
-            break;
-        }
-        out.pop();
-    }
-    out
-}
-
-pub(in super::super) fn same_data_dir(a: &str, b: &str) -> bool {
-    normalize_data_dir(a).eq_ignore_ascii_case(&normalize_data_dir(b))
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{parse_pomodoro_minutes, provider_index, resolve_provider, same_data_dir};
-
-    #[test]
-    fn parse_pomodoro_minutes_falls_back_and_clamps() {
-        assert_eq!(parse_pomodoro_minutes("", 25), 25);
-        assert_eq!(parse_pomodoro_minutes("  abc ", 5), 5);
-        assert_eq!(parse_pomodoro_minutes("0", 25), 1);
-        assert_eq!(parse_pomodoro_minutes("500", 5), 180);
-        assert_eq!(parse_pomodoro_minutes(" 45 ", 25), 45);
-    }
-
-    #[test]
-    fn same_data_dir_normalizes_slashes_case_and_drive_root() {
-        assert!(same_data_dir(r" C:\Data\VooCat\ ", "c:/data/voocat"));
-        assert!(same_data_dir(r"C:\\", r"c:/"));
-        assert!(same_data_dir(r"D:\", r"d:\"));
-        assert!(!same_data_dir(r"C:\", r"C:\a"));
-        assert!(!same_data_dir(r"C:\a", r"D:\a"));
-    }
-
-    #[test]
-    fn provider_roundtrip_preserves_custom_and_unknown() {
-        assert_eq!(provider_index(""), 0);
-        assert_eq!(provider_index("DeepSeek"), 0);
-        assert_eq!(provider_index("glm"), 1);
-        assert_eq!(provider_index("zhipu"), 1);
-        assert_eq!(provider_index("BigModel"), 1);
-        assert_eq!(provider_index("custom"), 2);
-        assert_eq!(provider_index("openai-compat"), 2);
-        assert_eq!(resolve_provider(2, "custom"), "custom");
-        assert_eq!(resolve_provider(2, "openai-compat"), "openai-compat");
-        assert_eq!(resolve_provider(2, "deepseek"), "custom");
-        assert_eq!(resolve_provider(2, "glm"), "custom");
-        assert_eq!(resolve_provider(2, "zhipu"), "custom");
-        assert_eq!(resolve_provider(0, "custom"), "deepseek");
-        assert_eq!(resolve_provider(1, "custom"), "glm");
-        assert_eq!(resolve_provider(1, "zhipu"), "zhipu");
-        assert_eq!(resolve_provider(1, "BigModel"), "BigModel");
-    }
 }

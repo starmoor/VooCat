@@ -17,6 +17,14 @@ impl Platform for WinPlatform {
         "windows"
     }
 
+    fn capabilities(&self) -> whisker_platform::capabilities::PlatformCapabilities {
+        let (major, minor, build) = crate::compat::windows_version();
+        let dwm = crate::compat::is_dwm_composition_enabled();
+        whisker_platform::capabilities::PlatformCapabilities::from_windows_version(
+            major, minor, build, dwm,
+        )
+    }
+
     fn session(&self) -> io::Result<SessionInfo> {
         session::session_info()
     }

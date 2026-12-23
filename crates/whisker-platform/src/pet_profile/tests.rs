@@ -217,3 +217,34 @@ fn derives_milestone_egg_display_states() {
     assert_eq!(prof.unlocked_count, 3);
     assert!(prof.body_text().contains("绿植小园丁"));
 }
+
+#[test]
+fn validates_profile_patch_roundtrip_and_rejects_bad_inputs() {
+    let ok = validate_profile_patch(
+        " 橘橘 ",
+        0,
+        "12.5",
+        "80",
+        "20",
+        "65",
+        vec!["爱晒太阳".into()],
+        vec!["旧记忆".into()],
+    )
+    .expect("合法输入应通过校验");
+    assert_eq!(ok.name, "橘橘");
+    assert_eq!(ok.age_months, 12.5);
+    assert_eq!(
+        (
+            ok.personality_clinginess,
+            ok.personality_tsundere,
+            ok.personality_chattiness
+        ),
+        (80, 20, 65)
+    );
+    assert_eq!(ok.add_memories, vec!["爱晒太阳"]);
+    assert_eq!(ok.remove_memories, vec!["旧记忆"]);
+
+    assert!(validate_profile_patch("  ", 0, "12", "50", "50", "50", vec![], vec![]).is_err());
+    assert!(validate_profile_patch("橘橘", 0, "1", "50", "50", "50", vec![], vec![]).is_err());
+    assert!(validate_profile_patch("橘橘", 0, "12", "101", "50", "50", vec![], vec![]).is_err());
+}

@@ -1,19 +1,24 @@
 //! 设置面板的数据契约：运行时组装当前视图交给平台层展示，用户确认后把改动交回运行时落盘。
 //!
-//! 子模块导航：Mod 列表契约 `mods`、提醒契约与格式化 `reminders`、Token 用量契约 `token_usage`、软件更新契约 `updater`、会话扩展数据与回调 `session`、单元测试 `tests`。
+//! 子模块导航：Mod 列表契约 `mods`、表单归一化 `normalize`、提醒契约与格式化 `reminders`、Token 用量契约 `token_usage`、软件更新契约 `updater`、会话扩展数据与回调 `session`、单元测试 `tests`。
 
 use whisker_core::{behavior::WanderFrequency, event::WeatherKind, gaze::GazeMode};
 
 mod mods;
-mod reminders;
+mod normalize;
+pub mod reminders;
 mod session;
 mod token_usage;
 mod updater;
 pub use mods::{ModAction, ModActionOutcome, ModEntryView, ModHandler, format_mod_row};
+pub use normalize::{parse_pomodoro_minutes, provider_index, resolve_provider, same_data_dir};
 pub use reminders::{
-    NewReminder, ReminderKind, ReminderView, format_reminder_new_row, format_reminder_row,
-    format_reminder_view_row, format_weekdays_label, new_daily_reminder, new_once_reminder,
-    normalize_weekdays_input, parse_new_reminder_kind, parse_weekdays_input,
+    NewReminder, POMO_PRESET_CUSTOM, POMO_PRESETS, ReminderKind, ReminderSlot, ReminderView,
+    extract_slot_editor, flags_to_days_expr, flags_to_weekdays, format_reminder_new_row,
+    format_reminder_row, format_reminder_view_row, format_weekdays_label, match_pomo_preset,
+    new_daily_reminder, new_once_reminder, normalize_weekdays_input, parse_new_reminder_kind,
+    parse_weekdays_input, preset_minutes, reminder_rule_summary, validate_bedtime_input,
+    view_rule_summary, weekdays_to_flags,
 };
 pub use session::{
     ModelListFetcher, ModelListRequest, SettingsExtras, begin_session, current_bedtime_hhmm,
