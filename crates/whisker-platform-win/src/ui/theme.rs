@@ -7,8 +7,6 @@ use std::{
 };
 
 use whisker_render::ui::Theme;
-#[cfg(test)]
-use whisker_render::ui::UiThemePreset;
 use windows::Win32::Foundation::LPARAM;
 use windows::Win32::Graphics::Gdi::HBRUSH;
 use windows::Win32::System::Registry::{
@@ -180,29 +178,6 @@ pub fn set_spec(next: whisker_render::ui::UiThemeSpec) -> bool {
     } else {
         false
     }
-}
-
-/// 返回当前选中的全局 UI 主题预设（兼容旧接口）。
-#[cfg(test)]
-pub fn preset() -> UiThemePreset {
-    let s = spec();
-    match (s.style, s.mode) {
-        (whisker_render::ui::ThemeStyle::Modern, whisker_render::ui::ColorMode::Light) => {
-            UiThemePreset::Light
-        }
-        (whisker_render::ui::ThemeStyle::Modern, whisker_render::ui::ColorMode::Dark) => {
-            UiThemePreset::Dark
-        }
-        (whisker_render::ui::ThemeStyle::Cute, _) => UiThemePreset::WarmPaper,
-        (whisker_render::ui::ThemeStyle::Midnight, _) => UiThemePreset::Midnight,
-        _ => UiThemePreset::System,
-    }
-}
-
-/// 切换全局 UI 主题预设（兼容旧接口，自动映射到正交规格）。
-#[cfg(test)]
-pub fn set_preset(next: UiThemePreset) -> bool {
-    set_spec(whisker_render::ui::UiThemeSpec::from_preset(next))
 }
 
 /// 返回当前生效的主题是否为深色（按当前主题规格与系统状态解析）。

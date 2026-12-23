@@ -1,6 +1,7 @@
 //! 自绘弹出菜单字体读取重入安全性与渲染单元测试。
 
 use super::*;
+use whisker_render::ui::menu::parse_items;
 
 #[test]
 fn with_ui_font_allows_reading_font_state_and_rendering_menu_without_panic() {
