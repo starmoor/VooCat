@@ -8,14 +8,14 @@
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
 | `voocat` | `crates/voocat/src/` | 315 | 59535 | `lib.rs` / `main.rs` |
-| `whisker-core` | `crates/whisker-core/src/` | 360 | 72028 | `lib.rs` |
+| `whisker-core` | `crates/whisker-core/src/` | 360 | 72074 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 21 | 3083 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 63 | 10344 | `lib.rs` |
 | `whisker-platform` | `crates/whisker-platform/src/` | 28 | 6503 | `lib.rs` |
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 156 | 32395 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 129 | 27266 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 22 | 3731 | `main.rs` |
-| **合计** | - | **1094** | **214885** | - |
+| **合计** | - | **1094** | **214931** | - |
 
 ## 源码索引
 
@@ -341,7 +341,7 @@
 | `usage_summary/weekly.rs` | 陪伴周报 / 猫咪小日记脱敏汇总（ID-60）：基于近 7 天类目专注记录与真实互动里程碑生成温暖猫味周报，绝不输出任何原始窗口标题、应用名或路径。 | 437 |
 | `weather_sync.rs` | `ID-84` 实时天气同步：WMO 天气码到 `WeatherKind` 纯映射、Open-Meteo JSON 轻量解析与 30 分钟冷却静默后台拉取器。 | 503 |
 
-### whisker-core（360 个文件，72028 行）
+### whisker-core（360 个文件，72074 行）
 
 > 路径前缀：`crates/whisker-core/src/`
 
@@ -550,13 +550,13 @@
 | `stage_prop/state.rs` | 舞台道具生命周期推进状态机：管理借用入场、稳态驱动、打断退场与切换衔接。 | 162 |
 | `stage_prop/tests.rs` | 舞台道具生命周期状态机与互动扩展道具写生姿态采样单元测试。 | 118 |
 | `stats.rs` | 数值模型：饥饿、口渴、疲劳、肥胖、开心、健康、肌肉量七个变量，按小时速率积分，变量之间互相牵制。 | 255 |
-| `stats/action.rs` | 宠物的互动动作枚举、菜单标签映射与单次/批量数值增量应用。 | 104 |
+| `stats/action.rs` | 宠物的互动动作枚举、菜单标签映射与单次/批量数值增量应用。 | 106 |
 | `stats/attributes.rs` | 双层心情体系与公开属性快照：将慢变量长期心境 `MoodTone`、瞬时三元情绪 `Affect` 及体态分级 `BodyCondition` 汇聚为面向用户的只读视图。 | 391 |
 | `stats/profile.rs` | 猫的先天底色、品种、年龄与动态活泼度计算（无寿命死亡）。 | 261 |
 | `stats/rules.rs` | 数值演化速率表（清醒/睡眠规则）与腺苷（Process S）疲劳昼夜相位倍率定义。 | 165 |
-| `stats/tests.rs` | 数值模型：七个变量按小时速率积分及互相牵制的单元测试。 | 168 |
+| `stats/tests.rs` | 数值模型：七个变量按小时速率积分及互相牵制的单元测试。 | 204 |
 | `stats/tests/adenosine.rs` | 腺苷疲劳积累饱和、体重/精力调制、指数睡眠清除与异常倍率钳制单元测试。 | 138 |
-| `stats/types.rs` | 实例基因系数（`Genes`）与七维数值快照（`Needs`）定义。 | 77 |
+| `stats/types.rs` | 实例基因系数（`Genes`）与七维数值快照（`Needs`）定义。 | 78 |
 | `terrain.rs` | 窗口地形与单向平台管线：坐标换算、自顶向下水平区间减法遮挡、稳定门控、下落吸附扫描与单跳/多跳跳跃规划。 | 239 |
 | `terrain/arc.rs` | 跳跃抛物线求解：重标定重力精确 `f64` 抛物线与安全时间钳制。 | 112 |
 | `terrain/build.rs` | 地形平台构建与窗口几何辅助：区间减法遮挡、稳定锚点判定与背景墙过滤。 | 208 |
@@ -582,7 +582,7 @@
 | `world/debug/apply.rs` | 内核调试的地形高度差诊断摘要、临时补丁应用、冷却清空与动画动作直触。 | 209 |
 | `world/emergence.rs` | 「性格 × 心情」智能涌现导演（R108）：在日常平稳空闲期以 18–30 分钟长冷却克制地概率涌现毛线球、纸箱、晒太阳、入窝或猫抓板。 | 275 |
 | `world/engagement.rs` | 「心情 × 性格」概率互动大脑、自然鼠标逗猫感知与统一原地演出位移锁（ID-85）。 | 416 |
-| `world/events.rs` | `World::handle` 除节拍与光标外其余输入事件的分发处理。 | 341 |
+| `world/events.rs` | `World::handle` 除节拍与光标外其余输入事件的分发处理。 | 320 |
 | `world/events/drag_and_layout.rs` | 拖拽起止增量与显示器布局变更事件处理。 | 108 |
 | `world/events/handlers.rs` | `World::handle` 的观察节拍、菜单与开箱启动事件处理器。 | 238 |
 | `world/events/poke.rs` | `World::handle` 的轻戳摸头与连续狂点烦躁事件处理器。 | 131 |
@@ -700,11 +700,11 @@
 | `world/tests/window_pass_dead_end.rs` | 窗后穿行无出口死胡同集群、默认值、退出露出与副窗跟踪的集成测试。 | 204 |
 | `world/tests/window_pass_dead_end/backdrop.rs` | 全屏与最大化背景墙遮挡、探头取消、跨屏独立与回弹跳过的集成测试。 | 259 |
 | `world/tests/yarn_and_social.rs` | 可拨动桌面毛线球物理状态机（ID-49）与多猫近距离社交互动（Sniff/PlayChase/CuddleNap）的确定性单元测试。 | 362 |
-| `world/tick.rs` | `World` 的单拍推进：更新开箱、捂眼、行为、朝向、注视、落地特效与骨骼惯性混合。 | 299 |
+| `world/tick.rs` | `World` 的单拍推进：更新开箱、捂眼、行为、朝向、注视、落地特效与骨骼惯性混合。 | 297 |
 | `world/treat.rs` | 小鱼干 / 猫条交互投喂状态机：驱动 3.8s~4.2s 满足咀嚼/舔舐演出、饱腹与情绪提升、`SoundCue::Munch` 节拍音效与安全退场门控。 | 301 |
 | `world/water_bowl.rs` | 「桌面小水碗 / 一起喝水打卡」纯内核状态机（ID-68）：走到碗边轻舔补水、抬头夸赞主人补水、6 类静默门控与互斥保护、跨日归零及只读快照导出。 | 391 |
 | `world/weather.rs` | 桌面微天气氛围窗景状态机与猫咪天气反应（ID-51）：纯本地手工切换，零联网，全屏/隐私/免打扰/开箱/离场静默门控。 | 171 |
-| `world/wind_down.rs` | 「午间小憩 / 晚安仪式」定时收尾陪伴模式纯内核状态机（ID-81）：支持 3 分钟温柔倒数、归巢蜷睡结束、随时取消与静默红线保护。 | 329 |
+| `world/wind_down.rs` | 「午间小憩 / 晚安仪式」定时收尾陪伴模式纯内核状态机（ID-81）：支持 3 分钟温柔倒数、归巢蜷睡结束、随时取消与静默红线保护。 | 359 |
 | `world/wind_down_visual.rs` | 午间小憩与晚安仪式视觉快照派生接口（Batch 83 · ID-81）：基于既有 `wind_down` 状态只读推导 `wind_down_glow` 与 `night_lamp` 所需的归一化呼吸参数，并严守静默/隐私/退出门控。 | 71 |
 | `world/yarn_ball.rs` | 可拨动桌面毛线球物理状态机（ID-49）：工作区地面摩擦减速滚动、左右边缘弹性反弹、鼠标靠近拨动、猫追逐伸爪拍击再加速与安全互斥退场。 | 515 |
 
