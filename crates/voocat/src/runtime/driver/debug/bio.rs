@@ -1,65 +1,31 @@
-//! 运行时生理调试内存态管理：维护仅内存 `BioTuning` 覆盖、`BioAuditRing` 日志采集、快照组装与动作执行。
+//! 运行时生理调试内存态管理：直连真实 `World` 生理状态、`BioTuning` 覆盖、`BioAuditRing` 日志采集与动作执行。
 
 use std::io;
 
 use whisker_core::{
     event::Event,
     logging::LogLevel,
-    stats::{BioTuning as CoreBioTuning, CapabilityView, CatProfile, SocialBattery, bmr_per_hour},
+    stats::{BioTuning as CoreBioTuning, bmr_per_hour},
     time::{MonoMs, UnixMs},
     world::DebugPatch,
 };
 use whisker_platform::bio_debug::{
-    BELLY_UNLOCK_TRUST, BIO_LOG_TARGET, BioAuditEntry, BioAuditEvent, BioAuditField, BioAuditRing,
-    BioDebugAction, BioDebugSnapshot, BioLogLevel, BioStateWrite, BioTelemetrySnapshot,
-    BioTimeStep, BioTuning, ENERGY_BALANCE_RANGE, OWNER_PEAK_OFFSET_RANGE, PlayHabitsSnapshot,
+    BIO_LOG_TARGET, BioAuditEntry, BioAuditEvent, BioAuditField, BioAuditRing, BioDebugAction,
+    BioDebugSnapshot, BioLogLevel, BioStateWrite, BioTelemetrySnapshot, BioTimeStep, BioTuning,
+    OWNER_PEAK_OFFSET_RANGE, PlayHabitsSnapshot,
 };
 
 use super::App;
 
-const OVERSTIMULATED_BATTERY_THRESHOLD: f32 = 0.15;
-const BELLY_UNLOCK_MAX_ANGER: f32 = 0.2;
 const ONLINE_STEP_CHUNK_MS: u64 = 60_000;
 
-/// 仅驻留内存的生理共振调试状态（严禁序列化写入 `profile.json` 或 `settings.toml`）。
-#[derive(Debug, Clone)]
+/// 仅驻留内存的生理共振调试运行态（不保留影子状态字段，只维护有界 `target = "bio"` 审计环形缓冲）。
+#[derive(Debug, Clone, Default)]
 pub(in crate::runtime) struct BioDebugRuntime {
-    tuning: BioTuning,
-    stomach_fullness: f32,
-    treat_satiation: f32,
-    energy_balance: f32,
-    daily_active_kcal: f32,
-    social_battery: f32,
-    trust: f32,
-    habits: PlayHabitsSnapshot,
-    owner_peak_hour_offset: f32,
     audit_ring: BioAuditRing,
 }
 
-impl Default for BioDebugRuntime {
-    fn default() -> Self {
-        let state = BioStateWrite::default();
-        Self {
-            tuning: BioTuning::default(),
-            stomach_fullness: state.stomach_fullness,
-            treat_satiation: state.treat_satiation,
-            energy_balance: state.energy_balance,
-            daily_active_kcal: 0.0,
-            social_battery: state.social_battery,
-            trust: state.trust,
-            habits: PlayHabitsSnapshot::default(),
-            owner_peak_hour_offset: 0.0,
-            audit_ring: BioAuditRing::default(),
-        }
-    }
-}
-
 impl BioDebugRuntime {
-    /// 返回当前仅内存 `BioTuning` 覆盖值。
-    pub(in crate::runtime) fn tuning(&self) -> BioTuning {
-        self.tuning
-    }
-
     /// 返回有界 `target = "bio"` 审计环形缓冲只读引用。
     pub(in crate::runtime) fn audit_ring(&self) -> &BioAuditRing {
         &self.audit_ring
@@ -79,64 +45,69 @@ impl BioDebugRuntime {
 }
 
 impl App {
-    /// 组装 Phase 2 T6 四分区生理调试快照（含只读遥测与计算型指南）。
+    /// 读取当前真实 `World` 中的仅内存 `BioTuning` 覆盖值并投影为平台契约结构。
+    pub(in crate::runtime) fn bio_debug_tuning(&self) -> BioTuning {
+        from_core_tuning(self.world.bio_tuning())
+    }
+
+    /// 组装 Phase 2 T6 四分区生理调试快照（全部指标直读真实 `World`，含只读遥测与计算型指南）。
     pub(in crate::runtime) fn build_bio_debug_snapshot(&self) -> BioDebugSnapshot {
         let needs = self.world.needs();
-        let personality = self.world.personality();
         let affect = self.world.affect();
-        let age_months = self.world.age_months();
-        let breed = self.world.breed();
-        let tuning = self.bio_debug.tuning.sanitized();
+        let stomach = self.world.stomach();
+        let metabolic = self.world.metabolic_tracker();
+        let social = self.world.social_battery();
+        let trust = self.world.trust_state();
+        let habits = self.world.play_habits();
+        let core_tuning = self.world.bio_tuning();
+        let tuning = from_core_tuning(core_tuning);
 
         let state = BioStateWrite {
             body_fat: needs.weight,
             muscle: needs.muscle,
-            stomach_fullness: self.bio_debug.stomach_fullness,
-            treat_satiation: self.bio_debug.treat_satiation,
-            energy_balance: self.bio_debug.energy_balance,
-            social_battery: self.bio_debug.social_battery,
-            trust: self.bio_debug.trust,
+            stomach_fullness: stomach.stomach_fullness,
+            treat_satiation: stomach.treat_satiation,
+            energy_balance: metabolic.energy_balance,
+            social_battery: social.level,
+            trust: trust.value(),
             affect: [affect.joy, affect.fear, affect.anger],
         }
         .sanitized();
 
-        let profile = CatProfile {
-            breed,
-            age_months,
-            personality,
-            ..CatProfile::default()
-        };
-        let core_tuning = CoreBioTuning::from_growth_pace(tuning.growth_pace);
+        let profile = self.world.cat_profile();
         let bmr = bmr_per_hour(&profile, state.muscle, &core_tuning);
-        let overstimulated = state.social_battery <= OVERSTIMULATED_BATTERY_THRESHOLD;
-        let social = SocialBattery::new(state.social_battery, overstimulated, &core_tuning);
-        let cap = CapabilityView::derive(
-            &needs,
-            &profile,
-            affect,
-            social,
-            self.world.weather_kind(),
-            state.trust,
+        let cap = self.world.capability_view();
+        let belly_unlocked = trust.is_belly_unlocked(
+            affect.anger,
+            social.overstimulated,
+            social.level <= core_tuning.social_enter_fatigue,
+            false,
         );
-        let belly_unlocked = state.trust >= BELLY_UNLOCK_TRUST
-            && affect.anger < BELLY_UNLOCK_MAX_ANGER
-            && !overstimulated;
+
+        let habits_snap = PlayHabitsSnapshot {
+            yarn_ball: habits.yarn_ball,
+            peek_box: habits.peek_box,
+            sunbath: habits.sunbath,
+            cozy_nest: habits.cozy_nest,
+            scratch_break: habits.scratch_break,
+        }
+        .sanitized();
 
         let telemetry = BioTelemetrySnapshot {
             bmr_per_hour: bmr,
             energy_balance: state.energy_balance,
-            daily_active_kcal: clamp_finite(self.bio_debug.daily_active_kcal, 0.0, 2000.0, 0.0),
+            daily_active_kcal: clamp_finite(metabolic.daily_active_kcal(), 0.0, 2000.0, 0.0),
             effective_softness: cap.effective_softness,
             effective_dependency: cap.effective_dependency,
             effective_lively: cap.effective_lively,
-            habits: self.bio_debug.habits.sanitized(),
+            habits: habits_snap,
             owner_peak_hour_offset: clamp_finite(
-                self.bio_debug.owner_peak_hour_offset,
+                self.world.circadian_tracker().offset_hours(),
                 OWNER_PEAK_OFFSET_RANGE.0,
                 OWNER_PEAK_OFFSET_RANGE.1,
                 0.0,
             ),
-            overstimulated,
+            overstimulated: social.overstimulated,
             belly_unlocked,
             recent_bio_logs: self.bio_debug.audit_ring.snapshot(),
         };
@@ -166,7 +137,7 @@ impl App {
             BioDebugAction::ApplyState(raw) => self.apply_bio_state_write(raw)?,
             BioDebugAction::ApplyTuning(raw) => self.apply_bio_tuning_override(raw, "manual_set"),
             BioDebugAction::SetGrowthPacePreset(preset) => {
-                let mut next = self.bio_debug.tuning;
+                let mut next = self.bio_debug_tuning();
                 next.apply_pace_preset(preset);
                 self.apply_bio_tuning_override(next, preset.key())
             }
@@ -179,7 +150,7 @@ impl App {
 
     fn apply_bio_state_write(&mut self, raw: BioStateWrite) -> io::Result<String> {
         let before_fat = self.world.needs().weight;
-        let before_trust = self.bio_debug.trust;
+        let before_trust = self.world.trust_state().value();
         let clean = raw.sanitized();
 
         let mut needs = self.world.needs();
@@ -198,18 +169,15 @@ impl App {
         }
         self.world
             .debug_set_affect(clean.affect[0], clean.affect[1], clean.affect[2]);
-
-        self.bio_debug.stomach_fullness = clean.stomach_fullness;
-        self.bio_debug.treat_satiation = clean.treat_satiation;
-        self.bio_debug.energy_balance = clamp_finite(
+        self.world.debug_set_bio_state(
+            clean.stomach_fullness,
+            clean.treat_satiation,
             clean.energy_balance,
-            ENERGY_BALANCE_RANGE.0,
-            ENERGY_BALANCE_RANGE.1,
-            0.0,
+            clean.social_battery,
+            clean.trust,
         );
-        self.bio_debug.social_battery = clean.social_battery;
-        self.bio_debug.trust = clean.trust;
 
+        let after_trust = self.world.trust_state().value();
         let entry = BioAuditEntry::new(BioAuditEvent::DebugStateWrite, "manual_write")
             .with_field(BioAuditField::delta(
                 "body_fat",
@@ -218,29 +186,30 @@ impl App {
                 1,
             ))
             .with_field(BioAuditField::float("muscle", clean.muscle, 1))
-            .with_field(BioAuditField::delta("trust", before_trust, clean.trust, 1))
+            .with_field(BioAuditField::delta("trust", before_trust, after_trust, 1))
             .with_field(BioAuditField::float(
                 "social_battery",
-                clean.social_battery,
+                self.world.social_battery().level,
                 2,
             ))
             .with_field(BioAuditField::float(
                 "energy_balance",
-                clean.energy_balance,
+                self.world.metabolic_tracker().energy_balance,
                 1,
             ))
             .with_field(BioAuditField::bool("persisted", false));
         self.emit_bio_audit(entry);
         Ok(format!(
             "已写入生理状态（体脂 {:.1} / 肌肉 {:.1} / 信任 {:.1}，仅内存生效）",
-            clean.body_fat, clean.muscle, clean.trust
+            clean.body_fat, clean.muscle, after_trust
         ))
     }
 
     fn apply_bio_tuning_override(&mut self, raw: BioTuning, reason: &str) -> String {
-        let prev = self.bio_debug.tuning;
-        let next = raw.sanitized();
-        self.bio_debug.tuning = next;
+        let prev = self.bio_debug_tuning();
+        let clean = raw.sanitized();
+        self.world.set_bio_tuning(to_core_tuning(clean));
+        let next = self.bio_debug_tuning();
         if let Some(entry) = prev.build_override_audit(&next, reason) {
             self.emit_bio_audit(entry);
             format!(
@@ -253,8 +222,8 @@ impl App {
     }
 
     fn reset_bio_tuning_override(&mut self, reason: &str) -> String {
-        let prev = self.bio_debug.tuning;
-        self.bio_debug.tuning.reset_to_default();
+        let prev = self.bio_debug_tuning();
+        self.world.set_bio_tuning(CoreBioTuning::default());
         if let Some(entry) = prev.build_reset_audit(reason) {
             self.emit_bio_audit(entry);
             "已恢复全部 BioTuning 默认值（未落盘）".to_string()
@@ -315,6 +284,35 @@ impl App {
     }
 }
 
+fn to_core_tuning(raw: BioTuning) -> CoreBioTuning {
+    let clean = raw.sanitized();
+    let mut core = CoreBioTuning::from_growth_pace(clean.growth_pace);
+    core.kcal_per_fat_gain = clean.fat_gain_kcal_base / core.growth_pace;
+    core.kcal_per_fat_burn = clean.fat_burn_kcal_base / core.growth_pace;
+    core.energy_deadband_kcal = clean.energy_deadzone_kcal;
+    core.meal_refuse_fullness = clean.meal_refuse_fullness;
+    core.treat_refuse_satiation = clean.treat_refuse_satiation;
+    core.social_pet_drain_per_sec = clean.social_battery_drain_per_sec;
+    core.trust_daily_cap_override = clean.trust_daily_cap_override;
+    core.sanitize();
+    core
+}
+
+fn from_core_tuning(core: CoreBioTuning) -> BioTuning {
+    let clean = core.sanitized();
+    BioTuning {
+        growth_pace: clean.growth_pace,
+        fat_gain_kcal_base: clean.kcal_per_fat_gain * clean.growth_pace,
+        fat_burn_kcal_base: clean.kcal_per_fat_burn * clean.growth_pace,
+        energy_deadzone_kcal: clean.energy_deadband_kcal,
+        meal_refuse_fullness: clean.meal_refuse_fullness,
+        treat_refuse_satiation: clean.treat_refuse_satiation,
+        social_battery_drain_per_sec: clean.social_pet_drain_per_sec,
+        trust_daily_cap_override: clean.trust_daily_cap_override,
+    }
+    .sanitized()
+}
+
 fn parse_raw_bio_log(level: LogLevel, message: &str) -> Option<BioAuditEntry> {
     let trimmed = message.trim();
     if trimmed.is_empty() {
@@ -326,6 +324,18 @@ fn parse_raw_bio_log(level: LogLevel, message: &str) -> Option<BioAuditEntry> {
     let (event, default_reason, start_idx) = if let Some(ev_name) = first.strip_prefix("event=") {
         let ev = parse_bio_event(ev_name).unwrap_or_else(|| fallback_event(level));
         (ev, "core_event", 1)
+    } else if first == "feed" {
+        let outcome = find_kv(&tokens[1..], "outcome");
+        let ev = outcome
+            .and_then(parse_feed_outcome)
+            .unwrap_or_else(|| fallback_event(level));
+        (ev, outcome.unwrap_or("feed"), 1)
+    } else if first == "social" {
+        let transition = find_kv(&tokens[1..], "transition");
+        let ev = transition
+            .and_then(parse_bio_event)
+            .unwrap_or_else(|| fallback_event(level));
+        (ev, "social_battery", 1)
     } else if first == "offline_catchup" {
         (BioAuditEvent::OfflineCatchup, "offline_catchup", 1)
     } else if first == "self_care" {
@@ -350,7 +360,12 @@ fn parse_raw_bio_log(level: LogLevel, message: &str) -> Option<BioAuditEntry> {
             } else if k == "tier" && first == "offline_catchup" {
                 reason = v.to_string();
                 fields.push(BioAuditField::text(k, v));
-            } else if k != "kind" || first != "self_care" {
+            } else if (k == "kind" && first == "self_care")
+                || (k == "outcome" && first == "feed")
+                || (k == "transition" && first == "social")
+            {
+                continue;
+            } else {
                 fields.push(BioAuditField::text(k, v));
             }
         } else {
@@ -365,6 +380,24 @@ fn parse_raw_bio_log(level: LogLevel, message: &str) -> Option<BioAuditEntry> {
     };
     entry.fields = fields;
     Some(entry)
+}
+
+fn find_kv<'a>(tokens: &[&'a str], key: &str) -> Option<&'a str> {
+    tokens.iter().find_map(|tok| {
+        tok.split_once('=')
+            .filter(|(k, _)| *k == key)
+            .map(|(_, v)| v)
+    })
+}
+
+fn parse_feed_outcome(raw: &str) -> Option<BioAuditEvent> {
+    match raw {
+        "eaten" => Some(BioAuditEvent::FeedEaten),
+        "partial" => Some(BioAuditEvent::FeedPartial),
+        "refused_full" => Some(BioAuditEvent::FeedRefusedFull),
+        "refused_satiated" => Some(BioAuditEvent::FeedRefusedSatiated),
+        _ => None,
+    }
 }
 
 fn parse_bio_event(raw: &str) -> Option<BioAuditEvent> {
@@ -383,6 +416,7 @@ fn parse_bio_event(raw: &str) -> Option<BioAuditEvent> {
         "auto_eat" => Some(BioAuditEvent::AutoEat),
         "offline_catchup" => Some(BioAuditEvent::OfflineCatchup),
         "habit_update" => Some(BioAuditEvent::HabitUpdate),
+        "circadian_update" => Some(BioAuditEvent::CircadianUpdate),
         "metabolic_digest" => Some(BioAuditEvent::MetabolicDigest),
         "affect_impulse" => Some(BioAuditEvent::AffectImpulse),
         "debug_tuning_override" => Some(BioAuditEvent::DebugTuningOverride),

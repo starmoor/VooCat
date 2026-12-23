@@ -80,6 +80,29 @@ impl World {
         self.metabolic.sanitize(&self.bio_tuning);
     }
 
+    /// 供 T6 调试面板直接覆写仅内存生理状态（胃充盈、零食犯腻、能量结余池、社交电量与长期信任）。
+    pub fn debug_set_bio_state(
+        &mut self,
+        stomach_fullness: f32,
+        treat_satiation: f32,
+        energy_balance_kcal: f32,
+        social_battery: f32,
+        trust: f32,
+    ) {
+        self.stomach.stomach_fullness = stomach_fullness;
+        self.stomach.treat_satiation = treat_satiation;
+        self.stomach.sanitize();
+
+        self.metabolic.energy_balance = energy_balance_kcal;
+        self.metabolic.sanitize(&self.bio_tuning);
+
+        let over =
+            social_battery.is_finite() && social_battery <= self.bio_tuning.social_enter_fatigue;
+        self.social_battery = SocialBattery::new(social_battery, over, &self.bio_tuning);
+
+        self.trust.set_value(trust);
+    }
+
     /// 只读访问 L3 胃容积、待消化热量与零食犯腻状态。
     pub fn stomach(&self) -> &StomachState {
         &self.stomach

@@ -61,7 +61,7 @@ pub(super) fn handle(app: &mut App, cmd: BioDebugControl) -> Value {
     };
     let snap = app.build_bio_debug_snapshot();
     let panel = BioDebugPanelView::from_snapshot(&snap);
-    let tuning = app.bio_debug.tuning();
+    let tuning = snap.tuning;
     let recent_logs = app.bio_debug.audit_ring().formatted_lines();
     json!({
         "ok": true,

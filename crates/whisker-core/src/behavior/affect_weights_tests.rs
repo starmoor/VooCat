@@ -39,8 +39,8 @@ const ALL_BEHAVIORS: [Behavior; 18] = [
 fn calm_affect_returns_strictly_one_for_all_behaviors_and_micros() {
     const {
         assert!(
-            USE_FIXED_DEV_WEIGHTS,
-            "红线：开发期固定权重开关必须保持 true"
+            !USE_FIXED_DEV_WEIGHTS,
+            "Wave 3 已解锁真实生理与性格权重调制（USE_FIXED_DEV_WEIGHTS 须为 false）"
         );
     }
     let calm = Affect::default();

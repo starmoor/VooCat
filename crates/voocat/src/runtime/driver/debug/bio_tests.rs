@@ -4,7 +4,7 @@ use std::fs;
 
 use whisker_core::{effect::Effect, geom::Point, logging::LogLevel, time::MonoMs};
 use whisker_platform::bio_debug::{
-    BIO_LOG_TARGET, BioDebugAction, BioStateWrite, BioTimeStep, GrowthPacePreset,
+    BIO_LOG_TARGET, BioAuditEvent, BioDebugAction, BioStateWrite, BioTimeStep, GrowthPacePreset,
     MAX_RECENT_BIO_LOGS,
 };
 
@@ -94,7 +94,7 @@ fn bio_tuning_override_and_reset_stay_in_memory_and_emit_audit_logs() {
             MonoMs(2_000),
         )
         .unwrap();
-    let mut custom = instance.bio_debug.tuning();
+    let mut custom = instance.bio_debug_tuning();
     custom.fat_gain_kcal_base = 60.0;
     custom.trust_daily_cap_override = Some(8.0);
     instance
@@ -106,6 +106,13 @@ fn bio_tuning_override_and_reset_stay_in_memory_and_emit_audit_logs() {
     assert!((snap.tuning.growth_pace - 20.0).abs() < 1e-4);
     assert!((snap.tuning.fat_gain_kcal_base - 60.0).abs() < 1e-4);
     assert_eq!(snap.tuning.trust_daily_cap_override, Some(8.0));
+    // 验证 BioTuning 已真实写入 World 内存调参表。
+    assert!((instance.world.bio_tuning().growth_pace - 20.0).abs() < 1e-4);
+    assert!((instance.world.bio_tuning().kcal_per_fat_gain - 3.0).abs() < 1e-4);
+    assert_eq!(
+        instance.world.bio_tuning().trust_daily_cap_override,
+        Some(8.0)
+    );
 
     let lines = instance.bio_debug.audit_ring().formatted_lines();
     assert!(lines.iter().any(|l| {
@@ -152,7 +159,8 @@ fn bio_tuning_override_and_reset_stay_in_memory_and_emit_audit_logs() {
 
     // 4. 新建实例自动回归默认值（重启归零）。
     let (fresh, _rx2) = app(monitors(), Point::new(120, 120), None);
-    assert!(!fresh.bio_debug.tuning().is_overridden());
+    assert!(!fresh.bio_debug_tuning().is_overridden());
+    assert!((instance.world.bio_tuning().growth_pace - 5.0).abs() < 1e-4);
 
     let _ = fs::remove_dir_all(&dir);
 }
@@ -177,10 +185,20 @@ fn state_write_and_time_steps_update_world_and_capture_bio_audit_logs() {
     let snap = instance.build_bio_debug_snapshot();
     assert!((snap.state.body_fat - 66.0).abs() < 1e-3);
     assert!((snap.state.muscle - 48.0).abs() < 1e-3);
+    assert!((snap.state.stomach_fullness - 0.72).abs() < 1e-3);
+    assert!((snap.state.treat_satiation - 0.45).abs() < 1e-3);
+    assert!((snap.state.energy_balance - 85.0).abs() < 1e-3);
+    assert!((snap.state.social_battery - 0.80).abs() < 1e-3);
     assert!((snap.state.trust - 80.0).abs() < 1e-3);
     assert!(snap.telemetry.belly_unlocked);
+    // 验证已真实作用于 World 内核而非影子字段。
     assert!((instance.world.needs().weight - 66.0).abs() < 1e-3);
     assert!((instance.world.affect().joy - 0.6).abs() < 1e-3);
+    assert!((instance.world.stomach().stomach_fullness - 0.72).abs() < 1e-3);
+    assert!((instance.world.stomach().treat_satiation - 0.45).abs() < 1e-3);
+    assert!((instance.world.metabolic_tracker().energy_balance - 85.0).abs() < 1e-3);
+    assert!((instance.world.social_battery().level - 0.80).abs() < 1e-3);
+    assert!((instance.world.trust_state().value() - 80.0).abs() < 1e-3);
 
     // 在线 +1h 步进。
     instance
@@ -284,4 +302,55 @@ fn bio_debug_control_commands_and_status_json_expose_four_sections() {
     assert_eq!(reset_resp["ok"], true);
     assert_eq!(reset_resp["overridden"], false);
     assert!(reset_resp["override_banner"].is_null());
+}
+
+#[test]
+fn raw_bio_logs_from_core_parse_into_exact_audit_events() {
+    let (mut instance, _rx) = app(monitors(), Point::new(100, 100), None);
+    let cases = [
+        (
+            "feed outcome=refused_full food=meal fullness=0.88 satiation=0.00 joy_scale=0.00 kcal=0.0",
+            BioAuditEvent::FeedRefusedFull,
+        ),
+        (
+            "social transition=overstimulated_enter level=0.18 overstimulated=true",
+            BioAuditEvent::OverstimulatedEnter,
+        ),
+        (
+            "social transition=overstimulated_exit level=0.58 overstimulated=false",
+            BioAuditEvent::OverstimulatedExit,
+        ),
+        (
+            "event=circadian_update reason=daily_ema mean_hour=16.50 offset=+0.00->+0.08(+0.075)",
+            BioAuditEvent::CircadianUpdate,
+        ),
+        (
+            "event=trust_delta reason=feed_hungry trust=35.00->35.45(+0.45) daily=0.45/5.00",
+            BioAuditEvent::TrustDelta,
+        ),
+        (
+            "event=belly_trust_unlocked trust=78.10 peak=78.10",
+            BioAuditEvent::BellyTrustUnlocked,
+        ),
+        (
+            "event=habit_update reason=engagement habit=yarn_ball weight=1.00->1.06(+0.06)",
+            BioAuditEvent::HabitUpdate,
+        ),
+    ];
+
+    for (msg, _) in cases {
+        instance
+            .execute(Effect::Log {
+                level: LogLevel::Info,
+                target: BIO_LOG_TARGET.into(),
+                message: msg.into(),
+            })
+            .unwrap();
+    }
+
+    let entries = instance.bio_debug.audit_ring().snapshot();
+    assert_eq!(entries.len(), cases.len());
+    for (entry, (_, expected)) in entries.iter().zip(cases.iter()) {
+        assert_eq!(entry.event, *expected, "解析事件不匹配: {:?}", entry);
+    }
 }

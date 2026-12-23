@@ -1,7 +1,11 @@
 //! 运行时系统提示词的状态、时段、行为、互动与短事件中文文案映射。
 
 use whisker_core::{
-    affect::Affect, behavior::Behavior, mind::FlavorReason, perceive::Presence, stats::Action,
+    affect::Affect,
+    behavior::Behavior,
+    mind::FlavorReason,
+    perceive::Presence,
+    stats::{Action, CapabilityView, bonding::TrustState},
     time::LocalTime,
 };
 use whisker_mod::PersonaExtra;
@@ -64,6 +68,40 @@ pub(super) fn affect_text(affect: Affect) -> String {
     } else {
         format!("{label}（{}）", parts.join("、"))
     }
+}
+
+/// 基于 `CapabilityView` 与 `TrustState` 组装 25–40 中文字的自然语言气质/状态摘要（严禁暴露任何裸浮点数值）。
+pub fn bio_temperament_summary(cap: &CapabilityView, trust: &TrustState) -> String {
+    let lively_clause = if cap.effective_lively >= 68.0 {
+        "精力充沛爱折腾"
+    } else if cap.effective_lively >= 42.0 {
+        "状态舒展很惬意"
+    } else {
+        "慵懒发沉爱打盹"
+    };
+
+    let demeanor_clause = if cap.overstimulated {
+        "眼下有点被撸烦想独处"
+    } else if cap.effective_softness >= 62.0 {
+        "性子软糯爱贴贴撒娇"
+    } else if cap.effective_softness <= 38.0 {
+        "性子硬朗带点小倔强"
+    } else {
+        "性子温润不黏不疏离"
+    };
+
+    let trust_val = trust.value();
+    let trust_clause = if trust_val >= 78.0 {
+        "对主人极度信赖肯安心露肚皮"
+    } else if trust_val >= 55.0 {
+        "对主人熟悉亲近愿多靠一会儿"
+    } else if trust_val >= 30.0 {
+        "对主人温和试探仍留半分戒心"
+    } else {
+        "对主人尚有防备护着敏感边界"
+    };
+
+    format!("{lively_clause}，{demeanor_clause}，{trust_clause}。")
 }
 
 pub(super) fn need_text(value: f32) -> &'static str {

@@ -12,8 +12,8 @@ use super::{
     state::{ActionPayload, PlanStep, StepFail},
 };
 
-/// 开发期开关：为 `true` 时忽略性格与生理数值调制，统一使用固定基准权重 `ActionWeights::DEV_FIXED`。
-pub const USE_FIXED_DEV_WEIGHTS: bool = true;
+/// 开发期调试默认开关：正式运行为 `false`（启用性格与生理数值调制），调试面板可按需切回 `true` 使用固定基准权重 `ActionWeights::DEV_FIXED`。
+pub const USE_FIXED_DEV_WEIGHTS: bool = false;
 
 mod status;
 

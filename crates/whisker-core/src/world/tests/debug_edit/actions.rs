@@ -6,6 +6,23 @@ use super::*;
 fn ambient_weights_toggle_gates_and_zero_fallback() {
     let mut w = world_on_floor(300);
     let now = MonoMs(500);
+    assert!(!w.debug_overrides().use_fixed_action_weights);
+    assert_eq!(
+        w.base_action_weights(now),
+        ActionWeights::from_state(&w.personality(), &w.needs(), w.age_months(), false)
+    );
+
+    // 显式开启调试固定权重开关后应严格回落到 DEV_FIXED。
+    w.apply_debug_patch(DebugPatch {
+        needs: w.needs(),
+        personality: w.personality(),
+        age_months: f32::NAN,
+        pos: None,
+        overrides: DebugOverrides {
+            use_fixed_action_weights: true,
+            ..DebugOverrides::default()
+        },
+    });
     assert_eq!(w.effective_action_weights(now), ActionWeights::DEV_FIXED);
 
     let mut n = w.needs();

@@ -12,6 +12,7 @@ use super::brain::Memory;
 use whisker_mod::PersonaExtra;
 
 mod format;
+pub use format::bio_temperament_summary;
 use format::{
     affect_text, behavior_text, clock, day_part, extra_styles, extra_traits, flavor_text,
     mood_text, need_text, pet_text, presence_text,
@@ -204,6 +205,8 @@ pub fn system_prompt(
     let p = world.perception();
     let n = world.needs();
     let pers = world.personality();
+    let cap = world.capability_view();
+    let bio_summary = bio_temperament_summary(&cap, world.trust_state());
     let focus = p
         .focus
         .as_ref()
@@ -231,6 +234,7 @@ pub fn system_prompt(
 - 本地时间 {clock}，{day}。\n\
 - 主人{presence}；{focus}。\n\
 - 你的性格底色：{personality_label}（活泼 {lively:.0} / 粘人 {affectionate:.0} / 好奇 {curious:.0}）。\n\
+- 此刻气质状态：{bio_summary}\n\
 - 你的状态：饥饿{hunger}，口渴{thirst}，疲劳{fatigue}，开心{happy}，整体{mood}。\n\
 - 瞬时情绪：{affect}。\n\
 - 你正在{behavior}。\n\
@@ -250,6 +254,7 @@ pub fn system_prompt(
         lively = world.effective_lively(),
         affectionate = pers.affectionate,
         curious = pers.curious,
+        bio_summary = bio_summary,
         hunger = need_text(n.hunger),
         thirst = need_text(n.thirst),
         fatigue = need_text(n.fatigue),
