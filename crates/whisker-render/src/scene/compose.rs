@@ -19,7 +19,7 @@ use crate::{
 };
 
 use super::{
-    Scene, breathing_aura, bubble, desk_plant, focus_guard, focus_ring, layers,
+    Scene, breathing_aura, bubble, christmas_tree, desk_plant, focus_guard, focus_ring, layers,
     overlays::{
         AmbientOverlay, ExtendedActivityOverlay, LaserOverlay, SceneOverlays, SceneStyle,
         SpriteOverlay, WeatherOverlay, YarnOverlay,
@@ -84,6 +84,9 @@ pub(super) fn compose_scene(
     }
     if let Some(plant) = activity.and_then(|a| a.desk_plant) {
         desk_plant::draw_desk_plant(&mut cv, plant, (0.0, CAT_TOP));
+    }
+    if let Some(tree) = overlays.christmas_tree {
+        christmas_tree::draw_christmas_tree(&mut cv, tree, (0.0, CAT_TOP));
     }
 
     // 前景可拨动滚动毛线球叠加层（带安全区裁剪与防 NaN 守卫，绝不侵入气泡区）
@@ -252,18 +255,8 @@ mod tests {
             None,
             SceneStyle::default(),
             SceneOverlays {
-                pomodoro_capsule: None,
                 idle_theater: Some(cat::IdleTheaterSpec::new(IdleTheaterKind::TinyBug, 0.3)),
-                focus_guard: None,
-                ritual_fx: None,
-                celebration: None,
-                mood_spark: None,
-                wind_down_glow: None,
-                night_lamp: None,
-                rest_cup: None,
-                stretch_arc: None,
-                dew_drop: None,
-                morning_sun: None,
+                ..SceneOverlays::default()
             },
         )
         .unwrap();

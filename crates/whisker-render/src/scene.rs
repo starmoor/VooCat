@@ -1,5 +1,5 @@
 //! 整窗合成：上面 96 给气泡，下面 192 是猫。窗口的像素就是这里画出来的。
-//! 子模块导航：气泡字号自适应、定位与贴片辅助见 `scene/bubble.rs`；整窗合成核心与安全区辅助见 `scene/compose.rs`；序列帧替换叠加层与窗口局部遮挡应用见 `scene/layers.rs`；叠加参数结构体见 `scene/overlays.rs`；桌面小水碗见 `scene/water_bowl.rs`；呼吸引导光环见 `scene/breathing_aura.rs`；番茄钟进度弧角标见 `scene/focus_ring.rs`；专注站岗小盾牌见 `scene/focus_guard.rs`；番茄钟极简读数胶囊见 `scene/pomodoro_capsule.rs`；桌面绿植盆栽见 `scene/desk_plant.rs`；今日陪伴高光贴纸卡见 `scene/highlight_card.rs`。
+//! 子模块导航：气泡字号自适应、定位与贴片辅助见 `scene/bubble.rs`；整窗合成核心与安全区辅助见 `scene/compose.rs`；序列帧替换叠加层与窗口局部遮挡应用见 `scene/layers.rs`；叠加参数结构体见 `scene/overlays.rs`；桌面小水碗见 `scene/water_bowl.rs`；呼吸引导光环见 `scene/breathing_aura.rs`；番茄钟进度弧角标见 `scene/focus_ring.rs`；专注站岗小盾牌见 `scene/focus_guard.rs`；番茄钟极简读数胶囊见 `scene/pomodoro_capsule.rs`；桌面绿植盆栽见 `scene/desk_plant.rs`；平安夜迷你圣诞树见 `scene/christmas_tree.rs`；今日陪伴高光贴纸卡见 `scene/highlight_card.rs`。
 
 use std::io;
 
@@ -17,6 +17,7 @@ use crate::{cat, stage_prop};
 
 mod breathing_aura;
 mod bubble;
+mod christmas_tree;
 mod compose;
 mod desk_plant;
 mod focus_guard;
@@ -29,6 +30,7 @@ mod water_bowl;
 pub use breathing_aura::{BreathingAuraOverlay, BreathingAuraPhase};
 #[cfg(test)]
 use bubble::{BUBBLE_MARGIN, bubble_top};
+pub use christmas_tree::{ChristmasTreeOverlay, draw_christmas_tree};
 pub use desk_plant::{DeskPlantOverlay, DeskPlantVisualStage};
 pub use focus_guard::{FOCUS_GUARD_CENTER, FocusGuardSpec, draw_focus_guard, draw_focus_guard_at};
 pub use focus_ring::{FocusRingMode, FocusRingOverlay};

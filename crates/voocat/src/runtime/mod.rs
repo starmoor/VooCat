@@ -263,6 +263,8 @@ struct App {
     update_quit: Arc<std::sync::atomic::AtomicBool>,
     /// 启动后延迟静默检查更新的后台一次性回包通道。
     startup_update_rx: Option<Receiver<whisker_platform::settings::UpdateCheckOutcome>>,
+    /// 平安夜限定隐藏菜单与圣诞彩蛋的运行时状态（默认全关，严格 0-diff）。
+    christmas: menu::christmas::ChristmasEggState,
 }
 
 #[cfg(test)]

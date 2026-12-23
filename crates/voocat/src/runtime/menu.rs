@@ -1,7 +1,8 @@
 //! 宠物右键上下文菜单构建与调试选项分发（按重要性分为对话、照顾玩耍、专注陪伴与档案系统四级）。
-//! 子模块导航：陪伴与日常交互项（番茄钟、今日回顾、追逐游戏、我的猫咪）`companion`；移动跳跃、气泡门控、窗口刷新与设置落盘辅助 `actions`。
+//! 子模块导航：陪伴与日常交互项（番茄钟、今日回顾、追逐游戏、我的猫咪）`companion`；平安夜限定隐藏菜单与彩蛋 `christmas`；移动跳跃、气泡门控、窗口刷新与设置落盘辅助 `actions`。
 
 mod actions;
+pub(in crate::runtime) mod christmas;
 mod companion;
 
 use std::io;
@@ -54,6 +55,12 @@ pub(in crate::runtime) enum ContextAction {
     PetProfile,
     CatAttributes,
     QuickChat,
+    XmasToggleSantaHat,
+    XmasToggleTree,
+    XmasToggleSnow,
+    XmasOpenStocking,
+    XmasToggleAmbience,
+    XmasExportSticker,
     #[cfg(test)]
     ShowStatus,
     Core(usize),
@@ -101,7 +108,14 @@ pub(super) fn build_context_menu(
     pomodoro: &PomodoroStatus,
     state: CompanionMenuState,
 ) -> Vec<(String, Option<ContextAction>)> {
-    build_context_menu_with(settings, pomodoro, state, false, false)
+    build_context_menu_with(
+        settings,
+        pomodoro,
+        state,
+        false,
+        false,
+        christmas::ChristmasMenuSnapshot::default(),
+    )
 }
 
 /// 按重要性与使用意图组装精简二级右键菜单（一级仅保留核心高频项 + 「互动与投喂」「专注与效率」两个二级子菜单）。
@@ -111,6 +125,7 @@ pub(super) fn build_context_menu_with(
     state: CompanionMenuState,
     pomodoro_mini_open: bool,
     wind_down_active: bool,
+    christmas_snap: christmas::ChristmasMenuSnapshot,
 ) -> Vec<(String, Option<ContextAction>)> {
     const PLAY: &str = "互动与投喂";
     const FOCUS: &str = "专注与效率";
@@ -173,6 +188,7 @@ pub(super) fn build_context_menu_with(
         // 第三层：档案与系统
         ("我的猫咪…".to_string(), Some(ContextAction::PetProfile)),
     ]);
+    christmas::append_christmas_menu(&mut items, christmas_snap);
     if settings.show_debug_menu {
         items.push((
             "调试面板…".to_string(),
@@ -221,6 +237,7 @@ impl App {
             state,
             self.is_pomodoro_mini_open(),
             self.is_wind_down_active(menu_now),
+            self.christmas_menu_snapshot(menu_now),
         );
         let labels: Vec<&str> = entries.iter().map(|(text, _)| text.as_str()).collect();
         let opened = std::time::Instant::now();
@@ -245,7 +262,9 @@ impl App {
             self.logger.info("menu", "退出演出期间忽略非核心菜单操作");
             return Ok(());
         }
-        if self.handle_companion_action(action, now)? {
+        if self.handle_companion_action(action, now)?
+            || self.handle_christmas_action(action, now)?
+        {
             self.maybe_update_debug_window(now, true);
             return Ok(());
         }
@@ -276,7 +295,13 @@ impl App {
             | ContextAction::ExportSticker
             | ContextAction::StickyNotes
             | ContextAction::PetProfile
-            | ContextAction::CatAttributes => unreachable!(),
+            | ContextAction::CatAttributes
+            | ContextAction::XmasToggleSantaHat
+            | ContextAction::XmasToggleTree
+            | ContextAction::XmasToggleSnow
+            | ContextAction::XmasOpenStocking
+            | ContextAction::XmasToggleAmbience
+            | ContextAction::XmasExportSticker => unreachable!(),
             ContextAction::TogglePomodoroMini => self.toggle_pomodoro_mini_window(now),
 
             ContextAction::CancelWindDown => {

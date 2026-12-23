@@ -63,6 +63,11 @@ impl App {
                 );
                 continue;
             }
+            if crate::runtime::menu::christmas::contains_christmas_secret(trimmed) {
+                self.unlock_christmas_secret(self.clock.mono());
+                self.platform.close_chat_input();
+                continue;
+            }
             let local = self.local_now();
             let Some(brain) = self.brain.as_mut() else {
                 self.platform

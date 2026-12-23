@@ -234,6 +234,7 @@ pub(super) fn bootstrap(opts: RunOptions) -> io::Result<Boot> {
         pending_sticky_notes: None,
         update_quit: Arc::new(std::sync::atomic::AtomicBool::new(false)),
         startup_update_rx,
+        christmas: menu::christmas::ChristmasEggState::default(),
     };
     post_boot::finalize_app(
         &mut app,

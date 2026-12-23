@@ -55,25 +55,29 @@ pub enum AccessoryKind {
     StarClip,
     /// 玳瑁暖金圆框眼镜（面部槽位，贴合双眼随歪头微动）。
     Glasses,
+    /// 平安夜绒红圣诞帽（头顶槽位，与夏日草帽互斥，可与围巾/领结/眼镜/发夹自由混搭）。
+    SantaHat,
 }
 
 /// 全部配饰枚举表（含 `None`，供 CLI 校验与遍历测试共用）。
-pub const ACCESSORIES: [AccessoryKind; 6] = [
+pub const ACCESSORIES: [AccessoryKind; 7] = [
     AccessoryKind::None,
     AccessoryKind::Bowtie,
     AccessoryKind::Scarf,
     AccessoryKind::StrawHat,
     AccessoryKind::StarClip,
     AccessoryKind::Glasses,
+    AccessoryKind::SantaHat,
 ];
 
 /// 可实际佩戴的配饰规范顺序（不含 `None`，决定位掩码次序与规范序列化顺序）。
-pub const EQUIPPABLE_ACCESSORIES: [AccessoryKind; 5] = [
+pub const EQUIPPABLE_ACCESSORIES: [AccessoryKind; 6] = [
     AccessoryKind::Bowtie,
     AccessoryKind::Scarf,
     AccessoryKind::StrawHat,
     AccessoryKind::StarClip,
     AccessoryKind::Glasses,
+    AccessoryKind::SantaHat,
 ];
 
 impl AccessoryKind {
@@ -86,6 +90,7 @@ impl AccessoryKind {
             "straw-hat" | "straw_hat" | "strawhat" => Some(Self::StrawHat),
             "star-clip" | "star_clip" | "starclip" => Some(Self::StarClip),
             "glasses" | "round-glasses" | "round_glasses" => Some(Self::Glasses),
+            "santa-hat" | "santa_hat" | "santahat" => Some(Self::SantaHat),
             _ => None,
         }
     }
@@ -99,6 +104,7 @@ impl AccessoryKind {
             Self::StrawHat => "straw-hat",
             Self::StarClip => "star-clip",
             Self::Glasses => "glasses",
+            Self::SantaHat => "santa-hat",
         }
     }
 
@@ -111,6 +117,7 @@ impl AccessoryKind {
             Self::StrawHat => "夏日草帽",
             Self::StarClip => "星光发夹",
             Self::Glasses => "圆框眼镜",
+            Self::SantaHat => "圣诞帽",
         }
     }
 
@@ -119,7 +126,7 @@ impl AccessoryKind {
         match self {
             Self::None => AccessorySlot::NONE,
             Self::Bowtie | Self::Scarf => AccessorySlot::NECK,
-            Self::StrawHat => AccessorySlot::HEAD_TOP,
+            Self::StrawHat | Self::SantaHat => AccessorySlot::HEAD_TOP,
             Self::StarClip => AccessorySlot::EAR_SIDE,
             Self::Glasses => AccessorySlot::FACE,
         }
@@ -138,6 +145,7 @@ impl AccessoryKind {
             Self::StrawHat => 1 << 2,
             Self::StarClip => 1 << 3,
             Self::Glasses => 1 << 4,
+            Self::SantaHat => 1 << 5,
         }
     }
 }
@@ -414,5 +422,38 @@ mod tests {
             AccessorySet::from_single(AccessoryKind::Scarf)
         );
         assert_eq!(AccessorySet::parse_csv("scarf,crown").unwrap_err(), "crown");
+    }
+
+    #[test]
+    fn santa_hat_replaces_straw_hat_and_mixes_with_other_slots() {
+        assert_eq!(
+            AccessoryKind::parse_str("santa-hat"),
+            Some(AccessoryKind::SantaHat)
+        );
+        assert_eq!(
+            AccessoryKind::parse_str("SANTA_HAT"),
+            Some(AccessoryKind::SantaHat)
+        );
+        assert_eq!(AccessoryKind::SantaHat.slots(), AccessorySlot::HEAD_TOP);
+
+        let set = AccessorySet::EMPTY
+            .equip(AccessoryKind::Scarf)
+            .equip(AccessoryKind::StrawHat)
+            .equip(AccessoryKind::Glasses)
+            .equip(AccessoryKind::StarClip);
+        let xmas = set.equip(AccessoryKind::SantaHat);
+        assert!(
+            !xmas.contains(AccessoryKind::StrawHat),
+            "圣诞帽应顶替同槽位草帽"
+        );
+        assert!(xmas.contains(AccessoryKind::SantaHat));
+        assert!(xmas.contains(AccessoryKind::Scarf));
+        assert!(xmas.contains(AccessoryKind::Glasses));
+        assert!(xmas.contains(AccessoryKind::StarClip));
+        assert_eq!(xmas.to_csv(), "scarf,star-clip,glasses,santa-hat");
+
+        let back = xmas.equip(AccessoryKind::StrawHat);
+        assert!(!back.contains(AccessoryKind::SantaHat));
+        assert!(back.contains(AccessoryKind::StrawHat));
     }
 }

@@ -1,4 +1,5 @@
-//! 纯向量程序化猫猫小配饰与季节头饰绘制（ID-63 / ID-90）：支持多槽位位掩码混搭（酒红蝴蝶结领结、暖冬针织围巾、夏日编织草帽、耳侧奶油金星光发夹与玳瑁圆框眼镜）。
+//! 纯向量程序化猫猫小配饰与季节头饰绘制（ID-63 / ID-90）：支持多槽位位掩码混搭（酒红蝴蝶结领结、暖冬针织围巾、夏日编织草帽、平安夜绒红圣诞帽、耳侧奶油金星光发夹与玳瑁圆框眼镜）。
+//! 子模块导航：多槽位位掩码模型 `slots`、平安夜绒红圣诞帽绘制 `santa_hat`。
 
 use std::f32::consts::PI;
 
@@ -9,6 +10,7 @@ use crate::canvas::{self, Canvas};
 
 use super::{Look, rgb, rgba};
 
+mod santa_hat;
 mod slots;
 pub use slots::{ACCESSORIES, AccessoryKind, AccessorySet, AccessorySlot, EQUIPPABLE_ACCESSORIES};
 
@@ -53,6 +55,9 @@ pub(super) fn draw_head_accessory(cv: &mut Canvas, rig: &RigPose, look: &Look, h
     }
     if look.accessories.contains(AccessoryKind::StrawHat) {
         draw_straw_hat(cv, look, head_t);
+    }
+    if look.accessories.contains(AccessoryKind::SantaHat) {
+        santa_hat::draw_santa_hat(cv, look, head_t);
     }
 }
 

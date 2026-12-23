@@ -80,11 +80,31 @@ pub(in crate::runtime) fn render_rig_scene(app: &App, rig: &RigPose) -> io::Resu
         .world
         .yarn_visual_state()
         .and_then(|vis| yarn_overlay_from_world(&vis, app.world.pos, app.scale));
-    let weather = weather_overlay_from_world(&app.world, now);
+    let blocked = app.world.do_not_disturb()
+        || app.world.perception().password_focus
+        || app.world.cover_phase() != CoverPhase::Off
+        || app.world.is_departing();
+    let weather = weather_overlay_from_world(&app.world, now).or_else(|| {
+        (!blocked)
+            .then(|| app.christmas.snow_overlay(now))
+            .flatten()
+    });
     let activity = extended_activity_overlay_from_world(&app.world, &effective_rig, now, app.scale);
     let effective_look = app.look;
     let scene_style = scene_style_from_settings(&app.settings);
-    let overlays = scene_overlays_from_world(&app.world, now, &app.settings);
+    let mut overlays = scene_overlays_from_world(&app.world, now, &app.settings);
+    if !blocked {
+        overlays.christmas_tree = app.christmas.tree_overlay(now);
+        if overlays.celebration.is_none() {
+            overlays.celebration = app.christmas.celebration_overlay(now);
+        }
+        if overlays.rest_cup.is_none() {
+            overlays.rest_cup = app.christmas.cocoa_overlay(now);
+        }
+        if overlays.mood_spark.is_none() {
+            overlays.mood_spark = app.christmas.card_spark_overlay(now);
+        }
+    }
     scene::render_rig_with_scene_overlays_ext(
         &effective_rig,
         &effective_look,
