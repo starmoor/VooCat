@@ -1044,7 +1044,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "voocat"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "flate2",
  "serde",
@@ -1085,11 +1085,11 @@ dependencies = [
 
 [[package]]
 name = "whisker-core"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 
 [[package]]
 name = "whisker-llm"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "serde",
  "serde_json",
@@ -1098,7 +1098,7 @@ dependencies = [
 
 [[package]]
 name = "whisker-mod"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "flate2",
  "mlua",
@@ -1109,7 +1109,7 @@ dependencies = [
 
 [[package]]
 name = "whisker-platform"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "whisker-core",
  "whisker-render",
@@ -1117,7 +1117,7 @@ dependencies = [
 
 [[package]]
 name = "whisker-platform-win"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "whisker-core",
  "whisker-platform",
@@ -1127,7 +1127,7 @@ dependencies = [
 
 [[package]]
 name = "whisker-render"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 dependencies = [
  "ab_glyph",
  "memmap2",
@@ -1359,7 +1359,7 @@ checksum = "3ad82d2a33cdc9674dc7465672f271e096168fcdbe0f799d9e6db8c5892679dc"
 
 [[package]]
 name = "xtask"
-version = "0.1.0"
+version = "0.2.0-beta.1"
 
 [[package]]
 name = "yoke"

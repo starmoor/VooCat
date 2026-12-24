@@ -5,6 +5,8 @@
 
 ## [Unreleased]
 
+## [0.2.0-beta.1] - 2026-12-24
+
 ### 新增
 - **猫咪属性与主题预览**：新增猫咪状态与双层心情展示，支持 5 套桌面界面配色主题（跟随系统、浅色、深色、暖纸与月夜）即时切换并持久化保存。
 - **肌肉量与情绪外形联动**：小猫的日常活动与瞬时三元情绪现在会实时影响肩背/四肢轮廓与面部表情细节。
@@ -13,15 +15,19 @@
 - **平台能力分级契约（Wave 1）**：`whisker-platform::capabilities` 新增 `OsFamily`、`BackdropTier`、`DpiTier` 与 `PlatformCapabilities`，并通过 `Platform::capabilities()` 暴露只读系统能力快照，为 Win7+ 与未来跨平台视觉/DPI 降级提供统一依据。
 - **Windows 7 兼容基础设施（Wave 1）**：`whisker-platform-win::compat` 改为 `OnceLock` 动态加载 7 个高版本 Win32/NT 符号，消除 `Win32::UI::HiDpi` 静态导入并补齐无 Aero 与 `DWMWA_CLOAKED` 门控；新增 `scripts/check-win7-imports.py` PE 静态导入表验收脚本与 `docs/WIN7_COMPAT_BUILD.md` 构建指南（Win7 SP1 实机表现待 Windows 真机复测）。
 - **生物共振引擎与个体分化（Wave 3 · Slice 1–5B-2）**：新增品种/性别/代谢稳态/基因先天档案（`CatProfile`）、胃容积与零食犯腻门控、BMR 与糖原死区非对称代谢能量结余池、社交电量迟滞状态机、`CapabilityView` 只读能力视图、长期信任与露肚皮渐进解锁边界、5 类习得玩耍偏好、主人昼夜作息相位微偏及四档平滑离线追赶/在线自主喝水觅食兜底。
+- **平安夜支线与冬日惊喜**：12/24–12/26 与聊天暗号双触发「平安夜秘密」彩蛋，支持圣诞帽、桌面圣诞树、飘雪与圣诞惊喜袜及一键还原。
 - **T6 仅内存生理调试面板与 `target="bio"` 审计流（Wave 3）**：新增四分区生理调试面板（实时遥测、状态直写与时间快进、`BioTuning` 仅内存覆盖/一键恢复默认、计算型指南与最近 10 条 `target="bio"` 审计流），直连真实 `World` 状态且永不落盘（桌面面板交互待 Windows 真机复测）。
+- **小猫整体大小调节与自绘滑块**：新增自绘 macOS 15 风格滑块控件（`VooCatSlider`），支持小猫整体大小（`60%–160%` 步进 `5%`，`100%` 刻度轻吸附、脚底中点原地锚定实时缩放）、主音量与白噪音音量调节。
 
 ### 优化
+- **设置与调试面板改完即生效**：设置面板的开关、分段、下拉、滑块与番茄钟预设改为立即生效并静默写盘（底部「取消」更名为「关闭」，保留大模型/提醒/就寝/数据目录/更新源的「保存」提交）；调试面板数值输入框失焦自动应用。
 - **「我的猫咪」档案弹窗重设计**：顶部新增实时品种头像与成长头衔卡片，收紧弹窗高度；性格滑档升级为「低 / 中 / 高」分段胶囊控件，操作更直观。
 - **右键菜单精简与对比度提升**：收起「午间小憩」「晚安仪式」常驻入口以缩短菜单长度，同时加深毛玻璃菜单的分组分隔线对比度。
-- **纯逻辑下沉与超长文件清债（Wave 2）**：将 `settings/{normalize.rs, reminders.rs}`、`pet_profile::validate_profile_patch` 与 `sticky_notes::StickyNotesSession` 下沉至 `whisker-platform` 契约层，并完成全仓超 600 行源码拆分（全部 1098 个源码文件均 `<= 600` 行）。
+- **纯逻辑下沉与超长文件清债（Wave 2）**：将 `settings/{normalize.rs, reminders.rs}`、`pet_profile::validate_profile_patch` 与 `sticky_notes::StickyNotesSession` 下沉至 `whisker-platform` 契约层，并完成全仓超 600 行源码拆分（全部源码文件均 `<= 600` 行）。
 - **自主权重真实调制与大模型气质摘要（Wave 3）**：默认解锁 `USE_FIXED_DEV_WEIGHTS = false` 启用性格与生理数值对自主日常行为权重的真实调制（保留调试面板固定权重切换能力），并向大模型系统提示词注入基于 `CapabilityView` 与 `TrustState` 组装的 25–40 中文字自然语言气质摘要（零裸浮点数值）。
 
 ### 修复
+- **Win11 Acrylic 与面板显示修复**：修复 Win11 下大模型输入页等控件发黑与文本反白、调试页生理共振卡片溢出显示不全，以及设置页面侧边栏鼠标移动时闪烁的问题。
 - **迷你番茄钟浮窗显示异常**：修复独立迷你计时浮窗内容发黑及底部三个控制按钮落回白色默认样式的问题。
 - **拖拽半空闪现猫窝**：修复拎起拖拽、下落或停留在窗口顶边时，空中误绘制空猫窝的问题。
 - **自动更新与全仓审计加固（Wave 2）**：完成 `voocat::updater` 的 SemVer、URL、ZIP 与路径安全加固，并修复 `whisker-core`、`whisker-render`、`whisker-llm`、`whisker-mod` 与 `whisker-platform-win` 全量审计发现的问题。
