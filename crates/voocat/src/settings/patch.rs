@@ -97,6 +97,7 @@ pub(super) fn apply_patch_with_env(
             bubble_skin,
             moonlight_tint: patch.moonlight_tint,
             ui_theme,
+            pet_scale_pct: whisker_platform::settings::sanitize_pet_scale_pct(patch.pet_scale_pct),
             weather_mode: patch.weather_mode,
             weather_manual: patch.weather_manual,
             weather_city: whisker_platform::settings::normalize_weather_city(&patch.weather_city),

@@ -77,6 +77,7 @@ fn apply_patch_persists_llm_volume_autostart_and_reminders() {
         do_not_disturb: true,
         gaze_mode: GazeMode::Cursor,
         shadow_style: ShadowStyleSetting::NeutralHalo,
+        pet_scale_pct: 125,
         pomodoro_focus_mins: 45,
         pomodoro_break_mins: 10,
         accessory: "none".into(),
@@ -123,6 +124,7 @@ fn apply_patch_persists_llm_volume_autostart_and_reminders() {
             pomodoro_focus_mins: 45,
             pomodoro_break_mins: 10,
             ui_theme: "warm-paper".into(),
+            pet_scale_pct: 125,
             ..AppSettings::default()
         }
     );
@@ -240,10 +242,13 @@ fn apply_patch_persists_llm_volume_autostart_and_reminders() {
     let mut keep_patch = patch.clone();
     keep_patch.gaze_mode = GazeMode::Action;
     keep_patch.ui_theme = "invalid-theme".into();
+    keep_patch.pet_scale_pct = 999;
     let kept = apply_patch(&dirs, &platform, &AppSettings::default(), &keep_patch);
     assert_eq!(kept.settings.gaze_mode, GazeMode::Cursor);
     assert_eq!(load(&dirs).unwrap().gaze_mode, GazeMode::Cursor);
     assert_eq!(kept.settings.ui_theme, "system");
+    assert_eq!(kept.settings.pet_scale_pct, 160);
+    assert_eq!(load(&dirs).unwrap().pet_scale_pct, 160);
 
     let _ = std::fs::remove_dir_all(&dirs.home);
 }

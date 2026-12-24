@@ -108,6 +108,7 @@ fn settings_dialog_renames_cat_and_deletes_instances_safely() {
                     do_not_disturb: false,
                     gaze_mode: whisker_core::gaze::GazeMode::Action,
                     shadow_style: whisker_platform::settings::ShadowStyleSetting::Dark,
+                    pet_scale_pct: 100,
                     pomodoro_focus_mins: 25,
                     pomodoro_break_mins: 5,
                     accessory: "none".into(),

@@ -127,6 +127,9 @@ pub(super) fn build_view_at(
         ui_theme: super::appearance::parse_ui_theme_setting(&current_settings.ui_theme)
             .unwrap_or(super::appearance::DEFAULT_UI_THEME)
             .to_string(),
+        pet_scale_pct: whisker_platform::settings::sanitize_pet_scale_pct(
+            current_settings.pet_scale_pct,
+        ),
         weather_mode: current_settings.weather_mode,
         weather_manual: current_settings.weather_manual,
         weather_city: current_settings.weather_city.clone(),

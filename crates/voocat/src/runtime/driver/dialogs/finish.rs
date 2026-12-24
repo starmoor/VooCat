@@ -107,6 +107,7 @@ impl App {
         let prev_weather_mode = self.settings.weather_mode;
         let prev_weather_manual = self.settings.weather_manual;
         let prev_weather_city = self.settings.weather_city.clone();
+        let prev_pet_scale_pct = self.settings.pet_scale_pct;
         self.settings = outcome.settings;
         if let Some(next_bedtime) = extras.new_bedtime_hhmm
             && next_bedtime != self.settings.bedtime_hhmm
@@ -114,6 +115,12 @@ impl App {
             self.mutate_setting(|s| s.bedtime_hhmm = next_bedtime);
         }
         self.apply_world_settings();
+        if self.settings.pet_scale_pct != prev_pet_scale_pct
+            && let Err(e) = self.follow_monitor(true)
+        {
+            self.logger
+                .warn("settings", &format!("更新小猫大小失败：{e}"));
+        }
         self.look.accessories = self.settings.accessory_set();
         self.on_weather_settings_changed(
             prev_weather_mode,

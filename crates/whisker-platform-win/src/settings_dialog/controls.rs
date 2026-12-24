@@ -77,9 +77,9 @@ const CARDS_COMPANION: [CardSpec; 2] = [
     CardSpec::new(196.0, 186.0, 564.0, 168.0),
 ];
 const CARDS_APPEARANCE: [CardSpec; 3] = [
-    CardSpec::new(196.0, 46.0, 564.0, 208.0),
-    CardSpec::new(196.0, 266.0, 564.0, 156.0),
-    CardSpec::new(196.0, 434.0, 564.0, 126.0),
+    CardSpec::new(196.0, 46.0, 564.0, 250.0),
+    CardSpec::new(196.0, 308.0, 564.0, 156.0),
+    CardSpec::new(196.0, 476.0, 564.0, 126.0),
 ];
 const CARDS_AUDIO: [CardSpec; 2] = [
     CardSpec::new(196.0, 46.0, 564.0, 84.0),
@@ -133,17 +133,18 @@ const DIVS_COMPANION: [DividerSpec; 3] = [
     div(212.0, 744.0, 122.0),
     div(176.0, 780.0, 588.0),
 ];
-const DIVS_APPEARANCE: [DividerSpec; 10] = [
+const DIVS_APPEARANCE: [DividerSpec; 11] = [
     div(212.0, 744.0, 87.0),
     div(212.0, 744.0, 129.0),
     div(212.0, 744.0, 171.0),
     div(212.0, 744.0, 212.0),
-    div(212.0, 744.0, 306.0),
-    div(212.0, 744.0, 344.0),
-    div(212.0, 744.0, 382.0),
-    div(212.0, 744.0, 476.0),
+    div(212.0, 744.0, 254.0),
+    div(212.0, 744.0, 348.0),
+    div(212.0, 744.0, 386.0),
+    div(212.0, 744.0, 424.0),
     div(212.0, 744.0, 518.0),
-    div(176.0, 780.0, 588.0),
+    div(212.0, 744.0, 560.0),
+    div(176.0, 780.0, 630.0),
 ];
 const DIVS_AUDIO: [DividerSpec; 4] = [
     div(212.0, 744.0, 88.0),
@@ -209,7 +210,7 @@ pub(super) const R_REM_AT: BoxRect = br(212, 504, 254, 26);
 pub(super) const R_REM_AT_DAILY: BoxRect = br(212, 504, 76, 26);
 
 // Page 1: 外观与天气
-pub(super) const R_WEATHER_CITY: BoxRect = br(528, 526, 216, 26);
+pub(super) const R_WEATHER_CITY: BoxRect = br(528, 568, 216, 26);
 
 // Page 2: 声音与白噪音
 pub(super) const R_VOLUME: BoxRect = br(680, 54, 64, 26);

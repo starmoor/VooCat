@@ -20,10 +20,10 @@ use super::{
     CB_GETCURSEL_MSG, ID_ACC_GLASSES, ID_ACC_STAR_CLIP, ID_ACC_STRAW_HAT, ID_ACCESSORY,
     ID_AMBIENT_FOLLOW_POMO, ID_AMBIENT_SOUND, ID_AMBIENT_VOL, ID_AUTOSTART, ID_BEDTIME,
     ID_BEDTIME_HINT, ID_BUBBLE_SKIN, ID_DND, ID_LLM_BASE_URL, ID_LLM_ENABLED, ID_LLM_KEY,
-    ID_LLM_MODEL, ID_LLM_PROVIDER, ID_MOONLIGHT_TINT, ID_MUTED, ID_POMO_BREAK, ID_POMO_FOCUS,
-    ID_SHADOW_STYLE, ID_SHOW_DEBUG_MENU, ID_UI_COLOR_MODE, ID_UI_THEME, ID_VOLUME, ID_WANDER,
-    ID_WEATHER_CITY, ID_WEATHER_MANUAL, ID_WEATHER_MODE, ReminderSlot, is_checked, read_text,
-    with_active,
+    ID_LLM_MODEL, ID_LLM_PROVIDER, ID_MOONLIGHT_TINT, ID_MUTED, ID_PET_SCALE, ID_POMO_BREAK,
+    ID_POMO_FOCUS, ID_SHADOW_STYLE, ID_SHOW_DEBUG_MENU, ID_UI_COLOR_MODE, ID_UI_THEME, ID_VOLUME,
+    ID_WANDER, ID_WEATHER_CITY, ID_WEATHER_MANUAL, ID_WEATHER_MODE, ReminderSlot, is_checked,
+    read_text, with_active,
 };
 
 unsafe fn combo_sel(hwnd: HWND, id: i32) -> usize {
@@ -154,6 +154,10 @@ pub(super) unsafe fn handle_save(hwnd: HWND) {
         acc_set = acc_set.equip(AccessoryKind::Glasses);
     }
     let accessory = acc_set.to_csv();
+    let pet_scale_idx = unsafe { crate::settings_dialog::get_ctrl(hwnd, ID_PET_SCALE) }
+        .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
+        .unwrap_or(1);
+    let pet_scale_pct = whisker_platform::settings::pet_scale_pct_from_index(pet_scale_idx);
     let weather_mode_idx = unsafe { crate::settings_dialog::get_ctrl(hwnd, ID_WEATHER_MODE) }
         .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
         .unwrap_or(0);
@@ -237,6 +241,7 @@ pub(super) unsafe fn handle_save(hwnd: HWND) {
                     .as_str()
                     .to_string()
             },
+            pet_scale_pct,
             weather_mode,
             weather_manual,
             weather_city,

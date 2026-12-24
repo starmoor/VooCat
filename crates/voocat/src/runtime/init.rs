@@ -126,7 +126,8 @@ pub(super) fn bootstrap(opts: RunOptions) -> io::Result<Boot> {
     {
         let d = surface.dpi_scale();
         if d.is_finite() && d > 0.0 {
-            scale = d;
+            let pet_mul = whisker_platform::settings::pet_scale_factor(settings.pet_scale_pct);
+            scale = whisker_core::geom::safe_scale(d * pet_mul);
         }
     }
     logger.info(

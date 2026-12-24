@@ -237,6 +237,7 @@ fn settings_dialog_round_trips_r112_appearance_weather_ambient_and_debug_menu() 
         do_not_disturb: false,
         gaze_mode: whisker_core::gaze::GazeMode::Action,
         shadow_style: whisker_platform::settings::ShadowStyleSetting::NeutralHalo,
+        pet_scale_pct: 100,
         pomodoro_focus_mins: 30,
         pomodoro_break_mins: 5,
         accessory: "bowtie".into(),

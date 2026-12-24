@@ -72,6 +72,7 @@ fn apply_patch_toggles_prunes_done_and_persists_weekdays() {
         do_not_disturb: false,
         gaze_mode: GazeMode::Action,
         shadow_style: ShadowStyleSetting::Dark,
+        pet_scale_pct: 100,
         pomodoro_focus_mins: 25,
         pomodoro_break_mins: 5,
         accessory: "none".into(),

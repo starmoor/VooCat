@@ -150,6 +150,10 @@ const fn default_pomodoro_focus_mins() -> u16 {
     DEFAULT_POMODORO_FOCUS_MINS
 }
 
+const fn default_pet_scale_pct() -> u16 {
+    whisker_platform::settings::PET_SCALE_PCT_DEFAULT
+}
+
 const fn default_pomodoro_break_mins() -> u16 {
     DEFAULT_POMODORO_BREAK_MINS
 }
@@ -248,6 +252,9 @@ pub struct AppSettings {
     /// 全局 UI 主题预设：system | light | dark | warm-paper | midnight（默认 system）。
     #[serde(default = "appearance::default_ui_theme")]
     pub ui_theme: String,
+    /// 小猫模型整体缩放百分比（默认 100，范围 60..=160）。
+    #[serde(default = "default_pet_scale_pct")]
+    pub pet_scale_pct: u16,
     /// 桌面微天气模式：off | manual | live_sync（默认 off，0-diff）。
     #[serde(default, with = "weather_mode_serde")]
     pub weather_mode: WeatherModeSetting,
@@ -287,6 +294,7 @@ impl Default for AppSettings {
             bubble_skin: DEFAULT_BUBBLE_SKIN.to_string(),
             moonlight_tint: DEFAULT_MOONLIGHT_TINT,
             ui_theme: DEFAULT_UI_THEME.to_string(),
+            pet_scale_pct: whisker_platform::settings::PET_SCALE_PCT_DEFAULT,
             weather_mode: WeatherModeSetting::Off,
             weather_manual: WeatherKind::Clear,
             weather_city: String::new(),

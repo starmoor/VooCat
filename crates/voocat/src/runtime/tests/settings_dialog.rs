@@ -133,6 +133,7 @@ fn tray_menu_quit_exits_and_settings_dialog_applies_patch() {
         do_not_disturb: false,
         gaze_mode: whisker_core::gaze::GazeMode::Action,
         shadow_style: whisker_platform::settings::ShadowStyleSetting::Dark,
+        pet_scale_pct: 100,
         pomodoro_focus_mins: 40,
         pomodoro_break_mins: 8,
         accessory: "none".into(),
