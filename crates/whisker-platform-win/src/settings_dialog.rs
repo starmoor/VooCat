@@ -52,8 +52,6 @@ struct DialogState {
     outer_w: i32,
     min_outer_h: i32,
     max_outer_h: i32,
-    initial_ui_theme: whisker_render::ui::UiThemeSpec,
-    initial_font_prefs: crate::ui::fonts::FontPrefs,
     session_id: u64,
     dpi: i32,
     fonts: UiFonts,
@@ -171,10 +169,8 @@ fn finish_and_destroy() -> Option<SettingsPatch> {
             let mut state = g.take()?;
             let saved = state.saved.take();
             let hwnd = state.hwnd;
-            let initial_theme = state.initial_ui_theme;
-            let initial_font_prefs = state.initial_font_prefs.clone();
             drop(state);
-            Some((hwnd, saved, initial_theme, initial_font_prefs))
+            Some((hwnd, saved))
         })
         .ok()
         .flatten();
@@ -183,19 +179,14 @@ fn finish_and_destroy() -> Option<SettingsPatch> {
     handlers::clear_mod_results();
     handlers::clear_update_results();
     handlers::clear_font_choices();
-    let (hwnd, saved, initial_theme, initial_font_prefs) = info?;
+    let (hwnd, saved) = info?;
     if !hwnd.is_invalid() {
         // SAFETY: 窗口句柄归当前 UI 线程独占管理。
         unsafe {
             let _ = DestroyWindow(hwnd);
         }
     }
-    if saved.is_some() {
-        crate::ui::fonts::save_prefs();
-    } else {
-        let _ = theme::set_spec(initial_theme);
-        crate::ui::fonts::apply_prefs(&initial_font_prefs);
-    }
+    crate::ui::fonts::save_prefs();
     saved
 }
 
@@ -217,7 +208,6 @@ fn open_window(view: &SettingsView) -> io::Result<HWND> {
     let initial_ui_theme =
         whisker_render::ui::UiThemeSpec::parse(&view.ui_theme).unwrap_or_else(theme::spec);
     let _ = theme::set_spec(initial_ui_theme);
-    let initial_font_prefs = crate::ui::fonts::export_prefs();
     let class = to_wide(DIALOG_CLASS);
     let title = to_wide("VooCat 设置");
     let (dpi, work) = cursor_dpi_and_work();
@@ -247,8 +237,6 @@ fn open_window(view: &SettingsView) -> io::Result<HWND> {
                 outer_w,
                 min_outer_h,
                 max_outer_h,
-                initial_ui_theme,
-                initial_font_prefs,
                 session_id,
                 dpi,
                 fonts: UiFonts::new(dpi),

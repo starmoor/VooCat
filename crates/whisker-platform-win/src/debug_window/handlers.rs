@@ -133,6 +133,33 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
 unsafe fn handle_command(hwnd: HWND, id: i32, notify: u32) {
     if notify == EN_SETFOCUS || notify == EN_KILLFOCUS {
         update_focus_ring(hwnd, id, notify == EN_SETFOCUS);
+        if notify == EN_KILLFOCUS && !SYNCING.try_with(|c| c.get()).unwrap_or(false) {
+            if (ID_DIRECT_EDIT_BASE..ID_DIRECT_EDIT_BASE + NUM_DIRECT as i32).contains(&id)
+                || (ID_OV_EDIT_BASE..ID_OV_EDIT_BASE + NUM_OVERRIDE as i32).contains(&id)
+            {
+                let has_dirty = snapshot_ctx()
+                    .map(|(_, _, d)| d.iter().any(|&v| v))
+                    .unwrap_or(false);
+                if has_dirty {
+                    unsafe { form::submit_apply() };
+                }
+            } else if (ID_BIO_EDIT_BASE..ID_BIO_EDIT_BASE + NUM_BIO_EDITS as i32).contains(&id) {
+                let bio_dirty = DEBUG_WIN
+                    .try_with(|slot| {
+                        slot.try_borrow()
+                            .ok()
+                            .and_then(|g| g.as_ref().map(|w| w.bio_dirty.iter().any(|&v| v)))
+                    })
+                    .ok()
+                    .flatten()
+                    .unwrap_or(false);
+                if bio_dirty {
+                    let _ = unsafe {
+                        super::bio_card::handle_click(super::bio_card::ID_BIO_APPLY_STATE)
+                    };
+                }
+            }
+        }
         return;
     }
     if notify == EN_CHANGE {

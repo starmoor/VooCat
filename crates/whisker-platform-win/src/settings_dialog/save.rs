@@ -1,9 +1,10 @@
-//! 设置面板保存提交、模型供应商归一化与数据目录比较逻辑。
+//! 设置面板保存提交、非关键项即时生效采集、模型供应商归一化与数据目录比较逻辑。
 
 use whisker_core::{behavior::WanderFrequency, event::WeatherKind};
 use whisker_platform::settings::{
-    SettingsPatch, WeatherModeSetting, parse_pomodoro_minutes, resolve_provider, same_data_dir,
-    validate_bedtime_input,
+    LiveSettingsPatch, PET_SCALE_PCT_DEFAULT, SettingsPatch, WeatherModeSetting,
+    parse_pomodoro_minutes, push_live_patch, resolve_provider, same_data_dir,
+    sanitize_pet_scale_pct, validate_bedtime_input,
 };
 use whisker_render::{AccessoryKind, AccessorySet};
 use windows::Win32::Foundation::HWND;
@@ -11,7 +12,10 @@ use windows::Win32::Graphics::Gdi::InvalidateRect;
 use windows::Win32::UI::WindowsAndMessaging::{SendMessageW, SetWindowTextW};
 use windows::core::PCWSTR;
 
-use crate::{to_wide, ui::segmented};
+use crate::{
+    to_wide,
+    ui::{segmented, slider},
+};
 
 use super::controls::{
     AMBIENT_SOUNDS, BUBBLE_SKINS, PAGE_FOCUS_REM, WEATHER_KINDS, sync_page_visibility,
@@ -35,6 +39,140 @@ unsafe fn combo_sel(hwnd: HWND, id: i32) -> usize {
 
 const DEFAULT_POMODORO_FOCUS_MINS: u16 = 25;
 const DEFAULT_POMODORO_BREAK_MINS: u16 = 5;
+
+/// 从当前设置窗口读取所有非关键项（外观、小猫大小、配饰、微天气、声音、行为、专注预设、调试菜单）快照。
+unsafe fn collect_live_patch(hwnd: HWND) -> LiveSettingsPatch {
+    let volume = unsafe { crate::settings_dialog::get_ctrl(hwnd, ID_VOLUME) }
+        .map(|ctrl| unsafe { slider::get_value(ctrl) }.clamp(0, 100) as u8)
+        .unwrap_or(80);
+    let muted = unsafe { is_checked(hwnd, ID_MUTED) };
+    let autostart = unsafe { is_checked(hwnd, ID_AUTOSTART) };
+    let do_not_disturb = unsafe { is_checked(hwnd, ID_DND) };
+    let wander_idx = unsafe { crate::settings_dialog::get_ctrl(hwnd, ID_WANDER) }
+        .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
+        .unwrap_or(1);
+    let wander = match wander_idx {
+        0 => WanderFrequency::Off,
+        2 => WanderFrequency::Normal,
+        _ => WanderFrequency::Rare,
+    };
+    let shadow_idx = unsafe { crate::settings_dialog::get_ctrl(hwnd, ID_SHADOW_STYLE) }
+        .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
+        .unwrap_or(0);
+    let shadow_style = if shadow_idx == 1 {
+        whisker_platform::settings::ShadowStyleSetting::NeutralHalo
+    } else {
+        whisker_platform::settings::ShadowStyleSetting::Dark
+    };
+    let pomodoro_focus_mins = parse_pomodoro_minutes(
+        &unsafe { read_text(hwnd, ID_POMO_FOCUS) },
+        DEFAULT_POMODORO_FOCUS_MINS,
+    );
+    let pomodoro_break_mins = parse_pomodoro_minutes(
+        &unsafe { read_text(hwnd, ID_POMO_BREAK) },
+        DEFAULT_POMODORO_BREAK_MINS,
+    );
+    let bubble_idx = unsafe { combo_sel(hwnd, ID_BUBBLE_SKIN) };
+    let bubble_skin = BUBBLE_SKINS
+        .get(bubble_idx)
+        .copied()
+        .unwrap_or("default")
+        .to_string();
+    let moonlight_tint = unsafe { is_checked(hwnd, ID_MOONLIGHT_TINT) };
+    let neck_idx = unsafe { crate::settings_dialog::get_ctrl(hwnd, ID_ACCESSORY) }
+        .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
+        .unwrap_or(0);
+    let mut acc_set = match neck_idx {
+        1 => AccessorySet::from_single(AccessoryKind::Bowtie),
+        2 => AccessorySet::from_single(AccessoryKind::Scarf),
+        _ => AccessorySet::EMPTY,
+    };
+    if unsafe { is_checked(hwnd, ID_ACC_STRAW_HAT) } {
+        acc_set = acc_set.equip(AccessoryKind::StrawHat);
+    }
+    if unsafe { is_checked(hwnd, ID_ACC_STAR_CLIP) } {
+        acc_set = acc_set.equip(AccessoryKind::StarClip);
+    }
+    if unsafe { is_checked(hwnd, ID_ACC_GLASSES) } {
+        acc_set = acc_set.equip(AccessoryKind::Glasses);
+    }
+    let accessory = acc_set.to_csv();
+    let pet_scale_raw = unsafe { crate::settings_dialog::get_ctrl(hwnd, ID_PET_SCALE) }
+        .map(|ctrl| unsafe { slider::get_value(ctrl) })
+        .unwrap_or(i32::from(PET_SCALE_PCT_DEFAULT));
+    let pet_scale_pct = sanitize_pet_scale_pct(pet_scale_raw.clamp(0, i32::from(u16::MAX)) as u16);
+    let weather_mode_idx = unsafe { crate::settings_dialog::get_ctrl(hwnd, ID_WEATHER_MODE) }
+        .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
+        .unwrap_or(0);
+    let weather_mode = WeatherModeSetting::from_index(weather_mode_idx);
+    let weather_manual_idx = unsafe { combo_sel(hwnd, ID_WEATHER_MANUAL) };
+    let weather_manual = WEATHER_KINDS
+        .get(weather_manual_idx)
+        .copied()
+        .unwrap_or(WeatherKind::Clear);
+    let weather_city = whisker_platform::settings::normalize_weather_city(&unsafe {
+        read_text(hwnd, ID_WEATHER_CITY)
+    });
+    let ambient_idx = unsafe { combo_sel(hwnd, ID_AMBIENT_SOUND) };
+    let ambient_sound = AMBIENT_SOUNDS
+        .get(ambient_idx)
+        .copied()
+        .unwrap_or("off")
+        .to_string();
+    let ambient_volume = unsafe { crate::settings_dialog::get_ctrl(hwnd, ID_AMBIENT_VOL) }
+        .map(|ctrl| unsafe { slider::get_value(ctrl) }.clamp(10, 100) as u8)
+        .unwrap_or(60);
+    let ambient_follow_pomodoro = unsafe { is_checked(hwnd, ID_AMBIENT_FOLLOW_POMO) };
+    let show_debug_menu = unsafe { is_checked(hwnd, ID_SHOW_DEBUG_MENU) };
+    let ui_theme = {
+        let mode_idx = unsafe { crate::settings_dialog::get_ctrl(hwnd, ID_UI_COLOR_MODE) }
+            .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
+            .unwrap_or(0);
+        let style_idx = unsafe { crate::settings_dialog::get_ctrl(hwnd, ID_UI_THEME) }
+            .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
+            .unwrap_or(0);
+        let mode = whisker_render::ui::ColorMode::ALL
+            .get(mode_idx)
+            .copied()
+            .unwrap_or(whisker_render::ui::ColorMode::System);
+        let style = whisker_render::ui::ThemeStyle::ALL
+            .get(style_idx)
+            .copied()
+            .unwrap_or(whisker_render::ui::ThemeStyle::Modern);
+        whisker_render::ui::UiThemeSpec::new(style, mode)
+            .as_str()
+            .to_string()
+    };
+
+    LiveSettingsPatch {
+        volume,
+        muted,
+        autostart,
+        wander,
+        do_not_disturb,
+        shadow_style,
+        pomodoro_focus_mins,
+        pomodoro_break_mins,
+        accessory,
+        bubble_skin,
+        moonlight_tint,
+        ui_theme,
+        pet_scale_pct,
+        weather_mode,
+        weather_manual,
+        weather_city,
+        ambient_sound,
+        ambient_volume,
+        ambient_follow_pomodoro,
+        show_debug_menu,
+    }
+}
+
+/// 将当前面板中的非关键项变更推送给主循环即时生效并静默落盘。
+pub(super) unsafe fn emit_live_patch(hwnd: HWND) {
+    let patch = unsafe { collect_live_patch(hwnd) };
+    push_live_patch(patch);
+}
 
 pub(super) unsafe fn handle_save(hwnd: HWND) {
     let bedtime_raw = unsafe { read_text(hwnd, ID_BEDTIME) };
@@ -98,90 +236,7 @@ pub(super) unsafe fn handle_save(hwnd: HWND) {
     let llm_base_url = unsafe { read_text(hwnd, ID_LLM_BASE_URL) };
     let key = unsafe { read_text(hwnd, ID_LLM_KEY) };
     let llm_api_key = (!key.is_empty()).then_some(key);
-    let volume = unsafe { read_text(hwnd, ID_VOLUME) }
-        .parse::<u16>()
-        .unwrap_or(80)
-        .min(100) as u8;
-    let muted = unsafe { is_checked(hwnd, ID_MUTED) };
-    let autostart = unsafe { is_checked(hwnd, ID_AUTOSTART) };
-    let do_not_disturb = unsafe { is_checked(hwnd, ID_DND) };
-    let wander_idx = unsafe { crate::settings_dialog::get_ctrl(hwnd, ID_WANDER) }
-        .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
-        .unwrap_or(1);
-    let wander = match wander_idx {
-        0 => WanderFrequency::Off,
-        2 => WanderFrequency::Normal,
-        _ => WanderFrequency::Rare,
-    };
-    let shadow_idx = unsafe { crate::settings_dialog::get_ctrl(hwnd, ID_SHADOW_STYLE) }
-        .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
-        .unwrap_or(0);
-    let shadow_style = if shadow_idx == 1 {
-        whisker_platform::settings::ShadowStyleSetting::NeutralHalo
-    } else {
-        whisker_platform::settings::ShadowStyleSetting::Dark
-    };
-    let pomodoro_focus_mins = parse_pomodoro_minutes(
-        &unsafe { read_text(hwnd, ID_POMO_FOCUS) },
-        DEFAULT_POMODORO_FOCUS_MINS,
-    );
-    let pomodoro_break_mins = parse_pomodoro_minutes(
-        &unsafe { read_text(hwnd, ID_POMO_BREAK) },
-        DEFAULT_POMODORO_BREAK_MINS,
-    );
-    let bubble_idx = unsafe { combo_sel(hwnd, ID_BUBBLE_SKIN) };
-    let bubble_skin = BUBBLE_SKINS
-        .get(bubble_idx)
-        .copied()
-        .unwrap_or("default")
-        .to_string();
-    let moonlight_tint = unsafe { is_checked(hwnd, ID_MOONLIGHT_TINT) };
-    let neck_idx = unsafe { crate::settings_dialog::get_ctrl(hwnd, ID_ACCESSORY) }
-        .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
-        .unwrap_or(0);
-    let mut acc_set = match neck_idx {
-        1 => AccessorySet::from_single(AccessoryKind::Bowtie),
-        2 => AccessorySet::from_single(AccessoryKind::Scarf),
-        _ => AccessorySet::EMPTY,
-    };
-    if unsafe { is_checked(hwnd, ID_ACC_STRAW_HAT) } {
-        acc_set = acc_set.equip(AccessoryKind::StrawHat);
-    }
-    if unsafe { is_checked(hwnd, ID_ACC_STAR_CLIP) } {
-        acc_set = acc_set.equip(AccessoryKind::StarClip);
-    }
-    if unsafe { is_checked(hwnd, ID_ACC_GLASSES) } {
-        acc_set = acc_set.equip(AccessoryKind::Glasses);
-    }
-    let accessory = acc_set.to_csv();
-    let pet_scale_idx = unsafe { crate::settings_dialog::get_ctrl(hwnd, ID_PET_SCALE) }
-        .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
-        .unwrap_or(1);
-    let pet_scale_pct = whisker_platform::settings::pet_scale_pct_from_index(pet_scale_idx);
-    let weather_mode_idx = unsafe { crate::settings_dialog::get_ctrl(hwnd, ID_WEATHER_MODE) }
-        .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
-        .unwrap_or(0);
-    let weather_mode = WeatherModeSetting::from_index(weather_mode_idx);
-    let weather_manual_idx = unsafe { combo_sel(hwnd, ID_WEATHER_MANUAL) };
-    let weather_manual = WEATHER_KINDS
-        .get(weather_manual_idx)
-        .copied()
-        .unwrap_or(WeatherKind::Clear);
-    let weather_city = whisker_platform::settings::normalize_weather_city(&unsafe {
-        read_text(hwnd, ID_WEATHER_CITY)
-    });
-    let ambient_idx = unsafe { combo_sel(hwnd, ID_AMBIENT_SOUND) };
-    let ambient_sound = AMBIENT_SOUNDS
-        .get(ambient_idx)
-        .copied()
-        .unwrap_or("off")
-        .to_string();
-    let ambient_volume = unsafe { read_text(hwnd, ID_AMBIENT_VOL) }
-        .parse::<u16>()
-        .unwrap_or(60)
-        .clamp(10, 100) as u8;
-    let ambient_follow_pomodoro = unsafe { is_checked(hwnd, ID_AMBIENT_FOLLOW_POMO) };
-    let show_debug_menu = unsafe { is_checked(hwnd, ID_SHOW_DEBUG_MENU) };
+    let live = unsafe { collect_live_patch(hwnd) };
 
     let _ = with_active(|state| {
         let baseline = state
@@ -210,45 +265,27 @@ pub(super) unsafe fn handle_save(hwnd: HWND) {
             llm_model,
             llm_base_url,
             llm_api_key,
-            volume,
-            muted,
-            autostart,
-            wander,
-            do_not_disturb,
+            volume: live.volume,
+            muted: live.muted,
+            autostart: live.autostart,
+            wander: live.wander,
+            do_not_disturb: live.do_not_disturb,
             gaze_mode: state.gaze_mode,
-            shadow_style,
-            pomodoro_focus_mins,
-            pomodoro_break_mins,
-            accessory,
-            bubble_skin,
-            moonlight_tint,
-            ui_theme: {
-                let mode_idx = unsafe { crate::settings_dialog::get_ctrl(hwnd, ID_UI_COLOR_MODE) }
-                    .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
-                    .unwrap_or(0);
-                let style_idx = unsafe { crate::settings_dialog::get_ctrl(hwnd, ID_UI_THEME) }
-                    .map(|ctrl| unsafe { segmented::get_sel(ctrl) })
-                    .unwrap_or(0);
-                let mode = whisker_render::ui::ColorMode::ALL
-                    .get(mode_idx)
-                    .copied()
-                    .unwrap_or(whisker_render::ui::ColorMode::System);
-                let style = whisker_render::ui::ThemeStyle::ALL
-                    .get(style_idx)
-                    .copied()
-                    .unwrap_or(whisker_render::ui::ThemeStyle::Modern);
-                whisker_render::ui::UiThemeSpec::new(style, mode)
-                    .as_str()
-                    .to_string()
-            },
-            pet_scale_pct,
-            weather_mode,
-            weather_manual,
-            weather_city,
-            ambient_sound,
-            ambient_volume,
-            ambient_follow_pomodoro,
-            show_debug_menu,
+            shadow_style: live.shadow_style,
+            pomodoro_focus_mins: live.pomodoro_focus_mins,
+            pomodoro_break_mins: live.pomodoro_break_mins,
+            accessory: live.accessory,
+            bubble_skin: live.bubble_skin,
+            moonlight_tint: live.moonlight_tint,
+            ui_theme: live.ui_theme,
+            pet_scale_pct: live.pet_scale_pct,
+            weather_mode: live.weather_mode,
+            weather_manual: live.weather_manual,
+            weather_city: live.weather_city,
+            ambient_sound: live.ambient_sound,
+            ambient_volume: live.ambient_volume,
+            ambient_follow_pomodoro: live.ambient_follow_pomodoro,
+            show_debug_menu: live.show_debug_menu,
             data_dir,
             add_reminders,
             remove_reminder_ids: std::mem::take(&mut state.remove_reminder_ids),

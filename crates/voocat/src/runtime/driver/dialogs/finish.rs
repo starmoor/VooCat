@@ -5,9 +5,12 @@ use std::sync::{atomic::Ordering, mpsc};
 use super::*;
 
 impl App {
-    /// 主循环每帧调用：回收已关闭的非阻塞弹窗结果并立即落盘与热更新。
+    /// 主循环每帧调用：回收已关闭的非阻塞弹窗结果与即时生效设置并立即落盘与热更新。
     pub(in crate::runtime) fn poll_modeless_dialogs(&mut self) -> Vec<Event> {
         let mut events = Vec::new();
+        if let Some(live) = whisker_platform::settings::take_live_patch() {
+            self.apply_live_settings_patch(live);
+        }
         if let Some(patch) = self.platform.poll_settings_modeless()
             && let Some(ev) = self.finish_settings_dialog(Ok(patch))
         {
@@ -46,6 +49,41 @@ impl App {
             }
         }
         events
+    }
+
+    /// 消费设置面板推送的非关键项即时快照：合并落盘并立刻热更新外观、缩放、配饰、微天气与白噪音。
+    pub(super) fn apply_live_settings_patch(
+        &mut self,
+        live: whisker_platform::settings::LiveSettingsPatch,
+    ) {
+        let prev_weather_mode = self.settings.weather_mode;
+        let prev_weather_manual = self.settings.weather_manual;
+        let prev_weather_city = self.settings.weather_city.clone();
+        let prev_pet_scale_pct = self.settings.pet_scale_pct;
+        let (next, warnings) = crate::settings::apply_live_patch(
+            &self.dirs,
+            self.platform.as_ref(),
+            &self.settings,
+            &live,
+        );
+        self.settings = next;
+        self.apply_world_settings();
+        if self.settings.pet_scale_pct != prev_pet_scale_pct
+            && let Err(e) = self.follow_monitor(true)
+        {
+            self.logger
+                .warn("settings", &format!("实时更新小猫大小失败：{e}"));
+        }
+        self.look.accessories = self.settings.accessory_set();
+        self.on_weather_settings_changed(
+            prev_weather_mode,
+            prev_weather_manual,
+            &prev_weather_city,
+        );
+        self.sync_ambient_audio();
+        for w in warnings {
+            self.logger.warn("settings", &w);
+        }
     }
 
     pub(super) fn finish_settings_dialog(

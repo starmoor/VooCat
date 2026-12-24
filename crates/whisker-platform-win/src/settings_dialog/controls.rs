@@ -212,10 +212,6 @@ pub(super) const R_REM_AT_DAILY: BoxRect = br(212, 504, 76, 26);
 // Page 1: 外观与天气
 pub(super) const R_WEATHER_CITY: BoxRect = br(528, 568, 216, 26);
 
-// Page 2: 声音与白噪音
-pub(super) const R_VOLUME: BoxRect = br(680, 54, 64, 26);
-pub(super) const R_AMBIENT_VOL: BoxRect = br(680, 196, 64, 26);
-
 // Page 3: 对话与 Mod
 pub(super) const R_MODEL: BoxRect = br(292, 128, 352, 26);
 pub(super) const R_MODEL_PICK: BoxRect = br(650, 128, 26, 26);
@@ -230,7 +226,7 @@ pub(super) const R_DATA_DIR: BoxRect = br(292, 56, 304, 26);
 pub(super) const R_UPDATE_URL: BoxRect = br(292, 144, 452, 26);
 pub(super) const R_UPDATE_NOTES: BoxRect = br(212, 314, 532, 244);
 
-pub(super) const INPUT_FRAMES: [(i32, BoxRect, usize); 19] = [
+pub(super) const INPUT_FRAMES: [(i32, BoxRect, usize); 17] = [
     (ID_INST_LIST, R_INST_LIST, PAGE_COMPANION),
     (ID_CAT_NAME, R_CAT_NAME, PAGE_COMPANION),
     (ID_POMO_FOCUS, R_POMO_FOCUS, PAGE_FOCUS_REM),
@@ -241,8 +237,6 @@ pub(super) const INPUT_FRAMES: [(i32, BoxRect, usize); 19] = [
     (ID_REM_WINDOW, R_REM_WINDOW, PAGE_FOCUS_REM),
     (ID_REM_AT, R_REM_AT, PAGE_FOCUS_REM),
     (ID_WEATHER_CITY, R_WEATHER_CITY, PAGE_APPEARANCE),
-    (ID_VOLUME, R_VOLUME, PAGE_AUDIO),
-    (ID_AMBIENT_VOL, R_AMBIENT_VOL, PAGE_AUDIO),
     (ID_LLM_MODEL, R_MODEL, PAGE_LLM_MODS),
     (ID_LLM_BASE_URL, R_BASE_URL, PAGE_LLM_MODS),
     (ID_LLM_KEY, R_KEY, PAGE_LLM_MODS),

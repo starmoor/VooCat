@@ -3,7 +3,10 @@
 use std::{io, path::Path};
 
 use whisker_core::paths::{AppDirs, current_exe_dir};
-use whisker_platform::{platform::Platform, settings::SettingsPatch};
+use whisker_platform::{
+    platform::Platform,
+    settings::{LiveSettingsPatch, SettingsPatch},
+};
 
 use super::{AppSettings, load, path, save, view};
 
@@ -159,6 +162,58 @@ pub(super) fn apply_patch_with_env(
     }
 
     outcome
+}
+
+/// 将设置面板非关键项的即时变更合并到当前配置并静默落盘（不触碰大模型配置、数据目录与提醒表）。
+pub fn apply_live_patch(
+    dirs: &AppDirs,
+    platform: &dyn Platform,
+    current: &AppSettings,
+    live: &LiveSettingsPatch,
+) -> (AppSettings, Vec<String>) {
+    let mut warnings = Vec::new();
+    let accessory_set =
+        super::parse_accessory_set(&live.accessory).unwrap_or_else(|| current.accessory_set());
+    let bubble_skin = super::parse_bubble_skin_setting(&live.bubble_skin)
+        .map_or_else(|| current.bubble_skin.clone(), |k| k.as_str().to_string());
+    let ui_theme = super::appearance::parse_ui_theme_setting(&live.ui_theme)
+        .map_or_else(|| current.ui_theme.clone(), str::to_string);
+    let ambient_sound =
+        super::AmbientSoundSetting::parse(&live.ambient_sound).unwrap_or(current.ambient_sound);
+    let next = AppSettings {
+        volume: live.volume.min(100),
+        muted: live.muted,
+        wander: live.wander,
+        do_not_disturb: live.do_not_disturb,
+        shadow_style: live.shadow_style,
+        pomodoro_focus_mins: super::clamp_pomodoro_minutes(live.pomodoro_focus_mins),
+        pomodoro_break_mins: super::clamp_pomodoro_minutes(live.pomodoro_break_mins),
+        ambient_sound,
+        ambient_volume: super::clamp_ambient_volume(live.ambient_volume),
+        ambient_follow_pomodoro: live.ambient_follow_pomodoro,
+        accessory: accessory_set.to_csv(),
+        accessories: accessory_set.to_keys(),
+        bubble_skin,
+        moonlight_tint: live.moonlight_tint,
+        ui_theme,
+        pet_scale_pct: whisker_platform::settings::sanitize_pet_scale_pct(live.pet_scale_pct),
+        weather_mode: live.weather_mode,
+        weather_manual: live.weather_manual,
+        weather_city: whisker_platform::settings::normalize_weather_city(&live.weather_city),
+        show_debug_menu: live.show_debug_menu,
+        ..current.clone()
+    };
+    if next != *current
+        && let Err(e) = save(dirs, &next)
+    {
+        warnings.push(format!("保存即时设置失败：{e}"));
+    }
+    if platform.autostart_status().ok() != Some(live.autostart)
+        && let Err(e) = platform.set_autostart(live.autostart)
+    {
+        warnings.push(format!("更新开机自启失败：{e}"));
+    }
+    (next, warnings)
 }
 
 /// 校验并应用单个 `ui_theme` 预设补丁（非法值返回 `InvalidInput` 且不修改原值）。

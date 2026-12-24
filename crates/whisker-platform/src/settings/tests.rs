@@ -216,3 +216,36 @@ fn pet_scale_pct_sanitize_and_preset_mapping() {
     assert_eq!(pet_scale_pct_from_index(3), 150);
     assert_eq!(pet_scale_pct_from_index(99), PET_SCALE_PCT_DEFAULT);
 }
+
+#[test]
+fn live_settings_patch_coalesces_to_latest() {
+    let base = LiveSettingsPatch {
+        volume: 80,
+        muted: false,
+        autostart: false,
+        wander: whisker_core::behavior::WanderFrequency::Rare,
+        do_not_disturb: false,
+        shadow_style: ShadowStyleSetting::Dark,
+        pomodoro_focus_mins: 25,
+        pomodoro_break_mins: 5,
+        accessory: "none".into(),
+        bubble_skin: "default".into(),
+        moonlight_tint: false,
+        ui_theme: "system".into(),
+        pet_scale_pct: 110,
+        weather_mode: WeatherModeSetting::Off,
+        weather_manual: whisker_core::event::WeatherKind::Clear,
+        weather_city: String::new(),
+        ambient_sound: "off".into(),
+        ambient_volume: 60,
+        ambient_follow_pomodoro: false,
+        show_debug_menu: false,
+    };
+    let mut second = base.clone();
+    second.pet_scale_pct = 135;
+    second.volume = 42;
+    push_live_patch(base);
+    push_live_patch(second.clone());
+    assert_eq!(take_live_patch(), Some(second));
+    assert_eq!(take_live_patch(), None);
+}

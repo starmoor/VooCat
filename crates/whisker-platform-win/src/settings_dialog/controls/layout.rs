@@ -14,7 +14,7 @@ use crate::{
     ui::{
         dropdown, move_child, scale_dpi,
         scroll_pane::{client_size, scroll_to, sync_scroll_bar},
-        segmented, set_child_font,
+        segmented, set_child_font, slider,
     },
 };
 
@@ -22,7 +22,7 @@ use super::super::sidebar::{PAGE_TITLES, SIDEBAR_W};
 use super::super::*;
 use super::{FOOTER_H, FontHandles, HEADER_H, page_content_height, rem_at_frame};
 use table::{
-    FontSlot::{Body, Caption, Combo, Section, Segmented, Semibold},
+    FontSlot::{Body, Caption, Combo, Section, Segmented, Semibold, Slider},
     LAYOUT_TABLE, PageScope,
 };
 
@@ -157,6 +157,7 @@ pub(in crate::settings_dialog) unsafe fn apply_layout(
                 Section => set_child_font(ctrl, fonts.section),
                 Caption => set_child_font(ctrl, fonts.caption),
                 Segmented => segmented::update_style(ctrl, (fonts.body, fonts.semibold), dpi),
+                Slider => slider::update_style(ctrl, fonts.body, dpi),
             }
             move_child(ctrl, dpi, tx, ty, r.w, r.h);
         }

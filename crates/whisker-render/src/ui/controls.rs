@@ -1,11 +1,12 @@
 //! macOS 15 风格控件外观渲染：按钮、开关、紧凑复选框、分段控件、面板背景与 Sheet 对话框底板。
 //! 所有控件均按精确物理像素输出预乘 RGBA，文字可由平台层 ClearType 叠加或直接自绘。
 //!
-//! 子模块导航：下拉选择框底板渲染 `dropdown`、面板与磨砂浮窗底板渲染 `panel`、分段控件底板渲染 `segmented`、开关与复选框底板渲染 `toggles`。
+//! 子模块导航：下拉选择框底板渲染 `dropdown`、面板与磨砂浮窗底板渲染 `panel`、分段控件底板渲染 `segmented`、滑块底板渲染 `slider`、开关与复选框底板渲染 `toggles`。
 
 mod dropdown;
 mod panel;
 mod segmented;
+mod slider;
 mod toggles;
 
 pub use dropdown::{DROPDOWN_CHEVRON_RESERVE, render_dropdown_frame};
@@ -15,6 +16,10 @@ pub use panel::{
     render_panel_bg_with_backdrop,
 };
 pub use segmented::render_segmented_frame;
+pub use slider::{
+    SLIDER_TRACK_PAD_LEFT, SLIDER_TRACK_PAD_RIGHT, SLIDER_VALUE_RESERVE, SliderState,
+    render_slider_frame, slider_track_bounds,
+};
 pub use toggles::{render_checkbox_frame, render_toggle_frame};
 
 use tiny_skia::{PathBuilder, Transform};
