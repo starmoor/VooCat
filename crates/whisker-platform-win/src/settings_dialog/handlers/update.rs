@@ -2,7 +2,7 @@
 
 use std::{
     collections::VecDeque,
-    sync::{Mutex, OnceLock},
+    sync::{Arc, Mutex, OnceLock},
     thread,
 };
 
@@ -36,14 +36,23 @@ struct UpdateResultItem {
 }
 
 static UPDATE_RESULTS: OnceLock<Mutex<VecDeque<UpdateResultItem>>> = OnceLock::new();
+static UPDATE_PROGRESS_TEXT: OnceLock<Mutex<Option<(u64, u64, String)>>> = OnceLock::new();
 
 fn result_queue() -> &'static Mutex<VecDeque<UpdateResultItem>> {
     UPDATE_RESULTS.get_or_init(|| Mutex::new(VecDeque::new()))
 }
 
+fn progress_slot() -> &'static Mutex<Option<(u64, u64, String)>> {
+    UPDATE_PROGRESS_TEXT.get_or_init(|| Mutex::new(None))
+}
+
 pub(in crate::settings_dialog) fn clear_results() {
+    whisker_platform::settings::set_update_progress_reporter(None);
     if let Ok(mut q) = result_queue().lock() {
         q.clear();
+    }
+    if let Ok(mut slot) = progress_slot().lock() {
+        *slot = None;
     }
 }
 
@@ -189,10 +198,21 @@ fn spawn_action(hwnd: HWND, action: UpdateAction, busy_status: &str) {
     }
 
     let hwnd_raw = hwnd.0 as usize;
+    whisker_platform::settings::set_update_progress_reporter(Some(Arc::new(move |msg: String| {
+        if let Ok(mut slot) = progress_slot().lock() {
+            *slot = Some((session_id, seq, msg));
+        }
+        let target = HWND(hwnd_raw as *mut core::ffi::c_void);
+        unsafe {
+            let _ = PostMessageW(Some(target), WM_UPDATE_PROGRESS, WPARAM(0), LPARAM(0));
+        }
+    })));
+
     let _ = thread::Builder::new()
         .name("voocat-updater-ui".into())
         .spawn(move || {
             let result = handler(action);
+            whisker_platform::settings::set_update_progress_reporter(None);
             if let Ok(mut q) = result_queue().lock() {
                 q.push_back(UpdateResultItem {
                     session_id,
@@ -264,6 +284,20 @@ pub(super) unsafe fn handle_open_release_page(hwnd: HWND) {
             PCWSTR::null(),
             SW_SHOWNORMAL,
         );
+    }
+}
+
+/// 收到后台更新线程推送的阶段/下载进度后实时刷新状态文案。
+pub(super) unsafe fn handle_update_progress(hwnd: HWND) {
+    let latest = progress_slot().lock().ok().and_then(|mut s| s.take());
+    let Some((sid, seq, text)) = latest else {
+        return;
+    };
+    let matches_active =
+        with_active(|s| s.update_busy && s.session_id == sid && s.update_seq == seq)
+            .unwrap_or(false);
+    if matches_active {
+        unsafe { set_text(hwnd, ID_UPDATE_STATUS, &text) };
     }
 }
 

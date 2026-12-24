@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 320 | 62411 | `lib.rs` / `main.rs` |
+| `voocat` | `crates/voocat/src/` | 320 | 62527 | `lib.rs` / `main.rs` |
 | `whisker-core` | `crates/whisker-core/src/` | 375 | 78819 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 21 | 3149 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 63 | 10391 | `lib.rs` |
-| `whisker-platform` | `crates/whisker-platform/src/` | 35 | 9019 | `lib.rs` |
-| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 162 | 33564 | `lib.rs` |
+| `whisker-platform` | `crates/whisker-platform/src/` | 35 | 9040 | `lib.rs` |
+| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 162 | 33603 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 132 | 28176 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 22 | 3731 | `main.rs` |
-| **合计** | - | **1130** | **229260** | - |
+| **合计** | - | **1130** | **229436** | - |
 
 ## 源码索引
 
-### voocat（320 个文件，62411 行）
+### voocat（320 个文件，62527 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -330,11 +330,11 @@
 | `settings/tests/theme.rs` | 全局 UI 主题预设持久化与补丁校验单元测试。 | 56 |
 | `settings/token_usage.rs` | 设置面板 Token 用量统计映射：复用 `runtime::token_usage`，保持四项计数独立不混淆。 | 47 |
 | `settings/view.rs` | 设置面板快照组装与提醒表变更落盘辅助。 | 216 |
-| `updater.rs` | 自动更新模块：支持自定义更新链接（GitHub 仓库地址 / Releases API / 自定义 JSON 清单）、SHA-256 校验与 Windows 单文件热替换。 | 500 |
-| `updater/install.rs` | 更新包下载、SHA-256 完整性校验、ZIP 解包与 Windows 单文件热替换重启逻辑。 | 237 |
+| `updater.rs` | 自动更新模块：支持自定义更新链接（GitHub 仓库地址 / Releases API / 自定义 JSON 清单）、SHA-256 校验与 Windows 单文件热替换。 | 508 |
+| `updater/install.rs` | 更新包下载、SHA-256 完整性校验、ZIP 解包与 Windows 单文件热替换重启逻辑。 | 325 |
 | `updater/prefs.rs` | 自动更新偏好持久化（`<数据根>/config/update.conf`）：保存自定义更新链接与启动静默检查开关。 | 73 |
 | `updater/sha256.rs` | 零外部依赖的 FIPS 180-4 SHA-256 摘要计算与 `.sha256` 校验文件解析。 | 114 |
-| `updater/tests.rs` | 自动更新模块单元测试：URL 归一化、版本号比较、GitHub/自定义 JSON 解析、SHA-256 与 ZIP 解包校验。 | 330 |
+| `updater/tests.rs` | 自动更新模块单元测试：URL 归一化、版本号比较、GitHub/自定义 JSON 解析、SHA-256 与 ZIP 解包校验。 | 350 |
 | `updater/zip_extract.rs` | 轻量 ZIP 解包器：使用工作区 `flate2` 从发布压缩包中安全提取目标 `voocat.exe` 字节。 | 139 |
 | `usage_log.rs` | 使用记录的落盘与读回：按天一个 JSONL 文件，每行一个焦点时段。只有传感器中枢往里写。 | 173 |
 | `usage_log/tests.rs` | 使用记录落盘、跨午夜滚动、坏行容错、旧文件清理与文件名日期解析测试。 | 155 |
@@ -826,7 +826,7 @@
 | `testkit.rs` | 测试公用的东西：带进程号与自增序号的临时 mods 目录、往里写 mod 与起宿主的助手、模式匹配的原味对照。 | 132 |
 | `tool.rs` | 工具：mod 登记给大模型用的能力。清单进大模型的工具表，调用回到 mod 的回调。 | 89 |
 
-### whisker-platform（35 个文件，9019 行）
+### whisker-platform（35 个文件，9040 行）
 
 > 路径前缀：`crates/whisker-platform/src/`
 
@@ -854,11 +854,11 @@
 | `settings/mods.rs` | 设置面板 Mod 加载列表的数据契约、操作请求枚举与列表行格式化辅助。 | 85 |
 | `settings/normalize.rs` | 设置面板表单保存时的纯逻辑归一化与校验辅助：番茄钟时长、模型供应商与数据目录比较。 | 112 |
 | `settings/reminders.rs` | 设置面板中的提醒数据契约、星期表达式解析与列表行格式化辅助。 | 586 |
-| `settings/session.rs` | 设置面板的扩展会话数据：猫名读写、按实例改名、删除实例请求暂存、模型列表拉取、Mod 管理、Token 用量与软件更新回调。 | 376 |
+| `settings/session.rs` | 设置面板的扩展会话数据：猫名读写、按实例改名、删除实例请求暂存、模型列表拉取、Mod 管理、Token 用量与软件更新回调。 | 394 |
 | `settings/tests.rs` | 设置面板数据契约、会话扩展与令牌隔离单元测试；提醒与星期用例见 `reminder_and_weekdays`。 | 251 |
 | `settings/tests/reminder_and_weekdays.rs` | 设置面板提醒模式与星期输入解析格式化单元测试。 | 128 |
 | `settings/token_usage.rs` | 设置面板 Token 用量统计的数据契约与多行文本格式化辅助（四项分项展示，不含合并混淆）。 | 107 |
-| `settings/updater.rs` | 设置面板「软件更新」页的数据契约：自定义更新源配置、检查结果与异步下载安装回调。 | 84 |
+| `settings/updater.rs` | 设置面板「软件更新」页的数据契约：自定义更新源配置、检查结果与异步下载安装回调。 | 87 |
 | `sound.rs` | 跨平台程序化音频合成器（22050Hz 16-bit 单声道 PCM，零外部依赖）。 | 400 |
 | `sound/ambient.rs` | 纯程序化伴随环境音合成器（ID-58）：零外部音频文件，纯数学生成可无缝循环的呼噜、细雨与暖阳微噪 PCM/WAV。 | 477 |
 | `sound/ambient_player.rs` | 跨平台伴随环境音循环播放后端（ID-58）：Windows 侧基于 Win32 `PlaySoundW` 异步内存 WAV 循环（切歌/停播即刻生效、零句柄与缓冲泄漏），非 Windows 侧提供无副作用安全桩与录制器供离线单测校验。 | 274 |
@@ -868,7 +868,7 @@
 | `sticky_notes.rs` | 迷你桌面便签与今日专注待办数据模型（零外部依赖）：最多 5 条今日小目标，支持增删勾选、按日归档、JSON 编解码与测试弹窗钩子。 | 566 |
 | `surface.rs` | Surface：宠物窗口的抽象。运行时只认这个 trait，Windows 与 macOS 各自实现。 | 106 |
 
-### whisker-platform-win（162 个文件，33564 行）
+### whisker-platform-win（162 个文件，33603 行）
 
 > 路径前缀：`crates/whisker-platform-win/src/`
 
@@ -962,7 +962,7 @@
 | `settings_dialog/controls/layout/tests.rs` | 设置面板 5 分页×3 提醒模式几何防重叠、右边界防裁切与按钮最小高度单元测试。 | 176 |
 | `settings_dialog/controls/populate.rs` | 设置面板 5 分页单列分组卡片控件填充、外观/天气/白噪音选项映射与数据目录初始提示文案生成。 | 488 |
 | `settings_dialog/focus_rem.rs` | 设置面板第 6 页「专注与提醒」的 Win32 布局规格与卡片转换（纯逻辑已下沉至 `whisker_platform::settings::reminders`）。 | 76 |
-| `settings_dialog/handlers.rs` | 设置面板的消息分发、自绘背景、焦点环、DPI 切换与提醒/实例/数据目录操作辅助函数。 | 417 |
+| `settings_dialog/handlers.rs` | 设置面板的消息分发、自绘背景、焦点环、DPI 切换与提醒/实例/数据目录操作辅助函数。 | 421 |
 | `settings_dialog/handlers/data_dir.rs` | 设置面板的数据目录打开与系统文件夹选择对话框操作。 | 127 |
 | `settings_dialog/handlers/font_tuning.rs` | 设置面板「高级与数据」分页的界面字体、字号、字重与右键菜单比例实时微调卡片。 | 508 |
 | `settings_dialog/handlers/models.rs` | 设置面板大模型列表的后台线程异步拉取、序号防串台、供应商切换清理与下拉选择交互。 | 227 |
@@ -973,8 +973,8 @@
 | `settings_dialog/handlers/paint_and_dpi/pane.rs` | 设置面板右侧滚动子视口的离屏 DIB 背景缓存、局部焦点环叠加与 Page 5 自绘胶囊/提醒卡片绘制。 | 469 |
 | `settings_dialog/handlers/paint_and_dpi/pane/interaction.rs` | 设置面板右侧滚动子视口内的悬停、移出与左键点击交互（含 Page 5 自绘胶囊、提醒卡片与输入框焦点命中）。 | 225 |
 | `settings_dialog/handlers/token_usage.rs` | 设置面板 Page 3 Card 2「Token 用量」卡片：按今日/累计及分项展示 `in / out / cache_read / cache_write`。 | 61 |
-| `settings_dialog/handlers/update.rs` | 设置面板「软件更新」分页：支持自定义更新链接、后台检查新版本、展示发行说明与一键下载热替换更新。 | 366 |
-| `settings_dialog/ids.rs` | 设置面板窗口样式、消息常量与全部子控件 ID 定义。 | 157 |
+| `settings_dialog/handlers/update.rs` | 设置面板「软件更新」分页：支持自定义更新链接、后台检查新版本、展示发行说明与一键下载热替换更新。 | 400 |
+| `settings_dialog/ids.rs` | 设置面板窗口样式、消息常量与全部子控件 ID 定义。 | 158 |
 | `settings_dialog/instances.rs` | 设置面板 Card 4「实例管理」交互逻辑：选中回填猫名、按实例改名、停止实例与安全删除。 | 211 |
 | `settings_dialog/instances/rename.rs` | 设置面板实例改名逻辑：猫名校验、按实例写回 `persona.toml` 与列表行刷新。 | 135 |
 | `settings_dialog/reminders.rs` | 设置面板「定时提醒」多模式（周期 / 每天定点 / 单次定点）交互与时间解析。 | 208 |

@@ -82,3 +82,6 @@ pub enum UpdateActionOutcome {
 /// 供设置面板在后台线程调用的更新处理回调（打开面板前由运行时注入、关闭后清空）。
 pub type UpdateHandler =
     Arc<dyn Fn(UpdateAction) -> Result<UpdateActionOutcome, String> + Send + Sync>;
+
+/// 供后台更新线程向设置面板推送阶段与下载进度的实时回调（由平台层注册、完成后清空）。
+pub type UpdateProgressReporter = Arc<dyn Fn(String) + Send + Sync>;

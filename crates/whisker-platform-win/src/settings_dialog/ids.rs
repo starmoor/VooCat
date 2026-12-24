@@ -23,6 +23,7 @@ pub(super) const BST_CHECKED_VAL: usize = 1;
 pub(super) const WM_MODELS_DONE: u32 = WM_APP + 10;
 pub(super) const WM_MODS_DONE: u32 = WM_APP + 11;
 pub(super) const WM_UPDATE_DONE: u32 = WM_APP + 12;
+pub(super) const WM_UPDATE_PROGRESS: u32 = WM_APP + 13;
 
 pub(super) const ID_LLM_ENABLED: i32 = 101;
 pub(super) const ID_LLM_PROVIDER: i32 = 102;

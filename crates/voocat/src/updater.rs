@@ -432,12 +432,20 @@ fn fetch_single_source(agent: &ureq::Agent, url: &str) -> Result<String, String>
 pub(crate) fn check_for_updates(custom_url: &str) -> Result<UpdateCheckOutcome, String> {
     let candidates = build_update_candidates(custom_url, COMPILE_TIME_UPDATE_URL)?;
     let agent = ureq::Agent::config_builder()
+        .timeout_connect(Some(Duration::from_secs(10)))
         .timeout_global(Some(CHECK_TIMEOUT))
         .build()
         .new_agent();
     let mut last_err = None;
-    for url in candidates {
-        match fetch_single_source(&agent, &url)
+    for (idx, url) in candidates.iter().enumerate() {
+        if idx == 0 {
+            whisker_platform::settings::report_update_progress("正在连接更新源检查新版本…");
+        } else {
+            whisker_platform::settings::report_update_progress(
+                "主更新源暂不可达，正在切换官方源重试…",
+            );
+        }
+        match fetch_single_source(&agent, url)
             .and_then(|body| parse_release_response(&body, CURRENT_VERSION))
         {
             Ok(outcome) => return Ok(outcome),
