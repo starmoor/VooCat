@@ -148,6 +148,7 @@ impl App {
         let memory_summary = format_memory_summary(memory_notes);
         let engagement = self.world.engagement_snapshot();
         let weather_sync_summary = self.weather_sync_summary();
+        let bio = self.build_bio_debug_snapshot();
         DebugSnapshot {
             id: self.id.clone(),
             behavior: self.world.behavior().label().to_string(),
@@ -246,6 +247,7 @@ impl App {
             weather_sync_summary,
             log: (self.debug_log_seq, self.debug_log_text.clone()),
             feedback: self.debug_feedback.clone(),
+            bio,
         }
     }
 }

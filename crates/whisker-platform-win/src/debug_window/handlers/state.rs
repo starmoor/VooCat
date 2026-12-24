@@ -5,7 +5,9 @@ use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Gdi::InvalidateRect;
 use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, ShowWindow};
 
-use super::super::{CtrlSet, DEBUG_WIN, ID_LOG_EDIT, NUM_DIRECT, NUM_EDITS, paint};
+use super::super::{
+    CtrlSet, DEBUG_WIN, ID_LOG_EDIT, NUM_DIRECT, NUM_EDITS, bio_card::NUM_BIO_EDITS, paint,
+};
 
 pub(super) unsafe fn hide_window(hwnd: HWND) {
     let _ = DEBUG_WIN.try_with(|slot| {
@@ -14,6 +16,7 @@ pub(super) unsafe fn hide_window(hwnd: HWND) {
         {
             win.visible = false;
             win.dirty = [false; NUM_EDITS];
+            win.bio_dirty = [false; NUM_BIO_EDITS];
             win.scroll.reset_wheel();
             win.pane_cache = None;
         }
@@ -42,6 +45,17 @@ pub(super) fn set_dirty(idx: usize, val: bool) {
             && idx < NUM_EDITS
         {
             win.dirty[idx] = val;
+        }
+    });
+}
+
+pub(super) fn set_bio_dirty(idx: usize, val: bool) {
+    let _ = DEBUG_WIN.try_with(|slot| {
+        if let Ok(mut g) = slot.try_borrow_mut()
+            && let Some(win) = g.as_mut()
+            && idx < NUM_BIO_EDITS
+        {
+            win.bio_dirty[idx] = val;
         }
     });
 }

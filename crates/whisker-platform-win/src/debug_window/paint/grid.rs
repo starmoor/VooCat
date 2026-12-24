@@ -77,6 +77,11 @@ const MATRIX_BTN_H: i32 = 30;
 /// 底部全宽 CLI 快捷入口卡片的顶部 Y 与内边距左缘。
 pub(in crate::debug_window) const CLI_CARD_Y: i32 = 1225;
 pub(in crate::debug_window) const CLI_INNER_X: i32 = OUTER_X + CARD_PAD_X;
+/// 底部全宽 T6 生理共振卡片的顶部 Y、高度与内边距范围。
+pub(in crate::debug_window) const BIO_CARD_Y: i32 = 1357;
+const BIO_CARD_H: i32 = 454;
+pub(in crate::debug_window) const BIO_INNER_X: i32 = OUTER_X + CARD_PAD_X;
+pub(in crate::debug_window) const BIO_INNER_W: i32 = OUTER_W - CARD_PAD_X * 2;
 
 pub(in crate::debug_window) const CARD_TELEMETRY: usize = 0;
 pub(in crate::debug_window) const CARD_BASE: usize = 1;
@@ -91,9 +96,11 @@ pub(in crate::debug_window) const CARD_EXPERIMENTS: usize = 9;
 pub(in crate::debug_window) const CARD_SWITCHES: usize = 10;
 #[cfg(test)]
 pub(in crate::debug_window) const CARD_CLI: usize = 11;
+#[cfg(test)]
+pub(in crate::debug_window) const CARD_BIO: usize = 12;
 
-/// 滚动视口内的 12 张分组卡片（顶部通栏 + 左 6 + 右 4 + 底部全宽 CLI）。
-pub(in crate::debug_window) const PANE_CARDS: [CardSpec; 12] = [
+/// 滚动视口内的 13 张分组卡片（顶部通栏 + 左 6 + 右 4 + 底部全宽 CLI + 底部全宽 T6 生理共振）。
+pub(in crate::debug_window) const PANE_CARDS: [CardSpec; 13] = [
     CardSpec::new(OUTER_X as f32, 10.0, OUTER_W as f32, 236.0), // 0: 顶部通栏遥测与陪伴状态
     CardSpec::new(LEFT_CARD_X as f32, 256.0, LEFT_CARD_W as f32, 201.0), // 1: 基础数值 (0-100)
     CardSpec::new(LEFT_CARD_X as f32, 467.0, LEFT_CARD_W as f32, 132.0), // 2: 性格 (0-100)
@@ -106,10 +113,16 @@ pub(in crate::debug_window) const PANE_CARDS: [CardSpec; 12] = [
     CardSpec::new(RIGHT_CARD_X as f32, 686.0, RIGHT_CARD_W as f32, 142.0), // 9: 隐藏实验与回顾 (4×2)
     CardSpec::new(RIGHT_CARD_X as f32, 838.0, RIGHT_CARD_W as f32, 377.0), // 10: 调试开关与穿窗实验
     CardSpec::new(OUTER_X as f32, CLI_CARD_Y as f32, OUTER_W as f32, 122.0), // 11: 常用 CLI 快捷入口
+    CardSpec::new(
+        OUTER_X as f32,
+        BIO_CARD_Y as f32,
+        OUTER_W as f32,
+        BIO_CARD_H as f32,
+    ), // 12: 生理共振（T6 · 仅内存）
 ];
 
-/// 卡片内部分组水平分隔线（左遥测区陪伴分隔线 + 右栏调试开关/穿窗实验/说明分隔线）。
-pub(in crate::debug_window) const PANE_DIVIDERS: [DividerSpec; 3] = [
+/// 卡片内部分组水平分隔线（左遥测区 + 右栏调试开关 + T6 生理共振四分区）。
+pub(in crate::debug_window) const PANE_DIVIDERS: [DividerSpec; 6] = [
     DividerSpec {
         x0: TOP_LEFT_X as f32,
         x1: (TOP_LEFT_X + TOP_COL_W) as f32,
@@ -124,6 +137,21 @@ pub(in crate::debug_window) const PANE_DIVIDERS: [DividerSpec; 3] = [
         x0: RIGHT_INNER_X as f32,
         x1: (RIGHT_INNER_X + RIGHT_INNER_W) as f32,
         y: 1003.0,
+    },
+    DividerSpec {
+        x0: BIO_INNER_X as f32,
+        x1: (BIO_INNER_X + BIO_INNER_W) as f32,
+        y: (BIO_CARD_Y + 174) as f32,
+    },
+    DividerSpec {
+        x0: BIO_INNER_X as f32,
+        x1: (BIO_INNER_X + BIO_INNER_W) as f32,
+        y: (BIO_CARD_Y + 238) as f32,
+    },
+    DividerSpec {
+        x0: BIO_INNER_X as f32,
+        x1: (BIO_INNER_X + BIO_INNER_W) as f32,
+        y: (BIO_CARD_Y + 312) as f32,
     },
 ];
 

@@ -367,6 +367,8 @@ pub(super) unsafe fn build_controls(
 
         // 底部全宽卡片（Card 11）：常用 CLI 快捷入口
         super::cli_bar::build_cli_bar(pane, inst, fonts, dpi, &mut c);
+        // 底部全宽卡片（Card 12）：Wave 3 T6 生理共振四分区
+        super::bio_card::build_bio_card(pane, inst, fonts, dpi, &mut c);
 
         // 固定日志区与底栏（位置由 scroll 模块在 WM_SIZE 维护）
         c.log_hdr = footer.header("运行与动作日志", 12, 518, 220, ID_LOG_HDR);

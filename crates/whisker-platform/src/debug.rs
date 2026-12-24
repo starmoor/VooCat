@@ -113,6 +113,7 @@ pub enum DebugAction {
     PomodoroSkip,
     PomodoroStop,
     RunCli(DebugCliCommand),
+    Bio(crate::bio_debug::BioDebugAction),
 }
 
 /// 调试窗口展示用的完整只读快照。
@@ -189,6 +190,7 @@ pub struct DebugSnapshot {
     pub weather_sync_summary: String,
     pub log: (u64, String),
     pub feedback: Option<(u64, String)>,
+    pub bio: crate::bio_debug::BioDebugSnapshot,
 }
 
 #[cfg(test)]
@@ -200,6 +202,7 @@ mod tests {
         let snap = DebugSnapshot::default();
         assert!(snap.pomodoro_summary.is_empty());
         assert!(snap.memory_summary.is_empty());
+        assert!(snap.bio.override_banner.is_none());
         let actions = [
             DebugAction::PomodoroStart25,
             DebugAction::PomodoroTogglePause,
@@ -225,7 +228,8 @@ mod tests {
             DebugAction::RunCli(DebugCliCommand::Replay {
                 path: "sample.ndjson".into(),
             }),
+            DebugAction::Bio(crate::bio_debug::BioDebugAction::ResetTuning),
         ];
-        assert_eq!(actions.len(), 17);
+        assert_eq!(actions.len(), 18);
     }
 }
