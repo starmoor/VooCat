@@ -301,3 +301,30 @@ fn sanitize_version_and_size_limit_and_zip_path_safety() {
     assert!(!zip_extract::is_target_exe_entry("C:voocat.exe"));
     assert!(!zip_extract::is_target_exe_entry("dir/voo\0cat.exe"));
 }
+
+#[test]
+fn build_update_candidates_prefers_mirror_with_github_fallback() {
+    let gh_api = format!(
+        "{}://{GITHUB_API_HOST}/repos/{DEFAULT_GITHUB_OWNER}/{DEFAULT_GITHUB_REPO}/releases/latest",
+        "https"
+    );
+    let mirror = format!("{}://{}/voocat/latest.json", "http", "127.0.0.1:9090");
+    let custom = format!("{}://{}/custom.json", "http", "127.0.0.1:8080");
+
+    assert_eq!(
+        build_update_candidates("", Some(&mirror)).unwrap(),
+        vec![mirror.clone(), gh_api.clone()]
+    );
+    assert_eq!(
+        build_update_candidates("", None).unwrap(),
+        vec![gh_api.clone()]
+    );
+    assert_eq!(
+        build_update_candidates("", Some(&github_default_update_url())).unwrap(),
+        vec![gh_api]
+    );
+    assert_eq!(
+        build_update_candidates(&custom, Some(&mirror)).unwrap(),
+        vec![custom]
+    );
+}

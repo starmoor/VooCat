@@ -50,6 +50,14 @@ pub(crate) fn is_valid_http_url(raw: &str) -> bool {
         && !rest.chars().any(|c| c.is_whitespace() || c.is_control())
 }
 
+/// 官方 GitHub Releases 默认地址（同时作为自定义编译期镜像源不可达时的兜底源）。
+pub(crate) fn github_default_update_url() -> String {
+    format!(
+        "{}://{GITHUB_HOST}/{DEFAULT_GITHUB_OWNER}/{DEFAULT_GITHUB_REPO}/releases/latest",
+        "https"
+    )
+}
+
 /// 返回默认更新源地址：优先使用编译期 `VOOCAT_UPDATE_URL`，否则回退 `starmoor/VooCat` 的 GitHub Releases。
 pub(crate) fn default_update_url() -> String {
     if let Some(url) = COMPILE_TIME_UPDATE_URL {
@@ -58,10 +66,30 @@ pub(crate) fn default_update_url() -> String {
             return trimmed.to_string();
         }
     }
-    format!(
-        "{}://{GITHUB_HOST}/{DEFAULT_GITHUB_OWNER}/{DEFAULT_GITHUB_REPO}/releases/latest",
-        "https"
-    )
+    github_default_update_url()
+}
+
+/// 根据用户输入与编译期默认源生成有序检查候选列表：
+/// - 用户显式填写 `custom_url` 时仅检查该自定义源；
+/// - 留空走默认源且编译期注入了镜像源时，优先检查镜像源，失败后自动回退官方 GitHub Releases。
+pub(crate) fn build_update_candidates(
+    custom_url: &str,
+    compile_time_url: Option<&str>,
+) -> Result<Vec<String>, String> {
+    let trimmed = custom_url.trim();
+    if !trimmed.is_empty() {
+        return Ok(vec![normalize_update_url(trimmed)?]);
+    }
+    let github_api = normalize_update_url(&github_default_update_url())?;
+    let Some(mirror_raw) = compile_time_url.map(str::trim).filter(|s| !s.is_empty()) else {
+        return Ok(vec![github_api]);
+    };
+    let mirror = normalize_update_url(mirror_raw)?;
+    if mirror == github_api {
+        Ok(vec![github_api])
+    } else {
+        Ok(vec![mirror, github_api])
+    }
 }
 
 /// 构建设置面板「软件更新」页初始配置快照。
@@ -381,30 +409,42 @@ fn fetch_json_body(agent: &ureq::Agent, url: &str) -> Result<String, FetchJsonEr
         .map_err(|e| FetchJsonError::Other(format!("更新清单不是有效 UTF-8：{e}")))
 }
 
-/// 向指定更新源（空串走默认源）发起检查请求。
-pub(crate) fn check_for_updates(custom_url: &str) -> Result<UpdateCheckOutcome, String> {
-    let url = normalize_update_url(custom_url)?;
-    let agent = ureq::Agent::config_builder()
-        .timeout_global(Some(CHECK_TIMEOUT))
-        .build()
-        .new_agent();
-    let body = match fetch_json_body(&agent, &url) {
-        Ok(b) => b,
+fn fetch_single_source(agent: &ureq::Agent, url: &str) -> Result<String, String> {
+    match fetch_json_body(agent, url) {
+        Ok(b) => Ok(b),
         Err(FetchJsonError::NotFound) => {
-            if let Some(fallback_url) = releases_list_fallback_url(&url) {
-                fetch_json_body(&agent, &fallback_url).map_err(|e| match e {
+            if let Some(fallback_url) = releases_list_fallback_url(url) {
+                fetch_json_body(agent, &fallback_url).map_err(|e| match e {
                     FetchJsonError::NotFound => {
                         "请求更新源失败：404（仓库不存在或为私有仓库）".to_string()
                     }
                     FetchJsonError::Other(msg) => format!("请求更新源失败：{msg}"),
-                })?
+                })
             } else {
-                return Err("请求更新源失败：404（目标地址不存在）".to_string());
+                Err("请求更新源失败：404（目标地址不存在）".to_string())
             }
         }
-        Err(FetchJsonError::Other(msg)) => return Err(format!("请求更新源失败：{msg}")),
-    };
-    parse_release_response(&body, CURRENT_VERSION)
+        Err(FetchJsonError::Other(msg)) => Err(format!("请求更新源失败：{msg}")),
+    }
+}
+
+/// 向指定更新源（空串走默认源；若编译期注入镜像源则镜像优先、失败自动回退 GitHub）发起检查请求。
+pub(crate) fn check_for_updates(custom_url: &str) -> Result<UpdateCheckOutcome, String> {
+    let candidates = build_update_candidates(custom_url, COMPILE_TIME_UPDATE_URL)?;
+    let agent = ureq::Agent::config_builder()
+        .timeout_global(Some(CHECK_TIMEOUT))
+        .build()
+        .new_agent();
+    let mut last_err = None;
+    for url in candidates {
+        match fetch_single_source(&agent, &url)
+            .and_then(|body| parse_release_response(&body, CURRENT_VERSION))
+        {
+            Ok(outcome) => return Ok(outcome),
+            Err(err) => last_err = Some(err),
+        }
+    }
+    Err(last_err.unwrap_or_else(|| "未能连接到任何更新源".to_string()))
 }
 
 /// 处理设置面板「软件更新」页发来的所有更新动作。
