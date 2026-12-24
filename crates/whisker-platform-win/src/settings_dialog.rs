@@ -94,9 +94,6 @@ struct DialogState {
     mod_seq: u64,
     mod_busy: bool,
     pending_import_zip: Option<String>,
-    update_seq: u64,
-    update_busy: bool,
-    update_release: Option<whisker_platform::settings::UpdateReleaseInfo>,
 }
 
 thread_local! {
@@ -177,7 +174,7 @@ fn finish_and_destroy() -> Option<SettingsPatch> {
     SETTINGS_HWND.store(0, Ordering::Release);
     handlers::clear_model_results();
     handlers::clear_mod_results();
-    handlers::clear_update_results();
+    handlers::detach_update_window();
     handlers::clear_font_choices();
     let (hwnd, saved) = info?;
     if !hwnd.is_invalid() {
@@ -203,7 +200,7 @@ fn open_window(view: &SettingsView) -> io::Result<HWND> {
     init_common_controls();
     handlers::clear_model_results();
     handlers::clear_mod_results();
-    handlers::clear_update_results();
+    handlers::detach_update_window();
     let session_id = NEXT_SESSION_ID.fetch_add(1, Ordering::Relaxed);
     let initial_ui_theme =
         whisker_render::ui::UiThemeSpec::parse(&view.ui_theme).unwrap_or_else(theme::spec);
@@ -287,9 +284,6 @@ fn open_window(view: &SettingsView) -> io::Result<HWND> {
                 mod_seq: 0,
                 mod_busy: false,
                 pending_import_zip: None,
-                update_seq: 0,
-                update_busy: false,
-                update_release: None,
             });
         });
 

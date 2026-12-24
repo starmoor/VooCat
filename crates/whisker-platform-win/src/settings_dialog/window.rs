@@ -107,6 +107,7 @@ impl Drop for DialogGuard {
         SETTINGS_HWND.store(0, Ordering::Release);
         handlers::clear_model_results();
         handlers::clear_mod_results();
+        handlers::detach_update_window();
         handlers::clear_font_choices();
         if !self.hwnd.is_invalid() {
             // SAFETY: 句柄由本线程创建并独占持有。

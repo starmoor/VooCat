@@ -77,6 +77,8 @@ pub enum UpdateActionOutcome {
         version: String,
         restart_requested: bool,
     },
+    /// 下载已被用户主动取消。
+    Cancelled,
 }
 
 /// 供设置面板在后台线程调用的更新处理回调（打开面板前由运行时注入、关闭后清空）。

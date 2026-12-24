@@ -8,7 +8,7 @@ use std::{
 };
 
 use whisker_core::paths::AppDirs;
-use whisker_platform::settings::report_update_progress;
+use whisker_platform::settings::{is_update_cancelled, report_update_progress};
 
 use super::{sha256, zip_extract};
 
@@ -19,6 +19,27 @@ const PROGRESS_INTERVAL: Duration = Duration::from_millis(120);
 const MAX_DOWNLOAD_BYTES: usize = 128 * 1024 * 1024;
 const USER_AGENT: &str = concat!("VooCat/", env!("CARGO_PKG_VERSION"));
 pub(crate) const RELAUNCH_ENV_FLAG: &str = "VOOCAT_UPDATE_RELAUNCH";
+
+/// 下载并安装更新的结果。
+pub(crate) enum InstallOutcome {
+    Installed { restart_requested: bool },
+    Cancelled,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum FetchError {
+    Cancelled,
+    Message(String),
+}
+
+impl FetchError {
+    fn map_msg(self, f: impl FnOnce(String) -> String) -> Self {
+        match self {
+            Self::Cancelled => Self::Cancelled,
+            Self::Message(m) => Self::Message(f(m)),
+        }
+    }
+}
 
 /// 启动时静默清理上一次自动更新遗留的 `voocat.old.exe`。
 pub(crate) fn cleanup_old_binary() {
@@ -65,9 +86,14 @@ pub(crate) fn download_and_verify_exe(
     download_url: &str,
     sha256_url: Option<&str>,
     inline_sha256: Option<&str>,
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, FetchError> {
+    if is_update_cancelled() {
+        return Err(FetchError::Cancelled);
+    }
     if !super::is_valid_http_url(download_url) {
-        return Err("更新包下载地址无效（仅支持 https:// 或 http://）".to_string());
+        return Err(FetchError::Message(
+            "更新包下载地址无效（仅支持 https:// 或 http://）".to_string(),
+        ));
     }
     let agent = ureq::Agent::config_builder()
         .timeout_connect(Some(CONNECT_TIMEOUT))
@@ -75,15 +101,21 @@ pub(crate) fn download_and_verify_exe(
         .build()
         .new_agent();
     let payload = fetch_bytes(&agent, download_url, MAX_DOWNLOAD_BYTES, true)
-        .map_err(|e| format!("下载更新包失败：{e}"))?;
+        .map_err(|e| e.map_msg(|m| format!("下载更新包失败：{m}")))?;
+    if is_update_cancelled() {
+        return Err(FetchError::Cancelled);
+    }
     if payload.is_empty() {
-        return Err("下载到的更新包为空".to_string());
+        return Err(FetchError::Message("下载到的更新包为空".to_string()));
     }
 
     if sha256_url.is_some_and(|s| !s.trim().is_empty()) {
         report_update_progress("下载完成，正在获取 SHA-256 校验文件…");
     }
     let expected_hashes = collect_expected_hashes(sha256_url, inline_sha256)?;
+    if is_update_cancelled() {
+        return Err(FetchError::Cancelled);
+    }
     let is_zip = payload.len() >= 4 && &payload[..4] == b"PK\x03\x04";
     report_update_progress(if is_zip {
         "下载完成，正在解压并校验 SHA-256…"
@@ -91,7 +123,7 @@ pub(crate) fn download_and_verify_exe(
         "下载完成，正在校验 SHA-256…"
     });
     let exe_bytes = if is_zip {
-        zip_extract::extract_voocat_exe(&payload)?
+        zip_extract::extract_voocat_exe(&payload).map_err(FetchError::Message)?
     } else {
         payload.clone()
     };
@@ -107,13 +139,17 @@ pub(crate) fn download_and_verify_exe(
             .iter()
             .any(|h| h.eq_ignore_ascii_case(&pkg_hash) || h.eq_ignore_ascii_case(&exe_hash));
         if !matched {
-            return Err("更新包 SHA-256 校验失败，已中止安装（文件可能损坏或被篡改）".to_string());
+            return Err(FetchError::Message(
+                "更新包 SHA-256 校验失败，已中止安装（文件可能损坏或被篡改）".to_string(),
+            ));
         }
     }
 
     // 校验 Windows PE 魔数（MZ）防止把 HTML 错误页当成 exe 覆盖。
     if exe_bytes.len() < 2 || &exe_bytes[..2] != b"MZ" {
-        return Err("下载内容不是有效的 Windows 可执行文件（缺少 MZ 头）".to_string());
+        return Err(FetchError::Message(
+            "下载内容不是有效的 Windows 可执行文件（缺少 MZ 头）".to_string(),
+        ));
     }
 
     Ok(exe_bytes)
@@ -122,17 +158,24 @@ pub(crate) fn download_and_verify_exe(
 fn collect_expected_hashes(
     sha256_url: Option<&str>,
     inline_sha256: Option<&str>,
-) -> Result<Vec<String>, String> {
+) -> Result<Vec<String>, FetchError> {
     let mut hashes = Vec::new();
     if let Some(raw) = inline_sha256.map(str::trim).filter(|s| !s.is_empty()) {
         if !sha256::is_sha256_hex(raw) {
-            return Err("更新清单中的 sha256 格式无效（应为 64 位十六进制）".to_string());
+            return Err(FetchError::Message(
+                "更新清单中的 sha256 格式无效（应为 64 位十六进制）".to_string(),
+            ));
         }
         hashes.push(raw.to_ascii_lowercase());
     }
     if let Some(url) = sha256_url.map(str::trim).filter(|s| !s.is_empty()) {
+        if is_update_cancelled() {
+            return Err(FetchError::Cancelled);
+        }
         if !super::is_valid_http_url(url) {
-            return Err("SHA-256 校验文件地址无效（仅支持 https:// 或 http://）".to_string());
+            return Err(FetchError::Message(
+                "SHA-256 校验文件地址无效（仅支持 https:// 或 http://）".to_string(),
+            ));
         }
         let agent = ureq::Agent::config_builder()
             .timeout_connect(Some(CONNECT_TIMEOUT))
@@ -140,11 +183,13 @@ fn collect_expected_hashes(
             .build()
             .new_agent();
         let bytes = fetch_bytes(&agent, url, 64 * 1024, false)
-            .map_err(|e| format!("下载 SHA-256 校验文件失败：{e}"))?;
+            .map_err(|e| e.map_msg(|m| format!("下载 SHA-256 校验文件失败：{m}")))?;
         let text = String::from_utf8_lossy(&bytes);
         let parsed = sha256::parse_sha256_list(&text);
         if parsed.is_empty() {
-            return Err("SHA-256 校验文件中未解析出有效摘要".to_string());
+            return Err(FetchError::Message(
+                "SHA-256 校验文件中未解析出有效摘要".to_string(),
+            ));
         }
         for (hex, _) in parsed {
             if !hashes.contains(&hex) {
@@ -214,7 +259,10 @@ fn fetch_bytes(
     url: &str,
     max_bytes: usize,
     report_progress: bool,
-) -> Result<Vec<u8>, String> {
+) -> Result<Vec<u8>, FetchError> {
+    if is_update_cancelled() {
+        return Err(FetchError::Cancelled);
+    }
     if report_progress {
         report_update_progress("正在连接下载服务器…");
     }
@@ -222,7 +270,16 @@ fn fetch_bytes(
         .get(url)
         .header("User-Agent", USER_AGENT)
         .call()
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| {
+            if is_update_cancelled() {
+                FetchError::Cancelled
+            } else {
+                FetchError::Message(e.to_string())
+            }
+        })?;
+    if is_update_cancelled() {
+        return Err(FetchError::Cancelled);
+    }
     let total_len = resp
         .headers()
         .get("content-length")
@@ -242,17 +299,27 @@ fn fetch_bytes(
         report_update_progress(format_download_progress(0, total_len, Duration::ZERO));
     }
     loop {
-        let n = reader
-            .read(&mut buf)
-            .map_err(|e| format!("读取响应流失败：{e}"))?;
+        if is_update_cancelled() {
+            return Err(FetchError::Cancelled);
+        }
+        let n = reader.read(&mut buf).map_err(|e| {
+            if is_update_cancelled() {
+                FetchError::Cancelled
+            } else {
+                FetchError::Message(format!("读取响应流失败：{e}"))
+            }
+        })?;
+        if is_update_cancelled() {
+            return Err(FetchError::Cancelled);
+        }
         if n == 0 {
             break;
         }
         if out.len().saturating_add(n) > max_bytes {
-            return Err(format!(
+            return Err(FetchError::Message(format!(
                 "文件超出大小上限（{}）",
                 format_size_limit(max_bytes)
-            ));
+            )));
         }
         out.extend_from_slice(&buf[..n]);
         if report_progress && last_report.elapsed() >= PROGRESS_INTERVAL {
@@ -264,7 +331,7 @@ fn fetch_bytes(
             last_report = Instant::now();
         }
     }
-    if report_progress {
+    if report_progress && !is_update_cancelled() {
         report_update_progress(format_download_progress(
             out.len() as u64,
             total_len,
@@ -282,8 +349,15 @@ pub(crate) fn install_and_relaunch(
     download_url: &str,
     sha256_url: Option<&str>,
     inline_sha256: Option<&str>,
-) -> Result<bool, String> {
-    let exe_bytes = download_and_verify_exe(download_url, sha256_url, inline_sha256)?;
+) -> Result<InstallOutcome, String> {
+    let exe_bytes = match download_and_verify_exe(download_url, sha256_url, inline_sha256) {
+        Ok(bytes) => bytes,
+        Err(FetchError::Cancelled) => return Ok(InstallOutcome::Cancelled),
+        Err(FetchError::Message(msg)) => return Err(msg),
+    };
+    if is_update_cancelled() {
+        return Ok(InstallOutcome::Cancelled);
+    }
     let cur_exe = std::env::current_exe().map_err(|e| format!("无法定位当前程序路径：{e}"))?;
 
     if !cfg!(windows) {
@@ -294,7 +368,9 @@ pub(crate) fn install_and_relaunch(
             .join(format!("voocat-{safe_ver}.exe"));
         crate::settings::atomic_write(&staged, &exe_bytes)
             .map_err(|e| format!("保存暂存更新包失败：{e}"))?;
-        return Ok(false);
+        return Ok(InstallOutcome::Installed {
+            restart_requested: false,
+        });
     }
 
     report_update_progress("校验通过，正在替换程序并重启…");
@@ -304,6 +380,10 @@ pub(crate) fn install_and_relaunch(
     if let Err(e) = fs::write(&new_exe, &exe_bytes) {
         let _ = fs::remove_file(&new_exe);
         return Err(format!("程序目录不可写（请检查权限）：{e}"));
+    }
+    if is_update_cancelled() {
+        let _ = fs::remove_file(&new_exe);
+        return Ok(InstallOutcome::Cancelled);
     }
     let _ = fs::remove_file(&old_exe);
 
@@ -318,7 +398,9 @@ pub(crate) fn install_and_relaunch(
     }
 
     spawn_updated_exe(&cur_exe, instance_id)?;
-    Ok(true)
+    Ok(InstallOutcome::Installed {
+        restart_requested: true,
+    })
 }
 
 #[cfg(any(windows, test))]
@@ -368,7 +450,9 @@ fn spawn_updated_exe(exe: &Path, instance_id: &str) -> Result<(), String> {
 
 #[cfg(test)]
 mod tests {
-    use super::WINDOWS_DELAYED_RELAUNCH_RAW_ARG;
+    use whisker_platform::settings::{request_update_cancel, reset_update_cancel};
+
+    use super::{FetchError, WINDOWS_DELAYED_RELAUNCH_RAW_ARG, download_and_verify_exe};
 
     #[test]
     fn windows_relaunch_raw_arg_avoids_backslash_quote_escaping() {
@@ -378,5 +462,13 @@ mod tests {
             WINDOWS_DELAYED_RELAUNCH_RAW_ARG
                 .contains(r#"start "" "%VOOCAT_RELAUNCH_EXE%" run --id "%VOOCAT_RELAUNCH_ID%""#)
         );
+    }
+
+    #[test]
+    fn download_aborts_immediately_when_cancelled() {
+        request_update_cancel();
+        let res = download_and_verify_exe("https://example.invalid/voocat.zip", None, None);
+        reset_update_cancel();
+        assert_eq!(res, Err(FetchError::Cancelled));
     }
 }

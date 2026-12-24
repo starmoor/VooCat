@@ -23,8 +23,9 @@ pub use reminders::{
 pub use session::{
     LiveSettingsPatch, ModelListFetcher, ModelListRequest, SettingsExtras, begin_session,
     current_bedtime_hhmm, current_cat_name, current_session_token, format_instance_row,
-    initial_mods, instance_cat_name, mark_mods_reload_requested, mark_mods_reload_requested_for,
-    mod_handler, model_fetcher, push_delete_instance, push_live_patch, report_update_progress,
+    initial_mods, instance_cat_name, is_update_cancelled, mark_mods_reload_requested,
+    mark_mods_reload_requested_for, mod_handler, model_fetcher, push_delete_instance,
+    push_live_patch, report_update_progress, request_update_cancel, reset_update_cancel,
     set_bedtime_hhmm, set_initial_mods, set_instance_cat_name, set_instance_names, set_mod_handler,
     set_model_fetcher, set_new_bedtime_hhmm, set_new_cat_name, set_token_usage_loader,
     set_update_config, set_update_handler, set_update_progress_reporter, take_live_patch,

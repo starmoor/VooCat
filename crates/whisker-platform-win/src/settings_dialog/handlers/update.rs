@@ -1,8 +1,11 @@
-//! 设置面板「软件更新」分页：支持自定义更新链接、后台检查新版本、展示发行说明与一键下载热替换更新。
+//! 设置面板「软件更新」分页：支持自定义更新链接、后台检查新版本、展示发行说明、一键下载热替换与取消下载；
+//! 更新进度与发行信息存储在进程级状态中，关闭再重开设置窗口时会自动回填当前下载进度与状态。
 
 use std::{
-    collections::VecDeque,
-    sync::{Arc, Mutex, OnceLock},
+    sync::{
+        Arc, Mutex, OnceLock,
+        atomic::{AtomicUsize, Ordering},
+    },
     thread,
 };
 
@@ -28,32 +31,57 @@ use super::controls::{
 };
 
 const ES_READONLY_VAL: u32 = 0x0800;
+const DEFAULT_STATUS_TEXT: &str = "点击「检查更新」查看是否有新版本。";
 
-struct UpdateResultItem {
-    session_id: u64,
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum UpdatePhase {
+    Idle,
+    Checking,
+    Downloading,
+    Cancelling,
+}
+
+#[derive(Clone)]
+struct UpdateUiState {
     seq: u64,
-    result: Result<UpdateActionOutcome, String>,
+    phase: UpdatePhase,
+    status_text: String,
+    release: Option<UpdateReleaseInfo>,
+    pending_restart: bool,
 }
 
-static UPDATE_RESULTS: OnceLock<Mutex<VecDeque<UpdateResultItem>>> = OnceLock::new();
-static UPDATE_PROGRESS_TEXT: OnceLock<Mutex<Option<(u64, u64, String)>>> = OnceLock::new();
-
-fn result_queue() -> &'static Mutex<VecDeque<UpdateResultItem>> {
-    UPDATE_RESULTS.get_or_init(|| Mutex::new(VecDeque::new()))
-}
-
-fn progress_slot() -> &'static Mutex<Option<(u64, u64, String)>> {
-    UPDATE_PROGRESS_TEXT.get_or_init(|| Mutex::new(None))
-}
-
-pub(in crate::settings_dialog) fn clear_results() {
-    whisker_platform::settings::set_update_progress_reporter(None);
-    if let Ok(mut q) = result_queue().lock() {
-        q.clear();
+impl Default for UpdateUiState {
+    fn default() -> Self {
+        Self {
+            seq: 0,
+            phase: UpdatePhase::Idle,
+            status_text: DEFAULT_STATUS_TEXT.to_string(),
+            release: None,
+            pending_restart: false,
+        }
     }
-    if let Ok(mut slot) = progress_slot().lock() {
-        *slot = None;
+}
+
+static ACTIVE_UPDATE_HWND: AtomicUsize = AtomicUsize::new(0);
+static UPDATE_STATE: OnceLock<Mutex<UpdateUiState>> = OnceLock::new();
+
+fn update_state() -> &'static Mutex<UpdateUiState> {
+    UPDATE_STATE.get_or_init(|| Mutex::new(UpdateUiState::default()))
+}
+
+fn post_to_active(msg: u32) {
+    let raw = ACTIVE_UPDATE_HWND.load(Ordering::Acquire);
+    if raw != 0 {
+        let target = HWND(raw as *mut core::ffi::c_void);
+        unsafe {
+            let _ = PostMessageW(Some(target), msg, WPARAM(0), LPARAM(0));
+        }
     }
+}
+
+/// 关闭设置窗口时仅解绑当前窗口句柄，保留进程级更新进度与后台下载通道，以便重开设置窗口时无缝续显。
+pub(in crate::settings_dialog) fn detach_window() {
+    ACTIVE_UPDATE_HWND.store(0, Ordering::Release);
 }
 
 pub(in crate::settings_dialog) unsafe fn populate_update_card(b: &Builder) {
@@ -132,7 +160,7 @@ pub(in crate::settings_dialog) unsafe fn populate_update_card(b: &Builder) {
         let _ = EnableWindow(open_btn, false);
         b.label_with(
             ID_UPDATE_STATUS,
-            "点击「检查更新」查看是否有新版本。",
+            DEFAULT_STATUS_TEXT,
             br(212, 286, 532, 20),
             b.fonts.body,
             SS_NOPREFIX_VAL | SS_ENDELLIPSIS_VAL,
@@ -144,6 +172,13 @@ pub(in crate::settings_dialog) unsafe fn populate_update_card(b: &Builder) {
             ES_MULTILINE as u32 | ES_AUTOVSCROLL as u32 | WS_VSCROLL.0 | ES_READONLY_VAL,
             "检查到新版本后将在此显示更新日志…",
         );
+    }
+
+    if let Some(hwnd) = with_active(|s| s.hwnd)
+        && !hwnd.is_invalid()
+    {
+        ACTIVE_UPDATE_HWND.store(hwnd.0 as usize, Ordering::Release);
+        unsafe { sync_controls(hwnd, true) };
     }
 }
 
@@ -173,38 +208,94 @@ fn format_size(bytes: Option<u64>) -> String {
     }
 }
 
-fn spawn_action(hwnd: HWND, action: UpdateAction, busy_status: &str) {
-    let Some(handler) = whisker_platform::settings::update_handler() else {
-        unsafe { set_text(hwnd, ID_UPDATE_STATUS, "当前环境暂不支持自动更新。") };
-        return;
+fn format_notes(release: Option<&UpdateReleaseInfo>) -> String {
+    let Some(info) = release else {
+        return String::new();
     };
-    let meta = with_active(|s| {
-        if s.update_busy {
-            return None;
-        }
-        s.update_busy = true;
-        s.update_seq = s.update_seq.wrapping_add(1);
-        Some((s.session_id, s.update_seq))
-    })
-    .flatten();
-    let Some((session_id, seq)) = meta else {
-        return;
+    if info.notes.is_empty() {
+        "该版本未附带更新说明。".to_string()
+    } else {
+        info.notes.replace('\n', "\r\n")
+    }
+}
+
+/// 将进程级更新状态同步回当前打开的设置面板控件。
+unsafe fn sync_controls(hwnd: HWND, update_notes: bool) {
+    let snapshot = update_state()
+        .lock()
+        .map(|st| st.clone())
+        .unwrap_or_default();
+
+    let (install_label, install_enabled) = match snapshot.phase {
+        UpdatePhase::Downloading => ("取消下载", true),
+        UpdatePhase::Cancelling => ("正在取消…", false),
+        UpdatePhase::Checking => ("下载并更新", false),
+        UpdatePhase::Idle => (
+            "下载并更新",
+            snapshot.release.is_some() && !snapshot.pending_restart,
+        ),
     };
+    let check_enabled = snapshot.phase == UpdatePhase::Idle && !snapshot.pending_restart;
+    let open_enabled = snapshot
+        .release
+        .as_ref()
+        .and_then(|r| r.page_url.as_ref())
+        .is_some();
 
     unsafe {
-        set_enabled(hwnd, ID_UPDATE_CHECK, false);
-        set_enabled(hwnd, ID_UPDATE_INSTALL, false);
-        set_text(hwnd, ID_UPDATE_STATUS, busy_status);
-    }
-
-    let hwnd_raw = hwnd.0 as usize;
-    whisker_platform::settings::set_update_progress_reporter(Some(Arc::new(move |msg: String| {
-        if let Ok(mut slot) = progress_slot().lock() {
-            *slot = Some((session_id, seq, msg));
+        set_enabled(hwnd, ID_UPDATE_CHECK, check_enabled);
+        set_text(hwnd, ID_UPDATE_INSTALL, install_label);
+        set_enabled(hwnd, ID_UPDATE_INSTALL, install_enabled);
+        set_enabled(hwnd, ID_UPDATE_OPEN_PAGE, open_enabled);
+        set_text(hwnd, ID_UPDATE_STATUS, &snapshot.status_text);
+        if update_notes {
+            set_text(
+                hwnd,
+                ID_UPDATE_NOTES,
+                &format_notes(snapshot.release.as_ref()),
+            );
         }
-        let target = HWND(hwnd_raw as *mut core::ffi::c_void);
-        unsafe {
-            let _ = PostMessageW(Some(target), WM_UPDATE_PROGRESS, WPARAM(0), LPARAM(0));
+    }
+}
+
+fn spawn_action(hwnd: HWND, action: UpdateAction, phase: UpdatePhase, busy_status: &str) {
+    let Some(handler) = whisker_platform::settings::update_handler() else {
+        if let Ok(mut st) = update_state().lock() {
+            st.status_text = "当前环境暂不支持自动更新。".to_string();
+        }
+        unsafe { sync_controls(hwnd, false) };
+        return;
+    };
+
+    let seq = {
+        let Ok(mut st) = update_state().lock() else {
+            return;
+        };
+        if st.phase != UpdatePhase::Idle || st.pending_restart {
+            return;
+        }
+        st.phase = phase;
+        st.seq = st.seq.wrapping_add(1);
+        st.status_text = busy_status.to_string();
+        st.seq
+    };
+
+    unsafe { sync_controls(hwnd, false) };
+
+    whisker_platform::settings::set_update_progress_reporter(Some(Arc::new(move |msg: String| {
+        let should_post = if let Ok(mut st) = update_state().lock() {
+            if st.seq == seq && matches!(st.phase, UpdatePhase::Checking | UpdatePhase::Downloading)
+            {
+                st.status_text = msg;
+                true
+            } else {
+                false
+            }
+        } else {
+            false
+        };
+        if should_post {
+            post_to_active(WM_UPDATE_PROGRESS);
         }
     })));
 
@@ -213,17 +304,49 @@ fn spawn_action(hwnd: HWND, action: UpdateAction, busy_status: &str) {
         .spawn(move || {
             let result = handler(action);
             whisker_platform::settings::set_update_progress_reporter(None);
-            if let Ok(mut q) = result_queue().lock() {
-                q.push_back(UpdateResultItem {
-                    session_id,
-                    seq,
-                    result,
-                });
+            if let Ok(mut st) = update_state().lock()
+                && st.seq == seq
+            {
+                st.phase = UpdatePhase::Idle;
+                match result {
+                    Ok(UpdateActionOutcome::ConfigSaved) => {}
+                    Ok(UpdateActionOutcome::Checked(UpdateCheckOutcome::UpToDate {
+                        current_version,
+                        latest_version,
+                    })) => {
+                        st.release = None;
+                        st.status_text = format!(
+                            "已是最新版本（当前 v{current_version}，远端 v{latest_version}）。"
+                        );
+                    }
+                    Ok(UpdateActionOutcome::Checked(UpdateCheckOutcome::Available(info))) => {
+                        st.status_text = format!(
+                            "发现新版本 v{}{}",
+                            info.version,
+                            format_size(info.asset_size)
+                        );
+                        st.release = Some(info);
+                    }
+                    Ok(UpdateActionOutcome::Installed {
+                        version,
+                        restart_requested,
+                    }) => {
+                        st.pending_restart = restart_requested;
+                        st.status_text = if restart_requested {
+                            format!("v{version} 已校验替换完成，正在重启 VooCat…")
+                        } else {
+                            format!("v{version} 已下载校验并暂存完成。")
+                        };
+                    }
+                    Ok(UpdateActionOutcome::Cancelled) => {
+                        st.status_text = "已取消下载。".to_string();
+                    }
+                    Err(err) => {
+                        st.status_text = format!("检查/更新失败：{err}");
+                    }
+                }
             }
-            let target = HWND(hwnd_raw as *mut core::ffi::c_void);
-            unsafe {
-                let _ = PostMessageW(Some(target), WM_UPDATE_DONE, WPARAM(0), LPARAM(0));
-            }
+            post_to_active(WM_UPDATE_DONE);
         });
 }
 
@@ -237,25 +360,51 @@ pub(super) unsafe fn handle_check_updates(hwnd: HWND) {
             auto_check,
         })
     {
-        unsafe { set_text(hwnd, ID_UPDATE_STATUS, &format!("更新链接无效：{e}")) };
+        if let Ok(mut st) = update_state().lock() {
+            st.status_text = format!("更新链接无效：{e}");
+        }
+        unsafe { sync_controls(hwnd, false) };
         return;
     }
     spawn_action(
         hwnd,
         UpdateAction::CheckNow { custom_url },
+        UpdatePhase::Checking,
         "正在检查新版本，请稍候…",
     );
 }
 
-/// 点击「下载并更新」：在后台线程下载、校验 SHA-256 并执行替换重启。
+/// 点击「下载并更新 / 取消下载」：空闲时启动后台下载热替换；下载中再次点击则请求取消下载。
 pub(super) unsafe fn handle_install_update(hwnd: HWND) {
-    let release: Option<UpdateReleaseInfo> = with_active(|s| s.update_release.clone()).flatten();
-    let Some(info) = release else {
-        unsafe {
-            set_text(hwnd, ID_UPDATE_STATUS, "请先点击「检查更新」获取最新版本。")
-        };
+    let action_state = update_state().lock().ok().map(|mut st| match st.phase {
+        UpdatePhase::Downloading => {
+            st.phase = UpdatePhase::Cancelling;
+            st.status_text = "正在取消下载…".to_string();
+            (true, None)
+        }
+        UpdatePhase::Idle if !st.pending_restart => (false, st.release.clone()),
+        _ => (false, None),
+    });
+
+    let Some((cancelling, release)) = action_state else {
         return;
     };
+    if cancelling {
+        whisker_platform::settings::request_update_cancel();
+        unsafe { sync_controls(hwnd, false) };
+        return;
+    }
+    let Some(info) = release else {
+        if let Ok(mut st) = update_state().lock()
+            && st.phase == UpdatePhase::Idle
+        {
+            st.status_text = "请先点击「检查更新」获取最新版本。".to_string();
+        }
+        unsafe { sync_controls(hwnd, false) };
+        return;
+    };
+
+    whisker_platform::settings::reset_update_cancel();
     spawn_action(
         hwnd,
         UpdateAction::DownloadAndInstall {
@@ -264,13 +413,17 @@ pub(super) unsafe fn handle_install_update(hwnd: HWND) {
             sha256_url: info.sha256_url,
             inline_sha256: info.inline_sha256,
         },
+        UpdatePhase::Downloading,
         &format!("正在下载 v{} 并校验 SHA-256，请勿关闭程序…", info.version),
     );
 }
 
 /// 点击「打开发布页」：使用默认浏览器打开当前版本的发布详情页。
 pub(super) unsafe fn handle_open_release_page(hwnd: HWND) {
-    let url = with_active(|s| s.update_release.as_ref().and_then(|r| r.page_url.clone())).flatten();
+    let url = update_state()
+        .lock()
+        .ok()
+        .and_then(|st| st.release.as_ref().and_then(|r| r.page_url.clone()));
     let Some(url) = url else {
         return;
     };
@@ -289,99 +442,24 @@ pub(super) unsafe fn handle_open_release_page(hwnd: HWND) {
 
 /// 收到后台更新线程推送的阶段/下载进度后实时刷新状态文案。
 pub(super) unsafe fn handle_update_progress(hwnd: HWND) {
-    let latest = progress_slot().lock().ok().and_then(|mut s| s.take());
-    let Some((sid, seq, text)) = latest else {
-        return;
-    };
-    let matches_active =
-        with_active(|s| s.update_busy && s.session_id == sid && s.update_seq == seq)
-            .unwrap_or(false);
-    if matches_active {
+    let text = update_state().lock().ok().and_then(|st| {
+        matches!(st.phase, UpdatePhase::Checking | UpdatePhase::Downloading)
+            .then(|| st.status_text.clone())
+    });
+    if let Some(text) = text {
         unsafe { set_text(hwnd, ID_UPDATE_STATUS, &text) };
     }
 }
 
 /// 收到后台更新线程回包后刷新界面状态、发行说明与按钮可用性。
 pub(super) unsafe fn handle_update_done(hwnd: HWND) {
-    let items: Vec<UpdateResultItem> = result_queue()
+    unsafe { sync_controls(hwnd, true) };
+    let restart = update_state()
         .lock()
-        .map(|mut q| q.drain(..).collect())
-        .unwrap_or_default();
-    let cur_meta = with_active(|s| (s.session_id, s.update_seq));
-    let Some((session_id, cur_seq)) = cur_meta else {
-        return;
-    };
-    for item in items {
-        if item.session_id != session_id || item.seq != cur_seq {
-            continue;
-        }
-        with_active(|s| s.update_busy = false);
-        unsafe { set_enabled(hwnd, ID_UPDATE_CHECK, true) };
-        match item.result {
-            Ok(UpdateActionOutcome::ConfigSaved) => {}
-            Ok(UpdateActionOutcome::Checked(UpdateCheckOutcome::UpToDate {
-                current_version,
-                latest_version,
-            })) => {
-                with_active(|s| s.update_release = None);
-                unsafe {
-                    set_enabled(hwnd, ID_UPDATE_INSTALL, false);
-                    set_enabled(hwnd, ID_UPDATE_OPEN_PAGE, false);
-                    set_text(
-                        hwnd,
-                        ID_UPDATE_STATUS,
-                        &format!(
-                            "已是最新版本（当前 v{current_version}，远端 v{latest_version}）。"
-                        ),
-                    );
-                    set_text(hwnd, ID_UPDATE_NOTES, "");
-                }
-            }
-            Ok(UpdateActionOutcome::Checked(UpdateCheckOutcome::Available(info))) => {
-                let status = format!(
-                    "发现新版本 v{}{}",
-                    info.version,
-                    format_size(info.asset_size)
-                );
-                let notes = if info.notes.is_empty() {
-                    "该版本未附带更新说明。".to_string()
-                } else {
-                    info.notes.replace('\n', "\r\n")
-                };
-                let has_page = info.page_url.is_some();
-                with_active(|s| s.update_release = Some(info));
-                unsafe {
-                    set_enabled(hwnd, ID_UPDATE_INSTALL, true);
-                    set_enabled(hwnd, ID_UPDATE_OPEN_PAGE, has_page);
-                    set_text(hwnd, ID_UPDATE_STATUS, &status);
-                    set_text(hwnd, ID_UPDATE_NOTES, &notes);
-                }
-            }
-            Ok(UpdateActionOutcome::Installed {
-                version,
-                restart_requested,
-            }) => {
-                let msg = if restart_requested {
-                    format!("v{version} 已校验替换完成，正在重启 VooCat…")
-                } else {
-                    format!("v{version} 已下载校验并暂存完成。")
-                };
-                unsafe {
-                    set_enabled(hwnd, ID_UPDATE_INSTALL, false);
-                    set_text(hwnd, ID_UPDATE_STATUS, &msg);
-                }
-                if restart_requested {
-                    with_active(|s| s.done = true);
-                }
-            }
-            Err(err) => {
-                let has_release = with_active(|s| s.update_release.is_some()).unwrap_or(false);
-                unsafe {
-                    set_enabled(hwnd, ID_UPDATE_INSTALL, has_release);
-                    set_text(hwnd, ID_UPDATE_STATUS, &format!("检查/更新失败：{err}"));
-                }
-            }
-        }
+        .ok()
+        .is_some_and(|st| st.pending_restart);
+    if restart {
+        with_active(|s| s.done = true);
     }
 }
 

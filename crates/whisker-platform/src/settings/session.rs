@@ -1,6 +1,9 @@
 //! 设置面板的扩展会话数据：猫名读写、按实例改名、删除实例请求暂存、模型列表拉取、Mod 管理、Token 用量与软件更新回调。
 
-use std::sync::{Arc, Mutex};
+use std::sync::{
+    Arc, Mutex,
+    atomic::{AtomicBool, Ordering},
+};
 
 use whisker_core::{behavior::WanderFrequency, event::WeatherKind};
 
@@ -108,6 +111,7 @@ static UPDATE_CONFIG: Mutex<UpdateConfigView> = Mutex::new(UpdateConfigView {
 });
 static UPDATE_HANDLER: Mutex<Option<UpdateHandler>> = Mutex::new(None);
 static UPDATE_PROGRESS: Mutex<Option<UpdateProgressReporter>> = Mutex::new(None);
+static UPDATE_CANCELLED: AtomicBool = AtomicBool::new(false);
 static LIVE_PATCH: Mutex<Option<LiveSettingsPatch>> = Mutex::new(None);
 
 /// 提交一份即时生效设置快照（高频拖动时自动覆盖合并为最新状态）。
@@ -145,7 +149,6 @@ pub fn begin_session(cat_name: String) {
     set_token_usage_loader(None);
     set_update_config(UpdateConfigView::default());
     set_update_handler(None);
-    set_update_progress_reporter(None);
     let _ = take_live_patch();
 }
 
@@ -374,7 +377,23 @@ pub fn report_update_progress(status: impl Into<String>) {
     }
 }
 
+/// 重置更新下载取消标志（在启动新一轮下载前调用）。
+pub fn reset_update_cancel() {
+    UPDATE_CANCELLED.store(false, Ordering::Release);
+}
+
+/// 请求取消当前正在进行的更新下载。
+pub fn request_update_cancel() {
+    UPDATE_CANCELLED.store(true, Ordering::Release);
+}
+
+/// 查询当前更新下载是否已被用户请求取消。
+pub fn is_update_cancelled() -> bool {
+    UPDATE_CANCELLED.load(Ordering::Acquire)
+}
+
 /// 设置面板关闭后由运行时取走并重置本轮扩展会话数据，同时清除全部会话回调与快照。
+/// 注：不清空 `UPDATE_PROGRESS` 与 `UPDATE_CANCELLED`，保证关窗期间后台下载仍可推进状态供重开面板回显。
 pub fn take_session() -> SettingsExtras {
     set_model_fetcher(None);
     set_initial_mods(Vec::new());
@@ -382,7 +401,6 @@ pub fn take_session() -> SettingsExtras {
     set_token_usage_loader(None);
     set_update_config(UpdateConfigView::default());
     set_update_handler(None);
-    set_update_progress_reporter(None);
     let _ = take_live_patch();
     SESSION_EXTRAS
         .lock()

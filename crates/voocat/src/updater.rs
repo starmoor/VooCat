@@ -487,22 +487,24 @@ pub(crate) fn handle_action(
             download_url,
             sha256_url,
             inline_sha256,
-        } => {
-            let restart_requested = install::install_and_relaunch(
-                dirs,
-                instance_id,
-                &version,
-                &download_url,
-                sha256_url.as_deref(),
-                inline_sha256.as_deref(),
-            )?;
-            if restart_requested {
-                quit_flag.store(true, Ordering::Release);
+        } => match install::install_and_relaunch(
+            dirs,
+            instance_id,
+            &version,
+            &download_url,
+            sha256_url.as_deref(),
+            inline_sha256.as_deref(),
+        )? {
+            install::InstallOutcome::Installed { restart_requested } => {
+                if restart_requested {
+                    quit_flag.store(true, Ordering::Release);
+                }
+                Ok(UpdateActionOutcome::Installed {
+                    version,
+                    restart_requested,
+                })
             }
-            Ok(UpdateActionOutcome::Installed {
-                version,
-                restart_requested,
-            })
-        }
+            install::InstallOutcome::Cancelled => Ok(UpdateActionOutcome::Cancelled),
+        },
     }
 }

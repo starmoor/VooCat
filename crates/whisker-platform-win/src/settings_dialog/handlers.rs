@@ -46,7 +46,7 @@ use paint_and_dpi::{
 pub(super) use paint_and_dpi::{intercept_wheel, pane_handler};
 pub(super) use token_usage::populate_token_usage_card;
 pub(super) use update::{
-    clear_results as clear_update_results, populate_update_card, save_update_config,
+    detach_window as detach_update_window, populate_update_card, save_update_config,
 };
 
 pub(super) unsafe extern "system" fn dialog_proc(
