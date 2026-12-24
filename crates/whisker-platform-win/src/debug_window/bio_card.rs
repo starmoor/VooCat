@@ -47,9 +47,9 @@ pub(super) const ID_BIO_RESET_TUNING: i32 = 4648;
 pub(super) const ID_BIO_AUDIT_EDIT: i32 = 4650;
 
 const BIO_EDIT_LABELS: [&str; NUM_BIO_EDITS] = ["体脂", "胃充盈", "犯腻", "结余", "电量", "信任"];
-const BIO_STATE_ROW_Y: i32 = BIO_CARD_Y + 206;
-const BIO_TIME_ROW_Y: i32 = BIO_CARD_Y + 246;
-const BIO_PACE_ROW_Y: i32 = BIO_CARD_Y + 278;
+const BIO_STATE_ROW_Y: i32 = BIO_CARD_Y + 266;
+const BIO_TIME_ROW_Y: i32 = BIO_CARD_Y + 306;
+const BIO_PACE_ROW_Y: i32 = BIO_CARD_Y + 338;
 
 /// 状态直写「写入生理状态」按钮逻辑矩形。
 pub(super) const BIO_APPLY_BTN_RECT: LRect =
@@ -58,7 +58,7 @@ pub(super) const BIO_APPLY_BTN_RECT: LRect =
 pub(super) const BIO_RESET_BTN_RECT: LRect = LRect::new(BIO_INNER_X + 678, BIO_PACE_ROW_Y, 184, 26);
 /// `target = "bio"` 审计流只读多行输入框逻辑外框。
 pub(super) const BIO_AUDIT_RECT: LRect =
-    LRect::new(BIO_INNER_X, BIO_CARD_Y + 340, BIO_INNER_W, 102);
+    LRect::new(BIO_INNER_X, BIO_CARD_Y + 402, BIO_INNER_W, 110);
 
 /// 返回第 `i` 个生理状态直写输入框的逻辑外框。
 pub(super) const fn bio_state_edit_rect(i: usize) -> LRect {
@@ -163,7 +163,7 @@ pub(super) unsafe fn build_bio_card(
             "STATIC",
             "生理共振（T6 · 仅内存）",
             single_lbl,
-            LRect::new(BIO_INNER_X, BIO_CARD_Y + 10, 320, 18),
+            LRect::new(BIO_INNER_X, BIO_CARD_Y + 10, 320, 20),
             0,
         );
         ctrls.bio_banner = ctx.ctrl(
@@ -171,7 +171,7 @@ pub(super) unsafe fn build_bio_card(
             "STATIC",
             "BioTuning：默认参数（5.0× · 覆盖仅驻留内存，不落盘）",
             single_lbl,
-            LRect::new(BIO_INNER_X + 328, BIO_CARD_Y + 10, BIO_INNER_W - 328, 18),
+            LRect::new(BIO_INNER_X + 328, BIO_CARD_Y + 10, BIO_INNER_W - 328, 20),
             ID_BIO_BANNER,
         );
 
@@ -180,7 +180,7 @@ pub(super) unsafe fn build_bio_card(
             "STATIC",
             "实时生理遥测（只读）",
             single_lbl,
-            LRect::new(BIO_INNER_X, BIO_CARD_Y + 34, TOP_COL_W, 18),
+            LRect::new(BIO_INNER_X, BIO_CARD_Y + 34, TOP_COL_W, 20),
             0,
         );
         ctrls.bio_telemetry_lbl = ctx.ctrl(
@@ -188,7 +188,7 @@ pub(super) unsafe fn build_bio_card(
             "STATIC",
             "",
             SS_NOPREFIX_VAL,
-            LRect::new(BIO_INNER_X, BIO_CARD_Y + 54, TOP_COL_W, 114),
+            LRect::new(BIO_INNER_X, BIO_CARD_Y + 56, TOP_COL_W, 170),
             0,
         );
 
@@ -197,7 +197,7 @@ pub(super) unsafe fn build_bio_card(
             "STATIC",
             "计算型指南（实时速算）",
             single_lbl,
-            LRect::new(TOP_RIGHT_X, BIO_CARD_Y + 34, TOP_COL_W, 18),
+            LRect::new(TOP_RIGHT_X, BIO_CARD_Y + 34, TOP_COL_W, 20),
             0,
         );
         ctrls.bio_guide_lbl = ctx.ctrl(
@@ -205,7 +205,7 @@ pub(super) unsafe fn build_bio_card(
             "STATIC",
             "",
             SS_NOPREFIX_VAL,
-            LRect::new(TOP_RIGHT_X, BIO_CARD_Y + 54, TOP_COL_W, 114),
+            LRect::new(TOP_RIGHT_X, BIO_CARD_Y + 56, TOP_COL_W, 170),
             0,
         );
 
@@ -214,7 +214,7 @@ pub(super) unsafe fn build_bio_card(
             "STATIC",
             "生理状态直写（体脂/信任 0..100 · 胃充盈/犯腻/电量 0..1 · 结余 -300..300；肌肉与情绪沿用当前值）",
             single_lbl,
-            LRect::new(BIO_INNER_X, BIO_CARD_Y + 182, BIO_INNER_W, 18),
+            LRect::new(BIO_INNER_X, BIO_CARD_Y + 240, BIO_INNER_W, 20),
             0,
         );
         let edit_style = WS_TABSTOP.0 | ES_AUTOHSCROLL as u32 | ES_RIGHT_VAL;
@@ -294,7 +294,7 @@ pub(super) unsafe fn build_bio_card(
             "STATIC",
             &format!("最近 target=\"bio\" 审计流（最多 {MAX_RECENT_BIO_LOGS} 条）"),
             single_lbl,
-            LRect::new(BIO_INNER_X, BIO_CARD_Y + 318, BIO_INNER_W, 18),
+            LRect::new(BIO_INNER_X, BIO_CARD_Y + 378, BIO_INNER_W, 20),
             0,
         );
         let audit_style = WS_VSCROLL.0 | ES_MULTILINE_VAL | ES_AUTOVSCROLL_VAL | ES_READONLY_VAL;

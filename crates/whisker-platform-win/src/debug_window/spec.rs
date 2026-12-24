@@ -5,7 +5,7 @@ use windows::Win32::UI::WindowsAndMessaging::{IDCANCEL, IDOK};
 
 pub(super) const LOG_H_LOGICAL: i32 = 116;
 pub(super) const FOOTER_H_LOGICAL: i32 = 48;
-pub(super) const CONTENT_H_LOGICAL: i32 = 1824;
+pub(super) const CONTENT_H_LOGICAL: i32 = 1900;
 
 pub(super) const WM_GETTEXTLENGTH_MSG: u32 = 0x000E;
 pub(super) const WM_COPY_MSG: u32 = 0x0301;

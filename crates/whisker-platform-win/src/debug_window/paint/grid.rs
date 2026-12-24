@@ -79,7 +79,7 @@ pub(in crate::debug_window) const CLI_CARD_Y: i32 = 1225;
 pub(in crate::debug_window) const CLI_INNER_X: i32 = OUTER_X + CARD_PAD_X;
 /// 底部全宽 T6 生理共振卡片的顶部 Y、高度与内边距范围。
 pub(in crate::debug_window) const BIO_CARD_Y: i32 = 1357;
-const BIO_CARD_H: i32 = 454;
+const BIO_CARD_H: i32 = 524;
 pub(in crate::debug_window) const BIO_INNER_X: i32 = OUTER_X + CARD_PAD_X;
 pub(in crate::debug_window) const BIO_INNER_W: i32 = OUTER_W - CARD_PAD_X * 2;
 
@@ -141,17 +141,17 @@ pub(in crate::debug_window) const PANE_DIVIDERS: [DividerSpec; 6] = [
     DividerSpec {
         x0: BIO_INNER_X as f32,
         x1: (BIO_INNER_X + BIO_INNER_W) as f32,
-        y: (BIO_CARD_Y + 174) as f32,
+        y: (BIO_CARD_Y + 232) as f32,
     },
     DividerSpec {
         x0: BIO_INNER_X as f32,
         x1: (BIO_INNER_X + BIO_INNER_W) as f32,
-        y: (BIO_CARD_Y + 238) as f32,
+        y: (BIO_CARD_Y + 298) as f32,
     },
     DividerSpec {
         x0: BIO_INNER_X as f32,
         x1: (BIO_INNER_X + BIO_INNER_W) as f32,
-        y: (BIO_CARD_Y + 312) as f32,
+        y: (BIO_CARD_Y + 372) as f32,
     },
 ];
 
