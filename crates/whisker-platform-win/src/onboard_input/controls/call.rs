@@ -58,6 +58,9 @@ pub(super) unsafe fn build_call_children(win: &mut OnboardWindow, hinst: HINSTAN
             },
         )
     };
+    if win.acrylic {
+        unsafe { segmented::set_acrylic(win.planet_seg, true) };
+    }
     win.key_edit = unsafe {
         spawn_edit(
             win,

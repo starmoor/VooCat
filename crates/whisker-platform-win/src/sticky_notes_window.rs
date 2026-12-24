@@ -27,8 +27,8 @@ use crate::{
     to_io, to_wide,
     ui::{
         CompositedLabel, DM_GETDEFID, SurfaceRole, UiBrushes, UiFonts, WM_MOUSELEAVE_MSG,
-        apply_fonts_to_tree, center_in_work, ctlcolor_btn, ctlcolor_edit, ctlcolor_static,
-        cursor_dpi_and_work, def_id_result,
+        acrylic_child, apply_fonts_to_tree, center_in_work, ctlcolor_btn, ctlcolor_edit,
+        ctlcolor_static, cursor_dpi_and_work, def_id_result,
         floating_shell::{
             SHELL_EX_STYLE, SHELL_STYLE, apply_shell_chrome, clear_close_hover, handle_nchittest,
             is_close_click, paint_shell_frame, title_rect, track_close_hover,
@@ -38,12 +38,20 @@ use crate::{
 };
 
 use layout::{
-    CARDS, CLIENT_H, CLIENT_W, DIVIDERS, FontHandles, ID_HINT_LABEL, ID_NOTE_ADD, ID_NOTE_CLEAR,
-    ID_NOTE_INPUT, ID_ROW_CHECK_BASE, ID_ROW_DEL_BASE, INPUT_FRAMES, R_COUNT, apply_layout,
-    format_progress, populate_controls, sync_list_controls,
+    CARDS, CLIENT_H, CLIENT_W, DIVIDERS, FontHandles, ID_EMPTY_LABEL, ID_HINT_LABEL, ID_NOTE_ADD,
+    ID_NOTE_CLEAR, ID_NOTE_INPUT, ID_ROW_CHECK_BASE, ID_ROW_DEL_BASE, INPUT_FRAMES, R_COUNT,
+    apply_layout, format_progress, populate_controls, sync_list_controls,
 };
 
 const WINDOW_CLASS: &str = "VooCatStickyNotesWindow";
+
+unsafe fn attach_acrylic_native_children(hwnd: HWND) {
+    for id in [ID_EMPTY_LABEL, ID_NOTE_INPUT, ID_HINT_LABEL] {
+        if let Ok(child) = unsafe { GetDlgItem(Some(hwnd), id) } {
+            unsafe { acrylic_child::attach_acrylic_opaque(child) };
+        }
+    }
+}
 
 struct StickyWindowState {
     hwnd: HWND,
@@ -185,6 +193,9 @@ fn open_window(initial: &StickyNoteList) -> io::Result<HWND> {
         if let Some(handles) = fonts_copy {
             populate_controls(hwnd, HINSTANCE(instance.0), dpi, handles, initial);
         }
+        if acrylic {
+            attach_acrylic_native_children(hwnd);
+        }
         theme::apply_tree_control_themes(hwnd);
         let _ = ShowWindow(hwnd, SW_SHOWNORMAL);
         let _ = SetForegroundWindow(hwnd);
@@ -233,6 +244,9 @@ pub(crate) fn refresh_appearance(font_changed: bool) {
         }
         let acrylic = apply_shell_chrome(hwnd, CLIENT_W, CLIENT_H, dpi);
         with_active(|s| s.acrylic = acrylic);
+        if acrylic {
+            attach_acrylic_native_children(hwnd);
+        }
         theme::apply_tree_control_themes(hwnd);
         theme::redraw_window_tree(hwnd);
     }
@@ -337,6 +351,9 @@ unsafe fn handle_dpi_changed(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) {
         }
         let acrylic = apply_shell_chrome(hwnd, CLIENT_W, CLIENT_H, new_dpi);
         with_active(|s| s.acrylic = acrylic);
+        if acrylic {
+            attach_acrylic_native_children(hwnd);
+        }
         apply_layout(hwnd, new_dpi);
         let _ = InvalidateRect(Some(hwnd), None, false);
     }
@@ -492,6 +509,9 @@ unsafe extern "system" fn wnd_proc(
             unsafe {
                 let acrylic = apply_shell_chrome(hwnd, CLIENT_W, CLIENT_H, dpi);
                 with_active(|s| s.acrylic = acrylic);
+                if acrylic {
+                    attach_acrylic_native_children(hwnd);
+                }
                 theme::apply_tree_control_themes(hwnd);
                 theme::redraw_window_tree(hwnd);
             }

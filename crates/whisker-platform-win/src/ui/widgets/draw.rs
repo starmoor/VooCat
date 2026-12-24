@@ -297,12 +297,13 @@ pub(crate) unsafe fn draw_owner_item_acrylic(dis: &DRAWITEMSTRUCT, dpi: i32, par
     };
     let center_fmt = (DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS).0;
     let left_fmt = (DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS).0;
+    let text_fg = if state.disabled {
+        t.text_disabled
+    } else {
+        t.text_primary
+    };
     let (frame, fg, fmt) = match kind {
-        WidgetKind::FrostedPush { kind }
-        | WidgetKind::Push {
-            kind,
-            bg: SurfaceRole::Window,
-        } => {
+        WidgetKind::FrostedPush { kind } => {
             let Some(f) = render_button_frame(pw, ph, scale, [0, 0, 0, 0], t, kind, state) else {
                 return false;
             };
@@ -311,16 +312,61 @@ pub(crate) unsafe fn draw_owner_item_acrylic(dis: &DRAWITEMSTRUCT, dpi: i32, par
             text_rc.right = (text_rc.right - pad).max(text_rc.left);
             (f, button_text_color(t, kind, state), center_fmt)
         }
-        WidgetKind::Link { bg: None } => {
+        WidgetKind::Push { kind, bg } => {
+            let bg_rgba = match bg {
+                SurfaceRole::Window => [0, 0, 0, 0],
+                _ => bg.color(t),
+            };
+            let Some(f) = render_button_frame(pw, ph, scale, bg_rgba, t, kind, state) else {
+                return false;
+            };
+            let pad = scale_dpi(6, dpi);
+            text_rc.left += pad;
+            text_rc.right = (text_rc.right - pad).max(text_rc.left);
+            (f, button_text_color(t, kind, state), center_fmt)
+        }
+        WidgetKind::Toggle { align, bg } => {
+            let Some(f) = render_toggle_frame(pw, ph, scale, bg.color(t), t, align, state) else {
+                return false;
+            };
+            let gap = scale_dpi(42, dpi);
+            match align {
+                ToggleAlign::Left => text_rc.left = (text_rc.left + gap).min(text_rc.right),
+                ToggleAlign::Right => text_rc.right = (text_rc.right - gap).max(text_rc.left),
+            }
+            (f, text_fg, left_fmt)
+        }
+        WidgetKind::Checkbox { bg } => {
+            let Some(f) = render_checkbox_frame(pw, ph, scale, bg.color(t), t, state) else {
+                return false;
+            };
+            text_rc.left = (text_rc.left + scale_dpi(21, dpi)).min(text_rc.right);
+            (f, text_fg, left_fmt)
+        }
+        WidgetKind::Link { bg } => {
+            let frame = match bg {
+                None => Frame::empty(pw, ph),
+                Some(role) => {
+                    let mut solid = role.color(t);
+                    solid[3] = 255;
+                    let mut f = Frame::empty(pw, ph);
+                    for px in f.rgba.chunks_exact_mut(4) {
+                        px.copy_from_slice(&solid);
+                    }
+                    f
+                }
+            };
             let color = match (state.disabled, state.pressed, state.hovered) {
                 (true, _, _) => t.text_disabled,
                 (_, true, _) => t.accent_pressed,
                 (_, _, true) => t.accent_hover,
                 _ => t.accent,
             };
-            (Frame::empty(pw, ph), color, left_fmt)
+            (frame, color, left_fmt)
         }
-        _ => return unsafe { draw_owner_item_with_backdrop(dis, dpi, parent, None) },
+        WidgetKind::Cartoon { .. } => {
+            return unsafe { draw_owner_item_with_backdrop(dis, dpi, parent, None) };
+        }
     };
     let text = unsafe { crate::window_text(dis.hwndItem) };
     let font = HFONT(unsafe { SendMessageW(dis.hwndItem, WM_GETFONT, None, None).0 } as *mut _);

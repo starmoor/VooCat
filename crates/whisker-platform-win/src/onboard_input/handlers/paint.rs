@@ -80,6 +80,7 @@ pub(super) unsafe fn paint_window(hwnd: HWND) {
                             if frame_changed {
                                 pending_sync = Some((
                                     HWND::default(),
+                                    true,
                                     None,
                                     vec![w.note_breed_btn, w.note_shuffle_btn, w.note_confirm_btn],
                                 ));
@@ -101,6 +102,7 @@ pub(super) unsafe fn paint_window(hwnd: HWND) {
                             if frame_changed {
                                 pending_sync = Some((
                                     HWND::default(),
+                                    false,
                                     None,
                                     vec![w.note_breed_btn, w.note_shuffle_btn, w.note_confirm_btn],
                                 ));
@@ -189,21 +191,10 @@ pub(super) unsafe fn paint_window(hwnd: HWND) {
                                 unsafe { blit_frame(hdc, 0, 0, &f) };
                             }
                             if frame_changed {
-                                let mut seg_rc = RECT::default();
-                                let seg_slice = if !w.planet_seg.is_invalid()
-                                    && unsafe { GetClientRect(w.planet_seg, &mut seg_rc).is_ok() }
-                                {
-                                    let sw = seg_rc.right.saturating_sub(seg_rc.left).max(0) as u32;
-                                    let sh = seg_rc.bottom.saturating_sub(seg_rc.top).max(0) as u32;
-                                    unsafe {
-                                        widgets::slice_backdrop(hwnd, w.planet_seg, &f, sw, sh)
-                                    }
-                                } else {
-                                    None
-                                };
                                 pending_sync = Some((
                                     w.planet_seg,
-                                    seg_slice,
+                                    true,
+                                    None,
                                     vec![
                                         w.console_btn,
                                         w.model_pick_btn,
@@ -243,6 +234,7 @@ pub(super) unsafe fn paint_window(hwnd: HWND) {
                                 };
                                 pending_sync = Some((
                                     w.planet_seg,
+                                    false,
                                     seg_slice,
                                     vec![
                                         w.console_btn,
@@ -280,10 +272,11 @@ pub(super) unsafe fn paint_window(hwnd: HWND) {
         pending_sync
     })
     .flatten();
-    if let Some((seg, slice, children)) = backdrop_sync {
-        // SAFETY: `EndPaint` 已结束且 `RefCell` 借用已释放；仅当背板帧重建时刷新分段控件切片与磨砂子按钮。
+    if let Some((seg, seg_acrylic, slice, children)) = backdrop_sync {
+        // SAFETY: `EndPaint` 已结束且 `RefCell` 借用已释放；仅当背板帧重建时刷新分段控件模式/切片与磨砂子按钮。
         unsafe {
             if !seg.is_invalid() {
+                segmented::set_acrylic(seg, seg_acrylic);
                 segmented::set_backdrop(seg, slice);
             }
             for child in children {
