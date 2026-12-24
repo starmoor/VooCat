@@ -15,6 +15,30 @@ use crate::{frame::Frame, text::Font};
 
 pub(crate) use layout::fit_font_size;
 
+/// 气泡尾巴附着边：默认在底边朝下指向猫头，贴近屏幕上缘时可翻转到顶边朝上指。
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
+pub enum BubbleTailSide {
+    /// 尾巴在底边朝下（默认，与既有渲染严格 0-diff）。
+    #[default]
+    Bottom,
+    /// 尾巴在顶边朝上（猫贴近屏幕上缘、独立气泡翻至猫下方时使用）。
+    Top,
+}
+
+/// 独立气泡弹窗内容区最大逻辑宽度（独立于宠物缩放，仅跟系统 DPI）。
+pub const POPOVER_MAX_TEXT_WIDTH: f32 = 220.0;
+/// 独立气泡弹窗最大逻辑总高度（避免超长文本遮挡桌面）。
+pub const POPOVER_MAX_HEIGHT: f32 = 160.0;
+
+/// 独立气泡弹窗排版测量结果（纯逻辑像素，不分配位图）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct PopoverMeasure {
+    pub width: f32,
+    pub height: f32,
+    pub body_height: f32,
+    pub font_size: f32,
+}
+
 /// 发言气泡的交互档位（决策 #12）。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum BubbleKind {
@@ -329,7 +353,64 @@ pub fn render_speech_bounded_with_skin(
     max_height: Option<f32>,
     skin: BubbleSkin,
 ) -> io::Result<Bubble> {
-    paint::paint_bubble_with_skin(
-        msg, font, font_size, max_width, scale, style, max_height, skin,
+    paint::paint_bubble_with_options(
+        msg,
+        font,
+        font_size,
+        max_width,
+        scale,
+        style,
+        max_height,
+        skin,
+        None,
+        BubbleTailSide::Bottom,
+    )
+}
+
+/// 按独立气泡弹窗的舒适宽度与最大高度测量逻辑尺寸及自适应字号（不分配像素缓冲）。
+pub fn measure_popover(msg: SpeechBubble<'_>, font: &Font, style: &BubbleStyle) -> PopoverMeasure {
+    let style = layout::sanitize_style(style);
+    let font_size = layout::fit_font_size(
+        msg.text,
+        font,
+        POPOVER_MAX_TEXT_WIDTH,
+        POPOVER_MAX_HEIGHT,
+        &style,
+        msg.kind,
+    );
+    let m = layout::measure(
+        msg.text,
+        font,
+        font_size,
+        POPOVER_MAX_TEXT_WIDTH,
+        &style,
+        msg.kind,
+        msg.snooze_label,
+        Some(POPOVER_MAX_HEIGHT),
+    );
+    PopoverMeasure {
+        width: m.width,
+        height: m.height,
+        body_height: m.body_height,
+        font_size,
+    }
+}
+
+/// 渲染独立气泡弹窗：支持自定义尾尖水平偏移（贴边夹紧时仍指向猫头）与上下尾巴方向。
+#[allow(clippy::too_many_arguments)]
+pub fn render_speech_popover(
+    msg: SpeechBubble<'_>,
+    font: &Font,
+    font_size: f32,
+    max_width: f32,
+    scale: f32,
+    style: &BubbleStyle,
+    max_height: Option<f32>,
+    skin: BubbleSkin,
+    tail_x: Option<f32>,
+    tail_side: BubbleTailSide,
+) -> io::Result<Bubble> {
+    paint::paint_bubble_with_options(
+        msg, font, font_size, max_width, scale, style, max_height, skin, tail_x, tail_side,
     )
 }

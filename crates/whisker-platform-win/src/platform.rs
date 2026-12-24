@@ -219,4 +219,29 @@ impl Platform for WinPlatform {
     fn hide_tray_status_card(&self) {
         crate::cat_attributes_dialog::hide_hover();
     }
+
+    fn supports_standalone_bubble(&self) -> bool {
+        true
+    }
+
+    fn sync_speech_bubble(
+        &self,
+        pos: Point,
+        frame: &whisker_render::frame::Frame,
+        clickable: bool,
+    ) -> io::Result<()> {
+        crate::bubble_window::sync(pos, frame, clickable)
+    }
+
+    fn move_speech_bubble(&self, pos: Point) -> io::Result<()> {
+        crate::bubble_window::move_to(pos)
+    }
+
+    fn hide_speech_bubble(&self) {
+        crate::bubble_window::hide();
+    }
+
+    fn drain_speech_bubble_clicks(&self) -> Vec<Point> {
+        crate::bubble_window::drain_clicks()
+    }
 }

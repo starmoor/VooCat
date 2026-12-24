@@ -3,7 +3,7 @@
 use super::*;
 
 impl App {
-    pub(in crate::runtime::driver) fn quick_chat_blocked(&self) -> bool {
+    pub(in crate::runtime) fn quick_chat_blocked(&self) -> bool {
         self.world.is_onboarding()
             || self.world.is_departing()
             || self.exit_code.is_some()

@@ -19,11 +19,12 @@ pub use runner::run;
 mod sensors;
 mod status;
 mod worker;
-#[cfg(test)]
-use helpers::render;
 use helpers::{
-    answer, default_pos, first_frame, local_day, monitor_of, render_rig, render_rig_scene,
+    StandaloneBubbleState, answer, default_pos, first_frame, local_day, monitor_of, render_rig,
+    render_rig_scene_with_options,
 };
+#[cfg(test)]
+use helpers::{render, render_rig_scene};
 
 use std::{
     collections::VecDeque,
@@ -130,6 +131,8 @@ struct App {
     frame: Frame,
     /// 当前帧气泡内可点击动作按钮在 `192×288` 逻辑画布内的命中矩形列表。
     bubble_actions: Vec<whisker_render::bubble::BubbleHit>,
+    /// 独立发言气泡弹窗的缓存与命中区状态（脱离宠物缩放，按系统 DPI 渲染）。
+    standalone_bubble: StandaloneBubbleState,
     logger: Logger,
     clock: Clock,
     monitors: Vec<Monitor>,

@@ -19,7 +19,7 @@ use whisker_platform::{
     surface::UiEvent,
 };
 
-use super::{App, brain, control, render_rig, render_rig_scene};
+use super::{App, brain, control, render_rig, render_rig_scene_with_options};
 
 mod ambient_audio;
 #[cfg(test)]
@@ -82,6 +82,7 @@ impl App {
         self.sync_ambient_audio();
         let _ = self.poll_pomodoro_mini_window(self.clock.mono());
         let mut events = self.poll_modeless_dialogs();
+        self.drain_standalone_bubble_clicks(&mut events);
         let Some(surface) = self.surface.as_mut() else {
             return events;
         };

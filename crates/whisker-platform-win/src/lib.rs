@@ -5,6 +5,7 @@
 
 mod audio;
 mod autostart;
+mod bubble_window;
 mod capture;
 pub mod cat_attributes_dialog;
 mod chat_input;
