@@ -117,6 +117,7 @@ fn settings_round_trip_and_validation() {
         do_not_disturb: true,
         gaze_mode: GazeMode::Cursor,
         shadow_style: ShadowStyleSetting::NeutralHalo,
+        pet_scale_pct: 125,
         pomodoro_focus_mins: 50,
         pomodoro_break_mins: 10,
         personality_clinginess: 78,

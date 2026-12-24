@@ -159,6 +159,13 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
             &["经典暗影", "高对比描边"],
             shadow_idx,
         );
+        b.label(ID_LBL_PET_SCALE, "小猫大小", br(212, 266, 120, 18), false);
+        let _ = b.segmented(
+            ID_PET_SCALE,
+            br(454, 261, 290, 26),
+            &["迷你 75%", "标准 100%", "偏大 125%", "超大 150%"],
+            whisker_platform::settings::pet_scale_preset_index(view.pet_scale_pct),
+        );
 
         let acc_set = AccessorySet::parse_csv(&view.accessory).unwrap_or(AccessorySet::EMPTY);
         let neck_idx = match acc_set.neck() {
@@ -166,41 +173,41 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
             AccessoryKind::Scarf => 2,
             _ => 0,
         };
-        b.label(ID_LBL_ACCESSORY, "颈部配饰", br(212, 277, 120, 18), false);
+        b.label(ID_LBL_ACCESSORY, "颈部配饰", br(212, 319, 120, 18), false);
         let _ = b.segmented(
             ID_ACCESSORY,
-            br(504, 273, 240, 26),
+            br(504, 315, 240, 26),
             &["无", "酒红领结", "暖冬围巾"],
             neck_idx,
         );
         b.toggle(
             ID_ACC_STRAW_HAT,
             "头顶 · 夏日草帽",
-            br(212, 312, 532, 26),
+            br(212, 354, 532, 26),
             acc_set.contains(AccessoryKind::StrawHat),
         );
         b.toggle(
             ID_ACC_STAR_CLIP,
             "耳侧 · 星光发夹",
-            br(212, 350, 532, 26),
+            br(212, 392, 532, 26),
             acc_set.contains(AccessoryKind::StarClip),
         );
         b.toggle(
             ID_ACC_GLASSES,
             "面部 · 圆框眼镜",
-            br(212, 389, 532, 26),
+            br(212, 431, 532, 26),
             acc_set.contains(AccessoryKind::Glasses),
         );
 
         b.label(
             ID_LBL_WEATHER_MODE,
             "微天气模式",
-            br(212, 446, 120, 18),
+            br(212, 488, 120, 18),
             false,
         );
         let _ = b.segmented(
             ID_WEATHER_MODE,
-            br(528, 442, 216, 26),
+            br(528, 484, 216, 26),
             &[
                 WeatherModeSetting::Off.label(),
                 WeatherModeSetting::Manual.label(),
@@ -211,7 +218,7 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
         b.label(
             ID_LBL_WEATHER_MANUAL,
             "手动天气",
-            br(212, 488, 120, 18),
+            br(212, 530, 120, 18),
             false,
         );
         let weather_idx = WEATHER_KINDS
@@ -220,14 +227,14 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
             .unwrap_or(0);
         let _ = b.combo(
             ID_WEATHER_MANUAL,
-            br(574, 483, 170, 26),
+            br(574, 525, 170, 26),
             &["晴", "晴光", "细雨", "飘雪", "落叶"],
             weather_idx,
         );
         b.label(
             ID_LBL_WEATHER_CITY,
             "实时同步城市",
-            br(212, 530, 120, 18),
+            br(212, 572, 120, 18),
             false,
         );
         b.edit(

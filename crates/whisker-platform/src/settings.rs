@@ -202,6 +202,8 @@ pub struct SettingsView {
     pub moonlight_tint: bool,
     /// 全局 UI 主题预设：`system | light | dark | warm-paper | midnight`。
     pub ui_theme: String,
+    /// 小猫模型整体缩放百分比（默认 100，范围 60..=160）。
+    pub pet_scale_pct: u16,
     /// 桌面微天气模式：`off | manual | live_sync`。
     pub weather_mode: WeatherModeSetting,
     /// 手动微天气类型。
@@ -250,6 +252,7 @@ pub struct SettingsPatch {
     pub bubble_skin: String,
     pub moonlight_tint: bool,
     pub ui_theme: String,
+    pub pet_scale_pct: u16,
     pub weather_mode: WeatherModeSetting,
     pub weather_manual: WeatherKind,
     pub weather_city: String,
@@ -332,6 +335,7 @@ impl Default for SettingsView {
             bubble_skin: "default".to_string(),
             moonlight_tint: false,
             ui_theme: "system".to_string(),
+            pet_scale_pct: PET_SCALE_PCT_DEFAULT,
             weather_mode: WeatherModeSetting::Off,
             weather_manual: WeatherKind::Clear,
             weather_city: String::new(),
@@ -370,6 +374,7 @@ impl Default for SettingsPatch {
             bubble_skin: "default".to_string(),
             moonlight_tint: false,
             ui_theme: "system".to_string(),
+            pet_scale_pct: PET_SCALE_PCT_DEFAULT,
             weather_mode: WeatherModeSetting::Off,
             weather_manual: WeatherKind::Clear,
             weather_city: String::new(),
@@ -385,6 +390,55 @@ impl Default for SettingsPatch {
             start_new_instance: false,
             stop_instance_ids: Vec::new(),
         }
+    }
+}
+
+/// 小猫整体缩放百分比默认与允许范围（60%..=160%，默认 100%）。
+pub const PET_SCALE_PCT_DEFAULT: u16 = 100;
+pub const PET_SCALE_PCT_MIN: u16 = 60;
+pub const PET_SCALE_PCT_MAX: u16 = 160;
+/// 设置面板四档离散预设：迷你 75% / 标准 100% / 偏大 125% / 超大 150%。
+pub const PET_SCALE_PRESETS: [u16; 4] = [75, 100, 125, 150];
+
+/// 钳制小猫整体缩放百分比；`0`（旧配置缺省或异常值）回落默认 `100`。
+pub const fn sanitize_pet_scale_pct(pct: u16) -> u16 {
+    if pct == 0 {
+        PET_SCALE_PCT_DEFAULT
+    } else if pct < PET_SCALE_PCT_MIN {
+        PET_SCALE_PCT_MIN
+    } else if pct > PET_SCALE_PCT_MAX {
+        PET_SCALE_PCT_MAX
+    } else {
+        pct
+    }
+}
+
+/// 将小猫缩放百分比换算为乘数（默认 `1.0`）。
+pub fn pet_scale_factor(pct: u16) -> f32 {
+    sanitize_pet_scale_pct(pct) as f32 / 100.0
+}
+
+/// 将任意缩放百分比吸附到最接近的 4 档设置面板分段下标。
+pub fn pet_scale_preset_index(pct: u16) -> usize {
+    let clamped = sanitize_pet_scale_pct(pct);
+    let mut best_idx = 1usize;
+    let mut best_diff = u16::MAX;
+    for (i, &preset) in PET_SCALE_PRESETS.iter().enumerate() {
+        let diff = clamped.abs_diff(preset);
+        if diff < best_diff {
+            best_diff = diff;
+            best_idx = i;
+        }
+    }
+    best_idx
+}
+
+/// 将设置面板分段下标映射回对应的小猫缩放百分比。
+pub const fn pet_scale_pct_from_index(idx: usize) -> u16 {
+    if idx < PET_SCALE_PRESETS.len() {
+        PET_SCALE_PRESETS[idx]
+    } else {
+        PET_SCALE_PCT_DEFAULT
     }
 }
 

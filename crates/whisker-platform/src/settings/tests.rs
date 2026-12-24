@@ -193,3 +193,26 @@ fn settings_view_and_patch_default_ui_theme_to_system() {
     assert_eq!(patch.ui_theme, "warm-paper");
     assert!(format!("{patch:?}").contains("warm-paper"));
 }
+
+#[test]
+fn pet_scale_pct_sanitize_and_preset_mapping() {
+    assert_eq!(SettingsView::default().pet_scale_pct, PET_SCALE_PCT_DEFAULT);
+    assert_eq!(
+        SettingsPatch::default().pet_scale_pct,
+        PET_SCALE_PCT_DEFAULT
+    );
+    assert_eq!(sanitize_pet_scale_pct(0), PET_SCALE_PCT_DEFAULT);
+    assert_eq!(sanitize_pet_scale_pct(40), PET_SCALE_PCT_MIN);
+    assert_eq!(sanitize_pet_scale_pct(240), PET_SCALE_PCT_MAX);
+    assert_eq!(sanitize_pet_scale_pct(125), 125);
+    assert!((pet_scale_factor(75) - 0.75).abs() < 1e-6);
+    assert!((pet_scale_factor(150) - 1.50).abs() < 1e-6);
+    assert_eq!(pet_scale_preset_index(75), 0);
+    assert_eq!(pet_scale_preset_index(100), 1);
+    assert_eq!(pet_scale_preset_index(125), 2);
+    assert_eq!(pet_scale_preset_index(150), 3);
+    assert_eq!(pet_scale_preset_index(130), 2);
+    assert_eq!(pet_scale_pct_from_index(0), 75);
+    assert_eq!(pet_scale_pct_from_index(3), 150);
+    assert_eq!(pet_scale_pct_from_index(99), PET_SCALE_PCT_DEFAULT);
+}

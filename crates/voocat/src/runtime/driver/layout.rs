@@ -16,36 +16,76 @@ impl App {
         self.follow_monitor(true)
     }
 
-    /// 窗口挪了之后看它是否换了显示器，或者所在显示器的 DPI 变了。
-    /// `force` 为真时即使都没变也重新布局，显示器本身变了的时候用。
+    /// 计算当前生效的总缩放倍率（系统 DPI × 用户设置的小猫大小倍率；命令行 `--scale` 锁定时保持锁定值）。
+    pub(in crate::runtime) fn effective_scale(&self) -> f32 {
+        if self.scale_pinned {
+            return self.scale;
+        }
+        let base_dpi = match self.surface.as_ref() {
+            Some(surface) => surface.dpi_scale(),
+            None => 1.0,
+        };
+        let dpi = if base_dpi.is_finite() && base_dpi > 0.0 {
+            base_dpi
+        } else {
+            1.0
+        };
+        let pet_mul = whisker_platform::settings::pet_scale_factor(self.settings.pet_scale_pct);
+        whisker_core::geom::safe_scale(dpi * pet_mul)
+    }
+
+    /// 窗口挪了之后看它是否换了显示器，或者所在显示器的 DPI / 用户小猫大小设置变了。
+    /// `force` 为真时即使都没变也重新布局，显示器或小猫大小变了的时候用。
     pub(in crate::runtime) fn follow_monitor(&mut self, force: bool) -> io::Result<()> {
         let center = self.world.rect().center();
         let index = Monitor::index_containing(&self.monitors, center)
             .unwrap_or_else(|| self.monitor.min(self.monitors.len().saturating_sub(1)));
-        let dpi = match self.surface.as_ref() {
-            Some(surface) => surface.dpi_scale(),
-            None => self.scale,
-        };
-        let dpi_changed =
-            !self.scale_pinned && dpi.is_finite() && dpi > 0.0 && (dpi - self.scale).abs() > 0.01;
-        if index == self.monitor && !dpi_changed && !force {
+        let target_scale = self.effective_scale();
+        let scale_changed = !self.scale_pinned
+            && target_scale.is_finite()
+            && target_scale > 0.0
+            && (target_scale - self.scale).abs() > 0.01;
+        if index == self.monitor && !scale_changed && !force {
             return Ok(());
         }
         self.monitor = index;
-        if dpi_changed {
+        if scale_changed {
             let prev_scale = self.scale;
-            self.scale = dpi;
-            // 跨不同缩放的显示器拖拽时，按新旧倍率等比换算锚点，避免窗口相对光标跳变。
+            let prev_rect = self.world.rect();
+            self.scale = target_scale;
+            // 跨不同缩放的显示器拖拽时，按新旧倍率等比换算锚点，避免窗口相对光标跳变；
+            // 非拖拽时（例如在设置里调整小猫大小）锚定脚底中心点，让小猫原地变大/变小不悬空。
             if let Some((ax, ay)) = self.drag_anchor
                 && prev_scale > 0.0
             {
-                let ratio = dpi / prev_scale;
+                let ratio = target_scale / prev_scale;
                 self.drag_anchor = Some((
                     (ax as f32 * ratio).round() as i32,
                     (ay as f32 * ratio).round() as i32,
                 ));
+            } else if prev_scale > 0.0 {
+                let ratio = target_scale / prev_scale;
+                let new_w = (prev_rect.w as f32 * ratio).round() as i32;
+                let new_h = (prev_rect.h as f32 * ratio).round() as i32;
+                let foot_x = prev_rect.x + prev_rect.w / 2;
+                let foot_y = prev_rect.y + prev_rect.h;
+                let work = self
+                    .monitors
+                    .get(index)
+                    .map(|m| m.work)
+                    .unwrap_or(self.world.work);
+                let mut nx = foot_x - new_w / 2;
+                let mut ny = foot_y - new_h;
+                if work.w > 0 && work.h > 0 {
+                    let max_x = (work.x + work.w - new_w).max(work.x);
+                    let max_y = (work.y + work.h - new_h).max(work.y);
+                    nx = nx.clamp(work.x, max_x);
+                    ny = ny.clamp(work.y, max_y);
+                }
+                self.world.pos = Point::new(nx, ny);
             }
-            self.logger.info("run", &format!("缩放变为 {:.2}", dpi));
+            self.logger
+                .info("run", &format!("缩放变为 {:.2}", target_scale));
         }
         self.relayout()
     }
