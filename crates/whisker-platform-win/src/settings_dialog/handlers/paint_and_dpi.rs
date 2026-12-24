@@ -12,7 +12,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::ui::{
-    UiFonts, dpi_scale, scale_dpi,
+    UiFonts, blit_frame, dpi_scale, scale_dpi,
     scroll_pane::{cursor_in_window, handle_wheel_step},
     theme, work_area_for_point,
 };
@@ -23,7 +23,7 @@ use super::super::controls::{
 };
 use super::super::focus_rem::REM_CARD_LIST_SPEC;
 use super::super::reminders::invalidate_rem_card_list;
-use super::super::sidebar::{SIDEBAR_W, hit_test, paint_frame_and_sidebar};
+use super::super::sidebar::{SIDEBAR_W, hit_test, paint_sidebar};
 use super::super::{
     ID_INST_LIST, ID_MOD_LIST, ID_UPDATE_NOTES, get_ctrl, invalidate_page_rect, is_settings_window,
     outer_bounds, with_active,
@@ -59,26 +59,16 @@ pub(super) unsafe fn paint_dialog(hwnd: HWND) {
             rc.bottom.saturating_sub(rc.top).max(0) as u32,
         );
         let scale = dpi_scale(dpi);
-        let client_w_log = pw as f32 / scale;
-        let client_h_log = ph as f32 / scale;
-        let footer_div = [DividerSpec {
-            x0: SIDEBAR_W as f32,
-            x1: client_w_log,
-            y: (client_h_log - FOOTER_H as f32).max(HEADER_H as f32),
-        }];
+        let sw = (scale_dpi(SIDEBAR_W, dpi).max(0) as u32).min(pw);
+        let sw_i = sw as i32;
         let t = theme::current();
-        let surface = PanelSurface {
-            bg: t.window_bg,
-            cards: &[],
-            dividers: &footer_div,
-            inputs: &[],
-        };
-        if let Some(mut frame) = render_panel_bg(pw, ph, scale, t, &surface) {
+        if ps.rcPaint.left < sw_i {
             unsafe {
-                paint_frame_and_sidebar(
+                paint_sidebar(
                     hdc,
                     hwnd,
-                    &mut frame,
+                    sw,
+                    ph,
                     dpi,
                     t,
                     active_page,
@@ -86,6 +76,25 @@ pub(super) unsafe fn paint_dialog(hwnd: HWND) {
                     acrylic,
                     fonts,
                 );
+            }
+        }
+        let right_w = pw.saturating_sub(sw);
+        if ps.rcPaint.right > sw_i && right_w > 0 && ph > 0 {
+            let right_w_log = right_w as f32 / scale;
+            let client_h_log = ph as f32 / scale;
+            let footer_div = [DividerSpec {
+                x0: 0.0,
+                x1: right_w_log,
+                y: (client_h_log - FOOTER_H as f32).max(HEADER_H as f32),
+            }];
+            let surface = PanelSurface {
+                bg: t.window_bg,
+                cards: &[],
+                dividers: &footer_div,
+                inputs: &[],
+            };
+            if let Some(right_frame) = render_panel_bg(right_w, ph, scale, t, &surface) {
+                unsafe { blit_frame(hdc, sw_i, 0, &right_frame) };
             }
         }
     }
