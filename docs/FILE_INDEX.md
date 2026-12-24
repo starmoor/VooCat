@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 320 | 62697 | `lib.rs` / `main.rs` |
+| `voocat` | `crates/voocat/src/` | 321 | 63190 | `lib.rs` / `main.rs` |
 | `whisker-core` | `crates/whisker-core/src/` | 375 | 78819 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 21 | 3149 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 63 | 10391 | `lib.rs` |
-| `whisker-platform` | `crates/whisker-platform/src/` | 35 | 9061 | `lib.rs` |
-| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 162 | 33676 | `lib.rs` |
-| `whisker-render` | `crates/whisker-render/src/` | 132 | 28176 | `lib.rs` |
+| `whisker-platform` | `crates/whisker-platform/src/` | 35 | 9084 | `lib.rs` |
+| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 163 | 34118 | `lib.rs` |
+| `whisker-render` | `crates/whisker-render/src/` | 132 | 28413 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 22 | 3731 | `main.rs` |
-| **合计** | - | **1130** | **229700** | - |
+| **合计** | - | **1132** | **230895** | - |
 
 ## 源码索引
 
-### voocat（320 个文件，62697 行）
+### voocat（321 个文件，63190 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -129,7 +129,7 @@
 | `replay/runner.rs` | 确定性离线回放执行器与核心不变量校验器。 | 271 |
 | `replay/runner/convert.rs` | 离线回放记录到内核 `World` 与 `Event` 的校验与转换。 | 200 |
 | `replay/tests.rs` | `voocat replay` 脱敏录制、确定性回放、隐私门控与异常输入单元测试。 | 152 |
-| `runtime/mod.rs` | 实例运行时：主循环。窗口消息、控制通道、节拍翻成 Event 喂给内核，Effect 交给平台执行。 | 273 |
+| `runtime/mod.rs` | 实例运行时：主循环。窗口消息、控制通道、节拍翻成 Event 喂给内核，Effect 交给平台执行。 | 276 |
 | `runtime/brain.rs` | 脑子：把现状交给大模型，决定说什么、做什么，并把结果经 channel 交回主循环。 | 275 |
 | `runtime/brain/lane_tests.rs` | 双泳道单线程 panic 隔离与 `pending` 清理回归测试。 | 154 |
 | `runtime/brain/memory.rs` | 长期记忆（`ID-09`）：分级权重（核心事实 / 普通记录 / 周期摘要）、自动压缩合并与向后兼容读写。 | 174 |
@@ -179,7 +179,7 @@
 | `runtime/control/water_bowl_todo.rs` | 桌面小水碗喝水打卡（`sim-drink`）、今日便签全清庆贺（`sim-todo-clear`）、道具复位（`sim-reset-props`）、呼吸引导（`sim-breathe`）、小花盆（`sim-plant`）与专注里程碑彩蛋（`sim-milestone`）控制面处理。 | 180 |
 | `runtime/control/weather.rs` | 桌面微天气氛围控制协议解析与执行处理器（`sim-weather`）。 | 64 |
 | `runtime/control/yarn.rs` | 可拨动桌面毛线球控制协议解析与执行（`sim-yarn spawn\|flick\|stop\|status [--vx <值>]`）。 | 84 |
-| `runtime/driver.rs` | 驱动：窗口事件翻成内核事件，内核效果交给平台执行。运行时的“手脚”。 | 250 |
+| `runtime/driver.rs` | 驱动：窗口事件翻成内核事件，内核效果交给平台执行。运行时的“手脚”。 | 251 |
 | `runtime/driver/ambient_audio.rs` | 运行时伴随环境音循环驱动（ID-58 / ID-66 / ID-83）：按 `App::active_ambient_sound()` 与昼夜/月光柔和音量增量同步播放器状态，支持番茄钟自动联动与音量变更重合成，静默态与退出时立刻静音。 | 299 |
 | `runtime/driver/brain_io.rs` | 运行时大模型回包处理、快捷聊天门控、情绪感知主动闲聊与失败恢复。 | 261 |
 | `runtime/driver/brain_io/mood_chat.rs` | 情绪感知主动闲聊触发器：长冷却平静间隙结合今日专注小结、三元情绪与显式记忆发起暖心闲聊，支持异步大模型润色与离线优雅降级。 | 243 |
@@ -205,7 +205,7 @@
 | `runtime/driver/debug/triggers.rs` | 调试面板的动作直触、番茄钟命令转发与地形刷新执行辅助方法。 | 162 |
 | `runtime/driver/dialogs.rs` | 调试面板切换、托盘右键菜单、原生设置面板、我的猫咪档案与今日便签入口（Windows 优先非阻塞打开，主循环零卡顿）。 | 459 |
 | `runtime/driver/dialogs/finish.rs` | 非阻塞弹窗（设置面板、我的猫咪档案、今日便签）的每帧结果轮询与关闭后应用逻辑。 | 342 |
-| `runtime/driver/effects.rs` | 内核效果执行：窗口移动、渲染呈帧、语音插曲润色、开箱落盘与提示音播放。 | 214 |
+| `runtime/driver/effects.rs` | 内核效果执行：窗口移动、渲染呈帧、语音插曲润色、开箱落盘与提示音播放。 | 226 |
 | `runtime/driver/layout.rs` | 运行时显示器热插拔重排、档案读写与提醒重载驱动方法。 | 218 |
 | `runtime/driver/mood_vocal.rs` | 多情绪拟猫声谱运行时控制器（Batch 77 · ID-89）：严守静音、免打扰、全屏、密码框、隐私遮挡与离场门控，并维护单类独立冷却与全局最小间隔防连发。 | 270 |
 | `runtime/driver/onboard.rs` | 运行时首次开箱输入窗轮询、提交与状态同步方法。 | 261 |
@@ -215,10 +215,10 @@
 | `runtime/driver/settings.rs` | 运行时应用设置同步与设置/大模型配置热重载驱动方法。 | 106 |
 | `runtime/driver/weather_sync.rs` | 桌面微天气非阻塞后台同步与调试摘要：接入 `voocat::weather_sync::WeatherSyncer`，按冷却周期轮询实况并静默降级异常。 | 241 |
 | `runtime/driver/wind_down.rs` | 定时收尾陪伴模式（午间小憩 / 晚安仪式，ID-81）的运行时驱动与菜单交互辅助。 | 75 |
-| `runtime/helpers.rs` | 运行时辅助函数与 `App` 单轮步进收口方法。 | 207 |
+| `runtime/helpers.rs` | 运行时辅助函数与 `App` 单轮步进收口方法。 | 211 |
 | `runtime/helpers/cat_attributes_view.rs` | 猫咪属性面板运行时视图桥接：将 `World::cat_attributes_snapshot()` 组装为跨平台 `CatAttributesView`。 | 217 |
 | `runtime/helpers/hub.rs` | 传感器中枢命名锁竞选、使用记录清理与提醒摘要同步辅助。 | 110 |
-| `runtime/helpers/render.rs` | 运行时整窗渲染组装、窗口定位与常驻气泡动作按钮命中点击辅助。 | 210 |
+| `runtime/helpers/render.rs` | 运行时整窗渲染组装、窗口定位与常驻气泡动作按钮命中点击辅助。 | 221 |
 | `runtime/helpers/render_overlays.rs` | 运行时场景只读叠层映射辅助：将内核激光、氛围、毛线球、微天气与逗猫神态映射为渲染叠加参数。 | 340 |
 | `runtime/helpers/render_overlays_ambient_tests.rs` | 动作强绑定头顶氛围粒子、毛线球安全区夹紧与激光红点退场的实机叠层回归单测（R113）。 | 156 |
 | `runtime/helpers/render_overlays_hand_play_tests.rs` | 自然鼠标逗猫神态微调（4 档 `HandPlayReaction` + 隐私/勿扰门控）与 2x DPI 小花盆/暖绒猫窝构图边界回归单测（R114）。 | 235 |
@@ -228,8 +228,9 @@
 | `runtime/helpers/render_overlays_tests_morning.rs` | 运行时场景晨光微光叠层测试子模块：覆盖 `dew_drop`、`morning_sun` 渲染、静默门控与全量叠层共存。 | 272 |
 | `runtime/helpers/render_overlays_tests_scene.rs` | 运行时场景叠层测试子模块：覆盖小水碗、外观风格、专注环、呼吸光环、静默门控、仪式感与轻庆祝彩屑。 | 586 |
 | `runtime/helpers/render_overlays_tests_wind_down.rs` | 运行时场景午间小憩与晚安仪式叠层测试子模块：覆盖 `wind_down_glow`、`night_lamp` 渲染、静默门控与多叠层共存。 | 481 |
+| `runtime/helpers/standalone_bubble.rs` | 独立发言气泡弹窗管理：按纯系统 DPI 排版渲染、随猫头动态定位与贴边夹紧、支持上下翻边及按钮点击回传。 | 460 |
 | `runtime/helpers/sticker.rs` | 透明 PNG 萌态贴纸导出辅助（ID-55）：渲染 384×384 高清透明帧并安全落盘至 `stickers/` 目录。 | 196 |
-| `runtime/init.rs` | 实例运行时启动引导：日志清理、控制通道监听、存档/配置/mod/大模型加载与开箱触发。 | 279 |
+| `runtime/init.rs` | 实例运行时启动引导：日志清理、控制通道监听、存档/配置/mod/大模型加载与开箱触发。 | 280 |
 | `runtime/init/post_boot.rs` | 启动后装配：应用设置、传感器中枢竞选、mod/档案/提醒/人设/大模型加载与开箱触发。 | 120 |
 | `runtime/init/setup.rs` | 启动前置装配辅助：控制通道监听、显示器枚举、档案与设置加载、字体及后台线程启动。 | 127 |
 | `runtime/menu.rs` | 宠物右键上下文菜单构建与调试选项分发（按重要性分为对话、照顾玩耍、专注陪伴与档案系统四级）。 | 368 |
@@ -251,7 +252,7 @@
 | `runtime/sensors/windows.rs` | 感知层的窗口快照与 100ms 快通道跟踪轮询辅助。 | 121 |
 | `runtime/status.rs` | 状态查询：把实例此刻的样子拼成一份 JSON，`voocat status` 与排障都看它。 | 197 |
 | `runtime/status/telemetry.rs` | 状态查询中的身份、情绪、需求、感知与姿态 JSON 序列化辅助。 | 119 |
-| `runtime/tests.rs` | 运行时主循环的测试：假窗口配 headless 平台，搭出不碰 OS 的实例。 | 252 |
+| `runtime/tests.rs` | 运行时主循环的测试：假窗口配 headless 平台，搭出不碰 OS 的实例。 | 253 |
 | `runtime/tests/brain.rs` | 运行时里大模型这条线的测试：回话接上规则版的话、工具名单、请求失败时的表现、mod 改写的话怎么接上来。 | 74 |
 | `runtime/tests/brain/replies.rs` | 运行时大模型回话衔接、失败限频提示、身体工具单轮限次与记忆持久化测试。 | 213 |
 | `runtime/tests/brain/tools_and_control.rs` | 运行时内置工具校验、批量截断、提醒后台写盘与控制通道日志测试。 | 162 |
@@ -826,7 +827,7 @@
 | `testkit.rs` | 测试公用的东西：带进程号与自增序号的临时 mods 目录、往里写 mod 与起宿主的助手、模式匹配的原味对照。 | 132 |
 | `tool.rs` | 工具：mod 登记给大模型用的能力。清单进大模型的工具表，调用回到 mod 的回调。 | 89 |
 
-### whisker-platform（35 个文件，9061 行）
+### whisker-platform（35 个文件，9084 行）
 
 > 路径前缀：`crates/whisker-platform/src/`
 
@@ -849,7 +850,7 @@
 | `pet_profile.rs` | 「我的猫咪」档案与成长卡片的跨平台视图/补丁结构、展示文案换算与测试覆写钩子。 | 323 |
 | `pet_profile/eggs.rs` | 「我的猫咪」档案卡片中 ID-78 里程碑专属口头禅的展示结构与派生换算逻辑。 | 133 |
 | `pet_profile/tests.rs` | 「我的猫咪」档案文案换算、校验、成就徽章与里程碑口头禅单元测试。 | 250 |
-| `platform.rs` | Platform trait。内核与运行时只通过它拿事实、下命令，拿到的都是纯数据，失败走 io::Error。 | 203 |
+| `platform.rs` | Platform trait。内核与运行时只通过它拿事实、下命令，拿到的都是纯数据，失败走 io::Error。 | 226 |
 | `settings.rs` | 设置面板的数据契约：运行时组装当前视图交给平台层展示，用户确认后把改动交回运行时落盘。 | 448 |
 | `settings/mods.rs` | 设置面板 Mod 加载列表的数据契约、操作请求枚举与列表行格式化辅助。 | 85 |
 | `settings/normalize.rs` | 设置面板表单保存时的纯逻辑归一化与校验辅助：番茄钟时长、模型供应商与数据目录比较。 | 112 |
@@ -868,15 +869,16 @@
 | `sticky_notes.rs` | 迷你桌面便签与今日专注待办数据模型（零外部依赖）：最多 5 条今日小目标，支持增删勾选、按日归档、JSON 编解码与测试弹窗钩子。 | 566 |
 | `surface.rs` | Surface：宠物窗口的抽象。运行时只认这个 trait，Windows 与 macOS 各自实现。 | 106 |
 
-### whisker-platform-win（162 个文件，33676 行）
+### whisker-platform-win（163 个文件，34118 行）
 
 > 路径前缀：`crates/whisker-platform-win/src/`
 
 | 文件 | 职责 | 行数 |
 |---|---|---:|
-| `lib.rs` | Windows 平台实现：窗口与消息泵、显示器、光标、控制管道、截屏、会话、内存、时区。 | 216 |
+| `lib.rs` | Windows 平台实现：窗口与消息泵、显示器、光标、控制管道、截屏、会话、内存、时区。 | 217 |
 | `audio.rs` | Windows 异步音效播放后端：基于 Win32 `waveOut` API（零外部依赖）。 | 313 |
 | `autostart.rs` | 开机自启：写入或删除当前用户的 `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\VooCat`。 | 132 |
+| `bubble_window.rs` | 独立发言气泡分层弹窗：脱离宠物缩放，按系统 DPI 独立渲染透明气泡、支持鼠标穿透与按钮点击回传。 | 414 |
 | `capture.rs` | 屏幕截取：把屏幕上一块矩形抓成 Frame。会话没有连接显示设备时整屏抓取会失败，比如 RDP 断开后的会话。 | 118 |
 | `cat_attributes_dialog.rs` | 窄长型「猫咪状态」无边框毛玻璃浮卡：支持右键菜单弹出与托盘图标悬停快览，点击卡外或按 Esc 立即收起。 | 357 |
 | `cat_attributes_dialog/hover.rs` | 系统托盘悬停非模态「猫咪状态」浮卡：不抢焦点贴齐托盘图标上方，光标移出图标与浮卡（含中间走廊）后自动收起。 | 333 |
@@ -914,7 +916,7 @@
 | `debug_window/scroll/wheel.rs` | 调试窗口滚动视口的滚轮事件拦截与日志框/下拉列表豁免判断。 | 98 |
 | `debug_window/spec.rs` | 调试窗口的静态控件 ID、消息常量与字段/动作表定义。 | 134 |
 | `desktop.rs` | 可见顶层窗口的显式 Z 序快照与单窗瞬时状态查询，供单向平台地形、遮挡减法与快通道随窗跟踪使用。 | 229 |
-| `focus.rs` | 前台窗口与布局变化监测：用 WinEvent 钩子监听焦点切换、最小化、拖放结束与前台最大化/全屏变化，不轮询。 | 232 |
+| `focus.rs` | 前台窗口与布局变化监测：用 WinEvent 钩子监听焦点切换、最小化、拖放结束与前台最大化/全屏变化，不轮询。 | 233 |
 | `focus/paths.rs` | 前台窗口信息查询与带 TTL 缓存的进程可执行文件路径解析。 | 102 |
 | `focus/uia.rs` | 后台 MTA 线程的 UI Automation 密码框焦点检测。 | 93 |
 | `hooks.rs` | 全局输入钩子：低级鼠标与键盘。只统计活动量，不记键码也不记内容。 | 119 |
@@ -948,7 +950,7 @@
 | `pet_profile_dialog/tests.rs` | 「我的猫咪」档案弹窗保存补丁校验的单元测试。 | 33 |
 | `pipe.rs` | 实例控制管道：`\\.\pipe\voocat-<id>`，一行请求换一行回复，都以 `\n` 结尾。 | 168 |
 | `pipe/stream.rs` | 命名管道的单次重叠 IO 事件封装、超时等待与带整段截止时间的双工字节流。 | 250 |
-| `platform.rs` | WinPlatform：把会话、内存、时区、显示器、光标拼起来交给 Platform trait。 | 222 |
+| `platform.rs` | WinPlatform：把会话、内存、时区、显示器、光标拼起来交给 Platform trait。 | 247 |
 | `pomodoro_mini_window.rs` | 番茄钟独立迷你计时浮窗（Batch 73 · 方案 B）：复用 `ui::floating_shell` 无边框圆角毛玻璃壳，支持顶部拖拽、Per-Monitor DPI、深浅主题热切与暂停/跳过/停止三钮操作。 | 420 |
 | `pomodoro_mini_window/paint.rs` | 番茄钟独立迷你计时浮窗的字体创建、控制按钮布局与倒计时进度叠加绘制辅助。 | 259 |
 | `pomodoro_mini_window/tests.rs` | 番茄钟独立迷你计时浮窗快照格式化、布局边界与多 DPI 命中测试回归单元测试。 | 117 |
@@ -1029,7 +1031,7 @@
 | `ui/widgets.rs` | 自绘 `BS_OWNERDRAW` 控件子类化：将 Win32 按钮、开关、卡通贴纸按钮与纯文字链接渲染为对应风格并叠加 ClearType 文字。 | 257 |
 | `ui/widgets/cartoon.rs` | 手绘卡通贴纸按钮离屏渲染：透明画布绘制后按 alpha 阈值硬切换色键，杜绝品红抗锯齿紫边。 | 109 |
 | `ui/widgets/draw.rs` | 自绘 `BS_OWNERDRAW` 控件绘制逻辑：负责背板切片合成、帧绘制与 ClearType 文本/链接下划线叠加。 | 389 |
-| `window.rs` | 宠物窗口：分层、置顶、不进任务栏、不抢焦点的无边框窗口，逐像素 alpha 经 UpdateLayeredWindow 上屏。 | 187 |
+| `window.rs` | 宠物窗口：分层、置顶、不进任务栏、不抢焦点的无边框窗口，逐像素 alpha 经 UpdateLayeredWindow 上屏。 | 188 |
 | `window/menu.rs` | 宠物窗口右键菜单弹出实现：优先使用自绘菜单，不可用时回退原生 Win32 弹出菜单。 | 79 |
 | `window/ops.rs` | 分层窗口上屏、移动、穿透切换、鼠标捕获与 DIB 尺寸调整实现。 | 189 |
 | `window/pump.rs` | 宠物窗口的 Win32 消息过程、高精度帧定时器、消息泵与线程本地收件箱。 | 262 |
@@ -1037,17 +1039,17 @@
 | `window/sensors.rs` | 宠物窗口全局输入钩子、前台窗口监听与会话通知的线程本地生命周期管理。 | 74 |
 | `window/surface.rs` | 宠物窗口的 Win32 窗口类注册、DIB 位图创建与 `Surface` trait 实现。 | 115 |
 
-### whisker-render（132 个文件，28176 行）
+### whisker-render（132 个文件，28413 行）
 
 > 路径前缀：`crates/whisker-render/src/`
 
 | 文件 | 职责 | 行数 |
 |---|---|---:|
 | `lib.rs` | 渲染：把姿态与文字画成预乘 RGBA 像素。纯计算，不碰 OS，headless 与各平台共用。 | 20 |
-| `bubble.rs` | 气泡：圆角对话框加一条指向猫的尾巴，里面排好文字。整块透明背景，画在猫的窗口里。 | 335 |
+| `bubble.rs` | 气泡：圆角对话框加一条指向猫的尾巴，里面排好文字。整块透明背景，画在猫的窗口里。 | 416 |
 | `bubble/layout.rs` | 气泡排版：负责样式归一化、文本折行截断、交互档位尺寸测量与自适应字号挑选。 | 209 |
-| `bubble/paint.rs` | 气泡主体轮廓、尾巴、互动箭头、提醒圆点、微边框皮肤与胶囊按钮的矢量绘制实现。 | 299 |
-| `bubble/tests.rs` | 气泡档位解析、矩形命中与渲染回归测试。 | 234 |
+| `bubble/paint.rs` | 气泡主体轮廓、尾巴、互动箭头、提醒圆点、微边框皮肤与胶囊按钮的矢量绘制实现。 | 362 |
+| `bubble/tests.rs` | 气泡档位解析、矩形命中与渲染回归测试。 | 327 |
 | `canvas.rs` | Canvas：tiny-skia 的薄封装。统一线型、路径构造与裁剪，画法代码只管形状与颜色。 | 266 |
 | `canvas/blit.rs` | 画布像素级覆写（覆盖率遮罩）与预乘位图贴图辅助方法。 | 101 |
 | `canvas/geom.rs` | 常用矢量路径构造（椭圆、圆角矩形、圆角三角形）与支点几何变换。 | 77 |
