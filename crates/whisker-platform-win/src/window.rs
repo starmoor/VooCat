@@ -66,10 +66,11 @@ pub struct LayeredWindow {
 
 impl Drop for LayeredWindow {
     fn drop(&mut self) {
-        // 释放实时调试窗口、开箱输入窗、快捷聊天栏与托盘悬停状态卡（如果曾打开过）。
+        // 释放实时调试窗口、开箱输入窗、快捷聊天栏、独立发言气泡与托盘悬停状态卡（如果曾打开过）。
         crate::debug_window::destroy();
         crate::onboard_input::destroy();
         crate::chat_input::destroy();
+        crate::bubble_window::destroy();
         crate::cat_attributes_dialog::hide_hover();
         crate::ui::cleanup();
         // 先卸掉系统托盘图标，避免窗口销毁后托盘留下幽灵图标。

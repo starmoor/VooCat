@@ -232,3 +232,96 @@ fn bubble_skins_parse_default_zero_diff_and_distinct_palettes() {
     assert_ne!(star.frame.rgba, def.frame.rgba);
     assert_ne!(warm.frame.rgba, star.frame.rgba);
 }
+
+#[test]
+fn popover_tail_clamping_and_top_flip_preserve_hit_rects() {
+    let Ok(font) = Font::load_system() else {
+        return;
+    };
+    let s = BubbleStyle::default();
+    let msg = SpeechBubble::new("记得站起来活动一下肩膀", BubbleKind::AckRequired)
+        .with_snooze("稍后10分");
+    let m = measure_popover(msg, &font, &s);
+    assert!(m.width > 0.0 && m.height > m.body_height && m.font_size >= 11.0);
+
+    // 默认 tail_x=None + Bottom 与 render_speech_bounded_with_skin 严格 0-diff。
+    let base = render_speech_bounded_with_skin(
+        msg,
+        &font,
+        m.font_size,
+        POPOVER_MAX_TEXT_WIDTH,
+        1.0,
+        &s,
+        Some(POPOVER_MAX_HEIGHT),
+        BubbleSkin::Default,
+    )
+    .unwrap();
+    let pop_default = render_speech_popover(
+        msg,
+        &font,
+        m.font_size,
+        POPOVER_MAX_TEXT_WIDTH,
+        1.0,
+        &s,
+        Some(POPOVER_MAX_HEIGHT),
+        BubbleSkin::Default,
+        None,
+        BubbleTailSide::Bottom,
+    )
+    .unwrap();
+    assert_eq!(base, pop_default);
+
+    // 极端越界 tail_x 被夹紧到圆角内侧安全区，不会撑破圆角。
+    let min_x = s.radius + s.tail_half;
+    let max_x = base.width - s.radius - s.tail_half;
+    let left = render_speech_popover(
+        msg,
+        &font,
+        m.font_size,
+        POPOVER_MAX_TEXT_WIDTH,
+        1.0,
+        &s,
+        Some(POPOVER_MAX_HEIGHT),
+        BubbleSkin::Default,
+        Some(-50.0),
+        BubbleTailSide::Bottom,
+    )
+    .unwrap();
+    assert!((left.tail.0 - min_x).abs() < 0.01);
+    let right = render_speech_popover(
+        msg,
+        &font,
+        m.font_size,
+        POPOVER_MAX_TEXT_WIDTH,
+        1.0,
+        &s,
+        Some(POPOVER_MAX_HEIGHT),
+        BubbleSkin::Default,
+        Some(999.0),
+        BubbleTailSide::Bottom,
+    )
+    .unwrap();
+    assert!((right.tail.0 - max_x).abs() < 0.01);
+
+    // 顶边翻转模式：尾尖 y = 0.0，按钮命中区整体下移 tail_len 并仍在气泡主体与画布内。
+    let top = render_speech_popover(
+        msg,
+        &font,
+        m.font_size,
+        POPOVER_MAX_TEXT_WIDTH,
+        1.0,
+        &s,
+        Some(POPOVER_MAX_HEIGHT),
+        BubbleSkin::Default,
+        Some(base.width * 0.5),
+        BubbleTailSide::Top,
+    )
+    .unwrap();
+    assert_eq!(top.tail.1, 0.0);
+    assert_eq!(top.actions.len(), base.actions.len());
+    for (t_hit, b_hit) in top.actions.iter().zip(base.actions.iter()) {
+        assert_eq!(t_hit.action, b_hit.action);
+        assert!((t_hit.rect.y - (b_hit.rect.y + s.tail_len)).abs() < 0.01);
+        assert!(t_hit.rect.bottom() <= top.height);
+    }
+}

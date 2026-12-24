@@ -21,6 +21,7 @@ impl App {
             }
             Effect::Quit { code } => {
                 self.platform.close_chat_input();
+                self.hide_standalone_bubble();
                 self.exit_code = Some(code);
             }
             Effect::MoveWindow { pos } => {
@@ -28,6 +29,11 @@ impl App {
                     surface.move_to(pos)?;
                 }
                 self.follow_monitor(false)?;
+                if let Err(e) = self.reposition_standalone_bubble() {
+                    self.logger
+                        .warn("bubble", &format!("移动独立发言气泡失败，已降级隐藏：{e}"));
+                    self.hide_standalone_bubble();
+                }
             }
             Effect::SetClickThrough { on } => {
                 if let Some(surface) = self.surface.as_mut() {
@@ -60,7 +66,8 @@ impl App {
                     self.last_behavior = Some(behavior);
                 }
                 let rig = self.world.rig_pose(self.world.last_tick().unwrap_or(now));
-                let rendered = render_rig_scene(self, &rig)?;
+                let use_standalone = self.uses_standalone_bubble();
+                let rendered = render_rig_scene_with_options(self, &rig, use_standalone)?;
                 self.frame = rendered.frame;
                 self.bubble_actions = rendered.bubble_actions;
                 self.frames += 1;
@@ -73,6 +80,11 @@ impl App {
                 }
                 if let Some(surface) = self.surface.as_mut() {
                     surface.present(&self.frame)?;
+                }
+                if use_standalone && let Err(e) = self.sync_standalone_bubble(&rig, now) {
+                    self.logger
+                        .warn("bubble", &format!("同步独立发言气泡失败，已降级隐藏：{e}"));
+                    self.hide_standalone_bubble();
                 }
             }
             Effect::RecordUsage(span) => {

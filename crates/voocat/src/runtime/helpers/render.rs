@@ -16,7 +16,7 @@ pub(in crate::runtime) fn render(app: &App, pose: &Pose) -> io::Result<Frame> {
     render_rig_scene(app, &RigPose::from_pose(pose)).map(|s| s.frame)
 }
 
-fn to_bubble_kind(kind: SpeechKind) -> BubbleKind {
+pub(super) fn to_bubble_kind(kind: SpeechKind) -> BubbleKind {
     match kind {
         SpeechKind::Passive => BubbleKind::Passive,
         SpeechKind::Interactive => BubbleKind::Interactive,
@@ -31,17 +31,28 @@ pub(in crate::runtime) fn render_rig(app: &App, rig: &RigPose) -> io::Result<Fra
 
 /// 按连续骨骼姿态画一整窗（含三档发言气泡、全量微特效与双层暖绒猫窝叠加）。
 pub(in crate::runtime) fn render_rig_scene(app: &App, rig: &RigPose) -> io::Result<scene::Scene> {
+    render_rig_scene_with_options(app, rig, false)
+}
+
+/// 按连续骨骼姿态画一整窗；当 `suppress_speech` 为 `true` 时跳过主画布内嵌气泡（改由独立分层弹窗渲染）。
+pub(in crate::runtime) fn render_rig_scene_with_options(
+    app: &App,
+    rig: &RigPose,
+    suppress_speech: bool,
+) -> io::Result<scene::Scene> {
     let now = app.clock.mono();
-    let speech = app.font.as_ref().and_then(|_| {
-        app.world.speech_bubble(now).map(|(text, kind)| {
-            let mut bubble = SpeechBubble::new(text, to_bubble_kind(kind));
-            if kind == SpeechKind::AckRequired
-                && app.active_reminder.is_some()
-                && app.world.bubble_reminder_id(now).is_some()
-            {
-                bubble = bubble.with_snooze("稍后10分");
-            }
-            bubble
+    let speech = (!suppress_speech).then_some(()).and_then(|_| {
+        app.font.as_ref().and_then(|_| {
+            app.world.speech_bubble(now).map(|(text, kind)| {
+                let mut bubble = SpeechBubble::new(text, to_bubble_kind(kind));
+                if kind == SpeechKind::AckRequired
+                    && app.active_reminder.is_some()
+                    && app.world.bubble_reminder_id(now).is_some()
+                {
+                    bubble = bubble.with_snooze("稍后10分");
+                }
+                bubble
+            })
         })
     });
     let onboard = app.world.onboard_visual();

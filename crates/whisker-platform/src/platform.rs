@@ -200,4 +200,27 @@ pub trait Platform: Send + Sync {
 
     /// 隐藏系统托盘悬停状态浮卡（未显示时为空操作）。
     fn hide_tray_status_card(&self) {}
+
+    /// 当前平台是否支持将发言气泡渲染到独立分层弹窗（脱离宠物缩放，仅跟随系统 DPI）。
+    fn supports_standalone_bubble(&self) -> bool {
+        false
+    }
+
+    /// 同步独立发言气泡窗口的位置、像素内容与是否可点击（`clickable = false` 时整窗鼠标穿透）。
+    fn sync_speech_bubble(&self, _pos: Point, _frame: &Frame, _clickable: bool) -> io::Result<()> {
+        Ok(())
+    }
+
+    /// 仅移动已显示的独立发言气泡窗口到新屏幕坐标（不重绘像素，供猫移动/拖拽时同步跟随）。
+    fn move_speech_bubble(&self, _pos: Point) -> io::Result<()> {
+        Ok(())
+    }
+
+    /// 隐藏独立发言气泡窗口（未显示时为空操作）。
+    fn hide_speech_bubble(&self) {}
+
+    /// 取走用户在独立发言气泡窗口内点击的局部物理像素坐标队列。
+    fn drain_speech_bubble_clicks(&self) -> Vec<Point> {
+        Vec::new()
+    }
 }

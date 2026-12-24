@@ -1,5 +1,5 @@
 //! 运行时辅助函数与 `App` 单轮步进收口方法。
-//! 子模块导航：猫咪属性面板视图桥接 `cat_attributes_view`，传感器中枢与提醒摘要 `hub`，渲染组装、定位与气泡点击 `render`，场景叠层状态映射 `render_overlays`（含扩展叠层 `render_overlays_scene`），透明贴纸导出 `sticker`。
+//! 子模块导航：猫咪属性面板视图桥接 `cat_attributes_view`，传感器中枢与提醒摘要 `hub`，渲染组装、定位与气泡点击 `render`，场景叠层状态映射 `render_overlays`（含扩展叠层 `render_overlays_scene`），独立发言气泡弹窗管理 `standalone_bubble`，透明贴纸导出 `sticker`。
 
 use super::*;
 
@@ -7,11 +7,15 @@ mod cat_attributes_view;
 mod hub;
 mod render;
 mod render_overlays;
+mod standalone_bubble;
 mod sticker;
 pub(super) use cat_attributes_view::build_cat_attributes_view;
+pub(super) use render::{
+    default_pos, first_frame, monitor_of, render_rig, render_rig_scene_with_options,
+};
 #[cfg(test)]
-pub(super) use render::render;
-pub(super) use render::{default_pos, first_frame, monitor_of, render_rig, render_rig_scene};
+pub(super) use render::{render, render_rig_scene};
+pub(super) use standalone_bubble::StandaloneBubbleState;
 
 pub(super) fn local_day(
     platform: &dyn Platform,

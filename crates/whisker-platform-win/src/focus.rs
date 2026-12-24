@@ -97,6 +97,7 @@ impl Drop for ForegroundHook {
 
 pub(super) fn is_own_window(hwnd: HWND) -> bool {
     window::is_pet_window(hwnd)
+        || crate::bubble_window::is_bubble_window(hwnd)
         || crate::ui::menu::is_menu_window(hwnd)
         || crate::onboard_input::is_onboard_window(hwnd)
         || crate::settings_dialog::is_settings_window(hwnd)

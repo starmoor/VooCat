@@ -160,6 +160,7 @@ pub(super) fn bootstrap(opts: RunOptions) -> io::Result<Boot> {
         scale_pinned: opts.scale.is_some(),
         frame,
         bubble_actions: Vec::new(),
+        standalone_bubble: StandaloneBubbleState::default(),
         logger,
         clock,
         monitors,
