@@ -17,7 +17,10 @@ use windows::Win32::UI::WindowsAndMessaging::{
     CBN_SELCHANGE, GetClientRect, GetDlgCtrlID, GetParent, SendMessageW, WM_COMMAND,
 };
 
-use super::super::{blit_frame, dpi_scale, scale_dpi, theme, widgets::composite_premul_over};
+use super::super::{
+    CompositedLabel, blit_frame, dpi_scale, paint_composited_frame, scale_dpi, theme,
+    widgets::composite_premul_over,
+};
 use super::SegState;
 
 pub(super) fn hit_index(x: i32, width: i32, scale: f32, count: usize) -> Option<usize> {
@@ -64,6 +67,53 @@ pub(super) unsafe fn paint(hwnd: HWND, st: &SegState) {
                 disabled,
             };
             let t = theme::current();
+            let pad = 2.5 * scale;
+            let inner_w = (pw as f32 - pad * 2.0).max(1.0);
+            let seg_w = inner_w / count as f32;
+            let fg = if disabled {
+                t.text_disabled
+            } else {
+                t.text_primary
+            };
+            let text_flags =
+                (DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX | DT_END_ELLIPSIS).0;
+            if st.acrylic
+                && let Some(frame) =
+                    render_segmented_frame(pw, ph, scale, [0, 0, 0, 0], t, render_state)
+            {
+                let labels: Vec<CompositedLabel<'_>> = st
+                    .labels
+                    .iter()
+                    .enumerate()
+                    .map(|(i, label)| {
+                        let font = if i == render_state.selected {
+                            st.font_selected
+                        } else {
+                            st.font_normal
+                        };
+                        let seg_rc = RECT {
+                            left: (pad + seg_w * i as f32).round() as i32 + scale_dpi(4, st.dpi),
+                            top: 0,
+                            right: (pad + seg_w * (i + 1) as f32).round() as i32
+                                - scale_dpi(4, st.dpi),
+                            bottom: ph as i32,
+                        };
+                        CompositedLabel {
+                            rect: seg_rc,
+                            font,
+                            color: fg,
+                            text: label.as_str(),
+                            flags: text_flags,
+                        }
+                    })
+                    .collect();
+                if unsafe { paint_composited_frame(hwnd, hdc, &frame, &labels) } {
+                    unsafe {
+                        let _ = EndPaint(hwnd, &ps);
+                    }
+                    return;
+                }
+            }
             let frame = if let Some(slice) = st
                 .backdrop_slice
                 .as_ref()
@@ -86,14 +136,6 @@ pub(super) unsafe fn paint(hwnd: HWND, st: &SegState) {
             if let Some(frame) = frame {
                 unsafe { blit_frame(hdc, 0, 0, &frame) };
             }
-            let pad = 2.5 * scale;
-            let inner_w = (pw as f32 - pad * 2.0).max(1.0);
-            let seg_w = inner_w / count as f32;
-            let fg = if disabled {
-                t.text_disabled
-            } else {
-                t.text_primary
-            };
             unsafe {
                 SetBkMode(hdc, TRANSPARENT);
                 SetTextColor(hdc, COLORREF(colorref(fg)));

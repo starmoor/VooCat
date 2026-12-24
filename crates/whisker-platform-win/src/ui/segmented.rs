@@ -40,6 +40,7 @@ struct SegState {
     pressed: Option<usize>,
     focused: bool,
     bg: SurfaceRole,
+    acrylic: bool,
     backdrop_slice: Option<Frame>,
     font_normal: HFONT,
     font_selected: HFONT,
@@ -71,6 +72,7 @@ pub(crate) unsafe fn create_segmented(
         pressed: None,
         focused: false,
         bg: spec.bg,
+        acrylic: false,
         backdrop_slice: None,
         font_normal: fonts.0,
         font_selected: fonts.1,
@@ -100,6 +102,24 @@ pub(crate) unsafe fn create_segmented(
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, Box::into_raw(state) as isize);
     }
     hwnd
+}
+
+/// 切换分段控件的 Win11 DWM Acrylic 合成模式（变化时触发重绘）。
+pub(crate) unsafe fn set_acrylic(hwnd: HWND, acrylic: bool) {
+    if hwnd.is_invalid() {
+        return;
+    }
+    let raw = unsafe { GetWindowLongPtrW(hwnd, GWLP_USERDATA) };
+    if raw == 0 {
+        return;
+    }
+    unsafe {
+        let st = &mut *(raw as *mut SegState);
+        if st.acrylic != acrylic {
+            st.acrylic = acrylic;
+            let _ = InvalidateRect(Some(hwnd), None, false);
+        }
+    }
 }
 
 /// 为分段控件更新父窗磨砂背板切片（尺寸与像素内容未变化时不触发重绘，避免重绘循环）。

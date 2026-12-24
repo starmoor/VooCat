@@ -19,8 +19,8 @@ use windows::core::{PCWSTR, w};
 use crate::{
     to_io, to_wide,
     ui::{
-        ChildSpec, UiFonts, dpi_for_point, init_common_controls, outer_size_for_client,
-        set_cue_banner, spawn_child, theme,
+        ChildSpec, UiFonts, acrylic_child, dpi_for_point, init_common_controls,
+        outer_size_for_client, set_cue_banner, spawn_child, theme,
         widgets::{self, WidgetKind},
     },
 };
@@ -206,6 +206,9 @@ pub(super) fn create_window(
             Some(LPARAM(0)),
         );
         attach_edit_history_subclass(edit);
+        if acrylic {
+            acrylic_child::attach_acrylic_opaque(edit);
+        }
         let send_btn = make(
             "BUTTON",
             "发送",

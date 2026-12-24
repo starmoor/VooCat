@@ -5,7 +5,7 @@ use whisker_render::ui::controls::ButtonKind;
 use windows::Win32::Graphics::Gdi::HFONT;
 
 use crate::ui::{
-    ChildSpec, set_cue_banner, spawn_child,
+    ChildSpec, acrylic_child, set_cue_banner, spawn_child,
     widgets::{self, WidgetKind},
 };
 
@@ -48,6 +48,9 @@ unsafe fn spawn_edit(
     let h = unsafe { spawn_child(win.hwnd, hinst, win.fonts.body, win.dpi, &spec) };
     if !cue.is_empty() {
         unsafe { set_cue_banner(h, cue) };
+    }
+    if win.acrylic {
+        unsafe { acrylic_child::attach_acrylic_opaque(h) };
     }
     h
 }
