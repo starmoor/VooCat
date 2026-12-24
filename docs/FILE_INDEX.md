@@ -7,7 +7,7 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 320 | 62587 | `lib.rs` / `main.rs` |
+| `voocat` | `crates/voocat/src/` | 320 | 62603 | `lib.rs` / `main.rs` |
 | `whisker-core` | `crates/whisker-core/src/` | 375 | 78819 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 21 | 3149 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 63 | 10391 | `lib.rs` |
@@ -15,11 +15,11 @@
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 162 | 33603 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 132 | 28176 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 22 | 3731 | `main.rs` |
-| **合计** | - | **1130** | **229496** | - |
+| **合计** | - | **1130** | **229512** | - |
 
 ## 源码索引
 
-### voocat（320 个文件，62587 行）
+### voocat（320 个文件，62603 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -331,7 +331,7 @@
 | `settings/token_usage.rs` | 设置面板 Token 用量统计映射：复用 `runtime::token_usage`，保持四项计数独立不混淆。 | 47 |
 | `settings/view.rs` | 设置面板快照组装与提醒表变更落盘辅助。 | 216 |
 | `updater.rs` | 自动更新模块：支持自定义更新链接（GitHub 仓库地址 / Releases API / 自定义 JSON 清单）、SHA-256 校验与 Windows 单文件热替换。 | 508 |
-| `updater/install.rs` | 更新包下载、SHA-256 完整性校验、ZIP 解包与 Windows 单文件热替换重启逻辑。 | 366 |
+| `updater/install.rs` | 更新包下载、SHA-256 完整性校验、ZIP 解包与 Windows 单文件热替换重启逻辑。 | 382 |
 | `updater/prefs.rs` | 自动更新偏好持久化（`<数据根>/config/update.conf`）：保存自定义更新链接与启动静默检查开关。 | 73 |
 | `updater/sha256.rs` | 零外部依赖的 FIPS 180-4 SHA-256 摘要计算与 `.sha256` 校验文件解析。 | 114 |
 | `updater/tests.rs` | 自动更新模块单元测试：URL 归一化、版本号比较、GitHub/自定义 JSON 解析、SHA-256 与 ZIP 解包校验。 | 350 |

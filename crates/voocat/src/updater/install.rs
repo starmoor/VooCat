@@ -321,6 +321,9 @@ pub(crate) fn install_and_relaunch(
     Ok(true)
 }
 
+#[cfg(any(windows, test))]
+const WINDOWS_DELAYED_RELAUNCH_RAW_ARG: &str = r#"/C ping -n 3 127.0.0.1 >NUL & start "" "%VOOCAT_RELAUNCH_EXE%" run --id "%VOOCAT_RELAUNCH_ID%""#;
+
 fn spawn_updated_exe(exe: &Path, instance_id: &str) -> Result<(), String> {
     #[cfg(windows)]
     {
@@ -330,12 +333,10 @@ fn spawn_updated_exe(exe: &Path, instance_id: &str) -> Result<(), String> {
         const DETACHED_PROCESS: u32 = 0x0000_0008;
 
         // 延迟约 2 秒再拉起新版，确保当前旧进程已退出并释放实例控制管道（兼容尚未带重试逻辑的旧版本目标包）。
+        // 必须用 `raw_arg` 绕过 `Command::arg` 对双引号的 `\"` 转义，否则 `cmd.exe` 会把 `\"\"` 误判为 `\\` 文件名。
         let mut delayed = std::process::Command::new("cmd.exe");
         delayed
-            .args([
-                "/C",
-                "ping -n 3 127.0.0.1 >NUL & start \"\" \"%VOOCAT_RELAUNCH_EXE%\" run --id %VOOCAT_RELAUNCH_ID%",
-            ])
+            .raw_arg(WINDOWS_DELAYED_RELAUNCH_RAW_ARG)
             .env("VOOCAT_RELAUNCH_EXE", exe)
             .env("VOOCAT_RELAUNCH_ID", instance_id)
             .env(RELAUNCH_ENV_FLAG, "1")
@@ -362,5 +363,20 @@ fn spawn_updated_exe(exe: &Path, instance_id: &str) -> Result<(), String> {
         cmd.spawn()
             .map(|_| ())
             .map_err(|e| format!("新版本已替换，但自动重启失败，请手动重新打开 VooCat：{e}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::WINDOWS_DELAYED_RELAUNCH_RAW_ARG;
+
+    #[test]
+    fn windows_relaunch_raw_arg_avoids_backslash_quote_escaping() {
+        assert!(WINDOWS_DELAYED_RELAUNCH_RAW_ARG.starts_with("/C ping "));
+        assert!(!WINDOWS_DELAYED_RELAUNCH_RAW_ARG.contains(r#"\""#));
+        assert!(
+            WINDOWS_DELAYED_RELAUNCH_RAW_ARG
+                .contains(r#"start "" "%VOOCAT_RELAUNCH_EXE%" run --id "%VOOCAT_RELAUNCH_ID%""#)
+        );
     }
 }
