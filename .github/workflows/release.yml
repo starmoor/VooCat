@@ -107,7 +107,6 @@ jobs:
           fi
 
       - name: Sync HK Mirror
-        if: ${{ secrets.HK_SSH_HOST != '' && vars.VOOCAT_MIRROR_URL != '' }}
         env:
           MIRROR_BASE: ${{ vars.VOOCAT_MIRROR_URL }}
           HK_SSH_HOST: ${{ secrets.HK_SSH_HOST }}
@@ -117,6 +116,10 @@ jobs:
           HK_WEB_ROOT: ${{ secrets.HK_WEB_ROOT }}
           GITHUB_RELEASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ env.RELEASE_TAG }}
         run: |
+          if [[ -z "${HK_SSH_HOST}" || -z "${MIRROR_BASE}" ]]; then
+            echo "HK mirror secrets/vars not configured; skipping mirror sync."
+            exit 0
+          fi
           python3 scripts/build-mirror-site.py \
             --version "${RELEASE_VER}" \
             --zip "dist/${PKG_NAME}.zip" \
