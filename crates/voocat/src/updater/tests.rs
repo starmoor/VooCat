@@ -328,3 +328,23 @@ fn build_update_candidates_prefers_mirror_with_github_fallback() {
         vec![custom]
     );
 }
+
+#[test]
+fn format_download_progress_reports_size_percent_and_speed() {
+    let known = install::format_download_progress(
+        2 * 1024 * 1024,
+        Some(4 * 1024 * 1024),
+        Duration::from_secs(2),
+    );
+    assert!(known.contains("2.00 / 4.00 MB"), "{known}");
+    assert!(known.contains("50%"), "{known}");
+    assert!(known.contains("1.0 MB/s"), "{known}");
+
+    let unknown = install::format_download_progress(512 * 1024, None, Duration::from_secs(2));
+    assert!(unknown.contains("0.50 MB"), "{unknown}");
+    assert!(unknown.contains("256 KB/s"), "{unknown}");
+
+    let init = install::format_download_progress(0, Some(5 * 1024 * 1024), Duration::ZERO);
+    assert!(init.contains("0%"), "{init}");
+    assert!(init.contains("计算中"), "{init}");
+}

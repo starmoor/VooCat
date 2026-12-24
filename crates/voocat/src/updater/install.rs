@@ -4,15 +4,19 @@ use std::{
     fs,
     io::Read as _,
     path::{Path, PathBuf},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use whisker_core::paths::AppDirs;
+use whisker_platform::settings::report_update_progress;
 
 use super::{sha256, zip_extract};
 
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+const BODY_READ_TIMEOUT: Duration = Duration::from_secs(30);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(120);
 const SHA_TIMEOUT: Duration = Duration::from_secs(20);
+const PROGRESS_INTERVAL: Duration = Duration::from_millis(120);
 const MAX_DOWNLOAD_BYTES: usize = 128 * 1024 * 1024;
 const USER_AGENT: &str = concat!("VooCat/", env!("CARGO_PKG_VERSION"));
 
@@ -53,17 +57,27 @@ pub(crate) fn download_and_verify_exe(
         return Err("更新包下载地址无效（仅支持 https:// 或 http://）".to_string());
     }
     let agent = ureq::Agent::config_builder()
+        .timeout_connect(Some(CONNECT_TIMEOUT))
+        .timeout_recv_body(Some(BODY_READ_TIMEOUT))
         .timeout_global(Some(DOWNLOAD_TIMEOUT))
         .build()
         .new_agent();
-    let payload = fetch_bytes(&agent, download_url, MAX_DOWNLOAD_BYTES)
+    let payload = fetch_bytes(&agent, download_url, MAX_DOWNLOAD_BYTES, true)
         .map_err(|e| format!("下载更新包失败：{e}"))?;
     if payload.is_empty() {
         return Err("下载到的更新包为空".to_string());
     }
 
+    if sha256_url.is_some_and(|s| !s.trim().is_empty()) {
+        report_update_progress("下载完成，正在获取 SHA-256 校验文件…");
+    }
     let expected_hashes = collect_expected_hashes(sha256_url, inline_sha256)?;
     let is_zip = payload.len() >= 4 && &payload[..4] == b"PK\x03\x04";
+    report_update_progress(if is_zip {
+        "下载完成，正在解压并校验 SHA-256…"
+    } else {
+        "下载完成，正在校验 SHA-256…"
+    });
     let exe_bytes = if is_zip {
         zip_extract::extract_voocat_exe(&payload)?
     } else {
@@ -109,10 +123,11 @@ fn collect_expected_hashes(
             return Err("SHA-256 校验文件地址无效（仅支持 https:// 或 http://）".to_string());
         }
         let agent = ureq::Agent::config_builder()
+            .timeout_connect(Some(CONNECT_TIMEOUT))
             .timeout_global(Some(SHA_TIMEOUT))
             .build()
             .new_agent();
-        let bytes = fetch_bytes(&agent, url, 64 * 1024)
+        let bytes = fetch_bytes(&agent, url, 64 * 1024, false)
             .map_err(|e| format!("下载 SHA-256 校验文件失败：{e}"))?;
         let text = String::from_utf8_lossy(&bytes);
         let parsed = sha256::parse_sha256_list(&text);
@@ -155,21 +170,93 @@ pub(super) fn sanitize_version_for_filename(version: &str) -> String {
     }
 }
 
-fn fetch_bytes(agent: &ureq::Agent, url: &str, max_bytes: usize) -> Result<Vec<u8>, String> {
+pub(super) fn format_download_progress(
+    downloaded: u64,
+    total: Option<u64>,
+    elapsed: Duration,
+) -> String {
+    let dl_mb = downloaded as f64 / (1024.0 * 1024.0);
+    let secs = elapsed.as_secs_f64();
+    let speed = if secs >= 0.15 && downloaded > 0 {
+        let bps = downloaded as f64 / secs;
+        if bps >= 1024.0 * 1024.0 {
+            format!("{:.1} MB/s", bps / (1024.0 * 1024.0))
+        } else {
+            format!("{:.0} KB/s", (bps / 1024.0).max(1.0))
+        }
+    } else {
+        "计算中".to_string()
+    };
+    match total {
+        Some(t) if t > 0 => {
+            let pct = ((downloaded.min(t) as f64 / t as f64) * 100.0).round() as u32;
+            let total_mb = t as f64 / (1024.0 * 1024.0);
+            format!("正在下载：{dl_mb:.2} / {total_mb:.2} MB（{pct}% · {speed}）")
+        }
+        _ => format!("正在下载：{dl_mb:.2} MB（{speed}）"),
+    }
+}
+
+fn fetch_bytes(
+    agent: &ureq::Agent,
+    url: &str,
+    max_bytes: usize,
+    report_progress: bool,
+) -> Result<Vec<u8>, String> {
+    if report_progress {
+        report_update_progress("正在连接下载服务器…");
+    }
     let resp = agent
         .get(url)
         .header("User-Agent", USER_AGENT)
         .call()
         .map_err(|e| e.to_string())?;
-    let mut out = Vec::new();
-    let mut limited = resp.into_body().into_reader().take((max_bytes + 1) as u64);
-    limited
-        .read_to_end(&mut out)
-        .map_err(|e| format!("读取响应流失败：{e}"))?;
-    if out.len() > max_bytes {
-        return Err(format!(
-            "文件超出大小上限（{}）",
-            format_size_limit(max_bytes)
+    let total_len = resp
+        .headers()
+        .get("content-length")
+        .and_then(|v| v.to_str().ok())
+        .and_then(|s| s.trim().parse::<u64>().ok());
+    let mut out = match total_len {
+        Some(n) if (n as usize) <= max_bytes => Vec::with_capacity(n as usize),
+        _ => Vec::new(),
+    };
+    let mut reader = resp.into_body().into_reader();
+    let mut buf = [0u8; 32 * 1024];
+    let started = Instant::now();
+    let mut last_report = Instant::now()
+        .checked_sub(PROGRESS_INTERVAL)
+        .unwrap_or(started);
+    if report_progress {
+        report_update_progress(format_download_progress(0, total_len, Duration::ZERO));
+    }
+    loop {
+        let n = reader
+            .read(&mut buf)
+            .map_err(|e| format!("读取响应流失败：{e}"))?;
+        if n == 0 {
+            break;
+        }
+        if out.len().saturating_add(n) > max_bytes {
+            return Err(format!(
+                "文件超出大小上限（{}）",
+                format_size_limit(max_bytes)
+            ));
+        }
+        out.extend_from_slice(&buf[..n]);
+        if report_progress && last_report.elapsed() >= PROGRESS_INTERVAL {
+            report_update_progress(format_download_progress(
+                out.len() as u64,
+                total_len,
+                started.elapsed(),
+            ));
+            last_report = Instant::now();
+        }
+    }
+    if report_progress {
+        report_update_progress(format_download_progress(
+            out.len() as u64,
+            total_len,
+            started.elapsed(),
         ));
     }
     Ok(out)
@@ -198,6 +285,7 @@ pub(crate) fn install_and_relaunch(
         return Ok(false);
     }
 
+    report_update_progress("校验通过，正在替换程序并重启…");
     let new_exe = new_exe_path(&cur_exe);
     let old_exe = old_exe_path(&cur_exe);
     let _ = fs::remove_file(&new_exe);

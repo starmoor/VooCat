@@ -208,6 +208,10 @@ pub(super) unsafe fn dialog_proc_inner(
             unsafe { update::handle_update_done(hwnd) };
             LRESULT(0)
         }
+        WM_UPDATE_PROGRESS => {
+            unsafe { update::handle_update_progress(hwnd) };
+            LRESULT(0)
+        }
         WM_COMMAND => {
             let id = (wparam.0 & 0xFFFF) as i32;
             let notify = ((wparam.0 >> 16) & 0xFFFF) as u32;

@@ -6,7 +6,7 @@ use whisker_core::{behavior::WanderFrequency, event::WeatherKind};
 
 use super::{
     ModEntryView, ModHandler, ShadowStyleSetting, TokenUsageLoader, UpdateConfigView,
-    UpdateHandler, WeatherModeSetting,
+    UpdateHandler, UpdateProgressReporter, WeatherModeSetting,
 };
 
 /// 设置面板内非关键项（外观、小猫大小、配饰、微天气、声音、行为、专注预设、调试菜单）的即时生效快照。
@@ -107,6 +107,7 @@ static UPDATE_CONFIG: Mutex<UpdateConfigView> = Mutex::new(UpdateConfigView {
     auto_check: true,
 });
 static UPDATE_HANDLER: Mutex<Option<UpdateHandler>> = Mutex::new(None);
+static UPDATE_PROGRESS: Mutex<Option<UpdateProgressReporter>> = Mutex::new(None);
 static LIVE_PATCH: Mutex<Option<LiveSettingsPatch>> = Mutex::new(None);
 
 /// 提交一份即时生效设置快照（高频拖动时自动覆盖合并为最新状态）。
@@ -144,6 +145,7 @@ pub fn begin_session(cat_name: String) {
     set_token_usage_loader(None);
     set_update_config(UpdateConfigView::default());
     set_update_handler(None);
+    set_update_progress_reporter(None);
     let _ = take_live_patch();
 }
 
@@ -357,6 +359,21 @@ pub fn update_handler() -> Option<UpdateHandler> {
     UPDATE_HANDLER.lock().ok().and_then(|g| g.clone())
 }
 
+/// 注册或清除后台更新实时进度回调（供设置面板接收连接、下载百分比/速度与校验阶段文案）。
+pub fn set_update_progress_reporter(reporter: Option<UpdateProgressReporter>) {
+    if let Ok(mut guard) = UPDATE_PROGRESS.lock() {
+        *guard = reporter;
+    }
+}
+
+/// 向当前打开的设置面板上报一条更新阶段/下载进度文案（无注册回调时静默忽略）。
+pub fn report_update_progress(status: impl Into<String>) {
+    let reporter = UPDATE_PROGRESS.lock().ok().and_then(|g| g.clone());
+    if let Some(cb) = reporter {
+        cb(status.into());
+    }
+}
+
 /// 设置面板关闭后由运行时取走并重置本轮扩展会话数据，同时清除全部会话回调与快照。
 pub fn take_session() -> SettingsExtras {
     set_model_fetcher(None);
@@ -365,6 +382,7 @@ pub fn take_session() -> SettingsExtras {
     set_token_usage_loader(None);
     set_update_config(UpdateConfigView::default());
     set_update_handler(None);
+    set_update_progress_reporter(None);
     let _ = take_live_patch();
     SESSION_EXTRAS
         .lock()
