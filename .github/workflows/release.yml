@@ -52,7 +52,12 @@ jobs:
           CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER: x86_64-w64-mingw32-gcc
           CC_x86_64_pc_windows_gnu: x86_64-w64-mingw32-gcc
           AR_x86_64_pc_windows_gnu: x86_64-w64-mingw32-ar
+          MIRROR_BASE: ${{ vars.VOOCAT_MIRROR_URL }}
         run: |
+          if [[ -n "${MIRROR_BASE}" ]]; then
+            export VOOCAT_UPDATE_URL="${MIRROR_BASE%/}/latest.json"
+            echo "Building with compile-time mirror update URL: ${VOOCAT_UPDATE_URL}"
+          fi
           cargo build --release --target x86_64-pc-windows-gnu -p voocat
           mkdir -p dist
           cp target/x86_64-pc-windows-gnu/release/voocat.exe dist/voocat.exe
@@ -80,9 +85,11 @@ jobs:
           cp LICENSE "${STAGE}/${NAME}/LICENSE"
           (cd "${STAGE}" && zip -q -r "${GITHUB_WORKSPACE}/dist/${NAME}.zip" "${NAME}")
           rm -rf "${STAGE}"
+          (cd dist && sha256sum "${NAME}.zip" > "${NAME}.zip.sha256")
           echo "PKG_NAME=${NAME}" >> "${GITHUB_ENV}"
+          echo "RELEASE_VER=${VER}" >> "${GITHUB_ENV}"
           ls -lh "dist/${NAME}.zip"
-          (cd dist && sha256sum "${NAME}.zip")
+          cat "dist/${NAME}.zip.sha256"
 
       - name: Publish GitHub Release
         env:
@@ -90,11 +97,50 @@ jobs:
           TAG: ${{ env.RELEASE_TAG }}
         run: |
           if gh release view "${TAG}" >/dev/null 2>&1; then
-            gh release upload "${TAG}" "dist/${PKG_NAME}.zip" --clobber
+            gh release upload "${TAG}" "dist/${PKG_NAME}.zip" "dist/${PKG_NAME}.zip.sha256" --clobber
           else
             FLAGS=(--verify-tag --generate-notes --title "VooCat ${TAG}")
             if [[ "${TAG}" == *-* ]]; then
               FLAGS+=(--prerelease)
             fi
-            gh release create "${TAG}" "dist/${PKG_NAME}.zip" "${FLAGS[@]}"
+            gh release create "${TAG}" "dist/${PKG_NAME}.zip" "dist/${PKG_NAME}.zip.sha256" "${FLAGS[@]}"
           fi
+
+      - name: Sync HK Mirror
+        if: ${{ secrets.HK_SSH_HOST != '' && vars.VOOCAT_MIRROR_URL != '' }}
+        env:
+          MIRROR_BASE: ${{ vars.VOOCAT_MIRROR_URL }}
+          HK_SSH_HOST: ${{ secrets.HK_SSH_HOST }}
+          HK_SSH_USER: ${{ secrets.HK_SSH_USER }}
+          HK_SSH_KEY: ${{ secrets.HK_SSH_KEY }}
+          HK_SSH_PORT: ${{ vars.HK_SSH_PORT || '22' }}
+          HK_WEB_ROOT: ${{ secrets.HK_WEB_ROOT }}
+          GITHUB_RELEASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ env.RELEASE_TAG }}
+        run: |
+          python3 scripts/build-mirror-site.py \
+            --version "${RELEASE_VER}" \
+            --zip "dist/${PKG_NAME}.zip" \
+            --base-url "${MIRROR_BASE}" \
+            --changelog CHANGELOG.md \
+            --github-url "${GITHUB_RELEASE_URL}" \
+            --out-dir dist/mirror
+
+          install -d -m 700 ~/.ssh
+          printf '%s\n' "${HK_SSH_KEY}" > ~/.ssh/hk_mirror_key
+          chmod 600 ~/.ssh/hk_mirror_key
+          SSH_OPTS=(-i ~/.ssh/hk_mirror_key -p "${HK_SSH_PORT}" -o StrictHostKeyChecking=accept-new -o BatchMode=yes)
+
+          ssh "${SSH_OPTS[@]}" "${HK_SSH_USER}@${HK_SSH_HOST}" "mkdir -p '${HK_WEB_ROOT}/releases'"
+          scp -P "${HK_SSH_PORT}" -i ~/.ssh/hk_mirror_key -o StrictHostKeyChecking=accept-new -o BatchMode=yes \
+            "dist/mirror/releases/${PKG_NAME}.zip" \
+            "dist/mirror/releases/${PKG_NAME}.zip.sha256" \
+            "${HK_SSH_USER}@${HK_SSH_HOST}:${HK_WEB_ROOT}/releases/"
+          scp -P "${HK_SSH_PORT}" -i ~/.ssh/hk_mirror_key -o StrictHostKeyChecking=accept-new -o BatchMode=yes \
+            dist/mirror/latest.json \
+            "${HK_SSH_USER}@${HK_SSH_HOST}:${HK_WEB_ROOT}/latest.json.tmp"
+          scp -P "${HK_SSH_PORT}" -i ~/.ssh/hk_mirror_key -o StrictHostKeyChecking=accept-new -o BatchMode=yes \
+            dist/mirror/index.html \
+            "${HK_SSH_USER}@${HK_SSH_HOST}:${HK_WEB_ROOT}/index.html.tmp"
+          ssh "${SSH_OPTS[@]}" "${HK_SSH_USER}@${HK_SSH_HOST}" \
+            "mv -f '${HK_WEB_ROOT}/latest.json.tmp' '${HK_WEB_ROOT}/latest.json' && mv -f '${HK_WEB_ROOT}/index.html.tmp' '${HK_WEB_ROOT}/index.html'"
+          rm -f ~/.ssh/hk_mirror_key
