@@ -22,7 +22,7 @@ use whisker_platform::settings::{
     UpdateAction, UpdateActionOutcome, UpdateCheckOutcome, UpdateConfigView, UpdateReleaseInfo,
 };
 
-pub(crate) use install::cleanup_old_binary;
+pub(crate) use install::{RELAUNCH_ENV_FLAG, cleanup_old_binary};
 pub(crate) use prefs::{UpdatePrefs, load as load_prefs};
 
 /// 当前编译版本号（来自工作区 `Cargo.toml`）。

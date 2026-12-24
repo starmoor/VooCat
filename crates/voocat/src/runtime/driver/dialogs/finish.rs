@@ -23,9 +23,8 @@ impl App {
             self.finish_sticky_notes(updated);
         }
         if self.update_quit.swap(false, Ordering::AcqRel) {
-            events.push(Event::RequestQuit {
+            events.push(Event::Quit {
                 reason: "自动更新重启".into(),
-                now: self.clock.mono(),
             });
         }
         if let Some(rx) = self.startup_update_rx.as_ref() {

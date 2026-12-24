@@ -7,7 +7,7 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 320 | 62527 | `lib.rs` / `main.rs` |
+| `voocat` | `crates/voocat/src/` | 320 | 62587 | `lib.rs` / `main.rs` |
 | `whisker-core` | `crates/whisker-core/src/` | 375 | 78819 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 21 | 3149 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 63 | 10391 | `lib.rs` |
@@ -15,11 +15,11 @@
 | `whisker-platform-win` | `crates/whisker-platform-win/src/` | 162 | 33603 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 132 | 28176 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 22 | 3731 | `main.rs` |
-| **合计** | - | **1130** | **229436** | - |
+| **合计** | - | **1130** | **229496** | - |
 
 ## 源码索引
 
-### voocat（320 个文件，62527 行）
+### voocat（320 个文件，62587 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -204,7 +204,7 @@
 | `runtime/driver/debug/snapshot.rs` | 调试面板 4Hz 快照组装与地形诊断摘要单槽缓存。 | 253 |
 | `runtime/driver/debug/triggers.rs` | 调试面板的动作直触、番茄钟命令转发与地形刷新执行辅助方法。 | 162 |
 | `runtime/driver/dialogs.rs` | 调试面板切换、托盘右键菜单、原生设置面板、我的猫咪档案与今日便签入口（Windows 优先非阻塞打开，主循环零卡顿）。 | 459 |
-| `runtime/driver/dialogs/finish.rs` | 非阻塞弹窗（设置面板、我的猫咪档案、今日便签）的每帧结果轮询与关闭后应用逻辑。 | 343 |
+| `runtime/driver/dialogs/finish.rs` | 非阻塞弹窗（设置面板、我的猫咪档案、今日便签）的每帧结果轮询与关闭后应用逻辑。 | 342 |
 | `runtime/driver/effects.rs` | 内核效果执行：窗口移动、渲染呈帧、语音插曲润色、开箱落盘与提示音播放。 | 214 |
 | `runtime/driver/layout.rs` | 运行时显示器热插拔重排、档案读写与提醒重载驱动方法。 | 218 |
 | `runtime/driver/mood_vocal.rs` | 多情绪拟猫声谱运行时控制器（Batch 77 · ID-89）：严守静音、免打扰、全屏、密码框、隐私遮挡与离场门控，并维护单类独立冷却与全局最小间隔防连发。 | 270 |
@@ -231,7 +231,7 @@
 | `runtime/helpers/sticker.rs` | 透明 PNG 萌态贴纸导出辅助（ID-55）：渲染 384×384 高清透明帧并安全落盘至 `stickers/` 目录。 | 196 |
 | `runtime/init.rs` | 实例运行时启动引导：日志清理、控制通道监听、存档/配置/mod/大模型加载与开箱触发。 | 279 |
 | `runtime/init/post_boot.rs` | 启动后装配：应用设置、传感器中枢竞选、mod/档案/提醒/人设/大模型加载与开箱触发。 | 120 |
-| `runtime/init/setup.rs` | 启动前置装配辅助：控制通道监听、显示器枚举、档案与设置加载、字体及后台线程启动。 | 107 |
+| `runtime/init/setup.rs` | 启动前置装配辅助：控制通道监听、显示器枚举、档案与设置加载、字体及后台线程启动。 | 127 |
 | `runtime/menu.rs` | 宠物右键上下文菜单构建与调试选项分发（按重要性分为对话、照顾玩耍、专注陪伴与档案系统四级）。 | 368 |
 | `runtime/menu/actions.rs` | 宠物右键菜单与调试面板共用的移动、跳跃、气泡门控、窗口刷新与设置落盘辅助方法。 | 244 |
 | `runtime/menu/christmas.rs` | 平安夜限定隐藏菜单与圣诞彩蛋状态机：12/24–12/26 自动浮现、全年聊天暗号解锁、6 项圣诞互动与氛围无损还原。 | 520 |
@@ -331,7 +331,7 @@
 | `settings/token_usage.rs` | 设置面板 Token 用量统计映射：复用 `runtime::token_usage`，保持四项计数独立不混淆。 | 47 |
 | `settings/view.rs` | 设置面板快照组装与提醒表变更落盘辅助。 | 216 |
 | `updater.rs` | 自动更新模块：支持自定义更新链接（GitHub 仓库地址 / Releases API / 自定义 JSON 清单）、SHA-256 校验与 Windows 单文件热替换。 | 508 |
-| `updater/install.rs` | 更新包下载、SHA-256 完整性校验、ZIP 解包与 Windows 单文件热替换重启逻辑。 | 325 |
+| `updater/install.rs` | 更新包下载、SHA-256 完整性校验、ZIP 解包与 Windows 单文件热替换重启逻辑。 | 366 |
 | `updater/prefs.rs` | 自动更新偏好持久化（`<数据根>/config/update.conf`）：保存自定义更新链接与启动静默检查开关。 | 73 |
 | `updater/sha256.rs` | 零外部依赖的 FIPS 180-4 SHA-256 摘要计算与 `.sha256` 校验文件解析。 | 114 |
 | `updater/tests.rs` | 自动更新模块单元测试：URL 归一化、版本号比较、GitHub/自定义 JSON 解析、SHA-256 与 ZIP 解包校验。 | 350 |

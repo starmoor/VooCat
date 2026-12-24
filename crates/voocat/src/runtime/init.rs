@@ -26,9 +26,6 @@ pub(super) fn bootstrap(opts: RunOptions) -> io::Result<Boot> {
     let migration = crate::data_dir::migrate_if_needed(&resolved);
     let dirs = resolved.dirs.clone();
     dirs.ensure()?;
-    if !opts.headless {
-        crate::updater::cleanup_old_binary();
-    }
     let clock = Clock::new();
     let platform: Arc<dyn Platform> = Arc::from(crate::commands::default_platform());
 
@@ -73,6 +70,9 @@ pub(super) fn bootstrap(opts: RunOptions) -> io::Result<Boot> {
     else {
         return Ok(Boot::Exit(EXIT_ALREADY_RUNNING));
     };
+    if !opts.headless {
+        crate::updater::cleanup_old_binary();
+    }
 
     let monitors = setup::load_monitors(platform.as_ref(), &mut logger);
     let mut scale = opts.scale.unwrap_or(1.0);

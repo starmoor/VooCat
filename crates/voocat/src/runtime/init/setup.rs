@@ -15,16 +15,36 @@ pub(super) fn open_control_pipe(
     if opts.headless {
         return Some(None);
     }
-    // 先占住控制通道。占不住就是同 id 的实例已经在跑。
-    let listener = match platform.open_control(&opts.id) {
-        Ok(listener) => listener,
-        Err(e) => {
+    // 自动更新重启时旧进程可能仍在释放命名管道，短轮询等待其退出后再抢占控制通道。
+    let max_attempts = if std::env::var_os(crate::updater::RELAUNCH_ENV_FLAG).is_some() {
+        100
+    } else {
+        1
+    };
+    let mut last_err = None;
+    let mut listener_opt = None;
+    for attempt in 0..max_attempts {
+        match platform.open_control(&opts.id) {
+            Ok(listener) => {
+                listener_opt = Some(listener);
+                break;
+            }
+            Err(e) => {
+                last_err = Some(e);
+                if attempt + 1 < max_attempts {
+                    thread::sleep(Duration::from_millis(100));
+                }
+            }
+        }
+    }
+    let Some(listener) = listener_opt else {
+        if let Some(e) = last_err {
             logger.error(
                 "run",
                 &format!("控制通道占不住，同 id 的实例可能已在跑：{e}"),
             );
-            return None;
         }
+        return None;
     };
     // 线程出错退出后实例照常跑，status、stop 却从此连不上。stderr 那句经计划任务投出去的实例没人看，
     // 原因另记一份，主循环每轮看一眼再记进实例日志。

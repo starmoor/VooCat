@@ -13,12 +13,12 @@ use whisker_platform::settings::report_update_progress;
 use super::{sha256, zip_extract};
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
-const BODY_READ_TIMEOUT: Duration = Duration::from_secs(30);
-const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(120);
+const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(180);
 const SHA_TIMEOUT: Duration = Duration::from_secs(20);
 const PROGRESS_INTERVAL: Duration = Duration::from_millis(120);
 const MAX_DOWNLOAD_BYTES: usize = 128 * 1024 * 1024;
 const USER_AGENT: &str = concat!("VooCat/", env!("CARGO_PKG_VERSION"));
+pub(crate) const RELAUNCH_ENV_FLAG: &str = "VOOCAT_UPDATE_RELAUNCH";
 
 /// 启动时静默清理上一次自动更新遗留的 `voocat.old.exe`。
 pub(crate) fn cleanup_old_binary() {
@@ -26,8 +26,21 @@ pub(crate) fn cleanup_old_binary() {
         return;
     };
     let old_exe = old_exe_path(&cur_exe);
-    if old_exe.exists() {
-        let _ = fs::remove_file(&old_exe);
+    if !old_exe.exists() {
+        return;
+    }
+    let retries = if std::env::var_os(RELAUNCH_ENV_FLAG).is_some() {
+        15
+    } else {
+        1
+    };
+    for attempt in 0..retries {
+        if fs::remove_file(&old_exe).is_ok() || !old_exe.exists() {
+            return;
+        }
+        if attempt + 1 < retries {
+            std::thread::sleep(Duration::from_millis(100));
+        }
     }
 }
 
@@ -58,7 +71,6 @@ pub(crate) fn download_and_verify_exe(
     }
     let agent = ureq::Agent::config_builder()
         .timeout_connect(Some(CONNECT_TIMEOUT))
-        .timeout_recv_body(Some(BODY_READ_TIMEOUT))
         .timeout_global(Some(DOWNLOAD_TIMEOUT))
         .build()
         .new_agent();
@@ -310,16 +322,45 @@ pub(crate) fn install_and_relaunch(
 }
 
 fn spawn_updated_exe(exe: &Path, instance_id: &str) -> Result<(), String> {
-    let mut cmd = std::process::Command::new(exe);
-    cmd.args(["run", "--id", instance_id]);
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt as _;
-        const DETACHED_PROCESS: u32 = 0x0000_0008;
         const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
-        cmd.creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        const DETACHED_PROCESS: u32 = 0x0000_0008;
+
+        // 延迟约 2 秒再拉起新版，确保当前旧进程已退出并释放实例控制管道（兼容尚未带重试逻辑的旧版本目标包）。
+        let mut delayed = std::process::Command::new("cmd.exe");
+        delayed
+            .args([
+                "/C",
+                "ping -n 3 127.0.0.1 >NUL & start \"\" \"%VOOCAT_RELAUNCH_EXE%\" run --id %VOOCAT_RELAUNCH_ID%",
+            ])
+            .env("VOOCAT_RELAUNCH_EXE", exe)
+            .env("VOOCAT_RELAUNCH_ID", instance_id)
+            .env(RELAUNCH_ENV_FLAG, "1")
+            .creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
+        if delayed.spawn().is_ok() {
+            return Ok(());
+        }
+
+        let mut direct = std::process::Command::new(exe);
+        direct
+            .args(["run", "--id", instance_id])
+            .env(RELAUNCH_ENV_FLAG, "1")
+            .creation_flags(DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP);
+        direct
+            .spawn()
+            .map(|_| ())
+            .map_err(|e| format!("新版本已替换，但自动重启失败，请手动重新打开 VooCat：{e}"))
     }
-    cmd.spawn()
-        .map(|_| ())
-        .map_err(|e| format!("新版本已替换，但自动重启失败，请手动重新打开 VooCat：{e}"))
+    #[cfg(not(windows))]
+    {
+        let mut cmd = std::process::Command::new(exe);
+        cmd.args(["run", "--id", instance_id])
+            .env(RELAUNCH_ENV_FLAG, "1");
+        cmd.spawn()
+            .map(|_| ())
+            .map_err(|e| format!("新版本已替换，但自动重启失败，请手动重新打开 VooCat：{e}"))
+    }
 }
