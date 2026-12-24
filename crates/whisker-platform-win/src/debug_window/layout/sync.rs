@@ -11,7 +11,11 @@ use crate::{to_wide, window_text};
 use super::super::{
     BM_SETCHECK_MSG, BST_CHECKED_VAL, CB_GETCURSEL_MSG, CB_SETCURSEL_MSG, CtrlSet,
     EM_SCROLLCARET_MSG, EM_SETSEL_MSG, ID_OV_EDIT_BASE, NUM_DIRECT, NUM_EDITS, SYNCING,
-    WM_GETTEXTLENGTH_MSG, is_checked, paint::invalidate_pane_edit, scroll::is_combo_dropped,
+    WM_GETTEXTLENGTH_MSG,
+    bio_card::{NUM_BIO_EDITS, sync_bio_card},
+    is_checked,
+    paint::invalidate_pane_edit,
+    scroll::is_combo_dropped,
 };
 
 struct SyncGuard(bool);
@@ -92,6 +96,7 @@ pub(in crate::debug_window) unsafe fn sync_controls(
     c: &CtrlSet,
     s: &DebugSnapshot,
     dirty: &[bool; NUM_EDITS],
+    bio_dirty: &[bool; NUM_BIO_EDITS],
     focused: HWND,
     update_feedback: bool,
     update_log: bool,
@@ -205,6 +210,7 @@ pub(in crate::debug_window) unsafe fn sync_controls(
         set_text_if_changed(c.memory_lbl, &format!("记忆：{}", s.memory_summary));
         set_text_if_changed(c.telemetry_left, &format_telemetry_left(s));
         set_text_if_changed(c.telemetry_right, &format_telemetry_right(s));
+        sync_bio_card(c, &s.bio, bio_dirty, focused);
         if update_feedback {
             let msg = s.feedback.as_ref().map_or("", |(_, t)| t.as_str());
             set_text_if_changed(c.feedback, msg);

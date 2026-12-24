@@ -3,8 +3,8 @@
 use whisker_render::ui::CardSpec;
 
 use super::grid::{
-    CARD_CLI, CARD_PAD_X, LEFT_CARD_W, LEFT_CARD_X, LEFT_EDIT_W, LEFT_EDIT_X, OUTER_W, OUTER_X,
-    RIGHT_CARD_W, RIGHT_CARD_X,
+    CARD_BIO, CARD_CLI, CARD_PAD_X, LEFT_CARD_W, LEFT_CARD_X, LEFT_EDIT_W, LEFT_EDIT_X, OUTER_W,
+    OUTER_X, RIGHT_CARD_W, RIGHT_CARD_X,
 };
 use super::*;
 use crate::ui::SurfaceRole;
@@ -31,10 +31,13 @@ fn inside_card_padded(r: LRect, card: CardSpec, pad_x: i32) -> bool {
 fn debug_pane_cards_align_to_outer_edges_and_never_overlap() {
     let top = card_rect(PANE_CARDS[CARD_TELEMETRY]);
     let cli = card_rect(PANE_CARDS[CARD_CLI]);
+    let bio = card_rect(PANE_CARDS[CARD_BIO]);
     assert_eq!(top.x, OUTER_X);
     assert_eq!(top.w, OUTER_W);
     assert_eq!(cli.x, OUTER_X);
     assert_eq!(cli.w, OUTER_W);
+    assert_eq!(bio.x, OUTER_X);
+    assert_eq!(bio.w, OUTER_W);
     const { assert!(TOP_COL_W >= 400) };
 
     let left_cards = &PANE_CARDS[CARD_BASE..=CARD_WEIGHTS];
@@ -238,5 +241,25 @@ fn debug_pane_buttons_and_checkboxes_sit_inside_cards() {
             "CLI 输入框 {id} 必须落在 CLI 卡片内边距内"
         );
         assert!(r.bottom() <= CONTENT_H_LOGICAL);
+    }
+
+    let bio_card = PANE_CARDS[CARD_BIO];
+    let bio_inputs = super::super::bio_card::bio_all_input_rects();
+    let mut bio_rects: Vec<LRect> = bio_inputs.to_vec();
+    bio_rects.push(super::super::bio_card::BIO_APPLY_BTN_RECT);
+    bio_rects.push(super::super::bio_card::BIO_RESET_BTN_RECT);
+    for i in 0..4 {
+        bio_rects.push(super::super::bio_card::bio_time_btn_rect(i));
+        bio_rects.push(super::super::bio_card::bio_pace_btn_rect(i));
+    }
+    for (i, &a) in bio_rects.iter().enumerate() {
+        assert!(
+            inside_card_padded(a, bio_card, CARD_PAD_X),
+            "T6 卡片控件 #{i} 越出卡片内边距：{a:?}"
+        );
+        assert!(a.bottom() <= CONTENT_H_LOGICAL);
+        for &b in &bio_rects[i + 1..] {
+            assert!(!overlaps(a, b), "T6 卡片控件重叠：{a:?} vs {b:?}");
+        }
     }
 }

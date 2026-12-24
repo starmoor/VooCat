@@ -21,7 +21,8 @@ use crate::{
 
 use super::{
     CLIENT_H_LOGICAL, CLIENT_W_LOGICAL, CtrlSet, DEBUG_CLASS, DEBUG_EX_STYLE, DEBUG_STYLE,
-    DEBUG_WIN, DebugWindow, MIN_CLIENT_H_LOGICAL, NUM_DIRECT, NUM_EDITS, handlers, layout, scroll,
+    DEBUG_WIN, DebugWindow, MIN_CLIENT_H_LOGICAL, NUM_DIRECT, NUM_EDITS, bio_card::NUM_BIO_EDITS,
+    handlers, layout, scroll,
 };
 
 fn outer_bounds(dpi: i32, work: RECT) -> (i32, i32, i32, i32) {
@@ -70,12 +71,13 @@ pub(super) unsafe fn rebuild_for_dpi(hwnd: HWND, new_dpi: i32, suggested: RECT) 
                 w.dpi,
                 w.scroll.scroll_pos,
                 w.dirty,
+                w.bio_dirty,
                 w.snapshot.clone(),
             ))
         })
         .ok()
         .flatten();
-    let Some((old_ctrls, old_dpi, old_pos, prev_dirty, prev_snap)) = prev else {
+    let Some((old_ctrls, old_dpi, old_pos, prev_dirty, prev_bio_dirty, prev_snap)) = prev else {
         return;
     };
     let old_max = unsafe { scroll::max_scroll(old_ctrls.scroll_pane, old_dpi) };
@@ -93,6 +95,12 @@ pub(super) unsafe fn rebuild_for_dpi(hwnd: HWND, new_dpi: i32, suggested: RECT) 
                 old_ctrls.ov_edits[i - NUM_DIRECT]
             };
             dirty_texts.push((i, unsafe { window_text(h) }));
+        }
+    }
+    let mut dirty_bio_texts: Vec<(usize, String)> = Vec::new();
+    for (i, &is_dirty) in prev_bio_dirty.iter().enumerate() {
+        if is_dirty {
+            dirty_bio_texts.push((i, unsafe { window_text(old_ctrls.bio_edits[i]) }));
         }
     }
     let Ok(module) = (unsafe { GetModuleHandleW(None) }) else {
@@ -128,6 +136,7 @@ pub(super) unsafe fn rebuild_for_dpi(hwnd: HWND, new_dpi: i32, suggested: RECT) 
             w.scroll = crate::ui::scroll_pane::ScrollState::default();
             w.pane_cache = None;
             w.dirty = prev_dirty;
+            w.bio_dirty = prev_bio_dirty;
             w.last_feedback_seq = None;
             w.last_log_seq = None;
             Some(std::mem::replace(&mut w.fonts, nf))
@@ -159,7 +168,16 @@ pub(super) unsafe fn rebuild_for_dpi(hwnd: HWND, new_dpi: i32, suggested: RECT) 
         scroll::set_scroll_pos(new_pane, (ratio * new_max as f32).round() as i32);
         if let Some(snap) = prev_snap.as_ref() {
             let clean = [false; NUM_EDITS];
-            layout::sync_controls(&new_ctrls, snap, &clean, HWND::default(), true, true);
+            let clean_bio = [false; NUM_BIO_EDITS];
+            layout::sync_controls(
+                &new_ctrls,
+                snap,
+                &clean,
+                &clean_bio,
+                HWND::default(),
+                true,
+                true,
+            );
         }
         for (i, text) in dirty_texts {
             let h = if i < NUM_DIRECT {
@@ -168,6 +186,9 @@ pub(super) unsafe fn rebuild_for_dpi(hwnd: HWND, new_dpi: i32, suggested: RECT) 
                 new_ctrls.ov_edits[i - NUM_DIRECT]
             };
             layout::set_text_guarded(h, &text);
+        }
+        for (i, text) in dirty_bio_texts {
+            layout::set_text_guarded(new_ctrls.bio_edits[i], &text);
         }
         let _ = InvalidateRect(Some(hwnd), None, false);
         let _ = InvalidateRect(Some(new_pane), None, false);
@@ -225,6 +246,7 @@ pub(super) fn create_window() -> io::Result<DebugWindow> {
             ctrls,
             visible: true,
             dirty: [false; NUM_EDITS],
+            bio_dirty: [false; NUM_BIO_EDITS],
             snapshot: None,
             last_feedback_seq: None,
             last_log_seq: None,

@@ -1,6 +1,6 @@
 //! 原生 Win32 可编辑三栏实时数值调试窗口：macOS 15 卡片风格，支持基础数值编辑、复选框临时覆写、调试开关、门控概率只读显示与 18 项动作直触。
 //! 故意不带 `WS_EX_NOACTIVATE` 以支持键盘焦点与中文输入法，句柄登记到原子变量供 `focus::foreground` 排除。
-//! 子模块导航：对外控制入口 `api`、静态常量与动作表 `spec`、窗口创建与 DPI 重建 `lifecycle`、控件布局与快照同步 `layout`、卡片自绘与着色 `paint`、消息处理与表单解析 `handlers`、垂直滚动视口 `scroll`、CLI 快捷入口 `cli_bar`。
+//! 子模块导航：对外控制入口 `api`、静态常量与动作表 `spec`、窗口创建与 DPI 重建 `lifecycle`、控件布局与快照同步 `layout`、卡片自绘与着色 `paint`、消息处理与表单解析 `handlers`、垂直滚动视口 `scroll`、CLI 快捷入口 `cli_bar`、生理共振 T6 卡片 `bio_card`。
 
 use std::{
     cell::{Cell, RefCell},
@@ -17,6 +17,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use crate::ui::{UiBrushes, UiFonts};
 
 mod api;
+mod bio_card;
 mod cli_bar;
 mod handlers;
 mod layout;
@@ -63,6 +64,11 @@ pub(super) struct CtrlSet {
     pub cli_micro_combo: HWND,
     pub cli_inst_edit: HWND,
     pub cli_replay_edit: HWND,
+    pub bio_banner: HWND,
+    pub bio_telemetry_lbl: HWND,
+    pub bio_guide_lbl: HWND,
+    pub bio_edits: [HWND; bio_card::NUM_BIO_EDITS],
+    pub bio_audit_edit: HWND,
     pub log_hdr: HWND,
     pub log_edit: HWND,
     pub btn_log_clear: HWND,
@@ -80,6 +86,7 @@ pub(super) struct DebugWindow {
     pub ctrls: CtrlSet,
     pub visible: bool,
     pub dirty: [bool; NUM_EDITS],
+    pub bio_dirty: [bool; bio_card::NUM_BIO_EDITS],
     pub snapshot: Option<DebugSnapshot>,
     pub last_feedback_seq: Option<u64>,
     pub last_log_seq: Option<u64>,

@@ -211,6 +211,9 @@ impl App {
                 DebugAction::RunCli(cmd) => {
                     cli::dispatch(self, cmd);
                 }
+                DebugAction::Bio(bio_action) => {
+                    let _ = self.handle_bio_debug_action(bio_action, now)?;
+                }
             }
         }
         self.maybe_update_debug_window(now, true);

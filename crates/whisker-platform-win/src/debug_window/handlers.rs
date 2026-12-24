@@ -19,7 +19,9 @@ use super::{
     DEBUG_HWND, DEBUG_WIN, EM_SETSEL_MSG, ID_APPLY, ID_CANCEL, ID_CLEAR, ID_DIRECT_EDIT_BASE,
     ID_FIX_ENV, ID_FIX_WEIGHTS, ID_LOG_CLEAR, ID_LOG_COPY, ID_OV_CHK_BASE, ID_OV_EDIT_BASE,
     ID_PASS_MODE, ID_PASS_NO_EXIT, ID_SET_GAZE, ID_SET_TERRAIN, ID_TRIGGER_BASE, NUM_DIRECT,
-    NUM_EDITS, NUM_OVERRIDE, NUM_TRIGGERS, POMO_BTNS, SYNCING, TRIGGERS, WM_COPY_MSG, is_checked,
+    NUM_EDITS, NUM_OVERRIDE, NUM_TRIGGERS, POMO_BTNS, SYNCING, TRIGGERS, WM_COPY_MSG,
+    bio_card::{ID_BIO_EDIT_BASE, NUM_BIO_EDITS},
+    is_checked,
     layout::{scroll_edit_to_end, set_text_if_changed},
     paint, push_action, rebuild_for_dpi, scroll,
 };
@@ -27,7 +29,8 @@ use super::{
 mod form;
 mod state;
 use state::{
-    clear_all_dirty, clear_override_dirty, hide_window, set_dirty, snapshot_ctx, update_focus_ring,
+    clear_all_dirty, clear_override_dirty, hide_window, set_bio_dirty, set_dirty, snapshot_ctx,
+    update_focus_ring,
 };
 
 pub(super) unsafe extern "system" fn wndproc(
@@ -78,6 +81,7 @@ unsafe fn wndproc_inner(hwnd: HWND, msg: u32, wparam: WPARAM, lparam: LPARAM) ->
                     win.hwnd = HWND::default();
                     win.visible = false;
                     win.dirty = [false; NUM_EDITS];
+                    win.bio_dirty = [false; NUM_BIO_EDITS];
                     win.scroll.reset_wheel();
                     win.pane_cache = None;
                 }
@@ -139,6 +143,8 @@ unsafe fn handle_command(hwnd: HWND, id: i32, notify: u32) {
             set_dirty((id - ID_DIRECT_EDIT_BASE) as usize, true);
         } else if (ID_OV_EDIT_BASE..ID_OV_EDIT_BASE + NUM_OVERRIDE as i32).contains(&id) {
             set_dirty(NUM_DIRECT + (id - ID_OV_EDIT_BASE) as usize, true);
+        } else if (ID_BIO_EDIT_BASE..ID_BIO_EDIT_BASE + NUM_BIO_EDITS as i32).contains(&id) {
+            set_bio_dirty((id - ID_BIO_EDIT_BASE) as usize, true);
         }
         return;
     }
@@ -201,6 +207,9 @@ unsafe fn handle_command(hwnd: HWND, id: i32, notify: u32) {
         return;
     }
     if unsafe { super::cli_bar::handle_click(id) } {
+        return;
+    }
+    if unsafe { super::bio_card::handle_click(id) } {
         return;
     }
     if SYNCING.try_with(|c| c.get()).unwrap_or(false) {

@@ -10,7 +10,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SW_SHOWNORMAL, SetForegroundWindow, ShowWindow, WM_MOUSEWHEEL,
 };
 
-use super::{ACTIONS, DEBUG_HWND, DEBUG_WIN, NUM_EDITS, layout, lifecycle, scroll};
+use super::{
+    ACTIONS, DEBUG_HWND, DEBUG_WIN, NUM_EDITS, bio_card::NUM_BIO_EDITS, layout, lifecycle, scroll,
+};
 
 /// 判断给定窗口是否属于调试窗口或其子控件，用于前景应用监控过滤。
 pub fn is_debug_window(hwnd: HWND) -> bool {
@@ -54,6 +56,7 @@ pub fn toggle() -> io::Result<()> {
                 win.visible = !win.visible;
                 if !win.visible {
                     win.dirty = [false; NUM_EDITS];
+                    win.bio_dirty = [false; NUM_BIO_EDITS];
                     win.scroll.reset_wheel();
                     win.pane_cache = None;
                 }
@@ -122,17 +125,31 @@ pub fn update(snap: &DebugSnapshot) {
             if update_log {
                 win.last_log_seq = Some(snap.log.0);
             }
-            Some((win.ctrls, win.dirty, update_feedback, update_log))
+            Some((
+                win.ctrls,
+                win.dirty,
+                win.bio_dirty,
+                update_feedback,
+                update_log,
+            ))
         })
         .ok()
         .flatten();
-    let Some((ctrls, dirty, update_feedback, update_log)) = plan else {
+    let Some((ctrls, dirty, bio_dirty, update_feedback, update_log)) = plan else {
         return;
     };
     // SAFETY: DEBUG_WIN 借用已释放，SYNCING 保护可阻止同步 EN_CHANGE 误标脏位。
     unsafe {
         let focused = GetFocus();
-        layout::sync_controls(&ctrls, snap, &dirty, focused, update_feedback, update_log);
+        layout::sync_controls(
+            &ctrls,
+            snap,
+            &dirty,
+            &bio_dirty,
+            focused,
+            update_feedback,
+            update_log,
+        );
     }
 }
 

@@ -22,6 +22,7 @@ use crate::ui::{
 use super::super::{
     DEBUG_WIN, FOOTER_H_LOGICAL, ID_FEEDBACK, ID_HINT, ID_LEGEND, ID_LOG_EDIT, ID_LOG_HDR,
     ID_OV_EDIT_BASE, LOG_H_LOGICAL, NUM_OVERRIDE,
+    bio_card::{ID_BIO_AUDIT_EDIT, ID_BIO_BANNER},
 };
 
 /// 绘制主窗口固定日志区与底栏背景（顶部分隔线 + 日志圆角描边框 + 底栏分隔线）。
@@ -141,7 +142,7 @@ unsafe fn handle_ctlcolor_static(hdc: HDC, ctrl: HWND, on_pane: bool) -> Option<
     let id = unsafe { GetDlgCtrlID(ctrl) };
     let t = theme::current();
     with_brushes(|b| {
-        if id == ID_LOG_EDIT {
+        if id == ID_LOG_EDIT || id == ID_BIO_AUDIT_EDIT {
             unsafe {
                 SetTextColor(hdc, COLORREF(colorref(t.text_primary)));
                 SetBkColor(hdc, COLORREF(colorref(t.input_bg)));
@@ -159,6 +160,27 @@ unsafe fn handle_ctlcolor_static(hdc: HDC, ctrl: HWND, on_pane: bool) -> Option<
         }
         let (fg, bg, br) = if id == ID_LOG_HDR || id == ID_FEEDBACK {
             (t.text_secondary, t.window_bg, b.window_bg)
+        } else if id == ID_BIO_BANNER {
+            let overridden = DEBUG_WIN
+                .try_with(|s| {
+                    s.try_borrow()
+                        .ok()?
+                        .as_ref()?
+                        .snapshot
+                        .as_ref()
+                        .map(|snap| {
+                            snap.bio.override_banner.is_some() || snap.bio.tuning.is_overridden()
+                        })
+                })
+                .ok()
+                .flatten()
+                .unwrap_or(false);
+            let fg = if overridden {
+                t.destructive
+            } else {
+                t.text_secondary
+            };
+            (fg, t.card_bg, b.card_bg)
         } else if id == ID_HINT || id == ID_LEGEND {
             (t.text_secondary, t.card_bg, b.card_bg)
         } else if on_pane {

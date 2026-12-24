@@ -258,6 +258,16 @@ pub struct BioDebugSnapshot {
     pub guide: BioGuideEstimate,
 }
 
+impl Default for BioDebugSnapshot {
+    fn default() -> Self {
+        Self::build(
+            BioStateWrite::default(),
+            BioTuning::default(),
+            BioTelemetrySnapshot::default(),
+        )
+    }
+}
+
 impl BioDebugSnapshot {
     /// 由实时状态、内存覆盖参数与遥测自动拼装完整四分区快照，并同步生成「计算型指南」。
     pub fn build(

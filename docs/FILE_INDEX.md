@@ -7,19 +7,19 @@
 
 | Crate | 源码目录 | 文件数 | 总行数 | 入口 |
 |---|---|---:|---:|---|
-| `voocat` | `crates/voocat/src/` | 320 | 62175 | `lib.rs` / `main.rs` |
+| `voocat` | `crates/voocat/src/` | 320 | 62180 | `lib.rs` / `main.rs` |
 | `whisker-core` | `crates/whisker-core/src/` | 375 | 78819 | `lib.rs` |
 | `whisker-llm` | `crates/whisker-llm/src/` | 21 | 3149 | `lib.rs` |
 | `whisker-mod` | `crates/whisker-mod/src/` | 63 | 10391 | `lib.rs` |
-| `whisker-platform` | `crates/whisker-platform/src/` | 35 | 8849 | `lib.rs` |
-| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 159 | 31967 | `lib.rs` |
+| `whisker-platform` | `crates/whisker-platform/src/` | 35 | 8863 | `lib.rs` |
+| `whisker-platform-win` | `crates/whisker-platform-win/src/` | 160 | 32633 | `lib.rs` |
 | `whisker-render` | `crates/whisker-render/src/` | 131 | 27987 | `lib.rs` |
 | `xtask` | `crates/xtask/src/` | 22 | 3731 | `main.rs` |
-| **合计** | - | **1126** | **227068** | - |
+| **合计** | - | **1127** | **227753** | - |
 
 ## 源码索引
 
-### voocat（320 个文件，62175 行）
+### voocat（320 个文件，62180 行）
 
 > 路径前缀：`crates/voocat/src/`
 
@@ -194,14 +194,14 @@
 | `runtime/driver/brain_io_tests/gates_and_usage.rs` | 大模型回包脱敏、隐私/离场门控与 token 用量落盘单元测试。 | 243 |
 | `runtime/driver/care.rs` | 领养纪念日、固定节假日彩蛋与久坐/熬夜通宵分级主动关怀的运行时周期接线。 | 332 |
 | `runtime/driver/control_io.rs` | 控制通道与卡顿恢复：控制请求日志脱敏、排队请求处理与主循环卡顿后重装低级键鼠钩子。 | 73 |
-| `runtime/driver/debug.rs` | 运行时调试面板的快照组装、4Hz 推送与双向编辑/动作触发轮询。 | 263 |
+| `runtime/driver/debug.rs` | 运行时调试面板的快照组装、4Hz 推送与双向编辑/动作触发轮询。 | 266 |
 | `runtime/driver/debug/bio.rs` | 运行时生理调试内存态管理：直连真实 `World` 生理状态、`BioTuning` 覆盖、`BioAuditRing` 日志采集与动作执行。 | 443 |
 | `runtime/driver/debug/bio_panel.rs` | Phase 2 T6 调试面板 4 分区 UI 视图模型与 Win7 微软雅黑兼容纯文本/JSON 渲染器（零彩色 Emoji）。 | 395 |
 | `runtime/driver/debug/bio_tests.rs` | Phase 2 T6 调试面板四分区、仅内存 `BioTuning` 覆盖、`BioAuditRing` 采集与控制协议离线单测。 | 356 |
 | `runtime/driver/debug/cli.rs` | 调试窗口常用 CLI 快捷命令派发：内存态指令复用 `control::handle`，外部/IO 指令在后台线程异步执行。 | 213 |
 | `runtime/driver/debug/cli/process.rs` | 调试窗口 CLI 快捷命令标签映射、外部子命令参数构造与子进程执行辅助。 | 172 |
 | `runtime/driver/debug/cli/worker.rs` | 调试 CLI 快捷命令后台线程队列、并发去重守卫与已完成结果回收。 | 106 |
-| `runtime/driver/debug/snapshot.rs` | 调试面板 4Hz 快照组装与地形诊断摘要单槽缓存。 | 251 |
+| `runtime/driver/debug/snapshot.rs` | 调试面板 4Hz 快照组装与地形诊断摘要单槽缓存。 | 253 |
 | `runtime/driver/debug/triggers.rs` | 调试面板的动作直触、番茄钟命令转发与地形刷新执行辅助方法。 | 162 |
 | `runtime/driver/dialogs.rs` | 调试面板切换、托盘右键菜单、原生设置面板、我的猫咪档案与今日便签入口（Windows 优先非阻塞打开，主循环零卡顿）。 | 459 |
 | `runtime/driver/dialogs/finish.rs` | 非阻塞弹窗（设置面板、我的猫咪档案、今日便签）的每帧结果轮询与关闭后应用逻辑。 | 298 |
@@ -826,7 +826,7 @@
 | `testkit.rs` | 测试公用的东西：带进程号与自增序号的临时 mods 目录、往里写 mod 与起宿主的助手、模式匹配的原味对照。 | 132 |
 | `tool.rs` | 工具：mod 登记给大模型用的能力。清单进大模型的工具表，调用回到 mod 的回调。 | 89 |
 
-### whisker-platform（35 个文件，8849 行）
+### whisker-platform（35 个文件，8863 行）
 
 > 路径前缀：`crates/whisker-platform/src/`
 
@@ -836,12 +836,12 @@
 | `bio_debug.rs` | Phase 2 T6 生理调试面板纯契约入口：汇总状态直写、仅内存 `BioTuning` 覆盖、计算型指南估算器与 `target = "bio"` 审计日志契约。 | 34 |
 | `bio_debug/audit.rs` | Phase 2 生物共振审计日志契约：统一 `target = "bio"` 事件枚举、紧凑键值格式化与最近记录环形缓冲。 | 354 |
 | `bio_debug/estimator.rs` | Phase 2 T6 调试面板「计算型指南」天数估算器：基于实时生理状态与 `BioTuning` 估算日维持热量及变圆、变胖、变瘦、解锁露肚皮天数。 | 290 |
-| `bio_debug/snapshot.rs` | Phase 2 T6 调试面板四分区纯契约：状态直写载荷、时间快进枚举、只读因果遥测与面板动作指令。 | 316 |
+| `bio_debug/snapshot.rs` | Phase 2 T6 调试面板四分区纯契约：状态直写载荷、时间快进枚举、只读因果遥测与面板动作指令。 | 326 |
 | `bio_debug/tests.rs` | Phase 2 T6 生理调试面板契约、仅内存 `BioTuning` 校验、计算型指南估算器与 `target = "bio"` 审计格式单元测试。 | 316 |
 | `bio_debug/tuning.rs` | 仅驻留内存的生物共振计算参数临时覆盖结构：提供预设档位、正数/区间防除零校验与审计差异生成。 | 467 |
 | `capabilities.rs` | 跨平台只读能力契约：按系统版本与运行时权限分级描述视觉材质、DPI、深浅色与系统集成上限。 | 365 |
 | `cat_attributes.rs` | 跨平台「猫咪属性面板」视图契约：统一基础资料、双层心情、公开状态条、体态摘要与照护提示的数据模型及纯函数格式化辅助。 | 330 |
-| `debug.rs` | 原生实时数值调试窗口的数据快照与双向编辑/触发契约（临时覆写仅驻留内存，窗顶地形与眼神模式开关写入设置）。 | 231 |
+| `debug.rs` | 原生实时数值调试窗口的数据快照与双向编辑/触发契约（临时覆写仅驻留内存，窗顶地形与眼神模式开关写入设置）。 | 235 |
 | `framing.rs` | 控制通道成帧与超时约定：一行 JSON 请求换一行 JSON 回复，行尾是 `\n`。 | 220 |
 | `headless.rs` | Headless 平台：不碰 OS 的占位实现，给测试与非 Windows 目标用。 | 119 |
 | `info.rs` | 平台查到的事实：会话、内存、显示器、前台窗口、可见窗口快照、会话事件、感知器报告。 | 162 |
@@ -868,7 +868,7 @@
 | `sticky_notes.rs` | 迷你桌面便签与今日专注待办数据模型（零外部依赖）：最多 5 条今日小目标，支持增删勾选、按日归档、JSON 编解码与测试弹窗钩子。 | 566 |
 | `surface.rs` | Surface：宠物窗口的抽象。运行时只认这个 trait，Windows 与 macOS 各自实现。 | 106 |
 
-### whisker-platform-win（159 个文件，31967 行）
+### whisker-platform-win（160 个文件，32633 行）
 
 > 路径前缀：`crates/whisker-platform-win/src/`
 
@@ -890,23 +890,24 @@
 | `chat_input/view.rs` | 桌面内联快捷聊天栏的窗口过程、焦点环切换、失焦自动收起与命令分发。 | 193 |
 | `chat_input/view/render.rs` | 桌面内联快捷聊天栏的毛玻璃背板采集、窗口自绘与 DPI 切换重排。 | 209 |
 | `compat.rs` | Win32 动态符号加载与 Windows 7+ 版本/DWM 能力探测降级层，彻底消除高版本 DLL 静态导入。 | 240 |
-| `debug_window.rs` | 原生 Win32 可编辑三栏实时数值调试窗口：macOS 15 卡片风格，支持基础数值编辑、复选框临时覆写、调试开关、门控概率只读显示与 18 项动作直触。 | 131 |
-| `debug_window/api.rs` | 调试窗口的对外控制入口：可见性切换、快照刷新、指令取出、前景过滤与退出销毁。 | 158 |
+| `debug_window.rs` | 原生 Win32 可编辑三栏实时数值调试窗口：macOS 15 卡片风格，支持基础数值编辑、复选框临时覆写、调试开关、门控概率只读显示与 18 项动作直触。 | 138 |
+| `debug_window/api.rs` | 调试窗口的对外控制入口：可见性切换、快照刷新、指令取出、前景过滤与退出销毁。 | 175 |
+| `debug_window/bio_card.rs` | 调试窗口底部通栏卡片（Card 12）：Wave 3 T6 生理共振四分区遥测、状态直写、时间快进、成长倍率覆盖与审计流。 | 507 |
 | `debug_window/cli_bar.rs` | 调试窗口底部全宽卡片（Card 10）：常用 CLI 快捷入口控件构建与点击派发。 | 221 |
 | `debug_window/cli_bar/actions.rs` | 调试窗口 Card 10「常用 CLI 快捷入口」按钮点击派发与回放文件选择。 | 154 |
 | `debug_window/cli_bar/catalog.rs` | 调试窗口 Card 10 控件 ID、快捷命令/微动作目录表、逻辑几何与防重叠单测。 | 180 |
-| `debug_window/handlers.rs` | 调试窗口的消息过程、脏标记追踪、焦点环联动与命令分发。 | 244 |
+| `debug_window/handlers.rs` | 调试窗口的消息过程、脏标记追踪、焦点环联动与命令分发。 | 253 |
 | `debug_window/handlers/form.rs` | 调试窗口的严格表单解析、复选框即时生效与覆写参数提交逻辑。 | 275 |
-| `debug_window/handlers/state.rs` | 调试窗口的隐藏重置、快照读取、脏标记追踪与编辑框焦点环联动。 | 100 |
-| `debug_window/layout.rs` | 调试窗口的网格化 DPI 缩放控件构建与受 `SYNCING` 保护的只读快照同步。 | 419 |
+| `debug_window/handlers/state.rs` | 调试窗口的隐藏重置、快照读取、脏标记追踪与编辑框焦点环联动。 | 114 |
+| `debug_window/layout.rs` | 调试窗口的网格化 DPI 缩放控件构建与受 `SYNCING` 保护的只读快照同步。 | 421 |
 | `debug_window/layout/builder.rs` | 调试窗口的 DPI 缩放子控件构建器，统一封装标签、输入框、复选框与自绘按钮创建。 | 98 |
-| `debug_window/layout/sync.rs` | 调试窗口的受 `SYNCING` 保护只读快照同步与地形遥测文本格式化。 | 279 |
-| `debug_window/lifecycle.rs` | 调试窗口的创建、外框尺寸约束、子控件销毁与跨 DPI 显示器重建辅助。 | 239 |
-| `debug_window/paint.rs` | 调试窗口的 macOS 15 分组卡片几何、离屏缓存滚动背景绘制与焦点环辅助。 | 153 |
-| `debug_window/paint/cache.rs` | 调试窗口滚动视口静态背景光栅化与缓存键构造（复用 `ui::scroll_pane::OffscreenBgCache`）。 | 79 |
-| `debug_window/paint/controls.rs` | 调试窗口的宿主底栏与日志框绘制、自绘控件分发、控件着色与主题热更新。 | 214 |
-| `debug_window/paint/grid.rs` | 调试窗口的严格网格布局常量、分组卡片表、统一矩阵排布与输入框/按钮逻辑坐标。 | 217 |
-| `debug_window/paint/tests.rs` | 调试窗口滚动视口卡片几何、网格对齐轴与防重叠/防裁切回归单元测试。 | 242 |
+| `debug_window/layout/sync.rs` | 调试窗口的受 `SYNCING` 保护只读快照同步与地形遥测文本格式化。 | 285 |
+| `debug_window/lifecycle.rs` | 调试窗口的创建、外框尺寸约束、子控件销毁与跨 DPI 显示器重建辅助。 | 261 |
+| `debug_window/paint.rs` | 调试窗口的 macOS 15 分组卡片几何、离屏缓存滚动背景绘制与焦点环辅助。 | 154 |
+| `debug_window/paint/cache.rs` | 调试窗口滚动视口静态背景光栅化与缓存键构造（复用 `ui::scroll_pane::OffscreenBgCache`）。 | 87 |
+| `debug_window/paint/controls.rs` | 调试窗口的宿主底栏与日志框绘制、自绘控件分发、控件着色与主题热更新。 | 236 |
+| `debug_window/paint/grid.rs` | 调试窗口的严格网格布局常量、分组卡片表、统一矩阵排布与输入框/按钮逻辑坐标。 | 245 |
+| `debug_window/paint/tests.rs` | 调试窗口滚动视口卡片几何、网格对齐轴与防重叠/防裁切回归单元测试。 | 265 |
 | `debug_window/scroll.rs` | 调试窗口的垂直滚动子视口：复用通用 `ui::scroll_pane`，管理下拉框展开保护以及固定底栏重排。 | 138 |
 | `debug_window/scroll/bar.rs` | 调试窗口垂直滚动条位置更新与 `WM_VSCROLL` 委托。 | 56 |
 | `debug_window/scroll/layout.rs` | 调试窗口滚动子视口与固定底栏的 DPI 布局计算。 | 88 |

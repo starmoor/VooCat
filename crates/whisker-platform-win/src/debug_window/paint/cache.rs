@@ -44,12 +44,15 @@ pub(super) fn focused_edit_rect(id: i32) -> Option<LRect> {
         Some(override_edit_rect((id - ID_OV_EDIT_BASE) as usize))
     } else {
         super::super::cli_bar::cli_edit_rect(id)
+            .or_else(|| super::super::bio_card::bio_edit_rect(id))
     }
 }
 
 pub(super) fn render_pane_frame(key: PaneCacheKey) -> Option<Frame> {
     let cli_edits = super::super::cli_bar::CLI_EDIT_RECTS;
-    let mut inputs = Vec::with_capacity(NUM_DIRECT + NUM_OVERRIDE + cli_edits.len());
+    let bio_edits = super::super::bio_card::bio_all_input_rects();
+    let mut inputs =
+        Vec::with_capacity(NUM_DIRECT + NUM_OVERRIDE + cli_edits.len() + bio_edits.len());
     for i in 0..NUM_DIRECT {
         let r = direct_edit_rect(i);
         inputs.push(InputSpec::new(
@@ -64,6 +67,11 @@ pub(super) fn render_pane_frame(key: PaneCacheKey) -> Option<Frame> {
         ));
     }
     for (_, r) in cli_edits {
+        inputs.push(InputSpec::new(
+            r.x as f32, r.y as f32, r.w as f32, r.h as f32, false, true,
+        ));
+    }
+    for r in bio_edits {
         inputs.push(InputSpec::new(
             r.x as f32, r.y as f32, r.w as f32, r.h as f32, false, true,
         ));

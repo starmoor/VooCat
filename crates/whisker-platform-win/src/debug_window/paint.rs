@@ -25,11 +25,12 @@ use cache::{PaneCacheKey, focused_edit_rect, render_pane_frame};
 pub(crate) use controls::refresh_appearance;
 pub(super) use controls::{handle_ctlcolor, handle_draw_item, paint_host};
 pub(in crate::debug_window) use grid::{
-    CARD_BASE, CARD_COMPUTED, CARD_ENVELOPE, CARD_EXPERIMENTS, CARD_PERSONALITY, CARD_POS,
-    CARD_PROPS, CARD_SWITCHES, CARD_TELEMETRY, CARD_TERRAIN_ACTS, CARD_WEIGHTS, CLI_CARD_Y,
-    CLI_INNER_X, LEFT_HINT_W, LEFT_HINT_X, LEFT_INNER_W, LEFT_INNER_X, LEFT_LABEL_W, LRect,
-    PANE_CARDS, PANE_DIVIDERS, RIGHT_INNER_W, RIGHT_INNER_X, TOP_COL_W, TOP_LEFT_X, TOP_RIGHT_X,
-    direct_edit_rect, override_edit_rect, pomo_btn_rect, trigger_rect,
+    BIO_CARD_Y, BIO_INNER_W, BIO_INNER_X, CARD_BASE, CARD_COMPUTED, CARD_ENVELOPE,
+    CARD_EXPERIMENTS, CARD_PERSONALITY, CARD_POS, CARD_PROPS, CARD_SWITCHES, CARD_TELEMETRY,
+    CARD_TERRAIN_ACTS, CARD_WEIGHTS, CLI_CARD_Y, CLI_INNER_X, LEFT_HINT_W, LEFT_HINT_X,
+    LEFT_INNER_W, LEFT_INNER_X, LEFT_LABEL_W, LRect, PANE_CARDS, PANE_DIVIDERS, RIGHT_INNER_W,
+    RIGHT_INNER_X, TOP_COL_W, TOP_LEFT_X, TOP_RIGHT_X, direct_edit_rect, override_edit_rect,
+    pomo_btn_rect, trigger_rect,
 };
 
 /// 在滚动视口内局部重绘某个覆写输入框（启用态变化或焦点环切换时调用）。
