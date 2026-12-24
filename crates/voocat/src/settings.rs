@@ -39,9 +39,9 @@ use instances::load_instance_cat_name;
 pub use instances::{
     collect_instance_names, remove_instance_dir, save_instance_cat_name, spawn_peer_ops,
 };
-pub use patch::apply_patch;
 #[cfg(test)]
 use patch::apply_patch_with_env;
+pub use patch::{apply_live_patch, apply_patch};
 pub use view::build_view;
 #[cfg(test)]
 use view::{ViewEnv, build_view_at, build_view_with_env};

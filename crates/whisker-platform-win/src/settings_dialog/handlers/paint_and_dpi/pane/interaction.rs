@@ -178,6 +178,7 @@ pub(super) unsafe fn handle_pane_left_click(hwnd: HWND, lparam: LPARAM) {
                             let _ = SetWindowTextW(ctrl, PCWSTR(w.as_ptr()));
                         }
                     }
+                    unsafe { super::super::super::super::save::emit_live_patch(hwnd) };
                 }
                 unsafe { invalidate_ui_rect(dpi, POMO_PILL_SPEC.rect) };
             }

@@ -21,13 +21,14 @@ pub use reminders::{
     view_rule_summary, weekdays_to_flags,
 };
 pub use session::{
-    ModelListFetcher, ModelListRequest, SettingsExtras, begin_session, current_bedtime_hhmm,
-    current_cat_name, current_session_token, format_instance_row, initial_mods, instance_cat_name,
-    mark_mods_reload_requested, mark_mods_reload_requested_for, mod_handler, model_fetcher,
-    push_delete_instance, set_bedtime_hhmm, set_initial_mods, set_instance_cat_name,
-    set_instance_names, set_mod_handler, set_model_fetcher, set_new_bedtime_hhmm, set_new_cat_name,
-    set_token_usage_loader, set_update_config, set_update_handler, take_session,
-    token_usage_loader, update_config, update_handler,
+    LiveSettingsPatch, ModelListFetcher, ModelListRequest, SettingsExtras, begin_session,
+    current_bedtime_hhmm, current_cat_name, current_session_token, format_instance_row,
+    initial_mods, instance_cat_name, mark_mods_reload_requested, mark_mods_reload_requested_for,
+    mod_handler, model_fetcher, push_delete_instance, push_live_patch, set_bedtime_hhmm,
+    set_initial_mods, set_instance_cat_name, set_instance_names, set_mod_handler,
+    set_model_fetcher, set_new_bedtime_hhmm, set_new_cat_name, set_token_usage_loader,
+    set_update_config, set_update_handler, take_live_patch, take_session, token_usage_loader,
+    update_config, update_handler,
 };
 pub use token_usage::{
     TokenUsageBucketView, TokenUsageCounts, TokenUsageLoader, TokenUsageView,

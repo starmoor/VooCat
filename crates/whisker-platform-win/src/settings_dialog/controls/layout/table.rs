@@ -3,10 +3,10 @@
 use super::super::super::*;
 use super::super::{
     BoxRect, PAGE_ADVANCED, PAGE_APPEARANCE, PAGE_AUDIO, PAGE_COMPANION, PAGE_FOCUS_REM,
-    PAGE_LLM_MODS, PAGE_UPDATE, R_AMBIENT_VOL, R_BASE_URL, R_BEDTIME, R_CAT_NAME, R_DATA_DIR,
-    R_INST_LIST, R_KEY, R_MOD_LIST, R_MODEL, R_MODEL_PICK, R_POMO_BREAK, R_POMO_FOCUS, R_REM_AT,
-    R_REM_EVERY, R_REM_HINT, R_REM_PRUNE, R_REM_TEXT, R_REM_WINDOW, R_UPDATE_NOTES, R_UPDATE_URL,
-    R_VOLUME, R_WEATHER_CITY, br,
+    PAGE_LLM_MODS, PAGE_UPDATE, R_BASE_URL, R_BEDTIME, R_CAT_NAME, R_DATA_DIR, R_INST_LIST, R_KEY,
+    R_MOD_LIST, R_MODEL, R_MODEL_PICK, R_POMO_BREAK, R_POMO_FOCUS, R_REM_AT, R_REM_EVERY,
+    R_REM_HINT, R_REM_PRUNE, R_REM_TEXT, R_REM_WINDOW, R_UPDATE_NOTES, R_UPDATE_URL,
+    R_WEATHER_CITY, br,
 };
 
 #[derive(Clone, Copy)]
@@ -17,6 +17,7 @@ pub(super) enum FontSlot {
     Caption,
     Segmented,
     Combo,
+    Slider,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -35,7 +36,7 @@ const fn item(page: usize, id: i32, r: BoxRect, slot: FontSlot) -> LayoutRow {
     (id, r, slot, PageScope::Page(page))
 }
 
-use FontSlot::{Body, Caption, Combo, Section, Segmented, Semibold};
+use FontSlot::{Body, Caption, Combo, Section, Segmented, Semibold, Slider};
 
 pub(super) const LAYOUT_TABLE: &[LayoutRow] = &[
     // 顶部当前分类大标题与固定底栏按钮（全分页常驻）
@@ -116,12 +117,7 @@ pub(super) const LAYOUT_TABLE: &[LayoutRow] = &[
         br(212, 266, 120, 18),
         Body,
     ),
-    item(
-        PAGE_APPEARANCE,
-        ID_PET_SCALE,
-        br(454, 261, 290, 26),
-        Segmented,
-    ),
+    item(PAGE_APPEARANCE, ID_PET_SCALE, br(524, 261, 220, 26), Slider),
     item(
         PAGE_APPEARANCE,
         ID_LBL_ACCESSORY,
@@ -185,7 +181,7 @@ pub(super) const LAYOUT_TABLE: &[LayoutRow] = &[
     ),
     // Page 2: 声音与白噪音
     item(PAGE_AUDIO, ID_LBL_VOLUME, br(212, 58, 160, 18), Body),
-    item(PAGE_AUDIO, ID_VOLUME, R_VOLUME.edit_inner(), Body),
+    item(PAGE_AUDIO, ID_VOLUME, br(524, 54, 220, 26), Slider),
     item(PAGE_AUDIO, ID_MUTED, br(212, 96, 532, 26), Body),
     item(
         PAGE_AUDIO,
@@ -195,7 +191,7 @@ pub(super) const LAYOUT_TABLE: &[LayoutRow] = &[
     ),
     item(PAGE_AUDIO, ID_AMBIENT_SOUND, br(574, 153, 170, 26), Combo),
     item(PAGE_AUDIO, ID_LBL_AMBIENT_VOL, br(212, 200, 160, 18), Body),
-    item(PAGE_AUDIO, ID_AMBIENT_VOL, R_AMBIENT_VOL.edit_inner(), Body),
+    item(PAGE_AUDIO, ID_AMBIENT_VOL, br(524, 196, 220, 26), Slider),
     item(
         PAGE_AUDIO,
         ID_AMBIENT_FOLLOW_POMO,

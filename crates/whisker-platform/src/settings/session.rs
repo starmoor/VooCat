@@ -2,7 +2,37 @@
 
 use std::sync::{Arc, Mutex};
 
-use super::{ModEntryView, ModHandler, TokenUsageLoader, UpdateConfigView, UpdateHandler};
+use whisker_core::{behavior::WanderFrequency, event::WeatherKind};
+
+use super::{
+    ModEntryView, ModHandler, ShadowStyleSetting, TokenUsageLoader, UpdateConfigView,
+    UpdateHandler, WeatherModeSetting,
+};
+
+/// 设置面板内非关键项（外观、小猫大小、配饰、微天气、声音、行为、专注预设、调试菜单）的即时生效快照。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LiveSettingsPatch {
+    pub volume: u8,
+    pub muted: bool,
+    pub autostart: bool,
+    pub wander: WanderFrequency,
+    pub do_not_disturb: bool,
+    pub shadow_style: ShadowStyleSetting,
+    pub pomodoro_focus_mins: u16,
+    pub pomodoro_break_mins: u16,
+    pub accessory: String,
+    pub bubble_skin: String,
+    pub moonlight_tint: bool,
+    pub ui_theme: String,
+    pub pet_scale_pct: u16,
+    pub weather_mode: WeatherModeSetting,
+    pub weather_manual: WeatherKind,
+    pub weather_city: String,
+    pub ambient_sound: String,
+    pub ambient_volume: u8,
+    pub ambient_follow_pomodoro: bool,
+    pub show_debug_menu: bool,
+}
 
 /// 设置面板向运行时请求拉取可用模型列表时的表单参数。
 #[derive(Clone, PartialEq, Eq)]
@@ -77,6 +107,19 @@ static UPDATE_CONFIG: Mutex<UpdateConfigView> = Mutex::new(UpdateConfigView {
     auto_check: true,
 });
 static UPDATE_HANDLER: Mutex<Option<UpdateHandler>> = Mutex::new(None);
+static LIVE_PATCH: Mutex<Option<LiveSettingsPatch>> = Mutex::new(None);
+
+/// 提交一份即时生效设置快照（高频拖动时自动覆盖合并为最新状态）。
+pub fn push_live_patch(patch: LiveSettingsPatch) {
+    if let Ok(mut guard) = LIVE_PATCH.lock() {
+        *guard = Some(patch);
+    }
+}
+
+/// 主循环每帧取走待应用的即时生效设置快照。
+pub fn take_live_patch() -> Option<LiveSettingsPatch> {
+    LIVE_PATCH.lock().ok().and_then(|mut g| g.take())
+}
 
 /// 打开设置面板前由运行时注入当前猫名并清空上一轮遗留扩展项与回调。
 pub fn begin_session(cat_name: String) {
@@ -101,6 +144,7 @@ pub fn begin_session(cat_name: String) {
     set_token_usage_loader(None);
     set_update_config(UpdateConfigView::default());
     set_update_handler(None);
+    let _ = take_live_patch();
 }
 
 /// 注入或清除设置面板使用的模型列表拉取回调。
@@ -321,6 +365,7 @@ pub fn take_session() -> SettingsExtras {
     set_token_usage_loader(None);
     set_update_config(UpdateConfigView::default());
     set_update_handler(None);
+    let _ = take_live_patch();
     SESSION_EXTRAS
         .lock()
         .map(|mut g| {

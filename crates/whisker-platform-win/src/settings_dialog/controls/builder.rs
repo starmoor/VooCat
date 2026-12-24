@@ -5,7 +5,7 @@ use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Gdi::HFONT;
 
 use crate::ui::{
-    ChildSpec, SurfaceRole, dropdown, segmented, set_cue_banner, spawn_child,
+    ChildSpec, SurfaceRole, dropdown, segmented, set_cue_banner, slider, spawn_child,
     widgets::{self, WidgetKind},
 };
 
@@ -269,6 +269,43 @@ impl Builder {
                 &segmented::SegmentedSpec {
                     labels,
                     selected,
+                    bg: SurfaceRole::Card,
+                    x: p.x,
+                    y: p.y,
+                    w: p.w,
+                    h: p.h,
+                    id,
+                },
+            )
+        }
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::settings_dialog) unsafe fn slider(
+        &self,
+        id: i32,
+        r: BoxRect,
+        min: i32,
+        max: i32,
+        step: i32,
+        value: i32,
+        snap_value: Option<i32>,
+        suffix: &'static str,
+    ) -> HWND {
+        let p = Self::to_pane(r);
+        unsafe {
+            slider::create_slider(
+                self.pane,
+                self.inst,
+                self.fonts.body,
+                self.dpi,
+                &slider::SliderSpec {
+                    min,
+                    max,
+                    step,
+                    value,
+                    snap_value,
+                    suffix,
                     bg: SurfaceRole::Card,
                     x: p.x,
                     y: p.y,

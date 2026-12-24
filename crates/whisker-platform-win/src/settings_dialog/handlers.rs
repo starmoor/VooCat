@@ -228,6 +228,24 @@ pub(super) unsafe fn dialog_proc_inner(
                     .unwrap_or(whisker_render::ui::ThemeStyle::Modern);
                 let _ = theme::set_spec(whisker_render::ui::UiThemeSpec::new(style, mode));
                 refresh_appearance(false);
+                unsafe { super::save::emit_live_patch(hwnd) };
+                return LRESULT(0);
+            }
+            if matches!(
+                id,
+                ID_WANDER
+                    | ID_BUBBLE_SKIN
+                    | ID_SHADOW_STYLE
+                    | ID_PET_SCALE
+                    | ID_ACCESSORY
+                    | ID_WEATHER_MODE
+                    | ID_WEATHER_MANUAL
+                    | ID_VOLUME
+                    | ID_AMBIENT_SOUND
+                    | ID_AMBIENT_VOL
+            ) && notify == CBN_SELCHANGE
+            {
+                unsafe { super::save::emit_live_patch(hwnd) };
                 return LRESULT(0);
             }
             if id == ID_UI_FONT && notify == CBN_SELCHANGE {
@@ -283,6 +301,9 @@ pub(super) unsafe fn dialog_proc_inner(
                     update_focus_ring(hwnd, id, true);
                 } else if notify == EN_KILLFOCUS {
                     update_focus_ring(hwnd, id, false);
+                    if matches!(id, ID_WEATHER_CITY | ID_POMO_FOCUS | ID_POMO_BREAK) {
+                        unsafe { super::save::emit_live_patch(hwnd) };
+                    }
                 } else if notify == EN_CHANGE
                     && matches!(id, ID_REM_TEXT | ID_REM_EVERY | ID_REM_WINDOW | ID_REM_AT)
                 {
@@ -334,6 +355,15 @@ pub(super) unsafe fn dialog_proc_inner(
                 return LRESULT(0);
             }
             match id {
+                ID_DND
+                | ID_AUTOSTART
+                | ID_MOONLIGHT_TINT
+                | ID_ACC_STRAW_HAT
+                | ID_ACC_STAR_CLIP
+                | ID_ACC_GLASSES
+                | ID_MUTED
+                | ID_AMBIENT_FOLLOW_POMO
+                | ID_SHOW_DEBUG_MENU => unsafe { super::save::emit_live_patch(hwnd) },
                 ID_LLM_MODEL_FETCH => unsafe { models::handle_fetch_models(hwnd) },
                 ID_LLM_MODEL_PICK => unsafe { models::handle_pick_model(hwnd) },
                 ID_DATA_DIR_OPEN => unsafe { handle_open_data_dir(hwnd) },

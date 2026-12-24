@@ -13,9 +13,9 @@ use crate::ui::SurfaceRole;
 use super::super::sidebar::PAGE_TITLES;
 use super::super::*;
 use super::{
-    Builder, ES_READONLY_VAL, FontHandles, R_AMBIENT_VOL, R_BASE_URL, R_BEDTIME, R_DATA_DIR, R_KEY,
-    R_MODEL, R_MODEL_PICK, R_POMO_BREAK, R_POMO_FOCUS, R_VOLUME, R_WEATHER_CITY,
-    SS_ENDELLIPSIS_VAL, SS_NOPREFIX_VAL, br, sync_page_visibility,
+    Builder, ES_READONLY_VAL, FontHandles, R_BASE_URL, R_BEDTIME, R_DATA_DIR, R_KEY, R_MODEL,
+    R_MODEL_PICK, R_POMO_BREAK, R_POMO_FOCUS, R_WEATHER_CITY, SS_ENDELLIPSIS_VAL, SS_NOPREFIX_VAL,
+    br, sync_page_visibility,
 };
 
 pub(in crate::settings_dialog) const BUBBLE_SKINS: [&str; 3] =
@@ -160,11 +160,17 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
             shadow_idx,
         );
         b.label(ID_LBL_PET_SCALE, "小猫大小", br(212, 266, 120, 18), false);
-        let _ = b.segmented(
+        let _ = b.slider(
             ID_PET_SCALE,
-            br(454, 261, 290, 26),
-            &["迷你 75%", "标准 100%", "偏大 125%", "超大 150%"],
-            whisker_platform::settings::pet_scale_preset_index(view.pet_scale_pct),
+            br(524, 261, 220, 26),
+            i32::from(whisker_platform::settings::PET_SCALE_PCT_MIN),
+            i32::from(whisker_platform::settings::PET_SCALE_PCT_MAX),
+            5,
+            i32::from(whisker_platform::settings::sanitize_pet_scale_pct(
+                view.pet_scale_pct,
+            )),
+            Some(i32::from(whisker_platform::settings::PET_SCALE_PCT_DEFAULT)),
+            "%",
         );
 
         let acc_set = AccessorySet::parse_csv(&view.accessory).unwrap_or(AccessorySet::EMPTY);
@@ -246,18 +252,16 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
         );
 
         // Page 2: 声音与白噪音
-        b.label(
-            ID_LBL_VOLUME,
-            "主音量（0–100）",
-            br(212, 58, 160, 18),
-            false,
-        );
-        b.edit(
+        b.label(ID_LBL_VOLUME, "主音量", br(212, 58, 160, 18), false);
+        let _ = b.slider(
             ID_VOLUME,
-            &view.volume.to_string(),
-            R_VOLUME,
-            ES_NUMBER as u32,
-            "80",
+            br(524, 54, 220, 26),
+            0,
+            100,
+            1,
+            i32::from(view.volume.min(100)),
+            None,
+            "%",
         );
         b.toggle(
             ID_MUTED,
@@ -279,16 +283,19 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
         );
         b.label(
             ID_LBL_AMBIENT_VOL,
-            "白噪音音量（10–100）",
+            "白噪音音量",
             br(212, 200, 160, 18),
             false,
         );
-        b.edit(
+        let _ = b.slider(
             ID_AMBIENT_VOL,
-            &view.ambient_volume.to_string(),
-            R_AMBIENT_VOL,
-            ES_NUMBER as u32,
-            "60",
+            br(524, 196, 220, 26),
+            10,
+            100,
+            1,
+            i32::from(view.ambient_volume.clamp(10, 100)),
+            None,
+            "%",
         );
         b.toggle(
             ID_AMBIENT_FOLLOW_POMO,
@@ -469,7 +476,7 @@ pub(in crate::settings_dialog) unsafe fn populate_controls(
 
         // 固定底栏操作按钮（位于主窗口固定底栏）
         for (id, label, x, kind) in [
-            (ID_CANCEL, "取消", 584, ButtonKind::Secondary),
+            (ID_CANCEL, "关闭", 584, ButtonKind::Secondary),
             (ID_SAVE, "保存", 678, ButtonKind::Primary),
         ] {
             let _ = b.host_button(id, label, br(x, 600, 82, 28), kind, SurfaceRole::Window);
